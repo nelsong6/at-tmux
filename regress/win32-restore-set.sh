@@ -2,10 +2,9 @@
 
 # restore-set runs a window at a time with the server free between windows: the
 # client that asked waits for the end, other clients are answered with the true
-# state, and commands that make sessions or windows wait. A restored pane has its
-# session's ID, folder and window title without any hook, a window that fails
-# loses only itself, a client that dies or a hook that runs tmux doesn't stop it,
-# and a server that dies part way through leaves the set to be offered again. A pane running Claude with no session saved is reported.
+# state, and commands that make what the restore is making wait. A window that
+# fails loses only itself, a client that dies or a hook that runs tmux doesn't stop
+# it, and a server that dies part way through leaves the set to be offered again.
 
 PATH=/bin:/usr/bin
 TERM=screen
@@ -81,8 +80,16 @@ WIN1=$($TMUX display -p -t main:1 '#{window_name}' | tr -d '\r')
 [ "$($TMUX restore-set | tr -d '\r')" = "no restore running" ] ||
     fail "restore-set with no file, before any restore"
 
-# 2. A restored pane has its ID and folder with no hook, the running program's
-#    window its title, and the client gets its answer at the end.
+# 2. The client gets its answer at the end, and the windows a restore removes
+#    aren't closed windows.
+closed_count() {
+	if [ -f "$DIR/closed-windows" ]; then
+		wc -l <"$DIR/closed-windows" | tr -d ' '
+	else
+		echo 0
+	fi
+}
+CLOSED=$(closed_count)
 cp "$DIR/saved" "$DIR/one.set"
 $TMUX restore-set -d one.set || fail "restore-set"
 [ ! -f "$DIR/one.set" ] || fail "the source stayed after the restore"
@@ -90,14 +97,8 @@ $TMUX has-session -t =main-2 || fail "restore-set made no set"
 WINDOWS=$($TMUX lsw -t =main-2 | wc -l | tr -d ' ')
 [ "$WINDOWS" = "$($TMUX lsw -t =main | wc -l | tr -d ' ')" ] ||
     fail "restore-set made $WINDOWS windows"
-option_is main-2:w2 @claude-session id2 || fail "no Claude ID on a restored pane"
-option_is main-2:w2 @claude-cwd "$WDIR" || fail "no folder on a restored pane"
-option_is main-2:w3.0 @claude-session id3 || fail "no ID on a split's first pane"
-option_is main-2:w3.1 @codex-session cid || fail "no Codex ID on a split's pane"
-option_is main-2:w3.1 @codex-cwd "$WDIR" || fail "no Codex folder on a pane"
-TITLE=$($TMUX list-panes -t main-2:2 -F '#{@claude-title}' | tr -d '\r')
-[ "$TITLE" = "$WIN1" ] ||
-    fail "no title on an automatically named window (saved $WIN1, got $TITLE)"
+[ "$(closed_count)" = "$CLOSED" ] ||
+    fail "the restore's stand-in windows went on closed-windows"
 $TMUX restore-set | tr -d '\r' | grep -q "^no restore running; last restored $WINDOWS of $WINDOWS windows$" ||
     fail "the last restore isn't reported"
 $TMUX kill-session -t =main-2 || fail "clean up"
@@ -114,13 +115,17 @@ $TMUX restore-set | tr -d '\r' | grep -q '^restoring [0-9]* of [0-9]* windows$' 
     fail "restore-set with no file during a restore"
 $TMUX has-session -t =main || fail "a read wasn't answered during a restore"
 [ -f "$DIR/two.set" ] || fail "the source went before the restore ended"
-snap_has '^restoring	1' || fail "the snapshot isn't marked restoring"
+snap_has '^restoring	0' || fail "a restore beside live windows marked the snapshot"
 if $TMUX restore-set -d three.set 2>"$DIR/refused"; then
 	fail "a second restore started"
 fi
 grep -q '^restoring ' "$DIR/refused" || fail "the refusal doesn't say why"
+$TMUX new-window -d -t =main -n beside ||
+    fail "a window in a session the restore isn't making"
+[ -n "$($TMUX display -p '#{server_restore}' | tr -d '\r')" ] ||
+    fail "the restore ended before the window beside it"
 (
-	$TMUX new-window -d -t =main -n held
+	$TMUX new-window -d -t =main-2 -n held
 	[ "$($TMUX display -p '#{server_restore}' | tr -d '\r')" = "" ] &&
 	    touch "$DIR/after-restore"
 	touch "$DIR/made"
@@ -132,13 +137,13 @@ wait "$RESTORE" || fail "restore-set failed"
 wait "$HELD"
 [ -f "$DIR/made" ] || fail "the held command never ran"
 [ -f "$DIR/after-restore" ] || fail "the held command ran before the end"
-$TMUX lsw -t =main -F '#{window_name}' | tr -d '\r' | grep -qx held ||
+$TMUX lsw -t =main-2 -F '#{window_name}' | tr -d '\r' | grep -qx held ||
     fail "the held window wasn't made"
+$TMUX kill-window -t =main:beside || fail "clean up"
 [ ! -f "$DIR/two.set" ] || fail "the source wasn't archived"
 wait_until sh -c "! grep -q '^restoring	1' '$SNAP'" ||
     fail "the snapshot stayed marked restoring"
 $TMUX kill-session -t =main-2 || fail "clean up"
-$TMUX kill-window -t =main:held || fail "clean up"
 quick_restore
 
 # 4. Windows keep their order however a client moves about during the restore.
@@ -170,28 +175,6 @@ $TMUX lsw -t =main-2 -F '#{window_name}' | tr -d '\r' | grep -qx w3 ||
     fail "the windows after the failed one were lost"
 $TMUX kill-session -t =main-2 || fail "clean up"
 $TMUX set -gu @session-set-restart-cmd
-
-# 6. A pane running Claude with no session saved is reported, once; one with
-#    its ID is not.
-$TMUX set -g @session-set-id-wait 1
-cp "$(cygpath -u "$SYSTEMROOT")/System32/PING.EXE" "$DIR/claude.exe"
-$TMUX new-window -d -t =main -n nameless "$WDIR/claude.exe -n 300 127.0.0.1" ||
-    fail "start the unnamed program"
-$TMUX new-window -d -t =main -n named "$WDIR/claude.exe -n 300 127.0.0.1" ||
-    fail "start the named program"
-$TMUX set -p -t main:named @claude-session id9
-reported() { $TMUX show-messages | tr -d '\r' | grep -q "no session saved"; }
-WAIT_TIMEOUT=15 wait_until reported || fail "the unsaved pane wasn't reported"
-NAMELESS=$($TMUX display -p -t main:nameless '#{window_index}' | tr -d '\r')
-$TMUX show-messages | tr -d '\r' | grep "no session saved" | grep -q "main:$NAMELESS:" ||
-    fail "the report doesn't name the window"
-NAMED=$($TMUX display -p -t main:named '#{window_index}' | tr -d '\r')
-if $TMUX show-messages | tr -d '\r' | grep "no session saved" | grep -q "main:$NAMED[:,]"; then
-	fail "a pane with its ID was reported"
-fi
-$TMUX kill-window -t main:nameless
-$TMUX kill-window -t main:named
-rm -f "$DIR/claude.exe"
 
 # 7. upgrade-server waits for the restore, and says so.
 slow_restore

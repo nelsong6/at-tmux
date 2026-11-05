@@ -34,6 +34,9 @@
 
 #include "tmux.h"
 
+extern const struct cmd_entry cmd_new_session_entry;
+extern const struct cmd_entry cmd_new_window_entry;
+
 /*
  * The session set: a server whose global option @session-set-dir names a
  * folder keeps live/<socket>.set there, everything needed to rebuild its
@@ -70,13 +73,8 @@
  * A restore is a job of steps, one a window, run off the global queue with a
  * turn of the server's loop between them, so clients are answered while it
  * runs; the client that asked waits for its end. A snapshot written meanwhile
- * says restoring, and its source goes to archive/ only at the end, so a server
- * that dies part way through leaves the set to be offered again.
- *
- * A restored pane is given its session's ID and folder when it is made, so a
- * snapshot has them whether or not the program's own hook reports them. A pane
- * that runs Claude or Codex with no session saved @session-set-id-wait seconds
- * later is reported on every attached client (ss_unsaved).
+ * restoring the previous set says so, and that set goes to archive/ only at the
+ * end, so a server that dies part way through leaves it to be offered again.
  *
  * A pane's Claude Code session comes from the pane options @claude-session and
  * @claude-cwd, which Claude Code's own hooks set. @session-set-resume is the
@@ -89,10 +87,8 @@
 #define SESSION_SET_CLOSED_MAX 25
 #define SESSION_SET_ARCHIVE_MAX 50
 #define SESSION_SET_VERSION "tmux-session-set 1"
-#define SESSION_SET_ID_WAIT 60
 
 /* Seconds a restore can go without a step before nothing waits for it. */
-#define SESSION_SET_STALL 5
 
 /* A window's place in its session, and its flags in the reopen line. */
 #define SS_CURRENT 0x1
@@ -110,7 +106,6 @@ static int		 ss_set_aside;
 static int		 ss_new_server;
 static char		*ss_attached;
 static char		*ss_last_sessions;
-static struct event	 ss_unsaved_timer;
 static char		*ss_show;
 static char		*ss_notice;
 
@@ -139,16 +134,14 @@ struct ss_job {
 	struct cmdq_item *item;
 	struct cmdq_item **held;
 	u_int		  nheld;
-	int		  stalled;
 	struct event	  timer;
+	int		  previous;	/* restoring the set offered */
 	int		  silent;	/* no offer: after a restart */
 	char		 *show;		/* for the first client, if none yet */
-	struct event	  stall;
 };
 static struct ss_job	*ss_job;
 static char		*ss_job_last;
 
-static void	ss_unsaved_watch(void);
 static void	ss_job_end(int);
 static void	ss_flush(int, short, void *);
 
@@ -391,127 +384,6 @@ ss_programs(__unused int fd, __unused short events, __unused void *data)
 	    changed ? ", changed" : "");
 	if (changed)
 		session_set_changed();
-	ss_unsaved_watch();
-}
-
-/* The session ID option a pane's program should have set, or NULL. */
-static const char *
-ss_id_option(struct window_pane *wp)
-{
-	if (wp->session_set_command == NULL)
-		return (NULL);
-	if (strcmp(wp->session_set_command, "claude") == 0)
-		return ("@claude-session");
-	if (strcmp(wp->session_set_command, "codex") == 0)
-		return ("@codex-session");
-	return (NULL);
-}
-
-/* How long a program has to name its session before that is reported. */
-static time_t
-ss_unsaved_wait(void)
-{
-	if (options_get_only(global_s_options, "@session-set-id-wait") == NULL)
-		return (SESSION_SET_ID_WAIT);
-	return (strtoll(options_get_string(global_s_options,
-	    "@session-set-id-wait"), NULL, 10));
-}
-
-/*
- * Tell every attached client which panes run Claude or Codex with no session
- * saved: a restore could not resume them. It stays until a key is pressed.
- */
-static void
-ss_unsaved(__unused int fd, __unused short events, __unused void *data)
-{
-	struct window_pane	*wp;
-	struct window		*w;
-	struct winlink		*wl;
-	struct session		*s;
-	struct client		*c;
-	struct evbuffer		*evb;
-	const char		*option;
-	char			*message;
-	time_t			 now = time(NULL), wait = ss_unsaved_wait();
-	u_int			 count = 0;
-
-	if (ss_stopped)
-		return;
-	evb = evbuffer_new();
-	if (evb == NULL)
-		fatalx("out of memory");
-	RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
-		if (wp->session_set_unsaved == 0 || wp->session_set_reported)
-			continue;
-		option = ss_id_option(wp);
-		if (option == NULL || ss_pane_option(wp, option) != NULL) {
-			wp->session_set_unsaved = 0;
-			continue;
-		}
-		if (now - wp->session_set_unsaved < wait)
-			continue;
-		wp->session_set_reported = 1;
-		w = wp->window;
-		s = NULL;
-		wl = NULL;
-		if (!TAILQ_EMPTY(&w->winlinks)) {
-			wl = TAILQ_FIRST(&w->winlinks);
-			s = wl->session;
-		}
-		evbuffer_add_printf(evb, "%s%s:%d", count == 0 ? "" : ", ",
-		    s != NULL ? s->name : "?", wl != NULL ? wl->idx : -1);
-		count++;
-	}
-	if (count != 0) {
-		xasprintf(&message, "%.*s: no session saved, so a restore "
-		    "can't resume %s", (int)EVBUFFER_LENGTH(evb),
-		    EVBUFFER_DATA(evb), count == 1 ? "it" : "them");
-		server_add_message("session-set: %s", message);
-		log_message(message);
-		TAILQ_FOREACH(c, &clients, entry) {
-			if (c->session == NULL || (c->flags & CLIENT_CONTROL))
-				continue;
-			status_message_set(c, 0, 1, 0, 1, "%s", message);
-		}
-		free(message);
-	}
-	evbuffer_free(evb);
-	ss_unsaved_watch();
-}
-
-/* Note panes whose program hasn't named its session, and check them later. */
-static void
-ss_unsaved_watch(void)
-{
-	struct window_pane	*wp;
-	struct timeval		 tv = { 0, 0 };
-	const char		*option;
-	time_t			 now = time(NULL), wait = ss_unsaved_wait();
-	time_t			 soonest = 0, due;
-
-	RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
-		option = ss_id_option(wp);
-		if (option == NULL || ss_pane_option(wp, option) != NULL) {
-			wp->session_set_unsaved = 0;
-			wp->session_set_reported = 0;
-			continue;
-		}
-		if (wp->session_set_reported)
-			continue;
-		if (wp->session_set_unsaved == 0)
-			wp->session_set_unsaved = now;
-		due = wp->session_set_unsaved + wait;
-		if (soonest == 0 || due < soonest)
-			soonest = due;
-	}
-	if (soonest == 0)
-		return;
-	if (!event_initialized(&ss_unsaved_timer))
-		evtimer_set(&ss_unsaved_timer, ss_unsaved, NULL);
-	if (evtimer_pending(&ss_unsaved_timer, NULL))
-		return;
-	tv.tv_sec = soonest > now ? soonest - now : 0;
-	evtimer_add(&ss_unsaved_timer, &tv);
 }
 
 /* A pane printed something: its program may have changed. */
@@ -984,7 +856,7 @@ ss_write(const char *dir, const char *sessions, long long closed)
 	evbuffer_add_printf(evb, SESSION_SET_VERSION "\nstart\t%lld\npid\t%ld"
 	    "\nseen\t%lld\nclosed\t%lld\nrestoring\t%d\nattached",
 	    (long long)start_time.tv_sec, (long)getpid(), (long long)time(NULL),
-	    closed, ss_job != NULL);
+	    closed, ss_job != NULL && ss_job->previous);
 	ss_field(evb, ss_attached);
 	evbuffer_add_printf(evb, "\nsocket");
 	ss_field(evb, socket_path);
@@ -1113,7 +985,7 @@ session_set_window_destroyed(struct window *w)
 	char		*path, *old, *p, *data;
 	u_int		 kept = 0;
 
-	if (w->session_set_line == NULL)
+	if (w->session_set_line == NULL || ss_job != NULL)
 		return;
 	if (!ss_stopped && (dir = ss_dir()) != NULL) {
 		path = ss_closed_path(dir);
@@ -1303,55 +1175,6 @@ ss_start_command(const char *claude, const char *command)
 }
 
 /*
- * Record on a pane what its program is resuming, so the session is in the next
- * snapshot whether or not the program's own hook ever reports it. target is the
- * pane; called only for a pane that does run the resume command.
- */
-static void
-ss_add_identity(struct evbuffer *evb, const char *target, const char *id,
-    const char *cwd)
-{
-	const char	*argv[6], *agent = "claude";
-	char		*option;
-
-	if (strncmp(id, "codex:", 6) == 0) {
-		agent = "codex";
-		id += 6;
-	}
-	argv[0] = "set-option"; argv[1] = "-p"; argv[2] = "-t"; argv[3] = target;
-
-	xasprintf(&option, "@%s-session", agent);
-	argv[4] = option; argv[5] = id;
-	ss_add_command(evb, argv, 6);
-	free(option);
-
-	xasprintf(&option, "@%s-cwd", agent);
-	argv[4] = option; argv[5] = cwd;
-	ss_add_command(evb, argv, 6);
-	free(option);
-}
-
-/* An automatically named window shows its pane's title: give it back now. */
-static void
-ss_add_title(struct evbuffer *evb, const char *target, const char *id,
-    const char *name)
-{
-	const char	*argv[6], *agent = "claude";
-	char		*option, *start;
-
-	if (*id == '\0' || (start = ss_start_command(id, NULL)) == NULL)
-		return;
-	free(start);
-	if (strncmp(id, "codex:", 6) == 0)
-		agent = "codex";
-	xasprintf(&option, "@%s-title", agent);
-	argv[0] = "set-option"; argv[1] = "-p"; argv[2] = "-t"; argv[3] = target;
-	argv[4] = option; argv[5] = name;
-	ss_add_command(evb, argv, 6);
-	free(option);
-}
-
-/*
  * Take the newest closed window off closed-windows and return the commands that
  * rebuild it: in its session (made again if it has gone) at its place, with
  * its splits, layout, folders, name and active pane, and shown.
@@ -1450,8 +1273,6 @@ session_set_reopen(int show, char **cause)
 	ss_add_command(evb, argv, i);
 	if (start != NULL) {
 		ss_add_words(evb, start);
-		if (*f[9] != '\0')
-			ss_add_identity(evb, target, f[9], f[8]);
 	}
 	free(start);
 	free(idx);
@@ -1463,10 +1284,6 @@ session_set_reopen(int show, char **cause)
 		ss_add_command(evb, argv, 5);
 		if (start != NULL) {
 			ss_add_words(evb, start);
-			if (*f[9 + p * 3] != '\0') {
-				ss_add_identity(evb, target, f[9 + p * 3],
-				    f[8 + p * 3]);
-			}
 		}
 		free(start);
 	}
@@ -1482,8 +1299,6 @@ session_set_reopen(int show, char **cause)
 	    options_get_number(global_w_options, "pane-base-index"));
 	argv[0] = "select-pane"; argv[1] = "-t"; argv[2] = idx;
 	ss_add_command(evb, argv, 3);
-	if ((flags & SS_AUTONAME) && at < panes)
-		ss_add_title(evb, idx, f[9 + at * 3], f[5]);
 	if (flags & SS_ZOOMED) {
 		argv[0] = "resize-pane"; argv[1] = "-Z"; argv[2] = "-t";
 		argv[3] = idx;
@@ -1626,10 +1441,6 @@ ss_restore_session(struct ss_job *job, struct evbuffer *evb,
 		ss_add_command(evb, argv, 6);
 		if (start != NULL) {
 			ss_add_words(evb, start);
-			if (*w->f[12] != '\0') {
-				ss_add_identity(evb, window, w->f[12],
-				    w->f[11]);
-			}
 		}
 		free(start);
 		for (p = 1; p < panes; p++) {
@@ -1641,10 +1452,6 @@ ss_restore_session(struct ss_job *job, struct evbuffer *evb,
 			ss_add_command(evb, argv, 5);
 			if (start != NULL) {
 				ss_add_words(evb, start);
-				if (*w->f[12 + p * 3] != '\0') {
-					ss_add_identity(evb, window,
-					    w->f[12 + p * 3], w->f[11 + p * 3]);
-				}
 			}
 			free(start);
 		}
@@ -1661,8 +1468,6 @@ ss_restore_session(struct ss_job *job, struct evbuffer *evb,
 		    options_get_number(global_w_options, "pane-base-index"));
 		argv[0] = "select-pane"; argv[1] = "-t"; argv[2] = idx;
 		ss_add_command(evb, argv, 3);
-		if ((atoi(w->f[7]) & SS_AUTONAME) && at < panes)
-			ss_add_title(evb, idx, w->f[12 + at * 3], w->f[8]);
 		if (atoi(w->f[7]) & SS_ZOOMED) {
 			argv[0] = "resize-pane"; argv[1] = "-Z"; argv[2] = "-t";
 			argv[3] = idx;
@@ -1847,7 +1652,6 @@ ss_job_end(int done)
 		return;
 	ss_job = NULL;
 	evtimer_del(&job->timer);
-	evtimer_del(&job->stall);
 
 	if (job->failed != 0) {
 		xasprintf(&result, "restored %u of %u windows, failed: %.*s",
@@ -1916,39 +1720,6 @@ ss_job_end(int done)
 		session_set_offer_soon();
 }
 
-/*
- * No step for a while. What waits for the job can be what holds it up: a
- * foreground run-shell in a hook keeps the global queue until its program
- * ends, and that program can be a tmux waiting for the job. So from here
- * nothing waits.
- */
-static void
-ss_job_stalled(__unused int fd, __unused short events, __unused void *data)
-{
-	struct ss_job	*job = ss_job;
-	u_int		 i;
-
-	if (job == NULL)
-		return;
-	job->stalled = 1;
-	if (job->item != NULL) {
-		cmdq_continue(job->item);
-		job->item = NULL;
-	}
-	for (i = 0; i < job->nheld; i++)
-		cmdq_continue(job->held[i]);
-	job->nheld = 0;
-}
-
-/* Start the stall timer again. */
-static void
-ss_job_watch(struct ss_job *job)
-{
-	struct timeval	tv = { SESSION_SET_STALL, 0 };
-
-	evtimer_add(&job->stall, &tv);
-}
-
 /* Whether a step's window is there, with all its panes. */
 static int
 ss_step_made(struct ss_step *step)
@@ -1987,7 +1758,6 @@ ss_job_stepped(__unused struct cmdq_item *item, __unused void *data)
 		ss_job_show(status, 0);
 		free(status);
 	}
-	ss_job_watch(job);
 	evtimer_add(&job->timer, &tv);
 	return (CMD_RETURN_NORMAL);
 }
@@ -2026,6 +1796,9 @@ ss_job_start(struct ss_snap **snaps, char **files, u_int nfiles,
 {
 	struct ss_job	*job;
 	struct timeval	 tv = { 0, 0 };
+	const char	*dir;
+	char		*path;
+	u_int		 i;
 
 	job = xcalloc(1, sizeof *job);
 	job->snaps = snaps;
@@ -2033,19 +1806,25 @@ ss_job_start(struct ss_snap **snaps, char **files, u_int nfiles,
 	job->nfiles = nfiles;
 	job->item = item;
 	job->silent = silent;
+	if ((dir = ss_dir()) != NULL) {
+		path = ss_snapshot_path(dir, "-previous");
+		for (i = 0; i < nfiles; i++) {
+			if (strcmp(files[i], path) == 0)
+				job->previous = 1;
+		}
+		free(path);
+	}
 	job->failures = evbuffer_new();
 	if (job->failures == NULL)
 		fatalx("out of memory");
 	ss_restore(job, snaps, nfiles, replace, c);
 	evtimer_set(&job->timer, ss_job_step, NULL);
-	evtimer_set(&job->stall, ss_job_stalled, NULL);
 	ss_job = job;
 	server_add_message("restore-set: restoring %u windows", job->total);
 
-	/* Marked now, so a crash from here leaves the source to be offered. */
+	/* Marked now, so a crash from here leaves the previous set offered. */
 	ss_written = 0;
 	ss_flush(-1, 0, NULL);
-	ss_job_watch(job);
 	evtimer_add(&job->timer, &tv);
 }
 
@@ -2134,9 +1913,37 @@ session_set_restoring(void)
  * the restore runs on the global queue, which must never stop for it.
  */
 int
-session_set_hold(struct cmdq_item *item)
+session_set_hold(struct cmdq_item *item, struct cmd *cmd, struct client *c)
 {
-	if (ss_job == NULL || ss_job->stalled)
+	const struct cmd_entry	*entry = cmd_get_entry(cmd);
+	struct args		*args = cmd_get_args(cmd);
+	const char		*target = NULL;
+	char			*name, *end;
+	u_int			 i;
+	int			 hold = 0;
+
+	if (ss_job == NULL || cmd_run_shell_holding_queue())
+		return (0);
+	if (entry == &cmd_new_session_entry)
+		target = args_get(args, 's');
+	else if (entry == &cmd_new_window_entry) {
+		target = args_get(args, 't');
+		if (target == NULL && c != NULL && c->session != NULL)
+			target = c->session->name;
+	} else
+		hold = 1;
+	if (target != NULL) {
+		name = xstrdup(target + (*target == '='));
+		if ((end = strchr(name, ':')) != NULL)
+			*end = '\0';
+		for (i = 0; i < ss_job->nsteps && !hold; i++) {
+			if (ss_job->steps[i].session != NULL &&
+			    strcmp(ss_job->steps[i].session, name) == 0)
+				hold = 1;
+		}
+		free(name);
+	}
+	if (!hold)
 		return (0);
 	ss_job->held = xreallocarray(ss_job->held, ss_job->nheld + 1,
 	    sizeof *ss_job->held);

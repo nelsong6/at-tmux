@@ -48,7 +48,7 @@ cmd_restore_set_exec(struct cmd *self, struct cmdq_item *item)
 	const char	**files, *last;
 	char		*status, *cause = NULL;
 	u_int		 i, n = args_count(args);
-	int		 failed, wait = (cmdq_get_client(item) != NULL);
+	int		 failed, wait;
 
 	if (n == 0) {
 		status = session_set_restore_status();
@@ -63,6 +63,8 @@ cmd_restore_set_exec(struct cmd *self, struct cmdq_item *item)
 		return (CMD_RETURN_NORMAL);
 	}
 
+	/* The steps can't run until a run-shell running this client ends. */
+	wait = (cmdq_get_client(item) != NULL && !cmd_run_shell_holding_queue());
 	if (args_has(args, 'd') || tc == NULL || tc->session == NULL)
 		tc = NULL;
 	files = xcalloc(n, sizeof *files);

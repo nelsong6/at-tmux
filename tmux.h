@@ -1242,8 +1242,6 @@ struct window_pane {
 	char		*shell;
 	char		*cwd;
 	char		*session_set_command; /* session-set.c */
-	time_t		 session_set_unsaved;
-	int		 session_set_reported;
 
 	pid_t		 pid;
 	char		 tty[TTY_NAME_MAX];
@@ -3657,7 +3655,10 @@ int	 session_set_restore(const char **, u_int, struct client *,
 char	*session_set_restore_status(void);
 const char *session_set_restore_last(void);
 int	 session_set_restoring(void);
-int	 session_set_hold(struct cmdq_item *);
+int	 session_set_hold(struct cmdq_item *, struct cmd *, struct client *);
+
+/* cmd-run-shell.c */
+int	 cmd_run_shell_holding_queue(void);
 void	 session_set_offer_soon(void);
 
 /* session.c */
