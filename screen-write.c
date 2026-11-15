@@ -2493,8 +2493,9 @@ screen_write_placeimage(struct screen_write_ctx *ctx, struct sixel_image *si,
 
 /*
  * Keep an image as a virtual placement, shown where the program writes its
- * placeholders (image-placeholder.c). One it replaces had placeholders
- * drawn with its pixels, so the pane is drawn again.
+ * placeholders (image-placeholder.c). Placeholders naming it may be on
+ * screen already, written before it came or drawn with the pixels of one it
+ * replaces, so the pane is drawn again.
  */
 void
 screen_write_placeimage_virtual(struct screen_write_ctx *ctx,
@@ -2503,7 +2504,7 @@ screen_write_placeimage_virtual(struct screen_write_ctx *ctx,
 	int	replaced;
 
 	image_virtual_place(ctx->s, si, id, &replaced);
-	if (replaced && ctx->wp != NULL)
+	if (ctx->wp != NULL)
 		ctx->wp->flags |= PANE_REDRAW;
 }
 
