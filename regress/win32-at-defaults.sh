@@ -4,8 +4,9 @@
 # configuration file of its own, starts with them, returns to them on set -u,
 # leaves what only the at server does (Win+`) to the at server, and lets a
 # plain drag select over a program that asked only for clicks (TMUX-227), and
-# passes a program's links on to the terminal (ATC-154). The programs at keeps
-# running start from home-sync's programs.conf (AHT-193).
+# passes a program's links (ATC-154) and copies (OSC 52, TMUX-256) on to the
+# terminal. The programs at keeps running start from home-sync's programs.conf
+# (AHT-193).
 
 PATH=/bin:/usr/bin
 TERM=screen
@@ -149,6 +150,28 @@ linked() {
 wait_until linked ||
     fail "the link never reached the terminal: $($OUTER capture-pane -ep | grep 'LINK TEXT' | od -c | head -5)"
 echo "PASS: a program's link reaches the terminal as a hyperlink"
+
+# A program's copy (OSC 52, as at-claude writes it) reaches the terminal's
+# clipboard: this server passes it to the client, whose terminal is the outer
+# server's pane, and the outer server, this build too, passes it on, keeping it
+# as its paste buffer (TMUX-256: nelsonlaptop's at-claude windows are clients
+# inside a pane of nelsonpc's at). Each server it passes keeps a paste buffer.
+[ "$($TMUX show -sv set-clipboard | tr -d '\r')" = on ] ||
+    fail "set-clipboard is $($TMUX show -sv set-clipboard)"
+features | grep -q clipboard ||
+    fail "the client has no clipboard feature: $(features)"
+COPY=AT-CLIPBOARD-COPY
+cat >"$HOMEDIR/copy.sh" <<EOF
+printf '\033]52;c;$(printf %s "$COPY" | base64)\007COPIED\n'
+exec sleep 600
+EOF
+$TMUX respawn-pane -k -t drag \
+    "$(cygpath -d /usr/bin/bash) $(cygpath -m "$HOMEDIR/copy.sh")"
+copied_to() { "$@" show-buffer 2>/dev/null | tr -d '\r' | grep -q "^$COPY\$"; }
+wait_until copied_to $OUTER ||
+    fail "the copy never reached the terminal: buffer '$($OUTER show-buffer 2>/dev/null)'"
+copied_to $TMUX || fail "the server kept no paste buffer of the copy"
+echo "PASS: a program's copy reaches the terminal's clipboard through both servers"
 
 # home-sync's programs.conf gives every server the system-session alias, and
 # its starts are the at server's alone, run as it starts (AHT-193).

@@ -82,5 +82,22 @@ kitty keyboard protocol and synchronized output. The terminal opens a link on Ct
 and underlines it under the pointer; a plain click, such as one that only focuses a pane,
 goes to tmux and the program and opens nothing (ATC-154; `regress/win32-at-defaults.sh`).
 
+A program's copy (OSC 52, which at-claude writes when text is copied) is passed on:
+`set-clipboard` is `on`, where tmux's default, `external`, drops it. The server sends it
+to every client whose current window holds the pane, so it reaches at-terminal's
+clipboard, through more than one server too: nelsonlaptop's at-claude windows are
+clients of its own server running inside a pane of nelsonpc's, and each server passes
+the copy on (TMUX-256, ATC-216; `regress/win32-at-defaults.sh`). What comes with it:
+
+- every copy also becomes a tmux paste buffer on each server it passes, so
+  `paste-buffer` and the buffer list hold what programs copied;
+- a client with a popup or menu open (the at menu, a confirm prompt's menu) gets no
+  copy sent while it is open;
+- a client whose terminal has no `clipboard` feature gets none. A client whose
+  `TERM` matches `xterm*`, as at-terminal's does, has it from `terminal-features`; one
+  inside another tmux's pane (`TERM` is `tmux-256color`) has it only from that tmux's
+  reply to its terminal queries, and a nested client that attached while its outer
+  server had no client of its own was seen to get none.
+
 At an upgrade, a binding identical to this build's default becomes that default. Test:
 `regress/win32-at-defaults.sh`, and `win32-upgrade-defaults.sh` for the upgrade.

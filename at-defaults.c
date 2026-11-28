@@ -90,6 +90,19 @@ static const struct {
 	  "None" },
 
 	/*
+	 * A program's copy (OSC 52, as at-claude writes it) is passed on to every
+	 * client showing its pane, so it reaches at-terminal's clipboard, through
+	 * a nested server too: nelsonlaptop's at-claude windows are clients of its
+	 * server inside a pane of nelsonpc's, and each server passes it on
+	 * (TMUX-256, ATC-216). tmux's default, external, drops a program's OSC 52.
+	 * Each copy also leaves a paste buffer on every server it passes; a client
+	 * with a popup or menu open gets none, nor one whose terminal has no
+	 * clipboard feature.
+	 */
+	{ "set-clipboard",
+	  "on" },
+
+	/*
 	 * A window is named by the title its program sets, else by the program;
 	 * the shell (pwsh, zsh elsewhere), its folder-name title and the hostname count as no title. A Codex
 	 * window takes the short name its hooks set (HOMECFG-129). at-claude names
