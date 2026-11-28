@@ -641,6 +641,23 @@ cmdq_fire_command(struct cmdq_item *item)
 	flags = !!(state->flags & CMDQ_STATE_CONTROL);
 	cmdq_guard(item, "begin", flags);
 
+	/*
+	 * A command from a client below the server's integrity level runs only
+	 * if it is allowed (server-low.c). Its commands carry the state that
+	 * says so, and anything else queued for it does too, but a hook's,
+	 * which runs what the user set.
+	 */
+	if (saved != NULL && (saved->flags & CLIENT_LOWTRUST) &&
+	    (~state->flags & CMDQ_STATE_NOHOOKS))
+		state->flags |= CMDQ_STATE_LOWTRUST;
+	if ((state->flags & CMDQ_STATE_LOWTRUST) &&
+	    server_low_command(cmd, &tmp) != 0) {
+		cmdq_error(item, "%s", tmp);
+		free(tmp);
+		retval = CMD_RETURN_ERROR;
+		goto out;
+	}
+
 	if (item->client == NULL)
 		item->client = cmd_find_client(item, NULL, 1);
 

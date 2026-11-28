@@ -934,7 +934,7 @@ int  win32_ipc_create_server(const char *label, uint16_t *port);
 int  win32_ipc_connect(const char *label);
 int  win32_ipc_connect_tty(const char *label, const char *tty_token);
 int  win32_ipc_verify_auth(int fd, const char *label, char *tty_token_out,
-	 size_t tty_token_size);
+	 size_t tty_token_size, int *low);
 void win32_ipc_cleanup(const char *label);
 int  win32_ipc_export(HANDLE child, uint64_t *pipe, uint16_t *port,
     char **nonces);

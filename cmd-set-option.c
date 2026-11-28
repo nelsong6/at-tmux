@@ -126,6 +126,13 @@ cmd_set_option_exec(struct cmd *self, struct cmdq_item *item)
 		expanded = format_single_from_target(item, value);
 		value = expanded;
 	}
+	if ((cmdq_get_flags(item) & CMDQ_STATE_LOWTRUST) &&
+	    server_low_option(name, idx, args_has(args, 'u') ? NULL : value,
+	    &cause) != 0) {
+		cmdq_error(item, "%s", cause);
+		free(cause);
+		goto fail;
+	}
 
 	/* Get the scope and table for the option .*/
 	scope = options_scope_from_name(args, window, name, target, &oo,

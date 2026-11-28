@@ -1945,6 +1945,7 @@ struct cmd_parse_input {
 #define CMDQ_STATE_REPEAT 0x1
 #define CMDQ_STATE_CONTROL 0x2
 #define CMDQ_STATE_NOHOOKS 0x4
+#define CMDQ_STATE_LOWTRUST 0x8
 
 /* Command queue callback. */
 typedef enum cmd_retval (*cmdq_cb) (struct cmdq_item *, void *);
@@ -2152,7 +2153,7 @@ struct client {
 #define CLIENT_CONTROL_PAUSEAFTER 0x100000000ULL
 #define CLIENT_CONTROL_WAITEXIT 0x200000000ULL
 #define CLIENT_WINDOWSIZECHANGED 0x400000000ULL
-/* 0x800000000ULL unused */
+#define CLIENT_LOWTRUST 0x800000000ULL
 #define CLIENT_BRACKETPASTING 0x1000000000ULL
 #define CLIENT_ASSUMEPASTING 0x2000000000ULL
 #define CLIENT_REDRAWSCROLLBARS 0x4000000000ULL
@@ -3120,8 +3121,8 @@ void	 server_add_accept(int);
 void printflike(1, 2) server_add_message(const char *, ...);
 int	 server_create_socket(uint64_t, char **);
 #ifdef _WIN32
-void	 server_add_pending_tty(const char *, int);
-int	 server_get_pending_tty(const char *);
+void	 server_add_pending_tty(const char *, int, int);
+int	 server_get_pending_tty(const char *, int);
 #endif
 
 /* server-client.c */
@@ -4072,6 +4073,11 @@ struct sixel_image *sixel_from_pixels(const u_char *, u_int, u_int, u_int,
 void		 sixel_cell_size(struct sixel_image *, u_int *, u_int *);
 struct screen	*sixel_to_screen(struct sixel_image *);
 #endif
+
+/* server-low.c */
+int			 server_low_command(struct cmd *, char **);
+int			 server_low_option(const char *, int, const char *,
+			     char **);
 
 /* server-acl.c */
 void			 server_acl_init(void);

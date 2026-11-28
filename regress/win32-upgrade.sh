@@ -22,7 +22,8 @@ printf "set -g default-shell '%s'\nset -g focus-events on\n" "$COMSPEC" >$CFG
 OUT=$(mktemp)
 BG_BEFORE=$(mktemp)
 BG_AFTER=$(mktemp)
-trap "rm -f $CFG $OUT $BG_BEFORE $BG_AFTER; $TMUX kill-server 2>/dev/null; $OUTER kill-server 2>/dev/null" 0 1 15
+LOWDIR=$(mktemp -d)
+trap "rm -f $CFG $OUT $BG_BEFORE $BG_AFTER; rm -rf $LOWDIR; $TMUX kill-server 2>/dev/null; $OUTER kill-server 2>/dev/null" 0 1 15
 FAIL=0
 EXE=$(cygpath -w "$TEST_TMUX")
 
@@ -145,6 +146,23 @@ client_count_is 1 || fail "client lost"
 	fail "client name lost: $($TMUX list-clients -F '#{client_name}')"
 [ "$($TMUX display -p '#{S:#{session_name} }' | tr -d '\r')" = "up3 up up2 " ] ||
 	fail "sessions row order lost"
+
+# A client at Low (an agent) reaches the new server through the low pipe it
+# made, the old server having closed its own, and is still refused what it may
+# not run (win32-low-trust.sh). Its TEMP is a folder labelled Low.
+LOWTEMP=$(cygpath -w "$LOWDIR")
+MSYS2_ARG_CONV_EXCL='*' "$(cygpath -u "$SYSTEMROOT")/System32/icacls.exe" \
+    "$LOWTEMP" /setintegritylevel Low >/dev/null || fail "labelling a folder Low"
+low() {
+	TEMP=$LOWTEMP TMP=$LOWTEMP MSYS2_ARG_CONV_EXCL='*' \
+	    "$(cygpath -u "$POWERSHELL_EXE")" -NoProfile -ExecutionPolicy Bypass \
+	    -File "$(cygpath -w "$(dirname "$0")/win32-low.ps1")" -Exe "$EXE" \
+	    -Arguments "-L$TEST_SOCKET $1"
+}
+[ "$(low 'display-message -p "#{pid}"' | tr -d '\r')" = "$PID1" ] ||
+	fail "a client at Low didn't reach the new server"
+low 'run-shell "echo hi"' >/dev/null && fail "at Low, run-shell ran after the upgrade"
+
 $TMUX new -d -sup4 < /dev/null
 [ "$($TMUX display -p '#{S:#{session_name} }' | tr -d '\r')" = "up3 up up2 up4 " ] ||
 	fail "a session made after the upgrade is not last"

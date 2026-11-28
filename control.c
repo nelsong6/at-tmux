@@ -566,7 +566,8 @@ control_read_callback(__unused struct bufferevent *bufev, void *data)
 			break;
 		}
 
-		state = cmdq_new_state(NULL, NULL, CMDQ_STATE_CONTROL);
+		state = cmdq_new_state(NULL, NULL, CMDQ_STATE_CONTROL|
+		    ((c->flags & CLIENT_LOWTRUST) ? CMDQ_STATE_LOWTRUST : 0));
 		status = cmd_parse_and_append(line, NULL, c, state, &error);
 		if (status == CMD_PARSE_ERROR)
 			cmdq_append(c, cmdq_get_callback(control_error, error));

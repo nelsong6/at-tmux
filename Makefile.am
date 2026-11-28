@@ -203,6 +203,7 @@ dist_tmux_SOURCES = \
 	server-acl.c \
 	server-client.c \
 	server-fn.c \
+	server-low.c \
 	server-upgrade.c \
 	server.c \
 	flight.c \

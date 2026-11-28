@@ -3831,6 +3831,11 @@ format_create(struct client *c, struct cmdq_item *item, int tag, int flags)
 	ft->tag = tag;
 	ft->flags = flags;
 
+	/* A client below the server's level runs nothing (server-low.c). */
+	if ((item != NULL && (cmdq_get_flags(item) & CMDQ_STATE_LOWTRUST)) ||
+	    (c != NULL && (c->flags & CLIENT_LOWTRUST)))
+		ft->flags |= FORMAT_NOJOBS;
+
 	if (item != NULL)
 		format_create_add_item(ft, item);
 

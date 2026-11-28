@@ -86,6 +86,7 @@ server_pending_ttys(void)
 struct pending_tty {
 	char			 token[65];
 	int			 fd;
+	int			 low;	/* from below the server's level */
 	time_t			 created;
 	TAILQ_ENTRY(pending_tty) entry;
 };
@@ -112,7 +113,7 @@ server_pending_ttys(void)
 }
 
 void
-server_add_pending_tty(const char *token, int fd)
+server_add_pending_tty(const char *token, int fd, int low)
 {
 	struct pending_tty	*pt, *pt_next;
 	time_t			 now;
@@ -142,19 +143,24 @@ server_add_pending_tty(const char *token, int fd)
 	pt = xcalloc(1, sizeof *pt);
 	strlcpy(pt->token, token, sizeof pt->token);
 	pt->fd = fd;
+	pt->low = low;
 	pt->created = now;
 	TAILQ_INSERT_TAIL(&pending_ttys, pt, entry);
 	log_debug("added pending tty: token=%s fd=%d", token, fd);
 }
 
+/*
+ * Claim the tty channel for TOKEN, for a client that is low-trust if LOW: a
+ * channel from below the server's integrity level is never a full client's.
+ */
 int
-server_get_pending_tty(const char *token)
+server_get_pending_tty(const char *token, int low)
 {
 	struct pending_tty	*pt, *pt_next;
 	int			 fd;
 
 	TAILQ_FOREACH_SAFE(pt, &pending_ttys, entry, pt_next) {
-		if (strcmp(pt->token, token) == 0) {
+		if (strcmp(pt->token, token) == 0 && (low || !pt->low)) {
 			fd = pt->fd;
 			TAILQ_REMOVE(&pending_ttys, pt, entry);
 			free(pt);
@@ -543,7 +549,7 @@ server_accept(int fd, short events, __unused void *data)
 {
 	struct sockaddr_storage	 sa;
 	socklen_t		 slen = sizeof sa;
-	int			 newfd;
+	int			 newfd, low = 0;
 	struct client		*c;
 
 	server_add_accept(0);
@@ -574,7 +580,7 @@ server_accept(int fd, short events, __unused void *data)
 		int auth_result;
 
 		auth_result = win32_ipc_verify_auth(newfd, socket_path,
-		    tty_token, sizeof tty_token);
+		    tty_token, sizeof tty_token, &low);
 		if (auth_result == -1) {
 			closesocket((SOCKET)newfd);
 			return;
@@ -582,12 +588,20 @@ server_accept(int fd, short events, __unused void *data)
 		if (auth_result == 1) {
 			/*
 			 * TTY channel. Try to find a client already
-			 * waiting for this token; otherwise queue it.
+			 * waiting for this token; otherwise queue it. One
+			 * from below the server's integrity level is only
+			 * for a client from there too.
 			 */
 			struct client *tc;
 			TAILQ_FOREACH(tc, &clients, entry) {
 				if (tc->tty_token != NULL &&
 				    strcmp(tc->tty_token, tty_token) == 0) {
+					if (low &&
+					    (~tc->flags & CLIENT_LOWTRUST)) {
+						closesocket((SOCKET)newfd);
+						server_add_accept(0);
+						return;
+					}
 					tc->fd = newfd;
 					log_debug("matched tty fd %d for "
 					    "client %p", newfd, tc);
@@ -624,7 +638,7 @@ server_accept(int fd, short events, __unused void *data)
 					return;
 				}
 			}
-			server_add_pending_tty(tty_token, newfd);
+			server_add_pending_tty(tty_token, newfd, low);
 			return;
 		}
 	}
@@ -639,6 +653,10 @@ server_accept(int fd, short events, __unused void *data)
 		return;
 	}
 	c = server_client_create(newfd);
+	if (low) {
+		c->flags |= CLIENT_LOWTRUST;
+		log_debug("client %p is below the server's integrity level", c);
+	}
 	if (!server_acl_join(c)) {
 		c->exit_message = xstrdup("access not allowed");
 		c->flags |= CLIENT_EXIT;

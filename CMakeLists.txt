@@ -176,6 +176,7 @@ set(TMUX_SOURCES
     server-acl.c
     server-client.c
     server-fn.c
+    server-low.c
     server-upgrade.c
     flight.c
     key-trace.c
@@ -504,7 +505,7 @@ foreach(script win32-has-session win32-file win32-strftime win32-char-width
         win32-tty-pending win32-clock win32-respawn-failed win32-respawn-hold)
     tmux_test(${script} ${script}.sh build)
 endforeach()
-foreach(script win32-message-log win32-run-shell-background)
+foreach(script win32-message-log win32-run-shell-background win32-low-trust)
     tmux_test(${script} ${script}.sh build TIMEOUT 300)
 endforeach()
 foreach(script win32-layout win32-attach-size win32-cell-size win32-wrap)

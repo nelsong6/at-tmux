@@ -3706,6 +3706,31 @@ server_client_read_only(struct cmdq_item *item, __unused void *data)
 	return (CMD_RETURN_ERROR);
 }
 
+/*
+ * The state a client's commands start with: those of a client below the
+ * server's integrity level are checked before each runs (server-low.c).
+ */
+static struct cmdq_state *
+server_client_command_state(struct client *c)
+{
+	if (c->flags & CLIENT_LOWTRUST)
+		return (cmdq_new_state(NULL, NULL, CMDQ_STATE_LOWTRUST));
+	return (NULL);
+}
+
+/* Queue a client's commands with the state they start with. */
+static struct cmdq_item *
+server_client_get_command(struct client *c, struct cmd_list *cmdlist)
+{
+	struct cmdq_state	*state = server_client_command_state(c);
+	struct cmdq_item	*item;
+
+	item = cmdq_get_command(cmdlist, state);
+	if (state != NULL)
+		cmdq_free_state(state);
+	return (item);
+}
+
 /* Callback for default command. */
 static enum cmd_retval
 server_client_default_command(struct cmdq_item *item, __unused void *data)
@@ -3719,7 +3744,7 @@ server_client_default_command(struct cmdq_item *item, __unused void *data)
 	    !cmd_list_all_have(cmdlist, CMD_READONLY))
 		new_item = cmdq_get_callback(server_client_read_only, NULL);
 	else
-		new_item = cmdq_get_command(cmdlist, NULL);
+		new_item = server_client_get_command(c, cmdlist);
 	cmdq_insert_after(item, new_item);
 	return (CMD_RETURN_NORMAL);
 }
@@ -3792,7 +3817,7 @@ server_client_dispatch_command(struct client *c, struct imsg *imsg)
 			new_item = cmdq_get_callback(server_client_read_only,
 			    NULL);
 		} else
-			new_item = cmdq_get_command(pr->cmdlist, NULL);
+			new_item = server_client_get_command(c, pr->cmdlist);
 		cmd_list_free(pr->cmdlist);
 	}
 	cmdq_append(c, new_item);
@@ -3913,7 +3938,8 @@ server_client_dispatch_identify(struct client *c, struct imsg *imsg)
 		log_debug("client %p IDENTIFY_TTYTOKEN %s", c, data);
 		/* Try to find a matching pending tty connection. */
 		{
-			int tty_fd = server_get_pending_tty(data);
+			int tty_fd = server_get_pending_tty(data,
+			    !!(c->flags & CLIENT_LOWTRUST));
 			if (tty_fd != -1) {
 				c->fd = tty_fd;
 				free(c->tty_token);
@@ -3953,7 +3979,8 @@ server_client_dispatch_identify(struct client *c, struct imsg *imsg)
 	 * TTY channel can arrive on the next event-loop iteration.
 	 */
 	if (c->fd == -1 && c->tty_token != NULL) {
-		int tty_fd = server_get_pending_tty(c->tty_token);
+		int tty_fd = server_get_pending_tty(c->tty_token,
+		    !!(c->flags & CLIENT_LOWTRUST));
 		if (tty_fd != -1) {
 			c->fd = tty_fd;
 			log_debug("client %p late-matched tty fd %d",

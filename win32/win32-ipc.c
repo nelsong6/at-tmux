@@ -7,6 +7,15 @@
  * generates an ephemeral nonce, and writes "port:nonce\n" to the client.
  * The client then connects to the TCP port and sends the nonce.  This gives
  * kernel-level user isolation (pipe ACL) with libevent-compatible I/O (TCP).
+ *
+ * The pipe carries the server's own integrity level as its mandatory label, so
+ * Windows lets no process of the user's below that level open it (no-write-up).
+ * Such a process, an agent run at Low, uses a second pipe, the same name with
+ * "@low" after it, labelled Low; every nonce given through it is marked low,
+ * and the client that presents one is low-trust (CLIENT_LOWTRUST, server-low.c).
+ * Which pipe a client could open is what decides: nothing is read from the
+ * client, and a process ID could be another process's by the time it was used.
+ * A server at Low itself makes no second pipe, since its first admits Low.
  */
 
 #include <sys/types.h>
@@ -29,10 +38,14 @@ BOOLEAN NTAPI RtlGenRandom(PVOID RandomBuffer, ULONG RandomBufferLength);
 #define MAX_PENDING_NONCES	1024
 #define PIPE_WAIT_TIMEOUT_MS	5000
 
+/* The low pipe's name after the first's; no label has an @ (make_label). */
+#define LOW_PIPE_SUFFIX		"@low"
+
 struct pending_nonce {
 	char	 nonce[AUTH_TOKEN_LEN * 2 + 1];	/* 64 hex chars + NUL */
 	uint64_t created;			/* order of issue */
 	int	 used;
+	int	 low;				/* given through the low pipe */
 };
 
 static struct pending_nonce	pending_nonces[MAX_PENDING_NONCES];
@@ -41,11 +54,25 @@ static CRITICAL_SECTION		nonce_lock;
 static int			nonce_lock_init;
 
 static HANDLE			discovery_pipe = INVALID_HANDLE_VALUE;
-static HANDLE			pipe_thread_handle;
+static HANDLE			low_pipe = INVALID_HANDLE_VALUE;
 static HANDLE			pipe_shutdown_event;
 static volatile int		pipe_thread_running;
 static uint16_t			server_tcp_port;
 static char			server_pipe_name[256];
+static char			server_low_pipe_name[256];
+static DWORD			server_integrity;
+
+/* A pipe the accept threads answer on, and whether its clients are low. */
+struct pipe_listener {
+	HANDLE	*pipe;
+	int	 low;
+	HANDLE	 thread;
+};
+static struct pipe_listener	pipe_listeners[] = {
+	{ &discovery_pipe, 0, NULL },
+	{ &low_pipe, 1, NULL },
+};
+#define NLISTENERS (sizeof pipe_listeners / sizeof pipe_listeners[0])
 
 /*
  * Get the named pipe path for a label.
@@ -62,17 +89,85 @@ get_pipe_name(const char *label)
 	return (name);
 }
 
+/* The low pipe's path for a label: \\.\pipe\tmux-<USERNAME>-<label>@low */
+static const char *
+get_low_pipe_name(const char *label)
+{
+	static char	name[256];
+
+	snprintf(name, sizeof name, "\\\\.\\pipe\\%s" LOW_PIPE_SUFFIX, label);
+	return (name);
+}
+
+/* A token's integrity level, the RID of its mandatory label; 0 if unknown. */
+static DWORD
+token_integrity(HANDLE token)
+{
+	TOKEN_MANDATORY_LABEL	*tml;
+	DWORD			 len = 0, rid = 0;
+	PSID			 sid;
+
+	GetTokenInformation(token, TokenIntegrityLevel, NULL, 0, &len);
+	if (len == 0 || (tml = malloc(len)) == NULL)
+		return (0);
+	if (GetTokenInformation(token, TokenIntegrityLevel, tml, len, &len)) {
+		sid = tml->Label.Sid;
+		rid = *GetSidSubAuthority(sid, *GetSidSubAuthorityCount(sid) - 1);
+	}
+	free(tml);
+	return (rid);
+}
+
+/* Read this server's integrity level, which labels its pipes. */
+static void
+server_integrity_init(void)
+{
+	HANDLE	token;
+
+	if (server_integrity != 0)
+		return;
+	if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+		server_integrity = token_integrity(token);
+		CloseHandle(token);
+	}
+	if (server_integrity == 0)
+		server_integrity = SECURITY_MANDATORY_MEDIUM_RID;
+}
+
+/* The SDDL label for the server's own integrity level. */
+static const char *
+server_label(void)
+{
+	if (server_integrity >= SECURITY_MANDATORY_SYSTEM_RID)
+		return ("SI");
+	if (server_integrity >= SECURITY_MANDATORY_HIGH_RID)
+		return ("HI");
+	if (server_integrity >= SECURITY_MANDATORY_MEDIUM_RID)
+		return ("ME");
+	return ("LW");
+}
+
+/* Whether this server makes a low pipe: one at Low admits Low already. */
+static int
+server_has_low_pipe(void)
+{
+	return (server_integrity > SECURITY_MANDATORY_LOW_RID);
+}
+
 /*
- * Create a named pipe with a DACL granting access only to the current user.
+ * Create a named pipe with a DACL granting access only to the current user,
+ * and a mandatory label of LABEL ("LW" for Low and so on) with no-write-up.
  * The pipe is created with FILE_FLAG_OVERLAPPED so the accept thread can
- * use overlapped ConnectNamedPipe with a shutdown event.
+ * use overlapped ConnectNamedPipe with a shutdown event. FIRST adds
+ * FILE_FLAG_FIRST_PIPE_INSTANCE, so a pipe of the name someone else made
+ * fails rather than being shared.
  * Returns pipe HANDLE or INVALID_HANDLE_VALUE on failure.
  */
 static HANDLE
-create_discovery_pipe(const char *pipe_name)
+create_discovery_pipe(const char *pipe_name, const char *label, int first)
 {
 	HANDLE			h, token;
-	DWORD			len;
+	DWORD			len, mode;
 	TOKEN_USER		*tu = NULL;
 	char			*sid_str = NULL;
 	char			sddl[256];
@@ -100,7 +195,8 @@ create_discovery_pipe(const char *pipe_name)
 	free(tu);
 
 	/* Build SDDL: DACL grants only current user full access. */
-	snprintf(sddl, sizeof sddl, "D:P(A;;GA;;;%s)", sid_str);
+	snprintf(sddl, sizeof sddl, "D:P(A;;GA;;;%s)S:(ML;;NW;;;%s)", sid_str,
+	    label);
 	LocalFree(sid_str);
 
 	if (!ConvertStringSecurityDescriptorToSecurityDescriptorA(
@@ -112,8 +208,10 @@ create_discovery_pipe(const char *pipe_name)
 	sa.lpSecurityDescriptor = sd;
 	sa.bInheritHandle = FALSE;
 
-	h = CreateNamedPipeA(pipe_name,
-	    PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
+	mode = PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED;
+	if (first)
+		mode |= FILE_FLAG_FIRST_PIPE_INSTANCE;
+	h = CreateNamedPipeA(pipe_name, mode,
 	    PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT,
 	    1,		/* max instances — prevents pipe name squatting */
 	    256, 256,	/* output/input buffer sizes */
@@ -123,9 +221,18 @@ create_discovery_pipe(const char *pipe_name)
 	return (h);
 }
 
+/* Make the low pipe, if this server has one; without it, Low can't connect. */
+static void
+create_low_pipe(void)
+{
+	if (!server_has_low_pipe() || low_pipe != INVALID_HANDLE_VALUE)
+		return;
+	low_pipe = create_discovery_pipe(server_low_pipe_name, "LW", 1);
+}
+
 /*
- * Generate a nonce and add it to the pending list.
- * Writes the hex string to nonce_out.
+ * Generate a nonce and add it to the pending list, marked LOW if it goes to a
+ * client through the low pipe. Writes the hex string to nonce_out.
  *
  * A pending nonce is a client waiting for the main thread, and each client has
  * two, so it stays for however long the server is busy: neither time nor a full
@@ -135,7 +242,7 @@ create_discovery_pipe(const char *pipe_name)
  * Returns 0 on success, -1 if RNG fails.
  */
 static int
-add_pending_nonce(char *nonce_out)
+add_pending_nonce(char *nonce_out, int low)
 {
 	unsigned char	random_bytes[AUTH_TOKEN_LEN];
 	int		i, slot = -1;
@@ -161,16 +268,18 @@ add_pending_nonce(char *nonce_out)
 	    sizeof pending_nonces[slot].nonce);
 	pending_nonces[slot].created = ++nonce_issued;
 	pending_nonces[slot].used = 1;
+	pending_nonces[slot].low = low;
 	LeaveCriticalSection(&nonce_lock);
 	return (0);
 }
 
 /*
- * Look up and consume a nonce from the pending list.
+ * Look up and consume a nonce from the pending list, setting *low if it was
+ * given through the low pipe.
  * Returns 0 if found and valid, -1 otherwise.
  */
 static int
-consume_pending_nonce(const char *nonce)
+consume_pending_nonce(const char *nonce, int *low)
 {
 	int	i;
 
@@ -180,6 +289,7 @@ consume_pending_nonce(const char *nonce)
 			continue;
 		if (strcmp(pending_nonces[i].nonce, nonce) == 0) {
 			pending_nonces[i].used = 0;
+			*low = pending_nonces[i].low;
 			LeaveCriticalSection(&nonce_lock);
 			return (0);
 		}
@@ -190,7 +300,7 @@ consume_pending_nonce(const char *nonce)
 }
 
 /*
- * Pipe accept thread.
+ * Pipe accept thread, one for each pipe (struct pipe_listener).
  * Waits for clients on the named pipe, generates a nonce, writes
  * "port:nonce\n" to the client, then disconnects and loops.
  * Uses overlapped ConnectNamedPipe so it can be woken by the shutdown event.
@@ -198,13 +308,13 @@ consume_pending_nonce(const char *nonce)
 static DWORD WINAPI
 pipe_accept_thread(LPVOID arg)
 {
-	OVERLAPPED	ov;
-	HANDLE		events[2];
-	char		nonce[AUTH_TOKEN_LEN * 2 + 1];
-	char		response[128];
-	DWORD		wait_result, bytes;
-
-	(void)arg;
+	struct pipe_listener	*pl = arg;
+	HANDLE			 pipe = *pl->pipe;
+	OVERLAPPED		 ov;
+	HANDLE			 events[2];
+	char			 nonce[AUTH_TOKEN_LEN * 2 + 1];
+	char			 response[128];
+	DWORD			 wait_result, bytes;
 
 	memset(&ov, 0, sizeof ov);
 	ov.hEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
@@ -217,7 +327,7 @@ pipe_accept_thread(LPVOID arg)
 	while (pipe_thread_running) {
 		ResetEvent(ov.hEvent);
 
-		if (ConnectNamedPipe(discovery_pipe, &ov)) {
+		if (ConnectNamedPipe(pipe, &ov)) {
 			/* Client connected immediately. */
 		} else {
 			DWORD err = GetLastError();
@@ -226,9 +336,9 @@ pipe_accept_thread(LPVOID arg)
 				    FALSE, INFINITE);
 				if (wait_result != WAIT_OBJECT_0) {
 					/* Shutdown or error. */
-					CancelIo(discovery_pipe);
-					GetOverlappedResult(discovery_pipe,
-					    &ov, &bytes, TRUE);
+					CancelIo(pipe);
+					GetOverlappedResult(pipe, &ov, &bytes,
+					    TRUE);
 					break;
 				}
 			} else if (err != ERROR_PIPE_CONNECTED) {
@@ -237,12 +347,12 @@ pipe_accept_thread(LPVOID arg)
 		}
 
 		if (!pipe_thread_running) {
-			DisconnectNamedPipe(discovery_pipe);
+			DisconnectNamedPipe(pipe);
 			break;
 		}
 
 		/* Generate nonce and send port:nonce to client. */
-		if (add_pending_nonce(nonce) == 0) {
+		if (add_pending_nonce(nonce, pl->low) == 0) {
 			OVERLAPPED	ov_w;
 			DWORD		written;
 
@@ -251,22 +361,61 @@ pipe_accept_thread(LPVOID arg)
 
 			memset(&ov_w, 0, sizeof ov_w);
 			ov_w.hEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
-			if (!WriteFile(discovery_pipe, response,
-			    (DWORD)strlen(response), NULL, &ov_w)) {
+			if (!WriteFile(pipe, response, (DWORD)strlen(response),
+			    NULL, &ov_w)) {
 				if (GetLastError() == ERROR_IO_PENDING)
-					GetOverlappedResult(discovery_pipe,
-					    &ov_w, &written, TRUE);
+					GetOverlappedResult(pipe, &ov_w,
+					    &written, TRUE);
 			}
-			FlushFileBuffers(discovery_pipe);
+			FlushFileBuffers(pipe);
 			if (ov_w.hEvent != NULL)
 				CloseHandle(ov_w.hEvent);
 		}
 
-		DisconnectNamedPipe(discovery_pipe);
+		DisconnectNamedPipe(pipe);
 	}
 
 	CloseHandle(ov.hEvent);
 	return (0);
+}
+
+/*
+ * Open a server's pipe using the MSDN-recommended retry pattern.
+ * CreateFile may fail with ERROR_PIPE_BUSY if the single pipe instance is
+ * between DisconnectNamedPipe and the next ConnectNamedPipe in the accept
+ * thread.  WaitNamedPipe waits for the instance to become available again.
+ * If no pipe exists at all (ERROR_FILE_NOT_FOUND), fail immediately unless
+ * WAIT_MISSING: that is the normal "no server running" fast-fail path, but a
+ * low pipe missing while the first is there is one being made again.
+ * Returns the pipe, or INVALID_HANDLE_VALUE with the error in GetLastError().
+ */
+static HANDLE
+open_pipe(const char *pipe_name, int wait_missing)
+{
+	HANDLE	pipe;
+	DWORD	error;
+	int	tries = PIPE_WAIT_TIMEOUT_MS / 50;
+
+	for (;;) {
+		pipe = CreateFileA(pipe_name, GENERIC_READ | GENERIC_WRITE,
+		    0, NULL, OPEN_EXISTING, 0, NULL);
+		if (pipe != INVALID_HANDLE_VALUE)
+			return (pipe);
+		error = GetLastError();
+		if (error == ERROR_FILE_NOT_FOUND && wait_missing &&
+		    tries-- > 0) {
+			Sleep(50);
+			continue;
+		}
+		if (error != ERROR_PIPE_BUSY)
+			break;
+		if (!WaitNamedPipeA(pipe_name, PIPE_WAIT_TIMEOUT_MS)) {
+			error = GetLastError();
+			break;
+		}
+	}
+	SetLastError(error);
+	return (INVALID_HANDLE_VALUE);
 }
 
 /*
@@ -279,7 +428,6 @@ pipe_accept_thread(LPVOID arg)
 static SOCKET
 pipe_discover_and_connect(const char *label, char *nonce_out, size_t nonce_size)
 {
-	const char		*pipe_name;
 	HANDLE			pipe;
 	char			buf[128];
 	DWORD			nread;
@@ -287,32 +435,22 @@ pipe_discover_and_connect(const char *label, char *nonce_out, size_t nonce_size)
 	SOCKET			s;
 	struct sockaddr_in	addr;
 
-	pipe_name = get_pipe_name(label);
-
 	/*
-	 * Open the pipe using the MSDN-recommended retry pattern.
-	 * CreateFile may fail with ERROR_PIPE_BUSY if the single pipe
-	 * instance is between DisconnectNamedPipe and the next
-	 * ConnectNamedPipe in the accept thread.  WaitNamedPipe waits
-	 * for the instance to become available again.  If no pipe
-	 * exists at all (ERROR_FILE_NOT_FOUND), fail immediately —
-	 * this is the normal "no server running" fast-fail path.
+	 * A process below the server's integrity level is refused the first
+	 * pipe by its label, and uses the low pipe.
 	 */
-	for (;;) {
-		pipe = CreateFileA(pipe_name, GENERIC_READ | GENERIC_WRITE,
-		    0, NULL, OPEN_EXISTING, 0, NULL);
-		if (pipe != INVALID_HANDLE_VALUE)
-			break;
-		if (GetLastError() != ERROR_PIPE_BUSY) {
-			errno = (GetLastError() == ERROR_FILE_NOT_FOUND ?
-			    ECONNREFUSED : EBUSY);
+	pipe = open_pipe(get_pipe_name(label), 0);
+	if (pipe == INVALID_HANDLE_VALUE && GetLastError() == ERROR_ACCESS_DENIED) {
+		pipe = open_pipe(get_low_pipe_name(label), 1);
+		if (pipe == INVALID_HANDLE_VALUE) {
+			errno = EBUSY;
 			return (INVALID_SOCKET);
 		}
-		if (!WaitNamedPipeA(pipe_name, PIPE_WAIT_TIMEOUT_MS)) {
-			errno = (GetLastError() == ERROR_FILE_NOT_FOUND ?
-			    ECONNREFUSED : EBUSY);
-			return (INVALID_SOCKET);
-		}
+	}
+	if (pipe == INVALID_HANDLE_VALUE) {
+		errno = (GetLastError() == ERROR_FILE_NOT_FOUND ?
+		    ECONNREFUSED : EBUSY);
+		return (INVALID_SOCKET);
 	}
 
 	/* Read "port:nonce\n" from pipe. */
@@ -360,9 +498,61 @@ pipe_discover_and_connect(const char *label, char *nonce_out, size_t nonce_size)
 	return (s);
 }
 
+/* Stop the pipe accept threads, leaving the pipes open. */
+static void
+pipe_thread_stop(void)
+{
+	u_int	i;
+
+	pipe_thread_running = 0;
+	if (pipe_shutdown_event != NULL)
+		SetEvent(pipe_shutdown_event);
+	for (i = 0; i < NLISTENERS; i++) {
+		if (pipe_listeners[i].thread == NULL)
+			continue;
+		WaitForSingleObject(pipe_listeners[i].thread, INFINITE);
+		CloseHandle(pipe_listeners[i].thread);
+		pipe_listeners[i].thread = NULL;
+	}
+}
+
+/* Start an accept thread for each pipe there is. */
+static int
+pipe_thread_start(void)
+{
+	u_int	i;
+
+	if (pipe_shutdown_event == NULL)
+		pipe_shutdown_event = CreateEvent(NULL, TRUE, FALSE, NULL);
+	else
+		ResetEvent(pipe_shutdown_event);
+	if (pipe_shutdown_event == NULL)
+		return (-1);
+	pipe_thread_running = 1;
+	for (i = 0; i < NLISTENERS; i++) {
+		if (*pipe_listeners[i].pipe == INVALID_HANDLE_VALUE)
+			continue;
+		pipe_listeners[i].thread = CreateThread(NULL, 0,
+		    pipe_accept_thread, &pipe_listeners[i], 0, NULL);
+		if (pipe_listeners[i].thread == NULL && i == 0)
+			return (-1);
+	}
+	return (0);
+}
+
+/* Remember the pipes' names for a label. */
+static void
+set_pipe_names(const char *label)
+{
+	strlcpy(server_pipe_name, get_pipe_name(label),
+	    sizeof server_pipe_name);
+	strlcpy(server_low_pipe_name, get_low_pipe_name(label),
+	    sizeof server_low_pipe_name);
+}
+
 /*
- * Create a server: TCP listener on loopback + named pipe for discovery.
- * Starts the pipe accept thread. Returns the listening socket FD or -1.
+ * Create a server: TCP listener on loopback + named pipes for discovery.
+ * Starts the pipe accept threads. Returns the listening socket FD or -1.
  */
 int
 win32_ipc_create_server(const char *label, uint16_t *out_port)
@@ -370,9 +560,9 @@ win32_ipc_create_server(const char *label, uint16_t *out_port)
 	SOCKET			s;
 	struct sockaddr_in	addr;
 	int			addrlen = sizeof addr;
-	const char		*pipe_name;
 
 	win32_wsa_init();
+	server_integrity_init();
 
 	/* Initialize nonce tracking. */
 	if (!nonce_lock_init) {
@@ -413,24 +603,26 @@ win32_ipc_create_server(const char *label, uint16_t *out_port)
 		return (-1);
 	}
 
-	/* Create named pipe for client discovery. */
-	pipe_name = get_pipe_name(label);
-	strlcpy(server_pipe_name, pipe_name, sizeof server_pipe_name);
+	/* Create named pipes for client discovery. */
+	set_pipe_names(label);
 
-	discovery_pipe = create_discovery_pipe(server_pipe_name);
+	discovery_pipe = create_discovery_pipe(server_pipe_name, server_label(),
+	    0);
 	if (discovery_pipe == INVALID_HANDLE_VALUE) {
 		closesocket(s);
 		return (-1);
 	}
+	create_low_pipe();
 
-	/* Start pipe accept thread. */
-	pipe_shutdown_event = CreateEvent(NULL, TRUE, FALSE, NULL);
-	pipe_thread_running = 1;
-	pipe_thread_handle = CreateThread(NULL, 0, pipe_accept_thread,
-	    NULL, 0, NULL);
-	if (pipe_thread_handle == NULL) {
+	/* Start pipe accept threads. */
+	if (pipe_thread_start() != 0) {
+		pipe_thread_stop();
 		CloseHandle(discovery_pipe);
 		discovery_pipe = INVALID_HANDLE_VALUE;
+		if (low_pipe != INVALID_HANDLE_VALUE) {
+			CloseHandle(low_pipe);
+			low_pipe = INVALID_HANDLE_VALUE;
+		}
 		if (pipe_shutdown_event != NULL) {
 			CloseHandle(pipe_shutdown_event);
 			pipe_shutdown_event = NULL;
@@ -509,6 +701,8 @@ win32_generate_tty_token(char *buf, size_t bufsize)
  *   "<nonce>\n"                - regular imsg connection
  *   "TTY:<tty_token>:<nonce>\n" - tty channel connection
  *
+ * *low is set if the nonce was given through the low pipe.
+ *
  * Returns:
  *   0  = regular imsg connection (auth ok)
  *   1  = tty channel connection (auth ok, tty_token_out filled)
@@ -516,7 +710,7 @@ win32_generate_tty_token(char *buf, size_t bufsize)
  */
 int
 win32_ipc_verify_auth(int fd, const char *label, char *tty_token_out,
-    size_t tty_token_size)
+    size_t tty_token_size, int *low)
 {
 	char	buf[256];
 	int	n, i, is_tty = 0;
@@ -562,7 +756,8 @@ win32_ipc_verify_auth(int fd, const char *label, char *tty_token_out,
 		nonce_part = buf;
 	}
 
-	if (consume_pending_nonce(nonce_part) != 0)
+	*low = 1;
+	if (consume_pending_nonce(nonce_part, low) != 0)
 		return (-1);
 
 	return (is_tty ? 1 : 0);
@@ -601,7 +796,7 @@ win32_ipc_connect_tty(const char *label, const char *tty_token)
 
 /*
  * Clean up IPC resources.
- * On the server side, shuts down the pipe accept thread and closes the pipe.
+ * On the server side, shuts down the pipe accept threads and closes the pipes.
  * On the client side (no pipe created), this is a no-op.
  */
 void
@@ -609,20 +804,28 @@ win32_ipc_cleanup(const char *label)
 {
 	(void)label;
 
-	/* Signal the pipe accept thread to shut down. */
 	pipe_thread_running = 0;
 	if (pipe_shutdown_event != NULL)
 		SetEvent(pipe_shutdown_event);
+	{
+		u_int	i;
 
-	if (pipe_thread_handle != NULL) {
-		WaitForSingleObject(pipe_thread_handle, 3000);
-		CloseHandle(pipe_thread_handle);
-		pipe_thread_handle = NULL;
+		for (i = 0; i < NLISTENERS; i++) {
+			if (pipe_listeners[i].thread == NULL)
+				continue;
+			WaitForSingleObject(pipe_listeners[i].thread, 3000);
+			CloseHandle(pipe_listeners[i].thread);
+			pipe_listeners[i].thread = NULL;
+		}
 	}
 
 	if (discovery_pipe != INVALID_HANDLE_VALUE) {
 		CloseHandle(discovery_pipe);
 		discovery_pipe = INVALID_HANDLE_VALUE;
+	}
+	if (low_pipe != INVALID_HANDLE_VALUE) {
+		CloseHandle(low_pipe);
+		low_pipe = INVALID_HANDLE_VALUE;
 	}
 
 	if (pipe_shutdown_event != NULL) {
@@ -631,39 +834,14 @@ win32_ipc_cleanup(const char *label)
 	}
 }
 
-/* Stop the pipe accept thread, leaving the pipe open. */
-static void
-pipe_thread_stop(void)
-{
-	pipe_thread_running = 0;
-	if (pipe_shutdown_event != NULL)
-		SetEvent(pipe_shutdown_event);
-	if (pipe_thread_handle != NULL) {
-		WaitForSingleObject(pipe_thread_handle, INFINITE);
-		CloseHandle(pipe_thread_handle);
-		pipe_thread_handle = NULL;
-	}
-}
-
-static int
-pipe_thread_start(void)
-{
-	if (pipe_shutdown_event == NULL)
-		pipe_shutdown_event = CreateEvent(NULL, TRUE, FALSE, NULL);
-	else
-		ResetEvent(pipe_shutdown_event);
-	if (pipe_shutdown_event == NULL)
-		return (-1);
-	pipe_thread_running = 1;
-	pipe_thread_handle = CreateThread(NULL, 0, pipe_accept_thread, NULL, 0,
-	    NULL);
-	return (pipe_thread_handle == NULL ? -1 : 0);
-}
-
 /*
  * Hand the discovery pipe to a server's replacement: the pipe never closes,
  * so no client finds the name missing and starts a server of its own. The
- * nonces given out and not yet used go with it, as "nonce nonce ...".
+ * nonces given out and not yet used go with it, as "nonce nonce ...", but for
+ * those given through the low pipe: the list has no room to say so, and such
+ * a client fails to connect rather than gaining rights. The low pipe is closed
+ * for the replacement to make its own; until it does, a client at Low waits
+ * for it (open_pipe), and no client takes the server to be gone.
  */
 int
 win32_ipc_export(HANDLE child, uint64_t *pipe, uint16_t *port, char **nonces)
@@ -678,13 +856,17 @@ win32_ipc_export(HANDLE child, uint64_t *pipe, uint16_t *port, char **nonces)
 		return (-1);
 	*pipe = (uint64_t)(uintptr_t)dst;
 	*port = server_tcp_port;
+	if (low_pipe != INVALID_HANDLE_VALUE) {
+		CloseHandle(low_pipe);
+		low_pipe = INVALID_HANDLE_VALUE;
+	}
 
 	*nonces = calloc(1, MAX_PENDING_NONCES * (AUTH_TOKEN_LEN * 2 + 1) + 1);
 	if (*nonces == NULL)
 		return (-1);
 	EnterCriticalSection(&nonce_lock);
 	for (i = 0; i < MAX_PENDING_NONCES; i++) {
-		if (!pending_nonces[i].used)
+		if (!pending_nonces[i].used || pending_nonces[i].low)
 			continue;
 		len += sprintf(*nonces + len, "%s%s", len == 0 ? "" : " ",
 		    pending_nonces[i].nonce);
@@ -693,7 +875,10 @@ win32_ipc_export(HANDLE child, uint64_t *pipe, uint16_t *port, char **nonces)
 	return (0);
 }
 
-/* Take the discovery pipe over from the server this one replaces. */
+/*
+ * Take the discovery pipe over from the server this one replaces, and make the
+ * low pipe, which the old server closed (or, an older build, never had).
+ */
 int
 win32_ipc_import(const char *label, uint64_t pipe, uint16_t port,
     const char *nonces)
@@ -702,6 +887,7 @@ win32_ipc_import(const char *label, uint64_t pipe, uint16_t port,
 	int		 i = 0;
 
 	win32_wsa_init();
+	server_integrity_init();
 	if (!nonce_lock_init) {
 		InitializeCriticalSection(&nonce_lock);
 		memset(pending_nonces, 0, sizeof pending_nonces);
@@ -722,15 +908,16 @@ win32_ipc_import(const char *label, uint64_t pipe, uint16_t port,
 
 	discovery_pipe = (HANDLE)(uintptr_t)pipe;
 	server_tcp_port = port;
-	strlcpy(server_pipe_name, get_pipe_name(label),
-	    sizeof server_pipe_name);
+	set_pipe_names(label);
+	create_low_pipe();
 	return (pipe_thread_start());
 }
 
-/* Carry on with the discovery pipe after a handover that failed. */
+/* Carry on with the discovery pipes after a handover that failed. */
 void
 win32_ipc_resume(void)
 {
+	create_low_pipe();
 	pipe_thread_start();
 }
 
