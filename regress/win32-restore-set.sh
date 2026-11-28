@@ -60,21 +60,58 @@ status_has() {
 	$TMUX display -p '#{server_restore}' 2>/dev/null | tr -d '\r' |
 	    grep -q -- "$1"
 }
-restoring() { status_has '^restoring '; }
 restored() { [ -z "$($TMUX display -p '#{server_restore}' | tr -d '\r')" ]; }
-# A restore paced at 1 s a window outlasts the test's own commands while it
-# runs, even beside other tests (at 0.3 s one ended before the check).
-slow_restore() { $TMUX set-hook -g after-new-window 'run-shell -d 1'; }
-quick_restore() { $TMUX set-hook -gu after-new-window; }
 snap_has() { grep -q -- "$1" "$SNAP" 2>/dev/null; }
-# wait_job PID WHAT: the background client PID ends within 60 s (a paced
-# restore of the set takes a few) and its exit status is returned; one that
+# wait_job PID WHAT: the background client PID ends within 60 s (a restore
+# of the set takes a few) and its exit status is returned; one that
 # doesn't fails the test naming WHAT, where a bare wait held it until CI's
 # limit (TMUX-250).
 job_done() { ! kill -0 "$1" 2>/dev/null; }
 wait_job() {
 	WAIT_TIMEOUT=60 wait_until job_done "$1" || fail "$2 never ended"
 	wait "$1"
+}
+# signalled CHANNEL WHAT: returns once something has run wait-for -S CHANNEL,
+# before this or after; a signal that never comes fails naming WHAT, as
+# wait_job does.
+signalled() {
+	$TMUX wait-for "$1" &
+	wait_job $! "$2" || fail "$2: the server went"
+}
+
+# The tmux a program the server runs calls, as a Windows command line.
+SHELL_TMUX="\"$(cygpath -w "$(readlink -f "$TEST_TMUX")")\" -L$TEST_SOCKET"
+
+# A restore held at its first window, until the test lets it go: what is
+# checked while it runs or after it ends is then so whatever the runner's
+# speed, where a restore paced at a second a window ended before the test's
+# commands on a slow one. hold_restore arms an after-new-window hook that, on
+# the first window made in main-2 (the session every restore here makes), takes
+# itself off and runs a tmux that signals gated and waits on go, holding the
+# global queue the restore's steps run on. The steps stop part way through
+# that window, so nothing the restore is still to do can happen until
+# release_restore. if-shell, not run-shell: a hook's run-shell holding the
+# queue stops a restore's commands waiting for it (session_set_hold), and
+# that waiting is what part 3 checks.
+GATE="$DIR/gate.conf"
+cat >"$GATE" <<EOF
+set-hook -g after-new-window {
+	if -F '#{==:#{session_name},main-2}' {
+		set-hook -gu after-new-window
+		if-shell '$SHELL_TMUX wait-for -S gated ; wait-for go' ''
+	}
+}
+EOF
+hold_restore() { $TMUX source-file "$(cygpath -m "$GATE")" || fail "arm the hold"; }
+# held: the restore has reached its first window and is stopped there.
+held() { signalled gated "the restore reaching its hold"; }
+release_restore() { $TMUX wait-for -S go || fail "release the restore"; }
+# restore_over: returns once the restore has ended, as a window made in the
+# session it is making waits for its end (part 3).
+restore_over() {
+	$TMUX new-window -d -t =main-2 -n over &
+	wait_job $! "a window waiting for the restore's end" ||
+	    fail "a window waiting for the restore's end wasn't made"
 }
 
 start_server
@@ -127,12 +164,13 @@ $TMUX kill-session -t =main-2 || fail "clean up"
 
 # 3. While it runs: progress, reads answered, a second restore refused with the
 #    state, a command that makes a window waits, and the source is still there.
-slow_restore
+hold_restore
 cp "$DIR/saved" "$DIR/two.set"
 cp "$DIR/saved" "$DIR/three.set"
 $TMUX restore-set -d two.set >"$DIR/out" 2>&1 &
 RESTORE=$!
-wait_until restoring || fail "#{server_restore} showed no restore"
+held
+status_has '^restoring ' || fail "#{server_restore} showed no restore"
 $TMUX restore-set | tr -d '\r' | grep -q '^restoring [0-9]* of [0-9]* windows$' ||
     fail "restore-set with no file during a restore"
 $TMUX has-session -t =main || fail "a read wasn't answered during a restore"
@@ -146,15 +184,20 @@ $TMUX new-window -d -t =main -n beside ||
     fail "a window in a session the restore isn't making"
 [ -n "$($TMUX display -p '#{server_restore}' | tr -d '\r')" ] ||
     fail "the restore ended before the window beside it"
+# The signal and new-window are one client's commands, run in turn: once the
+# signal is seen the server has held the new-window or made it.
 (
-	$TMUX new-window -d -t =main-2 -n held
+	$TMUX wait-for -S sent \; new-window -d -t =main-2 -n held
 	[ "$($TMUX display -p '#{server_restore}' | tr -d '\r')" = "" ] &&
 	    touch "$DIR/after-restore"
 	touch "$DIR/made"
 ) &
 HELD=$!
-sleep 0.2
+signalled sent "the new-window to hold"
+$TMUX lsw -t =main-2 -F '#{window_name}' | tr -d '\r' | grep -qx held &&
+    fail "a window was made during the restore"
 [ ! -f "$DIR/made" ] || fail "a window was made during the restore"
+release_restore
 wait_job "$RESTORE" restore-set || fail "restore-set failed"
 wait_job "$HELD" "the held new-window"
 [ -f "$DIR/made" ] || fail "the held command never ran"
@@ -166,18 +209,16 @@ $TMUX kill-window -t =main:beside || fail "clean up"
 wait_until sh -c "! grep -q '^restoring	1' '$SNAP'" ||
     fail "the snapshot stayed marked restoring"
 $TMUX kill-session -t =main-2 || fail "clean up"
-quick_restore
 
 # 4. Windows keep their order however a client moves about during the restore.
-slow_restore
+hold_restore
 cp "$DIR/saved" "$DIR/four.set"
 $TMUX restore-set -d four.set &
 RESTORE=$!
-wait_until restoring || fail "no restore to move about in"
-wait_until $TMUX has-session -t =main-2 || fail "no session yet"
-wait_until sh -c "[ \$($TMUX lsw -t =main-2 | wc -l) -ge 2 ]" ||
-    fail "no second window"
+held
+[ "$($TMUX lsw -t =main-2 | wc -l)" -ge 2 ] || fail "no second window"
 $TMUX select-window -t "=main-2:^" || fail "select the first window"
+release_restore
 wait_job "$RESTORE" restore-set || fail "restore-set failed"
 # A name the program gives (automatic-rename) can come from a title it has
 # not set again yet, so those windows are compared by place alone.
@@ -186,7 +227,6 @@ IDS='#{?automatic-rename,-,#{window_name}}'
   "$($TMUX lsw -t =main-2 -F "$IDS" | tr -d '\r' | tail -3 | tr '\n' ' ')" ] ||
     fail "the windows came back out of order"
 $TMUX kill-session -t =main-2 || fail "clean up"
-quick_restore
 
 # 5. A program that can't start leaves a shell, and the exit says which.
 $TMUX set -g @session-set-resume "no-such-program.exe argument {id}"
@@ -215,44 +255,49 @@ $TMUX lsw -t =main-2 -F '#{window_name}' | tr -d '\r' | grep -qx w2 ||
 $TMUX kill-session -t =main-2 || fail "clean up"
 
 # 7. upgrade-server waits for the restore, and says so.
-slow_restore
+hold_restore
 cp "$DIR/saved" "$DIR/seven.set"
 $TMUX restore-set -d seven.set &
 RESTORE=$!
-wait_until restoring || fail "no restore to upgrade during"
+held
 $TMUX upgrade-server "$(cygpath -m "$TEST_TMUX")" 2>/dev/null
+# The reason is the upgrade's own timer's, the server's next turn; held, the
+# restore can't end first, so this waits only for the server to go round.
 upgrade_waits() {
 	$TMUX display -p '#{server_upgrade}' | tr -d '\r' |
 	    grep -q 'a restore is running'
 }
 wait_until upgrade_waits || fail "the upgrade doesn't say it waits for the restore"
+release_restore
 wait_job "$RESTORE" restore-set || fail "restore-set failed"
 $TMUX kill-session -t =main-2 2>/dev/null
-quick_restore
 
 # 8. The client that asked dies during a restore with a program failing: the
 #    server carries on, and the failure stays on record.
 $TMUX set -g @session-set-resume "no-such-program.exe argument {id}"
-slow_restore
+hold_restore
 cp "$DIR/saved" "$DIR/dead.set"
 $TMUX restore-set -d dead.set >/dev/null 2>&1 &
 RESTORE=$!
-wait_until restoring || fail "no restore for the client to die in"
+held
 "$(cygpath -u "$SYSTEMROOT")/System32/taskkill.exe" //F //PID \
     "$(cat /proc/$RESTORE/winpid)" >/dev/null
 wait_job "$RESTORE" "the killed restore-set client"
-wait_until restored || fail "the restore never ended"
+release_restore
+restore_over
+restored || fail "the restore never ended"
 $TMUX has-session -t =main 2>/dev/null ||
     fail "a dead client's failed restore ended the server"
 $TMUX restore-set | tr -d '\r' | grep -q "a shell in place of: main-2:" ||
     fail "the failure isn't on record"
 $TMUX kill-session -t =main-2 || fail "clean up"
 $TMUX set -g @session-set-resume "$RESUME"
-quick_restore
 
 # 9. restore-set from a hook runs on the queue its own steps use, so nothing
-#    waits for it there.
+#    waits for it there. No client waits for that restore, so its end is read
+#    from the state the server reports, with wait_job's minute for a hang.
 hook_restored() { $TMUX has-session -t =main 2>/dev/null && restored; }
+wait_hook_restored() { WAIT_TIMEOUT=60 wait_until hook_restored; }
 hook_clean() {
 	$TMUX set-hook -gu session-renamed
 	$TMUX kill-session -t =main || fail "clean up"
@@ -261,17 +306,16 @@ hook_clean() {
 cp "$DIR/saved" "$DIR/hook.set"
 $TMUX set-hook -g session-renamed 'restore-set -d hook.set'
 $TMUX rename-session -t =main moved || fail "rename"
-wait_until hook_restored || fail "restore-set from a hook never finished"
+wait_hook_restored || fail "restore-set from a hook never finished"
 hook_clean
 
 # 10. A foreground run-shell in a hook holds that queue until its program ends.
 #     The tmux it runs can't be left waiting for the restore behind it, whether
 #     that tmux starts the restore or runs a command that waits for one.
-SHELL_TMUX="\"$(cygpath -w "$(readlink -f "$TEST_TMUX")")\" -L$TEST_SOCKET"
 cp "$DIR/saved" "$DIR/shell.set"
 $TMUX set-hook -g session-renamed "run-shell '$SHELL_TMUX restore-set -d shell.set'"
 $TMUX rename-session -t =main moved || fail "rename"
-wait_until hook_restored || fail "restore-set from a hook's run-shell never finished"
+wait_hook_restored || fail "restore-set from a hook's run-shell never finished"
 hook_clean
 cp "$DIR/saved" "$DIR/inner.set"
 $TMUX set-hook -g after-new-window "run-shell '$SHELL_TMUX new-session -d -s inner'"
@@ -289,11 +333,11 @@ $TMUX kill-session -t =main-2 || fail "clean up"
 $TMUX kill-server
 wait_gone || fail "kill-server left the server running"
 start_server
-slow_restore
+hold_restore
 cp "$DIR/saved" "$DIR/eight.set"
 $TMUX restore-set -d eight.set >/dev/null 2>&1 &
 RESTORE=$!
-wait_until restoring || fail "no restore to kill"
+held
 $TMUX kill-server
 wait_gone || fail "kill-server during a restore left the server running"
 wait_job "$RESTORE" "restore-set after kill-server"
@@ -323,12 +367,14 @@ die() {
 #     the next server offers it, with the partly restored snapshot in the archive.
 start_server
 attach
-slow_restore
+hold_restore
 PREVIOUS="$DIR/live/$SOCKET-previous.set"
 cp "$DIR/saved" "$PREVIOUS"
 $TMUX restore-set -d "live/$SOCKET-previous.set" >/dev/null 2>&1 &
 RESTORE=$!
-wait_until restoring || fail "no restore to die in"
+held
+# Written as the restore starts, or a second later if the file was being
+# read; held, the restore is still running whenever it is.
 wait_until snap_has '^restoring	1' || fail "the snapshot isn't marked"
 die
 start_server
@@ -339,11 +385,11 @@ cmp -s "$DIR/saved" "$PREVIOUS" || fail "the set wasn't left to be offered"
 # 13. A server that dies restoring anything else leaves its own windows offered.
 rm "$PREVIOUS"
 attach
-slow_restore
+hold_restore
 cp "$DIR/saved" "$DIR/beside.set"
 $TMUX restore-set -d beside.set >/dev/null 2>&1 &
 RESTORE=$!
-wait_until restoring || fail "no restore to die beside"
+held
 wait_until snap_has 'main-2' || fail "the snapshot has no restored window"
 snap_has '^restoring	0' || fail "a restore beside live windows marked the snapshot"
 die
