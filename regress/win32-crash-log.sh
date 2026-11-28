@@ -82,14 +82,21 @@ mkdir "$OUT/next"
 "$cmd" //c mklink //J "$winout\\current" "$winout\\next" >/dev/null ||
     fail "moving the junction"
 
-"$powershell" -NoProfile -ExecutionPolicy Bypass \
-    -File "$(cygpath -aw "$dir/win32-crash.ps1")" \
-    -Id "$server" -Exe "$(cygpath -aw "$package/tmux.exe")" || fail "crashing the server"
-
-log_done() {
-	grep -q 'RtlUserThreadStart' "$log" 2>/dev/null
+# crash FUNCTION: the server faults in FUNCTION, and the crash script returns
+# once it has ended, so its log is as finished as it will ever be (TMUX-260: the
+# test read the log as it appeared, and once read one part way). Windows gives a
+# new process an ID an ended one had, and a log already at the path would be
+# that one's, so it goes first.
+crash() {
+	rm -f "$log"
+	"$powershell" -NoProfile -ExecutionPolicy Bypass \
+	    -File "$(cygpath -aw "$dir/win32-crash.ps1")" -Id "$server" \
+	    -Exe "$(cygpath -aw "$package/tmux.exe")" -Function "$1" ||
+	    fail "crashing the server with $1"
+	grep -q 'RtlUserThreadStart' "$log" 2>/dev/null ||
+	    fail "no finished crash log for $1"
 }
-WAIT_TIMEOUT=30 wait_until log_done || fail "no finished crash log"
+crash xstrdup
 
 tr -d '\r' <"$log" | grep -q " pid=$server error tmux crashed what=\"exception 0xc0000005" ||
     fail "the log names no access violation"
@@ -112,11 +119,7 @@ crash_with() {
 	tr -d '\r' <"$OUT/flight/ended/tmux-$last.log" | grep -q " server ended .* how=crashed reason=\"\{0,1\}$3" ||
 	    fail "the next server did not report how $last ended"
 	log=$OUT/tmux-crash-$server.log
-	"$powershell" -NoProfile -ExecutionPolicy Bypass \
-	    -File "$(cygpath -aw "$dir/win32-crash.ps1")" -Id "$server" \
-	    -Exe "$(cygpath -aw "$package/tmux.exe")" -Function "$1" ||
-	    fail "crashing the server with $1"
-	WAIT_TIMEOUT=30 wait_until log_done || fail "no finished crash log for $1"
+	crash "$1"
 	tr -d '\r' <"$log" | grep -q " tmux crashed what=\"\{0,1\}$2" ||
 	    fail "the log does not say $2"
 }

@@ -43,7 +43,11 @@ fail() {
 	exit 1
 }
 
-$OUTER -f "$(cygpath -m "$OUT/outer.conf")" new -d -x 100 -y 30 </dev/null ||
+# The panes' shells start in the test's own folder: their prompt shows it, and a
+# checkout's path can hold a word the screen is checked for (TMUX-260: a
+# worktree named tmux-260-crash-log-test put "crash" on the screen).
+home=$(cygpath -w "$OUT")
+$OUTER -f "$(cygpath -m "$OUT/outer.conf")" new -d -c "$home" -x 100 -y 30 </dev/null ||
     fail 'outer server'
 $OUTER send-keys "set TMUX=" Enter
 
@@ -58,7 +62,7 @@ snapshot_saved() { [ -n "$(snapshot)" ] && grep -q "$1" "$(snapshot)"; }
 
 # started: a server, with a client that has shown it, so its set is offered.
 started() {
-	TMP=$(cygpath -aw "$OUT") $TMUX -f "$CONF" new -d -s kept -x 100 -y 30 </dev/null ||
+	TMP=$(cygpath -aw "$OUT") $TMUX -f "$CONF" new -d -s kept -c "$home" -x 100 -y 30 </dev/null ||
 	    fail 'starting a server'
 	pid=$($TMUX display-message -p '#{pid}' | tr -d '\r')
 }
