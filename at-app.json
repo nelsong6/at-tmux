@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "product": "platform",
+  "apps": {
+    "tmux": {
+      "assets": {
+        "tmux.exe": "tmux.exe",
+        "tmux.pdb": "tmux.pdb",
+        "tmux-wer.dll": "tmux-wer.dll",
+        "conpty.dll": "conpty.dll",
+        "OpenConsole.exe": "OpenConsole.exe",
+        "at-protocol.txt": "at-protocol.txt"
+      },
+      "entry": "tmux.exe",
+      "needs": [
+        {
+          "app": "at-terminal",
+          "protocol": "at-protocol.txt"
+        }
+      ]
+    }
+  }
+}
