@@ -67,15 +67,19 @@ place, and Win a fresh menu (`display-palette -R` in `@at-menu`, TMUX-225).
 The Win key tapped on its own is the global key `Win`, and Start stays shut (TMUX-248,
 ATT-32). With at-terminal in front it opens the at menu; otherwise `start-program
 at-terminal.exe` brings the running terminal forward through its single instance, or
-starts one when none is open. Win with any other key stays Windows'. There is no
+starts one when none is open. That summon first closes an at menu resting on a success
+(a quick pick that exited 0, a link opened, the menu synced), since nothing in it is left
+to read: fzt-automate keeps `@at-menu-done` set to its client's name while its panel
+shows a green result and clears it with anything else, and Win closes the menu only
+when the mark names the client it acts for (ATT-45). A menu that is running a pick,
+shows a failure, or has no result yet stays open. Win with any other key stays Windows'. There is no
 Win+` binding: the tap is its own key, so nothing has to be registered for it, and no
 program holding Win+` at logon can take it.
 
 Ctrl+Win tapped, with Ctrl held at any point while Win is down and no other key, is the
-global key `C-Win`: wherever the focus is, at-terminal comes to the front, or starts,
-with no menu over it. `display-popup -C` closes whatever the client shows (the at
-menu, another popup or a menu, as Escape would), then `start-program at-terminal.exe`
-summons it; with no client it only starts the terminal. Start stays shut as for Win,
+global key `C-Win`: wherever the focus is, `start-program at-terminal.exe` brings
+at-terminal to the front, or starts it, and leaves whatever menu it shows open, a
+finished one included (TMUX-261, ATT-45). Start stays shut as for Win,
 and Ctrl+Win with another key (Ctrl+Win+D, Ctrl+Win+arrows) stays Windows' (TMUX-261).
 
 A plain drag selects text over any program that didn't ask for drags: one that takes

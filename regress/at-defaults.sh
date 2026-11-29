@@ -47,8 +47,12 @@ AT="$TEST_TMUX -S $AT_DIR/at"
 trap '$TMUX kill-server 2>/dev/null; $AT kill-server 2>/dev/null; rm -rf "$AT_DIR"' 0 1 15
 HOME=$AT_DIR $AT -f /dev/null new -d -x80 -y24 </dev/null || exit 1
 $AT list-keys -T global Win 2>/dev/null | grep -q at-terminal || fail "the at server has no Win key"
-$AT list-keys -T global C-Win 2>/dev/null | grep 'display-popup -C' | grep -q at-terminal ||
-	fail "the at server's Ctrl+Win doesn't close the menu and summon: $($AT list-keys -T global C-Win 2>&1)"
+$AT list-keys -T global Win 2>/dev/null | grep '@at-menu-done' | grep -q 'display-popup -C' ||
+	fail "the at server's Win doesn't close a menu resting on a success: $($AT list-keys -T global Win 2>&1)"
+$AT list-keys -T global C-Win 2>/dev/null | grep -q at-terminal ||
+	fail "the at server has no Ctrl+Win"
+$AT list-keys -T global C-Win 2>/dev/null | grep -q 'display-popup' &&
+	fail "the at server's Ctrl+Win closes the menu: $($AT list-keys -T global C-Win 2>&1)"
 $AT list-keys -T global-no-client C-Win 2>/dev/null | grep -q at-terminal ||
 	fail "the at server has no Ctrl+Win with no client"
 [ "$($AT show -gv @session-set-dir)" = "$AT_DIR/.tmux-session-set" ] ||

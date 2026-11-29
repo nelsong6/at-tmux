@@ -303,12 +303,15 @@ static const char *const at_commands[] = {
 	"set -g @followup-guide \"" AT_LOCAL "/shell-config-profile-home/claude/topics/spawned-session.md\"",
 
 	/*
-	 * Only the at server, the one at-terminal shows: its session set, Win,
-	 * Ctrl+Win (at-terminal in front with no menu or popup over it,
-	 * TMUX-261) and desktop Alt+Tab. A throwaway server has none. The programs it
+	 * Only the at server, the one at-terminal shows: its session set, Win
+	 * (its summon closes an at menu resting on a success, which fzt-automate
+	 * records in @at-menu-done, ATT-45; the binding clears the mark itself
+	 * before display-popup -C, since a popup ended that way is killed and
+	 * fzt-automate never clears it), Ctrl+Win (a summon that leaves any menu
+	 * open, TMUX-261) and desktop Alt+Tab. A throwaway server has none. The programs it
 	 * starts are at_late_commands'.
 	 */
-	"if -F '" AT_SERVER "' { set -g @session-set-dir \"" AT_USER "/.tmux-session-set\" ; bind -T global Win if -F '#{global_key_terminal_foreground}' { run-shell -C '#{E:@at-menu}' ; run-shell -C 'system-session' } { start-program " AT_PROGRAM("at-terminal") " } ; bind -T global-no-client Win start-program " AT_PROGRAM("at-terminal") " ; bind -T global C-Win { display-popup -C ; start-program " AT_PROGRAM("at-terminal") " } ; bind -T global-no-client C-Win start-program " AT_PROGRAM("at-terminal") " ; bind -T global M-Tab { start-program " AT_PROGRAM("at-terminal") " ; run-shell -C '#{E:@at-menu} --open windows' } ; bind -T global M-BTab { start-program " AT_PROGRAM("at-terminal") " ; run-shell -C '#{E:@at-menu} --open windows' } ; bind -T global-no-client M-Tab start-program -K M-Tab " AT_PROGRAM("at-terminal") " ; bind -T global-no-client M-BTab start-program -K M-BTab " AT_PROGRAM("at-terminal") " }",
+	"if -F '" AT_SERVER "' { set -g @session-set-dir \"" AT_USER "/.tmux-session-set\" ; bind -T global Win if -F '#{global_key_terminal_foreground}' { run-shell -C '#{E:@at-menu}' ; run-shell -C 'system-session' } { if -F '#{==:#{@at-menu-done},#{client_name}}' { set -su @at-menu-done ; display-popup -C } ; start-program " AT_PROGRAM("at-terminal") " } ; bind -T global-no-client Win start-program " AT_PROGRAM("at-terminal") " ; bind -T global C-Win start-program " AT_PROGRAM("at-terminal") " ; bind -T global-no-client C-Win start-program " AT_PROGRAM("at-terminal") " ; bind -T global M-Tab { start-program " AT_PROGRAM("at-terminal") " ; run-shell -C '#{E:@at-menu} --open windows' } ; bind -T global M-BTab { start-program " AT_PROGRAM("at-terminal") " ; run-shell -C '#{E:@at-menu} --open windows' } ; bind -T global-no-client M-Tab start-program -K M-Tab " AT_PROGRAM("at-terminal") " ; bind -T global-no-client M-BTab start-program -K M-BTab " AT_PROGRAM("at-terminal") " }",
 };
 
 /*
