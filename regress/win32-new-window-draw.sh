@@ -26,10 +26,11 @@ OUT=$(mktemp)
 CTL=$(mktemp)
 FAIL=0
 SLEEPER=$(mktemp)
+GATE=$(mktemp -u)
 cleanup() {
 	$TMUX kill-server 2>/dev/null
 	[ -s $SLEEPER ] && kill "$(cat $SLEEPER)" 2>/dev/null
-	rm -f $CFG $OUT $CTL $SLEEPER
+	rm -f $CFG $OUT $CTL $SLEEPER $GATE
 }
 trap cleanup 0 1 15
 
@@ -75,16 +76,19 @@ wait_until has_clients $TMUX || { fail "no client"; exit 1; }
 C=$($TMUX list-clients -F '#{client_name}' | tr -d '\r')
 client_on home || fail "client starts on $(client_window)"
 
-# --- Test 1: a pane that draws after a second. The client stays where it is
-# until the pane shows its text, and the command waits until then. ---
+# --- Test 1: a pane that draws only once the test creates $GATE, so it hasn't
+# drawn while the test looks however slow the machine is. The client stays
+# where it is until the pane shows its text, and the command waits until then.
+# The loop's @ keeps cmd from echoing it, which would be drawing. ---
 $TMUX new-window -a -t w:home -n late -P -F '#{window_name}' -W "$C" \
-    "$PING 3 127.0.0.1 >nul & echo drawn & $PING 300 127.0.0.1 >nul" \
+    "for /l %i in (1,0,2) do @if exist \"$(cygpath -w $GATE)\" (echo drawn & $PING 300 127.0.0.1 >nul) else $PING 2 127.0.0.1 >nul" \
     >$OUT 2>&1 &
 W=$!
 wait_until window_exists late || fail "1: no window"
 client_on home || fail "1: switched before drawing: $(client_window)"
 running $W || fail "1: returned before drawing: $(cat $OUT)"
 pane_has w:late '^drawn' && fail "1: drew too early"
+: >$GATE
 wait_until pane_has w:late '^drawn' || fail "1: pane never drew"
 wait $W
 RC=$?
