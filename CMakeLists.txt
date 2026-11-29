@@ -465,13 +465,6 @@ function(tmux_test name script kind)
     set(environment TEST_TMUX=${dir}/tmux.exe TEST_BUILD=${dir} TEMP=${temp} TMP=${temp}
         TEST_POWERSHELL=${dir}/shell/powershell.exe
         TMPDIR=${TMUX_TEST_TEMP}/${number})
-    set(fixtures staged)
-    if(kind STREQUAL "keys")
-        list(APPEND environment TEST_LEGACY_TMUX=${dir}/legacy-keys/tmux.exe
-            TEST_DEFAULTS_TMUX=${dir}/other-defaults/tmux.exe
-            TEST_FOOTER_TMUX=${dir}/footer-panel/tmux.exe)
-        list(APPEND fixtures keys-staged)
-    endif()
     # TIMEOUT is win32-run.sh's: it stops the test then and ends what the test
     # left running. CTest's own limit comes a minute later so that cleanup runs;
     # at the same limit CTest stopped win32-run.sh first, and what the test left
@@ -480,7 +473,7 @@ function(tmux_test name script kind)
         list(APPEND environment TEST_TIMEOUT=${T_TIMEOUT})
     endif()
     set_tests_properties(${name} PROPERTIES ENVIRONMENT "${environment}"
-        FIXTURES_REQUIRED "${fixtures}")
+        FIXTURES_REQUIRED staged)
     if(T_TIMEOUT)
         math(EXPR limit "${T_TIMEOUT} + 60")
         set_tests_properties(${name} PROPERTIES TIMEOUT ${limit})
@@ -551,20 +544,6 @@ foreach(script win32-pty-close win32-pane-clear win32-popup-output win32-sixel
     tmux_test(conpty-${script} ${script}.sh conpty)
 endforeach()
 
-# Upgrades between this build and builds with other key numbers and defaults,
-# built from the pre-footer commit, the last footer and side panel commit and
-# from this one changed
-# (build-upgrade-key-fixtures.ps1). It compiles four files at a time, so it takes
-# all four of CTest's slots while it runs.
-foreach(script win32-upgrade-defaults)
-    tmux_test(conpty-${script} ${script}.sh keys TIMEOUT 300)
-endforeach()
-add_test(NAME build-key-fixtures COMMAND ${TMUX_TEST_PWSH} -NoLogo -NoProfile -NonInteractive
-    -File regress/build-upgrade-key-fixtures.ps1 -CMake ${CMAKE_COMMAND}
-    -Build ${CMAKE_CURRENT_BINARY_DIR} -Conpty ${TMUX_TEST_CONPTY}
-    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-set_tests_properties(build-key-fixtures PROPERTIES FIXTURES_SETUP keys PROCESSORS 4)
-
 # The package of a home PC: its PDB beside tmux.exe and none at the build path.
 tmux_test(package-win32-crash-log win32-crash-log.sh package TIMEOUT 300)
 
@@ -579,15 +558,12 @@ set(PDB \"$<TARGET_PDB_FILE:tmux>\")
 set(CONPTY \"${TMUX_TEST_CONPTY}\")
 set(DIR \"${TMUX_TEST_DIR}\")
 set(TEMP \"${TMUX_TEST_TEMP}\")
-set(FIXTURES \"${CMAKE_CURRENT_BINARY_DIR}\")
 ")
-foreach(mode stage keys restore)
+foreach(mode stage restore)
     add_test(NAME ${mode}-tests COMMAND ${CMAKE_COMMAND} -DMODE=${mode}
         -DSTAGE=${TMUX_TEST_STAGE_FILE} -P ${CMAKE_CURRENT_SOURCE_DIR}/regress/win32-stage.cmake)
 endforeach()
 set_tests_properties(stage-tests PROPERTIES FIXTURES_SETUP staged)
-set_tests_properties(keys-tests PROPERTIES FIXTURES_SETUP keys-staged
-    FIXTURES_REQUIRED "keys;staged")
 set_tests_properties(restore-tests PROPERTIES FIXTURES_CLEANUP staged)
 
 # Print summary

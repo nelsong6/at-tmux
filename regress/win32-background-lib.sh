@@ -21,7 +21,17 @@ wait_gone
 
 OUT=$(mktemp -d)
 remove() { rm -rf "$OUT" 2>/dev/null; [ ! -e "$OUT" ]; }
-trap '$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; cd /; wait_until remove' 0 1 15
+# The pseudo-consoles beside this test's tmux.exe, ended once its servers are:
+# one sometimes outlived its killed server past win32-run.sh's check, failing
+# the test at random (TMUX-265). Consoles going with their panes is
+# win32-pty-close.sh's to test, not these.
+end_consoles() {
+	powershell.exe -NoProfile -Command "
+		Get-CimInstance Win32_Process -Filter \"Name='OpenConsole.exe'\" |
+		    Where-Object { \$_.ExecutablePath -like '$(cygpath -aw "$(dirname "$TEST_TMUX")")\\*' } |
+		    ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }"
+}
+trap '$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; end_consoles; cd /; wait_until remove' 0 1 15
 cd "$OUT" || exit 1
 EXE=$(cygpath -w "$TEST_TMUX")
 T=$(printf '\t')

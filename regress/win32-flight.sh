@@ -28,8 +28,11 @@ fail() {
 	cat "$OUT"/flight/ended/* 2>/dev/null
 	exit 1
 }
+# What the first client is told stays until a key, not display-time's 750 ms:
+# a check reading the screen can't come too late for it (TMUX-265).
 started() {
-	$TMUX -fNUL new -d -x 80 -y 24 </dev/null || fail 'new-session'
+	$TMUX -fNUL new -d -x 80 -y 24 \; set -g display-time 0 </dev/null ||
+	    fail 'new-session'
 	pid=$($TMUX display-message -p '#{pid}' | tr -d '\r')
 	[ -n "$pid" ] || fail 'no server pid'
 }

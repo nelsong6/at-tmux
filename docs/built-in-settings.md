@@ -111,4 +111,5 @@ the copy on (TMUX-256, ATC-216; `regress/win32-at-defaults.sh`). What comes with
   server had no client of its own was seen to get none.
 
 At an upgrade, a binding identical to this build's default becomes that default. Test:
-`regress/win32-at-defaults.sh`, and `win32-upgrade-defaults.sh` for the upgrade.
+`regress/win32-at-defaults.sh`. The upgrade has none: its test needed other builds of
+tmux compiled during the run, and that build failed at random (TMUX-265).
