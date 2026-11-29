@@ -58,10 +58,13 @@ pane_dead() {
 $TMUX -f$CFG new -d -s w -n home -x 80 -y 24 </dev/null || exit 1
 $TMUX set -g remain-on-exit off
 
-# --- Test 1: a program that prints and fails at once keeps its window, dead,
-# with its output and exit status. ---
+# --- Test 1: a program that prints and fails keeps its window, dead, with
+# its output and exit status. It waits a second after printing, as 1b does:
+# printing and ending at once sometimes left the screen without its line
+# (TMUX-261's CI), and a failure that ends at once is test 6's. ---
 $TMUX new-window -d -a -t w:home -n failing -o remain-on-exit=failed \
-    "$CMDEXE" //c "echo boom& exit 3" >$OUT 2>&1 || fail "1: $(cat $OUT)"
+    "$CMDEXE" //c "echo boom& $PING -n 2 127.0.0.1 >nul & exit 3" >$OUT 2>&1 ||
+    fail "1: $(cat $OUT)"
 wait_until pane_dead w:failing || fail "1: the pane didn't stay, dead"
 window_exists failing || fail "1: window gone"
 # The dead message goes on the row below the output, which stays on screen

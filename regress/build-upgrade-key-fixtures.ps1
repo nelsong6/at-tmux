@@ -54,9 +54,10 @@ function Build-Fixture([string]$name, [string]$commit, [bool]$defaults = $false)
         '-DVCPKG_TARGET_TRIPLET=x64-windows-static')
     if ($env:VCPKG_MANIFEST_MODE -eq 'OFF') { $cmakeArgs += '-DVCPKG_MANIFEST_MODE=OFF' }
     if ($installOptions) { $cmakeArgs += "-DVCPKG_INSTALL_OPTIONS=$($installOptions.Matches[0].Groups[1].Value)" }
-    & $CMake @cmakeArgs
+    # To the console, not the function's output: a failure shows in the test's log.
+    & $CMake @cmakeArgs | Out-Host
     if ($LASTEXITCODE) { throw "Configuring $name failed" }
-    & $CMake --build $output --config Debug --parallel 1
+    & $CMake --build $output --config Debug --parallel 1 | Out-Host
     if ($LASTEXITCODE) { throw "Building $name failed" }
     # Built, the source leaves no worktree registered in the checkout.
     git -C $repo worktree remove --force $source
