@@ -15,6 +15,11 @@ TERM=screen
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 OUTER="$TEST_TMUX -L$TEST_SOCKET-outer"
 HOMEDIR=$(mktemp -d)
+# PowerShell finds its local app data under USERPROFILE: with USERPROFILE
+# moved here and no AppData\Local in it, that comes back empty and it writes
+# its module cache (Microsoft\) into the folder it runs from, the checkout
+# (TMUX-265).
+mkdir -p "$HOMEDIR/AppData/Local"
 PROGRAMS="$TEST_TMUX -L$TEST_SOCKET-programs"
 trap "$TMUX kill-server 2>/dev/null; $OUTER kill-server 2>/dev/null; $PROGRAMS kill-server 2>/dev/null; rm -rf $HOMEDIR" 0 1 15
 

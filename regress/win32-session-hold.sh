@@ -45,6 +45,11 @@ set -g @session-set-signin 4102444800
 EOF
 CONF=$(cygpath -m "$OUT/test.conf")
 mkdir "$OUT/at-home"
+# PowerShell finds its local app data under USERPROFILE: with USERPROFILE
+# moved here and no AppData\Local in it, that comes back empty and it writes
+# its module cache (Microsoft\) into the folder it runs from, the checkout
+# (TMUX-265).
+mkdir -p "$OUT/AppData/Local"
 PROGRAMS="$OUT/at-home/programs.conf"
 START="set -g @at-programs-start \"run-shell -b 'echo started >>$M/started'\""
 # The at server's own session set and programs.conf, under the test's folder.
