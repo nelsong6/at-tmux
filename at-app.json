@@ -18,6 +18,13 @@
           "protocol": "at-protocol.txt"
         }
       ],
+      "registers": {
+        "logs": [
+          "%LOCALAPPDATA%\\tmux\\tmux.log",
+          "%USERPROFILE%\\.tmux\\flight\\ended\\*.log",
+          "%TEMP%\\tmux-crash-*.log"
+        ]
+      },
       "handoff": {
         "command": [
           "-S",
