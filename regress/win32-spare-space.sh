@@ -89,9 +89,10 @@ spare() {
 	if [ "$1" = none ]; then _r=4294967295; else _r=$1; fi
 	printf '%s_at;%s' "$ESC" "$({ printf '\005'; octal $_r; octal $((_r >> 8)); octal $((_r >> 16)); octal $((_r >> 24)); } | base64 -w0)"
 }
-# Every spare-space message sent since from (no images here, so kind 5 is the
-# only one whose base64 starts with B), and the last.
-spares() { sent; LC_ALL=C grep -a -o "${ESC}_at;B[A-Za-z0-9+/=]*" sent.txt; }
+# Every spare-space message sent since from, and the last: no images here, and
+# kind 5's base64 starts B then one of Q-f, where a background's (kind 6,
+# ATT-43) has one of g-v.
+spares() { sent; LC_ALL=C grep -a -o "${ESC}_at;B[Q-Za-f][A-Za-z0-9+/=]*" sent.txt; }
 last_is() { [ "$(spares | tail -1)" = "$(spare "$1")" ]; }
 # expect WANT WHAT: the client is told WANT.
 expect() {

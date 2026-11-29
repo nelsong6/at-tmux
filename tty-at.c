@@ -24,6 +24,7 @@
 #endif
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #ifndef _WIN32
 #include <unistd.h>
 #endif
@@ -136,6 +137,8 @@ tty_at_installed_is_newer(char *path, size_t pathlen)
 	return (sb.st_mtime > start_time.tv_sec);
 }
 
+static void	tty_at_effects_free(struct tty *);
+
 /* The terminal answered hello with its version. */
 void
 tty_at_answered(struct tty *tty, const char *version)
@@ -146,6 +149,11 @@ tty_at_answered(struct tty *tty, const char *version)
 
 	strlcpy(tty->at_version, version, sizeof tty->at_version);
 	tty->at_spare_sent = 0;
+	/*
+	 * Its background is sent again; the effects it draws are kept; the
+	 * terminal sends them when it likes, and a new list replaces them.
+	 */
+	tty->at_background_sent = 0;
 	free(tty->at_images);
 	tty->at_images = NULL;
 	tty->at_nimages = 0;
@@ -284,6 +292,7 @@ tty_at_reset(struct tty *tty)
 	tty->at_speaks = 0;
 	tty->at_version[0] = '\0';
 	tty->at_spare_sent = 0;
+	tty_at_effects_free(tty);
 }
 
 /*
@@ -439,6 +448,175 @@ tty_at_from_pane(struct window_pane *wp, const char *buf, size_t len)
 }
 
 /*
+ * Backgrounds (ATT-43): every tmux window is dealt an ambience effect, which
+ * at-terminal draws behind it, so each window looks its own. The effect is
+ * the window's option @ambience-effect and lives nowhere else: upgrade-server
+ * carries it with the window's options, and the session set saves it with the
+ * window and sets it again on a restore (session-set.c). A terminal sends the
+ * effects it draws whenever it likes (at-terminal: after each hello), and the
+ * client keeps the latest list until it goes. A window with none is dealt one
+ * the first time it is shown to a client that has sent them, never when it is
+ * made, since a restore at server start or a new-window -d has no terminal to
+ * ask.
+ * Each client that speaks at-protocol is sent its current window's effect
+ * whenever that differs from the one it was last sent: after it is drawn (a
+ * window or session change redraws it), when the option is set, and again
+ * after a new hello.
+ */
+
+/* Forget the effects a terminal said it draws, and the background it has. */
+static void
+tty_at_effects_free(struct tty *tty)
+{
+	u_int	i;
+
+	for (i = 0; i < tty->at_neffects; i++)
+		free(tty->at_effects[i]);
+	free(tty->at_effects);
+	tty->at_effects = NULL;
+	tty->at_neffects = 0;
+	free(tty->at_background);
+	tty->at_background = NULL;
+	tty->at_background_sent = 0;
+}
+
+/* Keep the effects the terminal says it draws, in place of any before. */
+static void
+tty_at_effects_set(struct tty *tty, const at_proto_effects *effects)
+{
+	const char	*name = effects->names, *end;
+	u_int		 i;
+
+	for (i = 0; i < tty->at_neffects; i++)
+		free(tty->at_effects[i]);
+	free(tty->at_effects);
+	tty->at_effects = NULL;
+	tty->at_neffects = 0;
+
+	end = effects->names + effects->len;
+	while (name < end && tty->at_neffects < effects->count) {
+		tty->at_effects = xreallocarray(tty->at_effects,
+		    tty->at_neffects + 1, sizeof *tty->at_effects);
+		tty->at_effects[tty->at_neffects++] = xstrdup(name);
+		name += strlen(name) + 1;
+	}
+	log_debug("%s: the terminal draws %u effects", tty->client->name,
+	    tty->at_neffects);
+}
+
+/* A window's own effect, or "" for none. */
+static const char *
+tty_at_window_effect(struct window *w)
+{
+	if (options_get_only(w->options, AMBIENCE_EFFECT_OPTION) == NULL)
+		return ("");
+	return (options_get_string(w->options, AMBIENCE_EFFECT_OPTION));
+}
+
+/*
+ * Deal a window one of the effects a terminal draws: one no other window
+ * has, else one of the least used, picked at random.
+ */
+static void
+tty_at_deal(struct tty *tty, struct window *w)
+{
+	static int	 seeded;
+	struct window	*loop;
+	const char	*effect;
+	u_int		*used, i, least = UINT_MAX, n = 0, pick;
+
+	used = xcalloc(tty->at_neffects, sizeof *used);
+	RB_FOREACH(loop, windows, &windows) {
+		if (loop == w)
+			continue;
+		effect = tty_at_window_effect(loop);
+		for (i = 0; i < tty->at_neffects; i++) {
+			if (strcmp(effect, tty->at_effects[i]) == 0)
+				used[i]++;
+		}
+	}
+	for (i = 0; i < tty->at_neffects; i++) {
+		if (used[i] < least) {
+			least = used[i];
+			n = 0;
+		}
+		if (used[i] == least)
+			n++;
+	}
+
+	if (!seeded) {
+		srand((u_int)time(NULL) ^ (u_int)getpid());
+		seeded = 1;
+	}
+	pick = (u_int)rand() % n;
+	for (i = 0; i < tty->at_neffects; i++) {
+		if (used[i] == least && pick-- == 0)
+			break;
+	}
+	free(used);
+
+	options_set_string(w->options, AMBIENCE_EFFECT_OPTION, 0, "%s",
+	    tty->at_effects[i]);
+	log_debug("@%u: dealt effect %s (%u other windows have it)", w->id,
+	    tty->at_effects[i], least);
+	session_set_changed();
+}
+
+/*
+ * Tell a client the effect behind its current window, dealing the window one
+ * if it has none, unless that is what it was last sent.
+ */
+void
+tty_at_background_update(struct client *c)
+{
+	struct tty	*tty = &c->tty;
+	struct window	*w;
+	const char	*effect;
+	at_proto_msg	 msg;
+
+	if (c->session == NULL || c->session->curw == NULL ||
+	    (c->flags & CLIENT_CONTROL))
+		return;
+	if (~tty->flags & TTY_OPENED || !tty->at_speaks)
+		return;
+	w = c->session->curw->window;
+
+	effect = tty_at_window_effect(w);
+	if (*effect == '\0' && tty->at_neffects != 0) {
+		tty_at_deal(tty, w);
+		effect = tty_at_window_effect(w);
+	}
+	if (strlen(effect) > AT_PROTO_EFFECT_MAX) {
+		log_debug("@%u: effect name too long: %s", w->id, effect);
+		effect = "";
+	}
+	if (tty->at_background_sent && strcmp(tty->at_background, effect) == 0)
+		return;
+
+	memset(&msg, 0, sizeof msg);
+	msg.kind = AT_PROTO_BACKGROUND;
+	strlcpy(msg.u.background.effect, effect,
+	    sizeof msg.u.background.effect);
+	if (tty_at_send(tty, &msg) != 0)
+		return;
+	free(tty->at_background);
+	tty->at_background = xstrdup(effect);
+	tty->at_background_sent = 1;
+	log_debug("%s: background %s", c->name, *effect == '\0' ? "none" :
+	    effect);
+}
+
+/* A window's effect was set: tell every client what it shows now. */
+void
+tty_at_background_all(void)
+{
+	struct client	*c;
+
+	TAILQ_FOREACH(c, &clients, entry)
+		tty_at_background_update(c);
+}
+
+/*
  * An at-protocol message from the terminal, in its input: ESC _ at; ... ESC
  * \. Returns 0 for one read, -1 for input that isn't one, 1 for part of one.
  */
@@ -471,7 +649,10 @@ tty_keys_at(struct tty *tty, const char *buf, size_t len, size_t *size)
 	case 1:
 		if (msg.kind == AT_PROTO_HELLO)
 			tty_at_answered(tty, msg.u.hello.version);
-		else {
+		else if (msg.kind == AT_PROTO_EFFECTS) {
+			tty_at_effects_set(tty, &msg.u.effects);
+			tty_at_background_update(tty->client);
+		} else {
 			log_debug("%s: the terminal sent %s", tty->client->name,
 			    at_proto_kind_name(msg.kind));
 		}

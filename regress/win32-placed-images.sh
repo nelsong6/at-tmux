@@ -231,7 +231,9 @@ hello() {
 	printf '\033_at;%s\033\\' "$(printf '\001%s%s' "$(printf "\\$(printf '%03o' ${#1})")" "$1" | base64 -w0)" |
 	    od -An -tx1 | tr -d '\n'
 }
-at_msgs() { LC_ALL=C grep -a -o "${ESC}_at;" sent.txt | wc -l; }
+# The at-protocol messages sent, less backgrounds (kind 6, base64 B then one of
+# g-v, ATT-43), which a client that speaks it is told after its hello.
+at_msgs() { LC_ALL=C grep -a -o "${ESC}_at;.." sent.txt | grep -a -v "_at;B[g-v]" | wc -l; }
 from
 $OUTER send-keys -t 0 -H $(hello nope)
 told() { $OUTER capture-pane -p | tr -d '\r' | grep -q 'speaks at-protocol nope'; }
@@ -243,7 +245,10 @@ $OUTER send-keys -t 0 -H $(hello "$V")
 speaks() { [ "$($TMUX display -p '#{client_flags}' 2>/dev/null)" != "" ] && [ "$(sent; at_msgs)" -ge 3 ]; }
 wait_until speaks || fail "a hello of this version got $(at_msgs) at-protocol messages, want the picture and two placements"
 held 0 "a terminal that speaks at-protocol"
-[ "$(at_msgs)" -eq 2 ] || fail "a redraw sent $(at_msgs) at-protocol messages, want two placements and the picture not again"
+# held 0 holds at once, before the redraw is written: wait for its messages.
+two_placements() { sent; [ "$(at_msgs)" -eq 2 ]; }
+wait_until two_placements ||
+    fail "a redraw sent $(at_msgs) at-protocol messages, want two placements and the picture not again"
 
 # Every pane's images go to the one terminal, so it knows each by an ID of the
 # server's, never the program's (TMUX-222: every at-claude window's avatars

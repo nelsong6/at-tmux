@@ -90,20 +90,31 @@ extern const struct cmd_entry cmd_new_window_entry;
  * So is remain-on-exit relaunch, an app's window that never closes (TMUX-167):
  * its program comes back even from a dead pane, and its failure is shown by
  * the relaunch line, not remain-on-exit failed.
+ *
+ * A window's ambience effect (@ambience-effect, ATT-43) is saved in a field
+ * of its own, not as a mark: new-window -M takes any @<name>-window option for
+ * an app's mark. A restore sets it on the window as it is made (new-window
+ * -o), so the window is not dealt another when a terminal first shows it.
  */
 
 #define SESSION_SET_CLOSED_MAX 25
 #define SESSION_SET_ARCHIVE_MAX 50
-#define SESSION_SET_VERSION "tmux-session-set 2"
+#define SESSION_SET_VERSION "tmux-session-set 3"
+#define SESSION_SET_VERSION_2 "tmux-session-set 2"
 #define SESSION_SET_VERSION_1 "tmux-session-set 1"
 
 /*
- * Where a snapshot's panes start in a window line, and a closed-windows line's;
- * each pane is a folder, session, program and start command. Version 1 had no
- * marks field before the panes, and no start command.
+ * Where a snapshot's marks, effect and panes are in a window line, and in a
+ * closed-windows line; each pane is a folder, session, program and start
+ * command. Version 2 had no effect field; version 1 no marks or effect before
+ * the panes, and no start command.
  */
-#define SS_WINDOW_PANES 12
-#define SS_CLOSED_PANES 9
+#define SS_WINDOW_MARKS 11
+#define SS_WINDOW_EFFECT 12
+#define SS_WINDOW_PANES 13
+#define SS_CLOSED_MARKS 8
+#define SS_CLOSED_EFFECT 9
+#define SS_CLOSED_PANES 10
 #define SS_PANE_FIELDS 4
 
 /* A window's place in its session, and its flags in the reopen line. */
@@ -620,6 +631,8 @@ ss_window(struct evbuffer *evb, struct session *s, struct winlink *wl,
 	marks = ss_window_marks(w);
 	ss_field(line, marks);
 	free(marks);
+	ss_field(line, options_get_only(w->options, AMBIENCE_EFFECT_OPTION) ?
+	    options_get_string(w->options, AMBIENCE_EFFECT_OPTION) : NULL);
 	TAILQ_FOREACH(wp, &w->panes, entry) {
 		cwd = ss_pane_cwd(s, wl, wp);
 		command = ss_pane_command(wp);
@@ -745,37 +758,74 @@ ss_snap_free(struct ss_snap *snap)
 static char	**ss_split(const char *, u_int *);
 
 /*
- * A version 1 line's fields as today's: no marks and no start commands. With
- * panes at head, and three fields each. Takes f.
+ * An older line's fields as today's, marks being where its marks field is
+ * now. Version 2 had no effect after the marks; version 1 had neither and no
+ * start commands, its panes at marks with three fields each. Takes f.
  */
 static char **
-ss_upgrade_fields(char **f, u_int *n, u_int head)
+ss_upgrade_fields(char **f, u_int *n, u_int marks, int version)
 {
 	char	**out;
-	u_int	  panes = (*n - head) / 3, i, p, at;
+	u_int	  panes, i, p, at;
 
-	*n = head + 1 + panes * SS_PANE_FIELDS;
+	if (version == 2) {
+		out = xcalloc(*n + 1, sizeof *out);
+		for (i = 0; i <= marks; i++)
+			out[i] = f[i];
+		out[marks + 1] = xstrdup("");
+		for (i = marks + 1; i < *n; i++)
+			out[i + 1] = f[i];
+		(*n)++;
+		free(f);
+		return (out);
+	}
+
+	panes = (*n - marks) / 3;
+	*n = marks + 2 + panes * SS_PANE_FIELDS;
 	out = xcalloc(*n, sizeof *out);
-	for (i = 0; i < head; i++)
+	for (i = 0; i < marks; i++)
 		out[i] = f[i];
-	out[head] = xstrdup("");
-	at = head + 1;
+	out[marks] = xstrdup("");
+	out[marks + 1] = xstrdup("");
+	at = marks + 2;
 	for (p = 0; p < panes; p++) {
 		for (i = 0; i < 3; i++)
-			out[at++] = f[head + p * 3 + i];
+			out[at++] = f[marks + p * 3 + i];
 		out[at++] = xstrdup("");
 	}
 	free(f);
 	return (out);
 }
 
+/* Is n a good field count for a window line (marks at marks) of a version? */
+static int
+ss_fields_ok(u_int n, u_int marks, int version)
+{
+	u_int	panes;
+
+	switch (version) {
+	case 1:
+		return (n >= marks + 3 && (n - marks) % 3 == 0);
+	case 2:
+		panes = marks + 1;
+		break;
+	default:
+		panes = marks + 2;
+		break;
+	}
+	return (n >= panes + SS_PANE_FIELDS &&
+	    (n - panes) % SS_PANE_FIELDS == 0);
+}
+
 /*
  * Read a snapshot: NULL if the file is missing or is not one. A window line
  * holds "window", its place (SS_CURRENT, SS_LAST), width and height, then the
  * reopen line's fields: session, its folder, position, flags (SS_AUTONAME,
- * SS_ZOOMED), name, layout (unzoomed), active pane, marks (ss_window_marks), and
- * folder, session, program and start command for each pane. A version 1
- * snapshot reads as one whose panes come back as agents or shells.
+ * SS_ZOOMED), name, layout (unzoomed), active pane, marks (ss_window_marks),
+ * effect (@ambience-effect), and folder, session, program and start command
+ * for each pane. A version 2 snapshot reads as one whose windows have no
+ * effect, a version 1 snapshot as one whose panes come back as agents or
+ * shells.
  */
 static struct ss_snap *
 ss_snap_read(const char *path)
@@ -783,7 +833,7 @@ ss_snap_read(const char *path)
 	struct ss_snap	*snap;
 	char		*data, *line, *next, *end, **f;
 	u_int		 n;
-	int		 first = 1, ok = 1, old = 0;
+	int		 first = 1, ok = 1, version = 3;
 
 	if ((data = ss_read_file(path)) == NULL)
 		return (NULL);
@@ -795,8 +845,12 @@ ss_snap_read(const char *path)
 		if (end != line && end[-1] == '\r')
 			end[-1] = '\0';
 		if (first) {
-			old = (strcmp(line, SESSION_SET_VERSION_1) == 0);
-			ok = old || strcmp(line, SESSION_SET_VERSION) == 0;
+			if (strcmp(line, SESSION_SET_VERSION_1) == 0)
+				version = 1;
+			else if (strcmp(line, SESSION_SET_VERSION_2) == 0)
+				version = 2;
+			else
+				ok = strcmp(line, SESSION_SET_VERSION) == 0;
 			first = 0;
 			continue;
 		}
@@ -804,15 +858,15 @@ ss_snap_read(const char *path)
 			continue;
 		f = ss_split(line, &n);
 		if (strcmp(f[0], "window") == 0) {
-			if (old ? n < 14 || (n - 11) % 3 != 0 :
-			    n < SS_WINDOW_PANES + SS_PANE_FIELDS ||
-			    (n - SS_WINDOW_PANES) % SS_PANE_FIELDS != 0) {
+			if (!ss_fields_ok(n, SS_WINDOW_MARKS, version)) {
 				ok = 0;
 				ss_free_fields(f, n);
 				continue;
 			}
-			if (old)
-				f = ss_upgrade_fields(f, &n, SS_WINDOW_PANES - 1);
+			if (version != 3) {
+				f = ss_upgrade_fields(f, &n, SS_WINDOW_MARKS,
+				    version);
+			}
 			snap->windows = xreallocarray(snap->windows,
 			    snap->nwindows + 1, sizeof *snap->windows);
 			snap->windows[snap->nwindows].f = f;
@@ -1187,7 +1241,7 @@ ss_closed_path(const char *dir)
 	return (path);
 }
 
-static char	*ss_closed_upgrade(char *);
+static char	*ss_closed_upgrade(char *, int);
 
 /*
  * closed-windows' lines, newest first, without its version line, or NULL if it
@@ -1206,7 +1260,13 @@ ss_closed_read(const char *path)
 		free(data);
 		return (body);
 	}
-	return (ss_closed_upgrade(data));
+	if (strncmp(data, SESSION_SET_VERSION_2, len) == 0 &&
+	    data[len] == '\n') {
+		body = xstrdup(data + len + 1);
+		free(data);
+		return (ss_closed_upgrade(body, 2));
+	}
+	return (ss_closed_upgrade(data, 1));
 }
 
 static int
@@ -1306,9 +1366,12 @@ ss_split(const char *line, u_int *count)
 	return (fields);
 }
 
-/* Version 1 closed-windows lines as today's, dropping any that aren't. Takes data. */
+/*
+ * Older closed-windows lines as today's, dropping any that aren't of their
+ * version. Takes data.
+ */
 static char *
-ss_closed_upgrade(char *data)
+ss_closed_upgrade(char *data, int version)
 {
 	struct evbuffer	*evb;
 	char		*line, *next, *out, **f;
@@ -1321,12 +1384,12 @@ ss_closed_upgrade(char *data)
 		if ((next = strchr(line, '\n')) != NULL)
 			*next++ = '\0';
 		f = ss_split(line, &n);
-		if (n < 11 || (n - 8) % 3 != 0) {
+		if (!ss_fields_ok(n, SS_CLOSED_MARKS, version)) {
 			log_debug("session-set: closed-windows line dropped");
 			ss_free_fields(f, n);
 			continue;
 		}
-		f = ss_upgrade_fields(f, &n, SS_CLOSED_PANES - 1);
+		f = ss_upgrade_fields(f, &n, SS_CLOSED_MARKS, version);
 		evbuffer_add(evb, f[0], strlen(f[0]));
 		for (i = 1; i < n; i++)
 			ss_field(evb, f[i]);
@@ -1471,6 +1534,21 @@ ss_add_marks(struct evbuffer *evb, const char *marks)
 	free(copy);
 }
 
+/* Add a window's saved effect to the new-window command in evb. */
+static void
+ss_add_effect(struct evbuffer *evb, const char *effect)
+{
+	char	*option, *escaped;
+
+	if (*effect == '\0')
+		return;
+	xasprintf(&option, "%s=%s", AMBIENCE_EFFECT_OPTION, effect);
+	escaped = args_escape(option);
+	evbuffer_add_printf(evb, " -o %s", escaped);
+	free(escaped);
+	free(option);
+}
+
 /* Do a window's saved marks say remain-on-exit relaunch? */
 static int
 ss_marks_relaunch(const char *marks)
@@ -1541,11 +1619,13 @@ session_set_reopen(int show, char **cause)
 	}
 	free(path);
 
-	/* closedAt session path position flags name layout active marks panes... */
+	/*
+	 * closedAt session path position flags name layout active marks effect
+	 * panes...
+	 */
 	f = ss_split(data, &n);
 	free(data);
-	if (n < SS_CLOSED_PANES + SS_PANE_FIELDS ||
-	    (n - SS_CLOSED_PANES) % SS_PANE_FIELDS != 0) {
+	if (!ss_fields_ok(n, SS_CLOSED_MARKS, 3)) {
 		for (i = 0; i < n; i++)
 			free(f[i]);
 		free(f);
@@ -1598,11 +1678,12 @@ session_set_reopen(int show, char **cause)
 	argv[i++] = "-c";
 	argv[i++] = f[SS_CLOSED_PANES];
 	ss_add_command(evb, argv, i);
-	ss_add_marks(evb, f[8]);
+	ss_add_marks(evb, f[SS_CLOSED_MARKS]);
+	ss_add_effect(evb, f[SS_CLOSED_EFFECT]);
 	rerun = ss_add_program(evb, f[SS_CLOSED_PANES + 1],
 	    f[SS_CLOSED_PANES + 3]);
 	free(idx);
-	if (rerun && !ss_marks_relaunch(f[8]))
+	if (rerun && !ss_marks_relaunch(f[SS_CLOSED_MARKS]))
 		ss_add_keep_failure(evb, target);
 
 	for (u_int p = 1; p < panes; p++) {
@@ -1771,9 +1852,11 @@ ss_restore_session(struct ss_job *job, struct evbuffer *evb,
 		argv[3] = window; argv[4] = "-c";
 		argv[5] = w->f[SS_WINDOW_PANES];
 		ss_add_command(evb, argv, 6);
-		ss_add_marks(evb, w->f[11]);
+		ss_add_marks(evb, w->f[SS_WINDOW_MARKS]);
+		ss_add_effect(evb, w->f[SS_WINDOW_EFFECT]);
 		if (ss_add_program(evb, w->f[SS_WINDOW_PANES + 1],
-		    w->f[SS_WINDOW_PANES + 3]) && !ss_marks_relaunch(w->f[11]))
+		    w->f[SS_WINDOW_PANES + 3]) &&
+		    !ss_marks_relaunch(w->f[SS_WINDOW_MARKS]))
 			ss_add_keep_failure(evb, window);
 		for (p = 1; p < panes; p++) {
 			at = SS_WINDOW_PANES + p * SS_PANE_FIELDS;

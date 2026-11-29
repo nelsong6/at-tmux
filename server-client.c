@@ -3472,6 +3472,8 @@ server_client_check_redraw(struct client *c)
 #ifdef HAVE_AT_PROTOCOL
 		/* What it shows may have moved its spare space (ATT-37). */
 		tty_at_spare_update(c);
+		/* Or be another window, with another effect (ATT-43). */
+		tty_at_background_update(c);
 #endif
 	}
 

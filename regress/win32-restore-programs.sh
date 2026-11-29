@@ -255,7 +255,7 @@ $TMUX new-window -d -t main: -n fresh "$PING" -n 300 127.0.0.1 || fail "fresh wi
 wait_until snap_has "${T}fresh${T}" || fail "fresh not saved"
 $TMUX kill-window -t main:fresh || fail "kill fresh"
 wait_until test "$(closed)" = 2 || fail "fresh not recorded"
-head -1 "$DIR/closed-windows" | grep -q '^tmux-session-set 2' ||
+head -1 "$DIR/closed-windows" | grep -q '^tmux-session-set 3' ||
     fail "closed-windows has no version line"
 sed -n 3p "$DIR/closed-windows" | grep -q "${T}${T}PING${T}$" ||
     fail "the old line wasn't converted"

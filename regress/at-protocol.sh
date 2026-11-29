@@ -69,7 +69,9 @@ wait_until attached || fail "client never attached"
 ESC=$(printf '\033')
 log() { ls -t tmux-out-*.log 2>/dev/null | head -1; }
 srv() { ls -t tmux-server-*.log 2>/dev/null | head -1; }
-at_msgs() { LC_ALL=C grep -a -o "${ESC}_at;" "$(log)" | wc -l; }
+# The at-protocol messages sent, less backgrounds (kind 6, base64 B then one of
+# g-v, ATT-43), which a client that speaks it is told after its hello.
+at_msgs() { LC_ALL=C grep -a -o "${ESC}_at;.." "$(log)" | grep -a -v "_at;B[g-v]" | wc -l; }
 said_hello() { [ -n "$(log)" ] && [ "$(at_msgs)" -ge 1 ]; }
 wait_until said_hello || fail "the server said no hello to the terminal"
 

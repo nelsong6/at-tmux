@@ -1750,6 +1750,15 @@ struct tty {
 	/* The spare-space row last sent, once at_spare_sent says one was. */
 	u_int		 at_spare;
 	int		 at_spare_sent;
+	/*
+	 * The ambience effects the terminal said it draws (at-protocol
+	 * effects, ATT-43), and the background last sent, once
+	 * at_background_sent says one was.
+	 */
+	char		**at_effects;
+	u_int		 at_neffects;
+	char		*at_background;
+	int		 at_background_sent;
 
 	u_int		 mouse_last_x;
 	u_int		 mouse_last_y;
@@ -3763,6 +3772,12 @@ void	control_notify_session_window_changed(struct session *);
 void	control_notify_paste_buffer_changed(const char *);
 void	control_notify_paste_buffer_deleted(const char *);
 
+/*
+ * The window option holding the ambience effect drawn behind a window
+ * (ATT-43): dealt in tty-at.c, saved and restored in session-set.c.
+ */
+#define AMBIENCE_EFFECT_OPTION "@ambience-effect"
+
 /* session-set.c */
 void	 session_set_changed(void);
 void	 session_set_output(void);
@@ -4053,6 +4068,8 @@ void		 tty_at_pane_reset(struct window_pane *);
 void		 tty_at_spare_space(struct tty *, u_int);
 void		 tty_at_spare_update(struct client *);
 void		 tty_at_spare_window(struct window *);
+void		 tty_at_background_update(struct client *);
+void		 tty_at_background_all(void);
 #endif
 
 /* image-kitty.c */

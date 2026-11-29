@@ -1,6 +1,6 @@
 # at-protocol, the language at-tmux and at-terminal speak (ATT-7): REF is the one
 # place its version is chosen, and the build says it in its hello.
-set(REF 8de81ed169f1434044313ff6c472b535da3be31a)
+set(REF cad0ee9b620219a4b10388d9b71833f5987fd486)
 vcpkg_from_git(
     OUT_SOURCE_PATH SOURCE_PATH
     URL https://forgejo.romaine.life/romaine-life/at-protocol.git

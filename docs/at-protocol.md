@@ -68,6 +68,32 @@ from the last one sent (`tty_at_spare_space`), checked after each redraw of the 
 (a window or pane change, a resize and the status line moving all redraw it) and when a
 pane's request changes; a new hello sends it again. `upgrade-server` carries the request.
 
+## Backgrounds
+
+Every tmux window has an ambience effect of its own, which at-terminal draws behind it
+(ATT-43), so each window looks different and a glance says which one is on screen. The
+effect is the window option `@ambience-effect`, the one place it lives; the name is
+deliberately not `@<name>-window`, which `new-window -M` takes for an app's mark.
+
+A terminal sends `effects`, the names of the effects it can draw, whenever it likes
+(at-terminal sends it after each hello, as plain input). The server keeps the latest list
+for the client until the client goes (`tty_keys_at`): a new list replaces it, a new hello
+keeps it, and one that comes before the hello still counts once the terminal speaks. A
+window with no effect is dealt one the first time it is shown to a client that has sent
+its list, not when it is made: a restore as the server starts and a `new-window -d` from a
+tool have no terminal to ask. The deal (`tty_at_deal`) picks an effect no other window on
+the server has, else one of the least used, at random. A window keeps its effect: it is
+never dealt again while it has one, and setting the option by hand changes it.
+
+The server sends each client that speaks at-protocol `background` with its current
+window's effect, an empty name for none, whenever that differs from the last one sent
+(`tty_at_background_update`): checked after each redraw of the client, where spare space
+is, so a window or session change sends it; when the option is set; when the list
+arrives; and again after a new hello. `upgrade-server` carries the option with the
+window's other options. The session set saves it in a field of its own beside the
+window's marks and a restore or `reopen-window` sets it again (`new-window -o`), so a
+restored window keeps its effect rather than being dealt another (`session-set.c`).
+
 ## Testing
 
 `regress/win32-placed-images.sh` plays the terminal: it sends the inner client a hello
@@ -75,7 +101,8 @@ with the wrong version and reads the message, then one with `#{at_protocol_versi
 reads the placements where sixel was. `regress/at-protocol.sh` does the same on macOS and
 Linux, and checks the build speaks the version the portfile pins.
 `regress/win32-spare-space.sh` plays the terminal too, with a pane asking for spare space
-and reading the screen rows the client is told.
+and reading the screen rows the client is told. `regress/win32-background.sh` sends a list
+of effects and reads the backgrounds the client is told as windows are made and shown.
 
 ## Terminal features
 
