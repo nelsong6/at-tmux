@@ -10,6 +10,9 @@
 
 #define LWIN WIN32_WIN_TAP_LWIN
 #define RWIN WIN32_WIN_TAP_RWIN
+#define PLAIN WIN32_WIN_TAP_PLAIN
+#define CTRL WIN32_WIN_TAP_CTRL
+#define OTHER WIN32_WIN_TAP_OTHER
 #define TAP(vk, down, was, mod) win32_win_tap(&gate, (vk), (down), (was), (mod))
 
 static void
@@ -39,11 +42,56 @@ win_tap(void)
 	CHECK(!TAP(0xa0, 0, 1, 0));
 	CHECK(!TAP(LWIN, 0, 1, 0));
 
-	/* Ctrl, Alt or Shift held as Win goes down, even if let go first. */
-	CHECK(!TAP(LWIN, 1, 0, 1));
-	CHECK(!TAP(LWIN, 0, 1, 1));
-	CHECK(!TAP(LWIN, 1, 0, 1));
+	/* Alt or Shift held as Win goes down, even if let go first. */
+	CHECK(!TAP(LWIN, 1, 0, OTHER));
+	CHECK(!TAP(LWIN, 0, 1, OTHER));
+	CHECK(!TAP(LWIN, 1, 0, OTHER));
 	CHECK(!TAP(LWIN, 0, 1, 0));
+	CHECK(!TAP(LWIN, 1, 0, CTRL|OTHER));
+	CHECK(!TAP(LWIN, 0, 1, CTRL|OTHER));
+
+	/*
+	 * Ctrl+Win (TMUX-261): Ctrl held as Win goes down, even if let go
+	 * first, or pressed while Win is held; either Ctrl key.
+	 */
+	CHECK(!TAP(LWIN, 1, 0, CTRL));
+	CHECK(TAP(LWIN, 0, 1, CTRL) == CTRL);
+	CHECK(!TAP(RWIN, 1, 0, CTRL));
+	CHECK(TAP(RWIN, 0, 1, 0) == CTRL);
+	CHECK(!TAP(LWIN, 1, 0, 0));
+	CHECK(!TAP(0xa2, 1, 0, CTRL));
+	CHECK(!TAP(0xa2, 1, 1, CTRL));
+	CHECK(TAP(LWIN, 0, 1, CTRL) == CTRL);
+	CHECK(!TAP(LWIN, 1, 0, 0));
+	CHECK(!TAP(0xa3, 1, 0, CTRL));
+	CHECK(!TAP(0xa3, 0, 1, 0));
+	CHECK(TAP(LWIN, 0, 1, 0) == CTRL);
+
+	/* The next plain tap is plain again. */
+	CHECK(!TAP(LWIN, 1, 0, 0));
+	CHECK(TAP(LWIN, 0, 1, 0) == PLAIN);
+
+	/* Ctrl+Win+D and Ctrl+Win+arrows stay Windows'. */
+	CHECK(!TAP(LWIN, 1, 0, CTRL));
+	CHECK(!TAP('D', 1, 0, CTRL));
+	CHECK(!TAP('D', 0, 1, CTRL));
+	CHECK(!TAP(LWIN, 0, 1, CTRL));
+	CHECK(!TAP(LWIN, 1, 0, 0));
+	CHECK(!TAP(0xa2, 1, 0, CTRL));
+	CHECK(!TAP(0x27, 1, 0, CTRL));
+	CHECK(!TAP(LWIN, 0, 1, CTRL));
+
+	/* Ctrl pressed after Win+L doesn't revive the tap. */
+	CHECK(!TAP(LWIN, 1, 0, 0));
+	CHECK(!TAP('L', 1, 0, 0));
+	CHECK(!TAP(0xa2, 1, 0, CTRL));
+	CHECK(!TAP(LWIN, 0, 1, CTRL));
+
+	/* Ctrl held before Win, its repeats before Win goes down: still Ctrl+Win. */
+	CHECK(!TAP(0xa2, 1, 0, 0));
+	CHECK(!TAP(0xa2, 1, 1, CTRL));
+	CHECK(!TAP(LWIN, 1, 0, CTRL));
+	CHECK(TAP(LWIN, 0, 1, CTRL) == CTRL);
 
 	/* Both Win keys are a chord, and the next tap still works. */
 	CHECK(!TAP(LWIN, 1, 0, 0));
@@ -65,7 +113,7 @@ win_tap(void)
 	CHECK(!TAP(LWIN, 1, 0, 0));
 	CHECK(!TAP(LWIN, 1, 0, 0));
 	CHECK(TAP(LWIN, 0, 1, 0));
-	puts("PASS: Win tap alone, chords, modifiers, repeat and missed release");
+	puts("PASS: Win tap alone, Ctrl+Win, chords, modifiers, repeat and missed release");
 }
 
 int

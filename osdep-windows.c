@@ -611,7 +611,7 @@ static struct event	global_keys_event;
 static DWORD		global_keys_down; /* held key, to skip auto-repeat */
 static volatile LONG	global_alt_tab;
 static int		global_alt_tab_down;
-static volatile LONG	global_win_tap; /* Win is bound */
+static volatile LONG	global_win_tap; /* WIN32_WIN_TAP_PLAIN: Win bound, _CTRL: C-Win */
 static struct win32_win_tap global_win_tap_gate;
 
 /*
@@ -695,21 +695,26 @@ win32_global_win_tap_key(INPUT *in, WORD vk, WORD scan, DWORD flags)
  * ATT-32). The tap's release is held back and sent again behind a press and
  * release of 0xE8, a virtual key Windows leaves unassigned, so nothing reads
  * it, and Windows, seeing a key between Win's press and release, keeps Start
- * shut. True if the release was taken.
+ * shut. With Ctrl held it is C-Win, at-terminal summoned with no menu over it
+ * (TMUX-261). Only a bound one is taken; True if the release was.
  */
 static int
 win32_global_win_tap(KBDLLHOOKSTRUCT *k, int down)
 {
 	INPUT	in[3];
-	int	modifier;
+	int	modifiers = 0, tap;
 
-	modifier = !!((GetAsyncKeyState(VK_CONTROL) |
-	    GetAsyncKeyState(VK_MENU) | GetAsyncKeyState(VK_SHIFT)) & 0x8000);
-	if (!win32_win_tap(&global_win_tap_gate, k->vkCode, down,
-	    !!(GetAsyncKeyState(k->vkCode) & 0x8000), modifier))
+	if (GetAsyncKeyState(VK_CONTROL) & 0x8000)
+		modifiers |= WIN32_WIN_TAP_CTRL;
+	if ((GetAsyncKeyState(VK_MENU) | GetAsyncKeyState(VK_SHIFT)) & 0x8000)
+		modifiers |= WIN32_WIN_TAP_OTHER;
+	tap = win32_win_tap(&global_win_tap_gate, k->vkCode, down,
+	    !!(GetAsyncKeyState(k->vkCode) & 0x8000), modifiers);
+	if (!(tap & InterlockedCompareExchange(&global_win_tap, 0, 0)))
 		return (0);
 
-	win32_global_keys_send(KEYC_WIN);
+	win32_global_keys_send(tap == WIN32_WIN_TAP_CTRL ?
+	    KEYC_WIN|KEYC_CTRL : KEYC_WIN);
 	win32_global_win_tap_key(&in[0], WIN32_WIN_TAP_MASK, 0, 0);
 	win32_global_win_tap_key(&in[1], WIN32_WIN_TAP_MASK, 0, KEYEVENTF_KEYUP);
 	win32_global_win_tap_key(&in[2], (WORD)k->vkCode, (WORD)k->scanCode,
@@ -812,7 +817,9 @@ desktop_global_key_add(key_code key)
 	else if (key == (KEYC_BTAB | KEYC_META))
 		InterlockedOr(&global_alt_tab, 2);
 	else if (key == KEYC_WIN)
-		InterlockedExchange(&global_win_tap, 1);
+		InterlockedOr(&global_win_tap, WIN32_WIN_TAP_PLAIN);
+	else if (key == (KEYC_WIN|KEYC_CTRL))
+		InterlockedOr(&global_win_tap, WIN32_WIN_TAP_CTRL);
 
 	if (global_keys[0] != INVALID_SOCKET)
 		return;
@@ -838,7 +845,9 @@ desktop_global_key_remove(key_code key)
 	else if (key == (KEYC_BTAB | KEYC_META))
 		InterlockedAnd(&global_alt_tab, ~2L);
 	else if (key == KEYC_WIN)
-		InterlockedExchange(&global_win_tap, 0);
+		InterlockedAnd(&global_win_tap, ~(LONG)WIN32_WIN_TAP_PLAIN);
+	else if (key == (KEYC_WIN|KEYC_CTRL))
+		InterlockedAnd(&global_win_tap, ~(LONG)WIN32_WIN_TAP_CTRL);
 }
 
 #endif /* _WIN32 */

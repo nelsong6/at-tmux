@@ -303,11 +303,12 @@ static const char *const at_commands[] = {
 	"set -g @followup-guide \"" AT_LOCAL "/shell-config-profile-home/claude/topics/spawned-session.md\"",
 
 	/*
-	 * Only the at server, the one at-terminal shows: its session set, Win
-	 * and desktop Alt+Tab. A throwaway server has none. The programs it
+	 * Only the at server, the one at-terminal shows: its session set, Win,
+	 * Ctrl+Win (at-terminal in front with no menu or popup over it,
+	 * TMUX-261) and desktop Alt+Tab. A throwaway server has none. The programs it
 	 * starts are at_late_commands'.
 	 */
-	"if -F '" AT_SERVER "' { set -g @session-set-dir \"" AT_USER "/.tmux-session-set\" ; bind -T global Win if -F '#{global_key_terminal_foreground}' { run-shell -C '#{E:@at-menu}' ; run-shell -C 'system-session' } { start-program " AT_PROGRAM("at-terminal") " } ; bind -T global-no-client Win start-program " AT_PROGRAM("at-terminal") " ; bind -T global M-Tab { start-program " AT_PROGRAM("at-terminal") " ; run-shell -C '#{E:@at-menu} --open windows' } ; bind -T global M-BTab { start-program " AT_PROGRAM("at-terminal") " ; run-shell -C '#{E:@at-menu} --open windows' } ; bind -T global-no-client M-Tab start-program -K M-Tab " AT_PROGRAM("at-terminal") " ; bind -T global-no-client M-BTab start-program -K M-BTab " AT_PROGRAM("at-terminal") " }",
+	"if -F '" AT_SERVER "' { set -g @session-set-dir \"" AT_USER "/.tmux-session-set\" ; bind -T global Win if -F '#{global_key_terminal_foreground}' { run-shell -C '#{E:@at-menu}' ; run-shell -C 'system-session' } { start-program " AT_PROGRAM("at-terminal") " } ; bind -T global-no-client Win start-program " AT_PROGRAM("at-terminal") " ; bind -T global C-Win { display-popup -C ; start-program " AT_PROGRAM("at-terminal") " } ; bind -T global-no-client C-Win start-program " AT_PROGRAM("at-terminal") " ; bind -T global M-Tab { start-program " AT_PROGRAM("at-terminal") " ; run-shell -C '#{E:@at-menu} --open windows' } ; bind -T global M-BTab { start-program " AT_PROGRAM("at-terminal") " ; run-shell -C '#{E:@at-menu} --open windows' } ; bind -T global-no-client M-Tab start-program -K M-Tab " AT_PROGRAM("at-terminal") " ; bind -T global-no-client M-BTab start-program -K M-BTab " AT_PROGRAM("at-terminal") " }",
 };
 
 /*
