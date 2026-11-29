@@ -1667,6 +1667,7 @@ struct tty {
 	struct event	 start_timer;
 	struct event	 clipboard_timer;
 	time_t		 last_requests;
+	uint64_t	 last_exchange;	/* get_timer() of the last query or reply */
 
 	u_int		 sx;
 	u_int		 sy;
@@ -1733,6 +1734,7 @@ struct tty {
 #define TTY_INHERITED 0x10000
 #define TTY_EXTKEYS 0x20000
 #define TTY_CELLWAIT 0x40000
+#define TTY_THEMEASKED 0x80000
 #define TTY_ALL_REQUEST_FLAGS \
 	(TTY_HAVEDA|TTY_HAVEDA2|TTY_HAVEXDA)
 	int		 flags;
@@ -1773,6 +1775,7 @@ struct tty {
 			    struct mouse_event *);
 
 	struct event	 key_timer;
+	u_int		 key_delay;	/* ms key_timer was started with */
 	struct tty_key	*key_tree;
 };
 
@@ -2743,6 +2746,10 @@ void	tty_cell_size_known(struct tty *);
 void	tty_invalidate(struct tty *);
 void	tty_start_tty(struct tty *);
 void	tty_send_requests(struct tty *);
+void	tty_exchanged(struct tty *);
+void	tty_read_waiting(struct tty *);
+void	tty_ask_theme(struct tty *, int);
+int	tty_exchange_recent(struct tty *);
 void	tty_repeat_requests(struct tty *, int);
 void	tty_stop_tty(struct tty *);
 void	tty_set_title(struct tty *, const char *);

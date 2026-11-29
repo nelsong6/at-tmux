@@ -160,6 +160,7 @@ tty_resize(struct tty *tty)
 		    (tty->term->flags & TERM_VT100LIKE)) {
 			tty_puts(tty, "\033[18t\033[14t");
 			tty->flags |= TTY_WINSIZEQUERY;
+			tty_exchanged(tty);
 		}
 	} else {
 		sx = 80;
@@ -187,7 +188,29 @@ tty_query_cell_size(struct tty *tty)
 	    (tty->term->flags & TERM_VT100LIKE)) {
 		tty_puts(tty, "\033[14t");
 		tty->flags |= TTY_WINSIZEQUERY;
+		tty_exchanged(tty);
 	}
+}
+
+/*
+ * A query went to the terminal, or a reply came from it. Over SSH to a Windows
+ * PC, a second copy of a reply can follow the first (TMUX-258), in pieces or
+ * with its start lost, which tty_keys_next watches for while the terminal is
+ * answering: until TTY_QUERY_TIMEOUT seconds after the last of either, so a
+ * busy PC that is slow to answer is still covered.
+ */
+void
+tty_exchanged(struct tty *tty)
+{
+	tty->last_exchange = get_timer();
+}
+
+/* Whether a query or a reply went either way in the last TTY_QUERY_TIMEOUT s. */
+int
+tty_exchange_recent(struct tty *tty)
+{
+	return (tty->last_exchange != 0 &&
+	    get_timer() - tty->last_exchange < TTY_QUERY_TIMEOUT * 1000ULL);
 }
 
 /*
@@ -325,6 +348,37 @@ tty_read_callback(__unused int fd, __unused short events, void *data)
 
 	while (tty_keys_next(tty))
 		;
+}
+
+/*
+ * Read what the terminal has sent that is waiting to be read, without
+ * blocking: the key timer does before it decides a sequence has ended, since
+ * a server busy past the wait may not have run the read callback yet.
+ */
+void
+tty_read_waiting(struct tty *tty)
+{
+	struct client	*c = tty->client;
+	int		 nread;
+#ifdef _WIN32
+	u_long		 waiting = 0;
+
+	if ((c->flags & CLIENT_DEAD) || c->fd == -1 || tty->in == NULL)
+		return;
+	if (ioctlsocket((SOCKET)c->fd, FIONREAD, &waiting) != 0 || waiting == 0)
+		return;
+#else
+	int		 waiting = 0;
+
+	if ((c->flags & CLIENT_DEAD) || c->fd == -1 || tty->in == NULL)
+		return;
+	if (ioctl(c->fd, FIONREAD, &waiting) == -1 || waiting <= 0)
+		return;
+#endif
+	nread = evbuffer_read(tty->in, c->fd, (int)waiting);
+	if (nread > 0)
+		log_debug("%s: read %d bytes waiting at the key timer", c->name,
+		    nread);
 }
 
 static void
@@ -465,6 +519,31 @@ tty_start_timer_callback(__unused int fd, __unused short events, void *data)
 
 	tty->flags &= ~(TTY_WAITBG|TTY_WAITFG);
 	tty_cell_size_known(tty);
+	tty_ask_theme(tty, 1);
+}
+
+/*
+ * Ask the terminal its theme (CSI ? 996 n), alone and once its other answers
+ * are in, or with force once the start timer has given up on them. Over SSH
+ * to a Windows PC, the terminal's answer to this query was lost on the way
+ * with the seven bytes that came after it in the same burst, which were the
+ * start of the pixel size or XTVERSION reply; the rest of that reply was
+ * typed into the pane as "4;2534t" (TMUX-258). Asked alone, nothing follows
+ * its answer, and nothing is lost.
+ */
+void
+tty_ask_theme(struct tty *tty, int force)
+{
+	if ((~tty->flags & TTY_STARTED) || (tty->flags & TTY_THEMEASKED) ||
+	    (~tty->term->flags & TERM_VT100LIKE))
+		return;
+	if (!force &&
+	    ((tty->flags & TTY_ALL_REQUEST_FLAGS) != TTY_ALL_REQUEST_FLAGS ||
+	    (tty->flags & TTY_WINSIZEQUERY)))
+		return;
+	tty_puts(tty, "\033[?996n");
+	tty->flags |= TTY_THEMEASKED;
+	tty_exchanged(tty);
 }
 
 static void
@@ -534,9 +613,13 @@ tty_start_tty(struct tty *tty)
 		tty_putcode(tty, TTYC_ENBP);
 
 	if (tty->term->flags & TERM_VT100LIKE) {
-		/* Subscribe to theme changes and request theme now. */
-		tty_puts(tty, "\033[?2031h\033[?996n");
+		/*
+		 * Subscribe to theme changes now; the theme is asked once the
+		 * terminal has answered what is asked next (tty_ask_theme).
+		 */
+		tty_puts(tty, "\033[?2031h");
 	}
+	tty->flags &= ~TTY_THEMEASKED;
 
 	tty_start_start_timer(tty);
 
@@ -584,6 +667,7 @@ tty_send_requests(struct tty *tty)
 #ifdef HAVE_AT_PROTOCOL
 		tty_at_hello(tty);
 #endif
+		tty_exchanged(tty);
 	} else
 		tty->flags |= TTY_ALL_REQUEST_FLAGS;
 	tty->last_requests = time(NULL);
@@ -611,6 +695,7 @@ tty_repeat_requests(struct tty *tty, int force)
 	if (tty->term->flags & TERM_VT100LIKE) {
 		tty_puts(tty, "\033]10;?\033\\\033]11;?\033\\");
 		tty->flags |= (TTY_WAITBG|TTY_WAITFG);
+		tty_exchanged(tty);
 	}
 	tty_start_start_timer(tty);
 }
@@ -3547,6 +3632,7 @@ tty_clipboard_query(struct tty *tty)
 	if ((tty->flags & TTY_STARTED) && (~tty->flags & TTY_OSC52QUERY)) {
 		tty_putcode_ss(tty, TTYC_MS, "", "?");
 		tty->flags |= TTY_OSC52QUERY;
+		tty_exchanged(tty);
 		evtimer_add(&tty->clipboard_timer, &tv);
 	}
 }

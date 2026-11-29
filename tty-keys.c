@@ -68,6 +68,19 @@ static int	tty_keys_device_attributes2(struct tty *, const char *, size_t,
 static int	tty_keys_extended_device_attributes(struct tty *, const char *,
 		    size_t, size_t *);
 static int	tty_keys_palette(struct tty *, const char *, size_t, size_t *);
+static int	tty_keys_reply_start(const char *, size_t);
+static int	tty_keys_wait_reply(struct tty *, const char *, size_t);
+static size_t	tty_keys_reply_tail(struct tty *, const char *, size_t);
+
+/* How long the rest of a reply that came in pieces is waited for, in ms. */
+#define TTY_KEYS_REPLY_WAIT 1000
+
+/*
+ * How long a lone Escape shortly after a query waits for a reply's rest: on
+ * the laptop a reply's ESC came alone and the rest 24 to 33 ms later. Short,
+ * so the Escape key stays quick.
+ */
+#define TTY_KEYS_ESCAPE_WAIT 100
 
 /* A key tree entry. */
 struct tty_key {
@@ -927,6 +940,14 @@ tty_keys_next(struct tty *tty)
 		goto partial_key;
 	}
 
+	/* Is this what is left of a string reply whose start was lost? */
+	if ((size = tty_keys_reply_tail(tty, buf, len)) != 0) {
+		log_debug("%s: discarded the end of a reply %.*s", c->name,
+		    (int)size, buf);
+		key = KEYC_UNKNOWN;
+		goto complete_key;
+	}
+
 first_key:
 	/* Try to lookup complete key. */
 	n = tty_keys_next1(tty, buf, len, &key, &size, expired);
@@ -1021,23 +1042,56 @@ partial_key:
 	if (tty->flags & TTY_TIMER) {
 		if (evtimer_initialized(&tty->key_timer) &&
 		    !evtimer_pending(&tty->key_timer, NULL)) {
+			/* What only a reply starts with is no key. */
+			if (tty_keys_reply_start(buf, len)) {
+				log_debug("%s: discarded unfinished reply %.*s",
+				    c->name, (int)len, buf);
+				tty->flags &= ~TTY_TIMER;
+				evbuffer_drain(tty->in, len);
+				tty_exchanged(tty);
+				return (1);
+			}
 			expired = 1;
 			goto first_key;
 		}
-		return (0);
+
+		/*
+		 * The sequence has grown into what may be a reply since the
+		 * timer started, its first byte alone perhaps: wait for the
+		 * rest of it from now.
+		 */
+		if (tty->key_delay >= TTY_KEYS_REPLY_WAIT ||
+		    !tty_keys_wait_reply(tty, buf, len))
+			return (0);
+		log_debug("%s: waiting for the rest of a reply", c->name);
+		delay = TTY_KEYS_REPLY_WAIT;
+		goto start_timer;
 	}
 
 	/* Get the time period. */
 	delay = options_get_number(global_options, "escape-time");
 	if (delay == 0)
 		delay = 1;
-	if ((tty->flags & (TTY_WAITFG|TTY_WAITBG) ||
+	if ((tty->flags & (TTY_WAITFG|TTY_WAITBG|TTY_WINSIZEQUERY) ||
 	    (tty->flags & TTY_ALL_REQUEST_FLAGS) != TTY_ALL_REQUEST_FLAGS) ||
 	    !TAILQ_EMPTY(&c->input_requests)) {
 		log_debug("%s: increasing delay for active query", c->name);
 		if (delay < 500)
 			delay = 500;
 	}
+	if (tty_keys_wait_reply(tty, buf, len)) {
+		log_debug("%s: waiting for the rest of a reply", c->name);
+		if (delay < TTY_KEYS_REPLY_WAIT)
+			delay = TTY_KEYS_REPLY_WAIT;
+	} else if (len == 1 && *buf == '\033' && tty_exchange_recent(tty)) {
+		/* A reply's first byte can come alone, the rest ms later. */
+		log_debug("%s: waiting for what may follow Escape", c->name);
+		if (delay < TTY_KEYS_ESCAPE_WAIT)
+			delay = TTY_KEYS_ESCAPE_WAIT;
+	}
+
+start_timer:
+	tty->key_delay = delay;
 	tv.tv_sec = delay / 1000;
 	tv.tv_usec = (delay % 1000) * 1000L;
 
@@ -1089,6 +1143,15 @@ complete_key:
 	/* Remove data from buffer. */
 	evbuffer_drain(tty->in, size);
 
+	/*
+	 * A reply: the terminal is answering, so more may follow in pieces. It
+	 * may have been the last the terminal owed: ask its theme.
+	 */
+	if (key == KEYC_UNKNOWN) {
+		tty_exchanged(tty);
+		tty_ask_theme(tty, 0);
+	}
+
 	return (1);
 
 discard_key:
@@ -1100,6 +1163,87 @@ discard_key:
 	return (1);
 }
 
+/*
+ * Whether buf starts as only a terminal's reply does, never a key: device
+ * attributes (\033[? and \033[>), XTVERSION (\033P>|), a colour, palette or
+ * clipboard report, an at-protocol message, or a size report (\033[4; or
+ * \033[8;) once its second number has begun, where it stops looking like a
+ * key with modifiers.
+ */
+static int
+tty_keys_reply_start(const char *buf, size_t len)
+{
+	static const char *const starts[] = {
+		"\033[?", "\033[>", "\033P>|", "\033]4;", "\033]10;", "\033]11;",
+		"\033]52;", "\033_at;"
+	};
+	size_t	i, n, end;
+
+	for (i = 0; i < nitems(starts); i++) {
+		n = strlen(starts[i]);
+		if (len >= n && memcmp(buf, starts[i], n) == 0)
+			return (1);
+	}
+	if (len > 4 && buf[0] == '\033' && buf[1] == '[' &&
+	    (buf[2] == '4' || buf[2] == '8') && buf[3] == ';') {
+		for (end = 4; end < len && isdigit((u_char)buf[end]); end++)
+			/* nothing */;
+		if (end > 4 && end < len && buf[end] == ';')
+			return (1);
+	}
+	return (0);
+}
+
+/*
+ * Whether a partial sequence waits TTY_KEYS_REPLY_WAIT for its rest, not
+ * escape-time. A reply can come in pieces, and over SSH to a Windows PC a
+ * second copy of one can follow the first, after tmux has stopped waiting for
+ * it (TMUX-258): the first piece of a reply that waited only escape-time was
+ * typed into the pane as keys, and the rest after it. So a sequence only a
+ * reply starts with waits for its rest, and so does any other shortly after a
+ * query. A lone Escape is left out: it waits TTY_KEYS_ESCAPE_WAIT, so the
+ * Escape key stays quick.
+ */
+static int
+tty_keys_wait_reply(struct tty *tty, const char *buf, size_t len)
+{
+	if (len < 2 || *buf != '\033')
+		return (0);
+	return (tty_keys_reply_start(buf, len) || tty_exchange_recent(tty));
+}
+
+/*
+ * The size of what is left of a reply whose start was lost on the way, or 0.
+ * Over SSH to a Windows PC, a second copy of a reply could come with its first
+ * bytes gone: "2\033\\" of XTVERSION's "\033P>|tmux 3.6a-win32\033\\", "0t" of
+ * the pixel size's "\033[4;1536;2560t" (TMUX-258). So shortly after a query,
+ * text ended by a string terminator, or digits and semicolons ended by the
+ * last byte of a reply tmux asks for (t, c, R or n), all of it read already,
+ * is dropped. No key ends in ST, and keys typed come a read each, so typed
+ * text is never all of either.
+ */
+static size_t
+tty_keys_reply_tail(struct tty *tty, const char *buf, size_t len)
+{
+	size_t	i;
+
+	if (!tty_exchange_recent(tty))
+		return (0);
+	for (i = 0; i < len && i < 128; i++) {
+		if (!isdigit((u_char)buf[i]) && buf[i] != ';')
+			break;
+	}
+	if (i != 0 && i < len && buf[i] != '\0' && strchr("tcRn", buf[i]) != NULL)
+		return (i + 1);
+	for (i = 0; i < len && i < 128; i++) {
+		if ((u_char)buf[i] < 0x20 || (u_char)buf[i] > 0x7e)
+			break;
+	}
+	if (i == 0 || i + 1 >= len || buf[i] != '\033' || buf[i + 1] != '\\')
+		return (0);
+	return (i + 2);
+}
+
 /* Key timer callback. */
 static void
 tty_keys_callback(__unused int fd, __unused short events, void *data)
@@ -1107,6 +1251,11 @@ tty_keys_callback(__unused int fd, __unused short events, void *data)
 	struct tty	*tty = data;
 
 	if (tty->flags & TTY_TIMER) {
+		/*
+		 * A server busy past the wait reads the rest of a sequence, if
+		 * it has come, before deciding the sequence has ended.
+		 */
+		tty_read_waiting(tty);
 		while (tty_keys_next(tty))
 			;
 	}

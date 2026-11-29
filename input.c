@@ -3436,9 +3436,11 @@ input_add_request(struct input_ctx *ictx, enum input_request_type type, int idx)
 	case INPUT_REQUEST_PALETTE:
 		xsnprintf(s, sizeof s, "\033]4;%d;?\033\\", idx);
 		tty_puts(&c->tty, s);
+		tty_exchanged(&c->tty);
 		break;
 	case INPUT_REQUEST_CLIPBOARD:
 		tty_putcode_ss(&c->tty, TTYC_MS, "", "?");
+		tty_exchanged(&c->tty);
 		break;
 	case INPUT_REQUEST_QUEUE:
 		break;
