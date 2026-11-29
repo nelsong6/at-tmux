@@ -53,6 +53,7 @@ struct job {
 	} state;
 
 	int			 flags;
+	u_int			 queue_id;	/* JOB_HOLDSQUEUE's, or 0 */
 
 	char			*cmd;
 	pid_t			 pid;
@@ -75,6 +76,15 @@ struct job {
 
 /* All jobs list. */
 static LIST_HEAD(joblist, job) all_jobs = LIST_HEAD_INITIALIZER(all_jobs);
+
+/*
+ * A JOB_HOLDSQUEUE job is one the global queue waits for: a run-shell, if-shell
+ * or display-popup from a hook or a config file. Its program, and every tmux it
+ * runs, has TMUX_QUEUE_JOB set to this server's pid and the job's number, so a
+ * command from one of those clients can be told it must never wait for the
+ * global queue (job_holds_queue), which can't move until the job ends.
+ */
+static u_int	job_last_queue_id;
 
 /* Close a job's fd. On Windows it is a socket, and the CRT's close aborts. */
 static void
@@ -100,6 +110,7 @@ job_run(const char *cmd, int argc, char **argv, struct environ *e,
 	struct job	 *job;
 	struct environ	 *env;
 	pid_t		  pid;
+	u_int		  queue_id = 0;
 #ifdef _WIN32
 	int		  out[2];
 	const char	 *shell;
@@ -123,6 +134,14 @@ job_run(const char *cmd, int argc, char **argv, struct environ *e,
 	env = environ_for_session(s, !cfg_finished);
 	if (e != NULL)
 		environ_copy(e, env);
+	if (flags & JOB_HOLDSQUEUE) {
+		if (++job_last_queue_id == 0)
+			job_last_queue_id++;
+		queue_id = job_last_queue_id;
+		environ_set(env, "TMUX_QUEUE_JOB", 0, "%ld-%u", (long)getpid(),
+		    queue_id);
+	} else
+		environ_unset(env, "TMUX_QUEUE_JOB");
 
 	if (~flags & JOB_DEFAULTSHELL)
 		shell = _PATH_BSHELL;
@@ -186,6 +205,7 @@ job_run(const char *cmd, int argc, char **argv, struct environ *e,
 	job = xcalloc(1, sizeof *job);
 	job->state = JOB_RUNNING;
 	job->flags = flags;
+	job->queue_id = queue_id;
 
 	if (cmd != NULL)
 		job->cmd = xstrdup(cmd);
@@ -299,6 +319,7 @@ job_run(const char *cmd, int argc, char **argv, struct environ *e,
 	job = xcalloc(1, sizeof *job);
 	job->state = JOB_RUNNING;
 	job->flags = flags;
+	job->queue_id = queue_id;
 
 	if (cmd != NULL)
 		job->cmd = xstrdup(cmd);
@@ -544,6 +565,33 @@ job_still_running(void)
 
 	LIST_FOREACH(job, &all_jobs, entry) {
 		if ((~job->flags & JOB_NOWAIT) && job->state == JOB_RUNNING)
+			return (1);
+	}
+	return (0);
+}
+
+/*
+ * Whether a client is a program the global queue is waiting for, or a tmux one
+ * runs: its TMUX_QUEUE_JOB names a job of this server's that is still there.
+ */
+int
+job_holds_queue(struct client *c)
+{
+	struct environ_entry	*envent;
+	struct job		*job;
+	long			 pid;
+	u_int			 id;
+
+	if (c == NULL || c->environ == NULL)
+		return (0);
+	envent = environ_find(c->environ, "TMUX_QUEUE_JOB");
+	if (envent == NULL || envent->value == NULL)
+		return (0);
+	if (sscanf(envent->value, "%ld-%u", &pid, &id) != 2 ||
+	    pid != (long)getpid() || id == 0)
+		return (0);
+	LIST_FOREACH(job, &all_jobs, entry) {
+		if (job->queue_id == id)
 			return (1);
 	}
 	return (0);

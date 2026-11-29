@@ -776,6 +776,8 @@ cmdq_next(struct client *c)
 	enum cmd_retval		 retval;
 	u_int			 items = 0;
 	static u_int		 number;
+	int			 hold;
+	char			*cause = NULL;
 
 	if (TAILQ_EMPTY(&queue->list)) {
 		log_debug("%s %s: empty", __func__, name);
@@ -807,9 +809,11 @@ cmdq_next(struct client *c)
 		 * waiting flag can only be cleared by an external event.
 		 */
 		if (~item->flags & CMDQ_FIRED) {
+			hold = 0;
 			if (c != NULL && item->type == CMDQ_COMMAND &&
-			    (cmd_get_entry(item->cmd)->flags & CMD_WAITS_RESTORE) &&
-			    session_set_hold(item, item->cmd, c)) {
+			    (cmd_get_entry(item->cmd)->flags & CMD_WAITS_RESTORE))
+				hold = session_set_hold(item, item->cmd, c, &cause);
+			if (hold > 0) {
 				item->flags |= CMDQ_WAITING;
 				goto waiting;
 			}
@@ -818,7 +822,12 @@ cmdq_next(struct client *c)
 
 			switch (item->type) {
 			case CMDQ_COMMAND:
-				retval = cmdq_fire_command(item);
+				if (hold < 0) {
+					cmdq_error(item, "%s", cause);
+					free(cause);
+					retval = CMD_RETURN_ERROR;
+				} else
+					retval = cmdq_fire_command(item);
 
 				/*
 				 * If a command returns an error, remove any

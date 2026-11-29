@@ -2660,6 +2660,7 @@ typedef void (*job_free_cb) (void *);
 #define JOB_PTY 0x4
 #define JOB_DEFAULTSHELL 0x8
 #define JOB_SHOWSTDERR 0x10
+#define JOB_HOLDSQUEUE 0x20
 struct job	*job_run(const char *, int, char **, struct environ *,
 		     struct session *, const char *, job_update_cb,
 		     job_complete_cb, job_free_cb, void *, int, int, int, int,
@@ -2673,6 +2674,7 @@ void		*job_get_data(struct job *);
 struct bufferevent *job_get_event(struct job *);
 void		 job_kill_all(void);
 int		 job_still_running(void);
+int		 job_holds_queue(struct client *);
 void		 job_print_summary(struct cmdq_item *, int);
 
 /* environ.c */
@@ -3774,10 +3776,10 @@ int	 session_set_restore(const char **, u_int, struct client *,
 char	*session_set_restore_status(void);
 const char *session_set_restore_last(void);
 int	 session_set_restoring(void);
-int	 session_set_hold(struct cmdq_item *, struct cmd *, struct client *);
+int	 session_set_hold(struct cmdq_item *, struct cmd *, struct client *,
+	     char **);
 
 /* cmd-run-shell.c */
-int	 cmd_run_shell_holding_queue(void);
 void	 session_set_offer_soon(void);
 enum cmd_retval session_set_started(struct cmdq_item *, void *);
 

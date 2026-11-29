@@ -794,6 +794,7 @@ popup_display(int flags, enum box_lines lines, struct cmdq_item *item, u_int px,
 {
 	struct popup_data	*pd;
 	u_int			 jx, jy;
+	int			 jflags;
 	struct options		*o;
 	struct style		 sytmp;
 
@@ -874,10 +875,13 @@ popup_display(int flags, enum box_lines lines, struct cmdq_item *item, u_int px,
 	pd->psx = sx;
 	pd->psy = sy;
 
+	/* A hook's or config file's: the global queue waits for it. */
+	jflags = JOB_NOWAIT|JOB_PTY|JOB_KEEPWRITE|JOB_DEFAULTSHELL;
+	if (item != NULL && cmdq_get_client(item) == NULL)
+		jflags |= JOB_HOLDSQUEUE;
 	pd->job = job_run(shellcmd, argc, argv, env, s, cwd,
-	    popup_job_update_cb, popup_job_complete_cb, NULL, pd,
-	    JOB_NOWAIT|JOB_PTY|JOB_KEEPWRITE|JOB_DEFAULTSHELL, jx, jy, infd,
-	    outfd);
+	    popup_job_update_cb, popup_job_complete_cb, NULL, pd, jflags, jx, jy,
+	    infd, outfd);
 	if (pd->job == NULL) {
 		server_client_unref(c);
 		screen_free(&pd->s);

@@ -84,6 +84,7 @@ cmd_if_shell_exec(struct cmd *self, struct cmdq_item *item)
 	struct cmd_list			*cmdlist;
 	u_int				 count = args_count(args);
 	int				 wait = !args_has(args, 'b');
+	int				 flags = 0;
 
 	shellcmd = format_single_from_target(item, args_string(args, 0));
 	if (args_has(args, 'F')) {
@@ -115,6 +116,9 @@ cmd_if_shell_exec(struct cmd *self, struct cmdq_item *item)
 	if (wait) {
 		cdata->client = cmdq_get_client(item);
 		cdata->item = item;
+		/* A hook's or config file's: the global queue waits for it. */
+		if (cdata->client == NULL)
+			flags |= JOB_HOLDSQUEUE;
 	} else
 		cdata->client = tc;
 	if (cdata->client != NULL)
@@ -122,7 +126,7 @@ cmd_if_shell_exec(struct cmd *self, struct cmdq_item *item)
 
 	if (job_run(shellcmd, 0, NULL, NULL, s,
 	    server_client_get_cwd(cmdq_get_client(item), s), NULL,
-	    cmd_if_shell_callback, cmd_if_shell_free, cdata, 0, -1,
+	    cmd_if_shell_callback, cmd_if_shell_free, cdata, flags, -1,
 	    -1, -1, -1) == NULL) {
 		cmdq_error(item, "failed to run command: %s", shellcmd);
 		free(shellcmd);

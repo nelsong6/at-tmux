@@ -90,9 +90,8 @@ SHELL_TMUX="\"$(cygpath -w "$(readlink -f "$TEST_TMUX")")\" -L$TEST_SOCKET"
 # itself off and runs a tmux that signals gated and waits on go, holding the
 # global queue the restore's steps run on. The steps stop part way through
 # that window, so nothing the restore is still to do can happen until
-# release_restore. if-shell, not run-shell: a hook's run-shell holding the
-# queue stops a restore's commands waiting for it (session_set_hold), and
-# that waiting is what part 3 checks.
+# release_restore. Only the hook's own tmux is let past the restore's wait
+# (session_set_hold), so the test's commands still wait, which part 3 checks.
 GATE="$DIR/gate.conf"
 cat >"$GATE" <<EOF
 set-hook -g after-new-window {
@@ -327,6 +326,49 @@ $TMUX kill-session -t =inner || fail "clean up"
 [ "$($TMUX lsw -t =main-2 | wc -l | tr -d ' ')" = "$WINDOWS" ] ||
     fail "a hook's tmux cost the restore windows"
 $TMUX kill-session -t =main-2 || fail "clean up"
+# A window that tmux makes in the session being restored would wait for the
+# restore, which waits for the hook: it fails instead, as a failing command in
+# a hook does, and the restore goes on with every window of its own, from a
+# run-shell as from an if-shell, which holds the queue as well (TMUX-262: an
+# if-shell's tmux waited and the restore never ended; a run-shell's was let
+# through and took a place the restore was still to fill). if-shell's other
+# branch records the failure; run-shell's is in the message log.
+HOOKED="$SHELL_TMUX new-window -d -t =main-2 -n hooked"
+for HOOK_RUN in "if-shell '$HOOKED' '' 'set -g @hook-failed 1'" \
+    "run-shell '$HOOKED'"; do
+	$TMUX set -gu @hook-failed
+	cat >"$DIR/hooked.conf" <<EOF
+set-hook -g after-new-window {
+	if -F '#{==:#{session_name},main-2}' {
+		set-hook -gu after-new-window
+		$HOOK_RUN
+	}
+}
+EOF
+	$TMUX source-file "$(cygpath -m "$DIR/hooked.conf")" || fail "arm the hook"
+	cp "$DIR/saved" "$DIR/hooked.set"
+	$TMUX restore-set -d hooked.set &
+	wait_job $! "a restore whose hook's tmux makes a window in it ($HOOK_RUN)" ||
+	    fail "restore-set failed with a hook making a window ($HOOK_RUN)"
+	restored || fail "the restore stayed running ($HOOK_RUN)"
+	$TMUX lsw -t =main-2 -F '#{window_name}' | tr -d '\r' | grep -qx hooked &&
+	    fail "the hook's tmux made its window during the restore ($HOOK_RUN)"
+	[ "$($TMUX lsw -t =main-2 | wc -l | tr -d ' ')" = "$WINDOWS" ] ||
+	    fail "the hook's tmux cost the restore windows ($HOOK_RUN)"
+	case "$HOOK_RUN" in
+	if-shell*)
+		[ "$($TMUX show -gv @hook-failed 2>/dev/null | tr -d '\r')" = 1 ] ||
+		    fail "the hook's tmux didn't fail ($HOOK_RUN)";;
+	*)
+		hook_said() {
+			$TMUX show-messages | tr -d '\r' |
+			    grep -q 'session main-2 is being restored, and the restore is waiting for the hook that ran this'
+		}
+		wait_until hook_said || fail "the hook's failure isn't in the message log";;
+	esac
+	$TMUX kill-session -t =main-2 || fail "clean up"
+done
+$TMUX set -gu @hook-failed
 
 # 11. kill-server during a restore ends the server and the waiting client, and
 #     leaves the source.

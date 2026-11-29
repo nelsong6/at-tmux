@@ -2354,21 +2354,27 @@ session_set_restoring(void)
  * Whether a client's command that makes a session or a window (CMD_WAITS_RESTORE)
  * has to wait, so it can't take a name or a place the restore has still to make:
  * only one naming a session the restore is making does. It carries on when the
- * restore ends. Only a client's own queue may wait here: the restore runs on the
- * global queue, which must never stop for it, and that queue is stopped while a
- * hook's run-shell runs a program that can be the client asking.
+ * restore ends, and 1 is returned. Only a client's own queue may wait here: the
+ * restore runs on the global queue, which must never stop for it. That queue is
+ * stopped while a hook's run-shell, if-shell or display-popup runs its program,
+ * so a client that program or one under it runs (job_holds_queue) would wait
+ * for good: its command fails instead, as any failing command in a hook does,
+ * with -1 returned and the reason in cause, and the restore goes on (TMUX-262:
+ * an if-shell's tmux waited, and the restore never ended; a run-shell's was let
+ * through, and its window took a place the restore was still to fill).
  */
 int
-session_set_hold(struct cmdq_item *item, struct cmd *cmd, struct client *c)
+session_set_hold(struct cmdq_item *item, struct cmd *cmd, struct client *c,
+    char **cause)
 {
 	const struct cmd_entry	*entry = cmd_get_entry(cmd);
 	struct args		*args = cmd_get_args(cmd);
 	const char		*target = NULL;
-	char			*name, *end;
+	char			*name = NULL, *end;
 	u_int			 i;
 	int			 hold = 0;
 
-	if (ss_job == NULL || cmd_run_shell_holding_queue())
+	if (ss_job == NULL)
 		return (0);
 	if (entry == &cmd_new_session_entry)
 		target = args_get(args, 's');
@@ -2387,8 +2393,19 @@ session_set_hold(struct cmdq_item *item, struct cmd *cmd, struct client *c)
 			    strcmp(ss_job->steps[i].session, name) == 0)
 				hold = 1;
 		}
-		free(name);
 	}
+	if (hold && job_holds_queue(c)) {
+		if (name != NULL) {
+			xasprintf(cause, "session %s is being restored, and the "
+			    "restore is waiting for the hook that ran this", name);
+		} else {
+			xasprintf(cause, "a restore is running, and it is "
+			    "waiting for the hook that ran this");
+		}
+		free(name);
+		return (-1);
+	}
+	free(name);
 	if (!hold)
 		return (0);
 	ss_job->held = xreallocarray(ss_job->held, ss_job->nheld + 1,

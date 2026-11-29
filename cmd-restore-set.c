@@ -63,8 +63,12 @@ cmd_restore_set_exec(struct cmd *self, struct cmdq_item *item)
 		return (CMD_RETURN_NORMAL);
 	}
 
-	/* The steps can't run until a run-shell running this client ends. */
-	wait = (cmdq_get_client(item) != NULL && !cmd_run_shell_holding_queue());
+	/*
+	 * The steps can't run until a hook's program running this client ends,
+	 * so a client that is one doesn't wait for them.
+	 */
+	wait = (cmdq_get_client(item) != NULL &&
+	    !job_holds_queue(cmdq_get_client(item)));
 	if (args_has(args, 'd') || tc == NULL || tc->session == NULL)
 		tc = NULL;
 	files = xcalloc(n, sizeof *files);
