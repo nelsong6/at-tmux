@@ -180,6 +180,7 @@ dist_tmux_SOURCES = \
 	input.c \
 	job.c \
 	at-defaults.c \
+	at-programs.c \
 	key-bindings.c \
 	key-string.c \
 	layout-custom.c \

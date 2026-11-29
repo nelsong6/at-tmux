@@ -58,6 +58,9 @@ export TMUX_FLIGHT_DIR TMUX_LOG
 # unsets this and writes its own under a LOCALAPPDATA of its own.
 TMUX_PROGRAMS_CONF=$(cygpath -m "$records/programs.conf")
 export TMUX_PROGRAMS_CONF
+# The same for programs.d beside it, at-update's (at-programs.c, AHT-231).
+TMUX_PROGRAMS_D=$(cygpath -m "$records/programs.d")
+export TMUX_PROGRAMS_D
 
 timeout --foreground --kill-after=5 "${TEST_TIMEOUT:-300}" bash "$dir/$1"
 status=$?

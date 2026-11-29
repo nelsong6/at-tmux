@@ -38,6 +38,36 @@ server reads it as it starts (`source-file -q`, so a PC home-sync hasn't run on 
 without it), and the at server alone runs `@at-programs-start` then. Sourcing it again
 starts nothing.
 
+Each app now declares its own programs in its manifest, and at-update writes them to
+`%LOCALAPPDATA%\at-home\programs.d\<app>.conf`: a line of JSON for each program, every
+field present (`name`, `entry`, the program's full path, `args`, `place`, `whole`, `keep`,
+`order`, `serves`, `restart`). at-tmux composes from every file there what home-sync
+composed (`at-programs.c`, AHT-231): `system-session` from the `system-window` programs
+that are `whole`, by `order` then name, the first as `new-session`, each window marked
+`@<name>-window` and relaunched on Enter; and `@at-programs-start`, a `run-shell -b` for
+each `at-background` program. `{socket}` in an argument is the server's socket. A line
+that can't be taken (not one JSON object, a field missing, a single quote or line break
+in a word, a window whose name isn't one lower-case word, a name already declared) is
+passed over and said in `show-messages`, and the rest are read.
+
+While home-sync still writes programs.conf, both are read, and a program in programs.d
+replaces programs.conf's of the same name. A window of programs.conf's keeps its place
+there (first, second, third) as its `order`. programs.conf's starts carry no names, so
+one is the same program as a declared one when it runs the same file with the same first
+argument, which is how home-sync tells a running copy. `@session-set-ready-file` is
+programs.conf's alone. With nothing declared in programs.d, what programs.conf set stands
+unchanged; with no programs.conf, programs.d's stands alone.
+
+The composition runs whenever a file named `programs.conf` has been sourced, there or
+not: as the server starts, on each home-sync run, and when at-update, having written
+programs.d, asks a running server with `source-file -q` on programs.conf's path. On the
+at server, once its starts have run (`@at-programs-started`), a `keep` program that
+isn't running then is started: a process of the entry's file whose first argument is the
+one it serves with (`serves`, else `args`) and, when its arguments name `{socket}`, that
+names this server's socket. A running one, and one that isn't `keep`, are left alone.
+Tests name another folder with `TMUX_PROGRAMS_D`, as `TMUX_PROGRAMS_CONF` names another
+programs.conf.
+
 home-sync starts the at server at sign-in, before the NAS is reachable, so at-terminal
 and the Win key work from the start (AHT-206). What needs the NAS waits for it, and
 at-tmux, not home-sync, decides when it runs (AHT-61). When `@session-set-ready-file`

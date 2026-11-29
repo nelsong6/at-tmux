@@ -153,6 +153,7 @@ set(TMUX_SOURCES
     job.c
     key-bindings.c
     at-defaults.c
+    at-programs.c
     key-string.c
     layout.c
     layout-custom.c
@@ -531,6 +532,7 @@ tmux_test(win32-session-ended win32-session-ended.sh pdb TIMEOUT 300)
 tmux_test(win32-global-foreground win32-global-foreground.sh build TIMEOUT 300 LOCK global-keys)
 # An at server, so it binds the desktop's keys until its config unbinds them.
 tmux_test(win32-session-hold win32-session-hold.sh build TIMEOUT 300 LOCK global-keys)
+tmux_test(win32-programs-d win32-programs-d.sh build TIMEOUT 300 LOCK global-keys)
 # Runs alt-tab-test.exe from beside tmux.exe.
 tmux_test(win32-start-program win32-start-program.sh alt-tab TIMEOUT 300 LOCK global-keys)
 

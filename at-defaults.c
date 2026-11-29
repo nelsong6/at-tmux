@@ -189,9 +189,10 @@ static const struct {
 	{ "command-alias-tags[117]",
 	  "toggle-agent-sounds=sound sounds mute unmute audio quiet notification claude codex agent bell beep looper" },
 	/*
-	 * command-alias[112], system-session, is home-sync's: it writes it into
-	 * programs.conf from the declaration it also restarts each program from
-	 * (AHT-193), and the server reads that file as it starts (at_commands).
+	 * command-alias[112], system-session, is composed from what each app
+	 * declares in programs.d (at-programs.c, AHT-231) over home-sync's
+	 * programs.conf (AHT-193), both read as the server starts
+	 * (at_defaults_late).
 	 */
 	/*
 	 * The conversation's side panel is at-claude's own split (AGT-49):
@@ -333,12 +334,19 @@ static const char *const at_commands[] = {
  * build's default key bindings are recorded: source-file waits for its file,
  * and queued before that record it left an upgraded server with no defaults
  * to compare against.
+ *
+ * Each app now declares its own programs, in programs.d, and whenever a
+ * programs.conf has been sourced, there or not, the alias and the starts are
+ * composed from those declarations over what programs.conf set
+ * (at-programs.c, AHT-231). Once the starts have run, @at-programs-started
+ * says so, and a keep program found not running at a later composition is
+ * started then.
  */
 static const char *const at_late_commands[] = {
 	"source-file -q \"" AT_LOCAL "/at-home/programs.conf\"",
 };
 static const char at_programs_start[] =
-	"if -F '" AT_SERVER "' { if -F '#{@at-programs-start}' { run-shell -C '#{@at-programs-start}' } }";
+	"if -F '" AT_SERVER "' { if -F '#{@at-programs-start}' { run-shell -C '#{@at-programs-start}' } ; set -g @at-programs-started 1 }";
 
 /* Give a new option the at system's default, where it has one. */
 void
@@ -393,7 +401,9 @@ at_defaults_init(void)
  * Queue what comes after the defaults are recorded: programs.conf, or the file
  * TMUX_PROGRAMS_CONF names instead. The tests name one of their own, so a test
  * server never reads the PC's (TMUX-254: on upstairspc's runner, with no S: in
- * session 0, its @session-set-ready-file held every test server).
+ * session 0, its @session-set-ready-file held every test server). programs.d
+ * is read once it has been sourced (cmd-source-file.c), and TMUX_PROGRAMS_D
+ * names another folder for it the same way.
  */
 void
 at_defaults_late(void)

@@ -3078,6 +3078,11 @@ void	 key_bindings_init(void);
 void	 at_defaults_option(struct options *, struct options_entry *);
 void	 at_defaults_init(void);
 void	 at_defaults_late(void);
+
+/* at-programs.c */
+int		 at_programs_conf(const char *);
+void		 at_programs_clear(void);
+enum cmd_retval	 at_programs_compose(struct cmdq_item *, void *);
 void	 key_bindings_global(key_code, pid_t);
 void	 key_bindings_client_attached(struct client *);
 struct cmdq_item *key_bindings_dispatch(struct key_binding *,

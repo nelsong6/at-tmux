@@ -60,6 +60,8 @@ struct cmd_source_file_data {
 	u_int			  current;
 	char			**files;
 	u_int			  nfiles;
+
+	int			  programs;	/* a programs.conf is among them */
 };
 
 static enum cmd_retval
@@ -84,6 +86,15 @@ cmd_source_file_complete(struct client *c, struct cmd_source_file_data *cdata)
 {
 	struct cmdq_item	*new_item;
 	u_int			 i;
+
+	/*
+	 * A programs.conf read, or looked for: what the apps declare in
+	 * programs.d is composed over what it set (at-programs.c, AHT-231).
+	 */
+	if (cdata->programs) {
+		new_item = cmdq_get_callback(at_programs_compose, NULL);
+		cdata->after = cmdq_insert_after(cdata->after, new_item);
+	}
 
 	if (cfg_finished) {
 		if (cdata->retval == CMD_RETURN_ERROR &&
@@ -228,6 +239,12 @@ cmd_source_file_exec(struct cmd *self, struct cmdq_item *item)
 		if (strcmp(path, "-") == 0) {
 			cmd_source_file_add(cdata, "-");
 			continue;
+		}
+		/* What the last programs.conf set goes before this one. */
+		if (!cdata->programs && at_programs_conf(path) &&
+		    (~cdata->flags & CMD_PARSE_PARSEONLY)) {
+			cdata->programs = 1;
+			at_programs_clear();
 		}
 
 		if (*path == '/'
