@@ -277,12 +277,18 @@ static const char *const at_commands[] = {
 	 * Ctrl+T chords (keys pressed while Ctrl stays held): a plain window on
 	 * release, or a window on the at menu (+a), Claude (+c), Codex (+o), or an
 	 * agent in the repo of the app in this tab (+r, +e). @claude-app is the app
-	 * a Claude window runs, which fzt-automate reads (ATC-7).
+	 * a Claude window runs, which fzt-automate reads (ATC-7). With at-claude,
+	 * +c starts it on its own repo list straight away: through fzt-automate's
+	 * launch-claude it waited on another program, two tmux calls and a respawn,
+	 * about a second on a busy PC (SES-317). Claude Code still goes through
+	 * launch-claude, which picks the folder before starting it.
 	 */
 	"set -g @claude-app at-claude",
 	"bind -n C-t switch-client -T ctrl-t -H -R new-window",
 	"bind -T ctrl-t C-a run-shell -C 'new-window -o remain-on-exit=failed \"#{@fzt-automate}\" --run'",
-	"bind -T ctrl-t C-c run-shell -C 'new-window -o remain-on-exit=failed \"#{@fzt-automate}\" launch-claude'",
+	"bind -T ctrl-t C-c if -F '#{==:#{@claude-app},at-claude}' "
+	    "{ new-window -c '" AT_REPOS "' -o remain-on-exit=failed '" AT_HOME_TOOL("at-claude", "at-claude") "' -pick-repo } "
+	    "{ run-shell -C 'new-window -o remain-on-exit=failed \"#{@fzt-automate}\" launch-claude' }",
 	"bind -T ctrl-t C-o run-shell -C 'new-window -o remain-on-exit=failed \"#{@fzt-automate}\" launch-codex'",
 	"set -g @work-on-app 'new-window -a -e AT_ORIGIN_WINDOW=#{window_id} -o remain-on-exit=failed \"#{@fzt-automate}\" work-on-app'",
 	"bind -T ctrl-t C-r run-shell -C '#{E:@work-on-app} claude'",

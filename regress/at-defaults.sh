@@ -33,8 +33,10 @@ $TMUX list-keys -T root C-Tab 2>/dev/null | grep -q 'next-window$' ||
 	fail "Ctrl+Tab isn't the next window"
 $TMUX list-keys -T root C-b 2>/dev/null | grep -q '@at-menu' ||
 	fail "Ctrl+B isn't the at menu"
+$TMUX list-keys -T ctrl-t C-c 2>/dev/null | grep -q -e '-pick-repo' ||
+	fail "Ctrl+T Ctrl+C doesn't start at-claude on its repo list"
 $TMUX list-keys -T ctrl-t C-c 2>/dev/null | grep -q 'launch-claude' ||
-	fail "Ctrl+T Ctrl+C doesn't start Claude through fzt-automate"
+	fail "Ctrl+T Ctrl+C doesn't start Claude Code through fzt-automate"
 [ "$($TMUX show -gv @fzt-automate)" = fzt-automate ] ||
 	fail "fzt-automate isn't found on the PATH: $($TMUX show -gv @fzt-automate)"
 
