@@ -1514,7 +1514,9 @@ const struct options_table_entry options_table[] = {
 	  .default_num = 0,
 	  .text = "Whether panes should remain ('on') or be automatically "
 		  "killed ('off' or 'failed') when the program inside exits; "
-		  "'relaunch' keeps it and Enter starts its program again."
+		  "'relaunch' keeps it and Enter starts its program again, "
+		  "and a program that exits with code 75 (EX_TEMPFAIL) is "
+		  "started again at once, unless it drew nothing."
 	},
 
 	{ .name = "remain-on-exit-format",

@@ -1238,8 +1238,13 @@ enum client_theme {
 	THEME_DARK
 };
 
-/* remain-on-exit's relaunch: kept on any exit, Enter starts it again. */
+/*
+ * remain-on-exit's relaunch: kept on any exit, Enter starts it again. A
+ * program that exits with REMAIN_ON_EXIT_AGAIN (EX_TEMPFAIL, "try again")
+ * having drawn something is started again at once.
+ */
 #define REMAIN_ON_EXIT_RELAUNCH 3
+#define REMAIN_ON_EXIT_AGAIN 75
 
 /* Child window structure. */
 struct window_pane {
@@ -1275,6 +1280,7 @@ struct window_pane {
 #define PANE_THEMECHANGED 0x2000
 #define PANE_UNSEENCHANGES 0x4000
 #define PANE_REDRAWSCROLLBAR 0x8000
+#define PANE_DREW 0x10000	/* this run has put something on its screen */
 
 	u_int		 sb_slider_y;
 	u_int		 sb_slider_h;
@@ -3577,6 +3583,7 @@ int		 window_pane_visible(struct window_pane *);
 int		 window_closing(struct window *);
 int		 window_pane_exited(struct window_pane *);
 int		 window_pane_relaunches(struct window_pane *);
+int		 window_pane_asks_relaunch(struct window_pane *);
 u_int		 window_pane_search(struct window_pane *, const char *, int,
 		     int);
 const char	*window_printable_flags(struct winlink *, int);

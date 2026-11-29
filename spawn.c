@@ -397,7 +397,7 @@ spawn_pane(struct spawn_context *sc, char **cause)
 		input_free(sc->wp0->ictx);
 		sc->wp0->ictx = NULL;
 		new_wp = sc->wp0;
-		new_wp->flags &= ~(PANE_STATUSREADY|PANE_STATUSDRAWN);
+		new_wp->flags &= ~(PANE_STATUSREADY|PANE_STATUSDRAWN|PANE_DREW);
 #ifdef HAVE_AT_PROTOCOL
 		/* The old program's spare-space request goes (ATT-37). */
 		tty_at_pane_reset(new_wp);

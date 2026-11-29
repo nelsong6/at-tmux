@@ -391,21 +391,59 @@ server_dead_line(struct screen *s)
 	return (y);
 }
 
+/* The line below remain-on-exit's when an exit 75 isn't relaunched. */
+#define SERVER_RELAUNCH_REFUSED \
+	"It asked to be relaunched (exit 75) but drew nothing, so it wasn't."
+
+/*
+ * A program that exited 75 to be relaunched (remain-on-exit relaunch) is
+ * started again at once, as Enter on its dead pane would, keeping its screen
+ * until the new run draws (TMUX-193). A run that drew nothing isn't, so a
+ * release that can't start doesn't loop; nor is a pane in no session. Returns
+ * 1 if it was started (a start that fails leaves the pane dead with why).
+ */
+static int
+server_relaunch_pane(struct window_pane *wp)
+{
+	struct winlink	*wl;
+	char		*cause = NULL, *pane;
+
+	if (~wp->flags & PANE_DREW)
+		return (0);
+	if ((wl = TAILQ_FIRST(&wp->window->winlinks)) == NULL)
+		return (0);
+
+	xasprintf(&pane, "%%%u", wp->id);
+	log_event("pane relaunched", "pane", pane, "program",
+	    wp->argc > 1 ? wp->argv[0] : wp->shell, "status", "75",
+	    (char *)NULL);
+	free(pane);
+	if (spawn_relaunch(NULL, wl->session, wl, wp, &cause) != 0) {
+		log_debug("%s: %%%u: %s", __func__, wp->id, cause);
+		free(cause);
+	}
+	return (1);
+}
+
 void
 server_destroy_pane(struct window_pane *wp, int notify)
 {
 	struct window		*w = wp->window;
 	struct screen_write_ctx	 ctx;
 	struct grid_cell	 gc;
-	int			 remain_on_exit;
+	int			 remain_on_exit, refused;
 	const char		*s;
 	char			*expanded;
 	u_int			 sx = screen_size_x(&wp->base);
 	u_int			 sy = screen_size_y(&wp->base);
 	u_int			 y;
 
-	/* What it wrote before exiting may not have been parsed yet. */
-	if (wp->draw_wait != NULL && wp->event != NULL)
+	/*
+	 * What it wrote before exiting may not have been parsed yet; whether an
+	 * exit 75 relaunches depends on it too.
+	 */
+	if ((wp->draw_wait != NULL || window_pane_asks_relaunch(wp)) &&
+	    wp->event != NULL)
 		input_parse_pane(wp);
 	/* A pane asked to close goes whatever remain-on-exit says. */
 	if (wp->flags & PANE_CLOSING)
@@ -457,6 +495,12 @@ server_destroy_pane(struct window_pane *wp, int notify)
 	case REMAIN_ON_EXIT_RELAUNCH:
 		if (wp->flags & PANE_STATUSDRAWN)
 			return;
+		refused = 0;
+		if (window_pane_asks_relaunch(wp)) {
+			if (server_relaunch_pane(wp))
+				return;
+			refused = 1;
+		}
 		wp->flags |= PANE_STATUSDRAWN;
 
 		gettimeofday(&wp->dead_time, NULL);
@@ -481,6 +525,17 @@ server_destroy_pane(struct window_pane *wp, int notify)
 			expanded = format_single(NULL, s, NULL, NULL, NULL, wp);
 			format_draw(&ctx, &gc, sx, expanded, NULL, 0);
 			free(expanded);
+
+			if (refused) {
+				if (y + 1 < sy)
+					screen_write_cursormove(&ctx, 0, y + 1, 0);
+				else {
+					screen_write_cursormove(&ctx, 0, sy - 1, 0);
+					screen_write_linefeed(&ctx, 1, 8);
+				}
+				format_draw(&ctx, &gc, sx, SERVER_RELAUNCH_REFUSED,
+				    NULL, 0);
+			}
 
 			screen_write_stop(&ctx);
 		}

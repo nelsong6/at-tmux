@@ -767,8 +767,16 @@ server_child_exited(pid_t pid, int status)
 				wp->status = status;
 				wp->flags |= PANE_STATUSREADY;
 				message = NULL;
+				/* Whether an exit 75 relaunches is what it drew. */
+				if (window_pane_asks_relaunch(wp) &&
+				    wp->event != NULL)
+					input_parse_pane(wp);
 				/* A pane asked to close is expected to end. */
 				if (wp->flags & PANE_CLOSING)
+					;
+				/* Nor is one relaunched onto a new release. */
+				else if (window_pane_asks_relaunch(wp) &&
+				    (wp->flags & PANE_DREW))
 					;
 				else if (WIFEXITED(status) && WEXITSTATUS(status) != 0)
 					xasprintf(&message, "pane %%%u (%s in %s) exited with status %d",

@@ -146,6 +146,13 @@ process_exited(PTP_CALLBACK_INSTANCE instance, PVOID arg, PTP_WAIT wait,
 
 	GetExitCodeProcess(w->process, &code);
 	CloseHandle(w->process);
+	/*
+	 * A Windows exit code is 32 bits and a wait status holds one byte: a code
+	 * that doesn't fit (a crash's NTSTATUS, 0xC000004B) reads as 255, never as
+	 * its low byte, so no crash can pass for a program's exit 75 (relaunch).
+	 */
+	if (code > 0xff)
+		code = 0xff;
 	win32_child_exited(w->pid, (int)(code << 8));
 	free(w);
 	CloseThreadpoolWait(wait);

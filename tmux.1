@@ -6203,6 +6203,9 @@ If set to
 .Ic relaunch ,
 the pane stays whatever the exit status and Enter pressed in it starts its
 program again; a session restore starts that program even in a dead pane.
+A program that exits with status 75 (EX_TEMPFAIL, try again: relaunch me onto
+my new release) is started again at once with no dead-pane message, unless
+it put nothing on the screen, when the pane stays dead with a line saying so.
 The pane may be reactivated with the
 .Ic respawn-pane
 command.

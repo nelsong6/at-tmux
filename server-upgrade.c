@@ -1057,6 +1057,9 @@ upgrade_read_pane(struct upgrade_reader *o, struct window_pane *wp, int moved)
 	screen_init(&wp->base, wp->sx, wp->sy, 0);
 	wp->base.hidden_text = wp->options;
 	upgrade_restore_screen(o, &wp->base);
+	/* A build before exit 75's relaunch didn't keep whether it drew. */
+	if (!screen_is_blank(&wp->base))
+		wp->flags |= PANE_DREW;
 	gd = wp->base.grid;
 	if (gd->sx != wp->sx || gd->sy != wp->sy)
 		o->error = 1;

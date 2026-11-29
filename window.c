@@ -1197,12 +1197,19 @@ window_pane_release(struct window_pane *wp)
 	wp->flags |= (PANE_REDRAW|PANE_CHANGED);
 }
 
-/* Release a held pane once its program has put something on its screen. */
+/*
+ * Once its program has put something on its screen: the run has drawn (an exit
+ * 75 relaunches only then), and a held pane is released.
+ */
 void
 window_pane_release_drawn(struct window_pane *wp)
 {
-	if (wp->held != NULL && !screen_is_blank(&wp->base))
-		window_pane_release(wp);
+	if ((wp->flags & PANE_DREW) && wp->held == NULL)
+		return;
+	if (screen_is_blank(&wp->base))
+		return;
+	wp->flags |= PANE_DREW;
+	window_pane_release(wp);
 }
 
 int
@@ -1426,6 +1433,25 @@ window_pane_relaunches(struct window_pane *wp)
 {
 	return (wp->fd == -1 && (wp->flags & PANE_STATUSDRAWN) &&
 	    options_get_number(wp->options, "remain-on-exit") ==
+	    REMAIN_ON_EXIT_RELAUNCH);
+}
+
+/*
+ * Has the pane's ended program asked to be started again at once? With
+ * remain-on-exit relaunch, exit code 75 (EX_TEMPFAIL, "try again") says
+ * "relaunch me onto my new release". Whether it drew is the caller's question.
+ */
+int
+window_pane_asks_relaunch(struct window_pane *wp)
+{
+	if (wp->flags & PANE_CLOSING)
+		return (0);
+	if (~wp->flags & PANE_STATUSREADY)
+		return (0);
+	if (!WIFEXITED(wp->status) ||
+	    WEXITSTATUS(wp->status) != REMAIN_ON_EXIT_AGAIN)
+		return (0);
+	return (options_get_number(wp->options, "remain-on-exit") ==
 	    REMAIN_ON_EXIT_RELAUNCH);
 }
 

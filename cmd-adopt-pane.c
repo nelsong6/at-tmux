@@ -156,7 +156,7 @@ cmd_adopt_pane_exec(struct cmd *self, struct cmdq_item *item)
 	wp->fd = fd;
 	wp->pid = pane_pid;
 	strlcpy(wp->tty, tty, sizeof wp->tty);
-	wp->flags &= ~(PANE_EXITED|PANE_STATUSREADY|PANE_STATUSDRAWN);
+	wp->flags &= ~(PANE_EXITED|PANE_STATUSREADY|PANE_STATUSDRAWN|PANE_DREW);
 	screen_reinit(&wp->base);
 	window_pane_set_event(wp);
 
