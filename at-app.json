@@ -23,6 +23,26 @@
           "%LOCALAPPDATA%\\tmux\\tmux.log",
           "%USERPROFILE%\\.tmux\\flight\\ended\\*.log",
           "%TEMP%\\tmux-crash-*.log"
+        ],
+        "tasks": [
+          {
+            "name": "at-server",
+            "program": "tmux.exe",
+            "args": [
+              "-L",
+              "at",
+              "new",
+              "-d",
+              "-s",
+              "primary"
+            ],
+            "triggers": [
+              "logon"
+            ],
+            "runLevel": "limited",
+            "logon": "interactive",
+            "startIn": "%USERPROFILE%"
+          }
         ]
       },
       "handoff": {
