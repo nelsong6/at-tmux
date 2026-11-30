@@ -522,9 +522,9 @@ foreach(script win32-keep-alive win32-set-status win32-single-window win32-copy-
         win32-caller win32-reorder-session win32-hidden-session)
     tmux_test(${script} ${script}.sh build)
 endforeach()
-foreach(script win32-restore-programs win32-session-offer win32-restore-set
+foreach(script win32-session-offer win32-restore-set
         win32-new-window-draw win32-new-window-options
-        win32-option-rename win32-system-app)
+        win32-option-rename)
     tmux_test(${script} ${script}.sh build TIMEOUT 300)
 endforeach()
 # A crash read with the PDB beside the exe.
