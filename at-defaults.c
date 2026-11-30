@@ -199,7 +199,7 @@ static const struct {
 	 * tmux-strip works out its view and at-claude shows it.
 	 */
 	{ "command-alias[120]",
-	  "links=run-shell -b '" AT_RUN(AT_HOME_TOOL("at-home-tools", "tmux-strip")) " menu --session \"#{@claude-session}\" --pane \"#{pane_id}\" --part links'" },
+	  "links=run-shell -b '" AT_RUN(AT_HOME_TOOL("tmux-strip", "tmux-strip")) " menu --session \"#{@claude-session}\" --pane \"#{pane_id}\" --part links'" },
 	{ "command-alias-note[120]",
 	  "links=Show this conversation\xe2\x80\x99s PRs, work packages and history" },
 	{ "command-alias-tags[120]",
