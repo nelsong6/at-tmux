@@ -19,7 +19,7 @@ That next server writes `~/.tmux/flight/ended/tmux-<pid>.log`, adds a line to
 `show-messages` and an `error last server ended how=... report=...` line to tmux's
 log, and, unless Windows ended it, shows that line to the first client to attach.
 Reports older than 30 days are removed. A report is the estate's standard log lines
-(AHT-204, at-home-tools `docs/app-logs.md`), shipped to the NAS's pile as app `tmux`:
+(AHT-204, log-ship's [docs/app-logs.md](https://forgejo.romaine.life/romaine-life/log-ship/src/branch/main/docs/app-logs.md)), shipped to the NAS's pile as app `tmux`:
 the dead server's last events, each an `info flight event event=...` line at its own
 time with the dead server's pid, then one `server ended` line from the server that
 found it:
