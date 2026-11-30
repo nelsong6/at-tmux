@@ -822,6 +822,47 @@ client_relay_scan(u_char ch)
 	return (1);
 }
 
+/*
+ * A write to the console that blocks this long has the terminal not reading
+ * what the console gives it, and while it is held the console reads no keys
+ * either: the typing budget's 25 ms from a press to its pane's answer
+ * (at-home-tools docs/typing-latency.md, TMUX-266).
+ */
+#define CLIENT_RELAY_SLOW 25
+#define CLIENT_RELAY_TOLD_EVERY 1000
+
+/*
+ * Counts a write that took since started, and tells tmux's log about the slow
+ * ones at most once a second: how many, the worst and the bytes they carried.
+ */
+static void
+client_relay_timed(uint64_t started, size_t len)
+{
+	static uint64_t	 told, worst;
+	static u_int	 slow;
+	static size_t	 bytes;
+	uint64_t	 now = get_timer(), took = now - started;
+	char		 n[16], w[32], b[32];
+
+	if (took >= CLIENT_RELAY_SLOW) {
+		slow++;
+		bytes += len;
+		if (took > worst)
+			worst = took;
+	}
+	if (slow == 0 || now - told < CLIENT_RELAY_TOLD_EVERY)
+		return;
+	snprintf(n, sizeof n, "%u", slow);
+	snprintf(w, sizeof w, "%llu", (unsigned long long)worst);
+	snprintf(b, sizeof b, "%zu", bytes);
+	log_message("the terminal was slow to take the console's output",
+	    "writes", n, "worst_ms", w, "bytes", b, (char *)NULL);
+	told = now;
+	slow = 0;
+	worst = 0;
+	bytes = 0;
+}
+
 /* Writes the first len bytes held to the console. */
 static void
 client_relay_write(size_t len)
@@ -831,6 +872,7 @@ client_relay_write(size_t len)
 	size_t		 done = 0;
 	DWORD		 written;
 	char		*msg, refused[32], total[32];
+	uint64_t	 started = get_timer();
 
 	/* The console may take less than it is given; what is left is lost. */
 	while (done < len) {
@@ -850,6 +892,7 @@ client_relay_write(size_t len)
 		done += written;
 	}
 	evbuffer_drain(client_relay_held, len);
+	client_relay_timed(started, len);
 }
 
 /*

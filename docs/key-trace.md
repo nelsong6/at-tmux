@@ -30,8 +30,13 @@ the flight record.
 | `keys pressed in the terminal are not reaching tmux` | the terminal or the attached client |
 | `the server took N ms to see a key` | the server's own loop was held up |
 | `keys are stuck going into pane %N` | between the server and the pane's console |
+| `the terminal was slow to take the console's output` | the terminal isn't reading what the client's console gives it, and the console reads no keys while it waits |
 
-Each of the first and third has a matching line when keys move again. If keys read as
+Each of the first and third has a matching line when keys move again. The last comes
+from the client, not the server: it times each write of the screen into its console,
+counts one held 25 ms or more, and tells tmux's log at most once a second how many,
+the worst and their bytes (TMUX-266). A key read late beside that line waited for the
+terminal. If keys read as
 `went to pane` and the program still doesn't react, they got as far as its console, so
 the stop is in the program.
 
