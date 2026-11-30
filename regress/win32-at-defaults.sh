@@ -3,8 +3,8 @@
 # The at system's settings are built in (TMUX-210): a server reads no
 # configuration file of its own, starts with them, returns to them on set -u,
 # leaves what only the at server does (Win+`) to the at server, and lets a
-# plain drag select over a program that asked only for clicks (TMUX-227), and
-# passes a program's links (ATC-154) and copies (OSC 52, TMUX-256) on to the
+# plain drag select over a program that asked only for clicks (TMUX-227) and a
+# Ctrl+click reach a program that takes the mouse (ATC-241), and passes a program's links (ATC-154) and copies (OSC 52, TMUX-256) on to the
 # terminal. The programs at keeps running start from home-sync's programs.conf
 # (AHT-193).
 
@@ -134,6 +134,36 @@ sleep 1
 [ "$(flag pane_in_mode)" = 0 ] || fail "a drag the program asked for started copy mode"
 ! $TMUX show-buffer >/dev/null 2>&1 || fail "a drag the program asked for was copied"
 echo 'PASS: a drag reaches a program that asked for drags'
+
+# Ctrl+click goes to a program that takes the mouse, selecting its pane as a
+# plain click does, so at-claude can open things on it as a link opens on
+# Ctrl+click; on a pane whose program doesn't, it still swaps panes (ATC-241).
+# The program's pane is on the left, a plain one on the right, made active.
+$TMUX respawn-pane -k -t drag "$(program 1000)"
+wait_until standard || fail "the pane never asked for clicks"
+$TMUX split-window -h -t drag "$(cygpath -d /usr/bin/bash) -c 'exec sleep 600'" ||
+    fail "split drag"
+panes() { $TMUX list-panes -t drag -F '#{pane_id}#{?pane_active,*,}' | tr -d '\r' | tr '\n' ' '; }
+left=$($TMUX display -p -t drag.0 '#{pane_id}' | tr -d '\r')
+right=$($TMUX display -p -t drag.1 '#{pane_id}' | tr -d '\r')
+split() { [ "$(panes)" = "$left $right* " ]; }
+wait_until split || fail "the split is $(panes)"
+# ctrl_click: presses and releases button 1 with Ctrl (16) at a column.
+ctrl_click() {
+	sleep 0.4 # tmux's click timer, so this is no double click
+	$OUTER send-keys -H $(printf '\033[<16;%d;%dM\033[<16;%d;%dm' "$1" "$row" "$1" "$row" | od -An -tx1)
+}
+ctrl_click 5
+selected() { [ "$(panes)" = "$left* $right " ]; }
+wait_until selected ||
+    fail "a Ctrl+click on a program that takes the mouse left the panes $(panes), not $left* $right"
+echo 'PASS: a Ctrl+click reaches a program that takes the mouse'
+ctrl_click 60
+swapped() { [ "$(panes)" = "$right $left* " ] || [ "$(panes)" = "$right* $left " ]; }
+wait_until swapped ||
+    fail "a Ctrl+click on a pane whose program doesn't take the mouse left the panes $(panes)"
+echo "PASS: a Ctrl+click elsewhere still swaps panes"
+$TMUX kill-pane -t "$right"
 
 # A program's links reach the terminal as OSC 8 hyperlinks, so at-terminal
 # opens one on Ctrl+click and a plain click, one that only focuses a pane,

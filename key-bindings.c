@@ -565,7 +565,12 @@ key_bindings_init(void)
 
 		/* Mouse button 1 down on pane. */
 		"bind -n MouseDown1Pane { select-pane -t=; send -M }",
-		"bind -n C-MouseDown1Pane { swap-pane -s@ }",
+		/*
+		 * Ctrl+click goes to a program that takes the mouse, which opens
+		 * things on it as a link opens on Ctrl+click; elsewhere it still swaps
+		 * panes (ATC-241).
+		 */
+		"bind -n C-MouseDown1Pane { if -F '#{mouse_any_flag}' { select-pane -t=; send -M } { swap-pane -s@ } }",
 
 		/* Mouse button 1 drag on pane. */
 		"bind -n MouseDrag1Pane { if -F '#{||:#{pane_in_mode},#{mouse_any_flag}}' { send -M } { copy-mode -M } }",

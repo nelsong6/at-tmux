@@ -123,6 +123,12 @@ kitty keyboard protocol and synchronized output. The terminal opens a link on Ct
 and underlines it under the pointer; a plain click, such as one that only focuses a pane,
 goes to tmux and the program and opens nothing (ATC-154; `regress/win32-at-defaults.sh`).
 
+A Ctrl+click that at-terminal doesn't take for a link goes to a program that takes the
+mouse, selecting its pane as a plain click does, so a program can open things on Ctrl+click
+as a link opens (at-claude's system posts, ATC-241). On a pane whose program takes no mouse
+it swaps that pane with the active one, as tmux's own binding does
+(`regress/win32-at-defaults.sh`).
+
 A program's copy (OSC 52, which at-claude writes when text is copied) is passed on:
 `set-clipboard` is `on`, where tmux's default, `external`, drops it. The server sends it
 to every client whose current window holds the pane, so it reaches at-terminal's
