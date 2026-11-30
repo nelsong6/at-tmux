@@ -965,7 +965,7 @@ format_cb_current_command(struct format_tree *ft)
 		return (NULL);
 
 #ifdef _WIN32
-	cmd = win32_pane_command(wp->pid);
+	cmd = win32_pane_command_kept(wp->pid);
 #else
 	cmd = osdep_get_name(wp->fd, wp->tty);
 #endif

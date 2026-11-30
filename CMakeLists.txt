@@ -488,7 +488,7 @@ endfunction()
 # The build's tmux.exe, with no ConPTY beside it: Windows' own console. A global
 # key is registered for the whole desktop, so the tests that bind one take turns.
 foreach(script win32-key-trace win32-basic win32-at-defaults win32-claude-swarm
-        win32-format-strings win32-conf-syntax)
+        win32-format-strings win32-conf-syntax win32-pane-command)
     tmux_test(${script} ${script}.sh build)
 endforeach()
 foreach(script conf-crlf win32-pty-close win32-keys win32-csi-u win32-late-terminal

@@ -67,6 +67,29 @@ struct pane_job {
 };
 static struct pane_job	*pane_jobs;
 static u_int		 pane_njobs;
+/* pane_jobs is the server's and the naming thread's (TMUX-266). */
+static SRWLOCK		 pane_jobs_lock = SRWLOCK_INIT;
+
+/*
+ * What each pane is running, kept by a thread of its own (TMUX-266): naming a
+ * pane walks the processes in its job, about 3 ms each, and #{pane_current_command}
+ * across 48 panes held the server's one thread, which reads every key, for 135 ms.
+ * A pane is named on the server's thread only the first time it is asked about;
+ * after that it is answered from here, at most PANE_NAMES_EVERY old, and named
+ * again by the thread while something keeps asking.
+ */
+#define PANE_NAMES_EVERY 500
+#define PANE_NAMES_KEEP 30000
+struct pane_name {
+	DWORD		 pid;
+	char		*name;
+	ULONGLONG	 asked;
+	ULONGLONG	 named;
+};
+static struct pane_name	*pane_names;
+static u_int		 pane_nnames;
+static SRWLOCK		 pane_names_lock = SRWLOCK_INIT;
+static HANDLE		 pane_names_thread;
 
 typedef LONG (NTAPI *nt_query_process_fn)(HANDLE, ULONG, PVOID, ULONG,
     PULONG);
@@ -263,7 +286,9 @@ win32_pane_job(DWORD pid, int suspended)
 void
 win32_pane_job_start(pid_t pid)
 {
+	AcquireSRWLockExclusive(&pane_jobs_lock);
 	win32_pane_job((DWORD)pid, 1);
+	ReleaseSRWLockExclusive(&pane_jobs_lock);
 }
 
 /* The base name of h's program without .exe, or NULL. */
@@ -291,15 +316,33 @@ win32_process_name(HANDLE h)
 static char *
 win32_pane_command_job(pid_t pid)
 {
-	struct pane_job				*pj;
+	struct pane_job				*found, own, *pj = &own;
 	JOBOBJECT_BASIC_PROCESS_ID_LIST		*list;
 	DWORD					 size;
-	HANDLE					 h, best_h = NULL;
+	HANDLE					 h, best_h = NULL, self;
 	ULONGLONG				 start, best_start = 0;
 	char					*name;
 	u_int					 i, room = 64;
 
-	if (pid <= 0 || (pj = win32_pane_job((DWORD)pid, 0)) == NULL)
+	if (pid <= 0)
+		return (NULL);
+	/* The table may move once unlocked: work from handles of our own. */
+	self = GetCurrentProcess();
+	AcquireSRWLockExclusive(&pane_jobs_lock);
+	found = win32_pane_job((DWORD)pid, 0);
+	if (found != NULL) {
+		own = *found;
+		if (!DuplicateHandle(self, found->job, self, &own.job, 0, FALSE,
+		    DUPLICATE_SAME_ACCESS))
+			found = NULL;
+		else if (!DuplicateHandle(self, found->process, self,
+		    &own.process, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+			CloseHandle(own.job);
+			found = NULL;
+		}
+	}
+	ReleaseSRWLockExclusive(&pane_jobs_lock);
+	if (found == NULL)
 		return (NULL);
 	for (;;) {
 		size = sizeof *list + room * sizeof list->ProcessIdList[0];
@@ -337,13 +380,16 @@ win32_pane_command_job(pid_t pid)
 		best_start = start;
 	}
 	free(list);
+	name = NULL;
 	if (best_h != NULL) {
 		name = win32_process_name(best_h);
 		CloseHandle(best_h);
-		if (name != NULL)
-			return (name);
 	}
-	return (win32_process_name(pj->process));
+	if (name == NULL)
+		name = win32_process_name(pj->process);
+	CloseHandle(own.job);
+	CloseHandle(own.process);
+	return (name);
 }
 
 /*
@@ -362,6 +408,111 @@ win32_pane_command(pid_t pid)
 	if ((name = win32_pane_command_job(pid)) != NULL)
 		return (name);
 	return (win32_pane_command_scan(pid));
+}
+
+/* The kept entry for pid, or NULL. Called with pane_names_lock held. */
+static struct pane_name *
+win32_pane_name_find(DWORD pid)
+{
+	u_int	i;
+
+	for (i = 0; i < pane_nnames; i++) {
+		if (pane_names[i].pid == pid)
+			return (&pane_names[i]);
+	}
+	return (NULL);
+}
+
+/* Keeps name as what pid runs, named at now. */
+static void
+win32_pane_name_keep(DWORD pid, const char *name, ULONGLONG now)
+{
+	struct pane_name	*pn;
+
+	AcquireSRWLockExclusive(&pane_names_lock);
+	if ((pn = win32_pane_name_find(pid)) == NULL) {
+		pane_names = xreallocarray(pane_names, pane_nnames + 1,
+		    sizeof *pane_names);
+		pn = &pane_names[pane_nnames++];
+		pn->pid = pid;
+		pn->name = NULL;
+		pn->asked = now;
+	}
+	free(pn->name);
+	pn->name = (name == NULL) ? NULL : xstrdup(name);
+	pn->named = now;
+	ReleaseSRWLockExclusive(&pane_names_lock);
+}
+
+/*
+ * The naming thread: every PANE_NAMES_EVERY, names again each pane asked about
+ * in the last PANE_NAMES_KEEP and forgets the rest.
+ */
+static DWORD WINAPI
+win32_pane_names_thread(__unused LPVOID arg)
+{
+	DWORD		*pids;
+	ULONGLONG	 now;
+	u_int		 i, n;
+	char		*name;
+
+	for (;;) {
+		Sleep(PANE_NAMES_EVERY);
+		now = GetTickCount64();
+		AcquireSRWLockExclusive(&pane_names_lock);
+		pids = xcalloc(pane_nnames + 1, sizeof *pids);
+		n = 0;
+		i = 0;
+		while (i < pane_nnames) {
+			if (now - pane_names[i].asked > PANE_NAMES_KEEP) {
+				free(pane_names[i].name);
+				pane_names[i] = pane_names[--pane_nnames];
+				continue;
+			}
+			if (now - pane_names[i].named >= PANE_NAMES_EVERY)
+				pids[n++] = pane_names[i].pid;
+			i++;
+		}
+		ReleaseSRWLockExclusive(&pane_names_lock);
+		for (i = 0; i < n; i++) {
+			name = win32_pane_command((pid_t)pids[i]);
+			win32_pane_name_keep(pids[i], name, GetTickCount64());
+			free(name);
+		}
+		free(pids);
+	}
+	return (0);
+}
+
+/*
+ * win32_pane_command for #{pane_current_command}: from the naming thread's
+ * last look, and on the server's thread only for a pane never asked about.
+ */
+char *
+win32_pane_command_kept(pid_t pid)
+{
+	struct pane_name	*pn;
+	ULONGLONG		 now = GetTickCount64();
+	char			*name;
+
+	if (pid <= 0)
+		return (NULL);
+	AcquireSRWLockExclusive(&pane_names_lock);
+	if ((pn = win32_pane_name_find((DWORD)pid)) != NULL) {
+		pn->asked = now;
+		name = (pn->name == NULL) ? NULL : xstrdup(pn->name);
+		ReleaseSRWLockExclusive(&pane_names_lock);
+		return (name);
+	}
+	ReleaseSRWLockExclusive(&pane_names_lock);
+
+	name = win32_pane_command(pid);
+	win32_pane_name_keep((DWORD)pid, name, now);
+	if (pane_names_thread == NULL) {
+		pane_names_thread = CreateThread(NULL, 0,
+		    win32_pane_names_thread, NULL, 0, NULL);
+	}
+	return (name);
 }
 
 /* win32_pane_command from the whole process table, for a pane with no job. */
