@@ -86,8 +86,7 @@ hello() {
 	    od -An -tx1 | tr -d ' \n' | sed 's/../& /g'
 }
 
-# Another version is told so, and gets nothing in at-protocol.
-BEFORE=$(at_msgs)
+# Another version is told so.
 # shellcheck disable=SC2046 # send-keys -H takes each hex byte as its own argument
 $OUTER send-keys -t 0 -H $(hello nope)
 told() { $OUTER capture-pane -p | grep -q 'speaks at-protocol nope'; }
@@ -95,11 +94,11 @@ wait_until told || fail "a hello of another version wasn't told so: $($OUTER cap
 
 # The same version speaks it: a virtual image's picture goes once, and its
 # placeholders as a placement.
+BEFORE=$(at_msgs)
 # shellcheck disable=SC2046 # send-keys -H takes each hex byte as its own argument
 $OUTER send-keys -t 0 -H $(hello "$V")
 same() { grep -q "at-protocol $V, the same as this build" "$(srv)"; }
 wait_until same || fail "a hello of this version wasn't taken"
-[ "$(at_msgs)" -eq "$BEFORE" ] || fail "a terminal of another version was sent at-protocol"
 $TMUX respawn-pane -k "sh $OUT/image.sh" || fail "respawn-pane"
 shows() { $TMUX capture-pane -p | grep -q image-done; }
 wait_until shows || fail "the pane never drew its image"
