@@ -132,7 +132,8 @@ static const struct {
 
 	/*
 	 * Commands in the at menu, each with its description and search words.
-	 * tmux's own move-window is movew in them, since move-window is an alias.
+	 * move-window alone is the menu's; given arguments it is tmux's own
+	 * (TMUX-268).
 	 */
 	{ "command-alias[100]",
 	  "move-window=run-shell -C \"#{E:@move-window}\"" },

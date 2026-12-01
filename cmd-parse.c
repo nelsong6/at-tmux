@@ -2269,6 +2269,25 @@ cmd_parse_log_commands(struct cmd_parse_commands *cmds, const char *prefix)
 	}
 }
 
+/* Does an alias named for a command run some other command in its place? */
+static int
+cmd_parse_alias_replaces(const char *name, struct cmd_parse_commands *cmds)
+{
+	const struct cmd_entry		*entry;
+	struct cmd_parse_command	*cmd;
+	struct cmd_parse_argument	*arg;
+
+	if ((entry = cmd_find_exact(name)) == NULL)
+		return (0);
+	cmd = TAILQ_FIRST(cmds);
+	if (cmd == NULL || TAILQ_NEXT(cmd, entry) != NULL)
+		return (1);
+	arg = TAILQ_FIRST(&cmd->arguments);
+	if (arg == NULL || arg->type != CMD_PARSE_STRING)
+		return (1);
+	return (cmd_find_exact(arg->string) != entry);
+}
+
 static int
 cmd_parse_expand_alias(struct cmd_parse_command *cmd,
     struct cmd_parse_input *pi, struct cmd_parse_result *pr)
@@ -2301,6 +2320,19 @@ cmd_parse_expand_alias(struct cmd_parse_command *cmd,
 		pr->status = CMD_PARSE_ERROR;
 		pr->error = cause;
 		return (1);
+	}
+
+	/*
+	 * An alias with a command's own name that runs another command (the at
+	 * menu's move-window) stands in for it only when given no arguments:
+	 * with arguments, as a script gives them, the command itself runs
+	 * (TMUX-268). One that runs the same command (agent sounds' muted
+	 * play-sound) applies either way.
+	 */
+	if (TAILQ_NEXT(first, entry) != NULL &&
+	    cmd_parse_alias_replaces(name, cmds)) {
+		cmd_parse_free_commands(cmds);
+		return (0);
 	}
 
 	last = TAILQ_LAST(cmds, cmd_parse_commands);

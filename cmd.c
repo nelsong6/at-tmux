@@ -468,6 +468,21 @@ cmd_get_parse_flags(struct cmd *cmd)
 	return (cmd->parse_flags);
 }
 
+/* Find the command with this full or short name, taking no prefix. */
+const struct cmd_entry *
+cmd_find_exact(const char *name)
+{
+	const struct cmd_entry	**loop;
+
+	for (loop = cmd_table; *loop != NULL; loop++) {
+		if (strcmp((*loop)->name, name) == 0)
+			return (*loop);
+		if ((*loop)->alias != NULL && strcmp((*loop)->alias, name) == 0)
+			return (*loop);
+	}
+	return (NULL);
+}
+
 /* Look for an alias for a command. */
 char *
 cmd_get_alias(const char *name)

@@ -109,7 +109,6 @@ wait_gone
 # 10. A command whose name an alias takes prints by its short name, so a
 # binding's command (run again as text by command-prompt and menus) is still
 # the command, not the alias.
-# rename-window, since move-window is already an at menu command (TMUX-210).
 $TMUX $FNULL new -d -sa -nold < /dev/null || exit 1
 $TMUX bind -T test x rename-window -t a:old renamed || exit 1
 $TMUX set -s command-alias[199] 'rename-window=display-message alias' || exit 1

@@ -4761,6 +4761,12 @@ Is equivalent to:
 .Pp
 .Dl resize-pane -Z -t:.1
 .Pp
+An alias with the name of a command that runs a different command replaces it
+only when given no arguments; with arguments, the command itself runs.
+An alias that runs the same command, such as
+.Ql play-sound=play-sound -s muted ,
+applies either way.
+.Pp
 Note that aliases are expanded when a command is parsed rather than when it is
 executed, so binding an alias with
 .Ic bind-key

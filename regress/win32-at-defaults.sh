@@ -64,6 +64,25 @@ $TMUX show -g pane-hidden-text | grep -q 'bypass permissions on' ||
     fail "the bypass label is not hidden again"
 echo 'PASS: set -u returns to the built-in settings'
 
+# move-window alone is the at menu's command (its @move-window stands in for
+# the menu here), and move-window given a source and destination is tmux's
+# own, as a script runs it (TMUX-268: it ran the menu's run-shell with the
+# script's arguments, "too many arguments").
+$TMUX set -g @move-window 'set -g @moved-bare yes' || fail "set @move-window"
+$TMUX move-window || fail "move-window alone"
+[ "$(value @moved-bare)" = yes ] || fail "move-window alone ran no menu"
+$TMUX set -gu @moved-bare
+$TMUX new-window -d -t defaults: -n tomove </dev/null || fail "new-window"
+$TMUX new-session -d -s other </dev/null || fail "new-session other"
+$TMUX move-window -s defaults:tomove -t other: ||
+    fail "move-window with a source and destination"
+$TMUX list-windows -t other -F '#{window_name}' | tr -d '\r' | grep -qx tomove ||
+    fail "move-window did not move the window"
+[ -z "$(value @moved-bare)" ] || fail "move-window with arguments ran the menu"
+$TMUX kill-session -t other
+$TMUX set -gu @move-window
+echo 'PASS: move-window moves with arguments and opens the menu without'
+
 # toggle-agent-sounds holds play-sound back and keeps bells from the terminal,
 # the switch the looper turns too (GLC-49): a missing file is an error only
 # while sounds play.
