@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Shared palette checks: named controls hide either status bar or both,
 # resize the pane, and leave other sessions alone. Sourced by palette.sh
 # and win32-palette.sh with their real attached client and test picker.

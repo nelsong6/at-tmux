@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # A row a pane let wrap on its own reaches the client's console whole: its
 # last column and the wrapped part on the next row (HOMECFG-21: with the
@@ -19,6 +20,7 @@ $OUTER kill-server 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
 
 CFG="$OUT/wrap.conf"

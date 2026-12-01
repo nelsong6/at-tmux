@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # The session set after a reboot on Linux: a set saved before this sign-in
 # (systemd-logind's session start, else the boot) comes back with no offer, and

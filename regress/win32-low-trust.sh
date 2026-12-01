@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # A client below the server's integrity level, an agent run at Low under the
 # same account, reaches the server through its discovery pipe (labelled Low)
@@ -61,7 +62,7 @@ fail() {
 allowed() {
 	got=$(low "$1"; echo "exit=$?")
 	[ "$got" = "$2
-exit=0" ] || [ -z "$2" -a "$got" = "exit=0" ] ||
+exit=0" ] || { [ -z "$2" ] && [ "$got" = "exit=0" ]; } ||
 	    fail "at Low, '$1' gave '$got', expected '$2'"
 }
 

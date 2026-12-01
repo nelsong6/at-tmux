@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # A window's automatic name follows a user option its format reads, even when
 # its program prints nothing more (TMUX-231). tmux works a name out again only
@@ -22,7 +23,7 @@ wait_gone
 CFG=$(mktemp)
 cleanup() {
 	$TMUX kill-server 2>/dev/null
-	rm -f $CFG
+	rm -f "$CFG"
 }
 trap cleanup 0 1 15
 
@@ -35,9 +36,9 @@ fail() {
 # The program draws once as its console starts and then prints nothing.
 PING=$(cygpath -w "$SYSTEMROOT/System32/PING.EXE")
 QUIET="\"$PING\" -n 120 127.0.0.1 >nul"
-printf "set -g default-shell '%s'\n" "$COMSPEC" >$CFG
-printf "set -g automatic-rename-format '#{?@title,#{@title},idle}'\n" >>$CFG
-$TMUX -f$CFG new -d -s w -x 80 -y 24 "$QUIET" </dev/null || exit 1
+printf "set -g default-shell '%s'\n" "$COMSPEC" >"$CFG"
+printf "set -g automatic-rename-format '#{?@title,#{@title},idle}'\n" >>"$CFG"
+$TMUX -f"$CFG" new -d -s w -x 80 -y 24 "$QUIET" </dev/null || exit 1
 PANE=$($TMUX display -p -t w '#{pane_id}' | tr -d '\r')
 HAND=$($TMUX new-window -d -P -F '#{window_id}' -t w "$QUIET" | tr -d '\r')
 $TMUX rename-window -t "$HAND" by-hand

@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # Backgrounds (ATT-43) in the session set: a snapshot saves each window's
 # effect in a field of its own (version 3), not as an app's mark, and
@@ -32,7 +33,7 @@ $TMUX restore-set -d "$(cygpath -m "$OUT/saved.set")" || fail "restore-set"
 from
 $TMUX switch-client -t =main-2:2 || fail "switch-client"
 expect "$SECOND" "a restored window shown"
-[ "$(effect =main-2:2)" = "$SECOND" ] || fail "a restored window was dealt again"
+[ "$(effect '=main-2:2')" = "$SECOND" ] || fail "a restored window was dealt again"
 $TMUX switch-client -t =main:1
 $TMUX kill-session -t =main-2
 
@@ -57,7 +58,7 @@ layout=$($TMUX display -p -t :1 '#{window_layout}' | tr -d '\r')
 $TMUX restore-set -d "$(cygpath -m "$OUT/v2.set")" || fail "restore a version 2 snapshot"
 [ "$($TMUX show -wv -t =v2:1 @x-window | tr -d '\r')" = 1 ] ||
     fail "a version 2 snapshot lost its mark"
-[ -z "$(effect =v2:1)" ] || fail "a version 2 window came back with '$(effect =v2:1)'"
+[ -z "$(effect '=v2:1')" ] || fail "a version 2 window came back with '$(effect '=v2:1')'"
 $TMUX kill-session -t =v2
 
 echo "PASS: backgrounds in the session set"

@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # Each pane keeps its own 20 sixel images, and a pane storing a 21st frees its
 # own oldest, never another pane's (TMUX-197). The cap was one for the whole
@@ -44,6 +45,7 @@ EOF
 # file NAME. The double quote is [char]34: the pane's command line loses a
 # literal one.
 DIR=$(cygpath -m "$OUT")
+# shellcheck disable=SC2140 # quoted pieces joined into one string across lines
 PROGRAM="\$e = [string][char]27; \$q = [string][char]34; "\
 "function Draw(\$n, \$r, \$g, \$b) { [Console]::Write(\$e + '[' + \$n + ';1H' + \$e + 'Pq' + \$q + '1;1;1;6#1;2;' + \$r + ';' + \$g + ';' + \$b + '#1~' + \$e + '\\') }; "\
 "function Await(\$f) { while (-not (Test-Path ('$DIR/' + \$f))) { Start-Sleep -Milliseconds 50 } }; "\
@@ -53,9 +55,11 @@ MAIN="[Console]::Write(\$e + '[?1049l')"
 
 # Pane a draws 20 red images, then a 21st. Pane b draws 20 green ones, then
 # turns on the alternate screen and draws 21 blue ones there, then turns it off.
+# shellcheck disable=SC2140 # quoted pieces joined into one string across lines
 $TMUX -vv -f test.conf new -d -x60 -y30 "$PROGRAM"\
 "Await a; foreach (\$n in 1..20) { Draw \$n \$n 0 0 }; "\
 "Await a-more; Draw 21 21 0 0; Start-Sleep 120" </dev/null || exit 1
+# shellcheck disable=SC2140 # quoted pieces joined into one string across lines
 $TMUX splitw -h -t:^.0 "$PROGRAM"\
 "Await b; foreach (\$n in 1..20) { Draw \$n 0 \$n 0 }; "\
 "Await b-alternate; $ALTERNATE; foreach (\$n in 1..21) { Draw \$n 0 0 \$n }; "\
@@ -76,6 +80,7 @@ cell_known() {
 wait_until cell_known || { echo "the client never learned its cell size"; exit 1; }
 CLIENT=$($TMUX list-clients -F '#{client_name}' | tr -d '\r')
 
+# shellcheck disable=SC2012 # tmux names its logs without odd characters
 LOG=$(ls tmux-out-*.log 2>/dev/null | head -1)
 [ -n "$LOG" ] || { echo 'no output log'; exit 1; }
 

@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # switch-client -H and -R (a chord) on macOS and Linux: the table lasts while the key's
 # modifiers are physically held, and -R runs when they are released. Nothing
@@ -16,6 +17,7 @@ $TMUX kill-server 2>/dev/null
 $TMUX_OUTER kill-server 2>/dev/null
 wait_gone
 
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$TMUX kill-server 2>/dev/null; $TMUX_OUTER kill-server 2>/dev/null" 0 1 15
 
 $TMUX -f/dev/null new -d -x100 -y30 -n first </dev/null || exit 1

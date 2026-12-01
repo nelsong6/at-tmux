@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # copy-window-name-to-clipboard and copy-session-name-to-clipboard put the
 # name in a new paste buffer and send it to the client's terminal clipboard
@@ -19,6 +20,7 @@ $OUTER kill-server 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
 
 CFG="$OUT/copy.conf"

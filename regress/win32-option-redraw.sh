@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # Setting a user option, or an option only the status line, borders and title
 # read, redraws what shows it and leaves pane contents alone (TMUX-198): until
@@ -82,6 +83,7 @@ cell_known() {
 }
 wait_until cell_known || { echo "the client never learned its cell size"; exit 1; }
 
+# shellcheck disable=SC2012 # tmux names its logs without odd characters
 LOG=$(ls tmux-out-*.log 2>/dev/null | head -1)
 [ -n "$LOG" ] || { echo 'no output log'; exit 1; }
 ESC=$(printf '\033')
@@ -146,6 +148,7 @@ touch "$OUT/go"
 changed "first draw" AFTER-IMAGE 'S::' 'B:'
 grep -a -q "${ESC}P0;[0-9]*q" sent.txt || { echo "first draw: no sixel image"; exit 1; }
 # The left pane's rows on the client's screen, below a status line at the top.
+# shellcheck disable=SC2046 # splits the output into fields
 set -- $($TMUX display -p -t "$LEFT" \
     '#{pane_top} #{pane_bottom} #{?#{==:#{status-position},top},1,0}' | tr -d '\r')
 TOP=$(($1 + 1 + $3))
@@ -188,6 +191,7 @@ pane_kept "@other x"
 before=$(wc -c <"$LOG")
 $TMUX set -g @probe blue || exit 1
 changed "@probe blue" 'R:blue:x' AFTER-IMAGE
+# shellcheck disable=SC2016 # expanded when eval runs
 wait_until eval 'sent "$before"; grep -a -q "${ESC}P0;[0-9]*q" sent.txt' ||
     { echo "@probe blue: the pane was not drawn again with its image"; exit 1; }
 grep -a -q "${ESC}\[44m" sent.txt || { echo "@probe blue: no blue background"; exit 1; }

@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # A crash of the release package explains itself: tmux-crash-<pid>.log names
 # function, file and line from the PDB beside the exe. The server runs through

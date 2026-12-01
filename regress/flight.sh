@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # A server's flight record on Linux and macOS: a clean end leaves none, and a
 # SIGKILL leaves a report that the next server writes.

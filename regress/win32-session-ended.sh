@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # The session set's offer says how the server that saved the set really ended:
 # told to exit, killed from outside, crashed, with Windows, or nothing says, each

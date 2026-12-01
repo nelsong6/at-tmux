@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # A client started by detach-client -E has the same terminal features as the
 # one it replaced (TMUX-161). The replaced client waits for the new one on the

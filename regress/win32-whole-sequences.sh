@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # A picture tmux sends a terminal in at-protocol reaches it whole (TMUX-240).
 #
@@ -51,6 +52,7 @@ $TMUX -f test.conf new -d -x80 -y24 </dev/null || exit 1
 # The terminal's hello: this build's at-protocol version, as hex.
 V=$($TMUX display -p '#{at_protocol_version}' | tr -d '\r')
 [ -n "$V" ] || fail "no at_protocol_version"
+# shellcheck disable=SC1003,SC2059 # the string ends in a backslash on purpose; builds an octal escape for printf to decode
 HELLO=$(printf '\033_at;%s\033\\' "$(printf '\001%s%s' "$(printf "\\$(printf '%03o' ${#V})")" "$V" | base64 -w0)" |
     od -An -tx1 | tr -d ' \n')
 

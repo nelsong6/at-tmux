@@ -25,6 +25,7 @@ $TMUX kill-server 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$TMUX kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
 T=$(printf '\t')
 M=$(cygpath -m "$OUT")
@@ -53,8 +54,10 @@ mkdir -p "$OUT/AppData/Local"
 PROGRAMS="$OUT/at-home/programs.conf"
 START="set -g @at-programs-start \"run-shell -b 'echo started >>$M/started'\""
 # The at server's own session set and programs.conf, under the test's folder.
-export LOCALAPPDATA="$(cygpath -w "$OUT")"
-export USERPROFILE="$(cygpath -w "$OUT")"
+LOCALAPPDATA=$(cygpath -w "$OUT")
+export LOCALAPPDATA
+USERPROFILE=$(cygpath -w "$OUT")
+export USERPROFILE
 # Not the run's own programs.conf, win32-run.sh's (TMUX-254).
 unset TMUX_PROGRAMS_CONF
 

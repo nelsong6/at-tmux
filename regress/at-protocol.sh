@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # at-protocol on macOS and Linux (TMUX-239, docs/at-protocol.md): the build speaks
 # the version the portfile pins, says hello to a terminal, tells one of another
@@ -29,6 +30,7 @@ cd "$OUT" || exit 1
 fail() {
 	echo "FAIL: $*"
 	echo "--- the server log's end:"
+	# shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
 	tail -30 "$(ls -t tmux-server-*.log 2>/dev/null | head -1)" | cut -c1-200
 	exit 1
 }
@@ -67,28 +69,33 @@ attached() { [ -n "$($TMUX list-clients 2>/dev/null)" ]; }
 wait_until attached || fail "client never attached"
 
 ESC=$(printf '\033')
+# shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
 log() { ls -t tmux-out-*.log 2>/dev/null | head -1; }
+# shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
 srv() { ls -t tmux-server-*.log 2>/dev/null | head -1; }
 # The at-protocol messages sent, less backgrounds (kind 6, base64 B then one of
 # g-v, ATT-43), which a client that speaks it is told after its hello.
-at_msgs() { LC_ALL=C grep -a -o "${ESC}_at;.." "$(log)" | grep -a -v "_at;B[g-v]" | wc -l; }
+at_msgs() { LC_ALL=C grep -a -o "${ESC}_at;.." "$(log)" | grep -a -c -v "_at;B[g-v]"; }
 said_hello() { [ -n "$(log)" ] && [ "$(at_msgs)" -ge 1 ]; }
 wait_until said_hello || fail "the server said no hello to the terminal"
 
 # hello VERSION: the APC string a terminal answers with, as hex for send-keys -H.
 hello() {
+	# shellcheck disable=SC1003,SC2059 # the string ends in a backslash on purpose; builds an octal escape for printf to decode
 	printf '\033_at;%s\033\\' "$(printf '\001%s%s' "$(printf "\\$(printf '%03o' ${#1})")" "$1" | base64 | tr -d '\n')" |
 	    od -An -tx1 | tr -d ' \n' | sed 's/../& /g'
 }
 
 # Another version is told so, and gets nothing in at-protocol.
 BEFORE=$(at_msgs)
+# shellcheck disable=SC2046 # send-keys -H takes each hex byte as its own argument
 $OUTER send-keys -t 0 -H $(hello nope)
 told() { $OUTER capture-pane -p | grep -q 'speaks at-protocol nope'; }
 wait_until told || fail "a hello of another version wasn't told so: $($OUTER capture-pane -p | tail -2)"
 
 # The same version speaks it: a virtual image's picture goes once, and its
 # placeholders as a placement.
+# shellcheck disable=SC2046 # send-keys -H takes each hex byte as its own argument
 $OUTER send-keys -t 0 -H $(hello "$V")
 same() { grep -q "at-protocol $V, the same as this build" "$(srv)"; }
 wait_until same || fail "a hello of this version wasn't taken"

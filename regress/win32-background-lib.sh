@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Sourced by the win32-background tests (ATT-43, docs/at-protocol.md), each a
 # concern of its own so a failure names its step: win32-background.sh (dealing
 # and switching), win32-background-upgrade.sh (upgrade-server) and
@@ -33,7 +34,9 @@ end_consoles() {
 }
 trap '$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; end_consoles; cd /; wait_until remove' 0 1 15
 cd "$OUT" || exit 1
+# shellcheck disable=SC2034 # read by the tests that source this file
 EXE=$(cygpath -w "$TEST_TMUX")
+# shellcheck disable=SC2034 # read by the tests that source this file
 T=$(printf '\t')
 
 fail() {
@@ -41,6 +44,7 @@ fail() {
 	echo "--- the windows:"
 	$TMUX lsw -a -F '#{session_name}:#{window_index} #{window_id} [#{@ambience-effect}]' 2>&1
 	echo "--- the server log's at-protocol lines:"
+	# shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
 	grep -a -E 'at-protocol|: background|dealt effect|the terminal (draws|sent)' \
 	    "$(ls -t tmux-server-*.log 2>/dev/null | head -1)" | tail -20 | cut -c1-200
 	exit 1
@@ -68,6 +72,7 @@ attached() { [ -n "$($TMUX list-clients 2>/dev/null)" ]; }
 wait_until attached || fail "client never attached"
 
 # The newest output log: upgrade-server starts another.
+# shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
 log() { ls -t tmux-out-*.log 2>/dev/null | head -1; }
 [ -n "$(log)" ] || fail "no output log"
 ESC=$(printf '\033')
@@ -127,16 +132,19 @@ effects_of() { $TMUX lsw -F '#{window_id}=#{@ambience-effect}' | tr -d '\r'; }
 V=$($TMUX display -p '#{at_protocol_version}' | tr -d '\r')
 [ -n "$V" ] || fail "no at_protocol_version format"
 hello() {
+	# shellcheck disable=SC1003,SC2059 # the string ends in a backslash on purpose; builds an octal escape for printf to decode
 	printf '\033_at;%s\033\\' "$(printf '\001%s%s' "$(printf "\\$(printf '%03o' ${#1})")" "$1" | base64 -w0)" |
 	    od -An -tx1 | tr -d '\n'
 }
 # effects NAME...: the terminal's list of effects (kind 7, the count and the
 # names' length as four bytes little-endian, each name ended by '\0'), as hex.
+# shellcheck disable=SC2059 # builds an octal escape for printf to decode
 octal() { printf "\\$(printf '%03o' $(($1 & 255)))"; }
-u32() { octal $1; octal $(($1 >> 8)); octal $(($1 >> 16)); octal $(($1 >> 24)); }
+u32() { octal "$1"; octal $(($1 >> 8)); octal $(($1 >> 16)); octal $(($1 >> 24)); }
 effects() {
 	_len=0
 	for _n in "$@"; do _len=$((_len + ${#_n} + 1)); done
+	# shellcheck disable=SC1003 # the string ends in a backslash on purpose
 	printf '\033_at;%s\033\\' "$({ printf '\007'; u32 $#; u32 $_len; for _n in "$@"; do printf '%s\000' "$_n"; done; } | base64 -w0)" |
 	    od -An -tx1 | tr -d '\n'
 }
@@ -145,7 +153,9 @@ effects() {
 # is dealt one (FIRST).
 speak() {
 	from
+	# shellcheck disable=SC2046 # send-keys -H takes each hex byte as its own argument
 	$OUTER send-keys -t 0 -H $(hello "$V")
+	# shellcheck disable=SC2046 # send-keys -H takes each hex byte as its own argument
 	$OUTER send-keys -t 0 -H $(effects aurora rain snow)
 	wait_until current_dealt || fail "the window shown was dealt nothing"
 	FIRST=$(current)

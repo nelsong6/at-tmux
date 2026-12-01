@@ -45,6 +45,7 @@ check_options() {
 	option_is @plain beforeafter
 	option_is @double doublequoted
 	option_is @single singlequoted
+	# shellcheck disable=SC1003 # the string ends in a backslash on purpose
 	option_is @even 'two\'
 	option_is @next next
 	option_is @hidden ''

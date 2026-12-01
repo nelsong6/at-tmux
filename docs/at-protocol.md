@@ -2,7 +2,7 @@
 
 at-tmux and at-terminal are one program in two processes: neither is ever used without
 the other (HOMECFG-60, ATT-7). Where they need to say something the terminal protocol
-can't, they say it in at-protocol (https://forgejo.romaine.life/romaine-life/at-protocol),
+can't, they say it in at-protocol (<https://forgejo.romaine.life/romaine-life/at-protocol>),
 one package both compile, pinned in `dep/vcpkg-overlay-ports/at-protocol/portfile.cmake`:
 its `REF` is the one place this build's version of the language is chosen, and the build
 says that commit in its hello. `#{at_protocol_version}` shows it.
@@ -12,7 +12,7 @@ Windows, macOS and Linux (ATT-19, TMUX-239). The Windows build gets the package 
 vcpkg from Forgejo (`CMakeLists.txt`). The Mac and Linux builds can't reach Forgejo, so
 `configure` runs `dep/fetch.sh`, which reads the same `REF` from the portfile and
 fetches that commit from the package's GitHub push mirror
-(https://github.com/romaine-life/at-protocol, private, so git needs a GitHub sign-in) into
+(<https://github.com/romaine-life/at-protocol>, private, so git needs a GitHub sign-in) into
 `dep/at-protocol`, again only when the `REF` changes; changing the portfile runs
 `configure` again. `--disable-at-protocol` builds without it: no hello, sixel to every
 terminal, and `#{at_protocol_version}` empty. at-protocol carries images, so it needs

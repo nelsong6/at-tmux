@@ -25,6 +25,7 @@ $AT kill-server 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$TMUX kill-server 2>/dev/null; $AT kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
 M=$(cygpath -m "$OUT")
 PING=$(cygpath -w "$SYSTEMROOT/System32/PING.EXE")
@@ -34,8 +35,10 @@ ONCE="$(cygpath -w "$OUT")\\once"
 
 # The servers' own programs.conf and programs.d, under the test's folder, not
 # the run's (win32-run.sh, TMUX-254).
-export LOCALAPPDATA="$(cygpath -w "$OUT")"
-export USERPROFILE="$(cygpath -w "$OUT")"
+LOCALAPPDATA=$(cygpath -w "$OUT")
+export LOCALAPPDATA
+USERPROFILE=$(cygpath -w "$OUT")
+export USERPROFILE
 unset TMUX_PROGRAMS_CONF TMUX_PROGRAMS_D
 mkdir "$OUT/at-home"
 CONF="$OUT/at-home/programs.conf"
@@ -55,7 +58,7 @@ start() {
 	    fail "start with $1"
 }
 alias_is() { [ "$($TMUX show -sv 'command-alias[112]' 2>/dev/null | tr -d '\r')" = "$1" ]; }
-option_is() { [ "$($TMUX show -$1v "$2" 2>/dev/null | tr -d '\r')" = "$3" ]; }
+option_is() { [ "$($TMUX show -"$1"v "$2" 2>/dev/null | tr -d '\r')" = "$3" ]; }
 messages_have() {
 	$TMUX show-messages 2>/dev/null | tr -d '\r' | grep -q -- "$1"
 }
@@ -67,8 +70,8 @@ shows() {
 # json TEXT: TEXT inside a JSON string. again: inside a sed replacement too.
 json() { printf '%s' "$1" | sed 's/\\/\\\\/g'; }
 again() { json "$(json "$1")"; }
-# declare FOLDER FILE: the lines on stdin as that programs.d file.
-declare() {
+# programs_file FOLDER FILE: the lines on stdin as that programs.d file.
+programs_file() {
 	mkdir -p "$OUT/$1"
 	sed -e "s|@PING@|$(again "$PING")|g" -e "s|@EXE@|$(again "$EXE")|g" \
 	    -e "s|@CMD@|$(again "$CMDEXE")|g" -e "s|@ONCE@|$(again "$ONCE")|g" \
@@ -115,13 +118,13 @@ echo "PASS: with nothing in programs.d, what programs.conf set stands, or nothin
 # the first as new-session; a window that isn't whole is left out; the starts
 # are the background programs', an argument quoted as a Windows command line.
 rm "$CONF"
-declare order b.conf <<'EOF'
+programs_file order b.conf <<'EOF'
 {"name":"mail","entry":"@PING@","args":["-n","300","127.0.0.1"],"place":"system-window","whole":true,"keep":false,"order":2,"serves":[],"restart":[]}
 {"name":"zeta","entry":"@PING@","args":["-n","300","127.0.0.1"],"place":"system-window","whole":true,"keep":false,"order":1,"serves":[],"restart":[]}
 {"name":"activity","entry":"@PING@","args":["-n","300","127.0.0.1"],"place":"system-window","whole":false,"keep":false,"order":0,"serves":[],"restart":[]}
 {"name":"strip-owner","entry":"C:\\Program Files\\at-home\\tools\\current\\strip-owner.exe","args":["start"],"place":"at-background","whole":false,"keep":false,"order":0,"serves":["serve"],"restart":["restart"]}
 EOF
-declare order a.conf <<'EOF'
+programs_file order a.conf <<'EOF'
 {"name":"alpha","entry":"@PING@","args":["-n","300","127.0.0.1"],"place":"system-window","whole":true,"keep":false,"order":1,"serves":[],"restart":[]}
 
 {"name":"alerts listener","entry":"C:\\Program Files\\at-home\\tools\\current\\alerts.exe","args":["listen","-socket","{socket}","-from","a \"b\" c\\"],"place":"at-background","whole":false,"keep":true,"order":0,"serves":[],"restart":[],"later":{"field":[1,true,null]}}
@@ -154,7 +157,7 @@ echo "PASS: programs.d's programs compose system-session and the starts, in orde
 # window in its order among programs.conf's, a start by its file and first
 # argument; programs.conf's ready file stays.
 write_conf
-declare both tools.conf <<'EOF'
+programs_file both tools.conf <<'EOF'
 {"name":"mail","entry":"C:\\new\\tuimail.exe","args":["--socket","{socket}"],"place":"system-window","whole":true,"keep":false,"order":2,"serves":[],"restart":[]}
 {"name":"alerts listener","entry":"C:\\new\\alerts.exe","args":["listen","-socket","{socket}"],"place":"at-background","whole":false,"keep":true,"order":0,"serves":[],"restart":[]}
 EOF
@@ -185,7 +188,7 @@ option_is g @at-programs-start "" || fail "starts with nothing declared any more
 echo "PASS: a program in both is programs.d's, and each source stands alone"
 
 # 4. A line that can't be taken is passed over and said; the rest are read.
-declare bad tools.conf <<'EOF'
+programs_file bad tools.conf <<'EOF'
 {"name":"broken",
 {"name":"short","entry":"@PING@","args":[],"place":"system-window","whole":true,"keep":false,"order":0,"serves":[]}
 {"name":"quoted","entry":"@PING@","args":["it's"],"place":"system-window","whole":true,"keep":false,"order":0,"serves":[],"restart":[]}
@@ -220,12 +223,13 @@ unbind -T global M-Tab
 unbind -T global M-BTab
 unbind -a -T global-no-client
 EOF
-declare at-home/programs.d tools.conf <<'EOF'
+programs_file at-home/programs.d tools.conf <<'EOF'
 {"name":"keeper","entry":"@EXE@","args":["-S","{socket}","wait-for","keeper-waits"],"place":"at-background","whole":false,"keep":true,"order":0,"serves":[],"restart":[]}
 {"name":"once","entry":"@CMD@","args":["/d","/c","echo once>>@ONCE@"],"place":"at-background","whole":false,"keep":false,"order":1,"serves":[],"restart":[]}
 EOF
 $TMUX -f "$(cygpath -m "$OUT/test.conf")" new -d -s primary </dev/null ||
     fail "start the at server"
+# shellcheck disable=SC2329 # called by name, through wait_until, a trap or another such helper
 keepers_are() {
 	[ "$($TMUX show-messages -J 2>/dev/null | grep -c 'wait-for keeper-waits')" -eq "$1" ]
 }

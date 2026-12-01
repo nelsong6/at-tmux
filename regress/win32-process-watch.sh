@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # The server sees every child it starts exit, however many it has started and
 # however many run at once (TMUX-54). Before the fix it watched them in a table
@@ -17,6 +18,7 @@ TMUX="$TEST_TMUX -L$TEST_SOCKET"
 $TMUX kill-server 2>/dev/null
 wait_gone
 
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$TMUX kill-server 2>/dev/null" 0 1 15
 
 fail() {

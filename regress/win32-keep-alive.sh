@@ -15,6 +15,7 @@ $TMUX kill-server 2>/dev/null
 wait_gone
 
 FNULL="-fNUL"
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$TMUX kill-server 2>/dev/null" 0 1 15
 
 fail() {

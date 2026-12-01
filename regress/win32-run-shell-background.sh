@@ -18,8 +18,10 @@ $TMUX kill-server 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$TMUX kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
-export TMUX_LOG=$(cygpath -w "$OUT/tmux.log")
+TMUX_LOG=$(cygpath -w "$OUT/tmux.log")
+export TMUX_LOG
 fail() { echo "FAIL: $*"; exit 1; }
 
 PS="$(cygpath -m "$POWERSHELL_EXE")"
@@ -32,7 +34,6 @@ run-shell -b "echo tmux101-config& exit 6"
 EOF
 $TMUX -f "$(cygpath -m "$OUT/test.conf")" new -d -x100 -y30 -s w -n home \
     </dev/null || fail "start server"
-PID=$($TMUX display -p '#{pid}' | tr -d '\r')
 LOG="$OUT/tmux.log"
 
 "$PS" -NoProfile -ExecutionPolicy Bypass \

@@ -11,7 +11,8 @@ TMUX="$TEST_TMUX -L$TEST_SOCKET"
 . "$(dirname "$0")/win32-wait.sh"
 OUT=$(mktemp -d) || exit 1
 LOG="$OUT/tmux.log"
-export TMUX_LOG=$(cygpath -w "$LOG")
+TMUX_LOG=$(cygpath -w "$LOG")
+export TMUX_LOG
 CFG="$OUT/config"
 printf "set -g default-shell '%s'\n" "$COMSPEC" >"$CFG"
 cleanup() {

@@ -1,2 +1,62 @@
 regress/conf/*.conf text eol=lf
 regress/conf-crlf.sh text eol=lf
+
+# Upstream tmux and tmux-windows files, kept as upstream ships them so syncs stay clean;
+# the shared CI's lints and file conventions skip linguist-vendored files.
+.github/CONTRIBUTING.md linguist-vendored
+.github/FUNDING.yml linguist-vendored
+.github/README.md linguist-vendored
+.github/ISSUE_TEMPLATE/** linguist-vendored
+.github/travis/** linguist-vendored
+.travis.yml linguist-vendored
+README_WIN32.MD linguist-vendored
+TODO.md linguist-vendored
+autogen.sh linguist-vendored
+example_tmux.conf linguist-vendored
+logo/** linguist-vendored
+presentations/** linguist-vendored
+tools/24-bit-color.sh linguist-vendored
+tools/cmp-cvs.sh linguist-vendored
+tools/image.sixel linguist-vendored
+regress/conf/** linguist-vendored
+regress/am-terminal.sh linguist-vendored
+regress/border-arrows.sh linguist-vendored
+regress/capture-pane-hyperlink.sh linguist-vendored
+regress/capture-pane-sgr0.sh linguist-vendored
+regress/combine-test.sh linguist-vendored
+regress/command-order.sh linguist-vendored
+regress/conf-syntax.sh linguist-vendored
+regress/control-client-sanity.sh linguist-vendored
+regress/control-client-size.sh linguist-vendored
+regress/copy-mode-test-emacs.sh linguist-vendored
+regress/copy-mode-test-vi.sh linguist-vendored
+regress/cursor-test1.sh linguist-vendored
+regress/cursor-test2.sh linguist-vendored
+regress/cursor-test3.sh linguist-vendored
+regress/cursor-test4.sh linguist-vendored
+regress/format-strings.sh linguist-vendored
+regress/has-session-return.sh linguist-vendored
+regress/if-shell-TERM.sh linguist-vendored
+regress/if-shell-error.sh linguist-vendored
+regress/if-shell-nested.sh linguist-vendored
+regress/input-keys.sh linguist-vendored
+regress/kill-session-process-exit.sh linguist-vendored
+regress/new-session-base-index.sh linguist-vendored
+regress/new-session-command.sh linguist-vendored
+regress/new-session-environment.sh linguist-vendored
+regress/new-session-no-client.sh linguist-vendored
+regress/new-session-size.sh linguist-vendored
+regress/new-window-command.sh linguist-vendored
+regress/osc-11colours.sh linguist-vendored
+regress/run-shell-output.sh linguist-vendored
+regress/style-trim.sh linguist-vendored
+regress/tty-keys.sh linguist-vendored
+regress/utf8-test.sh linguist-vendored
+regress/win32-basic.sh linguist-vendored
+regress/win32-claude-swarm.sh linguist-vendored
+regress/win32-conf-syntax.sh linguist-vendored
+regress/win32-control-client.sh linguist-vendored
+regress/win32-format-strings.sh linguist-vendored
+regress/win32-has-session.sh linguist-vendored
+regress/win32-keys.sh linguist-vendored
+regress/win32-layout.sh linguist-vendored

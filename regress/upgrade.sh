@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # upgrade-server on Linux: a running server hands everything to another
 # process of a build and nothing in it restarts. The server under test is
@@ -17,8 +18,9 @@ $OUTER kill-server 2>/dev/null
 wait_gone
 
 CFG=$(mktemp)
-printf "set -g default-shell /bin/sh\nset -g base-index 0\n" >$CFG
+printf "set -g default-shell /bin/sh\nset -g base-index 0\n" >"$CFG"
 OUT=$(mktemp)
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "rm -f $CFG $OUT $OUT.keys; $TMUX kill-server 2>/dev/null; $OUTER kill-server 2>/dev/null" 0 1 15
 FAIL=0
 EXE=$(readlink -f "$TEST_TMUX")
@@ -71,7 +73,7 @@ $TMUX set -g @upgrade-test kept
 $TMUX bind -T root F12 display -p f12-bound
 $TMUX bind -T upgrade-custom C-MouseDrag1Pane display -p custom-drag
 $TMUX set -g prefix F2
-$TMUX list-keys >$OUT.keys
+$TMUX list-keys >"$OUT".keys
 $TMUX set-buffer -b upbuf "buffer kept"
 # As a server upgraded by an affected build carries it in its state.
 $TMUX setenv -g TMUX_UPGRADE 1,2
@@ -90,8 +92,8 @@ wait_until outer_has BEFORE_MARK || fail "client never drew the pane"
 COLOURS0=$($TMUX display -tup:0.0 -p '#{pane_fg} #{pane_bg}')
 
 PID0=$(server_pid)
-pane_pids >$OUT
-PANES0=$(cat $OUT)
+pane_pids >"$OUT"
+PANES0=$(cat "$OUT")
 
 # --- Test 1: upgrade keeps processes, screens, state and the client ---
 $TMUX upgrade-server "$EXE" || fail "upgrade-server refused"
@@ -103,7 +105,7 @@ pane_has up:0.0 "^BEFORE_MARK" || fail "pane screen lost"
 [ "$($TMUX show-buffer -b upbuf)" = "buffer kept" ] || fail "buffer lost"
 $TMUX list-keys -T root F12 | grep -q f12-bound || fail "key binding lost"
 [ "$($TMUX show -gv prefix)" = F2 ] || fail "key option changed"
-$TMUX list-keys | diff -u $OUT.keys - || fail "named key bindings changed"
+$TMUX list-keys | diff -u "$OUT".keys - || fail "named key bindings changed"
 [ "$($TMUX list-windows -tup | wc -l)" -eq 2 ] || fail "window lost"
 [ "$($TMUX display -tup:1 -p '#{window_name}')" = second ] ||
 	fail "window name lost"
@@ -124,6 +126,7 @@ $TMUX show-environment -g LOGNAME >/dev/null 2>&1 &&
 	fail "an added variable lost"
 $TMUX neww -tup -n envcheck < /dev/null
 wait_ready up:envcheck
+# shellcheck disable=SC2016 # expanded by the shell in the pane
 $TMUX send-keys -tup:envcheck \
     'echo UPG_${TMUX_UPGRADE:-UNSET} USER_${LOGNAME:-UNSET}' Enter
 wait_for up:envcheck "^UPG_UNSET USER_UNSET" ||
@@ -141,6 +144,7 @@ wait_for up:0.1 "^TYPED_MARK" || fail "client keys not reaching pane"
 echo "PASS 2: panes and client work after upgrade"
 
 # --- Test 3: a pane scrolled back in copy mode doesn't hold it, and stays there ---
+# shellcheck disable=SC2016 # expanded by the shell in the pane
 $TMUX send-keys -tup:0.0 'for i in $(seq 1 100); do echo LINE$i; done' Enter
 wait_for up:0.0 "^LINE100" || fail "no history to scroll"
 $TMUX copy-mode -u -tup:0.0
@@ -178,8 +182,8 @@ wait_until outer_has ROLLBACK_MARK || fail "client broken after a failed upgrade
 echo "PASS 4: failed upgrade carries on"
 
 # --- Test 5: a missing build is refused at once ---
-$TMUX upgrade-server /no/such/tmux 2>$OUT && fail "missing build accepted"
-grep -q "no such file" $OUT || fail "missing build: $(cat $OUT)"
+$TMUX upgrade-server /no/such/tmux 2>"$OUT" && fail "missing build accepted"
+grep -q "no such file" "$OUT" || fail "missing build: $(cat "$OUT")"
 echo "PASS 5: missing build refused"
 
 # --- Test 6: a pane still writing, on the client's screen, is handed over ---

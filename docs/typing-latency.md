@@ -13,7 +13,7 @@ published figure; "unknown" means nobody has measured it yet and says what would
 ## The chain on nelsonlaptop
 
 | # | Stage | Number | How it was got | Ours to change |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | 1 | Key switch to the keyboard controller (matrix scan, debounce) | unknown | Needs a hardware probe or a high-speed camera on the key; the built-in keyboard is `Standard PS/2 Keyboard` (`ACPI\1025171E`), scanned by Acer's embedded controller firmware | No (firmware) |
 | 2 | Keyboard controller to Windows | interrupt, no poll interval | PS/2 (i8042) raises an interrupt per scancode; there is no USB polling stage | No |
 | 3 | Windows' input stack to at-terminal | unknown | at-tmux's keyboard hook stamps the press (key-trace `pressed`); a raw-input timestamp in at-terminal would split it | Partly (at-terminal) |

@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # Two clients attached to one server can each be named. Every Windows console
 # reports the tty CON, so before TMUX-119 both clients were called CON and a
@@ -18,6 +19,7 @@ $OUTER kill-server 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
 FAIL=0
 EXE=$(cygpath -ma "$TEST_TMUX")
@@ -74,6 +76,7 @@ pass "1: each client's name is its own"
 
 # --- Test 2: a command naming a client reaches that client ---
 for pair in "$NAME1 $FIRST" "$NAME2 $SECOND"; do
+	# shellcheck disable=SC2086 # splits the pair into its two fields
 	set -- $pair
 	GOT=$($TMUX display-message -c "$1" -p '#{client_pid}' | tr -d '\r')
 	[ "$GOT" = "$2" ] || fail "display-message -c $1 reached $GOT"

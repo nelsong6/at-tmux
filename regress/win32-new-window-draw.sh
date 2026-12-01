@@ -21,16 +21,17 @@ wait_gone
 # per count.
 PING='%SystemRoot%\System32\ping.exe -n'
 CFG=$(mktemp)
-printf "set -g default-shell '%s'\n" "$COMSPEC" >$CFG
+printf "set -g default-shell '%s'\n" "$COMSPEC" >"$CFG"
 OUT=$(mktemp)
 CTL=$(mktemp)
 FAIL=0
 SLEEPER=$(mktemp)
 GATE=$(mktemp -u)
+# shellcheck disable=SC2329 # called by name, through wait_until, a trap or another such helper
 cleanup() {
 	$TMUX kill-server 2>/dev/null
-	[ -s $SLEEPER ] && kill "$(cat $SLEEPER)" 2>/dev/null
-	rm -f $CFG $OUT $CTL $SLEEPER $GATE
+	[ -s "$SLEEPER" ] && kill "$(cat "$SLEEPER")" 2>/dev/null
+	rm -f "$CFG" "$OUT" "$CTL" "$SLEEPER" "$GATE"
 }
 trap cleanup 0 1 15
 
@@ -66,12 +67,13 @@ running() {
 	kill -0 "$1" 2>/dev/null
 }
 
-$TMUX -f$CFG new -d -s w -n home -x 80 -y 24 </dev/null || exit 1
+$TMUX -f"$CFG" new -d -s w -n home -x 80 -y 24 </dev/null || exit 1
 $TMUX set -g remain-on-exit off
 # A control client stands in for the terminal; it stays attached while its
 # input is open.
-(sleep 300 >/dev/null 2>&1 & echo $! >$SLEEPER; wait) |
-    $TMUX -C attach -t w >$CTL 2>&1 &
+(sleep 300 >/dev/null 2>&1 & echo $! >"$SLEEPER"; wait) |
+    $TMUX -C attach -t w >"$CTL" 2>&1 &
+# shellcheck disable=SC2086 # $TMUX is a tmux command with its flags, split on purpose
 wait_until has_clients $TMUX || { fail "no client"; exit 1; }
 C=$($TMUX list-clients -F '#{client_name}' | tr -d '\r')
 client_on home || fail "client starts on $(client_window)"
@@ -81,30 +83,30 @@ client_on home || fail "client starts on $(client_window)"
 # where it is until the pane shows its text, and the command waits until then.
 # The loop's @ keeps cmd from echoing it, which would be drawing. ---
 $TMUX new-window -a -t w:home -n late -P -F '#{window_name}' -W "$C" \
-    "for /l %i in (1,0,2) do @if exist \"$(cygpath -w $GATE)\" (echo drawn & $PING 300 127.0.0.1 >nul) else $PING 2 127.0.0.1 >nul" \
-    >$OUT 2>&1 &
+    "for /l %i in (1,0,2) do @if exist \"$(cygpath -w "$GATE")\" (echo drawn & $PING 300 127.0.0.1 >nul) else $PING 2 127.0.0.1 >nul" \
+    >"$OUT" 2>&1 &
 W=$!
 wait_until window_exists late || fail "1: no window"
 client_on home || fail "1: switched before drawing: $(client_window)"
-running $W || fail "1: returned before drawing: $(cat $OUT)"
+running $W || fail "1: returned before drawing: $(cat "$OUT")"
 pane_has w:late '^drawn' && fail "1: drew too early"
-: >$GATE
+: >"$GATE"
 wait_until pane_has w:late '^drawn' || fail "1: pane never drew"
 wait $W
 RC=$?
-[ $RC -eq 0 ] || fail "1: exit $RC: $(cat $OUT)"
-tr -d '\r' <$OUT | grep -qx late || fail "1: -P printed $(cat $OUT)"
+[ $RC -eq 0 ] || fail "1: exit $RC: $(cat "$OUT")"
+tr -d '\r' <"$OUT" | grep -qx late || fail "1: -P printed $(cat "$OUT")"
 client_on late || fail "1: not switched after drawing: $(client_window)"
 pass "1: switched once the pane drew"
 $TMUX select-window -t w:home
 
 # --- Test 2: a program that exits without drawing fails the command and
 # switches nothing. ---
-$TMUX new-window -a -t w:home -n quick -W "$C" 'exit 3' >$OUT 2>&1
+$TMUX new-window -a -t w:home -n quick -W "$C" 'exit 3' >"$OUT" 2>&1
 RC=$?
 [ $RC -ne 0 ] || fail "2: exit 0 for a pane that never drew"
-tr -d '\r' <$OUT | grep -q 'exited before drawing' || \
-    fail "2: message: $(cat $OUT)"
+tr -d '\r' <"$OUT" | grep -q 'exited before drawing' || \
+    fail "2: message: $(cat "$OUT")"
 client_on home || fail "2: switched to $(client_window)"
 pass "2: exit before drawing"
 
@@ -112,12 +114,12 @@ pass "2: exit before drawing"
 # nothing) leaves the client unswitched; killing the waiting command gives the
 # wait up and the server carries on. ---
 $TMUX new-window -a -t w:home -n silent -W "$C" \
-    "$PING 300 127.0.0.1 >nul" >$OUT 2>&1 &
+    "$PING 300 127.0.0.1 >nul" >"$OUT" 2>&1 &
 W=$!
 wait_until window_exists silent || fail "3: no window"
 sleep 2
 client_on home || fail "3: switched to a blank pane: $(client_window)"
-running $W || fail "3: returned for a blank pane: $(cat $OUT)"
+running $W || fail "3: returned for a blank pane: $(cat "$OUT")"
 "$(cygpath "$SYSTEMROOT")/System32/taskkill.exe" //F \
     //PID "$(cat /proc/$W/winpid)" >/dev/null 2>&1 ||
     fail "3: could not kill the waiting command"
@@ -134,21 +136,21 @@ pass "3: a blank pane is not shown; the wait can be abandoned"
 
 # --- Test 4: the window is killed while its command waits. ---
 $TMUX new-window -a -t w:home -n killed -W "$C" \
-    "$PING 300 127.0.0.1 >nul" >$OUT 2>&1 &
+    "$PING 300 127.0.0.1 >nul" >"$OUT" 2>&1 &
 W=$!
 wait_until window_exists killed || fail "4: no window"
 $TMUX kill-window -t w:killed
 wait $W
 RC=$?
 [ $RC -ne 0 ] || fail "4: exit 0 for a killed window"
-tr -d '\r' <$OUT | grep -q 'closed before drawing' || \
-    fail "4: message: $(cat $OUT)"
+tr -d '\r' <"$OUT" | grep -q 'closed before drawing' || \
+    fail "4: message: $(cat "$OUT")"
 client_on home || fail "4: switched to $(client_window)"
 pass "4: window killed while waiting"
 
 # --- Test 5: a client that doesn't exist is refused before a window opens. ---
 $TMUX new-window -a -t w:home -n nobody -W no-such-client 'echo x' \
-    >$OUT 2>&1 && fail "5: unknown client accepted"
+    >"$OUT" 2>&1 && fail "5: unknown client accepted"
 window_exists nobody && fail "5: window opened for an unknown client"
 pass "5: unknown client"
 

@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # display-palette (FZT-54) on Unix: win32-palette.sh's tests, with the client
 # attached from a pane of a second server and palette-pick.sh in place of fzt.
@@ -16,6 +17,7 @@ $TMUX_OUTER kill-server 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$TMUX kill-server 2>/dev/null; $TMUX_OUTER kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
 
 PICK="$(cd "$(dirname "$0")" && pwd)/palette-pick.sh"
@@ -105,8 +107,8 @@ row "^0	go-nowhere	alias for run-shell.*		[0-9]*	run shell miscellaneous\$" ||
     fail_row "no row for a run-shell -C menu with nothing in it" go-nowhere
 # An alias that takes a command's name replaces that command's row, as typing
 # the name runs the alias.
-[ "$(tr -d '\r' <"$OUT/rows" | grep -c '^0	clock-mode	')" = 1 ] &&
-    row '^0	clock-mode	alias for display-message clock	' ||
+{ [ "$(tr -d '\r' <"$OUT/rows" | grep -c '^0	clock-mode	')" = 1 ] &&
+    row '^0	clock-mode	alias for display-message clock	'; } ||
     fail_row "clock-mode is not one alias row" clock-mode
 
 # Fixed alternatives are picked without typing an argument. Session picks
@@ -119,7 +121,7 @@ statuses_are() {
 	[ "$($TMUX list-windows -t "$1" -F '#{?@claude,#{@claude},done}' |
 	    tr -d '\r' | tr '\n' ' ')" = "$2 " ]
 }
-for state in working waiting done; do
+for state in working waiting 'done'; do
 	palette "pick=$state" under=set-session-status
 	row '^0	set-session-status	[^	]*		[0-9]*	' ||
 	    fail_row "set-session-status still asks for text" set-session-status
@@ -130,7 +132,7 @@ for state in working waiting done; do
 	statuses_are status-other waiting ||
 	    { echo "session choice changed another session"; exit 1; }
 done
-for state in working waiting done; do
+for state in working waiting 'done'; do
 	palette "pick=$state" under=set-window-status
 	row '^0	set-window-status	[^	]*		[0-9]*	' ||
 	    fail_row "set-window-status still asks for text" set-window-status

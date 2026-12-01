@@ -19,7 +19,8 @@ wait_gone
 DIR=$(mktemp -d)
 WDIR=$(cygpath -m "$DIR")
 CFG=$(mktemp)
-printf "set -g default-shell '%s'\n" "$COMSPEC" >$CFG
+printf "set -g default-shell '%s'\n" "$COMSPEC" >"$CFG"
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$TMUX kill-server 2>/dev/null; rm -rf $DIR $CFG" 0 1 15
 
 fail() {
@@ -53,11 +54,12 @@ shows() {
 }
 upgrade_reason() { $TMUX display -p '#{server_upgrade}' | grep -q "$1"; }
 
-$TMUX -f"$(cygpath -m $CFG)" new -d -s main -n keep || fail "start server"
+$TMUX -f"$(cygpath -m "$CFG")" new -d -s main -n keep || fail "start server"
 $TMUX set -g @session-set-dir "$WDIR" || fail "set dir"
 
 # A program that handles the close event finishes its handler, and its
 # window goes with no exit error recorded.
+# shellcheck disable=SC2046 # watch prints a command line, split into its words
 $TMUX neww -d -t main: -n polite $(watch polite) || fail "start polite"
 wait_for main:polite '^watching' || fail "polite did not start"
 $TMUX close-window -t main:polite || fail "close-window"
@@ -68,6 +70,7 @@ $TMUX show-messages | grep -q 'exited with status' &&
     fail "a closed pane's exit was recorded as an error"
 
 # One that ignores it keeps its window, marked closing, until Windows ends it.
+# shellcheck disable=SC2046 # watch prints a command line, split into its words
 $TMUX neww -d -t main: -n stubborn $(watch stubborn 60) ||
     fail "start stubborn"
 wait_for main:stubborn '^watching' || fail "stubborn did not start"
@@ -91,6 +94,7 @@ marked child 'event 2' || fail "the shell's program got no close event"
 # remain-on-exit does not keep a pane asked to close, a relaunching one
 # included.
 for remain in on relaunch; do
+	# shellcheck disable=SC2046 # watch prints a command line, split into its words
 	$TMUX neww -d -t main: -n "remain-$remain" $(watch "remain-$remain") ||
 	    fail "start remain-$remain"
 	$TMUX set -w -t "main:remain-$remain" remain-on-exit $remain
@@ -111,10 +115,13 @@ has_window main dead && fail "dead pane's window stayed"
 
 # close-pane closes one pane; the window stays with the other. close-pane -a
 # closes all but one.
+# shellcheck disable=SC2046 # watch prints a command line, split into its words
 P0=$($TMUX neww -d -P -F '#{pane_id}' -t main: -n split $(watch split-0) |
     tr -d '') || fail "start split"
+# shellcheck disable=SC2046 # watch prints a command line, split into its words
 P1=$($TMUX splitw -d -P -F '#{pane_id}' -t "$P0" $(watch split-1) |
     tr -d '') || fail "split 1"
+# shellcheck disable=SC2046 # watch prints a command line, split into its words
 P2=$($TMUX splitw -d -P -F '#{pane_id}' -t "$P0" $(watch split-2) |
     tr -d '') || fail "split 2"
 for p in $P0 $P1 $P2; do
@@ -131,6 +138,7 @@ marked split-1 'event 2' || fail "close-pane -a sent no close event"
 [ -f "$DIR/mark-split-0" ] && fail "close-pane -a closed the pane kept"
 
 # close-window -a closes every other window in the session.
+# shellcheck disable=SC2046 # watch prints a command line, split into its words
 $TMUX neww -d -t main: -n other $(watch other) || fail "start other"
 wait_for main:other '^watching' || fail "other did not start"
 $TMUX close-window -a -t main:keep || fail "close-window -a"
@@ -140,7 +148,9 @@ has_window main keep || fail "close-window -a closed the window kept"
 
 # reopen-window brings back a closed window with every pane it had, though
 # its panes went one at a time.
+# shellcheck disable=SC2046 # watch prints a command line, split into its words
 $TMUX neww -d -t main: -n pair $(watch pair-0) || fail "start pair"
+# shellcheck disable=SC2046 # watch prints a command line, split into its words
 $TMUX splitw -d -t main:pair $(watch pair-1 60) || fail "split pair"
 wait_for main:pair.0 '^watching' || fail "pair.0 did not start"
 wait_for main:pair.1 '^watching' || fail "pair.1 did not start"
@@ -154,8 +164,11 @@ $TMUX kill-window -t main:pair
 
 # close-session ends the session with its last window, opening no
 # keep-alive window; a window linked to another session only leaves it.
+# shellcheck disable=SC2046 # watch prints a command line, split into its words
 $TMUX new -d -s gone -n first $(watch first) || fail "start gone"
+# shellcheck disable=SC2046 # watch prints a command line, split into its words
 $TMUX neww -d -t gone: -n second $(watch second) || fail "second"
+# shellcheck disable=SC2046 # watch prints a command line, split into its words
 $TMUX neww -d -t main: -n shared $(watch shared) || fail "shared"
 $TMUX link-window -s main:shared -t gone: || fail "link shared"
 $TMUX set -t gone keep-alive-window spare
@@ -171,7 +184,9 @@ has_window main shared || fail "close-session closed a linked window"
 $TMUX kill-window -t main:shared
 
 # close-session -a closes every other session.
+# shellcheck disable=SC2046 # watch prints a command line, split into its words
 $TMUX new -d -s a1 $(watch a1) || fail "start a1"
+# shellcheck disable=SC2046 # watch prints a command line, split into its words
 $TMUX new -d -s a2 $(watch a2) || fail "start a2"
 wait_for a1: '^watching' || fail "a1 did not start"
 wait_for a2: '^watching' || fail "a2 did not start"
@@ -194,6 +209,7 @@ $TMUX list-keys -T root MouseDown3Pane | grep -q "Close.*close-pane" ||
 # An upgrade waits while a pane is closing (only conpty.dll's consoles can
 # be handed over at all).
 if [ -f "$(dirname "$TEST_TMUX")/conpty.dll" ]; then
+	# shellcheck disable=SC2046 # watch prints a command line, split into its words
 	$TMUX neww -d -t main: -n slow $(watch slow 60) || fail "start slow"
 	wait_for main:slow '^watching' || fail "slow did not start"
 	$TMUX close-window -t main:slow || fail "close slow"

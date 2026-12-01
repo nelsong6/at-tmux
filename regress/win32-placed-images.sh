@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # Placed images (TMUX-212): a program places an image by ID with the kitty
 # graphics protocol and tmux keeps it, whatever is written or cleared over it,
@@ -36,6 +37,7 @@ CMDS=$(cygpath -w "$OUT/commands.txt")
 fail() {
 	echo "FAIL: $*"
 	echo "--- the server log's end:"
+	# shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
 	tail -40 "$(ls -t tmux-server-*.log 2>/dev/null | head -1)" | cut -c1-200
 	echo "--- the pane:"
 	$TMUX capture-pane -p | cat -v
@@ -72,6 +74,7 @@ cell_known() {
 wait_until cell_known || fail "the client never learned its cell size"
 
 # The newest output log: upgrade-server starts another.
+# shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
 log() { ls -t tmux-out-*.log 2>/dev/null | head -1; }
 [ -n "$(log)" ] || fail "no output log"
 ESC=$(printf '\033')
@@ -150,6 +153,7 @@ at 9 5 || fail "the image didn't move up a row with its text"
 
 # a=q answers, and says why it can't take a PNG.
 run "query 31" "badquery 32"
+# shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
 srv=$(ls -t tmux-server-*.log | head -1)
 grep -q 'i=31;OK' "$srv" || fail "no OK answer to a=q"
 grep -q 'i=32;ENOTSUP' "$srv" || fail "no ENOTSUP answer to a=q for a PNG"
@@ -170,6 +174,7 @@ sent
 # itself. Each placeholder character draws the image cell its diacritics
 # name, and since the position is the text's, text over one takes only that
 # cell away, a resize keeps them and a scroll moves them with their rows.
+# shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
 srv=$(ls -t tmux-server-*.log | head -1)
 # drawn ROW COL: the server drew placeholders of image 5 at ROW COL (1-based)
 # since mark.
@@ -228,19 +233,22 @@ V=$($TMUX display -p '#{at_protocol_version}' | tr -d '\r')
 [ -n "$V" ] || fail "no at_protocol_version format"
 # hello VERSION: the APC string a terminal answers with, as hex for send-keys -H.
 hello() {
+	# shellcheck disable=SC1003,SC2059 # the string ends in a backslash on purpose; builds an octal escape for printf to decode
 	printf '\033_at;%s\033\\' "$(printf '\001%s%s' "$(printf "\\$(printf '%03o' ${#1})")" "$1" | base64 -w0)" |
 	    od -An -tx1 | tr -d '\n'
 }
 # The at-protocol messages sent, less backgrounds (kind 6, base64 B then one of
 # g-v, ATT-43), which a client that speaks it is told after its hello.
-at_msgs() { LC_ALL=C grep -a -o "${ESC}_at;.." sent.txt | grep -a -v "_at;B[g-v]" | wc -l; }
+at_msgs() { LC_ALL=C grep -a -o "${ESC}_at;.." sent.txt | grep -a -c -v "_at;B[g-v]"; }
 from
+# shellcheck disable=SC2046 # send-keys -H takes each hex byte as its own argument
 $OUTER send-keys -t 0 -H $(hello nope)
 told() { $OUTER capture-pane -p | tr -d '\r' | grep -q 'speaks at-protocol nope'; }
 wait_until told || fail "a hello of another version wasn't told so: $($OUTER capture-pane -p | tail -2)"
 held 2 "after a hello of another version"
 sent
 [ "$(at_msgs)" -eq 0 ] || fail "a terminal of another version was sent $(at_msgs) at-protocol messages"
+# shellcheck disable=SC2046 # send-keys -H takes each hex byte as its own argument
 $OUTER send-keys -t 0 -H $(hello "$V")
 speaks() { [ "$($TMUX display -p '#{client_flags}' 2>/dev/null)" != "" ] && [ "$(sent; at_msgs)" -ge 3 ]; }
 wait_until speaks || fail "a hello of this version got $(at_msgs) at-protocol messages, want the picture and two placements"
@@ -255,6 +263,7 @@ wait_until two_placements ||
 # are IDs 1 to 4, and every window showed the pictures of whichever was drawn
 # first). A second window's image 5 is sent as a picture of its own, and
 # closing that window drops only its picture.
+# shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
 srv=$(ls -t tmux-server-*.log | head -1)
 stores() { grep -o 'sent image 5 as [0-9]*' "$srv" | sort -u; }
 FIRST=$(stores)

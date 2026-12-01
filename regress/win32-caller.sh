@@ -16,6 +16,7 @@ $TMUX kill-server 2>/dev/null
 wait_gone
 
 FNULL="-fNUL"
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$TMUX kill-server 2>/dev/null" 0 1 15
 
 fail() {
@@ -28,6 +29,7 @@ opt() {
 	$TMUX show -wqv -t "$1" "$2" 2>/dev/null | tr -d '\r'
 }
 
+# shellcheck disable=SC2329 # called by name, through wait_until, a trap or another such helper
 opt_is() {
 	[ "$(opt "$1" "$2")" = "$3" ]
 }
@@ -51,6 +53,7 @@ wait_until opt_is p:front @plain yes ||
     fail "no target: the current window has no @plain"
 
 # Outside any pane there is no caller.
+# shellcheck disable=SC2086 # $TMUX is a tmux command with its flags, split on purpose
 out=$(env -u TMUX -u TMUX_PANE $TMUX set -w -t '{caller}' @x 1 2>&1) &&
     fail "{caller} from outside a pane succeeded"
 echo "$out" | grep -q 'caller' || fail "{caller}: wrong error: $out"

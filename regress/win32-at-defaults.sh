@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # The at system's settings are built in (TMUX-210): a server reads no
 # configuration file of its own, starts with them, returns to them on set -u,
@@ -21,6 +22,7 @@ HOMEDIR=$(mktemp -d)
 # (TMUX-265).
 mkdir -p "$HOMEDIR/AppData/Local"
 PROGRAMS="$TEST_TMUX -L$TEST_SOCKET-programs"
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$TMUX kill-server 2>/dev/null; $OUTER kill-server 2>/dev/null; $PROGRAMS kill-server 2>/dev/null; rm -rf $HOMEDIR" 0 1 15
 
 fail() {
@@ -39,6 +41,7 @@ USERPROFILE=$(cygpath -w "$HOMEDIR") \
     $TMUX new -d -s defaults </dev/null || fail "start"
 [ -z "$($TMUX display -p '#{config_files}' | tr -d '\r')" ] ||
     fail "a configuration file was loaded"
+# shellcheck disable=SC2088 # names the file in a message: nothing to expand
 [ -z "$(value @from-file)" ] || fail "~/.tmux.conf was read"
 echo 'PASS: no configuration file is read'
 
@@ -118,6 +121,7 @@ shown() { $TMUX capture-pane -p -t drag | grep -q 'SELECT THIS LINE'; }
 # drag: presses on the line's first column, drags to the sixth and releases.
 drag() {
 	sleep 0.4 # tmux's click timer, so this is no double click
+	# shellcheck disable=SC2046 # send-keys -H takes each hex byte as its own argument
 	$OUTER send-keys -H $(printf '\033[<0;1;%dM\033[<32;6;%dM\033[<0;6;%dm' "$row" "$row" "$row" | od -An -tx1)
 }
 $TMUX new -d -s drag -x 81 -y 24 "$(program 1000)" </dev/null || fail "start drag"
@@ -170,6 +174,7 @@ wait_until split || fail "the split is $(panes)"
 # ctrl_click: presses and releases button 1 with Ctrl (16) at a column.
 ctrl_click() {
 	sleep 0.4 # tmux's click timer, so this is no double click
+	# shellcheck disable=SC2046 # send-keys -H takes each hex byte as its own argument
 	$OUTER send-keys -H $(printf '\033[<16;%d;%dM\033[<16;%d;%dm' "$1" "$row" "$1" "$row" | od -An -tx1)
 }
 ctrl_click 5
@@ -222,8 +227,10 @@ EOF
 $TMUX respawn-pane -k -t drag \
     "$(cygpath -d /usr/bin/bash) $(cygpath -m "$HOMEDIR/copy.sh")"
 copied_to() { "$@" show-buffer 2>/dev/null | tr -d '\r' | grep -q "^$COPY\$"; }
+# shellcheck disable=SC2086 # $OUTER is a tmux command with its flags, split on purpose
 wait_until copied_to $OUTER ||
     fail "the copy never reached the terminal: buffer '$($OUTER show-buffer 2>/dev/null)'"
+# shellcheck disable=SC2086 # $TMUX is a tmux command with its flags, split on purpose
 copied_to $TMUX || fail "the server kept no paste buffer of the copy"
 echo "PASS: a program's copy reaches the terminal's clipboard through both servers"
 
@@ -234,7 +241,7 @@ cat >"$HOMEDIR/at-home/programs.conf" <<EOF
 set -s command-alias[112] 'system-session=display-message from-programs-conf'
 set -g @at-programs-start "run-shell -b 'echo started >$(cygpath -m "$HOMEDIR")/started'"
 EOF
-TMUX_PROGRAMS_CONF= LOCALAPPDATA=$(cygpath -w "$HOMEDIR") $PROGRAMS new -d -s programs </dev/null ||
+TMUX_PROGRAMS_CONF='' LOCALAPPDATA=$(cygpath -w "$HOMEDIR") $PROGRAMS new -d -s programs </dev/null ||
     fail "start with programs.conf"
 $PROGRAMS show -s command-alias | grep -q 'system-session=display-message from-programs-conf' ||
     fail "programs.conf's system-session is missing"

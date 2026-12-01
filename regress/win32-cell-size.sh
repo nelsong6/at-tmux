@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # A window takes the cell size of the terminal its client attached from, which
 # a program in it reads with CSI 16 t to size its images (AHT-129: a preview of
@@ -20,11 +21,13 @@ $TMUX kill-server 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$TMUX kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
 
 PS="$(cygpath -u "$POWERSHELL_EXE")"
 
 cell() {
+	# shellcheck disable=SC2086 # $1 is a tmux command with its flags (display -p), split on purpose
 	$TMUX $1 -F "#{$2_cell_width}x#{$2_cell_height}" 2>/dev/null | tr -d '\r'
 }
 client_cell_is() {

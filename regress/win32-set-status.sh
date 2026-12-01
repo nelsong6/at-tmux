@@ -16,6 +16,7 @@ TMUX="$TEST_TMUX -L$TEST_SOCKET"
 $TMUX kill-server 2>/dev/null
 wait_gone
 
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$TMUX kill-server 2>/dev/null" 0 1 15
 
 fail() {
@@ -40,11 +41,11 @@ state a:a2 ''
 state b:b1 ''
 $TMUX set-window-status -t a:a1 waiting || fail "set-window-status waiting"
 state a:a1 waiting
-$TMUX set-window-status -t a:a1 done || fail "set-window-status done"
+$TMUX set-window-status -t a:a1 'done' || fail "set-window-status done"
 state a:a1 ''
 $TMUX show -w -t a:a1 | tr -d '\r' | grep -q '^@claude ' &&
     fail "done left @claude set"
-$TMUX set-window-status -t a:a1 done || fail "done on an unset window"
+$TMUX set-window-status -t a:a1 'done' || fail "done on an unset window"
 
 # An unknown state is refused and changes nothing.
 $TMUX set-window-status -t a:a1 working || fail "set working again"
@@ -58,7 +59,7 @@ state a:a2 waiting
 state b:b1 ''
 $TMUX set-session-status -t a idle 2>/dev/null && fail "idle accepted"
 state a:a2 waiting
-$TMUX set-session-status -t a done || fail "set-session-status done"
+$TMUX set-session-status -t a 'done' || fail "set-session-status done"
 state a:a1 ''
 state a:a2 ''
 
@@ -69,7 +70,7 @@ $TMUX set -g @claude-style \
 $TMUX set-window-status -t b:b1 working || fail "set b1 working"
 $TMUX display -p -t b:b1 '#{E:window-status-format}' | tr -d '\r' |
     grep -q '#\[fg=#39BAE6\]' || fail "working not drawn blue"
-$TMUX set-window-status -t b:b1 done || fail "set b1 done"
+$TMUX set-window-status -t b:b1 'done' || fail "set b1 done"
 $TMUX display -p -t b:b1 '#{E:window-status-format}' | tr -d '\r' |
     grep -q 'fg=#39BAE6' && fail "done still drawn blue"
 

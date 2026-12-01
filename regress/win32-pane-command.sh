@@ -17,7 +17,8 @@ $TMUX kill-server 2>/dev/null
 wait_gone
 
 CFG=$(mktemp)
-printf "set -g default-shell '%s'\n" "$COMSPEC" >$CFG
+printf "set -g default-shell '%s'\n" "$COMSPEC" >"$CFG"
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$TMUX kill-server 2>/dev/null; rm -f $CFG" 0 1 15
 
 fail() {
@@ -33,6 +34,7 @@ name() {
 
 # named TARGET NAME: TARGET's program is NAME now (wait_until runs it again
 # each try; an argument it is given is read once).
+# shellcheck disable=SC2329 # called by name, through wait_until, a trap or another such helper
 named() {
 	test "$($TMUX display -p -t "$1" '#{pane_current_command}')" = "$2"
 }
@@ -40,7 +42,7 @@ named() {
 SYS=$(cygpath -w "$SYSTEMROOT")
 PING="$SYS\System32\PING.EXE"
 
-$TMUX -f"$(cygpath -m $CFG)" new -d -s main -n one || fail "start server"
+$TMUX -f"$(cygpath -m "$CFG")" new -d -s main -n one || fail "start server"
 
 # The first answer is the shell's, named on the server's thread.
 wait_until named main:one cmd || fail "shell not named: $(name)"

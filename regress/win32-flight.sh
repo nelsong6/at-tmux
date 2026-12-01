@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # A server's flight record: a clean end leaves none, a forced kill leaves a
 # report the next server writes and tells the first client about, a client that

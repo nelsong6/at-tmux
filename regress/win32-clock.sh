@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # Clock mode draws in every clock-mode-style and the server keeps running. The
 # 12-hour styles pad the hour with a space and take AM or PM from the 24-hour
@@ -21,6 +22,7 @@ $OUTER kill-server 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
 
 CFG="$OUT/clock.conf"

@@ -103,8 +103,8 @@ to read: fzt-automate keeps `@at-menu-done` set to its client's name while its p
 shows a green result and clears it with anything else, and Win closes the menu only
 when the mark names the client it acts for (ATT-45). A menu that is running a pick,
 shows a failure, or has no result yet stays open. Win with any other key stays Windows'. There is no
-Win+` binding: the tap is its own key, so nothing has to be registered for it, and no
-program holding Win+` at logon can take it.
+`` Win+` `` binding: the tap is its own key, so nothing has to be registered for it, and no
+program holding `` Win+` `` at logon can take it.
 
 Ctrl+Win tapped, with Ctrl held at any point while Win is down and no other key, is the
 global key `C-Win`: wherever the focus is, `start-program at-terminal.exe` brings

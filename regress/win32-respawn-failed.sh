@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # A pane whose respawn can't start its program reads as one whose program
 # printed why and exited 1 (TMUX-62): it shows the reason and remain-on-exit's
@@ -23,7 +24,8 @@ CMDEXE=$(cygpath -w "$SYSTEMROOT/System32/cmd.exe")
 MISSING=no-such-program-tmux62
 WHY="^can't start $MISSING: The system cannot find the file specified$"
 CFG=$(mktemp)
-printf "set -g default-shell '%s'\n" "$COMSPEC" >$CFG
+printf "set -g default-shell '%s'\n" "$COMSPEC" >"$CFG"
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$TMUX kill-server 2>/dev/null; rm -f $CFG" 0 1 15
 
 fail() {
@@ -70,7 +72,7 @@ died_ran() {
 	[ "$($TMUX show -gv @died 2>/dev/null | tr -d '\r')" = yes ]
 }
 
-$TMUX -f$CFG new -d -s w -x 80 -y 24 </dev/null || fail "new-session"
+$TMUX -f"$CFG" new -d -s w -x 80 -y 24 </dev/null || fail "new-session"
 $TMUX set -g remain-on-exit on
 $TMUX set-hook -g pane-died 'set -g @died yes'
 

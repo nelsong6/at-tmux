@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # restore-set runs a window at a time with the server free between windows: the
 # client that asked waits for the end, other clients are answered with the true
@@ -19,15 +20,16 @@ wait_gone
 DIR=$(mktemp -d)
 WDIR=$(cygpath -m "$DIR")
 CFG=$(mktemp)
-printf "set -g default-shell '%s'\n" "$COMSPEC" >$CFG
+printf "set -g default-shell '%s'\n" "$COMSPEC" >"$CFG"
 # end_jobs: ends the clients this script left running in the background, each
 # with what it started (a pseudo-console client's harness takes its tmux).
 end_jobs() {
 	for job in $(jobs -p); do
-		[ -f /proc/$job/winpid ] || continue
-		"$(cygpath -u "$SYSTEMROOT")/System32/taskkill.exe" //F //T 		    //PID "$(cat /proc/$job/winpid)" >/dev/null 2>&1
+		[ -f /proc/"$job"/winpid ] || continue
+		"$(cygpath -u "$SYSTEMROOT")/System32/taskkill.exe" //F //T 		    //PID "$(cat /proc/"$job"/winpid)" >/dev/null 2>&1
 	done
 }
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "end_jobs; $TMUX kill-server 2>/dev/null; rm -rf $DIR $CFG" 0 1 15
 
 fail() {
@@ -46,15 +48,12 @@ SYS=$(cygpath -w "$SYSTEMROOT")
 RESUME="$SYS\System32\cmd.exe /c \"$SYS\System32\PING.EXE -n 300 127.0.0.1 >nul & rem {id}\""
 
 start_server() {
-	$TMUX -f"$(cygpath -m $CFG)" new -d -s main -n one || fail "start server"
+	$TMUX -f"$(cygpath -m "$CFG")" new -d -s main -n one || fail "start server"
 	$TMUX set -g @session-set-dir "$WDIR" || fail "set dir"
 	$TMUX set -g @session-set-resume "$RESUME" || fail "set resume"
 	$TMUX set -g @session-set-resume-codex "$RESUME" || fail "set codex resume"
 	SOCKET=$(basename "$($TMUX display -p '#{socket_path}' | tr -d '\r')")
 	SNAP="$DIR/live/$SOCKET.set"
-}
-option_is() {
-	[ "$($TMUX show -pv -t "$1" "$2" 2>/dev/null | tr -d '\r')" = "$3" ]
 }
 status_has() {
 	$TMUX display -p '#{server_restore}' 2>/dev/null | tr -d '\r' |
@@ -132,7 +131,6 @@ wait_until renamed || fail "the window wasn't named automatically"
 wait_until snap_has "id3" || fail "the snapshot has no IDs"
 wait_until snap_has "cid" || fail "the snapshot has no Codex ID"
 cp "$SNAP" "$DIR/saved"
-WIN1=$($TMUX display -p -t main:2 '#{window_name}' | tr -d '\r')
 
 # 1. With no restore running or run, it says so.
 [ "$($TMUX restore-set | tr -d '\r')" = "no restore running" ] ||

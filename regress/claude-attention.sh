@@ -16,6 +16,7 @@ $TMUX kill-server 2>/dev/null
 $TMUX_OUTER kill-server 2>/dev/null
 wait_gone
 
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$TMUX kill-server 2>/dev/null; $TMUX_OUTER kill-server 2>/dev/null" 0 1 15
 
 fail() {
@@ -32,6 +33,7 @@ $TMUX neww -d -t a: -n a2 || fail "new a2"
 $TMUX neww -d -t a: -n a3 || fail "new a3"
 $TMUX new -d -s b -n b1 || fail "new b"
 DIR=$(mktemp -d)
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$TMUX kill-server 2>/dev/null; $TMUX_OUTER kill-server 2>/dev/null; rm -rf $DIR" 0 1 15
 mkdir "$DIR/bin"
 : >"$DIR/s.wav"
@@ -65,6 +67,7 @@ $TMUX selectw -t a:a2
 $TMUX selectw -t a:a1
 $TMUX_OUTER -f/dev/null new -d -x100 -y30 "$TMUX attach -t a" </dev/null ||
 	fail "outer server"
+# shellcheck disable=SC2329 # called by name, through wait_until, a trap or another such helper
 attached() {
 	[ -n "$($TMUX list-clients 2>/dev/null)" ]
 }

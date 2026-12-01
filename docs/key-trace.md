@@ -4,7 +4,7 @@ When typing stops reaching a program while its output keeps coming, the question
 which step dropped the keys. The server follows each key by time only; it never keeps
 which key it was. `tmux key-trace` prints the last 128:
 
-```
+```text
 2.1s ago: seen +0ms, read +14ms, went to pane %79
 1.4s ago: seen +0ms, read +9ms, went to a menu or popup
 0.3s ago: seen +0ms, never read

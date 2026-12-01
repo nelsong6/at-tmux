@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # No terminal reply is typed into the pane, whole or in pieces, late or after
 # an upgrade-server handover (TMUX-258). Over SSH to a Windows PC, the
@@ -104,6 +105,7 @@ if wait_until dark; then
 else
 	fail "the client's theme is '$($TMUX list-clients -F '#{client_theme}' | tr -d '\r')'"
 fi
+# shellcheck disable=SC2012 # tmux names its logs without odd characters
 LOG=$(ls tmux-out-*.log 2>/dev/null | head -1)
 # at TEXT: the byte offset of the first ESC TEXT the server sent the client.
 at() {
@@ -180,16 +182,16 @@ typed_only() {
 # yet, so the answers go twice: if the first of them is taken as the answer,
 # the second is late. They name no features, so taking one changes nothing the
 # client shows.
-LATE="$E[4;990;1990t$E""P>|late-terminal 9.9$E\\$E[?1;2c$E[>1;99;0c"
+LATE="${E}[4;990;1990t$E""P>|late-terminal 9.9$E\\${E}[?1;2c${E}[>1;99;0c"
 send "$LATE$LATE"
 typed_only "whole second answers"
 
 # The same answers in two pieces each, split where only a reply starts so.
 # On the laptop the pieces came 15 to 83 ms apart, against escape-time's 10.
-pieces "$REST" "$E[4;990;" "1990t"
+pieces "$REST" "${E}[4;990;" "1990t"
 pieces "$REST" "$E""P>|late-ter" "minal 9.9$E\\"
-pieces "$REST" "$E[?1;" "2c"
-pieces "$REST" "$E[>1;9" "9;0c"
+pieces "$REST" "${E}[?1;" "2c"
+pieces "$REST" "${E}[>1;9" "9;0c"
 typed_only "second answers in pieces"
 
 if [ "$(cell)" = "$CELL" ]; then
@@ -219,21 +221,21 @@ attached || { fail "the client was lost in the handover"; exit $FAIL; }
 WAIT_TIMEOUT=20 wait_until answered || fail "the terminal never answered the new server"
 # What the laptop's client read after a handover: a copy of the pixel size
 # reply, then a copy of XTVERSION's with all but its last byte and ST gone.
-send "$E[4;1536;2560t""2$E\\"
+send "${E}[4;1536;2560t""2$E\\"
 typed_only "the handover and the end of a reply whose start was lost"
 # The end of a copy of the pixel size reply, "0t" of "\033[4;1536;2560t".
-send "$E[4;990;1990t""0t"
+send "${E}[4;990;1990t""0t"
 typed_only "the end of a pixel size reply whose start was lost"
 
 # Split after their second byte, where a key could start so too.
-pieces "$REST" "$E[4;990;1990t$E[4" ";990;1990t"
-pieces "$REST" "$E[4;990;1990t$E""P" ">|late-terminal 9.9$E\\"
+pieces "$REST" "${E}[4;990;1990t${E}[4" ";990;1990t"
+pieces "$REST" "${E}[4;990;1990t$E""P" ">|late-terminal 9.9$E\\"
 typed_only "answers in pieces split after their second byte"
 
 # A reply's ESC alone, as on the laptop. It waits TTY_KEYS_ESCAPE_WAIT, 100 ms,
 # for its rest, so the Escape key stays quick; if the rest comes later, the
 # Escape goes on, but never the rest.
-pieces 'waiting for what may follow Escape' "$E[4;990;1990t$E" "P>|late-terminal 9.9$E\\"
+pieces 'waiting for what may follow Escape' "${E}[4;990;1990t$E" "P>|late-terminal 9.9$E\\"
 typed_only "an answer split after its first byte" escape
 
 exit $FAIL

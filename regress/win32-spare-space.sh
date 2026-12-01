@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # Spare space (ATT-37, docs/at-protocol.md): a fullscreen at-terminal's rows are
 # whole pixels, so less than a row is left over, which a program can ask to go
@@ -34,6 +35,7 @@ CMDS=$(cygpath -w "$OUT/commands.txt")
 fail() {
 	echo "FAIL: $*"
 	echo "--- the server log's end:"
+	# shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
 	tail -40 "$(ls -t tmux-server-*.log 2>/dev/null | head -1)" | cut -c1-200
 	echo "--- the pane:"
 	$TMUX capture-pane -p | cat -v
@@ -61,6 +63,7 @@ attached() { [ -n "$($TMUX list-clients 2>/dev/null)" ]; }
 wait_until attached || fail "client never attached"
 
 # The newest output log: upgrade-server starts another.
+# shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
 log() { ls -t tmux-out-*.log 2>/dev/null | head -1; }
 [ -n "$(log)" ] || fail "no output log"
 ESC=$(printf '\033')
@@ -84,10 +87,11 @@ sent() { tail -c +"$((BEFORE + 1))" "$LOG" >sent.txt; }
 
 # spare ROW|none: the spare-space message the terminal is sent, kind 5 and the
 # row as four bytes, little-endian.
+# shellcheck disable=SC2059 # builds an octal escape for printf to decode
 octal() { printf "\\$(printf '%03o' $(($1 & 255)))"; }
 spare() {
 	if [ "$1" = none ]; then _r=4294967295; else _r=$1; fi
-	printf '%s_at;%s' "$ESC" "$({ printf '\005'; octal $_r; octal $((_r >> 8)); octal $((_r >> 16)); octal $((_r >> 24)); } | base64 -w0)"
+	printf '%s_at;%s' "$ESC" "$({ printf '\005'; octal "$_r"; octal $((_r >> 8)); octal $((_r >> 16)); octal $((_r >> 24)); } | base64 -w0)"
 }
 # Every spare-space message sent since from, and the last: no images here, and
 # kind 5's base64 starts B then one of Q-f, where a background's (kind 6,
@@ -121,10 +125,12 @@ esac
 V=$($TMUX display -p '#{at_protocol_version}' | tr -d '\r')
 [ -n "$V" ] || fail "no at_protocol_version format"
 hello() {
+	# shellcheck disable=SC1003,SC2059 # the string ends in a backslash on purpose; builds an octal escape for printf to decode
 	printf '\033_at;%s\033\\' "$(printf '\001%s%s' "$(printf "\\$(printf '%03o' ${#1})")" "$1" | base64 -w0)" |
 	    od -An -tx1 | tr -d '\n'
 }
 from
+# shellcheck disable=SC2046 # send-keys -H takes each hex byte as its own argument
 $OUTER send-keys -t 0 -H $(hello "$V")
 expect 5 "a terminal that speaks at-protocol, the pane alone"
 
@@ -186,6 +192,7 @@ upgraded() {
 }
 wait_until upgraded || fail "the server was never upgraded: $($TMUX display -p '#{server_upgrade}')"
 from
+# shellcheck disable=SC2046 # send-keys -H takes each hex byte as its own argument
 $OUTER send-keys -t 0 -H $(hello "$V")
 expect 7 "after upgrade-server"
 

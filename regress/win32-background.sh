@@ -23,12 +23,14 @@ $TMUX kill-window || fail "kill-window"
 
 # Said hello with no effects: it is told none, and nothing is dealt.
 from
+# shellcheck disable=SC2046 # send-keys -H takes each hex byte as its own argument
 $OUTER send-keys -t 0 -H $(hello "$V")
 expect - "hello, before the effects"
 [ -z "$(current)" ] || fail "a window was dealt $(current) before the terminal's list"
 
 # The effects: the window shown is dealt one of them, and the client told.
 from
+# shellcheck disable=SC2046 # send-keys -H takes each hex byte as its own argument
 $OUTER send-keys -t 0 -H $(effects aurora rain snow)
 wait_until current_dealt || fail "the window shown was dealt nothing"
 case "$(current)" in
@@ -45,7 +47,7 @@ for _i in 2 3; do
 	wait_until current_dealt || fail "window $_i was dealt nothing"
 	told_current "window $_i"
 done
-[ "$(uses | wc -l)" = 3 ] && balanced ||
+{ [ "$(uses | wc -l)" = 3 ] && balanced; } ||
     fail "three windows don't have three effects: $(uses | tr '\n' ' ')"
 
 # A window made without being shown (new-window -d) isn't dealt until shown.
@@ -97,7 +99,9 @@ expect "$FIRST" "the effect set back"
 
 # A new list replaces the last, and a new hello keeps it: a window made after
 # the second hello is dealt from the second list.
+# shellcheck disable=SC2046 # send-keys -H takes each hex byte as its own argument
 $OUTER send-keys -t 0 -H $(effects dunes)
+# shellcheck disable=SC2046 # send-keys -H takes each hex byte as its own argument
 $OUTER send-keys -t 0 -H $(hello "$V")
 told_current "a hello after a new list"
 $TMUX new-window || fail "new-window after a new list"

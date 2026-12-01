@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # A sixel image a pane prints reaches the attached client's terminal as a sixel
 # image, not as tmux's "SIXEL IMAGE" text placeholder, and still does after the
@@ -63,6 +64,7 @@ cell_known() {
 }
 wait_until cell_known || { echo "the client never learned its cell size"; exit 1; }
 
+# shellcheck disable=SC2012 # tmux names its logs without odd characters
 LOG=$(ls tmux-out-*.log 2>/dev/null | head -1)
 [ -n "$LOG" ] || { echo 'no output log'; exit 1; }
 

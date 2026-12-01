@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # The session set's offer and restore: a server that finds the snapshot an
 # earlier server of its name left offers it in a menu on the first client to
@@ -18,6 +19,7 @@ $TMUX kill-server 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$TMUX kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
 T=$(printf '\t')
 
@@ -153,6 +155,7 @@ stop
 # 3. Escape archives the set and keeps the fresh session.
 $TMUX -f "$CONF" new -d -s primary || fail "start third server"
 attach
+# shellcheck disable=SC2016 # expanded when eval runs
 press_until Escape eval '! test -f "$PREVIOUS"' || fail "Escape did not archive"
 sessions_are primary || fail "Escape changed the sessions"
 test -f "$OUT/archive/$(basename "${SNAP%.set}")-$second.set" ||
@@ -192,6 +195,7 @@ set -g @session-set-signin 4102444800
 EOF
 BASE=$(basename "${SNAP%.set}")
 attach
+# shellcheck disable=SC2016 # expanded when eval runs
 press_until Escape eval '! test -f "$PREVIOUS"' || fail "fifth's offer not closed"
 $TMUX switch-client -c "$CLIENT" -t alpha
 wait_until snap_has "$SNAP" "^attached${T}alpha$" || fail "alpha not saved"
@@ -224,6 +228,7 @@ $TMUX -f "$(cygpath -m "$OUT/reboot.conf")" new -d -s primary || fail "start eig
 attach
 wait_until messages_have "offered as the previous set" || fail "set not offered"
 sessions_are primary || fail "restore ran again unasked"
+# shellcheck disable=SC2016 # expanded when eval runs
 press_until Escape eval '! test -f "$PREVIOUS"' || fail "offer not closed"
 
 # 8. A program that can't start doesn't cost a restore after a reboot: the set

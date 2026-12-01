@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
 # Terminal options set after a client attached reach that client (TMUX-157:
 # at-terminal attached before the NAS config could load, and Ctrl+Tab stayed

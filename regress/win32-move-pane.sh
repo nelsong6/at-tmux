@@ -21,6 +21,7 @@ $SRC kill-server 2>/dev/null
 $DST kill-server 2>/dev/null
 
 OUT=$(mktemp -d)
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "rm -rf $OUT; $SRC kill-server 2>/dev/null; $DST kill-server 2>/dev/null" 0 1 15
 FAIL=0
 

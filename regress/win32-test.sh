@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Each invocation owns its sockets, including clients started inside panes.
 # The scripts send cmd.exe commands and expect its prompt.
 SHELL=$COMSPEC
@@ -7,6 +8,7 @@ export SHELL
 # win32-noprofile.c's powershell.exe, which starts it with -NoProfile: the
 # profile of the account running the tests printed errors into the panes the
 # tests read (PIPT-21). A test names it in the form it needs with cygpath.
+# shellcheck disable=SC2034 # read by the tests that source this file
 POWERSHELL_EXE=${TEST_POWERSHELL:-$(cygpath -m "$SYSTEMROOT")/System32/WindowsPowerShell/v1.0/powershell.exe}
 
 if [ -z "$TEST_SOCKET" ]; then

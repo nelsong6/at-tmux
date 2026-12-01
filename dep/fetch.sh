@@ -37,6 +37,7 @@ rm -rf "$dir"
 # No sign-in fails at once rather than waiting on a prompt configure can't show.
 GIT_TERMINAL_PROMPT=0
 export GIT_TERMINAL_PROMPT
+# shellcheck disable=SC2154 # url is set by the eval above
 if ! git init -q "$dir" ||
     ! git -C "$dir" fetch -q --depth 1 "$url" "$ref" ||
     ! git -C "$dir" -c advice.detachedHead=false checkout -q FETCH_HEAD; then

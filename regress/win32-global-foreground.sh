@@ -18,6 +18,7 @@ $TMUX kill-server 2>/dev/null
 wait_gone
 
 OUT=$(mktemp)
+# shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "rm -f $OUT; $TMUX kill-server 2>/dev/null" 0 1 15
 FAIL=0
 
@@ -35,30 +36,31 @@ $TMUX bind -T global 'W-`' set -gF @fg '#{global_key_terminal_foreground}' ||
 
 if ci_desktop; then
 	PS="$(cygpath -u "$POWERSHELL_EXE")"
-	: >$OUT.raw
+	: >"$OUT".raw
 	"$PS" -NoProfile -ExecutionPolicy Bypass \
 	    -File "$(cygpath -w "$(dirname "$0")/win32-foreground.ps1")" \
-	    -Tmux "$(cygpath -w "$TEST_TMUX")" -Socket $SOCKET -Session fg \
-	    -Log "$(cygpath -w $OUT.raw)" >$OUT.err 2>&1 </dev/null &
+	    -Tmux "$(cygpath -w "$TEST_TMUX")" -Socket "$SOCKET" -Session fg \
+	    -Log "$(cygpath -w "$OUT".raw)" >"$OUT".err 2>&1 </dev/null &
 	P=$!
+	# shellcheck disable=SC2016 # expanded when eval runs
 	WAIT_TIMEOUT=90 wait_until eval '! kill -0 $P 2>/dev/null' ||
 	    { kill $P 2>/dev/null; fail "press script still running after 90s"; }
-	tr -d '\r' <$OUT.raw >$OUT
-	tr -d '\r' <$OUT.err
-	rm -f $OUT.raw $OUT.err
-	cat $OUT
-	grep -qx 'first=[01]' $OUT || fail "first press: $(cat $OUT)"
-	if grep -qx 'fg=yes' $OUT; then
-		grep -qx 'first=1' $OUT ||
-		    fail "terminal in the foreground gave $(grep first= $OUT)"
+	tr -d '\r' <"$OUT".raw >"$OUT"
+	tr -d '\r' <"$OUT".err
+	rm -f "$OUT".raw "$OUT".err
+	cat "$OUT"
+	grep -qx 'first=[01]' "$OUT" || fail "first press: $(cat "$OUT")"
+	if grep -qx 'fg=yes' "$OUT"; then
+		grep -qx 'first=1' "$OUT" ||
+		    fail "terminal in the foreground gave $(grep first= "$OUT")"
 	else
 		echo "NOTE: the test window couldn't take the foreground"
 	fi
-	if grep -q '^owner=\([0-9]*\) self=\1$' $OUT; then
+	if grep -q '^owner=\([0-9]*\) self=\1$' "$OUT"; then
 		echo "NOTE: the test window kept the foreground when hidden"
 	else
-		grep -qx 'second=0' $OUT ||
-		    fail "another window in the foreground gave $(grep second= $OUT)"
+		grep -qx 'second=0' "$OUT" ||
+		    fail "another window in the foreground gave $(grep second= "$OUT")"
 	fi
 	[ $FAIL -eq 0 ] && echo "PASS: global_key_terminal_foreground"
 else

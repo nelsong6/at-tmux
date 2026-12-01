@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Waits for the win32 regression scripts, sourced after $TMUX is set. Each
 # polls until its condition holds and fails after WAIT_TIMEOUT seconds, where
 # a fixed sleep was slow when tmux was quick and failed when it was slow.
