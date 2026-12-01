@@ -2683,6 +2683,12 @@ struct job	*job_run(const char *, int, char **, struct environ *,
 		     struct session *, const char *, job_update_cb,
 		     job_complete_cb, job_free_cb, void *, int, int, int, int,
 		     int);
+struct job	*job_run_resident(const char *, int, char **, job_update_cb,
+		     job_complete_cb, void *, u_int, u_int, const void *, size_t,
+		     struct evbuffer *);
+void		 job_resident_output(struct job *, const void *, size_t);
+void		 job_resident_exited(struct job *, int);
+int		 job_is_resident(struct job *);
 void		 job_free(struct job *);
 int		 job_transfer(struct job *, pid_t *, char *, size_t);
 void		 job_resize(struct job *, u_int, u_int);
@@ -4006,12 +4012,25 @@ int		 popup_display(int, enum box_lines, struct cmdq_item *, u_int,
                     char **, const char *, const char *, struct client *,
                     struct session *, const char *, const char *,
                     popup_close_cb, void *, int, int);
+int		 popup_display_resident(int, enum box_lines, struct cmdq_item *,
+		    u_int, u_int, u_int, u_int, int, char **, struct client *,
+		    struct session *, popup_close_cb, void *, const void *, size_t,
+		    struct evbuffer *);
 int		 popup_editor(struct client *, const char *, size_t,
 		    popup_finish_edit_cb, void *);
 int		 popup_present(struct client *);
 struct cmdq_item *popup_take_item(struct client *);
 int		 popup_modify(struct client *, const char *, const char *,
 		    const char *, enum box_lines, int);
+
+/* resident.c */
+struct resident_menu;
+int		 resident_prepare(const char *);
+struct resident_menu *resident_open(const char *, int, char **, u_int, u_int,
+		    const void *, size_t, struct evbuffer *, struct job *);
+void		 resident_input(struct resident_menu *, const void *, size_t);
+void		 resident_resize(struct resident_menu *, u_int, u_int);
+void		 resident_close(struct resident_menu *);
 
 /* style.c */
 int		 style_parse(struct style *,const struct grid_cell *,

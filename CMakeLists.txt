@@ -167,6 +167,7 @@ set(TMUX_SOURCES
     options-table.c
     paste.c
     popup.c
+    resident.c
     proc.c
     regsub.c
     resize.c
@@ -512,7 +513,7 @@ endforeach()
 foreach(script win32-pane-clear win32-popup-output)
     tmux_test(${script} ${script}.sh build TIMEOUT 300)
 endforeach()
-foreach(script win32-linesize win32-palette)
+foreach(script win32-linesize win32-palette win32-palette-resident)
     tmux_test(${script} ${script}.sh build)
 endforeach()
 foreach(script win32-process-watch win32-environment win32-child-path)

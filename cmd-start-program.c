@@ -26,7 +26,9 @@
 
 /*
  * Start a program from the server with no shell and no pane, without waiting
- * for it.
+ * for it. With -S, start it as one that stays running and draws menus for the
+ * server (resident.c), unless it is running already, so the first menu that
+ * asks for it doesn't wait for it to start.
  */
 
 static enum cmd_retval	cmd_start_program_exec(struct cmd *, struct cmdq_item *);
@@ -35,8 +37,8 @@ const struct cmd_entry cmd_start_program_entry = {
 	.name = "start-program",
 	.alias = NULL,
 
-	.args = { "K:", 1, -1, NULL },
-	.usage = "[-K key] program [argument ...]",
+	.args = { "K:S", 1, -1, NULL },
+	.usage = "[-S] [-K key] program [argument ...]",
 
 	.flags = CMD_AFTERHOOK,
 	.exec = cmd_start_program_exec
@@ -112,6 +114,14 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 			cmdq_error(item, "unknown key: %s", keyname);
 			return (CMD_RETURN_ERROR);
 		}
+	}
+
+	if (args_has(args, 'S')) {
+		if (resident_prepare(args_string(args, 0)) != 0) {
+			cmdq_error(item, "can't start %s", args_string(args, 0));
+			return (CMD_RETURN_ERROR);
+		}
+		return (CMD_RETURN_NORMAL);
 	}
 
 	args_to_vector(args, &argc, &argv);

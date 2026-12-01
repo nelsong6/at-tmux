@@ -43,6 +43,9 @@
 static void	job_read_callback(struct bufferevent *, void *);
 static void	job_write_callback(struct bufferevent *, void *);
 static void	job_error_callback(struct bufferevent *, short, void *);
+static void	job_resident_written(struct evbuffer *,
+		    const struct evbuffer_cb_info *, void *);
+static void	job_resident_flush(int, short, void *);
 
 /* A single job. */
 struct job {
@@ -65,6 +68,8 @@ struct job {
 #ifdef _WIN32
 	struct win32_pty	*pty;
 #endif
+	struct resident_menu	*menu;	/* a menu in a resident (resident.c) */
+	struct event		 flush;	/* its input, sent at the end of a turn */
 
 	job_update_cb		 updatecb;
 	job_complete_cb		 completecb;
@@ -363,6 +368,113 @@ fail:
 	return (NULL);
 }
 
+/*
+ * Start a menu in program's resident (resident.c) as a popup's job: the popup
+ * writes to its event and reads what the menu draws from it as it would a
+ * program's, but no program starts. in is the menu's standard input, and what
+ * it writes to its standard output is added to out.
+ */
+struct job *
+job_run_resident(const char *program, int argc, char **argv,
+    job_update_cb updatecb, job_complete_cb completecb, void *data, u_int sx,
+    u_int sy, const void *in, size_t inlen, struct evbuffer *out)
+{
+	struct job	*job;
+
+	job = xcalloc(1, sizeof *job);
+	job->state = JOB_RUNNING;
+	job->flags = JOB_NOWAIT;
+	job->cmd = cmd_stringify_argv(argc, argv);
+	job->pid = -1;
+	job->fd = -1;
+	job->updatecb = updatecb;
+	job->completecb = completecb;
+	job->data = data;
+
+	/*
+	 * An event with no descriptor, reading and writing nothing itself: what
+	 * the popup writes to it is sent to the menu once the popup is done with
+	 * this turn of the loop, so a key written in pieces (Meta's Escape, then
+	 * the key) goes as one, and what the menu draws is put in its input.
+	 */
+	job->event = bufferevent_new(-1, NULL, NULL, NULL, job);
+	if (job->event == NULL)
+		fatalx("out of memory");
+	bufferevent_disable(job->event, EV_READ|EV_WRITE);
+	/*
+	 * A socket's event holds the end of its input and the start of its
+	 * output for the socket, adding and draining nothing there itself; with
+	 * no socket, this job adds and drains there instead.
+	 */
+	evbuffer_unfreeze(job->event->input, 0);
+	evbuffer_unfreeze(job->event->output, 1);
+	evtimer_set(&job->flush, job_resident_flush, job);
+	evbuffer_add_cb(job->event->output, job_resident_written, job);
+
+	job->menu = resident_open(program, argc, argv, sx, sy, in, inlen, out,
+	    job);
+	if (job->menu == NULL) {
+		bufferevent_free(job->event);
+		free(job->cmd);
+		free(job);
+		return (NULL);
+	}
+	LIST_INSERT_HEAD(&all_jobs, job, entry);
+	log_debug("run job %p: %s, menu in %s", job, job->cmd, program);
+	return (job);
+}
+
+/* A resident's popup wrote to the menu: send it at the end of this turn. */
+static void
+job_resident_written(struct evbuffer *evb, const struct evbuffer_cb_info *info,
+    void *data)
+{
+	struct job	*job = data;
+	struct timeval	 tv = { 0, 0 };
+
+	if (info->n_added != 0 && EVBUFFER_LENGTH(evb) != 0 &&
+	    !evtimer_pending(&job->flush, NULL))
+		evtimer_add(&job->flush, &tv);
+}
+
+static void
+job_resident_flush(__unused int fd, __unused short events, void *data)
+{
+	struct job	*job = data;
+	struct evbuffer	*evb = job->event->output;
+
+	if (job->menu != NULL)
+		resident_input(job->menu, EVBUFFER_DATA(evb), EVBUFFER_LENGTH(evb));
+	evbuffer_drain(evb, EVBUFFER_LENGTH(evb));
+}
+
+/* What a resident's menu drew, for its popup. */
+void
+job_resident_output(struct job *job, const void *data, size_t len)
+{
+	evbuffer_add(job->event->input, data, len);
+	if (job->updatecb != NULL)
+		job->updatecb(job);
+}
+
+/* A resident's menu has ended with status: the job completes and is freed. */
+void
+job_resident_exited(struct job *job, int status)
+{
+	log_debug("job died %p: %s", job, job->cmd);
+	job->status = status;
+	if (job->completecb != NULL)
+		job->completecb(job);
+	job_free(job);
+}
+
+/* Is this job a menu in a resident, which can't become a pane? */
+int
+job_is_resident(struct job *job)
+{
+	return (job->menu != NULL);
+}
+
 /* Take job's file descriptor and free the job. */
 int
 job_transfer(struct job *job, pid_t *pid, char *tty, size_t ttylen)
@@ -401,6 +513,10 @@ job_free(struct job *job)
 	if (job->freecb != NULL && job->data != NULL)
 		job->freecb(job->data);
 
+	if (job->menu != NULL)
+		resident_close(job->menu);
+	if (event_initialized(&job->flush))
+		evtimer_del(&job->flush);
 	if (job->pid != -1)
 		kill(job->pid, SIGTERM);
 	if (job->event != NULL)
@@ -424,6 +540,10 @@ job_resize(struct job *job, u_int sx, u_int sy)
 	struct winsize	 ws;
 #endif
 
+	if (job->menu != NULL) {
+		resident_resize(job->menu, sx, sy);
+		return;
+	}
 	if (job->fd == -1 || (~job->flags & JOB_PTY))
 		return;
 

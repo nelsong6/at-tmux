@@ -415,6 +415,10 @@ popup_make_pane(struct popup_data *pd, enum layout_type type)
 	u_int			 hlimit;
 	const char		*shell;
 
+	/* A menu in a program that stays running has no console to move. */
+	if (pd->job != NULL && job_is_resident(pd->job))
+		return;
+
 	window_unzoom(w, 1);
 
 	lc = layout_split_pane(wp, type, -1, 0);
@@ -637,6 +641,16 @@ popup_key_cb(struct client *c, void *data, struct key_event *event)
 			bufferevent_write(job_get_event(pd->job), buf, len);
 			return (0);
 		}
+		/*
+		 * A menu in a program that stays running reads keys as tmux
+		 * sends them, with no wait to see whether a lone Escape starts
+		 * a sequence: Escape goes as the kitty keyboard protocol's
+		 * (CSI 27 u), which tcell reads as Escape at once.
+		 */
+		if (event->key == '\033' && job_is_resident(pd->job)) {
+			bufferevent_write(job_get_event(pd->job), "\033[27u", 5);
+			return (0);
+		}
 		input_key(&pd->s, job_get_event(pd->job), event->key);
 	}
 	return (0);
@@ -785,16 +799,17 @@ popup_modify(struct client *c, const char *title, const char *style,
 	return (0);
 }
 
-int
-popup_display(int flags, enum box_lines lines, struct cmdq_item *item, u_int px,
-    u_int py, u_int sx, u_int sy, struct environ *env, const char *shellcmd,
-    int argc, char **argv, const char *cwd, const char *title, struct client *c,
+/*
+ * A popup sx by sy at px,py, its program not yet started; its program's screen
+ * is *jx by *jy. NULL if it doesn't fit.
+ */
+static struct popup_data *
+popup_new(int flags, enum box_lines lines, struct cmdq_item *item, u_int px,
+    u_int py, u_int sx, u_int sy, const char *title, struct client *c,
     struct session *s, const char *style, const char *border_style,
-    popup_close_cb cb, void *arg, int infd, int outfd)
+    popup_close_cb cb, void *arg, u_int *jx, u_int *jy)
 {
 	struct popup_data	*pd;
-	u_int			 jx, jy;
-	int			 jflags;
 	struct options		*o;
 	struct style		 sytmp;
 
@@ -807,17 +822,17 @@ popup_display(int flags, enum box_lines lines, struct cmdq_item *item, u_int px,
 		lines = options_get_number(o, "popup-border-lines");
 	if (lines == BOX_LINES_NONE) {
 		if (sx < 1 || sy < 1)
-			return (-1);
-		jx = sx;
-		jy = sy;
+			return (NULL);
+		*jx = sx;
+		*jy = sy;
 	} else {
 		if (sx < 3 || sy < 3)
-			return (-1);
-		jx = sx - 2;
-		jy = sy - 2;
+			return (NULL);
+		*jx = sx - 2;
+		*jy = sy - 2;
 	}
 	if (c->tty.sx < sx || c->tty.sy < sy)
-		return (-1);
+		return (NULL);
 
 	pd = xcalloc(1, sizeof *pd);
 	pd->item = item;
@@ -849,7 +864,7 @@ popup_display(int flags, enum box_lines lines, struct cmdq_item *item, u_int px,
 	}
 	pd->border_cell.attr = 0;
 
-	screen_init(&pd->s, jx, jy, 0);
+	screen_init(&pd->s, *jx, *jy, 0);
 	screen_set_default_cursor(&pd->s, global_w_options);
 	colour_palette_init(&pd->palette);
 	colour_palette_from_option(&pd->palette, global_w_options);
@@ -875,6 +890,47 @@ popup_display(int flags, enum box_lines lines, struct cmdq_item *item, u_int px,
 	pd->psx = sx;
 	pd->psy = sy;
 
+	return (pd);
+}
+
+/* Free a popup whose program didn't start. */
+static void
+popup_discard(struct popup_data *pd)
+{
+	server_client_unref(pd->c);
+	screen_free(&pd->s);
+	colour_palette_free(&pd->palette);
+	free(pd->title);
+	free(pd->style);
+	free(pd->border_style);
+	free(pd);
+}
+
+/* Show a popup whose program has started. */
+static void
+popup_show(struct popup_data *pd)
+{
+	pd->ictx = input_init(NULL, job_get_event(pd->job), &pd->palette, pd->c);
+	server_client_set_overlay(pd->c, 0, popup_check_cb, popup_mode_cb,
+	    popup_draw_cb, popup_key_cb, popup_free_cb, popup_resize_cb, pd);
+}
+
+int
+popup_display(int flags, enum box_lines lines, struct cmdq_item *item, u_int px,
+    u_int py, u_int sx, u_int sy, struct environ *env, const char *shellcmd,
+    int argc, char **argv, const char *cwd, const char *title, struct client *c,
+    struct session *s, const char *style, const char *border_style,
+    popup_close_cb cb, void *arg, int infd, int outfd)
+{
+	struct popup_data	*pd;
+	u_int			 jx, jy;
+	int			 jflags;
+
+	pd = popup_new(flags, lines, item, px, py, sx, sy, title, c, s, style,
+	    border_style, cb, arg, &jx, &jy);
+	if (pd == NULL)
+		return (-1);
+
 	/* A hook's or config file's: the global queue waits for it. */
 	jflags = JOB_NOWAIT|JOB_PTY|JOB_KEEPWRITE|JOB_DEFAULTSHELL;
 	if (item != NULL && cmdq_get_client(item) == NULL)
@@ -883,19 +939,42 @@ popup_display(int flags, enum box_lines lines, struct cmdq_item *item, u_int px,
 	    popup_job_update_cb, popup_job_complete_cb, NULL, pd, jflags, jx, jy,
 	    infd, outfd);
 	if (pd->job == NULL) {
-		server_client_unref(c);
-		screen_free(&pd->s);
-		colour_palette_free(&pd->palette);
-		free(pd->title);
-		free(pd->style);
-		free(pd->border_style);
-		free(pd);
+		popup_discard(pd);
 		return (-1);
 	}
-	pd->ictx = input_init(NULL, job_get_event(pd->job), &pd->palette, c);
+	popup_show(pd);
+	return (0);
+}
 
-	server_client_set_overlay(c, 0, popup_check_cb, popup_mode_cb,
-	    popup_draw_cb, popup_key_cb, popup_free_cb, popup_resize_cb, pd);
+/*
+ * A popup whose program, argv[0], stays running and draws its menus (FZTA-25,
+ * resident.c): the menu is argv[1] onwards, run by the copy already running,
+ * so no program starts. in is its standard input, and what it writes to its
+ * standard output is added to out.
+ */
+int
+popup_display_resident(int flags, enum box_lines lines, struct cmdq_item *item,
+    u_int px, u_int py, u_int sx, u_int sy, int argc, char **argv,
+    struct client *c, struct session *s, popup_close_cb cb, void *arg,
+    const void *in, size_t inlen, struct evbuffer *out)
+{
+	struct popup_data	*pd;
+	u_int			 jx, jy;
+
+	if (argc < 1)
+		return (-1);
+	pd = popup_new(flags, lines, item, px, py, sx, sy, NULL, c, s, NULL,
+	    NULL, cb, arg, &jx, &jy);
+	if (pd == NULL)
+		return (-1);
+	pd->job = job_run_resident(argv[0], argc - 1, argv + 1,
+	    popup_job_update_cb, popup_job_complete_cb, pd, jx, jy, in, inlen,
+	    out);
+	if (pd->job == NULL) {
+		popup_discard(pd);
+		return (-1);
+	}
+	popup_show(pd);
 	return (0);
 }
 

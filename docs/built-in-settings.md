@@ -94,6 +94,14 @@ so whichever hook sees the press first opens one menu. With the menu already
 open, Alt+Tab brings at-terminal forward and opens a fresh windows menu in its
 place, and Win a fresh menu (`display-palette -R` in `@at-menu`, TMUX-225).
 
+fzt-automate draws the at menu from a copy that stays running (`display-palette -S`
+in `@at-menu`, `resident.c`, FZTA-25): the at server starts `fzt-automate --serve`
+as it starts (`start-program -S`), with no console, and each menu is sent to it and
+drawn in the popup from what it sends back, so opening the menu starts no program
+(starting one cost 60 to 200 ms before the menu drew). One that exits is started
+again, and one a new fzt-automate release replaced is ended once its menus close,
+with the new release started in its place.
+
 The Win key tapped on its own is the global key `Win`, and Start stays shut (TMUX-248,
 ATT-32). With at-terminal in front it opens the at menu; otherwise `start-program
 at-terminal.exe` brings the running terminal forward through its single instance, or

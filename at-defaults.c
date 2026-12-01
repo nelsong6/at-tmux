@@ -267,10 +267,13 @@ static const char *const at_commands[] = {
 	/*
 	 * The at menu (SHELL-247): Ctrl+B opens it at its tmux folder, Alt+Tab and
 	 * Alt+Shift+Tab at its open windows (TMUX-209), which at-terminal hands to
-	 * tmux while it is in front.
+	 * tmux while it is in front. fzt-automate draws it from a copy that stays
+	 * running (-S, resident.c, FZTA-25), which the at server starts with
+	 * itself, so a menu opens without a program starting for it.
 	 */
 	"set -g @fzt-automate '" AT_HOME_TOOL("fzt-automate", "fzt-automate") "'",
-	"set -g @at-menu 'display-palette -R -b none -w 90% -h 80% \"#{@fzt-automate}\" --popup --window \"#{window_id}\" --client \"#{client_name}\"'",
+	"if -F '" AT_SERVER "' { start-program -S '" AT_HOME_TOOL("fzt-automate", "fzt-automate") "' }",
+	"set -g @at-menu 'display-palette -S -R -b none -w 90% -h 80% \"#{@fzt-automate}\" --popup --window \"#{window_id}\" --client \"#{client_name}\"'",
 	"bind -n C-b run-shell -C '#{E:@at-menu} --open tmux'",
 	"bind -n M-Tab run-shell -C '#{E:@at-menu} --open windows'",
 	"bind -n M-BTab run-shell -C '#{E:@at-menu} --open windows'",

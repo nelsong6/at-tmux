@@ -41,6 +41,10 @@
  * and for an alias those command-alias-tags gives it, space separated, for the
  * picker's tag search; deeper rows (a menu's items, a chooser's choices) have
  * none.
+ *
+ * With -S the picker is a program that stays running (resident.c, FZTA-25):
+ * the copy already running draws the palette, so no program starts for it,
+ * and the rows and the pick go with the menu rather than through pipes.
  */
 
 static enum cmd_retval	cmd_display_palette_exec(struct cmd *,
@@ -50,8 +54,8 @@ const struct cmd_entry cmd_display_palette_entry = {
 	.name = "display-palette",
 	.alias = NULL,
 
-	.args = { "b:c:h:Rt:w:", 1, -1, NULL },
-	.usage = "[-R] [-b border-lines] [-c target-client] [-h height] "
+	.args = { "b:c:h:RSt:w:", 1, -1, NULL },
+	.usage = "[-RS] [-b border-lines] [-c target-client] [-h height] "
 		 CMD_TARGET_PANE_USAGE
 		 " [-w width] program [argument ...]",
 
@@ -101,6 +105,7 @@ struct palette {
 	char			*tags;	/* the top-level row being added */
 
 	int			 out;
+	struct evbuffer		*pick;	/* a resident picker's output (-S) */
 };
 
 static void	palette_node(struct palette *, u_int, const char *,
@@ -930,6 +935,8 @@ palette_free(struct palette *p)
 		cmdq_free_state(p->state);
 	if (p->out != -1)
 		close(p->out);
+	if (p->pick != NULL)
+		evbuffer_free(p->pick);
 	server_client_unref(p->tc);
 	free(p);
 }
@@ -942,15 +949,23 @@ palette_read_pick(struct palette *p)
 	char		 buf[4096], *pick;
 	int		 n;
 #ifdef _WIN32
-	HANDLE		 h = (HANDLE)_get_osfhandle(p->out);
+	HANDLE		 h;
 	DWORD		 avail;
 #endif
+
+	if (p->pick != NULL) {
+		evbuffer_add(p->pick, "", 1);
+		pick = xstrdup((char *)EVBUFFER_DATA(p->pick));
+		pick[strcspn(pick, "\r\n")] = '\0';
+		return (pick);
+	}
 
 	evb = evbuffer_new();
 	if (evb == NULL)
 		fatalx("out of memory");
 #ifdef _WIN32
 	/* Peek first: a read of an empty pipe would block the server. */
+	h = (HANDLE)_get_osfhandle(p->out);
 	while (PeekNamedPipe(h, NULL, 0, NULL, &avail, NULL) && avail != 0) {
 		n = read(p->out, buf, avail < sizeof buf ? avail : sizeof buf);
 		if (n <= 0)
@@ -1051,8 +1066,9 @@ cmd_display_palette_exec(struct cmd *self, struct cmdq_item *item)
 	enum box_lines		 lines = BOX_LINES_DEFAULT;
 	const char		*value;
 	char			*cause = NULL, **argv = NULL;
-	int			 argc = 0, in[2], out[2];
-	u_int			 w, h;
+	int			 argc = 0, in[2], out[2], flags, failed;
+	int			 resident;
+	u_int			 w, h, px, py;
 	struct cmdq_item	*waiting = NULL;
 
 	if (tc->overlay_draw != NULL &&
@@ -1090,11 +1106,12 @@ cmd_display_palette_exec(struct cmd *self, struct cmdq_item *item)
 		}
 	}
 
-	if (palette_pipe(in) != 0) {
+	resident = args_has(args, 'S');
+	if (!resident && palette_pipe(in) != 0) {
 		cmdq_error(item, "pipe failed: %s", strerror(errno));
 		return (CMD_RETURN_ERROR);
 	}
-	if (palette_pipe(out) != 0) {
+	if (!resident && palette_pipe(out) != 0) {
 		cmdq_error(item, "pipe failed: %s", strerror(errno));
 		close(in[0]);
 		close(in[1]);
@@ -1107,8 +1124,10 @@ cmd_display_palette_exec(struct cmd *self, struct cmdq_item *item)
 	p->tc = tc;
 	tc->references++;
 	p->fs = target;
-	p->out = out[0];
+	p->out = resident ? -1 : out[0];
 	if ((p->rows = evbuffer_new()) == NULL)
+		fatalx("out of memory");
+	if (resident && (p->pick = evbuffer_new()) == NULL)
 		fatalx("out of memory");
 
 	palette_add_commands(p);
@@ -1133,26 +1152,38 @@ cmd_display_palette_exec(struct cmd *self, struct cmdq_item *item)
 	 * flash (FZT-75).
 	 */
 	args_to_vector(args, &argc, &argv);
-	if (popup_display(POPUP_CLOSEEXITCANCEL|POPUP_CLOSEANYKEY,
-	    lines, p->item,
-	    (tty->sx - w) / 2, (tty->sy - h) / 2, w, h, NULL, NULL, argc, argv,
-	    server_client_get_cwd(tc, target->s), NULL, tc, target->s, NULL,
-	    NULL, cmd_display_palette_close, p, in[0], out[1]) != 0) {
+	flags = POPUP_CLOSEEXITCANCEL|POPUP_CLOSEANYKEY;
+	px = (tty->sx - w) / 2;
+	py = (tty->sy - h) / 2;
+	if (resident) {
+		failed = popup_display_resident(flags, lines, p->item, px, py, w,
+		    h, argc, argv, tc, target->s, cmd_display_palette_close, p,
+		    EVBUFFER_DATA(p->rows), EVBUFFER_LENGTH(p->rows), p->pick);
+	} else {
+		failed = popup_display(flags, lines, p->item, px, py, w, h, NULL,
+		    NULL, argc, argv, server_client_get_cwd(tc, target->s), NULL,
+		    tc, target->s, NULL, NULL, cmd_display_palette_close, p, in[0],
+		    out[1]);
+	}
+	if (failed != 0) {
 		cmdq_error(item, "can't open a %ux%u popup running %s", w, h,
 		    argv[0]);
 		cmd_free_argv(argc, argv);
-		close(in[0]);
-		close(in[1]);
-		close(out[1]);
+		if (!resident) {
+			close(in[0]);
+			close(in[1]);
+			close(out[1]);
+		}
 		palette_free(p);
 		if (waiting != NULL)
 			cmdq_continue(waiting);
 		return (CMD_RETURN_ERROR);
 	}
 	cmd_free_argv(argc, argv);
-	close(in[0]);
-	close(out[1]);
-
-	palette_send_rows(in[1], p->rows);
+	if (!resident) {
+		close(in[0]);
+		close(out[1]);
+		palette_send_rows(in[1], p->rows);
+	}
 	return (waiting != NULL ? CMD_RETURN_NORMAL : CMD_RETURN_WAIT);
 }

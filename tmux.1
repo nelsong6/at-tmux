@@ -7759,7 +7759,7 @@ nothing is played and
 a format, is recorded as why.
 Each call is recorded in tmux's log, played or not, with why and
 the window it was for; a sound that can't be played is a command error.
-.It Ic start-program Op Fl K Ar key Ar program Op Ar argument ...
+.It Ic start-program Oo Fl S Oc Op Fl K Ar key Ar program Op Ar argument ...
 Start
 .Ar program
 from the server with no shell and no pane, without waiting for it.
@@ -7776,8 +7776,18 @@ the next non-control client to attach runs
 through the root key table once.
 The request is recorded only if the program starts, and repeated launches
 replace a pending request rather than opening several menus.
+.Pp
+With
+.Fl S ,
+.Ar program
+is started as a program that stays running and draws menus for the server,
+as
+.Ic display-palette
+.Fl S
+uses it, unless it is running already, so the first menu that asks for it
+doesn't wait for it to start.
 .It Xo Ic display-palette
-.Op Fl R
+.Op Fl RS
 .Op Fl b Ar border-lines
 .Op Fl c Ar target-client
 .Op Fl h Ar height
@@ -7837,6 +7847,23 @@ a command waiting for that popup to close waits for the palette instead,
 and
 .Ic display-palette
 itself returns at once.
+.Pp
+With
+.Fl S ,
+.Ar program
+stays running and draws the palette, so none starts for it:
+the server runs
+.Ql Ar program Fl \-serve
+once, with no console, and sends it the palette, as the remaining
+arguments, the size and the rows, over its standard input; what it sends back
+on its standard output is drawn in the popup, and the popup's keys go to it.
+fzt-automate's
+.Pa serve.go
+describes the frames.
+A program that exits after running five seconds or more is started again at
+once; one that ends sooner is started again by the next palette.
+One that says a new release has replaced it gets no more palettes and is
+ended once its last palette closes, and a new one is started.
 .Pp
 .Fl b
 sets the type of characters used for the popup's border, as for

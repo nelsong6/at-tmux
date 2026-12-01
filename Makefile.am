@@ -195,6 +195,7 @@ dist_tmux_SOURCES = \
 	options.c \
 	paste.c \
 	popup.c \
+	resident.c \
 	proc.c \
 	regsub.c \
 	resize.c \
