@@ -125,7 +125,7 @@ They wait with `regress/win32-wait.sh` (poll until a condition holds, fail after
 
 GitHub (https://github.com/nelsong6/at-tmux) and Forgejo stay in step, so a change can land on either, and the work Mac and Linux machine land theirs on GitHub. `git config core.hooksPath .githooks` makes a push on a Mac or Linux machine build and run the tests `.githooks/pre-push` lists.
 
-A push to `master` on either side fast-forwards the other: romaine-life/forgejo-sync, which GitHub's push webhook reaches (HOMECFG-263), and `.forgejo/workflows/github-sync.yml`, which signs in to GitHub with the repo secret `GH_SYNC_TOKEN`. Forgejo's push runs the release. Nothing is forced: if `master` moves on both sides, the sync fails and shows in Alerts, and a session merges them.
+A push to GitHub's `master` reaches Forgejo through romaine-life/forgejo-sync, which GitHub's push webhook reaches (HOMECFG-263): a fast-forward, or GitHub's head on `github/master` with a queued pull request that merge-queue lands with a merge commit (HOMECFG-248). Forgejo's push mirror keeps GitHub equal to Forgejo on every push, the estate's one way for GitHub copies (PIPT-85). Forgejo's push runs the release.
 
 ## Publishing
 
