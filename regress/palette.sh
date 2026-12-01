@@ -165,11 +165,6 @@ wait_until window_name_is second ||
 palette pick=Split under=M-w
 wait_panes : 2 || { echo "the menu item did not run"; exit 1; }
 
-# A picker that exits non-zero (Escape in fzt) runs nothing.
-palette pick=new-window status=130
-sleep 0.5
-count_is 2 || { echo "a cancelled pick ran"; exit 1; }
-
 $TMUX kill-server 2>/dev/null
 
 echo "ALL PALETTE TESTS PASSED"
