@@ -949,14 +949,14 @@ popup_display(int flags, enum box_lines lines, struct cmdq_item *item, u_int px,
 /*
  * A popup whose program, argv[0], stays running and draws its menus (FZTA-25,
  * resident.c): the menu is argv[1] onwards, run by the copy already running,
- * so no program starts. in is its standard input, and what it writes to its
- * standard output is added to out.
+ * so no program starts, in cwd. in is its standard input, and what it writes
+ * to its standard output is added to out.
  */
 int
 popup_display_resident(int flags, enum box_lines lines, struct cmdq_item *item,
     u_int px, u_int py, u_int sx, u_int sy, int argc, char **argv,
-    struct client *c, struct session *s, popup_close_cb cb, void *arg,
-    const void *in, size_t inlen, struct evbuffer *out)
+    struct client *c, struct session *s, const char *cwd, popup_close_cb cb,
+    void *arg, const void *in, size_t inlen, struct evbuffer *out)
 {
 	struct popup_data	*pd;
 	u_int			 jx, jy;
@@ -967,7 +967,7 @@ popup_display_resident(int flags, enum box_lines lines, struct cmdq_item *item,
 	    NULL, cb, arg, &jx, &jy);
 	if (pd == NULL)
 		return (-1);
-	pd->job = job_run_resident(argv[0], argc - 1, argv + 1,
+	pd->job = job_run_resident(argv[0], argc - 1, argv + 1, cwd,
 	    popup_job_update_cb, popup_job_complete_cb, pd, jx, jy, in, inlen,
 	    out);
 	if (pd->job == NULL) {

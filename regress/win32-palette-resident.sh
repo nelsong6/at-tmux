@@ -8,8 +8,9 @@
 # CSI 27 u), resizes and tmux closing it reach it, what it draws shows in the
 # popup, and its pick runs. A program that ends takes its palette with it,
 # saying so, and the next palette starts another; one that says a release has
-# replaced it is ended and a new one started at once. The client runs in a
-# pane of a second server, whose copy shows what it drew.
+# replaced it is ended and a new one started at once. display-picker gives the
+# same program a script's piped rows and folder, and prints its pick. The
+# client runs in a pane of a second server, whose copy shows what it drew.
 
 PATH=/bin:/usr/bin
 TERM=screen
@@ -175,6 +176,37 @@ palette 7
 [ "$(pid_of 7)" = "$THIRD" ] || fail "palette 7 ran in $(pid_of 7), not $THIRD"
 $OUTER send-keys Escape
 wait_until closed 7 || fail "palette 7 stayed open"
+
+# display-picker: a script's rows piped in reach the same program as a
+# picker's, with the script's folder; its pick is the script's output and its
+# status the exit code.
+# picker N KEY: pipe two rows into display-picker, wait for menu N to draw,
+# press KEY and wait for the command to end.
+picker() {
+	rm -f "$OUT/picked" "$OUT/picked-code"
+	(printf 'one\ntwo\n' | $TMUX display-picker -b none -w 100% -h 100% \
+	    "$MENU" pick --title Which >"$OUT/picked"; echo $? >"$OUT/picked-code") &
+	if ! wait_until exists "open-$1" || ! wait_until shows "menu $1 pick --title Which"; then
+		fail "picker $1 never drew"
+		drawn
+		exit 1
+	fi
+	$OUTER send-keys "$2"
+	wait_until exists picked-code || fail "display-picker never ended after $2"
+}
+picker 8 Enter
+[ "$(tr -d '\r' <"$OUT/open-8" | head -3 | tr '\n' '|')" = "pick|--title|Which|" ] ||
+	fail "picker arguments were $(head -3 "$OUT/open-8" | tr '\n' '|')"
+grep -qx one "$OUT/open-8" && grep -qx two "$OUT/open-8" || fail "the piped rows didn't arrive"
+[ "$(tr -d '\r' <"$OUT/dir-8" | tr '\' '/' | sed 's|.*/||')" = "$(basename "$PWD")" ] ||
+	fail "picker ran for $(cat "$OUT/dir-8"), not $PWD"
+[ "$(tr -d '\r' <"$OUT/picked")" = "one" ] || fail "display-picker printed $(cat "$OUT/picked")"
+[ "$(cat "$OUT/picked-code")" = 0 ] || fail "display-picker exited $(cat "$OUT/picked-code")"
+wait_until closed 8 || fail "picker 8 stayed open"
+picker 9 Escape
+[ "$(cat "$OUT/picked-code")" = 130 ] || fail "a cancelled picker exited $(cat "$OUT/picked-code")"
+[ ! -s "$OUT/picked" ] || fail "a cancelled picker printed $(cat "$OUT/picked")"
+[ "$(pid_of 9)" = "$THIRD" ] || fail "picker 9 ran in $(pid_of 9), not $THIRD"
 
 $OUTER kill-server 2>/dev/null
 $TMUX kill-server 2>/dev/null

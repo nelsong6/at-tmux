@@ -100,6 +100,7 @@ dist_tmux_SOURCES = \
 	cmd-display-menu.c \
 	cmd-display-message.c \
 	cmd-display-palette.c \
+	cmd-display-picker.c \
 	cmd-play-sound.c \
 	cmd-display-panes.c \
 	cmd-export-pane.c \

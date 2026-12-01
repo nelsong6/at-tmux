@@ -371,11 +371,12 @@ fail:
 /*
  * Start a menu in program's resident (resident.c) as a popup's job: the popup
  * writes to its event and reads what the menu draws from it as it would a
- * program's, but no program starts. in is the menu's standard input, and what
- * it writes to its standard output is added to out.
+ * program's, but no program starts. cwd is the folder it runs for, in the
+ * menu's standard input, and what it writes to its standard output is added
+ * to out.
  */
 struct job *
-job_run_resident(const char *program, int argc, char **argv,
+job_run_resident(const char *program, int argc, char **argv, const char *cwd,
     job_update_cb updatecb, job_complete_cb completecb, void *data, u_int sx,
     u_int sy, const void *in, size_t inlen, struct evbuffer *out)
 {
@@ -411,8 +412,8 @@ job_run_resident(const char *program, int argc, char **argv,
 	evtimer_set(&job->flush, job_resident_flush, job);
 	evbuffer_add_cb(job->event->output, job_resident_written, job);
 
-	job->menu = resident_open(program, argc, argv, sx, sy, in, inlen, out,
-	    job);
+	job->menu = resident_open(program, argc, argv, cwd, sx, sy, in, inlen,
+	    out, job);
 	if (job->menu == NULL) {
 		bufferevent_free(job->event);
 		free(job->cmd);

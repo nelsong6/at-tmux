@@ -7881,6 +7881,52 @@ For example, with fzt:
 bind -n C-b display-palette -w 90% -h 80% fzt -tiered \e
     -accept-nth 4 -input-col 3 -layout reverse
 .Ed
+.It Xo Ic display-picker
+.Op Fl b Ar border-lines
+.Op Fl c Ar target-client
+.Op Fl h Ar height
+.Op Fl t Ar target-pane
+.Op Fl w Ar width
+.Ar program Op Ar argument ...
+.Xc
+Display a picker for a script in a popup on
+.Ar target-client ,
+drawn by
+.Ar program ,
+which stays running as for
+.Ic display-palette
+.Fl S ,
+so none starts for it.
+.Ar program
+and each
+.Ar argument
+are expanded as formats, so an option can name the program
+.Ql ( #{@fzt-automate} ) ;
+the arguments are sent to it with the size, and with the folder of the
+client that ran the command, for its relative paths.
+When the command is run from the command line, what that client was given on
+its standard input, read to its end, is the picker's rows (pipe nothing in
+when the picker needs none), what
+.Ar program
+prints is written to its standard output, and the client exits with
+.Ar program Ns 's
+status: 0 for a pick, 130 for a cancel.
+A picker that fails leaves the popup open on what it printed until a key.
+If
+.Ar target-client
+already shows a popup or menu, it fails.
+.Fl b ,
+.Fl w
+and
+.Fl h
+are as for
+.Ic display-palette ;
+the popup is 80% wide and 60% high by default.
+For example, a script's picker drawn by fzt-automate:
+.Bd -literal -offset indent
+$ ls | tmux display-picker -b none '#{@fzt-automate}' pick \e
+    --layout reverse --title 'Which file?'
+.Ed
 .Tg menu
 .It Xo Ic display-menu
 .Op Fl OM

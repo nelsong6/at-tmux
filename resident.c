@@ -88,10 +88,10 @@ resident_get32(const u_char *p)
 	    ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24));
 }
 
-/* Send a frame to a resident; data2, if not NULL, follows data. */
+/* Send a frame to a resident. */
 static void
 resident_send(struct resident *r, u_char kind, u_int id, const void *data,
-    size_t len, const void *data2, size_t len2)
+    size_t len)
 {
 	struct bufferevent	*bev;
 	u_char			 h[RESIDENT_HEADER];
@@ -101,12 +101,10 @@ resident_send(struct resident *r, u_char kind, u_int id, const void *data,
 	bev = job_get_event(r->job);
 	h[0] = kind;
 	resident_put32(h + 1, id);
-	resident_put32(h + 5, len + len2);
+	resident_put32(h + 5, len);
 	bufferevent_write(bev, h, sizeof h);
 	if (len != 0)
 		bufferevent_write(bev, data, len);
-	if (len2 != 0)
-		bufferevent_write(bev, data2, len2);
 }
 
 static struct resident_menu *
@@ -286,12 +284,14 @@ resident_complete_cb(struct job *job)
 
 /*
  * Open a menu in program's resident for a popup's job, sx by sy, with argv as
- * its arguments and in as its standard input; what it writes to its standard
- * output is added to out. Returns NULL if the program can't be started.
+ * its arguments, cwd as the folder it runs for (the caller's, for relative
+ * paths) and in as its standard input; what it writes to its standard output
+ * is added to out. Returns NULL if the program can't be started.
  */
 struct resident_menu *
-resident_open(const char *program, int argc, char **argv, u_int sx, u_int sy,
-    const void *in, size_t inlen, struct evbuffer *out, struct job *job)
+resident_open(const char *program, int argc, char **argv, const char *cwd,
+    u_int sx, u_int sy, const void *in, size_t inlen, struct evbuffer *out,
+    struct job *job)
 {
 	struct resident		*r;
 	struct resident_menu	*rm;
@@ -329,8 +329,15 @@ resident_open(const char *program, int argc, char **argv, u_int sx, u_int sy,
 	}
 	resident_put32(v, inlen);
 	evbuffer_add(evb, v, 4);
-	resident_send(r, 'O', rm->id, EVBUFFER_DATA(evb), EVBUFFER_LENGTH(evb),
-	    in, inlen);
+	if (inlen != 0)
+		evbuffer_add(evb, in, inlen);
+	if (cwd == NULL)
+		cwd = "";
+	len = strlen(cwd);
+	resident_put32(v, len);
+	evbuffer_add(evb, v, 4);
+	evbuffer_add(evb, cwd, len);
+	resident_send(r, 'O', rm->id, EVBUFFER_DATA(evb), EVBUFFER_LENGTH(evb));
 	evbuffer_free(evb);
 
 	log_debug("%s: menu %u in %s", __func__, rm->id, program);
@@ -342,7 +349,7 @@ void
 resident_input(struct resident_menu *rm, const void *data, size_t len)
 {
 	if (rm->job != NULL && len != 0)
-		resident_send(rm->r, 'I', rm->id, data, len, NULL, 0);
+		resident_send(rm->r, 'I', rm->id, data, len);
 }
 
 void
@@ -354,7 +361,7 @@ resident_resize(struct resident_menu *rm, u_int sx, u_int sy)
 		return;
 	resident_put32(v, sx);
 	resident_put32(v + 4, sy);
-	resident_send(rm->r, 'R', rm->id, v, sizeof v, NULL, 0);
+	resident_send(rm->r, 'R', rm->id, v, sizeof v);
 }
 
 /* The popup's job is going: tell the resident if its menu is still open. */
@@ -364,7 +371,7 @@ resident_close(struct resident_menu *rm)
 	struct resident	*r = rm->r;
 
 	if (rm->job != NULL)
-		resident_send(r, 'C', rm->id, NULL, 0, NULL, 0);
+		resident_send(r, 'C', rm->id, NULL, 0);
 	TAILQ_REMOVE(&resident_menus, rm, entry);
 	free(rm);
 	if (r->menus != 0)

@@ -5,13 +5,15 @@
 #
 #   starts          a line with this process's id as it starts
 #   open-<id>       a menu's arguments, a line each, then its rows
+#   dir-<id>        the folder the menu runs for, the caller's
 #   pid-<id>        the process that ran menu <id>
 #   input-<id>      what tmux sent the menu, each byte as two hex digits
 #   size-<id>       the menu's columns and rows, after each resize
 #   closed-<id>     appears when tmux closes the menu
 #
 # Each menu draws "menu <id> <arguments>" and what it has been sent, and ends on
-# its keys: Enter prints the id of the row named in Dir/pick and exits 0,
+# its keys: Enter prints the id of the row named in Dir/pick and exits 0 (a
+# picker's, its arguments starting with pick, prints its first row),
 # Escape (CSI 27 u) exits 130, q exits 130 and then says a new release has
 # replaced this one, and ! ends the whole program with status 3.
 $ErrorActionPreference = 'Stop'
@@ -99,7 +101,13 @@ while ($true) {
                 $a += $utf8.GetString($p, $at, $n); $at += $n
             }
             $n = [BitConverter]::ToUInt32($p, $at); $at += 4
-            $rows = $utf8.GetString($p, $at, $n)
+            $rows = $utf8.GetString($p, $at, $n); $at += $n
+            $cwd = ''
+            if ($at + 4 -le $p.Length) {
+                $n = [BitConverter]::ToUInt32($p, $at); $at += 4
+                $cwd = $utf8.GetString($p, $at, $n)
+            }
+            Save "dir-$id" $cwd
             $menus[$id] = @{ args = $a; rows = $rows; got = '' }
             Save "pid-$id" "$PID"
             Save "size-$id" "$cols $rowsN"
@@ -113,7 +121,11 @@ while ($true) {
             $s = $utf8.GetString($p)
             if ($s -eq "`r") {
                 $menus.Remove($id)
-                Send-Exit $id 0 ((Pick-Row $m.rows) + "`n")
+                if ($m.args[0] -eq 'pick') {
+                    Send-Exit $id 0 ((($m.rows -split "`n")[0]) + "`n")
+                } else {
+                    Send-Exit $id 0 ((Pick-Row $m.rows) + "`n")
+                }
             } elseif ($s -eq "$([char]27)[27u") {
                 $menus.Remove($id)
                 Send-Exit $id 130 ''

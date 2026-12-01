@@ -1157,8 +1157,9 @@ cmd_display_palette_exec(struct cmd *self, struct cmdq_item *item)
 	py = (tty->sy - h) / 2;
 	if (resident) {
 		failed = popup_display_resident(flags, lines, p->item, px, py, w,
-		    h, argc, argv, tc, target->s, cmd_display_palette_close, p,
-		    EVBUFFER_DATA(p->rows), EVBUFFER_LENGTH(p->rows), p->pick);
+		    h, argc, argv, tc, target->s,
+		    server_client_get_cwd(tc, target->s), cmd_display_palette_close,
+		    p, EVBUFFER_DATA(p->rows), EVBUFFER_LENGTH(p->rows), p->pick);
 	} else {
 		failed = popup_display(flags, lines, p->item, px, py, w, h, NULL,
 		    NULL, argc, argv, server_client_get_cwd(tc, target->s), NULL,

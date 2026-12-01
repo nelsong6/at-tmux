@@ -100,7 +100,9 @@ as it starts (`start-program -S`), with no console, and each menu is sent to it 
 drawn in the popup from what it sends back, so opening the menu starts no program
 (starting one cost 60 to 200 ms before the menu drew). One that exits is started
 again, and one a new fzt-automate release replaced is ended once its menus close,
-with the new release started in its place.
+with the new release started in its place. A script's picker goes to the same
+program: `rows | tmux display-picker -b none '#{@fzt-automate}' pick <fzt's flags>`
+prints the pick and exits with the picker's status, as fzt.exe run in place did.
 
 The Win key tapped on its own is the global key `Win`, and Start stays shut (TMUX-248,
 ATT-32). With at-terminal in front it opens the at menu; otherwise `start-program
