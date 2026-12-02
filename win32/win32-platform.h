@@ -959,21 +959,11 @@ void win32_tty_restore(void);
 int  win32_tty_get_size(int *cols, int *rows);
 void win32_tty_init_utf8(void);
 
-/* win32-terminfo.c */
-struct win32_terminfo_entry {
-	const char *name;
-	const char *value;
-	int         numeric;
-	int         flag;
-	int         type; /* 0=none, 1=string, 2=number, 3=flag */
-};
-const struct win32_terminfo_entry *win32_terminfo_table(u_int *count);
-const struct win32_terminfo_entry *win32_terminfo_find(const char *name);
-u_int win32_terminfo_count(void);
+/* win32-terminfo.c: the built-in terminfo and tparm. */
+#include "win32-terminfo.h"
 
 /* win32-compat.c */
 /* (function declarations are above as #define targets) */
-char *tparm(const char *str, ...);
 
 /* execl / execvp stubs (not real exec; we use CreateProcess). */
 #define execl(path, ...) (-1)

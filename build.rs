@@ -1,15 +1,24 @@
 //! Compile at-tmux's C into a static library for at-terminal's build (ATT-49, ATT-54).
 //!
-//! The sources are the ones `CMakeLists.txt` lists (`TMUX_SOURCES` and the rest), read
-//! from it so the two builds can't drift; the libraries they use are under `dep/`,
-//! each at the commit `dep/vendor.sh` pinned, and compiled here too: libevent (the
-//! event loop), utf8proc (character widths), logline (the log line) and at-protocol.
-//! `palette-descriptions.h` is generated the way CMake does it, by building and
-//! running `tools/palette-descriptions.c` over `tmux.1`.
+//! The common sources are the ones `CMakeLists.txt` lists (`TMUX_SOURCES`, the same
+//! list autotools builds on Linux), read from it so the builds can't drift; each OS
+//! adds its own. The libraries they use are under `dep/`, each at the commit
+//! `dep/vendor.sh` pinned, and compiled here too: libevent (the event loop), utf8proc
+//! (character widths), logline (the log line) and at-protocol; and on every OS the
+//! world's language, whose C the at-language crate names ([`language`]). `palette-descriptions.h`
+//! is generated the way CMake does it, by building and running
+//! `tools/palette-descriptions.c` over `tmux.1`.
+//!
+//! Each OS targets the one machine that runs it (AGENTS.md):
+//! - Windows (the home PCs): `CMakeLists.txt`'s Windows lists and fixed defines.
+//! - Linux (the work laptop, Kubuntu): `osdep-linux*.c`, the compat files configure
+//!   picks there, and its configuration captured once in `config/linux.h`. terminfo
+//!   is the built-in xterm-256color table (`win32/win32-terminfo.c`, no Windows API)
+//!   rather than ncurses, as on Windows.
+//! - macOS waits for ATT-24 (see [`macos`]).
 //!
 //! `TMUX_NO_MAIN` leaves `main` out: `tmux.c` keeps the program as `tmux_main`, which
-//! `src/lib.rs` calls. Windows only for now, as `CMakeLists.txt` is: the Mac and Linux
-//! joins come with ATT-24 and ATT-25.
+//! `src/lib.rs` calls.
 
 use std::env;
 use std::fs;
@@ -20,6 +29,69 @@ use std::process::Command;
 /// CMake build has no language, so CMakeLists.txt does not list them.
 const LANGUAGE_SOURCES: &[&str] = &["tty-cells.c", "server-window.c"];
 
+/// libevent's core (its CMakeLists.txt's SRC_CORE) on every OS.
+const LIBEVENT_CORE: &[&str] = &[
+    "buffer.c",
+    "bufferevent.c",
+    "bufferevent_filter.c",
+    "bufferevent_pair.c",
+    "bufferevent_ratelim.c",
+    "bufferevent_sock.c",
+    "event.c",
+    "evmap.c",
+    "evthread.c",
+    "evutil.c",
+    "evutil_rand.c",
+    "evutil_time.c",
+    "listener.c",
+    "log.c",
+    "signal.c",
+    "strlcpy.c",
+    "watch.c",
+];
+
+/// libevent's Windows backends: wepoll, IOCP, select, and Windows threads.
+const LIBEVENT_WINDOWS: &[&str] = &[
+    "epoll.c",
+    "wepoll.c",
+    "buffer_iocp.c",
+    "bufferevent_async.c",
+    "event_iocp.c",
+    "win32select.c",
+    "evthread_win32.c",
+];
+
+/// libevent's Linux backends, as its CMake picks them there, less signalfd
+/// (`dep/vendor.sh`: tmux's signals are handlers).
+const LIBEVENT_LINUX: &[&str] = &["epoll.c", "poll.c", "select.c"];
+
+/// What Linux adds to the common list: its osdep files (Makefile.am's
+/// `osdep-@PLATFORM@.c` and `osdep-linux-keys.c`), the compat files configure puts in
+/// LIBOBJS there (and `compat/utf8proc.c` for `--enable-utf8proc`), and the built-in
+/// terminfo in place of ncurses.
+const TMUX_LINUX: &[&str] = &[
+    "osdep-linux.c",
+    "osdep-linux-keys.c",
+    "compat/fdforkpty.c",
+    "compat/fgetln.c",
+    "compat/freezero.c",
+    "compat/getdtablecount.c",
+    "compat/getopt_long.c",
+    "compat/getpeereid.c",
+    "compat/getprogname.c",
+    "compat/htonll.c",
+    "compat/imsg-buffer.c",
+    "compat/imsg.c",
+    "compat/ntohll.c",
+    "compat/recallocarray.c",
+    "compat/setproctitle.c",
+    "compat/strtonum.c",
+    "compat/unvis.c",
+    "compat/utf8proc.c",
+    "compat/vis.c",
+    "win32/win32-terminfo.c",
+];
+
 fn main() {
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
@@ -28,77 +100,45 @@ fn main() {
     println!("cargo:rerun-if-changed=tmux.1");
     println!("cargo:rerun-if-changed=tools/palette-descriptions.c");
     println!("cargo:rerun-if-changed=dep");
+    println!("cargo:rerun-if-changed=config");
 
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
-        return;
+    match env::var("CARGO_CFG_TARGET_OS").as_deref() {
+        Ok("windows") => windows(&root, &out),
+        Ok("linux") => linux(&root, &out),
+        Ok("macos") => macos(),
+        Ok(other) => panic!("at-tmux's crate builds for Windows and Linux, not {other}"),
+        Err(_) => panic!("cargo sets CARGO_CFG_TARGET_OS"),
     }
+}
 
+/// The work Mac's world waits for at-terminal on macOS (ATT-24). What it needs here,
+/// as Linux has: `config/darwin.h` captured from `./configure --enable-utf8proc` on the
+/// Mac; `osdep-darwin.c`, `osdep-darwin-keys.c` and configure's compat files there
+/// (`compat/daemon-darwin.c` among them); libevent's kqueue backend (`kqueue.c` is
+/// vendored) with a `dep/libevent/darwin/` configuration from `dep/vendor.sh`; and
+/// the frameworks `osdep-darwin-keys.c` links.
+fn macos() {
+    panic!("at-tmux's crate doesn't build on macOS yet: it comes with ATT-24 (build.rs, fn macos)");
+}
+
+fn windows(root: &Path, out: &Path) {
     let dep = root.join("dep");
-    pinned(&dep, "logline");
-    let at_protocol_ref = pinned(&dep, "at-protocol");
+    libraries(&dep, "msvc", LIBEVENT_WINDOWS);
 
-    palette_descriptions(&root, &out);
+    palette_descriptions(root, out);
 
-    // libevent's core, as its CMake builds it on Windows, with the configuration
-    // vendor.sh generated into msvc/ (the wepoll backend, Windows threads).
     let libevent = dep.join("libevent");
-    let mut event = cc::Build::new();
-    event
-        .include(&libevent)
-        .include(libevent.join("include"))
-        .include(libevent.join("msvc"))
-        .include(libevent.join("compat"))
-        .define("HAVE_CONFIG_H", None)
-        .define("_CRT_SECURE_NO_WARNINGS", None)
-        .define("_CRT_NONSTDC_NO_DEPRECATE", None)
-        .warnings(false)
-        .flag("/wd4996");
-    for file in sources_in(&libevent) {
-        // evutil_rand.c includes arc4random.c; alone it is nothing.
-        if file.file_name().is_some_and(|name| name == "arc4random.c") {
-            continue;
-        }
-        event.file(file);
-    }
-    event.compile("event");
-
     let utf8proc = dep.join("utf8proc");
-    cc::Build::new()
-        .file(utf8proc.join("utf8proc.c"))
-        .include(&utf8proc)
-        .define("UTF8PROC_STATIC", None)
-        .warnings(false)
-        .compile("utf8proc");
-
     let logline = dep.join("logline").join("c");
-    cc::Build::new()
-        .file(logline.join("logline.c"))
-        .include(&logline)
-        .define("_CRT_SECURE_NO_WARNINGS", None)
-        .warnings(false)
-        .compile("logline");
-
     let at_protocol = dep.join("at-protocol");
-    cc::Build::new()
-        .file(at_protocol.join("src").join("at_protocol.c"))
-        .include(at_protocol.join("include"))
-        .define(
-            "AT_PROTOCOL_VERSION",
-            format!("\"{at_protocol_ref}\"").as_str(),
-        )
-        .warnings(false)
-        .compile("at_protocol");
 
     // tmux itself, as CMakeLists.txt builds it.
-    // A Windows checkout has CRLF line ends; the lists are read line by line.
-    let cmake = fs::read_to_string(root.join("CMakeLists.txt"))
-        .expect("CMakeLists.txt")
-        .replace("\r\n", "\n");
+    let cmake = cmake_lists(root);
     let mut tmux = cc::Build::new();
-    tmux.include(&root)
+    tmux.include(root)
         .include(root.join("compat"))
         .include(root.join("win32"))
-        .include(&out)
+        .include(out)
         .include(libevent.join("include"))
         .include(libevent.join("msvc"))
         .include(&utf8proc)
@@ -136,11 +176,73 @@ fn main() {
             tmux.file(root.join(file));
         }
     }
-    // The world's language (at-protocol's gen/c, which the at-language crate
-    // names by its links metadata): the protobuf-c output, the runtime it was
-    // generated for and the sessions role's glue, compiled with tmux because
-    // the glue includes tmux.h; and the sessions role's side of the window's
-    // connection, which speaks it.
+    language(&mut tmux, root);
+    tmux.compile("tmux");
+
+    // CMakeLists.txt's Windows libraries, and libevent's own: iphlpapi for its
+    // interface lookups, bcrypt for its random seed.
+    for lib in [
+        "ws2_32", "advapi32", "kernel32", "user32", "shell32", "ole32", "ntdll", "winmm",
+        "wtsapi32", "iphlpapi", "bcrypt",
+    ] {
+        println!("cargo:rustc-link-lib={lib}");
+    }
+}
+
+fn linux(root: &Path, out: &Path) {
+    let dep = root.join("dep");
+    libraries(&dep, "linux", LIBEVENT_LINUX);
+
+    palette_descriptions(root, out);
+
+    let libevent = dep.join("libevent");
+    let utf8proc = dep.join("utf8proc");
+    let logline = dep.join("logline").join("c");
+    let at_protocol = dep.join("at-protocol");
+    let config = root.join("config").join("linux.h");
+
+    // tmux itself, as autotools builds it there, with configure's answers from
+    // config/linux.h in every file and the built-in terminfo for ncurses.
+    let cmake = cmake_lists(root);
+    let mut tmux = cc::Build::new();
+    tmux.include(root)
+        .include(root.join("compat"))
+        .include(out)
+        .include(libevent.join("include"))
+        .include(libevent.join("linux"))
+        .include(&utf8proc)
+        .include(&logline)
+        .include(at_protocol.join("include"))
+        .flag("-include")
+        .flag(config.to_str().expect("a UTF-8 path"))
+        .define("TMUX_BUILTIN_TERMINFO", None)
+        .define("UTF8PROC_STATIC", None)
+        .define("TMUX_NO_MAIN", None)
+        .std("gnu99")
+        .warnings(false);
+    for file in cmake_list(&cmake, "TMUX_SOURCES")
+        .iter()
+        .map(String::as_str)
+        .chain(TMUX_LINUX.iter().copied())
+    {
+        println!("cargo:rerun-if-changed={file}");
+        tmux.file(root.join(file));
+    }
+    language(&mut tmux, root);
+    tmux.compile("tmux");
+
+    // b64_ntop is glibc's libresolv (HAVE_B64_NTOP); libm as configure finds it.
+    for lib in ["resolv", "m"] {
+        println!("cargo:rustc-link-lib={lib}");
+    }
+}
+
+/// The world's language, on every OS (at-protocol's gen/c, which the at-language
+/// crate names by its links metadata): the protobuf-c output, the runtime it was
+/// generated for and the sessions role's glue, compiled with tmux because the glue
+/// includes tmux.h; and the sessions role's side of the window's connection, which
+/// speaks it.
+fn language(tmux: &mut cc::Build, root: &Path) {
     let language = PathBuf::from(
         env::var("DEP_AT_LANGUAGE_C").expect("the at-language crate's C (links metadata)"),
     );
@@ -155,16 +257,88 @@ fn main() {
         println!("cargo:rerun-if-changed={file}");
         tmux.file(root.join(file));
     }
-    tmux.compile("tmux");
+}
 
-    // CMakeLists.txt's Windows libraries, and libevent's own: iphlpapi for its
-    // interface lookups, bcrypt for its random seed.
-    for lib in [
-        "ws2_32", "advapi32", "kernel32", "user32", "shell32", "ole32", "ntdll", "winmm",
-        "wtsapi32", "iphlpapi", "bcrypt",
-    ] {
-        println!("cargo:rustc-link-lib={lib}");
+/// The `.c` files in `dir`, sorted so the build is the same everywhere.
+fn sources_in(dir: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = fs::read_dir(dir)
+        .unwrap_or_else(|_| panic!("{}: the language's generated C", dir.display()))
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "c"))
+        .collect();
+    files.sort();
+    files
+}
+
+/// The libraries under dep/, compiled for this OS: libevent's core and these backends
+/// with the configuration in `dep/libevent/<config>/`, utf8proc, logline and
+/// at-protocol (its version is the commit it is at).
+fn libraries(dep: &Path, config: &str, backends: &[&str]) {
+    let windows = config == "msvc";
+    pinned(dep, "logline");
+    let at_protocol_ref = pinned(dep, "at-protocol");
+
+    // libevent's core and this OS's backends, with the configuration vendor.sh
+    // generated for it, which must be of the vendored commit.
+    let libevent = dep.join("libevent");
+    let configured = fs::read_to_string(libevent.join(config).join(".ref")).unwrap_or_default();
+    let vendored = fs::read_to_string(libevent.join(".ref")).unwrap_or_default();
+    assert!(
+        configured.trim() == vendored.trim(),
+        "dep/libevent/{config} was configured at {:?}, dep/libevent is at {:?}: run \
+         sh dep/vendor.sh libevent on this OS",
+        configured.trim(),
+        vendored.trim()
+    );
+    let mut event = cc::Build::new();
+    event
+        .include(&libevent)
+        .include(libevent.join("include"))
+        .include(libevent.join(config))
+        .include(libevent.join("compat"))
+        .define("HAVE_CONFIG_H", None)
+        .warnings(false);
+    if windows {
+        event
+            .define("_CRT_SECURE_NO_WARNINGS", None)
+            .define("_CRT_NONSTDC_NO_DEPRECATE", None)
+            .flag("/wd4996");
     }
+    for file in LIBEVENT_CORE.iter().chain(backends) {
+        event.file(libevent.join(file));
+    }
+    event.compile("event");
+
+    let utf8proc = dep.join("utf8proc");
+    cc::Build::new()
+        .file(utf8proc.join("utf8proc.c"))
+        .include(&utf8proc)
+        .define("UTF8PROC_STATIC", None)
+        .warnings(false)
+        .compile("utf8proc");
+
+    let logline = dep.join("logline").join("c");
+    let mut build = cc::Build::new();
+    build
+        .file(logline.join("logline.c"))
+        .include(&logline)
+        .warnings(false);
+    if windows {
+        build.define("_CRT_SECURE_NO_WARNINGS", None);
+    }
+    build.compile("logline");
+
+    let at_protocol = dep.join("at-protocol");
+    cc::Build::new()
+        .file(at_protocol.join("src").join("at_protocol.c"))
+        .include(at_protocol.join("include"))
+        .define(
+            "AT_PROTOCOL_VERSION",
+            format!("\"{at_protocol_ref}\"").as_str(),
+        )
+        .warnings(false)
+        .compile("at_protocol");
 }
 
 /// The commit `dep/<name>/.ref` says the vendored copy is, which must be the one the
@@ -191,16 +365,12 @@ fn pinned(dep: &Path, name: &str) -> String {
     reference.to_string()
 }
 
-/// Every `.c` file at the top of a vendored library.
-fn sources_in(dir: &Path) -> Vec<PathBuf> {
-    let mut files: Vec<PathBuf> = fs::read_dir(dir)
-        .unwrap_or_else(|_| panic!("{}: run dep/vendor.sh", dir.display()))
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "c"))
-        .collect();
-    files.sort();
-    files
+/// CMakeLists.txt, with LF line ends: a Windows checkout has CRLF, and the lists are
+/// read line by line.
+fn cmake_lists(root: &Path) -> String {
+    fs::read_to_string(root.join("CMakeLists.txt"))
+        .expect("CMakeLists.txt")
+        .replace("\r\n", "\n")
 }
 
 /// The files `set(<name> ...)` lists in CMakeLists.txt, comments dropped.
@@ -221,13 +391,21 @@ fn cmake_list(cmake: &str, name: &str) -> Vec<String> {
 /// display-palette's command descriptions from tmux.1, by the tool CMake runs.
 fn palette_descriptions(root: &Path, out: &Path) {
     let compiler = cc::Build::new().get_compiler();
-    let exe = out.join("palette-descriptions.exe");
+    let exe = out.join(if compiler.is_like_msvc() {
+        "palette-descriptions.exe"
+    } else {
+        "palette-descriptions"
+    });
     let mut build = compiler.to_command();
-    build
-        .arg(root.join("tools").join("palette-descriptions.c"))
-        .arg("/D_CRT_SECURE_NO_WARNINGS")
-        .arg(format!("/Fo{}\\", out.display()))
-        .arg(format!("/Fe{}", exe.display()));
+    build.arg(root.join("tools").join("palette-descriptions.c"));
+    if compiler.is_like_msvc() {
+        build
+            .arg("/D_CRT_SECURE_NO_WARNINGS")
+            .arg(format!("/Fo{}\\", out.display()))
+            .arg(format!("/Fe{}", exe.display()));
+    } else {
+        build.arg("-o").arg(&exe);
+    }
     let status = build.status().expect("the C compiler");
     assert!(
         status.success(),

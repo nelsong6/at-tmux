@@ -20,7 +20,9 @@
 #ifndef _WIN32
 #include <sys/ioctl.h>
 #include <netinet/in.h>
+#ifndef TMUX_BUILTIN_TERMINFO
 #include <curses.h>
+#endif
 #include <resolv.h>
 #include <termios.h>
 #endif
