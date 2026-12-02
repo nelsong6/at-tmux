@@ -1659,6 +1659,17 @@ upgrade_busy(void)
 	TAILQ_FOREACH(c, &clients, entry) {
 		if (c->flags & (CLIENT_DEAD|CLIENT_EXIT|CLIENT_SUSPENDED))
 			xasprintf(&reason, "client %s is closing", c->name);
+		else if (c->flags & CLIENT_CELLS) {
+			/*
+			 * Not yet (ATT-55): the new build would take the
+			 * window for a terminal. It carries the one socket,
+			 * CLIENT_CELLS, size and cell pixels, theme, colours,
+			 * effects, background, spare row and image ids.
+			 */
+			xasprintf(&reason, "window %s can't be carried yet",
+			    c->name);
+		}
+
 		else if (~c->flags & CLIENT_ATTACHED)
 			xasprintf(&reason, "a tmux command is running");
 		else if (c->tty_token != NULL)
