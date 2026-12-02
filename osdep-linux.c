@@ -96,7 +96,17 @@ osdep_event_init(void)
 	/* On Linux, epoll doesn't work on /dev/null (yes, really). */
 	setenv("EVENT_NOEPOLL", "1", 1);
 
+	/*
+	 * libevent from its main branch (the cargo build's, dep/libevent) reads
+	 * signals through a signalfd, which blocks them in the process mask, and
+	 * a blocked mask is inherited by every pane and job: their programs
+	 * would never get SIGHUP or SIGTERM. tmux's signals are handlers, as
+	 * libevent 2.1 always gives them.
+	 */
+	setenv("EVENT_DISALLOW_SIGNALFD", "1", 1);
+
 	base = event_init();
 	unsetenv("EVENT_NOEPOLL");
+	unsetenv("EVENT_DISALLOW_SIGNALFD");
 	return (base);
 }
