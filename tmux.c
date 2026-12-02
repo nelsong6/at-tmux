@@ -263,13 +263,17 @@ make_label(const char *label, char **cause)
 	snprintf(dir, sizeof dir, "%s\\tmux", appdata);
 	_mkdir(dir);
 
-	/* Return "tmux-<username>-<label>" as the label identifier. */
+	/*
+	 * Return "at-terminal-<username>-<label>" as the label identifier: the
+	 * pipe the world's language dials by the world's name (at-language's
+	 * transport).
+	 */
 	{
 		char username[256];
 		DWORD size = sizeof username;
 		if (!GetUserNameA(username, &size))
 			strncpy(username, "user", sizeof username);
-		xasprintf(&path, "tmux-%s-%s", username, label);
+		xasprintf(&path, "at-terminal-%s-%s", username, label);
 	}
 	return (path);
 #else

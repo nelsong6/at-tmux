@@ -1197,16 +1197,6 @@ client_dispatch_wait(struct imsg *imsg)
 		proc_send(client_peer, MSG_RESIZE, -1, NULL, 0);
 #endif
 		break;
-	case MSG_VERSION:
-		if (datalen != 0)
-			fatalx("bad MSG_VERSION size");
-
-		fprintf(stderr, "protocol version mismatch "
-		    "(client %d, server %u)\n", PROTOCOL_VERSION,
-		    imsg->hdr.peerid & 0xff);
-		client_exitval = 1;
-		proc_exit(client_proc);
-		break;
 	case MSG_FLAGS:
 		if (datalen != sizeof client_flags)
 			fatalx("bad MSG_FLAGS string");

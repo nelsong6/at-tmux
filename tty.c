@@ -84,6 +84,9 @@ static void	tty_write_one(void (*)(struct tty *, const struct tty_ctx *),
 	((tty->term->flags & TERM_DECSLRM) && (~tty->flags & TTY_LINESIZED))
 #define tty_full_width(tty, ctx) \
 	((ctx)->xoff == 0 && (ctx)->sx >= (tty)->sx)
+/* A window shifts and scrolls inside a pane's columns: SHIFT and SCROLL carry them. */
+#define tty_cells_margin(tty) \
+	(((tty)->flags & TTY_CELLS) && tty_use_margin(tty))
 
 #define TTY_BLOCK_INTERVAL (100000 /* 100 milliseconds */)
 #define TTY_BLOCK_START(tty) (1 + ((tty)->sx * (tty)->sy) * 8)
@@ -306,7 +309,10 @@ tty_set_line_size(struct tty *tty, u_int py, int size)
 		break;
 	}
 	tty_cursor(tty, 0, py);
-	tty_puts(tty, s);
+	if (tty->flags & TTY_CELLS)
+		tty_cells_line_size(tty, py, size);
+	else
+		tty_puts(tty, s);
 	tty->line_sizes[py] = size;
 
 	if (size <= 0 && (tty->flags & TTY_LINESIZED)) {
@@ -474,8 +480,11 @@ tty_open(struct tty *tty, char **cause)
 {
 	struct client	*c = tty->client;
 
-	tty->term = tty_term_create(tty, c->term_name, c->term_caps,
-	    c->term_ncaps, &c->term_features, cause);
+	if (tty->flags & TTY_CELLS)
+		tty->term = tty_term_create_cells(tty);
+	else
+		tty->term = tty_term_create(tty, c->term_name, c->term_caps,
+		    c->term_ncaps, &c->term_features, cause);
 	if (tty->term == NULL) {
 		tty_close(tty);
 		return (-1);
@@ -500,7 +509,8 @@ tty_open(struct tty *tty, char **cause)
 	evtimer_set(&tty->timer, tty_timer_callback, tty);
 
 	tty_start_tty(tty);
-	tty_keys_build(tty);
+	if (~tty->flags & TTY_CELLS)
+		tty_keys_build(tty);
 
 	return (0);
 }
@@ -564,6 +574,11 @@ tty_start_tty(struct tty *tty)
 #ifndef _WIN32
 	struct termios	 tio;
 #endif
+
+	if (tty->flags & TTY_CELLS) {
+		tty_cells_start(tty);
+		return;
+	}
 
 	setblocking(c->fd, 0);
 	event_add(&tty->event_in, NULL);
@@ -652,7 +667,7 @@ tty_start_tty(struct tty *tty)
 void
 tty_send_requests(struct tty *tty)
 {
-	if (~tty->flags & TTY_STARTED)
+	if ((~tty->flags & TTY_STARTED) || (tty->flags & TTY_CELLS))
 		return;
 
 	if (tty->term->flags & TERM_VT100LIKE) {
@@ -680,7 +695,7 @@ tty_repeat_requests(struct tty *tty, int force)
 	time_t		 t = time(NULL);
 	u_int		 n = t - tty->last_requests;
 
-	if (~tty->flags & TTY_STARTED)
+	if ((~tty->flags & TTY_STARTED) || (tty->flags & TTY_CELLS))
 		return;
 
 	if (!force && n <= TTY_REQUEST_LIMIT) {
@@ -720,6 +735,11 @@ tty_stop_tty(struct tty *tty)
 
 	event_del(&tty->event_in);
 	event_del(&tty->event_out);
+
+	if (tty->flags & TTY_CELLS) {
+		tty_cells_stop(tty);
+		return;
+	}
 
 	/*
 	 * Be flexible about error handling and try not kill the server just
@@ -801,9 +821,11 @@ void
 tty_free(struct tty *tty)
 {
 	tty_close(tty);
+	tty_cells_free(tty);
 
 	free(tty->r.ranges);
 	free(tty->line_sizes);
+
 }
 
 /*
@@ -933,6 +955,10 @@ tty_raw(struct tty *tty, const char *s)
 void
 tty_putcode(struct tty *tty, enum tty_code_code code)
 {
+	if (tty->flags & TTY_CELLS) {
+		tty_cells_code(tty, code, -1, -1, NULL, NULL);
+		return;
+	}
 	tty_puts(tty, tty_term_string(tty->term, code));
 }
 
@@ -941,6 +967,10 @@ tty_putcode_i(struct tty *tty, enum tty_code_code code, int a)
 {
 	if (a < 0)
 		return;
+	if (tty->flags & TTY_CELLS) {
+		tty_cells_code(tty, code, a, -1, NULL, NULL);
+		return;
+	}
 	tty_puts(tty, tty_term_string_i(tty->term, code, a));
 }
 
@@ -949,6 +979,10 @@ tty_putcode_ii(struct tty *tty, enum tty_code_code code, int a, int b)
 {
 	if (a < 0 || b < 0)
 		return;
+	if (tty->flags & TTY_CELLS) {
+		tty_cells_code(tty, code, a, b, NULL, NULL);
+		return;
+	}
 	tty_puts(tty, tty_term_string_ii(tty->term, code, a, b));
 }
 
@@ -957,13 +991,19 @@ tty_putcode_iii(struct tty *tty, enum tty_code_code code, int a, int b, int c)
 {
 	if (a < 0 || b < 0 || c < 0)
 		return;
+	if (tty->flags & TTY_CELLS) {
+		tty_cells_code(tty, code, a, b, NULL, NULL);
+		return;
+	}
 	tty_puts(tty, tty_term_string_iii(tty->term, code, a, b, c));
 }
 
 void
 tty_putcode_s(struct tty *tty, enum tty_code_code code, const char *a)
 {
-	if (a != NULL)
+	if (a != NULL && (tty->flags & TTY_CELLS))
+		tty_cells_code(tty, code, -1, -1, a, NULL);
+	else if (a != NULL)
 		tty_puts(tty, tty_term_string_s(tty->term, code, a));
 }
 
@@ -971,7 +1011,9 @@ void
 tty_putcode_ss(struct tty *tty, enum tty_code_code code, const char *a,
     const char *b)
 {
-	if (a != NULL && b != NULL)
+	if (a != NULL && b != NULL && (tty->flags & TTY_CELLS))
+		tty_cells_code(tty, code, -1, -1, a, b);
+	else if (a != NULL && b != NULL)
 		tty_puts(tty, tty_term_string_ss(tty->term, code, a, b));
 }
 
@@ -979,6 +1021,13 @@ static void
 tty_add(struct tty *tty, const char *buf, size_t len)
 {
 	struct client	*c = tty->client;
+
+	/* No escape code reaches a window: what isn't a cell is a bug. */
+	if (tty->flags & TTY_CELLS) {
+		log_debug("%s: untyped output dropped: %.*s", c->name,
+		    (int)len, buf);
+		return;
+	}
 
 	if (tty->flags & TTY_BLOCK) {
 		tty->discarded += len;
@@ -1007,6 +1056,17 @@ void
 tty_putc(struct tty *tty, u_char ch)
 {
 	const char	*acs;
+
+	if (tty->flags & TTY_CELLS) {
+		if (ch < 0x20 || ch == 0x7f)
+			tty_cells_control(tty, ch);
+		else if ((tty->cell.attr & GRID_ATTR_CHARSET) &&
+		    (acs = tty_acs_get(tty, ch)) != NULL)
+			tty_cells_put(tty, acs, strlen(acs), 1);
+		else
+			tty_cells_put(tty, (const char *)&ch, 1, 1);
+		return;
+	}
 
 	if ((tty->term->flags & TERM_NOAM) &&
 	    ch >= 0x20 && ch != 0x7f &&
@@ -1044,6 +1104,10 @@ tty_putc(struct tty *tty, u_char ch)
 void
 tty_putn(struct tty *tty, const void *buf, size_t len, u_int width)
 {
+	if (tty->flags & TTY_CELLS) {
+		tty_cells_putn(tty, buf, len, width);
+		return;
+	}
 	if ((tty->term->flags & TERM_NOAM) &&
 	    tty->cy == tty->sy - 1 &&
 	    tty->cx + len >= tty->sx)
@@ -1078,6 +1142,10 @@ tty_set_italics(struct tty *tty)
 void
 tty_set_title(struct tty *tty, const char *title)
 {
+	if (tty->flags & TTY_CELLS) {
+		tty_cells_title(tty, title);
+		return;
+	}
 	if (!tty_term_has(tty->term, TTYC_TSL) ||
 	    !tty_term_has(tty->term, TTYC_FSL))
 		return;
@@ -1090,6 +1158,10 @@ tty_set_title(struct tty *tty, const char *title)
 void
 tty_set_path(struct tty *tty, const char *title)
 {
+	if (tty->flags & TTY_CELLS) {
+		tty_cells_path(tty, title);
+		return;
+	}
 	if (!tty_term_has(tty->term, TTYC_SWD) ||
 	    !tty_term_has(tty->term, TTYC_FSL))
 		return;
@@ -1235,7 +1307,10 @@ tty_update_mode(struct tty *tty, int mode, struct screen *s)
 		    screen_mode_to_string(mode));
 	}
 
-	if ((changed & ALL_MOUSE_MODES) && tty_term_has(term, TTYC_KMOUS)) {
+	if ((changed & ALL_MOUSE_MODES) && (tty->flags & TTY_CELLS))
+		tty_cells_mouse_mode(tty, mode);
+	else if ((changed & ALL_MOUSE_MODES) &&
+	    tty_term_has(term, TTYC_KMOUS)) {
 		/*
 		 * If the mouse modes have changed, clear then all and apply
 		 * again. There are differences in how terminals track the
@@ -1738,6 +1813,12 @@ tty_clear_area(struct tty *tty, const struct grid_cell *defaults, u_int py,
 
 	/* If genuine BCE is available, can try escape sequences. */
 	if (c->overlay_check == NULL && !tty_fake_bce(tty, defaults, bg)) {
+		/* A window clears any rectangle. */
+		if (tty->flags & TTY_CELLS) {
+			tty_cells_clear(tty, px, py, nx, ny);
+			return;
+		}
+
 		/* Use ED if clearing off the bottom of the terminal. */
 		if (px == 0 &&
 		    px + nx >= tty->sx &&
@@ -2068,7 +2149,7 @@ tty_cmd_insertcharacter(struct tty *tty, const struct tty_ctx *ctx)
 	struct client	*c = tty->client;
 
 	if (ctx->bigger ||
-	    !tty_full_width(tty, ctx) ||
+	    (!tty_full_width(tty, ctx) && !tty_cells_margin(tty)) ||
 	    tty_fake_bce(tty, &ctx->defaults, ctx->bg) ||
 	    (!tty_term_has(tty->term, TTYC_ICH) &&
 	    !tty_term_has(tty->term, TTYC_ICH1)) ||
@@ -2081,6 +2162,8 @@ tty_cmd_insertcharacter(struct tty *tty, const struct tty_ctx *ctx)
 	tty_default_attributes(tty, &ctx->defaults, ctx->palette, ctx->bg,
 	    ctx->s->hyperlinks);
 
+	if (tty_cells_margin(tty))
+		tty_margin_pane(tty, ctx);
 	tty_cursor_pane(tty, ctx, ctx->ocx, ctx->ocy);
 
 	tty_emulate_repeat(tty, TTYC_ICH, TTYC_ICH1, ctx->num);
@@ -2092,7 +2175,7 @@ tty_cmd_deletecharacter(struct tty *tty, const struct tty_ctx *ctx)
 	struct client	*c = tty->client;
 
 	if (ctx->bigger ||
-	    !tty_full_width(tty, ctx) ||
+	    (!tty_full_width(tty, ctx) && !tty_cells_margin(tty)) ||
 	    tty_fake_bce(tty, &ctx->defaults, ctx->bg) ||
 	    (!tty_term_has(tty->term, TTYC_DCH) &&
 	    !tty_term_has(tty->term, TTYC_DCH1)) ||
@@ -2105,6 +2188,8 @@ tty_cmd_deletecharacter(struct tty *tty, const struct tty_ctx *ctx)
 	tty_default_attributes(tty, &ctx->defaults, ctx->palette, ctx->bg,
 	    ctx->s->hyperlinks);
 
+	if (tty_cells_margin(tty))
+		tty_margin_pane(tty, ctx);
 	tty_cursor_pane(tty, ctx, ctx->ocx, ctx->ocy);
 
 	tty_emulate_repeat(tty, TTYC_DCH, TTYC_DCH1, ctx->num);
@@ -2130,7 +2215,7 @@ tty_cmd_insertline(struct tty *tty, const struct tty_ctx *ctx)
 	struct client	*c = tty->client;
 
 	if (ctx->bigger ||
-	    !tty_full_width(tty, ctx) ||
+	    (!tty_full_width(tty, ctx) && !tty_cells_margin(tty)) ||
 	    tty_fake_bce(tty, &ctx->defaults, ctx->bg) ||
 	    !tty_term_has(tty->term, TTYC_CSR) ||
 	    !tty_term_has(tty->term, TTYC_IL1) ||
@@ -2146,7 +2231,10 @@ tty_cmd_insertline(struct tty *tty, const struct tty_ctx *ctx)
 	    ctx->s->hyperlinks);
 
 	tty_region_pane(tty, ctx, ctx->orupper, ctx->orlower);
-	tty_margin_off(tty);
+	if (tty_cells_margin(tty))
+		tty_margin_pane(tty, ctx);
+	else
+		tty_margin_off(tty);
 	tty_cursor_pane(tty, ctx, ctx->ocx, ctx->ocy);
 
 	tty_emulate_repeat(tty, TTYC_IL, TTYC_IL1, ctx->num);
@@ -2159,7 +2247,7 @@ tty_cmd_deleteline(struct tty *tty, const struct tty_ctx *ctx)
 	struct client	*c = tty->client;
 
 	if (ctx->bigger ||
-	    !tty_full_width(tty, ctx) ||
+	    (!tty_full_width(tty, ctx) && !tty_cells_margin(tty)) ||
 	    tty_fake_bce(tty, &ctx->defaults, ctx->bg) ||
 	    !tty_term_has(tty->term, TTYC_CSR) ||
 	    !tty_term_has(tty->term, TTYC_DL1) ||
@@ -2175,7 +2263,10 @@ tty_cmd_deleteline(struct tty *tty, const struct tty_ctx *ctx)
 	    ctx->s->hyperlinks);
 
 	tty_region_pane(tty, ctx, ctx->orupper, ctx->orlower);
-	tty_margin_off(tty);
+	if (tty_cells_margin(tty))
+		tty_margin_pane(tty, ctx);
+	else
+		tty_margin_off(tty);
 	tty_cursor_pane(tty, ctx, ctx->ocx, ctx->ocy);
 
 	tty_emulate_repeat(tty, TTYC_DL, TTYC_DL1, ctx->num);
@@ -2621,6 +2712,10 @@ tty_set_selection(struct tty *tty, const char *flags, const char *buf,
 
 	if (~tty->flags & TTY_STARTED)
 		return;
+	if (tty->flags & TTY_CELLS) {
+		tty_cells_selection(tty, flags, buf, len);
+		return;
+	}
 	if (!tty_term_has(tty->term, TTYC_MS))
 		return;
 
@@ -2637,6 +2732,9 @@ tty_set_selection(struct tty *tty, const char *flags, const char *buf,
 void
 tty_cmd_rawstring(struct tty *tty, const struct tty_ctx *ctx)
 {
+	/* Passthrough is bytes for a parser; a window has none. */
+	if (tty->flags & TTY_CELLS)
+		return;
 	tty->flags |= TTY_NOBLOCK;
 	tty_add(tty, ctx->ptr, ctx->num);
 	tty_invalidate(tty);
@@ -2651,6 +2749,10 @@ tty_cmd_sixelimage(struct tty *tty, const struct tty_ctx *ctx)
 	u_int			 cx = ctx->ocx, cy = ctx->ocy, sx, sy;
 	u_int			 i, j, x, y, rx, ry;
 	int			 fallback = 0;
+
+	/* Not yet: a window gets a sixel image as a picture (ATT-55). */
+	if (tty->flags & TTY_CELLS)
+		return;
 
 	if ((~tty->term->flags & TERM_SIXEL) &&
             !tty_term_has(tty->term, TTYC_SXL))
@@ -2934,6 +3036,15 @@ tty_cursor(struct tty *tty, u_int cx, u_int cy)
 	if (tty->flags & TTY_BLOCK)
 		return;
 
+	/* A window's cells are placed where they go: only the model moves. */
+	if (tty->flags & TTY_CELLS) {
+		if (cx > tty->sx - 1 && !(cx == tty->cx && cy == tty->cy))
+			cx = tty->sx - 1;
+		tty->cx = cx;
+		tty->cy = cy;
+		return;
+	}
+
 	thisx = tty->cx;
 	thisy = tty->cy;
 
@@ -3106,6 +3217,18 @@ tty_attributes(struct tty *tty, const struct grid_cell *gc,
 		if (gc2.bg == 8)
 			gc2.bg = defaults->bg;
 	}
+
+	/* A window takes the resolved look with each run of cells. */
+	if (tty->flags & TTY_CELLS) {
+		tty_check_fg(tty, palette, &gc2);
+		tty_check_bg(tty, palette, &gc2);
+		tty_check_us(tty, palette, &gc2);
+		tty_cells_attributes(tty, &gc2, hl);
+		memcpy(tc, &gc2, sizeof *tc);
+		memcpy(&tty->last_cell, &gc2, sizeof tty->last_cell);
+		return;
+	}
+
 
 	/* Ignore cell if it is the same as the last one. */
 	if (gc2.attr == tty->last_cell.attr &&

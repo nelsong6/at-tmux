@@ -696,6 +696,52 @@ error:
 	return (NULL);
 }
 
+/*
+ * The window's terminal (tty-cells.c), built in: no terminfo and nothing
+ * parsed. It has everything the window draws, so tty.c never takes a fallback
+ * for want of a capability, and no sixel: pictures go to the window as
+ * pictures. Its strings are empty because none is ever sent; tty.c turns each
+ * code into a cell operation instead.
+ */
+struct tty_term *
+tty_term_create_cells(struct tty *tty)
+{
+	struct tty_term	*term;
+	struct tty_code	*code;
+	u_int		 i;
+
+	term = xcalloc(1, sizeof *term);
+	term->tty = tty;
+	term->name = xstrdup("at-terminal");
+	term->codes = xcalloc(tty_term_ncodes(), sizeof *term->codes);
+	LIST_INSERT_HEAD(&tty_terms, term, entry);
+
+	for (i = 0; i < tty_term_ncodes(); i++) {
+		code = &term->codes[i];
+		switch (tty_term_codes[i].type) {
+		case TTYCODE_NONE:
+			break;
+		case TTYCODE_STRING:
+			code->type = TTYCODE_STRING;
+			code->value.string = xstrdup("");
+			break;
+		case TTYCODE_NUMBER:
+			code->type = TTYCODE_NUMBER;
+			code->value.number = (i == TTYC_COLORS) ? 256 : 1;
+			break;
+		case TTYCODE_FLAG:
+			if (i == TTYC_SXL)
+				break;
+			code->type = TTYCODE_FLAG;
+			code->value.flag = 1;
+			break;
+		}
+	}
+	term->flags = TERM_256COLOURS|TERM_RGBCOLOURS|TERM_DECSLRM|
+	    TERM_VT100LIKE;
+	return (term);
+}
+
 void
 tty_term_free(struct tty_term *term)
 {

@@ -22,6 +22,15 @@ name = "tmux"
 path = "src/main.rs"
 
 [dependencies]
+# The world's language: its Rust (the tests' window) and, by links metadata, its C,
+# which build.rs compiles. LOCAL ONLY: a path to at-protocol checked out beside this
+# repo, for the join's development; at the cutover this is a git dependency by
+# release tag (never a commit).
+at-language = { path = "../at-protocol/gen/rust" }
 
 [build-dependencies]
 cc = { version = "1.2", features = ["parallel"] }
+
+[dev-dependencies]
+# The tests' window decodes and encodes the language's messages.
+prost = "0.14"

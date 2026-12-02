@@ -76,6 +76,15 @@ enum msgtype {
 	MSG_WIN32_TTY_OUTPUT,
 	MSG_WIN32_TTY_RESIZE,
 #endif
+
+	/*
+	 * The world's language (at-protocol proto/at/wire.proto): each payload
+	 * is a ToSessions or FromSessions message.
+	 */
+	MSG_LANGUAGE_REQUEST = 500,
+	MSG_LANGUAGE_ANSWER = 501,
+	MSG_LANGUAGE_EVENT = 502,
+	MSG_WINDOW = 503,
 };
 
 /*

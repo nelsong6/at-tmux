@@ -1741,6 +1741,7 @@ struct tty {
 #define TTY_EXTKEYS 0x20000
 #define TTY_CELLWAIT 0x40000
 #define TTY_THEMEASKED 0x80000
+#define TTY_CELLS 0x100000 /* a window: cells, not escape codes (tty-cells.c) */
 #define TTY_ALL_REQUEST_FLAGS \
 	(TTY_HAVEDA|TTY_HAVEDA2|TTY_HAVEXDA)
 	int		 flags;
@@ -1783,6 +1784,9 @@ struct tty {
 	struct event	 key_timer;
 	u_int		 key_delay;	/* ms key_timer was started with */
 	struct tty_key	*key_tree;
+
+	/* A window's drawing as cells (tty-cells.c), when TTY_CELLS. */
+	struct tty_cells *cells;
 };
 
 /* Terminal command context. */
@@ -2176,6 +2180,7 @@ struct client {
 #define CLIENT_ASSUMEPASTING 0x2000000000ULL
 #define CLIENT_REDRAWSCROLLBARS 0x4000000000ULL
 #define CLIENT_NO_DETACH_ON_DESTROY 0x8000000000ULL
+#define CLIENT_CELLS 0x10000000000ULL /* the window role (server-window.c) */
 #define CLIENT_ALLREDRAWFLAGS		\
 	(CLIENT_REDRAWWINDOW|		\
 	 CLIENT_REDRAWSTATUS|		\
@@ -2469,6 +2474,7 @@ struct tmuxpeer *proc_add_peer(struct tmuxproc *, int,
 void	proc_remove_peer(struct tmuxpeer *);
 void	proc_kill_peer(struct tmuxpeer *);
 void	proc_flush_peer(struct tmuxpeer *);
+u_int	proc_peer_queued(struct tmuxpeer *);
 #ifdef HAVE_SERVER_UPGRADE
 int	proc_peer_read_pending(struct tmuxpeer *);
 #endif
@@ -2830,6 +2836,7 @@ extern struct tty_terms tty_terms;
 u_int		 tty_term_ncodes(void);
 void		 tty_term_apply(struct tty_term *, const char *, int);
 void		 tty_term_apply_overrides(struct tty_term *);
+struct tty_term *tty_term_create_cells(struct tty *);
 struct tty_term *tty_term_create(struct tty *, char *, char **, u_int, int *,
 		     char **);
 void		 tty_term_free(struct tty_term *);
@@ -3182,6 +3189,8 @@ int	 server_client_check_nested(struct client *);
 int	 server_client_handle_key(struct client *, struct key_event *);
 struct client *server_client_create(int);
 void	 server_client_set_name(struct client *);
+void	 server_client_update_latest(struct client *);
+
 int	 server_client_open(struct client *, char **);
 void	 server_client_unref(struct client *);
 void	 server_client_set_session(struct client *, struct session *);
@@ -4096,6 +4105,38 @@ void		 tty_draw_placeholders(struct tty *, struct screen *, u_int, u_int,
 		     u_int, u_int, u_int);
 
 #ifdef HAVE_AT_PROTOCOL
+/* tty-cells.c */
+struct tty_cells;
+struct at_proto_msg;
+void	tty_cells_create(struct tty *);
+void	tty_cells_free(struct tty *);
+void	tty_cells_start(struct tty *);
+void	tty_cells_stop(struct tty *);
+void	tty_cells_code(struct tty *, enum tty_code_code, int, int,
+	    const char *, const char *);
+void	tty_cells_put(struct tty *, const char *, size_t, u_int);
+void	tty_cells_putn(struct tty *, const char *, size_t, u_int);
+void	tty_cells_control(struct tty *, u_char);
+void	tty_cells_clear(struct tty *, u_int, u_int, u_int, u_int);
+void	tty_cells_line_size(struct tty *, u_int, int);
+void	tty_cells_attributes(struct tty *, const struct grid_cell *,
+	    struct hyperlinks *);
+void	tty_cells_discard(struct tty *);
+void	tty_cells_flush(struct tty *);
+void	tty_cells_flush_all(void);
+void	tty_cells_title(struct tty *, const char *);
+void	tty_cells_path(struct tty *, const char *);
+void	tty_cells_mouse_mode(struct tty *, int);
+void	tty_cells_bell(struct tty *);
+void	tty_cells_selection(struct tty *, const char *, const char *, size_t);
+int	tty_cells_at(struct tty *, const struct at_proto_msg *);
+void	tty_cells_exit(struct client *);
+void	tty_cells_set_colours(struct tty *, int, int, const u_int *, u_int);
+int	tty_cells_palette(struct tty *, u_int);
+
+/* server-window.c */
+void	server_window_dispatch(struct client *, struct imsg *);
+
 /* tty-at.c */
 const char	*tty_at_version(void);
 void		 tty_at_hello(struct tty *);
@@ -4111,6 +4152,8 @@ void		 tty_at_spare_space(struct tty *, u_int);
 void		 tty_at_spare_update(struct client *);
 void		 tty_at_spare_window(struct window *);
 void		 tty_at_background_update(struct client *);
+void		 tty_at_effects_names(struct tty *, char **, u_int);
+
 void		 tty_at_background_all(void);
 #endif
 

@@ -61,7 +61,6 @@ static void	server_client_check_modes(struct client *);
 static void	server_client_set_title(struct client *);
 static void	server_client_set_path(struct client *);
 static void	server_client_reset_state(struct client *);
-static void	server_client_update_latest(struct client *);
 static void	server_client_dispatch(struct imsg *, void *);
 static int	server_client_dispatch_command(struct client *, struct imsg *);
 static int	server_client_dispatch_identify(struct client *, struct imsg *);
@@ -2489,8 +2488,9 @@ server_client_is_assume_paste(struct client *c)
 }
 
 /* Has the latest client changed? */
-static void
+void
 server_client_update_latest(struct client *c)
+
 {
 	struct window	*w;
 
@@ -2914,7 +2914,11 @@ server_client_loop(void)
 		TAILQ_FOREACH(wp, &w->panes, entry)
 			window_pane_send_theme_update(wp);
 	}
+
+	/* Send each window what was drawn for it, whole. */
+	tty_cells_flush_all();
 }
+
 
 /* Check if window needs to be resized. */
 static void
@@ -3280,6 +3284,13 @@ server_client_check_exit(struct client *c)
 	}
 	c->flags |= CLIENT_EXITED;
 
+	if (c->flags & CLIENT_CELLS) {
+		tty_cells_exit(c);
+		free(c->exit_session);
+		free(c->exit_message);
+		return;
+	}
+
 	switch (c->exit_type) {
 	case CLIENT_EXIT_RETURN:
 		if (c->exit_message != NULL)
@@ -3557,6 +3568,17 @@ server_client_dispatch(struct imsg *imsg, void *arg)
 	}
 
 	datalen = imsg->hdr.len - IMSG_HEADER_SIZE;
+
+	/*
+	 * The window speaks only its own messages: it has no console, no files
+	 * and no command line.
+	 */
+	if (imsg->hdr.type == MSG_WINDOW) {
+		server_window_dispatch(c, imsg);
+		return;
+	}
+	if (c->flags & CLIENT_CELLS)
+		goto bad;
 
 	switch (imsg->hdr.type) {
 	case MSG_IDENTIFY_CLIENTPID:

@@ -74,7 +74,11 @@ tty_at_send(struct tty *tty, const at_proto_msg *msg)
 		    at_proto_kind_name(msg->kind));
 		return (-1);
 	}
+	/* A window gets the same message as a plain message of its own. */
+	if (tty->flags & TTY_CELLS)
+		return (tty_cells_at(tty, msg));
 	if (at_proto_encode(msg, &out, &len) != 0) {
+
 		log_debug("%s: can't encode %s", tty->client->name,
 		    at_proto_kind_name(msg->kind));
 		return (-1);
@@ -504,7 +508,26 @@ tty_at_effects_set(struct tty *tty, const at_proto_effects *effects)
 	    tty->at_neffects);
 }
 
+/* The effects a window says it draws, by name (its Effects message). */
+void
+tty_at_effects_names(struct tty *tty, char **names, u_int n)
+{
+	u_int	i;
+
+	for (i = 0; i < tty->at_neffects; i++)
+		free(tty->at_effects[i]);
+	free(tty->at_effects);
+	tty->at_effects = xreallocarray(NULL, n == 0 ? 1 : n,
+	    sizeof *tty->at_effects);
+	for (i = 0; i < n; i++)
+		tty->at_effects[i] = xstrdup(names[i]);
+	tty->at_neffects = n;
+	log_debug("%s: the window draws %u effects", tty->client->name, n);
+	tty_at_background_update(tty->client);
+}
+
 /* A window's own effect, or "" for none. */
+
 static const char *
 tty_at_window_effect(struct window *w)
 {

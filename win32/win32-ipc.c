@@ -2,7 +2,7 @@
  * IPC layer for Windows.
  *
  * Uses a named pipe for discovery/authentication and TCP for data.
- * The server creates \\.\pipe\tmux-<user>-<label> with a DACL restricting
+ * The server creates \\.\pipe\at-terminal-<user>-<label> with a DACL restricting
  * access to the current user.  A background thread accepts pipe connections,
  * generates an ephemeral nonce, and writes "port:nonce\n" to the client.
  * The client then connects to the TCP port and sends the nonce.  This gives
@@ -76,9 +76,9 @@ static struct pipe_listener	pipe_listeners[] = {
 
 /*
  * Get the named pipe path for a label.
- * The label (socket_path) is already "tmux-<username>-<label>" from
+ * The label (socket_path) is already "at-terminal-<username>-<label>" from
  * make_label() in tmux.c, so we just prepend the pipe namespace.
- * Returns pointer to a static buffer: \\.\pipe\tmux-<USERNAME>-<label>
+ * Returns pointer to a static buffer: \\.\pipe\at-terminal-<USERNAME>-<label>
  */
 static const char *
 get_pipe_name(const char *label)
@@ -89,7 +89,7 @@ get_pipe_name(const char *label)
 	return (name);
 }
 
-/* The low pipe's path for a label: \\.\pipe\tmux-<USERNAME>-<label>@low */
+/* The low pipe's path for a label: \\.\pipe\at-terminal-<USERNAME>-<label>@low */
 static const char *
 get_low_pipe_name(const char *label)
 {

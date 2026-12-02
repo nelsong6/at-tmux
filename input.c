@@ -3432,9 +3432,21 @@ input_add_request(struct input_ctx *ictx, enum input_request_type type, int idx)
 	ir->end = ictx->input_end;
 	TAILQ_INSERT_TAIL(&c->input_requests, ir, centry);
 
+	/* A window said its palette when it attached: answer from that. */
+	if (type == INPUT_REQUEST_PALETTE && (c->flags & CLIENT_CELLS)) {
+		struct input_request_palette_data	pd;
+
+		pd.idx = idx;
+		pd.c = tty_cells_palette(&c->tty, idx);
+		if (pd.c != -1)
+			input_request_reply(c, INPUT_REQUEST_PALETTE, &pd);
+		return (0);
+	}
+
 	switch (type) {
 	case INPUT_REQUEST_PALETTE:
 		xsnprintf(s, sizeof s, "\033]4;%d;?\033\\", idx);
+
 		tty_puts(&c->tty, s);
 		tty_exchanged(&c->tty);
 		break;

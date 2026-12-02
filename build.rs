@@ -16,6 +16,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// at-tmux's own sources that speak the world's language, compiled only here: the
+/// CMake build has no language, so CMakeLists.txt does not list them.
+const LANGUAGE_SOURCES: &[&str] = &["tty-cells.c", "server-window.c"];
+
 fn main() {
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
@@ -131,6 +135,25 @@ fn main() {
             println!("cargo:rerun-if-changed={file}");
             tmux.file(root.join(file));
         }
+    }
+    // The world's language (at-protocol's gen/c, which the at-language crate
+    // names by its links metadata): the protobuf-c output, the runtime it was
+    // generated for and the sessions role's glue, compiled with tmux because
+    // the glue includes tmux.h; and the sessions role's side of the window's
+    // connection, which speaks it.
+    let language = PathBuf::from(
+        env::var("DEP_AT_LANGUAGE_C").expect("the at-language crate's C (links metadata)"),
+    );
+    println!("cargo:rerun-if-changed={}", language.display());
+    tmux.include(&language);
+    for file in sources_in(&language.join("at")) {
+        tmux.file(file);
+    }
+    tmux.file(language.join("protobuf-c").join("protobuf-c.c"));
+    tmux.file(language.join("at-glue.c"));
+    for file in LANGUAGE_SOURCES {
+        println!("cargo:rerun-if-changed={file}");
+        tmux.file(root.join(file));
     }
     tmux.compile("tmux");
 

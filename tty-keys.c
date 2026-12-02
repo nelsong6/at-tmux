@@ -608,8 +608,11 @@ tty_keys_build(struct tty *tty)
 void
 tty_keys_free(struct tty *tty)
 {
-	tty_keys_free1(tty->key_tree);
+	if (tty->key_tree != NULL)
+		tty_keys_free1(tty->key_tree);
+	tty->key_tree = NULL;
 }
+
 
 /* Free a single key. */
 static void
