@@ -60,6 +60,22 @@ beside it). Changing a pin (a port's REF, or vendor.sh's for libevent and utf8pr
 running `sh dep/vendor.sh <name>` and committing what it wrote; build.rs refuses a
 vendored copy whose commit isn't the port's.
 
+The crate builds on Linux too (ATT-55), for the Linux laptop (Kubuntu, glibc, x86_64):
+`cargo build` makes `target/debug/tmux` (`TEST_TMUX` for the `regress/*.sh` that aren't
+`win32-`), with no system libraries but glibc's (libresolv, libm). build.rs compiles
+`CMakeLists.txt`'s `TMUX_SOURCES` (the same list autotools builds) with
+`osdep-linux.c`, `osdep-linux-keys.c` and the compat files configure picks there (its
+`TMUX_LINUX`), and includes `config/linux.h` in every file: configure's answers on that
+machine, captured once from `./configure --enable-utf8proc` (the file says how to
+refresh it). terminfo is the built-in xterm-256color table and `tparm`
+(`win32/win32-terminfo.c`, no Windows API) as on Windows, selected by
+`TMUX_BUILTIN_TERMINFO`, so no ncurses; the autotools build still links ncurses.
+libevent's Linux backends (epoll, poll, select, signalfd) and its configuration
+(`dep/libevent/linux/`) come from `dep/vendor.sh libevent` run on Linux, which writes
+the configuration of the OS it runs on and keeps the other's; each carries the commit it
+was configured at, and build.rs refuses one that isn't the vendored commit. macOS waits
+for ATT-24: build.rs stops there, saying what it needs (`fn macos`).
+
 ## Test Suite
 
 The tests run on every PR that changes the code, and a failing one keeps the change from the PCs (PIPT-21; Nelson lands one anyway by saying so, through `pull-request merge`). `CMakeLists.txt` registers them with CTest, which pipeline-templates' `cmake` suite runs after building the `ci` preset on upstairspc's runner, four at a time, each through Git Bash and `win32-run.sh`. Each test has a folder of its own, `t/<name>` in the build folder (`regress/win32-stage.cmake`), holding its own copy of the `tmux.exe` it runs and what it needs beside it (the PDB, `conpty.dll` and `OpenConsole.exe` for the `conpty-` set, or for the crash log test a package with the build's PDB moved beside the exe), and a `TEMP` of its own; `TEST_BUILD` names that folder, so `win32-run.sh` checks and ends only its processes. The tests that bind a global key take turns, since one is registered for the whole desktop. On a PC, `ctest --test-dir <build> -C Release -R <name>` runs one. The scripts in `regress/`:
