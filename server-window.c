@@ -142,6 +142,8 @@ server_window_attach(struct client *c, const At__Attach *at)
 		free(var);
 	}
 	c->term_name = xstrdup("at-terminal");
+	c->ttyname = xstrdup(""); /* a window is no terminal device */
+
 
 	memset(&c->tty, 0, sizeof c->tty);
 	c->tty.client = c;

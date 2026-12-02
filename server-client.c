@@ -282,9 +282,10 @@ server_client_check_nested(struct client *c)
 		return (0);
 
 	RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
-		if (strcmp(wp->tty, c->ttyname) == 0)
+		if (*c->ttyname != '\0' && strcmp(wp->tty, c->ttyname) == 0)
 			return (1);
 	}
+
 	return (0);
 }
 
@@ -2467,9 +2468,11 @@ server_client_is_assume_paste(struct client *c)
 	struct timeval	 tv;
 	int		 t;
 
-	if (c->flags & CLIENT_BRACKETPASTING)
+	/* A window's paste is typed (Paste): its keys are always keys. */
+	if (c->flags & (CLIENT_BRACKETPASTING|CLIENT_CELLS))
 		return (0);
 	if ((t = options_get_number(s->options, "assume-paste-time")) == 0)
+
 		return (0);
 
 	timersub(&c->activity_time, &c->last_activity_time, &tv);

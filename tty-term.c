@@ -404,6 +404,9 @@ tty_term_apply(struct tty_term *term, const char *capabilities, int quiet)
 			if (strcmp(s, ent->name) != 0)
 				continue;
 			code = &term->codes[i];
+		/* No bidi isolates: they are bytes for a parser. */
+		if (i == TTYC_BIDI)
+			continue;
 
 			if (remove) {
 				code->type = TTYCODE_NONE;

@@ -90,7 +90,9 @@ cmd_find_inside_pane(struct client *c)
 		return (NULL);
 
 	RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
-		if (wp->fd != -1 && strcmp(wp->tty, c->ttyname) == 0)
+		if (wp->fd != -1 && *c->ttyname != '\0' &&
+		    strcmp(wp->tty, c->ttyname) == 0)
+
 			break;
 	}
 	if (wp == NULL) {

@@ -7,6 +7,10 @@
 //! command line and tmux decides from there whether it is the server (`-D`), a
 //! command for a running server, or a client.
 
+// The world's language is a dependency for its C, which build.rs compiles with
+// tmux's (links metadata); its Rust is the window's, which the tests use.
+use at_language as _;
+
 #[cfg(windows)]
 use std::ffi::{c_char, c_int, CString, OsString};
 
