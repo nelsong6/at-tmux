@@ -395,7 +395,7 @@
 #define EVENT__HAVE_SYS_TIMERFD_H 1
 
 /* Define to 1 if you have the <sys/signalfd.h> header file. */
-#define EVENT__HAVE_SYS_SIGNALFD_H 1
+/* #undef EVENT__HAVE_SYS_SIGNALFD_H */
 
 /* Define to 1 if you have the <sys/time.h> header file. */
 #define EVENT__HAVE_SYS_TIME_H 1
