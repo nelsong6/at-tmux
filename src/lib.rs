@@ -2,36 +2,26 @@
 //!
 //! at-terminal and at-tmux are one program: the window, the process that keeps the
 //! sessions, and the `tmux` command line are roles of one artifact. This crate is
-//! tmux's C (build.rs compiles what CMakeLists.txt lists) behind one entry, [`run`],
+//! tmux's C (build.rs compiles it, on Windows and Linux) behind one entry, [`run`],
 //! which is tmux's `main`: a role binary in at-terminal's workspace hands it the
 //! command line and tmux decides from there whether it is the server (`-D`), a
 //! command for a running server, or a client.
 
-#[cfg(windows)]
 use std::ffi::{c_char, c_int, CString, OsString};
 
-#[cfg(windows)]
 unsafe extern "C" {
     /// tmux.c's `main`, kept under this name so a Rust binary can be the program.
     fn tmux_main(argc: c_int, argv: *mut *mut c_char) -> c_int;
 }
 
-/// Run tmux with these arguments, the program name first, as `tmux.exe` would from
-/// the same command line. tmux ends the process itself on every path (`exit`), so
-/// this returns only if it didn't, with what it would have exited with.
-#[cfg(windows)]
+/// Run tmux with these arguments, the program name first, as `tmux` would from the
+/// same command line. tmux ends the process itself on every path (`exit`), so this
+/// returns only if it didn't, with what it would have exited with.
 pub fn run<I>(args: I) -> i32
 where
     I: IntoIterator<Item = OsString>,
 {
-    let owned: Vec<CString> = args
-        .into_iter()
-        .map(|arg| {
-            let utf8 = arg.to_string_lossy().into_owned();
-            // tmux reads C strings; a NUL inside an argument can't be one.
-            CString::new(utf8.replace('\0', "")).expect("no NUL left")
-        })
-        .collect();
+    let owned: Vec<CString> = args.into_iter().map(c_string).collect();
     let mut argv: Vec<*mut c_char> = owned
         .iter()
         .map(|arg| arg.as_ptr() as *mut c_char)
@@ -41,4 +31,15 @@ where
     // SAFETY: argv holds argc valid NUL-terminated strings and a NULL after them, and
     // `owned` outlives the call; tmux_main reads them as a C main does.
     unsafe { tmux_main(argc, argv.as_mut_ptr()) }
+}
+
+/// An argument as tmux's C reads it: on Unix its bytes as they came, on Windows its
+/// UTF-8. A NUL inside an argument can't be in a C string, so it is dropped.
+fn c_string(arg: OsString) -> CString {
+    #[cfg(unix)]
+    let mut bytes = std::os::unix::ffi::OsStringExt::into_vec(arg);
+    #[cfg(not(unix))]
+    let mut bytes = arg.to_string_lossy().into_owned().into_bytes();
+    bytes.retain(|&byte| byte != 0);
+    CString::new(bytes).expect("no NUL left")
 }

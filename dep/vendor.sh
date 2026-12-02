@@ -53,13 +53,32 @@ fetch() {
 }
 
 # libevent's configure step over the whole fetched tree, for the two headers it
-# writes: msvc/evconfig-private.h and msvc/event2/event-config.h.
+# writes (evconfig-private.h, event2/event-config.h), on the machine running this:
+# msvc/ on Windows (the Visual Studio generator, so no build environment is needed
+# first), linux/ on Linux. Each is marked with the commit it was configured at
+# (<dir>/.ref), which build.rs checks, so a pin moved on one machine fails the
+# build on the other until this runs there too.
 libevent_configure() {
 	cmake=$(command -v cmake || true)
-	vs="/c/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools"
-	[ -n "$cmake" ] || cmake="$vs/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"
-	if [ ! -x "$cmake" ]; then
-		echo "vendor.sh: libevent's configuration needs cmake and Visual Studio's C compiler" >&2
+	case $(uname -s) in
+	MINGW* | MSYS* | CYGWIN*)
+		dir=msvc
+		vs="/c/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools"
+		[ -n "$cmake" ] || cmake="$vs/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"
+		set -- -G "Visual Studio 17 2022" -A x64
+		;;
+	Linux)
+		dir=linux
+		set --
+		;;
+	*)
+		# macOS: kqueue.c is vendored; its configuration comes with ATT-24.
+		echo "vendor.sh: no libevent configuration for $(uname -s) yet (ATT-24)" >&2
+		exit 1
+		;;
+	esac
+	if [ -z "$cmake" ] || [ ! -x "$cmake" ]; then
+		echo "vendor.sh: libevent's configuration needs cmake and a C compiler" >&2
 		exit 1
 	fi
 	work=$(mktemp -d)
@@ -67,15 +86,17 @@ libevent_configure() {
 	git init -q "$work"
 	GIT_TERMINAL_PROMPT=0 git -C "$work" fetch -q --depth 1 "${LIBEVENT_URL:-https://github.com/libevent/libevent.git}" "$LIBEVENT_REF"
 	git -C "$work" -c core.autocrlf=false -c advice.detachedHead=false checkout -q FETCH_HEAD
-	"$cmake" -S "$work" -B "$build" -G "Visual Studio 17 2022" -A x64 \
+	"$cmake" -S "$work" -B "$build" "$@" \
 	    -DEVENT__LIBRARY_TYPE=STATIC -DEVENT__DISABLE_OPENSSL=ON -DEVENT__DISABLE_MBEDTLS=ON \
 	    -DEVENT__DISABLE_BENCHMARK=ON -DEVENT__DISABLE_TESTS=ON -DEVENT__DISABLE_REGRESS=ON \
 	    -DEVENT__DISABLE_SAMPLES=ON >/dev/null
-	mkdir -p "$here/libevent/msvc/event2"
-	cp "$build/include/evconfig-private.h" "$here/libevent/msvc/"
-	cp "$build/include/event2/event-config.h" "$here/libevent/msvc/event2/"
+	rm -rf "${here:?}/libevent/$dir"
+	mkdir -p "$here/libevent/$dir/event2"
+	cp "$build/include/evconfig-private.h" "$here/libevent/$dir/"
+	cp "$build/include/event2/event-config.h" "$here/libevent/$dir/event2/"
+	echo "$LIBEVENT_REF" >"$here/libevent/$dir/.ref"
 	rm -rf "$work" "$build"
-	echo "libevent's MSVC configuration is written"
+	echo "libevent's $dir configuration is written"
 }
 
 vendor() {
@@ -89,14 +110,21 @@ vendor() {
 		    "$(port_ref logline)" c/logline.c c/logline.h
 		;;
 	libevent)
-		# The core library as its CMakeLists.txt builds it on Windows (SRC_CORE, the
-		# wepoll backend, the IOCP and win32select files, Windows threads), with its
-		# headers; tmux uses none of the extras (http, dns, rpc). The commit is a
-		# snapshot of libevent's main branch, which has no hand-written MSVC
-		# configuration, so the two headers its configure step writes are generated
-		# here into msvc/, with libevent's own CMake and the options vcpkg's port
-		# passes, through the Visual Studio generator so no build environment is
-		# needed first.
+		# The core library as its CMakeLists.txt builds it (SRC_CORE), with its
+		# headers: on Windows the wepoll backend, the IOCP and win32select files
+		# and Windows threads; on Linux the epoll, poll, select, signal and
+		# signalfd backends; kqueue for macOS. build.rs picks each machine's
+		# files. tmux uses none of the extras (http, dns, rpc). The commit is a
+		# snapshot of libevent's main branch, which has no hand-written
+		# configuration, so the two headers its configure step writes are
+		# generated with libevent's own CMake and the options vcpkg's port passes
+		# (libevent_configure). fetch replaces dep/libevent, so the other
+		# machine's configuration is kept across it; its .ref says if it still
+		# matches.
+		keep=$(mktemp -d)
+		for dir in msvc linux; do
+			[ ! -d "$here/libevent/$dir" ] || cp -R "$here/libevent/$dir" "$keep/"
+		done
 		fetch libevent https://github.com/libevent/libevent.git "$LIBEVENT_REF" \
 		    LICENSE include compat \
 		    buffer.c bufferevent.c bufferevent_filter.c bufferevent_pair.c \
@@ -104,6 +132,7 @@ vendor() {
 		    evutil.c evutil_rand.c evutil_time.c watch.c listener.c log.c signal.c \
 		    strlcpy.c epoll.c wepoll.c wepoll.h buffer_iocp.c bufferevent_async.c \
 		    event_iocp.c win32select.c evthread_win32.c arc4random.c \
+		    poll.c select.c signalfd.c kqueue.c \
 		    bufferevent-internal.h changelist-internal.h defer-internal.h \
 		    epolltable-internal.h evbuffer-internal.h event-internal.h \
 		    evmap-internal.h evsignal-internal.h evthread-internal.h ht-internal.h \
@@ -111,6 +140,10 @@ vendor() {
 		    mbedtls-compat.h minheap-internal.h mm-internal.h openssl-compat.h \
 		    ratelim-internal.h ssl-compat.h strlcpy-internal.h time-internal.h \
 		    util-internal.h
+		for dir in msvc linux; do
+			[ ! -d "$keep/$dir" ] || cp -R "$keep/$dir" "$here/libevent/"
+		done
+		rm -rf "$keep"
 		libevent_configure
 		;;
 	utf8proc)

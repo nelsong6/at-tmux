@@ -19,18 +19,32 @@
 #include <sys/types.h>
 
 #ifndef _WIN32
+#include <fnmatch.h>
+#endif
+#if !defined(_WIN32) && !defined(TMUX_BUILTIN_TERMINFO)
 #if defined(HAVE_CURSES_H)
 #include <curses.h>
 #elif defined(HAVE_NCURSES_H)
 #include <ncurses.h>
 #endif
-#include <fnmatch.h>
 #include <term.h>
 #endif
 #include <stdlib.h>
 #include <string.h>
 
 #include "tmux.h"
+
+/*
+ * Windows, and the cargo build on Linux (build.rs defines
+ * TMUX_BUILTIN_TERMINFO), compile in xterm-256color's capabilities
+ * (win32/win32-terminfo.c) instead of reading a terminfo database.
+ */
+#if defined(_WIN32) || defined(TMUX_BUILTIN_TERMINFO)
+#define TTY_TERM_BUILTIN
+#endif
+#if defined(TMUX_BUILTIN_TERMINFO) && !defined(_WIN32)
+#include "win32/win32-terminfo.h"
+#endif
 
 static char	*tty_term_strip(const char *);
 
@@ -615,7 +629,7 @@ tty_term_create(struct tty *tty, char *name, char **caps, u_int ncaps,
 		a = options_array_next(a);
 	}
 
-#ifndef _WIN32
+#ifndef TTY_TERM_BUILTIN
 	/* Delete curses data. */
 #if !defined(NCURSES_VERSION_MAJOR) || NCURSES_VERSION_MAJOR > 5 || \
     (NCURSES_VERSION_MAJOR == 5 && NCURSES_VERSION_MINOR > 6)
@@ -718,11 +732,11 @@ int
 tty_term_read_list(const char *name, int fd, char ***caps, u_int *ncaps,
     char **cause)
 {
-#ifdef _WIN32
+#ifdef TTY_TERM_BUILTIN
 	const struct win32_terminfo_entry	*table;
 	u_int					 count, i;
 
-	/* Use hardcoded xterm-256color capabilities on Windows. */
+	/* Use the built-in xterm-256color capabilities. */
 	table = win32_terminfo_table(&count);
 
 	*ncaps = 0;
@@ -818,7 +832,7 @@ tty_term_read_list(const char *name, int fd, char ***caps, u_int *ncaps,
 	del_curterm(cur_term);
 #endif
 	return (0);
-#endif /* _WIN32 */
+#endif /* TTY_TERM_BUILTIN */
 }
 
 void
