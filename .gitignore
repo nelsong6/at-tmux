@@ -60,7 +60,3 @@ winflex/
 winflex.zip
 palette-descriptions
 palette-descriptions.h
-
-# at-protocol and logline source fetched by dep/fetch.sh (Mac and Linux builds)
-dep/at-protocol/
-dep/logline/

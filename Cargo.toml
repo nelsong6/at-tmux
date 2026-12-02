@@ -1,0 +1,27 @@
+# at-tmux as a Rust crate: tmux's C compiled into at-terminal's build (ATT-49, ATT-54).
+# at-terminal and at-tmux are one program; this is how its build takes tmux, at the
+# commit at-terminal's Cargo.toml pins. build.rs compiles the sources CMakeLists.txt
+# lists and the libraries under dep/ (dep/vendor.sh); src/lib.rs is the entry.
+[package]
+name = "at-tmux"
+version = "0.1.0"
+edition = "2021"
+license = "ISC"
+description = "at-tmux's C, compiled into at-terminal: the sessions server and the tmux command line"
+repository = "https://forgejo.romaine.life/romaine-life/at-tmux"
+publish = false
+links = "tmux"
+build = "build.rs"
+
+[lib]
+path = "src/lib.rs"
+
+# tmux as a program from this build, for this repo's tests (regress/, TEST_TMUX).
+[[bin]]
+name = "tmux"
+path = "src/main.rs"
+
+[dependencies]
+
+[build-dependencies]
+cc = { version = "1.2", features = ["parallel"] }

@@ -46,6 +46,20 @@ powershell.exe -NoProfile -Command "& { cmd.exe /c '\"C:\Program Files (x86)\Mic
 TEST_TMUX=./build/Debug/tmux.exe bash regress/win32-run.sh win32-basic.sh
 ```
 
+### The cargo build
+
+at-terminal and at-tmux are one program (ATT-49): at-terminal's build takes this repo as
+a Rust crate at a pinned commit, and its binaries are the roles of the one artifact. The
+crate is `Cargo.toml`, `build.rs` and `src/`: build.rs compiles the sources
+`CMakeLists.txt` lists (read from it, so the two builds can't drift) and the C libraries
+under `dep/`, each at the commit `dep/vendor.sh` pinned and committed with it, so every
+machine builds the same with no vcpkg; `tmux.c` keeps the program as `tmux_main`, which
+`src/lib.rs` calls. `cargo build -j 4` here makes a `tmux.exe` for the tests
+(`TEST_TMUX=target/debug/tmux.exe`, with `conpty.dll` and `OpenConsole.exe` copied
+beside it). Changing a pin (a port's REF, or vendor.sh's for libevent and utf8proc) means
+running `sh dep/vendor.sh <name>` and committing what it wrote; build.rs refuses a
+vendored copy whose commit isn't the port's.
+
 ## Test Suite
 
 The tests run on every PR that changes the code, and a failing one keeps the change from the PCs (PIPT-21; Nelson lands one anyway by saying so, through `pull-request merge`). `CMakeLists.txt` registers them with CTest, which pipeline-templates' `cmake` suite runs after building the `ci` preset on upstairspc's runner, four at a time, each through Git Bash and `win32-run.sh`. Each test has a folder of its own, `t/<name>` in the build folder (`regress/win32-stage.cmake`), holding its own copy of the `tmux.exe` it runs and what it needs beside it (the PDB, `conpty.dll` and `OpenConsole.exe` for the `conpty-` set, or for the crash log test a package with the build's PDB moved beside the exe), and a `TEMP` of its own; `TEST_BUILD` names that folder, so `win32-run.sh` checks and ends only its processes. The tests that bind a global key take turns, since one is registered for the whole desktop. On a PC, `ctest --test-dir <build> -C Release -R <name>` runs one. The scripts in `regress/`:

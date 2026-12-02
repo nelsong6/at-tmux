@@ -456,8 +456,12 @@ getversion(void)
 	return (TMUX_VERSION);
 }
 
+/*
+ * The program. A build that makes a Rust binary the program (Cargo.toml, ATT-54)
+ * defines TMUX_NO_MAIN and calls this from its own main.
+ */
 int
-main(int argc, char **argv)
+tmux_main(int argc, char **argv)
 {
 	char					*path = NULL, *label = NULL;
 	char					*cause, **var;
@@ -693,3 +697,11 @@ main(int argc, char **argv)
 	/* Pass control to the client. */
 	exit(client_main(osdep_event_init(), argc, argv, flags, feat));
 }
+
+#ifndef TMUX_NO_MAIN
+int
+main(int argc, char **argv)
+{
+	return (tmux_main(argc, argv));
+}
+#endif
