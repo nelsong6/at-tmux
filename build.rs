@@ -56,8 +56,9 @@ const LIBEVENT_WINDOWS: &[&str] = &[
     "evthread_win32.c",
 ];
 
-/// libevent's Linux backends, as its CMake picks them there.
-const LIBEVENT_LINUX: &[&str] = &["epoll.c", "poll.c", "select.c", "signalfd.c"];
+/// libevent's Linux backends, as its CMake picks them there, less signalfd
+/// (`dep/vendor.sh`: tmux's signals are handlers).
+const LIBEVENT_LINUX: &[&str] = &["epoll.c", "poll.c", "select.c"];
 
 /// What Linux adds to the common list: its osdep files (Makefile.am's
 /// `osdep-@PLATFORM@.c` and `osdep-linux-keys.c`), the compat files configure puts in

@@ -69,7 +69,11 @@ libevent_configure() {
 		;;
 	Linux)
 		dir=linux
-		set --
+		# No signalfd: libevent's main branch would read signals through one,
+		# which blocks them in tmux's mask, and every pane and job inherits a
+		# blocked mask (a killed session's programs never get SIGHUP). tmux's
+		# signals are handlers, as libevent 2.1 gives them.
+		set -- -DEVENT__HAVE_SYS_SIGNALFD_H=OFF
 		;;
 	*)
 		# macOS: kqueue.c is vendored; its configuration comes with ATT-24.
@@ -112,8 +116,8 @@ vendor() {
 	libevent)
 		# The core library as its CMakeLists.txt builds it (SRC_CORE), with its
 		# headers: on Windows the wepoll backend, the IOCP and win32select files
-		# and Windows threads; on Linux the epoll, poll, select, signal and
-		# signalfd backends; kqueue for macOS. build.rs picks each machine's
+		# and Windows threads; on Linux the epoll, poll, select and signal
+		# backends; kqueue for macOS. build.rs picks each machine's
 		# files. tmux uses none of the extras (http, dns, rpc). The commit is a
 		# snapshot of libevent's main branch, which has no hand-written
 		# configuration, so the two headers its configure step writes are
@@ -132,7 +136,7 @@ vendor() {
 		    evutil.c evutil_rand.c evutil_time.c watch.c listener.c log.c signal.c \
 		    strlcpy.c epoll.c wepoll.c wepoll.h buffer_iocp.c bufferevent_async.c \
 		    event_iocp.c win32select.c evthread_win32.c arc4random.c \
-		    poll.c select.c signalfd.c kqueue.c \
+		    poll.c select.c kqueue.c \
 		    bufferevent-internal.h changelist-internal.h defer-internal.h \
 		    epolltable-internal.h evbuffer-internal.h event-internal.h \
 		    evmap-internal.h evsignal-internal.h evthread-internal.h ht-internal.h \

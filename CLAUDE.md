@@ -70,8 +70,10 @@ machine, captured once from `./configure --enable-utf8proc` (the file says how t
 refresh it). terminfo is the built-in xterm-256color table and `tparm`
 (`win32/win32-terminfo.c`, no Windows API) as on Windows, selected by
 `TMUX_BUILTIN_TERMINFO`, so no ncurses; the autotools build still links ncurses.
-libevent's Linux backends (epoll, poll, select, signalfd) and its configuration
-(`dep/libevent/linux/`) come from `dep/vendor.sh libevent` run on Linux, which writes
+libevent's Linux backends (epoll, poll, select) and its configuration
+(`dep/libevent/linux/`) come from `dep/vendor.sh libevent` run on Linux, configured
+without signalfd (libevent's main branch would block tmux's signals, and panes and jobs
+would inherit the blocked mask, so a killed session's programs never got SIGHUP); it writes
 the configuration of the OS it runs on and keeps the other's; each carries the commit it
 was configured at, and build.rs refuses one that isn't the vendored commit. macOS waits
 for ATT-24: build.rs stops there, saying what it needs (`fn macos`).
