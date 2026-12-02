@@ -277,8 +277,8 @@ make_label(const char *label, char **cause)
 	}
 	return (path);
 #else
-	char		**paths, *path, *base;
-	u_int		  i, n;
+	char		 *path, *base;
+	const char	 *dir;
 	struct stat	  sb;
 	uid_t		  uid;
 
@@ -287,18 +287,23 @@ make_label(const char *label, char **cause)
 		label = "default";
 	uid = getuid();
 
-	expand_paths(TMUX_SOCK, &paths, &n, 0);
-	if (n == 0) {
-		xasprintf(cause, "no suitable socket path");
-		return (NULL);
-	}
-	path = paths[0]; /* can only have one socket! */
-	for (i = 1; i < n; i++)
-		free(paths[i]);
-	free(paths);
-
-	xasprintf(&base, "%s/tmux-%ld", path, (long)uid);
-	free(path);
+	/*
+	 * The socket is where the world's language dials the world by its name
+	 * (at-language's transport): $XDG_RUNTIME_DIR/at-terminal/<label> on
+	 * Linux, $TMPDIR/at-terminal-<uid>/<label> on macOS.
+	 */
+#ifdef __APPLE__
+	dir = getenv("TMPDIR");
+	if (dir == NULL || *dir == '\0')
+		dir = "/tmp";
+	xasprintf(&base, "%s/at-terminal-%ld", dir, (long)uid);
+#else
+	dir = getenv("XDG_RUNTIME_DIR");
+	if (dir != NULL && *dir != '\0')
+		xasprintf(&base, "%s/at-terminal", dir);
+	else
+		xasprintf(&base, "/run/user/%ld/at-terminal", (long)uid);
+#endif
 	if (mkdir(base, S_IRWXU) != 0 && errno != EEXIST) {
 		xasprintf(cause, "couldn't create directory %s (%s)", base,
 		    strerror(errno));

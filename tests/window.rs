@@ -3,8 +3,6 @@
 //! screen kept as a grid of cells from the six drawing operations. Everything is
 //! asserted on those cells, as the window holds them.
 
-#![cfg(windows)]
-
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -32,7 +30,13 @@ impl World {
         let name = format!("att55-{test}-{}", std::process::id());
         let dir = std::env::temp_dir().join(&name);
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("tmux.conf"), "").unwrap();
+        // The panes' shell, with a prompt that ends in ">" as Windows' shells' do.
+        let conf = if cfg!(windows) {
+            ""
+        } else {
+            "set -g default-command \"PS1='> ' exec /bin/sh\"\n"
+        };
+        std::fs::write(dir.join("tmux.conf"), conf).unwrap();
         let world = World { name, dir };
         let conf = world.dir.join("tmux.conf");
         let out = world.tmux(&[

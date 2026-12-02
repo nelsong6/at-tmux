@@ -511,8 +511,6 @@ static inline ssize_t writev(int fd, const struct iovec *iov, int iovcnt) {
 #undef TMUX_CONF
 #define TMUX_CONF "~/.tmux.conf"
 
-#undef TMUX_SOCK
-#define TMUX_SOCK "$LOCALAPPDATA/tmux"
 
 /*
  * POSIX function mappings.

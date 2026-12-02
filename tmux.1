@@ -160,11 +160,20 @@ session created, and continues to process the rest of the configuration file.
 Print usage information and exit.
 .It Fl L Ar socket-name
 .Nm
-stores the server socket in a directory under
-.Ev TMUX_TMPDIR
-or
-.Pa /tmp
-if it is unset.
+stores the server socket where the world's language dials a world by its
+name: in
+.Pa at-terminal
+under
+.Ev XDG_RUNTIME_DIR
+(or
+.Pa /run/user/UID
+if it is unset) on Linux, and in
+.Pa at-terminal-UID
+under
+.Ev TMPDIR
+(or
+.Pa /tmp )
+on macOS.
 The default socket is named
 .Em default .
 This option allows a different socket name to be specified, allowing several
@@ -173,15 +182,8 @@ independent
 servers to be run.
 Unlike
 .Fl S
-a full path is not necessary: the sockets are all created in a directory
-.Pa tmux-UID
-under the directory given by
-.Ev TMUX_TMPDIR
-or in
-.Pa /tmp .
-The
-.Pa tmux-UID
-directory is created by
+a full path is not necessary.
+The directory is created by
 .Nm
 and must not be world readable, writable or executable.
 .Pp
@@ -9015,11 +9017,6 @@ is used instead.
 The absolute path to the default shell for new windows.
 See the
 .Ic default-shell
-option for details.
-.It Ev TMUX_TMPDIR
-The parent directory of the directory containing the server sockets.
-See the
-.Fl L
 option for details.
 .It Ev VISUAL
 If the command specified in this variable contains the string

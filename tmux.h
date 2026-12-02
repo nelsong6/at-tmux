@@ -88,12 +88,9 @@ struct tmuxproc;
 struct upgrade_reader;
 struct winlink;
 
-/* Default configuration files and socket paths. */
+/* Default configuration files and socket permissions. */
 #ifndef TMUX_CONF
 #define TMUX_CONF "/etc/tmux.conf:~/.tmux.conf"
-#endif
-#ifndef TMUX_SOCK
-#define TMUX_SOCK "$TMUX_TMPDIR:" _PATH_TMP
 #endif
 #ifndef TMUX_SOCK_PERM
 #define TMUX_SOCK_PERM (7 /* o+rwx */)
