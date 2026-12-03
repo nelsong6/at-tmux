@@ -1345,6 +1345,7 @@ cmd_make_system_session_exec(__unused struct cmd *self,
     struct cmdq_item *item)
 {
 	struct cmd_parse_result	*pr;
+	struct cmdq_state	*state;
 	char			*alias;
 
 	if ((alias = cmd_get_alias("system-session")) == NULL) {
@@ -1358,8 +1359,13 @@ cmd_make_system_session_exec(__unused struct cmd *self,
 		free(pr->error);
 		return (CMD_RETURN_ERROR);
 	}
-	cmdq_insert_after(item, cmdq_get_command(pr->cmdlist,
-	    cmdq_get_state(item)));
+	/*
+	 * Their own state: the request's answer is this command's (done), never
+	 * one the alias's commands would give (new-window's).
+	 */
+	state = cmdq_new_state(cmdq_get_current(item), NULL, 0);
+	cmdq_insert_after(item, cmdq_get_command(pr->cmdlist, state));
+	cmdq_free_state(state);
 	cmd_list_free(pr->cmdlist);
 	return (CMD_RETURN_NORMAL);
 }

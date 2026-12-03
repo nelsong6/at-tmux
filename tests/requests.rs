@@ -807,7 +807,11 @@ fn make_system_session_is_a_request() {
         .expect("the system session made");
     let windows = world.tmux(&["list-windows", "-t", "=system", "-F", "#{window_name}"]);
     let names = String::from_utf8_lossy(&windows.stdout).into_owned();
-    assert_eq!(names.lines().collect::<Vec<_>>(), ["first", "second"], "{names}");
+    assert_eq!(
+        names.lines().collect::<Vec<_>>(),
+        ["first", "second"],
+        "{names}"
+    );
     tool.make_system_session(at_language::MakeSystemSession {})
         .expect("made whole again");
     let again = world.tmux(&["list-windows", "-t", "=system", "-F", "#{window_name}"]);
