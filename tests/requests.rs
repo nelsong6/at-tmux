@@ -461,22 +461,22 @@ fn keep_holds_a_failed_program() {
         keep: keep as i32,
         ..Default::default()
     };
+    // Some(true) dead and kept, None gone, from the panes the world lists.
+    let state = |pane: u32| -> Option<bool> {
+        let out = world.tmux(&["list-panes", "-a", "-F", "#{pane_id} #{pane_dead}"]);
+        String::from_utf8_lossy(&out.stdout).lines().find_map(|l| {
+            l.trim()
+                .strip_prefix(&format!("%{pane} "))
+                .map(|d| d == "1")
+        })
+    };
     let dead = |pane: u32| {
         let deadline = Instant::now() + WAIT;
         loop {
-            let out = world.tmux(&[
-                "display-message",
-                "-p",
-                "-t",
-                &format!("%{pane}"),
-                "#{pane_dead}",
-            ]);
-            let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            if text == "1" {
-                return true;
-            }
-            if !out.status.success() {
-                return false; // the pane is gone
+            match state(pane) {
+                Some(true) => return true,
+                None => return false,
+                Some(false) => {}
             }
             assert!(Instant::now() < deadline, "%{pane} neither died nor went");
             std::thread::sleep(Duration::from_millis(100));
