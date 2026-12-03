@@ -85,19 +85,24 @@ struct move_roles {
 	u_int			 n;
 };
 
-/* Whether pid still runs. */
+/*
+ * Whether pid still runs. On Windows a process has ended once its process object
+ * is signalled: its exit code is there as soon as it starts exiting, while its
+ * handles (a window's one-window lock and its pipe) are still open, and a window
+ * started in that gap handed itself to the dying one and ended (treadmill's
+ * desktop proof, ATT-55).
+ */
 static int
 move_alive(pid_t pid)
 {
 #ifdef _WIN32
 	HANDLE	h;
-	DWORD	code = 0;
 	int	alive;
 
-	h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+	h = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)pid);
 	if (h == NULL)
 		return (0);
-	alive = GetExitCodeProcess(h, &code) && code == STILL_ACTIVE;
+	alive = (WaitForSingleObject(h, 0) == WAIT_TIMEOUT);
 	CloseHandle(h);
 	return (alive);
 #else
