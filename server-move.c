@@ -392,7 +392,7 @@ cmd_list_roles_exec(__unused struct cmd *self, struct cmdq_item *item)
 		r->pid = (uint32_t)mr.list[i].pid;
 		r->folder = xstrdup(mr.list[i].folder);
 		if (mr.list[i].wp != NULL) {
-			r->has_pane = 1;
+			r->_pane_case = AT__RUNNING_ROLE___PANE_PANE;
 			r->pane = mr.list[i].wp->id;
 		}
 		m->roles[m->n_roles++] = r;
