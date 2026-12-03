@@ -1111,8 +1111,7 @@ server_tool_option_changed(struct options *oo, const char *name)
 	const struct options_table_entry	*oe;
 	struct options_entry			*o;
 	At__OptionChanged			*m;
-	At__ValueType				 type;
-	char					*value;
+	struct format_value			 typed;
 
 	if (server_tool_quiet() ||
 	    !server_tool_wants(AT__EVENT_KIND__EVENT_OPTION_CHANGED))
@@ -1131,16 +1130,22 @@ server_tool_option_changed(struct options *oo, const char *name)
 		m->value->unset = xcalloc(1, sizeof *m->value->unset);
 		at__unset__init(m->value->unset);
 	} else {
+		/* Typed at the source, as a Query's fields are. */
 		oe = options_table_entry(o);
-		type = AT__VALUE_TYPE__VALUE_TYPE_TEXT;
-		if (oe != NULL && oe->type == OPTIONS_TABLE_NUMBER)
-			type = AT__VALUE_TYPE__VALUE_TYPE_NUMBER;
-		else if (oe != NULL && oe->type == OPTIONS_TABLE_FLAG)
-			type = AT__VALUE_TYPE__VALUE_TYPE_FLAG;
-		value = options_to_string(o, -1,
-		    type != AT__VALUE_TYPE__VALUE_TYPE_TEXT);
-		m->value = server_tool_value(type, value);
-		free(value);
+		memset(&typed, 0, sizeof typed);
+		if (oe != NULL && oe->type == OPTIONS_TABLE_NUMBER) {
+			typed.type = FORMAT_VALUE_NUMBER;
+			typed.u.number.set = 1;
+			typed.u.number.n = options_get_number(oo, name);
+		} else if (oe != NULL && oe->type == OPTIONS_TABLE_FLAG) {
+			typed.type = FORMAT_VALUE_FLAG;
+			typed.u.flag.set = 1;
+			typed.u.flag.on = options_get_number(oo, name) != 0;
+		} else {
+			typed.type = FORMAT_VALUE_TEXT;
+			typed.u.text.s = options_to_string(o, -1, 0);
+		}
+		m->value = server_tool_value(&typed);
 	}
 	at_glue_emit_option_changed(m);
 }
