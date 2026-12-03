@@ -2631,6 +2631,8 @@ int		 options_array_set(struct options_entry *, u_int, const char *,
 		     int, char **);
 int		 options_array_assign(struct options_entry *, const char *,
 		     char **);
+int		 options_array_add_commands(struct options_entry *, int,
+		     struct cmd_list *, char **);
 struct options_array_item *options_array_first(struct options_entry *);
 struct options_array_item *options_array_next(struct options_array_item *);
 u_int		 options_array_item_index(struct options_array_item *);
@@ -2907,6 +2909,7 @@ u_int		 args_count(struct args *);
 struct args_value *args_values(struct args *);
 struct args_value *args_value(struct args *, u_int);
 const char	*args_string(struct args *, u_int);
+void		 args_set_string(struct args *, u_int, const char *);
 struct cmd_list	*args_make_commands_now(struct cmd *, struct cmdq_item *,
 		     u_int, int);
 struct args_command_state *args_make_commands_prepare(struct cmd *,
@@ -2980,6 +2983,8 @@ struct cmd	*cmd_parse(struct args_value *, u_int, const char *, u_int, int,
 		     char **);
 struct cmd	*cmd_copy(struct cmd *, int, char **);
 void		 cmd_free(struct cmd *);
+void		 cmd_add_event_arg(struct cmd *, u_int, const char *);
+struct cmd	*cmd_fill_event_args(struct cmd *, struct cmdq_item *);
 char		*cmd_print(struct cmd *);
 struct cmd_list	*cmd_list_new(void);
 struct cmd_list	*cmd_list_copy(const struct cmd_list *, int, char **);
@@ -3043,6 +3048,8 @@ struct key_event *cmdq_get_event(struct cmdq_item *);
 struct cmd_find_state *cmdq_get_current(struct cmdq_item *);
 int		  cmdq_get_flags(struct cmdq_item *);
 struct cmdq_answer *cmdq_get_answer(struct cmdq_item *);
+int		  cmdq_drop_commands(struct client *);
+int		  cmdq_empty(struct client *);
 void		  cmdq_set_answer(struct cmdq_state *, struct cmdq_answer *);
 struct cmdq_item *cmdq_get_command(struct cmd_list *, struct cmdq_state *);
 #define cmdq_get_callback(cb, data) cmdq_get_callback1(#cb, cb, data)
@@ -3068,6 +3075,8 @@ void	new_window_draw_client_lost(struct client *);
 
 /* cmd-wait-for.c */
 void	cmd_wait_for_flush(void);
+int	cmd_wait_for_tool(const char *, int, void (*)(void *, int), void *);
+void	cmd_wait_for_cancel(void *);
 
 /* client.c */
 int	client_main(struct event_base *, int, char **, uint64_t, int);
@@ -4162,6 +4171,20 @@ int	server_tool_captured(struct cmdq_item *, const char *, size_t);
 void	server_tool_popup_closed(struct cmdq_item *, int);
 struct evbuffer *server_tool_picker_rows(struct cmdq_item *);
 void	server_tool_picked(struct cmdq_item *, int, struct evbuffer *);
+void	server_tool_lost(struct client *);
+u_int	server_tool_loop(void);
+char	*server_tool_busy(struct client *);
+void	server_tool_upgrade_save(struct evbuffer *, struct client *);
+int	server_tool_upgrade_restore(struct upgrade_reader *, struct client *);
+void	server_tool_moved(void);
+void	server_tool_notify(const char *, struct client *, struct session *,
+	    struct window *, struct window_pane *);
+void	server_tool_pane_closed(struct window_pane *);
+void	server_tool_window_closed(struct window *);
+void	server_tool_option_changed(struct options *, const char *);
+void	server_tool_channel_signalled(const char *);
+struct format_tree *server_tool_event_formats(struct cmdq_item *);
+char	*server_tool_event_value(struct format_tree *, const char *);
 
 /* tty-at.c */
 const char	*tty_at_version(void);

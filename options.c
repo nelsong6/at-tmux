@@ -512,6 +512,39 @@ options_array_set(struct options_entry *o, u_int idx, const char *value,
 	return (-1);
 }
 
+/*
+ * Set a command array's item to a command list as it is (a hook's typed
+ * actions), at an index or, with -1, at the first free one.
+ */
+int
+options_array_add_commands(struct options_entry *o, int idx,
+    struct cmd_list *cmdlist, char **cause)
+{
+	struct options_array_item	*a;
+	u_int				 i;
+
+	if (!OPTIONS_IS_ARRAY(o) || !OPTIONS_IS_COMMAND(o)) {
+		*cause = xstrdup("not a list of commands");
+		return (-1);
+	}
+	if (idx >= 0)
+		i = idx;
+	else {
+		for (i = 0; i < UINT_MAX; i++) {
+			if (options_array_item(o, i) == NULL)
+				break;
+		}
+	}
+	a = options_array_item(o, i);
+	if (a == NULL)
+		a = options_array_new(o, i);
+	else
+		options_value_free(o, &a->value);
+	a->value.cmdlist = cmdlist;
+	cmdlist->references++;
+	return (0);
+}
+
 int
 options_array_assign(struct options_entry *o, const char *s, char **cause)
 {

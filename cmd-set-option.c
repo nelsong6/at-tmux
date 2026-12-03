@@ -89,6 +89,8 @@ cmd_set_option_exec(struct cmd *self, struct cmdq_item *item)
 	struct window_pane		*loop;
 	struct options			*oo;
 	struct options_entry		*parent, *o, *po;
+	struct args_value		*av;
+	struct cmd_list			*commands = NULL;
 	char				*name, *argument, *expanded = NULL;
 	char				*cause;
 	const char			*value;
@@ -120,8 +122,17 @@ cmd_set_option_exec(struct cmd *self, struct cmdq_item *item)
 	}
 	if (args_count(args) < 2)
 		value = NULL;
-	else
+	else {
 		value = args_string(args, 1);
+		/*
+		 * A hook given commands, not text (a tool's typed actions):
+		 * they are kept as they are, not printed and parsed again.
+		 */
+		av = args_value(args, 1);
+		if (cmd_get_entry(self) == &cmd_set_hook_entry &&
+		    av->type == ARGS_COMMANDS)
+			commands = av->cmdlist;
+	}
 	if (value != NULL && args_has(args, 'F')) {
 		expanded = format_single_from_target(item, value);
 		value = expanded;
@@ -214,7 +225,16 @@ cmd_set_option_exec(struct cmd *self, struct cmdq_item *item)
 		}
 		if (o == NULL)
 			o = options_empty(oo, options_table_entry(parent));
-		if (idx == -1) {
+		if (commands != NULL) {
+			if (idx == -1 && !append)
+				options_array_clear(o);
+			if (options_array_add_commands(o, idx, commands,
+			    &cause) != 0) {
+				cmdq_error(item, "%s", cause);
+				free(cause);
+				goto fail;
+			}
+		} else if (idx == -1) {
 			if (!append)
 				options_array_clear(o);
 			if (options_array_assign(o, value, &cause) != 0) {
@@ -230,6 +250,7 @@ cmd_set_option_exec(struct cmd *self, struct cmdq_item *item)
 		}
 	}
 
+	server_tool_option_changed(oo, name);
 	options_push_changes(name);
 
 out:

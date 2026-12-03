@@ -64,6 +64,7 @@ struct cmdq_item {
 
 	struct cmd_list		*cmdlist;
 	struct cmd		*cmd;
+	struct cmd		*filled;	/* cmd with its event's arguments */
 
 	cmdq_cb			 cb;
 	void			*data;
@@ -499,6 +500,8 @@ cmdq_remove(struct cmdq_item *item)
 		server_client_unref(item->client);
 	if (item->cmdlist != NULL)
 		cmd_list_free(item->cmdlist);
+	if (item->filled != NULL)
+		cmd_free(item->filled);
 	cmdq_free_state(item->state);
 
 	TAILQ_REMOVE(&item->queue->list, item, entry);
@@ -640,14 +643,21 @@ cmdq_fire_command(struct cmdq_item *item)
 {
 	const char		*name = cmdq_name(item->client);
 	struct cmdq_state	*state = item->state;
-	struct cmd		*cmd = item->cmd;
-	struct args		*args = cmd_get_args(cmd);
-	const struct cmd_entry	*entry = cmd_get_entry(cmd);
+	struct cmd		*cmd;
+	struct args		*args;
+	const struct cmd_entry	*entry;
 	struct client		*tc, *saved = item->client;
 	enum cmd_retval		 retval;
 	struct cmd_find_state	*fsp, fs;
 	int			 flags, quiet = 0;
 	char			*tmp;
+
+	/* A hook's typed action takes arguments from its event. */
+	if ((item->filled = cmd_fill_event_args(item->cmd, item)) != NULL)
+		item->cmd = item->filled;
+	cmd = item->cmd;
+	args = cmd_get_args(cmd);
+	entry = cmd_get_entry(cmd);
 
 	if (cfg_finished) {
 		cmdq_add_message(item);
@@ -882,6 +892,32 @@ cmdq_next(struct client *c)
 waiting:
 	log_debug("%s %s: exit (wait)", __func__, name);
 	return (items);
+}
+
+/*
+ * A gone client's commands not run yet are dropped; its callbacks still run.
+ * Returns 1 if anything is left on its queue.
+ */
+int
+cmdq_drop_commands(struct client *c)
+{
+	struct cmdq_list	*queue = cmdq_get(c);
+	struct cmdq_item	*item, *item1;
+
+	TAILQ_FOREACH_SAFE(item, &queue->list, entry, item1) {
+		if (item == queue->item || (item->flags & CMDQ_FIRED))
+			continue;
+		if (item->type == CMDQ_COMMAND)
+			cmdq_remove(item);
+	}
+	return (!TAILQ_EMPTY(&queue->list));
+}
+
+/* Whether a client's queue is empty. */
+int
+cmdq_empty(struct client *c)
+{
+	return (TAILQ_EMPTY(&cmdq_get(c)->list));
 }
 
 /* Get running item if any. */

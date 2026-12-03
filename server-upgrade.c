@@ -1395,7 +1395,7 @@ upgrade_restore_session(struct upgrade_reader *r)
 	CLIENT_DEFAULTSOCKET|CLIENT_STARTSERVER|CLIENT_NOSTARTSERVER|	\
 	CLIENT_NOFORK|CLIENT_ACTIVEPANE|CLIENT_CONTROL_PAUSEAFTER|	\
 	CLIENT_CONTROL_WAITEXIT|CLIENT_NO_DETACH_ON_DESTROY|CLIENT_LOGIN|	\
-	CLIENT_LOWTRUST)
+	CLIENT_LOWTRUST|CLIENT_TOOL)
 
 static int
 #ifdef _WIN32
@@ -1469,6 +1469,9 @@ upgrade_save_client(struct evbuffer *evb, struct client *c,
 	 */
 	upw_u32(o, (uint32_t)(c->tty.fg + 1));
 	upw_u32(o, (uint32_t)(c->tty.bg + 1));
+	/* A tool's subscriptions, which only a build with tools writes. */
+	if (c->flags & CLIENT_TOOL)
+		server_tool_upgrade_save(o, c);
 	upw_obj(evb, o);
 	evbuffer_free(o);
 	return (0);
@@ -1557,7 +1560,9 @@ upgrade_restore_client(struct upgrade_reader *r)
 		c->out_fd = (int)upr_u32(&o);
 #endif
 	flags = upr_u64(&o);
-	c->flags |= flags | CLIENT_IDENTIFIED;
+	c->flags |= flags;
+	if (~flags & CLIENT_TOOL)
+		c->flags |= CLIENT_IDENTIFIED;
 	c->pid = (pid_t)upr_u32(&o);
 	c->term_name = upr_str(&o);
 	c->term_features = upr_u32(&o);
@@ -1608,6 +1613,11 @@ upgrade_restore_client(struct upgrade_reader *r)
 	}
 	c->tty.fg = (int)upr_u32(&o) - 1;
 	c->tty.bg = (int)upr_u32(&o) - 1;
+	if ((flags & CLIENT_TOOL) &&
+	    server_tool_upgrade_restore(&o, c) != 0) {
+		r->error = 1;
+		return;
+	}
 	upgrade_skip_panel(&o, upgrade_version);
 	if (o.error) {
 		r->error = 1;
@@ -1656,10 +1666,15 @@ upgrade_busy(void)
 		return (xstrdup("a command started by tmux is still running"));
 	if (server_pending_ttys() != 0)
 		return (xstrdup("a client is connecting"));
+	if ((reason = server_tool_busy(NULL)) != NULL)
+		return (reason);
 	TAILQ_FOREACH(c, &clients, entry) {
 		if (c->flags & (CLIENT_DEAD|CLIENT_EXIT|CLIENT_SUSPENDED))
 			xasprintf(&reason, "client %s is closing", c->name);
-		else if (c->flags & CLIENT_CELLS) {
+		else if (c->flags & CLIENT_TOOL) {
+			/* An idle tool is carried; a request runs first. */
+			reason = server_tool_busy(c);
+		} else if (c->flags & CLIENT_CELLS) {
 			/*
 			 * Not yet (ATT-55): the new build would take the
 			 * window for a terminal. It carries the one socket,
@@ -2689,6 +2704,7 @@ server_upgrade_restore(void)
 	}
 	server_upgrading = 0;
 	session_set_changed();
+	server_tool_moved();
 	RB_FOREACH(w, windows, &windows)
 		window_update_focus(w);
 	log_debug("upgrade: took over from the old server");
