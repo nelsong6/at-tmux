@@ -1,5 +1,5 @@
 /*
- * What a tmux process and tmux-wer.dll share about a crash. The DLL runs in
+ * What a tmux process and ordos-wer.dll share about a crash. The DLL runs in
  * Windows' error reporting process and reads this from the failed process, and
  * after an update it may be a newer build than the server, so the layout only
  * changes along with the magic.

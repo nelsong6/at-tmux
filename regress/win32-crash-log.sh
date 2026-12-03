@@ -1,7 +1,7 @@
 #!/bin/sh
 # shellcheck disable=SC2329 # its functions are called by name, through wait_until, a trap or another such helper
 
-# A crash of the release package explains itself: tmux-crash-<pid>.log names
+# A crash of the release package explains itself: ordos-crash-<pid>.log names
 # function, file and line from the PDB beside the exe. The server runs through
 # a junction as home-sync's `current` is, and the junction moves on before the
 # crash, as it does when a release lands (TMUX-114). TEST_TMUX is a tmux.exe
@@ -22,8 +22,8 @@ package=$(cd "$(dirname "$TEST_TMUX")" && pwd)
 OUT=$(mktemp -d) || exit 1
 winout=$(cygpath -aw "$OUT")
 TMUX="$OUT/current/tmux.exe -L$TEST_SOCKET"
-TMUX_FLIGHT_DIR=$(cygpath -m "$OUT/flight")
-export TMUX_FLIGHT_DIR
+ORDOS_FLIGHT_DIR=$(cygpath -m "$OUT/flight")
+export ORDOS_FLIGHT_DIR
 . "$dir/win32-wait.sh"
 
 # wer_listed NAME: whether this user's list of crash helpers has that path.
@@ -32,8 +32,8 @@ wer_listed() {
 	"$powershell" -NoProfile -Command "(Get-Item '$wer_key').GetValue('$1') -ne \$null" |
 	    tr -d '\r' | grep -q True
 }
-wer_stale="$winout\\gone\\tmux-wer.dll"
-wer_helper="$(cygpath -aw "$package")\\tmux-wer.dll"
+wer_stale="$winout\\gone\\ordos-wer.dll"
+wer_helper="$(cygpath -aw "$package")\\ordos-wer.dll"
 wer_forget() {
 	"$powershell" -NoProfile -Command "
 		Remove-ItemProperty '$wer_key' -Name '$wer_stale' -ErrorAction SilentlyContinue
@@ -73,7 +73,7 @@ wer_forget
 TMP=$winout $TMUX -fNUL new -d </dev/null || fail "new-session"
 server=$($TMUX display-message -p '#{pid}' | tr -d '\r')
 [ -n "$server" ] || fail "no server pid"
-log=$OUT/tmux-crash-$server.log
+log=$OUT/ordos-crash-$server.log
 
 wer_listed "$wer_helper" || fail "the helper is not listed for this user"
 ! wer_listed "$wer_stale" || fail "a helper that is gone stayed listed"
@@ -119,7 +119,7 @@ crash_with() {
 	[ -n "$server" ] || fail "no server pid"
 	tr -d '\r' <"$OUT/flight/ended/tmux-$last.log" | grep -q " server ended .* how=crashed reason=\"\{0,1\}$3" ||
 	    fail "the next server did not report how $last ended"
-	log=$OUT/tmux-crash-$server.log
+	log=$OUT/ordos-crash-$server.log
 	crash "$1"
 	tr -d '\r' <"$log" | grep -q " tmux crashed what=\"\{0,1\}$2" ||
 	    fail "the log does not say $2"
@@ -128,7 +128,7 @@ crash_with abort abort 'exception 0xc0000005'
 crash_with _invalid_parameter_noinfo 'invalid argument to a C runtime function' abort
 
 # A fail-fast runs nothing in the process: Windows' error reporting loads
-# tmux-wer.dll, which writes the log from outside (TMUX-150). This one starts
+# ordos-wer.dll, which writes the log from outside (TMUX-150). This one starts
 # through the junction, as a release's server does.
 WAIT_TIMEOUT=30 wait_until gone || fail "the crashed server is still up"
 "$cmd" //c rmdir "$winout\\current"

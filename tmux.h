@@ -2460,6 +2460,7 @@ uint64_t	 get_timer(void);
 const char	*sig2name(int);
 const char	*find_cwd(void);
 const char	*find_home(void);
+char		*ordos_dir(const char *);
 const char	*getversion(void);
 
 /* proc.c */

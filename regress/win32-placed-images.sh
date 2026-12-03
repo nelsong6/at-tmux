@@ -38,7 +38,7 @@ fail() {
 	echo "FAIL: $*"
 	echo "--- the server log's end:"
 	# shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
-	tail -40 "$(ls -t tmux-server-*.log 2>/dev/null | head -1)" | cut -c1-200
+	tail -40 "$(ls -t ordos-server-*.log 2>/dev/null | head -1)" | cut -c1-200
 	echo "--- the pane:"
 	$TMUX capture-pane -p | cat -v
 	exit 1
@@ -154,7 +154,7 @@ at 9 5 || fail "the image didn't move up a row with its text"
 # a=q answers, and says why it can't take a PNG.
 run "query 31" "badquery 32"
 # shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
-srv=$(ls -t tmux-server-*.log | head -1)
+srv=$(ls -t ordos-server-*.log | head -1)
 grep -q 'i=31;OK' "$srv" || fail "no OK answer to a=q"
 grep -q 'i=32;ENOTSUP' "$srv" || fail "no ENOTSUP answer to a=q for a PNG"
 
@@ -175,7 +175,7 @@ sent
 # name, and since the position is the text's, text over one takes only that
 # cell away, a resize keeps them and a scroll moves them with their rows.
 # shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
-srv=$(ls -t tmux-server-*.log | head -1)
+srv=$(ls -t ordos-server-*.log | head -1)
 # drawn ROW COL: the server drew placeholders of image 5 at ROW COL (1-based)
 # since mark.
 mark() { MARK=$(grep -c 'tty_draw_placeholders: id=5' "$srv"); }
@@ -264,7 +264,7 @@ wait_until two_placements ||
 # first). A second window's image 5 is sent as a picture of its own, and
 # closing that window drops only its picture.
 # shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
-srv=$(ls -t tmux-server-*.log | head -1)
+srv=$(ls -t ordos-server-*.log | head -1)
 stores() { grep -o 'sent image 5 as [0-9]*' "$srv" | sort -u; }
 FIRST=$(stores)
 [ "$(echo "$FIRST" | wc -l)" -eq 1 ] || fail "want one picture sent for image 5, got: $FIRST"

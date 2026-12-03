@@ -65,7 +65,7 @@ at server, once its starts have run (`@at-programs-started`), a `keep` program t
 isn't running then is started: a process of the entry's file whose first argument is the
 one it serves with (`serves`, else `args`) and, when its arguments name `{socket}`, that
 names this server's socket. A running one, and one that isn't `keep`, are left alone.
-Tests name another folder with `TMUX_PROGRAMS_D`, as `TMUX_PROGRAMS_CONF` names another
+Tests name another folder with `ORDOS_PROGRAMS_D`, as `ORDOS_PROGRAMS_CONF` names another
 programs.conf.
 
 home-sync starts the at server at sign-in, before the NAS is reachable, so at-terminal
@@ -86,7 +86,7 @@ run unasked. With no file named, or on an upgraded server, nothing is held
 (`regress/win32-session-hold.sh`).
 
 Alt+Tab and Alt+Shift+Tab anywhere summon at-terminal and open the at menu's
-windows folder. With no client, `start-program -K M-Tab at-terminal.exe` launches
+windows folder. With no client, `start-program -R -K M-Tab window --world at` launches
 the terminal and delivers the menu key when it attaches. The launch request
 is consumed once; Ctrl+Alt+Tab stays with Windows.
 at-terminal's own foreground interception still delivers the same root binding,
@@ -105,8 +105,8 @@ program: `rows | tmux display-picker -b none '#{@fzt-automate}' pick <fzt's flag
 prints the pick and exits with the picker's status, as fzt.exe run in place did.
 
 The Win key tapped on its own is the global key `Win`, and Start stays shut (TMUX-248,
-ATT-32). With at-terminal in front it opens the at menu; otherwise `start-program
-at-terminal.exe` brings the running terminal forward through its single instance, or
+ATT-32). With at-terminal in front it opens the at menu; otherwise `start-program -R
+window --world at` (ordos's window role) brings the running terminal forward through its single instance, or
 starts one when none is open. That summon first closes an at menu resting on a success
 (a quick pick that exited 0, a link opened, the menu synced), since nothing in it is left
 to read: fzt-automate keeps `@at-menu-done` set to its client's name while its panel
@@ -117,7 +117,7 @@ shows a failure, or has no result yet stays open. Win with any other key stays W
 program holding `` Win+` `` at logon can take it.
 
 Ctrl+Win tapped, with Ctrl held at any point while Win is down and no other key, is the
-global key `C-Win`: wherever the focus is, `start-program at-terminal.exe` brings
+global key `C-Win`: wherever the focus is, `start-program -R window --world at` brings
 at-terminal to the front, or starts it, and leaves whatever menu it shows open, a
 finished one included (TMUX-261, ATT-45). Start stays shut as for Win,
 and Ctrl+Win with another key (Ctrl+Win+D, Ctrl+Win+arrows) stays Windows' (TMUX-261).

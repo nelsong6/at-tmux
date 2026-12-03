@@ -201,8 +201,8 @@ $TMUX set -g @at-menu x || fail "set -g from a normal client"
 # Its records go where Low may write. The client that starts it waits while
 # the checks run: started under CTest, a server at Low ends with the process
 # that started it.
-TMUX_FLIGHT_DIR=$(cygpath -m "$OUT/low/flight") \
-    TMUX_LOG=$(cygpath -m "$OUT/low/tmux.log") \
+ORDOS_FLIGHT_DIR=$(cygpath -m "$OUT/low/flight") \
+    ORDOS_LOG=$(cygpath -m "$OUT/low/tmux.log") \
     low_on "$LOWSOCK" '-fNUL new-session -d -s z ; wait-for low-server' \
     >/dev/null &
 starter=$!

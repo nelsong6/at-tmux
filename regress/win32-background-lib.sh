@@ -46,7 +46,7 @@ fail() {
 	echo "--- the server log's at-protocol lines:"
 	# shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
 	grep -a -E 'at-protocol|: background|dealt effect|the terminal (draws|sent)' \
-	    "$(ls -t tmux-server-*.log 2>/dev/null | head -1)" | tail -20 | cut -c1-200
+	    "$(ls -t ordos-server-*.log 2>/dev/null | head -1)" | tail -20 | cut -c1-200
 	exit 1
 }
 

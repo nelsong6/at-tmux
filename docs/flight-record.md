@@ -1,7 +1,7 @@
 # Flight record
 
 Every server keeps a small file mapped into memory, `~/.tmux/flight/<socket>-<pid>.rec`
-(`TMUX_FLIGHT_DIR` moves it): when and how it started, the build, the package and job
+(`ORDOS_FLIGHT_DIR` moves it): when and how it started, the build, the package and job
 it runs inside, when it last did any work, the format it was expanding, and its last
 256 events. Writing to it is a plain memory write, and the system keeps the pages when
 the process dies, so a kill with no chance to clean up still leaves it. There is no
@@ -33,7 +33,7 @@ found it:
 
 - `crashed` (`error`), `reason` the crash: an exception, a bad C runtime argument,
   `abort()`, tmux's own `fatal`, or a fail-fast. On Windows
-  `%TEMP%\tmux-crash-<pid>.log` holds the stack, as standard lines too: `tmux crashed
+  `%TEMP%\ordos-crash-<pid>.log` holds the stack, as standard lines too: `tmux crashed
   what=...`, then a `stack frame frame=N function=... at=file:line` line per frame.
 - `windows` (`info`), with `windows_ended` the moment: a restart, a shutdown or a
   sign-out. Nothing went wrong, so no client is told.
@@ -92,7 +92,7 @@ show only when the sign-in time can't be told.
 
 A fail-fast (heap corruption, a stack cookie) ends the process without running
 anything in it, so no handler of ours can write. Windows' error reporting still
-sees it, so every tmux process registers `tmux-wer.dll`, from its exe's real folder
+sees it, so every tmux process registers `ordos-wer.dll`, from its exe's real folder
 rather than the `current` junction, and lists that path under
 `HKCU\Software\Microsoft\Windows\Windows Error Reporting\RuntimeExceptionHelperModules`,
 which is what lets Windows load it. The failed

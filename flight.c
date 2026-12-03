@@ -132,22 +132,14 @@ flight_mkdir(const char *path)
 static char *
 flight_dir(void)
 {
-	const char	*dir, *home;
-	char		*path;
+	const char	*dir;
 
-	dir = getenv("TMUX_FLIGHT_DIR");
+	dir = getenv("ORDOS_FLIGHT_DIR");
 	if (dir != NULL && *dir != '\0') {
 		flight_mkdir(dir);
 		return (xstrdup(dir));
 	}
-	if ((home = find_home()) == NULL)
-		return (NULL);
-	xasprintf(&path, "%s/.tmux", home);
-	flight_mkdir(path);
-	free(path);
-	xasprintf(&path, "%s/.tmux/flight", home);
-	flight_mkdir(path);
-	return (path);
+	return (ordos_dir("flight"));
 }
 
 /* This socket's name, safe in a file name. */
@@ -280,7 +272,7 @@ flight_signed_in(void)
 	long long	 at = 0;
 #endif
 
-	if ((signin = getenv("TMUX_FLIGHT_SIGNIN")) != NULL && *signin != '\0')
+	if ((signin = getenv("ORDOS_FLIGHT_SIGNIN")) != NULL && *signin != '\0')
 		return (strtoll(signin, NULL, 10));
 #ifdef _WIN32
 	if (!WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE,

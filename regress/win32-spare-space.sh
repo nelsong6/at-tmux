@@ -36,7 +36,7 @@ fail() {
 	echo "FAIL: $*"
 	echo "--- the server log's end:"
 	# shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
-	tail -40 "$(ls -t tmux-server-*.log 2>/dev/null | head -1)" | cut -c1-200
+	tail -40 "$(ls -t ordos-server-*.log 2>/dev/null | head -1)" | cut -c1-200
 	echo "--- the pane:"
 	$TMUX capture-pane -p | cat -v
 	exit 1

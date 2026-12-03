@@ -46,9 +46,9 @@ fi
 # live server's, where a test server's end read as a crash (TMUX-164). A test
 # that checks those records points them somewhere of its own.
 records=$(mktemp -d)
-TMUX_FLIGHT_DIR=$(cygpath -m "$records/flight")
-TMUX_LOG=$(cygpath -m "$records/tmux.log")
-export TMUX_FLIGHT_DIR TMUX_LOG
+ORDOS_FLIGHT_DIR=$(cygpath -m "$records/flight")
+ORDOS_LOG=$(cygpath -m "$records/tmux.log")
+export ORDOS_FLIGHT_DIR ORDOS_LOG
 
 # Every server sources $LOCALAPPDATA/at-home/programs.conf (at-defaults.c), so a
 # test server read the PC's live one, home-sync's: on upstairspc's runner, with
@@ -56,11 +56,11 @@ export TMUX_FLIGHT_DIR TMUX_LOG
 # Waiting for the NAS menu in front of the tests' keys (TMUX-254). The servers
 # read one of the run's own that isn't there; a test that needs a programs.conf
 # unsets this and writes its own under a LOCALAPPDATA of its own.
-TMUX_PROGRAMS_CONF=$(cygpath -m "$records/programs.conf")
-export TMUX_PROGRAMS_CONF
+ORDOS_PROGRAMS_CONF=$(cygpath -m "$records/programs.conf")
+export ORDOS_PROGRAMS_CONF
 # The same for programs.d beside it, at-update's (at-programs.c, AHT-231).
-TMUX_PROGRAMS_D=$(cygpath -m "$records/programs.d")
-export TMUX_PROGRAMS_D
+ORDOS_PROGRAMS_D=$(cygpath -m "$records/programs.d")
+export ORDOS_PROGRAMS_D
 
 timeout --foreground --kill-after=5 "${TEST_TIMEOUT:-300}" bash "$dir/$1"
 status=$?

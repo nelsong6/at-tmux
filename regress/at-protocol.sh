@@ -31,7 +31,7 @@ fail() {
 	echo "FAIL: $*"
 	echo "--- the server log's end:"
 	# shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
-	tail -30 "$(ls -t tmux-server-*.log 2>/dev/null | head -1)" | cut -c1-200
+	tail -30 "$(ls -t ordos-server-*.log 2>/dev/null | head -1)" | cut -c1-200
 	exit 1
 }
 
@@ -72,7 +72,7 @@ ESC=$(printf '\033')
 # shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
 log() { ls -t tmux-out-*.log 2>/dev/null | head -1; }
 # shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
-srv() { ls -t tmux-server-*.log 2>/dev/null | head -1; }
+srv() { ls -t ordos-server-*.log 2>/dev/null | head -1; }
 # The at-protocol messages sent, less backgrounds (kind 6, base64 B then one of
 # g-v, ATT-43), which a client that speaks it is told after its hello.
 at_msgs() { LC_ALL=C grep -a -o "${ESC}_at;.." "$(log)" | grep -a -c -v "_at;B[g-v]"; }

@@ -6,8 +6,8 @@
 # stage:   gives each test DIR/<name>, made afresh: its
 #          own tmux.exe and what its kind puts beside it, shell/powershell.exe
 #          (POWERSHELL, its panes' PowerShell, TEST_POWERSHELL), and an empty
-#          TEMP/<number> for its TEMP. build: tmux-wer.dll. alt-tab: tmux-wer.dll
-#          and alt-tab-test.exe. pdb: tmux-wer.dll and tmux.pdb. conpty:
+#          TEMP/<number> for its TEMP. build: ordos-wer.dll. alt-tab: ordos-wer.dll
+#          and alt-tab-test.exe. pdb: ordos-wer.dll and tmux.pdb. conpty:
 #          conpty.dll and OpenConsole.exe. package: all of them, the build's own
 #          tmux.pdb moved there, so none is at the path stored in the exe, as on a
 #          home PC.

@@ -460,7 +460,7 @@ win32_process_spawn(const char *cmd, const char *cwd, char *env, int outfd)
 
 /*
  * On a crash, write the faulting call stack to stderr, the log and
- * %TEMP%\tmux-crash-<pid>.log, with function names and lines from the PDB
+ * %TEMP%\ordos-crash-<pid>.log, with function names and lines from the PDB
  * beside the exe. Without it the server died silently, with no debugger
  * installed to say where; a server started detached, or by upgrade-server, has
  * no stderr and usually no log.
@@ -471,7 +471,7 @@ void log_debug(const char *, ...);
  * dbghelp's default search leaves out the exe's folder, and the path stored in
  * the exe is the build machine's. The folder is resolved at startup because a
  * release runs through a junction home-sync moves to the next release while
- * this server keeps running, and that release's PDB doesn't match. tmux-wer.dll
+ * this server keeps running, and that release's PDB doesn't match. ordos-wer.dll
  * reads all of this from the failed process, which can't be asked anything.
  */
 static struct win32_crash_context win32_crash = { WIN32_CRASH_MAGIC };
@@ -484,7 +484,7 @@ win32_crash_log(unsigned long pid, char *path, size_t size)
 	n = GetTempPathA((DWORD)size, path);
 	if (n == 0 || n >= size - 32)
 		return (0);
-	snprintf(path + n, size - n, "tmux-crash-%lu.log", pid);
+	snprintf(path + n, size - n, "ordos-crash-%lu.log", pid);
 	return (1);
 }
 
@@ -527,7 +527,7 @@ win32_crash_report(const char *what, const CONTEXT *context)
 		fclose(f);
 	fflush(NULL);
 
-	/* Last: a handler that dies part way leaves the job to tmux-wer.dll. */
+	/* Last: a handler that dies part way leaves the job to ordos-wer.dll. */
 	win32_crash.reported = 1;
 }
 
@@ -587,7 +587,7 @@ win32_crash_register(void)
 {
 	static const wchar_t	 key_name[] = L"Software\\Microsoft\\Windows\\"
 	    L"Windows Error Reporting\\RuntimeExceptionHelperModules";
-	static const wchar_t	 helper[] = L"tmux-wer.dll";
+	static const wchar_t	 helper[] = L"ordos-wer.dll";
 	wchar_t			 path[MAX_PATH], name[MAX_PATH], *slash;
 	HKEY			 key;
 	DWORD			 i, n, zero = 0;

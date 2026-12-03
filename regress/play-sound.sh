@@ -14,8 +14,8 @@ $TMUX kill-server 2>/dev/null
 DIR=$(mktemp -d)
 trap '$TMUX kill-server 2>/dev/null; rm -rf "$DIR"' 0 1 15
 mkdir "$DIR/bin" "$DIR/empty" "$DIR/log" "$DIR/events"
-TMUX_LOG=$DIR/tmux.log
-export TMUX_LOG
+ORDOS_LOG=$DIR/tmux.log
+export ORDOS_LOG
 : >"$DIR/one.wav"
 : >"$DIR/two.wav"
 : >"$DIR/three.wav"

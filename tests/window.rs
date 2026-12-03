@@ -182,11 +182,11 @@ impl World {
         cmd.current_dir(&self.dir)
             .args(args)
             .env_remove("TMUX")
-            .env("TMUX_FLIGHT_DIR", self.path("flight"))
-            .env("TMUX_LOG", self.path("tmux.log"))
-            .env("TMUX_OUTPUT_DIR", self.path("output"))
-            .env("TMUX_PROGRAMS_CONF", self.path("programs.conf"))
-            .env("TMUX_PROGRAMS_D", self.path("programs.d"))
+            .env("ORDOS_FLIGHT_DIR", self.path("flight"))
+            .env("ORDOS_LOG", self.path("tmux.log"))
+            .env("ORDOS_OUTPUT_DIR", self.path("output"))
+            .env("ORDOS_PROGRAMS_CONF", self.path("programs.conf"))
+            .env("ORDOS_PROGRAMS_D", self.path("programs.d"))
             .output()
             .expect("the tmux binary")
     }
@@ -208,7 +208,7 @@ impl World {
     }
 
     /// A file in the world's folder, with forward slashes: tmux takes no
-    /// backslash in TMUX_PROGRAMS_CONF (as the regress runner's cygpath -m).
+    /// backslash in ORDOS_PROGRAMS_CONF (as the regress runner's cygpath -m).
     fn path(&self, name: &str) -> String {
         self.dir
             .join(name)

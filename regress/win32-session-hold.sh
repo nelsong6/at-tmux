@@ -59,7 +59,7 @@ export LOCALAPPDATA
 USERPROFILE=$(cygpath -w "$OUT")
 export USERPROFILE
 # Not the run's own programs.conf, win32-run.sh's (TMUX-254).
-unset TMUX_PROGRAMS_CONF
+unset ORDOS_PROGRAMS_CONF
 
 fail() {
 	echo "FAIL: $1"

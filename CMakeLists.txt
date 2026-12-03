@@ -376,10 +376,10 @@ endif()
 
 # Windows error reporting loads this to write the crash log of a process that
 # failed too abruptly to write its own.
-add_library(tmux-wer SHARED win32/tmux-wer.c win32/win32-crash.c)
-target_compile_definitions(tmux-wer PRIVATE _CRT_SECURE_NO_WARNINGS)
-target_link_libraries(tmux-wer PRIVATE logline::logline)
-add_dependencies(tmux tmux-wer)
+add_library(ordos-wer SHARED win32/ordos-wer.c win32/win32-crash.c)
+target_compile_definitions(ordos-wer PRIVATE _CRT_SECURE_NO_WARNINGS)
+target_link_libraries(ordos-wer PRIVATE logline::logline)
+add_dependencies(tmux ordos-wer)
 
 add_executable(alt-tab-test regress/alt-tab.c)
 
@@ -412,7 +412,7 @@ file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/at-protocol.txt CONTENT "${AT_
 # name (pipeline-templates' release suite, PIPT-33).
 install(TARGETS tmux RUNTIME DESTINATION .)
 install(FILES
-    $<TARGET_FILE:tmux-wer>
+    $<TARGET_FILE:ordos-wer>
     $<TARGET_PDB_FILE:tmux>
     ${CMAKE_CURRENT_BINARY_DIR}/conpty/runtimes/win-x64/native/conpty.dll
     ${CMAKE_CURRENT_BINARY_DIR}/conpty/build/native/runtimes/x64/OpenConsole.exe
@@ -555,7 +555,7 @@ get_property(TMUX_TEST_STAGE GLOBAL PROPERTY TMUX_TEST_STAGE)
 set(TMUX_TEST_STAGE_FILE ${CMAKE_CURRENT_BINARY_DIR}/test-stage-$<CONFIG>.cmake)
 file(GENERATE OUTPUT ${TMUX_TEST_STAGE_FILE} CONTENT "set(TESTS \"${TMUX_TEST_STAGE}\")
 set(EXE \"$<TARGET_FILE:tmux>\")
-set(WER \"$<TARGET_FILE:tmux-wer>\")
+set(WER \"$<TARGET_FILE:ordos-wer>\")
 set(ALTTAB \"$<TARGET_FILE:alt-tab-test>\")
 set(POWERSHELL \"$<TARGET_FILE:test-powershell>\")
 set(PDB \"$<TARGET_PDB_FILE:tmux>\")

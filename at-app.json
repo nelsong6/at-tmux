@@ -6,7 +6,7 @@
       "assets": {
         "tmux.exe": "tmux.exe",
         "tmux.pdb": "tmux.pdb",
-        "tmux-wer.dll": "tmux-wer.dll",
+        "ordos-wer.dll": "ordos-wer.dll",
         "conpty.dll": "conpty.dll",
         "OpenConsole.exe": "OpenConsole.exe",
         "at-protocol.txt": "at-protocol.txt"
@@ -22,7 +22,7 @@
         "logs": [
           "%LOCALAPPDATA%\\tmux\\tmux.log",
           "%USERPROFILE%\\.tmux\\flight\\ended\\*.log",
-          "%TEMP%\\tmux-crash-*.log"
+          "%TEMP%\\ordos-crash-*.log"
         ],
         "tasks": [
           {

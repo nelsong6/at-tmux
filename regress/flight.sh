@@ -10,9 +10,9 @@ TERM=screen
 [ -z "$TEST_TMUX" ] && TEST_TMUX=$(readlink -f ../tmux)
 TMUX="$TEST_TMUX -Lflight-$$"
 OUT=$(mktemp -d) || exit 1
-TMUX_FLIGHT_DIR=$OUT/flight
-TMUX_LOG=$OUT/tmux.log
-export TMUX_FLIGHT_DIR TMUX_LOG
+ORDOS_FLIGHT_DIR=$OUT/flight
+ORDOS_LOG=$OUT/tmux.log
+export ORDOS_FLIGHT_DIR ORDOS_LOG
 trap '$TMUX kill-server 2>/dev/null; rm -rf "$OUT"' 0 1 15
 
 fail() {

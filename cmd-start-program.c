@@ -20,8 +20,14 @@
 
 #include "tmux.h"
 
+#include <string.h>
+#include <unistd.h>
+
 #ifdef _WIN32
 #include <windows.h>
+#endif
+#ifdef __APPLE__
+#include <libproc.h>
 #endif
 
 /*
@@ -37,8 +43,8 @@ const struct cmd_entry cmd_start_program_entry = {
 	.name = "start-program",
 	.alias = NULL,
 
-	.args = { "K:S", 1, -1, NULL },
-	.usage = "[-S] [-K key] program [argument ...]",
+	.args = { "K:RS", 1, -1, NULL },
+	.usage = "[-RS] [-K key] program [argument ...]",
 
 	.flags = CMD_AFTERHOOK,
 	.exec = cmd_start_program_exec
@@ -99,6 +105,38 @@ cmd_start_program_spawn(int argc, char **argv)
 }
 #endif
 
+/*
+ * The file this process runs: with -R, the program is a role of the world's
+ * one executable (ordos.md 2.1), so the world starts its own roles as copies
+ * of itself, never by a name on PATH.
+ */
+static int
+cmd_start_program_self(char *path, size_t size)
+{
+#if defined(_WIN32)
+	DWORD	n = GetModuleFileNameA(NULL, path, (DWORD)size);
+
+	return (n == 0 || n >= size ? -1 : 0);
+#elif defined(__APPLE__)
+	return (proc_pidpath(getpid(), path, (uint32_t)size) <= 0 ? -1 : 0);
+#elif defined(__linux__)
+	ssize_t	 n = readlink("/proc/self/exe", path, size - 1);
+	char	*deleted;
+
+	if (n <= 0)
+		return (-1);
+	path[n] = '\0';
+	/* Moved over, the file is "<path> (deleted)": the new build is at <path>. */
+	if ((deleted = strstr(path, " (deleted)")) != NULL && deleted[10] == '\0')
+		*deleted = '\0';
+	return (0);
+#else
+	(void)path;
+	(void)size;
+	return (-1);
+#endif
+}
+
 static enum cmd_retval
 cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 {
@@ -107,6 +145,7 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 	int		  argc, ok;
 	key_code	  key = KEYC_NONE;
 	const char	 *keyname = args_get(args, 'K');
+	char		  self_path[4096];
 
 	if (keyname != NULL) {
 		key = key_string_lookup_string(keyname);
@@ -125,6 +164,17 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 	}
 
 	args_to_vector(args, &argc, &argv);
+	if (args_has(args, 'R')) {
+		if (cmd_start_program_self(self_path, sizeof self_path) != 0) {
+			cmd_free_argv(argc, argv);
+			cmdq_error(item, "can't find this program's own file");
+			return (CMD_RETURN_ERROR);
+		}
+		argv = xreallocarray(argv, argc + 2, sizeof *argv);
+		memmove(argv + 1, argv, (argc + 1) * sizeof *argv);
+		argv[0] = xstrdup(self_path);
+		argc++;
+	}
 	ok = cmd_start_program_spawn(argc, argv);
 	cmd_free_argv(argc, argv);
 	if (!ok) {

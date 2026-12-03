@@ -85,7 +85,7 @@ static LIST_HEAD(joblist, job) all_jobs = LIST_HEAD_INITIALIZER(all_jobs);
 /*
  * A JOB_HOLDSQUEUE job is one the global queue waits for: a run-shell, if-shell
  * or display-popup from a hook or a config file. Its program, and every tmux it
- * runs, has TMUX_QUEUE_JOB set to this server's pid and the job's number, so a
+ * runs, has ORDOS_QUEUE_JOB set to this server's pid and the job's number, so a
  * command from one of those clients can be told it must never wait for the
  * global queue (job_holds_queue), which can't move until the job ends.
  */
@@ -143,10 +143,10 @@ job_run(const char *cmd, int argc, char **argv, struct environ *e,
 		if (++job_last_queue_id == 0)
 			job_last_queue_id++;
 		queue_id = job_last_queue_id;
-		environ_set(env, "TMUX_QUEUE_JOB", 0, "%ld-%u", (long)getpid(),
+		environ_set(env, "ORDOS_QUEUE_JOB", 0, "%ld-%u", (long)getpid(),
 		    queue_id);
 	} else
-		environ_unset(env, "TMUX_QUEUE_JOB");
+		environ_unset(env, "ORDOS_QUEUE_JOB");
 
 	if (~flags & JOB_DEFAULTSHELL)
 		shell = _PATH_BSHELL;
@@ -693,7 +693,7 @@ job_still_running(void)
 
 /*
  * Whether a client is a program the global queue is waiting for, or a tmux one
- * runs: its TMUX_QUEUE_JOB names a job of this server's that is still there.
+ * runs: its ORDOS_QUEUE_JOB names a job of this server's that is still there.
  */
 int
 job_holds_queue(struct client *c)
@@ -705,7 +705,7 @@ job_holds_queue(struct client *c)
 
 	if (c == NULL || c->environ == NULL)
 		return (0);
-	envent = environ_find(c->environ, "TMUX_QUEUE_JOB");
+	envent = environ_find(c->environ, "ORDOS_QUEUE_JOB");
 	if (envent == NULL || envent->value == NULL)
 		return (0);
 	if (sscanf(envent->value, "%ld-%u", &pid, &id) != 2 ||

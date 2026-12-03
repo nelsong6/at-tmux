@@ -39,7 +39,7 @@ LOCALAPPDATA=$(cygpath -w "$OUT")
 export LOCALAPPDATA
 USERPROFILE=$(cygpath -w "$OUT")
 export USERPROFILE
-unset TMUX_PROGRAMS_CONF TMUX_PROGRAMS_D
+unset ORDOS_PROGRAMS_CONF ORDOS_PROGRAMS_D
 mkdir "$OUT/at-home"
 CONF="$OUT/at-home/programs.conf"
 
@@ -54,7 +54,7 @@ fail() {
 start() {
 	$TMUX kill-server 2>/dev/null
 	wait_gone
-	TMUX_PROGRAMS_D="$M/$1" $TMUX new -d -s main </dev/null ||
+	ORDOS_PROGRAMS_D="$M/$1" $TMUX new -d -s main </dev/null ||
 	    fail "start with $1"
 }
 alias_is() { [ "$($TMUX show -sv 'command-alias[112]' 2>/dev/null | tr -d '\r')" = "$1" ]; }

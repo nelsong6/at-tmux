@@ -260,11 +260,11 @@ make_label(const char *label, char **cause)
 		return (NULL);
 	}
 
-	snprintf(dir, sizeof dir, "%s\\tmux", appdata);
+	snprintf(dir, sizeof dir, "%s\\ordos", appdata);
 	_mkdir(dir);
 
 	/*
-	 * Return "at-terminal-<username>-<label>" as the label identifier: the
+	 * Return "ordos-<username>-<label>" as the label identifier: the
 	 * pipe the world's language dials by the world's name (at-language's
 	 * transport).
 	 */
@@ -273,7 +273,7 @@ make_label(const char *label, char **cause)
 		DWORD size = sizeof username;
 		if (!GetUserNameA(username, &size))
 			strncpy(username, "user", sizeof username);
-		xasprintf(&path, "at-terminal-%s-%s", username, label);
+		xasprintf(&path, "ordos-%s-%s", username, label);
 	}
 	return (path);
 #else
@@ -289,20 +289,20 @@ make_label(const char *label, char **cause)
 
 	/*
 	 * The socket is where the world's language dials the world by its name
-	 * (at-language's transport): $XDG_RUNTIME_DIR/at-terminal/<label> on
-	 * Linux, $TMPDIR/at-terminal-<uid>/<label> on macOS.
+	 * (at-language's transport): $XDG_RUNTIME_DIR/ordos/<label> on
+	 * Linux, $TMPDIR/ordos-<uid>/<label> on macOS.
 	 */
 #ifdef __APPLE__
 	dir = getenv("TMPDIR");
 	if (dir == NULL || *dir == '\0')
 		dir = "/tmp";
-	xasprintf(&base, "%s/at-terminal-%ld", dir, (long)uid);
+	xasprintf(&base, "%s/ordos-%ld", dir, (long)uid);
 #else
 	dir = getenv("XDG_RUNTIME_DIR");
 	if (dir != NULL && *dir != '\0')
-		xasprintf(&base, "%s/at-terminal", dir);
+		xasprintf(&base, "%s/ordos", dir);
 	else
-		xasprintf(&base, "/run/user/%ld/at-terminal", (long)uid);
+		xasprintf(&base, "/run/user/%ld/ordos", (long)uid);
 #endif
 	if (mkdir(base, S_IRWXU) != 0 && errno != EEXIST) {
 		xasprintf(cause, "couldn't create directory %s (%s)", base,
@@ -494,6 +494,53 @@ find_home(void)
 #endif
 
 	return (home);
+}
+
+/*
+ * The world's own folder for a user (roles-build-move 1.4), made if missing:
+ * %LOCALAPPDATA%\ordos on Windows, the cache folder's ordos elsewhere (logline's
+ * rule, so the sessions log sits in it), with sub made inside it when given.
+ * The caller frees the path; NULL if there is no such folder.
+ */
+char *
+ordos_dir(const char *sub)
+{
+	const char	*base;
+	char		*dir, *path;
+
+#ifdef _WIN32
+	if ((base = getenv("LOCALAPPDATA")) == NULL || *base == '\0')
+		return (NULL);
+	xasprintf(&dir, "%s/ordos", base);
+	_mkdir(dir);
+#else
+#ifdef __APPLE__
+	if ((base = find_home()) == NULL)
+		return (NULL);
+	xasprintf(&dir, "%s/Library/Caches/ordos", base);
+#else
+	if ((base = getenv("XDG_CACHE_HOME")) != NULL && *base == '/')
+		xasprintf(&dir, "%s/ordos", base);
+	else if ((base = find_home()) != NULL) {
+		xasprintf(&path, "%s/.cache", base);
+		mkdir(path, S_IRWXU);
+		free(path);
+		xasprintf(&dir, "%s/.cache/ordos", base);
+	} else
+		return (NULL);
+#endif
+	mkdir(dir, S_IRWXU);
+#endif
+	if (sub == NULL)
+		return (dir);
+	xasprintf(&path, "%s/%s", dir, sub);
+	free(dir);
+#ifdef _WIN32
+	_mkdir(path);
+#else
+	mkdir(path, S_IRWXU);
+#endif
+	return (path);
 }
 
 const char *

@@ -3,7 +3,7 @@
 # a tmux.exe of the same build, with its PDB beside it, where this finds the
 # function; the server's crash handler has to find the PDB by itself. It returns
 # once the server has ended, so its crash log is finished: the server's own
-# handler writes it before the process goes, and tmux-wer.dll, in Windows' error
+# handler writes it before the process goes, and ordos-wer.dll, in Windows' error
 # reporting, writes a fail-fast's while the process waits for it (TMUX-260: the
 # test read the log as it appeared, and in CI once read it unfinished).
 param([int]$Id, [string]$Exe, [string]$Function = 'xstrdup', [int]$TimeoutMs = 60000)

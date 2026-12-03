@@ -1,3 +1,7 @@
+[workspace]
+# ordos-wer.dll, a file Windows loads beside the exe (wer/).
+members = [".", "wer"]
+
 # at-tmux as a Rust crate: tmux's C compiled into at-terminal's build (ATT-49, ATT-54).
 # at-terminal and at-tmux are one program; this is how its build takes tmux, at the
 # commit at-terminal's Cargo.toml pins. build.rs compiles the sources CMakeLists.txt
@@ -23,10 +27,10 @@ path = "src/main.rs"
 
 [dependencies]
 # The world's language: its Rust (the tests' window) and, by links metadata, its C,
-# which build.rs compiles. LOCAL ONLY: a path to at-protocol's att-55-language-merged
+# which build.rs compiles. LOCAL ONLY: a path to at-protocol's att-55-ordos-names
 # worktree beside this one, for the join's development; at the cutover this is a
 # git dependency by release tag (never a commit).
-at-language = { path = "../../../../at-protocol/.claude/worktrees/att-55-language-merged/gen/rust" }
+at-language = { path = "../../../../at-protocol/.claude/worktrees/att-55-ordos-names/gen/rust" }
 
 [build-dependencies]
 cc = { version = "1.2", features = ["parallel"] }

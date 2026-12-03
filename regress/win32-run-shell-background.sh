@@ -20,8 +20,8 @@ wait_gone
 OUT=$(mktemp -d)
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$TMUX kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
-TMUX_LOG=$(cygpath -w "$OUT/tmux.log")
-export TMUX_LOG
+ORDOS_LOG=$(cygpath -w "$OUT/tmux.log")
+export ORDOS_LOG
 fail() { echo "FAIL: $*"; exit 1; }
 
 PS="$(cygpath -m "$POWERSHELL_EXE")"

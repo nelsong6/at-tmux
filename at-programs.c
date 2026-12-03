@@ -550,11 +550,11 @@ fail:
 	return (NULL);
 }
 
-/* The folder at-update writes, or the one TMUX_PROGRAMS_D names instead. */
+/* The folder at-update writes, or the one ORDOS_PROGRAMS_D names instead. */
 static char *
 at_programs_dir(void)
 {
-	const char	*dir = getenv("TMUX_PROGRAMS_D"), *base;
+	const char	*dir = getenv("ORDOS_PROGRAMS_D"), *base;
 	char		*path;
 
 	if (dir != NULL && *dir != '\0')

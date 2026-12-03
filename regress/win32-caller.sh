@@ -68,10 +68,10 @@ echo "$out" | grep -q "can't read" || fail "play-sound: wrong error: $out"
 $TMUX set -w -t p:front @hold 'landing x #1' || fail "set @hold"
 $TMUX play-sound -t p:front -s 'held: #{@hold}' 'C:/no/such/file.wav' ||
     fail "play-sound -s failed"
-tr -d '\r' <"$TMUX_LOG" |
+tr -d '\r' <"$ORDOS_LOG" |
     grep -q ' info sound not played path=C:/no/such/file.wav window=@[0-9]* window_name=front why="held: landing x #1" ' ||
-    fail "play-sound -s: no record in: $(cat "$TMUX_LOG")"
-grep -q ' error sound not played' "$TMUX_LOG" &&
-    fail "play-sound -s: recorded as an error: $(cat "$TMUX_LOG")"
+    fail "play-sound -s: no record in: $(cat "$ORDOS_LOG")"
+grep -q ' error sound not played' "$ORDOS_LOG" &&
+    fail "play-sound -s: recorded as an error: $(cat "$ORDOS_LOG")"
 
 exit 0

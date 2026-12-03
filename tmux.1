@@ -233,9 +233,9 @@ version.
 .It Fl v
 Request verbose logging.
 Log messages will be saved into
-.Pa tmux-client-PID.log
+.Pa ordos-client-PID.log
 and
-.Pa tmux-server-PID.log
+.Pa ordos-server-PID.log
 files in the current directory, where
 .Em PID
 is the PID of the server or client process.
@@ -1679,7 +1679,7 @@ Every tmux process writes the same file, which moves to
 .Pa tmux.log.old
 past 1 MiB.
 The
-.Ev TMUX_LOG
+.Ev ORDOS_LOG
 environment variable names another file.
 Failed pane exits are recorded even when the pane closes.
 Lines that record what the server did but are not failures, such as
@@ -4295,7 +4295,7 @@ table does nothing on a server with no client unless it is also bound in the
 table, which runs it instead.
 For example, to open a terminal when none is attached:
 .Bd -literal -offset indent
-bind -T global-no-client Win start-program at-terminal.exe
+bind -T global-no-client Win start-program -R window --world at
 .Ed
 .Pp
 On Windows, a binding in the
@@ -4959,7 +4959,7 @@ The recording is
 in
 .Pa ~/.tmux/output
 (or the directory named by
-.Ev TMUX_OUTPUT_DIR ) ,
+.Ev ORDOS_OUTPUT_DIR ) ,
 a series of frames, each a header line
 .Ql W <unix milliseconds> <client> <width>x<height> <length>
 followed by that many bytes and a newline, or
@@ -7761,7 +7761,7 @@ nothing is played and
 a format, is recorded as why.
 Each call is recorded in tmux's log, played or not, with why and
 the window it was for; a sound that can't be played is a command error.
-.It Ic start-program Oo Fl S Oc Op Fl K Ar key Ar program Op Ar argument ...
+.It Ic start-program Oo Fl RS Oc Op Fl K Ar key Ar program Op Ar argument ...
 Start
 .Ar program
 from the server with no shell and no pane, without waiting for it.
@@ -7776,6 +7776,14 @@ With
 the next non-control client to attach runs
 .Ar key
 through the root key table once.
+With
+.Fl R ,
+.Ar program
+is a role of the world's own executable: the file this server runs is started with
+.Ar program
+as its first argument, so
+.Ql start-program -R window --world at
+starts ordos's window as a copy of itself, never a program found by name.
 The request is recorded only if the program starts, and repeated launches
 replace a pending request rather than opening several menus.
 .Pp

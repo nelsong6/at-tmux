@@ -15,9 +15,9 @@ TERM=screen
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 OUTER="$TEST_TMUX -L$TEST_SOCKET-outer"
 OUT=$(mktemp -d) || exit 1
-TMUX_FLIGHT_DIR=$(cygpath -m "$OUT/flight")
-TMUX_LOG=$(cygpath -m "$OUT/tmux.log")
-export TMUX_FLIGHT_DIR TMUX_LOG
+ORDOS_FLIGHT_DIR=$(cygpath -m "$OUT/flight")
+ORDOS_LOG=$(cygpath -m "$OUT/tmux.log")
+export ORDOS_FLIGHT_DIR ORDOS_LOG
 system=$(cygpath "$SYSTEMROOT")/System32
 taskkill=$system/taskkill.exe
 powershell=$system/WindowsPowerShell/v1.0/powershell.exe
@@ -154,10 +154,10 @@ ended_line | grep -q ' how=killed ' ||
 # With no word from Windows, a server that last worked before this sign-in may
 # have gone with the PC or not: the report and the client get just that.
 goes
-TMUX_FLIGHT_SIGNIN=9999999999
-export TMUX_FLIGHT_SIGNIN
+ORDOS_FLIGHT_SIGNIN=9999999999
+export ORDOS_FLIGHT_SIGNIN
 started
-unset TMUX_FLIGHT_SIGNIN
+unset ORDOS_FLIGHT_SIGNIN
 ended_line | grep -q ' warn server ended .* how=signed-in reason="no word from Windows' ||
     fail 'the report does not say it ended before this sign-in'
 attach

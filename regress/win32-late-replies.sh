@@ -152,7 +152,7 @@ pieces() {
 	done
 	"$POWERSHELL_EXE" -NoProfile -ExecutionPolicy Bypass -File "$INPUT" \
 	    -ProcessId "$CLIENT_PID" -Hex "$_hex" \
-	    -WaitLog "$(cygpath -w "$OUT/tmux-server-$(server_pid).log")" \
+	    -WaitLog "$(cygpath -w "$OUT/ordos-server-$(server_pid).log")" \
 	    -WaitFor "$_for" || fail "tmux never waited for the rest of: $*"
 }
 REST='waiting for the rest of a reply'

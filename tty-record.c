@@ -31,7 +31,7 @@
 
 /*
  * record-output: every byte the server sends a client's terminal, written to
- * <socket name>.out in ~/.tmux/output (or TMUX_OUTPUT_DIR) as it leaves, so a
+ * <socket name>.out in the world's output folder (or ORDOS_OUTPUT_DIR) as it leaves, so a
  * screen that went wrong can be replayed. Each frame is a header line, then
  * for a W frame its bytes and a newline:
  *
@@ -68,24 +68,16 @@ tty_record_previous(void)
 static int
 tty_record_find_path(void)
 {
-	const char	*dir, *home, *name, *slash;
+	const char	*dir, *name, *slash;
 	char		*owned = NULL;
 
 	if (tty_record_path != NULL)
 		return (0);
 
-	dir = getenv("TMUX_OUTPUT_DIR");
+	dir = getenv("ORDOS_OUTPUT_DIR");
 	if (dir == NULL || *dir == '\0') {
-		if ((home = find_home()) == NULL)
+		if ((owned = ordos_dir("output")) == NULL)
 			return (-1);
-		xasprintf(&owned, "%s/.tmux", home);
-#ifdef _WIN32
-		_mkdir(owned);
-#else
-		mkdir(owned, S_IRWXU);
-#endif
-		free(owned);
-		xasprintf(&owned, "%s/.tmux/output", home);
 		dir = owned;
 	}
 #ifdef _WIN32

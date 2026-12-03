@@ -322,7 +322,7 @@ static const char *const at_commands[] = {
 	 * open, TMUX-261) and desktop Alt+Tab. A throwaway server has none. The programs it
 	 * starts are at_late_commands'.
 	 */
-	"if -F '" AT_SERVER "' { set -g @session-set-dir \"" AT_USER "/.tmux-session-set\" ; bind -T global Win if -F '#{global_key_terminal_foreground}' { run-shell -C '#{E:@at-menu}' ; run-shell -C 'system-session' } { if -F '#{==:#{@at-menu-done},#{client_name}}' { set -su @at-menu-done ; display-popup -C } ; start-program " AT_PROGRAM("at-terminal") " } ; bind -T global-no-client Win start-program " AT_PROGRAM("at-terminal") " ; bind -T global C-Win start-program " AT_PROGRAM("at-terminal") " ; bind -T global-no-client C-Win start-program " AT_PROGRAM("at-terminal") " ; bind -T global M-Tab { start-program " AT_PROGRAM("at-terminal") " ; run-shell -C '#{E:@at-menu} --open windows' } ; bind -T global M-BTab { start-program " AT_PROGRAM("at-terminal") " ; run-shell -C '#{E:@at-menu} --open windows' } ; bind -T global-no-client M-Tab start-program -K M-Tab " AT_PROGRAM("at-terminal") " ; bind -T global-no-client M-BTab start-program -K M-BTab " AT_PROGRAM("at-terminal") " }",
+	"if -F '" AT_SERVER "' { set -g @session-set-dir \"" AT_USER "/.tmux-session-set\" ; bind -T global Win if -F '#{global_key_terminal_foreground}' { run-shell -C '#{E:@at-menu}' ; run-shell -C 'system-session' } { if -F '#{==:#{@at-menu-done},#{client_name}}' { set -su @at-menu-done ; display-popup -C } ; start-program -R window --world at  } ; bind -T global-no-client Win start-program -R window --world at  ; bind -T global C-Win start-program -R window --world at  ; bind -T global-no-client C-Win start-program -R window --world at  ; bind -T global M-Tab { start-program -R window --world at  ; run-shell -C '#{E:@at-menu} --open windows' } ; bind -T global M-BTab { start-program -R window --world at  ; run-shell -C '#{E:@at-menu} --open windows' } ; bind -T global-no-client M-Tab start-program -R -K M-Tab window --world at  ; bind -T global-no-client M-BTab start-program -R -K M-BTab window --world at  }",
 };
 
 /*
@@ -403,16 +403,16 @@ at_defaults_init(void)
 
 /*
  * Queue what comes after the defaults are recorded: programs.conf, or the file
- * TMUX_PROGRAMS_CONF names instead. The tests name one of their own, so a test
+ * ORDOS_PROGRAMS_CONF names instead. The tests name one of their own, so a test
  * server never reads the PC's (TMUX-254: on upstairspc's runner, with no S: in
  * session 0, its @session-set-ready-file held every test server). programs.d
- * is read once it has been sourced (cmd-source-file.c), and TMUX_PROGRAMS_D
+ * is read once it has been sourced (cmd-source-file.c), and ORDOS_PROGRAMS_D
  * names another folder for it the same way.
  */
 void
 at_defaults_late(void)
 {
-	const char	*conf = getenv("TMUX_PROGRAMS_CONF");
+	const char	*conf = getenv("ORDOS_PROGRAMS_CONF");
 	char		*command;
 
 	if (conf != NULL && *conf != '\0' && strpbrk(conf, "\"\\$") == NULL) {
@@ -421,7 +421,7 @@ at_defaults_late(void)
 		free(command);
 	} else {
 		if (conf != NULL && *conf != '\0')
-			log_debug("TMUX_PROGRAMS_CONF ignored: %s", conf);
+			log_debug("ORDOS_PROGRAMS_CONF ignored: %s", conf);
 		at_defaults_queue(at_late_commands, nitems(at_late_commands));
 	}
 	cmdq_append(NULL, cmdq_get_callback(session_set_started,
