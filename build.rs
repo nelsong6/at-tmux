@@ -102,6 +102,10 @@ fn main() {
     println!("cargo:rerun-if-changed=dep");
     println!("cargo:rerun-if-changed=config");
 
+    // tmux's command names and aliases, for ordos's build, which refuses a role named like one
+    // (ordos build/checks.rs): `links = "tmux"` makes this DEP_TMUX_COMMANDS there.
+    println!("cargo:commands={}", commands(&root));
+
     match env::var("CARGO_CFG_TARGET_OS").as_deref() {
         Ok("windows") => windows(&root, &out),
         Ok("linux") => linux(&root, &out),
@@ -367,6 +371,60 @@ fn pinned(dep: &Path, name: &str) -> String {
 
 /// CMakeLists.txt, with LF line ends: a Windows checkout has CRLF, and the lists are
 /// read line by line.
+/// Every command's name and alias from the `cmd_entry` tables in `cmd-*.c`, as
+/// `name[:alias]` comma-separated and sorted (`attach-session:attach,kill-server`).
+fn commands(root: &Path) -> String {
+    let mut files: Vec<PathBuf> = fs::read_dir(root)
+        .expect("at-tmux's root")
+        .map(|entry| entry.expect("a directory entry").path())
+        .filter(|path| {
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("");
+            name.starts_with("cmd-") && name.ends_with(".c")
+        })
+        .collect();
+    files.sort();
+    let mut entries: Vec<String> = Vec::new();
+    for file in files {
+        println!("cargo:rerun-if-changed={}", file.display());
+        let text =
+            fs::read_to_string(&file).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
+        entries.extend(command_entries(&text));
+    }
+    entries.sort();
+    entries.join(",")
+}
+
+/// The `name[:alias]` of each `const struct cmd_entry` in one file's text: its `.name` and its
+/// `.alias`, which is a string or NULL.
+fn command_entries(text: &str) -> Vec<String> {
+    let quoted = |line: &str, field: &str| -> Option<String> {
+        let rest = line
+            .trim()
+            .strip_prefix(field)?
+            .trim_start()
+            .strip_prefix('=')?
+            .trim();
+        let rest = rest.strip_prefix('"')?;
+        Some(rest[..rest.find('"')?].to_string())
+    };
+    let mut out = Vec::new();
+    for block in text.split("const struct cmd_entry").skip(1) {
+        let body = &block[..block.find("};").unwrap_or(block.len())];
+        let name = body.lines().find_map(|line| quoted(line, ".name"));
+        let alias = body.lines().find_map(|line| quoted(line, ".alias"));
+        if let Some(name) = name {
+            out.push(match alias {
+                Some(alias) => format!("{name}:{alias}"),
+                None => name,
+            });
+        }
+    }
+    out
+}
+
 fn cmake_lists(root: &Path) -> String {
     fs::read_to_string(root.join("CMakeLists.txt"))
         .expect("CMakeLists.txt")
