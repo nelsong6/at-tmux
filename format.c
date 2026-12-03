@@ -5254,11 +5254,12 @@ format_field(struct format_tree *ft, const char *key, struct format_value *fv)
 }
 
 /*
- * A user option's value (key is @name) as #{@name} shows it: the tree's
- * pane's, window's or session's, or the global one. NULL if it has none.
+ * A variable's value as #{key} shows it, as text: a user option (@name, the
+ * tree's pane's, window's or session's, or the global one), a variable added
+ * to the tree (a hook's hook_pane) or a field. NULL if it has none.
  */
 char *
-format_option(struct format_tree *ft, const char *key)
+format_lookup(struct format_tree *ft, const char *key)
 {
 	return (format_find(ft, key, 0, NULL));
 }

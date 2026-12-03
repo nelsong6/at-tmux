@@ -2603,7 +2603,7 @@ char		*format_expand_time(struct format_tree *, const char *);
 char		*format_expand(struct format_tree *, const char *);
 int		 format_field(struct format_tree *, const char *,
 		     struct format_value *);
-char		*format_option(struct format_tree *, const char *);
+char		*format_lookup(struct format_tree *, const char *);
 char		*format_single(struct cmdq_item *, const char *,
 		     struct client *, struct session *, struct winlink *,
 		     struct window_pane *);

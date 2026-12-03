@@ -456,7 +456,7 @@ server_tool_add_field(At__Record *r, struct format_tree *ft,
 		value = server_tool_value(&typed);
 	} else if (ref->field_case == AT__FIELD_REF__FIELD_USER_OPTION) {
 		xasprintf(&name, "@%s", ref->user_option);
-		text = format_option(ft, name);
+		text = format_lookup(ft, name);
 		free(name);
 		if (text == NULL)
 			value = server_tool_unset();
@@ -1184,17 +1184,17 @@ server_tool_event_formats(struct cmdq_item *item)
 	int			 hooked = 0, found = -1;
 
 	ft = format_create(NULL, item, FORMAT_NONE, 0);
-	if ((id = format_value(ft, "hook_pane")) != NULL) {
+	if ((id = format_lookup(ft, "hook_pane")) != NULL) {
 		wp = window_pane_find_by_id_str(id);
 		free(id);
 		hooked = 1;
 	}
-	if ((id = format_value(ft, "hook_window")) != NULL) {
+	if ((id = format_lookup(ft, "hook_window")) != NULL) {
 		w = window_find_by_id_str(id);
 		free(id);
 		hooked = 1;
 	}
-	if ((id = format_value(ft, "hook_session")) != NULL) {
+	if ((id = format_lookup(ft, "hook_session")) != NULL) {
 		s = session_find_by_id_str(id);
 		free(id);
 		hooked = 1;
@@ -1239,10 +1239,10 @@ server_tool_event_value(struct format_tree *ft, const char *field)
 	for (i = 0; i < nitems(captured); i++) {
 		if (strcmp(field, captured[i][0]) != 0)
 			continue;
-		if ((value = format_value(ft, captured[i][1])) != NULL)
+		if ((value = format_lookup(ft, captured[i][1])) != NULL)
 			return (value);
 	}
-	return (format_value(ft, field));
+	return (format_lookup(ft, field));
 }
 
 /* ---------------------------------------------- the glue's own parts */
