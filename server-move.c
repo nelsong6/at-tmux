@@ -662,6 +662,8 @@ move_notice_done(struct move_notice *mn, enum move_notice_answer answer)
 	r.pid = mn->pid;
 	if (event_initialized(&mn->timer))
 		evtimer_del(&mn->timer);
+	server_add_message("move: %s's notice answered: %s", mn->c->name,
+	    answer == MOVE_NOTICE_MOVE ? "it moves" : "it is kept");
 	if (answer == MOVE_NOTICE_MOVE) {
 		if (~mn->c->flags & CLIENT_DEAD) {
 			mn->c->exit_type = CLIENT_EXIT_REPLACED;
@@ -767,6 +769,8 @@ move_notice_show(struct move_run *run, struct move_role *r, u_int seconds,
 		menu_free(menu);
 	} else
 		mn->open = 1;
+	server_add_message("move: %s's notice shows for %u seconds", c->name,
+	    seconds);
 	evtimer_add(&mn->timer, &tv);
 }
 
