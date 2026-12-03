@@ -17,7 +17,7 @@ trap "rm -f $TMP $OUT" 0 1 15
 
 $TMUX -f/dev/null new -d || exit 1
 sleep 1
-cat <<EOF|$TMUX -C a >$TMP
+cat <<EOF|$TMUX -C attach >$TMP
 ls -F':#{window_width} #{window_height}'
 refresh -C 100,50
 EOF
@@ -28,7 +28,7 @@ $TMUX kill-server 2>/dev/null
 
 $TMUX -f/dev/null new -d || exit 1
 sleep 1
-cat <<EOF|$TMUX -f/dev/null -C a >$TMP
+cat <<EOF|$TMUX -f/dev/null -C attach >$TMP
 ls -F':#{window_width} #{window_height}'
 refresh -C 80,24
 EOF

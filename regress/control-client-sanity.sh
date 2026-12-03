@@ -13,7 +13,7 @@ trap "rm -f $TMP" 0 1 15
 $TMUX -f/dev/null new -d -x200 -y200 || exit 1
 $TMUX -f/dev/null splitw || exit 1
 sleep 1
-cat <<EOF|$TMUX -C a >$TMP
+cat <<EOF|$TMUX -C attach >$TMP
 refresh-client -C 200x200
 selectp -t%0
 splitw
