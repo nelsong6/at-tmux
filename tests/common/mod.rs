@@ -6,6 +6,11 @@
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
+use at_language::{
+    field_ref, target, value, Caller, ErrorKind, Field, FieldRef, List, ListKind, ListScope,
+    PaneId, Record, Target, Value, World as Tool, WorldError,
+};
+
 /// A sessions role on a world of the test's own, ended when the test is.
 pub struct World {
     pub name: String,
@@ -86,5 +91,78 @@ impl Drop for World {
         if std::env::var_os("ATT55_LOG").is_none() {
             let _ = std::fs::remove_dir_all(&self.dir);
         }
+    }
+}
+
+// The language as the tests speak it.
+
+pub fn connect(world: &World) -> Tool {
+    Tool::connect(&world.name).expect("connect to the world")
+}
+
+pub fn known(field: Field) -> FieldRef {
+    FieldRef {
+        field: Some(field_ref::Field::Known(field as i32)),
+    }
+}
+
+pub fn pane(id: u32) -> Target {
+    Target {
+        target: Some(target::Target::Pane(PaneId { id })),
+    }
+}
+
+pub fn session(name: &str) -> Target {
+    Target {
+        target: Some(target::Target::SessionNamed(name.into())),
+    }
+}
+
+pub fn caller() -> Target {
+    Target {
+        target: Some(target::Target::Caller(Caller {})),
+    }
+}
+
+pub fn text(s: &str) -> Value {
+    Value {
+        value: Some(value::Value::Text(s.into())),
+    }
+}
+
+/// A field's value in a record.
+pub fn get(record: &Record, field: Field) -> Option<value::Value> {
+    record
+        .values
+        .iter()
+        .find(|fv| fv.field == Some(known(field)))
+        .and_then(|fv| fv.value.clone())
+        .and_then(|v| v.value)
+}
+
+pub fn pane_of(record: &Record, field: Field) -> u32 {
+    match get(record, field) {
+        Some(value::Value::Pane(PaneId { id })) => id,
+        other => panic!("{field:?} is {other:?}, not a pane"),
+    }
+}
+
+/// The world's first pane, by a List.
+pub fn first_pane(tool: &Tool) -> u32 {
+    let panes = tool
+        .list(List {
+            kind: ListKind::ListPanes as i32,
+            scope: ListScope::All as i32,
+            fields: vec![known(Field::PaneId)],
+            ..Default::default()
+        })
+        .expect("list panes");
+    pane_of(&panes.records[0], Field::PaneId)
+}
+
+pub fn kind(e: WorldError) -> ErrorKind {
+    match e {
+        WorldError::World { kind, .. } => kind,
+        other => panic!("not an error from the world: {other}"),
     }
 }

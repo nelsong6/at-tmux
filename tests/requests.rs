@@ -6,87 +6,16 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use at_language::{
-    answer, field_ref, request, target, value, Batch, Caller, ErrorKind, Field, FieldRef, List,
-    ListKind, ListScope, NewWindow, OptionScope, PaneId, Program, Query, Record, Request,
-    SetOption, ShowOptions, SplitDirection, SplitWindow, Target, Value, World as Tool, WorldError,
+    answer, request, value, Batch, ErrorKind, Field, List, ListKind, ListScope, NewWindow,
+    OptionScope, Program, Query, Request, SetOption, ShowOptions, SplitDirection, SplitWindow,
+    Value, World as Tool, WorldError,
 };
 
 mod common;
-use common::World;
+use common::{caller, connect, first_pane, get, kind, known, pane, pane_of, session, text, World};
 
 /// How long the helper in a pane may take to answer.
 const WAIT: Duration = Duration::from_secs(30);
-
-fn connect(world: &World) -> Tool {
-    Tool::connect(&world.name).expect("connect to the world")
-}
-
-fn known(field: Field) -> FieldRef {
-    FieldRef {
-        field: Some(field_ref::Field::Known(field as i32)),
-    }
-}
-
-fn pane(id: u32) -> Target {
-    Target {
-        target: Some(target::Target::Pane(PaneId { id })),
-    }
-}
-
-fn session(name: &str) -> Target {
-    Target {
-        target: Some(target::Target::SessionNamed(name.into())),
-    }
-}
-
-fn caller() -> Target {
-    Target {
-        target: Some(target::Target::Caller(Caller {})),
-    }
-}
-
-fn text(s: &str) -> Value {
-    Value {
-        value: Some(value::Value::Text(s.into())),
-    }
-}
-
-/// A field's value in a record.
-fn get(record: &Record, field: Field) -> Option<value::Value> {
-    record
-        .values
-        .iter()
-        .find(|fv| fv.field == Some(known(field)))
-        .and_then(|fv| fv.value.clone())
-        .and_then(|v| v.value)
-}
-
-fn pane_of(record: &Record, field: Field) -> u32 {
-    match get(record, field) {
-        Some(value::Value::Pane(PaneId { id })) => id,
-        other => panic!("{field:?} is {other:?}, not a pane"),
-    }
-}
-
-/// The world's first pane, by a List.
-fn first_pane(tool: &Tool) -> u32 {
-    let panes = tool
-        .list(List {
-            kind: ListKind::ListPanes as i32,
-            scope: ListScope::All as i32,
-            fields: vec![known(Field::PaneId)],
-            ..Default::default()
-        })
-        .expect("list panes");
-    pane_of(&panes.records[0], Field::PaneId)
-}
-
-fn kind(e: WorldError) -> ErrorKind {
-    match e {
-        WorldError::World { kind, .. } => kind,
-        other => panic!("not an error from the world: {other}"),
-    }
-}
 
 #[test]
 fn query_is_typed() {
