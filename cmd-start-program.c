@@ -261,7 +261,12 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 		argc++;
 	}
 	ok = cmd_start_program_spawn(argc, argv, args, &pid);
-	if (ok && args_has(args, 'R'))
+	/*
+	 * Every start is recorded: a role started by its build's file (a program
+	 * moving itself onto a new build starts its successor so) is one of the
+	 * world's, which list-roles and the move find; the others are left out there.
+	 */
+	if (ok)
 		server_move_started(pid, argc, argv);
 	cmd_free_argv(argc, argv);
 	if (!ok) {
