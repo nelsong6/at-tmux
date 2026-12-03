@@ -894,6 +894,40 @@ fn switch_client_with_no_client_moves_the_window() {
     window.until("the window drawn", drawn);
     world.run(&["new-session", "-d", "-s", "other"]);
     let tool = at_language::World::connect(&world.name).expect("a tool's connection");
+
+    // Gap (e): a Query on a pane names the client showing it, never the
+    // tool's own connection.
+    let window_client = world
+        .run(&["list-clients", "-F", "#{client_session} #{client_name}"])
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("primary ").map(str::to_string))
+        .expect("the window's client");
+    let pane_id = world.run(&["display-message", "-p", "-t", "primary", "#{pane_id}"]);
+    let record = tool
+        .query(at_language::Query {
+            target: Some(at_language::Target {
+                target: Some(at_language::target::Target::Pane(at_language::PaneId {
+                    id: pane_id.trim_start_matches('%').parse().unwrap(),
+                })),
+            }),
+            fields: vec![at_language::FieldRef {
+                field: Some(at_language::field_ref::Field::Known(
+                    at_language::Field::ClientName as i32,
+                )),
+            }],
+        })
+        .expect("a query of the window's pane");
+    let named = record.values.iter().find_map(|fv| match &fv.value {
+        Some(at_language::Value {
+            value: Some(at_language::value::Value::Text(t)),
+        }) => Some(t.clone()),
+        _ => None,
+    });
+    assert_eq!(
+        named.as_deref(),
+        Some(window_client.as_str()),
+        "client_name is the window's client"
+    );
     tool.switch_client(at_language::SwitchClient {
         target: Some(at_language::Target {
             target: Some(at_language::target::Target::SessionNamed("other".into())),
