@@ -655,6 +655,7 @@ static void
 move_notice_done(struct move_notice *mn, enum move_notice_answer answer)
 {
 	struct move_run		*run = mn->run;
+	struct cmdq_item	*item = run->item;
 	struct move_role	 r;
 
 	memset(&r, 0, sizeof r);
@@ -683,8 +684,9 @@ move_notice_done(struct move_notice *mn, enum move_notice_answer answer)
 	free(mn->words);
 	free(mn);
 	if (--run->waiting == 0) {
+		/* move_finish frees the run: its item is read first. */
 		move_finish(run);
-		cmdq_continue(run->item);
+		cmdq_continue(item);
 	}
 }
 
