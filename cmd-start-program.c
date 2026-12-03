@@ -101,8 +101,9 @@ const struct cmd_entry cmd_start_program_entry = {
 	.name = "start-program",
 	.alias = NULL,
 
-	.args = { "K:RS", 1, -1, NULL },
-	.usage = "[-RS] [-K key] program [argument ...]",
+	.args = { "c:e:K:RS", 1, -1, NULL },
+	.usage = "[-RS] [-c start-directory] [-e environment] [-K key] "
+	    "program [argument ...]",
 
 	.flags = CMD_AFTERHOOK,
 	.exec = cmd_start_program_exec
@@ -118,7 +119,7 @@ const struct cmd_entry cmd_start_program_entry = {
  * seen without a new server.
  */
 static int
-cmd_start_program_spawn(int argc, char **argv)
+cmd_start_program_spawn(int argc, char **argv, struct args *args)
 {
 	STARTUPINFOW		 si;
 	PROCESS_INFORMATION	 pi;
@@ -126,6 +127,9 @@ cmd_start_program_spawn(int argc, char **argv)
 	wchar_t			*application, *wcmd;
 	char			*cmdline, *envblock;
 	int			 n, ok = 0;
+	struct args_value	*av;
+	const char		*cwd = args_get(args, 'c');
+	wchar_t			*wcwd = NULL;
 
 	cmdline = win32_argv_to_cmdline(argc, argv);
 	n = MultiByteToWideChar(CP_UTF8, 0, cmdline, -1, NULL, 0);
@@ -134,7 +138,15 @@ cmd_start_program_spawn(int argc, char **argv)
 	free(cmdline);
 
 	env = environ_for_session(NULL, !cfg_finished);
+	for (av = args_first_value(args, 'e'); av != NULL;
+	    av = args_next_value(av))
+		environ_put(env, av->string, 0);
 	envblock = environ_to_win32_block(env);
+	if (cwd != NULL && *cwd != '\0') {
+		n = MultiByteToWideChar(CP_UTF8, 0, cwd, -1, NULL, 0);
+		wcwd = xcalloc(n, sizeof *wcwd);
+		MultiByteToWideChar(CP_UTF8, 0, cwd, -1, wcwd, n);
+	}
 	environ_free(env);
 
 	if (win32_child_application(wcmd, envblock, &application)) {
@@ -142,7 +154,7 @@ cmd_start_program_spawn(int argc, char **argv)
 		si.cb = sizeof si;
 		AllowSetForegroundWindow(ASFW_ANY);
 		ok = CreateProcessW(application, wcmd, NULL, NULL, FALSE,
-		    DETACHED_PROCESS|CREATE_UNICODE_ENVIRONMENT, envblock, NULL,
+		    DETACHED_PROCESS|CREATE_UNICODE_ENVIRONMENT, envblock, wcwd,
 		    &si, &pi);
 		if (ok) {
 			CloseHandle(pi.hThread);
@@ -151,15 +163,25 @@ cmd_start_program_spawn(int argc, char **argv)
 		free(application);
 	}
 	free(envblock);
+	free(wcwd);
 	free(wcmd);
 	return (ok);
 }
 #else
 static int
-cmd_start_program_spawn(int argc, char **argv)
+cmd_start_program_spawn(int argc, char **argv, struct args *args)
 {
-	return (job_run(NULL, argc, argv, NULL, NULL, NULL, NULL, NULL, NULL,
-	    NULL, JOB_NOWAIT, -1, -1, -1, -1) != NULL);
+	struct environ		*env = environ_create();
+	struct args_value	*av;
+	struct job		*job;
+
+	for (av = args_first_value(args, 'e'); av != NULL;
+	    av = args_next_value(av))
+		environ_put(env, av->string, 0);
+	job = job_run(NULL, argc, argv, env, NULL, args_get(args, 'c'), NULL,
+	    NULL, NULL, NULL, JOB_NOWAIT, -1, -1, -1, -1);
+	environ_free(env);
+	return (job != NULL);
 }
 #endif
 
@@ -233,7 +255,7 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 		argv[0] = xstrdup(self_path);
 		argc++;
 	}
-	ok = cmd_start_program_spawn(argc, argv);
+	ok = cmd_start_program_spawn(argc, argv, args);
 	cmd_free_argv(argc, argv);
 	if (!ok) {
 		cmdq_error(item, "can't start %s", args_string(args, 0));

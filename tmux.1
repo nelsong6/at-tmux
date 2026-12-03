@@ -7761,7 +7761,7 @@ nothing is played and
 a format, is recorded as why.
 Each call is recorded in tmux's log, played or not, with why and
 the window it was for; a sound that can't be played is a command error.
-.It Ic start-program Oo Fl RS Oc Op Fl K Ar key Ar program Op Ar argument ...
+.It Ic start-program Oo Fl RS Oc Oo Fl c Ar start-directory Oc Oo Fl e Ar environment Oc Op Fl K Ar key Ar program Op Ar argument ...
 Start
 .Ar program
 from the server with no shell and no pane, without waiting for it.
@@ -7784,6 +7784,13 @@ is a role of the world's own executable: the file this server runs is started wi
 as its first argument, so
 .Ql start-program -R window --world at
 starts ordos's window as a copy of itself, never a program found by name.
+.Fl c
+starts it in
+.Ar start-directory
+and each
+.Fl e
+.Ar VARIABLE=value
+is added to its environment (a tool's StartProgram).
 The request is recorded only if the program starts, and repeated launches
 replace a pending request rather than opening several menus.
 .Pp

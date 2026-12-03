@@ -11,7 +11,7 @@ use at_language::{
     answer, from_window, request, to_sessions, value, Attach, Batch, Colour, Colours, ErrorKind,
     Field, FieldRef, FromWindow, Keep, List, ListKind, ListScope, NewWindow, OptionScope, Program,
     Query, Record, Request, Resize, SetOption, ShowOptions, SplitDirection, SplitWindow,
-    ToSessions, Value, ValueType, World as Tool, WorldError,
+    StartProgram, ToSessions, Value, ValueType, World as Tool, WorldError,
 };
 use prost::Message;
 
@@ -521,6 +521,68 @@ fn keep_holds_a_failed_program() {
         .unwrap()
         .id;
     assert!(!dead(gone), "KEEP_NONE closes the pane");
+}
+
+/// Run by `start_program_environment_and_folder`: writes an environment
+/// variable it was given and the folder it started in.
+#[test]
+#[ignore]
+fn start_helper() {
+    let Ok(out) = std::env::var("ATT55_SP_OUT") else {
+        return;
+    };
+    let line = format!(
+        "{}|{}",
+        std::env::var("ATT55_SP_X").unwrap_or_default(),
+        std::env::current_dir().unwrap().display()
+    );
+    std::fs::write(format!("{out}.tmp"), line).unwrap();
+    std::fs::rename(format!("{out}.tmp"), out).unwrap();
+}
+
+/// StartProgram's environment and working_directory reach the program
+/// (start-program -e and -c).
+#[test]
+fn start_program_environment_and_folder() {
+    let world = World::start("startprog");
+    let tool = connect(&world);
+    let out = world.dir.join("sp.out");
+    let folder = world.dir.join("here dir");
+    std::fs::create_dir_all(&folder).unwrap();
+    let exe = std::env::current_exe().unwrap().display().to_string();
+    tool.start_program(StartProgram {
+        program: Some(Program {
+            argv: vec![
+                exe,
+                "--exact".into(),
+                "start_helper".into(),
+                "--ignored".into(),
+            ],
+            working_directory: folder.display().to_string(),
+            environment: HashMap::from([
+                ("ATT55_SP_OUT".to_string(), out.display().to_string()),
+                ("ATT55_SP_X".to_string(), "a b".to_string()),
+            ]),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+    .expect("start-program");
+    let deadline = Instant::now() + WAIT;
+    let line = loop {
+        if let Ok(line) = std::fs::read_to_string(&out) {
+            break line;
+        }
+        assert!(Instant::now() < deadline, "the started program never wrote");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let (x, dir) = line.split_once('|').unwrap();
+    assert_eq!(x, "a b", "the environment reached the program");
+    assert_eq!(
+        std::fs::canonicalize(dir).unwrap(),
+        std::fs::canonicalize(&folder).unwrap(),
+        "it started in the folder named"
+    );
 }
 
 /// Every field of the language, from its enum.
