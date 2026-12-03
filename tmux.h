@@ -2755,6 +2755,7 @@ void		 resident_menu_set_pane(struct resident_menu *, u_int);
 int		 job_has_pid(const u_int *, size_t, u_int *);
 int		 start_program_has_pid(const u_int *, size_t, u_int *);
 int		 start_program_self(char *, size_t);
+void		 at_tmux_set_world_file(const char *);
 int		 start_program_role(int, char **);
 
 /* server-move.c */

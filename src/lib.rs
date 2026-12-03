@@ -16,6 +16,19 @@ use std::ffi::{c_char, c_int, CString, OsString};
 unsafe extern "C" {
     /// tmux.c's `main`, kept under this name so a Rust binary can be the program.
     fn tmux_main(argc: c_int, argv: *mut *mut c_char) -> c_int;
+    /// cmd-start-program.c: the world's file name in its folder.
+    fn at_tmux_set_world_file(name: *const c_char);
+}
+
+/// The name of the program's own file in its folder (`ordos.exe`), which the sessions role
+/// runs to start itself (`-D -S`) and the roles `start-program -R` starts. A command typed by
+/// its own name reaches the program through a hard link named for it, and Windows reports
+/// the link as the running file; the links sit beside the program, so the folder is the
+/// same. Unset, the running file is used as it is.
+pub fn set_world_file(name: &str) {
+    let name = c_string(OsString::from(name));
+    // SAFETY: a valid NUL-terminated string; the C side copies it before this returns.
+    unsafe { at_tmux_set_world_file(name.as_ptr()) }
 }
 
 /// Run tmux with these arguments, the program name first, as `tmux` would from the

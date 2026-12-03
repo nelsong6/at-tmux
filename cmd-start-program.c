@@ -206,19 +206,40 @@ cmd_start_program_spawn(int argc, char **argv, struct args *args, pid_t *pid,
 #endif
 
 /*
- * The file this process runs: with -R, the program is a role of the world's
- * one executable (ordos.md 2.1), so the world starts its own roles as copies
- * of itself, never by a name on PATH.
+ * The world's file name in its folder ("ordos.exe"), set by the program tmux is
+ * built into (at_tmux_set_world_file), or NULL: this process's own file.
+ */
+static char	*start_program_world_file;
+
+void
+at_tmux_set_world_file(const char *name)
+{
+	free(start_program_world_file);
+	start_program_world_file = (name == NULL ? NULL : xstrdup(name));
+}
+
+/*
+ * The file the world runs from: with -R, the program is a role of the world's
+ * one executable (ordos.md 2.1), so the world starts its own roles, and its
+ * server, as copies of itself, never by a name on PATH. A command typed by its
+ * own name reaches this process through a hard link named for it (Windows
+ * reports the link's path as the running file), so the file is the world's
+ * own name in the same folder, where every link sits beside it.
  */
 int
 start_program_self(char *path, size_t size)
 {
+	char	*slash;
+	size_t	 used;
 #if defined(_WIN32)
-	DWORD	n = GetModuleFileNameA(NULL, path, (DWORD)size);
+	char	*back;
+	DWORD	 n =GetModuleFileNameA(NULL, path, (DWORD)size);
 
-	return (n == 0 || n >= size ? -1 : 0);
+	if (n == 0 || n >= size)
+		return (-1);
 #elif defined(__APPLE__)
-	return (proc_pidpath(getpid(), path, (uint32_t)size) <= 0 ? -1 : 0);
+	if (proc_pidpath(getpid(), path, (uint32_t)size) <= 0)
+		return (-1);
 #elif defined(__linux__)
 	ssize_t	 n = readlink("/proc/self/exe", path, size - 1);
 	char	*deleted;
@@ -229,12 +250,23 @@ start_program_self(char *path, size_t size)
 	/* Moved over, the file is "<path> (deleted)": the new build is at <path>. */
 	if ((deleted = strstr(path, " (deleted)")) != NULL && deleted[10] == '\0')
 		*deleted = '\0';
-	return (0);
 #else
 	(void)path;
 	(void)size;
 	return (-1);
 #endif
+	if (start_program_world_file == NULL)
+		return (0);
+	slash = strrchr(path, '/');
+#if defined(_WIN32)
+	if ((back = strrchr(path, '\\')) != NULL && (slash == NULL || back > slash))
+		slash = back;
+#endif
+	used = (slash == NULL ? 0 : (size_t)(slash + 1 - path));
+	if (used + strlen(start_program_world_file) >= size)
+		return (-1);
+	strlcpy(path + used, start_program_world_file, size - used);
+	return (0);
 }
 
 static enum cmd_retval

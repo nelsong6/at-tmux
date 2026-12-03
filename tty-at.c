@@ -111,31 +111,10 @@ static int
 tty_at_installed_is_newer(char *path, size_t pathlen)
 {
 	struct stat	sb;
-#if defined(__linux__)
-	ssize_t		n;
-	char		*deleted;
-#endif
 
-#if defined(_WIN32)
-	if (GetModuleFileNameA(NULL, path, pathlen) == 0)
+	/* Installed over on Linux, the running file's path is still found. */
+	if (start_program_self(path, pathlen) != 0)
 		return (0);
-#elif defined(__APPLE__)
-	if (proc_pidpath(getpid(), path, pathlen) <= 0)
-		return (0);
-#elif defined(__linux__)
-	/* Installed over, the file the process runs is "<path> (deleted)". */
-	n = readlink("/proc/self/exe", path, pathlen - 1);
-	if (n <= 0)
-		return (0);
-	path[n] = '\0';
-	deleted = strstr(path, " (deleted)");
-	if (deleted != NULL && deleted[10] == '\0')
-		*deleted = '\0';
-#else
-	path[0] = '\0';
-	(void)pathlen;
-	return (0);
-#endif
 	if (stat(path, &sb) != 0)
 		return (0);
 	return (sb.st_mtime > start_time.tv_sec);

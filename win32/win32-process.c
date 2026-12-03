@@ -736,10 +736,11 @@ extern char **cfg_files;
 extern unsigned int cfg_nfiles;
 extern int cfg_quiet;
 int log_get_level(void);
+int start_program_self(char *, size_t);
 
 /*
  * Launch a detached tmux server process.
- * Runs: tmux.exe [-v...] -D -S "<label>" [-f "<file>"]...
+ * Runs: <the world's file> [-v...] -D -S "<label>" [-f "<file>"]...
  * The -D flag tells tmux to run as a foreground server (no fork).
  * On Unix the forked server inherits cfg_files; here they must be passed on
  * the command line, or a client's -f files never reach the server. cfg_quiet
@@ -758,7 +759,8 @@ win32_launch_server(const char *label)
 	DWORD flags = DETACHED_PROCESS | CREATE_NO_WINDOW |
 	    EXTENDED_STARTUPINFO_PRESENT;
 
-	if (GetModuleFileNameA(NULL, exe, sizeof exe) == 0)
+	/* The world's own file, not the link a typed command came in by. */
+	if (start_program_self(exe, sizeof exe) != 0)
 		return;
 
 	len = snprintf(cmdline, sizeof cmdline,
