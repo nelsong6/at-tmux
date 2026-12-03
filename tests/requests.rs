@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 use at_language::transport::{self, MSG_WINDOW};
 use at_language::{
     answer, from_window, request, to_sessions, value, Attach, Batch, Colour, Colours, ErrorKind,
-    Field, FieldRef, FromWindow, List, ListKind, ListScope, NewWindow, OptionScope, Program, Query,
-    Record, Request, Resize, SetOption, ShowOptions, SplitDirection, SplitWindow, ToSessions,
-    Value, ValueType, World as Tool, WorldError,
+    Field, FieldRef, FromWindow, Keep, List, ListKind, ListScope, NewWindow, OptionScope, Program,
+    Query, Record, Request, Resize, SetOption, ShowOptions, SplitDirection, SplitWindow,
+    ToSessions, Value, ValueType, World as Tool, WorldError,
 };
 use prost::Message;
 
@@ -440,6 +440,87 @@ fn caller_outside_a_pane() {
         spawner.to_string(),
         "a detached program answers as the pane its parent runs in"
     );
+}
+
+/// Program.keep is the new pane's remain-on-exit, set as the pane is made: a
+/// program that fails at once leaves its pane with KEEP_FAILED, from
+/// NewWindow and from SplitWindow, and closes it with KEEP_NONE.
+#[test]
+fn keep_holds_a_failed_program() {
+    let world = World::start("keep");
+    let tool = connect(&world);
+    let failing = || {
+        if cfg!(windows) {
+            vec!["cmd.exe".into(), "/c".into(), "exit 3".into()]
+        } else {
+            vec!["/bin/sh".into(), "-c".into(), "exit 3".into()]
+        }
+    };
+    let program = |keep: Keep| Program {
+        argv: failing(),
+        keep: keep as i32,
+        ..Default::default()
+    };
+    let dead = |pane: u32| {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let out = world.tmux(&[
+                "display-message",
+                "-p",
+                "-t",
+                &format!("%{pane}"),
+                "#{pane_dead}",
+            ]);
+            let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if text == "1" {
+                return true;
+            }
+            if !out.status.success() {
+                return false; // the pane is gone
+            }
+            assert!(Instant::now() < deadline, "%{pane} neither died nor went");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+
+    let kept = tool
+        .new_window(NewWindow {
+            target: Some(session("primary")),
+            detached: true,
+            program: Some(program(Keep::KeepFailed)),
+            ..Default::default()
+        })
+        .expect("a window whose program fails")
+        .pane
+        .unwrap()
+        .id;
+    assert!(dead(kept), "KEEP_FAILED keeps a new window's failed pane");
+
+    let split = tool
+        .split_window(SplitWindow {
+            target: Some(pane(first_pane(&tool))),
+            detached: true,
+            program: Some(program(Keep::KeepFailed)),
+            ..Default::default()
+        })
+        .expect("a split whose program fails")
+        .pane
+        .unwrap()
+        .id;
+    assert!(dead(split), "KEEP_FAILED keeps a split's failed pane");
+
+    let gone = tool
+        .new_window(NewWindow {
+            target: Some(session("primary")),
+            detached: true,
+            program: Some(program(Keep::KeepNone)),
+            ..Default::default()
+        })
+        .expect("a window whose program fails, not kept")
+        .pane
+        .unwrap()
+        .id;
+    assert!(!dead(gone), "KEEP_NONE closes the pane");
 }
 
 /// Every field of the language, from its enum.

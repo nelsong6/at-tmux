@@ -41,9 +41,10 @@ const struct cmd_entry cmd_split_window_entry = {
 	.name = "split-window",
 	.alias = "splitw",
 
-	.args = { "bc:de:fF:hIl:M:p:PRt:vZ", 0, -1, NULL },
+	.args = { "bc:de:fF:hIl:M:o:p:PRt:vZ", 0, -1, NULL },
 	.usage = "[-bdefhIPRvZ] [-c start-directory] [-e environment] "
-		 "[-F format] [-l size] [-M pane-file] " CMD_TARGET_PANE_USAGE
+		 "[-F format] [-l size] [-M pane-file] [-o option=value] "
+		 CMD_TARGET_PANE_USAGE
 		 " [shell-command [argument ...]]",
 
 	.target = { 't', CMD_FIND_PANE, 0 },
@@ -51,6 +52,47 @@ const struct cmd_entry cmd_split_window_entry = {
 	.flags = 0,
 	.exec = cmd_split_window_exec
 };
+
+/*
+ * split-window -o name=value: a pane option set on the new pane as it is
+ * made, before the event loop can see its program end, as new-window -o does
+ * for a window (a tool's Program.keep is remain-on-exit). Checked first on
+ * options that are thrown away.
+ */
+static int
+cmd_split_window_options(struct args *args, struct options *oo, char **cause)
+{
+	struct args_value			*av;
+	struct options_entry			*o;
+	const struct options_table_entry	*oe;
+	char					*name, *value;
+	int					 error = 0;
+
+	for (av = args_first_value(args, 'o'); av != NULL;
+	    av = args_next_value(av)) {
+		name = xstrdup(av->string);
+		if ((value = strchr(name, '=')) == NULL) {
+			xasprintf(cause, "-o needs name=value: %s", av->string);
+			error = -1;
+		} else {
+			*value++ = '\0';
+			if (*name == '@')
+				options_set_string(oo, name, 0, "%s", value);
+			else if ((o = options_get(global_w_options, name)) == NULL ||
+			    (oe = options_table_entry(o)) == NULL ||
+			    (~oe->scope & OPTIONS_TABLE_PANE)) {
+				xasprintf(cause, "not a pane option: %s", name);
+				error = -1;
+			} else
+				error = options_from_string(oo, oe, oe->name,
+				    value, 0, cause);
+		}
+		free(name);
+		if (error != 0)
+			return (-1);
+	}
+	return (0);
+}
 
 static enum cmd_retval
 cmd_split_window_exec(struct cmd *self, struct cmdq_item *item)
@@ -165,6 +207,20 @@ cmd_split_window_exec(struct cmd *self, struct cmdq_item *item)
 	if (args_has(args, 'R'))
 		sc.flags |= SPAWN_SHELLFALLBACK;
 
+	if (args_has(args, 'o')) {
+		struct options	*check = options_create(global_w_options);
+		int		 bad = cmd_split_window_options(args, check, &cause);
+
+		options_free(check);
+		if (bad) {
+			cmdq_error(item, "%s", cause);
+			free(cause);
+			if (sc.argv != NULL)
+				cmd_free_argv(sc.argc, sc.argv);
+			environ_free(sc.environ);
+			return (CMD_RETURN_ERROR);
+		}
+	}
 	if ((new_wp = spawn_pane(&sc, &cause)) == NULL) {
 		cmdq_error(item, "create pane failed: %s", cause);
 		free(cause);
@@ -173,6 +229,8 @@ cmd_split_window_exec(struct cmd *self, struct cmdq_item *item)
 		environ_free(sc.environ);
 		return (CMD_RETURN_ERROR);
 	}
+	if (args_has(args, 'o'))
+		cmd_split_window_options(args, new_wp->options, &cause);
 #ifdef HAVE_SERVER_UPGRADE
 	if (moved != NULL &&
 	    server_upgrade_import_pane(new_wp, moved, &cause) != 0) {
