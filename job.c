@@ -60,6 +60,7 @@ struct job {
 
 	char			*cmd;
 	pid_t			 pid;
+	u_int			 over_pane;	/* a popup's pane id + 1, or 0 */
 	char			 tty[TTY_NAME_MAX];
 	int			 status;
 
@@ -643,6 +644,36 @@ job_check_died(pid_t pid, int status)
 		job->pid = -1;
 		job->state = JOB_DEAD;
 	}
+}
+
+/* The pane a job is shown over (a popup's), its id + 1; 0 for none. */
+void
+job_set_pane(struct job *job, u_int id_plus_one)
+{
+	job->over_pane = id_plus_one;
+}
+
+/*
+ * Whether any of pids is a job the server is running: 0 if not, else 1, with
+ * *over set to the pane it is shown over + 1 (0 for none).
+ */
+int
+job_has_pid(const u_int *pids, size_t n, u_int *over)
+{
+	struct job	*job;
+	size_t		 i;
+
+	LIST_FOREACH(job, &all_jobs, entry) {
+		if (job->pid <= 0 || job->state != JOB_RUNNING)
+			continue;
+		for (i = 0; i < n; i++) {
+			if ((pid_t)pids[i] == job->pid) {
+				*over = job->over_pane;
+				return (1);
+			}
+		}
+	}
+	return (0);
 }
 
 /* Get job status. */

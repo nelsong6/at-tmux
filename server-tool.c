@@ -66,6 +66,7 @@ struct cmdq_answer {
 	const At__Request	*request;	/* the request, never a Batch */
 	At__Answer		*answer;	/* NULL: done, or what it printed */
 	At__Output		*output;	/* what it printed, for a person */
+	int			 no_pane;	/* its caller is in no pane */
 };
 
 /* A request from a tool, until its commands have run or its wait ends. */
@@ -107,6 +108,8 @@ static TAILQ_HEAD(, tool_gone) server_tool_gone =
  * glue reports a failure only by its text, which nothing branches on.
  */
 static int	server_tool_caller_missed;
+/* Set when the caller is in this world but in no pane (which-world). */
+static int	server_tool_caller_nopane;
 
 static At__Answer *
 server_tool_new_answer(At__Answer__AnswerCase answer_case)
@@ -530,6 +533,16 @@ server_tool_query(struct cmdq_item *item, struct format_tree *ft)
 
 	if (r == NULL || r->request_case != AT__REQUEST__REQUEST_QUERY)
 		return (0);
+	struct cmdq_answer	*ca = cmdq_get_answer(item);
+	struct format_tree	*bare;
+
+	/* A caller in this world but in no pane: its record has no pane. */
+	if (ca != NULL && ca->no_pane) {
+		bare = format_create(NULL, item, FORMAT_NONE, 0);
+		at_glue_answer_record(item, server_tool_record(item, bare));
+		format_free(bare);
+		return (1);
+	}
 	at_glue_answer_record(item, server_tool_record(item, ft));
 	return (1);
 }
@@ -1259,6 +1272,8 @@ at_glue_caller_pane(const At__CallerFacts *caller, u_int *pane)
 	struct window		*w;
 	struct window_pane	*wp;
 	size_t			 i;
+	u_int			*pids, over;
+	size_t			 n;
 
 	RB_FOREACH(w, windows, &windows) {
 		TAILQ_FOREACH(wp, &w->panes, entry) {
@@ -1271,6 +1286,12 @@ at_glue_caller_pane(const At__CallerFacts *caller, u_int *pane)
 				    (pid_t)caller->console_pids[i] == wp->pid)
 					goto found;
 			}
+			/* A program a pane's program started, on any console. */
+			for (i = 0; i < caller->n_parent_pids; i++) {
+				if (wp->pid > 0 &&
+				    (pid_t)caller->parent_pids[i] == wp->pid)
+					goto found;
+			}
 #ifndef _WIN32
 			if (*caller->tty != '\0' && *wp->tty != '\0' &&
 			    strcmp(caller->tty, wp->tty) == 0)
@@ -1278,6 +1299,34 @@ at_glue_caller_pane(const At__CallerFacts *caller, u_int *pane)
 #endif
 		}
 	}
+
+	/*
+	 * A program this world started outside any pane (a job: run-shell, a
+	 * hook's, a status #(), a resident; a popup's, which answers as the pane
+	 * it is over; start-program's), or one started under it.
+	 */
+	n = 1 + caller->n_console_pids + caller->n_parent_pids;
+	pids = xreallocarray(NULL, n, sizeof *pids);
+	pids[0] = caller->pid;
+	memcpy(pids + 1, caller->console_pids,
+	    caller->n_console_pids * sizeof *pids);
+	memcpy(pids + 1 + caller->n_console_pids, caller->parent_pids,
+	    caller->n_parent_pids * sizeof *pids);
+	if (job_has_pid(pids, n, &over)) {
+		free(pids);
+		if (over != 0 && window_pane_find_by_id(over - 1) != NULL) {
+			*pane = over - 1;
+			return (0);
+		}
+		server_tool_caller_nopane = 1;
+		return (1);
+	}
+	if (start_program_has_pid(pids, n)) {
+		free(pids);
+		server_tool_caller_nopane = 1;
+		return (1);
+	}
+	free(pids);
 	server_tool_caller_missed = 1;
 	return (-1);
 
@@ -1416,7 +1465,9 @@ server_tool_queue(struct tool_request *tr, const At__Request *r, u_int *next)
 	}
 
 	server_tool_caller_missed = 0;
+	server_tool_caller_nopane = 0;
 	n = at_glue_request_to_cmds(r, caller, &list, &cause);
+	ca->no_pane = server_tool_caller_nopane;
 	if (n == 1 && r->request_case == AT__REQUEST__REQUEST_SUBSCRIBE) {
 		/* In a Batch: its events come with the Batch's id. */
 		server_tool_subscribe(c, tr->id, r->subscribe);

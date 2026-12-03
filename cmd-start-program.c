@@ -21,7 +21,9 @@
 #include "tmux.h"
 
 #include <string.h>
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 
 #ifdef _WIN32
 #include <windows.h>
@@ -38,6 +40,62 @@
  */
 
 static enum cmd_retval	cmd_start_program_exec(struct cmd *, struct cmdq_item *);
+
+#ifdef _WIN32
+/* What start-program started on Windows, which runs as no job of tmux's. */
+static HANDLE	cmd_start_program_started[64];
+static u_int	cmd_start_program_nstarted;
+#endif
+
+#ifdef _WIN32
+/* Keep a started program's handle while it runs; the oldest goes when full. */
+static void
+cmd_start_program_keep(HANDLE h)
+{
+	u_int	i, n = 0;
+
+	for (i = 0; i < cmd_start_program_nstarted; i++) {
+		if (WaitForSingleObject(cmd_start_program_started[i], 0) == WAIT_TIMEOUT)
+			cmd_start_program_started[n++] = cmd_start_program_started[i];
+		else
+			CloseHandle(cmd_start_program_started[i]);
+	}
+	if (n == nitems(cmd_start_program_started)) {
+		CloseHandle(cmd_start_program_started[0]);
+		memmove(cmd_start_program_started, cmd_start_program_started + 1,
+		    (n - 1) * sizeof *cmd_start_program_started);
+		n--;
+	}
+	cmd_start_program_started[n++] = h;
+	cmd_start_program_nstarted = n;
+}
+#endif
+
+/* Whether any of pids is a program start-program started that still runs. */
+int
+start_program_has_pid(const u_int *pids, size_t n)
+{
+#ifdef _WIN32
+	u_int	i;
+	size_t	j;
+	DWORD	id;
+
+	for (i = 0; i < cmd_start_program_nstarted; i++) {
+		if (WaitForSingleObject(cmd_start_program_started[i], 0) != WAIT_TIMEOUT)
+			continue;
+		id = GetProcessId(cmd_start_program_started[i]);
+		for (j = 0; j < n; j++) {
+			if (pids[j] == id)
+				return (1);
+		}
+	}
+#else
+	/* Elsewhere start-program runs a job, which job_has_pid finds. */
+	(void)pids;
+	(void)n;
+#endif
+	return (0);
+}
 
 const struct cmd_entry cmd_start_program_entry = {
 	.name = "start-program",
@@ -88,7 +146,7 @@ cmd_start_program_spawn(int argc, char **argv)
 		    &si, &pi);
 		if (ok) {
 			CloseHandle(pi.hThread);
-			CloseHandle(pi.hProcess);
+			cmd_start_program_keep(pi.hProcess);
 		}
 		free(application);
 	}

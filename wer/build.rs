@@ -12,7 +12,12 @@ const CALLBACKS: [&str; 3] = [
 
 fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    for f in ["win32/tmux-wer.c", "win32/win32-crash.c", "win32/win32-crash.h", "dep/logline/c/logline.c"] {
+    for f in [
+        "win32/tmux-wer.c",
+        "win32/win32-crash.c",
+        "win32/win32-crash.h",
+        "dep/logline/c/logline.c",
+    ] {
         println!("cargo:rerun-if-changed={}", root.join(f).display());
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {

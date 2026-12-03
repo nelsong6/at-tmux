@@ -320,6 +320,125 @@ fn caller_in_a_pane() {
     assert_eq!(pane_of(&record, Field::PaneId), ids[1]);
 }
 
+/// Run by `caller_outside_a_pane`: writes the pane its caller target names,
+/// or "none" for a caller the world started outside any pane. With
+/// ATT55_WHERE_SPAWN set it first starts itself again with no console and no
+/// terminal (detached on Windows, setsid elsewhere), so only its parent pids
+/// can tie it to a pane, as an agent's tools on a console of their own.
+#[test]
+#[ignore]
+fn caller_where() {
+    let (Ok(name), Ok(out)) = (
+        std::env::var("ATT55_WHERE_WORLD"),
+        std::env::var("ATT55_WHERE_OUT"),
+    ) else {
+        return;
+    };
+    if std::env::var_os("ATT55_WHERE_SPAWN").is_some() {
+        let exe = std::env::current_exe().unwrap();
+        let mut cmd = if cfg!(windows) {
+            std::process::Command::new(&exe)
+        } else {
+            let mut c = std::process::Command::new("setsid");
+            c.arg("-w").arg(&exe);
+            c
+        };
+        cmd.args(["--exact", "caller_where", "--ignored"])
+            .env_remove("ATT55_WHERE_SPAWN")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0000_0008); // DETACHED_PROCESS: no console
+        }
+        let _ = cmd.status();
+        return;
+    }
+    let line = match Tool::connect(&name).and_then(|tool| {
+        tool.query(Query {
+            target: Some(caller()),
+            fields: vec![known(Field::PaneId)],
+        })
+    }) {
+        Ok(record) => match get(&record, Field::PaneId) {
+            Some(value::Value::Pane(p)) => p.id.to_string(),
+            None => "none".into(),
+            other => format!("error {other:?}"),
+        },
+        Err(e) => format!("error {e}"),
+    };
+    std::fs::write(format!("{out}.tmp"), line).unwrap();
+    std::fs::rename(format!("{out}.tmp"), out).unwrap();
+}
+
+/// The line a caller_where wrote.
+fn read_where(out: &std::path::Path) -> String {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if let Ok(line) = std::fs::read_to_string(out) {
+            return line;
+        }
+        assert!(Instant::now() < deadline, "caller_where never answered");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn caller_outside_a_pane() {
+    let world = World::start("where");
+    let tool = connect(&world);
+    let exe = std::env::current_exe().unwrap().display().to_string();
+    let helper = format!("{exe} --exact caller_where --ignored");
+
+    // A job the world runs (run-shell -b) is in this world but in no pane:
+    // its record has no pane, where before it was refused.
+    let job_out = world.dir.join("job.out");
+    for (k, v) in [
+        ("ATT55_WHERE_WORLD", world.name.clone()),
+        ("ATT55_WHERE_OUT", job_out.display().to_string()),
+    ] {
+        let set = world.tmux(&["set-environment", "-g", k, &v]);
+        assert!(set.status.success(), "set-environment {k}");
+    }
+    let run = world.tmux(&["run-shell", "-b", &helper]);
+    assert!(run.status.success(), "run-shell -b");
+    assert_eq!(read_where(&job_out), "none", "a job's caller has no pane");
+
+    // A program a pane's program started on no console and no terminal is
+    // found by its parent pids: the pane it came from.
+    let spawn_out = world.dir.join("spawn.out");
+    let environment = HashMap::from([
+        ("ATT55_WHERE_WORLD".to_string(), world.name.clone()),
+        ("ATT55_WHERE_OUT".to_string(), spawn_out.display().to_string()),
+        ("ATT55_WHERE_SPAWN".to_string(), "1".to_string()),
+    ]);
+    let argv = if cfg!(windows) {
+        vec!["cmd.exe".into(), "/c".into(), helper.clone()]
+    } else {
+        vec!["/bin/sh".into(), "-c".into(), format!("{helper}; sleep 30")]
+    };
+    let made = tool
+        .new_window(NewWindow {
+            target: Some(session("primary")),
+            detached: true,
+            program: Some(Program {
+                argv,
+                environment,
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .expect("a window running the spawner");
+    let spawner = made.pane.expect("the window's pane").id;
+    assert_eq!(
+        read_where(&spawn_out),
+        spawner.to_string(),
+        "a detached program answers as the pane its parent runs in"
+    );
+}
+
 /// Every field of the language, from its enum.
 fn every_field() -> Vec<Field> {
     (1..4096).filter_map(|i| Field::try_from(i).ok()).collect()
