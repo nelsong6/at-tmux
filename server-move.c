@@ -669,7 +669,8 @@ move_notice_done(struct move_notice *mn, enum move_notice_answer answer)
 			mn->c->exit_type = CLIENT_EXIT_REPLACED;
 			mn->c->flags |= CLIENT_EXIT;
 		}
-		evbuffer_add_printf(run->start, "%s\n", mn->words);
+		evbuffer_add_printf(run->start, "%ld\t%s\n", (long)mn->pid,
+		    mn->words);
 		move_outcome(run->item, run->m, &r,
 		    AT__MOVE_OUTCOME__MOVE_MOVED, NULL);
 	} else {
@@ -927,7 +928,7 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 		argv[3] = (char *)socket_label(socket_path);
 		words = move_window_words(4, argv,
 		    strcmp(place, "behind") == 0);
-		evbuffer_add_printf(run->start, "%s\n", words);
+		evbuffer_add_printf(run->start, "0\t%s\n", words);
 		free(words);
 	}
 	move_free(&mr);
@@ -937,19 +938,57 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 	return (CMD_RETURN_NORMAL);
 }
 
-/* Start the windows in lines (tab-separated words, a line each) from exe. */
-void
-server_move_start_windows(const char *lines, size_t len, const char *exe)
-{
-	char	*copy = xstrndup(lines, len), *line, *next, *tab, **argv;
-	int	 argc;
+/*
+ * Windows waiting to start: each line the pid of the window it replaces (0 for
+ * none), then its words, tab-separated. A window starts only once the one it
+ * replaces has ended: the old one holds the world's one-window claim until it
+ * exits, and a new one started before then would hand itself to it and end.
+ */
+struct move_starting {
+	char		*lines;
+	char		*exe;
+	struct event	 timer;
+	u_int		 tries;
+};
 
+#define MOVE_START_WAIT_MS 100
+#define MOVE_START_TRIES 150	/* 15 seconds */
+
+static void
+move_start_try(__unused int fd, __unused short events, void *data)
+{
+	struct move_starting	*ms = data;
+	struct timeval		 tv = { .tv_usec = MOVE_START_WAIT_MS * 1000 };
+	char			*copy, *line, *next, *tab, **argv;
+	int			 argc, waiting = 0;
+	long			 old;
+
+	copy = xstrdup(ms->lines);
 	for (line = copy; line != NULL && *line != '\0'; line = next) {
 		if ((next = strchr(line, '\n')) != NULL)
 			*next++ = '\0';
+		old = strtol(line, NULL, 10);
+		if (old > 0 && move_alive((pid_t)old))
+			waiting = 1;
+	}
+	free(copy);
+	if (waiting && ms->tries++ < MOVE_START_TRIES) {
+		evtimer_add(&ms->timer, &tv);
+		return;
+	}
+	if (waiting)
+		server_add_message("move: the old window didn't end; starting anyway");
+
+	copy = xstrdup(ms->lines);
+	for (line = copy; line != NULL && *line != '\0'; line = next) {
+		if ((next = strchr(line, '\n')) != NULL)
+			*next++ = '\0';
+		if ((tab = strchr(line, '\t')) == NULL)
+			continue;
+		tab++;
 		argc = 0;
 		argv = NULL;
-		for (tab = line; tab != NULL;) {
+		while (tab != NULL) {
 			char *end = strchr(tab, '\t');
 
 			if (end != NULL)
@@ -959,11 +998,30 @@ server_move_start_windows(const char *lines, size_t len, const char *exe)
 			argv[argc] = NULL;
 			tab = end;
 		}
-		if (argc > 0 && !move_start_window(exe, argc, argv))
+		if (argc > 0 && !move_start_window(ms->exe, argc, argv))
 			server_add_message("the move could not start the window");
+		else if (argc > 0)
+			server_add_message("move: the window started from %s",
+			    ms->exe);
 		cmd_free_argv(argc, argv);
 	}
 	free(copy);
+	free(ms->lines);
+	free(ms->exe);
+	free(ms);
+}
+
+/* Start the windows in lines from exe, each once the window it replaces has ended. */
+void
+server_move_start_windows(const char *lines, size_t len, const char *exe)
+{
+	struct move_starting	*ms;
+
+	ms = xcalloc(1, sizeof *ms);
+	ms->lines = xstrndup(lines, len);
+	ms->exe = xstrdup(exe);
+	evtimer_set(&ms->timer, move_start_try, ms);
+	move_start_try(-1, 0, ms);
 }
 
 /* This build took over from another: start the windows that waited for it. */

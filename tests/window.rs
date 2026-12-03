@@ -559,6 +559,20 @@ fn window_outcome(answer: &at_language::MoveAnswer) -> at_language::MoveOutcome 
         .expect("the window in the move's answer")
 }
 
+/// What the world started once a window is among it: the move starts a window only once the
+/// one it replaces has ended, and the test's window is this process, which never does, so
+/// that start comes after the move's wait for it (15 s).
+fn started_window(world: &World) -> String {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let record = started(world);
+        if record.contains("--world") || Instant::now() >= deadline {
+            return record;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
 /// What the world started, its @ordos-started record.
 fn started(world: &World) -> String {
     String::from_utf8_lossy(&world.tmux(&["show", "-sv", "@ordos-started"]).stdout).into_owned()
@@ -584,7 +598,7 @@ fn move_notice_enter_moves() {
     assert_eq!(window_outcome(&answer), at_language::MoveOutcome::MoveMoved);
     let exit = window.until_closed();
     assert_eq!(exit.reason(), ExitReason::ExitReplaced);
-    let record = started(&world);
+    let record = started_window(&world);
     assert!(record.contains(&format!("{}", build.display())), "{record}");
     assert!(record.contains("window\t--world"), "{record}");
     assert!(!record.contains("--behind"), "it had the focus: {record}");
@@ -620,7 +634,7 @@ fn move_notice_runs_out_and_moves_behind() {
     assert_eq!(window_outcome(&answer), at_language::MoveOutcome::MoveMoved);
     let exit = window.until_closed();
     assert_eq!(exit.reason(), ExitReason::ExitReplaced);
-    let record = started(&world);
+    let record = started_window(&world);
     assert!(
         record.contains("--behind"),
         "it didn't have the focus: {record}"
@@ -634,7 +648,7 @@ fn move_told_where_opens_a_window() {
     let build = fake_build(&world);
     let answer = move_window(&world, &build, "behind", None, &[]);
     answer.recv_timeout(WAIT).expect("the move answered");
-    let record = started(&world);
+    let record = started_window(&world);
     assert!(record.contains("window\t--world\t"), "{record}");
     assert!(record.contains("--behind"), "{record}");
 }
