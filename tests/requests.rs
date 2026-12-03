@@ -2,14 +2,18 @@
 //! language's own client and transport, and every answer is asserted typed, as
 //! the tool receives it. No text is parsed.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+use std::io::Write;
 use std::time::{Duration, Instant};
 
+use at_language::transport::{self, MSG_WINDOW};
 use at_language::{
-    answer, field_ref, request, target, value, Batch, Caller, ErrorKind, Field, FieldRef, List,
-    ListKind, ListScope, NewWindow, OptionScope, PaneId, Program, Query, Record, Request,
-    SetOption, ShowOptions, SplitDirection, SplitWindow, Target, Value, World as Tool, WorldError,
+    answer, field_ref, from_window, request, target, to_sessions, value, Attach, Batch, Caller,
+    Colour, Colours, ErrorKind, Field, FieldRef, FromWindow, List, ListKind, ListScope, NewWindow,
+    OptionScope, PaneId, Program, Query, Record, Request, Resize, SetOption, ShowOptions,
+    SplitDirection, SplitWindow, Target, ToSessions, Value, ValueType, World as Tool, WorldError,
 };
+use prost::Message;
 
 mod common;
 use common::World;
@@ -385,4 +389,206 @@ fn caller_in_a_pane() {
         })
         .expect("the split pane");
     assert_eq!(pane_of(&record, Field::PaneId), ids[1]);
+}
+
+/// Every field of the language, from its enum.
+fn every_field() -> Vec<Field> {
+    (1..4096).filter_map(|i| Field::try_from(i).ok()).collect()
+}
+
+/// The type a value is, as the language names it; None when it is unset.
+fn type_of(v: &value::Value) -> Option<ValueType> {
+    match v {
+        value::Value::Text(_) => Some(ValueType::Text),
+        value::Value::Number(_) => Some(ValueType::Number),
+        value::Value::Flag(_) => Some(ValueType::Flag),
+        value::Value::Time(_) => Some(ValueType::Time),
+        value::Value::Pane(_) => Some(ValueType::Pane),
+        value::Value::Window(_) => Some(ValueType::Window),
+        value::Value::Session(_) => Some(ValueType::Session),
+        value::Value::Unset(_) => None,
+    }
+}
+
+/// A window attached to the world over its connection, so the world has a
+/// client: kept until it is dropped, its drawing read and thrown away.
+fn attach(world: &World) -> Box<dyn Write + Send> {
+    let (mut reader, mut writer) = transport::dial(&world.name).expect("dial the world");
+    std::thread::spawn(move || while transport::read_frame(&mut reader).is_ok() {});
+    let default = Colour { kind: 0, value: 0 };
+    let m = ToSessions {
+        id: 0,
+        caller: None,
+        message: Some(to_sessions::Message::Window(FromWindow {
+            message: Some(from_window::Message::Attach(Attach {
+                session: "primary".into(),
+                create: true,
+                read_only: false,
+                ignore_size: false,
+                working_directory: std::env::temp_dir().display().to_string(),
+                pid: std::process::id(),
+                environment: vec![],
+                size: Some(Resize {
+                    cols: 80,
+                    rows: 24,
+                    cell_width: 9,
+                    cell_height: 18,
+                }),
+                colours: Some(Colours {
+                    fg: Some(default),
+                    bg: Some(default),
+                    cursor: Some(default),
+                    palette: (0..256u32).map(|i| (i * 0x010101) & 0xffffff).collect(),
+                    theme: 1,
+                }),
+            })),
+        })),
+    };
+    let mut frame = Vec::new();
+    transport::append_frame(
+        &mut frame,
+        MSG_WINDOW,
+        std::process::id(),
+        &m.encode_to_vec(),
+    );
+    writer
+        .write_all(&frame)
+        .and_then(|_| writer.flush())
+        .expect("attach");
+    writer
+}
+
+/// Fields nothing in the test's world has a value for: each needs a mouse
+/// event, a client that has switched sessions, a pane killed by a signal, or a
+/// window larger than its client; and on Windows, a shell that reports its
+/// folder (OSC 7), as cmd.exe does not.
+fn never_set() -> Vec<Field> {
+    let mut v = vec![
+        Field::ClientLastSession,
+        Field::MouseHyperlink,
+        Field::MouseLine,
+        Field::MousePane,
+        Field::MouseStatusLine,
+        Field::MouseStatusRange,
+        Field::MouseWord,
+        Field::MouseX,
+        Field::MouseY,
+        Field::PaneDeadSignal,
+        Field::WindowOffsetX,
+        Field::WindowOffsetY,
+    ];
+    if cfg!(windows) {
+        v.push(Field::PaneCurrentPath);
+    }
+    v
+}
+
+/// Every field of the language is served with the type its definition
+/// declares, for live panes (one in copy mode, one dead), windows, sessions (two
+/// in a group), a client and a buffer: a List of each kind asked for every
+/// field. The fields none of them has a value for are exactly never_set().
+#[test]
+fn every_field_is_typed() {
+    let world = World::start("fields");
+    let tool = connect(&world);
+    let _window = attach(&world);
+    let out = world.tmux(&["set-buffer", "-b", "att55", "hello"]);
+    assert!(out.status.success(), "set-buffer");
+
+    let fields = every_field();
+    assert_eq!(fields.len(), 191, "the language's fields");
+    let asked: Vec<FieldRef> = fields.iter().map(|f| known(*f)).collect();
+    // Panes and windows of the whole server; sessions, clients and buffers
+    // are the server's already (their commands have no -a).
+    let list = |kind: ListKind| {
+        let scope = match kind {
+            ListKind::ListPanes | ListKind::ListWindows => ListScope::All,
+            _ => ListScope::Target,
+        };
+        tool.list(List {
+            kind: kind as i32,
+            scope: scope as i32,
+            fields: asked.clone(),
+            ..Default::default()
+        })
+        .unwrap_or_else(|e| panic!("list {kind:?}: {e}"))
+        .records
+    };
+
+    // The window's client is there once its attach has run.
+    let deadline = Instant::now() + WAIT;
+    while list(ListKind::ListClients).is_empty() {
+        assert!(Instant::now() < deadline, "the window never attached");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    // A session grouped with primary, its first pane in copy mode, and a
+    // pane whose program has exited, in the window the client shows (a dead
+    // pane has a time once its status is drawn).
+    let exits = if cfg!(windows) {
+        "cmd.exe /c exit 3"
+    } else {
+        "exit 3"
+    };
+    let first = format!("%{}", first_pane(&tool));
+    for args in [
+        &["new-session", "-d", "-s", "grouped", "-t", "primary"][..],
+        &["copy-mode", "-t", &first],
+        &["set-option", "-g", "remain-on-exit", "on"],
+        &["new-window", "-t", "primary", "-n", "dead", exits],
+    ] {
+        let out = world.tmux(args);
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let dead_time = |records: &[Record]| {
+        records
+            .iter()
+            .any(|r| matches!(get(r, Field::PaneDeadTime), Some(value::Value::Time(_))))
+    };
+    while !dead_time(&list(ListKind::ListPanes)) {
+        assert!(Instant::now() < deadline, "the dead pane never drew");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    let mut set = BTreeSet::new();
+    let mut wrong = Vec::new();
+    for kind in [
+        ListKind::ListPanes,
+        ListKind::ListWindows,
+        ListKind::ListSessions,
+        ListKind::ListClients,
+        ListKind::ListBuffers,
+    ] {
+        let records = list(kind);
+        assert!(!records.is_empty(), "no {kind:?}");
+        for record in &records {
+            assert_eq!(record.values.len(), fields.len(), "{kind:?}: every field");
+            for field in &fields {
+                let (name, declared) = field.info().expect("a field's name and type");
+                let Some(v) = get(record, *field) else {
+                    panic!("{kind:?}: {name} has no value, not even unset");
+                };
+                match type_of(&v) {
+                    None => {}
+                    Some(t) if t == declared => {
+                        set.insert(*field as i32);
+                    }
+                    Some(t) => wrong.push(format!("{kind:?}: {name} is {t:?}, not {declared:?}")),
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+
+    let never: BTreeSet<&str> = fields
+        .iter()
+        .filter(|f| !set.contains(&(**f as i32)))
+        .map(|f| f.info().unwrap().0)
+        .collect();
+    let expected: BTreeSet<&str> = never_set().iter().map(|f| f.info().unwrap().0).collect();
+    assert_eq!(never, expected, "the fields nothing here has a value for");
 }
