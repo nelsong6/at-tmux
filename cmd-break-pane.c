@@ -136,7 +136,9 @@ cmd_break_pane_exec(struct cmd *self, struct cmdq_item *item)
 		server_status_session_group(dst_s);
 
 out:
-	if (args_has(args, 'P')) {
+	if (server_tool_new_window(item, wl, wp))
+		; /* a tool's answer is the window */
+	else if (args_has(args, 'P')) {
 		if ((template = args_get(args, 'F')) == NULL)
 			template = BREAK_PANE_TEMPLATE;
 		cp = format_single(item, template, tc, dst_s, wl, wp);

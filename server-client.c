@@ -3580,7 +3580,12 @@ server_client_dispatch(struct imsg *imsg, void *arg)
 		server_window_dispatch(c, imsg);
 		return;
 	}
-	if (c->flags & CLIENT_CELLS)
+	/* A tool speaks only typed requests. */
+	if (imsg->hdr.type == MSG_LANGUAGE_REQUEST) {
+		server_tool_dispatch(c, imsg);
+		return;
+	}
+	if (c->flags & (CLIENT_CELLS|CLIENT_TOOL))
 		goto bad;
 
 	switch (imsg->hdr.type) {

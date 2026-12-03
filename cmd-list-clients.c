@@ -64,6 +64,7 @@ cmd_list_clients_exec(struct cmd *self, struct cmdq_item *item)
 	int			  flag;
 	struct sort_criteria	  sort_crit;
 
+	server_tool_list(item);
 	if (args_has(args, 't'))
 		s = target->s;
 	else
@@ -91,7 +92,9 @@ cmd_list_clients_exec(struct cmd *self, struct cmdq_item *item)
 			free(expanded);
 		} else
 			flag = 1;
-		if (flag) {
+		if (flag && cmdq_get_answer(item) != NULL)
+			server_tool_add_record(item, ft); /* a tool's List */
+		else if (flag) {
 			line = format_expand(ft, template);
 			cmdq_print(item, "%s", line);
 			free(line);

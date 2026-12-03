@@ -924,6 +924,14 @@ unknown_pane:
 	return (cmd_find_from_nothing(fs, flags));
 }
 
+/* A tool asked for a target that does not exist: its error says so by kind. */
+static void
+cmd_find_not_found(struct cmdq_item *item)
+{
+	if (item != NULL && cmdq_get_answer(item) != NULL)
+		server_tool_not_found(cmdq_get_answer(item));
+}
+
 /*
  * Split target into pieces and resolve for the given type. Fills in the given
  * state. Returns 0 on success or -1 on error.
@@ -940,9 +948,18 @@ cmd_find_target(struct cmd_find_state *fs, struct cmdq_item *item,
 	const char		*session, *window, *pane, *s;
 	int			 window_only = 0, pane_only = 0;
 
-	/* Can fail flag implies quiet. */
-	if (flags & CMD_FIND_CANFAIL)
-		flags |= CMD_FIND_QUIET;
+	/*
+	 * Can fail flag implies quiet. But a target a tool names must exist:
+	 * the tool is told it does not, by kind, not given the command's quiet
+	 * fallback.
+	 */
+	if (flags & CMD_FIND_CANFAIL) {
+		if (target != NULL && *target != '\0' && item != NULL &&
+		    cmdq_get_answer(item) != NULL)
+			flags &= ~CMD_FIND_CANFAIL;
+		else
+			flags |= CMD_FIND_QUIET;
+	}
 
 	/* Log the arguments. */
 	if (type == CMD_FIND_PANE)
@@ -1261,16 +1278,19 @@ found:
 no_session:
 	if (~flags & CMD_FIND_QUIET)
 		cmdq_error(item, "can't find session: %s", session);
+	cmd_find_not_found(item);
 	goto error;
 
 no_window:
 	if (~flags & CMD_FIND_QUIET)
 		cmdq_error(item, "can't find window: %s", window);
+	cmd_find_not_found(item);
 	goto error;
 
 no_pane:
 	if (~flags & CMD_FIND_QUIET)
 		cmdq_error(item, "can't find pane: %s", pane);
+	cmd_find_not_found(item);
 	goto error;
 }
 

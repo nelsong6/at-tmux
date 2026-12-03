@@ -55,6 +55,7 @@ cmd_list_buffers_exec(struct cmd *self, struct cmdq_item *item)
 	u_int			  i, n;
 	struct sort_criteria	  sort_crit;
 
+	server_tool_list(item);
 	if ((template = args_get(args, 'F')) == NULL)
 		template = LIST_BUFFERS_TEMPLATE;
 	filter = args_get(args, 'f');
@@ -73,7 +74,9 @@ cmd_list_buffers_exec(struct cmd *self, struct cmdq_item *item)
 			free(expanded);
 		} else
 			flag = 1;
-		if (flag) {
+		if (flag && cmdq_get_answer(item) != NULL)
+			server_tool_add_record(item, ft); /* a tool's List */
+		else if (flag) {
 			line = format_expand(ft, template);
 			cmdq_print(item, "%s", line);
 			free(line);

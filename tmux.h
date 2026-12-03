@@ -51,6 +51,7 @@ struct args_command_state;
 struct client;
 struct cmd;
 struct cmd_find_state;
+struct cmdq_answer;
 struct cmdq_item;
 struct cmdq_list;
 struct cmdq_state;
@@ -2178,6 +2179,7 @@ struct client {
 #define CLIENT_REDRAWSCROLLBARS 0x4000000000ULL
 #define CLIENT_NO_DETACH_ON_DESTROY 0x8000000000ULL
 #define CLIENT_CELLS 0x10000000000ULL /* the window role (server-window.c) */
+#define CLIENT_TOOL 0x20000000000ULL /* a tool's connection (server-tool.c) */
 #define CLIENT_ALLREDRAWFLAGS		\
 	(CLIENT_REDRAWWINDOW|		\
 	 CLIENT_REDRAWSTATUS|		\
@@ -2562,6 +2564,7 @@ void		 format_each(struct format_tree *, void (*)(const char *,
 char		*format_pretty_time(time_t, int);
 char		*format_expand_time(struct format_tree *, const char *);
 char		*format_expand(struct format_tree *, const char *);
+char		*format_value(struct format_tree *, const char *);
 char		*format_single(struct cmdq_item *, const char *,
 		     struct client *, struct session *, struct winlink *,
 		     struct window_pane *);
@@ -3039,6 +3042,8 @@ struct cmd_find_state *cmdq_get_source(struct cmdq_item *);
 struct key_event *cmdq_get_event(struct cmdq_item *);
 struct cmd_find_state *cmdq_get_current(struct cmdq_item *);
 int		  cmdq_get_flags(struct cmdq_item *);
+struct cmdq_answer *cmdq_get_answer(struct cmdq_item *);
+void		  cmdq_set_answer(struct cmdq_state *, struct cmdq_answer *);
 struct cmdq_item *cmdq_get_command(struct cmd_list *, struct cmdq_state *);
 #define cmdq_get_callback(cb, data) cmdq_get_callback1(#cb, cb, data)
 struct cmdq_item *cmdq_get_callback1(const char *, cmdq_cb, void *);
@@ -4133,6 +4138,30 @@ int	tty_cells_palette(struct tty *, u_int);
 
 /* server-window.c */
 void	server_window_dispatch(struct client *, struct imsg *);
+
+/* server-tool.c */
+void	server_tool_dispatch(struct client *, struct imsg *);
+void	server_tool_print(struct cmdq_answer *, struct evbuffer *);
+void	server_tool_error(struct cmdq_answer *, const char *);
+void	server_tool_not_found(struct cmdq_answer *);
+struct At__Request;
+const struct At__Request *server_tool_request(struct cmdq_item *);
+int	server_tool_new_pane(struct cmdq_item *, struct window_pane *);
+int	server_tool_new_window(struct cmdq_item *, struct winlink *,
+	    struct window_pane *);
+int	server_tool_new_session(struct cmdq_item *, struct session *);
+int	server_tool_query(struct cmdq_item *, struct format_tree *);
+void	server_tool_list(struct cmdq_item *);
+void	server_tool_add_record(struct cmdq_item *, struct format_tree *);
+int	server_tool_options(struct cmdq_item *);
+int	server_tool_add_option(struct cmdq_item *, struct options_entry *,
+	    const char *, int, int);
+int	server_tool_environment(struct cmdq_item *);
+int	server_tool_add_variable(struct cmdq_item *, struct environ_entry *);
+int	server_tool_captured(struct cmdq_item *, const char *, size_t);
+void	server_tool_popup_closed(struct cmdq_item *, int);
+struct evbuffer *server_tool_picker_rows(struct cmdq_item *);
+void	server_tool_picked(struct cmdq_item *, int, struct evbuffer *);
 
 /* tty-at.c */
 const char	*tty_at_version(void);

@@ -87,6 +87,13 @@ struct cmdq_state {
 
 	struct key_event	 event;
 	struct cmd_find_state	 current;
+
+	/*
+	 * A tool's request these commands answer (server-tool.c): what they
+	 * print, their errors and their typed results go into it, not to a
+	 * client. Hooks get a state of their own, so never answer.
+	 */
+	struct cmdq_answer	*answer;
 };
 
 /* Command queue. */
@@ -205,6 +212,20 @@ int
 cmdq_get_flags(struct cmdq_item *item)
 {
 	return (item->state->flags);
+}
+
+/* Get the tool's answer an item gives, or NULL when it answers no tool. */
+struct cmdq_answer *
+cmdq_get_answer(struct cmdq_item *item)
+{
+	return (item->state->answer);
+}
+
+/* Make the commands of a state answer a tool's request. */
+void
+cmdq_set_answer(struct cmdq_state *state, struct cmdq_answer *answer)
+{
+	state->answer = answer;
 }
 
 /* Create a new state. */
@@ -892,6 +913,10 @@ cmdq_guard(struct cmdq_item *item, const char *guard, int flags)
 void
 cmdq_print_data(struct cmdq_item *item, struct evbuffer *evb)
 {
+	if (item->state->answer != NULL) {
+		server_tool_print(item->state->answer, evb);
+		return;
+	}
 	server_client_print(item->client, 1, evb);
 }
 
@@ -934,6 +959,11 @@ cmdq_error(struct cmdq_item *item, const char *fmt, ...)
 	    cmd != NULL ? cmd_get_entry(cmd)->name : NULL, "error", msg,
 	    (char *)NULL);
 
+	if (item->state->answer != NULL) {
+		server_tool_error(item->state->answer, msg);
+		free(msg);
+		return;
+	}
 	if (c == NULL) {
 		server_add_message("command error: %s", msg);
 		cmd_get_source(cmd, &file, &line);

@@ -340,6 +340,8 @@ popup_free_cb(struct client *c, void *data)
 		pd->cb(pd->status, pd->arg);
 
 	if (item != NULL) {
+		/* A tool's popup is answered as it closes, with its status. */
+		server_tool_popup_closed(item, pd->status);
 		if (cmdq_get_client(item) != NULL &&
 		    cmdq_get_client(item)->session == NULL)
 			cmdq_get_client(item)->retval = pd->status;

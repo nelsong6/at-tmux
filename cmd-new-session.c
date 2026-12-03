@@ -118,6 +118,12 @@ cmd_new_session_exec(struct cmd *self, struct cmdq_item *item)
 		else
 			as = target->s;
 		if (as != NULL) {
+			/* A tool has no screen to attach: the session is its answer. */
+			if (c != NULL && (c->flags & CLIENT_TOOL)) {
+				server_tool_new_session(item, as);
+				free(newname);
+				return (CMD_RETURN_NORMAL);
+			}
 			retval = cmd_attach_session(item, as->name,
 			    args_has(args, 'D'), args_has(args, 'X'), 0, NULL,
 			    args_has(args, 'E'), args_get(args, 'f'));
@@ -152,9 +158,9 @@ cmd_new_session_exec(struct cmd *self, struct cmdq_item *item)
 		}
 	}
 
-	/* Set -d if no client. */
+	/* Set -d if no client, or a tool's, which has no screen. */
 	detached = args_has(args, 'd');
-	if (c == NULL)
+	if (c == NULL || (c->flags & CLIENT_TOOL))
 		detached = 1;
 	else if (c->flags & CLIENT_CONTROL)
 		is_control = 1;
@@ -340,7 +346,9 @@ cmd_new_session_exec(struct cmd *self, struct cmdq_item *item)
 	}
 
 	/* Print if requested. */
-	if (args_has(args, 'P')) {
+	if (server_tool_new_session(item, s))
+		; /* a tool's answer is the session */
+	else if (args_has(args, 'P')) {
 		if ((template = args_get(args, 'F')) == NULL)
 			template = NEW_SESSION_TEMPLATE;
 		cp = format_single(item, template, c, s, s->curw, NULL);

@@ -129,6 +129,12 @@ cmd_display_message_exec(struct cmd *self, struct cmdq_item *item)
 	ft = format_create(cmdq_get_client(item), item, FORMAT_NONE, flags);
 	format_defaults(ft, c, s, wl, wp);
 
+	/* A tool's Query: the target's fields, typed, with no template. */
+	if (server_tool_query(item, ft)) {
+		format_free(ft);
+		return (CMD_RETURN_NORMAL);
+	}
+
 	if (args_has(args, 'a')) {
 		format_each(ft, cmd_display_message_each, item);
 		return (CMD_RETURN_NORMAL);

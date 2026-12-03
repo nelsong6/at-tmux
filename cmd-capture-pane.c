@@ -235,6 +235,11 @@ cmd_capture_pane_exec(struct cmd *self, struct cmdq_item *item)
 	if (buf == NULL)
 		return (CMD_RETURN_ERROR);
 
+	/* A tool's answer is the lines, unless they go to a buffer. */
+	if (!args_has(args, 'b') && server_tool_captured(item, buf, len)) {
+		free(buf);
+		return (CMD_RETURN_NORMAL);
+	}
 	if (args_has(args, 'p')) {
 		if (len > 0 && buf[len - 1] == '\n')
 			len--;

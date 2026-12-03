@@ -440,7 +440,7 @@ server_loop(void)
 	do {
 		items = cmdq_next(NULL);
 		TAILQ_FOREACH(c, &clients, entry) {
-			if (c->flags & CLIENT_IDENTIFIED)
+			if (c->flags & (CLIENT_IDENTIFIED|CLIENT_TOOL))
 				items += cmdq_next(c);
 		}
 	} while (items != 0);

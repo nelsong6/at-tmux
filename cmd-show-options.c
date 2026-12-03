@@ -84,6 +84,7 @@ cmd_show_options_exec(struct cmd *self, struct cmdq_item *item)
 	struct options_entry		*o;
 
 	window = (cmd_get_entry(self) == &cmd_show_window_options_entry);
+	server_tool_options(item);
 
 	if (args_count(args) == 0) {
 		scope = options_scope_from_flags(args, window, target, &oo,
@@ -174,6 +175,11 @@ cmd_show_options_print(struct cmd *self, struct cmdq_item *item,
 		}
 	}
 
+	/* A tool's answer is each option, typed. */
+	if (server_tool_add_option(item, o, name, idx, parent)) {
+		free(tmp);
+		return;
+	}
 	value = options_to_string(o, idx, 0);
 	if (args_has(args, 'v'))
 		cmdq_print(item, "%s", value);

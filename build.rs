@@ -27,7 +27,7 @@ use std::process::Command;
 
 /// at-tmux's own sources that speak the world's language, compiled only here: the
 /// CMake build has no language, so CMakeLists.txt does not list them.
-const LANGUAGE_SOURCES: &[&str] = &["tty-cells.c", "server-window.c"];
+const LANGUAGE_SOURCES: &[&str] = &["tty-cells.c", "server-window.c", "server-tool.c"];
 
 /// libevent's core (its CMakeLists.txt's SRC_CORE) on every OS.
 const LIBEVENT_CORE: &[&str] = &[

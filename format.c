@@ -5722,6 +5722,17 @@ format_expand_time(struct format_tree *ft, const char *fmt)
 	return (format_expand1(&es, fmt));
 }
 
+/*
+ * One variable's value as its callback gives it, with no template: a tool's
+ * Query and List read their fields by this (server-tool.c). A time is its
+ * seconds. NULL if the variable has no value here.
+ */
+char *
+format_value(struct format_tree *ft, const char *key)
+{
+	return (format_find(ft, key, 0, NULL));
+}
+
 /* Expand keys in a template. */
 char *
 format_expand(struct format_tree *ft, const char *fmt)
