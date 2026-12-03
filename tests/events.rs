@@ -691,15 +691,16 @@ fn a_tool_that_goes_is_cleaned_up() {
     drop(waiting);
     signal(&other, "never");
 
-    // A tool goes mid-Batch: what runs finishes, what hadn't started is
-    // dropped, and its queue is freed once the running part ends.
+    // A tool goes mid-Batch: what runs finishes and the world keeps
+    // answering. (Whether the signal or the going reaches the world first is
+    // not the test's to know here; an_idle_tool_is_carried_by_a_move sees the
+    // world hold the gone tool's request and proves the rest is dropped.)
     let mut holding = Raw::connect(&world);
     holding.send(1, held_batch("held"));
     until_set(&other, "@started");
     drop(holding);
     signal(&other, "held");
     first_pane(&other);
-    assert_eq!(user_option(&other, "@after"), None, "a dropped request ran");
 }
 
 #[test]
@@ -753,6 +754,8 @@ fn an_idle_tool_is_carried_by_a_move() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert_eq!(server_text(&tool, Field::Pid), before, "it waited");
+    // The world has seen the tool go, so the Batch's request behind its
+    // wait-for is dropped: it never runs, here or after the move.
     signal(&tool, "held");
 
     let (role, version) = next(&moved, "moved", |e| match e {
@@ -763,6 +766,7 @@ fn an_idle_tool_is_carried_by_a_move() {
     assert!(!version.is_empty());
     // The same connection, carried, talks to the new server.
     assert_ne!(server_text(&tool, Field::Pid), before, "the server moved");
+    assert_eq!(user_option(&tool, "@after"), None, "a dropped request ran");
 
     signal(&tool, "after-move");
     let (id, a) = waiting.answer();
