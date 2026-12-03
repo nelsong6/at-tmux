@@ -332,6 +332,43 @@ fail:
 #endif
 }
 
+/*
+ * The label a socket path was made for: on Windows what follows "-<user>-"
+ * in the pipe's label (make_label's form, whatever comes before it), elsewhere
+ * the socket's file name.
+ */
+const char *
+socket_label(const char *path)
+{
+	const char	*p;
+#ifdef _WIN32
+	char		 username[256], *find;
+	DWORD		 size = sizeof username;
+
+	if (!GetUserNameA(username, &size))
+		strlcpy(username, "user", sizeof username);
+	xasprintf(&find, "-%s-", username);
+	p = strstr(path, find);
+	if (p != NULL)
+		p += strlen(find);
+	free(find);
+	if (p != NULL && *p != '\0')
+		return (p);
+	if ((p = strrchr(path, '\\')) != NULL)
+		return (p + 1);
+#endif
+	if ((p = strrchr(path, '/')) != NULL)
+		return (p + 1);
+	return (path);
+}
+
+/* This build's socket path for a label. */
+char *
+socket_label_path(const char *label, char **cause)
+{
+	return (make_label(label, cause));
+}
+
 char *
 shell_argv0(const char *shell, int is_login)
 {

@@ -2448,6 +2448,8 @@ extern struct options	*global_w_options;
 extern struct environ	*global_environ;
 extern struct timeval	 start_time;
 extern const char	*socket_path;
+const char	*socket_label(const char *);
+char		*socket_label_path(const char *, char **);
 extern const char	*shell_command;
 extern int		 ptm_fd;
 extern const char	*shell_command;
@@ -2882,6 +2884,7 @@ int		tty_keys_colours(struct tty *, const char *, size_t, size_t *,
 /* tty-record.c */
 int		tty_record_wanted(void);
 void		tty_record_sent(struct client *, const char *, size_t);
+void		tty_record_window(struct client *, const void *, size_t);
 void		tty_record_discarded(struct client *, size_t);
 void		tty_record_remove(void);
 void		tty_record_changed(void);
@@ -3480,7 +3483,8 @@ void	 screen_write_rawstring(struct screen_write_ctx *, u_char *, u_int,
 void	 screen_write_sixelimage(struct screen_write_ctx *,
 	     struct sixel_image *, u_int);
 void	 screen_write_placeimage(struct screen_write_ctx *,
-	     struct sixel_image *, u_int, u_int, int);
+	     struct sixel_image *, u_int, u_int, int, const u_char *, u_int,
+	     u_int, u_int);
 void	 screen_write_deleteimages(struct screen_write_ctx *, int, u_int);
 void	 screen_write_placeimage_virtual(struct screen_write_ctx *,
 	     struct sixel_image *, u_int, const u_char *, u_int, u_int, u_int,
@@ -4077,6 +4081,7 @@ void		 image_save(struct screen *);
 void		 image_restore(struct screen *);
 void		 image_free_screen(struct screen *);
 struct image	*image_store(struct screen *, struct sixel_image *);
+int		 image_pixels(struct image *);
 struct image	*image_place(struct screen *, struct sixel_image *, u_int, u_int,
 		     int *);
 int		 image_delete(struct screen *, int, u_int);
@@ -4086,8 +4091,12 @@ int		 image_check_cells(struct screen *, u_int, u_int, u_int, u_int);
 int		 image_clear(struct screen *);
 int		 image_scroll_up(struct screen *, u_int);
 int		 image_move_rows(struct screen *, u_int, u_int, int);
-void		 image_upgrade_save(struct evbuffer *, struct screen *);
-void		 image_upgrade_restore(struct upgrade_reader *, struct screen *);
+void		 image_upgrade_save(struct evbuffer *, struct screen *,
+		     struct evbuffer *);
+void		 image_upgrade_restore(struct upgrade_reader *, struct screen *,
+		     struct image ***, u_int *);
+void		 image_upgrade_restore_ids(struct upgrade_reader *,
+		     struct image **, u_int);
 
 /* image-placeholder.c */
 int		 image_placeholder_cell(const struct grid_cell *, u_int *, u_int *,
@@ -4095,6 +4104,7 @@ int		 image_placeholder_cell(const struct grid_cell *, u_int *, u_int *,
 void		 image_placeholder_blank(const struct grid_cell *,
 		     struct grid_cell *);
 u_int		 image_virtual_next_at_id(void);
+void		 image_at_id_taken(u_int);
 struct image	*image_virtual_find(struct screen *, u_int);
 struct image	*image_virtual_place(struct screen *, struct sixel_image *, u_int,
 		     const u_char *, u_int, u_int, u_int, u_int, u_int, int *);
@@ -4135,8 +4145,11 @@ int	tty_cells_at(struct tty *, const struct at_proto_msg *);
 void	tty_cells_exit(struct client *);
 void	tty_cells_set_colours(struct tty *, int, int, const u_int *, u_int);
 int	tty_cells_palette(struct tty *, u_int);
+void	tty_cells_upgrade_save(struct evbuffer *, struct tty *);
+void	tty_cells_upgrade_restore(struct upgrade_reader *, struct tty *);
 
 /* server-window.c */
+void	server_window_tty(struct client *);
 void	server_window_dispatch(struct client *, struct imsg *);
 
 /* server-tool.c */
@@ -4198,6 +4211,7 @@ struct sixel_image *sixel_scale(struct sixel_image *, u_int, u_int, u_int,
 		     u_int, u_int, u_int, int);
 char		*sixel_print(struct sixel_image *, struct sixel_image *,
 		     size_t *);
+u_char		*sixel_to_pixels(struct sixel_image *, u_int *, u_int *);
 struct sixel_image *sixel_from_pixels(const u_char *, u_int, u_int, u_int,
 		     u_int, u_int);
 void		 sixel_cell_size(struct sixel_image *, u_int *, u_int *);

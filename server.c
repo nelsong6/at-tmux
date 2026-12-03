@@ -294,6 +294,59 @@ fail:
 #endif
 }
 
+#ifdef HAVE_SERVER_UPGRADE
+/*
+ * A server upgrade-server moved here runs with the socket the build before
+ * gave it (-S), which that build may have named otherwise. Serve under this
+ * build's own name for the same label, where the world's language dials it,
+ * and close the one carried over. When the two are the same, nothing moves.
+ */
+static int
+server_own_endpoint(int fd, uint64_t flags)
+{
+	const char	*old = socket_path;
+	char		*own, *cause = NULL;
+#ifndef _WIN32
+	int		 newfd;
+#endif
+
+	own = socket_label_path(socket_label(old), &cause);
+	if (own == NULL) {
+		log_debug("upgrade: no socket of this build's for %s: %s", old,
+		    cause);
+		free(cause);
+		return (fd);
+	}
+	if (strcmp(own, old) == 0) {
+		free(own);
+		return (fd);
+	}
+	log_debug("upgrade: serving at %s, not %s", own, old);
+#ifdef _WIN32
+	(void)flags;
+	if (win32_ipc_rename(own) != 0) {
+		log_debug("upgrade: can't make the pipes for %s", own);
+		free(own);
+		return (fd);
+	}
+	socket_path = own;
+	return (fd);
+#else
+	socket_path = own;
+	if ((newfd = server_create_socket(flags, &cause)) == -1) {
+		log_debug("upgrade: %s", cause);
+		free(cause);
+		socket_path = old;
+		free(own);
+		return (fd);
+	}
+	close(fd);
+	unlink(old);
+	return (newfd);
+#endif
+}
+#endif
+
 /* Tidy up every hour. */
 static void
 server_tidy_event(__unused int fd, __unused short events, __unused void *data)
@@ -373,6 +426,7 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 #ifdef HAVE_SERVER_UPGRADE
 	if (getenv("TMUX_UPGRADE") != NULL) {
 		server_fd = server_upgrade_restore();
+		server_fd = server_own_endpoint(server_fd, flags);
 		setblocking(server_fd, 0);
 	} else
 #endif

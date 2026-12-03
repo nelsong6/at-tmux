@@ -731,6 +731,9 @@ static void
 upgrade_save_screen(struct evbuffer *evb, struct screen *s)
 {
 	struct evbuffer	*o = evbuffer_new();
+#ifdef ENABLE_SIXEL
+	struct evbuffer	*ids = evbuffer_new();
+#endif
 
 	upw_str(o, s->title);
 	upw_str(o, s->path);
@@ -754,8 +757,10 @@ upgrade_save_screen(struct evbuffer *evb, struct screen *s)
 	upw_u32(o, s->saved_flags);
 	upw_data(o, s->tabs, bitstr_size(s->grid->sx));
 #ifdef ENABLE_SIXEL
-	image_upgrade_save(o, s);
+	image_upgrade_save(o, s, ids);
 	image_upgrade_save_pixels(o, s);
+	upw_obj(o, ids);
+	evbuffer_free(ids);
 #endif
 	upw_obj(evb, o);
 	evbuffer_free(o);
@@ -769,6 +774,10 @@ upgrade_restore_screen(struct upgrade_reader *r, struct screen *s)
 	char			*title, *path;
 	const void		*tabs;
 	size_t			 size;
+#ifdef ENABLE_SIXEL
+	struct image		**list = NULL;
+	u_int			 n = 0;
+#endif
 
 	upr_obj(r, &o);
 	title = upr_str(&o);
@@ -822,9 +831,12 @@ upgrade_restore_screen(struct upgrade_reader *r, struct screen *s)
 	/* A build before images were carried sent none, and one before the
 	 * virtual images' pixels no pixels. */
 	if (o.left != 0)
-		image_upgrade_restore(&o, s);
+		image_upgrade_restore(&o, s, &list, &n);
 	if (o.left != 0)
 		image_upgrade_restore_pixels(&o, s);
+	if (o.left != 0)
+		image_upgrade_restore_ids(&o, list, n);
+	free(list);
 #endif
 
 	if (o.error || s->cx > s->grid->sx || s->cy >= s->grid->sy ||
@@ -1395,7 +1407,7 @@ upgrade_restore_session(struct upgrade_reader *r)
 	CLIENT_DEFAULTSOCKET|CLIENT_STARTSERVER|CLIENT_NOSTARTSERVER|	\
 	CLIENT_NOFORK|CLIENT_ACTIVEPANE|CLIENT_CONTROL_PAUSEAFTER|	\
 	CLIENT_CONTROL_WAITEXIT|CLIENT_NO_DETACH_ON_DESTROY|CLIENT_LOGIN|	\
-	CLIENT_LOWTRUST)
+	CLIENT_LOWTRUST|CLIENT_CELLS)
 
 static int
 #ifdef _WIN32
@@ -1469,6 +1481,10 @@ upgrade_save_client(struct evbuffer *evb, struct client *c,
 	 */
 	upw_u32(o, (uint32_t)(c->tty.fg + 1));
 	upw_u32(o, (uint32_t)(c->tty.bg + 1));
+	if (c->flags & CLIENT_CELLS) {
+		upw_u32(o, 0);	/* no side panel (upgrade_skip_panel) */
+		tty_cells_upgrade_save(o, &c->tty);
+	}
 	upw_obj(evb, o);
 	evbuffer_free(o);
 	return (0);
@@ -1597,6 +1613,14 @@ upgrade_restore_client(struct upgrade_reader *r)
 	if (upr_u32(&o)) {
 		control_start(c);
 		control_upgrade_restore(&o, c);
+	} else if (flags & CLIENT_CELLS) {
+		/*
+		 * A window: cells at the size it had, showing what the old
+		 * build drew (tty_cells_start).
+		 */
+		server_window_tty(c);
+		tty_set_size(&c->tty, sx, sy, xpixel, ypixel);
+		c->tty.flags |= TTY_INHERITED;
 	} else if (c->fd != -1) {
 		if (tty_init(&c->tty, c) != 0) {
 			r->error = 1;
@@ -1609,6 +1633,8 @@ upgrade_restore_client(struct upgrade_reader *r)
 	c->tty.fg = (int)upr_u32(&o) - 1;
 	c->tty.bg = (int)upr_u32(&o) - 1;
 	upgrade_skip_panel(&o, upgrade_version);
+	if ((flags & CLIENT_CELLS) && o.left != 0)
+		tty_cells_upgrade_restore(&o, &c->tty);
 	if (o.error) {
 		r->error = 1;
 		return;
@@ -1659,17 +1685,11 @@ upgrade_busy(void)
 	TAILQ_FOREACH(c, &clients, entry) {
 		if (c->flags & (CLIENT_DEAD|CLIENT_EXIT|CLIENT_SUSPENDED))
 			xasprintf(&reason, "client %s is closing", c->name);
-		else if (c->flags & CLIENT_CELLS) {
-			/*
-			 * Not yet (ATT-55): the new build would take the
-			 * window for a terminal. It carries the one socket,
-			 * CLIENT_CELLS, size and cell pixels, theme, colours,
-			 * effects, background, spare row and image ids.
-			 */
-			xasprintf(&reason, "window %s can't be carried yet",
+		else if ((c->flags & CLIENT_CELLS) &&
+		    ((c->tty.flags & TTY_OSC52QUERY) ||
+		    !TAILQ_EMPTY(&c->input_requests)))
+			xasprintf(&reason, "window %s is asked for its clipboard",
 			    c->name);
-		}
-
 		else if (~c->flags & CLIENT_ATTACHED)
 			xasprintf(&reason, "a tmux command is running");
 		else if (c->tty_token != NULL)
