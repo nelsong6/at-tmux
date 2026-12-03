@@ -13,7 +13,11 @@ TMP=$(mktemp)
 trap "rm -f $TMP" 0 1 15
 
 $TMUX2 -f/dev/null new -d || exit 1
-$TMUX -f/dev/null new -d "$TMUX2 attach" || exit 1
+# The pane the inner client runs in is a plain terminal, as TERM=screen says:
+# a build with its terminal's capabilities built in (the crate's, ATT-55) has
+# the inner client ask for extended keys whatever TERM is, and in that mode a
+# bare control byte such as 0x01 has no extended form.
+$TMUX -f/dev/null set -s extended-keys off \; new -d "$TMUX2 attach" || exit 1
 sleep 1
 
 exit_status=0
