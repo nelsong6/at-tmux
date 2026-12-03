@@ -1335,6 +1335,23 @@ found:
 	return (0);
 }
 
+/*
+ * One argument of a tool's program (gap a): Windows joins a pane's words into
+ * one command line as given, so each is quoted as CreateProcess and the C
+ * runtime read it back; elsewhere the words are the argv itself.
+ */
+char *
+at_glue_program_word(const char *word)
+{
+#ifdef _WIN32
+	char	*w = (char *)word;
+
+	return (win32_argv_to_cmdline(1, &w));
+#else
+	return (xstrdup(word));
+#endif
+}
+
 /* A Query's fields are read from the request when it is answered. */
 int
 at_glue_extra_to_query(__unused struct at_glue_argv *v,

@@ -520,11 +520,12 @@ spawn_pane(struct spawn_context *sc, char **cause)
 
 	start:
 		/*
-		 * A program and its arguments: each argument quoted as
-		 * CreateProcess and the C runtime read it back, so an argument
-		 * with spaces or quotes arrives whole (a tool's Program.argv). A
-		 * lone word naming a file is that program, started directly; any
-		 * other lone word is a command for the default shell.
+		 * A lone word naming a file is that program, started directly
+		 * (a tool's lone Program.argv); any other lone word is a command
+		 * for the default shell. Several words are a command line's
+		 * pieces, joined as given: whoever made them quoted each (a
+		 * tool's through at_glue_program_word, programs.d and the
+		 * session set their own).
 		 */
 		if (new_wp->argc == 1 &&
 		    (lone = GetFileAttributesA(new_wp->argv[0])) !=
@@ -535,8 +536,17 @@ spawn_pane(struct spawn_context *sc, char **cause)
 			xasprintf(&cmdline, "\"%s\" %s %s", shell,
 			    win32_shell_command_flag(shell), new_wp->argv[0]);
 		} else if (new_wp->argc > 1) {
-			cmdline = win32_argv_to_cmdline(new_wp->argc,
-			    new_wp->argv);
+			int i;
+			size_t total = 0;
+			for (i = 0; i < new_wp->argc; i++)
+				total += strlen(new_wp->argv[i]) + 1;
+			cmdline = xmalloc(total + 1);
+			*cmdline = '\0';
+			for (i = 0; i < new_wp->argc; i++) {
+				if (i > 0)
+					strlcat(cmdline, " ", total + 1);
+				strlcat(cmdline, new_wp->argv[i], total + 1);
+			}
 		} else {
 			/*
 			 * Login shell. pwsh and Windows PowerShell print a
