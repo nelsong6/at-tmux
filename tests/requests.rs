@@ -487,7 +487,7 @@ fn keep_holds_a_failed_program() {
         .new_window(NewWindow {
             target: Some(session("primary")),
             detached: true,
-            program: Some(program(Keep::KeepFailed)),
+            program: Some(program(Keep::Failed)),
             ..Default::default()
         })
         .expect("a window whose program fails")
@@ -500,7 +500,7 @@ fn keep_holds_a_failed_program() {
         .split_window(SplitWindow {
             target: Some(pane(first_pane(&tool))),
             detached: true,
-            program: Some(program(Keep::KeepFailed)),
+            program: Some(program(Keep::Failed)),
             ..Default::default()
         })
         .expect("a split whose program fails")
@@ -513,7 +513,7 @@ fn keep_holds_a_failed_program() {
         .new_window(NewWindow {
             target: Some(session("primary")),
             detached: true,
-            program: Some(program(Keep::KeepNone)),
+            program: Some(program(Keep::None)),
             ..Default::default()
         })
         .expect("a window whose program fails, not kept")
