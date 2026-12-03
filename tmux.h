@@ -2204,7 +2204,8 @@ struct client {
 	enum {
 		CLIENT_EXIT_RETURN,
 		CLIENT_EXIT_SHUTDOWN,
-		CLIENT_EXIT_DETACH
+		CLIENT_EXIT_DETACH,
+		CLIENT_EXIT_REPLACED	/* the move started a new window */
 	}			 exit_type;
 	enum msgtype		 exit_msgtype;
 	char			*exit_session;
@@ -2746,9 +2747,17 @@ int		 job_transfer(struct job *, pid_t *, char *, size_t);
 void		 job_resize(struct job *, u_int, u_int);
 void		 job_check_died(pid_t, int);
 int		 job_get_status(struct job *);
+pid_t		 job_get_pid(struct job *);
 void		 job_set_pane(struct job *, u_int);
 int		 job_has_pid(const u_int *, size_t, u_int *);
 int		 start_program_has_pid(const u_int *, size_t);
+int		 start_program_self(char *, size_t);
+int		 start_program_role(int, char **);
+
+/* server-move.c */
+void		 server_move_started(pid_t, int, char **);
+void		 server_move_start_windows(const char *, size_t, const char *);
+void		 server_move_restored(void);
 void		*job_get_data(struct job *);
 struct bufferevent *job_get_event(struct job *);
 void		 job_kill_all(void);
@@ -4234,6 +4243,8 @@ char	*server_tool_busy(struct client *);
 void	server_tool_upgrade_save(struct evbuffer *, struct client *);
 int	server_tool_upgrade_restore(struct upgrade_reader *, struct client *);
 void	server_tool_moved(void);
+void	server_tool_move_failed(const char *);
+u_int	server_tool_send_moving(pid_t, void *);
 void	server_tool_notify(const char *, struct client *, struct session *,
 	    struct window *, struct window_pane *);
 void	server_tool_pane_closed(struct window_pane *);

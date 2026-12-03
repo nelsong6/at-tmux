@@ -676,6 +676,13 @@ job_has_pid(const u_int *pids, size_t n, u_int *over)
 	return (0);
 }
 
+/* A job's process. */
+pid_t
+job_get_pid(struct job *job)
+{
+	return (job->pid);
+}
+
 /* Get job status. */
 int
 job_get_status(struct job *job)

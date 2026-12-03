@@ -119,7 +119,7 @@ const struct cmd_entry cmd_start_program_entry = {
  * seen without a new server.
  */
 static int
-cmd_start_program_spawn(int argc, char **argv, struct args *args)
+cmd_start_program_spawn(int argc, char **argv, struct args *args, pid_t *pid)
 {
 	STARTUPINFOW		 si;
 	PROCESS_INFORMATION	 pi;
@@ -128,7 +128,7 @@ cmd_start_program_spawn(int argc, char **argv, struct args *args)
 	char			*cmdline, *envblock;
 	int			 n, ok = 0;
 	struct args_value	*av;
-	const char		*cwd = args_get(args, 'c');
+	const char		*cwd = args != NULL ? args_get(args, 'c') : NULL;
 	wchar_t			*wcwd = NULL;
 
 	cmdline = win32_argv_to_cmdline(argc, argv);
@@ -138,7 +138,7 @@ cmd_start_program_spawn(int argc, char **argv, struct args *args)
 	free(cmdline);
 
 	env = environ_for_session(NULL, !cfg_finished);
-	for (av = args_first_value(args, 'e'); av != NULL;
+	for (av = args != NULL ? args_first_value(args, 'e') : NULL; av != NULL;
 	    av = args_next_value(av))
 		environ_put(env, av->string, 0);
 	envblock = environ_to_win32_block(env);
@@ -159,6 +159,7 @@ cmd_start_program_spawn(int argc, char **argv, struct args *args)
 		if (ok) {
 			CloseHandle(pi.hThread);
 			cmd_start_program_keep(pi.hProcess);
+			*pid = (pid_t)pi.dwProcessId;
 		}
 		free(application);
 	}
@@ -169,18 +170,21 @@ cmd_start_program_spawn(int argc, char **argv, struct args *args)
 }
 #else
 static int
-cmd_start_program_spawn(int argc, char **argv, struct args *args)
+cmd_start_program_spawn(int argc, char **argv, struct args *args, pid_t *pid)
 {
 	struct environ		*env = environ_create();
 	struct args_value	*av;
 	struct job		*job;
 
-	for (av = args_first_value(args, 'e'); av != NULL;
+	for (av = args != NULL ? args_first_value(args, 'e') : NULL; av != NULL;
 	    av = args_next_value(av))
 		environ_put(env, av->string, 0);
-	job = job_run(NULL, argc, argv, env, NULL, args_get(args, 'c'), NULL,
+	job = job_run(NULL, argc, argv, env, NULL,
+	    args != NULL ? args_get(args, 'c') : NULL, NULL,
 	    NULL, NULL, NULL, JOB_NOWAIT, -1, -1, -1, -1);
 	environ_free(env);
+	if (job != NULL)
+		*pid = job_get_pid(job);
 	return (job != NULL);
 }
 #endif
@@ -190,8 +194,8 @@ cmd_start_program_spawn(int argc, char **argv, struct args *args)
  * one executable (ordos.md 2.1), so the world starts its own roles as copies
  * of itself, never by a name on PATH.
  */
-static int
-cmd_start_program_self(char *path, size_t size)
+int
+start_program_self(char *path, size_t size)
 {
 #if defined(_WIN32)
 	DWORD	n = GetModuleFileNameA(NULL, path, (DWORD)size);
@@ -226,6 +230,7 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 	key_code	  key = KEYC_NONE;
 	const char	 *keyname = args_get(args, 'K');
 	char		  self_path[4096];
+	pid_t		  pid = -1;
 
 	if (keyname != NULL) {
 		key = key_string_lookup_string(keyname);
@@ -245,7 +250,7 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 
 	args_to_vector(args, &argc, &argv);
 	if (args_has(args, 'R')) {
-		if (cmd_start_program_self(self_path, sizeof self_path) != 0) {
+		if (start_program_self(self_path, sizeof self_path) != 0) {
 			cmd_free_argv(argc, argv);
 			cmdq_error(item, "can't find this program's own file");
 			return (CMD_RETURN_ERROR);
@@ -255,7 +260,9 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 		argv[0] = xstrdup(self_path);
 		argc++;
 	}
-	ok = cmd_start_program_spawn(argc, argv, args);
+	ok = cmd_start_program_spawn(argc, argv, args, &pid);
+	if (ok && args_has(args, 'R'))
+		server_move_started(pid, argc, argv);
 	cmd_free_argv(argc, argv);
 	if (!ok) {
 		cmdq_error(item, "can't start %s", args_string(args, 0));
@@ -265,4 +272,16 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 		options_set_string(global_s_options, "@start-program-key", 0,
 		    "%s", keyname);
 	return (CMD_RETURN_NORMAL);
+}
+
+/* Start a role of the world from argv[0] (a build's file), recorded for the move. */
+int
+start_program_role(int argc, char **argv)
+{
+	pid_t	pid = -1;
+
+	if (!cmd_start_program_spawn(argc, argv, NULL, &pid))
+		return (0);
+	server_move_started(pid, argc, argv);
+	return (1);
 }

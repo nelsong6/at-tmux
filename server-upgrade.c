@@ -2393,6 +2393,7 @@ upgrade_timer_callback(__unused int fd, __unused short events,
 		upgrade_set_status("failed: %s", cause);
 		server_add_message("upgrade to %s failed: %s", upgrade_exe,
 		    cause);
+		server_tool_move_failed(cause);
 		free(cause);
 	}
 	free(upgrade_exe);
@@ -2725,6 +2726,7 @@ server_upgrade_restore(void)
 	server_upgrading = 0;
 	session_set_changed();
 	server_tool_moved();
+	server_move_restored();
 	RB_FOREACH(w, windows, &windows)
 		window_update_focus(w);
 	log_debug("upgrade: took over from the old server");

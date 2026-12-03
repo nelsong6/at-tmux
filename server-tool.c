@@ -256,6 +256,7 @@ SERVER_TOOL_SETTER(config_errors, At__ConfigErrors, config_errors,
 SERVER_TOOL_SETTER(bindings, At__Bindings, bindings,
     AT__ANSWER__ANSWER_BINDINGS)
 SERVER_TOOL_SETTER(move, At__MoveAnswer, move, AT__ANSWER__ANSWER_MOVE)
+SERVER_TOOL_SETTER(roles, At__RunningRoles, roles, AT__ANSWER__ANSWER_ROLES)
 SERVER_TOOL_SETTER(output, At__Output, output, AT__ANSWER__ANSWER_OUTPUT)
 
 /* ------------------------------------------- answers in tmux's own terms */
@@ -1176,6 +1177,57 @@ server_tool_moved(void)
 	m->role = AT__ROLE__ROLE_SESSIONS;
 	m->version = xstrdup(getversion());
 	at_glue_emit_moved(m);
+}
+
+/* This server's move onto another build failed; it carries on (the move's answer). */
+void
+server_tool_move_failed(const char *cause)
+{
+	At__Moved	*m;
+
+	if (!server_tool_wants(AT__EVENT_KIND__EVENT_MOVED))
+		return;
+	m = xcalloc(1, sizeof *m);
+	at__moved__init(m);
+	m->role = AT__ROLE__ROLE_SESSIONS;
+	m->version = xstrdup(getversion());
+	m->failed = xstrdup(cause);
+	at_glue_emit_moved(m);
+}
+
+/*
+ * Moving, to the subscriptions of the connections of one process only: the role
+ * it is for (move-world). How many got it comes back.
+ */
+u_int
+server_tool_send_moving(pid_t pid, void *data)
+{
+	At__Moving		*moving = data;
+	struct tool_sub		*sub;
+	At__Event		 ev = AT__EVENT__INIT;
+	At__FromSessions	 fs = AT__FROM_SESSIONS__INIT;
+	uint8_t			*buf;
+	size_t			 len;
+	u_int			 sent = 0;
+
+	ev.event_case = AT__EVENT__EVENT_MOVING;
+	ev.moving = moving;
+	fs.message_case = AT__FROM_SESSIONS__MESSAGE_EVENT;
+	fs.event = &ev;
+	TAILQ_FOREACH(sub, &server_tool_subs, entry) {
+		if ((~sub->kinds & (1U << AT__EVENT_KIND__EVENT_MOVING)) ||
+		    (sub->c->flags & CLIENT_DEAD) || sub->c->pid != pid)
+			continue;
+		fs.id = sub->id;
+		len = at__from_sessions__get_packed_size(&fs);
+		buf = xmalloc(len);
+		at__from_sessions__pack(&fs, buf);
+		if (proc_send(sub->c->peer, MSG_LANGUAGE_EVENT, -1, buf,
+		    len) == 0)
+			sent++;
+		free(buf);
+	}
+	return (sent);
 }
 
 /* ------------------------------------------------ a hook's typed actions */

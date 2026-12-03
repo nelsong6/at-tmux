@@ -976,6 +976,9 @@ tty_cells_exit(struct client *c)
 	case CLIENT_EXIT_SHUTDOWN:
 		ex.reason = AT__EXIT_REASON__EXIT_SERVER_ENDED;
 		break;
+	case CLIENT_EXIT_REPLACED:
+		ex.reason = AT__EXIT_REASON__EXIT_REPLACED;
+		break;
 	case CLIENT_EXIT_DETACH:
 		ex.reason = AT__EXIT_REASON__EXIT_DETACHED;
 		if (c->exit_session != NULL)
