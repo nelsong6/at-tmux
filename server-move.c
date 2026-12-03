@@ -777,8 +777,8 @@ move_notice_show(struct move_run *run, struct move_role *r, u_int seconds,
 		menu_free(menu);
 	} else
 		mn->open = 1;
-	server_add_message("move: %s's notice shows for %u seconds", c->name,
-	    seconds);
+	server_add_message("move: %s's notice shows for %u seconds; it comes "
+	    "back %s", c->name, seconds, behind ? "behind" : "in front");
 	evtimer_add(&mn->timer, &tv);
 }
 
