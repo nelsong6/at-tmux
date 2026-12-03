@@ -585,6 +585,10 @@ server_client_lost(struct client *c)
 
 	c->flags |= CLIENT_DEAD;
 
+	/* A tool's waits and subscriptions end; its requests still run. */
+	if (c->flags & CLIENT_TOOL)
+		server_tool_lost(c);
+
 	server_client_clear_overlay(c);
 	status_prompt_clear(c);
 	status_message_clear(c);

@@ -263,6 +263,16 @@ const struct cmd_entry *cmd_table[] = {
 };
 
 /* Instance of a command. */
+/*
+ * A positional argument a hook fills from the event it runs for: the field of
+ * the event's subject whose value it takes (a tool's typed hook action names
+ * it, ATT-55; it replaces #{hook_pane} in command text).
+ */
+struct cmd_event_arg {
+	u_int			  position;
+	char			 *field;
+};
+
 struct cmd {
 	const struct cmd_entry	 *entry;
 	struct args		 *args;
@@ -271,6 +281,9 @@ struct cmd {
 	char			 *file;
 	u_int			  line;
 	int			  parse_flags;
+
+	struct cmd_event_arg	 *event_args;
+	u_int			  nevent_args;
 
 	TAILQ_ENTRY(cmd)	  qentry;
 };
@@ -611,7 +624,12 @@ cmd_parse(struct args_value *values, u_int count, const char *file, u_int line,
 void
 cmd_free(struct cmd *cmd)
 {
+	u_int	i;
+
 	free(cmd->file);
+	for (i = 0; i < cmd->nevent_args; i++)
+		free(cmd->event_args[i].field);
+	free(cmd->event_args);
 
 	args_free(cmd->args);
 	free(cmd);
@@ -622,6 +640,7 @@ struct cmd *
 cmd_copy(struct cmd *cmd, int argc, char **argv)
 {
 	struct cmd	*new_cmd;
+	u_int		 i;
 
 	new_cmd = xcalloc(1, sizeof *new_cmd);
 	new_cmd->entry = cmd->entry;
@@ -631,6 +650,49 @@ cmd_copy(struct cmd *cmd, int argc, char **argv)
 		new_cmd->file = xstrdup(cmd->file);
 	new_cmd->line = cmd->line;
 
+	for (i = 0; i < cmd->nevent_args; i++) {
+		cmd_add_event_arg(new_cmd, cmd->event_args[i].position,
+		    cmd->event_args[i].field);
+	}
+
+	return (new_cmd);
+}
+
+/* Fill a positional argument from the event a hook runs for. */
+void
+cmd_add_event_arg(struct cmd *cmd, u_int position, const char *field)
+{
+	cmd->event_args = xreallocarray(cmd->event_args, cmd->nevent_args + 1,
+	    sizeof *cmd->event_args);
+	cmd->event_args[cmd->nevent_args].position = position;
+	cmd->event_args[cmd->nevent_args].field = xstrdup(field);
+	cmd->nevent_args++;
+}
+
+/*
+ * The command as it runs for an item: a copy with the arguments the event
+ * fills, from the fields of the event's subject; NULL if none are filled. An
+ * argument whose field has no value is empty.
+ */
+struct cmd *
+cmd_fill_event_args(struct cmd *cmd, struct cmdq_item *item)
+{
+	struct cmd		*new_cmd;
+	struct format_tree	*ft;
+	char			*value;
+	u_int			 i;
+
+	if (cmd->nevent_args == 0)
+		return (NULL);
+	new_cmd = cmd_copy(cmd, 0, NULL);
+	ft = server_tool_event_formats(item);
+	for (i = 0; i < cmd->nevent_args; i++) {
+		value = server_tool_event_value(ft, cmd->event_args[i].field);
+		args_set_string(new_cmd->args, cmd->event_args[i].position,
+		    value != NULL ? value : "");
+		free(value);
+	}
+	format_free(ft);
 	return (new_cmd);
 }
 

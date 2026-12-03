@@ -184,14 +184,21 @@ notify_add(const char *name, struct cmd_find_state *fs, struct client *c,
 	struct cmdq_item	*item;
 
 	session_set_changed();
-	item = cmdq_running(NULL);
-	if (item != NULL && (cmdq_get_flags(item) & CMDQ_STATE_NOHOOKS))
-		return;
 #ifdef HAVE_SERVER_UPGRADE
 	/* A server taking over from another is not a change to report. */
 	if (server_upgrading)
 		return;
 #endif
+
+	/*
+	 * Tools subscribed to the change get it typed now, whether or not
+	 * hooks run for it (a hook's own commands run none).
+	 */
+	server_tool_notify(name, c, s, w, wp);
+
+	item = cmdq_running(NULL);
+	if (item != NULL && (cmdq_get_flags(item) & CMDQ_STATE_NOHOOKS))
+		return;
 
 	ne = xcalloc(1, sizeof *ne);
 	ne->name = xstrdup(name);

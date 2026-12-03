@@ -7,6 +7,19 @@ TERM=screen
 TMUX="$TEST_TMUX -Ltest"
 $TMUX kill-server 2>/dev/null
 
+# gone PID: wait for the server PID to have exited, so the next start doesn't
+# reach a server that is still exiting and drops it ("server exited
+# unexpectedly"); fails after 10 s.
+gone() {
+	n=0
+	while kill -0 "$1" 2>/dev/null; do
+		n=$((n + 1))
+		[ $n -gt 100 ] && return 1
+		sleep 0.1
+	done
+	return 0
+}
+
 TMP=$(mktemp)
 trap "rm -f $TMP" 0 1 15
 
@@ -17,7 +30,9 @@ EOF
 $TMUX -f$TMP start </dev/null || exit 1
 sleep 1
 $TMUX lsw -aF '#{session_name},#{window_name}'|sort >$TMP || exit 1
+PID=$($TMUX display -p '#{pid}') || exit 1
 $TMUX kill-server 2>/dev/null
+gone $PID || exit 1
 cat <<EOF|cmp -s $TMP - || exit 1
 bar,bar0
 bar,bar1
@@ -38,7 +53,9 @@ EOF
 $TMUX -f$TMP start </dev/null || exit 1
 sleep 1
 $TMUX lsw -aF '#{session_name},#{window_name}'|sort >$TMP || exit 1
+PID=$($TMUX display -p '#{pid}') || exit 1
 $TMUX kill-server 2>/dev/null
+gone $PID || exit 1
 cat <<EOF|cmp -s $TMP - || exit 1
 bar,bar0
 bar,bar1

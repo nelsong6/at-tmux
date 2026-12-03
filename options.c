@@ -33,6 +33,60 @@
  * a red-black tree.
  */
 
+/*
+ * Changes made while a set is open (set-option) are reported to tools once,
+ * when it closes, with the value they end with; others as they happen.
+ */
+struct options_change {
+	struct options			*oo;
+	char				*name;
+	TAILQ_ENTRY(options_change)	 entry;
+};
+static TAILQ_HEAD(, options_change) options_changes =
+    TAILQ_HEAD_INITIALIZER(options_changes);
+static u_int	options_changing;
+
+static void
+options_changed(struct options *oo, const char *name)
+{
+	struct options_change	*oc;
+
+	if (options_changing == 0) {
+		server_tool_option_changed(oo, name);
+		return;
+	}
+	TAILQ_FOREACH(oc, &options_changes, entry) {
+		if (oc->oo == oo && strcmp(oc->name, name) == 0)
+			return;
+	}
+	oc = xcalloc(1, sizeof *oc);
+	oc->oo = oo;
+	oc->name = xstrdup(name);
+	TAILQ_INSERT_TAIL(&options_changes, oc, entry);
+}
+
+/* Open a set: its changes are reported when the last one open closes. */
+void
+options_change_begin(void)
+{
+	options_changing++;
+}
+
+void
+options_change_end(void)
+{
+	struct options_change	*oc;
+
+	if (options_changing == 0 || --options_changing != 0)
+		return;
+	while ((oc = TAILQ_FIRST(&options_changes)) != NULL) {
+		TAILQ_REMOVE(&options_changes, oc, entry);
+		server_tool_option_changed(oc->oo, oc->name);
+		free(oc->name);
+		free(oc);
+	}
+}
+
 struct options_array_item {
 	u_int				 index;
 	union options_value		 value;
@@ -420,6 +474,7 @@ options_array_clear(struct options_entry *o)
 
 	RB_FOREACH_SAFE(a, options_array, &o->value.array, a1)
 		options_array_free(o, a);
+	options_changed(o->owner, o->name);
 }
 
 union options_value *
@@ -454,6 +509,7 @@ options_array_set(struct options_entry *o, u_int idx, const char *value,
 		a = options_array_item(o, idx);
 		if (a != NULL)
 			options_array_free(o, a);
+		options_changed(o->owner, o->name);
 		return (0);
 	}
 
@@ -476,6 +532,7 @@ options_array_set(struct options_entry *o, u_int idx, const char *value,
 		else
 			options_value_free(o, &a->value);
 		a->value.cmdlist = pr->cmdlist;
+		options_changed(o->owner, o->name);
 		return (0);
 	}
 
@@ -490,6 +547,7 @@ options_array_set(struct options_entry *o, u_int idx, const char *value,
 		else
 			options_value_free(o, &a->value);
 		a->value.string = new;
+		options_changed(o->owner, o->name);
 		return (0);
 	}
 
@@ -504,12 +562,47 @@ options_array_set(struct options_entry *o, u_int idx, const char *value,
 		else
 			options_value_free(o, &a->value);
 		a->value.number = number;
+		options_changed(o->owner, o->name);
 		return (0);
 	}
 
 	if (cause != NULL)
 		*cause = xstrdup("wrong array type");
 	return (-1);
+}
+
+/*
+ * Set a command array's item to a command list as it is (a hook's typed
+ * actions), at an index or, with -1, at the first free one.
+ */
+int
+options_array_add_commands(struct options_entry *o, int idx,
+    struct cmd_list *cmdlist, char **cause)
+{
+	struct options_array_item	*a;
+	u_int				 i;
+
+	if (!OPTIONS_IS_ARRAY(o) || !OPTIONS_IS_COMMAND(o)) {
+		*cause = xstrdup("not a list of commands");
+		return (-1);
+	}
+	if (idx >= 0)
+		i = idx;
+	else {
+		for (i = 0; i < UINT_MAX; i++) {
+			if (options_array_item(o, i) == NULL)
+				break;
+		}
+	}
+	a = options_array_item(o, i);
+	if (a == NULL)
+		a = options_array_new(o, i);
+	else
+		options_value_free(o, &a->value);
+	a->value.cmdlist = cmdlist;
+	cmdlist->references++;
+	options_changed(o->owner, o->name);
+	return (0);
 }
 
 int
@@ -804,6 +897,7 @@ options_set_string(struct options *oo, const char *name, int append,
 	free(o->value.string);
 	o->value.string = value;
 	o->cached = 0;
+	options_changed(oo, name);
 	return (o);
 }
 
@@ -825,6 +919,7 @@ options_set_number(struct options *oo, const char *name, long long value)
 	if (!OPTIONS_IS_NUMBER(o))
 		fatalx("option %s is not a number", name);
 	o->value.number = value;
+	options_changed(oo, name);
 	return (o);
 }
 
@@ -849,6 +944,7 @@ options_set_command(struct options *oo, const char *name,
 	if (o->value.cmdlist != NULL)
 		cmd_list_free(o->value.cmdlist);
 	o->value.cmdlist = value;
+	options_changed(oo, name);
 	return (o);
 }
 
@@ -1395,8 +1491,13 @@ int
 options_remove_or_default(struct options_entry *o, int idx, char **cause)
 {
 	struct options	*oo = o->owner;
+	char		*name;
+	int		 error = 0;
 
 	if (idx == -1) {
+		/* A default array is set item by item: one change. */
+		options_change_begin();
+		name = xstrdup(o->name);
 		if (o->tableentry != NULL &&
 		    (oo == global_options ||
 		    oo == global_s_options ||
@@ -1404,9 +1505,12 @@ options_remove_or_default(struct options_entry *o, int idx, char **cause)
 			options_default(oo, o->tableentry);
 		else
 			options_remove(o);
+		options_changed(oo, name);
+		free(name);
+		options_change_end();
 	} else if (options_array_set(o, idx, NULL, 0, cause) != 0)
-		return (-1);
-	return (0);
+		error = -1;
+	return (error);
 }
 
 #ifdef HAVE_SERVER_UPGRADE

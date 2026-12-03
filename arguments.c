@@ -737,6 +737,21 @@ args_string(struct args *args, u_int idx)
 	return (args_value_as_string(&args->values[idx]));
 }
 
+/* Replace a positional argument with a string (a hook's event fills it). */
+void
+args_set_string(struct args *args, u_int idx, const char *s)
+{
+	struct args_value	*value;
+
+	if (idx >= args->count)
+		return;
+	value = &args->values[idx];
+	args_free_value(value);
+	memset(value, 0, sizeof *value);
+	value->type = ARGS_STRING;
+	value->string = xstrdup(s);
+}
+
 /* Make a command now. */
 struct cmd_list *
 args_make_commands_now(struct cmd *self, struct cmdq_item *item, u_int idx,

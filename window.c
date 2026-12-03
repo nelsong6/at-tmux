@@ -353,6 +353,7 @@ window_destroy(struct window *w)
 {
 	log_debug("window @%u destroyed (%d references)", w->id, w->references);
 	session_set_window_destroyed(w);
+	server_tool_window_closed(w);
 
 	window_unzoom(w, 0);
 	RB_REMOVE(windows, &windows, w);
@@ -1013,6 +1014,7 @@ window_pane_destroy(struct window_pane *wp)
 	struct window_pane_resize	*r;
 	struct window_pane_resize	*r1;
 
+	server_tool_pane_closed(wp);
 	window_pane_reset_mode_all(wp);
 	window_pane_release(wp);
 	free(wp->searchstr);

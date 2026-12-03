@@ -1,0 +1,775 @@
+//! Waits, events and hooks (ATT-55, language-and-tools.md section 2 steps 5-7):
+//! a Wait that doesn't hold its tool's requests, subscriptions that get each
+//! change typed with their own id, a hook whose typed action takes the dead
+//! pane from its event after the tool that armed it has gone, and what happens
+//! to a tool that goes and to an idle tool when the sessions role moves.
+
+use std::io::{Read, Write};
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
+
+use at_language::transport::{
+    self, append_frame, read_frame, MSG_ANSWER, MSG_EVENT, MSG_REQUEST, MSG_WINDOW,
+};
+use at_language::{
+    answer, event, from_sessions, from_window, request, target, to_sessions, value, ArgFromEvent,
+    Attach, Batch, CallerFacts, ChannelSignalled, Colour, Colours, ErrorKind, Event, EventKind,
+    Field, FromSessions, FromWindow, HookScope, Kill, KillKind, List, ListKind, ListScope,
+    LockChannel, NewSession, NewWindow, OptionChanged, OptionScope, PaneExited, Program, Query,
+    RenameWindow, Request, Resize, Role, SessionId, SetHook, SetOption, ShowOptions, Signal,
+    SplitDirection, SplitWindow, StartProgram, Subscribe, Subscription, Target, ToSessions,
+    UnlockChannel, Unsubscribe, Value, Wait, WindowId, World as Tool,
+};
+use prost::Message;
+
+mod common;
+use common::{connect, first_pane, get, kind, known, pane, session, text, World};
+
+/// How long any one thing the test waits for may take.
+const WAIT: Duration = Duration::from_secs(30);
+
+/// A tool's connection driven frame by frame, for what the generated client
+/// can't show: the order answers come in on one connection, and a tool that
+/// goes mid-request. Dropping it closes the connection.
+struct Raw {
+    read: Option<Box<dyn Read + Send>>,
+    write: Box<dyn Write + Send>,
+}
+
+impl Raw {
+    fn connect(world: &World) -> Raw {
+        let (read, write) = transport::dial(&world.name).expect("dial the world");
+        Raw {
+            read: Some(read),
+            write,
+        }
+    }
+
+    fn send(&mut self, id: u32, r: request::Request) {
+        let m = ToSessions {
+            id,
+            caller: Some(CallerFacts {
+                pid: std::process::id(),
+                ..Default::default()
+            }),
+            message: Some(to_sessions::Message::Request(Request { request: Some(r) })),
+        };
+        let mut frame = Vec::new();
+        append_frame(
+            &mut frame,
+            MSG_REQUEST,
+            std::process::id(),
+            &m.encode_to_vec(),
+        );
+        self.write.write_all(&frame).expect("send a request");
+        self.write.flush().unwrap();
+    }
+
+    /// The next answer, with its id; a test fails rather than hangs.
+    fn answer(&mut self) -> (u32, answer::Answer) {
+        loop {
+            let mut read = self.read.take().expect("the read half");
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || {
+                let frame = read_frame(&mut read);
+                let _ = tx.send((read, frame));
+            });
+            let (read, frame) = rx.recv_timeout(WAIT).expect("an answer in time");
+            self.read = Some(read);
+            let (typ, payload) = frame.expect("a frame");
+            if typ != MSG_ANSWER && typ != MSG_EVENT {
+                continue;
+            }
+            let m = FromSessions::decode(payload.as_slice()).expect("a message");
+            match m.message {
+                Some(from_sessions::Message::Answer(a)) => {
+                    return (m.id, a.answer.expect("an answer"))
+                }
+                other => panic!("not an answer: {other:?}"),
+            }
+        }
+    }
+}
+
+fn list_panes() -> request::Request {
+    request::Request::List(List {
+        kind: ListKind::ListPanes as i32,
+        scope: ListScope::All as i32,
+        fields: vec![known(Field::PaneId)],
+        ..Default::default()
+    })
+}
+
+fn wait(channel: &str) -> request::Request {
+    request::Request::Wait(Wait {
+        channel: channel.into(),
+    })
+}
+
+fn signal(tool: &Tool, channel: &str) {
+    tool.signal(Signal {
+        channel: channel.into(),
+    })
+    .expect("signal");
+}
+
+fn window(id: u32) -> Target {
+    Target {
+        target: Some(target::Target::Window(WindowId { id })),
+    }
+}
+
+/// A Subscription's events, handed over with a time limit so a missing event
+/// fails the test rather than hanging it.
+fn events(sub: Subscription) -> Receiver<Event> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        for e in sub {
+            if tx.send(e).is_err() {
+                break;
+            }
+        }
+    });
+    rx
+}
+
+/// The next event that `want` picks out, passing over others.
+fn next<T>(rx: &Receiver<Event>, what: &str, want: impl Fn(event::Event) -> Option<T>) -> T {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let e = rx
+            .recv_timeout(left)
+            .unwrap_or_else(|_| panic!("no {what} event"));
+        if let Some(t) = e.event.and_then(&want) {
+            return t;
+        }
+    }
+}
+
+/// A program a pane runs that exits with this status.
+fn exits_with(status: u32) -> Program {
+    let argv = if cfg!(windows) {
+        vec!["cmd.exe".into(), "/c".into(), format!("exit {status}")]
+    } else {
+        vec!["/bin/sh".into(), "-c".into(), format!("exit {status}")]
+    };
+    Program {
+        argv,
+        ..Default::default()
+    }
+}
+
+/// Panes stay when their program exits, so pane-died fires.
+fn remain_on_exit(tool: &Tool) {
+    tool.set_option(SetOption {
+        scope: OptionScope::Window as i32,
+        global: true,
+        name: "remain-on-exit".into(),
+        value: Some(text("on")),
+        ..Default::default()
+    })
+    .expect("remain-on-exit");
+}
+
+/// A global user option's value, if it is set.
+fn user_option(tool: &Tool, name: &str) -> Option<Value> {
+    let shown = tool
+        .show_options(ShowOptions {
+            global: true,
+            name: Some(name.into()),
+            quiet: true,
+            ..Default::default()
+        })
+        .expect("show a global user option");
+    shown.options.into_iter().next().and_then(|o| o.value)
+}
+
+/// Waits until a global user option is set.
+fn until_set(tool: &Tool, name: &str) -> Value {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if let Some(v) = user_option(tool, name) {
+            return v;
+        }
+        assert!(Instant::now() < deadline, "{name} was never set");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// A server fact, as text.
+fn server_text(tool: &Tool, field: Field) -> String {
+    let record = tool
+        .query(Query {
+            target: Some(session("primary")),
+            fields: vec![known(field)],
+        })
+        .expect("a server fact");
+    match get(&record, field) {
+        Some(value::Value::Text(s)) => s,
+        Some(value::Value::Number(n)) => n.to_string(),
+        other => panic!("{field:?} is {other:?}"),
+    }
+}
+
+/// A Batch that sets @started, then waits on a channel, holding its tool's
+/// queue as wait-for does, then sets @after.
+fn held_batch(channel: &str) -> request::Request {
+    let set = |name: &str| Request {
+        request: Some(request::Request::SetOption(SetOption {
+            global: true,
+            name: name.into(),
+            value: Some(text("ran")),
+            ..Default::default()
+        })),
+    };
+    request::Request::Batch(Batch {
+        requests: vec![
+            set("@started"),
+            Request {
+                request: Some(wait(channel)),
+            },
+            set("@after"),
+        ],
+    })
+}
+
+#[test]
+fn wait_does_not_hold_the_tools_requests() {
+    let world = World::start("wait");
+    let mut raw = Raw::connect(&world);
+
+    raw.send(1, wait("ready"));
+    raw.send(2, list_panes());
+    let (id, a) = raw.answer();
+    assert_eq!(id, 2, "the List is answered while the Wait waits");
+    assert!(matches!(a, answer::Answer::Records(_)), "{a:?}");
+
+    signal(&connect(&world), "ready");
+    let (id, a) = raw.answer();
+    assert_eq!(id, 1);
+    assert!(matches!(a, answer::Answer::Done(_)), "{a:?}");
+
+    // Signalled first, a Wait is answered at once.
+    let tool = connect(&world);
+    signal(&tool, "early");
+    tool.wait(Wait {
+        channel: "early".into(),
+    })
+    .expect("an early signal is kept");
+}
+
+#[test]
+fn lock_waits_for_its_unlock() {
+    let world = World::start("lock");
+    let mut holder = Raw::connect(&world);
+    let mut waiter = Raw::connect(&world);
+    let lock = || {
+        request::Request::LockChannel(LockChannel {
+            channel: "lk".into(),
+        })
+    };
+
+    holder.send(1, lock());
+    assert_eq!(holder.answer().0, 1, "a free lock is taken at once");
+
+    waiter.send(1, lock());
+    waiter.send(2, list_panes());
+    assert_eq!(waiter.answer().0, 2, "the waiter's List runs meanwhile");
+
+    holder.send(
+        2,
+        request::Request::UnlockChannel(UnlockChannel {
+            channel: "lk".into(),
+        }),
+    );
+    assert_eq!(holder.answer().0, 2);
+    let (id, a) = waiter.answer();
+    assert_eq!(id, 1, "the lock passes to the waiter");
+    assert!(matches!(a, answer::Answer::Done(_)), "{a:?}");
+}
+
+#[test]
+fn subscriptions_get_their_events() {
+    let world = World::start("events");
+    let tool = connect(&world);
+    let primary = tool
+        .query(Query {
+            target: Some(session("primary")),
+            fields: vec![known(Field::SessionId)],
+        })
+        .expect("the session");
+    let primary = match get(&primary, Field::SessionId) {
+        Some(value::Value::Session(s)) => s.id,
+        other => panic!("session_id is {other:?}"),
+    };
+
+    let kinds = [
+        EventKind::EventWindowAdded,
+        EventKind::EventWindowRenamed,
+        EventKind::EventWindowClosed,
+        EventKind::EventPaneExited,
+        EventKind::EventPaneClosed,
+        EventKind::EventSessionAdded,
+        EventKind::EventSessionClosed,
+        EventKind::EventOptionChanged,
+    ];
+    let all = tool
+        .subscribe(Subscribe {
+            events: kinds.iter().map(|k| *k as i32).collect(),
+        })
+        .expect("subscribe");
+    let channels = tool
+        .subscribe(Subscribe {
+            events: vec![EventKind::EventChannelSignalled as i32],
+        })
+        .expect("subscribe to channels");
+    assert_ne!(all.id, channels.id);
+    let all_id = all.id;
+    let all = events(all);
+    let channels = events(channels);
+
+    // A window added, renamed and closed.
+    let made = tool
+        .new_window(NewWindow {
+            target: Some(session("primary")),
+            detached: true,
+            name: Some("w1".into()),
+            ..Default::default()
+        })
+        .expect("a window");
+    let w = made.window.expect("its window").id;
+    let added = next(&all, "window_added", |e| match e {
+        event::Event::WindowAdded(a) => Some((a.window?.id, a.session?.id)),
+        _ => None,
+    });
+    assert_eq!(added, (w, primary));
+
+    tool.rename_window(RenameWindow {
+        target: Some(window(w)),
+        name: "renamed".into(),
+    })
+    .expect("rename");
+    // (Another window's automatic name may change meanwhile.)
+    let renamed = next(&all, "window_renamed", |e| match e {
+        event::Event::WindowRenamed(r) if r.window.as_ref().map(|x| x.id) == Some(w) => {
+            Some(r.name)
+        }
+        _ => None,
+    });
+    assert_eq!(renamed, "renamed");
+
+    // An option a command sets itself (rename-window turns the window's
+    // automatic-rename off) is reported as a set-option's is, typed.
+    let automatic = next(&all, "automatic-rename changed", |e| match e {
+        event::Event::OptionChanged(o)
+            if o.name == "automatic-rename"
+                && o.target.as_ref().and_then(|t| t.target.clone())
+                    == Some(target::Target::Window(WindowId { id: w })) =>
+        {
+            Some((o.scope, o.value))
+        }
+        _ => None,
+    });
+    assert_eq!(
+        automatic,
+        (
+            OptionScope::Window as i32,
+            Some(Value {
+                value: Some(value::Value::Flag(false))
+            })
+        )
+    );
+
+    // An option set on a session, and one set globally.
+    tool.set_option(SetOption {
+        target: Some(session("primary")),
+        name: "@att55".into(),
+        value: Some(text("seen")),
+        ..Default::default()
+    })
+    .expect("set a session's option");
+    let OptionChanged {
+        scope,
+        target,
+        name,
+        value,
+    } = next(&all, "option_changed", |e| match e {
+        event::Event::OptionChanged(o) if o.name == "@att55" => Some(o),
+        _ => None,
+    });
+    assert_eq!(scope, OptionScope::Session as i32);
+    assert_eq!(
+        target.and_then(|t| t.target),
+        Some(target::Target::Session(SessionId { id: primary }))
+    );
+    assert_eq!((name.as_str(), value), ("@att55", Some(text("seen"))));
+
+    remain_on_exit(&tool);
+    let changed = next(&all, "option_changed", |e| match e {
+        event::Event::OptionChanged(o) if o.name == "remain-on-exit" => Some(o),
+        _ => None,
+    });
+    assert_eq!(changed.scope, OptionScope::Window as i32);
+    assert_eq!(changed.target, None, "a global option has no target");
+    assert_eq!(
+        (changed.name.as_str(), changed.value),
+        ("remain-on-exit", Some(text("on")))
+    );
+
+    // A pane's program exits with 3; then the pane is killed.
+    let dying = tool
+        .split_window(SplitWindow {
+            target: Some(session("primary")),
+            direction: SplitDirection::SplitRight as i32,
+            detached: true,
+            program: Some(exits_with(3)),
+            ..Default::default()
+        })
+        .expect("split")
+        .pane
+        .expect("a pane")
+        .id;
+    let PaneExited {
+        pane: exited,
+        status,
+        signal: by,
+    } = next(&all, "pane_exited", |e| match e {
+        event::Event::PaneExited(p) => Some(p),
+        _ => None,
+    });
+    assert_eq!(exited.map(|p| p.id), Some(dying));
+    assert_eq!((status, by.as_str()), (3, ""));
+
+    tool.kill(Kill {
+        kind: KillKind::KillPane as i32,
+        target: Some(pane(dying)),
+        ..Default::default()
+    })
+    .expect("kill the pane");
+    let closed = next(&all, "pane_closed", |e| match e {
+        event::Event::PaneClosed(p) => p.pane.map(|p| p.id),
+        _ => None,
+    });
+    assert_eq!(closed, dying);
+
+    tool.kill(Kill {
+        kind: KillKind::KillWindow as i32,
+        target: Some(window(w)),
+        ..Default::default()
+    })
+    .expect("kill the window");
+    let closed = next(&all, "window_closed", |e| match e {
+        event::Event::WindowClosed(c) => c.window.map(|c| c.id),
+        _ => None,
+    });
+    assert_eq!(closed, w);
+
+    // A session added and closed.
+    let second = tool
+        .new_session(NewSession {
+            name: Some("second".into()),
+            detached: true,
+            ..Default::default()
+        })
+        .expect("a session")
+        .session
+        .expect("its id")
+        .id;
+    let added = next(&all, "session_added", |e| match e {
+        event::Event::SessionAdded(s) => s.session.map(|s| s.id),
+        _ => None,
+    });
+    assert_eq!(added, second);
+    tool.kill(Kill {
+        kind: KillKind::KillSession as i32,
+        target: Some(session("second")),
+        ..Default::default()
+    })
+    .expect("kill the session");
+    let gone = next(&all, "session_closed", |e| match e {
+        event::Event::SessionClosed(s) => s.session.map(|s| s.id),
+        _ => None,
+    });
+    assert_eq!(gone, second);
+
+    // A channel signalled reaches the subscription that asked for it.
+    signal(&tool, "tick");
+    let ChannelSignalled { channel } = next(&channels, "channel_signalled", |e| match e {
+        event::Event::ChannelSignalled(c) => Some(c),
+        _ => None,
+    });
+    assert_eq!(channel, "tick");
+
+    // After Unsubscribe, a rename reaches only a newer subscription.
+    tool.unsubscribe(Unsubscribe { id: all_id })
+        .expect("unsubscribe");
+    let e = tool
+        .unsubscribe(Unsubscribe { id: all_id })
+        .expect_err("it is gone");
+    assert_eq!(kind(e), ErrorKind::ErrorNotFound);
+    let renames = events(
+        tool.subscribe(Subscribe {
+            events: vec![EventKind::EventWindowRenamed as i32],
+        })
+        .expect("subscribe again"),
+    );
+    tool.rename_window(RenameWindow {
+        target: Some(session("primary")),
+        name: "again".into(),
+    })
+    .expect("rename");
+    next(&renames, "window_renamed", |e| match e {
+        event::Event::WindowRenamed(r) if r.name == "again" => Some(()),
+        _ => None,
+    });
+    // Events come before the answer of the request that made them, so one
+    // for the old subscription would be here by now, behind what it had (the
+    // second session's window and pane, closed with it).
+    while let Ok(e) = all.recv_timeout(Duration::from_millis(500)) {
+        assert!(
+            !matches!(&e.event, Some(event::Event::WindowRenamed(r)) if r.name == "again"),
+            "an event after Unsubscribe: {e:?}"
+        );
+    }
+}
+
+#[test]
+fn a_window_attaching_and_going_is_reported() {
+    let world = World::start("clients");
+    let tool = connect(&world);
+    let clients = events(
+        tool.subscribe(Subscribe {
+            events: vec![
+                EventKind::EventClientAttached as i32,
+                EventKind::EventClientDetached as i32,
+            ],
+        })
+        .expect("subscribe"),
+    );
+
+    // A window attaches to the session (the window's own connection).
+    let (reader, mut writer) = transport::dial(&world.name).expect("dial the world");
+    let attach = ToSessions {
+        id: 0,
+        caller: None,
+        message: Some(to_sessions::Message::Window(FromWindow {
+            message: Some(from_window::Message::Attach(Attach {
+                session: "primary".into(),
+                create: true,
+                working_directory: std::env::temp_dir().display().to_string(),
+                pid: std::process::id(),
+                size: Some(Resize {
+                    cols: 80,
+                    rows: 24,
+                    cell_width: 9,
+                    cell_height: 18,
+                }),
+                colours: Some(Colours {
+                    fg: Some(Colour { kind: 0, value: 0 }),
+                    bg: Some(Colour { kind: 0, value: 0 }),
+                    cursor: Some(Colour { kind: 0, value: 0 }),
+                    palette: (0..256u32).map(|i| (i * 0x010101) & 0xffffff).collect(),
+                    theme: 1,
+                }),
+                ..Default::default()
+            })),
+        })),
+    };
+    let mut frame = Vec::new();
+    append_frame(
+        &mut frame,
+        MSG_WINDOW,
+        std::process::id(),
+        &attach.encode_to_vec(),
+    );
+    writer.write_all(&frame).expect("attach");
+    writer.flush().expect("attach");
+    let (client, attached_to) = next(&clients, "client_attached", |e| match e {
+        event::Event::ClientAttached(a) => Some((a.client?.name, a.session)),
+        _ => None,
+    });
+    assert!(!client.is_empty(), "the client is named");
+    assert!(attached_to.is_some(), "the session it attached to");
+
+    // The window goes: its client detaches.
+    drop(writer);
+    drop(reader);
+    let gone = next(&clients, "client_detached", |e| match e {
+        event::Event::ClientDetached(d) => Some(d.client?.name),
+        _ => None,
+    });
+    assert_eq!(gone, client);
+}
+
+#[test]
+fn a_hook_starts_a_program_with_the_dead_pane() {
+    let world = World::start("hook");
+
+    // The arming tool sets the hook and goes before anything dies: the
+    // program it names gets the dead pane's id from the event.
+    {
+        let arming = connect(&world);
+        remain_on_exit(&arming);
+        let argv: Vec<String> = [
+            env!("CARGO_BIN_EXE_tmux"),
+            "-L",
+            world.name.as_str(),
+            "set-option",
+            "-g",
+            "@died",
+            "(the dead pane)",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        arming
+            .set_hook(SetHook {
+                scope: HookScope::Session as i32,
+                global: true,
+                hook: "pane-died".into(),
+                actions: vec![Request {
+                    request: Some(request::Request::StartProgram(StartProgram {
+                        program: Some(Program {
+                            argv,
+                            from_event: vec![ArgFromEvent {
+                                index: 6,
+                                field: Field::PaneId as i32,
+                            }],
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    })),
+                }],
+                ..Default::default()
+            })
+            .expect("arm the hook");
+
+        // Outside a hook there is no event to name.
+        let e = arming
+            .start_program(StartProgram {
+                program: Some(Program {
+                    argv: vec!["x".into()],
+                    from_event: vec![ArgFromEvent {
+                        index: 0,
+                        field: Field::PaneId as i32,
+                    }],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .expect_err("from_event outside a hook");
+        assert_eq!(kind(e), ErrorKind::ErrorInvalid);
+    }
+
+    let tool = connect(&world);
+    let dying = tool
+        .split_window(SplitWindow {
+            target: Some(session("primary")),
+            direction: SplitDirection::SplitBelow as i32,
+            detached: true,
+            program: Some(exits_with(0)),
+            ..Default::default()
+        })
+        .expect("split")
+        .pane
+        .expect("a pane")
+        .id;
+    assert_eq!(until_set(&tool, "@died"), text(&format!("%{dying}")));
+}
+
+#[test]
+fn a_tool_that_goes_is_cleaned_up() {
+    let world = World::start("gone");
+    let other = connect(&world);
+
+    // A tool goes with a Wait waiting: the signal finds nobody to answer.
+    let mut waiting = Raw::connect(&world);
+    waiting.send(1, wait("never"));
+    waiting.send(2, list_panes());
+    assert_eq!(waiting.answer().0, 2, "the Wait is waiting");
+    drop(waiting);
+    signal(&other, "never");
+
+    // A tool goes mid-Batch: what runs finishes and the world keeps
+    // answering. (Whether the signal or the going reaches the world first is
+    // not the test's to know here; an_idle_tool_is_carried_by_a_move sees the
+    // world hold the gone tool's request and proves the rest is dropped.)
+    let mut holding = Raw::connect(&world);
+    holding.send(1, held_batch("held"));
+    until_set(&other, "@started");
+    drop(holding);
+    signal(&other, "held");
+    first_pane(&other);
+}
+
+#[test]
+fn an_idle_tool_is_carried_by_a_move() {
+    let exe = env!("CARGO_BIN_EXE_tmux");
+    if cfg!(windows) {
+        // Panes move only on conpty.dll's consoles (TESTING.md).
+        let dir = std::path::Path::new(exe).parent().unwrap();
+        assert!(
+            dir.join("conpty.dll").exists() && dir.join("OpenConsole.exe").exists(),
+            "upgrade-server needs conpty.dll and OpenConsole.exe beside {exe}"
+        );
+    }
+    let world = World::start("move");
+    let tool = connect(&world);
+    let moved = events(
+        tool.subscribe(Subscribe {
+            events: vec![EventKind::EventMoved as i32],
+        })
+        .expect("subscribe"),
+    );
+    // A Wait is carried with its tool.
+    let mut waiting = Raw::connect(&world);
+    waiting.send(1, wait("after-move"));
+    waiting.send(2, list_panes());
+    assert_eq!(waiting.answer().0, 2);
+    let before = server_text(&tool, Field::Pid);
+
+    // A tool that has gone mid-Batch holds the move until what runs ends.
+    let mut holding = Raw::connect(&world);
+    holding.send(1, held_batch("held"));
+    until_set(&tool, "@started");
+    drop(holding);
+
+    let out = world.tmux(&["upgrade-server", exe]);
+    assert!(
+        out.status.success(),
+        "upgrade-server: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let status = server_text(&tool, Field::ServerUpgrade);
+        if status.contains("a tool that has gone") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the move isn't waiting for the gone tool: {status:?}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(server_text(&tool, Field::Pid), before, "it waited");
+    // The world has seen the tool go, so the Batch's request behind its
+    // wait-for is dropped: it never runs, here or after the move.
+    signal(&tool, "held");
+
+    let (role, version) = next(&moved, "moved", |e| match e {
+        event::Event::Moved(m) => Some((m.role, m.version)),
+        _ => None,
+    });
+    assert_eq!(role, Role::Sessions as i32);
+    assert!(!version.is_empty());
+    // The same connection, carried, talks to the new server.
+    assert_ne!(server_text(&tool, Field::Pid), before, "the server moved");
+    assert_eq!(user_option(&tool, "@after"), None, "a dropped request ran");
+
+    signal(&tool, "after-move");
+    let (id, a) = waiting.answer();
+    assert_eq!(id, 1, "the carried Wait is answered by the new server");
+    assert!(matches!(a, answer::Answer::Done(_)), "{a:?}");
+}
