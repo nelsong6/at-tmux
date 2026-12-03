@@ -939,6 +939,7 @@ int  win32_ipc_export(HANDLE child, uint64_t *pipe, uint16_t *port,
 int  win32_ipc_import(const char *label, uint64_t pipe, uint16_t port,
     const char *nonces);
 void win32_ipc_resume(void);
+int  win32_ipc_rename(const char *label);
 int  win32_socket_export(int fd, DWORD pid, WSAPROTOCOL_INFOW *info);
 int  win32_socket_import(const WSAPROTOCOL_INFOW *info);
 void win32_generate_tty_token(char *buf, size_t bufsize);

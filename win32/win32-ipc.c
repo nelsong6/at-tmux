@@ -913,6 +913,34 @@ win32_ipc_import(const char *label, uint64_t pipe, uint16_t port,
 	return (pipe_thread_start());
 }
 
+/*
+ * Serve the discovery pipes under a label's names in place of those they have
+ * (a server upgrade-server moved here from a build that named them
+ * otherwise): the new pipes open before the old ones close. The loopback
+ * listener and the nonces given out stay.
+ */
+int
+win32_ipc_rename(const char *label)
+{
+	HANDLE	pipe;
+
+	pipe_thread_stop();
+	set_pipe_names(label);
+	pipe = create_discovery_pipe(server_pipe_name, server_label(), 1);
+	if (pipe == INVALID_HANDLE_VALUE) {
+		pipe_thread_start();
+		return (-1);
+	}
+	CloseHandle(discovery_pipe);
+	discovery_pipe = pipe;
+	if (low_pipe != INVALID_HANDLE_VALUE) {
+		CloseHandle(low_pipe);
+		low_pipe = INVALID_HANDLE_VALUE;
+	}
+	create_low_pipe();
+	return (pipe_thread_start());
+}
+
 /* Carry on with the discovery pipes after a handover that failed. */
 void
 win32_ipc_resume(void)
