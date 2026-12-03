@@ -40,7 +40,7 @@ $TMUX list-keys -T ctrl-t C-c 2>/dev/null | grep -q 'launch-claude' ||
 [ "$($TMUX show -gv @fzt-automate)" = fzt-automate ] ||
 	fail "fzt-automate isn't found on the PATH: $($TMUX show -gv @fzt-automate)"
 
-# The at server, -L at as at-terminal starts it, gets the Win key and its session set;
+# The at server, -L at, gets the Win key (starting ordos's window, a role of its own file) and its session set;
 # a server of another name, as above, gets neither. Its HOME is the test's, so the
 # session set is the test's too.
 $TMUX list-keys -T global 2>/dev/null | grep -q . && fail "a server not named at has global keys"
@@ -48,14 +48,14 @@ AT_DIR=$(mktemp -d)
 AT="$TEST_TMUX -S $AT_DIR/at"
 trap '$TMUX kill-server 2>/dev/null; $AT kill-server 2>/dev/null; rm -rf "$AT_DIR"' 0 1 15
 HOME=$AT_DIR $AT -f /dev/null new -d -x80 -y24 </dev/null || exit 1
-$AT list-keys -T global Win 2>/dev/null | grep -q at-terminal || fail "the at server has no Win key"
+$AT list-keys -T global Win 2>/dev/null | grep -q "start-program -R window --world at" || fail "the at server has no Win key"
 $AT list-keys -T global Win 2>/dev/null | grep '@at-menu-done' | grep -q 'display-popup -C' ||
 	fail "the at server's Win doesn't close a menu resting on a success: $($AT list-keys -T global Win 2>&1)"
-$AT list-keys -T global C-Win 2>/dev/null | grep -q at-terminal ||
+$AT list-keys -T global C-Win 2>/dev/null | grep -q "start-program -R window --world at" ||
 	fail "the at server has no Ctrl+Win"
 $AT list-keys -T global C-Win 2>/dev/null | grep -q 'display-popup' &&
 	fail "the at server's Ctrl+Win closes the menu: $($AT list-keys -T global C-Win 2>&1)"
-$AT list-keys -T global-no-client C-Win 2>/dev/null | grep -q at-terminal ||
+$AT list-keys -T global-no-client C-Win 2>/dev/null | grep -q "start-program -R window --world at" ||
 	fail "the at server has no Ctrl+Win with no client"
 [ "$($AT show -gv @session-set-dir)" = "$AT_DIR/.tmux-session-set" ] ||
 	fail "the at server's session set is $($AT show -gv @session-set-dir)"
