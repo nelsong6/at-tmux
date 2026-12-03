@@ -1,43 +1,151 @@
 //! The window's connection, from the window's side (ATT-55): a throwaway sessions
 //! role on a world of its own, a window attached to it over the language, and its
-//! screen kept as a grid of cells from the six drawing operations. Everything is
-//! asserted on those cells, as the window holds them.
+//! screen kept as a grid of cells from the drawing operations, with the pictures
+//! placed on it. Everything is asserted on those cells and the typed messages, as
+//! the window holds them.
+//!
+//! The test binary is its own pane program too: run with ATT55_PANE set, it is a
+//! program in a pane that draws pictures, reports its input, floods or wraps (see
+//! `pane`), the same on Windows and Linux. So it has no libtest harness: `main`
+//! runs the tests, each in a thread, and takes a name filter as its argument.
 
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use at_language::transport::{self, MSG_WINDOW};
 use at_language::{
-    draw_op, from_sessions, from_window, key, to_sessions, to_window, Attach, Colour, Colours,
-    FromSessions, FromWindow, Key, NamedKey, Resize, ToSessions, ToWindow,
+    draw_op, from_sessions, from_window, key, to_window, Attach, Colour, Colours, Detach, Effects,
+    ExitReason, Focus, FromSessions, FromWindow, Key, Mouse, MouseAction, MouseButton, NamedKey,
+    Paste, Resize, Theme, ToSessions, ToWindow,
 };
 use prost::Message;
 
 /// How long any one thing the test waits for may take.
 const WAIT: Duration = Duration::from_secs(30);
 
+type Test = (&'static str, fn());
+
+const TESTS: &[Test] = &[
+    (
+        "window_types_resizes_and_splits",
+        window_types_resizes_and_splits,
+    ),
+    ("pictures_from_panes", pictures_from_panes),
+    ("mouse_paste_focus_and_theme", mouse_paste_focus_and_theme),
+    (
+        "spare_space_background_effects",
+        spare_space_background_effects,
+    ),
+    (
+        "exit_on_detach_and_session_end",
+        exit_on_detach_and_session_end,
+    ),
+    (
+        "flood_is_bounded_and_converges",
+        flood_is_bounded_and_converges,
+    ),
+    ("wrap_inside_margins", wrap_inside_margins),
+    ("record_output_keeps_batches", record_output_keeps_batches),
+    (
+        "carried_across_upgrade_server",
+        carried_across_upgrade_server,
+    ),
+    (
+        "serves_under_its_own_name_after_a_move",
+        serves_under_its_own_name_after_a_move,
+    ),
+];
+
+fn main() {
+    if let Ok(mode) = std::env::var("ATT55_PANE") {
+        pane::run(&mode);
+        return;
+    }
+    let filter: Vec<String> = std::env::args()
+        .skip(1)
+        .filter(|a| !a.starts_with('-'))
+        .collect();
+    let chosen: Vec<&Test> = TESTS
+        .iter()
+        .filter(|(name, _)| filter.is_empty() || filter.iter().any(|f| name.contains(f.as_str())))
+        .collect();
+    println!("\nrunning {} tests", chosen.len());
+    let handles: Vec<_> = chosen
+        .iter()
+        .map(|&&(name, f)| {
+            (
+                name,
+                std::thread::Builder::new()
+                    .name(name.into())
+                    .spawn(f)
+                    .expect("a test thread"),
+            )
+        })
+        .collect();
+    let mut failed = 0;
+    for (name, h) in handles {
+        if h.join().is_ok() {
+            println!("test {name} ... ok");
+        } else {
+            println!("test {name} ... FAILED");
+            failed += 1;
+        }
+    }
+    let passed = chosen.len() - failed;
+    let result = if failed == 0 { "ok" } else { "FAILED" };
+    println!("\ntest result: {result}. {passed} passed; {failed} failed");
+    if failed != 0 {
+        std::process::exit(1);
+    }
+}
+
+/// How the tmux command line names a world's server.
+#[derive(Clone)]
+enum Endpoint {
+    /// By its label, where this build puts it (-L).
+    Label(String),
+    /// By a socket path (-S), as a build before may have named it.
+    Path(String),
+}
+
 /// A sessions role on a world of the test's own, ended when the test is.
 struct World {
     name: String,
     dir: PathBuf,
+    endpoint: Endpoint,
 }
 
 impl World {
-    fn start(test: &str) -> World {
+    fn start(test: &str, conf: &str) -> World {
+        World::start_at(test, conf, None)
+    }
+
+    /// A world served at `path` (-S) rather than under its label.
+    fn start_at(test: &str, conf: &str, path: Option<&dyn Fn(&str) -> String>) -> World {
         let name = format!("att55-{test}-{}", std::process::id());
         let dir = std::env::temp_dir().join(&name);
         std::fs::create_dir_all(&dir).unwrap();
         // The panes' shell, with a prompt that ends in ">" as Windows' shells' do.
-        let conf = if cfg!(windows) {
+        let shell = if cfg!(windows) {
             ""
         } else {
             "set -g default-command \"PS1='> ' exec /bin/sh\"\n"
         };
-        std::fs::write(dir.join("tmux.conf"), conf).unwrap();
-        let world = World { name, dir };
+        std::fs::write(dir.join("tmux.conf"), format!("{shell}{conf}\n")).unwrap();
+        let endpoint = match path {
+            Some(path) => Endpoint::Path(path(&name)),
+            None => Endpoint::Label(name.clone()),
+        };
+        let world = World {
+            name,
+            dir,
+            endpoint,
+        };
         let conf = world.dir.join("tmux.conf");
         let out = world.tmux(&[
             "-f",
@@ -67,21 +175,38 @@ impl World {
         if std::env::var_os("ATT55_LOG").is_some() {
             cmd.arg("-vv");
         }
+        match &self.endpoint {
+            Endpoint::Label(label) => cmd.arg("-L").arg(label),
+            Endpoint::Path(path) => cmd.arg("-S").arg(path),
+        };
         cmd.current_dir(&self.dir)
-            .arg("-L")
-            .arg(&self.name)
             .args(args)
             .env_remove("TMUX")
             .env("TMUX_FLIGHT_DIR", self.path("flight"))
             .env("TMUX_LOG", self.path("tmux.log"))
+            .env("TMUX_OUTPUT_DIR", self.path("output"))
             .env("TMUX_PROGRAMS_CONF", self.path("programs.conf"))
             .env("TMUX_PROGRAMS_D", self.path("programs.d"))
             .output()
             .expect("the tmux binary")
     }
-}
 
-impl World {
+    /// A command that must succeed, and what it printed, trimmed.
+    fn run(&self, args: &[&str]) -> String {
+        let out = self.tmux(args);
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    /// A format, displayed for a target.
+    fn format(&self, target: &str, format: &str) -> String {
+        self.run(&["display-message", "-p", "-t", target, format])
+    }
+
     /// A file in the world's folder, with forward slashes: tmux takes no
     /// backslash in TMUX_PROGRAMS_CONF (as the regress runner's cygpath -m).
     fn path(&self, name: &str) -> String {
@@ -90,6 +215,58 @@ impl World {
             .display()
             .to_string()
             .replace(char::from(b'\\'), "/")
+    }
+
+    /// A new tmux window running this binary as a pane program in `mode`; its
+    /// pane's ID.
+    fn pane_program(&self, mode: &str) -> String {
+        let me = std::env::current_exe().unwrap().display().to_string();
+        self.run(&[
+            "new-window",
+            "-P",
+            "-F",
+            "#{pane_id}",
+            "-t",
+            "primary",
+            "-e",
+            &format!("ATT55_PANE={mode}"),
+            &me,
+        ])
+    }
+
+    /// Where a pane is in its window: top, left, width, height.
+    fn pane_box(&self, pane: &str) -> (usize, usize, usize, usize) {
+        let f = self.format(
+            pane,
+            "#{pane_top} #{pane_left} #{pane_width} #{pane_height}",
+        );
+        let v: Vec<usize> = f.split(' ').map(|n| n.parse().unwrap()).collect();
+        (v[0], v[1], v[2], v[3])
+    }
+
+    /// The pane's text as tmux holds it, a line a row.
+    fn capture(&self, pane: &str) -> Vec<String> {
+        let out = self.tmux(&["capture-pane", "-p", "-t", pane]);
+        assert!(out.status.success(), "capture-pane -t {pane}");
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(|l| l.trim_end().to_string())
+            .collect()
+    }
+
+    /// Wait for the pane's text to have a line containing `text`.
+    fn wait_capture(&self, pane: &str, text: &str) {
+        let deadline = Instant::now() + WAIT;
+        while !self.capture(pane).iter().any(|l| l.contains(text)) {
+            assert!(Instant::now() < deadline, "no {text:?} in {pane}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// The server's process ID.
+    fn pid(&self) -> Option<u32> {
+        let out = self.tmux(&["display-message", "-p", "#{pid}"]);
+        String::from_utf8_lossy(&out.stdout).trim().parse().ok()
     }
 }
 
@@ -102,11 +279,15 @@ impl Drop for World {
     }
 }
 
-/// The screen as the window holds it: each cell's text, "" behind a wide one.
+/// The screen as the window holds it: each cell's text, "" behind a wide one,
+/// and a picture's cell as "\u{1}<id>:<row>:<col>", which text written or
+/// cleared over replaces, as at-terminal writes placeholders into its grid.
 struct Grid {
     cols: usize,
     rows: usize,
     cells: Vec<Vec<String>>,
+    /// Inside a SYNC begin with no end yet: the window shows nothing new.
+    syncing: bool,
 }
 
 impl Grid {
@@ -115,6 +296,7 @@ impl Grid {
             cols,
             rows,
             cells: vec![vec![" ".to_string(); cols]; rows],
+            syncing: false,
         }
     }
 
@@ -186,6 +368,22 @@ impl Grid {
                     }
                 }
             }
+            draw_op::Op::ImagePlace(ip) => {
+                for r in 0..ip.rows as usize {
+                    for c in 0..ip.cols as usize {
+                        let (row, col) = (ip.row as usize + r, ip.col as usize + c);
+                        if row < self.rows && col < self.cols {
+                            self.cells[row][col] = format!(
+                                "\u{1}{}:{}:{}",
+                                ip.id,
+                                ip.src_row as usize + r,
+                                ip.src_col as usize + c
+                            );
+                        }
+                    }
+                }
+            }
+            draw_op::Op::Sync(sync) => self.syncing = sync.begin,
             _ => {}
         }
     }
@@ -200,38 +398,85 @@ impl Grid {
             .collect::<Vec<_>>()
             .join("\n")
     }
+
+    /// A pane's rows as the window shows them, trimmed at the end.
+    fn pane(&self, (top, left, width, height): (usize, usize, usize, usize)) -> Vec<String> {
+        (top..top + height)
+            .map(|r| {
+                self.cells[r][left..left + width]
+                    .concat()
+                    .trim_end()
+                    .to_string()
+            })
+            .collect()
+    }
+
+    /// The picture cells shown: (screen row, column, picture ID).
+    fn pictures(&self) -> Vec<(usize, usize, u32)> {
+        let mut out = Vec::new();
+        for (r, row) in self.cells.iter().enumerate() {
+            for (c, cell) in row.iter().enumerate() {
+                if let Some(rest) = cell.strip_prefix('\u{1}') {
+                    out.push((r, c, rest.split(':').next().unwrap().parse().unwrap()));
+                }
+            }
+        }
+        out
+    }
 }
 
 /// A window attached to a world's session over the language.
 struct Window {
     writer: Box<dyn Write + Send>,
     messages: Receiver<ToWindow>,
+    /// While set, the window takes nothing from its connection, as a window
+    /// that can't keep up.
+    paused: Arc<AtomicBool>,
     grid: Grid,
+    /// Every message but drawing, in order.
+    seen: Vec<to_window::Message>,
+    /// The connection has ended.
+    closed: bool,
 }
 
 impl Window {
     fn attach(world: &World, cols: u32, rows: u32) -> Window {
-        let (mut reader, writer) = transport::dial(&world.name).expect("dial the world");
+        let Endpoint::Label(label) = &world.endpoint else {
+            panic!("a window dials a world by its name");
+        };
+        Window::dial(label, cols, rows)
+    }
+
+    fn dial(label: &str, cols: u32, rows: u32) -> Window {
+        let (mut reader, writer) = transport::dial(label).expect("dial the world");
         let (tx, messages) = mpsc::channel();
-        std::thread::spawn(move || {
-            while let Ok((typ, payload)) = transport::read_frame(&mut reader) {
-                if typ != MSG_WINDOW {
-                    continue;
-                }
-                let m = FromSessions::decode(payload.as_slice()).expect("a FromSessions");
-                if let Some(from_sessions::Message::Window(w)) = m.message {
-                    if tx.send(w).is_err() {
-                        break;
-                    }
+        let paused = Arc::new(AtomicBool::new(false));
+        let p = paused.clone();
+        std::thread::spawn(move || loop {
+            while p.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let Ok((typ, payload)) = transport::read_frame(&mut reader) else {
+                break;
+            };
+            if typ != MSG_WINDOW {
+                continue;
+            }
+            let m = FromSessions::decode(payload.as_slice()).expect("a FromSessions");
+            if let Some(from_sessions::Message::Window(w)) = m.message {
+                if tx.send(w).is_err() {
+                    break;
                 }
             }
         });
         let mut window = Window {
             writer,
             messages,
+            paused,
             grid: Grid::new(cols as usize, rows as usize),
+            seen: Vec::new(),
+            closed: false,
         };
-        let default = Colour { kind: 0, value: 0 };
         window.send(from_window::Message::Attach(Attach {
             session: "primary".into(),
             create: true,
@@ -246,13 +491,7 @@ impl Window {
                 cell_width: 9,
                 cell_height: 18,
             }),
-            colours: Some(Colours {
-                fg: Some(default),
-                bg: Some(default),
-                cursor: Some(default),
-                palette: (0..256u32).map(|i| (i * 0x010101) & 0xffffff).collect(),
-                theme: 1,
-            }),
+            colours: Some(colours(Theme::Dark)),
         }));
         window
     }
@@ -261,7 +500,7 @@ impl Window {
         let m = ToSessions {
             id: 0,
             caller: None,
-            message: Some(to_sessions::Message::Window(FromWindow {
+            message: Some(at_language::to_sessions::Message::Window(FromWindow {
                 message: Some(message),
             })),
         };
@@ -310,43 +549,119 @@ impl Window {
         }));
     }
 
-    /// Apply what the world sends until the grid satisfies `done`.
-    fn until(&mut self, what: &str, done: impl Fn(&Grid) -> bool) {
-        let deadline = Instant::now() + WAIT;
-        while !done(&self.grid) {
-            let left = deadline.saturating_duration_since(Instant::now());
-            match self.messages.recv_timeout(left) {
-                Ok(ToWindow {
-                    message: Some(to_window::Message::Draw(draw)),
-                }) => {
-                    for op in draw.ops.into_iter().filter_map(|op| op.op) {
-                        self.grid.apply(op);
+    fn click(&mut self, col: u32, row: u32) {
+        for action in [MouseAction::MousePress, MouseAction::MouseRelease] {
+            self.send(from_window::Message::Mouse(Mouse {
+                col,
+                row,
+                button: MouseButton::Left as i32,
+                action: action as i32,
+                shift: false,
+                meta: false,
+                ctrl: false,
+            }));
+        }
+    }
+
+    /// Take one message, or None when none came in time. A batch is applied
+    /// whole; `each` is called after each batch the window would show (no
+    /// SYNC open), to check what it shows.
+    fn take(&mut self, wait: Duration, each: &mut dyn FnMut(&Grid)) -> Option<()> {
+        if self.closed {
+            return None;
+        }
+        match self.messages.recv_timeout(wait) {
+            Ok(ToWindow {
+                message: Some(to_window::Message::Draw(draw)),
+            }) => {
+                for op in draw.ops.into_iter().filter_map(|op| op.op) {
+                    self.grid.apply(op);
+                }
+                if !self.grid.syncing {
+                    each(&self.grid);
+                }
+                Some(())
+            }
+            Ok(ToWindow { message: Some(m) }) => {
+                // A picture dropped shows nowhere any more.
+                if let to_window::Message::ImageDrop(drop) = &m {
+                    let mark = format!("\u{1}{}:", drop.id);
+                    for row in self.grid.cells.iter_mut() {
+                        for cell in row.iter_mut().filter(|c| c.starts_with(&mark)) {
+                            *cell = " ".to_string();
+                        }
                     }
                 }
-                Ok(ToWindow {
-                    message: Some(to_window::Message::Exit(exit)),
-                }) => {
-                    panic!(
-                        "the window was ended ({}) waiting for {what}:\n{}",
-                        exit.message,
-                        self.grid.text()
-                    )
-                }
-                Ok(_) => {}
-                Err(RecvTimeoutError::Timeout) => {
-                    panic!(
-                        "no {what} after {WAIT:?}; the window holds:\n{}",
-                        self.grid.text()
-                    )
-                }
-                Err(RecvTimeoutError::Disconnected) => {
-                    panic!(
-                        "the connection ended waiting for {what}:\n{}",
-                        self.grid.text()
-                    )
-                }
+                self.seen.push(m);
+                Some(())
+            }
+            Ok(ToWindow { message: None }) => Some(()),
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => {
+                self.closed = true;
+                None
             }
         }
+    }
+
+    /// Apply what the world sends until `done` holds of the window.
+    fn until_window(&mut self, what: &str, done: impl Fn(&Window) -> bool) {
+        let deadline = Instant::now() + WAIT;
+        while !done(self) {
+            if let Some(to_window::Message::Exit(exit)) = self.seen.last() {
+                panic!(
+                    "the window was ended ({}) waiting for {what}:\n{}",
+                    exit.message,
+                    self.grid.text()
+                );
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if self.take(left, &mut |_| {}).is_none() {
+                let why = if self.closed {
+                    "the connection ended"
+                } else {
+                    "nothing more came"
+                };
+                panic!(
+                    "{why} waiting for {what}; the window holds:\n{}",
+                    self.grid.text()
+                );
+            }
+        }
+    }
+
+    /// Apply what the world sends until the grid satisfies `done`.
+    fn until(&mut self, what: &str, done: impl Fn(&Grid) -> bool) {
+        self.until_window(what, |w| done(&w.grid));
+    }
+
+    /// Wait for the connection to end; the Exit it was sent first.
+    fn until_closed(&mut self) -> at_language::Exit {
+        let deadline = Instant::now() + WAIT;
+        while !self.closed {
+            assert!(Instant::now() < deadline, "the connection stayed open");
+            self.take(Duration::from_millis(200), &mut |_| {});
+        }
+        self.seen
+            .iter()
+            .rev()
+            .find_map(|m| match m {
+                to_window::Message::Exit(e) => Some(e.clone()),
+                _ => None,
+            })
+            .expect("an Exit before the connection closed")
+    }
+}
+
+/// The window's colours, with a theme.
+fn colours(theme: Theme) -> Colours {
+    let default = Colour { kind: 0, value: 0 };
+    Colours {
+        fg: Some(default),
+        bg: Some(default),
+        cursor: Some(default),
+        palette: (0..256u32).map(|i| (i * 0x010101) & 0xffffff).collect(),
+        theme: theme as i32,
     }
 }
 
@@ -360,6 +675,11 @@ fn drawn(grid: &Grid) -> bool {
     grid.row(0).trim() != ""
 }
 
+/// A prompt is shown: a row ending in ">".
+fn prompted(grid: &Grid) -> bool {
+    (0..grid.rows).any(|r| grid.row(r).trim_end().ends_with('>'))
+}
+
 /// A column drawn as a vertical border on every pane row, and its index: "|"
 /// with at-defaults' pane-border-lines simple, "│" with tmux's single.
 fn border_column(grid: &Grid) -> Option<usize> {
@@ -367,16 +687,21 @@ fn border_column(grid: &Grid) -> Option<usize> {
         .find(|&c| (1..grid.rows - 1).all(|r| grid.cells[r][c] == "|" || grid.cells[r][c] == "│"))
 }
 
-#[test]
+/// The window shows a pane as tmux holds it.
+fn shows_pane(world: &World, window: &Window, pane: &str) -> bool {
+    let shown = window.grid.pane(world.pane_box(pane));
+    let mut held = world.capture(pane);
+    held.resize(shown.len(), String::new());
+    shown == held
+}
+
 fn window_types_resizes_and_splits() {
-    let world = World::start("window");
+    let world = World::start("window", "");
     let mut window = Window::attach(&world, 80, 24);
     window.until("the window drawn", drawn);
 
     // Typed keys reach the shell, and its output comes back as cells.
-    window.until("a prompt", |g| {
-        (0..g.rows).any(|r| g.row(r).trim_end().ends_with('>'))
-    });
+    window.until("a prompt", prompted);
     window.text_key("echo hello");
     window.named_key(NamedKey::KeyEnter);
     window.until("hello on a line of its own", |g| has_line(g, "hello"));
@@ -387,12 +712,7 @@ fn window_types_resizes_and_splits() {
     window.until("hello after the resize", |g| has_line(g, "hello"));
 
     // A split draws the border between two panes, each with its own text.
-    let out = world.tmux(&["split-window", "-h", "-t", "primary"]);
-    assert!(
-        out.status.success(),
-        "split-window: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    world.run(&["split-window", "-h", "-t", "primary"]);
     window.until("a border between two panes", |g| border_column(g).is_some());
     window.until("both panes drawn", |g| {
         let Some(x) = border_column(g) else {
@@ -403,5 +723,668 @@ fn window_types_resizes_and_splits() {
         left && right
     });
 
-    window.send(from_window::Message::Detach(at_language::Detach {}));
+    window.send(from_window::Message::Detach(Detach {}));
+}
+
+/// The pictures the window was sent, by ID: (width, height, cols, rows, first pixel).
+fn stored(window: &Window) -> Vec<(u32, u32, u32, u32, u32, Vec<u8>)> {
+    window
+        .seen
+        .iter()
+        .filter_map(|m| match m {
+            to_window::Message::ImageStore(is) => Some((
+                is.id,
+                is.width,
+                is.height,
+                is.cols,
+                is.rows,
+                is.pixels.iter().take(4).copied().collect(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+fn pictures_from_panes() {
+    let world = World::start("pictures", "set -g status off");
+    let mut window = Window::attach(&world, 80, 24);
+    window.until("the window drawn", drawn);
+    let pane = world.pane_program("images");
+    world.wait_capture(&pane, "pictures-done");
+    let (top, left, _, _) = world.pane_box(&pane);
+
+    // A sixel image (20x24 green pixels), a kitty image placed by ID (20x20
+    // red) and a kitty virtual placement shown by placeholders: each arrives
+    // once as a picture by ID, then placed over the cells it covers.
+    window.until_window("three pictures stored", |w| stored(w).len() >= 3);
+    let pics = stored(&window);
+    assert_eq!(pics.len(), 3, "each picture once: {pics:?}");
+    let sixel = pics
+        .iter()
+        .find(|p| p.1 == 20 && p.2 == 24)
+        .expect("the sixel");
+    assert_eq!(sixel.5, vec![0, 255, 0, 255], "the sixel's pixels, as RGBA");
+    assert_eq!((sixel.3, sixel.4), (3, 2), "the sixel's cells at 9x18");
+    let reds: Vec<_> = pics.iter().filter(|p| p.1 == 20 && p.2 == 20).collect();
+    assert_eq!(reds.len(), 2, "the placed and the virtual kitty pictures");
+    for red in &reds {
+        assert_eq!(red.5, vec![220, 30, 30, 255]);
+    }
+
+    let at = |row: usize, id: u32| {
+        move |g: &Grid| {
+            g.pictures()
+                .iter()
+                .any(|&(r, c, i)| r == top + row && c == left && i == id)
+        }
+    };
+    window.until("the sixel placed at its row", at(1, sixel.0));
+    let (a, b) = (reds[0].0, reds[1].0);
+    window.until("the kitty pictures placed at their rows", |g| {
+        (at(5, a)(g) && at(9, b)(g)) || (at(5, b)(g) && at(9, a)(g))
+    });
+
+    // The pictures go with their pane: each one the window holds is dropped.
+    let ids: Vec<u32> = pics.iter().map(|p| p.0).collect();
+    world.run(&["kill-pane", "-t", &pane]);
+    window.until_window("every picture dropped", |w| {
+        ids.iter().all(|id| {
+            w.seen
+                .iter()
+                .any(|m| matches!(m, to_window::Message::ImageDrop(d) if d.id == *id))
+        })
+    });
+}
+
+fn mouse_paste_focus_and_theme() {
+    let world = World::start(
+        "input",
+        "set -g mouse on\nset -g focus-events on\nset -g status off",
+    );
+    let mut window = Window::attach(&world, 120, 30);
+    window.until("the window drawn", drawn);
+
+    // A click selects the pane under it.
+    world.run(&["split-window", "-h", "-t", "primary"]);
+    window.until("a border between two panes", |g| border_column(g).is_some());
+    assert_ne!(world.format("primary", "#{pane_left}"), "0");
+    window.click(3, 5);
+    let deadline = Instant::now() + WAIT;
+    while world.format("primary", "#{pane_left}") != "0" {
+        assert!(Instant::now() < deadline, "the click selected no pane");
+        window.take(Duration::from_millis(50), &mut |_| {});
+    }
+
+    // A program that asked for bracketed paste, focus reports and theme
+    // updates gets each, as a terminal would send it.
+    let pane = world.pane_program("input");
+    world.wait_capture(&pane, "input-ready");
+    let input = |w: &Window, text: &str| w.grid.text().replace('\n', "").contains(text);
+
+    window.send(from_window::Message::Paste(Paste {
+        text: b"pasted words".to_vec(),
+    }));
+    window.until_window("one paste in the pane", |w| {
+        input(w, "\\e[200~pasted words\\e[201~")
+    });
+
+    window.send(from_window::Message::Focus(Focus { focused: false }));
+    window.until_window("focus out in the pane", |w| input(w, "\\e[O"));
+    assert!(!world
+        .run(&["list-clients", "-F", "#{client_flags}"])
+        .contains("focused"));
+    window.send(from_window::Message::Focus(Focus { focused: true }));
+    window.until_window("focus in in the pane", |w| input(w, "\\e[O\\e[I"));
+    assert!(world
+        .run(&["list-clients", "-F", "#{client_flags}"])
+        .contains("focused"));
+
+    window.send(from_window::Message::Colours(colours(Theme::Light)));
+    window.until_window("the light theme in the pane", |w| input(w, "\\e[?997;2n"));
+}
+
+fn spare_space_background_effects() {
+    let world = World::start("spare", "set -g status off");
+    let mut window = Window::attach(&world, 80, 24);
+    window.until("the window drawn", drawn);
+
+    // The effects the window draws come back as the background its tmux
+    // window was dealt, which the window's option keeps.
+    let names = ["aurora", "drift"];
+    window.send(from_window::Message::Effects(Effects {
+        names: names.iter().map(|n| n.to_string()).collect(),
+    }));
+    let dealt = |w: &Window| {
+        w.seen.iter().rev().find_map(|m| match m {
+            to_window::Message::Background(b) if !b.effect.is_empty() => Some(b.effect.clone()),
+            _ => None,
+        })
+    };
+    window.until_window("a background", |w| dealt(w).is_some());
+    let effect = dealt(&window).unwrap();
+    assert!(names.contains(&effect.as_str()), "dealt {effect:?}");
+    assert_eq!(
+        world.run(&["show-options", "-wqv", "-t", "primary", "@ambience-effect"]),
+        effect
+    );
+
+    // A pane program's spare-space request reaches the window as the screen
+    // row it comes to.
+    let pane = world.pane_program("spare");
+    world.wait_capture(&pane, "spare-done");
+    let (top, _, _, _) = world.pane_box(&pane);
+    let want = Some((top + 2) as u32);
+    window.until_window("the spare-space row", |w| {
+        w.seen
+            .iter()
+            .any(|m| matches!(m, to_window::Message::SpareSpace(s) if s.row == want))
+    });
+}
+
+fn exit_on_detach_and_session_end() {
+    let world = World::start("exit", "");
+
+    // Detached by a command: Exit (Detached), and the connection closes.
+    let mut window = Window::attach(&world, 80, 24);
+    window.until("the window drawn", drawn);
+    world.run(&["detach-client", "-s", "primary"]);
+    let exit = window.until_closed();
+    assert_eq!(exit.reason(), ExitReason::ExitDetached);
+
+    // The window detaching itself is answered the same way, and its
+    // session stays.
+    let mut window = Window::attach(&world, 80, 24);
+    window.until("the window drawn", drawn);
+    window.send(from_window::Message::Detach(Detach {}));
+    let exit = window.until_closed();
+    assert_eq!(exit.reason(), ExitReason::ExitDetached);
+    world.run(&["has-session", "-t", "primary"]);
+
+    // The session ending ends the window's attachment.
+    let mut window = Window::attach(&world, 80, 24);
+    window.until("the window drawn", drawn);
+    let _ = world.tmux(&["kill-session", "-t", "primary"]);
+    let exit = window.until_closed();
+    assert_eq!(exit.reason(), ExitReason::ExitSessionEnded);
+}
+
+/// The most memory the process has held, in bytes.
+fn peak_memory(pid: u32) -> u64 {
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        #[derive(Default)]
+        struct Counters {
+            cb: u32,
+            page_faults: u32,
+            peak_working_set: usize,
+            working_set: usize,
+            quota_peak_paged: usize,
+            quota_paged: usize,
+            quota_peak_nonpaged: usize,
+            quota_nonpaged: usize,
+            pagefile: usize,
+            peak_pagefile: usize,
+        }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn OpenProcess(access: u32, inherit: i32, pid: u32) -> isize;
+            fn K32GetProcessMemoryInfo(h: isize, c: *mut Counters, cb: u32) -> i32;
+            fn CloseHandle(h: isize) -> i32;
+        }
+        let mut c = Counters {
+            cb: std::mem::size_of::<Counters>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: the handle is checked and closed; c is the size it says.
+        unsafe {
+            let h = OpenProcess(0x1000, 0, pid);
+            assert_ne!(h, 0, "open the server's process");
+            assert_ne!(K32GetProcessMemoryInfo(h, &mut c, c.cb), 0);
+            CloseHandle(h);
+        }
+        c.peak_pagefile as u64
+    }
+    #[cfg(not(windows))]
+    {
+        let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
+        let line = status
+            .lines()
+            .find(|l| l.starts_with("VmHWM:"))
+            .expect("VmHWM");
+        let kb: u64 = line.split_whitespace().nth(1).unwrap().parse().unwrap();
+        kb * 1024
+    }
+}
+
+fn flood_is_bounded_and_converges() {
+    let world = World::start("flood", "set -g status off\nset -g history-limit 1000");
+    let mut window = Window::attach(&world, 80, 24);
+    window.until("the window drawn", drawn);
+    window.until("a prompt", prompted);
+    let pid = world.pid().expect("the server's pid");
+    let before = peak_memory(pid);
+
+    // A window that takes nothing while a pane writes as fast as it can for
+    // a second: tmux stops drawing for it rather than keeping what it can't
+    // send.
+    window.paused.store(true, Ordering::SeqCst);
+    let pane = world.pane_program("flood");
+    world.wait_capture(&pane, "FLOOD-END");
+    let after = peak_memory(pid);
+    let grown = after.saturating_sub(before);
+    assert!(
+        grown < 64 << 20,
+        "the server grew {} MB for a window that took nothing",
+        grown >> 20
+    );
+
+    // Once it takes again, it shows the pane as tmux holds it.
+    window.paused.store(false, Ordering::SeqCst);
+    let deadline = Instant::now() + WAIT;
+    while !shows_pane(&world, &window, &pane) {
+        assert!(
+            Instant::now() < deadline,
+            "the window never showed the pane as it is:\n{}\n---\n{}",
+            window.grid.text(),
+            world.capture(&pane).join("\n")
+        );
+        window.take(Duration::from_millis(100), &mut |_| {});
+    }
+}
+
+fn wrap_inside_margins() {
+    let world = World::start("wrap", "set -g status off");
+    let mut window = Window::attach(&world, 80, 24);
+    window.until("the window drawn", drawn);
+    window.until("a prompt", prompted);
+    window.text_key("echo hello");
+    window.named_key(NamedKey::KeyEnter);
+    window.until("hello", |g| has_line(g, "hello"));
+    let left = world.format("primary", "#{pane_id}");
+
+    // Long lines wrapping and scrolling in the right-hand pane move only that
+    // pane's columns: the left pane is as it was, and each shows as tmux
+    // holds it.
+    let me = std::env::current_exe().unwrap().display().to_string();
+    let right = world.run(&[
+        "split-window",
+        "-h",
+        "-P",
+        "-F",
+        "#{pane_id}",
+        "-t",
+        &left,
+        "-e",
+        "ATT55_PANE=wrap",
+        &me,
+    ]);
+    world.wait_capture(&right, "WRAP-END");
+    let deadline = Instant::now() + WAIT;
+    while !(shows_pane(&world, &window, &right) && shows_pane(&world, &window, &left)) {
+        assert!(
+            Instant::now() < deadline,
+            "the window never showed both panes as they are:\n{}\n--- left\n{}\n--- right\n{}",
+            window.grid.text(),
+            world.capture(&left).join("\n"),
+            world.capture(&right).join("\n")
+        );
+        window.take(Duration::from_millis(100), &mut |_| {});
+    }
+    let (top, l, w, h) = world.pane_box(&left);
+    assert!(window
+        .grid
+        .pane((top, l, w, h))
+        .iter()
+        .any(|r| r == "hello"));
+}
+
+/// The FromSessions messages in a record-output file's M frames.
+fn recorded(path: &std::path::Path) -> Vec<FromSessions> {
+    let data = std::fs::read(path).unwrap_or_default();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(nl) = data[at..].iter().position(|&b| b == b'\n') {
+        let header = String::from_utf8_lossy(&data[at..at + nl]).to_string();
+        at += nl + 1;
+        let fields: Vec<&str> = header.split(' ').collect();
+        let len: usize = fields.last().unwrap().parse().unwrap();
+        match fields[0] {
+            "M" => {
+                out.push(FromSessions::decode(&data[at..at + len]).expect("a FromSessions"));
+                at += len + 1;
+            }
+            "W" => at += len + 1,
+            _ => {}
+        }
+    }
+    out
+}
+
+fn record_output_keeps_batches() {
+    let world = World::start("record", "set -g record-output on");
+    let mut window = Window::attach(&world, 80, 24);
+    window.until("the window drawn", drawn);
+    window.until("a prompt", prompted);
+    window.text_key("echo recorded");
+    window.named_key(NamedKey::KeyEnter);
+    window.until("the output", |g| has_line(g, "recorded"));
+
+    // What the window was sent is in the recording, and played back it
+    // draws what the window shows.
+    let dir = PathBuf::from(world.path("output"));
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let file = std::fs::read_dir(&dir)
+            .ok()
+            .and_then(|mut d| d.find_map(|e| e.ok()))
+            .map(|e| e.path());
+        let mut grid = Grid::new(80, 24);
+        if let Some(file) = &file {
+            for m in recorded(file) {
+                if let Some(from_sessions::Message::Window(ToWindow {
+                    message: Some(to_window::Message::Draw(draw)),
+                })) = m.message
+                {
+                    for op in draw.ops.into_iter().filter_map(|op| op.op) {
+                        grid.apply(op);
+                    }
+                }
+            }
+        }
+        if has_line(&grid, "recorded") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the recording ({file:?}) plays back as:\n{}",
+            grid.text()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn carried_across_upgrade_server() {
+    let world = World::start("carry", "set -g status off");
+    let mut window = Window::attach(&world, 80, 24);
+    window.until("the window drawn", drawn);
+    window.until("a prompt", prompted);
+    window.text_key("echo before");
+    window.named_key(NamedKey::KeyEnter);
+    window.until("before", |g| has_line(g, "before"));
+    window.until("the prompt after it", |g| {
+        let last = (0..g.rows).rev().find(|&r| g.row(r).trim() != "").unwrap();
+        g.row(last).trim_end().ends_with('>')
+    });
+    // A pane showing pictures, which the window holds by ID.
+    let pictures = world.pane_program("images");
+    world.wait_capture(&pictures, "pictures-done");
+    window.until_window("three pictures stored", |w| stored(w).len() >= 3);
+    window.until("the pictures placed", |g| g.pictures().len() >= 10);
+    // Let the window settle: nothing more for a moment.
+    while window
+        .take(Duration::from_millis(500), &mut |_| {})
+        .is_some()
+    {}
+    let shown = window.grid.text();
+    let stores = stored(&window).len();
+
+    // The server moves onto the build; the window's connection is carried,
+    // and every batch it is sent leaves what it shows as it was.
+    let old = world.pid().unwrap();
+    world.run(&["upgrade-server", env!("CARGO_BIN_EXE_tmux")]);
+    let deadline = Instant::now() + WAIT;
+    let mut check = |g: &Grid| {
+        assert_eq!(g.text(), shown, "the window changed across the move");
+    };
+    loop {
+        if let Some(new) = world.pid() {
+            if new != old {
+                break;
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the server never moved: {}",
+            world.format("primary", "#{server_upgrade}")
+        );
+        window.take(Duration::from_millis(100), &mut check);
+        assert!(!window.closed, "the window's connection ended");
+    }
+    while window
+        .take(Duration::from_millis(1000), &mut check)
+        .is_some()
+    {}
+    assert!(!window.closed, "the window's connection ended");
+    assert!(
+        !window
+            .seen
+            .iter()
+            .any(|m| matches!(m, to_window::Message::Exit(_))),
+        "the window was ended"
+    );
+    assert_eq!(stored(&window).len(), stores, "a picture was sent again");
+
+    // It keeps working: keys reach the pane, and a new window attaches.
+    world.run(&["last-window", "-t", "primary"]);
+    window.until("the shell's window again", |g| has_line(g, "before"));
+    window.text_key("echo after");
+    window.named_key(NamedKey::KeyEnter);
+    window.until("after", |g| has_line(g, "after"));
+    let mut second = Window::attach(&world, 80, 24);
+    second.until("a second window drawn", |g| has_line(g, "after"));
+}
+
+/// This world's socket as a build before named it: tmux-<user>-<label> on
+/// Windows, <tmp>/tmux-<uid>/<label> elsewhere.
+fn old_endpoint(label: &str) -> String {
+    #[cfg(windows)]
+    {
+        let user = std::env::var("USERNAME").unwrap_or_else(|_| "user".into());
+        format!("tmux-{user}-{label}")
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let tmp = std::env::temp_dir();
+        let probe = tmp.join(format!("{label}.uid"));
+        std::fs::write(&probe, "").unwrap();
+        let uid = std::fs::metadata(&probe).unwrap().uid();
+        let _ = std::fs::remove_file(&probe);
+        let dir = tmp.join(format!("tmux-{uid}-att55"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        dir.join(label).display().to_string()
+    }
+}
+
+fn serves_under_its_own_name_after_a_move() {
+    let mut world = World::start_at("endpoint", "set -g status off", Some(&old_endpoint));
+    let label = world.name.clone();
+    let Endpoint::Path(old) = world.endpoint.clone() else {
+        unreachable!()
+    };
+    assert!(
+        transport::dial(&label).is_err(),
+        "the world is under the old name only"
+    );
+    let pid = world.pid().unwrap();
+
+    // Moved onto this build, it serves under the build's own name, where a
+    // window dials it, and the carried name is closed.
+    world.run(&["upgrade-server", env!("CARGO_BIN_EXE_tmux")]);
+    world.endpoint = Endpoint::Label(label.clone());
+    let deadline = Instant::now() + WAIT;
+    while world.pid().is_none_or(|p| p == pid) {
+        assert!(Instant::now() < deadline, "the server never moved");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let mut window = Window::dial(&label, 80, 24);
+    window.until("the window drawn", drawn);
+    window.until("a prompt", prompted);
+    assert_ne!(world.format("primary", "#{socket_path}"), old);
+    let gone = Command::new(env!("CARGO_BIN_EXE_tmux"))
+        .args(["-S", &old, "has-session"])
+        .env_remove("TMUX")
+        .output()
+        .unwrap();
+    assert!(!gone.status.success(), "the old name still answers");
+}
+
+/// The test binary as a program in a pane (ATT55_PANE), on Windows and Linux.
+mod pane {
+    use std::io::{Read, Write};
+    use std::time::{Duration, Instant};
+
+    const E: &str = "\x1b";
+    const ST: &str = "\x1b\\";
+
+    fn out(s: &str) {
+        let mut o = std::io::stdout().lock();
+        o.write_all(s.as_bytes()).unwrap();
+        o.flush().unwrap();
+    }
+
+    fn idle() -> ! {
+        loop {
+            std::thread::sleep(Duration::from_secs(3600));
+        }
+    }
+
+    fn base64(data: &[u8]) -> String {
+        const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut s = String::new();
+        for chunk in data.chunks(3) {
+            let b = [
+                chunk[0],
+                *chunk.get(1).unwrap_or(&0),
+                *chunk.get(2).unwrap_or(&0),
+            ];
+            let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
+            for i in 0..4 {
+                if i <= chunk.len() {
+                    s.push(A[(n >> (18 - 6 * i) & 63) as usize] as char);
+                } else {
+                    s.push('=');
+                }
+            }
+        }
+        s
+    }
+
+    /// The console as a terminal program has it: raw input with VT
+    /// sequences, VT output.
+    #[cfg(windows)]
+    fn raw() {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetStdHandle(n: u32) -> isize;
+            fn GetConsoleMode(h: isize, m: *mut u32) -> i32;
+            fn SetConsoleMode(h: isize, m: u32) -> i32;
+        }
+        // SAFETY: the standard handles, their modes read before they are set.
+        unsafe {
+            let mut m = 0;
+            let input = GetStdHandle(-10i32 as u32);
+            GetConsoleMode(input, &mut m);
+            SetConsoleMode(input, (m & !0x7) | 0x200);
+            let output = GetStdHandle(-11i32 as u32);
+            GetConsoleMode(output, &mut m);
+            SetConsoleMode(output, m | 0x4 | 0x8);
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn raw() {
+        let _ = std::process::Command::new("stty")
+            .args(["raw", "-echo"])
+            .stdin(std::process::Stdio::inherit())
+            .status();
+    }
+
+    /// A 20x20 red square as RGBA, base64.
+    fn red() -> String {
+        base64(&[220, 30, 30, 255].repeat(20 * 20))
+    }
+
+    pub fn run(mode: &str) {
+        raw();
+        out(&format!("{E}[2J{E}[H"));
+        match mode {
+            "images" => {
+                // A sixel at row 2: 20x24 pixels of register 1, green.
+                out(&format!(
+                    "{E}[2;1H{E}Pq#1;2;0;100;0#1!20~-!20~-!20~-!20~{ST}"
+                ));
+                // A kitty image placed by ID at row 6, staying put.
+                out(&format!(
+                    "{E}[6;1H{E}_Ga=T,f=32,s=20,v=20,i=9,c=2,r=1,C=1,q=2;{}{ST}",
+                    red()
+                ));
+                // A virtual placement, shown by placeholders at row 10.
+                out(&format!(
+                    "{E}_Ga=T,U=1,f=32,s=20,v=20,i=7,c=2,r=1,q=2;{}{ST}",
+                    red()
+                ));
+                let marks = ['\u{305}', '\u{30d}'];
+                let mut holders = String::new();
+                for col in marks {
+                    holders.push('\u{10EEEE}');
+                    holders.push(marks[0]);
+                    holders.push(col);
+                }
+                out(&format!("{E}[10;1H{E}[38;2;0;0;7m{holders}{E}[0m"));
+                out(&format!("{E}[13;1Hpictures-done"));
+            }
+            "input" => {
+                out(&format!("{E}[?2004h{E}[?1004h{E}[?2031hinput-ready\r\n"));
+                let mut got = String::new();
+                let mut buf = [0u8; 256];
+                let mut stdin = std::io::stdin();
+                loop {
+                    let n = stdin.read(&mut buf).unwrap_or(0);
+                    if n == 0 {
+                        idle();
+                    }
+                    for &b in &buf[..n] {
+                        match b {
+                            0x1b => got.push_str("\\e"),
+                            b if b < 0x20 => got.push_str(&format!("^{}", (b + 64) as char)),
+                            b => got.push(b as char),
+                        }
+                    }
+                    out(&format!("{E}[3;1H{E}[J{got}"));
+                }
+            }
+            "spare" => {
+                let mut msg = vec![5u8];
+                msg.extend_from_slice(&2u32.to_le_bytes());
+                out(&format!("{E}_at;{}{ST}spare-done", base64(&msg)));
+            }
+            "flood" => {
+                let start = Instant::now();
+                let mut n = 0u64;
+                while start.elapsed() < Duration::from_secs(1) {
+                    let mut chunk = String::new();
+                    for _ in 0..200 {
+                        n += 1;
+                        chunk.push_str(&format!("flood line {n} {}\r\n", "y".repeat(40)));
+                    }
+                    out(&chunk);
+                }
+                out(&format!("FLOOD-END {n}\r\n"));
+            }
+            "wrap" => {
+                for line in 0..30 {
+                    let text: String = (0..100)
+                        .map(|i| char::from(b'a' + ((line + i) % 26) as u8))
+                        .collect();
+                    out(&format!("{line:02}{text}\r\n"));
+                }
+                out("WRAP-END\r\n");
+            }
+            _ => out(&format!("unknown mode {mode}")),
+        }
+        idle();
+    }
 }
