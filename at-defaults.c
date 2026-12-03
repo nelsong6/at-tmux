@@ -190,10 +190,10 @@ static const struct {
 	{ "command-alias-tags[117]",
 	  "toggle-agent-sounds=sound sounds mute unmute audio quiet notification claude codex agent bell beep looper" },
 	/*
-	 * command-alias[112], system-session, is composed from what each app
-	 * declares in programs.d (at-programs.c, AHT-231) over home-sync's
-	 * programs.conf (AHT-193), both read as the server starts
-	 * (at_defaults_late).
+	 * command-alias[112], system-session, is composed from the program
+	 * table the world's build compiled in from each app's ordos.toml
+	 * (at-programs.c, AHT-231) over home-sync's programs.conf (AHT-193),
+	 * read as the server starts (at_defaults_late).
 	 */
 	/*
 	 * The conversation's side panel is at-claude's own split (AGT-49):
@@ -339,9 +339,10 @@ static const char *const at_commands[] = {
  * and queued before that record it left an upgraded server with no defaults
  * to compare against.
  *
- * Each app now declares its own programs, in programs.d, and whenever a
- * programs.conf has been sourced, there or not, the alias and the starts are
- * composed from those declarations over what programs.conf set
+ * Each app now declares its own programs, in its ordos.toml, compiled into the
+ * world's program table, and whenever a programs.conf has been sourced, there
+ * or not, the alias and the starts are composed from that table over what
+ * programs.conf set
  * (at-programs.c, AHT-231). Once the starts have run, @at-programs-started
  * says so, and a keep program found not running at a later composition is
  * started then.
@@ -405,9 +406,9 @@ at_defaults_init(void)
  * Queue what comes after the defaults are recorded: programs.conf, or the file
  * ORDOS_PROGRAMS_CONF names instead. The tests name one of their own, so a test
  * server never reads the PC's (TMUX-254: on upstairspc's runner, with no S: in
- * session 0, its @session-set-ready-file held every test server). programs.d
- * is read once it has been sourced (cmd-source-file.c), and ORDOS_PROGRAMS_D
- * names another folder for it the same way.
+ * session 0, its @session-set-ready-file held every test server). The
+ * program table is composed over it once it has been sourced
+ * (cmd-source-file.c).
  */
 void
 at_defaults_late(void)

@@ -58,9 +58,8 @@ export ORDOS_FLIGHT_DIR ORDOS_LOG
 # unsets this and writes its own under a LOCALAPPDATA of its own.
 ORDOS_PROGRAMS_CONF=$(cygpath -m "$records/programs.conf")
 export ORDOS_PROGRAMS_CONF
-# The same for programs.d beside it, at-update's (at-programs.c, AHT-231).
-ORDOS_PROGRAMS_D=$(cygpath -m "$records/programs.d")
-export ORDOS_PROGRAMS_D
+# No program table but the one a test names (at-programs.c, AHT-231).
+unset ORDOS_PROGRAMS_TABLE
 
 timeout --foreground --kill-after=5 "${TEST_TIMEOUT:-300}" bash "$dir/$1"
 status=$?

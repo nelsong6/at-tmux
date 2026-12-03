@@ -88,8 +88,8 @@ cmd_source_file_complete(struct client *c, struct cmd_source_file_data *cdata)
 	u_int			 i;
 
 	/*
-	 * A programs.conf read, or looked for: what the apps declare in
-	 * programs.d is composed over what it set (at-programs.c, AHT-231).
+	 * A programs.conf read, or looked for: the program table the world
+	 * compiled in is composed over what it set (at-programs.c, AHT-231).
 	 */
 	if (cdata->programs) {
 		new_item = cmdq_get_callback(at_programs_compose, NULL);

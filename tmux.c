@@ -800,9 +800,33 @@ tmux_main(int argc, char **argv)
 }
 
 #ifndef TMUX_NO_MAIN
+/*
+ * The world compiles its program table in (at_tmux_set_programs); tmux built
+ * on its own, for this repo's tests, takes one from the file
+ * ORDOS_PROGRAMS_TABLE names, as src/main.rs does.
+ */
+static void
+main_programs_table(void)
+{
+	const char	*file = getenv("ORDOS_PROGRAMS_TABLE");
+	FILE		*f;
+	char		*buf;
+	size_t		 size;
+
+	if (file == NULL || *file == '\0' || (f = fopen(file, "rb")) == NULL)
+		return;
+	buf = xmalloc(1024 * 1024 + 1);
+	size = fread(buf, 1, 1024 * 1024, f);
+	fclose(f);
+	buf[size] = '\0';
+	at_tmux_set_programs(buf);
+	free(buf);
+}
+
 int
 main(int argc, char **argv)
 {
+	main_programs_table();
 	return (tmux_main(argc, argv));
 }
 #endif

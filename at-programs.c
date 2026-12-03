@@ -3,27 +3,31 @@
  *
  * home-sync declared them all and composed programs.conf from them: the
  * system-session alias and @at-programs-start (AHT-193). Each app now declares
- * its own in its manifest, and at-update writes them, one file an app, into
- * programs.d beside programs.conf: a line of JSON for each program, every field
- * present,
+ * its own in its ordos.toml ([[role.start]], ordos.md 1.3), and the world's
+ * build compiles them into its one file as the program table, which the world
+ * hands this library before it runs (at_tmux_set_programs): a line of JSON for
+ * each program, every field present, the entry the world's own file and the
+ * arguments led by the role,
  *
- *	{"name":"alerts","entry":"C:\\...\\alerts.exe","args":["view"],
- *	 "place":"system-window","whole":true,"keep":false,"order":3,
+ *	{"name":"alerts","entry":"C:\\...\\ordos.exe","args":["feed","alerts",
+ *	 "view"],"place":"system-window","whole":true,"keep":false,"order":2,
  *	 "serves":[],"restart":[]}
  *
- * and this composes from every app's file what home-sync composed
- * (at-home-tools programs_windows.go, programsConf): system-session from the
- * whole system-window programs, by order then name, the first as new-session,
- * each window marked @<name>-window and relaunched on Enter; and
- * @at-programs-start, a run-shell -b for each at-background program.
+ * and this composes from the table what home-sync composed (at-home-tools
+ * programs_windows.go, programsConf): system-session from the whole
+ * system-window programs, by order then name, the first as new-session, each
+ * window marked @<name>-window and relaunched on Enter; and
+ * @at-programs-start, a run-shell -b for each at-background program. The table
+ * is the build's: no file of declarations is read, and a change to it is a new
+ * build, which the world's move brings.
  *
  * While home-sync still writes programs.conf both are read, and a program
- * declared in programs.d replaces programs.conf's of the same name. A window
+ * in the table replaces programs.conf's of the same name. A window
  * of programs.conf's keeps its place there as its order. programs.conf's
  * starts carry no names, so one is the same program when it runs the same file
  * with the same first argument, which is how home-sync tells a running copy.
  * @session-set-ready-file is programs.conf's alone. With nothing declared in
- * programs.d, what programs.conf set is left as it is.
+ * the table, what programs.conf set is left as it is.
  *
  * It runs whenever a programs.conf has been sourced, there or not: as the
  * server starts, on each home-sync run, and when at-update asks with
@@ -47,13 +51,10 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <tlhelp32.h>
-#else
-#include <dirent.h>
 #endif
 
 #define AT_PROGRAMS_ALIAS 112
 #define AT_PROGRAMS_SOCKET "{socket}"
-#define AT_PROGRAMS_FILE_MAX (1024 * 1024)
 
 /* What home-sync writes around system-session's windows. */
 #define AT_ALIAS_HEAD \
@@ -410,7 +411,7 @@ static const char *const at_fields[] = {
 	"restart"
 };
 
-/* One line of a programs.d file as a program, or NULL and why not. */
+/* One line of the program table as a program, or NULL and why not. */
 static struct at_program *
 at_program_parse(const char *line, char **why)
 {
@@ -550,146 +551,56 @@ fail:
 	return (NULL);
 }
 
-/* The folder at-update writes, or the one ORDOS_PROGRAMS_D names instead. */
-static char *
-at_programs_dir(void)
+/*
+ * The program table the world's build compiled in, set by the program this
+ * library is built into before it runs (ordos's main; this repo's own tmux for
+ * its tests), or NULL: a world that starts nothing of its own.
+ */
+static char	*at_programs_table;
+
+void
+at_tmux_set_programs(const char *table)
 {
-	const char	*dir = getenv("ORDOS_PROGRAMS_D"), *base;
-	char		*path;
-
-	if (dir != NULL && *dir != '\0')
-		return (xstrdup(dir));
-#ifdef _WIN32
-	if ((base = getenv("LOCALAPPDATA")) == NULL || *base == '\0')
-		return (NULL);
-	xasprintf(&path, "%s/at-home/programs.d", base);
-#else
-	if ((base = getenv("HOME")) == NULL || *base == '\0')
-		return (NULL);
-	xasprintf(&path, "%s/.local/share/at-home/programs.d", base);
-#endif
-	return (path);
-}
-
-static int
-at_names_cmp(const void *a, const void *b)
-{
-	return (strcmp(*(char *const *)a, *(char *const *)b));
-}
-
-/* The .conf files in dir, by name. */
-static char **
-at_programs_files(const char *dir, u_int *n)
-{
-	char		**files = NULL;
-	const char	 *name;
-	size_t		  len;
-#ifdef _WIN32
-	WIN32_FIND_DATAA  data;
-	HANDLE		  search;
-	char		 *pattern;
-
-	*n = 0;
-	xasprintf(&pattern, "%s/*.conf", dir);
-	search = FindFirstFileA(pattern, &data);
-	free(pattern);
-	if (search == INVALID_HANDLE_VALUE)
-		return (NULL);
-	do {
-		name = data.cFileName;
-		if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-			continue;
-#else
-	DIR		 *d;
-	struct dirent	 *entry;
-
-	*n = 0;
-	if ((d = opendir(dir)) == NULL)
-		return (NULL);
-	while ((entry = readdir(d)) != NULL) {
-		name = entry->d_name;
-#endif
-		len = strlen(name);
-		if (len <= 5 || strcmp(name + len - 5, ".conf") != 0)
-			continue;
-		files = xreallocarray(files, *n + 1, sizeof *files);
-		files[(*n)++] = xstrdup(name);
-#ifdef _WIN32
-	} while (FindNextFileA(search, &data));
-	FindClose(search);
-#else
-	}
-	closedir(d);
-#endif
-	if (*n > 1)
-		qsort(files, *n, sizeof *files, at_names_cmp);
-	return (files);
+	free(at_programs_table);
+	at_programs_table = (table == NULL ? NULL : xstrdup(table));
 }
 
 /*
- * Every program declared in programs.d. A line that can't be taken is passed
- * over and said in the server's messages: one app's mistake costs only its
- * own program.
+ * Every program in the table. A line that can't be taken is passed over and
+ * said in the server's messages: one declaration's mistake costs only its own
+ * program. (The world's build checks the table, so none is expected.)
  */
 static void
 at_programs_read(struct at_programs *ps)
 {
 	struct at_program	 *p;
-	char			 *dir, **files, *path, *buf, *line, *next;
-	char			 *why;
-	u_int			  nfiles, i, number;
-	size_t			  size;
-	FILE			 *f;
+	char			 *buf, *line, *next, *why;
+	u_int			  number = 0;
 
-	if ((dir = at_programs_dir()) == NULL)
+	if (at_programs_table == NULL)
 		return;
-	files = at_programs_files(dir, &nfiles);
-	for (i = 0; i < nfiles; i++) {
-		xasprintf(&path, "%s/%s", dir, files[i]);
-		f = fopen(path, "rb");
-		free(path);
-		if (f == NULL) {
-			server_add_message("programs.d: %s can't be read",
-			    files[i]);
+	buf = xstrdup(at_programs_table);
+	for (line = buf; line != NULL; line = next) {
+		if ((next = strchr(line, '\n')) != NULL)
+			*next++ = '\0';
+		number++;
+		if (line[strspn(line, " \t\r")] == '\0')
+			continue;
+		if ((p = at_program_parse(line, &why)) == NULL) {
+			server_add_message("programs: line %u skipped: %s",
+			    number, why);
+			free(why);
 			continue;
 		}
-		buf = xmalloc(AT_PROGRAMS_FILE_MAX + 1);
-		size = fread(buf, 1, AT_PROGRAMS_FILE_MAX, f);
-		fclose(f);
-		buf[size] = '\0';
-		if (strlen(buf) != size) {
-			server_add_message("programs.d: %s isn't text",
-			    files[i]);
-			free(buf);
+		if (at_programs_find(ps, p->name) != NULL) {
+			server_add_message("programs: line %u skipped: %s is "
+			    "already declared", number, p->name);
+			at_program_free(p);
 			continue;
 		}
-
-		number = 0;
-		for (line = buf; line != NULL; line = next) {
-			if ((next = strchr(line, '\n')) != NULL)
-				*next++ = '\0';
-			number++;
-			if (line[strspn(line, " \t\r")] == '\0')
-				continue;
-			if ((p = at_program_parse(line, &why)) == NULL) {
-				server_add_message("programs.d: %s line %u "
-				    "skipped: %s", files[i], number, why);
-				free(why);
-				continue;
-			}
-			if (at_programs_find(ps, p->name) != NULL) {
-				server_add_message("programs.d: %s line %u "
-				    "skipped: %s is already declared",
-				    files[i], number, p->name);
-				at_program_free(p);
-				continue;
-			}
-			at_programs_add(ps, p);
-		}
-		free(buf);
+		at_programs_add(ps, p);
 	}
-	at_strings_free(files, nfiles);
-	free(dir);
+	free(buf);
 }
 
 /*
@@ -833,13 +744,13 @@ at_option_set_index(const char *name, u_int idx, const char *value)
 	if ((o = options_get(global_options, name)) == NULL)
 		return;
 	if (options_array_set(o, idx, value, 0, &cause) != 0) {
-		server_add_message("programs.d: %s[%u]: %s", name, idx, cause);
+		server_add_message("programs: %s[%u]: %s", name, idx, cause);
 		free(cause);
 	}
 }
 
 /*
- * The windows of programs.conf's system-session that programs.d doesn't
+ * The windows of programs.conf's system-session that the table doesn't
  * declare, each with its place there as its order. An alias that isn't in
  * home-sync's form has none to give.
  */
@@ -859,7 +770,7 @@ at_programs_conf_windows(const char *alias, struct at_programs *declared,
 	len = strlen(alias);
 	if (len < head + tail || strncmp(alias, AT_ALIAS_HEAD, head) != 0 ||
 	    strcmp(alias + len - tail, AT_ALIAS_TAIL) != 0) {
-		server_add_message("programs.d: programs.conf's system-session "
+		server_add_message("programs: programs.conf's system-session "
 		    "isn't in home-sync's form, so its windows are left out");
 		return;
 	}
@@ -933,7 +844,7 @@ at_line_word(const char **pp)
 	return (word);
 }
 
-/* Is this start of programs.conf's a program programs.d declares? */
+/* Is this start of programs.conf's a program the table declares? */
 static int
 at_programs_conf_start_declared(struct at_programs *declared, const char *start)
 {
@@ -1126,10 +1037,12 @@ at_process_args(DWORD pid, int *argc)
 }
 
 /*
- * Is a copy of this background program running for this server? As home-sync
- * tells one: a process of the entry's file whose first argument is the one it
- * serves with (serves, else args), and, when its arguments name the socket,
- * one that names this server's; a program that doesn't is one for the PC.
+ * Is a copy of this background program running for this server? A process of
+ * the entry's file whose arguments begin with the ones it serves with (serves,
+ * else args): in the world every program's file is ordos.exe and its first
+ * argument its role, so the first alone would take feed's views for its
+ * listener. When its arguments name the socket, it is one that names this
+ * server's; a program that doesn't is one for the PC.
  */
 static int
 at_program_running(struct at_program *p)
@@ -1138,15 +1051,16 @@ at_program_running(struct at_program *p)
 	HANDLE		 snap;
 	WCHAR		 file[MAX_PATH];
 	char		**want = p->nserves != 0 ? p->serves : p->args;
-	char		**argv, *first = NULL, *socket = NULL;
+	char		**argv, **lead, *socket = NULL;
 	u_int		 nwant = p->nserves != 0 ? p->nserves : p->nargs, i;
 	int		 argc, j, found = 0, has;
 
 	if (MultiByteToWideChar(CP_UTF8, 0, at_base(p->entry), -1, file,
 	    nitems(file)) == 0)
 		return (1);
-	if (nwant != 0)
-		first = at_fill_socket(want[0], socket_path);
+	lead = xcalloc(nwant + 1, sizeof *lead);
+	for (i = 0; i < nwant; i++)
+		lead[i] = at_fill_socket(want[i], socket_path);
 	for (i = 0; i < p->nargs && socket == NULL; i++) {
 		if (strstr(p->args[i], AT_PROGRAMS_SOCKET) != NULL)
 			socket = at_fill_socket(p->args[i], socket_path);
@@ -1154,7 +1068,7 @@ at_program_running(struct at_program *p)
 
 	snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
 	if (snap == INVALID_HANDLE_VALUE) {
-		free(first);
+		at_strings_free(lead, nwant);
 		free(socket);
 		return (1);	/* can't tell: start nothing */
 	}
@@ -1166,8 +1080,9 @@ at_program_running(struct at_program *p)
 		argv = at_process_args(pe.th32ProcessID, &argc);
 		if (argv == NULL)
 			continue;
-		found = first == NULL ||
-		    (argc > 1 && strcmp(argv[1], first) == 0);
+		found = (u_int)argc > nwant;
+		for (i = 0; found && i < nwant; i++)
+			found = strcmp(argv[i + 1], lead[i]) == 0;
 		if (found && socket != NULL) {
 			has = 0;
 			for (j = 1; j < argc && !has; j++)
@@ -1177,7 +1092,7 @@ at_program_running(struct at_program *p)
 		at_strings_free(argv, argc);
 	}
 	CloseHandle(snap);
-	free(first);
+	at_strings_free(lead, nwant);
 	free(socket);
 	return (found);
 }
@@ -1228,11 +1143,11 @@ at_programs_set_starts(struct at_programs *declared, int started)
 		start = at_program_start(p);
 		at_cat(&starts, "%s%s", starts == NULL ? "" : " ; ", start);
 		if (started && p->keep && !at_program_running(p)) {
-			server_add_message("programs.d: started %s: it was not "
+			server_add_message("programs: started %s: it was not "
 			    "running", p->name);
 			if (cmd_parse_and_append(start, NULL, NULL, NULL,
 			    &error) == CMD_PARSE_ERROR) {
-				server_add_message("programs.d: %s: %s",
+				server_add_message("programs: %s: %s",
 				    p->name, error);
 				free(error);
 			}
@@ -1272,9 +1187,9 @@ at_programs_conf(const char *path)
 }
 
 /*
- * Queued after a programs.conf has been sourced: what programs.d declares,
+ * Queued after a programs.conf has been sourced: what the table declares,
  * over what programs.conf just set. Each half is touched only where
- * programs.d has something to say, so with nothing declared what programs.conf
+ * the table has something to say, so with nothing declared what programs.conf
  * set stands as it is.
  */
 enum cmd_retval

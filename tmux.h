@@ -3168,6 +3168,7 @@ void	 at_defaults_late(void);
 /* at-programs.c */
 int		 at_programs_conf(const char *);
 void		 at_programs_clear(void);
+void		 at_tmux_set_programs(const char *);
 enum cmd_retval	 at_programs_compose(struct cmdq_item *, void *);
 void	 key_bindings_global(key_code, pid_t);
 void	 key_bindings_client_attached(struct client *);

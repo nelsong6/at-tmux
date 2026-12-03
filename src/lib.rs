@@ -18,6 +18,8 @@ unsafe extern "C" {
     fn tmux_main(argc: c_int, argv: *mut *mut c_char) -> c_int;
     /// cmd-start-program.c: the world's file name in its folder.
     fn at_tmux_set_world_file(name: *const c_char);
+    /// at-programs.c: the program table the world's build compiled in.
+    fn at_tmux_set_programs(table: *const c_char);
 }
 
 /// The name of the program's own file in its folder (`ordos.exe`), which the sessions role
@@ -29,6 +31,17 @@ pub fn set_world_file(name: &str) {
     let name = c_string(OsString::from(name));
     // SAFETY: a valid NUL-terminated string; the C side copies it before this returns.
     unsafe { at_tmux_set_world_file(name.as_ptr()) }
+}
+
+/// The program table: what the world keeps running, compiled into the world's file from each
+/// component's `ordos.toml` (ordos.md 1.3), one line of JSON a program with every field
+/// (`name`, `entry`, `args`, `place`, `whole`, `keep`, `order`, `serves`, `restart`; the
+/// format at-programs.c reads). The sessions role composes the system session and the
+/// background starts from it. Unset, the world starts nothing of its own.
+pub fn set_programs(table: &str) {
+    let table = c_string(OsString::from(table));
+    // SAFETY: a valid NUL-terminated string; the C side copies it before this returns.
+    unsafe { at_tmux_set_programs(table.as_ptr()) }
 }
 
 /// Run tmux with these arguments, the program name first, as `tmux` would from the

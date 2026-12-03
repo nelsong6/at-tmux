@@ -524,7 +524,7 @@ spawn_pane(struct spawn_context *sc, char **cause)
 		 * (a tool's lone Program.argv); any other lone word is a command
 		 * for the default shell. Several words are a command line's
 		 * pieces, joined as given: whoever made them quoted each (a
-		 * tool's through at_glue_program_word, programs.d and the
+		 * tool's through at_glue_program_word, the program table and the
 		 * session set their own).
 		 */
 		if (new_wp->argc == 1 &&

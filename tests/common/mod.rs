@@ -67,7 +67,7 @@ impl World {
             .env("ORDOS_FLIGHT_DIR", self.path("flight"))
             .env("ORDOS_LOG", self.path("tmux.log"))
             .env("ORDOS_PROGRAMS_CONF", self.path("programs.conf"))
-            .env("ORDOS_PROGRAMS_D", self.path("programs.d"))
+            .env_remove("ORDOS_PROGRAMS_TABLE")
             .output()
             .expect("the tmux binary")
     }

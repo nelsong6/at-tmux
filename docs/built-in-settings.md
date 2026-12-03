@@ -38,11 +38,13 @@ server reads it as it starts (`source-file -q`, so a PC home-sync hasn't run on 
 without it), and the at server alone runs `@at-programs-start` then. Sourcing it again
 starts nothing.
 
-Each app now declares its own programs in its manifest, and at-update writes them to
-`%LOCALAPPDATA%\at-home\programs.d\<app>.conf`: a line of JSON for each program, every
-field present (`name`, `entry`, the program's full path, `args`, `place`, `whole`, `keep`,
-`order`, `serves`, `restart`). at-tmux composes from every file there what home-sync
-composed (`at-programs.c`, AHT-231): `system-session` from the `system-window` programs
+Each app now declares its own programs in its `ordos.toml` (`[[role.start]]`, ordos.md
+1.3), and the world's build compiles them into its program table, which ordos hands the
+library before it runs (`at_tmux::set_programs`): a line of JSON for each program, every
+field present (`name`, `entry`, the world's own file, `args`, led by the role, `place`,
+`whole`, `keep`, `order`, `serves`, `restart`). No file of declarations is read: the table
+changes with the build, which the world's move brings. at-tmux composes from it what
+home-sync composed (`at-programs.c`, AHT-231): `system-session` from the `system-window` programs
 that are `whole`, by `order` then name, the first as `new-session`, each window marked
 `@<name>-window` and relaunched on Enter; and `@at-programs-start`, a `run-shell -b` for
 each `at-background` program. `{socket}` in an argument is the server's socket. A line
@@ -50,23 +52,24 @@ that can't be taken (not one JSON object, a field missing, a single quote or lin
 in a word, a window whose name isn't one lower-case word, a name already declared) is
 passed over and said in `show-messages`, and the rest are read.
 
-While home-sync still writes programs.conf, both are read, and a program in programs.d
+While home-sync still writes programs.conf, both are read, and a program in the table
 replaces programs.conf's of the same name. A window of programs.conf's keeps its place
 there (first, second, third) as its `order`. programs.conf's starts carry no names, so
 one is the same program as a declared one when it runs the same file with the same first
 argument, which is how home-sync tells a running copy. `@session-set-ready-file` is
-programs.conf's alone. With nothing declared in programs.d, what programs.conf set stands
-unchanged; with no programs.conf, programs.d's stands alone.
+programs.conf's alone. With nothing declared in the table, what programs.conf set stands
+unchanged; with no programs.conf, the table's stands alone.
 
 The composition runs whenever a file named `programs.conf` has been sourced, there or
-not: as the server starts, on each home-sync run, and when at-update, having written
-programs.d, asks a running server with `source-file -q` on programs.conf's path. On the
+not: as the server starts and on each home-sync run. On the
 at server, once its starts have run (`@at-programs-started`), a `keep` program that
-isn't running then is started: a process of the entry's file whose first argument is the
-one it serves with (`serves`, else `args`) and, when its arguments name `{socket}`, that
+isn't running then is started: a process of the entry's file whose arguments begin with
+the ones it serves with (`serves`, else `args`; in the world every file is ordos.exe and
+the first argument the role, so the first alone can't tell feed's listener from its views)
+and, when its arguments name `{socket}`, that
 names this server's socket. A running one, and one that isn't `keep`, are left alone.
-Tests name another folder with `ORDOS_PROGRAMS_D`, as `ORDOS_PROGRAMS_CONF` names another
-programs.conf.
+This repo's own tmux, which its tests run, takes a table from the file
+`ORDOS_PROGRAMS_TABLE` names; `ORDOS_PROGRAMS_CONF` names another programs.conf.
 
 home-sync starts the at server at sign-in, before the NAS is reachable, so at-terminal
 and the Win key work from the start (AHT-206). What needs the NAS waits for it, and
