@@ -85,6 +85,10 @@ server_window_colours(struct client *c, const At__Colours *co)
 		theme = THEME_UNKNOWN;
 		break;
 	}
+	if (c->session != NULL) {
+		/* Panes that asked to be told (mode 2031) hear of it. */
+		session_theme_changed(c->session);
+	}
 	if (theme == c->theme)
 		return;
 	c->theme = theme;
@@ -107,6 +111,25 @@ server_window_size(struct client *c, const At__Resize *rs)
 	if (sy == 0)
 		sy = 24;
 	tty_set_size(&c->tty, sx, sy, rs->cell_width, rs->cell_height);
+}
+
+/*
+ * A window's tty: no console, its drawing as cells (tty-cells.c). Its size
+ * and colours come next, from its Attach or, carried by upgrade-server, from
+ * the build before.
+ */
+void
+server_window_tty(struct client *c)
+{
+	memset(&c->tty, 0, sizeof c->tty);
+	c->tty.client = c;
+	c->tty.cstyle = SCREEN_CURSOR_DEFAULT;
+	c->tty.ccolour = -1;
+	c->tty.fg = c->tty.bg = -1;
+	c->tty.sx = 80;
+	c->tty.sy = 24;
+	tty_cells_create(&c->tty);
+	c->flags |= CLIENT_CELLS|CLIENT_TERMINAL;
 }
 
 /* The window attaches: a terminal client's identify and command, typed. */
@@ -144,15 +167,7 @@ server_window_attach(struct client *c, const At__Attach *at)
 	c->term_name = xstrdup("at-terminal");
 	c->ttyname = xstrdup(""); /* a window is no terminal device */
 
-
-	memset(&c->tty, 0, sizeof c->tty);
-	c->tty.client = c;
-	c->tty.cstyle = SCREEN_CURSOR_DEFAULT;
-	c->tty.ccolour = -1;
-	c->tty.fg = c->tty.bg = -1;
-	c->tty.sx = 80;
-	c->tty.sy = 24;
-	tty_cells_create(&c->tty);
+	server_window_tty(c);
 	if (at->size != NULL)
 		server_window_size(c, at->size);
 	server_window_colours(c, at->colours);
@@ -468,13 +483,20 @@ server_window_clipboard(struct client *c, const At__Clipboard *cb)
 	free(out);
 }
 
-/* The window is closing, as a terminal client's MSG_EXITING. */
+/*
+ * The window is detaching: as a terminal client detached, it is answered
+ * with Exit (Detached) and its connection closes (tty_cells_exit); its
+ * session stays.
+ */
 static void
 server_window_detach(struct client *c)
 {
-	server_client_set_session(c, NULL);
-	recalculate_sizes();
-	tty_close(&c->tty);
+	if (c->session != NULL && (~c->flags & CLIENT_NODETACHFLAGS))
+		server_client_detach(c, MSG_DETACH);
+	else {
+		c->flags |= CLIENT_EXIT;
+		c->exit_type = CLIENT_EXIT_DETACH;
+	}
 }
 
 /* One message from a window. */

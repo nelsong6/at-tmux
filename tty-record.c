@@ -36,7 +36,13 @@
  * for a W frame its bytes and a newline:
  *
  *	W <unix ms> <client> <width>x<height> <length>	sent to the terminal
+ *	M <unix ms> <client> <width>x<height> <length>	sent to a window
  *	D <unix ms> <client> <width>x<height> <length>	thrown away unsent
+ *
+ * A window (tty-cells.c) is sent messages in the world's language, not
+ * bytes for a terminal: an M frame's bytes are one FromSessions (at-protocol's
+ * wire.proto) as it went, a batch of drawing operations or another message,
+ * and a window's D frame counts the drawing operations thrown away.
  *
  * A file that would pass record-output-limit becomes <name>.out.1, replacing
  * the one before, so at most two files exist. Turning the option off, or a
@@ -220,6 +226,14 @@ tty_record_sent(struct client *c, const char *data, size_t length)
 {
 	if (length != 0)
 		tty_record(c, 'W', data, length);
+}
+
+/* Record a message sent to a window, as the language encoded it. */
+void
+tty_record_window(struct client *c, const void *data, size_t length)
+{
+	if (length != 0)
+		tty_record(c, 'M', data, length);
 }
 
 /* Record bytes thrown away because a client's terminal couldn't keep up. */

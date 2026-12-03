@@ -137,6 +137,8 @@ tty_cells_send(struct client *c, At__ToWindow *tw)
 	at__from_sessions__pack(&fs, buf);
 	if (proc_send(c->peer, MSG_WINDOW, -1, buf, size) != 0)
 		log_debug("%s: message %d not sent", c->name, tw->message_case);
+	else if (tty_record_wanted())
+		tty_record_window(c, buf, size);
 	free(buf);
 }
 
@@ -208,6 +210,7 @@ tty_cells_blocked(struct tty *tty)
 
 	log_debug("%s: can't keep up, %zu cells discarded", tty->client->name,
 	    tc->ncells);
+	tty_record_discarded(tty->client, tc->nops);
 	tty->client->discarded += tc->ncells;
 	tty_cells_discard(tty);
 	tty->flags |= TTY_BLOCK;
@@ -438,23 +441,48 @@ tty_cells_style(struct tty_cells *tc)
 }
 
 /*
- * The cursor is past the last column and a cell is written: the row wraps
- * onto the next, scrolling the region at its bottom, as a terminal's does.
+ * The column a cell written at the cursor can't pass: the right margin when
+ * the cursor is inside the margins (or just past the right one, after the
+ * cell written there), as a terminal with left and right margins wraps; the
+ * screen's edge otherwise.
  */
-static void
-tty_cells_wrap(struct tty *tty)
+static u_int
+tty_cells_edge(struct tty *tty, u_int *left)
 {
 	struct tty_cells	*tc = tty->cells;
-	u_int			 top, bottom, left, right;
+	u_int			 top, bottom, right;
 
-	if (tc->run != NULL && tc->run->row == tty->cy &&
-	    tc->run_end >= tty->sx)
+	tty_cells_region(tty, &top, &bottom, left, &right);
+	if (*left == 0 && right == tty->sx - 1)
+		return (tty->sx);
+	if (tty->cx >= *left && tty->cx <= right)
+		return (right + 1);
+	if (tty->cx == right + 1 && tc->run != NULL &&
+	    tc->run->row == tty->cy && tc->run_end == tty->cx &&
+	    tc->run->col >= *left)
+		return (right + 1);
+	*left = 0;
+	return (tty->sx);
+}
+
+/*
+ * The cursor is past the edge and a cell is written: the row wraps onto the
+ * next at the left margin, scrolling the region (inside the margins) at its
+ * bottom, as a terminal's does.
+ */
+static void
+tty_cells_wrap(struct tty *tty, u_int edge, u_int left)
+{
+	struct tty_cells	*tc = tty->cells;
+	u_int			 top, bottom, l, r;
+
+	if (tc->run != NULL && tc->run->row == tty->cy && tc->run_end >= edge)
 		tc->run->wraps = 1;
 	tc->run = NULL;
-	tty->cx = 0;
-	tty_cells_region(tty, &top, &bottom, &left, &right);
+	tty->cx = left;
+	tty_cells_region(tty, &top, &bottom, &l, &r);
 	if (tty->cy == bottom)
-		tty_cells_scroll(tty, top, bottom, 0, tty->sx - 1, 1);
+		tty_cells_scroll(tty, top, bottom, left, edge - 1, 1);
 	else if (tty->cy < tty->sy - 1)
 		tty->cy++;
 }
@@ -467,13 +495,15 @@ tty_cells_put(struct tty *tty, const char *data, size_t size, u_int width)
 	At__DrawOp		*op;
 	At__Run			*run;
 	At__Cell		*cell;
+	u_int			 edge, left;
 
 	if (tc == NULL || tty->cx == UINT_MAX || tty->cy == UINT_MAX) {
 		log_debug("%s: a cell with no cursor", tty->client->name);
 		return;
 	}
-	if (tty->cx >= tty->sx || tty->cx + width > tty->sx)
-		tty_cells_wrap(tty);
+	edge = tty_cells_edge(tty, &left);
+	if (tty->cx >= edge || tty->cx + width > edge)
+		tty_cells_wrap(tty, edge, left);
 	if (tty->cy >= tty->sy)
 		return;
 	if (tty_cells_blocked(tty))
@@ -759,7 +789,15 @@ tty_cells_start(struct tty *tty)
 	tty->at_speaks = 1;
 	tc->cursor_sent = 0;
 	tty_invalidate(tty);
-	tty_cells_clear(tty, 0, 0, tty->sx, tty->sy);
+	/*
+	 * A window carried across upgrade-server shows what the build before
+	 * drew; the redraw that follows writes each cell over itself, so
+	 * nothing on it moves. Any other starts blank.
+	 */
+	if (tty->flags & TTY_INHERITED)
+		tty->flags &= ~TTY_INHERITED;
+	else
+		tty_cells_clear(tty, 0, 0, tty->sx, tty->sy);
 
 	tty->mouse_drag_flag = 0;
 	tty->mouse_drag_update = NULL;
@@ -924,7 +962,8 @@ tty_cells_at(struct tty *tty, const struct at_proto_msg *msg)
 
 /*
  * The window's attachment has ended: tell it why, with what was drawn first,
- * and let it go, as a terminal client's MSG_EXITING does.
+ * and let it go, as a terminal client's MSG_EXITING does. The connection
+ * closes once Exit has gone, so a window that closes leaves nothing open.
  */
 void
 tty_cells_exit(struct client *c)
@@ -955,6 +994,7 @@ tty_cells_exit(struct client *c)
 	server_client_set_session(c, NULL);
 	recalculate_sizes();
 	tty_close(&c->tty);
+	proc_kill_peer(c->peer);
 }
 
 /* The window's colours: its foreground, background and palette. */
@@ -986,3 +1026,85 @@ tty_cells_palette(struct tty *tty, u_int idx)
 		return (-1);
 	return (tty->cells->palette[idx]);
 }
+
+#ifdef HAVE_SERVER_UPGRADE
+/*
+ * What a window was told and told the server, carried by upgrade-server so
+ * the new build tells it nothing again and it sees no change: its palette,
+ * the pictures it holds by ID, the spare-space row and background last sent,
+ * and the effects it draws. Its size, cell pixels, theme and colours go as
+ * any client's.
+ */
+void
+tty_cells_upgrade_save(struct evbuffer *evb, struct tty *tty)
+{
+	struct evbuffer	*o = evbuffer_new();
+	u_int		 i;
+
+	for (i = 0; i < 256; i++)
+		upw_u32(o, (uint32_t)(tty_cells_palette(tty, i) + 1));
+	upw_u32(o, tty->at_nimages);
+	for (i = 0; i < tty->at_nimages; i++)
+		upw_u32(o, tty->at_images[i]);
+	upw_u32(o, tty->at_spare_sent);
+	upw_u32(o, tty->at_spare);
+	upw_u32(o, tty->at_background_sent);
+	upw_str(o, tty->at_background);
+	upw_u32(o, tty->at_neffects);
+	for (i = 0; i < tty->at_neffects; i++)
+		upw_str(o, tty->at_effects[i]);
+	upw_obj(evb, o);
+	evbuffer_free(o);
+}
+
+void
+tty_cells_upgrade_restore(struct upgrade_reader *r, struct tty *tty)
+{
+	struct tty_cells	*tc = tty->cells;
+	struct upgrade_reader	 o;
+	u_int			 i, n;
+	char			**names;
+
+	upr_obj(r, &o);
+	for (i = 0; i < 256; i++)
+		tc->palette[i] = (int)upr_u32(&o) - 1;
+
+	n = upr_u32(&o);
+	if (n > o.left / sizeof (uint32_t)) {
+		r->error = 1;
+		return;
+	}
+	free(tty->at_images);
+	tty->at_images = (n == 0) ? NULL : xcalloc(n, sizeof *tty->at_images);
+	for (i = 0; i < n; i++) {
+		tty->at_images[i] = upr_u32(&o);
+		image_at_id_taken(tty->at_images[i]);
+	}
+	tty->at_nimages = n;
+
+	tty->at_spare_sent = upr_u32(&o);
+	tty->at_spare = upr_u32(&o);
+	tty->at_background_sent = upr_u32(&o);
+	free(tty->at_background);
+	tty->at_background = upr_str(&o);
+	if (tty->at_background == NULL)
+		tty->at_background_sent = 0;
+
+	n = upr_u32(&o);
+	if (n > o.left / sizeof (uint32_t)) {
+		r->error = 1;
+		return;
+	}
+	names = xcalloc(n == 0 ? 1 : n, sizeof *names);
+	for (i = 0; i < n; i++) {
+		if ((names[i] = upr_str(&o)) == NULL)
+			names[i] = xstrdup("");
+	}
+	tty_at_effects_names(tty, names, n);
+	for (i = 0; i < n; i++)
+		free(names[i]);
+	free(names);
+	if (o.error)
+		r->error = 1;
+}
+#endif

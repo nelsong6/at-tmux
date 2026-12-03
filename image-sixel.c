@@ -606,6 +606,13 @@ sixel_print(struct sixel_image *si, struct sixel_image *map, size_t *size)
 
 	for (i = 0; i < ncolours; i++) {
 		c = colours[i];
+		/*
+		 * A register the program never set is left out: "#i;0;0;0;0"
+		 * is no colour, and sixel_parse refuses it, so the image would
+		 * be lost across upgrade-server.
+		 */
+		if (c == 0)
+			continue;
 		tmplen = xsnprintf(tmp, sizeof tmp, "#%u;%u;%u;%u;%u",
 		    i, c >> 25, (c >> 16) & 0x1ff, (c >> 8) & 0xff, c & 0xff);
 		sixel_print_add(&buf, &len, &used, tmp, tmplen);
@@ -842,4 +849,116 @@ sixel_from_pixels(const u_char *pixels, u_int w, u_int h, u_int bpp,
 	free(sum);
 	free(count);
 	return (si);
+}
+
+/* The VT340's colour registers before a program sets them, RGB 0 to 100. */
+static const u_char sixel_default_colours[16][3] = {
+	{  0,  0,  0 }, { 20, 20, 80 }, { 80, 13, 13 }, { 20, 80, 20 },
+	{ 80, 20, 80 }, { 20, 80, 80 }, { 80, 80, 20 }, { 53, 53, 53 },
+	{ 26, 26, 26 }, { 33, 33, 60 }, { 60, 26, 26 }, { 33, 60, 33 },
+	{ 60, 33, 60 }, { 33, 60, 60 }, { 60, 60, 33 }, { 80, 80, 80 }
+};
+
+/* One HLS channel, as sixel's HLS (hue 0 blue, 120 red, 240 green) gives it. */
+static u_int
+sixel_hls_channel(double m1, double m2, double hue)
+{
+	double	v;
+
+	if (hue < 0)
+		hue += 360;
+	if (hue >= 360)
+		hue -= 360;
+	if (hue < 60)
+		v = m1 + (m2 - m1) * hue / 60;
+	else if (hue < 180)
+		v = m2;
+	else if (hue < 240)
+		v = m1 + (m2 - m1) * (240 - hue) / 60;
+	else
+		v = m1;
+	return ((u_int)(v * 255 + 0.5));
+}
+
+/* A colour register as 8-bit RGB. */
+static void
+sixel_register_rgb(struct sixel_image *si, u_int c, u_char *out)
+{
+	u_int	reg, type, c1, c2, c3;
+	double	h, l, s, m1, m2;
+
+	reg = (c < si->ncolours) ? si->colours[c] : 0;
+	if (reg == 0) {
+		c %= nitems(sixel_default_colours);
+		out[0] = (sixel_default_colours[c][0] * 255 + 50) / 100;
+		out[1] = (sixel_default_colours[c][1] * 255 + 50) / 100;
+		out[2] = (sixel_default_colours[c][2] * 255 + 50) / 100;
+		return;
+	}
+	type = reg >> 25;
+	c1 = (reg >> 16) & 0x1ff;
+	c2 = (reg >> 8) & 0xff;
+	c3 = reg & 0xff;
+	if (type == 2) {
+		out[0] = (c1 * 255 + 50) / 100;
+		out[1] = (c2 * 255 + 50) / 100;
+		out[2] = (c3 * 255 + 50) / 100;
+		return;
+	}
+
+	/* HLS, with sixel's hue turned to the usual (0 red). */
+	h = (double)((c1 + 240) % 360);
+	l = c2 / 100.0;
+	s = c3 / 100.0;
+	if (s == 0) {
+		out[0] = out[1] = out[2] = (u_char)(l * 255 + 0.5);
+		return;
+	}
+	m2 = (l <= 0.5) ? l * (1 + s) : l + s - l * s;
+	m1 = 2 * l - m2;
+	out[0] = sixel_hls_channel(m1, m2, h + 120);
+	out[1] = sixel_hls_channel(m1, m2, h);
+	out[2] = sixel_hls_channel(m1, m2, h - 120);
+}
+
+/*
+ * An image's pixels as RGBA, a row at a time, for a window that draws
+ * pictures (tty-cells.c): a pixel no sixel set is transparent. The reverse of
+ * sixel_from_pixels.
+ */
+u_char *
+sixel_to_pixels(struct sixel_image *si, u_int *w, u_int *h)
+{
+	struct sixel_line	*sl;
+	u_char			*pixels, *p, *rgb;
+	u_int			 x, y, c, n;
+
+	if (si->x == 0 || si->y == 0)
+		return (NULL);
+	*w = si->x;
+	*h = si->y;
+	pixels = xcalloc((size_t)si->x * si->y, 4);
+
+	/* Each register's colour once, not once a pixel. */
+	n = (si->ncolours > si->used_colours ? si->ncolours : si->used_colours);
+	if (n < 16)
+		n = 16;
+	rgb = xcalloc(n, 3);
+	for (c = 0; c < n; c++)
+		sixel_register_rgb(si, c, rgb + c * 3);
+
+	for (y = 0; y < si->y; y++) {
+		sl = &si->lines[y];
+		for (x = 0; x < sl->x && x < si->x; x++) {
+			c = sl->data[x];
+			if (c == 0)
+				continue;
+			p = pixels + ((size_t)y * si->x + x) * 4;
+			if (c - 1 < n)
+				memcpy(p, rgb + (c - 1) * 3, 3);
+			p[3] = 255;
+		}
+	}
+	free(rgb);
+	return (pixels);
 }

@@ -2752,9 +2752,17 @@ tty_cmd_sixelimage(struct tty *tty, const struct tty_ctx *ctx)
 	u_int			 i, j, x, y, rx, ry;
 	int			 fallback = 0;
 
-	/* Not yet: a window gets a sixel image as a picture (ATT-55). */
-	if (tty->flags & TTY_CELLS)
+	/*
+	 * A window is sent the image as a picture by ID, once, and its cells
+	 * that show placed over the screen's (ATT-55).
+	 */
+	if (tty->flags & TTY_CELLS) {
+		if (image_pixels(im) == 0 &&
+		    tty_clamp_area(tty, ctx, cx, cy, im->pcols, im->prows, &i,
+		    &j, &x, &y, &rx, &ry))
+			tty_at_place(tty, im, x, y, i, j, rx, ry);
 		return;
+	}
 
 	if ((~tty->term->flags & TERM_SIXEL) &&
             !tty_term_has(tty->term, TTYC_SXL))
