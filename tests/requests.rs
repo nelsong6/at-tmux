@@ -364,7 +364,7 @@ fn caller_where() {
     }) {
         Ok(record) => match get(&record, Field::PaneId) {
             Some(value::Value::Pane(p)) => p.id.to_string(),
-            None => "none".into(),
+            None | Some(value::Value::Unset(_)) => "none".into(),
             other => format!("error {other:?}"),
         },
         Err(e) => format!("error {e}"),
@@ -411,7 +411,10 @@ fn caller_outside_a_pane() {
     let spawn_out = world.dir.join("spawn.out");
     let environment = HashMap::from([
         ("ATT55_WHERE_WORLD".to_string(), world.name.clone()),
-        ("ATT55_WHERE_OUT".to_string(), spawn_out.display().to_string()),
+        (
+            "ATT55_WHERE_OUT".to_string(),
+            spawn_out.display().to_string(),
+        ),
         ("ATT55_WHERE_SPAWN".to_string(), "1".to_string()),
     ]);
     let argv = if cfg!(windows) {
