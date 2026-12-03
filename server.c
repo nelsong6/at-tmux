@@ -548,7 +548,12 @@ server_send_exit(void)
 	cmd_wait_for_flush();
 
 	TAILQ_FOREACH_SAFE(c, &clients, entry, c1) {
-		if (c->flags & CLIENT_SUSPENDED)
+		/*
+		 * A tool's connection speaks no MSG_EXIT and may be waiting for
+		 * this very request's answer (Kill{server}): it is closed now, so
+		 * the tool sees its connection end rather than both waiting.
+		 */
+		if (c->flags & (CLIENT_SUSPENDED|CLIENT_TOOL))
 			server_client_lost(c);
 		else {
 			c->flags |= CLIENT_EXIT;
