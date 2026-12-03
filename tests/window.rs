@@ -50,6 +50,10 @@ const TESTS: &[Test] = &[
         flood_is_bounded_and_converges,
     ),
     ("wrap_inside_margins", wrap_inside_margins),
+    (
+        "switch_client_with_no_client_moves_the_window",
+        switch_client_with_no_client_moves_the_window,
+    ),
     ("record_output_keeps_batches", record_output_keeps_batches),
     (
         "carried_across_upgrade_server",
@@ -879,6 +883,42 @@ fn spare_space_background_effects() {
             .iter()
             .any(|m| matches!(m, to_window::Message::SpareSpace(s) if s.row == want))
     });
+}
+
+/// A tool's SwitchClient naming no client moves the best client (design
+/// language-and-tools 2.8): with one window attached, that window, to the
+/// session named.
+fn switch_client_with_no_client_moves_the_window() {
+    let world = World::start("switch", "");
+    let mut window = Window::attach(&world, 80, 24);
+    window.until("the window drawn", drawn);
+    world.run(&["new-session", "-d", "-s", "other"]);
+    let tool = at_language::World::connect(&world.name).expect("a tool's connection");
+    tool.switch_client(at_language::SwitchClient {
+        target: Some(at_language::Target {
+            target: Some(at_language::target::Target::SessionNamed("other".into())),
+        }),
+        ..Default::default()
+    })
+    .expect("switch-client with no -c");
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let sessions = world.run(&["list-clients", "-F", "#{client_session}"]);
+        // A tool's own connection shows in no session.
+        let shown: Vec<&str> = sessions
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect();
+        if shown == ["other"] {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the window shows {sessions:?}, not other"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 fn exit_on_detach_and_session_end() {
