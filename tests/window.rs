@@ -67,6 +67,16 @@ const TESTS: &[Test] = &[
         "a_key_started_program_answers_with_its_pane",
         a_key_started_program_answers_with_its_pane,
     ),
+    ("move_notice_enter_moves", move_notice_enter_moves),
+    ("move_notice_esc_keeps", move_notice_esc_keeps),
+    (
+        "move_notice_runs_out_and_moves_behind",
+        move_notice_runs_out_and_moves_behind,
+    ),
+    (
+        "move_told_where_opens_a_window",
+        move_told_where_opens_a_window,
+    ),
 ];
 
 fn main() {
@@ -489,6 +499,144 @@ fn a_key_started_program_answers_with_its_pane() {
         pane.trim().trim_start_matches('%'),
         "a program the key started answers with the pane it was pressed over"
     );
+}
+
+/// A build folder for the move's tests: its `ordos` is a program that ends at once, so the
+/// window the move starts from it is seen in what the world records (`@ordos-started`)
+/// without a window opening.
+fn fake_build(world: &World) -> std::path::PathBuf {
+    let dir = world.dir.join("build");
+    std::fs::create_dir_all(&dir).unwrap();
+    if cfg!(windows) {
+        let windir = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        std::fs::copy(
+            std::path::Path::new(&windir).join(r"System32\whoami.exe"),
+            dir.join("ordos.exe"),
+        )
+        .unwrap();
+    } else {
+        std::fs::copy("/bin/true", dir.join("ordos")).unwrap();
+    }
+    dir
+}
+
+/// Moves the world's window onto `folder` on a connection of its own (the move waits for
+/// the window's notice), answering on the channel.
+fn move_window(
+    world: &World,
+    folder: &std::path::Path,
+    window: &str,
+    notice: Option<u32>,
+    changed: &[&str],
+) -> Receiver<at_language::MoveAnswer> {
+    let (tx, rx) = mpsc::channel();
+    let name = world.name.clone();
+    let folder = folder.display().to_string();
+    let window = window.to_string();
+    let changed: Vec<String> = changed.iter().map(|c| c.to_string()).collect();
+    std::thread::spawn(move || {
+        let tool = at_language::World::connect(&name).expect("a tool's connection");
+        let answer = tool
+            .r#move(at_language::Move {
+                folder,
+                changed,
+                message: vec![],
+                window,
+                notice,
+            })
+            .expect("the move's answer");
+        let _ = tx.send(answer);
+    });
+    rx
+}
+
+fn window_outcome(answer: &at_language::MoveAnswer) -> at_language::MoveOutcome {
+    answer
+        .roles
+        .iter()
+        .find(|r| r.role == "window")
+        .map(|r| r.outcome())
+        .expect("the window in the move's answer")
+}
+
+/// What the world started, its @ordos-started record.
+fn started(world: &World) -> String {
+    String::from_utf8_lossy(&world.tmux(&["show", "-sv", "@ordos-started"]).stdout).into_owned()
+}
+
+fn notice_shown(grid: &Grid) -> bool {
+    grid.text().contains("moves to a new build")
+}
+
+/// The move's notice on a changed window, drawn by the sessions role: Enter moves now; the
+/// window is told it was replaced, and the new one starts from the new build in front, as
+/// the old one had the focus.
+fn move_notice_enter_moves() {
+    let world = World::start("notice-enter", "");
+    let build = fake_build(&world);
+    let mut window = Window::attach(&world, 80, 24);
+    window.until("the window drawn", drawn);
+    window.send(from_window::Message::Focus(Focus { focused: true }));
+    let answer = move_window(&world, &build, "", Some(30), &["window"]);
+    window.until("the notice", notice_shown);
+    window.named_key(NamedKey::KeyEnter);
+    let answer = answer.recv_timeout(WAIT).expect("the move answered");
+    assert_eq!(window_outcome(&answer), at_language::MoveOutcome::MoveMoved);
+    let exit = window.until_closed();
+    assert_eq!(exit.reason(), ExitReason::ExitReplaced);
+    let record = started(&world);
+    assert!(record.contains(&format!("{}", build.display())), "{record}");
+    assert!(record.contains("window\t--world"), "{record}");
+    assert!(!record.contains("--behind"), "it had the focus: {record}");
+}
+
+/// Esc keeps the old window, reported as kept: it stays attached and nothing starts.
+fn move_notice_esc_keeps() {
+    let world = World::start("notice-esc", "");
+    let build = fake_build(&world);
+    let mut window = Window::attach(&world, 80, 24);
+    window.until("the window drawn", drawn);
+    let answer = move_window(&world, &build, "", Some(30), &["window"]);
+    window.until("the notice", notice_shown);
+    window.named_key(NamedKey::KeyEscape);
+    let answer = answer.recv_timeout(WAIT).expect("the move answered");
+    assert_eq!(window_outcome(&answer), at_language::MoveOutcome::MoveKept);
+    window.until("the notice gone", |g| !notice_shown(g));
+    world.run(&["has-session", "-t", "primary"]);
+    let clients = world.run(&["list-clients", "-F", "#{client_session}"]);
+    assert!(clients.contains("primary"), "the window stays: {clients}");
+    assert!(!started(&world).contains("--world"), "nothing started");
+}
+
+/// The notice runs out: the window moves, and comes back behind, as it didn't have the focus.
+fn move_notice_runs_out_and_moves_behind() {
+    let world = World::start("notice-time", "");
+    let build = fake_build(&world);
+    let mut window = Window::attach(&world, 80, 24);
+    window.until("the window drawn", drawn);
+    window.send(from_window::Message::Focus(Focus { focused: false }));
+    let answer = move_window(&world, &build, "", Some(1), &["window"]);
+    let answer = answer.recv_timeout(WAIT).expect("the move answered");
+    assert_eq!(window_outcome(&answer), at_language::MoveOutcome::MoveMoved);
+    let exit = window.until_closed();
+    assert_eq!(exit.reason(), ExitReason::ExitReplaced);
+    let record = started(&world);
+    assert!(
+        record.contains("--behind"),
+        "it didn't have the focus: {record}"
+    );
+}
+
+/// Told where the world's window goes, with none running (at-update after its bridge): one
+/// opens there.
+fn move_told_where_opens_a_window() {
+    let world = World::start("notice-told", "");
+    let build = fake_build(&world);
+    let answer = move_window(&world, &build, "behind", None, &[]);
+    answer.recv_timeout(WAIT).expect("the move answered");
+    let record = started(&world);
+    assert!(record.contains("window\t--world\t"), "{record}");
+    assert!(record.contains("--behind"), "{record}");
 }
 
 /// `ATT55_PANE=where`: asks the world in ATT55_WHERE_WORLD which pane this process is in
