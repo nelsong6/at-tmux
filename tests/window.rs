@@ -1078,13 +1078,19 @@ fn mouse_paste_focus_and_theme() {
         input(w, "\\e[200~pasted words\\e[201~")
     });
 
-    window.send(from_window::Message::Focus(Focus { focused: false }));
-    window.until_window("focus out in the pane", |w| input(w, "\\e[O"));
+    // A window's focus is only what it says: none until it reports it.
     assert!(!world
         .run(&["list-clients", "-F", "#{client_flags}"])
         .contains("focused"));
     window.send(from_window::Message::Focus(Focus { focused: true }));
-    window.until_window("focus in in the pane", |w| input(w, "\\e[O\\e[I"));
+    window.until_window("focus in in the pane", |w| input(w, "\\e[I"));
+    window.send(from_window::Message::Focus(Focus { focused: false }));
+    window.until_window("focus out in the pane", |w| input(w, "\\e[I\\e[O"));
+    assert!(!world
+        .run(&["list-clients", "-F", "#{client_flags}"])
+        .contains("focused"));
+    window.send(from_window::Message::Focus(Focus { focused: true }));
+    window.until_window("focus in again", |w| input(w, "\\e[I\\e[O\\e[I"));
     assert!(world
         .run(&["list-clients", "-F", "#{client_flags}"])
         .contains("focused"));
