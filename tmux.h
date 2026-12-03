@@ -2669,6 +2669,8 @@ int	 	 options_find_choice(const struct options_table_entry *,
 		     const char *, char **);
 int		 options_is_format(struct options *, const char *);
 void		 options_push_changes(const char *);
+void		 options_change_begin(void);
+void		 options_change_end(void);
 int		 options_remove_or_default(struct options_entry *, int,
 		     char **);
 

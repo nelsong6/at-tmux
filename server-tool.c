@@ -1062,9 +1062,10 @@ server_tool_option_owner(struct options *oo, At__OptionChanged *m)
 }
 
 /*
- * An option is set or unset (set-option, set-window-option, set-hook): its
- * scope and owner found from the options it is in, and its value now, typed
- * as the options table says (unset when it has none of its own).
+ * An option is set or unset (from options.c, whatever set it: set-option, a
+ * command such as rename-window or toggle-status-bars, the sessions role
+ * itself): its scope and owner found from the options it is in, and its value
+ * now, typed as the options table says (unset when it has none of its own).
  */
 void
 server_tool_option_changed(struct options *oo, const char *name)
@@ -1075,7 +1076,8 @@ server_tool_option_changed(struct options *oo, const char *name)
 	At__ValueType				 type;
 	char					*value;
 
-	if (!server_tool_wants(AT__EVENT_KIND__EVENT_OPTION_CHANGED))
+	if (server_tool_quiet() ||
+	    !server_tool_wants(AT__EVENT_KIND__EVENT_OPTION_CHANGED))
 		return;
 	m = xcalloc(1, sizeof *m);
 	at__option_changed__init(m);

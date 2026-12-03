@@ -8,15 +8,17 @@ use std::io::{Read, Write};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use at_language::transport::{self, append_frame, read_frame, MSG_ANSWER, MSG_EVENT, MSG_REQUEST};
+use at_language::transport::{
+    self, append_frame, read_frame, MSG_ANSWER, MSG_EVENT, MSG_REQUEST, MSG_WINDOW,
+};
 use at_language::{
-    answer, event, from_sessions, request, target, to_sessions, value, ArgFromEvent, Batch,
-    CallerFacts, ChannelSignalled, ErrorKind, Event, EventKind, Field, FromSessions, HookScope,
-    Kill, KillKind, List, ListKind, ListScope, LockChannel, NewSession, NewWindow, OptionChanged,
-    OptionScope, PaneExited, Program, Query, RenameWindow, Request, Role, SessionId, SetHook,
-    SetOption, ShowOptions, Signal, SplitDirection, SplitWindow, StartProgram, Subscribe,
-    Subscription, Target, ToSessions, UnlockChannel, Unsubscribe, Value, Wait, WindowId,
-    World as Tool,
+    answer, event, from_sessions, from_window, request, target, to_sessions, value, ArgFromEvent,
+    Attach, Batch, CallerFacts, ChannelSignalled, Colour, Colours, ErrorKind, Event, EventKind,
+    Field, FromSessions, FromWindow, HookScope, Kill, KillKind, List, ListKind, ListScope,
+    LockChannel, NewSession, NewWindow, OptionChanged, OptionScope, PaneExited, Program, Query,
+    RenameWindow, Request, Resize, Role, SessionId, SetHook, SetOption, ShowOptions, Signal,
+    SplitDirection, SplitWindow, StartProgram, Subscribe, Subscription, Target, ToSessions,
+    UnlockChannel, Unsubscribe, Value, Wait, WindowId, World as Tool,
 };
 use prost::Message;
 
@@ -357,6 +359,28 @@ fn subscriptions_get_their_events() {
     });
     assert_eq!(renamed, "renamed");
 
+    // An option a command sets itself (rename-window turns the window's
+    // automatic-rename off) is reported as a set-option's is, typed.
+    let automatic = next(&all, "automatic-rename changed", |e| match e {
+        event::Event::OptionChanged(o)
+            if o.name == "automatic-rename"
+                && o.target.as_ref().and_then(|t| t.target.clone())
+                    == Some(target::Target::Window(WindowId { id: w })) =>
+        {
+            Some((o.scope, o.value))
+        }
+        _ => None,
+    });
+    assert_eq!(
+        automatic,
+        (
+            OptionScope::Window as i32,
+            Some(Value {
+                value: Some(value::Value::Flag(false))
+            })
+        )
+    );
+
     // An option set on a session, and one set globally.
     tool.set_option(SetOption {
         target: Some(session("primary")),
@@ -371,7 +395,7 @@ fn subscriptions_get_their_events() {
         name,
         value,
     } = next(&all, "option_changed", |e| match e {
-        event::Event::OptionChanged(o) => Some(o),
+        event::Event::OptionChanged(o) if o.name == "@att55" => Some(o),
         _ => None,
     });
     assert_eq!(scope, OptionScope::Session as i32);
@@ -383,7 +407,7 @@ fn subscriptions_get_their_events() {
 
     remain_on_exit(&tool);
     let changed = next(&all, "option_changed", |e| match e {
-        event::Event::OptionChanged(o) => Some(o),
+        event::Event::OptionChanged(o) if o.name == "remain-on-exit" => Some(o),
         _ => None,
     });
     assert_eq!(changed.scope, OptionScope::Window as i32);
@@ -508,6 +532,74 @@ fn subscriptions_get_their_events() {
             "an event after Unsubscribe: {e:?}"
         );
     }
+}
+
+#[test]
+fn a_window_attaching_and_going_is_reported() {
+    let world = World::start("clients");
+    let tool = connect(&world);
+    let clients = events(
+        tool.subscribe(Subscribe {
+            events: vec![
+                EventKind::EventClientAttached as i32,
+                EventKind::EventClientDetached as i32,
+            ],
+        })
+        .expect("subscribe"),
+    );
+
+    // A window attaches to the session (the window's own connection).
+    let (reader, mut writer) = transport::dial(&world.name).expect("dial the world");
+    let attach = ToSessions {
+        id: 0,
+        caller: None,
+        message: Some(to_sessions::Message::Window(FromWindow {
+            message: Some(from_window::Message::Attach(Attach {
+                session: "primary".into(),
+                create: true,
+                working_directory: std::env::temp_dir().display().to_string(),
+                pid: std::process::id(),
+                size: Some(Resize {
+                    cols: 80,
+                    rows: 24,
+                    cell_width: 9,
+                    cell_height: 18,
+                }),
+                colours: Some(Colours {
+                    fg: Some(Colour { kind: 0, value: 0 }),
+                    bg: Some(Colour { kind: 0, value: 0 }),
+                    cursor: Some(Colour { kind: 0, value: 0 }),
+                    palette: (0..256u32).map(|i| (i * 0x010101) & 0xffffff).collect(),
+                    theme: 1,
+                }),
+                ..Default::default()
+            })),
+        })),
+    };
+    let mut frame = Vec::new();
+    append_frame(
+        &mut frame,
+        MSG_WINDOW,
+        std::process::id(),
+        &attach.encode_to_vec(),
+    );
+    writer.write_all(&frame).expect("attach");
+    writer.flush().expect("attach");
+    let (client, attached_to) = next(&clients, "client_attached", |e| match e {
+        event::Event::ClientAttached(a) => Some((a.client?.name, a.session)),
+        _ => None,
+    });
+    assert!(!client.is_empty(), "the client is named");
+    assert!(attached_to.is_some(), "the session it attached to");
+
+    // The window goes: its client detaches.
+    drop(writer);
+    drop(reader);
+    let gone = next(&clients, "client_detached", |e| match e {
+        event::Event::ClientDetached(d) => Some(d.client?.name),
+        _ => None,
+    });
+    assert_eq!(gone, client);
 }
 
 #[test]

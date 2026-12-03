@@ -109,6 +109,9 @@ cmd_set_option_exec(struct cmd *self, struct cmdq_item *item)
 		return (CMD_RETURN_NORMAL);
 	}
 
+	/* What changes is reported to tools once, as it ends up (options.c). */
+	options_change_begin();
+
 	/* Parse option name and index. */
 	name = options_match(argument, &idx, &ambiguous);
 	if (name == NULL) {
@@ -250,16 +253,17 @@ cmd_set_option_exec(struct cmd *self, struct cmdq_item *item)
 		}
 	}
 
-	server_tool_option_changed(oo, name);
 	options_push_changes(name);
 
 out:
+	options_change_end();
 	free(argument);
 	free(expanded);
 	free(name);
 	return (CMD_RETURN_NORMAL);
 
 fail:
+	options_change_end();
 	free(argument);
 	free(expanded);
 	free(name);
