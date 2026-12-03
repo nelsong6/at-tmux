@@ -1318,3 +1318,48 @@ at_programs_compose(__unused struct cmdq_item *item, __unused void *data)
 	at_programs_free(&declared);
 	return (CMD_RETURN_NORMAL);
 }
+
+/*
+ * make-system-session: the system session made whole, as the system-session
+ * alias this file composes from the declared programs does (gap d of ATT-55):
+ * created with every system window, in order, when it isn't there. A tool asks
+ * for it with a typed request, which no alias can be; a person may still type
+ * the alias. The alias's commands run as this command's, before it is answered.
+ */
+static enum cmd_retval	cmd_make_system_session_exec(struct cmd *,
+			    struct cmdq_item *);
+
+const struct cmd_entry cmd_make_system_session_entry = {
+	.name = "make-system-session",
+	.alias = NULL,
+
+	.args = { "", 0, 0, NULL },
+	.usage = "",
+
+	.flags = 0,
+	.exec = cmd_make_system_session_exec
+};
+
+static enum cmd_retval
+cmd_make_system_session_exec(__unused struct cmd *self,
+    struct cmdq_item *item)
+{
+	struct cmd_parse_result	*pr;
+	char			*alias;
+
+	if ((alias = cmd_get_alias("system-session")) == NULL) {
+		cmdq_error(item, "no program declares a system window");
+		return (CMD_RETURN_ERROR);
+	}
+	pr = cmd_parse_from_string(alias, NULL);
+	free(alias);
+	if (pr->status != CMD_PARSE_SUCCESS) {
+		cmdq_error(item, "the system session's commands: %s", pr->error);
+		free(pr->error);
+		return (CMD_RETURN_ERROR);
+	}
+	cmdq_insert_after(item, cmdq_get_command(pr->cmdlist,
+	    cmdq_get_state(item)));
+	cmd_list_free(pr->cmdlist);
+	return (CMD_RETURN_NORMAL);
+}

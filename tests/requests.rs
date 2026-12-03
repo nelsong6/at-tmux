@@ -786,3 +786,30 @@ fn every_field_is_typed() {
     let expected: BTreeSet<&str> = never_set().iter().map(|f| f.info().unwrap().0).collect();
     assert_eq!(never, expected, "the fields nothing here has a value for");
 }
+
+/// Gap (d): a tool makes the system session whole with a typed request, which no alias can
+/// be: MakeSystemSession runs the system-session alias the sessions role composes from the
+/// declared programs, and is answered once the session is there; a second asks for nothing
+/// new.
+#[test]
+fn make_system_session_is_a_request() {
+    let world = World::start("system");
+    let tool = connect(&world);
+    let alias = "command-alias[112]";
+    let set = world.tmux(&[
+        "set",
+        "-s",
+        alias,
+        "system-session=if -F '#{S:#{?#{==:#{session_name},system},1,}}' {} { new-session -d -s system -n first ; new-window -d -t system: -n second }",
+    ]);
+    assert!(set.status.success(), "set the alias");
+    tool.make_system_session(at_language::MakeSystemSession {})
+        .expect("the system session made");
+    let windows = world.tmux(&["list-windows", "-t", "=system", "-F", "#{window_name}"]);
+    let names = String::from_utf8_lossy(&windows.stdout).into_owned();
+    assert_eq!(names.lines().collect::<Vec<_>>(), ["first", "second"], "{names}");
+    tool.make_system_session(at_language::MakeSystemSession {})
+        .expect("made whole again");
+    let again = world.tmux(&["list-windows", "-t", "=system", "-F", "#{window_name}"]);
+    assert_eq!(String::from_utf8_lossy(&again.stdout), names, "nothing new");
+}
