@@ -1373,8 +1373,12 @@ at_glue_caller_pane(const At__CallerFacts *caller, u_int *pane)
 		server_tool_caller_nopane = 1;
 		return (1);
 	}
-	if (start_program_has_pid(pids, n)) {
+	if (start_program_has_pid(pids, n, &over)) {
 		free(pids);
+		if (over != 0 && window_pane_find_by_id(over - 1) != NULL) {
+			*pane = over - 1;
+			return (0);
+		}
 		server_tool_caller_nopane = 1;
 		return (1);
 	}

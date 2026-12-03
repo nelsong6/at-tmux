@@ -65,6 +65,7 @@ struct cmd_run_shell_data {
 	struct cmdq_item		*item;
 	struct session			*s;
 	int				 wp_id;
+	u_int				 over_pane; /* the pane it runs for, + 1 */
 	int				 pressed;
 	struct event			 timer;
 	int				 flags;
@@ -161,6 +162,13 @@ cmd_run_shell_exec(struct cmd *self, struct cmdq_item *item)
 		cdata->wp_id = wp->id;
 	else
 		cdata->wp_id = -1;
+	/*
+	 * Run by an attached client's key or menu, what it starts answers with the pane it
+	 * targets, the pane the menu is over (which-world, gap f).
+	 */
+	if (wp != NULL && c != NULL && (~c->flags & CLIENT_TOOL) &&
+	    c->session != NULL)
+		cdata->over_pane = wp->id + 1;
 
 	if (wait) {
 		cdata->client = c;
@@ -206,6 +214,7 @@ cmd_run_shell_timer(__unused int fd, __unused short events, void* arg)
 	const char			*cmd = cdata->cmd;
 	struct cmdq_item		*item = cdata->item, *new_item;
 	struct cmd_list			*cmdlist;
+	struct job			*job;
 	char				*error;
 
 	if (cdata->state == NULL) {
@@ -218,10 +227,13 @@ cmd_run_shell_timer(__unused int fd, __unused short events, void* arg)
 		/* A hook's or config file's: the global queue waits for it. */
 		if (item != NULL && cmdq_get_client(item) == NULL)
 			cdata->flags |= JOB_HOLDSQUEUE;
-		if (job_run(cmd, 0, NULL, NULL, cdata->s, cdata->cwd, NULL,
+		job = job_run(cmd, 0, NULL, NULL, cdata->s, cdata->cwd, NULL,
 		    cmd_run_shell_callback, cmd_run_shell_free, cdata,
-		    cdata->flags, -1, -1, -1, -1) == NULL)
+		    cdata->flags, -1, -1, -1, -1);
+		if (job == NULL)
 			cmd_run_shell_free(cdata);
+		else if (cdata->over_pane != 0)
+			job_set_pane(job, cdata->over_pane);
 		return;
 	}
 

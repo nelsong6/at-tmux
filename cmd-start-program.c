@@ -44,36 +44,44 @@ static enum cmd_retval	cmd_start_program_exec(struct cmd *, struct cmdq_item *);
 #ifdef _WIN32
 /* What start-program started on Windows, which runs as no job of tmux's. */
 static HANDLE	cmd_start_program_started[64];
+static u_int	cmd_start_program_over[64];	/* the pane it was started for, + 1 */
 static u_int	cmd_start_program_nstarted;
 #endif
 
 #ifdef _WIN32
 /* Keep a started program's handle while it runs; the oldest goes when full. */
 static void
-cmd_start_program_keep(HANDLE h)
+cmd_start_program_keep(HANDLE h, u_int over)
 {
 	u_int	i, n = 0;
 
 	for (i = 0; i < cmd_start_program_nstarted; i++) {
-		if (WaitForSingleObject(cmd_start_program_started[i], 0) == WAIT_TIMEOUT)
+		if (WaitForSingleObject(cmd_start_program_started[i], 0) == WAIT_TIMEOUT) {
+			cmd_start_program_over[n] = cmd_start_program_over[i];
 			cmd_start_program_started[n++] = cmd_start_program_started[i];
-		else
+		} else
 			CloseHandle(cmd_start_program_started[i]);
 	}
 	if (n == nitems(cmd_start_program_started)) {
 		CloseHandle(cmd_start_program_started[0]);
 		memmove(cmd_start_program_started, cmd_start_program_started + 1,
 		    (n - 1) * sizeof *cmd_start_program_started);
+		memmove(cmd_start_program_over, cmd_start_program_over + 1,
+		    (n - 1) * sizeof *cmd_start_program_over);
 		n--;
 	}
+	cmd_start_program_over[n] = over;
 	cmd_start_program_started[n++] = h;
 	cmd_start_program_nstarted = n;
 }
 #endif
 
-/* Whether any of pids is a program start-program started that still runs. */
+/*
+ * Whether any of pids is a program start-program started that still runs, with
+ * *over the pane it was started for + 1 (a person's key or menu), or 0.
+ */
 int
-start_program_has_pid(const u_int *pids, size_t n)
+start_program_has_pid(const u_int *pids, size_t n, u_int *over)
 {
 #ifdef _WIN32
 	u_int	i;
@@ -85,14 +93,17 @@ start_program_has_pid(const u_int *pids, size_t n)
 			continue;
 		id = GetProcessId(cmd_start_program_started[i]);
 		for (j = 0; j < n; j++) {
-			if (pids[j] == id)
+			if (pids[j] == id) {
+				*over = cmd_start_program_over[i];
 				return (1);
+			}
 		}
 	}
 #else
 	/* Elsewhere start-program runs a job, which job_has_pid finds. */
 	(void)pids;
 	(void)n;
+	(void)over;
 #endif
 	return (0);
 }
@@ -119,7 +130,8 @@ const struct cmd_entry cmd_start_program_entry = {
  * seen without a new server.
  */
 static int
-cmd_start_program_spawn(int argc, char **argv, struct args *args, pid_t *pid)
+cmd_start_program_spawn(int argc, char **argv, struct args *args, pid_t *pid,
+    u_int over)
 {
 	STARTUPINFOW		 si;
 	PROCESS_INFORMATION	 pi;
@@ -158,7 +170,7 @@ cmd_start_program_spawn(int argc, char **argv, struct args *args, pid_t *pid)
 		    &si, &pi);
 		if (ok) {
 			CloseHandle(pi.hThread);
-			cmd_start_program_keep(pi.hProcess);
+			cmd_start_program_keep(pi.hProcess, over);
 			*pid = (pid_t)pi.dwProcessId;
 		}
 		free(application);
@@ -170,7 +182,8 @@ cmd_start_program_spawn(int argc, char **argv, struct args *args, pid_t *pid)
 }
 #else
 static int
-cmd_start_program_spawn(int argc, char **argv, struct args *args, pid_t *pid)
+cmd_start_program_spawn(int argc, char **argv, struct args *args, pid_t *pid,
+    u_int over)
 {
 	struct environ		*env = environ_create();
 	struct args_value	*av;
@@ -183,8 +196,11 @@ cmd_start_program_spawn(int argc, char **argv, struct args *args, pid_t *pid)
 	    args != NULL ? args_get(args, 'c') : NULL, NULL,
 	    NULL, NULL, NULL, JOB_NOWAIT, -1, -1, -1, -1);
 	environ_free(env);
-	if (job != NULL)
+	if (job != NULL) {
 		*pid = job_get_pid(job);
+		if (over != 0)
+			job_set_pane(job, over);
+	}
 	return (job != NULL);
 }
 #endif
@@ -231,6 +247,8 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 	const char	 *keyname = args_get(args, 'K');
 	char		  self_path[4096];
 	pid_t		  pid = -1;
+	struct client	 *c;
+	u_int		  over = 0;
 
 	if (keyname != NULL) {
 		key = key_string_lookup_string(keyname);
@@ -260,7 +278,15 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 		argv[0] = xstrdup(self_path);
 		argc++;
 	}
-	ok = cmd_start_program_spawn(argc, argv, args, &pid);
+	/*
+	 * Started by a person's key or menu, it answers with the pane the menu is
+	 * over, that client's active pane (which-world, gap f).
+	 */
+	c = cmdq_get_client(item);
+	if (c != NULL && (~c->flags & CLIENT_TOOL) && c->session != NULL &&
+	    c->session->curw != NULL && c->session->curw->window->active != NULL)
+		over = c->session->curw->window->active->id + 1;
+	ok = cmd_start_program_spawn(argc, argv, args, &pid, over);
 	/*
 	 * Every start is recorded: a role started by its build's file (a program
 	 * moving itself onto a new build starts its successor so) is one of the
@@ -285,7 +311,7 @@ start_program_role(int argc, char **argv)
 {
 	pid_t	pid = -1;
 
-	if (!cmd_start_program_spawn(argc, argv, NULL, &pid))
+	if (!cmd_start_program_spawn(argc, argv, NULL, &pid, 0))
 		return (0);
 	server_move_started(pid, argc, argv);
 	return (1);

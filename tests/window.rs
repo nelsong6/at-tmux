@@ -63,10 +63,18 @@ const TESTS: &[Test] = &[
         "serves_under_its_own_name_after_a_move",
         serves_under_its_own_name_after_a_move,
     ),
+    (
+        "a_key_started_program_answers_with_its_pane",
+        a_key_started_program_answers_with_its_pane,
+    ),
 ];
 
 fn main() {
     if let Ok(mode) = std::env::var("ATT55_PANE") {
+        if mode == "where" {
+            where_am_i();
+            return;
+        }
         pane::run(&mode);
         return;
     }
@@ -441,6 +449,82 @@ struct Window {
     seen: Vec<to_window::Message>,
     /// The connection has ended.
     closed: bool,
+}
+
+/// Gap (f): a program a person's key (or the menu) starts answers with the pane it was
+/// started over, not as in no pane: the window presses a key bound to `run-shell -b`, and the
+/// program it runs asks the world which pane is its own.
+fn a_key_started_program_answers_with_its_pane() {
+    let world = World::start("keypane", "");
+    let mut window = Window::attach(&world, 80, 24);
+    window.until("the window drawn", drawn);
+    let out = world.dir.join("where.out");
+    let exe = std::env::current_exe().unwrap().display().to_string();
+    let out_text = out.display().to_string();
+    for (k, v) in [
+        ("ATT55_PANE", "where"),
+        ("ATT55_WHERE_WORLD", world.name.as_str()),
+        ("ATT55_WHERE_OUT", out_text.as_str()),
+    ] {
+        world.run(&["set-environment", "-g", k, v]);
+    }
+    world.run(&["bind-key", "-n", "F12", "run-shell", "-b", &exe]);
+    window.named_key(NamedKey::KeyF12);
+    let deadline = Instant::now() + WAIT;
+    let got = loop {
+        if let Ok(text) = std::fs::read_to_string(&out) {
+            if !text.is_empty() {
+                break text;
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the key's program never said where it is"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let pane = world.run(&["display-message", "-p", "-t", "primary", "#{pane_id}"]);
+    assert_eq!(
+        got.trim(),
+        pane.trim().trim_start_matches('%'),
+        "a program the key started answers with the pane it was pressed over"
+    );
+}
+
+/// `ATT55_PANE=where`: asks the world in ATT55_WHERE_WORLD which pane this process is in
+/// and writes its number, or `none`, to ATT55_WHERE_OUT.
+fn where_am_i() {
+    let (Ok(name), Ok(out)) = (
+        std::env::var("ATT55_WHERE_WORLD"),
+        std::env::var("ATT55_WHERE_OUT"),
+    ) else {
+        return;
+    };
+    let line = match at_language::World::connect(&name).and_then(|tool| {
+        tool.query(at_language::Query {
+            target: Some(at_language::Target {
+                target: Some(at_language::target::Target::Caller(at_language::Caller {})),
+            }),
+            fields: vec![at_language::FieldRef {
+                field: Some(at_language::field_ref::Field::Known(
+                    at_language::Field::PaneId as i32,
+                )),
+            }],
+        })
+    }) {
+        Ok(record) => record
+            .values
+            .iter()
+            .find_map(|fv| match &fv.value {
+                Some(at_language::Value {
+                    value: Some(at_language::value::Value::Pane(p)),
+                }) => Some(p.id.to_string()),
+                _ => None,
+            })
+            .unwrap_or_else(|| "none".into()),
+        Err(e) => format!("error: {e}"),
+    };
+    let _ = std::fs::write(out, line);
 }
 
 impl Window {

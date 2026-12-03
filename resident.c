@@ -50,6 +50,7 @@ struct resident {
 	time_t			 started;
 	int			 quit;	/* replaced by a new release */
 	u_int			 menus;	/* menus open on it */
+	u_int			 over;	/* its last menu's pane id + 1, or 0 */
 	int			 busy;	/* in its own callback: not freed yet */
 
 	TAILQ_ENTRY(resident)	 entry;
@@ -168,6 +169,30 @@ resident_start(struct resident *r)
 	}
 	r->started = time(NULL);
 	log_debug("%s: %s", __func__, r->program);
+	return (0);
+}
+
+/*
+ * The pane a menu is over (its popup's, id + 1): the resident remembers its last,
+ * so a program it starts for a pick, once the menu has closed, answers with the
+ * pane the menu was over (which-world, gap f).
+ */
+void
+resident_menu_set_pane(struct resident_menu *rm, u_int id_plus_one)
+{
+	rm->r->over = id_plus_one;
+}
+
+/* The pane a resident's process answers with, id + 1; 0 for none or no resident. */
+u_int
+resident_over(struct job *job)
+{
+	struct resident	*r;
+
+	TAILQ_FOREACH(r, &residents, entry) {
+		if (r->job == job)
+			return (r->over);
+	}
 	return (0);
 }
 

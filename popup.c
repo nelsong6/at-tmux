@@ -980,6 +980,10 @@ popup_display_resident(int flags, enum box_lines lines, struct cmdq_item *item,
 		popup_discard(pd);
 		return (-1);
 	}
+	/* What the menu starts answers as the pane it is over (which-world). */
+	if (c != NULL && c->session != NULL && c->session->curw != NULL &&
+	    c->session->curw->window->active != NULL)
+		job_set_pane(pd->job, c->session->curw->window->active->id + 1);
 	popup_show(pd);
 	return (0);
 }

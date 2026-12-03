@@ -651,6 +651,8 @@ void
 job_set_pane(struct job *job, u_int id_plus_one)
 {
 	job->over_pane = id_plus_one;
+	if (job->menu != NULL)
+		resident_menu_set_pane(job->menu, id_plus_one);
 }
 
 /*
@@ -669,6 +671,12 @@ job_has_pid(const u_int *pids, size_t n, u_int *over)
 		for (i = 0; i < n; i++) {
 			if ((pid_t)pids[i] == job->pid) {
 				*over = job->over_pane;
+				/*
+				 * A resident's process: a program it starts for a
+				 * pick answers with the pane the menu was over.
+				 */
+				if (*over == 0)
+					*over = resident_over(job);
 				return (1);
 			}
 		}

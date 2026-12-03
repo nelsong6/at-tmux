@@ -2749,8 +2749,11 @@ void		 job_check_died(pid_t, int);
 int		 job_get_status(struct job *);
 pid_t		 job_get_pid(struct job *);
 void		 job_set_pane(struct job *, u_int);
+struct resident_menu;
+u_int		 resident_over(struct job *);
+void		 resident_menu_set_pane(struct resident_menu *, u_int);
 int		 job_has_pid(const u_int *, size_t, u_int *);
-int		 start_program_has_pid(const u_int *, size_t);
+int		 start_program_has_pid(const u_int *, size_t, u_int *);
 int		 start_program_self(char *, size_t);
 int		 start_program_role(int, char **);
 
