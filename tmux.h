@@ -2452,6 +2452,7 @@ const char	*socket_label(const char *);
 char		*socket_label_path(const char *, char **);
 extern const char	*shell_command;
 extern int		 ptm_fd;
+extern int		 server_keep_empty;
 extern const char	*shell_command;
 int		 checkshell(const char *);
 void		 setblocking(int, int);

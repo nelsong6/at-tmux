@@ -442,6 +442,9 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 #ifndef _WIN32
 	else
 		options_set_number(global_options, "exit-empty", 0);
+#else
+	else if (server_keep_empty)
+		options_set_number(global_options, "exit-empty", 0);
 #endif
 
 	if (lockfd >= 0) {

@@ -52,6 +52,12 @@ struct environ	*global_environ;
 struct timeval	 start_time;
 const char	*socket_path;
 int		 ptm_fd = -1;
+/*
+ * A world started in the foreground by name (-D -L, `ordos sessions <world>`)
+ * keeps serving with no session, as -D does elsewhere. On Windows a client
+ * starts its server as -D -S, which ends with its last session as before.
+ */
+int		 server_keep_empty;
 const char	*shell_command;
 
 static __dead void	 usage(int);
@@ -700,6 +706,8 @@ tmux_main(int argc, char **argv)
 		usage(1);
 	if ((flags & CLIENT_NOFORK) && argc != 0)
 		usage(1);
+	if ((flags & CLIENT_NOFORK) && label != NULL && path == NULL)
+		server_keep_empty = 1;
 
 #ifndef _WIN32
 	if ((ptm_fd = getptmfd()) == -1)
