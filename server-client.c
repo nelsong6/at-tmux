@@ -547,7 +547,13 @@ server_client_set_session(struct client *c, struct session *s)
 	else if (s == NULL)
 		c->last_session = NULL;
 	c->session = s;
-	c->flags |= CLIENT_FOCUSED;
+	/*
+	 * A window's focus is only what it says (Focus): one opened or brought
+	 * back behind another program has none, and says nothing until it gains
+	 * it (ATT-55, a replaced window came back in front).
+	 */
+	if (~c->flags & CLIENT_CELLS)
+		c->flags |= CLIENT_FOCUSED;
 
 	if (old != NULL && old->curw != NULL)
 		window_update_focus(old->curw->window);

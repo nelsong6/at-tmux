@@ -145,6 +145,8 @@ server_window_attach(struct client *c, const At__Attach *at)
 	size_t			 i;
 
 	c->flags |= CLIENT_CELLS|CLIENT_UTF8|CLIENT_TERMINAL;
+	/* Its focus comes from its Focus messages, never assumed. */
+	c->flags &= ~CLIENT_FOCUSED;
 	if (at->read_only)
 		c->flags |= CLIENT_READONLY;
 	if (at->ignore_size)
