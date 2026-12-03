@@ -27,12 +27,12 @@
  *
  * This file also writes the parts of the glue it declares for the sessions
  * role: the caller's pane, the fields the definition's options don't place,
- * and the answer setters.
+ * and the answer setters. A Query's or List's fields are the values format.c's
+ * callbacks return, typed at the source (step 4, format_field).
  *
  * Later (not here): Wait as a waiter that doesn't hold the queue, Subscribe,
- * events and hooks with typed actions (section 2, steps 5-7); format.c's
- * callbacks typed at the source (step 4); the command role's half of the glue
- * (at_glue_extra_from_*, section 5).
+ * events and hooks with typed actions (section 2, steps 5-7); the command
+ * role's half of the glue (at_glue_extra_from_*, section 5).
  */
 
 #include <sys/types.h>
@@ -299,64 +299,92 @@ server_tool_new_session(struct cmdq_item *item, struct session *s)
 	return (1);
 }
 
-/*
- * A field's value from the text its format callback gives. Converting text
- * back is for now: the callbacks are to return typed values at the source
- * (language-and-tools.md section 2 step 4, a later task), and this goes then.
- */
+/* A value that is not set here. */
 static At__Value *
-server_tool_value(At__ValueType type, const char *text)
+server_tool_unset(void)
 {
 	At__Value	*v;
-	const char	*s = text;
-	char		*end;
-	long long	 n;
 
 	v = xcalloc(1, sizeof *v);
 	at__value__init(v);
-	if (type == AT__VALUE_TYPE__VALUE_TYPE_TEXT) {
+	v->value_case = AT__VALUE__VALUE_UNSET;
+	v->unset = xcalloc(1, sizeof *v->unset);
+	at__unset__init(v->unset);
+	return (v);
+}
+
+/*
+ * A field's value as its format callback types it. Takes the text. A time
+ * tmux never set (zero) is no moment, as #{...} shows it.
+ */
+static At__Value *
+server_tool_value(struct format_value *fv)
+{
+	At__Value	*v;
+	struct timeval	*tv;
+
+	switch (fv->type) {
+	case FORMAT_VALUE_TEXT:
+		if (fv->u.text.s == NULL)
+			return (server_tool_unset());
+		break;
+	case FORMAT_VALUE_NUMBER:
+		if (!fv->u.number.set)
+			return (server_tool_unset());
+		break;
+	case FORMAT_VALUE_FLAG:
+		if (!fv->u.flag.set)
+			return (server_tool_unset());
+		break;
+	case FORMAT_VALUE_TIME:
+		if (!fv->u.time.set || !timerisset(&fv->u.time.tv))
+			return (server_tool_unset());
+		break;
+	case FORMAT_VALUE_PANE:
+		if (!fv->u.pane.set)
+			return (server_tool_unset());
+		break;
+	case FORMAT_VALUE_WINDOW:
+		if (!fv->u.window.set)
+			return (server_tool_unset());
+		break;
+	case FORMAT_VALUE_SESSION:
+		if (!fv->u.session.set)
+			return (server_tool_unset());
+		break;
+	}
+
+	v = xcalloc(1, sizeof *v);
+	at__value__init(v);
+	switch (fv->type) {
+	case FORMAT_VALUE_TEXT:
 		v->value_case = AT__VALUE__VALUE_TEXT;
-		v->text = xstrdup(text);
-		return (v);
-	}
-	if (type == AT__VALUE_TYPE__VALUE_TYPE_PANE && *s == '%')
-		s++;
-	else if (type == AT__VALUE_TYPE__VALUE_TYPE_WINDOW && *s == '@')
-		s++;
-	else if (type == AT__VALUE_TYPE__VALUE_TYPE_SESSION && *s == '$')
-		s++;
-	n = strtoll(s, &end, 10);
-	if (*s == '\0' || *end != '\0') {
-		/* No number here (a pane with no mouse, say): no value. */
-		v->value_case = AT__VALUE__VALUE_UNSET;
-		v->unset = xcalloc(1, sizeof *v->unset);
-		at__unset__init(v->unset);
-		return (v);
-	}
-	switch (type) {
-	case AT__VALUE_TYPE__VALUE_TYPE_FLAG:
-		v->value_case = AT__VALUE__VALUE_FLAG;
-		v->flag = (n != 0);
+		v->text = fv->u.text.s;
 		break;
-	case AT__VALUE_TYPE__VALUE_TYPE_TIME:
-		v->value_case = AT__VALUE__VALUE_TIME;
-		v->time = n * 1000;
-		break;
-	case AT__VALUE_TYPE__VALUE_TYPE_PANE:
-		v->value_case = AT__VALUE__VALUE_PANE;
-		v->pane = server_tool_pane_id(n);
-		break;
-	case AT__VALUE_TYPE__VALUE_TYPE_WINDOW:
-		v->value_case = AT__VALUE__VALUE_WINDOW;
-		v->window = server_tool_window_id(n);
-		break;
-	case AT__VALUE_TYPE__VALUE_TYPE_SESSION:
-		v->value_case = AT__VALUE__VALUE_SESSION;
-		v->session = server_tool_session_id(n);
-		break;
-	default:
+	case FORMAT_VALUE_NUMBER:
 		v->value_case = AT__VALUE__VALUE_NUMBER;
-		v->number = n;
+		v->number = fv->u.number.n;
+		break;
+	case FORMAT_VALUE_FLAG:
+		v->value_case = AT__VALUE__VALUE_FLAG;
+		v->flag = fv->u.flag.on;
+		break;
+	case FORMAT_VALUE_TIME:
+		tv = &fv->u.time.tv;
+		v->value_case = AT__VALUE__VALUE_TIME;
+		v->time = (int64_t)tv->tv_sec * 1000 + tv->tv_usec / 1000;
+		break;
+	case FORMAT_VALUE_PANE:
+		v->value_case = AT__VALUE__VALUE_PANE;
+		v->pane = server_tool_pane_id(fv->u.pane.id);
+		break;
+	case FORMAT_VALUE_WINDOW:
+		v->value_case = AT__VALUE__VALUE_WINDOW;
+		v->window = server_tool_window_id(fv->u.window.id);
+		break;
+	case FORMAT_VALUE_SESSION:
+		v->value_case = AT__VALUE__VALUE_SESSION;
+		v->session = server_tool_session_id(fv->u.session.id);
 		break;
 	}
 	return (v);
@@ -369,24 +397,33 @@ server_tool_add_field(At__Record *r, struct format_tree *ft,
 {
 	const struct at_glue_field	*f = NULL;
 	At__FieldValue			*fv;
-	At__ValueType			 type = AT__VALUE_TYPE__VALUE_TYPE_TEXT;
+	At__Value			*value;
+	struct format_value		 typed;
 	char				*name, *text;
 
 	if (ref->field_case == AT__FIELD_REF__FIELD_KNOWN) {
 		f = at_glue_field_by_id(ref->known);
-		if (f == NULL)
+		if (f == NULL || !format_field(ft, f->name, &typed))
 			return;
-		name = xstrdup(f->name);
-		type = f->type;
-	} else if (ref->field_case == AT__FIELD_REF__FIELD_USER_OPTION)
+		value = server_tool_value(&typed);
+	} else if (ref->field_case == AT__FIELD_REF__FIELD_USER_OPTION) {
 		xasprintf(&name, "@%s", ref->user_option);
-	else
+		text = format_option(ft, name);
+		free(name);
+		if (text == NULL)
+			value = server_tool_unset();
+		else {
+			value = xcalloc(1, sizeof *value);
+			at__value__init(value);
+			value->value_case = AT__VALUE__VALUE_TEXT;
+			value->text = text;
+		}
+	} else
 		return;
-
-	text = format_value(ft, name);
-	free(name);
-	if (text == NULL && !asked)
+	if (value->value_case == AT__VALUE__VALUE_UNSET && !asked) {
+		protobuf_c_message_free_unpacked(&value->base, NULL);
 		return;
+	}
 
 	fv = xcalloc(1, sizeof *fv);
 	at__field_value__init(fv);
@@ -397,15 +434,7 @@ server_tool_add_field(At__Record *r, struct format_tree *ft,
 		fv->field->known = f->field;
 	else
 		fv->field->user_option = xstrdup(ref->user_option);
-	if (text == NULL) {
-		fv->value = xcalloc(1, sizeof *fv->value);
-		at__value__init(fv->value);
-		fv->value->value_case = AT__VALUE__VALUE_UNSET;
-		fv->value->unset = xcalloc(1, sizeof *fv->value->unset);
-		at__unset__init(fv->value->unset);
-	} else
-		fv->value = server_tool_value(type, text);
-	free(text);
+	fv->value = value;
 
 	r->values = xreallocarray(r->values, r->n_values + 1,
 	    sizeof *r->values);
@@ -509,8 +538,7 @@ server_tool_add_option(struct cmdq_item *item, struct options_entry *o,
 	const struct options_table_entry	*oe = options_table_entry(o);
 	At__Options				*m;
 	At__OptionValue				*ov;
-	At__ValueType				 type;
-	char					*value;
+	At__Value				*v;
 
 	if (ca == NULL)
 		return (0);
@@ -519,18 +547,28 @@ server_tool_add_option(struct cmdq_item *item, struct options_entry *o,
 		return (1);
 	m = ca->answer->options;
 
-	type = AT__VALUE_TYPE__VALUE_TYPE_TEXT;
-	if (oe != NULL && oe->type == OPTIONS_TABLE_NUMBER)
-		type = AT__VALUE_TYPE__VALUE_TYPE_NUMBER;
-	else if (oe != NULL && oe->type == OPTIONS_TABLE_FLAG)
-		type = AT__VALUE_TYPE__VALUE_TYPE_FLAG;
+	/* A number or flag option is its number; any other, its text. */
+	v = xcalloc(1, sizeof *v);
+	at__value__init(v);
+	if (oe != NULL && oe->type == OPTIONS_TABLE_NUMBER &&
+	    !options_is_array(o)) {
+		v->value_case = AT__VALUE__VALUE_NUMBER;
+		v->number = options_get_number(options_owner(o),
+		    options_name(o));
+	} else if (oe != NULL && oe->type == OPTIONS_TABLE_FLAG &&
+	    !options_is_array(o)) {
+		v->value_case = AT__VALUE__VALUE_FLAG;
+		v->flag = (options_get_number(options_owner(o),
+		    options_name(o)) != 0);
+	} else {
+		v->value_case = AT__VALUE__VALUE_TEXT;
+		v->text = options_to_string(o, idx, 1);
+	}
 
 	ov = xcalloc(1, sizeof *ov);
 	at__option_value__init(ov);
 	ov->name = xstrdup(name);
-	value = options_to_string(o, idx, 1);
-	ov->value = server_tool_value(type, value);
-	free(value);
+	ov->value = v;
 	ov->inherited = parent;
 	m->options = xreallocarray(m->options, m->n_options + 1,
 	    sizeof *m->options);

@@ -2545,6 +2545,41 @@ struct winlink		**sort_get_winlinks_session(struct session *, u_int *,
 struct format_tree;
 struct format_modifier;
 typedef void *(*format_cb)(struct format_tree *);
+
+/*
+ * A format variable's value, typed by its callback in format.c's table, one
+ * struct per type of the language's fields (at-fields.h): text (NULL: none),
+ * a number, a flag, a time, and pane, window and session ids. set is 0 when
+ * the variable has no value here.
+ */
+struct format_text	{ char *s; };
+struct format_number	{ int set; long long n; };
+struct format_flag	{ int set; int on; };
+struct format_time	{ int set; struct timeval tv; };
+struct format_pane	{ int set; u_int id; };
+struct format_window	{ int set; u_int id; };
+struct format_session	{ int set; u_int id; };
+enum format_value_type {
+	FORMAT_VALUE_TEXT,
+	FORMAT_VALUE_NUMBER,
+	FORMAT_VALUE_FLAG,
+	FORMAT_VALUE_TIME,
+	FORMAT_VALUE_PANE,
+	FORMAT_VALUE_WINDOW,
+	FORMAT_VALUE_SESSION
+};
+struct format_value {
+	enum format_value_type	type;
+	union {
+		struct format_text	text;
+		struct format_number	number;
+		struct format_flag	flag;
+		struct format_time	time;
+		struct format_pane	pane;
+		struct format_window	window;
+		struct format_session	session;
+	} u;
+};
 void		 format_tidy_jobs(void);
 const char	*format_skip(const char *, const char *);
 int		 format_true(const char *);
@@ -2564,7 +2599,9 @@ void		 format_each(struct format_tree *, void (*)(const char *,
 char		*format_pretty_time(time_t, int);
 char		*format_expand_time(struct format_tree *, const char *);
 char		*format_expand(struct format_tree *, const char *);
-char		*format_value(struct format_tree *, const char *);
+int		 format_field(struct format_tree *, const char *,
+		     struct format_value *);
+char		*format_option(struct format_tree *, const char *);
 char		*format_single(struct cmdq_item *, const char *,
 		     struct client *, struct session *, struct winlink *,
 		     struct window_pane *);

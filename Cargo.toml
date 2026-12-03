@@ -23,10 +23,10 @@ path = "src/main.rs"
 
 [dependencies]
 # The world's language: its Rust (the tests' window) and, by links metadata, its C,
-# which build.rs compiles. LOCAL ONLY: a path to at-protocol's att-55-language
+# which build.rs compiles. LOCAL ONLY: a path to at-protocol's att-55-fields
 # worktree beside this one, for the join's development; at the cutover this is a
 # git dependency by release tag (never a commit).
-at-language = { path = "../../../../at-protocol/.claude/worktrees/att-55-language/gen/rust" }
+at-language = { path = "../../../../at-protocol/.claude/worktrees/att-55-fields/gen/rust" }
 
 [build-dependencies]
 cc = { version = "1.2", features = ["parallel"] }
