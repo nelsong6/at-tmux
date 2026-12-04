@@ -1694,6 +1694,26 @@ fn move_role_helper() {
         std::process::exit(1);
     }
     let name = std::env::var("ATT55_MV_WORLD").expect("the world's name");
+    // `envshow` puts the ATT55_START its start gave it in @envshow_<build>, then signals
+    // envshow-<build>.
+    if role == "envshow" {
+        let start = std::env::var("ATT55_START").unwrap_or_else(|_| "none".into());
+        let tool = Tool::connect(&name).expect("connect");
+        tool.set_option(SetOption {
+            global: true,
+            name: format!("@envshow_{build}"),
+            value: Some(text(&start)),
+            ..Default::default()
+        })
+        .expect("set @envshow_<build>");
+        tool.signal(at_language::Signal {
+            channel: format!("envshow-{build}"),
+        })
+        .expect("signal envshow-<build>");
+        println!("{role} up from {build} with {start}");
+        std::thread::sleep(Duration::from_secs(300));
+        return;
+    }
     // `selfmover` moves itself (ordos.toml move = "message"): told Moving, it asks the world
     // to start the new build's `nomover` to move it, as at-claude starts its update, and
     // carries on.
@@ -2005,6 +2025,74 @@ fn move_waits_for_each_new_copy() {
     for (role, pid) in old.iter().chain(bg.iter()) {
         assert!(gone(*pid), "{role}'s old copy ended");
     }
+}
+
+/// A pane's program the move restarts keeps the environment it was started with (`new-window
+/// -e`, the language's Program.environment), as `split-window -e` and `new-session -e` gave
+/// it: tuimail's pane, started with TM_DATA_DIR, was respawned without it, and its new copy and
+/// its restored old one both exited 1 (proofs-5's p11 on r2). The sessions role's own move
+/// (upgrade-server) carries it with the pane, so a later move still has it.
+#[test]
+#[cfg(windows)]
+fn a_pane_the_move_restarts_keeps_its_start_environment() {
+    let exe = env!("CARGO_BIN_EXE_tmux");
+    let dir = std::path::Path::new(exe).parent().unwrap();
+    assert!(
+        dir.join("conpty.dll").exists() && dir.join("OpenConsole.exe").exists(),
+        "upgrade-server needs conpty.dll and OpenConsole.exe beside {exe}"
+    );
+    let world = World::start("moveenv");
+    let tool = connect(&world);
+    world.tmux(&["set-environment", "-g", "ATT55_MV_WORLD", &world.name]);
+    let a = fake_role_build(&world, "a");
+    let b = fake_role_build(&world, "b");
+    let shown = |build: &str| {
+        tool.wait(at_language::Wait {
+            channel: format!("envshow-{build}"),
+        })
+        .expect("wait for envshow");
+        let out = world.tmux(&["show-options", "-gv", &format!("@envshow_{build}")]);
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    let mut program = role_program(&a, "envshow");
+    program.environment = HashMap::from([("ATT55_START".to_string(), "kept".to_string())]);
+    tool.new_window(NewWindow {
+        target: Some(session("primary")),
+        detached: true,
+        program: Some(program),
+        ..Default::default()
+    })
+    .expect("a window running envshow with ATT55_START");
+    assert_eq!(shown("a"), "kept", "its start gave it ATT55_START");
+
+    let up = world.tmux(&["upgrade-server", exe]);
+    assert!(
+        up.status.success(),
+        "upgrade-server: {}",
+        String::from_utf8_lossy(&up.stderr)
+    );
+    let answer = tool
+        .r#move(at_language::Move {
+            folder: b.display().to_string(),
+            changed: vec!["envshow".into()],
+            ..Default::default()
+        })
+        .expect("the move's answer");
+    let moved = answer
+        .roles
+        .iter()
+        .find(|r| r.role == "envshow")
+        .unwrap_or_else(|| panic!("envshow in the move's answer: {answer:?}"));
+    assert_eq!(
+        moved.outcome(),
+        at_language::MoveOutcome::MoveMoved,
+        "{moved:?}"
+    );
+    assert_eq!(
+        shown("b"),
+        "kept",
+        "the move's new copy was started with the pane's start environment"
+    );
 }
 
 /// A role may have several starts that declare different readiness (feed's listener is up

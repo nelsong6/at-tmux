@@ -1077,6 +1077,8 @@ window_pane_destroy(struct window_pane *wp)
 	options_free(wp->options);
 	free((void *)wp->cwd);
 	free(wp->shell);
+	if (wp->start_environ != NULL)
+		environ_free(wp->start_environ);
 	free(wp->session_set_command);
 	cmd_free_argv(wp->argc, wp->argv);
 	colour_palette_free(&wp->palette);

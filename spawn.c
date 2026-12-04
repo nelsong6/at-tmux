@@ -447,6 +447,16 @@ spawn_pane(struct spawn_context *sc, char **cause)
 		new_wp->argv = cmd_copy_argv(argc, argv);
 	}
 
+	/*
+	 * Keep what -e gave this program, its start environment, for a
+	 * respawn of it that gives none of its own (the move's, pane_respawn).
+	 */
+	if (new_wp->start_environ != NULL)
+		environ_free(new_wp->start_environ);
+	new_wp->start_environ = environ_create();
+	if (sc->environ != NULL)
+		environ_copy(sc->environ, new_wp->start_environ);
+
 	/* Create an environment for this pane. */
 	child = environ_for_session(s, 0);
 	if (sc->environ != NULL)
