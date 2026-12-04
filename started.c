@@ -807,7 +807,7 @@ started_start(int argc, char **argv, int role, const char *cwd,
 	}
 	free(name);
 	snprintf(pidtext, sizeof pidtext, "%ld", (long)child);
-	log_message(was != NULL ? "started a successor" : "started", "role",
+	log_event(was != NULL ? "started a successor" : "started", "role",
 	    st->role, "pid", pidtext, "log", st->log != NULL ? st->log :
 	    "(its pane's)", (char *)NULL);
 	if (readiness == STARTED_READY_STARTED)
