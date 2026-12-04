@@ -1015,6 +1015,7 @@ window_pane_destroy(struct window_pane *wp)
 	struct window_pane_resize	*r1;
 
 	server_tool_pane_closed(wp);
+	started_pane_gone(wp);
 	window_pane_reset_mode_all(wp);
 	window_pane_release(wp);
 	free(wp->searchstr);
@@ -1211,6 +1212,7 @@ window_pane_release_drawn(struct window_pane *wp)
 	if (screen_is_blank(&wp->base))
 		return;
 	wp->flags |= PANE_DREW;
+	started_pane_drew(wp);
 	window_pane_release(wp);
 }
 

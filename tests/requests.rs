@@ -1097,3 +1097,172 @@ fn successor_of_a_pane_program_keeps_the_pane() {
     assert!(gone(next), "kill-pane ended the successor");
     assert!(gone(child), "and what the first program started");
 }
+
+/// Run by `move_waits_for_each_new_copy` as a role of a fake build (this test binary copied
+/// to `<build>\ordos.exe`, the role its first argument): it says what it is, so a pane shows
+/// it, and stays; the role `crasher` run from the build named `b` prints why and exits 3.
+#[test]
+#[ignore]
+#[cfg(windows)]
+fn move_role_helper() {
+    // Run as a fake build's ordos.exe, the role is its first argument (a respawn keeps the
+    // words, not a pane's own environment).
+    let exe = std::env::current_exe().unwrap();
+    if exe.file_name().and_then(|n| n.to_str()) != Some("ordos.exe") {
+        return;
+    }
+    let Some(role) = std::env::args().nth(1) else {
+        return;
+    };
+    let build = exe
+        .parent()
+        .and_then(|p| p.file_name())
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    if role == "crasher" && build == "b" {
+        println!("crasher can't start: no such thing");
+        // Time for the pane to show it before the process ends.
+        std::thread::sleep(Duration::from_secs(1));
+        std::process::exit(3);
+    }
+    println!("{role} up from {build}");
+    std::thread::sleep(Duration::from_secs(300));
+}
+
+/// A fake build: this test binary as `<world>\<name>\ordos.exe`.
+#[cfg(windows)]
+fn fake_role_build(world: &World, name: &str) -> std::path::PathBuf {
+    let dir = world.dir.join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(std::env::current_exe().unwrap(), dir.join("ordos.exe")).unwrap();
+    dir
+}
+
+/// The words that run role from build: libtest takes the role as a filter matching nothing.
+#[cfg(windows)]
+fn role_program(world: &World, build: &std::path::Path, role: &str) -> Program {
+    Program {
+        argv: vec![
+            build.join("ordos.exe").display().to_string(),
+            role.into(),
+            "--exact".into(),
+            "move_role_helper".into(),
+            "--ignored".into(),
+            "--nocapture".into(),
+        ],
+        environment: HashMap::from([
+            ("ATT55_MV_ROLE".to_string(), role.to_string()),
+            ("ATT55_MV_WORLD".to_string(), world.name.clone()),
+        ]),
+        ..Default::default()
+    }
+}
+
+/// The move answers a role moved only once its new copy is up, and failed with its exit and
+/// output when it ends at start (kb ordos-move-moved-means-running): a pane role respawned
+/// on the new build is moved once it has drawn; one whose new copy exits at start is failed
+/// with its exit code and what its pane showed; a background role is restarted, its old copy
+/// ended first, and is moved once its new copy is still running after starting. Nothing of
+/// an old copy is left.
+#[test]
+#[cfg(windows)]
+fn move_waits_for_each_new_copy() {
+    let world = World::start("moveup");
+    let tool = connect(&world);
+    let a = fake_role_build(&world, "a");
+    let b = fake_role_build(&world, "b");
+    let mut panes = HashMap::new();
+    for role in ["drawer", "crasher"] {
+        let made = tool
+            .new_window(NewWindow {
+                target: Some(session("primary")),
+                detached: true,
+                program: Some(role_program(&world, &a, role)),
+                ..Default::default()
+            })
+            .expect("a window running the role");
+        panes.insert(role, made.pane.expect("its pane").id);
+    }
+    let bg = tool
+        .start_program(StartProgram {
+            program: Some(role_program(&world, &a, "bg")),
+            ..Default::default()
+        })
+        .expect("start the background role");
+    // Each pane role has drawn before the move.
+    let deadline = Instant::now() + WAIT;
+    for (role, id) in &panes {
+        loop {
+            let shown = world.tmux(&["capture-pane", "-p", "-t", &format!("%{id}")]);
+            if String::from_utf8_lossy(&shown.stdout).contains(&format!("{role} up from a")) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "{role} never drew");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    let old_pids: HashMap<&str, u32> = world
+        .tmux(&["list-panes", "-a", "-F", "#{pane_id} #{pane_pid}"])
+        .stdout
+        .split(|c| *c == b'\n')
+        .filter_map(|l| {
+            let l = String::from_utf8_lossy(l).to_string();
+            let (id, pid) = l.split_once(' ')?;
+            let id: u32 = id.trim_start_matches('%').parse().ok()?;
+            let role = panes.iter().find(|(_, p)| **p == id)?.0;
+            Some((*role, pid.trim().parse().ok()?))
+        })
+        .collect();
+    assert_eq!(old_pids.len(), 2, "both pane roles' pids");
+
+    let answer = tool
+        .r#move(at_language::Move {
+            folder: b.display().to_string(),
+            changed: vec!["drawer".into(), "crasher".into(), "bg".into()],
+            ..Default::default()
+        })
+        .expect("the move's answer");
+    let of = |role: &str| {
+        answer
+            .roles
+            .iter()
+            .find(|r| r.role == role)
+            .unwrap_or_else(|| panic!("{role} in the move's answer: {answer:?}"))
+            .clone()
+    };
+    let drawer = of("drawer");
+    assert_eq!(
+        drawer.outcome(),
+        at_language::MoveOutcome::MoveMoved,
+        "{drawer:?}"
+    );
+    assert!(drawer.new_pid != 0 && running(drawer.new_pid));
+    let shown = world.tmux(&["capture-pane", "-p", "-t", &format!("%{}", panes["drawer"])]);
+    assert!(
+        String::from_utf8_lossy(&shown.stdout).contains("drawer up from b"),
+        "the drawer runs from the new build"
+    );
+    let crasher = of("crasher");
+    assert_eq!(
+        crasher.outcome(),
+        at_language::MoveOutcome::MoveFailed,
+        "{crasher:?}"
+    );
+    assert_eq!(crasher.exit, 3, "its new copy's exit: {crasher:?}");
+    assert!(
+        crasher.output.contains("crasher can't start"),
+        "what its pane showed: {crasher:?}"
+    );
+    let bgm = of("bg");
+    assert_eq!(
+        bgm.outcome(),
+        at_language::MoveOutcome::MoveMoved,
+        "{bgm:?}"
+    );
+    assert!(bgm.new_pid != 0 && bgm.new_pid != bg.pid && running(bgm.new_pid));
+    // Nothing of an old copy is left.
+    assert!(gone(bg.pid), "the background role's old copy ended");
+    for (role, pid) in &old_pids {
+        assert!(gone(*pid), "{role}'s old copy ended");
+    }
+}

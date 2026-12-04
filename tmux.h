@@ -2762,8 +2762,38 @@ int		 start_program_role(int, char **, pid_t *, char **);
 enum started_readiness {	/* as RoleReadiness numbers them */
 	STARTED_READY_STARTED = 0,
 	STARTED_READY_TOLD = 1,
-	STARTED_READY_CONNECTED = 2
+	STARTED_READY_CONNECTED = 2,
+	/* The world's own, for the move (kb ordos-move-moved-means-running): */
+	STARTED_READY_DRAWN = 3,	/* a pane's program, once it has drawn */
+	STARTED_READY_SETTLED = 4	/* still running a moment after starting */
 };
+/* An instance's state as a watch is told it. */
+struct started_state {
+	uint64_t	 id;
+	pid_t		 pid;
+	int		 ready;
+	int		 ended;
+	long long	 exit;
+	const char	*how;
+	const char	*output;
+	int		 argc;
+	char		**argv;
+};
+typedef void (*started_cb)(void *, const struct started_state *);
+enum started_watch_for {
+	STARTED_WATCH_UP,	/* a process other than the one given is up, or it ended */
+	STARTED_WATCH_END	/* it ended */
+};
+int		 started_watch(uint64_t, enum started_watch_for, pid_t,
+		     started_cb, void *);
+void		 started_unwatch(void *);
+int		 started_instance(pid_t, uint64_t *, enum started_readiness *);
+void		 started_stop(pid_t);
+void		 started_expect_pane(struct window_pane *, started_cb, void *);
+void		 started_pane_spawned(struct window_pane *);
+void		 started_pane_drew(struct window_pane *);
+void		 started_pane_exited(struct window_pane *, int);
+void		 started_pane_gone(struct window_pane *);
 int		 started_start(int, char **, int, const char *,
 		     struct environ *, u_int, enum started_readiness, pid_t,
 		     pid_t *, uint64_t *, char **);

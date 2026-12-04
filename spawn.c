@@ -753,8 +753,11 @@ complete:
 
 	environ_free(child);
 
-	if (sc->flags & SPAWN_RESPAWN)
+	if (sc->flags & SPAWN_RESPAWN) {
+		/* A pane the world waits on (the move's) runs an instance now. */
+		started_pane_spawned(new_wp);
 		return (new_wp);
+	}
 	if ((~sc->flags & SPAWN_DETACHED) || w->active == NULL) {
 		if (sc->flags & SPAWN_NONOTIFY)
 			window_set_active_pane(w, new_wp, 0);

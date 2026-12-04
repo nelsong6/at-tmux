@@ -827,6 +827,8 @@ server_child_exited(pid_t pid, int status)
 	RB_FOREACH_SAFE(w, windows, &windows, w1) {
 		TAILQ_FOREACH(wp, &w->panes, entry) {
 			if (wp->pid == pid) {
+				/* Its instance keeps its screen; the move hears. */
+				started_pane_exited(wp, status);
 				wp->status = status;
 				wp->flags |= PANE_STATUSREADY;
 				message = NULL;
