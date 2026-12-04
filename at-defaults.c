@@ -423,17 +423,30 @@ void
 at_defaults_late(void)
 {
 	const char	*conf = getenv("ORDOS_PROGRAMS_CONF");
-	char		*command;
+	char		*command, *path, *cp;
 
-	if (conf != NULL && *conf != '\0' && strpbrk(conf, "\"\\$") == NULL) {
-		xasprintf(&command, "source-file -q \"%s\"", conf);
+	/*
+	 * A Windows path's backslashes are separators, written as / so the
+	 * command line below reads them as they are; a quote or $ can't be
+	 * written there, so a file named with one is refused, and said so.
+	 */
+	path = (conf == NULL) ? NULL : xstrdup(conf);
+	for (cp = path; cp != NULL && *cp != '\0'; cp++) {
+		if (*cp == '\\')
+			*cp = '/';
+	}
+	if (path != NULL && *path != '\0' && strpbrk(path, "\"$") == NULL) {
+		xasprintf(&command, "source-file -q \"%s\"", path);
 		at_defaults_queue((const char *const *)&command, 1);
 		free(command);
 	} else {
-		if (conf != NULL && *conf != '\0')
-			log_debug("ORDOS_PROGRAMS_CONF ignored: %s", conf);
+		if (path != NULL && *path != '\0') {
+			log_message("ORDOS_PROGRAMS_CONF refused", "path", conf,
+			    "why", "a quote or $ in its name", NULL);
+		}
 		at_defaults_queue(at_late_commands, nitems(at_late_commands));
 	}
+	free(path);
 	cmdq_append(NULL, cmdq_get_callback(session_set_started,
 	    (void *)at_programs_start));
 }
