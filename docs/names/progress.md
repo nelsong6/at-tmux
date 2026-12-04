@@ -284,3 +284,8 @@ Nelson's live panes and their saved session set (`... tmux -T sixel -L at new-se
 ...`, which must become `session new -A -H` once the laptop runs ordos), and AHT-217's
 builders of them (at-home-tools, local branch `aht-217-remote-session`, view.go, not pushed:
 another session's work).
+
+Building ordos from the renames: ordos's committed Cargo.toml names at-tmux's
+`.claude/worktrees/ord-23-names` folder (LOCAL ONLY) and stays so; the builder checks
+this branch's head (`ord-23-names-crates`) out in that folder, not `ord-23-names`, which
+is history.
