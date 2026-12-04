@@ -59,3 +59,9 @@ prost = "0.14"
 [[test]]
 name = "window"
 harness = false
+
+# The regress scripts, run as CI ran them under CTest (tests/regress.rs): the entry's
+# own runner, since every script needs the whole binary.
+[[test]]
+name = "regress"
+harness = false
