@@ -101,21 +101,60 @@ struct draw_tap {
 };
 void	draw_tap_register(const struct draw_tap *);
 
+/*
+ * A picture a program placed in its pane, as the core hands it to a dialect:
+ * a virtual image's pixels, by the ID terminals know it by.
+ */
+struct draw_picture {
+	unsigned int		 id;		/* the core's number, for the log */
+	unsigned int		 at_id;		/* its ID on the terminal */
+	unsigned int		 width;		/* pixels */
+	unsigned int		 height;
+	unsigned int		 cols;		/* cells */
+	unsigned int		 rows;
+	unsigned int		 bpp;		/* bytes per pixel, 3 or 4 */
+	const unsigned char	*pixels;
+};
+
 /* An extension of the escape-code terminal's conversation. */
 struct terminal_dialect {
 	const char	*name;
 	/* The terminal is set up: say hello. */
 	void	(*hello)(unsigned int);
 	/*
-	 * A reply from the terminal: how many bytes are this dialect's (0 if
-	 * none, -1 if more are needed).
+	 * Input from the terminal: 0 if it starts with a reply in this
+	 * dialect, whose length is put in the last argument; -1 if it doesn't;
+	 * 1 if it is the start of one and more is needed.
 	 */
-	int	(*reply)(unsigned int, const char *, size_t);
-	/* The terminal was reset. */
+	int	(*reply)(unsigned int, const char *, size_t, size_t *);
+	/* The terminal was closed: nothing it was sent is known any more. */
 	void	(*reset)(unsigned int);
 	/* Whether the terminal takes pictures by ID in this dialect. */
 	int	(*speaks)(unsigned int);
+	/*
+	 * Show cells sc,sr of a picture's grid, nx by ny, at x,y on the
+	 * terminal, sending the picture first if it hasn't it.
+	 */
+	void	(*place)(unsigned int, const struct draw_picture *,
+		    unsigned int, unsigned int, unsigned int, unsigned int,
+		    unsigned int, unsigned int);
+	/* A picture is going: every terminal that has it forgets it. */
+	void	(*drop)(unsigned int);
 };
 void	terminal_dialect_register(const struct terminal_dialect *);
+
+/* What a dialect asks of the escape-code terminal it extends. */
+/* Whether the client's terminal is open. */
+int	draw_terminal_open(unsigned int);
+/*
+ * Whether its output is blocked (it can't keep up, and what is written now is
+ * discarded and redrawn later).
+ */
+int	draw_terminal_blocked(unsigned int);
+/*
+ * Write a string to it whole: nothing is discarded until the output has all
+ * gone, so it can't be cut off part-way.
+ */
+void	draw_terminal_write_whole(unsigned int, const char *);
 
 #endif /* ORDOS_DRAW_H */

@@ -440,6 +440,120 @@ draw_dialect_speaks(u_int client)
 	return (0);
 }
 
+/* The terminal is set up: each dialect says hello. */
+void
+draw_dialect_hello(u_int client)
+{
+	u_int	i;
+
+	for (i = 0; i < registry_ndialects; i++) {
+		if (registry_dialects[i]->hello != NULL)
+			registry_dialects[i]->hello(client);
+	}
+}
+
+/*
+ * Is the terminal's input a dialect's reply? 0 for a whole one (its length in
+ * size), 1 for the start of one, -1 for none.
+ */
+int
+draw_dialect_reply(u_int client, const char *buf, size_t len, size_t *size)
+{
+	u_int	i;
+	int	n;
+
+	*size = 0;
+	for (i = 0; i < registry_ndialects; i++) {
+		if (registry_dialects[i]->reply == NULL)
+			continue;
+		n = registry_dialects[i]->reply(client, buf, len, size);
+		if (n != -1)
+			return (n);
+	}
+	return (-1);
+}
+
+/* The terminal was closed. */
+void
+draw_dialect_reset(u_int client)
+{
+	u_int	i;
+
+	for (i = 0; i < registry_ndialects; i++) {
+		if (registry_dialects[i]->reset != NULL)
+			registry_dialects[i]->reset(client);
+	}
+}
+
+#ifdef ENABLE_SIXEL
+/* Place cells of a virtual image through the first dialect that places. */
+void
+draw_dialect_place(u_int client, struct image *im, u_int x, u_int y, u_int sc,
+    u_int sr, u_int nx, u_int ny)
+{
+	struct draw_picture	pic;
+	u_int			i;
+
+	pic.id = im->id;
+	pic.at_id = im->at_id;
+	pic.width = im->pwidth;
+	pic.height = im->pheight;
+	pic.cols = im->pcols;
+	pic.rows = im->prows;
+	pic.bpp = im->pbpp;
+	pic.pixels = im->pixels;
+	for (i = 0; i < registry_ndialects; i++) {
+		if (registry_dialects[i]->place != NULL) {
+			registry_dialects[i]->place(client, &pic, x, y, sc, sr,
+			    nx, ny);
+			return;
+		}
+	}
+}
+#endif
+
+/* A virtual image is going. */
+void
+draw_dialect_drop(u_int at_id)
+{
+	u_int	i;
+
+	for (i = 0; i < registry_ndialects; i++) {
+		if (registry_dialects[i]->drop != NULL)
+			registry_dialects[i]->drop(at_id);
+	}
+}
+
+int
+draw_terminal_open(u_int client)
+{
+	struct client	*c;
+
+	c = client_by_id(client);
+	return (c != NULL && (c->tty.flags & TTY_OPENED));
+}
+
+int
+draw_terminal_blocked(u_int client)
+{
+	struct client	*c;
+
+	c = client_by_id(client);
+	return (c != NULL && (c->tty.flags & TTY_BLOCK));
+}
+
+void
+draw_terminal_write_whole(u_int client, const char *s)
+{
+	struct client	*c;
+
+	c = client_by_id(client);
+	if (c == NULL)
+		return;
+	tty_puts(&c->tty, s);
+	c->tty.flags |= TTY_NOBLOCK;
+}
+
 /* Popup programs (3.8). */
 static const struct popup_provider	*registry_popup;
 

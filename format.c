@@ -2813,16 +2813,27 @@ format_cb_world_file(__unused struct format_tree *ft)
  * Callback for at_protocol_version: the at-protocol commit this build pinned.
  * Defined in every build, as at-fields.h lists the field in every build (one
  * made with --disable-at-protocol didn't compile); a build without at-protocol
- * has none, and the format is empty there, which every reader refuses.
+ * has none, and the format is empty there, which every reader refuses. The
+ * window link registers the value (format_register), so the core doesn't name
+ * it.
  */
 static struct format_text
-format_cb_at_protocol_version(__unused struct format_tree *ft)
+format_cb_at_protocol_version(struct format_tree *ft)
 {
-#ifdef HAVE_AT_PROTOCOL
-	return (format_text(xstrdup(tty_at_version())));
-#else
-	return (FORMAT_UNSET(text));
-#endif
+	format_field_cb		 cb;
+	struct format_place	 place;
+	char			*value;
+
+	/* The window link registers it (ORD-23): the core names no piece. */
+	if ((cb = format_registered("at_protocol_version")) == NULL)
+		return (FORMAT_UNSET(text));
+	place.client = (ft->c == NULL ? ORDOS_NONE : ft->c->id);
+	place.session = (ft->s == NULL ? ORDOS_NONE : ft->s->id);
+	place.tab = (ft->w == NULL ? ORDOS_NONE : ft->w->id);
+	place.pane = (ft->wp == NULL ? ORDOS_NONE : ft->wp->id);
+	if ((value = cb(&place)) == NULL)
+		return (FORMAT_UNSET(text));
+	return (format_text(value));
 }
 
 /* Callback for sixel_support. */

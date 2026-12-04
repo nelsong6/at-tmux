@@ -558,7 +558,7 @@ server_window_dispatch(struct client *c, const void *data, size_t len)
 		server_window_clipboard(c, fw->clipboard);
 		break;
 	case AT__FROM_WINDOW__MESSAGE_EFFECTS:
-		tty_at_effects_names(&c->tty, fw->effects->names,
+		tty_at_effects_names(c->id, fw->effects->names,
 		    fw->effects->n_names);
 		break;
 	case AT__FROM_WINDOW__MESSAGE_DETACH:
@@ -733,12 +733,10 @@ server_window_pane_reset(struct event_facts *ef, __unused void *data)
 static void
 server_window_redrawn(struct event_facts *ef, __unused void *data)
 {
-	struct client	*c = client_by_id(ef->client);
-
-	if (c == NULL)
+	if (!client_exists(ef->client))
 		return;
-	tty_at_spare_update(c);
-	tty_at_background_update(c);
+	tty_at_spare_update(ef->client);
+	tty_at_background_update(ef->client);
 }
 
 /* A window's effect set by hand reaches the terminal (ATT-43). */
@@ -759,6 +757,7 @@ window_register(void)
 	event_listen(EVENT_DRAWN, server_window_drawn, NULL);
 #ifdef HAVE_AT_PROTOCOL
 	terminal_dialect_register(&tty_at_dialect);
+	format_register("at_protocol_version", tty_at_format_version);
 	event_listen(EVENT_PANE_MESSAGE, server_window_pane_message, NULL);
 	event_listen(EVENT_PANE_RESET, server_window_pane_reset, NULL);
 	event_listen(EVENT_CLIENT_REDRAWN, server_window_redrawn, NULL);

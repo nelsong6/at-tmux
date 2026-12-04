@@ -827,9 +827,8 @@ tty_keys_next(struct tty *tty)
 		return (0);
 	log_debug("%s: keys are %zu (%.*s)", c->name, len, (int)len, buf);
 
-#ifdef HAVE_AT_PROTOCOL
-	/* Is this an at-protocol message (the terminal's hello)? */
-	switch (tty_keys_at(tty, buf, len, &size)) {
+	/* Is this a reply in a dialect (at-protocol's hello)? */
+	switch (draw_dialect_reply(c->id, buf, len, &size)) {
 	case 0:		/* yes */
 		key = KEYC_UNKNOWN;
 		goto complete_key;
@@ -838,7 +837,6 @@ tty_keys_next(struct tty *tty)
 	case 1:		/* partial */
 		goto partial_key;
 	}
-#endif
 
 	/* Is this a clipboard response? */
 	switch (tty_keys_clipboard(tty, buf, len, &size)) {

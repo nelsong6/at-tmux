@@ -681,9 +681,7 @@ tty_send_requests(struct tty *tty)
 			tty_puts(tty, "\033[>q");
 		tty_puts(tty, "\033]10;?\033\\\033]11;?\033\\");
 		tty->flags |= (TTY_WAITBG|TTY_WAITFG);
-#ifdef HAVE_AT_PROTOCOL
-		tty_at_hello(tty);
-#endif
+		draw_dialect_hello(tty->client->id);
 		tty_exchanged(tty);
 	} else
 		tty->flags |= TTY_ALL_REQUEST_FLAGS;
@@ -811,9 +809,7 @@ tty_close(struct tty *tty)
 
 		tty_term_free(tty->term);
 		tty_keys_free(tty);
-#ifdef HAVE_AT_PROTOCOL
-		tty_at_reset(tty);
-#endif
+		draw_dialect_reset(tty->client->id);
 
 		tty->flags &= ~TTY_OPENED;
 	}
@@ -2802,7 +2798,8 @@ tty_cmd_sixelimage(struct tty *tty, const struct tty_ctx *ctx)
 		if (image_pixels(im) == 0 &&
 		    tty_clamp_area(tty, ctx, cx, cy, im->pcols, im->prows, &i,
 		    &j, &x, &y, &rx, &ry))
-			tty_at_place(tty, im, x, y, i, j, rx, ry);
+			draw_dialect_place(tty->client->id, im, x, y, i, j, rx,
+			    ry);
 		return;
 	}
 

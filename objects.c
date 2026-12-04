@@ -207,6 +207,41 @@ world_socket_path(void)
 	return (socket_path);
 }
 
+long long
+world_start_seconds(void)
+{
+	return ((long long)start_time.tv_sec);
+}
+
+void
+client_status_message(u_int id, int delay, int ignore_styles, int ignore_keys,
+    int no_freeze, const char *fmt, ...)
+{
+	struct client	*c;
+	va_list		 ap;
+	char		*s;
+
+	c = client_by_id(id);
+	if (c == NULL)
+		return;
+	va_start(ap, fmt);
+	xvasprintf(&s, fmt, ap);
+	va_end(ap);
+	status_message_set(c, delay, ignore_styles, ignore_keys, no_freeze,
+	    "%s", s);
+	free(s);
+}
+
+void
+client_redraw(u_int id)
+{
+	struct client	*c;
+
+	c = client_by_id(id);
+	if (c != NULL)
+		server_redraw_client(c);
+}
+
 void
 message_add(const char *fmt, ...)
 {

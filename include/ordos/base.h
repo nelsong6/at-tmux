@@ -80,6 +80,8 @@ const char	*home_folder(void);
 const char	*signal_name(int);
 /* The path of this world's socket or pipe. */
 const char	*world_socket_path(void);
+/* When this world's server process started, in seconds since the epoch. */
+long long	 world_start_seconds(void);
 /* Add a line to the server's messages (show-messages). */
 void		 message_add(const char *, ...) ORDOS_PRINTF(1, 2);
 

@@ -45,6 +45,15 @@ int		 client_size(unsigned int, unsigned int *, unsigned int *);
 /* Show a message on a client's status line until a key. */
 void		 client_show_message(unsigned int, const char *, ...)
 		     ORDOS_PRINTF(2, 3);
+/*
+ * Show a message on a client's status line: for delay milliseconds (0 until
+ * a key, -1 for display-time), its styles shown or not, keys going on to the
+ * pane or not, and whether the status line keeps redrawing under it.
+ */
+void		 client_status_message(unsigned int, int, int, int, int,
+		     const char *, ...) ORDOS_PRINTF(6, 7);
+/* Draw a client's whole screen again. */
+void		 client_redraw(unsigned int);
 
 /* A session's name, or NULL. */
 const char	*session_name(unsigned int);

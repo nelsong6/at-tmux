@@ -3858,6 +3858,8 @@ void	tty_cells_bell(struct tty *);
 void	tty_cells_raise(struct tty *);
 void	tty_cells_selection(struct tty *, const char *, const char *, size_t);
 int	tty_cells_at(struct tty *, const struct at_proto_msg *);
+int	tty_cells_has(u_int);
+int	tty_cells_at_client(u_int, const struct at_proto_msg *);
 void	tty_cells_exit(struct client *);
 void	tty_cells_set_colours(struct tty *, int, int, const u_int *, u_int);
 int	tty_cells_palette(struct tty *, u_int);
@@ -3924,24 +3926,16 @@ struct tty_at_client {
 	int		 at_background_sent;
 	TAILQ_ENTRY(tty_at_client) entry;
 };
-struct tty_at_client *tty_at_of(struct tty *);
+struct tty_at_client *tty_at_record(u_int);
 void		 tty_at_forget(u_int);
 extern const struct terminal_dialect tty_at_dialect;
-const char	*tty_at_version(void);
-void		 tty_at_hello(struct tty *);
-void		 tty_at_answered(struct tty *, const char *);
-void		 tty_at_place(struct tty *, struct image *, u_int, u_int, u_int,
-		     u_int, u_int, u_int);
-void		 tty_at_drop(struct image *);
-void		 tty_at_reset(struct tty *);
-int		 tty_keys_at(struct tty *, const char *, size_t, size_t *);
+char		*tty_at_format_version(const struct format_place *);
 int		 tty_at_from_pane(struct window_pane *, const char *, size_t);
 void		 tty_at_pane_reset(struct window_pane *);
-void		 tty_at_spare_space(struct tty *, u_int);
-void		 tty_at_spare_update(struct client *);
+void		 tty_at_spare_update(u_int);
 void		 tty_at_spare_window(struct window *);
-void		 tty_at_background_update(struct client *);
-void		 tty_at_effects_names(struct tty *, char **, u_int);
+void		 tty_at_background_update(u_int);
+void		 tty_at_effects_names(u_int, char **, u_int);
 
 void		 tty_at_background_all(void);
 #endif
@@ -3987,8 +3981,20 @@ void		 server_crashing(const char *);
 /* objects.c */
 struct client	*client_by_id(u_int);
 
-/* registry.c: whether a dialect takes pictures by ID on this client's terminal. */
+/*
+ * registry.c: the terminal's dialects (draw.h), as the core calls them: whether
+ * one takes pictures by ID on this client's terminal, hello, a reply, the
+ * terminal closed, a picture placed or going (by its at-id).
+ */
 int		 draw_dialect_speaks(u_int);
+void		 draw_dialect_hello(u_int);
+int		 draw_dialect_reply(u_int, const char *, size_t, size_t *);
+void		 draw_dialect_reset(u_int);
+void		 draw_dialect_drop(u_int);
+#ifdef ENABLE_SIXEL
+void		 draw_dialect_place(u_int, struct image *, u_int, u_int, u_int,
+		     u_int, u_int, u_int);
+#endif
 
 /* tty.c: the terminal model a drawing backend reads (draw.h). */
 const struct draw_terminal *tty_draw_terminal(struct tty *);

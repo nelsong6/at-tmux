@@ -195,9 +195,7 @@ image_virtual_free(struct image *im)
 {
 	struct screen	*s = im->s;
 
-#ifdef HAVE_AT_PROTOCOL
-	tty_at_drop(im);
-#endif
+	draw_dialect_drop(im->at_id);
 	TAILQ_REMOVE(&s->virtual_images, im, entry);
 	s->virtual_image_count--;
 	sixel_free(im->data);
@@ -353,13 +351,12 @@ tty_draw_placeholders(struct tty *tty, struct screen *s, u_int px, u_int py,
 			continue;
 		log_debug("%s: id=%u row=%u cols %u-%u at %u,%u", __func__,
 		    id, row, col, col + run, atx + start, aty);
-#ifdef HAVE_AT_PROTOCOL
 		if (draw_dialect_speaks(tty->client->id) &&
 		    image_pixels(im) == 0) {
-			tty_at_place(tty, im, atx + start, aty, col, row, run, 1);
+			draw_dialect_place(tty->client->id, im, atx + start,
+			    aty, col, row, run, 1);
 			continue;
 		}
-#endif
 		if ((~tty->term->flags & TERM_SIXEL) &&
 		    !tty_term_has(tty->term, TTYC_SXL))
 			continue;

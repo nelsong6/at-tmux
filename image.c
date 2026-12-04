@@ -56,10 +56,8 @@ image_free(struct image *im)
 
 	image_log(im, __func__, NULL);
 
-#ifdef HAVE_AT_PROTOCOL
 	if (im->at_id != 0)
-		tty_at_drop(im);
-#endif
+		draw_dialect_drop(im->at_id);
 	TAILQ_REMOVE(&s->images, im, entry);
 	s->image_count--;
 	sixel_free(im->data);

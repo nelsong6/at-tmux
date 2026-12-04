@@ -829,7 +829,7 @@ tty_cells_start(struct tty *tty)
 	struct tty_cells	*tc = tty->cells;
 
 	tty->flags |= TTY_STARTED;
-	tty_at_of(tty)->at_speaks = 1;
+	tty_at_record(tty->client->id)->at_speaks = 1;
 	tc->cursor_sent = 0;
 	tty_invalidate(tty);
 	/*
@@ -1101,16 +1101,16 @@ tty_cells_upgrade_save(struct evbuffer *evb, struct tty *tty)
 
 	for (i = 0; i < 256; i++)
 		upw_u32(o, (uint32_t)(tty_cells_palette(tty, i) + 1));
-	upw_u32(o, tty_at_of(tty)->at_nimages);
-	for (i = 0; i < tty_at_of(tty)->at_nimages; i++)
-		upw_u32(o, tty_at_of(tty)->at_images[i]);
-	upw_u32(o, tty_at_of(tty)->at_spare_sent);
-	upw_u32(o, tty_at_of(tty)->at_spare);
-	upw_u32(o, tty_at_of(tty)->at_background_sent);
-	upw_str(o, tty_at_of(tty)->at_background);
-	upw_u32(o, tty_at_of(tty)->at_neffects);
-	for (i = 0; i < tty_at_of(tty)->at_neffects; i++)
-		upw_str(o, tty_at_of(tty)->at_effects[i]);
+	upw_u32(o, tty_at_record(tty->client->id)->at_nimages);
+	for (i = 0; i < tty_at_record(tty->client->id)->at_nimages; i++)
+		upw_u32(o, tty_at_record(tty->client->id)->at_images[i]);
+	upw_u32(o, tty_at_record(tty->client->id)->at_spare_sent);
+	upw_u32(o, tty_at_record(tty->client->id)->at_spare);
+	upw_u32(o, tty_at_record(tty->client->id)->at_background_sent);
+	upw_str(o, tty_at_record(tty->client->id)->at_background);
+	upw_u32(o, tty_at_record(tty->client->id)->at_neffects);
+	for (i = 0; i < tty_at_record(tty->client->id)->at_neffects; i++)
+		upw_str(o, tty_at_record(tty->client->id)->at_effects[i]);
 	/* The Draw numbering goes on rising on the carried connection. */
 	upw_u64(o, tty->cells->update);
 	upw_u64(o, tty->cells->shown);
@@ -1136,21 +1136,21 @@ tty_cells_upgrade_restore(struct upgrade_reader *r, struct tty *tty)
 		r->error = 1;
 		return;
 	}
-	free(tty_at_of(tty)->at_images);
-	tty_at_of(tty)->at_images = (n == 0) ? NULL : xcalloc(n, sizeof *tty_at_of(tty)->at_images);
+	free(tty_at_record(tty->client->id)->at_images);
+	tty_at_record(tty->client->id)->at_images = (n == 0) ? NULL : xcalloc(n, sizeof *tty_at_record(tty->client->id)->at_images);
 	for (i = 0; i < n; i++) {
-		tty_at_of(tty)->at_images[i] = upr_u32(&o);
-		image_at_id_taken(tty_at_of(tty)->at_images[i]);
+		tty_at_record(tty->client->id)->at_images[i] = upr_u32(&o);
+		image_at_id_taken(tty_at_record(tty->client->id)->at_images[i]);
 	}
-	tty_at_of(tty)->at_nimages = n;
+	tty_at_record(tty->client->id)->at_nimages = n;
 
-	tty_at_of(tty)->at_spare_sent = upr_u32(&o);
-	tty_at_of(tty)->at_spare = upr_u32(&o);
-	tty_at_of(tty)->at_background_sent = upr_u32(&o);
-	free(tty_at_of(tty)->at_background);
-	tty_at_of(tty)->at_background = upr_str(&o);
-	if (tty_at_of(tty)->at_background == NULL)
-		tty_at_of(tty)->at_background_sent = 0;
+	tty_at_record(tty->client->id)->at_spare_sent = upr_u32(&o);
+	tty_at_record(tty->client->id)->at_spare = upr_u32(&o);
+	tty_at_record(tty->client->id)->at_background_sent = upr_u32(&o);
+	free(tty_at_record(tty->client->id)->at_background);
+	tty_at_record(tty->client->id)->at_background = upr_str(&o);
+	if (tty_at_record(tty->client->id)->at_background == NULL)
+		tty_at_record(tty->client->id)->at_background_sent = 0;
 
 	n = upr_u32(&o);
 	if (n > o.left / sizeof (uint32_t)) {
@@ -1162,7 +1162,7 @@ tty_cells_upgrade_restore(struct upgrade_reader *r, struct tty *tty)
 		if ((names[i] = upr_str(&o)) == NULL)
 			names[i] = xstrdup("");
 	}
-	tty_at_effects_names(tty, names, n);
+	tty_at_effects_names(tty->client->id, names, n);
 	for (i = 0; i < n; i++)
 		free(names[i]);
 	free(names);
@@ -1191,6 +1191,24 @@ tty_cells_tty(u_int client)
 			return (tc->tty);
 	}
 	return (NULL);
+}
+
+/* Whether a client is a window (its drawing is cells). */
+int
+tty_cells_has(u_int client)
+{
+	return (tty_cells_tty(client) != NULL);
+}
+
+/* An at-protocol message to a window, by its client's number. */
+int
+tty_cells_at_client(u_int client, const struct at_proto_msg *msg)
+{
+	struct tty	*tty = tty_cells_tty(client);
+
+	if (tty == NULL)
+		return (-1);
+	return (tty_cells_at(tty, msg));
 }
 
 static void
