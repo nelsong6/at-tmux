@@ -1988,7 +1988,7 @@ fn wait_shown_answers_once_the_window_has_shown() {
     // Something new drawn, never shown: the window goes, and the wait is told.
     world.run(&["set", "-g", "status-left", "changed"]);
     let gone = ask("primary");
-    window.until("the change drawn", |g| has_line(g, "changed"));
+    window.until("the change drawn", |g| g.text().contains("changed"));
     drop(window);
     let gone = gone.recv_timeout(WAIT).expect("answered");
     assert!(gone.is_err(), "{gone:?}");
