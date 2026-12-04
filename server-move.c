@@ -627,6 +627,37 @@ move_readiness(struct args *args, const char *role)
 }
 
 /*
+ * When one running copy counts as up once moved: as its own start declared,
+ * since a role may have several starts that differ (feed's listener is up once
+ * it connects, its views once started). A copy the world started outside panes
+ * by its start's record; a system window's pane by the readiness its start
+ * marked it with (@ordos-readiness, at-programs.c); else as the move is told
+ * for the role.
+ */
+static enum started_readiness
+move_readiness_of(struct args *args, struct move_role *r)
+{
+	struct options_entry	*o;
+	const char		*s;
+	uint64_t		 id;
+	enum started_readiness	 was;
+
+	if (r->wp != NULL &&
+	    (o = options_get_only(r->wp->options, "@ordos-readiness")) != NULL) {
+		s = options_get_string(r->wp->options, "@ordos-readiness");
+		if (strcmp(s, "told") == 0)
+			return (STARTED_READY_TOLD);
+		if (strcmp(s, "connected") == 0)
+			return (STARTED_READY_CONNECTED);
+		if (strcmp(s, "started") == 0)
+			return (STARTED_READY_STARTED);
+	}
+	if (r->wp == NULL && started_instance(r->pid, &id, &was))
+		return (was);
+	return (move_readiness(args, (r)->role));
+}
+
+/*
  * A role outcome for the answer and, for a person, a line: for a new copy that
  * ended, its exit and the last of its output; the new copy's pid once known.
  */
@@ -1785,7 +1816,7 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 			 * successor in the same instance.
 			 */
 			mp = move_pending_add(run, r, MOVE_PENDING_ITSELF,
-			    move_readiness(args, r->role));
+			    move_readiness_of(args, r));
 			if (r->wp != NULL) {
 				started_expect_pane(r->wp, mp->readiness,
 				    move_up, mp);
@@ -1816,7 +1847,7 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 		}
 		if (r->wp == NULL) {
 			if (move_restart_role(run, r,
-			    move_readiness(args, r->role)) != 0) {
+			    move_readiness_of(args, r)) != 0) {
 				move_outcome(item, run->m, r,
 				    AT__MOVE_OUTCOME__MOVE_FAILED,
 				    "it runs outside a pane, is not listening for "
@@ -1825,7 +1856,7 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 			continue;
 		}
 		mp = move_pending_add(run, r, MOVE_PENDING_PANE,
-		    move_readiness(args, r->role));
+		    move_readiness_of(args, r));
 		started_expect_pane(r->wp, mp->readiness, move_up, mp);
 		cause = NULL;
 		if (move_respawn(item, r, folder, &cause) != 0) {

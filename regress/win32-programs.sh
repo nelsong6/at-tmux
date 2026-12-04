@@ -82,6 +82,8 @@ table() {
 HEAD="system-session=if -F '#{S:#{?#{==:#{session_name},system},1,}}' {} { "
 TAIL=" ; set -t system bell-action none }"
 NEXT="-t system: -o remain-on-exit=relaunch"
+# A table window's pane carries its start's readiness, which the move judges it by.
+mark() { printf ' ; set -p -t system:%s @ordos-readiness %s' "$1" "${2:-started}"; }
 first() {
 	printf '%s' "new-session -d -s system -n $1 $2 ; set -w -t system:$1 @$1-window 1 ; set -w -t system:$1 remain-on-exit relaunch"
 }
@@ -121,7 +123,7 @@ echo "PASS: with nothing in the table, what programs.conf set stands, or nothing
 rm "$CONF"
 table order <<'EOF'
 {"name":"mail","entry":"@PING@","args":["-n","300","127.0.0.1"],"place":"system-window","whole":true,"keep":false,"order":2,"serves":[],"restart":[],"readiness":"started"}
-{"name":"zeta","entry":"@PING@","args":["-n","300","127.0.0.1"],"place":"system-window","whole":true,"keep":false,"order":1,"serves":[],"restart":[],"readiness":"started"}
+{"name":"zeta","entry":"@PING@","args":["-n","300","127.0.0.1"],"place":"system-window","whole":true,"keep":false,"order":1,"serves":[],"restart":[],"readiness":"connected"}
 {"name":"activity","entry":"@PING@","args":["-n","300","127.0.0.1"],"place":"system-window","whole":false,"keep":false,"order":0,"serves":[],"restart":[],"readiness":"started"}
 {"name":"strip-owner","entry":"C:\\Program Files\\at-home\\tools\\current\\strip-owner.exe","args":["start"],"place":"at-background","whole":false,"keep":false,"order":0,"serves":["serve"],"restart":["restart"],"readiness":"started"}
 EOF
@@ -132,7 +134,7 @@ table order <<'EOF'
 EOF
 start order
 RUN="'$PING -n 300 127.0.0.1' ''"
-alias_is "$HEAD$(first alpha "$RUN") ; new-window -d -M zeta $NEXT $RUN ; new-window -d -M mail $NEXT $RUN$TAIL" ||
+alias_is "$HEAD$(first alpha "$RUN")$(mark alpha) ; new-window -d -M zeta $NEXT $RUN$(mark zeta connected) ; new-window -d -M mail $NEXT $RUN$(mark mail)$TAIL" ||
     fail "the windows' order: $(shows)"
 option_is s 'command-alias-note[112]' "system-session=Make the system session whole: alpha, zeta and mail" ||
     fail "the note: $($TMUX show -sv 'command-alias-note[112]')"
@@ -164,7 +166,7 @@ table both <<'EOF'
 EOF
 start both
 SOCK=$($TMUX display -p '#{socket_path}' | tr -d '\r')
-BOTH_ALIAS="$HEAD$(first spotify "'C:\\old\\spotify_player.exe' ''") ; new-window -d -M mail $NEXT 'C:\\new\\tuimail.exe --socket $SOCK' '' ; new-window -d -M alerts $NEXT 'C:\\old\\alerts.exe view' ''$TAIL"
+BOTH_ALIAS="$HEAD$(first spotify "'C:\\old\\spotify_player.exe' ''") ; new-window -d -M mail $NEXT 'C:\\new\\tuimail.exe --socket $SOCK' ''$(mark mail) ; new-window -d -M alerts $NEXT 'C:\\old\\alerts.exe view' ''$TAIL"
 BOTH_STARTS="run-shell -b 'call C:\\old\\strip-owner.exe start' ; run-shell -b 'call C:\\new\\alerts.exe listen -socket #{socket_path}'"
 alias_is "$BOTH_ALIAS" || fail "the windows of both: $(shows)"
 option_is g @at-programs-start "$BOTH_STARTS" || fail "the starts of both: $(shows)"
@@ -177,7 +179,7 @@ option_is g @at-programs-start "$BOTH_STARTS" ||
 # programs.conf gone, as after home-sync stops writing it: the table's alone.
 rm "$CONF"
 $TMUX source-file -q "$M/at-home/programs.conf" || fail "source-file -q"
-alias_is "$HEAD$(first mail "'C:\\new\\tuimail.exe --socket $SOCK' ''")$TAIL" ||
+alias_is "$HEAD$(first mail "'C:\\new\\tuimail.exe --socket $SOCK' ''")$(mark mail)$TAIL" ||
     fail "the windows without programs.conf: $(shows)"
 option_is g @at-programs-start "run-shell -b 'call C:\\new\\alerts.exe listen -socket #{socket_path}'" ||
     fail "the starts without programs.conf: $(shows)"
@@ -193,7 +195,7 @@ table bad <<'EOF'
 {"name":"good","entry":"@PING@","args":[],"place":"system-window","whole":true,"keep":false,"order":0,"serves":[],"restart":[],"readiness":"started"}
 EOF
 start bad
-alias_is "$HEAD$(first good "$RUN")$TAIL" || fail "the good line: $(shows)"
+alias_is "$HEAD$(first good "$RUN")$(mark good)$TAIL" || fail "the good line: $(shows)"
 messages_have "programs: line 1 skipped: it isn't one JSON object" ||
     fail "a broken line wasn't said"
 messages_have "programs: line 2 skipped: it has no restart" ||
