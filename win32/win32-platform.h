@@ -907,7 +907,8 @@ struct win32_pty_handoff {
 	uint32_t	pid;
 };
 struct evbuffer;
-void win32_pty_stop(struct win32_pty *pty, struct evbuffer *out);
+int win32_pty_stop(struct win32_pty *pty, struct evbuffer *out,
+    struct evbuffer *left);
 int  win32_pty_resume(struct win32_pty *pty);
 int  win32_pty_can_export(void);
 int  win32_pty_export(struct win32_pty *pty, HANDLE child,

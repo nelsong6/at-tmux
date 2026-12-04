@@ -25,7 +25,18 @@ struct win32_pty {
 	HANDLE   input_thread;  /* Thread: bridge_peer -> hPipeIn (input) */
 	volatile int closing;
 	volatile uint64_t input_since; /* GetTickCount64 of the write under way, or 0 */
+	char    *unwritten;  /* input the stopped bridge read and the console didn't take */
+	size_t   nunwritten;
 };
+
+/*
+ * How long win32_pty_stop lets a console take its input with nothing else
+ * happening (no output from it either) before the write is given up and what
+ * is left is kept for whoever reads the console next. The console is
+ * Microsoft's, outside the world; one that reads nothing for this long has
+ * stopped.
+ */
+#define PTY_STOP_INPUT_WAIT 5000
 
 /*
  * The pseudoconsole implementation. Windows' built-in one (kernel32, served by
@@ -120,8 +131,19 @@ pty_input_thread(LPVOID arg)
 		if (n <= 0)
 			break;
 		pty->input_since = GetTickCount64();
-		if (!WriteFile(pty->hPipeIn, buf, (DWORD)n, &written, NULL))
+		written = 0;
+		if (!WriteFile(pty->hPipeIn, buf, (DWORD)n, &written, NULL)) {
+			/*
+			 * Cancelled by win32_pty_stop: what the console didn't
+			 * take is kept for it, never dropped (TMUX-292).
+			 */
+			if (written < (DWORD)n &&
+			    (pty->unwritten = malloc(n - written)) != NULL) {
+				memcpy(pty->unwritten, buf + written, n - written);
+				pty->nunwritten = n - written;
+			}
 			break;
+		}
 		pty->input_since = 0;
 	}
 	pty->input_since = 0;
@@ -320,6 +342,7 @@ fail:
 	if (pty->hThread) CloseHandle(pty->hThread);
 	if (pty->sock != INVALID_SOCKET) closesocket(pty->sock);
 	if (pty->bridge_peer != INVALID_SOCKET) closesocket(pty->bridge_peer);
+	free(pty->unwritten);
 	free(pty);
 	SetLastError(error);
 	return (NULL);
@@ -548,6 +571,7 @@ win32_pty_close(struct win32_pty *pty)
 	if (pty->bridge_peer != INVALID_SOCKET)
 		closesocket(pty->bridge_peer);
 
+	free(pty->unwritten);
 	free(pty);
 }
 
@@ -613,29 +637,84 @@ pty_start_bridge(struct win32_pty *pty)
 	return (0);
 }
 
-/*
- * Stop both bridge threads and leave the console as it is, so another process
- * can take it over. Input already queued reaches the console first. Output the
- * bridge already passed on, and any it was reading, is added to out; nothing
- * the console wrote is lost or read twice.
- */
-void
-win32_pty_stop(struct win32_pty *pty, struct evbuffer *out)
+/* Read what the output bridge has passed on so far into out. */
+static void
+pty_drain(SOCKET s, struct evbuffer *out)
 {
 	char	buf[4096];
 	int	n;
-	u_long	nonblocking = 1;
+
+	while ((n = recv(s, buf, sizeof buf, 0)) > 0)
+		evbuffer_add(out, buf, n);
+}
+
+/*
+ * Stop both bridge threads and leave the console as it is, so another process
+ * can take it over. Output the bridge already passed on, and any it was
+ * reading, is added to out; nothing the console wrote is lost or read twice.
+ * Input already queued goes to the console while its output is still read: a
+ * console whose output nobody reads stops reading its input, so waiting for
+ * one without reading the other waited on itself (TMUX-292). What the console
+ * doesn't take within PTY_STOP_INPUT_WAIT of its last sign of life is added to
+ * left, in order, for whoever reads the console next to give it; nothing is
+ * ever written to the console here, so this can't wait on it. Returns 0, or -1
+ * if the console stopped taking input and some was kept.
+ */
+int
+win32_pty_stop(struct win32_pty *pty, struct evbuffer *out,
+    struct evbuffer *left)
+{
+	char		buf[4096];
+	int		n, stalled = 0;
+	u_long		nonblocking = 1;
+	WSAEVENT	ev;
+	HANDLE		wait[2];
+	DWORD		r;
 
 	ioctlsocket(pty->sock, FIONBIO, &nonblocking);
+	ev = WSACreateEvent();
+	if (ev != WSA_INVALID_EVENT &&
+	    WSAEventSelect(pty->sock, ev, FD_READ|FD_CLOSE) != 0) {
+		WSACloseEvent(ev);
+		ev = WSA_INVALID_EVENT;
+	}
 
-	/* The input bridge reads what is left and stops at end of file. */
+	/*
+	 * The input bridge reads what is left and stops at end of file, the
+	 * console's output read meanwhile so it keeps reading input. Each wait
+	 * is for the bridge to end or more output to come.
+	 */
 	shutdown(pty->sock, SD_SEND);
 	if (pty->input_thread != NULL) {
-		while (WaitForSingleObject(pty->input_thread, 5000) ==
-		    WAIT_TIMEOUT)
-			CancelSynchronousIo(pty->input_thread);
+		wait[0] = pty->input_thread;
+		wait[1] = ev;
+		for (;;) {
+			if (ev != WSA_INVALID_EVENT)
+				WSAResetEvent(ev);
+			pty_drain(pty->sock, out);
+			r = WaitForMultipleObjects(ev != WSA_INVALID_EVENT ? 2 : 1,
+			    wait, FALSE, PTY_STOP_INPUT_WAIT);
+			if (r == WAIT_OBJECT_0 || r == WAIT_FAILED)
+				break;
+			if (r == WAIT_TIMEOUT) {
+				/* Gone quiet with input untaken: keep it. */
+				stalled = 1;
+				CancelSynchronousIo(pty->input_thread);
+			}
+		}
 		CloseHandle(pty->input_thread);
 		pty->input_thread = NULL;
+	}
+	if (pty->unwritten != NULL) {
+		evbuffer_add(left, pty->unwritten, pty->nunwritten);
+		free(pty->unwritten);
+		pty->unwritten = NULL;
+		pty->nunwritten = 0;
+		stalled = 1;
+	}
+	if (ev != WSA_INVALID_EVENT) {
+		WSAEventSelect(pty->sock, NULL, 0);
+		WSACloseEvent(ev);
 	}
 
 	/*
@@ -661,10 +740,20 @@ win32_pty_stop(struct win32_pty *pty, struct evbuffer *out)
 		else if (n == 0 || WSAGetLastError() != WSAEWOULDBLOCK)
 			break;
 	}
+	/*
+	 * Input the input bridge never read, after what it read and kept: both
+	 * bridges have ended, so nothing else uses this end now.
+	 */
+	ioctlsocket(pty->bridge_peer, FIONBIO, &nonblocking);
+	while ((n = recv(pty->bridge_peer, buf, sizeof buf, 0)) > 0) {
+		evbuffer_add(left, buf, n);
+		stalled = 1;
+	}
 	closesocket(pty->sock);
 	pty->sock = INVALID_SOCKET;
 	closesocket(pty->bridge_peer);
 	pty->bridge_peer = INVALID_SOCKET;
+	return (stalled ? -1 : 0);
 }
 
 /* Restart the bridges after win32_pty_stop. Returns the new socket. */
@@ -737,6 +826,7 @@ win32_pty_forget(struct win32_pty *pty)
 	CloseHandle(pty->hProcess);
 	if (pty->hThread != NULL)
 		CloseHandle(pty->hThread);
+	free(pty->unwritten);
 	free(pty);
 }
 
@@ -759,6 +849,7 @@ win32_pty_import(const struct win32_pty_handoff *h)
 	if (FAILED(pty_api()->pack((HANDLE)(uintptr_t)h->conhost,
 	    (HANDLE)(uintptr_t)h->reference, (HANDLE)(uintptr_t)h->signal,
 	    &pty->hPC))) {
+		free(pty->unwritten);
 		free(pty);
 		return (NULL);
 	}

@@ -106,6 +106,10 @@ const TESTS: &[Test] = &[
         a_whole_move_with_a_menu_open,
     ),
     (
+        "a_hand_over_with_a_pane_mid_flood",
+        a_hand_over_with_a_pane_mid_flood,
+    ),
+    (
         "raise_window_tells_the_running_window",
         raise_window_tells_the_running_window,
     ),
@@ -1217,6 +1221,118 @@ fn a_whole_move_with_a_menu_open() {
     answers_at_once(&world, "after the hand-over");
 }
 
+/// Ends a process the test started (a server that stopped answering), by its pid.
+fn end_process(pid: u32) {
+    if cfg!(windows) {
+        let _ = Command::new("taskkill")
+            .args(["/F", "/PID", &pid.to_string()])
+            .output();
+    } else {
+        let _ = Command::new("kill").args(["-9", &pid.to_string()]).output();
+    }
+}
+
+/// The sessions role moves while a pane's program floods output holding queries tmux answers,
+/// reading its input as a program does. Once the hand-over stopped reading the pane's console,
+/// the console blocked on output nobody read and took no input, and the old build wrote the
+/// answers to the queries it read last into it from its one thread, waiting forever, while the
+/// new build waited for the old one's state (TMUX-292: w13 to C13 after "upgrade-server goes
+/// on", the old build's main thread in a write, the new one's reading, for twelve minutes, the
+/// log silent). Now nothing is written to a console in the hand-over: what it hasn't taken goes
+/// to the new build, which gives it first; the move finishes, the pane runs on, and each step
+/// of the hand-over is in the world's log on both sides.
+fn a_hand_over_with_a_pane_mid_flood() {
+    let exe = std::path::PathBuf::from(env!("CARGO_BIN_EXE_tmux"));
+    let here = exe.parent().unwrap();
+    let world = World::start("hand-over-flood", "");
+    let b = world.dir.join("b");
+    std::fs::create_dir_all(&b).unwrap();
+    let ordos = if cfg!(windows) { "ordos.exe" } else { "ordos" };
+    copy_program(&exe, &b.join(ordos));
+    if cfg!(windows) {
+        for beside in ["conpty.dll", "OpenConsole.exe"] {
+            std::fs::copy(here.join(beside), b.join(beside))
+                .unwrap_or_else(|e| panic!("{beside} beside {}: {e}", exe.display()));
+        }
+    }
+    let pane = world.pane_program("queries");
+    world.wait_capture(&pane, "query line");
+    let old = world.pid().unwrap();
+
+    let answer = move_window(&world, &b, "", None, &["sessions"])
+        .recv_timeout(WAIT)
+        .expect("the move answered");
+    let sessions = |a: &at_language::MoveAnswer| {
+        a.roles
+            .iter()
+            .find(|r| r.role == "sessions")
+            .unwrap_or_else(|| panic!("sessions in {a:?}"))
+            .clone()
+    };
+    assert_eq!(
+        sessions(&answer).outcome(),
+        at_language::MoveOutcome::MovePending,
+        "{answer:?}"
+    );
+    // The whole answer, once the new build has taken over: from a thread, so a hand-over that
+    // never finishes fails the test rather than holding it.
+    let (tx, rx) = mpsc::channel();
+    let label = world.name.clone();
+    let id = answer.r#move;
+    std::thread::spawn(move || {
+        let whole = match at_language::World::connect(&label) {
+            Ok(tool) => tool
+                .wait_move(at_language::WaitMove { r#move: id })
+                .map_err(|e| format!("wait-move: {e:?}")),
+            Err(e) => Err(format!("connect: {e:?}")),
+        };
+        let _ = tx.send(whole);
+    });
+    let whole = match rx.recv_timeout(WAIT) {
+        Ok(whole) => whole.expect("wait-move"),
+        Err(_) => {
+            // The old build holds the world and answers nothing: end it, which ends the new
+            // one's wait for its state, so nothing is left running.
+            end_process(old);
+            panic!(
+                "the hand-over never finished; the world's log:\n{}",
+                world_log(&world)
+            );
+        }
+    };
+    assert_eq!(
+        sessions(&whole).outcome(),
+        at_language::MoveOutcome::MoveMoved,
+        "{whole:?}"
+    );
+    assert_ne!(world.pid(), Some(old), "the new build serves");
+    answers_at_once(&world, "after the hand-over");
+    let log = world_log(&world);
+    for step in [
+        "upgrade-server hands over",
+        "waiting for the new build to take everything over",
+        "upgrade-server takes over",
+        "holds everything",
+    ] {
+        assert!(log.contains(step), "the log has no {step:?}:\n{log}");
+    }
+    // The pane's program runs on, read by the new build.
+    assert_eq!(
+        world.format(&pane, "#{pane_dead}"),
+        "0",
+        "the pane's program ended"
+    );
+    let before = world.capture(&pane).join("\n");
+    let deadline = Instant::now() + WAIT;
+    while world.capture(&pane).join("\n") == before {
+        assert!(
+            Instant::now() < deadline,
+            "the pane's program stopped drawing"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// The sessions role moves in the same move as a window: the old build answers both pending
 /// (the new build would start the window after its own move), and wait-move reads the whole
 /// answer from the sessions role running after the move. Here the new build's sessions role
@@ -2301,6 +2417,29 @@ mod pane {
                 let mut msg = vec![5u8];
                 msg.extend_from_slice(&2u32.to_le_bytes());
                 out(&format!("{E}_at;{}{ST}spare-done", base64(&msg)));
+            }
+            "queries" => {
+                // Reads its input and throws it away, as a program does, and writes without
+                // end: lines holding kitty graphics queries (a=q), which tmux answers into its
+                // input, each answer longer than its query.
+                std::thread::spawn(|| {
+                    let mut buf = [0u8; 4096];
+                    let mut stdin = std::io::stdin();
+                    while stdin.read(&mut buf).is_ok_and(|n| n > 0) {}
+                });
+                let query = format!("{E}_Ga=q,i=1;{ST}");
+                let mut n = 0u64;
+                loop {
+                    let mut chunk = String::new();
+                    for _ in 0..50 {
+                        n += 1;
+                        chunk.push_str(&format!("{E}[Hquery line {n} "));
+                        for _ in 0..40 {
+                            chunk.push_str(&query);
+                        }
+                    }
+                    out(&chunk);
+                }
             }
             "flood" => {
                 let start = Instant::now();
