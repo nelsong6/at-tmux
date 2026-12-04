@@ -74,7 +74,7 @@ static const struct {
 	{ "@agent-question-async", SERVER_LOW_TEXT },
 	{ "@strip-active", SERVER_LOW_ID },
 
-	/* tmux-strip's panel, and strip-owner's strip. */
+	/* strip's panel, and strip-owner's strip. */
 	{ "@strip-panel", SERVER_LOW_TEXT },
 	{ "@claude-closed", SERVER_LOW_TEXT },
 	{ "@strip-who", SERVER_LOW_TEXT },

@@ -109,7 +109,7 @@ Done (commit "names, step 4a"):
   macro (`AT_SERVER`).
 - Kept as they are: the command-alias names `move-window` and `play-sound` where our text
   invokes the alias by that name (how an alias named like a command behaves is Nelson's, as
-  today); their values now run `tab move` and `sound play -s muted`. tmux-strip's own `menu`
+  today); their values now run `tab move` and `sound play -s muted`. strip's own `menu`
   subcommand. Control mode's `%session-window-changed` (a wire protocol for programs we
   didn't write). `upgrade-server` and `start-server` (they retire). Prose words "windows"
   in list-sessions' and the tree's output.

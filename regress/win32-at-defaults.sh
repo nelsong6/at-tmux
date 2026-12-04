@@ -69,8 +69,8 @@ by_path=$({ $TMUX key list; $TMUX option show -g; $TMUX option show -gw; $TMUX o
 [ -z "$by_path" ] || fail "a default starts a program by a path: $by_path"
 binding ctrl-t C-c | grep -q 'world_file}[^ ]* at-claude -pick-repo' ||
     fail "Ctrl+T Ctrl+C doesn't start at-claude from the world's file: $(binding ctrl-t C-c)"
-$TMUX option show -s command-alias | tr -d '\r' | grep -q 'world_file}[^ ]* tmux-strip menu' ||
-    fail "links doesn't run tmux-strip from the world's file"
+$TMUX option show -s command-alias | tr -d '\r' | grep -q 'world_file}[^ ]* strip menu' ||
+    fail "links doesn't run strip from the world's file"
 [ "$(value @fzt-automate)" = fzt-automate ] ||
     fail "@fzt-automate is $(value @fzt-automate), not its role"
 world_file=$($TMUX message show -p '#{world_file}' | tr -d '\r')
