@@ -36,8 +36,7 @@ int
 requests_commands(const At__Request *r, const At__CallerFacts *caller,
     struct command_list **list, char **cause)
 {
-	return (at_glue_request_to_cmds(r, caller, (struct cmd_list **)list,
-	    cause));
+	return (at_glue_request_to_cmds(r, caller, list, cause));
 }
 
 const char *

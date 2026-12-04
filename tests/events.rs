@@ -637,7 +637,7 @@ fn a_hook_starts_a_program_with_the_dead_pane() {
                         program: Some(Program {
                             argv,
                             from_event: vec![ArgFromEvent {
-                                index: 6,
+                                index: 7,
                                 field: Field::PaneId as i32,
                             }],
                             ..Default::default()

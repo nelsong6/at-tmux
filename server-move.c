@@ -385,7 +385,7 @@ cmd_list_roles_exec(__unused struct cmd *self, struct cmdq_item *item)
 		    mr.list[i].wp != NULL ? " (pane)" : "");
 	}
 	move_free(&mr);
-	at_glue_answer_roles(item, m);
+	at_glue_answer_roles((struct command_item *)item, m);
 	return (CMD_RETURN_NORMAL);
 }
 
@@ -1716,7 +1716,8 @@ move_answer_waiters(void)
 			if (why != NULL)
 				cmdq_error(mw->item, "%s", why);
 			else {
-				at_glue_answer_move(mw->item,
+				at_glue_answer_move(
+				    (struct command_item *)mw->item,
 				    move_copy_answer(move_last));
 			}
 			cmdq_continue(mw->item);
@@ -1857,7 +1858,7 @@ move_finish(struct move_run *run)
 			move_handing_over = 1;
 		}
 	}
-	at_glue_answer_move(run->item, run->m);
+	at_glue_answer_move((struct command_item *)run->item, run->m);
 	move_pendings_free(run);
 	evbuffer_free(run->start);
 	free(run->folder);
@@ -2325,7 +2326,8 @@ cmd_wait_move_exec(struct cmd *self, struct cmdq_item *item)
 		return (CMD_RETURN_ERROR);
 	}
 	if (move_last_done) {
-		at_glue_answer_move(item, move_copy_answer(move_last));
+		at_glue_answer_move((struct command_item *)item,
+		    move_copy_answer(move_last));
 		return (CMD_RETURN_NORMAL);
 	}
 	/*
