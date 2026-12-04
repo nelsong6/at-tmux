@@ -773,3 +773,30 @@ fn an_idle_tool_is_carried_by_a_move() {
     assert_eq!(id, 1, "the carried Wait is answered by the new server");
     assert!(matches!(a, answer::Answer::Done(_)), "{a:?}");
 }
+
+/// An error the sessions role logs is told to whoever subscribed to it (ErrorLogged), as
+/// the log line has it: the message, its fields in order with the world's socket last, and
+/// the time; a reader no longer re-reads sessions.log (kb ordos-no-polling-between-our-pieces).
+#[test]
+fn an_error_logged_is_an_event() {
+    let world = World::start("errlog");
+    let tool = connect(&world);
+    let errors = events(
+        tool.subscribe(Subscribe {
+            events: vec![EventKind::EventErrorLogged as i32],
+        })
+        .expect("subscribe to errors"),
+    );
+    let out = world.tmux(&["display-message", "-t", "=nosuch:", "x"]);
+    assert!(!out.status.success(), "the command fails");
+    let logged = next(&errors, "error_logged", |e| match e {
+        event::Event::ErrorLogged(l) => Some(l),
+        _ => None,
+    });
+    assert_eq!(logged.message, "command failed", "{logged:?}");
+    let keys: Vec<&str> = logged.fields.iter().map(|f| f.key.as_str()).collect();
+    assert_eq!(keys, ["command", "error", "socket"], "{logged:?}");
+    assert_eq!(logged.fields[0].value, "display-message", "{logged:?}");
+    assert!(logged.fields[1].value.contains("nosuch"), "{logged:?}");
+    assert!(logged.time > 0, "{logged:?}");
+}

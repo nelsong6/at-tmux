@@ -3197,6 +3197,7 @@ void	new_window_draw_client_lost(struct client *);
 /* cmd-wait-for.c */
 void	cmd_wait_for_flush(void);
 int	cmd_wait_for_tool(const char *, int, void (*)(void *, int), void *);
+void	cmd_wait_for_latch(const char *, int);
 void	cmd_wait_for_cancel(void *);
 
 /* client.c */
@@ -4171,6 +4172,9 @@ int		 popup_modify(struct client *, const char *, const char *,
 /* resident.c */
 struct resident_menu;
 int		 resident_prepare(const char *);
+void		 resident_roles(void (*)(void *, char *, pid_t, char *, int,
+		     char **), void *);
+int		 resident_move(pid_t, const char *, pid_t *, char **);
 struct resident_menu *resident_open(const char *, int, char **, const char *,
 		    u_int, u_int, const void *, size_t, struct evbuffer *,
 		    struct job *);
@@ -4321,6 +4325,8 @@ void	server_tool_pane_closed(struct window_pane *);
 void	server_tool_window_closed(struct window *);
 void	server_tool_option_changed(struct options *, const char *);
 void	server_tool_channel_signalled(const char *);
+void	server_tool_error_logged(const char *, const char **, const char **,
+	    size_t);
 struct format_tree *server_tool_event_formats(struct cmdq_item *);
 char	*server_tool_event_value(struct format_tree *, const char *);
 

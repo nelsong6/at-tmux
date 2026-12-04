@@ -65,6 +65,7 @@ struct wait_channel {
 	const char	       *name;
 	int			locked;
 	int			woken;
+	int			latched;	/* woken for every wait */
 
 	TAILQ_HEAD(, wait_item)	waiters;
 	TAILQ_HEAD(, wait_item)	lockers;
@@ -105,6 +106,7 @@ cmd_wait_for_add(const char *name)
 
 	wc->locked = 0;
 	wc->woken = 0;
+	wc->latched = 0;
 
 	TAILQ_INIT(&wc->waiters);
 	TAILQ_INIT(&wc->lockers);
@@ -119,7 +121,7 @@ cmd_wait_for_add(const char *name)
 static void
 cmd_wait_for_remove(struct wait_channel *wc)
 {
-	if (wc->locked)
+	if (wc->locked || wc->latched)
 		return;
 	if (!TAILQ_EMPTY(&wc->waiters) || !wc->woken)
 		return;
@@ -196,7 +198,7 @@ cmd_wait_for_wait(struct cmdq_item *item, const char *name,
 
 	if (wc->woken) {
 		log_debug("wait channel %s already woken (%p)", wc->name, c);
-		cmd_wait_for_remove(wc);
+		cmd_wait_for_remove(wc);	/* a latched one stays woken */
 		return (CMD_RETURN_NORMAL);
 	}
 	log_debug("wait channel %s not woken (%p)", wc->name, c);
@@ -312,6 +314,42 @@ cmd_wait_for_tool(const char *name, int lock, void (*cb)(void *, int),
 	else
 		TAILQ_INSERT_TAIL(&wc->waiters, wi, entry);
 	return (0);
+}
+
+/*
+ * A channel the server itself holds signalled while a state lasts (the
+ * session set's restore having ended, session-set.c): on, every waiter is woken
+ * and every later wait returns at once, nobody waiting first included, until it
+ * is turned off; off, waits wait again.
+ */
+void
+cmd_wait_for_latch(const char *name, int on)
+{
+	struct wait_channel	*wc, find;
+	struct wait_item	*wi, *wi1;
+
+	find.name = name;
+	if ((wc = RB_FIND(wait_channels, &wait_channels, &find)) == NULL) {
+		if (!on)
+			return;
+		wc = cmd_wait_for_add(name);
+	}
+	if (!on) {
+		wc->latched = 0;
+		wc->woken = 0;
+		cmd_wait_for_remove(wc);
+		return;
+	}
+	if (wc->latched)
+		return;
+	wc->latched = 1;
+	wc->woken = 1;
+	server_tool_channel_signalled(name);
+	TAILQ_FOREACH_SAFE(wi, &wc->waiters, entry, wi1) {
+		TAILQ_REMOVE(&wc->waiters, wi, entry);
+		cmd_wait_for_wake(wi, 1);
+		free(wi);
+	}
 }
 
 /* A tool's waiter is no longer wanted (its connection has gone). */

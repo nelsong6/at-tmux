@@ -81,12 +81,21 @@ const TESTS: &[Test] = &[
         "move_with_the_sessions_role_answers_by_wait_move",
         move_with_the_sessions_role_answers_by_wait_move,
     ),
+    (
+        "move_starts_a_resident_from_the_new_build",
+        move_starts_a_resident_from_the_new_build,
+    ),
 ];
 
 fn main() {
     // The move's fake build (fake_build): started by the world as `ordos window --world
     // <name> [--behind]`, it is a window that connects and stays until its world ends it.
     let args: Vec<String> = std::env::args().collect();
+    // A menu resident (resident_build): it stays until its world closes its pipe.
+    if args.get(1).map(String::as_str) == Some("--serve") {
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        return;
+    }
     if args.get(1).map(String::as_str) == Some("window") {
         if let Some(i) = args.iter().position(|a| a == "--world") {
             if let Some(name) = args.get(i + 1) {
@@ -663,6 +672,80 @@ fn move_told_where_opens_a_window() {
     let record = started_window(&world);
     assert!(record.contains("window --world "), "{record}");
     assert!(record.contains("--behind"), "{record}");
+}
+
+/// The file a resident build's menus program is.
+const MENUS: &str = if cfg!(windows) { "menus.exe" } else { "menus" };
+
+/// A build folder whose menus program is this test binary: run with `--serve` it is a menu
+/// resident (main), staying until its world closes its pipe.
+fn resident_build(world: &World, name: &str) -> PathBuf {
+    let dir = world.dir.join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(std::env::current_exe().unwrap(), dir.join(MENUS)).unwrap();
+    dir
+}
+
+/// The menus resident as list-roles has it: its pid and its build's folder.
+fn resident_role(world: &World) -> Option<(u32, String)> {
+    world.run(&["list-roles"]).lines().find_map(|line| {
+        let mut words = line.splitn(3, ' ');
+        if words.next()? != "menus" {
+            return None;
+        }
+        let pid = words.next()?.parse().ok()?;
+        Some((pid, words.next()?.to_string()))
+    })
+}
+
+/// Whether process pid is running.
+fn running(pid: u32) -> bool {
+    if cfg!(windows) {
+        let out = Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"])
+            .output()
+            .expect("tasklist");
+        String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\""))
+    } else {
+        std::path::Path::new(&format!("/proc/{pid}")).exists()
+    }
+}
+
+/// A menu resident is a role the move sees: list-roles names it by its program's name and
+/// its build's folder; moved onto a new build, its replacement runs from that build at once,
+/// answered moved with its pid, and the old copy, with no menu open on it, is ended. (fzt-automate's
+/// resident no longer watches for a new release itself; join-tools-menu's request.)
+fn move_starts_a_resident_from_the_new_build() {
+    let world = World::start("resident", "");
+    let a = resident_build(&world, "a");
+    let b = resident_build(&world, "b");
+    world.run(&["start-program", "-S", &a.join(MENUS).display().to_string()]);
+    let (old, folder) = resident_role(&world).expect("the resident among the roles");
+    assert_eq!(folder, a.display().to_string(), "its build's folder");
+
+    let answer = move_window(&world, &b, "", None, &["menus"])
+        .recv_timeout(WAIT)
+        .expect("the move answered");
+    let moved = answer
+        .roles
+        .iter()
+        .find(|r| r.role == "menus")
+        .unwrap_or_else(|| panic!("the resident in the move's answer: {answer:?}"));
+    assert_eq!(
+        moved.outcome(),
+        at_language::MoveOutcome::MoveMoved,
+        "{moved:?}"
+    );
+    assert!(moved.new_pid != 0 && moved.new_pid != old, "{moved:?}");
+    let (now, folder) = resident_role(&world).expect("its replacement among the roles");
+    assert_eq!(now, moved.new_pid, "the replacement is the one listed");
+    assert_eq!(folder, b.display().to_string(), "from the new build");
+    assert!(running(now), "the replacement runs");
+    let deadline = Instant::now() + WAIT;
+    while running(old) {
+        assert!(Instant::now() < deadline, "the old copy {old} still runs");
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// The sessions role moves in the same move as a window: the old build answers both pending

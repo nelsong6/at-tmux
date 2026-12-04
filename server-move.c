@@ -31,6 +31,8 @@
  *   respawned;
  * - any other pane role is respawned with the same arguments on the new
  *   build's file;
+ * - a menu resident (resident.c) is retired, ended once its open menus end,
+ *   and its replacement starts from the new build's file at once;
  * - a window is replaced (EXIT_REPLACED) by one from the new build, after the
  *   sessions role's own move when that changed too;
  * - the sessions role moves in place with upgrade-server, last, once this
@@ -78,6 +80,7 @@ struct move_role {
 	char			**argv;
 	struct window_pane	*wp;	/* NULL outside a pane */
 	struct client		*c;	/* a window's connection */
+	int			 resident;	/* a menu resident (resident.c) */
 };
 
 struct move_roles {
@@ -306,7 +309,21 @@ move_started(struct move_roles *mr)
 
 static int	move_process_file(pid_t, char *, size_t);
 
-/* Every role the world runs now: this one, its panes', and the ones it started. */
+/* A menu resident as a role (resident_roles). */
+static void
+move_resident(void *arg, char *role, pid_t pid, char *folder, int argc,
+    char **argv)
+{
+	struct move_roles	*mr = arg;
+
+	move_add(mr, role, pid, folder, argc, argv, NULL);
+	mr->list[mr->n - 1].resident = 1;
+}
+
+/*
+ * Every role the world runs now: this one, its panes', the ones it started, and
+ * its menu residents.
+ */
 static void
 move_roles(struct move_roles *mr)
 {
@@ -344,6 +361,7 @@ move_roles(struct move_roles *mr)
 		}
 	}
 	move_started(mr);
+	resident_roles(move_resident, mr);
 	/*
 	 * A window is the connection its process holds: a role found above by
 	 * its process, or else a window by its connection alone, its folder the
@@ -1601,6 +1619,7 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 	struct move_pending	*mp;
 	uint64_t		 id;
 	enum started_readiness	 readiness;
+	pid_t			 new_pid;
 
 	if (place != NULL && strcmp(place, "front") != 0 &&
 	    strcmp(place, "behind") != 0) {
@@ -1679,6 +1698,27 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 			else
 				behind = (~r->c->flags & CLIENT_FOCUSED) != 0;
 			move_notice_show(run, r, seconds, behind);
+			continue;
+		}
+		if (r->resident) {
+			/*
+			 * A menu resident: the sessions role holds it, so it is
+			 * retired here and its replacement starts from the new
+			 * build at once, up once started. Failing to start, the
+			 * old copy never stopped.
+			 */
+			cause = NULL;
+			new_pid = 0;
+			if (resident_move(r->pid, folder, &new_pid, &cause) != 0) {
+				move_outcome_of(item, run->m, r->role, r->pid,
+				    AT__MOVE_OUTCOME__MOVE_FAILED, cause, 0, NULL, 0,
+				    AT__ROLE_RESTORED__ROLE_RESTORED_RUNNING);
+			} else {
+				move_outcome_of(item, run->m, r->role, r->pid,
+				    AT__MOVE_OUTCOME__MOVE_MOVED, NULL, 0, NULL,
+				    new_pid, AT__ROLE_RESTORED__ROLE_RESTORED_NONE);
+			}
+			free(cause);
 			continue;
 		}
 		/*

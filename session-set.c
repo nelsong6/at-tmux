@@ -133,6 +133,7 @@ static int		 ss_set_aside;
 static int		 ss_new_server;
 static int		 ss_holding;	/* the hold, below */
 static int		 ss_after_hold;	/* released, the restore not yet tried */
+static int		 ss_started_seen;	/* the server's start commands ran */
 static char		*ss_attached;
 static char		*ss_show;
 static char		*ss_last_sessions;
@@ -168,6 +169,16 @@ struct ss_job {
 	char		 *fresh;	/* the session a restore with no offer replaces */
 };
 static struct ss_job	*ss_job;
+
+/*
+ * The wait-for channel signalled while the restore has ended: once the
+ * server's start commands have run (session_set_started) and #{server_restore}
+ * is empty, nothing held, starting or restoring, which is what home-sync waits
+ * for at sign-in. It stays signalled (cmd_wait_for_latch), so a wait that comes
+ * after it returns at once, until a restore runs again.
+ */
+#define SS_RESTORED_CHANNEL "ordos-restored"
+static void	ss_restore_tell(void);
 static char		*ss_job_last;
 
 static void	ss_job_end(int);
@@ -2150,6 +2161,7 @@ ss_job_end(int done)
 
 	ss_written = 0;
 	session_set_changed();
+	ss_restore_tell();
 }
 
 /*
@@ -2343,6 +2355,7 @@ ss_job_start(struct ss_snap **snaps, char **files, u_int nfiles,
 	ss_restore(job, snaps, nfiles, replace, c);
 	evtimer_set(&job->timer, ss_job_step, NULL);
 	ss_job = job;
+	ss_restore_tell();
 	server_add_message("restore-set: restoring %u windows", job->total);
 
 	/* Marked now, so a crash from here leaves the previous set offered. */
@@ -2431,6 +2444,16 @@ int
 session_set_restoring(void)
 {
 	return (ss_job != NULL);
+}
+
+/* Signal SS_RESTORED_CHANNEL while the restore has ended, and only then. */
+static void
+ss_restore_tell(void)
+{
+	if (!ss_started_seen)
+		return;
+	cmd_wait_for_latch(SS_RESTORED_CHANNEL,
+	    ss_job == NULL && !ss_holding && !ss_after_hold);
 }
 
 /*
@@ -2883,6 +2906,7 @@ ss_release(const char *why)
 		free(start);
 	}
 	session_set_offer_soon();
+	ss_restore_tell();
 }
 
 /* Has the ready file read yet? */
@@ -2930,10 +2954,12 @@ session_set_started(struct cmdq_item *item, void *data)
 		    "@session-set-ready-file");
 	}
 
+	ss_started_seen = 1;
 	/* An upgraded server took over a running one: nothing to hold. */
 	if (cfg_finished || *ready == '\0') {
 		if (*start != '\0')
 			ss_run_start(start, item);
+		ss_restore_tell();
 		return (CMD_RETURN_NORMAL);
 	}
 
@@ -3031,8 +3057,17 @@ ss_wait_menu(struct client *c)
  * the hold lasts, that first try waits for its end, and a client is shown the
  * wait instead.
  */
+static void	ss_offer_try(void);
+
 static void
 ss_offer(__unused int fd, __unused short events, __unused void *data)
+{
+	ss_offer_try();
+	ss_restore_tell();
+}
+
+static void
+ss_offer_try(void)
 {
 	const char	*dir;
 	struct client	*c;

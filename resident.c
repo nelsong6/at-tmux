@@ -34,9 +34,16 @@
  * A resident that exits after running a while is started again at once, so
  * the next menu doesn't wait for it; one that exits soon after starting is
  * left until a menu asks for it, so a program that fails at once isn't
- * restarted in a loop. One that says a new release has replaced it ('Q')
- * gets no more menus and is ended once the menus it has end; a new one is
- * started in its place.
+ * restarted in a loop.
+ *
+ * In a world (ordos.md 2.1) a resident is a role of the world's one file:
+ * `<build>/ordos[.exe] <role> --serve`, the role its program's own name
+ * (fzt-automate), the build the folder it was last started from (this sessions
+ * role's own until a move says otherwise), so a restart after a crash runs the
+ * same build. list-roles names it, so the move sees it as any role: when its
+ * record changed, the move retires it (no more menus; ended once the menus it
+ * has end) and starts its replacement from the new build (resident_move). In
+ * this repo's own tmux, with no world file, the program runs as given.
  */
 
 #define RESIDENT_HEADER 9
@@ -46,9 +53,10 @@
 
 struct resident {
 	char			*program;
+	char			*folder;	/* its build's; NULL: this role's */
 	struct job		*job;	/* the running program, or NULL */
 	time_t			 started;
-	int			 quit;	/* replaced by a new release */
+	int			 quit;	/* retired by a move */
 	u_int			 menus;	/* menus open on it */
 	u_int			 over;	/* its last menu's pane id + 1, or 0 */
 	int			 busy;	/* in its own callback: not freed yet */
@@ -131,7 +139,88 @@ resident_retire(struct resident *r)
 	if (r->job != NULL)
 		job_free(r->job);
 	free(r->program);
+	free(r->folder);
 	free(r);
+}
+
+/* Where the file name starts in path, after its last separator. */
+static const char *
+resident_base(const char *path)
+{
+	const char	*slash = strrchr(path, '/'), *back = strrchr(path, '\\');
+
+	if (back != NULL && (slash == NULL || back > slash))
+		slash = back;
+	return (slash == NULL ? path : slash + 1);
+}
+
+/* The role a resident is: its program's own name, without .exe. */
+static char *
+resident_role(const char *program)
+{
+	char	*role = xstrdup(resident_base(program));
+	size_t	 len = strlen(role);
+
+	if (len > 4 && strcasecmp(role + len - 4, ".exe") == 0)
+		role[len - 4] = '\0';
+	return (role);
+}
+
+/*
+ * The folder r runs from: its build's; else, in a world, this sessions role's
+ * own; else its program's.
+ */
+static char *
+resident_folder(struct resident *r)
+{
+	char		 self[4096];
+	const char	*path = r->program, *base;
+
+	if (r->folder != NULL)
+		return (xstrdup(r->folder));
+	if (start_program_world_name() != NULL) {
+		if (start_program_self(self, sizeof self) != 0)
+			return (NULL);
+		path = self;
+	}
+	base = resident_base(path);
+	if (base == path)
+		return (NULL);
+	return (xstrndup(path, base - path - 1));
+}
+
+#ifdef _WIN32
+#define RESIDENT_SEP '\\'
+#else
+#define RESIDENT_SEP '/'
+#endif
+
+/*
+ * The words r runs with: in a world, its build's file with the role first; in
+ * this repo's own tmux, its program (from its build's folder once a move gave
+ * it one).
+ */
+static char **
+resident_argv(struct resident *r, int *argc)
+{
+	const char	*world = start_program_world_name();
+	char		**argv, *folder;
+
+	argv = xcalloc(4, sizeof *argv);
+	*argc = 0;
+	if (world == NULL && r->folder == NULL)
+		argv[(*argc)++] = xstrdup(r->program);
+	else if ((folder = resident_folder(r)) == NULL)
+		argv[(*argc)++] = xstrdup(r->program);
+	else {
+		xasprintf(&argv[(*argc)++], "%s%c%s", folder, RESIDENT_SEP,
+		    world != NULL ? world : resident_base(r->program));
+		if (world != NULL)
+			argv[(*argc)++] = resident_role(r->program);
+		free(folder);
+	}
+	argv[(*argc)++] = xstrdup("--serve");
+	return (argv);
 }
 
 /* The resident for program that takes new menus, started if need be. */
@@ -157,11 +246,14 @@ resident_get(const char *program)
 static int
 resident_start(struct resident *r)
 {
-	char	*argv[] = { r->program, (char *)"--serve", NULL };
+	char	**argv;
+	int	  argc;
 
-	r->job = job_run(NULL, 2, argv, NULL, NULL, NULL, resident_update_cb,
+	argv = resident_argv(r, &argc);
+	r->job = job_run(NULL, argc, argv, NULL, NULL, NULL, resident_update_cb,
 	    resident_complete_cb, NULL, r, JOB_NOWAIT|JOB_KEEPWRITE, 0, 0, -1,
 	    -1);
+	cmd_free_argv(argc, argv);
 	if (r->job == NULL) {
 		log_message("a resident menu program didn't start", "program",
 		    r->program, NULL);
@@ -216,7 +308,69 @@ resident_menu_exit(struct resident_menu *rm, int code, const void *out,
 	job_resident_exited(job, (code & 0xff) << 8);
 }
 
-/* Frames from a resident: what its menus draw, their exits, its quit. */
+/*
+ * Each running resident as a role (list-roles, the move): its role, its pid, the
+ * folder of the build it runs from, and its words.
+ */
+void
+resident_roles(void (*cb)(void *, char *, pid_t, char *, int, char **),
+    void *arg)
+{
+	struct resident	*r;
+	char		**argv, *folder, *role;
+	int		  argc;
+
+	TAILQ_FOREACH(r, &residents, entry) {
+		if (r->quit || r->job == NULL)
+			continue;
+		if ((folder = resident_folder(r)) == NULL)
+			continue;
+		argv = resident_argv(r, &argc);
+		role = resident_role(r->program);
+		cb(arg, role, job_get_pid(r->job), folder, argc, argv);
+	}
+}
+
+/*
+ * The move: the resident whose process is pid is retired (it takes no more
+ * menus and is ended once the menus it has end) and its replacement starts from
+ * folder's build, taking every menu from now on. 0 with the new copy's pid, or
+ * -1 with why, the old copy untouched.
+ */
+int
+resident_move(pid_t pid, const char *folder, pid_t *new_pid, char **cause)
+{
+	struct resident	*r, *nr;
+
+	TAILQ_FOREACH(r, &residents, entry) {
+		if (!r->quit && r->job != NULL && job_get_pid(r->job) == pid)
+			break;
+	}
+	if (r == NULL) {
+		*cause = xstrdup("the menu program is no longer running");
+		return (-1);
+	}
+	nr = xcalloc(1, sizeof *nr);
+	nr->program = xstrdup(r->program);
+	nr->folder = xstrdup(folder);
+	if (resident_start(nr) != 0) {
+		xasprintf(cause, "its new copy didn't start from %s; the old "
+		    "copy carries on", folder);
+		free(nr->program);
+		free(nr->folder);
+		free(nr);
+		return (-1);
+	}
+	TAILQ_INSERT_TAIL(&residents, nr, entry);
+	*new_pid = job_get_pid(nr->job);
+	log_debug("%s: %s from %s, pid %ld", __func__, nr->program, folder,
+	    (long)*new_pid);
+	r->quit = 1;
+	resident_retire(r);
+	return (0);
+}
+
+/* Frames from a resident: what its menus draw, and their exits. */
 static void
 resident_update_cb(struct job *job)
 {
@@ -253,11 +407,6 @@ resident_update_cb(struct job *job)
 				resident_menu_exit(rm, code, p + 4,
 				    len >= 4 ? len - 4 : 0);
 			}
-			break;
-		case 'Q':
-			log_debug("%s: %s replaced", __func__, r->program);
-			r->quit = 1;
-			resident_get(r->program);
 			break;
 		}
 		evbuffer_drain(evb, RESIDENT_HEADER + len);

@@ -51,6 +51,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #ifndef _WIN32
 #include <unistd.h>
 #endif
@@ -1110,6 +1111,35 @@ server_tool_channel_signalled(const char *channel)
 	at__channel_signalled__init(m);
 	m->channel = xstrdup(channel);
 	at_glue_emit_channel_signalled(m);
+}
+
+/*
+ * The sessions role wrote an error line to its log (log.c): message and its
+ * fields as the line has them, masked, the world's socket last.
+ */
+void
+server_tool_error_logged(const char *message, const char **keys,
+    const char **values, size_t n)
+{
+	At__ErrorLogged	*m;
+	At__LogField	*f;
+	size_t		 i;
+
+	if (!server_tool_wants(AT__EVENT_KIND__EVENT_ERROR_LOGGED))
+		return;
+	m = xcalloc(1, sizeof *m);
+	at__error_logged__init(m);
+	m->message = xstrdup(message);
+	m->time = (int64_t)time(NULL);
+	m->fields = xcalloc(n + 1, sizeof *m->fields);
+	for (i = 0; i < n; i++) {
+		f = xcalloc(1, sizeof *f);
+		at__log_field__init(f);
+		f->key = xstrdup(keys[i]);
+		f->value = xstrdup(values[i] != NULL ? values[i] : "");
+		m->fields[m->n_fields++] = f;
+	}
+	at_glue_emit_error_logged(m);
 }
 
 /* Where options are: their scope and, unless global, their owner. */

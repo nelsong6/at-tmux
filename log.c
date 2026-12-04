@@ -131,6 +131,7 @@ log_record(logline_level level, const char *message, va_list ap)
 	logline_field		 fields[LOG_FIELDS];
 	char			*owned[LOG_FIELDS];
 	const char		*key, *value;
+	const char		*keys[LOG_FIELDS], *values[LOG_FIELDS];
 	size_t			 n = 0, i;
 
 	if (logger == NULL && (logger = log_record_open()) == NULL)
@@ -148,6 +149,19 @@ log_record(logline_level level, const char *message, va_list ap)
 	fields[n].key = "socket";
 	fields[n].value = socket_path;
 	logline_log(logger, level, message, fields, n + 1);
+	/*
+	 * An error line is told to whoever subscribed to it (ErrorLogged), with
+	 * the values as masked here, so no reader re-reads the log (kb
+	 * ordos-no-polling-between-our-pieces). Only the sessions role has
+	 * subscribers.
+	 */
+	if (level == LOGLINE_ERROR) {
+		for (i = 0; i <= n; i++) {
+			keys[i] = fields[i].key;
+			values[i] = fields[i].value;
+		}
+		server_tool_error_logged(message, keys, values, n + 1);
+	}
 	for (i = 0; i < n; i++)
 		free(owned[i]);
 }

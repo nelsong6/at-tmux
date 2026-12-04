@@ -146,6 +146,12 @@ wait_until messages_have "holding the restore and starts until $M/ready" ||
     fail "not held"
 restore_is "waiting for the NAS" ||
     fail "server_restore does not say it waits: $($TMUX display -p '#{server_restore}')"
+# What home-sync waits on at sign-in: the channel the server signals once its
+# restore has ended. A wait from now is held with the restore.
+$TMUX wait-for ordos-restored &
+WAITER=$!
+sleep 1
+kill -0 "$WAITER" 2>/dev/null || fail "ordos-restored signalled while held"
 attach
 wait_until messages_have "waiting shown on $CLIENT" || fail "wait not shown"
 press_until Escape messages_have "waiting closed on $CLIENT, still holding" ||
@@ -165,6 +171,14 @@ wait_until sessions_are "main primary" || fail "not restored once the file read"
 wait_until starts_are 1 || fail "not started once the file read"
 messages_have "session-set: ready file read after" || fail "release not recorded"
 wait_until restore_is "" || fail "server_restore not empty after the restore"
+wait_until eval '! kill -0 "$WAITER" 2>/dev/null' ||
+    fail "the wait on ordos-restored did not return once restored"
+wait "$WAITER" || fail "the wait on ordos-restored failed"
+# It stays signalled: waits that come after it, each, return at once.
+for late in 1 2; do
+	timeout 10 $TMUX wait-for ordos-restored ||
+	    fail "late wait $late on ordos-restored did not return"
+done
 echo 'PASS: held while the file is missing, released when it reads'
 
 # 3. With no ready file named, nothing is held: the start runs and the set
