@@ -1287,6 +1287,11 @@ struct window_pane {
 	char	       **argv;
 	char		*shell;
 	char		*cwd;
+	/*
+	 * What -e gave its program, its start environment: the move's
+	 * respawn (pane_respawn) gives it to the next copy.
+	 */
+	struct environ	*start_environ;
 	char		*session_set_command; /* session-set.c */
 
 	pid_t		 pid;
