@@ -32,6 +32,8 @@ static enum cmd_retval	cmd_select_window_exec(struct cmd *,
 const struct cmd_entry cmd_select_window_entry = {
 	.name = "select-window",
 	.alias = "selectw",
+	.noun = "tab",
+	.verb = "select",
 
 	.args = { "lnpTt:", 0, 0, NULL },
 	.usage = "[-lnpT] " CMD_TARGET_WINDOW_USAGE,
@@ -45,6 +47,8 @@ const struct cmd_entry cmd_select_window_entry = {
 const struct cmd_entry cmd_next_window_entry = {
 	.name = "next-window",
 	.alias = "next",
+	.noun = "tab",
+	.verb = "next",
 
 	.args = { "at:", 0, 0, NULL },
 	.usage = "[-a] " CMD_TARGET_SESSION_USAGE,
@@ -58,6 +62,8 @@ const struct cmd_entry cmd_next_window_entry = {
 const struct cmd_entry cmd_previous_window_entry = {
 	.name = "previous-window",
 	.alias = "prev",
+	.noun = "tab",
+	.verb = "previous",
 
 	.args = { "at:", 0, 0, NULL },
 	.usage = "[-a] " CMD_TARGET_SESSION_USAGE,
@@ -71,6 +77,8 @@ const struct cmd_entry cmd_previous_window_entry = {
 const struct cmd_entry cmd_last_window_entry = {
 	.name = "last-window",
 	.alias = "last",
+	.noun = "tab",
+	.verb = "last",
 
 	.args = { "t:", 0, 0, NULL },
 	.usage = CMD_TARGET_SESSION_USAGE,

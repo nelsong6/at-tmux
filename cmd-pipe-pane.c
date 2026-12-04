@@ -48,6 +48,8 @@ static void cmd_pipe_pane_error_callback(struct bufferevent *, short, void *);
 const struct cmd_entry cmd_pipe_pane_entry = {
 	.name = "pipe-pane",
 	.alias = "pipep",
+	.noun = "pane",
+	.verb = "pipe",
 
 	.args = { "IOot:", 0, 1, NULL },
 	.usage = "[-IOo] " CMD_TARGET_PANE_USAGE " [shell-command]",

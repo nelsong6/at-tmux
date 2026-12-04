@@ -28,6 +28,8 @@ static enum cmd_retval	cmd_toggle_single_window_exec(struct cmd *,
 const struct cmd_entry cmd_toggle_status_bars_entry = {
 	.name = "toggle-status-bars",
 	.alias = NULL,
+	.noun = "bar",
+	.verb = "toggle",
 
 	.args = { "t:", 0, 0, NULL },
 	.usage = CMD_TARGET_SESSION_USAGE,
@@ -67,6 +69,8 @@ const struct cmd_entry cmd_toggle_session_bar_entry = {
 const struct cmd_entry cmd_toggle_single_window_entry = {
 	.name = "toggle-single-window",
 	.alias = NULL,
+	.noun = "tab",
+	.verb = "toggle-single",
 
 	.args = { "", 0, 0, NULL },
 	.usage = "",

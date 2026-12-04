@@ -38,6 +38,8 @@ static enum cmd_retval	cmd_save_buffer_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_save_buffer_entry = {
 	.name = "save-buffer",
 	.alias = "saveb",
+	.noun = "buffer",
+	.verb = "save",
 
 	.args = { "ab:", 1, 1, NULL },
 	.usage = "[-a] " CMD_BUFFER_USAGE " path",
@@ -49,6 +51,8 @@ const struct cmd_entry cmd_save_buffer_entry = {
 const struct cmd_entry cmd_show_buffer_entry = {
 	.name = "show-buffer",
 	.alias = "showb",
+	.noun = "buffer",
+	.verb = "show",
 
 	.args = { "b:", 0, 0, NULL },
 	.usage = CMD_BUFFER_USAGE,

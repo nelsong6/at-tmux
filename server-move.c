@@ -342,6 +342,8 @@ static enum cmd_retval	cmd_list_roles_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_list_roles_entry = {
 	.name = "list-roles",
 	.alias = NULL,
+	.noun = "role",
+	.verb = "list",
 
 	.args = { "", 0, 0, NULL },
 	.usage = "",
@@ -389,6 +391,8 @@ static enum cmd_retval	cmd_move_world_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_move_world_entry = {
 	.name = "move-world",
 	.alias = NULL,
+	.noun = "ordos",
+	.verb = "move",
 
 	.args = { "C:c:k:m:n:t:w:", 1, 1, NULL },
 	.usage = "[-c changed-role] [-k kept-role] [-m message-role] [-t told-role] "
@@ -2305,6 +2309,8 @@ static enum cmd_retval	cmd_wait_move_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_wait_move_entry = {
 	.name = "wait-move",
 	.alias = NULL,
+	.noun = "ordos",
+	.verb = "wait-move",
 
 	.args = { "", 1, 1, NULL },
 	.usage = "move",

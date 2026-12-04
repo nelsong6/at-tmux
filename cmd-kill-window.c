@@ -29,6 +29,8 @@ static enum cmd_retval	cmd_kill_window_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_kill_window_entry = {
 	.name = "kill-window",
 	.alias = "killw",
+	.noun = "tab",
+	.verb = "kill",
 
 	.args = { "at:", 0, 0, NULL },
 	.usage = "[-a] " CMD_TARGET_WINDOW_USAGE,
@@ -42,6 +44,8 @@ const struct cmd_entry cmd_kill_window_entry = {
 const struct cmd_entry cmd_unlink_window_entry = {
 	.name = "unlink-window",
 	.alias = "unlinkw",
+	.noun = "tab",
+	.verb = "unlink",
 
 	.args = { "kt:", 0, 0, NULL },
 	.usage = "[-k] " CMD_TARGET_WINDOW_USAGE,

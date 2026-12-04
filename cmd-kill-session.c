@@ -32,6 +32,8 @@ static enum cmd_retval	cmd_kill_session_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_kill_session_entry = {
 	.name = "kill-session",
 	.alias = NULL,
+	.noun = "session",
+	.verb = "kill",
 
 	.args = { "aCt:", 0, 0, NULL },
 	.usage = "[-aC] " CMD_TARGET_SESSION_USAGE,

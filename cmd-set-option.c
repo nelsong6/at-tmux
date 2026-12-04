@@ -35,6 +35,8 @@ static enum cmd_retval		cmd_set_option_exec(struct cmd *,
 const struct cmd_entry cmd_set_option_entry = {
 	.name = "set-option",
 	.alias = "set",
+	.noun = "option",
+	.verb = "set",
 
 	.args = { "aFgopqst:uUw", 1, 2, cmd_set_option_args_parse },
 	.usage = "[-aFgopqsuUw] " CMD_TARGET_PANE_USAGE " option [value]",
@@ -61,6 +63,8 @@ const struct cmd_entry cmd_set_window_option_entry = {
 const struct cmd_entry cmd_set_hook_entry = {
 	.name = "set-hook",
 	.alias = NULL,
+	.noun = "hook",
+	.verb = "set",
 
 	.args = { "agpRt:uw", 1, 2, cmd_set_option_args_parse },
 	.usage = "[-agpRuw] " CMD_TARGET_PANE_USAGE " hook [command]",

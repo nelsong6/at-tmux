@@ -46,6 +46,8 @@ static enum cmd_retval	cmd_list_windows_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_list_windows_entry = {
 	.name = "list-windows",
 	.alias = "lsw",
+	.noun = "tab",
+	.verb = "list",
 
 	.args = { "aF:f:O:rt:", 0, 0, NULL },
 	.usage = "[-ar] [-F format] [-f filter] [-O order]"

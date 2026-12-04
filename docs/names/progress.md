@@ -54,4 +54,22 @@ Left exactly as they are, for Nelson (what a guest that looks for tmux sees): `T
 
 | Commit | Step | What ran here | What runs on upstairspc |
 | --- | --- | --- | --- |
-| (this commit) | 1, the lookup | `cargo build -j 4` at below-normal priority: built and linked, no warnings; every C file (198) `gcc -fsyntax-only` in WSL with build.rs's Linux flags: only the four names Ubuntu 20.04 lacks (strlcpy, strlcat, closefrom, SYS_pidfd_getfd) | the Windows Rust tests (asked of runner-2) |
+| 9028beae | 1, the lookup | `cargo build -j 4` at below-normal priority: built and linked, no warnings; every C file (198) `gcc -fsyntax-only` in WSL with build.rs's Linux flags: only the four names Ubuntu 20.04 lacks (strlcpy, strlcat, closefrom, SYS_pidfd_getfd) | runner-2, Windows Rust tests: 62 passed, 10 failed, 12 ignored; 8 of the failures fail on d0e9f04c too (the move, fixed on ord-23-split after it); `innermost_world_wins` (its helper's connect_caller never returned) asked on d0e9f04c to place it; `processes_are_recorded_per_pane_and_role` fails waiting on a move, taken as the move's |
+| (this commit) | 2, the table | `cargo build -j 4`: clean; the 77 changed C files syntax-checked in WSL: clean | nothing (the full cycle at the end of step 4) |
+
+## Step 2: the table
+
+Every command in cmd.c's table and the pieces' registrations has its noun and verb, from the
+inventory's part 1 (107 built-ins edited, 9 pieces' entries already had theirs), with what
+the hub settled: `wait-for` is `channel wait` and its flags are spellings (`channel signal`
+is `-S`, `channel lock` `-L`, `channel unlock` `-U`); `toggle-status-bars` is `bar toggle`,
+and `bar toggle session` and `bar toggle tab` are spellings naming toggle-session-bar and
+toggle-window-bar; `lock-server` is `ordos lock`; `make-system-session` is `session system`
+(the verb is mine: the hub said only "a verb of session"; the inventory's question 5 offered
+`session system`), registered by roles under the sessions piece's noun, which the registry
+lets roles add to (`registry_noun_also`). No noun and verb of their own: `start-server` and
+`upgrade-server` (they retire), `set-window-option` and `show-window-options` (they are
+`option set -w` and `option show -w`), and the two bar entries the spellings name.
+`list-roles`, `move-world` and `wait-move` (server-move.c, the move's) are `role list`,
+`ordos move` and `ordos wait-move`; when the move registers them as a piece, `role` is the
+roles piece's noun and needs the same allowance.

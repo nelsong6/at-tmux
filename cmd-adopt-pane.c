@@ -33,6 +33,8 @@ static enum cmd_retval	cmd_adopt_pane_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_adopt_pane_entry = {
 	.name = "adopt-pane",
 	.alias = NULL,
+	.noun = "pane",
+	.verb = "adopt",
 
 	.args = { "f:p:P:s:t:", 0, 0, NULL },
 	.usage = "-p server-pid -f fd -P pane-pid [-s screen-file] "

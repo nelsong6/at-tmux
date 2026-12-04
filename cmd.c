@@ -288,6 +288,15 @@ struct cmd_spelling {
 	char			 flag;		/* a flag it sets, or 0 */
 };
 static const struct cmd_spelling cmd_spellings[] = {
+	/* wait-for is channel wait; its flags are verbs of their own. */
+	{ "channel", "signal", NULL, &cmd_wait_for_entry, 'S' },
+	{ "channel", "lock", NULL, &cmd_wait_for_entry, 'L' },
+	{ "channel", "unlock", NULL, &cmd_wait_for_entry, 'U' },
+
+	/* toggle-status-bars is bar toggle; one bar is named after it. */
+	{ "bar", "toggle", "session", &cmd_toggle_session_bar_entry, 0 },
+	{ "bar", "toggle", "tab", &cmd_toggle_window_bar_entry, 0 },
+
 	{ NULL, NULL, NULL, NULL, 0 }
 };
 

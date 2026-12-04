@@ -39,6 +39,8 @@ static enum cmd_retval	cmd_new_window_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_new_window_entry = {
 	.name = "new-window",
 	.alias = "neww",
+	.noun = "tab",
+	.verb = "new",
 
 	.args = { "abc:de:F:kM:n:o:PRSt:W:", 0, -1, NULL },
 	.usage = "[-abdkPRS] [-c start-directory] [-e environment] [-F format] "

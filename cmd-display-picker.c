@@ -35,6 +35,8 @@ static enum cmd_retval	cmd_display_picker_exec(struct cmd *,
 const struct cmd_entry cmd_display_picker_entry = {
 	.name = "display-picker",
 	.alias = NULL,
+	.noun = "picker",
+	.verb = "open",
 
 	.args = { "b:c:h:t:w:", 1, -1, NULL },
 	.usage = "[-b border-lines] [-c target-client] [-h height] "

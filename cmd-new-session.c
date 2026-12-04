@@ -40,6 +40,8 @@ static enum cmd_retval	cmd_new_session_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_new_session_entry = {
 	.name = "new-session",
 	.alias = "new",
+	.noun = "session",
+	.verb = "new",
 
 	.args = { "Ac:dDe:EF:f:Hn:Ps:t:x:Xy:", 0, -1, NULL },
 	.usage = "[-AdDEHPX] [-c start-directory] [-e environment] [-F format] "
@@ -56,6 +58,8 @@ const struct cmd_entry cmd_new_session_entry = {
 const struct cmd_entry cmd_has_session_entry = {
 	.name = "has-session",
 	.alias = "has",
+	.noun = "session",
+	.verb = "has",
 
 	.args = { "t:", 0, 0, NULL },
 	.usage = CMD_TARGET_SESSION_USAGE,

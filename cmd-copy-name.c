@@ -33,6 +33,8 @@ static enum cmd_retval	cmd_copy_name_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_copy_window_name_entry = {
 	.name = "copy-window-name-to-clipboard",
 	.alias = NULL,
+	.noun = "tab",
+	.verb = "copy-name",
 
 	.args = { "c:t:", 0, 0, NULL },
 	.usage = "[-c target-client] " CMD_TARGET_WINDOW_USAGE,
@@ -46,6 +48,8 @@ const struct cmd_entry cmd_copy_window_name_entry = {
 const struct cmd_entry cmd_copy_session_name_entry = {
 	.name = "copy-session-name-to-clipboard",
 	.alias = NULL,
+	.noun = "session",
+	.verb = "copy-name",
 
 	.args = { "c:t:", 0, 0, NULL },
 	.usage = "[-c target-client] " CMD_TARGET_SESSION_USAGE,

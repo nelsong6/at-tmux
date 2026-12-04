@@ -32,6 +32,8 @@ static enum cmd_retval	cmd_restore_set_exec(struct cmd *,
 const struct cmd_entry cmd_restore_set_entry = {
 	.name = "restore-set",
 	.alias = NULL,
+	.noun = "session",
+	.verb = "restore",
 
 	.args = { "d", 0, -1, NULL },
 	.usage = "[-d] [file ...]",

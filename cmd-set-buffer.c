@@ -32,6 +32,8 @@ static enum cmd_retval	cmd_set_buffer_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_set_buffer_entry = {
 	.name = "set-buffer",
 	.alias = "setb",
+	.noun = "buffer",
+	.verb = "set",
 
 	.args = { "ab:t:n:w", 0, 1, NULL },
 	.usage = "[-aw] " CMD_BUFFER_USAGE " [-n new-buffer-name] "
@@ -44,6 +46,8 @@ const struct cmd_entry cmd_set_buffer_entry = {
 const struct cmd_entry cmd_delete_buffer_entry = {
 	.name = "delete-buffer",
 	.alias = "deleteb",
+	.noun = "buffer",
+	.verb = "delete",
 
 	.args = { "b:", 0, 0, NULL },
 	.usage = CMD_BUFFER_USAGE,

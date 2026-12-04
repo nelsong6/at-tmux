@@ -33,6 +33,8 @@ static enum cmd_retval	cmd_set_environment_exec(struct cmd *,
 const struct cmd_entry cmd_set_environment_entry = {
 	.name = "set-environment",
 	.alias = "setenv",
+	.noun = "environment",
+	.verb = "set",
 
 	.args = { "Fhgrt:u", 1, 2, NULL },
 	.usage = "[-Fhgru] " CMD_TARGET_SESSION_USAGE " variable [value]",

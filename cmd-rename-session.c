@@ -33,6 +33,8 @@ static enum cmd_retval	cmd_rename_session_exec(struct cmd *,
 const struct cmd_entry cmd_rename_session_entry = {
 	.name = "rename-session",
 	.alias = "rename",
+	.noun = "session",
+	.verb = "rename",
 
 	.args = { "t:", 1, 1, NULL },
 	.usage = CMD_TARGET_SESSION_USAGE " new-name",

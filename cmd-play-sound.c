@@ -42,6 +42,8 @@ static enum cmd_retval	cmd_play_sound_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_play_sound_entry = {
 	.name = "play-sound",
 	.alias = NULL,
+	.noun = "sound",
+	.verb = "play",
 
 	.args = { "s:t:", 1, 1, NULL },
 	.usage = "[-s reason] " CMD_TARGET_PANE_USAGE " path",

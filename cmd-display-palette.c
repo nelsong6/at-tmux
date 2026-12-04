@@ -53,6 +53,8 @@ static enum cmd_retval	cmd_display_palette_exec(struct cmd *,
 const struct cmd_entry cmd_display_palette_entry = {
 	.name = "display-palette",
 	.alias = NULL,
+	.noun = "palette",
+	.verb = "open",
 
 	.args = { "b:c:h:RSt:w:", 1, -1, NULL },
 	.usage = "[-RS] [-b border-lines] [-c target-client] [-h height] "

@@ -46,6 +46,8 @@ static void	cmd_run_shell_print(struct job *, const char *, int);
 const struct cmd_entry cmd_run_shell_entry = {
 	.name = "run-shell",
 	.alias = "run",
+	.noun = "shell",
+	.verb = "run",
 
 	.args = { "bd:Ct:Es:c:", 0, 1, cmd_run_shell_args_parse },
 	.usage = "[-bCE] [-c start-directory] [-d delay] " CMD_TARGET_PANE_USAGE

@@ -40,6 +40,8 @@ static enum cmd_retval	cmd_source_file_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_source_file_entry = {
 	.name = "source-file",
 	.alias = "source",
+	.noun = "config",
+	.verb = "load",
 
 	.args = { "t:Fnqv", 1, -1, NULL },
 	.usage = "[-Fnqv] " CMD_TARGET_PANE_USAGE " path ...",

@@ -32,6 +32,8 @@ static enum cmd_retval	cmd_detach_client_exec(struct cmd *,
 const struct cmd_entry cmd_detach_client_entry = {
 	.name = "detach-client",
 	.alias = "detach",
+	.noun = "client",
+	.verb = "detach",
 
 	.args = { "aE:s:t:P", 0, 0, NULL },
 	.usage = "[-aP] [-E shell-command] "
@@ -46,6 +48,8 @@ const struct cmd_entry cmd_detach_client_entry = {
 const struct cmd_entry cmd_suspend_client_entry = {
 	.name = "suspend-client",
 	.alias = "suspendc",
+	.noun = "client",
+	.verb = "suspend",
 
 	.args = { "t:", 0, 0, NULL },
 	.usage = CMD_TARGET_CLIENT_USAGE,

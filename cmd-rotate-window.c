@@ -30,6 +30,8 @@ static enum cmd_retval	cmd_rotate_window_exec(struct cmd *,
 const struct cmd_entry cmd_rotate_window_entry = {
 	.name = "rotate-window",
 	.alias = "rotatew",
+	.noun = "tab",
+	.verb = "rotate",
 
 	.args = { "Dt:UZ", 0, 0, NULL },
 	.usage = "[-DUZ] " CMD_TARGET_WINDOW_USAGE,

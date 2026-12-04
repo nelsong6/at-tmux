@@ -37,6 +37,8 @@ static void	cmd_list_panes_window(struct cmd *, struct session *,
 const struct cmd_entry cmd_list_panes_entry = {
 	.name = "list-panes",
 	.alias = "lsp",
+	.noun = "pane",
+	.verb = "list",
 
 	.args = { "aF:f:O:rst:", 0, 0, NULL },
 	.usage = "[-asr] [-F format] [-f filter] [-O order]"

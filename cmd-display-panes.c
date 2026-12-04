@@ -35,6 +35,8 @@ static enum cmd_retval		cmd_display_panes_exec(struct cmd *,
 const struct cmd_entry cmd_display_panes_entry = {
 	.name = "display-panes",
 	.alias = "displayp",
+	.noun = "pane",
+	.verb = "display",
 
 	.args = { "bd:Nt:", 0, 1, cmd_display_panes_args_parse },
 	.usage = "[-bN] [-d duration] " CMD_TARGET_CLIENT_USAGE " [template]",

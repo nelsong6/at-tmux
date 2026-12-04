@@ -31,6 +31,8 @@ static enum cmd_retval	cmd_find_window_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_find_window_entry = {
 	.name = "find-window",
 	.alias = "findw",
+	.noun = "tab",
+	.verb = "find",
 
 	.args = { "CiNrt:TZ", 1, 1, NULL },
 	.usage = "[-CiNrTZ] " CMD_TARGET_PANE_USAGE " match-string",

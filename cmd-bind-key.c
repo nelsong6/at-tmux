@@ -35,6 +35,8 @@ static enum cmd_retval		cmd_bind_key_exec(struct cmd *,
 const struct cmd_entry cmd_bind_key_entry = {
 	.name = "bind-key",
 	.alias = "bind",
+	.noun = "key",
+	.verb = "bind",
 
 	.args = { "nrN:T:", 1, -1, cmd_bind_key_args_parse },
 	.usage = "[-nr] [-T key-table] [-N note] key "

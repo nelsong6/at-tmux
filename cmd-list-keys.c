@@ -35,6 +35,8 @@ static enum cmd_retval	cmd_list_keys_commands(struct cmd *,
 const struct cmd_entry cmd_list_keys_entry = {
 	.name = "list-keys",
 	.alias = "lsk",
+	.noun = "key",
+	.verb = "list",
 
 	.args = { "1aNP:T:", 0, 1, NULL },
 	.usage = "[-1aN] [-P prefix-string] [-T key-table] [key]",
@@ -46,6 +48,8 @@ const struct cmd_entry cmd_list_keys_entry = {
 const struct cmd_entry cmd_list_commands_entry = {
 	.name = "list-commands",
 	.alias = "lscm",
+	.noun = "command",
+	.verb = "list",
 
 	.args = { "F:", 0, -1, NULL },
 	.usage = "[-F format] [command]",

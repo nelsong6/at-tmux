@@ -32,6 +32,8 @@ static enum cmd_retval	cmd_reorder_session_exec(struct cmd *,
 const struct cmd_entry cmd_reorder_session_entry = {
 	.name = "reorder-session",
 	.alias = "reorders",
+	.noun = "session",
+	.verb = "reorder",
 
 	.args = { "abs:t:", 0, 1, NULL },
 	.usage = "[-ab] [-s src-session] [-t dst-session] "

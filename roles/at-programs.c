@@ -1236,11 +1236,14 @@ at_programs_compose(void)
 static enum command_result	cmd_make_system_session_exec(struct command *,
 				    struct command_item *);
 
-/* No noun and verb yet: the names phase gives it one (ORD-23). */
+/*
+ * A verb of the sessions piece's noun session, which that piece lets roles
+ * add (registry.c; ORD-23: make-system-session becomes a verb of session).
+ */
 const struct command_entry cmd_make_system_session_entry = {
 	.piece = "roles",
-	.noun = NULL,
-	.verb = NULL,
+	.noun = "session",
+	.verb = "system",
 	.name = "make-system-session",
 	.alias = NULL,
 

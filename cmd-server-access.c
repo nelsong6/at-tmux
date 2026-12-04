@@ -40,6 +40,8 @@ static enum cmd_retval cmd_server_access_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_server_access_entry = {
 	.name = "server-access",
 	.alias = NULL,
+	.noun = "ordos",
+	.verb = "access",
 
 	.args = { "adlrw", 0, 1, NULL },
 	.usage = "[-adlrw] " CMD_TARGET_PANE_USAGE " [user]",

@@ -37,6 +37,8 @@ static enum cmd_retval	cmd_show_options_all(struct cmd *, struct cmdq_item *,
 const struct cmd_entry cmd_show_options_entry = {
 	.name = "show-options",
 	.alias = "show",
+	.noun = "option",
+	.verb = "show",
 
 	.args = { "AgHpqst:vw", 0, 1, NULL },
 	.usage = "[-AgHpqsvw] " CMD_TARGET_PANE_USAGE " [option]",
@@ -63,6 +65,8 @@ const struct cmd_entry cmd_show_window_options_entry = {
 const struct cmd_entry cmd_show_hooks_entry = {
 	.name = "show-hooks",
 	.alias = NULL,
+	.noun = "hook",
+	.verb = "show",
 
 	.args = { "gpt:w", 0, 1, NULL },
 	.usage = "[-gpw] " CMD_TARGET_PANE_USAGE " [hook]",

@@ -38,6 +38,8 @@ static enum cmd_retval	cmd_display_message_exec(struct cmd *,
 const struct cmd_entry cmd_display_message_entry = {
 	.name = "display-message",
 	.alias = "display",
+	.noun = "message",
+	.verb = "show",
 
 	.args = { "aCc:d:lINpt:F:v", 0, 1, NULL },
 	.usage = "[-aCIlNpv] [-c target-client] [-d delay] [-F format] "

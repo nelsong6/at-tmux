@@ -37,6 +37,8 @@ static enum cmd_retval		cmd_display_popup_exec(struct cmd *,
 const struct cmd_entry cmd_display_menu_entry = {
 	.name = "display-menu",
 	.alias = "menu",
+	.noun = "menu",
+	.verb = "open",
 
 	.args = { "b:c:C:H:s:S:MOt:T:x:y:", 1, -1, cmd_display_menu_args_parse },
 	.usage = "[-MO] [-b border-lines] [-c target-client] "
@@ -53,6 +55,8 @@ const struct cmd_entry cmd_display_menu_entry = {
 const struct cmd_entry cmd_display_popup_entry = {
 	.name = "display-popup",
 	.alias = "popup",
+	.noun = "popup",
+	.verb = "open",
 
 	.args = { "Bb:Cc:d:e:Eh:kNs:S:t:T:w:x:y:", 0, -1, NULL },
 	.usage = "[-BCEkN] [-b border-lines] [-c target-client] "

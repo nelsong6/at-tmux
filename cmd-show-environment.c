@@ -37,6 +37,8 @@ static void	 cmd_show_environment_print(struct cmd *, struct cmdq_item *,
 const struct cmd_entry cmd_show_environment_entry = {
 	.name = "show-environment",
 	.alias = "showenv",
+	.noun = "environment",
+	.verb = "show",
 
 	.args = { "hgst:", 0, 1, NULL },
 	.usage = "[-hgs] " CMD_TARGET_SESSION_USAGE " [variable]",

@@ -33,6 +33,8 @@ static enum cmd_retval	cmd_respawn_window_exec(struct cmd *,
 const struct cmd_entry cmd_respawn_window_entry = {
 	.name = "respawn-window",
 	.alias = "respawnw",
+	.noun = "tab",
+	.verb = "respawn",
 
 	.args = { "c:e:kt:", 0, -1, NULL },
 	.usage = "[-k] [-c start-directory] [-e environment] "

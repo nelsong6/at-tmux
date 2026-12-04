@@ -40,6 +40,8 @@ static enum cmd_retval	cmd_split_window_exec(struct cmd *,
 const struct cmd_entry cmd_split_window_entry = {
 	.name = "split-window",
 	.alias = "splitw",
+	.noun = "pane",
+	.verb = "split",
 
 	.args = { "bc:de:fF:hIl:M:o:p:PRt:vZ", 0, -1, NULL },
 	.usage = "[-bdefhIPRvZ] [-c start-directory] [-e environment] "

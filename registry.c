@@ -45,6 +45,7 @@ struct registry_command {
 struct registry_noun {
 	char	*noun;
 	char	*piece;
+	char	*also;		/* one more piece adding verbs, or NULL */
 	int	 shared;
 };
 static struct registry_noun	*registry_nouns;
@@ -64,11 +65,24 @@ static const char *registry_sessions_nouns[] = {
 };
 static const char *registry_shared_nouns[] = { "ordos" };
 
+/*
+ * The sessions piece's nouns another piece adds a verb under: session
+ * system (make-system-session, the at menu's system session) is the roles
+ * piece's (ORD-23).
+ */
+static const struct {
+	const char	*noun;
+	const char	*piece;
+} registry_noun_also[] = {
+	{ "session", "roles" }
+};
+
 static struct registry_noun *
 registry_noun_find(const char *noun)
 {
-	static int	 known;
-	u_int		 i;
+	static int		 known;
+	struct registry_noun	*rn;
+	u_int			 i;
 
 	if (!known) {
 		known = 1;
@@ -76,6 +90,10 @@ registry_noun_find(const char *noun)
 			registry_noun_add(registry_sessions_nouns[i], "sessions");
 		for (i = 0; i < nitems(registry_shared_nouns); i++)
 			registry_noun_add(registry_shared_nouns[i], NULL)->shared = 1;
+		for (i = 0; i < nitems(registry_noun_also); i++) {
+			rn = registry_noun_find(registry_noun_also[i].noun);
+			rn->also = xstrdup(registry_noun_also[i].piece);
+		}
 	}
 	for (i = 0; i < registry_nnouns; i++) {
 		if (strcmp(registry_nouns[i].noun, noun) == 0)
@@ -94,6 +112,7 @@ registry_noun_add(const char *noun, const char *piece)
 	rn = &registry_nouns[registry_nnouns++];
 	rn->noun = xstrdup(noun);
 	rn->piece = (piece == NULL ? NULL : xstrdup(piece));
+	rn->also = NULL;
 	rn->shared = 0;
 	return (rn);
 }
@@ -176,7 +195,8 @@ command_register(const struct command_entry *ce)
 			rn = registry_noun_add(ce->noun, piece);
 		else if (rn->piece == NULL)
 			rn->piece = xstrdup(piece);
-		else if (!rn->shared && strcmp(rn->piece, piece) != 0) {
+		else if (!rn->shared && strcmp(rn->piece, piece) != 0 &&
+		    (rn->also == NULL || strcmp(rn->also, piece) != 0)) {
 			fatalx("%s: noun %s belongs to %s", piece, ce->noun,
 			    rn->piece);
 		}

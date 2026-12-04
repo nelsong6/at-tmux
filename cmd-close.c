@@ -30,6 +30,8 @@ static enum cmd_retval	cmd_close_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_close_pane_entry = {
 	.name = "close-pane",
 	.alias = "closep",
+	.noun = "pane",
+	.verb = "close",
 
 	.args = { "at:", 0, 0, NULL },
 	.usage = "[-a] " CMD_TARGET_PANE_USAGE,
@@ -43,6 +45,8 @@ const struct cmd_entry cmd_close_pane_entry = {
 const struct cmd_entry cmd_close_window_entry = {
 	.name = "close-window",
 	.alias = "closew",
+	.noun = "tab",
+	.verb = "close",
 
 	.args = { "at:", 0, 0, NULL },
 	.usage = "[-a] " CMD_TARGET_WINDOW_USAGE,
@@ -57,6 +61,8 @@ const struct cmd_entry cmd_close_window_entry = {
 const struct cmd_entry cmd_close_session_entry = {
 	.name = "close-session",
 	.alias = NULL,
+	.noun = "session",
+	.verb = "close",
 
 	.args = { "at:", 0, 0, NULL },
 	.usage = "[-a] " CMD_TARGET_SESSION_USAGE,
