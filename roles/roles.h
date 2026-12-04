@@ -43,7 +43,7 @@ void		 started_pane_exited(u_int, int);
 void		 started_pane_gone(u_int);
 void		 started_answer_start(struct command_item *, uint64_t);
 int		 started_told(pid_t);
-int		 started_wait(uint64_t, struct command_item *);
+int		 started_wait(uint64_t, struct command_item *, int);
 void		 started_client_lost(u_int);
 void		 started_died(pid_t, int);
 int		 started_has_pid(const u_int *, size_t, u_int *);

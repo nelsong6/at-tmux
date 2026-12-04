@@ -449,6 +449,12 @@ command_args_get(struct command *cmd, u_char flag)
 	return (args_get(cmd_get_args((struct cmd *)cmd), flag));
 }
 
+int
+command_args_has(struct command *cmd, u_char flag)
+{
+	return (args_has(cmd_get_args((struct cmd *)cmd), flag));
+}
+
 const char *
 command_args_string(struct command *cmd, u_int idx)
 {

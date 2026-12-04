@@ -28,10 +28,10 @@ path = "src/main.rs"
 [dependencies]
 # The world's language: its Rust (the tests' window) and its C, which the language's
 # own build compiles once into a library this links (its headers by links metadata).
-# LOCAL ONLY: a path to at-protocol's ord-23-split worktree beside this one, for the
-# split's development; at the cutover this is a git dependency by release tag (never
-# a commit).
-at-language = { path = "../../../../at-protocol/.claude/worktrees/ord-23-split/gen/rust" }
+# LOCAL ONLY: a path to at-protocol's ord-23-replicant worktree beside this one (the
+# split's language, ord-23-split, with WaitRoleEnded on it), for the replicant's
+# development; at the cutover this is a git dependency by release tag (never a commit).
+at-language = { path = "../../../../at-protocol/.claude/worktrees/ord-23-replicant/gen/rust" }
 
 [build-dependencies]
 cc = { version = "1.2", features = ["parallel"] }
