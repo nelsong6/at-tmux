@@ -97,6 +97,7 @@ struct started {
 	time_t			 when;
 	pid_t			 prev;	/* a successor's asker, until it is up */
 	int			 held;	/* holds a person's; the move keeps it */
+	u_int			 telling; /* its watches are being told: kept */
 #ifdef _WIN32
 	HANDLE			 process;
 	HANDLE			 prev_process;
@@ -620,12 +621,18 @@ started_answer_waits(struct started *st)
 		command_continue(sw->item);
 		free(sw);
 	}
+	/*
+	 * A watch told may forget ended starts (started_unwatch), and st's waits
+	 * are empty by now: st is kept until the last is told, which reads it.
+	 */
+	st->telling++;
 	while ((sw = TAILQ_FIRST(&told)) != NULL) {
 		TAILQ_REMOVE(&told, sw, entry);
 		started_state_of(st, &ss);
 		sw->cb(sw->arg, &ss);
 		free(sw);
 	}
+	st->telling--;
 }
 
 /* st is up and running. */
@@ -844,7 +851,7 @@ started_forget_ended(void)
 	TAILQ_FOREACH_SAFE(st, &started_list, entry, st1) {
 		if (n <= STARTED_KEEP_ENDED)
 			break;
-		if (st->ended && TAILQ_EMPTY(&st->waits)) {
+		if (st->ended && TAILQ_EMPTY(&st->waits) && st->telling == 0) {
 			TAILQ_REMOVE(&started_list, st, entry);
 			started_free(st);
 			n--;
@@ -1522,6 +1529,23 @@ started_expect_pane(u_int pane, enum started_readiness readiness,
 	se->cb = cb;
 	se->arg = arg;
 	TAILQ_INSERT_TAIL(&started_expects, se, entry);
+}
+
+
+/*
+ * Whether an expectation made with arg still waits for its pane's next program:
+ * no successor has started there yet.
+ */
+int
+started_expecting(void *arg)
+{
+	struct started_expect	*se;
+
+	TAILQ_FOREACH(se, &started_expects, entry) {
+		if (se->arg == arg)
+			return (1);
+	}
+	return (0);
 }
 
 /* The expectation on pane, taken off the list, or NULL. */

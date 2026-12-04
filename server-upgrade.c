@@ -1736,13 +1736,15 @@ upgrade_busy(void)
 		else if (c->tty_token != NULL)
 			xasprintf(&reason, "client %s is connecting", c->name);
 		else if (c->overlay_draw != NULL)
-			xasprintf(&reason, "a popup or menu is open");
+			xasprintf(&reason, "client %s has a %s open", c->name,
+			    popup_present(c) ? "popup" : "menu");
 		else if (c->prompt_string != NULL)
-			xasprintf(&reason, "a prompt is open");
+			xasprintf(&reason, "client %s has a prompt open",
+			    c->name);
 		else if (c->keytable != NULL &&
 		    strcmp(c->keytable->name, "root") != 0)
-			xasprintf(&reason, "key table %s is in use",
-			    c->keytable->name);
+			xasprintf(&reason, "client %s is in key table %s",
+			    c->name, c->keytable->name);
 		else if (!RB_EMPTY(&c->files))
 			xasprintf(&reason, "client %s is reading a file",
 			    c->name);
@@ -2406,16 +2408,60 @@ resume:
 }
 #endif
 
-/* Waiting for reason, said once each time it changes. */
+/*
+ * Waiting for reason, said once each time it changes: in the status, and in the
+ * world's log with since when, so the log says what holds the hand-over (a
+ * client's open menu, a running command) rather than only the debug log.
+ */
+static char	**upgrade_logged;	/* reasons this wait has logged */
+static u_int	  upgrade_nlogged;
+
+/* A wait is over (or starts): its reasons may be logged again. */
+static void
+upgrade_forget_logged(void)
+{
+	u_int	i;
+
+	for (i = 0; i < upgrade_nlogged; i++)
+		free(upgrade_logged[i]);
+	free(upgrade_logged);
+	upgrade_logged = NULL;
+	upgrade_nlogged = 0;
+}
+
 static void
 upgrade_set_waiting(char *reason)
 {
-	char	*status;
+	char		*status, when[32];
+	time_t		 now;
+	struct tm	*tm;
+	u_int		 i;
 
 	xasprintf(&status, "waiting: %s", reason);
 	if (upgrade_status == NULL || strcmp(upgrade_status, status) != 0)
 		upgrade_set_status("%s", status);
 	free(status);
+
+	/*
+	 * Each reason once per wait: a wait that goes back and forth between
+	 * a tool's request and an open menu logs each the first time, not every
+	 * turn.
+	 */
+	for (i = 0; i < upgrade_nlogged; i++) {
+		if (strcmp(upgrade_logged[i], reason) == 0)
+			break;
+	}
+	if (i == upgrade_nlogged) {
+		upgrade_logged = xreallocarray(upgrade_logged,
+		    upgrade_nlogged + 1, sizeof *upgrade_logged);
+		upgrade_logged[upgrade_nlogged++] = xstrdup(reason);
+		now = time(NULL);
+		if ((tm = localtime(&now)) == NULL ||
+		    strftime(when, sizeof when, "%H:%M:%S", tm) == 0)
+			strlcpy(when, "?", sizeof when);
+		log_event("upgrade-server waits", "for", reason, "since", when,
+		    (char *)NULL);
+	}
 	free(reason);
 }
 
@@ -2468,6 +2514,12 @@ server_upgrade_loop(void)
 		return;
 	}
 	upgrade_waiting = 0;
+	if (upgrade_status != NULL &&
+	    strncmp(upgrade_status, "waiting: ", 9) == 0) {
+		log_event("upgrade-server goes on", "after", upgrade_status + 9,
+		    (char *)NULL);
+	}
+	upgrade_forget_logged();
 	event_active(&upgrade_timer, EV_TIMEOUT, 1);
 }
 
@@ -2497,6 +2549,7 @@ server_upgrade_request(const char *exe, char **cause)
 #endif
 	free(upgrade_exe);
 	upgrade_exe = xstrdup(exe);
+	upgrade_forget_logged();
 	upgrade_set_status("waiting");
 	if (!event_initialized(&upgrade_timer))
 		evtimer_set(&upgrade_timer, upgrade_timer_callback, NULL);

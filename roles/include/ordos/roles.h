@@ -63,6 +63,8 @@ void		 started_stop(pid_t);
 /* A pane being respawned: its new program is an instance, watched with cb. */
 void		 started_expect_pane(unsigned int, enum started_readiness,
 		     started_cb, void *);
+/* Whether the expectation made with arg still waits for its pane's program. */
+int		 started_expecting(void *);
 int		 started_start(int, char **, int, const char *,
 		     struct environment *, unsigned int, enum started_readiness,
 		     pid_t, int, pid_t *, uint64_t *, char **);
@@ -70,6 +72,13 @@ int		 started_start(int, char **, int, const char *,
 void		 started_connected(pid_t);
 /* What an older build started, as upgrade-server carried it. */
 void		 started_adopt(void);
+
+/*
+ * Told when a tool's start-program has run: the tool's process, the instance
+ * (0 if it couldn't start) and why not. One listener (the move registers it).
+ */
+typedef void (*roles_tool_start_cb)(pid_t, uint64_t, const char *);
+void		 roles_tool_start_listen(roles_tool_start_cb);
 
 /* Start a role of the world from argv[0] (a build's file): 1 and its pid, or 0. */
 int		 start_program_role(int, char **, pid_t *, char **);

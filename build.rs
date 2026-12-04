@@ -392,6 +392,8 @@ fn pinned(dep: &Path, name: &str) -> String {
             line.strip_prefix("set(REF ")
                 .and_then(|rest| rest.strip_suffix(')'))
         })
+        .map(str::trim)
+        .filter(|reference| !reference.is_empty())
         .unwrap_or_else(|| panic!("no set(REF <commit>) in dep/vcpkg-overlay-ports/{name}"));
     let vendored = fs::read_to_string(dep.join(name).join(".ref")).unwrap_or_default();
     assert!(

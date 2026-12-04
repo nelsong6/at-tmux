@@ -102,6 +102,15 @@ const struct command_entry cmd_start_program_entry = {
 	.exec = cmd_start_program_exec
 };
 
+/* Who hears what a tool's start-program started (the move, by registering). */
+static roles_tool_start_cb	start_program_told;
+
+void
+roles_tool_start_listen(roles_tool_start_cb cb)
+{
+	start_program_told = cb;
+}
+
 /*
  * Start a program the world owns (started.c): in a job of its own, its output in
  * its role's log. Its environment is the one job_run gives a program with no
@@ -216,6 +225,16 @@ cmd_start_program_exec(struct command *self, struct command_item *item)
 	ok = cmd_start_program_spawn(argc, argv, self, command_has(self, 'R'),
 	    readiness, asker, &pid, &id, over, &cause);
 	words_free(argc, argv);
+	/*
+	 * A role told Moving moves itself by what it starts (at-claude's
+	 * update): the move watches it (roles_tool_start_listen). A successor
+	 * (-N) is the move's own wait already.
+	 */
+	if (c != ORDOS_NONE && client_is_tool(c) && client_pid(c) > 0 &&
+	    asker == 0 && start_program_told != NULL) {
+		start_program_told((pid_t)client_pid(c), ok ? id : 0,
+		    ok ? NULL : (cause != NULL ? cause : "can't start"));
+	}
 	if (!ok) {
 		command_error(item, "%s", cause != NULL ? cause : "can't start");
 		free(cause);

@@ -2809,14 +2809,21 @@ format_cb_world_file(__unused struct format_tree *ft)
 	return (format_text(xstrdup(path)));
 }
 
-#ifdef HAVE_AT_PROTOCOL
-/* Callback for at_protocol_version. */
+/*
+ * Callback for at_protocol_version: the at-protocol commit this build pinned.
+ * Defined in every build, as at-fields.h lists the field in every build (one
+ * made with --disable-at-protocol didn't compile); a build without at-protocol
+ * has none, and the format is empty there, which every reader refuses.
+ */
 static struct format_text
 format_cb_at_protocol_version(__unused struct format_tree *ft)
 {
+#ifdef HAVE_AT_PROTOCOL
 	return (format_text(xstrdup(tty_at_version())));
-}
+#else
+	return (FORMAT_UNSET(text));
 #endif
+}
 
 /* Callback for sixel_support. */
 static struct format_flag

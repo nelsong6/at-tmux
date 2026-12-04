@@ -408,13 +408,12 @@ win32_pane_jobs_prune(void)
  * still suspended has started nothing, so it goes in alone; otherwise what it
  * has already started is adopted.
  */
-static struct pane_job *win32_pane_job_named(DWORD, int, const WCHAR *,
-		    ULONGLONG);
+static struct pane_job *win32_pane_job_named(DWORD, int, const WCHAR *);
 
 static struct pane_job *
 win32_pane_job(DWORD pid, int suspended)
 {
-	return (win32_pane_job_named(pid, suspended, NULL, 0));
+	return (win32_pane_job_named(pid, suspended, NULL));
 }
 
 /*
@@ -437,13 +436,17 @@ win32_pane_job_find(DWORD pid)
 }
 
 /*
- * win32_pane_job, the job by name when given (one a successor holds). With
- * want, only for the process that started then: a pid reused by a stranger
- * gets no job.
+ * win32_pane_job, or with given the job of that name that a running build (an
+ * older one handing over, or the server a pane moved from) holds: opened, never
+ * made, and only if the job itself says pid is in it (IsProcessInJob). The name
+ * is its first program's, so a successor's pid and start are not in it
+ * (TMUX-282: the successor was refused and died when the old build let its job
+ * go); and a pid reused by a stranger is no process of the job's, so it gets
+ * none (cebc3980), with no window between asking and holding: the job is held
+ * from the moment it is opened.
  */
 static struct pane_job *
-win32_pane_job_named(DWORD pid, int suspended, const WCHAR *given,
-    ULONGLONG want)
+win32_pane_job_named(DWORD pid, int suspended, const WCHAR *given)
 {
 	struct pane_job				*pj;
 	JOBOBJECT_EXTENDED_LIMIT_INFORMATION	 limits;
@@ -452,16 +455,13 @@ win32_pane_job_named(DWORD pid, int suspended, const WCHAR *given,
 	WCHAR					 name[96];
 	u_int					 i;
 	int					 existed, told;
+	BOOL					 in = FALSE;
 
 	process = OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,
 	    FALSE, pid);
 	if (process == NULL)
 		return (NULL);
 	start = win32_handle_start(process);
-	if (want != 0 && start != want) {
-		CloseHandle(process);
-		return (NULL);
-	}
 	for (i = 0; i < pane_njobs; i++) {
 		pj = &pane_jobs[i];
 		if (pj->pid == pid && pj->start == start) {
@@ -471,22 +471,33 @@ win32_pane_job_named(DWORD pid, int suspended, const WCHAR *given,
 	}
 	win32_pane_jobs_prune();
 
-	if (given != NULL)
+	if (given != NULL) {
 		wcsncpy_s(name, sizeof name / sizeof name[0], given, _TRUNCATE);
-	else {
+		job = OpenJobObjectW(JOB_OBJECT_ALL_ACCESS, FALSE, name);
+		if (job == NULL) {
+			CloseHandle(process);
+			return (NULL);
+		}
+		if (!IsProcessInJob(process, job, &in) || !in) {
+			CloseHandle(job);
+			CloseHandle(process);
+			return (NULL);
+		}
+		existed = 1;
+	} else {
 		swprintf(name, sizeof name / sizeof name[0],
 		    L"Local\\tmux-pane-%lu-%llu", (u_long)pid, start);
-	}
-	job = CreateJobObjectW(NULL, name);
-	if (job == NULL) {
-		CloseHandle(process);
-		return (NULL);
+		job = CreateJobObjectW(NULL, name);
+		if (job == NULL) {
+			CloseHandle(process);
+			return (NULL);
+		}
+		existed = (GetLastError() == ERROR_ALREADY_EXISTS);
 	}
 	/*
 	 * Set on a job that already exists too: one an older build made, the
 	 * cutover's tmux.exe included, allowed breakaway and outlived its handles.
 	 */
-	existed = (GetLastError() == ERROR_ALREADY_EXISTS);
 	memset(&limits, 0, sizeof limits);
 	limits.BasicLimitInformation.LimitFlags =
 	    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -639,19 +650,14 @@ void
 win32_pane_job_keep_named(pid_t pid, const char *name)
 {
 	WCHAR		 wname[96];
-	const char	*dash;
-	ULONGLONG	 want = 0;
 
 	if (MultiByteToWideChar(CP_UTF8, 0, name, -1, wname,
 	    sizeof wname / sizeof wname[0]) == 0) {
 		win32_pane_job_keep(pid);
 		return;
 	}
-	/* tmux-pane-<pid>-<start>: the job is that process's only. */
-	if ((dash = strrchr(name, '-')) != NULL)
-		want = strtoull(dash + 1, NULL, 10);
 	AcquireSRWLockExclusive(&pane_jobs_lock);
-	win32_pane_job_named((DWORD)pid, 0, wname, want);
+	win32_pane_job_named((DWORD)pid, 0, wname);
 	ReleaseSRWLockExclusive(&pane_jobs_lock);
 }
 

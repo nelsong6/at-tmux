@@ -198,11 +198,16 @@ tty_at_answered(struct tty *tty, const char *version)
 	 * Its background is sent again; the effects it draws are kept; the
 	 * terminal sends them when it likes, and a new list replaces them.
 	 */
+
 	tty_at_of(tty)->at_background_sent = 0;
 	free(tty_at_of(tty)->at_images);
 	tty_at_of(tty)->at_images = NULL;
 	tty_at_of(tty)->at_nimages = 0;
-	if (strcmp(version, at_proto_version()) == 0) {
+	/*
+	 * An empty version names no build: two that say none are not the same
+	 * (build.rs refuses to make one, but a terminal's hello is its own).
+	 */
+	if (*version != '\0' && strcmp(version, at_proto_version()) == 0) {
 		log_debug("%s: at-protocol %s, the same as this build", c->name,
 		    version);
 		tty_at_of(tty)->at_speaks = 1;
