@@ -2480,7 +2480,7 @@ upgrade_run(char **cause)
 static pid_t
 upgrade_spawn(int state, int ack, char **cause)
 {
-	char	 env[64], *argv[6];
+	char	 env[64], *argv[7];	/* exe, -v, -v, -D, -S, path, NULL */
 	pid_t	 pid;
 	u_int	 i;
 	int	 argc = 0;
