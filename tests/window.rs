@@ -2778,15 +2778,25 @@ fn a_wait_shown_is_carried_by_a_move() {
         answer.try_recv().is_err(),
         "answered before the window showed the new build's Draw"
     );
-    let last = *window.numbers.last().unwrap();
-    window.send(from_window::Message::Shown(at_language::Shown {
-        through: last,
-        native: 9,
-    }));
-    let shown = answer
-        .recv_timeout(WAIT)
-        .expect("answered")
-        .expect("wait-shown");
+    // The window tells what it has shown after each Draw, as a window does after each frame:
+    // the new build may draw in more than one pass, and the wait's mark is its first pass's.
+    let deadline = Instant::now() + WAIT;
+    let mut told = 0;
+    let shown = loop {
+        if let Ok(shown) = answer.try_recv() {
+            break shown.expect("wait-shown");
+        }
+        let last = *window.numbers.last().unwrap();
+        if last > told {
+            window.send(from_window::Message::Shown(at_language::Shown {
+                through: last,
+                native: 9,
+            }));
+            told = last;
+        }
+        window.take(Duration::from_millis(100), &mut |_| {});
+        assert!(Instant::now() < deadline, "never answered (told {told})");
+    };
     assert!(
         shown.through > old_last,
         "{shown:?}, old build's last {old_last}"
