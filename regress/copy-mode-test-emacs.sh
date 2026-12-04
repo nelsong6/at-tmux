@@ -4,7 +4,9 @@ PATH=/bin:/usr/bin
 TERM=screen
 
 [ -z "$TEST_TMUX" ] && TEST_TMUX=$(readlink -f ../tmux)
-TMUX="$TEST_TMUX -f/dev/null -Ltest"
+# A socket of its own: a kill-server just before (this test's, or a runner's
+# on -Ltest) can leave a server still exiting there, which new-session reaches.
+TMUX="$TEST_TMUX -f/dev/null -Lcopy-mode-$$"
 $TMUX kill-server 2>/dev/null
 
 $TMUX new -d -x40 -y10 \
