@@ -1155,3 +1155,17 @@ colour_palette_from_option(struct colour_palette *p, struct options *oo)
 		a = options_array_next(a);
 	}
 }
+
+/* A colour from 0xRRGGBB, as the core holds it (draw.h). */
+int
+draw_colour_rgb(u_int rgb)
+{
+	return (colour_join_rgb(rgb >> 16, (rgb >> 8) & 0xff, rgb & 0xff));
+}
+
+/* A colour from a 256-colour index, as the core holds it (draw.h). */
+int
+draw_colour_indexed(u_int idx)
+{
+	return ((idx & 0xff) | COLOUR_FLAG_256);
+}

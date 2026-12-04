@@ -221,6 +221,13 @@ image_at_id_taken(u_int id)
 		image_at_id_last = id;
 }
 
+/* The same, for a piece (draw.h). */
+void
+draw_picture_id_taken(u_int id)
+{
+	image_at_id_taken(id);
+}
+
 /* The virtual image with an ID, if the screen has one. */
 struct image *
 image_virtual_find(struct screen *s, u_int id)

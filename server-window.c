@@ -58,10 +58,9 @@ server_window_colour(const At__Colour *ac)
 		return (-1);
 	switch (ac->kind) {
 	case AT__COLOUR_KIND__COLOUR_RGB:
-		return (colour_join_rgb(ac->value >> 16, (ac->value >> 8) & 0xff,
-		    ac->value & 0xff));
+		return (draw_colour_rgb(ac->value));
 	case AT__COLOUR_KIND__COLOUR_INDEXED:
-		return ((ac->value & 0xff) | COLOUR_FLAG_256);
+		return (draw_colour_indexed(ac->value));
 	default:
 		return (-1);
 	}
@@ -529,9 +528,8 @@ server_window_drawn(__unused struct event_facts *ef, __unused void *data)
 static void
 server_window_pane_message(struct event_facts *ef, __unused void *data)
 {
-	struct window_pane	*wp = window_pane_find_by_id(ef->pane);
-
-	if (wp != NULL && tty_at_from_pane(wp, ef->data, ef->size))
+	if (pane_exists(ef->pane) &&
+	    tty_at_from_pane(ef->pane, ef->data, ef->size))
 		ef->answer = 1;
 }
 
@@ -539,10 +537,8 @@ server_window_pane_message(struct event_facts *ef, __unused void *data)
 static void
 server_window_pane_reset(struct event_facts *ef, __unused void *data)
 {
-	struct window_pane	*wp = window_pane_find_by_id(ef->pane);
-
-	if (wp != NULL)
-		tty_at_pane_reset(wp);
+	if (pane_exists(ef->pane))
+		tty_at_pane_reset(ef->pane);
 }
 
 /*

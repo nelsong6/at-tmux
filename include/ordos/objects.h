@@ -256,5 +256,49 @@ int		 key_known(const char *);
  * folder can't be read).
  */
 void		 session_set_queue_started(const char *);
+/* The session set changed: it is saved again. */
+void		 session_set_changed(void);
+
+/*
+ * Every client the core has connected, in its order: their number, and the
+ * numbers in *list (freed by the caller).
+ */
+unsigned int	 client_list(unsigned int **);
+/* A control client (-C). */
+int		 client_is_control(unsigned int);
+/* A client's current tab (its session's), or ORDOS_NONE. */
+unsigned int	 client_tab(unsigned int);
+/*
+ * The part of its current tab a client shows: offset and size; 1 if only a
+ * part of the tab fits.
+ */
+int		 client_tab_view(unsigned int, unsigned int *, unsigned int *,
+		     unsigned int *, unsigned int *);
+/*
+ * The rows a client's screen draws above its tab: its status lines (or a
+ * message or prompt) when they are at the top, else 0.
+ */
+unsigned int	 client_rows_above(unsigned int);
+
+/* Every tab, by number in order: their number, the numbers in *list. */
+unsigned int	 tab_list(unsigned int **);
+/* A tab's size: 0, or -1 for no tab. */
+int		 tab_size(unsigned int, unsigned int *, unsigned int *);
+/* A tab's active pane, or ORDOS_NONE. */
+unsigned int	 tab_active_pane(unsigned int);
+/* A tab's panes in their order: their number, the numbers in *list. */
+unsigned int	 tab_panes(unsigned int, unsigned int **);
+/* A pane's place in its tab and its size: 0, or -1 for no pane. */
+int		 pane_place(unsigned int, unsigned int *, unsigned int *,
+		     unsigned int *, unsigned int *);
+/* Whether a pane shows (its tab is not zoomed to another). */
+int		 pane_visible(unsigned int);
+/*
+ * A pane's spare-space request (ATT-37), the pane row its program asked for
+ * spare space above, UINT_MAX for none; set it. The window link's, kept in the
+ * pane until the move carries each piece's own (step 4).
+ */
+unsigned int	 pane_spare_row(unsigned int);
+void		 pane_set_spare_row(unsigned int, unsigned int);
 
 #endif /* ORDOS_OBJECTS_H */

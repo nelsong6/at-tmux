@@ -1136,3 +1136,188 @@ client_detach_asked(u_int id)
 		c->exit_type = CLIENT_EXIT_DETACH;
 	}
 }
+
+/*
+ * What the window link asks to place a client's spare space and deal its
+ * tabs effects (tty-at.c, W2.3b): the core's own reads, by number.
+ */
+
+/* Every client in the core's list, in its order (held ones are not in it). */
+u_int
+client_list(u_int **list)
+{
+	struct client	*c;
+	u_int		 n = 0;
+
+	*list = NULL;
+	TAILQ_FOREACH(c, &clients, entry) {
+		*list = xreallocarray(*list, n + 1, sizeof **list);
+		(*list)[n++] = c->id;
+	}
+	return (n);
+}
+
+int
+client_is_control(u_int id)
+{
+	struct client	*c = client_by_id(id);
+
+	return (c != NULL && (c->flags & CLIENT_CONTROL) != 0);
+}
+
+u_int
+client_tab(u_int id)
+{
+	struct client	*c = client_by_id(id);
+
+	if (c == NULL || c->session == NULL || c->session->curw == NULL)
+		return (ORDOS_NONE);
+	return (c->session->curw->window->id);
+}
+
+int
+client_tab_view(u_int id, u_int *ox, u_int *oy, u_int *sx, u_int *sy)
+{
+	struct client	*c = client_by_id(id);
+
+	if (c == NULL) {
+		*ox = *oy = *sx = *sy = 0;
+		return (0);
+	}
+	return (tty_window_offset(&c->tty, ox, oy, sx, sy));
+}
+
+u_int
+client_rows_above(u_int id)
+{
+	struct client	*c = client_by_id(id);
+	u_int		 lines;
+
+	if (c == NULL || c->session == NULL)
+		return (0);
+	lines = status_line_size(c);
+	if (c->message_string != NULL || c->prompt_string != NULL)
+		lines = (lines == 0) ? 1 : lines;
+	if (lines != 0 &&
+	    options_get_number(c->session->options, "status-position") == 0)
+		return (lines);
+	return (0);
+}
+
+u_int
+tab_list(u_int **list)
+{
+	struct window	*w;
+	u_int		 n = 0;
+
+	*list = NULL;
+	RB_FOREACH(w, windows, &windows) {
+		*list = xreallocarray(*list, n + 1, sizeof **list);
+		(*list)[n++] = w->id;
+	}
+	return (n);
+}
+
+int
+tab_size(u_int id, u_int *sx, u_int *sy)
+{
+	struct window	*w = window_find_by_id(id);
+
+	if (w == NULL)
+		return (-1);
+	*sx = w->sx;
+	*sy = w->sy;
+	return (0);
+}
+
+u_int
+tab_active_pane(u_int id)
+{
+	struct window	*w = window_find_by_id(id);
+
+	if (w == NULL || w->active == NULL)
+		return (ORDOS_NONE);
+	return (w->active->id);
+}
+
+u_int
+tab_panes(u_int id, u_int **list)
+{
+	struct window		*w = window_find_by_id(id);
+	struct window_pane	*wp;
+	u_int			 n = 0;
+
+	*list = NULL;
+	if (w == NULL)
+		return (0);
+	TAILQ_FOREACH(wp, &w->panes, entry) {
+		*list = xreallocarray(*list, n + 1, sizeof **list);
+		(*list)[n++] = wp->id;
+	}
+	return (n);
+}
+
+int
+pane_place(u_int id, u_int *xoff, u_int *yoff, u_int *sx, u_int *sy)
+{
+	struct window_pane	*wp = window_pane_find_by_id(id);
+
+	if (wp == NULL)
+		return (-1);
+	*xoff = wp->xoff;
+	*yoff = wp->yoff;
+	*sx = wp->sx;
+	*sy = wp->sy;
+	return (0);
+}
+
+int
+pane_visible(u_int id)
+{
+	struct window_pane	*wp = window_pane_find_by_id(id);
+
+	return (wp != NULL && window_pane_visible(wp));
+}
+
+/*
+ * A pane's spare-space request (ATT-37): the window link's, kept in the pane
+ * until the move carries it by piece (step 4).
+ */
+u_int
+pane_spare_row(u_int id)
+{
+	struct window_pane	*wp = window_pane_find_by_id(id);
+
+	if (wp == NULL)
+		return (UINT_MAX);
+	return (wp->at_spare_row);
+}
+
+void
+pane_set_spare_row(u_int id, u_int row)
+{
+	struct window_pane	*wp = window_pane_find_by_id(id);
+
+	if (wp != NULL)
+		wp->at_spare_row = row;
+}
+
+/* A tab's own option as text, or NULL if it has none of its own; set one. */
+const char *
+option_tab_get(u_int id, const char *name)
+{
+	struct window	*w = window_find_by_id(id);
+
+	if (w == NULL || options_get_only(w->options, name) == NULL)
+		return (NULL);
+	return (options_get_string(w->options, name));
+}
+
+void
+option_tab_set(u_int id, const char *name, const char *value)
+{
+	struct window	*w = window_find_by_id(id);
+
+	if (w != NULL)
+		options_set_string(w->options, name, 0, "%s", value);
+}

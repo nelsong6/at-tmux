@@ -388,14 +388,21 @@ tty_at_spare_space(u_int client, u_int row)
 
 /* A pane with a request whose rows are the whole width of its window. */
 static int
-tty_at_spare_pane(struct window *w, struct window_pane *wp)
+tty_at_spare_pane(u_int tab, u_int pane)
 {
-	return (wp != NULL &&
-	    wp->at_spare_row != UINT_MAX &&
-	    wp->at_spare_row < wp->sy &&
-	    wp->xoff == 0 &&
-	    wp->sx == w->sx &&
-	    window_pane_visible(wp));
+	u_int	row, xoff, yoff, sx, sy, tsx, tsy;
+
+	if (pane == ORDOS_NONE)
+		return (0);
+	if (pane_place(pane, &xoff, &yoff, &sx, &sy) != 0 ||
+	    tab_size(tab, &tsx, &tsy) != 0)
+		return (0);
+	row = pane_spare_row(pane);
+	return (row != UINT_MAX &&
+	    row < sy &&
+	    xoff == 0 &&
+	    sx == tsx &&
+	    pane_visible(pane));
 }
 
 /*
@@ -404,75 +411,75 @@ tty_at_spare_pane(struct window *w, struct window_pane *wp)
  * lines drawn above the window, as screen_redraw_set_context places it.
  */
 static u_int
-tty_at_spare_row(struct client *c)
+tty_at_spare_row(u_int client)
 {
-	struct window		*w = c->session->curw->window;
-	struct window_pane	*wp = w->active, *loop;
-	u_int			 lines, ox, oy, sx, sy, y;
+	u_int	 tab = client_tab(client), pane, *panes, npanes, i;
+	u_int	 xoff, yoff, psx, psy, ox, oy, sx, sy, y;
 
-	if (!tty_at_spare_pane(w, wp)) {
-		wp = NULL;
-		TAILQ_FOREACH(loop, &w->panes, entry) {
-			if (tty_at_spare_pane(w, loop)) {
-				wp = loop;
+	if (tab == ORDOS_NONE)
+		return (UINT_MAX);
+	pane = tab_active_pane(tab);
+	if (!tty_at_spare_pane(tab, pane)) {
+		pane = ORDOS_NONE;
+		npanes = tab_panes(tab, &panes);
+		for (i = 0; i < npanes; i++) {
+			if (tty_at_spare_pane(tab, panes[i])) {
+				pane = panes[i];
 				break;
 			}
 		}
-		if (wp == NULL)
+		free(panes);
+		if (pane == ORDOS_NONE)
 			return (UINT_MAX);
 	}
-	y = wp->yoff + wp->at_spare_row;
+	pane_place(pane, &xoff, &yoff, &psx, &psy);
+	y = yoff + pane_spare_row(pane);
 
-	tty_window_offset(&c->tty, &ox, &oy, &sx, &sy);
+	client_tab_view(client, &ox, &oy, &sx, &sy);
 	if (y < oy || y - oy >= sy)
 		return (UINT_MAX);
 	y -= oy;
 
-	lines = status_line_size(c);
-	if (c->message_string != NULL || c->prompt_string != NULL)
-		lines = (lines == 0) ? 1 : lines;
-	if (lines != 0 &&
-	    options_get_number(c->session->options, "status-position") == 0)
-		y += lines;
-	return (y);
+	return (y + client_rows_above(client));
 }
 
 /* Tell a client where its spare space goes now. */
 void
 tty_at_spare_update(u_int client)
 {
-	struct client	*c = client_by_id(client);
-
-	if (c == NULL)
+	if (!client_exists(client))
 		return;
-	if (c->session == NULL || (c->flags & CLIENT_CONTROL))
+	if (client_session(client) == ORDOS_NONE || client_is_control(client))
 		return;
 	if (!draw_terminal_open(client) || !tty_at_speaks(client))
 		return;
-	tty_at_spare_space(client, tty_at_spare_row(c));
+	tty_at_spare_space(client, tty_at_spare_row(client));
 }
 
-/* A pane's request changed: tell every client showing its window. */
+/* A pane's request changed: tell every client showing its tab. */
 void
-tty_at_spare_window(struct window *w)
+tty_at_spare_tab(u_int tab)
 {
-	struct client	*c;
+	u_int	*clients, n, i;
 
-	TAILQ_FOREACH(c, &clients, entry) {
-		if (c->session != NULL && c->session->curw != NULL &&
-		    c->session->curw->window == w)
-			tty_at_spare_update(c->id);
+	if (tab == ORDOS_NONE)
+		return;
+	n = client_list(&clients);
+	for (i = 0; i < n; i++) {
+		if (client_tab(clients[i]) == tab)
+			tty_at_spare_update(clients[i]);
 	}
+	free(clients);
 }
 
 /* A pane's program has gone: its request goes with it. */
 void
-tty_at_pane_reset(struct window_pane *wp)
+tty_at_pane_reset(u_int pane)
 {
-	if (wp->at_spare_row == UINT_MAX)
+	if (pane_spare_row(pane) == UINT_MAX)
 		return;
-	wp->at_spare_row = UINT_MAX;
-	tty_at_spare_window(wp->window);
+	pane_set_spare_row(pane, UINT_MAX);
+	tty_at_spare_tab(pane_tab(pane));
 }
 
 /*
@@ -481,7 +488,7 @@ tty_at_pane_reset(struct window_pane *wp)
  * which goes on as any APC string does.
  */
 int
-tty_at_from_pane(struct window_pane *wp, const char *buf, size_t len)
+tty_at_from_pane(u_int pane, const char *buf, size_t len)
 {
 	at_proto_msg	msg;
 	u_int		row;
@@ -499,12 +506,12 @@ tty_at_from_pane(struct window_pane *wp, const char *buf, size_t len)
 	if (row == AT_PROTO_SPARE_NONE)
 		row = UINT_MAX;
 	if (row == UINT_MAX)
-		log_debug("%%%u: spare space none", wp->id);
+		log_debug("%%%u: spare space none", pane);
 	else
-		log_debug("%%%u: spare space above pane row %u", wp->id, row);
-	if (wp->at_spare_row != row) {
-		wp->at_spare_row = row;
-		tty_at_spare_window(wp->window);
+		log_debug("%%%u: spare space above pane row %u", pane, row);
+	if (pane_spare_row(pane) != row) {
+		pane_set_spare_row(pane, row);
+		tty_at_spare_tab(pane_tab(pane));
 	}
 	return (1);
 }
@@ -589,11 +596,11 @@ tty_at_effects_names(u_int client, char **names, u_int n)
 /* A window's own effect, or "" for none. */
 
 static const char *
-tty_at_window_effect(struct window *w)
+tty_at_window_effect(u_int tab)
 {
-	if (options_get_only(w->options, AMBIENCE_EFFECT_OPTION) == NULL)
-		return ("");
-	return (options_get_string(w->options, AMBIENCE_EFFECT_OPTION));
+	const char	*effect = option_tab_get(tab, AMBIENCE_EFFECT_OPTION);
+
+	return (effect == NULL ? "" : effect);
 }
 
 /*
@@ -601,23 +608,25 @@ tty_at_window_effect(struct window *w)
  * has, else one of the least used, picked at random.
  */
 static void
-tty_at_deal(struct tty_at_client *tc, struct window *w)
+tty_at_deal(struct tty_at_client *tc, u_int tab)
 {
 	static int	 seeded;
-	struct window	*loop;
 	const char	*effect;
-	u_int		*used, i, least = UINT_MAX, n = 0, pick;
+	u_int		*used, *tabs, ntabs, t, i, least = UINT_MAX, n = 0;
+	u_int		 pick;
 
 	used = xcalloc(tc->at_neffects, sizeof *used);
-	RB_FOREACH(loop, windows, &windows) {
-		if (loop == w)
+	ntabs = tab_list(&tabs);
+	for (t = 0; t < ntabs; t++) {
+		if (tabs[t] == tab)
 			continue;
-		effect = tty_at_window_effect(loop);
+		effect = tty_at_window_effect(tabs[t]);
 		for (i = 0; i < tc->at_neffects; i++) {
 			if (strcmp(effect, tc->at_effects[i]) == 0)
 				used[i]++;
 		}
 	}
+	free(tabs);
 	for (i = 0; i < tc->at_neffects; i++) {
 		if (used[i] < least) {
 			least = used[i];
@@ -638,9 +647,8 @@ tty_at_deal(struct tty_at_client *tc, struct window *w)
 	}
 	free(used);
 
-	options_set_string(w->options, AMBIENCE_EFFECT_OPTION, 0, "%s",
-	    tc->at_effects[i]);
-	log_debug("@%u: dealt effect %s (%u other windows have it)", w->id,
+	option_tab_set(tab, AMBIENCE_EFFECT_OPTION, tc->at_effects[i]);
+	log_debug("@%u: dealt effect %s (%u other windows have it)", tab,
 	    tc->at_effects[i], least);
 	session_set_changed();
 }
@@ -652,29 +660,27 @@ tty_at_deal(struct tty_at_client *tc, struct window *w)
 void
 tty_at_background_update(u_int client)
 {
-	struct client		*c = client_by_id(client);
 	struct tty_at_client	*tc;
-	struct window		*w;
+	u_int			 tab;
 	const char		*effect;
 	at_proto_msg		 msg;
 
-	if (c == NULL)
+	if (!client_exists(client))
 		return;
-	if (c->session == NULL || c->session->curw == NULL ||
-	    (c->flags & CLIENT_CONTROL))
+	if ((tab = client_tab(client)) == ORDOS_NONE ||
+	    client_is_control(client))
 		return;
 	if (!draw_terminal_open(client) || !tty_at_speaks(client))
 		return;
 	tc = tty_at_record(client);
-	w = c->session->curw->window;
 
-	effect = tty_at_window_effect(w);
+	effect = tty_at_window_effect(tab);
 	if (*effect == '\0' && tc->at_neffects != 0) {
-		tty_at_deal(tc, w);
-		effect = tty_at_window_effect(w);
+		tty_at_deal(tc, tab);
+		effect = tty_at_window_effect(tab);
 	}
 	if (strlen(effect) > AT_PROTO_EFFECT_MAX) {
-		log_debug("@%u: effect name too long: %s", w->id, effect);
+		log_debug("@%u: effect name too long: %s", tab, effect);
 		effect = "";
 	}
 	if (tc->at_background_sent && strcmp(tc->at_background, effect) == 0)
@@ -689,18 +695,20 @@ tty_at_background_update(u_int client)
 	free(tc->at_background);
 	tc->at_background = xstrdup(effect);
 	tc->at_background_sent = 1;
-	log_debug("%s: background %s", c->name, *effect == '\0' ? "none" :
-	    effect);
+	log_debug("%s: background %s", client_name(client),
+	    *effect == '\0' ? "none" : effect);
 }
 
 /* A window's effect was set: tell every client what it shows now. */
 void
 tty_at_background_all(void)
 {
-	struct client	*c;
+	u_int	*clients, n, i;
 
-	TAILQ_FOREACH(c, &clients, entry)
-		tty_at_background_update(c->id);
+	n = client_list(&clients);
+	for (i = 0; i < n; i++)
+		tty_at_background_update(clients[i]);
+	free(clients);
 }
 
 /*

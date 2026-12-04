@@ -153,6 +153,16 @@ struct draw_picture {
 	const unsigned char	*pixels;
 };
 
+/*
+ * A picture ID carried across a move is in use: no picture given an ID later
+ * gets the same one.
+ */
+void	draw_picture_id_taken(unsigned int);
+
+/* A colour as the core holds it: from 0xRRGGBB, or a 256-colour index. */
+int	draw_colour_rgb(unsigned int);
+int	draw_colour_indexed(unsigned int);
+
 /* An extension of the escape-code terminal's conversation. */
 struct terminal_dialect {
 	const char	*name;

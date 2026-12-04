@@ -3906,10 +3906,10 @@ struct tty_at_client *tty_at_record(u_int);
 void		 tty_at_forget(u_int);
 extern const struct terminal_dialect tty_at_dialect;
 char		*tty_at_format_version(const struct format_place *);
-int		 tty_at_from_pane(struct window_pane *, const char *, size_t);
-void		 tty_at_pane_reset(struct window_pane *);
+int		 tty_at_from_pane(u_int, const char *, size_t);
+void		 tty_at_pane_reset(u_int);
 void		 tty_at_spare_update(u_int);
-void		 tty_at_spare_window(struct window *);
+void		 tty_at_spare_tab(u_int);
 void		 tty_at_background_update(u_int);
 void		 tty_at_effects_names(u_int, char **, u_int);
 

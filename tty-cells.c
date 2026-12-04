@@ -1055,8 +1055,7 @@ tty_cells_set_colours(u_int client, int fg, int bg, const u_int *palette,
 		return;
 	for (i = 0; i < nitems(tc->palette); i++) {
 		if (i < n)
-			tc->palette[i] = colour_join_rgb(palette[i] >> 16,
-			    (palette[i] >> 8) & 0xff, palette[i] & 0xff);
+			tc->palette[i] = draw_colour_rgb(palette[i]);
 		else
 			tc->palette[i] = -1;
 	}
@@ -1128,7 +1127,7 @@ tty_cells_upgrade_restore(struct upgrade_reader *r, u_int client)
 	    xcalloc(n, sizeof *tty_at_record(client)->at_images);
 	for (i = 0; i < n; i++) {
 		tty_at_record(client)->at_images[i] = upr_u32(&o);
-		image_at_id_taken(tty_at_record(client)->at_images[i]);
+		draw_picture_id_taken(tty_at_record(client)->at_images[i]);
 	}
 	tty_at_record(client)->at_nimages = n;
 
