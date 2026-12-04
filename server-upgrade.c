@@ -2803,7 +2803,9 @@ server_upgrade_export_pane(struct window_pane *wp, pid_t pid, const char *path,
 	HANDLE		 child;
 	FILE		*f;
 	size_t		 size;
-	int		 saved, written = 0;
+	int		 saved, written = 0, handed;
+	char		 job[192];
+	uint64_t	 job_handle = 0;
 
 	if (!win32_pty_can_export()) {
 		*cause = xstrdup("this build's consoles can't be handed on");
@@ -2827,7 +2829,17 @@ server_upgrade_export_pane(struct window_pane *wp, pid_t pid, const char *path,
 	upw_str(evb, UPGRADE_PANE_MAGIC);
 	upw_u32(evb, UPGRADE_VERSION);
 	saved = (upgrade_save_pane(evb, wp, child) == 0);
-	CloseHandle(child);
+	/*
+	 * The pane's job goes with it (kb ordos-container-is-lifetime): the
+	 * other server holds a copy from now, and this one lets go of its own,
+	 * so the program lives as long as its pane, whichever world has it.
+	 */
+	handed = saved && win32_pane_job_hand(wp->pid, child, job, sizeof job,
+	    &job_handle) == 0;
+	if (saved) {
+		upw_str(evb, handed ? job : "");
+		upw_u64(evb, handed ? job_handle : 0);
+	}
 	if (saved && (f = fopen(path, "wb")) != NULL) {
 		size = EVBUFFER_LENGTH(evb);
 		written = (fwrite(EVBUFFER_DATA(evb), 1, size, f) == size);
@@ -2837,6 +2849,13 @@ server_upgrade_export_pane(struct window_pane *wp, pid_t pid, const char *path,
 			remove(path);
 	}
 	evbuffer_free(evb);
+	if (handed && !written) {
+		/* Not moved after all: take the job back, close the copy given. */
+		win32_pane_job_keep_named(wp->pid, job);
+		DuplicateHandle(child, (HANDLE)(uintptr_t)job_handle, NULL, NULL,
+		    0, FALSE, DUPLICATE_CLOSE_SOURCE);
+	}
+	CloseHandle(child);
 	if (!saved || !written) {
 		if (!saved)
 			xasprintf(cause, "can't hand the console to process %ld",
@@ -2881,9 +2900,10 @@ server_upgrade_import_pane(struct window_pane *wp, const char *path,
 	struct upgrade_reader	 r, o;
 	FILE			*f;
 	u_char			*data;
-	char			*magic;
+	char			*magic, *job;
 	long			 size;
 	uint32_t		 version;
+	uint64_t		 job_handle;
 	u_int			 sx = wp->sx, sy = wp->sy;
 
 	if ((f = fopen(path, "rb")) == NULL) {
@@ -2923,6 +2943,12 @@ server_upgrade_import_pane(struct window_pane *wp, const char *path,
 	upr_obj(&r, &o);
 	upr_u32(&o);
 	upgrade_read_pane(&o, wp, 1);
+	/* The pane's job, handed with it: hold it before anything else. */
+	job = upr_str(&r);
+	job_handle = upr_u64(&r);
+	if (!o.error && !r.error && wp->pid > 0)
+		win32_pane_job_take(wp->pid, job == NULL ? "" : job, job_handle);
+	free(job);
 	free(data);
 
 	/* The empty pane read nothing. */

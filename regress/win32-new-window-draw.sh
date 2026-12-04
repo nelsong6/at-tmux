@@ -128,7 +128,9 @@ $TMUX display -p '#{pid}' >/dev/null 2>&1 || fail "3: server gone"
 window_exists silent || fail "3: window gone"
 client_on home || fail "3: switched after giving up: $(client_window)"
 # The window is ordinary now: its pane drawing later switches nothing.
-$TMUX send-keys -t w:silent C-c 2>/dev/null
+# respawn-pane -k ends ping itself. (A C-c first raced it: since the sessions
+# role clears the ignore-Ctrl+C mark it inherits, C-c ends ping, and with
+# remain-on-exit off the window closed before the respawn reached it.)
 $TMUX respawn-pane -k -t w:silent "echo later & $PING 300 127.0.0.1 >nul"
 wait_until pane_has w:silent '^later' || fail "3: respawned pane never drew"
 client_on home || fail "3: an abandoned wait switched: $(client_window)"

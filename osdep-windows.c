@@ -73,6 +73,7 @@ struct pane_job {
 	HANDLE		 job;
 	WCHAR		 name[96];	/* its first program's; a successor keeps it */
 	ULONG_PTR	 key;		/* its notifications' key, from its name */
+	int		 told;		/* it tells this server's port */
 };
 static struct pane_job	*pane_jobs;
 static u_int		 pane_njobs;
@@ -138,22 +139,29 @@ win32_pane_names_start(void)
 }
 
 /*
- * Have job tell the port when a process joins or leaves it. A job an older
- * build made already tells the port that build handed over (and refuses
- * another), which is this one.
+ * Have job tell the port when a process joins or leaves it: 1 if it does. A
+ * job an older build made already tells the port that build handed over (and
+ * refuses another), which is this one. A job another server made (a pane moved
+ * here by export-pane) tells that server's port, and never this one's.
  */
-static void
-win32_job_tell(HANDLE job, ULONG_PTR key)
+static int
+win32_job_tell(HANDLE job, ULONG_PTR key, int existed)
 {
 	JOBOBJECT_ASSOCIATE_COMPLETION_PORT	acp;
 
 	win32_pane_names_start();
 	if (pane_names_port == NULL)
-		return;
+		return (0);
 	acp.CompletionKey = (PVOID)key;
 	acp.CompletionPort = pane_names_port;
-	SetInformationJobObject(job, JobObjectAssociateCompletionPortInformation,
-	    &acp, sizeof acp);
+	if (SetInformationJobObject(job,
+	    JobObjectAssociateCompletionPortInformation, &acp, sizeof acp))
+		return (1);
+	/*
+	 * Refused for one already told: by an older build, that is this port
+	 * (win32_pane_job_take marks a moved pane's job otherwise).
+	 */
+	return (existed);
 }
 
 /*
@@ -349,7 +357,7 @@ win32_pane_job_named(DWORD pid, int suspended, const WCHAR *given)
 	ULONGLONG				 start;
 	WCHAR					 name[96];
 	u_int					 i;
-	int					 existed;
+	int					 existed, told;
 
 	process = OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,
 	    FALSE, pid);
@@ -386,7 +394,7 @@ win32_pane_job_named(DWORD pid, int suspended, const WCHAR *given)
 	    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
 	SetInformationJobObject(job, JobObjectExtendedLimitInformation,
 	    &limits, sizeof limits);
-	win32_job_tell(job, win32_job_key(name));
+	told = win32_job_tell(job, win32_job_key(name), existed);
 	/* An older build's job told its port of what joined it; read it now. */
 	if (existed)
 		win32_proc_read_job(job, win32_job_key(name), pid);
@@ -406,6 +414,7 @@ win32_pane_job_named(DWORD pid, int suspended, const WCHAR *given)
 	wcsncpy_s(pj->name, sizeof pj->name / sizeof pj->name[0], name,
 	    _TRUNCATE);
 	pj->key = win32_job_key(pj->name);
+	pj->told = told;
 	return (pj);
 }
 
@@ -539,6 +548,89 @@ win32_pane_job_keep_named(pid_t pid, const char *name)
 	AcquireSRWLockExclusive(&pane_jobs_lock);
 	win32_pane_job_named((DWORD)pid, 0, wname);
 	ReleaseSRWLockExclusive(&pane_jobs_lock);
+}
+
+/*
+ * A pane moving to another server (export-pane) takes its job with it: the job
+ * is the pane's, not this server's (kb ordos-container-is-lifetime). A handle to
+ * it is copied into child, the receiving server, which holds the job from that
+ * moment, before this server lets go of its own; then this server forgets it
+ * without ending anything. name gets the job's name and handle the copy's value
+ * in child, for win32_pane_job_take there. 0, or -1 if pid has no job here.
+ */
+int
+win32_pane_job_hand(pid_t pid, HANDLE child, char *name, size_t size,
+    uint64_t *handle)
+{
+	HANDLE	dst;
+	u_int	i;
+	int	ok = -1;
+
+	*name = '\0';
+	*handle = 0;
+	AcquireSRWLockExclusive(&pane_jobs_lock);
+	for (i = 0; i < pane_njobs; i++) {
+		if (pane_jobs[i].pid != (DWORD)pid)
+			continue;
+		if (!DuplicateHandle(GetCurrentProcess(), pane_jobs[i].job, child,
+		    &dst, 0, FALSE, DUPLICATE_SAME_ACCESS))
+			break;
+		WideCharToMultiByte(CP_UTF8, 0, pane_jobs[i].name, -1, name,
+		    (int)size, NULL, NULL);
+		*handle = (uint64_t)(uintptr_t)dst;
+		CloseHandle(pane_jobs[i].process);
+		CloseHandle(pane_jobs[i].job);
+		pane_jobs[i] = pane_jobs[--pane_njobs];
+		ok = 0;
+		break;
+	}
+	ReleaseSRWLockExclusive(&pane_jobs_lock);
+	return (ok);
+}
+
+/*
+ * The receiving side of win32_pane_job_hand: hold the moved pane's job by its
+ * name, as this server's own, then close the copy the old server gave this one.
+ * The job keeps telling the completion port of the server that made it (a job
+ * takes one port, once), so this server names the pane from the job's process
+ * list each time it is asked (win32_pane_command_kept), never from a copy kept
+ * for notifications that will not come.
+ */
+void
+win32_pane_job_take(pid_t pid, const char *name, uint64_t handle)
+{
+	u_int	i;
+
+	if (*name != '\0')
+		win32_pane_job_keep_named(pid, name);
+	else
+		win32_pane_job_keep(pid);
+	if (handle != 0)
+		CloseHandle((HANDLE)(uintptr_t)handle);
+	AcquireSRWLockExclusive(&pane_jobs_lock);
+	for (i = 0; i < pane_njobs; i++) {
+		if (pane_jobs[i].pid == (DWORD)pid)
+			pane_jobs[i].told = 0;
+	}
+	ReleaseSRWLockExclusive(&pane_jobs_lock);
+}
+
+/* Whether pid's job tells this server when a process joins or leaves it. */
+static int
+win32_pane_job_told(pid_t pid)
+{
+	u_int	i;
+	int	told = 0;
+
+	AcquireSRWLockExclusive(&pane_jobs_lock);
+	for (i = 0; i < pane_njobs; i++) {
+		if (pane_jobs[i].pid == (DWORD)pid) {
+			told = pane_jobs[i].told;
+			break;
+		}
+	}
+	ReleaseSRWLockExclusive(&pane_jobs_lock);
+	return (told);
 }
 
 /*
@@ -1567,6 +1659,9 @@ win32_pane_command_kept(pid_t pid)
 	ReleaseSRWLockExclusive(&pane_names_lock);
 
 	name = win32_pane_command(pid);
+	/* A job that tells another server (a moved pane's) is named each time. */
+	if (!win32_pane_job_told(pid))
+		return (name);
 	win32_pane_name_keep((DWORD)pid, name, 1);
 	win32_pane_names_start();
 	return (name);

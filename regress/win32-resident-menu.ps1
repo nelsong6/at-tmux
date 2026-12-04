@@ -14,8 +14,7 @@
 # Each menu draws "menu <id> <arguments>" and what it has been sent, and ends on
 # its keys: Enter prints the id of the row named in Dir/pick and exits 0 (a
 # picker's, its arguments starting with pick, prints its first row),
-# Escape (CSI 27 u) exits 130, q exits 130 and then says a new release has
-# replaced this one, and ! ends the whole program with status 3.
+# Escape (CSI 27 u) exits 130, and ! ends the whole program with status 3.
 $ErrorActionPreference = 'Stop'
 $dir = $env:RESIDENT_DIR
 $in = [Console]::OpenStandardInput()
@@ -129,10 +128,6 @@ while ($true) {
             } elseif ($s -eq "$([char]27)[27u") {
                 $menus.Remove($id)
                 Send-Exit $id 130 ''
-            } elseif ($s -eq 'q') {
-                $menus.Remove($id)
-                Send-Exit $id 130 ''
-                Send-Frame 'Q' 0 ([byte[]]::new(0))
             } elseif ($s -eq '!') {
                 exit 3
             } else {

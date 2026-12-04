@@ -7,8 +7,9 @@
 # process takes every palette: its arguments, the rows, keys (Escape as
 # CSI 27 u), resizes and tmux closing it reach it, what it draws shows in the
 # popup, and its pick runs. A program that ends takes its palette with it,
-# saying so, and the next palette starts another; one that says a release has
-# replaced it is ended and a new one started at once. display-picker gives the
+# saying so, and the next palette starts another. (A new build's copy replacing
+# it is the move's: tests/window.rs move_starts_a_resident_from_the_new_build.)
+# display-picker gives the
 # same program a script's piped rows and folder, and prints its pick. The
 # client runs in a pane of a second server, whose copy shows what it drew.
 
@@ -161,22 +162,6 @@ starts_are 2 || fail "$(starts) programs started, not 2"
 $OUTER send-keys Escape
 wait_until closed 5 || fail "palette 5 stayed open"
 
-# A program a new release replaced (q: it cancels, then says so) is ended,
-# and another starts at once for the next palette.
-palette 6
-$OUTER send-keys q
-wait_until closed 6 || fail "palette 6 stayed open"
-wait_until starts_are 3 || fail "no program started after the release: $(tr -d '\r' <"$OUT/starts" | tr '\n' ' ')"
-THIRD=$(tr -d '\r' <"$OUT/starts" | tail -1)
-gone() {
-	! tasklist //FI "PID eq $1" //NH 2>/dev/null | grep -q " $1 "
-}
-wait_until gone "$SECOND" || fail "the replaced program $SECOND kept running"
-palette 7
-[ "$(pid_of 7)" = "$THIRD" ] || fail "palette 7 ran in $(pid_of 7), not $THIRD"
-$OUTER send-keys Escape
-wait_until closed 7 || fail "palette 7 stayed open"
-
 # display-picker: a script's rows piped in reach the same program as a
 # picker's, with the script's folder; its pick is the script's output and its
 # status the exit code.
@@ -194,19 +179,19 @@ picker() {
 	$OUTER send-keys "$2"
 	wait_until exists picked-code || fail "display-picker never ended after $2"
 }
-picker 8 Enter
-[ "$(tr -d '\r' <"$OUT/open-8" | head -3 | tr '\n' '|')" = "pick|--title|Which|" ] ||
-	fail "picker arguments were $(head -3 "$OUT/open-8" | tr '\n' '|')"
-grep -qx one "$OUT/open-8" && grep -qx two "$OUT/open-8" || fail "the piped rows didn't arrive"
-[ "$(tr -d '\r' <"$OUT/dir-8" | tr '\' '/' | sed 's|.*/||')" = "$(basename "$PWD")" ] ||
-	fail "picker ran for $(cat "$OUT/dir-8"), not $PWD"
+picker 6 Enter
+[ "$(tr -d '\r' <"$OUT/open-6" | head -3 | tr '\n' '|')" = "pick|--title|Which|" ] ||
+	fail "picker arguments were $(head -3 "$OUT/open-6" | tr '\n' '|')"
+grep -qx one "$OUT/open-6" && grep -qx two "$OUT/open-6" || fail "the piped rows didn't arrive"
+[ "$(tr -d '\r' <"$OUT/dir-6" | tr '\' '/' | sed 's|.*/||')" = "$(basename "$PWD")" ] ||
+	fail "picker ran for $(cat "$OUT/dir-6"), not $PWD"
 [ "$(tr -d '\r' <"$OUT/picked")" = "one" ] || fail "display-picker printed $(cat "$OUT/picked")"
 [ "$(cat "$OUT/picked-code")" = 0 ] || fail "display-picker exited $(cat "$OUT/picked-code")"
-wait_until closed 8 || fail "picker 8 stayed open"
-picker 9 Escape
+wait_until closed 6 || fail "picker 6 stayed open"
+picker 7 Escape
 [ "$(cat "$OUT/picked-code")" = 130 ] || fail "a cancelled picker exited $(cat "$OUT/picked-code")"
 [ ! -s "$OUT/picked" ] || fail "a cancelled picker printed $(cat "$OUT/picked")"
-[ "$(pid_of 9)" = "$THIRD" ] || fail "picker 9 ran in $(pid_of 9), not $THIRD"
+[ "$(pid_of 7)" = "$SECOND" ] || fail "picker 7 ran in $(pid_of 7), not $SECOND"
 
 $OUTER kill-server 2>/dev/null
 $TMUX kill-server 2>/dev/null
