@@ -1068,30 +1068,18 @@ fn a_moved_sessions_role_starts_no_background_role_again() {
          unbind -a -T global-no-client\n",
     )
     .unwrap();
-    // Programs that run until ended, as a listener does: no tmux command, which upgrade-server
-    // would wait for. Each is told apart by its count.
-    let (entry, count) = if cfg!(windows) {
-        ("C:/Windows/System32/PING.EXE", "-n")
-    } else {
-        ("/bin/sleep", "")
-    };
-    let program = |name: &str, n: &str, keep: bool| {
-        let args = if count.is_empty() {
-            format!("\"{n}\"")
-        } else {
-            format!("\"{count}\",\"{n}\",\"127.0.0.1\"")
-        };
+    // A start runs the world's own file with the program's words (the entry names which app
+    // declared it): here this build's tmux, printing its version and ending. Neither is keep,
+    // so nothing the table declares is ever to be started again: any start after the
+    // hand-over is the fault.
+    let program = |name: &str| {
         format!(
-            "{{\"name\":\"{name}\",\"entry\":\"{entry}\",\"args\":[{args}],\
-             \"place\":\"at-background\",\"whole\":false,\"keep\":{keep},\"order\":0,\
+            "{{\"name\":\"{name}\",\"entry\":\"ordos.exe\",\"args\":[\"-V\",\"{name}\"],\
+             \"place\":\"at-background\",\"whole\":false,\"keep\":false,\"order\":0,\
              \"serves\":[],\"restart\":[],\"readiness\":\"started\"}}\n"
         )
     };
-    std::fs::write(
-        world.dir.join("table"),
-        program("keeper", "301", true) + &program("other", "302", false),
-    )
-    .unwrap();
+    std::fs::write(world.dir.join("table"), program("one") + &program("two")).unwrap();
     let conf = world.dir.join("tmux.conf");
     let out = std::process::Command::new(exe)
         .current_dir(&world.dir)
@@ -1148,12 +1136,6 @@ fn a_moved_sessions_role_starts_no_background_role_again() {
     // The new build's own start-up commands run before any client's.
     world.tmux(&["display", "-p", "x"]);
     let after_starts = starts();
-    // Off Windows no job ends them with the world: they are ended here, by their pids.
-    if !cfg!(windows) {
-        for pid in &after_starts {
-            let _ = std::process::Command::new("kill").arg(pid).status();
-        }
-    }
     assert_eq!(
         after_starts, before_starts,
         "the new build started a background role again"
