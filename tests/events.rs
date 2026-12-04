@@ -925,11 +925,18 @@ fn errors_logged_before_a_subscribe_reach_it() {
     }
     let tool4 = connect(&world);
     let moved = subscribe(&tool4, Some(seen[2].1));
-    assert_eq!(next_error(&moved), live, "kept across the upgrade, its number too");
+    assert_eq!(
+        next_error(&moved),
+        live,
+        "kept across the upgrade, its number too"
+    );
     assert_eq!(next_error(&moved), ("gone5".to_string(), last));
     log_errors(&world, 6, 1);
     let after = next_error(&moved);
     assert_eq!(after.0, "gone6");
-    assert!(after.1 > last, "the new build numbers on from the old: {after:?}");
+    assert!(
+        after.1 > last,
+        "the new build numbers on from the old: {after:?}"
+    );
     no_error(&moved);
 }

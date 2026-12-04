@@ -936,7 +936,9 @@ server_tool_replay_errors(struct tool_sub *sub, const At__Subscribe *m)
 	for (i = 0; i < server_tool_errors_n; i++) {
 		ke = &server_tool_errors[(server_tool_errors_first + i) %
 		    SERVER_TOOL_ERRORS_KEPT];
-		if (m->has_errors_after && ke->number <= m->errors_after)
+		if (m->_errors_after_case ==
+		    AT__SUBSCRIBE___ERRORS_AFTER_ERRORS_AFTER &&
+		    ke->number <= m->errors_after)
 			continue;
 		el = at__error_logged__unpack(NULL, ke->len, ke->buf);
 		if (el == NULL)
