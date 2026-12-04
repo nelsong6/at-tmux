@@ -1208,6 +1208,55 @@ fn successor_of_a_pane_program_keeps_the_pane() {
     assert!(gone(child), "and what the first program started");
 }
 
+/// A process held by a handle taken while it runs, so a pid used again can't be taken for it,
+/// and whose end is waited on as the event it is (WaitForSingleObject), never by running
+/// tasklist in a loop.
+#[cfg(windows)]
+struct Held(*mut std::ffi::c_void);
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    #[link_name = "OpenProcess"]
+    fn held_open(access: u32, inherit: i32, pid: u32) -> *mut std::ffi::c_void;
+    #[link_name = "WaitForSingleObject"]
+    fn held_wait(h: *mut std::ffi::c_void, ms: u32) -> u32;
+    #[link_name = "CloseHandle"]
+    fn held_close(h: *mut std::ffi::c_void) -> i32;
+}
+
+#[cfg(windows)]
+impl Held {
+    /// The running process pid; panics, saying what, if it isn't running.
+    fn running(pid: u32, what: &str) -> Held {
+        const SYNCHRONIZE: u32 = 0x0010_0000;
+        // SAFETY: a plain Win32 call; the handle is closed on drop.
+        let h = unsafe { held_open(SYNCHRONIZE, 0, pid) };
+        let held = Held(h);
+        assert!(!h.is_null() && held.alive(), "{what} ({pid}) isn't running");
+        held
+    }
+    fn alive(&self) -> bool {
+        // SAFETY: a handle this struct holds. WAIT_TIMEOUT (258): still running.
+        unsafe { held_wait(self.0, 0) == 258 }
+    }
+    /// Whether it ends within WAIT.
+    fn ends(&self) -> bool {
+        // SAFETY: as above. WAIT_OBJECT_0 (0): it ended.
+        unsafe { held_wait(self.0, WAIT.as_millis() as u32) == 0 }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Held {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: the handle this struct opened.
+            unsafe { held_close(self.0) };
+        }
+    }
+}
+
 /// A role's successor and a pane program's successor, each started before an upgrade-server,
 /// are alive after the old build has exited, in the job the new build holds: ending each
 /// still ends what its first program started. Each job is named for its first program, so
@@ -1215,6 +1264,9 @@ fn successor_of_a_pane_program_keeps_the_pane() {
 /// refused the successor, and the old build's exit closed the job's last handle (TMUX-282:
 /// at-claude's host, started as a successor 5 s before the rehearsal's hand-over, died with
 /// its claude). The job is now opened, never made, and taken only if it holds the process.
+/// Each process is held from before the upgrade and asked directly: tasklist, run in a loop
+/// beside a loaded runner's regress, once said a running successor wasn't (TMUX-292: failed
+/// once on 6e07c81e, passed on b61a5372 with nothing between on this path).
 #[test]
 #[cfg(windows)]
 fn a_successor_outlives_the_sessions_roles_upgrade() {
@@ -1266,16 +1318,28 @@ fn a_successor_outlives_the_sessions_roles_upgrade() {
             .unwrap()
     };
     let before = pid(&world);
+    // Every process the test asks about, held while it runs, before the upgrade.
+    let old = Held::running(before, "the old build");
+    let held: Vec<(Held, Held)> = ["the role's", "the pane's"]
+        .iter()
+        .zip(&copies)
+        .map(|(what, (next, child))| {
+            (
+                Held::running(*next, &format!("{what} successor, before the upgrade")),
+                Held::running(*child, &format!("{what} job's child, before the upgrade")),
+            )
+        })
+        .collect();
     let up = world.tmux(&["upgrade-server", exe]);
     assert!(
         up.status.success(),
         "upgrade-server: {}",
         String::from_utf8_lossy(&up.stderr)
     );
-    assert!(gone(before), "the old build exited");
-    for (what, (next, child)) in ["the role's", "the pane's"].iter().zip(&copies) {
-        assert!(running(*next), "{what} successor outlived the old build");
-        assert!(running(*child), "{what} job outlived the old build");
+    assert!(old.ends(), "the old build exited");
+    for (what, (next, child)) in ["the role's", "the pane's"].iter().zip(&held) {
+        assert!(next.alive(), "{what} successor outlived the old build");
+        assert!(child.alive(), "{what} job outlived the old build");
     }
     let state = tool
         .wait_role(at_language::WaitRole { instance: first.id })
@@ -1289,10 +1353,10 @@ fn a_successor_outlives_the_sessions_roles_upgrade() {
     let _ = std::process::Command::new("taskkill")
         .args(["/PID", &copies[0].0.to_string(), "/F"])
         .output();
-    assert!(gone(copies[0].1), "the role's job ended with its successor");
+    assert!(held[0].1.ends(), "the role's job ended with its successor");
     world.tmux(&["kill-pane", "-t", &format!("%{pane_id}")]);
-    assert!(gone(copies[1].0), "kill-pane ended the pane's successor");
-    assert!(gone(copies[1].1), "and its job");
+    assert!(held[1].0.ends(), "kill-pane ended the pane's successor");
+    assert!(held[1].1.ends(), "and its job");
 }
 
 /// Run by `move_waits_for_each_new_copy` as a role of a fake build (this test binary copied
