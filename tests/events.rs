@@ -1081,17 +1081,33 @@ fn a_moved_sessions_role_starts_no_background_role_again() {
     };
     std::fs::write(world.dir.join("table"), program("one") + &program("two")).unwrap();
     let conf = world.dir.join("tmux.conf");
-    let out = std::process::Command::new(exe)
-        .current_dir(&world.dir)
-        .args(["-L", &world.name, "-f", conf.to_str().unwrap()])
-        .args(["new-session", "-d", "-s", "primary", "-x", "80", "-y", "24"])
-        .env_remove("TMUX")
-        .env("ORDOS_FLIGHT_DIR", world.path("flight"))
-        .env("ORDOS_LOG", world.path("tmux.log"))
-        .env("ORDOS_PROGRAMS_CONF", world.path("programs.conf"))
-        .env("ORDOS_PROGRAMS_TABLE", world.dir.join("table"))
-        .output()
-        .expect("the tmux binary");
+    // The world's commands with its table, as a world's file has it compiled in: the build
+    // upgrade-server starts takes its environment from the command that asks.
+    let at = |args: &[&str]| {
+        std::process::Command::new(exe)
+            .current_dir(&world.dir)
+            .args(["-L", &world.name])
+            .args(args)
+            .env_remove("TMUX")
+            .env("ORDOS_FLIGHT_DIR", world.path("flight"))
+            .env("ORDOS_LOG", world.path("tmux.log"))
+            .env("ORDOS_PROGRAMS_CONF", world.path("programs.conf"))
+            .env("ORDOS_PROGRAMS_TABLE", world.dir.join("table"))
+            .output()
+            .expect("the tmux binary")
+    };
+    let out = at(&[
+        "-f",
+        conf.to_str().unwrap(),
+        "new-session",
+        "-d",
+        "-s",
+        "primary",
+        "-x",
+        "80",
+        "-y",
+        "24",
+    ]);
     assert!(
         out.status.success(),
         "start the at server: {}",
@@ -1122,7 +1138,7 @@ fn a_moved_sessions_role_starts_no_background_role_again() {
 
     let tool = connect(&world);
     let before = server_text(&tool, Field::Pid);
-    let out = world.tmux(&["upgrade-server", exe]);
+    let out = at(&["upgrade-server", exe]);
     assert!(
         out.status.success(),
         "upgrade-server: {}",
