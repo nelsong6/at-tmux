@@ -210,7 +210,7 @@ ord-23-split merge (the hub sends split-6's green head).
   setters and extra functions, server-tool.c's ->tab fields and emitters, format.c's 38
   `format_cb_tab_*` with `struct format_tab`/`FORMAT_VALUE_TAB`, the tests' imports and
   fields; users.py's `last_panes`, `Child::wait()` and `World::capture()` renames undone).
-  `cargo build -j 4 --tests`: clean. requests/glue.c is now the only hand-written file
-  that includes at-glue.h, and the generated glue reaches the core only through
-  include/ordos/command.h.
+  `cargo build -j 4 --tests`: clean. The generated glue reaches the core only through
+  include/ordos/command.h; requests/glue.c and server-move.c are the hand-written files
+  that include at-glue.h.
 - Not built: `RoleStart.mover` (`role start -M`): the move's code, for split-6.
