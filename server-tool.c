@@ -80,10 +80,14 @@ struct tool_request {
 
 	char			*channel;	/* a Wait's or LockChannel's */
 	int			 lock;
-	TAILQ_ENTRY(tool_request) entry;	/* waiting on its channel */
+	uint64_t		 move;		/* a WaitMove's */
+	TAILQ_ENTRY(tool_request) entry;	/* waiting on its channel or move */
 };
 static TAILQ_HEAD(, tool_request) server_tool_waits =
     TAILQ_HEAD_INITIALIZER(server_tool_waits);
+/* WaitMoves held until their move is done (server_move_wait). */
+static TAILQ_HEAD(, tool_request) server_tool_move_waits =
+    TAILQ_HEAD_INITIALIZER(server_tool_move_waits);
 
 /* A tool's subscription, by the id of the request that made it. */
 struct tool_sub {
@@ -2028,6 +2032,61 @@ server_tool_wait(__unused struct cmdq_item *item, void *data)
 	return (CMD_RETURN_NORMAL);
 }
 
+/* ------------------------------------------------ waits on a move */
+
+/* A held WaitMove's move is done: its whole answer, or why there is none. */
+static void
+server_tool_move_answered(void *data, At__MoveAnswer *m, const char *why)
+{
+	struct tool_request	*tr = data;
+	At__Answer		*a;
+
+	TAILQ_REMOVE(&server_tool_move_waits, tr, entry);
+	if (m == NULL)
+		a = server_tool_new_error(AT__ERROR_KIND__ERROR_FAILED, why);
+	else {
+		a = server_tool_new_answer(AT__ANSWER__ANSWER_MOVE);
+		a->move = m;
+	}
+	server_tool_finish(tr, a);
+}
+
+/*
+ * A WaitMove's turn on the tool's queue: answered now if its move is done or
+ * unknown, else held off the queue, so upgrade-server can carry it while the
+ * sessions role's own move is what it waits for.
+ */
+static enum cmd_retval
+server_tool_wait_move(__unused struct cmdq_item *item, void *data)
+{
+	struct tool_request	*tr = data;
+	At__MoveAnswer		*m = NULL;
+	At__Answer		*a;
+	char			*cause = NULL;
+
+	if (tr->c->flags & CLIENT_DEAD) {
+		server_tool_free_request(tr);
+		return (CMD_RETURN_NORMAL);
+	}
+	switch (server_move_wait(tr->move, server_tool_move_answered, tr, &m,
+	    &cause)) {
+	case -1:
+		server_tool_finish(tr, server_tool_new_error(
+		    AT__ERROR_KIND__ERROR_FAILED, cause));
+		free(cause);
+		break;
+	case 1:
+		a = server_tool_new_answer(AT__ANSWER__ANSWER_MOVE);
+		a->move = m;
+		server_tool_finish(tr, a);
+		break;
+	default:
+		TAILQ_INSERT_TAIL(&server_tool_move_waits, tr, entry);
+		break;
+	}
+	return (CMD_RETURN_NORMAL);
+}
+
 /* ---------------------------------------------- a tool that goes, a move */
 
 /*
@@ -2050,6 +2109,13 @@ server_tool_lost(struct client *c)
 		if (sub->c == c) {
 			TAILQ_REMOVE(&server_tool_subs, sub, entry);
 			free(sub);
+		}
+	}
+	TAILQ_FOREACH_SAFE(tr, &server_tool_move_waits, entry, tr1) {
+		if (tr->c == c) {
+			TAILQ_REMOVE(&server_tool_move_waits, tr, entry);
+			server_move_wait_cancel(tr);
+			server_tool_free_request(tr);
 		}
 	}
 	TAILQ_FOREACH_SAFE(tr, &server_tool_waits, entry, tr1) {
@@ -2087,9 +2153,9 @@ server_tool_loop(void)
 
 /*
  * Why upgrade-server must wait for a tool (c), or for tools that have gone
- * (NULL): a request still running. An idle tool, its subscriptions and its
- * Waits are carried; a LockChannel waiting is not, since a channel's lock is
- * not.
+ * (NULL): a request still running. An idle tool, its subscriptions, its
+ * Waits and its WaitMoves are carried; a LockChannel waiting is not, since a
+ * channel's lock is not.
  */
 char *
 server_tool_busy(struct client *c)
@@ -2117,7 +2183,7 @@ server_tool_busy(struct client *c)
 	return (NULL);
 }
 
-/* A tool's subscriptions and Waits, carried to the new build. */
+/* A tool's subscriptions, Waits and WaitMoves, carried to the new build. */
 void
 server_tool_upgrade_save(struct evbuffer *o, struct client *c)
 {
@@ -2145,9 +2211,22 @@ server_tool_upgrade_save(struct evbuffer *o, struct client *c)
 		upw_u32(o, tr->id);
 		upw_str(o, tr->channel);
 	}
+	n = 0;
+	TAILQ_FOREACH(tr, &server_tool_move_waits, entry)
+		n += (tr->c == c);
+	upw_u32(o, n);
+	TAILQ_FOREACH(tr, &server_tool_move_waits, entry) {
+		if (tr->c != c)
+			continue;
+		upw_u32(o, tr->id);
+		upw_u64(o, tr->move);
+	}
 }
 
-/* A tool carried from the old build: its name, subscriptions and Waits. */
+/*
+ * A tool carried from the old build: its name, subscriptions, Waits and
+ * WaitMoves.
+ */
 int
 server_tool_upgrade_restore(struct upgrade_reader *o, struct client *c)
 {
@@ -2182,6 +2261,22 @@ server_tool_upgrade_restore(struct upgrade_reader *o, struct client *c)
 		if (tr->channel == NULL)
 			tr->channel = xstrdup("");
 		server_tool_wait_on(tr);
+	}
+	/* WaitMoves, which a build before them didn't write. */
+	if (o->left == 0)
+		return (o->error ? -1 : 0);
+	n = upr_u32(o);
+	if (o->error || n > o->left)
+		return (-1);
+	for (i = 0; i < n; i++) {
+		tr = xcalloc(1, sizeof *tr);
+		tr->c = c;
+		c->references++;
+		tr->id = upr_u32(o);
+		tr->move = upr_u64(o);
+		TAILQ_INSERT_TAIL(&server_tool_move_waits, tr, entry);
+		server_move_wait_carried(tr->move, server_tool_move_answered,
+		    tr);
 	}
 	return (o->error ? -1 : 0);
 }
@@ -2302,6 +2397,12 @@ server_tool_dispatch(struct client *c, struct imsg *imsg)
 			tr->lock = 1;
 		}
 		cmdq_append(c, cmdq_get_callback(server_tool_wait, tr));
+		return;
+	}
+	/* A WaitMove likewise: in a Batch it is wait-move, holding it. */
+	if (r->request_case == AT__REQUEST__REQUEST_WAIT_MOVE) {
+		tr->move = r->wait_move->move;
+		cmdq_append(c, cmdq_get_callback(server_tool_wait_move, tr));
 		return;
 	}
 

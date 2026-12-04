@@ -36,6 +36,8 @@ int			 server_upgrading;
 static char		*upgrade_exe;
 static char		*upgrade_status;
 static struct event	 upgrade_timer;
+/* Asked for, but the server was busy: tried again as its state changes. */
+static int		 upgrade_waiting;
 static uint32_t		 upgrade_version;
 static int		 upgrade_old_keys;
 
@@ -2392,21 +2394,39 @@ resume:
 }
 #endif
 
+/* Waiting for reason, said once each time it changes. */
+static void
+upgrade_set_waiting(char *reason)
+{
+	char	*status;
+
+	xasprintf(&status, "waiting: %s", reason);
+	if (upgrade_status == NULL || strcmp(upgrade_status, status) != 0)
+		upgrade_set_status("%s", status);
+	free(status);
+	free(reason);
+}
+
+/*
+ * The move itself, run from the event loop. A busy server waits for no timer:
+ * what it waits on is the server's own state (a request running, a popup
+ * open, a job), which changes only in a pass of its loop, and
+ * server_upgrade_loop looks again after each.
+ */
 static void
 upgrade_timer_callback(__unused int fd, __unused short events,
     __unused void *data)
 {
-	struct timeval	 tv = { .tv_sec = 1 };
-	char		*reason, *cause = NULL;
+	char	*reason, *cause = NULL;
 
 	if (upgrade_exe == NULL)
 		return;
 	if ((reason = upgrade_busy()) != NULL) {
-		upgrade_set_status("waiting: %s", reason);
-		free(reason);
-		evtimer_add(&upgrade_timer, &tv);
+		upgrade_set_waiting(reason);
+		upgrade_waiting = 1;
 		return;
 	}
+	upgrade_waiting = 0;
 	if (upgrade_run(&cause) != 0) {
 		upgrade_set_status("failed: %s", cause);
 		server_add_message("upgrade to %s failed: %s", upgrade_exe,
@@ -2420,7 +2440,30 @@ upgrade_timer_callback(__unused int fd, __unused short events,
 	upgrade_exe = NULL;
 }
 
-/* Ask for the server to move to another build once it is quiet. */
+/*
+ * After each pass of the server's loop: if a move waits for a quiet moment and
+ * this is one, it runs.
+ */
+void
+server_upgrade_loop(void)
+{
+	char	*reason;
+
+	if (!upgrade_waiting || upgrade_exe == NULL)
+		return;
+	if ((reason = upgrade_busy()) != NULL) {
+		upgrade_set_waiting(reason);
+		return;
+	}
+	upgrade_waiting = 0;
+	event_active(&upgrade_timer, EV_TIMEOUT, 1);
+}
+
+/*
+ * Ask for the server to move to another build once it is quiet: tried once
+ * the command asking has finished, then after each pass of the loop while
+ * the server is busy.
+ */
 int
 server_upgrade_request(const char *exe, char **cause)
 {

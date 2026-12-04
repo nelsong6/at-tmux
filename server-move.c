@@ -783,15 +783,21 @@ struct move_run {
 /*
  * A move whose answer had pending roles, completed by the sessions role that
  * runs after it (server_move_continue): its whole answer once no role is
- * pending, and the wait-moves waiting for that.
+ * pending, and the wait-moves waiting for that: a command's (item), or a
+ * tool's WaitMove (cb), which upgrade-server carries with its connection.
  */
 struct move_waiter {
+	uint64_t			 id;
 	struct cmdq_item		*item;
+	server_move_wait_cb		 cb;
+	void				*data;
 	TAILQ_ENTRY(move_waiter)	 entry;
 };
 static uint64_t		 move_last_id;
 static At__MoveAnswer	*move_last;	/* its answer */
 static int		 move_last_done;
+/* This build has handed its move to upgrade-server, which hasn't failed. */
+static int		 move_handing_over;
 static TAILQ_HEAD(, move_waiter) move_waiters =
     TAILQ_HEAD_INITIALIZER(move_waiters);
 
@@ -1617,17 +1623,93 @@ move_copy_answer(At__MoveAnswer *m)
 	return (copy);
 }
 
-/* Answer the wait-moves waiting for the last move's whole answer. */
+/*
+ * Answer the wait-moves waiting for the last move's whole answer; one for
+ * another move (carried for a move whose answer didn't reach this build) is
+ * answered why.
+ */
 static void
 move_answer_waiters(void)
 {
 	struct move_waiter	*mw;
+	char			*why = NULL;
 
 	while ((mw = TAILQ_FIRST(&move_waiters)) != NULL) {
 		TAILQ_REMOVE(&move_waiters, mw, entry);
-		at_glue_answer_move(mw->item, move_copy_answer(move_last));
-		cmdq_continue(mw->item);
+		if (move_last == NULL || mw->id != move_last_id) {
+			xasprintf(&why, "move %llu's answer did not reach this "
+			    "sessions role", (unsigned long long)mw->id);
+		}
+		if (mw->item != NULL) {
+			if (why != NULL)
+				cmdq_error(mw->item, "%s", why);
+			else {
+				at_glue_answer_move(mw->item,
+				    move_copy_answer(move_last));
+			}
+			cmdq_continue(mw->item);
+		} else if (why != NULL)
+			mw->cb(mw->data, NULL, why);
+		else
+			mw->cb(mw->data, move_copy_answer(move_last), NULL);
+		free(why);
+		why = NULL;
 		free(mw);
+	}
+}
+
+/*
+ * A tool's WaitMove for move id: -1 if this build knows no such move (cause
+ * set), 1 if its whole answer is known (*m set, the caller's), else 0 and
+ * held: cb gets the answer, or why there is none, once the move is done. The
+ * wait holds no command queue, so upgrade-server carries it with its tool's
+ * connection (server_tool_upgrade_save) and the new build answers it.
+ */
+int
+server_move_wait(uint64_t id, server_move_wait_cb cb, void *data,
+    At__MoveAnswer **m, char **cause)
+{
+	if (move_last == NULL || move_last_id != id) {
+		xasprintf(cause, "no move %llu is known to this sessions role",
+		    (unsigned long long)id);
+		return (-1);
+	}
+	if (move_last_done) {
+		*m = move_copy_answer(move_last);
+		return (1);
+	}
+	server_move_wait_carried(id, cb, data);
+	return (0);
+}
+
+/*
+ * A WaitMove the old build held, carried here with its connection: held for
+ * its move, which this build learns once it has taken over
+ * (server_move_restored).
+ */
+void
+server_move_wait_carried(uint64_t id, server_move_wait_cb cb, void *data)
+{
+	struct move_waiter	*mw;
+
+	mw = xcalloc(1, sizeof *mw);
+	mw->id = id;
+	mw->cb = cb;
+	mw->data = data;
+	TAILQ_INSERT_TAIL(&move_waiters, mw, entry);
+}
+
+/* A tool's held WaitMove whose connection has gone. */
+void
+server_move_wait_cancel(void *data)
+{
+	struct move_waiter	*mw, *mw1;
+
+	TAILQ_FOREACH_SAFE(mw, &move_waiters, entry, mw1) {
+		if (mw->item == NULL && mw->data == data) {
+			TAILQ_REMOVE(&move_waiters, mw, entry);
+			free(mw);
+		}
 	}
 }
 
@@ -1686,13 +1768,19 @@ move_finish(struct move_run *run)
 			/*
 			 * Moved once the new build runs (kb
 			 * ordos-move-moved-means-running): it answers this and
-			 * the windows it starts, and wait-move reads it there.
+			 * the windows it starts. A WaitMove that reaches this
+			 * build first is held here and carried there with its
+			 * connection; if upgrade-server fails, this build
+			 * answers it (server_move_upgrade_failed).
 			 */
 			move_outcome(run->item, run->m, &r,
 			    AT__MOVE_OUTCOME__MOVE_PENDING,
 			    "answered once the new build has taken over; "
 			    "wait-move answers it");
 			move_save_answer(run->m);
+			move_set_last(run->m->move, move_copy_answer(run->m),
+			    0);
+			move_handing_over = 1;
 		}
 	}
 	at_glue_answer_move(run->item, run->m);
@@ -2034,6 +2122,8 @@ server_move_restored(void)
 			server_move_start_windows(lines, strlen(lines), self);
 			options_remove_or_default(o, -1, NULL);
 		}
+		/* A wait carried for a move whose answer didn't come. */
+		move_answer_waiters();
 		return;
 	}
 	for (i = 0; i < m->n_roles; i++) {
@@ -2101,6 +2191,7 @@ server_move_upgrade_failed(const char *why)
 		    AT__MOVE_OUTCOME__MOVE_FAILED, why, 0, NULL, 0,
 		    AT__ROLE_RESTORED__ROLE_RESTORED_RUNNING);
 	}
+	move_handing_over = 0;
 	move_unpend(m, why);
 	move_set_last(id, m, 1);
 	move_answer_waiters();
@@ -2113,7 +2204,7 @@ server_move_client_lost(struct client *c)
 	struct move_waiter	*mw, *mw1;
 
 	TAILQ_FOREACH_SAFE(mw, &move_waiters, entry, mw1) {
-		if (cmdq_get_client(mw->item) != c)
+		if (mw->item == NULL || cmdq_get_client(mw->item) != c)
 			continue;
 		TAILQ_REMOVE(&move_waiters, mw, entry);
 		cmdq_continue(mw->item);
@@ -2157,7 +2248,19 @@ cmd_wait_move_exec(struct cmd *self, struct cmdq_item *item)
 		at_glue_answer_move(item, move_copy_answer(move_last));
 		return (CMD_RETURN_NORMAL);
 	}
+	/*
+	 * A command waiting holds its client's queue, which upgrade-server
+	 * waits to be empty: it would wait for itself. A tool's WaitMove sent
+	 * on its own holds no queue and is carried (server_move_wait).
+	 */
+	if (move_handing_over) {
+		cmdq_error(item, "the sessions role is handing move %llu to its "
+		    "new build; send WaitMove on its own, not in a Batch or as "
+		    "a command", (unsigned long long)id);
+		return (CMD_RETURN_ERROR);
+	}
 	mw = xcalloc(1, sizeof *mw);
+	mw->id = id;
 	mw->item = item;
 	TAILQ_INSERT_TAIL(&move_waiters, mw, entry);
 	return (CMD_RETURN_WAIT);

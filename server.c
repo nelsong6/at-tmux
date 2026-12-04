@@ -520,6 +520,7 @@ server_loop(void)
 	} while (items != 0);
 
 	server_client_loop();
+	server_upgrade_loop();
 
 	if (!options_get_number(global_options, "exit-empty") && !server_exit)
 		return (0);

@@ -15,10 +15,11 @@ use at_language::{
     answer, event, from_sessions, from_window, request, target, to_sessions, value, ArgFromEvent,
     Attach, Batch, CallerFacts, ChannelSignalled, Colour, Colours, ErrorKind, Event, EventKind,
     Field, FromSessions, FromWindow, HookScope, Kill, KillKind, List, ListKind, ListScope,
-    LockChannel, NewSession, NewWindow, OptionChanged, OptionScope, PaneExited, Program, Query,
-    RenameWindow, Request, Resize, Role, SessionId, SetHook, SetOption, ShowOptions, Signal,
-    SplitDirection, SplitWindow, StartProgram, Subscribe, Subscription, Target, ToSessions,
-    UnlockChannel, Unsubscribe, Value, Wait, WindowId, World as Tool,
+    LockChannel, Move, MoveOutcome, NewSession, NewWindow, OptionChanged, OptionScope, PaneExited,
+    Program, Query, RenameWindow, Request, Resize, Role, SessionId, SetHook, SetOption,
+    ShowOptions, Signal, SplitDirection, SplitWindow, StartProgram, Subscribe, Subscription,
+    Target, ToSessions, UnlockChannel, Unsubscribe, Value, Wait, WaitMove, WindowId,
+    World as Tool,
 };
 use prost::Message;
 
@@ -777,6 +778,99 @@ fn an_idle_tool_is_carried_by_a_move() {
     let (id, a) = waiting.answer();
     assert_eq!(id, 1, "the carried Wait is answered by the new server");
     assert!(matches!(a, answer::Answer::Done(_)), "{a:?}");
+}
+
+/// A move in which the sessions role moves: the old build answers it pending and hands over
+/// with upgrade-server once it is quiet. A WaitMove reaching the old build before then is held
+/// there off its tool's queue (the request behind it runs), carried with its connection, and
+/// answered by the new build with the whole answer (ORD-19: the old build refused it, "no
+/// move N is known to this sessions role").
+#[test]
+fn a_wait_move_reaching_the_old_build_is_carried() {
+    let exe = std::path::Path::new(env!("CARGO_BIN_EXE_tmux"));
+    let dir = exe.parent().unwrap();
+    let world = World::start("waitmove");
+    // The new build: this build's file as the world's, in a folder of its own.
+    let build = world.dir.join("build");
+    std::fs::create_dir_all(&build).unwrap();
+    if cfg!(windows) {
+        // Panes move only on conpty.dll's consoles (TESTING.md).
+        for file in ["conpty.dll", "OpenConsole.exe"] {
+            assert!(
+                dir.join(file).exists(),
+                "upgrade-server needs {file} beside {}",
+                exe.display()
+            );
+            std::fs::copy(dir.join(file), build.join(file)).unwrap();
+        }
+        std::fs::copy(exe, build.join("ordos.exe")).unwrap();
+    } else {
+        std::fs::copy(exe, build.join("ordos")).unwrap();
+    }
+    let tool = connect(&world);
+    let before = server_text(&tool, Field::Pid);
+    let lock = |channel: &str| {
+        request::Request::LockChannel(LockChannel {
+            channel: channel.into(),
+        })
+    };
+
+    // The old build stays busy, so its move waits: a tool waits for a lock another holds.
+    let mut holder = Raw::connect(&world);
+    holder.send(1, lock("hold"));
+    assert_eq!(holder.answer().0, 1, "a free lock is taken at once");
+    let mut locker = Raw::connect(&world);
+    locker.send(1, lock("hold"));
+    locker.send(2, list_panes());
+    assert_eq!(locker.answer().0, 2, "the second LockChannel waits");
+
+    let first = tool
+        .r#move(Move {
+            folder: build.display().to_string(),
+            changed: vec!["sessions".into()],
+            ..Default::default()
+        })
+        .expect("the move's first answer");
+    let sessions = |a: &at_language::MoveAnswer| {
+        a.roles
+            .iter()
+            .find(|r| r.role == "sessions")
+            .unwrap_or_else(|| panic!("sessions in {a:?}"))
+            .outcome()
+    };
+    assert_eq!(sessions(&first), MoveOutcome::MovePending, "{first:?}");
+    assert_ne!(first.r#move, 0, "the move's number: {first:?}");
+
+    // On a connection of its own, as `ordos move` sends it: held by the old build.
+    let mut waiter = Raw::connect(&world);
+    waiter.send(
+        1,
+        request::Request::WaitMove(WaitMove {
+            r#move: first.r#move,
+        }),
+    );
+    waiter.send(2, list_panes());
+    let (id, a) = waiter.answer();
+    assert_eq!(id, 2, "the old build answered the WaitMove at once: {a:?}");
+    assert_eq!(server_text(&tool, Field::Pid), before, "still the old build");
+
+    // Quiet again, the old build hands over; the new build answers the carried WaitMove.
+    holder.send(
+        2,
+        request::Request::UnlockChannel(UnlockChannel {
+            channel: "hold".into(),
+        }),
+    );
+    assert_eq!(holder.answer().0, 2);
+    assert_eq!(locker.answer().0, 1, "the lock passes to the waiter");
+    let (id, a) = waiter.answer();
+    assert_eq!(id, 1, "the WaitMove's answer");
+    let answer::Answer::Move(whole) = a else {
+        panic!("not a move's answer: {a:?}");
+    };
+    assert_eq!(whole.r#move, first.r#move);
+    assert_eq!(sessions(&whole), MoveOutcome::MoveMoved, "{whole:?}");
+    assert_ne!(server_text(&tool, Field::Pid), before, "the new build answered");
 }
 
 /// An error the sessions role logs is told to whoever subscribed to it (ErrorLogged), as

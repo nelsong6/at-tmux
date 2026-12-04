@@ -2833,6 +2833,13 @@ void		 server_move_start_windows(const char *, size_t, const char *);
 void		 server_move_restored(void);
 void		 server_move_upgrade_failed(const char *);
 void		 server_move_client_lost(struct client *);
+struct At__MoveAnswer;
+typedef void	(*server_move_wait_cb)(void *, struct At__MoveAnswer *,
+		     const char *);
+int		 server_move_wait(uint64_t, server_move_wait_cb, void *,
+		     struct At__MoveAnswer **, char **);
+void		 server_move_wait_carried(uint64_t, server_move_wait_cb, void *);
+void		 server_move_wait_cancel(void *);
 void		*job_get_data(struct job *);
 struct bufferevent *job_get_event(struct job *);
 void		 job_kill_all(void);
@@ -4470,6 +4477,7 @@ void		 upw_link(struct evbuffer *, struct hyperlinks *, u_int);
 u_int		 upr_link(struct upgrade_reader *, struct hyperlinks *);
 extern int	 server_upgrading;
 int		 server_upgrade_request(const char *, char **);
+void		 server_upgrade_loop(void);
 const char	*server_upgrade_status(void);
 int		 server_upgrade_restore(void);
 int		 server_upgrade_export_pane(struct window_pane *, pid_t,
