@@ -330,3 +330,34 @@ full cycle.
   are inside the bindings, as command blocks, so they were read already.
 - `cargo test -j 4 --lib defaults_all_read` at below-normal priority: 1 passed. Nothing
   else run here; the smoke and the full cycle are runner-4's.
+
+### runner-4's cycle on 6ed42ade, and the fixes (names-5, ef386a39)
+
+The smoke passed (events `subscriptions_get_their_events`); the cycle failed in parts
+(Windows: 7 Rust tests, regress 52 of 74; Linux: 11 window tests, regress 31 of 42). Causes:
+- format.c's single-letter aliases still named `window_flags`, `window_index` and
+  `window_name`, which the lookup no longer finds: `#F`, `#I` and `#W` drew empty, so the
+  window bar read `[]` and a prompt's `-I'#W'` was empty (set-status, single-window,
+  hidden-session, palette). They name `tab_*` now, and defaults_all_read checks every alias
+  (proven: with `#W` back on window_name it fails naming `#{window_name}`). It also parses
+  the option table's default command aliases, one comma-separated string it only
+  format-checked before.
+- Test text names-4's passes missed: a server started after a quoted `-f"$(cygpath ...)"`
+  with `new -d` (13 scripts); `start` (now `start-server`, which keeps its one word);
+  continuation lines (utf8-test); a control client's echoed input (control-client);
+  here-document configs (new-session-*, new-window-command, session-offer's `source`);
+  `attach` inside send-keys text (keys); `wait-for -L` inside run-shell text
+  (process-watch); `low 'display-message ...'` (upgrade); `$1 capture-pane` (wrap); `source`
+  echoed into a control client (if-shell-error). The Rust tests' configs said `set -g ...`,
+  so every world opened on its config error in view-mode: no prompt, and the move tests'
+  hand-over waited on that view (window.rs, common/mod.rs); requests.rs passed `new-window`
+  as words.
+- win32-low-trust: the `@claude-cwd` value with `;run-shell` was one word; with `;shell run`
+  it is two, so the value is quoted for the Windows command line it goes through.
+- Also on the branch: the long-TEMP fix (06f71bed) and its test (27ab2678), cherry-picked
+  and spoken by noun and verb, and the bridge test ending this build by `ordos end` (its
+  `kill-server` was refused).
+- Scans (names-5's scratch): command words after a tmux variable or helper, skipping global
+  flags with quoted arguments; echo/printf text and here-document lines; Rust strings that
+  start a command. `cargo test -j 4 --no-run`: every test target builds; fmt clean;
+  defaults_all_read passes.
