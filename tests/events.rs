@@ -1059,11 +1059,6 @@ fn mover_helper() {
 /// it was a request running, which the hand-over waited for while the move role waited for the
 /// hand-over (proofs-5's p11 on r2: "upgrade-server waits for=tool ... has a request running").
 #[test]
-#[cfg_attr(
-    target_os = "linux",
-    ignore = "TMUX-305: on Linux the move a role asks for fails, its new build exiting 0.6 ms \
-              after it starts, before reading its state (\"can't send the new server its state\")"
-)]
 fn a_role_inside_a_world_moving_it_is_answered_moved() {
     let world = World::start("selfmove");
     let build = new_build(&world);
