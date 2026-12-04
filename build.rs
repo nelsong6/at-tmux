@@ -32,6 +32,7 @@ const LANGUAGE_SOURCES: &[&str] = &[
     "window/server-window.c",
     "requests/server-tool.c",
     "requests/glue.c",
+    "requests/fields.c",
     "move/server-move.c",
 ];
 

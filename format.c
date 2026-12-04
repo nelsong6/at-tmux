@@ -43,7 +43,7 @@
 #endif
 
 #include "tmux.h"
-#include "at-fields.h"
+#include "ordos/format-fields.h"
 
 /*
  * Build a list of key-value pairs and use them to expand #{key} entries in a
@@ -2820,7 +2820,7 @@ format_cb_world_file(__unused struct format_tree *ft)
 
 /*
  * Callback for at_protocol_version: the at-protocol commit this build pinned.
- * Defined in every build, as at-fields.h lists the field in every build (one
+ * Defined in every build, as format-fields.h lists the field in every build (one
  * made with --disable-at-protocol didn't compile); a build without at-protocol
  * has none, and the format is empty there, which every reader refuses. The
  * window link registers the value (format_register), so the core doesn't name
@@ -3305,9 +3305,10 @@ format_cb_user(__unused struct format_tree *ft)
 
 /*
  * Each format variable's typed value: its callback's return placed in a
- * format_value. The variables, their names and types are the language's Field
- * enum (at-fields.h, generated from the definition), so a field without its
- * callback, or with a callback of another type, does not compile.
+ * format_value. The variables, their names and types are sessions' own list
+ * (ordos/format-fields.h; the language's Field list is checked against it by
+ * requests when building), so a field without its callback, or with a
+ * callback of another type, does not compile.
  */
 #define FORMAT_GET(f, t, T)						\
 static void								\
@@ -3316,7 +3317,7 @@ format_get_##f(struct format_tree *ft, struct format_value *fv)	\
 	fv->type = FORMAT_VALUE_##T;					\
 	fv->u.t = format_cb_##f(ft);					\
 }
-AT_FIELDS(FORMAT_GET)
+FORMAT_FIELDS(FORMAT_GET)
 
 /* Format table entry. */
 struct format_table_entry {
@@ -3327,12 +3328,12 @@ struct format_table_entry {
 /*
  * Format table. Default format variables (that are almost always in the tree
  * and where the value is expanded by a callback in this file) are listed here,
- * sorted by name as at-fields.h is. Only variables which are added by the
+ * sorted by name as format-fields.h is. Only variables which are added by the
  * caller go into the tree.
  */
 #define FORMAT_ENTRY(f, t, T) { #f, format_get_##f },
 static const struct format_table_entry format_table[] = {
-	AT_FIELDS(FORMAT_ENTRY)
+	FORMAT_FIELDS(FORMAT_ENTRY)
 };
 
 /* Compare format table entries. */

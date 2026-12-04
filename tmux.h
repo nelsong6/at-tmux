@@ -1968,7 +1968,7 @@ typedef void *(*format_cb)(struct format_tree *);
 
 /*
  * A format variable's value, typed by its callback in format.c's table, one
- * struct per type of the language's fields (at-fields.h): text (NULL: none),
+ * struct per type of the format fields (ordos/format-fields.h): text (NULL: none),
  * a number, a flag, a time, and pane, window and session ids. set is 0 when
  * the variable has no value here.
  */
