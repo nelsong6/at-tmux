@@ -146,6 +146,7 @@ roles_register(void)
 
 	started_part_register();
 	process_owner_register(started_has_pid);
+	pane_line_register(roles_role_line);
 	popup_provider_register(&resident_provider);
 	event_listen(EVENT_TOOL_CONNECTED, roles_on_tool_connected, NULL);
 	event_listen(EVENT_STARTING, roles_on_starting, NULL);

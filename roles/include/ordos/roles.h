@@ -95,13 +95,16 @@ int		 resident_move(pid_t, const char *, resident_moved_cb, void *,
 /*
  * A program file's folder (NULL for a bare name) and its name without .exe
  * (lower-cased on Windows); the role a program's words run, if it is one of the
- * world's (0 with the role and folder, allocated, or -1); the words a pane runs
- * as a program's (a lone command line split); and the role a pane's program is,
- * or NULL.
+ * world's (0 with the role and folder, allocated, or -1); whether a pane's one
+ * command line is a role started as its own process (0 with its words, the
+ * core's pane_line_words); the words a pane runs as a program's (a lone command
+ * line split, or the shell's for a shell line naming a role); and the role a
+ * pane's program is, or NULL.
  */
 char		*roles_file_folder(const char *);
 char		*roles_file_stem(const char *);
 int		 roles_role_of(int, char **, char **, char **);
+int		 roles_role_line(const char *, int *, char ***);
 void		 roles_pane_words(unsigned int, int *, char ***);
 
 /*

@@ -608,6 +608,41 @@ pane_words(u_int id, int *argc, char ***argv)
 	return (0);
 }
 
+int
+pane_shell_words(u_int id, int *argc, char ***argv)
+{
+	struct window_pane	*wp = window_pane_find_by_id(id);
+
+	if (wp == NULL || wp->argc != 1 || wp->shell == NULL)
+		return (-1);
+	*argc = 3;
+	*argv = xcalloc(4, sizeof **argv);
+	(*argv)[0] = xstrdup(wp->shell);
+#ifdef _WIN32
+	(*argv)[1] = xstrdup(win32_shell_command_flag(wp->shell));
+#else
+	(*argv)[1] = xstrdup("-c");
+#endif
+	(*argv)[2] = xstrdup(wp->argv[0]);
+	return (0);
+}
+
+static int	(*pane_line_fn)(const char *, int *, char ***);
+
+void
+pane_line_register(int (*fn)(const char *, int *, char ***))
+{
+	pane_line_fn = fn;
+}
+
+int
+pane_line_words(const char *line, int *argc, char ***argv)
+{
+	if (pane_line_fn == NULL)
+		return (-1);
+	return (pane_line_fn(line, argc, argv));
+}
+
 const char *
 pane_folder(u_int id)
 {

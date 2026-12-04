@@ -226,6 +226,21 @@ long		 pane_pid(unsigned int);
 unsigned int	 pane_of_pid(long, int);
 /* A copy of the words a pane runs (words_free): 0, or -1 for no pane. */
 int		 pane_words(unsigned int, int *, char ***);
+/*
+ * The words a pane's shell runs its one command line with ("<shell>" /c or -c
+ * "<line>"), as words_free frees: 0, or -1 for no pane, no shell or a pane of
+ * other than one word.
+ */
+int		 pane_shell_words(unsigned int, int *, char ***);
+/*
+ * Whether a pane's one command line is started as its own process from its
+ * words rather than handed to the pane's shell: 0 with the words (words_free),
+ * or -1 for a shell line. The piece that knows the world's roles (roles)
+ * answers it (pane_line_register); with none registered, every line is the
+ * shell's.
+ */
+int		 pane_line_words(const char *, int *, char ***);
+void		 pane_line_register(int (*)(const char *, int *, char ***));
 /* The folder a pane's program started in, or NULL. */
 const char	*pane_folder(unsigned int);
 /* Read what a pane's program has written and the pane has not yet read. */

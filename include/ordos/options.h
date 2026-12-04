@@ -145,4 +145,13 @@ void		 environment_push(struct environment *);
 void		 environment_free(struct environment *);
 char		*environment_block(struct environment *);
 
+/*
+ * The number of the world's last environment change, which every program it
+ * starts is given (ORDOS_ENVIRONMENT): the piece that numbers the changes
+ * (requests, which tells them as EnvironmentChanged) answers it; 0 with none
+ * registered.
+ */
+void		 environment_number_register(uint64_t (*)(void));
+uint64_t	 environment_number(void);
+
 #endif /* ORDOS_OPTIONS_H */

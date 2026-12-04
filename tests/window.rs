@@ -106,12 +106,20 @@ const TESTS: &[Test] = &[
         a_whole_move_with_a_menu_open,
     ),
     (
+        "a_hand_over_with_a_pane_mid_flood",
+        a_hand_over_with_a_pane_mid_flood,
+    ),
+    (
         "raise_window_tells_the_running_window",
         raise_window_tells_the_running_window,
     ),
     (
         "wait_shown_answers_once_the_window_has_shown",
         wait_shown_answers_once_the_window_has_shown,
+    ),
+    (
+        "window_picture_asks_the_window_and_answers_its_picture",
+        window_picture_asks_the_window_and_answers_its_picture,
     ),
 ];
 
@@ -1217,6 +1225,118 @@ fn a_whole_move_with_a_menu_open() {
     answers_at_once(&world, "after the hand-over");
 }
 
+/// Ends a process the test started (a server that stopped answering), by its pid.
+fn end_process(pid: u32) {
+    if cfg!(windows) {
+        let _ = Command::new("taskkill")
+            .args(["/F", "/PID", &pid.to_string()])
+            .output();
+    } else {
+        let _ = Command::new("kill").args(["-9", &pid.to_string()]).output();
+    }
+}
+
+/// The sessions role moves while a pane's program floods output holding queries tmux answers,
+/// reading its input as a program does. Once the hand-over stopped reading the pane's console,
+/// the console blocked on output nobody read and took no input, and the old build wrote the
+/// answers to the queries it read last into it from its one thread, waiting forever, while the
+/// new build waited for the old one's state (TMUX-292: w13 to C13 after "upgrade-server goes
+/// on", the old build's main thread in a write, the new one's reading, for twelve minutes, the
+/// log silent). Now nothing is written to a console in the hand-over: what it hasn't taken goes
+/// to the new build, which gives it first; the move finishes, the pane runs on, and each step
+/// of the hand-over is in the world's log on both sides.
+fn a_hand_over_with_a_pane_mid_flood() {
+    let exe = std::path::PathBuf::from(env!("CARGO_BIN_EXE_tmux"));
+    let here = exe.parent().unwrap();
+    let world = World::start("hand-over-flood", "");
+    let b = world.dir.join("b");
+    std::fs::create_dir_all(&b).unwrap();
+    let ordos = if cfg!(windows) { "ordos.exe" } else { "ordos" };
+    copy_program(&exe, &b.join(ordos));
+    if cfg!(windows) {
+        for beside in ["conpty.dll", "OpenConsole.exe"] {
+            std::fs::copy(here.join(beside), b.join(beside))
+                .unwrap_or_else(|e| panic!("{beside} beside {}: {e}", exe.display()));
+        }
+    }
+    let pane = world.pane_program("queries");
+    world.wait_capture(&pane, "query line");
+    let old = world.pid().unwrap();
+
+    let answer = move_window(&world, &b, "", None, &["sessions"])
+        .recv_timeout(WAIT)
+        .expect("the move answered");
+    let sessions = |a: &at_language::MoveAnswer| {
+        a.roles
+            .iter()
+            .find(|r| r.role == "sessions")
+            .unwrap_or_else(|| panic!("sessions in {a:?}"))
+            .clone()
+    };
+    assert_eq!(
+        sessions(&answer).outcome(),
+        at_language::MoveOutcome::MovePending,
+        "{answer:?}"
+    );
+    // The whole answer, once the new build has taken over: from a thread, so a hand-over that
+    // never finishes fails the test rather than holding it.
+    let (tx, rx) = mpsc::channel();
+    let label = world.name.clone();
+    let id = answer.r#move;
+    std::thread::spawn(move || {
+        let whole = match at_language::World::connect(&label) {
+            Ok(tool) => tool
+                .wait_move(at_language::WaitMove { r#move: id })
+                .map_err(|e| format!("wait-move: {e:?}")),
+            Err(e) => Err(format!("connect: {e:?}")),
+        };
+        let _ = tx.send(whole);
+    });
+    let whole = match rx.recv_timeout(WAIT) {
+        Ok(whole) => whole.expect("wait-move"),
+        Err(_) => {
+            // The old build holds the world and answers nothing: end it, which ends the new
+            // one's wait for its state, so nothing is left running.
+            end_process(old);
+            panic!(
+                "the hand-over never finished; the world's log:\n{}",
+                world_log(&world)
+            );
+        }
+    };
+    assert_eq!(
+        sessions(&whole).outcome(),
+        at_language::MoveOutcome::MoveMoved,
+        "{whole:?}"
+    );
+    assert_ne!(world.pid(), Some(old), "the new build serves");
+    answers_at_once(&world, "after the hand-over");
+    let log = world_log(&world);
+    for step in [
+        "upgrade-server hands over",
+        "waiting for the new build to take everything over",
+        "upgrade-server takes over",
+        "holds everything",
+    ] {
+        assert!(log.contains(step), "the log has no {step:?}:\n{log}");
+    }
+    // The pane's program runs on, read by the new build.
+    assert_eq!(
+        world.format(&pane, "#{pane_dead}"),
+        "0",
+        "the pane's program ended"
+    );
+    let before = world.capture(&pane).join("\n");
+    let deadline = Instant::now() + WAIT;
+    while world.capture(&pane).join("\n") == before {
+        assert!(
+            Instant::now() < deadline,
+            "the pane's program stopped drawing"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// The sessions role moves in the same move as a window: the old build answers both pending
 /// (the new build would start the window after its own move), and wait-move reads the whole
 /// answer from the sessions role running after the move. Here the new build's sessions role
@@ -2302,6 +2422,29 @@ mod pane {
                 msg.extend_from_slice(&2u32.to_le_bytes());
                 out(&format!("{E}_at;{}{ST}spare-done", base64(&msg)));
             }
+            "queries" => {
+                // Reads its input and throws it away, as a program does, and writes without
+                // end: lines holding kitty graphics queries (a=q), which tmux answers into its
+                // input, each answer longer than its query.
+                std::thread::spawn(|| {
+                    let mut buf = [0u8; 4096];
+                    let mut stdin = std::io::stdin();
+                    while stdin.read(&mut buf).is_ok_and(|n| n > 0) {}
+                });
+                let query = format!("{E}_Ga=q,i=1;{ST}");
+                let mut n = 0u64;
+                loop {
+                    let mut chunk = String::new();
+                    for _ in 0..50 {
+                        n += 1;
+                        chunk.push_str(&format!("{E}[Hquery line {n} "));
+                        for _ in 0..40 {
+                            chunk.push_str(&query);
+                        }
+                    }
+                    out(&chunk);
+                }
+            }
             "flood" => {
                 let start = Instant::now();
                 let mut n = 0u64;
@@ -2446,4 +2589,134 @@ fn wait_shown_answers_once_the_window_has_shown() {
     drop(window);
     let gone = gone.recv_timeout(WAIT).expect("answered");
     assert!(gone.is_err(), "{gone:?}");
+}
+
+/// The Picture asks the window has been sent, in order.
+fn pictures(w: &Window) -> Vec<at_language::Picture> {
+    w.seen
+        .iter()
+        .filter_map(|m| match m {
+            to_window::Message::Picture(p) => Some(p.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// window-picture: the sessions role asks the window showing the session for the frame
+/// holding the last Draw it sent before the ask (Picture, never through 0), and answers the
+/// asker with what the window says it wrote (PictureTaken). A window's error is the asker's,
+/// said once; a relative file is refused before any window is asked; a session no window
+/// shows is an error; a window that goes before it answers fails the ask (ATT-128).
+fn window_picture_asks_the_window_and_answers_its_picture() {
+    let world = World::start("picture", "");
+    let mut window = Window::attach(&world, 80, 24);
+    window.until("the window drawn", drawn);
+    let Endpoint::Label(label) = world.endpoint.clone() else {
+        panic!("a world by its name");
+    };
+    let ask = |session: &str, file: &str| {
+        let (tx, rx) = mpsc::channel();
+        let label = label.clone();
+        let session = session.to_string();
+        let file = file.to_string();
+        std::thread::spawn(move || {
+            let tool = at_language::World::connect(&label).expect("a tool's connection");
+            let _ = tx.send(tool.window_picture(at_language::WindowPicture {
+                target: Some(at_language::Target {
+                    target: Some(at_language::target::Target::SessionNamed(session)),
+                }),
+                file,
+            }));
+        });
+        rx
+    };
+    let file = world.dir.join("p.png").display().to_string();
+
+    // The window is asked for the frame holding the last Draw sent before the ask.
+    let answer = ask("primary", &file);
+    window.until_window("asked for its picture", |w| !pictures(w).is_empty());
+    let asked = pictures(&window)[0].clone();
+    let last = *window.numbers.last().unwrap();
+    assert_eq!(asked.file, file);
+    assert!(
+        asked.through >= 1 && asked.through <= last,
+        "{asked:?}, last Draw {last}"
+    );
+    // Nothing answers the asker before the window says it wrote it.
+    assert!(
+        answer.try_recv().is_err(),
+        "answered before the window wrote it"
+    );
+    window.send(from_window::Message::PictureTaken(
+        at_language::PictureTaken {
+            through: asked.through,
+            width: 640,
+            height: 480,
+            file: asked.file.clone(),
+            error: String::new(),
+        },
+    ));
+    let taken = answer
+        .recv_timeout(WAIT)
+        .expect("answered")
+        .expect("window-picture");
+    assert_eq!(
+        (taken.through, taken.width, taken.height),
+        (asked.through, 640, 480)
+    );
+    assert_eq!(
+        (taken.file.as_str(), taken.error.as_str()),
+        (file.as_str(), "")
+    );
+
+    // The window's error is the asker's.
+    let answer = ask("primary", &file);
+    window.until_window("asked again", |w| pictures(w).len() == 2);
+    window.send(from_window::Message::PictureTaken(
+        at_language::PictureTaken {
+            file: file.clone(),
+            error: String::from("this window keeps no frames"),
+            ..Default::default()
+        },
+    ));
+    let refused = answer.recv_timeout(WAIT).expect("answered");
+    assert!(
+        refused
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("keeps no frames")),
+        "{refused:?}"
+    );
+
+    // A relative file is refused; a session no window shows is an error.
+    let relative = ask("primary", "p.png")
+        .recv_timeout(WAIT)
+        .expect("answered");
+    assert!(
+        relative
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("not a full path")),
+        "{relative:?}"
+    );
+    world.run(&["new-session", "-d", "-s", "lonely"]);
+    let lonely = ask("lonely", &file).recv_timeout(WAIT).expect("answered");
+    assert!(
+        lonely
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("no window shows")),
+        "{lonely:?}"
+    );
+
+    // The window goes before it answers: the ask is told so. Neither ask above reached
+    // the window: the third Picture is this one's.
+    let gone = ask("primary", &file);
+    window.until_window("asked a third time", |w| pictures(w).len() == 3);
+    assert_eq!(pictures(&window)[2].file, file);
+    window.send(from_window::Message::Detach(Detach {}));
+    drop(window);
+    let gone = gone.recv_timeout(WAIT).expect("answered");
+    assert!(
+        gone.as_ref()
+            .is_err_and(|e| e.to_string().contains("went before it wrote")),
+        "{gone:?}"
+    );
 }

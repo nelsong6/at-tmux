@@ -200,6 +200,27 @@ move_raise_ending(const char *handed)
 /* Asked for, but the server was busy: tried again as its state changes. */
 static int		 move_waiting;
 
+/*
+ * A step of the hand-over, in the world's log as it starts: a hand-over that
+ * doesn't finish says which step it is on and what it waits for, the old build
+ * ("hands over", with the new build's pid) and the new one ("takes over")
+ * alike, so a stall is never silent (TMUX-292). Each part logs its own steps
+ * (sessions' stopping the panes) the same way.
+ */
+#define MOVE_HANDS "upgrade-server hands over"
+#define MOVE_TAKES "upgrade-server takes over"
+static void
+move_step(const char *side, const char *step, long pid)
+{
+	char	text[32];
+
+	if (pid > 0) {
+		xsnprintf(text, sizeof text, "%ld", pid);
+		log_event(side, "step", step, "new_pid", text, (char *)NULL);
+	} else
+		log_event(side, "step", step, (char *)NULL);
+}
+
 static void printflike(1, 2)
 move_set_status(const char *fmt, ...)
 {
@@ -479,10 +500,13 @@ move_run(char **cause)
 	child.pid = pi.dwProcessId;
 
 	log_debug("upgrade: started %s (pid %lu)", move_exe, pi.dwProcessId);
+	move_step(MOVE_HANDS, "started the new build; quiescing the parts",
+	    (long)pi.dwProcessId);
 	w = handover_writer_new();
 	writer = NULL;
 	if (move_prepare(MOVE_QUIESCE, cause) == 0 &&
-	    move_save(w, &child, cause) == 0) {
+	    (move_step(MOVE_HANDS, "saving the state and handing over the "
+	    "pipes", (long)pi.dwProcessId), move_save(w, &child, cause)) == 0) {
 		data = handover_writer_data(w, &size);
 		mw.h = state_w;
 		mw.size = size;
@@ -493,6 +517,10 @@ move_run(char **cause)
 		log_debug("upgrade: state is %zu bytes", size);
 	}
 
+	if (*cause == NULL) {
+		move_step(MOVE_HANDS, "sent the state; waiting for the new "
+		    "build to take everything over", (long)pi.dwProcessId);
+	}
 	if (*cause == NULL && move_wait_ack(ack_r, pi.hProcess, cause) == 0) {
 		/*
 		 * The new server holds every console and socket now. Nothing
@@ -666,12 +694,18 @@ move_run(char **cause)
 		goto resume;
 	}
 	log_debug("upgrade: started %s (pid %ld)", move_exe, (long)pid);
+	move_step(MOVE_HANDS, "started the new build; sending the state",
+	    (long)pid);
 
 	if (move_write_all(state[1], &size, sizeof size) != 0 ||
 	    move_write_all(state[1], data, size64) != 0)
 		*cause = xstrdup("can't send the new server its state");
 	close(state[1]);
 
+	if (*cause == NULL) {
+		move_step(MOVE_HANDS, "sent the state; waiting for the new "
+		    "build to take everything over", (long)pid);
+	}
 	if (*cause == NULL && move_wait_ack(ack[0], cause) == 0) {
 		/*
 		 * The new server holds every pty and socket now. Nothing here
@@ -772,6 +806,8 @@ move_timer_callback(__unused int fd, __unused short events,
 	}
 	move_waiting = 0;
 	if (move_run(&cause) != 0) {
+		log_event("upgrade-server failed", "why", cause, "after",
+		    "this build carries on", (char *)NULL);
 		move_set_status("failed: %s", cause);
 		message_add("upgrade to %s failed: %s", move_exe,
 		    cause);
@@ -1087,10 +1123,14 @@ move_restore(void)
 	unsetenv("TMUX_UPGRADE");
 #endif
 
+	move_step(MOVE_TAKES, "reading the old build's state", 0);
 	if (move_read_state(state, &data, &size) != 0) {
+		log_event(MOVE_TAKES, "step", "can't read the state; the old "
+		    "build carries on", (char *)NULL);
 		move_answer(ack, "can't read the state");
 		exit(1);
 	}
+	move_step(MOVE_TAKES, "read the state; restoring the parts", 0);
 #ifdef _WIN32
 	CloseHandle(state);
 #else
@@ -1148,6 +1188,8 @@ move_restore(void)
 	}
 
 	move_answer(ack, "ok");
+	move_step(MOVE_TAKES, "holds everything; told the old build, "
+	    "starting the parts", 0);
 #ifdef _WIN32
 	CloseHandle(ack);
 #else
@@ -1171,6 +1213,8 @@ fail:
 	if (cause == NULL)
 		cause = xstrdup("can't take the server over");
 	log_debug("upgrade: %s", cause);
+	log_event(MOVE_TAKES, "step", "failed; the old build carries on", "why",
+	    cause, (char *)NULL);
 	move_answer(ack, cause);
 #ifdef _WIN32
 	TerminateProcess(GetCurrentProcess(), 1);
