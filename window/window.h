@@ -54,6 +54,7 @@ void		 raise_window_client_lost(unsigned int);
 
 /* server-window.c */
 extern const struct command_entry cmd_wait_shown_entry;
+extern const struct command_entry cmd_window_picture_entry;
 void		 server_window_shown_sent(void);
 
 #ifdef HAVE_AT_PROTOCOL
@@ -65,6 +66,7 @@ uint64_t	 tty_cells_update(unsigned int);
 uint64_t	 tty_cells_shown(unsigned int, uint64_t *);
 void		 tty_cells_set_shown(unsigned int, uint64_t, uint64_t);
 void		 tty_cells_raise_client(unsigned int);
+void		 tty_cells_picture(unsigned int, uint64_t, const char *);
 int		 tty_cells_has(unsigned int);
 int		 tty_cells_at_client(unsigned int, const struct at_proto_msg *);
 void		 tty_cells_set_colours(unsigned int, int, int,

@@ -169,6 +169,25 @@ tty_cells_send(u_int client, At__ToWindow *tw)
 	free(buf);
 }
 
+/*
+ * Ask the window for the frame holding Draw through and to write it to file
+ * (window picture, ATT-128): it answers with PictureTaken.
+ */
+void
+tty_cells_picture(u_int client, uint64_t through, const char *file)
+{
+	At__ToWindow	tw = AT__TO_WINDOW__INIT;
+	At__Picture	p = AT__PICTURE__INIT;
+
+	p.through = through;
+	p.file = (char *)file;
+	tw.message_case = AT__TO_WINDOW__MESSAGE_PICTURE;
+	tw.picture = &p;
+	tty_cells_send(client, &tw);
+	log_debug("%s: picture through %llu asked", client_name(client),
+	    (unsigned long long)through);
+}
+
 /* A colour as tmux holds it, for the window. */
 static At__Colour *
 tty_cells_colour(int colour)

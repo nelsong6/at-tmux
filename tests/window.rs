@@ -113,6 +113,10 @@ const TESTS: &[Test] = &[
         "wait_shown_answers_once_the_window_has_shown",
         wait_shown_answers_once_the_window_has_shown,
     ),
+    (
+        "window_picture_asks_the_window_and_answers_its_picture",
+        window_picture_asks_the_window_and_answers_its_picture,
+    ),
 ];
 
 fn main() {
@@ -2446,4 +2450,134 @@ fn wait_shown_answers_once_the_window_has_shown() {
     drop(window);
     let gone = gone.recv_timeout(WAIT).expect("answered");
     assert!(gone.is_err(), "{gone:?}");
+}
+
+/// The Picture asks the window has been sent, in order.
+fn pictures(w: &Window) -> Vec<at_language::Picture> {
+    w.seen
+        .iter()
+        .filter_map(|m| match m {
+            to_window::Message::Picture(p) => Some(p.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// window-picture: the sessions role asks the window showing the session for the frame
+/// holding the last Draw it sent before the ask (Picture, never through 0), and answers the
+/// asker with what the window says it wrote (PictureTaken). A window's error is the asker's,
+/// said once; a relative file is refused before any window is asked; a session no window
+/// shows is an error; a window that goes before it answers fails the ask (ATT-128).
+fn window_picture_asks_the_window_and_answers_its_picture() {
+    let world = World::start("picture", "");
+    let mut window = Window::attach(&world, 80, 24);
+    window.until("the window drawn", drawn);
+    let Endpoint::Label(label) = world.endpoint.clone() else {
+        panic!("a world by its name");
+    };
+    let ask = |session: &str, file: &str| {
+        let (tx, rx) = mpsc::channel();
+        let label = label.clone();
+        let session = session.to_string();
+        let file = file.to_string();
+        std::thread::spawn(move || {
+            let tool = at_language::World::connect(&label).expect("a tool's connection");
+            let _ = tx.send(tool.window_picture(at_language::WindowPicture {
+                target: Some(at_language::Target {
+                    target: Some(at_language::target::Target::SessionNamed(session)),
+                }),
+                file,
+            }));
+        });
+        rx
+    };
+    let file = world.dir.join("p.png").display().to_string();
+
+    // The window is asked for the frame holding the last Draw sent before the ask.
+    let answer = ask("primary", &file);
+    window.until_window("asked for its picture", |w| !pictures(w).is_empty());
+    let asked = pictures(&window)[0].clone();
+    let last = *window.numbers.last().unwrap();
+    assert_eq!(asked.file, file);
+    assert!(
+        asked.through >= 1 && asked.through <= last,
+        "{asked:?}, last Draw {last}"
+    );
+    // Nothing answers the asker before the window says it wrote it.
+    assert!(
+        answer.try_recv().is_err(),
+        "answered before the window wrote it"
+    );
+    window.send(from_window::Message::PictureTaken(
+        at_language::PictureTaken {
+            through: asked.through,
+            width: 640,
+            height: 480,
+            file: asked.file.clone(),
+            error: String::new(),
+        },
+    ));
+    let taken = answer
+        .recv_timeout(WAIT)
+        .expect("answered")
+        .expect("window-picture");
+    assert_eq!(
+        (taken.through, taken.width, taken.height),
+        (asked.through, 640, 480)
+    );
+    assert_eq!(
+        (taken.file.as_str(), taken.error.as_str()),
+        (file.as_str(), "")
+    );
+
+    // The window's error is the asker's.
+    let answer = ask("primary", &file);
+    window.until_window("asked again", |w| pictures(w).len() == 2);
+    window.send(from_window::Message::PictureTaken(
+        at_language::PictureTaken {
+            file: file.clone(),
+            error: String::from("this window keeps no frames"),
+            ..Default::default()
+        },
+    ));
+    let refused = answer.recv_timeout(WAIT).expect("answered");
+    assert!(
+        refused
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("keeps no frames")),
+        "{refused:?}"
+    );
+
+    // A relative file is refused; a session no window shows is an error.
+    let relative = ask("primary", "p.png")
+        .recv_timeout(WAIT)
+        .expect("answered");
+    assert!(
+        relative
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("not a full path")),
+        "{relative:?}"
+    );
+    world.run(&["new-session", "-d", "-s", "lonely"]);
+    let lonely = ask("lonely", &file).recv_timeout(WAIT).expect("answered");
+    assert!(
+        lonely
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("no window shows")),
+        "{lonely:?}"
+    );
+
+    // The window goes before it answers: the ask is told so. Neither ask above reached
+    // the window: the third Picture is this one's.
+    let gone = ask("primary", &file);
+    window.until_window("asked a third time", |w| pictures(w).len() == 3);
+    assert_eq!(pictures(&window)[2].file, file);
+    window.send(from_window::Message::Detach(Detach {}));
+    drop(window);
+    let gone = gone.recv_timeout(WAIT).expect("answered");
+    assert!(
+        gone.as_ref()
+            .is_err_and(|e| e.to_string().contains("went before it wrote")),
+        "{gone:?}"
+    );
 }
