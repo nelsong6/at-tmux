@@ -60,6 +60,7 @@ void		 server_window_shown_sent(void);
 /* tty-cells.c: a window's drawing as cells, by its client's number */
 struct at_proto_msg;
 void		 tty_cells_create(unsigned int);
+void		 tty_cells_part_register(void);
 uint64_t	 tty_cells_update(unsigned int);
 uint64_t	 tty_cells_shown(unsigned int, uint64_t *);
 void		 tty_cells_set_shown(unsigned int, uint64_t, uint64_t);

@@ -1086,7 +1086,7 @@ tty_cells_palette(struct tty_cells *tc, u_int idx)
  * and the effects it draws. Its size, cell pixels, theme and colours go as
  * any client's.
  */
-void
+static void
 tty_cells_upgrade_save(struct handover_writer *w, u_int client)
 {
 	struct tty_cells	*tc = tty_cells_find(client);
@@ -1114,7 +1114,7 @@ tty_cells_upgrade_save(struct handover_writer *w, u_int client)
 }
 
 /* 0, or -1 if what was carried can't be read. */
-int
+static int
 tty_cells_upgrade_restore(struct handover_reader *r, u_int client)
 {
 	struct tty_cells	*tc = tty_cells_find(client);
@@ -1440,3 +1440,106 @@ const struct draw_backend tty_cells_backend = {
 	.palette = tty_cells_backend_palette,
 	.exit = tty_cells_backend_exit
 };
+
+#ifdef HAVE_SERVER_UPGRADE
+/*
+ * The window's part of the move (docs/split/interfaces.md 4.2): each window
+ * client by number with its drawing state. Restored after sessions, which has
+ * made each window client's tty; the cells are made here, before anything
+ * draws (drawing starts once the old build has gone).
+ */
+static int
+tty_cells_part_save(struct handover_writer *w,
+    __unused const struct handover_child *child, __unused char **cause)
+{
+	unsigned int	*ids, n, i, windows = 0;
+
+	n = client_list(&ids);
+	for (i = 0; i < n; i++)
+		windows += (tty_cells_find(ids[i]) != NULL);
+	handover_put_u32(w, windows);
+	for (i = 0; i < n; i++) {
+		if (tty_cells_find(ids[i]) == NULL)
+			continue;
+		handover_put_u32(w, ids[i]);
+		tty_cells_upgrade_save(w, ids[i]);
+	}
+	free(ids);
+	return (0);
+}
+
+/* The bridge: each window's bytes after its record, kept by sessions. */
+static int
+tty_cells_part_restore_old(char **cause)
+{
+	struct handover_reader	*o;
+	unsigned int		*ids, n, i;
+	const void		*data;
+	size_t			 size;
+	int			 failed = 0;
+
+	n = client_list(&ids);
+	for (i = 0; i < n && !failed; i++) {
+		if (!client_is_window(ids[i]))
+			continue;
+		tty_cells_create(ids[i]);
+		if ((data = handover_old_client(ids[i], &size)) == NULL)
+			continue;
+		o = handover_reader_new(data, size);
+		failed = (tty_cells_upgrade_restore(o, ids[i]) != 0);
+		handover_done(o);
+	}
+	free(ids);
+	if (failed) {
+		*cause = xstrdup("can't take over the clients");
+		return (-1);
+	}
+	return (0);
+}
+
+static int
+tty_cells_part_restore(struct handover_reader *r, uint32_t version,
+    char **cause)
+{
+	unsigned int	n, i, c;
+
+	if (HANDOVER_IS_OLD(version))
+		return (tty_cells_part_restore_old(cause));
+	n = handover_get_u32(r);
+	if (handover_failed(r) || n > handover_left(r))
+		goto fail;
+	for (i = 0; i < n; i++) {
+		c = handover_get_u32(r);
+		if (handover_failed(r) || !client_is_window(c) ||
+		    tty_cells_find(c) != NULL)
+			goto fail;
+		tty_cells_create(c);
+		if (tty_cells_upgrade_restore(r, c) != 0 || handover_failed(r))
+			goto fail;
+	}
+	return (0);
+
+fail:
+	*cause = xstrdup("can't take over the windows");
+	return (-1);
+}
+
+static const struct handover_part tty_cells_part = {
+	.name = "window",
+	.version = 1,
+	.oldest = 1,
+	.may_start_empty = 0,
+
+	.save = tty_cells_part_save,
+	.restore = tty_cells_part_restore,
+};
+#endif
+
+/* The window's part of the move, from window_register. */
+void
+tty_cells_part_register(void)
+{
+#ifdef HAVE_SERVER_UPGRADE
+	handover_part_register(&tty_cells_part);
+#endif
+}

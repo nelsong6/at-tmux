@@ -14,7 +14,6 @@
 
 #include "tmux.h"
 #include "ordos/roles.h"
-#include "ordos/window.h"
 
 #ifdef HAVE_SERVER_UPGRADE
 
@@ -1454,10 +1453,6 @@ upgrade_save_client(struct evbuffer *evb, struct client *c,
 	 */
 	upw_u32(o, (uint32_t)(c->tty.fg + 1));
 	upw_u32(o, (uint32_t)(c->tty.bg + 1));
-	if (c->flags & CLIENT_CELLS) {
-		upw_u32(o, 0);	/* no side panel (upgrade_skip_panel) */
-		tty_cells_upgrade_save((struct handover_writer *)o, c->id);
-	}
 	upw_obj(evb, o);
 	evbuffer_free(o);
 	return (0);
@@ -1590,10 +1585,10 @@ upgrade_restore_client(struct upgrade_reader *r)
 		control_upgrade_restore(&o, c);
 	} else if (flags & CLIENT_CELLS) {
 		/*
-		 * A window: cells at the size it had, showing what the old
-		 * build drew (tty_cells_start).
+		 * A window: its tty at the size it had, showing what the old
+		 * build drew; its cells are the window's part's.
 		 */
-		server_window_tty(c->id);
+		client_window_tty(c->id);
 		tty_set_size(&c->tty, sx, sy, xpixel, ypixel);
 		c->tty.flags |= TTY_INHERITED;
 	} else if (c->fd != -1) {
@@ -1617,10 +1612,13 @@ upgrade_restore_client(struct upgrade_reader *r)
 		o.left = 0;
 	}
 	upgrade_skip_panel(&o, upgrade_version);
-	if ((flags & CLIENT_CELLS) && o.left != 0 &&
-	    tty_cells_upgrade_restore((struct handover_reader *)&o,
-	    c->id) != 0)
-		o.error = 1;
+	/* Then a window's drawing state: the window's part takes it. */
+	if (upgrade_bridge && (flags & CLIENT_CELLS) && !o.error &&
+	    o.left != 0) {
+		handover_old_client_keep(c->id, o.p, o.left);
+		o.p += o.left;
+		o.left = 0;
+	}
 	if (o.error) {
 		r->error = 1;
 		return;

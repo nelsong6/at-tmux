@@ -102,7 +102,7 @@ server_window_size(u_int client, const At__Resize *rs)
  * and colours come next, from its Attach or, carried by upgrade-server, from
  * the build before.
  */
-void
+static void
 server_window_tty(u_int client)
 {
 	client_window_tty(client);
@@ -574,6 +574,7 @@ server_window_option(struct event_facts *ef, __unused void *data)
 void
 window_register(void)
 {
+	tty_cells_part_register();
 	connection_handle(CONNECTION_LANGUAGE_WINDOW, CONNECTION_LANGUAGE_WINDOW,
 	    server_window_message);
 	event_listen(EVENT_CLIENT_LOST, server_window_client_lost, NULL);
