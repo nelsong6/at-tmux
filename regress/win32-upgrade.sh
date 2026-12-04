@@ -123,10 +123,19 @@ PANES0=$(cat "$OUT")
 
 # A coloured text row with an erased tail, and an entirely erased coloured
 # row. Those backgrounds live beyond cellused and must survive the handover.
+# The window's shell started with the test, and a loaded runner can take
+# longer than wait_for's 10 s to start it and draw (TMUX-283: 32 s once). So
+# the shell itself says when it has run the prompt: it signals a channel the
+# test waits on, which only the runner's own limit bounds; then the screen is
+# read once it has settled on that prompt.
 # shellcheck disable=SC2016 # expanded by the shell in the pane
 $TMUX send-keys -tup:second \
-    'prompt $E[H$E[2J$E[48;2;41;41;41m$E[2KCOLORED$E[3;1H$E[48;2;18;35;52m$E[2K$E[4;1H$E[0m$G' Enter
+    'prompt $E[H$E[2J$E[48;2;41;41;41m$E[2KCOLORED$E[3;1H$E[48;2;18;35;52m$E[2K$E[4;1H$E[0m$G' Enter \
+    'set TMUX=' Enter \
+    "\"$EXE\" -L$TEST_SOCKET wait-for -S coloured" Enter
+$TMUX wait-for coloured || fail "the window's shell never ran its prompt"
 wait_for up:second '^COLORED' || fail "coloured screen never drew"
+wait_ready up:second || fail "coloured prompt never settled"
 $TMUX capture-pane -tup:second -peN >"$BG_BEFORE"
 
 # --- Test 1: upgrade keeps processes, screens, state and the client ---
