@@ -178,7 +178,34 @@ struct command_value;
 struct command_value *command_args_first_value(struct command *,
 		     unsigned char);
 struct command_value *command_args_next_value(struct command_value *);
+/* A value's text, or NULL when it is commands ({ ... }), not text. */
 const char	*command_value_string(struct command_value *);
+
+/*
+ * A command built from its words, as the language's glue builds one: its
+ * name's words (pane, split), its flags and arguments, each text or commands.
+ * _add_commands takes the caller's reference to the list.
+ */
+struct command_values;
+struct command_values *command_values_new(void);
+void		 command_values_add(struct command_values *, const char *);
+void		 command_values_add_commands(struct command_values *,
+		     struct command_list *);
+void		 command_values_free(struct command_values *);
+/*
+ * The command the words make, found by its first words as a person's typed
+ * command is, or NULL with *cause set (freed by the caller). The values stay
+ * the caller's.
+ */
+struct command	*command_parse_values(struct command_values *, char **);
+/* A hook's event fills this argument with one of its fields. */
+void		 command_add_event_arg(struct command *, unsigned int,
+		     const char *);
+/* The name a command is spoken by: "pane split", "bar toggle session". */
+const char	*command_spoken(struct command *);
+struct command_list *command_list_new(void);
+/* Add a command to a list, which takes it. */
+void		 command_list_append(struct command_list *, struct command *);
 
 /* The client a queue item runs for, or ORDOS_NONE. */
 unsigned int	 command_item_client(struct command_item *);

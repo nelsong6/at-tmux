@@ -492,7 +492,95 @@ command_args_next_value(struct command_value *value)
 const char *
 command_value_string(struct command_value *value)
 {
-	return (((struct args_value *)value)->string);
+	struct args_value	*av = (struct args_value *)value;
+
+	if (av->type != ARGS_STRING)
+		return (NULL);
+	return (av->string);
+}
+
+/* A command's words as they are built (the language's glue). */
+struct command_values {
+	struct args_value	*values;
+	u_int			 count;
+};
+
+struct command_values *
+command_values_new(void)
+{
+	return (xcalloc(1, sizeof (struct command_values)));
+}
+
+static struct args_value *
+command_values_next(struct command_values *cv)
+{
+	struct args_value	*av;
+
+	cv->values = xreallocarray(cv->values, cv->count + 1,
+	    sizeof *cv->values);
+	av = &cv->values[cv->count++];
+	memset(av, 0, sizeof *av);
+	return (av);
+}
+
+void
+command_values_add(struct command_values *cv, const char *s)
+{
+	struct args_value	*av = command_values_next(cv);
+
+	av->type = ARGS_STRING;
+	av->string = xstrdup(s);
+}
+
+void
+command_values_add_commands(struct command_values *cv,
+    struct command_list *list)
+{
+	struct args_value	*av = command_values_next(cv);
+
+	av->type = ARGS_COMMANDS;
+	av->cmdlist = (struct cmd_list *)list;
+}
+
+void
+command_values_free(struct command_values *cv)
+{
+	if (cv == NULL)
+		return;
+	args_free_values(cv->values, cv->count);
+	free(cv->values);
+	free(cv);
+}
+
+struct command *
+command_parse_values(struct command_values *cv, char **cause)
+{
+	return ((struct command *)cmd_parse(cv->values, cv->count, NULL, 0, 0,
+	    cause));
+}
+
+void
+command_add_event_arg(struct command *cmd, u_int position, const char *field)
+{
+	cmd_add_event_arg((struct cmd *)cmd, position, field);
+}
+
+const char *
+command_spoken(struct command *cmd)
+{
+	return (cmd_entry_spoken(cmd_get_entry((struct cmd *)cmd)));
+}
+
+struct command_list *
+command_list_new(void)
+{
+	return ((struct command_list *)cmd_list_new());
+}
+
+void
+command_list_append(struct command_list *list, struct command *cmd)
+{
+	cmd_list_append((struct cmd_list *)list, (struct cmd *)cmd);
 }
 
 u_int

@@ -279,7 +279,7 @@ static const char *const at_commands[] = {
 	 */
 	"option set -g @fzt-automate fzt-automate",
 	"shell if -F '" AT_SERVER "' { role start -S fzt-automate }",
-	"option set -g @at-menu 'palette open -S -R -b none -w 90% -h 80% \"#{@fzt-automate}\" --popup --window \"#{tab_id}\" --client \"#{client_name}\"'",
+	"option set -g @at-menu 'palette open -S -R -b none -w 90% -h 80% \"#{@fzt-automate}\" --popup --tab \"#{tab_id}\" --client \"#{client_name}\"'",
 	"key bind -n C-b shell run -C '#{E:@at-menu} --open tmux'",
 	"key bind -n M-Tab shell run -C '#{E:@at-menu} --open windows'",
 	"key bind -n M-BTab shell run -C '#{E:@at-menu} --open windows'",
