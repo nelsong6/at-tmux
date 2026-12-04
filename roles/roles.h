@@ -28,6 +28,7 @@
 #include "ordos/answer.h"
 #include "ordos/command.h"
 #include "ordos/events.h"
+#include "ordos/handover.h"
 #include "ordos/jobs.h"
 #include "ordos/objects.h"
 #include "ordos/options.h"

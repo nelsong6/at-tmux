@@ -75,10 +75,10 @@ static const char *const move_order[MOVE_NPHASES][MOVE_MAXPARTS] = {
 	[MOVE_PREPARE] = { "sessions" },
 	[MOVE_QUIESCE] = { "sessions" },
 	[MOVE_SAVE] = { "platform", "sessions", "requests", "window", "roles",
-	    "move", "flight" },
+	    "move" },
 	[MOVE_FAILED] = { "requests", "roles", "move" },
 	[MOVE_RESTORE] = { "platform", "sessions", "requests", "window",
-	    "roles", "move", "flight" },
+	    "roles", "move" },
 	[MOVE_ADOPT] = { "platform", "roles", "sessions" },
 	[MOVE_START] = { "sessions" },
 	[MOVE_MOVED] = { "roles", "sessions", "requests", "move" },
@@ -138,6 +138,19 @@ move_check_order(char **cause)
 	u_int				 i;
 	int				 phase;
 
+	/*
+	 * And every part the table names is registered: one compiled out or
+	 * never registered would leave its state behind (roles' part, before
+	 * its header saw HAVE_SERVER_UPGRADE).
+	 */
+	for (i = 0; i < MOVE_MAXPARTS && move_order[MOVE_SAVE][i] != NULL;
+	    i++) {
+		if (handover_part_find(move_order[MOVE_SAVE][i]) == NULL) {
+			xasprintf(cause, "the move's order names %s, which no "
+			    "piece registered", move_order[MOVE_SAVE][i]);
+			return (-1);
+		}
+	}
 	for (i = 0; (part = handover_part_at(i)) != NULL; i++) {
 		if (!move_listed(MOVE_SAVE, part->name)) {
 			xasprintf(cause, "hand-over part %s has no place in the "
