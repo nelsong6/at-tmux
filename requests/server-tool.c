@@ -1857,6 +1857,29 @@ server_tool_wait_move(__unused struct command_item *item, void *data)
 	return (COMMAND_NORMAL);
 }
 
+/*
+ * Who asked what, one line per request at -v: `client <name>: <request> from
+ * pid <pid>`, the request by the language's name for it (a Batch's as batch)
+ * and the pid the connection's process, else the one its caller facts give.
+ * A proof reads from it which processes reached this world (TMT-5).
+ */
+static void
+server_tool_log_request(u_int c, const At__ToSessions *ts)
+{
+	const ProtobufCFieldDescriptor	*f;
+	long				 pid;
+
+	if (log_get_level() == 0)
+		return;
+	f = protobuf_c_message_descriptor_get_field(&at__request__descriptor,
+	    (unsigned)ts->request->request_case);
+	pid = client_pid(c);
+	if (pid <= 0 && ts->caller != NULL)
+		pid = (long)ts->caller->pid;
+	log_debug("client %s: %s from pid %ld", client_name(c),
+	    f != NULL ? f->name : "unknown", pid);
+}
+
 /* ------------------------------------------------ waits on a role */
 
 /* A held WaitRole's instance is ready or has ended: its RoleState, or why not. */
@@ -2275,6 +2298,7 @@ server_tool_dispatch(u_int c, const struct connection_message *imsg)
 		at__to_sessions__free_unpacked(ts, NULL);
 		goto bad;
 	}
+	server_tool_log_request(c, ts);
 
 	/* Events come from now on, each with this request's id. */
 	if (r->request_case == AT__REQUEST__REQUEST_SUBSCRIBE) {

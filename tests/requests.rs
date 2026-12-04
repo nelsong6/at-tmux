@@ -21,6 +21,35 @@ use common::{caller, connect, first_pane, get, kind, known, pane, pane_of, sessi
 /// How long the helper in a pane may take to answer.
 const WAIT: Duration = Duration::from_secs(30);
 
+/// At -v the sessions role logs each request a tool sends, before it runs it, as `client
+/// <name>: <request> from pid <pid>`, so a proof can read which processes asked a world what
+/// (p11: no request in the host's log came from a process inside a replicant).
+#[test]
+fn each_request_is_logged_with_who_asked_at_v() {
+    let world = World::start_verbose("asklog");
+    let tool = connect(&world);
+    tool.query(Query {
+        target: Some(session("primary")),
+        fields: vec![known(Field::SessionName)],
+    })
+    .expect("query");
+    // Logged before it ran, so in the log by the time it is answered.
+    let mut logs = String::new();
+    for entry in std::fs::read_dir(&world.dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        if name.contains("server") && name.ends_with(".log") {
+            logs.push_str(&std::fs::read_to_string(&path).unwrap_or_default());
+        }
+    }
+    let asked = format!(": query from pid {}", std::process::id());
+    assert!(
+        logs.lines()
+            .any(|l| l.contains("client tool-") && l.contains(&asked)),
+        "no line naming this process's query in the server's -v log:\n{logs}"
+    );
+}
+
 #[test]
 fn query_is_typed() {
     let world = World::start("query");

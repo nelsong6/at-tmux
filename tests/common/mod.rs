@@ -19,6 +19,15 @@ pub struct World {
 
 impl World {
     pub fn start(test: &str) -> World {
+        World::start_with(test, &[])
+    }
+
+    /// A world whose server logs at -v, into `<its folder>/*server*.log`.
+    pub fn start_verbose(test: &str) -> World {
+        World::start_with(test, &["-v"])
+    }
+
+    fn start_with(test: &str, flags: &[&str]) -> World {
         let name = format!("att55-{test}-{}", std::process::id());
         let dir = std::env::temp_dir().join(&name);
         std::fs::create_dir_all(&dir).unwrap();
@@ -31,7 +40,8 @@ impl World {
         std::fs::write(dir.join("tmux.conf"), conf).unwrap();
         let world = World { name, dir };
         let conf = world.dir.join("tmux.conf");
-        let out = world.tmux(&[
+        let mut args = flags.to_vec();
+        args.extend([
             "-f",
             conf.to_str().unwrap(),
             "new-session",
@@ -43,6 +53,7 @@ impl World {
             "-y",
             "24",
         ]);
+        let out = world.tmux(&args);
         assert!(
             out.status.success(),
             "new-session: {}",
