@@ -1184,6 +1184,47 @@ at-terminal's topics, which gains `anvil-cargo` and `anvil-sets`; the entry ride
 
 1. **platform** (names nothing of ours). 2. **flight**, **roles**, **requests**, in any order (platform, sessions; roles and requests the language). 3. **the window link** (roles). 4. **move** (every piece). 5. **the entry** into ordos/ordos (every piece). Each step: the repo from filter-repo, its stand-alone commit, its first release tag (`release-module`), then the next names it by that tag; and in at-tmux one removal commit, after which what remains names the new repo by its tag. What remains after the last is ordos/sessions, whose stand-alone commit puts its crate at the root; the transfer and rename are the organization plan's step 6. at-tmux's master and its live release don't change until then: the extraction reads the `ord-23-split` branch.
 
+### What ordos becomes when the pieces are repos (read at ordos `att-55-ordos-names` dff1855)
+
+Today ordos takes the sessions code as one component, the package `at-tmux` (Cargo.toml line 42, a LOCAL
+ONLY path to at-tmux's att-55-ordos-names worktree), and calls `at_tmux::set_world_file`,
+`at_tmux::set_programs` and `at_tmux::run` (src/main.rs 181, 186, 225, 302). Every place that names it, and
+what each names after the split:
+
+| Where in ordos | Today | After the split |
+| --- | --- | --- |
+| Cargo.toml `[dependencies]` | `at-tmux = { path = … }` | `ordos-platform`, `ordos-sessions`, `ordos-flight`, `ordos-roles`, `ordos-requests`, `ordos-move` (each `{ git = "https://forgejo.romaine.life/ordos/<piece>", tag = … }`), and `ordos-window` from ordos/window (at-terminal's repo, which `rioterm` already comes from: the same git URL, a second package). Each must be a direct dependency: a piece's `DEP_ORDOS_<PIECE>_*` metadata reaches only its direct dependents' build scripts |
+| Cargo.toml `[build-dependencies]` | `winres`, `cc` (Windows) | add `ordos-build` (from ordos/platform), which compiles the entry's C |
+| Cargo.toml dev-dependencies and tests | none of at-tmux's | `prost` (tests/window.rs); `[[test]] window` and `[[test]] regress` with `harness = false` |
+| The entry's code (at-tmux's root crate, src/lib.rs) | in at-tmux | ordos's own module (`src/sessions.rs`): the `extern "C"` declarations (`tmux_main`, each piece's `<piece>_register`, `defaults_register`, `command_noun_share`, `at_tmux_set_world_file`, `at_tmux_set_programs`), `register()` (the noun `ordos` shared, every piece registered, once), `run`, `set_world_file`, `set_programs`, and `use ordos_<piece> as _` for each piece so each library stays in the link. main.rs's four `at_tmux::` calls become `sessions::` |
+| build.rs: the entry's C | at-tmux's build.rs compiles `defaults/` | ordos's build.rs compiles `defaults/` (at-defaults.c, register.c, defaults.h, moved into ordos) with `ordos_build::build`, `include_piece(platform)`, `include_piece(sessions)`, and its `sources.cmake` list; on Windows it also builds the regress helpers (alt-tab-test.exe, the test powershell.exe) |
+| build.rs: tmux's command names | `DEP_TMUX_COMMANDS` from at-tmux's `links = "tmux"` (`one_meaning_per_name`, line 194) | the union of `DEP_ORDOS_{SESSIONS,FLIGHT,ROLES,REQUESTS,WINDOW,MOVE}_COMMANDS`, refusing a name two pieces define (at-tmux build.rs `commands()`, moved into build/checks.rs); then the same `checks::tmux_commands` and collision check. build/checks.rs's tests that read an `at-tmux` lock entry (lines 203, 227-246) name `ordos-sessions` |
+| build.rs: the roles' records (roles.json, `ordos move`'s comparison) | `id_of("at-tmux")`; the roles `sessions` and `command` are component `at-tmux`, version its tag, `own` the closure of at-tmux's package | component `ordos/sessions`, version the ordos-sessions tag, and `own` the union of the seven pieces' closures (record.rs `closure` from several roots), so a change in any piece moves both roles and a change elsewhere in ordos moves neither, as today. The entry's own files (src/sessions.rs, defaults/) are ordos's, which today's record counts as world core for every role, as src/go.rs |
+| build.rs: the crash helper (`crash_helper`, ordos.md N4) | `cargo build --release -p ordos-wer` in at-tmux's folder (its `.cargo/config.toml`'s static C runtime applies) | the same in ordos-platform's folder (`dirs` of the `ordos-platform` package: cargo's checkout of ordos/platform, whose workspace holds `wer/` and its own `.cargo/config.toml`) |
+| build.rs: `component_versions` (`ordos version`) | `ORDOS_VERSION_AT_TMUX`, `ORDOS_VERSION_RIOTERM` from Cargo.lock | `ORDOS_VERSION_ORDOS_<PIECE>` for the seven and rioterm; main.rs's line "anything else is tmux's command line (at-tmux …)" names ordos-sessions' version (or lists the seven) |
+| The readiness check (roles.json; `o-full.ps1`: no pane, popup or started role without `readiness`) | `sessions` and `command` are `started` | unchanged: both stay `started` |
+| The release build (`[package.metadata.pipeline-templates]` go, pdb, make; build/manifest.rs's assets) | ordos.exe, its PDB, ordos-wer.dll, conpty.dll, OpenConsole.exe | unchanged in what it ships; the PDB covers every piece's C, linked into ordos.exe as today |
+| tests/ | build_checks, manifest, record | add events.rs, requests.rs, window.rs, regress.rs, tests/common and regress/ from at-tmux; `CARGO_BIN_EXE_tmux` becomes `CARGO_BIN_EXE_ordos` (`ordos -L <world> …` reaches tmux's command line, main.rs line 225); conpty.dll and OpenConsole.exe beside the test binary's ordos.exe as the tests need them today |
+| `.cargo/config.toml` | the static C runtime, "as at-tmux's" | unchanged; its comment names the pieces |
+| docs/join/anvil/cutover-topics.md | at-tmux's topics and "at-tmux's version" (open) | at-tmux becomes ordos/sessions with the piece topics above (`anvil-cargo`, `anvil-sets`, `ci-release`, `ci-rust`, `release-module`, `rust-test-linux`, `rust-test-windows`); the version question is then sessions' |
+
+**The staged builds on upstairspc** (HANDOFF-ordos.md, `D:\agents\join-ordos`):
+
+- Clones: today one at-tmux clone at `D:\agents\join-ordos\at-tmux\.claude\worktrees\<branch>`. After the
+  split: that clone stays (it is ordos/sessions), plus one each for platform, flight, roles, requests and
+  move; the window link is in the at-terminal clone already there. `closure.py` finds them by following the
+  path dependencies, so it needs no change; `mkbundles.sh`, `sync.sh`, `b15\ff.sh` and `b15\heads.sh` take the
+  repo list it gives, which gains the five.
+- Private crates: once the pieces are git dependencies, upstairspc's offline build needs the five new repos
+  in `C:\Users\upstairspc\.cargo\git\db` (the tar of nelsonpc's db gains them).
+- `o-build.cmd` and `o-full.ps1`: nothing names at-tmux in what they run; their output changes where ordos's
+  does: `ordos version` names the pieces, and "the roles whose record differs from <base>" shows `sessions`
+  and `command` for a change in any piece.
+- The first build of ordos from separate pieces is the table above, in this order: ordos-build and the seven
+  dependencies in Cargo.toml; the entry's module and defaults/ moved in with its build.rs step; the command
+  union in build/checks.rs; the records' multi-root closure; the crash helper's folder; the version names;
+  the tests and regress/ with the binary's new name.
+
 ## What has run where
 
 | Head | Step | Windows here (-j 4) | upstairspc |
