@@ -75,7 +75,11 @@ struct at_program {
 	int		  whole;
 	int		  keep;
 	long long	  order;
-	/* When a background program counts as up (ordos.toml's readiness). */
+	/*
+	 * When a copy counts as up (ordos.toml's readiness): a background
+	 * program's start says so, a system window's pane is marked with it
+	 * (@ordos-readiness), so the move judges each copy by its own start.
+	 */
 	enum started_readiness readiness;
 
 	/* A window of programs.conf's: its words as home-sync wrote them. */
@@ -717,6 +721,20 @@ at_tmux_word(char **line, const char *s)
  * each # is doubled and {socket} is #{socket_path}; run at once, the socket is
  * filled in here.
  */
+/* A readiness as ordos.toml spells it. */
+static const char *
+at_readiness_name(enum started_readiness readiness)
+{
+	switch (readiness) {
+	case STARTED_READY_TOLD:
+		return ("told");
+	case STARTED_READY_CONNECTED:
+		return ("connected");
+	default:
+		return ("started");
+	}
+}
+
 static char *
 at_program_start_for(struct at_program *p, int format)
 {
@@ -1006,6 +1024,12 @@ at_programs_set_alias(struct at_programs *windows)
 		} else {
 			at_cat(&values[0], " ; " AT_ALIAS_NEXT "%s"
 			    AT_ALIAS_NEXT_OPTIONS "%s", p->name, words);
+		}
+		/* A table program's pane carries its start's readiness. */
+		if (p->words == NULL) {
+			at_cat(&values[0], " ; set -p -t system:%s "
+			    "@ordos-readiness %s", p->name,
+			    at_readiness_name(p->readiness));
 		}
 		free(words);
 		if (i != 0) {

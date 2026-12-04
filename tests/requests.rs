@@ -1124,6 +1124,12 @@ fn move_role_helper() {
         std::thread::sleep(Duration::from_secs(1));
         std::process::exit(if role == "crasher" { 3 } else { 4 });
     }
+    // A copy that never connects: up only for a start that declared itself up once started.
+    if role == "quiet" {
+        println!("{role} up from {build}");
+        std::thread::sleep(Duration::from_secs(300));
+        return;
+    }
     let name = std::env::var("ATT55_MV_WORLD").expect("the world's name");
     // Connected as the world counts it: its first request carries who it is.
     let tool = Tool::connect(&name).expect("connect");
@@ -1306,6 +1312,60 @@ fn move_waits_for_each_new_copy() {
     for (role, pid) in old.iter().chain(bg.iter()) {
         assert!(gone(*pid), "{role}'s old copy ended");
     }
+}
+
+/// A role may have several starts that declare different readiness (feed's listener is up
+/// once it connects, its views once started), so the move judges each copy by its own start:
+/// a system window's pane carries its start's (@ordos-readiness, which at-programs.c sets),
+/// and that wins over the readiness the move is told for the role. Here the role is told
+/// `connected` and its pane's copy never connects, yet it is moved once started.
+#[test]
+#[cfg(windows)]
+fn move_judges_each_copy_by_its_own_start() {
+    let world = World::start("perstart");
+    let tool = connect(&world);
+    world.tmux(&["set-environment", "-g", "ATT55_MV_WORLD", &world.name]);
+    let a = fake_role_build(&world, "a");
+    let b = fake_role_build(&world, "b");
+    let made = tool
+        .new_window(NewWindow {
+            target: Some(session("primary")),
+            detached: true,
+            program: Some(role_program(&a, "quiet")),
+            ..Default::default()
+        })
+        .expect("a window running the role");
+    let id = made.pane.expect("its pane").id;
+    until_shown(&world, id, "quiet up from a");
+    let pane_target = format!("%{id}");
+    let out = world.tmux(&[
+        "set",
+        "-p",
+        "-t",
+        &pane_target,
+        "@ordos-readiness",
+        "started",
+    ]);
+    assert!(out.status.success(), "mark the pane's start");
+    let answer = tool
+        .r#move(at_language::Move {
+            folder: b.display().to_string(),
+            changed: vec!["quiet".into()],
+            connected: vec!["quiet".into()],
+            ..Default::default()
+        })
+        .expect("the move's answer");
+    let quiet = answer
+        .roles
+        .iter()
+        .find(|r| r.role == "quiet")
+        .unwrap_or_else(|| panic!("quiet in the move's answer: {answer:?}"));
+    assert_eq!(
+        quiet.outcome(),
+        at_language::MoveOutcome::MoveMoved,
+        "judged by its own start, not the role's: {quiet:?}"
+    );
+    until_shown(&world, id, "quiet up from b");
 }
 
 /// A role holding something a person started is left on its build by the move and answered
