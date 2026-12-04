@@ -1147,6 +1147,93 @@ fn successor_of_a_pane_program_keeps_the_pane() {
     assert!(gone(child), "and what the first program started");
 }
 
+/// A role's successor and a pane program's successor, each started before an upgrade-server,
+/// are alive after the old build has exited, in the job the new build holds: ending each
+/// still ends what its first program started. Each job is named for its first program, so
+/// the new build took the successor's job by that name only for a process with that start,
+/// refused the successor, and the old build's exit closed the job's last handle (TMUX-282:
+/// at-claude's host, started as a successor 5 s before the rehearsal's hand-over, died with
+/// its claude). The job is now opened, never made, and taken only if it holds the process.
+#[test]
+#[cfg(windows)]
+fn a_successor_outlives_the_sessions_roles_upgrade() {
+    let exe = env!("CARGO_BIN_EXE_tmux");
+    let dir = std::path::Path::new(exe).parent().unwrap();
+    assert!(
+        dir.join("conpty.dll").exists() && dir.join("OpenConsole.exe").exists(),
+        "upgrade-server needs conpty.dll and OpenConsole.exe beside {exe}"
+    );
+    let world = World::start("sucup");
+    let tool = connect(&world);
+    let role_out = world.dir.join("sucrole");
+    let pane_out = world.dir.join("sucpane");
+    let first = tool
+        .start_program(StartProgram {
+            program: Some(succession_program(&world.name, &role_out)),
+            ..Default::default()
+        })
+        .expect("start the role");
+    let made = tool
+        .new_window(NewWindow {
+            target: Some(session("primary")),
+            detached: true,
+            program: Some(succession_program(&world.name, &pane_out)),
+            ..Default::default()
+        })
+        .expect("a window running the helper");
+    let pane_id = made.pane.expect("the window's pane").id;
+    // Each successor's pid and the child its first program left in the job.
+    let mut copies = Vec::new();
+    for out in [&role_out, &pane_out] {
+        let line = wait_file(out, "first");
+        let next: u32 = wait_file(out, "next")
+            .trim()
+            .split_once(' ')
+            .unwrap()
+            .0
+            .parse()
+            .unwrap();
+        let child: u32 = line.trim().split(' ').nth(2).unwrap().parse().unwrap();
+        copies.push((next, child));
+    }
+    assert!(gone(first.pid), "the role's first program exited");
+
+    let pid = |w: &World| -> u32 {
+        String::from_utf8_lossy(&w.tmux(&["display-message", "-p", "#{pid}"]).stdout)
+            .trim()
+            .parse()
+            .unwrap()
+    };
+    let before = pid(&world);
+    let up = world.tmux(&["upgrade-server", exe]);
+    assert!(
+        up.status.success(),
+        "upgrade-server: {}",
+        String::from_utf8_lossy(&up.stderr)
+    );
+    assert!(gone(before), "the old build exited");
+    for (what, (next, child)) in ["the role's", "the pane's"].iter().zip(&copies) {
+        assert!(running(*next), "{what} successor outlived the old build");
+        assert!(running(*child), "{what} job outlived the old build");
+    }
+    let state = tool
+        .wait_role(at_language::WaitRole { instance: first.id })
+        .expect("wait-role on the new build");
+    assert_eq!(
+        state.instance.map(|i| i.pid),
+        Some(copies[0].0),
+        "the new build's record has the successor as the role's process"
+    );
+    // The new build holds each job: ending its program ends what is in it.
+    let _ = std::process::Command::new("taskkill")
+        .args(["/PID", &copies[0].0.to_string(), "/F"])
+        .output();
+    assert!(gone(copies[0].1), "the role's job ended with its successor");
+    world.tmux(&["kill-pane", "-t", &format!("%{pane_id}")]);
+    assert!(gone(copies[1].0), "kill-pane ended the pane's successor");
+    assert!(gone(copies[1].1), "and its job");
+}
+
 /// Run by `move_waits_for_each_new_copy` as a role of a fake build (this test binary copied
 /// to `<build>\ordos.exe`, the role its first argument): it connects to its world (named in
 /// the world's global environment, which a respawn and a restart keep), which is when it
@@ -1212,6 +1299,19 @@ fn move_role_helper() {
                 });
             }
         }
+        std::thread::sleep(Duration::from_secs(300));
+        return;
+    }
+    // `deaf` moves itself (it listens for Moving) but never acts on it.
+    if role == "deaf" {
+        let tool = Tool::connect(&name).expect("connect");
+        let _sub = tool
+            .subscribe(at_language::Subscribe {
+                events: vec![at_language::EventKind::EventMoving as i32],
+                ..Default::default()
+            })
+            .expect("subscribe");
+        println!("{role} up from {build}");
         std::thread::sleep(Duration::from_secs(300));
         return;
     }
@@ -2594,6 +2694,99 @@ fn move_fails_a_role_whose_mover_ends_without_a_successor() {
             .any(|l| l.contains("move pending") && l.contains("role=selfmover")),
         "the world's log said what the move waited for"
     );
+}
+
+/// Two moves wait on one role's copy, which then ends, when the world already keeps more
+/// than 64 ended starts: the first move told forgets the oldest ended starts, which the copy
+/// now is, while the second has still to be told from its record. The record is kept until
+/// every watch is told (TMUX-282: it was freed and then read). Both moves answer it failed,
+/// its old copy started again, and the world serves on. A freed record read again only shows
+/// when the memory has been reused, so this can't be shown failing on every run; it runs
+/// the path.
+#[test]
+#[cfg(windows)]
+fn a_role_ending_under_two_moves_past_the_kept_starts() {
+    let world = World::start("twomoves");
+    let tool = connect(&world);
+    world.tmux(&["set-environment", "-g", "ATT55_MV_WORLD", &world.name]);
+    let a = fake_role_build(&world, "a");
+    let b = fake_role_build(&world, "b");
+    let deaf = tool
+        .start_program(StartProgram {
+            program: Some(role_program(&a, "deaf")),
+            readiness: at_language::RoleReadiness::Connected as i32,
+            ..Default::default()
+        })
+        .expect("start the role");
+    let up = tool
+        .wait_role(at_language::WaitRole { instance: deaf.id })
+        .expect("wait-role");
+    assert!(up.ready, "up before the moves: {up:?}");
+    // 65 ended starts, all newer than the role's.
+    for _ in 0..65 {
+        let brief = tool
+            .start_program(StartProgram {
+                program: Some(role_program(&a, "nomover")),
+                ..Default::default()
+            })
+            .expect("start one that ends");
+        let state = tool
+            .wait_role(at_language::WaitRole { instance: brief.id })
+            .expect("wait for its end");
+        assert!(state.ended, "{state:?}");
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    for _ in 0..2 {
+        let tx = tx.clone();
+        let name = world.name.clone();
+        let folder = b.display().to_string();
+        std::thread::spawn(move || {
+            let tool = Tool::connect(&name).expect("connect");
+            let _ = tx.send(tool.r#move(at_language::Move {
+                folder,
+                changed: vec!["deaf".into()],
+                message: vec!["deaf".into()],
+                connected: vec!["deaf".into()],
+                ..Default::default()
+            }));
+        });
+    }
+    // Both moves have told the role Moving once the log says each waits on it.
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let log = std::fs::read_to_string(world.dir.join("tmux.log")).unwrap_or_default();
+        let waiting = log
+            .lines()
+            .filter(|l| l.contains("move pending") && l.contains("role=deaf"))
+            .count();
+        if waiting >= 2 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the moves never both waited");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = std::process::Command::new("taskkill")
+        .args(["/PID", &deaf.pid.to_string(), "/F"])
+        .output();
+    for _ in 0..2 {
+        let answer = rx
+            .recv_timeout(WAIT)
+            .expect("each move answered")
+            .expect("the move");
+        let copy = answer
+            .roles
+            .iter()
+            .find(|r| r.role == "deaf")
+            .unwrap_or_else(|| panic!("deaf in {answer:?}"));
+        assert_eq!(
+            copy.outcome(),
+            at_language::MoveOutcome::MoveFailed,
+            "{copy:?}"
+        );
+        assert_eq!(copy.pid, deaf.pid, "about the copy that ended: {copy:?}");
+    }
+    let out = world.tmux(&["display-message", "-p", "#{pid}"]);
+    assert!(out.status.success(), "the world serves on");
 }
 
 /// A restarted role is pending until the world is told it is up, however long that takes: no
