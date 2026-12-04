@@ -1497,26 +1497,6 @@ struct tty {
 
 	struct tty_term	*term;
 
-	/*
-	 * at-protocol (tty-at.c): the version the terminal said in its hello,
-	 * whether it is this build's, and the virtual images sent to it by ID.
-	 */
-	char		 at_version[64];
-	int		 at_speaks;
-	u_int		*at_images;
-	u_int		 at_nimages;
-	/* The spare-space row last sent, once at_spare_sent says one was. */
-	u_int		 at_spare;
-	int		 at_spare_sent;
-	/*
-	 * The ambience effects the terminal said it draws (at-protocol
-	 * effects, ATT-43), and the background last sent, once
-	 * at_background_sent says one was.
-	 */
-	char		**at_effects;
-	u_int		 at_neffects;
-	char		*at_background;
-	int		 at_background_sent;
 
 	u_int		 mouse_last_x;
 	u_int		 mouse_last_y;
@@ -3922,6 +3902,30 @@ void	server_tool_errors_exported(void);
 void	server_tool_errors_import(void);
 
 /* tty-at.c */
+/*
+ * What the window link knows of a client's terminal (at-protocol), kept by
+ * the link by client number (ORD-23), not in struct tty: the version the
+ * terminal said in its hello, whether it is this build's, the virtual images
+ * sent to it by ID, the spare-space row last sent, the ambience effects it
+ * draws and the background last sent.
+ */
+struct tty_at_client {
+	u_int		 client;
+	char		 at_version[64];
+	int		 at_speaks;
+	u_int		*at_images;
+	u_int		 at_nimages;
+	u_int		 at_spare;
+	int		 at_spare_sent;
+	char		**at_effects;
+	u_int		 at_neffects;
+	char		*at_background;
+	int		 at_background_sent;
+	TAILQ_ENTRY(tty_at_client) entry;
+};
+struct tty_at_client *tty_at_of(struct tty *);
+void		 tty_at_forget(u_int);
+extern const struct terminal_dialect tty_at_dialect;
 const char	*tty_at_version(void);
 void		 tty_at_hello(struct tty *);
 void		 tty_at_answered(struct tty *, const char *);
@@ -3981,6 +3985,9 @@ void		 server_crashing(const char *);
 
 /* objects.c */
 struct client	*client_by_id(u_int);
+
+/* registry.c: whether a dialect takes pictures by ID on this client's terminal. */
+int		 draw_dialect_speaks(u_int);
 
 /* tty.c: the terminal model a drawing backend reads (draw.h). */
 const struct draw_terminal *tty_draw_terminal(struct tty *);

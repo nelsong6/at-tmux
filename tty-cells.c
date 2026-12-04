@@ -829,7 +829,7 @@ tty_cells_start(struct tty *tty)
 	struct tty_cells	*tc = tty->cells;
 
 	tty->flags |= TTY_STARTED;
-	tty->at_speaks = 1;
+	tty_at_of(tty)->at_speaks = 1;
 	tc->cursor_sent = 0;
 	tty_invalidate(tty);
 	/*
@@ -1101,16 +1101,16 @@ tty_cells_upgrade_save(struct evbuffer *evb, struct tty *tty)
 
 	for (i = 0; i < 256; i++)
 		upw_u32(o, (uint32_t)(tty_cells_palette(tty, i) + 1));
-	upw_u32(o, tty->at_nimages);
-	for (i = 0; i < tty->at_nimages; i++)
-		upw_u32(o, tty->at_images[i]);
-	upw_u32(o, tty->at_spare_sent);
-	upw_u32(o, tty->at_spare);
-	upw_u32(o, tty->at_background_sent);
-	upw_str(o, tty->at_background);
-	upw_u32(o, tty->at_neffects);
-	for (i = 0; i < tty->at_neffects; i++)
-		upw_str(o, tty->at_effects[i]);
+	upw_u32(o, tty_at_of(tty)->at_nimages);
+	for (i = 0; i < tty_at_of(tty)->at_nimages; i++)
+		upw_u32(o, tty_at_of(tty)->at_images[i]);
+	upw_u32(o, tty_at_of(tty)->at_spare_sent);
+	upw_u32(o, tty_at_of(tty)->at_spare);
+	upw_u32(o, tty_at_of(tty)->at_background_sent);
+	upw_str(o, tty_at_of(tty)->at_background);
+	upw_u32(o, tty_at_of(tty)->at_neffects);
+	for (i = 0; i < tty_at_of(tty)->at_neffects; i++)
+		upw_str(o, tty_at_of(tty)->at_effects[i]);
 	/* The Draw numbering goes on rising on the carried connection. */
 	upw_u64(o, tty->cells->update);
 	upw_u64(o, tty->cells->shown);
@@ -1136,21 +1136,21 @@ tty_cells_upgrade_restore(struct upgrade_reader *r, struct tty *tty)
 		r->error = 1;
 		return;
 	}
-	free(tty->at_images);
-	tty->at_images = (n == 0) ? NULL : xcalloc(n, sizeof *tty->at_images);
+	free(tty_at_of(tty)->at_images);
+	tty_at_of(tty)->at_images = (n == 0) ? NULL : xcalloc(n, sizeof *tty_at_of(tty)->at_images);
 	for (i = 0; i < n; i++) {
-		tty->at_images[i] = upr_u32(&o);
-		image_at_id_taken(tty->at_images[i]);
+		tty_at_of(tty)->at_images[i] = upr_u32(&o);
+		image_at_id_taken(tty_at_of(tty)->at_images[i]);
 	}
-	tty->at_nimages = n;
+	tty_at_of(tty)->at_nimages = n;
 
-	tty->at_spare_sent = upr_u32(&o);
-	tty->at_spare = upr_u32(&o);
-	tty->at_background_sent = upr_u32(&o);
-	free(tty->at_background);
-	tty->at_background = upr_str(&o);
-	if (tty->at_background == NULL)
-		tty->at_background_sent = 0;
+	tty_at_of(tty)->at_spare_sent = upr_u32(&o);
+	tty_at_of(tty)->at_spare = upr_u32(&o);
+	tty_at_of(tty)->at_background_sent = upr_u32(&o);
+	free(tty_at_of(tty)->at_background);
+	tty_at_of(tty)->at_background = upr_str(&o);
+	if (tty_at_of(tty)->at_background == NULL)
+		tty_at_of(tty)->at_background_sent = 0;
 
 	n = upr_u32(&o);
 	if (n > o.left / sizeof (uint32_t)) {

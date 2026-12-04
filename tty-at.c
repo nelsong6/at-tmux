@@ -55,6 +55,68 @@ tty_at_version(void)
 	return (at_proto_version());
 }
 
+static TAILQ_HEAD(, tty_at_client) tty_at_clients =
+    TAILQ_HEAD_INITIALIZER(tty_at_clients);
+
+/* The link's record of a client's terminal, if it has one. */
+static struct tty_at_client *
+tty_at_find(u_int client)
+{
+	struct tty_at_client	*tc;
+
+	TAILQ_FOREACH(tc, &tty_at_clients, entry) {
+		if (tc->client == client)
+			return (tc);
+	}
+	return (NULL);
+}
+
+/* The link's record of tty's client's terminal, made empty the first time. */
+struct tty_at_client *
+tty_at_of(struct tty *tty)
+{
+	struct tty_at_client	*tc;
+
+	if ((tc = tty_at_find(tty->client->id)) != NULL)
+		return (tc);
+	tc = xcalloc(1, sizeof *tc);
+	tc->client = tty->client->id;
+	TAILQ_INSERT_TAIL(&tty_at_clients, tc, entry);
+	return (tc);
+}
+
+/* A client has gone: its record goes with it (window_register hears it). */
+void
+tty_at_forget(u_int client)
+{
+	struct tty_at_client	*tc;
+	u_int			 i;
+
+	if ((tc = tty_at_find(client)) == NULL)
+		return;
+	TAILQ_REMOVE(&tty_at_clients, tc, entry);
+	free(tc->at_images);
+	for (i = 0; i < tc->at_neffects; i++)
+		free(tc->at_effects[i]);
+	free(tc->at_effects);
+	free(tc->at_background);
+	free(tc);
+}
+
+/* Whether tty's terminal takes pictures by ID (the dialect's question). */
+static int
+tty_at_speaks(u_int client)
+{
+	struct tty_at_client	*tc = tty_at_find(client);
+
+	return (tc != NULL && tc->at_speaks);
+}
+
+const struct terminal_dialect tty_at_dialect = {
+	.name = "at-protocol",
+	.speaks = tty_at_speaks
+};
+
 /*
  * Send a message whole or not at all (TMUX-240). While the client can't keep
  * up, tmux discards what it would write (TTY_BLOCK) and later redraws, which
@@ -130,24 +192,24 @@ tty_at_answered(struct tty *tty, const char *version)
 	static int	 upgrading;
 	char		 path[4096], *cause;
 
-	strlcpy(tty->at_version, version, sizeof tty->at_version);
-	tty->at_spare_sent = 0;
+	strlcpy(tty_at_of(tty)->at_version, version, sizeof tty_at_of(tty)->at_version);
+	tty_at_of(tty)->at_spare_sent = 0;
 	/*
 	 * Its background is sent again; the effects it draws are kept; the
 	 * terminal sends them when it likes, and a new list replaces them.
 	 */
-	tty->at_background_sent = 0;
-	free(tty->at_images);
-	tty->at_images = NULL;
-	tty->at_nimages = 0;
+	tty_at_of(tty)->at_background_sent = 0;
+	free(tty_at_of(tty)->at_images);
+	tty_at_of(tty)->at_images = NULL;
+	tty_at_of(tty)->at_nimages = 0;
 	if (strcmp(version, at_proto_version()) == 0) {
 		log_debug("%s: at-protocol %s, the same as this build", c->name,
 		    version);
-		tty->at_speaks = 1;
+		tty_at_of(tty)->at_speaks = 1;
 		server_redraw_client(c);
 		return;
 	}
-	tty->at_speaks = 0;
+	tty_at_of(tty)->at_speaks = 0;
 	log_debug("%s: at-protocol %s, this build %s", c->name, version,
 	    at_proto_version());
 	if (!upgrading && tty_at_installed_is_newer(path, sizeof path)) {
@@ -176,8 +238,8 @@ tty_at_has(struct tty *tty, u_int id)
 {
 	u_int	i;
 
-	for (i = 0; i < tty->at_nimages; i++) {
-		if (tty->at_images[i] == id)
+	for (i = 0; i < tty_at_of(tty)->at_nimages; i++) {
+		if (tty_at_of(tty)->at_images[i] == id)
 			return (1);
 	}
 	return (0);
@@ -203,9 +265,9 @@ tty_at_store(struct tty *tty, struct image *im)
 	msg.u.image_store.len = (size_t)im->pwidth * im->pheight * im->pbpp;
 	if (tty_at_send(tty, &msg) != 0)
 		return (-1);
-	tty->at_images = xreallocarray(tty->at_images, tty->at_nimages + 1,
-	    sizeof *tty->at_images);
-	tty->at_images[tty->at_nimages++] = im->at_id;
+	tty_at_of(tty)->at_images = xreallocarray(tty_at_of(tty)->at_images, tty_at_of(tty)->at_nimages + 1,
+	    sizeof *tty_at_of(tty)->at_images);
+	tty_at_of(tty)->at_images[tty_at_of(tty)->at_nimages++] = im->at_id;
 	log_debug("%s: sent image %u as %u (%ux%u, %ux%u cells)",
 	    tty->client->name, im->id, im->at_id, im->pwidth, im->pheight,
 	    im->pcols, im->prows);
@@ -247,17 +309,17 @@ tty_at_drop(struct image *im)
 
 	TAILQ_FOREACH(c, &clients, entry) {
 		tty = &c->tty;
-		if (~tty->flags & TTY_OPENED || !tty->at_speaks)
+		if (~tty->flags & TTY_OPENED || !tty_at_of(tty)->at_speaks)
 			continue;
-		for (i = 0; i < tty->at_nimages; i++) {
-			if (tty->at_images[i] == im->at_id)
+		for (i = 0; i < tty_at_of(tty)->at_nimages; i++) {
+			if (tty_at_of(tty)->at_images[i] == im->at_id)
 				break;
 		}
-		if (i == tty->at_nimages)
+		if (i == tty_at_of(tty)->at_nimages)
 			continue;
-		memmove(tty->at_images + i, tty->at_images + i + 1,
-		    (tty->at_nimages - i - 1) * sizeof *tty->at_images);
-		tty->at_nimages--;
+		memmove(tty_at_of(tty)->at_images + i, tty_at_of(tty)->at_images + i + 1,
+		    (tty_at_of(tty)->at_nimages - i - 1) * sizeof *tty_at_of(tty)->at_images);
+		tty_at_of(tty)->at_nimages--;
 		memset(&msg, 0, sizeof msg);
 		msg.kind = AT_PROTO_IMAGE_DROP;
 		msg.u.image_drop.id = im->at_id;
@@ -269,12 +331,17 @@ tty_at_drop(struct image *im)
 void
 tty_at_reset(struct tty *tty)
 {
-	free(tty->at_images);
-	tty->at_images = NULL;
-	tty->at_nimages = 0;
-	tty->at_speaks = 0;
-	tty->at_version[0] = '\0';
-	tty->at_spare_sent = 0;
+	struct tty_at_client	*tc;
+
+	/* Not made here: a client that has gone has had its record taken. */
+	if ((tc = tty_at_find(tty->client->id)) == NULL)
+		return;
+	free(tc->at_images);
+	tc->at_images = NULL;
+	tc->at_nimages = 0;
+	tc->at_speaks = 0;
+	tc->at_version[0] = '\0';
+	tc->at_spare_sent = 0;
 	tty_at_effects_free(tty);
 }
 
@@ -294,17 +361,17 @@ tty_at_spare_space(struct tty *tty, u_int row)
 {
 	at_proto_msg	msg;
 
-	if (~tty->flags & TTY_OPENED || !tty->at_speaks)
+	if (~tty->flags & TTY_OPENED || !tty_at_of(tty)->at_speaks)
 		return;
-	if (tty->at_spare_sent && tty->at_spare == row)
+	if (tty_at_of(tty)->at_spare_sent && tty_at_of(tty)->at_spare == row)
 		return;
 	memset(&msg, 0, sizeof msg);
 	msg.kind = AT_PROTO_SPARE_SPACE;
 	msg.u.spare_space.row = (row == UINT_MAX) ? AT_PROTO_SPARE_NONE : row;
 	if (tty_at_send(tty, &msg) != 0)
 		return;
-	tty->at_spare = row;
-	tty->at_spare_sent = 1;
+	tty_at_of(tty)->at_spare = row;
+	tty_at_of(tty)->at_spare_sent = 1;
 	if (row == UINT_MAX)
 		log_debug("%s: spare space none", tty->client->name);
 	else
@@ -368,7 +435,7 @@ tty_at_spare_update(struct client *c)
 {
 	if (c->session == NULL || (c->flags & CLIENT_CONTROL))
 		return;
-	if (~c->tty.flags & TTY_OPENED || !c->tty.at_speaks)
+	if (~c->tty.flags & TTY_OPENED || !tty_at_speaks(c->id))
 		return;
 	tty_at_spare_space(&c->tty, tty_at_spare_row(c));
 }
@@ -453,14 +520,14 @@ tty_at_effects_free(struct tty *tty)
 {
 	u_int	i;
 
-	for (i = 0; i < tty->at_neffects; i++)
-		free(tty->at_effects[i]);
-	free(tty->at_effects);
-	tty->at_effects = NULL;
-	tty->at_neffects = 0;
-	free(tty->at_background);
-	tty->at_background = NULL;
-	tty->at_background_sent = 0;
+	for (i = 0; i < tty_at_of(tty)->at_neffects; i++)
+		free(tty_at_of(tty)->at_effects[i]);
+	free(tty_at_of(tty)->at_effects);
+	tty_at_of(tty)->at_effects = NULL;
+	tty_at_of(tty)->at_neffects = 0;
+	free(tty_at_of(tty)->at_background);
+	tty_at_of(tty)->at_background = NULL;
+	tty_at_of(tty)->at_background_sent = 0;
 }
 
 /* Keep the effects the terminal says it draws, in place of any before. */
@@ -470,21 +537,21 @@ tty_at_effects_set(struct tty *tty, const at_proto_effects *effects)
 	const char	*name = effects->names, *end;
 	u_int		 i;
 
-	for (i = 0; i < tty->at_neffects; i++)
-		free(tty->at_effects[i]);
-	free(tty->at_effects);
-	tty->at_effects = NULL;
-	tty->at_neffects = 0;
+	for (i = 0; i < tty_at_of(tty)->at_neffects; i++)
+		free(tty_at_of(tty)->at_effects[i]);
+	free(tty_at_of(tty)->at_effects);
+	tty_at_of(tty)->at_effects = NULL;
+	tty_at_of(tty)->at_neffects = 0;
 
 	end = effects->names + effects->len;
-	while (name < end && tty->at_neffects < effects->count) {
-		tty->at_effects = xreallocarray(tty->at_effects,
-		    tty->at_neffects + 1, sizeof *tty->at_effects);
-		tty->at_effects[tty->at_neffects++] = xstrdup(name);
+	while (name < end && tty_at_of(tty)->at_neffects < effects->count) {
+		tty_at_of(tty)->at_effects = xreallocarray(tty_at_of(tty)->at_effects,
+		    tty_at_of(tty)->at_neffects + 1, sizeof *tty_at_of(tty)->at_effects);
+		tty_at_of(tty)->at_effects[tty_at_of(tty)->at_neffects++] = xstrdup(name);
 		name += strlen(name) + 1;
 	}
 	log_debug("%s: the terminal draws %u effects", tty->client->name,
-	    tty->at_neffects);
+	    tty_at_of(tty)->at_neffects);
 }
 
 /* The effects a window says it draws, by name (its Effects message). */
@@ -493,14 +560,14 @@ tty_at_effects_names(struct tty *tty, char **names, u_int n)
 {
 	u_int	i;
 
-	for (i = 0; i < tty->at_neffects; i++)
-		free(tty->at_effects[i]);
-	free(tty->at_effects);
-	tty->at_effects = xreallocarray(NULL, n == 0 ? 1 : n,
-	    sizeof *tty->at_effects);
+	for (i = 0; i < tty_at_of(tty)->at_neffects; i++)
+		free(tty_at_of(tty)->at_effects[i]);
+	free(tty_at_of(tty)->at_effects);
+	tty_at_of(tty)->at_effects = xreallocarray(NULL, n == 0 ? 1 : n,
+	    sizeof *tty_at_of(tty)->at_effects);
 	for (i = 0; i < n; i++)
-		tty->at_effects[i] = xstrdup(names[i]);
-	tty->at_neffects = n;
+		tty_at_of(tty)->at_effects[i] = xstrdup(names[i]);
+	tty_at_of(tty)->at_neffects = n;
 	log_debug("%s: the window draws %u effects", tty->client->name, n);
 	tty_at_background_update(tty->client);
 }
@@ -527,17 +594,17 @@ tty_at_deal(struct tty *tty, struct window *w)
 	const char	*effect;
 	u_int		*used, i, least = UINT_MAX, n = 0, pick;
 
-	used = xcalloc(tty->at_neffects, sizeof *used);
+	used = xcalloc(tty_at_of(tty)->at_neffects, sizeof *used);
 	RB_FOREACH(loop, windows, &windows) {
 		if (loop == w)
 			continue;
 		effect = tty_at_window_effect(loop);
-		for (i = 0; i < tty->at_neffects; i++) {
-			if (strcmp(effect, tty->at_effects[i]) == 0)
+		for (i = 0; i < tty_at_of(tty)->at_neffects; i++) {
+			if (strcmp(effect, tty_at_of(tty)->at_effects[i]) == 0)
 				used[i]++;
 		}
 	}
-	for (i = 0; i < tty->at_neffects; i++) {
+	for (i = 0; i < tty_at_of(tty)->at_neffects; i++) {
 		if (used[i] < least) {
 			least = used[i];
 			n = 0;
@@ -551,16 +618,16 @@ tty_at_deal(struct tty *tty, struct window *w)
 		seeded = 1;
 	}
 	pick = (u_int)rand() % n;
-	for (i = 0; i < tty->at_neffects; i++) {
+	for (i = 0; i < tty_at_of(tty)->at_neffects; i++) {
 		if (used[i] == least && pick-- == 0)
 			break;
 	}
 	free(used);
 
 	options_set_string(w->options, AMBIENCE_EFFECT_OPTION, 0, "%s",
-	    tty->at_effects[i]);
+	    tty_at_of(tty)->at_effects[i]);
 	log_debug("@%u: dealt effect %s (%u other windows have it)", w->id,
-	    tty->at_effects[i], least);
+	    tty_at_of(tty)->at_effects[i], least);
 	session_set_changed();
 }
 
@@ -579,12 +646,12 @@ tty_at_background_update(struct client *c)
 	if (c->session == NULL || c->session->curw == NULL ||
 	    (c->flags & CLIENT_CONTROL))
 		return;
-	if (~tty->flags & TTY_OPENED || !tty->at_speaks)
+	if (~tty->flags & TTY_OPENED || !tty_at_of(tty)->at_speaks)
 		return;
 	w = c->session->curw->window;
 
 	effect = tty_at_window_effect(w);
-	if (*effect == '\0' && tty->at_neffects != 0) {
+	if (*effect == '\0' && tty_at_of(tty)->at_neffects != 0) {
 		tty_at_deal(tty, w);
 		effect = tty_at_window_effect(w);
 	}
@@ -592,7 +659,7 @@ tty_at_background_update(struct client *c)
 		log_debug("@%u: effect name too long: %s", w->id, effect);
 		effect = "";
 	}
-	if (tty->at_background_sent && strcmp(tty->at_background, effect) == 0)
+	if (tty_at_of(tty)->at_background_sent && strcmp(tty_at_of(tty)->at_background, effect) == 0)
 		return;
 
 	memset(&msg, 0, sizeof msg);
@@ -601,9 +668,9 @@ tty_at_background_update(struct client *c)
 	    sizeof msg.u.background.effect);
 	if (tty_at_send(tty, &msg) != 0)
 		return;
-	free(tty->at_background);
-	tty->at_background = xstrdup(effect);
-	tty->at_background_sent = 1;
+	free(tty_at_of(tty)->at_background);
+	tty_at_of(tty)->at_background = xstrdup(effect);
+	tty_at_of(tty)->at_background_sent = 1;
 	log_debug("%s: background %s", c->name, *effect == '\0' ? "none" :
 	    effect);
 }

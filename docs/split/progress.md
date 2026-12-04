@@ -286,9 +286,24 @@ depends on roles (the window is started as a role: raise-window calls roles' sta
   hand).
 - Measured: core calls into the window link 29 to 6. Left: the in-band at-protocol dialect
   (`tty_at_hello`, `tty_at_reset`, `tty_at_place`, `tty_at_drop`, `tty_keys_at`), and
-  format.c's `format_cb_at_protocol_version`, which calls `tty_at_version` but has had no
-  table entry since 07863c8f (on att-55-ordos-names, before the split), so
-  `#{at_protocol_version}` expands empty today; left as found, for the hub.
+  format.c's `format_cb_at_protocol_version`, which calls `tty_at_version`. That format is
+  live: format.c's table is generated from the language's at-fields.h (`format_cb_##f`), which
+  lists at_protocol_version, so the callback is used though no line names it. (132e4cf6's
+  message says it had no table entry since 07863c8f; that reading missed the generated table
+  and is wrong; nothing was changed on it.) It becomes `format_register` by the link in W2.
+
+### W2.1a: the link's per-client at-protocol state leaves struct tty (done, see below)
+
+- `struct tty`'s `at_version`, `at_speaks`, `at_images`/`at_nimages`, `at_spare`/`_sent`,
+  `at_effects`/`at_neffects` and `at_background`/`_sent` are the link's record by client
+  number (`struct tty_at_client`, tty-at.c's list): `tty_at_of(tty)` finds or makes it,
+  `tty_at_reset` (tty_close) resets a record it finds and makes none, and the link drops a
+  client's record when it hears EVENT_CLIENT_LOST (`tty_at_forget`), before tty_free.
+- The core's question whether a terminal takes pictures by ID (image-placeholder.c) is the
+  dialect's `speaks` (draw.h's `terminal_dialect`, new member), asked through
+  `draw_dialect_speaks`; the link registers `tty_at_dialect` in `window_register`.
+- A change to prove: a lost client's background and effect names are now freed (before,
+  only its images were, at tty_free).
 
 ### W2: what is left of the window link (next)
 
@@ -296,10 +311,10 @@ The link's files still include tmux.h: 70 private functions, 81 field names, and
 (10: the hand-over encoding, `server_upgrade_request`, `server_move_window_coming`) and roles
 (4, allowed: the window is started as a role). In this order:
 
-1. **The link's per-client state out of `struct tty`**, keyed by client number in the link:
-   `cells` and `at_version`, `at_speaks`, `at_images`/`at_nimages`, `at_background`/`_sent`,
-   `at_spare`/`_sent`, `at_effects`/`at_neffects`, and `window_pane`'s `at_spare_row` (by
-   pane number). Then the dialect becomes `terminal_dialect_register` (draw.h) with the
+1. **The rest of the link's state out of the core's structs**: `tty->cells` (the cells list
+   by number exists, `tty_cells_all`), and `window_pane`'s `at_spare_row`, which is carried
+   inside the pane's record (server-upgrade.c 998, 1110-1114), so it moves with step 4 (the
+   window's part, by pane number). Then the dialect becomes `terminal_dialect_register` (draw.h) with the
    client's number: hello (tty.c `tty_send_requests`), reply (tty-keys.c: change draw.h's
    `reply` to today's three answers, yes with its size, no, partial), reset (tty.c
    `tty_close`: the link drops its entry, so finding the client is no longer needed, which
@@ -337,6 +352,8 @@ Each is believed to change nothing anyone sees; none has run.
   palette list them in name order among the rest (split-1 noted the same for flight). The
   move's and the window's client-lost work runs after requests' instead of inside roles'
   (all of it continues queue items for the lost client).
+- W2.1a: a lost client's at-protocol background and effect names are freed (before, kept
+  until the process ended).
 - 132e4cf6 (W1): the ambience effect set by hand reaches terminals after
   options_push_changes' rename and cursor work and after flight's listener, not first.
 - 84c320d5: the Linux C build now refuses an undeclared call at compile time (below), so a
@@ -426,6 +443,7 @@ cutover build, as interfaces.md says.
 | 84c320d5 | Linux flag | (Linux only) | nothing |
 | 498750e6 | 3c roles R2 | built and linked, Rust tests linked (`cargo build --tests`); changed files syntax-checked with gcc 9 in WSL | nothing |
 | 132e4cf6 | 3d window W1 | built and linked, Rust tests linked (`cargo test --no-run`); changed files syntax-checked with gcc 9 in WSL | nothing |
+| (next) | 3d window W2.1a | built and linked, Rust tests linked; changed files syntax-checked with gcc 9 in WSL | nothing |
 
 The WSL checks are `gcc -fsyntax-only` with build.rs's Linux flags; WSL here is Ubuntu 20.04
 (glibc 2.31), which lacks `strlcpy`, `strlcat` and `closefrom`, so those three are reported

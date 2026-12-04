@@ -326,7 +326,8 @@ tty_draw_placeholders(struct tty *tty, struct screen *s, u_int px, u_int py,
 		return;
 	if (tty->xpixel == 0 || tty->ypixel == 0)
 		return;
-	if (!tty->at_speaks && (~tty->term->flags & TERM_SIXEL) &&
+	if (!draw_dialect_speaks(tty->client->id) &&
+	    (~tty->term->flags & TERM_SIXEL) &&
 	    !tty_term_has(tty->term, TTYC_SXL))
 		return;
 
@@ -353,7 +354,8 @@ tty_draw_placeholders(struct tty *tty, struct screen *s, u_int px, u_int py,
 		log_debug("%s: id=%u row=%u cols %u-%u at %u,%u", __func__,
 		    id, row, col, col + run, atx + start, aty);
 #ifdef HAVE_AT_PROTOCOL
-		if (tty->at_speaks && image_pixels(im) == 0) {
+		if (draw_dialect_speaks(tty->client->id) &&
+		    image_pixels(im) == 0) {
 			tty_at_place(tty, im, atx + start, aty, col, row, run, 1);
 			continue;
 		}

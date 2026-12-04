@@ -113,6 +113,8 @@ struct terminal_dialect {
 	int	(*reply)(unsigned int, const char *, size_t);
 	/* The terminal was reset. */
 	void	(*reset)(unsigned int);
+	/* Whether the terminal takes pictures by ID in this dialect. */
+	int	(*speaks)(unsigned int);
 };
 void	terminal_dialect_register(const struct terminal_dialect *);
 

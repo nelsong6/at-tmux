@@ -679,6 +679,9 @@ server_window_client_lost(struct event_facts *ef, __unused void *data)
 {
 	struct client	*c = client_by_id(ef->client);
 
+#ifdef HAVE_AT_PROTOCOL
+	tty_at_forget(ef->client);
+#endif
 	if (c == NULL)
 		return;
 	raise_window_client_lost(c);
@@ -755,6 +758,7 @@ window_register(void)
 	event_listen(EVENT_CLIENT_LOST, server_window_client_lost, NULL);
 	event_listen(EVENT_DRAWN, server_window_drawn, NULL);
 #ifdef HAVE_AT_PROTOCOL
+	terminal_dialect_register(&tty_at_dialect);
 	event_listen(EVENT_PANE_MESSAGE, server_window_pane_message, NULL);
 	event_listen(EVENT_PANE_RESET, server_window_pane_reset, NULL);
 	event_listen(EVENT_CLIENT_REDRAWN, server_window_redrawn, NULL);

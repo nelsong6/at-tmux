@@ -427,6 +427,19 @@ terminal_dialect_register(const struct terminal_dialect *dialect)
 	registry_dialects[registry_ndialects++] = dialect;
 }
 
+int
+draw_dialect_speaks(u_int client)
+{
+	u_int	i;
+
+	for (i = 0; i < registry_ndialects; i++) {
+		if (registry_dialects[i]->speaks != NULL &&
+		    registry_dialects[i]->speaks(client))
+			return (1);
+	}
+	return (0);
+}
+
 /* Popup programs (3.8). */
 static const struct popup_provider	*registry_popup;
 
