@@ -1180,6 +1180,17 @@ fn move_role_helper() {
         return;
     }
     let name = std::env::var("ATT55_MV_WORLD").expect("the world's name");
+    // Run from b, `late` tells it is up (role-ready) only once the test signals late-go.
+    if role == "late" && build == "b" {
+        let tool = Tool::connect(&name).expect("connect");
+        let _ = tool.wait(at_language::Wait {
+            channel: "late-go".into(),
+        });
+        let _ = tool.role_ready(at_language::RoleReady {});
+        println!("{role} up from {build}");
+        std::thread::sleep(Duration::from_secs(300));
+        return;
+    }
     // Connected as the world counts it: its first request carries who it is.
     let tool = Tool::connect(&name).expect("connect");
     let _ = tool.query(Query {
@@ -2272,4 +2283,75 @@ fn only_a_window_opened_in_front_may_take_the_foreground() {
     assert_eq!(seen[0], ("window".to_string(), "0".to_string()), "behind");
     assert_eq!(seen[1], ("window".to_string(), "1".to_string()), "in front");
     assert_eq!(seen[2].1, "0", "a role start-program starts: {seen:?}");
+}
+
+/// A restarted role is pending until the world is told it is up, however long that takes: no
+/// clock fails it (kb timer-where-event-exists; it failed after 30 s), and the world's log
+/// says what it waits for and since when. Here the new copy tells only once the test lets it,
+/// so the move is still pending when the test looks, and answered moved once it tells.
+#[test]
+#[cfg(windows)]
+fn move_waits_for_a_role_that_tells_late() {
+    let world = World::start("late");
+    let tool = connect(&world);
+    world.tmux(&["set-environment", "-g", "ATT55_MV_WORLD", &world.name]);
+    let a = fake_role_build(&world, "a");
+    let b = fake_role_build(&world, "b");
+    let started = tool
+        .start_program(StartProgram {
+            program: Some(role_program(&a, "late")),
+            readiness: at_language::RoleReadiness::Connected as i32,
+            ..Default::default()
+        })
+        .expect("start the role");
+    let up = tool
+        .wait_role(at_language::WaitRole {
+            instance: started.id,
+        })
+        .expect("wait-role");
+    assert!(up.ready, "up before the move: {up:?}");
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let name = world.name.clone();
+    let folder = b.display().to_string();
+    std::thread::spawn(move || {
+        let tool = Tool::connect(&name).expect("connect");
+        let _ = tx.send(tool.r#move(at_language::Move {
+            folder,
+            changed: vec!["late".into()],
+            told: vec!["late".into()],
+            ..Default::default()
+        }));
+    });
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let log = std::fs::read_to_string(world.dir.join("tmux.log")).unwrap_or_default();
+        if log
+            .lines()
+            .any(|l| l.contains("move pending") && l.contains("role=late"))
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the move never said it waits");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(rx.try_recv().is_err(), "answered before the role told");
+    tool.signal(at_language::Signal {
+        channel: "late-go".into(),
+    })
+    .expect("let it tell");
+    let answer = rx
+        .recv_timeout(WAIT)
+        .expect("the move's answer")
+        .expect("the move");
+    let late = answer
+        .roles
+        .iter()
+        .find(|r| r.role == "late")
+        .unwrap_or_else(|| panic!("late in {answer:?}"));
+    assert_eq!(
+        late.outcome(),
+        at_language::MoveOutcome::MoveMoved,
+        "{late:?}"
+    );
 }

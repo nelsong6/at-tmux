@@ -837,18 +837,12 @@ struct move_pending {
 	int			 coming;	/* a window not started yet */
 	int			 lost;		/* and that failed too */
 	char			*reason;	/* why the new copy failed */
+	char			*waiting;	/* what it waits for, since when */
 	long long		 exit;
 	char			*output;
-	struct event		 timer;
 	int			 done;
 	TAILQ_ENTRY(move_pending) entry;
 };
-
-/*
- * How long a respawned or restarted role's copy may be neither up nor ended:
- * a bound on a failure (a copy that never says it is up), not a wait.
- */
-#define MOVE_UP_SECONDS 30
 
 static void	move_fail(struct move_pending *, const char *, long long,
 		    const char *, pid_t);
@@ -1086,8 +1080,6 @@ move_pending_done(struct move_pending *mp, At__MoveOutcome outcome,
 	if (mp->done)
 		return;
 	mp->done = 1;
-	if (event_initialized(&mp->timer))
-		evtimer_del(&mp->timer);
 	started_unwatch(mp);
 	move_window_came(mp);
 	move_outcome_of(run->item, run->m, mp->role, mp->pid, outcome, reason,
@@ -1109,46 +1101,36 @@ static void	move_up(void *, const struct started_state *);
 static void	move_restart(void *, const struct started_state *);
 
 /*
- * A bound on a failure, not a wait for an event (kb
- * ordos-no-polling-between-our-pieces): a respawned or restarted role's copy
- * that is neither up nor ended after MOVE_UP_SECONDS counts as failed.
+ * A respawned or restarted role's copy, or a window waiting for its old one
+ * to end, is pending until the world tells the move: up as its readiness
+ * declares (told, connected, started), or its job's end. No clock fails it
+ * (kb timer-where-event-exists); one that neither comes up nor ends leaves
+ * the move pending, said here with since when, and the move's notice is what
+ * tells a person (ordos.md 5.2).
  */
-static void
-move_pending_timer(__unused int fd, __unused short events, void *data)
-{
-	struct move_pending	*mp = data;
-	char			*reason;
-
-	if (mp->done)
-		return;
-	if (mp->restoring) {
-		move_pending_restored(mp, AT__ROLE_RESTORED__ROLE_RESTORED_FAILED);
-		return;
-	}
-	if (mp->kind == MOVE_PENDING_WINDOW && mp->new_pid == 0) {
-		/* Its old window still runs: nothing was started. */
-		xasprintf(&reason, "its old window did not end within %u seconds",
-		    MOVE_UP_SECONDS);
-		move_pending_done(mp, AT__MOVE_OUTCOME__MOVE_FAILED, reason, 0,
-		    "", 0, AT__ROLE_RESTORED__ROLE_RESTORED_NONE);
-		free(reason);
-		return;
-	}
-	xasprintf(&reason, "its new copy was not up within %u seconds",
-	    MOVE_UP_SECONDS);
-	move_fail(mp, reason, 0, "", mp->new_pid);
-	free(reason);
-}
-
 static void
 move_pending_arm(struct move_pending *mp)
 {
-	struct timeval	tv = { .tv_sec = MOVE_UP_SECONDS };
+	const char	*what;
+	char		 since[32];
+	struct tm	*tm;
+	time_t		 now = time(NULL);
 
-	if (event_initialized(&mp->timer))
-		evtimer_del(&mp->timer);
-	evtimer_set(&mp->timer, move_pending_timer, mp);
-	evtimer_add(&mp->timer, &tv);
+	if (mp->kind == MOVE_PENDING_WINDOW && mp->new_pid == 0)
+		what = "its old window to end";
+	else if (mp->readiness == STARTED_READY_TOLD)
+		what = "its new copy to tell it is up";
+	else if (mp->readiness == STARTED_READY_CONNECTED)
+		what = "its new copy to connect";
+	else
+		what = "its new copy to start";
+	if ((tm = localtime(&now)) == NULL ||
+	    strftime(since, sizeof since, "%H:%M:%S", tm) == 0)
+		strlcpy(since, "?", sizeof since);
+	free(mp->waiting);
+	xasprintf(&mp->waiting, "pending since %s, waiting for %s", since, what);
+	log_event("move pending", "role", mp->role, "waiting", mp->waiting,
+	    (char *)NULL);
 }
 
 /* Start words for mp outside panes, watched up: 0, or -1 with why. */
@@ -1383,8 +1365,6 @@ move_pendings_free(struct move_run *run)
 		TAILQ_REMOVE(&run->pendings, mp, entry);
 		started_unwatch(mp);
 		move_window_came(mp);
-		if (event_initialized(&mp->timer))
-			evtimer_del(&mp->timer);
 		if (mp->pane != 0 &&
 		    (wp = window_pane_find_by_id(mp->pane - 1)) != NULL) {
 			options_set_number(wp->options, "remain-on-exit",
@@ -1397,6 +1377,7 @@ move_pendings_free(struct move_run *run)
 		cmd_free_argv(mp->argc, mp->argv);
 		cmd_free_argv(mp->old_argc, mp->old_argv);
 		free(mp->reason);
+		free(mp->waiting);
 		free(mp->output);
 		free(mp->role);
 		free(mp);
