@@ -27,9 +27,52 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <shellapi.h>
 #endif
 #ifdef __APPLE__
 #include <libproc.h>
+#endif
+
+#ifdef _WIN32
+/*
+ * A tool's program words come quoted for a Windows command line
+ * (at_glue_program_word: a pane's words are joined as given), so they are read
+ * back into the words themselves, which started.c quotes once. Unread, a word
+ * with a space reached the program quoted twice.
+ */
+static void
+start_program_unquote(int *argc, char ***argv)
+{
+	struct evbuffer	*evb = evbuffer_new();
+	wchar_t		*wline, **wargv;
+	char		**words, *line;
+	int		  i, n, size;
+
+	for (i = 0; i < *argc; i++)
+		evbuffer_add_printf(evb, "%s%s", i == 0 ? "" : " ", (*argv)[i]);
+	line = xstrndup((const char *)EVBUFFER_DATA(evb), EVBUFFER_LENGTH(evb));
+	evbuffer_free(evb);
+	n = MultiByteToWideChar(CP_UTF8, 0, line, -1, NULL, 0);
+	wline = xcalloc(n, sizeof *wline);
+	MultiByteToWideChar(CP_UTF8, 0, line, -1, wline, n);
+	free(line);
+	wargv = CommandLineToArgvW(wline, &n);
+	free(wline);
+	if (wargv == NULL)
+		return;
+	words = xcalloc(n + 1, sizeof *words);
+	for (i = 0; i < n; i++) {
+		size = WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1, NULL, 0,
+		    NULL, NULL);
+		words[i] = xcalloc(1, size > 0 ? size : 1);
+		WideCharToMultiByte(CP_UTF8, 0, wargv[i], -1, words[i], size, NULL,
+		    NULL);
+	}
+	LocalFree(wargv);
+	cmd_free_argv(*argc, *argv);
+	*argc = n;
+	*argv = words;
+}
 #endif
 
 /*
@@ -186,6 +229,11 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 	}
 
 	args_to_vector(args, &argc, &argv);
+#ifdef _WIN32
+	/* A tool's (a typed request's) words; a lone one is never quoted. */
+	if (cmdq_get_answer(item) != NULL && argc > 1)
+		start_program_unquote(&argc, &argv);
+#endif
 	if (args_has(args, 'R')) {
 		if (start_program_self(self_path, sizeof self_path) != 0) {
 			cmd_free_argv(argc, argv);
