@@ -295,7 +295,7 @@ static const char *const at_commands[] = {
 	    "{ new-window -c '" AT_REPOS "' -o remain-on-exit=failed '" AT_HOME_TOOL("at-claude", "at-claude") "' -pick-repo } "
 	    "{ run-shell -C 'new-window -o remain-on-exit=failed \"#{@fzt-automate}\" launch-claude' }",
 	"bind -T ctrl-t C-o run-shell -C 'new-window -o remain-on-exit=failed \"#{@fzt-automate}\" launch-codex'",
-	"set -g @work-on-app 'new-window -a -e AT_ORIGIN_WINDOW=#{window_id} -o remain-on-exit=failed \"#{@fzt-automate}\" work-on-app'",
+	"set -g @work-on-app 'new-window -a -o @at-origin-window=#{window_id} -o remain-on-exit=failed \"#{@fzt-automate}\" work-on-app'",
 	"bind -T ctrl-t C-r run-shell -C '#{E:@work-on-app} claude'",
 	"bind -T ctrl-t C-e run-shell -C '#{E:@work-on-app} codex'",
 
