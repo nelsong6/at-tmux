@@ -1992,7 +1992,10 @@ fn move_waits_for_each_new_copy() {
 /// -e`, the language's Program.environment), as `split-window -e` and `new-session -e` gave
 /// it: tuimail's pane, started with TM_DATA_DIR, was respawned without it, and its new copy and
 /// its restored old one both exited 1 (proofs-5's p11 on r2). The sessions role's own move
-/// (upgrade-server) carries it with the pane, so a later move still has it.
+/// (upgrade-server) carries it with the pane, so a later move still has it. A role that moves
+/// itself (tuimail) respawns its own pane with its argv and no environment, which replaced the
+/// start environment with an empty one, so on r4 tuimail's new copy and restored old one still
+/// exited 1: a respawn keeps the pane's start environment and adds its own -e to it.
 #[test]
 #[cfg(windows)]
 fn a_pane_the_move_restarts_keeps_its_start_environment() {
@@ -2015,15 +2018,18 @@ fn a_pane_the_move_restarts_keeps_its_start_environment() {
         let out = world.tmux(&["show-options", "-gv", &format!("@envshow_{build}")]);
         String::from_utf8_lossy(&out.stdout).trim().to_string()
     };
+    let c = fake_role_build(&world, "c");
     let mut program = role_program(&a, "envshow");
     program.environment = HashMap::from([("ATT55_START".to_string(), "kept".to_string())]);
-    tool.new_window(NewWindow {
-        target: Some(session("primary")),
-        detached: true,
-        program: Some(program),
-        ..Default::default()
-    })
-    .expect("a window running envshow with ATT55_START");
+    let made = tool
+        .new_window(NewWindow {
+            target: Some(session("primary")),
+            detached: true,
+            program: Some(program),
+            ..Default::default()
+        })
+        .expect("a window running envshow with ATT55_START");
+    let envshow_pane = made.pane.expect("the window's pane").id;
     assert_eq!(shown("a"), "kept", "its start gave it ATT55_START");
 
     let up = world.tmux(&["upgrade-server", exe]);
@@ -2053,6 +2059,21 @@ fn a_pane_the_move_restarts_keeps_its_start_environment() {
         shown("b"),
         "kept",
         "the move's new copy was started with the pane's start environment"
+    );
+
+    // A role that moves itself respawns its own pane onto the new build with its argv and no
+    // environment (RespawnPane, respawn-pane -k: tuimail told Moving, proofs-5's p11 on r4,
+    // "no home directory found; set TM_DATA_DIR"): the pane's start environment still goes.
+    tool.respawn_pane(at_language::RespawnPane {
+        target: Some(pane(envshow_pane)),
+        kill: true,
+        program: Some(role_program(&c, "envshow")),
+    })
+    .expect("envshow respawned onto c with no environment of its own");
+    assert_eq!(
+        shown("c"),
+        "kept",
+        "a respawn with no -e was started with the pane's start environment"
     );
 }
 
