@@ -2843,6 +2843,16 @@ void		 server_move_upgrade_failed(const char *);
 void		 server_move_client_lost(struct client *);
 void		 server_window_shown_sent(void);
 void		 server_window_shown_lost(struct client *);
+/*
+ * A held answer (server_tool_hold): the data the tool gave, then one of the
+ * language's messages by its Answer case (the tool owns it), or NULL and why.
+ */
+typedef void (*held_answer_cb)(void *, int, void *, const char *);
+void		 server_window_held_carried(const char *, int, held_answer_cb,
+		     void *);
+void		 server_window_held_cancel(void *);
+u_int		 server_window_pictures_asked(struct client *);
+void		 server_window_pictures_stale(struct client *, u_int);
 struct At__MoveAnswer;
 typedef void	(*server_move_wait_cb)(void *, struct At__MoveAnswer *,
 		     const char *);
@@ -4378,6 +4388,8 @@ void	server_tool_picked(struct cmdq_item *, int, struct evbuffer *);
 void	server_tool_lost(struct client *);
 u_int	server_tool_loop(void);
 char	*server_tool_busy(struct client *);
+int	 server_tool_hold(struct cmdq_item *, struct client *, int,
+	     held_answer_cb *, void **);
 void	server_tool_upgrade_save(struct evbuffer *, struct client *);
 int	server_tool_upgrade_restore(struct upgrade_reader *, struct client *);
 void	server_tool_moved(void);

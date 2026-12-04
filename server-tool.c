@@ -81,13 +81,21 @@ struct tool_request {
 	char			*channel;	/* a Wait's or LockChannel's */
 	int			 lock;
 	uint64_t		 move;		/* a WaitMove's */
-	TAILQ_ENTRY(tool_request) entry;	/* waiting on its channel or move */
+	int			 held;		/* a held WaitShown or WindowPicture */
+#define TOOL_HELD_SHOWN 1
+#define TOOL_HELD_PICTURE 2
+	char			*window;	/* the window it waits on, by name */
+	int			 queued;	/* its turn on the queue has passed */
+	TAILQ_ENTRY(tool_request) entry;	/* waiting on its channel, move or window */
 };
 static TAILQ_HEAD(, tool_request) server_tool_waits =
     TAILQ_HEAD_INITIALIZER(server_tool_waits);
 /* WaitMoves held until their move is done (server_move_wait). */
 static TAILQ_HEAD(, tool_request) server_tool_move_waits =
     TAILQ_HEAD_INITIALIZER(server_tool_move_waits);
+/* WaitShowns and WindowPictures held until their window answers. */
+static TAILQ_HEAD(, tool_request) server_tool_held =
+    TAILQ_HEAD_INITIALIZER(server_tool_held);
 
 /* A tool's subscription, by the id of the request that made it. */
 struct tool_sub {
@@ -2056,6 +2064,7 @@ server_tool_assemble(struct tool_request *tr, const At__Request *r,
 static void
 server_tool_free_request(struct tool_request *tr)
 {
+	free(tr->window);
 	u_int	i;
 
 	free(tr->channel);
@@ -2103,6 +2112,11 @@ server_tool_answer(__unused struct cmdq_item *item, void *data)
 	At__Answer		*a;
 	u_int			 next = 0;
 
+	/* Held off the queue: its window answers it (server_tool_held_answered). */
+	if (tr->held != 0) {
+		tr->queued = 1;
+		return (CMD_RETURN_NORMAL);
+	}
 	a = server_tool_assemble(tr, tr->message->request, &next);
 	server_tool_send(tr, a);
 	server_tool_free_answer(a);
@@ -2117,6 +2131,68 @@ server_tool_finish(struct tool_request *tr, At__Answer *a)
 	server_tool_send(tr, a);
 	server_tool_free_answer(a);
 	server_tool_free_request(tr);
+}
+
+/* ------------------------------------------------ waits on a window */
+
+/*
+ * A held WaitShown or WindowPicture is answered by its window, or told why
+ * not. Answered before its turn on the queue has passed, the answer waits for
+ * that turn (server_tool_answer sends it).
+ */
+static void
+server_tool_held_answered(void *data, int answer_case, void *m,
+    const char *why)
+{
+	struct tool_request	*tr = data;
+	At__Answer		*a = NULL;
+
+	TAILQ_REMOVE(&server_tool_held, tr, entry);
+	tr->held = 0;
+	if (m != NULL && answer_case == AT__ANSWER__ANSWER_SHOWN) {
+		a = server_tool_new_answer(AT__ANSWER__ANSWER_SHOWN);
+		a->shown = m;
+	} else if (m != NULL && answer_case == AT__ANSWER__ANSWER_PICTURE) {
+		a = server_tool_new_answer(AT__ANSWER__ANSWER_PICTURE);
+		a->picture = m;
+	} else if (m != NULL)
+		protobuf_c_message_free_unpacked(m, NULL);
+	if (a == NULL) {
+		a = server_tool_new_error(AT__ERROR_KIND__ERROR_FAILED,
+		    why != NULL ? why : "the window gave no answer");
+	}
+	if (!tr->queued) {
+		server_tool_put(&tr->answers[0], a);
+		return;
+	}
+	server_tool_finish(tr, a);
+}
+
+/*
+ * A wait-shown or window-picture asks to answer later: a tool's request of
+ * its own is held off the tool's queue, as a WaitMove is, so a move never
+ * waits for it (it only waits for an event). In a Batch, or from a tmux
+ * client, it waits on the queue as before.
+ */
+int
+server_tool_hold(struct cmdq_item *item, struct client *window, int shown,
+    held_answer_cb *cb, void **data)
+{
+	struct cmdq_answer	*ca = cmdq_get_answer(item);
+	struct tool_request	*tr;
+
+	if (ca == NULL)
+		return (0);
+	tr = ca->tr;
+	if (tr->nanswers != 1 || tr->held != 0 ||
+	    tr->message->request->request_case == AT__REQUEST__REQUEST_BATCH)
+		return (0);
+	tr->held = shown ? TOOL_HELD_SHOWN : TOOL_HELD_PICTURE;
+	tr->window = xstrdup(window->name);
+	TAILQ_INSERT_TAIL(&server_tool_held, tr, entry);
+	*cb = server_tool_held_answered;
+	*data = tr;
+	return (1);
 }
 
 /* ------------------------------------------------ waits on a channel */
@@ -2245,6 +2321,16 @@ server_tool_lost(struct client *c)
 			server_tool_free_request(tr);
 		}
 	}
+	TAILQ_FOREACH_SAFE(tr, &server_tool_held, entry, tr1) {
+		if (tr->c != c)
+			continue;
+		TAILQ_REMOVE(&server_tool_held, tr, entry);
+		server_window_held_cancel(tr);
+		tr->held = 0;
+		/* Else its turn on the queue frees it. */
+		if (tr->queued)
+			server_tool_free_request(tr);
+	}
 	TAILQ_FOREACH_SAFE(tr, &server_tool_waits, entry, tr1) {
 		if (tr->c == c) {
 			TAILQ_REMOVE(&server_tool_waits, tr, entry);
@@ -2310,7 +2396,11 @@ server_tool_busy(struct client *c)
 	return (NULL);
 }
 
-/* A tool's subscriptions, Waits and WaitMoves, carried to the new build. */
+/*
+ * A tool's subscriptions, Waits and WaitMoves, then (none here) WaitRoles, then
+ * its held WaitShowns and WindowPictures, carried to the new build. A held
+ * one's window goes by name; the set's ordos-names branch writes its number.
+ */
 void
 server_tool_upgrade_save(struct evbuffer *o, struct client *c)
 {
@@ -2347,6 +2437,18 @@ server_tool_upgrade_save(struct evbuffer *o, struct client *c)
 			continue;
 		upw_u32(o, tr->id);
 		upw_u64(o, tr->move);
+	}
+	upw_u32(o, 0);	/* WaitRoles and WaitRoleEnds, which this build holds on the queue */
+	n = 0;
+	TAILQ_FOREACH(tr, &server_tool_held, entry)
+		n += (tr->c == c && tr->queued);
+	upw_u32(o, n);
+	TAILQ_FOREACH(tr, &server_tool_held, entry) {
+		if (tr->c != c || !tr->queued)
+			continue;
+		upw_u32(o, tr->id);
+		upw_u32(o, tr->held);
+		upw_str(o, tr->window);
 	}
 }
 
@@ -2404,6 +2506,35 @@ server_tool_upgrade_restore(struct upgrade_reader *o, struct client *c)
 		TAILQ_INSERT_TAIL(&server_tool_move_waits, tr, entry);
 		server_move_wait_carried(tr->move, server_tool_move_answered,
 		    tr);
+	}
+	/* WaitRoles, which this build doesn't carry: a build with them wrote none. */
+	if (o->left == 0)
+		return (o->error ? -1 : 0);
+	if (upr_u32(o) != 0)
+		return (-1);
+	/*
+	 * Held WaitShowns and WindowPictures, which a build before them didn't
+	 * write: the window answers each once this build draws.
+	 */
+	if (o->left == 0)
+		return (o->error ? -1 : 0);
+	n = upr_u32(o);
+	if (o->error || n > o->left)
+		return (-1);
+	for (i = 0; i < n; i++) {
+		tr = xcalloc(1, sizeof *tr);
+		tr->c = c;
+		c->references++;
+		tr->id = upr_u32(o);
+		tr->held = (upr_u32(o) == TOOL_HELD_SHOWN) ? TOOL_HELD_SHOWN :
+		    TOOL_HELD_PICTURE;
+		tr->window = upr_str(o);
+		if (tr->window == NULL)
+			tr->window = xstrdup("");
+		tr->queued = 1;
+		TAILQ_INSERT_TAIL(&server_tool_held, tr, entry);
+		server_window_held_carried(tr->window,
+		    tr->held == TOOL_HELD_SHOWN, server_tool_held_answered, tr);
 	}
 	return (o->error ? -1 : 0);
 }

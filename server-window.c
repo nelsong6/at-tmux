@@ -600,7 +600,11 @@ bad:
  * the last Draw sent once that pass's batches have gone (server_window_shown_sent).
  */
 struct shown_wait {
-	struct cmdq_item		*item;
+	struct cmdq_item		*item;		/* NULL: held */
+	held_answer_cb			 cb;		/* a held one's answer */
+	void				*data;
+	int				 moved_picture;	/* a window-picture a move cut */
+	char				*name;		/* carried: its window's name */
 	struct client			*c;
 	uint64_t			 through;	/* 0: not fixed yet */
 	TAILQ_ENTRY(shown_wait)		 entry;
@@ -618,10 +622,48 @@ server_window_shown_answer(struct shown_wait *sw)
 	at__shown__init(m);
 	m->through = through;
 	m->native = native;
+	if (sw->item == NULL) {
+		sw->cb(sw->data, AT__ANSWER__ANSWER_SHOWN, m, NULL);
+		return;
+	}
 	cmdq_print(sw->item, "shown through %llu native %llu",
 	    (unsigned long long)through, (unsigned long long)native);
 	at_glue_answer_shown(sw->item, m);
 	cmdq_continue(sw->item);
+}
+
+/* A wait-shown ends without its answer: its asker is told why. */
+static void
+server_window_shown_fail(struct shown_wait *sw, const char *why)
+{
+	if (sw->item == NULL) {
+		sw->cb(sw->data, 0, NULL, why);
+		return;
+	}
+	cmdq_error(sw->item, "%s", why);
+	cmdq_continue(sw->item);
+}
+
+static void
+server_window_shown_free(struct shown_wait *sw)
+{
+	free(sw->name);
+	free(sw);
+}
+
+/* A carried wait's window, by the name it had, or NULL. */
+static struct client *
+server_window_by_name(const char *name)
+{
+	struct client	*c;
+
+	TAILQ_FOREACH(c, &clients, entry) {
+		if ((c->flags & CLIENT_CELLS) &&
+		    (~c->flags & (CLIENT_DEAD|CLIENT_EXIT)) &&
+		    c->name != NULL && strcmp(c->name, name) == 0)
+			return (c);
+	}
+	return (NULL);
 }
 
 /* Answer c's waits whose mark its window has shown. */
@@ -636,7 +678,7 @@ server_window_shown_check(struct client *c)
 			continue;
 		TAILQ_REMOVE(&shown_waits, sw, entry);
 		server_window_shown_answer(sw);
-		free(sw);
+		server_window_shown_free(sw);
 	}
 }
 
@@ -649,13 +691,25 @@ server_window_shown_sent(void)
 	TAILQ_FOREACH_SAFE(sw, &shown_waits, entry, sw1) {
 		if (sw->through != 0)
 			continue;
+		/* Carried by a move: told now the new build draws. */
+		if (sw->name != NULL)
+			sw->c = server_window_by_name(sw->name);
+		if (sw->moved_picture || sw->c == NULL) {
+			TAILQ_REMOVE(&shown_waits, sw, entry);
+			server_window_shown_fail(sw, sw->moved_picture ?
+			    "ordos moved while the window was taking the "
+			    "picture; ask again" :
+			    "the window went before it showed what was drawn");
+			server_window_shown_free(sw);
+			continue;
+		}
 		sw->through = tty_cells_update(&sw->c->tty);
 		if (sw->through == 0 ||
 		    tty_cells_shown(&sw->c->tty, NULL) >= sw->through) {
 			/* Nothing drawn yet, or shown already. */
 			TAILQ_REMOVE(&shown_waits, sw, entry);
 			server_window_shown_answer(sw);
-			free(sw);
+			server_window_shown_free(sw);
 		}
 	}
 	server_window_picture_sent();
@@ -671,10 +725,9 @@ server_window_shown_lost(struct client *c)
 		if (sw->c != c)
 			continue;
 		TAILQ_REMOVE(&shown_waits, sw, entry);
-		cmdq_error(sw->item, "the window went before it showed what was "
-		    "drawn");
-		cmdq_continue(sw->item);
-		free(sw);
+		server_window_shown_fail(sw, "the window went before it showed "
+		    "what was drawn");
+		server_window_shown_free(sw);
 	}
 	server_window_picture_lost(c);
 }
@@ -715,8 +768,13 @@ cmd_wait_shown_exec(__unused struct cmd *self, struct cmdq_item *item)
 		return (CMD_RETURN_ERROR);
 	}
 	sw = xcalloc(1, sizeof *sw);
-	sw->item = item;
 	sw->c = found;
+	/* A tool's is held off its queue, carried by a move. */
+	if (server_tool_hold(item, found, 1, &sw->cb, &sw->data)) {
+		TAILQ_INSERT_TAIL(&shown_waits, sw, entry);
+		return (CMD_RETURN_NORMAL);
+	}
+	sw->item = item;
 	TAILQ_INSERT_TAIL(&shown_waits, sw, entry);
 	return (CMD_RETURN_WAIT);
 }
@@ -734,7 +792,10 @@ cmd_wait_shown_exec(__unused struct cmd *self, struct cmdq_item *item)
  * nothing yet makes it draw, and waits for a pass that sends a batch.
  */
 struct picture_wait {
-	struct cmdq_item		*item;
+	struct cmdq_item		*item;		/* NULL: held, or stale */
+	held_answer_cb			 cb;		/* a held one's answer */
+	void				*data;
+	int				 stale;		/* nobody waits for it */
 	struct client			*c;
 	char				*file;
 	uint64_t			 through;	/* 0: not fixed yet */
@@ -797,12 +858,27 @@ server_window_picture_sent(void)
 	}
 }
 
+/* A window-picture ends without its picture: its asker is told why. */
+static void
+server_window_picture_fail(struct picture_wait *pw, const char *why)
+{
+	if (pw->stale)
+		return;
+	if (pw->item == NULL) {
+		pw->cb(pw->data, 0, NULL, why);
+		return;
+	}
+	cmdq_error(pw->item, "%s", why);
+	cmdq_continue(pw->item);
+}
+
 /* The window has written a picture, or says why not: the oldest ask sent to it. */
 static void
 server_window_picture_taken(struct client *c, const At__PictureTaken *taken)
 {
 	struct picture_wait	*pw;
 	At__PictureTaken	*m;
+	char			*why;
 
 	TAILQ_FOREACH(pw, &picture_waits, entry) {
 		if (pw->c == c && pw->asked)
@@ -812,13 +888,22 @@ server_window_picture_taken(struct client *c, const At__PictureTaken *taken)
 		log_debug("%s: a picture nobody asked for", c->name);
 		return;
 	}
+	if (pw->stale) {
+		/* Asked before a move, or by an asker that has gone. */
+		log_debug("%s: picture through %llu nobody waits for", c->name,
+		    (unsigned long long)taken->through);
+		server_window_picture_free(pw);
+		return;
+	}
 	if (taken->error != NULL && *taken->error != '\0')
-		cmdq_error(pw->item, "%s", taken->error);
+		server_window_picture_fail(pw, taken->error);
 	else if (taken->through < pw->through) {
-		cmdq_error(pw->item, "the window wrote a frame older than what was "
+		xasprintf(&why, "the window wrote a frame older than what was "
 		    "drawn (through %llu, drawn through %llu)",
 		    (unsigned long long)taken->through,
 		    (unsigned long long)pw->through);
+		server_window_picture_fail(pw, why);
+		free(why);
 	} else {
 		m = xcalloc(1, sizeof *m);
 		at__picture_taken__init(m);
@@ -827,11 +912,16 @@ server_window_picture_taken(struct client *c, const At__PictureTaken *taken)
 		m->height = taken->height;
 		m->file = xstrdup(pw->file);
 		m->error = xstrdup("");
-		cmdq_print(pw->item, "picture through %llu %ux%u %s",
-		    (unsigned long long)m->through, m->width, m->height, m->file);
-		at_glue_answer_picture(pw->item, m);
+		if (pw->item == NULL)
+			pw->cb(pw->data, AT__ANSWER__ANSWER_PICTURE, m, NULL);
+		else {
+			cmdq_print(pw->item, "picture through %llu %ux%u %s",
+			    (unsigned long long)m->through, m->width, m->height,
+			    m->file);
+			at_glue_answer_picture(pw->item, m);
+			cmdq_continue(pw->item);
+		}
 	}
-	cmdq_continue(pw->item);
 	server_window_picture_free(pw);
 }
 
@@ -844,8 +934,8 @@ server_window_picture_lost(struct client *c)
 	TAILQ_FOREACH_SAFE(pw, &picture_waits, entry, pw1) {
 		if (pw->c != c)
 			continue;
-		cmdq_error(pw->item, "the window went before it wrote the picture");
-		cmdq_continue(pw->item);
+		server_window_picture_fail(pw, "the window went before it wrote "
+		    "the picture");
 		server_window_picture_free(pw);
 	}
 }
@@ -910,9 +1000,94 @@ cmd_window_picture_exec(struct cmd *self, struct cmdq_item *item)
 	if (tty_cells_update(&found->tty) == 0)
 		server_redraw_client(found);
 	pw = xcalloc(1, sizeof *pw);
-	pw->item = item;
 	pw->c = found;
 	pw->file = xstrdup(file);
+	/* A tool's is held off its queue; a move answers it, to ask again. */
+	if (server_tool_hold(item, found, 0, &pw->cb, &pw->data)) {
+		TAILQ_INSERT_TAIL(&picture_waits, pw, entry);
+		return (CMD_RETURN_NORMAL);
+	}
+	pw->item = item;
 	TAILQ_INSERT_TAIL(&picture_waits, pw, entry);
 	return (CMD_RETURN_WAIT);
+}
+
+/* ------------------------------------------------ held waits and a move */
+
+/*
+ * A held wait the old build carried (server_tool_upgrade_restore), by its
+ * window's name: a wait-shown waits again, its mark fixed by the new build's
+ * first pass, which follows its redraw of every window, so it is answered by
+ * the new build's drawing; a window-picture is told at that pass that ordos
+ * moved and to ask again, since the picture the old build asked for may be
+ * half taken.
+ */
+void
+server_window_held_carried(const char *name, int shown, held_answer_cb cb,
+    void *data)
+{
+	struct shown_wait	*sw;
+
+	sw = xcalloc(1, sizeof *sw);
+	sw->name = xstrdup(name);
+	sw->cb = cb;
+	sw->data = data;
+	sw->moved_picture = !shown;
+	TAILQ_INSERT_TAIL(&shown_waits, sw, entry);
+}
+
+/* A held wait's asker has gone: it is forgotten, an asked picture kept stale. */
+void
+server_window_held_cancel(void *data)
+{
+	struct shown_wait	*sw, *sw1;
+	struct picture_wait	*pw, *pw1;
+
+	TAILQ_FOREACH_SAFE(sw, &shown_waits, entry, sw1) {
+		if (sw->item == NULL && sw->data == data) {
+			TAILQ_REMOVE(&shown_waits, sw, entry);
+			server_window_shown_free(sw);
+		}
+	}
+	TAILQ_FOREACH_SAFE(pw, &picture_waits, entry, pw1) {
+		if (pw->item != NULL || pw->stale || pw->data != data)
+			continue;
+		if (pw->asked)
+			pw->stale = 1;	/* its PictureTaken is still to come */
+		else
+			server_window_picture_free(pw);
+	}
+}
+
+/*
+ * The pictures a window has been asked for and not yet sent back (the move
+ * carries the count, tty-cells.c), and on the new build that many it will
+ * send that nobody waits for any more: each is dropped as it comes, so an ask
+ * made after the move gets its own picture.
+ */
+u_int
+server_window_pictures_asked(struct client *c)
+{
+	struct picture_wait	*pw;
+	u_int			 n = 0;
+
+	TAILQ_FOREACH(pw, &picture_waits, entry)
+		n += (pw->c == c && pw->asked);
+	return (n);
+}
+
+void
+server_window_pictures_stale(struct client *c, u_int n)
+{
+	struct picture_wait	*pw;
+
+	while (n-- != 0) {
+		pw = xcalloc(1, sizeof *pw);
+		pw->c = c;
+		pw->file = xstrdup("");
+		pw->through = 1;
+		pw->asked = 1;
+		pw->stale = 1;
+		TAILQ_INSERT_TAIL(&picture_waits, pw, entry);
+	}
 }

@@ -121,6 +121,14 @@ const TESTS: &[Test] = &[
         "window_picture_asks_the_window_and_answers_its_picture",
         window_picture_asks_the_window_and_answers_its_picture,
     ),
+    (
+        "a_wait_shown_is_carried_by_a_move",
+        a_wait_shown_is_carried_by_a_move,
+    ),
+    (
+        "a_window_picture_cut_by_a_move_is_told_to_ask_again",
+        a_window_picture_cut_by_a_move_is_told_to_ask_again,
+    ),
 ];
 
 fn main() {
@@ -2718,5 +2726,145 @@ fn window_picture_asks_the_window_and_answers_its_picture() {
         gone.as_ref()
             .is_err_and(|e| e.to_string().contains("went before it wrote")),
         "{gone:?}"
+    );
+}
+
+/// A tool's WaitShown never holds a move (a request that only waits for an event is not work
+/// in progress): upgrade-server carries it, and it is answered by the new build's drawing.
+/// Before, it was a request running, and the hand-over waited for the window to show what the
+/// old build drew. Here the window shows nothing until the new build has drawn to it, so the
+/// move goes on only if the wait is carried, and the answer is of the new build's Draw.
+fn a_wait_shown_is_carried_by_a_move() {
+    let world = World::start("shownmove", "set -g status off");
+    let mut window = Window::attach(&world, 80, 24);
+    window.until("the window drawn", drawn);
+    let Endpoint::Label(label) = world.endpoint.clone() else {
+        panic!("a world by its name");
+    };
+    let (tx, answer) = mpsc::channel();
+    std::thread::spawn(move || {
+        let tool = at_language::World::connect(&label).expect("a tool's connection");
+        let _ = tx.send(tool.wait_shown(at_language::WaitShown {
+            target: Some(at_language::Target {
+                target: Some(at_language::target::Target::SessionNamed("primary".into())),
+            }),
+        }));
+    });
+    // The ask has reached the world once a request answers after it on another tool.
+    world.run(&["display-message", "-p", "#{pid}"]);
+    let old = world.pid().unwrap();
+    let old_last = *window.numbers.last().unwrap();
+
+    world.run(&["upgrade-server", env!("CARGO_BIN_EXE_tmux")]);
+    // The new build redraws every window as it starts: a Draw numbered past the old's.
+    window.until_window("the new build's first Draw", |w| {
+        w.numbers.last().is_some_and(|&n| n > old_last)
+    });
+    assert!(
+        answer.try_recv().is_err(),
+        "answered before the window showed the new build's Draw"
+    );
+    // The window tells what it has shown after each Draw, as a window does after each frame:
+    // the new build may draw in more than one pass, and the wait's mark is its first pass's.
+    let deadline = Instant::now() + WAIT;
+    let mut told = 0;
+    let shown = loop {
+        if let Ok(shown) = answer.try_recv() {
+            break shown.expect("wait-shown");
+        }
+        let last = *window.numbers.last().unwrap();
+        if last > told {
+            window.send(from_window::Message::Shown(at_language::Shown {
+                through: last,
+                native: 9,
+            }));
+            told = last;
+        }
+        window.take(Duration::from_millis(100), &mut |_| {});
+        assert!(Instant::now() < deadline, "never answered (told {told})");
+    };
+    assert!(
+        shown.through > old_last,
+        "{shown:?}, old build's last {old_last}"
+    );
+    assert_ne!(world.pid(), Some(old), "answered by the old build");
+    assert!(
+        !world_log(&world).contains("has a request running"),
+        "the hand-over waited for the wait:\n{}",
+        world_log(&world)
+    );
+}
+
+/// A tool's WindowPicture never holds a move either; it is answered at the hand-over with an
+/// error saying ordos moved and to ask again, so a picture half taken across the move is never
+/// given. The picture the old build asked for, which the window sends to the new build, is
+/// dropped: a picture asked again after the move gets its own.
+fn a_window_picture_cut_by_a_move_is_told_to_ask_again() {
+    let world = World::start("picturemove", "set -g status off");
+    let mut window = Window::attach(&world, 80, 24);
+    window.until("the window drawn", drawn);
+    let Endpoint::Label(label) = world.endpoint.clone() else {
+        panic!("a world by its name");
+    };
+    let ask = |file: &str| {
+        let (tx, rx) = mpsc::channel();
+        let label = label.clone();
+        let file = file.to_string();
+        std::thread::spawn(move || {
+            let tool = at_language::World::connect(&label).expect("a tool's connection");
+            let _ = tx.send(tool.window_picture(at_language::WindowPicture {
+                target: Some(at_language::Target {
+                    target: Some(at_language::target::Target::SessionNamed("primary".into())),
+                }),
+                file,
+            }));
+        });
+        rx
+    };
+    let file = world.dir.join("p.png").display().to_string();
+    let cut = ask(&file);
+    window.until_window("asked for its picture", |w| pictures(w).len() == 1);
+    let first = pictures(&window)[0].clone();
+    let old = world.pid().unwrap();
+
+    world.run(&["upgrade-server", env!("CARGO_BIN_EXE_tmux")]);
+    let cut = cut.recv_timeout(WAIT).expect("answered at the hand-over");
+    assert!(
+        cut.as_ref()
+            .is_err_and(|e| e.to_string().contains("ask again")),
+        "{cut:?}"
+    );
+    assert_ne!(world.pid(), Some(old), "answered by the old build");
+
+    // Asked again; the window then sends the old ask's picture and the new one's.
+    let again = ask(&file);
+    window.until_window("asked again", |w| pictures(w).len() == 2);
+    let second = pictures(&window)[1].clone();
+    window.send(from_window::Message::PictureTaken(
+        at_language::PictureTaken {
+            through: first.through,
+            width: 1,
+            height: 1,
+            file: first.file.clone(),
+            error: String::new(),
+        },
+    ));
+    window.send(from_window::Message::PictureTaken(
+        at_language::PictureTaken {
+            through: second.through,
+            width: 640,
+            height: 480,
+            file: second.file.clone(),
+            error: String::new(),
+        },
+    ));
+    let taken = again
+        .recv_timeout(WAIT)
+        .expect("answered")
+        .expect("window-picture");
+    assert_eq!(
+        (taken.through, taken.width, taken.height),
+        (second.through, 640, 480),
+        "the second ask got the old ask's picture"
     );
 }

@@ -1115,6 +1115,8 @@ tty_cells_upgrade_save(struct evbuffer *evb, struct tty *tty)
 	upw_u64(o, tty->cells->update);
 	upw_u64(o, tty->cells->shown);
 	upw_u64(o, tty->cells->native);
+	/* The pictures it was asked for and hasn't sent back. */
+	upw_u32(o, server_window_pictures_asked(tty->client));
 	upw_obj(evb, o);
 	evbuffer_free(o);
 }
@@ -1172,6 +1174,9 @@ tty_cells_upgrade_restore(struct upgrade_reader *r, struct tty *tty)
 		tc->shown = upr_u64(&o);
 		tc->native = upr_u64(&o);
 	}
+	/* Pictures nobody waits for now, which a build before it didn't write. */
+	if (o.left != 0)
+		server_window_pictures_stale(tty->client, upr_u32(&o));
 	if (o.error)
 		r->error = 1;
 }
