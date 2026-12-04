@@ -26,7 +26,7 @@ impl World {
         let conf = if cfg!(windows) {
             ""
         } else {
-            "set -g default-command \"PS1='> ' exec /bin/sh\"\n"
+            "option set -g default-command \"PS1='> ' exec /bin/sh\"\n"
         };
         std::fs::write(dir.join("tmux.conf"), conf).unwrap();
         let world = World { name, dir };

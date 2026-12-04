@@ -173,7 +173,7 @@ refused "option set -w -t $PANE default-command calc" default-command
 refused "option set -p -t $PANE remain-on-exit on" remain-on-exit
 refused "option set -p -t $PANE \"#{l:@at-menu}\" calc" @at-menu
 refused "option set -p -t $PANE @claude-session \"x --settings evil.json\"" @claude-session
-refused "option set -p -t $PANE @claude-cwd C:\\x;shell run" @claude-cwd
+refused "option set -p -t $PANE @claude-cwd \"C:\\x;shell run\"" @claude-cwd
 refused "option set -p -t $PANE @strip-plan \"#{E:@at-menu}\"" @strip-plan
 refused "option set -pF -t $PANE @strip-plan \"#{l:#{E:@at-menu}}\"" @strip-plan
 refused "option set -a -p -t $PANE @strip-plan x" -a

@@ -125,6 +125,7 @@ mod tests {
         fn tmux_options_init();
         fn cmd_check_text(text: *const c_char) -> *mut c_char;
         fn format_names_old(text: *const c_char) -> c_int;
+        fn format_alias_text(idx: c_uint, letter: *mut c_char) -> *const c_char;
         fn key_bindings_default_text(idx: c_uint) -> *const c_char;
         fn cmd_default_command(idx: c_uint) -> *const c_char;
         fn options_default_text(
@@ -156,8 +157,9 @@ mod tests {
 
     /// Every default this build reads as the server starts reads with the old names gone
     /// (ORD-23): the default key bindings and menus, the choosers' default commands, the
-    /// at system's commands, starts and option values, and the option table's defaults. Command text is parsed as the server parses
-    /// it, the command text inside its arguments too; an alias's commands likewise; and no
+    /// single-letter format aliases (#W is tab_name), the at system's commands, starts and
+    /// option values, and the option table's defaults. Command text is parsed as the server
+    /// parses it, the command text inside its arguments too; an alias's commands likewise; and no
     /// text names a format variable or an option the old way. No server is started: the
     /// pieces register their commands and the parser runs in this process. Every entry that
     /// doesn't read is listed (the server stops at the first, `fatal: bad default key`).
@@ -201,6 +203,25 @@ mod tests {
         }
         let mut i: c_uint = 0;
         loop {
+            let mut letter: c_char = 0;
+            // SAFETY: NULL past the last; otherwise a C string valid until the next call,
+            // copied before it.
+            let text = unsafe { format_alias_text(i, &mut letter) };
+            if text.is_null() {
+                break;
+            }
+            if letter != 0 {
+                let text = unsafe { CStr::from_ptr(text) }.to_owned();
+                look(
+                    format!("format alias #{}", letter as u8 as char),
+                    &text,
+                    false,
+                );
+            }
+            i += 1;
+        }
+        let mut i: c_uint = 0;
+        loop {
             // SAFETY: NULL past the last; otherwise a static C string.
             let text = unsafe { cmd_default_command(i) };
             if text.is_null() {
@@ -240,11 +261,14 @@ mod tests {
                 let value = text.to_string_lossy().into_owned();
                 if kind == c_int::from(b'c') {
                     look(what, &text, true);
-                } else if let (true, Some((_, commands))) =
-                    (name.starts_with("command-alias["), value.split_once('='))
-                {
-                    let commands = std::ffi::CString::new(commands).expect("no NUL");
-                    look(what, &commands, true);
+                } else if name == "command-alias" || name.starts_with("command-alias[") {
+                    // The option table's default is one string, its items split by ",".
+                    for item in value.split(',') {
+                        if let Some((alias, commands)) = item.split_once('=') {
+                            let commands = std::ffi::CString::new(commands).expect("no NUL");
+                            look(format!("{what} {alias}"), &commands, true);
+                        }
+                    }
                 } else {
                     look(what, &text, false);
                 }

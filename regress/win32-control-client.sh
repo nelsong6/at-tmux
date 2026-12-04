@@ -91,8 +91,8 @@ ctl_has() {
 }
 $TMUX option set -g @tb start
 (
-	echo 'display -p ctl-ok'
-	echo "refresh-client -B 'tb::#{@tb}'"
+	echo 'message show -p ctl-ok'
+	echo "client refresh -B 'tb::#{@tb}'"
 	wait_until ctl_has ': start$'
 	$TMUX option set -g @tb clicked
 	wait_until ctl_has ': clicked$'
@@ -118,11 +118,11 @@ echo "PASS 9: control client exits, server alive"
 $TMUX key bind -Theld x message show held-x
 $TMUX key bind -n C-t client switch -Theld -H -R 'option set -g @released yes'
 (
-	echo 'switch-client -Theld -H'
-	echo 'switch-client -Theld -R new-window'
-	echo 'send-keys -K C-t'
+	echo 'client switch -Theld -H'
+	echo 'client switch -Theld -R "tab new"'
+	echo 'pane send-keys -K C-t'
 	sleep 1
-	echo "display -p 'table=#{client_key_table} released=#{@released}'"
+	echo "message show -p 'table=#{client_key_table} released=#{@released}'"
 	wait_until ctl_has '^table='
 ) | $TMUX -C session attach -tctrl >$CTL 2>&1 &
 wait_until ctl_has '^table=' || fail "hold: no reply: $(cat $CTL)"
@@ -152,9 +152,9 @@ if ci_desktop; then
 		[ -n "$($TMUX option show -gv @global 2>/dev/null)" ]
 	}
 	(
-		echo "display -p 'attached'"
+		echo "message show -p 'attached'"
 		wait_until global_pressed
-		echo "display -p 'global=#{@global}'"
+		echo "message show -p 'global=#{@global}'"
 		wait_until ctl_has '^global='
 	) | $TMUX -C session attach -tctrl >$CTL 2>&1 &
 	wait_until ctl_has '^attached$' || fail "global: no client: $(cat $CTL)"

@@ -18,7 +18,7 @@ cat <<EOF >$TMP
 session new -stest
 EOF
 
-$TMUX -f$TMP start || exit 1
+$TMUX -f$TMP start-server || exit 1
 sleep 1 && $TMUX session has -t=test: || exit 1
 $TMUX ordos end 2>/dev/null
 

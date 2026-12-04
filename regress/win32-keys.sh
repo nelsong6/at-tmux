@@ -169,7 +169,7 @@ $INNER ordos end 2>/dev/null
 trap "rm -f $CFG; $TMUX ordos end 2>/dev/null; $INNER ordos end 2>/dev/null" 0 1 15
 $INNER -f "$CFG" session new -d -sinner -x 80 -y 20 < /dev/null || exit 1
 $TMUX pane send-keys -tkeys "set TMUX=" Enter \
-    "\"$(cygpath -w "$TEST_TMUX")\" -f \"$(cygpath -w "$CFG")\" -L$TEST_SOCKET-inner attach -tinner" Enter
+    "\"$(cygpath -w "$TEST_TMUX")\" -f \"$(cygpath -w "$CFG")\" -L$TEST_SOCKET-inner session attach -tinner" Enter
 wait_until has_clients $INNER ||
 	fail "inner client never attached"
 # Ctrl+B is the at menu, so the prompt is opened on the client by command.

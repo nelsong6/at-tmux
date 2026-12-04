@@ -48,7 +48,7 @@ fail() {
 # checkout's path can hold a word the screen is checked for (TMUX-260: a
 # worktree named tmux-260-crash-log-test put "crash" on the screen).
 home=$(cygpath -w "$OUT")
-$OUTER -f "$(cygpath -m "$OUT/outer.conf")" new -d -c "$home" -x 100 -y 30 </dev/null ||
+$OUTER -f "$(cygpath -m "$OUT/outer.conf")" session new -d -c "$home" -x 100 -y 30 </dev/null ||
     fail 'outer server'
 $OUTER pane send-keys "set TMUX=" Enter
 

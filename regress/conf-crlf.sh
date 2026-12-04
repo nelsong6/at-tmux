@@ -127,7 +127,7 @@ $TMUX config load "$(file_path "$OUT/bare.conf")" || fail "bare CR source"
 check_bare
 $TMUX ordos end
 wait_gone || fail "bare CR source server did not exit"
-$TMUX -f "$(file_path "$OUT/bare.conf")" new -d -s config </dev/null ||
+$TMUX -f "$(file_path "$OUT/bare.conf")" session new -d -s config </dev/null ||
     fail "bare CR startup"
 check_bare
 

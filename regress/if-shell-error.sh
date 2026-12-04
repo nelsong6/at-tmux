@@ -26,5 +26,5 @@ cat <<EOF >$TMP
 wibble wobble
 EOF
 
-echo "source $TMP" | $TMUX -C session new  >$OUT
+echo "config load $TMP" | $TMUX -C session new  >$OUT
 grep -q "^%config-error $TMP:1: unknown command: wibble$" $OUT

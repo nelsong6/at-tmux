@@ -42,7 +42,7 @@ named() {
 SYS=$(cygpath -w "$SYSTEMROOT")
 PING="$SYS\System32\PING.EXE"
 
-$TMUX -f"$(cygpath -m "$CFG")" new -d -s main -n one || fail "start server"
+$TMUX -f"$(cygpath -m "$CFG")" session new -d -s main -n one || fail "start server"
 
 # The first answer is the shell's, named on the server's thread.
 wait_until named main:one cmd || fail "shell not named: $(name)"

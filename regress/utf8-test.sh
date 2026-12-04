@@ -14,9 +14,9 @@ $TMUX ordos end 2>/dev/null
 # that ends as soon as it has written can lose the end of its output, which
 # tmux hasn't read yet, so the capture stopped at a different line each run.
 $TMUX -f/dev/null \
-	  set -g remain-on-exit on \; \
-	  set -g remain-on-exit-format '' \; \
-      new -d -- sh -c "cat UTF-8-test.txt; $TMUX channel wait drawn"
+	  option set -g remain-on-exit on \; \
+	  option set -g remain-on-exit-format '' \; \
+      session new -d -- sh -c "cat UTF-8-test.txt; $TMUX channel wait drawn"
 tries=100
 until $TMUX pane capture -p | grep -q '^THE END'; do
 	tries=$((tries - 1))

@@ -3618,7 +3618,8 @@ fn a_pane_role_with_no_start_record_is_up_when_it_says_so() {
     let b = fake_role_build(&world, "b");
     let words = role_program(&a, "toldready").argv;
     let mut args = vec![
-        "new-window",
+        "tab",
+        "new",
         "-d",
         "-P",
         "-F",

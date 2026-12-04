@@ -255,7 +255,7 @@ impl World {
         let shell = if cfg!(windows) {
             ""
         } else {
-            "set -g default-command \"PS1='> ' exec /bin/sh\"\n"
+            "option set -g default-command \"PS1='> ' exec /bin/sh\"\n"
         };
         std::fs::write(dir.join("tmux.conf"), format!("{shell}{conf}\n")).unwrap();
         let endpoint = match path {
@@ -1734,7 +1734,7 @@ fn stored(window: &Window) -> Vec<(u32, u32, u32, u32, u32, Vec<u8>)> {
 }
 
 fn pictures_from_panes() {
-    let world = World::start("pictures", "set -g status off");
+    let world = World::start("pictures", "option set -g status off");
     let mut window = Window::attach(&world, 80, 24);
     window.until("the window drawn", drawn);
     let pane = world.pane_program("images");
@@ -1787,7 +1787,7 @@ fn pictures_from_panes() {
 fn mouse_paste_focus_and_theme() {
     let world = World::start(
         "input",
-        "set -g mouse on\nset -g focus-events on\nset -g status off",
+        "option set -g mouse on\noption set -g focus-events on\noption set -g status off",
     );
     let mut window = Window::attach(&world, 120, 30);
     window.until("the window drawn", drawn);
@@ -1838,7 +1838,7 @@ fn mouse_paste_focus_and_theme() {
 }
 
 fn spare_space_background_effects() {
-    let world = World::start("spare", "set -g status off");
+    let world = World::start("spare", "option set -g status off");
     let mut window = Window::attach(&world, 80, 24);
     window.until("the window drawn", drawn);
 
@@ -2029,7 +2029,10 @@ fn peak_memory(pid: u32) -> u64 {
 }
 
 fn flood_is_bounded_and_converges() {
-    let world = World::start("flood", "set -g status off\nset -g history-limit 1000");
+    let world = World::start(
+        "flood",
+        "option set -g status off\noption set -g history-limit 1000",
+    );
     let mut window = Window::attach(&world, 80, 24);
     window.until("the window drawn", drawn);
     window.until("a prompt", prompted);
@@ -2065,7 +2068,7 @@ fn flood_is_bounded_and_converges() {
 }
 
 fn wrap_inside_margins() {
-    let world = World::start("wrap", "set -g status off");
+    let world = World::start("wrap", "option set -g status off");
     let mut window = Window::attach(&world, 80, 24);
     window.until("the window drawn", drawn);
     window.until("a prompt", prompted);
@@ -2134,7 +2137,7 @@ fn recorded(path: &std::path::Path) -> Vec<FromSessions> {
 }
 
 fn record_output_keeps_batches() {
-    let world = World::start("record", "set -g record-output on");
+    let world = World::start("record", "option set -g record-output on");
     let mut window = Window::attach(&world, 80, 24);
     window.until("the window drawn", drawn);
     window.until("a prompt", prompted);
@@ -2177,7 +2180,7 @@ fn record_output_keeps_batches() {
 }
 
 fn carried_across_upgrade_server() {
-    let world = World::start("carry", "set -g status off");
+    let world = World::start("carry", "option set -g status off");
     let mut window = Window::attach(&world, 80, 24);
     window.until("the window drawn", drawn);
     window.until("a prompt", prompted);
@@ -2271,7 +2274,7 @@ fn old_endpoint(label: &str) -> String {
 }
 
 fn serves_under_its_own_name_after_a_move() {
-    let mut world = World::start_at("endpoint", "set -g status off", Some(&old_endpoint));
+    let mut world = World::start_at("endpoint", "option set -g status off", Some(&old_endpoint));
     let label = world.name.clone();
     let Endpoint::Path(old) = world.endpoint.clone() else {
         unreachable!()

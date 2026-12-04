@@ -8,7 +8,7 @@ PATH=/bin:/usr/bin
 TMUX="$TEST_TMUX -Ltest"
 $TMUX ordos end 2>/dev/null
 
-TERM=$($TMUX start \; option show -gv default-terminal)
+TERM=$($TMUX start-server \; option show -gv default-terminal)
 TMP=$(mktemp)
 OUT=$(mktemp)
 SCRIPT=$(mktemp)

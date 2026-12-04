@@ -172,7 +172,7 @@ low() {
 	    -File "$(cygpath -w "$(dirname "$0")/win32-low.ps1")" -Exe "$EXE" \
 	    -Arguments "-L$TEST_SOCKET $1"
 }
-[ "$(low 'display-message -p "#{pid}"' | tr -d '\r')" = "$PID1" ] ||
+[ "$(low 'message show -p "#{pid}"' | tr -d '\r')" = "$PID1" ] ||
 	fail "a client at Low didn't reach the new server"
 low 'shell run "echo hi"' >/dev/null && fail "at Low, run-shell ran after the upgrade"
 

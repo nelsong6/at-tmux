@@ -48,7 +48,7 @@ SYS=$(cygpath -w "$SYSTEMROOT")
 RESUME="$SYS\System32\cmd.exe /c \"$SYS\System32\PING.EXE -n 300 127.0.0.1 >nul & rem {id}\""
 
 start_server() {
-	$TMUX -f"$(cygpath -m "$CFG")" new -d -s main -n one || fail "start server"
+	$TMUX -f"$(cygpath -m "$CFG")" session new -d -s main -n one || fail "start server"
 	$TMUX option set -g @session-set-dir "$WDIR" || fail "set dir"
 	$TMUX option set -g @session-set-resume "$RESUME" || fail "set resume"
 	$TMUX option set -g @session-set-resume-codex "$RESUME" || fail "set codex resume"

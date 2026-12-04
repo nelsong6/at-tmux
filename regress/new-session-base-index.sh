@@ -14,12 +14,12 @@ trap "rm -f $TMP" 0 1 15
 
 cat <<EOF >$TMP
 option set -g base-index 100
-new
-set base-index 200
+session new
+option set base-index 200
 tab new
 EOF
 
-$TMUX -f$TMP start
+$TMUX -f$TMP start-server
 echo $($TMUX tab list -F'#{tab_index}') >$TMP
 (echo "100 200"|cmp -s - $TMP) || exit 1
 $TMUX ordos end 2>/dev/null

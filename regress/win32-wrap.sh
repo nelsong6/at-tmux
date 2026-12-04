@@ -46,7 +46,7 @@ wait_until attached || { echo "client never attached"; $OUTER pane capture -p; e
 touch "$OUT/go"
 EXPECTED="$(printf 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAZ\nwrapped')"
 rows() {
-	$1 capture-pane -p 2>/dev/null | tr -d '\r' | head -2
+	$1 pane capture -p 2>/dev/null | tr -d '\r' | head -2
 }
 inner_has() {
 	[ "$(rows "$TMUX")" = "$EXPECTED" ]

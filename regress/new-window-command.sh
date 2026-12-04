@@ -13,13 +13,13 @@ TMP=$(mktemp)
 trap "rm -f $TMP" 0 1 15
 
 cat <<EOF >$TMP
-new
+session new
 tab new sleep 101
 tab new -- sleep 102
 tab new "sleep 103"
 EOF
 
-$TMUX -f$TMP start
+$TMUX -f$TMP start-server
 [ $($TMUX tab list|wc -l) -eq 4 ] || exit 1
 $TMUX ordos end 2>/dev/null
 

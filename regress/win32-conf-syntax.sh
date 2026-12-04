@@ -23,7 +23,7 @@ server_gone() {
 # The start is held only to the runner's TEST_TIMEOUT, as every test's is:
 # WAIT_TIMEOUT is for a parse that hangs, and a server start on a busy runner
 # can take longer (TMUX-263: one ran past it with four tests running beside).
-$TEST_TMUX -L$TEST_SOCKET -fNUL start \; option set -s exit-empty off </dev/null ||
+$TEST_TMUX -L$TEST_SOCKET -fNUL start-server \; option set -s exit-empty off </dev/null ||
     { echo "FAIL: the server didn't start"; exit 1; }
 
 COUNT=0

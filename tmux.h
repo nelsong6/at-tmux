@@ -2036,6 +2036,7 @@ int		 format_field(struct format_tree *, const char *,
 char		*format_lookup(struct format_tree *, const char *);
 char		*format_rename_old(const char *);
 int		 format_names_old(const char *);
+const char	*format_alias_text(u_int, char *);
 char		*format_single(struct cmdq_item *, const char *,
 		     struct client *, struct session *, struct winlink *,
 		     struct window_pane *);

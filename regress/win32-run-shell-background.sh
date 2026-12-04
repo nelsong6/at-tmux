@@ -32,7 +32,7 @@ option set -g status off
 key bind -n F5 shell run -b "echo tmux101-pressed& exit 5"
 shell run -b "echo tmux101-config& exit 6"
 EOF
-$TMUX -f "$(cygpath -m "$OUT/test.conf")" new -d -x100 -y30 -s w -n home \
+$TMUX -f "$(cygpath -m "$OUT/test.conf")" session new -d -x100 -y30 -s w -n home \
     </dev/null || fail "start server"
 LOG="$OUT/tmux.log"
 

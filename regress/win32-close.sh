@@ -54,7 +54,7 @@ shows() {
 }
 upgrade_reason() { $TMUX message show -p '#{server_upgrade}' | grep -q "$1"; }
 
-$TMUX -f"$(cygpath -m "$CFG")" new -d -s main -n keep || fail "start server"
+$TMUX -f"$(cygpath -m "$CFG")" session new -d -s main -n keep || fail "start server"
 $TMUX option set -g @session-set-dir "$WDIR" || fail "set dir"
 
 # A program that handles the close event finishes its handler, and its

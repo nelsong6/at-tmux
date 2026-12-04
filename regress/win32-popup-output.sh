@@ -97,10 +97,10 @@ option set -g default-shell "$PS"
 option set -g status off
 EOF
 
-$TMUX -f "$(cygpath -m "$CFG")" new -d -x100 -y30 \
+$TMUX -f "$(cygpath -m "$CFG")" session new -d -x100 -y30 \
     "& '$PS' -NoProfile -ExecutionPolicy Bypass -File '$(cygpath -m "$OUT/pane.ps1")' -Dir '$(cygpath -w "$OUT")'" \
     </dev/null || exit 1
-$OUTER -f "$(cygpath -m "$CFG")" new -d -x100 -y30 \
+$OUTER -f "$(cygpath -m "$CFG")" session new -d -x100 -y30 \
     "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET session attach" </dev/null || exit 1
 
 attached() {

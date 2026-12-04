@@ -55,7 +55,7 @@ EXE=$(cygpath -ma "$TEST_TMUX")
 i=0
 while [ $i -lt 70 ]; do
 	$TMUX channel lock "process-watch-$i" || fail "lock $i"
-	$TMUX shell run -b "\"$EXE\" -L$TEST_SOCKET wait-for -L process-watch-$i" ||
+	$TMUX shell run -b "\"$EXE\" -L$TEST_SOCKET channel lock process-watch-$i" ||
 	    fail "run-shell -b $i"
 	i=$((i + 1))
 done

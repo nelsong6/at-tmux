@@ -27,7 +27,7 @@ cat <<EOF >$TMP
 session new -sfoo -nfoo0; tab new -nfoo1; tab new -nfoo2
 session new -sbar -nbar0; tab new -nbar1; tab new -nbar2
 EOF
-$TMUX -f$TMP start </dev/null || exit 1
+$TMUX -f$TMP start-server </dev/null || exit 1
 sleep 1
 $TMUX tab list -aF '#{session_name},#{tab_name}'|sort >$TMP || exit 1
 PID=$($TMUX message show -p '#{pid}') || exit 1
@@ -50,7 +50,7 @@ session new -sbar -nbar0
 tab new -nbar1
 tab new -nbar2
 EOF
-$TMUX -f$TMP start </dev/null || exit 1
+$TMUX -f$TMP start-server </dev/null || exit 1
 sleep 1
 $TMUX tab list -aF '#{session_name},#{tab_name}'|sort >$TMP || exit 1
 PID=$($TMUX message show -p '#{pid}') || exit 1

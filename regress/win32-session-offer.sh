@@ -190,7 +190,7 @@ $TMUX session restore -d "$(cygpath -m "$OUT/test.conf")" 2>/dev/null &&
 # offer, in place of the fresh session, and the first client lands on the
 # session it showed.
 cat >"$OUT/reboot.conf" <<EOF
-source '$CONF'
+config load '$CONF'
 option set -g @session-set-signin 4102444800
 EOF
 BASE=$(basename "${SNAP%.set}")
@@ -201,7 +201,7 @@ $TMUX client switch -c "$CLIENT" -t alpha
 wait_until snap_has "$SNAP" "^attached${T}alpha$" || fail "alpha not saved"
 fifth=$(sed -n "s/^start${T}//p" "$SNAP" | tr -d '\r')
 stop
-$TMUX -f "$(cygpath -m "$OUT/reboot.conf")" new -d -s primary || fail "start sixth server"
+$TMUX -f "$(cygpath -m "$OUT/reboot.conf")" session new -d -s primary || fail "start sixth server"
 wait_until test -f "$OUT/archive/$BASE-$fifth.set" || fail "not restored unasked"
 sessions_are "alpha alpha-2 main main-2 other other-2 primary zed zed-2" || fail "silent restore's sessions"
 windows_are main "one two three" || fail "silent restore's windows"
@@ -219,12 +219,12 @@ stop
 # second pane) leaves the fresh session and the set, and the next server offers
 # it rather than running it again.
 sed -i "s/^window${T}\([0-9]*\)${T}[0-9]*${T}[0-9]*${T}/window${T}\1${T}3${T}1${T}/" "$SNAP"
-$TMUX -f "$(cygpath -m "$OUT/reboot.conf")" new -d -s primary || fail "start seventh server"
+$TMUX -f "$(cygpath -m "$OUT/reboot.conf")" session new -d -s primary || fail "start seventh server"
 wait_until messages_have "restore after a reboot failed" || fail "failure not recorded"
 wait_until sessions_are primary || fail "fresh session not back"
 snap_has "$PREVIOUS" "^start${T}$sixth$" || fail "failed restore lost its set"
 stop
-$TMUX -f "$(cygpath -m "$OUT/reboot.conf")" new -d -s primary || fail "start eighth server"
+$TMUX -f "$(cygpath -m "$OUT/reboot.conf")" session new -d -s primary || fail "start eighth server"
 attach
 wait_until messages_have "offered as the previous set" || fail "set not offered"
 sessions_are primary || fail "restore ran again unasked"
@@ -240,7 +240,7 @@ wait_until snap_has "$SNAP" "${T}gone${T}" || fail "gone not saved"
 eighth=$(sed -n "s/^start${T}//p" "$SNAP" | tr -d '\r')
 stop
 rm -f "$OUT/gone.exe"
-$TMUX -f "$(cygpath -m "$OUT/reboot.conf")" new -d -s primary || fail "start ninth server"
+$TMUX -f "$(cygpath -m "$OUT/reboot.conf")" session new -d -s primary || fail "start ninth server"
 wait_until test -f "$OUT/archive/$BASE-$eighth.set" || fail "a lost program stopped the restore"
 wait_until messages_have "a shell in place of: primary.* (gone), can't start" ||
     fail "the lost program isn't reported"

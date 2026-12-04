@@ -234,7 +234,7 @@ table at.table <<'EOF'
 {"name":"keeper","entry":"@EXE@","args":["-S","{socket}","channel","wait","keeper-waits"],"place":"at-background","whole":false,"keep":true,"order":0,"serves":[],"restart":[],"readiness":"started"}
 {"name":"once","entry":"@EXE@","args":["-S","{socket}","shell","run","echo once>>@ONCE@"],"place":"at-background","whole":false,"keep":false,"order":1,"serves":[],"restart":[],"readiness":"started"}
 EOF
-ORDOS_PROGRAMS_TABLE="$M/at.table" $TMUX -f "$(cygpath -m "$OUT/test.conf")" new -d -s primary </dev/null ||
+ORDOS_PROGRAMS_TABLE="$M/at.table" $TMUX -f "$(cygpath -m "$OUT/test.conf")" session new -d -s primary </dev/null ||
     fail "start the at server"
 # shellcheck disable=SC2329 # called by name, through wait_until, a trap or another such helper
 keepers_are() {

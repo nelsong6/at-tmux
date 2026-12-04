@@ -42,7 +42,7 @@ option set -s command-alias[101] 'go-nowhere=shell run -C "#{E:@no-menu}"'
 option set -s command-alias[102] 'clock-mode=message show clock'
 key bind -n F6 session reorder
 EOF
-$TMUX -f "$(cygpath -m "$OUT/test.conf")" new -d -x100 -y30 -n first \
+$TMUX -f "$(cygpath -m "$OUT/test.conf")" session new -d -x100 -y30 -n first \
     </dev/null || exit 1
 $TMUX tab new -d -n second || exit 1
 

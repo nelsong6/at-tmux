@@ -199,10 +199,10 @@ static const char *format_upper[] = {
 	NULL,		/* C */
 	"pane_id",	/* D */
 	NULL,		/* E */
-	"window_flags",	/* F */
+	"tab_flags",	/* F */
 	NULL,		/* G */
 	"host",		/* H */
-	"window_index",	/* I */
+	"tab_index",	/* I */
 	NULL,		/* J */
 	NULL,		/* K */
 	NULL,		/* L */
@@ -216,7 +216,7 @@ static const char *format_upper[] = {
 	"pane_title",	/* T */
 	NULL,		/* U */
 	NULL,		/* V */
-	"window_name",	/* W */
+	"tab_name",	/* W */
 	NULL,		/* X */
 	NULL,		/* Y */
 	NULL		/* Z */
@@ -3706,6 +3706,34 @@ format_names_old(const char *text)
 
 	free(renamed);
 	return (changed);
+}
+
+/*
+ * The idx'th single-character alias's variable (#W is tab_name), or NULL past
+ * the last; *letter is its letter, 0 for an unused one. For the check that no
+ * alias names a variable the old way (defaults_all_read).
+ */
+const char *
+format_alias_text(u_int idx, char *letter)
+{
+	static char	 text[64];
+	const char	*name;
+
+	if (idx < nitems(format_upper)) {
+		*letter = 'A' + idx;
+		name = format_upper[idx];
+	} else if (idx - nitems(format_upper) < nitems(format_lower)) {
+		idx -= nitems(format_upper);
+		*letter = 'a' + idx;
+		name = format_lower[idx];
+	} else
+		return (NULL);
+	if (name == NULL) {
+		*letter = 0;
+		return ("");
+	}
+	xsnprintf(text, sizeof text, "#{%s}", name);
+	return (text);
 }
 
 char *
