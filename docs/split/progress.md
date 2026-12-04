@@ -908,6 +908,11 @@ findings change interfaces.md 5.1 or need a ruling.
    roles' three listeners hear these events today, and each only calls at-defaults
    (`at_defaults_init`, `_late`, `_option`), so moving them changes no order.
 
+Done since the plan was written (compile-only, not run): 2 above, as 93f01f2a (the move tells
+the link how many windows it is starting, `window_move_coming`) and 37e3067a (the link's own move
+request dropped, a change of behaviour). Measured after: the window calls the move 0 times; the
+move's cut (1) is next, then the crates.
+
 ### Findings that change interfaces.md 5.1 (for the hub)
 
 - **libevent goes with the platform, not sessions.** osdep-windows.c and win32-pty.c use
@@ -980,7 +985,8 @@ findings change interfaces.md 5.1 or need a ruling.
 | 90ef2f1c | 4 roles | built; WSL check | runner-2: 28 passed, 1 failed (the successor test); regress win32-programs and win32-upgrade passed |
 | 43cdab8b | record noted per change | built; WSL check | runner-3: the same 28 and 1; both regress passed; the log showed no roles part |
 | d4509399, 46a4c0df, d593b55c, a6778934 | move, roles fix, platform, sessions | built; WSL check | full cycle asked of runner-3 on a6778934 |
-| 4a7da994, 2b54f1a1 | 4 item 3 | built, Rust tests compiled (cargo build --tests -j 4); WSL check | full cycle and the bridge test asked of runner-3 on 2b54f1a1 |
+| 4a7da994, 2b54f1a1 | 4 item 3 | built, Rust tests compiled (cargo build --tests -j 4); WSL check | full cycle and the bridge test asked of runner-3 on 2b54f1a1 (the hub folded a6778934's cycle into it) |
+| e973ccef, 93f01f2a, 37e3067a | crates plan; window's two calls into the move | built; WSL check | nothing |
 
 The WSL checks are `gcc -fsyntax-only` with build.rs's Linux flags; WSL here is Ubuntu 20.04
 (glibc 2.31), which lacks `strlcpy`, `strlcat` and `closefrom`, so those three are reported
