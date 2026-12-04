@@ -1696,6 +1696,28 @@ upgrade_busy(void)
 		return (xstrdup("a client is connecting"));
 	if ((reason = server_tool_busy(NULL)) != NULL)
 		return (reason);
+	/*
+	 * Panes first: a client running a command is often the one asking for
+	 * the status (display -p), and would hide what holds the move.
+	 */
+	RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
+		if (!window_copy_upgrade_carries(wp)) {
+			xasprintf(&reason, "pane %%%u is in %s", wp->id,
+			    TAILQ_FIRST(&wp->modes)->mode->name);
+		} else if (wp->pipe_fd != -1)
+			xasprintf(&reason, "pane %%%u is piped", wp->id);
+		else if (wp->draw_wait != NULL)
+			xasprintf(&reason, "pane %%%u is waiting to draw",
+			    wp->id);
+		else if (wp->flags & PANE_CLOSING)
+			xasprintf(&reason, "pane %%%u is closing", wp->id);
+#ifdef _WIN32
+		else if (wp->fd != -1 && wp->win32_pty == NULL)
+			xasprintf(&reason, "pane %%%u has no console", wp->id);
+#endif
+		if (reason != NULL)
+			return (reason);
+	}
 	TAILQ_FOREACH(c, &clients, entry) {
 		if (c->flags & (CLIENT_DEAD|CLIENT_EXIT|CLIENT_SUSPENDED))
 			xasprintf(&reason, "client %s is closing", c->name);
@@ -1730,24 +1752,6 @@ upgrade_busy(void)
 		else if ((c->flags & CLIENT_CONTROL) && !control_all_done(c))
 			xasprintf(&reason, "client %s has output waiting",
 			    c->name);
-		if (reason != NULL)
-			return (reason);
-	}
-	RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
-		if (!window_copy_upgrade_carries(wp)) {
-			xasprintf(&reason, "pane %%%u is in %s", wp->id,
-			    TAILQ_FIRST(&wp->modes)->mode->name);
-		} else if (wp->pipe_fd != -1)
-			xasprintf(&reason, "pane %%%u is piped", wp->id);
-		else if (wp->draw_wait != NULL)
-			xasprintf(&reason, "pane %%%u is waiting to draw",
-			    wp->id);
-		else if (wp->flags & PANE_CLOSING)
-			xasprintf(&reason, "pane %%%u is closing", wp->id);
-#ifdef _WIN32
-		else if (wp->fd != -1 && wp->win32_pty == NULL)
-			xasprintf(&reason, "pane %%%u has no console", wp->id);
-#endif
 		if (reason != NULL)
 			return (reason);
 	}
