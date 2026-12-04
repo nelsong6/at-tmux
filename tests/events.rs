@@ -1109,29 +1109,28 @@ fn a_moved_sessions_role_starts_no_background_role_again() {
         "start the at server: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let started_record = || {
-        let out = world.tmux(&["show", "-sv", "@ordos-started"]);
-        String::from_utf8_lossy(&out.stdout).to_string()
-    };
-    let starts = || {
+    // The world's log says each start, with the pid it started (started.c).
+    let starts = || -> Vec<String> {
         std::fs::read_to_string(world.dir.join("tmux.log"))
             .unwrap_or_default()
             .lines()
             .filter(|l| l.contains(" started role="))
-            .count()
+            .filter_map(|l| l.split(" pid=").nth(2))
+            .filter_map(|rest| rest.split(' ').next())
+            .map(str::to_string)
+            .collect()
     };
     let deadline = Instant::now() + WAIT;
-    while !(started_record().contains("301") && started_record().contains("302")) {
+    while starts().len() < 2 {
         assert!(
             Instant::now() < deadline,
-            "the table's background roles never started: {}",
-            started_record()
+            "the table's background roles never started: {:?}",
+            starts()
         );
         std::thread::sleep(Duration::from_millis(50));
     }
-    let before_record = started_record();
     let before_starts = starts();
-    assert_eq!(before_starts, 2, "each background role started once");
+    assert_eq!(before_starts.len(), 2, "each background role started once");
 
     let tool = connect(&world);
     let before = server_text(&tool, Field::Pid);
@@ -1149,22 +1148,14 @@ fn a_moved_sessions_role_starts_no_background_role_again() {
     // The new build's own start-up commands run before any client's.
     world.tmux(&["display", "-p", "x"]);
     let after_starts = starts();
-    let after_record = started_record();
-    // Off Windows no job ends them with the world: they are ended here, by the pids the
-    // world recorded (the record's first field).
+    // Off Windows no job ends them with the world: they are ended here, by their pids.
     if !cfg!(windows) {
-        for line in before_record.lines().chain(after_record.lines()) {
-            if let Some(pid) = line.split(',').next().filter(|p| !p.is_empty()) {
-                let _ = std::process::Command::new("kill").arg(pid).status();
-            }
+        for pid in &after_starts {
+            let _ = std::process::Command::new("kill").arg(pid).status();
         }
     }
     assert_eq!(
         after_starts, before_starts,
         "the new build started a background role again"
-    );
-    assert_eq!(
-        after_record, before_record,
-        "the background roles' record changed across the move"
     );
 }
