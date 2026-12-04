@@ -959,6 +959,8 @@ upgrade_save_pane(struct evbuffer *evb, struct window_pane *wp,
 #ifdef _WIN32
 	struct win32_pty_handoff	 h;
 #endif
+	struct environ_entry		*ee;
+	u_int				 n;
 	int				 i;
 
 	upw_u32(o, wp->id);
@@ -1021,6 +1023,25 @@ upgrade_save_pane(struct evbuffer *evb, struct window_pane *wp,
 		    EVBUFFER_LENGTH(bufferevent_get_output(wp->event)));
 	} else
 		upw_data(o, NULL, 0);
+	/*
+	 * Its program's start environment (what -e gave it), for the move's
+	 * respawn; after the input, so a build before it ignores it.
+	 */
+	n = 0;
+	if (wp->start_environ != NULL) {
+		for (ee = environ_first(wp->start_environ); ee != NULL;
+		    ee = environ_next(ee))
+			n++;
+	}
+	upw_u32(o, n);
+	if (n != 0) {
+		for (ee = environ_first(wp->start_environ); ee != NULL;
+		    ee = environ_next(ee)) {
+			upw_str(o, ee->name);
+			upw_str(o, ee->value);
+			upw_u32(o, ee->flags);
+		}
+	}
 	upw_obj(evb, o);
 	evbuffer_free(o);
 	return (0);
@@ -1040,9 +1061,9 @@ upgrade_read_pane(struct upgrade_reader *o, struct window_pane *wp, int moved)
 	struct win32_pty_handoff	 h;
 #endif
 	struct grid			*gd;
-	u_int				 xoff, yoff, flags;
-	int				 i;
-	char				*s;
+	u_int				 xoff, yoff, flags, n;
+	int				 i, envflags;
+	char				*s, *name, *value;
 	const void			*data;
 	size_t				 size;
 
@@ -1144,6 +1165,30 @@ upgrade_read_pane(struct upgrade_reader *o, struct window_pane *wp, int moved)
 		data = upr_data(o, &size);
 		if (size != 0 && !o->error)
 			upgrade_keep_input(wp, data, size);
+	}
+	/* Its program's start environment; none before TMUX-299. */
+	if (wp->start_environ != NULL)
+		environ_free(wp->start_environ);
+	wp->start_environ = environ_create();
+	if (o->left >= sizeof (uint32_t)) {
+		n = upr_u32(o);
+		if (n > o->left)
+			o->error = 1;
+		for (i = 0; i < (int)n && !o->error; i++) {
+			name = upr_str(o);
+			value = upr_str(o);
+			envflags = (int)upr_u32(o);
+			if (name != NULL && !o->error) {
+				if (value == NULL)
+					environ_clear(wp->start_environ, name);
+				else {
+					environ_set(wp->start_environ, name,
+					    envflags, "%s", value);
+				}
+			}
+			free(name);
+			free(value);
+		}
 	}
 }
 
