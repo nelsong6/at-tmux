@@ -4217,7 +4217,10 @@ struct resident_menu;
 int		 resident_prepare(const char *);
 void		 resident_roles(void (*)(void *, char *, pid_t, char *, int,
 		     char **), void *);
-int		 resident_move(pid_t, const char *, pid_t *, char **);
+/* A move's resident replacement is up (1), or ended first (0) with its exit. */
+typedef void (*resident_moved_cb)(void *, int, int);
+int		 resident_move(pid_t, const char *, resident_moved_cb, void *,
+		     pid_t *, char **);
 struct resident_menu *resident_open(const char *, int, char **, const char *,
 		    u_int, u_int, const void *, size_t, struct evbuffer *,
 		    struct job *);

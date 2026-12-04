@@ -41,9 +41,12 @@
  * (fzt-automate), the build the folder it was last started from (this sessions
  * role's own until a move says otherwise), so a restart after a crash runs the
  * same build. list-roles names it, so the move sees it as any role: when its
- * record changed, the move retires it (no more menus; ended once the menus it
- * has end) and starts its replacement from the new build (resident_move). In
- * this repo's own tmux, with no world file, the program runs as given.
+ * record changed, the move starts its replacement from the new build, which is
+ * up once it says it serves: a 'U' frame (id 0, no data) as it starts serving.
+ * Then the old copy is retired (no more menus; ended once the menus it has end);
+ * a replacement that ends first is answered failed and the old copy serves on
+ * (resident_move). In this repo's own tmux, with no world file, the program
+ * runs as given.
  */
 
 #define RESIDENT_HEADER 9
@@ -60,6 +63,10 @@ struct resident {
 	u_int			 menus;	/* menus open on it */
 	u_int			 over;	/* its last menu's pane id + 1, or 0 */
 	int			 busy;	/* in its own callback: not freed yet */
+	int			 up;	/* it said it serves ('U') */
+	struct resident		*replaces; /* a move's: the copy it replaces once up */
+	resident_moved_cb	 moved;	/* the move waiting for it to be up */
+	void			*moved_arg;
 
 	TAILQ_ENTRY(resident)	 entry;
 };
@@ -229,8 +236,10 @@ resident_get(const char *program)
 {
 	struct resident	*r;
 
+	/* A move's replacement takes menus only once it is up. */
 	TAILQ_FOREACH(r, &residents, entry) {
-		if (!r->quit && strcmp(r->program, program) == 0)
+		if (!r->quit && r->replaces == NULL &&
+		    strcmp(r->program, program) == 0)
 			break;
 	}
 	if (r == NULL) {
@@ -332,18 +341,23 @@ resident_roles(void (*cb)(void *, char *, pid_t, char *, int, char **),
 }
 
 /*
- * The move: the resident whose process is pid is retired (it takes no more
- * menus and is ended once the menus it has end) and its replacement starts from
- * folder's build, taking every menu from now on. 0 with the new copy's pid, or
- * -1 with why, the old copy untouched.
+ * The move: a replacement for the resident whose process is pid starts from
+ * folder's build. The old copy takes every menu until the new one says it is up
+ * (its 'U' frame): then the old copy is retired (no more menus; ended once the
+ * menus it has end), the new one takes every menu, and cb is told it is up. A
+ * new copy that ends first is forgotten, the old copy never having stopped,
+ * and cb is told it ended, with its exit (kb ordos-move-moved-means-running).
+ * 0 with the new copy's pid, or -1 with why, the old copy untouched.
  */
 int
-resident_move(pid_t pid, const char *folder, pid_t *new_pid, char **cause)
+resident_move(pid_t pid, const char *folder, resident_moved_cb cb, void *arg,
+    pid_t *new_pid, char **cause)
 {
 	struct resident	*r, *nr;
 
 	TAILQ_FOREACH(r, &residents, entry) {
-		if (!r->quit && r->job != NULL && job_get_pid(r->job) == pid)
+		if (!r->quit && r->replaces == NULL && r->job != NULL &&
+		    job_get_pid(r->job) == pid)
 			break;
 	}
 	if (r == NULL) {
@@ -353,6 +367,9 @@ resident_move(pid_t pid, const char *folder, pid_t *new_pid, char **cause)
 	nr = xcalloc(1, sizeof *nr);
 	nr->program = xstrdup(r->program);
 	nr->folder = xstrdup(folder);
+	nr->replaces = r;
+	nr->moved = cb;
+	nr->moved_arg = arg;
 	if (resident_start(nr) != 0) {
 		xasprintf(cause, "its new copy didn't start from %s; the old "
 		    "copy carries on", folder);
@@ -363,11 +380,30 @@ resident_move(pid_t pid, const char *folder, pid_t *new_pid, char **cause)
 	}
 	TAILQ_INSERT_TAIL(&residents, nr, entry);
 	*new_pid = job_get_pid(nr->job);
-	log_debug("%s: %s from %s, pid %ld", __func__, nr->program, folder,
-	    (long)*new_pid);
-	r->quit = 1;
-	resident_retire(r);
+	log_debug("%s: %s from %s, pid %ld, up once it says so", __func__,
+	    nr->program, folder, (long)*new_pid);
 	return (0);
+}
+
+/* r says it serves: a move's replacement takes over from the copy it replaces. */
+static void
+resident_up(struct resident *r)
+{
+	struct resident		*old = r->replaces;
+	resident_moved_cb	 cb = r->moved;
+
+	if (r->up)
+		return;
+	r->up = 1;
+	log_debug("%s: %s", __func__, r->program);
+	if (old == NULL)
+		return;
+	r->replaces = NULL;
+	r->moved = NULL;
+	old->quit = 1;
+	resident_retire(old);
+	if (cb != NULL)
+		cb(r->moved_arg, 1, 0);
 }
 
 /* Frames from a resident: what its menus draw, and their exits. */
@@ -401,6 +437,9 @@ resident_update_cb(struct job *job)
 			if (rm != NULL)
 				job_resident_output(rm->job, p, len);
 			break;
+		case 'U':
+			resident_up(r);
+			break;
 		case 'X':
 			if (rm != NULL) {
 				code = len >= 4 ? (int)resident_get32(p) : 1;
@@ -424,6 +463,8 @@ resident_complete_cb(struct job *job)
 	const char		*why;
 	char			*text, code[16];
 	int			 status = job_get_status(job);
+	resident_moved_cb	 cb;
+	void			*arg;
 
 	r->job = NULL;
 	r->busy = 1;
@@ -448,6 +489,18 @@ resident_complete_cb(struct job *job)
 	}
 
 	r->busy = 0;
+	/* A move's replacement that ended before it was up: the old copy serves on. */
+	if (r->replaces != NULL) {
+		cb = r->moved;
+		arg = r->moved_arg;
+		TAILQ_REMOVE(&residents, r, entry);
+		free(r->program);
+		free(r->folder);
+		free(r);
+		if (cb != NULL)
+			cb(arg, 0, WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+		return;
+	}
 	if (r->quit) {
 		resident_retire(r);
 		return;

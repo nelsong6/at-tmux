@@ -86,6 +86,10 @@ const TESTS: &[Test] = &[
         move_starts_a_resident_from_the_new_build,
     ),
     (
+        "move_fails_a_resident_that_ends_before_it_serves",
+        move_fails_a_resident_that_ends_before_it_serves,
+    ),
+    (
         "raise_window_tells_the_running_window",
         raise_window_tells_the_running_window,
     ),
@@ -99,8 +103,16 @@ fn main() {
     // The move's fake build (fake_build): started by the world as `ordos window --world
     // <name> [--behind]`, it is a window that connects and stays until its world ends it.
     let args: Vec<String> = std::env::args().collect();
-    // A menu resident (resident_build): it stays until its world closes its pipe.
+    // A menu resident (resident_build): it says it serves (a 'U' frame) and stays until its
+    // world closes its pipe; from a build folder named `dies` it exits 3 before saying so.
     if args.get(1).map(String::as_str) == Some("--serve") {
+        let exe = std::env::current_exe().unwrap();
+        if exe.parent().and_then(|p| p.file_name()) == Some(std::ffi::OsStr::new("dies")) {
+            std::process::exit(3);
+        }
+        let mut out = std::io::stdout();
+        let _ = out.write_all(&[b'U', 0, 0, 0, 0, 0, 0, 0, 0]);
+        let _ = out.flush();
         let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
         return;
     }
@@ -763,6 +775,42 @@ fn move_starts_a_resident_from_the_new_build() {
         assert!(Instant::now() < deadline, "the old copy {old} still runs");
         std::thread::sleep(Duration::from_millis(100));
     }
+}
+
+/// A menu resident's replacement is up only once it says it serves (its 'U' frame), and the
+/// old copy takes the menus until then: one that ends first is answered failed with its exit,
+/// and the old copy, which never stopped, serves on (kb ordos-move-moved-means-running; it was
+/// answered moved once spawned, and the old copy retired at once).
+fn move_fails_a_resident_that_ends_before_it_serves() {
+    let world = World::start("resident-dies", "");
+    let a = resident_build(&world, "a");
+    let dies = resident_build(&world, "dies");
+    world.run(&["start-program", "-S", &a.join(MENUS).display().to_string()]);
+    let (old, _) = resident_role(&world).expect("the resident among the roles");
+
+    let answer = move_window(&world, &dies, "", None, &["menus"])
+        .recv_timeout(WAIT)
+        .expect("the move answered");
+    let menus = answer
+        .roles
+        .iter()
+        .find(|r| r.role == "menus")
+        .unwrap_or_else(|| panic!("the resident in the move's answer: {answer:?}"));
+    assert_eq!(
+        menus.outcome(),
+        at_language::MoveOutcome::MoveFailed,
+        "{menus:?}"
+    );
+    assert_eq!(menus.exit, 3, "its new copy's exit: {menus:?}");
+    assert_eq!(
+        menus.restored(),
+        at_language::RoleRestored::Running,
+        "{menus:?}"
+    );
+    let (now, folder) = resident_role(&world).expect("the old copy among the roles");
+    assert_eq!(now, old, "the old copy serves on");
+    assert_eq!(folder, a.display().to_string(), "from the old build");
+    assert!(running(old), "the old copy runs");
 }
 
 /// The sessions role moves in the same move as a window: the old build answers both pending

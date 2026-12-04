@@ -817,7 +817,8 @@ enum move_pending_kind {
 	MOVE_PENDING_PANE,		/* respawned in its pane */
 	MOVE_PENDING_BACKGROUND,	/* restarted outside panes */
 	MOVE_PENDING_ITSELF,		/* moves itself on Moving */
-	MOVE_PENDING_WINDOW		/* a window, once its notice says so */
+	MOVE_PENDING_WINDOW,		/* a window, once its notice says so */
+	MOVE_PENDING_RESIDENT		/* a menu resident, once it says it serves */
 };
 struct move_pending {
 	struct move_run		*run;
@@ -1098,6 +1099,25 @@ move_pending_restored(struct move_pending *mp, At__RoleRestored restored)
 }
 
 static void	move_up(void *, const struct started_state *);
+
+/*
+ * A menu resident's replacement is up, or ended before it was: moved, or failed
+ * with its exit, its old copy having served throughout.
+ */
+static void
+move_resident_up(void *arg, int up, int exit)
+{
+	struct move_pending	*mp = arg;
+
+	if (up) {
+		move_pending_done(mp, AT__MOVE_OUTCOME__MOVE_MOVED, NULL, 0,
+		    NULL, mp->new_pid, AT__ROLE_RESTORED__ROLE_RESTORED_NONE);
+		return;
+	}
+	move_pending_done(mp, AT__MOVE_OUTCOME__MOVE_FAILED,
+	    "its new copy ended before it said it serves; the old copy serves on",
+	    exit, "", mp->new_pid, AT__ROLE_RESTORED__ROLE_RESTORED_RUNNING);
+}
 static void	move_restart(void *, const struct started_state *);
 
 /*
@@ -1871,21 +1891,24 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 		}
 		if (r->resident) {
 			/*
-			 * A menu resident: the sessions role holds it, so it is
-			 * retired here and its replacement starts from the new
-			 * build at once, up once started. Failing to start, the
-			 * old copy never stopped.
+			 * A menu resident: its replacement starts from the new
+			 * build and is up once it says it serves; the old copy
+			 * takes the menus until then (resident_move). Failing
+			 * to start, or ending first, the old copy never
+			 * stopped.
 			 */
+			mp = move_pending_add(run, r, MOVE_PENDING_RESIDENT,
+			    STARTED_READY_TOLD);
 			cause = NULL;
 			new_pid = 0;
-			if (resident_move(r->pid, folder, &new_pid, &cause) != 0) {
-				move_outcome_of(item, run->m, r->role, r->pid,
-				    AT__MOVE_OUTCOME__MOVE_FAILED, cause, 0, NULL, 0,
+			if (resident_move(r->pid, folder, move_resident_up, mp,
+			    &new_pid, &cause) != 0) {
+				move_pending_done(mp, AT__MOVE_OUTCOME__MOVE_FAILED,
+				    cause, 0, NULL, 0,
 				    AT__ROLE_RESTORED__ROLE_RESTORED_RUNNING);
 			} else {
-				move_outcome_of(item, run->m, r->role, r->pid,
-				    AT__MOVE_OUTCOME__MOVE_MOVED, NULL, 0, NULL,
-				    new_pid, AT__ROLE_RESTORED__ROLE_RESTORED_NONE);
+				mp->new_pid = new_pid;
+				move_pending_arm(mp);
 			}
 			free(cause);
 			continue;
