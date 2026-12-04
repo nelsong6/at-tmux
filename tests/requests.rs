@@ -1352,9 +1352,15 @@ fn a_v5_stream_from_tmuxs_release_restores() {
     struct End(String, String, String, String);
     impl Drop for End {
         fn drop(&mut self) {
-            for (bin, how, at) in [(&self.0, "-S", &self.2), (&self.1, "-L", &self.3)] {
+            // The release ends by its own name, this build by noun and verb.
+            let ends: [(&String, &str, &String, &[&str]); 2] = [
+                (&self.0, "-S", &self.2, &["kill-server"]),
+                (&self.1, "-L", &self.3, &["ordos", "end"]),
+            ];
+            for (bin, how, at, end) in ends {
                 let _ = std::process::Command::new(bin)
-                    .args([how, at.as_str(), "kill-server"])
+                    .args([how, at.as_str()])
+                    .args(end)
                     .env_remove("TMUX")
                     .output();
             }
@@ -3887,23 +3893,24 @@ fn a_server_starts_under_a_temp_longer_than_a_unix_socket_path() {
     let started = tmux(&[
         "-f",
         &slashed(conf.clone()),
-        "new-session",
+        "session",
+        "new",
         "-d",
         "-s",
         "primary",
     ]);
-    let listed = tmux(&["list-sessions", "-F", "#{session_name}"]);
-    let _ = tmux(&["kill-server"]);
+    let listed = tmux(&["session", "list", "-F", "#{session_name}"]);
+    let _ = tmux(&["ordos", "end"]);
     let _ = std::fs::remove_dir_all(&dir);
     assert!(
         started.status.success(),
-        "new-session under a {}-character TEMP: {}",
+        "session new under a {}-character TEMP: {}",
         temp.display().to_string().len(),
         String::from_utf8_lossy(&started.stderr)
     );
     assert!(
         String::from_utf8_lossy(&listed.stdout).contains("primary"),
-        "list-sessions: {} {}",
+        "session list: {} {}",
         String::from_utf8_lossy(&listed.stdout),
         String::from_utf8_lossy(&listed.stderr)
     );
