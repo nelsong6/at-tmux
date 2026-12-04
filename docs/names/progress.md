@@ -59,6 +59,7 @@ Left exactly as they are, for Nelson (what a guest that looks for tmux sees): `T
 | (merge) | ord-23-split's head 90ef2f1c merged (split-6's move fixes) | | |
 | 63f1032a | 3, formats, options and hooks | `cargo build -j 4`: clean; the 23 changed C files syntax-checked in WSL: clean | nothing (the full cycle at the end of step 4) |
 | (step 4a) | 4, what at-tmux sends and prints: the code | `cargo build -j 4`: clean; the 27 changed C files syntax-checked in WSL: clean | the full cycle, once step 4b's tests are moved |
+| 8a2fab35 | 4c, the tests' expectations; programs.conf read in either spelling | `cargo build -j 4 --tests`: clean; at-programs.c in WSL: clean | runner-3: Windows Rust tests and the 14 changed regress scripts (asked) |
 
 ## Step 2: the table
 
@@ -134,3 +135,35 @@ its `\;` commands and quoted commands). Left before the full run:
    today (checked: no list-keys, refusal or after- hook expectations).
 3. One full cycle on upstairspc through runner-3 (both regress suites and the Rust tests,
    Windows and Linux), then fixes, on the head with ord-23-split merged.
+
+## Step 4c: the tests' expectations (names-3, TMUX-293)
+
+Commit 8a2fab35 (items 1 and 2 above):
+- Regress, text that now prints by noun and verb: the gate's refusal names
+  (win32-low-trust: `shell run`, `tab new`, ...; its message log line `command: channel
+  wait`); key list's `key bind` and its commands (at-defaults, win32-at-defaults, win32-close,
+  win32-start-program, win32-upgrade, win32-basic); command list's line, `tab copy-name
+  (copy-window-name-to-clipboard) [-c ...]` (win32-copy-name); the palette's rows, picks and
+  tags (`pane kill`, `alias for pane split`, `shell run miscellaneous`, `bar toggle session`;
+  palette, win32-palette, status-bars); the error log's `command="tab new"` and `command="sound
+  play"` (logline quotes a value with a space; win32-message-log, play-sound); the flight
+  event `command option set` (win32-flight). Usage text keeps the typed name (`usage:
+  split-window ...` when typed so), and no test reads an option or hook listing, so neither
+  moved.
+- What `resid2.py`-style scans list besides these are calls (config text, short aliases,
+  arguments to helpers like `low` and `refused`) that work because the old spelling is still
+  accepted; they move when step 7 removes it.
+- Rust tests: 86 word lists start with noun and verb (`&["pane", "split", ...]`), plus the
+  `-f conf session new` lists, a `bind -n F12 shell run` and `palette open`; events.rs's
+  logged command is `session kill`.
+- roles/at-programs.c: step 4a had changed the macros that parse home-sync's programs.conf
+  along with those that write the alias, so the old spelling home-sync writes was refused
+  ("isn't in home-sync's form") and system-session lost programs.conf's windows. It reads
+  either spelling now (`at_alias_heads`, `_tails`, `_firsts`, `_nexts`, `at_start_heads`)
+  and writes noun and verb; win32-programs writes programs.conf in the old spelling and
+  expects the composed alias in the new.
+
+Checks: `cargo build -j 4 --tests` at below-normal priority: clean; roles/at-programs.c
+syntax-checked in WSL (`-Wall` too): clean. Asked runner-3 for the Windows Rust tests and the
+14 changed regress scripts (11 Windows, 3 Linux) on 8a2fab35; the full cycle waits for the
+ord-23-split merge (the hub sends split-6's green head).
