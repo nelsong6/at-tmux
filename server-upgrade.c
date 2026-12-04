@@ -1626,7 +1626,7 @@ upgrade_restore_client(struct upgrade_reader *r)
 		 * A window: cells at the size it had, showing what the old
 		 * build drew (tty_cells_start).
 		 */
-		server_window_tty(c);
+		server_window_tty(c->id);
 		tty_set_size(&c->tty, sx, sy, xpixel, ypixel);
 		c->tty.flags |= TTY_INHERITED;
 	} else if (c->fd != -1) {

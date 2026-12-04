@@ -199,14 +199,14 @@ cmd_raise_window_exec(struct cmd *self, struct cmdq_item *item)
 
 /* A window has connected (server-window.c): every ask waiting is answered. */
 void
-raise_window_connected(struct client *c)
+raise_window_connected(u_int client)
 {
 	struct raise_wait	*rw;
 
 	raise_started = 0;
 	while ((rw = TAILQ_FIRST(&raise_waits)) != NULL) {
 		TAILQ_REMOVE(&raise_waits, rw, entry);
-		raise_answer(rw->item, c->pid, 1);
+		raise_answer(rw->item, (pid_t)client_pid(client), 1);
 		cmdq_continue(rw->item);
 		free(rw);
 	}
@@ -237,14 +237,16 @@ raise_window_settled(void)
 	free(cause);
 }
 
-/* Client c has gone: its asks end unanswered, so its queue can empty. */
+/* A client has gone: its asks end unanswered, so its queue can empty. */
 void
-raise_window_client_lost(struct client *c)
+raise_window_client_lost(u_int client)
 {
 	struct raise_wait	*rw, *rw1;
+	struct client		*c;
 
 	TAILQ_FOREACH_SAFE(rw, &raise_waits, entry, rw1) {
-		if (cmdq_get_client(rw->item) != c)
+		c = cmdq_get_client(rw->item);
+		if (c == NULL || c->id != client)
 			continue;
 		TAILQ_REMOVE(&raise_waits, rw, entry);
 		cmdq_continue(rw->item);

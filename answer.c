@@ -522,6 +522,36 @@ command_parse(const char *line, char **cause)
 	return ((struct command_list *)pr->cmdlist);
 }
 
+struct command_list *
+command_parse_words(int argc, char **argv, char **cause)
+{
+	struct cmd_parse_result	*pr;
+	struct args_value	*values;
+
+	values = args_from_vector(argc, argv);
+	pr = cmd_parse_from_arguments(values, argc, NULL);
+	args_free_values(values, argc);
+	free(values);
+	if (pr->status == CMD_PARSE_ERROR) {
+		*cause = pr->error;
+		return (NULL);
+	}
+	return ((struct command_list *)pr->cmdlist);
+}
+
+void
+command_queue_error(u_int client, const char *error)
+{
+	cmdq_append(client_by_id(client), cmdq_get_error(error));
+}
+
+struct command_state *
+command_state_new_low_trust(void)
+{
+	return ((struct command_state *)cmdq_new_state(NULL, NULL,
+	    CMDQ_STATE_LOWTRUST));
+}
+
 void
 command_insert_after(struct command_item *after, struct command_list *list)
 {

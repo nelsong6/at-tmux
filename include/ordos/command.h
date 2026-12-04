@@ -188,6 +188,12 @@ void		 command_continue(struct command_item *);
  * with *cause set (freed by the caller).
  */
 struct command_list *command_parse(const char *, char **);
+/* The same from a command's words, each an argument as it is. */
+struct command_list *command_parse_words(int, char **, char **);
+/* Queue an error for a client, as a command that fails with it. */
+void		 command_queue_error(unsigned int, const char *);
+/* A queue state for a client below the server's integrity level. */
+struct command_state *command_state_new_low_trust(void);
 /*
  * Run a list's commands right after this item, with its target as theirs (a
  * command running the commands an alias stands for).

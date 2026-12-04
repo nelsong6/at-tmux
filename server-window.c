@@ -37,17 +37,17 @@
 #include "at-glue.h"
 #include "ordos/roles.h"
 
-static void	server_window_shown_check(struct client *);
+static void	server_window_shown_check(u_int);
 
 /* After the attach command: a window that didn't attach ends. */
-static enum cmd_retval
-server_window_attached(struct cmdq_item *item, __unused void *data)
+static enum command_result
+server_window_attached(struct command_item *item, __unused void *data)
 {
-	struct client	*c = cmdq_get_client(item);
+	u_int	client = command_item_client(item);
 
-	if (~c->flags & CLIENT_ATTACHED)
-		c->flags |= CLIENT_EXIT;
-	return (CMD_RETURN_NORMAL);
+	if (!client_is_attached(client))
+		client_exit(client);
+	return (COMMAND_NORMAL);
 }
 
 /* A colour from the window, as tmux holds it. */
@@ -69,52 +69,34 @@ server_window_colour(const At__Colour *ac)
 
 /* The window's colours and theme. */
 static void
-server_window_colours(struct client *c, const At__Colours *co)
+server_window_colours(u_int client, const At__Colours *co)
 {
-	enum client_theme	theme;
+	enum terminal_theme	theme;
 
 	if (co == NULL)
 		return;
-	tty_cells_set_colours(c->id, server_window_colour(co->fg),
+	tty_cells_set_colours(client, server_window_colour(co->fg),
 	    server_window_colour(co->bg), co->palette, co->n_palette);
-
 	switch (co->theme) {
 	case AT__THEME__THEME_DARK:
-		theme = THEME_DARK;
+		theme = TERMINAL_THEME_DARK;
 		break;
 	case AT__THEME__THEME_LIGHT:
-		theme = THEME_LIGHT;
+		theme = TERMINAL_THEME_LIGHT;
 		break;
 	default:
-		theme = THEME_UNKNOWN;
+		theme = TERMINAL_THEME_UNKNOWN;
 		break;
 	}
-	if (c->session != NULL) {
-		/* Panes that asked to be told (mode 2031) hear of it. */
-		session_theme_changed(c->session);
-	}
-	if (theme == c->theme)
-		return;
-	c->theme = theme;
-	if (c->session == NULL)
-		return;
-	if (theme == THEME_LIGHT)
-		notify_client("client-light-theme", c);
-	else if (theme == THEME_DARK)
-		notify_client("client-dark-theme", c);
+	client_set_theme(client, theme);
 }
 
 /* The window's size, in cells and a cell's pixels. */
 static void
-server_window_size(struct client *c, const At__Resize *rs)
+server_window_size(u_int client, const At__Resize *rs)
 {
-	u_int	sx = rs->cols, sy = rs->rows;
-
-	if (sx == 0)
-		sx = 80;
-	if (sy == 0)
-		sy = 24;
-	tty_set_size(&c->tty, sx, sy, rs->cell_width, rs->cell_height);
+	client_window_size(client, rs->cols, rs->rows, rs->cell_width,
+	    rs->cell_height);
 }
 
 /*
@@ -123,73 +105,55 @@ server_window_size(struct client *c, const At__Resize *rs)
  * the build before.
  */
 void
-server_window_tty(struct client *c)
+server_window_tty(u_int client)
 {
-	memset(&c->tty, 0, sizeof c->tty);
-	c->tty.client = c;
-	c->tty.cstyle = SCREEN_CURSOR_DEFAULT;
-	c->tty.ccolour = -1;
-	c->tty.fg = c->tty.bg = -1;
-	c->tty.sx = 80;
-	c->tty.sy = 24;
-	tty_cells_create(c->id);
-	c->flags |= CLIENT_CELLS|CLIENT_TERMINAL;
+	client_window_tty(client);
+	tty_cells_create(client);
 }
 
 /* The window attaches: a terminal client's identify and command, typed. */
 static void
-server_window_attach(struct client *c, const At__Attach *at)
+server_window_attach(u_int client, const At__Attach *at)
 {
-	struct cmd_parse_result	*pr;
-	struct cmdq_state	*state = NULL;
-	struct args_value	*values;
-	char			*argv[4], *var;
-	const char		*home;
-	int			 argc = 0;
-	size_t			 i;
+	struct client_window_facts	 wf;
+	struct command_list		*list;
+	struct command_state		*state = NULL;
+	const char			**names, **values;
+	char				*argv[4], *cause;
+	int				 argc = 0;
+	size_t				 i;
 
-	c->flags |= CLIENT_CELLS|CLIENT_UTF8|CLIENT_TERMINAL;
-	/* Its focus comes from its Focus messages, never assumed. */
-	c->flags &= ~CLIENT_FOCUSED;
-	if (at->read_only)
-		c->flags |= CLIENT_READONLY;
-	if (at->ignore_size)
-		c->flags |= CLIENT_IGNORESIZE;
-
-	if (*at->working_directory != '\0' &&
-	    access(at->working_directory, X_OK) == 0)
-		c->cwd = xstrdup(at->working_directory);
-	else if ((home = find_home()) != NULL)
-		c->cwd = xstrdup(home);
-	else
-		c->cwd = xstrdup("/");
-	c->pid = at->pid;
+	memset(&wf, 0, sizeof wf);
+	wf.read_only = at->read_only;
+	wf.ignore_size = at->ignore_size;
+	wf.cwd = at->working_directory;
+	wf.pid = at->pid;
+	names = xcalloc(at->n_environment + 1, sizeof *names);
+	values = xcalloc(at->n_environment + 1, sizeof *values);
 	for (i = 0; i < at->n_environment; i++) {
-		xasprintf(&var, "%s=%s", at->environment[i]->name,
-		    at->environment[i]->value);
-		environ_put(c->environ, var, 0);
-		free(var);
+		names[i] = at->environment[i]->name;
+		values[i] = at->environment[i]->value;
 	}
-	c->term_name = xstrdup("at-terminal");
-	c->ttyname = xstrdup(""); /* a window is no terminal device */
+	wf.names = names;
+	wf.values = values;
+	wf.nenvironment = at->n_environment;
+	client_become_window(client, &wf);
+	free(names);
+	free(values);
 
-	server_window_tty(c);
+	server_window_tty(client);
 	if (at->size != NULL)
-		server_window_size(c, at->size);
-	server_window_colours(c, at->colours);
+		server_window_size(client, at->size);
+	server_window_colours(client, at->colours);
+	client_identify_window(client);
 
-	c->flags |= CLIENT_IDENTIFIED;
-	server_client_set_name(c);
-	log_debug("client %p is a window (%ux%u)", c, c->tty.sx, c->tty.sy);
 	/* A window ready once it connects (the move's new one) is up now. */
-	if (c->pid > 0)
-		started_connected(c->pid);
+	if (client_pid(client) > 0)
+		started_connected((pid_t)client_pid(client));
 	/* Asks for the world's window waiting for one are answered. */
-	raise_window_connected(c);
+	raise_window_connected(client);
 
-	/* The first client loads the configuration, as identify does. */
-	if (!cfg_finished && c == TAILQ_FIRST(&clients))
-		start_cfg();
+	client_start_config(client);
 
 	if (at->create) {
 		argv[argc++] = xstrdup("new-session");
@@ -205,56 +169,36 @@ server_window_attach(struct client *c, const At__Attach *at)
 			argv[argc++] = xstrdup(at->session);
 		}
 	}
-	values = args_from_vector(argc, argv);
-	pr = cmd_parse_from_arguments(values, argc, NULL);
-	args_free_values(values, argc);
-	free(values);
+	list = command_parse_words(argc, argv, &cause);
 	for (i = 0; i < (size_t)argc; i++)
 		free(argv[i]);
-
-	if (pr->status == CMD_PARSE_ERROR) {
-		cmdq_append(c, cmdq_get_error(pr->error));
-		free(pr->error);
-		c->flags |= CLIENT_EXIT;
+	if (list == NULL) {
+		command_queue_error(client, cause);
+		free(cause);
+		client_exit(client);
 		return;
 	}
-	if (c->flags & CLIENT_LOWTRUST)
-		state = cmdq_new_state(NULL, NULL, CMDQ_STATE_LOWTRUST);
-	cmdq_append(c, cmdq_get_command(pr->cmdlist, state));
+	if (client_is_low_trust(client))
+		state = command_state_new_low_trust();
+	command_queue_list(client, list, state);
 	if (state != NULL)
-		cmdq_free_state(state);
-	cmd_list_free(pr->cmdlist);
-	cmdq_append(c, cmdq_get_callback(server_window_attached, NULL));
+		command_state_free(state);
+	command_list_free(list);
+	command_queue_callback(client, "server_window_attached",
+	    server_window_attached, NULL);
 }
 
 /* A tmux key code from a typed key. */
 static key_code
 server_window_key_code(const At__Key *k)
 {
-	struct utf8_data	 ud;
-	enum utf8_state		 more;
-	utf8_char		 uc;
-	key_code		 key;
-	size_t			 len, i;
+	key_code	key;
 
 	switch (k->key_case) {
 	case AT__KEY__KEY_TEXT:
-		len = strlen(k->text);
-		if (len == 0)
-			return (KEYC_NONE);
-		if (len == 1 && (u_char)k->text[0] < 0x80)
-			key = (u_char)k->text[0];
-		else {
-			if (len > sizeof ud.data)
-				return (KEYC_UNKNOWN);
-			more = utf8_open(&ud, (u_char)k->text[0]);
-			for (i = 1; i < len && more == UTF8_MORE; i++)
-				more = utf8_append(&ud, (u_char)k->text[i]);
-			if (more != UTF8_DONE ||
-			    utf8_from_data(&ud, &uc) != UTF8_DONE)
-				return (KEYC_UNKNOWN);
-			key = uc;
-		}
+		key = key_of_text(k->text);
+		if (key == KEYC_NONE || key == KEYC_UNKNOWN)
+			return (key);
 		/* C-a is a with Ctrl, as tty-keys.c makes ^A. */
 		if (k->ctrl) {
 			if (key < 0x80)
@@ -299,275 +243,154 @@ server_window_key_code(const At__Key *k)
 }
 
 /* Fire a key event as tty-keys.c does. */
-static void
-server_window_fire(struct client *c, key_code key, const struct mouse_event *m,
-    const char *buf, size_t len)
-{
-	struct key_event	*event;
-
-	event = xcalloc(1, sizeof *event);
-	event->key = key;
-	if (m != NULL)
-		memcpy(&event->m, m, sizeof event->m);
-	if (len != 0) {
-		event->buf = xmalloc(len);
-		memcpy(event->buf, buf, len);
-		event->len = len;
-	}
-	if (!server_client_handle_key(c, event)) {
-		free(event->buf);
-		free(event);
-	}
-}
 
 /* A key. */
 static void
-server_window_key(struct client *c, const At__Key *k)
+server_window_key(u_int client, const At__Key *k)
 {
 	key_code	key = server_window_key_code(k);
 
 	if (key == KEYC_NONE || key == KEYC_UNKNOWN) {
-		log_debug("%s: a key with no tmux key", c->name);
+		log_debug("%s: a key with no tmux key", client_name(client));
 		return;
 	}
-	log_debug("%s: key %#llx", c->name, key);
+	log_debug("%s: key %#llx", client_name(client), key);
 	if (k->key_case == AT__KEY__KEY_TEXT)
-		server_window_fire(c, key, NULL, k->text, strlen(k->text));
+		client_key(client, key, k->text, strlen(k->text));
 	else
-		server_window_fire(c, key, NULL, NULL, 0);
+		client_key(client, key, NULL, 0);
 }
 
 /* A mouse event, filled as tty-keys.c fills one from SGR mouse input. */
 static void
-server_window_mouse(struct client *c, const At__Mouse *mo)
+server_window_mouse(u_int client, const At__Mouse *mo)
 {
-	struct tty		*tty = &c->tty;
-	struct mouse_event	 m;
-	u_int			 b;
+	struct client_mouse_event	cm;
 
+	memset(&cm, 0, sizeof cm);
 	switch (mo->button) {
 	case AT__MOUSE_BUTTON__MOUSE_BUTTON_LEFT:
-		b = MOUSE_BUTTON_1;
+		cm.button = CLIENT_MOUSE_LEFT;
 		break;
 	case AT__MOUSE_BUTTON__MOUSE_BUTTON_MIDDLE:
-		b = MOUSE_BUTTON_2;
+		cm.button = CLIENT_MOUSE_MIDDLE;
 		break;
 	case AT__MOUSE_BUTTON__MOUSE_BUTTON_RIGHT:
-		b = MOUSE_BUTTON_3;
+		cm.button = CLIENT_MOUSE_RIGHT;
 		break;
 	case AT__MOUSE_BUTTON__MOUSE_BUTTON_WHEEL_UP:
-		b = MOUSE_WHEEL_UP;
+		cm.button = CLIENT_MOUSE_WHEEL_UP;
 		break;
 	case AT__MOUSE_BUTTON__MOUSE_BUTTON_WHEEL_DOWN:
-		b = MOUSE_WHEEL_DOWN;
+		cm.button = CLIENT_MOUSE_WHEEL_DOWN;
 		break;
 	case AT__MOUSE_BUTTON__MOUSE_BUTTON_WHEEL_LEFT:
-		b = MOUSE_BUTTON_6;
+		cm.button = CLIENT_MOUSE_WHEEL_LEFT;
 		break;
 	case AT__MOUSE_BUTTON__MOUSE_BUTTON_WHEEL_RIGHT:
-		b = MOUSE_BUTTON_7;
+		cm.button = CLIENT_MOUSE_WHEEL_RIGHT;
 		break;
 	case AT__MOUSE_BUTTON__MOUSE_BUTTON_8:
 	case AT__MOUSE_BUTTON__MOUSE_BUTTON_9:
 	case AT__MOUSE_BUTTON__MOUSE_BUTTON_10:
 	case AT__MOUSE_BUTTON__MOUSE_BUTTON_11:
-		b = MOUSE_BUTTON_8 +
+		cm.button = CLIENT_MOUSE_8 +
 		    (mo->button - AT__MOUSE_BUTTON__MOUSE_BUTTON_8);
 		break;
 	default:
-		b = 3; /* no button: motion alone */
+		cm.button = CLIENT_MOUSE_NONE;
 		break;
 	}
-	if (mo->action == AT__MOUSE_ACTION__MOUSE_RELEASE && MOUSE_WHEEL(b))
-		return;
-	if (mo->shift)
-		b |= MOUSE_MASK_SHIFT;
-	if (mo->meta)
-		b |= MOUSE_MASK_META;
-	if (mo->ctrl)
-		b |= MOUSE_MASK_CTRL;
-	if (mo->action == AT__MOUSE_ACTION__MOUSE_MOTION)
-		b |= MOUSE_MASK_DRAG;
-
-	memset(&m, 0, sizeof m);
-	m.lx = tty->mouse_last_x;
-	m.x = mo->col;
-	m.ly = tty->mouse_last_y;
-	m.y = mo->row;
-	m.lb = tty->mouse_last_b;
-	m.sgr_b = b;
-	if (mo->action == AT__MOUSE_ACTION__MOUSE_RELEASE) {
-		m.sgr_type = 'm';
-		m.b = 3;
-	} else {
-		m.sgr_type = 'M';
-		m.b = b;
-	}
-	tty->mouse_last_x = m.x;
-	tty->mouse_last_y = m.y;
-	tty->mouse_last_b = m.b;
-
-	server_window_fire(c, KEYC_MOUSE, &m, NULL, 0);
+	if (mo->action == AT__MOUSE_ACTION__MOUSE_RELEASE)
+		cm.action = CLIENT_MOUSE_RELEASE;
+	else if (mo->action == AT__MOUSE_ACTION__MOUSE_MOTION)
+		cm.action = CLIENT_MOUSE_MOTION;
+	else
+		cm.action = CLIENT_MOUSE_PRESS;
+	cm.shift = mo->shift;
+	cm.meta = mo->meta;
+	cm.ctrl = mo->ctrl;
+	cm.col = mo->col;
+	cm.row = mo->row;
+	client_mouse(client, &cm);
 }
 
 /* Pasted text, to the active pane, in bracketed-paste marks if it asked. */
-static void
-server_window_paste(struct client *c, const At__Paste *pa)
-{
-	struct window_pane	*wp;
-
-	if (c->session == NULL || (c->flags & CLIENT_READONLY))
-		return;
-	wp = c->session->curw->window->active;
-	if (wp == NULL || pa->text.len == 0)
-		return;
-	server_client_update_latest(c);
-	window_pane_paste(wp, KEYC_PASTE_START, (char *)"\033[200~", 6);
-	window_pane_paste(wp, KEYC_NONE, (char *)pa->text.data, pa->text.len);
-	window_pane_paste(wp, KEYC_PASTE_END, (char *)"\033[201~", 6);
-}
 
 /* The window gained or lost the focus, as tty-keys.c does for focus reports. */
-static void
-server_window_focus(struct client *c, const At__Focus *fo)
-{
-	struct window	*w;
-
-	if (c->session == NULL || c->session->curw == NULL)
-		return;
-	w = c->session->curw->window;
-	if (fo->focused) {
-		c->flags |= CLIENT_FOCUSED;
-		window_status_seen();
-		notify_client("client-focus-in", c);
-		window_update_focus(w);
-		server_window_fire(c, KEYC_FOCUS_IN, NULL, NULL, 0);
-	} else {
-		c->flags &= ~CLIENT_FOCUSED;
-		window_update_focus(w);
-		notify_client("client-focus-out", c);
-		server_window_fire(c, KEYC_FOCUS_OUT, NULL, NULL, 0);
-	}
-}
 
 /* The window's new size, as MSG_RESIZE does with pixels included. */
-static void
-server_window_resize(struct client *c, const At__Resize *rs)
-{
-	server_client_update_latest(c);
-	server_window_size(c, rs);
-	tty_invalidate(&c->tty);
-	recalculate_sizes();
-	if (c->overlay_resize == NULL)
-		server_client_clear_overlay(c);
-	else
-		c->overlay_resize(c, c->overlay_data);
-	server_redraw_client(c);
-	if (c->session != NULL) {
-		notify_client("client-resized", c);
-		session_set_offer_soon();
-	}
-}
 
 /* The system clipboard's text, answering a ClipboardGet. */
-static void
-server_window_clipboard(struct client *c, const At__Clipboard *cb)
-{
-	struct tty				*tty = &c->tty;
-	struct input_request_clipboard_data	 cd;
-	char					*out;
-
-	out = xmalloc(cb->text.len + 1);
-	memcpy(out, cb->text.data, cb->text.len);
-	out[cb->text.len] = '\0';
-
-	cd.buf = out;
-	cd.len = cb->text.len;
-	input_request_reply(c, INPUT_REQUEST_CLIPBOARD, &cd);
-
-	if (tty->flags & TTY_OSC52QUERY) {
-		paste_add(NULL, out, cb->text.len);
-		out = NULL;
-		evtimer_del(&tty->clipboard_timer);
-		tty->flags &= ~TTY_OSC52QUERY;
-	}
-	free(out);
-}
 
 /*
  * The window is detaching: as a terminal client detached, it is answered
  * with Exit (Detached) and its connection closes (tty_cells_exit); its
  * session stays.
  */
-static void
-server_window_detach(struct client *c)
-{
-	if (c->session != NULL && (~c->flags & CLIENT_NODETACHFLAGS))
-		server_client_detach(c, MSG_DETACH);
-	else {
-		c->flags |= CLIENT_EXIT;
-		c->exit_type = CLIENT_EXIT_DETACH;
-	}
-}
 
 /* One message from a window. */
 static void
-server_window_dispatch(struct client *c, const void *data, size_t len)
+server_window_dispatch(u_int client, const void *data, size_t len)
 {
 	At__ToSessions	*ts;
 	At__FromWindow	*fw;
 
 	ts = at__to_sessions__unpack(NULL, len, data);
 	if (ts == NULL || ts->message_case != AT__TO_SESSIONS__MESSAGE_WINDOW) {
-		log_debug("client %p: not a window's message", c);
+		log_debug("client %u: not a window's message", client);
 		goto bad;
 	}
 	fw = ts->window;
 
 	if (fw->message_case == AT__FROM_WINDOW__MESSAGE_ATTACH) {
-		if (c->flags & (CLIENT_CELLS|CLIENT_IDENTIFIED))
+		if (client_is_window(client) || client_is_identified(client))
 			goto bad;
-		server_window_attach(c, fw->attach);
+		server_window_attach(client, fw->attach);
 		goto out;
 	}
-	if (~c->flags & CLIENT_CELLS)
+	if (!client_is_window(client))
 		goto bad;
-	if (c->flags & CLIENT_EXIT)
+	if (client_is_exiting(client))
 		goto out;
 
 	switch (fw->message_case) {
 	case AT__FROM_WINDOW__MESSAGE_RESIZE:
-		server_window_resize(c, fw->resize);
+		client_resized(client, fw->resize->cols, fw->resize->rows,
+		    fw->resize->cell_width, fw->resize->cell_height);
 		break;
 	case AT__FROM_WINDOW__MESSAGE_COLOURS:
-		server_window_colours(c, fw->colours);
+		server_window_colours(client, fw->colours);
 		break;
 	case AT__FROM_WINDOW__MESSAGE_KEY:
-		server_window_key(c, fw->key);
+		server_window_key(client, fw->key);
 		break;
 	case AT__FROM_WINDOW__MESSAGE_MOUSE:
-		server_window_mouse(c, fw->mouse);
+		server_window_mouse(client, fw->mouse);
 		break;
 	case AT__FROM_WINDOW__MESSAGE_PASTE:
-		server_window_paste(c, fw->paste);
+		client_paste(client, (const char *)fw->paste->text.data,
+		    fw->paste->text.len);
 		break;
 	case AT__FROM_WINDOW__MESSAGE_FOCUS:
-		server_window_focus(c, fw->focus);
+		client_focus(client, fw->focus->focused);
 		break;
 	case AT__FROM_WINDOW__MESSAGE_CLIPBOARD:
-		server_window_clipboard(c, fw->clipboard);
+		client_clipboard_answer(client,
+		    (const char *)fw->clipboard->text.data,
+		    fw->clipboard->text.len);
 		break;
 	case AT__FROM_WINDOW__MESSAGE_EFFECTS:
-		tty_at_effects_names(c->id, fw->effects->names,
+		tty_at_effects_names(client, fw->effects->names,
 		    fw->effects->n_names);
 		break;
 	case AT__FROM_WINDOW__MESSAGE_DETACH:
-		server_window_detach(c);
+		client_detach_asked(client);
 		break;
 	case AT__FROM_WINDOW__MESSAGE_SHOWN:
-		tty_cells_set_shown(c->id, fw->shown->through,
+		tty_cells_set_shown(client, fw->shown->through,
 		    fw->shown->native);
-		server_window_shown_check(c);
+		server_window_shown_check(client);
 		break;
 	default:
 		goto bad;
@@ -580,7 +403,7 @@ out:
 bad:
 	if (ts != NULL)
 		at__to_sessions__free_unpacked(ts, NULL);
-	proc_kill_peer(c->peer);
+	connection_end(client);
 }
 
 /* ----------------------------------------------------------- wait-shown */
@@ -594,7 +417,7 @@ bad:
  */
 struct shown_wait {
 	struct cmdq_item		*item;
-	struct client			*c;
+	u_int				 client;
 	uint64_t			 through;	/* 0: not fixed yet */
 	TAILQ_ENTRY(shown_wait)		 entry;
 };
@@ -606,7 +429,7 @@ server_window_shown_answer(struct shown_wait *sw)
 	At__Shown	*m;
 	uint64_t	 native, through;
 
-	through = tty_cells_shown(sw->c->id, &native);
+	through = tty_cells_shown(sw->client, &native);
 	m = xcalloc(1, sizeof *m);
 	at__shown__init(m);
 	m->through = through;
@@ -619,13 +442,13 @@ server_window_shown_answer(struct shown_wait *sw)
 
 /* Answer c's waits whose mark its window has shown. */
 static void
-server_window_shown_check(struct client *c)
+server_window_shown_check(u_int client)
 {
 	struct shown_wait	*sw, *sw1;
 
 	TAILQ_FOREACH_SAFE(sw, &shown_waits, entry, sw1) {
-		if (sw->c != c || sw->through == 0 ||
-		    tty_cells_shown(c->id, NULL) < sw->through)
+		if (sw->client != client || sw->through == 0 ||
+		    tty_cells_shown(client, NULL) < sw->through)
 			continue;
 		TAILQ_REMOVE(&shown_waits, sw, entry);
 		server_window_shown_answer(sw);
@@ -642,9 +465,9 @@ server_window_shown_sent(void)
 	TAILQ_FOREACH_SAFE(sw, &shown_waits, entry, sw1) {
 		if (sw->through != 0)
 			continue;
-		sw->through = tty_cells_update(sw->c->id);
+		sw->through = tty_cells_update(sw->client);
 		if (sw->through == 0 ||
-		    tty_cells_shown(sw->c->id, NULL) >= sw->through) {
+		    tty_cells_shown(sw->client, NULL) >= sw->through) {
 			/* Nothing drawn yet, or shown already. */
 			TAILQ_REMOVE(&shown_waits, sw, entry);
 			server_window_shown_answer(sw);
@@ -655,12 +478,12 @@ server_window_shown_sent(void)
 
 /* A window's connection has gone: what waited on it is told so. */
 static void
-server_window_shown_lost(struct client *c)
+server_window_shown_lost(u_int client)
 {
 	struct shown_wait	*sw, *sw1;
 
 	TAILQ_FOREACH_SAFE(sw, &shown_waits, entry, sw1) {
-		if (sw->c != c)
+		if (sw->client != client)
 			continue;
 		TAILQ_REMOVE(&shown_waits, sw, entry);
 		cmdq_error(sw->item, "the window went before it showed what was "
@@ -677,25 +500,21 @@ server_window_shown_lost(struct client *c)
 static void
 server_window_client_lost(struct event_facts *ef, __unused void *data)
 {
-	struct client	*c = client_by_id(ef->client);
-
 #ifdef HAVE_AT_PROTOCOL
 	tty_at_forget(ef->client);
 #endif
-	if (c == NULL)
+	if (!client_exists(ef->client))
 		return;
-	raise_window_client_lost(c);
-	server_window_shown_lost(c);
+	raise_window_client_lost(ef->client);
+	server_window_shown_lost(ef->client);
 }
 
 /* A window's message on its connection (connection.h). */
 static void
 server_window_message(u_int id, const struct connection_message *cm)
 {
-	struct client	*c = client_by_id(id);
-
-	if (c != NULL)
-		server_window_dispatch(c, cm->data, cm->size);
+	if (client_exists(id))
+		server_window_dispatch(id, cm->data, cm->size);
 }
 
 /* Every client's drawing of this pass is sent: what wait-shown waits for. */
@@ -802,7 +621,7 @@ cmd_wait_shown_exec(__unused struct cmd *self, struct cmdq_item *item)
 	}
 	sw = xcalloc(1, sizeof *sw);
 	sw->item = item;
-	sw->c = found;
+	sw->client = found->id;
 	TAILQ_INSERT_TAIL(&shown_waits, sw, entry);
 	return (CMD_RETURN_WAIT);
 }

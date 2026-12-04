@@ -25,6 +25,7 @@
 #define ORDOS_OBJECTS_H
 
 #include "ordos/base.h"
+#include "ordos/keys.h"
 
 /* Whether the object exists. */
 int		 session_exists(unsigned int);
@@ -66,6 +67,90 @@ enum client_leaving {
  * detached from, or why its session ended; NULL for none.
  */
 enum client_leaving client_leaving(unsigned int, const char **);
+
+/*
+ * A window as a client (the window link): what it says of itself as it
+ * attaches, then its input. Each is the core's own handling of a client.
+ */
+struct client_window_facts {
+	int			 read_only;
+	int			 ignore_size;
+	const char		*cwd;		/* "" for none: home */
+	long			 pid;
+	const char *const	*names;		/* its environment */
+	const char *const	*values;
+	size_t			 nenvironment;
+};
+/* It is a window: its flags, folder, process, environment, terminal name. */
+void		 client_become_window(unsigned int,
+		     const struct client_window_facts *);
+/* Its terminal is set up blank, 80 by 24, drawn by a backend. */
+void		 client_window_tty(unsigned int);
+/* Its size (0 for 80 or 24) and cell size in pixels. */
+void		 client_window_size(unsigned int, unsigned int, unsigned int,
+		     unsigned int, unsigned int);
+/* It is identified and named. */
+void		 client_identify_window(unsigned int);
+/* The first client to come loads the configuration. */
+void		 client_start_config(unsigned int);
+enum terminal_theme {
+	TERMINAL_THEME_UNKNOWN,
+	TERMINAL_THEME_LIGHT,
+	TERMINAL_THEME_DARK
+};
+/* Its terminal's theme; its session's panes are told of a change. */
+void		 client_set_theme(unsigned int, enum terminal_theme);
+int		 client_is_attached(unsigned int);
+/* Whether it is on its way out, and send it out. */
+int		 client_is_exiting(unsigned int);
+void		 client_exit(unsigned int);
+/* Whether it runs below the server's integrity level. */
+int		 client_is_low_trust(unsigned int);
+/* A key it pressed, with the text it typed if any. */
+void		 client_key(unsigned int, key_code, const char *, size_t);
+/* The key a piece of text is (KEYC_NONE empty, KEYC_UNKNOWN none). */
+key_code	 key_of_text(const char *);
+enum client_mouse_button {
+	CLIENT_MOUSE_NONE,
+	CLIENT_MOUSE_LEFT,
+	CLIENT_MOUSE_MIDDLE,
+	CLIENT_MOUSE_RIGHT,
+	CLIENT_MOUSE_WHEEL_UP,
+	CLIENT_MOUSE_WHEEL_DOWN,
+	CLIENT_MOUSE_WHEEL_LEFT,
+	CLIENT_MOUSE_WHEEL_RIGHT,
+	CLIENT_MOUSE_8,
+	CLIENT_MOUSE_9,
+	CLIENT_MOUSE_10,
+	CLIENT_MOUSE_11
+};
+enum client_mouse_action {
+	CLIENT_MOUSE_PRESS,
+	CLIENT_MOUSE_RELEASE,
+	CLIENT_MOUSE_MOTION
+};
+struct client_mouse_event {
+	enum client_mouse_button button;
+	enum client_mouse_action action;
+	int			 shift;
+	int			 meta;
+	int			 ctrl;
+	unsigned int		 col;
+	unsigned int		 row;
+};
+/* A mouse event on its screen. */
+void		 client_mouse(unsigned int, const struct client_mouse_event *);
+/* Text it pasted, to its active pane as a bracketed paste. */
+void		 client_paste(unsigned int, const char *, size_t);
+/* It gained or lost the focus. */
+void		 client_focus(unsigned int, int);
+/* It was resized: sizes, overlays and its screen follow. */
+void		 client_resized(unsigned int, unsigned int, unsigned int,
+		     unsigned int, unsigned int);
+/* Its answer to a clipboard request. */
+void		 client_clipboard_answer(unsigned int, const char *, size_t);
+/* It asks to be detached. */
+void		 client_detach_asked(unsigned int);
 
 /* A session's name, or NULL. */
 const char	*session_name(unsigned int);

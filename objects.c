@@ -21,6 +21,9 @@
 
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 #include "tmux.h"
 
@@ -738,4 +741,398 @@ void
 session_set_queue_started(const char *then)
 {
 	cmdq_append(NULL, cmdq_get_callback(session_set_started, (void *)then));
+}
+
+/*
+ * A window as a client (objects.h, ORD-23): what the window link asks of the
+ * core as a window attaches and sends its input, each the code server-window.c
+ * ran on the client's struct.
+ */
+
+void
+client_become_window(u_int id, const struct client_window_facts *wf)
+{
+	struct client	*c = client_by_id(id);
+	const char	*home;
+	char		*var;
+	size_t		 i;
+
+	if (c == NULL)
+		return;
+	c->flags |= CLIENT_CELLS|CLIENT_UTF8|CLIENT_TERMINAL;
+	/* Its focus comes from its Focus messages, never assumed. */
+	c->flags &= ~CLIENT_FOCUSED;
+	if (wf->read_only)
+		c->flags |= CLIENT_READONLY;
+	if (wf->ignore_size)
+		c->flags |= CLIENT_IGNORESIZE;
+
+	if (*wf->cwd != '\0' && access(wf->cwd, X_OK) == 0)
+		c->cwd = xstrdup(wf->cwd);
+	else if ((home = find_home()) != NULL)
+		c->cwd = xstrdup(home);
+	else
+		c->cwd = xstrdup("/");
+	c->pid = wf->pid;
+
+	for (i = 0; i < wf->nenvironment; i++) {
+		xasprintf(&var, "%s=%s", wf->names[i], wf->values[i]);
+		environ_put(c->environ, var, 0);
+		free(var);
+	}
+
+	c->term_name = xstrdup("at-terminal");
+	c->ttyname = xstrdup(""); /* a window is no terminal device */
+}
+
+void
+client_window_tty(u_int id)
+{
+	struct client	*c = client_by_id(id);
+
+	if (c == NULL)
+		return;
+	memset(&c->tty, 0, sizeof c->tty);
+	c->tty.client = c;
+	c->tty.cstyle = SCREEN_CURSOR_DEFAULT;
+	c->tty.ccolour = -1;
+	c->tty.fg = c->tty.bg = -1;
+	c->tty.sx = 80;
+	c->tty.sy = 24;
+	c->flags |= CLIENT_CELLS|CLIENT_TERMINAL;
+}
+
+void
+client_window_size(u_int id, u_int sx, u_int sy, u_int xpixel, u_int ypixel)
+{
+	struct client	*c = client_by_id(id);
+
+	if (c == NULL)
+		return;
+	if (sx == 0)
+		sx = 80;
+	if (sy == 0)
+		sy = 24;
+	tty_set_size(&c->tty, sx, sy, xpixel, ypixel);
+}
+
+void
+client_identify_window(u_int id)
+{
+	struct client	*c = client_by_id(id);
+
+	if (c == NULL)
+		return;
+	c->flags |= CLIENT_IDENTIFIED;
+	server_client_set_name(c);
+	log_debug("client %p is a window (%ux%u)", c, c->tty.sx, c->tty.sy);
+}
+
+void
+client_start_config(u_int id)
+{
+	struct client	*c = client_by_id(id);
+
+	/* The first client loads the configuration, as identify does. */
+	if (c != NULL && !cfg_finished && c == TAILQ_FIRST(&clients))
+		start_cfg();
+}
+
+void
+client_set_theme(u_int id, enum terminal_theme t)
+{
+	struct client		*c = client_by_id(id);
+	enum client_theme	 theme;
+
+	if (c == NULL)
+		return;
+	switch (t) {
+	case TERMINAL_THEME_DARK:
+		theme = THEME_DARK;
+		break;
+	case TERMINAL_THEME_LIGHT:
+		theme = THEME_LIGHT;
+		break;
+	default:
+		theme = THEME_UNKNOWN;
+		break;
+	}
+	if (c->session != NULL) {
+		/* Panes that asked to be told (mode 2031) hear of it. */
+		session_theme_changed(c->session);
+	}
+	if (theme == c->theme)
+		return;
+	c->theme = theme;
+	if (c->session == NULL)
+		return;
+	if (theme == THEME_LIGHT)
+		notify_client("client-light-theme", c);
+	else if (theme == THEME_DARK)
+		notify_client("client-dark-theme", c);
+}
+
+int
+client_is_attached(u_int id)
+{
+	struct client	*c = client_by_id(id);
+
+	return (c != NULL && (c->flags & CLIENT_ATTACHED));
+}
+
+int
+client_is_exiting(u_int id)
+{
+	struct client	*c = client_by_id(id);
+
+	return (c != NULL && (c->flags & CLIENT_EXIT));
+}
+
+void
+client_exit(u_int id)
+{
+	struct client	*c = client_by_id(id);
+
+	if (c != NULL)
+		c->flags |= CLIENT_EXIT;
+}
+
+int
+client_is_low_trust(u_int id)
+{
+	struct client	*c = client_by_id(id);
+
+	return (c != NULL && (c->flags & CLIENT_LOWTRUST));
+}
+
+/* A key for a client, as if its terminal sent it. */
+static void
+client_fire(struct client *c, key_code key, const struct mouse_event *m,
+    const char *buf, size_t len)
+{
+	struct key_event	*event;
+
+	event = xcalloc(1, sizeof *event);
+	event->key = key;
+	if (m != NULL)
+		memcpy(&event->m, m, sizeof event->m);
+	if (len != 0) {
+		event->buf = xmalloc(len);
+		memcpy(event->buf, buf, len);
+		event->len = len;
+	}
+	if (!server_client_handle_key(c, event)) {
+		free(event->buf);
+		free(event);
+	}
+}
+
+void
+client_key(u_int id, key_code key, const char *buf, size_t len)
+{
+	struct client	*c = client_by_id(id);
+
+	if (c != NULL)
+		client_fire(c, key, NULL, buf, len);
+}
+
+key_code
+key_of_text(const char *text)
+{
+	struct utf8_data	 ud;
+	enum utf8_state		 more;
+	utf8_char		 uc;
+	size_t			 len, i;
+
+	len = strlen(text);
+	if (len == 0)
+		return (KEYC_NONE);
+	if (len == 1 && (u_char)text[0] < 0x80)
+		return ((u_char)text[0]);
+	if (len > sizeof ud.data)
+		return (KEYC_UNKNOWN);
+	more = utf8_open(&ud, (u_char)text[0]);
+	for (i = 1; i < len && more == UTF8_MORE; i++)
+		more = utf8_append(&ud, (u_char)text[i]);
+	if (more != UTF8_DONE || utf8_from_data(&ud, &uc) != UTF8_DONE)
+		return (KEYC_UNKNOWN);
+	return (uc);
+}
+
+void
+client_mouse(u_int id, const struct client_mouse_event *cm)
+{
+	struct client		*c = client_by_id(id);
+	struct tty		*tty;
+	struct mouse_event	 m;
+	u_int			 b;
+
+	if (c == NULL)
+		return;
+	tty = &c->tty;
+	switch (cm->button) {
+	case CLIENT_MOUSE_LEFT:
+		b = MOUSE_BUTTON_1;
+		break;
+	case CLIENT_MOUSE_MIDDLE:
+		b = MOUSE_BUTTON_2;
+		break;
+	case CLIENT_MOUSE_RIGHT:
+		b = MOUSE_BUTTON_3;
+		break;
+	case CLIENT_MOUSE_WHEEL_UP:
+		b = MOUSE_WHEEL_UP;
+		break;
+	case CLIENT_MOUSE_WHEEL_DOWN:
+		b = MOUSE_WHEEL_DOWN;
+		break;
+	case CLIENT_MOUSE_WHEEL_LEFT:
+		b = MOUSE_BUTTON_6;
+		break;
+	case CLIENT_MOUSE_WHEEL_RIGHT:
+		b = MOUSE_BUTTON_7;
+		break;
+	case CLIENT_MOUSE_8:
+	case CLIENT_MOUSE_9:
+	case CLIENT_MOUSE_10:
+	case CLIENT_MOUSE_11:
+		b = MOUSE_BUTTON_8 + (cm->button - CLIENT_MOUSE_8);
+		break;
+	default:
+		b = 3; /* no button: motion alone */
+		break;
+	}
+	/* A wheel has no release. */
+	if (cm->action == CLIENT_MOUSE_RELEASE && MOUSE_WHEEL(b))
+		return;
+	if (cm->shift)
+		b |= MOUSE_MASK_SHIFT;
+	if (cm->meta)
+		b |= MOUSE_MASK_META;
+	if (cm->ctrl)
+		b |= MOUSE_MASK_CTRL;
+	if (cm->action == CLIENT_MOUSE_MOTION)
+		b |= MOUSE_MASK_DRAG;
+
+	memset(&m, 0, sizeof m);
+	m.lx = tty->mouse_last_x;
+	m.x = cm->col;
+	m.ly = tty->mouse_last_y;
+	m.y = cm->row;
+	m.lb = tty->mouse_last_b;
+	m.sgr_b = b;
+	if (cm->action == CLIENT_MOUSE_RELEASE) {
+		m.sgr_type = 'm';
+		m.b = 3;
+	} else {
+		m.sgr_type = 'M';
+		m.b = b;
+	}
+	tty->mouse_last_x = m.x;
+	tty->mouse_last_y = m.y;
+	tty->mouse_last_b = m.b;
+	client_fire(c, KEYC_MOUSE, &m, NULL, 0);
+}
+
+void
+client_paste(u_int id, const char *data, size_t len)
+{
+	struct client		*c = client_by_id(id);
+	struct window_pane	*wp;
+
+	if (c == NULL || c->session == NULL || (c->flags & CLIENT_READONLY))
+		return;
+	wp = c->session->curw->window->active;
+	if (wp == NULL || len == 0)
+		return;
+	server_client_update_latest(c);
+	window_pane_paste(wp, KEYC_PASTE_START, (char *)"\033[200~", 6);
+	window_pane_paste(wp, KEYC_NONE, (char *)data, len);
+	window_pane_paste(wp, KEYC_PASTE_END, (char *)"\033[201~", 6);
+}
+
+void
+client_focus(u_int id, int focused)
+{
+	struct client	*c = client_by_id(id);
+	struct window	*w;
+
+	if (c == NULL || c->session == NULL || c->session->curw == NULL)
+		return;
+	w = c->session->curw->window;
+	if (focused) {
+		c->flags |= CLIENT_FOCUSED;
+		window_status_seen();
+		notify_client("client-focus-in", c);
+		window_update_focus(w);
+		client_fire(c, KEYC_FOCUS_IN, NULL, NULL, 0);
+	} else {
+		c->flags &= ~CLIENT_FOCUSED;
+		window_update_focus(w);
+		notify_client("client-focus-out", c);
+		client_fire(c, KEYC_FOCUS_OUT, NULL, NULL, 0);
+	}
+}
+
+void
+client_resized(u_int id, u_int sx, u_int sy, u_int xpixel, u_int ypixel)
+{
+	struct client	*c = client_by_id(id);
+
+	if (c == NULL)
+		return;
+	server_client_update_latest(c);
+	client_window_size(id, sx, sy, xpixel, ypixel);
+	tty_invalidate(&c->tty);
+	recalculate_sizes();
+	if (c->overlay_resize == NULL)
+		server_client_clear_overlay(c);
+	else
+		c->overlay_resize(c, c->overlay_data);
+	server_redraw_client(c);
+	if (c->session != NULL) {
+		notify_client("client-resized", c);
+		session_set_offer_soon();
+	}
+}
+
+void
+client_clipboard_answer(u_int id, const char *data, size_t len)
+{
+	struct client				*c = client_by_id(id);
+	struct tty				*tty;
+	struct input_request_clipboard_data	 cd;
+	char					*out;
+
+	if (c == NULL)
+		return;
+	tty = &c->tty;
+	out = xmalloc(len + 1);
+	memcpy(out, data, len);
+	out[len] = '\0';
+	cd.buf = out;
+	cd.len = len;
+	input_request_reply(c, INPUT_REQUEST_CLIPBOARD, &cd);
+	if (tty->flags & TTY_OSC52QUERY) {
+		paste_add(NULL, out, len);
+		out = NULL;
+		evtimer_del(&tty->clipboard_timer);
+		tty->flags &= ~TTY_OSC52QUERY;
+	}
+	free(out);
+}
+
+void
+client_detach_asked(u_int id)
+{
+	struct client	*c = client_by_id(id);
+
+	if (c == NULL)
+		return;
+	if (c->session != NULL && (~c->flags & CLIENT_NODETACHFLAGS))
+		server_client_detach(c, MSG_DETACH);
+	else {
+		c->flags |= CLIENT_EXIT;
+		c->exit_type = CLIENT_EXIT_DETACH;
+	}
 }

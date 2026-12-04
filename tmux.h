@@ -2472,9 +2472,9 @@ int		 server_move_window_coming(void);
 void		 server_move_start_asked(pid_t, uint64_t, const char *);
 
 /* cmd-raise-window.c */
-void		 raise_window_connected(struct client *);
+void		 raise_window_connected(u_int);
 void		 raise_window_settled(void);
-void		 raise_window_client_lost(struct client *);
+void		 raise_window_client_lost(u_int);
 void		 server_move_start_windows(const char *, size_t, const char *);
 void		 server_move_restored(void);
 void		 server_move_upgrade_failed(const char *);
@@ -3843,7 +3843,7 @@ void	tty_cells_upgrade_save(struct evbuffer *, u_int);
 void	tty_cells_upgrade_restore(struct upgrade_reader *, u_int);
 
 /* server-window.c */
-void	server_window_tty(struct client *);
+void	server_window_tty(u_int);
 
 /* answer.c: the core's commands answer through the sink (answer.h). */
 const struct answer_sink *cmdq_get_sink(struct cmdq_item *);
