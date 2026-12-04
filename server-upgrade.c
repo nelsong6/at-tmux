@@ -1934,7 +1934,7 @@ upgrade_stop_pane(struct window_pane *wp)
 	if (win32_pty_stop(wp->win32_pty, evb, left) != 0) {
 		xsnprintf(id, sizeof id, "%%%u", wp->id);
 		log_event("upgrade-server hands over", "step",
-		    "a pane's console took no input for 5 s; what it hasn't "
+		    "a pane's console didn't take its input in 5 s; what it hasn't "
 		    "taken goes to the new build", "pane", id, (char *)NULL);
 	}
 	evbuffer_prepend_buffer(out, left);

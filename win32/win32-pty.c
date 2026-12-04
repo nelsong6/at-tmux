@@ -30,11 +30,10 @@ struct win32_pty {
 };
 
 /*
- * How long win32_pty_stop lets a console take its input with nothing else
- * happening (no output from it either) before the write is given up and what
- * is left is kept for whoever reads the console next. The console is
- * Microsoft's, outside the world; one that reads nothing for this long has
- * stopped.
+ * How long win32_pty_stop lets a console take the input queued for it, its
+ * output read meanwhile, before the write is given up and what is left is
+ * kept for whoever reads the console next. The console is Microsoft's, outside
+ * the world; one that hasn't taken a few kilobytes in this long has stopped.
  */
 #define PTY_STOP_INPUT_WAIT 5000
 
@@ -655,7 +654,7 @@ pty_drain(SOCKET s, struct evbuffer *out)
  * Input already queued goes to the console while its output is still read: a
  * console whose output nobody reads stops reading its input, so waiting for
  * one without reading the other waited on itself (TMUX-292). What the console
- * doesn't take within PTY_STOP_INPUT_WAIT of its last sign of life is added to
+ * doesn't take within PTY_STOP_INPUT_WAIT is added to
  * left, in order, for whoever reads the console next to give it; nothing is
  * ever written to the console here, so this can't wait on it. Returns 0, or -1
  * if the console stopped taking input and some was kept.
@@ -669,7 +668,8 @@ win32_pty_stop(struct win32_pty *pty, struct evbuffer *out,
 	u_long		nonblocking = 1;
 	WSAEVENT	ev;
 	HANDLE		wait[2];
-	DWORD		r;
+	DWORD		r, ms;
+	uint64_t	deadline, now;
 
 	ioctlsocket(pty->sock, FIONBIO, &nonblocking);
 	ev = WSACreateEvent();
@@ -682,22 +682,27 @@ win32_pty_stop(struct win32_pty *pty, struct evbuffer *out,
 	/*
 	 * The input bridge reads what is left and stops at end of file, the
 	 * console's output read meanwhile so it keeps reading input. Each wait
-	 * is for the bridge to end or more output to come.
+	 * is for the bridge to end or more output to come, within the limit;
+	 * past it the write is cancelled until the bridge has gone (a cancel
+	 * that lands between its reads and writes does nothing, so again).
 	 */
 	shutdown(pty->sock, SD_SEND);
 	if (pty->input_thread != NULL) {
 		wait[0] = pty->input_thread;
 		wait[1] = ev;
+		deadline = GetTickCount64() + PTY_STOP_INPUT_WAIT;
 		for (;;) {
 			if (ev != WSA_INVALID_EVENT)
 				WSAResetEvent(ev);
 			pty_drain(pty->sock, out);
+			now = GetTickCount64();
+			ms = now < deadline ? (DWORD)(deadline - now) : 10;
 			r = WaitForMultipleObjects(ev != WSA_INVALID_EVENT ? 2 : 1,
-			    wait, FALSE, PTY_STOP_INPUT_WAIT);
+			    wait, FALSE, ms);
 			if (r == WAIT_OBJECT_0 || r == WAIT_FAILED)
 				break;
-			if (r == WAIT_TIMEOUT) {
-				/* Gone quiet with input untaken: keep it. */
+			if (GetTickCount64() >= deadline) {
+				/* Not taken in time: what is left is kept. */
 				stalled = 1;
 				CancelSynchronousIo(pty->input_thread);
 			}
