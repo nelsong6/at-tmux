@@ -499,14 +499,42 @@ move_named(struct args *args, u_char flag, const char *role)
 	return (0);
 }
 
-/* The same words, with the file the new build's of the same name. */
+/*
+ * The same words on the new build: its world's file (ordos.exe) when the old
+ * program was the world's, else the world's file with the role first (ordos.md
+ * 2.1): a role found by its own file's name (a hard link kb.exe, or an app's
+ * own release at the cutover, at-claude.exe) starts from the new build's
+ * ordos.exe, which is there whatever names its folder holds. With no world
+ * file set (this repo's own tmux), the new build's file of the same name.
+ */
 static char **
 move_new_argv(struct move_role *r, const char *folder, int *argc)
 {
-	char	**argv = cmd_copy_argv(r->argc, r->argv);
+	const char	 *world = start_program_world_name();
+	char		**argv, *stem, *wstem;
+	int		  i;
 
+	if (world != NULL) {
+		stem = move_stem(r->file);
+		wstem = move_stem(world);
+		if (strcmp(stem, wstem) != 0) {
+			free(stem);
+			free(wstem);
+			*argc = r->argc + 1;
+			argv = xcalloc(*argc + 1, sizeof *argv);
+			xasprintf(&argv[0], "%s%c%s", folder, MOVE_SEP, world);
+			argv[1] = xstrdup(r->role);
+			for (i = 1; i < r->argc; i++)
+				argv[i + 1] = xstrdup(r->argv[i]);
+			return (argv);
+		}
+		free(stem);
+		free(wstem);
+	}
+	argv = cmd_copy_argv(r->argc, r->argv);
 	free(argv[0]);
-	xasprintf(&argv[0], "%s%c%s", folder, MOVE_SEP, r->file);
+	xasprintf(&argv[0], "%s%c%s", folder, MOVE_SEP,
+	    world != NULL ? world : r->file);
 	*argc = r->argc;
 	return (argv);
 }

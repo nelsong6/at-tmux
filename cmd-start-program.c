@@ -218,6 +218,13 @@ at_tmux_set_world_file(const char *name)
 	start_program_world_file = (name == NULL ? NULL : xstrdup(name));
 }
 
+/* The world's file name, or NULL when none was set. */
+const char *
+start_program_world_name(void)
+{
+	return (start_program_world_file);
+}
+
 /*
  * The file the world runs from: with -R, the program is a role of the world's
  * one executable (ordos.md 2.1), so the world starts its own roles, and its
