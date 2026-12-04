@@ -57,6 +57,10 @@ int	 xvsnprintf(char *, size_t, const char *, va_list) ORDOS_PRINTF(3, 0);
 /* The log (log.c): debug lines with -v, and the world's log lines. */
 void	log_debug(const char *, ...) ORDOS_PRINTF(1, 2);
 void	log_event(const char *, ...);
+/* A world log line: a message, then name and value pairs, ended by NULL. */
+void	log_message(const char *, ...);
+/* Delete the world's log lines older than this folder's (log.c). */
+void	log_prune_messages(const char *);
 int	log_get_level(void);
 ORDOS_NORETURN void fatal(const char *, ...) ORDOS_PRINTF(1, 2);
 ORDOS_NORETURN void fatalx(const char *, ...) ORDOS_PRINTF(1, 2);
@@ -70,5 +74,9 @@ char		*ordos_dir(const char *);
 const char	*getversion(void);
 /* The world's name from its socket path or name (the -L label). */
 const char	*socket_label(const char *);
+/* The path of this world's socket or pipe. */
+const char	*world_socket_path(void);
+/* Add a line to the server's messages (show-messages). */
+void		 message_add(const char *, ...) ORDOS_PRINTF(1, 2);
 
 #endif /* ORDOS_BASE_H */

@@ -73,4 +73,7 @@ struct option_entry {
  */
 void	option_table_register(const struct option_entry *, unsigned int);
 
+/* A server option's number (a flag or number option). */
+long long	option_server_number(const char *);
+
 #endif /* ORDOS_OPTIONS_H */

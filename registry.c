@@ -455,3 +455,104 @@ handover_part_find(const char *name)
 	}
 	return (NULL);
 }
+
+/* What the output taps hear (3.5), called where the core sends or drops. */
+int
+draw_tap_wanted(void)
+{
+	u_int	i;
+
+	for (i = 0; i < registry_ntaps; i++) {
+		if (registry_taps[i]->wanted != NULL &&
+		    registry_taps[i]->wanted())
+			return (1);
+	}
+	return (0);
+}
+
+void
+draw_tap_sent(struct client *c, const char *data, size_t size)
+{
+	u_int	i;
+
+	for (i = 0; i < registry_ntaps; i++) {
+		if (registry_taps[i]->sent != NULL)
+			registry_taps[i]->sent(c->id, data, size);
+	}
+}
+
+void
+draw_tap_sent_cells(struct client *c, const void *data, size_t size)
+{
+	u_int	i;
+
+	for (i = 0; i < registry_ntaps; i++) {
+		if (registry_taps[i]->sent_cells != NULL)
+			registry_taps[i]->sent_cells(c->id, data, size);
+	}
+}
+
+void
+draw_tap_discarded(struct client *c, size_t size)
+{
+	u_int	i;
+
+	for (i = 0; i < registry_ntaps; i++) {
+		if (registry_taps[i]->discarded != NULL)
+			registry_taps[i]->discarded(c->id, size);
+	}
+}
+
+/* How the last server ended (events.h), answered by whoever keeps it. */
+static const struct ending_questions	*registry_ending;
+
+void
+ending_questions_register(const struct ending_questions *eq)
+{
+	registry_ending = eq;
+}
+
+enum ending_how
+ending_ended(long long pid, long long seen, char **report, char **crash)
+{
+	*report = *crash = NULL;
+	if (registry_ending == NULL || registry_ending->ended == NULL)
+		return (ENDING_UNKNOWN);
+	return (registry_ending->ended(pid, seen, report, crash));
+}
+
+int64_t
+ending_signed_in(void)
+{
+	if (registry_ending == NULL || registry_ending->signed_in == NULL)
+		return (0);
+	return (registry_ending->signed_in());
+}
+
+/* Raise an event with only a text, or only a name. */
+void
+event_raise_text(enum event_kind kind, const char *text)
+{
+	struct event_facts	ef;
+
+	event_facts_init(&ef, kind);
+	ef.text = text;
+	event_raise(&ef);
+}
+
+void
+event_raise_name(enum event_kind kind, const char *name)
+{
+	struct event_facts	ef;
+
+	event_facts_init(&ef, kind);
+	ef.name = name;
+	event_raise(&ef);
+}
+
+/* The process is crashing (fatal, or the platform's crash handler). */
+void
+server_crashing(const char *why)
+{
+	event_raise_text(EVENT_CRASHING, why);
+}

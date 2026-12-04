@@ -91,6 +91,42 @@ window 21. Regress: see below.
   depends on it. Built on Windows here (-j 4); compat files not built in any of our builds
   (aix, haiku, hpux, sunos forkpty; systemd) were changed the same way unbuilt.
 
+A fix after step 2 (71a74086): `nitems` (and with flight, `printflike`) moved from tmux.h into
+compat.h; the Linux link failed on `nitems` in `platform/osdep-linux-keys.c`. The Linux build
+did not refuse the undeclared call at compile time, so `-Werror=implicit-function-declaration`
+is not taking effect there yet (asked join-ordos-2 for the compile line).
+
+## Step 3a: flight (done)
+
+- Moved: `flight.c`, `key-trace.c`, `tty-record.c`, `cmd-key-trace.c` into `flight/`, with
+  `flight/flight.h` (its own header: compat, platform and the public headers only) and
+  `flight/register.c` (`flight_register`). No flight file includes tmux.h.
+- Registered by flight: the `key-trace` command (noun `flight`, verb `keys`), its options
+  `record-output` and `record-output-limit` (out of options-table.c), the output tap (tty.c
+  and tty-cells.c call `draw_tap_*`), and the answer to how the last server ended
+  (`ending_questions`, which session-set.c asks through `ending_ended` and
+  `ending_signed_in`; `enum flight_how` became the public `enum ending_how`).
+- Events the core now raises in place of the by-name calls: server started (with whether it
+  was handed over, so flight removes an old recording only on a fresh start), ending (with
+  why; the move's "handed over to N" too), each loop pass, a format expanding, crashing (fatal
+  and the platform's crash handler, through `server_crashing`), a command run, a client on a
+  session (flight tells the first client how the last server went), a client process losing
+  its server, a key pressed, read, taken, sent to a pane and answered, an option changed.
+- New public questions: `client_best`, `client_pid`, `client_size`, `client_show_message`,
+  `session_name`, `pane_tab`, `tab_name`, `pane_input_state`, `option_server_number`,
+  `command_has`, `command_print`, `world_socket_path`, `message_add`, `log_message`,
+  `log_prune_messages`.
+- The program's entry registers every piece before tmux starts, in every process
+  (`src/lib.rs` `register`); build.rs's command list reads the pieces' folders too.
+- Command order: a registered command is placed before the first whose name sorts after it,
+  so key-trace keeps its place; the commands that sat unsorted at the end of the old table
+  (open-outside, start-program's neighbours, wait-role, wait-move, role-usage,
+  raise-window, wait-shown) will take their name-order places as their pieces register them,
+  which changes only the order `list-commands` and the palette show them in.
+- Measured: core calls into flight by name 0; flight calls into the core outside the public
+  headers 0; flight files including tmux.h 0 (the 4 field names the script reports are
+  public-header members: `.exec`, `discarded`, `ended`, `value`).
+
 ## Next
 
-Step 3: flight, then requests, the window link, roles. Then the move; then the crates.
+Step 3: requests, the window link, roles. Then the move; then the crates.

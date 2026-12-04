@@ -138,9 +138,6 @@ struct winlink;
 #define DEFAULT_XPIXEL 16
 #define DEFAULT_YPIXEL 32
 
-/* Attribute to make GCC check printf-like arguments. */
-#define printflike(a, b) __attribute__ ((format (printf, a, b)))
-
 /* Number of items in array. */
 
 /* Alert option values. */
@@ -2769,14 +2766,6 @@ int		tty_keys_next(struct tty *);
 int		tty_keys_colours(struct tty *, const char *, size_t, size_t *,
 		     int *, int *);
 
-/* tty-record.c */
-int		tty_record_wanted(void);
-void		tty_record_sent(struct client *, const char *, size_t);
-void		tty_record_window(struct client *, const void *, size_t);
-void		tty_record_discarded(struct client *, size_t);
-void		tty_record_remove(void);
-void		tty_record_changed(void);
-
 /* arguments.c */
 void		 args_set(struct args *, u_char, struct args_value *, int);
 struct args 	*args_create(void);
@@ -3738,33 +3727,6 @@ int	 session_set_hold(struct cmdq_item *, struct cmd *, struct client *,
 void	 session_set_offer_soon(void);
 enum cmd_retval session_set_started(struct cmdq_item *, void *);
 
-/* key-trace.c */
-void	 key_trace_pressed(uint64_t, pid_t);
-void	 key_trace_read(key_code);
-void	 key_trace_took(const char *);
-void	 key_trace_sent(struct window_pane *);
-void	 key_trace_answered(struct window_pane *);
-void	 key_trace_print(struct cmdq_item *);
-
-/* flight.c */
-enum flight_how {
-	FLIGHT_HOW_UNKNOWN,
-	FLIGHT_HOW_KILLED,
-	FLIGHT_HOW_CRASHED,
-	FLIGHT_HOW_WINDOWS,
-	FLIGHT_HOW_SIGNED_IN
-};
-int64_t	 flight_signed_in(void);
-void	 flight_start(void);
-void printflike(1, 2) flight_note(const char *, ...);
-void	 flight_worked(time_t);
-void	 flight_expanding(const char *);
-void	 flight_crashed(const char *);
-void printflike(1, 2) flight_end(const char *, ...);
-enum flight_how flight_ended(long long, time_t, char **, char **);
-void	 flight_tell(struct client *);
-void	 flight_lost_server(void);
-
 /* session.c */
 extern struct sessions sessions;
 extern struct session_groups session_groups;
@@ -4131,6 +4093,15 @@ int		 command_gate_option(const char *, int, const char *, char **);
 int		 connection_dispatch(struct client *, struct imsg *);
 format_field_cb	 format_registered(const char *);
 const struct popup_provider *popup_provider(void);
+int		 draw_tap_wanted(void);
+void		 draw_tap_sent(struct client *, const char *, size_t);
+void		 draw_tap_sent_cells(struct client *, const void *, size_t);
+void		 draw_tap_discarded(struct client *, size_t);
+enum ending_how	 ending_ended(long long, long long, char **, char **);
+int64_t		 ending_signed_in(void);
+void		 event_raise_text(enum event_kind, const char *);
+void		 event_raise_name(enum event_kind, const char *);
+void		 server_crashing(const char *);
 
 /* objects.c */
 struct client	*client_by_id(u_int);

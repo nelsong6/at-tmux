@@ -66,7 +66,6 @@ extern const struct cmd_entry cmd_find_window_entry;
 extern const struct cmd_entry cmd_has_session_entry;
 extern const struct cmd_entry cmd_if_shell_entry;
 extern const struct cmd_entry cmd_join_pane_entry;
-extern const struct cmd_entry cmd_key_trace_entry;
 extern const struct cmd_entry cmd_kill_pane_entry;
 extern const struct cmd_entry cmd_kill_server_entry;
 extern const struct cmd_entry cmd_kill_session_entry;
@@ -191,7 +190,6 @@ static const struct cmd_entry *cmd_builtin[] = {
 	&cmd_has_session_entry,
 	&cmd_if_shell_entry,
 	&cmd_join_pane_entry,
-	&cmd_key_trace_entry,
 	&cmd_kill_pane_entry,
 	&cmd_kill_server_entry,
 	&cmd_kill_session_entry,
@@ -290,18 +288,26 @@ static const struct cmd_entry *cmd_builtin[] = {
  */
 const struct cmd_entry **cmd_table = cmd_builtin;
 
-/* Add a command after the others (command_register). */
+/*
+ * Add a command (command_register), before the first whose name sorts after
+ * it, so every list of commands keeps the order the one table had.
+ */
 void
 cmd_table_add(const struct cmd_entry *entry)
 {
 	const struct cmd_entry	**table;
-	u_int			  n = 0;
+	u_int			  n = 0, at;
 
 	while (cmd_table[n] != NULL)
 		n++;
+	for (at = 0; at < n; at++) {
+		if (strcmp(cmd_table[at]->name, entry->name) > 0)
+			break;
+	}
 	table = xcalloc(n + 2, sizeof *table);
-	memcpy(table, cmd_table, n * sizeof *table);
-	table[n] = entry;
+	memcpy(table, cmd_table, at * sizeof *table);
+	table[at] = entry;
+	memcpy(table + at + 1, cmd_table + at, (n - at) * sizeof *table);
 	if (cmd_table != cmd_builtin)
 		free((void *)cmd_table);
 	cmd_table = table;

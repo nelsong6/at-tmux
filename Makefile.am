@@ -111,7 +111,6 @@ dist_tmux_SOURCES = \
 	cmd-kill-pane.c \
 	cmd-kill-server.c \
 	cmd-kill-session.c \
-	cmd-key-trace.c \
 	cmd-kill-window.c \
 	cmd-list-buffers.c \
 	cmd-list-clients.c \
@@ -215,8 +214,6 @@ dist_tmux_SOURCES = \
 	server-low.c \
 	server-upgrade.c \
 	server.c \
-	flight.c \
-	key-trace.c \
 	session-set.c \
 	session.c \
 	sort.c \
@@ -232,7 +229,6 @@ dist_tmux_SOURCES = \
 	tty-draw.c \
 	tty-features.c \
 	tty-keys.c \
-	tty-record.c \
 	tty-term.c \
 	tty.c \
 	utf8-combined.c \
@@ -244,6 +240,11 @@ dist_tmux_SOURCES = \
 	window-customize.c \
 	window-tree.c \
 	window.c \
+	flight/cmd-key-trace.c \
+	flight/flight.c \
+	flight/key-trace.c \
+	flight/register.c \
+	flight/tty-record.c \
 	platform/platform.c \
 	platform/xmalloc.c \
 	platform/include/xmalloc.h

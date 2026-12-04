@@ -1,6 +1,4 @@
 /*
- * Copyright (c) 2026 Nelson Romaine
- *
  * Permission to use, copy, modify, and distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
  * copyright notice and this permission notice appear in all copies.
@@ -14,35 +12,40 @@
  * OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 
-#include <sys/types.h>
-
-#include "tmux.h"
-
 /*
  * Show how recent keys travelled to their pane, or record a press as the
  * keyboard hook would, which is how a test or a person checks the path with
  * no key pressed.
+ * Registered by flight as flight keys (kb ordos-command-names), typed by
+ * its name today.
  */
 
-static enum cmd_retval	cmd_key_trace_exec(struct cmd *, struct cmdq_item *);
+#include <sys/types.h>
 
-const struct cmd_entry cmd_key_trace_entry = {
-	.name = "key-trace",
-	.alias = NULL,
+#include "flight.h"
 
-	.args = { "p", 0, 0, NULL },
-	.usage = "[-p]",
-
-	.flags = CMD_AFTERHOOK,
-	.exec = cmd_key_trace_exec
-};
-
-static enum cmd_retval
-cmd_key_trace_exec(struct cmd *self, struct cmdq_item *item)
+static enum command_result
+cmd_key_trace_exec(struct command *self, struct command_item *item)
 {
-	if (args_has(cmd_get_args(self), 'p'))
+	if (command_has(self, 'p'))
 		key_trace_pressed(get_timer(), -1);
 	else
 		key_trace_print(item);
-	return (CMD_RETURN_NORMAL);
+	return (COMMAND_NORMAL);
 }
+
+const struct command_entry cmd_key_trace_entry = {
+	.piece = "flight",
+	.noun = "flight",
+	.verb = "keys",
+	.name = "key-trace",
+	.alias = NULL,
+
+	.args = "p",
+	.lower = 0,
+	.upper = 0,
+	.usage = "[-p]",
+
+	.flags = COMMAND_AFTERHOOK,
+	.exec = cmd_key_trace_exec
+};

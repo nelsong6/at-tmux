@@ -1408,8 +1408,7 @@ options_push_changes(const char *name)
 		RB_FOREACH(wp, window_pane_tree, &all_window_panes)
 			window_pane_default_cursor(wp);
 	}
-	if (strcmp(name, "record-output") == 0)
-		tty_record_changed();
+	event_raise_name(EVENT_OPTION_CHANGED, name);
 	if (strcmp(name, "fill-character") == 0) {
 		RB_FOREACH(w, windows, &windows)
 			window_set_fill_character(w);

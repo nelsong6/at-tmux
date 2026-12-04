@@ -33,13 +33,15 @@ enum event_kind {
 	EVENT_SERVER_STARTED,	/* the server is up, before its first loop */
 	EVENT_SERVER_LISTENING,	/* it accepts connections */
 	EVENT_SERVER_ENDING,	/* it is about to exit; text: why */
-	EVENT_LOOP_PASS,	/* each pass of the server loop */
+	EVENT_LOOP_PASS,	/* each pass of the server loop; when: its time */
 	EVENT_CHILD_EXITED,	/* pid, status: a child process ended */
 	EVENT_PANE_SPAWNED,	/* pane, pid */
 	EVENT_PANE_EXITED,	/* pane, pid, status: its program ended */
 	EVENT_PANE_GONE,	/* pane: freed */
 	EVENT_TAB_CLOSED,	/* tab */
 	EVENT_CLIENT_LOST,	/* client */
+	EVENT_CLIENT_SESSION,	/* client, session; status 1 if it had none */
+	EVENT_SERVER_LOST,	/* a client process lost its server */
 	EVENT_OPTION_CHANGED,	/* name; session, tab, pane or none */
 	EVENT_CONFIG_LOADED,	/* text: the file sourced */
 	EVENT_DEFAULTS,		/* the built-in bindings are being made */
@@ -49,6 +51,7 @@ enum event_kind {
 	EVENT_CRASHING,		/* text: the cause */
 	EVENT_COMMAND_RUN,	/* text: the command; client */
 	EVENT_FORMAT_EXPANDING,	/* text: the format */
+	EVENT_KEY_PRESSED,	/* when: it went down; pid: the foreground's */
 	EVENT_KEY_READ,		/* client, key, data */
 	EVENT_KEY_TAKEN,	/* client, key, name: by what */
 	EVENT_KEY_SENT,		/* pane, key */
@@ -66,6 +69,7 @@ struct event_facts {
 	unsigned int	 client;
 	long long	 pid;
 	int		 status;
+	long long	 when;
 	unsigned long long key;
 	const char	*name;
 	const char	*text;
@@ -83,5 +87,27 @@ void	event_facts_init(struct event_facts *, enum event_kind);
 int	event_raise(struct event_facts *);
 /* Whether anything listens to this kind. */
 int	event_heard(enum event_kind);
+
+/*
+ * How the server before this one ended, which a piece that keeps the record
+ * answers (flight): the core asks when it offers that server's sessions.
+ */
+enum ending_how {
+	ENDING_UNKNOWN,
+	ENDING_KILLED,
+	ENDING_CRASHED,
+	ENDING_WINDOWS,
+	ENDING_SIGNED_IN
+};
+struct ending_questions {
+	/*
+	 * How the server with this pid, last seen at this time (unix seconds),
+	 * ended: with its report and crash text, allocated, or NULL.
+	 */
+	enum ending_how	 (*ended)(long long, long long, char **, char **);
+	/* When this sign-in began (unix seconds), or 0 if unknown. */
+	int64_t		 (*signed_in)(void);
+};
+void	ending_questions_register(const struct ending_questions *);
 
 #endif /* ORDOS_EVENTS_H */

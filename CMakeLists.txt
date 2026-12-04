@@ -81,7 +81,6 @@ set(TMUX_SOURCES
     cmd-kill-pane.c
     cmd-kill-server.c
     cmd-kill-session.c
-    cmd-key-trace.c
     cmd-kill-window.c
     cmd-list-buffers.c
     cmd-list-clients.c
@@ -189,8 +188,6 @@ set(TMUX_SOURCES
     server-fn.c
     server-low.c
     server-upgrade.c
-    flight.c
-    key-trace.c
     session-set.c
     session.c
     sort.c
@@ -205,7 +202,6 @@ set(TMUX_SOURCES
     tty-at.c
     tty-features.c
     tty-keys.c
-    tty-record.c
     tty-term.c
     utf8.c
     utf8-combined.c
@@ -216,6 +212,11 @@ set(TMUX_SOURCES
     window-copy.c
     window-customize.c
     window-tree.c
+    flight/cmd-key-trace.c
+    flight/flight.c
+    flight/key-trace.c
+    flight/register.c
+    flight/tty-record.c
     platform/platform.c
     platform/xmalloc.c
 )

@@ -27,7 +27,7 @@
 #include <direct.h>
 #endif
 
-#include "tmux.h"
+#include "flight.h"
 
 /*
  * record-output: every byte the server sends a client's terminal, written to
@@ -86,7 +86,7 @@ tty_record_find_path(void)
 	mkdir(dir, S_IRWXU);
 #endif
 
-	name = socket_path;
+	name = world_socket_path();
 	if ((slash = strrchr(name, '/')) != NULL)
 		name = slash + 1;
 	if ((slash = strrchr(name, '\\')) != NULL)
@@ -152,8 +152,7 @@ tty_record_roll(size_t length)
 	char	*previous;
 	int	 error = 0;
 
-	limit = (off_t)options_get_number(global_options,
-	    "record-output-limit") * 1024;
+	limit = (off_t)option_server_number("record-output-limit") * 1024;
 	if (tty_record_size == 0 || tty_record_size + (off_t)length <= limit)
 		return (0);
 
@@ -171,22 +170,27 @@ tty_record_roll(size_t length)
 }
 
 static void
-tty_record(struct client *c, char kind, const char *data, size_t length)
+tty_record(u_int c, char kind, const char *data, size_t length)
 {
 	struct timeval	 tv;
 	char		 header[256];
 	int		 n;
 	size_t		 total;
+	const char	*name;
+	u_int		 sx = 0, sy = 0;
 
-	if (!options_get_number(global_options, "record-output"))
+	if (!option_server_number("record-output"))
 		return;
+	if ((name = client_name(c)) == NULL)
+		return;
+	client_size(c, &sx, &sy);
 	if (tty_record_open() != 0)
 		return;
 
 	gettimeofday(&tv, NULL);
 	n = snprintf(header, sizeof header, "%c %lld %s %ux%u %zu\n", kind,
-	    (long long)tv.tv_sec * 1000 + tv.tv_usec / 1000, c->name,
-	    c->tty.sx, c->tty.sy, length);
+	    (long long)tv.tv_sec * 1000 + tv.tv_usec / 1000, name,
+	    sx, sy, length);
 	if (n < 0 || (size_t)n >= sizeof header)
 		return;
 	total = n + (data != NULL ? length + 1 : 0);
@@ -208,13 +212,13 @@ tty_record(struct client *c, char kind, const char *data, size_t length)
 int
 tty_record_wanted(void)
 {
-	return (options_get_number(global_options, "record-output") &&
+	return (option_server_number("record-output") &&
 	    !tty_record_failed);
 }
 
 /* Record bytes sent to a client's terminal. */
 void
-tty_record_sent(struct client *c, const char *data, size_t length)
+tty_record_sent(u_int c, const char *data, size_t length)
 {
 	if (length != 0)
 		tty_record(c, 'W', data, length);
@@ -222,7 +226,7 @@ tty_record_sent(struct client *c, const char *data, size_t length)
 
 /* Record a message sent to a window, as the language encoded it. */
 void
-tty_record_window(struct client *c, const void *data, size_t length)
+tty_record_window(u_int c, const void *data, size_t length)
 {
 	if (length != 0)
 		tty_record(c, 'M', data, length);
@@ -230,7 +234,7 @@ tty_record_window(struct client *c, const void *data, size_t length)
 
 /* Record bytes thrown away because a client's terminal couldn't keep up. */
 void
-tty_record_discarded(struct client *c, size_t length)
+tty_record_discarded(u_int c, size_t length)
 {
 	if (length != 0)
 		tty_record(c, 'D', NULL, length);
@@ -256,7 +260,7 @@ tty_record_remove(void)
 void
 tty_record_changed(void)
 {
-	if (!options_get_number(global_options, "record-output"))
+	if (!option_server_number("record-output"))
 		tty_record_remove();
 	else
 		tty_record_failed = 0;

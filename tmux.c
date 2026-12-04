@@ -542,9 +542,14 @@ static void
 tmux_platform_global_key(key_code key, long foreground, uint64_t at)
 {
 	/* KEYC_NONE is a key only the trace hears. */
-	if (key == KEYC_NONE)
-		key_trace_pressed(at, (pid_t)foreground);
-	else
+	struct event_facts	ef;
+
+	if (key == KEYC_NONE) {
+		event_facts_init(&ef, EVENT_KEY_PRESSED);
+		ef.when = (long long)at;
+		ef.pid = foreground;
+		event_raise(&ef);
+	} else
 		key_bindings_global(key, (pid_t)foreground);
 }
 
@@ -587,7 +592,7 @@ static const struct platform_calls tmux_platform_calls = {
 	.fatal = tmux_platform_fatal,
 	.global_key = tmux_platform_global_key,
 	.key_name = tmux_platform_key_name,
-	.crashed = flight_crashed,
+	.crashed = server_crashing,
 	.state_get = tmux_platform_state_get,
 	.state_set = tmux_platform_state_set,
 	.state_remove = tmux_platform_state_remove

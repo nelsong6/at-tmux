@@ -5097,7 +5097,7 @@ format_expand1(struct format_expand_state *es, const char *fmt)
 	int			 ch, brackets;
 
 	if (es->loop == 0)
-		flight_expanding(fmt);
+		event_raise_text(EVENT_FORMAT_EXPANDING, fmt);
 	char			 expanded[8192];
 
 	if (fmt == NULL || *fmt == '\0')

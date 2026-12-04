@@ -146,8 +146,8 @@ tty_cells_send(struct client *c, At__ToWindow *tw)
 	at__from_sessions__pack(&fs, buf);
 	if (proc_send(c->peer, MSG_WINDOW, -1, buf, size) != 0)
 		log_debug("%s: message %d not sent", c->name, tw->message_case);
-	else if (tty_record_wanted())
-		tty_record_window(c, buf, size);
+	else if (draw_tap_wanted())
+		draw_tap_sent_cells(c, buf, size);
 	free(buf);
 }
 
@@ -219,7 +219,7 @@ tty_cells_blocked(struct tty *tty)
 
 	log_debug("%s: can't keep up, %zu cells discarded", tty->client->name,
 	    tc->ncells);
-	tty_record_discarded(tty->client, tc->nops);
+	draw_tap_discarded(tty->client, tc->nops);
 	tty->client->discarded += tc->ncells;
 	tty_cells_discard(tty);
 	tty->flags |= TTY_BLOCK;

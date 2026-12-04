@@ -20,7 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "tmux.h"
+#include "flight.h"
 
 /*
  * Follow each key from the keyboard to the pane, by time only: which key it
@@ -88,7 +88,7 @@ key_trace_report(const char *fmt, ...)
 	xvasprintf(&s, fmt, ap);
 	va_end(ap);
 
-	server_add_message("key trace: %s", s);
+	message_add("key trace: %s", s);
 	flight_note("key trace: %s", s);
 	log_message("key trace", "trace", s, (char *)NULL);
 	free(s);
@@ -107,6 +107,16 @@ key_trace_arm(void)
 		evtimer_add(&key_trace_timer, &tv);
 }
 
+/* The name of the tab a pane is in, for the trace's lines. */
+static const char *
+key_trace_tab(u_int pane)
+{
+	const char	*name;
+
+	name = tab_name(pane_tab(pane));
+	return (name == NULL ? "" : name);
+}
+
 /* Was the terminal of the client keys go to in front when the key went down? */
 static int
 key_trace_for_client(pid_t foreground)
@@ -114,16 +124,18 @@ key_trace_for_client(pid_t foreground)
 #ifdef _WIN32
 	static pid_t	 last_foreground, last_client;
 	static int	 last;
-	struct client	*c;
+	u_int		 c;
+	pid_t		 pid;
 
 	if (foreground == -1)
 		return (1);
-	if ((c = cmd_find_best_client(NULL)) == NULL)
+	if ((c = client_best()) == ORDOS_NONE)
 		return (0);
-	if (foreground != last_foreground || c->pid != last_client) {
+	pid = (pid_t)client_pid(c);
+	if (foreground != last_foreground || pid != last_client) {
 		last_foreground = foreground;
-		last_client = c->pid;
-		last = win32_pid_same_job(c->pid, foreground);
+		last_client = pid;
+		last = win32_pid_same_job(pid, foreground);
 	}
 	return (last);
 #else
@@ -201,16 +213,16 @@ key_trace_took(const char *where)
 
 /* The key just read was queued for a pane. */
 void
-key_trace_sent(struct window_pane *wp)
+key_trace_sent(u_int pane)
 {
 	if (key_trace_current != NULL) {
 		key_trace_current->where = "pane";
-		key_trace_current->pane = wp->id;
+		key_trace_current->pane = pane;
 		key_trace_current = NULL;
 	}
 	if (key_trace_stuck == 0) {
 		key_trace_watching = 1;
-		key_trace_watch = wp->id;
+		key_trace_watch = pane;
 		key_trace_queued = 0;
 	}
 	key_trace_arm();
@@ -222,7 +234,7 @@ key_trace_sent(struct window_pane *wp)
  * time went, once until a key comes back in time.
  */
 void
-key_trace_answered(struct window_pane *wp)
+key_trace_answered(u_int pane)
 {
 	struct key_trace_entry	*e;
 	uint64_t		 now, total;
@@ -235,7 +247,7 @@ key_trace_answered(struct window_pane *wp)
 	now = get_timer();
 	for (n = key_trace_unanswered; n != key_trace_unread; n++) {
 		e = key_trace_entry(n);
-		if (e->pane != (int)wp->id || e->answered != 0)
+		if (e->pane != (int)pane || e->answered != 0)
 			continue;
 		e->answered = now;
 		total = now - e->pressed;
@@ -246,7 +258,7 @@ key_trace_answered(struct window_pane *wp)
 			key_trace_report("a key took %llu ms to be answered by "
 			    "pane %%%u (%s): seen +%llu ms, read +%llu ms, "
 			    "pane +%llu ms",
-			    (unsigned long long)total, wp->id, wp->window->name,
+			    (unsigned long long)total, pane, key_trace_tab(pane),
 			    (unsigned long long)(e->arrived - e->pressed),
 			    (unsigned long long)(e->read - e->pressed),
 			    (unsigned long long)(now - e->read));
@@ -264,33 +276,28 @@ key_trace_answered(struct window_pane *wp)
 static void
 key_trace_check_pane(uint64_t now)
 {
-	struct window_pane	*wp;
 	size_t			 queued = 0;
 	uint64_t		 blocked = 0;
 
-	wp = window_pane_find_by_id(key_trace_watch);
-	if (wp == NULL || wp->event == NULL) {
+	if (pane_input_state(key_trace_watch, &queued, &blocked) != 0) {
 		key_trace_watching = 0;
 		key_trace_stuck = 0;
 		return;
 	}
-	queued = EVBUFFER_LENGTH(wp->event->output);
-#ifdef _WIN32
-	blocked = win32_pty_input_blocked(wp->win32_pty);
-#endif
 
 	if (blocked >= KEY_TRACE_WAIT || (queued != 0 && key_trace_queued != 0)) {
 		if (key_trace_stuck == 0) {
 			key_trace_stuck = now - blocked;
 			key_trace_report("keys are stuck going into pane %%%u "
 			    "(%s): %zu bytes queued, console write blocked "
-			    "%llu ms", wp->id, wp->window->name, queued,
+			    "%llu ms", key_trace_watch,
+			    key_trace_tab(key_trace_watch), queued,
 			    (unsigned long long)blocked);
 		}
 	} else {
 		if (key_trace_stuck != 0) {
 			key_trace_report("keys reach pane %%%u again after "
-			    "%llu ms", wp->id,
+			    "%llu ms", key_trace_watch,
 			    (unsigned long long)(now - key_trace_stuck));
 			key_trace_stuck = 0;
 		}
@@ -329,7 +336,7 @@ key_trace_callback(__unused int fd, __unused short events, __unused void *arg)
 
 /* Print the keys kept, oldest first, and anything still unaccounted for. */
 void
-key_trace_print(struct cmdq_item *item)
+key_trace_print(struct command_item *item)
 {
 	struct key_trace_entry	*e;
 	uint64_t		 now = get_timer();
@@ -347,7 +354,7 @@ key_trace_print(struct cmdq_item *item)
 		else
 			xsnprintf(taken, sizeof taken, "-");
 		if (e->read != 0 && e->answered != 0) {
-			cmdq_print(item, "%llu.%llus ago: seen +%llums, read "
+			command_print(item, "%llu.%llus ago: seen +%llums, read "
 			    "+%llums, went to %s, answered +%llums",
 			    (unsigned long long)((now - e->pressed) / 1000),
 			    (unsigned long long)((now - e->pressed) % 1000 / 100),
@@ -355,14 +362,14 @@ key_trace_print(struct cmdq_item *item)
 			    (unsigned long long)(e->read - e->pressed), taken,
 			    (unsigned long long)(e->answered - e->pressed));
 		} else if (e->read != 0) {
-			cmdq_print(item, "%llu.%llus ago: seen +%llums, read "
+			command_print(item, "%llu.%llus ago: seen +%llums, read "
 			    "+%llums, went to %s",
 			    (unsigned long long)((now - e->pressed) / 1000),
 			    (unsigned long long)((now - e->pressed) % 1000 / 100),
 			    (unsigned long long)(e->arrived - e->pressed),
 			    (unsigned long long)(e->read - e->pressed), taken);
 		} else {
-			cmdq_print(item, "%llu.%llus ago: seen +%llums, never "
+			command_print(item, "%llu.%llus ago: seen +%llums, never "
 			    "read",
 			    (unsigned long long)((now - e->pressed) / 1000),
 			    (unsigned long long)((now - e->pressed) % 1000 / 100),
@@ -370,7 +377,7 @@ key_trace_print(struct cmdq_item *item)
 		}
 	}
 	if (key_trace_missed != 0)
-		cmdq_print(item, "unanswered: %u", key_trace_missed);
+		command_print(item, "unanswered: %u", key_trace_missed);
 	if (key_trace_stuck != 0)
-		cmdq_print(item, "stuck: pane %%%u", key_trace_watch);
+		command_print(item, "stuck: pane %%%u", key_trace_watch);
 }

@@ -93,6 +93,8 @@ void	draw_backend_set(unsigned int client, const struct draw_backend *);
 
 /* What is sent to a client or dropped for it. */
 struct draw_tap {
+	/* Whether it wants what is sent now (the core copies it only then). */
+	int	(*wanted)(void);
 	void	(*sent)(unsigned int, const char *, size_t);
 	void	(*sent_cells)(unsigned int, const void *, size_t);
 	void	(*discarded)(unsigned int, size_t);

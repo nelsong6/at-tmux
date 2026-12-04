@@ -377,6 +377,8 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 	struct client	*c = NULL;
 	char		*cause = NULL;
 	struct timeval	 tv = { .tv_sec = 3600 };
+	struct event_facts ef;
+	int		 handed;
 #ifdef HAVE_SYSTEMD
 	char		*activated = NULL;
 #endif
@@ -431,9 +433,8 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 	TAILQ_INIT(&message_log);
 	gettimeofday(&start_time, NULL);
 
-	/* A recording belongs to one server and those it upgrades into. */
-	if (getenv("TMUX_UPGRADE") == NULL)
-		tty_record_remove();
+	/* Whether this server is one an older build handed over. */
+	handed = (getenv("TMUX_UPGRADE") != NULL);
 
 #ifdef HAVE_SERVER_UPGRADE
 	if (getenv("TMUX_UPGRADE") != NULL) {
@@ -484,7 +485,9 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 
 	server_acl_init();
 
-	flight_start();
+	event_facts_init(&ef, EVENT_SERVER_STARTED);
+	ef.status = handed;
+	event_raise(&ef);
 	server_add_accept(0);
 	/* Whoever started this sessions role may connect now. */
 	if (server_fd != -1)
@@ -504,7 +507,8 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 	win32_pane_jobs_end_all();
 #endif
 
-	flight_end("%s", server_exit ? "told to exit" : "its last session closed");
+	event_raise_text(EVENT_SERVER_ENDING,
+	    server_exit ? "told to exit" : "its last session closed");
 	exit(0);
 }
 
@@ -512,11 +516,14 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 static int
 server_loop(void)
 {
-	struct client	*c;
-	u_int		 items;
+	struct client		*c;
+	struct event_facts	 ef;
+	u_int			 items;
 
 	current_time = time(NULL);
-	flight_worked(current_time);
+	event_facts_init(&ef, EVENT_LOOP_PASS);
+	ef.when = current_time;
+	event_raise(&ef);
 
 	do {
 		items = cmdq_next(NULL);

@@ -314,7 +314,7 @@ log_flight_fatal(const char *msg, va_list ap)
 	char	 why[256];
 
 	vsnprintf(why, sizeof why, msg, ap);
-	flight_crashed(why);
+	server_crashing(why);
 }
 
 /* Log a critical error with error string and die. */

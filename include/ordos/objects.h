@@ -36,5 +36,27 @@ int		 client_exists(unsigned int);
 const char	*client_name(unsigned int);
 /* A client by its name, or ORDOS_NONE. */
 unsigned int	 client_find(const char *);
+/* The client a command with no target would use, or ORDOS_NONE. */
+unsigned int	 client_best(void);
+/* A client's process, or -1. */
+long		 client_pid(unsigned int);
+/* A client's terminal size; -1 if it has none. */
+int		 client_size(unsigned int, unsigned int *, unsigned int *);
+/* Show a message on a client's status line until a key. */
+void		 client_show_message(unsigned int, const char *, ...)
+		     ORDOS_PRINTF(2, 3);
+
+/* A session's name, or NULL. */
+const char	*session_name(unsigned int);
+
+/* The tab a pane is in, or ORDOS_NONE. */
+unsigned int	 pane_tab(unsigned int);
+/* A tab's name, or NULL. */
+const char	*tab_name(unsigned int);
+/*
+ * The input on its way into a pane's program: bytes queued, and for how long
+ * (ms) writing to its console has been blocked. -1 if the pane has none.
+ */
+int		 pane_input_state(unsigned int, size_t *, uint64_t *);
 
 #endif /* ORDOS_OBJECTS_H */

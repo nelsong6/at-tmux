@@ -114,4 +114,10 @@ struct command_gate {
 };
 void	command_gate_set(const struct command_gate *);
 
+/* Whether the command was given this flag. */
+int	command_has(struct command *, unsigned char);
+/* Print a line of the command's output. */
+void	command_print(struct command_item *, const char *, ...)
+	    ORDOS_PRINTF(2, 3);
+
 #endif /* ORDOS_COMMAND_H */

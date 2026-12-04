@@ -16,6 +16,9 @@ use std::ffi::{c_char, c_int, CString, OsString};
 unsafe extern "C" {
     /// tmux.c's `main`, kept under this name so a Rust binary can be the program.
     fn tmux_main(argc: c_int, argv: *mut *mut c_char) -> c_int;
+    /// Each piece's registration with the sessions core (ORD-23): its commands,
+    /// options, event listeners and the rest, before the core starts.
+    fn flight_register();
     /// cmd-start-program.c: the world's file name in its folder.
     fn at_tmux_set_world_file(name: *const c_char);
     /// at-programs.c: the program table the world's build compiled in.
@@ -58,9 +61,22 @@ where
         .collect();
     argv.push(std::ptr::null_mut());
     let argc = c_int::try_from(owned.len()).expect("fewer arguments than that");
+    register();
     // SAFETY: argv holds argc valid NUL-terminated strings and a NULL after them, and
     // `owned` outlives the call; tmux_main reads them as a C main does.
     unsafe { tmux_main(argc, argv.as_mut_ptr()) }
+}
+
+/// Every piece registers with the sessions core before it starts, in every process
+/// (a client parses commands too), once: the core names no piece (ORD-23). In ordos
+/// this is ordos/ordos's entry calling each piece's crate.
+fn register() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: each register function only adds to the core's tables, once, before
+    // any of them is read.
+    ONCE.call_once(|| unsafe {
+        flight_register();
+    });
 }
 
 /// An argument as tmux's C reads it: on Unix its bytes as they came, on Windows its

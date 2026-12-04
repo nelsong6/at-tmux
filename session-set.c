@@ -2595,18 +2595,18 @@ static void
 ss_ended(struct ss_snap *snap, struct ss_ended *ended)
 {
 	char		*report, *crash, *text;
-	enum flight_how	 how;
+	enum ending_how	 how;
 
 	memset(ended, 0, sizeof *ended);
-	how = flight_ended(snap->pid, (time_t)snap->seen, &report, &crash);
-	if (how != FLIGHT_HOW_UNKNOWN) {
+	how = ending_ended(snap->pid, (long long)snap->seen, &report, &crash);
+	if (how != ENDING_UNKNOWN) {
 		text = ss_menu_text(report);
 		xasprintf(&ended->report, "-Report: %s", text);
 		free(text);
 		free(report);
 	}
 	switch (how) {
-	case FLIGHT_HOW_CRASHED:
+	case ENDING_CRASHED:
 		text = ss_menu_text(crash);
 		xasprintf(&ended->line, "-The tmux server crashed: %s", text);
 		free(text);
@@ -2614,19 +2614,19 @@ ss_ended(struct ss_snap *snap, struct ss_ended *ended)
 		ended->title = " Server crashed ";
 		ended->logged = "after a crash";
 		break;
-	case FLIGHT_HOW_KILLED:
+	case ENDING_KILLED:
 		ended->line = xstrdup("-The tmux server was killed from "
 		    "outside: it left no crash record");
 		ended->title = " Server killed ";
 		ended->logged = "after an outside kill";
 		break;
-	case FLIGHT_HOW_WINDOWS:
+	case ENDING_WINDOWS:
 		ended->line = xstrdup("-Windows ended the session, and the "
 		    "tmux server with it");
 		ended->title = " Ended with Windows ";
 		ended->logged = "after Windows ended the session";
 		break;
-	case FLIGHT_HOW_SIGNED_IN:
+	case ENDING_SIGNED_IN:
 #ifdef _WIN32
 		ended->line = xstrdup("-The tmux server ended before this "
 		    "Windows sign-in, with no word from Windows");
@@ -2637,7 +2637,7 @@ ss_ended(struct ss_snap *snap, struct ss_ended *ended)
 		ended->title = " Previous session set ";
 		ended->logged = "after an end before this sign-in";
 		break;
-	case FLIGHT_HOW_UNKNOWN:
+	case ENDING_UNKNOWN:
 		if (snap->stopped != 0) {
 			ended->line = xstrdup("-The tmux server was told to "
 			    "exit");
@@ -2751,7 +2751,7 @@ ss_signed_in(void)
 		return (strtoll(options_get_string(global_s_options,
 		    "@session-set-signin"), NULL, 10));
 	}
-	return (flight_signed_in());
+	return (ending_signed_in());
 }
 
 /* A new server's only session, if nothing is running in its shell right now. */

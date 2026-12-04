@@ -661,7 +661,7 @@ cmdq_fire_command(struct cmdq_item *item)
 
 	if (cfg_finished) {
 		cmdq_add_message(item);
-		flight_note("command %s", entry->name);
+		event_raise_name(EVENT_COMMAND_RUN, entry->name);
 	}
 	if (log_get_level() > 1) {
 		tmp = cmd_print(cmd);

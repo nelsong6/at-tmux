@@ -1101,7 +1101,7 @@ client_dispatch(struct imsg *imsg, __unused void *arg)
 		if (!client_exitflag) {
 			client_exitreason = CLIENT_EXIT_LOST_SERVER;
 			client_exitval = 1;
-			flight_lost_server();
+			event_raise_text(EVENT_SERVER_LOST, NULL);
 		}
 		proc_exit(client_proc);
 		return;

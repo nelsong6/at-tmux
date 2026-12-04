@@ -388,11 +388,16 @@ fn pinned(dep: &Path, name: &str) -> String {
 
 /// CMakeLists.txt, with LF line ends: a Windows checkout has CRLF, and the lists are
 /// read line by line.
-/// Every command's name and alias from the `cmd_entry` tables in `cmd-*.c`, as
-/// `name[:alias]` comma-separated and sorted (`attach-session:attach,kill-server`).
+/// The folders of the pieces beside the sessions core at the root (ORD-23).
+const PIECES: &[&str] = &["flight", "move", "platform", "requests", "roles", "window"];
+
+/// Every command's name and alias from the `cmd_entry` tables in `cmd-*.c` and the
+/// pieces' registered `command_entry` tables, as `name[:alias]` comma-separated and
+/// sorted (`attach-session:attach,kill-server`).
 fn commands(root: &Path) -> String {
-    let mut files: Vec<PathBuf> = fs::read_dir(root)
-        .expect("at-tmux's root")
+    let mut files: Vec<PathBuf> = std::iter::once(root.to_path_buf())
+        .chain(PIECES.iter().map(|piece| root.join(piece)))
+        .flat_map(|dir| fs::read_dir(dir).expect("a folder of at-tmux's C"))
         .map(|entry| entry.expect("a directory entry").path())
         .filter(|path| {
             let name = path
@@ -428,7 +433,11 @@ fn command_entries(text: &str) -> Vec<String> {
         Some(rest[..rest.find('"')?].to_string())
     };
     let mut out = Vec::new();
-    for block in text.split("const struct cmd_entry").skip(1) {
+    for block in text
+        .split("const struct cmd_entry")
+        .skip(1)
+        .chain(text.split("const struct command_entry").skip(1))
+    {
         let body = &block[..block.find("};").unwrap_or(block.len())];
         let name = body.lines().find_map(|line| quoted(line, ".name"));
         let alias = body.lines().find_map(|line| quoted(line, ".alias"));

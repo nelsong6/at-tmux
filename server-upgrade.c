@@ -2150,6 +2150,7 @@ upgrade_run(char **cause)
 {
 	SECURITY_ATTRIBUTES	 sa = { sizeof sa, NULL, TRUE };
 	PROCESS_INFORMATION	 pi;
+	char			 handed[64];
 	HANDLE			 state_r, state_w, ack_r, ack_w, writer;
 	struct evbuffer		*evb;
 	struct client		*c;
@@ -2205,7 +2206,9 @@ upgrade_run(char **cause)
 		 */
 		log_debug("upgrade: handed over to %s (pid %lu)", upgrade_exe,
 		    pi.dwProcessId);
-		flight_end("handed over to %lu", pi.dwProcessId);
+		xsnprintf(handed, sizeof handed, "handed over to %lu",
+		    pi.dwProcessId);
+		event_raise_text(EVENT_SERVER_ENDING, handed);
 		TerminateProcess(GetCurrentProcess(), 0);
 	}
 
@@ -2329,6 +2332,7 @@ upgrade_run(char **cause)
 {
 	struct evbuffer	*evb;
 	struct client	*c;
+	char		 handed[64];
 	int		 state[2], ack[2];
 	pid_t		 pid;
 	uint64_t	 size;
@@ -2383,7 +2387,9 @@ upgrade_run(char **cause)
 		 */
 		log_debug("upgrade: handed over to %s (pid %ld)", upgrade_exe,
 		    (long)pid);
-		flight_end("handed over to %ld", (long)pid);
+		xsnprintf(handed, sizeof handed, "handed over to %ld",
+		    (long)pid);
+		event_raise_text(EVENT_SERVER_ENDING, handed);
 		_exit(0);
 	}
 	kill(pid, SIGKILL);

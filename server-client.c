@@ -544,7 +544,8 @@ server_client_attached_lost(struct client *c)
 void
 server_client_set_session(struct client *c, struct session *s)
 {
-	struct session	*old = c->session;
+	struct session		*old = c->session;
+	struct event_facts	 ef;
 
 	if (s != NULL && c->session != NULL && c->session != s)
 		c->last_session = c->session;
@@ -575,11 +576,13 @@ server_client_set_session(struct client *c, struct session *s)
 		status_timer_start(c);
 		notify_client("client-session-changed", c);
 		server_redraw_client(c);
-		if (old == NULL) {
+		if (old == NULL)
 			session_set_offer_soon();
-			flight_tell(c);
-		}
-		flight_note("client %s on session %s", c->name, s->name);
+		event_facts_init(&ef, EVENT_CLIENT_SESSION);
+		ef.client = c->id;
+		ef.session = s->id;
+		ef.status = (old == NULL);
+		event_raise(&ef);
 	}
 
 	server_check_unattached();
@@ -2738,7 +2741,7 @@ try_again:
 		server_status_client(c);
 
 		/* Execute the key binding. */
-		key_trace_took("a key binding");
+		event_raise_name(EVENT_KEY_TAKEN, "a key binding");
 		key_bindings_dispatch(bd, item, c, event, &fs);
 		key_bindings_unref_table(table);
 		goto out;
@@ -2820,11 +2823,15 @@ server_client_handle_key(struct client *c, struct key_event *event)
 {
 	struct session		*s = c->session;
 	struct cmdq_item	*item;
+	struct event_facts	 ef;
 
 	/* Check the client is good to accept input. */
 	if (s == NULL || (c->flags & CLIENT_UNATTACHEDFLAGS))
 		return (0);
-	key_trace_read(event->key);
+	event_facts_init(&ef, EVENT_KEY_READ);
+	ef.client = c->id;
+	ef.key = event->key;
+	event_raise(&ef);
 
 	/*
 	 * Handle theme reporting keys before overlays so they work even when a
@@ -2847,13 +2854,13 @@ server_client_handle_key(struct client *c, struct key_event *event)
 	if (~c->flags & CLIENT_READONLY) {
 		if (c->message_string != NULL) {
 			if (c->message_ignore_keys) {
-				key_trace_took("a message");
+				event_raise_name(EVENT_KEY_TAKEN, "a message");
 				return (0);
 			}
 			status_message_clear(c);
 		}
 		if (c->overlay_key != NULL) {
-			key_trace_took("a menu or popup");
+			event_raise_name(EVENT_KEY_TAKEN, "a menu or popup");
 			switch (c->overlay_key(c, c->overlay_data, event)) {
 			case 0:
 				return (0);
@@ -2864,7 +2871,7 @@ server_client_handle_key(struct client *c, struct key_event *event)
 		}
 		server_client_clear_overlay(c);
 		if (c->prompt_string != NULL) {
-			key_trace_took("the command prompt");
+			event_raise_name(EVENT_KEY_TAKEN, "the command prompt");
 			if (status_prompt_key(c, event->key) == 0)
 				return (0);
 		}

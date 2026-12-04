@@ -486,6 +486,11 @@ int	BSDgetopt(int, char *const *, const char *);
 #define optreset           BSDoptreset
 #define optarg             BSDoptarg
 
+/* Attribute to make GCC check printf-like arguments (was tmux.h's). */
+#ifndef printflike
+#define printflike(a, b) __attribute__ ((format (printf, a, b)))
+#endif
+
 /* The number of elements in an array (was tmux.h's; the platform uses it too). */
 #ifndef nitems
 #define nitems(_a) (sizeof((_a)) / sizeof((_a)[0]))

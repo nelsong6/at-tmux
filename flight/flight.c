@@ -37,7 +37,7 @@
 #endif
 
 #include "logline.h"
-#include "tmux.h"
+#include "flight.h"
 
 /*
  * The flight record: what the server was doing, in a file mapped into memory.
@@ -102,20 +102,20 @@ static int			 flight_fd = -1;
 
 /* What the status message and show-messages say of each way of ending. */
 static const char *flight_how_text[] = {
-	[FLIGHT_HOW_KILLED] = "was killed from outside",
-	[FLIGHT_HOW_CRASHED] = "crashed",
-	[FLIGHT_HOW_WINDOWS] = "ended with Windows",
-	[FLIGHT_HOW_SIGNED_IN] = "ended before this Windows sign-in, with no "
+	[ENDING_KILLED] = "was killed from outside",
+	[ENDING_CRASHED] = "crashed",
+	[ENDING_WINDOWS] = "ended with Windows",
+	[ENDING_SIGNED_IN] = "ended before this Windows sign-in, with no "
 	    "word from Windows",
 };
 
 /* Each way of ending as a report's how= field says it. */
 static const char *flight_how_word[] = {
-	[FLIGHT_HOW_UNKNOWN] = "unknown",
-	[FLIGHT_HOW_KILLED] = "killed",
-	[FLIGHT_HOW_CRASHED] = "crashed",
-	[FLIGHT_HOW_WINDOWS] = "windows",
-	[FLIGHT_HOW_SIGNED_IN] = "signed-in",
+	[ENDING_UNKNOWN] = "unknown",
+	[ENDING_KILLED] = "killed",
+	[ENDING_CRASHED] = "crashed",
+	[ENDING_WINDOWS] = "windows",
+	[ENDING_SIGNED_IN] = "signed-in",
 };
 
 static void
@@ -149,10 +149,10 @@ flight_label(void)
 	const char	*name;
 	char		*label, *cp;
 
-	if ((name = strrchr(socket_path, '/')) != NULL)
+	if ((name = strrchr(world_socket_path(), '/')) != NULL)
 		name++;
 	else
-		name = socket_path;
+		name = world_socket_path();
 	label = xstrdup(name);
 	for (cp = label; *cp != '\0'; cp++) {
 		if (strchr("/\\:*?\"<>|", *cp) != NULL)
@@ -331,7 +331,7 @@ flight_report_one(const char *dir, const char *path, const char *lost)
 	int64_t			 lost_at;
 	uint32_t		 i, n, first;
 	size_t			 got, nfields = 0;
-	enum flight_how		 how;
+	enum ending_how		 how;
 
 	r = xcalloc(1, sizeof *r);
 	if ((f = fopen(path, "rb")) == NULL) {
@@ -391,21 +391,21 @@ flight_report_one(const char *dir, const char *path, const char *lost)
 	/* Then how it ended, from the server that found it, now. */
 	lost_at = flight_lost_at(lost, r->started);
 	if (*r->crash != '\0') {
-		how = FLIGHT_HOW_CRASHED;
+		how = ENDING_CRASHED;
 		reason = r->crash;
 	} else if (r->windows != 0) {
-		how = FLIGHT_HOW_WINDOWS;
+		how = ENDING_WINDOWS;
 		reason = "Windows ended the session";
 	} else if (r->worked < flight_signed_in()) {
-		how = FLIGHT_HOW_SIGNED_IN;
+		how = ENDING_SIGNED_IN;
 		reason = FLIGHT_NO_WORD;
 	} else {
-		how = FLIGHT_HOW_KILLED;
+		how = ENDING_KILLED;
 		reason = "killed from outside, or a failure nothing in it "
 		    "could catch";
 	}
-	level = how == FLIGHT_HOW_WINDOWS ? LOGLINE_INFO :
-	    how == FLIGHT_HOW_SIGNED_IN ? LOGLINE_WARN : LOGLINE_ERROR;
+	level = how == ENDING_WINDOWS ? LOGLINE_INFO :
+	    how == ENDING_SIGNED_IN ? LOGLINE_WARN : LOGLINE_ERROR;
 	snprintf(pid, sizeof pid, "%lld", (long long)r->pid);
 	snprintf(found, sizeof found, "%ld", (long)getpid());
 	flight_stamp(started, sizeof started, r->started);
@@ -420,7 +420,7 @@ flight_report_one(const char *dir, const char *path, const char *lost)
 	FLIGHT_FIELD("server", pid);
 	FLIGHT_FIELD("how", flight_how_word[how]);
 	FLIGHT_FIELD("reason", reason);
-	if (how == FLIGHT_HOW_WINDOWS)
+	if (how == ENDING_WINDOWS)
 		FLIGHT_FIELD("windows_ended", windows);
 	FLIGHT_FIELD("socket", r->socket);
 	FLIGHT_FIELD("build", r->build);
@@ -448,8 +448,8 @@ flight_report_one(const char *dir, const char *path, const char *lost)
 	    flight_how_text[how], report);
 	log_message("last server ended", "how", flight_how_word[how],
 	    "server", pid, "report", report, (char *)NULL);
-	server_add_message("%s", line);
-	if (how == FLIGHT_HOW_WINDOWS)
+	message_add("%s", line);
+	if (how == ENDING_WINDOWS)
 		free(line);
 	else {
 		free(flight_pending);
@@ -611,7 +611,7 @@ flight_start(void)
 		flight->pid = (int64_t)getpid();
 		flight->started = flight->worked = (int64_t)time(NULL);
 		strlcpy(flight->build, getversion(), sizeof flight->build);
-		strlcpy(flight->socket, socket_path, sizeof flight->socket);
+		strlcpy(flight->socket, world_socket_path(), sizeof flight->socket);
 #ifdef _WIN32
 		win32_origin(flight->origin, sizeof flight->origin);
 #else
@@ -722,8 +722,8 @@ flight_field(const logline_entry *entry, const char *key)
  * for the caller to free. Reports go by pid and pids come round again, so an
  * older one is another server's, and in a file of several the last counts.
  */
-enum flight_how
-flight_ended(long long pid, time_t since, char **report, char **crash)
+enum ending_how
+flight_ended(long long pid, long long since, char **report, char **crash)
 {
 	struct stat	 sb;
 	FILE		*f;
@@ -731,17 +731,17 @@ flight_ended(long long pid, time_t since, char **report, char **crash)
 	char		*dir, *path, *line = NULL;
 	const char	*word, *reason;
 	size_t		 size = 0;
-	enum flight_how	 how = FLIGHT_HOW_UNKNOWN, i;
+	enum ending_how	 how = ENDING_UNKNOWN, i;
 
 	*report = *crash = NULL;
 	if ((dir = flight_dir()) == NULL)
-		return (FLIGHT_HOW_UNKNOWN);
+		return (ENDING_UNKNOWN);
 	xasprintf(&path, "%s/ended/tmux-%lld.log", dir, pid);
 	free(dir);
 	if (stat(path, &sb) != 0 || sb.st_mtime < since ||
 	    (f = fopen(path, "r")) == NULL) {
 		free(path);
-		return (FLIGHT_HOW_UNKNOWN);
+		return (ENDING_UNKNOWN);
 	}
 	while (getline(&line, &size, f) != -1) {
 		line[strcspn(line, "\r\n")] = '\0';
@@ -751,20 +751,20 @@ flight_ended(long long pid, time_t since, char **report, char **crash)
 		    (word = flight_field(&entry, "how")) != NULL) {
 			free(*crash);
 			*crash = NULL;
-			how = FLIGHT_HOW_KILLED;
-			for (i = FLIGHT_HOW_KILLED; i <= FLIGHT_HOW_SIGNED_IN; i++) {
+			how = ENDING_KILLED;
+			for (i = ENDING_KILLED; i <= ENDING_SIGNED_IN; i++) {
 				if (strcmp(word, flight_how_word[i]) == 0)
 					how = i;
 			}
 			reason = flight_field(&entry, "reason");
-			if (how == FLIGHT_HOW_CRASHED)
+			if (how == ENDING_CRASHED)
 				*crash = xstrdup(reason != NULL ? reason : "");
 		}
 		logline_entry_free(&entry);
 	}
 	free(line);
 	fclose(f);
-	if (how != FLIGHT_HOW_UNKNOWN)
+	if (how != ENDING_UNKNOWN)
 		*report = path;
 	else
 		free(path);
@@ -773,11 +773,11 @@ flight_ended(long long pid, time_t since, char **report, char **crash)
 
 /* Tell the first client to attach how the last server went. */
 void
-flight_tell(struct client *c)
+flight_tell(u_int c)
 {
 	if (flight_pending == NULL)
 		return;
-	status_message_set(c, -1, 1, 0, 0, "%s", flight_pending);
+	client_show_message(c, "%s", flight_pending);
 	free(flight_pending);
 	flight_pending = NULL;
 }
