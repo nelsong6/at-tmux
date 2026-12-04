@@ -1228,7 +1228,11 @@ fn a_moved_sessions_role_starts_no_background_role_again() {
     let name = format!("att55-bg-{}-at", std::process::id());
     let dir = std::env::temp_dir().join(&name);
     std::fs::create_dir_all(&dir).unwrap();
-    let world = World { name, dir };
+    let world = World {
+        name,
+        dir,
+        env: Vec::new(),
+    };
     std::fs::write(
         world.dir.join("tmux.conf"),
         "unbind -T global Win\nunbind -T global M-Tab\nunbind -T global M-BTab\n\

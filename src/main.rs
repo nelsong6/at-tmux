@@ -9,5 +9,10 @@ fn main() {
             at_tmux::set_programs(&table);
         }
     }
+    // ordos's entry gives its build's version; this test program takes one from
+    // ORDOS_STAND_IN_VERSION, so a test can see the entry's version reach a pane.
+    if let Ok(version) = std::env::var("ORDOS_STAND_IN_VERSION") {
+        at_tmux::set_version(&version);
+    }
     std::process::exit(at_tmux::run(std::env::args_os()));
 }

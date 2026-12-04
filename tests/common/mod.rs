@@ -15,10 +15,17 @@ use at_language::{
 pub struct World {
     pub name: String,
     pub dir: PathBuf,
+    /// Variables every command line against this world starts with (the server's too).
+    pub env: Vec<(String, String)>,
 }
 
 impl World {
     pub fn start(test: &str) -> World {
+        World::start_with(test, &[])
+    }
+
+    /// World::start, with variables the sessions role and every command line start with.
+    pub fn start_with(test: &str, env: &[(&str, &str)]) -> World {
         let name = format!("att55-{test}-{}", std::process::id());
         let dir = std::env::temp_dir().join(&name);
         std::fs::create_dir_all(&dir).unwrap();
@@ -29,7 +36,11 @@ impl World {
             "option set -g default-command \"PS1='> ' exec /bin/sh\"\n"
         };
         std::fs::write(dir.join("tmux.conf"), conf).unwrap();
-        let world = World { name, dir };
+        let env = env
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        let world = World { name, dir, env };
         let conf = world.dir.join("tmux.conf");
         let out = world.tmux(&[
             "-f",
@@ -73,7 +84,8 @@ impl World {
             .env("ORDOS_FLIGHT_DIR", self.path("flight"))
             .env("ORDOS_LOG", self.path("tmux.log"))
             .env("ORDOS_PROGRAMS_CONF", self.path("programs.conf"))
-            .env_remove("ORDOS_PROGRAMS_TABLE");
+            .env_remove("ORDOS_PROGRAMS_TABLE")
+            .envs(self.env.iter().map(|(k, v)| (k, v)));
         cmd
     }
 }

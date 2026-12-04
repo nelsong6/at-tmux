@@ -40,6 +40,8 @@ unsafe extern "C" {
     fn at_tmux_set_world_file(name: *const c_char);
     /// at-programs.c: the program table the world's build compiled in.
     fn at_tmux_set_programs(table: *const c_char);
+    /// tmux.c: the version of the program this is built into.
+    fn at_tmux_set_version(version: *const c_char);
     /// tmux.c: how the command line finds its world when nothing names one.
     fn tmux_set_caller_world(lookup: extern "C" fn(*mut c_char, usize) -> c_int);
 }
@@ -85,6 +87,15 @@ pub fn set_programs(table: &str) {
     let table = c_string(OsString::from(table));
     // SAFETY: a valid NUL-terminated string; the C side copies it before this returns.
     unsafe { at_tmux_set_programs(table.as_ptr()) }
+}
+
+/// The version of the program this is built into (ordos's build, as `ordos version` prints
+/// it). A pane is the program's, so its TERM_PROGRAM_VERSION, the answer to XTVERSION
+/// (`ordos <version>`) and `#{version}` carry it. Unset, they carry tmux's own.
+pub fn set_version(version: &str) {
+    let version = c_string(OsString::from(version));
+    // SAFETY: a valid NUL-terminated string; the C side copies it before this returns.
+    unsafe { at_tmux_set_version(version.as_ptr()) }
 }
 
 /// Run tmux with these arguments, the program name first, as `tmux` would from the

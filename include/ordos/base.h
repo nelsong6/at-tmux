@@ -70,8 +70,10 @@ ORDOS_NORETURN void fatalx(const char *, ...) ORDOS_PRINTF(1, 2);
  * missing; the caller frees it. NULL if it can't be made.
  */
 char		*ordos_dir(const char *);
-/* The version this build reports (tmux -V). */
+/* The version this build reports: the entry's (at_tmux_set_version), else tmux's. */
 const char	*getversion(void);
+/* The entry's version, set before it runs (src/lib.rs set_version). */
+void		 at_tmux_set_version(const char *);
 /* The world's name from its socket path or name (the -L label). */
 const char	*socket_label(const char *);
 /* The user's home folder, or NULL. */

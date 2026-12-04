@@ -516,9 +516,29 @@ ordos_dir(const char *sub)
 	return (path);
 }
 
+/*
+ * The version of the program this library is built into, given by its entry
+ * before it runs (at_tmux_set_version; ordos's main gives its build, the one
+ * `ordos version` prints), or NULL: this repo's own tmux, which is tmux's.
+ * A pane's TERM_PROGRAM_VERSION, the XTVERSION answer and #{version} carry it.
+ */
+static char	*world_version;
+
+void
+at_tmux_set_version(const char *version)
+{
+	free(world_version);
+	if (version == NULL || *version == '\0')
+		world_version = NULL;
+	else
+		world_version = xstrdup(version);
+}
+
 const char *
 getversion(void)
 {
+	if (world_version != NULL)
+		return (world_version);
 	return (TMUX_VERSION);
 }
 

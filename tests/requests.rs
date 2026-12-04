@@ -75,6 +75,50 @@ fn at_protocol_version_is_the_builds() {
     assert_eq!(shown, pinned, "the format is the build's at-protocol");
 }
 
+/// A pane is ordos's, so its version is the one the entry gives the sessions code
+/// (`at_tmux::set_version`; ordos's main gives its build, as `ordos version` prints it, and
+/// this repo's test program the one ORDOS_STAND_IN_VERSION names): what a pane starts with as
+/// TERM_PROGRAM_VERSION (a shell run's environment is built as a pane's, by
+/// environ_for_session), `#{version}`, and, where a pane's program reads its terminal's answer
+/// byte for byte (a pty), the answer to XTVERSION, `ESC P >|ordos <version> ESC \`. They carried
+/// tmux's own version, 3.6a-win32 (proofs-5 on n2, ORD-23).
+#[test]
+fn a_panes_version_is_the_one_its_entry_gives() {
+    const VERSION: &str = "v0.1.987";
+    let world = World::start_with("version", &[("ORDOS_STAND_IN_VERSION", VERSION)]);
+    let said = |args: &[&str]| {
+        let out = world.tmux(args);
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    assert_eq!(said(&["message", "show", "-p", "#{version}"]), VERSION);
+    let echo = if cfg!(windows) {
+        "cmd /c echo %TERM_PROGRAM_VERSION%"
+    } else {
+        "echo $TERM_PROGRAM_VERSION"
+    };
+    assert_eq!(
+        said(&["shell", "run", echo]),
+        VERSION,
+        "TERM_PROGRAM_VERSION"
+    );
+    #[cfg(unix)]
+    {
+        let answer = format!("\x1bP>|ordos {VERSION}\x1b\\");
+        let file = world.path("xtversion");
+        let program = format!(
+            "stty raw -echo; printf '\\033[>q'; head -c {} > '{file}'; '{}' -L '{}' channel signal xtversion",
+            answer.len(),
+            env!("CARGO_BIN_EXE_tmux"),
+            world.name
+        );
+        said(&["tab", "new", "-d", &program]);
+        said(&["channel", "wait", "xtversion"]);
+        let got = std::fs::read_to_string(&file).expect("the pane's program read the answer");
+        assert_eq!(got, answer, "the XTVERSION answer");
+    }
+}
+
 /// A caller that finds the world's pipe busy (its one instance answering another caller)
 /// waits for it and is the world's own, not Low: the Rust client took any failure to open
 /// it for a refusal and used the low pipe, where the world rightly took it for Low, so one of
@@ -2523,6 +2567,7 @@ fn world_helper() {
             let inner = World {
                 name: args[2].clone(),
                 dir: std::env::temp_dir().join(&args[2]),
+                env: Vec::new(),
             };
             std::fs::create_dir_all(&inner.dir).unwrap();
             std::fs::write(inner.dir.join("tmux.conf"), "").unwrap();
@@ -2566,6 +2611,7 @@ fn innermost_world_wins() {
     let inner = World {
         name: format!("att55-inner-{}", std::process::id()),
         dir: std::env::temp_dir().join(format!("att55-inner-{}", std::process::id())),
+        env: Vec::new(),
     };
     // Its commands run in its folder, which must be there before it is.
     std::fs::create_dir_all(&inner.dir).unwrap();
