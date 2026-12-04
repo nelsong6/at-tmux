@@ -380,3 +380,14 @@ test named and the bridge passed; regress 18 of 22. The four, and the fixes:
   which `config load -n` parses.
 - win32-session-ended: `$($TMUX list-clients ...)` inside a substitution (`client list`).
 - win32-restore-set: `$SHELL_TMUX restore-set` and `new-session` inside hook text.
+
+### Green by parts (names-5): 640829dd
+
+- 6ed42ade, the full cycle on both systems: what passed there (fmt, build, clippy, events,
+  ordos-build, the bridge, 38 requests tests, 21 Windows and 16 Linux window tests, 52 and
+  31 regress scripts) was not run again.
+- 3cb30ca9: every Rust test that had failed, the two cherry-picked ones and the bridge pass
+  on both systems; the failing regress but six pass.
+- d5eb4b31 and 640829dd (regress text only): the six pass; has-session-return passes.
+- Not run on the head as a whole: the tests that passed on 6ed42ade, after the code change
+  at ef386a39 (`#W`/`#I`/`#F` name `tab_*`, which only fills what drew empty).
