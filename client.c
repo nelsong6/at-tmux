@@ -308,7 +308,7 @@ client_exit_message(void)
 
 /* Exit if all streams flushed. */
 static void
-client_exit(void)
+client_exit_flushed(void)
 {
 	if (!file_write_left(&client_files))
 		proc_exit(client_proc);
@@ -1090,7 +1090,7 @@ client_file_check_cb(__unused struct client *c, __unused const char *path,
     __unused void *data)
 {
 	if (client_exitflag)
-		client_exit();
+		client_exit_flushed();
 }
 
 /* Callback for client read events. */
@@ -1170,7 +1170,7 @@ client_dispatch_wait(struct imsg *imsg)
 	case MSG_SHUTDOWN:
 		client_dispatch_exit_message(data, datalen);
 		client_exitflag = 1;
-		client_exit();
+		client_exit_flushed();
 		break;
 	case MSG_READY:
 		if (datalen != 0)
