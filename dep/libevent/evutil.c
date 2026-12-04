@@ -300,7 +300,12 @@ evutil_win_socketpair_afunix(int family, int type, int protocol,
 	listen_addr.sun_family = AF_UNIX;
 	if (strlcpy(listen_addr.sun_path, tmp_file_utf8, UNIX_PATH_MAX) >=
 		UNIX_PATH_MAX) {
-		event_warnx("Temp file name is too long");
+		/* The temporary folder's path doesn't fit sun_path: say so as the
+		 * error (the last one set was success), and the caller takes the
+		 * loopback pair. */
+		event_debug(("%s: the temporary folder's path is too long for a "
+		    "Unix socket (%d bytes at most)", __func__, UNIX_PATH_MAX - 1));
+		saved_errno = ERR(ENAMETOOLONG);
 		goto tidy_up_and_fail;
 	}
 
@@ -392,9 +397,18 @@ evutil_win_socketpair(int family, int type, int protocol,
 		 * family to AF_INET forcely. */
 		family = AF_INET;
 	}
-	if (family == AF_UNIX)
-		return evutil_win_socketpair_afunix(family, type, protocol, fd);
-
+	/*
+	 * A pair of Unix sockets needs a path in the temporary folder that fits
+	 * sun_path; one that can't be made (a folder whose path is too long, as a
+	 * world's own TEMP may be) takes the loopback pair, as a system without
+	 * AF_UNIX does, so whatever TEMP is the pair is made (ordos: a replicant's
+	 * sessions role ended at start, evsig_init_'s socketpair, under a
+	 * 150-character TEMP).
+	 */
+	if (family == AF_UNIX &&
+	    evutil_win_socketpair_afunix(family, type, protocol, fd) == 0)
+		return 0;
+	family = AF_INET;
 #endif
 	return evutil_ersatz_socketpair_(family, type, protocol, fd);
 }
