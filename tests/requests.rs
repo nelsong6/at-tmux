@@ -1376,6 +1376,29 @@ fn move_role_helper() {
         std::thread::sleep(Duration::from_secs(300));
         return;
     }
+    // `toldready` is up once it listens (readiness told), as at-claude's window: it subscribes
+    // to Moving, then says it is up on the same connection, printing whether the world took
+    // that, and prints each Moving it is told.
+    if role == "toldready" {
+        let tool = Tool::connect(&name).expect("connect");
+        let sub = tool
+            .subscribe(at_language::Subscribe {
+                events: vec![at_language::EventKind::EventMoving as i32],
+                ..Default::default()
+            })
+            .expect("subscribe");
+        match tool.role_ready(at_language::RoleReady {}) {
+            Ok(_) => println!("{role} ready taken from {build}"),
+            Err(e) => println!("{role} ready refused: {e:?}"),
+        }
+        for ev in sub {
+            if let Some(at_language::event::Event::Moving(_)) = ev.event {
+                println!("{role} told moving");
+            }
+        }
+        std::thread::sleep(Duration::from_secs(300));
+        return;
+    }
     // Run from b, `late` tells it is up (role-ready) only once the test signals late-go.
     if role == "late" && build == "b" {
         let tool = Tool::connect(&name).expect("connect");
@@ -2865,6 +2888,76 @@ fn a_role_in_one_string_is_its_own_process() {
             .lines()
             .any(|l| l.starts_with(&format!("deaf {shell_pid} "))),
         "the shell line's pane is the shell's: {roles}"
+    );
+}
+
+/// A role in a pane made by a plain new-window (no readiness, so no start record), which is
+/// up once it listens for Moving (readiness told, as at-claude's window): its role-ready is
+/// taken, and the move tells it Moving and leaves its pane alone. Before TMUX-292 the world
+/// refused role-ready from a process it kept no start record for ("this process is no role
+/// the world started"); at-claude's window took that for "can't listen" and dropped its Moving
+/// subscription, so the move respawned it (w17 to C17: every at-claude window's conversation
+/// lost).
+#[test]
+#[cfg(windows)]
+fn a_pane_role_with_no_start_record_is_up_when_it_says_so() {
+    let world = World::start("toldready");
+    world.tmux(&["set-environment", "-g", "ATT55_MV_WORLD", &world.name]);
+    let a = fake_role_build(&world, "a");
+    let b = fake_role_build(&world, "b");
+    let words = role_program(&a, "toldready").argv;
+    let mut args = vec![
+        "new-window",
+        "-d",
+        "-P",
+        "-F",
+        "#{pane_id}",
+        "-t",
+        "primary",
+        "--",
+    ];
+    args.extend(words.iter().map(String::as_str));
+    let out = world.tmux(&args);
+    assert!(
+        out.status.success(),
+        "new-window: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let pane: u32 = String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .trim_start_matches('%')
+        .parse()
+        .expect("the pane's id");
+    until_shown(&world, pane, "toldready ready ");
+    let shown = world.tmux(&["capture-pane", "-p", "-t", &format!("%{pane}")]);
+    let shown = String::from_utf8_lossy(&shown.stdout).to_string();
+    assert!(
+        shown.contains("toldready ready taken from a"),
+        "the world refused the pane's role-ready: {shown}"
+    );
+    let pid = pane_pid(&world, pane);
+
+    let name = world.name.clone();
+    let folder = b.display().to_string();
+    std::thread::spawn(move || {
+        if let Ok(tool) = Tool::connect(&name) {
+            let _ = tool.r#move(at_language::Move {
+                folder,
+                changed: vec!["toldready".into()],
+                message: vec!["toldready".into()],
+                told: vec!["toldready".into()],
+                ..Default::default()
+            });
+        }
+    });
+    until_shown(&world, pane, "toldready told moving");
+    assert_eq!(pane_pid(&world, pane), pid, "the pane was respawned");
+    let log = std::fs::read_to_string(world.dir.join("tmux.log")).unwrap_or_default();
+    assert!(
+        log.lines().any(|l| l.contains("move pending")
+            && l.contains("role=toldready")
+            && l.contains("told Moving")),
+        "the move waits on the role it told: {log}"
     );
 }
 
