@@ -75,7 +75,7 @@ server_window_colours(struct client *c, const At__Colours *co)
 
 	if (co == NULL)
 		return;
-	tty_cells_set_colours(&c->tty, server_window_colour(co->fg),
+	tty_cells_set_colours(c->id, server_window_colour(co->fg),
 	    server_window_colour(co->bg), co->palette, co->n_palette);
 
 	switch (co->theme) {
@@ -132,7 +132,7 @@ server_window_tty(struct client *c)
 	c->tty.fg = c->tty.bg = -1;
 	c->tty.sx = 80;
 	c->tty.sy = 24;
-	tty_cells_create(&c->tty);
+	tty_cells_create(c->id);
 	c->flags |= CLIENT_CELLS|CLIENT_TERMINAL;
 }
 
@@ -565,7 +565,7 @@ server_window_dispatch(struct client *c, const void *data, size_t len)
 		server_window_detach(c);
 		break;
 	case AT__FROM_WINDOW__MESSAGE_SHOWN:
-		tty_cells_set_shown(&c->tty, fw->shown->through,
+		tty_cells_set_shown(c->id, fw->shown->through,
 		    fw->shown->native);
 		server_window_shown_check(c);
 		break;
@@ -606,7 +606,7 @@ server_window_shown_answer(struct shown_wait *sw)
 	At__Shown	*m;
 	uint64_t	 native, through;
 
-	through = tty_cells_shown(&sw->c->tty, &native);
+	through = tty_cells_shown(sw->c->id, &native);
 	m = xcalloc(1, sizeof *m);
 	at__shown__init(m);
 	m->through = through;
@@ -625,7 +625,7 @@ server_window_shown_check(struct client *c)
 
 	TAILQ_FOREACH_SAFE(sw, &shown_waits, entry, sw1) {
 		if (sw->c != c || sw->through == 0 ||
-		    tty_cells_shown(&c->tty, NULL) < sw->through)
+		    tty_cells_shown(c->id, NULL) < sw->through)
 			continue;
 		TAILQ_REMOVE(&shown_waits, sw, entry);
 		server_window_shown_answer(sw);
@@ -642,9 +642,9 @@ server_window_shown_sent(void)
 	TAILQ_FOREACH_SAFE(sw, &shown_waits, entry, sw1) {
 		if (sw->through != 0)
 			continue;
-		sw->through = tty_cells_update(&sw->c->tty);
+		sw->through = tty_cells_update(sw->c->id);
 		if (sw->through == 0 ||
-		    tty_cells_shown(&sw->c->tty, NULL) >= sw->through) {
+		    tty_cells_shown(sw->c->id, NULL) >= sw->through) {
 			/* Nothing drawn yet, or shown already. */
 			TAILQ_REMOVE(&shown_waits, sw, entry);
 			server_window_shown_answer(sw);

@@ -215,10 +215,10 @@ tty_at_answered(u_int client, const char *version)
 	if (!upgrading && tty_at_installed_is_newer(path, sizeof path)) {
 		upgrading = 1;
 		if (server_upgrade_request(path, &cause) != 0) {
-			client_status_message(client, 0, 1, 0, 0, "The terminal "
-			    "speaks at-protocol %.12s and this server %.12s; "
-			    "handing the server to the installed tmux failed: "
-			    "%s", version, at_proto_version(), cause);
+			client_status_message(client, 0, 1, 0, 0, "The "
+			    "terminal speaks at-protocol %.12s and this server "
+			    "%.12s; handing the server to the installed tmux "
+			    "failed: %s", version, at_proto_version(), cause);
 			free(cause);
 			return;
 		}

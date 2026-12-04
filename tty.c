@@ -397,7 +397,7 @@ tty_timer_callback(__unused int fd, __unused short events, void *data)
 	struct timeval	 tv = { .tv_usec = TTY_BLOCK_INTERVAL };
 
 	log_debug("%s: %zu discarded", c->name, tty->discarded);
-	draw_tap_discarded(c, tty->discarded);
+	draw_tap_discarded(c->id, tty->discarded);
 
 	c->flags |= CLIENT_ALLREDRAWFLAGS;
 	c->discarded += tty->discarded;
@@ -431,7 +431,7 @@ tty_block_maybe(struct tty *tty)
 	tty->flags |= TTY_BLOCK;
 
 	log_debug("%s: can't keep up, %zu discarded", c->name, size);
-	draw_tap_discarded(c, size);
+	draw_tap_discarded(c->id, size);
 
 	evbuffer_drain(tty->out, size);
 	c->discarded += size;
@@ -457,7 +457,7 @@ tty_write_callback(__unused int fd, __unused short events, void *data)
 	}
 	nwrite = evbuffer_write(tty->out, c->fd);
 	if (nwrite > 0 && copy != NULL)
-		draw_tap_sent(c, copy, nwrite);
+		draw_tap_sent(c->id, copy, nwrite);
 	free(copy);
 	if (nwrite == -1)
 		return;
@@ -579,6 +579,9 @@ tty_start_tty(struct tty *tty)
 
 	if (tty->flags & TTY_CELLS) {
 		tty->backend->start(tty->client->id);
+		tty->mouse_drag_flag = 0;
+		tty->mouse_drag_update = NULL;
+		tty->mouse_drag_release = NULL;
 		return;
 	}
 
@@ -955,23 +958,79 @@ tty_raw(struct tty *tty, const char *s)
  * The terminal model a drawing backend reads (draw.h): the core's own, as it
  * stands when the backend is called.
  */
-const struct draw_terminal *
+void
+tty_draw_terminal_fill(struct tty *tty, struct draw_terminal *dt)
+{
+	dt->sx = tty->sx;
+	dt->sy = tty->sy;
+	dt->xpixel = tty->xpixel;
+	dt->ypixel = tty->ypixel;
+	dt->cx = tty->cx;
+	dt->cy = tty->cy;
+	dt->rupper = tty->rupper;
+	dt->rlower = tty->rlower;
+	dt->rleft = tty->rleft;
+	dt->rright = tty->rright;
+	dt->mode = tty->mode;
+	dt->cstyle = tty->cstyle;
+	dt->ccolour = tty->ccolour;
+	dt->margins = tty->term != NULL &&
+	    (tty->term->flags & TERM_DECSLRM) &&
+	    (~tty->flags & TTY_LINESIZED);
+}
+
+struct draw_terminal *
 tty_draw_terminal(struct tty *tty)
 {
 	static struct draw_terminal	dt;
 
-	dt.sx = tty->sx;
-	dt.sy = tty->sy;
-	dt.xpixel = tty->xpixel;
-	dt.ypixel = tty->ypixel;
-	dt.cx = tty->cx;
-	dt.cy = tty->cy;
-	dt.rupper = tty->rupper;
-	dt.rlower = tty->rlower;
-	dt.rleft = tty->rleft;
-	dt.rright = tty->rright;
-	dt.mode = tty->mode;
+	tty_draw_terminal_fill(tty, &dt);
 	return (&dt);
+}
+
+/*
+ * A backend's call that may move the cursor: it moves it in the model it is
+ * handed, and the core keeps where it leaves it.
+ */
+static void
+tty_backend_code(struct tty *tty, enum tty_code_code code, int a, int b,
+    const char *sa, const char *sb)
+{
+	struct draw_terminal	*dt = tty_draw_terminal(tty);
+
+	tty->backend->code(tty->client->id, dt, code, a, b, sa, sb);
+	tty->cx = dt->cx;
+	tty->cy = dt->cy;
+}
+
+static void
+tty_backend_put(struct tty *tty, const char *data, size_t size, u_int width)
+{
+	struct draw_terminal	*dt = tty_draw_terminal(tty);
+
+	tty->backend->put(tty->client->id, dt, data, size, width);
+	tty->cx = dt->cx;
+	tty->cy = dt->cy;
+}
+
+static void
+tty_backend_putn(struct tty *tty, const char *data, size_t size, u_int width)
+{
+	struct draw_terminal	*dt = tty_draw_terminal(tty);
+
+	tty->backend->putn(tty->client->id, dt, data, size, width);
+	tty->cx = dt->cx;
+	tty->cy = dt->cy;
+}
+
+static void
+tty_backend_control(struct tty *tty, u_char ch)
+{
+	struct draw_terminal	*dt = tty_draw_terminal(tty);
+
+	tty->backend->control(tty->client->id, dt, ch);
+	tty->cx = dt->cx;
+	tty->cy = dt->cy;
 }
 
 /* A resolved cell's look as a backend's pen, its hyperlink looked up. */
@@ -996,7 +1055,7 @@ void
 tty_putcode(struct tty *tty, enum tty_code_code code)
 {
 	if (tty->flags & TTY_CELLS) {
-		tty->backend->code(tty->client->id, tty_draw_terminal(tty), code, -1, -1, NULL, NULL);
+		tty_backend_code(tty, code, -1, -1, NULL, NULL);
 		return;
 	}
 	tty_puts(tty, tty_term_string(tty->term, code));
@@ -1008,7 +1067,7 @@ tty_putcode_i(struct tty *tty, enum tty_code_code code, int a)
 	if (a < 0)
 		return;
 	if (tty->flags & TTY_CELLS) {
-		tty->backend->code(tty->client->id, tty_draw_terminal(tty), code, a, -1, NULL, NULL);
+		tty_backend_code(tty, code, a, -1, NULL, NULL);
 		return;
 	}
 	tty_puts(tty, tty_term_string_i(tty->term, code, a));
@@ -1020,7 +1079,7 @@ tty_putcode_ii(struct tty *tty, enum tty_code_code code, int a, int b)
 	if (a < 0 || b < 0)
 		return;
 	if (tty->flags & TTY_CELLS) {
-		tty->backend->code(tty->client->id, tty_draw_terminal(tty), code, a, b, NULL, NULL);
+		tty_backend_code(tty, code, a, b, NULL, NULL);
 		return;
 	}
 	tty_puts(tty, tty_term_string_ii(tty->term, code, a, b));
@@ -1032,7 +1091,7 @@ tty_putcode_iii(struct tty *tty, enum tty_code_code code, int a, int b, int c)
 	if (a < 0 || b < 0 || c < 0)
 		return;
 	if (tty->flags & TTY_CELLS) {
-		tty->backend->code(tty->client->id, tty_draw_terminal(tty), code, a, b, NULL, NULL);
+		tty_backend_code(tty, code, a, b, NULL, NULL);
 		return;
 	}
 	tty_puts(tty, tty_term_string_iii(tty->term, code, a, b, c));
@@ -1042,7 +1101,7 @@ void
 tty_putcode_s(struct tty *tty, enum tty_code_code code, const char *a)
 {
 	if (a != NULL && (tty->flags & TTY_CELLS))
-		tty->backend->code(tty->client->id, tty_draw_terminal(tty), code, -1, -1, a, NULL);
+		tty_backend_code(tty, code, -1, -1, a, NULL);
 	else if (a != NULL)
 		tty_puts(tty, tty_term_string_s(tty->term, code, a));
 }
@@ -1052,7 +1111,7 @@ tty_putcode_ss(struct tty *tty, enum tty_code_code code, const char *a,
     const char *b)
 {
 	if (a != NULL && b != NULL && (tty->flags & TTY_CELLS))
-		tty->backend->code(tty->client->id, tty_draw_terminal(tty), code, -1, -1, a, b);
+		tty_backend_code(tty, code, -1, -1, a, b);
 	else if (a != NULL && b != NULL)
 		tty_puts(tty, tty_term_string_ss(tty->term, code, a, b));
 }
@@ -1099,12 +1158,12 @@ tty_putc(struct tty *tty, u_char ch)
 
 	if (tty->flags & TTY_CELLS) {
 		if (ch < 0x20 || ch == 0x7f)
-			tty->backend->control(tty->client->id, tty_draw_terminal(tty), ch);
+			tty_backend_control(tty, ch);
 		else if ((tty->cell.attr & GRID_ATTR_CHARSET) &&
 		    (acs = tty_acs_get(tty, ch)) != NULL)
-			tty->backend->put(tty->client->id, tty_draw_terminal(tty), acs, strlen(acs), 1);
+			tty_backend_put(tty, acs, strlen(acs), 1);
 		else
-			tty->backend->put(tty->client->id, tty_draw_terminal(tty), (const char *)&ch, 1, 1);
+			tty_backend_put(tty, (const char *)&ch, 1, 1);
 		return;
 	}
 
@@ -1144,8 +1203,15 @@ tty_putc(struct tty *tty, u_char ch)
 void
 tty_putn(struct tty *tty, const void *buf, size_t len, u_int width)
 {
+	const char	*acs;
+
 	if (tty->flags & TTY_CELLS) {
-		tty->backend->putn(tty->client->id, tty_draw_terminal(tty), buf, len, width);
+		/* A line-drawing character goes as the one it draws. */
+		if (len == 1 && (tty->cell.attr & GRID_ATTR_CHARSET) &&
+		    (acs = tty_acs_get(tty, *(const u_char *)buf)) != NULL)
+			tty_backend_put(tty, acs, strlen(acs), 1);
+		else
+			tty_backend_putn(tty, buf, len, width);
 		return;
 	}
 	if ((tty->term->flags & TERM_NOAM) &&

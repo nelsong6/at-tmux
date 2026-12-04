@@ -44,6 +44,9 @@ struct draw_terminal {
 	unsigned int	 rleft;		/* margins */
 	unsigned int	 rright;
 	int		 mode;		/* the core's MODE_* bits */
+	int		 cstyle;	/* cursor style, SCREEN_CURSOR_* */
+	int		 ccolour;	/* cursor colour, -1 default */
+	int		 margins;	/* left and right margins kept */
 };
 
 /* A cell's look: attributes and colours as the core keeps them. */
@@ -61,14 +64,18 @@ struct draw_backend {
 	void	(*start)(unsigned int);
 	void	(*stop)(unsigned int);
 	void	(*free)(unsigned int);
-	/* A terminal code the core would send (its TTYC_* number). */
-	void	(*code)(unsigned int, const struct draw_terminal *, int, int,
+	/*
+	 * A terminal code the core would send (its TTYC_* number). This, put,
+	 * putn and control may move the cursor in the model they are handed
+	 * (cx, cy): the core keeps where they leave it.
+	 */
+	void	(*code)(unsigned int, struct draw_terminal *, int, int,
 		    int, const char *, const char *);
-	void	(*put)(unsigned int, const struct draw_terminal *,
+	void	(*put)(unsigned int, struct draw_terminal *,
 		    const char *, size_t, unsigned int);
-	void	(*putn)(unsigned int, const struct draw_terminal *,
+	void	(*putn)(unsigned int, struct draw_terminal *,
 		    const char *, size_t, unsigned int);
-	void	(*control)(unsigned int, const struct draw_terminal *,
+	void	(*control)(unsigned int, struct draw_terminal *,
 		    unsigned char);
 	void	(*clear)(unsigned int, const struct draw_terminal *,
 		    unsigned int, unsigned int, unsigned int, unsigned int);
@@ -91,6 +98,32 @@ struct draw_backend {
 /* Draw this client through a backend; NULL gives it back to the terminal. */
 void	draw_backend_set(unsigned int client, const struct draw_backend *);
 
+/* What a backend asks of the core's terminal model of its client. */
+/* The model now, for a call that isn't handed one. */
+const struct draw_terminal *draw_terminal_of(unsigned int);
+/* Whether its drawing has started. */
+int	draw_terminal_started(unsigned int);
+/*
+ * The backend starts drawing: the terminal is started, and the model knows
+ * nothing of what it shows (cursor, region and modes unset).
+ */
+void	draw_terminal_begin(unsigned int);
+/*
+ * Whether it shows what the build before a move drew (so nothing need be
+ * cleared), asked once: the answer is forgotten.
+ */
+int	draw_terminal_take_inherited(unsigned int);
+/* Something meant for it was dropped while it is blocked. */
+void	draw_terminal_discarding(unsigned int);
+/*
+ * It can't keep up: what was not sent is dropped (counted for the client),
+ * nothing more is drawn for usec microseconds, and then it is drawn again
+ * whole.
+ */
+void	draw_terminal_block(unsigned int, size_t, unsigned int);
+/* Its default colours, as the client says they are. */
+void	draw_terminal_set_colours(unsigned int, int, int);
+
 /* What is sent to a client or dropped for it. */
 struct draw_tap {
 	/* Whether it wants what is sent now (the core copies it only then). */
@@ -100,19 +133,23 @@ struct draw_tap {
 	void	(*discarded)(unsigned int, size_t);
 };
 void	draw_tap_register(const struct draw_tap *);
+/* What a backend tells the taps: whether any want it, sent and dropped. */
+int	draw_tap_wanted(void);
+void	draw_tap_sent_cells(unsigned int, const void *, size_t);
+void	draw_tap_discarded(unsigned int, size_t);
 
 /*
  * A picture a program placed in its pane, as the core hands it to a dialect:
  * a virtual image's pixels, by the ID terminals know it by.
  */
 struct draw_picture {
-	unsigned int		 id;		/* the core's number, for the log */
-	unsigned int		 at_id;		/* its ID on the terminal */
+	unsigned int		 id;		/* the core's, for the log */
+	unsigned int		 at_id;		/* its ID on terminals */
 	unsigned int		 width;		/* pixels */
 	unsigned int		 height;
 	unsigned int		 cols;		/* cells */
 	unsigned int		 rows;
-	unsigned int		 bpp;		/* bytes per pixel, 3 or 4 */
+	unsigned int		 bpp;		/* bytes a pixel, 3 or 4 */
 	const unsigned char	*pixels;
 };
 

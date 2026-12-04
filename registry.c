@@ -385,6 +385,17 @@ connection_send(u_int client, u_int type, int fd, const void *data,
 	return (proc_send(c->peer, type, fd, data, size));
 }
 
+int
+connection_queued(u_int client)
+{
+	struct client	*c;
+
+	c = client_by_id(client);
+	if (c == NULL || c->peer == NULL)
+		return (0);
+	return (proc_peer_queued(c->peer));
+}
+
 void
 connection_end(u_int client)
 {
@@ -407,8 +418,13 @@ draw_backend_set(u_int client, const struct draw_backend *backend)
 	struct client	*c;
 
 	c = client_by_id(client);
-	if (c != NULL)
-		c->tty.backend = backend;
+	if (c == NULL)
+		return;
+	c->tty.backend = backend;
+	if (backend != NULL)
+		c->tty.flags |= TTY_CELLS;
+	else
+		c->tty.flags &= ~TTY_CELLS;
 }
 
 void
@@ -542,6 +558,95 @@ draw_terminal_blocked(u_int client)
 	return (c != NULL && (c->tty.flags & TTY_BLOCK));
 }
 
+/*
+ * The model for a backend call that isn't handed one: a copy of its own, so
+ * asking never overwrites the model a backend is moving the cursor in.
+ */
+const struct draw_terminal *
+draw_terminal_of(u_int client)
+{
+	static struct draw_terminal	 dt;
+	struct client			*c;
+
+	c = client_by_id(client);
+	if (c == NULL) {
+		memset(&dt, 0, sizeof dt);
+		return (&dt);
+	}
+	tty_draw_terminal_fill(&c->tty, &dt);
+	return (&dt);
+}
+
+int
+draw_terminal_started(u_int client)
+{
+	struct client	*c;
+
+	c = client_by_id(client);
+	return (c != NULL && (c->tty.flags & TTY_STARTED));
+}
+
+void
+draw_terminal_begin(u_int client)
+{
+	struct client	*c;
+
+	c = client_by_id(client);
+	if (c == NULL)
+		return;
+	c->tty.flags |= TTY_STARTED;
+	tty_invalidate(&c->tty);
+}
+
+int
+draw_terminal_take_inherited(u_int client)
+{
+	struct client	*c;
+
+	c = client_by_id(client);
+	if (c == NULL || (~c->tty.flags & TTY_INHERITED))
+		return (0);
+	c->tty.flags &= ~TTY_INHERITED;
+	return (1);
+}
+
+void
+draw_terminal_discarding(u_int client)
+{
+	struct client	*c;
+
+	c = client_by_id(client);
+	if (c != NULL)
+		c->tty.discarded++;
+}
+
+void
+draw_terminal_block(u_int client, size_t discarded, u_int usec)
+{
+	struct client	*c;
+	struct timeval	 tv = { .tv_usec = usec };
+
+	c = client_by_id(client);
+	if (c == NULL)
+		return;
+	c->discarded += discarded;
+	c->tty.flags |= TTY_BLOCK;
+	c->tty.discarded = 0;
+	evtimer_add(&c->tty.timer, &tv);
+}
+
+void
+draw_terminal_set_colours(u_int client, int fg, int bg)
+{
+	struct client	*c;
+
+	c = client_by_id(client);
+	if (c == NULL)
+		return;
+	c->tty.fg = fg;
+	c->tty.bg = bg;
+}
+
 void
 draw_terminal_write_whole(u_int client, const char *s)
 {
@@ -610,35 +715,35 @@ draw_tap_wanted(void)
 }
 
 void
-draw_tap_sent(struct client *c, const char *data, size_t size)
+draw_tap_sent(u_int client, const char *data, size_t size)
 {
 	u_int	i;
 
 	for (i = 0; i < registry_ntaps; i++) {
 		if (registry_taps[i]->sent != NULL)
-			registry_taps[i]->sent(c->id, data, size);
+			registry_taps[i]->sent(client, data, size);
 	}
 }
 
 void
-draw_tap_sent_cells(struct client *c, const void *data, size_t size)
+draw_tap_sent_cells(u_int client, const void *data, size_t size)
 {
 	u_int	i;
 
 	for (i = 0; i < registry_ntaps; i++) {
 		if (registry_taps[i]->sent_cells != NULL)
-			registry_taps[i]->sent_cells(c->id, data, size);
+			registry_taps[i]->sent_cells(client, data, size);
 	}
 }
 
 void
-draw_tap_discarded(struct client *c, size_t size)
+draw_tap_discarded(u_int client, size_t size)
 {
 	u_int	i;
 
 	for (i = 0; i < registry_ntaps; i++) {
 		if (registry_taps[i]->discarded != NULL)
-			registry_taps[i]->discarded(c->id, size);
+			registry_taps[i]->discarded(client, size);
 	}
 }
 

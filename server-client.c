@@ -3322,8 +3322,14 @@ server_client_check_exit(struct client *c)
 	c->flags |= CLIENT_EXITED;
 
 	if (c->flags & CLIENT_CELLS) {
-		if (c->tty.backend != NULL && c->tty.backend->exit != NULL)
+		/* Its backend says why, and the client goes. */
+		if (c->tty.backend != NULL && c->tty.backend->exit != NULL) {
 			c->tty.backend->exit(c->id);
+			server_client_set_session(c, NULL);
+			recalculate_sizes();
+			tty_close(&c->tty);
+			proc_kill_peer(c->peer);
+		}
 		free(c->exit_session);
 		free(c->exit_message);
 		return;

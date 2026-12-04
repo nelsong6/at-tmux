@@ -54,6 +54,18 @@ void		 client_status_message(unsigned int, int, int, int, int,
 		     const char *, ...) ORDOS_PRINTF(6, 7);
 /* Draw a client's whole screen again. */
 void		 client_redraw(unsigned int);
+/* Why a client is being let go. */
+enum client_leaving {
+	CLIENT_LEAVING_SESSION_ENDED,	/* its session ended, or other */
+	CLIENT_LEAVING_SERVER_ENDED,
+	CLIENT_LEAVING_REPLACED,
+	CLIENT_LEAVING_DETACHED
+};
+/*
+ * Why a client is being let go, and the message with it: the session it was
+ * detached from, or why its session ended; NULL for none.
+ */
+enum client_leaving client_leaving(unsigned int, const char **);
 
 /* A session's name, or NULL. */
 const char	*session_name(unsigned int);

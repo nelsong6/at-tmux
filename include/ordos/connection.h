@@ -51,5 +51,7 @@ int	connection_send(unsigned int client, unsigned int type, int fd,
 	    const void *data, size_t size);
 /* End a client's connection. */
 void	connection_end(unsigned int client);
+/* How many messages wait to go on a client's connection. */
+int	connection_queued(unsigned int client);
 
 #endif /* ORDOS_CONNECTION_H */

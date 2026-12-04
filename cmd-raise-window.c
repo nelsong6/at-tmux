@@ -178,7 +178,7 @@ cmd_raise_window_exec(struct cmd *self, struct cmdq_item *item)
 	}
 	if ((c = raise_window_client()) != NULL) {
 		if (!args_has(args, 'b'))
-			tty_cells_raise(&c->tty);
+			tty_cells_raise_client(c->id);
 		raise_press(c, keyname);
 		raise_answer(item, c->pid, 0);
 		return (CMD_RETURN_NORMAL);

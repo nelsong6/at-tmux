@@ -232,6 +232,29 @@ client_status_message(u_int id, int delay, int ignore_styles, int ignore_keys,
 	free(s);
 }
 
+enum client_leaving
+client_leaving(u_int id, const char **message)
+{
+	struct client	*c;
+
+	*message = NULL;
+	c = client_by_id(id);
+	if (c == NULL)
+		return (CLIENT_LEAVING_SESSION_ENDED);
+	switch (c->exit_type) {
+	case CLIENT_EXIT_SHUTDOWN:
+		return (CLIENT_LEAVING_SERVER_ENDED);
+	case CLIENT_EXIT_REPLACED:
+		return (CLIENT_LEAVING_REPLACED);
+	case CLIENT_EXIT_DETACH:
+		*message = c->exit_session;
+		return (CLIENT_LEAVING_DETACHED);
+	default:
+		*message = c->exit_message;
+		return (CLIENT_LEAVING_SESSION_ENDED);
+	}
+}
+
 void
 client_redraw(u_int id)
 {

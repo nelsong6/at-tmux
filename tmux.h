@@ -1513,9 +1513,6 @@ struct tty {
 	struct event	 key_timer;
 	u_int		 key_delay;	/* ms key_timer was started with */
 	struct tty_key	*key_tree;
-
-	/* A window's drawing as cells (tty-cells.c), when TTY_CELLS. */
-	struct tty_cells *cells;
 };
 
 /* Terminal command context. */
@@ -3832,39 +3829,18 @@ void		 tty_draw_placeholders(struct tty *, struct screen *, u_int, u_int,
 		     u_int, u_int, u_int);
 
 #ifdef HAVE_AT_PROTOCOL
-/* tty-cells.c */
-struct tty_cells;
+/* tty-cells.c: a window's drawing as cells, by its client's number */
 struct at_proto_msg;
-void	tty_cells_create(struct tty *);
-uint64_t tty_cells_update(struct tty *);
-uint64_t tty_cells_shown(struct tty *, uint64_t *);
-void	tty_cells_set_shown(struct tty *, uint64_t, uint64_t);
-void	tty_cells_free(struct tty *);
-void	tty_cells_start(struct tty *);
-void	tty_cells_stop(struct tty *);
-void	tty_cells_code(struct tty *, enum tty_code_code, int, int,
-	    const char *, const char *);
-void	tty_cells_put(struct tty *, const char *, size_t, u_int);
-void	tty_cells_putn(struct tty *, const char *, size_t, u_int);
-void	tty_cells_control(struct tty *, u_char);
-void	tty_cells_clear(struct tty *, u_int, u_int, u_int, u_int);
-void	tty_cells_line_size(struct tty *, u_int, int);
-void	tty_cells_discard(struct tty *);
-void	tty_cells_flush(struct tty *);
-void	tty_cells_title(struct tty *, const char *);
-void	tty_cells_path(struct tty *, const char *);
-void	tty_cells_mouse_mode(struct tty *, int);
-void	tty_cells_bell(struct tty *);
-void	tty_cells_raise(struct tty *);
-void	tty_cells_selection(struct tty *, const char *, const char *, size_t);
-int	tty_cells_at(struct tty *, const struct at_proto_msg *);
+void	tty_cells_create(u_int);
+uint64_t tty_cells_update(u_int);
+uint64_t tty_cells_shown(u_int, uint64_t *);
+void	tty_cells_set_shown(u_int, uint64_t, uint64_t);
+void	tty_cells_raise_client(u_int);
 int	tty_cells_has(u_int);
 int	tty_cells_at_client(u_int, const struct at_proto_msg *);
-void	tty_cells_exit(struct client *);
-void	tty_cells_set_colours(struct tty *, int, int, const u_int *, u_int);
-int	tty_cells_palette(struct tty *, u_int);
-void	tty_cells_upgrade_save(struct evbuffer *, struct tty *);
-void	tty_cells_upgrade_restore(struct upgrade_reader *, struct tty *);
+void	tty_cells_set_colours(u_int, int, int, const u_int *, u_int);
+void	tty_cells_upgrade_save(struct evbuffer *, u_int);
+void	tty_cells_upgrade_restore(struct upgrade_reader *, u_int);
 
 /* server-window.c */
 void	server_window_tty(struct client *);
@@ -3968,10 +3944,7 @@ int		 command_gate_option(const char *, int, const char *, char **);
 int		 connection_dispatch(struct client *, struct imsg *);
 format_field_cb	 format_registered(const char *);
 const struct popup_provider *popup_provider(void);
-int		 draw_tap_wanted(void);
-void		 draw_tap_sent(struct client *, const char *, size_t);
-void		 draw_tap_sent_cells(struct client *, const void *, size_t);
-void		 draw_tap_discarded(struct client *, size_t);
+void		 draw_tap_sent(u_int, const char *, size_t);
 enum ending_how	 ending_ended(long long, long long, char **, char **);
 int64_t		 ending_signed_in(void);
 void		 event_raise_text(enum event_kind, const char *);
@@ -3997,7 +3970,8 @@ void		 draw_dialect_place(u_int, struct image *, u_int, u_int, u_int,
 #endif
 
 /* tty.c: the terminal model a drawing backend reads (draw.h). */
-const struct draw_terminal *tty_draw_terminal(struct tty *);
+struct draw_terminal *tty_draw_terminal(struct tty *);
+void		 tty_draw_terminal_fill(struct tty *, struct draw_terminal *);
 
 /* server-move.c, server-window.c: registrations until their pieces move. */
 void			 move_register(void);
