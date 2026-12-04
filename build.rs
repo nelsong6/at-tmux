@@ -19,7 +19,7 @@ use std::process::Command;
 
 /// utf8proc's adapter (`compat/utf8proc.c`, configure's `--enable-utf8proc`), which
 /// Linux builds with utf8proc; Windows has its own widths.
-const SESSIONS_LINUX: &[&str] = &["platform/compat/utf8proc.c"];
+const SESSIONS_LINUX: &[&str] = &["compat/utf8proc.c"];
 
 fn main() {
     let root = ordos_build::root();
