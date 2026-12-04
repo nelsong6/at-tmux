@@ -245,3 +245,42 @@ The merge's one conflict was the bridge test: the split now asks this build by i
 (`-L`), the renames by noun and verb; both kept, and the release's calls keep the old names.
 `cargo build -j 4 --tests` clean, fmt clean. The full cycle on both systems, the bridge test
 with --ignored, is asked of runner-4 against at-protocol ord-23-names-crates.
+
+## The old names go (names-4, TMUX-297)
+
+ord-23-names-only (the old spellings no longer accepted) is merged here (57a24353), with:
+
+- The cutover's bridge (38951583, `docs/names/old-names-v5.md`, "Built"): the v5 reader
+  translates what tmux's release carries in the old names (bindings, hooks, the command
+  option, command-alias values, a user option holding commands such as @at-menu, formats'
+  `#{window_*}` and old option names) under `CMD_PARSE_OLDNAMES`, which only it passes; what
+  doesn't read is kept as text where it can be and logged as an error (the kept errors). The
+  bridge test gives the release each kind and checks each after the hand-over.
+- The sessions code's last old names (26843531): reorder's menu, the session set's message
+  prefixes, the buffer and client choosers' default commands.
+- Regress and the Rust tests (cc07ae97; `scripts/remnames.py`, `aliasvars.py`,
+  `printfconf.py`, each pass's every line read): every call through a helper, here-document,
+  printf'd config, hook text, programs.conf and programs.d argv, alias value, the short
+  aliases every test pane attached with (`attach`), and formats. at-programs.c reads only the
+  new spelling of programs.conf (an old one no longer loads at all).
+- tmux-strip is `strip` (d16e32a0, names-strip-1's lines).
+- The mute (daec862f): the play-sound alias stays the switch (HOMECFG-210), and `sound play`
+  reads it, so a typed `sound play` and `SoundPlay` are held while muted
+  (`a_sound_asked_for_through_the_language_is_held_while_muted`, win32-at-defaults).
+- The export to ordos (daec862f): only the commands the lookup takes by one word (no noun);
+  ordos ord-23-names e65ff0f refuses a role named as a noun or one of those, and nothing else.
+
+Elsewhere: home-sync `ord-23-names` eef5d21 (held: its world calls by noun and verb); ordos
+`ord-23-names-proofs` cb3fe9e (the proofs; att-55-design-docs keeps the old form until a
+build without the old names runs them; p11 and the replicant helpers come last, from
+`ord-23-replicant-docs`). The tools' ord-23-names branches send no old name (the audit's
+hits there are prose, identifiers, fixtures, or old text matched on purpose); owner-guard's
+`tmux ...` corpus addresses the release, and its `ordos ... new`/`new-session` lines test a
+recognizer that also takes `session new`.
+
+For the cutover's list (not edited here): the config chain's lines (shell-config 59, the
+profiles 3; `old-names-audit.md`); the laptop mirror's relaunch commands, which live in
+Nelson's live panes and their saved session set (`... tmux -T sixel -L at new-session -A -H
+...`, which must become `session new -A -H` once the laptop runs ordos), and AHT-217's
+builders of them (at-home-tools, local branch `aht-217-remote-session`, view.go, not pushed:
+another session's work).
