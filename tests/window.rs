@@ -2749,7 +2749,7 @@ fn window_picture_asks_the_window_and_answers_its_picture() {
 /// old build drew. Here the window shows nothing until the new build has drawn to it, so the
 /// move goes on only if the wait is carried, and the answer is of the new build's Draw.
 fn a_wait_shown_is_carried_by_a_move() {
-    let world = World::start("shownmove", "set -g status off");
+    let world = World::start("shownmove", "option set -g status off");
     let mut window = Window::attach(&world, 80, 24);
     window.until("the window drawn", drawn);
     let Endpoint::Label(label) = world.endpoint.clone() else {
@@ -2814,7 +2814,7 @@ fn a_wait_shown_is_carried_by_a_move() {
 /// given. The picture the old build asked for, which the window sends to the new build, is
 /// dropped: a picture asked again after the move gets its own.
 fn a_window_picture_cut_by_a_move_is_told_to_ask_again() {
-    let world = World::start("picturemove", "set -g status off");
+    let world = World::start("picturemove", "option set -g status off");
     let mut window = Window::attach(&world, 80, 24);
     window.until("the window drawn", drawn);
     let Endpoint::Label(label) = world.endpoint.clone() else {
