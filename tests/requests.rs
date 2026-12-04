@@ -2124,17 +2124,19 @@ fn a_pane_the_move_restarts_keeps_its_start_environment() {
     );
 }
 
-/// A pane exported from one world into another (`replicant show`: the replicant's build
-/// exports its pane, your ordos adopts it with split-window -M) keeps running when the world it
-/// came from moves (its upgrade-server): its program is the adopter's now. proofs-5's p11 on
-/// r1 and r2: t1's cmd.exe, shown in the host, exited 1 about a second after t1's hand-over,
-/// while it survived the host's own move (TMUX-300). Both worlds log at -v; with ATT55_LOG set
-/// their folders, the logs in them, are kept and named on stderr. The pane is asked once the
-/// old build has ended: alive, its shell runs a tmux that sets @shown alive; dead, A's
-/// pane-died hook sets @shown died; each then signals shownend, which the test waits on.
+/// A pane exported from one world into another keeps running when the pane that showed it
+/// ends and when the world it came from moves. `replicant show` runs in a pane of your ordos
+/// (the shower): the replicant's build exports its pane from there (export-pane), and your
+/// ordos adopts it beside the shower (split-window -M); the shower then ends. proofs-5's p11:
+/// t1's cmd.exe, shown in the host, exited 1 about a second after the shower ended (r1) and a
+/// second after t1's hand-over (r2), while it survived the host's own move (TMUX-300). A plain
+/// export and B's upgrade-server didn't reproduce it (114f833d), so the shower is here too.
+/// Both worlds log at -v; with ATT55_LOG set their folders, the logs in them, are kept and
+/// named on stderr. The pane is asked after each step: alive, its shell runs a tmux that sets
+/// @shown alive; dead, its pane-died hook sets @shown died; each then signals shownend.
 #[test]
 #[cfg(windows)]
-fn a_shown_pane_outlives_the_move_of_the_world_it_came_from() {
+fn a_shown_pane_outlives_its_shower_and_the_move_of_the_world_it_came_from() {
     let exe = env!("CARGO_BIN_EXE_tmux");
     let dir = std::path::Path::new(exe).parent().unwrap();
     assert!(
@@ -2156,17 +2158,8 @@ fn a_shown_pane_outlives_the_move_of_the_world_it_came_from() {
         );
         String::from_utf8_lossy(&out.stdout).trim().to_string()
     };
-    line(&a, &["set-option", "-g", "remain-on-exit", "on"]);
-    line(
-        &a,
-        &["set-hook", "-g", "pane-died", "set-option -g @shown died"],
-    );
-    line(
-        &a,
-        &["set-hook", "-ag", "pane-died", "wait-for -S shownend"],
-    );
 
-    // B's pane runs cmd.exe, as t1's shown pane did, and A adopts it.
+    // B's pane runs cmd.exe, as t1's shown pane did.
     let shown = line(
         &b,
         &["new-window", "-d", "-P", "-F", "#{pane_id}", "cmd.exe"],
@@ -2174,52 +2167,103 @@ fn a_shown_pane_outlives_the_move_of_the_world_it_came_from() {
     let shown_id: u32 = shown.trim_start_matches('%').parse().unwrap();
     until_shown(&b, shown_id, ">");
     let a_pid = line(&a, &["display-message", "-p", "#{pid}"]);
+
+    // The shower, a pane of A: it exports B's pane and splits itself with it, then ends once
+    // told. In a batch file a literal % is doubled; TMUX_PANE is the shower's own pane.
     let file = b.path("moved-pane");
-    line(&b, &["export-pane", "-p", &a_pid, "-t", &shown, &file]);
-    let adopted = line(
+    let adopted_file = a.dir.join("adopted.txt");
+    let script = a.dir.join("shower.cmd");
+    let pane_format = "#{pane_id}";
+    std::fs::write(
+        &script,
+        format!(
+            "@echo off\r\n\
+             \"{exe}\" -L {an} wait-for go\r\n\
+             \"{exe}\" -L {bn} export-pane -p {a_pid} -t %%{shown_id} \"{file}\"\r\n\
+             \"{exe}\" -L {an} split-window -d -t %TMUX_PANE% -M \"{file}\" -P -F \"{pane_format}\" > \"{adopted}\"\r\n\
+             \"{exe}\" -L {an} wait-for -S shower-did\r\n\
+             \"{exe}\" -L {an} wait-for go2\r\n",
+            an = a.name,
+            bn = b.name,
+            adopted = adopted_file.display(),
+        ),
+    )
+    .unwrap();
+    let shower = line(
         &a,
         &[
-            "split-window",
+            "new-window",
             "-d",
-            "-t",
-            "primary",
-            "-M",
-            &file,
             "-P",
             "-F",
             "#{pane_id}",
+            "cmd.exe",
+            "/c",
+            &script.display().to_string(),
         ],
     );
+    let shower_pid = pane_pid(&a, shower.trim_start_matches('%').parse().unwrap());
+    line(&a, &["wait-for", "-S", "go"]);
+    tool.wait(at_language::Wait {
+        channel: "shower-did".into(),
+    })
+    .expect("wait for the shower's export and split");
+    let adopted = std::fs::read_to_string(&adopted_file)
+        .expect("the shower wrote the adopted pane")
+        .trim()
+        .to_string();
     let adopted_id: u32 = adopted.trim_start_matches('%').parse().unwrap();
     let program = pane_pid(&a, adopted_id);
+    eprintln!(
+        "the shown pane {adopted} in A runs pid {program}; the shower {shower} pid {shower_pid}"
+    );
+    line(
+        &a,
+        &["set-option", "-p", "-t", &adopted, "remain-on-exit", "on"],
+    );
+    line(
+        &a,
+        &[
+            "set-hook",
+            "-p",
+            "-t",
+            &adopted,
+            "pane-died",
+            "set-option -g @shown died",
+        ],
+    );
+    line(
+        &a,
+        &[
+            "set-hook",
+            "-ap",
+            "-t",
+            &adopted,
+            "pane-died",
+            "wait-for -S shownend",
+        ],
+    );
     line(
         &a,
         &["send-keys", "-t", &adopted, "echo BEFORE_MOVE", "Enter"],
     );
     until_shown(&a, adopted_id, "\nBEFORE_MOVE");
-    eprintln!("the shown pane {adopted} in A runs pid {program}");
 
-    // B's move: upgrade-server onto this build, and its old build's end.
-    let old = line(&b, &["display-message", "-p", "#{pid}"]);
-    let old: u32 = old.parse().unwrap();
-    line(&b, &["upgrade-server", exe]);
-    assert!(
-        exits_within(old, WAIT),
-        "B's old build {old} never ended after its upgrade-server"
-    );
-
-    // Then the pane is asked: its shell answers, or the hook says it died.
     let probe = format!(
         "\"{exe}\" -L {} set-option -g @shown alive ; wait-for -S shownend",
         a.name
     );
-    line(&a, &["send-keys", "-t", &adopted, &probe, "Enter"]);
-    tool.wait(at_language::Wait {
-        channel: "shownend".into(),
-    })
-    .expect("wait for shownend");
-    let outcome = line(&a, &["show-options", "-gv", "@shown"]);
-    if outcome != "alive" {
+    let ask = |step: &str| {
+        line(&a, &["set-option", "-g", "@shown", "unasked"]);
+        line(&a, &["send-keys", "-t", &adopted, &probe, "Enter"]);
+        tool.wait(at_language::Wait {
+            channel: "shownend".into(),
+        })
+        .expect("wait for shownend");
+        let outcome = line(&a, &["show-options", "-gv", "@shown"]);
+        if outcome == "alive" {
+            return;
+        }
         let status = a.tmux(&[
             "display-message",
             "-p",
@@ -2245,11 +2289,27 @@ fn a_shown_pane_outlives_the_move_of_the_world_it_came_from() {
             }
         }
         panic!(
-            "the shown pane {adopted} (pid {program}) {outcome} after B's move: {}\nscreen:\n{}\nlog lines naming it:\n{logs}",
+            "the shown pane {adopted} (pid {program}) {outcome} after {step}: {}\nscreen:\n{}\nlog lines naming it:\n{logs}",
             String::from_utf8_lossy(&status.stdout).trim(),
             String::from_utf8_lossy(&screen.stdout)
         );
-    }
+    };
+
+    // The shower ends (r1's trigger), then B moves (r2's).
+    line(&a, &["wait-for", "-S", "go2"]);
+    assert!(
+        exits_within(shower_pid, WAIT),
+        "the shower {shower_pid} never ended"
+    );
+    ask("the shower ended");
+    let old = line(&b, &["display-message", "-p", "#{pid}"]);
+    let old: u32 = old.parse().unwrap();
+    line(&b, &["upgrade-server", exe]);
+    assert!(
+        exits_within(old, WAIT),
+        "B's old build {old} never ended after its upgrade-server"
+    );
+    ask("B's move");
 }
 
 /// A role may have several starts that declare different readiness (feed's listener is up
