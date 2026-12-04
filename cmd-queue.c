@@ -559,6 +559,23 @@ cmdq_continue(struct cmdq_item *item)
 	item->flags &= ~CMDQ_WAITING;
 }
 
+/*
+ * Whether item waits and is all its queue has left to run but a callback item
+ * of cb's after it (a command client's server_client_command_done).
+ */
+int
+cmdq_waits_last(struct cmdq_item *item, cmdq_cb cb)
+{
+	struct cmdq_item	*next;
+
+	if (~item->flags & CMDQ_WAITING)
+		return (0);
+	if ((next = TAILQ_NEXT(item, entry)) == NULL)
+		return (1);
+	return (next->type == CMDQ_CALLBACK && next->cb == cb &&
+	    TAILQ_NEXT(next, entry) == NULL);
+}
+
 /* Remove an item. */
 static void
 cmdq_remove(struct cmdq_item *item)

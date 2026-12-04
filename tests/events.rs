@@ -810,6 +810,92 @@ fn new_build(world: &World) -> std::path::PathBuf {
     build
 }
 
+/// A command client waiting on a channel (`wait-for`, typed in a pane or run by a script) only
+/// waits for an event, so a move carries it as it carries a tool's Wait (the hub's ruling,
+/// TMUX-301): before, it held the hand-over ("a tmux command is running") for as long as it
+/// waited. The new build waits on the channel again, and the client exits 0 on its signal.
+#[test]
+fn a_command_waiting_on_a_channel_is_carried_by_a_move() {
+    let world = World::start("cmdwait");
+    let tool = connect(&world);
+    let before = server_text(&tool, Field::Pid);
+    // It signals `waiting` first, so the old build holds its wait before the move starts.
+    let waiter = world
+        .command(&["wait-for", "-S", "waiting", ";", "wait-for", "go"])
+        .spawn()
+        .expect("the waiting command");
+    signal_wait(&tool, "waiting");
+
+    upgrade_to_new_build(&world);
+    assert_ne!(
+        server_text(&tool, Field::Pid),
+        before,
+        "the new build serves"
+    );
+    let out = world.tmux(&["wait-for", "-S", "go"]);
+    assert!(out.status.success(), "signal go");
+    let status = exits_within(waiter, WAIT).expect("the carried wait-for never returned");
+    assert!(status.success(), "the carried wait-for exits 0: {status:?}");
+}
+
+/// A channel signalled with nobody waiting keeps its signal for the next wait, and a move
+/// carries it (TMUX-301): a wait-for arriving after the hand-over returns at once.
+#[test]
+fn a_signal_before_a_move_wakes_a_wait_after_it() {
+    let world = World::start("sigmove");
+    let tool = connect(&world);
+    let before = server_text(&tool, Field::Pid);
+    let out = world.tmux(&["wait-for", "-S", "early"]);
+    assert!(out.status.success(), "signal early");
+
+    upgrade_to_new_build(&world);
+    assert_ne!(
+        server_text(&tool, Field::Pid),
+        before,
+        "the new build serves"
+    );
+    let waiter = world
+        .command(&["wait-for", "early"])
+        .spawn()
+        .expect("the wait after the move");
+    let status = exits_within(waiter, WAIT).expect("the signal sent before the move was lost");
+    assert!(status.success(), "{status:?}");
+}
+
+/// A tool's Wait on channel, answered once it is signalled (or at once if it was).
+fn signal_wait(tool: &Tool, channel: &str) {
+    tool.wait(at_language::Wait {
+        channel: channel.into(),
+    })
+    .expect("wait");
+}
+
+/// upgrade-server onto a new build of this file, which must finish.
+fn upgrade_to_new_build(world: &World) {
+    let build = new_build(world);
+    let file = build.join(if cfg!(windows) { "ordos.exe" } else { "ordos" });
+    let up = world
+        .command(&["upgrade-server", file.to_str().unwrap()])
+        .spawn()
+        .expect("upgrade-server");
+    let status = exits_within(up, WAIT).expect("upgrade-server never finished");
+    assert!(status.success(), "upgrade-server: {status:?}");
+}
+
+/// child's exit status if it exits within limit (a thread waits on it).
+fn exits_within(
+    mut child: std::process::Child,
+    limit: Duration,
+) -> Option<std::process::ExitStatus> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(child.wait());
+    });
+    rx.recv_timeout(limit)
+        .ok()
+        .map(|r| r.expect("wait on the child"))
+}
+
 /// A tool subscribed before the sessions role hands over to its successor in a move goes on
 /// hearing on the same subscription of the same client: the new build's Moved, and an error
 /// logged after the hand-over, reach it with nothing asked again by the tool. upgrade-server

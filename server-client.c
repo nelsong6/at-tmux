@@ -624,6 +624,10 @@ server_client_lost(struct client *c)
 
 	c->flags |= CLIENT_DEAD;
 
+	/* A wait-for a move carried for it is waited no longer. */
+	if (cmd_wait_for_cancel(c) != 0)
+		server_client_unref(c);
+
 	/*
 	 * Its wait-roles end, as nobody is left to answer (roles, which hears
 	 * first); a tool's waits and subscriptions end, its requests still
@@ -3857,6 +3861,16 @@ server_client_command_done(struct cmdq_item *item, __unused void *data)
 		tty_send_requests(&c->tty);
 	}
 	return (CMD_RETURN_NORMAL);
+}
+
+/*
+ * Whether item, a command client's, is all it has left to run before it exits
+ * (a wait-for waiting on a channel, which a move carries: cmd-wait-for.c).
+ */
+int
+server_client_command_waits_last(struct cmdq_item *item)
+{
+	return (cmdq_waits_last(item, server_client_command_done));
 }
 
 /* Handle command message. */

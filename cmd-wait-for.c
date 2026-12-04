@@ -354,25 +354,118 @@ cmd_wait_for_latch(const char *name, int on)
 	}
 }
 
-/* A tool's waiter is no longer wanted (its connection has gone). */
-void
+/*
+ * A tool's waiter is no longer wanted (its connection has gone), or a carried
+ * command's (its client has gone). Returns how many were waiting.
+ */
+int
 cmd_wait_for_cancel(void *data)
 {
 	struct wait_channel	*wc, *wc1;
 	struct wait_item	*wi, *wi1;
+	int			 n = 0;
 
 	RB_FOREACH_SAFE(wc, wait_channels, &wait_channels, wc1) {
 		TAILQ_FOREACH_SAFE(wi, &wc->waiters, entry, wi1) {
 			if (wi->item == NULL && wi->data == data) {
 				TAILQ_REMOVE(&wc->waiters, wi, entry);
 				free(wi);
+				n++;
 			}
 		}
 		TAILQ_FOREACH_SAFE(wi, &wc->lockers, entry, wi1) {
 			if (wi->item == NULL && wi->data == data) {
 				TAILQ_REMOVE(&wc->lockers, wi, entry);
 				free(wi);
+				n++;
 			}
 		}
 	}
+	return (n);
+}
+
+/*
+ * A command client waiting on a channel only waits for an event, so a move
+ * carries it as it does a tool's Wait (the hub's ruling, TMUX-301): its
+ * connection goes with the clients, and the new build waits on the channel
+ * again for it. Once signalled the client exits as its command would have
+ * (server_client_command_done). A wait for a lock is not carried, as a
+ * channel's lock is not.
+ */
+static void
+cmd_wait_for_carried_done(void *data, __unused int done)
+{
+	struct client	*c = data;
+
+	if (~c->flags & CLIENT_DEAD)
+		c->flags |= CLIENT_EXIT;
+	server_client_unref(c);
+}
+
+/*
+ * The channel c waits on, if that wait is all it has left to run (wait-for
+ * typed or run by a script; or one a move carried), else NULL: such a client
+ * holds no move.
+ */
+const char *
+cmd_wait_for_client_channel(struct client *c)
+{
+	struct wait_channel	*wc;
+	struct wait_item	*wi;
+
+	RB_FOREACH(wc, wait_channels, &wait_channels) {
+		TAILQ_FOREACH(wi, &wc->waiters, entry) {
+			if (wi->item != NULL) {
+				if (cmdq_get_client(wi->item) == c &&
+				    server_client_command_waits_last(wi->item))
+					return (wc->name);
+			} else if (wi->cb == cmd_wait_for_carried_done &&
+			    wi->data == c)
+				return (wc->name);
+		}
+	}
+	return (NULL);
+}
+
+/*
+ * The channels signalled with nobody waiting, whose signal the next wait takes
+ * (a move carries them, so no wake-up is lost), in *names; their count. One
+ * the server latches is its owner's to set again.
+ */
+u_int
+cmd_wait_for_woken(char ***names)
+{
+	struct wait_channel	*wc;
+	u_int			 n = 0;
+
+	*names = NULL;
+	RB_FOREACH(wc, wait_channels, &wait_channels) {
+		if (!wc->woken || wc->latched || !TAILQ_EMPTY(&wc->waiters))
+			continue;
+		*names = xreallocarray(*names, n + 1, sizeof **names);
+		(*names)[n++] = xstrdup(wc->name);
+	}
+	return (n);
+}
+
+/* On the new build: c, carried, waits on name again. */
+void
+cmd_wait_for_carry(const char *name, struct client *c)
+{
+	c->references++;
+	if (cmd_wait_for_tool(name, 0, cmd_wait_for_carried_done, c))
+		cmd_wait_for_carried_done(c, 1);
+}
+
+/* On the new build: name was signalled with nobody waiting. */
+void
+cmd_wait_for_carry_woken(const char *name)
+{
+	struct wait_channel	*wc, find;
+
+	find.name = name;
+	if ((wc = RB_FIND(wait_channels, &wait_channels, &find)) == NULL)
+		wc = cmd_wait_for_add(name);
+	if (TAILQ_EMPTY(&wc->waiters))
+		wc->woken = 1;
 }
