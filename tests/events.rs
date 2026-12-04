@@ -1369,6 +1369,31 @@ fn environment_changes_reach_subscribers() {
     );
 }
 
+/// A config file loaded after the start (source-file) that assigns a variable changes the
+/// environment like any other writer, so its assignment is told; the world's own startup
+/// config is its starting environment and tells nothing, so the sourced one is the world's
+/// first change.
+#[test]
+fn a_sourced_files_assignment_reaches_a_subscriber() {
+    let world = World::start("envsource");
+    let hearer = connect(&world);
+    let told = changes(&hearer, None);
+    let conf = world.path("env.conf");
+    std::fs::write(&conf, "ATT55_ENV_SOURCED=yes\n").unwrap();
+    let out = world.tmux(&["source-file", &conf]);
+    assert!(
+        out.status.success(),
+        "source-file: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let c = next_change(&told);
+    assert_eq!(
+        (c.name.as_str(), c.value.as_deref(), c.session, c.number),
+        ("ATT55_ENV_SOURCED", Some("yes"), None, 1),
+        "{c:?}"
+    );
+}
+
 /// The world keeps its environment changes, numbered, so a subscriber that comes later is
 /// first sent what it missed (every one kept, or those after the number it gives, the
 /// environment its program started with) and then the live ones, none missed and none twice.

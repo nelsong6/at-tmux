@@ -193,7 +193,7 @@ environ_unset(struct environ *env, const char *name)
  * What a program started from env would have for name, copied: NULL if it
  * would have none (absent, removed with -r, or hidden).
  */
-char *
+static char *
 environ_visible_copy(struct environ *env, const char *name)
 {
 	struct environ_entry	*envent;
@@ -206,18 +206,25 @@ environ_visible_copy(struct environ *env, const char *name)
 }
 
 /*
- * After a change to name in env, given what a program would have had for it
- * before (environ_visible_copy, freed here): if env is one of the world's
- * environments (the global one or a session's) and what a program would start
- * with now differs, every role that subscribed is told (EnvironmentChanged).
- * A set to the value it had, or a change to a hidden variable, tells nothing;
- * nor does an environment that is no session's yet (new-session's).
+ * The one way the world's environments change (kb
+ * ordos-environment-changed-event): set-environment, a client's
+ * update-environment and a config file's VAR=value all go through here. how
+ * is ENVIRON_CHANGE_SET (to value, with flags), ENVIRON_CHANGE_UNSET (-u) or
+ * ENVIRON_CHANGE_REMOVE (-r). When env is one of the world's environments
+ * (the global one or a session's) and what a program would start with for
+ * name differs after, every role that subscribed is told (EnvironmentChanged).
+ * A set to the value it had, a hidden variable, and an environment that is no
+ * session's yet (new-session's) tell nothing. Nor does anything before the
+ * startup config has finished (cfg_finished): before any role or subscriber
+ * exists, its assignments are the starting environment, numbered 0; a config
+ * loaded later (source-file) tells like any other change.
  */
 void
-environ_changed(struct environ *env, const char *name, char *before)
+environ_change(struct environ *env, const char *name, int how, int flags,
+    const char *value)
 {
 	struct session	*s = NULL, *loop;
-	char		*after;
+	char		*before, *after;
 
 	if (env != global_environ) {
 		RB_FOREACH(loop, sessions, &sessions) {
@@ -226,10 +233,22 @@ environ_changed(struct environ *env, const char *name, char *before)
 				break;
 			}
 		}
-		if (s == NULL) {
-			free(before);
-			return;
-		}
+	}
+	before = environ_visible_copy(env, name);
+	switch (how) {
+	case ENVIRON_CHANGE_SET:
+		environ_set(env, name, flags, "%s", value);
+		break;
+	case ENVIRON_CHANGE_UNSET:
+		environ_unset(env, name);
+		break;
+	case ENVIRON_CHANGE_REMOVE:
+		environ_clear(env, name);
+		break;
+	}
+	if (!cfg_finished || (env != global_environ && s == NULL)) {
+		free(before);
+		return;
 	}
 	after = environ_visible_copy(env, name);
 	if ((before == NULL) != (after == NULL) ||
@@ -237,6 +256,24 @@ environ_changed(struct environ *env, const char *name, char *before)
 		server_tool_environment_changed(s, name, after);
 	free(after);
 	free(before);
+}
+
+/* environ_change of a NAME=VALUE string (a config file's assignment). */
+void
+environ_change_put(struct environ *env, const char *var, int flags)
+{
+	char	*name, *value;
+
+	value = strchr(var, '=');
+	if (value == NULL)
+		return;
+	value++;
+
+	name = xstrdup(var);
+	name[strcspn(name, "=")] = '\0';
+
+	environ_change(env, name, ENVIRON_CHANGE_SET, flags, value);
+	free(name);
 }
 
 /* Copy variables from a destination into a source environment. */
@@ -249,7 +286,6 @@ environ_update(struct options *oo, struct environ *src, struct environ *dst)
 	struct options_array_item	*a;
 	union options_value		*ov;
 	int				 found;
-	char				*before;
 
 	o = options_get(oo, "update-environment");
 	if (o == NULL)
@@ -260,16 +296,14 @@ environ_update(struct options *oo, struct environ *src, struct environ *dst)
 		found = 0;
 		RB_FOREACH_SAFE(envent, environ, src, envent1) {
 			if (fnmatch(ov->string, envent->name, 0) == 0) {
-				before = environ_visible_copy(dst, envent->name);
-				environ_set(dst, envent->name, 0, "%s", envent->value);
-				environ_changed(dst, envent->name, before);
+				environ_change(dst, envent->name,
+				    ENVIRON_CHANGE_SET, 0, envent->value);
 				found = 1;
 			}
 		}
 		if (!found) {
-			before = environ_visible_copy(dst, ov->string);
-			environ_clear(dst, ov->string);
-			environ_changed(dst, ov->string, before);
+			environ_change(dst, ov->string, ENVIRON_CHANGE_REMOVE,
+			    0, NULL);
 		}
 		a = options_array_next(a);
 	}

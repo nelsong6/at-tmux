@@ -240,7 +240,7 @@ assignment	: EQUALS
 			}
 
 			if ((~flags & CMD_PARSE_PARSEONLY) && flag)
-				environ_put(global_environ, $1, 0);
+				environ_change_put(global_environ, $1, 0);
 			free($1);
 		}
 
@@ -258,7 +258,8 @@ hidden_assignment : HIDDEN EQUALS
 			}
 
 			if ((~flags & CMD_PARSE_PARSEONLY) && flag)
-				environ_put(global_environ, $2, ENVIRON_HIDDEN);
+				environ_change_put(global_environ, $2,
+				    ENVIRON_HIDDEN);
 			free($2);
 		}
 
