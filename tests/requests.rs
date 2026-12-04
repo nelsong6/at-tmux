@@ -1822,3 +1822,88 @@ fn a_started_programs_words_reach_it_whole() {
     };
     assert_eq!(text.trim(), "two words");
 }
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetConsoleWindow() -> isize;
+}
+
+/// Run by `a_started_roles_console_child_gets_no_window` as a role the world starts: it says
+/// whether it has a console window, then runs itself as a console program would be run (no
+/// creation flags, as Go's os/exec and Rust's Command do), which says the same.
+#[test]
+#[ignore]
+#[cfg(windows)]
+fn console_helper() {
+    let Ok(out) = std::env::var("ATT55_CONSOLE_OUT") else {
+        return;
+    };
+    let window = unsafe { GetConsoleWindow() };
+    let me = if std::env::var_os("ATT55_CONSOLE_CHILD").is_some() {
+        "child"
+    } else {
+        "role"
+    };
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&out)
+        .unwrap();
+    writeln!(f, "{me} {window}").unwrap();
+    drop(f);
+    if me == "role" {
+        let _ = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "console_helper", "--ignored", "--nocapture"])
+            .env("ATT55_CONSOLE_CHILD", "1")
+            .status();
+    }
+}
+
+/// A role the world starts outside panes has a console with no window, which a console
+/// program it starts shares: none gets a console window of its own to flash over the screen
+/// (kb no-popups-why). Started with no console (DETACHED_PROCESS), each did.
+#[test]
+#[cfg(windows)]
+fn a_started_roles_console_child_gets_no_window() {
+    let world = World::start("console");
+    let tool = connect(&world);
+    let out = world.dir.join("console.out");
+    world.tmux(&[
+        "set-environment",
+        "-g",
+        "ATT55_CONSOLE_OUT",
+        &out.display().to_string(),
+    ]);
+    tool.start_program(StartProgram {
+        program: Some(Program {
+            argv: vec![
+                std::env::current_exe().unwrap().display().to_string(),
+                "--exact".into(),
+                "console_helper".into(),
+                "--ignored".into(),
+                "--nocapture".into(),
+            ],
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+    .expect("start the role");
+    let deadline = Instant::now() + WAIT;
+    let text = loop {
+        let text = std::fs::read_to_string(&out).unwrap_or_default();
+        if text.lines().count() >= 2 {
+            break text;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the role and its child said: {text}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(text.lines().any(|l| l == "role 0"), "{text}");
+    assert!(
+        text.lines().any(|l| l == "child 0"),
+        "no console window of its own: {text}"
+    );
+}

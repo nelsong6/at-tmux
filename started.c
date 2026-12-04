@@ -399,8 +399,16 @@ started_spawn(int argc, char **argv, const char *role, const char *cwd,
 	    NULL) && win32_child_application(wcmd, envblock, &application)) {
 		/* A window it opens may take the foreground. */
 		AllowSetForegroundWindow(ASFW_ANY);
+		/*
+		 * A console of its own with no window (kb no-popups-why): a
+		 * console program it starts shares it. With none
+		 * (DETACHED_PROCESS), each console program it started was given a
+		 * console, and a window, of its own: the flash over the screen
+		 * while an agent works (measured on upstairspc, ORD-17). Its
+		 * output still goes to its log by the handles above.
+		 */
 		ok = CreateProcessW(application, wcmd, NULL, NULL, TRUE,
-		    DETACHED_PROCESS|CREATE_UNICODE_ENVIRONMENT|CREATE_SUSPENDED|
+		    CREATE_NO_WINDOW|CREATE_UNICODE_ENVIRONMENT|CREATE_SUSPENDED|
 		    EXTENDED_STARTUPINFO_PRESENT, envblock, wcwd,
 		    &si.StartupInfo, &pi);
 		if (!ok)
