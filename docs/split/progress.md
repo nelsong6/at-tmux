@@ -316,6 +316,40 @@ Measured after the merge: unchanged (roles 0 private, core to roles 1, core to w
 - A change to prove: a lost client's background and effect names are now freed (before,
   only its images were, at tty_free).
 
+### W2.1b: the core reaches the in-band at-protocol only through the dialect (done, 718a7b85)
+
+- draw.h's `terminal_dialect` is by client number: `hello`, `reply` (today's three answers:
+  whole with its length, none, partial), `reset`, `speaks`, `place` (a public
+  `struct draw_picture`: at-id, pixel and cell size, bytes per pixel, pixels) and `drop` (the
+  at-id). tty.c, tty-keys.c, image.c and image-placeholder.c call `draw_dialect_*` in
+  registry.c; the core has no `HAVE_AT_PROTOCOL` of its own (no dialect is registered
+  without it, so each call does nothing, as before).
+- `#{at_protocol_version}` stays in format.c's table (generated from at-fields.h); its
+  callback asks the value the link registers with `format_register`.
+- The link's at-protocol works by client number (`tty_at_record`); what it asks of the
+  escape-code terminal is public: `draw_terminal_open`, `_blocked`, `_write_whole`; and
+  `client_redraw`, `client_status_message`, `world_start_seconds`.
+- Measured: core calls into the window link by name 0 (from 6).
+
+### W2.2: tty-cells.c draws from the terminal model (done, d40404ca)
+
+- `struct tty_cells` is found by client number; `struct tty` has no `cells` field; every
+  drawing function reads `struct draw_terminal`. `put`, `putn`, `control` and `code` move the
+  cursor in the model they are handed and the core keeps where they leave it (tty.c's
+  `tty_backend_*`); a call not handed one asks `draw_terminal_of`, a copy of its own. The
+  model gained `cstyle`, `ccolour` and `margins`.
+- New public calls for what tty-cells.c did to the core's struct: `draw_terminal_started`,
+  `_begin`, `_take_inherited`, `_discarding`, `_block`, `_set_colours`, `connection_queued`,
+  the taps by number (`draw_tap_wanted`, `_sent_cells`, `_discarded`), `client_leaving`.
+  Moved to the core's side of the backend call, same order: a line-drawing character is
+  resolved before `putn`, the mouse drag reset after `start`, and after `exit` the core lets
+  the client go.
+- What tty-cells.c still takes from tmux.h: constants the contract needs (GRID_ATTR_*,
+  COLOUR_*, MODE_*, SCREEN_CURSOR_*, GRID_LINE_*, the TTYC_* codes), `struct grid_cell` as
+  the pen's store, `colour_join_rgb`, `image_at_id_taken`, and the hand-over encoding (step
+  4). The constants move into draw.h in W2 step 6.
+- Measured: window link private calls 60 (from 68), fields 62 (from 73).
+
 ### W2: what is left of the window link (next)
 
 The link's files still include tmux.h: 70 private functions, 81 field names, and the move
@@ -367,6 +401,12 @@ Each is believed to change nothing anyone sees; none has run.
   until the process ended).
 - 132e4cf6 (W1): the ambience effect set by hand reaches terminals after
   options_push_changes' rename and cursor work and after flight's listener, not first.
+- 718a7b85 (W2.1b): a picture's drop goes to terminals in the link's record order, not the
+  client list's; the link no longer makes an empty record for every open client it asks
+  about (none is visible).
+- d40404ca (W2.2): `tty_draw_terminal` reads `tty->term` only when it is set (the window's
+  is); a window's started flag is set after its at-protocol record is marked, still before
+  `tty_invalidate`.
 - 84c320d5: the Linux C build now refuses an undeclared call at compile time (below), so a
   Linux build may now fail where it linked before; that is the point.
 
@@ -456,6 +496,8 @@ cutover build, as interfaces.md says.
 | 132e4cf6 | 3d window W1 | built and linked, Rust tests linked (`cargo test --no-run`); changed files syntax-checked with gcc 9 in WSL | nothing |
 | 457b0c04 | 3d window W2.1a | built and linked, Rust tests linked; changed files syntax-checked with gcc 9 in WSL | nothing |
 | 831f8993 | merge of att-55-ordos-names 3fa364bd | built and linked, Rust tests linked; cargo fmt clean; changed files syntax-checked with gcc 9 in WSL | nothing |
+| 718a7b85 | 3d window W2.1b | built and linked (cargo build -j 4); changed files syntax-checked with gcc 9 in WSL | nothing |
+| d40404ca | 3d window W2.2 | built and linked (cargo build -j 4); changed files syntax-checked with gcc 9 in WSL | nothing |
 
 The WSL checks are `gcc -fsyntax-only` with build.rs's Linux flags; WSL here is Ubuntu 20.04
 (glibc 2.31), which lacks `strlcpy`, `strlcat` and `closefrom`, so those three are reported
