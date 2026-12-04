@@ -1308,10 +1308,16 @@ fn environment_changes_reach_subscribers() {
         ("ATT55_ENV_B", 2),
         "nothing told for the same value: {b:?}"
     );
-    let id: u32 = server_text(&tool, Field::SessionId)
-        .trim_start_matches('$')
-        .parse()
+    let primary = tool
+        .query(Query {
+            target: Some(session("primary")),
+            fields: vec![known(Field::SessionId)],
+        })
         .expect("primary's id");
+    let id = match get(&primary, Field::SessionId) {
+        Some(value::Value::Session(s)) => s.id,
+        other => panic!("session_id is {other:?}"),
+    };
     assert_eq!(b.session, Some(SessionId { id }), "{b:?}");
 
     tool.set_environment(SetEnvironment {
