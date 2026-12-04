@@ -54,6 +54,27 @@ fn query_is_typed() {
     );
 }
 
+/// `#{at_protocol_version}` is the at-protocol commit this build was made with (the REF its
+/// port pins, which build.rs compiles in), never empty: the window's hello and the regress
+/// scripts compare it, and an empty one names no build (TMUX-283).
+#[test]
+fn at_protocol_version_is_the_builds() {
+    let port = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("dep/vcpkg-overlay-ports/at-protocol/portfile.cmake");
+    let port = std::fs::read_to_string(&port).expect("the at-protocol port");
+    let pinned = port
+        .lines()
+        .find_map(|l| l.strip_prefix("set(REF ")?.strip_suffix(')'))
+        .map(str::trim)
+        .expect("the port's REF");
+    assert!(!pinned.is_empty(), "the port pins no commit");
+    let world = World::start("atversion");
+    let out = world.tmux(&["display-message", "-p", "#{at_protocol_version}"]);
+    assert!(out.status.success(), "{out:?}");
+    let shown = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    assert_eq!(shown, pinned, "the format is the build's at-protocol");
+}
+
 #[test]
 fn list_panes() {
     let world = World::start("list");
