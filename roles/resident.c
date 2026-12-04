@@ -319,8 +319,13 @@ resident_over(struct popup_program *job)
 {
 	struct resident	*r;
 
+	/*
+	 * job.c asks with the job running a process (popup.h names it opaquely,
+	 * popup_program), so it is compared by its address with the job running
+	 * a resident's program, as before the split, when both were struct job.
+	 */
 	TAILQ_FOREACH(r, &residents, entry) {
-		if (r->job == job)
+		if ((void *)r->job == (void *)job)
 			return (r->over);
 	}
 	return (0);
