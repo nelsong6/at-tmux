@@ -1369,7 +1369,7 @@ server_tool_move_failed(const char *cause)
  * it is for (move-world). How many got it comes back.
  */
 u_int
-server_tool_send_moving(pid_t pid, void *data)
+requests_tell_moving(long pid, void *data)
 {
 	At__Moving		*moving = data;
 	struct tool_sub		*sub;
@@ -1385,7 +1385,7 @@ server_tool_send_moving(pid_t pid, void *data)
 	fs.event = &ev;
 	TAILQ_FOREACH(sub, &server_tool_subs, entry) {
 		if ((~sub->kinds & (1U << AT__EVENT_KIND__EVENT_MOVING)) ||
-		    client_is_dead(sub->c) || client_pid(sub->c) != (long)pid)
+		    client_is_dead(sub->c) || client_pid(sub->c) != pid)
 			continue;
 		fs.id = sub->id;
 		len = at__from_sessions__get_packed_size(&fs);

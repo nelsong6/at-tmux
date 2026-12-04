@@ -92,6 +92,9 @@ void		 platform_set_world_file(const char *);
 const char	*platform_world_file(void);
 /* The Rust entry's name for platform_set_world_file (src/lib.rs). */
 void		 at_tmux_set_world_file(const char *);
+/* Whether a process runs; the file it runs (0, or -1). */
+int		 platform_process_alive(long);
+int		 platform_process_file(long, char *, size_t);
 
 /* osdep-*.c: the processes the world started, and the desktop's keyboard. */
 /* A process the world recorded under a role or pane (list-processes). */

@@ -34,6 +34,7 @@
 #include <windows.h>
 #else
 #include <fcntl.h>
+#include <signal.h>
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <libproc.h>
@@ -242,6 +243,65 @@ platform_self_path(char *path, size_t size)
 		return (-1);
 	strlcpy(path + used, platform_world_name, size - used);
 	return (0);
+}
+
+/*
+ * Whether a process runs, by its id. On Windows a process has ended once its
+ * process object is signalled: its exit code is there as soon as it starts
+ * exiting, while its handles (a window's one-window lock and its pipe) are
+ * still open, and a window started in that gap handed itself to the dying one
+ * and ended (treadmill's desktop proof, ATT-55).
+ */
+int
+platform_process_alive(long pid)
+{
+#if defined(_WIN32)
+	HANDLE	h;
+	int	alive;
+
+	h = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)pid);
+	if (h == NULL)
+		return (0);
+	alive = (WaitForSingleObject(h, 0) == WAIT_TIMEOUT);
+	CloseHandle(h);
+	return (alive);
+#else
+	return (pid > 0 && kill((pid_t)pid, 0) == 0);
+#endif
+}
+
+/* The file a process runs, by its id: 0, or -1. */
+int
+platform_process_file(long pid, char *path, size_t size)
+{
+#if defined(_WIN32)
+	HANDLE	h;
+	DWORD	n = (DWORD)size;
+	int	ok;
+
+	h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+	if (h == NULL)
+		return (-1);
+	ok = QueryFullProcessImageNameA(h, 0, path, &n);
+	CloseHandle(h);
+	return (ok ? 0 : -1);
+#elif defined(__linux__)
+	char	link[64];
+	ssize_t	n;
+
+	snprintf(link, sizeof link, "/proc/%ld/exe", pid);
+	if ((n = readlink(link, path, size - 1)) <= 0)
+		return (-1);
+	path[n] = '\0';
+	return (0);
+#elif defined(__APPLE__)
+	return (proc_pidpath((pid_t)pid, path, (uint32_t)size) <= 0 ? -1 : 0);
+#else
+	(void)pid;
+	(void)path;
+	(void)size;
+	return (-1);
+#endif
 }
 
 /* The Rust entry's name for platform_set_world_file (src/lib.rs). */

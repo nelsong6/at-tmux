@@ -78,7 +78,6 @@ extern const struct cmd_entry cmd_list_clients_entry;
 extern const struct cmd_entry cmd_list_commands_entry;
 extern const struct cmd_entry cmd_list_keys_entry;
 extern const struct cmd_entry cmd_list_panes_entry;
-extern const struct cmd_entry cmd_list_roles_entry;
 extern const struct cmd_entry cmd_list_sessions_entry;
 extern const struct cmd_entry cmd_list_windows_entry;
 extern const struct cmd_entry cmd_load_buffer_entry;
@@ -88,7 +87,6 @@ extern const struct cmd_entry cmd_play_sound_entry;
 extern const struct cmd_entry cmd_lock_session_entry;
 extern const struct cmd_entry cmd_move_pane_entry;
 extern const struct cmd_entry cmd_move_window_entry;
-extern const struct cmd_entry cmd_move_world_entry;
 extern const struct cmd_entry cmd_new_session_entry;
 extern const struct cmd_entry cmd_new_window_entry;
 extern const struct cmd_entry cmd_next_layout_entry;
@@ -132,7 +130,6 @@ extern const struct cmd_entry cmd_show_prompt_history_entry;
 extern const struct cmd_entry cmd_show_window_options_entry;
 extern const struct cmd_entry cmd_source_file_entry;
 extern const struct cmd_entry cmd_split_window_entry;
-extern const struct cmd_entry cmd_wait_move_entry;
 extern const struct cmd_entry cmd_start_server_entry;
 extern const struct cmd_entry cmd_suspend_client_entry;
 extern const struct cmd_entry cmd_swap_pane_entry;
@@ -144,7 +141,6 @@ extern const struct cmd_entry cmd_toggle_status_bars_entry;
 extern const struct cmd_entry cmd_toggle_window_bar_entry;
 extern const struct cmd_entry cmd_unbind_key_entry;
 extern const struct cmd_entry cmd_unlink_window_entry;
-extern const struct cmd_entry cmd_upgrade_server_entry;
 extern const struct cmd_entry cmd_wait_for_entry;
 
 static const struct cmd_entry *cmd_builtin[] = {
@@ -193,7 +189,6 @@ static const struct cmd_entry *cmd_builtin[] = {
 	&cmd_list_commands_entry,
 	&cmd_list_keys_entry,
 	&cmd_list_panes_entry,
-	&cmd_list_roles_entry,
 	&cmd_list_sessions_entry,
 	&cmd_list_windows_entry,
 	&cmd_load_buffer_entry,
@@ -203,7 +198,6 @@ static const struct cmd_entry *cmd_builtin[] = {
 	&cmd_lock_session_entry,
 	&cmd_move_pane_entry,
 	&cmd_move_window_entry,
-	&cmd_move_world_entry,
 	&cmd_new_session_entry,
 	&cmd_new_window_entry,
 	&cmd_next_layout_entry,
@@ -247,7 +241,6 @@ static const struct cmd_entry *cmd_builtin[] = {
 	&cmd_show_window_options_entry,
 	&cmd_source_file_entry,
 	&cmd_split_window_entry,
-	&cmd_wait_move_entry,
 	&cmd_start_server_entry,
 	&cmd_suspend_client_entry,
 	&cmd_swap_pane_entry,
@@ -259,7 +252,6 @@ static const struct cmd_entry *cmd_builtin[] = {
 	&cmd_toggle_window_bar_entry,
 	&cmd_unbind_key_entry,
 	&cmd_unlink_window_entry,
-	&cmd_upgrade_server_entry,
 	&cmd_wait_for_entry,
 	NULL
 };

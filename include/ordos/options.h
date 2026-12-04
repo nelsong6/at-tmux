@@ -113,6 +113,13 @@ void		 option_session_remove(const char *);
 /* A tab's own option as text, or NULL if it has none of its own; set one. */
 const char	*option_tab_get(unsigned int, const char *);
 void		 option_tab_set(unsigned int, const char *, const char *);
+/*
+ * A pane's own option, NULL when the pane has none; a pane's number option as
+ * it applies there (inherited), and setting it.
+ */
+const char	*option_pane_get(unsigned int, const char *);
+long long	 option_pane_number(unsigned int, const char *);
+void		 option_pane_set_number(unsigned int, const char *, long long);
 
 /*
  * An option as EVENT_OPTION_DEFAULT gives it (data): its name; set it from

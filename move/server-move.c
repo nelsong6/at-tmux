@@ -54,14 +54,9 @@
 #include <signal.h>
 #include <unistd.h>
 #endif
-#ifdef __APPLE__
-#include <libproc.h>
-#endif
 
-#include "tmux.h"
-#include "at-glue.h"
-#include "ordos/roles.h"
-#include "ordos/window.h"
+#include "move.h"
+#include "at/wire.pb-c.h"
 
 #ifdef _WIN32
 #define MOVE_SEP '\\'
@@ -69,7 +64,13 @@
 #define MOVE_SEP '/'
 #endif
 
-/* The window waiting for the sessions role's own move to start again. */
+/* Free one of the language's messages no sink took (answer_message). */
+static void
+move_message_free(void *m)
+{
+	protobuf_c_message_free_unpacked(m, NULL);
+}
+
 /*
  * The move's own part of the hand-over (interfaces.md 4.2): the world's last
  * move number, the answer the old build hands the new one ("<move> <hex>"),
@@ -99,303 +100,21 @@ move_uncarry(char **what)
 	*what = NULL;
 }
 
-/* One running role. */
-struct move_role {
-	char			*role;
-	pid_t			 pid;
-	char			*folder;
-	char			*file;	/* the file it runs, its folder's */
-	int			 argc;
-	char			**argv;
-	struct window_pane	*wp;	/* NULL outside a pane */
-	struct client		*c;	/* a window's connection */
-	int			 resident;	/* a menu resident (resident.c) */
-};
-
-struct move_roles {
-	struct move_role	*list;
-	u_int			 n;
-};
-
-/*
- * Whether pid still runs. On Windows a process has ended once its process object
- * is signalled: its exit code is there as soon as it starts exiting, while its
- * handles (a window's one-window lock and its pipe) are still open, and a window
- * started in that gap handed itself to the dying one and ended (treadmill's
- * desktop proof, ATT-55).
- */
-static int
-move_alive(pid_t pid)
-{
-#ifdef _WIN32
-	HANDLE	h;
-	int	alive;
-
-	h = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)pid);
-	if (h == NULL)
-		return (0);
-	alive = (WaitForSingleObject(h, 0) == WAIT_TIMEOUT);
-	CloseHandle(h);
-	return (alive);
-#else
-	return (pid > 0 && kill(pid, 0) == 0);
-#endif
-}
-
-/* Where the file name starts in path, after its last separator. */
-static const char *
-move_base(const char *path)
-{
-	const char	*slash = strrchr(path, '/'), *back = strrchr(path, '\\');
-
-	if (back != NULL && (slash == NULL || back > slash))
-		slash = back;
-	return (slash == NULL ? path : slash + 1);
-}
-
-static void
-move_add(struct move_roles *mr, char *role, pid_t pid, char *folder,
-    int argc, char **argv, struct window_pane *wp)
-{
-	struct move_role	*r;
-
-	mr->list = xreallocarray(mr->list, mr->n + 1, sizeof *mr->list);
-	r = &mr->list[mr->n++];
-	memset(r, 0, sizeof *r);
-	r->role = role;
-	r->pid = pid;
-	r->folder = folder;
-	r->argc = argc;
-	r->argv = argv;
-	r->wp = wp;
-	if (argc > 0)
-		r->file = xstrdup(move_base(argv[0]));
-}
-
-static void
-move_free(struct move_roles *mr)
-{
-	u_int	i;
-
-	for (i = 0; i < mr->n; i++) {
-		free(mr->list[i].role);
-		free(mr->list[i].folder);
-		free(mr->list[i].file);
-		cmd_free_argv(mr->list[i].argc, mr->list[i].argv);
-	}
-	free(mr->list);
-}
-
-/*
- * Whether pid is a live pane's program: a pane's successor (started.c) is in
- * the record and is moved as its pane's.
- */
-static int
-move_pane_pid(pid_t pid)
-{
-	struct window_pane	*wp;
-
-	RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
-		if (wp->pid == pid && (~wp->flags & PANE_EXITED))
-			return (1);
-	}
-	return (0);
-}
-
-/* The roles start-program -R started that still run, as roles' record has them. */
-static void
-move_started_one(void *arg, pid_t pid, int argc, char **argv)
-{
-	struct move_roles	*mr = arg;
-	char			*role, *folder, **copy;
-
-	if (!move_alive(pid) || move_pane_pid(pid))
-		return;
-	copy = cmd_copy_argv(argc, argv);
-	if (roles_role_of(argc, copy, &role, &folder) != 0) {
-		cmd_free_argv(argc, copy);
-		return;
-	}
-	move_add(mr, role, pid, folder, argc, copy, NULL);
-}
-
-static void
-move_started(struct move_roles *mr)
-{
-	roles_started_each(move_started_one, mr);
-}
-
-static int	move_process_file(pid_t, char *, size_t);
-
-/* A menu resident as a role (resident_roles). */
-static void
-move_resident(void *arg, char *role, pid_t pid, char *folder, int argc,
-    char **argv)
-{
-	struct move_roles	*mr = arg;
-
-	move_add(mr, role, pid, folder, argc, argv, NULL);
-	mr->list[mr->n - 1].resident = 1;
-}
-
-/*
- * Every role the world runs now: this one, its panes', the ones it started, and
- * its menu residents.
- */
-static void
-move_roles(struct move_roles *mr)
-{
-	struct window		*w;
-	struct window_pane	*wp;
-	struct client		*c;
-	char			 self[4096], *role, *folder;
-	char			**argv;
-	int			 argc;
-	u_int			 i;
-
-	memset(mr, 0, sizeof *mr);
-	if (platform_self_path(self, sizeof self) == 0 &&
-	    (folder = roles_file_folder(self)) != NULL) {
-		argv = xcalloc(2, sizeof *argv);
-		argv[0] = xstrdup(self);
-		move_add(mr, xstrdup("sessions"), getpid(), folder, 1, argv,
-		    NULL);
-	}
-	RB_FOREACH(w, windows, &windows) {
-		TAILQ_FOREACH(wp, &w->panes, entry) {
-			if (wp->fd == -1 || (wp->flags & PANE_EXITED) ||
-			    wp->pid <= 0 || wp->argc == 0)
-				continue;
-			roles_pane_words(wp->id, &argc, &argv);
-			if (roles_role_of(argc, argv, &role, &folder) != 0) {
-				cmd_free_argv(argc, argv);
-				continue;
-			}
-			move_add(mr, role, wp->pid, folder, argc, argv, wp);
-		}
-	}
-	move_started(mr);
-	resident_roles(move_resident, mr);
-	/*
-	 * A window is the connection its process holds: a role found above by
-	 * its process, or else a window by its connection alone, its folder the
-	 * one its process's file is in.
-	 */
-	TAILQ_FOREACH(c, &clients, entry) {
-		if ((~c->flags & CLIENT_CELLS) || (c->flags & CLIENT_DEAD) ||
-		    c->pid <= 0)
-			continue;
-		for (i = 0; i < mr->n; i++) {
-			if (mr->list[i].pid == c->pid)
-				break;
-		}
-		if (i == mr->n) {
-			if (move_process_file(c->pid, self, sizeof self) != 0 ||
-			    (folder = roles_file_folder(self)) == NULL)
-				continue;
-			argv = xcalloc(5, sizeof *argv);
-			argv[0] = xstrdup(self);
-			argv[1] = xstrdup("window");
-			argv[2] = xstrdup("--world");
-			argv[3] = xstrdup(socket_label(socket_path));
-			move_add(mr, xstrdup("window"), c->pid, folder, 4, argv,
-			    NULL);
-			i = mr->n - 1;
-		}
-		mr->list[i].c = c;
-	}
-}
-
-/* The file a process runs, by its id. */
-static int
-move_process_file(pid_t pid, char *path, size_t size)
-{
-#if defined(_WIN32)
-	HANDLE	h;
-	DWORD	n = (DWORD)size;
-	int	ok;
-
-	h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
-	if (h == NULL)
-		return (-1);
-	ok = QueryFullProcessImageNameA(h, 0, path, &n);
-	CloseHandle(h);
-	return (ok ? 0 : -1);
-#elif defined(__linux__)
-	char	link[64];
-	ssize_t	n;
-
-	snprintf(link, sizeof link, "/proc/%ld/exe", (long)pid);
-	if ((n = readlink(link, path, size - 1)) <= 0)
-		return (-1);
-	path[n] = '\0';
-	return (0);
-#elif defined(__APPLE__)
-	return (proc_pidpath(pid, path, (uint32_t)size) <= 0 ? -1 : 0);
-#else
-	(void)pid;
-	(void)path;
-	(void)size;
-	return (-1);
-#endif
-}
-
-/* ----------------------------------------------------------- list-roles */
-
-static enum cmd_retval	cmd_list_roles_exec(struct cmd *, struct cmdq_item *);
-
-const struct cmd_entry cmd_list_roles_entry = {
-	.name = "list-roles",
-	.alias = NULL,
-
-	.args = { "", 0, 0, NULL },
-	.usage = "",
-
-	.flags = 0,
-	.exec = cmd_list_roles_exec
-};
-
-static enum cmd_retval
-cmd_list_roles_exec(__unused struct cmd *self, struct cmdq_item *item)
-{
-	struct move_roles	 mr;
-	At__RunningRoles	*m;
-	At__RunningRole		*r;
-	u_int			 i;
-
-	move_roles(&mr);
-	m = xcalloc(1, sizeof *m);
-	at__running_roles__init(m);
-	m->roles = xcalloc(mr.n + 1, sizeof *m->roles);
-	for (i = 0; i < mr.n; i++) {
-		r = xcalloc(1, sizeof *r);
-		at__running_role__init(r);
-		r->role = xstrdup(mr.list[i].role);
-		r->pid = (uint32_t)mr.list[i].pid;
-		r->folder = xstrdup(mr.list[i].folder);
-		if (mr.list[i].wp != NULL) {
-			r->_pane_case = AT__RUNNING_ROLE___PANE_PANE;
-			r->pane = mr.list[i].wp->id;
-		}
-		m->roles[m->n_roles++] = r;
-		cmdq_print(item, "%s %ld %s%s", mr.list[i].role,
-		    (long)mr.list[i].pid, mr.list[i].folder,
-		    mr.list[i].wp != NULL ? " (pane)" : "");
-	}
-	move_free(&mr);
-	at_glue_answer_roles(item, m);
-	return (CMD_RETURN_NORMAL);
-}
-
 /* ----------------------------------------------------------- move-world */
 
-static enum cmd_retval	cmd_move_world_exec(struct cmd *, struct cmdq_item *);
+static enum command_result	cmd_move_world_exec(struct command *,
+				    struct command_item *);
 
-const struct cmd_entry cmd_move_world_entry = {
+const struct command_entry cmd_move_world_entry = {
+	.piece = "move",
+	.noun = "ordos",
+	.verb = "move",
 	.name = "move-world",
 	.alias = NULL,
 
-	.args = { "C:c:k:m:n:t:w:", 1, 1, NULL },
+	.args = "C:c:k:m:n:t:w:",
+	.lower = 1,
+	.upper = 1,
 	.usage = "[-c changed-role] [-k kept-role] [-m message-role] [-t told-role] "
 	    "[-C connected-role] [-n notice-seconds] "
 	    "[-w front|behind] folder",
@@ -406,13 +125,13 @@ const struct cmd_entry cmd_move_world_entry = {
 
 /* Whether role is one of flag's values. */
 static int
-move_named(struct args *args, u_char flag, const char *role)
+move_named(struct command *cmd, u_char flag, const char *role)
 {
-	struct args_value	*av;
+	struct command_value	*av;
 
-	for (av = args_first_value(args, flag); av != NULL;
-	    av = args_next_value(av)) {
-		if (strcmp(av->string, role) == 0)
+	for (av = command_args_first_value(cmd, flag); av != NULL;
+	    av = command_args_next_value(av)) {
+		if (strcmp(command_value_string(av), role) == 0)
 			return (1);
 	}
 	return (0);
@@ -427,7 +146,7 @@ move_named(struct args *args, u_char flag, const char *role)
  * file set (this repo's own tmux), the new build's file of the same name.
  */
 static char **
-move_new_argv(struct move_role *r, const char *folder, int *argc)
+move_new_argv(struct roles_running *r, const char *folder, int *argc)
 {
 	const char	 *world = platform_world_file();
 	char		**argv, *stem, *wstem;
@@ -450,7 +169,7 @@ move_new_argv(struct move_role *r, const char *folder, int *argc)
 		free(stem);
 		free(wstem);
 	}
-	argv = cmd_copy_argv(r->argc, r->argv);
+	argv = words_copy(r->argc, r->argv);
 	free(argv[0]);
 	xasprintf(&argv[0], "%s%c%s", folder, MOVE_SEP,
 	    world != NULL ? world : r->file);
@@ -458,61 +177,26 @@ move_new_argv(struct move_role *r, const char *folder, int *argc)
 	return (argv);
 }
 
-/* Respawn wp with words, killing what runs there: 0, or -1 with why. */
 static int
-move_respawn_words(struct cmdq_item *item, struct window_pane *wp, int argc,
-    char **argv, char **cause)
-{
-	struct spawn_context	 sc = { 0 };
-	struct winlink		*wl;
-
-	wl = TAILQ_FIRST(&wp->window->winlinks);
-	if (wl == NULL) {
-		*cause = xstrdup("its pane is in no session");
-		return (-1);
-	}
-	sc.item = item;
-	sc.s = wl->session;
-	sc.wl = wl;
-	sc.wp0 = wp;
-	sc.argv = cmd_copy_argv(argc, argv);
-	sc.argc = argc;
-	sc.environ = environ_create();
-	sc.idx = -1;
-	sc.flags = SPAWN_RESPAWN|SPAWN_KILL;
-	if (spawn_pane(&sc, cause) == NULL) {
-		cmd_free_argv(sc.argc, sc.argv);
-		environ_free(sc.environ);
-		return (-1);
-	}
-	wp->flags |= PANE_REDRAW;
-	server_redraw_window_borders(wp->window);
-	server_status_window(wp->window);
-	cmd_free_argv(sc.argc, sc.argv);
-	environ_free(sc.environ);
-	return (0);
-}
-
-static int
-move_respawn(struct cmdq_item *item, struct move_role *r, const char *folder,
+move_respawn(struct command_item *item, struct roles_running *r, const char *folder,
     char **cause)
 {
 	char	**argv;
 	int	  argc, rc;
 
 	argv = move_new_argv(r, folder, &argc);
-	rc = move_respawn_words(item, r->wp, argc, argv, cause);
-	cmd_free_argv(argc, argv);
+	rc = pane_respawn(r->pane, argc, argv, item, cause);
+	words_free(argc, argv);
 	return (rc);
 }
 
 /* The readiness the move told for role (ordos.toml's, by the command role). */
 static enum started_readiness
-move_readiness(struct args *args, const char *role)
+move_readiness(struct command *cmd, const char *role)
 {
-	if (move_named(args, 't', role))
+	if (move_named(cmd, 't', role))
 		return (STARTED_READY_TOLD);
-	if (move_named(args, 'C', role))
+	if (move_named(cmd, 'C', role))
 		return (STARTED_READY_CONNECTED);
 	return (STARTED_READY_STARTED);
 }
@@ -526,16 +210,14 @@ move_readiness(struct args *args, const char *role)
  * for the role.
  */
 static enum started_readiness
-move_readiness_of(struct args *args, struct move_role *r)
+move_readiness_of(struct command *cmd, struct roles_running *r)
 {
-	struct options_entry	*o;
 	const char		*s;
 	uint64_t		 id;
 	enum started_readiness	 was;
 
-	if (r->wp != NULL &&
-	    (o = options_get_only(r->wp->options, "@ordos-readiness")) != NULL) {
-		s = options_get_string(r->wp->options, "@ordos-readiness");
+	if (r->pane != ORDOS_NONE &&
+	    (s = option_pane_get(r->pane, "@ordos-readiness")) != NULL) {
 		if (strcmp(s, "told") == 0)
 			return (STARTED_READY_TOLD);
 		if (strcmp(s, "connected") == 0)
@@ -543,9 +225,9 @@ move_readiness_of(struct args *args, struct move_role *r)
 		if (strcmp(s, "started") == 0)
 			return (STARTED_READY_STARTED);
 	}
-	if (r->wp == NULL && started_instance(r->pid, &id, &was))
+	if (r->pane == ORDOS_NONE && started_instance(r->pid, &id, &was))
 		return (was);
-	return (move_readiness(args, (r)->role));
+	return (move_readiness(cmd, (r)->role));
 }
 
 /*
@@ -567,7 +249,7 @@ move_log_outcome(const char *role, pid_t pid, const char *outcome,
 }
 
 static void
-move_outcome_of(struct cmdq_item *item, At__MoveAnswer *m, const char *role,
+move_outcome_of(struct command_item *item, At__MoveAnswer *m, const char *role,
     pid_t pid, At__MoveOutcome outcome, const char *reason, long long exit,
     const char *output, pid_t new_pid, At__RoleRestored restored)
 {
@@ -619,18 +301,18 @@ move_outcome_of(struct cmdq_item *item, At__MoveAnswer *m, const char *role,
 	/* Completed after the sessions role's own move: no command waits here. */
 	if (item == NULL)
 		return;
-	cmdq_print(item, "%s %ld %s%s%s", role, (long)pid, names[outcome],
+	command_print(item, "%s %ld %s%s%s", role, (long)pid, names[outcome],
 	    reason != NULL ? ": " : "", reason != NULL ? reason : "");
 	if (output != NULL && *output != '\0')
-		cmdq_print(item, "%s", output);
+		command_print(item, "%s", output);
 	if (restored == AT__ROLE_RESTORED__ROLE_RESTORED_RUNNING)
-		cmdq_print(item, "%s: its old build's copy runs again", role);
+		command_print(item, "%s: its old build's copy runs again", role);
 	else if (restored == AT__ROLE_RESTORED__ROLE_RESTORED_FAILED)
-		cmdq_print(item, "%s: its old build's copy failed too", role);
+		command_print(item, "%s: its old build's copy failed too", role);
 }
 
 static void
-move_outcome(struct cmdq_item *item, At__MoveAnswer *m, struct move_role *r,
+move_outcome(struct command_item *item, At__MoveAnswer *m, struct roles_running *r,
     At__MoveOutcome outcome, const char *reason)
 {
 	move_outcome_of(item, m, r->role, r->pid, outcome, reason, 0, NULL, 0,
@@ -641,7 +323,7 @@ move_outcome(struct cmdq_item *item, At__MoveAnswer *m, struct move_role *r,
 static int
 move_start_window(const char *file, int argc, char **argv)
 {
-	char	**words = cmd_copy_argv(argc, argv);
+	char	**words = words_copy(argc, argv);
 	int	  ok;
 	pid_t	  pid;
 	char	 *cause = NULL;
@@ -652,7 +334,7 @@ move_start_window(const char *file, int argc, char **argv)
 	if (!ok)
 		log_message("move: can't start a window", "why", cause, (char *)NULL);
 	free(cause);
-	cmd_free_argv(argc, words);
+	words_free(argc, words);
 	return (ok);
 }
 
@@ -661,7 +343,7 @@ move_start_window(const char *file, int argc, char **argv)
 
 /* A move in progress: waiting for its windows' notices, then finished. */
 struct move_run {
-	struct cmdq_item	*item;
+	struct command_item	*item;
 	At__MoveAnswer		*m;
 	char			*folder;
 	char			*exe;
@@ -687,7 +369,7 @@ static TAILQ_HEAD(, move_run) move_runs = TAILQ_HEAD_INITIALIZER(move_runs);
  */
 struct move_waiter {
 	uint64_t			 id;
-	struct cmdq_item		*item;
+	struct command_item		*item;
 	server_move_wait_cb		 cb;
 	void				*data;
 	TAILQ_ENTRY(move_waiter)	 entry;
@@ -771,7 +453,7 @@ move_window_came(struct move_pending *mp)
 /* A changed window's notice: the sessions role's own menu on that window. */
 struct move_notice {
 	struct move_run		*run;
-	struct client		*c;
+	u_int			 c;	/* the window's client, held */
 	char			*role;
 	pid_t			 pid;
 	char			*words;		/* the new window's, tab-separated */
@@ -857,21 +539,19 @@ static void
 move_notice_done(struct move_notice *mn, enum move_notice_answer answer)
 {
 	struct move_run		*run = mn->run;
-	struct cmdq_item	*item = run->item;
-	struct move_role	 r;
+	struct command_item	*item = run->item;
+	struct roles_running	 r;
 
 	memset(&r, 0, sizeof r);
 	r.role = mn->role;
 	r.pid = mn->pid;
+	r.pane = r.client = ORDOS_NONE;
 	if (event_initialized(&mn->timer))
 		evtimer_del(&mn->timer);
-	server_add_message("move: %s's notice answered: %s", mn->c->name,
+	message_add("move: %s's notice answered: %s", client_name(mn->c),
 	    answer == MOVE_NOTICE_MOVE ? "it moves" : "it is kept");
 	if (answer == MOVE_NOTICE_MOVE) {
-		if (~mn->c->flags & CLIENT_DEAD) {
-			mn->c->exit_type = CLIENT_EXIT_REPLACED;
-			mn->c->flags |= CLIENT_EXIT;
-		}
+		client_replace(mn->c);
 		if (run->sessions) {
 			/*
 			 * The new build starts it once the sessions role has
@@ -891,11 +571,11 @@ move_notice_done(struct move_notice *mn, enum move_notice_answer answer)
 		    AT__MOVE_OUTCOME__MOVE_KEPT,
 		    "kept: it stays on its build until it is closed");
 	}
-	server_client_unref(mn->c);
+	client_release(mn->c);
 	free(mn->role);
 	free(mn->words);
-	cmd_free_argv(mn->argc, mn->argv);
-	cmd_free_argv(mn->old_argc, mn->old_argv);
+	words_free(mn->argc, mn->argv);
+	words_free(mn->old_argc, mn->old_argv);
 	free(mn);
 	(void)item;
 	run->waiting--;
@@ -909,13 +589,13 @@ move_notice_done(struct move_notice *mn, enum move_notice_answer answer)
 static void
 move_check(struct move_run *run)
 {
-	struct cmdq_item	*item = run->item;
+	struct command_item	*item = run->item;
 
 	if (run->in_exec || run->waiting != 0 || run->pending != 0)
 		return;
 	move_finish(run);
 	if (item != NULL)
-		cmdq_continue(item);
+		command_continue(item);
 }
 
 static void
@@ -938,7 +618,7 @@ move_check_later(struct move_run *run)
 }
 
 static struct move_pending *
-move_pending_add(struct move_run *run, struct move_role *r,
+move_pending_add(struct move_run *run, struct roles_running *r,
     enum move_pending_kind kind, enum started_readiness readiness)
 {
 	struct move_pending	*mp;
@@ -951,13 +631,13 @@ move_pending_add(struct move_run *run, struct move_role *r,
 	mp->readiness = readiness;
 	mp->since = time(NULL);
 	mp->old_argc = r->argc;
-	mp->old_argv = cmd_copy_argv(r->argc, r->argv);
-	if (r->wp != NULL) {
-		mp->pane = r->wp->id + 1;
+	mp->old_argv = words_copy(r->argc, r->argv);
+	if (r->pane != ORDOS_NONE) {
+		mp->pane = r->pane + 1;
 		/* A new copy that dies leaves the pane, for its old copy. */
-		mp->remain = (int)options_get_number(r->wp->options,
+		mp->remain = (int)option_pane_number(r->pane,
 		    "remain-on-exit") + 1;
-		options_set_number(r->wp->options, "remain-on-exit", 1);
+		option_pane_set_number(r->pane, "remain-on-exit", 1);
 	}
 	TAILQ_INSERT_TAIL(&run->pendings, mp, entry);
 	run->pending++;
@@ -1084,14 +764,11 @@ move_itself_has_successor(struct move_pending *mp)
 static int
 move_itself_running(struct move_pending *mp)
 {
-	struct window_pane	*wp;
-
 	if (mp->pane != 0) {
-		wp = window_pane_find_by_id(mp->pane - 1);
-		return (wp != NULL && wp->pid == mp->pid &&
-		    (~wp->flags & PANE_EXITED));
+		return (pane_pid(mp->pane - 1) == (long)mp->pid &&
+		    !pane_is_exited(mp->pane - 1));
 	}
-	return (move_alive(mp->pid));
+	return (platform_process_alive(mp->pid));
 }
 
 /*
@@ -1224,16 +901,16 @@ static int
 move_pending_start(struct move_pending *mp, int argc, char **argv,
     char **cause)
 {
-	struct environ	*env;
+	struct environment	*env;
 	uint64_t	 id;
 	pid_t		 pid;
 	int		 rc;
 
 	/* A role draws even before the config ends: TERM, COLORTERM. */
-	env = environ_for_session(NULL, 0);
-	rc = started_start(argc, argv, 1, NULL, (struct environment *)env, 0,
+	env = environment_for_session(ORDOS_NONE);
+	rc = started_start(argc, argv, 1, NULL, env, 0,
 	    mp->readiness, 0, 0, &pid, &id, cause);
-	environ_free(env);
+	environment_free(env);
 	if (rc != 0)
 		return (-1);
 	if (!mp->restoring) {
@@ -1288,21 +965,19 @@ static void
 move_restore(__unused int fd, __unused short events, void *data)
 {
 	struct move_pending	*mp = data;
-	struct window_pane	*wp;
 	char			*cause = NULL;
 
 	if (mp->done)
 		return;
 	if (mp->pane != 0) {
-		wp = window_pane_find_by_id(mp->pane - 1);
-		if (wp == NULL) {
+		if (!pane_exists(mp->pane - 1)) {
 			move_pending_restored(mp,
 			    AT__ROLE_RESTORED__ROLE_RESTORED_FAILED);
 			return;
 		}
-		started_expect_pane(wp->id, mp->readiness, move_up, mp);
-		if (move_respawn_words(mp->run->item, wp, mp->old_argc,
-		    mp->old_argv, &cause) != 0) {
+		started_expect_pane(mp->pane - 1, mp->readiness, move_up, mp);
+		if (pane_respawn(mp->pane - 1, mp->old_argc, mp->old_argv,
+		    mp->run->item, &cause) != 0) {
 			free(cause);
 			move_pending_restored(mp,
 			    AT__ROLE_RESTORED__ROLE_RESTORED_FAILED);
@@ -1405,7 +1080,7 @@ static void
 move_window_pending_words(struct move_run *run, const char *role, pid_t pid,
     int argc, char **argv, int old_argc, char **old_argv)
 {
-	struct move_role	 r;
+	struct roles_running	 r;
 	struct move_pending	*mp;
 
 	memset(&r, 0, sizeof r);
@@ -1417,7 +1092,7 @@ move_window_pending_words(struct move_run *run, const char *role, pid_t pid,
 	    STARTED_READY_CONNECTED);
 	mp->coming = 1;
 	window_move_coming(++move_windows_coming);
-	mp->argv = cmd_copy_argv(argc, argv);
+	mp->argv = words_copy(argc, argv);
 	mp->argc = argc;
 	move_pending_arm(mp);
 	switch (pid > 0 ? started_watch_end_pid(pid, move_restart, mp) : 1) {
@@ -1445,23 +1120,21 @@ static void
 move_pendings_free(struct move_run *run)
 {
 	struct move_pending	*mp;
-	struct window_pane	*wp;
 
 	while ((mp = TAILQ_FIRST(&run->pendings)) != NULL) {
 		TAILQ_REMOVE(&run->pendings, mp, entry);
 		started_unwatch(mp);
 		move_window_came(mp);
-		if (mp->pane != 0 &&
-		    (wp = window_pane_find_by_id(mp->pane - 1)) != NULL) {
-			options_set_number(wp->options, "remain-on-exit",
+		if (mp->pane != 0 && pane_exists(mp->pane - 1)) {
+			option_pane_set_number(mp->pane - 1, "remain-on-exit",
 			    mp->remain - 1);
 			/* Dead with nothing running again, it goes as it would have. */
-			if (mp->lost && (wp->flags & PANE_EXITED) &&
+			if (mp->lost && pane_is_exited(mp->pane - 1) &&
 			    mp->remain == 1)
-				server_destroy_pane(wp, 1);
+				pane_destroy(mp->pane - 1);
 		}
-		cmd_free_argv(mp->argc, mp->argv);
-		cmd_free_argv(mp->old_argc, mp->old_argv);
+		words_free(mp->argc, mp->argv);
+		words_free(mp->old_argc, mp->old_argv);
 		free(mp->movers);
 		free(mp->reason);
 		free(mp->waiting);
@@ -1479,7 +1152,7 @@ move_pendings_free(struct move_run *run)
  * no record of it.
  */
 static int
-move_restart_role(struct move_run *run, struct move_role *r,
+move_restart_role(struct move_run *run, struct roles_running *r,
     enum started_readiness readiness)
 {
 	struct move_pending	*mp;
@@ -1496,14 +1169,13 @@ move_restart_role(struct move_run *run, struct move_role *r,
 }
 
 static void
-move_notice_choice(__unused struct menu *menu, u_int idx, key_code key,
-    void *data)
+move_notice_choice(u_int idx, key_code key, void *data)
 {
 	struct move_notice	*mn = data;
 	int			 gone;
 
 	mn->open = 0;
-	gone = (mn->c->flags & (CLIENT_DEAD|CLIENT_EXIT)) != 0;
+	gone = client_is_dead(mn->c) || client_is_exiting(mn->c);
 	move_notice_done(mn, move_notice_decide(key, idx != UINT_MAX,
 	    mn->timed_out, gone));
 }
@@ -1515,30 +1187,28 @@ move_notice_timer(__unused int fd, __unused short events, void *data)
 
 	mn->timed_out = 1;
 	if (mn->open)
-		server_client_clear_overlay(mn->c);	/* answers it */
+		client_clear_overlay(mn->c);	/* answers it */
 	else
 		move_notice_done(mn, MOVE_NOTICE_MOVE);
 }
 
 /* Show a changed window its notice; its answer comes back to the run. */
 static void
-move_notice_show(struct move_run *run, struct move_role *r, u_int seconds,
+move_notice_show(struct move_run *run, struct roles_running *r, u_int seconds,
     int behind)
 {
 	struct move_notice	*mn;
-	struct menu		*menu;
-	struct menu_item	 mi;
-	struct client		*c = r->c;
+	struct client_menu_line	 lines[4];
+	u_int			 c = r->client;
 	struct timeval		 tv = { .tv_sec = seconds };
-	u_int			 w, h, px, py;
-	char			*title, *line, *words;
+	char			*title, *words;
 	int			 argc;
 	char			**argv;
 
 	mn = xcalloc(1, sizeof *mn);
 	mn->run = run;
 	mn->c = c;
-	c->references++;
+	client_hold(c);
 	mn->role = xstrdup(r->role);
 	mn->pid = r->pid;
 	argv = move_new_argv(r, run->folder, &argc);
@@ -1546,46 +1216,34 @@ move_notice_show(struct move_run *run, struct move_role *r, u_int seconds,
 	free(argv[0]);
 	argv[0] = xstrdup(run->exe);
 	mn->words = move_window_words(argc, argv, behind);
-	cmd_free_argv(argc, argv);
+	words_free(argc, argv);
 	mn->argv = move_tab_argv(mn->words, &mn->argc);
 	/* And the old build's, should the new one fail (move_fail). */
 	argv = move_new_argv(r, r->folder, &argc);
 	words = move_window_words(argc, argv, behind);
-	cmd_free_argv(argc, argv);
+	words_free(argc, argv);
 	mn->old_argv = move_tab_argv(words, &mn->old_argc);
 	free(words);
 	run->waiting++;
 
 	xasprintf(&title, " This window moves to a new build in %u seconds ",
 	    seconds);
-	menu = menu_create(title);
-	free(title);
-	memset(&mi, 0, sizeof mi);
-	mi.key = KEYC_NONE;
-	xasprintf(&line, "-Your sessions and windows keep running.");
-	mi.name = line;
-	menu_add_item(menu, &mi, NULL, c, NULL);
-	free(line);
-	menu_add_item(menu, NULL, NULL, c, NULL);
-	mi.name = "Move now";
-	mi.key = '\r';
-	menu_add_item(menu, &mi, NULL, c, NULL);
-	mi.name = "Keep this window until it closes";
-	mi.key = '\033';
-	menu_add_item(menu, &mi, NULL, c, NULL);
-	w = menu->width + 4;
-	h = menu->count + 2;
-	px = (c->tty.sx > w ? (c->tty.sx - w) / 2 : 0);
-	py = (c->tty.sy > h ? (c->tty.sy - h) / 2 : 0);
+	lines[0].name = "-Your sessions and windows keep running.";
+	lines[0].key = KEYC_NONE;
+	lines[1].name = NULL;
+	lines[1].key = KEYC_NONE;
+	lines[2].name = "Move now";
+	lines[2].key = '\r';
+	lines[3].name = "Keep this window until it closes";
+	lines[3].key = '\033';
 	evtimer_set(&mn->timer, move_notice_timer, mn);
-	if (menu_display(menu, 0, 0, NULL, px, py, c, BOX_LINES_DEFAULT, NULL,
-	    NULL, NULL, NULL, move_notice_choice, mn) != 0) {
-		/* Too small to show it: the time still runs out and it moves. */
-		menu_free(menu);
-	} else
+	/* Too small to show it: the time still runs out and it moves. */
+	if (client_menu(c, title, lines, nitems(lines), move_notice_choice,
+	    mn) == 0)
 		mn->open = 1;
-	server_add_message("move: %s's notice shows for %u seconds; it comes "
-	    "back %s", c->name, seconds, behind ? "behind" : "in front");
+	free(title);
+	message_add("move: %s's notice shows for %u seconds; it comes "
+	    "back %s", client_name(c), seconds, behind ? "behind" : "in front");
 	evtimer_add(&mn->timer, &tv);
 }
 
@@ -1669,7 +1327,7 @@ move_take_answer(uint64_t *id)
 	return (m);
 }
 
-/* A copy of m: an answer is the connection's once given (at_glue_answer_move). */
+/* A copy of m: an answer is the connection's once given (answer_message). */
 static At__MoveAnswer *
 move_copy_answer(At__MoveAnswer *m)
 {
@@ -1704,12 +1362,13 @@ move_answer_waiters(void)
 		}
 		if (mw->item != NULL) {
 			if (why != NULL)
-				cmdq_error(mw->item, "%s", why);
+				command_error(mw->item, "%s", why);
 			else {
-				at_glue_answer_move(mw->item,
-				    move_copy_answer(move_last));
+				answer_message(mw->item,
+				    AT__ANSWER__ANSWER_MOVE,
+				    move_copy_answer(move_last), move_message_free);
 			}
-			cmdq_continue(mw->item);
+			command_continue(mw->item);
 		} else if (why != NULL)
 			mw->cb(mw->data, NULL, why);
 		else
@@ -1789,7 +1448,7 @@ move_set_last(uint64_t id, At__MoveAnswer *m, int done)
 static void
 move_finish(struct move_run *run)
 {
-	struct move_role	 r;
+	struct roles_running	 r;
 	char			*cause = NULL;
 
 	TAILQ_REMOVE(&move_runs, run, entry);
@@ -1847,7 +1506,8 @@ move_finish(struct move_run *run)
 			move_handing_over = 1;
 		}
 	}
-	at_glue_answer_move(run->item, run->m);
+	answer_message(run->item, AT__ANSWER__ANSWER_MOVE, run->m,
+	    move_message_free);
 	move_pendings_free(run);
 	evbuffer_free(run->start);
 	free(run->folder);
@@ -1855,14 +1515,13 @@ move_finish(struct move_run *run)
 	free(run);
 }
 
-static enum cmd_retval
-cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
+static enum command_result
+cmd_move_world_exec(struct command *self, struct command_item *item)
 {
-	struct args		*args = cmd_get_args(self);
-	const char		*folder = args_string(args, 0);
-	const char		*place = args_get(args, 'w');
-	struct move_roles	 mr;
-	struct move_role	*r;
+	const char		*folder = command_args_string(self, 0);
+	const char		*place = command_args_get(self, 'w');
+	struct roles_running_list	 mr;
+	struct roles_running	*r;
 	struct move_run		*run;
 	At__Moving		 moving = AT__MOVING__INIT;
 	char			*cause, *words, *argv[5];
@@ -1875,15 +1534,15 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 
 	if (place != NULL && strcmp(place, "front") != 0 &&
 	    strcmp(place, "behind") != 0) {
-		cmdq_error(item, "-w is front or behind, not %s", place);
-		return (CMD_RETURN_ERROR);
+		command_error(item, "-w is front or behind, not %s", place);
+		return (COMMAND_ERROR);
 	}
-	if (args_has(args, 'n')) {
-		seconds = args_strtonum(args, 'n', 1, 3600, &cause);
+	if (command_has(self, 'n')) {
+		seconds = command_args_strtonum(self, 'n', 1, 3600, &cause);
 		if (cause != NULL) {
-			cmdq_error(item, "notice %s", cause);
+			command_error(item, "notice %s", cause);
 			free(cause);
-			return (CMD_RETURN_ERROR);
+			return (COMMAND_ERROR);
 		}
 	}
 
@@ -1910,12 +1569,12 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 #endif
 	    );
 
-	move_roles(&mr);
+	roles_running(&mr);
 	for (n = 0; n < mr.n; n++) {
 		r = &mr.list[n];
-		if (r->c != NULL)
+		if (r->client != ORDOS_NONE)
 			windows++;
-		if (!move_named(args, 'c', r->role))
+		if (!move_named(self, 'c', r->role))
 			continue;
 		if (strcmp(r->folder, folder) == 0) {
 			move_outcome(item, run->m, r,
@@ -1931,13 +1590,13 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 		 * Holding something a person started (its ordos.toml's move =
 		 * "keep", or started held): left on its build until it ends.
 		 */
-		if (move_named(args, 'k', r->role) || started_held(r->pid)) {
+		if (move_named(self, 'k', r->role) || started_held(r->pid)) {
 			move_outcome(item, run->m, r, AT__MOVE_OUTCOME__MOVE_KEPT,
 			    "kept: it holds something a person started and stays "
 			    "on its build until it ends");
 			continue;
 		}
-		if (r->c != NULL) {
+		if (r->client != ORDOS_NONE) {
 			/*
 			 * A window: its notice first. It comes back where it
 			 * was, behind if it didn't have the focus, unless the
@@ -1946,7 +1605,7 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 			if (place != NULL)
 				behind = (strcmp(place, "behind") == 0);
 			else
-				behind = (~r->c->flags & CLIENT_FOCUSED) != 0;
+				behind = !client_is_focused(r->client);
 			move_notice_show(run, r, seconds, behind);
 			continue;
 		}
@@ -1978,16 +1637,16 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 		 * Moved only once its new copy is up (kb
 		 * ordos-move-moved-means-running): the move waits on it.
 		 */
-		if (move_named(args, 'm', r->role)) {
+		if (move_named(self, 'm', r->role)) {
 			/*
 			 * It moves itself at its own moment: a pane's by its
 			 * pane's next program, one outside panes by its
 			 * successor in the same instance.
 			 */
 			mp = move_pending_add(run, r, MOVE_PENDING_ITSELF,
-			    move_readiness_of(args, r));
-			if (r->wp != NULL) {
-				started_expect_pane(r->wp->id, mp->readiness,
+			    move_readiness_of(self, r));
+			if (r->pane != ORDOS_NONE) {
+				started_expect_pane(r->pane, mp->readiness,
 				    move_up, mp);
 			}
 			else if (!started_instance(r->pid, &id, &readiness)) {
@@ -2000,25 +1659,25 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 			moving.folder = (char *)folder;
 			moving.role = r->role;
 			moving.exe = run->exe;
-			if (server_tool_send_moving(r->pid, &moving) > 0) {
+			if (requests_tell_moving(r->pid, &moving) > 0) {
 				move_pending_arm(mp);
 				continue;
 			}
 			/* Not listening: a pane's is respawned, another restarted. */
 			started_unwatch(mp);
 			if (mp->pane != 0) {
-				options_set_number(r->wp->options,
+				option_pane_set_number(r->pane,
 				    "remain-on-exit", mp->remain - 1);
 			}
 			run->pending--;
 			TAILQ_REMOVE(&run->pendings, mp, entry);
-			cmd_free_argv(mp->old_argc, mp->old_argv);
+			words_free(mp->old_argc, mp->old_argv);
 			free(mp->role);
 			free(mp);
 		}
-		if (r->wp == NULL) {
+		if (r->pane == ORDOS_NONE) {
 			if (move_restart_role(run, r,
-			    move_readiness_of(args, r)) != 0) {
+			    move_readiness_of(self, r)) != 0) {
 				move_outcome(item, run->m, r,
 				    AT__MOVE_OUTCOME__MOVE_FAILED,
 				    "it runs outside a pane, is not listening for "
@@ -2027,8 +1686,8 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 			continue;
 		}
 		mp = move_pending_add(run, r, MOVE_PENDING_PANE,
-		    move_readiness_of(args, r));
-		started_expect_pane(r->wp->id, mp->readiness, move_up, mp);
+		    move_readiness_of(self, r));
+		started_expect_pane(r->pane, mp->readiness, move_up, mp);
 		cause = NULL;
 		if (move_respawn(item, r, folder, &cause) != 0) {
 			move_fail(mp, cause, 0, NULL, 0);
@@ -2045,18 +1704,18 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 		argv[0] = run->exe;
 		argv[1] = (char *)"window";
 		argv[2] = (char *)"--world";
-		argv[3] = (char *)socket_label(socket_path);
+		argv[3] = (char *)socket_label(world_socket_path());
 		words = move_window_words(4, argv,
 		    strcmp(place, "behind") == 0);
 		evbuffer_add_printf(run->start, "0\t%s\n", words);
 		free(words);
 	}
-	move_free(&mr);
+	roles_running_free(&mr);
 	run->in_exec = 0;
 	if (run->waiting != 0 || run->pending != 0)
-		return (CMD_RETURN_WAIT);
+		return (COMMAND_WAIT);
 	move_finish(run);
-	return (CMD_RETURN_NORMAL);
+	return (COMMAND_NORMAL);
 }
 
 /*
@@ -2109,11 +1768,11 @@ move_start_now(struct move_starting *ms)
 			tab = end;
 		}
 		if (argc > 0 && !move_start_window(ms->exe, argc, argv))
-			server_add_message("the move could not start the window");
+			message_add("the move could not start the window");
 		else if (argc > 0)
-			server_add_message("move: the window started from %s",
+			message_add("move: the window started from %s",
 			    ms->exe);
-		cmd_free_argv(argc, argv);
+		words_free(argc, argv);
 	}
 	free(copy);
 	free(ms->lines);
@@ -2225,7 +1884,7 @@ server_move_restored(void)
 		argv[0] = xstrdup(self);
 		move_window_pending_words(run, argc > 1 ? argv[1] : "window",
 		    pid, argc, argv, 0, NULL);
-		cmd_free_argv(argc, argv);
+		words_free(argc, argv);
 	}
 	free(copy);
 	move_uncarry(&move_carried_window);
@@ -2265,30 +1924,35 @@ server_move_upgrade_failed(const char *why)
 static void
 server_move_client_lost(struct event_facts *ef, __unused void *data)
 {
-	struct client		*c = client_by_id(ef->client);
 	struct move_waiter	*mw, *mw1;
 
-	if (c == NULL)
+	if (!client_exists(ef->client))
 		return;
 
 	TAILQ_FOREACH_SAFE(mw, &move_waiters, entry, mw1) {
-		if (mw->item == NULL || cmdq_get_client(mw->item) != c)
+		if (mw->item == NULL || command_item_client(mw->item) != ef->client)
 			continue;
 		TAILQ_REMOVE(&move_waiters, mw, entry);
-		cmdq_continue(mw->item);
+		command_continue(mw->item);
 		free(mw);
 	}
 }
 
 /* ----------------------------------------------------------- wait-move */
 
-static enum cmd_retval	cmd_wait_move_exec(struct cmd *, struct cmdq_item *);
+static enum command_result	cmd_wait_move_exec(struct command *,
+				    struct command_item *);
 
-const struct cmd_entry cmd_wait_move_entry = {
+const struct command_entry cmd_wait_move_entry = {
+	.piece = "move",
+	.noun = "ordos",
+	.verb = "wait-move",
 	.name = "wait-move",
 	.alias = NULL,
 
-	.args = { "", 1, 1, NULL },
+	.args = "",
+	.lower = 1,
+	.upper = 1,
 	.usage = "move",
 
 	.flags = 0,
@@ -2299,22 +1963,22 @@ const struct cmd_entry cmd_wait_move_entry = {
  * The whole answer of a move whose first answer had pending roles: once none
  * is (told by the move's own end, never asked again), at once if none is.
  */
-static enum cmd_retval
-cmd_wait_move_exec(struct cmd *self, struct cmdq_item *item)
+static enum command_result
+cmd_wait_move_exec(struct command *self, struct command_item *item)
 {
-	struct args		*args = cmd_get_args(self);
 	struct move_waiter	*mw;
 	uint64_t		 id;
 
-	id = strtoull(args_string(args, 0), NULL, 10);
+	id = strtoull(command_args_string(self, 0), NULL, 10);
 	if (move_last == NULL || move_last_id != id) {
-		cmdq_error(item, "no move %llu is known to this sessions role",
+		command_error(item, "no move %llu is known to this sessions role",
 		    (unsigned long long)id);
-		return (CMD_RETURN_ERROR);
+		return (COMMAND_ERROR);
 	}
 	if (move_last_done) {
-		at_glue_answer_move(item, move_copy_answer(move_last));
-		return (CMD_RETURN_NORMAL);
+		answer_message(item, AT__ANSWER__ANSWER_MOVE,
+		    move_copy_answer(move_last), move_message_free);
+		return (COMMAND_NORMAL);
 	}
 	/*
 	 * A command waiting holds its client's queue, which upgrade-server
@@ -2322,16 +1986,16 @@ cmd_wait_move_exec(struct cmd *self, struct cmdq_item *item)
 	 * on its own holds no queue and is carried (server_move_wait).
 	 */
 	if (move_handing_over) {
-		cmdq_error(item, "the sessions role is handing move %llu to its "
+		command_error(item, "the sessions role is handing move %llu to its "
 		    "new build; send WaitMove on its own, not in a Batch or as "
 		    "a command", (unsigned long long)id);
-		return (CMD_RETURN_ERROR);
+		return (COMMAND_ERROR);
 	}
 	mw = xcalloc(1, sizeof *mw);
 	mw->id = id;
 	mw->item = item;
 	TAILQ_INSERT_TAIL(&move_waiters, mw, entry);
-	return (CMD_RETURN_WAIT);
+	return (COMMAND_WAIT);
 }
 
 /* Waits on a move, as the core's registry calls them (handover.h). */
@@ -2379,12 +2043,12 @@ move_part_save(struct handover_writer *w,
 static void
 move_part_take_option(const char *name, char **what)
 {
-	struct options_entry	*o;
+	const char	*value;
 
-	if ((o = options_get_only(global_options, name)) == NULL)
+	if ((value = option_server_get(name)) == NULL)
 		return;
-	move_carry(what, "%s", options_get_string(global_options, name));
-	options_remove_or_default(o, -1, NULL);
+	move_carry(what, "%s", value);
+	option_server_remove(name);
 }
 
 static int
@@ -2428,6 +2092,9 @@ void
 move_register(void)
 {
 	conductor_register();
+	command_register(&cmd_move_world_entry);
+	command_register(&cmd_upgrade_server_entry);
+	command_register(&cmd_wait_move_entry);
 	handover_part_register(&move_part);
 	move_waits_register(&server_move_waits);
 	roles_tool_start_listen(server_move_start_asked);

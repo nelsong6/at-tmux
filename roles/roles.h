@@ -89,6 +89,7 @@ extern const struct command_entry cmd_open_outside_entry;
 extern const struct command_entry cmd_role_ready_entry;
 extern const struct command_entry cmd_wait_role_entry;
 extern const struct command_entry cmd_list_processes_entry;
+extern const struct command_entry cmd_list_roles_entry;
 extern const struct command_entry cmd_role_usage_entry;
 extern const struct command_entry cmd_make_system_session_entry;
 

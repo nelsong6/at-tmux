@@ -23,6 +23,8 @@ unsafe extern "C" {
     fn roles_register();
     fn move_register();
     fn window_register();
+    /// registry.c: let every piece add verbs under a noun (`command_noun_share`).
+    fn command_noun_share(noun: *const c_char);
     /// cmd-start-program.c: the world's file name in its folder.
     fn at_tmux_set_world_file(name: *const c_char);
     /// at-programs.c: the program table the world's build compiled in.
@@ -79,6 +81,10 @@ fn register() {
     // SAFETY: each register function only adds to the core's tables, once, before
     // any of them is read.
     ONCE.call_once(|| unsafe {
+        // The noun `ordos` is ordos/ordos's, and the pieces add their verbs under it
+        // (kb ordos-command-names: the move's move and wait-move, sessions' end and
+        // access, the entry's version).
+        command_noun_share(c"ordos".as_ptr());
         flight_register();
         requests_register();
         roles_register();

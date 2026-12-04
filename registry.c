@@ -406,6 +406,12 @@ connection_end(u_int client)
 		proc_kill_peer(c->peer);
 }
 
+unsigned int
+connection_protocol_version(void)
+{
+	return (PROTOCOL_VERSION);
+}
+
 /* Drawing (3.5): backends are set on a client; taps and dialects listed. */
 static const struct draw_tap		**registry_taps;
 static u_int				  registry_ntaps;

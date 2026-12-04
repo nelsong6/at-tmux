@@ -103,6 +103,29 @@ char		*roles_file_folder(const char *);
 char		*roles_file_stem(const char *);
 int		 roles_role_of(int, char **, char **, char **);
 void		 roles_pane_words(unsigned int, int *, char ***);
+
+/*
+ * One role the world runs now (running.c; the conductor's list, list-roles):
+ * its words, the pane it runs in (ORDOS_NONE outside panes), and for a window
+ * the connection its process holds (ORDOS_NONE for none).
+ */
+struct roles_running {
+	char		 *role;
+	long		  pid;
+	char		 *folder;
+	char		 *file;		/* the file it runs, its folder's */
+	int		  argc;
+	char		**argv;
+	unsigned int	  pane;
+	unsigned int	  client;
+	int		  resident;	/* a menu resident (resident.c) */
+};
+struct roles_running_list {
+	struct roles_running	*list;
+	unsigned int		 n;
+};
+void		 roles_running(struct roles_running_list *);
+void		 roles_running_free(struct roles_running_list *);
 char		*roles_pane_role(unsigned int);
 
 /* roles' registrations with the core, before it starts. */

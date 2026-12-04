@@ -136,6 +136,7 @@ void
 roles_register(void)
 {
 	command_register(&cmd_list_processes_entry);
+	command_register(&cmd_list_roles_entry);
 	command_register(&cmd_make_system_session_entry);
 	command_register(&cmd_open_outside_entry);
 	command_register(&cmd_role_ready_entry);

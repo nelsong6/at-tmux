@@ -56,4 +56,7 @@ void	connection_end(unsigned int client);
 /* How many messages wait to go on a client's connection. */
 int	connection_queued(unsigned int client);
 
+/* The version of the protocol clients speak (carried across a move). */
+unsigned int connection_protocol_version(void);
+
 #endif /* ORDOS_CONNECTION_H */

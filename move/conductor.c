@@ -27,7 +27,7 @@
 #include <string.h>
 #include <time.h>
 
-#include "tmux.h"
+#include "move.h"
 
 #ifdef HAVE_SERVER_UPGRADE
 
@@ -186,6 +186,17 @@ move_parts(enum move_phase phase, const struct handover_part **parts)
 static char		*move_exe;
 static char		*move_status;
 static struct event	 move_timer;
+
+/* The server is ending, handed over to the new build (flight marks it). */
+static void
+move_raise_ending(const char *handed)
+{
+	struct event_facts	ef;
+
+	event_facts_init(&ef, EVENT_SERVER_ENDING);
+	ef.text = handed;
+	event_raise(&ef);
+}
 /* Asked for, but the server was busy: tried again as its state changes. */
 static int		 move_waiting;
 
@@ -282,7 +293,7 @@ move_save(struct handover_writer *w, const struct handover_child *child,
 	}
 	handover_put_str(w, MOVE_MAGIC);
 	handover_put_u32(w, MOVE_STREAM);
-	handover_put_u32(w, PROTOCOL_VERSION);
+	handover_put_u32(w, connection_protocol_version());
 	handover_put_u32(w, count);
 	for (i = 0; i < n; i++) {
 		if (parts[i] == NULL || parts[i]->save == NULL)
@@ -320,7 +331,7 @@ move_spawn(HANDLE state, HANDLE ack, PROCESS_INFORMATION *pi, char **cause)
 	    (unsigned long long)(uintptr_t)ack);
 	xasprintf(&cmdline, "\"%s\" %s%s-D -S \"%s\"", move_exe,
 	    log_get_level() > 0 ? "-v " : "", log_get_level() > 1 ? "-v " : "",
-	    socket_path);
+	    world_socket_path());
 
 	memset(&si, 0, sizeof si);
 	si.StartupInfo.cb = sizeof si;
@@ -491,7 +502,7 @@ move_run(char **cause)
 		    pi.dwProcessId);
 		xsnprintf(handed, sizeof handed, "handed over to %lu",
 		    pi.dwProcessId);
-		event_raise_text(EVENT_SERVER_ENDING, handed);
+		move_raise_ending(handed);
 		TerminateProcess(GetCurrentProcess(), 0);
 	}
 
@@ -531,7 +542,7 @@ move_spawn(int state, int ack, char **cause)
 		argv[argc++] = (char *)"-v";
 	argv[argc++] = (char *)"-D";
 	argv[argc++] = (char *)"-S";
-	argv[argc++] = (char *)socket_path;
+	argv[argc++] = (char *)world_socket_path();
 	argv[argc] = NULL;
 
 	fds = handover_kept_fds(&nfds);
@@ -670,7 +681,7 @@ move_run(char **cause)
 		    (long)pid);
 		xsnprintf(handed, sizeof handed, "handed over to %ld",
 		    (long)pid);
-		event_raise_text(EVENT_SERVER_ENDING, handed);
+		move_raise_ending(handed);
 		_exit(0);
 	}
 	kill(pid, SIGKILL);
@@ -762,7 +773,7 @@ move_timer_callback(__unused int fd, __unused short events,
 	move_waiting = 0;
 	if (move_run(&cause) != 0) {
 		move_set_status("failed: %s", cause);
-		server_add_message("upgrade to %s failed: %s", move_exe,
+		message_add("upgrade to %s failed: %s", move_exe,
 		    cause);
 		move_failed(cause);
 		free(cause);
@@ -1110,9 +1121,9 @@ move_restore(void)
 
 	/* Clients keep talking as they did, so they must be understood. */
 	n = handover_get_u32(r);
-	if (n != PROTOCOL_VERSION) {
+	if (n != connection_protocol_version()) {
 		xasprintf(&cause, "clients use protocol %u, not %u", n,
-		    PROTOCOL_VERSION);
+		    connection_protocol_version());
 		goto fail;
 	}
 

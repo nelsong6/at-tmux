@@ -2158,19 +2158,6 @@ pid_t		 job_get_pid(struct job *);
 void		 job_set_pane(struct job *, u_int);
 int		 job_has_pid(const u_int *, size_t, u_int *);
 
-/* server-move.c */
-void		 server_move_start_asked(pid_t, uint64_t, const char *);
-
-void		 server_move_start_windows(const char *, size_t, const char *);
-void		 server_move_restored(void);
-void		 server_move_upgrade_failed(const char *);
-struct At__MoveAnswer;
-typedef void	(*server_move_wait_cb)(void *, struct At__MoveAnswer *,
-		     const char *);
-int		 server_move_wait(uint64_t, server_move_wait_cb, void *,
-		     struct At__MoveAnswer **, char **);
-void		 server_move_wait_carried(uint64_t, server_move_wait_cb, void *);
-void		 server_move_wait_cancel(void *);
 void		*job_get_data(struct job *);
 struct bufferevent *job_get_event(struct job *);
 void		 job_kill_all(void);
@@ -3543,7 +3530,6 @@ void	server_tool_upgrade_save(struct handover_writer *, u_int);
 int	server_tool_upgrade_restore(struct handover_reader *, u_int);
 void	server_tool_moved(void);
 void	server_tool_move_failed(const char *);
-u_int	server_tool_send_moving(pid_t, void *);
 void	server_tool_errors_export(void);
 void	server_tool_errors_exported(void);
 void	server_tool_errors_import(void);
@@ -3607,8 +3593,6 @@ void		 draw_dialect_place(u_int, struct image *, u_int, u_int, u_int,
 struct draw_terminal *tty_draw_terminal(struct tty *);
 void		 tty_draw_terminal_fill(struct tty *, struct draw_terminal *);
 
-/* server-move.c: its registrations until the move's piece moves. */
-void			 move_register(void);
 
 /* server-low.c */
 void			 server_low_register(void);
@@ -3675,10 +3659,7 @@ void		 handover_old_clear(void);
 const char	*handover_platform_state_get(const char *);
 void		 handover_platform_state_set(const char *, const char *);
 void		 handover_platform_state_remove(const char *);
-/* move/conductor.c */
-int		 server_upgrade_request(const char *, char **);
-const char	*server_upgrade_status(void);
-void		 conductor_register(void);
+/* server-upgrade.c: a pane carried by itself (export-pane, split-window -M). */
 int		 server_upgrade_export_pane(struct window_pane *, pid_t,
 		     const char *, char **);
 int		 server_upgrade_import_pane(struct window_pane *, const char *,

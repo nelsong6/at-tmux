@@ -32,7 +32,7 @@ const LANGUAGE_SOURCES: &[&str] = &[
     "window/server-window.c",
     "requests/server-tool.c",
     "requests/glue.c",
-    "server-move.c",
+    "move/server-move.c",
 ];
 
 /// libevent's core (its CMakeLists.txt's SRC_CORE) on every OS.
@@ -159,6 +159,7 @@ fn windows(root: &Path, out: &Path) {
         .include(root.join("platform").join("include"))
         .include(root.join("roles").join("include"))
         .include(root.join("window").join("include"))
+        .include(root.join("requests").join("include"))
         .include(root.join("platform"))
         .include(root.join("platform").join("compat"))
         .include(root.join("platform").join("win32"))
@@ -237,6 +238,7 @@ fn linux(root: &Path, out: &Path) {
         .include(root.join("platform").join("include"))
         .include(root.join("roles").join("include"))
         .include(root.join("window").join("include"))
+        .include(root.join("requests").join("include"))
         .include(root.join("platform"))
         .include(root.join("platform").join("compat"))
         .include(out)
