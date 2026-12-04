@@ -1,7 +1,7 @@
 [workspace]
 # ordos-wer.dll, a file Windows loads beside the exe (wer/); each piece that is a crate
 # of its own (ORD-23 step 5) and the helper every piece builds its C with.
-members = [".", "wer", "platform", "platform/ordos-build"]
+members = [".", "wer", "platform", "platform/ordos-build", "sessions"]
 
 # at-tmux as a Rust crate: tmux's C compiled into at-terminal's build (ATT-49, ATT-54).
 # at-terminal and at-tmux are one program; this is how its build takes tmux, at the
@@ -37,9 +37,9 @@ path = "src/main.rs"
 at-language = { path = "../../../../at-protocol/.claude/worktrees/att-55-ordos-names/gen/rust" }
 # The pieces that are crates of their own (ORD-23 step 5).
 ordos-platform = { path = "platform" }
+ordos-sessions = { path = "sessions" }
 
 [build-dependencies]
-cc = { version = "1.2", features = ["parallel"] }
 ordos-build = { path = "platform/ordos-build" }
 
 [dev-dependencies]

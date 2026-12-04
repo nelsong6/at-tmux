@@ -13,6 +13,7 @@ use at_language as _;
 // Each piece that is a crate of its own: named so its C is linked (a crate nothing names
 // isn't, and its build script's libraries with it).
 use ordos_platform as _;
+use ordos_sessions as _;
 
 use std::ffi::{c_char, c_int, CString, OsString};
 
