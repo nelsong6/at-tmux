@@ -2718,6 +2718,7 @@ fn world_in_role(a: &World, tool: &Tool, test: &str) -> World {
     std::fs::create_dir_all(&world.dir).unwrap();
     std::fs::write(world.dir.join("tmux.conf"), "").unwrap();
     let script = world.dir.join("start.cmd");
+    let held = format!("att55{}{}", test.replace('-', ""), std::process::id());
     std::fs::write(
         &script,
         format!(
@@ -2737,7 +2738,6 @@ fn world_in_role(a: &World, tool: &Tool, test: &str) -> World {
             conf = world.path("tmux.conf"),
             an = a.name,
             bn = world.name,
-            held = format!("att55{}{}", test.replace('-', ""), std::process::id()),
         ),
     )
     .unwrap();
