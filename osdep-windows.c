@@ -18,9 +18,6 @@
 #include "win32/alt-tab.h"
 #include "win32/win-tap.h"
 
-static char	*win32_pane_command_scan(pid_t);
-static void	 win32_pane_commands_scan(pid_t *, u_int, char **);
-
 /*
  * A pane's fd is a socket bridged from ConPTY and names no process; format.c
  * calls win32_pane_command() with the pane's pid instead.
@@ -66,7 +63,7 @@ win32_process_start(DWORD pid)
  * role's, so a world that ends leaves nothing running. upgrade-server's new
  * build opens every job by its name before the old build exits
  * (win32_pane_job_keep). The one way out is a program handed to Windows
- * (open-outside), which never enters a job of the world's.
+ * (hand-outside), which never enters a job of the world's.
  */
 struct pane_job {
 	DWORD		 pid;
@@ -74,6 +71,7 @@ struct pane_job {
 	HANDLE		 process;
 	HANDLE		 job;
 	WCHAR		 name[96];	/* its first program's; a successor keeps it */
+	ULONG_PTR	 key;		/* its notifications' key, from its name */
 };
 static struct pane_job	*pane_jobs;
 static u_int		 pane_njobs;
@@ -85,21 +83,108 @@ static SRWLOCK		 pane_jobs_lock = SRWLOCK_INIT;
  * pane walks the processes in its job, about 3 ms each, and #{pane_current_command}
  * across 48 panes held the server's one thread, which reads every key, for 135 ms.
  * A pane is named on the server's thread only the first time it is asked about;
- * after that it is answered from here, at most PANE_NAMES_EVERY old, and named
- * again by the thread while something keeps asking.
+ * after that it is answered from here. Its job tells the thread when a process
+ * joins or leaves it (a completion port each job of the world's is associated
+ * with), and only then is the pane named again; a name that changed wakes the
+ * server (SIGUSR1) to redraw what shows it. Nothing re-reads on a timer (kb
+ * ordos-no-polling-between-our-pieces).
+ *
+ * A job takes a completion port once and never another, so upgrade-server's
+ * new build is handed this one (win32_pane_names_export) and keeps hearing the
+ * jobs it adopts; each job's key comes from its name, which both builds know.
  */
-#define PANE_NAMES_EVERY 500
-#define PANE_NAMES_KEEP 30000
 struct pane_name {
 	DWORD		 pid;
 	char		*name;
-	ULONGLONG	 asked;
-	ULONGLONG	 named;
 };
 static struct pane_name	*pane_names;
 static u_int		 pane_nnames;
 static SRWLOCK		 pane_names_lock = SRWLOCK_INIT;
 static HANDLE		 pane_names_thread;
+static HANDLE		 pane_names_port;
+
+static DWORD WINAPI	 win32_pane_names_thread(LPVOID);
+static char		*win32_pane_command_job(pid_t);
+
+/* A job's notifications' key: FNV-1a of its name. */
+static ULONG_PTR
+win32_job_key(const WCHAR *name)
+{
+	ULONGLONG	h = 14695981039346656037ULL;
+
+	for (; *name != L'\0'; name++) {
+		h ^= (ULONGLONG)*name;
+		h *= 1099511628211ULL;
+	}
+	return ((ULONG_PTR)(h == 0 ? 1 : h));
+}
+
+/* The completion port every job of the world's tells, and its thread. */
+static void
+win32_pane_names_start(void)
+{
+	if (pane_names_port == NULL) {
+		pane_names_port = CreateIoCompletionPort(INVALID_HANDLE_VALUE,
+		    NULL, 0, 1);
+	}
+	if (pane_names_port != NULL && pane_names_thread == NULL) {
+		pane_names_thread = CreateThread(NULL, 0,
+		    win32_pane_names_thread, NULL, 0, NULL);
+	}
+}
+
+/*
+ * Have job tell the port when a process joins or leaves it. A job an older
+ * build made already tells the port that build handed over (and refuses
+ * another), which is this one.
+ */
+static void
+win32_job_tell(HANDLE job, ULONG_PTR key)
+{
+	JOBOBJECT_ASSOCIATE_COMPLETION_PORT	acp;
+
+	win32_pane_names_start();
+	if (pane_names_port == NULL)
+		return;
+	acp.CompletionKey = (PVOID)key;
+	acp.CompletionPort = pane_names_port;
+	SetInformationJobObject(job, JobObjectAssociateCompletionPortInformation,
+	    &acp, sizeof acp);
+}
+
+/*
+ * upgrade-server: the port, duplicated into child, as a server option the new
+ * build reads (win32_pane_names_import). The format of the state is unchanged.
+ */
+void
+win32_pane_names_export(HANDLE child)
+{
+	HANDLE	dst;
+
+	if (pane_names_port == NULL)
+		return;
+	if (!DuplicateHandle(GetCurrentProcess(), pane_names_port, child, &dst,
+	    0, FALSE, DUPLICATE_SAME_ACCESS))
+		return;
+	options_set_string(global_options, "@ordos-names-port", 0, "%llu",
+	    (unsigned long long)(uintptr_t)dst);
+}
+
+/* The port the older build handed over, if it did, before any job is held. */
+void
+win32_pane_names_import(void)
+{
+	struct options_entry	*o;
+	const char		*text;
+
+	o = options_get_only(global_options, "@ordos-names-port");
+	if (o == NULL)
+		return;
+	text = options_get_string(global_options, "@ordos-names-port");
+	if (pane_names_port == NULL && text != NULL && *text != '\0')
+		pane_names_port = (HANDLE)(uintptr_t)strtoull(text, NULL, 10);
+	options_remove_or_default(o, -1, NULL);
+}
 
 typedef LONG (NTAPI *nt_query_process_fn)(HANDLE, ULONG, PVOID, ULONG,
     PULONG);
@@ -295,6 +380,7 @@ win32_pane_job_named(DWORD pid, int suspended, const WCHAR *given)
 	    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
 	SetInformationJobObject(job, JobObjectExtendedLimitInformation,
 	    &limits, sizeof limits);
+	win32_job_tell(job, win32_job_key(name));
 	if (!existed) {
 		if (suspended)
 			win32_job_assign(job, pid, start);
@@ -310,6 +396,7 @@ win32_pane_job_named(DWORD pid, int suspended, const WCHAR *given)
 	pj->job = job;
 	wcsncpy_s(pj->name, sizeof pj->name / sizeof pj->name[0], name,
 	    _TRUNCATE);
+	pj->key = win32_job_key(pj->name);
 	return (pj);
 }
 
@@ -436,6 +523,55 @@ win32_pane_job_end(pid_t pid)
 	ReleaseSRWLockExclusive(&pane_jobs_lock);
 }
 
+/*
+ * The program whose job of the world's holds pid (a pane's program, a role's,
+ * a run-shell's or a popup's), or 0: the world's own record of what it runs,
+ * read from its jobs, never from the process table (kb
+ * ordos-container-is-lifetime). Every process a job's program starts, on any
+ * console, is in that job: nothing may break away.
+ */
+pid_t
+win32_job_holder(pid_t pid)
+{
+	HANDLE	h;
+	BOOL	in;
+	u_int	i;
+	pid_t	holder = 0;
+
+	if (pid <= 0)
+		return (0);
+	h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+	if (h == NULL)
+		return (0);
+	AcquireSRWLockExclusive(&pane_jobs_lock);
+	for (i = 0; i < pane_njobs; i++) {
+		if (pane_jobs[i].pid == (DWORD)pid) {
+			holder = pid;
+			break;
+		}
+	}
+	for (i = 0; holder == 0 && i < pane_njobs; i++) {
+		if (IsProcessInJob(h, pane_jobs[i].job, &in) && in)
+			holder = (pid_t)pane_jobs[i].pid;
+	}
+	ReleaseSRWLockExclusive(&pane_jobs_lock);
+	CloseHandle(h);
+	return (holder);
+}
+
+/* Whether a and b are one process or in one job of the world's. */
+int
+win32_pid_same_job(pid_t a, pid_t b)
+{
+	pid_t	ha;
+
+	if (a <= 0 || b <= 0)
+		return (0);
+	if (a == b)
+		return (1);
+	return ((ha = win32_job_holder(a)) != 0 && ha == win32_job_holder(b));
+}
+
 /* The base name of h's program without .exe, or NULL. */
 static char *
 win32_process_name(HANDLE h)
@@ -502,10 +638,15 @@ win32_pane_command_job(pid_t pid)
 	for (i = 0; i < list->NumberOfProcessIdsInList; i++) {
 		if ((DWORD)list->ProcessIdList[i] == pj->pid)
 			continue;
-		h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
-		    (DWORD)list->ProcessIdList[i]);
+		h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE,
+		    FALSE, (DWORD)list->ProcessIdList[i]);
 		if (h == NULL)
 			continue;
+		/* The job tells of an exit while the process is still listed. */
+		if (WaitForSingleObject(h, 0) == WAIT_OBJECT_0) {
+			CloseHandle(h);
+			continue;
+		}
 		start = win32_handle_start(h);
 		if (win32_process_parent(h) != pj->pid || start < pj->start ||
 		    start <= best_start) {
@@ -541,18 +682,15 @@ win32_pane_command_job(pid_t pid)
  * The name of what a pane is running. On Unix tmux names the terminal's
  * foreground process group; a job the shell starts leads its own group, and
  * that job's children stay in it. The equivalent here is the shell's newest
- * child, else the shell itself: Claude Code stays "claude" while it runs
- * commands of its own. conhost.exe, ConPTY's host, is not a job. A child must
- * have started after the shell, or its parent pid was reused.
+ * child in the pane's job, else the shell itself: Claude Code stays "claude"
+ * while it runs commands of its own. conhost.exe, ConPTY's host, is not a job.
+ * A child must have started after the shell, or its parent pid was reused.
+ * Every pane has a job, so nothing else is looked at.
  */
 char *
 win32_pane_command(pid_t pid)
 {
-	char	*name;
-
-	if ((name = win32_pane_command_job(pid)) != NULL)
-		return (name);
-	return (win32_pane_command_scan(pid));
+	return (win32_pane_command_job(pid));
 }
 
 /* The kept entry for pid, or NULL. Called with pane_names_lock held. */
@@ -568,83 +706,129 @@ win32_pane_name_find(DWORD pid)
 	return (NULL);
 }
 
-/* Keeps name as what pid runs, named at now. */
-static void
-win32_pane_name_keep(DWORD pid, const char *name, ULONGLONG now)
+/*
+ * Keeps name as what pid runs: 1 if that changed what was kept. With add 0 a
+ * pid nobody has asked about is not kept.
+ */
+static int
+win32_pane_name_keep(DWORD pid, const char *name, int add)
 {
 	struct pane_name	*pn;
+	int			 changed;
 
 	AcquireSRWLockExclusive(&pane_names_lock);
 	if ((pn = win32_pane_name_find(pid)) == NULL) {
+		if (!add) {
+			ReleaseSRWLockExclusive(&pane_names_lock);
+			return (0);
+		}
 		pane_names = xreallocarray(pane_names, pane_nnames + 1,
 		    sizeof *pane_names);
 		pn = &pane_names[pane_nnames++];
 		pn->pid = pid;
 		pn->name = NULL;
-		pn->asked = now;
 	}
+	changed = (pn->name == NULL) != (name == NULL) ||
+	    (name != NULL && strcmp(pn->name, name) != 0);
 	free(pn->name);
 	pn->name = (name == NULL) ? NULL : xstrdup(name);
-	pn->named = now;
+	ReleaseSRWLockExclusive(&pane_names_lock);
+	return (changed);
+}
+
+/* Forget what pid ran: its job's program has ended. */
+static void
+win32_pane_name_forget(DWORD pid)
+{
+	struct pane_name	*pn;
+
+	AcquireSRWLockExclusive(&pane_names_lock);
+	if ((pn = win32_pane_name_find(pid)) != NULL) {
+		free(pn->name);
+		*pn = pane_names[--pane_nnames];
+	}
 	ReleaseSRWLockExclusive(&pane_names_lock);
 }
 
+/* The program whose job's notifications come with key, or 0. */
+static DWORD
+win32_job_of_key(ULONG_PTR key)
+{
+	DWORD	pid = 0;
+	u_int	i;
+
+	AcquireSRWLockExclusive(&pane_jobs_lock);
+	for (i = 0; i < pane_njobs; i++) {
+		if (pane_jobs[i].key == key) {
+			pid = pane_jobs[i].pid;
+			break;
+		}
+	}
+	ReleaseSRWLockExclusive(&pane_jobs_lock);
+	return (pid);
+}
+
 /*
- * The naming thread: every PANE_NAMES_EVERY, names again each pane asked about
- * in the last PANE_NAMES_KEEP and forgets the rest.
+ * The naming thread: told by a job when a process joins or leaves it, names
+ * that job's pane again if anything has asked about it, and wakes the server
+ * when the name changed.
  */
 static DWORD WINAPI
 win32_pane_names_thread(__unused LPVOID arg)
 {
-	DWORD		*pids;
-	ULONGLONG	 now;
-	u_int		 i, n;
+	DWORD		 message, pid;
+	ULONG_PTR	 key;
+	LPOVERLAPPED	 data;
 	char		*name;
 
 	for (;;) {
-		Sleep(PANE_NAMES_EVERY);
-		now = GetTickCount64();
+		if (!GetQueuedCompletionStatus(pane_names_port, &message, &key,
+		    &data, INFINITE)) {
+			if (data == NULL)
+				break;	/* The port is gone. */
+			continue;
+		}
+		if ((pid = win32_job_of_key(key)) == 0)
+			continue;
+		switch (message) {
+		case JOB_OBJECT_MSG_ACTIVE_PROCESS_ZERO:
+			win32_pane_name_forget(pid);
+			continue;
+		case JOB_OBJECT_MSG_NEW_PROCESS:
+		case JOB_OBJECT_MSG_EXIT_PROCESS:
+		case JOB_OBJECT_MSG_ABNORMAL_EXIT_PROCESS:
+			break;
+		default:
+			continue;
+		}
 		AcquireSRWLockExclusive(&pane_names_lock);
-		pids = xcalloc(pane_nnames + 1, sizeof *pids);
-		n = 0;
-		i = 0;
-		while (i < pane_nnames) {
-			if (now - pane_names[i].asked > PANE_NAMES_KEEP) {
-				free(pane_names[i].name);
-				pane_names[i] = pane_names[--pane_nnames];
-				continue;
-			}
-			if (now - pane_names[i].named >= PANE_NAMES_EVERY)
-				pids[n++] = pane_names[i].pid;
-			i++;
+		if (win32_pane_name_find(pid) == NULL) {
+			ReleaseSRWLockExclusive(&pane_names_lock);
+			continue;
 		}
 		ReleaseSRWLockExclusive(&pane_names_lock);
-		for (i = 0; i < n; i++) {
-			name = win32_pane_command((pid_t)pids[i]);
-			win32_pane_name_keep(pids[i], name, GetTickCount64());
-			free(name);
-		}
-		free(pids);
+		name = win32_pane_command((pid_t)pid);
+		if (win32_pane_name_keep(pid, name, 0))
+			win32_signal_notify(SIGUSR1);
+		free(name);
 	}
 	return (0);
 }
 
 /*
- * win32_pane_command for #{pane_current_command}: from the naming thread's
- * last look, and on the server's thread only for a pane never asked about.
+ * win32_pane_command for #{pane_current_command}: kept by the naming thread,
+ * and named on the server's thread only for a pane never asked about.
  */
 char *
 win32_pane_command_kept(pid_t pid)
 {
 	struct pane_name	*pn;
-	ULONGLONG		 now = GetTickCount64();
 	char			*name;
 
 	if (pid <= 0)
 		return (NULL);
 	AcquireSRWLockExclusive(&pane_names_lock);
 	if ((pn = win32_pane_name_find((DWORD)pid)) != NULL) {
-		pn->asked = now;
 		name = (pn->name == NULL) ? NULL : xstrdup(pn->name);
 		ReleaseSRWLockExclusive(&pane_names_lock);
 		return (name);
@@ -652,206 +836,19 @@ win32_pane_command_kept(pid_t pid)
 	ReleaseSRWLockExclusive(&pane_names_lock);
 
 	name = win32_pane_command(pid);
-	win32_pane_name_keep((DWORD)pid, name, now);
-	if (pane_names_thread == NULL) {
-		pane_names_thread = CreateThread(NULL, 0,
-		    win32_pane_names_thread, NULL, 0, NULL);
-	}
+	win32_pane_name_keep((DWORD)pid, name, 1);
+	win32_pane_names_start();
 	return (name);
 }
 
-/* win32_pane_command from the whole process table, for a pane with no job. */
-static char *
-win32_pane_command_scan(pid_t pid)
-{
-	HANDLE		 snap;
-	PROCESSENTRY32W	 pe;
-	ULONGLONG	 shell_start, start, best_start = 0;
-	WCHAR		 shell_name[MAX_PATH] = L"", best[MAX_PATH] = L"";
-	char		 name[MAX_PATH * 3], *dot;
-
-	if (pid <= 0)
-		return (NULL);
-	shell_start = win32_process_start((DWORD)pid);
-
-	snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-	if (snap == INVALID_HANDLE_VALUE)
-		return (NULL);
-	pe.dwSize = sizeof pe;
-	for (BOOL ok = Process32FirstW(snap, &pe); ok;
-	    ok = Process32NextW(snap, &pe)) {
-		if (pe.th32ProcessID == (DWORD)pid) {
-			wcscpy_s(shell_name, MAX_PATH, pe.szExeFile);
-			continue;
-		}
-		if (pe.th32ParentProcessID != (DWORD)pid ||
-		    _wcsicmp(pe.szExeFile, L"conhost.exe") == 0)
-			continue;
-		start = win32_process_start(pe.th32ProcessID);
-		if (start < shell_start || start <= best_start)
-			continue;
-		best_start = start;
-		wcscpy_s(best, MAX_PATH, pe.szExeFile);
-	}
-	CloseHandle(snap);
-
-	if (*best == L'\0')
-		wcscpy_s(best, MAX_PATH, shell_name);
-	if (*best == L'\0')
-		return (NULL);
-	WideCharToMultiByte(CP_UTF8, 0, best, -1, name, sizeof name, NULL, NULL);
-	if ((dot = strrchr(name, '.')) != NULL && _stricmp(dot, ".exe") == 0)
-		*dot = '\0';
-	return (xstrdup(name));
-}
-
-/*
- * win32_pane_command for many panes, each from its job; those with none share
- * one look at the process table. names[i] is NULL where pids[i] has no name.
- */
+/* win32_pane_command for many panes, each from its job; NULL where none. */
 void
 win32_pane_commands(pid_t *pids, u_int n, char **names)
 {
-	pid_t	*rest;
-	char	**found;
-	u_int	*at, nrest = 0, i;
-
-	if (n == 0)
-		return;
-	rest = xcalloc(n, sizeof *rest);
-	at = xcalloc(n, sizeof *at);
-	for (i = 0; i < n; i++) {
-		if ((names[i] = win32_pane_command_job(pids[i])) != NULL)
-			continue;
-		rest[nrest] = pids[i];
-		at[nrest++] = i;
-	}
-	if (nrest != 0) {
-		found = xcalloc(nrest, sizeof *found);
-		win32_pane_commands_scan(rest, nrest, found);
-		for (i = 0; i < nrest; i++)
-			names[at[i]] = found[i];
-		free(found);
-	}
-	free(at);
-	free(rest);
-}
-
-/* win32_pane_commands from one look at the whole process table. */
-static void
-win32_pane_commands_scan(pid_t *pids, u_int n, char **names)
-{
-	HANDLE		 snap;
-	PROCESSENTRY32W	 pe;
-	ULONGLONG	*shell_start, *best_start, start;
-	WCHAR		(*shell_name)[MAX_PATH], (*best)[MAX_PATH];
-	char		 name[MAX_PATH * 3], *dot;
-	u_int		 i;
+	u_int	i;
 
 	for (i = 0; i < n; i++)
-		names[i] = NULL;
-	if (n == 0)
-		return;
-	snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-	if (snap == INVALID_HANDLE_VALUE)
-		return;
-
-	shell_start = xcalloc(n, sizeof *shell_start);
-	best_start = xcalloc(n, sizeof *best_start);
-	shell_name = xcalloc(n, sizeof *shell_name);
-	best = xcalloc(n, sizeof *best);
-	for (i = 0; i < n; i++)
-		shell_start[i] = win32_process_start((DWORD)pids[i]);
-
-	pe.dwSize = sizeof pe;
-	for (BOOL ok = Process32FirstW(snap, &pe); ok;
-	    ok = Process32NextW(snap, &pe)) {
-		for (i = 0; i < n; i++) {
-			if (pids[i] <= 0)
-				continue;
-			if (pe.th32ProcessID == (DWORD)pids[i]) {
-				wcscpy_s(shell_name[i], MAX_PATH, pe.szExeFile);
-				continue;
-			}
-			if (pe.th32ParentProcessID != (DWORD)pids[i] ||
-			    _wcsicmp(pe.szExeFile, L"conhost.exe") == 0)
-				continue;
-			start = win32_process_start(pe.th32ProcessID);
-			if (start < shell_start[i] || start <= best_start[i])
-				continue;
-			best_start[i] = start;
-			wcscpy_s(best[i], MAX_PATH, pe.szExeFile);
-		}
-	}
-	CloseHandle(snap);
-
-	for (i = 0; i < n; i++) {
-		if (*best[i] == L'\0')
-			wcscpy_s(best[i], MAX_PATH, shell_name[i]);
-		if (*best[i] == L'\0')
-			continue;
-		WideCharToMultiByte(CP_UTF8, 0, best[i], -1, name, sizeof name,
-		    NULL, NULL);
-		if ((dot = strrchr(name, '.')) != NULL &&
-		    _stricmp(dot, ".exe") == 0)
-			*dot = '\0';
-		names[i] = xstrdup(name);
-	}
-	free(best);
-	free(shell_name);
-	free(best_start);
-	free(shell_start);
-}
-
-/*
- * Does pid descend from ancestor, or is it ancestor? Each parent must have
- * started before its child, or the child's parent pid was reused by a later
- * process and the chain ends there.
- */
-int
-win32_pid_descends(pid_t pid, pid_t ancestor)
-{
-	HANDLE		 snap;
-	PROCESSENTRY32W	 pe;
-	DWORD		 cur, parent;
-	ULONGLONG	 cur_start, parent_start;
-	int		 found, depth;
-
-	if (pid <= 0 || ancestor <= 0)
-		return (0);
-	if (pid == ancestor)
-		return (1);
-	snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-	if (snap == INVALID_HANDLE_VALUE)
-		return (0);
-	cur = (DWORD)pid;
-	cur_start = win32_process_start(cur);
-	for (depth = 0; depth < 64; depth++) {
-		found = 0;
-		pe.dwSize = sizeof pe;
-		for (BOOL ok = Process32FirstW(snap, &pe); ok;
-		    ok = Process32NextW(snap, &pe)) {
-			if (pe.th32ProcessID == cur) {
-				found = 1;
-				break;
-			}
-		}
-		if (!found || (parent = pe.th32ParentProcessID) == 0 ||
-		    parent == cur)
-			break;
-		parent_start = win32_process_start(parent);
-		if (parent_start == 0 ||
-		    (cur_start != 0 && parent_start > cur_start))
-			break;
-		if (parent == (DWORD)ancestor) {
-			CloseHandle(snap);
-			return (1);
-		}
-		cur = parent;
-		cur_start = parent_start;
-	}
-	CloseHandle(snap);
-	return (0);
+		names[i] = win32_pane_command_job(pids[i]);
 }
 
 /*

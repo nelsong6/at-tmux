@@ -752,6 +752,22 @@ server_add_accept(int timeout)
 	}
 }
 
+#ifdef _WIN32
+/*
+ * What a pane runs has changed (osdep-windows.c's naming thread, told by the
+ * pane's job): redraw the status lines that may show it; window names are
+ * checked again on the way out of this loop.
+ */
+static void
+server_pane_names_changed(void)
+{
+	struct session	*s;
+
+	RB_FOREACH(s, sessions, &sessions)
+		server_status_session(s);
+}
+#endif
+
 /* Signal handler. */
 static void
 server_signal(int sig)
@@ -781,6 +797,11 @@ server_signal(int sig)
 		break;
 	case SIGUSR2:
 		proc_toggle_log(server_proc);
+		break;
+#else
+	case SIGUSR1:
+		/* What a pane runs changed (its job told the naming thread). */
+		server_pane_names_changed();
 		break;
 #endif
 	case SIGWINCH:

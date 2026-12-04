@@ -48,7 +48,7 @@
 static enum cmd_retval	cmd_open_outside_exec(struct cmd *, struct cmdq_item *);
 
 const struct cmd_entry cmd_open_outside_entry = {
-	.name = "open-outside",
+	.name = "hand-outside",
 	.alias = NULL,
 
 	.args = { "c:", 1, -1, NULL },
@@ -185,7 +185,7 @@ cmd_open_outside_thread(LPVOID arg)
 	sei.lpDirectory = oo->dir;
 	sei.nShow = SW_SHOWNORMAL;
 	if (!ShellExecuteExW(&sei))
-		log_debug("open-outside: error %lu", GetLastError());
+		log_debug("hand-outside: error %lu", GetLastError());
 	CoUninitialize();
 	free(oo->file);
 	free(oo->parameters);

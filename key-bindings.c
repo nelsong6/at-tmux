@@ -885,7 +885,7 @@ key_bindings_global(key_code key, pid_t foreground)
 	if (foreground != -1) {
 		ft = format_create(NULL, NULL, FORMAT_NONE, 0);
 		format_add(ft, "global_key_terminal_foreground", "%d",
-		    win32_pid_descends(c->pid, foreground));
+		    win32_pid_same_job(c->pid, foreground));
 	}
 #elif defined(__linux__)
 	(void)foreground;

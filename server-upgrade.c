@@ -1960,6 +1960,10 @@ upgrade_save(struct evbuffer *evb, int child, int child_pid, char **cause)
 	upw_obj(evb, o);
 	evbuffer_free(o);
 
+#ifdef _WIN32
+	/* The jobs' completion port, which they tell and no other (osdep-windows.c). */
+	win32_pane_names_export(child);
+#endif
 	options_upgrade_save(evb, global_options);
 	options_upgrade_save(evb, global_s_options);
 	options_upgrade_save(evb, global_w_options);
@@ -2621,6 +2625,9 @@ server_upgrade_restore(void)
 	next_pane = upr_u32(&o);
 
 	options_upgrade_restore(&r, global_options);
+#ifdef _WIN32
+	win32_pane_names_import();
+#endif
 	upgrade_old_keys = upgrade_version == 1 &&
 	    !upgrade_legacy_has_footer(&r);
 	options_upgrade_restore(&r, global_s_options);

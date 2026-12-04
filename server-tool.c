@@ -1364,9 +1364,9 @@ server_tool_event_value(struct format_tree *ft, const char *field)
 
 /*
  * The pane the caller is in: the panes are the sessions role's own (it made
- * every ConPTY and pty), so the caller's process, the processes on its
- * console (Windows) or its terminal (Unix) name one. No environment variable
- * is read.
+ * every ConPTY and pty, and on Windows holds a job for each), so the job the
+ * caller's process is in (Windows), or its terminal and ancestors (Unix), name
+ * one. No environment variable is read, and no process table.
  */
 int
 at_glue_caller_pane(const At__CallerFacts *caller, u_int *pane)
@@ -1376,6 +1376,41 @@ at_glue_caller_pane(const At__CallerFacts *caller, u_int *pane)
 	size_t			 i;
 	u_int			*pids, over;
 	size_t			 n;
+#ifdef _WIN32
+	pid_t			 holder;
+	u_int			 held;
+
+	/*
+	 * Every process the world starts runs in a job the sessions role holds,
+	 * and what it starts joins it: the job holding the caller names its pane,
+	 * or the job or role it belongs to (kb ordos-container-is-lifetime).
+	 */
+	(void)i;
+	(void)pids;
+	(void)n;
+	if ((holder = win32_job_holder((pid_t)caller->pid)) != 0) {
+		RB_FOREACH(w, windows, &windows) {
+			TAILQ_FOREACH(wp, &w->panes, entry) {
+				if (wp->fd != -1 && (~wp->flags & PANE_EXITED) &&
+				    wp->pid == holder)
+					goto found;
+			}
+		}
+		held = (u_int)holder;
+		if (job_has_pid(&held, 1, &over) ||
+		    started_has_pid(&held, 1, &over)) {
+			if (over != 0 &&
+			    window_pane_find_by_id(over - 1) != NULL) {
+				*pane = over - 1;
+				return (0);
+			}
+			server_tool_caller_nopane = 1;
+			return (1);
+		}
+	}
+	server_tool_caller_missed = 1;
+	return (-1);
+#else
 
 	RB_FOREACH(w, windows, &windows) {
 		TAILQ_FOREACH(wp, &w->panes, entry) {
@@ -1383,22 +1418,15 @@ at_glue_caller_pane(const At__CallerFacts *caller, u_int *pane)
 				continue;
 			if (wp->pid > 0 && (pid_t)caller->pid == wp->pid)
 				goto found;
-			for (i = 0; i < caller->n_console_pids; i++) {
-				if (wp->pid > 0 &&
-				    (pid_t)caller->console_pids[i] == wp->pid)
-					goto found;
-			}
-			/* A program a pane's program started, on any console. */
+			/* A program a pane's program started, on any terminal. */
 			for (i = 0; i < caller->n_parent_pids; i++) {
 				if (wp->pid > 0 &&
 				    (pid_t)caller->parent_pids[i] == wp->pid)
 					goto found;
 			}
-#ifndef _WIN32
 			if (*caller->tty != '\0' && *wp->tty != '\0' &&
 			    strcmp(caller->tty, wp->tty) == 0)
 				goto found;
-#endif
 		}
 	}
 
@@ -1407,12 +1435,10 @@ at_glue_caller_pane(const At__CallerFacts *caller, u_int *pane)
 	 * hook's, a status #(), a resident; a popup's, which answers as the pane
 	 * it is over; start-program's), or one started under it.
 	 */
-	n = 1 + caller->n_console_pids + caller->n_parent_pids;
+	n = 1 + caller->n_parent_pids;
 	pids = xreallocarray(NULL, n, sizeof *pids);
 	pids[0] = caller->pid;
-	memcpy(pids + 1, caller->console_pids,
-	    caller->n_console_pids * sizeof *pids);
-	memcpy(pids + 1 + caller->n_console_pids, caller->parent_pids,
+	memcpy(pids + 1, caller->parent_pids,
 	    caller->n_parent_pids * sizeof *pids);
 	if (job_has_pid(pids, n, &over)) {
 		free(pids);
@@ -1435,6 +1461,7 @@ at_glue_caller_pane(const At__CallerFacts *caller, u_int *pane)
 	free(pids);
 	server_tool_caller_missed = 1;
 	return (-1);
+#endif
 
 found:
 	*pane = wp->id;

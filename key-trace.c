@@ -123,7 +123,7 @@ key_trace_for_client(pid_t foreground)
 	if (foreground != last_foreground || c->pid != last_client) {
 		last_foreground = foreground;
 		last_client = c->pid;
-		last = win32_pid_descends(c->pid, foreground);
+		last = win32_pid_same_job(c->pid, foreground);
 	}
 	return (last);
 #else

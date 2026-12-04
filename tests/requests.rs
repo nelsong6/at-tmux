@@ -1266,3 +1266,56 @@ fn move_waits_for_each_new_copy() {
         assert!(gone(*pid), "{role}'s old copy ended");
     }
 }
+
+/// What a pane runs is told by its job (osdep-windows.c): asked once, its name follows the
+/// processes that join and leave the pane's job, with no timer re-reading it.
+#[test]
+#[cfg(windows)]
+fn pane_command_follows_its_job() {
+    let world = World::start("names");
+    let tool = connect(&world);
+    let made = tool
+        .new_window(NewWindow {
+            target: Some(session("primary")),
+            detached: true,
+            program: Some(Program {
+                argv: vec!["cmd.exe".into(), "/q".into(), "/k".into()],
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .expect("a window running cmd");
+    let id = made.pane.expect("its pane").id;
+    let command = || {
+        let out = world.tmux(&[
+            "display-message",
+            "-p",
+            "-t",
+            &format!("%{id}"),
+            "#{pane_current_command}",
+        ]);
+        String::from_utf8_lossy(&out.stdout).trim().to_lowercase()
+    };
+    let until = |want: &str| {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let got = command();
+            if got == want {
+                return;
+            }
+            assert!(Instant::now() < deadline, "the pane runs {got}, not {want}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    until("cmd");
+    world.tmux(&[
+        "send-keys",
+        "-t",
+        &format!("%{id}"),
+        "ping -n 4 127.0.0.1",
+        "Enter",
+    ]);
+    // It runs about three seconds, then ends by itself.
+    until("ping");
+    until("cmd");
+}

@@ -928,6 +928,8 @@ int   win32_pane_job_start(pid_t);
 void  win32_pane_job_keep(pid_t);
 void  win32_pane_job_end(pid_t);
 int   win32_pane_job_join(pid_t, pid_t);
+void  win32_pane_names_export(HANDLE);
+void  win32_pane_names_import(void);
 void  win32_pane_job_name(pid_t, char *, size_t);
 void  win32_pane_job_keep_named(pid_t, const char *);
 void  win32_crash_reason(long, int64_t, char *, size_t);
