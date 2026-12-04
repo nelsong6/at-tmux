@@ -365,7 +365,68 @@ Measured after the merge: unchanged (roles 0 private, core to roles 1, core to w
   and lost hooks go by number; a bad message ends the connection (`connection_end`).
 - Measured: window link private calls 26 (from 60), fields 39 (from 62).
 
-### Next, for the window that carries on (the rest of W2, in this order)
+### W2.3b: tty-at.c's spare space and backgrounds by number (done, 994c7b0f)
+
+- New public questions, each the code tty-at.c ran on the core's structs, moved into
+  objects.c: `client_list` (the client list's order; held clients are not in it, as before),
+  `client_is_control`, `client_tab`, `client_tab_view` (`tty_window_offset`),
+  `client_rows_above` (status lines, message or prompt above the tab when the status line is
+  at the top), `tab_list` (the windows tree's order), `tab_size`, `tab_active_pane`,
+  `tab_panes`, `pane_place`, `pane_visible`; options.h `option_tab_get` (the tab's own value,
+  as `options_get_only` read it) and `option_tab_set`; objects.h declares
+  `session_set_changed`.
+- The pane's spare-space request stays in `window_pane` (the ruling) behind `pane_spare_row`
+  and `pane_set_spare_row`: `tty_at_from_pane` and `tty_at_pane_reset` take a pane number,
+  `tty_at_spare_window` is `tty_at_spare_tab`.
+- draw.h: `draw_colour_rgb`, `draw_colour_indexed` (server-window.c's colours, the cells'
+  palette) and `draw_picture_id_taken` (`image_at_id_taken`, the cells' restore).
+
+### W2.4: raise-window and wait-shown registered by the link (done, c3cb55ad)
+
+- `window raise` (raise-window) and `window wait-shown` (wait-shown) are registered in
+  `window_register`, off cmd.c's table; names, flags, usage and target unchanged. Their answers
+  (WindowShown, Shown) go through `answer_message`; no link file includes at-glue.h.
+- New public calls: `command_target_session`, `client_press` (a key by name, as its root table
+  binds it: raise-window -K), `client_activity` (microseconds: wait-shown picks the window used
+  last, as `timercmp` did). The key's name is checked with `key_known`.
+- Room for att-128-picture: one more `command_register` in `window_register`, and one more
+  message on the link's connection (`CONNECTION_LANGUAGE_WINDOW`, server-window.c's dispatch).
+
+### W2.5: the link's files move to window/ (done: 19ca5c0d, then eb133d84)
+
+- 19ca5c0d: the cells' hand-over state (`tty_cells_upgrade_save`, `_restore`) is written and
+  read with handover.h's calls, as requests' subscriptions are; the restore returns -1 where it
+  set the record's error, and server-upgrade.c sets it.
+- Moved: tty-cells.c, tty-at.c, server-window.c, cmd-raise-window.c into `window/`, each
+  including only `window/window.h` (compat, xmalloc, the platform's and the public headers,
+  roles' public header, the link's own) and the language's messages. No window file includes
+  tmux.h.
+- `window/include/ordos/window.h`, what other pieces call: `window_register` (the entry), and
+  for the move until step 4 `tty_cells_upgrade_save`, `_restore`, `server_window_tty`,
+  `raise_window_settled`. server-upgrade.c and server-move.c include it.
+- The contract's constants moved from tmux.h into draw.h whole: `enum tty_code_code` (TTYC_*),
+  the MODE_* block, COLOUR_FLAG_* and COLOUR_DEFAULT, GRID_ATTR_*, the GRID_LINE_* block and
+  `enum screen_cursor_style`. `AMBIENCE_EFFECT_OPTION` moved to options.h, `HAVE_SERVER_UPGRADE`
+  to handover.h (whether a move exists here), and connection.h gained
+  `CONNECTION_LANGUAGE_WINDOW` (503, tmux-protocol.h's MSG_WINDOW). The cells' pen is a
+  `struct draw_pen` set to the default cell's look (attr 0, fg, bg and us 8), not a
+  `struct grid_cell`.
+- Measured: window link core calls by name 0, private calls 0, files including tmux.h 0; the
+  16 field names the script lists are public structs' members and the language's message
+  fields. Other pieces it names: roles 4 (its public header: the window is started as a role),
+  platform 6, and **the move 2, named and explained**: `server_move_window_coming` (raise-window
+  waits for a window the move is starting; the conductor tells the link in step 4) and
+  `server_upgrade_request` (tty-at.c hands the world to the installed build when a terminal
+  speaks another at-protocol; interfaces.md 4.9 drops it, a change of behaviour of its own,
+  the link's step 5). The move calls the link 4 times (the hand-over pair, the carried
+  window's cells, `raise_window_settled`) through ordos/window.h, until step 4.
+
+### Next, for the window that carries on
+
+1. Not yet: the link's own move request (step 5 of the link, a change of behaviour), the move
+   (step 4) and the crates (step 5).
+
+### W2's plan as it stood before W2.3b (kept for its reasoning)
 
 1. **W2.3b, the rest of the link's reaches** (each a public question by number):
    - tty-at.c's spare space and background (`tty_at_spare_row`, `_spare_pane`,
@@ -462,6 +523,48 @@ Each is believed to change nothing anyone sees; none has run.
   made, not after (nothing between reads them).
 - 84c320d5: the Linux C build now refuses an undeclared call at compile time (below), so a
   Linux build may now fail where it linked before; that is the point.
+- 994c7b0f (W2.3b): a client on a session with no current window gets no spare space (the old
+  code would have dereferenced the missing window); spare space and backgrounds walk a copy
+  of the client list (`client_list`) rather than the list itself.
+- c3cb55ad (W2.4): raise-window and wait-shown take their name-order places in
+  `list-commands` and the palette (they sat after wait-move).
+- 19ca5c0d (W2.5a): the cells' nested hand-over reader is allocated and freed
+  (`handover_get_object`, `handover_done`) rather than on the stack; a record that can't be
+  read fails the client's restore as before, through the restore's -1.
+- W2.5 (the move): the cells' pen starts as the default cell's look written out (attr 0, fg,
+  bg, us 8), not copied from `grid_default_cell`; the same values.
+
+### Found by the reviewer's read (split-4), each fixed in its own commit
+
+- **3292a4e7 broke the Linux build** (fixed in 6e8c1512): objects.h's public
+  `client_exit(unsigned int)` clashed with client.c's static `client_exit(void)`. gcc refuses
+  the conflicting types; the Windows build compiles it (warnings are off there), so Windows
+  heads since 3292a4e7 built and Linux heads did not. split-3's Linux checks covered only the
+  changed files; a pass over every file found it. **Run no Linux head from 3292a4e7 to
+  19ca5c0d.**
+- **132e4cf6 (W1) let a window client go only if it had a backend** (fixed in d723e8b4): `server_client_check_exit` set the session to none, recalculated sizes, closed the
+  tty and killed the peer only inside `if (backend && backend->exit)`; before, tty_cells_exit
+  did all four for every window client. A window client exiting before its cells were made
+  (`client_become_window` marks it CLIENT_CELLS first) would have stayed connected. Now the
+  backend's exit is called if there is one, and the four steps always run.
+
+### Read and found the same (split-4's read, 007fc0f3.. against HEAD)
+
+server-client.c (client lost, the loop's flush and EVENT_DRAWN, the redraw event, the
+dispatch), tty.c (every backend call is behind TTY_CELLS, which `draw_backend_set` sets exactly
+when a backend is set; the line-drawing character resolved before putn; the model copied back
+after put, putn, control and code), server.c (child exiting, exited, pane exited, the queue
+pass's count), spawn.c, server-fn.c, input.c, window.c (pane gone and tab closed: requests'
+listener before roles', as the old calls ran), notify.c, cmd-queue.c (the sink), cmd.c (the
+hook event formats, identical to server-tool.c's), cmd-source-file.c (programs.conf's sourcing
+and composing), cmd-wait-for.c, options.c (option changed, default: `option_entry_set` reaches
+the same owner), job.c (the popup provider), format.c, image.c, image-placeholder.c,
+tty-keys.c, log.c, key-bindings.c, popup.c, registry.c's dialect calls, requests' client lost
+and queue pass, objects.c's window handling against 3292a4e7^'s server-window.c (attach, key,
+mouse, paste, focus, resize, clipboard, detach), and tty-cells.c's blocking. **Not read**, for
+the next reader or the first run to aim at: roles/started.c (552 lines changed) and the rest of
+roles/, requests/server-tool.c beyond client lost and the queue pass, server-move.c and
+server-upgrade.c (the move's side), and tty-cells.c's W2.2 rewrite beyond blocking.
 
 ## The Linux build and undeclared calls (found)
 
@@ -551,12 +654,24 @@ cutover build, as interfaces.md says.
 | 831f8993 | merge of att-55-ordos-names 3fa364bd | built and linked, Rust tests linked; cargo fmt clean; changed files syntax-checked with gcc 9 in WSL | nothing |
 | 718a7b85 | 3d window W2.1b | built and linked (cargo build -j 4); changed files syntax-checked with gcc 9 in WSL | nothing |
 | d40404ca | 3d window W2.2 | built and linked (cargo build -j 4); changed files syntax-checked with gcc 9 in WSL | nothing |
-| 3292a4e7 | 3d window W2.3a | built and linked (cargo build -j 4); changed files syntax-checked with gcc 9 in WSL | nothing |
+| 3292a4e7 | 3d window W2.3a | built and linked (cargo build -j 4); changed files syntax-checked with gcc 9 in WSL (the Linux build fails here: client.c, fixed in 6e8c1512) | nothing |
+| 994c7b0f | 3d window W2.3b | built and linked (cargo build -j 4); changed files syntax-checked in WSL | nothing |
+| c3cb55ad | 3d window W2.4 | built and linked (cargo build -j 4); changed files syntax-checked in WSL | nothing |
+| 19ca5c0d | 3d window W2.5a | built and linked (cargo build -j 4); changed files syntax-checked in WSL | nothing |
+| 6e8c1512 | client.c rename | built with what follows | nothing |
+| eb133d84 | 3d window W2.5 | built and linked (cargo build -j 4); every C file syntax-checked in WSL | nothing |
+| d723e8b4 | review fix (check_exit) | built and linked (cargo build -j 4) | nothing |
 
 The WSL checks are `gcc -fsyntax-only` with build.rs's Linux flags; WSL here is Ubuntu 20.04
 (glibc 2.31), which lacks `strlcpy`, `strlcat` and `closefrom`, so those three are reported
-for unchanged files too and are not the branch's.
+for unchanged files too and are not the branch's; nor is cmd-adopt-pane.c's
+`SYS_pidfd_getfd`, which its kernel headers lack. From split-4 on, the pass covers every file
+(`*.c`, `roles/`, `flight/`, `requests/`, `window/`, the Linux osdep files), not only the
+changed ones, since a public header's new name can clash with any file's static.
 
 ## Next
 
-W2 (above), then the move (step 4, as written down above), then the crates (step 5).
+The window link is cut (W2.5). Left: run the stack (oldest first from 7938c497; no Linux head
+from 3292a4e7 to 19ca5c0d), aimed first at "Changes of behaviour to prove first" and the
+files the reviewer's read did not reach; the link's own move request dropped (its step 5, a
+change of behaviour); then the move (step 4, as written down above), then the crates (step 5).
