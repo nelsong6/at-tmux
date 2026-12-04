@@ -2350,15 +2350,41 @@ fn a_shown_pane_outlives_its_shower_and_the_move_of_the_world_it_came_from() {
     ask("the shower ended");
     move_sessions(&a, &tool);
     ask("A's move");
-    move_sessions(&b, &connect(&b));
+    // On r4 the pane died 7 ms after `replicant run t1 move` began, as t1 started the move
+    // role (`ordos -L t1 move`: a StartProgram with role, then WaitRoleEnded), long before
+    // t1's hand-over; t1 had started and ended roles before (go-standin, the inner start).
+    // So B starts a role that ends, then one more, as ordos -L does.
+    let tool_b = connect(&b);
+    for step in ["a role in B ended", "another role started in B"] {
+        let started = tool_b
+            .start_program(StartProgram {
+                program: Some(Program {
+                    argv: vec!["cmd.exe".into(), "/c".into(), "exit".into(), "0".into()],
+                    working_directory: b.dir.display().to_string(),
+                    ..Default::default()
+                }),
+                role: true,
+                ..Default::default()
+            })
+            .expect("start a role in B");
+        tool_b
+            .wait_role_ended(at_language::WaitRoleEnded {
+                instance: started.id,
+            })
+            .expect("the role's end");
+        ask(step);
+    }
+    move_sessions(&b, &tool_b);
     ask("B's move");
 }
 
 /// A world whose sessions role is started by a role of a: the role's cmd.exe runs a batch
 /// file that starts it (its client's CREATE_BREAKAWAY_FROM_JOB is refused, as the role's job
-/// allows none, so the server stays in that job), signals `<name>-up` in a, and waits on
-/// `<name>-end` there, so the role lives while the world does. Its server logs at -v in its
-/// folder, with World::tmux's isolation.
+/// allows none, so the server stays in that job), signals `<name>-up` in a, then waits, as a
+/// replicant's holder does, on something outside the world (Windows' `waitfor` on a signal
+/// nobody sends), so the role lives until a ends it. Not on a's `wait-for`: a command running
+/// in a holds a's hand-over (runner-4's r11 hung there). Its server logs at -v in its folder,
+/// with World::tmux's isolation.
 #[cfg(windows)]
 fn world_in_role(a: &World, tool: &Tool, test: &str) -> World {
     let exe = env!("CARGO_BIN_EXE_tmux");
@@ -2381,13 +2407,14 @@ fn world_in_role(a: &World, tool: &Tool, test: &str) -> World {
              set ORDOS_PROGRAMS_TABLE=\r\n\
              \"{exe}\" -v -L {bn} -f \"{conf}\" new-session -d -s primary -x 80 -y 24\r\n\
              \"{exe}\" -L {an} wait-for -S {bn}-up\r\n\
-             \"{exe}\" -L {an} wait-for {bn}-end\r\n",
+             waitfor {held}\r\n",
             flight = world.path("flight"),
             log = world.path("tmux.log"),
             programs = world.path("programs.conf"),
             conf = world.path("tmux.conf"),
             an = a.name,
             bn = world.name,
+            held = format!("att55{}{}", test.replace('-', ""), std::process::id()),
         ),
     )
     .unwrap();
