@@ -3225,6 +3225,7 @@ struct cmdq_item *cmdq_append_server(struct client *, struct cmdq_item *);
 void printflike(4, 5) cmdq_insert_hook(struct session *, struct cmdq_item *,
 		     struct cmd_find_state *, const char *, ...);
 void		 cmdq_continue(struct cmdq_item *);
+int		 cmdq_waits_last(struct cmdq_item *, cmdq_cb);
 u_int		 cmdq_next(struct client *);
 struct cmdq_item *cmdq_running(struct client *);
 void		 cmdq_guard(struct cmdq_item *, const char *, int);
@@ -3241,7 +3242,11 @@ void	new_window_draw_client_lost(struct client *);
 void	cmd_wait_for_flush(void);
 int	cmd_wait_for_tool(const char *, int, void (*)(void *, int), void *);
 void	cmd_wait_for_latch(const char *, int);
-void	cmd_wait_for_cancel(void *);
+int	cmd_wait_for_cancel(void *);
+const char *cmd_wait_for_client_channel(struct client *);
+u_int	cmd_wait_for_woken(char ***);
+void	cmd_wait_for_carry(const char *, struct client *);
+void	cmd_wait_for_carry_woken(const char *);
 
 /* client.c */
 int	client_main(struct event_base *, int, char **, uint64_t, int);
@@ -3372,6 +3377,7 @@ int	 server_client_open(struct client *, char **);
 void	 server_client_unref(struct client *);
 void	 server_client_set_session(struct client *, struct session *);
 void	 server_client_lost(struct client *);
+int	 server_client_command_waits_last(struct cmdq_item *);
 void	 server_client_suspend(struct client *);
 void	 server_client_detach(struct client *, enum msgtype);
 void	 server_client_exec(struct client *, const char *);

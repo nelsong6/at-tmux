@@ -1671,6 +1671,50 @@ upgrade_skip_panel(struct upgrade_reader *o, u_int version)
 }
 
 /*
+ * The command clients the old build carried waiting on a channel, each waiting
+ * there again, and the channels signalled with nobody waiting (upgrade_save).
+ * A build before them wrote neither. Called once the clients are restored.
+ */
+static int
+upgrade_restore_waits(struct upgrade_reader *r)
+{
+	struct client	*c;
+	char		*name, *client;
+	u_int		 n, i;
+
+	if (r->left == 0)
+		return (r->error ? -1 : 0);
+	n = upr_u32(r);
+	if (r->error || n > r->left)
+		return (-1);
+	for (i = 0; i < n && !r->error; i++) {
+		client = upr_str(r);
+		if ((name = upr_str(r)) == NULL) {
+			free(client);
+			return (-1);
+		}
+		TAILQ_FOREACH(c, &clients, entry) {
+			if (client != NULL && strcmp(c->name, client) == 0)
+				break;
+		}
+		if (c != NULL)
+			cmd_wait_for_carry(name, c);
+		free(client);
+		free(name);
+	}
+	n = upr_u32(r);
+	if (r->error || n > r->left)
+		return (-1);
+	for (i = 0; i < n && !r->error; i++) {
+		if ((name = upr_str(r)) == NULL)
+			return (-1);
+		cmd_wait_for_carry_woken(name);
+		free(name);
+	}
+	return (r->error ? -1 : 0);
+}
+
+/*
  * A client keeps its connection, so it only sees its screen drawn again. Its
  * session is set without a hook running: nothing has attached.
  */
@@ -1870,8 +1914,11 @@ upgrade_busy(void)
 		    !TAILQ_EMPTY(&c->input_requests)))
 			xasprintf(&reason, "window %s is asked for its clipboard",
 			    c->name);
-		else if (~c->flags & CLIENT_ATTACHED)
-			xasprintf(&reason, "a tmux command is running");
+		else if (~c->flags & CLIENT_ATTACHED) {
+			/* One waiting on a channel, and only that, is carried. */
+			if (cmd_wait_for_client_channel(c) == NULL)
+				xasprintf(&reason, "a tmux command is running");
+		}
 		else if (c->tty_token != NULL)
 			xasprintf(&reason, "client %s is connecting", c->name);
 		else if (c->overlay_draw != NULL)
@@ -2094,7 +2141,9 @@ upgrade_save(struct evbuffer *evb, int child, int child_pid, char **cause)
 	char			*nonces;
 	struct options_entry	*oe;
 #endif
-	u_int			 n, next_window, next_pane;
+	u_int			 n, i, next_window, next_pane;
+	char			**woken;
+	const char		*name;
 
 	upw_str(evb, UPGRADE_MAGIC);
 	upw_u32(evb, UPGRADE_VERSION);
@@ -2183,6 +2232,29 @@ upgrade_save(struct evbuffer *evb, int child, int child_pid, char **cause)
 			return (-1);
 		}
 	}
+
+	/*
+	 * Then the command clients waiting on a channel, by name, with it, and
+	 * the channels signalled with nobody waiting (cmd-wait-for.c), which a
+	 * build before them neither wrote nor reads.
+	 */
+	n = 0;
+	TAILQ_FOREACH(c, &clients, entry)
+		n += (cmd_wait_for_client_channel(c) != NULL);
+	upw_u32(evb, n);
+	TAILQ_FOREACH(c, &clients, entry) {
+		if ((name = cmd_wait_for_client_channel(c)) == NULL)
+			continue;
+		upw_str(evb, c->name);
+		upw_str(evb, name);
+	}
+	n = cmd_wait_for_woken(&woken);
+	upw_u32(evb, n);
+	for (i = 0; i < n; i++) {
+		upw_str(evb, woken[i]);
+		free(woken[i]);
+	}
+	free(woken);
 	return (0);
 }
 
@@ -2986,6 +3058,10 @@ server_upgrade_restore(void)
 		upgrade_restore_client(&r);
 	if (r.error) {
 		cause = xstrdup("can't take over the clients");
+		goto fail;
+	}
+	if (upgrade_restore_waits(&r) != 0) {
+		cause = xstrdup("can't take over the waits on channels");
 		goto fail;
 	}
 	free(data);
