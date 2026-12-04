@@ -2508,6 +2508,8 @@ upgrade_spawn(int state, int ack, char **cause)
 		setenv("TMUX_UPGRADE", env, 1);
 		setsid();
 		execv(upgrade_exe, argv);
+		/* Said on the answer pipe, so the old build can say why. */
+		dprintf(ack, "can't run %s: %s\n", upgrade_exe, strerror(errno));
 		_exit(127);
 	}
 	return (pid);
@@ -2529,6 +2531,51 @@ upgrade_write_all(int fd, const void *data, size_t size)
 		size -= n;
 	}
 	return (0);
+}
+
+/*
+ * The new build closed its end of the state pipe before taking all of it
+ * (write's error): why. It has ended or is ending, since it closes that end
+ * only by exiting (a state it can't read it says on the answer pipe first), so
+ * the read of the answer pipe and the wait for it are for its end: what it
+ * said (an exec that failed, a state it couldn't read), else how it ended.
+ * Reaped here, so nothing later kills its pid.
+ */
+static void
+upgrade_lost_child(pid_t pid, int ack, int error, char **cause)
+{
+	char	 line[512], how[64];
+	ssize_t	 n;
+	size_t	 len = 0;
+	int	 status = 0;
+	pid_t	 waited;
+
+	while (len < sizeof line - 1) {
+		n = read(ack, line + len, sizeof line - 1 - len);
+		if (n == -1 && errno == EINTR)
+			continue;
+		if (n <= 0)
+			break;
+		len += n;
+	}
+	line[len] = '\0';
+	line[strcspn(line, "\r\n")] = '\0';
+	while ((waited = waitpid(pid, &status, 0)) == -1 && errno == EINTR)
+		;
+	if (waited != pid)
+		strlcpy(how, "ended", sizeof how);
+	else if (WIFEXITED(status))
+		xsnprintf(how, sizeof how, "exited with status %d",
+		    WEXITSTATUS(status));
+	else if (WIFSIGNALED(status))
+		xsnprintf(how, sizeof how, "ended by signal %d",
+		    WTERMSIG(status));
+	else
+		strlcpy(how, "ended", sizeof how);
+	xasprintf(cause, "can't send the new server its state (%s): it %s%s%s",
+	    strerror(error), how, *line != '\0' ? ": " : "", line);
+	log_debug("upgrade: new build (pid %ld) %s%s%s", (long)pid, how,
+	    *line != '\0' ? ": " : "", line);
 }
 
 /* Wait for the new server's line: "ok" once it holds everything. */
@@ -2620,8 +2667,12 @@ upgrade_run(char **cause)
 
 	size = EVBUFFER_LENGTH(evb);
 	if (upgrade_write_all(state[1], &size, sizeof size) != 0 ||
-	    upgrade_write_all(state[1], EVBUFFER_DATA(evb), size) != 0)
-		*cause = xstrdup("can't send the new server its state");
+	    upgrade_write_all(state[1], EVBUFFER_DATA(evb), size) != 0) {
+		upgrade_lost_child(pid, ack[0], errno, cause);
+		close(state[1]);
+		close(ack[0]);
+		goto resume;
+	}
 	close(state[1]);
 
 	if (*cause == NULL) {
