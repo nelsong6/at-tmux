@@ -1140,7 +1140,8 @@ move_pending_start(struct move_pending *mp, int argc, char **argv,
 	pid_t		 pid;
 	int		 rc;
 
-	env = environ_for_session(NULL, !cfg_finished);
+	/* A role draws even before the config ends: TERM, COLORTERM. */
+	env = environ_for_session(NULL, 0);
 	rc = started_start(argc, argv, 1, NULL, env, 0, mp->readiness, 0, &pid,
 	    &id, cause);
 	environ_free(env);

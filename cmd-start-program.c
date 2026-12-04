@@ -113,7 +113,8 @@ cmd_start_program_spawn(int argc, char **argv, struct args *args, int role,
 	struct args_value	*av;
 	int			 ok;
 
-	env = environ_for_session(NULL, !cfg_finished);
+	/* A role draws even before the config ends: TERM, COLORTERM. */
+	env = environ_for_session(NULL, 0);
 	for (av = args != NULL ? args_first_value(args, 'e') : NULL; av != NULL;
 	    av = args_next_value(av))
 		environ_put(env, av->string, 0);

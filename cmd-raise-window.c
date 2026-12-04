@@ -141,7 +141,8 @@ raise_start(int behind, const char *keyname, char **cause)
 	if (behind)
 		argv[argc++] = (char *)"--behind";
 	argv[argc] = NULL;
-	env = environ_for_session(NULL, !cfg_finished);
+	/* A role draws even before the config ends: TERM, COLORTERM. */
+	env = environ_for_session(NULL, 0);
 	rc = started_start(argc, argv, 1, NULL, env, 0, STARTED_READY_CONNECTED,
 	    0, &pid, &id, cause);
 	environ_free(env);
