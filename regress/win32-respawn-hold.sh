@@ -40,8 +40,8 @@ while (-not (Test-Path -LiteralPath $Signal)) { Start-Sleep -Milliseconds 25 }
 while ($true) { Start-Sleep -Seconds 1 }
 EOF
 cat >"$OUT/tmux.conf" <<EOF
-set -g status off
-set -g remain-on-exit on
+option set -g status off
+option set -g remain-on-exit on
 EOF
 OLD=$(cygpath -ma "$OUT/old.ps1")
 NEW=$(cygpath -ma "$OUT/new.ps1")
@@ -50,7 +50,7 @@ SIGNAL=$(cygpath -ma "$OUT/signal")
 PANE=$($TMUX -f "$OUT/tmux.conf" session new -d -x60 -y12 -P -F '#{pane_id}' \
     "$PS" -NoProfile -File "$OLD" </dev/null | tr -d '\r') || exit 1
 $OUTER -f "$OUT/tmux.conf" session new -d -x60 -y12 \
-    "$(cygpath -ma "$TEST_TMUX")" -L"$TEST_SOCKET" attach </dev/null || exit 1
+    "$(cygpath -ma "$TEST_TMUX")" -L"$TEST_SOCKET" session attach </dev/null || exit 1
 attached() { [ -n "$($TMUX client list 2>/dev/null)" ]; }
 wait_until attached || fail 'client never attached'
 

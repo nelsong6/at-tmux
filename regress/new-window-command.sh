@@ -14,9 +14,9 @@ trap "rm -f $TMP" 0 1 15
 
 cat <<EOF >$TMP
 new
-neww sleep 101
-neww -- sleep 102
-neww "sleep 103"
+tab new sleep 101
+tab new -- sleep 102
+tab new "sleep 103"
 EOF
 
 $TMUX -f$TMP start

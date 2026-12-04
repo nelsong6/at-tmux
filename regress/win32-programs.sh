@@ -94,22 +94,22 @@ first() {
 
 # home-sync's programs.conf: three windows and two starts, in the old
 # spelling home-sync still writes, which the world reads too.
-CONF_HEAD="system-session=if -F '#{S:#{?#{==:#{session_name},system},1,}}' {} { "
-CONF_TAIL=" ; set -t system bell-action none }"
+CONF_HEAD="system-session=shell if -F '#{S:#{?#{==:#{session_name},system},1,}}' {} { "
+CONF_TAIL=" ; option set -t system bell-action none }"
 conf_first() {
-	printf '%s' "new-session -d -s system -n $1 $2 ; set -w -t system:$1 @$1-window 1 ; set -w -t system:$1 remain-on-exit relaunch"
+	printf '%s' "session new -d -s system -n $1 $2 ; option set -w -t system:$1 @$1-window 1 ; option set -w -t system:$1 remain-on-exit relaunch"
 }
-CONF_ALIAS="$CONF_HEAD$(conf_first spotify "'C:\\old\\spotify_player.exe' ''") ; new-window -d -M mail $NEXT 'C:\\old\\tuimail.exe' '' ; new-window -d -M alerts $NEXT 'C:\\old\\alerts.exe view' ''$CONF_TAIL"
-CONF_STARTS="run-shell -b 'call C:\\old\\alerts.exe listen -socket #{socket_path}' ; run-shell -b 'call C:\\old\\strip-owner.exe start'"
+CONF_ALIAS="$CONF_HEAD$(conf_first spotify "'C:\\old\\spotify_player.exe' ''") ; tab new -d -M mail $NEXT 'C:\\old\\tuimail.exe' '' ; tab new -d -M alerts $NEXT 'C:\\old\\alerts.exe view' ''$CONF_TAIL"
+CONF_STARTS="shell run -b 'call C:\\old\\alerts.exe listen -socket #{socket_path}' ; shell run -b 'call C:\\old\\strip-owner.exe start'"
 double() { printf '%s' "$1" | sed 's/[\\"$]/\\&/g'; }
 write_conf() {
 	touch "$OUT/ready"
 	cat >"$CONF" <<EOF
-set -s command-alias[112] "$(double "$CONF_ALIAS")"
-set -s command-alias-note[112] "system-session=Make the system session whole: spotify, mail and alerts"
-set -s command-alias-tags[112] "system-session=system session spotify mail alerts"
-set -g @at-programs-start "$(double "$CONF_STARTS")"
-set -g @session-set-ready-file "$M/ready"
+option set -s command-alias[112] "$(double "$CONF_ALIAS")"
+option set -s command-alias-note[112] "system-session=Make the system session whole: spotify, mail and alerts"
+option set -s command-alias-tags[112] "system-session=system session spotify mail alerts"
+option set -g @at-programs-start "$(double "$CONF_STARTS")"
+option set -g @session-set-ready-file "$M/ready"
 EOF
 }
 
@@ -177,7 +177,7 @@ EOF
 start both
 SOCK=$($TMUX message show -p '#{socket_path}' | tr -d '\r')
 BOTH_ALIAS="$HEAD$(first spotify "'C:\\old\\spotify_player.exe' ''") ; tab new -d -M mail $NEXT 'C:\\new\\tuimail.exe --socket $SOCK' ''$(mark mail) ; tab new -d -M alerts $NEXT 'C:\\old\\alerts.exe view' ''$TAIL"
-BOTH_STARTS="run-shell -b 'call C:\\old\\strip-owner.exe start' ; role start -R -- 'listen' '-socket' '#{socket_path}'"
+BOTH_STARTS="shell run -b 'call C:\\old\\strip-owner.exe start' ; role start -R -- 'listen' '-socket' '#{socket_path}'"
 alias_is "$BOTH_ALIAS" || fail "the windows of both: $(shows)"
 option_is g @at-programs-start "$BOTH_STARTS" || fail "the starts of both: $(shows)"
 option_is g @session-set-ready-file "$M/ready" || fail "the ready file"
@@ -225,21 +225,21 @@ echo "PASS: a bad line is skipped and said, and the others are read"
 # programs.conf is sourced again, a running one and one that isn't keep are not.
 TMUX=$AT
 cat >"$OUT/test.conf" <<EOF
-unbind -T global Win
-unbind -T global M-Tab
-unbind -T global M-BTab
-unbind -a -T global-no-client
+key unbind -T global Win
+key unbind -T global M-Tab
+key unbind -T global M-BTab
+key unbind -a -T global-no-client
 EOF
 table at.table <<'EOF'
-{"name":"keeper","entry":"@EXE@","args":["-S","{socket}","wait-for","keeper-waits"],"place":"at-background","whole":false,"keep":true,"order":0,"serves":[],"restart":[],"readiness":"started"}
-{"name":"once","entry":"@EXE@","args":["-S","{socket}","run-shell","echo once>>@ONCE@"],"place":"at-background","whole":false,"keep":false,"order":1,"serves":[],"restart":[],"readiness":"started"}
+{"name":"keeper","entry":"@EXE@","args":["-S","{socket}","channel","wait","keeper-waits"],"place":"at-background","whole":false,"keep":true,"order":0,"serves":[],"restart":[],"readiness":"started"}
+{"name":"once","entry":"@EXE@","args":["-S","{socket}","shell","run","echo once>>@ONCE@"],"place":"at-background","whole":false,"keep":false,"order":1,"serves":[],"restart":[],"readiness":"started"}
 EOF
 ORDOS_PROGRAMS_TABLE="$M/at.table" $TMUX -f "$(cygpath -m "$OUT/test.conf")" new -d -s primary </dev/null ||
     fail "start the at server"
 # shellcheck disable=SC2329 # called by name, through wait_until, a trap or another such helper
 keepers_are() {
 	# What the world started and still runs (its jobs' running processes).
-	[ "$($TMUX role processes -R 2>/dev/null | grep -c 'wait-for.keeper-waits')" -eq "$1" ]
+	[ "$($TMUX role processes -R 2>/dev/null | grep -c 'channel.wait.keeper-waits')" -eq "$1" ]
 }
 once_is() { [ "$(cat "$OUT/once" 2>/dev/null | wc -l)" -eq "$1" ]; }
 started_are() {

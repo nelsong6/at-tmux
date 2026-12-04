@@ -93,15 +93,15 @@ EOF
 
 CFG="$OUT/test.conf"
 cat >"$CFG" <<EOF
-set -g default-shell "$PS"
-set -g status off
+option set -g default-shell "$PS"
+option set -g status off
 EOF
 
 $TMUX -f "$(cygpath -m "$CFG")" new -d -x100 -y30 \
     "& '$PS' -NoProfile -ExecutionPolicy Bypass -File '$(cygpath -m "$OUT/pane.ps1")' -Dir '$(cygpath -w "$OUT")'" \
     </dev/null || exit 1
 $OUTER -f "$(cygpath -m "$CFG")" new -d -x100 -y30 \
-    "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" </dev/null || exit 1
+    "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET session attach" </dev/null || exit 1
 
 attached() {
 	[ -n "$($TMUX client list 2>/dev/null)" ]

@@ -27,10 +27,10 @@ PS="$(cygpath -m "$POWERSHELL_EXE")"
 SYS=$(cygpath -w "$SYSTEMROOT")
 LONG="$SYS\System32\PING.EXE -n 300 127.0.0.1 >nul"
 cat >"$OUT/test.conf" <<EOF
-set -g default-shell '$COMSPEC'
-set -g status off
-set -g @session-set-dir '$(cygpath -m "$OUT")'
-set -g @session-set-resume '$SYS\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -Command "Start-Sleep 300 # resumed {id}"'
+option set -g default-shell '$COMSPEC'
+option set -g status off
+option set -g @session-set-dir '$(cygpath -m "$OUT")'
+option set -g @session-set-resume '$SYS\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -Command "Start-Sleep 300 # resumed {id}"'
 EOF
 CONF=$(cygpath -m "$OUT/test.conf")
 
@@ -47,7 +47,7 @@ fail() {
 attach() {
 	"$PS" -NoProfile -ExecutionPolicy Bypass \
 	    -File "$(cygpath -w "$(dirname "$0")/win32-pty.ps1")" \
-	    -Command "\"$(cygpath -wa "$TEST_TMUX")\" -L$TEST_SOCKET attach" \
+	    -Command "\"$(cygpath -wa "$TEST_TMUX")\" -L$TEST_SOCKET session attach" \
 	    -Cols 100 -Rows 30 -ResizeFile "$(cygpath -w "$OUT/resize")" &
 	wait_until attached || fail "client never attached"
 	CLIENT=$($TMUX client list -F '#{client_name}' | tr -d '\r')
@@ -191,7 +191,7 @@ $TMUX session restore -d "$(cygpath -m "$OUT/test.conf")" 2>/dev/null &&
 # session it showed.
 cat >"$OUT/reboot.conf" <<EOF
 source '$CONF'
-set -g @session-set-signin 4102444800
+option set -g @session-set-signin 4102444800
 EOF
 BASE=$(basename "${SNAP%.set}")
 attach

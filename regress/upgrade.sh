@@ -18,7 +18,7 @@ $OUTER ordos end 2>/dev/null
 wait_gone
 
 CFG=$(mktemp)
-printf "set -g default-shell /bin/sh\nset -g base-index 0\n" >"$CFG"
+printf "option set -g default-shell /bin/sh\noption set -g base-index 0\n" >"$CFG"
 OUT=$(mktemp)
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "rm -f $CFG $OUT $OUT.keys; $TMUX ordos end 2>/dev/null; $OUTER ordos end 2>/dev/null" 0 1 15
@@ -85,7 +85,7 @@ $TMUX environment set -g UPG_ADDED kept
 $OUTER -f "$CFG" session new -d -sout -x 100 -y 32 < /dev/null || exit 1
 $OUTER option set -g status off
 wait_until outer_has '\$' || { fail "outer shell never drew a prompt"; exit 1; }
-$OUTER pane send-keys -tout "unset TMUX; $EXE -Lupgtest attach -tup" Enter
+$OUTER pane send-keys -tout "unset TMUX; $EXE -Lupgtest session attach -tup" Enter
 wait_until client_count_is 1 || { fail "client never attached"; exit 1; }
 wait_until outer_has BEFORE_MARK || fail "client never drew the pane"
 

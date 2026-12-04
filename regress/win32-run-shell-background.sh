@@ -27,10 +27,10 @@ fail() { echo "FAIL: $*"; exit 1; }
 PS="$(cygpath -m "$POWERSHELL_EXE")"
 
 cat >"$OUT/test.conf" <<EOF
-set -g default-shell '$COMSPEC'
-set -g status off
-bind -n F5 run-shell -b "echo tmux101-pressed& exit 5"
-run-shell -b "echo tmux101-config& exit 6"
+option set -g default-shell '$COMSPEC'
+option set -g status off
+key bind -n F5 shell run -b "echo tmux101-pressed& exit 5"
+shell run -b "echo tmux101-config& exit 6"
 EOF
 $TMUX -f "$(cygpath -m "$OUT/test.conf")" new -d -x100 -y30 -s w -n home \
     </dev/null || fail "start server"
@@ -38,7 +38,7 @@ LOG="$OUT/tmux.log"
 
 "$PS" -NoProfile -ExecutionPolicy Bypass \
     -File "$(cygpath -w "$(dirname "$0")/win32-pty.ps1")" \
-    -Command "\"$(cygpath -wa "$TEST_TMUX")\" -L$TEST_SOCKET attach" \
+    -Command "\"$(cygpath -wa "$TEST_TMUX")\" -L$TEST_SOCKET session attach" \
     -Cols 100 -Rows 30 -ResizeFile "$(cygpath -w "$OUT/resize")" &
 attached() {
 	[ -n "$($TMUX client list 2>/dev/null)" ]

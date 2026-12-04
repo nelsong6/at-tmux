@@ -20,7 +20,7 @@ wait_gone
 DIR=$(mktemp -d)
 WDIR=$(cygpath -m "$DIR")
 CFG=$(mktemp)
-printf "set -g default-shell '%s'\n" "$COMSPEC" >"$CFG"
+printf "option set -g default-shell '%s'\n" "$COMSPEC" >"$CFG"
 # end_jobs: ends the clients this script left running in the background, each
 # with what it started (a pseudo-console client's harness takes its tmux).
 end_jobs() {
@@ -93,10 +93,10 @@ SHELL_TMUX="\"$(cygpath -w "$(readlink -f "$TEST_TMUX")")\" -L$TEST_SOCKET"
 # (session_set_hold), so the test's commands still wait, which part 3 checks.
 GATE="$DIR/gate.conf"
 cat >"$GATE" <<EOF
-set-hook -g after-new-window {
-	if -F '#{==:#{session_name},main-2}' {
-		set-hook -gu after-new-window
-		if-shell '$SHELL_TMUX wait-for -S gated ; wait-for go' ''
+hook set -g after-tab-new {
+	shell if -F '#{==:#{session_name},main-2}' {
+		hook set -gu after-tab-new
+		shell if '$SHELL_TMUX channel signal gated ; channel wait go' ''
 	}
 }
 EOF
@@ -219,7 +219,7 @@ release_restore
 wait_job "$RESTORE" restore-set || fail "restore-set failed"
 # A name the program gives (automatic-rename) can come from a title it has
 # not set again yet, so those windows are compared by place alone.
-IDS='#{?automatic-rename,-,#{window_name}}'
+IDS='#{?automatic-rename,-,#{tab_name}}'
 [ "$($TMUX tab list -t =main -F "$IDS" | tr -d '\r' | tail -3 | tr '\n' ' ')" = \
   "$($TMUX tab list -t =main-2 -F "$IDS" | tr -d '\r' | tail -3 | tr '\n' ' ')" ] ||
     fail "the windows came back out of order"
@@ -331,14 +331,14 @@ $TMUX session kill -t =main-2 || fail "clean up"
 # if-shell's tmux waited and the restore never ended; a run-shell's was let
 # through and took a place the restore was still to fill). if-shell's other
 # branch records the failure; run-shell's is in the message log.
-HOOKED="$SHELL_TMUX new-window -d -t =main-2 -n hooked"
-for HOOK_RUN in "if-shell '$HOOKED' '' 'set -g @hook-failed 1'" \
-    "run-shell '$HOOKED'"; do
+HOOKED="$SHELL_TMUX tab new -d -t =main-2 -n hooked"
+for HOOK_RUN in "shell if '$HOOKED' '' 'option set -g @hook-failed 1'" \
+    "shell run '$HOOKED'"; do
 	$TMUX option set -gu @hook-failed
 	cat >"$DIR/hooked.conf" <<EOF
-set-hook -g after-new-window {
-	if -F '#{==:#{session_name},main-2}' {
-		set-hook -gu after-new-window
+hook set -g after-tab-new {
+	shell if -F '#{==:#{session_name},main-2}' {
+		hook set -gu after-tab-new
 		$HOOK_RUN
 	}
 }
@@ -380,13 +380,13 @@ RESTORE=$!
 held
 $TMUX ordos end
 wait_gone || fail "kill-server during a restore left the server running"
-wait_job "$RESTORE" "restore-set after kill-server"
+wait_job "$RESTORE" "session restore after kill-server"
 [ -f "$DIR/eight.set" ] || fail "kill-server lost the source"
 
 # A client in a pseudo-console: a server that showed nobody leaves nothing to
 # offer, whatever its snapshot says.
 attach() {
-	"$PS" -NoProfile -ExecutionPolicy Bypass 	    -File "$(cygpath -w "$(dirname "$0")/win32-pty.ps1")" 	    -Command "\"$(cygpath -wa "$TEST_TMUX")\" -L$TEST_SOCKET attach" 	    -Cols 100 -Rows 30 -ResizeFile "$(cygpath -w "$DIR/resize")" &
+	"$PS" -NoProfile -ExecutionPolicy Bypass 	    -File "$(cygpath -w "$(dirname "$0")/win32-pty.ps1")" 	    -Command "\"$(cygpath -wa "$TEST_TMUX")\" -L$TEST_SOCKET session attach" 	    -Cols 100 -Rows 30 -ResizeFile "$(cygpath -w "$DIR/resize")" &
 	CLIENT=$!
 	wait_until snap_has "^attached	main$" || fail "the client wasn't saved"
 }
@@ -399,7 +399,7 @@ die() {
 	for pane in $PANES; do
 		"$(cygpath -u "$SYSTEMROOT")/System32/taskkill.exe" //F //T //PID "$pane" >/dev/null 2>&1
 	done
-	wait_job "$RESTORE" "restore-set after its server died"
+	wait_job "$RESTORE" "session restore after its server died"
 	wait_job "$CLIENT" "the attached client after its server died"
 }
 

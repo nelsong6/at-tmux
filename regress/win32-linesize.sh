@@ -25,8 +25,8 @@ trap "$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; rm -rf $OUT" 0 
 
 CFG="$OUT/linesize.conf"
 cat >"$CFG" <<EOF
-set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
-set -g status off
+option set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
+option set -g status off
 EOF
 
 # Row 0: double width, 30 cells, wraps at 20 of the pane's 40.
@@ -40,7 +40,7 @@ PRINT="[Console]::Write($E + '[H' + $E + '[2J' + $E + '#6' + ('W' * 30) + $NL + 
 $TMUX -f "$CFG" session new -d -x40 -y10 \
     "while (-not (Test-Path '$(cygpath -m "$OUT/go")')) { Start-Sleep -Milliseconds 50 }; $PRINT; Start-Sleep 60" \
     </dev/null || exit 1
-$OUTER -f "$CFG" session new -d -x40 -y10 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
+$OUTER -f "$CFG" session new -d -x40 -y10 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET session attach" \
     </dev/null || exit 1
 
 attached() {
@@ -54,7 +54,7 @@ EXPECTED="$(printf '%s\n%s\n%s\n%s\n%s' \
     "$W20" WWWWWWWWWW TTTTTTTTTT \
     SSSSSSSSSSSSSSSSSSSSSSSSSSSSSS NNNNNNNNNNNNNNNNNNNNNNNNNNNNNN)"
 rows() {
-	$1 capture-pane -p 2>/dev/null | tr -d '\r' | head -5
+	$1 pane capture -p 2>/dev/null | tr -d '\r' | head -5
 }
 inner_has() {
 	[ "$(rows "$TMUX")" = "$EXPECTED" ]

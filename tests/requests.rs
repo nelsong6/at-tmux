@@ -911,7 +911,7 @@ fn make_system_session_is_a_request() {
         "option", "set",
         "-s",
         alias,
-        "system-session=if -F '#{S:#{?#{==:#{session_name},system},1,}}' {} { new-session -d -s system -n first ; new-window -d -t system: -n second }",
+        "system-session=shell if -F '#{S:#{?#{==:#{session_name},system},1,}}' {} { session new -d -s system -n first ; tab new -d -t system: -n second }",
     ]);
     assert!(set.status.success(), "set the alias");
     tool.session_system(at_language::SessionSystem {})

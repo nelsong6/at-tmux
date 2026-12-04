@@ -23,7 +23,7 @@ HOMEDIR=$(mktemp -d)
 mkdir -p "$HOMEDIR/AppData/Local"
 PROGRAMS="$TEST_TMUX -L$TEST_SOCKET-programs"
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
-trap "$TMUX ordos end 2>/dev/null; $OUTER ordos end 2>/dev/null; $PROGRAMS kill-server 2>/dev/null; rm -rf $HOMEDIR" 0 1 15
+trap "$TMUX ordos end 2>/dev/null; $OUTER ordos end 2>/dev/null; $PROGRAMS ordos end 2>/dev/null; rm -rf $HOMEDIR" 0 1 15
 
 fail() {
 	echo "FAIL: $1"
@@ -36,7 +36,7 @@ binding() {
 }
 
 # A ~/.tmux.conf is there, and is not read.
-printf 'set -g @from-file yes\nset -g base-index 7\n' >"$HOMEDIR/.tmux.conf"
+printf 'option set -g @from-file yes\noption set -g base-index 7\n' >"$HOMEDIR/.tmux.conf"
 USERPROFILE=$(cygpath -w "$HOMEDIR") \
     $TMUX session new -d -s defaults </dev/null || fail "start"
 [ -z "$($TMUX message show -p '#{config_files}' | tr -d '\r')" ] ||
@@ -149,10 +149,10 @@ drag() {
 	$OUTER pane send-keys -H $(printf '\033[<0;1;%dM\033[<32;6;%dM\033[<0;6;%dm' "$row" "$row" "$row" | od -An -tx1)
 }
 $TMUX session new -d -s drag -x 81 -y 24 "$(program 1000)" </dev/null || fail "start drag"
-printf "set -g default-shell '%s'\nset -g status off\n" "$COMSPEC" >"$HOMEDIR/outer.conf"
+printf "option set -g default-shell '%s'\noption set -g status off\n" "$COMSPEC" >"$HOMEDIR/outer.conf"
 $OUTER -f "$HOMEDIR/outer.conf" session new -d -x 81 -y 24 </dev/null || fail "start outer"
 # The client names its terminal as at-terminal's does.
-$OUTER pane send-keys "set TMUX=" Enter "set TERM=xterm-256color" Enter "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET attach -t drag" Enter
+$OUTER pane send-keys "set TMUX=" Enter "set TERM=xterm-256color" Enter "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET session attach -t drag" Enter
 attached() { [ "$($TMUX client list | wc -l)" = 1 ]; }
 wait_until attached || fail "no client attached"
 # The line's row on the client's screen, under the window bar.
@@ -250,7 +250,7 @@ exec sleep 600
 EOF
 $TMUX pane respawn -k -t drag \
     "$(cygpath -d /usr/bin/bash) $(cygpath -m "$HOMEDIR/copy.sh")"
-copied_to() { "$@" show-buffer 2>/dev/null | tr -d '\r' | grep -q "^$COPY\$"; }
+copied_to() { "$@" buffer show 2>/dev/null | tr -d '\r' | grep -q "^$COPY\$"; }
 # shellcheck disable=SC2086 # $OUTER is a tmux command with its flags, split on purpose
 wait_until copied_to $OUTER ||
     fail "the copy never reached the terminal: buffer '$($OUTER buffer show 2>/dev/null)'"
@@ -262,22 +262,22 @@ echo "PASS: a program's copy reaches the terminal's clipboard through both serve
 # its starts are the at server's alone, run as it starts (AHT-193).
 mkdir "$HOMEDIR/at-home"
 cat >"$HOMEDIR/at-home/programs.conf" <<EOF
-set -s command-alias[112] 'system-session=display-message from-programs-conf'
-set -g @at-programs-start "run-shell -b 'echo started >$(cygpath -m "$HOMEDIR")/started'"
+option set -s command-alias[112] 'system-session=message show from-programs-conf'
+option set -g @at-programs-start "shell run -b 'echo started >$(cygpath -m "$HOMEDIR")/started'"
 EOF
-ORDOS_PROGRAMS_CONF='' LOCALAPPDATA=$(cygpath -w "$HOMEDIR") $PROGRAMS new -d -s programs </dev/null ||
+ORDOS_PROGRAMS_CONF='' LOCALAPPDATA=$(cygpath -w "$HOMEDIR") $PROGRAMS session new -d -s programs </dev/null ||
     fail "start with programs.conf"
-$PROGRAMS show -s command-alias | grep -q 'system-session=display-message from-programs-conf' ||
+$PROGRAMS option show -s command-alias | grep -q 'system-session=message show from-programs-conf' ||
     fail "programs.conf's system-session is missing"
-[ -n "$($PROGRAMS show -gv @at-programs-start)" ] ||
+[ -n "$($PROGRAMS option show -gv @at-programs-start)" ] ||
     fail "programs.conf's starts are missing"
-$PROGRAMS run-shell 'echo ran' >/dev/null || fail "the server stopped answering"
+$PROGRAMS shell run 'echo ran' >/dev/null || fail "the server stopped answering"
 [ ! -e "$HOMEDIR/started" ] || fail "a test server ran the at server's starts"
 # What the at server runs as it starts starts them.
-$PROGRAMS run-shell -C '#{@at-programs-start}' || fail "run the starts"
+$PROGRAMS shell run -C '#{@at-programs-start}' || fail "run the starts"
 started() { [ -e "$HOMEDIR/started" ]; }
 wait_until started || fail "@at-programs-start started nothing"
-$PROGRAMS kill-server
+$PROGRAMS ordos end
 echo "PASS: every server reads programs.conf, and only the at server starts its programs"
 
 echo 'ALL AT DEFAULTS TESTS PASSED'

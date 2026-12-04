@@ -29,11 +29,11 @@ fail() {
 	FAIL=1
 }
 
-SHELL_CFG="set -g default-shell '$(cygpath -w "$SYSTEMROOT")\\System32\\cmd.exe'"
+SHELL_CFG="option set -g default-shell '$(cygpath -w "$SYSTEMROOT")\\System32\\cmd.exe'"
 CFG="$OUT/hidden.conf"
-printf '%s\nset -g status-position top\nset -g status-right ""\n' "$SHELL_CFG" >"$CFG"
+printf '%s\noption set -g status-position top\noption set -g status-right ""\n' "$SHELL_CFG" >"$CFG"
 OUTER_CFG="$OUT/outer.conf"
-printf '%s\nset -g status off\n' "$SHELL_CFG" >"$OUTER_CFG"
+printf '%s\noption set -g status off\n' "$SHELL_CFG" >"$OUTER_CFG"
 
 $TMUX -f "$CFG" session new -d -x60 -y10 -s alpha -n one </dev/null || exit 1
 $TMUX tab new -d -t alpha -n two || exit 1
@@ -51,7 +51,7 @@ row=$($TMUX message show -p -t alpha '#{S:#{session_name} }' | tr -d '\r')
 echo "PASS 1: the S: loop leaves a hidden session out"
 
 $OUTER -f "$OUTER_CFG" session new -d -x60 -y10 \
-    "\"$(cygpath -wa "$TEST_TMUX")\" -L$TEST_SOCKET attach -t shot -f read-only,ignore-size" </dev/null ||
+    "\"$(cygpath -wa "$TEST_TMUX")\" -L$TEST_SOCKET session attach -t shot -f read-only,ignore-size" </dev/null ||
     exit 1
 attached() {
 	[ -n "$($TMUX client list 2>/dev/null)" ]
@@ -80,7 +80,7 @@ echo "PASS 3: a client on a hidden session shows its group's session as current"
 
 name=$($TMUX message show -p '#{session_name}' | tr -d '\r')
 [ "$name" != shot ] || fail "a command with no target picked the hidden session"
-name=$($TMUX message show -p -t "$($TMUX display -p -t alpha:two '#{tab_id}' | tr -d '\r')" '#{session_name}' | tr -d '\r')
+name=$($TMUX message show -p -t "$($TMUX message show -p -t alpha:two '#{tab_id}' | tr -d '\r')" '#{session_name}' | tr -d '\r')
 [ "$name" = alpha ] || fail "the window's target found session '$name', not alpha"
 echo "PASS 4: a target that names no session passes over a hidden one"
 

@@ -25,8 +25,8 @@ trap "$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; rm -rf $OUT" 0 
 
 CFG="$OUT/wrap.conf"
 cat >"$CFG" <<EOF
-set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
-set -g status off
+option set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
+option set -g status off
 EOF
 
 # 40 columns, then more: the pane wraps it, as a program's long line. It
@@ -34,7 +34,7 @@ EOF
 $TMUX -f "$CFG" session new -d -x40 -y10 \
     "while (-not (Test-Path '$(cygpath -m "$OUT/go")')) { Start-Sleep -Milliseconds 50 }; [Console]::Write([string][char]27 + '[H' + [char]27 + '[2J' + ('A' * 39) + 'Z' + 'wrapped'); Start-Sleep 60" \
     </dev/null || exit 1
-$OUTER -f "$CFG" session new -d -x40 -y10 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
+$OUTER -f "$CFG" session new -d -x40 -y10 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET session attach" \
     </dev/null || exit 1
 
 attached() {

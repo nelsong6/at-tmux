@@ -36,8 +36,8 @@ fail() {
 # The program draws once as its console starts and then prints nothing.
 PING=$(cygpath -w "$SYSTEMROOT/System32/PING.EXE")
 QUIET="\"$PING\" -n 120 127.0.0.1 >nul"
-printf "set -g default-shell '%s'\n" "$COMSPEC" >"$CFG"
-printf "set -g automatic-rename-format '#{?@title,#{@title},idle}'\n" >>"$CFG"
+printf "option set -g default-shell '%s'\n" "$COMSPEC" >"$CFG"
+printf "option set -g automatic-rename-format '#{?@title,#{@title},idle}'\n" >>"$CFG"
 $TMUX -f"$CFG" session new -d -s w -x 80 -y 24 "$QUIET" </dev/null || exit 1
 PANE=$($TMUX message show -p -t w '#{pane_id}' | tr -d '\r')
 HAND=$($TMUX tab new -d -P -F '#{tab_id}' -t w "$QUIET" | tr -d '\r')

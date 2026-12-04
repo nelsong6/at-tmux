@@ -36,20 +36,20 @@ pass() {
 # The status line's job records each run, per client: with status-interval 0
 # it runs again only when that client's status is refreshed.
 cat >"$OUT/inner.conf" <<EOF
-set -g default-shell '$COMSPEC'
-set -g status on
-set -g status-interval 0
-set -g status-right '#(echo run>>$(cygpath -m "$OUT")/run-#{client_pid})'
+option set -g default-shell '$COMSPEC'
+option set -g status on
+option set -g status-interval 0
+option set -g status-right '#(echo run>>$(cygpath -m "$OUT")/run-#{client_pid})'
 EOF
 cat >"$OUT/outer.conf" <<EOF
-set -g default-shell '$COMSPEC'
-set -g status off
+option set -g default-shell '$COMSPEC'
+option set -g status off
 EOF
 
 $TMUX -f "$OUT/inner.conf" session new -d -s one -x 80 -y 24 </dev/null || exit 1
 $TMUX session new -d -s two </dev/null || exit 1
 $OUTER -f "$OUT/outer.conf" session new -d -s out -x 80 -y 24 \
-    "\"$EXE\" -L$TEST_SOCKET attach -t one" </dev/null || exit 1
+    "\"$EXE\" -L$TEST_SOCKET session attach -t one" </dev/null || exit 1
 
 clients_are() {
 	[ "$($TMUX client list 2>/dev/null | wc -l)" -eq "$1" ]
@@ -58,7 +58,7 @@ wait_until clients_are 1 || { echo "first client never attached"; exit 1; }
 FIRST=$($TMUX client list -F '#{client_pid}' | tr -d '\r')
 
 # Attached second, so a name both shared would reach the first, not this one.
-$OUTER tab new -d -t out "\"$EXE\" -L$TEST_SOCKET attach -t one" </dev/null || exit 1
+$OUTER tab new -d -t out "\"$EXE\" -L$TEST_SOCKET session attach -t one" </dev/null || exit 1
 wait_until clients_are 2 || { echo "second client never attached"; exit 1; }
 SECOND=$($TMUX client list -F '#{client_pid}' | tr -d '\r' | grep -v "^$FIRST$")
 [ -n "$FIRST" ] && [ -n "$SECOND" ] && [ "$FIRST" != "$SECOND" ] ||

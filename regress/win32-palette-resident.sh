@@ -37,21 +37,21 @@ printf '@"%s" -NoProfile -ExecutionPolicy Bypass -File "%s" %%*\r\n' \
 MENU="$(cygpath -m "$OUT/menu.cmd")"
 
 cat >"$OUT/test.conf" <<EOF
-set -g default-shell "$PS"
-set -g status off
-set -s escape-time 0
-set-environment -g RESIDENT_DIR "$(cygpath -m "$OUT")"
-bind -N 'Mark the window' M rename-window marked
-bind -n F8 display-palette -S -b none -w 100% -h 100% "$MENU" alpha "two words"
+option set -g default-shell "$PS"
+option set -g status off
+option set -s escape-time 0
+environment set -g RESIDENT_DIR "$(cygpath -m "$OUT")"
+key bind -N 'Mark the window' M tab rename marked
+key bind -n F8 palette open -S -b none -w 100% -h 100% "$MENU" alpha "two words"
 EOF
 $TMUX -f "$(cygpath -m "$OUT/test.conf")" new -d -x80 -y20 -n first \
     </dev/null || exit 1
 cat >"$OUT/outer.conf" <<EOF
-set -g default-shell "$PS"
-set -g status off
+option set -g default-shell "$PS"
+option set -g status off
 EOF
 $OUTER -f "$(cygpath -m "$OUT/outer.conf")" new -d -x80 -y20 \
-    "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" </dev/null || exit 1
+    "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET session attach" </dev/null || exit 1
 
 attached() {
 	[ -n "$($TMUX client list 2>/dev/null)" ]

@@ -24,8 +24,8 @@ TMP=$(mktemp)
 trap "rm -f $TMP" 0 1 15
 
 cat <<EOF >$TMP
-new -sfoo -nfoo0; neww -nfoo1; neww -nfoo2
-new -sbar -nbar0; neww -nbar1; neww -nbar2
+session new -sfoo -nfoo0; tab new -nfoo1; tab new -nfoo2
+session new -sbar -nbar0; tab new -nbar1; tab new -nbar2
 EOF
 $TMUX -f$TMP start </dev/null || exit 1
 sleep 1
@@ -43,12 +43,12 @@ foo,foo2
 EOF
 
 cat <<EOF >$TMP
-new -sfoo -nfoo0
-neww -nfoo1
-neww -nfoo2
-new -sbar -nbar0
-neww -nbar1
-neww -nbar2
+session new -sfoo -nfoo0
+tab new -nfoo1
+tab new -nfoo2
+session new -sbar -nbar0
+tab new -nbar1
+tab new -nbar2
 EOF
 $TMUX -f$TMP start </dev/null || exit 1
 sleep 1

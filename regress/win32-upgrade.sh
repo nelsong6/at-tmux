@@ -19,7 +19,7 @@ $OUTER ordos end 2>/dev/null
 wait_gone
 
 CFG=$(mktemp)
-printf "set -g default-shell '%s'\nset -g focus-events on\n" "$COMSPEC" >"$CFG"
+printf "option set -g default-shell '%s'\noption set -g focus-events on\n" "$COMSPEC" >"$CFG"
 OUT=$(mktemp)
 BG_BEFORE=$(mktemp)
 BG_AFTER=$(mktemp)
@@ -85,7 +85,7 @@ $TMUX key bind -T root F12 message show -p f12-bound
 # A binding made before an alias took its command's old name (clock-mode) is
 # carried as the command, printed by its noun and verb, not the alias.
 $TMUX key bind -T root F11 pane clock -t up:1.0
-$TMUX option set -s 'command-alias[100]' 'clock-mode=run-shell -C "display -p alias"'
+$TMUX option set -s 'command-alias[100]' 'clock-mode=shell run -C "message show -p alias"'
 $TMUX buffer set -b upbuf "buffer kept"
 # Sessions in an order other than the one they were made in.
 $TMUX session new -d -sup2 < /dev/null
@@ -102,7 +102,7 @@ $OUTER -f "$CFG" session new -d -sout -x 100 -y 32 < /dev/null || exit 1
 $OUTER option set -g status off
 wait_until outer_has '>' || { fail "outer shell never drew a prompt"; exit 1; }
 $OUTER pane send-keys -tout "set TMUX=" Enter \
-    "\"$EXE\" -L$TEST_SOCKET attach -tup" Enter
+    "\"$EXE\" -L$TEST_SOCKET session attach -tup" Enter
 wait_until client_count_is 1 || { fail "client never attached"; exit 1; }
 wait_until outer_has BEFORE_MARK || fail "client never drew the pane"
 CLIENT_PID=$($TMUX client list -F '#{client_pid}' | tr -d '\r')
@@ -174,7 +174,7 @@ low() {
 }
 [ "$(low 'display-message -p "#{pid}"' | tr -d '\r')" = "$PID1" ] ||
 	fail "a client at Low didn't reach the new server"
-low 'run-shell "echo hi"' >/dev/null && fail "at Low, run-shell ran after the upgrade"
+low 'shell run "echo hi"' >/dev/null && fail "at Low, run-shell ran after the upgrade"
 
 $TMUX session new -d -sup4 < /dev/null
 [ "$($TMUX message show -p '#{S:#{session_name} }' | tr -d '\r')" = "up3 up up2 up4 " ] ||

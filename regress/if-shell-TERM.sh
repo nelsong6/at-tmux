@@ -14,9 +14,9 @@ TMP=$(mktemp)
 trap "rm -f $TMP" 0 1 15
 
 cat <<EOF >$TMP
-if '[ "\$TERM" = "xterm" ]' \
-	'set -g default-terminal "vt220"' \
-	'set -g default-terminal "ansi"'
+shell if '[ "\$TERM" = "xterm" ]' \
+	'option set -g default-terminal "vt220"' \
+	'option set -g default-terminal "ansi"'
 EOF
 
 TERM=xterm $TMUX -f$TMP session new -d "echo \"#\$TERM\" >>$TMP" || exit 1

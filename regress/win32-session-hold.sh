@@ -35,14 +35,14 @@ SYS=$(cygpath -w "$SYSTEMROOT")
 LONG="$SYS\System32\PING.EXE -n 300 127.0.0.1 >nul"
 # A set last saved before this sign-in, so it comes back with no offer.
 cat >"$OUT/test.conf" <<EOF
-unbind -T global Win
-unbind -T global M-Tab
-unbind -T global M-BTab
-unbind -a -T global-no-client
-set -g default-shell '$COMSPEC'
-set -g status off
-set -g @session-set-dir '$M'
-set -g @session-set-signin 4102444800
+key unbind -T global Win
+key unbind -T global M-Tab
+key unbind -T global M-BTab
+key unbind -a -T global-no-client
+option set -g default-shell '$COMSPEC'
+option set -g status off
+option set -g @session-set-dir '$M'
+option set -g @session-set-signin 4102444800
 EOF
 CONF=$(cygpath -m "$OUT/test.conf")
 mkdir "$OUT/at-home"
@@ -52,7 +52,7 @@ mkdir "$OUT/at-home"
 # (TMUX-265).
 mkdir -p "$OUT/AppData/Local"
 PROGRAMS="$OUT/at-home/programs.conf"
-START="set -g @at-programs-start \"run-shell -b 'echo started >>$M/started'\""
+START="option set -g @at-programs-start \"shell run -b 'echo started >>$M/started'\""
 # The at server's own session set and programs.conf, under the test's folder.
 LOCALAPPDATA=$(cygpath -w "$OUT")
 export LOCALAPPDATA
@@ -72,7 +72,7 @@ fail() {
 attach() {
 	"$PS" -NoProfile -ExecutionPolicy Bypass \
 	    -File "$(cygpath -w "$(dirname "$0")/win32-pty.ps1")" \
-	    -Command "\"$(cygpath -wa "$TEST_TMUX")\" -L$SOCKET attach" \
+	    -Command "\"$(cygpath -wa "$TEST_TMUX")\" -L$SOCKET session attach" \
 	    -Cols 100 -Rows 30 -ResizeFile "$(cygpath -w "$OUT/resize")" &
 	wait_until attached || fail "client never attached"
 	CLIENT=$($TMUX client list -F '#{client_name}' | tr -d '\r')
@@ -138,7 +138,7 @@ save
 # start, and a client sees the wait. Escape closes it and the hold goes on;
 # the file appearing ends it, restoring the set and running the start.
 cat >"$PROGRAMS" <<EOF
-set -g @session-set-ready-file '$M/ready'
+option set -g @session-set-ready-file '$M/ready'
 $START
 EOF
 $TMUX -f "$CONF" session new -d -s primary || fail "start second server"

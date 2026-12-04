@@ -65,7 +65,7 @@ $TMUX tab select -t a:a2
 
 # A client on a looks at a2: attention goes, waiting on a3 stays.
 $TMUX tab select -t a:a1
-$TMUX_OUTER -f/dev/null session new -d -x100 -y30 "$TMUX attach -t a" </dev/null ||
+$TMUX_OUTER -f/dev/null session new -d -x100 -y30 "$TMUX session attach -t a" </dev/null ||
 	fail "outer server"
 # shellcheck disable=SC2329 # called by name, through wait_until, a trap or another such helper
 attached() {
@@ -79,8 +79,8 @@ $TMUX tab select -t a:a3
 [ "$(state a:a3)" = waiting ] || fail "waiting cleared when seen"
 
 # A sound for the window being looked at is not played; for another it is.
-$TMUX play-sound -t a:a3 "$DIR/s.wav" || fail "play-sound -t failed"
-$TMUX play-sound -t a:a1 "$DIR/s.wav" || fail "play-sound -t other failed"
+$TMUX sound play -t a:a3 "$DIR/s.wav" || fail "play-sound -t failed"
+$TMUX sound play -t a:a1 "$DIR/s.wav" || fail "play-sound -t other failed"
 sleep 1
 [ "$(played)" = 1 ] || fail "played $(played) sounds, want 1"
 

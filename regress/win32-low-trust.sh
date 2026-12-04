@@ -51,7 +51,7 @@ low_on() {
 	return $_status
 }
 
-trap 'low_on $LOWSOCK kill-server >/dev/null 2>&1; $TMUX ordos end 2>/dev/null; rm -rf "$OUT"' 0 1 15
+trap 'low_on $LOWSOCK ordos end >/dev/null 2>&1; $TMUX ordos end 2>/dev/null; rm -rf "$OUT"' 0 1 15
 
 fail() {
 	echo "FAIL: $1"
@@ -89,65 +89,65 @@ windows() {
 }
 
 # Reads.
-allowed 'display-message -p -t a: "#{session_name}"' a
-allowed 'list-panes -t a: -F "#{pane_id}"' "$PANE"
-allowed 'list-sessions -F "#{session_name}"' a
-allowed 'has-session -t a' ''
-allowed 'show-options -gv base-index' "$($TMUX option show -gv base-index | tr -d '\r')"
-allowed 'capture-pane -p -t a: -S 0 -E 0' "$($TMUX pane capture -p -t a: -S 0 -E 0 | tr -d '\r')"
+allowed 'message show -p -t a: "#{session_name}"' a
+allowed 'pane list -t a: -F "#{pane_id}"' "$PANE"
+allowed 'session list -F "#{session_name}"' a
+allowed 'session has -t a' ''
+allowed 'option show -gv base-index' "$($TMUX option show -gv base-index | tr -d '\r')"
+allowed 'pane capture -p -t a: -S 0 -E 0' "$($TMUX pane capture -p -t a: -S 0 -E 0 | tr -d '\r')"
 
 # The state agent tools keep, checked by the normal client.
-allowed "set-option -p -t $PANE @claude-session 0f8e-11aa" ''
+allowed "option set -p -t $PANE @claude-session 0f8e-11aa" ''
 [ "$($TMUX option show -pqv -t "$PANE" @claude-session | tr -d '\r')" = 0f8e-11aa ] ||
     fail "@claude-session wasn't set"
-allowed "set -w -t $PANE @claude working" ''
-allowed "set -wu -t $PANE @claude" ''
-allowed "set-window-status -t a: waiting" ''
+allowed "option set -w -t $PANE @claude working" ''
+allowed "option set -wu -t $PANE @claude" ''
+allowed "tab set-status -t a: waiting" ''
 [ "$($TMUX option show -wqv -t a: @claude | tr -d '\r')" = waiting ] ||
     fail "set-window-status didn't set @claude"
-allowed "set -w -t $PANE monitor-bell off" ''
-allowed "set -pF -t $PANE @agent-question-sync \"#{e|+:0#{@agent-question-sync},1}\"" ''
+allowed "option set -w -t $PANE monitor-bell off" ''
+allowed "option set -pF -t $PANE @agent-question-sync \"#{e|+:0#{@agent-question-sync},1}\"" ''
 [ "$($TMUX option show -pqv -t "$PANE" @agent-question-sync | tr -d '\r')" = 1 ] ||
     fail "set -pF didn't expand its value"
-allowed "if -F -t $PANE \"#{?@claude-hold,,1}\" \"set -w -t $PANE @claude-hold held\"" ''
+allowed "shell if -F -t $PANE \"#{?@claude-hold,,1}\" \"option set -w -t $PANE @claude-hold held\"" ''
 [ "$($TMUX option show -wqv -t a: @claude-hold | tr -d '\r')" = held ] ||
     fail "if-shell -F didn't run its command"
-allowed 'wait-for -S low-channel' ''
+allowed 'channel signal low-channel' ''
 
 # Running a program, writing a file, making a window, sending input.
 before=$(windows)
-refused 'run-shell "echo hi"' 'shell run'
-refused 'new-window' 'tab new'
-refused 'new-window -d cmd.exe' 'tab new'
-refused "split-window -t $PANE" 'pane split'
-refused "respawn-pane -k -t $PANE" 'pane respawn'
-refused 'new-session -d -s b' 'session new'
+refused 'shell run "echo hi"' 'shell run'
+refused 'tab new' 'tab new'
+refused 'tab new -d cmd.exe' 'tab new'
+refused "pane split -t $PANE" 'pane split'
+refused "pane respawn -k -t $PANE" 'pane respawn'
+refused 'session new -d -s b' 'session new'
 [ "$(windows)" = "$before" ] || fail "a refused command made a window"
-refused 'if-shell "exit 0" "display-message hi"' 'shell if'
-refused "send-keys -t $PANE echo Enter" 'pane send-keys'
+refused 'shell if "exit 0" "message show hi"' 'shell if'
+refused "pane send-keys -t $PANE echo Enter" 'pane send-keys'
 $TMUX buffer set -b x secret || fail "set-buffer"
 SAVED=$(cygpath -w "$OUT/saved.txt")
-refused "save-buffer -b x \"$SAVED\"" 'buffer save'
+refused "buffer save -b x \"$SAVED\"" 'buffer save'
 [ -e "$OUT/saved.txt" ] && fail "save-buffer wrote the file"
-refused "paste-buffer -b x -t $PANE" 'buffer paste'
-refused 'set-buffer -b y hi' 'buffer set'
-refused "capture-pane -t $PANE" 'pane capture'
-refused "pipe-pane -t $PANE \"cmd.exe\"" 'pane pipe'
-refused 'display-popup -E cmd.exe' 'popup open'
-refused 'bind-key -n F12 run-shell exit' 'key bind'
-refused 'set-hook -g after-new-window "run-shell exit"' 'hook set'
-refused 'set-environment -g PATH x' 'environment set'
+refused "buffer paste -b x -t $PANE" 'buffer paste'
+refused 'buffer set -b y hi' 'buffer set'
+refused "pane capture -t $PANE" 'pane capture'
+refused "pane pipe -t $PANE \"cmd.exe\"" 'pane pipe'
+refused 'popup open -E cmd.exe' 'popup open'
+refused 'key bind -n F12 shell run exit' 'key bind'
+refused 'hook set -g after-tab-new "shell run exit"' 'hook set'
+refused 'environment set -g PATH x' 'environment set'
 
 # A format runs no job: refused outright, and not run when it comes from an
 # option the user set. A job is its client's and goes when the client does, so
 # each client waits (wait-for) while its job would run, and the job shows by
 # the file it writes: the normal client's, started after the one at Low,
 # writes its file and the one at Low none.
-refused 'display-message -p "#(echo hi)"' 'message show'
+refused 'message show -p "#(echo hi)"' 'message show'
 JOBS=$(cygpath -m "$OUT")
 $TMUX option set -g @low-job "#(echo ran>>$JOBS/low-job)" || fail "set @low-job"
 $TMUX option set -g @job "#(echo ran>>$JOBS/job)" || fail "set @job"
-low 'display-message -p "[#{E:@low-job}]" ; wait-for low-job' >"$OUT/low-out" &
+low 'message show -p "[#{E:@low-job}]" ; channel wait low-job' >"$OUT/low-out" &
 lowjob=$!
 messaged() {
 	$TMUX message list | tr -d '\r' | grep -q "command: channel wait $1"
@@ -165,28 +165,28 @@ wait $job $lowjob
 
 # Options: only the agents' own, on a window or pane, with values that are
 # what they hold.
-refused "set -p -t $PANE @at-menu \"run-shell calc\"" @at-menu
-refused "set -w -t $PANE @work-on-app calc" @work-on-app
-refused 'set -g @claude working' -g
-refused "set -t a: @claude working" "window's (-w) or pane's (-p)"
-refused "set -w -t $PANE default-command calc" default-command
-refused "set -p -t $PANE remain-on-exit on" remain-on-exit
-refused "set -p -t $PANE \"#{l:@at-menu}\" calc" @at-menu
-refused "set -p -t $PANE @claude-session \"x --settings evil.json\"" @claude-session
-refused "set -p -t $PANE @claude-cwd C:\\x;run-shell" @claude-cwd
-refused "set -p -t $PANE @strip-plan \"#{E:@at-menu}\"" @strip-plan
-refused "set -pF -t $PANE @strip-plan \"#{l:#{E:@at-menu}}\"" @strip-plan
-refused "set -a -p -t $PANE @strip-plan x" -a
+refused "option set -p -t $PANE @at-menu \"shell run calc\"" @at-menu
+refused "option set -w -t $PANE @work-on-app calc" @work-on-app
+refused 'option set -g @claude working' -g
+refused "option set -t a: @claude working" "window's (-w) or pane's (-p)"
+refused "option set -w -t $PANE default-command calc" default-command
+refused "option set -p -t $PANE remain-on-exit on" remain-on-exit
+refused "option set -p -t $PANE \"#{l:@at-menu}\" calc" @at-menu
+refused "option set -p -t $PANE @claude-session \"x --settings evil.json\"" @claude-session
+refused "option set -p -t $PANE @claude-cwd C:\\x;shell run" @claude-cwd
+refused "option set -p -t $PANE @strip-plan \"#{E:@at-menu}\"" @strip-plan
+refused "option set -pF -t $PANE @strip-plan \"#{l:#{E:@at-menu}}\"" @strip-plan
+refused "option set -a -p -t $PANE @strip-plan x" -a
 
 # The commands if-shell -F and source-file run are checked in turn.
-refused 'if -F 1 "run-shell exit"' 'shell run'
-printf 'set -p -t %s @strip-who agent\n' "$PANE" >"$OUT/ok.conf"
-printf 'new-window -d\n' >"$OUT/bad.conf"
-allowed "source-file \"$(cygpath -w "$OUT/ok.conf")\"" ''
+refused 'shell if -F 1 "shell run exit"' 'shell run'
+printf 'option set -p -t %s @strip-who agent\n' "$PANE" >"$OUT/ok.conf"
+printf 'tab new -d\n' >"$OUT/bad.conf"
+allowed "config load \"$(cygpath -w "$OUT/ok.conf")\"" ''
 [ "$($TMUX option show -pqv -t "$PANE" @strip-who | tr -d '\r')" = agent ] ||
     fail "source-file didn't run its commands"
 before=$(windows)
-refused "source-file \"$(cygpath -w "$OUT/bad.conf")\"" 'tab new'
+refused "config load \"$(cygpath -w "$OUT/bad.conf")\"" 'tab new'
 [ "$(windows)" = "$before" ] || fail "a sourced new-window made a window"
 
 # A normal client is unaffected.
@@ -203,18 +203,18 @@ $TMUX option set -g @at-menu x || fail "set -g from a normal client"
 # that started it.
 ORDOS_FLIGHT_DIR=$(cygpath -m "$OUT/low/flight") \
     ORDOS_LOG=$(cygpath -m "$OUT/low/tmux.log") \
-    low_on "$LOWSOCK" '-fNUL new-session -d -s z ; wait-for low-server' \
+    low_on "$LOWSOCK" '-fNUL session new -d -s z ; channel wait low-server' \
     >/dev/null &
 starter=$!
 low_server() {
-	low_on "$LOWSOCK" 'has-session -t z' >/dev/null 2>&1
+	low_on "$LOWSOCK" 'session has -t z' >/dev/null 2>&1
 }
 wait_until low_server || fail "a client at Low couldn't start a server"
-got=$(low_on "$LOWSOCK" 'run-shell "echo hi"')
+got=$(low_on "$LOWSOCK" 'shell run "echo hi"')
 [ "$got" = hi ] || fail "at Low on a server at Low, run-shell gave '$got'"
 got=$($TEST_TMUX -L"$LOWSOCK" shell run 'echo hi' | tr -d '\r')
 [ "$got" = hi ] || fail "on a server at Low, a normal client's run-shell gave '$got'"
-low_on "$LOWSOCK" 'wait-for -S low-server' >/dev/null
+low_on "$LOWSOCK" 'channel signal low-server' >/dev/null
 wait $starter
 
 exit 0

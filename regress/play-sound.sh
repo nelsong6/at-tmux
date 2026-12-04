@@ -52,12 +52,12 @@ wait_for() {
 $TMUX -f/dev/null session new -d -x 80 -y 24 || exit 1
 $TMUX environment set -g PATH "$DIR/bin:/bin:/usr/bin"
 
-out=$($TMUX play-sound "$DIR/missing.wav" 2>&1) && fail "a missing file succeeded"
+out=$($TMUX sound play "$DIR/missing.wav" 2>&1) && fail "a missing file succeeded"
 echo "$out" | grep -q "can't read" || fail "wrong error: $out"
 
-$TMUX play-sound "$DIR/one.wav" || fail "the first sound failed"
+$TMUX sound play "$DIR/one.wav" || fail "the first sound failed"
 wait_for "started $DIR/one.wav"
-$TMUX play-sound "$DIR/two.wav" || fail "the second sound failed"
+$TMUX sound play "$DIR/two.wav" || fail "the second sound failed"
 wait_for "stopped $DIR/one.wav"
 wait_for "started $DIR/two.wav"
 grep -q " info sound played path=$DIR/two.wav socket=" "$DIR/tmux.log" ||
@@ -65,8 +65,8 @@ grep -q " info sound played path=$DIR/two.wav socket=" "$DIR/tmux.log" ||
 
 # -s plays nothing and records why, as a format for the target.
 $TMUX option set -w @hold 'landing x #1'
-$TMUX play-sound -t: -s 'held: #{@hold}' "$DIR/one.wav" || fail "-s failed"
-$TMUX play-sound -t: "$DIR/three.wav" || fail "a sound for a window failed"
+$TMUX sound play -t: -s 'held: #{@hold}' "$DIR/one.wav" || fail "-s failed"
+$TMUX sound play -t: "$DIR/three.wav" || fail "a sound for a window failed"
 wait_for "started $DIR/three.wav"
 [ "$(grep -c "started $DIR/one.wav" "$DIR/played")" = 1 ] ||
 	fail "-s played the sound: $(cat "$DIR/played")"
@@ -80,7 +80,7 @@ grep -q " error command failed command=\"sound play\" error=\"can't read $DIR/mi
 	fail "a sound that failed is not logged as an error: $(cat "$DIR/tmux.log")"
 
 $TMUX environment set -g PATH "$DIR/empty"
-out=$($TMUX play-sound "$DIR/two.wav" 2>&1) && fail "no player succeeded"
+out=$($TMUX sound play "$DIR/two.wav" 2>&1) && fail "no player succeeded"
 echo "$out" | grep -q "no sound player" || fail "wrong error: $out"
 
 exit 0

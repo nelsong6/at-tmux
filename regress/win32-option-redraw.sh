@@ -34,24 +34,24 @@ cd "$OUT" || exit 1
 # given sixel and titles by hand. Every surface reads @probe; window-style does
 # too, and gives a blue background only for "blue".
 cat >outer.conf <<EOF
-set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
+option set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
 # The outer server stands in for Windows Terminal, whose TERM is xterm-256color.
-set -g default-terminal xterm-256color
-set -g status off
-set -g window-size manual
+option set -g default-terminal xterm-256color
+option set -g status off
+option set -g tab-size manual
 EOF
 cat >test.conf <<EOF
-set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
-set -as terminal-features ',xterm-256color:sixel:title'
-set -g status-left ''
-set -g status-right 'S:#{@probe}:#{@claude}'
-set -g set-titles on
-set -g set-titles-string 'T:#{@probe}'
-set -g pane-border-status top
-set -g pane-border-format 'B:#{@probe}'
-set -g pane-border-style '#{?#{==:#{@probe},two},fg=red,fg=green}'
-set -g pane-active-border-style '#{?#{==:#{@probe},two},fg=red,fg=green}'
-set -g window-style '#{?#{==:#{@probe},blue},bg=blue,default}'
+option set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
+option set -as terminal-features ',xterm-256color:sixel:title'
+option set -g status-left ''
+option set -g status-right 'S:#{@probe}:#{@claude}'
+option set -g set-titles on
+option set -g set-titles-string 'T:#{@probe}'
+option set -g pane-border-status top
+option set -g pane-border-format 'B:#{@probe}'
+option set -g pane-border-style '#{?#{==:#{@probe},two},fg=red,fg=green}'
+option set -g pane-active-border-style '#{?#{==:#{@probe},two},fg=red,fg=green}'
+option set -g tab-style '#{?#{==:#{@probe},blue},bg=blue,default}'
 EOF
 
 # A red block 20 pixels wide and 12 high, on a cleared screen. The double quote
@@ -68,7 +68,7 @@ $TMUX -vv -f test.conf session new -d -n redraw -x60 -y16 \
 LEFT=$($TMUX pane list -F '#{pane_id}' | tr -d '\r')
 RIGHT=$($TMUX pane split -h -d -P -F '#{pane_id}' "Start-Sleep 120" | tr -d '\r')
 [ -n "$RIGHT" ] || { echo "split-window failed"; exit 1; }
-$OUTER -f outer.conf session new -d -x60 -y16 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
+$OUTER -f outer.conf session new -d -x60 -y16 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET session attach" \
     </dev/null || exit 1
 
 attached() {
@@ -172,8 +172,8 @@ pane_kept "@probe two"
 # set-window-status, which Claude's hooks run, is a user option too.
 before=$(wc -c <"$LOG")
 $TMUX tab set-status working || exit 1
-changed "set-window-status" 'S:two:working'
-pane_kept "set-window-status"
+changed "tab set-status" 'S:two:working'
+pane_kept "tab set-status"
 
 # An option only the status line reads.
 before=$(wc -c <"$LOG")

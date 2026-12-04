@@ -13,10 +13,10 @@ TMP=$(mktemp)
 trap "rm -f $TMP" 0 1 15
 
 cat <<EOF >$TMP
-set -g base-index 100
+option set -g base-index 100
 new
 set base-index 200
-neww
+tab new
 EOF
 
 $TMUX -f$TMP start

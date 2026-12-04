@@ -24,23 +24,23 @@ PS="$(cygpath -m "$POWERSHELL_EXE")"
 PICK="$(cygpath -m "$(dirname "$0")/win32-palette-pick.ps1")"
 
 cat >"$OUT/test.conf" <<EOF
-set -g default-shell "$PS"
-set -g status off
-bind -n F5 display-palette -w 100% -h 100% "$PS" -NoProfile -ExecutionPolicy Bypass -File "$PICK" -Dir "$(cygpath -m "$OUT")"
-bind -N 'Rename the window' n command-prompt -I'#W' { rename-window -- '%%' }
-bind -N 'Go to a window' W command-prompt -T window-target { select-window -t ':%%' }
-bind -n F7 display-palette -b none -w 100% -h 100% "$PS" -NoProfile -ExecutionPolicy Bypass -File "$PICK" -Dir "$(cygpath -m "$OUT")"
-bind -n M-w display-menu Split s { split-window } '' "#{?#{==:1,0},Never,}" x { kill-server } Last l { last-window }
-set -g @go-menu 'display-menu -T go "#{session_name}" g "select-window -t first"'
-set -s command-alias[100] 'go-to=run-shell -C "#{E:@go-menu}"'
-set -s command-alias-note[100] 'go-to=Go to a window = first'
-set -s command-alias-note[101] 'nothing-by-this-name=Never shown'
-set -s command-alias-tags[100] 'go-to=jump place,spot'
-set -s command-alias-tags[101] 'nothing-by-this-name=nevertag'
-set -g @no-menu 'display-menu -T none #{?#{==:1,0},"Never" n "kill-server",}'
-set -s command-alias[101] 'go-nowhere=run-shell -C "#{E:@no-menu}"'
-set -s command-alias[102] 'clock-mode=display-message clock'
-bind -n F6 reorder-session
+option set -g default-shell "$PS"
+option set -g status off
+key bind -n F5 palette open -w 100% -h 100% "$PS" -NoProfile -ExecutionPolicy Bypass -File "$PICK" -Dir "$(cygpath -m "$OUT")"
+key bind -N 'Rename the window' n command prompt -I'#W' { tab rename -- '%%' }
+key bind -N 'Go to a window' W command prompt -T window-target { tab select -t ':%%' }
+key bind -n F7 palette open -b none -w 100% -h 100% "$PS" -NoProfile -ExecutionPolicy Bypass -File "$PICK" -Dir "$(cygpath -m "$OUT")"
+key bind -n M-w menu open Split s { pane split } '' "#{?#{==:1,0},Never,}" x { ordos end } Last l { tab last }
+option set -g @go-menu 'menu open -T go "#{session_name}" g "tab select -t first"'
+option set -s command-alias[100] 'go-to=shell run -C "#{E:@go-menu}"'
+option set -s command-alias-note[100] 'go-to=Go to a window = first'
+option set -s command-alias-note[101] 'nothing-by-this-name=Never shown'
+option set -s command-alias-tags[100] 'go-to=jump place,spot'
+option set -s command-alias-tags[101] 'nothing-by-this-name=nevertag'
+option set -g @no-menu 'menu open -T none #{?#{==:1,0},"Never" n "ordos end",}'
+option set -s command-alias[101] 'go-nowhere=shell run -C "#{E:@no-menu}"'
+option set -s command-alias[102] 'clock-mode=message show clock'
+key bind -n F6 session reorder
 EOF
 $TMUX -f "$(cygpath -m "$OUT/test.conf")" new -d -x100 -y30 -n first \
     </dev/null || exit 1
@@ -48,7 +48,7 @@ $TMUX tab new -d -n second || exit 1
 
 "$PS" -NoProfile -ExecutionPolicy Bypass \
     -File "$(cygpath -w "$(dirname "$0")/win32-pty.ps1")" \
-    -Command "\"$(cygpath -wa "$TEST_TMUX")\" -L$TEST_SOCKET attach" \
+    -Command "\"$(cygpath -wa "$TEST_TMUX")\" -L$TEST_SOCKET session attach" \
     -Cols 100 -Rows 30 -ResizeFile "$(cygpath -w "$OUT/resize")" &
 HOST=$!
 attached() {
@@ -123,12 +123,12 @@ row '^0	go-to	Go to a window = first		[0-9]*	shell run miscellaneous jump place 
     fail_row "go-to does not carry its command-alias-tags" go-to
 row 'nevertag' && fail_row "tags for no alias were shown" nevertag
 row '^1	0		' || fail_row "no item in the run-shell -C menu" "^1	0"
-row "^0	go-nowhere	alias for run-shell.*		[0-9]*	shell run miscellaneous\$" ||
+row "^0	go-nowhere	alias for shell run.*		[0-9]*	shell run miscellaneous\$" ||
     fail_row "no row for a run-shell -C menu with nothing in it" go-nowhere
 # An alias that takes a command's name replaces that command's row, as typing
 # the name runs the alias.
 { [ "$(tr -d '\r' <"$OUT/rows" | grep -c '^0	clock-mode	')" = 1 ] &&
-    row '^0	clock-mode	alias for display-message clock	'; } ||
+    row '^0	clock-mode	alias for message show clock	'; } ||
     fail_row "clock-mode is not one alias row" clock-mode
 
 # A folder of windows, for a window prompt and a chooser's windows alike, has

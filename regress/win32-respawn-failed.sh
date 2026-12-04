@@ -24,7 +24,7 @@ CMDEXE=$(cygpath -w "$SYSTEMROOT/System32/cmd.exe")
 MISSING=no-such-program-tmux62
 WHY="^can't start $MISSING: The system cannot find the file specified$"
 CFG=$(mktemp)
-printf "set -g default-shell '%s'\n" "$COMSPEC" >"$CFG"
+printf "option set -g default-shell '%s'\n" "$COMSPEC" >"$CFG"
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$TMUX ordos end 2>/dev/null; rm -f $CFG" 0 1 15
 
@@ -88,9 +88,9 @@ shows_dead w:^ "a second failed respawn"
 wait_until died_ran || fail "pane-died didn't run after a second failed respawn"
 
 $TMUX pane capture -P -p -t w:^ >/dev/null 2>&1
-alive "capture-pane -P on the dead pane"
+alive "pane capture -P on the dead pane"
 $TMUX pane send-keys -R -t w:^ 2>/dev/null
-alive "send-keys -R on the dead pane"
+alive "pane send-keys -R on the dead pane"
 
 $TMUX pane respawn -k -t w:^ "$CMDEXE" //k echo tmux61-back ||
     fail "respawn of cmd.exe"

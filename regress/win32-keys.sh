@@ -21,7 +21,7 @@ wait_gone
 # The panes run cmd.exe, which CI gets anyway (SHELL is unset there); key
 # handling differs by shell.
 CFG=$(mktemp)
-printf "set -g default-shell '%s'\n" "$COMSPEC" >$CFG
+printf "option set -g default-shell '%s'\n" "$COMSPEC" >$CFG
 trap "rm -f $CFG; $TMUX ordos end 2>/dev/null" 0 1 15
 FAIL=0
 
@@ -173,7 +173,7 @@ $TMUX pane send-keys -tkeys "set TMUX=" Enter \
 wait_until has_clients $INNER ||
 	fail "inner client never attached"
 # Ctrl+B is the at menu, so the prompt is opened on the client by command.
-$INNER command prompt -b -t "$($INNER list-clients -F '#{client_name}' | tr -d '\r')"
+$INNER command prompt -b -t "$($INNER client list -F '#{client_name}' | tr -d '\r')"
 wait_for keys "^: *$" || fail "prompt never opened"
 $TMUX pane send-keys -tkeys "abcX" BSpace "deY" Left DC
 wait_for keys "^:abcde *$" ||

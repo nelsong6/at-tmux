@@ -25,17 +25,17 @@ OUT=$(mktemp -d)
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; rm -rf $OUT" 0 1 15
 
-SHELL_CFG="set -g default-shell '$(cygpath -w "$SYSTEMROOT")\\System32\\cmd.exe'"
+SHELL_CFG="option set -g default-shell '$(cygpath -w "$SYSTEMROOT")\\System32\\cmd.exe'"
 CFG="$OUT/single.conf"
-printf '%s\nset -g status-position top\nset -g status-right ""\n' "$SHELL_CFG" >"$CFG"
+printf '%s\noption set -g status-position top\noption set -g status-right ""\n' "$SHELL_CFG" >"$CFG"
 OUTER_CFG="$OUT/outer.conf"
-printf '%s\nset -g status off\n' "$SHELL_CFG" >"$OUTER_CFG"
+printf '%s\noption set -g status off\n' "$SHELL_CFG" >"$OUTER_CFG"
 
 $TMUX -f "$CFG" session new -d -x60 -y10 -n one </dev/null || exit 1
 $TMUX tab new -d -n two || exit 1
 $TMUX tab new -n three || exit 1
 $OUTER -f "$OUTER_CFG" session new -d -x60 -y10 \
-    "\"$(cygpath -wa "$TEST_TMUX")\" -L$TEST_SOCKET attach" </dev/null ||
+    "\"$(cygpath -wa "$TEST_TMUX")\" -L$TEST_SOCKET session attach" </dev/null ||
     exit 1
 
 attached() {

@@ -25,7 +25,7 @@ $TMUX key bind -n C-t client switch -T ctrl-t -H -R 'tab new -n plain' ||
     exit 1
 $TMUX key bind -T ctrl-t C-a tab new -n leaf || exit 1
 
-$TMUX_OUTER -f/dev/null session new -d -x100 -y30 "$TMUX attach" </dev/null || exit 1
+$TMUX_OUTER -f/dev/null session new -d -x100 -y30 "$TMUX session attach" </dev/null || exit 1
 attached() {
 	[ -n "$($TMUX client list 2>/dev/null)" ]
 }

@@ -35,25 +35,25 @@ fail() {
 
 CFG="$OUT/csi-u.conf"
 cat >"$CFG" <<EOF
-set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
-set -g status off
-set -s extended-keys on
-set -s terminal-features[90] 'xterm-256color:extkeys'
-bind -n Escape set -g @got Escape
-bind -n M-[ set -g @got M-[
-bind -n C-a set -g @got C-a
-bind -n M-Escape set -g @got M-Escape
-bind -n KPEnter set -g @got KPEnter
-bind -n KP5 set -g @got KP5
-bind -n KP. set -g @got KP.
-bind -n Up set -g @got Up
-bind -n PageDown set -g @got PageDown
-bind -n = set -g @got =
+option set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
+option set -g status off
+option set -s extended-keys on
+option set -s terminal-features[90] 'xterm-256color:extkeys'
+key bind -n Escape option set -g @got Escape
+key bind -n M-[ option set -g @got M-[
+key bind -n C-a option set -g @got C-a
+key bind -n M-Escape option set -g @got M-Escape
+key bind -n KPEnter option set -g @got KPEnter
+key bind -n KP5 option set -g @got KP5
+key bind -n KP. option set -g @got KP.
+key bind -n Up option set -g @got Up
+key bind -n PageDown option set -g @got PageDown
+key bind -n = option set -g @got =
 EOF
 
 $TMUX -f "$CFG" session new -d -x40 -y10 "Start-Sleep 60" </dev/null || exit 1
 $OUTER -f "$CFG" session new -d -x40 -y10 -e TERM=xterm-256color \
-    "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" </dev/null || exit 1
+    "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET session attach" </dev/null || exit 1
 
 attached() {
 	[ -n "$($TMUX client list 2>/dev/null)" ]

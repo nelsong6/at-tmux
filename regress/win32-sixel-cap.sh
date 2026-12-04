@@ -32,12 +32,12 @@ trap '$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; cd /; wait_unti
 cd "$OUT" || exit 1
 
 cat >test.conf <<EOF
-set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
+option set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
 # The outer server stands in for Windows Terminal, whose TERM is xterm-256color.
-set -g default-terminal xterm-256color
-set -g status off
-set -g window-size manual
-set -as terminal-features ',xterm-256color:sixel'
+option set -g default-terminal xterm-256color
+option set -g status off
+option set -g tab-size manual
+option set -as terminal-features ',xterm-256color:sixel'
 EOF
 
 # A pane's program: Draw N R G B draws image N, a pixel of colour R, G, B (out
@@ -64,7 +64,7 @@ $TMUX pane split -h -t:^.0 "$PROGRAM"\
 "Await b; foreach (\$n in 1..20) { Draw \$n 0 \$n 0 }; "\
 "Await b-alternate; $ALTERNATE; foreach (\$n in 1..21) { Draw \$n 0 0 \$n }; "\
 "Await b-main; $MAIN; Start-Sleep 120" </dev/null || exit 1
-$OUTER -f test.conf session new -d -x60 -y30 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
+$OUTER -f test.conf session new -d -x60 -y30 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET session attach" \
     </dev/null || exit 1
 
 attached() {

@@ -21,7 +21,7 @@ wait_gone
 # per count.
 PING='%SystemRoot%\System32\ping.exe -n'
 CFG=$(mktemp)
-printf "set -g default-shell '%s'\n" "$COMSPEC" >"$CFG"
+printf "option set -g default-shell '%s'\n" "$COMSPEC" >"$CFG"
 OUT=$(mktemp)
 CTL=$(mktemp)
 FAIL=0

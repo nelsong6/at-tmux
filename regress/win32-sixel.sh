@@ -33,12 +33,12 @@ cd "$OUT" || exit 1
 # Windows are sized by hand: resizing a pane drops its images, and the resize
 # below is the client's alone.
 cat >test.conf <<EOF
-set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
+option set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
 # The outer server stands in for Windows Terminal, whose TERM is xterm-256color.
-set -g default-terminal xterm-256color
-set -g status off
-set -g window-size manual
-set -as terminal-features ',xterm-256color:sixel'
+option set -g default-terminal xterm-256color
+option set -g status off
+option set -g tab-size manual
+option set -as terminal-features ',xterm-256color:sixel'
 EOF
 
 # A red block 20 pixels wide and 12 high, on a cleared screen. The double quote
@@ -49,7 +49,7 @@ PRINT="[Console]::Write($E + '[H' + $E + '[2J' + $E + 'Pq' + $Q + '1;1;20;12#1;2
 $TMUX -vv -f test.conf session new -d -x40 -y10 \
     "while (-not (Test-Path '$(cygpath -m "$OUT/go")')) { Start-Sleep -Milliseconds 50 }; $PRINT; Start-Sleep 60" \
     </dev/null || exit 1
-$OUTER -f test.conf session new -d -x40 -y10 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
+$OUTER -f test.conf session new -d -x40 -y10 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET session attach" \
     </dev/null || exit 1
 
 attached() {

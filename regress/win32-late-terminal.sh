@@ -31,14 +31,14 @@ fail() {
 
 CFG="$OUT/late.conf"
 cat >"$CFG" <<EOF
-set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
-set -g status off
-set -s extended-keys on
+option set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
+option set -g status off
+option set -s extended-keys on
 # The outer server stands in for Windows Terminal, whose TERM is xterm-256color.
-set -g default-terminal xterm-256color
-set -su terminal-features[90]
-set -su terminal-overrides[90]
-set -s exit-empty off
+option set -g default-terminal xterm-256color
+option set -su terminal-features[90]
+option set -su terminal-overrides[90]
+option set -s exit-empty off
 EOF
 
 ABS=$(cygpath -ma "$TEST_TMUX")
@@ -51,7 +51,7 @@ wait_until server_up || { echo "server never started"; exit 1; }
 $TMUX session new -d -x40 -y10 "Start-Sleep 120" </dev/null || exit 1
 
 $OUTER -f "$CFG" session new -d -x40 -y10 -e TERM=xterm-256color \
-    "& '$ABS' -L$TEST_SOCKET attach" </dev/null || exit 1
+    "& '$ABS' -L$TEST_SOCKET session attach" </dev/null || exit 1
 
 attached() {
 	[ -n "$($TMUX client list 2>/dev/null)" ]

@@ -14,19 +14,19 @@ $TMUX -f/dev/null session new -d -x200 -y200 || exit 1
 $TMUX -f/dev/null pane split || exit 1
 sleep 1
 cat <<EOF|$TMUX -C session attach >$TMP
-refresh-client -C 200x200
-selectp -t%0
-splitw
-neww
-splitw
-selectp -t%0
-killp -t%1
-swapp -t%2 -s%3
-neww
-splitw
-splitw
-selectl tiled
-killw
+client refresh -C 200x200
+pane select -t%0
+pane split
+tab new
+pane split
+pane select -t%0
+pane kill -t%1
+pane swap -t%2 -s%3
+tab new
+pane split
+pane split
+layout select tiled
+tab kill
 EOF
 sleep 1
 $TMUX session has || exit 1

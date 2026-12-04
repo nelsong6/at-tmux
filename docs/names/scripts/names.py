@@ -28,6 +28,13 @@ for w in ('set-window-option', 'setw'):
     NEW[w] = 'option set -w'
 for w in ('show-window-options', 'showw'):
     NEW[w] = 'option show -w'
+# Each noun's verbs, so text already in the new names is left (names-4).
+VERBS = {}
+for name, alias, noun, verb in entries():
+    if noun and verb:
+        VERBS.setdefault(noun, set()).add(verb)
+VERBS.setdefault('channel', set()).update({'signal', 'lock', 'unlock'})
+VERBS.setdefault('bar', set()).add('toggle')
 # wait-for's flags are verbs of their own
 WAIT = {'-S': 'channel signal', '-L': 'channel lock', '-U': 'channel unlock'}
 # Command aliases of ours named like a command: invoked by that name they are the
@@ -192,6 +199,13 @@ def rename(text, at_command=True):
                 out.append(NEW[w])
             else:
                 out.append(w)
+            continue
+        # Already a noun and its verb (names-4: "menu open" isn't the alias menu).
+        j = k
+        while j < len(toks) and toks[j][0] == 'space':
+            j += 1
+        if j < len(toks) and toks[j][0] == 'word' and toks[j][1] in VERBS.get(w, ()):
+            out.append(w)
             continue
         if w in NEW:
             out.append(NEW[w])

@@ -15,7 +15,7 @@ OUT=$(mktemp)
 trap "rm -f $TMP $OUT" 0 1 15
 
 cat <<EOF >$TMP
-if 'true' 'wibble wobble'
+shell if 'true' 'wibble wobble'
 EOF
 
 $TMUX -f$TMP -C session new <<EOF >$OUT
