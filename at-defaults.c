@@ -279,9 +279,10 @@ static const char *const at_commands[] = {
 	"bind -n M-BTab run-shell -C '#{E:@at-menu} --open windows'",
 
 	/*
-	 * Ctrl+T chords (keys pressed while Ctrl stays held): a plain window on
-	 * release, or a window on the at menu (+a), Claude (+c), Codex (+o), or an
-	 * agent in the repo of the app in this tab (+r, +e). @claude-app is the app
+	 * Ctrl+T chords (keys pressed while Ctrl stays held): a window on the at
+	 * menu on release or +a, whose terminal entry is a plain window (TMUX-278,
+	 * Nelson: Ctrl+T opens the at menu by default), or Claude (+c), Codex (+o),
+	 * or an agent in the repo of the app in this tab (+r, +e). @claude-app is the app
 	 * a Claude window runs, which fzt-automate reads (ATC-7). With at-claude,
 	 * +c starts it on its own repo list straight away: through fzt-automate's
 	 * launch-claude it waited on another program, two tmux calls and a respawn,
@@ -289,8 +290,9 @@ static const char *const at_commands[] = {
 	 * launch-claude, which picks the folder before starting it.
 	 */
 	"set -g @claude-app at-claude",
-	"bind -n C-t switch-client -T ctrl-t -H -R new-window",
-	"bind -T ctrl-t C-a run-shell -C 'new-window -o remain-on-exit=failed \"#{@fzt-automate}\" --run'",
+	"set -g @at-menu-tab 'new-window -o remain-on-exit=failed \"#{@fzt-automate}\" --run'",
+	"bind -n C-t switch-client -T ctrl-t -H -R 'run-shell -C \"#{E:@at-menu-tab}\"'",
+	"bind -T ctrl-t C-a run-shell -C '#{E:@at-menu-tab}'",
 	"bind -T ctrl-t C-c if -F '#{==:#{@claude-app},at-claude}' "
 	    "{ new-window -c '" AT_REPOS "' -o remain-on-exit=failed '" AT_HOME_TOOL("at-claude", "at-claude") "' -pick-repo } "
 	    "{ run-shell -C 'new-window -o remain-on-exit=failed \"#{@fzt-automate}\" launch-claude' }",

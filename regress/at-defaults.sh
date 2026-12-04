@@ -33,6 +33,12 @@ $TMUX list-keys -T root C-Tab 2>/dev/null | grep -q 'next-window$' ||
 	fail "Ctrl+Tab isn't the next window"
 $TMUX list-keys -T root C-b 2>/dev/null | grep -q '@at-menu' ||
 	fail "Ctrl+B isn't the at menu"
+$TMUX list-keys -T root C-t 2>/dev/null | grep -q '@at-menu-tab' ||
+	fail "Ctrl+T on release doesn't open the at menu: $($TMUX list-keys -T root C-t)"
+$TMUX list-keys -T ctrl-t C-a 2>/dev/null | grep -q '@at-menu-tab' ||
+	fail "Ctrl+T Ctrl+A doesn't open the at menu"
+$TMUX show -gv @at-menu-tab | grep -q -e '--run$' ||
+	fail "@at-menu-tab doesn't run the at menu: $($TMUX show -gv @at-menu-tab)"
 $TMUX list-keys -T ctrl-t C-c 2>/dev/null | grep -q -e '-pick-repo' ||
 	fail "Ctrl+T Ctrl+C doesn't start at-claude on its repo list"
 $TMUX list-keys -T ctrl-t C-c 2>/dev/null | grep -q 'launch-claude' ||
