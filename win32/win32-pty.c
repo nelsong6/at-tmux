@@ -417,6 +417,28 @@ out:
 	return (ok ? 0 : -1);
 }
 
+/*
+ * pty's program is the one it had before a successor (win32_pty_succeed) that
+ * ended before it was up: a copy of process, pid.
+ */
+void
+win32_pty_restore(struct win32_pty *pty, HANDLE process, pid_t pid)
+{
+	HANDLE	mine;
+
+	if (pty == NULL || process == NULL ||
+	    !DuplicateHandle(GetCurrentProcess(), process, GetCurrentProcess(),
+	    &mine, 0, FALSE, DUPLICATE_SAME_ACCESS))
+		return;
+	if (pty->hProcess != NULL)
+		CloseHandle(pty->hProcess);
+	if (pty->hThread != NULL)
+		CloseHandle(pty->hThread);
+	pty->hProcess = mine;
+	pty->hThread = NULL;
+	pty->dwProcessId = (DWORD)pid;
+}
+
 int
 win32_pty_resize(struct win32_pty *pty, int cols, int rows)
 {

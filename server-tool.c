@@ -2042,7 +2042,14 @@ server_tool_dispatch(struct client *c, struct imsg *imsg)
 
 	/* Events come from now on, each with this request's id. */
 	if (r->request_case == AT__REQUEST__REQUEST_SUBSCRIBE) {
+		struct tool_request	 taken = { .c = c, .id = ts->id };
+		At__Answer		*done;
+
 		server_tool_subscribe(c, ts->id, r->subscribe);
+		/* Answered once taken: nothing after the call can be missed. */
+		done = server_tool_new_done();
+		server_tool_send(&taken, done);
+		at__answer__free_unpacked(done, NULL);
 		at__to_sessions__free_unpacked(ts, NULL);
 		return;
 	}
