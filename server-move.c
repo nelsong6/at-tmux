@@ -693,6 +693,7 @@ struct move_pending {
 	pid_t			 new_pid;
 	uint64_t		 new_id;
 	int			 restoring;	/* its old copy is starting again */
+	int			 lost;		/* and that failed too */
 	char			*reason;	/* why the new copy failed */
 	long long		 exit;
 	char			*output;
@@ -895,6 +896,7 @@ move_pending_done(struct move_pending *mp, At__MoveOutcome outcome,
 static void
 move_pending_restored(struct move_pending *mp, At__RoleRestored restored)
 {
+	mp->lost = (restored == AT__ROLE_RESTORED__ROLE_RESTORED_FAILED);
 	move_pending_done(mp, AT__MOVE_OUTCOME__MOVE_FAILED, mp->reason,
 	    mp->exit, mp->output, mp->new_pid, restored);
 }
@@ -1110,8 +1112,9 @@ move_pendings_free(struct move_run *run)
 		    (wp = window_pane_find_by_id(mp->pane - 1)) != NULL) {
 			options_set_number(wp->options, "remain-on-exit",
 			    mp->remain - 1);
-			/* Dead and not kept, it goes as it would have. */
-			if ((wp->flags & PANE_EXITED) && mp->remain == 1)
+			/* Dead with nothing running again, it goes as it would have. */
+			if (mp->lost && (wp->flags & PANE_EXITED) &&
+			    mp->remain == 1)
 				server_destroy_pane(wp, 1);
 		}
 		cmd_free_argv(mp->argc, mp->argv);
