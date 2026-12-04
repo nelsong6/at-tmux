@@ -1692,6 +1692,47 @@ upgrade_restore_client(struct upgrade_reader *r)
 	upgrade_nattaches++;
 }
 
+/*
+ * The command clients the old build carried waiting on a channel, each waiting
+ * there again, and the channels signalled with nobody waiting (upgrade_save).
+ * A build before them wrote neither.
+ */
+static int
+upgrade_restore_waits(struct upgrade_reader *r)
+{
+	struct client	*c;
+	char		*name;
+	u_int		 n, i, id;
+
+	if (r->left == 0)
+		return (r->error ? -1 : 0);
+	n = upr_u32(r);
+	if (r->error || n > r->left)
+		return (-1);
+	for (i = 0; i < n && !r->error; i++) {
+		id = upr_u32(r);
+		if ((name = upr_str(r)) == NULL)
+			return (-1);
+		TAILQ_FOREACH(c, &clients, entry) {
+			if (c->id == id)
+				break;
+		}
+		if (c != NULL)
+			cmd_wait_for_carry(name, c);
+		free(name);
+	}
+	n = upr_u32(r);
+	if (r->error || n > r->left)
+		return (-1);
+	for (i = 0; i < n && !r->error; i++) {
+		if ((name = upr_str(r)) == NULL)
+			return (-1);
+		cmd_wait_for_carry_woken(name);
+		free(name);
+	}
+	return (r->error ? -1 : 0);
+}
+
 /* Attach each restored client to its session, as the old build had it. */
 static int
 upgrade_attach_clients(char **cause)
@@ -1787,8 +1828,11 @@ upgrade_busy(void)
 		    !TAILQ_EMPTY(&c->input_requests)))
 			xasprintf(&reason, "window %s is asked for its clipboard",
 			    c->name);
-		else if (~c->flags & CLIENT_ATTACHED)
-			xasprintf(&reason, "a tmux command is running");
+		else if (~c->flags & CLIENT_ATTACHED) {
+			/* One waiting on a channel, and only that, is carried. */
+			if (cmd_wait_for_client_channel(c) == NULL)
+				xasprintf(&reason, "a tmux command is running");
+		}
 		else if (c->tty_token != NULL)
 			xasprintf(&reason, "client %s is connecting", c->name);
 		else if (c->overlay_draw != NULL)
@@ -2004,7 +2048,9 @@ upgrade_save(struct evbuffer *evb, int child, int child_pid, char **cause)
 	struct window		*w;
 	struct session		*s;
 	struct client		*c;
-	u_int			 n, next_window, next_pane;
+	u_int			 n, i, next_window, next_pane;
+	char			**woken;
+	const char		*name;
 
 	o = evbuffer_new();
 	window_get_next_ids(&next_window, &next_pane);
@@ -2052,6 +2098,29 @@ upgrade_save(struct evbuffer *evb, int child, int child_pid, char **cause)
 			return (-1);
 		}
 	}
+
+	/*
+	 * Then the command clients waiting on a channel, by number, with it, and
+	 * the channels signalled with nobody waiting (cmd-wait-for.c), which a
+	 * build before them neither wrote nor reads.
+	 */
+	n = 0;
+	TAILQ_FOREACH(c, &clients, entry)
+		n += (cmd_wait_for_client_channel(c) != NULL);
+	upw_u32(evb, n);
+	TAILQ_FOREACH(c, &clients, entry) {
+		if ((name = cmd_wait_for_client_channel(c)) == NULL)
+			continue;
+		upw_u32(evb, c->id);
+		upw_str(evb, name);
+	}
+	n = cmd_wait_for_woken(&woken);
+	upw_u32(evb, n);
+	for (i = 0; i < n; i++) {
+		upw_str(evb, woken[i]);
+		free(woken[i]);
+	}
+	free(woken);
 	return (0);
 }
 
@@ -2454,6 +2523,10 @@ sessions_restore(struct handover_reader *hr, uint32_t version, char **cause)
 		upgrade_restore_client(r);
 	if (r->error) {
 		*cause = xstrdup("can't take over the clients");
+		return (-1);
+	}
+	if (upgrade_restore_waits(r) != 0) {
+		*cause = xstrdup("can't take over the waits on channels");
 		return (-1);
 	}
 	cfg_finished = 1;
