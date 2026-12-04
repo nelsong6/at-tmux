@@ -37,6 +37,10 @@
 #include "at-glue.h"
 
 static void	server_window_shown_check(struct client *);
+static void	server_window_picture_sent(void);
+static void	server_window_picture_lost(struct client *);
+static void	server_window_picture_taken(struct client *,
+		    const At__PictureTaken *);
 
 /* After the attach command: a window that didn't attach ends. */
 static enum cmd_retval
@@ -569,6 +573,9 @@ server_window_dispatch(struct client *c, struct imsg *imsg)
 		    fw->shown->native);
 		server_window_shown_check(c);
 		break;
+	case AT__FROM_WINDOW__MESSAGE_PICTURE_TAKEN:
+		server_window_picture_taken(c, fw->picture_taken);
+		break;
 	default:
 		goto bad;
 	}
@@ -651,6 +658,7 @@ server_window_shown_sent(void)
 			free(sw);
 		}
 	}
+	server_window_picture_sent();
 }
 
 /* A window's connection has gone: what waited on it is told so. */
@@ -668,6 +676,7 @@ server_window_shown_lost(struct client *c)
 		cmdq_continue(sw->item);
 		free(sw);
 	}
+	server_window_picture_lost(c);
 }
 
 static enum cmd_retval	cmd_wait_shown_exec(struct cmd *, struct cmdq_item *);
@@ -709,5 +718,201 @@ cmd_wait_shown_exec(__unused struct cmd *self, struct cmdq_item *item)
 	sw->item = item;
 	sw->c = found;
 	TAILQ_INSERT_TAIL(&shown_waits, sw, entry);
+	return (CMD_RETURN_WAIT);
+}
+
+/* -------------------------------------------------------- window-picture */
+
+/*
+ * window-picture: the picture of the window showing a session, from the
+ * window's own renderer, never a capture API (ATT-128). Its mark is wait-shown's:
+ * the last Draw sent to that window once the pass the ask ran in has sent its
+ * batches. Once fixed, the window is asked for the frame holding it (ToWindow
+ * Picture) and writes it to the file; its PictureTaken answers the asker. The
+ * window answers its asks in order, so each answer is the oldest ask sent to it.
+ * A picture is never of no Draw at all: an ask whose window has been sent
+ * nothing yet makes it draw, and waits for a pass that sends a batch.
+ */
+struct picture_wait {
+	struct cmdq_item		*item;
+	struct client			*c;
+	char				*file;
+	uint64_t			 through;	/* 0: not fixed yet */
+	int				 asked;		/* Picture sent */
+	TAILQ_ENTRY(picture_wait)	 entry;
+};
+static TAILQ_HEAD(, picture_wait) picture_waits =
+    TAILQ_HEAD_INITIALIZER(picture_waits);
+
+static void
+server_window_picture_free(struct picture_wait *pw)
+{
+	TAILQ_REMOVE(&picture_waits, pw, entry);
+	free(pw->file);
+	free(pw);
+}
+
+/* Ask the window for the frame holding pw's mark. */
+static void
+server_window_picture_ask(struct picture_wait *pw)
+{
+	At__FromSessions	 fs = AT__FROM_SESSIONS__INIT;
+	At__ToWindow		 tw = AT__TO_WINDOW__INIT;
+	At__Picture		 p = AT__PICTURE__INIT;
+	struct client		*c = pw->c;
+	size_t			 size;
+	uint8_t			*buf;
+
+	p.through = pw->through;
+	p.file = pw->file;
+	tw.message_case = AT__TO_WINDOW__MESSAGE_PICTURE;
+	tw.picture = &p;
+	fs.message_case = AT__FROM_SESSIONS__MESSAGE_WINDOW;
+	fs.window = &tw;
+	size = at__from_sessions__get_packed_size(&fs);
+	buf = xmalloc(size == 0 ? 1 : size);
+	at__from_sessions__pack(&fs, buf);
+	if (proc_send(c->peer, MSG_WINDOW, -1, buf, size) != 0)
+		log_debug("%s: picture not asked", c->name);
+	else if (tty_record_wanted())
+		tty_record_window(c, buf, size);
+	free(buf);
+	pw->asked = 1;
+	log_debug("%s: picture through %llu asked", c->name,
+	    (unsigned long long)pw->through);
+}
+
+/* This pass's batches have gone: each new ask's mark is its window's last Draw. */
+static void
+server_window_picture_sent(void)
+{
+	struct picture_wait	*pw, *pw1;
+
+	TAILQ_FOREACH_SAFE(pw, &picture_waits, entry, pw1) {
+		if (pw->through != 0)
+			continue;
+		pw->through = tty_cells_update(&pw->c->tty);
+		if (pw->through != 0)
+			server_window_picture_ask(pw);
+	}
+}
+
+/* The window has written a picture, or says why not: the oldest ask sent to it. */
+static void
+server_window_picture_taken(struct client *c, const At__PictureTaken *taken)
+{
+	struct picture_wait	*pw;
+	At__PictureTaken	*m;
+
+	TAILQ_FOREACH(pw, &picture_waits, entry) {
+		if (pw->c == c && pw->asked)
+			break;
+	}
+	if (pw == NULL) {
+		log_debug("%s: a picture nobody asked for", c->name);
+		return;
+	}
+	if (taken->error != NULL && *taken->error != '\0')
+		cmdq_error(pw->item, "%s", taken->error);
+	else if (taken->through < pw->through) {
+		cmdq_error(pw->item, "the window wrote a frame older than what was "
+		    "drawn (through %llu, drawn through %llu)",
+		    (unsigned long long)taken->through,
+		    (unsigned long long)pw->through);
+	} else {
+		m = xcalloc(1, sizeof *m);
+		at__picture_taken__init(m);
+		m->through = taken->through;
+		m->width = taken->width;
+		m->height = taken->height;
+		m->file = xstrdup(pw->file);
+		m->error = xstrdup("");
+		cmdq_print(pw->item, "picture through %llu %ux%u %s",
+		    (unsigned long long)m->through, m->width, m->height, m->file);
+		at_glue_answer_picture(pw->item, m);
+	}
+	cmdq_continue(pw->item);
+	server_window_picture_free(pw);
+}
+
+/* A window's connection has gone: its asks are told so. */
+static void
+server_window_picture_lost(struct client *c)
+{
+	struct picture_wait	*pw, *pw1;
+
+	TAILQ_FOREACH_SAFE(pw, &picture_waits, entry, pw1) {
+		if (pw->c != c)
+			continue;
+		cmdq_error(pw->item, "the window went before it wrote the picture");
+		cmdq_continue(pw->item);
+		server_window_picture_free(pw);
+	}
+}
+
+/* Whether a file names its folder from the root: the window writes it, not the asker. */
+static int
+server_window_full_path(const char *f)
+{
+#ifdef _WIN32
+	if (((f[0] >= 'A' && f[0] <= 'Z') || (f[0] >= 'a' && f[0] <= 'z')) &&
+	    f[1] == ':' && (f[2] == '\\' || f[2] == '/'))
+		return (1);
+	return ((f[0] == '\\' || f[0] == '/') && (f[1] == '\\' || f[1] == '/'));
+#else
+	return (f[0] == '/');
+#endif
+}
+
+static enum cmd_retval	cmd_window_picture_exec(struct cmd *, struct cmdq_item *);
+
+const struct cmd_entry cmd_window_picture_entry = {
+	.name = "window-picture",
+	.alias = NULL,
+
+	.args = { "t:", 1, 1, NULL },
+	.usage = CMD_TARGET_SESSION_USAGE " file",
+
+	.target = { 't', CMD_FIND_SESSION, 0 },
+
+	.flags = 0,
+	.exec = cmd_window_picture_exec
+};
+
+static enum cmd_retval
+cmd_window_picture_exec(struct cmd *self, struct cmdq_item *item)
+{
+	struct args		*args = cmd_get_args(self);
+	struct session		*s = cmdq_get_target(item)->s;
+	const char		*file = args_string(args, 0);
+	struct client		*c, *found = NULL;
+	struct picture_wait	*pw;
+
+	if (!server_window_full_path(file)) {
+		cmdq_error(item, "%s is not a full path: the window writes it, "
+		    "from its own folder", file);
+		return (CMD_RETURN_ERROR);
+	}
+	/* The window showing it; of several, the one used last (as wait-shown). */
+	TAILQ_FOREACH(c, &clients, entry) {
+		if ((~c->flags & CLIENT_CELLS) ||
+		    (c->flags & (CLIENT_DEAD|CLIENT_EXIT)) || c->session != s)
+			continue;
+		if (found == NULL || timercmp(&c->activity_time,
+		    &found->activity_time, >))
+			found = c;
+	}
+	if (found == NULL) {
+		cmdq_error(item, "no window shows session %s", s->name);
+		return (CMD_RETURN_ERROR);
+	}
+	/* A window sent nothing yet draws now: no picture is of no Draw. */
+	if (tty_cells_update(&found->tty) == 0)
+		server_redraw_client(found);
+	pw = xcalloc(1, sizeof *pw);
+	pw->item = item;
+	pw->c = found;
+	pw->file = xstrdup(file);
+	TAILQ_INSERT_TAIL(&picture_waits, pw, entry);
 	return (CMD_RETURN_WAIT);
 }
