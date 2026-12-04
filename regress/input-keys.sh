@@ -13,17 +13,32 @@ $TMUX set -g escape-time 0
 
 exit_status=0
 
+# Until pane $1's first line holds $2, for at most 10 s.
+wait_shown () {
+	n=0
+	while [ "$n" -lt 100 ]; do
+		$TMUX capturep -pt"$1" | head -1 | grep -q -- "$2" && return 0
+		sleep 0.1
+		n=$((n + 1))
+	done
+	return 1
+}
+
 assert_key () {
 	key=$1
 	expected_code=$2
 
-	W=$($TMUX new-window -P -- sh -c 'stty raw -echo && cat -tv')
+	# Keys sent before stty raw has run go through the line discipline,
+	# which eats C-d and C-u and echoes the rest (seen under load): send
+	# them once the program says it is raw, and read once EOL shows.
+	W=$($TMUX new-window -P -- sh -c 'stty raw -echo && printf RAW && cat -tv')
+	wait_shown "$W" RAW || { echo "[FAIL] $key: the pane never went raw"; exit 1; }
 	$TMUX send-keys -t$W "$key" 'EOL' || exit 1
-	sleep 0.2
+	wait_shown "$W" EOL || echo "[FAIL] $key: EOL never shown"
 
 	actual_code=$($TMUX capturep -pt$W | \
 			      head -1 | \
-			      sed -e 's/EOL.*$//')
+			      sed -e 's/^RAW//' -e 's/EOL.*$//')
 	$TMUX kill-window -t$W || exit 1
 
 	if [ "$actual_code" = "$expected_code" ]; then

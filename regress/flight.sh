@@ -8,8 +8,10 @@ PATH=/bin:/usr/bin
 TERM=screen
 
 [ -z "$TEST_TMUX" ] && TEST_TMUX=$(readlink -f ../tmux)
-TMUX="$TEST_TMUX -Lflight-$$"
+TMUX="$TEST_TMUX -v -Lflight-$$"
 OUT=$(mktemp -d) || exit 1
+# -v logs (ordos-server-<pid>.log) go to the folder fail() keeps.
+cd "$OUT" || exit 1
 ORDOS_FLIGHT_DIR=$OUT/flight
 ORDOS_LOG=$OUT/tmux.log
 export ORDOS_FLIGHT_DIR ORDOS_LOG
@@ -18,6 +20,10 @@ trap '$TMUX kill-server 2>/dev/null; rm -rf "$OUT"' 0 1 15
 fail() {
 	echo "FAIL: $1"
 	ls -la "$OUT/flight" 2>/dev/null
+	# What the servers left (their -v logs, records, tmux.log), kept past
+	# the trap so a failure can be explained (TMUX-280: one wasn't).
+	cp -r "$OUT" "${TMPDIR:-/tmp}/flight-failed-$$" 2>/dev/null &&
+	    echo "kept in ${TMPDIR:-/tmp}/flight-failed-$$"
 	exit 1
 }
 wait_for() {
