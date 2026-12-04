@@ -690,7 +690,7 @@ fn every_field_is_typed() {
     assert!(out.status.success(), "set-buffer");
 
     let fields = every_field();
-    assert_eq!(fields.len(), 191, "the language's fields");
+    assert_eq!(fields.len(), 192, "the language's fields");
     let asked: Vec<FieldRef> = fields.iter().map(|f| known(*f)).collect();
     // Panes and windows of the whole server; sessions, clients and buffers
     // are the server's already (their commands have no -a).
@@ -1883,28 +1883,46 @@ fn processes_are_recorded_per_pane_and_role() {
         })
         .expect("start a role");
     let deadline = Instant::now() + WAIT;
-    loop {
-        let of_role = tool
+    let role = loop {
+        let all = tool
             .list_processes(ListProcesses {
-                role: "cmd".into(),
                 running: true,
                 ..Default::default()
             })
-            .expect("list-processes -r")
+            .expect("list-processes -R")
             .processes;
-        let mine = |r: &&ProcessRecord| r.owner == started.pid;
-        if of_role.iter().filter(mine).any(|r| image(r, "ping.exe")) {
-            let me = of_role.iter().find(|r| r.pid == started.pid).unwrap();
+        let me = all.iter().find(|r| r.pid == started.pid);
+        let child = all
+            .iter()
+            .any(|r| r.owner == started.pid && image(r, "ping.exe"));
+        if let (Some(me), true) = (me, child) {
             assert_eq!(me.instance, started.id, "{me:?}");
             assert_eq!(me.pane, None, "{me:?}");
-            break;
+            assert!(!me.role.is_empty(), "{me:?}");
+            break me.role.clone();
         }
         assert!(
             Instant::now() < deadline,
-            "the role's processes: {of_role:?}"
+            "the started role {} and its child among: {all:?}",
+            started.pid
         );
         std::thread::sleep(Duration::from_millis(100));
-    }
+    };
+    // Asked by its role, every process under it.
+    let of_role = tool
+        .list_processes(ListProcesses {
+            role: role.clone(),
+            ..Default::default()
+        })
+        .expect("list-processes -r")
+        .processes;
+    assert!(
+        of_role.iter().any(|r| r.pid == started.pid)
+            && of_role
+                .iter()
+                .any(|r| image(r, "ping.exe") && r.owner == started.pid),
+        "{role}: {of_role:?}"
+    );
 
     // What each uses, from its job.
     let usages = tool.role_usage(RoleUsage {}).expect("role-usage").usages;
@@ -1919,7 +1937,7 @@ fn processes_are_recorded_per_pane_and_role() {
     assert!(
         usages
             .iter()
-            .any(|u| u.pid == started.pid && u.role == "cmd"),
+            .any(|u| u.pid == started.pid && u.role == role),
         "the role's use: {usages:?}"
     );
 
