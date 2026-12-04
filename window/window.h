@@ -54,6 +54,8 @@ void		 raise_window_client_lost(unsigned int);
 extern const struct command_entry cmd_wait_shown_entry;
 extern const struct command_entry cmd_window_picture_entry;
 void		 server_window_shown_sent(void);
+unsigned int	 server_window_pictures_asked(unsigned int);
+void		 server_window_pictures_stale(unsigned int, unsigned int);
 
 #ifdef HAVE_AT_PROTOCOL
 /* tty-cells.c: a window's drawing as cells, by its client's number */

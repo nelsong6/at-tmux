@@ -80,13 +80,21 @@ struct tool_request {
 	char			*channel;	/* a Wait's or LockChannel's */
 	int			 lock;
 	uint64_t		 move;		/* a WaitMove's */
-	TAILQ_ENTRY(tool_request) entry;	/* waiting on its channel or move */
+	int			 held;		/* a held WaitShown or WindowPicture */
+#define TOOL_HELD_SHOWN 1
+#define TOOL_HELD_PICTURE 2
+	u_int			 window;	/* the window it waits on */
+	int			 queued;	/* its turn on the queue has passed */
+	TAILQ_ENTRY(tool_request) entry;	/* waiting on its channel, move or window */
 };
 static TAILQ_HEAD(, tool_request) server_tool_waits =
     TAILQ_HEAD_INITIALIZER(server_tool_waits);
 /* WaitMoves held until their move is done (server_move_wait). */
 static TAILQ_HEAD(, tool_request) server_tool_move_waits =
     TAILQ_HEAD_INITIALIZER(server_tool_move_waits);
+/* WaitShowns and WindowPictures held until their window answers (answer_hold). */
+static TAILQ_HEAD(, tool_request) server_tool_held =
+    TAILQ_HEAD_INITIALIZER(server_tool_held);
 
 /* A tool's subscription, by the id of the request that made it. */
 struct tool_sub {
@@ -754,8 +762,8 @@ server_tool_picked(struct command_item *item, int status, const char *out,
  * A piece's own answer, one of the language's messages (answer_message): it
  * becomes the Answer member its case names.
  */
-static void
-server_tool_message(struct command_item *item, int answer_case, void *m)
+static At__Answer *
+server_tool_message_answer(int answer_case, void *m)
 {
 	const ProtobufCFieldDescriptor	*f;
 	At__Answer			*a;
@@ -764,11 +772,49 @@ server_tool_message(struct command_item *item, int answer_case, void *m)
 	    (unsigned)answer_case);
 	if (f == NULL) {
 		protobuf_c_message_free_unpacked(m, NULL);
-		return;
+		return (NULL);
 	}
 	a = server_tool_new_answer((At__Answer__AnswerCase)answer_case);
 	*(void **)((char *)a + f->offset) = m;
-	server_tool_put(server_tool_data(item), a);
+	return (a);
+}
+
+static void
+server_tool_message(struct command_item *item, int answer_case, void *m)
+{
+	At__Answer	*a;
+
+	if ((a = server_tool_message_answer(answer_case, m)) != NULL)
+		server_tool_put(server_tool_data(item), a);
+}
+
+static void	server_tool_held_answered(void *, int, void *, const char *);
+
+/*
+ * A wait-shown or window-picture asks to answer later (answer_hold): a tool's
+ * request of its own is held off the tool's queue, as a WaitMove is, so a move
+ * never waits for it (it only waits for an event). In a Batch it holds the
+ * Batch's queue as before.
+ */
+static int
+server_tool_hold(struct command_item *item, u_int window, int shown,
+    held_answer_cb *cb, void **data)
+{
+	struct tool_answer	*ca = server_tool_data(item);
+	struct tool_request	*tr;
+
+	if (ca == NULL)
+		return (0);
+	tr = ca->tr;
+	if (tr->nanswers != 1 || tr->held != 0 ||
+	    tr->message->request->request_case == AT__REQUEST__REQUEST_BATCH)
+		return (0);
+	tr->held = shown ? TOOL_HELD_SHOWN : TOOL_HELD_PICTURE;
+	tr->window = window;
+	TAILQ_INSERT_TAIL(&server_tool_held, tr, entry);
+	*cb = server_tool_held_answered;
+	*data = tr;
+	return (1);
 }
 
 static const struct answer_sink server_tool_sink = {
@@ -789,7 +835,8 @@ static const struct answer_sink server_tool_sink = {
 	.popup_closed = server_tool_popup_closed,
 	.picker_rows = server_tool_picker_rows,
 	.picked = server_tool_picked,
-	.message = server_tool_message
+	.message = server_tool_message,
+	.hold = server_tool_hold
 };
 
 /* ------------------------------------------------------ subscriptions */
@@ -1740,6 +1787,12 @@ server_tool_answer(__unused struct command_item *item, void *data)
 	At__Answer		*a;
 	u_int			 next = 0;
 
+	/* Held off the queue: its window answers it (server_tool_held_answered). */
+	if (tr->held != 0) {
+		tr->queued = 1;
+		return (COMMAND_NORMAL);
+	}
+
 	a = server_tool_assemble(tr, tr->message->request, &next);
 	server_tool_send(tr, a);
 	server_tool_free_answer(a);
@@ -1852,6 +1905,35 @@ server_tool_wait_move(__unused struct command_item *item, void *data)
 	return (COMMAND_NORMAL);
 }
 
+/* ------------------------------------------------ waits on a window */
+
+/*
+ * A held WaitShown or WindowPicture is answered by its window, or told why
+ * not. Answered before its turn on the queue has passed, the answer waits for
+ * that turn (server_tool_answer sends it).
+ */
+static void
+server_tool_held_answered(void *data, int answer_case, void *m,
+    const char *why)
+{
+	struct tool_request	*tr = data;
+	At__Answer		*a = NULL;
+
+	TAILQ_REMOVE(&server_tool_held, tr, entry);
+	tr->held = 0;
+	if (m != NULL)
+		a = server_tool_message_answer(answer_case, m);
+	if (a == NULL) {
+		a = server_tool_new_error(AT__ERROR_KIND__ERROR_FAILED,
+		    why != NULL ? why : "the window gave no answer");
+	}
+	if (!tr->queued) {
+		server_tool_put(&tr->answers[0], a);
+		return;
+	}
+	server_tool_finish(tr, a);
+}
+
 /* ---------------------------------------------- a tool that goes, a move */
 
 /* A tool's caller facts, kept by its number. */
@@ -1909,6 +1991,16 @@ server_tool_lost(struct event_facts *ef, __unused void *data)
 			server_tool_free_request(tr);
 		}
 	}
+	TAILQ_FOREACH_SAFE(tr, &server_tool_held, entry, tr1) {
+		if (tr->c != c)
+			continue;
+		TAILQ_REMOVE(&server_tool_held, tr, entry);
+		shown_wait_cancel(tr);
+		tr->held = 0;
+		/* Else its turn on the queue frees it. */
+		if (tr->queued)
+			server_tool_free_request(tr);
+	}
 	TAILQ_FOREACH_SAFE(tr, &server_tool_waits, entry, tr1) {
 		if (tr->c == c) {
 			TAILQ_REMOVE(&server_tool_waits, tr, entry);
@@ -1945,8 +2037,10 @@ server_tool_loop(struct event_facts *ef, __unused void *data)
 /*
  * Why upgrade-server must wait for a tool (c), or for tools that have gone
  * (ORDOS_NONE): a request still running. An idle tool, its subscriptions,
- * its Waits and its WaitMoves are carried; a LockChannel waiting is not,
- * since a channel's lock is not.
+ * its Waits, WaitMoves, WaitShowns and WindowPictures are carried, each
+ * only waiting for an event (a WindowPicture to be told on the new build
+ * that ordos moved); a LockChannel waiting is not, since a channel's lock
+ * is not.
  */
 char *
 server_tool_busy(u_int c)
@@ -1975,7 +2069,10 @@ server_tool_busy(u_int c)
 	return (NULL);
 }
 
-/* A tool's subscriptions, Waits and WaitMoves, carried to the new build. */
+/*
+ * A tool's subscriptions, Waits, WaitMoves, then (none here) WaitRoles, then
+ * its held WaitShowns and WindowPictures, carried to the new build.
+ */
 void
 server_tool_upgrade_save(struct handover_writer *o, u_int c)
 {
@@ -2012,6 +2109,19 @@ server_tool_upgrade_save(struct handover_writer *o, u_int c)
 			continue;
 		handover_put_u32(o, tr->id);
 		handover_put_u64(o, tr->move);
+	}
+	/* WaitRoles and WaitRoleEnds, which this build holds on the queue */
+	handover_put_u32(o, 0);
+	n = 0;
+	TAILQ_FOREACH(tr, &server_tool_held, entry)
+		n += (tr->c == c && tr->queued);
+	handover_put_u32(o, n);
+	TAILQ_FOREACH(tr, &server_tool_held, entry) {
+		if (tr->c != c || !tr->queued)
+			continue;
+		handover_put_u32(o, tr->id);
+		handover_put_u32(o, tr->held);
+		handover_put_u32(o, tr->window);
 	}
 }
 
@@ -2065,6 +2175,33 @@ server_tool_upgrade_restore(struct handover_reader *o, u_int c)
 		tr->move = handover_get_u64(o);
 		TAILQ_INSERT_TAIL(&server_tool_move_waits, tr, entry);
 		move_wait_carried(tr->move, server_tool_move_answered, tr);
+	}
+	/* WaitRoles, which this build doesn't carry: a build with them wrote none. */
+	if (handover_left(o) == 0)
+		return (handover_failed(o) ? -1 : 0);
+	if (handover_get_u32(o) != 0)
+		return (-1);
+	/*
+	 * Held WaitShowns and WindowPictures, which a build before them didn't
+	 * write: the window piece answers each once this build draws.
+	 */
+	if (handover_left(o) == 0)
+		return (handover_failed(o) ? -1 : 0);
+	n = handover_get_u32(o);
+	if (handover_failed(o) || n > handover_left(o))
+		return (-1);
+	for (i = 0; i < n; i++) {
+		tr = xcalloc(1, sizeof *tr);
+		tr->c = c;
+		client_hold(c);
+		tr->id = handover_get_u32(o);
+		tr->held = (handover_get_u32(o) == TOOL_HELD_SHOWN) ?
+		    TOOL_HELD_SHOWN : TOOL_HELD_PICTURE;
+		tr->window = handover_get_u32(o);
+		tr->queued = 1;
+		TAILQ_INSERT_TAIL(&server_tool_held, tr, entry);
+		shown_wait_carried(tr->window, tr->held == TOOL_HELD_SHOWN,
+		    server_tool_held_answered, tr);
 	}
 	return (handover_failed(o) ? -1 : 0);
 }
