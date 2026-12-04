@@ -37,6 +37,44 @@ parser as a command after the hand-over; but the stream carries text that this b
 - Option and hook names: options_old_names, as now.
 Not built here (compile-only audit).
 
+## Built (names-4, TMUX-297)
+
+The v5 reader passes `old` (`upgrade_bridge`) and everything below happens only then; a
+move between two ordos builds reads as before.
+
+- `CMD_PARSE_OLDNAMES` (tmux.h): cmd_parse takes a command by its old name or short alias
+  exactly (`cmd_find_exact`) when noun and verb find nothing. Under it, each argument the
+  entry takes as commands or a string (confirm-before's, if-shell's, a menu item's,
+  command-prompt's template) is translated the same way, and bind-key's several command
+  words become that command's text, so every command it holds prints by noun and verb. A
+  part that is no command on its own (`%%`, a `#{?...}` that makes one) stays as it was,
+  and if it names a command the old way the reader says so (`cmd_old_kept_take`).
+- Formats (`format_rename_old`, format.c): inside each `#{...}`, a variable named by an old
+  option or hook (`window-status-format`, from options_old_names) or with window for tab
+  in its words (`window_name`, `session_windows`, `hook_window`) is renamed; `@` options
+  and text outside `#{...}` are left. Applied to every carried string option and array
+  item, and to binding, hook and alias text before it is parsed.
+- Key bindings (server-upgrade.c `upgrade_restore_keys`): renamed formats, parsed under the
+  flag, compared with this build's default the same way. A binding a person changed that
+  still doesn't read is said in the world's log (an error, so kept for whoever subscribes
+  after the hand-over) with its table, key, text and the parser's error.
+- Options (options.c `options_upgrade_restore`): hooks and the one command option are
+  translated text (`cmd_translate_old`) or, if they don't read, said as lost; a command
+  alias's commands are translated, or kept as text and said; a user option whose text
+  starts with an old command's hyphenated name (the at menu's `@at-menu`) is translated
+  the same way, since the at defaults set before the restore are replaced by the
+  release's value; an option this build doesn't have (and not one removed on purpose) is
+  said as left behind.
+- Tested by the bridge test (`a_v5_stream_from_tmuxs_release_restores`, Windows,
+  `--ignored`): before the hand-over the release is given F7 `split-window -h`, F8
+  `confirm-before ... kill-window`, F9 `display-message "#{window_name}"`, F11 a
+  `command-prompt` template naming `kill-window`, an `after-split-window` hook, an alias,
+  an alias that is no command, a status-right with `#{window_name} #{session_windows}`
+  and a user option holding `display-message`; after it each reads in the new names, the
+  template and the bad alias are kept and in the world's log, the format expands, and the
+  alias and the hook run. The v5 stream exists only from the release, so this is the
+  reader's boundary test.
+
 ## Senders that keep old names on purpose
 
 - tmux's release: speaks only to itself (its own upgrade-server); what it hands over is the

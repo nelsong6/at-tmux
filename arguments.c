@@ -719,6 +719,29 @@ args_values(struct args *args)
 	return (args->values);
 }
 
+/*
+ * Replace the arguments from idx on with one string, which is taken (the
+ * cutover's bridge: bind-key's command words become that command's text).
+ */
+void
+args_replace_tail(struct args *args, u_int idx, char *s)
+{
+	u_int	i;
+
+	if (idx > args->count)
+		fatalx("argument out of range");
+	for (i = idx; i < args->count; i++)
+		args_free_value(&args->values[i]);
+	if (idx == args->count) {
+		args->values = xrecallocarray(args->values, args->count,
+		    args->count + 1, sizeof *args->values);
+	}
+	memset(&args->values[idx], 0, sizeof args->values[idx]);
+	args->values[idx].type = ARGS_STRING;
+	args->values[idx].string = s;
+	args->count = idx + 1;
+}
+
 /* Get argument value. */
 struct args_value *
 args_value(struct args *args, u_int idx)

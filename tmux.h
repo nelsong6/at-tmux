@@ -1371,6 +1371,7 @@ struct cmd_parse_input {
 #define CMD_PARSE_NOALIAS 0x4
 #define CMD_PARSE_VERBOSE 0x8
 #define CMD_PARSE_ONEGROUP 0x10
+#define CMD_PARSE_OLDNAMES 0x20 /* the v5 reader only: an older build's names */
 
 	const char		*file;
 	u_int			 line;
@@ -2033,6 +2034,7 @@ char		*format_expand(struct format_tree *, const char *);
 int		 format_field(struct format_tree *, const char *,
 		     struct format_value *);
 char		*format_lookup(struct format_tree *, const char *);
+char		*format_rename_old(const char *);
 char		*format_single(struct cmdq_item *, const char *,
 		     struct client *, struct session *, struct winlink *,
 		     struct window_pane *);
@@ -2374,6 +2376,7 @@ u_char		 args_next(struct args_entry **);
 u_int		 args_count(struct args *);
 struct args_value *args_values(struct args *);
 struct args_value *args_value(struct args *, u_int);
+void		 args_replace_tail(struct args *, u_int, char *);
 const char	*args_string(struct args *, u_int);
 void		 args_set_string(struct args *, u_int, const char *);
 struct cmd_list	*args_make_commands_now(struct cmd *, struct cmdq_item *,
@@ -2440,6 +2443,8 @@ char	       **cmd_copy_argv(int, char **);
 void		 cmd_free_argv(int, char **);
 char		*cmd_stringify_argv(int, char **);
 const struct cmd_entry *cmd_find_exact(const char *);
+char		*cmd_translate_old(const char *, char **);
+char		*cmd_old_kept_take(void);
 const struct cmd_entry *cmd_find_words(u_int, const char **, u_int *, char *,
 		     char **);
 const struct cmd_entry *cmd_find_exact_words(u_int, const char **, u_int *);
@@ -2565,7 +2570,7 @@ struct key_binding *key_bindings_first(struct key_table *);
 struct key_binding *key_bindings_next(struct key_table *, struct key_binding *);
 struct key_binding *key_bindings_first_default(struct key_table *);
 int	 key_bindings_legacy_default(const char *, key_code, const char *);
-char	*key_bindings_print_parsed(const char *);
+char	*key_bindings_print_parsed(const char *, int);
 void	 key_bindings_add(const char *, key_code, const char *, int,
 	     struct cmd_list *);
 void	 key_bindings_remove(const char *, key_code);
@@ -3712,7 +3717,7 @@ void		 paste_upgrade_restore(struct upgrade_reader *);
 void		 options_upgrade_baseline(void);
 void		 options_upgrade_save(struct evbuffer *, struct options *);
 void		 options_upgrade_restore(struct upgrade_reader *,
-		     struct options *);
+		     struct options *, int);
 void		 window_get_next_ids(u_int *, u_int *);
 void		 window_set_next_ids(u_int, u_int);
 void		 window_pane_upgrade_event(struct window_pane *);

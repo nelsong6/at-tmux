@@ -1343,6 +1343,85 @@ fn a_v5_stream_from_tmuxs_release_restores() {
         );
         std::thread::sleep(Duration::from_millis(100));
     }
+
+    // What a person set on the release, in its old names, each kind the stream carries as
+    // command text or formats (ORD-23: the old names are gone from this build, so the v5
+    // reader translates them; old-names-v5.md).
+    let release = |args: &[&str]| {
+        let mut all = vec!["-S", socket.as_str()];
+        all.extend_from_slice(args);
+        let out = run(&old, &all);
+        assert!(
+            out.status.success(),
+            "the release's {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    // A changed binding, one whose command holds a command, one with a format.
+    release(&["bind-key", "-T", "root", "F7", "split-window", "-h"]);
+    release(&[
+        "bind-key",
+        "-T",
+        "root",
+        "F8",
+        "confirm-before",
+        "-p",
+        "kill?",
+        "kill-window",
+    ]);
+    release(&[
+        "bind-key",
+        "-T",
+        "root",
+        "F9",
+        "display-message",
+        "#{window_name}",
+    ]);
+    // A template that is no command until it is filled in, naming one the old way: kept as
+    // it was, and said.
+    release(&[
+        "bind-key",
+        "-T",
+        "root",
+        "F11",
+        "command-prompt",
+        "-p",
+        "go",
+        "#{?#{==:%%,y},kill-window,}",
+    ]);
+    // A hook under its old name, an alias, an alias that is no command, a status format,
+    // and a user option holding a command (as the at menu's @at-menu does).
+    release(&[
+        "set-hook",
+        "-g",
+        "after-split-window",
+        "set-option -g @hook-ran yes",
+    ]);
+    release(&[
+        "set-option",
+        "-s",
+        "command-alias[200]",
+        "bridge-split=split-window -d",
+    ]);
+    release(&[
+        "set-option",
+        "-s",
+        "command-alias[201]",
+        "bridge-bad=kill-window {",
+    ]);
+    release(&[
+        "set-option",
+        "-g",
+        "status-right",
+        "#{window_name} #{session_windows}",
+    ]);
+    release(&[
+        "set-option",
+        "-g",
+        "@bridge-menu",
+        "display-message -p \"#{window_id}\"",
+    ]);
+
     let before = text(&run(
         &old,
         &["-S", &socket, "display-message", "-p", "#{pid}"],
@@ -1521,6 +1600,100 @@ fn a_v5_stream_from_tmuxs_release_restores() {
         );
         std::thread::sleep(Duration::from_millis(100));
     }
+
+    // What the release carried in its old names reads as this build names it.
+    let now = |args: &[&str]| {
+        let mut all = vec!["-L", label.as_str()];
+        all.extend_from_slice(args);
+        let out = run(exe, &all);
+        assert!(
+            out.status.success(),
+            "this build's {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        text(&out)
+    };
+    let log = || std::fs::read_to_string(dir.join("tmux.log")).unwrap_or_default();
+    let key = |k: &str| now(&["key", "list", "-T", "root", k]);
+    let f7 = key("F7");
+    assert!(f7.contains("pane split -h"), "F7's binding: {f7}");
+    let f8 = key("F8");
+    assert!(
+        f8.contains("command confirm") && f8.contains("tab kill") && !f8.contains("kill-window"),
+        "F8's binding, its command's command too: {f8}"
+    );
+    let f9 = key("F9");
+    assert!(
+        f9.contains("message show") && f9.contains("#{tab_name}"),
+        "F9's binding and its format: {f9}"
+    );
+    let f11 = key("F11");
+    assert!(
+        f11.contains("command prompt") && f11.contains("kill-window"),
+        "F11's template kept as it was: {f11}"
+    );
+    let said = log();
+    assert!(
+        said.lines()
+            .any(|l| l.contains("part of a key binding carried over") && l.contains("F11")),
+        "the kept template is in the world's log as an error:\n{said}"
+    );
+    let hook = now(&["hook", "show", "-g", "after-pane-split"]);
+    assert!(
+        hook.contains("option set -g @hook-ran yes"),
+        "the hook, under its new name: {hook}"
+    );
+    assert_eq!(
+        now(&["option", "show", "-sv", "command-alias[200]"]),
+        "bridge-split=pane split -d"
+    );
+    assert_eq!(
+        now(&["option", "show", "-sv", "command-alias[201]"]),
+        "bridge-bad=kill-window {",
+        "an alias that is no command is kept as it was"
+    );
+    assert!(
+        said.lines().any(|l| l.contains("command-alias[201]")),
+        "and said in the world's log:\n{said}"
+    );
+    let status = now(&["option", "show", "-gv", "status-right"]);
+    assert_eq!(status, "#{tab_name} #{session_tabs}");
+    assert_eq!(
+        now(&[
+            "message",
+            "show",
+            "-p",
+            "-t",
+            "primary",
+            "#{T:status-right}"
+        ]),
+        now(&[
+            "message",
+            "show",
+            "-p",
+            "-t",
+            "primary",
+            "#{tab_name} #{session_tabs}"
+        ]),
+        "the status format expands"
+    );
+    let menu = now(&["option", "show", "-gv", "@bridge-menu"]);
+    assert!(
+        menu.contains("message show") && menu.contains("#{tab_id}"),
+        "a user option's command: {menu}"
+    );
+    // The alias and the hook run: the alias splits, and the split's hook sets its option.
+    now(&["bridge-split", "-t", "primary"]);
+    assert_eq!(
+        now(&["pane", "list", "-t", "primary"]).lines().count(),
+        2,
+        "the alias split the tab"
+    );
+    assert_eq!(
+        now(&["option", "show", "-gv", "@hook-ran"]),
+        "yes",
+        "the hook ran"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

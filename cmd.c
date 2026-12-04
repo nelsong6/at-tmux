@@ -840,6 +840,171 @@ cmd_find(const char *name, char **cause)
 	return (NULL);
 }
 
+/*
+ * The cutover's bridge (ORD-23): command text an older build sent (tmux's
+ * release, before the old names went) is parsed with CMD_PARSE_OLDNAMES, which
+ * only the v5 reader passes. A command is then also found by its old name or
+ * short alias, exactly as that build printed it (no prefix), and the command
+ * text inside its arguments (confirm-before's command, if-shell's, a menu's,
+ * bind-key's) is translated the same way, so every command it holds prints by
+ * noun and verb from then on. A part that isn't a command on its own (a
+ * template such as '%%', a format that makes one) stays as it was; if it names
+ * a command the old way it is noted here, for the reader to report with the
+ * setting it came from.
+ */
+static char	*cmd_old_kept;
+
+/* Whether text holds a word that is an old command name or alias. */
+static int
+cmd_names_old(const char *text)
+{
+	const struct cmd_entry	*entry;
+	char			*copy, *next, *word;
+	int			 found = 0;
+
+	next = copy = xstrdup(text);
+	/* A format's own separators too: #{?#{==:%%,y},kill-window,}. */
+	while (!found && (word = strsep(&next, " \t\n;{}'\",:?")) != NULL) {
+		if (*word == '\0' || cmd_is_noun(word))
+			continue;
+		entry = cmd_find_exact(word);
+		found = (entry != NULL && entry->noun != NULL);
+	}
+	free(copy);
+	return (found);
+}
+
+/* Note command text kept as an older build sent it. */
+static void
+cmd_note_kept(const char *text)
+{
+	char	*old = cmd_old_kept;
+
+	if (old == NULL)
+		cmd_old_kept = xstrdup(text);
+	else {
+		xasprintf(&cmd_old_kept, "%s | %s", old, text);
+		free(old);
+	}
+}
+
+/*
+ * The command text an older build sent noted as kept as it was since the last
+ * call, or NULL; the caller frees.
+ */
+char *
+cmd_old_kept_take(void)
+{
+	char	*kept = cmd_old_kept;
+
+	cmd_old_kept = NULL;
+	return (kept);
+}
+
+/*
+ * Command text an older build sent, parsed with its old names allowed and
+ * printed by noun and verb, or NULL with the parser's error in *cause. Aliases
+ * are not expanded (the text is kept as commands, not run).
+ */
+char *
+cmd_translate_old(const char *text, char **cause)
+{
+	struct cmd_parse_input	 pi;
+	struct cmd_parse_result	*pr;
+	char			*s;
+
+	memset(&pi, 0, sizeof pi);
+	pi.flags = CMD_PARSE_OLDNAMES|CMD_PARSE_NOALIAS;
+	/*
+	 * This can run inside a parse (an argument's command text): the
+	 * parser's result is static, but the outer parse sets every field it
+	 * reads again once cmd_parse returns (cmd_parse_build_command).
+	 */
+	pr = cmd_parse_from_string(text, &pi);
+	if (pr->status != CMD_PARSE_SUCCESS) {
+		*cause = pr->error;
+		return (NULL);
+	}
+	s = cmd_list_print(pr->cmdlist, 0);
+	cmd_list_free(pr->cmdlist);
+	/*
+	 * Text that reads as no command at all, a format a template makes one
+	 * from (#{?...} is a comment to the parser), is not command text.
+	 */
+	if (*s == '\0' && text[strspn(text, " \t\n")] != '\0') {
+		free(s);
+		xasprintf(cause, "not a command on its own: %s", text);
+		return (NULL);
+	}
+	return (s);
+}
+
+/* One argument's command text, translated in place if it reads. */
+static void
+cmd_translate_value(struct args_value *value)
+{
+	char	*s, *cause;
+
+	if (value->type != ARGS_STRING)
+		return;
+	if ((s = cmd_translate_old(value->string, &cause)) == NULL) {
+		free(cause);
+		if (cmd_names_old(value->string))
+			cmd_note_kept(value->string);
+		return;
+	}
+	free(value->string);
+	value->string = s;
+	free(value->cached);
+	value->cached = NULL;
+}
+
+/*
+ * The command text in a command's arguments, from an older build: each
+ * argument its entry takes as commands or a string. bind-key with more than
+ * one word after the key takes them as one command's words: they become that
+ * command, printed, as one argument.
+ */
+static void
+cmd_translate_args(const struct cmd_entry *entry, struct args *args,
+    int parse_flags)
+{
+	struct cmd_parse_input	 pi;
+	struct cmd_parse_result	*pr;
+	u_int			 count = args_count(args), i;
+	char			*cause = NULL, *s;
+
+	if (entry->args.cb == NULL)
+		return;
+	if (entry == &cmd_bind_key_entry && count > 2) {
+		memset(&pi, 0, sizeof pi);
+		pi.flags = (parse_flags & CMD_PARSE_OLDNAMES)|CMD_PARSE_NOALIAS;
+		pr = cmd_parse_from_arguments(args_values(args) + 1, count - 1,
+		    &pi);
+		if (pr->status != CMD_PARSE_SUCCESS) {
+			free(pr->error);
+			s = args_print(args);
+			if (cmd_names_old(s))
+				cmd_note_kept(s);
+			free(s);
+			return;
+		}
+		s = cmd_list_print(pr->cmdlist, 0);
+		cmd_list_free(pr->cmdlist);
+		args_replace_tail(args, 1, s);
+		return;
+	}
+	for (i = 0; i < count; i++) {
+		if (entry->args.cb(args, i, &cause) !=
+		    ARGS_PARSE_COMMANDS_OR_STRING) {
+			free(cause);
+			cause = NULL;
+			continue;
+		}
+		cmd_translate_value(args_value(args, i));
+	}
+}
+
 /* Parse a single command from an argument vector. */
 struct cmd *
 cmd_parse(struct args_value *values, u_int count, const char *file, u_int line,
@@ -863,6 +1028,14 @@ cmd_parse(struct args_value *values, u_int count, const char *file, u_int line,
 		words[nwords] = values[nwords].string;
 	}
 	entry = cmd_find_words(nwords, words, &used, &flag, cause);
+	if (entry == NULL && (parse_flags & CMD_PARSE_OLDNAMES) &&
+	    (entry = cmd_find_exact(words[0])) != NULL) {
+		/* An older build's name for it, exactly as it printed it. */
+		free(*cause);
+		*cause = NULL;
+		used = 1;
+		flag = '\0';
+	}
 	if (entry == NULL)
 		return (NULL);
 
@@ -912,10 +1085,13 @@ cmd_parse(struct args_value *values, u_int count, const char *file, u_int line,
 		return (NULL);
 	}
 
+	if (parse_flags & CMD_PARSE_OLDNAMES)
+		cmd_translate_args(entry, args, parse_flags);
+
 	cmd = xcalloc(1, sizeof *cmd);
 	cmd->entry = entry;
 	cmd->args = args;
-	cmd->parse_flags = parse_flags;
+	cmd->parse_flags = parse_flags & ~CMD_PARSE_OLDNAMES;
 
 	if (file != NULL)
 		cmd->file = xstrdup(file);

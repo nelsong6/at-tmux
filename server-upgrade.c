@@ -489,14 +489,24 @@ upgrade_is_default(struct upgrade_key *k)
 {
 	struct key_table	*table;
 	struct key_binding	*bd;
-	char			*s, *given;
+	char			*s, *given, *text;
 	int			 same;
 
 	if ((table = key_bindings_get_table(k->table, 0)) == NULL ||
 	    (bd = key_bindings_get_default(table, k->key)) == NULL)
 		return (0);
-	/* The older build's text may spell the commands the old way. */
-	if ((given = key_bindings_print_parsed(k->cmd)) == NULL)
+	/*
+	 * The older build's text may spell the commands the old way, and from
+	 * tmux's release name a tab a window in its formats.
+	 */
+	if (upgrade_bridge) {
+		text = format_rename_old(k->cmd);
+		given = key_bindings_print_parsed(text, 1);
+		free(text);
+		free(cmd_old_kept_take());
+	} else
+		given = key_bindings_print_parsed(k->cmd, 0);
+	if (given == NULL)
 		return (0);
 	s = cmd_list_print(bd->cmdlist, 0);
 	same = (upgrade_same_string(s, given) &&
@@ -526,6 +536,21 @@ upgrade_take_default(const char *name, key_code key)
 	    dd->flags & KEY_BINDING_REPEAT, dd->cmdlist);
 }
 
+/* Say what a carried binding's translation kept as it was (the bridge). */
+static void
+upgrade_report_kept(struct upgrade_key *k)
+{
+	char	*kept;
+
+	if ((kept = cmd_old_kept_take()) == NULL)
+		return;
+	log_message("part of a key binding carried over from tmux's release "
+	    "names a command the old way and was kept as it was, so it fails "
+	    "when it runs: bind the key again", "table", k->table, "key",
+	    key_string_lookup_key(k->key, 0), "kept", kept, NULL);
+	free(kept);
+}
+
 /*
  * Take out every binding of this build's own, then put the old server's in.
  * One still as the old build's default becomes this build's default, or goes
@@ -543,6 +568,7 @@ upgrade_restore_keys(struct upgrade_reader *r)
 	struct cmd_parse_result	*pr;
 	struct cmd_parse_input	 pi;
 	key_code		*own = NULL;
+	char			*text;
 	u_int			 nkeys, nold = 0, n, i;
 	int			 defaults, untouched;
 
@@ -587,14 +613,42 @@ upgrade_restore_keys(struct upgrade_reader *r)
 		 */
 		memset(&pi, 0, sizeof pi);
 		pi.flags = CMD_PARSE_NOALIAS;
-		pr = cmd_parse_from_string(k->cmd, &pi);
+		/*
+		 * tmux's release (the cutover's bridge) printed its bindings
+		 * in the old names, and its formats name a tab a window: read
+		 * as this build names them, the binding prints by noun and
+		 * verb from then on.
+		 */
+		text = NULL;
+		if (upgrade_bridge) {
+			pi.flags |= CMD_PARSE_OLDNAMES;
+			text = format_rename_old(k->cmd);
+			/* Only this parse's notes: the comparisons made some. */
+			free(cmd_old_kept_take());
+		}
+		pr = cmd_parse_from_string(text != NULL ? text : k->cmd, &pi);
+		free(text);
+		if (upgrade_bridge)
+			upgrade_report_kept(k);
 		if (pr->status != CMD_PARSE_SUCCESS) {
 			/*
 			 * A command this build no longer has (display-panel,
 			 * AGT-49): the old build's default for the key
 			 * becomes this build's, as it would had it parsed.
+			 * One a person set is gone: said in the world's log
+			 * when it came from tmux's release, which the world
+			 * keeps for whoever looks after the hand-over.
 			 */
 			log_debug("%s: %s: %s", __func__, k->table, pr->error);
+			if (upgrade_bridge && !untouched) {
+				log_message("a key binding carried over from "
+				    "tmux's release isn't a command this build "
+				    "reads, so the key does nothing: bind it "
+				    "again",
+				    "table", k->table, "key",
+				    key_string_lookup_key(k->key, 0),
+				    "command", k->cmd, "error", pr->error, NULL);
+			}
 			free(pr->error);
 			if (untouched)
 				upgrade_take_default(k->table, k->key);
@@ -1034,7 +1088,8 @@ upgrade_read_pane(struct upgrade_reader *o, struct window_pane *wp, int moved)
 	if (moved)
 		upr_obj(o, &skip);
 	else
-		options_upgrade_restore(o, wp->options);
+		options_upgrade_restore(o, wp->options,
+		    upgrade_bridge && !moved);
 	upgrade_restore_palette(o, &wp->palette);
 
 	/*
@@ -1202,7 +1257,7 @@ upgrade_restore_window(struct upgrade_reader *r)
 	upr_time(&o, &w->activity_time);
 	upr_time(&o, &w->creation_time);
 	upr_time(&o, &w->name_time);
-	options_upgrade_restore(&o, w->options);
+	options_upgrade_restore(&o, w->options, upgrade_bridge);
 	window_set_fill_character(w);
 
 	n = upr_u32(&o);
@@ -1305,7 +1360,7 @@ upgrade_restore_session(struct upgrade_reader *r)
 		upr_time(&o, &tv[i]);
 	flags = upr_u32(&o);
 	oo = options_create(global_s_options);
-	options_upgrade_restore(&o, oo);
+	options_upgrade_restore(&o, oo, upgrade_bridge);
 	env = environ_create();
 	upgrade_restore_environ(&o, env);
 	group = upr_str(&o);
@@ -2338,7 +2393,7 @@ sessions_restore(struct handover_reader *hr, uint32_t version, char **cause)
 	if (!upgrade_bridge)
 		server_client_set_next_id(upr_u32(&o));
 
-	options_upgrade_restore(r, global_options);
+	options_upgrade_restore(r, global_options, upgrade_bridge);
 #ifdef _WIN32
 	/*
 	 * The bridge: the platform's records and the low pipe, which the old
@@ -2370,8 +2425,8 @@ sessions_restore(struct handover_reader *hr, uint32_t version, char **cause)
 		}
 	}
 #endif
-	options_upgrade_restore(r, global_s_options);
-	options_upgrade_restore(r, global_w_options);
+	options_upgrade_restore(r, global_s_options, upgrade_bridge);
+	options_upgrade_restore(r, global_w_options, upgrade_bridge);
 	/*
 	 * The old server's global environment replaces the one built from this
 	 * process's environment at startup, which holds what was removed since.
