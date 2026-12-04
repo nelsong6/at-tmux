@@ -1201,7 +1201,7 @@ upgrade_read_pane(struct upgrade_reader *o, struct window_pane *wp, int moved)
 		wp->at_spare_row = upr_u32(o);
 	else
 		wp->at_spare_row = UINT_MAX;
-	/* What the program hasn't been given yet, which a build before TMUX-292 didn't write. */
+	/* What the program hasn't been given yet; none before TMUX-292. */
 	if (upgrade_version >= 3 && o->left >= sizeof (uint32_t)) {
 		data = upr_data(o, &size);
 		if (size != 0 && !o->error)
