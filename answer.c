@@ -401,6 +401,32 @@ move_wait_carried(uint64_t move, move_wait_cb cb, void *data)
 		answer_move_waits->carried(move, cb, data);
 }
 
+/* Held waits on what a window shows (answer.h), answered by the window piece. */
+static const struct shown_waits	*answer_shown_waits;
+
+void
+shown_waits_register(const struct shown_waits *sw)
+{
+	answer_shown_waits = sw;
+}
+
+void
+shown_wait_carried(unsigned int window, int shown, held_answer_cb cb,
+    void *data)
+{
+	if (answer_shown_waits != NULL && answer_shown_waits->carried != NULL)
+		answer_shown_waits->carried(window, shown, cb, data);
+	else
+		cb(data, 0, NULL, "no window is known");
+}
+
+void
+shown_wait_cancel(void *data)
+{
+	if (answer_shown_waits != NULL && answer_shown_waits->cancel != NULL)
+		answer_shown_waits->cancel(data);
+}
+
 /* Server options by name (options.h). */
 const char *
 option_server_get(const char *name)

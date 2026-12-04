@@ -1109,6 +1109,8 @@ tty_cells_upgrade_save(struct handover_writer *w, u_int client)
 	handover_put_u64(o, tc->update);
 	handover_put_u64(o, tc->shown);
 	handover_put_u64(o, tc->native);
+	/* The pictures it was asked for and hasn't sent back. */
+	handover_put_u32(o, server_window_pictures_asked(client));
 	handover_put_object(w, o);
 	handover_object_free(o);
 }
@@ -1169,6 +1171,9 @@ tty_cells_upgrade_restore(struct handover_reader *r, u_int client)
 		tc->shown = handover_get_u64(o);
 		tc->native = handover_get_u64(o);
 	}
+	/* Pictures nobody waits for now, which a build before it didn't write. */
+	if (handover_left(o) != 0)
+		server_window_pictures_stale(client, handover_get_u32(o));
 	failed = handover_failed(o);
 	handover_done(o);
 	return (failed ? -1 : 0);

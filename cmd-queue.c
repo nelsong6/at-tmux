@@ -245,6 +245,18 @@ answer_message(struct command_item *item, int answer_case, void *message,
 	return (1);
 }
 
+/* Give an item's answer later, off its asker's queue, if the sink can (answer.h). */
+int
+answer_hold(struct command_item *item, unsigned int window, int carried,
+    held_answer_cb *cb, void **data)
+{
+	struct cmdq_state	*state = ((struct cmdq_item *)item)->state;
+
+	if (state->sink == NULL || state->sink->hold == NULL)
+		return (0);
+	return (state->sink->hold(item, window, carried, cb, data));
+}
+
 /* The sink of an item's commands, or NULL. */
 const struct answer_sink *
 cmdq_get_sink(struct cmdq_item *item)
