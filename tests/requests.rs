@@ -1976,3 +1976,37 @@ fn processes_are_recorded_per_pane_and_role() {
         "the running program after the move: {after:?}"
     );
 }
+
+/// A tool's program words reach the program whole: the language quotes each word of a Program
+/// for a Windows command line (a pane's words are joined as given), and start-program reads
+/// them back before starting it, so a word with a space is not quoted twice.
+#[test]
+#[cfg(windows)]
+fn a_started_programs_words_reach_it_whole() {
+    let world = World::start("words");
+    let tool = connect(&world);
+    let out = world.dir.join("words.out");
+    tool.start_program(StartProgram {
+        program: Some(Program {
+            argv: vec![
+                "cmd.exe".into(),
+                "/c".into(),
+                format!("echo two words>{}", out.display()),
+            ],
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+    .expect("start-program");
+    let deadline = Instant::now() + WAIT;
+    let text = loop {
+        if let Ok(text) = std::fs::read_to_string(&out) {
+            if !text.is_empty() {
+                break text;
+            }
+        }
+        assert!(Instant::now() < deadline, "the program never wrote");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert_eq!(text.trim(), "two words");
+}
