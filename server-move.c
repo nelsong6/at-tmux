@@ -679,10 +679,8 @@ move_respawn_words(struct cmdq_item *item, struct window_pane *wp, int argc,
 	sc.wp0 = wp;
 	sc.argv = cmd_copy_argv(argc, argv);
 	sc.argc = argc;
-	/* Its program's start environment: the next copy is started alike. */
+	/* No -e of its own: spawn starts it with the pane's start environment. */
 	sc.environ = environ_create();
-	if (wp->start_environ != NULL)
-		environ_copy(wp->start_environ, sc.environ);
 	sc.idx = -1;
 	sc.flags = SPAWN_RESPAWN|SPAWN_KILL;
 	if (spawn_pane(&sc, cause) == NULL) {
