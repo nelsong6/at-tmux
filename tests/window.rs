@@ -573,9 +573,11 @@ fn started_window(world: &World) -> String {
     }
 }
 
-/// What the world started, its @ordos-started record.
+/// The windows the world started, as the start marks in the window role's own log beside the
+/// world's (started.c): @ordos-started holds only what still runs, and the test's fake build
+/// exits at once.
 fn started(world: &World) -> String {
-    String::from_utf8_lossy(&world.tmux(&["show", "-sv", "@ordos-started"]).stdout).into_owned()
+    std::fs::read_to_string(world.path("window.log")).unwrap_or_default()
 }
 
 fn notice_shown(grid: &Grid) -> bool {
@@ -600,7 +602,7 @@ fn move_notice_enter_moves() {
     assert_eq!(exit.reason(), ExitReason::ExitReplaced);
     let record = started_window(&world);
     assert!(record.contains(&format!("{}", build.display())), "{record}");
-    assert!(record.contains("window\t--world"), "{record}");
+    assert!(record.contains("window --world"), "{record}");
     assert!(!record.contains("--behind"), "it had the focus: {record}");
 }
 
@@ -649,7 +651,7 @@ fn move_told_where_opens_a_window() {
     let answer = move_window(&world, &build, "behind", None, &[]);
     answer.recv_timeout(WAIT).expect("the move answered");
     let record = started_window(&world);
-    assert!(record.contains("window\t--world\t"), "{record}");
+    assert!(record.contains("window --world "), "{record}");
     assert!(record.contains("--behind"), "{record}");
 }
 
