@@ -672,6 +672,8 @@ started_set_ready(struct started *st)
 static void
 started_state_of(struct started *st, struct started_state *ss)
 {
+	/* Every field the watch reads: reverted is started_revert's alone. */
+	memset(ss, 0, sizeof *ss);
 	ss->id = st->id;
 	ss->pid = st->pid;
 	ss->ready = st->ready;
