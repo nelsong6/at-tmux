@@ -255,9 +255,12 @@ started_log_append(const char *path, const char *line)
 	fclose(f);
 }
 
-/* Write the record to @ordos-started, which upgrade-server carries. */
-static void
-started_save(void)
+/*
+ * The record as text, one line per process still running (roles' part of the
+ * move): pid,id,readiness,ready,job,pane,role,held then the words, tab-separated.
+ */
+static char *
+started_record_text(void)
 {
 	struct started	*st;
 	struct evbuffer	*evb = evbuffer_new();
@@ -273,10 +276,7 @@ started_save(void)
 #ifdef _WIN32
 		win32_pane_job_name(st->pid, job, sizeof job);
 #endif
-		/*
-		 * pid,id,readiness,ready,job,pane,role,held then the words:
-		 * list-roles reads the pid.
-		 */
+		/* pid,id,readiness,ready,job,pane,role,held then the words. */
 		evbuffer_add_printf(evb, "%ld,%llu,%d,%d,%s,%u,%s,%d",
 		    (long)st->pid, (unsigned long long)st->id, (int)st->readiness,
 		    st->ready, job, st->pane, st->role, st->held);
@@ -291,9 +291,8 @@ started_save(void)
 		text = xstrndup((const char *)EVBUFFER_DATA(evb),
 		    EVBUFFER_LENGTH(evb));
 	}
-	option_server_set("@ordos-started", text);
-	free(text);
 	evbuffer_free(evb);
+	return (text);
 }
 
 static struct started *
@@ -650,7 +649,6 @@ started_set_ready(struct started *st)
 		st->prev_process = NULL;
 	}
 #endif
-	started_save();
 	started_answer_waits(st);
 }
 
@@ -795,7 +793,6 @@ started_start(int argc, char **argv, int role, const char *cwd,
 	    "(its pane's)", "front", front ? "1" : "0", (char *)NULL);
 	if (readiness == STARTED_READY_STARTED)
 		st->ready = 1;
-	started_save();
 	/* A successor up at once answers what waits on the instance. */
 	if (st->ready)
 		started_answer_waits(st);
@@ -1024,7 +1021,6 @@ started_died(pid_t pid, int status)
 	    (long)pid, how, st->log == NULL ? "nothing" : st->log);
 	started_answer_waits(st);
 	started_forget_ended();
-	started_save();
 }
 
 /*
@@ -1032,10 +1028,9 @@ started_died(pid_t pid, int status)
  * @ordos-started, as upgrade-server carried it: each still running goes back in
  * the record, its job held and its end watched.
  */
-void
-started_adopt(void)
+static void
+started_adopt(const char *o)
 {
-	const char		*o;
 	char			*copy, *line, *next, *tab, *end, *name;
 	char			*fields, *field[8], job[128], role[128];
 	char			**argv;
@@ -1048,7 +1043,6 @@ started_adopt(void)
 	HANDLE			 h;
 #endif
 
-	o = option_server_get("@ordos-started");
 	if (o == NULL)
 		return;
 	copy = xstrdup(o);
@@ -1150,7 +1144,6 @@ started_adopt(void)
 #endif
 	}
 	free(copy);
-	started_save();
 }
 
 /*
@@ -1229,7 +1222,6 @@ started_hold(uint64_t id)
 	if ((st = started_find_id(id)) == NULL || st->ended)
 		return;
 	st->held = 1;
-	started_save();
 }
 
 /* Whether the running process pid was started holding a person's. */
@@ -1427,7 +1419,6 @@ started_revert(pid_t pid, int status)
 		free(sw);
 	}
 	free(output);
-	started_save();
 	return (1);
 }
 
@@ -1606,7 +1597,6 @@ started_pane_spawned(u_int pane)
 	st->ready = (se->readiness == STARTED_READY_STARTED);
 	free(name);
 	words_free(argc, argv);
-	started_save();
 	started_pane_program(pane, st);
 }
 
@@ -1905,4 +1895,92 @@ roles_pane_role(u_int pane)
 		free(folder);
 	words_free(argc, argv);
 	return (role);
+}
+
+/* The move's role list: each process of the record still running, its words. */
+void
+roles_started_each(void (*cb)(void *, pid_t, int, char **), void *arg)
+{
+	struct started	*st;
+
+	TAILQ_FOREACH(st, &started_list, entry) {
+		if (!st->ended)
+			cb(arg, st->pid, st->argc, st->argv);
+	}
+}
+
+#ifdef HAVE_SERVER_UPGRADE
+/*
+ * roles' part of the move (docs/split/interfaces.md 4.2): the record of what
+ * the world started and still runs, read in the new build and adopted (each
+ * job held, each end watched) before the old build exits.
+ */
+static char	*started_carried;
+
+static int
+started_part_save(struct handover_writer *w,
+    __unused const struct handover_child *child, __unused char **cause)
+{
+	char	*text = started_record_text();
+
+	handover_put_str(w, text);
+	free(text);
+	return (0);
+}
+
+static int
+started_part_restore(struct handover_reader *r, uint32_t version,
+    char **cause)
+{
+	const char	*o;
+
+	free(started_carried);
+	started_carried = NULL;
+	if (HANDOVER_IS_OLD(version)) {
+		/* The bridge: @ordos-started, where sessions put the options. */
+		if ((o = option_server_get("@ordos-started")) != NULL)
+			started_carried = xstrdup(o);
+		option_server_remove("@ordos-started");
+		return (0);
+	}
+	started_carried = handover_get_str(r);
+	if (handover_failed(r)) {
+		*cause = xstrdup("can't read the started record");
+		return (-1);
+	}
+	return (0);
+}
+
+/*
+ * Hold every job the old build holds before it exits: a job whose last handle
+ * closes ends everything in it. A pane whose program is a successor holds its
+ * first program's job, by that one's name, which no pid now running gives.
+ */
+static int
+started_part_adopt(__unused char **cause)
+{
+	started_adopt(started_carried);
+	free(started_carried);
+	started_carried = NULL;
+	return (0);
+}
+
+static const struct handover_part started_part = {
+	.name = "roles",
+	.version = 1,
+	.oldest = 1,
+	.may_start_empty = 0,
+
+	.save = started_part_save,
+	.restore = started_part_restore,
+	.adopt = started_part_adopt,
+};
+#endif
+
+void
+started_part_register(void)
+{
+#ifdef HAVE_SERVER_UPGRADE
+	handover_part_register(&started_part);
+#endif
 }

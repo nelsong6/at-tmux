@@ -2248,12 +2248,11 @@ sessions_adopt(char **cause)
 #endif
 
 	/*
-	 * Hold every job the old build holds before it exits: a job whose last
-	 * handle closes ends everything in it. The record's first: a pane whose
-	 * program is a successor holds its first program's job, by that one's name
-	 * (started.c), which no pid now running gives.
+	 * Hold every pane's job the old build holds before it exits: a job whose
+	 * last handle closes ends everything in it. roles' part adopted its
+	 * record first, so a pane whose program is a successor already holds its
+	 * first program's job by name.
 	 */
-	started_adopt();
 #ifdef _WIN32
 	RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
 		if (wp->pid > 0 && wp->win32_pty != NULL)

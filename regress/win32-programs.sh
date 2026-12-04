@@ -231,8 +231,8 @@ ORDOS_PROGRAMS_TABLE="$M/at.table" $TMUX -f "$(cygpath -m "$OUT/test.conf")" new
     fail "start the at server"
 # shellcheck disable=SC2329 # called by name, through wait_until, a trap or another such helper
 keepers_are() {
-	# The world's record of what it started and still runs (started.c).
-	[ "$($TMUX show -sv @ordos-started 2>/dev/null | grep -c 'wait-for.keeper-waits')" -eq "$1" ]
+	# What the world started and still runs (its jobs' running processes).
+	[ "$($TMUX list-processes -R 2>/dev/null | grep -c 'wait-for.keeper-waits')" -eq "$1" ]
 }
 once_is() { [ "$(cat "$OUT/once" 2>/dev/null | wc -l)" -eq "$1" ]; }
 started_are() {

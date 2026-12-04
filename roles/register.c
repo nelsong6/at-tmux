@@ -143,6 +143,7 @@ roles_register(void)
 	command_register(&cmd_start_program_entry);
 	command_register(&cmd_wait_role_entry);
 
+	started_part_register();
 	process_owner_register(started_has_pid);
 	popup_provider_register(&resident_provider);
 	event_listen(EVENT_TOOL_CONNECTED, roles_on_tool_connected, NULL);
