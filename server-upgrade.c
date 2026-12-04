@@ -1970,7 +1970,10 @@ upgrade_save(struct evbuffer *evb, int child, int child_pid, char **cause)
 	/* The jobs' completion port, which they tell and no other (osdep-windows.c). */
 	win32_pane_names_export(child);
 #endif
+	/* The errors kept for later subscribers, and their next number. */
+	server_tool_errors_export();
 	options_upgrade_save(evb, global_options);
+	server_tool_errors_exported();
 #ifdef _WIN32
 	/* Saved for the new build; this one carries on with its own handle. */
 	if ((oe = options_get_only(global_options, "@ordos-low-pipe")) != NULL)
@@ -2640,6 +2643,7 @@ server_upgrade_restore(void)
 	next_pane = upr_u32(&o);
 
 	options_upgrade_restore(&r, global_options);
+	server_tool_errors_import();
 #ifdef _WIN32
 	win32_pane_names_import();
 	/* The low pipe, if the old build handed it over (win32_ipc_export). */

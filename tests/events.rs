@@ -317,11 +317,13 @@ fn subscriptions_get_their_events() {
     let all = tool
         .subscribe(Subscribe {
             events: kinds.iter().map(|k| *k as i32).collect(),
+            ..Default::default()
         })
         .expect("subscribe");
     let channels = tool
         .subscribe(Subscribe {
             events: vec![EventKind::EventChannelSignalled as i32],
+            ..Default::default()
         })
         .expect("subscribe to channels");
     assert_ne!(all.id, channels.id);
@@ -511,6 +513,7 @@ fn subscriptions_get_their_events() {
     let renames = events(
         tool.subscribe(Subscribe {
             events: vec![EventKind::EventWindowRenamed as i32],
+            ..Default::default()
         })
         .expect("subscribe again"),
     );
@@ -544,6 +547,7 @@ fn a_window_attaching_and_going_is_reported() {
                 EventKind::EventClientAttached as i32,
                 EventKind::EventClientDetached as i32,
             ],
+            ..Default::default()
         })
         .expect("subscribe"),
     );
@@ -719,6 +723,7 @@ fn an_idle_tool_is_carried_by_a_move() {
     let moved = events(
         tool.subscribe(Subscribe {
             events: vec![EventKind::EventMoved as i32],
+            ..Default::default()
         })
         .expect("subscribe"),
     );
@@ -784,6 +789,7 @@ fn an_error_logged_is_an_event() {
     let errors = events(
         tool.subscribe(Subscribe {
             events: vec![EventKind::EventErrorLogged as i32],
+            ..Default::default()
         })
         .expect("subscribe to errors"),
     );
@@ -799,4 +805,131 @@ fn an_error_logged_is_an_event() {
     assert_eq!(logged.fields[0].value, "kill-session", "{logged:?}");
     assert!(logged.fields[1].value.contains("nosuch"), "{logged:?}");
     assert!(logged.time > 0, "{logged:?}");
+}
+
+/// The errors `n` failing commands log, each naming its own session (`=gone<i>`).
+fn log_errors(world: &World, from: u32, n: u32) {
+    for i in from..from + n {
+        let out = world.tmux(&["kill-session", "-t", &format!("=gone{i}")]);
+        assert!(!out.status.success(), "kill-session =gone{i} fails");
+    }
+}
+
+/// The session a `log_errors` error names (`gone<i>`), if it is one.
+fn gone_of(logged: &at_language::ErrorLogged) -> Option<String> {
+    let error = logged.fields.iter().find(|f| f.key == "error")?;
+    error
+        .value
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .find(|w| w.starts_with("gone"))
+        .map(str::to_string)
+}
+
+/// The next ErrorLogged from `log_errors`, as the session it names and its number; any other
+/// error the world logs meanwhile is passed over.
+fn next_error(rx: &Receiver<Event>) -> (String, u64) {
+    next(rx, "error_logged", |e| match e {
+        event::Event::ErrorLogged(l) => gone_of(&l).map(|g| (g, l.number)),
+        _ => None,
+    })
+}
+
+/// No `log_errors` error comes within a short while.
+fn no_error(rx: &Receiver<Event>) {
+    let deadline = Instant::now() + Duration::from_millis(1500);
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        match rx.recv_timeout(left) {
+            Ok(Event {
+                event: Some(event::Event::ErrorLogged(l)),
+            }) if gone_of(&l).is_some() => panic!("an error sent again or out of turn: {l:?}"),
+            Ok(_) => {}
+            Err(_) => return,
+        }
+    }
+}
+
+/// The sessions role keeps the errors it logs, numbered, so a subscriber that comes later is
+/// first sent what it missed (every one kept, or those after the number it gives) and then
+/// the live ones, none missed and none twice; upgrade-server carries them and their numbering
+/// to the new build (the house's rule: a reconnect replays from its cursor).
+#[test]
+fn errors_logged_before_a_subscribe_reach_it() {
+    let world = World::start("errkept");
+    log_errors(&world, 1, 3);
+    let tool = connect(&world);
+    let subscribe = |tool: &Tool, after: Option<u64>| {
+        events(
+            tool.subscribe(Subscribe {
+                events: vec![EventKind::EventErrorLogged as i32],
+                errors_after: after,
+            })
+            .expect("subscribe to errors"),
+        )
+    };
+
+    // Everything kept, in order, then a live one.
+    let all = subscribe(&tool, None);
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        seen.push(next_error(&all));
+    }
+    let names: Vec<&str> = seen.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["gone1", "gone2", "gone3"], "{seen:?}");
+    assert!(
+        seen.windows(2).all(|w| w[1].1 > w[0].1) && seen[0].1 >= 1,
+        "numbered in order: {seen:?}"
+    );
+    log_errors(&world, 4, 1);
+    let live = next_error(&all);
+    assert_eq!(live.0, "gone4", "the live one next");
+    assert!(live.1 > seen[2].1, "numbered after the kept ones: {live:?}");
+    no_error(&all);
+
+    // A resubscribe from the number of gone2 gets gone3 and gone4 only, then live ones.
+    let tool2 = connect(&world);
+    let from = subscribe(&tool2, Some(seen[1].1));
+    assert_eq!(next_error(&from).0, "gone3");
+    assert_eq!(next_error(&from).0, "gone4");
+    log_errors(&world, 5, 1);
+    let (named, last) = next_error(&from);
+    assert_eq!(named, "gone5");
+    no_error(&from);
+
+    // Up to date: nothing replayed.
+    let tool3 = connect(&world);
+    let none = subscribe(&tool3, Some(last));
+    no_error(&none);
+
+    // Across upgrade-server (Windows needs the ConPTY files beside the build).
+    let exe = env!("CARGO_BIN_EXE_tmux");
+    let dir = std::path::Path::new(exe).parent().unwrap();
+    if cfg!(windows) && !(dir.join("conpty.dll").exists() && dir.join("OpenConsole.exe").exists()) {
+        panic!("upgrade-server needs conpty.dll and OpenConsole.exe beside {exe}");
+    }
+    let server = |w: &World| {
+        String::from_utf8_lossy(&w.tmux(&["display-message", "-p", "#{pid}"]).stdout)
+            .trim()
+            .to_string()
+    };
+    let old = server(&world);
+    let out = world.tmux(&["upgrade-server", exe]);
+    assert!(
+        out.status.success(),
+        "upgrade-server: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let deadline = Instant::now() + WAIT;
+    while server(&world) == old {
+        assert!(Instant::now() < deadline, "the server did not move");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let tool4 = connect(&world);
+    let moved = subscribe(&tool4, Some(seen[2].1));
+    assert_eq!(next_error(&moved), live, "kept across the upgrade, its number too");
+    assert_eq!(next_error(&moved), ("gone5".to_string(), last));
+    log_errors(&world, 6, 1);
+    let after = next_error(&moved);
+    assert_eq!(after.0, "gone6");
+    assert!(after.1 > last, "the new build numbers on from the old: {after:?}");
+    no_error(&moved);
 }

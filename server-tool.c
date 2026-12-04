@@ -852,7 +852,182 @@ server_tool_picked(struct cmdq_item *item, int status, struct evbuffer *out)
 
 /* ------------------------------------------------------ subscriptions */
 
+/*
+ * The errors the sessions role has logged, kept so a subscriber that comes
+ * later (a view started after the world, or one resubscribing after a
+ * respawn) is sent what it missed before the live ones (Subscribe.errors_after,
+ * the house's rule that a reconnect replays from its cursor). Each is numbered
+ * from 1 and kept packed. The bound is 256: an error line is a few hundred
+ * bytes, so at most about a hundred kilobytes, carried across upgrade-server
+ * as one option; a burst longer than that (a role failing in a loop) is the
+ * same line over and over, and its latest 256 say what is wrong.
+ */
+#define SERVER_TOOL_ERRORS_KEPT 256
+struct kept_error {
+	uint64_t	 number;
+	uint8_t		*buf;
+	size_t		 len;
+};
+static struct kept_error	 server_tool_errors[SERVER_TOOL_ERRORS_KEPT];
+static u_int			 server_tool_errors_first, server_tool_errors_n;
+static uint64_t			 server_tool_errors_next = 1;
+
+/* Keep an error, packed; the oldest goes once SERVER_TOOL_ERRORS_KEPT are. */
 static void
+server_tool_keep_error(uint64_t number, uint8_t *buf, size_t len)
+{
+	struct kept_error	*ke;
+	u_int			 slot;
+
+	if (server_tool_errors_n == SERVER_TOOL_ERRORS_KEPT) {
+		ke = &server_tool_errors[server_tool_errors_first];
+		free(ke->buf);
+		server_tool_errors_first = (server_tool_errors_first + 1) %
+		    SERVER_TOOL_ERRORS_KEPT;
+		server_tool_errors_n--;
+	}
+	slot = (server_tool_errors_first + server_tool_errors_n) %
+	    SERVER_TOOL_ERRORS_KEPT;
+	ke = &server_tool_errors[slot];
+	ke->number = number;
+	ke->buf = buf;
+	ke->len = len;
+	server_tool_errors_n++;
+	if (number >= server_tool_errors_next)
+		server_tool_errors_next = number + 1;
+}
+
+/* One event to one subscription. */
+static void
+server_tool_send_event(struct tool_sub *sub, At__Event *ev)
+{
+	At__FromSessions	 fs = AT__FROM_SESSIONS__INIT;
+	uint8_t			*buf;
+	size_t			 len;
+
+	if (sub->c->flags & CLIENT_DEAD)
+		return;
+	fs.message_case = AT__FROM_SESSIONS__MESSAGE_EVENT;
+	fs.event = ev;
+	fs.id = sub->id;
+	len = at__from_sessions__get_packed_size(&fs);
+	buf = xmalloc(len);
+	at__from_sessions__pack(&fs, buf);
+	if (proc_send(sub->c->peer, MSG_LANGUAGE_EVENT, -1, buf, len) != 0)
+		log_debug("%s: event not sent", sub->c->name);
+	free(buf);
+}
+
+/*
+ * A new subscription to errors is first sent the kept ones numbered after the
+ * number it gives (or all of them); the server's one thread means no live error
+ * comes between these and the next, so none is missed or sent twice.
+ */
+static void
+server_tool_replay_errors(struct tool_sub *sub, const At__Subscribe *m)
+{
+	struct kept_error	*ke;
+	At__Event		 ev = AT__EVENT__INIT;
+	At__ErrorLogged		*el;
+	u_int			 i;
+
+	if (~sub->kinds & (1U << AT__EVENT_KIND__EVENT_ERROR_LOGGED))
+		return;
+	for (i = 0; i < server_tool_errors_n; i++) {
+		ke = &server_tool_errors[(server_tool_errors_first + i) %
+		    SERVER_TOOL_ERRORS_KEPT];
+		if (m->has_errors_after && ke->number <= m->errors_after)
+			continue;
+		el = at__error_logged__unpack(NULL, ke->len, ke->buf);
+		if (el == NULL)
+			continue;
+		ev.event_case = AT__EVENT__EVENT_ERROR_LOGGED;
+		ev.error_logged = el;
+		server_tool_send_event(sub, &ev);
+		at__error_logged__free_unpacked(el, NULL);
+	}
+}
+
+/*
+ * upgrade-server: the kept errors and the next number, as one option the new
+ * build reads (server_tool_errors_import): the next number, then each error's
+ * number and packed bytes in hex, oldest first.
+ */
+void
+server_tool_errors_export(void)
+{
+	struct evbuffer		*evb;
+	struct kept_error	*ke;
+	u_int			 i;
+	size_t			 j;
+
+	evb = evbuffer_new();
+	evbuffer_add_printf(evb, "%llu",
+	    (unsigned long long)server_tool_errors_next);
+	for (i = 0; i < server_tool_errors_n; i++) {
+		ke = &server_tool_errors[(server_tool_errors_first + i) %
+		    SERVER_TOOL_ERRORS_KEPT];
+		evbuffer_add_printf(evb, ";%llu:", (unsigned long long)ke->number);
+		for (j = 0; j < ke->len; j++)
+			evbuffer_add_printf(evb, "%02x", ke->buf[j]);
+	}
+	options_set_string(global_options, "@ordos-errors", 0, "%.*s",
+	    (int)EVBUFFER_LENGTH(evb), (const char *)EVBUFFER_DATA(evb));
+	evbuffer_free(evb);
+}
+
+/* Saved for the new build: this one carries on keeping them itself. */
+void
+server_tool_errors_exported(void)
+{
+	struct options_entry	*o;
+
+	if ((o = options_get_only(global_options, "@ordos-errors")) != NULL)
+		options_remove_or_default(o, -1, NULL);
+}
+
+/* The errors an older build kept, if it handed them over. */
+void
+server_tool_errors_import(void)
+{
+	struct options_entry	*o;
+	char			*copy, *next, *item, *colon;
+	uint8_t			*buf;
+	size_t			 len, j;
+	uint64_t		 number;
+	u_int			 byte;
+
+	o = options_get_only(global_options, "@ordos-errors");
+	if (o == NULL)
+		return;
+	copy = xstrdup(options_get_string(global_options, "@ordos-errors"));
+	options_remove_or_default(o, -1, NULL);
+	next = copy;
+	item = strsep(&next, ";");
+	number = strtoull(item, NULL, 10);
+	while ((item = strsep(&next, ";")) != NULL) {
+		if ((colon = strchr(item, ':')) == NULL)
+			continue;
+		*colon++ = '\0';
+		len = strlen(colon) / 2;
+		buf = xmalloc(len == 0 ? 1 : len);
+		for (j = 0; j < len; j++) {
+			if (sscanf(colon + 2 * j, "%2x", &byte) != 1)
+				break;
+			buf[j] = (uint8_t)byte;
+		}
+		if (j != len) {
+			free(buf);
+			continue;
+		}
+		server_tool_keep_error(strtoull(item, NULL, 10), buf, len);
+	}
+	if (number > server_tool_errors_next)
+		server_tool_errors_next = number;
+	free(copy);
+}
+
+static struct tool_sub *
 server_tool_subscribe(struct client *c, uint32_t id, const At__Subscribe *m)
 {
 	struct tool_sub	*sub;
@@ -869,6 +1044,7 @@ server_tool_subscribe(struct client *c, uint32_t id, const At__Subscribe *m)
 		sub->kinds = ~0U;	/* no kinds asks for every kind */
 	TAILQ_INSERT_TAIL(&server_tool_subs, sub, entry);
 	log_debug("%s: subscription %u (%#x)", c->name, id, sub->kinds);
+	return (sub);
 }
 
 static int
@@ -1129,14 +1305,15 @@ server_tool_error_logged(const char *message, const char **keys,
 {
 	At__ErrorLogged	*m;
 	At__LogField	*f;
-	size_t		 i;
+	size_t		 i, len;
+	uint8_t		*buf;
 
-	if (!server_tool_wants(AT__EVENT_KIND__EVENT_ERROR_LOGGED))
-		return;
+	/* Every error is numbered and kept, wanted now or not. */
 	m = xcalloc(1, sizeof *m);
 	at__error_logged__init(m);
 	m->message = xstrdup(message);
 	m->time = (int64_t)time(NULL);
+	m->number = server_tool_errors_next++;
 	m->fields = xcalloc(n + 1, sizeof *m->fields);
 	for (i = 0; i < n; i++) {
 		f = xcalloc(1, sizeof *f);
@@ -1144,6 +1321,14 @@ server_tool_error_logged(const char *message, const char **keys,
 		f->key = xstrdup(keys[i]);
 		f->value = xstrdup(values[i] != NULL ? values[i] : "");
 		m->fields[m->n_fields++] = f;
+	}
+	len = at__error_logged__get_packed_size(m);
+	buf = xmalloc(len == 0 ? 1 : len);
+	at__error_logged__pack(m, buf);
+	server_tool_keep_error(m->number, buf, len);
+	if (!server_tool_wants(AT__EVENT_KIND__EVENT_ERROR_LOGGED)) {
+		protobuf_c_message_free_unpacked(&m->base, NULL);
+		return;
 	}
 	at_glue_emit_error_logged(m);
 }
@@ -1656,7 +1841,8 @@ server_tool_queue(struct tool_request *tr, const At__Request *r, u_int *next)
 	ca->no_pane = server_tool_caller_nopane;
 	if (n == 1 && r->request_case == AT__REQUEST__REQUEST_SUBSCRIBE) {
 		/* In a Batch: its events come with the Batch's id. */
-		server_tool_subscribe(c, tr->id, r->subscribe);
+		server_tool_replay_errors(server_tool_subscribe(c, tr->id,
+		    r->subscribe), r->subscribe);
 		ca->answer = server_tool_new_done();
 		return;
 	}
@@ -2079,13 +2265,16 @@ server_tool_dispatch(struct client *c, struct imsg *imsg)
 	/* Events come from now on, each with this request's id. */
 	if (r->request_case == AT__REQUEST__REQUEST_SUBSCRIBE) {
 		struct tool_request	 taken = { .c = c, .id = ts->id };
+		struct tool_sub		*sub;
 		At__Answer		*done;
 
-		server_tool_subscribe(c, ts->id, r->subscribe);
+		sub = server_tool_subscribe(c, ts->id, r->subscribe);
 		/* Answered once taken: nothing after the call can be missed. */
 		done = server_tool_new_done();
 		server_tool_send(&taken, done);
 		at__answer__free_unpacked(done, NULL);
+		/* Then the errors it missed, before any live one. */
+		server_tool_replay_errors(sub, r->subscribe);
 		at__to_sessions__free_unpacked(ts, NULL);
 		return;
 	}

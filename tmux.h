@@ -4361,6 +4361,9 @@ void	server_tool_option_changed(struct options *, const char *);
 void	server_tool_channel_signalled(const char *);
 void	server_tool_error_logged(const char *, const char **, const char **,
 	    size_t);
+void	server_tool_errors_export(void);
+void	server_tool_errors_exported(void);
+void	server_tool_errors_import(void);
 struct format_tree *server_tool_event_formats(struct cmdq_item *);
 char	*server_tool_event_value(struct format_tree *, const char *);
 
