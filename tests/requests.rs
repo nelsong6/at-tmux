@@ -2271,7 +2271,7 @@ fn a_pane_the_move_restarts_keeps_its_start_environment() {
     );
     let world = World::start("moveenv");
     let tool = connect(&world);
-    world.tmux(&["set-environment", "-g", "ATT55_MV_WORLD", &world.name]);
+    world.tmux(&["environment", "set", "-g", "ATT55_MV_WORLD", &world.name]);
     let a = fake_role_build(&world, "a");
     let b = fake_role_build(&world, "b");
     let shown = |build: &str| {
@@ -2279,7 +2279,7 @@ fn a_pane_the_move_restarts_keeps_its_start_environment() {
             channel: format!("envshow-{build}"),
         })
         .expect("wait for envshow");
-        let out = world.tmux(&["show-options", "-gv", &format!("@envshow_{build}")]);
+        let out = world.tmux(&["option", "show", "-gv", &format!("@envshow_{build}")]);
         String::from_utf8_lossy(&out.stdout).trim().to_string()
     };
     let mut program = role_program(&a, "envshow");
