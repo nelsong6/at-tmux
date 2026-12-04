@@ -463,8 +463,9 @@ const struct cmd_entry cmd_move_world_entry = {
 	.name = "move-world",
 	.alias = NULL,
 
-	.args = { "c:m:n:w:", 1, 1, NULL },
-	.usage = "[-c changed-role] [-m message-role] [-n notice-seconds] "
+	.args = { "C:c:m:n:t:w:", 1, 1, NULL },
+	.usage = "[-c changed-role] [-m message-role] [-t told-role] "
+	    "[-C connected-role] [-n notice-seconds] "
 	    "[-w front|behind] folder",
 
 	.flags = 0,
@@ -525,12 +526,12 @@ move_new_argv(struct move_role *r, const char *folder, int *argc)
 	return (argv);
 }
 
+/* Respawn wp with words, killing what runs there: 0, or -1 with why. */
 static int
-move_respawn(struct cmdq_item *item, struct move_role *r, const char *folder,
-    char **cause)
+move_respawn_words(struct cmdq_item *item, struct window_pane *wp, int argc,
+    char **argv, char **cause)
 {
 	struct spawn_context	 sc = { 0 };
-	struct window_pane	*wp = r->wp;
 	struct winlink		*wl;
 
 	wl = TAILQ_FIRST(&wp->window->winlinks);
@@ -542,7 +543,8 @@ move_respawn(struct cmdq_item *item, struct move_role *r, const char *folder,
 	sc.s = wl->session;
 	sc.wl = wl;
 	sc.wp0 = wp;
-	sc.argv = move_new_argv(r, folder, &sc.argc);
+	sc.argv = cmd_copy_argv(argc, argv);
+	sc.argc = argc;
 	sc.environ = environ_create();
 	sc.idx = -1;
 	sc.flags = SPAWN_RESPAWN|SPAWN_KILL;
@@ -559,6 +561,30 @@ move_respawn(struct cmdq_item *item, struct move_role *r, const char *folder,
 	return (0);
 }
 
+static int
+move_respawn(struct cmdq_item *item, struct move_role *r, const char *folder,
+    char **cause)
+{
+	char	**argv;
+	int	  argc, rc;
+
+	argv = move_new_argv(r, folder, &argc);
+	rc = move_respawn_words(item, r->wp, argc, argv, cause);
+	cmd_free_argv(argc, argv);
+	return (rc);
+}
+
+/* The readiness the move told for role (ordos.toml's, by the command role). */
+static enum started_readiness
+move_readiness(struct args *args, const char *role)
+{
+	if (move_named(args, 't', role))
+		return (STARTED_READY_TOLD);
+	if (move_named(args, 'C', role))
+		return (STARTED_READY_CONNECTED);
+	return (STARTED_READY_STARTED);
+}
+
 /*
  * A role outcome for the answer and, for a person, a line: for a new copy that
  * ended, its exit and the last of its output; the new copy's pid once known.
@@ -566,7 +592,7 @@ move_respawn(struct cmdq_item *item, struct move_role *r, const char *folder,
 static void
 move_outcome_of(struct cmdq_item *item, At__MoveAnswer *m, const char *role,
     pid_t pid, At__MoveOutcome outcome, const char *reason, long long exit,
-    const char *output, pid_t new_pid)
+    const char *output, pid_t new_pid, At__RoleRestored restored)
 {
 	At__RoleMove	*rm;
 	static const char *names[] = { "unchanged", "moved", "kept", "failed" };
@@ -581,19 +607,25 @@ move_outcome_of(struct cmdq_item *item, At__MoveAnswer *m, const char *role,
 	rm->exit = exit;
 	rm->output = xstrdup(output != NULL ? output : "");
 	rm->new_pid = new_pid > 0 ? (uint32_t)new_pid : 0;
+	rm->restored = restored;
 	m->roles = xreallocarray(m->roles, m->n_roles + 1, sizeof *m->roles);
 	m->roles[m->n_roles++] = rm;
 	cmdq_print(item, "%s %ld %s%s%s", role, (long)pid, names[outcome],
 	    reason != NULL ? ": " : "", reason != NULL ? reason : "");
 	if (output != NULL && *output != '\0')
 		cmdq_print(item, "%s", output);
+	if (restored == AT__ROLE_RESTORED__ROLE_RESTORED_RUNNING)
+		cmdq_print(item, "%s: its old build's copy runs again", role);
+	else if (restored == AT__ROLE_RESTORED__ROLE_RESTORED_FAILED)
+		cmdq_print(item, "%s: its old build's copy failed too", role);
 }
 
 static void
 move_outcome(struct cmdq_item *item, At__MoveAnswer *m, struct move_role *r,
     At__MoveOutcome outcome, const char *reason)
 {
-	move_outcome_of(item, m, r->role, r->pid, outcome, reason, 0, NULL, 0);
+	move_outcome_of(item, m, r->role, r->pid, outcome, reason, 0, NULL, 0,
+	    AT__ROLE_RESTORED__ROLE_RESTORED_NONE);
 }
 
 /* Start a window from file with the words it ran with. */
@@ -630,31 +662,54 @@ struct move_run {
 	struct evbuffer		*start;		/* windows to start, a line each */
 	TAILQ_HEAD(, move_pending) pendings;	/* new copies not yet up */
 	u_int			 pending;
-	struct event		 deadline;
 	int			 in_exec;	/* move-world has not returned yet */
 	int			 scheduled;	/* a check is due */
 };
 
 /*
  * A changed role whose new copy the move waits on (kb
- * ordos-move-moved-means-running): moved once it is up, failed with its exit
- * and output if it ends first. A background role is restarted: its old copy
- * is ended, and once it has, the new build's starts.
+ * ordos-move-moved-means-running): moved once it is up as its ordos.toml
+ * declares (told, connected, or started), failed with its exit and output if
+ * it ends first, and then its old copy starts again from the old build, which
+ * is still the world's (move_fail).
  */
+enum move_pending_kind {
+	MOVE_PENDING_PANE,		/* respawned in its pane */
+	MOVE_PENDING_BACKGROUND,	/* restarted outside panes */
+	MOVE_PENDING_ITSELF		/* moves itself on Moving */
+};
 struct move_pending {
 	struct move_run		*run;
 	char			*role;
 	pid_t			 pid;		/* the copy the move found */
-	int			 message;	/* moves itself: no deadline */
+	enum move_pending_kind	 kind;
+	enum started_readiness	 readiness;	/* as its ordos.toml declares */
+	u_int			 pane;		/* its pane, + 1 */
+	int			 remain;	/* the pane's remain-on-exit, + 1 */
 	int			 argc;		/* a restart's new words */
 	char			**argv;
-	enum started_readiness	 readiness;
+	int			 old_argc;	/* the words it ran with */
+	char			**old_argv;
+	pid_t			 new_pid;
+	uint64_t		 new_id;
+	int			 restoring;	/* its old copy is starting again */
+	int			 lost;		/* and that failed too */
+	char			*reason;	/* why the new copy failed */
+	long long		 exit;
+	char			*output;
+	struct event		 timer;
 	int			 done;
 	TAILQ_ENTRY(move_pending) entry;
 };
 
-/* How long a respawned or restarted role's new copy has to come up. */
+/*
+ * How long a respawned or restarted role's copy may be neither up nor ended:
+ * a bound on a failure (a copy that never says it is up), not a wait.
+ */
 #define MOVE_UP_SECONDS 30
+
+static void	move_fail(struct move_pending *, const char *, long long,
+		    const char *, pid_t);
 
 /* A changed window's notice: the sessions role's own menu on that window. */
 struct move_notice {
@@ -789,7 +844,8 @@ move_check_later(struct move_run *run)
 }
 
 static struct move_pending *
-move_pending_add(struct move_run *run, struct move_role *r, int message)
+move_pending_add(struct move_run *run, struct move_role *r,
+    enum move_pending_kind kind, enum started_readiness readiness)
 {
 	struct move_pending	*mp;
 
@@ -797,103 +853,274 @@ move_pending_add(struct move_run *run, struct move_role *r, int message)
 	mp->run = run;
 	mp->role = xstrdup(r->role);
 	mp->pid = r->pid;
-	mp->message = message;
+	mp->kind = kind;
+	mp->readiness = readiness;
+	mp->old_argc = r->argc;
+	mp->old_argv = cmd_copy_argv(r->argc, r->argv);
+	if (r->wp != NULL) {
+		mp->pane = r->wp->id + 1;
+		/* A new copy that dies leaves the pane, for its old copy. */
+		mp->remain = (int)options_get_number(r->wp->options,
+		    "remain-on-exit") + 1;
+		options_set_number(r->wp->options, "remain-on-exit", 1);
+	}
 	TAILQ_INSERT_TAIL(&run->pendings, mp, entry);
 	run->pending++;
 	return (mp);
 }
 
-/* mp's outcome is known: it is answered and the move goes on. */
+/*
+ * mp's outcome is known: it is answered and the move goes on. A failed role
+ * says what became of its old copy.
+ */
 static void
 move_pending_done(struct move_pending *mp, At__MoveOutcome outcome,
-    const char *reason, long long exit, const char *output, pid_t new_pid)
+    const char *reason, long long exit, const char *output, pid_t new_pid,
+    At__RoleRestored restored)
 {
 	struct move_run	*run = mp->run;
 
 	if (mp->done)
 		return;
 	mp->done = 1;
+	if (event_initialized(&mp->timer))
+		evtimer_del(&mp->timer);
 	started_unwatch(mp);
 	move_outcome_of(run->item, run->m, mp->role, mp->pid, outcome, reason,
-	    exit, output, new_pid);
+	    exit, output, new_pid, restored);
 	run->pending--;
 	move_check_later(run);
 }
 
-/* A watch on mp's new copy is told: it is up, or it ended first. */
+/* The old copy's outcome: the move answers failed, with the new copy's why. */
+static void
+move_pending_restored(struct move_pending *mp, At__RoleRestored restored)
+{
+	mp->lost = (restored == AT__ROLE_RESTORED__ROLE_RESTORED_FAILED);
+	move_pending_done(mp, AT__MOVE_OUTCOME__MOVE_FAILED, mp->reason,
+	    mp->exit, mp->output, mp->new_pid, restored);
+}
+
+static void	move_up(void *, const struct started_state *);
+static void	move_restart(void *, const struct started_state *);
+
+/*
+ * A bound on a failure, not a wait for an event (kb
+ * ordos-no-polling-between-our-pieces): a respawned or restarted role's copy
+ * that is neither up nor ended after MOVE_UP_SECONDS counts as failed.
+ */
+static void
+move_pending_timer(__unused int fd, __unused short events, void *data)
+{
+	struct move_pending	*mp = data;
+	char			*reason;
+
+	if (mp->done)
+		return;
+	if (mp->restoring) {
+		move_pending_restored(mp, AT__ROLE_RESTORED__ROLE_RESTORED_FAILED);
+		return;
+	}
+	xasprintf(&reason, "its new copy was not up within %u seconds",
+	    MOVE_UP_SECONDS);
+	move_fail(mp, reason, 0, "", mp->new_pid);
+	free(reason);
+}
+
+static void
+move_pending_arm(struct move_pending *mp)
+{
+	struct timeval	tv = { .tv_sec = MOVE_UP_SECONDS };
+
+	if (event_initialized(&mp->timer))
+		evtimer_del(&mp->timer);
+	evtimer_set(&mp->timer, move_pending_timer, mp);
+	evtimer_add(&mp->timer, &tv);
+}
+
+/* Start words for mp outside panes, watched up: 0, or -1 with why. */
+static int
+move_pending_start(struct move_pending *mp, int argc, char **argv,
+    char **cause)
+{
+	struct environ	*env;
+	uint64_t	 id;
+	pid_t		 pid;
+	int		 rc;
+
+	env = environ_for_session(NULL, !cfg_finished);
+	rc = started_start(argc, argv, 1, NULL, env, 0, mp->readiness, 0, &pid,
+	    &id, cause);
+	environ_free(env);
+	if (rc != 0)
+		return (-1);
+	if (!mp->restoring) {
+		mp->new_pid = pid;
+		mp->new_id = id;
+	}
+	move_pending_arm(mp);
+	started_watch(id, STARTED_WATCH_UP, 0, move_up, mp);
+	return (0);
+}
+
+/*
+ * mp's new copy failed: the world's build is still the old one (a move with a
+ * failed role records none), so the role's old copy starts again from it with
+ * the words it ran with (hub, from ordos.md 5.2 and 5.3): in its pane, or
+ * outside panes once the new copy has ended. A role that moves itself and whose
+ * successor failed carries on by itself (reverted).
+ */
+static void	move_restore(int, short, void *);
+
+static void
+move_fail(struct move_pending *mp, const char *reason, long long exit,
+    const char *output, pid_t new_pid)
+{
+	if (mp->done || mp->restoring)
+		return;
+	mp->restoring = 1;
+	mp->reason = xstrdup(reason);
+	mp->exit = exit;
+	mp->output = xstrdup(output != NULL ? output : "");
+	mp->new_pid = new_pid;
+	started_unwatch(mp);
+	/*
+	 * Once what told of the failure (the dead copy's exit, its pane's end)
+	 * is done with: the pane is held (remain-on-exit) until then.
+	 */
+	event_once(-1, EV_TIMEOUT, move_restore, mp, NULL);
+}
+
+/* Start mp's old copy again from the old build (move_fail). */
+static void
+move_restore(__unused int fd, __unused short events, void *data)
+{
+	struct move_pending	*mp = data;
+	struct window_pane	*wp;
+	char			*cause = NULL;
+
+	if (mp->done)
+		return;
+	if (mp->pane != 0) {
+		wp = window_pane_find_by_id(mp->pane - 1);
+		if (wp == NULL) {
+			move_pending_restored(mp,
+			    AT__ROLE_RESTORED__ROLE_RESTORED_FAILED);
+			return;
+		}
+		started_expect_pane(wp, mp->readiness, move_up, mp);
+		if (move_respawn_words(mp->run->item, wp, mp->old_argc,
+		    mp->old_argv, &cause) != 0) {
+			free(cause);
+			move_pending_restored(mp,
+			    AT__ROLE_RESTORED__ROLE_RESTORED_FAILED);
+			return;
+		}
+		move_pending_arm(mp);
+		return;
+	}
+	/* Outside panes: once the new copy has ended (it holds what its role holds). */
+	if (mp->new_id != 0 &&
+	    started_watch(mp->new_id, STARTED_WATCH_END, 0, move_restart, mp) == 0) {
+		started_stop(mp->new_pid);
+		return;
+	}
+	if (move_pending_start(mp, mp->old_argc, mp->old_argv, &cause) != 0) {
+		free(cause);
+		move_pending_restored(mp, AT__ROLE_RESTORED__ROLE_RESTORED_FAILED);
+	}
+}
+
+/* A watch on mp's copy is told: it is up, or it ended first. */
 static void
 move_up(void *arg, const struct started_state *ss)
 {
 	struct move_pending	*mp = arg;
 	char			*reason;
 
+	if (mp->done)
+		return;
+	if (mp->restoring) {
+		move_pending_restored(mp, ss->ended ?
+		    AT__ROLE_RESTORED__ROLE_RESTORED_FAILED :
+		    AT__ROLE_RESTORED__ROLE_RESTORED_RUNNING);
+		return;
+	}
 	if (!ss->ended) {
-		move_pending_done(mp, AT__MOVE_OUTCOME__MOVE_MOVED, NULL, 0,
-		    NULL, ss->pid);
+		move_pending_done(mp, AT__MOVE_OUTCOME__MOVE_MOVED, NULL, 0, NULL,
+		    ss->pid, AT__ROLE_RESTORED__ROLE_RESTORED_NONE);
+		return;
+	}
+	if (ss->reverted) {
+		xasprintf(&reason, "its new copy %s before it was up; its old copy "
+		    "carries on", ss->how);
+		move_pending_done(mp, AT__MOVE_OUTCOME__MOVE_FAILED, reason,
+		    ss->exit, ss->output, ss->pid,
+		    AT__ROLE_RESTORED__ROLE_RESTORED_RUNNING);
+		free(reason);
 		return;
 	}
 	if (ss->pid == mp->pid)
 		xasprintf(&reason, "it %s before a new copy started", ss->how);
 	else
-		xasprintf(&reason, "its new copy %s as it started", ss->how);
-	move_pending_done(mp, AT__MOVE_OUTCOME__MOVE_FAILED, reason, ss->exit,
-	    ss->output, ss->pid == mp->pid ? 0 : ss->pid);
+		xasprintf(&reason, "its new copy %s before it was up", ss->how);
+	move_fail(mp, reason, ss->exit, ss->output,
+	    ss->pid == mp->pid ? 0 : ss->pid);
 	free(reason);
 }
 
-/* A restarted role's old copy has ended: its new build's copy starts. */
+/*
+ * A restarted role's copy has ended: the new build's starts (or, restoring,
+ * the old build's again).
+ */
 static void
 move_restart(void *arg, __unused const struct started_state *ss)
 {
 	struct move_pending	*mp = arg;
-	struct environ		*env;
-	uint64_t		 id;
 	char			*cause = NULL;
 
 	if (mp->done)
 		return;
-	env = environ_for_session(NULL, !cfg_finished);
-	if (started_start(mp->argc, mp->argv, 1, NULL, env, 0, mp->readiness, 0,
-	    NULL, &id, &cause) != 0) {
-		move_pending_done(mp, AT__MOVE_OUTCOME__MOVE_FAILED, cause, 0,
-		    NULL, 0);
+	if (mp->restoring) {
+		if (move_pending_start(mp, mp->old_argc, mp->old_argv,
+		    &cause) != 0) {
+			free(cause);
+			move_pending_restored(mp,
+			    AT__ROLE_RESTORED__ROLE_RESTORED_FAILED);
+		}
+		return;
+	}
+	if (move_pending_start(mp, mp->argc, mp->argv, &cause) != 0) {
+		move_fail(mp, cause, 0, "", 0);
 		free(cause);
-	} else
-		started_watch(id, STARTED_WATCH_UP, 0, move_up, mp);
-	environ_free(env);
-}
-
-/* The time for new copies to come up has run out. */
-static void
-move_deadline(__unused int fd, __unused short events, void *data)
-{
-	struct move_run		*run = data;
-	struct move_pending	*mp;
-	char			*reason;
-
-	TAILQ_FOREACH(mp, &run->pendings, entry) {
-		if (mp->done || mp->message)
-			continue;
-		xasprintf(&reason, "its new copy was not up within %u seconds",
-		    MOVE_UP_SECONDS);
-		move_pending_done(mp, AT__MOVE_OUTCOME__MOVE_FAILED, reason, 0,
-		    NULL, 0);
-		free(reason);
 	}
 }
 
-/* Forget every pending role of run. */
+/* Forget every pending role of run, each pane's remain-on-exit as it was. */
 static void
 move_pendings_free(struct move_run *run)
 {
 	struct move_pending	*mp;
+	struct window_pane	*wp;
 
-	if (event_initialized(&run->deadline))
-		evtimer_del(&run->deadline);
 	while ((mp = TAILQ_FIRST(&run->pendings)) != NULL) {
 		TAILQ_REMOVE(&run->pendings, mp, entry);
 		started_unwatch(mp);
+		if (event_initialized(&mp->timer))
+			evtimer_del(&mp->timer);
+		if (mp->pane != 0 &&
+		    (wp = window_pane_find_by_id(mp->pane - 1)) != NULL) {
+			options_set_number(wp->options, "remain-on-exit",
+			    mp->remain - 1);
+			/* Dead with nothing running again, it goes as it would have. */
+			if (mp->lost && (wp->flags & PANE_EXITED) &&
+			    mp->remain == 1)
+				server_destroy_pane(wp, 1);
+		}
 		cmd_free_argv(mp->argc, mp->argv);
+		cmd_free_argv(mp->old_argc, mp->old_argv);
+		free(mp->reason);
+		free(mp->output);
 		free(mp->role);
 		free(mp);
 	}
@@ -901,23 +1128,23 @@ move_pendings_free(struct move_run *run)
 
 /*
  * Restart a role outside panes that is not moving itself: its old copy is
- * ended (its job), and once it has, the new build's starts, up as it was
- * (one ready once started counts once it is still running a moment later).
- * 0, or -1 when the world has no record of it.
+ * ended (its job) and, once it has, the new build's starts: the role may hold
+ * something only one copy can (strip-owner's pipe), and nothing says which
+ * roles hold nothing, so the old copy ends first. 0, or -1 when the world has
+ * no record of it.
  */
 static int
-move_restart_role(struct move_run *run, struct move_role *r)
+move_restart_role(struct move_run *run, struct move_role *r,
+    enum started_readiness readiness)
 {
 	struct move_pending	*mp;
 	uint64_t		 id;
-	enum started_readiness	 readiness;
+	enum started_readiness	 was;
 
-	if (!started_instance(r->pid, &id, &readiness))
+	if (!started_instance(r->pid, &id, &was))
 		return (-1);
-	mp = move_pending_add(run, r, 0);
+	mp = move_pending_add(run, r, MOVE_PENDING_BACKGROUND, readiness);
 	mp->argv = move_new_argv(r, run->folder, &mp->argc);
-	mp->readiness = (readiness == STARTED_READY_STARTED) ?
-	    STARTED_READY_SETTLED : readiness;
 	if (started_watch(id, STARTED_WATCH_END, 0, move_restart, mp) == 0)
 		started_stop(r->pid);
 	return (0);
@@ -1067,7 +1294,6 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 	struct move_pending	*mp;
 	uint64_t		 id;
 	enum started_readiness	 readiness;
-	struct timeval		 up = { .tv_sec = MOVE_UP_SECONDS };
 
 	if (place != NULL && strcmp(place, "front") != 0 &&
 	    strcmp(place, "behind") != 0) {
@@ -1140,13 +1366,16 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 			 * pane's next program, one outside panes by its
 			 * successor in the same instance.
 			 */
-			mp = move_pending_add(run, r, 1);
-			if (r->wp != NULL)
-				started_expect_pane(r->wp, move_up, mp);
+			mp = move_pending_add(run, r, MOVE_PENDING_ITSELF,
+			    move_readiness(args, r->role));
+			if (r->wp != NULL) {
+				started_expect_pane(r->wp, mp->readiness,
+				    move_up, mp);
+			}
 			else if (!started_instance(r->pid, &id, &readiness)) {
 				move_pending_done(mp, AT__MOVE_OUTCOME__MOVE_FAILED,
 				    "the world has no record of starting it", 0, NULL,
-				    0);
+				    0, AT__ROLE_RESTORED__ROLE_RESTORED_NONE);
 				continue;
 			} else
 				started_watch(id, STARTED_WATCH_UP, r->pid, move_up, mp);
@@ -1157,14 +1386,19 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 				continue;
 			/* Not listening: a pane's is respawned, another restarted. */
 			started_unwatch(mp);
-			mp->done = 1;
+			if (mp->pane != 0) {
+				options_set_number(r->wp->options,
+				    "remain-on-exit", mp->remain - 1);
+			}
 			run->pending--;
 			TAILQ_REMOVE(&run->pendings, mp, entry);
+			cmd_free_argv(mp->old_argc, mp->old_argv);
 			free(mp->role);
 			free(mp);
 		}
 		if (r->wp == NULL) {
-			if (move_restart_role(run, r) != 0) {
+			if (move_restart_role(run, r,
+			    move_readiness(args, r->role)) != 0) {
 				move_outcome(item, run->m, r,
 				    AT__MOVE_OUTCOME__MOVE_FAILED,
 				    "it runs outside a pane, is not listening for "
@@ -1172,14 +1406,15 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 			}
 			continue;
 		}
-		mp = move_pending_add(run, r, 0);
-		started_expect_pane(r->wp, move_up, mp);
+		mp = move_pending_add(run, r, MOVE_PENDING_PANE,
+		    move_readiness(args, r->role));
+		started_expect_pane(r->wp, mp->readiness, move_up, mp);
 		cause = NULL;
 		if (move_respawn(item, r, folder, &cause) != 0) {
-			move_pending_done(mp, AT__MOVE_OUTCOME__MOVE_FAILED,
-			    cause, 0, NULL, 0);
+			move_fail(mp, cause, 0, NULL, 0);
 			free(cause);
-		}
+		} else
+			move_pending_arm(mp);
 	}
 
 	/*
@@ -1198,13 +1433,8 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 	}
 	move_free(&mr);
 	run->in_exec = 0;
-	if (run->waiting != 0 || run->pending != 0) {
-		if (run->pending != 0) {
-			evtimer_set(&run->deadline, move_deadline, run);
-			evtimer_add(&run->deadline, &up);
-		}
+	if (run->waiting != 0 || run->pending != 0)
 		return (CMD_RETURN_WAIT);
-	}
 	move_finish(run);
 	return (CMD_RETURN_NORMAL);
 }

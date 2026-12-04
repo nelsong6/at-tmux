@@ -1212,7 +1212,6 @@ window_pane_release_drawn(struct window_pane *wp)
 	if (screen_is_blank(&wp->base))
 		return;
 	wp->flags |= PANE_DREW;
-	started_pane_drew(wp);
 	window_pane_release(wp);
 }
 

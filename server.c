@@ -850,6 +850,12 @@ server_child_exited(pid_t pid, int status)
 	struct window_pane	*wp;
 	char			*message, *tmp, *pane;
 
+	/* A successor that died before it was up: its asker carries on. */
+	if (started_revert(pid, status)) {
+		job_check_died(pid, status);
+		return;
+	}
+
 	RB_FOREACH_SAFE(w, windows, &windows, w1) {
 		TAILQ_FOREACH(wp, &w->panes, entry) {
 			if (wp->pid == pid) {

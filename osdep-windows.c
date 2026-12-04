@@ -465,6 +465,39 @@ win32_pane_job_join(pid_t owner, pid_t next)
 	return (ok);
 }
 
+/*
+ * The job whose program is from is to's again (a successor that died before it
+ * was up; its asker, to, is in the same job): 0, or -1.
+ */
+int
+win32_pane_job_rekey(pid_t from, pid_t to)
+{
+	HANDLE	process;
+	u_int	i;
+	int	ok = -1;
+
+	process = OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,
+	    FALSE, (DWORD)to);
+	if (process == NULL)
+		return (-1);
+	AcquireSRWLockExclusive(&pane_jobs_lock);
+	for (i = 0; i < pane_njobs; i++) {
+		if (pane_jobs[i].pid != (DWORD)from)
+			continue;
+		CloseHandle(pane_jobs[i].process);
+		pane_jobs[i].process = process;
+		pane_jobs[i].pid = (DWORD)to;
+		pane_jobs[i].start = win32_handle_start(process);
+		process = NULL;
+		ok = 0;
+		break;
+	}
+	ReleaseSRWLockExclusive(&pane_jobs_lock);
+	if (process != NULL)
+		CloseHandle(process);
+	return (ok);
+}
+
 /* The name of pid's job, as upgrade-server carries it, or "". */
 void
 win32_pane_job_name(pid_t pid, char *buf, size_t size)

@@ -887,6 +887,7 @@ struct win32_pty *win32_pty_spawn(const char *cmd, const char *cwd,
     char *env, int cols, int rows, pid_t *pid, int infd, int outfd);
 int  win32_pty_succeed(struct win32_pty *pty, const char *cmd,
          const char *cwd, char *env, pid_t *out_pid, HANDLE *out_process);
+void win32_pty_restore(struct win32_pty *pty, HANDLE process, pid_t pid);
 int  win32_pty_resize(struct win32_pty *pty, int cols, int rows);
 void win32_pty_hangup(struct win32_pty *pty);
 int  win32_pty_close_request(struct win32_pty *pty);
@@ -928,6 +929,7 @@ int   win32_pane_job_start(pid_t);
 void  win32_pane_job_keep(pid_t);
 void  win32_pane_job_end(pid_t);
 int   win32_pane_job_join(pid_t, pid_t);
+int   win32_pane_job_rekey(pid_t, pid_t);
 void  win32_pane_names_export(HANDLE);
 void  win32_pane_names_import(void);
 void  win32_pane_jobs_end_all(void);

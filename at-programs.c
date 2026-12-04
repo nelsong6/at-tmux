@@ -11,7 +11,7 @@
  *
  *	{"name":"alerts","entry":"C:\\...\\ordos.exe","args":["feed","alerts",
  *	 "view"],"place":"system-window","whole":true,"keep":false,"order":2,
- *	 "serves":[],"restart":[]}
+ *	 "serves":[],"restart":[],"readiness":"connected"}
  *
  * and this composes from the table what home-sync composed (at-home-tools
  * programs_windows.go, programsConf): system-session from the whole
@@ -75,6 +75,8 @@ struct at_program {
 	int		  whole;
 	int		  keep;
 	long long	  order;
+	/* When a background program counts as up (ordos.toml's readiness). */
+	enum started_readiness readiness;
 
 	/* A window of programs.conf's: its words as home-sync wrote them. */
 	char		 *words;
@@ -405,7 +407,7 @@ at_words_unsafe(char **list, u_int n)
 
 static const char *const at_fields[] = {
 	"name", "entry", "args", "place", "whole", "keep", "order", "serves",
-	"restart"
+	"restart", "readiness"
 };
 
 /* One line of the program table as a program, or NULL and why not. */
@@ -444,6 +446,19 @@ at_program_parse(const char *line, char **why)
 			free(p->entry);
 			bad = (p->entry = at_json_string(&cp)) == NULL;
 			break;
+		case 9: {
+			char	*ready = at_json_string(&cp);
+
+			bad = (ready == NULL);
+			if (!bad && strcmp(ready, "told") == 0)
+				p->readiness = STARTED_READY_TOLD;
+			else if (!bad && strcmp(ready, "connected") == 0)
+				p->readiness = STARTED_READY_CONNECTED;
+			else if (!bad && strcmp(ready, "started") != 0)
+				bad = 1;
+			free(ready);
+			break;
+		}
 		case 3:
 			free(place);
 			bad = (place = at_json_string(&cp)) == NULL;
@@ -707,6 +722,12 @@ at_program_start_for(struct at_program *p, int format)
 {
 	char	*start = xstrdup("start-program -R"), *word, *cp, *doubled;
 	u_int	 i;
+
+	/* Up as its role declares: told (-r) or connected (-w). */
+	if (p->readiness == STARTED_READY_TOLD)
+		at_cat(&start, " -r");
+	else if (p->readiness == STARTED_READY_CONNECTED)
+		at_cat(&start, " -w");
 
 	for (i = 0; i < p->nargs; i++) {
 		doubled = xstrdup("");

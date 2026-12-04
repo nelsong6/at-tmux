@@ -120,15 +120,15 @@ echo "PASS: with nothing in the table, what programs.conf set stands, or nothing
 # are the background programs', an argument quoted as a Windows command line.
 rm "$CONF"
 table order <<'EOF'
-{"name":"mail","entry":"@PING@","args":["-n","300","127.0.0.1"],"place":"system-window","whole":true,"keep":false,"order":2,"serves":[],"restart":[]}
-{"name":"zeta","entry":"@PING@","args":["-n","300","127.0.0.1"],"place":"system-window","whole":true,"keep":false,"order":1,"serves":[],"restart":[]}
-{"name":"activity","entry":"@PING@","args":["-n","300","127.0.0.1"],"place":"system-window","whole":false,"keep":false,"order":0,"serves":[],"restart":[]}
-{"name":"strip-owner","entry":"C:\\Program Files\\at-home\\tools\\current\\strip-owner.exe","args":["start"],"place":"at-background","whole":false,"keep":false,"order":0,"serves":["serve"],"restart":["restart"]}
+{"name":"mail","entry":"@PING@","args":["-n","300","127.0.0.1"],"place":"system-window","whole":true,"keep":false,"order":2,"serves":[],"restart":[],"readiness":"started"}
+{"name":"zeta","entry":"@PING@","args":["-n","300","127.0.0.1"],"place":"system-window","whole":true,"keep":false,"order":1,"serves":[],"restart":[],"readiness":"started"}
+{"name":"activity","entry":"@PING@","args":["-n","300","127.0.0.1"],"place":"system-window","whole":false,"keep":false,"order":0,"serves":[],"restart":[],"readiness":"started"}
+{"name":"strip-owner","entry":"C:\\Program Files\\at-home\\tools\\current\\strip-owner.exe","args":["start"],"place":"at-background","whole":false,"keep":false,"order":0,"serves":["serve"],"restart":["restart"],"readiness":"started"}
 EOF
 table order <<'EOF'
-{"name":"alpha","entry":"@PING@","args":["-n","300","127.0.0.1"],"place":"system-window","whole":true,"keep":false,"order":1,"serves":[],"restart":[]}
+{"name":"alpha","entry":"@PING@","args":["-n","300","127.0.0.1"],"place":"system-window","whole":true,"keep":false,"order":1,"serves":[],"restart":[],"readiness":"started"}
 
-{"name":"alerts listener","entry":"C:\\Program Files\\at-home\\tools\\current\\alerts.exe","args":["listen","-socket","{socket}","-from","a \"b\" c\\"],"place":"at-background","whole":false,"keep":true,"order":0,"serves":[],"restart":[],"later":{"field":[1,true,null]}}
+{"name":"alerts listener","entry":"C:\\Program Files\\at-home\\tools\\current\\alerts.exe","args":["listen","-socket","{socket}","-from","a \"b\" c\\"],"place":"at-background","whole":false,"keep":true,"order":0,"serves":[],"restart":[],"readiness":"started","later":{"field":[1,true,null]}}
 EOF
 start order
 RUN="'$PING -n 300 127.0.0.1' ''"
@@ -159,8 +159,8 @@ echo "PASS: the table's programs compose system-session and the starts, in order
 # argument; programs.conf's ready file stays.
 write_conf
 table both <<'EOF'
-{"name":"mail","entry":"C:\\new\\tuimail.exe","args":["--socket","{socket}"],"place":"system-window","whole":true,"keep":false,"order":2,"serves":[],"restart":[]}
-{"name":"alerts listener","entry":"C:\\new\\alerts.exe","args":["listen","-socket","{socket}"],"place":"at-background","whole":false,"keep":true,"order":0,"serves":[],"restart":[]}
+{"name":"mail","entry":"C:\\new\\tuimail.exe","args":["--socket","{socket}"],"place":"system-window","whole":true,"keep":false,"order":2,"serves":[],"restart":[],"readiness":"started"}
+{"name":"alerts listener","entry":"C:\\new\\alerts.exe","args":["listen","-socket","{socket}"],"place":"at-background","whole":false,"keep":true,"order":0,"serves":[],"restart":[],"readiness":"started"}
 EOF
 start both
 SOCK=$($TMUX display -p '#{socket_path}' | tr -d '\r')
@@ -187,10 +187,10 @@ echo "PASS: a program in both is the table's, and each source stands alone"
 table bad <<'EOF'
 {"name":"broken",
 {"name":"short","entry":"@PING@","args":[],"place":"system-window","whole":true,"keep":false,"order":0,"serves":[]}
-{"name":"quoted","entry":"@PING@","args":["it's"],"place":"system-window","whole":true,"keep":false,"order":0,"serves":[],"restart":[]}
-{"name":"placed","entry":"@PING@","args":[],"place":"elsewhere","whole":true,"keep":false,"order":0,"serves":[],"restart":[]}
-{"name":"good","entry":"@PING@","args":["-n","300","127.0.0.1"],"place":"system-window","whole":true,"keep":false,"order":0,"serves":[],"restart":[]}
-{"name":"good","entry":"@PING@","args":[],"place":"system-window","whole":true,"keep":false,"order":0,"serves":[],"restart":[]}
+{"name":"quoted","entry":"@PING@","args":["it's"],"place":"system-window","whole":true,"keep":false,"order":0,"serves":[],"restart":[],"readiness":"started"}
+{"name":"placed","entry":"@PING@","args":[],"place":"elsewhere","whole":true,"keep":false,"order":0,"serves":[],"restart":[],"readiness":"started"}
+{"name":"good","entry":"@PING@","args":["-n","300","127.0.0.1"],"place":"system-window","whole":true,"keep":false,"order":0,"serves":[],"restart":[],"readiness":"started"}
+{"name":"good","entry":"@PING@","args":[],"place":"system-window","whole":true,"keep":false,"order":0,"serves":[],"restart":[],"readiness":"started"}
 EOF
 start bad
 alias_is "$HEAD$(first good "$RUN")$TAIL" || fail "the good line: $(shows)"
@@ -219,8 +219,8 @@ unbind -T global M-BTab
 unbind -a -T global-no-client
 EOF
 table at.table <<'EOF'
-{"name":"keeper","entry":"@EXE@","args":["-S","{socket}","wait-for","keeper-waits"],"place":"at-background","whole":false,"keep":true,"order":0,"serves":[],"restart":[]}
-{"name":"once","entry":"@CMD@","args":["/d","/c","echo once>>@ONCE@"],"place":"at-background","whole":false,"keep":false,"order":1,"serves":[],"restart":[]}
+{"name":"keeper","entry":"@EXE@","args":["-S","{socket}","wait-for","keeper-waits"],"place":"at-background","whole":false,"keep":true,"order":0,"serves":[],"restart":[],"readiness":"started"}
+{"name":"once","entry":"@CMD@","args":["/d","/c","echo once>>@ONCE@"],"place":"at-background","whole":false,"keep":false,"order":1,"serves":[],"restart":[],"readiness":"started"}
 EOF
 ORDOS_PROGRAMS_TABLE="$M/at.table" $TMUX -f "$(cygpath -m "$OUT/test.conf")" new -d -s primary </dev/null ||
     fail "start the at server"

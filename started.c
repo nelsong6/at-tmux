@@ -66,6 +66,7 @@ struct started_wait {
 /* A pane whose next program the world waits on (the move's). */
 struct started_expect {
 	u_int				 pane;	/* its id */
+	enum started_readiness		 readiness;	/* of its next program */
 	started_cb			 cb;
 	void				*arg;
 	TAILQ_ENTRY(started_expect)	 entry;
@@ -73,8 +74,7 @@ struct started_expect {
 static TAILQ_HEAD(, started_expect) started_expects =
     TAILQ_HEAD_INITIALIZER(started_expects);
 
-/* How long a settled start must keep running after it starts. */
-#define STARTED_SETTLE_MS 2000
+
 
 struct started {
 	uint64_t		 id;	/* the world's, never reused */
@@ -94,10 +94,10 @@ struct started {
 	u_int			 over;	/* the pane it was started for, + 1 */
 	u_int			 pane;	/* the pane it is the program of, + 1 */
 	time_t			 when;
-	struct event		 settle;	/* settled and drawn readiness's */
-	int			 settled;	/* it has kept running a moment */
+	pid_t			 prev;	/* a successor's asker, until it is up */
 #ifdef _WIN32
 	HANDLE			 process;
+	HANDLE			 prev_process;
 #endif
 	TAILQ_ENTRY(started)	 entry;
 };
@@ -301,9 +301,9 @@ started_add(pid_t pid, int argc, char **argv, const char *role, u_int over)
 static void
 started_free(struct started *st)
 {
-	if (event_initialized(&st->settle))
-		evtimer_del(&st->settle);
 #ifdef _WIN32
+	if (st->prev_process != NULL)
+		CloseHandle(st->prev_process);
 	if (st->process != NULL)
 		CloseHandle(st->process);
 #endif
@@ -656,49 +656,24 @@ started_set_ready(struct started *st)
 	if (st->ready || st->ended)
 		return;
 	st->ready = 1;
+	/* A successor that is up is the role's process: its asker may go. */
+	st->prev = 0;
+#ifdef _WIN32
+	if (st->prev_process != NULL) {
+		CloseHandle(st->prev_process);
+		st->prev_process = NULL;
+	}
+#endif
 	started_save();
 	started_answer_waits(st);
-}
-
-/*
- * A start has kept running a moment since it started: a settled one is up, and
- * a pane's once it has drawn too (a program printing why it can't start and
- * exiting has drawn, and is not up).
- */
-static void
-started_settled(__unused int fd, __unused short events, void *data)
-{
-	struct started		*st = data;
-	struct window_pane	*wp;
-
-	st->settled = 1;
-	if (st->readiness == STARTED_READY_DRAWN) {
-		wp = window_pane_find_by_id(st->pane - 1);
-		if (wp == NULL || (~wp->flags & PANE_DREW))
-			return;
-	}
-	started_set_ready(st);
-}
-
-/* Arm st's settle timer. */
-static void
-started_settle(struct started *st)
-{
-	struct timeval	tv = {
-		.tv_sec = STARTED_SETTLE_MS / 1000,
-		.tv_usec = (STARTED_SETTLE_MS % 1000) * 1000
-	};
-
-	if (event_initialized(&st->settle))
-		evtimer_del(&st->settle);
-	evtimer_set(&st->settle, started_settled, st);
-	evtimer_add(&st->settle, &tv);
 }
 
 /* st's state, as a watch is told it. */
 static void
 started_state_of(struct started *st, struct started_state *ss)
 {
+	/* Every field the watch reads: reverted is started_revert's alone. */
+	memset(ss, 0, sizeof *ss);
 	ss->id = st->id;
 	ss->pid = st->pid;
 	ss->ready = st->ready;
@@ -793,6 +768,14 @@ started_start(int argc, char **argv, int role, const char *cwd,
 	if (was != NULL) {
 		/* The role's process is the successor now; its asker may go. */
 		st = was;
+		/* Its asker carries on if it ends before it is up (started_revert). */
+		if (was->ready && was->prev == 0) {
+			st->prev = was->pid;
+#ifdef _WIN32
+			st->prev_process = st->process;
+			st->process = NULL;
+#endif
+		}
 		st->pid = child;
 		cmd_free_argv(st->argc, st->argv);
 		st->argc = argc;
@@ -820,8 +803,6 @@ started_start(int argc, char **argv, int role, const char *cwd,
 	    "(its pane's)", (char *)NULL);
 	if (readiness == STARTED_READY_STARTED)
 		st->ready = 1;
-	else if (readiness == STARTED_READY_SETTLED)
-		started_settle(st);
 	started_save();
 	/* A successor up at once answers what waits on the instance. */
 	if (st->ready)
@@ -939,8 +920,6 @@ started_died(pid_t pid, int status)
 	    socket_label(socket_path), st->role, (long)pid, how);
 	started_log_append(st->log, line);
 	free(line);
-	if (event_initialized(&st->settle))
-		evtimer_del(&st->settle);
 	st->ended = 1;
 	st->how = xstrdup(how);
 	/* A pane's program's is its screen, kept as it ended (started_pane_exited). */
@@ -1207,6 +1186,100 @@ started_unwatch(void *arg)
 	started_forget_ended();
 }
 
+/*
+ * A successor that ended before it was up while its asker still runs: the asker
+ * is the role's process again (at-claude's host keeps its old copy when its new
+ * build's dies), its job is not ended, and what waited on the successor is told
+ * how it ended. 1 if pid was such a successor (its end needs nothing more).
+ */
+int
+started_revert(pid_t pid, int status)
+{
+	struct started		*st;
+	struct started_wait	*sw, *sw1;
+	struct started_state	 ss;
+	struct window_pane	*wp = NULL;
+	char			 how[64], *output;
+	long long		 exit_code;
+	TAILQ_HEAD(, started_wait) told = TAILQ_HEAD_INITIALIZER(told);
+#ifdef _WIN32
+	DWORD			 code;
+#endif
+
+	if ((st = started_find_pid(pid)) == NULL || st->prev == 0 || st->ready)
+		return (0);
+#ifdef _WIN32
+	if (st->prev_process == NULL ||
+	    WaitForSingleObject(st->prev_process, 0) != WAIT_TIMEOUT)
+		return (0);
+#else
+	if (kill(st->prev, 0) != 0)
+		return (0);
+#endif
+	exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+#ifdef _WIN32
+	if (st->process != NULL && GetExitCodeProcess(st->process, &code))
+		exit_code = (long long)code;
+#endif
+	if (WIFSIGNALED(status))
+		snprintf(how, sizeof how, "ended by signal %d", WTERMSIG(status));
+	else
+		snprintf(how, sizeof how, "exited with status %lld", exit_code);
+	if (st->pane != 0 &&
+	    (wp = window_pane_find_by_id(st->pane - 1)) != NULL &&
+	    wp->pid != pid)
+		wp = NULL;
+	output = (st->pane != 0) ? xstrdup("") : started_tail(st->log, st->offset);
+
+	/* The asker is the role's process again, in the same job. */
+#ifdef _WIN32
+	win32_pane_job_rekey(pid, st->prev);
+	if (wp != NULL && wp->win32_pty != NULL)
+		win32_pty_restore(wp->win32_pty, st->prev_process, st->prev);
+	if (st->process != NULL)
+		CloseHandle(st->process);
+	st->process = st->prev_process;
+	st->prev_process = NULL;
+#endif
+	if (wp != NULL)
+		wp->pid = st->prev;
+	st->pid = st->prev;
+	st->prev = 0;
+	st->ready = 1;
+	log_message("a successor ended before it was up; its asker carries on",
+	    "role", st->role, "how", how, (char *)NULL);
+
+	memset(&ss, 0, sizeof ss);
+	ss.id = st->id;
+	ss.pid = pid;
+	ss.ended = 1;
+	ss.reverted = 1;
+	ss.exit = exit_code;
+	ss.how = how;
+	ss.output = output;
+	TAILQ_FOREACH_SAFE(sw, &st->waits, entry, sw1) {
+		TAILQ_REMOVE(&st->waits, sw, entry);
+		if (sw->cb != NULL) {
+			TAILQ_INSERT_TAIL(&told, sw, entry);
+			continue;
+		}
+		if (!server_tool_role_state(sw->item, st->id, st->role, pid, 0, 1,
+		    exit_code, how, output))
+			cmdq_print(sw->item, "%s %llu ended: %s", st->role,
+			    (unsigned long long)st->id, how);
+		cmdq_continue(sw->item);
+		free(sw);
+	}
+	while ((sw = TAILQ_FIRST(&told)) != NULL) {
+		TAILQ_REMOVE(&told, sw, entry);
+		sw->cb(sw->arg, &ss);
+		free(sw);
+	}
+	free(output);
+	started_save();
+	return (1);
+}
+
 /* End the instance whose process is pid, and everything in its job. */
 void
 started_stop(pid_t pid)
@@ -1284,12 +1357,14 @@ started_of_pane(struct window_pane *wp)
  * pane's program ends first, or the pane closes, cb is told it ended.
  */
 void
-started_expect_pane(struct window_pane *wp, started_cb cb, void *arg)
+started_expect_pane(struct window_pane *wp, enum started_readiness readiness,
+    started_cb cb, void *arg)
 {
 	struct started_expect	*se;
 
 	se = xcalloc(1, sizeof *se);
 	se->pane = wp->id;
+	se->readiness = readiness;
 	se->cb = cb;
 	se->arg = arg;
 	TAILQ_INSERT_TAIL(&started_expects, se, entry);
@@ -1349,23 +1424,12 @@ started_pane_spawned(struct window_pane *wp)
 	st->pane = wp->id + 1;
 	free(st->log);
 	st->log = NULL;
-	st->readiness = STARTED_READY_DRAWN;
-	started_settle(st);
+	st->readiness = se->readiness;
+	st->ready = (se->readiness == STARTED_READY_STARTED);
 	free(name);
 	cmd_free_argv(argc, argv);
 	started_save();
 	started_pane_program(wp, st);
-}
-
-/* wp's program has drawn: a pane instance waiting to draw is up, once settled. */
-void
-started_pane_drew(struct window_pane *wp)
-{
-	struct started	*st;
-
-	if ((st = started_of_pane(wp)) != NULL &&
-	    st->readiness == STARTED_READY_DRAWN && st->settled)
-		started_set_ready(st);
 }
 
 /*
