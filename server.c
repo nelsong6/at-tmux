@@ -401,6 +401,14 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 	proc_set_signals(server_proc, server_signal);
 #ifndef _WIN32
 	sigprocmask(SIG_SETMASK, &oldset, NULL);
+#else
+	/*
+	 * Ctrl+C pressed in a pane ends its program, however the world was
+	 * started: a starter in a new process group (an SSH session's, a task's)
+	 * marks Ctrl+C ignored, and the mark passes to every pane's program
+	 * from here (a ping under cmd went on through Ctrl+C, ORD-17).
+	 */
+	SetConsoleCtrlHandler(NULL, FALSE);
 #endif
 
 	if (log_get_level() > 1)

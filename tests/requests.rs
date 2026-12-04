@@ -2095,3 +2095,31 @@ fn a_started_roles_console_child_gets_no_window() {
         "no console window of its own: {text}"
     );
 }
+
+/// Ctrl+C pressed in a pane ends its program, however the world was started: a starter in a
+/// new process group (an SSH session's, as this suite's on a build PC) marks Ctrl+C ignored,
+/// and the sessions role clears the mark before any pane inherits it.
+#[test]
+#[cfg(windows)]
+fn ctrl_c_in_a_pane_ends_its_program() {
+    let world = World::start("ctrlc");
+    let tool = connect(&world);
+    let made = tool
+        .new_window(NewWindow {
+            target: Some(session("primary")),
+            detached: true,
+            program: Some(Program {
+                argv: vec!["cmd.exe".into()],
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .expect("a window running cmd");
+    let id = made.pane.expect("its pane").id;
+    let target = format!("%{id}");
+    until_shown(&world, id, ">");
+    world.tmux(&["send-keys", "-t", &target, "ping -n 60 127.0.0.1", "Enter"]);
+    until_shown(&world, id, "Reply from");
+    world.tmux(&["send-keys", "-t", &target, "C-c"]);
+    until_shown(&world, id, "Control-C");
+}
