@@ -52,6 +52,7 @@ void		 raise_window_client_lost(unsigned int);
 
 /* server-window.c */
 extern const struct command_entry cmd_wait_shown_entry;
+extern const struct command_entry cmd_window_picture_entry;
 void		 server_window_shown_sent(void);
 
 #ifdef HAVE_AT_PROTOCOL

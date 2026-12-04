@@ -37,6 +37,9 @@
 #include "ordos/roles.h"
 
 static void	server_window_shown_check(u_int);
+static void	server_window_picture_sent(void);
+static void	server_window_picture_lost(u_int);
+static void	server_window_picture_taken(u_int, const At__PictureTaken *);
 
 /* After the attach command: a window that didn't attach ends. */
 static enum command_result
@@ -390,6 +393,9 @@ server_window_dispatch(u_int client, const void *data, size_t len)
 		    fw->shown->native);
 		server_window_shown_check(client);
 		break;
+	case AT__FROM_WINDOW__MESSAGE_PICTURE_TAKEN:
+		server_window_picture_taken(client, fw->picture_taken);
+		break;
 	default:
 		goto bad;
 	}
@@ -480,6 +486,7 @@ server_window_shown_sent(void)
 			free(sw);
 		}
 	}
+	server_window_picture_sent();
 }
 
 /* A window's connection has gone: what waited on it is told so. */
@@ -497,6 +504,7 @@ server_window_shown_lost(u_int client)
 		command_continue(sw->item);
 		free(sw);
 	}
+	server_window_picture_lost(client);
 }
 
 /*
@@ -581,6 +589,7 @@ window_register(void)
 	event_listen(EVENT_DRAWN, server_window_drawn, NULL);
 	command_register(&cmd_raise_window_entry);
 	command_register(&cmd_wait_shown_entry);
+	command_register(&cmd_window_picture_entry);
 #ifdef HAVE_AT_PROTOCOL
 	terminal_dialect_register(&tty_at_dialect);
 	format_register("at_protocol_version", tty_at_format_version);
@@ -642,5 +651,214 @@ cmd_wait_shown_exec(__unused struct command *self, struct command_item *item)
 	sw->item = item;
 	sw->client = found;
 	TAILQ_INSERT_TAIL(&shown_waits, sw, entry);
+	return (COMMAND_WAIT);
+}
+
+/* -------------------------------------------------------- window-picture */
+
+/*
+ * window-picture: the picture of the window showing a session, from the
+ * window's own renderer, never a capture API (ATT-128). Its mark is wait-shown's:
+ * the last Draw sent to that window once the pass the ask ran in has sent its
+ * batches. Once fixed, the window is asked for the frame holding it (ToWindow
+ * Picture) and writes it to the file; its PictureTaken answers the asker. The
+ * window answers its asks in order, so each answer is the oldest ask sent to it.
+ * A picture is never of no Draw at all: an ask whose window has been sent
+ * nothing yet makes it draw, and waits for a pass that sends a batch.
+ */
+struct picture_wait {
+	struct command_item		*item;
+	u_int				 client;
+	char				*file;
+	uint64_t			 through;	/* 0: not fixed yet */
+	int				 asked;		/* Picture sent */
+	TAILQ_ENTRY(picture_wait)	 entry;
+};
+static TAILQ_HEAD(, picture_wait) picture_waits =
+    TAILQ_HEAD_INITIALIZER(picture_waits);
+
+static void
+server_window_picture_free(struct picture_wait *pw)
+{
+	TAILQ_REMOVE(&picture_waits, pw, entry);
+	free(pw->file);
+	free(pw);
+}
+
+/* Ask the window for the frame holding pw's mark. */
+static void
+server_window_picture_ask(struct picture_wait *pw)
+{
+	At__FromSessions	 fs = AT__FROM_SESSIONS__INIT;
+	At__ToWindow		 tw = AT__TO_WINDOW__INIT;
+	At__Picture		 p = AT__PICTURE__INIT;
+	size_t			 size;
+	uint8_t			*buf;
+
+	p.through = pw->through;
+	p.file = pw->file;
+	tw.message_case = AT__TO_WINDOW__MESSAGE_PICTURE;
+	tw.picture = &p;
+	fs.message_case = AT__FROM_SESSIONS__MESSAGE_WINDOW;
+	fs.window = &tw;
+	size = at__from_sessions__get_packed_size(&fs);
+	buf = xmalloc(size == 0 ? 1 : size);
+	at__from_sessions__pack(&fs, buf);
+	if (connection_send(pw->client, CONNECTION_LANGUAGE_WINDOW, -1, buf,
+	    size) != 0)
+		log_debug("%s: picture not asked", client_name(pw->client));
+	else if (draw_tap_wanted())
+		draw_tap_sent_cells(pw->client, buf, size);
+	free(buf);
+	pw->asked = 1;
+	log_debug("%s: picture through %llu asked", client_name(pw->client),
+	    (unsigned long long)pw->through);
+}
+
+/* This pass's batches have gone: each new ask's mark is its window's last Draw. */
+static void
+server_window_picture_sent(void)
+{
+	struct picture_wait	*pw, *pw1;
+
+	TAILQ_FOREACH_SAFE(pw, &picture_waits, entry, pw1) {
+		if (pw->through != 0)
+			continue;
+		pw->through = tty_cells_update(pw->client);
+		if (pw->through != 0)
+			server_window_picture_ask(pw);
+	}
+}
+
+/* The window has written a picture, or says why not: the oldest ask sent to it. */
+static void
+server_window_picture_taken(u_int client, const At__PictureTaken *taken)
+{
+	struct picture_wait	*pw;
+	At__PictureTaken	*m;
+
+	TAILQ_FOREACH(pw, &picture_waits, entry) {
+		if (pw->client == client && pw->asked)
+			break;
+	}
+	if (pw == NULL) {
+		log_debug("%s: a picture nobody asked for", client_name(client));
+		return;
+	}
+	if (taken->error != NULL && *taken->error != '\0')
+		command_error(pw->item, "%s", taken->error);
+	else if (taken->through < pw->through) {
+		command_error(pw->item, "the window wrote a frame older than what "
+		    "was drawn (through %llu, drawn through %llu)",
+		    (unsigned long long)taken->through,
+		    (unsigned long long)pw->through);
+	} else {
+		m = xcalloc(1, sizeof *m);
+		at__picture_taken__init(m);
+		m->through = taken->through;
+		m->width = taken->width;
+		m->height = taken->height;
+		m->file = xstrdup(pw->file);
+		m->error = xstrdup("");
+		command_print(pw->item, "picture through %llu %ux%u %s",
+		    (unsigned long long)m->through, m->width, m->height, m->file);
+		answer_message(pw->item, AT__ANSWER__ANSWER_PICTURE, m,
+		    server_window_message_free);
+	}
+	command_continue(pw->item);
+	server_window_picture_free(pw);
+}
+
+/* A window's connection has gone: its asks are told so. */
+static void
+server_window_picture_lost(u_int client)
+{
+	struct picture_wait	*pw, *pw1;
+
+	TAILQ_FOREACH_SAFE(pw, &picture_waits, entry, pw1) {
+		if (pw->client != client)
+			continue;
+		command_error(pw->item, "the window went before it wrote the "
+		    "picture");
+		command_continue(pw->item);
+		server_window_picture_free(pw);
+	}
+}
+
+/* Whether a file names its folder from the root: the window writes it, not the asker. */
+static int
+server_window_full_path(const char *f)
+{
+#ifdef _WIN32
+	if (((f[0] >= 'A' && f[0] <= 'Z') || (f[0] >= 'a' && f[0] <= 'z')) &&
+	    f[1] == ':' && (f[2] == '\\' || f[2] == '/'))
+		return (1);
+	return ((f[0] == '\\' || f[0] == '/') && (f[1] == '\\' || f[1] == '/'));
+#else
+	return (f[0] == '/');
+#endif
+}
+
+static enum command_result	cmd_window_picture_exec(struct command *,
+				    struct command_item *);
+
+/* Registered by the window link (window_register); the names phase names it. */
+const struct command_entry cmd_window_picture_entry = {
+	.piece = "window",
+	.noun = "window",
+	.verb = "picture",
+	.name = "window-picture",
+	.alias = NULL,
+
+	.args = "t:",
+	.lower = 1,
+	.upper = 1,
+	.usage = "[-t target-session] file",
+
+	.target = { 't', COMMAND_FIND_SESSION, 0 },
+
+	.flags = 0,
+	.exec = cmd_window_picture_exec
+};
+
+static enum command_result
+cmd_window_picture_exec(struct command *self, struct command_item *item)
+{
+	u_int			 s = command_target_session(item);
+	const char		*file = command_args_string(self, 0);
+	u_int			*clients, n, i, found = ORDOS_NONE;
+	struct picture_wait	*pw;
+
+	if (!server_window_full_path(file)) {
+		command_error(item, "%s is not a full path: the window writes "
+		    "it, from its own folder", file);
+		return (COMMAND_ERROR);
+	}
+	/* The window showing it; of several, the one used last (as wait-shown). */
+	n = client_list(&clients);
+	for (i = 0; i < n; i++) {
+		if (!client_is_window(clients[i]) ||
+		    client_is_dead(clients[i]) ||
+		    client_is_exiting(clients[i]) ||
+		    client_session(clients[i]) != s)
+			continue;
+		if (found == ORDOS_NONE ||
+		    client_activity(clients[i]) > client_activity(found))
+			found = clients[i];
+	}
+	free(clients);
+	if (found == ORDOS_NONE) {
+		command_error(item, "no window shows session %s",
+		    session_name(s));
+		return (COMMAND_ERROR);
+	}
+	/* A window sent nothing yet draws now: no picture is of no Draw. */
+	if (tty_cells_update(found) == 0)
+		client_redraw(found);
+	pw = xcalloc(1, sizeof *pw);
+	pw->item = item;
+	pw->client = found;
+	pw->file = xstrdup(file);
+	TAILQ_INSERT_TAIL(&picture_waits, pw, entry);
 	return (COMMAND_WAIT);
 }
