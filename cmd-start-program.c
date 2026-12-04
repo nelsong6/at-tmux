@@ -41,169 +41,45 @@
 
 static enum cmd_retval	cmd_start_program_exec(struct cmd *, struct cmdq_item *);
 
-#ifdef _WIN32
-/* What start-program started on Windows, which runs as no job of tmux's. */
-static HANDLE	cmd_start_program_started[64];
-static u_int	cmd_start_program_over[64];	/* the pane it was started for, + 1 */
-static u_int	cmd_start_program_nstarted;
-#endif
-
-#ifdef _WIN32
-/* Keep a started program's handle while it runs; the oldest goes when full. */
-static void
-cmd_start_program_keep(HANDLE h, u_int over)
-{
-	u_int	i, n = 0;
-
-	for (i = 0; i < cmd_start_program_nstarted; i++) {
-		if (WaitForSingleObject(cmd_start_program_started[i], 0) == WAIT_TIMEOUT) {
-			cmd_start_program_over[n] = cmd_start_program_over[i];
-			cmd_start_program_started[n++] = cmd_start_program_started[i];
-		} else
-			CloseHandle(cmd_start_program_started[i]);
-	}
-	if (n == nitems(cmd_start_program_started)) {
-		CloseHandle(cmd_start_program_started[0]);
-		memmove(cmd_start_program_started, cmd_start_program_started + 1,
-		    (n - 1) * sizeof *cmd_start_program_started);
-		memmove(cmd_start_program_over, cmd_start_program_over + 1,
-		    (n - 1) * sizeof *cmd_start_program_over);
-		n--;
-	}
-	cmd_start_program_over[n] = over;
-	cmd_start_program_started[n++] = h;
-	cmd_start_program_nstarted = n;
-}
-#endif
-
-/*
- * Whether any of pids is a program start-program started that still runs, with
- * *over the pane it was started for + 1 (a person's key or menu), or 0.
- */
-int
-start_program_has_pid(const u_int *pids, size_t n, u_int *over)
-{
-#ifdef _WIN32
-	u_int	i;
-	size_t	j;
-	DWORD	id;
-
-	for (i = 0; i < cmd_start_program_nstarted; i++) {
-		if (WaitForSingleObject(cmd_start_program_started[i], 0) != WAIT_TIMEOUT)
-			continue;
-		id = GetProcessId(cmd_start_program_started[i]);
-		for (j = 0; j < n; j++) {
-			if (pids[j] == id) {
-				*over = cmd_start_program_over[i];
-				return (1);
-			}
-		}
-	}
-#else
-	/* Elsewhere start-program runs a job, which job_has_pid finds. */
-	(void)pids;
-	(void)n;
-	(void)over;
-#endif
-	return (0);
-}
-
 const struct cmd_entry cmd_start_program_entry = {
 	.name = "start-program",
 	.alias = NULL,
 
-	.args = { "c:e:K:RS", 1, -1, NULL },
-	.usage = "[-RS] [-c start-directory] [-e environment] [-K key] "
+	.args = { "c:e:K:NRSrw", 1, -1, NULL },
+	.usage = "[-NRSrw] [-c start-directory] [-e environment] [-K key] "
 	    "program [argument ...]",
 
 	.flags = CMD_AFTERHOOK,
 	.exec = cmd_start_program_exec
 };
 
-#ifdef _WIN32
 /*
- * The program outlives the server, so it has no console or inherited handles.
- * Its environment is the one job_run gives a program with no session, as on
- * other platforms: the global environment, so its PATH, not the server
- * process's (fixed when the server started and carried over by upgrade-server),
- * finds an unqualified program, and a folder home-sync puts on PATH later is
- * seen without a new server.
+ * Start a program the world owns (started.c): in a job of its own, its output in
+ * its role's log. Its environment is the one job_run gives a program with no
+ * session: the global environment, so its PATH, not the server process's (fixed
+ * when the server started and carried over by upgrade-server), finds an
+ * unqualified program, and a folder home-sync puts on PATH later is seen
+ * without a new server.
  */
 static int
-cmd_start_program_spawn(int argc, char **argv, struct args *args, pid_t *pid,
-    u_int over)
+cmd_start_program_spawn(int argc, char **argv, struct args *args, int role,
+    enum started_readiness readiness, pid_t asker, pid_t *pid, uint64_t *id,
+    u_int over, char **cause)
 {
-	STARTUPINFOW		 si;
-	PROCESS_INFORMATION	 pi;
 	struct environ		*env;
-	wchar_t			*application, *wcmd;
-	char			*cmdline, *envblock;
-	int			 n, ok = 0;
 	struct args_value	*av;
-	const char		*cwd = args != NULL ? args_get(args, 'c') : NULL;
-	wchar_t			*wcwd = NULL;
-
-	cmdline = win32_argv_to_cmdline(argc, argv);
-	n = MultiByteToWideChar(CP_UTF8, 0, cmdline, -1, NULL, 0);
-	wcmd = xcalloc(n, sizeof *wcmd);
-	MultiByteToWideChar(CP_UTF8, 0, cmdline, -1, wcmd, n);
-	free(cmdline);
+	int			 ok;
 
 	env = environ_for_session(NULL, !cfg_finished);
 	for (av = args != NULL ? args_first_value(args, 'e') : NULL; av != NULL;
 	    av = args_next_value(av))
 		environ_put(env, av->string, 0);
-	envblock = environ_to_win32_block(env);
-	if (cwd != NULL && *cwd != '\0') {
-		n = MultiByteToWideChar(CP_UTF8, 0, cwd, -1, NULL, 0);
-		wcwd = xcalloc(n, sizeof *wcwd);
-		MultiByteToWideChar(CP_UTF8, 0, cwd, -1, wcwd, n);
-	}
+	ok = started_start(argc, argv, role,
+	    args != NULL ? args_get(args, 'c') : NULL, env, over, readiness,
+	    asker, pid, id, cause) == 0;
 	environ_free(env);
-
-	if (win32_child_application(wcmd, envblock, &application)) {
-		memset(&si, 0, sizeof si);
-		si.cb = sizeof si;
-		AllowSetForegroundWindow(ASFW_ANY);
-		ok = CreateProcessW(application, wcmd, NULL, NULL, FALSE,
-		    DETACHED_PROCESS|CREATE_UNICODE_ENVIRONMENT, envblock, wcwd,
-		    &si, &pi);
-		if (ok) {
-			CloseHandle(pi.hThread);
-			cmd_start_program_keep(pi.hProcess, over);
-			*pid = (pid_t)pi.dwProcessId;
-		}
-		free(application);
-	}
-	free(envblock);
-	free(wcwd);
-	free(wcmd);
 	return (ok);
 }
-#else
-static int
-cmd_start_program_spawn(int argc, char **argv, struct args *args, pid_t *pid,
-    u_int over)
-{
-	struct environ		*env = environ_create();
-	struct args_value	*av;
-	struct job		*job;
-
-	for (av = args != NULL ? args_first_value(args, 'e') : NULL; av != NULL;
-	    av = args_next_value(av))
-		environ_put(env, av->string, 0);
-	job = job_run(NULL, argc, argv, env, NULL,
-	    args != NULL ? args_get(args, 'c') : NULL, NULL,
-	    NULL, NULL, NULL, JOB_NOWAIT, -1, -1, -1, -1);
-	environ_free(env);
-	if (job != NULL) {
-		*pid = job_get_pid(job);
-		if (over != 0)
-			job_set_pane(job, over);
-	}
-	return (job != NULL);
-}
-#endif
 
 /*
  * The world's file name in its folder ("ordos.exe"), set by the program tmux is
@@ -288,6 +164,10 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 	pid_t		  pid = -1;
 	struct client	 *c;
 	u_int		  over = 0;
+	char		 *cause = NULL;
+	enum started_readiness readiness = STARTED_READY_STARTED;
+	pid_t		  asker = 0;
+	uint64_t	  id = 0;
 
 	if (keyname != NULL) {
 		key = key_string_lookup_string(keyname);
@@ -325,33 +205,47 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 	if (c != NULL && (~c->flags & CLIENT_TOOL) && c->session != NULL &&
 	    c->session->curw != NULL && c->session->curw->window->active != NULL)
 		over = c->session->curw->window->active->id + 1;
-	ok = cmd_start_program_spawn(argc, argv, args, &pid, over);
 	/*
-	 * Every start is recorded: a role started by its build's file (a program
-	 * moving itself onto a new build starts its successor so) is one of the
-	 * world's, which list-roles and the move find; the others are left out there.
+	 * Every start is recorded (started.c): a role started by its build's file
+	 * (a program moving itself onto a new build starts its successor so) is
+	 * one of the world's, which list-roles and the move find; the others are
+	 * left out there.
 	 */
-	if (ok)
-		server_move_started(pid, argc, argv);
+	if (args_has(args, 'r'))
+		readiness = STARTED_READY_TOLD;
+	else if (args_has(args, 'w'))
+		readiness = STARTED_READY_CONNECTED;
+	/* -N: the asking role's successor, in its job (started.c). */
+	if (args_has(args, 'N')) {
+		if (c == NULL || c->pid <= 0) {
+			cmd_free_argv(argc, argv);
+			cmdq_error(item, "only a role can start its successor");
+			return (CMD_RETURN_ERROR);
+		}
+		asker = c->pid;
+	}
+	ok = cmd_start_program_spawn(argc, argv, args, args_has(args, 'R'),
+	    readiness, asker, &pid, &id, over, &cause);
 	cmd_free_argv(argc, argv);
 	if (!ok) {
-		cmdq_error(item, "can't start %s", args_string(args, 0));
+		cmdq_error(item, "%s", cause != NULL ? cause : "can't start");
+		free(cause);
 		return (CMD_RETURN_ERROR);
 	}
 	if (key != KEYC_NONE)
 		options_set_string(global_s_options, "@start-program-key", 0,
 		    "%s", keyname);
+	started_answer_start(item, id);
 	return (CMD_RETURN_NORMAL);
 }
 
-/* Start a role of the world from argv[0] (a build's file), recorded for the move. */
+/*
+ * Start a role of the world from argv[0] (a build's file), recorded for the
+ * move: 1 and its pid, or 0 and why.
+ */
 int
-start_program_role(int argc, char **argv)
+start_program_role(int argc, char **argv, pid_t *pid, char **cause)
 {
-	pid_t	pid = -1;
-
-	if (!cmd_start_program_spawn(argc, argv, NULL, &pid, 0))
-		return (0);
-	server_move_started(pid, argc, argv);
-	return (1);
+	return (cmd_start_program_spawn(argc, argv, NULL, 1,
+	    STARTED_READY_STARTED, 0, pid, NULL, 0, cause));
 }

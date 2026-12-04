@@ -423,9 +423,17 @@ win32_process_spawn(const char *cmd, const char *cwd, char *env, int outfd)
 	if (ok) {
 		ok = CreateProcessW(application, wcmd, NULL, NULL, TRUE,
 		    CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT |
-		    CREATE_UNICODE_ENVIRONMENT, env,
+		    CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED, env,
 		    (cwd != NULL && *cwd != '\0') ? wcwd : NULL,
 		    &si.StartupInfo, &pi);
+		/* In its job before it starts anything; with none it never runs. */
+		if (ok && win32_pane_job_start((pid_t)pi.dwProcessId) != 0) {
+			TerminateProcess(pi.hProcess, 1);
+			CloseHandle(pi.hThread);
+			CloseHandle(pi.hProcess);
+			ok = FALSE;
+		} else if (ok)
+			ResumeThread(pi.hThread);
 	}
 	free(application);
 	if (si.lpAttributeList != NULL) {

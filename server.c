@@ -875,6 +875,11 @@ server_child_exited(pid_t pid, int status)
 			}
 		}
 	}
+#ifdef _WIN32
+	/* Its program has ended: so has everything left in its job. */
+	win32_pane_job_end(pid);
+#endif
+	started_died(pid, status);
 	job_check_died(pid, status);
 }
 

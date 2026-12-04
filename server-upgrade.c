@@ -2680,6 +2680,18 @@ server_upgrade_restore(void)
 	free(nonces);
 #endif
 
+#ifdef _WIN32
+	/*
+	 * Hold every job the old build holds before it exits: a job whose last
+	 * handle closes ends everything in it.
+	 */
+	RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
+		if (wp->pid > 0 && wp->win32_pty != NULL)
+			win32_pane_job_keep(wp->pid);
+	}
+#endif
+	started_adopt();
+
 	upgrade_answer(ack, "ok");
 #ifdef _WIN32
 	CloseHandle(ack);

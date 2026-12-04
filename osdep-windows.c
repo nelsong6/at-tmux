@@ -56,14 +56,24 @@ win32_process_start(DWORD pid)
  * process table took ~8 ms unthrottled and ~40 ms throttled per pane, on the
  * server's one thread, every time a title or a pane listing named a pane's
  * program (TMUX-132). The job is named for the program's pid and start time so
- * a server that upgrade-server hands the pane to finds the same one, and it
- * lets a process break away if it asks, so nothing that runs fails for it.
+ * a server that upgrade-server hands the pane to finds the same one.
+ *
+ * The job is also the program's lifetime (kb ordos-container-is-lifetime): every
+ * process the sessions role starts has one (a pane's, a popup's or run-shell's
+ * program, a role start-program starts), nothing may break away from it, and it
+ * ends everything in it when its program ends or its pane closes
+ * (win32_pane_job_end), or when the last handle to it closes: the sessions
+ * role's, so a world that ends leaves nothing running. upgrade-server's new
+ * build opens every job by its name before the old build exits
+ * (win32_pane_job_keep). The one way out is a program handed to Windows
+ * (open-outside), which never enters a job of the world's.
  */
 struct pane_job {
 	DWORD		 pid;
 	ULONGLONG	 start;
 	HANDLE		 process;
 	HANDLE		 job;
+	WCHAR		 name[96];	/* its first program's; a successor keeps it */
 };
 static struct pane_job	*pane_jobs;
 static u_int		 pane_njobs;
@@ -230,8 +240,17 @@ win32_pane_jobs_prune(void)
  * still suspended has started nothing, so it goes in alone; otherwise what it
  * has already started is adopted.
  */
+static struct pane_job *win32_pane_job_named(DWORD, int, const WCHAR *);
+
 static struct pane_job *
 win32_pane_job(DWORD pid, int suspended)
+{
+	return (win32_pane_job_named(pid, suspended, NULL));
+}
+
+/* win32_pane_job, the job by name when given (one a successor holds). */
+static struct pane_job *
+win32_pane_job_named(DWORD pid, int suspended, const WCHAR *given)
 {
 	struct pane_job				*pj;
 	JOBOBJECT_EXTENDED_LIMIT_INFORMATION	 limits;
@@ -239,6 +258,7 @@ win32_pane_job(DWORD pid, int suspended)
 	ULONGLONG				 start;
 	WCHAR					 name[96];
 	u_int					 i;
+	int					 existed;
 
 	process = OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,
 	    FALSE, pid);
@@ -254,19 +274,28 @@ win32_pane_job(DWORD pid, int suspended)
 	}
 	win32_pane_jobs_prune();
 
-	swprintf(name, sizeof name / sizeof name[0],
-	    L"Local\\tmux-pane-%lu-%llu", (u_long)pid, start);
+	if (given != NULL)
+		wcsncpy_s(name, sizeof name / sizeof name[0], given, _TRUNCATE);
+	else {
+		swprintf(name, sizeof name / sizeof name[0],
+		    L"Local\\tmux-pane-%lu-%llu", (u_long)pid, start);
+	}
 	job = CreateJobObjectW(NULL, name);
 	if (job == NULL) {
 		CloseHandle(process);
 		return (NULL);
 	}
-	if (GetLastError() != ERROR_ALREADY_EXISTS) {
-		memset(&limits, 0, sizeof limits);
-		limits.BasicLimitInformation.LimitFlags =
-		    JOB_OBJECT_LIMIT_BREAKAWAY_OK;
-		SetInformationJobObject(job, JobObjectExtendedLimitInformation,
-		    &limits, sizeof limits);
+	/*
+	 * Set on a job that already exists too: one an older build made, the
+	 * cutover's tmux.exe included, allowed breakaway and outlived its handles.
+	 */
+	existed = (GetLastError() == ERROR_ALREADY_EXISTS);
+	memset(&limits, 0, sizeof limits);
+	limits.BasicLimitInformation.LimitFlags =
+	    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+	SetInformationJobObject(job, JobObjectExtendedLimitInformation,
+	    &limits, sizeof limits);
+	if (!existed) {
 		if (suspended)
 			win32_job_assign(job, pid, start);
 		else
@@ -279,15 +308,131 @@ win32_pane_job(DWORD pid, int suspended)
 	pj->start = start;
 	pj->process = process;
 	pj->job = job;
+	wcsncpy_s(pj->name, sizeof pj->name / sizeof pj->name[0], name,
+	    _TRUNCATE);
 	return (pj);
 }
 
-/* Give a pane's program, made suspended, its job before it starts anything. */
-void
+/*
+ * Give a program the sessions role made suspended its job before it starts
+ * anything: 0, or -1 when it has none, and then it must not run.
+ */
+int
 win32_pane_job_start(pid_t pid)
 {
+	struct pane_job	*pj;
+
 	AcquireSRWLockExclusive(&pane_jobs_lock);
-	win32_pane_job((DWORD)pid, 1);
+	pj = win32_pane_job((DWORD)pid, 1);
+	ReleaseSRWLockExclusive(&pane_jobs_lock);
+	return (pj == NULL ? -1 : 0);
+}
+
+/*
+ * Hold the job of a program an older build of the sessions role started, by its
+ * name: upgrade-server's new build does this for every one before the old
+ * build exits, so no job loses its last handle and ends its programs.
+ */
+void
+win32_pane_job_keep(pid_t pid)
+{
+	AcquireSRWLockExclusive(&pane_jobs_lock);
+	win32_pane_job((DWORD)pid, 0);
+	ReleaseSRWLockExclusive(&pane_jobs_lock);
+}
+
+/*
+ * Put next, made suspended, in owner's job as its successor: the job is
+ * next's from now on, so owner's end ends nothing. 0, or -1.
+ */
+int
+win32_pane_job_join(pid_t owner, pid_t next)
+{
+	HANDLE	 h, process;
+	u_int	 i;
+	int	 ok = -1;
+
+	h = OpenProcess(PROCESS_SET_QUOTA|PROCESS_TERMINATE|
+	    PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE, FALSE, (DWORD)next);
+	if (h == NULL)
+		return (-1);
+	AcquireSRWLockExclusive(&pane_jobs_lock);
+	for (i = 0; i < pane_njobs; i++) {
+		if (pane_jobs[i].pid != (DWORD)owner)
+			continue;
+		if (!AssignProcessToJobObject(pane_jobs[i].job, h))
+			break;
+		if (!DuplicateHandle(GetCurrentProcess(), h, GetCurrentProcess(),
+		    &process, SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
+		    0))
+			break;
+		CloseHandle(pane_jobs[i].process);
+		pane_jobs[i].process = process;
+		pane_jobs[i].pid = (DWORD)next;
+		pane_jobs[i].start = win32_handle_start(h);
+		ok = 0;
+		break;
+	}
+	ReleaseSRWLockExclusive(&pane_jobs_lock);
+	CloseHandle(h);
+	return (ok);
+}
+
+/* The name of pid's job, as upgrade-server carries it, or "". */
+void
+win32_pane_job_name(pid_t pid, char *buf, size_t size)
+{
+	u_int	i;
+
+	*buf = '\0';
+	AcquireSRWLockExclusive(&pane_jobs_lock);
+	for (i = 0; i < pane_njobs; i++) {
+		if (pane_jobs[i].pid == (DWORD)pid) {
+			WideCharToMultiByte(CP_UTF8, 0, pane_jobs[i].name, -1, buf,
+			    (int)size, NULL, NULL);
+			break;
+		}
+	}
+	ReleaseSRWLockExclusive(&pane_jobs_lock);
+}
+
+/* win32_pane_job_keep for a job named name, which a successor holds. */
+void
+win32_pane_job_keep_named(pid_t pid, const char *name)
+{
+	WCHAR	wname[96];
+
+	if (MultiByteToWideChar(CP_UTF8, 0, name, -1, wname,
+	    sizeof wname / sizeof wname[0]) == 0) {
+		win32_pane_job_keep(pid);
+		return;
+	}
+	AcquireSRWLockExclusive(&pane_jobs_lock);
+	win32_pane_job_named((DWORD)pid, 0, wname);
+	ReleaseSRWLockExclusive(&pane_jobs_lock);
+}
+
+/*
+ * The program pid has ended, or its pane has closed: end everything left in its
+ * job and forget it. A program with no job is left alone.
+ */
+void
+win32_pane_job_end(pid_t pid)
+{
+	u_int	i;
+
+	if (pid <= 0)
+		return;
+	AcquireSRWLockExclusive(&pane_jobs_lock);
+	for (i = 0; i < pane_njobs; i++) {
+		if (pane_jobs[i].pid != (DWORD)pid)
+			continue;
+		TerminateJobObject(pane_jobs[i].job, 1);
+		CloseHandle(pane_jobs[i].process);
+		CloseHandle(pane_jobs[i].job);
+		pane_jobs[i] = pane_jobs[--pane_njobs];
+		break;
+	}
 	ReleaseSRWLockExclusive(&pane_jobs_lock);
 }
 

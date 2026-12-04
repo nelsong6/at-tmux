@@ -1,0 +1,937 @@
+/* $OpenBSD$ */
+
+/*
+ * Permission to use, copy, modify, and distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
+ * IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
+ * OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+
+/*
+ * What the sessions role starts outside panes (start-program, the program
+ * table's background programs, the move's restarts), and the one way it starts
+ * them. The world owns each (kb ordos-container-is-lifetime): it runs directly,
+ * never through a shell, in a job of its own the sessions role holds (Windows;
+ * elsewhere a process group of its own), which ends everything in it when it
+ * ends; and its output is kept (kb ordos-keeps-background-output): stdout and
+ * stderr are appended to its role's own log, <role>.log beside the world's
+ * sessions.log, each start and each end marked with the world, the role, its
+ * pid and the time.
+ *
+ * This record is the world's own answer to "is it running" and "which role is
+ * this process": nothing scans the process table. It has no cap; a process
+ * leaves it only when it has ended. @ordos-started carries it (pid and words)
+ * through upgrade-server, and the new build takes each one back, job and all,
+ * before the old build exits (started_adopt).
+ */
+
+#include <sys/types.h>
+
+#include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#ifndef _WIN32
+#include <paths.h>
+#include <unistd.h>
+#endif
+
+#include "tmux.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+struct started_wait {
+	struct cmdq_item		*item;
+	TAILQ_ENTRY(started_wait)	 entry;
+};
+
+struct started {
+	uint64_t		 id;	/* the world's, never reused */
+	pid_t			 pid;	/* its process now (a successor's) */
+	enum started_readiness	 readiness;
+	int			 ready;
+	int			 ended;
+	long long		 exit;
+	char			*how;
+	char			*output;	/* the last of it, once ended */
+	long long		 offset;	/* where its output starts in log */
+	TAILQ_HEAD(, started_wait) waits;
+	char			*role;
+	char			*log;
+	int			 argc;
+	char			**argv;
+	u_int			 over;	/* the pane it was started for, + 1 */
+	time_t			 when;
+#ifdef _WIN32
+	HANDLE			 process;
+#endif
+	TAILQ_ENTRY(started)	 entry;
+};
+static TAILQ_HEAD(, started) started_list = TAILQ_HEAD_INITIALIZER(started_list);
+static uint64_t	started_next_id = 1;
+static u_int	started_nended;
+
+/* Ended starts kept for WaitRole; a running one is never forgotten. */
+#define STARTED_KEEP_ENDED 64
+/* The most of a role's output an ended state carries. */
+#define STARTED_OUTPUT_TAIL 4096
+
+static void	started_answer(struct cmdq_item *, struct started *);
+static char	*started_tail(const char *, long long);
+static void	started_forget_ended(void);
+
+/* The file name of path, without .exe. */
+static char *
+started_base(const char *path)
+{
+	const char	*slash = strrchr(path, '/'), *back = strrchr(path, '\\');
+	char		*base, *dot;
+
+	if (back != NULL && (slash == NULL || back > slash))
+		slash = back;
+	base = xstrdup(slash == NULL ? path : slash + 1);
+	if ((dot = strrchr(base, '.')) != NULL && strcasecmp(dot, ".exe") == 0)
+		*dot = '\0';
+	return (base);
+}
+
+/* Whether path is the world's own file (ordos, ordos.exe), in any folder. */
+static int
+started_is_world_file(const char *path)
+{
+	char	*base = started_base(path);
+	int	 is = strcasecmp(base, "ordos") == 0;
+
+	free(base);
+	return (is);
+}
+
+/*
+ * The role a start is: with role set, argv[1] (argv[0] is the world's file);
+ * otherwise the program's own name. Only letters, digits, '-', '_' and '.' are
+ * kept, so it names a file.
+ */
+static char *
+started_role_name(int argc, char **argv, int role)
+{
+	char	*name, *cp;
+
+	if (role && argc > 1)
+		name = xstrdup(argv[1]);
+	else
+		name = started_base(argc > 0 ? argv[0] : "program");
+	for (cp = name; *cp != '\0'; cp++) {
+		if (!isalnum((u_char)*cp) && *cp != '-' && *cp != '_' &&
+		    *cp != '.')
+			*cp = '_';
+	}
+	if (*name == '\0' || *name == '.') {
+		free(name);
+		name = xstrdup("program");
+	}
+	return (name);
+}
+
+/* The folder the world's logs are in: ORDOS_LOG's, else the world's own. */
+static char *
+started_log_dir(void)
+{
+	const char	*file = getenv("ORDOS_LOG");
+	char		*dir, *slash, *back;
+
+	if (file != NULL && *file != '\0') {
+		dir = xstrdup(file);
+		slash = strrchr(dir, '/');
+		back = strrchr(dir, '\\');
+		if (back != NULL && (slash == NULL || back > slash))
+			slash = back;
+		if (slash != NULL) {
+			*slash = '\0';
+			return (dir);
+		}
+		free(dir);
+		return (xstrdup("."));
+	}
+	return (ordos_dir(NULL));
+}
+
+/* The log a role's output goes to. */
+char *
+started_log_path(const char *role)
+{
+	char	*dir, *path;
+
+	if ((dir = started_log_dir()) == NULL)
+		return (NULL);
+	xasprintf(&path, "%s/%s.log", dir, role);
+	free(dir);
+	return (path);
+}
+
+/* The time now as a log line gives it. */
+static void
+started_now(char *buf, size_t size)
+{
+	time_t		 t = time(NULL);
+	struct tm	*tm = localtime(&t);
+
+	if (tm == NULL || strftime(buf, size, "%Y-%m-%d %H:%M:%S %z", tm) == 0)
+		strlcpy(buf, "?", size);
+}
+
+/* The line that marks a start in the role's log. */
+static char *
+started_start_line(struct started *st)
+{
+	char	 now[64], *words, *line;
+
+	started_now(now, sizeof now);
+	words = cmd_stringify_argv(st->argc, st->argv);
+	xasprintf(&line, "--- %s world %s: %s started, pid %ld: %s\n", now,
+	    socket_label(socket_path), st->role, (long)st->pid, words);
+	free(words);
+	return (line);
+}
+
+/* Append a line to a role's log. */
+static void
+started_log_append(const char *path, const char *line)
+{
+	FILE	*f;
+
+	if (path == NULL || (f = fopen(path, "ab")) == NULL)
+		return;
+	fputs(line, f);
+	fclose(f);
+}
+
+/* Write the record to @ordos-started, which upgrade-server carries. */
+static void
+started_save(void)
+{
+	struct started	*st;
+	struct evbuffer	*evb = evbuffer_new();
+	int		 i;
+
+	char		 job[128];
+
+	TAILQ_FOREACH(st, &started_list, entry) {
+		if (st->ended)
+			continue;
+		*job = '\0';
+#ifdef _WIN32
+		win32_pane_job_name(st->pid, job, sizeof job);
+#endif
+		/* pid,id,readiness,ready,job then the words: list-roles reads the pid. */
+		evbuffer_add_printf(evb, "%ld,%llu,%d,%d,%s", (long)st->pid,
+		    (unsigned long long)st->id, (int)st->readiness, st->ready, job);
+		for (i = 0; i < st->argc; i++)
+			evbuffer_add_printf(evb, "\t%s", st->argv[i]);
+		evbuffer_add(evb, "\n", 1);
+	}
+	options_set_string(global_options, "@ordos-started", 0, "%.*s",
+	    (int)EVBUFFER_LENGTH(evb), (const char *)EVBUFFER_DATA(evb));
+	evbuffer_free(evb);
+}
+
+static struct started *
+started_add(pid_t pid, int argc, char **argv, const char *role, u_int over)
+{
+	struct started	*st;
+
+	st = xcalloc(1, sizeof *st);
+	st->id = started_next_id++;
+	TAILQ_INIT(&st->waits);
+	st->pid = pid;
+	st->argc = argc;
+	st->argv = cmd_copy_argv(argc, argv);
+	st->role = xstrdup(role);
+	st->log = started_log_path(role);
+	st->over = over;
+	st->when = time(NULL);
+	TAILQ_INSERT_TAIL(&started_list, st, entry);
+	return (st);
+}
+
+static void
+started_free(struct started *st)
+{
+#ifdef _WIN32
+	if (st->process != NULL)
+		CloseHandle(st->process);
+#endif
+	cmd_free_argv(st->argc, st->argv);
+	free(st->role);
+	free(st->log);
+	free(st->how);
+	free(st->output);
+	free(st);
+}
+
+#ifdef _WIN32
+/* An inheritable handle to the end of path, for appending, or NULL. */
+static HANDLE
+started_open_log(const char *path)
+{
+	SECURITY_ATTRIBUTES	 sa = { sizeof sa, NULL, TRUE };
+	wchar_t			*wpath;
+	HANDLE			 h;
+	int			 n;
+
+	if (path == NULL)
+		return (NULL);
+	n = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
+	wpath = xcalloc(n, sizeof *wpath);
+	MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, n);
+	h = CreateFileW(wpath, FILE_APPEND_DATA|SYNCHRONIZE,
+	    FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE, &sa,
+	    OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+	free(wpath);
+	return (h == INVALID_HANDLE_VALUE ? NULL : h);
+}
+
+static int
+started_spawn(int argc, char **argv, const char *role, const char *cwd,
+    struct environ *env, pid_t asker, pid_t *pid, HANDLE *process,
+    long long *offset, char **cause)
+{
+	LARGE_INTEGER		 end;
+	STARTUPINFOEXW		 si;
+	PROCESS_INFORMATION	 pi;
+	SECURITY_ATTRIBUTES	 sa = { sizeof sa, NULL, TRUE };
+	HANDLE			 out, in, inherit[2];
+	wchar_t			*application = NULL, *wcmd, *wcwd = NULL;
+	char			*cmdline, *envblock, *log, *line;
+	SIZE_T			 size = 0;
+	struct started		 mark;
+	DWORD			 written;
+	int			 n, ok = 0;
+
+	log = started_log_path(role);
+	if ((out = started_open_log(log)) == NULL) {
+		xasprintf(cause, "can't open %s's log %s", role,
+		    log == NULL ? "(no folder)" : log);
+		free(log);
+		return (-1);
+	}
+	in = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ|FILE_SHARE_WRITE,
+	    &sa, OPEN_EXISTING, 0, NULL);
+	if (in == INVALID_HANDLE_VALUE) {
+		CloseHandle(out);
+		free(log);
+		xasprintf(cause, "can't open NUL (error %lu)", GetLastError());
+		return (-1);
+	}
+
+	cmdline = win32_argv_to_cmdline(argc, argv);
+	n = MultiByteToWideChar(CP_UTF8, 0, cmdline, -1, NULL, 0);
+	wcmd = xcalloc(n, sizeof *wcmd);
+	MultiByteToWideChar(CP_UTF8, 0, cmdline, -1, wcmd, n);
+	free(cmdline);
+	if (cwd != NULL && *cwd != '\0') {
+		n = MultiByteToWideChar(CP_UTF8, 0, cwd, -1, NULL, 0);
+		wcwd = xcalloc(n, sizeof *wcwd);
+		MultiByteToWideChar(CP_UTF8, 0, cwd, -1, wcwd, n);
+	}
+	envblock = environ_to_win32_block(env);
+
+	memset(&si, 0, sizeof si);
+	si.StartupInfo.cb = sizeof si;
+	si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+	si.StartupInfo.hStdInput = in;
+	si.StartupInfo.hStdOutput = out;
+	si.StartupInfo.hStdError = out;
+	inherit[0] = in;
+	inherit[1] = out;
+	InitializeProcThreadAttributeList(NULL, 1, 0, &size);
+	si.lpAttributeList = xmalloc(size);
+	if (InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0,
+	    &size) && UpdateProcThreadAttribute(si.lpAttributeList, 0,
+	    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit, sizeof inherit, NULL,
+	    NULL) && win32_child_application(wcmd, envblock, &application)) {
+		/* A window it opens may take the foreground. */
+		AllowSetForegroundWindow(ASFW_ANY);
+		ok = CreateProcessW(application, wcmd, NULL, NULL, TRUE,
+		    DETACHED_PROCESS|CREATE_UNICODE_ENVIRONMENT|CREATE_SUSPENDED|
+		    EXTENDED_STARTUPINFO_PRESENT, envblock, wcwd,
+		    &si.StartupInfo, &pi);
+		if (!ok)
+			xasprintf(cause, "can't start %s (error %lu)", argv[0],
+			    GetLastError());
+	} else
+		xasprintf(cause, "can't start %s", argv[0]);
+	DeleteProcThreadAttributeList(si.lpAttributeList);
+	free(si.lpAttributeList);
+	free(application);
+	free(envblock);
+	free(wcwd);
+	free(wcmd);
+	CloseHandle(in);
+
+	/* A successor goes in its asker's job, which is from now on its. */
+	if (ok && (asker != 0 ?
+	    win32_pane_job_join(asker, (pid_t)pi.dwProcessId) :
+	    win32_pane_job_start((pid_t)pi.dwProcessId)) != 0) {
+		TerminateProcess(pi.hProcess, 1);
+		CloseHandle(pi.hThread);
+		CloseHandle(pi.hProcess);
+		xasprintf(cause, "can't give %s a job", argv[0]);
+		ok = 0;
+	}
+	if (ok) {
+		/* Marked before it runs, so the mark comes before its output. */
+		memset(&mark, 0, sizeof mark);
+		mark.pid = (pid_t)pi.dwProcessId;
+		mark.role = (char *)role;
+		mark.argc = argc;
+		mark.argv = argv;
+		line = started_start_line(&mark);
+		WriteFile(out, line, (DWORD)strlen(line), &written, NULL);
+		*offset = GetFileSizeEx(out, &end) ? (long long)end.QuadPart : 0;
+		free(line);
+		ResumeThread(pi.hThread);
+		CloseHandle(pi.hThread);
+		win32_process_watch(pi.hProcess, (pid_t)pi.dwProcessId);
+		*pid = (pid_t)pi.dwProcessId;
+		*process = pi.hProcess;
+	}
+	CloseHandle(out);
+	free(log);
+	return (ok ? 0 : -1);
+}
+#else
+static int
+started_spawn(int argc, char **argv, const char *role, const char *cwd,
+    struct environ *env, pid_t asker, pid_t *pid, long long *offset,
+    char **cause)
+{
+	sigset_t	 set, oldset;
+	char		*log, **argvp, *line;
+	struct started	 mark;
+	int		 out, in, gate[2];
+	pid_t		 child;
+	char		 go;
+
+	if (asker != 0) {
+		/* A process group can't take a process of another session. */
+		xasprintf(cause, "a successor in its asker's job is only on "
+		    "Windows so far");
+		return (-1);
+	}
+	log = started_log_path(role);
+	if (log == NULL ||
+	    (out = open(log, O_WRONLY|O_APPEND|O_CREAT|O_CLOEXEC, 0600)) == -1) {
+		xasprintf(cause, "can't open %s's log %s", role,
+		    log == NULL ? "(no folder)" : log);
+		free(log);
+		return (-1);
+	}
+	if ((in = open(_PATH_DEVNULL, O_RDONLY|O_CLOEXEC)) == -1 ||
+	    pipe(gate) != 0) {
+		if (in != -1)
+			close(in);
+		close(out);
+		free(log);
+		xasprintf(cause, "can't start %s: %s", argv[0], strerror(errno));
+		return (-1);
+	}
+
+	sigfillset(&set);
+	sigprocmask(SIG_BLOCK, &set, &oldset);
+	switch (child = fork()) {
+	case -1:
+		sigprocmask(SIG_SETMASK, &oldset, NULL);
+		close(gate[0]);
+		close(gate[1]);
+		close(in);
+		close(out);
+		free(log);
+		xasprintf(cause, "can't start %s: %s", argv[0], strerror(errno));
+		return (-1);
+	case 0:
+		proc_clear_signals(server_proc, 1);
+		sigprocmask(SIG_SETMASK, &oldset, NULL);
+		/* Its own process group: what it leaves is ended with it. */
+		setsid();
+		close(gate[1]);
+		/* Wait for the mark to be written before running. */
+		while (read(gate[0], &go, 1) == -1 && errno == EINTR)
+			;
+		if (cwd != NULL && *cwd != '\0' && chdir(cwd) == 0)
+			environ_set(env, "PWD", 0, "%s", cwd);
+		environ_push(env);
+		if (dup2(in, STDIN_FILENO) == -1 ||
+		    dup2(out, STDOUT_FILENO) == -1 ||
+		    dup2(out, STDERR_FILENO) == -1)
+			_exit(127);
+		closefrom(STDERR_FILENO + 1);
+		argvp = cmd_copy_argv(argc, argv);
+		execvp(argvp[0], argvp);
+		dprintf(STDERR_FILENO, "can't run %s: %s\n", argvp[0],
+		    strerror(errno));
+		_exit(127);
+	}
+	sigprocmask(SIG_SETMASK, &oldset, NULL);
+	close(gate[0]);
+	memset(&mark, 0, sizeof mark);
+	mark.pid = child;
+	mark.role = (char *)role;
+	mark.argc = argc;
+	mark.argv = argv;
+	line = started_start_line(&mark);
+	if (write(out, line, strlen(line)) == -1)
+		log_debug("%s: can't mark %s's start", __func__, role);
+	*offset = (long long)lseek(out, 0, SEEK_END);
+	free(line);
+	close(gate[1]);
+	close(in);
+	close(out);
+	free(log);
+	*pid = child;
+	return (0);
+}
+#endif
+
+/* The running start whose process is pid, or NULL. */
+static struct started *
+started_find_pid(pid_t pid)
+{
+	struct started	*st;
+
+	TAILQ_FOREACH(st, &started_list, entry) {
+		if (!st->ended && st->pid == pid)
+			return (st);
+	}
+	return (NULL);
+}
+
+/* The start id names, running or ended, or NULL. */
+static struct started *
+started_find_id(uint64_t id)
+{
+	struct started	*st;
+
+	TAILQ_FOREACH(st, &started_list, entry) {
+		if (st->id == id)
+			return (st);
+	}
+	return (NULL);
+}
+
+/* Answer every wait on st: it is ready, or has ended. */
+static void
+started_answer_waits(struct started *st)
+{
+	struct started_wait	*sw, *sw1;
+
+	TAILQ_FOREACH_SAFE(sw, &st->waits, entry, sw1) {
+		started_answer(sw->item, st);
+		TAILQ_REMOVE(&st->waits, sw, entry);
+		cmdq_continue(sw->item);
+		free(sw);
+	}
+}
+
+/* st is up and running. */
+static void
+started_set_ready(struct started *st)
+{
+	if (st->ready || st->ended)
+		return;
+	st->ready = 1;
+	started_save();
+	started_answer_waits(st);
+}
+
+/*
+ * Start argv as one of the world's own: with role, argv[1] is a role and
+ * argv[0] the world's file. env is the whole environment it runs with; over is
+ * the pane a person's key or menu started it for, + 1, or 0; readiness is when
+ * it counts as up. With asker, the start is that running role's successor: it
+ * starts in the asker's job, and the record's start is it from now on. *id is
+ * the start's (the successor's is its asker's).
+ */
+int
+started_start(int argc, char **argv, int role, const char *cwd,
+    struct environ *env, u_int over, enum started_readiness readiness,
+    pid_t asker, pid_t *pid, uint64_t *id, char **cause)
+{
+	struct started	*st, *was = NULL;
+	char		*name, pidtext[32];
+	pid_t		 child = -1;
+	long long	 offset = 0;
+#ifdef _WIN32
+	HANDLE		 process = NULL;
+#endif
+
+	*cause = NULL;
+	if (asker != 0 && (was = started_find_pid(asker)) == NULL) {
+		xasprintf(cause, "pid %ld is no role the world started, so it "
+		    "has no job to start a successor in", (long)asker);
+		return (-1);
+	}
+	name = started_role_name(argc, argv, role);
+#ifdef _WIN32
+	if (started_spawn(argc, argv, name, cwd, env, asker, &child, &process,
+	    &offset, cause) != 0) {
+#else
+	if (started_spawn(argc, argv, name, cwd, env, asker, &child, &offset,
+	    cause) != 0) {
+#endif
+		free(name);
+		return (-1);
+	}
+	if (was != NULL) {
+		/* The role's process is the successor now; its asker may go. */
+		st = was;
+		st->pid = child;
+		cmd_free_argv(st->argc, st->argv);
+		st->argc = argc;
+		st->argv = cmd_copy_argv(argc, argv);
+		st->offset = offset;
+		st->ready = 0;
+		st->readiness = readiness;
+#ifdef _WIN32
+		if (st->process != NULL)
+			CloseHandle(st->process);
+		st->process = process;
+#endif
+	} else {
+		st = started_add(child, argc, argv, name, over);
+		st->offset = offset;
+		st->readiness = readiness;
+#ifdef _WIN32
+		st->process = process;
+#endif
+	}
+	free(name);
+	snprintf(pidtext, sizeof pidtext, "%ld", (long)child);
+	log_message(was != NULL ? "started a successor" : "started", "role",
+	    st->role, "pid", pidtext, "log", st->log, (char *)NULL);
+	if (readiness == STARTED_READY_STARTED)
+		st->ready = 1;
+	started_save();
+	if (pid != NULL)
+		*pid = child;
+	if (id != NULL)
+		*id = st->id;
+	return (0);
+}
+
+/* The last of what path holds after offset, or "". */
+static char *
+started_tail(const char *path, long long offset)
+{
+	FILE		*f;
+	long long	 size;
+	char		*buf;
+	size_t		 n;
+
+	if (path == NULL || (f = fopen(path, "rb")) == NULL)
+		return (xstrdup(""));
+	if (fseek(f, 0, SEEK_END) != 0 || (size = ftell(f)) < 0) {
+		fclose(f);
+		return (xstrdup(""));
+	}
+	if (size - offset > STARTED_OUTPUT_TAIL)
+		offset = size - STARTED_OUTPUT_TAIL;
+	if (offset < 0 || offset > size)
+		offset = 0;
+	buf = xcalloc(1, (size_t)(size - offset) + 1);
+	n = 0;
+	if (fseek(f, (long)offset, SEEK_SET) == 0)
+		n = fread(buf, 1, (size_t)(size - offset), f);
+	buf[n] = '\0';
+	fclose(f);
+	return (buf);
+}
+
+/* Keep only the newest STARTED_KEEP_ENDED ended starts nobody waits on. */
+static void
+started_forget_ended(void)
+{
+	struct started	*st, *st1;
+	u_int		 n = 0;
+
+	TAILQ_FOREACH(st, &started_list, entry) {
+		if (st->ended)
+			n++;
+	}
+	TAILQ_FOREACH_SAFE(st, &started_list, entry, st1) {
+		if (n <= STARTED_KEEP_ENDED)
+			break;
+		if (st->ended && TAILQ_EMPTY(&st->waits)) {
+			TAILQ_REMOVE(&started_list, st, entry);
+			started_free(st);
+			n--;
+		}
+	}
+}
+
+/* Answer item with st's state: typed for a tool, as text for a person. */
+static void
+started_answer(struct cmdq_item *item, struct started *st)
+{
+	if (server_tool_role_state(item, st->id, st->role, st->pid, st->ready,
+	    st->ended, st->exit, st->how, st->output))
+		return;
+	if (st->ended)
+		cmdq_print(item, "%s %llu ended: %s", st->role,
+		    (unsigned long long)st->id, st->how);
+	else
+		cmdq_print(item, "%s %llu ready", st->role,
+		    (unsigned long long)st->id);
+}
+
+/* A process of the record's has ended: mark it in its log and forget it. */
+void
+started_died(pid_t pid, int status)
+{
+	struct started	*st;
+	char		 now[64], how[64], *line;
+#ifdef _WIN32
+	DWORD		 code;
+#endif
+
+	if ((st = started_find_pid(pid)) == NULL)
+		return;
+	st->exit = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+#ifdef _WIN32
+	/* The whole code: a crash's NTSTATUS doesn't fit a wait status. */
+	if (st->process != NULL && GetExitCodeProcess(st->process, &code)) {
+		st->exit = (long long)code;
+		snprintf(how, sizeof how, code > 0xff ? "exited with 0x%lx" :
+		    "exited with status %lu", (u_long)code);
+	} else
+#endif
+	if (WIFEXITED(status))
+		snprintf(how, sizeof how, "exited with status %d",
+		    WEXITSTATUS(status));
+	else if (WIFSIGNALED(status))
+		snprintf(how, sizeof how, "ended by signal %d", WTERMSIG(status));
+	else
+		strlcpy(how, "ended", sizeof how);
+#ifndef _WIN32
+	/* What it left in its process group ends with it. */
+	killpg(pid, SIGTERM);
+#endif
+	started_now(now, sizeof now);
+	xasprintf(&line, "--- %s world %s: %s, pid %ld, %s\n", now,
+	    socket_label(socket_path), st->role, (long)pid, how);
+	started_log_append(st->log, line);
+	free(line);
+	st->ended = 1;
+	st->how = xstrdup(how);
+	st->output = started_tail(st->log, st->offset);
+	server_move_started_died(pid, st->role, how, st->log);
+	started_answer_waits(st);
+	started_forget_ended();
+	started_save();
+}
+
+/*
+ * Take back what an older build of the sessions role started, from
+ * @ordos-started, as upgrade-server carried it: each still running goes back in
+ * the record, its job held and its end watched.
+ */
+void
+started_adopt(void)
+{
+	struct options_entry	*o;
+	char			*copy, *line, *next, *tab, *end, *name;
+	char			*fields, job[128];
+	char			**argv;
+	int			 argc, readiness, ready;
+	unsigned long long	 id;
+	pid_t			 pid;
+	struct started		*st;
+#ifdef _WIN32
+	HANDLE			 h;
+#endif
+
+	o = options_get_only(global_options, "@ordos-started");
+	if (o == NULL)
+		return;
+	copy = xstrdup(options_get_string(global_options, "@ordos-started"));
+	for (line = copy; line != NULL && *line != '\0'; line = next) {
+		if ((next = strchr(line, '\n')) != NULL)
+			*next++ = '\0';
+		if ((tab = strchr(line, '\t')) == NULL)
+			continue;
+		*tab++ = '\0';
+		pid = (pid_t)strtol(line, &fields, 10);
+		id = 0;
+		readiness = 0;
+		ready = 1;
+		*job = '\0';
+		if (*fields == ',')
+			sscanf(fields + 1, "%llu,%d,%d,%127[^\t]", &id, &readiness,
+			    &ready, job);
+#ifdef _WIN32
+		h = OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,
+		    FALSE, (DWORD)pid);
+		if (h == NULL)
+			continue;
+		if (WaitForSingleObject(h, 0) != WAIT_TIMEOUT) {
+			CloseHandle(h);
+			continue;
+		}
+#else
+		if (pid <= 0 || kill(pid, 0) != 0)
+			continue;
+#endif
+		argc = 0;
+		argv = NULL;
+		while (tab != NULL) {
+			if ((end = strchr(tab, '\t')) != NULL)
+				*end++ = '\0';
+			argv = xreallocarray(argv, argc + 2, sizeof *argv);
+			argv[argc++] = xstrdup(tab);
+			argv[argc] = NULL;
+			tab = end;
+		}
+		name = started_role_name(argc, argv,
+		    argc > 1 && started_is_world_file(argv[0]));
+		st = started_add(pid, argc, argv, name, 0);
+		if (id != 0) {
+			st->id = id;
+			if (id >= started_next_id)
+				started_next_id = id + 1;
+		}
+		st->readiness = readiness;
+		st->ready = ready;
+		free(name);
+		cmd_free_argv(argc, argv);
+#ifdef _WIN32
+		st->process = h;
+		if (*job != '\0')
+			win32_pane_job_keep_named(pid, job);
+		else
+			win32_pane_job_keep(pid);
+		win32_process_watch(h, pid);
+#endif
+	}
+	free(copy);
+	started_save();
+}
+
+/*
+ * Whether any of pids is a process of the record's, with *over the pane it was
+ * started for + 1 (a person's key or menu), or 0.
+ */
+int
+started_has_pid(const u_int *pids, size_t n, u_int *over)
+{
+	struct started	*st;
+	size_t		 i;
+
+	TAILQ_FOREACH(st, &started_list, entry) {
+		if (st->ended)
+			continue;
+		for (i = 0; i < n; i++) {
+			if ((u_int)st->pid == pids[i]) {
+				*over = st->over;
+				return (1);
+			}
+		}
+	}
+	return (0);
+}
+
+/*
+ * Whether a process of the record's runs words after its file: its arguments
+ * begin with lead, and hold also somewhere when also isn't NULL.
+ */
+int
+started_running(char **lead, u_int nlead, const char *also)
+{
+	struct started	*st;
+	u_int		 i;
+	int		 found, j;
+
+	TAILQ_FOREACH(st, &started_list, entry) {
+		if (st->ended)
+			continue;
+		found = (u_int)st->argc > nlead;
+		for (i = 0; found && i < nlead; i++)
+			found = strcmp(st->argv[i + 1], lead[i]) == 0;
+		if (found && also != NULL) {
+			found = 0;
+			for (j = 1; j < st->argc && !found; j++)
+				found = strcmp(st->argv[j], also) == 0;
+		}
+		if (found)
+			return (1);
+	}
+	return (0);
+}
+
+/* The role whose process is pid says it is up (role-ready): 0, or -1 if none. */
+int
+started_told(pid_t pid)
+{
+	struct started	*st;
+
+	if ((st = started_find_pid(pid)) == NULL)
+		return (-1);
+	started_set_ready(st);
+	return (0);
+}
+
+/* A process connected to the world: a role ready on connecting is up. */
+void
+started_connected(pid_t pid)
+{
+	struct started	*st;
+
+	if ((st = started_find_pid(pid)) != NULL &&
+	    st->readiness == STARTED_READY_CONNECTED)
+		started_set_ready(st);
+}
+
+/*
+ * Wait on start id for item: 1 if answered now (ready, or ended), 0 if item
+ * waits and is continued when it is, -1 if the world has no such start.
+ */
+int
+started_wait(uint64_t id, struct cmdq_item *item)
+{
+	struct started		*st;
+	struct started_wait	*sw;
+
+	if ((st = started_find_id(id)) == NULL)
+		return (-1);
+	if (st->ready || st->ended) {
+		started_answer(item, st);
+		return (1);
+	}
+	sw = xcalloc(1, sizeof *sw);
+	sw->item = item;
+	TAILQ_INSERT_TAIL(&st->waits, sw, entry);
+	return (0);
+}
+
+/* Answer a start: the instance, typed for a tool, its id as text for a person. */
+void
+started_answer_start(struct cmdq_item *item, uint64_t id)
+{
+	struct started	*st;
+
+	if ((st = started_find_id(id)) == NULL)
+		return;
+	if (!server_tool_started(item, st->id, st->role, st->pid))
+		cmdq_print(item, "%llu", (unsigned long long)st->id);
+}

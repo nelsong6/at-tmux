@@ -258,6 +258,10 @@ SERVER_TOOL_SETTER(bindings, At__Bindings, bindings,
 SERVER_TOOL_SETTER(move, At__MoveAnswer, move, AT__ANSWER__ANSWER_MOVE)
 SERVER_TOOL_SETTER(roles, At__RunningRoles, roles, AT__ANSWER__ANSWER_ROLES)
 SERVER_TOOL_SETTER(output, At__Output, output, AT__ANSWER__ANSWER_OUTPUT)
+SERVER_TOOL_SETTER(started, At__RoleInstance, started,
+    AT__ANSWER__ANSWER_STARTED)
+SERVER_TOOL_SETTER(role_state, At__RoleState, role_state,
+    AT__ANSWER__ANSWER_ROLE_STATE)
 
 /* ------------------------------------------- answers in tmux's own terms */
 
@@ -306,6 +310,52 @@ server_tool_new_pane(struct cmdq_item *item, struct window_pane *wp)
 	at__new_pane_answer__init(m);
 	m->pane = server_tool_pane_id(wp->id);
 	at_glue_answer_new_pane(item, m);
+	return (1);
+}
+
+/* The role start-program started. 1 if a tool is answered. */
+int
+server_tool_started(struct cmdq_item *item, uint64_t id, const char *role,
+    pid_t pid)
+{
+	At__RoleInstance	*m;
+
+	if (cmdq_get_answer(item) == NULL)
+		return (0);
+	m = xcalloc(1, sizeof *m);
+	at__role_instance__init(m);
+	m->id = id;
+	m->role = xstrdup(role);
+	m->pid = (uint32_t)pid;
+	at_glue_answer_started(item, m);
+	return (1);
+}
+
+/* A role start's state, as wait-role answers it. 1 if a tool is answered. */
+int
+server_tool_role_state(struct cmdq_item *item, uint64_t id, const char *role,
+    pid_t pid, int ready, int ended, long long exit, const char *how,
+    const char *output)
+{
+	At__RoleState	*m;
+	At__RoleInstance *ri;
+
+	if (cmdq_get_answer(item) == NULL)
+		return (0);
+	ri = xcalloc(1, sizeof *ri);
+	at__role_instance__init(ri);
+	ri->id = id;
+	ri->role = xstrdup(role);
+	ri->pid = (uint32_t)pid;
+	m = xcalloc(1, sizeof *m);
+	at__role_state__init(m);
+	m->instance = ri;
+	m->ready = ready;
+	m->ended = ended;
+	m->exit = exit;
+	m->how = xstrdup(how == NULL ? "" : how);
+	m->output = xstrdup(output == NULL ? "" : output);
+	at_glue_answer_role_state(item, m);
 	return (1);
 }
 
@@ -1373,7 +1423,7 @@ at_glue_caller_pane(const At__CallerFacts *caller, u_int *pane)
 		server_tool_caller_nopane = 1;
 		return (1);
 	}
-	if (start_program_has_pid(pids, n, &over)) {
+	if (started_has_pid(pids, n, &over)) {
 		free(pids);
 		if (over != 0 && window_pane_find_by_id(over - 1) != NULL) {
 			*pane = over - 1;
@@ -1888,6 +1938,9 @@ server_tool_identify(struct client *c, const At__CallerFacts *caller)
 	c->flags |= CLIENT_TOOL|CLIENT_UTF8;
 	c->pid = (caller != NULL) ? (pid_t)caller->pid : -1;
 	c->ttyname = xstrdup(""); /* a tool has no terminal */
+	/* A role ready once it connects is up now. */
+	if (c->pid > 0)
+		started_connected(c->pid);
 	xasprintf((char **)&c->name, "tool-%ld", (long)c->pid);
 	log_debug("client %p is a tool (%s)", c, c->name);
 }

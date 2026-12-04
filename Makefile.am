@@ -157,6 +157,8 @@ dist_tmux_SOURCES = \
 	cmd-source-file.c \
 	cmd-split-window.c \
 	cmd-start-program.c \
+	cmd-open-outside.c \
+	cmd-role.c \
 	cmd-swap-pane.c \
 	cmd-swap-window.c \
 	cmd-switch-client.c \
@@ -215,6 +217,7 @@ dist_tmux_SOURCES = \
 	session.c \
 	sort.c \
 	spawn.c \
+	started.c \
 	status.c \
 	style.c \
 	tmux.c \

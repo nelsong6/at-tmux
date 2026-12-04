@@ -2753,14 +2753,33 @@ struct resident_menu;
 u_int		 resident_over(struct job *);
 void		 resident_menu_set_pane(struct resident_menu *, u_int);
 int		 job_has_pid(const u_int *, size_t, u_int *);
-int		 start_program_has_pid(const u_int *, size_t, u_int *);
 int		 start_program_self(char *, size_t);
 const char	*start_program_world_name(void);
 void		 at_tmux_set_world_file(const char *);
-int		 start_program_role(int, char **);
+int		 start_program_role(int, char **, pid_t *, char **);
+
+/* started.c */
+enum started_readiness {	/* as RoleReadiness numbers them */
+	STARTED_READY_STARTED = 0,
+	STARTED_READY_TOLD = 1,
+	STARTED_READY_CONNECTED = 2
+};
+int		 started_start(int, char **, int, const char *,
+		     struct environ *, u_int, enum started_readiness, pid_t,
+		     pid_t *, uint64_t *, char **);
+void		 started_answer_start(struct cmdq_item *, uint64_t);
+int		 started_told(pid_t);
+void		 started_connected(pid_t);
+int		 started_wait(uint64_t, struct cmdq_item *);
+void		 started_died(pid_t, int);
+void		 started_adopt(void);
+int		 started_has_pid(const u_int *, size_t, u_int *);
+int		 started_running(char **, u_int, const char *);
+char		*started_log_path(const char *);
 
 /* server-move.c */
-void		 server_move_started(pid_t, int, char **);
+void		 server_move_started_died(pid_t, const char *, const char *,
+		     const char *);
 void		 server_move_start_windows(const char *, size_t, const char *);
 void		 server_move_restored(void);
 void		*job_get_data(struct job *);
@@ -4228,6 +4247,9 @@ void	server_tool_not_found(struct cmdq_answer *);
 struct At__Request;
 const struct At__Request *server_tool_request(struct cmdq_item *);
 int	server_tool_new_pane(struct cmdq_item *, struct window_pane *);
+int	server_tool_started(struct cmdq_item *, uint64_t, const char *, pid_t);
+int	server_tool_role_state(struct cmdq_item *, uint64_t, const char *, pid_t,
+	    int, int, long long, const char *, const char *);
 int	server_tool_new_window(struct cmdq_item *, struct winlink *,
 	    struct window_pane *);
 int	server_tool_new_session(struct cmdq_item *, struct session *);

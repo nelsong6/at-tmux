@@ -17,7 +17,8 @@
  * programs_windows.go, programsConf): system-session from the whole
  * system-window programs, by order then name, the first as new-session, each
  * window marked @<name>-window and relaunched on Enter; and
- * @at-programs-start, a run-shell -b for each at-background program. The table
+ * @at-programs-start, a start-program -R for each at-background program (run
+ * directly in a job of its own, started.c). The table
  * is the build's: no file of declarations is read, and a change to it is a new
  * build, which the world's move brings.
  *
@@ -47,11 +48,6 @@
 
 #include "tmux.h"
 
-#ifdef _WIN32
-#include <windows.h>
-#include <shellapi.h>
-#include <tlhelp32.h>
-#endif
 
 #define AT_PROGRAMS_ALIAS 112
 #define AT_PROGRAMS_SOCKET "{socket}"
@@ -63,6 +59,7 @@
 #define AT_ALIAS_FIRST "new-session -d -s system -n "
 #define AT_ALIAS_NEXT "new-window -d -M "
 #define AT_ALIAS_NEXT_OPTIONS " -t system: -o remain-on-exit=relaunch "
+/* How programs.conf (home-sync's) starts a background program. */
 #define AT_START_HEAD "run-shell -b 'call "
 
 struct at_program {
@@ -681,19 +678,58 @@ at_program_line(struct at_program *p, const char *socket)
 	return (line);
 }
 
+/* One word for tmux's command parser: single-quoted, a quote as '\''. */
+static void
+at_tmux_word(char **line, const char *s)
+{
+	const char	*cp;
+
+	at_cat(line, "'");
+	for (cp = s; *cp != '\0'; cp++) {
+		if (*cp == '\'')
+			at_cat(line, "'\\''");
+		else
+			at_cat(line, "%c", *cp);
+	}
+	at_cat(line, "'");
+}
+
 /*
- * A background program's start: through cmd.exe, run-shell's shell, where
- * call keeps a quoted path whole whatever follows it. run-shell fills in the
- * server's socket itself.
+ * A background program's start: start-program -R, so the world starts its
+ * role directly as its own file, in a job of its own with its output in its
+ * log (started.c), never through a shell. Its args are led by the role. For
+ * @at-programs-start, which run-shell -C expands as a format before running,
+ * each # is doubled and {socket} is #{socket_path}; run at once, the socket is
+ * filled in here.
  */
+static char *
+at_program_start_for(struct at_program *p, int format)
+{
+	char	*start = xstrdup("start-program -R"), *word, *cp, *doubled;
+	u_int	 i;
+
+	for (i = 0; i < p->nargs; i++) {
+		doubled = xstrdup("");
+		for (cp = p->args[i]; *cp != '\0'; cp++) {
+			if (format && *cp == '#')
+				at_cat(&doubled, "##");
+			else
+				at_cat(&doubled, "%c", *cp);
+		}
+		word = at_fill_socket(doubled,
+		    format ? "#{socket_path}" : socket_path);
+		free(doubled);
+		at_cat(&start, " ");
+		at_tmux_word(&start, word);
+		free(word);
+	}
+	return (start);
+}
+
 static char *
 at_program_start(struct at_program *p)
 {
-	char	*line = at_program_line(p, "#{socket_path}"), *start;
-
-	xasprintf(&start, AT_START_HEAD "%s'", line);
-	free(line);
-	return (start);
+	return (at_program_start_for(p, 1));
 }
 
 /*
@@ -964,100 +1000,22 @@ at_programs_set_alias(struct at_programs *windows)
 		free(values[i]);
 }
 
-#ifdef _WIN32
-typedef LONG (NTAPI *at_nt_query_fn)(HANDLE, ULONG, PVOID, ULONG, PULONG);
-struct at_unicode_string {
-	USHORT	 length;	/* in bytes */
-	USHORT	 size;
-	PWSTR	 buffer;
-};
-
-static char *
-at_from_wide(const WCHAR *w)
-{
-	int	 n;
-	char	*s;
-
-	n = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
-	if (n <= 0)
-		return (xstrdup(""));
-	s = xmalloc(n);
-	WideCharToMultiByte(CP_UTF8, 0, w, -1, s, n, NULL, NULL);
-	return (s);
-}
-
-/* A process's arguments, or NULL if they can't be read. */
-static char **
-at_process_args(DWORD pid, int *argc)
-{
-	static at_nt_query_fn		 query;
-	struct at_unicode_string	*us;
-	HANDLE				 h;
-	ULONG				 size = 0;
-	void				*buf = NULL;
-	WCHAR				*line, **wide;
-	char				**argv = NULL;
-	int				 i;
-
-	if (query == NULL) {
-		query = (at_nt_query_fn)(void *)GetProcAddress(
-		    GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess");
-		if (query == NULL)
-			return (NULL);
-	}
-	h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-	if (h == NULL)
-		return (NULL);
-	/* 60 is ProcessCommandLineInformation; the first call says how big. */
-	query(h, 60, NULL, 0, &size);
-	if (size != 0) {
-		buf = xcalloc(1, size);
-		if (query(h, 60, buf, size, &size) != 0) {
-			free(buf);
-			buf = NULL;
-		}
-	}
-	CloseHandle(h);
-	if (buf == NULL)
-		return (NULL);
-
-	us = buf;
-	line = xcalloc(us->length / sizeof *line + 1, sizeof *line);
-	memcpy(line, us->buffer, us->length);
-	free(buf);
-	wide = CommandLineToArgvW(line, argc);
-	free(line);
-	if (wide == NULL)
-		return (NULL);
-	argv = xcalloc(*argc + 1, sizeof *argv);
-	for (i = 0; i < *argc; i++)
-		argv[i] = at_from_wide(wide[i]);
-	LocalFree(wide);
-	return (argv);
-}
-
 /*
- * Is a copy of this background program running for this server? A process of
- * the entry's file whose arguments begin with the ones it serves with (serves,
- * else args): in the world every program's file is ordos.exe and its first
- * argument its role, so the first alone would take feed's views for its
+ * Is a copy of this background program running for this server? One the world
+ * started and still holds (started.c) whose arguments begin with the ones it
+ * serves with (serves, else args): every program's file is ordos.exe and its
+ * first argument its role, so the first alone would take feed's views for its
  * listener. When its arguments name the socket, it is one that names this
- * server's; a program that doesn't is one for the PC.
+ * server's. A copy the world didn't start isn't the world's and doesn't count.
  */
 static int
 at_program_running(struct at_program *p)
 {
-	PROCESSENTRY32W	 pe;
-	HANDLE		 snap;
-	WCHAR		 file[MAX_PATH];
-	char		**want = p->nserves != 0 ? p->serves : p->args;
-	char		**argv, **lead, *socket = NULL;
-	u_int		 nwant = p->nserves != 0 ? p->nserves : p->nargs, i;
-	int		 argc, j, found = 0, has;
+	char	**want = p->nserves != 0 ? p->serves : p->args;
+	char	**lead, *socket = NULL;
+	u_int	  nwant = p->nserves != 0 ? p->nserves : p->nargs, i;
+	int	  found;
 
-	if (MultiByteToWideChar(CP_UTF8, 0, at_base(p->entry), -1, file,
-	    nitems(file)) == 0)
-		return (1);
 	lead = xcalloc(nwant + 1, sizeof *lead);
 	for (i = 0; i < nwant; i++)
 		lead[i] = at_fill_socket(want[i], socket_path);
@@ -1065,45 +1023,11 @@ at_program_running(struct at_program *p)
 		if (strstr(p->args[i], AT_PROGRAMS_SOCKET) != NULL)
 			socket = at_fill_socket(p->args[i], socket_path);
 	}
-
-	snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-	if (snap == INVALID_HANDLE_VALUE) {
-		at_strings_free(lead, nwant);
-		free(socket);
-		return (1);	/* can't tell: start nothing */
-	}
-	pe.dwSize = sizeof pe;
-	for (BOOL ok = Process32FirstW(snap, &pe); ok && !found;
-	    ok = Process32NextW(snap, &pe)) {
-		if (_wcsicmp(pe.szExeFile, file) != 0)
-			continue;
-		argv = at_process_args(pe.th32ProcessID, &argc);
-		if (argv == NULL)
-			continue;
-		found = (u_int)argc > nwant;
-		for (i = 0; found && i < nwant; i++)
-			found = strcmp(argv[i + 1], lead[i]) == 0;
-		if (found && socket != NULL) {
-			has = 0;
-			for (j = 1; j < argc && !has; j++)
-				has = strcmp(argv[j], socket) == 0;
-			found = has;
-		}
-		at_strings_free(argv, argc);
-	}
-	CloseHandle(snap);
+	found = started_running(lead, nwant, socket);
 	at_strings_free(lead, nwant);
 	free(socket);
 	return (found);
 }
-#else
-/* No process table read here: nothing is started again. */
-static int
-at_program_running(__unused struct at_program *p)
-{
-	return (1);
-}
-#endif
 
 /* Set @at-programs-start, and start what should be running and isn't. */
 static void
@@ -1142,17 +1066,19 @@ at_programs_set_starts(struct at_programs *declared, int started)
 		p = background.list[i];
 		start = at_program_start(p);
 		at_cat(&starts, "%s%s", starts == NULL ? "" : " ; ", start);
+		free(start);
 		if (started && p->keep && !at_program_running(p)) {
 			server_add_message("programs: started %s: it was not "
 			    "running", p->name);
+			start = at_program_start_for(p, 0);
 			if (cmd_parse_and_append(start, NULL, NULL, NULL,
 			    &error) == CMD_PARSE_ERROR) {
 				server_add_message("programs: %s: %s",
 				    p->name, error);
 				free(error);
 			}
+			free(start);
 		}
-		free(start);
 	}
 	free(background.list);
 

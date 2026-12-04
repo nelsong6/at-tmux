@@ -264,7 +264,14 @@ win32_pty_spawn(const char *cmd, const char *cwd, char *env,
 		    (cwd != NULL && *cwd != '\0') ? wcwd : NULL,
 		    &si.StartupInfo, &pi))
 			goto fail;
-		win32_pane_job_start((pid_t)pi.dwProcessId);
+		/* A program with no job of the world's never runs. */
+		if (win32_pane_job_start((pid_t)pi.dwProcessId) != 0) {
+			TerminateProcess(pi.hProcess, 1);
+			CloseHandle(pi.hThread);
+			CloseHandle(pi.hProcess);
+			memset(&pi, 0, sizeof pi);
+			goto fail;
+		}
 		ResumeThread(pi.hThread);
 	}
 	free(application);
@@ -397,6 +404,8 @@ win32_pty_close(struct win32_pty *pty)
 	if (pty == NULL)
 		return;
 
+	/* The pane has closed: so has everything its program started. */
+	win32_pane_job_end((pid_t)pty->dwProcessId);
 	pty->closing = 1;
 	if (pty->sock != INVALID_SOCKET)
 		shutdown(pty->sock, SD_BOTH);

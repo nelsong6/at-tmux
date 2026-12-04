@@ -21,8 +21,8 @@
  * A role is a process of the world's one executable: the sessions role
  * itself, a pane whose program is <folder>/ordos[.exe] <role> ... (or a name
  * linked to it, <folder>/<role>[.exe]), and a role start-program -R started
- * outside any pane, which it records in @ordos-started so upgrade-server
- * carries the list. The command role (ordos move) reads each running role's
+ * outside any pane, which started.c records in @ordos-started so
+ * upgrade-server carries the list. The command role (ordos move) reads each running role's
  * record from its folder, compares it with the new build's and names the roles
  * whose record changed; move-world then moves exactly those:
  *
@@ -286,36 +286,6 @@ move_started(struct move_roles *mr)
 		move_add(mr, role, pid, folder, argc, argv, NULL);
 	}
 	free(copy);
-}
-
-/* Record a role start-program -R started, dropping the ones that have ended. */
-void
-server_move_started(pid_t pid, int argc, char **argv)
-{
-	struct options_entry	*o;
-	struct evbuffer		*evb = evbuffer_new();
-	char			*copy, *line, *next;
-	int			 i;
-
-	o = options_get_only(global_options, "@ordos-started");
-	if (o != NULL) {
-		copy = xstrdup(options_get_string(global_options,
-		    "@ordos-started"));
-		for (line = copy; line != NULL && *line != '\0'; line = next) {
-			if ((next = strchr(line, '\n')) != NULL)
-				*next++ = '\0';
-			if (move_alive((pid_t)strtol(line, NULL, 10)))
-				evbuffer_add_printf(evb, "%s\n", line);
-		}
-		free(copy);
-	}
-	evbuffer_add_printf(evb, "%ld", (long)pid);
-	for (i = 0; i < argc; i++)
-		evbuffer_add_printf(evb, "\t%s", argv[i]);
-	evbuffer_add(evb, "\n", 1);
-	options_set_string(global_options, "@ordos-started", 0, "%.*s",
-	    (int)EVBUFFER_LENGTH(evb), (const char *)EVBUFFER_DATA(evb));
-	evbuffer_free(evb);
 }
 
 static int	move_process_file(pid_t, char *, size_t);
@@ -601,10 +571,15 @@ move_start_window(const char *file, int argc, char **argv)
 {
 	char	**words = cmd_copy_argv(argc, argv);
 	int	  ok;
+	pid_t	  pid;
+	char	 *cause = NULL;
 
 	free(words[0]);
 	words[0] = xstrdup(file);
-	ok = start_program_role(argc, words);
+	ok = start_program_role(argc, words, &pid, &cause);
+	if (!ok)
+		log_message("move: can't start a window", "why", cause, (char *)NULL);
+	free(cause);
 	cmd_free_argv(argc, words);
 	return (ok);
 }
@@ -1074,4 +1049,16 @@ server_move_restored(void)
 	if (start_program_self(self, sizeof self) == 0)
 		server_move_start_windows(lines, strlen(lines), self);
 	options_remove_or_default(o, -1, NULL);
+}
+
+/*
+ * A process the sessions role started outside any pane has ended (started.c),
+ * with how it ended and the log its output went to.
+ */
+void
+server_move_started_died(pid_t pid, const char *role, const char *how,
+    const char *log)
+{
+	log_debug("%s: %s (pid %ld) %s, output in %s", __func__, role, (long)pid,
+	    how, log == NULL ? "nothing" : log);
 }
