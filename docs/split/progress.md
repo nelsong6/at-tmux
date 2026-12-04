@@ -968,7 +968,7 @@ interfaces.md (ordos `ord-23-split-design`, pushed): 4902616 the rulings 1, 2 an
 cb12b33 ruling 3 as amended. Ruling 4's name is `ORDOS_EXCEPTION_REQUESTS_GLUE` (used in both
 build.rs files once the requests crate exists).
 
-### The merge of att-55-ordos-names (not done: next, once runner-3's regress on 2b54f1a1 is green)
+### The merge of att-55-ordos-names (not done: next; 2b54f1a1's cycle is green but for the bridge test, so it may go now)
 
 Merge **fa91a16f** (the hub's latest: b61a5372, ea91d6c3's rewritten successor test, and resident.c's
 debug line, `--debug-log` under -v, and 'R' only when a menu's size changed). A trial merge of
@@ -1065,7 +1065,7 @@ One full cycle at the end.
 | d4509399, 46a4c0df, d593b55c, a6778934 | move, roles fix, platform, sessions | built; WSL check | full cycle asked of runner-3 on a6778934 |
 | 4a7da994, 2b54f1a1 | 4 item 3 | built, Rust tests compiled (cargo build --tests -j 4); WSL check | full cycle and the bridge test asked of runner-3 on 2b54f1a1 (the hub folded a6778934's cycle into it) |
 | e973ccef, 93f01f2a, 37e3067a | crates plan; window's two calls into the move | built; WSL check | nothing |
-| 2b54f1a1 | 4 item 3 | (split-6) | runner-3: Windows fmt, build, clippy 0; events 12, requests 35 + 13 ignored, window 25; the bridge test FAILED ("this build never took the world over", the release "waiting: a client is connecting": the test's own poll, fixed in ab838923); regress pending |
+| 2b54f1a1 | 4 item 3 | (split-6) | runner-3: Windows fmt, build, clippy 0; events 12, requests 35 + 13 ignored, window 25; the bridge test FAILED ("this build never took the world over", the release "waiting: a client is connecting": the test's own poll, fixed in ab838923); Windows regress 74 of 74; Linux fmt, build, clippy 0, events 12, requests 14 + 5 ignored, window 25, regress 42 of 42 |
 | dd7f2246, ab838923, 5bc5c674, 11d7789b, 7b12b4e3, 5732837e | the move's cut; bridge wait; language C; picture; role-ready; format fields | built (cargo build -j 4; requests test built, clippy clean); WSL check on changed files | runner-3 asked for the bridge test alone on ab838923 |
 
 The WSL checks are `gcc -fsyntax-only` with build.rs's Linux flags; WSL here is Ubuntu 20.04
