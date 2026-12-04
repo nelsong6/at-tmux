@@ -70,7 +70,34 @@
 #endif
 
 /* The window waiting for the sessions role's own move to start again. */
-#define MOVE_WINDOW_OPTION "@ordos-move-window"
+/*
+ * The move's own part of the hand-over (interfaces.md 4.2): the world's last
+ * move number, the answer the old build hands the new one ("<move> <hex>"),
+ * and the windows the new build starts ("<pid>	<words>" lines), each NULL
+ * when there is none. A build before parts carried them as the options
+ * @ordos-move-id, @ordos-move-answer and @ordos-move-window.
+ */
+static char	*move_carried_id;
+static char	*move_carried_answer;
+static char	*move_carried_window;
+
+static void printflike(2, 3)
+move_carry(char **what, const char *fmt, ...)
+{
+	va_list	ap;
+
+	free(*what);
+	va_start(ap, fmt);
+	xvasprintf(what, fmt, ap);
+	va_end(ap);
+}
+
+static void
+move_uncarry(char **what)
+{
+	free(*what);
+	*what = NULL;
+}
 
 /* One running role. */
 struct move_role {
@@ -677,10 +704,6 @@ static int		 move_handing_over;
 static TAILQ_HEAD(, move_waiter) move_waiters =
     TAILQ_HEAD_INITIALIZER(move_waiters);
 
-/* The option the old build hands its partial answer over in: "<move> <hex>". */
-#define MOVE_ANSWER_OPTION "@ordos-move-answer"
-/* The world's last move number, carried by upgrade-server with the options. */
-#define MOVE_ID_OPTION "@ordos-move-id"
 
 /*
  * A changed role whose new copy the move waits on (kb
@@ -1584,7 +1607,6 @@ move_notice_show(struct move_run *run, struct move_role *r, u_int seconds,
 static void
 move_unpend(At__MoveAnswer *m, const char *why)
 {
-	struct options_entry	*o;
 	char			 self[4096];
 	size_t			 i;
 
@@ -1598,14 +1620,12 @@ move_unpend(At__MoveAnswer *m, const char *why)
 		    "(%s); this build's copy starts again", why);
 	}
 	/* The windows told to go come back from this build. */
-	o = options_get_only(global_options, MOVE_WINDOW_OPTION);
-	if (o != NULL && platform_self_path(self, sizeof self) == 0) {
-		server_move_start_windows(options_get_string(global_options,
-		    MOVE_WINDOW_OPTION), strlen(options_get_string(global_options,
-		    MOVE_WINDOW_OPTION)), self);
+	if (move_carried_window != NULL &&
+	    platform_self_path(self, sizeof self) == 0) {
+		server_move_start_windows(move_carried_window,
+		    strlen(move_carried_window), self);
 	}
-	if (o != NULL)
-		options_remove_or_default(o, -1, NULL);
+	move_uncarry(&move_carried_window);
 }
 
 /* Hand m to the build the sessions role moves to (upgrade-server's options). */
@@ -1623,8 +1643,8 @@ move_save_answer(At__MoveAnswer *m)
 	for (i = 0; i < size; i++)
 		snprintf(hex + i * 2, 3, "%02x", packed[i]);
 	hex[size * 2] = '\0';
-	options_set_string(global_options, MOVE_ANSWER_OPTION, 0, "%llu %s",
-	    (unsigned long long)m->move, hex);
+	move_carry(&move_carried_answer, "%llu %s", (unsigned long long)m->move,
+	    hex);
 	free(hex);
 	free(packed);
 }
@@ -1633,17 +1653,14 @@ move_save_answer(At__MoveAnswer *m)
 static At__MoveAnswer *
 move_take_answer(uint64_t *id)
 {
-	struct options_entry	*o;
 	const char		*text, *hex;
 	At__MoveAnswer		*m;
 	uint8_t			*packed;
 	size_t			 size, i;
 	u_int			 byte;
 
-	o = options_get_only(global_options, MOVE_ANSWER_OPTION);
-	if (o == NULL)
+	if ((text = move_carried_answer) == NULL)
 		return (NULL);
-	text = options_get_string(global_options, MOVE_ANSWER_OPTION);
 	*id = strtoull(text, NULL, 10);
 	hex = strchr(text, ' ');
 	m = NULL;
@@ -1658,7 +1675,7 @@ move_take_answer(uint64_t *id)
 		m = at__move_answer__unpack(NULL, size, packed);
 		free(packed);
 	}
-	options_remove_or_default(o, -1, NULL);
+	move_uncarry(&move_carried_answer);
 	return (m);
 }
 
@@ -1793,8 +1810,8 @@ move_finish(struct move_run *run)
 	 */
 	if (EVBUFFER_LENGTH(run->start) != 0) {
 		if (run->sessions) {
-			options_set_string(global_options, MOVE_WINDOW_OPTION, 0,
-			    "%.*s", (int)EVBUFFER_LENGTH(run->start),
+			move_carry(&move_carried_window, "%.*s",
+			    (int)EVBUFFER_LENGTH(run->start),
 			    (const char *)EVBUFFER_DATA(run->start));
 		} else
 			server_move_start_windows(
@@ -1887,12 +1904,9 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 	run->m->build = xstrdup(folder);
 	/* The move's number, for wait-move (carried with the options). */
 	run->m->move = 1;
-	if (options_get_only(global_options, MOVE_ID_OPTION) != NULL) {
-		run->m->move += strtoull(options_get_string(global_options,
-		    MOVE_ID_OPTION), NULL, 10);
-	}
-	options_set_string(global_options, MOVE_ID_OPTION, 0, "%llu",
-	    (unsigned long long)run->m->move);
+	if (move_carried_id != NULL)
+		run->m->move += strtoull(move_carried_id, NULL, 10);
+	move_carry(&move_carried_id, "%llu", (unsigned long long)run->m->move);
 	run->folder = xstrdup(folder);
 	run->start = evbuffer_new();
 	TAILQ_INIT(&run->pendings);
@@ -2164,7 +2178,6 @@ server_move_start_windows(const char *lines, size_t len, const char *exe)
 void
 server_move_restored(void)
 {
-	struct options_entry	*o;
 	struct move_run		*run;
 	At__MoveAnswer		*m;
 	uint64_t		 id = 0;
@@ -2177,13 +2190,11 @@ server_move_restored(void)
 	if (platform_self_path(self, sizeof self) != 0)
 		return;
 	m = move_take_answer(&id);
-	o = options_get_only(global_options, MOVE_WINDOW_OPTION);
-	lines = (o != NULL) ? options_get_string(global_options,
-	    MOVE_WINDOW_OPTION) : "";
+	lines = (move_carried_window != NULL) ? move_carried_window : "";
 	if (m == NULL) {
-		if (o != NULL) {
+		if (move_carried_window != NULL) {
 			server_move_start_windows(lines, strlen(lines), self);
-			options_remove_or_default(o, -1, NULL);
+			move_uncarry(&move_carried_window);
 		}
 		/* A wait carried for a move whose answer didn't come. */
 		move_answer_waiters();
@@ -2227,8 +2238,7 @@ server_move_restored(void)
 		cmd_free_argv(argc, argv);
 	}
 	free(copy);
-	if (o != NULL)
-		options_remove_or_default(o, -1, NULL);
+	move_uncarry(&move_carried_window);
 	run->in_exec = 0;
 	move_check(run);
 }
@@ -2363,17 +2373,66 @@ static const struct move_waits server_move_waits = {
 
 /* The move's registrations with the core (ORD-23), before it starts. */
 /*
- * The move's own part (interfaces.md 4.2): its answer once the sessions process
- * has moved, and its pending roles failed with the sessions process's move.
- * Its state still rides in the global options (@ordos-move-*) until its step.
+ * The move's own part (interfaces.md 4.2): its number, answer and windows to
+ * start carried; its answer once the sessions process has moved, and its
+ * pending roles failed with the sessions process's move.
  */
+static int
+move_part_save(struct handover_writer *w,
+    __unused const struct handover_child *child, __unused char **cause)
+{
+	handover_put_str(w, move_carried_id);
+	handover_put_str(w, move_carried_answer);
+	handover_put_str(w, move_carried_window);
+	return (0);
+}
+
+/* The bridge: the options an older build carried them in, then removed. */
+static void
+move_part_take_option(const char *name, char **what)
+{
+	struct options_entry	*o;
+
+	if ((o = options_get_only(global_options, name)) == NULL)
+		return;
+	move_carry(what, "%s", options_get_string(global_options, name));
+	options_remove_or_default(o, -1, NULL);
+}
+
+static int
+move_part_restore(struct handover_reader *r, uint32_t version, char **cause)
+{
+	move_uncarry(&move_carried_id);
+	move_uncarry(&move_carried_answer);
+	move_uncarry(&move_carried_window);
+	if (HANDOVER_IS_OLD(version)) {
+		move_part_take_option("@ordos-move-id", &move_carried_id);
+		move_part_take_option("@ordos-move-answer",
+		    &move_carried_answer);
+		move_part_take_option("@ordos-move-window",
+		    &move_carried_window);
+		return (0);
+	}
+	move_carried_id = handover_get_str(r);
+	move_carried_answer = handover_get_str(r);
+	move_carried_window = handover_get_str(r);
+	if (handover_failed(r)) {
+		*cause = xstrdup("can't read the move's answer");
+		return (-1);
+	}
+	return (0);
+}
+
 static const struct handover_part move_part = {
 	.name = "move",
 	.version = 1,
 	.oldest = 1,
-	.may_start_empty = 1,
+	.may_start_empty = 0,
 
+	.save = move_part_save,
 	.failed = server_move_upgrade_failed,
+
+	.restore = move_part_restore,
 	.moved = server_move_restored,
 };
 

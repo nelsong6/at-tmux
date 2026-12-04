@@ -559,33 +559,6 @@ tmux_platform_key_name(key_code key)
 	return (key_string_lookup_key(key, 0));
 }
 
-static const char *
-tmux_platform_state_get(const char *name)
-{
-	if (global_options == NULL ||
-	    options_get_only(global_options, name) == NULL)
-		return (NULL);
-	return (options_get_string(global_options, name));
-}
-
-static void
-tmux_platform_state_set(const char *name, const char *value)
-{
-	options_set_string(global_options, name, 0, "%s", value);
-}
-
-static void
-tmux_platform_state_remove(const char *name)
-{
-	struct options_entry	*o;
-
-	if (global_options == NULL)
-		return;
-	o = options_get_only(global_options, name);
-	if (o != NULL)
-		options_remove_or_default(o, -1, NULL);
-}
-
 static const struct platform_calls tmux_platform_calls = {
 	.debug = log_vdebug,
 	.log_level = log_get_level,
@@ -593,9 +566,9 @@ static const struct platform_calls tmux_platform_calls = {
 	.global_key = tmux_platform_global_key,
 	.key_name = tmux_platform_key_name,
 	.crashed = server_crashing,
-	.state_get = tmux_platform_state_get,
-	.state_set = tmux_platform_state_set,
-	.state_remove = tmux_platform_state_remove
+	.state_get = handover_platform_state_get,
+	.state_set = handover_platform_state_set,
+	.state_remove = handover_platform_state_remove
 };
 
 int

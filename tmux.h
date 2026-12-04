@@ -3672,7 +3672,6 @@ void		 upw_obj(struct evbuffer *, struct evbuffer *);
 uint32_t	 upr_u32(struct upgrade_reader *);
 uint64_t	 upr_u64(struct upgrade_reader *);
 key_code	 upr_key(struct upgrade_reader *);
-key_code	 upgrade_legacy_key(key_code);
 char		*upr_str(struct upgrade_reader *);
 const void	*upr_data(struct upgrade_reader *, size_t *);
 void		 upr_obj(struct upgrade_reader *, struct upgrade_reader *);
@@ -3688,6 +3687,9 @@ extern int	 server_upgrading;
 void		 server_upgrade_register(void);
 void		 handover_old_client_keep(u_int, const void *, size_t);
 void		 handover_old_clear(void);
+const char	*handover_platform_state_get(const char *);
+void		 handover_platform_state_set(const char *, const char *);
+void		 handover_platform_state_remove(const char *);
 /* move/conductor.c */
 int		 server_upgrade_request(const char *, char **);
 const char	*server_upgrade_status(void);

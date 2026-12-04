@@ -259,6 +259,8 @@ started_log_append(const char *path, const char *line)
  * The record as text, one line per process still running (roles' part of the
  * move): pid,id,readiness,ready,job,pane,role,held then the words, tab-separated.
  */
+static char	*started_text;
+
 static char *
 started_record_text(void)
 {
@@ -293,6 +295,18 @@ started_record_text(void)
 	}
 	evbuffer_free(evb);
 	return (text);
+}
+
+/*
+ * Note the record as it is now, on every change: each process's job is named
+ * while the job's first program can still be looked up (a successor joins its
+ * asker's job, named for the asker), and roles' part writes what was noted.
+ */
+static void
+started_save(void)
+{
+	free(started_text);
+	started_text = started_record_text();
 }
 
 static struct started *
@@ -649,6 +663,7 @@ started_set_ready(struct started *st)
 		st->prev_process = NULL;
 	}
 #endif
+	started_save();
 	started_answer_waits(st);
 }
 
@@ -793,6 +808,7 @@ started_start(int argc, char **argv, int role, const char *cwd,
 	    "(its pane's)", "front", front ? "1" : "0", (char *)NULL);
 	if (readiness == STARTED_READY_STARTED)
 		st->ready = 1;
+	started_save();
 	/* A successor up at once answers what waits on the instance. */
 	if (st->ready)
 		started_answer_waits(st);
@@ -1021,6 +1037,7 @@ started_died(pid_t pid, int status)
 	    (long)pid, how, st->log == NULL ? "nothing" : st->log);
 	started_answer_waits(st);
 	started_forget_ended();
+	started_save();
 }
 
 /*
@@ -1144,6 +1161,7 @@ started_adopt(const char *o)
 #endif
 	}
 	free(copy);
+	started_save();
 }
 
 /*
@@ -1222,6 +1240,7 @@ started_hold(uint64_t id)
 	if ((st = started_find_id(id)) == NULL || st->ended)
 		return;
 	st->held = 1;
+	started_save();
 }
 
 /* Whether the running process pid was started holding a person's. */
@@ -1419,6 +1438,7 @@ started_revert(pid_t pid, int status)
 		free(sw);
 	}
 	free(output);
+	started_save();
 	return (1);
 }
 
@@ -1597,6 +1617,7 @@ started_pane_spawned(u_int pane)
 	st->ready = (se->readiness == STARTED_READY_STARTED);
 	free(name);
 	words_free(argc, argv);
+	started_save();
 	started_pane_program(pane, st);
 }
 
@@ -1921,10 +1942,9 @@ static int
 started_part_save(struct handover_writer *w,
     __unused const struct handover_child *child, __unused char **cause)
 {
-	char	*text = started_record_text();
-
-	handover_put_str(w, text);
-	free(text);
+	if (started_text == NULL)
+		started_save();
+	handover_put_str(w, started_text);
 	return (0);
 }
 

@@ -1208,6 +1208,247 @@ fn successor_of_a_pane_program_keeps_the_pane() {
     assert!(gone(child), "and what the first program started");
 }
 
+/// The cutover's bridge (interfaces.md 4.5): tmux's last release writes a version 5 stream,
+/// and this build reads it. The release's tmux.exe serves a world with a pane running a
+/// program that printed a marker; its upgrade-server hands the world to this build, which
+/// keeps the session, the pane, its program and what it printed, and is the server after.
+/// The release is ORDOS_V5_TMUX, or the at-home install's (a PC running the live world has
+/// it); the world is the test's own socket, never the live one.
+#[test]
+#[cfg(windows)]
+#[ignore = "needs tmux's last release: ORDOS_V5_TMUX, or the at-home install"]
+fn a_v5_stream_from_tmuxs_release_restores() {
+    let old = std::env::var("ORDOS_V5_TMUX")
+        .unwrap_or_else(|_| r"C:\Program Files\at-home\tmux\current\tmux.exe".into());
+    assert!(
+        std::path::Path::new(&old).exists(),
+        "no release tmux at {old} (set ORDOS_V5_TMUX)"
+    );
+    let exe = env!("CARGO_BIN_EXE_tmux");
+    let dir_of = std::path::Path::new(exe).parent().unwrap();
+    assert!(
+        dir_of.join("conpty.dll").exists() && dir_of.join("OpenConsole.exe").exists(),
+        "upgrade-server needs conpty.dll and OpenConsole.exe beside {exe}"
+    );
+    let label = format!("att55-v5-{}", std::process::id());
+    let dir = std::env::temp_dir().join(&label);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("tmux.conf"), "").unwrap();
+    let slashed = |name: &str| {
+        dir.join(name)
+            .display()
+            .to_string()
+            .replace(char::from(b'\\'), "/")
+    };
+    let run = |bin: &str, args: &[&str]| -> std::process::Output {
+        std::process::Command::new(bin)
+            .current_dir(&dir)
+            .args(args)
+            .env_remove("TMUX")
+            .env("ORDOS_FLIGHT_DIR", slashed("flight"))
+            .env("ORDOS_LOG", slashed("tmux.log"))
+            .env("ORDOS_PROGRAMS_CONF", slashed("programs.conf"))
+            .env_remove("ORDOS_PROGRAMS_TABLE")
+            .output()
+            .expect("run tmux")
+    };
+    let text = |out: &std::process::Output| String::from_utf8_lossy(&out.stdout).trim().to_string();
+
+    // The release's world: one session, its pane a shell that printed the marker.
+    let conf = slashed("tmux.conf");
+    let out = run(
+        &old,
+        &[
+            "-L",
+            &label,
+            "-f",
+            &conf,
+            "new-session",
+            "-d",
+            "-s",
+            "primary",
+            "-x",
+            "80",
+            "-y",
+            "24",
+            "cmd.exe /k echo v5-bridge-marker",
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "the release's new-session: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let socket = text(&run(
+        &old,
+        &["-L", &label, "display-message", "-p", "#{socket_path}"],
+    ));
+    assert!(!socket.is_empty(), "the release's world has no socket path");
+
+    // Whatever happens, the world ends with the test.
+    struct End(String, String, String);
+    impl Drop for End {
+        fn drop(&mut self) {
+            for bin in [&self.0, &self.1] {
+                let _ = std::process::Command::new(bin)
+                    .args(["-S", &self.2, "kill-server"])
+                    .env_remove("TMUX")
+                    .output();
+            }
+        }
+    }
+    let _end = End(old.clone(), exe.to_string(), socket.clone());
+
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let shown = text(&run(
+            &old,
+            &["-S", &socket, "capture-pane", "-p", "-t", "primary"],
+        ));
+        if shown.contains("v5-bridge-marker") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the release's pane never printed: {shown}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let before = text(&run(
+        &old,
+        &["-S", &socket, "display-message", "-p", "#{pid}"],
+    ));
+    let program = text(&run(
+        &old,
+        &[
+            "-S",
+            &socket,
+            "display-message",
+            "-p",
+            "-t",
+            "primary",
+            "#{pane_pid}",
+        ],
+    ));
+    let pane = text(&run(
+        &old,
+        &[
+            "-S",
+            &socket,
+            "display-message",
+            "-p",
+            "-t",
+            "primary",
+            "#{pane_id}",
+        ],
+    ));
+
+    // The release hands the world to this build.
+    let up = run(&old, &["-S", &socket, "upgrade-server", exe]);
+    assert!(
+        up.status.success(),
+        "the release's upgrade-server: {}",
+        String::from_utf8_lossy(&up.stderr)
+    );
+    let deadline = Instant::now() + WAIT;
+    let mut now = String::new();
+    while Instant::now() < deadline {
+        now = text(&run(
+            exe,
+            &["-S", &socket, "message", "show", "-p", "#{pid}"],
+        ));
+        if !now.is_empty() && now != before {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let status = text(&run(
+        &old,
+        &["-S", &socket, "display-message", "-p", "#{server_upgrade}"],
+    ));
+    assert!(
+        !now.is_empty() && now != before,
+        "this build never took the world over (the release's server {before}, its status {status:?})"
+    );
+    assert!(gone(before.parse().unwrap()), "the release's server exited");
+
+    // The same session, pane and program, and what the program printed.
+    assert_eq!(
+        text(&run(
+            exe,
+            &[
+                "-S",
+                &socket,
+                "message", "show",
+                "-p",
+                "-t",
+                "primary",
+                "#{pane_id}"
+            ]
+        )),
+        pane,
+        "the pane is the release's"
+    );
+    assert_eq!(
+        text(&run(
+            exe,
+            &[
+                "-S",
+                &socket,
+                "message", "show",
+                "-p",
+                "-t",
+                "primary",
+                "#{pane_pid}"
+            ]
+        )),
+        program,
+        "the pane's program is the release's"
+    );
+    assert!(
+        running(program.parse().unwrap()),
+        "the pane's program outlived the release"
+    );
+    let shown = text(&run(
+        exe,
+        &["-S", &socket, "pane", "capture", "-p", "-t", "primary"],
+    ));
+    assert!(
+        shown.contains("v5-bridge-marker"),
+        "the screen came across: {shown}"
+    );
+    // The program still takes input in this build.
+    let sent = run(
+        exe,
+        &[
+            "-S",
+            &socket,
+            "pane", "send-keys",
+            "-t",
+            "primary",
+            "echo after-bridge",
+            "Enter",
+        ],
+    );
+    assert!(sent.status.success(), "pane send-keys on this build");
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let shown = text(&run(
+            exe,
+            &["-S", &socket, "pane", "capture", "-p", "-t", "primary"],
+        ));
+        if shown.matches("after-bridge").count() >= 2 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the pane's program never answered: {shown}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A role's successor and a pane program's successor, each started before an upgrade-server,
 /// are alive after the old build has exited, in the job the new build holds: ending each
 /// still ends what its first program started. Each job is named for its first program, so

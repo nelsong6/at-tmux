@@ -110,7 +110,7 @@ fn main() {
     println!("cargo:rerun-if-changed=include");
     // The headers too, not only the .c files the lists name: a changed header
     // left objects built against the old one (a stale link failure on Linux).
-    for header in ["tmux.h", "tmux-protocol.h", "upgrade-v1-keys.h"] {
+    for header in ["tmux.h", "tmux-protocol.h"] {
         println!("cargo:rerun-if-changed={header}");
     }
     for piece in PIECES {
