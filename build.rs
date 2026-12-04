@@ -13,7 +13,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The pieces whose C this crate still compiles, each a folder.
-const HERE: &[&str] = &["flight", "roles", "requests", "window", "move"];
+const HERE: &[&str] = &[];
 
 /// The pieces' sources that speak the world's language and that CMakeLists.txt doesn't
 /// list (the CMake build has no language).

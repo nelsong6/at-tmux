@@ -14,6 +14,11 @@ use at_language as _;
 // isn't, and its build script's libraries with it).
 use ordos_platform as _;
 use ordos_sessions as _;
+use ordos_flight as _;
+use ordos_roles as _;
+use ordos_requests as _;
+use ordos_window as _;
+use ordos_move as _;
 
 use std::ffi::{c_char, c_int, CString, OsString};
 
