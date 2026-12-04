@@ -271,7 +271,8 @@ impl World {
         let out = world.tmux(&[
             "-f",
             conf.to_str().unwrap(),
-            "session", "new",
+            "session",
+            "new",
             "-d",
             "-s",
             "primary",
@@ -343,7 +344,8 @@ impl World {
     fn pane_program(&self, mode: &str) -> String {
         let me = std::env::current_exe().unwrap().display().to_string();
         self.run(&[
-            "tab", "new",
+            "tab",
+            "new",
             "-P",
             "-F",
             "#{pane_id}",
@@ -925,7 +927,8 @@ fn a_resident_that_sends_what_cant_be_read() {
         let world = World::start(&format!("resident-{build}"), "");
         let dir = resident_build(&world, build);
         world.run(&[
-            "role", "start",
+            "role",
+            "start",
             "-S",
             &dir.join(MENUS).display().to_string(),
         ]);
@@ -1855,7 +1858,14 @@ fn spare_space_background_effects() {
     let effect = dealt(&window).unwrap();
     assert!(names.contains(&effect.as_str()), "dealt {effect:?}");
     assert_eq!(
-        world.run(&["option", "show", "-wqv", "-t", "primary", "@ambience-effect"]),
+        world.run(&[
+            "option",
+            "show",
+            "-wqv",
+            "-t",
+            "primary",
+            "@ambience-effect"
+        ]),
         effect
     );
 
@@ -2069,7 +2079,8 @@ fn wrap_inside_margins() {
     // holds it.
     let me = std::env::current_exe().unwrap().display().to_string();
     let right = world.run(&[
-        "pane", "split",
+        "pane",
+        "split",
         "-h",
         "-P",
         "-F",

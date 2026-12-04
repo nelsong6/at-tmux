@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 use at_language::transport::{self, MSG_WINDOW};
 use at_language::{
     answer, from_window, request, to_sessions, value, Attach, Batch, Colour, Colours, ErrorKind,
-    Field, FieldRef, FromWindow, Keep, List, ListKind, ListScope, TabNew, OptionScope, Program,
-    Query, Record, Request, Resize, OptionSet, OptionShow, SplitDirection, PaneSplit,
-    RoleStart, ToSessions, Value, ValueType, World as Tool, WorldError,
+    Field, FieldRef, FromWindow, Keep, List, ListKind, ListScope, OptionScope, OptionSet,
+    OptionShow, PaneSplit, Program, Query, Record, Request, Resize, RoleStart, SplitDirection,
+    TabNew, ToSessions, Value, ValueType, World as Tool, WorldError,
 };
 use prost::Message;
 
@@ -668,7 +668,8 @@ fn new_window_e_path_reaches_the_pane() {
     let exe = std::env::current_exe().unwrap().display().to_string();
     let path = world.dir.join("only-this").display().to_string();
     let run = world.tmux(&[
-        "tab", "new",
+        "tab",
+        "new",
         "-d",
         "-e",
         &format!("PATH={path}"),
@@ -1217,7 +1218,8 @@ fn successor_of_a_pane_program_keeps_the_pane() {
     assert_eq!(words[1], "true", "the asker's wait answered ready");
     let child: u32 = words[2].parse().unwrap();
     let shown = world.tmux(&[
-        "pane", "list",
+        "pane",
+        "list",
         "-a",
         "-F",
         "#{pane_id} #{pane_pid} #{pane_dead}",
@@ -1416,7 +1418,8 @@ fn a_v5_stream_from_tmuxs_release_restores() {
             &[
                 "-S",
                 &socket,
-                "message", "show",
+                "message",
+                "show",
                 "-p",
                 "-t",
                 "primary",
@@ -1432,7 +1435,8 @@ fn a_v5_stream_from_tmuxs_release_restores() {
             &[
                 "-S",
                 &socket,
-                "message", "show",
+                "message",
+                "show",
                 "-p",
                 "-t",
                 "primary",
@@ -1460,7 +1464,8 @@ fn a_v5_stream_from_tmuxs_release_restores() {
         &[
             "-S",
             &socket,
-            "pane", "send-keys",
+            "pane",
+            "send-keys",
             "-t",
             "primary",
             "echo after-bridge",
@@ -1513,6 +1518,13 @@ impl Held {
         let held = Held(h);
         assert!(!h.is_null() && held.alive(), "{what} ({pid}) isn't running");
         held
+    }
+    /// The process pid, or None if there is none (it ended and went already).
+    fn open(pid: u32) -> Option<Held> {
+        const SYNCHRONIZE: u32 = 0x0010_0000;
+        // SAFETY: a plain Win32 call; the handle is closed on drop.
+        let h = unsafe { held_open(SYNCHRONIZE, 0, pid) };
+        (!h.is_null()).then_some(Held(h))
     }
     fn alive(&self) -> bool {
         // SAFETY: a handle this struct holds. WAIT_TIMEOUT (258): still running.
@@ -1698,11 +1710,51 @@ fn move_role_helper() {
                 let exe = std::path::PathBuf::from(&m.exe);
                 let _ = tool.role_start(RoleStart {
                     program: Some(role_program(exe.parent().unwrap(), "nomover")),
+                    mover: true,
                     ..Default::default()
                 });
             }
         }
         std::thread::sleep(Duration::from_secs(300));
+        return;
+    }
+    // `helpedmover`, from a, moves itself too: told Moving, it first starts a helper through
+    // the world, not marked as its mover (`nomover`, which exits 1 at once), waits for the
+    // helper's process to end, then starts its successor from the new build (-N) and exits,
+    // as a role that starts a program on its way to moving starts one that isn't its move.
+    if role == "helpedmover" && build == "a" {
+        let tool = Tool::connect(&name).expect("connect");
+        let sub = tool
+            .subscribe(at_language::Subscribe {
+                events: vec![at_language::EventKind::EventMoving as i32],
+                ..Default::default()
+            })
+            .expect("subscribe");
+        println!("{role} up from {build}");
+        for ev in sub {
+            if let Some(at_language::event::Event::Moving(m)) = ev.event {
+                let exe = std::path::PathBuf::from(&m.exe);
+                let new = exe.parent().unwrap();
+                let helper = tool
+                    .role_start(RoleStart {
+                        program: Some(role_program(new, "nomover")),
+                        ..Default::default()
+                    })
+                    .expect("start the helper");
+                // Held only if it hasn't ended already: either way it has ended after this.
+                if let Some(held) = Held::open(helper.pid) {
+                    assert!(held.ends(), "the helper ended");
+                }
+                println!("{role} helper ended");
+                tool.role_start(RoleStart {
+                    program: Some(role_program(new, "helpedmover")),
+                    successor: true,
+                    ..Default::default()
+                })
+                .expect("start the successor");
+                std::process::exit(0);
+            }
+        }
         return;
     }
     // `deaf` moves itself (it listens for Moving) but never acts on it.
@@ -1791,7 +1843,8 @@ fn role_program(build: &std::path::Path, role: &str) -> Program {
 #[cfg(windows)]
 fn pane_pid(world: &World, id: u32) -> u32 {
     let out = world.tmux(&[
-        "message", "show",
+        "message",
+        "show",
         "-p",
         "-t",
         &format!("%{id}"),
@@ -1811,7 +1864,8 @@ fn until_shown(world: &World, id: u32, text: &str) {
             return;
         }
         let state = world.tmux(&[
-            "pane", "list",
+            "pane",
+            "list",
             "-a",
             "-F",
             "#{pane_id} #{pane_pid} #{pane_dead} #{pane_start_command}",
@@ -1960,7 +2014,8 @@ fn move_judges_each_copy_by_its_own_start() {
     until_shown(&world, id, "quiet up from a");
     let pane_target = format!("%{id}");
     let out = world.tmux(&[
-        "option", "set",
+        "option",
+        "set",
         "-p",
         "-t",
         &pane_target,
@@ -2120,7 +2175,8 @@ fn world_helper() {
             let out = inner.tmux(&[
                 "-f",
                 conf.to_str().unwrap(),
-                "session", "new",
+                "session",
+                "new",
                 "-d",
                 "-s",
                 "primary",
@@ -2186,7 +2242,8 @@ fn innermost_world_wins() {
         std::thread::sleep(Duration::from_millis(100));
     }
     let made = inner.tmux(&[
-        "tab", "new",
+        "tab",
+        "new",
         "-d",
         "-P",
         "-F",
@@ -2233,7 +2290,8 @@ fn pane_command_follows_its_job() {
     let id = made.pane.expect("its pane").id;
     let command = || {
         let out = world.tmux(&[
-            "message", "show",
+            "message",
+            "show",
             "-p",
             "-t",
             &format!("%{id}"),
@@ -2254,7 +2312,8 @@ fn pane_command_follows_its_job() {
     };
     until("cmd");
     world.tmux(&[
-        "pane", "send-keys",
+        "pane",
+        "send-keys",
         "-t",
         &format!("%{id}"),
         "ping -n 4 127.0.0.1",
@@ -2608,7 +2667,7 @@ fn cmd_program(line: &str) -> Program {
 #[test]
 #[cfg(windows)]
 fn processes_are_recorded_per_pane_and_role() {
-    use at_language::{RoleProcesses, ProcessRecord, RoleUsage};
+    use at_language::{ProcessRecord, RoleProcesses, RoleUsage};
 
     let exe = env!("CARGO_BIN_EXE_tmux");
     let dir = std::path::Path::new(exe).parent().unwrap();
@@ -2861,7 +2920,8 @@ fn a_started_roles_console_child_gets_no_window() {
     let tool = connect(&world);
     let out = world.dir.join("console.out");
     world.tmux(&[
-        "environment", "set",
+        "environment",
+        "set",
         "-g",
         "ATT55_CONSOLE_OUT",
         &out.display().to_string(),
@@ -2921,7 +2981,14 @@ fn ctrl_c_in_a_pane_ends_its_program() {
     let id = made.pane.expect("its pane").id;
     let target = format!("%{id}");
     until_shown(&world, id, ">");
-    world.tmux(&["pane", "send-keys", "-t", &target, "ping -n 60 127.0.0.1", "Enter"]);
+    world.tmux(&[
+        "pane",
+        "send-keys",
+        "-t",
+        &target,
+        "ping -n 60 127.0.0.1",
+        "Enter",
+    ]);
     until_shown(&world, id, "Reply from");
     world.tmux(&["pane", "send-keys", "-t", &target, "C-c"]);
     until_shown(&world, id, "Control-C");
@@ -3028,10 +3095,11 @@ fn only_a_window_opened_in_front_may_take_the_foreground() {
     assert_eq!(seen[2].1, "0", "a role start-program starts: {seen:?}");
 }
 
-/// A role that moves itself (`message`) is told Moving and starts a program through the world
-/// to move it; when that program ends without starting the role's successor, the move answers
-/// the role failed, with that program's exit and output, and its old copy carries on, never
-/// having stopped (ordos.md 5.2). In a pane and outside panes alike. Before TMUX-282 nothing
+/// A role that moves itself (`message`) is told Moving and starts a program through the world,
+/// marked as its mover (-M), to move it; when that program ends without starting the role's
+/// successor, the move answers the role failed, with that program's exit and output, and its
+/// old copy carries on, never having stopped (ordos.md 5.2). In a pane and outside panes
+/// alike. Before TMUX-282 nothing
 /// watched that program, so the move waited in silence for a successor that never came (the
 /// rehearsal from the live release: at-claude's update exited 1 and the move logged nothing
 /// for six minutes). While it waits, the world's log says which role and what for.
@@ -3122,6 +3190,60 @@ fn move_fails_a_role_whose_mover_ends_without_a_successor() {
     );
 }
 
+/// Only a start a role marks as its mover (`role start -M`, RoleStart.mover) is its move: a
+/// role told Moving that starts a helper through the world unmarked, which exits 1, then
+/// starts its successor, is moved, and the helper's end fails nothing. Before the mark the
+/// move counted everything such a role started, so the helper's end, with no successor yet,
+/// answered the role failed with the helper's exit and output.
+#[test]
+#[cfg(windows)]
+fn a_helper_a_moving_role_starts_is_not_its_mover() {
+    let world = World::start("helped");
+    let tool = connect(&world);
+    world.tmux(&["environment", "set", "-g", "ATT55_MV_WORLD", &world.name]);
+    let a = fake_role_build(&world, "a");
+    let b = fake_role_build(&world, "b");
+    let started = tool
+        .role_start(RoleStart {
+            program: Some(role_program(&a, "helpedmover")),
+            readiness: at_language::RoleReadiness::Connected as i32,
+            ..Default::default()
+        })
+        .expect("start the role outside panes");
+    let up = tool
+        .role_wait(at_language::RoleWait {
+            instance: started.id,
+        })
+        .expect("wait-role");
+    assert!(up.ready, "up before the move: {up:?}");
+
+    let answer = tool
+        .ordos_move(at_language::OrdosMove {
+            folder: b.display().to_string(),
+            changed: vec!["helpedmover".into()],
+            message: vec!["helpedmover".into()],
+            connected: vec!["helpedmover".into()],
+            ..Default::default()
+        })
+        .expect("the move's answer");
+    let copy = answer
+        .roles
+        .iter()
+        .find(|r| r.role == "helpedmover")
+        .unwrap_or_else(|| panic!("helpedmover in the move's answer: {answer:?}"));
+    assert_eq!(
+        copy.outcome(),
+        at_language::MoveOutcome::MoveMoved,
+        "the helper isn't its move: {copy:?}"
+    );
+    let log = std::fs::read_to_string(world.dir.join("tmux.log")).unwrap_or_default();
+    assert!(
+        !log.lines()
+            .any(|l| l.contains("move mover ended") && l.contains("nomover")),
+        "the move watched the helper as a mover"
+    );
+}
+
 /// A pane made from one command string that is a role of the world's (`"<a>\ordos.exe" deaf
 /// ...`) runs the role as its own process, not through the shell: moved as a role that moves
 /// itself, it is told Moving and its pane is not respawned. The same string with shell syntax
@@ -3142,7 +3264,8 @@ fn a_role_in_one_string_is_its_own_process() {
     );
     let one = |line: &str| -> u32 {
         let out = world.tmux(&[
-            "tab", "new",
+            "tab",
+            "new",
             "-d",
             "-P",
             "-F",

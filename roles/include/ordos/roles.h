@@ -75,8 +75,9 @@ void		 roles_started_each(void (*)(void *, pid_t, int, char **),
 		     void *);
 
 /*
- * Told when a tool's start-program has run: the tool's process, the instance
- * (0 if it couldn't start) and why not. One listener (the move registers it).
+ * Told when a tool's role start -M (its mover) has run: the tool's process,
+ * the instance (0 if it couldn't start) and why not. One listener (the move
+ * registers it).
  */
 typedef void (*roles_tool_start_cb)(pid_t, uint64_t, const char *);
 void		 roles_tool_start_listen(roles_tool_start_cb);

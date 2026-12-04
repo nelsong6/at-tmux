@@ -79,7 +79,8 @@ start_program_unquote(int *argc, char ***argv)
  * Start a program from the server with no shell and no pane, without waiting
  * for it. With -S, start it as one that stays running and draws menus for the
  * server (resident.c), unless it is running already, so the first menu that
- * asks for it doesn't wait for it to start.
+ * asks for it doesn't wait for it to start. With -M, it is the asking role's
+ * mover: what that role, told Moving, starts to move itself (RoleStart.mover).
  */
 
 static enum command_result	cmd_start_program_exec(struct command *,
@@ -92,10 +93,10 @@ const struct command_entry cmd_start_program_entry = {
 	.name = "start-program",
 	.alias = NULL,
 
-	.args = "c:e:HK:NRSrw",
+	.args = "c:e:HK:MNRSrw",
 	.lower = 1,
 	.upper = -1,
-	.usage = "[-HNRSrw] [-c start-directory] [-e environment] [-K key] "
+	.usage = "[-HMNRSrw] [-c start-directory] [-e environment] [-K key] "
 	    "program [argument ...]",
 
 	.flags = COMMAND_AFTERHOOK,
@@ -226,12 +227,13 @@ cmd_start_program_exec(struct command *self, struct command_item *item)
 	    readiness, asker, &pid, &id, over, &cause);
 	words_free(argc, argv);
 	/*
-	 * A role told Moving moves itself by what it starts (at-claude's
-	 * update): the move watches it (roles_tool_start_listen). A successor
-	 * (-N) is the move's own wait already.
+	 * A role told Moving moves itself by the program it marks as its mover
+	 * (-M; at-claude's update): the move watches it
+	 * (roles_tool_start_listen). Anything else it starts is not its move,
+	 * and a successor (-N) is the move's own wait already.
 	 */
-	if (c != ORDOS_NONE && client_is_tool(c) && client_pid(c) > 0 &&
-	    asker == 0 && start_program_told != NULL) {
+	if (command_has(self, 'M') && c != ORDOS_NONE && client_is_tool(c) &&
+	    client_pid(c) > 0 && asker == 0 && start_program_told != NULL) {
 		start_program_told((pid_t)client_pid(c), ok ? id : 0,
 		    ok ? NULL : (cause != NULL ? cause : "can't start"));
 	}

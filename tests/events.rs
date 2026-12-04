@@ -14,13 +14,13 @@ use at_language::transport::{
 };
 use at_language::{
     answer, event, from_sessions, from_window, request, target, to_sessions, value, ArgFromEvent,
-    Attach, Batch, CallerFacts, ChannelSignalled, Colour, Colours, EnvironmentChanged, ErrorKind,
-    Event, EventKind, Field, FromSessions, FromWindow, HookScope, Kill, KillKind, List, ListKind,
-    ListScope, ChannelLock, OrdosMove, MoveOutcome, SessionNew, TabNew, OptionChanged, OptionScope,
-    PaneExited, Program, Query, TabRename, Request, Resize, Role, SessionId, EnvironmentSet,
-    HookSet, OptionSet, OptionShow, ChannelSignal, SplitDirection, PaneSplit, RoleStart, Subscribe,
-    Subscription, Target, ToSessions, ChannelUnlock, Unsubscribe, Value, ChannelWait, OrdosWaitMove, TabId,
-    World as Tool,
+    Attach, Batch, CallerFacts, ChannelLock, ChannelSignal, ChannelSignalled, ChannelUnlock,
+    ChannelWait, Colour, Colours, EnvironmentChanged, EnvironmentSet, ErrorKind, Event, EventKind,
+    Field, FromSessions, FromWindow, HookScope, HookSet, Kill, KillKind, List, ListKind, ListScope,
+    MoveOutcome, OptionChanged, OptionScope, OptionSet, OptionShow, OrdosMove, OrdosWaitMove,
+    PaneExited, PaneSplit, Program, Query, Request, Resize, Role, RoleStart, SessionId, SessionNew,
+    SplitDirection, Subscribe, Subscription, TabId, TabNew, TabRename, Target, ToSessions,
+    Unsubscribe, Value, World as Tool,
 };
 use prost::Message;
 
@@ -356,9 +356,7 @@ fn subscriptions_get_their_events() {
     .expect("rename");
     // (Another window's automatic name may change meanwhile.)
     let renamed = next(&all, "window_renamed", |e| match e {
-        event::Event::TabRenamed(r) if r.tab.as_ref().map(|x| x.id) == Some(w) => {
-            Some(r.name)
-        }
+        event::Event::TabRenamed(r) if r.tab.as_ref().map(|x| x.id) == Some(w) => Some(r.name),
         _ => None,
     });
     assert_eq!(renamed, "renamed");
@@ -621,7 +619,8 @@ fn a_hook_starts_a_program_with_the_dead_pane() {
             env!("CARGO_BIN_EXE_tmux"),
             "-L",
             world.name.as_str(),
-            "option", "set",
+            "option",
+            "set",
             "-g",
             "@died",
             "(the dead pane)",
@@ -925,7 +924,10 @@ fn a_wait_move_reaching_the_old_build_is_carried() {
     );
     waiter.send(2, list_panes());
     let (id, a) = waiter.answer();
-    assert_eq!(id, 2, "the old build answered the OrdosWaitMove at once: {a:?}");
+    assert_eq!(
+        id, 2,
+        "the old build answered the OrdosWaitMove at once: {a:?}"
+    );
     assert_eq!(
         server_text(&tool, Field::Pid),
         before,
@@ -1175,7 +1177,8 @@ fn a_moved_sessions_role_starts_no_background_role_again() {
     let out = at(&[
         "-f",
         conf.to_str().unwrap(),
-        "session", "new",
+        "session",
+        "new",
         "-d",
         "-s",
         "primary",

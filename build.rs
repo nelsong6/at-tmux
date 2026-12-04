@@ -42,7 +42,11 @@ fn nouns() -> String {
     for piece in PIECES {
         let var = format!("DEP_ORDOS_{}_NOUNS", piece.to_uppercase());
         let list = env::var(&var).unwrap_or_else(|_| panic!("{var}: ordos-{piece}'s nouns"));
-        nouns.extend(list.split(',').filter(|noun| !noun.is_empty()).map(String::from));
+        nouns.extend(
+            list.split(',')
+                .filter(|noun| !noun.is_empty())
+                .map(String::from),
+        );
     }
     nouns.sort();
     nouns.dedup();

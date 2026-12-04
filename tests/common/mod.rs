@@ -34,7 +34,8 @@ impl World {
         let out = world.tmux(&[
             "-f",
             conf.to_str().unwrap(),
-            "session", "new",
+            "session",
+            "new",
             "-d",
             "-s",
             "primary",

@@ -360,7 +360,7 @@ struct move_run {
 	int			 continued;	/* after the sessions role's move */
 	TAILQ_ENTRY(move_run)	 entry;
 };
-/* The moves in progress, for what a role told Moving starts (server_move_start_asked). */
+/* The moves in progress, for a moving role's movers (server_move_start_asked). */
 static TAILQ_HEAD(, move_run) move_runs = TAILQ_HEAD_INITIALIZER(move_runs);
 
 /*
@@ -846,13 +846,15 @@ move_mover_ended(void *arg, const struct started_state *ss)
 }
 
 /*
- * Process caller, a tool's, asked the world to start a program (instance id),
- * or the start failed (id 0, why in cause). If caller is a role told Moving
- * whose move waits on it, or a program it started to move it, the start is
- * part of its move (at-claude's update, and what that starts): the move waits
- * for each such program to end, and a role left with none running and no
- * successor has failed to move (move_itself_unmoved). Anything such a role
- * starts while told Moving counts, as nothing else marks a start as its move.
+ * Process caller, a tool's, asked the world to start a program it marked as its
+ * mover (role start -M, RoleStart.mover; instance id), or the start failed (id
+ * 0, why in cause). If caller is a role told Moving whose move waits on it, or a
+ * program it started to move it, the start is part of its move (at-claude's
+ * update, and the restart that starts): the move waits for each such program to
+ * end, and a role left with none running and no successor has failed to move
+ * (move_itself_unmoved). Only a marked start is told here (cmd-start-program.c):
+ * a helper such a role starts while told Moving is not its move, and its end
+ * fails nothing.
  */
 void
 server_move_start_asked(pid_t caller, uint64_t id, const char *cause)
