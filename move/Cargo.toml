@@ -19,8 +19,8 @@ ordos-sessions = { path = "../sessions" }
 ordos-roles = { path = "../roles" }
 ordos-requests = { path = "../requests" }
 ordos-window = { path = "../window" }
-# LOCAL ONLY, as the root's: at-protocol's att-55-ordos-names worktree beside this one.
-at-language = { path = "../../../../../at-protocol/.claude/worktrees/att-55-ordos-names/gen/rust" }
+# LOCAL ONLY, as the root's: at-protocol's ord-23-names worktree beside this one.
+at-language = { path = "../../../../../at-protocol/.claude/worktrees/ord-23-names/gen/rust" }
 
 [build-dependencies]
 ordos-build = { path = "../platform/ordos-build" }
