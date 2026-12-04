@@ -36,7 +36,7 @@
 
 #include <at_protocol.h>
 
-#include "tmux.h"
+#include "window.h"
 #include "at/wire.pb-c.h"
 
 static TAILQ_HEAD(, tty_cells) tty_cells_all =
@@ -64,8 +64,11 @@ struct tty_cells {
 	At__Run		 *run;
 	u_int		  run_end;
 
-	/* The pen: the look of the cells written next, resolved. */
-	struct grid_cell  pen;
+	/*
+	 * The pen: the look of the cells written next, resolved (its attr,
+	 * fg, bg and us; the hyperlink is link_uri and link_id below).
+	 */
+	struct draw_pen	  pen;
 	char		 *link_uri;
 	char		 *link_id;
 
@@ -102,7 +105,11 @@ tty_cells_create(u_int client)
 	u_int			 i;
 
 	tc = xcalloc(1, sizeof *tc);
-	memcpy(&tc->pen, &grid_default_cell, sizeof tc->pen);
+	/* The default cell's look (grid_default_cell): no attributes, 8s. */
+	tc->pen.attr = 0;
+	tc->pen.fg = 8;
+	tc->pen.bg = 8;
+	tc->pen.us = 8;
 	for (i = 0; i < nitems(tc->palette); i++)
 		tc->palette[i] = -1;
 	tc->client = client;
@@ -153,7 +160,8 @@ tty_cells_send(u_int client, At__ToWindow *tw)
 	size = at__from_sessions__get_packed_size(&fs);
 	buf = xmalloc(size == 0 ? 1 : size);
 	at__from_sessions__pack(&fs, buf);
-	if (connection_send(client, MSG_WINDOW, -1, buf, size) != 0) {
+	if (connection_send(client, CONNECTION_LANGUAGE_WINDOW, -1, buf,
+	    size) != 0) {
 		log_debug("%s: message %d not sent", client_name(client),
 		    tw->message_case);
 	} else if (draw_tap_wanted())

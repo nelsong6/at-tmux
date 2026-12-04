@@ -27,6 +27,8 @@
 #define CONNECTION_LANGUAGE_REQUEST 500
 #define CONNECTION_LANGUAGE_ANSWER 501
 #define CONNECTION_LANGUAGE_EVENT 502
+/* The language's messages on a window's connection, both ways (MSG_WINDOW). */
+#define CONNECTION_LANGUAGE_WINDOW 503
 
 /* One message as it arrived: its type, its bytes, and a descriptor or -1. */
 struct connection_message {

@@ -125,7 +125,7 @@ set(TMUX_SOURCES
     cmd-show-prompt-history.c
     cmd-source-file.c
     cmd-split-window.c
-    cmd-raise-window.c
+    window/cmd-raise-window.c
     cmd-swap-pane.c
     cmd-swap-window.c
     cmd-switch-client.c
@@ -191,7 +191,7 @@ set(TMUX_SOURCES
     tty.c
     tty-acs.c
     tty-draw.c
-    tty-at.c
+    window/tty-at.c
     tty-features.c
     tty-keys.c
     tty-term.c
@@ -330,6 +330,7 @@ target_include_directories(tmux PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/include
     ${CMAKE_CURRENT_SOURCE_DIR}/roles/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/window/include
     ${CMAKE_CURRENT_SOURCE_DIR}/platform
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/compat
     ${CMAKE_CURRENT_SOURCE_DIR}/platform/win32

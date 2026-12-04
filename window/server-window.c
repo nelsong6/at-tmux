@@ -32,7 +32,7 @@
 #include <unistd.h>
 #endif
 
-#include "tmux.h"
+#include "window.h"
 #include "at/wire.pb-c.h"
 #include "ordos/roles.h"
 
@@ -574,7 +574,8 @@ server_window_option(struct event_facts *ef, __unused void *data)
 void
 window_register(void)
 {
-	connection_handle(MSG_WINDOW, MSG_WINDOW, server_window_message);
+	connection_handle(CONNECTION_LANGUAGE_WINDOW, CONNECTION_LANGUAGE_WINDOW,
+	    server_window_message);
 	event_listen(EVENT_CLIENT_LOST, server_window_client_lost, NULL);
 	event_listen(EVENT_DRAWN, server_window_drawn, NULL);
 	command_register(&cmd_raise_window_entry);

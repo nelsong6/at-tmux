@@ -28,8 +28,8 @@ use std::process::Command;
 /// at-tmux's own sources that speak the world's language, compiled only here: the
 /// CMake build has no language, so CMakeLists.txt does not list them.
 const LANGUAGE_SOURCES: &[&str] = &[
-    "tty-cells.c",
-    "server-window.c",
+    "window/tty-cells.c",
+    "window/server-window.c",
     "requests/server-tool.c",
     "requests/glue.c",
     "server-move.c",
@@ -158,6 +158,7 @@ fn windows(root: &Path, out: &Path) {
         .include(root.join("include"))
         .include(root.join("platform").join("include"))
         .include(root.join("roles").join("include"))
+        .include(root.join("window").join("include"))
         .include(root.join("platform"))
         .include(root.join("platform").join("compat"))
         .include(root.join("platform").join("win32"))
@@ -235,6 +236,7 @@ fn linux(root: &Path, out: &Path) {
         .include(root.join("include"))
         .include(root.join("platform").join("include"))
         .include(root.join("roles").join("include"))
+        .include(root.join("window").join("include"))
         .include(root.join("platform"))
         .include(root.join("platform").join("compat"))
         .include(out)

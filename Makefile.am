@@ -41,7 +41,7 @@ AM_CFLAGS += -Wno-deprecated-declarations -Wno-macro-redefined
 endif
 AM_CPPFLAGS += -DDEBUG
 endif
-AM_CPPFLAGS += -iquote. -I$(srcdir)/include -I$(srcdir)/platform/include -I$(srcdir)/roles/include -I$(srcdir)/platform -I$(srcdir)/platform/compat
+AM_CPPFLAGS += -iquote. -I$(srcdir)/include -I$(srcdir)/platform/include -I$(srcdir)/roles/include -I$(srcdir)/window/include -I$(srcdir)/platform -I$(srcdir)/platform/compat
 endif
 
 # Set flags for Solaris.
@@ -293,7 +293,7 @@ endif
 # at-protocol (docs/at-protocol.md): tty-at.c, and the package's source as
 # dep/fetch.sh fetched it.
 if HAVE_AT_PROTOCOL
-dist_tmux_SOURCES += tty-at.c
+dist_tmux_SOURCES += window/tty-at.c
 nodist_tmux_SOURCES += dep/at-protocol/src/at_protocol.c
 AM_CPPFLAGS += -I$(top_srcdir)/dep/at-protocol/include
 endif

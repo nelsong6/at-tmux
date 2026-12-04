@@ -14,6 +14,7 @@
 
 #include "tmux.h"
 #include "ordos/roles.h"
+#include "ordos/window.h"
 
 #ifdef HAVE_SERVER_UPGRADE
 

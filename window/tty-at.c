@@ -31,7 +31,7 @@
 
 #include <at_protocol.h>
 
-#include "tmux.h"
+#include "window.h"
 
 /*
  * at-protocol (ATT-7): the language the server speaks to an at-terminal

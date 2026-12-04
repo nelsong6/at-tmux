@@ -30,7 +30,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "tmux.h"
+#include "window.h"
 #include "at/wire.pb-c.h"
 #include "ordos/roles.h"
 

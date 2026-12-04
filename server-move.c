@@ -61,6 +61,7 @@
 #include "tmux.h"
 #include "at-glue.h"
 #include "ordos/roles.h"
+#include "ordos/window.h"
 
 #ifdef _WIN32
 #define MOVE_SEP '\\'

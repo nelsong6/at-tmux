@@ -37,10 +37,7 @@
 
 #include "compat.h"
 
-/* upgrade-server moves a running server to another build (Windows, Linux, macOS). */
-#if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
-#define HAVE_SERVER_UPGRADE
-#endif
+/* HAVE_SERVER_UPGRADE (a move to another build here): ordos/handover.h. */
 #include "tmux-protocol.h"
 #include "xmalloc.h"
 
@@ -153,241 +150,7 @@ struct winlink;
 
 /* Key codes are the platform's (ordos/keys.h): its keyboard makes them. */
 
-/* Termcap codes. */
-enum tty_code_code {
-	TTYC_ACSC,
-	TTYC_AM,
-	TTYC_AX,
-	TTYC_BCE,
-	TTYC_BEL,
-	TTYC_BIDI,
-	TTYC_BLINK,
-	TTYC_BOLD,
-	TTYC_CIVIS,
-	TTYC_CLEAR,
-	TTYC_CLMG,
-	TTYC_CMG,
-	TTYC_CNORM,
-	TTYC_COLORS,
-	TTYC_CR,
-	TTYC_CS,
-	TTYC_CSR,
-	TTYC_CUB,
-	TTYC_CUB1,
-	TTYC_CUD,
-	TTYC_CUD1,
-	TTYC_CUF,
-	TTYC_CUF1,
-	TTYC_CUP,
-	TTYC_CUU,
-	TTYC_CUU1,
-	TTYC_CVVIS,
-	TTYC_DCH,
-	TTYC_DCH1,
-	TTYC_DIM,
-	TTYC_DL,
-	TTYC_DL1,
-	TTYC_DSBP,
-	TTYC_DSEKS,
-	TTYC_DSFCS,
-	TTYC_DSMG,
-	TTYC_E3,
-	TTYC_ECH,
-	TTYC_ED,
-	TTYC_EL,
-	TTYC_EL1,
-	TTYC_ENACS,
-	TTYC_ENBP,
-	TTYC_ENEKS,
-	TTYC_ENFCS,
-	TTYC_ENMG,
-	TTYC_FSL,
-	TTYC_HLS,
-	TTYC_HOME,
-	TTYC_HPA,
-	TTYC_ICH,
-	TTYC_ICH1,
-	TTYC_IL,
-	TTYC_IL1,
-	TTYC_INDN,
-	TTYC_INVIS,
-	TTYC_KCBT,
-	TTYC_KCUB1,
-	TTYC_KCUD1,
-	TTYC_KCUF1,
-	TTYC_KCUU1,
-	TTYC_KDC2,
-	TTYC_KDC3,
-	TTYC_KDC4,
-	TTYC_KDC5,
-	TTYC_KDC6,
-	TTYC_KDC7,
-	TTYC_KDCH1,
-	TTYC_KDN2,
-	TTYC_KDN3,
-	TTYC_KDN4,
-	TTYC_KDN5,
-	TTYC_KDN6,
-	TTYC_KDN7,
-	TTYC_KEND,
-	TTYC_KEND2,
-	TTYC_KEND3,
-	TTYC_KEND4,
-	TTYC_KEND5,
-	TTYC_KEND6,
-	TTYC_KEND7,
-	TTYC_KF1,
-	TTYC_KF10,
-	TTYC_KF11,
-	TTYC_KF12,
-	TTYC_KF13,
-	TTYC_KF14,
-	TTYC_KF15,
-	TTYC_KF16,
-	TTYC_KF17,
-	TTYC_KF18,
-	TTYC_KF19,
-	TTYC_KF2,
-	TTYC_KF20,
-	TTYC_KF21,
-	TTYC_KF22,
-	TTYC_KF23,
-	TTYC_KF24,
-	TTYC_KF25,
-	TTYC_KF26,
-	TTYC_KF27,
-	TTYC_KF28,
-	TTYC_KF29,
-	TTYC_KF3,
-	TTYC_KF30,
-	TTYC_KF31,
-	TTYC_KF32,
-	TTYC_KF33,
-	TTYC_KF34,
-	TTYC_KF35,
-	TTYC_KF36,
-	TTYC_KF37,
-	TTYC_KF38,
-	TTYC_KF39,
-	TTYC_KF4,
-	TTYC_KF40,
-	TTYC_KF41,
-	TTYC_KF42,
-	TTYC_KF43,
-	TTYC_KF44,
-	TTYC_KF45,
-	TTYC_KF46,
-	TTYC_KF47,
-	TTYC_KF48,
-	TTYC_KF49,
-	TTYC_KF5,
-	TTYC_KF50,
-	TTYC_KF51,
-	TTYC_KF52,
-	TTYC_KF53,
-	TTYC_KF54,
-	TTYC_KF55,
-	TTYC_KF56,
-	TTYC_KF57,
-	TTYC_KF58,
-	TTYC_KF59,
-	TTYC_KF6,
-	TTYC_KF60,
-	TTYC_KF61,
-	TTYC_KF62,
-	TTYC_KF63,
-	TTYC_KF7,
-	TTYC_KF8,
-	TTYC_KF9,
-	TTYC_KHOM2,
-	TTYC_KHOM3,
-	TTYC_KHOM4,
-	TTYC_KHOM5,
-	TTYC_KHOM6,
-	TTYC_KHOM7,
-	TTYC_KHOME,
-	TTYC_KIC2,
-	TTYC_KIC3,
-	TTYC_KIC4,
-	TTYC_KIC5,
-	TTYC_KIC6,
-	TTYC_KIC7,
-	TTYC_KICH1,
-	TTYC_KIND,
-	TTYC_KLFT2,
-	TTYC_KLFT3,
-	TTYC_KLFT4,
-	TTYC_KLFT5,
-	TTYC_KLFT6,
-	TTYC_KLFT7,
-	TTYC_KMOUS,
-	TTYC_KNP,
-	TTYC_KNXT2,
-	TTYC_KNXT3,
-	TTYC_KNXT4,
-	TTYC_KNXT5,
-	TTYC_KNXT6,
-	TTYC_KNXT7,
-	TTYC_KPP,
-	TTYC_KPRV2,
-	TTYC_KPRV3,
-	TTYC_KPRV4,
-	TTYC_KPRV5,
-	TTYC_KPRV6,
-	TTYC_KPRV7,
-	TTYC_KRI,
-	TTYC_KRIT2,
-	TTYC_KRIT3,
-	TTYC_KRIT4,
-	TTYC_KRIT5,
-	TTYC_KRIT6,
-	TTYC_KRIT7,
-	TTYC_KUP2,
-	TTYC_KUP3,
-	TTYC_KUP4,
-	TTYC_KUP5,
-	TTYC_KUP6,
-	TTYC_KUP7,
-	TTYC_MS,
-	TTYC_NOBR,
-	TTYC_OL,
-	TTYC_OP,
-	TTYC_RECT,
-	TTYC_REV,
-	TTYC_RGB,
-	TTYC_RI,
-	TTYC_RIN,
-	TTYC_RMACS,
-	TTYC_RMCUP,
-	TTYC_RMKX,
-	TTYC_SE,
-	TTYC_SETAB,
-	TTYC_SETAF,
-	TTYC_SETAL,
-	TTYC_SETRGBB,
-	TTYC_SETRGBF,
-	TTYC_SETULC,
-	TTYC_SETULC1,
-	TTYC_SGR0,
-	TTYC_SITM,
-	TTYC_SMACS,
-	TTYC_SMCUP,
-	TTYC_SMKX,
-	TTYC_SMOL,
-	TTYC_SMSO,
-	TTYC_SMUL,
-	TTYC_SMULX,
-	TTYC_SMXX,
-	TTYC_SXL,
-	TTYC_SS,
-	TTYC_SWD,
-	TTYC_SYNC,
-	TTYC_TC,
-	TTYC_TSL,
-	TTYC_U8,
-	TTYC_VPA,
-	TTYC_XT
-};
+/* Termcap codes: enum tty_code_code, in draw.h. */
 
 /* Character classes. */
 #define WHITESPACE "\t "
@@ -396,34 +159,7 @@ enum tty_code_code {
 #define MODEKEY_EMACS 0
 #define MODEKEY_VI 1
 
-/* Modes. */
-#define MODE_CURSOR 0x1
-#define MODE_INSERT 0x2
-#define MODE_KCURSOR 0x4
-#define MODE_KKEYPAD 0x8
-#define MODE_WRAP 0x10
-#define MODE_MOUSE_STANDARD 0x20
-#define MODE_MOUSE_BUTTON 0x40
-#define MODE_CURSOR_BLINKING 0x80
-#define MODE_MOUSE_UTF8 0x100
-#define MODE_MOUSE_SGR 0x200
-#define MODE_BRACKETPASTE 0x400
-#define MODE_FOCUSON 0x800
-#define MODE_MOUSE_ALL 0x1000
-#define MODE_ORIGIN 0x2000
-#define MODE_CRLF 0x4000
-#define MODE_KEYS_EXTENDED 0x8000
-#define MODE_CURSOR_VERY_VISIBLE 0x10000
-#define MODE_CURSOR_BLINKING_SET 0x20000
-#define MODE_KEYS_EXTENDED_2 0x40000
-#define MODE_THEME_UPDATES 0x80000
-#define MODE_SYNC 0x100000
-
-#define ALL_MODES 0xffffff
-#define ALL_MOUSE_MODES (MODE_MOUSE_STANDARD|MODE_MOUSE_BUTTON|MODE_MOUSE_ALL)
-#define MOTION_MOUSE_MODES (MODE_MOUSE_BUTTON|MODE_MOUSE_ALL)
-#define CURSOR_MODES (MODE_CURSOR|MODE_CURSOR_BLINKING|MODE_CURSOR_VERY_VISIBLE)
-#define EXTENDED_KEY_MODES (MODE_KEYS_EXTENDED|MODE_KEYS_EXTENDED_2)
+/* Modes: MODE_*, in draw.h. */
 
 /* Mouse protocol constants. */
 #define MOUSE_PARAM_MAX 0xff
@@ -462,12 +198,7 @@ enum hanguljamo_state {
 	HANGULJAMO_STATE_NOT_COMPOSABLE
 };
 
-/* Colour flags. */
-#define COLOUR_FLAG_256 0x01000000
-#define COLOUR_FLAG_RGB 0x02000000
-
-/* Special colours. */
-#define COLOUR_DEFAULT(c) ((c) == 8 || (c) == 9)
+/* Colour flags and special colours: COLOUR_*, in draw.h. */
 
 /* Replacement palette. */
 struct colour_palette {
@@ -478,30 +209,7 @@ struct colour_palette {
 	int	*default_palette;
 };
 
-/* Grid attributes. Anything above 0xff is stored in an extended cell. */
-#define GRID_ATTR_BRIGHT 0x1
-#define GRID_ATTR_DIM 0x2
-#define GRID_ATTR_UNDERSCORE 0x4
-#define GRID_ATTR_BLINK 0x8
-#define GRID_ATTR_REVERSE 0x10
-#define GRID_ATTR_HIDDEN 0x20
-#define GRID_ATTR_ITALICS 0x40
-#define GRID_ATTR_CHARSET 0x80	/* alternative character set */
-#define GRID_ATTR_STRIKETHROUGH 0x100
-#define GRID_ATTR_UNDERSCORE_2 0x200
-#define GRID_ATTR_UNDERSCORE_3 0x400
-#define GRID_ATTR_UNDERSCORE_4 0x800
-#define GRID_ATTR_UNDERSCORE_5 0x1000
-#define GRID_ATTR_OVERLINE 0x2000
-#define GRID_ATTR_NOATTR 0x4000
-
-/* All underscore attributes. */
-#define GRID_ATTR_ALL_UNDERSCORE \
-	(GRID_ATTR_UNDERSCORE|	 \
-	 GRID_ATTR_UNDERSCORE_2| \
-	 GRID_ATTR_UNDERSCORE_3| \
-	 GRID_ATTR_UNDERSCORE_4| \
-	 GRID_ATTR_UNDERSCORE_5)
+/* Grid attributes: GRID_ATTR_*, in draw.h. */
 
 /* Grid flags. */
 #define GRID_FLAG_FG256 0x1
@@ -513,18 +221,7 @@ struct colour_palette {
 #define GRID_FLAG_CLEARED 0x40
 #define GRID_FLAG_TAB 0x80
 
-/* Grid line flags. */
-#define GRID_LINE_WRAPPED 0x1
-#define GRID_LINE_EXTENDED 0x2
-#define GRID_LINE_DEAD 0x4
-#define GRID_LINE_START_PROMPT 0x8
-#define GRID_LINE_START_OUTPUT 0x10
-#define GRID_LINE_DOUBLE_WIDTH 0x20
-#define GRID_LINE_DOUBLE_TOP 0x40
-#define GRID_LINE_DOUBLE_BOTTOM 0x80
-#define GRID_LINE_HIDDEN_TEXT 0x100
-#define GRID_LINE_SIZE \
-	(GRID_LINE_DOUBLE_WIDTH|GRID_LINE_DOUBLE_TOP|GRID_LINE_DOUBLE_BOTTOM)
+/* Grid line flags: GRID_LINE_*, in draw.h. */
 
 /* Grid string flags. */
 #define GRID_STRING_WITH_SEQUENCES 0x1
@@ -743,13 +440,7 @@ struct image {
 TAILQ_HEAD(images, image);
 #endif
 
-/* Cursor style. */
-enum screen_cursor_style {
-	SCREEN_CURSOR_DEFAULT,
-	SCREEN_CURSOR_BLOCK,
-	SCREEN_CURSOR_UNDERLINE,
-	SCREEN_CURSOR_BAR
-};
+/* Cursor style: enum screen_cursor_style, in draw.h. */
 
 /* Virtual screen. */
 struct screen_sel;
@@ -2471,16 +2162,9 @@ int		 job_has_pid(const u_int *, size_t, u_int *);
 int		 server_move_window_coming(void);
 void		 server_move_start_asked(pid_t, uint64_t, const char *);
 
-/* cmd-raise-window.c */
-extern const struct command_entry cmd_raise_window_entry;
-void		 raise_window_connected(u_int);
-void		 raise_window_settled(void);
-void		 raise_window_client_lost(u_int);
 void		 server_move_start_windows(const char *, size_t, const char *);
 void		 server_move_restored(void);
 void		 server_move_upgrade_failed(const char *);
-void		 server_window_shown_sent(void);
-extern const struct command_entry cmd_wait_shown_entry;
 struct At__MoveAnswer;
 typedef void	(*server_move_wait_cb)(void *, struct At__MoveAnswer *,
 		     const char *);
@@ -3590,11 +3274,7 @@ void	control_notify_session_window_changed(struct session *);
 void	control_notify_paste_buffer_changed(const char *);
 void	control_notify_paste_buffer_deleted(const char *);
 
-/*
- * The window option holding the ambience effect drawn behind a window
- * (ATT-43): dealt in tty-at.c, saved and restored in session-set.c.
- */
-#define AMBIENCE_EFFECT_OPTION "@ambience-effect"
+/* AMBIENCE_EFFECT_OPTION, the ambience effect's tab option: options.h. */
 
 /* session-set.c */
 void	 session_set_changed(void);
@@ -3831,22 +3511,6 @@ void		 tty_draw_placeholders(struct tty *, struct screen *, u_int, u_int,
 		     u_int, u_int, u_int);
 
 #ifdef HAVE_AT_PROTOCOL
-/* tty-cells.c: a window's drawing as cells, by its client's number */
-struct at_proto_msg;
-void	tty_cells_create(u_int);
-uint64_t tty_cells_update(u_int);
-uint64_t tty_cells_shown(u_int, uint64_t *);
-void	tty_cells_set_shown(u_int, uint64_t, uint64_t);
-void	tty_cells_raise_client(u_int);
-int	tty_cells_has(u_int);
-int	tty_cells_at_client(u_int, const struct at_proto_msg *);
-void	tty_cells_set_colours(u_int, int, int, const u_int *, u_int);
-void	tty_cells_upgrade_save(struct handover_writer *, u_int);
-int	tty_cells_upgrade_restore(struct handover_reader *, u_int);
-
-/* server-window.c */
-void	server_window_tty(u_int);
-
 /* answer.c: the core's commands answer through the sink (answer.h). */
 const struct answer_sink *cmdq_get_sink(struct cmdq_item *);
 void	answer_not_found(struct cmdq_item *);
@@ -3882,40 +3546,6 @@ void	server_tool_errors_export(void);
 void	server_tool_errors_exported(void);
 void	server_tool_errors_import(void);
 
-/* tty-at.c */
-/*
- * What the window link knows of a client's terminal (at-protocol), kept by
- * the link by client number (ORD-23), not in struct tty: the version the
- * terminal said in its hello, whether it is this build's, the virtual images
- * sent to it by ID, the spare-space row last sent, the ambience effects it
- * draws and the background last sent.
- */
-struct tty_at_client {
-	u_int		 client;
-	char		 at_version[64];
-	int		 at_speaks;
-	u_int		*at_images;
-	u_int		 at_nimages;
-	u_int		 at_spare;
-	int		 at_spare_sent;
-	char		**at_effects;
-	u_int		 at_neffects;
-	char		*at_background;
-	int		 at_background_sent;
-	TAILQ_ENTRY(tty_at_client) entry;
-};
-struct tty_at_client *tty_at_record(u_int);
-void		 tty_at_forget(u_int);
-extern const struct terminal_dialect tty_at_dialect;
-char		*tty_at_format_version(const struct format_place *);
-int		 tty_at_from_pane(u_int, const char *, size_t);
-void		 tty_at_pane_reset(u_int);
-void		 tty_at_spare_update(u_int);
-void		 tty_at_spare_tab(u_int);
-void		 tty_at_background_update(u_int);
-void		 tty_at_effects_names(u_int, char **, u_int);
-
-void		 tty_at_background_all(void);
 #endif
 
 /* image-kitty.c */
@@ -3975,9 +3605,8 @@ void		 draw_dialect_place(u_int, struct image *, u_int, u_int, u_int,
 struct draw_terminal *tty_draw_terminal(struct tty *);
 void		 tty_draw_terminal_fill(struct tty *, struct draw_terminal *);
 
-/* server-move.c, server-window.c: registrations until their pieces move. */
+/* server-move.c: its registrations until the move's piece moves. */
 void			 move_register(void);
-void			 window_register(void);
 
 /* server-low.c */
 void			 server_low_register(void);

@@ -104,6 +104,12 @@ const char	*option_session_get(const char *);
 void		 option_session_set(const char *, const char *);
 void		 option_session_remove(const char *);
 
+/*
+ * The tab option holding the ambience effect drawn behind a tab (ATT-43):
+ * dealt by the window link, saved and restored with the session set.
+ */
+#define AMBIENCE_EFFECT_OPTION "@ambience-effect"
+
 /* A tab's own option as text, or NULL if it has none of its own; set one. */
 const char	*option_tab_get(unsigned int, const char *);
 void		 option_tab_set(unsigned int, const char *, const char *);

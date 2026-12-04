@@ -29,6 +29,11 @@
 
 #include "ordos/base.h"
 
+/* A move to another build exists here (Windows, Linux, macOS). */
+#if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
+#define HAVE_SERVER_UPGRADE
+#endif
+
 struct handover_writer;
 struct handover_reader;
 
