@@ -1362,6 +1362,112 @@ fn move_keeps_a_role_holding_a_persons() {
     }
 }
 
+/// Run by `innermost_world_wins` in a pane: `inner <name>` starts a world of that name from
+/// the pane it runs in and stays (the world lives in the pane's job, so the pane must not
+/// end); `which` asks which world it is in (`connect_caller`) and prints the answer.
+#[test]
+#[ignore]
+#[cfg(windows)]
+fn world_helper() {
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(String::as_str) {
+        Some("inner") => {
+            let inner = World {
+                name: args[2].clone(),
+                dir: std::env::temp_dir().join(&args[2]),
+            };
+            std::fs::create_dir_all(&inner.dir).unwrap();
+            std::fs::write(inner.dir.join("tmux.conf"), "").unwrap();
+            let conf = inner.dir.join("tmux.conf");
+            let out = inner.tmux(&[
+                "-f",
+                conf.to_str().unwrap(),
+                "new-session",
+                "-d",
+                "-s",
+                "primary",
+            ]);
+            println!(
+                "inner world started: {} {}",
+                out.status,
+                String::from_utf8_lossy(&out.stderr)
+            );
+            // Its world goes with this pane: keep it until the test ends it.
+            std::mem::forget(inner);
+        }
+        Some("which") => match at_language::World::connect_caller() {
+            Ok(mine) => println!("mine {} {:?}", mine.name, mine.pane),
+            Err(e) => println!("none: {e}"),
+        },
+        _ => return,
+    }
+    std::thread::sleep(Duration::from_secs(300));
+}
+
+/// Innermost world wins: a throwaway world started from a pane of another world has its
+/// sessions role, and so everything it starts, inside that pane's job, so both worlds claim
+/// a program in the throwaway world's pane. The tool resolves to the throwaway world's pane
+/// (the one started last, connect_caller), not to the outer world or an error.
+#[test]
+#[cfg(windows)]
+fn innermost_world_wins() {
+    let outer = World::start("outer");
+    let tool = connect(&outer);
+    let exe = std::env::current_exe().unwrap().display().to_string();
+    let inner = World {
+        name: format!("att55-inner-{}", std::process::id()),
+        dir: std::env::temp_dir().join(format!("att55-inner-{}", std::process::id())),
+    };
+    tool.new_window(NewWindow {
+        target: Some(session("primary")),
+        detached: true,
+        program: Some(Program {
+            argv: vec![
+                exe.clone(),
+                "inner".into(),
+                inner.name.clone(),
+                "--exact".into(),
+                "world_helper".into(),
+                "--ignored".into(),
+                "--nocapture".into(),
+            ],
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+    .expect("a window starting the inner world");
+    let deadline = Instant::now() + WAIT;
+    while !inner.tmux(&["has-session", "-t", "primary"]).status.success() {
+        assert!(Instant::now() < deadline, "the inner world never started");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let made = inner.tmux(&[
+        "new-window",
+        "-d",
+        "-P",
+        "-F",
+        "#{pane_id}",
+        &exe,
+        "which",
+        "--exact",
+        "world_helper",
+        "--ignored",
+        "--nocapture",
+    ]);
+    let id: u32 = String::from_utf8_lossy(&made.stdout)
+        .trim()
+        .trim_start_matches('%')
+        .parse()
+        .expect("the inner pane's id");
+    until_shown(&inner, id, "mine ");
+    let shown = inner.tmux(&["capture-pane", "-p", "-J", "-t", &format!("%{id}")]);
+    let shown = String::from_utf8_lossy(&shown.stdout).to_string();
+    assert!(
+        shown.contains(&format!("mine {} Some({id})", inner.name)),
+        "the tool in the inner world's pane resolved elsewhere: {shown}"
+    );
+}
+
 /// What a pane runs is told by its job (osdep-windows.c): asked once, its name follows the
 /// processes that join and leave the pane's job, with no timer re-reading it.
 #[test]
