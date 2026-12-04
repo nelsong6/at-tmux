@@ -350,7 +350,56 @@ Measured after the merge: unchanged (roles 0 private, core to roles 1, core to w
   4). The constants move into draw.h in W2 step 6.
 - Measured: window link private calls 60 (from 68), fields 62 (from 73).
 
-### W2: what is left of the window link (next)
+### W2.3a: server-window.c handles a window by client number (done, 3292a4e7)
+
+- The window as a client is the core's handling, asked by number (objects.h, code moved
+  from server-window.c into objects.c): `client_become_window` (a public
+  `struct client_window_facts`), `client_window_tty`, `client_window_size`,
+  `client_identify_window`, `client_start_config`, `client_set_theme` (public
+  `enum terminal_theme`), `client_is_attached`, `client_is_exiting`, `client_exit`,
+  `client_is_low_trust`, `client_key` with `key_of_text`, `client_mouse` (public button and
+  action enums; the core builds tmux's mouse event), `client_paste`, `client_focus`,
+  `client_resized`, `client_clipboard_answer`, `client_detach_asked`. command.h gained
+  `command_parse_words`, `command_queue_error`, `command_state_new_low_trust`.
+- Attaching keeps its order. The message handler, shown waits, and raise-window's connected
+  and lost hooks go by number; a bad message ends the connection (`connection_end`).
+- Measured: window link private calls 26 (from 60), fields 39 (from 62).
+
+### Next, for the window that carries on (the rest of W2, in this order)
+
+1. **W2.3b, the rest of the link's reaches** (each a public question by number):
+   - tty-at.c's spare space and background (`tty_at_spare_row`, `_spare_pane`,
+     `_spare_update`, `_spare_window`, `_background_update`, `_background_all`, `_deal`,
+     `_window_effect`): a client's session and current tab, a tab's active pane and its
+     panes, a pane's place and size (`xoff`, `yoff`, `sx`, `sy`) and whether it shows, a
+     client's window offset (`tty_window_offset`), the status lines above (`status_line_size`,
+     a message or prompt showing, `status-position`), whether a client is a control client,
+     a tab's `@ambience-effect` read and set, every tab (for dealing), `session_set_changed`.
+   - the pane's spare-space request stays in `window_pane` (`at_spare_row`) until step 4, by
+     the ruling: give it a get and set by pane number (`pane_spare_row`,
+     `pane_set_spare_row`), so `tty_at_from_pane` and `tty_at_pane_reset` take a pane number
+     and server-window.c's pane listeners stop calling `window_pane_find_by_id`.
+   - colours: `colour_join_rgb` and `COLOUR_FLAG_256` (server-window.c's
+     `server_window_colour`, tty-cells.c's palette) become a public colour call in draw.h;
+     `image_at_id_taken` (tty-cells.c's restore) a public call.
+2. **W2.4, raise-window and wait-shown**: both registered with `command_register` (noun
+   `window`, verbs as today's names keep: raise, wait-shown), off cmd.c's table; their
+   `cmdq_*` become command.h calls; wait-shown's answer `at_glue_answer_shown` becomes
+   `answer_message` (as roles' commands do); raise-window's key-binding dispatch,
+   `environ_for_session`, `global_s_options` and `socket_path` become public questions or
+   calls. `server_move_window_coming` stays (the move's step 4 makes it the conductor's).
+   Leave room for att-128-picture's one more request and message type.
+3. **W2.5, the files move** to `window/` with `window/window.h` (the link's own header:
+   tty_at_*, tty_cells_*, raise_*, server_window_*), public headers only. The contract's
+   constants move into draw.h (GRID_ATTR_*, COLOUR_*, MODE_*, SCREEN_CURSOR_*,
+   GRID_LINE_*, the TTYC_* codes), and the cells' pen stops using `struct grid_cell`. Add
+   `window/include` and the files' paths to build.rs, CMakeLists.txt and Makefile.am, and
+   measure: what remains is the move's (the hand-over encoding `upw_*`/`upr_*`,
+   `server_upgrade_request`, `server_move_window_coming`), named and explained, and roles'
+   public header (allowed).
+4. Then the reviewer's read of 007fc0f3.. for slips no compile catches.
+
+### W2: the plan as written before W2.1b (kept for its reasoning)
 
 The link's files still include tmux.h: 70 private functions, 81 field names, and the move
 (10: the hand-over encoding, `server_upgrade_request`, `server_move_window_coming`) and roles
@@ -407,6 +456,10 @@ Each is believed to change nothing anyone sees; none has run.
 - d40404ca (W2.2): `tty_draw_terminal` reads `tty->term` only when it is set (the window's
   is); a window's started flag is set after its at-protocol record is marked, still before
   `tty_invalidate`.
+- 3292a4e7 (W2.3a): two debug log lines change ("client %p: not a window's message" names
+  the client's number; the attach callback's log name is given, not generated). A window's
+  terminal is marked a cells terminal (`CLIENT_CELLS|CLIENT_TERMINAL`) before its cells are
+  made, not after (nothing between reads them).
 - 84c320d5: the Linux C build now refuses an undeclared call at compile time (below), so a
   Linux build may now fail where it linked before; that is the point.
 
@@ -498,6 +551,7 @@ cutover build, as interfaces.md says.
 | 831f8993 | merge of att-55-ordos-names 3fa364bd | built and linked, Rust tests linked; cargo fmt clean; changed files syntax-checked with gcc 9 in WSL | nothing |
 | 718a7b85 | 3d window W2.1b | built and linked (cargo build -j 4); changed files syntax-checked with gcc 9 in WSL | nothing |
 | d40404ca | 3d window W2.2 | built and linked (cargo build -j 4); changed files syntax-checked with gcc 9 in WSL | nothing |
+| 3292a4e7 | 3d window W2.3a | built and linked (cargo build -j 4); changed files syntax-checked with gcc 9 in WSL | nothing |
 
 The WSL checks are `gcc -fsyntax-only` with build.rs's Linux flags; WSL here is Ubuntu 20.04
 (glibc 2.31), which lacks `strlcpy`, `strlcat` and `closefrom`, so those three are reported
