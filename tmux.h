@@ -3841,8 +3841,8 @@ void	tty_cells_raise_client(u_int);
 int	tty_cells_has(u_int);
 int	tty_cells_at_client(u_int, const struct at_proto_msg *);
 void	tty_cells_set_colours(u_int, int, int, const u_int *, u_int);
-void	tty_cells_upgrade_save(struct evbuffer *, u_int);
-void	tty_cells_upgrade_restore(struct upgrade_reader *, u_int);
+void	tty_cells_upgrade_save(struct handover_writer *, u_int);
+int	tty_cells_upgrade_restore(struct handover_reader *, u_int);
 
 /* server-window.c */
 void	server_window_tty(u_int);

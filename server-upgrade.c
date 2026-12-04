@@ -1489,7 +1489,7 @@ upgrade_save_client(struct evbuffer *evb, struct client *c,
 		server_tool_upgrade_save((struct handover_writer *)o, c->id);
 	if (c->flags & CLIENT_CELLS) {
 		upw_u32(o, 0);	/* no side panel (upgrade_skip_panel) */
-		tty_cells_upgrade_save(o, c->id);
+		tty_cells_upgrade_save((struct handover_writer *)o, c->id);
 	}
 	upw_obj(evb, o);
 	evbuffer_free(o);
@@ -1647,8 +1647,10 @@ upgrade_restore_client(struct upgrade_reader *r)
 		return;
 	}
 	upgrade_skip_panel(&o, upgrade_version);
-	if ((flags & CLIENT_CELLS) && o.left != 0)
-		tty_cells_upgrade_restore(&o, c->id);
+	if ((flags & CLIENT_CELLS) && o.left != 0 &&
+	    tty_cells_upgrade_restore((struct handover_reader *)&o,
+	    c->id) != 0)
+		o.error = 1;
 	if (o.error) {
 		r->error = 1;
 		return;

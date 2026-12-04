@@ -1079,74 +1079,76 @@ tty_cells_palette(struct tty_cells *tc, u_int idx)
  * any client's.
  */
 void
-tty_cells_upgrade_save(struct evbuffer *evb, u_int client)
+tty_cells_upgrade_save(struct handover_writer *w, u_int client)
 {
 	struct tty_cells	*tc = tty_cells_find(client);
-	struct evbuffer	*o = evbuffer_new();
-	u_int		 i;
+	struct handover_writer	*o = handover_object_new();
+	u_int			 i;
 
 	for (i = 0; i < 256; i++)
-		upw_u32(o, (uint32_t)(tty_cells_palette(tc, i) + 1));
-	upw_u32(o, tty_at_record(client)->at_nimages);
+		handover_put_u32(o, (uint32_t)(tty_cells_palette(tc, i) + 1));
+	handover_put_u32(o, tty_at_record(client)->at_nimages);
 	for (i = 0; i < tty_at_record(client)->at_nimages; i++)
-		upw_u32(o, tty_at_record(client)->at_images[i]);
-	upw_u32(o, tty_at_record(client)->at_spare_sent);
-	upw_u32(o, tty_at_record(client)->at_spare);
-	upw_u32(o, tty_at_record(client)->at_background_sent);
-	upw_str(o, tty_at_record(client)->at_background);
-	upw_u32(o, tty_at_record(client)->at_neffects);
+		handover_put_u32(o, tty_at_record(client)->at_images[i]);
+	handover_put_u32(o, tty_at_record(client)->at_spare_sent);
+	handover_put_u32(o, tty_at_record(client)->at_spare);
+	handover_put_u32(o, tty_at_record(client)->at_background_sent);
+	handover_put_str(o, tty_at_record(client)->at_background);
+	handover_put_u32(o, tty_at_record(client)->at_neffects);
 	for (i = 0; i < tty_at_record(client)->at_neffects; i++)
-		upw_str(o, tty_at_record(client)->at_effects[i]);
+		handover_put_str(o, tty_at_record(client)->at_effects[i]);
 	/* The Draw numbering goes on rising on the carried connection. */
-	upw_u64(o, tc->update);
-	upw_u64(o, tc->shown);
-	upw_u64(o, tc->native);
-	upw_obj(evb, o);
-	evbuffer_free(o);
+	handover_put_u64(o, tc->update);
+	handover_put_u64(o, tc->shown);
+	handover_put_u64(o, tc->native);
+	handover_put_object(w, o);
+	handover_object_free(o);
 }
 
-void
-tty_cells_upgrade_restore(struct upgrade_reader *r, u_int client)
+/* 0, or -1 if what was carried can't be read. */
+int
+tty_cells_upgrade_restore(struct handover_reader *r, u_int client)
 {
 	struct tty_cells	*tc = tty_cells_find(client);
-	struct upgrade_reader	 o;
+	struct handover_reader	*o;
 	u_int			 i, n;
 	char			**names;
+	int			 failed;
 
-	upr_obj(r, &o);
+	o = handover_get_object(r);
 	for (i = 0; i < 256; i++)
-		tc->palette[i] = (int)upr_u32(&o) - 1;
+		tc->palette[i] = (int)handover_get_u32(o) - 1;
 
-	n = upr_u32(&o);
-	if (n > o.left / sizeof (uint32_t)) {
-		r->error = 1;
-		return;
+	n = handover_get_u32(o);
+	if (n > handover_left(o) / sizeof (uint32_t)) {
+		handover_done(o);
+		return (-1);
 	}
 	free(tty_at_record(client)->at_images);
 	tty_at_record(client)->at_images = (n == 0) ? NULL :
 	    xcalloc(n, sizeof *tty_at_record(client)->at_images);
 	for (i = 0; i < n; i++) {
-		tty_at_record(client)->at_images[i] = upr_u32(&o);
+		tty_at_record(client)->at_images[i] = handover_get_u32(o);
 		draw_picture_id_taken(tty_at_record(client)->at_images[i]);
 	}
 	tty_at_record(client)->at_nimages = n;
 
-	tty_at_record(client)->at_spare_sent = upr_u32(&o);
-	tty_at_record(client)->at_spare = upr_u32(&o);
-	tty_at_record(client)->at_background_sent = upr_u32(&o);
+	tty_at_record(client)->at_spare_sent = handover_get_u32(o);
+	tty_at_record(client)->at_spare = handover_get_u32(o);
+	tty_at_record(client)->at_background_sent = handover_get_u32(o);
 	free(tty_at_record(client)->at_background);
-	tty_at_record(client)->at_background = upr_str(&o);
+	tty_at_record(client)->at_background = handover_get_str(o);
 	if (tty_at_record(client)->at_background == NULL)
 		tty_at_record(client)->at_background_sent = 0;
 
-	n = upr_u32(&o);
-	if (n > o.left / sizeof (uint32_t)) {
-		r->error = 1;
-		return;
+	n = handover_get_u32(o);
+	if (n > handover_left(o) / sizeof (uint32_t)) {
+		handover_done(o);
+		return (-1);
 	}
 	names = xcalloc(n == 0 ? 1 : n, sizeof *names);
 	for (i = 0; i < n; i++) {
-		if ((names[i] = upr_str(&o)) == NULL)
+		if ((names[i] = handover_get_str(o)) == NULL)
 			names[i] = xstrdup("");
 	}
 	tty_at_effects_names(client, names, n);
@@ -1154,13 +1156,14 @@ tty_cells_upgrade_restore(struct upgrade_reader *r, u_int client)
 		free(names[i]);
 	free(names);
 	/* The Draw numbering, which a build before it didn't write. */
-	if (o.left != 0) {
-		tc->update = upr_u64(&o);
-		tc->shown = upr_u64(&o);
-		tc->native = upr_u64(&o);
+	if (handover_left(o) != 0) {
+		tc->update = handover_get_u64(o);
+		tc->shown = handover_get_u64(o);
+		tc->native = handover_get_u64(o);
 	}
-	if (o.error)
-		r->error = 1;
+	failed = handover_failed(o);
+	handover_done(o);
+	return (failed ? -1 : 0);
 }
 #endif
 
