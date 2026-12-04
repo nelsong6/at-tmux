@@ -1319,3 +1319,83 @@ fn pane_command_follows_its_job() {
     until("ping");
     until("cmd");
 }
+
+/// Run by `a_windows_app_outlives_its_pane` as a pane's program, standing in for a shell a
+/// person types in: it starts a Windows program (charmap) and a long-lived console one
+/// (ping) as its children, writes both pids and stays.
+#[test]
+#[ignore]
+#[cfg(windows)]
+// Its children are never waited on: they are what the test watches.
+#[allow(clippy::zombie_processes)]
+fn shell_helper() {
+    let Ok(out) = std::env::var("ATT55_APPS_OUT") else {
+        return;
+    };
+    let app = std::process::Command::new("charmap.exe")
+        .spawn()
+        .expect("charmap");
+    let child = std::process::Command::new("ping")
+        .args(["-n", "300", "127.0.0.1"])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .expect("ping");
+    let line = format!("{} {}", app.id(), child.id());
+    std::fs::write(format!("{out}.tmp"), line).unwrap();
+    std::fs::rename(format!("{out}.tmp"), &out).unwrap();
+    std::thread::sleep(Duration::from_secs(300));
+}
+
+/// A Windows program started from a pane is handed to Windows (kb
+/// ordos-windows-apps-handed-to-windows): the pane's end ends its console children and
+/// leaves the Windows program running, and the world's end leaves it running too.
+#[test]
+#[cfg(windows)]
+fn a_windows_app_outlives_its_pane() {
+    let world = World::start("apps");
+    let tool = connect(&world);
+    let out = world.dir.join("apps.out");
+    let exe = std::env::current_exe().unwrap().display().to_string();
+    let made = tool
+        .new_window(NewWindow {
+            target: Some(session("primary")),
+            detached: true,
+            program: Some(Program {
+                argv: vec![
+                    exe,
+                    "--exact".into(),
+                    "shell_helper".into(),
+                    "--ignored".into(),
+                ],
+                environment: HashMap::from([(
+                    "ATT55_APPS_OUT".to_string(),
+                    out.display().to_string(),
+                )]),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .expect("a window running the helper");
+    let id = made.pane.expect("its pane").id;
+    let deadline = Instant::now() + WAIT;
+    let line = loop {
+        if let Ok(line) = std::fs::read_to_string(&out) {
+            break line;
+        }
+        assert!(Instant::now() < deadline, "the helper never wrote");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let pids: Vec<u32> = line.split(' ').map(|p| p.parse().unwrap()).collect();
+    let (app, child) = (pids[0], pids[1]);
+    assert!(running(app) && running(child));
+    world.tmux(&["kill-pane", "-t", &format!("%{id}")]);
+    assert!(gone(child), "the pane's console child ended with it");
+    assert!(running(app), "the Windows program was handed to Windows");
+    world.tmux(&["kill-server"]);
+    std::thread::sleep(Duration::from_secs(1));
+    let still = running(app);
+    let _ = std::process::Command::new("taskkill")
+        .args(["/PID", &app.to_string(), "/F"])
+        .output();
+    assert!(still, "the world's end left the Windows program running");
+}

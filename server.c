@@ -478,6 +478,11 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 #ifdef _WIN32
 	/* Shut down the discovery pipe and accept thread. */
 	win32_ipc_cleanup(socket_path);
+	/*
+	 * The world ends what it runs, but a Windows program handed to Windows
+	 * (osdep-windows.c) outlives it; closing the jobs at exit would not.
+	 */
+	win32_pane_jobs_end_all();
 #endif
 
 	flight_end("%s", server_exit ? "told to exit" : "its last session closed");

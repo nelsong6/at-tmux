@@ -500,8 +500,208 @@ win32_pane_job_keep_named(pid_t pid, const char *name)
 }
 
 /*
+ * Whether path's program is a Windows program: its image's subsystem (the PE
+ * optional header's) is the Windows GUI's, not the console's.
+ */
+static int
+win32_image_is_gui(const WCHAR *path)
+{
+	HANDLE		 f;
+	BYTE		 dos[64], nt[4 + 20 + 70];
+	DWORD		 n, offset;
+	LARGE_INTEGER	 at;
+	WORD		 subsystem;
+	int		 gui = 0;
+
+	f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ|FILE_SHARE_WRITE|
+	    FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+	if (f == INVALID_HANDLE_VALUE)
+		return (0);
+	if (ReadFile(f, dos, sizeof dos, &n, NULL) && n == sizeof dos &&
+	    dos[0] == 'M' && dos[1] == 'Z') {
+		memcpy(&offset, dos + 0x3c, sizeof offset);
+		at.QuadPart = offset;
+		if (SetFilePointerEx(f, at, NULL, FILE_BEGIN) &&
+		    ReadFile(f, nt, sizeof nt, &n, NULL) && n == sizeof nt &&
+		    memcmp(nt, "PE\0\0", 4) == 0) {
+			/* Subsystem: 68 bytes into the optional header, PE32 or PE32+. */
+			memcpy(&subsystem, nt + 4 + 20 + 68, sizeof subsystem);
+			gui = (subsystem == IMAGE_SUBSYSTEM_WINDOWS_GUI);
+		}
+	}
+	CloseHandle(f);
+	return (gui);
+}
+
+/* Whether path is the world's own file: ordos.exe or a hard link to it. */
+static int
+win32_image_is_world(const WCHAR *path)
+{
+	static BY_HANDLE_FILE_INFORMATION	 world;
+	static int				 known;
+	BY_HANDLE_FILE_INFORMATION		 info;
+	WCHAR					 self[MAX_PATH];
+	const WCHAR				*base;
+	HANDLE					 f;
+	int					 same = 0;
+
+	base = wcsrchr(path, L'\\');
+	base = (base == NULL) ? path : base + 1;
+	if (_wcsicmp(base, L"ordos.exe") == 0)
+		return (1);
+	if (!known) {
+		if (GetModuleFileNameW(NULL, self, MAX_PATH) == 0)
+			return (0);
+		f = CreateFileW(self, 0, FILE_SHARE_READ|FILE_SHARE_WRITE|
+		    FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+		if (f == INVALID_HANDLE_VALUE)
+			return (0);
+		known = GetFileInformationByHandle(f, &world);
+		CloseHandle(f);
+		if (!known)
+			return (0);
+	}
+	f = CreateFileW(path, 0, FILE_SHARE_READ|FILE_SHARE_WRITE|
+	    FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+	if (f == INVALID_HANDLE_VALUE)
+		return (0);
+	if (GetFileInformationByHandle(f, &info)) {
+		same = info.dwVolumeSerialNumber == world.dwVolumeSerialNumber &&
+		    info.nFileIndexHigh == world.nFileIndexHigh &&
+		    info.nFileIndexLow == world.nFileIndexLow;
+	}
+	CloseHandle(f);
+	return (same);
+}
+
+/*
+ * End what is in job, except what is handed to Windows (kb
+ * ordos-windows-apps-handed-to-windows): a Windows program past the fence (its
+ * image a Windows GUI one, not the world's own file) and what it started. A
+ * guest shell can't ask the world to hand its notepad over, so the world reads
+ * it from the job itself, when the job ends: the facts it reads (an image's
+ * subsystem, a process's parent) don't change, so a build that adopted the
+ * job after upgrade-server decides as the one that made it would. What is kept
+ * stays in a job nobody holds, which no longer ends it.
+ */
+static void
+win32_job_end_keeping_apps(HANDLE job)
+{
+	JOBOBJECT_BASIC_PROCESS_ID_LIST		*list;
+	JOBOBJECT_EXTENDED_LIMIT_INFORMATION	 limits;
+	DWORD					 size, *kept, path_size, pid;
+	DWORD					 parent;
+	ULONGLONG				*kept_start, start;
+	HANDLE					 h;
+	WCHAR					 path[MAX_PATH];
+	u_int					 room = 64, i, j, n, nkept, pass;
+	int					 ended, changed, any = 0;
+
+	for (pass = 0; pass < 8; pass++) {
+		for (;;) {
+			size = sizeof *list + room * sizeof list->ProcessIdList[0];
+			list = xmalloc(size);
+			if (QueryInformationJobObject(job,
+			    JobObjectBasicProcessIdList, list, size, NULL))
+				break;
+			free(list);
+			list = NULL;
+			if (GetLastError() != ERROR_MORE_DATA)
+				break;
+			room *= 4;
+		}
+		if (list == NULL)
+			break;
+		n = list->NumberOfProcessIdsInList;
+		kept = xcalloc(n + 1, sizeof *kept);
+		kept_start = xcalloc(n + 1, sizeof *kept_start);
+		nkept = 0;
+		/* The Windows programs... */
+		for (i = 0; i < n; i++) {
+			pid = (DWORD)list->ProcessIdList[i];
+			h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE,
+			    pid);
+			if (h == NULL)
+				continue;
+			path_size = MAX_PATH;
+			if (QueryFullProcessImageNameW(h, 0, path, &path_size) &&
+			    win32_image_is_gui(path) && !win32_image_is_world(path)) {
+				kept[nkept] = pid;
+				kept_start[nkept++] = win32_handle_start(h);
+			}
+			CloseHandle(h);
+		}
+		/* ...then what descends from them, to a fixed point. */
+		do {
+			changed = 0;
+			for (i = 0; i < n; i++) {
+				pid = (DWORD)list->ProcessIdList[i];
+				for (j = 0; j < nkept && kept[j] != pid; j++)
+					;
+				if (j < nkept)
+					continue;
+				h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,
+				    FALSE, pid);
+				if (h == NULL)
+					continue;
+				parent = win32_process_parent(h);
+				start = win32_handle_start(h);
+				CloseHandle(h);
+				for (j = 0; j < nkept; j++) {
+					if (kept[j] == parent &&
+					    kept_start[j] <= start)
+						break;
+				}
+				if (j == nkept)
+					continue;
+				kept[nkept] = pid;
+				kept_start[nkept++] = start;
+				changed = 1;
+			}
+		} while (changed);
+		if (nkept != 0)
+			any = 1;
+		/* Everything else ends; again for anything it started as it went. */
+		ended = 0;
+		if (!any)
+			TerminateJobObject(job, 1);
+		else {
+			for (i = 0; i < n; i++) {
+				pid = (DWORD)list->ProcessIdList[i];
+				for (j = 0; j < nkept && kept[j] != pid; j++)
+					;
+				if (j < nkept)
+					continue;
+				h = OpenProcess(PROCESS_TERMINATE|SYNCHRONIZE,
+				    FALSE, pid);
+				if (h == NULL)
+					continue;
+				if (WaitForSingleObject(h, 0) == WAIT_TIMEOUT) {
+					TerminateProcess(h, 1);
+					WaitForSingleObject(h, 1000);
+					ended = 1;
+				}
+				CloseHandle(h);
+			}
+		}
+		free(kept_start);
+		free(kept);
+		free(list);
+		if (!any || !ended)
+			break;
+	}
+	if (any) {
+		/* Closing the world's handle no longer ends what is kept. */
+		memset(&limits, 0, sizeof limits);
+		SetInformationJobObject(job, JobObjectExtendedLimitInformation,
+		    &limits, sizeof limits);
+	}
+}
+
+/*
  * The program pid has ended, or its pane has closed: end everything left in its
- * job and forget it. A program with no job is left alone.
+ * job but what is handed to Windows, and forget it. A program with no job is
+ * left alone.
  */
 void
 win32_pane_job_end(pid_t pid)
@@ -514,11 +714,28 @@ win32_pane_job_end(pid_t pid)
 	for (i = 0; i < pane_njobs; i++) {
 		if (pane_jobs[i].pid != (DWORD)pid)
 			continue;
-		TerminateJobObject(pane_jobs[i].job, 1);
+		win32_job_end_keeping_apps(pane_jobs[i].job);
 		CloseHandle(pane_jobs[i].process);
 		CloseHandle(pane_jobs[i].job);
 		pane_jobs[i] = pane_jobs[--pane_njobs];
 		break;
+	}
+	ReleaseSRWLockExclusive(&pane_jobs_lock);
+}
+
+/*
+ * The world is ending (the sessions role exits): every job of its ends as one
+ * whose program ended, keeping the Windows programs handed to Windows.
+ */
+void
+win32_pane_jobs_end_all(void)
+{
+	AcquireSRWLockExclusive(&pane_jobs_lock);
+	while (pane_njobs != 0) {
+		pane_njobs--;
+		win32_job_end_keeping_apps(pane_jobs[pane_njobs].job);
+		CloseHandle(pane_jobs[pane_njobs].process);
+		CloseHandle(pane_jobs[pane_njobs].job);
 	}
 	ReleaseSRWLockExclusive(&pane_jobs_lock);
 }
