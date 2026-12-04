@@ -1041,3 +1041,110 @@ fn errors_logged_before_a_subscribe_reach_it() {
     );
     no_error(&moved);
 }
+
+/// The at server's background roles, started once by its program table, are the world's
+/// across upgrade-server: the new build takes the running copies over and starts nothing the
+/// table already started (ORD-21's D: right after the hand-over the new build ran every
+/// background start again, twice, and an unchanged feed listener was replaced from the new
+/// build outside the move).
+#[test]
+fn a_moved_sessions_role_starts_no_background_role_again() {
+    let exe = env!("CARGO_BIN_EXE_tmux");
+    if cfg!(windows) {
+        let dir = std::path::Path::new(exe).parent().unwrap();
+        assert!(
+            dir.join("conpty.dll").exists() && dir.join("OpenConsole.exe").exists(),
+            "upgrade-server needs conpty.dll and OpenConsole.exe beside {exe}"
+        );
+    }
+    // An at server (its name ends in -at), its desktop keys unbound.
+    let name = format!("att55-bg-{}-at", std::process::id());
+    let dir = std::env::temp_dir().join(&name);
+    std::fs::create_dir_all(&dir).unwrap();
+    let world = World { name, dir };
+    std::fs::write(
+        world.dir.join("tmux.conf"),
+        "unbind -T global Win\nunbind -T global M-Tab\nunbind -T global M-BTab\n\
+         unbind -a -T global-no-client\n",
+    )
+    .unwrap();
+    let entry = exe.replace(char::from(b'\\'), "/");
+    let program = |name: &str, channel: &str, keep: bool| {
+        format!(
+            "{{\"name\":\"{name}\",\"entry\":\"{entry}\",\"args\":[\"-S\",\"{{socket}}\",\
+             \"wait-for\",\"{channel}\"],\"place\":\"at-background\",\"whole\":false,\
+             \"keep\":{keep},\"order\":0,\"serves\":[],\"restart\":[],\"readiness\":\"started\"}}\n"
+        )
+    };
+    std::fs::write(
+        world.dir.join("table"),
+        program("keeper", "keeper-waits", true) + &program("other", "other-waits", false),
+    )
+    .unwrap();
+    let conf = world.dir.join("tmux.conf");
+    let out = std::process::Command::new(exe)
+        .current_dir(&world.dir)
+        .args(["-L", &world.name, "-f", conf.to_str().unwrap()])
+        .args(["new-session", "-d", "-s", "primary", "-x", "80", "-y", "24"])
+        .env_remove("TMUX")
+        .env("ORDOS_FLIGHT_DIR", world.path("flight"))
+        .env("ORDOS_LOG", world.path("tmux.log"))
+        .env("ORDOS_PROGRAMS_CONF", world.path("programs.conf"))
+        .env("ORDOS_PROGRAMS_TABLE", world.dir.join("table"))
+        .output()
+        .expect("the tmux binary");
+    assert!(
+        out.status.success(),
+        "start the at server: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let started_record = || {
+        let out = world.tmux(&["show", "-sv", "@ordos-started"]);
+        String::from_utf8_lossy(&out.stdout).to_string()
+    };
+    let starts = || {
+        std::fs::read_to_string(world.dir.join("tmux.log"))
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.contains(" started role="))
+            .count()
+    };
+    let deadline = Instant::now() + WAIT;
+    while !(started_record().contains("keeper-waits") && started_record().contains("other-waits")) {
+        assert!(
+            Instant::now() < deadline,
+            "the table's background roles never started: {}",
+            started_record()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let before_record = started_record();
+    let before_starts = starts();
+    assert_eq!(before_starts, 2, "each background role started once");
+
+    let tool = connect(&world);
+    let before = server_text(&tool, Field::Pid);
+    let out = world.tmux(&["upgrade-server", exe]);
+    assert!(
+        out.status.success(),
+        "upgrade-server: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let deadline = Instant::now() + WAIT;
+    while server_text(&tool, Field::Pid) == before {
+        assert!(Instant::now() < deadline, "the server never moved");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // The new build's own start-up commands run before any client's.
+    world.tmux(&["display", "-p", "x"]);
+    assert_eq!(
+        starts(),
+        before_starts,
+        "the new build started a background role again"
+    );
+    assert_eq!(
+        started_record(),
+        before_record,
+        "the background roles' record changed across the move"
+    );
+}
