@@ -2712,10 +2712,13 @@ fn a_shown_pane_outlives_its_shower_and_the_move_of_the_world_it_came_from() {
         .expect("crasher in B");
     let crasher_pane = made.pane.expect("its pane").id;
     until_shown(&b, crasher_pane, "crasher up from a");
+    // Up only once it connects, as move_waits_for_each_new_copy declares: undeclared, a new
+    // copy is up once started, so b's crasher was answered moved before it exited (r14).
     let answer = tool_b
         .ordos_move(at_language::OrdosMove {
             folder: role_b.display().to_string(),
             changed: vec!["crasher".into()],
+            connected: vec!["crasher".into()],
             ..Default::default()
         })
         .expect("the move's answer");
@@ -2729,11 +2732,13 @@ fn a_shown_pane_outlives_its_shower_and_the_move_of_the_world_it_came_from() {
         at_language::MoveOutcome::MoveFailed,
         "{crasher:?}"
     );
+    assert_eq!(crasher.exit, 3, "its new copy's exit: {crasher:?}");
     assert_eq!(
         crasher.restored(),
         at_language::RoleRestored::Running,
         "{crasher:?}"
     );
+    until_shown(&b, crasher_pane, "crasher up from a");
     ask("a pane role's failed move in B and its restore");
     move_sessions(&b, &tool_b);
     ask("B's move");
