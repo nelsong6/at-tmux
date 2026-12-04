@@ -1388,14 +1388,26 @@ fn a_v5_stream_from_tmuxs_release_restores() {
             "this build never took the world over (the release's server {before}, its status {status:?})"
         );
     }
-    let now = text(&run(
-        exe,
-        &["-S", &socket, "display-message", "-p", "#{pid}"],
-    ));
-    assert!(
-        !now.is_empty() && now != before,
-        "this build doesn't serve the world after the release's server exited: {now:?}"
-    );
+    let asked = run(exe, &["-S", &socket, "display-message", "-p", "#{pid}"]);
+    let now = text(&asked);
+    if now.is_empty() || now == before {
+        // The world's log has each step of the hand-over on both sides (TMUX-292): which
+        // one this build reached says where it stopped; the flight folder whose records exist.
+        let log = std::fs::read_to_string(dir.join("tmux.log")).unwrap_or_default();
+        let flight: Vec<String> = std::fs::read_dir(dir.join("flight"))
+            .map(|d| {
+                d.filter_map(|e| e.ok())
+                    .map(|e| e.file_name().to_string_lossy().to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        panic!(
+            "this build doesn't serve the world after the release's server exited: {now:?} \
+             (exit {:?}, stderr {:?}); flight folder {flight:?}; the world's log:\n{log}",
+            asked.status.code(),
+            String::from_utf8_lossy(&asked.stderr)
+        );
+    }
 
     // The same session, pane and program, and what the program printed.
     assert_eq!(
