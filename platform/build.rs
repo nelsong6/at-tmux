@@ -130,6 +130,14 @@ fn main() {
         ] {
             println!("cargo:rustc-link-lib={lib}");
         }
+    } else {
+        // What config/linux.h, configure's answers, says the system gives: b64_ntop and
+        // b64_pton are glibc's libresolv (HAVE_B64_NTOP, so compat's copy isn't built),
+        // libm as configure finds it. The single crate linked these; the platform owns the
+        // answers, so every piece reaches them through it.
+        for lib in ["resolv", "m"] {
+            println!("cargo:rustc-link-lib={lib}");
+        }
     }
 }
 

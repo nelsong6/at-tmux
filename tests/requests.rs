@@ -1312,19 +1312,21 @@ fn a_v5_stream_from_tmuxs_release_restores() {
     ));
     assert!(!socket.is_empty(), "the release's world has no socket path");
 
-    // Whatever happens, the world ends with the test.
-    struct End(String, String, String);
+    // Whatever happens, the world ends with the test: the release's by its socket, this
+    // build's by the label, since a moved server serves under this build's own name for it
+    // (ordos-<user>-<label>, not the release's tmux-<user>-<label>; fdbb4260).
+    struct End(String, String, String, String);
     impl Drop for End {
         fn drop(&mut self) {
-            for bin in [&self.0, &self.1] {
+            for (bin, how, at) in [(&self.0, "-S", &self.2), (&self.1, "-L", &self.3)] {
                 let _ = std::process::Command::new(bin)
-                    .args(["-S", &self.2, "kill-server"])
+                    .args([how, at.as_str(), "kill-server"])
                     .env_remove("TMUX")
                     .output();
             }
         }
     }
-    let _end = End(old.clone(), exe.to_string(), socket.clone());
+    let _end = End(old.clone(), exe.to_string(), socket.clone(), label.clone());
 
     let deadline = Instant::now() + WAIT;
     loop {
@@ -1390,34 +1392,65 @@ fn a_v5_stream_from_tmuxs_release_restores() {
             "this build never took the world over (the release's server {before}, its status {status:?})"
         );
     }
-    let asked = run(exe, &["-S", &socket, "message", "show", "-p", "#{pid}"]);
+    // This build serves the world under its own name for the label.
+    let asked = run(exe, &["-L", &label, "message", "show", "-p", "#{pid}"]);
     let now = text(&asked);
     if now.is_empty() || now == before {
-        // The world's log has each step of the hand-over on both sides (TMUX-292): which
-        // one this build reached says where it stopped; the flight folder whose records exist.
+        // This build's flight record is <label>-<pid>.rec: whether that process still runs
+        // tells "it ended" from "it runs but isn't reachable by the label's name". The world
+        // folder is kept for reading; the world's log has each hand-over step (TMUX-292).
+        let flight = dir.join("flight");
+        let mut records: Vec<(String, String)> = Vec::new();
+        for folder in [flight.clone(), flight.join("ended")] {
+            if let Ok(entries) = std::fs::read_dir(&folder) {
+                for e in entries.flatten() {
+                    if e.path().is_file() {
+                        let name = e.file_name().to_string_lossy().to_string();
+                        let body = std::fs::read_to_string(e.path()).unwrap_or_default();
+                        records.push((name, body));
+                    }
+                }
+            }
+        }
+        let ours = records.iter().find_map(|(name, _)| {
+            let pid = name.strip_suffix(".rec")?.rsplit_once('-')?.1;
+            if pid == before {
+                return None;
+            }
+            pid.parse::<u32>().ok()
+        });
+        let state = match ours {
+            Some(pid) if !exits_within(pid, Duration::ZERO) => {
+                format!("this build ({pid}) is still running")
+            }
+            Some(pid) => format!("this build ({pid}) has ended"),
+            None => "no flight record names this build".to_string(),
+        };
         let log = std::fs::read_to_string(dir.join("tmux.log")).unwrap_or_default();
-        let flight: Vec<String> = std::fs::read_dir(dir.join("flight"))
-            .map(|d| {
-                d.filter_map(|e| e.ok())
-                    .map(|e| e.file_name().to_string_lossy().to_string())
-                    .collect()
-            })
-            .unwrap_or_default();
         panic!(
-            "this build doesn't serve the world after the release's server exited: {now:?} \
-             (exit {:?}, stderr {:?}); flight folder {flight:?}; the world's log:\n{log}",
+            "this build doesn't serve the world by its label after the release's server              exited: {now:?} (exit {:?}, stderr {:?}); {state}; the world folder {} is kept;              flight records {records:#?}; the world's log:
+{log}",
             asked.status.code(),
-            String::from_utf8_lossy(&asked.stderr)
+            String::from_utf8_lossy(&asked.stderr),
+            dir.display()
         );
     }
+    let path = text(&run(
+        exe,
+        &["-L", &label, "message", "show", "-p", "#{socket_path}"],
+    ));
+    assert_ne!(
+        path, socket,
+        "this build serves under its own name, not the release's"
+    );
 
     // The same session, pane and program, and what the program printed.
     assert_eq!(
         text(&run(
             exe,
             &[
-                "-S",
-                &socket,
+                "-L",
+                &label,
                 "message",
                 "show",
                 "-p",
@@ -1433,8 +1466,8 @@ fn a_v5_stream_from_tmuxs_release_restores() {
         text(&run(
             exe,
             &[
-                "-S",
-                &socket,
+                "-L",
+                &label,
                 "message",
                 "show",
                 "-p",
@@ -1452,7 +1485,7 @@ fn a_v5_stream_from_tmuxs_release_restores() {
     );
     let shown = text(&run(
         exe,
-        &["-S", &socket, "pane", "capture", "-p", "-t", "primary"],
+        &["-L", &label, "pane", "capture", "-p", "-t", "primary"],
     ));
     assert!(
         shown.contains("v5-bridge-marker"),
@@ -1462,8 +1495,8 @@ fn a_v5_stream_from_tmuxs_release_restores() {
     let sent = run(
         exe,
         &[
-            "-S",
-            &socket,
+            "-L",
+            &label,
             "pane",
             "send-keys",
             "-t",
@@ -1477,7 +1510,7 @@ fn a_v5_stream_from_tmuxs_release_restores() {
     loop {
         let shown = text(&run(
             exe,
-            &["-S", &socket, "pane", "capture", "-p", "-t", "primary"],
+            &["-L", &label, "pane", "capture", "-p", "-t", "primary"],
         ));
         if shown.matches("after-bridge").count() >= 2 {
             break;

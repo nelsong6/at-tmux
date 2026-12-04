@@ -236,3 +236,12 @@ ord-23-split merge (the hub sends split-6's green head).
   tuimail, fzt-automate and ordos's stand-in move by PaneRespawn; fisch, strip-protocol,
   strip-owner, preview and tmux-throwaway start roles that are not moves. The rule is one
   line in at-protocol docs/names/README.md (1777c1d).
+
+## ord-23-names-crates is the renames' branch (names-3, TMUX-293)
+
+From the merge of ord-23-split c4717250 (the split's green crates head, code 9ba06897), this
+branch is where the names phase goes on; ord-23-names is history (its last head 03759592).
+The merge's one conflict was the bridge test: the split now asks this build by its label
+(`-L`), the renames by noun and verb; both kept, and the release's calls keep the old names.
+`cargo build -j 4 --tests` clean, fmt clean. The full cycle on both systems, the bridge test
+with --ignored, is asked of runner-4 against at-protocol ord-23-names-crates.

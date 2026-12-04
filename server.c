@@ -322,6 +322,8 @@ server_own_endpoint(int fd, uint64_t flags)
 		return (fd);
 	}
 	log_debug("upgrade: serving at %s, not %s", own, old);
+	log_event("upgrade-server takes over", "step", "serving under this "
+	    "build's name", "at", own, "not", old, (char *)NULL);
 #ifdef _WIN32
 	(void)flags;
 	if (win32_ipc_rename(own) != 0) {
@@ -493,6 +495,10 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 	/* Whoever started this sessions role may connect now. */
 	if (server_fd != -1)
 		event_raise_text(EVENT_SERVER_LISTENING, NULL);
+	if (handed) {
+		log_event("upgrade-server takes over", "step", "listening", "at",
+		    socket_path, (char *)NULL);
+	}
 	proc_loop(server_proc, server_loop);
 
 	job_kill_all();

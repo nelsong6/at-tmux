@@ -1206,6 +1206,7 @@ move_restore(void)
 		if (parts[i] != NULL && parts[i]->moved != NULL)
 			parts[i]->moved();
 	}
+	move_step(MOVE_TAKES, "started the parts; the server listens next", 0);
 	log_debug("upgrade: took over from the old server");
 	return (handover_listen());
 

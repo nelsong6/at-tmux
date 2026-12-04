@@ -1084,6 +1084,106 @@ amendment) for the three registrations the join's by-name calls became:
   pieces read CMakeLists.txt at the root and dep/ (platform's libevent and logline, sessions' utf8proc,
   window's at-protocol), which go with them.
 
+## Step 5, as built (split-9, TMUX-296)
+
+### The bridge (aa8948a2): passed
+
+The bridge worked on edce1af3 too; the test asked the wrong name. Since fdbb4260 ("A moved server serves under
+its own build's name") the new build renames the discovery pipes from the release's `tmux-<user>-<label>` to
+its own `ordos-<user>-<label>` (server.c `server_own_endpoint`), and edce1af3's flight record,
+`ordos-upstairspc-att55-v5-3840-27692.rec`, shows this build serving there, while the test asked the old name
+with `-S`, which nothing serves after the hand-over. Its cleanup killed by the old name too, so that run's
+server (pid 27692) stayed running on upstairspc until runner-4 ended it by its PID.
+
+aa8948a2: the test asks this build by the label (`-L`) and checks it serves under its own path; on a failure
+it says whether this build's process (its flight record's pid) still runs or has ended, prints the flight
+records and keeps the world folder; its end kills this build by the label. The new build's log gains three
+steps: "started the parts; the server listens next" (move/conductor.c, after the moved parts), "serving under
+this build's name" with both paths (server.c, when it renames), and "listening" (server.c, after
+EVENT_SERVER_LISTENING, for a handed-over server). runner-4 ran it once on Windows: 1 passed, 1.89 s, nothing
+left running.
+
+interfaces.md 5.1a's logline ruling (item 3 of split-9's brief) was already written by split-8 (ordos
+`ord-23-split-design` 35ee28b).
+
+## The split's last step: each piece in a repo of its own (split-9, planned; nothing created)
+
+Read against ordos `ord-23-org-plan` docs/org/plan.md (3207fff): step 8 creates the seven repos with
+`forgejo-management create ordos/<piece>` once this branch is proven in place; its 1.2 item 1 the hub has
+settled: `nelsong6/at-tmux` itself becomes ordos/sessions (interfaces.md 5.4 as amended, ordos
+`ord-23-split-design` 11e71f0), so six repos are new. Nothing here creates a repo, pushes or changes
+Forgejo.
+
+**The proof** is `docs/split/extract.py`: from a head it makes each repo in a scratch folder, side by side
+under the names the organization will have, applies each one's stand-alone change, and with `--build` runs
+`cargo build -j 4` in each in the order below (one shared target folder, below-normal priority).
+`--history` makes each repo by `git filter-repo` from a clone, with the paths below, and commits the
+stand-alone change in it (it needs `git filter-repo` on PATH: a pip install of git-filter-repo into the scratch folder, its folder on PYTHONPATH). Run here at 9ba06897, with and without history: every repo built against the others; see "What has run where".
+
+### What each repo takes
+
+Paths are the head's; "before" are the paths the split moved the files from, which `--history` keeps so the
+history and blame carry on: after the renames each lands on the same name it had before the split.
+
+| Repo | Takes (lands at) | Before the split (lands at) |
+| --- | --- | --- |
+| ordos/platform | `platform/` (root, `ordos-build/` a second crate of its workspace), `wer/`, `config/`, `dep/libevent/`, `dep/logline/`, `dep/vcpkg-overlay-ports/logline/`, `dep/vendor.sh`, `dep/fetch.sh`; not `platform/compat/utf8proc.c` | `win32/`, `compat/`, `osdep-*.c`, `xmalloc.c` (same names), `compat.h` and `xmalloc.h` (`include/`) |
+| ordos/sessions: at-tmux itself, transferred and renamed (the hub's ruling) | everything no other repo takes, in place; at the stand-alone change `sessions/` moves to the root and `platform/compat/utf8proc.c` to `compat/utf8proc.c` (only sessions compiles it, with utf8proc) | not filtered: its whole history, tmux's and the fork's, with one removal commit per other piece in the order below |
+| ordos/flight | `flight/` (root), docs `flight-record.md`, `key-trace.md`, `typing-latency.md` | `flight.c`, `key-trace.c`, `tty-record.c`, `cmd-key-trace.c` |
+| ordos/roles | `roles/` (root) | `started.c`, `at-programs.c`, `resident.c`, `listening.c`, `cmd-start-program.c`, `cmd-open-outside.c`, `cmd-role.c`, `cmd-processes.c` |
+| ordos/requests | `requests/` (root) | `server-tool.c` |
+| ordos/window (the link, a crate of its own in at-terminal's workspace; the proof gives it a folder of its own) | `window/`, `dep/at-protocol/`, `dep/vcpkg-overlay-ports/at-protocol/`, docs `at-protocol.md` | `tty-at.c`, `tty-cells.c`, `server-window.c`, `cmd-raise-window.c` |
+| ordos/move | `move/` (root) | `server-move.c`, `cmd-upgrade-server.c` |
+| ordos/ordos (the entry, merged into ordos's own crate) | the root crate (`Cargo.toml`, `build.rs`, `src/`), `defaults/`, `tests/`, `regress/`, docs `built-in-settings.md` | `at-defaults.c` and `roles/at-defaults.c` (`defaults/at-defaults.c`) |
+
+Every repo also takes COPYING (tmux's ISC licence) and `.cargo/config.toml` (the static C runtime, `/MT`, as
+the CMake release links it: a dependency's cargo config doesn't reach a repo's own tests).
+
+What no piece takes stays in ordos/sessions where it is (37 files at 9ba06897, which the script writes out as stays-in-sessions.txt): the CMake build and its packaging (CMakeLists.txt, CMakePresets.json, vcpkg.json), the autotools build (Makefile.am, configure.ac, autogen.sh, mdoc2man.awk), at-app.json, `.github/`, `.travis.yml`, `.githooks/`, AGENTS.md, CLAUDE.md, TESTING.md, TODO.md, README.ja, README_WIN32.MD, example_tmux.conf, presentations/, docs/split/, Cargo.lock. The CMake build, its packaging and at-app.json build and install the live tmux release until the cutover; after the removals they describe a program that is no longer in the repo, so they go with the cutover that retires that release (not part of this step).
+
+**With history, every piece.** sessions is at-tmux (the hub's ruling, interfaces.md 5.4 as amended): transferred and renamed, so its history and its merge base with upstream tmux (SYNCING) stay as they are and nothing is filtered; each other piece leaves it by one removal commit, in the order below. Each other piece is extracted with its history by `git filter-repo`: its files are tmux's and the fork's, their commit messages carry why each line is there (the TMUX-, ATT-, ORD- work packages), and because each file lands on the name it had before the split, `git log` and blame read straight through. filter-repo keeps only commits touching a piece's paths, so a small piece's history is small. The window link and the entry join existing repos: each is filtered as above, its paths renamed under its folder there, and merged (`--allow-unrelated-histories`).
+
+### What Cargo.toml and build.rs become (the stand-alone change, one commit in each repo)
+
+- **Dependencies.** Each `path = "../<piece>"` becomes `{ git = "https://forgejo.romaine.life/ordos/<piece>",
+  tag = "v…" }`; `ordos-build` becomes the same with the platform's URL (cargo finds a crate by name in a git
+  repo's workspace); `at-language` becomes ordos/language by tag. In the proof the repos sit side by side, so
+  the path dependencies stand where the tags will, unchanged, and at-language names the given folder.
+- **Workspaces.** platform's Cargo.toml gains `[workspace] members = [".", "ordos-build", "wer"]`; the entry
+  loses at-tmux's workspace (its members are other repos now). Each other piece is a single crate.
+- **ordos-build** (the one helper, in platform): `root()` is the crate's own folder (each piece's C is at its
+  repo's root), the lists are read from the repo's `sources.cmake`, and `piece_files` returns the whole list.
+  `sources.cmake` is CMakeLists.txt's four lists (TMUX_SOURCES and the Windows osdep, compat and win32 lists)
+  cut to the repo's files, by where they land, in the same syntax, so the reader is unchanged; an empty list
+  holds a comment line.
+- **Each build.rs**: `root.join("<piece>")` is the root and `"<piece>/x.c"` drops its folder (platform's Linux
+  compat list, requests' glue.c, server-tool.c and fields.c, window's tty-cells.c and server-window.c, the
+  move's server-move.c); sessions compiles `compat/utf8proc.c` from its own repo; wer reads `win32/` beside it.
+  Nothing else changes: the include folders still come from `DEP_ORDOS_<PIECE>_INCLUDE`, and
+  `ORDOS_EXCEPTION_REQUESTS_GLUE` still reaches sessions' root as `DEP_ORDOS_SESSIONS_PRIVATE_INCLUDE`, which
+  is sessions' checkout in cargo's git folder.
+
+### CI topics
+
+Each piece repo (platform, sessions, flight, roles, requests, move): `anvil-cargo` (anvil reads its crates and
+bumps their users' `tag = "…"`), `anvil-sets` (a change to a public header spans pieces: its PRs land as one
+set), `ci-release`, `ci-rust`, `release-module` (a library: a merge takes the next tag and publishes its
+source; no PC installs it, so no `app`), `rust-test-linux`, `rust-test-windows`. The window link rides
+at-terminal's topics, which gains `anvil-cargo` and `anvil-sets`; the entry rides ordos/ordos's.
+
+### Tests
+
+- **With each piece**: its build and clippy, in its own CI (each piece compiles on its own against the tags it names, so a reach past a public header fails there). A piece's repo keeps only tests that build and run against that piece alone: none exist today (no `#[test]` in any piece's crate, and every regress script and Rust test runs the whole binary).
+- **With the whole (the entry, ordos/ordos)**: every Rust test (tests/events.rs, requests.rs, window.rs and
+  tests/common) and every regress script. Each starts a real world from the `tmux` binary only the entry
+  links (its register list and the defaults); the move can't build that binary, which is why the entry,
+  not ordos/move, of interfaces.md 5.4's two places.
+- **The regress runner of the entry** (the hub's ruling, interfaces.md 5.4 as amended: every test needing the whole binary goes with the whole, with a runner of its own and no CTest). Today CTest runs the scripts: CMakeLists.txt registers each (`tmux_test(name script kind [TIMEOUT s] [LOCK resource])`), regress/win32-stage.cmake gives each a folder of its own (`t/<name>`: its copy of tmux.exe and PDB, and by its kind conpty.dll and OpenConsole.exe, the crash package, or the test PowerShell), a short TEMP of its own, and runs it through Git Bash and `regress/win32-run.sh` with TEST_TMUX, TEST_BUILD, TEMP, TMP, TMPDIR, TEST_POWERSHELL and TEST_TIMEOUT, four at a time, the global-key tests taking turns by their lock. The smallest thing doing the same with no CTest, and the one ordos/ordos's CI already runs (the rust suite's `cargo test`): one Rust test file, `tests/regress.rs` (`harness = false`), holding that list as a table and doing those steps itself: stage each folder from the entry's built binary, set the same environment, run `bash regress/win32-run.sh <script>` four at a time with the locks, and fail with each failing script's name; on Linux it runs the portable scripts directly with TEST_TMUX (as TESTING.md says). The helpers the scripts need (regress/alt-tab.c, regress/win32-noprofile.c) are compiled by the entry's build.rs, and conpty.dll and OpenConsole.exe come as the Rust tests' do today. Not built.
+
+### The order (each state builds)
+
+1. **platform** (names nothing of ours). 2. **flight**, **roles**, **requests**, in any order (platform, sessions; roles and requests the language). 3. **the window link** (roles). 4. **move** (every piece). 5. **the entry** into ordos/ordos (every piece). Each step: the repo from filter-repo, its stand-alone commit, its first release tag (`release-module`), then the next names it by that tag; and in at-tmux one removal commit, after which what remains names the new repo by its tag. What remains after the last is ordos/sessions, whose stand-alone commit puts its crate at the root; the transfer and rename are the organization plan's step 6. at-tmux's master and its live release don't change until then: the extraction reads the `ord-23-split` branch.
+
 ## What has run where
 
 | Head | Step | Windows here (-j 4) | upstairspc |
@@ -1124,7 +1224,11 @@ amendment) for the three registrations the join's by-name calls became:
 | dd7f2246, ab838923, 5bc5c674, 11d7789b, 7b12b4e3, 5732837e | the move's cut; bridge wait; language C; picture; role-ready; format fields | built (cargo build -j 4; requests test built, clippy clean); WSL check on changed files | runner-3 asked for the bridge test alone on ab838923 |
 | ab838923 | bridge wait | (split-7) | build-3 for runner-4: the bridge test FAILED after the hand-over ("this build doesn't serve the world after the release's server exited: \"\"", 1.49 s; no log to read) |
 | 3d72e734, edce1af3 | merge of att-55-ordos-names fa91a16f; bridge test's report | cargo build --tests -j 4; WSL check over 182 files | full cycle asked of runner-4 on edce1af3 |
+| edce1af3 | merge; bridge report | (above) | runner-4, Windows: fmt 0, build 0, clippy 0; events 17 passed 1 ignored, requests 37 passed 13 ignored, window 27 passed; the bridge test FAILED in 1.77 s: the client got "no server running on tmux-upstairspc-att55-v5-3840" (exit 1); the flight folder held only this build's record (pid 27692); the world's log ends at this build's "holds everything; told the old build, starting the parts" (reading, restoring, holds everything all logged, nothing after): the test asking the release's old pipe name (split-9, above). Windows regress 74 of 74. Linux: fmt 0, build 0, clippy 0; events 17 passed 1 ignored, requests 14 passed 5 ignored, window 27 passed; regress 42 of 42 |
 | 0e7c0b60, 6c758fe5, 4a79e4f4, e3009cc0 | the crates, the defaults to the entry | throwaway tree (at-protocol 1ebf960 at the att-55-ordos-names place): cargo build --tests -j 4, no warnings; clippy --workspace --all-targets -D warnings; fmt; WSL check over 183 files | full cycle asked of runner-4 on e3009cc0 |
+| aa8948a2 | bridge test by the label; the new build's last steps logged | throwaway tree: cargo build --tests -j 4, clippy --workspace --all-targets -D warnings, fmt; WSL check on server.c and move/conductor.c (only glibc 2.31's strlcpy) | runner-4: the bridge test, Windows, once: passed (1 passed, 1.89 s, nothing left running). Full cycle (647fd64a's never started): Windows fmt 0, build 0, clippy 0; events 17 passed 1 ignored, requests 37 passed 13 ignored, window 27 passed; regress running. Linux: fmt 0, clippy 0, build FAILED: the tmux bin didn't link, undefined `__b64_pton` and `__b64_ntop` (sessions' image-kitty.c, input.c, tty-keys.c, tty.c), no `-lresolv` on the line: the crates dropped the single crate's `resolv` and `m` |
+| 9ba06897 | ordos-platform links resolv and m on Linux (config/linux.h's HAVE_B64_NTOP) | clippy --workspace --all-targets -D warnings, fmt (Windows; the change is under `!windows`, so Windows' results on aa8948a2 stand) | the Linux half asked of runner-4 |
+| 9ba06897 | the split's last step as the hub ruled it (sessions is at-tmux), proved here | `docs/split/extract.py --history --build` (git filter-repo 2.47.0): sessions is a clone of at-tmux with seven removal commits (platform, flight, roles, requests, window, move, the entry) and its stand-alone commit, 11,429 commits (at-tmux's 11,421 and those 8); the six others filtered with their history (platform 470, flight 27, roles 76, requests 44, window 132, move 60, the entry 458 commits), a file's history matching at-tmux's across the split (roles' started.c 29, window's tty-at.c 18, move's server-move.c 43, the entry's defaults/at-defaults.c 38; platform's include/compat.h back to 2009). Every repo built on Windows against the others, cargo build -j 4 at below-normal priority, the entry linking the `tmux` binary. Earlier the same without history (aa8948a2) and with a filtered sessions (9ba06897), both built. Not done: a Linux build of the separate repos; anything on Forgejo | nothing |
 
 The WSL checks are `gcc -fsyntax-only` with build.rs's Linux flags; WSL here is Ubuntu 20.04
 (glibc 2.31), which lacks `strlcpy`, `strlcat` and `closefrom`, so those three are reported
@@ -1135,8 +1239,14 @@ changed ones, since a public header's new name can clash with any file's static.
 
 ## Next
 
-split-8: the full cycles on edce1af3 (the merge) and e3009cc0 (the crates), then `RoleStart.mover` in the
-move's code once the renamed language reaches this branch; then each crate to its own repo.
+**The bridge: passed** on aa8948a2 (split-9, above).
+
+split-9: the merged head edce1af3 is green on both systems (all but the bridge test, the test's own fault,
+fixed in aa8948a2). The crates head aa8948a2's full cycle is runner-4's, running; once green it goes to the
+hub for names-3 and replicant-2. Then `RoleStart.mover` in the move's code once the renamed language
+reaches this branch (the hub sends it). The repos: "The split's last step" above, waiting on Nelson's
+answers to ordos `ord-23-org-plan` plan.md 1.2 (item 1 above all) and on the organization; the hub's for
+the regress runner of the entry and the difference from interfaces.md 5.4.
 
 Earlier: the window link is cut (W2.5). Left: run the stack (oldest first from 7938c497; no Linux head
 from 3292a4e7 to 19ca5c0d), aimed first at "Changes of behaviour to prove first" (the
