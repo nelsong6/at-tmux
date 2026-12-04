@@ -582,6 +582,25 @@ tmux_platform_init(void)
 	platform_set_calls(&tmux_platform_calls);
 }
 
+/* The global option trees, each option at its default. */
+void
+tmux_options_init(void)
+{
+	const struct options_table_entry	*oe;
+
+	global_options = options_create(NULL);
+	global_s_options = options_create(NULL);
+	global_w_options = options_create(NULL);
+	for (oe = options_table; oe->name != NULL; oe++) {
+		if (oe->scope & OPTIONS_TABLE_SERVER)
+			options_default(global_options, oe);
+		if (oe->scope & OPTIONS_TABLE_SESSION)
+			options_default(global_s_options, oe);
+		if (oe->scope & OPTIONS_TABLE_WINDOW)
+			options_default(global_w_options, oe);
+	}
+}
+
 int
 tmux_main(int argc, char **argv)
 {
@@ -590,7 +609,6 @@ tmux_main(int argc, char **argv)
 	const char				*s, *cwd;
 	int					 opt, keys, feat = 0, fflag = 0;
 	uint64_t				 flags = 0;
-	const struct options_table_entry	*oe;
 	u_int					 i;
 
 	tmux_platform_init();
@@ -766,17 +784,7 @@ tmux_main(int argc, char **argv)
 			flags |= CLIENT_UTF8;
 	}
 
-	global_options = options_create(NULL);
-	global_s_options = options_create(NULL);
-	global_w_options = options_create(NULL);
-	for (oe = options_table; oe->name != NULL; oe++) {
-		if (oe->scope & OPTIONS_TABLE_SERVER)
-			options_default(global_options, oe);
-		if (oe->scope & OPTIONS_TABLE_SESSION)
-			options_default(global_s_options, oe);
-		if (oe->scope & OPTIONS_TABLE_WINDOW)
-			options_default(global_w_options, oe);
-	}
+	tmux_options_init();
 
 	/*
 	 * The default shell comes from SHELL or from the user's passwd entry

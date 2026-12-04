@@ -122,9 +122,11 @@ mod tests {
 
     unsafe extern "C" {
         fn tmux_platform_init();
+        fn tmux_options_init();
         fn cmd_check_text(text: *const c_char) -> *mut c_char;
         fn format_names_old(text: *const c_char) -> c_int;
         fn key_bindings_default_text(idx: c_uint) -> *const c_char;
+        fn cmd_default_command(idx: c_uint) -> *const c_char;
         fn options_default_text(
             idx: c_uint,
             name: *mut *const c_char,
@@ -153,8 +155,8 @@ mod tests {
     }
 
     /// Every default this build reads as the server starts reads with the old names gone
-    /// (ORD-23): the default key bindings, the at system's commands, starts and option
-    /// values, and the option table's defaults. Command text is parsed as the server parses
+    /// (ORD-23): the default key bindings and menus, the choosers' default commands, the
+    /// at system's commands, starts and option values, and the option table's defaults. Command text is parsed as the server parses
     /// it, the command text inside its arguments too; an alias's commands likewise; and no
     /// text names a format variable or an option the old way. No server is started: the
     /// pieces register their commands and the parser runs in this process. Every entry that
@@ -162,8 +164,13 @@ mod tests {
     #[test]
     fn defaults_all_read() {
         super::register();
-        // SAFETY: what tmux_main does first: the core's calls into the platform.
-        unsafe { tmux_platform_init() };
+        // SAFETY: what tmux_main sets up before anything parses: the core's calls into the
+        // platform, and the global option trees (the parser reads command-alias and
+        // codepoint-widths from them).
+        unsafe {
+            tmux_platform_init();
+            tmux_options_init();
+        }
         let mut bad: Vec<String> = Vec::new();
         let mut look = |what: String, text: &CStr, commands: bool| {
             // SAFETY: a valid C string.
@@ -187,6 +194,20 @@ mod tests {
             }
             look(
                 format!("default key {i}"),
+                unsafe { CStr::from_ptr(text) },
+                true,
+            );
+            i += 1;
+        }
+        let mut i: c_uint = 0;
+        loop {
+            // SAFETY: NULL past the last; otherwise a static C string.
+            let text = unsafe { cmd_default_command(i) };
+            if text.is_null() {
+                break;
+            }
+            look(
+                format!("chooser command {i}"),
                 unsafe { CStr::from_ptr(text) },
                 true,
             );

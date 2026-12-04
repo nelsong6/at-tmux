@@ -601,7 +601,7 @@ static const char *const key_bindings_defaults[] = {
 	"key bind -n WheelUpPane { shell if -F '#{||:#{alternate_on},#{pane_in_mode},#{mouse_any_flag}}' { pane send-keys -M } { pane copy-mode -e } }",
 
 	/* Mouse button 2 down on pane. */
-	"key bind -n MouseDown2Pane { pane select -t=; shell if -F '#{||:#{pane_in_mode},#{mouse_any_flag}}' { pane send-keys -M } { paste -p } }",
+	"key bind -n MouseDown2Pane { pane select -t=; shell if -F '#{||:#{pane_in_mode},#{mouse_any_flag}}' { pane send-keys -M } { buffer paste -p } }",
 
 	/* Mouse button 1 double click on pane. */
 	"key bind -n DoubleClick1Pane { pane select -t=; shell if -F '#{||:#{pane_in_mode},#{mouse_any_flag}}' { pane send-keys -M } { pane copy-mode -H; pane send-keys -X select-word; shell run -d0.3; pane send-keys -X copy-pipe-and-cancel } }",

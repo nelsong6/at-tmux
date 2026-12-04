@@ -854,19 +854,31 @@ cmd_find(const char *name, char **cause)
  */
 static char	*cmd_old_kept;
 
-/* Whether text holds a word that is an old command name or alias. */
+/*
+ * Whether text holds a word that is an old command name or alias. The word
+ * after a noun is its verb (tab new), not the old alias it may share a
+ * spelling with (new, for new-session).
+ */
 static int
 cmd_names_old(const char *text)
 {
 	const struct cmd_entry	*entry;
 	char			*copy, *next, *word;
-	int			 found = 0;
+	int			 found = 0, verb = 0;
 
 	next = copy = xstrdup(text);
 	/* A format's own separators too: #{?#{==:%%,y},kill-window,}. */
 	while (!found && (word = strsep(&next, " \t\n;{}'\",:?")) != NULL) {
-		if (*word == '\0' || cmd_is_noun(word))
+		if (*word == '\0')
 			continue;
+		if (verb) {
+			verb = 0;
+			continue;
+		}
+		if (cmd_is_noun(word)) {
+			verb = 1;
+			continue;
+		}
 		entry = cmd_find_exact(word);
 		found = (entry != NULL && entry->noun != NULL);
 	}
@@ -1011,7 +1023,9 @@ cmd_translate_args(const struct cmd_entry *entry, struct args *args,
  * parsed as the server parses it, with no CMD_PARSE_OLDNAMES, and so is the
  * command text inside its arguments, which the server parses only when it
  * runs. A part that is no command on its own (a template, a format that makes
- * one) is wrong only if it names a command the old way.
+ * one) is wrong only if it names a command the old way. The parser's result
+ * is one static struct, so each list is taken from it before a nested parse
+ * can overwrite it.
  */
 static char	*cmd_check_list(struct cmd_list *);
 
@@ -1020,6 +1034,7 @@ cmd_check_inner(const char *text)
 {
 	struct cmd_parse_input	 pi;
 	struct cmd_parse_result	*pr;
+	struct cmd_list		*cmdlist;
 	char			*cause, *s;
 
 	memset(&pi, 0, sizeof pi);
@@ -1034,13 +1049,14 @@ cmd_check_inner(const char *text)
 		free(pr->error);
 		return (cause);
 	}
-	s = cmd_list_print(pr->cmdlist, 0);
+	cmdlist = pr->cmdlist;
+	s = cmd_list_print(cmdlist, 0);
 	if (*s == '\0' && cmd_names_old(text))
 		xasprintf(&cause, "names a command the old way: %s", text);
 	else
-		cause = cmd_check_list(pr->cmdlist);
+		cause = cmd_check_list(cmdlist);
 	free(s);
-	cmd_list_free(pr->cmdlist);
+	cmd_list_free(cmdlist);
 	return (cause);
 }
 
@@ -1049,6 +1065,7 @@ cmd_check_list(struct cmd_list *cmdlist)
 {
 	struct cmd_parse_input	 pi;
 	struct cmd_parse_result	*pr;
+	struct cmd_list		*inner;
 	struct cmd		*cmd;
 	const struct cmd_entry	*entry;
 	struct args		*args;
@@ -1068,8 +1085,9 @@ cmd_check_list(struct cmd_list *cmdlist)
 			    count - 1, &pi);
 			if (pr->status != CMD_PARSE_SUCCESS)
 				return (pr->error);
-			cause = cmd_check_list(pr->cmdlist);
-			cmd_list_free(pr->cmdlist);
+			inner = pr->cmdlist;
+			cause = cmd_check_list(inner);
+			cmd_list_free(inner);
 			continue;
 		}
 		for (i = 0; i < count && cause == NULL; i++) {
@@ -1092,12 +1110,28 @@ cmd_check_list(struct cmd_list *cmdlist)
 	return (cause);
 }
 
+/* The idx'th built-in command text no table holds, or NULL past the last. */
+const char *
+cmd_default_command(u_int idx)
+{
+	static const char *const commands[] = {
+		WINDOW_BUFFER_DEFAULT_COMMAND,
+		WINDOW_CLIENT_DEFAULT_COMMAND,
+		WINDOW_TREE_DEFAULT_COMMAND
+	};
+
+	if (idx >= nitems(commands))
+		return (NULL);
+	return (commands[idx]);
+}
+
 /* Whether default command text reads: NULL, or why not; the caller frees. */
 char *
 cmd_check_text(const char *text)
 {
 	struct cmd_parse_input	 pi;
 	struct cmd_parse_result	*pr;
+	struct cmd_list		*cmdlist;
 	char			*cause;
 
 	/* The parser expands $VAR from the global environment. */
@@ -1108,8 +1142,9 @@ cmd_check_text(const char *text)
 	pr = cmd_parse_from_string(text, &pi);
 	if (pr->status != CMD_PARSE_SUCCESS)
 		return (pr->error);
-	cause = cmd_check_list(pr->cmdlist);
-	cmd_list_free(pr->cmdlist);
+	cmdlist = pr->cmdlist;
+	cause = cmd_check_list(cmdlist);
+	cmd_list_free(cmdlist);
 	return (cause);
 }
 

@@ -2431,6 +2431,11 @@ int		 cmd_find_from_mouse(struct cmd_find_state *,
 		     struct mouse_event *, int);
 int		 cmd_find_from_nothing(struct cmd_find_state *, int);
 
+/* The choosers' default commands (choose-buffer, choose-client, choose-tree). */
+#define WINDOW_BUFFER_DEFAULT_COMMAND "buffer paste -p -b '%%'"
+#define WINDOW_CLIENT_DEFAULT_COMMAND "client detach -t '%%'"
+#define WINDOW_TREE_DEFAULT_COMMAND "client switch -Zt '%%'"
+
 /* cmd.c */
 extern const struct cmd_entry **cmd_table;
 void	 cmd_table_add(const struct cmd_entry *);
@@ -2447,7 +2452,9 @@ const struct cmd_entry *cmd_find_exact(const char *);
 char		*cmd_translate_old(const char *, char **);
 char		*cmd_old_kept_take(void);
 char		*cmd_check_text(const char *);
+const char	*cmd_default_command(u_int);
 void		 tmux_platform_init(void);
+void		 tmux_options_init(void);
 const struct cmd_entry *cmd_find_words(u_int, const char **, u_int *, char *,
 		     char **);
 const struct cmd_entry *cmd_find_exact_words(u_int, const char **, u_int *);

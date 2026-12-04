@@ -311,3 +311,22 @@ what else tmux_main sets up that the parse reaches (win32_init_environ, setlocal
 xmalloc/fatal hooks...); or run the same check in the real binary's process instead. Then
 fix every default it lists, then ask runner-4 for one events test as a smoke before the
 full cycle.
+
+## The check works; the defaults read (names-5, TMUX-298)
+
+- Why the check crashed: `cmd_parse_from_*` returns one static result, so the parse of a
+  binding's inner commands overwrote the outer `pr->cmdlist`, and the outer free freed the
+  inner list a second time. Each list is now taken from the result before a nested parse.
+  The test also builds the global option trees first (`tmux_options_init`, now what
+  tmux_main calls), since the parser reads `command-alias` and `codepoint-widths` there.
+  (Placed by tmux's own crash handler, `win32_crash_init`, called from the test once.)
+- What it listed, and the fixes: the default `MouseDown2Pane` ran `paste -p` (now
+  `buffer paste -p`, key-bindings.c); and `@work-on-app`, a format template run through
+  `#{E:}`, was flagged only because `cmd_names_old` took the verb `new` after the noun `tab`
+  for the old `new` alias: the word after a noun is its verb now (this also keeps the
+  bridge's kept-errors from naming new text as old).
+- The check also reads the choosers' default commands (choose-buffer, choose-client,
+  choose-tree; their defines moved to tmux.h, `cmd_default_command`). The default menus
+  are inside the bindings, as command blocks, so they were read already.
+- `cargo test -j 4 --lib defaults_all_read` at below-normal priority: 1 passed. Nothing
+  else run here; the smoke and the full cycle are runner-4's.
