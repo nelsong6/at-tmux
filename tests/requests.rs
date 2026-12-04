@@ -898,6 +898,40 @@ fn every_field_is_typed() {
     assert_eq!(never, expected, "the fields nothing here has a value for");
 }
 
+/// The agent sounds' mute (toggle-agent-sounds and looper's switch) holds back a sound asked
+/// for through the language as it does one typed: its switch is the play-sound alias
+/// (HOMECFG-210: the alias itself is the state), which no typed request ever went through, so
+/// sound play reads it. A missing file is an error while sounds play, and held while muted.
+#[test]
+fn a_sound_asked_for_through_the_language_is_held_while_muted() {
+    let world = World::start("mute");
+    let tool = connect(&world);
+    let missing = at_language::SoundPlay {
+        sound: "/no-such-sound.wav".into(),
+        ..Default::default()
+    };
+    assert!(
+        tool.sound_play(missing.clone()).is_err(),
+        "a missing file is an error while sounds play"
+    );
+    let set = world.tmux(&[
+        "option",
+        "set",
+        "-s",
+        "command-alias[90]",
+        "play-sound=sound play -s muted",
+    ]);
+    assert!(set.status.success(), "mute");
+    tool.sound_play(missing.clone())
+        .expect("a sound asked for while muted is held back, not played");
+    let unset = world.tmux(&["option", "set", "-su", "command-alias[90]"]);
+    assert!(unset.status.success(), "unmute");
+    assert!(
+        tool.sound_play(missing).is_err(),
+        "once unmuted, sounds play again"
+    );
+}
+
 /// Gap (d): a tool makes the system session whole with a typed request, which no alias can
 /// be: SessionSystem runs the system-session alias the sessions role composes from the
 /// declared programs, and is answered once the session is there; a second asks for nothing

@@ -110,18 +110,19 @@ $TMUX session kill -t other
 $TMUX option set -gu @move-window
 echo 'PASS: move-window moves with arguments and opens the menu without'
 
-# toggle-agent-sounds holds play-sound back and keeps bells from the terminal,
+# toggle-agent-sounds holds sound play back and keeps bells from the terminal,
 # the switch the looper turns too (GLC-49): a missing file is an error only
-# while sounds play.
-$TMUX play-sound -t defaults: /no-such-sound.wav 2>/dev/null &&
-    fail "play-sound played a missing file"
+# while sounds play. The switch is the play-sound alias, and sound play reads
+# it however the sound is asked for (typed SoundPlay: requests.rs).
+$TMUX sound play -t defaults: /no-such-sound.wav 2>/dev/null &&
+    fail "sound play played a missing file"
 $TMUX toggle-agent-sounds || fail "toggle-agent-sounds"
-$TMUX play-sound -t defaults: /no-such-sound.wav ||
-    fail "play-sound was not held back while muted"
+$TMUX sound play -t defaults: /no-such-sound.wav ||
+    fail "sound play was not held back while muted"
 [ "$(value bell-action)" = none ] || fail "bell-action is $(value bell-action) while muted"
 $TMUX toggle-agent-sounds || fail "toggle-agent-sounds again"
-$TMUX play-sound -t defaults: /no-such-sound.wav 2>/dev/null &&
-    fail "play-sound is still held back"
+$TMUX sound play -t defaults: /no-such-sound.wav 2>/dev/null &&
+    fail "sound play is still held back"
 [ "$(value bell-action)" = any ] || fail "bell-action is $(value bell-action) after unmuting"
 echo 'PASS: toggle-agent-sounds mutes and unmutes sounds and bells'
 

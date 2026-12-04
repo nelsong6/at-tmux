@@ -5,7 +5,8 @@
 //! ordos-command-names) with the public headers ordos-platform and ordos-sessions
 //! publish, and gathers every piece's commands and nouns for ordos's build
 //! (`cargo:commands=` and `cargo:nouns=`; `links = "tmux"` makes them
-//! DEP_TMUX_COMMANDS and DEP_TMUX_NOUNS there), which refuses a role named like one.
+//! DEP_TMUX_COMMANDS and DEP_TMUX_NOUNS there), which refuses a role named like one:
+//! the commands are the ones the lookup takes by one word, those with no noun (ORD-23).
 //! Two pieces defining one command name fail the build.
 
 use std::collections::BTreeMap;

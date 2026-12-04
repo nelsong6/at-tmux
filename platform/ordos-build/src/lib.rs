@@ -259,8 +259,11 @@ fn publish_nouns(folder: &Path) {
     println!("cargo:nouns={}", nouns.join(","));
 }
 
-/// The `name[:alias]` of each `const struct cmd_entry` or `command_entry` in one file's
-/// text: its `.name` and its `.alias`, which is a string or NULL.
+/// The name of each `const struct cmd_entry` or `command_entry` in one file's text that
+/// the command lookup takes as one word: one with no `.noun`, found by its exact name
+/// (start-server, upgrade-server, the -w option entries; ORD-23). A command with a noun is
+/// typed by its noun and verb, so its old name and alias are no name of it any more, and
+/// ordos's build checks a role's name against the nouns (`cargo:nouns=`) and these.
 fn command_entries(text: &str) -> Vec<String> {
     let quoted = |line: &str, field: &str| -> Option<String> {
         let rest = line
@@ -280,13 +283,24 @@ fn command_entries(text: &str) -> Vec<String> {
     {
         let body = &block[..block.find("};").unwrap_or(block.len())];
         let name = body.lines().find_map(|line| quoted(line, ".name"));
-        let alias = body.lines().find_map(|line| quoted(line, ".alias"));
-        if let Some(name) = name {
-            out.push(match alias {
-                Some(alias) => format!("{name}:{alias}"),
-                None => name,
-            });
+        let noun = body.lines().find_map(|line| quoted(line, ".noun"));
+        if let (Some(name), None) = (name, noun) {
+            out.push(name);
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::command_entries;
+
+    /// Only a command the lookup takes by one word is exported: one with no noun, by its
+    /// name; a command with a noun is typed by its noun and verb, so its old name and alias
+    /// name nothing (ORD-23).
+    #[test]
+    fn only_a_command_with_no_noun_is_exported_by_name() {
+        let text = "const struct cmd_entry cmd_split_window_entry = {\n\t.name = \"split-window\",\n\t.alias = \"splitw\",\n\t.noun = \"pane\",\n\t.verb = \"split\",\n};\nconst struct cmd_entry cmd_upgrade_server_entry = {\n\t.name = \"upgrade-server\",\n\t.alias = NULL,\n\t.noun = NULL,\n};\n";
+        assert_eq!(command_entries(text), vec!["upgrade-server".to_string()]);
+    }
 }

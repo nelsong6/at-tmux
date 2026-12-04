@@ -151,6 +151,19 @@ cmd_play_sound_exec(struct cmd *self, struct cmdq_item *item)
 		return (CMD_RETURN_NORMAL);
 	}
 
+	/*
+	 * Agent sounds muted (toggle-agent-sounds, looper's switch): the
+	 * play-sound alias is the switch (HOMECFG-210, the alias itself is the
+	 * state), and it holds back every sound, however it is played: sound
+	 * play typed, or SoundPlay through the language, which no alias ever
+	 * reached. It is named by the old name, which nothing types any more.
+	 */
+	if ((reason = cmd_get_alias("play-sound")) != NULL) {
+		free(reason);
+		cmd_play_sound_record(w, path, "muted");
+		return (CMD_RETURN_NORMAL);
+	}
+
 	/* A sound for a window being looked at has nothing to tell. */
 	if (w != NULL && window_seen(w)) {
 		cmd_play_sound_record(w, path, "the window is being looked at");
