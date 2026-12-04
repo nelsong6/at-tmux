@@ -79,6 +79,13 @@ struct handover_reader *handover_reader_new(const void *, size_t);
 #define HANDOVER_IS_OLD(v) (((v) & HANDOVER_OLD_STREAM) != 0)
 
 /*
+ * In the bridge: the bytes a version 5 stream held after a client's own
+ * record (a tool's subscriptions, a window's drawing state), which sessions
+ * keeps by client number until it starts; NULL if there were none.
+ */
+const void	*handover_old_client(unsigned int, size_t *);
+
+/*
  * The new build's process, which the platform copies handles into. On Linux
  * and macOS the new build is started from this one after the parts are saved
  * and inherits every descriptor at the same number: a part lists each it hands

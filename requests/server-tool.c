@@ -2157,9 +2157,165 @@ bad:
 }
 
 /* requests' registrations with the core (ORD-23): called before it starts. */
+#ifdef HAVE_SERVER_UPGRADE
+/*
+ * requests' part of the move (docs/split/interfaces.md 4.2): the kept errors
+ * and their next number, then each tool client by number with its
+ * subscriptions, Waits and WaitMoves. Every tool is listed, one with nothing
+ * carried too: the new build names it as a tool (client_rename_tool).
+ */
+static char *
+requests_part_busy(void)
+{
+	unsigned int	*ids, n, i;
+	char		*reason;
+
+	if ((reason = server_tool_busy(ORDOS_NONE)) != NULL)
+		return (reason);
+	n = client_list(&ids);
+	for (i = 0; i < n && reason == NULL; i++) {
+		if (client_is_tool(ids[i]))
+			reason = server_tool_busy(ids[i]);
+	}
+	free(ids);
+	return (reason);
+}
+
+static int
+requests_part_save(struct handover_writer *w,
+    __unused const struct handover_child *child, __unused char **cause)
+{
+	struct kept_error	*ke;
+	struct handover_writer	*o;
+	unsigned int		*ids, n, i, tools;
+
+	handover_put_u64(w, server_tool_errors_next);
+	handover_put_u32(w, server_tool_errors_n);
+	for (i = 0; i < server_tool_errors_n; i++) {
+		ke = &server_tool_errors[(server_tool_errors_first + i) %
+		    SERVER_TOOL_ERRORS_KEPT];
+		handover_put_u64(w, ke->number);
+		handover_put_data(w, ke->buf, ke->len);
+	}
+
+	n = client_list(&ids);
+	tools = 0;
+	for (i = 0; i < n; i++)
+		tools += (client_is_tool(ids[i]) != 0);
+	handover_put_u32(w, tools);
+	for (i = 0; i < n; i++) {
+		if (!client_is_tool(ids[i]))
+			continue;
+		handover_put_u32(w, ids[i]);
+		o = handover_object_new();
+		server_tool_upgrade_save(o, ids[i]);
+		handover_put_object(w, o);
+		handover_object_free(o);
+	}
+	free(ids);
+	return (0);
+}
+
+/* The bridge: the kept errors in @ordos-errors, each tool's bytes kept. */
+static int
+requests_part_restore_old(char **cause)
+{
+	struct handover_reader	*o;
+	unsigned int		*ids, n, i;
+	const void		*data;
+	size_t			 size;
+	int			 failed = 0;
+
+	server_tool_errors_import();
+	n = client_list(&ids);
+	for (i = 0; i < n && !failed; i++) {
+		if (!client_is_tool(ids[i]))
+			continue;
+		if ((data = handover_old_client(ids[i], &size)) == NULL)
+			data = "";
+		o = handover_reader_new(data, size);
+		failed = (server_tool_upgrade_restore(o, ids[i]) != 0);
+		handover_done(o);
+	}
+	free(ids);
+	if (failed) {
+		*cause = xstrdup("can't take over the clients");
+		return (-1);
+	}
+	return (0);
+}
+
+static int
+requests_part_restore(struct handover_reader *r, uint32_t version,
+    char **cause)
+{
+	struct handover_reader	*o;
+	const void		*data;
+	uint8_t			*buf;
+	uint64_t		 next, number;
+	size_t			 size;
+	unsigned int		 n, i, c;
+
+	if (HANDOVER_IS_OLD(version))
+		return (requests_part_restore_old(cause));
+
+	next = handover_get_u64(r);
+	n = handover_get_u32(r);
+	if (handover_failed(r) || n > handover_left(r))
+		goto fail;
+	for (i = 0; i < n; i++) {
+		number = handover_get_u64(r);
+		data = handover_get_data(r, &size);
+		if (handover_failed(r))
+			goto fail;
+		buf = xmalloc(size == 0 ? 1 : size);
+		memcpy(buf, data, size);
+		server_tool_keep_error(number, buf, size);
+	}
+	if (next > server_tool_errors_next)
+		server_tool_errors_next = next;
+
+	n = handover_get_u32(r);
+	if (handover_failed(r) || n > handover_left(r))
+		goto fail;
+	for (i = 0; i < n; i++) {
+		c = handover_get_u32(r);
+		o = handover_get_object(r);
+		if (handover_failed(r) || !client_is_tool(c) ||
+		    server_tool_upgrade_restore(o, c) != 0) {
+			handover_done(o);
+			goto fail;
+		}
+		handover_done(o);
+	}
+	return (0);
+
+fail:
+	*cause = xstrdup("can't take over the tools");
+	return (-1);
+}
+
+static const struct handover_part requests_part = {
+	.name = "requests",
+	.version = 1,
+	.oldest = 1,
+	.may_start_empty = 0,
+
+	.busy = requests_part_busy,
+	.save = requests_part_save,
+	.failed = server_tool_move_failed,
+
+	.restore = requests_part_restore,
+	.moved = server_tool_moved,
+};
+#endif
+
 void
 requests_register(void)
 {
+#ifdef HAVE_SERVER_UPGRADE
+	handover_part_register(&requests_part);
+#endif
 	client_caller_register(server_tool_caller_pane);
 	connection_handle(CONNECTION_LANGUAGE_REQUEST,
 	    CONNECTION_LANGUAGE_REQUEST, server_tool_dispatch);

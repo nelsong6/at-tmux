@@ -727,6 +727,65 @@ after the global options are read, each hidden option to its piece at version 5:
 platform. v1 to v4 (`upgrade_legacy_key`, upgrade-v1-keys.h, `upgrade_old_keys`) go with the
 cutover build, as interfaces.md says.
 
+## Step 4, as built (split-6, TMUX-288)
+
+### Item 1: the conductor (204cd6d9)
+
+- `move/conductor.c` holds the run, the wait for a quiet moment, `upgrade-server`'s request and
+  status, and the new build's restore. One table, `move_order`, holds each phase's order
+  (interfaces.md 4.3): busy platform, sessions, requests; prepare and quiesce sessions; save and
+  restore platform, sessions, requests, window, roles, move, flight; failed requests, roles, move;
+  adopt platform, roles, sessions; start sessions; moved roles, sessions, requests, move. A part
+  not registered is skipped; a registered part with no place in the save row, or with a function
+  for a phase whose row leaves it out, refuses the move (old build) or the restore (new build)
+  with the cause, rather than being dropped silently.
+- The run keeps each OS's order: Windows prepare, spawn, quiesce, save, write, wait for "ok";
+  Linux and macOS prepare, quiesce, save (the parts list the descriptors to keep with
+  `handover_keep_fd`), spawn, write, wait. A failure after quiesce resumes each part in reverse
+  save order; then each part's `failed`.
+- Stream v6: `"ordos-move"`, 6, the client protocol version, the number of parts, then per part
+  its name, version and bytes (`handover_put_data`). The new build refuses a part it has no
+  piece for, a part outside its `oldest`..`version`, and the absence of a part that may not start
+  empty.
+- Nothing calls the move: server.c starts a handed-over server with `handover_restore_run` (the
+  conductor registers `move_restore` with `handover_restore_set`); the wait hears
+  `EVENT_LOOP_DONE` (new, raised where `server_upgrade_loop` was called, after the clients are
+  drawn); `#{server_upgrade}` asks the value the move registers (`format_register`).
+- sessions is the first part (server-upgrade.c, the core's own, registered in `server_start`):
+  its version 1 is laid out as a version 5 stream's body, so a `"tmux-upgrade"` stream is read by
+  handing its body to sessions at `HANDOVER_OLD_STREAM | version`.
+- Changes of behaviour: the stream's frame (a build from here on hands over only to a build that
+  reads v6; it still takes tmux's v5); a bad magic is "not a move's state".
+
+### The two nested places, settled before coding them
+
+1. **Bytes inside a client's record** (requests' subscriptions, the window's drawing state).
+   In v6 sessions' client record ends with the reported colours. requests' part holds its kept
+   errors and then, for each tool client, its number and its object; the window's holds, for
+   each window client, its number and its object. Restore runs sessions, requests, window, so
+   each finds its clients by number. A window client's tty is the core's
+   (`client_window_tty`, its size, `TTY_INHERITED`, set by sessions); its cells are the link's
+   (`tty_cells_create`, made by the window's restore before it reads them). Nothing draws
+   between the two: drawing starts after `start`. requests' restore renames each tool
+   (`client_rename_tool`) as today, so a tool with no subscriptions is still listed. In the
+   bridge, sessions' v5 client reader keeps, by client number, the bytes after its own fields (a
+   tool's: everything after the colours; any other's: after the side panel it skips), copied
+   (`handover_old_client_keep`); requests and the window at the old version take those of their
+   clients (`handover_old_client`, `client_is_tool`, `client_is_window`); a window with none gets
+   fresh cells, as today's `o.left != 0`. sessions frees what is kept when it starts.
+2. **Hidden options in the global options** (`@ordos-errors`, `@ordos-started`,
+   `@ordos-move-*`, the platform's four). Each piece writes its state into its own part and stops
+   setting the option, so sessions stops carrying it without a special case. In the bridge,
+   sessions restores the old build's global options as written, hidden options included, and
+   each piece's restore at the old version reads its own option there and removes it (as each
+   import does today: `server_tool_errors_import`, `started_adopt`, the platform's imports).
+   `@ordos-readiness` is a pane option, not a global one: roles' step decides it.
+
+- The orders inside phases that move with the pieces: busy (requests' "a request from a tool
+  that has gone" and each tool's running request are asked after sessions' panes and clients:
+  only which reason shows first changes, as interfaces.md 4.3 says); moved (sessions' focus
+  update now runs before Moved to subscribers and the asker's answer, which keep their order).
+
 ## What has run where
 
 | Head | Step | Windows here (-j 4) | upstairspc |

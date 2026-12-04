@@ -21,6 +21,7 @@
 #include <sys/types.h>
 
 #include <stdlib.h>
+#include <string.h>
 
 #include "tmux.h"
 
@@ -216,6 +217,56 @@ handover_restore_run(void)
 	if (handover_restorer == NULL)
 		fatalx("no move is registered to take the server over");
 	return (handover_restorer());
+}
+
+/* The bytes after each client's record in a version 5 stream (the bridge). */
+struct handover_old {
+	u_int	 client;
+	void	*data;
+	size_t	 size;
+};
+static struct handover_old	*handover_olds;
+static u_int			 handover_nolds;
+
+void
+handover_old_client_keep(u_int client, const void *data, size_t size)
+{
+	struct handover_old	*ho;
+
+	handover_olds = xreallocarray(handover_olds, handover_nolds + 1,
+	    sizeof *handover_olds);
+	ho = &handover_olds[handover_nolds++];
+	ho->client = client;
+	ho->data = xmalloc(size == 0 ? 1 : size);
+	memcpy(ho->data, data, size);
+	ho->size = size;
+}
+
+const void *
+handover_old_client(u_int client, size_t *size)
+{
+	u_int	i;
+
+	for (i = 0; i < handover_nolds; i++) {
+		if (handover_olds[i].client == client) {
+			*size = handover_olds[i].size;
+			return (handover_olds[i].data);
+		}
+	}
+	*size = 0;
+	return (NULL);
+}
+
+void
+handover_old_clear(void)
+{
+	u_int	i;
+
+	for (i = 0; i < handover_nolds; i++)
+		free(handover_olds[i].data);
+	free(handover_olds);
+	handover_olds = NULL;
+	handover_nolds = 0;
 }
 
 #endif

@@ -36,6 +36,8 @@
 int			 server_upgrading;
 /* The layout read: a version 5 stream's for the part's version 1. */
 static uint32_t		 upgrade_version;
+/* Reading a stream tmux's upgrade-server wrote (the cutover's bridge). */
+static int		 upgrade_bridge;
 static int		 upgrade_old_keys;
 
 #define UPGRADE_KEY(key) key,
@@ -1452,9 +1454,6 @@ upgrade_save_client(struct evbuffer *evb, struct client *c,
 	 */
 	upw_u32(o, (uint32_t)(c->tty.fg + 1));
 	upw_u32(o, (uint32_t)(c->tty.bg + 1));
-	/* A tool's subscriptions, which only a build with tools writes. */
-	if (c->flags & CLIENT_TOOL)
-		server_tool_upgrade_save((struct handover_writer *)o, c->id);
 	if (c->flags & CLIENT_CELLS) {
 		upw_u32(o, 0);	/* no side panel (upgrade_skip_panel) */
 		tty_cells_upgrade_save((struct handover_writer *)o, c->id);
@@ -1608,11 +1607,14 @@ upgrade_restore_client(struct upgrade_reader *r)
 	}
 	c->tty.fg = (int)upr_u32(&o) - 1;
 	c->tty.bg = (int)upr_u32(&o) - 1;
-	if ((flags & CLIENT_TOOL) &&
-	    server_tool_upgrade_restore((struct handover_reader *)&o,
-	    c->id) != 0) {
-		r->error = 1;
-		return;
+	/*
+	 * In a version 5 stream a tool's subscriptions follow: requests' part
+	 * takes them in the bridge (handover_old_client).
+	 */
+	if (upgrade_bridge && (flags & CLIENT_TOOL) && o.left != 0) {
+		handover_old_client_keep(c->id, o.p, o.left);
+		o.p += o.left;
+		o.left = 0;
 	}
 	upgrade_skip_panel(&o, upgrade_version);
 	if ((flags & CLIENT_CELLS) && o.left != 0 &&
@@ -1666,8 +1668,6 @@ upgrade_busy(void)
 		return (xstrdup("a command started by tmux is still running"));
 	if (server_pending_ttys() != 0)
 		return (xstrdup("a client is connecting"));
-	if ((reason = server_tool_busy(ORDOS_NONE)) != NULL)
-		return (reason);
 	/*
 	 * Panes first: a client running a command is often the one asking for
 	 * the status (display -p), and would hide what holds the move.
@@ -1694,8 +1694,7 @@ upgrade_busy(void)
 		if (c->flags & (CLIENT_DEAD|CLIENT_EXIT|CLIENT_SUSPENDED))
 			xasprintf(&reason, "client %s is closing", c->name);
 		else if (c->flags & CLIENT_TOOL) {
-			/* An idle tool is carried; a request runs first. */
-			reason = server_tool_busy(c->id);
+			/* A tool's request: requests' part says. */
 		} else if ((c->flags & CLIENT_CELLS) &&
 		    ((c->tty.flags & TTY_OSC52QUERY) ||
 		    !TAILQ_EMPTY(&c->input_requests)))
@@ -1947,9 +1946,7 @@ upgrade_save(struct evbuffer *evb, int child, int child_pid, char **cause)
 	win32_pane_names_export(child);
 #endif
 	/* The errors kept for later subscribers, and their next number. */
-	server_tool_errors_export();
 	options_upgrade_save(evb, global_options);
-	server_tool_errors_exported();
 #ifdef _WIN32
 	/* Saved for the new build; this one carries on with its own handle. */
 	if ((oe = options_get_only(global_options, "@ordos-low-pipe")) != NULL)
@@ -2074,7 +2071,8 @@ sessions_restore(struct handover_reader *hr, uint32_t version, char **cause)
 	 * The stream's own version inside the bridge; version 1 of the part is
 	 * a version 5 stream's layout.
 	 */
-	if (HANDOVER_IS_OLD(version))
+	upgrade_bridge = HANDOVER_IS_OLD(version);
+	if (upgrade_bridge)
 		upgrade_version = version & ~HANDOVER_OLD_STREAM;
 	else
 		upgrade_version = 5;
@@ -2113,7 +2111,6 @@ sessions_restore(struct handover_reader *hr, uint32_t version, char **cause)
 	next_pane = upr_u32(&o);
 
 	options_upgrade_restore(r, global_options);
-	server_tool_errors_import();
 #ifdef _WIN32
 	win32_pane_names_import();
 	/* The low pipe, if the old build handed it over (win32_ipc_export). */
@@ -2245,6 +2242,7 @@ sessions_start(void)
 		    wp->pid);
 	}
 #endif
+	handover_old_clear();
 	recalculate_sizes();
 	TAILQ_FOREACH(c, &clients, entry) {
 		server_redraw_client(c);
@@ -2267,8 +2265,6 @@ sessions_moved(void)
 	 */
 	event_raise_text(EVENT_DEFAULTS_LATE, NULL);
 	session_set_changed();
-	server_tool_moved();
-	server_move_restored();
 	RB_FOREACH(w, windows, &windows)
 		window_update_focus(w);
 }

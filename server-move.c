@@ -2378,10 +2378,26 @@ static const struct move_waits server_move_waits = {
 };
 
 /* The move's registrations with the core (ORD-23), before it starts. */
+/*
+ * The move's own part (interfaces.md 4.2): its answer once the sessions process
+ * has moved, and its pending roles failed with the sessions process's move.
+ * Its state still rides in the global options (@ordos-move-*) until its step.
+ */
+static const struct handover_part move_part = {
+	.name = "move",
+	.version = 1,
+	.oldest = 1,
+	.may_start_empty = 1,
+
+	.failed = server_move_upgrade_failed,
+	.moved = server_move_restored,
+};
+
 void
 move_register(void)
 {
 	conductor_register();
+	handover_part_register(&move_part);
 	move_waits_register(&server_move_waits);
 	roles_tool_start_listen(server_move_start_asked);
 	event_listen(EVENT_CLIENT_LOST, server_move_client_lost, NULL);
