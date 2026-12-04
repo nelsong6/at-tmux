@@ -227,3 +227,12 @@ ord-23-split merge (the hub sends split-6's green head).
   `cargo build -j 4 --tests` clean, fmt clean; nothing run on this branch yet.
 - Next: merge the split's green crates head when the hub sends it, then one full cycle here;
   from then this is the renames' branch and ord-23-names is history.
+- The mover's users (the hub's audit): every Moving handler in the tools' ord-23-names
+  branches read. Only at-claude starts its move through the world: its window's and its
+  windowless host's update, and the restart the update starts; at-claude 23caff3 marks all
+  three (restartLater only when the update asks, not for a person's `at-claude restart`).
+  Successor starts (at-claude's host spawnmove, feed's alerts) are the move's own wait, never
+  told to the listener, so need no mark; music-core's follow (looper, tuner), spotify-player,
+  tuimail, fzt-automate and ordos's stand-in move by PaneRespawn; fisch, strip-protocol,
+  strip-owner, preview and tmux-throwaway start roles that are not moves. The rule is one
+  line in at-protocol docs/names/README.md (1777c1d).
