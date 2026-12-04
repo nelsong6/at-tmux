@@ -1989,6 +1989,8 @@ fn wait_shown_answers_once_the_window_has_shown() {
     world.run(&["set", "-g", "status-left", "changed"]);
     let gone = ask("primary");
     window.until("the change drawn", |g| g.text().contains("changed"));
+    // Closing, as a window does: it says so (Detach).
+    window.send(from_window::Message::Detach(Detach {}));
     drop(window);
     let gone = gone.recv_timeout(WAIT).expect("answered");
     assert!(gone.is_err(), "{gone:?}");
