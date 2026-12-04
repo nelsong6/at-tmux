@@ -533,6 +533,9 @@ Each is believed to change nothing anyone sees; none has run.
   read fails the client's restore as before, through the restore's -1.
 - W2.5 (the move): the cells' pen starts as the default cell's look written out (attr 0, fg,
   bg, us 8), not copied from `grid_default_cell`; the same values.
+- c37edf79 (split-5's fix): a ClientDetached event names the client that detached (it was "" from
+  3ea53c06 on). Shown by a tool subscribed to client events while a terminal client attaches
+  and detaches: ClientAttached and ClientDetached both carry `client-<pid>`.
 
 ### Found by the reviewer's read (split-4), each fixed in its own commit
 
@@ -564,7 +567,94 @@ and queue pass, objects.c's window handling against 3292a4e7^'s server-window.c 
 mouse, paste, focus, resize, clipboard, detach), and tty-cells.c's blocking. **Not read**, for
 the next reader or the first run to aim at: roles/started.c (552 lines changed) and the rest of
 roles/, requests/server-tool.c beyond client lost and the queue pass, server-move.c and
-server-upgrade.c (the move's side), and tty-cells.c's W2.2 rewrite beyond blocking.
+server-upgrade.c (the move's side), and tty-cells.c's W2.2 rewrite beyond blocking. (split-5
+read all of these: below.)
+
+### split-5's read (007fc0f3.. against c37edf79; ORD-23, TMUX-287)
+
+Each file compared with 007fc0f3 (`git diff -M`), and for the files the att-55 merge also
+touched, with 3fa364bd, so that only the cut's edits show; every public call a moved body now
+makes was read in the core (objects.c, answer.c, registry.c, options.c, handover.c, job.c) and
+compared with the code it replaced.
+
+**Found and fixed, its own commit:**
+
+- **3ea53c06 (requests) emptied the client's name in every ClientDetached event** (fixed in
+  c37edf79). requests' ClientAttached and ClientDetached asked `client_name(number)`;
+  notify.c raises client-detached from `server_client_lost` after `TAILQ_REMOVE(&clients)`,
+  where the number finds only a held client (a tool with a request running), so a person's
+  terminal or a window detaching gave a ClientDetached with name "". At 007fc0f3
+  `server_tool_notify` read `c->name` from the client it was handed. EVENT_NOTIFICATION's
+  facts now carry the client's name (`text`, events.h), and both events take it there.
+
+**Read and found the same:**
+
+- roles/started.c, whole: `started_start` (the asker's pane: `pane_exists` where
+  `window_pane_find_by_id` was, `pane_of_pid(asker, 1)` the old live-pane walk; `pane_succeed`
+  is the old `started_spawn_pane` whole, the cwd fallback, the pane's words, pid and process
+  watch included), `started_revert` (`pane_take_back` restores the console only when the pane
+  has one and sets the pid either way, as before), `started_watch_end_pid` and
+  `started_role_coming` (`client_of_process` with window 1 and 0: the two old walks),
+  `started_save`/`_adopt` (`option_server_set`/`_get`: the same options call, NULL only when
+  the option is absent), the pane expectations (spawned, exited, gone: each raise is made while
+  the pane is in the tree, and `pane_text` is the old `started_pane_text`), `started_client_lost`
+  (raised before the client leaves the list), the answers (identical to
+  `server_tool_started`/`_role_state`), and the move's pane helpers now `roles_*` (identical to
+  `server_move_pane_words`, `move_role_of`, `move_folder`, `move_stem`; `roles_pane_role` is
+  `server_move_pane_role`, a pane with no words included). The `telling` guard came with the
+  att-55 merge, not the cut.
+- the rest of roles/: cmd-start-program.c (the caller's pane, the -N asker, -K kept in
+  `@start-program-key`, the move told of a tool's start through `roles_tool_start_listen`),
+  cmd-processes.c (`pane_of_pid(owner, 0)` is the old walk over every pane), cmd-role.c,
+  at-defaults.c (`option_entry_set` uses the entry's owner, `command_queue_list` the old
+  append), at-programs.c (`option_server_array_set` returns 1 for a missing option, as
+  `options_get` returned, so no message; `command_insert_after` builds the same state;
+  `at_queue` is `cmd_parse_and_append`), resident.c (`job_start` passes the old `job_run`
+  arguments one to one), cmd-open-outside.c, listening.c, register.c.
+- requests/server-tool.c, whole: the answer sink (every core `answer_*` returns 0 with no
+  sink, which is what the removed `cmdq_get_answer(item) == NULL` checks did; picker rows and
+  picked carry the same bytes), field typing (`format_typed_from_value` is the old switch,
+  the zero time included), show-options' typing, option changed (`option_where` and
+  `option_typed` are the old owner walk and typing, global window options scope WINDOW with no
+  target), the caller's pane (`pane_of_process` is the old pane walk per platform,
+  `process_owner` the jobs then roles' record), events and subscriptions (`connection_send`
+  numbers equal MSG_LANGUAGE_*), identify (`client_become_tool` before `EVENT_TOOL_CONNECTED`;
+  the name is set before roles hears it, which reads only the pid), dispatch (registered at
+  the old place in `server_client_dispatch`; `client_is_identified` tests CELLS and
+  IDENTIFIED), waits, WaitMove (the core's `move_wait`), lost (only a tool, as before; it holds
+  the client while its queue drains), the queue pass, busy, hand-over.
+- server-move.c (the pane helpers to roles, `started_expect_pane` by number, client lost by
+  number while the client is in the list; the movers are the att-55 merge's) and
+  server-upgrade.c (calls by number; a restored client is in the list from
+  `server_client_create`, so requests and the window find it; the busy and wait-logging
+  changes are the merge's).
+- window/tty-cells.c, whole: the model (only cx and cy come back from a backend call; every
+  other field the old code wrote on `struct tty` goes through a `draw_terminal_*` call: block,
+  discarding, begin, inherited, colours), the region (`margins` is the old DECSLRM and
+  not-line-sized test), clear, scroll, shift, lines, put, putn, control, code, cursor, flush,
+  start, exit (`client_leaving` maps the exit types and messages as before), colours, the
+  hand-over pair, and the backend wrappers.
+- window/tty-at.c, whole, against 007fc0f3's tty-at.c: send (`tty_cells_has` for TTY_CELLS,
+  `draw_terminal_write_whole` writes then sets NOBLOCK as before), hello, answered, store,
+  place, drop, reset, spare space (`client_rows_above`, `client_tab`, `tab_panes`, `pane_place`
+  carry the old expressions), effects, dealing (`tab_list` is the windows tree's order),
+  backgrounds, the reply parser.
+- window/server-window.c's registrations and listeners, wait-shown and raise-window (against
+  007fc0f3's entries and execs: flags, usage, target, the window chosen, the key pressed).
+- The registration points: src/lib.rs registers flight, requests, roles, the move and the
+  window once, before `tmux_main`, in every process, so a move's new build (the same program
+  started again) has them before it reads the stream; client-lost's listeners run roles
+  (first), requests, the move, the window. Command lookup is linear, so registered entries'
+  places change only listing order; no two pieces claim one noun.
+- The fixed slips' neighbours: the backend gates left in the core (input.c's palette answer,
+  the loop's flush, check_exit, tty_free) each match the old CLIENT_CELLS or TTY_CELLS test,
+  since a window's backend is set in the handler that marks it a window. A public name clashing
+  with a static elsewhere is refused by gcc (all 177 files checked) and by MSVC (C2375).
+
+**Unread:** nothing in the cut's files. Not a slip of the cut, noted once: tmux.c's C `main`
+(the CMake and autotools builds) registers no piece, but those builds compile no
+requests/server-tool.c and have not linked since before 007fc0f3, so no build that runs is
+affected.
 
 ## The Linux build and undeclared calls (found)
 
@@ -661,6 +751,7 @@ cutover build, as interfaces.md says.
 | 6e8c1512 | client.c rename | built with what follows | nothing |
 | eb133d84 | 3d window W2.5 | built and linked (cargo build -j 4); every C file syntax-checked in WSL | nothing |
 | d723e8b4 | review fix (check_exit) | built and linked (cargo build -j 4) | nothing |
+| c37edf79 | review fix (ClientDetached's name) | built and linked (cargo build -j 4); every C file syntax-checked in WSL (177: only strlcpy, strlcat, closefrom and SYS_pidfd_getfd) | nothing |
 
 The WSL checks are `gcc -fsyntax-only` with build.rs's Linux flags; WSL here is Ubuntu 20.04
 (glibc 2.31), which lacks `strlcpy`, `strlcat` and `closefrom`, so those three are reported
@@ -672,6 +763,6 @@ changed ones, since a public header's new name can clash with any file's static.
 ## Next
 
 The window link is cut (W2.5). Left: run the stack (oldest first from 7938c497; no Linux head
-from 3292a4e7 to 19ca5c0d), aimed first at "Changes of behaviour to prove first" and the
-files the reviewer's read did not reach; the link's own move request dropped (its step 5, a
+from 3292a4e7 to 19ca5c0d), aimed first at "Changes of behaviour to prove first" (the
+reviewer's read now covers every file of the cut: split-5's read above); the link's own move request dropped (its step 5, a
 change of behaviour); then the move (step 4, as written down above), then the crates (step 5).
