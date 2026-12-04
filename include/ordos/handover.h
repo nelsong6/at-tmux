@@ -61,8 +61,57 @@ size_t		 handover_left(struct handover_reader *);
 /* Whether anything read so far was short or malformed. */
 int		 handover_failed(struct handover_reader *);
 
-/* The new build's process, which the platform copies handles into. */
-struct handover_child;
+/* A writer or reader of its own, over bytes (the conductor's frame). */
+struct handover_writer *handover_writer_new(void);
+const void	*handover_writer_data(struct handover_writer *, size_t *);
+void		 handover_writer_free(struct handover_writer *);
+struct handover_reader *handover_reader_new(const void *, size_t);
+
+/*
+ * A part's restore called for its share of a stream from before parts (the
+ * cutover's bridge from tmux's upgrade-server, stream version 5): the version
+ * it is given is HANDOVER_OLD_STREAM plus that stream's version. No part's own
+ * version reaches it. Only sessions has bytes there; every other piece takes
+ * its state from where the old build kept it (a hidden option, the bytes after
+ * a client's record: handover_old_client).
+ */
+#define HANDOVER_OLD_STREAM 0x80000000u
+#define HANDOVER_IS_OLD(v) (((v) & HANDOVER_OLD_STREAM) != 0)
+
+/*
+ * The new build's process, which the platform copies handles into. On Linux
+ * and macOS the new build is started from this one after the parts are saved
+ * and inherits every descriptor at the same number: a part lists each it hands
+ * over with handover_keep_fd.
+ */
+struct handover_child {
+#ifdef _WIN32
+	void		*process;	/* its process handle */
+	unsigned long	 pid;
+#else
+	int		 pid;		/* -1: started once the parts are saved */
+#endif
+};
+#ifndef _WIN32
+void		 handover_keep_fd(int);
+const int	*handover_kept_fds(unsigned int *);
+void		 handover_kept_reset(void);
+#endif
+
+/*
+ * The listening socket a part took over in the new build, which the server
+ * goes on listening on (-1 if none was handed over).
+ */
+void		 handover_set_listen(int);
+int		 handover_listen(void);
+
+/*
+ * How the server starts when an older build hands it over: the conductor
+ * registers it (the move), the core calls it, and it returns the listening
+ * socket or exits, leaving the old build to carry on.
+ */
+void		 handover_restore_set(int (*)(void));
+int		 handover_restore_run(void);
 
 /* One piece's part. A function it doesn't need is NULL. */
 struct handover_part {
@@ -108,5 +157,7 @@ void	move_wait_carried(uint64_t, move_wait_cb, void *);
 void	handover_part_register(const struct handover_part *);
 /* The registered part named, or NULL. */
 const struct handover_part *handover_part_find(const char *);
+/* The i'th part registered, or NULL past the last. */
+const struct handover_part *handover_part_at(unsigned int);
 
 #endif /* ORDOS_HANDOVER_H */

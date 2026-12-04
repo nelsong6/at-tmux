@@ -3668,10 +3668,11 @@ void		 upr_utf8(struct upgrade_reader *, struct utf8_data *);
 void		 upw_link(struct evbuffer *, struct hyperlinks *, u_int);
 u_int		 upr_link(struct upgrade_reader *, struct hyperlinks *);
 extern int	 server_upgrading;
+void		 server_upgrade_register(void);
+/* move/conductor.c */
 int		 server_upgrade_request(const char *, char **);
-void		 server_upgrade_loop(void);
 const char	*server_upgrade_status(void);
-int		 server_upgrade_restore(void);
+void		 conductor_register(void);
 int		 server_upgrade_export_pane(struct window_pane *, pid_t,
 		     const char *, char **);
 int		 server_upgrade_import_pane(struct window_pane *, const char *,

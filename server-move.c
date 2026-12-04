@@ -2381,6 +2381,7 @@ static const struct move_waits server_move_waits = {
 void
 move_register(void)
 {
+	conductor_register();
 	move_waits_register(&server_move_waits);
 	roles_tool_start_listen(server_move_start_asked);
 	event_listen(EVENT_CLIENT_LOST, server_move_client_lost, NULL);

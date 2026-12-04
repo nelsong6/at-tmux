@@ -78,6 +78,8 @@ enum event_kind {
 				   (at-protocol spare space) ends */
 	EVENT_CLIENT_REDRAWN,	/* client: its screen was drawn again whole */
 	EVENT_DRAWN,		/* every client's drawing of this pass is sent */
+	EVENT_LOOP_DONE,	/* a pass of the server loop has run its queues
+				   and drawn its clients */
 	EVENT_COUNT
 };
 

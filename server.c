@@ -437,8 +437,9 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 	handed = (getenv("TMUX_UPGRADE") != NULL);
 
 #ifdef HAVE_SERVER_UPGRADE
+	server_upgrade_register();
 	if (getenv("TMUX_UPGRADE") != NULL) {
-		server_fd = server_upgrade_restore();
+		server_fd = handover_restore_run();
 		server_fd = server_own_endpoint(server_fd, flags);
 		setblocking(server_fd, 0);
 	} else
@@ -536,7 +537,7 @@ server_loop(void)
 	} while (items != 0);
 
 	server_client_loop();
-	server_upgrade_loop();
+	event_raise_text(EVENT_LOOP_DONE, NULL);
 
 	if (!options_get_number(global_options, "exit-empty") && !server_exit)
 		return (0);

@@ -2553,11 +2553,20 @@ format_cb_server_sessions(__unused struct format_tree *ft)
 }
 
 #ifdef HAVE_SERVER_UPGRADE
-/* Callback for server_upgrade. */
+/* Callback for server_upgrade: the move registers it (ORD-23). */
 static struct format_text
 format_cb_server_upgrade(__unused struct format_tree *ft)
 {
-	return (format_text(xstrdup(server_upgrade_status())));
+	format_field_cb		 cb;
+	struct format_place	 place;
+	char			*value;
+
+	if ((cb = format_registered("server_upgrade")) == NULL)
+		return (format_text(xstrdup("")));
+	place.client = place.session = place.tab = place.pane = ORDOS_NONE;
+	if ((value = cb(&place)) == NULL)
+		return (format_text(xstrdup("")));
+	return (format_text(value));
 }
 #endif
 

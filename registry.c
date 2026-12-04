@@ -689,6 +689,12 @@ handover_part_register(const struct handover_part *part)
 }
 
 const struct handover_part *
+handover_part_at(u_int i)
+{
+	return (i < registry_nparts ? registry_parts[i] : NULL);
+}
+
+const struct handover_part *
 handover_part_find(const char *name)
 {
 	u_int	i;

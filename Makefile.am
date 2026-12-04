@@ -207,6 +207,7 @@ dist_tmux_SOURCES = \
 	server-fn.c \
 	server-low.c \
 	server-upgrade.c \
+	move/conductor.c \
 	server.c \
 	session-set.c \
 	session.c \

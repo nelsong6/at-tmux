@@ -181,6 +181,7 @@ set(TMUX_SOURCES
     server-fn.c
     server-low.c
     server-upgrade.c
+    move/conductor.c
     session-set.c
     session.c
     sort.c

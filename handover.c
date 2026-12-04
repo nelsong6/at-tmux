@@ -128,4 +128,94 @@ handover_failed(struct handover_reader *r)
 	return (HR(r)->error);
 }
 
+struct handover_writer *
+handover_writer_new(void)
+{
+	return (handover_object_new());
+}
+
+const void *
+handover_writer_data(struct handover_writer *w, size_t *size)
+{
+	*size = EVBUFFER_LENGTH(HW(w));
+	return (EVBUFFER_DATA(HW(w)));
+}
+
+void
+handover_writer_free(struct handover_writer *w)
+{
+	evbuffer_free(HW(w));
+}
+
+struct handover_reader *
+handover_reader_new(const void *data, size_t size)
+{
+	struct upgrade_reader	*r;
+
+	r = xcalloc(1, sizeof *r);
+	r->p = data;
+	r->left = size;
+	return ((struct handover_reader *)r);
+}
+
+#ifndef _WIN32
+/* The descriptors the new build inherits at the same number. */
+static int	*handover_fds;
+static u_int	 handover_nfds;
+
+void
+handover_keep_fd(int fd)
+{
+	handover_fds = xreallocarray(handover_fds, handover_nfds + 1,
+	    sizeof *handover_fds);
+	handover_fds[handover_nfds++] = fd;
+}
+
+const int *
+handover_kept_fds(u_int *n)
+{
+	*n = handover_nfds;
+	return (handover_fds);
+}
+
+void
+handover_kept_reset(void)
+{
+	free(handover_fds);
+	handover_fds = NULL;
+	handover_nfds = 0;
+}
+#endif
+
+static int	handover_listen_fd = -1;
+
+void
+handover_set_listen(int fd)
+{
+	handover_listen_fd = fd;
+}
+
+int
+handover_listen(void)
+{
+	return (handover_listen_fd);
+}
+
+static int	(*handover_restorer)(void);
+
+void
+handover_restore_set(int (*restore)(void))
+{
+	handover_restorer = restore;
+}
+
+/* No conductor registered: this build can't take a server over. */
+int
+handover_restore_run(void)
+{
+	if (handover_restorer == NULL)
+		fatalx("no move is registered to take the server over");
+	return (handover_restorer());
+}
+
 #endif
