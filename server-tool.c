@@ -263,6 +263,10 @@ SERVER_TOOL_SETTER(started, At__RoleInstance, started,
     AT__ANSWER__ANSWER_STARTED)
 SERVER_TOOL_SETTER(role_state, At__RoleState, role_state,
     AT__ANSWER__ANSWER_ROLE_STATE)
+SERVER_TOOL_SETTER(processes, At__Processes, processes,
+    AT__ANSWER__ANSWER_PROCESSES)
+SERVER_TOOL_SETTER(usages, At__Usages, usages, AT__ANSWER__ANSWER_USAGES)
+SERVER_TOOL_SETTER(window, At__WindowShown, window, AT__ANSWER__ANSWER_WINDOW)
 
 /* ------------------------------------------- answers in tmux's own terms */
 
