@@ -1418,6 +1418,8 @@ fn innermost_world_wins() {
         name: format!("att55-inner-{}", std::process::id()),
         dir: std::env::temp_dir().join(format!("att55-inner-{}", std::process::id())),
     };
+    // Its commands run in its folder, which must be there before it is.
+    std::fs::create_dir_all(&inner.dir).unwrap();
     tool.new_window(NewWindow {
         target: Some(session("primary")),
         detached: true,
