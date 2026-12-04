@@ -359,8 +359,12 @@ static const char *const at_commands[] = {
 static const char *const at_late_commands[] = {
 	"source-file -q \"" AT_LOCAL "/at-home/programs.conf\"",
 };
+/*
+ * Once a world: a build that took over a running one (upgrade-server) has the
+ * mark carried with the options and starts nothing the table already started.
+ */
 static const char at_programs_start[] =
-	"if -F '" AT_SERVER "' { if -F '#{@at-programs-start}' { run-shell -C '#{E:@at-programs-start}' } ; set -g @at-programs-started 1 }";
+	"if -F '#{&&:" AT_SERVER ",#{!:#{@at-programs-started}}}' { if -F '#{@at-programs-start}' { run-shell -C '#{E:@at-programs-start}' } ; set -g @at-programs-started 1 }";
 
 /* Give a new option the at system's default, where it has one. */
 void

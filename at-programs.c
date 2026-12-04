@@ -1076,6 +1076,28 @@ at_program_running(struct at_program *p)
 	return (found);
 }
 
+/*
+ * Is start one this table composes itself? Then it is no start programs.conf
+ * gave: composing over a composition already made (an upgraded build, which is
+ * handed @at-programs-start) must give it again, not each start twice.
+ */
+static int
+at_programs_own_start(struct at_programs *declared, const char *start)
+{
+	char	*own;
+	u_int	 i;
+	int	 found = 0;
+
+	for (i = 0; i < declared->n && !found; i++) {
+		if (declared->list[i]->window)
+			continue;
+		own = at_program_start(declared->list[i]);
+		found = strcmp(own, start) == 0;
+		free(own);
+	}
+	return (found);
+}
+
 /* Set @at-programs-start, and start what should be running and isn't. */
 static void
 at_programs_set_starts(struct at_programs *declared, int started)
@@ -1093,7 +1115,8 @@ at_programs_set_starts(struct at_programs *declared, int started)
 	if (*conf != '\0') {
 		parts = at_split(conf, &nparts);
 		for (i = 0; i < nparts; i++) {
-			if (at_programs_conf_start_declared(declared, parts[i]))
+			if (at_programs_conf_start_declared(declared, parts[i]) ||
+			    at_programs_own_start(declared, parts[i]))
 				continue;
 			at_cat(&starts, "%s%s", starts == NULL ? "" : " ; ",
 			    parts[i]);
