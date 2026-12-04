@@ -51,7 +51,7 @@ cmd_set_environment_exec(struct cmd *self, struct cmdq_item *item)
 	struct environ		*env;
 	const char		*name = args_string(args, 0), *value;
 	const char		*tflag;
-	char			*expanded = NULL;
+	char			*expanded = NULL, *before = NULL;
 	enum cmd_retval		 retval = CMD_RETURN_NORMAL;
 
 	if (*name == '\0') {
@@ -86,6 +86,8 @@ cmd_set_environment_exec(struct cmd *self, struct cmdq_item *item)
 		env = target->s->environ;
 	}
 
+	/* What a program would start with, to tell roles if it changes. */
+	before = environ_visible_copy(env, name);
 	if (args_has(args, 'u')) {
 		if (value != NULL) {
 			cmdq_error(item, "can't specify a value with -u");
@@ -112,8 +114,11 @@ cmd_set_environment_exec(struct cmd *self, struct cmdq_item *item)
 		else
 			environ_set(env, name, 0, "%s", value);
 	}
+	environ_changed(env, name, before);
+	before = NULL;
 
 out:
+	free(before);
 	free(expanded);
 	return (retval);
 }

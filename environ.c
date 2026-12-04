@@ -189,6 +189,56 @@ environ_unset(struct environ *env, const char *name)
 	free(envent);
 }
 
+/*
+ * What a program started from env would have for name, copied: NULL if it
+ * would have none (absent, removed with -r, or hidden).
+ */
+char *
+environ_visible_copy(struct environ *env, const char *name)
+{
+	struct environ_entry	*envent;
+
+	envent = environ_find(env, name);
+	if (envent == NULL || envent->value == NULL ||
+	    (envent->flags & ENVIRON_HIDDEN))
+		return (NULL);
+	return (xstrdup(envent->value));
+}
+
+/*
+ * After a change to name in env, given what a program would have had for it
+ * before (environ_visible_copy, freed here): if env is one of the world's
+ * environments (the global one or a session's) and what a program would start
+ * with now differs, every role that subscribed is told (EnvironmentChanged).
+ * A set to the value it had, or a change to a hidden variable, tells nothing;
+ * nor does an environment that is no session's yet (new-session's).
+ */
+void
+environ_changed(struct environ *env, const char *name, char *before)
+{
+	struct session	*s = NULL, *loop;
+	char		*after;
+
+	if (env != global_environ) {
+		RB_FOREACH(loop, sessions, &sessions) {
+			if (loop->environ == env) {
+				s = loop;
+				break;
+			}
+		}
+		if (s == NULL) {
+			free(before);
+			return;
+		}
+	}
+	after = environ_visible_copy(env, name);
+	if ((before == NULL) != (after == NULL) ||
+	    (before != NULL && strcmp(before, after) != 0))
+		server_tool_environment_changed(s, name, after);
+	free(after);
+	free(before);
+}
+
 /* Copy variables from a destination into a source environment. */
 void
 environ_update(struct options *oo, struct environ *src, struct environ *dst)
@@ -199,6 +249,7 @@ environ_update(struct options *oo, struct environ *src, struct environ *dst)
 	struct options_array_item	*a;
 	union options_value		*ov;
 	int				 found;
+	char				*before;
 
 	o = options_get(oo, "update-environment");
 	if (o == NULL)
@@ -209,12 +260,17 @@ environ_update(struct options *oo, struct environ *src, struct environ *dst)
 		found = 0;
 		RB_FOREACH_SAFE(envent, environ, src, envent1) {
 			if (fnmatch(ov->string, envent->name, 0) == 0) {
+				before = environ_visible_copy(dst, envent->name);
 				environ_set(dst, envent->name, 0, "%s", envent->value);
+				environ_changed(dst, envent->name, before);
 				found = 1;
 			}
 		}
-		if (!found)
+		if (!found) {
+			before = environ_visible_copy(dst, ov->string);
 			environ_clear(dst, ov->string);
+			environ_changed(dst, ov->string, before);
+		}
 		a = options_array_next(a);
 	}
 }
@@ -289,6 +345,13 @@ environ_for_session(struct session *s, int no_TERM)
 		idx = -1;
 	environ_set(env, "TMUX", 0, "%s,%ld,%d", socket_path, (long)getpid(),
 	    idx);
+	/*
+	 * Which of the world's environments this is: the number of its last
+	 * change, from which the program can subscribe to the ones after
+	 * (Subscribe.environment_after), none missed and none twice.
+	 */
+	environ_set(env, "ORDOS_ENVIRONMENT", 0, "%llu",
+	    (unsigned long long)server_tool_environment_number());
 
 	return (env);
 }

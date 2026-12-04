@@ -858,48 +858,66 @@ server_tool_picked(struct cmdq_item *item, int status, struct evbuffer *out)
 /* ------------------------------------------------------ subscriptions */
 
 /*
- * The errors the sessions role has logged, kept so a subscriber that comes
- * later (a view started after the world, or one resubscribing after a
- * respawn) is sent what it missed before the live ones (Subscribe.errors_after,
- * the house's rule that a reconnect replays from its cursor). Each is numbered
- * from 1 and kept packed. The bound is 256: an error line is a few hundred
- * bytes, so at most about a hundred kilobytes, carried across upgrade-server
- * as one option; a burst longer than that (a role failing in a loop) is the
- * same line over and over, and its latest 256 say what is wrong.
+ * Events the sessions role keeps, numbered, so a subscriber that comes later
+ * (a view started after the world, one resubscribing after a respawn, a role
+ * that asks from the environment it started with) is sent what it missed
+ * before the live ones (the house's rule that a reconnect replays from its
+ * cursor). Two kinds are kept: the errors it logged (ErrorLogged,
+ * Subscribe.errors_after) and the changes to the world's environments
+ * (EnvironmentChanged, Subscribe.environment_after). Each is numbered from 1
+ * in its own count and kept packed. The bound is 256 of each: an error line or
+ * a variable is a few hundred bytes (a PATH a few thousand), so at most about
+ * a megabyte, carried across upgrade-server as one option each; a burst
+ * longer than that is the same line over and over, and its latest 256 say
+ * what is wrong.
  */
-#define SERVER_TOOL_ERRORS_KEPT 256
-struct kept_error {
+#define SERVER_TOOL_KEPT 256
+struct kept_event {
 	uint64_t	 number;
 	uint8_t		*buf;
 	size_t		 len;
 };
-static struct kept_error	 server_tool_errors[SERVER_TOOL_ERRORS_KEPT];
-static u_int			 server_tool_errors_first, server_tool_errors_n;
-static uint64_t			 server_tool_errors_next = 1;
+struct kept_events {
+	const char		*option;	/* carried across upgrade-server */
+	At__EventKind		 kind;
+	struct kept_event	 ring[SERVER_TOOL_KEPT];
+	u_int			 first;
+	u_int			 n;
+	uint64_t		 next;
+};
+static struct kept_events	 server_tool_errors = {
+	.option = "@ordos-errors",
+	.kind = AT__EVENT_KIND__EVENT_ERROR_LOGGED,
+	.next = 1
+};
+static struct kept_events	 server_tool_env_changes = {
+	.option = "@ordos-environment",
+	.kind = AT__EVENT_KIND__EVENT_ENVIRONMENT_CHANGED,
+	.next = 1
+};
 
-/* Keep an error, packed; the oldest goes once SERVER_TOOL_ERRORS_KEPT are. */
+/* Keep an event, packed; the oldest goes once SERVER_TOOL_KEPT are. */
 static void
-server_tool_keep_error(uint64_t number, uint8_t *buf, size_t len)
+server_tool_keep(struct kept_events *k, uint64_t number, uint8_t *buf,
+    size_t len)
 {
-	struct kept_error	*ke;
+	struct kept_event	*ke;
 	u_int			 slot;
 
-	if (server_tool_errors_n == SERVER_TOOL_ERRORS_KEPT) {
-		ke = &server_tool_errors[server_tool_errors_first];
+	if (k->n == SERVER_TOOL_KEPT) {
+		ke = &k->ring[k->first];
 		free(ke->buf);
-		server_tool_errors_first = (server_tool_errors_first + 1) %
-		    SERVER_TOOL_ERRORS_KEPT;
-		server_tool_errors_n--;
+		k->first = (k->first + 1) % SERVER_TOOL_KEPT;
+		k->n--;
 	}
-	slot = (server_tool_errors_first + server_tool_errors_n) %
-	    SERVER_TOOL_ERRORS_KEPT;
-	ke = &server_tool_errors[slot];
+	slot = (k->first + k->n) % SERVER_TOOL_KEPT;
+	ke = &k->ring[slot];
 	ke->number = number;
 	ke->buf = buf;
 	ke->len = len;
-	server_tool_errors_n++;
-	if (number >= server_tool_errors_next)
-		server_tool_errors_next = number + 1;
+	k->n++;
+	if (number >= k->next)
+		k->next = number + 1;
 }
 
 /* One event to one subscription. */
@@ -924,78 +942,116 @@ server_tool_send_event(struct tool_sub *sub, At__Event *ev)
 }
 
 /*
- * A new subscription to errors is first sent the kept ones numbered after the
- * number it gives (or all of them); the server's one thread means no live error
- * comes between these and the next, so none is missed or sent twice.
+ * The kept events of one kind numbered after the number a subscription gives
+ * (all of them if it gives none), to it.
  */
 static void
-server_tool_replay_errors(struct tool_sub *sub, const At__Subscribe *m)
+server_tool_replay_kept(struct tool_sub *sub, struct kept_events *k,
+    int has_after, uint64_t after)
 {
-	struct kept_error	*ke;
+	struct kept_event	*ke;
 	At__Event		 ev = AT__EVENT__INIT;
-	At__ErrorLogged		*el;
+	ProtobufCMessage	*m;
 	u_int			 i;
 
-	if (~sub->kinds & (1U << AT__EVENT_KIND__EVENT_ERROR_LOGGED))
+	if (~sub->kinds & (1U << k->kind))
 		return;
-	for (i = 0; i < server_tool_errors_n; i++) {
-		ke = &server_tool_errors[(server_tool_errors_first + i) %
-		    SERVER_TOOL_ERRORS_KEPT];
-		if (m->_errors_after_case ==
-		    AT__SUBSCRIBE___ERRORS_AFTER_ERRORS_AFTER &&
-		    ke->number <= m->errors_after)
+	for (i = 0; i < k->n; i++) {
+		ke = &k->ring[(k->first + i) % SERVER_TOOL_KEPT];
+		if (has_after && ke->number <= after)
 			continue;
-		el = at__error_logged__unpack(NULL, ke->len, ke->buf);
-		if (el == NULL)
+		if (k->kind == AT__EVENT_KIND__EVENT_ERROR_LOGGED) {
+			m = protobuf_c_message_unpack(
+			    &at__error_logged__descriptor, NULL, ke->len,
+			    ke->buf);
+			ev.event_case = AT__EVENT__EVENT_ERROR_LOGGED;
+			ev.error_logged = (At__ErrorLogged *)m;
+		} else {
+			m = protobuf_c_message_unpack(
+			    &at__environment_changed__descriptor, NULL,
+			    ke->len, ke->buf);
+			ev.event_case = AT__EVENT__EVENT_ENVIRONMENT_CHANGED;
+			ev.environment_changed = (At__EnvironmentChanged *)m;
+		}
+		if (m == NULL)
 			continue;
-		ev.event_case = AT__EVENT__EVENT_ERROR_LOGGED;
-		ev.error_logged = el;
 		server_tool_send_event(sub, &ev);
-		at__error_logged__free_unpacked(el, NULL);
+		protobuf_c_message_free_unpacked(m, NULL);
 	}
 }
 
 /*
- * upgrade-server: the kept errors and the next number, as one option the new
- * build reads (server_tool_errors_import): the next number, then each error's
- * number and packed bytes in hex, oldest first.
+ * A new subscription is first sent the kept errors and environment changes
+ * numbered after the numbers it gives (or all of them); the server's one
+ * thread means no live one comes between these and the next, so none is
+ * missed or sent twice.
  */
-void
-server_tool_errors_export(void)
+static void
+server_tool_replay(struct tool_sub *sub, const At__Subscribe *m)
+{
+	server_tool_replay_kept(sub, &server_tool_errors,
+	    m->_errors_after_case == AT__SUBSCRIBE___ERRORS_AFTER_ERRORS_AFTER,
+	    m->errors_after);
+	server_tool_replay_kept(sub, &server_tool_env_changes,
+	    m->_environment_after_case ==
+	    AT__SUBSCRIBE___ENVIRONMENT_AFTER_ENVIRONMENT_AFTER,
+	    m->environment_after);
+}
+
+/*
+ * upgrade-server: one kind's kept events and its next number, as one option
+ * the new build reads (server_tool_kept_import): the next number, then each
+ * event's number and packed bytes in hex, oldest first.
+ */
+static void
+server_tool_export_kept(struct kept_events *k)
 {
 	struct evbuffer		*evb;
-	struct kept_error	*ke;
+	struct kept_event	*ke;
 	u_int			 i;
 	size_t			 j;
 
 	evb = evbuffer_new();
-	evbuffer_add_printf(evb, "%llu",
-	    (unsigned long long)server_tool_errors_next);
-	for (i = 0; i < server_tool_errors_n; i++) {
-		ke = &server_tool_errors[(server_tool_errors_first + i) %
-		    SERVER_TOOL_ERRORS_KEPT];
+	evbuffer_add_printf(evb, "%llu", (unsigned long long)k->next);
+	for (i = 0; i < k->n; i++) {
+		ke = &k->ring[(k->first + i) % SERVER_TOOL_KEPT];
 		evbuffer_add_printf(evb, ";%llu:", (unsigned long long)ke->number);
 		for (j = 0; j < ke->len; j++)
 			evbuffer_add_printf(evb, "%02x", ke->buf[j]);
 	}
-	options_set_string(global_options, "@ordos-errors", 0, "%.*s",
+	options_set_string(global_options, k->option, 0, "%.*s",
 	    (int)EVBUFFER_LENGTH(evb), (const char *)EVBUFFER_DATA(evb));
 	evbuffer_free(evb);
 }
 
-/* Saved for the new build: this one carries on keeping them itself. */
+/* The kept errors and environment changes, for the new build. */
 void
-server_tool_errors_exported(void)
+server_tool_kept_export(void)
 {
-	struct options_entry	*o;
-
-	if ((o = options_get_only(global_options, "@ordos-errors")) != NULL)
-		options_remove_or_default(o, -1, NULL);
+	server_tool_export_kept(&server_tool_errors);
+	server_tool_export_kept(&server_tool_env_changes);
 }
 
-/* The errors an older build kept, if it handed them over. */
+/* Saved for the new build: this one carries on keeping them itself. */
 void
-server_tool_errors_import(void)
+server_tool_kept_exported(void)
+{
+	struct kept_events	*kinds[] = {
+		&server_tool_errors, &server_tool_env_changes
+	};
+	struct options_entry	*o;
+	u_int			 i;
+
+	for (i = 0; i < nitems(kinds); i++) {
+		o = options_get_only(global_options, kinds[i]->option);
+		if (o != NULL)
+			options_remove_or_default(o, -1, NULL);
+	}
+}
+
+/* One kind's kept events, if an older build handed them over. */
+static void
+server_tool_import_kept(struct kept_events *k)
 {
 	struct options_entry	*o;
 	char			*copy, *next, *item, *colon;
@@ -1004,10 +1060,10 @@ server_tool_errors_import(void)
 	uint64_t		 number;
 	u_int			 byte;
 
-	o = options_get_only(global_options, "@ordos-errors");
+	o = options_get_only(global_options, k->option);
 	if (o == NULL)
 		return;
-	copy = xstrdup(options_get_string(global_options, "@ordos-errors"));
+	copy = xstrdup(options_get_string(global_options, k->option));
 	options_remove_or_default(o, -1, NULL);
 	next = copy;
 	item = strsep(&next, ";");
@@ -1027,11 +1083,30 @@ server_tool_errors_import(void)
 			free(buf);
 			continue;
 		}
-		server_tool_keep_error(strtoull(item, NULL, 10), buf, len);
+		server_tool_keep(k, strtoull(item, NULL, 10), buf, len);
 	}
-	if (number > server_tool_errors_next)
-		server_tool_errors_next = number;
+	if (number > k->next)
+		k->next = number;
 	free(copy);
+}
+
+/* The errors and environment changes an older build kept. */
+void
+server_tool_kept_import(void)
+{
+	server_tool_import_kept(&server_tool_errors);
+	server_tool_import_kept(&server_tool_env_changes);
+}
+
+/*
+ * The number of the world's last environment change (0 before any), which
+ * every program the world starts is given as ORDOS_ENVIRONMENT, so it can
+ * subscribe from exactly the environment it started with.
+ */
+uint64_t
+server_tool_environment_number(void)
+{
+	return (server_tool_env_changes.next - 1);
 }
 
 static struct tool_sub *
@@ -1147,6 +1222,9 @@ SERVER_TOOL_EMITTER(moved, At__Moved, moved, AT__EVENT__EVENT_MOVED,
     AT__EVENT_KIND__EVENT_MOVED)
 SERVER_TOOL_EMITTER(error_logged, At__ErrorLogged, error_logged,
     AT__EVENT__EVENT_ERROR_LOGGED, AT__EVENT_KIND__EVENT_ERROR_LOGGED)
+SERVER_TOOL_EMITTER(environment_changed, At__EnvironmentChanged,
+    environment_changed, AT__EVENT__EVENT_ENVIRONMENT_CHANGED,
+    AT__EVENT_KIND__EVENT_ENVIRONMENT_CHANGED)
 
 /* --------------------------------------------------------- the events */
 
@@ -1320,7 +1398,7 @@ server_tool_error_logged(const char *message, const char **keys,
 	at__error_logged__init(m);
 	m->message = xstrdup(message);
 	m->time = (int64_t)time(NULL);
-	m->number = server_tool_errors_next++;
+	m->number = server_tool_errors.next++;
 	m->fields = xcalloc(n + 1, sizeof *m->fields);
 	for (i = 0; i < n; i++) {
 		f = xcalloc(1, sizeof *f);
@@ -1332,12 +1410,58 @@ server_tool_error_logged(const char *message, const char **keys,
 	len = at__error_logged__get_packed_size(m);
 	buf = xmalloc(len == 0 ? 1 : len);
 	at__error_logged__pack(m, buf);
-	server_tool_keep_error(m->number, buf, len);
+	server_tool_keep(&server_tool_errors, m->number, buf, len);
 	if (!server_tool_wants(AT__EVENT_KIND__EVENT_ERROR_LOGGED)) {
 		protobuf_c_message_free_unpacked(&m->base, NULL);
 		return;
 	}
 	at_glue_emit_error_logged(m);
+}
+
+/*
+ * What a program starts with changed in the global environment (s NULL) or a
+ * session's (environ.c's environ_changed): value is the new one, or NULL for
+ * none. Every change is numbered, kept and logged, wanted now or not; each
+ * role decides for itself what it means (kb ordos-environment-changed-event).
+ */
+void
+server_tool_environment_changed(struct session *s, const char *name,
+    const char *value)
+{
+	At__EnvironmentChanged	*m;
+	uint8_t			*buf;
+	size_t			 len;
+	char			 number[32], session[16];
+
+	m = xcalloc(1, sizeof *m);
+	at__environment_changed__init(m);
+	m->name = xstrdup(name);
+	if (value != NULL) {
+		m->_value_case = AT__ENVIRONMENT_CHANGED___VALUE_VALUE;
+		m->value = xstrdup(value);
+	}
+	if (s != NULL)
+		m->session = server_tool_session_id(s->id);
+	m->time = (int64_t)time(NULL);
+	m->number = server_tool_env_changes.next++;
+	len = at__environment_changed__get_packed_size(m);
+	buf = xmalloc(len == 0 ? 1 : len);
+	at__environment_changed__pack(m, buf);
+	server_tool_keep(&server_tool_env_changes, m->number, buf, len);
+
+	xsnprintf(number, sizeof number, "%llu",
+	    (unsigned long long)m->number);
+	if (s != NULL)
+		xsnprintf(session, sizeof session, "$%u", s->id);
+	log_event("environment changed", "name", name, "session",
+	    s != NULL ? session : NULL, "removed", value == NULL ? "yes" : NULL,
+	    "number", number, (char *)NULL);
+
+	if (!server_tool_wants(AT__EVENT_KIND__EVENT_ENVIRONMENT_CHANGED)) {
+		protobuf_c_message_free_unpacked(&m->base, NULL);
+		return;
+	}
+	at_glue_emit_environment_changed(m);
 }
 
 /* Where options are: their scope and, unless global, their owner. */
@@ -1848,7 +1972,7 @@ server_tool_queue(struct tool_request *tr, const At__Request *r, u_int *next)
 	ca->no_pane = server_tool_caller_nopane;
 	if (n == 1 && r->request_case == AT__REQUEST__REQUEST_SUBSCRIBE) {
 		/* In a Batch: its events come with the Batch's id. */
-		server_tool_replay_errors(server_tool_subscribe(c, tr->id,
+		server_tool_replay(server_tool_subscribe(c, tr->id,
 		    r->subscribe), r->subscribe);
 		ca->answer = server_tool_new_done();
 		return;
@@ -2387,8 +2511,8 @@ server_tool_dispatch(struct client *c, struct imsg *imsg)
 		done = server_tool_new_done();
 		server_tool_send(&taken, done);
 		at__answer__free_unpacked(done, NULL);
-		/* Then the errors it missed, before any live one. */
-		server_tool_replay_errors(sub, r->subscribe);
+		/* Then the errors and changes it missed, before any live one. */
+		server_tool_replay(sub, r->subscribe);
 		at__to_sessions__free_unpacked(ts, NULL);
 		return;
 	}
