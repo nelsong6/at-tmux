@@ -97,4 +97,58 @@ const char	*tab_name(unsigned int);
  */
 int		 pane_input_state(unsigned int, size_t *, uint64_t *);
 
+/* A client that is a window (its drawing goes as cells). */
+int		 client_is_window(unsigned int);
+/*
+ * The first client still connected whose process is pid (only a window's with
+ * window set), or ORDOS_NONE.
+ */
+unsigned int	 client_of_process(long, int);
+/* A client's current pane (its session's current tab's), or ORDOS_NONE. */
+unsigned int	 client_active_pane(unsigned int);
+/*
+ * The pane a tool client's caller is in: 0 with it, 1 for a caller in this
+ * world in no pane, -1 for none or not a tool. The piece that knows a tool's
+ * caller (requests) answers it (client_caller_register).
+ */
+int		 client_caller_pane(unsigned int, unsigned int *);
+void		 client_caller_register(int (*)(unsigned int, unsigned int *));
+
+/* A pane's program's process, or -1. */
+long		 pane_pid(unsigned int);
+/* The first pane whose program is pid (only one not yet exited with live). */
+unsigned int	 pane_of_pid(long, int);
+/* A copy of the words a pane runs (words_free): 0, or -1 for no pane. */
+int		 pane_words(unsigned int, int *, char ***);
+/* The folder a pane's program started in, or NULL. */
+const char	*pane_folder(unsigned int);
+/* Read what a pane's program has written and the pane has not yet read. */
+void		 pane_read_output(unsigned int);
+/*
+ * The text a pane's screen shows now, each row's trailing spaces left off, up
+ * to its last row with anything on it, its last tail bytes at most.
+ */
+char		*pane_text(unsigned int, size_t);
+
+struct environment;
+/*
+ * Start a program on a pane's own console as the pane's program from then on,
+ * in the pane's job (Windows): 0 with its process (pid and handle), or -1 with
+ * *cause set. cwd NULL or empty is the pane's folder.
+ */
+int		 pane_succeed(unsigned int, int, char **, const char *,
+		     struct environment *, long *, void **, char **);
+/* The pane's program is this process again (a successor that died, Windows). */
+void		 pane_take_back(unsigned int, void *, long);
+
+/* A key's name is one tmux knows (bind-key's). */
+int		 key_known(const char *);
+
+/*
+ * Queue, after what the server queues as it starts, the session set's start:
+ * the restore of the last set, then these commands (held while the set's
+ * folder can't be read).
+ */
+void		 session_set_queue_started(const char *);
+
 #endif /* ORDOS_OBJECTS_H */

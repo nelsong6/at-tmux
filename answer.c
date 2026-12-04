@@ -427,3 +427,235 @@ option_server_remove(const char *name)
 	if ((o = options_get_only(global_options, name)) != NULL)
 		options_remove_or_default(o, -1, NULL);
 }
+
+/* ---------------------------------------- a command's arguments and queue */
+
+void
+command_error(struct command_item *item, const char *fmt, ...)
+{
+	va_list	 ap;
+	char	*s;
+
+	va_start(ap, fmt);
+	xvasprintf(&s, fmt, ap);
+	va_end(ap);
+	cmdq_error((struct cmdq_item *)item, "%s", s);
+	free(s);
+}
+
+const char *
+command_args_get(struct command *cmd, u_char flag)
+{
+	return (args_get(cmd_get_args((struct cmd *)cmd), flag));
+}
+
+const char *
+command_args_string(struct command *cmd, u_int idx)
+{
+	return (args_string(cmd_get_args((struct cmd *)cmd), idx));
+}
+
+u_int
+command_args_count(struct command *cmd)
+{
+	return (args_count(cmd_get_args((struct cmd *)cmd)));
+}
+
+long long
+command_args_strtonum(struct command *cmd, u_char flag, long long minval,
+    long long maxval, char **cause)
+{
+	return (args_strtonum(cmd_get_args((struct cmd *)cmd), flag, minval,
+	    maxval, cause));
+}
+
+void
+command_args_vector(struct command *cmd, int *argc, char ***argv)
+{
+	args_to_vector(cmd_get_args((struct cmd *)cmd), argc, argv);
+}
+
+struct command_value *
+command_args_first_value(struct command *cmd, u_char flag)
+{
+	return ((struct command_value *)args_first_value(
+	    cmd_get_args((struct cmd *)cmd), flag));
+}
+
+struct command_value *
+command_args_next_value(struct command_value *value)
+{
+	return ((struct command_value *)args_next_value(
+	    (struct args_value *)value));
+}
+
+const char *
+command_value_string(struct command_value *value)
+{
+	return (((struct args_value *)value)->string);
+}
+
+u_int
+command_item_client(struct command_item *item)
+{
+	struct client	*c = cmdq_get_client((struct cmdq_item *)item);
+
+	return (c == NULL ? ORDOS_NONE : c->id);
+}
+
+void
+command_continue(struct command_item *item)
+{
+	cmdq_continue((struct cmdq_item *)item);
+}
+
+struct command_list *
+command_parse(const char *line, char **cause)
+{
+	struct cmd_parse_result	*pr;
+
+	pr = cmd_parse_from_string(line, NULL);
+	if (pr->status != CMD_PARSE_SUCCESS) {
+		*cause = pr->error;
+		return (NULL);
+	}
+	return ((struct command_list *)pr->cmdlist);
+}
+
+void
+command_insert_after(struct command_item *after, struct command_list *list)
+{
+	struct cmdq_item	*item = (struct cmdq_item *)after;
+	struct cmdq_state	*state;
+
+	state = cmdq_new_state(cmdq_get_current(item), NULL, 0);
+	cmdq_insert_after(item, cmdq_get_command((struct cmd_list *)list,
+	    state));
+	cmdq_free_state(state);
+}
+
+char *
+command_alias(const char *name)
+{
+	return (cmd_get_alias(name));
+}
+
+/* ---------------------------------------- options and the environment */
+
+const char *
+option_server_array_get(const char *name, u_int idx)
+{
+	struct options_entry	*o;
+	union options_value	*ov;
+
+	if ((o = options_get_only(global_options, name)) == NULL ||
+	    (ov = options_array_get(o, idx)) == NULL)
+		return (NULL);
+	return (ov->string);
+}
+
+int
+option_server_array_set(const char *name, u_int idx, const char *value,
+    char **cause)
+{
+	struct options_entry	*o;
+
+	if ((o = options_get(global_options, name)) == NULL)
+		return (1);
+	return (options_array_set(o, idx, value, 0, cause) != 0 ? -1 : 0);
+}
+
+const char *
+option_session_get(const char *name)
+{
+	if (global_s_options == NULL ||
+	    options_get_only(global_s_options, name) == NULL)
+		return (NULL);
+	return (options_get_string(global_s_options, name));
+}
+
+void
+option_session_set(const char *name, const char *value)
+{
+	options_set_string(global_s_options, name, 0, "%s", value);
+}
+
+void
+option_session_remove(const char *name)
+{
+	struct options_entry	*o;
+
+	if (global_s_options == NULL)
+		return;
+	if ((o = options_get_only(global_s_options, name)) != NULL)
+		options_remove_or_default(o, -1, NULL);
+}
+
+const char *
+option_entry_name(const void *o)
+{
+	return (options_name((struct options_entry *)o));
+}
+
+int
+option_entry_set(const void *ov, const char *value, char **cause)
+{
+	struct options_entry	*o = (struct options_entry *)ov;
+
+	return (options_from_string(options_owner(o), options_table_entry(o),
+	    options_name(o), value, 0, cause) != 0 ? -1 : 0);
+}
+
+int
+option_entry_array_set(const void *ov, u_int idx, const char *value,
+    char **cause)
+{
+	struct options_entry	*o = (struct options_entry *)ov;
+
+	return (options_array_set(o, idx, value, 0, cause) != 0 ? -1 : 0);
+}
+
+struct environment *
+environment_for_session(u_int id)
+{
+	struct session	*s = NULL;
+
+	if (id != ORDOS_NONE)
+		s = session_find_by_id(id);
+	return ((struct environment *)environ_for_session(s, 0));
+}
+
+void
+environment_put(struct environment *env, const char *var)
+{
+	environ_put((struct environ *)env, var, 0);
+}
+
+void
+environment_set(struct environment *env, const char *name, const char *value)
+{
+	environ_set((struct environ *)env, name, 0, "%s", value);
+}
+
+void
+environment_push(struct environment *env)
+{
+	environ_push((struct environ *)env);
+}
+
+void
+environment_free(struct environment *env)
+{
+	environ_free((struct environ *)env);
+}
+
+char *
+environment_block(struct environment *env)
+{
+#ifdef _WIN32
+	return (environ_to_win32_block((struct environ *)env));
+#else
+	(void)env;
+	return (NULL);
+#endif
+}

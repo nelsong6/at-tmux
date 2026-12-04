@@ -60,6 +60,7 @@
 
 #include "tmux.h"
 #include "at-glue.h"
+#include "ordos/roles.h"
 
 #ifdef _WIN32
 #define MOVE_SEP '\\'
@@ -122,119 +123,6 @@ move_base(const char *path)
 	if (back != NULL && (slash == NULL || back > slash))
 		slash = back;
 	return (slash == NULL ? path : slash + 1);
-}
-
-/* The folder of path, or NULL for a bare name. */
-static char *
-move_folder(const char *path)
-{
-	const char	*base = move_base(path);
-
-	if (base == path)
-		return (NULL);
-	return (xstrndup(path, base - path - 1));
-}
-
-/* A file's name without .exe, lower-cased on Windows. */
-static char *
-move_stem(const char *path)
-{
-	char	*stem = xstrdup(move_base(path)), *dot;
-	size_t	 len = strlen(stem);
-
-	if (len > 4 && strcasecmp(stem + len - 4, ".exe") == 0)
-		stem[len - 4] = '\0';
-#ifdef _WIN32
-	for (dot = stem; *dot != '\0'; dot++)
-		*dot = tolower((u_char)*dot);
-#else
-	(void)dot;
-#endif
-	return (stem);
-}
-
-/* One command line as words: spaces separate, double quotes group. */
-static void
-move_split(const char *line, int *argc, char ***argv)
-{
-	char		*word = xmalloc(strlen(line) + 1);
-	size_t		 n;
-	int		 quoted;
-	const char	*p = line;
-
-	*argc = 0;
-	*argv = NULL;
-	for (;;) {
-		while (*p == ' ' || *p == '\t')
-			p++;
-		if (*p == '\0')
-			break;
-		n = 0;
-		quoted = 0;
-		while (*p != '\0' && (quoted || (*p != ' ' && *p != '\t'))) {
-			if (*p == '"')
-				quoted = !quoted;
-			else
-				word[n++] = *p;
-			p++;
-		}
-		word[n] = '\0';
-		*argv = xreallocarray(*argv, *argc + 2, sizeof **argv);
-		(*argv)[(*argc)++] = xstrdup(word);
-		(*argv)[*argc] = NULL;
-	}
-	free(word);
-}
-
-/*
- * The words a pane runs, as a program's: a pane's one word is a command line,
- * split; so is a command line followed only by empty words, the form the
- * program table's system windows are made with ('<line>' '', so tmux joins it
- * as it is instead of handing it to a shell, at-programs.c). Otherwise its
- * words as they are.
- */
-void
-server_move_pane_words(struct window_pane *wp, int *argc, char ***argv)
-{
-	int	i, last = 0;
-
-	for (i = 1; i < wp->argc; i++) {
-		if (*wp->argv[i] != '\0')
-			last = i;
-	}
-	if (wp->argc >= 1 && last == 0) {
-		move_split(wp->argv[0], argc, argv);
-		return;
-	}
-	*argv = cmd_copy_argv(wp->argc, wp->argv);
-	*argc = wp->argc;
-}
-
-/*
- * The role a program runs, if it is one of the world's: its file is
- * ordos[.exe] by its full path and its first argument the role, or a name
- * linked to ordos in a build folder (kb.exe). A command (an argument starting
- * with -, or tmux's command line) is no role here.
- */
-static int
-move_role_of(int argc, char **argv, char **role, char **folder)
-{
-	char	*stem;
-
-	if (argc < 1 || (*folder = move_folder(argv[0])) == NULL)
-		return (-1);
-	stem = move_stem(argv[0]);
-	if (strcmp(stem, "ordos") != 0) {
-		*role = stem;
-		return (0);
-	}
-	free(stem);
-	if (argc < 2 || *argv[1] == '-' || *argv[1] == '\0') {
-		free(*folder);
-		return (-1);
-	}
-	*role = xstrdup(argv[1]);
-	return (0);
 }
 
 static void
@@ -322,7 +210,7 @@ move_started(struct move_roles *mr)
 			argv[argc] = NULL;
 			tab = end;
 		}
-		if (move_role_of(argc, argv, &role, &folder) != 0) {
+		if (roles_role_of(argc, argv, &role, &folder) != 0) {
 			cmd_free_argv(argc, argv);
 			continue;
 		}
@@ -361,7 +249,7 @@ move_roles(struct move_roles *mr)
 
 	memset(mr, 0, sizeof *mr);
 	if (platform_self_path(self, sizeof self) == 0 &&
-	    (folder = move_folder(self)) != NULL) {
+	    (folder = roles_file_folder(self)) != NULL) {
 		argv = xcalloc(2, sizeof *argv);
 		argv[0] = xstrdup(self);
 		move_add(mr, xstrdup("sessions"), getpid(), folder, 1, argv,
@@ -372,8 +260,8 @@ move_roles(struct move_roles *mr)
 			if (wp->fd == -1 || (wp->flags & PANE_EXITED) ||
 			    wp->pid <= 0 || wp->argc == 0)
 				continue;
-			server_move_pane_words(wp, &argc, &argv);
-			if (move_role_of(argc, argv, &role, &folder) != 0) {
+			roles_pane_words(wp->id, &argc, &argv);
+			if (roles_role_of(argc, argv, &role, &folder) != 0) {
 				cmd_free_argv(argc, argv);
 				continue;
 			}
@@ -397,7 +285,7 @@ move_roles(struct move_roles *mr)
 		}
 		if (i == mr->n) {
 			if (move_process_file(c->pid, self, sizeof self) != 0 ||
-			    (folder = move_folder(self)) == NULL)
+			    (folder = roles_file_folder(self)) == NULL)
 				continue;
 			argv = xcalloc(5, sizeof *argv);
 			argv[0] = xstrdup(self);
@@ -410,24 +298,6 @@ move_roles(struct move_roles *mr)
 		}
 		mr->list[i].c = c;
 	}
-}
-
-/* The role wp's program is, if it is one of the world's (list-processes), or NULL. */
-char *
-server_move_pane_role(struct window_pane *wp)
-{
-	char	**argv, *role, *folder;
-	int	  argc;
-
-	if (wp->argc == 0)
-		return (NULL);
-	server_move_pane_words(wp, &argc, &argv);
-	if (move_role_of(argc, argv, &role, &folder) != 0)
-		role = NULL;
-	else
-		free(folder);
-	cmd_free_argv(argc, argv);
-	return (role);
 }
 
 /* The file a process runs, by its id. */
@@ -558,8 +428,8 @@ move_new_argv(struct move_role *r, const char *folder, int *argc)
 	int		  i;
 
 	if (world != NULL) {
-		stem = move_stem(r->file);
-		wstem = move_stem(world);
+		stem = roles_file_stem(r->file);
+		wstem = roles_file_stem(world);
 		if (strcmp(stem, wstem) != 0) {
 			free(stem);
 			free(wstem);
@@ -1165,8 +1035,8 @@ move_pending_start(struct move_pending *mp, int argc, char **argv,
 
 	/* A role draws even before the config ends: TERM, COLORTERM. */
 	env = environ_for_session(NULL, 0);
-	rc = started_start(argc, argv, 1, NULL, env, 0, mp->readiness, 0, 0, &pid,
-	    &id, cause);
+	rc = started_start(argc, argv, 1, NULL, (struct environment *)env, 0,
+	    mp->readiness, 0, 0, &pid, &id, cause);
 	environ_free(env);
 	if (rc != 0)
 		return (-1);
@@ -1234,7 +1104,7 @@ move_restore(__unused int fd, __unused short events, void *data)
 			    AT__ROLE_RESTORED__ROLE_RESTORED_FAILED);
 			return;
 		}
-		started_expect_pane(wp, mp->readiness, move_up, mp);
+		started_expect_pane(wp->id, mp->readiness, move_up, mp);
 		if (move_respawn_words(mp->run->item, wp, mp->old_argc,
 		    mp->old_argv, &cause) != 0) {
 			free(cause);
@@ -1926,7 +1796,7 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 			mp = move_pending_add(run, r, MOVE_PENDING_ITSELF,
 			    move_readiness_of(args, r));
 			if (r->wp != NULL) {
-				started_expect_pane(r->wp, mp->readiness,
+				started_expect_pane(r->wp->id, mp->readiness,
 				    move_up, mp);
 			}
 			else if (!started_instance(r->pid, &id, &readiness)) {
@@ -1965,7 +1835,7 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 		}
 		mp = move_pending_add(run, r, MOVE_PENDING_PANE,
 		    move_readiness_of(args, r));
-		started_expect_pane(r->wp, mp->readiness, move_up, mp);
+		started_expect_pane(r->wp->id, mp->readiness, move_up, mp);
 		cause = NULL;
 		if (move_respawn(item, r, folder, &cause) != 0) {
 			move_fail(mp, cause, 0, NULL, 0);
@@ -2202,10 +2072,14 @@ server_move_upgrade_failed(const char *why)
 }
 
 /* Client c has gone: its wait-moves end unanswered, so its queue can empty. */
-void
-server_move_client_lost(struct client *c)
+static void
+server_move_client_lost(struct event_facts *ef, __unused void *data)
 {
+	struct client		*c = client_by_id(ef->client);
 	struct move_waiter	*mw, *mw1;
+
+	if (c == NULL)
+		return;
 
 	TAILQ_FOREACH_SAFE(mw, &move_waiters, entry, mw1) {
 		if (mw->item == NULL || cmdq_get_client(mw->item) != c)
@@ -2270,18 +2144,6 @@ cmd_wait_move_exec(struct cmd *self, struct cmdq_item *item)
 	return (CMD_RETURN_WAIT);
 }
 
-/*
- * A process the sessions role started outside any pane has ended (started.c),
- * with how it ended and the log its output went to.
- */
-void
-server_move_started_died(pid_t pid, const char *role, const char *how,
-    const char *log)
-{
-	log_debug("%s: %s (pid %ld) %s, output in %s", __func__, role, (long)pid,
-	    how, log == NULL ? "nothing" : log);
-}
-
 /* Waits on a move, as the core's registry calls them (handover.h). */
 static int
 server_move_waits_wait(uint64_t id, move_wait_cb cb, void *data,
@@ -2312,4 +2174,5 @@ void
 move_register(void)
 {
 	move_waits_register(&server_move_waits);
+	event_listen(EVENT_CLIENT_LOST, server_move_client_lost, NULL);
 }

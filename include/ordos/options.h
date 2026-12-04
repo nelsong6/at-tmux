@@ -91,4 +91,41 @@ void		 option_server_remove(const char *);
 /* A server option's number (a flag or number option). */
 long long	option_server_number(const char *);
 
+/*
+ * A server option's array item, or NULL; set one: 0, 1 for no such option, or -1
+ * with *cause set.
+ */
+const char	*option_server_array_get(const char *, unsigned int);
+int		 option_server_array_set(const char *, unsigned int,
+		     const char *, char **);
+
+/* The global session options (set -g), as the server's above. */
+const char	*option_session_get(const char *);
+void		 option_session_set(const char *, const char *);
+void		 option_session_remove(const char *);
+
+/*
+ * An option as EVENT_OPTION_DEFAULT gives it (data): its name; set it from
+ * text, or one item of its array: 0, or -1 with *cause set.
+ */
+const char	*option_entry_name(const void *);
+int		 option_entry_set(const void *, const char *, char **);
+int		 option_entry_array_set(const void *, unsigned int, const char *,
+		     char **);
+
+/*
+ * An environment (the core's): the one a program with no session starts with
+ * (the global environment, TERM and the like included), a NAME=value put in
+ * it, a variable set, made the process's own (in a child, before exec), freed;
+ * and on Windows as a CreateProcess block (freed by the caller).
+ */
+struct environment;
+struct environment *environment_for_session(unsigned int);
+void		 environment_put(struct environment *, const char *);
+void		 environment_set(struct environment *, const char *,
+		     const char *);
+void		 environment_push(struct environment *);
+void		 environment_free(struct environment *);
+char		*environment_block(struct environment *);
+
 #endif /* ORDOS_OPTIONS_H */

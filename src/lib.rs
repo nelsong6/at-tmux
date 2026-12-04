@@ -22,6 +22,7 @@ unsafe extern "C" {
     fn requests_register();
     fn roles_register();
     fn move_register();
+    fn window_register();
     /// cmd-start-program.c: the world's file name in its folder.
     fn at_tmux_set_world_file(name: *const c_char);
     /// at-programs.c: the program table the world's build compiled in.
@@ -82,6 +83,7 @@ fn register() {
         requests_register();
         roles_register();
         move_register();
+        window_register();
     });
 }
 

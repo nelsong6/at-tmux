@@ -41,7 +41,7 @@ AM_CFLAGS += -Wno-deprecated-declarations -Wno-macro-redefined
 endif
 AM_CPPFLAGS += -DDEBUG
 endif
-AM_CPPFLAGS += -iquote. -I$(srcdir)/include -I$(srcdir)/platform/include -I$(srcdir)/platform -I$(srcdir)/platform/compat
+AM_CPPFLAGS += -iquote. -I$(srcdir)/include -I$(srcdir)/platform/include -I$(srcdir)/roles/include -I$(srcdir)/platform -I$(srcdir)/platform/compat
 endif
 
 # Set flags for Solaris.
@@ -155,9 +155,6 @@ dist_tmux_SOURCES = \
 	cmd-show-prompt-history.c \
 	cmd-source-file.c \
 	cmd-split-window.c \
-	cmd-start-program.c \
-	cmd-open-outside.c \
-	cmd-role.c \
 	cmd-swap-pane.c \
 	cmd-swap-window.c \
 	cmd-switch-client.c \
@@ -182,14 +179,11 @@ dist_tmux_SOURCES = \
 	input-keys.c \
 	input.c \
 	job.c \
-	at-defaults.c \
-	at-programs.c \
 	key-bindings.c \
 	key-string.c \
 	layout-custom.c \
 	layout-set.c \
 	layout.c \
-	listening.c \
 	log.c \
 	menu.c \
 	mode-tree.c \
@@ -201,7 +195,6 @@ dist_tmux_SOURCES = \
 	options.c \
 	paste.c \
 	popup.c \
-	resident.c \
 	proc.c \
 	registry.c \
 	regsub.c \
@@ -219,7 +212,6 @@ dist_tmux_SOURCES = \
 	session.c \
 	sort.c \
 	spawn.c \
-	started.c \
 	status.c \
 	style.c \
 	tmux.c \
@@ -246,6 +238,15 @@ dist_tmux_SOURCES = \
 	flight/key-trace.c \
 	flight/register.c \
 	flight/tty-record.c \
+	roles/at-defaults.c \
+	roles/at-programs.c \
+	roles/cmd-open-outside.c \
+	roles/cmd-role.c \
+	roles/cmd-start-program.c \
+	roles/listening.c \
+	roles/register.c \
+	roles/resident.c \
+	roles/started.c \
 	platform/platform.c \
 	platform/xmalloc.c \
 	platform/include/xmalloc.h

@@ -78,7 +78,6 @@ extern const struct cmd_entry cmd_list_clients_entry;
 extern const struct cmd_entry cmd_list_commands_entry;
 extern const struct cmd_entry cmd_list_keys_entry;
 extern const struct cmd_entry cmd_list_panes_entry;
-extern const struct cmd_entry cmd_list_processes_entry;
 extern const struct cmd_entry cmd_list_roles_entry;
 extern const struct cmd_entry cmd_list_sessions_entry;
 extern const struct cmd_entry cmd_list_windows_entry;
@@ -87,7 +86,6 @@ extern const struct cmd_entry cmd_lock_client_entry;
 extern const struct cmd_entry cmd_lock_server_entry;
 extern const struct cmd_entry cmd_play_sound_entry;
 extern const struct cmd_entry cmd_lock_session_entry;
-extern const struct cmd_entry cmd_make_system_session_entry;
 extern const struct cmd_entry cmd_move_pane_entry;
 extern const struct cmd_entry cmd_move_window_entry;
 extern const struct cmd_entry cmd_move_world_entry;
@@ -134,12 +132,7 @@ extern const struct cmd_entry cmd_show_prompt_history_entry;
 extern const struct cmd_entry cmd_show_window_options_entry;
 extern const struct cmd_entry cmd_source_file_entry;
 extern const struct cmd_entry cmd_split_window_entry;
-extern const struct cmd_entry cmd_start_program_entry;
-extern const struct cmd_entry cmd_open_outside_entry;
-extern const struct cmd_entry cmd_role_ready_entry;
-extern const struct cmd_entry cmd_wait_role_entry;
 extern const struct cmd_entry cmd_wait_move_entry;
-extern const struct cmd_entry cmd_role_usage_entry;
 extern const struct cmd_entry cmd_raise_window_entry;
 extern const struct cmd_entry cmd_wait_shown_entry;
 extern const struct cmd_entry cmd_start_server_entry;
@@ -202,7 +195,6 @@ static const struct cmd_entry *cmd_builtin[] = {
 	&cmd_list_commands_entry,
 	&cmd_list_keys_entry,
 	&cmd_list_panes_entry,
-	&cmd_list_processes_entry,
 	&cmd_list_roles_entry,
 	&cmd_list_sessions_entry,
 	&cmd_list_windows_entry,
@@ -211,7 +203,6 @@ static const struct cmd_entry *cmd_builtin[] = {
 	&cmd_lock_server_entry,
 	&cmd_play_sound_entry,
 	&cmd_lock_session_entry,
-	&cmd_make_system_session_entry,
 	&cmd_move_pane_entry,
 	&cmd_move_window_entry,
 	&cmd_move_world_entry,
@@ -258,12 +249,7 @@ static const struct cmd_entry *cmd_builtin[] = {
 	&cmd_show_window_options_entry,
 	&cmd_source_file_entry,
 	&cmd_split_window_entry,
-	&cmd_start_program_entry,
-	&cmd_open_outside_entry,
-	&cmd_role_ready_entry,
-	&cmd_wait_role_entry,
 	&cmd_wait_move_entry,
-	&cmd_role_usage_entry,
 	&cmd_raise_window_entry,
 	&cmd_wait_shown_entry,
 	&cmd_start_server_entry,

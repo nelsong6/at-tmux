@@ -46,7 +46,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "tmux.h"
+#include "roles.h"
 
 
 #define AT_PROGRAMS_ALIAS 112
@@ -603,13 +603,13 @@ at_programs_read(struct at_programs *ps)
 		if (line[strspn(line, " \t\r")] == '\0')
 			continue;
 		if ((p = at_program_parse(line, &why)) == NULL) {
-			server_add_message("programs: line %u skipped: %s",
+			message_add("programs: line %u skipped: %s",
 			    number, why);
 			free(why);
 			continue;
 		}
 		if (at_programs_find(ps, p->name) != NULL) {
-			server_add_message("programs: line %u skipped: %s is "
+			message_add("programs: line %u skipped: %s is "
 			    "already declared", number, p->name);
 			at_program_free(p);
 			continue;
@@ -758,7 +758,7 @@ at_program_start_for(struct at_program *p, int format)
 				at_cat(&doubled, "%c", *cp);
 		}
 		word = at_fill_socket(doubled,
-		    format ? "#{socket_path}" : socket_path);
+		    format ? "#{socket_path}" : world_socket_path());
 		free(doubled);
 		at_cat(&start, " ");
 		at_tmux_word(&start, word);
@@ -800,28 +800,32 @@ at_split(const char *s, u_int *n)
 	return (list);
 }
 
+/* Queue a command line on the server's own queue: 0, or -1 with *cause set. */
+static int
+at_queue(const char *line, char **cause)
+{
+	struct command_list	*list;
+
+	if ((list = command_parse(line, cause)) == NULL)
+		return (-1);
+	command_queue_list(ORDOS_NONE, list, NULL);
+	command_list_free(list);
+	return (0);
+}
+
 static const char *
 at_option_index(const char *name, u_int idx)
 {
-	struct options_entry	*o;
-	union options_value	*ov;
-
-	if ((o = options_get_only(global_options, name)) == NULL ||
-	    (ov = options_array_get(o, idx)) == NULL)
-		return (NULL);
-	return (ov->string);
+	return (option_server_array_get(name, idx));
 }
 
 static void
 at_option_set_index(const char *name, u_int idx, const char *value)
 {
-	struct options_entry	*o;
-	char			*cause = NULL;
+	char	*cause = NULL;
 
-	if ((o = options_get(global_options, name)) == NULL)
-		return;
-	if (options_array_set(o, idx, value, 0, &cause) != 0) {
-		server_add_message("programs: %s[%u]: %s", name, idx, cause);
+	if (option_server_array_set(name, idx, value, &cause) == -1) {
+		message_add("programs: %s[%u]: %s", name, idx, cause);
 		free(cause);
 	}
 }
@@ -847,7 +851,7 @@ at_programs_conf_windows(const char *alias, struct at_programs *declared,
 	len = strlen(alias);
 	if (len < head + tail || strncmp(alias, AT_ALIAS_HEAD, head) != 0 ||
 	    strcmp(alias + len - tail, AT_ALIAS_TAIL) != 0) {
-		server_add_message("programs: programs.conf's system-session "
+		message_add("programs: programs.conf's system-session "
 		    "isn't in home-sync's form, so its windows are left out");
 		return;
 	}
@@ -988,7 +992,7 @@ static void
 at_programs_set_alias(struct at_programs *windows)
 {
 	struct at_program	*p;
-	const char		*socket = socket_path;
+	const char		*socket = world_socket_path();
 	char			*values[nitems(at_alias_options)] = { NULL };
 	char			*line, *words;
 	u_int			 i;
@@ -1065,10 +1069,11 @@ at_program_running(struct at_program *p)
 
 	lead = xcalloc(nwant + 1, sizeof *lead);
 	for (i = 0; i < nwant; i++)
-		lead[i] = at_fill_socket(want[i], socket_path);
+		lead[i] = at_fill_socket(want[i], world_socket_path());
 	for (i = 0; i < p->nargs && socket == NULL; i++) {
 		if (strstr(p->args[i], AT_PROGRAMS_SOCKET) != NULL)
-			socket = at_fill_socket(p->args[i], socket_path);
+			socket = at_fill_socket(p->args[i],
+			    world_socket_path());
 	}
 	found = started_running(lead, nwant, socket);
 	at_strings_free(lead, nwant);
@@ -1108,10 +1113,8 @@ at_programs_set_starts(struct at_programs *declared, int started)
 	char			*starts = NULL, *start, **parts, *error;
 	u_int			 nparts, i;
 
-	if (options_get_only(global_s_options, "@at-programs-start") != NULL) {
-		conf = options_get_string(global_s_options,
-		    "@at-programs-start");
-	}
+	if (option_session_get("@at-programs-start") != NULL)
+		conf = option_session_get("@at-programs-start");
 	if (*conf != '\0') {
 		parts = at_split(conf, &nparts);
 		for (i = 0; i < nparts; i++) {
@@ -1138,12 +1141,11 @@ at_programs_set_starts(struct at_programs *declared, int started)
 		at_cat(&starts, "%s%s", starts == NULL ? "" : " ; ", start);
 		free(start);
 		if (started && p->keep && !at_program_running(p)) {
-			server_add_message("programs: started %s: it was not "
+			message_add("programs: started %s: it was not "
 			    "running", p->name);
 			start = at_program_start_for(p, 0);
-			if (cmd_parse_and_append(start, NULL, NULL, NULL,
-			    &error) == CMD_PARSE_ERROR) {
-				server_add_message("programs: %s: %s",
+			if (at_queue(start, &error) != 0) {
+				message_add("programs: %s: %s",
 				    p->name, error);
 				free(error);
 			}
@@ -1152,8 +1154,7 @@ at_programs_set_starts(struct at_programs *declared, int started)
 	}
 	free(background.list);
 
-	options_set_string(global_s_options, "@at-programs-start", 0, "%s",
-	    starts == NULL ? "" : starts);
+	option_session_set("@at-programs-start", starts == NULL ? "" : starts);
 	free(starts);
 }
 
@@ -1166,13 +1167,10 @@ at_programs_set_starts(struct at_programs *declared, int started)
 void
 at_programs_clear(void)
 {
-	struct options_entry	*o;
-	char			*values[nitems(at_alias_options)] = { NULL };
+	char	*values[nitems(at_alias_options)] = { NULL };
 
 	at_alias_values(values);
-	o = options_get_only(global_s_options, "@at-programs-start");
-	if (o != NULL)
-		options_remove_or_default(o, -1, NULL);
+	option_session_remove("@at-programs-start");
 }
 
 /* Is this file a programs.conf, wherever it is? */
@@ -1188,8 +1186,8 @@ at_programs_conf(const char *path)
  * the table has something to say, so with nothing declared what programs.conf
  * set stands as it is.
  */
-enum cmd_retval
-at_programs_compose(__unused struct cmdq_item *item, __unused void *data)
+void
+at_programs_compose(void)
 {
 	struct at_programs	 declared = { NULL, 0 }, windows = { NULL, 0 };
 	const char		*alias;
@@ -1218,16 +1216,14 @@ at_programs_compose(__unused struct cmdq_item *item, __unused void *data)
 		free(windows.list);
 	}
 	if (nwindows != declared.n) {
-		if (options_get_only(global_s_options,
-		    "@at-programs-started") != NULL) {
-			started = *options_get_string(global_s_options,
+		if (option_session_get("@at-programs-started") != NULL) {
+			started = *option_session_get(
 			    "@at-programs-started") != '\0';
 		}
 		at_programs_set_starts(&declared, started);
 	}
 
 	at_programs_free(&declared);
-	return (CMD_RETURN_NORMAL);
 }
 
 /*
@@ -1237,46 +1233,49 @@ at_programs_compose(__unused struct cmdq_item *item, __unused void *data)
  * for it with a typed request, which no alias can be; a person may still type
  * the alias. The alias's commands run as this command's, before it is answered.
  */
-static enum cmd_retval	cmd_make_system_session_exec(struct cmd *,
-			    struct cmdq_item *);
+static enum command_result	cmd_make_system_session_exec(struct command *,
+				    struct command_item *);
 
-const struct cmd_entry cmd_make_system_session_entry = {
+/* No noun and verb yet: the names phase gives it one (ORD-23). */
+const struct command_entry cmd_make_system_session_entry = {
+	.piece = "roles",
+	.noun = NULL,
+	.verb = NULL,
 	.name = "make-system-session",
 	.alias = NULL,
 
-	.args = { "", 0, 0, NULL },
+	.args = "",
+	.lower = 0,
+	.upper = 0,
 	.usage = "",
 
 	.flags = 0,
 	.exec = cmd_make_system_session_exec
 };
 
-static enum cmd_retval
-cmd_make_system_session_exec(__unused struct cmd *self,
-    struct cmdq_item *item)
+static enum command_result
+cmd_make_system_session_exec(__unused struct command *self,
+    struct command_item *item)
 {
-	struct cmd_parse_result	*pr;
-	struct cmdq_state	*state;
-	char			*alias;
+	struct command_list	*list;
+	char			*alias, *cause = NULL;
 
-	if ((alias = cmd_get_alias("system-session")) == NULL) {
-		cmdq_error(item, "no program declares a system window");
-		return (CMD_RETURN_ERROR);
+	if ((alias = command_alias("system-session")) == NULL) {
+		command_error(item, "no program declares a system window");
+		return (COMMAND_ERROR);
 	}
-	pr = cmd_parse_from_string(alias, NULL);
+	list = command_parse(alias, &cause);
 	free(alias);
-	if (pr->status != CMD_PARSE_SUCCESS) {
-		cmdq_error(item, "the system session's commands: %s", pr->error);
-		free(pr->error);
-		return (CMD_RETURN_ERROR);
+	if (list == NULL) {
+		command_error(item, "the system session's commands: %s", cause);
+		free(cause);
+		return (COMMAND_ERROR);
 	}
 	/*
 	 * Their own state: the request's answer is this command's (done), never
 	 * one the alias's commands would give (new-window's).
 	 */
-	state = cmdq_new_state(cmdq_get_current(item), NULL, 0);
-	cmdq_insert_after(item, cmdq_get_command(pr->cmdlist, state));
-	cmdq_free_state(state);
-	cmd_list_free(pr->cmdlist);
-	return (CMD_RETURN_NORMAL);
+	command_insert_after(item, list);
+	command_list_free(list);
+	return (COMMAND_NORMAL);
 }

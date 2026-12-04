@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "tmux.h"
+#include "ordos/roles.h"
 
 #ifdef HAVE_SERVER_UPGRADE
 

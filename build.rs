@@ -108,6 +108,14 @@ fn main() {
     println!("cargo:rerun-if-changed=dep");
     println!("cargo:rerun-if-changed=config");
     println!("cargo:rerun-if-changed=include");
+    // The headers too, not only the .c files the lists name: a changed header
+    // left objects built against the old one (a stale link failure on Linux).
+    for header in ["tmux.h", "tmux-protocol.h", "upgrade-v1-keys.h"] {
+        println!("cargo:rerun-if-changed={header}");
+    }
+    for piece in PIECES {
+        println!("cargo:rerun-if-changed={piece}");
+    }
 
     // tmux's command names and aliases, for ordos's build, which refuses a role named like one
     // (ordos build/checks.rs): `links = "tmux"` makes this DEP_TMUX_COMMANDS there.
@@ -149,6 +157,7 @@ fn windows(root: &Path, out: &Path) {
     tmux.include(root)
         .include(root.join("include"))
         .include(root.join("platform").join("include"))
+        .include(root.join("roles").join("include"))
         .include(root.join("platform"))
         .include(root.join("platform").join("compat"))
         .include(root.join("platform").join("win32"))
@@ -225,6 +234,7 @@ fn linux(root: &Path, out: &Path) {
     tmux.include(root)
         .include(root.join("include"))
         .include(root.join("platform").join("include"))
+        .include(root.join("roles").join("include"))
         .include(root.join("platform"))
         .include(root.join("platform").join("compat"))
         .include(out)

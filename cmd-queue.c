@@ -230,6 +230,21 @@ answer_data(struct command_item *item)
 	return (((struct cmdq_item *)item)->state->sink_data);
 }
 
+/* Pass a language message on to the item's sink, or free it (answer.h). */
+int
+answer_message(struct command_item *item, int answer_case, void *message,
+    void (*free_fn)(void *))
+{
+	struct cmdq_state	*state = ((struct cmdq_item *)item)->state;
+
+	if (state->sink == NULL || state->sink->message == NULL) {
+		free_fn(message);
+		return (0);
+	}
+	state->sink->message(item, answer_case, message);
+	return (1);
+}
+
 /* The sink of an item's commands, or NULL. */
 const struct answer_sink *
 cmdq_get_sink(struct cmdq_item *item)

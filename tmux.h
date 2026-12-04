@@ -57,6 +57,7 @@
 #include "ordos/events.h"
 #include "ordos/format.h"
 #include "ordos/handover.h"
+#include "ordos/jobs.h"
 #include "ordos/objects.h"
 #include "ordos/options.h"
 #include "ordos/popup.h"
@@ -2470,15 +2471,7 @@ extern const char				*options_table_claude_style;
 extern const struct options_name_map	options_other_names[];
 
 /* job.c */
-typedef void (*job_update_cb) (struct job *);
-typedef void (*job_complete_cb) (struct job *);
-typedef void (*job_free_cb) (void *);
-#define JOB_NOWAIT 0x1
-#define JOB_KEEPWRITE 0x2
-#define JOB_PTY 0x4
-#define JOB_DEFAULTSHELL 0x8
-#define JOB_SHOWSTDERR 0x10
-#define JOB_HOLDSQUEUE 0x20
+/* Its callbacks and flags are public (ordos/jobs.h). */
 struct job	*job_run(const char *, int, char **, struct environ *,
 		     struct session *, const char *, job_update_cb,
 		     job_complete_cb, job_free_cb, void *, int, int, int, int,
@@ -2495,88 +2488,19 @@ void		 job_check_died(pid_t, int);
 int		 job_get_status(struct job *);
 pid_t		 job_get_pid(struct job *);
 void		 job_set_pane(struct job *, u_int);
-struct resident_menu;
-u_int		 resident_over(struct popup_program *);
-void		 resident_menu_set_pane(struct resident_menu *, u_int);
 int		 job_has_pid(const u_int *, size_t, u_int *);
-int		 start_program_role(int, char **, pid_t *, char **);
-
-/* listening.c */
-void		 listening_take(void);
-void		 listening_tell(void);
-
-/* started.c */
-enum started_readiness {	/* as RoleReadiness numbers them */
-	STARTED_READY_STARTED = 0,
-	STARTED_READY_TOLD = 1,
-	STARTED_READY_CONNECTED = 2
-};
-/* An instance's state as a watch is told it. */
-struct started_state {
-	uint64_t	 id;
-	pid_t		 pid;
-	int		 ready;
-	int		 ended;
-	int		 reverted;	/* a successor ended; its asker carries on */
-	long long	 exit;
-	const char	*how;
-	const char	*output;
-	int		 argc;
-	char		**argv;
-};
-typedef void (*started_cb)(void *, const struct started_state *);
-enum started_watch_for {
-	STARTED_WATCH_UP,	/* a process other than the one given is up, or it ended */
-	STARTED_WATCH_END	/* it ended */
-};
-int		 started_watch(uint64_t, enum started_watch_for, pid_t,
-		     started_cb, void *);
-void		 started_unwatch(void *);
-int		 started_watch_end_pid(pid_t, started_cb, void *);
-void		 started_hold(uint64_t);
-int		 started_held(pid_t);
-int		 started_instance(pid_t, uint64_t *, enum started_readiness *);
-int		 started_role_of(pid_t, char **, uint64_t *, u_int *);
-int		 started_role_coming(const char *);
-void		 started_stop(pid_t);
-void		 started_expect_pane(struct window_pane *,
-		     enum started_readiness, started_cb, void *);
-int		 started_revert(pid_t, int);
-void		 started_pane_spawned(struct window_pane *);
-void		 started_pane_exited(struct window_pane *, int);
-void		 started_pane_gone(struct window_pane *);
-int		 started_start(int, char **, int, const char *,
-		     struct environ *, u_int, enum started_readiness, pid_t,
-		     int, pid_t *, uint64_t *, char **);
-void		 started_answer_start(struct cmdq_item *, uint64_t);
-int		 started_told(pid_t);
-void		 started_connected(pid_t);
-int		 started_wait(uint64_t, struct cmdq_item *);
-void		 started_client_lost(struct client *);
-int		 server_tool_caller_pane(struct client *, u_int *);
-void		 started_died(pid_t, int);
-void		 started_adopt(void);
-int		 started_has_pid(const u_int *, size_t, u_int *);
-int		 started_running(char **, u_int, const char *);
-char		*started_log_path(const char *);
 
 /* server-move.c */
-char		*server_move_pane_role(struct window_pane *);
-void		 server_move_pane_words(struct window_pane *, int *, char ***);
 int		 server_move_window_coming(void);
 
 /* cmd-raise-window.c */
 void		 raise_window_connected(struct client *);
 void		 raise_window_settled(void);
 void		 raise_window_client_lost(struct client *);
-void		 server_move_started_died(pid_t, const char *, const char *,
-		     const char *);
 void		 server_move_start_windows(const char *, size_t, const char *);
 void		 server_move_restored(void);
 void		 server_move_upgrade_failed(const char *);
-void		 server_move_client_lost(struct client *);
 void		 server_window_shown_sent(void);
-void		 server_window_shown_lost(struct client *);
 struct At__MoveAnswer;
 typedef void	(*server_move_wait_cb)(void *, struct At__MoveAnswer *,
 		     const char *);
@@ -2974,16 +2898,7 @@ void	 key_bindings_remove_table(const char *);
 void	 key_bindings_reset_table(const char *);
 void	 key_bindings_init(void);
 
-/* at-defaults.c */
-void	 at_defaults_option(struct options *, struct options_entry *);
-void	 at_defaults_init(void);
-void	 at_defaults_late(void);
 
-/* at-programs.c */
-int		 at_programs_conf(const char *);
-void		 at_programs_clear(void);
-void		 at_tmux_set_programs(const char *);
-enum cmd_retval	 at_programs_compose(struct cmdq_item *, void *);
 void	 key_bindings_global(key_code, pid_t);
 void	 key_bindings_client_attached(struct client *);
 struct cmdq_item *key_bindings_dispatch(struct key_binding *,
@@ -3868,22 +3783,6 @@ struct cmdq_item *popup_take_item(struct client *);
 int		 popup_modify(struct client *, const char *, const char *,
 		    const char *, enum box_lines, int);
 
-/* resident.c */
-struct resident_menu;
-int		 resident_prepare(const char *);
-void		 resident_roles(void (*)(void *, char *, pid_t, char *, int,
-		     char **), void *);
-/* A move's resident replacement is up (1), or ended first (0) with its exit. */
-typedef void (*resident_moved_cb)(void *, int, int);
-int		 resident_move(pid_t, const char *, resident_moved_cb, void *,
-		     pid_t *, char **);
-struct resident_menu *resident_open(const char *, int, char **, const char *,
-		    u_int, u_int, const void *, size_t, struct evbuffer *,
-		    struct popup_program *);
-void		 resident_input(struct resident_menu *, const void *, size_t);
-void		 resident_resize(struct resident_menu *, u_int, u_int);
-void		 resident_close(struct resident_menu *);
-
 /* style.c */
 int		 style_parse(struct style *,const struct grid_cell *,
 		     const char *);
@@ -4016,10 +3915,6 @@ void	format_typed_from_value(struct format_typed *, struct format_value *);
  * requests/ (server-tool.c): what the roles and the move still call by name,
  * until their own steps (ORD-23).
  */
-int	server_tool_started(struct cmdq_item *, uint64_t, const char *, pid_t);
-int	server_tool_role_state(struct cmdq_item *, uint64_t, const char *, pid_t,
-	    int, int, long long, const char *, const char *);
-int	server_tool_caller_pane(u_int, u_int *);
 char	*server_tool_busy(u_int);
 void	server_tool_upgrade_save(struct handover_writer *, u_int);
 int	server_tool_upgrade_restore(struct handover_reader *, u_int);
@@ -4091,10 +3986,9 @@ void		 server_crashing(const char *);
 /* objects.c */
 struct client	*client_by_id(u_int);
 
-/* started.c, server-move.c: registrations until their pieces move. */
-void			 roles_register(void);
-extern const struct popup_provider resident_provider;
+/* server-move.c, server-window.c: registrations until their pieces move. */
 void			 move_register(void);
+void			 window_register(void);
 
 /* server-low.c */
 void			 server_low_register(void);

@@ -31,29 +31,40 @@
 #include <string.h>
 #include <time.h>
 
-#include "tmux.h"
-#include "at-glue.h"
+#include "roles.h"
+#include "at/wire.pb-c.h"
 
-static enum cmd_retval	cmd_list_processes_exec(struct cmd *,
-			    struct cmdq_item *);
-static enum cmd_retval	cmd_role_usage_exec(struct cmd *, struct cmdq_item *);
+static enum command_result	cmd_list_processes_exec(struct command *,
+				    struct command_item *);
+static enum command_result	cmd_role_usage_exec(struct command *,
+				    struct command_item *);
 
-const struct cmd_entry cmd_list_processes_entry = {
+const struct command_entry cmd_list_processes_entry = {
+	.piece = "roles",
+	.noun = "role",
+	.verb = "processes",
 	.name = "list-processes",
 	.alias = NULL,
 
-	.args = { "p:Rr:t:", 0, 0, NULL },
+	.args = "p:Rr:t:",
+	.lower = 0,
+	.upper = 0,
 	.usage = "[-R] [-p pid] [-r role] [-t pane]",
 
 	.flags = 0,
 	.exec = cmd_list_processes_exec
 };
 
-const struct cmd_entry cmd_role_usage_entry = {
+const struct command_entry cmd_role_usage_entry = {
+	.piece = "roles",
+	.noun = "role",
+	.verb = "usage",
 	.name = "role-usage",
 	.alias = NULL,
 
-	.args = { "", 0, 0, NULL },
+	.args = "",
+	.lower = 0,
+	.upper = 0,
 	.usage = "",
 
 	.flags = 0,
@@ -84,14 +95,13 @@ processes_resident_cb(void *arg, char *role, pid_t pid, char *folder,
 	else
 		free(role);
 	free(folder);
-	cmd_free_argv(argc, argv);
+	words_free(argc, argv);
 }
 
 /* Who owner is: a role the world started, a pane's program, a menu resident. */
 static void
 processes_owner(pid_t owner, struct processes_owner *po)
 {
-	struct window_pane		*wp;
 	struct processes_resident	 pr;
 	u_int				 pane;
 	uint64_t			 id;
@@ -105,13 +115,10 @@ processes_owner(pid_t owner, struct processes_owner *po)
 		po->instance = id;
 		po->pane = pane;
 	}
-	RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
-		if (wp->pid != owner)
-			continue;
-		po->pane = wp->id + 1;
+	if ((pane = pane_of_pid(owner, 0)) != ORDOS_NONE) {
+		po->pane = pane + 1;
 		if (po->role == NULL)
-			po->role = server_move_pane_role(wp);
-		break;
+			po->role = roles_pane_role(pane);
 	}
 	if (po->role == NULL) {
 		pr.pid = owner;
@@ -137,13 +144,12 @@ processes_time(long long ms, char *buf, size_t size)
 }
 #endif
 
-static enum cmd_retval
-cmd_list_processes_exec(struct cmd *self, struct cmdq_item *item)
+static enum command_result
+cmd_list_processes_exec(struct command *self, struct command_item *item)
 {
 #ifdef _WIN32
-	struct args		*args = cmd_get_args(self);
-	const char		*want_role = args_get(args, 'r');
-	const char		*want_pane = args_get(args, 't');
+	const char		*want_role = command_args_get(self, 'r');
+	const char		*want_pane = command_args_get(self, 't');
 	struct world_process	*wp;
 	struct processes_owner	 po;
 	At__Processes		*m;
@@ -153,12 +159,13 @@ cmd_list_processes_exec(struct cmd *self, struct cmdq_item *item)
 	char			*cause = NULL, from[16], to[16], how[32];
 	char			 panetext[16];
 
-	if (args_has(args, 'p')) {
-		pid = (pid_t)args_strtonum(args, 'p', 1, UINT32_MAX, &cause);
+	if (command_has(self, 'p')) {
+		pid = (pid_t)command_args_strtonum(self, 'p', 1, UINT32_MAX,
+		    &cause);
 		if (cause != NULL) {
-			cmdq_error(item, "pid %s", cause);
+			command_error(item, "pid %s", cause);
 			free(cause);
-			return (CMD_RETURN_ERROR);
+			return (COMMAND_ERROR);
 		}
 	}
 	if (want_pane != NULL) {
@@ -172,7 +179,7 @@ cmd_list_processes_exec(struct cmd *self, struct cmdq_item *item)
 	m->processes = xcalloc(n + 1, sizeof *m->processes);
 	for (i = 0; i < n; i++) {
 		if ((pid != 0 && wp[i].pid != pid) ||
-		    (args_has(args, 'R') && wp[i].ended))
+		    (command_has(self, 'R') && wp[i].ended))
 			continue;
 		processes_owner(wp[i].owner, &po);
 		if ((want_role != NULL && strcmp(po.role, want_role) != 0) ||
@@ -208,7 +215,7 @@ cmd_list_processes_exec(struct cmd *self, struct cmdq_item *item)
 		*panetext = '\0';
 		if (po.pane != 0)
 			xsnprintf(panetext, sizeof panetext, " %%%u", po.pane - 1);
-		cmdq_print(item, "%s%s pid %ld parent %ld %s-%s %s: %s",
+		command_print(item, "%s%s pid %ld parent %ld %s-%s %s: %s",
 		    *r->role != '\0' ? r->role : "-", panetext,
 		    (long)wp[i].pid, (long)wp[i].parent,
 		    processes_time(wp[i].started, from, sizeof from),
@@ -220,18 +227,18 @@ cmd_list_processes_exec(struct cmd *self, struct cmdq_item *item)
 		free(wp[i].line);
 	}
 	free(wp);
-	at_glue_answer_processes(item, m);
-	return (CMD_RETURN_NORMAL);
+	answer_message(item, AT__ANSWER__ANSWER_PROCESSES, m, roles_message_free);
+	return (COMMAND_NORMAL);
 #else
 	(void)self;
-	cmdq_error(item, "the world reads its processes from its jobs, which are "
+	command_error(item, "the world reads its processes from its jobs, which are "
 	    "only on Windows so far");
-	return (CMD_RETURN_ERROR);
+	return (COMMAND_ERROR);
 #endif
 }
 
-static enum cmd_retval
-cmd_role_usage_exec(__unused struct cmd *self, struct cmdq_item *item)
+static enum command_result
+cmd_role_usage_exec(__unused struct command *self, struct command_item *item)
 {
 #ifdef _WIN32
 	struct world_usage	*wu;
@@ -261,18 +268,18 @@ cmd_role_usage_exec(__unused struct cmd *self, struct cmdq_item *item)
 		u->running = wu[i].running;
 		u->started = wu[i].started;
 		m->usages[m->n_usages++] = u;
-		cmdq_print(item, "%s pid %ld: cpu %lld ms, memory %llu KB (peak "
+		command_print(item, "%s pid %ld: cpu %lld ms, memory %llu KB (peak "
 		    "%llu KB), %u running of %u started",
 		    *u->role != '\0' ? u->role : "-", (long)wu[i].owner,
 		    wu[i].cpu_ms, wu[i].memory / 1024, wu[i].peak / 1024,
 		    wu[i].running, wu[i].started);
 	}
 	free(wu);
-	at_glue_answer_usages(item, m);
-	return (CMD_RETURN_NORMAL);
+	answer_message(item, AT__ANSWER__ANSWER_USAGES, m, roles_message_free);
+	return (COMMAND_NORMAL);
 #else
-	cmdq_error(item, "the world reads what its roles use from their jobs, "
+	command_error(item, "the world reads what its roles use from their jobs, "
 	    "which are only on Windows so far");
-	return (CMD_RETURN_ERROR);
+	return (COMMAND_ERROR);
 #endif
 }

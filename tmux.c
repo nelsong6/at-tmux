@@ -843,6 +843,9 @@ tmux_main(int argc, char **argv)
 }
 
 #ifndef TMUX_NO_MAIN
+/* roles' (roles/at-programs.c): an entry's call, as src/main.rs makes it. */
+void	at_tmux_set_programs(const char *);
+
 /*
  * The world compiles its program table in (at_tmux_set_programs); tmux built
  * on its own, for this repo's tests, takes one from the file

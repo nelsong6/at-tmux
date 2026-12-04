@@ -305,54 +305,6 @@ server_tool_new_pane(struct command_item *item, u_int pane)
 	return (1);
 }
 
-/* The role start-program started. 1 if a tool is answered. */
-int
-server_tool_started(struct cmdq_item *citem, uint64_t id, const char *role,
-    pid_t pid)
-{
-	struct command_item	*item = (struct command_item *)citem;
-	At__RoleInstance	*m;
-
-	if (server_tool_data(item) == NULL)
-		return (0);
-	m = xcalloc(1, sizeof *m);
-	at__role_instance__init(m);
-	m->id = id;
-	m->role = xstrdup(role);
-	m->pid = (uint32_t)pid;
-	SERVER_TOOL_ANSWER(item, started, AT__ANSWER__ANSWER_STARTED, m);
-	return (1);
-}
-
-/* A role start's state, as wait-role answers it. 1 if a tool is answered. */
-int
-server_tool_role_state(struct cmdq_item *citem, uint64_t id, const char *role,
-    pid_t pid, int ready, int ended, long long exit, const char *how,
-    const char *output)
-{
-	struct command_item	*item = (struct command_item *)citem;
-	At__RoleState		*m;
-	At__RoleInstance	*ri;
-
-	if (server_tool_data(item) == NULL)
-		return (0);
-	ri = xcalloc(1, sizeof *ri);
-	at__role_instance__init(ri);
-	ri->id = id;
-	ri->role = xstrdup(role);
-	ri->pid = (uint32_t)pid;
-	m = xcalloc(1, sizeof *m);
-	at__role_state__init(m);
-	m->instance = ri;
-	m->ready = ready;
-	m->ended = ended;
-	m->exit = exit;
-	m->how = xstrdup(how == NULL ? "" : how);
-	m->output = xstrdup(output == NULL ? "" : output);
-	SERVER_TOOL_ANSWER(item, role_state, AT__ANSWER__ANSWER_ROLE_STATE, m);
-	return (1);
-}
-
 /* The window new-window or break-pane made (or found). */
 static int
 server_tool_new_window(struct command_item *item, u_int tab, u_int index,
@@ -798,6 +750,27 @@ server_tool_picked(struct command_item *item, int status, const char *out,
 }
 
 /* The core's commands answer a tool through these (answer.h). */
+/*
+ * A piece's own answer, one of the language's messages (answer_message): it
+ * becomes the Answer member its case names.
+ */
+static void
+server_tool_message(struct command_item *item, int answer_case, void *m)
+{
+	const ProtobufCFieldDescriptor	*f;
+	At__Answer			*a;
+
+	f = protobuf_c_message_descriptor_get_field(&at__answer__descriptor,
+	    (unsigned)answer_case);
+	if (f == NULL) {
+		protobuf_c_message_free_unpacked(m, NULL);
+		return;
+	}
+	a = server_tool_new_answer((At__Answer__AnswerCase)answer_case);
+	*(void **)((char *)a + f->offset) = m;
+	server_tool_put(server_tool_data(item), a);
+}
+
 static const struct answer_sink server_tool_sink = {
 	.print = server_tool_print,
 	.error = server_tool_error,
@@ -815,7 +788,8 @@ static const struct answer_sink server_tool_sink = {
 	.captured = server_tool_captured,
 	.popup_closed = server_tool_popup_closed,
 	.picker_rows = server_tool_picker_rows,
-	.picked = server_tool_picked
+	.picked = server_tool_picked,
+	.message = server_tool_message
 };
 
 /* ------------------------------------------------------ subscriptions */
@@ -2066,7 +2040,7 @@ server_tool_identify(u_int c, const At__CallerFacts *caller)
  * The pane tool client c is in (Target caller's answer): 0 with it, 1 for one
  * in this world in no pane, -1 for one not in it or not a tool.
  */
-int
+static int
 server_tool_caller_pane(u_int c, u_int *pane)
 {
 	struct tool_caller	*tc;
@@ -2186,6 +2160,7 @@ bad:
 void
 requests_register(void)
 {
+	client_caller_register(server_tool_caller_pane);
 	connection_handle(CONNECTION_LANGUAGE_REQUEST,
 	    CONNECTION_LANGUAGE_REQUEST, server_tool_dispatch);
 	event_listen(EVENT_NOTIFICATION, server_tool_notify, NULL);

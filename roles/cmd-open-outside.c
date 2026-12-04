@@ -26,7 +26,7 @@
 #include <unistd.h>
 #endif
 
-#include "tmux.h"
+#include "roles.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -45,13 +45,19 @@
  * which is a role) is refused, and a role is started with start-program -R.
  */
 
-static enum cmd_retval	cmd_open_outside_exec(struct cmd *, struct cmdq_item *);
+static enum command_result	cmd_open_outside_exec(struct command *,
+				    struct command_item *);
 
-const struct cmd_entry cmd_open_outside_entry = {
+const struct command_entry cmd_open_outside_entry = {
+	.piece = "roles",
+	.noun = "outside",
+	.verb = "open",
 	.name = "hand-outside",
 	.alias = NULL,
 
-	.args = { "c:", 1, -1, NULL },
+	.args = "c:",
+	.lower = 1,
+	.upper = -1,
 	.usage = "[-c start-directory] target [argument ...]",
 
 	.flags = 0,
@@ -195,12 +201,11 @@ cmd_open_outside_thread(LPVOID arg)
 }
 #endif
 
-static enum cmd_retval
-cmd_open_outside_exec(struct cmd *self, struct cmdq_item *item)
+static enum command_result
+cmd_open_outside_exec(struct command *self, struct command_item *item)
 {
-	struct args	*args = cmd_get_args(self);
-	const char	*target = args_string(args, 0);
-	const char	*dir = args_get(args, 'c');
+	const char	*target = command_args_string(self, 0);
+	const char	*dir = command_args_get(self, 'c');
 	char		**argv;
 	int		  argc;
 #ifdef _WIN32
@@ -214,8 +219,8 @@ cmd_open_outside_exec(struct cmd *self, struct cmdq_item *item)
 #endif
 
 	if (target == NULL || *target == '\0') {
-		cmdq_error(item, "nothing to open");
-		return (CMD_RETURN_ERROR);
+		command_error(item, "nothing to open");
+		return (COMMAND_ERROR);
 	}
 	if (!cmd_open_outside_is_link(target)) {
 #ifdef _WIN32
@@ -228,14 +233,14 @@ cmd_open_outside_exec(struct cmd *self, struct cmdq_item *item)
 		    stat(self_path, &sa) == 0 && stat(target, &sb) == 0 &&
 		    sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino) {
 #endif
-			cmdq_error(item, "%s is the world's own file: a role "
+			command_error(item, "%s is the world's own file: a role "
 			    "is started with start-program -R, never handed "
 			    "outside", target);
-			return (CMD_RETURN_ERROR);
+			return (COMMAND_ERROR);
 		}
 	}
 
-	args_to_vector(args, &argc, &argv);
+	command_args_vector(self, &argc, &argv);
 #ifdef _WIN32
 	oo = xcalloc(1, sizeof *oo);
 	oo->file = cmd_open_outside_wide(target);
@@ -246,7 +251,7 @@ cmd_open_outside_exec(struct cmd *self, struct cmdq_item *item)
 	}
 	if (dir != NULL && *dir != '\0')
 		oo->dir = cmd_open_outside_wide(dir);
-	cmd_free_argv(argc, argv);
+	words_free(argc, argv);
 	/*
 	 * Handed to Windows on a person's asking, a window it opens may take the
 	 * foreground. Which process opens it isn't known until the shell has
@@ -261,8 +266,8 @@ cmd_open_outside_exec(struct cmd *self, struct cmdq_item *item)
 		free(oo->parameters);
 		free(oo->dir);
 		free(oo);
-		cmdq_error(item, "can't open %s", target);
-		return (CMD_RETURN_ERROR);
+		command_error(item, "can't open %s", target);
+		return (COMMAND_ERROR);
 	}
 	CloseHandle(thread);
 #else
@@ -277,11 +282,11 @@ cmd_open_outside_exec(struct cmd *self, struct cmdq_item *item)
 	free(argv);	/* its words are words' now */
 	switch (pid = fork()) {
 	case -1:
-		cmdq_error(item, "can't open %s", target);
-		cmd_free_argv(argc + 1, words);
-		return (CMD_RETURN_ERROR);
+		command_error(item, "can't open %s", target);
+		words_free(argc + 1, words);
+		return (COMMAND_ERROR);
 	case 0:
-		proc_clear_signals(server_proc, 1);
+		world_child_signals();
 		/* A session of its own: nothing of the world's ends it. */
 		setsid();
 		if (dir != NULL && *dir != '\0' && chdir(dir) != 0)
@@ -290,7 +295,7 @@ cmd_open_outside_exec(struct cmd *self, struct cmdq_item *item)
 		execvp(words[0], words);
 		_exit(127);
 	}
-	cmd_free_argv(argc + 1, words);
+	words_free(argc + 1, words);
 #endif
-	return (CMD_RETURN_NORMAL);
+	return (COMMAND_NORMAL);
 }

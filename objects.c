@@ -436,3 +436,248 @@ signal_name(int signo)
 {
 	return (sig2name(signo));
 }
+
+/* ------------------------------------------------ what roles asks (ORD-23) */
+
+char **
+words_copy(int argc, char **argv)
+{
+	return (cmd_copy_argv(argc, argv));
+}
+
+void
+words_free(int argc, char **argv)
+{
+	cmd_free_argv(argc, argv);
+}
+
+char *
+words_join(int argc, char **argv)
+{
+	return (cmd_stringify_argv(argc, argv));
+}
+
+void
+world_child_signals(void)
+{
+	proc_clear_signals(server_proc, 1);
+}
+
+int
+client_is_window(u_int id)
+{
+	struct client	*c = client_by_id(id);
+
+	return (c != NULL && (c->flags & CLIENT_CELLS));
+}
+
+u_int
+client_of_process(long pid, int window)
+{
+	struct client	*c;
+
+	TAILQ_FOREACH(c, &clients, entry) {
+		if (window && (~c->flags & CLIENT_CELLS))
+			continue;
+		if ((~c->flags & CLIENT_DEAD) && c->pid == pid)
+			return (c->id);
+	}
+	return (ORDOS_NONE);
+}
+
+u_int
+client_active_pane(u_int id)
+{
+	struct client	*c = client_by_id(id);
+
+	if (c == NULL || c->session == NULL || c->session->curw == NULL ||
+	    c->session->curw->window->active == NULL)
+		return (ORDOS_NONE);
+	return (c->session->curw->window->active->id);
+}
+
+static int	(*client_caller_fn)(u_int, u_int *);
+
+void
+client_caller_register(int (*fn)(u_int, u_int *))
+{
+	client_caller_fn = fn;
+}
+
+int
+client_caller_pane(u_int id, u_int *pane)
+{
+	if (client_caller_fn == NULL)
+		return (-1);
+	return (client_caller_fn(id, pane));
+}
+
+long
+pane_pid(u_int id)
+{
+	struct window_pane	*wp = window_pane_find_by_id(id);
+
+	return (wp == NULL ? -1 : (long)wp->pid);
+}
+
+u_int
+pane_of_pid(long pid, int live)
+{
+	struct window_pane	*wp;
+
+	RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
+		if (wp->pid != pid)
+			continue;
+		if (live && (wp->flags & PANE_EXITED))
+			continue;
+		return (wp->id);
+	}
+	return (ORDOS_NONE);
+}
+
+int
+pane_words(u_int id, int *argc, char ***argv)
+{
+	struct window_pane	*wp = window_pane_find_by_id(id);
+
+	if (wp == NULL)
+		return (-1);
+	*argc = wp->argc;
+	*argv = cmd_copy_argv(wp->argc, wp->argv);
+	return (0);
+}
+
+const char *
+pane_folder(u_int id)
+{
+	struct window_pane	*wp = window_pane_find_by_id(id);
+
+	return (wp == NULL ? NULL : wp->cwd);
+}
+
+void
+pane_read_output(u_int id)
+{
+	struct window_pane	*wp = window_pane_find_by_id(id);
+
+	if (wp != NULL && wp->event != NULL)
+		input_parse_pane(wp);
+}
+
+char *
+pane_text(u_int id, size_t tail)
+{
+	struct window_pane	*wp = window_pane_find_by_id(id);
+	struct screen		*s;
+	struct evbuffer		*evb;
+	char			*line, *text;
+	size_t			 len, keep = 0;
+	u_int			 y;
+
+	if (wp == NULL)
+		return (xstrdup(""));
+	s = &wp->base;
+	evb = evbuffer_new();
+	for (y = 0; y < screen_size_y(s); y++) {
+		line = grid_view_string_cells(s->grid, 0, y, screen_size_x(s));
+		len = strlen(line);
+		while (len > 0 && line[len - 1] == ' ')
+			len--;
+		evbuffer_add(evb, line, len);
+		evbuffer_add(evb, "\n", 1);
+		if (len != 0)
+			keep = EVBUFFER_LENGTH(evb);
+		free(line);
+	}
+	/* Up to its last line with anything on it. */
+	len = keep;
+	text = (char *)EVBUFFER_DATA(evb);
+	if (len > tail) {
+		text += len - tail;
+		len = tail;
+	}
+	text = xstrndup(text, len);
+	evbuffer_free(evb);
+	return (text);
+}
+
+#ifdef _WIN32
+int
+pane_succeed(u_int id, int argc, char **argv, const char *cwd,
+    struct environment *env, long *pid, void **process, char **cause)
+{
+	struct window_pane	*wp = window_pane_find_by_id(id);
+	char			*cmdline, *envblock;
+	pid_t			 child;
+	HANDLE			 h;
+	int			 rc;
+
+	if (wp == NULL || wp->win32_pty == NULL) {
+		xasprintf(cause, "pane %%%u has no console to start a successor "
+		    "on", id);
+		return (-1);
+	}
+	cmdline = win32_argv_to_cmdline(argc, argv);
+	envblock = environ_to_win32_block((struct environ *)env);
+	rc = win32_pty_succeed(wp->win32_pty, cmdline,
+	    (cwd != NULL && *cwd != '\0') ? cwd : wp->cwd, envblock, &child,
+	    &h);
+	if (rc != 0) {
+		xasprintf(cause, "can't start %s in pane %%%u (error %lu)",
+		    argv[0], wp->id, GetLastError());
+	}
+	free(envblock);
+	free(cmdline);
+	if (rc != 0)
+		return (-1);
+	/* The pane runs it now: a respawn runs it again, and its end is the pane's. */
+	cmd_free_argv(wp->argc, wp->argv);
+	wp->argc = argc;
+	wp->argv = cmd_copy_argv(argc, argv);
+	wp->pid = child;
+	win32_process_watch(h, child);
+	*pid = (long)child;
+	*process = h;
+	return (0);
+}
+#else
+int
+pane_succeed(u_int id, __unused int argc, __unused char **argv,
+    __unused const char *cwd, __unused struct environment *env,
+    __unused long *pid, __unused void **process, char **cause)
+{
+	xasprintf(cause, "pane %%%u: a successor in a pane is only on Windows "
+	    "so far", id);
+	return (-1);
+}
+#endif
+
+void
+pane_take_back(u_int id, void *process, long pid)
+{
+	struct window_pane	*wp = window_pane_find_by_id(id);
+
+	if (wp == NULL)
+		return;
+#ifdef _WIN32
+	if (wp->win32_pty != NULL)
+		win32_pty_restore(wp->win32_pty, process, (pid_t)pid);
+#else
+	(void)process;
+#endif
+	wp->pid = (pid_t)pid;
+}
+
+int
+key_known(const char *name)
+{
+	key_code	key = key_string_lookup_string(name);
+
+	return (key != KEYC_NONE && key != KEYC_UNKNOWN);
+}
+
+void
+session_set_queue_started(const char *then)
+{
+	cmdq_append(NULL, cmdq_get_callback(session_set_started, (void *)then));
+}

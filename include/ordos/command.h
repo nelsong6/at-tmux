@@ -155,5 +155,46 @@ int	command_has(struct command *, unsigned char);
 /* Print a line of the command's output. */
 void	command_print(struct command_item *, const char *, ...)
 	    ORDOS_PRINTF(2, 3);
+/* Fail the command with this error (its answer's, or the client's). */
+void	command_error(struct command_item *, const char *, ...)
+	    ORDOS_PRINTF(2, 3);
+
+/*
+ * A command's arguments: a flag's value (the last given), or NULL; the words
+ * after the flags, by index, or NULL; how many there are; a flag's value as a
+ * number between the bounds, or 0 with *cause set (freed by the caller); and
+ * the words as a program's (a copy, freed with words_free).
+ */
+const char	*command_args_get(struct command *, unsigned char);
+const char	*command_args_string(struct command *, unsigned int);
+unsigned int	 command_args_count(struct command *);
+long long	 command_args_strtonum(struct command *, unsigned char,
+		     long long, long long, char **);
+void		 command_args_vector(struct command *, int *, char ***);
+/* Each value of a flag given more than once, in order, as text. */
+struct command_value;
+struct command_value *command_args_first_value(struct command *,
+		     unsigned char);
+struct command_value *command_args_next_value(struct command_value *);
+const char	*command_value_string(struct command_value *);
+
+/* The client a queue item runs for, or ORDOS_NONE. */
+unsigned int	 command_item_client(struct command_item *);
+/* A command that waited (COMMAND_WAIT) goes on. */
+void		 command_continue(struct command_item *);
+
+/*
+ * Parse a command line into a list (freed with command_list_free), or NULL
+ * with *cause set (freed by the caller).
+ */
+struct command_list *command_parse(const char *, char **);
+/*
+ * Run a list's commands right after this item, with its target as theirs (a
+ * command running the commands an alias stands for).
+ */
+void		 command_insert_after(struct command_item *,
+		     struct command_list *);
+/* What a command alias (command-alias) stands for (freed by the caller), or NULL. */
+char		*command_alias(const char *);
 
 #endif /* ORDOS_COMMAND_H */

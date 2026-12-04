@@ -44,7 +44,7 @@
 #include <unistd.h>
 #endif
 
-#include "tmux.h"
+#include "roles.h"
 
 #ifdef _WIN32
 #include <windows.h>

@@ -103,6 +103,16 @@ job_close_fd(int fd)
 #endif
 }
 
+/* A program's words with no session, no shell and no environment of its own (jobs.h). */
+struct job *
+job_start(int argc, char **argv, const char *cwd, job_update_cb updatecb,
+    job_complete_cb completecb, job_free_cb freecb, void *data, int flags,
+    int sx, int sy)
+{
+	return (job_run(NULL, argc, argv, NULL, NULL, cwd, updatecb, completecb,
+	    freecb, data, flags, sx, sy, -1, -1));
+}
+
 /*
  * Start a job running. A JOB_PTY job's standard input and output are the pty
  * unless infd or outfd is given (-1 for none).

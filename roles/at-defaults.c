@@ -15,7 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "tmux.h"
+#include "roles.h"
 
 /*
  * The world's tools are roles of its one file (ordos.md 2.1), so a binding
@@ -368,9 +368,9 @@ static const char at_programs_start[] =
 
 /* Give a new option the at system's default, where it has one. */
 void
-at_defaults_option(struct options *oo, struct options_entry *o)
+at_defaults_option(const void *o)
 {
-	const char	*name = options_name(o), *at;
+	const char	*name = option_entry_name(o), *at;
 	size_t		 len = strlen(name);
 	char		*cause = NULL;
 	u_int		 i;
@@ -380,12 +380,13 @@ at_defaults_option(struct options *oo, struct options_entry *o)
 		if (strncmp(at, name, len) != 0)
 			continue;
 		if (at[len] == '\0') {
-			if (options_from_string(oo, options_table_entry(o),
-			    name, at_options[i].value, 0, &cause) != 0)
+			if (option_entry_set(o, at_options[i].value,
+			    &cause) != 0)
 				fatalx("bad at default %s: %s", at, cause);
 		} else if (at[len] == '[') {
-			if (options_array_set(o, strtoul(at + len + 1, NULL, 10),
-			    at_options[i].value, 0, &cause) != 0)
+			if (option_entry_array_set(o,
+			    strtoul(at + len + 1, NULL, 10), at_options[i].value,
+			    &cause) != 0)
 				fatalx("bad at default %s: %s", at, cause);
 		}
 	}
@@ -394,17 +395,17 @@ at_defaults_option(struct options *oo, struct options_entry *o)
 static void
 at_defaults_queue(const char *const *commands, u_int n)
 {
-	struct cmd_parse_result	*pr;
+	struct command_list	*list;
+	char			*cause = NULL;
 	u_int			 i;
 
 	for (i = 0; i < n; i++) {
-		pr = cmd_parse_from_string(commands[i], NULL);
-		if (pr->status != CMD_PARSE_SUCCESS) {
-			log_debug("%s", pr->error);
+		if ((list = command_parse(commands[i], &cause)) == NULL) {
+			log_debug("%s", cause);
 			fatalx("bad at default: %s", commands[i]);
 		}
-		cmdq_append(NULL, cmdq_get_command(pr->cmdlist, NULL));
-		cmd_list_free(pr->cmdlist);
+		command_queue_list(ORDOS_NONE, list, NULL);
+		command_list_free(list);
 	}
 }
 
@@ -451,7 +452,6 @@ at_defaults_late(void)
 		at_defaults_queue(at_late_commands, nitems(at_late_commands));
 	}
 	free(path);
-	cmdq_append(NULL, cmdq_get_callback(session_set_started,
-	    (void *)at_programs_start));
+	session_set_queue_started(at_programs_start);
 }
 

@@ -35,6 +35,7 @@
 #include "tmux.h"
 #include "at/wire.pb-c.h"
 #include "at-glue.h"
+#include "ordos/roles.h"
 
 static void	server_window_shown_check(struct client *);
 
@@ -654,7 +655,7 @@ server_window_shown_sent(void)
 }
 
 /* A window's connection has gone: what waited on it is told so. */
-void
+static void
 server_window_shown_lost(struct client *c)
 {
 	struct shown_wait	*sw, *sw1;
@@ -668,6 +669,28 @@ server_window_shown_lost(struct client *c)
 		cmdq_continue(sw->item);
 		free(sw);
 	}
+}
+
+/*
+ * A client has gone (an event, ORD-23): a raise-window waiting on it, and what
+ * waited for a window to show, end.
+ */
+static void
+server_window_client_lost(struct event_facts *ef, __unused void *data)
+{
+	struct client	*c = client_by_id(ef->client);
+
+	if (c == NULL)
+		return;
+	raise_window_client_lost(c);
+	server_window_shown_lost(c);
+}
+
+/* The window link's registrations with the core (ORD-23), before it starts. */
+void
+window_register(void)
+{
+	event_listen(EVENT_CLIENT_LOST, server_window_client_lost, NULL);
 }
 
 static enum cmd_retval	cmd_wait_shown_exec(struct cmd *, struct cmdq_item *);

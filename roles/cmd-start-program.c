@@ -18,7 +18,7 @@
 
 #include <stdlib.h>
 
-#include "tmux.h"
+#include "roles.h"
 
 #include <string.h>
 #ifndef _WIN32
@@ -69,7 +69,7 @@ start_program_unquote(int *argc, char ***argv)
 		    NULL);
 	}
 	LocalFree(wargv);
-	cmd_free_argv(*argc, *argv);
+	words_free(*argc, *argv);
 	*argc = n;
 	*argv = words;
 }
@@ -82,17 +82,23 @@ start_program_unquote(int *argc, char ***argv)
  * asks for it doesn't wait for it to start.
  */
 
-static enum cmd_retval	cmd_start_program_exec(struct cmd *, struct cmdq_item *);
+static enum command_result	cmd_start_program_exec(struct command *,
+				    struct command_item *);
 
-const struct cmd_entry cmd_start_program_entry = {
+const struct command_entry cmd_start_program_entry = {
+	.piece = "roles",
+	.noun = "role",
+	.verb = "start",
 	.name = "start-program",
 	.alias = NULL,
 
-	.args = { "c:e:HK:NRSrw", 1, -1, NULL },
+	.args = "c:e:HK:NRSrw",
+	.lower = 1,
+	.upper = -1,
 	.usage = "[-HNRSrw] [-c start-directory] [-e environment] [-K key] "
 	    "program [argument ...]",
 
-	.flags = CMD_AFTERHOOK,
+	.flags = COMMAND_AFTERHOOK,
 	.exec = cmd_start_program_exec
 };
 
@@ -105,37 +111,35 @@ const struct cmd_entry cmd_start_program_entry = {
  * without a new server.
  */
 static int
-cmd_start_program_spawn(int argc, char **argv, struct args *args, int role,
+cmd_start_program_spawn(int argc, char **argv, struct command *self, int role,
     enum started_readiness readiness, pid_t asker, pid_t *pid, uint64_t *id,
     u_int over, char **cause)
 {
-	struct environ		*env;
-	struct args_value	*av;
+	struct environment	*env;
+	struct command_value	*cv;
 	int			 ok;
 
 	/* A role draws even before the config ends: TERM, COLORTERM. */
-	env = environ_for_session(NULL, 0);
-	for (av = args != NULL ? args_first_value(args, 'e') : NULL; av != NULL;
-	    av = args_next_value(av))
-		environ_put(env, av->string, 0);
+	env = environment_for_session(ORDOS_NONE);
+	for (cv = self != NULL ? command_args_first_value(self, 'e') : NULL;
+	    cv != NULL; cv = command_args_next_value(cv))
+		environment_put(env, command_value_string(cv));
 	ok = started_start(argc, argv, role,
-	    args != NULL ? args_get(args, 'c') : NULL, env, over, readiness,
-	    asker, 0, pid, id, cause) == 0;
-	environ_free(env);
+	    self != NULL ? command_args_get(self, 'c') : NULL, env, over,
+	    readiness, asker, 0, pid, id, cause) == 0;
+	environment_free(env);
 	return (ok);
 }
 
-static enum cmd_retval
-cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
+static enum command_result
+cmd_start_program_exec(struct command *self, struct command_item *item)
 {
-	struct args	*args = cmd_get_args(self);
 	char		**argv;
 	int		  argc, ok;
-	key_code	  key = KEYC_NONE;
-	const char	 *keyname = args_get(args, 'K');
+	const char	 *keyname = command_args_get(self, 'K');
 	char		  self_path[4096];
 	pid_t		  pid = -1;
-	struct client	 *c;
+	u_int		  c = command_item_client(item);
 	u_int		  over = 0, caller_pane;
 	char		 *cause = NULL;
 	enum started_readiness readiness = STARTED_READY_STARTED;
@@ -143,32 +147,32 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 	uint64_t	  id = 0;
 
 	if (keyname != NULL) {
-		key = key_string_lookup_string(keyname);
-		if (key == KEYC_NONE || key == KEYC_UNKNOWN) {
-			cmdq_error(item, "unknown key: %s", keyname);
-			return (CMD_RETURN_ERROR);
+		if (!key_known(keyname)) {
+			command_error(item, "unknown key: %s", keyname);
+			return (COMMAND_ERROR);
 		}
 	}
 
-	if (args_has(args, 'S')) {
-		if (resident_prepare(args_string(args, 0)) != 0) {
-			cmdq_error(item, "can't start %s", args_string(args, 0));
-			return (CMD_RETURN_ERROR);
+	if (command_has(self, 'S')) {
+		if (resident_prepare(command_args_string(self, 0)) != 0) {
+			command_error(item, "can't start %s",
+			    command_args_string(self, 0));
+			return (COMMAND_ERROR);
 		}
-		return (CMD_RETURN_NORMAL);
+		return (COMMAND_NORMAL);
 	}
 
-	args_to_vector(args, &argc, &argv);
+	command_args_vector(self, &argc, &argv);
 #ifdef _WIN32
 	/* A tool's (a typed request's) words; a lone one is never quoted. */
-	if (answer_wanted((struct command_item *)item) && argc > 1)
+	if (answer_wanted(item) && argc > 1)
 		start_program_unquote(&argc, &argv);
 #endif
-	if (args_has(args, 'R')) {
+	if (command_has(self, 'R')) {
 		if (platform_self_path(self_path, sizeof self_path) != 0) {
-			cmd_free_argv(argc, argv);
-			cmdq_error(item, "can't find this program's own file");
-			return (CMD_RETURN_ERROR);
+			words_free(argc, argv);
+			command_error(item, "can't find this program's own file");
+			return (COMMAND_ERROR);
 		}
 		argv = xreallocarray(argv, argc + 2, sizeof *argv);
 		memmove(argv + 1, argv, (argc + 1) * sizeof *argv);
@@ -179,17 +183,16 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 	 * Started by a person's key or menu, it answers with the pane the menu is
 	 * over, that client's active pane (which-world, gap f).
 	 */
-	c = cmdq_get_client(item);
-	if (c != NULL && (~c->flags & CLIENT_TOOL) && c->session != NULL &&
-	    c->session->curw != NULL && c->session->curw->window->active != NULL)
-		over = c->session->curw->window->active->id + 1;
+	if (c != ORDOS_NONE && !client_is_tool(c) &&
+	    client_active_pane(c) != ORDOS_NONE)
+		over = client_active_pane(c) + 1;
 	/*
 	 * Asked by a tool, the pane its caller is in (a role's descendant is in
 	 * the pane the role was started for): what the role starts resolves
 	 * there too, as when the caller started it itself (at-claude's host).
 	 */
-	else if (c != NULL && (c->flags & CLIENT_TOOL) &&
-	    server_tool_caller_pane(c->id, &caller_pane) == 0)
+	else if (c != ORDOS_NONE && client_is_tool(c) &&
+	    client_caller_pane(c, &caller_pane) == 0)
 		over = caller_pane + 1;
 	/*
 	 * Every start is recorded (started.c): a role started by its build's file
@@ -197,35 +200,34 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 	 * one of the world's, which list-roles and the move find; the others are
 	 * left out there.
 	 */
-	if (args_has(args, 'r'))
+	if (command_has(self, 'r'))
 		readiness = STARTED_READY_TOLD;
-	else if (args_has(args, 'w'))
+	else if (command_has(self, 'w'))
 		readiness = STARTED_READY_CONNECTED;
 	/* -N: the asking role's successor, in its job (started.c). */
-	if (args_has(args, 'N')) {
-		if (c == NULL || c->pid <= 0) {
-			cmd_free_argv(argc, argv);
-			cmdq_error(item, "only a role can start its successor");
-			return (CMD_RETURN_ERROR);
+	if (command_has(self, 'N')) {
+		if (c == ORDOS_NONE || client_pid(c) <= 0) {
+			words_free(argc, argv);
+			command_error(item, "only a role can start its successor");
+			return (COMMAND_ERROR);
 		}
-		asker = c->pid;
+		asker = (pid_t)client_pid(c);
 	}
-	ok = cmd_start_program_spawn(argc, argv, args, args_has(args, 'R'),
+	ok = cmd_start_program_spawn(argc, argv, self, command_has(self, 'R'),
 	    readiness, asker, &pid, &id, over, &cause);
-	cmd_free_argv(argc, argv);
+	words_free(argc, argv);
 	if (!ok) {
-		cmdq_error(item, "%s", cause != NULL ? cause : "can't start");
+		command_error(item, "%s", cause != NULL ? cause : "can't start");
 		free(cause);
-		return (CMD_RETURN_ERROR);
+		return (COMMAND_ERROR);
 	}
 	/* -H: it holds something a person started; the move leaves it be. */
-	if (args_has(args, 'H'))
+	if (command_has(self, 'H'))
 		started_hold(id);
-	if (key != KEYC_NONE)
-		options_set_string(global_s_options, "@start-program-key", 0,
-		    "%s", keyname);
+	if (keyname != NULL)
+		option_session_set("@start-program-key", keyname);
 	started_answer_start(item, id);
-	return (CMD_RETURN_NORMAL);
+	return (COMMAND_NORMAL);
 }
 
 /*

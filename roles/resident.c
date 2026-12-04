@@ -20,7 +20,7 @@
 #include <string.h>
 #include <time.h>
 
-#include "tmux.h"
+#include "roles.h"
 
 /*
  * Programs that stay running and draw menus for the server (FZTA-25). Starting
@@ -259,10 +259,9 @@ resident_start(struct resident *r)
 	int	  argc;
 
 	argv = resident_argv(r, &argc);
-	r->job = job_run(NULL, argc, argv, NULL, NULL, NULL, resident_update_cb,
-	    resident_complete_cb, NULL, r, JOB_NOWAIT|JOB_KEEPWRITE, 0, 0, -1,
-	    -1);
-	cmd_free_argv(argc, argv);
+	r->job = job_start(argc, argv, NULL, resident_update_cb,
+	    resident_complete_cb, NULL, r, JOB_NOWAIT|JOB_KEEPWRITE, 0, 0);
+	words_free(argc, argv);
 	if (r->job == NULL) {
 		log_message("a resident menu program didn't start", "program",
 		    r->program, NULL);

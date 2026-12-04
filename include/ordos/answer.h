@@ -60,11 +60,24 @@ struct answer_sink {
 	/* A picker's rows as the picker program reads them, or NULL. */
 	char	*(*picker_rows)(struct command_item *, size_t *);
 	void	(*picked)(struct command_item *, int, const char *, size_t);
+	/*
+	 * One of the language's own answers a piece's command builds (a
+	 * protobuf-c message, by its Answer case): the sink owns it from here.
+	 */
+	void	(*message)(struct command_item *, int, void *);
 };
 
 /* The core's side: called by commands; 0 when nobody asked for an answer. */
 int	 answer_wanted(struct command_item *);
 /* What the piece that set the sink keeps on the item's queue state. */
 void	*answer_data(struct command_item *);
+
+/*
+ * Answer with a message of the language's (answer.h's sink, message): the core
+ * passes it on without reading it, or frees it with free_fn when no sink takes
+ * it. 1 if a sink took it.
+ */
+int	 answer_message(struct command_item *, int, void *,
+	    void (*)(void *));
 
 #endif /* ORDOS_ANSWER_H */

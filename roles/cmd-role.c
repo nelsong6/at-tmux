@@ -19,7 +19,7 @@
 #include <errno.h>
 #include <stdlib.h>
 
-#include "tmux.h"
+#include "roles.h"
 
 /*
  * A role the world started and the one who asked for it (started.c): the role
@@ -28,63 +28,74 @@
  * ordos-no-polling-between-our-pieces).
  */
 
-static enum cmd_retval	cmd_role_ready_exec(struct cmd *, struct cmdq_item *);
-static enum cmd_retval	cmd_wait_role_exec(struct cmd *, struct cmdq_item *);
+static enum command_result	cmd_role_ready_exec(struct command *,
+				    struct command_item *);
+static enum command_result	cmd_wait_role_exec(struct command *,
+				    struct command_item *);
 
-const struct cmd_entry cmd_role_ready_entry = {
+const struct command_entry cmd_role_ready_entry = {
+	.piece = "roles",
+	.noun = "role",
+	.verb = "ready",
 	.name = "role-ready",
 	.alias = NULL,
 
-	.args = { "", 0, 0, NULL },
+	.args = "",
+	.lower = 0,
+	.upper = 0,
 	.usage = "",
 
 	.flags = 0,
 	.exec = cmd_role_ready_exec
 };
 
-const struct cmd_entry cmd_wait_role_entry = {
+const struct command_entry cmd_wait_role_entry = {
+	.piece = "roles",
+	.noun = "role",
+	.verb = "wait",
 	.name = "wait-role",
 	.alias = NULL,
 
-	.args = { "", 1, 1, NULL },
+	.args = "",
+	.lower = 1,
+	.upper = 1,
 	.usage = "instance",
 
 	.flags = 0,
 	.exec = cmd_wait_role_exec
 };
 
-static enum cmd_retval
-cmd_role_ready_exec(__unused struct cmd *self, struct cmdq_item *item)
+static enum command_result
+cmd_role_ready_exec(__unused struct command *self, struct command_item *item)
 {
-	struct client	*c = cmdq_get_client(item);
+	long	pid = client_pid(command_item_client(item));
 
-	if (c == NULL || c->pid <= 0 || started_told(c->pid) != 0) {
-		cmdq_error(item, "this process is no role the world started");
-		return (CMD_RETURN_ERROR);
+	if (pid <= 0 || started_told((pid_t)pid) != 0) {
+		command_error(item, "this process is no role the world started");
+		return (COMMAND_ERROR);
 	}
-	return (CMD_RETURN_NORMAL);
+	return (COMMAND_NORMAL);
 }
 
-static enum cmd_retval
-cmd_wait_role_exec(struct cmd *self, struct cmdq_item *item)
+static enum command_result
+cmd_wait_role_exec(struct command *self, struct command_item *item)
 {
-	struct args		*args = cmd_get_args(self);
-	const char		*text = args_string(args, 0);
+	const char		*text = command_args_string(self, 0);
 	char			*end;
 	unsigned long long	 id;
 
 	errno = 0;
 	id = strtoull(text, &end, 10);
 	if (errno != 0 || *text == '\0' || *end != '\0' || id == 0) {
-		cmdq_error(item, "not a role instance: %s", text);
-		return (CMD_RETURN_ERROR);
+		command_error(item, "not a role instance: %s", text);
+		return (COMMAND_ERROR);
 	}
 	switch (started_wait((uint64_t)id, item)) {
 	case -1:
-		cmdq_error(item, "no role instance %llu in this world", id);
-		return (CMD_RETURN_ERROR);
+		command_error(item, "no role instance %llu in this world", id);
+		return (COMMAND_ERROR);
 	case 0:
-		return (CMD_RETURN_WAIT);
+		return (COMMAND_WAIT);
 	}
-	return (CMD_RETURN_NORMAL);
+	return (COMMAND_NORMAL);
 }

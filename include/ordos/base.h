@@ -83,4 +83,15 @@ const char	*world_socket_path(void);
 /* Add a line to the server's messages (show-messages). */
 void		 message_add(const char *, ...) ORDOS_PRINTF(1, 2);
 
+/*
+ * A program's words (argc, argv): a copy ended by NULL, freed by words_free; and
+ * the words as one line, each quoted where a shell would need it.
+ */
+char		**words_copy(int, char **);
+void		 words_free(int, char **);
+char		*words_join(int, char **);
+
+/* In a child the world has forked, before exec: its signals back as default. */
+void		 world_child_signals(void);
+
 #endif /* ORDOS_BASE_H */
