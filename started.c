@@ -1438,7 +1438,8 @@ started_client_lost(struct client *c)
 
 	TAILQ_FOREACH(st, &started_list, entry) {
 		TAILQ_FOREACH_SAFE(sw, &st->waits, entry, sw1) {
-			if (cmdq_get_client(sw->item) != c)
+			/* The world's own watches have no client. */
+			if (sw->cb != NULL || cmdq_get_client(sw->item) != c)
 				continue;
 			TAILQ_REMOVE(&st->waits, sw, entry);
 			cmdq_continue(sw->item);

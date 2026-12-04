@@ -543,6 +543,7 @@ fn move_window(
                 message: vec![],
                 window,
                 notice,
+                ..Default::default()
             })
             .expect("the move's answer");
         let _ = tx.send(answer);
