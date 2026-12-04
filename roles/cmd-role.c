@@ -25,7 +25,9 @@
  * A role the world started and the one who asked for it (started.c): the role
  * says it is up (role-ready), and the asker waits for it to be up or to end
  * (wait-role), told by the world, never asking again (kb
- * ordos-no-polling-between-our-pieces).
+ * ordos-no-polling-between-our-pieces). wait-role -e waits for it to end and
+ * answers with all it printed: how a command run in a replicant runs a role
+ * inside it (`ordos -L <name> <role>`, kb ordos-replicant).
  */
 
 static enum command_result	cmd_role_ready_exec(struct command *,
@@ -56,10 +58,10 @@ const struct command_entry cmd_wait_role_entry = {
 	.name = "wait-role",
 	.alias = NULL,
 
-	.args = "",
+	.args = "e",
 	.lower = 1,
 	.upper = 1,
-	.usage = "instance",
+	.usage = "[-e] instance",
 
 	.flags = 0,
 	.exec = cmd_wait_role_exec
@@ -112,7 +114,7 @@ cmd_wait_role_exec(struct command *self, struct command_item *item)
 		command_error(item, "not a role instance: %s", text);
 		return (COMMAND_ERROR);
 	}
-	switch (started_wait((uint64_t)id, item)) {
+	switch (started_wait((uint64_t)id, item, command_args_has(self, 'e'))) {
 	case -1:
 		command_error(item, "no role instance %llu in this world", id);
 		return (COMMAND_ERROR);

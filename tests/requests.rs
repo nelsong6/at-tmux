@@ -1691,6 +1691,19 @@ fn move_role_helper() {
         .and_then(|p| p.file_name())
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default();
+    // For wait-role -e: `threelines` prints three lines and exits 4; `lingers` prints one and
+    // stays until it is ended.
+    if role == "threelines" {
+        for line in ["one", "two", "three"] {
+            println!("threelines {line}");
+        }
+        std::process::exit(4);
+    }
+    if role == "lingers" {
+        println!("lingers waits");
+        std::thread::sleep(Duration::from_secs(300));
+        return;
+    }
     if build == "b" && (role == "crasher" || role == "bgcrash") {
         println!("{role} can't start: no such thing");
         std::thread::sleep(Duration::from_secs(1));
@@ -1793,6 +1806,64 @@ fn move_role_helper() {
     });
     println!("{role} up from {build}");
     std::thread::sleep(Duration::from_secs(300));
+}
+
+/// wait-role -e (WaitRoleEnded; kb ordos-replicant, how `ordos -L <name> <role>` runs a role
+/// inside a replicant): a role that prints three lines and exits 4 is answered ended, exit 4,
+/// with all three. One that is up and running is answered only once it has ended, with what
+/// it printed: a plain wait-role answers it ready at once, so an answer that says ended
+/// shows -e waited (if the end came before the ask reached the world, it is answered ended
+/// at once, which passes too: that half describes).
+#[test]
+#[cfg(windows)]
+fn wait_role_e_answers_once_the_role_has_ended_with_all_it_printed() {
+    let world = World::start("waitend");
+    let tool = connect(&world);
+    let build = fake_role_build(&world, "e");
+    let start = |role: &str| {
+        connect(&world)
+            .start_program(StartProgram {
+                program: Some(role_program(&build, role)),
+                role: true,
+                ..Default::default()
+            })
+            .expect("start-program -R")
+    };
+    let three = start("threelines");
+    let state = tool
+        .wait_role_ended(at_language::WaitRoleEnded { instance: three.id })
+        .expect("wait-role -e");
+    assert!(state.ended, "answered before it ended: {state:?}");
+    assert_eq!(state.exit, 4, "{state:?}");
+    for line in ["one", "two", "three"] {
+        assert!(
+            state.output.contains(&format!("threelines {line}")),
+            "its output lacks line {line}: {:?}",
+            state.output
+        );
+    }
+    let lingers = start("lingers");
+    let ready = tool
+        .wait_role(at_language::WaitRole {
+            instance: lingers.id,
+        })
+        .expect("wait-role");
+    assert!(ready.ready && !ready.ended, "{ready:?}");
+    std::thread::scope(|s| {
+        let waiting = s.spawn(|| {
+            connect(&world).wait_role_ended(at_language::WaitRoleEnded {
+                instance: lingers.id,
+            })
+        });
+        let killed = std::process::Command::new("taskkill")
+            .args(["/f", "/pid", &lingers.pid.to_string()])
+            .output()
+            .expect("taskkill");
+        assert!(killed.status.success(), "ending lingers by its pid");
+        let state = waiting.join().unwrap().expect("wait-role -e");
+        assert!(state.ended, "answered before it ended: {state:?}");
+        assert!(state.output.contains("lingers waits"), "{state:?}");
+    });
 }
 
 /// A fake build: this test binary as `<world>\<name>\ordos.exe`.

@@ -61,6 +61,7 @@ struct started_wait {
 	void				*arg;
 	enum started_watch_for		 watch;
 	pid_t				 after;	/* up means a process other than this */
+	int				 whole;	/* until it ends, with all it printed */
 	TAILQ_ENTRY(started_wait)	 entry;
 };
 
@@ -87,6 +88,7 @@ struct started {
 	char			*how;
 	char			*output;	/* the last of it, once ended */
 	long long		 offset;	/* where its output starts in log */
+	long long		 end;	/* where it ends, past its end's mark */
 	TAILQ_HEAD(, started_wait) waits;
 	char			*role;
 	char			*log;
@@ -113,7 +115,8 @@ static u_int	started_nended;
 /* The most of a role's output an ended state carries. */
 #define STARTED_OUTPUT_TAIL 4096
 
-static void	started_answer(struct command_item *, struct started *);
+static void	started_answer(struct command_item *, struct started *, int);
+static long long started_log_size(const char *);
 static void	started_state_of(struct started *, struct started_state *);
 static void	started_pane_program(u_int, struct started *);
 static char	*started_tail(const char *, long long);
@@ -629,7 +632,9 @@ started_answer_waits(struct started *st)
 			TAILQ_INSERT_TAIL(&told, sw, entry);
 			continue;
 		}
-		started_answer(sw->item, st);
+		if (sw->whole && !st->ended)
+			continue;
+		started_answer(sw->item, st, sw->whole);
 		TAILQ_REMOVE(&st->waits, sw, entry);
 		command_continue(sw->item);
 		free(sw);
@@ -850,6 +855,21 @@ started_tail(const char *path, long long offset)
 	return (buf);
 }
 
+/* The size of the log at path now; 0 if it can't be read. */
+static long long
+started_log_size(const char *path)
+{
+	FILE		*f;
+	long long	 size = 0;
+
+	if (path == NULL || (f = fopen(path, "rb")) == NULL)
+		return (0);
+	if (fseek(f, 0, SEEK_END) == 0)
+		size = ftell(f);
+	fclose(f);
+	return (size < 0 ? 0 : size);
+}
+
 /* Keep only the newest STARTED_KEEP_ENDED ended starts nobody waits on. */
 static void
 started_forget_ended(void)
@@ -872,13 +892,48 @@ started_forget_ended(void)
 	}
 }
 
-/* Answer item with st's state: typed for a tool, as text for a person. */
-static void
-started_answer(struct command_item *item, struct started *st)
+/*
+ * All an ended start printed: its log from where its output starts to past its
+ * end's mark. A pane's program's is its screen, as it ended.
+ */
+static char *
+started_whole(struct started *st)
 {
-	if (started_answer_state(item, st->id, st->role, st->pid, st->ready,
-	    st->ended, st->exit, st->how, st->output))
+	FILE	*f;
+	char	*buf;
+	size_t	 n = 0;
+
+	if (st->pane != 0 || st->log == NULL || st->end <= st->offset ||
+	    (f = fopen(st->log, "rb")) == NULL)
+		return (xstrdup(st->output != NULL ? st->output : ""));
+	buf = xcalloc(1, (size_t)(st->end - st->offset) + 1);
+	if (fseek(f, (long)st->offset, SEEK_SET) == 0)
+		n = fread(buf, 1, (size_t)(st->end - st->offset), f);
+	buf[n] = '\0';
+	fclose(f);
+	return (buf);
+}
+
+/*
+ * Answer item with st's state: typed for a tool, as text for a person. whole
+ * (wait-role -e, once it has ended) answers with all it printed, not the last.
+ */
+static void
+started_answer(struct command_item *item, struct started *st, int whole)
+{
+	char	*output = whole ? started_whole(st) : NULL;
+	int	 typed;
+
+	typed = started_answer_state(item, st->id, st->role, st->pid, st->ready,
+	    st->ended, st->exit, st->how, output != NULL ? output : st->output);
+	if (typed) {
+		free(output);
 		return;
+	}
+	if (output != NULL) {
+		command_print(item, "%s", output);
+		free(output);
+	}
 	if (st->ended)
 		command_print(item, "%s %llu ended: %s", st->role,
 		    (unsigned long long)st->id, st->how);
@@ -1026,6 +1081,7 @@ started_died(pid_t pid, int status)
 	    socket_label(world_socket_path()), st->role, (long)pid, how);
 	started_log_append(st->log, line);
 	free(line);
+	st->end = started_log_size(st->log);
 	st->ended = 1;
 	st->how = xstrdup(how);
 	/* A pane's program's is its screen, kept as it ended (started_pane_exited). */
@@ -1265,22 +1321,24 @@ started_connected(pid_t pid)
 
 /*
  * Wait on start id for item: 1 if answered now (ready, or ended), 0 if item
- * waits and is continued when it is, -1 if the world has no such start.
+ * waits and is continued when it is, -1 if the world has no such start. whole
+ * waits for its end, and answers with all it printed.
  */
 int
-started_wait(uint64_t id, struct command_item *item)
+started_wait(uint64_t id, struct command_item *item, int whole)
 {
 	struct started		*st;
 	struct started_wait	*sw;
 
 	if ((st = started_find_id(id)) == NULL)
 		return (-1);
-	if (st->ready || st->ended) {
-		started_answer(item, st);
+	if (st->ended || (st->ready && !whole)) {
+		started_answer(item, st, whole);
 		return (1);
 	}
 	sw = xcalloc(1, sizeof *sw);
 	sw->item = item;
+	sw->whole = whole;
 	TAILQ_INSERT_TAIL(&st->waits, sw, entry);
 	return (0);
 }
