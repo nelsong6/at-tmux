@@ -22,6 +22,14 @@ Left exactly as they are, for Nelson: the files and socket names that carry tmux
 TERM is `ordos-256color` (defaults/ordos-256color.terminfo), TERM_PROGRAM `ordos`, and
 XTVERSION answers `ordos <version>` (window names-env-1, branch `ord-23-names-env`, ATP-4).
 
+Building this branch (names-6, from e585b651): the language sits in at-protocol's
+`.claude/worktrees/ord-23-names` folder beside at-tmux (`../../../../at-protocol/...` from
+this checkout's folder), holding at-protocol `ord-23-names-crates`. A runner lays it out
+so; ordos `ord-23-names` and every other renamed component name the same folder, so the
+graph has one at-language (`cargo metadata`: one package with `links = "at_language"`).
+Before e585b651 this branch named `att-55-ordos-names`, the split and replicant sets'
+folder, and ordos could not build from the renamed set (two packages linking at_language).
+
 ## Step 1: the lookup
 
 - `struct cmd_entry` carries `noun` and `verb` beside today's `name` and `alias`; a piece's
