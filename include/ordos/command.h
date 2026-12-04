@@ -180,6 +180,8 @@ const char	*command_value_string(struct command_value *);
 
 /* The client a queue item runs for, or ORDOS_NONE. */
 unsigned int	 command_item_client(struct command_item *);
+/* The session a command's target names, or ORDOS_NONE. */
+unsigned int	 command_target_session(struct command_item *);
 /* A command that waited (COMMAND_WAIT) goes on. */
 void		 command_continue(struct command_item *);
 

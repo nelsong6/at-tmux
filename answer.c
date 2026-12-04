@@ -503,6 +503,14 @@ command_item_client(struct command_item *item)
 	return (c == NULL ? ORDOS_NONE : c->id);
 }
 
+unsigned int
+command_target_session(struct command_item *item)
+{
+	struct cmd_find_state	*target = cmdq_get_target((struct cmdq_item *)item);
+
+	return (target->s == NULL ? ORDOS_NONE : target->s->id);
+}
+
 void
 command_continue(struct command_item *item)
 {

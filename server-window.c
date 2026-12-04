@@ -34,7 +34,6 @@
 
 #include "tmux.h"
 #include "at/wire.pb-c.h"
-#include "at-glue.h"
 #include "ordos/roles.h"
 
 static void	server_window_shown_check(u_int);
@@ -415,12 +414,19 @@ bad:
  * the last Draw sent once that pass's batches have gone (server_window_shown_sent).
  */
 struct shown_wait {
-	struct cmdq_item		*item;
+	struct command_item		*item;
 	u_int				 client;
 	uint64_t			 through;	/* 0: not fixed yet */
 	TAILQ_ENTRY(shown_wait)		 entry;
 };
 static TAILQ_HEAD(, shown_wait) shown_waits = TAILQ_HEAD_INITIALIZER(shown_waits);
+
+/* Free an answer no sink took (answer_message). */
+static void
+server_window_message_free(void *m)
+{
+	protobuf_c_message_free_unpacked(m, NULL);
+}
 
 static void
 server_window_shown_answer(struct shown_wait *sw)
@@ -433,10 +439,11 @@ server_window_shown_answer(struct shown_wait *sw)
 	at__shown__init(m);
 	m->through = through;
 	m->native = native;
-	cmdq_print(sw->item, "shown through %llu native %llu",
+	command_print(sw->item, "shown through %llu native %llu",
 	    (unsigned long long)through, (unsigned long long)native);
-	at_glue_answer_shown(sw->item, m);
-	cmdq_continue(sw->item);
+	answer_message(sw->item, AT__ANSWER__ANSWER_SHOWN, m,
+	    server_window_message_free);
+	command_continue(sw->item);
 }
 
 /* Answer c's waits whose mark its window has shown. */
@@ -485,9 +492,9 @@ server_window_shown_lost(u_int client)
 		if (sw->client != client)
 			continue;
 		TAILQ_REMOVE(&shown_waits, sw, entry);
-		cmdq_error(sw->item, "the window went before it showed what was "
-		    "drawn");
-		cmdq_continue(sw->item);
+		command_error(sw->item, "the window went before it showed what "
+		    "was drawn");
+		command_continue(sw->item);
 		free(sw);
 	}
 }
@@ -570,6 +577,8 @@ window_register(void)
 	connection_handle(MSG_WINDOW, MSG_WINDOW, server_window_message);
 	event_listen(EVENT_CLIENT_LOST, server_window_client_lost, NULL);
 	event_listen(EVENT_DRAWN, server_window_drawn, NULL);
+	command_register(&cmd_raise_window_entry);
+	command_register(&cmd_wait_shown_entry);
 #ifdef HAVE_AT_PROTOCOL
 	terminal_dialect_register(&tty_at_dialect);
 	format_register("at_protocol_version", tty_at_format_version);
@@ -580,44 +589,56 @@ window_register(void)
 #endif
 }
 
-static enum cmd_retval	cmd_wait_shown_exec(struct cmd *, struct cmdq_item *);
+static enum command_result	cmd_wait_shown_exec(struct command *,
+				    struct command_item *);
 
-const struct cmd_entry cmd_wait_shown_entry = {
+/* Registered by the window link (window_register). */
+const struct command_entry cmd_wait_shown_entry = {
+	.piece = "window",
+	.noun = "window",
+	.verb = "wait-shown",
 	.name = "wait-shown",
 	.alias = NULL,
 
-	.args = { "t:", 0, 0, NULL },
-	.usage = CMD_TARGET_SESSION_USAGE,
+	.args = "t:",
+	.lower = 0,
+	.upper = 0,
+	.usage = "[-t target-session]",
 
-	.target = { 't', CMD_FIND_SESSION, 0 },
+	.target = { 't', COMMAND_FIND_SESSION, 0 },
 
 	.flags = 0,
 	.exec = cmd_wait_shown_exec
 };
 
-static enum cmd_retval
-cmd_wait_shown_exec(__unused struct cmd *self, struct cmdq_item *item)
+static enum command_result
+cmd_wait_shown_exec(__unused struct command *self, struct command_item *item)
 {
-	struct session		*s = cmdq_get_target(item)->s;
-	struct client		*c, *found = NULL;
+	u_int			 s = command_target_session(item);
+	u_int			*clients, n, i, found = ORDOS_NONE;
 	struct shown_wait	*sw;
 
 	/* The window showing it; of several, the one used last. */
-	TAILQ_FOREACH(c, &clients, entry) {
-		if ((~c->flags & CLIENT_CELLS) ||
-		    (c->flags & (CLIENT_DEAD|CLIENT_EXIT)) || c->session != s)
+	n = client_list(&clients);
+	for (i = 0; i < n; i++) {
+		if (!client_is_window(clients[i]) ||
+		    client_is_dead(clients[i]) ||
+		    client_is_exiting(clients[i]) ||
+		    client_session(clients[i]) != s)
 			continue;
-		if (found == NULL || timercmp(&c->activity_time,
-		    &found->activity_time, >))
-			found = c;
+		if (found == ORDOS_NONE ||
+		    client_activity(clients[i]) > client_activity(found))
+			found = clients[i];
 	}
-	if (found == NULL) {
-		cmdq_error(item, "no window shows session %s", s->name);
-		return (CMD_RETURN_ERROR);
+	free(clients);
+	if (found == ORDOS_NONE) {
+		command_error(item, "no window shows session %s",
+		    session_name(s));
+		return (COMMAND_ERROR);
 	}
 	sw = xcalloc(1, sizeof *sw);
 	sw->item = item;
-	sw->client = found->id;
+	sw->client = found;
 	TAILQ_INSERT_TAIL(&shown_waits, sw, entry);
-	return (CMD_RETURN_WAIT);
+	return (COMMAND_WAIT);
 }

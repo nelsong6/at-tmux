@@ -280,6 +280,14 @@ int		 client_tab_view(unsigned int, unsigned int *, unsigned int *,
  */
 unsigned int	 client_rows_above(unsigned int);
 
+/*
+ * Press a key, by its name, on a client as its root table binds it, as the
+ * person would; nothing if it is unbound.
+ */
+void		 client_press(unsigned int, const char *);
+/* When a client was last used, in microseconds; 0 for no client. */
+uint64_t	 client_activity(unsigned int);
+
 /* Every tab, by number in order: their number, the numbers in *list. */
 unsigned int	 tab_list(unsigned int **);
 /* A tab's size: 0, or -1 for no tab. */

@@ -2472,6 +2472,7 @@ int		 server_move_window_coming(void);
 void		 server_move_start_asked(pid_t, uint64_t, const char *);
 
 /* cmd-raise-window.c */
+extern const struct command_entry cmd_raise_window_entry;
 void		 raise_window_connected(u_int);
 void		 raise_window_settled(void);
 void		 raise_window_client_lost(u_int);
@@ -2479,6 +2480,7 @@ void		 server_move_start_windows(const char *, size_t, const char *);
 void		 server_move_restored(void);
 void		 server_move_upgrade_failed(const char *);
 void		 server_window_shown_sent(void);
+extern const struct command_entry cmd_wait_shown_entry;
 struct At__MoveAnswer;
 typedef void	(*server_move_wait_cb)(void *, struct At__MoveAnswer *,
 		     const char *);

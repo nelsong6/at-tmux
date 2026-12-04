@@ -1321,3 +1321,35 @@ option_tab_set(u_int id, const char *name, const char *value)
 	if (w != NULL)
 		options_set_string(w->options, name, 0, "%s", value);
 }
+
+/*
+ * Press a key, by its name, on a client as its root table binds it, as the
+ * person would; nothing if it is unbound or not a key (raise-window -K).
+ */
+void
+client_press(u_int id, const char *keyname)
+{
+	struct client		*c = client_by_id(id);
+	struct key_table	*table;
+	struct key_binding	*bd;
+	struct key_event	 event = { 0 };
+
+	if (c == NULL || keyname == NULL)
+		return;
+	event.key = key_string_lookup_string(keyname);
+	table = key_bindings_get_table("root", 0);
+	if (table != NULL && (bd = key_bindings_get(table, event.key)) != NULL)
+		key_bindings_dispatch(bd, NULL, c, &event, NULL);
+}
+
+/* When a client was last used, in microseconds; 0 for no client. */
+uint64_t
+client_activity(u_int id)
+{
+	struct client	*c = client_by_id(id);
+
+	if (c == NULL)
+		return (0);
+	return ((uint64_t)c->activity_time.tv_sec * 1000000 +
+	    (uint64_t)c->activity_time.tv_usec);
+}
