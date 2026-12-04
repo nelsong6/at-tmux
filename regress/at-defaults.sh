@@ -38,7 +38,18 @@ $TMUX list-keys -T ctrl-t C-c 2>/dev/null | grep -q -e '-pick-repo' ||
 $TMUX list-keys -T ctrl-t C-c 2>/dev/null | grep -q 'launch-claude' ||
 	fail "Ctrl+T Ctrl+C doesn't start Claude Code through fzt-automate"
 [ "$($TMUX show -gv @fzt-automate)" = fzt-automate ] ||
-	fail "fzt-automate isn't found on the PATH: $($TMUX show -gv @fzt-automate)"
+	fail "@fzt-automate isn't its role: $($TMUX show -gv @fzt-automate)"
+# The world's tools are roles of its one file (ordos.md 2.1), started as
+# "#{world_file}" <role>, never from an install folder or by a name on the PATH.
+$TMUX list-keys -T ctrl-t C-c 2>/dev/null | grep -q 'world_file}[^ ]* at-claude -pick-repo' ||
+	fail "Ctrl+T Ctrl+C doesn't start at-claude from the world's file"
+BY_PATH=$({ $TMUX list-keys; $TMUX show -g; $TMUX show -gw; $TMUX show -s; } 2>/dev/null |
+	grep -i -e 'program files' -e '/current/' -e '/at-home/[^ ]*\.exe')
+[ -z "$BY_PATH" ] || fail "a default starts a program by a path: $BY_PATH"
+case "$($TMUX display -p '#{world_file}')" in
+/*/tmux) ;;
+*) fail "#{world_file} isn't this server's own file: $($TMUX display -p '#{world_file}')" ;;
+esac
 
 # The at server, -L at, gets the Win key (starting ordos's window, a role of its own file) and its session set;
 # a server of another name, as above, gets neither. Its HOME is the test's, so the

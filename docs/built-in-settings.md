@@ -1,8 +1,10 @@
 # Built-in settings
 
 Every build, on every platform, carries the at system's settings in `at-defaults.c`, so
-every server starts the same (TMUX-210). Only where a program is installed differs: under
-`C:/Program Files/at-home` on Windows, on the PATH elsewhere. The Windows server reads no
+every server starts the same (TMUX-210). The world's tools are roles of its one file
+(ordos.md 2.1), so every binding starts one as `"#{world_file}" <role> ...`, the file the
+sessions role runs from, never from an install folder or by a name on the PATH; only
+programs past the fence (codex, the shell) are found by name. The Windows server reads no
 configuration file of its own; on Linux and macOS a config file still loads after them.
 Nelson's rule: every instance of the app behaves the same, and a setting kept in a file
 outside it is a way for instances to drift. A setting is changed by changing

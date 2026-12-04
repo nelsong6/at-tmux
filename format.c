@@ -2784,6 +2784,31 @@ format_cb_version(__unused struct format_tree *ft)
 	return (format_text(xstrdup(getversion())));
 }
 
+/*
+ * Callback for world_file: the file every role of the world runs as, so a
+ * binding starts one as "#{world_file}" <role> ... (ordos.md 2.1). On Windows
+ * its separators are '/', which CreateProcess and cmd take as they take '\', so
+ * the path survives a tmux command's double quotes, where '\' is an escape.
+ */
+static struct format_text
+format_cb_world_file(__unused struct format_tree *ft)
+{
+	char	path[4096];
+#ifdef _WIN32
+	char	*cp;
+#endif
+
+	if (start_program_self(path, sizeof path) != 0)
+		return (FORMAT_UNSET(text));
+#ifdef _WIN32
+	for (cp = path; *cp != '\0'; cp++) {
+		if (*cp == '\\')
+			*cp = '/';
+	}
+#endif
+	return (format_text(xstrdup(path)));
+}
+
 #ifdef HAVE_AT_PROTOCOL
 /* Callback for at_protocol_version. */
 static struct format_text

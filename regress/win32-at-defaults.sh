@@ -57,6 +57,27 @@ binding root M-BTab | grep -q -- '--open windows' ||
 [ "$(binding prefix t)" = new-window ] || fail "prefix t is $(binding prefix t)"
 echo 'PASS: the built-in settings are there'
 
+# No default starts a program by a path (ordos.md 2.1): the world's tools are roles
+# of its one file, started as "#{world_file}" <role>, never from an install folder the
+# cutover retires; what is past the fence (codex, the shell) goes by its name.
+by_path=$({ $TMUX list-keys; $TMUX show -g; $TMUX show -gw; $TMUX show -s; } \
+    2>/dev/null | tr -d '\r' | grep -i -e 'program files' -e '/current/' \
+    -e '[a-z]:/[^ ]*\.exe' -e '[a-z]:\\[^ ]*\.exe')
+[ -z "$by_path" ] || fail "a default starts a program by a path: $by_path"
+binding ctrl-t C-c | grep -q 'world_file}[^ ]* at-claude -pick-repo' ||
+    fail "Ctrl+T Ctrl+C doesn't start at-claude from the world's file: $(binding ctrl-t C-c)"
+$TMUX show -s command-alias | tr -d '\r' | grep -q 'world_file}[^ ]* tmux-strip menu' ||
+    fail "links doesn't run tmux-strip from the world's file"
+[ "$(value @fzt-automate)" = fzt-automate ] ||
+    fail "@fzt-automate is $(value @fzt-automate), not its role"
+world_file=$($TMUX display -p '#{world_file}' | tr -d '\r')
+case "$world_file" in
+*'\'*|'') fail "#{world_file} is '$world_file'" ;;
+*/tmux.exe) ;;
+*) fail "#{world_file} is '$world_file', not this server's own file" ;;
+esac
+echo 'PASS: every default starts a tool from the world'"'"'s own file'
+
 $TMUX set -g base-index 5 || fail "set base-index"
 $TMUX set -gu base-index || fail "unset base-index"
 [ "$(value base-index)" = 1 ] || fail "set -u gave base-index $(value base-index)"

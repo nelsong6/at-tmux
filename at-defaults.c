@@ -18,13 +18,18 @@
 #include "tmux.h"
 
 /*
- * Where the at system's programs are. On Windows home-sync installs them under
- * at-home and runs commands through cmd; elsewhere they are on the PATH and
- * commands run through sh.
+ * The world's tools are roles of its one file (ordos.md 2.1), so a binding
+ * starts one as that file with the role first: #{world_file}, the file the
+ * sessions role runs from, never an install path or a name on the PATH (a
+ * path the cutover retires, a link that runs whatever build is current).
+ * AT_ROLE is a role in a tmux command's words (new-window under run-shell -C,
+ * which expands it); AT_ROLE_RUN the same as a shell runs it (run-shell). On
+ * Windows commands run through cmd; elsewhere through sh. Programs past the
+ * fence (codex, the shell) are found on the PATH as before.
  */
+#define AT_ROLE(role) "\"#{world_file}\" " role
 #ifdef _WIN32
-#define AT_HOME_TOOL(dir, name) "C:/Program Files/at-home/" dir "/current/" name ".exe"
-#define AT_RUN(path) "call \"" path "\""
+#define AT_ROLE_RUN(role) "call " AT_ROLE(role)
 #define AT_PROGRAM(name) name ".exe"
 #define AT_LOCAL "$LOCALAPPDATA"
 #define AT_USER "$USERPROFILE"
@@ -32,8 +37,7 @@
 #define AT_SHELL "pwsh"
 #define AT_SERVER "#{m:*-at,#{socket_path}}"
 #else
-#define AT_HOME_TOOL(dir, name) name
-#define AT_RUN(path) "\"" path "\""
+#define AT_ROLE_RUN(role) AT_ROLE(role)
 #define AT_PROGRAM(name) name
 #define AT_LOCAL "$HOME/.local/share"
 #define AT_USER "$HOME"
@@ -172,7 +176,7 @@ static const struct {
 	{ "command-alias-tags[111]",
 	  "claude-relaunch-with-chrome=claude agent chrome browser restart relaunch" },
 	{ "command-alias[115]",
-	  "reload-app=if -F '#{@codex-session}' { run-shell -C 'respawn-pane -k -c \"#{@codex-cwd}\" #{s/[^a-z]id[^a-z]/#{@codex-session}/:@session-set-resume-codex}' } { if -F '#{@claude-session}' { run-shell -C 'respawn-pane -k -c \"#{@claude-cwd}\" #{s/[^a-z]id[^a-z]/#{@claude-session}/:@session-set-resume}' } { respawn-pane -k } }" },
+	  "reload-app=if -F '#{@codex-session}' { run-shell -C 'respawn-pane -k -c \"#{@codex-cwd}\" #{s/[^a-z]id[^a-z]/#{@codex-session}/:@session-set-resume-codex}' } { if -F '#{@claude-session}' { run-shell -C 'respawn-pane -k -c \"#{@claude-cwd}\" #{E;s/[^a-z]id[^a-z]/#{@claude-session}/:@session-set-resume}' } { respawn-pane -k } }" },
 	{ "command-alias-note[115]",
 	  "reload-app=Restart the app in this pane, resuming a Claude or Codex conversation" },
 	{ "command-alias-tags[115]",
@@ -200,7 +204,7 @@ static const struct {
 	 * tmux-strip works out its view and at-claude shows it.
 	 */
 	{ "command-alias[120]",
-	  "links=run-shell -b '" AT_RUN(AT_HOME_TOOL("tmux-strip", "tmux-strip")) " menu --session \"#{@claude-session}\" --pane \"#{pane_id}\" --part links'" },
+	  "links=run-shell -b '" AT_ROLE_RUN("tmux-strip") " menu --session \"#{@claude-session}\" --pane \"#{pane_id}\" --part links'" },
 	{ "command-alias-note[120]",
 	  "links=Show this conversation\xe2\x80\x99s PRs, work packages and history" },
 	{ "command-alias-tags[120]",
@@ -256,7 +260,7 @@ static const char *const at_commands[] = {
 	"bind -n 'C-~' switch-client -p -O index",
 	"bind -n 'C-S-`' switch-client -p -O index",
 	"bind -n -N 'Reopen the window closed last' C-S-t reopen-window",
-	"bind -n -N 'Give the side panel the keyboard' C-S-o run-shell -b '" AT_RUN(AT_HOME_TOOL("at-claude", "at-claude")) " panel -session \"#{@claude-session}\" -focus'",
+	"bind -n -N 'Give the side panel the keyboard' C-S-o run-shell -b '" AT_ROLE_RUN("at-claude") " panel -session \"#{@claude-session}\" -focus'",
 
 	/*
 	 * What move-window and bring-to-session run.
@@ -269,10 +273,12 @@ static const char *const at_commands[] = {
 	 * Alt+Shift+Tab at its open windows (TMUX-209), which at-terminal hands to
 	 * tmux while it is in front. fzt-automate draws it from a copy that stays
 	 * running (-S, resident.c, FZTA-25), which the at server starts with
-	 * itself, so a menu opens without a program starting for it.
+	 * itself, so a menu opens without a program starting for it. @fzt-automate
+	 * is its role: the resident runs it from the world's file, and a window
+	 * starts it as AT_ROLE("#{@fzt-automate}").
 	 */
-	"set -g @fzt-automate '" AT_HOME_TOOL("fzt-automate", "fzt-automate") "'",
-	"if -F '" AT_SERVER "' { start-program -S '" AT_HOME_TOOL("fzt-automate", "fzt-automate") "' }",
+	"set -g @fzt-automate fzt-automate",
+	"if -F '" AT_SERVER "' { start-program -S fzt-automate }",
 	"set -g @at-menu 'display-palette -S -R -b none -w 90% -h 80% \"#{@fzt-automate}\" --popup --window \"#{window_id}\" --client \"#{client_name}\"'",
 	"bind -n C-b run-shell -C '#{E:@at-menu} --open tmux'",
 	"bind -n M-Tab run-shell -C '#{E:@at-menu} --open windows'",
@@ -290,19 +296,20 @@ static const char *const at_commands[] = {
 	 */
 	"set -g @claude-app at-claude",
 	"bind -n C-t switch-client -T ctrl-t -H -R new-window",
-	"bind -T ctrl-t C-a run-shell -C 'new-window -o remain-on-exit=failed \"#{@fzt-automate}\" --run'",
+	"bind -T ctrl-t C-a run-shell -C 'new-window -o remain-on-exit=failed " AT_ROLE("#{@fzt-automate}") " --run'",
 	"bind -T ctrl-t C-c if -F '#{==:#{@claude-app},at-claude}' "
-	    "{ new-window -c '" AT_REPOS "' -o remain-on-exit=failed '" AT_HOME_TOOL("at-claude", "at-claude") "' -pick-repo } "
-	    "{ run-shell -C 'new-window -o remain-on-exit=failed \"#{@fzt-automate}\" launch-claude' }",
-	"bind -T ctrl-t C-o run-shell -C 'new-window -o remain-on-exit=failed \"#{@fzt-automate}\" launch-codex'",
-	"set -g @work-on-app 'new-window -a -o @at-origin-window=#{window_id} -o remain-on-exit=failed \"#{@fzt-automate}\" work-on-app'",
+	    "{ run-shell -C 'new-window -c \"" AT_REPOS "\" -o remain-on-exit=failed " AT_ROLE("at-claude") " -pick-repo' } "
+	    "{ run-shell -C 'new-window -o remain-on-exit=failed " AT_ROLE("#{@fzt-automate}") " launch-claude' }",
+	"bind -T ctrl-t C-o run-shell -C 'new-window -o remain-on-exit=failed " AT_ROLE("#{@fzt-automate}") " launch-codex'",
+	"set -g @work-on-app 'new-window -a -o @at-origin-window=#{window_id} -o remain-on-exit=failed " AT_ROLE("#{@fzt-automate}") " work-on-app'",
 	"bind -T ctrl-t C-r run-shell -C '#{E:@work-on-app} claude'",
 	"bind -T ctrl-t C-e run-shell -C '#{E:@work-on-app} codex'",
 
 	/*
-	 * What a restore, reopen-window and reload-app run for an agent's pane.
+	 * What a restore, reopen-window and reload-app run for an agent's pane:
+	 * a format, expanded where it is run.
 	 */
-	"set -g @session-set-resume '\"" AT_HOME_TOOL("fzt-automate", "fzt-automate") "\" resume-claude {id}'",
+	"set -g @session-set-resume '" AT_ROLE("fzt-automate") " resume-claude {id}'",
 	"set -g @session-set-resume-codex '" AT_PROGRAM("codex") " --no-daemon resume {id}'",
 
 	/*

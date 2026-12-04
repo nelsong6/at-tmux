@@ -1489,8 +1489,8 @@ ss_add_words(struct evbuffer *evb, const char *s)
 static char *
 ss_resume_command(const char *id)
 {
-	const char	*template, *at, *option = "@session-set-resume";
-	char		*out;
+	const char	*at, *option = "@session-set-resume";
+	char		*template, *out;
 
 	if (*id == '\0')
 		return (NULL);
@@ -1500,10 +1500,13 @@ ss_resume_command(const char *id)
 	}
 	if (options_get_only(global_s_options, option) == NULL)
 		return (NULL);
-	template = options_get_string(global_s_options, option);
+	/* A format: a role runs as "#{world_file}" <role>, expanded now. */
+	template = format_single(NULL, options_get_string(global_s_options,
+	    option), NULL, NULL, NULL, NULL);
 	if ((at = strstr(template, "{id}")) == NULL)
-		return (xstrdup(template));
+		return (template);
 	xasprintf(&out, "%.*s%s%s", (int)(at - template), template, id, at + 4);
+	free(template);
 	return (out);
 }
 
