@@ -746,6 +746,8 @@ at_program_start_for(struct at_program *p, int format)
 		at_cat(&start, " -r");
 	else if (p->readiness == STARTED_READY_CONNECTED)
 		at_cat(&start, " -w");
+	/* Its words are its own: one starting with - is no flag of start-program's. */
+	at_cat(&start, " --");
 
 	for (i = 0; i < p->nargs; i++) {
 		doubled = xstrdup("");

@@ -143,7 +143,7 @@ option_is s 'command-alias-note[112]' "system-session=Make the system session wh
     fail "the note: $($TMUX show -sv 'command-alias-note[112]')"
 option_is s 'command-alias-tags[112]' "system-session=system session alpha zeta mail" ||
     fail "the tags: $($TMUX show -sv 'command-alias-tags[112]')"
-option_is g @at-programs-start "start-program -R -w 'feed' 'alerts' 'listen' '-socket' '#{socket_path}' '-from' 'a \"b\" c\\' ; start-program -R 'strip-owner' 'start'" ||
+option_is g @at-programs-start "start-program -R -w -- 'feed' 'alerts' 'listen' '-socket' '#{socket_path}' '-from' 'a \"b\" c\\' ; start-program -R -- 'strip-owner' 'start'" ||
     fail "the starts: $(shows)"
 # The alias runs: each window in order, marked, relaunching, its program up.
 $TMUX system-session || fail "system-session"
@@ -170,7 +170,7 @@ EOF
 start both
 SOCK=$($TMUX display -p '#{socket_path}' | tr -d '\r')
 BOTH_ALIAS="$HEAD$(first spotify "'C:\\old\\spotify_player.exe' ''") ; new-window -d -M mail $NEXT 'C:\\new\\tuimail.exe --socket $SOCK' ''$(mark mail) ; new-window -d -M alerts $NEXT 'C:\\old\\alerts.exe view' ''$TAIL"
-BOTH_STARTS="run-shell -b 'call C:\\old\\strip-owner.exe start' ; start-program -R 'listen' '-socket' '#{socket_path}'"
+BOTH_STARTS="run-shell -b 'call C:\\old\\strip-owner.exe start' ; start-program -R -- 'listen' '-socket' '#{socket_path}'"
 alias_is "$BOTH_ALIAS" || fail "the windows of both: $(shows)"
 option_is g @at-programs-start "$BOTH_STARTS" || fail "the starts of both: $(shows)"
 option_is g @session-set-ready-file "$M/ready" || fail "the ready file"
@@ -184,7 +184,7 @@ rm "$CONF"
 $TMUX source-file -q "$M/at-home/programs.conf" || fail "source-file -q"
 alias_is "$HEAD$(first mail "'C:\\new\\tuimail.exe --socket $SOCK' ''")$(mark mail)$TAIL" ||
     fail "the windows without programs.conf: $(shows)"
-option_is g @at-programs-start "start-program -R 'listen' '-socket' '#{socket_path}'" ||
+option_is g @at-programs-start "start-program -R -- 'listen' '-socket' '#{socket_path}'" ||
     fail "the starts without programs.conf: $(shows)"
 echo "PASS: a program in both is the table's, and each source stands alone"
 
