@@ -64,13 +64,13 @@ requests_field_at(u_int i)
 /* The answer setters the glue declares: each gives an item its answer. */
 #define GLUE_SETTER(name, type, member, answer_case)			\
 void									\
-at_glue_answer_##name(struct cmdq_item *item, type *m)		\
+at_glue_answer_##name(struct command_item *item, type *m)	\
 {									\
 	At__Answer	*a;						\
 									\
 	a = requests_new_answer(answer_case);				\
 	a->member = m;							\
-	requests_put((struct command_item *)item, a);			\
+	requests_put(item, a);						\
 }
 GLUE_SETTER(done, At__Done, done, AT__ANSWER__ANSWER_DONE)
 GLUE_SETTER(error, At__Error, error, AT__ANSWER__ANSWER_ERROR)
@@ -79,12 +79,12 @@ GLUE_SETTER(records, At__Records, records, AT__ANSWER__ANSWER_RECORDS)
 GLUE_SETTER(options, At__Options, options, AT__ANSWER__ANSWER_OPTIONS)
 GLUE_SETTER(environment, At__Environment, environment,
     AT__ANSWER__ANSWER_ENVIRONMENT)
-GLUE_SETTER(new_window, At__NewWindowAnswer, new_window,
-    AT__ANSWER__ANSWER_NEW_WINDOW)
+GLUE_SETTER(tab_new, At__TabNewAnswer, tab_new,
+    AT__ANSWER__ANSWER_TAB_NEW)
 GLUE_SETTER(new_pane, At__NewPaneAnswer, new_pane,
     AT__ANSWER__ANSWER_NEW_PANE)
-GLUE_SETTER(new_session, At__NewSessionAnswer, new_session,
-    AT__ANSWER__ANSWER_NEW_SESSION)
+GLUE_SETTER(session_new, At__SessionNewAnswer, session_new,
+    AT__ANSWER__ANSWER_SESSION_NEW)
 GLUE_SETTER(popup, At__PopupAnswer, popup, AT__ANSWER__ANSWER_POPUP)
 GLUE_SETTER(picker, At__PickerAnswer, picker, AT__ANSWER__ANSWER_PICKER)
 GLUE_SETTER(captured, At__Captured, captured, AT__ANSWER__ANSWER_CAPTURED)
@@ -103,6 +103,7 @@ GLUE_SETTER(processes, At__Processes, processes,
 GLUE_SETTER(usages, At__Usages, usages, AT__ANSWER__ANSWER_USAGES)
 GLUE_SETTER(window, At__WindowShown, window, AT__ANSWER__ANSWER_WINDOW)
 GLUE_SETTER(shown, At__Shown, shown, AT__ANSWER__ANSWER_SHOWN)
+GLUE_SETTER(picture, At__PictureTaken, picture, AT__ANSWER__ANSWER_PICTURE)
 
 /* The caller's pane (server-tool.c). */
 int
@@ -148,8 +149,8 @@ at_glue_extra_to_list(__unused struct at_glue_argv *v,
 
 /* A Picker's rows are read from the request by display-picker. */
 int
-at_glue_extra_to_picker(__unused struct at_glue_argv *v,
-    __unused const At__Picker *m, __unused const At__CallerFacts *caller,
+at_glue_extra_to_picker_open(__unused struct at_glue_argv *v,
+    __unused const At__PickerOpen *m, __unused const At__CallerFacts *caller,
     __unused char **cause)
 {
 	return (0);
@@ -157,8 +158,8 @@ at_glue_extra_to_picker(__unused struct at_glue_argv *v,
 
 /* A Capture is lines of text; cells come with the window's cell type. */
 int
-at_glue_extra_to_capture(__unused struct at_glue_argv *v,
-    const At__Capture *m, __unused const At__CallerFacts *caller,
+at_glue_extra_to_pane_capture(__unused struct at_glue_argv *v,
+    const At__PaneCapture *m, __unused const At__CallerFacts *caller,
     char **cause)
 {
 	if (m->form == AT__CAPTURE_FORM__CAPTURE_CELLS) {
@@ -173,7 +174,7 @@ at_glue_extra_to_capture(__unused struct at_glue_argv *v,
  * don't place. The command role is a later task (section 5).
  */
 int
-at_glue_extra_from_query(__unused struct args *args, __unused At__Query *m,
+at_glue_extra_from_query(__unused struct command *cmd, __unused At__Query *m,
     char **cause)
 {
 	*cause = xstrdup("the command role is not built yet");
@@ -181,7 +182,7 @@ at_glue_extra_from_query(__unused struct args *args, __unused At__Query *m,
 }
 
 int
-at_glue_extra_from_list(__unused struct args *args, __unused At__List *m,
+at_glue_extra_from_list(__unused struct command *cmd, __unused At__List *m,
     char **cause)
 {
 	*cause = xstrdup("the command role is not built yet");
@@ -189,7 +190,8 @@ at_glue_extra_from_list(__unused struct args *args, __unused At__List *m,
 }
 
 int
-at_glue_extra_from_picker(__unused struct args *args, __unused At__Picker *m,
+at_glue_extra_from_picker_open(__unused struct command *cmd,
+    __unused At__PickerOpen *m,
     char **cause)
 {
 	*cause = xstrdup("the command role is not built yet");
@@ -197,16 +199,16 @@ at_glue_extra_from_picker(__unused struct args *args, __unused At__Picker *m,
 }
 
 int
-at_glue_extra_from_capture(__unused struct args *args,
-    __unused At__Capture *m, char **cause)
+at_glue_extra_from_pane_capture(__unused struct command *cmd,
+    __unused At__PaneCapture *m, char **cause)
 {
 	*cause = xstrdup("the command role is not built yet");
 	return (-1);
 }
 
 int
-at_glue_extra_from_set_hook(__unused struct args *args,
-    __unused At__SetHook *m, char **cause)
+at_glue_extra_from_hook_set(__unused struct command *cmd,
+    __unused At__HookSet *m, char **cause)
 {
 	*cause = xstrdup("the command role is not built yet");
 	return (-1);

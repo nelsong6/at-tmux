@@ -622,10 +622,10 @@ format_pane(u_int id)
 	return (v);
 }
 
-static struct format_window
-format_window(u_int id)
+static struct format_tab
+format_tab(u_int id)
 {
-	struct format_window	v = { 1, id };
+	struct format_tab	v = { 1, id };
 
 	return (v);
 }
@@ -665,10 +665,10 @@ format_value_text(struct format_value *fv)
 		if (!fv->u.pane.set)
 			return (NULL);
 		return (format_printf("%%%u", fv->u.pane.id));
-	case FORMAT_VALUE_WINDOW:
-		if (!fv->u.window.set)
+	case FORMAT_VALUE_TAB:
+		if (!fv->u.tab.set)
 			return (NULL);
-		return (format_printf("@%u", fv->u.window.id));
+		return (format_printf("@%u", fv->u.tab.id));
 	case FORMAT_VALUE_SESSION:
 		if (!fv->u.session.set)
 			return (NULL);
@@ -830,9 +830,9 @@ format_cb_session_stack(struct format_tree *ft)
 	return (format_text(xstrdup(result)));
 }
 
-/* Callback for window_stack_index. */
+/* Callback for tab_stack_index. */
 static struct format_number
-format_cb_window_stack_index(struct format_tree *ft)
+format_cb_tab_stack_index(struct format_tree *ft)
 {
 	struct session	*s;
 	struct winlink	*wl;
@@ -853,9 +853,9 @@ format_cb_window_stack_index(struct format_tree *ft)
 	return (format_number(idx));
 }
 
-/* Callback for window_linked_sessions_list. */
+/* Callback for tab_linked_sessions_list. */
 static struct format_text
-format_cb_window_linked_sessions_list(struct format_tree *ft)
+format_cb_tab_linked_sessions_list(struct format_tree *ft)
 {
 	struct window	*w;
 	struct winlink	*wl;
@@ -883,9 +883,9 @@ format_cb_window_linked_sessions_list(struct format_tree *ft)
 	return (format_text(value));
 }
 
-/* Callback for window_active_sessions. */
+/* Callback for tab_active_sessions. */
 static struct format_number
-format_cb_window_active_sessions(struct format_tree *ft)
+format_cb_tab_active_sessions(struct format_tree *ft)
 {
 	struct window	*w;
 	struct winlink	*wl;
@@ -903,9 +903,9 @@ format_cb_window_active_sessions(struct format_tree *ft)
 	return (format_number(n));
 }
 
-/* Callback for window_active_sessions_list. */
+/* Callback for tab_active_sessions_list. */
 static struct format_text
-format_cb_window_active_sessions_list(struct format_tree *ft)
+format_cb_tab_active_sessions_list(struct format_tree *ft)
 {
 	struct window	*w;
 	struct winlink	*wl;
@@ -935,9 +935,9 @@ format_cb_window_active_sessions_list(struct format_tree *ft)
 	return (format_text(value));
 }
 
-/* Callback for window_active_clients. */
+/* Callback for tab_active_clients. */
 static struct format_number
-format_cb_window_active_clients(struct format_tree *ft)
+format_cb_tab_active_clients(struct format_tree *ft)
 {
 	struct window	*w;
 	struct client	*loop;
@@ -960,9 +960,9 @@ format_cb_window_active_clients(struct format_tree *ft)
 	return (format_number(n));
 }
 
-/* Callback for window_active_clients_list. */
+/* Callback for tab_active_clients_list. */
 static struct format_text
-format_cb_window_active_clients_list(struct format_tree *ft)
+format_cb_tab_active_clients_list(struct format_tree *ft)
 {
 	struct window	*w;
 	struct client	*loop;
@@ -997,9 +997,9 @@ format_cb_window_active_clients_list(struct format_tree *ft)
 	return (format_text(value));
 }
 
-/* Callback for window_layout. */
+/* Callback for tab_layout. */
 static struct format_text
-format_cb_window_layout(struct format_tree *ft)
+format_cb_tab_layout(struct format_tree *ft)
 {
 	struct window	*w = ft->w;
 
@@ -1011,9 +1011,9 @@ format_cb_window_layout(struct format_tree *ft)
 	return (format_text(layout_dump(w->layout_root)));
 }
 
-/* Callback for window_visible_layout. */
+/* Callback for tab_visible_layout. */
 static struct format_text
-format_cb_window_visible_layout(struct format_tree *ft)
+format_cb_tab_visible_layout(struct format_tree *ft)
 {
 	struct window	*w = ft->w;
 
@@ -2210,9 +2210,9 @@ format_cb_pane_closing(struct format_tree *ft)
 	return (FORMAT_UNSET(flag));
 }
 
-/* Callback for window_closing. */
+/* Callback for tab_closing. */
 static struct format_flag
-format_cb_window_closing(struct format_tree *ft)
+format_cb_tab_closing(struct format_tree *ft)
 {
 	if (ft->w != NULL) {
 		if (window_closing(ft->w))
@@ -2770,9 +2770,9 @@ format_cb_session_path(struct format_tree *ft)
 	return (FORMAT_UNSET(text));
 }
 
-/* Callback for session_windows. */
+/* Callback for session_tabs. */
 static struct format_number
-format_cb_session_windows(struct format_tree *ft)
+format_cb_session_tabs(struct format_tree *ft)
 {
 	if (ft->s != NULL)
 		return (format_number(winlink_count(&ft->s->windows)));
@@ -2856,18 +2856,18 @@ format_cb_sixel_support(__unused struct format_tree *ft)
 #endif
 }
 
-/* Callback for active_window_index. */
+/* Callback for active_tab_index. */
 static struct format_number
-format_cb_active_window_index(struct format_tree *ft)
+format_cb_active_tab_index(struct format_tree *ft)
 {
 	if (ft->s != NULL)
 		return (format_number(ft->s->curw->idx));
 	return (FORMAT_UNSET(number));
 }
 
-/* Callback for last_window_index. */
+/* Callback for last_tab_index. */
 static struct format_number
-format_cb_last_window_index(struct format_tree *ft)
+format_cb_last_tab_index(struct format_tree *ft)
 {
 	struct winlink	*wl;
 
@@ -2878,9 +2878,9 @@ format_cb_last_window_index(struct format_tree *ft)
 	return (FORMAT_UNSET(number));
 }
 
-/* Callback for window_active. */
+/* Callback for tab_active. */
 static struct format_flag
-format_cb_window_active(struct format_tree *ft)
+format_cb_tab_active(struct format_tree *ft)
 {
 	if (ft->wl != NULL) {
 		if (ft->wl == ft->wl->session->curw)
@@ -2890,9 +2890,9 @@ format_cb_window_active(struct format_tree *ft)
 	return (FORMAT_UNSET(flag));
 }
 
-/* Callback for window_activity_flag. */
+/* Callback for tab_activity_flag. */
 static struct format_flag
-format_cb_window_activity_flag(struct format_tree *ft)
+format_cb_tab_activity_flag(struct format_tree *ft)
 {
 	if (ft->wl != NULL) {
 		if (ft->wl->flags & WINLINK_ACTIVITY)
@@ -2902,9 +2902,9 @@ format_cb_window_activity_flag(struct format_tree *ft)
 	return (FORMAT_UNSET(flag));
 }
 
-/* Callback for window_bell_flag. */
+/* Callback for tab_bell_flag. */
 static struct format_flag
-format_cb_window_bell_flag(struct format_tree *ft)
+format_cb_tab_bell_flag(struct format_tree *ft)
 {
 	if (ft->wl != NULL) {
 		if (ft->wl->flags & WINLINK_BELL)
@@ -2914,9 +2914,9 @@ format_cb_window_bell_flag(struct format_tree *ft)
 	return (FORMAT_UNSET(flag));
 }
 
-/* Callback for window_bigger. */
+/* Callback for tab_bigger. */
 static struct format_flag
-format_cb_window_bigger(struct format_tree *ft)
+format_cb_tab_bigger(struct format_tree *ft)
 {
 	u_int	ox, oy, sx, sy;
 
@@ -2928,27 +2928,27 @@ format_cb_window_bigger(struct format_tree *ft)
 	return (FORMAT_UNSET(flag));
 }
 
-/* Callback for window_cell_height. */
+/* Callback for tab_cell_height. */
 static struct format_number
-format_cb_window_cell_height(struct format_tree *ft)
+format_cb_tab_cell_height(struct format_tree *ft)
 {
 	if (ft->w != NULL)
 		return (format_number(ft->w->ypixel));
 	return (FORMAT_UNSET(number));
 }
 
-/* Callback for window_cell_width. */
+/* Callback for tab_cell_width. */
 static struct format_number
-format_cb_window_cell_width(struct format_tree *ft)
+format_cb_tab_cell_width(struct format_tree *ft)
 {
 	if (ft->w != NULL)
 		return (format_number(ft->w->xpixel));
 	return (FORMAT_UNSET(number));
 }
 
-/* Callback for window_end_flag. */
+/* Callback for tab_end_flag. */
 static struct format_flag
-format_cb_window_end_flag(struct format_tree *ft)
+format_cb_tab_end_flag(struct format_tree *ft)
 {
 	if (ft->wl != NULL) {
 		if (ft->wl == RB_MAX(winlinks, &ft->wl->session->windows))
@@ -2958,54 +2958,54 @@ format_cb_window_end_flag(struct format_tree *ft)
 	return (FORMAT_UNSET(flag));
 }
 
-/* Callback for window_flags. */
+/* Callback for tab_flags. */
 static struct format_text
-format_cb_window_flags(struct format_tree *ft)
+format_cb_tab_flags(struct format_tree *ft)
 {
 	if (ft->wl != NULL)
 		return (format_text(xstrdup(window_printable_flags(ft->wl, 1))));
 	return (FORMAT_UNSET(text));
 }
 
-/* Callback for window_format. */
+/* Callback for tab_format. */
 static struct format_flag
-format_cb_window_format(struct format_tree *ft)
+format_cb_tab_format(struct format_tree *ft)
 {
 	if (ft->type == FORMAT_TYPE_WINDOW)
 		return (format_flag(1));
 	return (format_flag(0));
 }
 
-/* Callback for window_height. */
+/* Callback for tab_height. */
 static struct format_number
-format_cb_window_height(struct format_tree *ft)
+format_cb_tab_height(struct format_tree *ft)
 {
 	if (ft->w != NULL)
 		return (format_number(ft->w->sy));
 	return (FORMAT_UNSET(number));
 }
 
-/* Callback for window_id. */
-static struct format_window
-format_cb_window_id(struct format_tree *ft)
+/* Callback for tab_id. */
+static struct format_tab
+format_cb_tab_id(struct format_tree *ft)
 {
 	if (ft->w != NULL)
-		return (format_window(ft->w->id));
-	return (FORMAT_UNSET(window));
+		return (format_tab(ft->w->id));
+	return (FORMAT_UNSET(tab));
 }
 
-/* Callback for window_index. */
+/* Callback for tab_index. */
 static struct format_number
-format_cb_window_index(struct format_tree *ft)
+format_cb_tab_index(struct format_tree *ft)
 {
 	if (ft->wl != NULL)
 		return (format_number(ft->wl->idx));
 	return (FORMAT_UNSET(number));
 }
 
-/* Callback for window_last_flag. */
+/* Callback for tab_last_flag. */
 static struct format_flag
-format_cb_window_last_flag(struct format_tree *ft)
+format_cb_tab_last_flag(struct format_tree *ft)
 {
 	if (ft->wl != NULL) {
 		if (ft->wl == TAILQ_FIRST(&ft->wl->session->lastw))
@@ -3015,9 +3015,9 @@ format_cb_window_last_flag(struct format_tree *ft)
 	return (FORMAT_UNSET(flag));
 }
 
-/* Callback for window_linked. */
+/* Callback for tab_linked. */
 static struct format_flag
-format_cb_window_linked(struct format_tree *ft)
+format_cb_tab_linked(struct format_tree *ft)
 {
 	struct winlink	*wl;
 	struct session	*s;
@@ -3038,9 +3038,9 @@ format_cb_window_linked(struct format_tree *ft)
 	return (FORMAT_UNSET(flag));
 }
 
-/* Callback for window_linked_sessions. */
+/* Callback for tab_linked_sessions. */
 static struct format_number
-format_cb_window_linked_sessions(struct format_tree *ft)
+format_cb_tab_linked_sessions(struct format_tree *ft)
 {
 	struct window		*w;
 	struct session_group	*sg;
@@ -3065,9 +3065,9 @@ format_cb_window_linked_sessions(struct format_tree *ft)
 	return (format_number(n));
 }
 
-/* Callback for window_marked_flag. */
+/* Callback for tab_marked_flag. */
 static struct format_flag
-format_cb_window_marked_flag(struct format_tree *ft)
+format_cb_tab_marked_flag(struct format_tree *ft)
 {
 	if (ft->wl != NULL) {
 		if (server_check_marked() && marked_pane.wl == ft->wl)
@@ -3077,18 +3077,18 @@ format_cb_window_marked_flag(struct format_tree *ft)
 	return (FORMAT_UNSET(flag));
 }
 
-/* Callback for window_name. */
+/* Callback for tab_name. */
 static struct format_text
-format_cb_window_name(struct format_tree *ft)
+format_cb_tab_name(struct format_tree *ft)
 {
 	if (ft->w != NULL)
 		return (format_text(format_printf("%s", ft->w->name)));
 	return (FORMAT_UNSET(text));
 }
 
-/* Callback for window_offset_x. */
+/* Callback for tab_offset_x. */
 static struct format_number
-format_cb_window_offset_x(struct format_tree *ft)
+format_cb_tab_offset_x(struct format_tree *ft)
 {
 	u_int	ox, oy, sx, sy;
 
@@ -3100,9 +3100,9 @@ format_cb_window_offset_x(struct format_tree *ft)
 	return (FORMAT_UNSET(number));
 }
 
-/* Callback for window_offset_y. */
+/* Callback for tab_offset_y. */
 static struct format_number
-format_cb_window_offset_y(struct format_tree *ft)
+format_cb_tab_offset_y(struct format_tree *ft)
 {
 	u_int	ox, oy, sx, sy;
 
@@ -3114,27 +3114,27 @@ format_cb_window_offset_y(struct format_tree *ft)
 	return (FORMAT_UNSET(number));
 }
 
-/* Callback for window_panes. */
+/* Callback for tab_panes. */
 static struct format_number
-format_cb_window_panes(struct format_tree *ft)
+format_cb_tab_panes(struct format_tree *ft)
 {
 	if (ft->w != NULL)
 		return (format_number(window_count_panes(ft->w)));
 	return (FORMAT_UNSET(number));
 }
 
-/* Callback for window_raw_flags. */
+/* Callback for tab_raw_flags. */
 static struct format_text
-format_cb_window_raw_flags(struct format_tree *ft)
+format_cb_tab_raw_flags(struct format_tree *ft)
 {
 	if (ft->wl != NULL)
 		return (format_text(xstrdup(window_printable_flags(ft->wl, 0))));
 	return (FORMAT_UNSET(text));
 }
 
-/* Callback for window_silence_flag. */
+/* Callback for tab_silence_flag. */
 static struct format_flag
-format_cb_window_silence_flag(struct format_tree *ft)
+format_cb_tab_silence_flag(struct format_tree *ft)
 {
 	if (ft->wl != NULL) {
 		if (ft->wl->flags & WINLINK_SILENCE)
@@ -3144,9 +3144,9 @@ format_cb_window_silence_flag(struct format_tree *ft)
 	return (FORMAT_UNSET(flag));
 }
 
-/* Callback for window_start_flag. */
+/* Callback for tab_start_flag. */
 static struct format_flag
-format_cb_window_start_flag(struct format_tree *ft)
+format_cb_tab_start_flag(struct format_tree *ft)
 {
 	if (ft->wl != NULL) {
 		if (ft->wl == RB_MIN(winlinks, &ft->wl->session->windows))
@@ -3156,18 +3156,18 @@ format_cb_window_start_flag(struct format_tree *ft)
 	return (FORMAT_UNSET(flag));
 }
 
-/* Callback for window_width. */
+/* Callback for tab_width. */
 static struct format_number
-format_cb_window_width(struct format_tree *ft)
+format_cb_tab_width(struct format_tree *ft)
 {
 	if (ft->w != NULL)
 		return (format_number(ft->w->sx));
 	return (FORMAT_UNSET(number));
 }
 
-/* Callback for window_zoomed_flag. */
+/* Callback for tab_zoomed_flag. */
 static struct format_flag
-format_cb_window_zoomed_flag(struct format_tree *ft)
+format_cb_tab_zoomed_flag(struct format_tree *ft)
 {
 	if (ft->w != NULL) {
 		if (ft->w->flags & WINDOW_ZOOMED)
@@ -3255,9 +3255,9 @@ format_cb_start_time(__unused struct format_tree *ft)
 	return (format_time(&start_time));
 }
 
-/* Callback for window_activity. */
+/* Callback for tab_activity. */
 static struct format_time
-format_cb_window_activity(struct format_tree *ft)
+format_cb_tab_activity(struct format_tree *ft)
 {
 	if (ft->w != NULL)
 		return (format_time(&ft->w->activity_time));

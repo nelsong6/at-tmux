@@ -270,13 +270,13 @@ server_tool_pane_id(u_int id)
 	return (p);
 }
 
-static At__WindowId *
+static At__TabId *
 server_tool_window_id(u_int id)
 {
-	At__WindowId	*w;
+	At__TabId	*w;
 
 	w = xcalloc(1, sizeof *w);
-	at__window_id__init(w);
+	at__tab_id__init(w);
 	w->id = id;
 	return (w);
 }
@@ -310,15 +310,15 @@ static int
 server_tool_new_window(struct command_item *item, u_int tab, u_int index,
     u_int pane)
 {
-	At__NewWindowAnswer	*m;
+	At__TabNewAnswer	*m;
 
 	m = xcalloc(1, sizeof *m);
-	at__new_window_answer__init(m);
-	m->window = server_tool_window_id(tab);
+	at__tab_new_answer__init(m);
+	m->tab = server_tool_window_id(tab);
 	if (pane != ORDOS_NONE)
 		m->pane = server_tool_pane_id(pane);
 	m->index = index;
-	SERVER_TOOL_ANSWER(item, new_window, AT__ANSWER__ANSWER_NEW_WINDOW, m);
+	SERVER_TOOL_ANSWER(item, tab_new, AT__ANSWER__ANSWER_TAB_NEW, m);
 	return (1);
 }
 
@@ -327,17 +327,17 @@ static int
 server_tool_new_session(struct command_item *item, u_int session, u_int tab,
     u_int pane)
 {
-	At__NewSessionAnswer	*m;
+	At__SessionNewAnswer	*m;
 
 	m = xcalloc(1, sizeof *m);
-	at__new_session_answer__init(m);
+	at__session_new_answer__init(m);
 	m->session = server_tool_session_id(session);
 	if (tab != ORDOS_NONE) {
-		m->window = server_tool_window_id(tab);
+		m->tab = server_tool_window_id(tab);
 		if (pane != ORDOS_NONE)
 			m->pane = server_tool_pane_id(pane);
 	}
-	SERVER_TOOL_ANSWER(item, new_session, AT__ANSWER__ANSWER_NEW_SESSION,
+	SERVER_TOOL_ANSWER(item, session_new, AT__ANSWER__ANSWER_SESSION_NEW,
 	    m);
 	return (1);
 }
@@ -393,8 +393,8 @@ server_tool_value(struct format_typed *fv)
 		v->pane = server_tool_pane_id(fv->id);
 		break;
 	case FORMAT_TYPED_TAB:
-		v->value_case = AT__VALUE__VALUE_WINDOW;
-		v->window = server_tool_window_id(fv->id);
+		v->value_case = AT__VALUE__VALUE_TAB;
+		v->tab = server_tool_window_id(fv->id);
 		break;
 	case FORMAT_TYPED_SESSION:
 		v->value_case = AT__VALUE__VALUE_SESSION;
@@ -670,7 +670,7 @@ server_tool_popup_closed(struct command_item *item, int status)
 	At__PopupAnswer		*m;
 
 	/* A Picker's popup is answered with the pick, not this. */
-	if (r == NULL || r->request_case != AT__REQUEST__REQUEST_POPUP)
+	if (r == NULL || r->request_case != AT__REQUEST__REQUEST_POPUP_OPEN)
 		return;
 	m = xcalloc(1, sizeof *m);
 	at__popup_answer__init(m);
@@ -694,12 +694,12 @@ server_tool_picker_rows(struct command_item *item, size_t *size)
 	char			*rows;
 	size_t			 i, j;
 
-	if (r == NULL || r->request_case != AT__REQUEST__REQUEST_PICKER)
+	if (r == NULL || r->request_case != AT__REQUEST__REQUEST_PICKER_OPEN)
 		return (NULL);
 	if ((evb = evbuffer_new()) == NULL)
 		fatalx("out of memory");
-	for (i = 0; i < r->picker->n_rows; i++) {
-		row = r->picker->rows[i];
+	for (i = 0; i < r->picker_open->n_rows; i++) {
+		row = r->picker_open->rows[i];
 		evbuffer_add_printf(evb, "%u\t%s\t%s\t%s\t%u\t", row->depth,
 		    row->name, row->description, row->hint, row->id);
 		for (j = 0; j < row->n_tags; j++) {
@@ -1057,12 +1057,12 @@ SERVER_TOOL_EMITTER(pane_exited, At__PaneExited, pane_exited,
     AT__EVENT__EVENT_PANE_EXITED, AT__EVENT_KIND__EVENT_PANE_EXITED)
 SERVER_TOOL_EMITTER(pane_closed, At__PaneClosed, pane_closed,
     AT__EVENT__EVENT_PANE_CLOSED, AT__EVENT_KIND__EVENT_PANE_CLOSED)
-SERVER_TOOL_EMITTER(window_added, At__WindowAdded, window_added,
-    AT__EVENT__EVENT_WINDOW_ADDED, AT__EVENT_KIND__EVENT_WINDOW_ADDED)
-SERVER_TOOL_EMITTER(window_closed, At__WindowClosed, window_closed,
-    AT__EVENT__EVENT_WINDOW_CLOSED, AT__EVENT_KIND__EVENT_WINDOW_CLOSED)
-SERVER_TOOL_EMITTER(window_renamed, At__WindowRenamed, window_renamed,
-    AT__EVENT__EVENT_WINDOW_RENAMED, AT__EVENT_KIND__EVENT_WINDOW_RENAMED)
+SERVER_TOOL_EMITTER(tab_added, At__TabAdded, tab_added,
+    AT__EVENT__EVENT_TAB_ADDED, AT__EVENT_KIND__EVENT_TAB_ADDED)
+SERVER_TOOL_EMITTER(tab_closed, At__TabClosed, tab_closed,
+    AT__EVENT__EVENT_TAB_CLOSED, AT__EVENT_KIND__EVENT_TAB_CLOSED)
+SERVER_TOOL_EMITTER(tab_renamed, At__TabRenamed, tab_renamed,
+    AT__EVENT__EVENT_TAB_RENAMED, AT__EVENT_KIND__EVENT_TAB_RENAMED)
 SERVER_TOOL_EMITTER(session_added, At__SessionAdded, session_added,
     AT__EVENT__EVENT_SESSION_ADDED, AT__EVENT_KIND__EVENT_SESSION_ADDED)
 SERVER_TOOL_EMITTER(session_closed, At__SessionClosed, session_closed,
@@ -1123,8 +1123,8 @@ server_tool_notify(struct event_facts *ef, __unused void *data)
 	u_int			 c = ef->client, s = ef->session;
 	u_int			 w = ef->tab, wp = ef->pane, session;
 	const char		*text;
-	At__WindowAdded		*wa;
-	At__WindowRenamed	*wr;
+	At__TabAdded		*wa;
+	At__TabRenamed	*wr;
 	At__SessionAdded	*sa;
 	At__SessionClosed	*sc;
 	At__ClientAttached	*ca;
@@ -1138,22 +1138,22 @@ server_tool_notify(struct event_facts *ef, __unused void *data)
 			server_tool_pane_exited(wp);
 	} else if (strcmp(name, "tab-linked") == 0 && s != ORDOS_NONE &&
 	    w != ORDOS_NONE) {
-		if (!server_tool_wants(AT__EVENT_KIND__EVENT_WINDOW_ADDED))
+		if (!server_tool_wants(AT__EVENT_KIND__EVENT_TAB_ADDED))
 			return;
 		wa = xcalloc(1, sizeof *wa);
-		at__window_added__init(wa);
-		wa->window = server_tool_window_id(w);
+		at__tab_added__init(wa);
+		wa->tab = server_tool_window_id(w);
 		wa->session = server_tool_session_id(s);
-		at_glue_emit_window_added(wa);
+		at_glue_emit_tab_added(wa);
 	} else if (strcmp(name, "window-renamed") == 0 && w != ORDOS_NONE) {
-		if (!server_tool_wants(AT__EVENT_KIND__EVENT_WINDOW_RENAMED))
+		if (!server_tool_wants(AT__EVENT_KIND__EVENT_TAB_RENAMED))
 			return;
 		wr = xcalloc(1, sizeof *wr);
-		at__window_renamed__init(wr);
-		wr->window = server_tool_window_id(w);
+		at__tab_renamed__init(wr);
+		wr->tab = server_tool_window_id(w);
 		text = tab_name(w);
 		wr->name = xstrdup(text != NULL ? text : "");
-		at_glue_emit_window_renamed(wr);
+		at_glue_emit_tab_renamed(wr);
 	} else if (strcmp(name, "session-created") == 0 && s != ORDOS_NONE) {
 		if (!server_tool_wants(AT__EVENT_KIND__EVENT_SESSION_ADDED))
 			return;
@@ -1206,15 +1206,15 @@ server_tool_pane_closed(struct event_facts *ef, __unused void *data)
 static void
 server_tool_window_closed(struct event_facts *ef, __unused void *data)
 {
-	At__WindowClosed	*m;
+	At__TabClosed	*m;
 
 	if (world_handing_over() ||
-	    !server_tool_wants(AT__EVENT_KIND__EVENT_WINDOW_CLOSED))
+	    !server_tool_wants(AT__EVENT_KIND__EVENT_TAB_CLOSED))
 		return;
 	m = xcalloc(1, sizeof *m);
-	at__window_closed__init(m);
-	m->window = server_tool_window_id(ef->tab);
-	at_glue_emit_window_closed(m);
+	at__tab_closed__init(m);
+	m->tab = server_tool_window_id(ef->tab);
+	at_glue_emit_tab_closed(m);
 }
 
 /* A wait-for channel is signalled. */
@@ -1298,7 +1298,7 @@ server_tool_option_changed(struct event_facts *ef, __unused void *data)
 		m->scope = AT__OPTION_SCOPE__OPTION_SCOPE_SESSION;
 		break;
 	case OPTION_TAB:
-		m->scope = AT__OPTION_SCOPE__OPTION_SCOPE_WINDOW;
+		m->scope = AT__OPTION_SCOPE__OPTION_SCOPE_TAB;
 		break;
 	case OPTION_PANE:
 		m->scope = AT__OPTION_SCOPE__OPTION_SCOPE_PANE;
@@ -1312,8 +1312,8 @@ server_tool_option_changed(struct event_facts *ef, __unused void *data)
 			t->target_case = AT__TARGET__TARGET_SESSION;
 			t->session = server_tool_session_id(session);
 		} else if (tab != ORDOS_NONE) {
-			t->target_case = AT__TARGET__TARGET_WINDOW;
-			t->window = server_tool_window_id(tab);
+			t->target_case = AT__TARGET__TARGET_TAB;
+			t->tab = server_tool_window_id(tab);
 		} else {
 			t->target_case = AT__TARGET__TARGET_PANE;
 			t->pane = server_tool_pane_id(pane);
@@ -2125,12 +2125,12 @@ server_tool_dispatch(u_int c, const struct connection_message *imsg)
 	 * free, and the tool's other requests run meanwhile. In a Batch they
 	 * are wait-for, which holds the Batch's queue as tmux's commands do.
 	 */
-	if (r->request_case == AT__REQUEST__REQUEST_WAIT ||
-	    r->request_case == AT__REQUEST__REQUEST_LOCK_CHANNEL) {
-		if (r->request_case == AT__REQUEST__REQUEST_WAIT)
-			tr->channel = xstrdup(r->wait->channel);
+	if (r->request_case == AT__REQUEST__REQUEST_CHANNEL_WAIT ||
+	    r->request_case == AT__REQUEST__REQUEST_CHANNEL_LOCK) {
+		if (r->request_case == AT__REQUEST__REQUEST_CHANNEL_WAIT)
+			tr->channel = xstrdup(r->channel_wait->channel);
 		else {
-			tr->channel = xstrdup(r->lock_channel->channel);
+			tr->channel = xstrdup(r->channel_lock->channel);
 			tr->lock = 1;
 		}
 		command_queue_callback(c, "server_tool_wait", server_tool_wait,
@@ -2138,8 +2138,8 @@ server_tool_dispatch(u_int c, const struct connection_message *imsg)
 		return;
 	}
 	/* A WaitMove likewise: in a Batch it is wait-move, holding it. */
-	if (r->request_case == AT__REQUEST__REQUEST_WAIT_MOVE) {
-		tr->move = r->wait_move->move;
+	if (r->request_case == AT__REQUEST__REQUEST_ORDOS_WAIT_MOVE) {
+		tr->move = r->ordos_wait_move->move;
 		command_queue_callback(c, "server_tool_wait_move",
 		    server_tool_wait_move, tr);
 		return;

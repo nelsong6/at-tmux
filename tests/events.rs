@@ -15,10 +15,10 @@ use at_language::{
     answer, event, from_sessions, from_window, request, target, to_sessions, value, ArgFromEvent,
     Attach, Batch, CallerFacts, ChannelSignalled, Colour, Colours, ErrorKind, Event, EventKind,
     Field, FromSessions, FromWindow, HookScope, Kill, KillKind, List, ListKind, ListScope,
-    LockChannel, Move, MoveOutcome, NewSession, NewWindow, OptionChanged, OptionScope, PaneExited,
-    Program, Query, RenameWindow, Request, Resize, Role, SessionId, SetHook, SetOption,
-    ShowOptions, Signal, SplitDirection, SplitWindow, StartProgram, Subscribe, Subscription,
-    Target, ToSessions, UnlockChannel, Unsubscribe, Value, Wait, WaitMove, WindowId, World as Tool,
+    ChannelLock, OrdosMove, MoveOutcome, SessionNew, TabNew, OptionChanged, OptionScope, PaneExited,
+    Program, Query, TabRename, Request, Resize, Role, SessionId, HookSet, OptionSet,
+    OptionShow, ChannelSignal, SplitDirection, PaneSplit, RoleStart, Subscribe, Subscription,
+    Target, ToSessions, ChannelUnlock, Unsubscribe, Value, ChannelWait, OrdosWaitMove, TabId, World as Tool,
 };
 use prost::Message;
 
@@ -101,13 +101,13 @@ fn list_panes() -> request::Request {
 }
 
 fn wait(channel: &str) -> request::Request {
-    request::Request::Wait(Wait {
+    request::Request::ChannelWait(ChannelWait {
         channel: channel.into(),
     })
 }
 
 fn signal(tool: &Tool, channel: &str) {
-    tool.signal(Signal {
+    tool.channel_signal(ChannelSignal {
         channel: channel.into(),
     })
     .expect("signal");
@@ -115,7 +115,7 @@ fn signal(tool: &Tool, channel: &str) {
 
 fn window(id: u32) -> Target {
     Target {
-        target: Some(target::Target::Window(WindowId { id })),
+        target: Some(target::Target::Tab(TabId { id })),
     }
 }
 
@@ -162,8 +162,8 @@ fn exits_with(status: u32) -> Program {
 
 /// Panes stay when their program exits, so pane-died fires.
 fn remain_on_exit(tool: &Tool) {
-    tool.set_option(SetOption {
-        scope: OptionScope::Window as i32,
+    tool.option_set(OptionSet {
+        scope: OptionScope::Tab as i32,
         global: true,
         name: "remain-on-exit".into(),
         value: Some(text("on")),
@@ -175,7 +175,7 @@ fn remain_on_exit(tool: &Tool) {
 /// A global user option's value, if it is set.
 fn user_option(tool: &Tool, name: &str) -> Option<Value> {
     let shown = tool
-        .show_options(ShowOptions {
+        .option_show(OptionShow {
             global: true,
             name: Some(name.into()),
             quiet: true,
@@ -216,7 +216,7 @@ fn server_text(tool: &Tool, field: Field) -> String {
 /// queue as wait-for does, then sets @after.
 fn held_batch(channel: &str) -> request::Request {
     let set = |name: &str| Request {
-        request: Some(request::Request::SetOption(SetOption {
+        request: Some(request::Request::OptionSet(OptionSet {
             global: true,
             name: name.into(),
             value: Some(text("ran")),
@@ -253,7 +253,7 @@ fn wait_does_not_hold_the_tools_requests() {
     // Signalled first, a Wait is answered at once.
     let tool = connect(&world);
     signal(&tool, "early");
-    tool.wait(Wait {
+    tool.channel_wait(ChannelWait {
         channel: "early".into(),
     })
     .expect("an early signal is kept");
@@ -265,7 +265,7 @@ fn lock_waits_for_its_unlock() {
     let mut holder = Raw::connect(&world);
     let mut waiter = Raw::connect(&world);
     let lock = || {
-        request::Request::LockChannel(LockChannel {
+        request::Request::ChannelLock(ChannelLock {
             channel: "lk".into(),
         })
     };
@@ -279,7 +279,7 @@ fn lock_waits_for_its_unlock() {
 
     holder.send(
         2,
-        request::Request::UnlockChannel(UnlockChannel {
+        request::Request::ChannelUnlock(ChannelUnlock {
             channel: "lk".into(),
         }),
     );
@@ -305,9 +305,9 @@ fn subscriptions_get_their_events() {
     };
 
     let kinds = [
-        EventKind::EventWindowAdded,
-        EventKind::EventWindowRenamed,
-        EventKind::EventWindowClosed,
+        EventKind::EventTabAdded,
+        EventKind::EventTabRenamed,
+        EventKind::EventTabClosed,
         EventKind::EventPaneExited,
         EventKind::EventPaneClosed,
         EventKind::EventSessionAdded,
@@ -333,28 +333,28 @@ fn subscriptions_get_their_events() {
 
     // A window added, renamed and closed.
     let made = tool
-        .new_window(NewWindow {
+        .tab_new(TabNew {
             target: Some(session("primary")),
             detached: true,
             name: Some("w1".into()),
             ..Default::default()
         })
         .expect("a window");
-    let w = made.window.expect("its window").id;
+    let w = made.tab.expect("its tab").id;
     let added = next(&all, "window_added", |e| match e {
-        event::Event::WindowAdded(a) => Some((a.window?.id, a.session?.id)),
+        event::Event::TabAdded(a) => Some((a.tab?.id, a.session?.id)),
         _ => None,
     });
     assert_eq!(added, (w, primary));
 
-    tool.rename_window(RenameWindow {
+    tool.tab_rename(TabRename {
         target: Some(window(w)),
         name: "renamed".into(),
     })
     .expect("rename");
     // (Another window's automatic name may change meanwhile.)
     let renamed = next(&all, "window_renamed", |e| match e {
-        event::Event::WindowRenamed(r) if r.window.as_ref().map(|x| x.id) == Some(w) => {
+        event::Event::TabRenamed(r) if r.tab.as_ref().map(|x| x.id) == Some(w) => {
             Some(r.name)
         }
         _ => None,
@@ -367,7 +367,7 @@ fn subscriptions_get_their_events() {
         event::Event::OptionChanged(o)
             if o.name == "automatic-rename"
                 && o.target.as_ref().and_then(|t| t.target.clone())
-                    == Some(target::Target::Window(WindowId { id: w })) =>
+                    == Some(target::Target::Tab(TabId { id: w })) =>
         {
             Some((o.scope, o.value))
         }
@@ -376,7 +376,7 @@ fn subscriptions_get_their_events() {
     assert_eq!(
         automatic,
         (
-            OptionScope::Window as i32,
+            OptionScope::Tab as i32,
             Some(Value {
                 value: Some(value::Value::Flag(false))
             })
@@ -384,7 +384,7 @@ fn subscriptions_get_their_events() {
     );
 
     // An option set on a session, and one set globally.
-    tool.set_option(SetOption {
+    tool.option_set(OptionSet {
         target: Some(session("primary")),
         name: "@att55".into(),
         value: Some(text("seen")),
@@ -412,7 +412,7 @@ fn subscriptions_get_their_events() {
         event::Event::OptionChanged(o) if o.name == "remain-on-exit" => Some(o),
         _ => None,
     });
-    assert_eq!(changed.scope, OptionScope::Window as i32);
+    assert_eq!(changed.scope, OptionScope::Tab as i32);
     assert_eq!(changed.target, None, "a global option has no target");
     assert_eq!(
         (changed.name.as_str(), changed.value),
@@ -421,7 +421,7 @@ fn subscriptions_get_their_events() {
 
     // A pane's program exits with 3; then the pane is killed.
     let dying = tool
-        .split_window(SplitWindow {
+        .pane_split(PaneSplit {
             target: Some(session("primary")),
             direction: SplitDirection::SplitRight as i32,
             detached: true,
@@ -456,20 +456,20 @@ fn subscriptions_get_their_events() {
     assert_eq!(closed, dying);
 
     tool.kill(Kill {
-        kind: KillKind::KillWindow as i32,
+        kind: KillKind::KillTab as i32,
         target: Some(window(w)),
         ..Default::default()
     })
     .expect("kill the window");
     let closed = next(&all, "window_closed", |e| match e {
-        event::Event::WindowClosed(c) => c.window.map(|c| c.id),
+        event::Event::TabClosed(c) => c.tab.map(|c| c.id),
         _ => None,
     });
     assert_eq!(closed, w);
 
     // A session added and closed.
     let second = tool
-        .new_session(NewSession {
+        .session_new(SessionNew {
             name: Some("second".into()),
             detached: true,
             ..Default::default()
@@ -512,18 +512,18 @@ fn subscriptions_get_their_events() {
     assert_eq!(kind(e), ErrorKind::ErrorNotFound);
     let renames = events(
         tool.subscribe(Subscribe {
-            events: vec![EventKind::EventWindowRenamed as i32],
+            events: vec![EventKind::EventTabRenamed as i32],
             ..Default::default()
         })
         .expect("subscribe again"),
     );
-    tool.rename_window(RenameWindow {
+    tool.tab_rename(TabRename {
         target: Some(session("primary")),
         name: "again".into(),
     })
     .expect("rename");
     next(&renames, "window_renamed", |e| match e {
-        event::Event::WindowRenamed(r) if r.name == "again" => Some(()),
+        event::Event::TabRenamed(r) if r.name == "again" => Some(()),
         _ => None,
     });
     // Events come before the answer of the request that made them, so one
@@ -531,7 +531,7 @@ fn subscriptions_get_their_events() {
     // second session's window and pane, closed with it).
     while let Ok(e) = all.recv_timeout(Duration::from_millis(500)) {
         assert!(
-            !matches!(&e.event, Some(event::Event::WindowRenamed(r)) if r.name == "again"),
+            !matches!(&e.event, Some(event::Event::TabRenamed(r)) if r.name == "again"),
             "an event after Unsubscribe: {e:?}"
         );
     }
@@ -628,12 +628,12 @@ fn a_hook_starts_a_program_with_the_dead_pane() {
         .map(|s| s.to_string())
         .collect();
         arming
-            .set_hook(SetHook {
+            .hook_set(HookSet {
                 scope: HookScope::Session as i32,
                 global: true,
                 hook: "pane-died".into(),
                 actions: vec![Request {
-                    request: Some(request::Request::StartProgram(StartProgram {
+                    request: Some(request::Request::RoleStart(RoleStart {
                         program: Some(Program {
                             argv,
                             from_event: vec![ArgFromEvent {
@@ -651,7 +651,7 @@ fn a_hook_starts_a_program_with_the_dead_pane() {
 
         // Outside a hook there is no event to name.
         let e = arming
-            .start_program(StartProgram {
+            .role_start(RoleStart {
                 program: Some(Program {
                     argv: vec!["x".into()],
                     from_event: vec![ArgFromEvent {
@@ -668,7 +668,7 @@ fn a_hook_starts_a_program_with_the_dead_pane() {
 
     let tool = connect(&world);
     let dying = tool
-        .split_window(SplitWindow {
+        .pane_split(PaneSplit {
             target: Some(session("primary")),
             direction: SplitDirection::SplitBelow as i32,
             detached: true,
@@ -834,7 +834,7 @@ fn a_subscription_outlives_the_sessions_roles_move() {
     let asker = connect(&world);
     let before = server_text(&asker, Field::Pid);
     let first = asker
-        .r#move(Move {
+        .ordos_move(OrdosMove {
             folder: build.display().to_string(),
             changed: vec!["sessions".into()],
             ..Default::default()
@@ -846,7 +846,7 @@ fn a_subscription_outlives_the_sessions_roles_move() {
     });
     assert_eq!(role, Role::Sessions as i32, "the sessions role moved");
     let whole = asker
-        .wait_move(WaitMove {
+        .ordos_wait_move(OrdosWaitMove {
             r#move: first.r#move,
         })
         .expect("the move's whole answer");
@@ -871,7 +871,7 @@ fn a_subscription_outlives_the_sessions_roles_move() {
 }
 
 /// A move in which the sessions role moves: the old build answers it pending and hands over
-/// with upgrade-server once it is quiet. A WaitMove reaching the old build before then is held
+/// with upgrade-server once it is quiet. A OrdosWaitMove reaching the old build before then is held
 /// there off its tool's queue (the request behind it runs), carried with its connection, and
 /// answered by the new build with the whole answer (ORD-19: the old build refused it, "no
 /// move N is known to this sessions role").
@@ -882,7 +882,7 @@ fn a_wait_move_reaching_the_old_build_is_carried() {
     let tool = connect(&world);
     let before = server_text(&tool, Field::Pid);
     let lock = |channel: &str| {
-        request::Request::LockChannel(LockChannel {
+        request::Request::ChannelLock(ChannelLock {
             channel: channel.into(),
         })
     };
@@ -894,10 +894,10 @@ fn a_wait_move_reaching_the_old_build_is_carried() {
     let mut locker = Raw::connect(&world);
     locker.send(1, lock("hold"));
     locker.send(2, list_panes());
-    assert_eq!(locker.answer().0, 2, "the second LockChannel waits");
+    assert_eq!(locker.answer().0, 2, "the second ChannelLock waits");
 
     let first = tool
-        .r#move(Move {
+        .ordos_move(OrdosMove {
             folder: build.display().to_string(),
             changed: vec!["sessions".into()],
             ..Default::default()
@@ -917,30 +917,30 @@ fn a_wait_move_reaching_the_old_build_is_carried() {
     let mut waiter = Raw::connect(&world);
     waiter.send(
         1,
-        request::Request::WaitMove(WaitMove {
+        request::Request::OrdosWaitMove(OrdosWaitMove {
             r#move: first.r#move,
         }),
     );
     waiter.send(2, list_panes());
     let (id, a) = waiter.answer();
-    assert_eq!(id, 2, "the old build answered the WaitMove at once: {a:?}");
+    assert_eq!(id, 2, "the old build answered the OrdosWaitMove at once: {a:?}");
     assert_eq!(
         server_text(&tool, Field::Pid),
         before,
         "still the old build"
     );
 
-    // Quiet again, the old build hands over; the new build answers the carried WaitMove.
+    // Quiet again, the old build hands over; the new build answers the carried OrdosWaitMove.
     holder.send(
         2,
-        request::Request::UnlockChannel(UnlockChannel {
+        request::Request::ChannelUnlock(ChannelUnlock {
             channel: "hold".into(),
         }),
     );
     assert_eq!(holder.answer().0, 2);
     assert_eq!(locker.answer().0, 1, "the lock passes to the waiter");
     let (id, a) = waiter.answer();
-    assert_eq!(id, 1, "the WaitMove's answer");
+    assert_eq!(id, 1, "the OrdosWaitMove's answer");
     let answer::Answer::Move(whole) = a else {
         panic!("not a move's answer: {a:?}");
     };

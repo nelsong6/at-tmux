@@ -627,7 +627,7 @@ fn move_window(
     std::thread::spawn(move || {
         let tool = at_language::World::connect(&name).expect("a tool's connection");
         let answer = tool
-            .r#move(at_language::Move {
+            .ordos_move(at_language::OrdosMove {
                 folder,
                 changed,
                 message: vec![],
@@ -1145,7 +1145,7 @@ fn a_whole_move_with_a_menu_open() {
     };
     let tool = at_language::World::connect(label).expect("a tool's connection");
     let started = tool
-        .start_program(at_language::StartProgram {
+        .role_start(at_language::RoleStart {
             program: Some(at_language::Program {
                 argv: vec![
                     a.join(conn).display().to_string(),
@@ -1208,7 +1208,7 @@ fn a_whole_move_with_a_menu_open() {
     window.named_key(NamedKey::KeyEscape);
     let whole = at_language::World::connect(label)
         .expect("a tool's connection")
-        .wait_move(at_language::WaitMove {
+        .ordos_wait_move(at_language::OrdosWaitMove {
             r#move: answer.r#move,
         })
         .expect("wait-move");
@@ -1262,7 +1262,7 @@ fn move_with_the_sessions_role_answers_by_wait_move() {
     };
     let tool = at_language::World::connect(label).expect("a tool's connection");
     let whole = tool
-        .wait_move(at_language::WaitMove {
+        .ordos_wait_move(at_language::OrdosWaitMove {
             r#move: answer.r#move,
         })
         .expect("wait-move");
@@ -1756,7 +1756,7 @@ fn spare_space_background_effects() {
     });
 }
 
-/// A tool's SwitchClient naming no client moves the best client (design
+/// A tool's ClientSwitch naming no client moves the best client (design
 /// language-and-tools 2.8): with one window attached, that window, to the
 /// session named.
 fn switch_client_with_no_client_moves_the_window() {
@@ -1799,7 +1799,7 @@ fn switch_client_with_no_client_moves_the_window() {
         Some(window_client.as_str()),
         "client_name is the window's client"
     );
-    tool.switch_client(at_language::SwitchClient {
+    tool.client_switch(at_language::ClientSwitch {
         target: Some(at_language::Target {
             target: Some(at_language::target::Target::SessionNamed("other".into())),
         }),
@@ -2349,7 +2349,7 @@ fn raise_window_tells_the_running_window() {
     };
     let tool = at_language::World::connect(&world.name).expect("a tool's connection");
     let shown = tool
-        .raise_window(at_language::RaiseWindow {
+        .window_raise(at_language::WindowRaise {
             behind: true,
             ..Default::default()
         })
@@ -2359,7 +2359,7 @@ fn raise_window_tells_the_running_window() {
         "{shown:?}"
     );
     let shown = tool
-        .raise_window(at_language::RaiseWindow::default())
+        .window_raise(at_language::WindowRaise::default())
         .expect("raise-window");
     assert!(
         !shown.started && shown.pid == std::process::id(),
@@ -2392,7 +2392,7 @@ fn wait_shown_answers_once_the_window_has_shown() {
         let session = session.to_string();
         std::thread::spawn(move || {
             let tool = at_language::World::connect(&label).expect("a tool's connection");
-            let _ = tx.send(tool.wait_shown(at_language::WaitShown {
+            let _ = tx.send(tool.window_wait_shown(at_language::WindowWaitShown {
                 target: Some(at_language::Target {
                     target: Some(at_language::target::Target::SessionNamed(session)),
                 }),

@@ -273,10 +273,10 @@ format_typed_from_value(struct format_typed *ft, struct format_value *fv)
 		ft->set = fv->u.pane.set;
 		ft->id = fv->u.pane.id;
 		break;
-	case FORMAT_VALUE_WINDOW:
+	case FORMAT_VALUE_TAB:
 		ft->type = FORMAT_TYPED_TAB;
-		ft->set = fv->u.window.set;
-		ft->id = fv->u.window.id;
+		ft->set = fv->u.tab.set;
+		ft->id = fv->u.tab.id;
 		break;
 	case FORMAT_VALUE_SESSION:
 		ft->type = FORMAT_TYPED_SESSION;

@@ -1975,7 +1975,7 @@ typedef void *(*format_cb)(struct format_tree *);
 /*
  * A format variable's value, typed by its callback in format.c's table, one
  * struct per type of the language's fields (at-fields.h): text (NULL: none),
- * a number, a flag, a time, and pane, window and session ids. set is 0 when
+ * a number, a flag, a time, and pane, tab and session ids. set is 0 when
  * the variable has no value here.
  */
 struct format_text	{ char *s; };
@@ -1983,7 +1983,7 @@ struct format_number	{ int set; long long n; };
 struct format_flag	{ int set; int on; };
 struct format_time	{ int set; struct timeval tv; };
 struct format_pane	{ int set; u_int id; };
-struct format_window	{ int set; u_int id; };
+struct format_tab	{ int set; u_int id; };
 struct format_session	{ int set; u_int id; };
 enum format_value_type {
 	FORMAT_VALUE_TEXT,
@@ -1991,7 +1991,7 @@ enum format_value_type {
 	FORMAT_VALUE_FLAG,
 	FORMAT_VALUE_TIME,
 	FORMAT_VALUE_PANE,
-	FORMAT_VALUE_WINDOW,
+	FORMAT_VALUE_TAB,
 	FORMAT_VALUE_SESSION
 };
 struct format_value {
@@ -2002,7 +2002,7 @@ struct format_value {
 		struct format_flag	flag;
 		struct format_time	time;
 		struct format_pane	pane;
-		struct format_window	window;
+		struct format_tab	tab;
 		struct format_session	session;
 	} u;
 };

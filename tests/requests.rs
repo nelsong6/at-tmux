@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 use at_language::transport::{self, MSG_WINDOW};
 use at_language::{
     answer, from_window, request, to_sessions, value, Attach, Batch, Colour, Colours, ErrorKind,
-    Field, FieldRef, FromWindow, Keep, List, ListKind, ListScope, NewWindow, OptionScope, Program,
-    Query, Record, Request, Resize, SetOption, ShowOptions, SplitDirection, SplitWindow,
-    StartProgram, ToSessions, Value, ValueType, World as Tool, WorldError,
+    Field, FieldRef, FromWindow, Keep, List, ListKind, ListScope, TabNew, OptionScope, Program,
+    Query, Record, Request, Resize, OptionSet, OptionShow, SplitDirection, PaneSplit,
+    RoleStart, ToSessions, Value, ValueType, World as Tool, WorldError,
 };
 use prost::Message;
 
@@ -80,7 +80,7 @@ fn at_protocol_version_is_the_builds() {
 /// it for a refusal and used the low pipe, where the world rightly took it for Low, so one of
 /// two moves sent at once was refused move-world "as an agent" (TMUX-283). Here the test
 /// holds the pipe while a second caller dials, then lets it go; that caller then runs what a
-/// Low caller can't (a tmux command through RunShell).
+/// Low caller can't (a tmux command through ShellRun).
 #[test]
 #[cfg(windows)]
 fn a_caller_that_finds_the_pipe_busy_is_not_low() {
@@ -94,8 +94,8 @@ fn a_caller_that_finds_the_pipe_busy_is_not_low() {
     std::thread::spawn(move || {
         let _ = dialing.send(());
         let tool = Tool::connect(&name).expect("connect");
-        let _ = tx.send(tool.run_shell(at_language::RunShell {
-            tmux_command: true,
+        let _ = tx.send(tool.shell_run(at_language::ShellRun {
+            ordos_command: true,
             command: Some("message show -p ok".into()),
             ..Default::default()
         }));
@@ -122,7 +122,7 @@ fn list_panes() {
     let first = first_pane(&tool);
 
     let made = tool
-        .split_window(SplitWindow {
+        .pane_split(PaneSplit {
             target: Some(pane(first)),
             direction: SplitDirection::SplitRight as i32,
             detached: true,
@@ -160,14 +160,14 @@ fn options_round_trip() {
     let world = World::start("options");
     let tool = connect(&world);
 
-    tool.set_option(SetOption {
+    tool.option_set(OptionSet {
         target: Some(session("primary")),
         name: "@att55".into(),
         value: Some(text("hello there")),
         ..Default::default()
     })
     .expect("set a user option");
-    tool.set_option(SetOption {
+    tool.option_set(OptionSet {
         target: Some(session("primary")),
         name: "history-limit".into(),
         value: Some(Value {
@@ -178,7 +178,7 @@ fn options_round_trip() {
     .expect("set a number option");
 
     let shown = tool
-        .show_options(ShowOptions {
+        .option_show(OptionShow {
             target: Some(session("primary")),
             name: Some("@att55".into()),
             ..Default::default()
@@ -189,7 +189,7 @@ fn options_round_trip() {
     assert_eq!(shown.options[0].value, Some(text("hello there")));
 
     let shown = tool
-        .show_options(ShowOptions {
+        .option_show(OptionShow {
             scope: OptionScope::Session as i32,
             target: Some(session("primary")),
             name: Some("history-limit".into()),
@@ -225,7 +225,7 @@ fn failures_are_typed() {
     assert_eq!(kind(e), ErrorKind::ErrorNotFound);
 
     let e = tool
-        .set_option(SetOption {
+        .option_set(OptionSet {
             target: Some(session("primary")),
             name: "no-such-option".into(),
             value: Some(text("1")),
@@ -244,7 +244,7 @@ fn batch_answers_in_order() {
         .batch(Batch {
             requests: vec![
                 Request {
-                    request: Some(request::Request::SetOption(SetOption {
+                    request: Some(request::Request::OptionSet(OptionSet {
                         target: Some(session("primary")),
                         name: "@first".into(),
                         value: Some(text("one")),
@@ -252,7 +252,7 @@ fn batch_answers_in_order() {
                     })),
                 },
                 Request {
-                    request: Some(request::Request::ShowOptions(ShowOptions {
+                    request: Some(request::Request::OptionShow(OptionShow {
                         target: Some(session("primary")),
                         name: Some("@first".into()),
                         ..Default::default()
@@ -306,7 +306,7 @@ fn caller_helper() {
             target: Some(caller()),
             fields: vec![known(Field::PaneId)],
         })?;
-        let made = tool.split_window(SplitWindow {
+        let made = tool.pane_split(PaneSplit {
             target: Some(caller()),
             direction: SplitDirection::SplitBelow as i32,
             detached: true,
@@ -343,7 +343,7 @@ fn caller_in_a_pane() {
         ("ATT55_CALLER_OUT".to_string(), out.display().to_string()),
     ]);
     let made = tool
-        .new_window(NewWindow {
+        .tab_new(TabNew {
             target: Some(session("primary")),
             detached: true,
             program: Some(Program {
@@ -484,7 +484,7 @@ fn caller_outside_a_pane() {
         vec!["/bin/sh".into(), "-c".into(), format!("{helper}; sleep 30")]
     };
     let made = tool
-        .new_window(NewWindow {
+        .tab_new(TabNew {
             target: Some(session("primary")),
             detached: true,
             program: Some(Program {
@@ -505,7 +505,7 @@ fn caller_outside_a_pane() {
 
 /// Program.keep is the new pane's remain-on-exit, set as the pane is made: a
 /// program that fails at once leaves its pane with KEEP_FAILED, from
-/// NewWindow and from SplitWindow, and closes it with KEEP_NONE.
+/// TabNew and from PaneSplit, and closes it with KEEP_NONE.
 #[test]
 fn keep_holds_a_failed_program() {
     let world = World::start("keep");
@@ -545,7 +545,7 @@ fn keep_holds_a_failed_program() {
     };
 
     let kept = tool
-        .new_window(NewWindow {
+        .tab_new(TabNew {
             target: Some(session("primary")),
             detached: true,
             program: Some(program(Keep::Failed)),
@@ -558,7 +558,7 @@ fn keep_holds_a_failed_program() {
     assert!(dead(kept), "KEEP_FAILED keeps a new window's failed pane");
 
     let split = tool
-        .split_window(SplitWindow {
+        .pane_split(PaneSplit {
             target: Some(pane(first_pane(&tool))),
             detached: true,
             program: Some(program(Keep::Failed)),
@@ -571,7 +571,7 @@ fn keep_holds_a_failed_program() {
     assert!(dead(split), "KEEP_FAILED keeps a split's failed pane");
 
     let gone = tool
-        .new_window(NewWindow {
+        .tab_new(TabNew {
             target: Some(session("primary")),
             detached: true,
             program: Some(program(Keep::None)),
@@ -601,7 +601,7 @@ fn start_helper() {
     std::fs::rename(format!("{out}.tmp"), out).unwrap();
 }
 
-/// StartProgram's environment and working_directory reach the program
+/// RoleStart's environment and working_directory reach the program
 /// (start-program -e and -c).
 #[test]
 fn start_program_environment_and_folder() {
@@ -611,7 +611,7 @@ fn start_program_environment_and_folder() {
     let folder = world.dir.join("here dir");
     std::fs::create_dir_all(&folder).unwrap();
     let exe = std::env::current_exe().unwrap().display().to_string();
-    tool.start_program(StartProgram {
+    tool.role_start(RoleStart {
         program: Some(Program {
             argv: vec![
                 exe,
@@ -708,7 +708,7 @@ fn type_of(v: &value::Value) -> Option<ValueType> {
         value::Value::Flag(_) => Some(ValueType::Flag),
         value::Value::Time(_) => Some(ValueType::Time),
         value::Value::Pane(_) => Some(ValueType::Pane),
-        value::Value::Window(_) => Some(ValueType::Window),
+        value::Value::Tab(_) => Some(ValueType::Tab),
         value::Value::Session(_) => Some(ValueType::Session),
         value::Value::Unset(_) => None,
     }
@@ -778,8 +778,8 @@ fn never_set() -> Vec<Field> {
         Field::MouseX,
         Field::MouseY,
         Field::PaneDeadSignal,
-        Field::WindowOffsetX,
-        Field::WindowOffsetY,
+        Field::TabOffsetX,
+        Field::TabOffsetY,
     ];
     if cfg!(windows) {
         v.push(Field::PaneCurrentPath);
@@ -806,7 +806,7 @@ fn every_field_is_typed() {
     // are the server's already (their commands have no -a).
     let list = |kind: ListKind| {
         let scope = match kind {
-            ListKind::ListPanes | ListKind::ListWindows => ListScope::All,
+            ListKind::ListPanes | ListKind::ListTabs => ListScope::All,
             _ => ListScope::Target,
         };
         tool.list(List {
@@ -862,7 +862,7 @@ fn every_field_is_typed() {
     let mut wrong = Vec::new();
     for kind in [
         ListKind::ListPanes,
-        ListKind::ListWindows,
+        ListKind::ListTabs,
         ListKind::ListSessions,
         ListKind::ListClients,
         ListKind::ListBuffers,
@@ -898,7 +898,7 @@ fn every_field_is_typed() {
 }
 
 /// Gap (d): a tool makes the system session whole with a typed request, which no alias can
-/// be: MakeSystemSession runs the system-session alias the sessions role composes from the
+/// be: SessionSystem runs the system-session alias the sessions role composes from the
 /// declared programs, and is answered once the session is there; a second asks for nothing
 /// new.
 #[test]
@@ -913,18 +913,18 @@ fn make_system_session_is_a_request() {
         "system-session=if -F '#{S:#{?#{==:#{session_name},system},1,}}' {} { new-session -d -s system -n first ; new-window -d -t system: -n second }",
     ]);
     assert!(set.status.success(), "set the alias");
-    tool.make_system_session(at_language::MakeSystemSession {})
+    tool.session_system(at_language::SessionSystem {})
         .expect("the system session made");
-    let windows = world.tmux(&["tab", "list", "-t", "=system", "-F", "#{window_name}"]);
+    let windows = world.tmux(&["tab", "list", "-t", "=system", "-F", "#{tab_name}"]);
     let names = String::from_utf8_lossy(&windows.stdout).into_owned();
     assert_eq!(
         names.lines().collect::<Vec<_>>(),
         ["first", "second"],
         "{names}"
     );
-    tool.make_system_session(at_language::MakeSystemSession {})
+    tool.session_system(at_language::SessionSystem {})
         .expect("made whole again");
-    let again = world.tmux(&["tab", "list", "-t", "=system", "-F", "#{window_name}"]);
+    let again = world.tmux(&["tab", "list", "-t", "=system", "-F", "#{tab_name}"]);
     assert_eq!(String::from_utf8_lossy(&again.stdout), names, "nothing new");
 }
 
@@ -988,7 +988,7 @@ fn succession_helper() {
         ),
     ]);
     let started = tool
-        .start_program(StartProgram {
+        .role_start(RoleStart {
             program: Some(program),
             successor: true,
             readiness: at_language::RoleReadiness::Told as i32,
@@ -996,7 +996,7 @@ fn succession_helper() {
         })
         .expect("start the successor");
     let state = tool
-        .wait_role(at_language::WaitRole {
+        .role_wait(at_language::RoleWait {
             instance: started.id,
         })
         .expect("wait-role");
@@ -1109,7 +1109,7 @@ fn gone(pid: u32) -> bool {
     true
 }
 
-/// A role the world started asks for its successor (StartProgram successor):
+/// A role the world started asks for its successor (RoleStart successor):
 /// the successor is the same instance and runs in the role's job, so the asker
 /// exits and what it started keeps running; ending the role ends both.
 #[test]
@@ -1119,7 +1119,7 @@ fn successor_of_a_role_keeps_its_job() {
     let tool = connect(&world);
     let out = world.dir.join("suc");
     let first = tool
-        .start_program(StartProgram {
+        .role_start(RoleStart {
             program: Some(succession_program(&world.name, &out)),
             ..Default::default()
         })
@@ -1147,7 +1147,7 @@ fn successor_of_a_role_keeps_its_job() {
         "the asker's child outlived it, in the role's job"
     );
     let state = tool
-        .wait_role(at_language::WaitRole { instance: first.id })
+        .role_wait(at_language::RoleWait { instance: first.id })
         .expect("wait-role");
     assert_eq!(
         state.instance.map(|i| i.pid),
@@ -1172,7 +1172,7 @@ fn successor_of_a_pane_program_keeps_the_pane() {
     let tool = connect(&world);
     let out = world.dir.join("suc");
     let made = tool
-        .new_window(NewWindow {
+        .tab_new(TabNew {
             target: Some(session("primary")),
             detached: true,
             program: Some(succession_program(&world.name, &out)),
@@ -1229,13 +1229,13 @@ fn a_successor_outlives_the_sessions_roles_upgrade() {
     let role_out = world.dir.join("sucrole");
     let pane_out = world.dir.join("sucpane");
     let first = tool
-        .start_program(StartProgram {
+        .role_start(RoleStart {
             program: Some(succession_program(&world.name, &role_out)),
             ..Default::default()
         })
         .expect("start the role");
     let made = tool
-        .new_window(NewWindow {
+        .tab_new(TabNew {
             target: Some(session("primary")),
             detached: true,
             program: Some(succession_program(&world.name, &pane_out)),
@@ -1278,7 +1278,7 @@ fn a_successor_outlives_the_sessions_roles_upgrade() {
         assert!(running(*child), "{what} job outlived the old build");
     }
     let state = tool
-        .wait_role(at_language::WaitRole { instance: first.id })
+        .role_wait(at_language::RoleWait { instance: first.id })
         .expect("wait-role on the new build");
     assert_eq!(
         state.instance.map(|i| i.pid),
@@ -1354,7 +1354,7 @@ fn move_role_helper() {
         for ev in sub {
             if let Some(at_language::event::Event::Moving(m)) = ev.event {
                 let exe = std::path::PathBuf::from(&m.exe);
-                let _ = tool.start_program(StartProgram {
+                let _ = tool.role_start(RoleStart {
                     program: Some(role_program(exe.parent().unwrap(), "nomover")),
                     ..Default::default()
                 });
@@ -1379,7 +1379,7 @@ fn move_role_helper() {
     // Run from b, `late` tells it is up (role-ready) only once the test signals late-go.
     if role == "late" && build == "b" {
         let tool = Tool::connect(&name).expect("connect");
-        let _ = tool.wait(at_language::Wait {
+        let _ = tool.channel_wait(at_language::ChannelWait {
             channel: "late-go".into(),
         });
         let _ = tool.role_ready(at_language::RoleReady {});
@@ -1477,7 +1477,7 @@ fn move_waits_for_each_new_copy() {
     let mut panes = HashMap::new();
     for role in ["drawer", "crasher"] {
         let made = tool
-            .new_window(NewWindow {
+            .tab_new(TabNew {
                 target: Some(session("primary")),
                 detached: true,
                 program: Some(role_program(&a, role)),
@@ -1491,14 +1491,14 @@ fn move_waits_for_each_new_copy() {
     let mut bg = HashMap::new();
     for role in ["bg", "bgcrash"] {
         let started = tool
-            .start_program(StartProgram {
+            .role_start(RoleStart {
                 program: Some(role_program(&a, role)),
                 readiness: at_language::RoleReadiness::Connected as i32,
                 ..Default::default()
             })
             .expect("start the background role");
         let up = tool
-            .wait_role(at_language::WaitRole {
+            .role_wait(at_language::RoleWait {
                 instance: started.id,
             })
             .expect("wait-role");
@@ -1515,7 +1515,7 @@ fn move_waits_for_each_new_copy() {
         .map(|r| r.to_string())
         .collect();
     let answer = tool
-        .r#move(at_language::Move {
+        .ordos_move(at_language::OrdosMove {
             folder: b.display().to_string(),
             changed: roles.clone(),
             connected: roles,
@@ -1584,7 +1584,7 @@ fn move_judges_each_copy_by_its_own_start() {
     let a = fake_role_build(&world, "a");
     let b = fake_role_build(&world, "b");
     let made = tool
-        .new_window(NewWindow {
+        .tab_new(TabNew {
             target: Some(session("primary")),
             detached: true,
             program: Some(role_program(&a, "quiet")),
@@ -1604,7 +1604,7 @@ fn move_judges_each_copy_by_its_own_start() {
     ]);
     assert!(out.status.success(), "mark the pane's start");
     let answer = tool
-        .r#move(at_language::Move {
+        .ordos_move(at_language::OrdosMove {
             folder: b.display().to_string(),
             changed: vec!["quiet".into()],
             connected: vec!["quiet".into()],
@@ -1638,13 +1638,13 @@ fn move_counts_a_started_copy_up_once_launched() {
     let a = fake_role_build(&world, "a");
     let b = fake_role_build(&world, "b");
     let started = tool
-        .start_program(StartProgram {
+        .role_start(RoleStart {
             program: Some(role_program(&a, "brief")),
             ..Default::default()
         })
         .expect("start the role, up once started");
     let answer = tool
-        .r#move(at_language::Move {
+        .ordos_move(at_language::OrdosMove {
             folder: b.display().to_string(),
             changed: vec!["brief".into()],
             ..Default::default()
@@ -1682,7 +1682,7 @@ fn move_counts_a_started_copy_up_once_launched() {
 }
 
 /// A role holding something a person started is left on its build by the move and answered
-/// kept: one started held (StartProgram.held, tmux-throwaway's hold) and one its ordos.toml
+/// kept: one started held (RoleStart.held, tmux-throwaway's hold) and one its ordos.toml
 /// declares so (Move.kept). Neither copy is touched.
 #[test]
 #[cfg(windows)]
@@ -1695,7 +1695,7 @@ fn move_keeps_a_role_holding_a_persons() {
     let mut pids = HashMap::new();
     for (role, held) in [("holder", true), ("declared", false)] {
         let started = tool
-            .start_program(StartProgram {
+            .role_start(RoleStart {
                 program: Some(role_program(&a, role)),
                 readiness: at_language::RoleReadiness::Connected as i32,
                 held,
@@ -1703,7 +1703,7 @@ fn move_keeps_a_role_holding_a_persons() {
             })
             .expect("start the role");
         let up = tool
-            .wait_role(at_language::WaitRole {
+            .role_wait(at_language::RoleWait {
                 instance: started.id,
             })
             .expect("wait-role");
@@ -1712,7 +1712,7 @@ fn move_keeps_a_role_holding_a_persons() {
     }
     let roles: Vec<String> = vec!["holder".into(), "declared".into()];
     let answer = tool
-        .r#move(at_language::Move {
+        .ordos_move(at_language::OrdosMove {
             folder: b.display().to_string(),
             changed: roles.clone(),
             connected: roles,
@@ -1793,7 +1793,7 @@ fn innermost_world_wins() {
     };
     // Its commands run in its folder, which must be there before it is.
     std::fs::create_dir_all(&inner.dir).unwrap();
-    tool.new_window(NewWindow {
+    tool.tab_new(TabNew {
         target: Some(session("primary")),
         detached: true,
         program: Some(Program {
@@ -1855,7 +1855,7 @@ fn pane_command_follows_its_job() {
     let world = World::start("names");
     let tool = connect(&world);
     let made = tool
-        .new_window(NewWindow {
+        .tab_new(TabNew {
             target: Some(session("primary")),
             detached: true,
             program: Some(Program {
@@ -1937,7 +1937,7 @@ fn a_windows_app_outlives_its_pane() {
     let out = world.dir.join("apps.out");
     let exe = std::env::current_exe().unwrap().display().to_string();
     let made = tool
-        .new_window(NewWindow {
+        .tab_new(TabNew {
             target: Some(session("primary")),
             detached: true,
             program: Some(Program {
@@ -2026,7 +2026,7 @@ fn over_helper() {
     };
     match stage.as_str() {
         "starter" => {
-            tool.start_program(StartProgram {
+            tool.role_start(RoleStart {
                 program: Some(program("role")),
                 ..Default::default()
             })
@@ -2046,7 +2046,7 @@ fn over_helper() {
             while std::fs::metadata(&child).is_err() && Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(50));
             }
-            tool.start_program(StartProgram {
+            tool.role_start(RoleStart {
                 program: Some(program("next")),
                 successor: true,
                 ..Default::default()
@@ -2072,7 +2072,7 @@ fn a_role_started_from_a_pane_resolves_to_it() {
     let out = world.dir.join("over");
     let exe = std::env::current_exe().unwrap().display().to_string();
     let made = tool
-        .new_window(NewWindow {
+        .tab_new(TabNew {
             target: Some(session("primary")),
             detached: true,
             program: Some(Program {
@@ -2131,12 +2131,12 @@ fn carried_helper() {
     std::fs::write(format!("{path}.tmp"), me).unwrap();
     std::fs::rename(format!("{path}.tmp"), path).unwrap();
     if stage == "holder" {
-        tool.wait(at_language::Wait {
+        tool.channel_wait(at_language::ChannelWait {
             channel: "carry-go".into(),
         })
         .expect("carry-go on the carried connection");
         let exe = std::env::current_exe().unwrap().display().to_string();
-        tool.start_program(StartProgram {
+        tool.role_start(RoleStart {
             program: Some(Program {
                 argv: vec![
                     exe,
@@ -2176,7 +2176,7 @@ fn a_carried_connection_places_what_it_starts() {
     let out = world.dir.join("carry");
     let me = std::env::current_exe().unwrap().display().to_string();
     let made = tool
-        .new_window(NewWindow {
+        .tab_new(TabNew {
             target: Some(session("primary")),
             detached: true,
             program: Some(Program {
@@ -2216,7 +2216,7 @@ fn a_carried_connection_places_what_it_starts() {
         assert!(Instant::now() < deadline, "the server did not move");
         std::thread::sleep(Duration::from_millis(100));
     }
-    tool.signal(at_language::Signal {
+    tool.channel_signal(at_language::ChannelSignal {
         channel: "carry-go".into(),
     })
     .expect("signal carry-go");
@@ -2243,7 +2243,7 @@ fn cmd_program(line: &str) -> Program {
 #[test]
 #[cfg(windows)]
 fn processes_are_recorded_per_pane_and_role() {
-    use at_language::{ListProcesses, ProcessRecord, RoleUsage};
+    use at_language::{RoleProcesses, ProcessRecord, RoleUsage};
 
     let exe = env!("CARGO_BIN_EXE_tmux");
     let dir = std::path::Path::new(exe).parent().unwrap();
@@ -2254,7 +2254,7 @@ fn processes_are_recorded_per_pane_and_role() {
     let world = World::start("procs");
     let tool = connect(&world);
     let made = tool
-        .new_window(NewWindow {
+        .tab_new(TabNew {
             target: Some(session("primary")),
             detached: true,
             program: Some(cmd_program("whoami >NUL & ping -n 120 127.0.0.1 >NUL")),
@@ -2263,7 +2263,7 @@ fn processes_are_recorded_per_pane_and_role() {
         .expect("a window");
     let id = made.pane.expect("its pane").id;
     let of_pane = |tool: &Tool| {
-        tool.list_processes(ListProcesses {
+        tool.role_processes(RoleProcesses {
             pane: Some(id),
             ..Default::default()
         })
@@ -2305,7 +2305,7 @@ fn processes_are_recorded_per_pane_and_role() {
     );
     // Which pane a process is, asked by its pid.
     let asked = tool
-        .list_processes(ListProcesses {
+        .role_processes(RoleProcesses {
             pid: Some(whoami.pid),
             ..Default::default()
         })
@@ -2315,7 +2315,7 @@ fn processes_are_recorded_per_pane_and_role() {
 
     // A role the world started outside panes: its own record and instance.
     let started = tool
-        .start_program(StartProgram {
+        .role_start(RoleStart {
             program: Some(cmd_program("ping -n 120 127.0.0.1 >NUL")),
             ..Default::default()
         })
@@ -2323,7 +2323,7 @@ fn processes_are_recorded_per_pane_and_role() {
     let deadline = Instant::now() + WAIT;
     let role = loop {
         let all = tool
-            .list_processes(ListProcesses {
+            .role_processes(RoleProcesses {
                 running: true,
                 ..Default::default()
             })
@@ -2348,7 +2348,7 @@ fn processes_are_recorded_per_pane_and_role() {
     };
     // Asked by its role, every process under it.
     let of_role = tool
-        .list_processes(ListProcesses {
+        .role_processes(RoleProcesses {
             role: role.clone(),
             ..Default::default()
         })
@@ -2424,7 +2424,7 @@ fn a_started_programs_words_reach_it_whole() {
     let world = World::start("words");
     let tool = connect(&world);
     let out = world.dir.join("words.out");
-    tool.start_program(StartProgram {
+    tool.role_start(RoleStart {
         program: Some(Program {
             argv: vec![
                 "cmd.exe".into(),
@@ -2501,7 +2501,7 @@ fn a_started_roles_console_child_gets_no_window() {
         "ATT55_CONSOLE_OUT",
         &out.display().to_string(),
     ]);
-    tool.start_program(StartProgram {
+    tool.role_start(RoleStart {
         program: Some(Program {
             argv: vec![
                 std::env::current_exe().unwrap().display().to_string(),
@@ -2543,7 +2543,7 @@ fn ctrl_c_in_a_pane_ends_its_program() {
     let world = World::start("ctrlc");
     let tool = connect(&world);
     let made = tool
-        .new_window(NewWindow {
+        .tab_new(TabNew {
             target: Some(session("primary")),
             detached: true,
             program: Some(Program {
@@ -2679,7 +2679,7 @@ fn move_fails_a_role_whose_mover_ends_without_a_successor() {
     let a = fake_role_build(&world, "a");
     let b = fake_role_build(&world, "b");
     let made = tool
-        .new_window(NewWindow {
+        .tab_new(TabNew {
             target: Some(session("primary")),
             detached: true,
             program: Some(role_program(&a, "selfmover")),
@@ -2690,14 +2690,14 @@ fn move_fails_a_role_whose_mover_ends_without_a_successor() {
     until_shown(&world, pane_id, "selfmover up from a");
     let in_pane = pane_pid(&world, pane_id);
     let started = tool
-        .start_program(StartProgram {
+        .role_start(RoleStart {
             program: Some(role_program(&a, "selfmover")),
             readiness: at_language::RoleReadiness::Connected as i32,
             ..Default::default()
         })
         .expect("start the role outside panes");
     let up = tool
-        .wait_role(at_language::WaitRole {
+        .role_wait(at_language::RoleWait {
             instance: started.id,
         })
         .expect("wait-role");
@@ -2708,7 +2708,7 @@ fn move_fails_a_role_whose_mover_ends_without_a_successor() {
     let folder = b.display().to_string();
     std::thread::spawn(move || {
         let tool = Tool::connect(&name).expect("connect");
-        let _ = tx.send(tool.r#move(at_language::Move {
+        let _ = tx.send(tool.ordos_move(at_language::OrdosMove {
             folder,
             changed: vec!["selfmover".into()],
             message: vec!["selfmover".into()],
@@ -2773,28 +2773,28 @@ fn a_role_ending_under_two_moves_past_the_kept_starts() {
     let a = fake_role_build(&world, "a");
     let b = fake_role_build(&world, "b");
     let deaf = tool
-        .start_program(StartProgram {
+        .role_start(RoleStart {
             program: Some(role_program(&a, "deaf")),
             readiness: at_language::RoleReadiness::Connected as i32,
             ..Default::default()
         })
         .expect("start the role");
     let up = tool
-        .wait_role(at_language::WaitRole { instance: deaf.id })
+        .role_wait(at_language::RoleWait { instance: deaf.id })
         .expect("wait-role");
     assert!(up.ready, "up before the moves: {up:?}");
     // 65 ended starts, all newer than the role's. Each is up once it connects, which it never
     // does, so wait-role answers only at its end.
     for _ in 0..65 {
         let brief = tool
-            .start_program(StartProgram {
+            .role_start(RoleStart {
                 program: Some(role_program(&a, "nomover")),
                 readiness: at_language::RoleReadiness::Connected as i32,
                 ..Default::default()
             })
             .expect("start one that ends");
         let state = tool
-            .wait_role(at_language::WaitRole { instance: brief.id })
+            .role_wait(at_language::RoleWait { instance: brief.id })
             .expect("wait for its end");
         assert!(state.ended, "{state:?}");
     }
@@ -2805,7 +2805,7 @@ fn a_role_ending_under_two_moves_past_the_kept_starts() {
         let folder = b.display().to_string();
         std::thread::spawn(move || {
             let tool = Tool::connect(&name).expect("connect");
-            let _ = tx.send(tool.r#move(at_language::Move {
+            let _ = tx.send(tool.ordos_move(at_language::OrdosMove {
                 folder,
                 changed: vec!["deaf".into()],
                 message: vec!["deaf".into()],
@@ -2883,14 +2883,14 @@ fn move_waits_for_a_role_that_tells_late() {
     let a = fake_role_build(&world, "a");
     let b = fake_role_build(&world, "b");
     let started = tool
-        .start_program(StartProgram {
+        .role_start(RoleStart {
             program: Some(role_program(&a, "late")),
             readiness: at_language::RoleReadiness::Connected as i32,
             ..Default::default()
         })
         .expect("start the role");
     let up = tool
-        .wait_role(at_language::WaitRole {
+        .role_wait(at_language::RoleWait {
             instance: started.id,
         })
         .expect("wait-role");
@@ -2901,7 +2901,7 @@ fn move_waits_for_a_role_that_tells_late() {
     let folder = b.display().to_string();
     std::thread::spawn(move || {
         let tool = Tool::connect(&name).expect("connect");
-        let _ = tx.send(tool.r#move(at_language::Move {
+        let _ = tx.send(tool.ordos_move(at_language::OrdosMove {
             folder,
             changed: vec!["late".into()],
             told: vec!["late".into()],
@@ -2921,7 +2921,7 @@ fn move_waits_for_a_role_that_tells_late() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!(rx.try_recv().is_err(), "answered before the role told");
-    tool.signal(at_language::Signal {
+    tool.channel_signal(at_language::ChannelSignal {
         channel: "late-go".into(),
     })
     .expect("let it tell");
