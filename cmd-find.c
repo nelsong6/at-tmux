@@ -96,10 +96,28 @@ cmd_find_inside_pane(struct client *c)
 			break;
 	}
 	if (wp == NULL) {
-		envent = environ_find(c->environ, "TMUX_PANE");
+		envent = environ_find(c->environ, "ORDOS_PANE");
 		if (envent != NULL)
 			wp = window_pane_find_by_id_str(envent->value);
 	}
+#ifdef _WIN32
+	/*
+	 * Neither a terminal nor ORDOS_PANE: the pane whose job holds the
+	 * client's process. A shell that was in a pane before the world was
+	 * ordos (carried over by upgrade-server) has no ORDOS_PANE, but it and
+	 * everything it starts are in the pane's job (kb
+	 * ordos-container-is-lifetime).
+	 */
+	if (wp == NULL && c->pid > 0) {
+		pid_t	holder;
+		u_int	id;
+
+		holder = win32_job_holder(c->pid);
+		if (holder != 0 && (id = pane_of_process((long)holder, NULL, 0,
+		    NULL)) != ORDOS_NONE)
+			wp = window_pane_find_by_id(id);
+	}
+#endif
 	if (wp != NULL)
 		log_debug("%s: got pane %%%u (%s)", __func__, wp->id, wp->tty);
 	return (wp);
@@ -1032,7 +1050,7 @@ cmd_find_target(struct cmd_find_state *fs, struct cmdq_item *item,
 		goto found;
 	}
 
-	/* {caller} is the pane the command was run from (its TMUX_PANE). */
+	/* {caller} is the pane the command was run from (its ORDOS_PANE). */
 	if (strcmp(target, "{caller}") == 0) {
 		wp = cmd_find_inside_pane(cmdq_get_client(item));
 		if (wp == NULL || cmd_find_from_pane(fs, wp, flags) != 0) {

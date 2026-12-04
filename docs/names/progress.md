@@ -16,8 +16,11 @@ the short tmux aliases (`neww`, `splitw`) go (in the last code step, with the ol
 `lock-server` is `ordos lock`; `make-system-session` is a verb of `session`; command aliases
 set through `command-alias` stay as they are; the key trace is `flight keys`.
 
-Left exactly as they are, for Nelson (what a guest that looks for tmux sees): `TMUX`,
-`TMUX_PANE`, and the files and socket names that carry tmux (inventory 3.4).
+Left exactly as they are, for Nelson: the files and socket names that carry tmux
+(inventory 3.4). `TMUX` and `TMUX_PANE` were listed here too until Nelson decided (kb
+`ordos-panes-no-tmux-variables`, 2026-12-04): a pane sets `ORDOS` and `ORDOS_PANE` only,
+TERM is `ordos-256color` (defaults/ordos-256color.terminfo), TERM_PROGRAM `ordos`, and
+XTVERSION answers `ordos <version>` (window names-env-1, branch `ord-23-names-env`, ATP-4).
 
 ## Step 1: the lookup
 

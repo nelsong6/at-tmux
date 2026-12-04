@@ -1896,6 +1896,8 @@ tty_keys_extended_device_attributes(struct tty *tty, const char *buf,
 		tty_default_features(features, "iTerm2", 0);
 	else if (strncmp(tmp, "tmux ", 5) == 0)
 		tty_default_features(features, "tmux", 0);
+	else if (strncmp(tmp, "ordos ", 6) == 0)
+		tty_default_features(features, "ordos", 0);
 	else if (strncmp(tmp, "XTerm(", 6) == 0)
 		tty_default_features(features, "XTerm", 0);
 	else if (strncmp(tmp, "mintty ", 7) == 0)

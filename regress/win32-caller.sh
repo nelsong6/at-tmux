@@ -52,9 +52,21 @@ $TMUX tab new -d -t p: -n back2 "$WTMUX" option set -w @plain yes ||
 wait_until opt_is p:front @plain yes ||
     fail "no target: the current window has no @plain"
 
+# A shell from before the world was ordos (carried over by upgrade-server) has
+# neither ORDOS nor ORDOS_PANE, but it and what it starts are in its pane's
+# job: the command line, given no -L, finds its world by asking the worlds, and
+# {caller} is the pane whose job holds it (ATP-4). The pane's shell runs the
+# line, emptying both first.
+$TMUX tab new -d -t p: -n carried "set ORDOS=& set ORDOS_PANE=& \"$WTMUX\" option set -w -t {caller} @carried yes" ||
+    fail "new-window carried"
+wait_until opt_is p:carried @carried yes ||
+    fail "a shell with neither variable: its window has no @carried"
+[ -z "$(opt p:front @carried)" ] ||
+    fail "a shell with neither variable: the current window got @carried"
+
 # Outside any pane there is no caller.
 # shellcheck disable=SC2086 # $TMUX is a tmux command with its flags, split on purpose
-out=$(env -u TMUX -u TMUX_PANE $TMUX option set -w -t '{caller}' @x 1 2>&1) &&
+out=$(env -u ORDOS -u ORDOS_PANE $TMUX option set -w -t '{caller}' @x 1 2>&1) &&
     fail "{caller} from outside a pane succeeded"
 echo "$out" | grep -q 'caller' || fail "{caller}: wrong error: $out"
 

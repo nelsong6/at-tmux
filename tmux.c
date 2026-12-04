@@ -523,6 +523,19 @@ getversion(void)
 }
 
 /*
+ * The world this process is in, asked of the worlds by the language's client
+ * (the entry registers it, tmux_set_caller_world): 0 with its name in world,
+ * else nothing claimed this process. Unset in a build with no language.
+ */
+static int	(*caller_world_fn)(char *, size_t);
+
+void
+tmux_set_caller_world(int (*fn)(char *, size_t))
+{
+	caller_world_fn = fn;
+}
+
+/*
  * The program. A build that makes a Rust binary the program (Cargo.toml, ATT-54)
  * defines TMUX_NO_MAIN and calls this from its own main.
  */
@@ -763,13 +776,13 @@ tmux_main(int argc, char **argv)
 		err(1, "pledge");
 
 	/*
-	 * tmux is a UTF-8 terminal, so if TMUX is set, assume UTF-8.
+	 * A pane is a UTF-8 terminal, so if ORDOS is set, assume UTF-8.
 	 * Otherwise, if the user has set LC_ALL, LC_CTYPE or LANG to contain
 	 * UTF-8, it is a safe assumption that either they are using a UTF-8
 	 * terminal, or if not they know that output from UTF-8-capable
 	 * programs may be wrong.
 	 */
-	if (getenv("TMUX") != NULL)
+	if (getenv("ORDOS") != NULL)
 		flags |= CLIENT_UTF8;
 	else {
 		s = getenv("LC_ALL");
@@ -807,15 +820,27 @@ tmux_main(int argc, char **argv)
 	}
 	/*
 	 * If socket is specified on the command-line with -S or -L, it is
-	 * used. Otherwise, $TMUX is checked and if that fails "default" is
-	 * used.
+	 * used. Otherwise, $ORDOS (the world a pane is in) is checked and if
+	 * that fails "default" is used.
 	 */
 	if (path == NULL && label == NULL) {
-		s = getenv("TMUX");
+		s = getenv("ORDOS");
 		if (s != NULL && *s != '\0' && *s != ',') {
 			path = xstrdup(s);
 			path[strcspn(path, ",")] = '\0';
 		}
+	}
+	/*
+	 * Nothing names a world: ask the worlds that are listening which holds
+	 * this process, as the language's clients do (a shell that was in a pane
+	 * before the world was ordos has no ORDOS, but is in its pane's job).
+	 * None claims it: "default", as before.
+	 */
+	if (path == NULL && label == NULL && caller_world_fn != NULL) {
+		char	world[256];
+
+		if (caller_world_fn(world, sizeof world) == 0)
+			label = xstrdup(world);
 	}
 	if (path == NULL) {
 		if ((path = make_label(label, &cause)) == NULL) {

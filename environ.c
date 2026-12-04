@@ -387,7 +387,7 @@ environ_for_session(struct session *s, int no_TERM)
 	if (!no_TERM) {
 		value = options_get_string(global_options, "default-terminal");
 		environ_set(env, "TERM", 0, "%s", value);
-		environ_set(env, "TERM_PROGRAM", 0, "%s", "tmux");
+		environ_set(env, "TERM_PROGRAM", 0, "%s", "ordos");
 		environ_set(env, "TERM_PROGRAM_VERSION", 0, "%s", getversion());
 		environ_set(env, "COLORTERM", 0, "truecolor");
 	}
@@ -402,7 +402,7 @@ environ_for_session(struct session *s, int no_TERM)
 		idx = s->id;
 	else
 		idx = -1;
-	environ_set(env, "TMUX", 0, "%s,%ld,%d", socket_path, (long)getpid(),
+	environ_set(env, "ORDOS", 0, "%s,%ld,%d", socket_path, (long)getpid(),
 	    idx);
 	/*
 	 * Which of the world's environments this is: the number of its last

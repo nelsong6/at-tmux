@@ -1166,7 +1166,7 @@ fn a_moved_sessions_role_starts_no_background_role_again() {
             .current_dir(&world.dir)
             .args(["-L", &world.name])
             .args(args)
-            .env_remove("TMUX")
+            .env_remove("ORDOS")
             .env("ORDOS_FLIGHT_DIR", world.path("flight"))
             .env("ORDOS_LOG", world.path("tmux.log"))
             .env("ORDOS_PROGRAMS_CONF", world.path("programs.conf"))

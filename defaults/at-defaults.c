@@ -67,7 +67,7 @@ static const struct {
 	{ "renumber-tabs",
 	  "on" },
 	{ "default-terminal",
-	  "tmux-256color" },
+	  "ordos-256color" },
 	{ "mouse",
 	  "on" },
 	{ "history-limit",

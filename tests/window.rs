@@ -303,7 +303,7 @@ impl World {
         };
         cmd.current_dir(&self.dir)
             .args(args)
-            .env_remove("TMUX")
+            .env_remove("ORDOS")
             .env("ORDOS_FLIGHT_DIR", self.path("flight"))
             .env("ORDOS_LOG", self.path("tmux.log"))
             .env("ORDOS_OUTPUT_DIR", self.path("output"))
@@ -2300,7 +2300,7 @@ fn serves_under_its_own_name_after_a_move() {
     assert_ne!(world.format("primary", "#{socket_path}"), old);
     let gone = Command::new(env!("CARGO_BIN_EXE_tmux"))
         .args(["-S", &old, "session", "has"])
-        .env_remove("TMUX")
+        .env_remove("ORDOS")
         .output()
         .unwrap();
     assert!(!gone.status.success(), "the old name still answers");

@@ -1305,7 +1305,7 @@ fn a_v5_stream_from_tmuxs_release_restores() {
         std::process::Command::new(bin)
             .current_dir(&dir)
             .args(args)
-            .env_remove("TMUX")
+            .env_remove("ORDOS")
             .env("ORDOS_FLIGHT_DIR", slashed("flight"))
             .env("ORDOS_LOG", slashed("tmux.log"))
             .env("ORDOS_PROGRAMS_CONF", slashed("programs.conf"))
@@ -1361,7 +1361,7 @@ fn a_v5_stream_from_tmuxs_release_restores() {
                 let _ = std::process::Command::new(bin)
                     .args([how, at.as_str()])
                     .args(end)
-                    .env_remove("TMUX")
+                    .env_remove("ORDOS")
                     .output();
             }
         }
@@ -3969,7 +3969,7 @@ fn a_server_starts_under_a_temp_longer_than_a_unix_socket_path() {
             .arg("-L")
             .arg(&name)
             .args(args)
-            .env_remove("TMUX")
+            .env_remove("ORDOS")
             .env("TEMP", &temp)
             .env("TMP", &temp)
             .env("ORDOS_FLIGHT_DIR", slashed(dir.join("flight")))

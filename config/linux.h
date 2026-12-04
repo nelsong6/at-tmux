@@ -93,6 +93,6 @@
 #define TMUX_VERSION PACKAGE_VERSION
 #define TMUX_CONF "/etc/tmux.conf:~/.tmux.conf:$XDG_CONFIG_HOME/tmux/tmux.conf:~/.config/tmux/tmux.conf"
 #define TMUX_LOCK_CMD "lock -np"
-#define TMUX_TERM "tmux-256color"
+#define TMUX_TERM "ordos-256color"
 
 #endif /* TMUX_CONFIG_LINUX_H */

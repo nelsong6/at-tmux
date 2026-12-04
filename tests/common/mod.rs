@@ -64,7 +64,7 @@ impl World {
             .arg("-L")
             .arg(&self.name)
             .args(args)
-            .env_remove("TMUX")
+            .env_remove("ORDOS")
             .env("ORDOS_FLIGHT_DIR", self.path("flight"))
             .env("ORDOS_LOG", self.path("tmux.log"))
             .env("ORDOS_PROGRAMS_CONF", self.path("programs.conf"))

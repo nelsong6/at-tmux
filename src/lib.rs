@@ -40,6 +40,29 @@ unsafe extern "C" {
     fn at_tmux_set_world_file(name: *const c_char);
     /// at-programs.c: the program table the world's build compiled in.
     fn at_tmux_set_programs(table: *const c_char);
+    /// tmux.c: how the command line finds its world when nothing names one.
+    fn tmux_set_caller_world(lookup: extern "C" fn(*mut c_char, usize) -> c_int);
+}
+
+/// The world this process is in, for a command line that names none (no `-L` or `-S`, no
+/// ORDOS): the worlds that are listening are asked which holds it, as every tool's client
+/// asks ([`at_language::World::connect_caller`]), so a shell carried into ordos from before
+/// it (in its pane's job, with no ORDOS) reaches its own world. 0 with the name, NUL-ended,
+/// in `world`; -1 when none claims it or the name doesn't fit.
+extern "C" fn caller_world(world: *mut c_char, len: usize) -> c_int {
+    let Ok(mine) = at_language::World::connect_caller() else {
+        return -1;
+    };
+    let name = mine.name.into_bytes();
+    if name.is_empty() || name.contains(&0) || name.len() >= len {
+        return -1;
+    }
+    // SAFETY: world holds len bytes (tmux.c's buffer) and name.len() + 1 <= len.
+    unsafe {
+        std::ptr::copy_nonoverlapping(name.as_ptr(), world.cast::<u8>(), name.len());
+        *world.add(name.len()) = 0;
+    }
+    0
 }
 
 /// The name of the program's own file in its folder (`ordos.exe`), which the sessions role
@@ -102,6 +125,7 @@ fn register() {
         move_register();
         window_register();
         defaults_register();
+        tmux_set_caller_world(caller_world);
     });
 }
 

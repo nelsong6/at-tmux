@@ -26,7 +26,7 @@ option set -g status off
 option set -gw pane-border-lines double
 option set -s terminal-features[90] 'xterm-256color:margins'
 option set -s terminal-features[91] 'screen:margins'
-option set -s terminal-features[92] 'tmux-256color:margins'
+option set -s terminal-features[92] 'ordos-256color:margins'
 EOF
 SCRIPT=$(cygpath -ma "$OUT/clear.ps1")
 LEFT=$(cygpath -ma "$OUT/left")

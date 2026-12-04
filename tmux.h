@@ -111,11 +111,7 @@ struct winlink;
 #define TMUX_SOCK_PERM (7 /* o+rwx */)
 #endif
 #ifndef TMUX_TERM
-#ifdef _WIN32
-#define TMUX_TERM "xterm-256color"
-#else
-#define TMUX_TERM "screen"
-#endif
+#define TMUX_TERM "ordos-256color"
 #endif
 #ifndef TMUX_LOCK_CMD
 #define TMUX_LOCK_CMD "lock -np"
@@ -1891,6 +1887,7 @@ char 		*shell_argv0(const char *, int);
 const char	*sig2name(int);
 const char	*find_cwd(void);
 const char	*find_home(void);
+void		 tmux_set_caller_world(int (*)(char *, size_t));
 
 /* proc.c */
 struct imsg;

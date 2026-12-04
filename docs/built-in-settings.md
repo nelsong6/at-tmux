@@ -157,8 +157,8 @@ the copy on (TMUX-256, ATC-216; `regress/win32-at-defaults.sh`). What comes with
   copy sent while it is open;
 - a client whose terminal has no `clipboard` feature gets none. A client whose
   `TERM` matches `xterm*`, as at-terminal's does, has it from `terminal-features`; one
-  inside another tmux's pane (`TERM` is `tmux-256color`) has it only from that tmux's
-  reply to its terminal queries, and a nested client that attached while its outer
+  inside another ordos's pane (`TERM` is `ordos-256color`) has it only from that ordos's
+  reply to its terminal queries (XTVERSION `ordos <version>`, feature set `ordos`), and a nested client that attached while its outer
   server had no client of its own was seen to get none.
 
 At an upgrade, a binding identical to this build's default becomes that default. Test:
