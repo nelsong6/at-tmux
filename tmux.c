@@ -571,6 +571,17 @@ static const struct platform_calls tmux_platform_calls = {
 	.state_remove = handover_platform_state_remove
 };
 
+/*
+ * The core's calls into the platform, set before anything else runs: by
+ * tmux_main, and by a test that parses commands in its own process
+ * (defaults_all_read).
+ */
+void
+tmux_platform_init(void)
+{
+	platform_set_calls(&tmux_platform_calls);
+}
+
 int
 tmux_main(int argc, char **argv)
 {
@@ -582,7 +593,7 @@ tmux_main(int argc, char **argv)
 	const struct options_table_entry	*oe;
 	u_int					 i;
 
-	platform_set_calls(&tmux_platform_calls);
+	tmux_platform_init();
 
 #ifdef _WIN32
 	/* Redirect CRT assertion dialogs to stderr. */

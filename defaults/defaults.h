@@ -34,6 +34,7 @@
 void		 at_defaults_option(const void *);
 void		 at_defaults_init(void);
 void		 at_defaults_late(void);
+const char	*at_defaults_text(u_int, const char **, int *);
 
 /*
  * The defaults' registration with the core, as each piece's: the listeners of

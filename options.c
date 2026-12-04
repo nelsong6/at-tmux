@@ -2044,3 +2044,42 @@ options_upgrade_restore(struct upgrade_reader *r, struct options *oo, int old)
 		r->error = 1;
 }
 #endif
+
+/*
+ * This build's option defaults that hold text, for the check that every
+ * default reads with the old names gone (ORD-23, the at-tmux test
+ * defaults_all_read): the idx'th string, command or array item, *name its
+ * option (an array's with its index) and *kind 'c' for a command option's,
+ * 'o' for the rest. NULL past the last.
+ */
+const char *
+options_default_text(u_int idx, const char **name, int *kind)
+{
+	static char				 buf[256];
+	const struct options_table_entry	*oe;
+	u_int					 i;
+
+	for (oe = options_table; oe->name != NULL; oe++) {
+		if (oe->default_arr != NULL) {
+			for (i = 0; oe->default_arr[i] != NULL; i++) {
+				if (idx-- != 0)
+					continue;
+				xsnprintf(buf, sizeof buf, "%s[%u]", oe->name, i);
+				*name = buf;
+				*kind = 'o';
+				return (oe->default_arr[i]);
+			}
+			continue;
+		}
+		if (oe->default_str == NULL ||
+		    (oe->type != OPTIONS_TABLE_STRING &&
+		    oe->type != OPTIONS_TABLE_COMMAND))
+			continue;
+		if (idx-- != 0)
+			continue;
+		*name = oe->name;
+		*kind = (oe->type == OPTIONS_TABLE_COMMAND) ? 'c' : 'o';
+		return (oe->default_str);
+	}
+	return (NULL);
+}

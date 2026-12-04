@@ -115,3 +115,126 @@ fn c_string(arg: OsString) -> CString {
     bytes.retain(|&byte| byte != 0);
     CString::new(bytes).expect("no NUL left")
 }
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+
+    unsafe extern "C" {
+        fn tmux_platform_init();
+        fn cmd_check_text(text: *const c_char) -> *mut c_char;
+        fn format_names_old(text: *const c_char) -> c_int;
+        fn key_bindings_default_text(idx: c_uint) -> *const c_char;
+        fn options_default_text(
+            idx: c_uint,
+            name: *mut *const c_char,
+            kind: *mut c_int,
+        ) -> *const c_char;
+        fn at_defaults_text(
+            idx: c_uint,
+            name: *mut *const c_char,
+            kind: *mut c_int,
+        ) -> *const c_char;
+        fn free(p: *mut c_void);
+    }
+
+    /// Why command text doesn't read as the server reads it, or None.
+    fn check(text: &CStr) -> Option<String> {
+        // SAFETY: a valid C string; the result is the C side's, freed here.
+        unsafe {
+            let cause = cmd_check_text(text.as_ptr());
+            if cause.is_null() {
+                return None;
+            }
+            let said = CStr::from_ptr(cause).to_string_lossy().into_owned();
+            free(cause.cast());
+            Some(said)
+        }
+    }
+
+    /// Every default this build reads as the server starts reads with the old names gone
+    /// (ORD-23): the default key bindings, the at system's commands, starts and option
+    /// values, and the option table's defaults. Command text is parsed as the server parses
+    /// it, the command text inside its arguments too; an alias's commands likewise; and no
+    /// text names a format variable or an option the old way. No server is started: the
+    /// pieces register their commands and the parser runs in this process. Every entry that
+    /// doesn't read is listed (the server stops at the first, `fatal: bad default key`).
+    #[test]
+    fn defaults_all_read() {
+        super::register();
+        // SAFETY: what tmux_main does first: the core's calls into the platform.
+        unsafe { tmux_platform_init() };
+        let mut bad: Vec<String> = Vec::new();
+        let mut look = |what: String, text: &CStr, commands: bool| {
+            // SAFETY: a valid C string.
+            if unsafe { format_names_old(text.as_ptr()) } != 0 {
+                bad.push(format!(
+                    "{what}: names a format or option the old way: {text:?}"
+                ));
+            }
+            if commands {
+                if let Some(cause) = check(text) {
+                    bad.push(format!("{what}: {cause}: {text:?}"));
+                }
+            }
+        };
+        let mut i: c_uint = 0;
+        loop {
+            // SAFETY: NULL past the last; otherwise a static C string.
+            let text = unsafe { key_bindings_default_text(i) };
+            if text.is_null() {
+                break;
+            }
+            look(
+                format!("default key {i}"),
+                unsafe { CStr::from_ptr(text) },
+                true,
+            );
+            i += 1;
+        }
+        type Each = unsafe extern "C" fn(c_uint, *mut *const c_char, *mut c_int) -> *const c_char;
+        let sources: [(&str, Each); 2] = [
+            ("option default", options_default_text),
+            ("at default", at_defaults_text),
+        ];
+        for (source, each) in sources {
+            let mut i: c_uint = 0;
+            loop {
+                let mut name: *const c_char = std::ptr::null();
+                let mut kind: c_int = 0;
+                // SAFETY: NULL past the last; otherwise static C strings.
+                let text = unsafe { each(i, &mut name, &mut kind) };
+                if text.is_null() {
+                    break;
+                }
+                let text = unsafe { CStr::from_ptr(text) }.to_owned();
+                let name = if name.is_null() {
+                    format!("{i}")
+                } else {
+                    unsafe { CStr::from_ptr(name) }
+                        .to_string_lossy()
+                        .into_owned()
+                };
+                let what = format!("{source} {name}");
+                let value = text.to_string_lossy().into_owned();
+                if kind == c_int::from(b'c') {
+                    look(what, &text, true);
+                } else if let (true, Some((_, commands))) =
+                    (name.starts_with("command-alias["), value.split_once('='))
+                {
+                    let commands = std::ffi::CString::new(commands).expect("no NUL");
+                    look(what, &commands, true);
+                } else {
+                    look(what, &text, false);
+                }
+                i += 1;
+            }
+        }
+        assert!(
+            bad.is_empty(),
+            "{} defaults don't read:\n{}",
+            bad.len(),
+            bad.join("\n")
+        );
+    }
+}

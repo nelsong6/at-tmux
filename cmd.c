@@ -1005,6 +1005,114 @@ cmd_translate_args(const struct cmd_entry *entry, struct args *args,
 	}
 }
 
+/*
+ * The check that every default this build reads at start reads with the old
+ * names gone (ORD-23; the at-tmux test defaults_all_read): command text is
+ * parsed as the server parses it, with no CMD_PARSE_OLDNAMES, and so is the
+ * command text inside its arguments, which the server parses only when it
+ * runs. A part that is no command on its own (a template, a format that makes
+ * one) is wrong only if it names a command the old way.
+ */
+static char	*cmd_check_list(struct cmd_list *);
+
+static char *
+cmd_check_inner(const char *text)
+{
+	struct cmd_parse_input	 pi;
+	struct cmd_parse_result	*pr;
+	char			*cause, *s;
+
+	memset(&pi, 0, sizeof pi);
+	pi.flags = CMD_PARSE_NOALIAS;
+	pr = cmd_parse_from_string(text, &pi);
+	if (pr->status != CMD_PARSE_SUCCESS) {
+		if (!cmd_names_old(text)) {
+			free(pr->error);
+			return (NULL);
+		}
+		xasprintf(&cause, "%s, in: %s", pr->error, text);
+		free(pr->error);
+		return (cause);
+	}
+	s = cmd_list_print(pr->cmdlist, 0);
+	if (*s == '\0' && cmd_names_old(text))
+		xasprintf(&cause, "names a command the old way: %s", text);
+	else
+		cause = cmd_check_list(pr->cmdlist);
+	free(s);
+	cmd_list_free(pr->cmdlist);
+	return (cause);
+}
+
+static char *
+cmd_check_list(struct cmd_list *cmdlist)
+{
+	struct cmd_parse_input	 pi;
+	struct cmd_parse_result	*pr;
+	struct cmd		*cmd;
+	const struct cmd_entry	*entry;
+	struct args		*args;
+	struct args_value	*value;
+	u_int			 count, i;
+	char			*cause = NULL, *ignore;
+
+	for (cmd = cmd_list_first(cmdlist); cmd != NULL && cause == NULL;
+	    cmd = cmd_list_next(cmd)) {
+		entry = cmd_get_entry(cmd);
+		args = cmd_get_args(cmd);
+		count = args_count(args);
+		if (entry == &cmd_bind_key_entry && count > 2) {
+			memset(&pi, 0, sizeof pi);
+			pi.flags = CMD_PARSE_NOALIAS;
+			pr = cmd_parse_from_arguments(args_values(args) + 1,
+			    count - 1, &pi);
+			if (pr->status != CMD_PARSE_SUCCESS)
+				return (pr->error);
+			cause = cmd_check_list(pr->cmdlist);
+			cmd_list_free(pr->cmdlist);
+			continue;
+		}
+		for (i = 0; i < count && cause == NULL; i++) {
+			value = args_value(args, i);
+			if (value->type == ARGS_COMMANDS) {
+				cause = cmd_check_list(value->cmdlist);
+				continue;
+			}
+			if (entry->args.cb == NULL)
+				continue;
+			ignore = NULL;
+			if (entry->args.cb(args, i, &ignore) !=
+			    ARGS_PARSE_COMMANDS_OR_STRING) {
+				free(ignore);
+				continue;
+			}
+			cause = cmd_check_inner(value->string);
+		}
+	}
+	return (cause);
+}
+
+/* Whether default command text reads: NULL, or why not; the caller frees. */
+char *
+cmd_check_text(const char *text)
+{
+	struct cmd_parse_input	 pi;
+	struct cmd_parse_result	*pr;
+	char			*cause;
+
+	/* The parser expands $VAR from the global environment. */
+	if (global_environ == NULL)
+		global_environ = environ_create();
+	memset(&pi, 0, sizeof pi);
+	pi.flags = CMD_PARSE_NOALIAS;
+	pr = cmd_parse_from_string(text, &pi);
+	if (pr->status != CMD_PARSE_SUCCESS)
+		return (pr->error);
+	cause = cmd_check_list(pr->cmdlist);
+	cmd_list_free(pr->cmdlist);
+	return (cause);
+}
+
 /* Parse a single command from an argument vector. */
 struct cmd *
 cmd_parse(struct args_value *values, u_int count, const char *file, u_int line,

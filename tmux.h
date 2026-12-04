@@ -2035,6 +2035,7 @@ int		 format_field(struct format_tree *, const char *,
 		     struct format_value *);
 char		*format_lookup(struct format_tree *, const char *);
 char		*format_rename_old(const char *);
+int		 format_names_old(const char *);
 char		*format_single(struct cmdq_item *, const char *,
 		     struct client *, struct session *, struct winlink *,
 		     struct window_pane *);
@@ -2445,6 +2446,8 @@ char		*cmd_stringify_argv(int, char **);
 const struct cmd_entry *cmd_find_exact(const char *);
 char		*cmd_translate_old(const char *, char **);
 char		*cmd_old_kept_take(void);
+char		*cmd_check_text(const char *);
+void		 tmux_platform_init(void);
 const struct cmd_entry *cmd_find_words(u_int, const char **, u_int *, char *,
 		     char **);
 const struct cmd_entry *cmd_find_exact_words(u_int, const char **, u_int *);
@@ -2571,6 +2574,7 @@ struct key_binding *key_bindings_next(struct key_table *, struct key_binding *);
 struct key_binding *key_bindings_first_default(struct key_table *);
 int	 key_bindings_legacy_default(const char *, key_code, const char *);
 char	*key_bindings_print_parsed(const char *, int);
+const char *key_bindings_default_text(u_int);
 void	 key_bindings_add(const char *, key_code, const char *, int,
 	     struct cmd_list *);
 void	 key_bindings_remove(const char *, key_code);
@@ -3718,6 +3722,7 @@ void		 options_upgrade_baseline(void);
 void		 options_upgrade_save(struct evbuffer *, struct options *);
 void		 options_upgrade_restore(struct upgrade_reader *,
 		     struct options *, int);
+const char	*options_default_text(u_int, const char **, int *);
 void		 window_get_next_ids(u_int *, u_int *);
 void		 window_set_next_ids(u_int, u_int);
 void		 window_pane_upgrade_event(struct window_pane *);

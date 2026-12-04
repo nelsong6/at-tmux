@@ -455,3 +455,31 @@ at_defaults_late(void)
 	session_set_queue_started(at_programs_start);
 }
 
+
+/*
+ * The at system's default text, for the check that every default reads with
+ * the old names gone (ORD-23, the at-tmux test defaults_all_read): the idx'th
+ * of the commands queued at start, the late ones and the starts ('c'), then
+ * each option's value ('o', named by *name). NULL past the last.
+ */
+const char *
+at_defaults_text(u_int idx, const char **name, int *kind)
+{
+	*kind = 'c';
+	*name = NULL;
+	if (idx < nitems(at_commands))
+		return (at_commands[idx]);
+	idx -= nitems(at_commands);
+	if (idx < nitems(at_late_commands))
+		return (at_late_commands[idx]);
+	idx -= nitems(at_late_commands);
+	if (idx == 0)
+		return (at_programs_start);
+	idx--;
+	if (idx < nitems(at_options)) {
+		*kind = 'o';
+		*name = at_options[idx].name;
+		return (at_options[idx].value);
+	}
+	return (NULL);
+}

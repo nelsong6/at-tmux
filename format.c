@@ -3695,6 +3695,19 @@ format_old_variable(const char *word)
  * names a tab a window (#{window_index}, #{E:window-status-format}). Text
  * outside #{...} is left as it is. The caller frees.
  */
+char *format_rename_old(const char *);
+
+/* Whether text names a format variable or option the old way (ORD-23). */
+int
+format_names_old(const char *text)
+{
+	char	*renamed = format_rename_old(text);
+	int	 changed = (strcmp(renamed, text) != 0);
+
+	free(renamed);
+	return (changed);
+}
+
 char *
 format_rename_old(const char *text)
 {

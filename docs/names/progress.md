@@ -289,3 +289,25 @@ Building ordos from the renames: ordos's committed Cargo.toml names at-tmux's
 `.claude/worktrees/ord-23-names` folder (LOCAL ONLY) and stays so; the builder checks
 this branch's head (`ord-23-names-crates`) out in that folder, not `ord-23-names`, which
 is history.
+
+## The server's own defaults still hold old names (names-4, stopped at its context bound)
+
+runner-4's cycle on 0f16b493 failed whole on both systems: the server exits at start,
+`fatal: bad default key: key bind -n MouseDown2Pane { ... { paste -p } }` (the current
+defaults in key-bindings.c still use short forms the lookup no longer takes; nc\log\cr2*).
+The hub's ask: find every default the server reads at start by parsing, not by eye, then
+fix them all.
+
+Built, not yet working (this commit): `cmd_check_text` (cmd.c: parses as the server does,
+no CMD_PARSE_OLDNAMES, and walks the command text inside arguments), iterators
+`key_bindings_default_text` (the current-defaults table moved to file level),
+`options_default_text` (options.c), `at_defaults_text` (defaults/at-defaults.c),
+`format_names_old` (format.c), `tmux_platform_init` (tmux.c, what tmux_main does first),
+and the test `defaults_all_read` (src/lib.rs, parser only, starts no server). It compiles
+and runs here, but the process ends with an access violation (0xC0000005) inside the
+first `cmd_check_text` call (a trace showed the format check returning and the parse of
+the first default never returning), even with tmux_platform_init called first. Next: find
+what else tmux_main sets up that the parse reaches (win32_init_environ, setlocale UTF-8,
+xmalloc/fatal hooks...); or run the same check in the real binary's process instead. Then
+fix every default it lists, then ask runner-4 for one events test as a smoke before the
+full cycle.
