@@ -3674,6 +3674,9 @@ extern int	 server_upgrading;
 void		 server_upgrade_register(void);
 void		 handover_old_client_keep(u_int, const void *, size_t);
 void		 handover_old_clear(void);
+const char	*handover_platform_state_get(const char *);
+void		 handover_platform_state_set(const char *, const char *);
+void		 handover_platform_state_remove(const char *);
 /* move/conductor.c */
 int		 server_upgrade_request(const char *, char **);
 const char	*server_upgrade_status(void);

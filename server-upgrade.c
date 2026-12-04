@@ -37,6 +37,12 @@ int			 server_upgrading;
 static uint32_t		 upgrade_version;
 /* Reading a stream tmux's upgrade-server wrote (the cutover's bridge). */
 static int		 upgrade_bridge;
+#ifdef _WIN32
+/* The platform's records a v5 stream carried as hidden options. */
+static const char *upgrade_platform_options[] = {
+	"@ordos-names-port", "@ordos-untold-jobs", "@ordos-processes"
+};
+#endif
 /* The clients restored, attached once every part has restored. */
 struct upgrade_attach {
 	u_int		 client;
@@ -1946,40 +1952,9 @@ upgrade_save(struct evbuffer *evb, int child, int child_pid, char **cause)
 	struct window		*w;
 	struct session		*s;
 	struct client		*c;
-#ifdef _WIN32
-	WSAPROTOCOL_INFOW	 info;
-	uint64_t		 pipe, low;
-	uint16_t		 port;
-	char			*nonces;
-	struct options_entry	*oe;
-#endif
 	u_int			 n, next_window, next_pane;
 
 	o = evbuffer_new();
-#ifdef _WIN32
-	if (win32_ipc_export(child, &pipe, &port, &nonces, &low) != 0 ||
-	    win32_socket_export(server_listen_fd(), child_pid, &info) != 0) {
-		evbuffer_free(o);
-		*cause = xstrdup("can't hand over the server's socket");
-		return (-1);
-	}
-	/* The low pipe as an option: the state's format is unchanged. */
-	if (low != 0) {
-		options_set_string(global_options, "@ordos-low-pipe", 0, "%llu",
-		    (unsigned long long)low);
-	}
-	log_debug("upgrade: socket and pipes handed over");
-	upw_u64(o, pipe);
-	upw_u32(o, port);
-	upw_str(o, nonces);
-	free(nonces);
-	upw_data(o, &info, sizeof info);
-#else
-	upw_u32(o, server_listen_fd());
-	handover_keep_fd(server_listen_fd());
-#endif
-	upw_obj(evb, o);
-
 	window_get_next_ids(&next_window, &next_pane);
 	upw_time(o, &start_time);
 	upw_u32(o, next_session_id);
@@ -1990,17 +1965,7 @@ upgrade_save(struct evbuffer *evb, int child, int child_pid, char **cause)
 	upw_obj(evb, o);
 	evbuffer_free(o);
 
-#ifdef _WIN32
-	/* The jobs' completion port, which they tell and no other (osdep-windows.c). */
-	win32_pane_names_export(child);
-#endif
-	/* The errors kept for later subscribers, and their next number. */
 	options_upgrade_save(evb, global_options);
-#ifdef _WIN32
-	/* Saved for the new build; this one carries on with its own handle. */
-	if ((oe = options_get_only(global_options, "@ordos-low-pipe")) != NULL)
-		options_remove_or_default(oe, -1, NULL);
-#endif
 	options_upgrade_save(evb, global_s_options);
 	options_upgrade_save(evb, global_w_options);
 	upgrade_save_environ(evb, global_environ);
@@ -2045,12 +2010,211 @@ upgrade_save(struct evbuffer *evb, int child, int child_pid, char **cause)
  * cutover's bridge reads the old build's stream with the same code.
  */
 
+/*
+ * The platform's part (interfaces.md 4.2, 4.8): the listening socket, and on
+ * Windows the discovery pipes and the jobs' completion port, handed to the new
+ * process, and the records the platform keeps across a move (its state, which
+ * it sets and reads through platform_state_*: the names port, the jobs not yet
+ * told, the ended processes). The platform names nothing above it, so the core
+ * registers its part from the platform's own calls.
+ */
+struct platform_state {
+	char	*name;
+	char	*value;
+};
+static struct platform_state	*platform_states;
+static u_int			 platform_nstates;
+
+const char *
+handover_platform_state_get(const char *name)
+{
+	u_int	i;
+
+	for (i = 0; i < platform_nstates; i++) {
+		if (strcmp(platform_states[i].name, name) == 0)
+			return (platform_states[i].value);
+	}
+	return (NULL);
+}
+
+void
+handover_platform_state_remove(const char *name)
+{
+	u_int	i;
+
+	for (i = 0; i < platform_nstates; i++) {
+		if (strcmp(platform_states[i].name, name) != 0)
+			continue;
+		free(platform_states[i].name);
+		free(platform_states[i].value);
+		platform_states[i] = platform_states[--platform_nstates];
+		return;
+	}
+}
+
+void
+handover_platform_state_set(const char *name, const char *value)
+{
+	handover_platform_state_remove(name);
+	platform_states = xreallocarray(platform_states, platform_nstates + 1,
+	    sizeof *platform_states);
+	platform_states[platform_nstates].name = xstrdup(name);
+	platform_states[platform_nstates].value = xstrdup(value);
+	platform_nstates++;
+}
+
+static void
+platform_states_clear(void)
+{
+	while (platform_nstates != 0)
+		handover_platform_state_remove(platform_states[0].name);
+}
+
 /* What the restore read, for adopt (the pipes). */
 #ifdef _WIN32
-static uint64_t		 sessions_pipe, sessions_low;
-static uint32_t		 sessions_port;
-static char		*sessions_nonces;
+static uint64_t		 platform_pipe, platform_low;
+static uint32_t		 platform_port;
+static char		*platform_nonces;
 #endif
+
+static int
+platform_part_save(struct handover_writer *w,
+    const struct handover_child *child, char **cause)
+{
+	u_int			 i;
+#ifdef _WIN32
+	WSAPROTOCOL_INFOW	 info;
+	uint64_t		 pipe, low;
+	uint16_t		 port;
+	char			*nonces;
+
+	if (win32_ipc_export(child->process, &pipe, &port, &nonces, &low) != 0 ||
+	    win32_socket_export(server_listen_fd(), (DWORD)child->pid,
+	    &info) != 0) {
+		*cause = xstrdup("can't hand over the server's socket");
+		return (-1);
+	}
+	log_debug("upgrade: socket and pipes handed over");
+	handover_put_u64(w, pipe);
+	handover_put_u32(w, port);
+	handover_put_str(w, nonces);
+	free(nonces);
+	handover_put_u64(w, low);
+	handover_put_data(w, &info, sizeof info);
+
+	/* The jobs' completion port, which they tell and no other. */
+	platform_states_clear();
+	win32_pane_names_export(child->process);
+#else
+	(void)child;
+	(void)cause;
+	handover_put_u32(w, server_listen_fd());
+	handover_keep_fd(server_listen_fd());
+#endif
+	handover_put_u32(w, platform_nstates);
+	for (i = 0; i < platform_nstates; i++) {
+		handover_put_str(w, platform_states[i].name);
+		handover_put_str(w, platform_states[i].value);
+	}
+	/* Saved for the new build; this one carries on keeping its own. */
+	platform_states_clear();
+	return (0);
+}
+
+static int
+platform_part_restore(struct handover_reader *r, uint32_t version,
+    char **cause)
+{
+	u_int		 n, i;
+	char		*name, *value;
+	int		 fd;
+#ifdef _WIN32
+	const void	*info;
+	size_t		 size;
+#endif
+
+	/* The bridge: sessions reads them where a v5 stream has them. */
+	if (HANDOVER_IS_OLD(version))
+		return (0);
+
+#ifdef _WIN32
+	platform_pipe = handover_get_u64(r);
+	platform_port = handover_get_u32(r);
+	platform_nonces = handover_get_str(r);
+	platform_low = handover_get_u64(r);
+	info = handover_get_data(r, &size);
+	if (handover_failed(r) || size != sizeof (WSAPROTOCOL_INFOW) ||
+	    (fd = win32_socket_import(info)) == -1) {
+		*cause = xstrdup("can't take over the server's socket");
+		return (-1);
+	}
+#else
+	fd = (int)handover_get_u32(r);
+	if (handover_failed(r)) {
+		*cause = xstrdup("can't take over the server's socket");
+		return (-1);
+	}
+	fcntl(fd, F_SETFD, FD_CLOEXEC);
+#endif
+	handover_set_listen(fd);
+
+	n = handover_get_u32(r);
+	if (handover_failed(r) || n > handover_left(r)) {
+		*cause = xstrdup("can't read the platform's records");
+		return (-1);
+	}
+	for (i = 0; i < n; i++) {
+		name = handover_get_str(r);
+		value = handover_get_str(r);
+		if (name != NULL && value != NULL)
+			handover_platform_state_set(name, value);
+		free(name);
+		free(value);
+	}
+#ifdef _WIN32
+	win32_pane_names_import();
+#endif
+	return (0);
+}
+
+static int
+platform_part_adopt(char **cause)
+{
+#ifdef _WIN32
+	if (win32_ipc_import(world_socket_path(), platform_pipe, platform_port,
+	    platform_nonces, platform_low) != 0) {
+		*cause = xstrdup("can't take over the discovery pipe");
+		return (-1);
+	}
+	free(platform_nonces);
+	platform_nonces = NULL;
+#else
+	(void)cause;
+#endif
+	return (0);
+}
+
+static void
+platform_part_resume(void)
+{
+#ifdef _WIN32
+	win32_ipc_resume();
+#endif
+}
+
+static const struct handover_part platform_part = {
+	.name = "platform",
+	.version = 1,
+	.oldest = 1,
+	.may_start_empty = 0,
+
+	.save = platform_part_save,
+	.resume = platform_part_resume,
+
+	.restore = platform_part_restore,
+	.adopt = platform_part_adopt,
+};
+
 
 static char *
 sessions_busy(void)
@@ -2095,9 +2259,6 @@ sessions_resume(void)
 	struct client	*c;
 
 	upgrade_resume_panes();
-#ifdef _WIN32
-	win32_ipc_resume();
-#endif
 	TAILQ_FOREACH(c, &clients, entry)
 		server_redraw_client(c);
 }
@@ -2132,26 +2293,32 @@ sessions_restore(struct handover_reader *hr, uint32_t version, char **cause)
 	while (cmdq_next(NULL) != 0)
 		/* nothing */;
 
-	upr_obj(r, &o);
+	/*
+	 * A v5 stream starts with the platform's socket and pipes, which the
+	 * platform's part holds from v6.
+	 */
+	if (upgrade_bridge) {
+		upr_obj(r, &o);
 #ifdef _WIN32
-	sessions_pipe = upr_u64(&o);
-	sessions_port = upr_u32(&o);
-	sessions_nonces = upr_str(&o);
-	info = upr_data(&o, &size);
-	if (o.error || size != sizeof (WSAPROTOCOL_INFOW) ||
-	    (fd = win32_socket_import(info)) == -1) {
-		*cause = xstrdup("can't take over the server's socket");
-		return (-1);
-	}
+		platform_pipe = upr_u64(&o);
+		platform_port = upr_u32(&o);
+		platform_nonces = upr_str(&o);
+		info = upr_data(&o, &size);
+		if (o.error || size != sizeof (WSAPROTOCOL_INFOW) ||
+		    (fd = win32_socket_import(info)) == -1) {
+			*cause = xstrdup("can't take over the server's socket");
+			return (-1);
+		}
 #else
-	fd = (int)upr_u32(&o);
-	if (o.error) {
-		*cause = xstrdup("can't take over the server's socket");
-		return (-1);
-	}
-	fcntl(fd, F_SETFD, FD_CLOEXEC);
+		fd = (int)upr_u32(&o);
+		if (o.error) {
+			*cause = xstrdup("can't take over the server's socket");
+			return (-1);
+		}
+		fcntl(fd, F_SETFD, FD_CLOEXEC);
 #endif
-	handover_set_listen(fd);
+		handover_set_listen(fd);
+	}
 
 	upr_obj(r, &o);
 	upr_time(&o, &start_time);
@@ -2163,14 +2330,34 @@ sessions_restore(struct handover_reader *hr, uint32_t version, char **cause)
 
 	options_upgrade_restore(r, global_options);
 #ifdef _WIN32
-	win32_pane_names_import();
-	/* The low pipe, if the old build handed it over (win32_ipc_export). */
-	sessions_low = 0;
-	if ((oe = options_get_only(global_options, "@ordos-low-pipe")) != NULL) {
-		text = options_get_string(global_options, "@ordos-low-pipe");
-		if (text != NULL)
-			sessions_low = strtoull(text, NULL, 10);
-		options_remove_or_default(oe, -1, NULL);
+	/*
+	 * The bridge: the platform's records and the low pipe, which the old
+	 * build carried as hidden options, go to the platform.
+	 */
+	if (upgrade_bridge) {
+		for (i = 0; i < nitems(upgrade_platform_options); i++) {
+			oe = options_get_only(global_options,
+			    upgrade_platform_options[i]);
+			if (oe == NULL)
+				continue;
+			text = options_get_string(global_options,
+			    upgrade_platform_options[i]);
+			if (text != NULL) {
+				handover_platform_state_set(
+				    upgrade_platform_options[i], text);
+			}
+			options_remove_or_default(oe, -1, NULL);
+		}
+		win32_pane_names_import();
+		platform_low = 0;
+		oe = options_get_only(global_options, "@ordos-low-pipe");
+		if (oe != NULL) {
+			text = options_get_string(global_options,
+			    "@ordos-low-pipe");
+			if (text != NULL)
+				platform_low = strtoull(text, NULL, 10);
+			options_remove_or_default(oe, -1, NULL);
+		}
 	}
 #endif
 	upgrade_old_keys = upgrade_version == 1 &&
@@ -2234,18 +2421,6 @@ sessions_adopt(char **cause)
 
 	if (upgrade_attach_clients(cause) != 0)
 		return (-1);
-#ifdef _WIN32
-
-	if (win32_ipc_import(world_socket_path(), sessions_pipe, sessions_port,
-	    sessions_nonces, sessions_low) != 0) {
-		*cause = xstrdup("can't take over the discovery pipe");
-		return (-1);
-	}
-	free(sessions_nonces);
-	sessions_nonces = NULL;
-#else
-	(void)cause;
-#endif
 
 	/*
 	 * Hold every pane's job the old build holds before it exits: a job whose
@@ -2349,6 +2524,7 @@ server_upgrade_register(void)
 	static int	registered;
 
 	if (!registered) {
+		handover_part_register(&platform_part);
 		handover_part_register(&sessions_part);
 		registered = 1;
 	}
