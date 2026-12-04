@@ -54,6 +54,11 @@ impl World {
     /// The tmux command line against this world, with the regress runner's
     /// isolation (its own crash records, log and programs, never the PC's).
     pub fn tmux(&self, args: &[&str]) -> Output {
+        self.command(args).output().expect("the tmux binary")
+    }
+
+    /// World::tmux's command line, to start rather than run to its end.
+    pub fn command(&self, args: &[&str]) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_tmux"));
         // ATT55_LOG=1 keeps the world's folder with the server's -vv logs in it.
         if std::env::var_os("ATT55_LOG").is_some() {
@@ -67,9 +72,8 @@ impl World {
             .env("ORDOS_FLIGHT_DIR", self.path("flight"))
             .env("ORDOS_LOG", self.path("tmux.log"))
             .env("ORDOS_PROGRAMS_CONF", self.path("programs.conf"))
-            .env_remove("ORDOS_PROGRAMS_TABLE")
-            .output()
-            .expect("the tmux binary")
+            .env_remove("ORDOS_PROGRAMS_TABLE");
+        cmd
     }
 }
 
