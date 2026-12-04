@@ -54,7 +54,7 @@ $TMUX -f/dev/null session new -d || fail 'new-session'
 report=$OUT/flight/ended/tmux-$pid.log
 [ -f "$report" ] || fail 'a killed server was not reported'
 grep -q ' error server ended server=[0-9]* how=killed ' "$report" || fail 'the report says nothing of how it ended'
-grep -q 'command set-option' "$report" || fail 'the report has no recent events'
+grep -q 'command option set' "$report" || fail 'the report has no recent events'
 
 echo PASS
 exit 0
