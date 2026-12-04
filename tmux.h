@@ -2833,6 +2833,8 @@ void		 server_move_start_windows(const char *, size_t, const char *);
 void		 server_move_restored(void);
 void		 server_move_upgrade_failed(const char *);
 void		 server_move_client_lost(struct client *);
+void		 server_window_shown_sent(void);
+void		 server_window_shown_lost(struct client *);
 struct At__MoveAnswer;
 typedef void	(*server_move_wait_cb)(void *, struct At__MoveAnswer *,
 		     const char *);
@@ -4295,6 +4297,9 @@ void		 tty_draw_placeholders(struct tty *, struct screen *, u_int, u_int,
 struct tty_cells;
 struct at_proto_msg;
 void	tty_cells_create(struct tty *);
+uint64_t tty_cells_update(struct tty *);
+uint64_t tty_cells_shown(struct tty *, uint64_t *);
+void	tty_cells_set_shown(struct tty *, uint64_t, uint64_t);
 void	tty_cells_free(struct tty *);
 void	tty_cells_start(struct tty *);
 void	tty_cells_stop(struct tty *);

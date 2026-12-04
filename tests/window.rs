@@ -89,6 +89,10 @@ const TESTS: &[Test] = &[
         "raise_window_tells_the_running_window",
         raise_window_tells_the_running_window,
     ),
+    (
+        "wait_shown_answers_once_the_window_has_shown",
+        wait_shown_answers_once_the_window_has_shown,
+    ),
 ];
 
 fn main() {
@@ -493,6 +497,8 @@ struct Window {
     grid: Grid,
     /// Every message but drawing, in order.
     seen: Vec<to_window::Message>,
+    /// Each Draw's number (Draw.update), in order.
+    numbers: Vec<u64>,
     /// The connection has ended.
     closed: bool,
 }
@@ -880,6 +886,7 @@ impl Window {
             paused,
             grid: Grid::new(cols as usize, rows as usize),
             seen: Vec::new(),
+            numbers: Vec::new(),
             closed: false,
         };
         window.send(from_window::Message::Attach(Attach {
@@ -979,6 +986,7 @@ impl Window {
             Ok(ToWindow {
                 message: Some(to_window::Message::Draw(draw)),
             }) => {
+                self.numbers.push(draw.update);
                 for op in draw.ops.into_iter().filter_map(|op| op.op) {
                     self.grid.apply(op);
                 }
@@ -1903,4 +1911,85 @@ fn raise_window_tells_the_running_window() {
     );
     window.until_window("told to come forward", |w| raised(w) == 1);
     assert!(!started(&world).contains("--world"), "no window started");
+}
+
+/// The sessions role numbers each Draw it sends a window from 1, rising, and wait-shown
+/// answers once that window has shown the last Draw sent before the ask (Shown), with the
+/// window's handle; never before, and nothing asks again or times it. A session no window
+/// shows is an error, and so is a window that goes before it has shown (ORD-20).
+fn wait_shown_answers_once_the_window_has_shown() {
+    let world = World::start("shown", "");
+    let mut window = Window::attach(&world, 80, 24);
+    window.until("the window drawn", drawn);
+    assert_eq!(window.numbers.first(), Some(&1), "{:?}", window.numbers);
+    assert!(
+        window.numbers.windows(2).all(|w| w[1] > w[0]),
+        "numbers rise: {:?}",
+        window.numbers
+    );
+    let Endpoint::Label(label) = world.endpoint.clone() else {
+        panic!("a world by its name");
+    };
+    let ask = |session: &str| {
+        let (tx, rx) = mpsc::channel();
+        let label = label.clone();
+        let session = session.to_string();
+        std::thread::spawn(move || {
+            let tool = at_language::World::connect(&label).expect("a tool's connection");
+            let _ = tx.send(tool.wait_shown(at_language::WaitShown {
+                target: Some(at_language::Target {
+                    target: Some(at_language::target::Target::SessionNamed(session)),
+                }),
+            }));
+        });
+        rx
+    };
+
+    // The window has shown nothing: no answer, however long it is left.
+    let answer = ask("primary");
+    while window
+        .take(Duration::from_millis(300), &mut |_| {})
+        .is_some()
+    {}
+    assert!(
+        answer.try_recv().is_err(),
+        "answered before the window showed anything"
+    );
+    // It tells what it has shown, as a window does after each frame.
+    let deadline = Instant::now() + WAIT;
+    let mut told = 0;
+    let shown = loop {
+        if let Ok(shown) = answer.try_recv() {
+            break shown.expect("wait-shown");
+        }
+        let last = *window.numbers.last().unwrap();
+        if last > told {
+            window.send(from_window::Message::Shown(at_language::Shown {
+                through: last,
+                native: 77,
+            }));
+            told = last;
+        }
+        window.take(Duration::from_millis(100), &mut |_| {});
+        assert!(Instant::now() < deadline, "never answered");
+    };
+    assert!(shown.through >= 1 && shown.through <= told, "{shown:?}");
+    assert_eq!(shown.native, 77, "the window's handle");
+
+    world.run(&["new-session", "-d", "-s", "lonely"]);
+    let lonely = ask("lonely").recv_timeout(WAIT).expect("answered");
+    assert!(
+        lonely
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("no window shows")),
+        "{lonely:?}"
+    );
+
+    // Something new drawn, never shown: the window goes, and the wait is told.
+    world.run(&["set", "-g", "status-left", "changed"]);
+    let gone = ask("primary");
+    window.until("the change drawn", |g| has_line(g, "changed"));
+    drop(window);
+    let gone = gone.recv_timeout(WAIT).expect("answered");
+    assert!(gone.is_err(), "{gone:?}");
 }

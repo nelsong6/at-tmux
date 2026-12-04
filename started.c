@@ -1732,6 +1732,7 @@ started_client_lost(struct client *c)
 	/* And its wait-moves (server-move.c). */
 	server_move_client_lost(c);
 	raise_window_client_lost(c);
+	server_window_shown_lost(c);
 	TAILQ_FOREACH(st, &started_list, entry) {
 		TAILQ_FOREACH_SAFE(sw, &st->waits, entry, sw1) {
 			/* The world's own watches have no client. */

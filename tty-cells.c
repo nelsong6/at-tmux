@@ -73,6 +73,15 @@ struct tty_cells {
 
 	/* Clipboard requests asked of the window. */
 	u_int		  clipboard_request;
+
+	/*
+	 * The number of the last Draw sent (Draw.update, from 1, rising on the
+	 * connection), and how far the window says it has shown (Shown), with
+	 * its handle on the OS: what wait-shown answers.
+	 */
+	uint64_t	  update;
+	uint64_t	  shown;
+	uint64_t	  native;
 };
 
 /* Make the cell state of a window's tty. */
@@ -759,6 +768,7 @@ tty_cells_flush(struct tty *tty)
 
 	draw.n_ops = tc->nops;
 	draw.ops = tc->ops;
+	draw.update = ++tc->update;
 	tw.message_case = AT__TO_WINDOW__MESSAGE_DRAW;
 	tw.draw = &draw;
 	log_debug("%s: draw %zu operations, %zu cells", c->name, tc->nops,
@@ -777,6 +787,39 @@ tty_cells_flush_all(void)
 		if ((c->flags & CLIENT_CELLS) && !(c->flags & CLIENT_DEAD))
 			tty_cells_flush(&c->tty);
 	}
+	/* What each wait-shown asked before these batches waits for. */
+	server_window_shown_sent();
+}
+
+/* The number of the last Draw sent to the window. */
+uint64_t
+tty_cells_update(struct tty *tty)
+{
+	return (tty->cells == NULL ? 0 : tty->cells->update);
+}
+
+/* How far the window has shown, and its handle; 0 for nothing yet. */
+uint64_t
+tty_cells_shown(struct tty *tty, uint64_t *native)
+{
+	struct tty_cells	*tc = tty->cells;
+
+	if (native != NULL)
+		*native = (tc == NULL) ? 0 : tc->native;
+	return (tc == NULL ? 0 : tc->shown);
+}
+
+/* The window has shown every Draw up to through (Shown): it never goes back. */
+void
+tty_cells_set_shown(struct tty *tty, uint64_t through, uint64_t native)
+{
+	struct tty_cells	*tc = tty->cells;
+
+	if (tc == NULL)
+		return;
+	if (through > tc->shown)
+		tc->shown = through;
+	tc->native = native;
 }
 
 /* The window is drawn on: a blank screen and nothing it was told. */
@@ -1068,6 +1111,10 @@ tty_cells_upgrade_save(struct evbuffer *evb, struct tty *tty)
 	upw_u32(o, tty->at_neffects);
 	for (i = 0; i < tty->at_neffects; i++)
 		upw_str(o, tty->at_effects[i]);
+	/* The Draw numbering goes on rising on the carried connection. */
+	upw_u64(o, tty->cells->update);
+	upw_u64(o, tty->cells->shown);
+	upw_u64(o, tty->cells->native);
 	upw_obj(evb, o);
 	evbuffer_free(o);
 }
@@ -1119,6 +1166,12 @@ tty_cells_upgrade_restore(struct upgrade_reader *r, struct tty *tty)
 	for (i = 0; i < n; i++)
 		free(names[i]);
 	free(names);
+	/* The Draw numbering, which a build before it didn't write. */
+	if (o.left != 0) {
+		tc->update = upr_u64(&o);
+		tc->shown = upr_u64(&o);
+		tc->native = upr_u64(&o);
+	}
 	if (o.error)
 		r->error = 1;
 }

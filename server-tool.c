@@ -271,6 +271,7 @@ SERVER_TOOL_SETTER(processes, At__Processes, processes,
     AT__ANSWER__ANSWER_PROCESSES)
 SERVER_TOOL_SETTER(usages, At__Usages, usages, AT__ANSWER__ANSWER_USAGES)
 SERVER_TOOL_SETTER(window, At__WindowShown, window, AT__ANSWER__ANSWER_WINDOW)
+SERVER_TOOL_SETTER(shown, At__Shown, shown, AT__ANSWER__ANSWER_SHOWN)
 
 /* ------------------------------------------- answers in tmux's own terms */
 
