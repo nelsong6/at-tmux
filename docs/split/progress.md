@@ -1124,6 +1124,7 @@ amendment) for the three registrations the join's by-name calls became:
 | dd7f2246, ab838923, 5bc5c674, 11d7789b, 7b12b4e3, 5732837e | the move's cut; bridge wait; language C; picture; role-ready; format fields | built (cargo build -j 4; requests test built, clippy clean); WSL check on changed files | runner-3 asked for the bridge test alone on ab838923 |
 | ab838923 | bridge wait | (split-7) | build-3 for runner-4: the bridge test FAILED after the hand-over ("this build doesn't serve the world after the release's server exited: \"\"", 1.49 s; no log to read) |
 | 3d72e734, edce1af3 | merge of att-55-ordos-names fa91a16f; bridge test's report | cargo build --tests -j 4; WSL check over 182 files | full cycle asked of runner-4 on edce1af3 |
+| edce1af3 | merge; bridge report | (above) | runner-4, Windows: fmt 0, build 0, clippy 0; events 17 passed 1 ignored, requests 37 passed 13 ignored, window 27 passed; the bridge test FAILED in 1.77 s: the client got "no server running on tmux-upstairspc-att55-v5-3840" (exit 1); the flight folder held only this build's record (pid 27692); the world's log ends at this build's "holds everything; told the old build, starting the parts" (reading, restoring, holds everything all logged, nothing after). Regress and Linux pending |
 | 0e7c0b60, 6c758fe5, 4a79e4f4, e3009cc0 | the crates, the defaults to the entry | throwaway tree (at-protocol 1ebf960 at the att-55-ordos-names place): cargo build --tests -j 4, no warnings; clippy --workspace --all-targets -D warnings; fmt; WSL check over 183 files | full cycle asked of runner-4 on e3009cc0 |
 
 The WSL checks are `gcc -fsyntax-only` with build.rs's Linux flags; WSL here is Ubuntu 20.04
@@ -1134,6 +1135,15 @@ for unchanged files too and are not the branch's; nor is cmd-adopt-pane.c's
 changed ones, since a public header's new name can clash with any file's static.
 
 ## Next
+
+**The bridge (open).** On edce1af3 this build reads tmux's v5 stream, adopts every part, says "ok"
+(the release exits), runs the start and moved parts and keeps a flight record, but a client then finds
+no server on the socket. Not known: whether this build ended after starting its parts (its record was
+removed with the world folder) or serves without the discovery pipe the client looks for (sessions' v5
+reader sets the platform's pipe, port and nonces from the stream's first object; platform_part_adopt
+imports them with world_socket_path()). Next, without rerunning as is: log a step after the moved parts
+and after listening (move/conductor.c), have the test keep the world folder on failure and print the
+flight record, then one run.
 
 split-8: the full cycles on edce1af3 (the merge) and e3009cc0 (the crates), then `RoleStart.mover` in the
 move's code once the renamed language reaches this branch; then each crate to its own repo.
