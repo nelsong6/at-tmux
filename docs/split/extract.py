@@ -251,7 +251,10 @@ def archive(repo, head, dest_root):
     os.makedirs(src)
     data = subprocess.run(["git", "-C", repo, "archive", head], check=True, capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(data)) as t:
-        t.extractall(src, filter="data")
+        try:
+            t.extractall(src, filter="data")
+        except TypeError:  # a Python before tarfile's filters (3.12; Ubuntu 20.04's 3.8)
+            t.extractall(src)
     return src
 
 
