@@ -22,8 +22,9 @@ use common::{caller, connect, first_pane, get, kind, known, pane, pane_of, sessi
 const WAIT: Duration = Duration::from_secs(30);
 
 /// At -v the sessions role logs each request a tool sends, before it runs it, as `client
-/// <name>: <request> from pid <pid>`, so a proof can read which processes asked a world what
-/// (p11: no request in the host's log came from a process inside a replicant).
+/// <name>: <request> from pid <pid>` (on Windows then `parent <pid>`), so a proof can read
+/// which processes asked a world what (p11: no request in the host's log came from a process
+/// inside a replicant).
 #[test]
 fn each_request_is_logged_with_who_asked_at_v() {
     let world = World::start_verbose("asklog");
@@ -43,11 +44,26 @@ fn each_request_is_logged_with_who_asked_at_v() {
         }
     }
     let asked = format!(": query from pid {}", std::process::id());
+    let line = logs
+        .lines()
+        .find(|l| l.contains("client tool-") && l.contains(&asked));
     assert!(
-        logs.lines()
-            .any(|l| l.contains("client tool-") && l.contains(&asked)),
+        line.is_some(),
         "no line naming this process's query in the server's -v log:\n{logs}"
     );
+    // On Windows the asker's parent too, read while it runs (a `replicant run` is gone by
+    // the time a proof looks): this test's is cargo's, so never 0.
+    if cfg!(windows) {
+        let parent = line
+            .unwrap()
+            .split(" parent ")
+            .nth(1)
+            .and_then(|p| p.trim().parse::<u32>().ok());
+        assert!(
+            matches!(parent, Some(p) if p != 0),
+            "the line names this process's parent: {line:?}"
+        );
+    }
 }
 
 #[test]

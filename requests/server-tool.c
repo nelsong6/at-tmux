@@ -1912,7 +1912,7 @@ server_tool_wait_move(__unused struct command_item *item, void *data)
 
 /*
  * Who asked what, one line per request at -v: `client <name>: <request> from
- * pid <pid>`, the request by the language's name for it (a Batch's as batch)
+ * pid <pid>` (on Windows then `parent <pid>`), the request by the language's name for it (a Batch's as batch)
  * and the pid the connection's process, else the one its caller facts give.
  * A proof reads from it which processes reached this world (TMT-5).
  */
@@ -1929,6 +1929,19 @@ server_tool_log_request(u_int c, const At__ToSessions *ts)
 	pid = client_pid(c);
 	if (pid <= 0 && ts->caller != NULL)
 		pid = (long)ts->caller->pid;
+#ifdef _WIN32
+	/*
+	 * And its parent's, read while the asker runs: most askers are gone by
+	 * the time a proof looks (each `replicant run` asks once and exits),
+	 * and the parent tells whose call it was.
+	 */
+	if (pid > 0) {
+		log_debug("client %s: %s from pid %ld parent %ld", client_name(c),
+		    f != NULL ? f->name : "unknown", pid,
+		    (long)win32_pid_parent((pid_t)pid));
+		return;
+	}
+#endif
 	log_debug("client %s: %s from pid %ld", client_name(c),
 	    f != NULL ? f->name : "unknown", pid);
 }

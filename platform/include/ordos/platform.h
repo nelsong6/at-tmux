@@ -124,6 +124,7 @@ char		*win32_pane_command(pid_t);
 char		*win32_pane_command_kept(pid_t);
 void		 win32_pane_commands(pid_t *, u_int, char **);
 pid_t		 win32_job_holder(pid_t);
+pid_t		 win32_pid_parent(pid_t);
 int		 win32_pid_same_job(pid_t, pid_t);
 u_int		 win32_processes(struct world_process **);
 u_int		 win32_usages(struct world_usage **);
