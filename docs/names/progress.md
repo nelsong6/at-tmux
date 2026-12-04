@@ -408,3 +408,34 @@ test named and the bridge passed; regress 18 of 22. The four, and the fixes:
   start environment, finishing 2efac4fd). spawn.c's conflict resolved to ORDOS_PANE; the
   tests' language calls (tab_new, pane_respawn, window_wait_shown) and `message show`
   renamed. By the hub's ruling no second full cycle: runner-4 runs the tests they reach.
+
+### The twelve proofs: where names-5 stopped (context bound)
+
+Asked by the hub: merge ordos `ord-23-replicant-docs` (dd80cef; replicant-5 may add one more p11
+change, taken on the hub's word) into `ord-23-names-proofs` (60c84a4, which already has p11,
+replicant.ps1 and p7b-replicant.sh converted), and rename p1, p1h, p2, p3, p4, p5, p7-menu, p7a,
+p8, p9, p10 and capture-stuck to the new names, every changed line read; TMUX/TMUX_PANE become
+ORDOS/ORDOS_PANE where cleared or read; TERM and XTVERSION expectations ordos's. Parse-check;
+run nothing.
+
+What a first try found (merge aborted, nothing committed; the branch is at 60c84a4):
+- `git merge --no-commit origin/ord-23-replicant-docs`: 12 files conflict, 55 hunks (p5 14,
+  p7-menu 8, p1 6, p10 6, p1h 4, p2 4, p9 4, p3 2, p4 2, p7a 2, p8 2, capture-stuck 1);
+  replicant.ps1 and p11 are add/add (keep ours, the converted ones).
+- Both sides changed these proofs in substance, not only names: since the base 0f95e953 the
+  proofs branch has the ORD-31/ORD-33 work (p5 C and R menu-1/menu-2, p10's two windows and
+  $Chan, p9's profile folders: 518bff0..4b739fa) and replicant-docs has the replicant rework (Ord
+  = `Rep run $W`, attach.cmd through replicant run, ...). So no hunk may be resolved wholesale
+  to one side: each must keep both sides' changes. Resolving every hunk to replicant-docs'
+  side (`scripts/theirs.py`) was tried and drops the ORD-31/33 work.
+- After the hunks are merged by hand, the renames: `scripts/twelve.py DIR` (exact-text edits:
+  attach.cmd's `@set TMUX=` to ORDOS and ORDOS_PANE and `session attach`; Remove-Item Env:TMUX
+  and p9/p10's foreach lists also clear ORDOS and ORDOS_PANE; Ord's list-clients, select-window,
+  kill-server, send-keys, display, new-window, show, start-program, wait-for -S to client list,
+  tab select, ordos end, pane send-keys, message show, tab new, option show, role start, channel
+  signal; capture-stuck's list-sessions; p4's display and TMUX_PANE echo; p1h's TMUX echo; three
+  comments). Then `scripts/pscan.py FILE...` (old names left; `if`, PowerShell types, cmd's `set
+  PATH` and `start` are its known noise) and a grep for short aliases after Ord, HostCmd, `$Exe`
+  and `-L x`. p1h's TERM lines are only echoed, never checked; no proof expects XTVERSION.
+- Parse check: PowerShell's parser over each file (`[System.Management.Automation.Language.
+  Parser]::ParseFile`), `bash -n` for .sh.
