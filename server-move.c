@@ -757,12 +757,6 @@ static void	move_fail(struct move_pending *, const char *, long long,
  */
 static u_int	move_windows_coming;
 
-int
-server_move_window_coming(void)
-{
-	return (move_windows_coming != 0);
-}
-
 /* A coming window has started, or come to nothing. */
 static void
 move_window_came(struct move_pending *mp)
@@ -770,8 +764,8 @@ move_window_came(struct move_pending *mp)
 	if (mp->kind != MOVE_PENDING_WINDOW || !mp->coming)
 		return;
 	mp->coming = 0;
-	if (--move_windows_coming == 0)
-		raise_window_settled();
+	/* The window link waits on it; nothing in the link asks the move. */
+	window_move_coming(--move_windows_coming);
 }
 
 /* A changed window's notice: the sessions role's own menu on that window. */
@@ -1422,7 +1416,7 @@ move_window_pending_words(struct move_run *run, const char *role, pid_t pid,
 	mp = move_pending_add(run, &r, MOVE_PENDING_WINDOW,
 	    STARTED_READY_CONNECTED);
 	mp->coming = 1;
-	move_windows_coming++;
+	window_move_coming(++move_windows_coming);
 	mp->argv = cmd_copy_argv(argc, argv);
 	mp->argc = argc;
 	move_pending_arm(mp);

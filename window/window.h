@@ -44,8 +44,6 @@
  * handing the world to the installed build when a terminal speaks another
  * at-protocol (tty-at.c; interfaces.md 4.9 drops it, a change of its own).
  */
-int		 server_move_window_coming(void);
-int		 server_upgrade_request(const char *, char **);
 
 /* cmd-raise-window.c */
 extern const struct command_entry cmd_raise_window_entry;

@@ -2159,7 +2159,6 @@ void		 job_set_pane(struct job *, u_int);
 int		 job_has_pid(const u_int *, size_t, u_int *);
 
 /* server-move.c */
-int		 server_move_window_coming(void);
 void		 server_move_start_asked(pid_t, uint64_t, const char *);
 
 void		 server_move_start_windows(const char *, size_t, const char *);
