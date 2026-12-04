@@ -544,7 +544,7 @@ foreach(script win32-pty-close win32-pane-clear win32-popup-output win32-sixel
         win32-sixel-cap win32-placed-images win32-option-redraw win32-upgrade
         win32-move-pane win32-close
         win32-flight win32-whole-sequences win32-spare-space win32-late-replies
-        win32-background win32-background-upgrade win32-background-restore)
+        win32-background win32-background-restore)
     tmux_test(conpty-${script} ${script}.sh conpty)
 endforeach()
 

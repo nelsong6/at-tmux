@@ -1,11 +1,10 @@
 # shellcheck shell=sh
 # Sourced by the win32-background tests (ATT-43, docs/at-protocol.md), each a
 # concern of its own so a failure names its step: win32-background.sh (dealing
-# and switching), win32-background-upgrade.sh (upgrade-server) and
-# win32-background-restore.sh (the session set). It starts a server whose client
-# runs in a pane of a second server; the test plays the terminal by answering
-# the client's hello and sending its effects, and reads what the client was sent
-# from tmux's -vv output log.
+# and switching) and win32-background-restore.sh (the session set). It starts
+# a server whose client runs in a pane of a second server; the test plays the
+# terminal by answering the client's hello and sending its effects, and reads
+# what the client was sent from tmux's -vv output log.
 
 PATH=/bin:/usr/bin
 TERM=screen

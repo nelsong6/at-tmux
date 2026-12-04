@@ -5,8 +5,8 @@
 # at-terminal draws behind it. A terminal sends the effects it draws at any
 # time; a window with none is dealt one when first shown to a client that has
 # sent them (one no other window has, else one of the least used), and each
-# client is sent its window's effect whenever that changes. upgrade-server and
-# the session set are win32-background-upgrade.sh and -restore.sh.
+# client is sent its window's effect whenever that changes. The session
+# set is win32-background-restore.sh.
 
 . "$(dirname "$0")/win32-background-lib.sh"
 
