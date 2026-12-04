@@ -191,3 +191,26 @@ ord-23-split merge (the hub sends split-6's green head).
   format.c's 38 field callbacks become `format_cb_tab_*` with `FORMAT_VALUE_TAB`.
 - Not built here: `RoleStart.mover` (`role start -M`, counted by `server_move_start_asked`):
   the move's code, which split-6 is reworking on ord-23-split.
+
+## The renamed language (names-3, TMUX-293)
+
+- 76c29cfb: the picture merged from att-55-ordos-names (78070a65 only, with its parent's
+  win32-upgrade.sh check), placed as HANDOFF-ordos.md's "picture-1 (ATT-131)" says: the wait,
+  mark, PictureTaken and lost window in window/server-window.c beside wait-shown's, `window
+  picture` registered in window_register, answered through answer_message, asked through
+  tty_cells_picture. The join branch's hand-over and TMUX-292 commits change the move that
+  split-6 is rebuilding; they come through ord-23-split.
+- at-protocol ord-23-names cf128cb (mine, the hub's hand-over from names-lang-2): the
+  generator wrote `u_int` in the glue's repeated-group loop, which the glue no longer has
+  since 846e272 made it include only ordos/base.h and ordos/command.h. runner-3 generated
+  be4fc8b from it. The join branch's glue (att-55-ordos-names dc06671) writes the same
+  `u_int` but includes tmux.h, so it compiles there.
+- dd8e8e74: at-tmux builds against be4fc8b (Cargo.toml's local path is ord-23-names):
+  users.py's sure renames, then by hand what it left for review or got wrong (glue.c's
+  setters and extra functions, server-tool.c's ->tab fields and emitters, format.c's 38
+  `format_cb_tab_*` with `struct format_tab`/`FORMAT_VALUE_TAB`, the tests' imports and
+  fields; users.py's `last_panes`, `Child::wait()` and `World::capture()` renames undone).
+  `cargo build -j 4 --tests`: clean. requests/glue.c is now the only hand-written file
+  that includes at-glue.h, and the generated glue reaches the core only through
+  include/ordos/command.h.
+- Not built: `RoleStart.mover` (`role start -M`): the move's code, for split-6.
