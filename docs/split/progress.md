@@ -292,7 +292,7 @@ depends on roles (the window is started as a role: raise-window calls roles' sta
   message says it had no table entry since 07863c8f; that reading missed the generated table
   and is wrong; nothing was changed on it.) It becomes `format_register` by the link in W2.
 
-### W2.1a: the link's per-client at-protocol state leaves struct tty (done, see below)
+### W2.1a: the link's per-client at-protocol state leaves struct tty (done, 457b0c04)
 
 - `struct tty`'s `at_version`, `at_speaks`, `at_images`/`at_nimages`, `at_spare`/`_sent`,
   `at_effects`/`at_neffects` and `at_background`/`_sent` are the link's record by client
@@ -443,7 +443,7 @@ cutover build, as interfaces.md says.
 | 84c320d5 | Linux flag | (Linux only) | nothing |
 | 498750e6 | 3c roles R2 | built and linked, Rust tests linked (`cargo build --tests`); changed files syntax-checked with gcc 9 in WSL | nothing |
 | 132e4cf6 | 3d window W1 | built and linked, Rust tests linked (`cargo test --no-run`); changed files syntax-checked with gcc 9 in WSL | nothing |
-| (next) | 3d window W2.1a | built and linked, Rust tests linked; changed files syntax-checked with gcc 9 in WSL | nothing |
+| 457b0c04 | 3d window W2.1a | built and linked, Rust tests linked; changed files syntax-checked with gcc 9 in WSL | nothing |
 
 The WSL checks are `gcc -fsyntax-only` with build.rs's Linux flags; WSL here is Ubuntu 20.04
 (glibc 2.31), which lacks `strlcpy`, `strlcat` and `closefrom`, so those three are reported
