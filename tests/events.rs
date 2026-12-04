@@ -18,8 +18,7 @@ use at_language::{
     LockChannel, Move, MoveOutcome, NewSession, NewWindow, OptionChanged, OptionScope, PaneExited,
     Program, Query, RenameWindow, Request, Resize, Role, SessionId, SetHook, SetOption,
     ShowOptions, Signal, SplitDirection, SplitWindow, StartProgram, Subscribe, Subscription,
-    Target, ToSessions, UnlockChannel, Unsubscribe, Value, Wait, WaitMove, WindowId,
-    World as Tool,
+    Target, ToSessions, UnlockChannel, Unsubscribe, Value, Wait, WaitMove, WindowId, World as Tool,
 };
 use prost::Message;
 
@@ -852,7 +851,11 @@ fn a_wait_move_reaching_the_old_build_is_carried() {
     waiter.send(2, list_panes());
     let (id, a) = waiter.answer();
     assert_eq!(id, 2, "the old build answered the WaitMove at once: {a:?}");
-    assert_eq!(server_text(&tool, Field::Pid), before, "still the old build");
+    assert_eq!(
+        server_text(&tool, Field::Pid),
+        before,
+        "still the old build"
+    );
 
     // Quiet again, the old build hands over; the new build answers the carried WaitMove.
     holder.send(
@@ -870,7 +873,11 @@ fn a_wait_move_reaching_the_old_build_is_carried() {
     };
     assert_eq!(whole.r#move, first.r#move);
     assert_eq!(sessions(&whole), MoveOutcome::MoveMoved, "{whole:?}");
-    assert_ne!(server_text(&tool, Field::Pid), before, "the new build answered");
+    assert_ne!(
+        server_text(&tool, Field::Pid),
+        before,
+        "the new build answered"
+    );
 }
 
 /// An error the sessions role logs is told to whoever subscribed to it (ErrorLogged), as
