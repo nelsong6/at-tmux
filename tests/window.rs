@@ -2758,14 +2758,14 @@ fn a_wait_shown_is_carried_by_a_move() {
     let (tx, answer) = mpsc::channel();
     std::thread::spawn(move || {
         let tool = at_language::World::connect(&label).expect("a tool's connection");
-        let _ = tx.send(tool.wait_shown(at_language::WaitShown {
+        let _ = tx.send(tool.window_wait_shown(at_language::WindowWaitShown {
             target: Some(at_language::Target {
                 target: Some(at_language::target::Target::SessionNamed("primary".into())),
             }),
         }));
     });
     // The ask has reached the world once a request answers after it on another tool.
-    world.run(&["display-message", "-p", "#{pid}"]);
+    world.run(&["message", "show", "-p", "#{pid}"]);
     let old = world.pid().unwrap();
     let old_last = *window.numbers.last().unwrap();
 

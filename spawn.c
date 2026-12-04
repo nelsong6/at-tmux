@@ -448,19 +448,24 @@ spawn_pane(struct spawn_context *sc, char **cause)
 	}
 
 	/*
-	 * Keep what -e gave this program, its start environment, for a
-	 * respawn of it that gives none of its own (the move's, pane_respawn).
+	 * The pane's start environment: what -e gave its program. A respawn
+	 * keeps the one the pane was started with and adds its own -e to it,
+	 * so every later copy is started alike: the move's respawn
+	 * (pane_respawn) and a role's respawn of itself onto a new build
+	 * (RespawnPane, respawn-pane -k with its argv and no -e: tuimail's
+	 * Moving), and the restore of the old copy after either.
 	 */
-	if (new_wp->start_environ != NULL)
-		environ_free(new_wp->start_environ);
-	new_wp->start_environ = environ_create();
+	if ((~sc->flags & SPAWN_RESPAWN) || new_wp->start_environ == NULL) {
+		if (new_wp->start_environ != NULL)
+			environ_free(new_wp->start_environ);
+		new_wp->start_environ = environ_create();
+	}
 	if (sc->environ != NULL)
 		environ_copy(sc->environ, new_wp->start_environ);
 
 	/* Create an environment for this pane. */
 	child = environ_for_session(s, 0);
-	if (sc->environ != NULL)
-		environ_copy(sc->environ, child);
+	environ_copy(new_wp->start_environ, child);
 	environ_set(child, "ORDOS_PANE", 0, "%%%u", new_wp->id);
 
 	/*
@@ -471,7 +476,7 @@ spawn_pane(struct spawn_context *sc, char **cause)
 	 * replaced it too, so -e PATH reached no pane made from a shell).
 	 */
 	if (c != NULL && c->session == NULL && /* only unattached clients */
-	    (sc->environ == NULL || environ_find(sc->environ, "PATH") == NULL)) {
+	    environ_find(new_wp->start_environ, "PATH") == NULL) {
 		ee = environ_find(c->environ, "PATH");
 		if (ee != NULL)
 			environ_set(child, "PATH", 0, "%s", ee->value);
