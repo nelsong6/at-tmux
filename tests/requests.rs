@@ -2353,13 +2353,15 @@ fn a_shown_pane_outlives_its_shower_and_the_move_of_the_world_it_came_from() {
     // On r4 the pane died 7 ms after `replicant run t1 move` began, as t1 started the move
     // role (`ordos -L t1 move`: a StartProgram with role, then WaitRoleEnded), long before
     // t1's hand-over; t1 had started and ended roles before (go-standin, the inner start).
-    // So B starts a role that ends, then one more, as ordos -L does.
+    // So B starts a role that ends, then one more, as ordos -L does. A role is a word the
+    // world's own file runs (here tmux.exe, so a command that asks B and exits 0; cmd.exe was
+    // no role, so on r12 each start ended at once with "unknown command").
     let tool_b = connect(&b);
     for step in ["a role in B ended", "another role started in B"] {
         let started = tool_b
             .start_program(StartProgram {
                 program: Some(Program {
-                    argv: vec!["cmd.exe".into(), "/c".into(), "exit".into(), "0".into()],
+                    argv: vec!["has-session".into()],
                     working_directory: b.dir.display().to_string(),
                     ..Default::default()
                 }),
@@ -2367,11 +2369,12 @@ fn a_shown_pane_outlives_its_shower_and_the_move_of_the_world_it_came_from() {
                 ..Default::default()
             })
             .expect("start a role in B");
-        tool_b
+        let ended = tool_b
             .wait_role_ended(at_language::WaitRoleEnded {
                 instance: started.id,
             })
             .expect("the role's end");
+        assert_eq!(ended.exit, 0, "the role ran: {ended:?}");
         ask(step);
     }
     move_sessions(&b, &tool_b);
