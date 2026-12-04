@@ -211,7 +211,7 @@ depends on roles (the window is started as a role: raise-window calls roles' sta
 
 ### R2: roles' files move and use only the public headers (next)
 
-What roles' files still take from tmux.h (by `python /tmp/uses.py`-style listing; started.c
+What roles' files still take from tmux.h (`python -I docs/split/uses.py <files>`; started.c
 54 names, at-programs.c 32, cmd-start-program.c 33, cmd-processes.c 16, at-defaults.c 13,
 resident.c 13, cmd-open-outside.c 12, cmd-role.c 11, listening.c 0), beyond roles' own
 declarations (which move into a roles header):
