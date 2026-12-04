@@ -199,7 +199,12 @@ started_start_line(struct started *st)
 	char	 now[64], *words, *line;
 
 	started_now(now, sizeof now);
+	/* The words as the OS's command line has them, as a person reads one. */
+#ifdef _WIN32
+	words = win32_argv_to_cmdline(st->argc, st->argv);
+#else
 	words = cmd_stringify_argv(st->argc, st->argv);
+#endif
 	xasprintf(&line, "--- %s world %s: %s started, pid %ld: %s\n", now,
 	    socket_label(socket_path), st->role, (long)st->pid, words);
 	free(words);
