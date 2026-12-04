@@ -2377,6 +2377,45 @@ fn a_shown_pane_outlives_its_shower_and_the_move_of_the_world_it_came_from() {
         assert_eq!(ended.exit, 0, "the role ran: {ended:?}");
         ask(step);
     }
+    // On r4 the shown pane died 7 ms after p11's focus-out let tuimail respawn onto the new
+    // build, whose copy exited at once and was restored (item a's fault, gone on r5, where the
+    // pane lived): so a pane role of B fails its move and its old copy is restored.
+    b.tmux(&["set-environment", "-g", "ATT55_MV_WORLD", &b.name]);
+    let role_a = fake_role_build(&b, "a");
+    let role_b = fake_role_build(&b, "b");
+    let made = tool_b
+        .new_window(NewWindow {
+            target: Some(session("primary")),
+            detached: true,
+            program: Some(role_program(&role_a, "crasher")),
+            ..Default::default()
+        })
+        .expect("crasher in B");
+    let crasher_pane = made.pane.expect("its pane").id;
+    until_shown(&b, crasher_pane, "crasher up from a");
+    let answer = tool_b
+        .r#move(at_language::Move {
+            folder: role_b.display().to_string(),
+            changed: vec!["crasher".into()],
+            ..Default::default()
+        })
+        .expect("the move's answer");
+    let crasher = answer
+        .roles
+        .iter()
+        .find(|r| r.role == "crasher")
+        .unwrap_or_else(|| panic!("crasher in the move's answer: {answer:?}"));
+    assert_eq!(
+        crasher.outcome(),
+        at_language::MoveOutcome::MoveFailed,
+        "{crasher:?}"
+    );
+    assert_eq!(
+        crasher.restored(),
+        at_language::RoleRestored::Running,
+        "{crasher:?}"
+    );
+    ask("a pane role's failed move in B and its restore");
     move_sessions(&b, &tool_b);
     ask("B's move");
 }
