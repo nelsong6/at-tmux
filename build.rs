@@ -239,8 +239,13 @@ fn linux(root: &Path, out: &Path) {
         .define("UTF8PROC_STATIC", None)
         .define("TMUX_NO_MAIN", None)
         .std("gnu99")
-        .warnings(false)
         // As /we4013 on Windows: a piece calls only what the public headers declare.
+        // Not warnings(false): cc gives GCC -w for it, which silences a warning
+        // before -Werror= can make it an error, so an undeclared call built and
+        // failed only at link. -Wall then -Wno-all keeps tmux's warnings quiet.
+        .warnings(true)
+        .extra_warnings(false)
+        .flag("-Wno-all")
         .flag("-Werror=implicit-function-declaration");
     for file in cmake_list(&cmake, "TMUX_SOURCES")
         .iter()
