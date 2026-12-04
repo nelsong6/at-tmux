@@ -143,6 +143,12 @@ fn main() {
             Some("midframe") => &[b'D', 0, 0, 0, 0, 100, 0, 0, 0, b'a', b'b', b'c'],
             _ => &[],
         };
+        // Its pid, for a test that can't count on seeing it listed: one that goes wrong
+        // first is ended within milliseconds (resident_build_pid).
+        if let Some(dir) = exe.parent() {
+            let _ = std::fs::write(dir.join("pid.tmp"), std::process::id().to_string())
+                .and_then(|_| std::fs::rename(dir.join("pid.tmp"), dir.join("pid")));
+        }
         let _ = out.write_all(&[b'U', 0, 0, 0, 0, 0, 0, 0, 0]);
         let _ = out.write_all(first);
         let _ = out.flush();
@@ -915,15 +921,29 @@ fn a_resident_that_sends_what_cant_be_read() {
             "-S",
             &dir.join(MENUS).display().to_string(),
         ]);
+        // Its pid from the file it writes as it starts, not from list-roles: the world ends
+        // one that goes wrong within milliseconds, before a listing may see it (the test
+        // waited to see it listed first, so it failed on the fixed code, TMUX-283).
         let deadline = Instant::now() + WAIT;
-        let pid = loop {
-            if let Some((pid, _)) = resident_role(&world) {
+        let pid: u32 = loop {
+            if let Some(pid) = std::fs::read_to_string(dir.join("pid"))
+                .ok()
+                .and_then(|s| s.trim().parse().ok())
+            {
                 break pid;
             }
             assert!(Instant::now() < deadline, "{build}: the resident never ran");
             std::thread::sleep(Duration::from_millis(50));
         };
         if ended {
+            while !world_log(&world).contains("sent what can't be read") {
+                assert!(
+                    Instant::now() < deadline,
+                    "{build}: nothing logged: {}",
+                    world_log(&world)
+                );
+                std::thread::sleep(Duration::from_millis(50));
+            }
             while running(pid) || resident_role(&world).is_some() {
                 assert!(
                     Instant::now() < deadline,

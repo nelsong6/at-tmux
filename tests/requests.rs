@@ -2764,7 +2764,25 @@ fn a_role_ending_under_two_moves_past_the_kept_starts() {
         if waiting >= 2 {
             break;
         }
-        assert!(Instant::now() < deadline, "the moves never both waited");
+        // A move that answers first never waits: say what it answered (it failed both
+        // before and after TMUX-282's fix with only "never both waited", TMUX-283).
+        if let Ok(early) = rx.try_recv() {
+            panic!(
+                "a move answered before both waited ({waiting} pending lines): {early:?}\n{}",
+                log.lines()
+                    .filter(|l| l.contains("move") || l.contains("deaf"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            );
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the moves never both waited ({waiting} pending lines):\n{}",
+            log.lines()
+                .filter(|l| l.contains("move") || l.contains("deaf"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
         std::thread::sleep(Duration::from_millis(50));
     }
     let _ = std::process::Command::new("taskkill")
