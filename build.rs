@@ -278,38 +278,23 @@ fn linux(root: &Path, out: &Path) {
     }
 }
 
-/// The world's language, on every OS (at-protocol's gen/c, which the at-language
-/// crate names by its links metadata): the protobuf-c output, the runtime it was
-/// generated for and the sessions role's glue, compiled with tmux because the glue
-/// includes tmux.h; and the sessions role's side of the window's connection, which
-/// speaks it.
+/// The world's language, on every OS. The at-language crate compiles its C (the
+/// protobuf-c output and runtime) into a library of its own and names its headers by
+/// links metadata (`DEP_AT_LANGUAGE_INCLUDE`); the pieces only include them. The
+/// sessions role's glue (at-glue.c, beside them) is compiled here because it
+/// includes tmux.h: requests' named exception, which ends with the names phase.
 fn language(tmux: &mut cc::Build, root: &Path) {
     let language = PathBuf::from(
-        env::var("DEP_AT_LANGUAGE_C").expect("the at-language crate's C (links metadata)"),
+        env::var("DEP_AT_LANGUAGE_INCLUDE")
+            .expect("the at-language crate's headers (links metadata)"),
     );
     println!("cargo:rerun-if-changed={}", language.display());
     tmux.include(&language);
-    for file in sources_in(&language.join("at")) {
-        tmux.file(file);
-    }
-    tmux.file(language.join("protobuf-c").join("protobuf-c.c"));
     tmux.file(language.join("at-glue.c"));
     for file in LANGUAGE_SOURCES {
         println!("cargo:rerun-if-changed={file}");
         tmux.file(root.join(file));
     }
-}
-
-/// The `.c` files in `dir`, sorted so the build is the same everywhere.
-fn sources_in(dir: &Path) -> Vec<PathBuf> {
-    let mut files: Vec<PathBuf> = fs::read_dir(dir)
-        .unwrap_or_else(|_| panic!("{}: the language's generated C", dir.display()))
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "c"))
-        .collect();
-    files.sort();
-    files
 }
 
 /// The libraries under dep/, compiled for this OS: libevent's core and these backends
