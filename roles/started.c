@@ -46,6 +46,9 @@
 #include <paths.h>
 #include <unistd.h>
 #endif
+#ifdef __linux__
+#include <sys/syscall.h>
+#endif
 
 #include "roles.h"
 #include "at/wire.pb-c.h"
@@ -1039,7 +1042,7 @@ started_watch_end_pid(pid_t pid, started_cb cb, void *arg)
  * tell what waits on it outside the record.
  */
 static void
-started_pid_ended(pid_t pid, int connection, int status)
+started_pid_ended(pid_t pid, int connection, long long exit)
 {
 	struct started_pid_watch	*pw, *pw1;
 	struct started_state		 ss;
@@ -1054,7 +1057,7 @@ started_pid_ended(pid_t pid, int connection, int status)
 	memset(&ss, 0, sizeof ss);
 	ss.pid = pid;
 	ss.ended = 1;
-	ss.exit = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+	ss.exit = exit;
 	ss.how = "ended";
 	ss.output = "";
 	while ((pw = TAILQ_FIRST(&told)) != NULL) {
@@ -1064,17 +1067,19 @@ started_pid_ended(pid_t pid, int connection, int status)
 	}
 }
 
+static void	started_end(struct started *, pid_t, const char *);
+
 /* A process of the record's has ended: mark it in its log and forget it. */
 void
 started_died(pid_t pid, int status)
 {
 	struct started	*st;
-	char		 now[64], how[64], *line;
+	char		 how[64];
 #ifdef _WIN32
 	DWORD		 code;
 #endif
 
-	started_pid_ended(pid, 0, status);
+	started_pid_ended(pid, 0, WIFEXITED(status) ? WEXITSTATUS(status) : -1);
 	if ((st = started_find_pid(pid)) == NULL)
 		return;
 	st->exit = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
@@ -1093,6 +1098,15 @@ started_died(pid_t pid, int status)
 		snprintf(how, sizeof how, "ended by signal %d", WTERMSIG(status));
 	else
 		strlcpy(how, "ended", sizeof how);
+	started_end(st, pid, how);
+}
+
+/* st's process pid has ended, as how says: its log, its waits, its record. */
+static void
+started_end(struct started *st, pid_t pid, const char *how)
+{
+	char	 now[64], *line;
+
 #ifndef _WIN32
 	/* What it left in its process group ends with it (a pane's is the pane's). */
 	if (st->pane == 0)
@@ -1117,6 +1131,51 @@ started_died(pid_t pid, int status)
 	started_forget_ended();
 	started_save();
 }
+
+#ifdef __linux__
+/*
+ * A role this build took over in a move, outside panes: still the child of
+ * the build that started it, which has exited, so no SIGCHLD of its reaches
+ * this one. Its pidfd (Linux 5.3) is readable once it has ended, an event, not
+ * a poll. Only a parent can read an exit status, so its went with that build:
+ * ended, exit -1 (the language's exit has no absent), and how says so.
+ */
+struct started_pidfd {
+	pid_t		pid;
+	struct event	ev;
+};
+
+static void
+started_pidfd_ended(int fd, __unused short events, void *arg)
+{
+	struct started_pidfd	*sp = arg;
+	struct started		*st;
+	pid_t			 pid = sp->pid;
+
+	event_del(&sp->ev);
+	close(fd);
+	free(sp);
+	started_pid_ended(pid, 0, -1);
+	if ((st = started_find_pid(pid)) == NULL || st->ended)
+		return;
+	st->exit = -1;
+	started_end(st, pid, "ended; its exit status went with the build that "
+	    "started it");
+}
+
+/* Watch fd, pid's pidfd, for its end. */
+static void
+started_pidfd_watch(pid_t pid, int fd)
+{
+	struct started_pidfd	*sp;
+
+	sp = xcalloc(1, sizeof *sp);
+	sp->pid = pid;
+	event_set(&sp->ev, fd, EV_READ, started_pidfd_ended, sp);
+	event_add(&sp->ev, NULL);
+	log_debug("%s: pid %ld, pidfd %d", __func__, (long)pid, fd);
+}
+#endif
 
 /* --------------------------------------- a tool's held wait (requests') */
 
@@ -1270,6 +1329,8 @@ started_adopt(const char *o)
 	struct started		*st;
 #ifdef _WIN32
 	HANDLE			 h;
+#elif defined(__linux__)
+	int			 pidfd;
 #endif
 
 	if (o == NULL)
@@ -1333,6 +1394,20 @@ started_adopt(const char *o)
 				CloseHandle(h);
 			continue;
 		}
+#elif defined(__linux__)
+		/*
+		 * Its pidfd, opened now, sees an end after this too; without
+		 * pidfds (before Linux 5.3) only whether it runs now.
+		 */
+		pidfd = (pid > 0) ? (int)syscall(SYS_pidfd_open, pid, 0) : -1;
+		if (pid <= 0)
+			gone = 1;
+		else if (pidfd == -1)
+			gone = (errno == ESRCH || kill(pid, 0) != 0);
+		else
+			gone = 0;
+		if (gone && !started_carried_wanted(id))
+			continue;
 #else
 		gone = (pid <= 0 || kill(pid, 0) != 0);
 		if (gone && !started_carried_wanted(id))
@@ -1378,6 +1453,13 @@ started_adopt(const char *o)
 			started_ended_moving(st);
 			continue;
 		}
+#ifdef __linux__
+		/* A pane's program: its pane watches its end. */
+		if (pidfd != -1 && pane == 0)
+			started_pidfd_watch(pid, pidfd);
+		else if (pidfd != -1)
+			close(pidfd);
+#endif
 #ifdef _WIN32
 		if (*job != '\0')
 			win32_pane_job_keep_named(pid, job);
