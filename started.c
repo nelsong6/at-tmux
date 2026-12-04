@@ -886,6 +886,7 @@ started_answer(struct cmdq_item *item, struct started *st)
 /* A wait on the end of a process the record doesn't hold (a window). */
 struct started_pid_watch {
 	pid_t				 pid;
+	int				 connection;	/* its window's connection's end */
 	started_cb			 cb;
 	void				*arg;
 	TAILQ_ENTRY(started_pid_watch)	 entry;
@@ -905,6 +906,7 @@ started_watch_end_pid(pid_t pid, started_cb cb, void *arg)
 {
 	struct started			*st;
 	struct started_pid_watch	*pw;
+	struct client			*c;
 #ifdef _WIN32
 	HANDLE				 h;
 #endif
@@ -912,6 +914,25 @@ started_watch_end_pid(pid_t pid, started_cb cb, void *arg)
 	/* A running instance: its end is still to come. */
 	if ((st = started_find_pid(pid)) != NULL) {
 		started_watch(st->id, STARTED_WATCH_END, 0, cb, arg);
+		return (0);
+	}
+	/*
+	 * A window the world didn't start (one a test attached from its own
+	 * process): the world holds nothing of it but its connection, so its
+	 * end is that connection's (started_client_lost).
+	 */
+	TAILQ_FOREACH(c, &clients, entry) {
+		if ((c->flags & CLIENT_CELLS) && (~c->flags & CLIENT_DEAD) &&
+		    c->pid == pid)
+			break;
+	}
+	if (c != NULL) {
+		pw = xcalloc(1, sizeof *pw);
+		pw->pid = pid;
+		pw->connection = 1;
+		pw->cb = cb;
+		pw->arg = arg;
+		TAILQ_INSERT_TAIL(&started_pid_watches, pw, entry);
 		return (0);
 	}
 #ifdef _WIN32
@@ -938,16 +959,19 @@ started_watch_end_pid(pid_t pid, started_cb cb, void *arg)
 #endif
 }
 
-/* Process pid has ended: tell what waits on it outside the record. */
+/*
+ * Process pid has ended (or, connection set, its window's connection has):
+ * tell what waits on it outside the record.
+ */
 static void
-started_pid_ended(pid_t pid, int status)
+started_pid_ended(pid_t pid, int connection, int status)
 {
 	struct started_pid_watch	*pw, *pw1;
 	struct started_state		 ss;
 	TAILQ_HEAD(, started_pid_watch)	 told = TAILQ_HEAD_INITIALIZER(told);
 
 	TAILQ_FOREACH_SAFE(pw, &started_pid_watches, entry, pw1) {
-		if (pw->pid != pid)
+		if (pw->pid != pid || pw->connection != connection)
 			continue;
 		TAILQ_REMOVE(&started_pid_watches, pw, entry);
 		TAILQ_INSERT_TAIL(&told, pw, entry);
@@ -975,7 +999,7 @@ started_died(pid_t pid, int status)
 	DWORD		 code;
 #endif
 
-	started_pid_ended(pid, status);
+	started_pid_ended(pid, 0, status);
 	if ((st = started_find_pid(pid)) == NULL)
 		return;
 	st->exit = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
@@ -1641,6 +1665,9 @@ started_client_lost(struct client *c)
 	struct started		*st;
 	struct started_wait	*sw, *sw1;
 
+	/* A window's connection that something waits to see go. */
+	if ((c->flags & CLIENT_CELLS) && c->pid > 0)
+		started_pid_ended(c->pid, 1, 0);
 	TAILQ_FOREACH(st, &started_list, entry) {
 		TAILQ_FOREACH_SAFE(sw, &st->waits, entry, sw1) {
 			/* The world's own watches have no client. */

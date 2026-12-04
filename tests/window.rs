@@ -80,6 +80,18 @@ const TESTS: &[Test] = &[
 ];
 
 fn main() {
+    // The move's fake build (fake_build): started by the world as `ordos window --world
+    // <name> [--behind]`, it is a window that connects and stays until its world ends it.
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("window") {
+        if let Some(i) = args.iter().position(|a| a == "--world") {
+            if let Some(name) = args.get(i + 1) {
+                let window = Window::dial(name, 80, 24);
+                while window.messages.recv().is_ok() {}
+            }
+        }
+        return;
+    }
     if let Ok(mode) = std::env::var("ATT55_PANE") {
         if mode == "where" {
             where_am_i();
@@ -501,22 +513,15 @@ fn a_key_started_program_answers_with_its_pane() {
     );
 }
 
-/// A build folder for the move's tests: its `ordos` is a program that ends at once, so the
-/// window the move starts from it is seen in what the world records (`@ordos-started`)
-/// without a window opening.
+/// A build folder for the move's tests: its `ordos` is this test binary, which started as
+/// `ordos window --world <name>` connects as a window and stays (main), so the move counts
+/// the window it starts as moved once it connects (kb ordos-move-moved-means-running); its
+/// start is marked in the window role's log, and no window opens on the desktop.
 fn fake_build(world: &World) -> std::path::PathBuf {
     let dir = world.dir.join("build");
     std::fs::create_dir_all(&dir).unwrap();
-    if cfg!(windows) {
-        let windir = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-        std::fs::copy(
-            std::path::Path::new(&windir).join(r"System32\whoami.exe"),
-            dir.join("ordos.exe"),
-        )
-        .unwrap();
-    } else {
-        std::fs::copy("/bin/true", dir.join("ordos")).unwrap();
-    }
+    let file = if cfg!(windows) { "ordos.exe" } else { "ordos" };
+    std::fs::copy(std::env::current_exe().unwrap(), dir.join(file)).unwrap();
     dir
 }
 
@@ -561,8 +566,8 @@ fn window_outcome(answer: &at_language::MoveAnswer) -> at_language::MoveOutcome 
 }
 
 /// What the world started once a window is among it: the move starts a window only once the
-/// one it replaces has ended, and the test's window is this process, which never does, so
-/// that start comes after the move's wait for it (15 s).
+/// one it replaces has ended (the test's window, attached from this process, ends when its
+/// connection does).
 fn started_window(world: &World) -> String {
     let deadline = Instant::now() + WAIT;
     loop {

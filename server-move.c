@@ -1340,11 +1340,19 @@ move_finish(struct move_run *run)
 	struct move_role	 r;
 	char			*cause = NULL;
 
-	/* Windows the new build starts (only when the sessions role moves). */
+	/*
+	 * Windows to start: by the new build once the sessions role has moved,
+	 * else now (a window opened where the move was told, with none running).
+	 */
 	if (EVBUFFER_LENGTH(run->start) != 0) {
-		options_set_string(global_options, MOVE_WINDOW_OPTION, 0, "%.*s",
-		    (int)EVBUFFER_LENGTH(run->start),
-		    (const char *)EVBUFFER_DATA(run->start));
+		if (run->sessions) {
+			options_set_string(global_options, MOVE_WINDOW_OPTION, 0,
+			    "%.*s", (int)EVBUFFER_LENGTH(run->start),
+			    (const char *)EVBUFFER_DATA(run->start));
+		} else
+			server_move_start_windows(
+			    (const char *)EVBUFFER_DATA(run->start),
+			    EVBUFFER_LENGTH(run->start), run->exe);
 	}
 	if (run->sessions) {
 		memset(&r, 0, sizeof r);
