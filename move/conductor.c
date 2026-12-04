@@ -1098,7 +1098,7 @@ move_restore(void)
 			goto fail;
 		}
 	} else if (magic != NULL && strcmp(magic, MOVE_OLD_MAGIC) == 0) {
-		if (version < 1 || version > MOVE_OLD_STREAM) {
+		if (version != MOVE_OLD_STREAM) {
 			xasprintf(&cause, "state version %u is not %u", version,
 			    MOVE_STREAM);
 			goto fail;

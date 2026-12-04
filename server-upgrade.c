@@ -32,8 +32,6 @@
 #define UPGRADE_FLUSH_TIMEOUT 5000
 
 int			 server_upgrading;
-/* The layout read: a version 5 stream's for the part's version 1. */
-static uint32_t		 upgrade_version;
 /* Reading a stream tmux's upgrade-server wrote (the cutover's bridge). */
 static int		 upgrade_bridge;
 #ifdef _WIN32
@@ -51,31 +49,7 @@ struct upgrade_attach {
 };
 static struct upgrade_attach	*upgrade_attaches;
 static u_int			 upgrade_nattaches;
-static int		 upgrade_old_keys;
 
-#define UPGRADE_KEY(key) key,
-#define UPGRADE_V1_MOUSE(name) \
-	KEYC_ ## name ## _PANE, KEYC_ ## name ## _STATUS, \
-	KEYC_ ## name ## _STATUS_LEFT, KEYC_ ## name ## _STATUS_RIGHT, \
-	KEYC_ ## name ## _STATUS_DEFAULT, KEYC_ ## name ## _SCROLLBAR_UP, \
-	KEYC_ ## name ## _SCROLLBAR_SLIDER, KEYC_ ## name ## _SCROLLBAR_DOWN, \
-	KEYC_ ## name ## _BORDER,
-#define UPGRADE_MOUSE(name) UPGRADE_V1_MOUSE(name)
-static const key_code upgrade_v1_keys[] = {
-#include "upgrade-v1-keys.h"
-};
-#undef UPGRADE_MOUSE
-/*
- * The footer layout gave each mouse event a Footer key too. Footer keys are
- * gone (AGT-49): their places stay, as keys no binding is read for.
- */
-#define UPGRADE_MOUSE(name) UPGRADE_V1_MOUSE(name) KEYC_UNKNOWN,
-static const key_code upgrade_v1_footer_keys[] = {
-#include "upgrade-v1-keys.h"
-};
-#undef UPGRADE_MOUSE
-#undef UPGRADE_V1_MOUSE
-#undef UPGRADE_KEY
 
 #ifdef _WIN32
 typedef HANDLE upgrade_child;
@@ -203,28 +177,6 @@ upw_key(struct evbuffer *evb, key_code key)
 	upw_u64(evb, key & ~(KEYC_MASK_KEY|KEYC_MASK_MODIFIERS));
 }
 
-key_code
-upgrade_legacy_key(key_code key)
-{
-	key_code value = key & KEYC_MASK_KEY;
-	const key_code *keys;
-	size_t count;
-
-	if (upgrade_version != 1 || value < KEYC_BASE)
-		return (key);
-	if (upgrade_old_keys) {
-		keys = upgrade_v1_keys;
-		count = nitems(upgrade_v1_keys);
-	} else {
-		keys = upgrade_v1_footer_keys;
-		count = nitems(upgrade_v1_footer_keys);
-	}
-	value -= KEYC_BASE;
-	if (value >= count)
-		return (key);
-	return ((key & ~KEYC_MASK_KEY)|keys[value]);
-}
-
 /*
  * A key by its name. One this build has no key for, such as a Footer mouse
  * key the old build had (AGT-49), is KEYC_UNKNOWN, which the caller drops: a
@@ -236,8 +188,6 @@ upr_key(struct upgrade_reader *r)
 	key_code key, flags;
 	char *name;
 
-	if (upgrade_version == 1)
-		return (upgrade_legacy_key(upr_u64(r)));
 	name = upr_str(r);
 	flags = upr_u64(r);
 	if (name == NULL) {
@@ -456,42 +406,6 @@ upgrade_save_keys(struct evbuffer *evb)
 	upgrade_save_key_tables(o, 1);
 	upw_obj(evb, o);
 	evbuffer_free(o);
-}
-
-/* Version 1 predates named keys. The footer distinguishes its two layouts. */
-static int
-upgrade_legacy_has_footer(struct upgrade_reader *r)
-{
-	struct upgrade_reader copy = *r, o;
-	char *name, *value;
-	u_int n, i, kind, items, j;
-	int found = 0;
-
-	upr_obj(&copy, &o);
-	n = upr_u32(&o);
-	for (i = 0; i < n && !o.error; i++) {
-		name = upr_str(&o);
-		if (name != NULL && strcmp(name, "status-footer") == 0)
-			found = 1;
-		free(name);
-		kind = upr_u32(&o);
-		if (kind == 1)
-			upr_u64(&o);
-		else if (kind == 3) {
-			items = upr_u32(&o);
-			for (j = 0; j < items && !o.error; j++) {
-				upr_u32(&o);
-				value = upr_str(&o);
-				free(value);
-			}
-		} else {
-			value = upr_str(&o);
-			free(value);
-		}
-	}
-	if (copy.error || o.error)
-		r->error = 1;
-	return (found);
 }
 
 /* A key binding as an upgrade carries it. */
@@ -1088,10 +1002,9 @@ upgrade_read_pane(struct upgrade_reader *o, struct window_pane *wp, int moved)
 		wp->ictx = input_init(wp, NULL, &wp->palette, NULL);
 		input_upgrade_restore(o, wp->ictx, wp->base.hyperlinks);
 	}
-	if (upgrade_version >= 3)
-		window_copy_upgrade_read(o, wp);
+	window_copy_upgrade_read(o, wp);
 	/* A spare-space request, which a build before ATT-37 didn't write. */
-	if (upgrade_version >= 3 && o->left >= sizeof (uint32_t))
+	if (o->left >= sizeof (uint32_t))
 		wp->at_spare_row = upr_u32(o);
 	else
 		wp->at_spare_row = UINT_MAX;
@@ -1480,7 +1393,7 @@ upgrade_save_client(struct evbuffer *evb, struct client *c,
  * dropped. A build from before the panel wrote nothing here.
  */
 static void
-upgrade_skip_panel(struct upgrade_reader *o, u_int version)
+upgrade_skip_panel(struct upgrade_reader *o)
 {
 	u_int	 i, count;
 
@@ -1503,8 +1416,7 @@ upgrade_skip_panel(struct upgrade_reader *o, u_int version)
 		if (upr_u32(o))
 			upr_key(o);
 		free(upr_str(o));	/* command */
-		if (version >= 4)
-			free(upr_str(o));	/* command name */
+		free(upr_str(o));	/* command name */
 	}
 }
 
@@ -1628,7 +1540,7 @@ upgrade_restore_client(struct upgrade_reader *r)
 		o.p += o.left;
 		o.left = 0;
 	}
-	upgrade_skip_panel(&o, upgrade_version);
+	upgrade_skip_panel(&o);
 	/* Then a window's drawing state: the window's part takes it. */
 	if (upgrade_bridge && (flags & CLIENT_CELLS) && !o.error &&
 	    o.left != 0) {
@@ -2277,14 +2189,11 @@ sessions_restore(struct handover_reader *hr, uint32_t version, char **cause)
 	int			 fd = -1;
 
 	/*
-	 * The stream's own version inside the bridge; version 1 of the part is
-	 * a version 5 stream's layout.
+	 * The bridge reads a version 5 stream's body (the conductor takes no
+	 * other); version 1 of the part is laid out as that body, less what
+	 * the other parts carry from v6.
 	 */
 	upgrade_bridge = HANDOVER_IS_OLD(version);
-	if (upgrade_bridge)
-		upgrade_version = version & ~HANDOVER_OLD_STREAM;
-	else
-		upgrade_version = 5;
 
 	server_upgrading = 1;
 
@@ -2359,8 +2268,6 @@ sessions_restore(struct handover_reader *hr, uint32_t version, char **cause)
 		}
 	}
 #endif
-	upgrade_old_keys = upgrade_version == 1 &&
-	    !upgrade_legacy_has_footer(r);
 	options_upgrade_restore(r, global_s_options);
 	options_upgrade_restore(r, global_w_options);
 	/*
@@ -2674,14 +2581,13 @@ server_upgrade_import_pane(struct window_pane *wp, const char *path,
 	magic = upr_str(&r);
 	version = upr_u32(&r);
 	if (magic == NULL || strcmp(magic, UPGRADE_PANE_MAGIC) != 0 ||
-	    version < 1 || version > UPGRADE_VERSION) {
+	    version != UPGRADE_VERSION) {
 		free(magic);
 		free(data);
 		xasprintf(cause, "%s is not a pane this build can take", path);
 		return (-1);
 	}
 	free(magic);
-	upgrade_version = version;
 
 	upr_obj(&r, &o);
 	upr_u32(&o);

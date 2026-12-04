@@ -1855,8 +1855,6 @@ options_upgrade_restore(struct upgrade_reader *r, struct options *oo)
 			break;
 		case 1:
 			number = upr_u64(&o);
-			if (te != NULL && te->type == OPTIONS_TABLE_KEY)
-				number = upgrade_legacy_key(number);
 			if (te != NULL && te->type != OPTIONS_TABLE_STRING &&
 			    te->type != OPTIONS_TABLE_COMMAND &&
 			    (~te->flags & OPTIONS_TABLE_IS_ARRAY))
