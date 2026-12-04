@@ -1109,8 +1109,9 @@ interfaces.md 5.1a's logline ruling (item 3 of split-9's brief) was already writ
 ## The split's last step: each piece in a repo of its own (split-9, planned; nothing created)
 
 Read against ordos `ord-23-org-plan` docs/org/plan.md (3207fff): step 8 creates the seven repos with
-`forgejo-management create ordos/<piece>` once this branch is proven in place, and 1.2 item 1 (whether
-`nelsong6/at-tmux` itself becomes ordos/sessions) is open. Nothing here creates a repo, pushes or changes
+`forgejo-management create ordos/<piece>` once this branch is proven in place; its 1.2 item 1 the hub has
+settled: `nelsong6/at-tmux` itself becomes ordos/sessions (interfaces.md 5.4 as amended, ordos
+`ord-23-split-design` 11e71f0), so six repos are new. Nothing here creates a repo, pushes or changes
 Forgejo.
 
 **The proof** is `docs/split/extract.py`: from a head it makes each repo in a scratch folder, side by side
@@ -1127,7 +1128,7 @@ history and blame carry on: after the renames each lands on the same name it had
 | Repo | Takes (lands at) | Before the split (lands at) |
 | --- | --- | --- |
 | ordos/platform | `platform/` (root, `ordos-build/` a second crate of its workspace), `wer/`, `config/`, `dep/libevent/`, `dep/logline/`, `dep/vcpkg-overlay-ports/logline/`, `dep/vendor.sh`, `dep/fetch.sh`; not `platform/compat/utf8proc.c` | `win32/`, `compat/`, `osdep-*.c`, `xmalloc.c` (same names), `compat.h` and `xmalloc.h` (`include/`) |
-| ordos/sessions | `sessions/` (root), every root `*.c`, `tmux.h`, `tmux-protocol.h`, `cmd-parse.y`, `tmux.1`, `include/`, `tools/`, `fuzz/`, `logo/`, README, CHANGES, SYNCING, `dep/utf8proc/`, `dep/vendor.sh`, `dep/fetch.sh`, and `platform/compat/utf8proc.c` (`compat/utf8proc.c`: only sessions compiles it, with utf8proc) | the root's own history (tmux's and the fork's), `compat/utf8proc.c` |
+| ordos/sessions: at-tmux itself, transferred and renamed (the hub's ruling) | everything no other repo takes, in place; at the stand-alone change `sessions/` moves to the root and `platform/compat/utf8proc.c` to `compat/utf8proc.c` (only sessions compiles it, with utf8proc) | not filtered: its whole history, tmux's and the fork's, with one removal commit per other piece in the order below |
 | ordos/flight | `flight/` (root), docs `flight-record.md`, `key-trace.md`, `typing-latency.md` | `flight.c`, `key-trace.c`, `tty-record.c`, `cmd-key-trace.c` |
 | ordos/roles | `roles/` (root) | `started.c`, `at-programs.c`, `resident.c`, `listening.c`, `cmd-start-program.c`, `cmd-open-outside.c`, `cmd-role.c`, `cmd-processes.c` |
 | ordos/requests | `requests/` (root) | `server-tool.c` |
@@ -1138,22 +1139,9 @@ history and blame carry on: after the renames each lands on the same name it had
 Every repo also takes COPYING (tmux's ISC licence) and `.cargo/config.toml` (the static C runtime, `/MT`, as
 the CMake release links it: a dependency's cargo config doesn't reach a repo's own tests).
 
-What stays with at-tmux (37 files at 9ba06897, the script writes them out as stays-in-at-tmux.txt): the CMake build and its packaging
-(CMakeLists.txt, CMakePresets.json, vcpkg.json, which build and release the live tmux until the cutover), the
-autotools build (Makefile.am, configure.ac, autogen.sh, mdoc2man.awk), at-app.json (the live install's),
-`.github/`, `.travis.yml`, `.githooks/`, AGENTS.md, CLAUDE.md, TESTING.md, TODO.md, README.ja,
-README_WIN32.MD, example_tmux.conf, presentations/, docs/split/, Cargo.lock. What becomes of them is 1.2
-item 1's.
+What no piece takes stays in ordos/sessions where it is (37 files at 9ba06897, which the script writes out as stays-in-sessions.txt): the CMake build and its packaging (CMakeLists.txt, CMakePresets.json, vcpkg.json), the autotools build (Makefile.am, configure.ac, autogen.sh, mdoc2man.awk), at-app.json, `.github/`, `.travis.yml`, `.githooks/`, AGENTS.md, CLAUDE.md, TESTING.md, TODO.md, README.ja, README_WIN32.MD, example_tmux.conf, presentations/, docs/split/, Cargo.lock. The CMake build, its packaging and at-app.json build and install the live tmux release until the cutover; after the removals they describe a program that is no longer in the repo, so they go with the cutover that retires that release (not part of this step).
 
-**With history, every piece.** sessions holds tmux's core: its next merge from upstream (SYNCING) needs
-the common history as its merge base, which a copy without history doesn't have. The other pieces' files are
-tmux's and the fork's, and their commit messages carry why each line is there (the TMUX-, ATT-, ORD- work
-packages); because each file lands on the name it had before the split, `git log` and blame read straight
-through. filter-repo keeps only commits touching a piece's paths, so a small piece's history is small. If
-1.2 item 1 makes at-tmux itself ordos/sessions, sessions is not filtered: it is at-tmux with one commit removing
-what the other repos took, and the same tree as the script's sessions. The window link and the entry join
-existing repos: each is filtered as above, its paths renamed under its folder there, and merged
-(`--allow-unrelated-histories`).
+**With history, every piece.** sessions is at-tmux (the hub's ruling, interfaces.md 5.4 as amended): transferred and renamed, so its history and its merge base with upstream tmux (SYNCING) stay as they are and nothing is filtered; each other piece leaves it by one removal commit, in the order below. Each other piece is extracted with its history by `git filter-repo`: its files are tmux's and the fork's, their commit messages carry why each line is there (the TMUX-, ATT-, ORD- work packages), and because each file lands on the name it had before the split, `git log` and blame read straight through. filter-repo keeps only commits touching a piece's paths, so a small piece's history is small. The window link and the entry join existing repos: each is filtered as above, its paths renamed under its folder there, and merged (`--allow-unrelated-histories`).
 
 ### What Cargo.toml and build.rs become (the stand-alone change, one commit in each repo)
 
@@ -1185,27 +1173,16 @@ at-terminal's topics, which gains `anvil-cargo` and `anvil-sets`; the entry ride
 
 ### Tests
 
-- **With each piece**: its build and clippy, in its own CI (each piece compiles on its own against the tags
-  it names, so a reach past a public header fails there). No piece has tests of its own today.
+- **With each piece**: its build and clippy, in its own CI (each piece compiles on its own against the tags it names, so a reach past a public header fails there). A piece's repo keeps only tests that build and run against that piece alone: none exist today (no `#[test]` in any piece's crate, and every regress script and Rust test runs the whole binary).
 - **With the whole (the entry, ordos/ordos)**: every Rust test (tests/events.rs, requests.rs, window.rs and
   tests/common) and every regress script. Each starts a real world from the `tmux` binary only the entry
   links (its register list and the defaults); the move can't build that binary, which is why the entry,
   not ordos/move, of interfaces.md 5.4's two places.
-- **For the hub (differs from interfaces.md 5.4)**: 5.4 keeps tmux's regress/ with sessions and
-  at-defaults.sh, at-protocol.sh and flight.sh with their pieces, but every script runs the whole binary
-  (start-program is roles', upgrade-server the move's, the at settings the entry's), which sessions could
-  only build by depending on every piece. And today CTest runs them (CMakeLists.txt registers each,
-  regress/win32-stage.cmake stages its folder with conpty.dll and OpenConsole.exe); the CMake build stays
-  with at-tmux, so the entry needs a runner of its own for them: a Rust test that stages each script's
-  folder and runs it through Git Bash, as CTest does, is the plain way. Not built.
+- **The regress runner of the entry** (the hub's ruling, interfaces.md 5.4 as amended: every test needing the whole binary goes with the whole, with a runner of its own and no CTest). Today CTest runs the scripts: CMakeLists.txt registers each (`tmux_test(name script kind [TIMEOUT s] [LOCK resource])`), regress/win32-stage.cmake gives each a folder of its own (`t/<name>`: its copy of tmux.exe and PDB, and by its kind conpty.dll and OpenConsole.exe, the crash package, or the test PowerShell), a short TEMP of its own, and runs it through Git Bash and `regress/win32-run.sh` with TEST_TMUX, TEST_BUILD, TEMP, TMP, TMPDIR, TEST_POWERSHELL and TEST_TIMEOUT, four at a time, the global-key tests taking turns by their lock. The smallest thing doing the same with no CTest, and the one ordos/ordos's CI already runs (the rust suite's `cargo test`): one Rust test file, `tests/regress.rs` (`harness = false`), holding that list as a table and doing those steps itself: stage each folder from the entry's built binary, set the same environment, run `bash regress/win32-run.sh <script>` four at a time with the locks, and fail with each failing script's name; on Linux it runs the portable scripts directly with TEST_TMUX (as TESTING.md says). The helpers the scripts need (regress/alt-tab.c, regress/win32-noprofile.c) are compiled by the entry's build.rs, and conpty.dll and OpenConsole.exe come as the Rust tests' do today. Not built.
 
 ### The order (each state builds)
 
-1. **platform** (names nothing of ours). 2. **sessions** (platform). 3. **flight**, **roles**, **requests**,
-in any order (platform, sessions; roles and requests the language). 4. **the window link** (roles). 5.
-**move** (every piece). 6. **the entry** into ordos/ordos (every piece). Each step: the repo from filter-repo,
-its stand-alone commit, its first release tag (`release-module`), then the next names it by that tag. The
-`ord-23-split` branch, at-tmux's master and its live release don't change: the extraction reads the branch.
+1. **platform** (names nothing of ours). 2. **flight**, **roles**, **requests**, in any order (platform, sessions; roles and requests the language). 3. **the window link** (roles). 4. **move** (every piece). 5. **the entry** into ordos/ordos (every piece). Each step: the repo from filter-repo, its stand-alone commit, its first release tag (`release-module`), then the next names it by that tag; and in at-tmux one removal commit, after which what remains names the new repo by its tag. What remains after the last is ordos/sessions, whose stand-alone commit puts its crate at the root; the transfer and rename are the organization plan's step 6. at-tmux's master and its live release don't change until then: the extraction reads the `ord-23-split` branch.
 
 ## What has run where
 
@@ -1251,7 +1228,7 @@ its stand-alone commit, its first release tag (`release-module`), then the next 
 | 0e7c0b60, 6c758fe5, 4a79e4f4, e3009cc0 | the crates, the defaults to the entry | throwaway tree (at-protocol 1ebf960 at the att-55-ordos-names place): cargo build --tests -j 4, no warnings; clippy --workspace --all-targets -D warnings; fmt; WSL check over 183 files | full cycle asked of runner-4 on e3009cc0 |
 | aa8948a2 | bridge test by the label; the new build's last steps logged | throwaway tree: cargo build --tests -j 4, clippy --workspace --all-targets -D warnings, fmt; WSL check on server.c and move/conductor.c (only glibc 2.31's strlcpy) | runner-4: the bridge test, Windows, once: passed (1 passed, 1.89 s, nothing left running). Full cycle (647fd64a's never started): Windows fmt 0, build 0, clippy 0; events 17 passed 1 ignored, requests 37 passed 13 ignored, window 27 passed; regress running. Linux: fmt 0, clippy 0, build FAILED: the tmux bin didn't link, undefined `__b64_pton` and `__b64_ntop` (sessions' image-kitty.c, input.c, tty-keys.c, tty.c), no `-lresolv` on the line: the crates dropped the single crate's `resolv` and `m` |
 | 9ba06897 | ordos-platform links resolv and m on Linux (config/linux.h's HAVE_B64_NTOP) | clippy --workspace --all-targets -D warnings, fmt (Windows; the change is under `!windows`, so Windows' results on aa8948a2 stand) | the Linux half asked of runner-4 |
-| 9ba06897 | the split's last step, proved here | `docs/split/extract.py` without history at aa8948a2 and with history (git filter-repo 2.47.0) at 9ba06897, each with `--build`: every repo built on Windows against the others in the order, cargo build -j 4 at below-normal priority, the entry linking the `tmux` binary: platform, sessions, flight, roles, requests, window, move, ordos. With history the repos hold 470, 9471, 27, 76, 44, 132, 60 and 458 commits; a file's history there matches at-tmux's across the split (roles' started.c 29 commits, window's tty-at.c 18, move's server-move.c 43, the entry's defaults/at-defaults.c 38; platform's include/compat.h goes back to 2009). Not done: a Linux build of the separate repos, the pieces' tests apart (they have none), anything on Forgejo | nothing |
+| 9ba06897 | the split's last step as the hub ruled it (sessions is at-tmux), proved here | `docs/split/extract.py --history --build` (git filter-repo 2.47.0): sessions is a clone of at-tmux with seven removal commits (platform, flight, roles, requests, window, move, the entry) and its stand-alone commit, 11,429 commits (at-tmux's 11,421 and those 8); the six others filtered with their history (platform 470, flight 27, roles 76, requests 44, window 132, move 60, the entry 458 commits), a file's history matching at-tmux's across the split (roles' started.c 29, window's tty-at.c 18, move's server-move.c 43, the entry's defaults/at-defaults.c 38; platform's include/compat.h back to 2009). Every repo built on Windows against the others, cargo build -j 4 at below-normal priority, the entry linking the `tmux` binary. Earlier the same without history (aa8948a2) and with a filtered sessions (9ba06897), both built. Not done: a Linux build of the separate repos; anything on Forgejo | nothing |
 
 The WSL checks are `gcc -fsyntax-only` with build.rs's Linux flags; WSL here is Ubuntu 20.04
 (glibc 2.31), which lacks `strlcpy`, `strlcat` and `closefrom`, so those three are reported

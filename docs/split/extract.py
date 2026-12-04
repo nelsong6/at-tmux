@@ -10,10 +10,11 @@ last step").
         --language <at-protocol gen/rust folder> --out <scratch folder> [--history] [--build]
 
 Without --history each repo is the head's files (git archive), for proving that the pieces build
-apart. With --history each repo is a clone of at-tmux run through git filter-repo with the
-piece's paths, today's and those its files had before the split moved them, renamed to where they
-land, so `git log` and blame carry on across the split; then the stand-alone change is one commit
-in it. --build runs `cargo build -j 4` in each, in the extraction order, at below-normal priority on
+apart. With --history each piece's repo is a clone of at-tmux run through git filter-repo with
+the piece's paths, today's and those its files had before the split moved them, renamed to where
+they land, so `git log` and blame carry on across the split; sessions is at-tmux itself, unfiltered
+(the hub's ruling: transferred and renamed ordos/sessions), with one commit per piece removing what
+that piece took; then the stand-alone change is one commit in each. --build runs `cargo build -j 4` in each, in the extraction order, at below-normal priority on
 Windows, with one target folder for all.
 """
 
@@ -75,9 +76,9 @@ SPEC = {
             ("logo/", "logo/"),
         ],
         "leave": [],
-        # tmux's history is the root's: every commit that touched a root file the piece keeps,
-        # upstream's and the fork's, and compat/utf8proc.c's.
-        "before": [("compat/utf8proc.c", "compat/utf8proc.c")],
+        # No filter: sessions is at-tmux, its whole history kept (sessions()). "take" says where
+        # its files land at the stand-alone change; what no piece takes stays where it is.
+        "before": [],
     },
     "flight": {
         "take": [
@@ -388,6 +389,48 @@ def build(dest, target):
     return p.returncode
 
 
+# Files more than one repo takes: sessions keeps its copy when the others leave.
+SHARED = {"dep/vendor.sh", "dep/fetch.sh"}
+
+
+def sessions(repo, head, dest, files, owner, src, history):
+    """ordos/sessions is at-tmux itself (the hub's ruling: transferred and renamed, so its
+    history and its merge base with upstream tmux stay as they are, and nothing is filtered):
+    the other pieces leave it, one removal commit each in the extraction order, and what is no
+    piece's stays. The stand-alone change then puts sessions' crate at the root."""
+    if os.path.exists(dest):
+        remove(dest)
+    if history:
+        run(["git", "clone", "--no-local", "--no-tags", repo, dest])
+        run(["git", "checkout", "-q", "-B", "main", head], cwd=dest)
+        for piece in ORDER:
+            if piece == "sessions":
+                continue
+            leaving = [f for f in files if owner.get(f) == piece and f not in SHARED]
+            listed = os.path.join(dest, ".git", "leaving")
+            with open(listed, "w", newline="\n") as f:
+                f.write("\n".join(leaving) + "\n")
+            run(["git", "rm", "-q", "--pathspec-from-file", listed], cwd=dest)
+            run(["git", "-c", "user.name=split", "-c", "user.email=split@localhost", "commit", "-q",
+                 "-m", f"The {piece} piece leaves for ordos/{piece}, with its history (ORD-23)"],
+                cwd=dest)
+        # Sessions' crate to the root, and the utf8proc adapter only it compiles.
+        for f in files:
+            if f.startswith("sessions/"):
+                run(["git", "mv", f, f[len("sessions/"):]], cwd=dest)
+        os.makedirs(os.path.join(dest, "compat"), exist_ok=True)
+        run(["git", "mv", "platform/compat/utf8proc.c", "compat/utf8proc.c"], cwd=dest)
+        return
+    os.makedirs(dest)
+    for f in files:
+        if owner.get(f) not in (None, "sessions") and f not in SHARED:
+            continue
+        to = lands(f, SPEC["sessions"]["take"]) or f
+        target = os.path.join(dest, to)
+        os.makedirs(os.path.dirname(target) or dest, exist_ok=True)
+        shutil.copy2(os.path.join(src, f), target)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", required=True)
@@ -414,17 +457,19 @@ def main():
                     sys.exit(f"{f}: taken by {owner[f]} and {name}")
                 owner.setdefault(f, name)
     stays = sorted(f for f in files if f not in owner and f not in EVERY)
-    with open(os.path.join(a.out, "stays-in-at-tmux.txt"), "w", newline="\n") as f:
+    with open(os.path.join(a.out, "stays-in-sessions.txt"), "w", newline="\n") as f:
         f.write("\n".join(stays) + "\n")
-    print(f"{len(files)} files at {a.head}: {len(owner)} go to a piece, {len(stays)} stay "
-          f"with at-tmux (stays-in-at-tmux.txt)", flush=True)
+    print(f"{len(files)} files at {a.head}: {len(owner)} are a piece's, {len(stays)} are none's "
+          f"and stay in at-tmux, which becomes ordos/sessions (stays-in-sessions.txt)", flush=True)
 
     repos = os.path.join(a.out, "repos")
     os.makedirs(repos, exist_ok=True)
     failed = []
     for name in ORDER:
         dest = os.path.join(repos, name)
-        if a.history:
+        if name == "sessions":
+            sessions(a.repo, a.head, dest, files, owner, src, a.history)
+        elif a.history:
             filter_repo(name, a.repo, a.head, dest, files)
         else:
             if os.path.exists(dest):
