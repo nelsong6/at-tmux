@@ -299,6 +299,21 @@ win32_process_parent(HANDLE h)
 	return ((DWORD)info.parent);
 }
 
+/* The pid of the process that started pid's, or 0 (the request log, TMUX-301). */
+pid_t
+win32_pid_parent(pid_t pid)
+{
+	HANDLE	h;
+	DWORD	parent;
+
+	h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+	if (h == NULL)
+		return (0);
+	parent = win32_process_parent(h);
+	CloseHandle(h);
+	return ((pid_t)parent);
+}
+
 static ULONGLONG
 win32_handle_start(HANDLE h)
 {

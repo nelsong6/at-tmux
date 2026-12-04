@@ -21,6 +21,51 @@ use common::{caller, connect, first_pane, get, kind, known, pane, pane_of, sessi
 /// How long the helper in a pane may take to answer.
 const WAIT: Duration = Duration::from_secs(30);
 
+/// At -v the sessions role logs each request a tool sends, before it runs it, as `client
+/// <name>: <request> from pid <pid>` (on Windows then `parent <pid>`), so a proof can read
+/// which processes asked a world what (p11: no request in the host's log came from a process
+/// inside a replicant).
+#[test]
+fn each_request_is_logged_with_who_asked_at_v() {
+    let world = World::start_verbose("asklog");
+    let tool = connect(&world);
+    tool.query(Query {
+        target: Some(session("primary")),
+        fields: vec![known(Field::SessionName)],
+    })
+    .expect("query");
+    // Logged before it ran, so in the log by the time it is answered.
+    let mut logs = String::new();
+    for entry in std::fs::read_dir(&world.dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        if name.contains("server") && name.ends_with(".log") {
+            logs.push_str(&std::fs::read_to_string(&path).unwrap_or_default());
+        }
+    }
+    let asked = format!(": query from pid {}", std::process::id());
+    let line = logs
+        .lines()
+        .find(|l| l.contains("client tool-") && l.contains(&asked));
+    assert!(
+        line.is_some(),
+        "no line naming this process's query in the server's -v log:\n{logs}"
+    );
+    // On Windows the asker's parent too, read while it runs (a `replicant run` is gone by
+    // the time a proof looks): this test's is cargo's, so never 0.
+    if cfg!(windows) {
+        let parent = line
+            .unwrap()
+            .split(" parent ")
+            .nth(1)
+            .and_then(|p| p.trim().parse::<u32>().ok());
+        assert!(
+            matches!(parent, Some(p) if p != 0),
+            "the line names this process's parent: {line:?}"
+        );
+    }
+}
+
 #[test]
 fn query_is_typed() {
     let world = World::start("query");
@@ -1916,6 +1961,19 @@ fn move_role_helper() {
         .and_then(|p| p.file_name())
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default();
+    // For role wait -e: `threelines` prints three lines and exits 4; `lingers` prints one and
+    // stays until it is ended.
+    if role == "threelines" {
+        for line in ["one", "two", "three"] {
+            println!("threelines {line}");
+        }
+        std::process::exit(4);
+    }
+    if role == "lingers" {
+        println!("lingers waits");
+        std::thread::sleep(Duration::from_secs(300));
+        return;
+    }
     if build == "b" && (role == "crasher" || role == "bgcrash") {
         println!("{role} can't start: no such thing");
         std::thread::sleep(Duration::from_secs(1));
@@ -2078,6 +2136,65 @@ fn move_role_helper() {
     });
     println!("{role} up from {build}");
     std::thread::sleep(Duration::from_secs(300));
+}
+
+/// role wait -e (RoleWaitEnded; kb ordos-replicant, how `ordos -L <name> <role>` runs a role
+/// inside a replicant): a role that prints three lines and exits 4 is answered ended, exit 4,
+/// with all three. One that is up and running is answered only once it has ended, with what
+/// it printed: a plain role wait answers it ready at once, so an answer that says ended
+/// shows -e waited (if the end came before the ask reached the world, it is answered ended
+/// at once, which passes too: that half describes).
+#[test]
+#[cfg(windows)]
+fn role_wait_e_answers_once_the_role_has_ended_with_all_it_printed() {
+    let world = World::start("waitend");
+    let tool = connect(&world);
+    let build = fake_role_build(&world, "e");
+    // Started outside panes from the fake build's own file (a role start would run the
+    // world's own file, whose words begin with the role's name), as the move's tests do.
+    let start = |role: &str| {
+        connect(&world)
+            .role_start(RoleStart {
+                program: Some(role_program(&build, role)),
+                ..Default::default()
+            })
+            .expect("role start")
+    };
+    let three = start("threelines");
+    let state = tool
+        .role_wait_ended(at_language::RoleWaitEnded { instance: three.id })
+        .expect("role wait -e");
+    assert!(state.ended, "answered before it ended: {state:?}");
+    assert_eq!(state.exit, 4, "{state:?}");
+    for line in ["one", "two", "three"] {
+        assert!(
+            state.output.contains(&format!("threelines {line}")),
+            "its output lacks line {line}: {:?}",
+            state.output
+        );
+    }
+    let lingers = start("lingers");
+    let ready = tool
+        .role_wait(at_language::RoleWait {
+            instance: lingers.id,
+        })
+        .expect("role wait");
+    assert!(ready.ready && !ready.ended, "{ready:?}");
+    std::thread::scope(|s| {
+        let waiting = s.spawn(|| {
+            connect(&world).role_wait_ended(at_language::RoleWaitEnded {
+                instance: lingers.id,
+            })
+        });
+        let killed = std::process::Command::new("taskkill")
+            .args(["/f", "/pid", &lingers.pid.to_string()])
+            .output()
+            .expect("taskkill");
+        assert!(killed.status.success(), "ending lingers by its pid");
+        let state = waiting.join().unwrap().expect("role wait -e");
+        assert!(state.ended, "answered before it ended: {state:?}");
+        assert!(state.output.contains("lingers waits"), "{state:?}");
+    });
 }
 
 /// A fake build: this test binary as `<world>\<name>\ordos.exe`.
@@ -2341,6 +2458,344 @@ fn a_pane_the_move_restarts_keeps_its_start_environment() {
         shown("c"),
         "kept",
         "a respawn with no -e was started with the pane's start environment"
+    );
+}
+
+/// A pane exported from one world into another keeps running when the pane that showed it
+/// ends and when the world it came from moves. `replicant show` runs in a pane of your ordos
+/// (the shower): the replicant's build exports its pane from there (export-pane), and your
+/// ordos adopts it beside the shower (split-window -M); the shower then ends. proofs-5's p11:
+/// t1's cmd.exe, shown in the host, exited 1 about a second after the shower ended (r1) and a
+/// second after t1's hand-over (r2), while it survived the host's own move (TMUX-300). A plain
+/// export and B's upgrade-server didn't reproduce it (114f833d), nor did the shower
+/// (a6c7b910), so the worlds stand as they did on r4 (TMUX-301): B's sessions role runs inside
+/// a role of A, as a replicant's runs inside its holder, a role of your ordos (so B and its
+/// panes' programs are in A's job for that role); after the export A moves (the host moved
+/// onto r4B in step 6), then B moves (t1's move in step 7), each by a Move naming the
+/// sessions role, as `ordos move` asks. Both worlds log at -v; with ATT55_LOG set their
+/// folders, the logs in them, are kept and named on stderr. The pane is asked after each
+/// step: alive, its shell runs a tmux that sets @shown alive; dead, its pane-died hook sets
+/// @shown died; each then signals shownend.
+#[test]
+#[cfg(windows)]
+fn a_shown_pane_outlives_its_shower_and_the_move_of_the_world_it_came_from() {
+    let exe = env!("CARGO_BIN_EXE_tmux");
+    let dir = std::path::Path::new(exe).parent().unwrap();
+    assert!(
+        dir.join("conpty.dll").exists() && dir.join("OpenConsole.exe").exists(),
+        "upgrade-server needs conpty.dll and OpenConsole.exe beside {exe}"
+    );
+    let a = World::start_verbose("showa");
+    let tool = connect(&a);
+    let b = world_in_role(&a, &tool, "showb");
+    eprintln!("world A {} in {}", a.name, a.dir.display());
+    eprintln!(
+        "world B {} in {}, inside a role of A",
+        b.name,
+        b.dir.display()
+    );
+    let line = |world: &World, args: &[&str]| {
+        let out = world.tmux(args);
+        assert!(
+            out.status.success(),
+            "{args:?} in {}: {}",
+            world.name,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+
+    // B's pane runs cmd.exe, as t1's shown pane did.
+    let shown = line(
+        &b,
+        &["tab", "new", "-d", "-P", "-F", "#{pane_id}", "cmd.exe"],
+    );
+    let shown_id: u32 = shown.trim_start_matches('%').parse().unwrap();
+    until_shown(&b, shown_id, ">");
+    let a_pid = line(&a, &["message", "show", "-p", "#{pid}"]);
+
+    // The shower, a pane of A: it exports B's pane and splits itself with it, then ends once
+    // told. In a batch file a literal % is doubled; ORDOS_PANE is the shower's own pane.
+    let file = b.path("moved-pane");
+    let adopted_file = a.dir.join("adopted.txt");
+    let script = a.dir.join("shower.cmd");
+    let pane_format = "#{pane_id}";
+    std::fs::write(
+        &script,
+        format!(
+            "@echo off\r\n\
+             \"{exe}\" -L {an} channel wait go\r\n\
+             \"{exe}\" -L {bn} pane export -p {a_pid} -t %%{shown_id} \"{file}\"\r\n\
+             \"{exe}\" -L {an} pane split -d -t %ORDOS_PANE% -M \"{file}\" -P -F \"{pane_format}\" > \"{adopted}\"\r\n\
+             \"{exe}\" -L {an} channel signal shower-did\r\n\
+             \"{exe}\" -L {an} channel wait go2\r\n",
+            an = a.name,
+            bn = b.name,
+            adopted = adopted_file.display(),
+        ),
+    )
+    .unwrap();
+    let shower = line(
+        &a,
+        &[
+            "tab",
+            "new",
+            "-d",
+            "-P",
+            "-F",
+            "#{pane_id}",
+            "cmd.exe",
+            "/c",
+            &script.display().to_string(),
+        ],
+    );
+    let shower_pid = pane_pid(&a, shower.trim_start_matches('%').parse().unwrap());
+    line(&a, &["channel", "signal", "go"]);
+    tool.channel_wait(at_language::ChannelWait {
+        channel: "shower-did".into(),
+    })
+    .expect("wait for the shower's export and split");
+    let adopted = std::fs::read_to_string(&adopted_file)
+        .expect("the shower wrote the adopted pane")
+        .trim()
+        .to_string();
+    let adopted_id: u32 = adopted.trim_start_matches('%').parse().unwrap();
+    let program = pane_pid(&a, adopted_id);
+    eprintln!(
+        "the shown pane {adopted} in A runs pid {program}; the shower {shower} pid {shower_pid}"
+    );
+    line(
+        &a,
+        &[
+            "option",
+            "set",
+            "-p",
+            "-t",
+            &adopted,
+            "remain-on-exit",
+            "on",
+        ],
+    );
+    line(
+        &a,
+        &[
+            "hook",
+            "set",
+            "-p",
+            "-t",
+            &adopted,
+            "pane-died",
+            "option set -g @shown died",
+        ],
+    );
+    line(
+        &a,
+        &[
+            "hook",
+            "set",
+            "-ap",
+            "-t",
+            &adopted,
+            "pane-died",
+            "channel signal shownend",
+        ],
+    );
+    line(
+        &a,
+        &[
+            "pane",
+            "send-keys",
+            "-t",
+            &adopted,
+            "echo BEFORE_MOVE",
+            "Enter",
+        ],
+    );
+    until_shown(&a, adopted_id, "\nBEFORE_MOVE");
+
+    let probe = format!(
+        "\"{exe}\" -L {} option set -g @shown alive ; channel signal shownend",
+        a.name
+    );
+    let ask = |step: &str| {
+        line(&a, &["option", "set", "-g", "@shown", "unasked"]);
+        line(&a, &["pane", "send-keys", "-t", &adopted, &probe, "Enter"]);
+        tool.channel_wait(at_language::ChannelWait {
+            channel: "shownend".into(),
+        })
+        .expect("wait for shownend");
+        let outcome = line(&a, &["option", "show", "-gv", "@shown"]);
+        if outcome == "alive" {
+            return;
+        }
+        let status = a.tmux(&[
+            "message",
+            "show",
+            "-p",
+            "-t",
+            &adopted,
+            "dead #{pane_dead} status #{pane_dead_status}",
+        ]);
+        let screen = a.tmux(&["pane", "capture", "-p", "-t", &adopted]);
+        let mut logs = String::new();
+        for world in [&a, &b] {
+            for entry in std::fs::read_dir(&world.dir).unwrap() {
+                let path = entry.unwrap().path();
+                let name = path.file_name().unwrap().to_string_lossy().to_string();
+                if !name.ends_with(".log") {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap_or_default();
+                for l in text.lines().filter(|l| {
+                    l.contains(&program.to_string()) || l.contains(&adopted) || l.contains(&shown)
+                }) {
+                    logs.push_str(&format!("{name}: {l}\n"));
+                }
+            }
+        }
+        panic!(
+            "the shown pane {adopted} (pid {program}) {outcome} after {step}: {}\nscreen:\n{}\nlog lines naming it:\n{logs}",
+            String::from_utf8_lossy(&status.stdout).trim(),
+            String::from_utf8_lossy(&screen.stdout)
+        );
+    };
+
+    // The shower ends (r1's trigger), then A moves (r4's step 6), then B (step 7).
+    line(&a, &["channel", "signal", "go2"]);
+    assert!(
+        exits_within(shower_pid, WAIT),
+        "the shower {shower_pid} never ended"
+    );
+    ask("the shower ended");
+    move_sessions(&a, &tool);
+    ask("A's move");
+    // On r4 the pane died 7 ms after `replicant run t1 move` began, as t1 started the move
+    // role (`ordos -L t1 move`: a RoleStart with role, then RoleWaitEnded), long before
+    // t1's hand-over; t1 had started and ended roles before (go-standin, the inner start).
+    // So B starts a role that ends, then one more, as ordos -L does. A role is a word the
+    // world's own file runs (here tmux.exe, so a command that asks B and exits 0; cmd.exe was
+    // no role, so on r12 each start ended at once with "unknown command").
+    let tool_b = connect(&b);
+    for step in ["a role in B ended", "another role started in B"] {
+        let started = tool_b
+            .role_start(RoleStart {
+                program: Some(Program {
+                    argv: vec!["session".into(), "has".into()],
+                    working_directory: b.dir.display().to_string(),
+                    ..Default::default()
+                }),
+                role: true,
+                ..Default::default()
+            })
+            .expect("start a role in B");
+        let ended = tool_b
+            .role_wait_ended(at_language::RoleWaitEnded {
+                instance: started.id,
+            })
+            .expect("the role's end");
+        assert_eq!(ended.exit, 0, "the role ran: {ended:?}");
+        ask(step);
+    }
+    move_sessions(&b, &tool_b);
+    ask("B's move");
+}
+
+/// A world whose sessions role is started by a role of a: the role's cmd.exe runs a batch
+/// file that starts it (its client's CREATE_BREAKAWAY_FROM_JOB is refused, as the role's job
+/// allows none, so the server stays in that job), signals `<name>-up` in a, then waits, as a
+/// replicant's holder does, on something outside the world (Windows' `waitfor` on a signal
+/// nobody sends), so the role lives until a ends it. Not on a's `channel wait`: a command running
+/// in a holds a's hand-over (runner-4's r11 hung there). Its server logs at -v in its folder,
+/// with World::tmux's isolation.
+#[cfg(windows)]
+fn world_in_role(a: &World, tool: &Tool, test: &str) -> World {
+    let exe = env!("CARGO_BIN_EXE_tmux");
+    let name = format!("att55-{test}-{}", std::process::id());
+    let world = World {
+        dir: std::env::temp_dir().join(&name),
+        name,
+    };
+    std::fs::create_dir_all(&world.dir).unwrap();
+    std::fs::write(world.dir.join("tmux.conf"), "").unwrap();
+    let script = world.dir.join("start.cmd");
+    std::fs::write(
+        &script,
+        format!(
+            "@echo off\r\n\
+             set ORDOS=\r\n\
+             set ORDOS_PANE=\r\n\
+             set ORDOS_FLIGHT_DIR={flight}\r\n\
+             set ORDOS_LOG={log}\r\n\
+             set ORDOS_PROGRAMS_CONF={programs}\r\n\
+             set ORDOS_PROGRAMS_TABLE=\r\n\
+             \"{exe}\" -v -L {bn} -f \"{conf}\" session new -d -s primary -x 80 -y 24\r\n\
+             \"{exe}\" -L {an} channel signal {bn}-up\r\n\
+             waitfor {held}\r\n",
+            flight = world.path("flight"),
+            log = world.path("tmux.log"),
+            programs = world.path("programs.conf"),
+            conf = world.path("tmux.conf"),
+            an = a.name,
+            bn = world.name,
+            held = format!("att55{}{}", test.replace('-', ""), std::process::id()),
+        ),
+    )
+    .unwrap();
+    tool.role_start(RoleStart {
+        program: Some(Program {
+            argv: vec!["cmd.exe".into(), "/c".into(), script.display().to_string()],
+            working_directory: world.dir.display().to_string(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+    .expect("start the role that starts the world");
+    tool.channel_wait(at_language::ChannelWait {
+        channel: format!("{}-up", world.name),
+    })
+    .expect("wait for the world's start");
+    let out = world.tmux(&["session", "has", "-t", "primary"]);
+    assert!(
+        out.status.success(),
+        "the world started inside a role of {}: {}",
+        a.name,
+        String::from_utf8_lossy(&out.stderr)
+    );
+    world
+}
+
+/// world's sessions role moves onto a new build as `ordos move` asks it (an OrdosMove naming the
+/// sessions role), and its old build ends. The old build answers the sessions role pending and
+/// hands over once quiet; the OrdosWaitMove, carried with the tool's connection, is answered by the
+/// new build with the whole answer, as ordos move waits for it.
+#[cfg(windows)]
+fn move_sessions(world: &World, tool: &Tool) {
+    let old = world.tmux(&["message", "show", "-p", "#{pid}"]);
+    let old: u32 = String::from_utf8_lossy(&old.stdout).trim().parse().unwrap();
+    let first = tool
+        .ordos_move(at_language::OrdosMove {
+            folder: common::new_build(world).display().to_string(),
+            changed: vec!["sessions".into()],
+            ..Default::default()
+        })
+        .expect("the move's first answer");
+    let answer = tool
+        .ordos_wait_move(at_language::OrdosWaitMove {
+            r#move: first.r#move,
+        })
+        .expect("the move's whole answer");
+    assert!(
+        answer
+            .roles
+            .iter()
+            .any(|r| r.role == "sessions" && r.outcome() == at_language::MoveOutcome::MoveMoved),
+        "{} moved: {answer:?}",
+        world.name
+    );
+    assert!(
+        exits_within(old, WAIT),
+        "{}'s old build {old} never ended after its move",
+        world.name
     );
 }
 

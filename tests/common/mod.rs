@@ -19,6 +19,15 @@ pub struct World {
 
 impl World {
     pub fn start(test: &str) -> World {
+        World::start_with(test, &[])
+    }
+
+    /// A world whose server logs at -v, into `<its folder>/*server*.log`.
+    pub fn start_verbose(test: &str) -> World {
+        World::start_with(test, &["-v"])
+    }
+
+    fn start_with(test: &str, flags: &[&str]) -> World {
         let name = format!("att55-{test}-{}", std::process::id());
         let dir = std::env::temp_dir().join(&name);
         std::fs::create_dir_all(&dir).unwrap();
@@ -31,7 +40,8 @@ impl World {
         std::fs::write(dir.join("tmux.conf"), conf).unwrap();
         let world = World { name, dir };
         let conf = world.dir.join("tmux.conf");
-        let out = world.tmux(&[
+        let mut args = flags.to_vec();
+        args.extend([
             "-f",
             conf.to_str().unwrap(),
             "session",
@@ -44,6 +54,7 @@ impl World {
             "-y",
             "24",
         ]);
+        let out = world.tmux(&args);
         assert!(
             out.status.success(),
             "new-session: {}",
@@ -170,4 +181,34 @@ pub fn kind(e: WorldError) -> ErrorKind {
         WorldError::World { kind, .. } => kind,
         other => panic!("not an error from the world: {other}"),
     }
+}
+
+/// A new build for a move: this build's file as the world's, in a folder of its own.
+pub fn new_build(world: &World) -> std::path::PathBuf {
+    let exe = std::path::Path::new(env!("CARGO_BIN_EXE_tmux"));
+    let dir = exe.parent().unwrap();
+    let build = world.dir.join("build");
+    std::fs::create_dir_all(&build).unwrap();
+    if cfg!(windows) {
+        // Panes move only on conpty.dll's consoles (TESTING.md).
+        for file in ["conpty.dll", "OpenConsole.exe"] {
+            assert!(
+                dir.join(file).exists(),
+                "upgrade-server needs {file} beside {}",
+                exe.display()
+            );
+            std::fs::copy(dir.join(file), build.join(file)).unwrap();
+        }
+        std::fs::copy(exe, build.join("ordos.exe")).unwrap();
+    } else {
+        // By cp, a process of its own: a copy open for writing here while the test's other
+        // threads start programs can make the exec of it fail with ETXTBSY.
+        let ok = std::process::Command::new("cp")
+            .arg(exe)
+            .arg(build.join("ordos"))
+            .status()
+            .expect("cp");
+        assert!(ok.success(), "cp the build");
+    }
+    build
 }

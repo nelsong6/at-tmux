@@ -18,14 +18,14 @@ use at_language::{
     ChannelWait, Colour, Colours, EnvironmentChanged, EnvironmentSet, ErrorKind, Event, EventKind,
     Field, FromSessions, FromWindow, HookScope, HookSet, Kill, KillKind, List, ListKind, ListScope,
     MoveOutcome, OptionChanged, OptionScope, OptionSet, OptionShow, OrdosMove, OrdosWaitMove,
-    PaneExited, PaneSplit, Program, Query, Request, Resize, Role, RoleStart, SessionId, SessionNew,
-    SplitDirection, Subscribe, Subscription, TabId, TabNew, TabRename, Target, ToSessions,
-    Unsubscribe, Value, World as Tool,
+    PaneExited, PaneSplit, Program, Query, Request, Resize, Role, RoleStart, RoleWaitEnded,
+    SessionId, SessionNew, SplitDirection, Subscribe, Subscription, TabId, TabNew, TabRename,
+    Target, ToSessions, Unsubscribe, Value, World as Tool,
 };
 use prost::Message;
 
 mod common;
-use common::{connect, first_pane, get, kind, known, pane, session, text, World};
+use common::{connect, first_pane, get, kind, known, new_build, pane, session, text, World};
 
 /// How long any one thing the test waits for may take.
 const WAIT: Duration = Duration::from_secs(30);
@@ -780,36 +780,6 @@ fn an_idle_tool_is_carried_by_a_move() {
     assert!(matches!(a, answer::Answer::Done(_)), "{a:?}");
 }
 
-/// A new build for a move: this build's file as the world's, in a folder of its own.
-fn new_build(world: &World) -> std::path::PathBuf {
-    let exe = std::path::Path::new(env!("CARGO_BIN_EXE_tmux"));
-    let dir = exe.parent().unwrap();
-    let build = world.dir.join("build");
-    std::fs::create_dir_all(&build).unwrap();
-    if cfg!(windows) {
-        // Panes move only on conpty.dll's consoles (TESTING.md).
-        for file in ["conpty.dll", "OpenConsole.exe"] {
-            assert!(
-                dir.join(file).exists(),
-                "upgrade-server needs {file} beside {}",
-                exe.display()
-            );
-            std::fs::copy(dir.join(file), build.join(file)).unwrap();
-        }
-        std::fs::copy(exe, build.join("ordos.exe")).unwrap();
-    } else {
-        // By cp, a process of its own: a copy open for writing here while the test's other
-        // threads start programs can make the exec of it fail with ETXTBSY.
-        let ok = std::process::Command::new("cp")
-            .arg(exe)
-            .arg(build.join("ordos"))
-            .status()
-            .expect("cp");
-        assert!(ok.success(), "cp the build");
-    }
-    build
-}
-
 /// A command client waiting on a channel (`channel wait`, typed in a pane or run by a script) only
 /// waits for an event, so a move carries it as it carries a tool's Wait (the hub's ruling,
 /// TMUX-301): before, it held the hand-over ("a tmux command is running") for as long as it
@@ -1039,6 +1009,108 @@ fn a_wait_move_reaching_the_old_build_is_carried() {
     };
     assert_eq!(whole.r#move, first.r#move);
     assert_eq!(sessions(&whole), MoveOutcome::MoveMoved, "{whole:?}");
+    assert_ne!(
+        server_text(&tool, Field::Pid),
+        before,
+        "the new build answered"
+    );
+}
+
+/// Run by `a_role_inside_a_world_moving_it_is_answered_moved` as `ordos -L <world> move`'s
+/// move role: once the test signals mover-go it asks its world to move the sessions role onto
+/// the build in ATT55_MOVER_BUILD, waits for the move's whole answer and prints each role's
+/// outcome.
+#[test]
+#[ignore]
+fn mover_helper() {
+    let (Ok(world), Ok(build)) = (
+        std::env::var("ATT55_MOVER_WORLD"),
+        std::env::var("ATT55_MOVER_BUILD"),
+    ) else {
+        return;
+    };
+    let tool = Tool::connect(&world).expect("connect to the world");
+    tool.channel_wait(ChannelWait {
+        channel: "mover-go".into(),
+    })
+    .expect("wait for mover-go");
+    let first = tool
+        .ordos_move(OrdosMove {
+            folder: build,
+            changed: vec!["sessions".into()],
+            ..Default::default()
+        })
+        .expect("the move's first answer");
+    let whole = tool
+        .ordos_wait_move(OrdosWaitMove {
+            r#move: first.r#move,
+        })
+        .expect("the move's whole answer");
+    for r in &whole.roles {
+        println!("mover {} {:?}", r.role, r.outcome());
+    }
+}
+
+/// A role inside a world that asks the world to move is answered moved, and so is what waits
+/// on its end, as `ordos -L <world> move` runs the move role and asks RoleWaitEnded until it
+/// ends (kb ordos-replicant). A RoleWaitEnded only waits for an event, so the old build holds
+/// it off its tool's queue (the request behind it runs) and the move carries it with its
+/// connection: the new build answers it once the role has ended, with what it printed. Before,
+/// it was a request running, which the hand-over waited for while the move role waited for the
+/// hand-over (proofs-5's p11 on r2: "upgrade-server waits for=tool ... has a request running").
+#[test]
+fn a_role_inside_a_world_moving_it_is_answered_moved() {
+    let world = World::start("selfmove");
+    let build = new_build(&world);
+    let tool = connect(&world);
+    let before = server_text(&tool, Field::Pid);
+    let exe = std::env::current_exe().unwrap().display().to_string();
+    let mover = tool
+        .role_start(RoleStart {
+            program: Some(Program {
+                argv: vec![
+                    exe,
+                    "--exact".into(),
+                    "mover_helper".into(),
+                    "--ignored".into(),
+                    "--nocapture".into(),
+                ],
+                environment: HashMap::from([
+                    ("ATT55_MOVER_WORLD".to_string(), world.name.clone()),
+                    ("ATT55_MOVER_BUILD".to_string(), build.display().to_string()),
+                ]),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .expect("start the mover as a role");
+
+    // On a connection of its own, as `ordos -L` asks: held by the old build, which answers
+    // the request behind it. The mover waits for mover-go, so it has not moved yet.
+    let mut asker = Raw::connect(&world);
+    asker.send(
+        1,
+        request::Request::RoleWaitEnded(RoleWaitEnded { instance: mover.id }),
+    );
+    asker.send(2, list_panes());
+    let (id, a) = asker.answer();
+    assert_eq!(
+        id, 2,
+        "the old build answered the RoleWaitEnded at once: {a:?}"
+    );
+
+    signal(&tool, "mover-go");
+    let (id, a) = asker.answer();
+    assert_eq!(id, 1, "the RoleWaitEnded's answer");
+    let answer::Answer::RoleState(state) = a else {
+        panic!("not a role's state: {a:?}");
+    };
+    assert!(state.ended, "answered before the mover ended: {state:?}");
+    assert_eq!(state.exit, 0, "the mover passed: {state:?}");
+    assert!(
+        state.output.contains("mover sessions MoveMoved"),
+        "the mover was answered moved, and its asker got all it printed: {state:?}"
+    );
     assert_ne!(
         server_text(&tool, Field::Pid),
         before,

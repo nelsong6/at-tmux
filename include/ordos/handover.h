@@ -160,6 +160,25 @@ int	move_wait(uint64_t, move_wait_cb, void *, void **, char **);
 void	move_wait_cancel(void *);
 void	move_wait_carried(uint64_t, move_wait_cb, void *);
 
+/*
+ * Waiting on a role instance the world started (a tool's WaitRole, or with
+ * whole its WaitRoleEnded), which roles answer: wait returns 1 with the answer
+ * now, 0 if it will call back, -1 with a cause; carried resumes a wait handed
+ * over by the old build. The answer is the language's RoleState, given to the
+ * waiter. A wait is only an event to come, never work in progress: the move
+ * carries it rather than wait for it.
+ */
+typedef void (*role_wait_cb)(void *, void *, const char *);
+struct role_waits {
+	int	(*wait)(uint64_t, int, role_wait_cb, void *, void **, char **);
+	void	(*cancel)(void *);
+	void	(*carried)(uint64_t, int, role_wait_cb, void *);
+};
+void	role_waits_register(const struct role_waits *);
+int	role_wait(uint64_t, int, role_wait_cb, void *, void **, char **);
+void	role_wait_cancel(void *);
+void	role_wait_carried(uint64_t, int, role_wait_cb, void *);
+
 /* A piece's part, registered at start; the move orders and runs them. */
 void	handover_part_register(const struct handover_part *);
 /* The registered part named, or NULL. */

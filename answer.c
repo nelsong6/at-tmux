@@ -401,6 +401,41 @@ move_wait_carried(uint64_t move, move_wait_cb cb, void *data)
 		answer_move_waits->carried(move, cb, data);
 }
 
+/* Waits on a role instance (handover.h), answered by the roles piece. */
+static const struct role_waits	*answer_role_waits;
+
+void
+role_waits_register(const struct role_waits *rw)
+{
+	answer_role_waits = rw;
+}
+
+int
+role_wait(uint64_t instance, int whole, role_wait_cb cb, void *data,
+    void **answer, char **cause)
+{
+	if (answer_role_waits == NULL || answer_role_waits->wait == NULL) {
+		*cause = xstrdup("no role is known");
+		return (-1);
+	}
+	return (answer_role_waits->wait(instance, whole, cb, data, answer,
+	    cause));
+}
+
+void
+role_wait_cancel(void *data)
+{
+	if (answer_role_waits != NULL && answer_role_waits->cancel != NULL)
+		answer_role_waits->cancel(data);
+}
+
+void
+role_wait_carried(uint64_t instance, int whole, role_wait_cb cb, void *data)
+{
+	if (answer_role_waits != NULL && answer_role_waits->carried != NULL)
+		answer_role_waits->carried(instance, whole, cb, data);
+}
+
 /* Held waits on what a window shows (answer.h), answered by the window piece. */
 static const struct shown_waits	*answer_shown_waits;
 
@@ -473,6 +508,12 @@ const char *
 command_args_get(struct command *cmd, u_char flag)
 {
 	return (args_get(cmd_get_args((struct cmd *)cmd), flag));
+}
+
+int
+command_args_has(struct command *cmd, u_char flag)
+{
+	return (args_has(cmd_get_args((struct cmd *)cmd), flag));
 }
 
 const char *

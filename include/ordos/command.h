@@ -168,6 +168,8 @@ void	command_error(struct command_item *, const char *, ...)
  * the words as a program's (a copy, freed with words_free).
  */
 const char	*command_args_get(struct command *, unsigned char);
+/* Whether a flag was given (a flag that takes no value). */
+int		 command_args_has(struct command *, unsigned char);
 const char	*command_args_string(struct command *, unsigned int);
 unsigned int	 command_args_count(struct command *);
 long long	 command_args_strtonum(struct command *, unsigned char,
