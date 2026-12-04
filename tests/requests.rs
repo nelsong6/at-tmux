@@ -69,7 +69,7 @@ fn at_protocol_version_is_the_builds() {
         .expect("the port's REF");
     assert!(!pinned.is_empty(), "the port pins no commit");
     let world = World::start("atversion");
-    let out = world.tmux(&["display-message", "-p", "#{at_protocol_version}"]);
+    let out = world.tmux(&["message", "show", "-p", "#{at_protocol_version}"]);
     assert!(out.status.success(), "{out:?}");
     let shown = String::from_utf8_lossy(&out.stdout).trim().to_string();
     assert_eq!(shown, pinned, "the format is the build's at-protocol");
@@ -96,7 +96,7 @@ fn a_caller_that_finds_the_pipe_busy_is_not_low() {
         let tool = Tool::connect(&name).expect("connect");
         let _ = tx.send(tool.run_shell(at_language::RunShell {
             tmux_command: true,
-            command: Some("display-message -p ok".into()),
+            command: Some("message show -p ok".into()),
             ..Default::default()
         }));
     });
@@ -460,10 +460,10 @@ fn caller_outside_a_pane() {
         ("ATT55_WHERE_WORLD", world.name.clone()),
         ("ATT55_WHERE_OUT", job_out.display().to_string()),
     ] {
-        let set = world.tmux(&["set-environment", "-g", k, &v]);
+        let set = world.tmux(&["environment", "set", "-g", k, &v]);
         assert!(set.status.success(), "set-environment {k}");
     }
-    let run = world.tmux(&["run-shell", "-b", &helper]);
+    let run = world.tmux(&["shell", "run", "-b", &helper]);
     assert!(run.status.success(), "run-shell -b");
     assert_eq!(read_where(&job_out), "none", "a job's caller has no pane");
 
@@ -524,7 +524,7 @@ fn keep_holds_a_failed_program() {
     };
     // Some(true) dead and kept, None gone, from the panes the world lists.
     let state = |pane: u32| -> Option<bool> {
-        let out = world.tmux(&["list-panes", "-a", "-F", "#{pane_id} #{pane_dead}"]);
+        let out = world.tmux(&["pane", "list", "-a", "-F", "#{pane_id} #{pane_dead}"]);
         String::from_utf8_lossy(&out.stdout).lines().find_map(|l| {
             l.trim()
                 .strip_prefix(&format!("%{pane} "))
@@ -668,7 +668,7 @@ fn new_window_e_path_reaches_the_pane() {
     let exe = std::env::current_exe().unwrap().display().to_string();
     let path = world.dir.join("only-this").display().to_string();
     let run = world.tmux(&[
-        "new-window",
+        "tab", "new",
         "-d",
         "-e",
         &format!("PATH={path}"),
@@ -796,7 +796,7 @@ fn every_field_is_typed() {
     let world = World::start("fields");
     let tool = connect(&world);
     let _window = attach(&world);
-    let out = world.tmux(&["set-buffer", "-b", "att55", "hello"]);
+    let out = world.tmux(&["buffer", "set", "-b", "att55", "hello"]);
     assert!(out.status.success(), "set-buffer");
 
     let fields = every_field();
@@ -836,10 +836,10 @@ fn every_field_is_typed() {
     };
     let first = format!("%{}", first_pane(&tool));
     for args in [
-        &["new-session", "-d", "-s", "grouped", "-t", "primary"][..],
-        &["copy-mode", "-t", &first],
-        &["set-option", "-g", "remain-on-exit", "on"],
-        &["new-window", "-t", "primary", "-n", "dead", exits],
+        &["session", "new", "-d", "-s", "grouped", "-t", "primary"][..],
+        &["pane", "copy-mode", "-t", &first],
+        &["option", "set", "-g", "remain-on-exit", "on"],
+        &["tab", "new", "-t", "primary", "-n", "dead", exits],
     ] {
         let out = world.tmux(args);
         assert!(
@@ -907,7 +907,7 @@ fn make_system_session_is_a_request() {
     let tool = connect(&world);
     let alias = "command-alias[112]";
     let set = world.tmux(&[
-        "set",
+        "option", "set",
         "-s",
         alias,
         "system-session=if -F '#{S:#{?#{==:#{session_name},system},1,}}' {} { new-session -d -s system -n first ; new-window -d -t system: -n second }",
@@ -915,7 +915,7 @@ fn make_system_session_is_a_request() {
     assert!(set.status.success(), "set the alias");
     tool.make_system_session(at_language::MakeSystemSession {})
         .expect("the system session made");
-    let windows = world.tmux(&["list-windows", "-t", "=system", "-F", "#{window_name}"]);
+    let windows = world.tmux(&["tab", "list", "-t", "=system", "-F", "#{window_name}"]);
     let names = String::from_utf8_lossy(&windows.stdout).into_owned();
     assert_eq!(
         names.lines().collect::<Vec<_>>(),
@@ -924,7 +924,7 @@ fn make_system_session_is_a_request() {
     );
     tool.make_system_session(at_language::MakeSystemSession {})
         .expect("made whole again");
-    let again = world.tmux(&["list-windows", "-t", "=system", "-F", "#{window_name}"]);
+    let again = world.tmux(&["tab", "list", "-t", "=system", "-F", "#{window_name}"]);
     assert_eq!(String::from_utf8_lossy(&again.stdout), names, "nothing new");
 }
 
@@ -1192,7 +1192,7 @@ fn successor_of_a_pane_program_keeps_the_pane() {
     assert_eq!(words[1], "true", "the asker's wait answered ready");
     let child: u32 = words[2].parse().unwrap();
     let shown = world.tmux(&[
-        "list-panes",
+        "pane", "list",
         "-a",
         "-F",
         "#{pane_id} #{pane_pid} #{pane_dead}",
@@ -1203,7 +1203,7 @@ fn successor_of_a_pane_program_keeps_the_pane() {
         "the pane lives on with the successor as its program: {shown}"
     );
     assert!(running(next) && running(child));
-    world.tmux(&["kill-pane", "-t", &format!("%{id}")]);
+    world.tmux(&["pane", "kill", "-t", &format!("%{id}")]);
     assert!(gone(next), "kill-pane ended the successor");
     assert!(gone(child), "and what the first program started");
 }
@@ -1260,7 +1260,7 @@ fn a_successor_outlives_the_sessions_roles_upgrade() {
     assert!(gone(first.pid), "the role's first program exited");
 
     let pid = |w: &World| -> u32 {
-        String::from_utf8_lossy(&w.tmux(&["display-message", "-p", "#{pid}"]).stdout)
+        String::from_utf8_lossy(&w.tmux(&["message", "show", "-p", "#{pid}"]).stdout)
             .trim()
             .parse()
             .unwrap()
@@ -1290,7 +1290,7 @@ fn a_successor_outlives_the_sessions_roles_upgrade() {
         .args(["/PID", &copies[0].0.to_string(), "/F"])
         .output();
     assert!(gone(copies[0].1), "the role's job ended with its successor");
-    world.tmux(&["kill-pane", "-t", &format!("%{pane_id}")]);
+    world.tmux(&["pane", "kill", "-t", &format!("%{pane_id}")]);
     assert!(gone(copies[1].0), "kill-pane ended the pane's successor");
     assert!(gone(copies[1].1), "and its job");
 }
@@ -1426,7 +1426,7 @@ fn role_program(build: &std::path::Path, role: &str) -> Program {
 #[cfg(windows)]
 fn pane_pid(world: &World, id: u32) -> u32 {
     let out = world.tmux(&[
-        "display-message",
+        "message", "show",
         "-p",
         "-t",
         &format!("%{id}"),
@@ -1440,13 +1440,13 @@ fn pane_pid(world: &World, id: u32) -> u32 {
 fn until_shown(world: &World, id: u32, text: &str) {
     let deadline = Instant::now() + WAIT;
     loop {
-        let shown = world.tmux(&["capture-pane", "-p", "-t", &format!("%{id}")]);
+        let shown = world.tmux(&["pane", "capture", "-p", "-t", &format!("%{id}")]);
         let shown = String::from_utf8_lossy(&shown.stdout).to_string();
         if shown.contains(text) {
             return;
         }
         let state = world.tmux(&[
-            "list-panes",
+            "pane", "list",
             "-a",
             "-F",
             "#{pane_id} #{pane_pid} #{pane_dead} #{pane_start_command}",
@@ -1471,7 +1471,7 @@ fn until_shown(world: &World, id: u32, text: &str) {
 fn move_waits_for_each_new_copy() {
     let world = World::start("moveup");
     let tool = connect(&world);
-    world.tmux(&["set-environment", "-g", "ATT55_MV_WORLD", &world.name]);
+    world.tmux(&["environment", "set", "-g", "ATT55_MV_WORLD", &world.name]);
     let a = fake_role_build(&world, "a");
     let b = fake_role_build(&world, "b");
     let mut panes = HashMap::new();
@@ -1580,7 +1580,7 @@ fn move_waits_for_each_new_copy() {
 fn move_judges_each_copy_by_its_own_start() {
     let world = World::start("perstart");
     let tool = connect(&world);
-    world.tmux(&["set-environment", "-g", "ATT55_MV_WORLD", &world.name]);
+    world.tmux(&["environment", "set", "-g", "ATT55_MV_WORLD", &world.name]);
     let a = fake_role_build(&world, "a");
     let b = fake_role_build(&world, "b");
     let made = tool
@@ -1595,7 +1595,7 @@ fn move_judges_each_copy_by_its_own_start() {
     until_shown(&world, id, "quiet up from a");
     let pane_target = format!("%{id}");
     let out = world.tmux(&[
-        "set",
+        "option", "set",
         "-p",
         "-t",
         &pane_target,
@@ -1634,7 +1634,7 @@ fn move_judges_each_copy_by_its_own_start() {
 fn move_counts_a_started_copy_up_once_launched() {
     let world = World::start("launched");
     let tool = connect(&world);
-    world.tmux(&["set-environment", "-g", "ATT55_MV_WORLD", &world.name]);
+    world.tmux(&["environment", "set", "-g", "ATT55_MV_WORLD", &world.name]);
     let a = fake_role_build(&world, "a");
     let b = fake_role_build(&world, "b");
     let started = tool
@@ -1689,7 +1689,7 @@ fn move_counts_a_started_copy_up_once_launched() {
 fn move_keeps_a_role_holding_a_persons() {
     let world = World::start("kept");
     let tool = connect(&world);
-    world.tmux(&["set-environment", "-g", "ATT55_MV_WORLD", &world.name]);
+    world.tmux(&["environment", "set", "-g", "ATT55_MV_WORLD", &world.name]);
     let a = fake_role_build(&world, "a");
     let b = fake_role_build(&world, "b");
     let mut pids = HashMap::new();
@@ -1755,7 +1755,7 @@ fn world_helper() {
             let out = inner.tmux(&[
                 "-f",
                 conf.to_str().unwrap(),
-                "new-session",
+                "session", "new",
                 "-d",
                 "-s",
                 "primary",
@@ -1813,7 +1813,7 @@ fn innermost_world_wins() {
     .expect("a window starting the inner world");
     let deadline = Instant::now() + WAIT;
     while !inner
-        .tmux(&["has-session", "-t", "primary"])
+        .tmux(&["session", "has", "-t", "primary"])
         .status
         .success()
     {
@@ -1821,7 +1821,7 @@ fn innermost_world_wins() {
         std::thread::sleep(Duration::from_millis(100));
     }
     let made = inner.tmux(&[
-        "new-window",
+        "tab", "new",
         "-d",
         "-P",
         "-F",
@@ -1839,7 +1839,7 @@ fn innermost_world_wins() {
         .parse()
         .expect("the inner pane's id");
     until_shown(&inner, id, "mine ");
-    let shown = inner.tmux(&["capture-pane", "-p", "-J", "-t", &format!("%{id}")]);
+    let shown = inner.tmux(&["pane", "capture", "-p", "-J", "-t", &format!("%{id}")]);
     let shown = String::from_utf8_lossy(&shown.stdout).to_string();
     assert!(
         shown.contains(&format!("mine {} Some({id})", inner.name)),
@@ -1868,7 +1868,7 @@ fn pane_command_follows_its_job() {
     let id = made.pane.expect("its pane").id;
     let command = || {
         let out = world.tmux(&[
-            "display-message",
+            "message", "show",
             "-p",
             "-t",
             &format!("%{id}"),
@@ -1889,7 +1889,7 @@ fn pane_command_follows_its_job() {
     };
     until("cmd");
     world.tmux(&[
-        "send-keys",
+        "pane", "send-keys",
         "-t",
         &format!("%{id}"),
         "ping -n 4 127.0.0.1",
@@ -1968,10 +1968,10 @@ fn a_windows_app_outlives_its_pane() {
     let pids: Vec<u32> = line.split(' ').map(|p| p.parse().unwrap()).collect();
     let (app, child) = (pids[0], pids[1]);
     assert!(running(app) && running(child));
-    world.tmux(&["kill-pane", "-t", &format!("%{id}")]);
+    world.tmux(&["pane", "kill", "-t", &format!("%{id}")]);
     assert!(gone(child), "the pane's console child ended with it");
     assert!(running(app), "the Windows program was handed to Windows");
-    world.tmux(&["kill-server"]);
+    world.tmux(&["ordos", "end"]);
     std::thread::sleep(Duration::from_secs(1));
     let still = running(app);
     let _ = std::process::Command::new("taskkill")
@@ -2200,7 +2200,7 @@ fn a_carried_connection_places_what_it_starts() {
     assert_eq!(wait_file(&out, "holder").trim(), id, "the holder's pane");
 
     let pid = |w: &World| {
-        String::from_utf8_lossy(&w.tmux(&["display-message", "-p", "#{pid}"]).stdout)
+        String::from_utf8_lossy(&w.tmux(&["message", "show", "-p", "#{pid}"]).stdout)
             .trim()
             .to_string()
     };
@@ -2382,7 +2382,7 @@ fn processes_are_recorded_per_pane_and_role() {
     // Kept across upgrade-server: the ended from the old build, the running read from the jobs.
     let before = pane_pid(&world, id);
     let server = |w: &World| {
-        String::from_utf8_lossy(&w.tmux(&["display-message", "-p", "#{pid}"]).stdout)
+        String::from_utf8_lossy(&w.tmux(&["message", "show", "-p", "#{pid}"]).stdout)
             .trim()
             .to_string()
     };
@@ -2496,7 +2496,7 @@ fn a_started_roles_console_child_gets_no_window() {
     let tool = connect(&world);
     let out = world.dir.join("console.out");
     world.tmux(&[
-        "set-environment",
+        "environment", "set",
         "-g",
         "ATT55_CONSOLE_OUT",
         &out.display().to_string(),
@@ -2556,9 +2556,9 @@ fn ctrl_c_in_a_pane_ends_its_program() {
     let id = made.pane.expect("its pane").id;
     let target = format!("%{id}");
     until_shown(&world, id, ">");
-    world.tmux(&["send-keys", "-t", &target, "ping -n 60 127.0.0.1", "Enter"]);
+    world.tmux(&["pane", "send-keys", "-t", &target, "ping -n 60 127.0.0.1", "Enter"]);
     until_shown(&world, id, "Reply from");
-    world.tmux(&["send-keys", "-t", &target, "C-c"]);
+    world.tmux(&["pane", "send-keys", "-t", &target, "C-c"]);
     until_shown(&world, id, "Control-C");
 }
 
@@ -2644,9 +2644,9 @@ fn only_a_window_opened_in_front_may_take_the_foreground() {
     };
     // This build's file is no window: each window it starts ends before it connects, which
     // answers raise-window (with an error) once the start is logged.
-    world.tmux(&["raise-window", "-b"]);
-    world.tmux(&["raise-window"]);
-    let out = world.tmux(&["start-program", "-R", "--", "-V"]);
+    world.tmux(&["window", "raise", "-b"]);
+    world.tmux(&["window", "raise"]);
+    let out = world.tmux(&["role", "start", "-R", "--", "-V"]);
     assert!(
         out.status.success(),
         "start-program: {}",
@@ -2675,7 +2675,7 @@ fn only_a_window_opened_in_front_may_take_the_foreground() {
 fn move_fails_a_role_whose_mover_ends_without_a_successor() {
     let world = World::start("unmoved");
     let tool = connect(&world);
-    world.tmux(&["set-environment", "-g", "ATT55_MV_WORLD", &world.name]);
+    world.tmux(&["environment", "set", "-g", "ATT55_MV_WORLD", &world.name]);
     let a = fake_role_build(&world, "a");
     let b = fake_role_build(&world, "b");
     let made = tool
@@ -2769,7 +2769,7 @@ fn move_fails_a_role_whose_mover_ends_without_a_successor() {
 fn a_role_ending_under_two_moves_past_the_kept_starts() {
     let world = World::start("twomoves");
     let tool = connect(&world);
-    world.tmux(&["set-environment", "-g", "ATT55_MV_WORLD", &world.name]);
+    world.tmux(&["environment", "set", "-g", "ATT55_MV_WORLD", &world.name]);
     let a = fake_role_build(&world, "a");
     let b = fake_role_build(&world, "b");
     let deaf = tool
@@ -2866,7 +2866,7 @@ fn a_role_ending_under_two_moves_past_the_kept_starts() {
         );
         assert_eq!(copy.pid, deaf.pid, "about the copy that ended: {copy:?}");
     }
-    let out = world.tmux(&["display-message", "-p", "#{pid}"]);
+    let out = world.tmux(&["message", "show", "-p", "#{pid}"]);
     assert!(out.status.success(), "the world serves on");
 }
 
@@ -2879,7 +2879,7 @@ fn a_role_ending_under_two_moves_past_the_kept_starts() {
 fn move_waits_for_a_role_that_tells_late() {
     let world = World::start("late");
     let tool = connect(&world);
-    world.tmux(&["set-environment", "-g", "ATT55_MV_WORLD", &world.name]);
+    world.tmux(&["environment", "set", "-g", "ATT55_MV_WORLD", &world.name]);
     let a = fake_role_build(&world, "a");
     let b = fake_role_build(&world, "b");
     let started = tool

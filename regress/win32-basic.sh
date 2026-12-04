@@ -106,7 +106,7 @@ wait_for respawn "^RESPAWN_OK" || exit 1
 $TMUX ordos end 2>/dev/null
 wait_gone
 
-# 10. A command whose name an alias takes prints by its short name, so a
+# 10. A command whose old name an alias takes prints by its noun and verb, so a
 # binding's command (run again as text by command-prompt and menus) is still
 # the command, not the alias.
 $TMUX $FNULL session new -d -sa -nold < /dev/null || exit 1
@@ -114,7 +114,7 @@ $TMUX key bind -T test x tab rename -t a:old renamed || exit 1
 $TMUX option set -s command-alias[199] 'rename-window=display-message alias' || exit 1
 LINE=$($TMUX key list -T test x | tr -d '\r')
 case "$LINE" in
-*" x "*"renamew -t a:old renamed") ;;
+*" x "*"tab rename -t a:old renamed") ;;
 *) echo "binding printed as: $LINE"; exit 1 ;;
 esac
 $TMUX tab rename -t a:old renamed || exit 1

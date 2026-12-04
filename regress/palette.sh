@@ -74,7 +74,7 @@ row() {
 }
 
 # A command with no arguments runs as picked.
-palette pick=new-window
+palette 'pick=tab new'
 wait_until count_is 3 || { echo "new-window did not run: $(window_count) windows"; exit 1; }
 $TMUX tab kill
 wait_until count_is 2 || exit 1
@@ -88,22 +88,22 @@ fail_row() {
 	tr -d '\r' <"$OUT/rows" | grep -- "$2"
 	exit 1
 }
-row '^0	kill-pane	Destroy the given pane\.		[0-9]*	kill pane window$' ||
-    fail_row "no kill-pane row" kill-pane
-row '^0	splitp	alias for split-window		' || fail_row "no alias row" splitp
-row '^0	Rename the window	command-prompt.*	new-name (now first)	' ||
+row '^0	pane kill	Destroy the given pane\.		[0-9]*	pane kill window$' ||
+    fail_row "no pane kill row" 'pane kill'
+row '^0	splitp	alias for pane split		' || fail_row "no alias row" splitp
+row '^0	Rename the window	command prompt.*	new-name (now first)	' ||
     fail_row "no prompted binding row" Rename
 row '^0	M-w	' || fail_row "no root binding row" M-w
 row '^1	Split		' || fail_row "no menu item row" Split
 row '^1	Split			[0-9]*	$' || fail_row "a menu item has tags" Split
 row '^1	Never	' && fail_row "a hidden menu item was offered" Never
-row '^0	choose-tree	' || fail_row "no choose-tree row" choose-tree
+row '^0	session choose	' || fail_row "no session choose row" 'session choose'
 row '^2	1: second	1 panes	' || fail_row "no window under a session" second
 # An alias that runs a menu through run-shell -C, as send-to-session does: its format
 # is expanded and its menu is a folder (building it once crashed the server).
 row '^0	go-to	alias for run-shell' || fail_row "no run-shell -C alias row" go-to
 row '^1	0		' || fail_row "no item in the run-shell -C menu" "^1	0"
-row "^0	go-nowhere	alias for run-shell.*		[0-9]*	run shell miscellaneous\$" ||
+row "^0	go-nowhere	alias for run-shell.*		[0-9]*	shell run miscellaneous\$" ||
     fail_row "no row for a run-shell -C menu with nothing in it" go-nowhere
 # An alias that takes a command's name replaces that command's row, as typing
 # the name runs the alias.
@@ -122,8 +122,8 @@ statuses_are() {
 	    tr -d '\r' | tr '\n' ' ')" = "$2 " ]
 }
 for state in working waiting 'done'; do
-	palette "pick=$state" under=set-session-status
-	row '^0	set-session-status	[^	]*		[0-9]*	' ||
+	palette "pick=$state" 'under=session set-status'
+	row '^0	session set-status	[^	]*		[0-9]*	' ||
 	    fail_row "set-session-status still asks for text" set-session-status
 	row "^1	$state			[0-9]*	$" ||
 	    fail_row "no $state choice" "$state"
@@ -133,8 +133,8 @@ for state in working waiting 'done'; do
 	    { echo "session choice changed another session"; exit 1; }
 done
 for state in working waiting 'done'; do
-	palette "pick=$state" under=set-window-status
-	row '^0	set-window-status	[^	]*		[0-9]*	' ||
+	palette "pick=$state" 'under=tab set-status'
+	row '^0	tab set-status	[^	]*		[0-9]*	' ||
 	    fail_row "set-window-status still asks for text" set-window-status
 	wait_until statuses_are "$status_session" "$state done" ||
 	    { echo "window choice $state did not set only its window"; exit 1; }
@@ -152,12 +152,12 @@ wait_until window_name_is 'pal "q" é' ||
     { echo "rename got: $(window_name)"; exit 1; }
 
 # A command that takes one argument is typed in the picker.
-palette pick=rename-window 'text=two words'
+palette 'pick=tab rename' 'text=two words'
 wait_until window_name_is 'two words' ||
     { echo "rename-window got: $(window_name)"; exit 1; }
 
 # A choice in a chooser's folder runs on the pressing client.
-palette 'pick=1: second' under=choose-tree
+palette 'pick=1: second' 'under=session choose'
 wait_until window_name_is second ||
     { echo "choose-tree pick went to: $(window_name)"; exit 1; }
 

@@ -17,37 +17,37 @@ bars_are() {
 	    { echo "$2 changed another session"; exit 1; }
 }
 
-palette pick=toggle-status-bars
-for command in toggle-status-bars toggle-window-bar toggle-session-bar; do
+palette 'pick=bar toggle'
+for command in 'bar toggle' 'bar toggle tab' 'bar toggle session'; do
 	row "^0	$command	[^	]*		[0-9]*	" ||
 	    fail_row "no directly selectable $command row" "$command"
 done
 bars_are 2 toggle-status-bars
-palette pick=toggle-session-bar
+palette 'pick=bar toggle session'
 bars_are 1 toggle-session-bar
-palette pick=toggle-window-bar
+palette 'pick=bar toggle tab'
 bars_are 0 toggle-window-bar
-palette pick=toggle-session-bar
+palette 'pick=bar toggle session'
 bars_are 1 toggle-session-bar
-palette pick=toggle-window-bar
+palette 'pick=bar toggle tab'
 bars_are 2 toggle-window-bar
-palette pick=toggle-status-bars
+palette 'pick=bar toggle'
 bars_are 0 toggle-status-bars
 
 # Starting from status off, an individual command shows only its own bar.
-palette pick=toggle-window-bar
+palette 'pick=bar toggle tab'
 bars_are 1 toggle-window-bar
 [ "$($TMUX option show -v -t "=$bar_session:" status-session-bar | tr -d '\r')" = off ] || exit 1
-palette pick=toggle-status-bars
+palette 'pick=bar toggle'
 bars_are 0 toggle-status-bars
-palette pick=toggle-session-bar
+palette 'pick=bar toggle session'
 bars_are 1 toggle-session-bar
 [ "$($TMUX option show -v -t "=$bar_session:" status-tab-bar | tr -d '\r')" = off ] || exit 1
-palette pick=toggle-status-bars
+palette 'pick=bar toggle'
 bars_are 0 toggle-status-bars
-palette pick=toggle-status-bars
+palette 'pick=bar toggle'
 bars_are 2 toggle-status-bars
-palette pick=toggle-status-bars status=130
+palette 'pick=bar toggle' status=130
 bars_are 2 cancelled-toggle
 
 # Custom multiline status formats retain their requested number of rows.
@@ -57,21 +57,21 @@ $TMUX option set -t "=$bar_session:" status 2
 bars_are 2 custom-status
 $TMUX option set -t "=$bar_session:" status on
 bars_are 0 hidden-individual-bars
-palette pick=toggle-status-bars
+palette 'pick=bar toggle'
 bars_are 2 toggle-status-bars
 
 # The session bar comes and goes as sessions are created and destroyed,
 # including when it is the only enabled row.
 $TMUX session kill -t bars-other || exit 1
 wait_until bar_height_is 1 || { echo "single session kept its session bar"; exit 1; }
-palette pick=toggle-window-bar
+palette 'pick=bar toggle tab'
 wait_until bar_height_is 0 || exit 1
 $TMUX session new -d -s bars-other </dev/null || exit 1
 bars_are 1 new-session
 $TMUX session kill -t bars-other || exit 1
 wait_until bar_height_is 0 ||
     { echo "session-only bar stayed after session ended"; exit 1; }
-palette pick=toggle-status-bars
+palette 'pick=bar toggle'
 wait_until bar_height_is 1 || exit 1
-palette pick=toggle-status-bars
+palette 'pick=bar toggle'
 wait_until bar_height_is 0 || exit 1

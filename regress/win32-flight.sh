@@ -63,7 +63,7 @@ tr -d '\r' <"$report" | grep -q ' error server ended server=[0-9]* how=killed ' 
     fail 'the report says nothing of how it ended'
 tr -d '\r' <"$report" | grep -q ' ran_as="no package' ||
     fail 'the report does not say what the server ran inside'
-tr -d '\r' <"$report" | grep -q " pid=$dead info flight event event=\"command set-option" ||
+tr -d '\r' <"$report" | grep -q " pid=$dead info flight event event=\"command option set" ||
     fail 'the report has no recent events'
 tr -d '\r' <"$report" | grep -q ' client_lost="not recorded" ' ||
     fail 'no client saw that server go'

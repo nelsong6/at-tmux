@@ -111,6 +111,6 @@ $TMUX role start tmux-sp-old.exe >/dev/null 2>&1 &&
 echo "PASS: start-program finds a program on the global PATH, not the server's"
 
 $TMUX key bind -T global-no-client 'W-`' role start x.exe || fail "bind"
-$TMUX key list -T global-no-client | grep -q 'start-program' || fail "bound key"
+$TMUX key list -T global-no-client | grep -q 'role start' || fail "bound key"
 
 echo "PASS: start-program"

@@ -41,10 +41,11 @@ $TMUX -f "$CFG" session new -d -s 'work session' -n 'build window' -x40 -y10 \
 $TMUX tab new -d -t 'work session' -n 'other window' || exit 1
 
 # The client is -c, the window or session -t.
-for c in window session; do
-	$TMUX command list copy-$c-name-to-clipboard | grep -q \
-	    "^copy-$c-name-to-clipboard \[-c target-client\] \[-t target-$c\]" || \
-	    fail "copy-$c-name-to-clipboard usage: $($TMUX command list copy-$c-name-to-clipboard)"
+for c in window:tab session:session; do
+	n=${c#*:} c=${c%:*}
+	$TMUX command list $n copy-name | grep -q \
+	    "^$n copy-name (copy-$c-name-to-clipboard) \[-c target-client\] \[-t target-$c\]" || \
+	    fail "$n copy-name usage: $($TMUX command list $n copy-name)"
 done
 
 # No client yet: nothing to copy to.

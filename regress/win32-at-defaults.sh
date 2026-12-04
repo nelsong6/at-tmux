@@ -32,7 +32,7 @@ fail() {
 value() { $TMUX option show -gv "$1" | tr -d '\r'; }
 binding() {
 	$TMUX key list -T "$1" "$2" 2>/dev/null | tr -d '\r' |
-	    sed 's/^bind-key *-T [^ ]* *[^ ]* *//'
+	    sed 's/^key bind *-T [^ ]* *[^ ]* *//'
 }
 
 # A ~/.tmux.conf is there, and is not read.
@@ -54,7 +54,7 @@ binding root M-Tab | grep -q -- '--open windows' ||
     fail "Alt+Tab does not open the windows folder"
 binding root M-BTab | grep -q -- '--open windows' ||
     fail "Alt+Shift+Tab does not open the windows folder"
-[ "$(binding prefix t)" = new-window ] || fail "prefix t is $(binding prefix t)"
+[ "$(binding prefix t)" = "tab new" ] || fail "prefix t is $(binding prefix t)"
 echo 'PASS: the built-in settings are there'
 
 # No default starts a program by a path (ordos.md 2.1): the world's tools are roles
@@ -63,7 +63,7 @@ echo 'PASS: the built-in settings are there'
 # where tools are started: key bindings, @ options and command aliases
 # (default-shell is the PC's own shell, a guest).
 by_path=$({ $TMUX key list; $TMUX option show -g; $TMUX option show -gw; $TMUX option show -s; } \
-    2>/dev/null | tr -d '\r' | grep -e '^bind-key' -e '^@' -e '^command-alias' |
+    2>/dev/null | tr -d '\r' | grep -e '^key bind' -e '^@' -e '^command-alias' |
     grep -i -e 'program files' -e '/current/' \
     -e '[a-z]:/[^ ]*\.exe' -e '[a-z]:\\[^ ]*\.exe')
 [ -z "$by_path" ] || fail "a default starts a program by a path: $by_path"

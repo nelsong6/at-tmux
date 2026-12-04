@@ -29,7 +29,7 @@ $TMUX option show -g terminal-overrides | grep -q 'xterm-256color:Eneks=' ||
 	fail "xterm-256color isn't asked for the kitty keyboard protocol"
 $TMUX option show -g terminal-features | grep -q 'xterm-256color:extkeys' ||
 	fail "xterm-256color has no extended keys"
-$TMUX key list -T root C-Tab 2>/dev/null | grep -q 'next-window$' ||
+$TMUX key list -T root C-Tab 2>/dev/null | grep -q 'tab next$' ||
 	fail "Ctrl+Tab isn't the next window"
 $TMUX key list -T root C-b 2>/dev/null | grep -q '@at-menu' ||
 	fail "Ctrl+B isn't the at menu"
@@ -44,7 +44,7 @@ $TMUX key list -T ctrl-t C-c 2>/dev/null | grep -q 'launch-claude' ||
 $TMUX key list -T ctrl-t C-c 2>/dev/null | grep -q 'world_file}[^ ]* at-claude -pick-repo' ||
 	fail "Ctrl+T Ctrl+C doesn't start at-claude from the world's file"
 BY_PATH=$({ $TMUX key list; $TMUX option show -g; $TMUX option show -gw; $TMUX option show -s; } 2>/dev/null |
-	grep -e '^bind-key' -e '^@' -e '^command-alias' |
+	grep -e '^key bind' -e '^@' -e '^command-alias' |
 	grep -i -e 'program files' -e '/current/' -e '/at-home/[^ ]*\.exe')
 [ -z "$BY_PATH" ] || fail "a default starts a program by a path: $BY_PATH"
 case "$($TMUX message show -p '#{world_file}')" in
@@ -52,7 +52,7 @@ case "$($TMUX message show -p '#{world_file}')" in
 *) fail "#{world_file} isn't this server's own file: $($TMUX message show -p '#{world_file}')" ;;
 esac
 
-# The at server, -L at, gets the Win key (raise-window: the sessions role shows the world's one window) and its session set;
+# The at server, -L at, gets the Win key (window raise: the sessions role shows the world's one window) and its session set;
 # a server of another name, as above, gets neither. Its HOME is the test's, so the
 # session set is the test's too.
 $TMUX key list -T global 2>/dev/null | grep -q . && fail "a server not named at has global keys"
@@ -60,14 +60,14 @@ AT_DIR=$(mktemp -d)
 AT="$TEST_TMUX -S $AT_DIR/at"
 trap '$TMUX ordos end 2>/dev/null; $AT ordos end 2>/dev/null; rm -rf "$AT_DIR"' 0 1 15
 HOME=$AT_DIR $AT -f /dev/null session new -d -x80 -y24 </dev/null || exit 1
-$AT key list -T global Win 2>/dev/null | grep -q "raise-window" || fail "the at server has no Win key"
-$AT key list -T global Win 2>/dev/null | grep '@at-menu-done' | grep -q 'display-popup -C' ||
+$AT key list -T global Win 2>/dev/null | grep -q "window raise" || fail "the at server has no Win key"
+$AT key list -T global Win 2>/dev/null | grep '@at-menu-done' | grep -q 'popup open -C' ||
 	fail "the at server's Win doesn't close a menu resting on a success: $($AT key list -T global Win 2>&1)"
-$AT key list -T global C-Win 2>/dev/null | grep -q "raise-window" ||
+$AT key list -T global C-Win 2>/dev/null | grep -q "window raise" ||
 	fail "the at server has no Ctrl+Win"
-$AT key list -T global C-Win 2>/dev/null | grep -q 'display-popup' &&
+$AT key list -T global C-Win 2>/dev/null | grep -q 'popup open' &&
 	fail "the at server's Ctrl+Win closes the menu: $($AT key list -T global C-Win 2>&1)"
-$AT key list -T global-no-client C-Win 2>/dev/null | grep -q "raise-window" ||
+$AT key list -T global-no-client C-Win 2>/dev/null | grep -q "window raise" ||
 	fail "the at server has no Ctrl+Win with no client"
 [ "$($AT option show -gv @session-set-dir)" = "$AT_DIR/.tmux-session-set" ] ||
 	fail "the at server's session set is $($AT option show -gv @session-set-dir)"

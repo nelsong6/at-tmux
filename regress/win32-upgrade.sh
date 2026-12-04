@@ -82,8 +82,8 @@ $TMUX pane send-keys -tup:1.0 "echo BEFORE_MARK" Enter
 wait_for up:1.0 "^BEFORE_MARK"
 $TMUX option set -g @upgrade-test kept
 $TMUX key bind -T root F12 message show -p f12-bound
-# A binding made before an alias took its command's name (clock-mode has no
-# short name to print it by) is carried as the command, not the alias.
+# A binding made before an alias took its command's old name (clock-mode) is
+# carried as the command, printed by its noun and verb, not the alias.
 $TMUX key bind -T root F11 pane clock -t up:1.0
 $TMUX option set -s 'command-alias[100]' 'clock-mode=run-shell -C "display -p alias"'
 $TMUX buffer set -b upbuf "buffer kept"
@@ -140,7 +140,7 @@ cmp -s "$BG_BEFORE" "$BG_AFTER" || fail "coloured erased cells lost during upgra
 [ "$($TMUX option show -gv @upgrade-test | tr -d '\r')" = kept ] || fail "option lost"
 [ "$($TMUX buffer show -b upbuf | tr -d '\r')" = "buffer kept" ] || fail "buffer lost"
 $TMUX key list -T root F12 | grep -q f12-bound || fail "key binding lost"
-$TMUX key list -T root F11 | grep -q "clock-mode -t up:1.0" ||
+$TMUX key list -T root F11 | grep -q "pane clock -t up:1.0" ||
     fail "a binding an alias shadows was lost"
 [ "$($TMUX tab list -tup | wc -l)" -eq 2 ] || fail "window lost"
 [ "$($TMUX message show -tup:2 -p '#{tab_name}' | tr -d '\r')" = second ] ||

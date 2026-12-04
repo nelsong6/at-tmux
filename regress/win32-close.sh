@@ -197,13 +197,13 @@ $TMUX session has -t=main || fail "close-session -a closed the session kept"
 
 # The defaults: prefix & and x ask before closing, and the window and pane
 # menus offer Close beside Kill.
-$TMUX key list -T prefix '&' | grep -q 'close-window' ||
+$TMUX key list -T prefix '&' | grep -q 'tab close' ||
     fail "prefix & does not close the window"
-$TMUX key list -T prefix x | grep -q 'close-pane' ||
+$TMUX key list -T prefix x | grep -q 'pane close' ||
     fail "prefix x does not close the pane"
-$TMUX key list -T root MouseDown3Status | grep -q "Close.*close-window" ||
+$TMUX key list -T root MouseDown3Status | grep -q "Close.*tab close" ||
     fail "window menu has no Close"
-$TMUX key list -T root MouseDown3Pane | grep -q "Close.*close-pane" ||
+$TMUX key list -T root MouseDown3Pane | grep -q "Close.*pane close" ||
     fail "pane menu has no Close"
 
 # An upgrade waits while a pane is closing (only conpty.dll's consoles can

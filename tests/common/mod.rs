@@ -34,7 +34,7 @@ impl World {
         let out = world.tmux(&[
             "-f",
             conf.to_str().unwrap(),
-            "new-session",
+            "session", "new",
             "-d",
             "-s",
             "primary",
@@ -87,7 +87,7 @@ impl World {
 
 impl Drop for World {
     fn drop(&mut self) {
-        let _ = self.tmux(&["kill-server"]);
+        let _ = self.tmux(&["ordos", "end"]);
         if std::env::var_os("ATT55_LOG").is_none() {
             let _ = std::fs::remove_dir_all(&self.dir);
         }

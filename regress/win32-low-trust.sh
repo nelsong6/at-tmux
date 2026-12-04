@@ -116,41 +116,41 @@ allowed 'wait-for -S low-channel' ''
 
 # Running a program, writing a file, making a window, sending input.
 before=$(windows)
-refused 'run-shell "echo hi"' run-shell
-refused 'new-window' new-window
-refused 'new-window -d cmd.exe' new-window
-refused "split-window -t $PANE" split-window
-refused "respawn-pane -k -t $PANE" respawn-pane
-refused 'new-session -d -s b' new-session
+refused 'run-shell "echo hi"' 'shell run'
+refused 'new-window' 'tab new'
+refused 'new-window -d cmd.exe' 'tab new'
+refused "split-window -t $PANE" 'pane split'
+refused "respawn-pane -k -t $PANE" 'pane respawn'
+refused 'new-session -d -s b' 'session new'
 [ "$(windows)" = "$before" ] || fail "a refused command made a window"
-refused 'if-shell "exit 0" "display-message hi"' if-shell
-refused "send-keys -t $PANE echo Enter" send-keys
+refused 'if-shell "exit 0" "display-message hi"' 'shell if'
+refused "send-keys -t $PANE echo Enter" 'pane send-keys'
 $TMUX buffer set -b x secret || fail "set-buffer"
 SAVED=$(cygpath -w "$OUT/saved.txt")
-refused "save-buffer -b x \"$SAVED\"" save-buffer
+refused "save-buffer -b x \"$SAVED\"" 'buffer save'
 [ -e "$OUT/saved.txt" ] && fail "save-buffer wrote the file"
-refused "paste-buffer -b x -t $PANE" paste-buffer
-refused 'set-buffer -b y hi' set-buffer
-refused "capture-pane -t $PANE" capture-pane
-refused "pipe-pane -t $PANE \"cmd.exe\"" pipe-pane
-refused 'display-popup -E cmd.exe' display-popup
-refused 'bind-key -n F12 run-shell exit' bind-key
-refused 'set-hook -g after-new-window "run-shell exit"' set-hook
-refused 'set-environment -g PATH x' set-environment
+refused "paste-buffer -b x -t $PANE" 'buffer paste'
+refused 'set-buffer -b y hi' 'buffer set'
+refused "capture-pane -t $PANE" 'pane capture'
+refused "pipe-pane -t $PANE \"cmd.exe\"" 'pane pipe'
+refused 'display-popup -E cmd.exe' 'popup open'
+refused 'bind-key -n F12 run-shell exit' 'key bind'
+refused 'set-hook -g after-new-window "run-shell exit"' 'hook set'
+refused 'set-environment -g PATH x' 'environment set'
 
 # A format runs no job: refused outright, and not run when it comes from an
 # option the user set. A job is its client's and goes when the client does, so
 # each client waits (wait-for) while its job would run, and the job shows by
 # the file it writes: the normal client's, started after the one at Low,
 # writes its file and the one at Low none.
-refused 'display-message -p "#(echo hi)"' display-message
+refused 'display-message -p "#(echo hi)"' 'message show'
 JOBS=$(cygpath -m "$OUT")
 $TMUX option set -g @low-job "#(echo ran>>$JOBS/low-job)" || fail "set @low-job"
 $TMUX option set -g @job "#(echo ran>>$JOBS/job)" || fail "set @job"
 low 'display-message -p "[#{E:@low-job}]" ; wait-for low-job' >"$OUT/low-out" &
 lowjob=$!
 messaged() {
-	$TMUX message list | tr -d '\r' | grep -q "command: wait-for $1"
+	$TMUX message list | tr -d '\r' | grep -q "command: channel wait $1"
 }
 wait_until messaged low-job || fail "the client at Low didn't reach wait-for"
 $TMUX message show -p '#{E:@job}' \; channel wait job >/dev/null &
@@ -179,14 +179,14 @@ refused "set -pF -t $PANE @strip-plan \"#{l:#{E:@at-menu}}\"" @strip-plan
 refused "set -a -p -t $PANE @strip-plan x" -a
 
 # The commands if-shell -F and source-file run are checked in turn.
-refused 'if -F 1 "run-shell exit"' run-shell
+refused 'if -F 1 "run-shell exit"' 'shell run'
 printf 'set -p -t %s @strip-who agent\n' "$PANE" >"$OUT/ok.conf"
 printf 'new-window -d\n' >"$OUT/bad.conf"
 allowed "source-file \"$(cygpath -w "$OUT/ok.conf")\"" ''
 [ "$($TMUX option show -pqv -t "$PANE" @strip-who | tr -d '\r')" = agent ] ||
     fail "source-file didn't run its commands"
 before=$(windows)
-refused "source-file \"$(cygpath -w "$OUT/bad.conf")\"" new-window
+refused "source-file \"$(cygpath -w "$OUT/bad.conf")\"" 'tab new'
 [ "$(windows)" = "$before" ] || fail "a sourced new-window made a window"
 
 # A normal client is unaffected.

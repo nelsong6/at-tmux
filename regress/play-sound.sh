@@ -76,7 +76,7 @@ grep -q " info sound played path=$DIR/three.wav window=@0 " "$DIR/tmux.log" ||
 	fail "no record of the window's sound: $(cat "$DIR/tmux.log")"
 grep -q " error sound \(not \)\{0,1\}played" "$DIR/tmux.log" &&
 	fail "a sound played or held back is logged as an error: $(cat "$DIR/tmux.log")"
-grep -q " error command failed command=play-sound error=\"can't read $DIR/missing.wav" "$DIR/tmux.log" ||
+grep -q " error command failed command=\"sound play\" error=\"can't read $DIR/missing.wav" "$DIR/tmux.log" ||
 	fail "a sound that failed is not logged as an error: $(cat "$DIR/tmux.log")"
 
 $TMUX environment set -g PATH "$DIR/empty"

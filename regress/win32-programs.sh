@@ -82,17 +82,24 @@ table() {
 	    >>"$OUT/$1"
 }
 
-HEAD="system-session=if -F '#{S:#{?#{==:#{session_name},system},1,}}' {} { "
-TAIL=" ; set -t system bell-action none }"
+# What the world composes, by noun and verb (ORD-23).
+HEAD="system-session=shell if -F '#{S:#{?#{==:#{session_name},system},1,}}' {} { "
+TAIL=" ; option set -t system bell-action none }"
 NEXT="-t system: -o remain-on-exit=relaunch"
 # A table window's pane carries its start's readiness, which the move judges it by.
-mark() { printf ' ; set -p -t system:%s @ordos-readiness %s' "$1" "${2:-started}"; }
+mark() { printf ' ; option set -p -t system:%s @ordos-readiness %s' "$1" "${2:-started}"; }
 first() {
-	printf '%s' "new-session -d -s system -n $1 $2 ; set -w -t system:$1 @$1-window 1 ; set -w -t system:$1 remain-on-exit relaunch"
+	printf '%s' "session new -d -s system -n $1 $2 ; option set -w -t system:$1 @$1-window 1 ; option set -w -t system:$1 remain-on-exit relaunch"
 }
 
-# home-sync's programs.conf: three windows and two starts.
-CONF_ALIAS="$HEAD$(first spotify "'C:\\old\\spotify_player.exe' ''") ; new-window -d -M mail $NEXT 'C:\\old\\tuimail.exe' '' ; new-window -d -M alerts $NEXT 'C:\\old\\alerts.exe view' ''$TAIL"
+# home-sync's programs.conf: three windows and two starts, in the old
+# spelling home-sync still writes, which the world reads too.
+CONF_HEAD="system-session=if -F '#{S:#{?#{==:#{session_name},system},1,}}' {} { "
+CONF_TAIL=" ; set -t system bell-action none }"
+conf_first() {
+	printf '%s' "new-session -d -s system -n $1 $2 ; set -w -t system:$1 @$1-window 1 ; set -w -t system:$1 remain-on-exit relaunch"
+}
+CONF_ALIAS="$CONF_HEAD$(conf_first spotify "'C:\\old\\spotify_player.exe' ''") ; new-window -d -M mail $NEXT 'C:\\old\\tuimail.exe' '' ; new-window -d -M alerts $NEXT 'C:\\old\\alerts.exe view' ''$CONF_TAIL"
 CONF_STARTS="run-shell -b 'call C:\\old\\alerts.exe listen -socket #{socket_path}' ; run-shell -b 'call C:\\old\\strip-owner.exe start'"
 double() { printf '%s' "$1" | sed 's/[\\"$]/\\&/g'; }
 write_conf() {
@@ -137,13 +144,13 @@ table order <<'EOF'
 EOF
 start order
 RUN="'$PING -n 300 127.0.0.1' ''"
-alias_is "$HEAD$(first alpha "$RUN")$(mark alpha) ; new-window -d -M zeta $NEXT $RUN$(mark zeta connected) ; new-window -d -M mail $NEXT $RUN$(mark mail)$TAIL" ||
+alias_is "$HEAD$(first alpha "$RUN")$(mark alpha) ; tab new -d -M zeta $NEXT $RUN$(mark zeta connected) ; tab new -d -M mail $NEXT $RUN$(mark mail)$TAIL" ||
     fail "the windows' order: $(shows)"
 option_is s 'command-alias-note[112]' "system-session=Make the system session whole: alpha, zeta and mail" ||
     fail "the note: $($TMUX option show -sv 'command-alias-note[112]')"
 option_is s 'command-alias-tags[112]' "system-session=system session alpha zeta mail" ||
     fail "the tags: $($TMUX option show -sv 'command-alias-tags[112]')"
-option_is g @at-programs-start "start-program -R -w -- 'feed' 'alerts' 'listen' '-socket' '#{socket_path}' '-from' 'a \"b\" c\\' ; start-program -R -- 'strip-owner' 'start'" ||
+option_is g @at-programs-start "role start -R -w -- 'feed' 'alerts' 'listen' '-socket' '#{socket_path}' '-from' 'a \"b\" c\\' ; role start -R -- 'strip-owner' 'start'" ||
     fail "the starts: $(shows)"
 # The alias runs: each window in order, marked, relaunching, its program up.
 $TMUX system-session || fail "system-session"
@@ -169,8 +176,8 @@ table both <<'EOF'
 EOF
 start both
 SOCK=$($TMUX message show -p '#{socket_path}' | tr -d '\r')
-BOTH_ALIAS="$HEAD$(first spotify "'C:\\old\\spotify_player.exe' ''") ; new-window -d -M mail $NEXT 'C:\\new\\tuimail.exe --socket $SOCK' ''$(mark mail) ; new-window -d -M alerts $NEXT 'C:\\old\\alerts.exe view' ''$TAIL"
-BOTH_STARTS="run-shell -b 'call C:\\old\\strip-owner.exe start' ; start-program -R -- 'listen' '-socket' '#{socket_path}'"
+BOTH_ALIAS="$HEAD$(first spotify "'C:\\old\\spotify_player.exe' ''") ; tab new -d -M mail $NEXT 'C:\\new\\tuimail.exe --socket $SOCK' ''$(mark mail) ; tab new -d -M alerts $NEXT 'C:\\old\\alerts.exe view' ''$TAIL"
+BOTH_STARTS="run-shell -b 'call C:\\old\\strip-owner.exe start' ; role start -R -- 'listen' '-socket' '#{socket_path}'"
 alias_is "$BOTH_ALIAS" || fail "the windows of both: $(shows)"
 option_is g @at-programs-start "$BOTH_STARTS" || fail "the starts of both: $(shows)"
 option_is g @session-set-ready-file "$M/ready" || fail "the ready file"
@@ -184,7 +191,7 @@ rm "$CONF"
 $TMUX config load -q "$M/at-home/programs.conf" || fail "source-file -q"
 alias_is "$HEAD$(first mail "'C:\\new\\tuimail.exe --socket $SOCK' ''")$(mark mail)$TAIL" ||
     fail "the windows without programs.conf: $(shows)"
-option_is g @at-programs-start "start-program -R -- 'listen' '-socket' '#{socket_path}'" ||
+option_is g @at-programs-start "role start -R -- 'listen' '-socket' '#{socket_path}'" ||
     fail "the starts without programs.conf: $(shows)"
 echo "PASS: a program in both is the table's, and each source stands alone"
 

@@ -263,7 +263,7 @@ impl World {
         let out = world.tmux(&[
             "-f",
             conf.to_str().unwrap(),
-            "new-session",
+            "session", "new",
             "-d",
             "-s",
             "primary",
@@ -317,7 +317,7 @@ impl World {
 
     /// A format, displayed for a target.
     fn format(&self, target: &str, format: &str) -> String {
-        self.run(&["display-message", "-p", "-t", target, format])
+        self.run(&["message", "show", "-p", "-t", target, format])
     }
 
     /// A file in the world's folder, with forward slashes: tmux takes no
@@ -335,7 +335,7 @@ impl World {
     fn pane_program(&self, mode: &str) -> String {
         let me = std::env::current_exe().unwrap().display().to_string();
         self.run(&[
-            "new-window",
+            "tab", "new",
             "-P",
             "-F",
             "#{pane_id}",
@@ -359,7 +359,7 @@ impl World {
 
     /// The pane's text as tmux holds it, a line a row.
     fn capture(&self, pane: &str) -> Vec<String> {
-        let out = self.tmux(&["capture-pane", "-p", "-t", pane]);
+        let out = self.tmux(&["pane", "capture", "-p", "-t", pane]);
         assert!(out.status.success(), "capture-pane -t {pane}");
         String::from_utf8_lossy(&out.stdout)
             .lines()
@@ -378,14 +378,14 @@ impl World {
 
     /// The server's process ID.
     fn pid(&self) -> Option<u32> {
-        let out = self.tmux(&["display-message", "-p", "#{pid}"]);
+        let out = self.tmux(&["message", "show", "-p", "#{pid}"]);
         String::from_utf8_lossy(&out.stdout).trim().parse().ok()
     }
 }
 
 impl Drop for World {
     fn drop(&mut self) {
-        let _ = self.tmux(&["kill-server"]);
+        let _ = self.tmux(&["ordos", "end"]);
         if std::env::var_os("ATT55_LOG").is_none() {
             let _ = std::fs::remove_dir_all(&self.dir);
         }
@@ -569,9 +569,9 @@ fn a_key_started_program_answers_with_its_pane() {
         ("ATT55_WHERE_WORLD", world.name.as_str()),
         ("ATT55_WHERE_OUT", out_text.as_str()),
     ] {
-        world.run(&["set-environment", "-g", k, v]);
+        world.run(&["environment", "set", "-g", k, v]);
     }
-    world.run(&["bind-key", "-n", "F12", "run-shell", "-b", &exe]);
+    world.run(&["key", "bind", "-n", "F12", "shell", "run", "-b", &exe]);
     window.named_key(NamedKey::KeyF12);
     let deadline = Instant::now() + WAIT;
     let got = loop {
@@ -586,7 +586,7 @@ fn a_key_started_program_answers_with_its_pane() {
         );
         std::thread::sleep(Duration::from_millis(50));
     };
-    let pane = world.run(&["display-message", "-p", "-t", "primary", "#{pane_id}"]);
+    let pane = world.run(&["message", "show", "-p", "-t", "primary", "#{pane_id}"]);
     assert_eq!(
         got.trim(),
         pane.trim().trim_start_matches('%'),
@@ -705,8 +705,8 @@ fn move_notice_esc_keeps() {
     let answer = answer.recv_timeout(WAIT).expect("the move answered");
     assert_eq!(window_outcome(&answer), at_language::MoveOutcome::MoveKept);
     window.until("the notice gone", |g| !notice_shown(g));
-    world.run(&["has-session", "-t", "primary"]);
-    let clients = world.run(&["list-clients", "-F", "#{client_session}"]);
+    world.run(&["session", "has", "-t", "primary"]);
+    let clients = world.run(&["client", "list", "-F", "#{client_session}"]);
     assert!(clients.contains("primary"), "the window stays: {clients}");
     assert!(!started(&world).contains("--world"), "nothing started");
 }
@@ -810,7 +810,7 @@ fn serve_menus(mut out: std::io::Stdout) {
 
 /// The menus resident as list-roles has it: its pid and its build's folder.
 fn resident_role(world: &World) -> Option<(u32, String)> {
-    world.run(&["list-roles"]).lines().find_map(|line| {
+    world.run(&["role", "list"]).lines().find_map(|line| {
         let mut words = line.splitn(3, ' ');
         if words.next()? != "menus" {
             return None;
@@ -841,7 +841,7 @@ fn move_starts_a_resident_from_the_new_build() {
     let world = World::start("resident", "");
     let a = resident_build(&world, "a");
     let b = resident_build(&world, "b");
-    world.run(&["start-program", "-S", &a.join(MENUS).display().to_string()]);
+    world.run(&["role", "start", "-S", &a.join(MENUS).display().to_string()]);
     let (old, folder) = resident_role(&world).expect("the resident among the roles");
     assert_eq!(folder, a.display().to_string(), "its build's folder");
 
@@ -878,7 +878,7 @@ fn move_fails_a_resident_that_ends_before_it_serves() {
     let world = World::start("resident-dies", "");
     let a = resident_build(&world, "a");
     let dies = resident_build(&world, "dies");
-    world.run(&["start-program", "-S", &a.join(MENUS).display().to_string()]);
+    world.run(&["role", "start", "-S", &a.join(MENUS).display().to_string()]);
     let (old, _) = resident_role(&world).expect("the resident among the roles");
 
     let answer = move_window(&world, &dies, "", None, &["menus"])
@@ -917,7 +917,7 @@ fn a_resident_that_sends_what_cant_be_read() {
         let world = World::start(&format!("resident-{build}"), "");
         let dir = resident_build(&world, build);
         world.run(&[
-            "start-program",
+            "role", "start",
             "-S",
             &dir.join(MENUS).display().to_string(),
         ]);
@@ -953,7 +953,7 @@ fn a_resident_that_sends_what_cant_be_read() {
             }
         }
         let asked = Instant::now();
-        let shown = world.run(&["display-message", "-p", "#{pid}"]);
+        let shown = world.run(&["message", "show", "-p", "#{pid}"]);
         assert!(
             !shown.trim().is_empty(),
             "{build}: the world answered a request"
@@ -973,7 +973,7 @@ fn a_resident_that_sends_what_cant_be_read() {
 /// window's own client. Returns the window, its client's name and the resident's pid.
 fn window_with_a_menu(world: &World, menus: &std::path::Path) -> (Window, String, u32) {
     let menus = menus.display().to_string();
-    world.run(&["start-program", "-S", &menus]);
+    world.run(&["role", "start", "-S", &menus]);
     let deadline = Instant::now() + WAIT;
     let pid = loop {
         if let Some((pid, _)) = resident_role(world) {
@@ -982,10 +982,10 @@ fn window_with_a_menu(world: &World, menus: &std::path::Path) -> (Window, String
         assert!(Instant::now() < deadline, "the resident never ran");
         std::thread::sleep(Duration::from_millis(50));
     };
-    world.run(&["bind-key", "-n", "F5", "display-palette", "-S", &menus]);
+    world.run(&["key", "bind", "-n", "F5", "palette", "open", "-S", &menus]);
     let mut window = Window::attach(world, 80, 24);
     window.until("the window drawn", drawn);
-    let client = world.run(&["list-clients", "-F", "#{client_name}"]);
+    let client = world.run(&["client", "list", "-F", "#{client_name}"]);
     window.named_key(NamedKey::KeyF5);
     window.until("the menu", |g| g.text().contains(" menu "));
     (window, client, pid)
@@ -999,7 +999,7 @@ fn world_log(world: &World) -> String {
 /// A request is answered at once: the world isn't held by what it waits for.
 fn answers_at_once(world: &World, what: &str) -> String {
     let asked = Instant::now();
-    let status = world.run(&["display-message", "-p", "#{server_upgrade}"]);
+    let status = world.run(&["message", "show", "-p", "#{server_upgrade}"]);
     assert!(
         asked.elapsed() < Duration::from_secs(5),
         "{what}: a request took {:?}",
@@ -1577,7 +1577,7 @@ fn window_types_resizes_and_splits() {
     window.until("hello after the resize", |g| has_line(g, "hello"));
 
     // A split draws the border between two panes, each with its own text.
-    world.run(&["split-window", "-h", "-t", "primary"]);
+    world.run(&["pane", "split", "-h", "-t", "primary"]);
     window.until("a border between two panes", |g| border_column(g).is_some());
     window.until("both panes drawn", |g| {
         let Some(x) = border_column(g) else {
@@ -1651,7 +1651,7 @@ fn pictures_from_panes() {
 
     // The pictures go with their pane: each one the window holds is dropped.
     let ids: Vec<u32> = pics.iter().map(|p| p.0).collect();
-    world.run(&["kill-pane", "-t", &pane]);
+    world.run(&["pane", "kill", "-t", &pane]);
     window.until_window("every picture dropped", |w| {
         ids.iter().all(|id| {
             w.seen
@@ -1670,7 +1670,7 @@ fn mouse_paste_focus_and_theme() {
     window.until("the window drawn", drawn);
 
     // A click selects the pane under it.
-    world.run(&["split-window", "-h", "-t", "primary"]);
+    world.run(&["pane", "split", "-h", "-t", "primary"]);
     window.until("a border between two panes", |g| border_column(g).is_some());
     assert_ne!(world.format("primary", "#{pane_left}"), "0");
     window.click(3, 5);
@@ -1695,19 +1695,19 @@ fn mouse_paste_focus_and_theme() {
 
     // A window's focus is only what it says: none until it reports it.
     assert!(!world
-        .run(&["list-clients", "-F", "#{client_flags}"])
+        .run(&["client", "list", "-F", "#{client_flags}"])
         .contains("focused"));
     window.send(from_window::Message::Focus(Focus { focused: true }));
     window.until_window("focus in in the pane", |w| input(w, "\\e[I"));
     window.send(from_window::Message::Focus(Focus { focused: false }));
     window.until_window("focus out in the pane", |w| input(w, "\\e[I\\e[O"));
     assert!(!world
-        .run(&["list-clients", "-F", "#{client_flags}"])
+        .run(&["client", "list", "-F", "#{client_flags}"])
         .contains("focused"));
     window.send(from_window::Message::Focus(Focus { focused: true }));
     window.until_window("focus in again", |w| input(w, "\\e[I\\e[O\\e[I"));
     assert!(world
-        .run(&["list-clients", "-F", "#{client_flags}"])
+        .run(&["client", "list", "-F", "#{client_flags}"])
         .contains("focused"));
 
     window.send(from_window::Message::Colours(colours(Theme::Light)));
@@ -1735,7 +1735,7 @@ fn spare_space_background_effects() {
     let effect = dealt(&window).unwrap();
     assert!(names.contains(&effect.as_str()), "dealt {effect:?}");
     assert_eq!(
-        world.run(&["show-options", "-wqv", "-t", "primary", "@ambience-effect"]),
+        world.run(&["option", "show", "-wqv", "-t", "primary", "@ambience-effect"]),
         effect
     );
 
@@ -1759,17 +1759,17 @@ fn switch_client_with_no_client_moves_the_window() {
     let world = World::start("switch", "");
     let mut window = Window::attach(&world, 80, 24);
     window.until("the window drawn", drawn);
-    world.run(&["new-session", "-d", "-s", "other"]);
+    world.run(&["session", "new", "-d", "-s", "other"]);
     let tool = at_language::World::connect(&world.name).expect("a tool's connection");
 
     // Gap (e): a Query on a pane names the client showing it, never the
     // tool's own connection.
     let window_client = world
-        .run(&["list-clients", "-F", "#{client_session} #{client_name}"])
+        .run(&["client", "list", "-F", "#{client_session} #{client_name}"])
         .lines()
         .find_map(|l| l.trim().strip_prefix("primary ").map(str::to_string))
         .expect("the window's client");
-    let pane_id = world.run(&["display-message", "-p", "-t", "primary", "#{pane_id}"]);
+    let pane_id = world.run(&["message", "show", "-p", "-t", "primary", "#{pane_id}"]);
     let record = tool
         .query(at_language::Query {
             target: Some(at_language::Target {
@@ -1804,7 +1804,7 @@ fn switch_client_with_no_client_moves_the_window() {
     .expect("switch-client with no -c");
     let deadline = Instant::now() + WAIT;
     loop {
-        let sessions = world.run(&["list-clients", "-F", "#{client_session}"]);
+        let sessions = world.run(&["client", "list", "-F", "#{client_session}"]);
         // A tool's own connection shows in no session.
         let shown: Vec<&str> = sessions
             .lines()
@@ -1828,7 +1828,7 @@ fn exit_on_detach_and_session_end() {
     // Detached by a command: Exit (Detached), and the connection closes.
     let mut window = Window::attach(&world, 80, 24);
     window.until("the window drawn", drawn);
-    world.run(&["detach-client", "-s", "primary"]);
+    world.run(&["client", "detach", "-s", "primary"]);
     let exit = window.until_closed();
     assert_eq!(exit.reason(), ExitReason::ExitDetached);
 
@@ -1839,12 +1839,12 @@ fn exit_on_detach_and_session_end() {
     window.send(from_window::Message::Detach(Detach {}));
     let exit = window.until_closed();
     assert_eq!(exit.reason(), ExitReason::ExitDetached);
-    world.run(&["has-session", "-t", "primary"]);
+    world.run(&["session", "has", "-t", "primary"]);
 
     // The session ending ends the window's attachment.
     let mut window = Window::attach(&world, 80, 24);
     window.until("the window drawn", drawn);
-    let _ = world.tmux(&["kill-session", "-t", "primary"]);
+    let _ = world.tmux(&["session", "kill", "-t", "primary"]);
     let exit = window.until_closed();
     assert_eq!(exit.reason(), ExitReason::ExitSessionEnded);
 }
@@ -1949,7 +1949,7 @@ fn wrap_inside_margins() {
     // holds it.
     let me = std::env::current_exe().unwrap().display().to_string();
     let right = world.run(&[
-        "split-window",
+        "pane", "split",
         "-h",
         "-P",
         "-F",
@@ -2107,7 +2107,7 @@ fn carried_across_upgrade_server() {
     assert_eq!(stored(&window).len(), stores, "a picture was sent again");
 
     // It keeps working: keys reach the pane, and a new window attaches.
-    world.run(&["last-window", "-t", "primary"]);
+    world.run(&["tab", "last", "-t", "primary"]);
     window.until("the shell's window again", |g| has_line(g, "before"));
     window.text_key("echo after");
     window.named_key(NamedKey::KeyEnter);
@@ -2165,7 +2165,7 @@ fn serves_under_its_own_name_after_a_move() {
     window.until("a prompt", prompted);
     assert_ne!(world.format("primary", "#{socket_path}"), old);
     let gone = Command::new(env!("CARGO_BIN_EXE_tmux"))
-        .args(["-S", &old, "has-session"])
+        .args(["-S", &old, "session", "has"])
         .env_remove("TMUX")
         .output()
         .unwrap();
@@ -2428,7 +2428,7 @@ fn wait_shown_answers_once_the_window_has_shown() {
     assert!(shown.through >= 1 && shown.through <= told, "{shown:?}");
     assert_eq!(shown.native, 77, "the window's handle");
 
-    world.run(&["new-session", "-d", "-s", "lonely"]);
+    world.run(&["session", "new", "-d", "-s", "lonely"]);
     let lonely = ask("lonely").recv_timeout(WAIT).expect("answered");
     assert!(
         lonely
@@ -2438,7 +2438,7 @@ fn wait_shown_answers_once_the_window_has_shown() {
     );
 
     // Something new drawn, never shown: the window goes, and the wait is told.
-    world.run(&["set", "-g", "status-left", "changed"]);
+    world.run(&["option", "set", "-g", "status-left", "changed"]);
     let gone = ask("primary");
     window.until("the change drawn", |g| g.text().contains("changed"));
     // Closing, as a window does: it says so (Detach).

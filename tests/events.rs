@@ -619,7 +619,7 @@ fn a_hook_starts_a_program_with_the_dead_pane() {
             env!("CARGO_BIN_EXE_tmux"),
             "-L",
             world.name.as_str(),
-            "set-option",
+            "option", "set",
             "-g",
             "@died",
             "(the dead pane)",
@@ -967,7 +967,7 @@ fn an_error_logged_is_an_event() {
         })
         .expect("subscribe to errors"),
     );
-    let out = world.tmux(&["kill-session", "-t", "=nosuch"]);
+    let out = world.tmux(&["session", "kill", "-t", "=nosuch"]);
     assert!(!out.status.success(), "the command fails");
     let logged = next(&errors, "error_logged", |e| match e {
         event::Event::ErrorLogged(l) => Some(l),
@@ -976,7 +976,7 @@ fn an_error_logged_is_an_event() {
     assert_eq!(logged.message, "command failed", "{logged:?}");
     let keys: Vec<&str> = logged.fields.iter().map(|f| f.key.as_str()).collect();
     assert_eq!(keys, ["command", "error", "socket"], "{logged:?}");
-    assert_eq!(logged.fields[0].value, "kill-session", "{logged:?}");
+    assert_eq!(logged.fields[0].value, "session kill", "{logged:?}");
     assert!(logged.fields[1].value.contains("nosuch"), "{logged:?}");
     assert!(logged.time > 0, "{logged:?}");
 }
@@ -984,7 +984,7 @@ fn an_error_logged_is_an_event() {
 /// The errors `n` failing commands log, each naming its own session (`=gone<i>`).
 fn log_errors(world: &World, from: u32, n: u32) {
     for i in from..from + n {
-        let out = world.tmux(&["kill-session", "-t", &format!("=gone{i}")]);
+        let out = world.tmux(&["session", "kill", "-t", &format!("=gone{i}")]);
         assert!(!out.status.success(), "kill-session =gone{i} fails");
     }
 }
@@ -1081,7 +1081,7 @@ fn errors_logged_before_a_subscribe_reach_it() {
         panic!("upgrade-server needs conpty.dll and OpenConsole.exe beside {exe}");
     }
     let server = |w: &World| {
-        String::from_utf8_lossy(&w.tmux(&["display-message", "-p", "#{pid}"]).stdout)
+        String::from_utf8_lossy(&w.tmux(&["message", "show", "-p", "#{pid}"]).stdout)
             .trim()
             .to_string()
     };
@@ -1172,7 +1172,7 @@ fn a_moved_sessions_role_starts_no_background_role_again() {
     let out = at(&[
         "-f",
         conf.to_str().unwrap(),
-        "new-session",
+        "session", "new",
         "-d",
         "-s",
         "primary",
@@ -1223,7 +1223,7 @@ fn a_moved_sessions_role_starts_no_background_role_again() {
         std::thread::sleep(Duration::from_millis(50));
     }
     // The new build's own start-up commands run before any client's.
-    world.tmux(&["display", "-p", "x"]);
+    world.tmux(&["message", "show", "-p", "x"]);
     let after_starts = starts();
     assert_eq!(
         after_starts, before_starts,

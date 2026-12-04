@@ -35,8 +35,8 @@ new-window) set -- -a -t w:home -o remain-on-exit=failed ;;
 	fi
 	grep -q "can't start tmux41-no-such-program.exe" "$OUT/reply" || fail "$command lost the caller's error: $(cat "$OUT/reply")"
 done
-grep -q " pid=$PID error command failed command=new-window error=\"create window failed: can't start tmux41-no-such-program.exe" "$LOG" || fail "new-window failure not logged: $(cat "$LOG")"
-grep -q " error command failed command=split-window error=\"create pane failed: can't start tmux41-no-such-program.exe" "$LOG" || fail "split failure not logged"
+grep -q " pid=$PID error command failed command=\"tab new\" error=\"create window failed: can't start tmux41-no-such-program.exe" "$LOG" || fail "new-window failure not logged: $(cat "$LOG")"
+grep -q " error command failed command=\"pane split\" error=\"create pane failed: can't start tmux41-no-such-program.exe" "$LOG" || fail "split failure not logged"
 grep -q "^$(date +%Y)-[0-9-]*T[0-9:.]*\([-+][0-9:]*\|Z\) pid=" "$LOG" || fail "error time is not current, with its zone"
 grep -q " socket=[^ ]*$TEST_SOCKET" "$LOG" || fail "the line names no socket"
 [ "$($TMUX tab list -t w | wc -l)" -eq 1 ] || fail "failed window remains"

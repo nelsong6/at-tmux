@@ -52,15 +52,54 @@
 #define AT_PROGRAMS_ALIAS 112
 #define AT_PROGRAMS_SOCKET "{socket}"
 
-/* What home-sync writes around system-session's windows. */
+/*
+ * What home-sync writes around system-session's windows. Written by noun and
+ * verb (ORD-23); programs.conf is read in either spelling, since home-sync
+ * writes the old one until its own step of the names moves it.
+ */
 #define AT_ALIAS_HEAD \
 	"system-session=shell if -F '#{S:#{?#{==:#{session_name},system},1,}}' {} { "
 #define AT_ALIAS_TAIL " ; option set -t system bell-action none }"
 #define AT_ALIAS_FIRST "session new -d -s system -n "
 #define AT_ALIAS_NEXT "tab new -d -M "
 #define AT_ALIAS_NEXT_OPTIONS " -t system: -o remain-on-exit=relaunch "
+static const char *const at_alias_heads[] = { AT_ALIAS_HEAD,
+	"system-session=if -F '#{S:#{?#{==:#{session_name},system},1,}}' {} { ",
+	NULL };
+static const char *const at_alias_tails[] = { AT_ALIAS_TAIL,
+	" ; set -t system bell-action none }", NULL };
+static const char *const at_alias_firsts[] = { AT_ALIAS_FIRST,
+	"new-session -d -s system -n ", NULL };
+static const char *const at_alias_nexts[] = { AT_ALIAS_NEXT,
+	"new-window -d -M ", NULL };
 /* How programs.conf (home-sync's) starts a background program. */
-#define AT_START_HEAD "shell run -b 'call "
+static const char *const at_start_heads[] = { "shell run -b 'call ",
+	"run-shell -b 'call ", NULL };
+
+/* The length of the first of forms that s starts with, or 0. */
+static size_t
+at_starts(const char *s, const char *const *forms)
+{
+	for (; *forms != NULL; forms++) {
+		if (strncmp(s, *forms, strlen(*forms)) == 0)
+			return (strlen(*forms));
+	}
+	return (0);
+}
+
+/* The length of the first of forms that s of len bytes ends with, or 0. */
+static size_t
+at_ends(const char *s, size_t len, const char *const *forms)
+{
+	size_t	n;
+
+	for (; *forms != NULL; forms++) {
+		n = strlen(*forms);
+		if (len >= n && strcmp(s + len - n, *forms) == 0)
+			return (n);
+	}
+	return (0);
+}
 
 struct at_program {
 	char		 *name;
@@ -842,15 +881,15 @@ at_programs_conf_windows(const char *alias, struct at_programs *declared,
 	struct at_program	 *p;
 	const char		 *cp, *end;
 	char			 *body, **parts;
-	size_t			  head = strlen(AT_ALIAS_HEAD);
-	size_t			  tail = strlen(AT_ALIAS_TAIL), len;
+	size_t			  head, tail, len, n;
 	u_int			  nparts, i, place = 0;
 
 	if (alias == NULL)
 		return;
 	len = strlen(alias);
-	if (len < head + tail || strncmp(alias, AT_ALIAS_HEAD, head) != 0 ||
-	    strcmp(alias + len - tail, AT_ALIAS_TAIL) != 0) {
+	head = at_starts(alias, at_alias_heads);
+	tail = at_ends(alias, len, at_alias_tails);
+	if (head == 0 || tail == 0 || len < head + tail) {
 		message_add("programs: programs.conf's system-session "
 		    "isn't in home-sync's form, so its windows are left out");
 		return;
@@ -859,16 +898,15 @@ at_programs_conf_windows(const char *alias, struct at_programs *declared,
 	parts = at_split(body, &nparts);
 	for (i = 0; i < nparts; i++) {
 		cp = parts[i];
-		if (strncmp(cp, AT_ALIAS_FIRST, strlen(AT_ALIAS_FIRST)) == 0) {
-			cp += strlen(AT_ALIAS_FIRST);
+		if ((n = at_starts(cp, at_alias_firsts)) != 0) {
+			cp += n;
 			if ((end = strchr(cp, ' ')) == NULL)
 				continue;
 			p = xcalloc(1, sizeof *p);
 			p->name = xstrndup(cp, end - cp);
 			p->words = xstrdup(end + 1);
-		} else if (strncmp(cp, AT_ALIAS_NEXT,
-		    strlen(AT_ALIAS_NEXT)) == 0) {
-			cp += strlen(AT_ALIAS_NEXT);
+		} else if ((n = at_starts(cp, at_alias_nexts)) != 0) {
+			cp += n;
 			if ((end = strstr(cp, AT_ALIAS_NEXT_OPTIONS)) == NULL)
 				continue;
 			p = xcalloc(1, sizeof *p);
@@ -932,12 +970,13 @@ at_programs_conf_start_declared(struct at_programs *declared, const char *start)
 	struct at_program	*p;
 	const char		*cp = start;
 	char			*file, *first;
+	size_t			 n;
 	u_int			 i;
 	int			 found = 0;
 
-	if (strncmp(cp, AT_START_HEAD, strlen(AT_START_HEAD)) != 0)
+	if ((n = at_starts(cp, at_start_heads)) == 0)
 		return (0);
-	cp += strlen(AT_START_HEAD);
+	cp += n;
 	file = at_line_word(&cp);
 	first = at_line_word(&cp);
 	/* The quote that closes run-shell's word ends the last one. */
