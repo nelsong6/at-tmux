@@ -91,4 +91,6 @@ extern const struct command_entry cmd_list_processes_entry;
 extern const struct command_entry cmd_role_usage_entry;
 extern const struct command_entry cmd_make_system_session_entry;
 
+void		 started_part_register(void);
+
 #endif /* ROLES_H */

@@ -21,7 +21,7 @@
  * A role is a process of the world's one executable: the sessions role
  * itself, a pane whose program is <folder>/ordos[.exe] <role> ... (or a name
  * linked to it, <folder>/<role>[.exe]), and a role start-program -R started
- * outside any pane, which started.c records in @ordos-started so
+ * outside any pane, which started.c records (roles' part of the move) so
  * upgrade-server carries the list. The command role (ordos move) reads each running role's
  * record from its folder, compares it with the new build's and names the roles
  * whose record changed; move-world then moves exactly those:
@@ -175,49 +175,27 @@ move_pane_pid(pid_t pid)
 	return (0);
 }
 
-/* The roles start-program -R started that still run, as @ordos-started has them. */
+/* The roles start-program -R started that still run, as roles' record has them. */
+static void
+move_started_one(void *arg, pid_t pid, int argc, char **argv)
+{
+	struct move_roles	*mr = arg;
+	char			*role, *folder, **copy;
+
+	if (!move_alive(pid) || move_pane_pid(pid))
+		return;
+	copy = cmd_copy_argv(argc, argv);
+	if (roles_role_of(argc, copy, &role, &folder) != 0) {
+		cmd_free_argv(argc, copy);
+		return;
+	}
+	move_add(mr, role, pid, folder, argc, copy, NULL);
+}
+
 static void
 move_started(struct move_roles *mr)
 {
-	struct options_entry	*o;
-	char			*copy, *line, *next, *tab, *role, *folder;
-	char			**argv;
-	int			 argc;
-	pid_t			 pid;
-
-	o = options_get_only(global_options, "@ordos-started");
-	if (o == NULL)
-		return;
-	copy = xstrdup(options_get_string(global_options, "@ordos-started"));
-	for (line = copy; line != NULL && *line != '\0'; line = next) {
-		if ((next = strchr(line, '\n')) != NULL)
-			*next++ = '\0';
-		if ((tab = strchr(line, '\t')) == NULL)
-			continue;
-		*tab++ = '\0';
-		pid = (pid_t)strtol(line, NULL, 10);
-		if (!move_alive(pid) || move_pane_pid(pid))
-			continue;
-		/* The words are tab-separated: arguments may hold spaces. */
-		argc = 0;
-		argv = NULL;
-		while (tab != NULL) {
-			char *end = strchr(tab, '\t');
-
-			if (end != NULL)
-				*end++ = '\0';
-			argv = xreallocarray(argv, argc + 2, sizeof *argv);
-			argv[argc++] = xstrdup(tab);
-			argv[argc] = NULL;
-			tab = end;
-		}
-		if (roles_role_of(argc, argv, &role, &folder) != 0) {
-			cmd_free_argv(argc, argv);
-			continue;
-		}
-		move_add(mr, role, pid, folder, argc, argv, NULL);
-	}
-	free(copy);
+	roles_started_each(move_started_one, mr);
 }
 
 static int	move_process_file(pid_t, char *, size_t);

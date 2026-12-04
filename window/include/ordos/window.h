@@ -27,15 +27,9 @@
 void	window_register(void);
 
 /*
- * What the move calls until each piece hands over its own part (step 4): a
- * window client's drawing state written and read inside its client's record
- * (the restore -1 if it can't be read), the cells a carried window client is
- * drawn by, and raise-window's waits told that the move's window came to
- * nothing.
+ * What the move calls until its step makes it the conductor's telling:
+ * raise-window's waits told that the move's window came to nothing.
  */
-void	tty_cells_upgrade_save(struct handover_writer *, unsigned int);
-int	tty_cells_upgrade_restore(struct handover_reader *, unsigned int);
-void	server_window_tty(unsigned int);
 void	raise_window_settled(void);
 
 #endif /* ORDOS_WINDOW_H */

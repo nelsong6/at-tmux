@@ -70,8 +70,9 @@ int		 started_start(int, char **, int, const char *,
 		     pid_t, int, pid_t *, uint64_t *, char **);
 /* A window's process connected (a role ready once it connects is up). */
 void		 started_connected(pid_t);
-/* What an older build started, as upgrade-server carried it. */
-void		 started_adopt(void);
+/* The move's role list: each process of the record still running, its words. */
+void		 roles_started_each(void (*)(void *, pid_t, int, char **),
+		     void *);
 
 /*
  * Told when a tool's start-program has run: the tool's process, the instance

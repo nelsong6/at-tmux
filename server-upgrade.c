@@ -14,7 +14,6 @@
 
 #include "tmux.h"
 #include "ordos/roles.h"
-#include "ordos/window.h"
 
 #ifdef HAVE_SERVER_UPGRADE
 
@@ -38,6 +37,15 @@ int			 server_upgrading;
 static uint32_t		 upgrade_version;
 /* Reading a stream tmux's upgrade-server wrote (the cutover's bridge). */
 static int		 upgrade_bridge;
+/* The clients restored, attached once every part has restored. */
+struct upgrade_attach {
+	u_int		 client;
+	u_int		 session;
+	u_int		 last;
+	uint64_t	 flags;
+};
+static struct upgrade_attach	*upgrade_attaches;
+static u_int			 upgrade_nattaches;
 static int		 upgrade_old_keys;
 
 #define UPGRADE_KEY(key) key,
@@ -1454,10 +1462,8 @@ upgrade_save_client(struct evbuffer *evb, struct client *c,
 	 */
 	upw_u32(o, (uint32_t)(c->tty.fg + 1));
 	upw_u32(o, (uint32_t)(c->tty.bg + 1));
-	if (c->flags & CLIENT_CELLS) {
-		upw_u32(o, 0);	/* no side panel (upgrade_skip_panel) */
-		tty_cells_upgrade_save((struct handover_writer *)o, c->id);
-	}
+	/* Its number, by which the other parts refer to it. */
+	upw_u32(o, c->id);
 	upw_obj(evb, o);
 	evbuffer_free(o);
 	return (0);
@@ -1506,7 +1512,6 @@ upgrade_restore_client(struct upgrade_reader *r)
 {
 	struct upgrade_reader	 o;
 	struct client		*c;
-	struct session		*s;
 #ifdef _WIN32
 	const void		*info;
 	size_t			 size;
@@ -1514,7 +1519,6 @@ upgrade_restore_client(struct upgrade_reader *r)
 	int			 fd;
 	u_int			 i, sx, sy, xpixel, ypixel, sid, lsid;
 	uint64_t		 flags;
-	char			*cause;
 
 	upr_obj(r, &o);
 #ifdef _WIN32
@@ -1590,10 +1594,10 @@ upgrade_restore_client(struct upgrade_reader *r)
 		control_upgrade_restore(&o, c);
 	} else if (flags & CLIENT_CELLS) {
 		/*
-		 * A window: cells at the size it had, showing what the old
-		 * build drew (tty_cells_start).
+		 * A window: its tty at the size it had, showing what the old
+		 * build drew; its cells are the window's part's.
 		 */
-		server_window_tty(c->id);
+		client_window_tty(c->id);
 		tty_set_size(&c->tty, sx, sy, xpixel, ypixel);
 		c->tty.flags |= TTY_INHERITED;
 	} else if (c->fd != -1) {
@@ -1607,6 +1611,9 @@ upgrade_restore_client(struct upgrade_reader *r)
 	}
 	c->tty.fg = (int)upr_u32(&o) - 1;
 	c->tty.bg = (int)upr_u32(&o) - 1;
+	/* A v6 record ends with the client's number; a v5 one has none. */
+	if (!upgrade_bridge)
+		server_client_set_id(c, upr_u32(&o));
 	/*
 	 * In a version 5 stream a tool's subscriptions follow: requests' part
 	 * takes them in the bridge (handover_old_client).
@@ -1617,32 +1624,72 @@ upgrade_restore_client(struct upgrade_reader *r)
 		o.left = 0;
 	}
 	upgrade_skip_panel(&o, upgrade_version);
-	if ((flags & CLIENT_CELLS) && o.left != 0 &&
-	    tty_cells_upgrade_restore((struct handover_reader *)&o,
-	    c->id) != 0)
-		o.error = 1;
+	/* Then a window's drawing state: the window's part takes it. */
+	if (upgrade_bridge && (flags & CLIENT_CELLS) && !o.error &&
+	    o.left != 0) {
+		handover_old_client_keep(c->id, o.p, o.left);
+		o.p += o.left;
+		o.left = 0;
+	}
 	if (o.error) {
 		r->error = 1;
 		return;
 	}
 
-	s = session_find_by_id(sid);
-	if (s == NULL)
+	/*
+	 * Attached once every part has restored (upgrade_attach_clients): a
+	 * window's cells are the window's part's, and setting its session
+	 * recalculates sizes and draws as if they were there.
+	 */
+	if (session_find_by_id(sid) == NULL)
 		return;
-	if (server_client_open(c, &cause) != 0) {
-		log_debug("%s: %s", __func__, cause);
-		free(cause);
-		r->error = 1;
-		return;
+	upgrade_attaches = xreallocarray(upgrade_attaches, upgrade_nattaches + 1,
+	    sizeof *upgrade_attaches);
+	upgrade_attaches[upgrade_nattaches].client = c->id;
+	upgrade_attaches[upgrade_nattaches].session = sid;
+	upgrade_attaches[upgrade_nattaches].last = lsid;
+	upgrade_attaches[upgrade_nattaches].flags = flags;
+	upgrade_nattaches++;
+}
+
+/* Attach each restored client to its session, as the old build had it. */
+static int
+upgrade_attach_clients(char **cause)
+{
+	struct upgrade_attach	*ua;
+	struct client		*c;
+	struct session		*s;
+	u_int			 i;
+	int			 retval = 0;
+
+	for (i = 0; i < upgrade_nattaches && retval == 0; i++) {
+		ua = &upgrade_attaches[i];
+		TAILQ_FOREACH(c, &clients, entry) {
+			if (c->id == ua->client)
+				break;
+		}
+		if (c == NULL || (s = session_find_by_id(ua->session)) == NULL)
+			continue;
+		if (server_client_open(c, cause) != 0) {
+			log_debug("%s: %s", __func__, *cause);
+			free(*cause);
+			*cause = xstrdup("can't take over the clients");
+			retval = -1;
+			break;
+		}
+		server_client_set_session(c, s);
+		if (~ua->flags & CLIENT_FOCUSED)
+			c->flags &= ~CLIENT_FOCUSED; /* set_session assumes focus */
+		c->last_session = session_find_by_id(ua->last);
+		server_client_set_key_table(c, NULL);
+		c->flags |= CLIENT_ATTACHED;
+		if (c->flags & CLIENT_CONTROL)
+			control_ready(c);
 	}
-	server_client_set_session(c, s);
-	if (~flags & CLIENT_FOCUSED)
-		c->flags &= ~CLIENT_FOCUSED;	/* set_session assumes focus */
-	c->last_session = session_find_by_id(lsid);
-	server_client_set_key_table(c, NULL);
-	c->flags |= CLIENT_ATTACHED;
-	if (c->flags & CLIENT_CONTROL)
-		control_ready(c);
+	free(upgrade_attaches);
+	upgrade_attaches = NULL;
+	upgrade_nattaches = 0;
+	return (retval);
 }
 
 /* Waiting for a quiet moment. */
@@ -1938,6 +1985,8 @@ upgrade_save(struct evbuffer *evb, int child, int child_pid, char **cause)
 	upw_u32(o, next_session_id);
 	upw_u32(o, next_window);
 	upw_u32(o, next_pane);
+	/* Client numbers, carried from stream v6 (a v5 stream has none). */
+	upw_u32(o, server_client_get_next_id());
 	upw_obj(evb, o);
 	evbuffer_free(o);
 
@@ -2109,6 +2158,8 @@ sessions_restore(struct handover_reader *hr, uint32_t version, char **cause)
 	next_session = upr_u32(&o);
 	next_window = upr_u32(&o);
 	next_pane = upr_u32(&o);
+	if (!upgrade_bridge)
+		server_client_set_next_id(upr_u32(&o));
 
 	options_upgrade_restore(r, global_options);
 #ifdef _WIN32
@@ -2179,6 +2230,11 @@ sessions_adopt(char **cause)
 {
 #ifdef _WIN32
 	struct window_pane	*wp;
+#endif
+
+	if (upgrade_attach_clients(cause) != 0)
+		return (-1);
+#ifdef _WIN32
 
 	if (win32_ipc_import(world_socket_path(), sessions_pipe, sessions_port,
 	    sessions_nonces, sessions_low) != 0) {
@@ -2192,12 +2248,11 @@ sessions_adopt(char **cause)
 #endif
 
 	/*
-	 * Hold every job the old build holds before it exits: a job whose last
-	 * handle closes ends everything in it. The record's first: a pane whose
-	 * program is a successor holds its first program's job, by that one's name
-	 * (started.c), which no pid now running gives.
+	 * Hold every pane's job the old build holds before it exits: a job whose
+	 * last handle closes ends everything in it. roles' part adopted its
+	 * record first, so a pane whose program is a successor already holds its
+	 * first program's job by name.
 	 */
-	started_adopt();
 #ifdef _WIN32
 	RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
 		if (wp->pid > 0 && wp->win32_pty != NULL)
