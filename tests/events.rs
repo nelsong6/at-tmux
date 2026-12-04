@@ -1068,17 +1068,28 @@ fn a_moved_sessions_role_starts_no_background_role_again() {
          unbind -a -T global-no-client\n",
     )
     .unwrap();
-    let entry = exe.replace(char::from(b'\\'), "/");
-    let program = |name: &str, channel: &str, keep: bool| {
+    // Programs that run until ended, as a listener does: no tmux command, which upgrade-server
+    // would wait for. Each is told apart by its count.
+    let (entry, count) = if cfg!(windows) {
+        ("C:/Windows/System32/PING.EXE", "-n")
+    } else {
+        ("/bin/sleep", "")
+    };
+    let program = |name: &str, n: &str, keep: bool| {
+        let args = if count.is_empty() {
+            format!("\"{n}\"")
+        } else {
+            format!("\"{count}\",\"{n}\",\"127.0.0.1\"")
+        };
         format!(
-            "{{\"name\":\"{name}\",\"entry\":\"{entry}\",\"args\":[\"-S\",\"{{socket}}\",\
-             \"wait-for\",\"{channel}\"],\"place\":\"at-background\",\"whole\":false,\
-             \"keep\":{keep},\"order\":0,\"serves\":[],\"restart\":[],\"readiness\":\"started\"}}\n"
+            "{{\"name\":\"{name}\",\"entry\":\"{entry}\",\"args\":[{args}],\
+             \"place\":\"at-background\",\"whole\":false,\"keep\":{keep},\"order\":0,\
+             \"serves\":[],\"restart\":[],\"readiness\":\"started\"}}\n"
         )
     };
     std::fs::write(
         world.dir.join("table"),
-        program("keeper", "keeper-waits", true) + &program("other", "other-waits", false),
+        program("keeper", "301", true) + &program("other", "302", false),
     )
     .unwrap();
     let conf = world.dir.join("tmux.conf");
@@ -1110,7 +1121,7 @@ fn a_moved_sessions_role_starts_no_background_role_again() {
             .count()
     };
     let deadline = Instant::now() + WAIT;
-    while !(started_record().contains("keeper-waits") && started_record().contains("other-waits")) {
+    while !(started_record().contains("301") && started_record().contains("302")) {
         assert!(
             Instant::now() < deadline,
             "the table's background roles never started: {}",
@@ -1137,14 +1148,23 @@ fn a_moved_sessions_role_starts_no_background_role_again() {
     }
     // The new build's own start-up commands run before any client's.
     world.tmux(&["display", "-p", "x"]);
+    let after_starts = starts();
+    let after_record = started_record();
+    // Off Windows no job ends them with the world: they are ended here, by the pids the
+    // world recorded (the record's first field).
+    if !cfg!(windows) {
+        for line in before_record.lines().chain(after_record.lines()) {
+            if let Some(pid) = line.split(',').next().filter(|p| !p.is_empty()) {
+                let _ = std::process::Command::new("kill").arg(pid).status();
+            }
+        }
+    }
     assert_eq!(
-        starts(),
-        before_starts,
+        after_starts, before_starts,
         "the new build started a background role again"
     );
     assert_eq!(
-        started_record(),
-        before_record,
+        after_record, before_record,
         "the background roles' record changed across the move"
     );
 }
