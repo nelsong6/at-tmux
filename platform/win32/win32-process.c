@@ -17,9 +17,9 @@
 #include <werapi.h>
 #include "win32-crash.h"
 #include "logline.h"
+#include "ordos/platform.h"
 
 /* Defined in flight.c. */
-void flight_crashed(const char *);
 
 /* From appmodel.h, which needs more of windows.h than this platform header sets up. */
 #define PACKAGE_FULL_NAME_MAX_LENGTH 127
@@ -123,7 +123,6 @@ memory:
 	return (0);
 }
 
-void fatalx(const char *, ...);
 
 /*
  * Each child has a thread pool wait of its own, so any number can be watched and
@@ -167,14 +166,14 @@ win32_process_watch(HANDLE hProcess, pid_t pid)
 	PTP_WAIT		 wait;
 
 	if ((w = calloc(1, sizeof *w)) == NULL)
-		fatalx("out of memory");
+		platform_fatal(0, "out of memory");
 	w->pid = pid;
 	if (!DuplicateHandle(GetCurrentProcess(), hProcess,
 	    GetCurrentProcess(), &w->process, 0, FALSE, DUPLICATE_SAME_ACCESS))
-		fatalx("can't watch process %ld: error %lu", (long)pid,
+		platform_fatal(0, "can't watch process %ld: error %lu", (long)pid,
 		    GetLastError());
 	if ((wait = CreateThreadpoolWait(process_exited, w, NULL)) == NULL)
-		fatalx("can't watch process %ld: error %lu", (long)pid,
+		platform_fatal(0, "can't watch process %ld: error %lu", (long)pid,
 		    GetLastError());
 	SetThreadpoolWait(wait, w->process, NULL);
 }
@@ -473,7 +472,6 @@ win32_process_spawn(const char *cmd, const char *cwd, char *env, int outfd)
  * installed to say where; a server started detached, or by upgrade-server, has
  * no stderr and usually no log.
  */
-void log_debug(const char *, ...);
 
 /*
  * dbghelp's default search leaves out the exe's folder, and the path stored in
@@ -504,7 +502,7 @@ win32_crash_emit(int frame, const char *function, const char *at, void *arg)
 
 	fprintf(stderr, "  #%d %s%s%s\n", frame, function, at != NULL ? " " : "",
 	    at != NULL ? at : "");
-	log_debug("  #%d %s %s", frame, function, at != NULL ? at : "");
+	platform_debug("  #%d %s %s", frame, function, at != NULL ? at : "");
 	if (f != NULL) {
 		snprintf(n, sizeof n, "%d", frame);
 		win32_crash_record(f, (long)GetCurrentProcessId(), "stack frame",
@@ -522,10 +520,10 @@ win32_crash_report(const char *what, const CONTEXT *context)
 	if (win32_crash.log[0] != '\0')
 		f = fopen(win32_crash.log, "w");
 
-	flight_crashed(what);
+	platform_crashed(what);
 	snprintf(out, sizeof out, "tmux crashed: %s", what);
 	fprintf(stderr, "%s\n", out);
-	log_debug("%s", out);
+	platform_debug("%s", out);
 	if (f != NULL)
 		win32_crash_record(f, (long)GetCurrentProcessId(), "tmux crashed",
 		    "what", what, (char *)NULL);
@@ -739,12 +737,6 @@ win32_origin(char *buf, size_t size)
 		snprintf(buf, size, "no package, %s", job ? "in a job" : "no job");
 }
 
-/* Defined in cfg.c. */
-extern char **cfg_files;
-extern unsigned int cfg_nfiles;
-extern int cfg_quiet;
-int log_get_level(void);
-int start_program_self(char *, size_t);
 
 /*
  * Launch a detached tmux server process and wait until it says it listens.
@@ -760,7 +752,8 @@ int start_program_self(char *, size_t);
  * if it could not be started or ended first.
  */
 int
-win32_launch_server(const char *label)
+win32_launch_server(const char *label, char **cfg_files, unsigned int cfg_nfiles,
+    int cfg_quiet)
 {
 	STARTUPINFOEXA si;
 	PROCESS_INFORMATION pi;
@@ -778,12 +771,12 @@ win32_launch_server(const char *label)
 	BOOL started;
 
 	/* The world's own file, not the link a typed command came in by. */
-	if (start_program_self(exe, sizeof exe) != 0)
+	if (platform_self_path(exe, sizeof exe) != 0)
 		return (-1);
 
 	len = snprintf(cmdline, sizeof cmdline,
-	    "\"%s\" %s%s-D -S \"%s\"", exe, log_get_level() > 0 ? "-v " : "",
-	    log_get_level() > 1 ? "-v " : "", label);
+	    "\"%s\" %s%s-D -S \"%s\"", exe, platform_log_level() > 0 ? "-v " : "",
+	    platform_log_level() > 1 ? "-v " : "", label);
 	for (i = 0; !cfg_quiet && i < cfg_nfiles && len < sizeof cmdline; i++)
 		len += snprintf(cmdline + len, sizeof cmdline - len,
 		    " -f \"%s\"", cfg_files[i]);
@@ -851,7 +844,7 @@ win32_launch_server(const char *label)
 	CloseHandle(readp);
 	said[got] = '\0';
 	if (strcmp(said, "listening\n") != 0) {
-		log_debug("the server ended before it listened");
+		platform_debug("the server ended before it listened");
 		return (-1);
 	}
 	return (0);

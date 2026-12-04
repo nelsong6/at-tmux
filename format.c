@@ -2798,7 +2798,7 @@ format_cb_world_file(__unused struct format_tree *ft)
 	char	*cp;
 #endif
 
-	if (start_program_self(path, sizeof path) != 0)
+	if (platform_self_path(path, sizeof path) != 0)
 		return (FORMAT_UNSET(text));
 #ifdef _WIN32
 	for (cp = path; *cp != '\0'; cp++) {

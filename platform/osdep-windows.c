@@ -11,7 +11,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "tmux.h"
+#include "compat.h"
+#include "xmalloc.h"
+#include "ordos/platform.h"
 
 #include <windows.h>
 #include <tlhelp32.h>
@@ -180,7 +182,7 @@ win32_pane_names_export(HANDLE child)
 	if (!DuplicateHandle(GetCurrentProcess(), pane_names_port, child, &dst,
 	    0, FALSE, DUPLICATE_SAME_ACCESS))
 		return;
-	options_set_string(global_options, "@ordos-names-port", 0, "%llu",
+	platform_state_set("@ordos-names-port", "%llu",
 	    (unsigned long long)(uintptr_t)dst);
 	win32_proc_export();
 }
@@ -210,23 +212,20 @@ win32_pane_jobs_untold_export(void)
 	}
 	ReleaseSRWLockExclusive(&pane_jobs_lock);
 	if (*list != '\0')
-		options_set_string(global_options, "@ordos-untold-jobs", 0, "%s",
-		    list);
+		platform_state_set("@ordos-untold-jobs", "%s", list);
 	free(list);
 }
 
 static void
 win32_pane_jobs_untold_import(void)
 {
-	struct options_entry	*o;
 	const char		*text;
 	char			*end;
 	u_long			 pid;
 
-	o = options_get_only(global_options, "@ordos-untold-jobs");
-	if (o == NULL)
+	text = platform_state_get("@ordos-untold-jobs");
+	if (text == NULL)
 		return;
-	text = options_get_string(global_options, "@ordos-untold-jobs");
 	while (text != NULL && *text != '\0') {
 		pid = strtoul(text, &end, 10);
 		if (end == text)
@@ -236,7 +235,7 @@ win32_pane_jobs_untold_import(void)
 		untold_pids[untold_npids++] = (DWORD)pid;
 		text = (*end == ',') ? end + 1 : end;
 	}
-	options_remove_or_default(o, -1, NULL);
+	platform_state_remove("@ordos-untold-jobs");
 }
 
 /* Whether the older build's job for pid told another server's port. */
@@ -258,17 +257,15 @@ win32_pane_job_untold(DWORD pid)
 void
 win32_pane_names_import(void)
 {
-	struct options_entry	*o;
 	const char		*text;
 
 	win32_pane_jobs_untold_import();
-	o = options_get_only(global_options, "@ordos-names-port");
-	if (o == NULL)
+	text = platform_state_get("@ordos-names-port");
+	if (text == NULL)
 		return;
-	text = options_get_string(global_options, "@ordos-names-port");
-	if (pane_names_port == NULL && text != NULL && *text != '\0')
+	if (pane_names_port == NULL && *text != '\0')
 		pane_names_port = (HANDLE)(uintptr_t)strtoull(text, NULL, 10);
-	options_remove_or_default(o, -1, NULL);
+	platform_state_remove("@ordos-names-port");
 	win32_proc_import();
 }
 
@@ -1462,7 +1459,7 @@ win32_proc_export(void)
 		    (u_long)pr->exit, pr->image, pr->line);
 	}
 	ReleaseSRWLockExclusive(&proc_lock);
-	options_set_string(global_options, "@ordos-processes", 0, "%.*s",
+	platform_state_set("@ordos-processes", "%.*s",
 	    (int)EVBUFFER_LENGTH(evb), (const char *)EVBUFFER_DATA(evb));
 	evbuffer_free(evb);
 }
@@ -1471,15 +1468,15 @@ win32_proc_export(void)
 static void
 win32_proc_import(void)
 {
-	struct options_entry	*o;
 	struct proc_rec		*pr;
+	const char		*text;
 	char			*copy, *line, *next, *f[9];
 	u_int			 i;
 
-	o = options_get_only(global_options, "@ordos-processes");
-	if (o == NULL)
+	text = platform_state_get("@ordos-processes");
+	if (text == NULL)
 		return;
-	copy = xstrdup(options_get_string(global_options, "@ordos-processes"));
+	copy = xstrdup(text);
 	for (line = copy; line != NULL && *line != '\0'; line = next) {
 		if ((next = strchr(line, '\n')) != NULL)
 			*next++ = '\0';
@@ -1508,7 +1505,7 @@ win32_proc_import(void)
 		ReleaseSRWLockExclusive(&proc_lock);
 	}
 	free(copy);
-	options_remove_or_default(o, -1, NULL);
+	platform_state_remove("@ordos-processes");
 }
 
 /* The base name of h's program without .exe, or NULL. */
@@ -2032,10 +2029,8 @@ win32_global_keys_read(evutil_socket_t fd, __unused short events,
 
 	if (recv((SOCKET)fd, (char *)&gk, sizeof gk, MSG_WAITALL) != sizeof gk)
 		return;
-	if (gk.key == KEYC_NONE)
-		key_trace_pressed(gk.at, (pid_t)gk.foreground);
-	else
-		key_bindings_global(gk.key, (pid_t)gk.foreground);
+	/* KEYC_NONE: a key only the trace hears (key_trace_pressed). */
+	platform_global_key(gk.key, (long)gk.foreground, gk.at);
 }
 
 /*

@@ -19,13 +19,14 @@
 
 #include <fcntl.h>
 #include <stdlib.h>
+#include <strings.h>
 #include <stropts.h>
+#include <termios.h>
 #include <unistd.h>
 
 #include "compat.h"
+#include "ordos/platform.h"
 
-void fatal(const char *, ...);
-void fatalx(const char *, ...);
 
 pid_t
 forkpty(int *master, char *name, struct termios *tio, struct winsize *ws)
@@ -57,18 +58,18 @@ forkpty(int *master, char *name, struct termios *tio, struct winsize *ws)
 		setsid();
 #ifdef TIOCSCTTY
 		if (ioctl(slave, TIOCSCTTY, NULL) == -1)
-			fatal("ioctl failed");
+			platform_fatal(1, "ioctl failed");
 #endif
 
 		if (ioctl(slave, I_PUSH, "ptem") == -1)
-			fatal("ioctl failed");
+			platform_fatal(1, "ioctl failed");
 		if (ioctl(slave, I_PUSH, "ldterm") == -1)
-			fatal("ioctl failed");
+			platform_fatal(1, "ioctl failed");
 
 		if (tio != NULL && tcsetattr(slave, TCSAFLUSH, tio) == -1)
-			fatal("tcsetattr failed");
+			platform_fatal(1, "tcsetattr failed");
 		if (ioctl(slave, TIOCSWINSZ, ws) == -1)
-			fatal("ioctl failed");
+			platform_fatal(1, "ioctl failed");
 
 		dup2(slave, 0);
 		dup2(slave, 1);

@@ -216,58 +216,59 @@ set(TMUX_SOURCES
     window-copy.c
     window-customize.c
     window-tree.c
-    xmalloc.c
+    platform/platform.c
+    platform/xmalloc.c
 )
 
 # Windows-specific osdep
 set(TMUX_OSDEP_SOURCES
-    osdep-windows.c
+    platform/osdep-windows.c
 )
 
 # compat library sources (subset needed for Windows)
 # Note: closefrom, daemon, setenv, getprogname, getpeereid, clock_gettime
-# are provided by win32/win32-compat.c; forkpty/fdforkpty are replaced by ConPTY
+# are provided by platform/win32/win32-compat.c; forkpty/fdforkpty are replaced by ConPTY
 set(TMUX_COMPAT_SOURCES
-    compat/imsg.c
-    compat/imsg-buffer.c
-    compat/vis.c
-    compat/unvis.c
-    compat/strlcpy.c
-    compat/strlcat.c
-    compat/strtonum.c
-    compat/asprintf.c
-    compat/reallocarray.c
-    compat/recallocarray.c
-    compat/explicit_bzero.c
-    compat/freezero.c
-    compat/getdtablecount.c
-    compat/getdtablesize.c
+    platform/compat/imsg.c
+    platform/compat/imsg-buffer.c
+    platform/compat/vis.c
+    platform/compat/unvis.c
+    platform/compat/strlcpy.c
+    platform/compat/strlcat.c
+    platform/compat/strtonum.c
+    platform/compat/asprintf.c
+    platform/compat/reallocarray.c
+    platform/compat/recallocarray.c
+    platform/compat/explicit_bzero.c
+    platform/compat/freezero.c
+    platform/compat/getdtablecount.c
+    platform/compat/getdtablesize.c
     # htonll.c/ntohll.c not needed - winsock2.h provides these
-    compat/base64.c
-    compat/strndup.c
+    platform/compat/base64.c
+    platform/compat/strndup.c
     # strnlen: MSVC CRT provides strnlen; we define HAVE_STRNLEN in platform.h
-    compat/memmem.c
-    compat/getline.c
-    compat/fgetln.c
-    compat/strcasestr.c
-    compat/getopt_long.c
-    compat/err.c
+    platform/compat/memmem.c
+    platform/compat/getline.c
+    platform/compat/fgetln.c
+    platform/compat/strcasestr.c
+    platform/compat/getopt_long.c
+    platform/compat/err.c
 )
 
 # win32 layer sources
 set(TMUX_WIN32_SOURCES
-    win32/win32-compat.c
-    win32/win32-crash.c
-    win32/win32-ipc.c
-    win32/win32-process.c
-    win32/win32-pty.c
-    win32/win32-signal.c
-    win32/win32-terminfo.c
-    win32/win32-tty.c
-    win32/win32-regex.c
+    platform/win32/win32-compat.c
+    platform/win32/win32-crash.c
+    platform/win32/win32-ipc.c
+    platform/win32/win32-process.c
+    platform/win32/win32-pty.c
+    platform/win32/win32-signal.c
+    platform/win32/win32-terminfo.c
+    platform/win32/win32-tty.c
+    platform/win32/win32-regex.c
 )
 
-# utf8proc answers how wide a character is. compat/utf8proc.c is not built: it passes
+# utf8proc answers how wide a character is. platform/compat/utf8proc.c is not built: it passes
 # code points in wchar_t, 16 bits here, so utf8.c calls the library directly.
 find_package(utf8proc CONFIG REQUIRED)
 
@@ -308,7 +309,7 @@ target_compile_definitions(tmux PRIVATE
     PACKAGE_NAME="tmux"
     PACKAGE_VERSION="3.6a-win32"
     TMUX_CONF="${CMAKE_INSTALL_PREFIX}/etc/tmux.conf"
-    # Functions provided by compat/ source files we compile:
+    # Functions provided by platform/compat/ source files we compile:
     # Do NOT define HAVE_X for these - compat.h needs to declare them
     # and the compat .c files provide implementations.
     # The HAVE_IMSG flag tells tmux to use the compat imsg.
@@ -324,8 +325,10 @@ target_include_directories(tmux PRIVATE
     ${CMAKE_CURRENT_BINARY_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/compat
-    ${CMAKE_CURRENT_SOURCE_DIR}/win32
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform/compat
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform/win32
 )
 
 # libevent include/link
@@ -386,7 +389,7 @@ endif()
 
 # Windows error reporting loads this to write the crash log of a process that
 # failed too abruptly to write its own.
-add_library(ordos-wer SHARED win32/ordos-wer.c win32/win32-crash.c)
+add_library(ordos-wer SHARED platform/win32/ordos-wer.c platform/win32/win32-crash.c)
 target_compile_definitions(ordos-wer PRIVATE _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(ordos-wer PRIVATE logline::logline)
 add_dependencies(tmux ordos-wer)

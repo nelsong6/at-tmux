@@ -4,7 +4,7 @@ AC_INIT([tmux], next-3.7)
 AC_PREREQ([2.60])
 
 AC_CONFIG_AUX_DIR(etc)
-AC_CONFIG_LIBOBJ_DIR(compat)
+AC_CONFIG_LIBOBJ_DIR(platform/compat)
 AM_INIT_AUTOMAKE([foreign subdir-objects])
 
 AC_CANONICAL_HOST

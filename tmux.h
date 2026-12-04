@@ -48,6 +48,7 @@
  * The core's public interface (include/ordos/, ORD-23): what the pieces see.
  * This header is the core's private one and holds the rest.
  */
+#include "ordos/platform.h"
 #include "ordos/base.h"
 #include "ordos/answer.h"
 #include "ordos/command.h"
@@ -156,268 +157,7 @@ struct winlink;
 #define VISUAL_ON 1
 #define VISUAL_BOTH 2
 
-/* No key or unknown key. */
-#define KEYC_NONE            0x000ff000000000ULL
-#define KEYC_UNKNOWN         0x000fe000000000ULL
-
-/*
- * Base for special (that is, not Unicode) keys. An enum must be at most a
- * signed int, so these are based in the highest Unicode PUA.
- */
-#define KEYC_BASE            0x0000000010e000ULL
-#define KEYC_USER            0x0000000010f000ULL
-#define KEYC_USER_END	     (KEYC_USER + KEYC_NUSER)
-
-/* Key modifier bits. */
-#define KEYC_META            0x00100000000000ULL
-#define KEYC_CTRL            0x00200000000000ULL
-#define KEYC_SHIFT           0x00400000000000ULL
-#define KEYC_SUPER           0x00800000000000ULL
-
-/* Key flag bits. */
-#define KEYC_LITERAL	     0x01000000000000ULL
-#define KEYC_KEYPAD	     0x02000000000000ULL
-#define KEYC_CURSOR	     0x04000000000000ULL
-#define KEYC_IMPLIED_META    0x08000000000000ULL
-#define KEYC_BUILD_MODIFIERS 0x10000000000000ULL
-#define KEYC_VI		     0x20000000000000ULL
-#define KEYC_SENT	     0x40000000000000ULL
-
-/* Masks for key bits. */
-#define KEYC_MASK_MODIFIERS  0x00f00000000000ULL
-#define KEYC_MASK_FLAGS      0xff000000000000ULL
-#define KEYC_MASK_KEY        0x000fffffffffffULL
-
-/* Available user keys. */
-#define KEYC_NUSER 1000
-
-/* Is this a mouse key? */
-#define KEYC_IS_MOUSE(key) \
-	(((key) & KEYC_MASK_KEY) >= KEYC_MOUSE && \
-	 ((key) & KEYC_MASK_KEY) < KEYC_BSPACE)
-
-/* Is this a Unicode key? */
-#define KEYC_IS_UNICODE(key) \
-	(((key) & KEYC_MASK_KEY) > 0x7f && \
-	 (((key) & KEYC_MASK_KEY) < KEYC_BASE || \
-	  ((key) & KEYC_MASK_KEY) >= KEYC_BASE_END) && \
-	 (((key) & KEYC_MASK_KEY) < KEYC_USER || \
-	  ((key) & KEYC_MASK_KEY) >= KEYC_USER_END))
-
-/* Is this a paste key? */
-#define KEYC_IS_PASTE(key) \
-	(((key) & KEYC_MASK_KEY) == KEYC_PASTE_START || \
-	 ((key) & KEYC_MASK_KEY) == KEYC_PASTE_END)
-
-/* Multiple click timeout. */
-#define KEYC_CLICK_TIMEOUT 300
-
-/* Mouse key codes. */
-#define KEYC_MOUSE_KEY(name)		    \
-	KEYC_ ## name ## _PANE,		    \
-	KEYC_ ## name ## _STATUS,	    \
-	KEYC_ ## name ## _STATUS_LEFT,	    \
-	KEYC_ ## name ## _STATUS_RIGHT,	    \
-	KEYC_ ## name ## _STATUS_DEFAULT,   \
-	KEYC_ ## name ## _SCROLLBAR_UP,	    \
-	KEYC_ ## name ## _SCROLLBAR_SLIDER, \
-	KEYC_ ## name ## _SCROLLBAR_DOWN,   \
-	KEYC_ ## name ## _BORDER
-#define KEYC_MOUSE_STRING(name, s)				      \
-	{ #s "Pane", KEYC_ ## name ## _PANE },			      \
-	{ #s "Status", KEYC_ ## name ## _STATUS },		      \
-	{ #s "StatusLeft", KEYC_ ## name ## _STATUS_LEFT },	      \
-	{ #s "StatusRight", KEYC_ ## name ## _STATUS_RIGHT },	      \
-	{ #s "StatusDefault", KEYC_ ## name ## _STATUS_DEFAULT },     \
-	{ #s "ScrollbarUp", KEYC_ ## name ## _SCROLLBAR_UP },         \
-	{ #s "ScrollbarSlider", KEYC_ ## name ## _SCROLLBAR_SLIDER }, \
-	{ #s "ScrollbarDown", KEYC_ ## name ## _SCROLLBAR_DOWN },     \
-	{ #s "Border", KEYC_ ## name ## _BORDER }
-
-/*
- * A single key. This can be ASCII or Unicode or one of the keys between
- * KEYC_BASE and KEYC_BASE_END.
- */
-typedef unsigned long long key_code;
-
-/* C0 control characters */
-enum {
-	C0_NUL,
-	C0_SOH,
-	C0_STX,
-	C0_ETX,
-	C0_EOT,
-	C0_ENQ,
-	C0_ASC,
-	C0_BEL,
-	C0_BS,
-	C0_HT,
-	C0_LF,
-	C0_VT,
-	C0_FF,
-	C0_CR,
-	C0_SO,
-	C0_SI,
-	C0_DLE,
-	C0_DC1,
-	C0_DC2,
-	C0_DC3,
-	C0_DC4,
-	C0_NAK,
-	C0_SYN,
-	C0_ETB,
-	C0_CAN,
-	C0_EM,
-	C0_SUB,
-	C0_ESC,
-	C0_FS,
-	C0_GS,
-	C0_RS,
-	C0_US
-};
-
-/* Special key codes. */
-enum {
-	/* Focus events. */
-	KEYC_FOCUS_IN = KEYC_BASE,
-	KEYC_FOCUS_OUT,
-
-	/* "Any" key, used if not found in key table. */
-	KEYC_ANY,
-
-	/* Paste brackets. */
-	KEYC_PASTE_START,
-	KEYC_PASTE_END,
-
-	/* Mouse keys. */
-	KEYC_MOUSE, /* unclassified mouse event */
-	KEYC_DRAGGING, /* dragging in progress */
-	KEYC_DOUBLECLICK, /* double click complete */
-	KEYC_MOUSE_KEY(MOUSEMOVE),
-	KEYC_MOUSE_KEY(MOUSEDOWN1),
-	KEYC_MOUSE_KEY(MOUSEDOWN2),
-	KEYC_MOUSE_KEY(MOUSEDOWN3),
-	KEYC_MOUSE_KEY(MOUSEDOWN6),
-	KEYC_MOUSE_KEY(MOUSEDOWN7),
-	KEYC_MOUSE_KEY(MOUSEDOWN8),
-	KEYC_MOUSE_KEY(MOUSEDOWN9),
-	KEYC_MOUSE_KEY(MOUSEDOWN10),
-	KEYC_MOUSE_KEY(MOUSEDOWN11),
-	KEYC_MOUSE_KEY(MOUSEUP1),
-	KEYC_MOUSE_KEY(MOUSEUP2),
-	KEYC_MOUSE_KEY(MOUSEUP3),
-	KEYC_MOUSE_KEY(MOUSEUP6),
-	KEYC_MOUSE_KEY(MOUSEUP7),
-	KEYC_MOUSE_KEY(MOUSEUP8),
-	KEYC_MOUSE_KEY(MOUSEUP9),
-	KEYC_MOUSE_KEY(MOUSEUP10),
-	KEYC_MOUSE_KEY(MOUSEUP11),
-	KEYC_MOUSE_KEY(MOUSEDRAG1),
-	KEYC_MOUSE_KEY(MOUSEDRAG2),
-	KEYC_MOUSE_KEY(MOUSEDRAG3),
-	KEYC_MOUSE_KEY(MOUSEDRAG6),
-	KEYC_MOUSE_KEY(MOUSEDRAG7),
-	KEYC_MOUSE_KEY(MOUSEDRAG8),
-	KEYC_MOUSE_KEY(MOUSEDRAG9),
-	KEYC_MOUSE_KEY(MOUSEDRAG10),
-	KEYC_MOUSE_KEY(MOUSEDRAG11),
-	KEYC_MOUSE_KEY(MOUSEDRAGEND1),
-	KEYC_MOUSE_KEY(MOUSEDRAGEND2),
-	KEYC_MOUSE_KEY(MOUSEDRAGEND3),
-	KEYC_MOUSE_KEY(MOUSEDRAGEND6),
-	KEYC_MOUSE_KEY(MOUSEDRAGEND7),
-	KEYC_MOUSE_KEY(MOUSEDRAGEND8),
-	KEYC_MOUSE_KEY(MOUSEDRAGEND9),
-	KEYC_MOUSE_KEY(MOUSEDRAGEND10),
-	KEYC_MOUSE_KEY(MOUSEDRAGEND11),
-	KEYC_MOUSE_KEY(WHEELUP),
-	KEYC_MOUSE_KEY(WHEELDOWN),
-	KEYC_MOUSE_KEY(SECONDCLICK1),
-	KEYC_MOUSE_KEY(SECONDCLICK2),
-	KEYC_MOUSE_KEY(SECONDCLICK3),
-	KEYC_MOUSE_KEY(SECONDCLICK6),
-	KEYC_MOUSE_KEY(SECONDCLICK7),
-	KEYC_MOUSE_KEY(SECONDCLICK8),
-	KEYC_MOUSE_KEY(SECONDCLICK9),
-	KEYC_MOUSE_KEY(SECONDCLICK10),
-	KEYC_MOUSE_KEY(SECONDCLICK11),
-	KEYC_MOUSE_KEY(DOUBLECLICK1),
-	KEYC_MOUSE_KEY(DOUBLECLICK2),
-	KEYC_MOUSE_KEY(DOUBLECLICK3),
-	KEYC_MOUSE_KEY(DOUBLECLICK6),
-	KEYC_MOUSE_KEY(DOUBLECLICK7),
-	KEYC_MOUSE_KEY(DOUBLECLICK8),
-	KEYC_MOUSE_KEY(DOUBLECLICK9),
-	KEYC_MOUSE_KEY(DOUBLECLICK10),
-	KEYC_MOUSE_KEY(DOUBLECLICK11),
-	KEYC_MOUSE_KEY(TRIPLECLICK1),
-	KEYC_MOUSE_KEY(TRIPLECLICK2),
-	KEYC_MOUSE_KEY(TRIPLECLICK3),
-	KEYC_MOUSE_KEY(TRIPLECLICK6),
-	KEYC_MOUSE_KEY(TRIPLECLICK7),
-	KEYC_MOUSE_KEY(TRIPLECLICK8),
-	KEYC_MOUSE_KEY(TRIPLECLICK9),
-	KEYC_MOUSE_KEY(TRIPLECLICK10),
-	KEYC_MOUSE_KEY(TRIPLECLICK11),
-
-	/* Backspace key. */
-	KEYC_BSPACE,
-
-	/* Function keys. */
-	KEYC_F1,
-	KEYC_F2,
-	KEYC_F3,
-	KEYC_F4,
-	KEYC_F5,
-	KEYC_F6,
-	KEYC_F7,
-	KEYC_F8,
-	KEYC_F9,
-	KEYC_F10,
-	KEYC_F11,
-	KEYC_F12,
-	KEYC_IC,
-	KEYC_DC,
-	KEYC_HOME,
-	KEYC_END,
-	KEYC_NPAGE,
-	KEYC_PPAGE,
-	KEYC_BTAB,
-
-	/* Arrow keys. */
-	KEYC_UP,
-	KEYC_DOWN,
-	KEYC_LEFT,
-	KEYC_RIGHT,
-
-	/* Numeric keypad. */
-	KEYC_KP_SLASH,
-	KEYC_KP_STAR,
-	KEYC_KP_MINUS,
-	KEYC_KP_SEVEN,
-	KEYC_KP_EIGHT,
-	KEYC_KP_NINE,
-	KEYC_KP_PLUS,
-	KEYC_KP_FOUR,
-	KEYC_KP_FIVE,
-	KEYC_KP_SIX,
-	KEYC_KP_ONE,
-	KEYC_KP_TWO,
-	KEYC_KP_THREE,
-	KEYC_KP_ENTER,
-	KEYC_KP_ZERO,
-	KEYC_KP_PERIOD,
-
-	/* Theme reporting. */
-	KEYC_REPORT_DARK_THEME,
-	KEYC_REPORT_LIGHT_THEME,
-
-	/* The Windows key pressed and released on its own (ATT-32). */
-	KEYC_WIN,
-
-	/* End of special keys. */
-	KEYC_BASE_END
-};
+/* Key codes are the platform's (ordos/keys.h): its keyboard makes them. */
 
 /* Termcap codes. */
 enum tty_code_code {
@@ -2474,9 +2214,7 @@ extern int		 ptm_fd;
 extern int		 server_keep_empty;
 extern const char	*shell_command;
 int		 checkshell(const char *);
-void		 setblocking(int, int);
 char 		*shell_argv0(const char *, int);
-uint64_t	 get_timer(void);
 const char	*sig2name(int);
 const char	*find_cwd(void);
 const char	*find_home(void);
@@ -2771,9 +2509,6 @@ struct resident_menu;
 u_int		 resident_over(struct job *);
 void		 resident_menu_set_pane(struct resident_menu *, u_int);
 int		 job_has_pid(const u_int *, size_t, u_int *);
-int		 start_program_self(char *, size_t);
-const char	*start_program_world_name(void);
-void		 at_tmux_set_world_file(const char *);
 int		 start_program_role(int, char **, pid_t *, char **);
 
 /* listening.c */
@@ -4107,53 +3842,7 @@ char		*utf8_padcstr(const char *, u_int);
 char		*utf8_rpadcstr(const char *, u_int);
 int		 utf8_cstrhas(const char *, const struct utf8_data *);
 
-/* osdep-*.c */
-char		*osdep_get_name(int, char *);
-char		*osdep_get_cwd(int);
-struct event_base *osdep_event_init(void);
-/* A process the world recorded under a role or pane (list-processes). */
-struct world_process {
-	pid_t			 pid;
-	pid_t			 parent;
-	pid_t			 owner;		/* its job's program */
-	unsigned long long	 key;		/* its job's */
-	long long		 started;	/* unix ms */
-	long long		 ended_at;	/* unix ms, 0 while it runs */
-	int			 ended;
-	long long		 exit;
-	char			*image;
-	char			*line;
-};
-/* What one job of the world's uses (role-usage). */
-struct world_usage {
-	pid_t			 owner;		/* its program */
-	long long		 cpu_ms;
-	unsigned long long	 memory;
-	unsigned long long	 peak;
-	u_int			 running;
-	u_int			 started;
-};
-#ifdef _WIN32
-char		*win32_pane_command(pid_t);
-char		*win32_pane_command_kept(pid_t);
-void		 win32_pane_commands(pid_t *, u_int, char **);
-pid_t		 win32_job_holder(pid_t);
-int		 win32_pid_same_job(pid_t, pid_t);
-u_int		 win32_processes(struct world_process **);
-u_int		 win32_usages(struct world_usage **);
-#endif
-
-/*
- * The keyboard of the desktop the server runs on (osdep-windows.c,
- * osdep-darwin-keys.c, osdep-linux-keys.c): held modifiers for
- * switch-client -H, and the global key table.
- */
-#if defined(_WIN32) || defined(__APPLE__) || defined(__linux__)
-#define HAVE_DESKTOP_KEYBOARD
-int		 desktop_modifiers_held(key_code);
-void		 desktop_global_key_add(key_code);
-void		 desktop_global_key_remove(key_code);
-#endif
+/* osdep-*.c: the platform's (ordos/platform.h). */
 
 /* utf8-combined.c */
 int		 utf8_has_zwj(const struct utf8_data *);
@@ -4172,6 +3861,7 @@ void	log_toggle(const char *);
 void	log_close(void);
 void	log_message(const char *, ...);
 void	log_prune_messages(const char *);
+void	log_vdebug(const char *, va_list);
 
 /* menu.c */
 #define MENU_NOMOUSE 0x1

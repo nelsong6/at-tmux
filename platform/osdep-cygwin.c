@@ -23,7 +23,9 @@
 #include <stdlib.h>
 #include <unistd.h>
 
-#include "tmux.h"
+#include "compat.h"
+#include "xmalloc.h"
+#include "ordos/platform.h"
 
 char *
 osdep_get_name(int fd, __unused char *tty)

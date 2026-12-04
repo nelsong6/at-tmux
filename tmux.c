@@ -400,39 +400,6 @@ shell_argv0(const char *shell, int is_login)
 	return (argv0);
 }
 
-void
-setblocking(int fd, int state)
-{
-#ifdef _WIN32
-	u_long mode = state ? 0 : 1;
-	ioctlsocket((SOCKET)fd, FIONBIO, &mode);
-#else
-	int mode;
-
-	if ((mode = fcntl(fd, F_GETFL)) != -1) {
-		if (!state)
-			mode |= O_NONBLOCK;
-		else
-			mode &= ~O_NONBLOCK;
-		fcntl(fd, F_SETFL, mode);
-	}
-#endif
-}
-
-uint64_t
-get_timer(void)
-{
-	struct timespec	ts;
-
-	/*
-	 * We want a timestamp in milliseconds suitable for time measurement,
-	 * so prefer the monotonic clock.
-	 */
-	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
-		clock_gettime(CLOCK_REALTIME, &ts);
-	return ((ts.tv_sec * 1000ULL) + (ts.tv_nsec / 1000000ULL));
-}
-
 const char *
 sig2name(int signo)
 {
@@ -559,6 +526,73 @@ getversion(void)
  * The program. A build that makes a Rust binary the program (Cargo.toml, ATT-54)
  * defines TMUX_NO_MAIN and calls this from its own main.
  */
+/*
+ * What the platform calls upward (ordos/platform.h): sessions answers for it,
+ * so the platform names nothing above it.
+ */
+static void
+tmux_platform_fatal(const char *msg, int with_errno)
+{
+	if (with_errno)
+		fatal("%s", msg);
+	fatalx("%s", msg);
+}
+
+static void
+tmux_platform_global_key(key_code key, long foreground, uint64_t at)
+{
+	/* KEYC_NONE is a key only the trace hears. */
+	if (key == KEYC_NONE)
+		key_trace_pressed(at, (pid_t)foreground);
+	else
+		key_bindings_global(key, (pid_t)foreground);
+}
+
+static const char *
+tmux_platform_key_name(key_code key)
+{
+	return (key_string_lookup_key(key, 0));
+}
+
+static const char *
+tmux_platform_state_get(const char *name)
+{
+	if (global_options == NULL ||
+	    options_get_only(global_options, name) == NULL)
+		return (NULL);
+	return (options_get_string(global_options, name));
+}
+
+static void
+tmux_platform_state_set(const char *name, const char *value)
+{
+	options_set_string(global_options, name, 0, "%s", value);
+}
+
+static void
+tmux_platform_state_remove(const char *name)
+{
+	struct options_entry	*o;
+
+	if (global_options == NULL)
+		return;
+	o = options_get_only(global_options, name);
+	if (o != NULL)
+		options_remove_or_default(o, -1, NULL);
+}
+
+static const struct platform_calls tmux_platform_calls = {
+	.debug = log_vdebug,
+	.log_level = log_get_level,
+	.fatal = tmux_platform_fatal,
+	.global_key = tmux_platform_global_key,
+	.key_name = tmux_platform_key_name,
+	.crashed = flight_crashed,
+	.state_get = tmux_platform_state_get,
+	.state_set = tmux_platform_state_set,
+	.state_remove = tmux_platform_state_remove
+};
+
 int
 tmux_main(int argc, char **argv)
 {
@@ -569,6 +603,8 @@ tmux_main(int argc, char **argv)
 	uint64_t				 flags = 0;
 	const struct options_table_entry	*oe;
 	u_int					 i;
+
+	platform_set_calls(&tmux_platform_calls);
 
 #ifdef _WIN32
 	/* Redirect CRT assertion dialogs to stderr. */

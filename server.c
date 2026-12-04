@@ -377,6 +377,9 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 	struct client	*c = NULL;
 	char		*cause = NULL;
 	struct timeval	 tv = { .tv_sec = 3600 };
+#ifdef HAVE_SYSTEMD
+	char		*activated = NULL;
+#endif
 
 #ifndef _WIN32
 	sigfillset(&set);
@@ -440,7 +443,11 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 	} else
 #endif
 #ifdef HAVE_SYSTEMD
-	server_fd = systemd_create_socket(flags, &cause);
+	server_fd = systemd_create_socket(&activated, &cause);
+	if (server_fd >= 0)
+		socket_path = activated;
+	else if (server_fd == -2)
+		server_fd = server_create_socket(flags, &cause);
 #else
 	server_fd = server_create_socket(flags, &cause);
 #endif

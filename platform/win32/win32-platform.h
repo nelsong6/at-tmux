@@ -922,7 +922,8 @@ void  win32_process_watch(HANDLE hProcess, pid_t pid);
 pid_t win32_process_spawn(const char *cmd, const char *cwd, char *env, int outfd);
 int win32_child_application(const wchar_t *cmd, const char *env,
     wchar_t **application);
-int   win32_launch_server(const char *label);
+int   win32_launch_server(const char *label, char **cfg_files,
+          unsigned int cfg_nfiles, int cfg_quiet);
 void  win32_crash_init(void);
 void  win32_full_speed(void);
 int   win32_pane_job_start(pid_t);

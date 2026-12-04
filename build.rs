@@ -13,7 +13,7 @@
 //! - Windows (the home PCs): `CMakeLists.txt`'s Windows lists and fixed defines.
 //! - Linux (the work laptop, Kubuntu): `osdep-linux*.c`, the compat files configure
 //!   picks there, and its configuration captured once in `config/linux.h`. terminfo
-//!   is the built-in xterm-256color table (`win32/win32-terminfo.c`, no Windows API)
+//!   is the built-in xterm-256color table (`platform/win32/win32-terminfo.c`, no Windows API)
 //!   rather than ncurses, as on Windows.
 //! - macOS waits for ATT-24 (see [`macos`]).
 //!
@@ -75,26 +75,26 @@ const LIBEVENT_LINUX: &[&str] = &["epoll.c", "poll.c", "select.c"];
 /// LIBOBJS there (and `compat/utf8proc.c` for `--enable-utf8proc`), and the built-in
 /// terminfo in place of ncurses.
 const TMUX_LINUX: &[&str] = &[
-    "osdep-linux.c",
-    "osdep-linux-keys.c",
-    "compat/fdforkpty.c",
-    "compat/fgetln.c",
-    "compat/freezero.c",
-    "compat/getdtablecount.c",
-    "compat/getopt_long.c",
-    "compat/getpeereid.c",
-    "compat/getprogname.c",
-    "compat/htonll.c",
-    "compat/imsg-buffer.c",
-    "compat/imsg.c",
-    "compat/ntohll.c",
-    "compat/recallocarray.c",
-    "compat/setproctitle.c",
-    "compat/strtonum.c",
-    "compat/unvis.c",
-    "compat/utf8proc.c",
-    "compat/vis.c",
-    "win32/win32-terminfo.c",
+    "platform/osdep-linux.c",
+    "platform/osdep-linux-keys.c",
+    "platform/compat/fdforkpty.c",
+    "platform/compat/fgetln.c",
+    "platform/compat/freezero.c",
+    "platform/compat/getdtablecount.c",
+    "platform/compat/getopt_long.c",
+    "platform/compat/getpeereid.c",
+    "platform/compat/getprogname.c",
+    "platform/compat/htonll.c",
+    "platform/compat/imsg-buffer.c",
+    "platform/compat/imsg.c",
+    "platform/compat/ntohll.c",
+    "platform/compat/recallocarray.c",
+    "platform/compat/setproctitle.c",
+    "platform/compat/strtonum.c",
+    "platform/compat/unvis.c",
+    "platform/compat/utf8proc.c",
+    "platform/compat/vis.c",
+    "platform/win32/win32-terminfo.c",
 ];
 
 fn main() {
@@ -123,8 +123,8 @@ fn main() {
 
 /// The work Mac's world waits for at-terminal on macOS (ATT-24). What it needs here,
 /// as Linux has: `config/darwin.h` captured from `./configure --enable-utf8proc` on the
-/// Mac; `osdep-darwin.c`, `osdep-darwin-keys.c` and configure's compat files there
-/// (`compat/daemon-darwin.c` among them); libevent's kqueue backend (`kqueue.c` is
+/// Mac; `platform/osdep-darwin.c`, `platform/osdep-darwin-keys.c` and configure's compat files there
+/// (`platform/compat/daemon-darwin.c` among them); libevent's kqueue backend (`kqueue.c` is
 /// vendored) with a `dep/libevent/darwin/` configuration from `dep/vendor.sh`; and
 /// the frameworks `osdep-darwin-keys.c` links.
 fn macos() {
@@ -147,8 +147,10 @@ fn windows(root: &Path, out: &Path) {
     let mut tmux = cc::Build::new();
     tmux.include(root)
         .include(root.join("include"))
-        .include(root.join("compat"))
-        .include(root.join("win32"))
+        .include(root.join("platform").join("include"))
+        .include(root.join("platform"))
+        .include(root.join("platform").join("compat"))
+        .include(root.join("platform").join("win32"))
         .include(out)
         .include(libevent.join("include"))
         .include(libevent.join("msvc"))
@@ -221,7 +223,9 @@ fn linux(root: &Path, out: &Path) {
     let mut tmux = cc::Build::new();
     tmux.include(root)
         .include(root.join("include"))
-        .include(root.join("compat"))
+        .include(root.join("platform").join("include"))
+        .include(root.join("platform"))
+        .include(root.join("platform").join("compat"))
         .include(out)
         .include(libevent.join("include"))
         .include(libevent.join("linux"))

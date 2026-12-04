@@ -174,7 +174,7 @@ client_connect(struct event_base *base, const char *path, uint64_t flags)
 	 * ordos-no-polling-between-our-pieces). One that ended first may have
 	 * lost a race to another client's server: either way, connect once.
 	 */
-	if (win32_launch_server(path) != 0)
+	if (win32_launch_server(path, cfg_files, cfg_nfiles, cfg_quiet) != 0)
 		log_debug("the server didn't say it listens");
 	fd = win32_ipc_connect(path);
 	if (fd != -1) {

@@ -35,7 +35,9 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "tmux.h"
+#include "compat.h"
+#include "xmalloc.h"
+#include "ordos/platform.h"
 
 #define DESKTOP_KEYBOARDS_MAX 32
 
@@ -179,7 +181,7 @@ desktop_keyboard_open(const char *name)
 	fd = open(path, O_RDONLY|O_NONBLOCK|O_CLOEXEC);
 	if (fd == -1)
 		return;
-	log_debug("%s: keyboard %s", __func__, path);
+	platform_debug("%s: keyboard %s", __func__, path);
 	kb = &desktop_keyboards[desktop_nkeyboards++];
 	kb->path = xstrdup(path);
 	kb->fd = fd;
@@ -238,7 +240,7 @@ desktop_keyboards_start(void)
 		    EV_READ|EV_PERSIST, desktop_inotify_read, NULL);
 		event_add(&desktop_inotify_event, NULL);
 	} else
-		log_debug("%s: no inotify: %s", __func__, strerror(errno));
+		platform_debug("%s: no inotify: %s", __func__, strerror(errno));
 
 	if ((d = opendir("/dev/input")) == NULL)
 		return;
@@ -387,7 +389,7 @@ desktop_keyboard_read(int fd, __unused short events, __unused void *arg)
 			continue;
 		code = ev[i].code;
 		if (desktop_super_tap(code, ev[i].value))
-			key_bindings_global(KEYC_WIN, -1);
+			platform_global_key(KEYC_WIN, -1, 0);
 		for (j = 0; j < nitems(desktop_modifier_codes); j++) {
 			if (desktop_modifier_codes[j] == code)
 				break;
@@ -409,7 +411,7 @@ desktop_keyboard_read(int fd, __unused short events, __unused void *arg)
 			    KEYC_META)
 				continue;
 			key = (modifiers & KEYC_SHIFT) ? KEYC_BTAB : '\t';
-			key_bindings_global(key|KEYC_META, -1);
+			platform_global_key(key|KEYC_META, -1, 0);
 			continue;
 		}
 		for (j = 0; j < nitems(desktop_key_chars); j++) {
@@ -422,7 +424,7 @@ desktop_keyboard_read(int fd, __unused short events, __unused void *arg)
 		if (~modifiers & KEYC_SUPER)
 			continue;
 		key = (key_code)desktop_key_chars[j].ch | modifiers;
-		key_bindings_global(key, -1);
+		platform_global_key(key, -1, 0);
 	}
 }
 

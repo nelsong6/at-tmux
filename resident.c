@@ -185,8 +185,8 @@ resident_folder(struct resident *r)
 
 	if (r->folder != NULL)
 		return (xstrdup(r->folder));
-	if (start_program_world_name() != NULL) {
-		if (start_program_self(self, sizeof self) != 0)
+	if (platform_world_file() != NULL) {
+		if (platform_self_path(self, sizeof self) != 0)
 			return (NULL);
 		path = self;
 	}
@@ -210,7 +210,7 @@ resident_folder(struct resident *r)
 static char **
 resident_argv(struct resident *r, int *argc)
 {
-	const char	*world = start_program_world_name();
+	const char	*world = platform_world_file();
 	char		**argv, *folder;
 
 	argv = xcalloc(4, sizeof *argv);

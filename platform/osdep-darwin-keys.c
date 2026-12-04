@@ -30,7 +30,9 @@
 #include <stdlib.h>
 #include <unistd.h>
 
-#include "tmux.h"
+#include "compat.h"
+#include "xmalloc.h"
+#include "ordos/platform.h"
 
 /* Are all the modifiers in a key still physically held? */
 int
@@ -159,8 +161,8 @@ desktop_keys_update(void)
 			if (!desktop_key_hotkey(dk->key, &code, &mods) ||
 			    RegisterEventHotKey(code, mods, id,
 			    GetEventDispatcherTarget(), 0, &dk->ref) != noErr) {
-				log_debug("%s: can't register %s", __func__,
-				    key_string_lookup_key(dk->key, 0));
+				platform_debug("%s: can't register %s", __func__,
+				    platform_key_name(dk->key));
 				dk->ref = NULL;
 				dk->wanted = 0;
 				dk->key = KEYC_NONE;
@@ -194,7 +196,7 @@ desktop_keys_read(int fd, __unused short events, __unused void *arg)
 	key_code	key;
 
 	if (read(fd, &key, sizeof key) == sizeof key)
-		key_bindings_global(key, -1);
+		platform_global_key(key, -1, 0);
 }
 
 /* Start the hotkey thread, once, when the global table first gets a key. */

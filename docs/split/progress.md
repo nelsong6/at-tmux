@@ -56,7 +56,41 @@ without tmux.h cannot reach a private struct and still build).
   registry's): core calls by name: platform 98, roles 22, move 24, requests 28, window 29,
   flight 19.
 
+Run on upstairspc (join-ordos-2, `D:\agents\split`, at 2f5b71e4): Windows fmt, build, clippy
+clean, tests events 12, requests 30 + 12 ignored, window 21; Linux fmt, build, clippy clean
+(no implicit declaration under the new flag), tests events 12, requests 13 + 5 ignored,
+window 21. Regress: see below.
+
+## Step 2: platform (done)
+
+- Moved: `win32/` to `platform/win32/`, `compat/` to `platform/compat/`, `osdep-*.c` to
+  `platform/`, `compat.h` and `xmalloc.h` to `platform/include/`, and `xmalloc.c` to
+  `platform/` (allocation is the bottom layer: the platform allocates, and moving it there is
+  what lets the platform name nothing above it; base.h still declares it for the pieces).
+- New: `platform/include/ordos/platform.h` (the platform's interface) and
+  `platform/include/ordos/keys.h` (the key codes, carved out of tmux.h: the keyboard makes
+  them). `platform/platform.c` holds the table of calls upward and what moved down into the
+  platform: `get_timer`, `setblocking` (from tmux.c), and the world's own file
+  (`platform_self_path`, `platform_world_file`, `platform_set_world_file`, from
+  cmd-start-program.c's `start_program_self` and `start_program_world_name`; the Rust
+  entry's `at_tmux_set_world_file` is kept as a name for it).
+- Upward calls became the table sessions hands the platform first thing in `tmux_main`
+  (`platform_set_calls`, tmux.c): the log and its level, fatal, a global key pressed (the
+  binding, or the key trace for `KEYC_NONE`), a key's name, a crash (`flight_crashed`), and
+  the state the platform carries across a move (`@ordos-names-port`, `@ordos-untold-jobs`,
+  `@ordos-processes`), still in hidden options until the move's parts carry it (step 4).
+- Arguments instead of reaching up: `win32_launch_server` takes the config files from
+  client.c; `systemd_create_socket` returns -2 when not socket-activated and server.c makes
+  its own socket (and sets `socket_path`).
+- Include paths: `include`, `platform/include`, `platform`, `platform/compat` (its
+  angle-bracket `<imsg.h>`), and on Windows `platform/win32`, in build.rs, CMakeLists.txt and
+  Makefile.am (autotools' `AC_CONFIG_LIBOBJ_DIR(platform/compat)`). wer/ builds from
+  `platform/win32/`.
+- Measured: platform calls nothing above it (0 private, 0 public, 0 to other pieces), and no
+  platform file includes tmux.h. The core calls the platform by name (109), as sessions
+  depends on it. Built on Windows here (-j 4); compat files not built in any of our builds
+  (aix, haiku, hpux, sunos forkpty; systemd) were changed the same way unbuilt.
+
 ## Next
 
-Step 2, platform. Then flight, requests, the window link, roles; then the move; then the
-crates.
+Step 3: flight, then requests, the window link, roles. Then the move; then the crates.

@@ -128,7 +128,7 @@ cmd_open_outside_is_world(const char *target, const char *dir)
 	wchar_t				 joined[MAX_PATH];
 	int				 is = 0, have = 0;
 
-	if (start_program_self(self, sizeof self) != 0)
+	if (platform_self_path(self, sizeof self) != 0)
 		return (0);
 	wself = cmd_open_outside_wide(self);
 	if (cmd_open_outside_id(wself, &self_id) != 0) {
@@ -224,7 +224,7 @@ cmd_open_outside_exec(struct cmd *self, struct cmdq_item *item)
 		char	self_path[4096];
 		struct stat	sa, sb;
 
-		if (start_program_self(self_path, sizeof self_path) == 0 &&
+		if (platform_self_path(self_path, sizeof self_path) == 0 &&
 		    stat(self_path, &sa) == 0 && stat(target, &sb) == 0 &&
 		    sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino) {
 #endif

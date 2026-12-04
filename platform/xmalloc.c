@@ -21,7 +21,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "tmux.h"
+#include "compat.h"
+#include "xmalloc.h"
+#include "ordos/platform.h"
 
 void *
 xmalloc(size_t size)
@@ -29,10 +31,10 @@ xmalloc(size_t size)
 	void *ptr;
 
 	if (size == 0)
-		fatalx("xmalloc: zero size");
+		platform_fatal(0, "xmalloc: zero size");
 	ptr = malloc(size);
 	if (ptr == NULL)
-		fatalx("xmalloc: allocating %zu bytes: %s",
+		platform_fatal(0, "xmalloc: allocating %zu bytes: %s",
 		    size, strerror(errno));
 	return ptr;
 }
@@ -43,10 +45,10 @@ xcalloc(size_t nmemb, size_t size)
 	void *ptr;
 
 	if (size == 0 || nmemb == 0)
-		fatalx("xcalloc: zero size");
+		platform_fatal(0, "xcalloc: zero size");
 	ptr = calloc(nmemb, size);
 	if (ptr == NULL)
-		fatalx("xcalloc: allocating %zu * %zu bytes: %s",
+		platform_fatal(0, "xcalloc: allocating %zu * %zu bytes: %s",
 		    nmemb, size, strerror(errno));
 	return ptr;
 }
@@ -63,10 +65,10 @@ xreallocarray(void *ptr, size_t nmemb, size_t size)
 	void *new_ptr;
 
 	if (nmemb == 0 || size == 0)
-		fatalx("xreallocarray: zero size");
+		platform_fatal(0, "xreallocarray: zero size");
 	new_ptr = reallocarray(ptr, nmemb, size);
 	if (new_ptr == NULL)
-		fatalx("xreallocarray: allocating %zu * %zu bytes: %s",
+		platform_fatal(0, "xreallocarray: allocating %zu * %zu bytes: %s",
 		    nmemb, size, strerror(errno));
 	return new_ptr;
 }
@@ -77,10 +79,10 @@ xrecallocarray(void *ptr, size_t oldnmemb, size_t nmemb, size_t size)
 	void *new_ptr;
 
 	if (nmemb == 0 || size == 0)
-		fatalx("xrecallocarray: zero size");
+		platform_fatal(0, "xrecallocarray: zero size");
 	new_ptr = recallocarray(ptr, oldnmemb, nmemb, size);
 	if (new_ptr == NULL)
-		fatalx("xrecallocarray: allocating %zu * %zu bytes: %s",
+		platform_fatal(0, "xrecallocarray: allocating %zu * %zu bytes: %s",
 		    nmemb, size, strerror(errno));
 	return new_ptr;
 }
@@ -91,7 +93,7 @@ xstrdup(const char *str)
 	char *cp;
 
 	if ((cp = strdup(str)) == NULL)
-		fatalx("xstrdup: %s", strerror(errno));
+		platform_fatal(0, "xstrdup: %s", strerror(errno));
 	return cp;
 }
 
@@ -101,7 +103,7 @@ xstrndup(const char *str, size_t maxlen)
 	char *cp;
 
 	if ((cp = strndup(str, maxlen)) == NULL)
-		fatalx("xstrndup: %s", strerror(errno));
+		platform_fatal(0, "xstrndup: %s", strerror(errno));
 	return cp;
 }
 
@@ -126,7 +128,7 @@ xvasprintf(char **ret, const char *fmt, va_list ap)
 	i = vasprintf(ret, fmt, ap);
 
 	if (i == -1)
-		fatalx("xasprintf: %s", strerror(errno));
+		platform_fatal(0, "xasprintf: %s", strerror(errno));
 
 	return i;
 }
@@ -150,12 +152,12 @@ xvsnprintf(char *str, size_t len, const char *fmt, va_list ap)
 	int i;
 
 	if (len > INT_MAX)
-		fatalx("xsnprintf: len > INT_MAX");
+		platform_fatal(0, "xsnprintf: len > INT_MAX");
 
 	i = vsnprintf(str, len, fmt, ap);
 
 	if (i < 0 || i >= (int)len)
-		fatalx("xsnprintf: overflow");
+		platform_fatal(0, "xsnprintf: overflow");
 
 	return i;
 }

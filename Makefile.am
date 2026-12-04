@@ -6,8 +6,8 @@ CLEANFILES = tmux.1.mdoc tmux.1.man cmd-parse.c \
 # Distribution tarball options.
 EXTRA_DIST = \
 	CHANGES README README.ja COPYING example_tmux.conf \
-	osdep-*.c mdoc2man.awk tmux.1 tools/palette-descriptions.c
-dist_EXTRA_tmux_SOURCES = compat/*.[ch]
+	platform/osdep-*.c mdoc2man.awk tmux.1 tools/palette-descriptions.c
+dist_EXTRA_tmux_SOURCES = platform/compat/*.[ch]
 
 # Preprocessor flags.
 AM_CPPFLAGS += @XOPEN_DEFINES@ \
@@ -41,7 +41,7 @@ AM_CFLAGS += -Wno-deprecated-declarations -Wno-macro-redefined
 endif
 AM_CPPFLAGS += -DDEBUG
 endif
-AM_CPPFLAGS += -iquote. -I$(srcdir)/include
+AM_CPPFLAGS += -iquote. -I$(srcdir)/include -I$(srcdir)/platform/include -I$(srcdir)/platform -I$(srcdir)/platform/compat
 endif
 
 # Set flags for Solaris.
@@ -168,7 +168,7 @@ dist_tmux_SOURCES = \
 	cmd-wait-for.c \
 	cmd.c \
 	colour.c \
-	compat.h \
+	platform/include/compat.h \
 	control-notify.c \
 	control.c \
 	environ.c \
@@ -244,9 +244,10 @@ dist_tmux_SOURCES = \
 	window-customize.c \
 	window-tree.c \
 	window.c \
-	xmalloc.c \
-	xmalloc.h
-nodist_tmux_SOURCES = osdep-@PLATFORM@.c
+	platform/platform.c \
+	platform/xmalloc.c \
+	platform/include/xmalloc.h
+nodist_tmux_SOURCES = platform/osdep-@PLATFORM@.c
 
 # display-palette's command descriptions, from tmux.1, by a tool built for
 # the build host.
@@ -257,28 +258,28 @@ palette-descriptions.h: $(srcdir)/tools/palette-descriptions.c $(srcdir)/tmux.1
 
 # Add compat file for forkpty.
 if NEED_FORKPTY
-nodist_tmux_SOURCES += compat/forkpty-@PLATFORM@.c
+nodist_tmux_SOURCES += platform/compat/forkpty-@PLATFORM@.c
 endif
 
 # The desktop's keyboard on macOS: held modifiers and global keys.
 if IS_DARWIN
-dist_tmux_SOURCES += osdep-darwin-keys.c
+dist_tmux_SOURCES += platform/osdep-darwin-keys.c
 AM_LDFLAGS += -framework Carbon -framework ApplicationServices
 endif
 
 # The desktop's keyboard on Linux: evdev, for held modifiers and global keys.
 if IS_LINUX
-dist_tmux_SOURCES += osdep-linux-keys.c
+dist_tmux_SOURCES += platform/osdep-linux-keys.c
 endif
 
 # Add compat file for systemd.
 if HAVE_SYSTEMD
-nodist_tmux_SOURCES += compat/systemd.c
+nodist_tmux_SOURCES += platform/compat/systemd.c
 endif
 
 # Add compat file for utf8proc.
 if HAVE_UTF8PROC
-nodist_tmux_SOURCES += compat/utf8proc.c
+nodist_tmux_SOURCES += platform/compat/utf8proc.c
 endif
 
 # Images: sixel, kitty graphics and Unicode placeholders.

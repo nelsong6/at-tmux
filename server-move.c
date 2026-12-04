@@ -360,7 +360,7 @@ move_roles(struct move_roles *mr)
 	u_int			 i;
 
 	memset(mr, 0, sizeof *mr);
-	if (start_program_self(self, sizeof self) == 0 &&
+	if (platform_self_path(self, sizeof self) == 0 &&
 	    (folder = move_folder(self)) != NULL) {
 		argv = xcalloc(2, sizeof *argv);
 		argv[0] = xstrdup(self);
@@ -553,7 +553,7 @@ move_named(struct args *args, u_char flag, const char *role)
 static char **
 move_new_argv(struct move_role *r, const char *folder, int *argc)
 {
-	const char	 *world = start_program_world_name();
+	const char	 *world = platform_world_file();
 	char		**argv, *stem, *wstem;
 	int		  i;
 
@@ -1545,7 +1545,7 @@ move_unpend(At__MoveAnswer *m, const char *why)
 	}
 	/* The windows told to go come back from this build. */
 	o = options_get_only(global_options, MOVE_WINDOW_OPTION);
-	if (o != NULL && start_program_self(self, sizeof self) == 0) {
+	if (o != NULL && platform_self_path(self, sizeof self) == 0) {
 		server_move_start_windows(options_get_string(global_options,
 		    MOVE_WINDOW_OPTION), strlen(options_get_string(global_options,
 		    MOVE_WINDOW_OPTION)), self);
@@ -2115,7 +2115,7 @@ server_move_restored(void)
 	pid_t			 pid;
 	size_t			 i;
 
-	if (start_program_self(self, sizeof self) != 0)
+	if (platform_self_path(self, sizeof self) != 0)
 		return;
 	m = move_take_answer(&id);
 	o = options_get_only(global_options, MOVE_WINDOW_OPTION);

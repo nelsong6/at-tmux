@@ -43,7 +43,9 @@
 #include <errno.h>
 #include <string.h>
 
-#include "tmux.h"
+#include "compat.h"
+#include "xmalloc.h"
+#include "ordos/platform.h"
 
 static ssize_t
 getdelim(char **buf, size_t *bufsiz, int delimiter, FILE *fp)

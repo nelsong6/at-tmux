@@ -301,6 +301,13 @@ log_debug(const char *msg, ...)
 	va_end(ap);
 }
 
+/* Log a debug message from a va_list (the platform's lines). */
+void
+log_vdebug(const char *msg, va_list ap)
+{
+	log_vwrite(msg, ap, "");
+}
+
 static void
 log_flight_fatal(const char *msg, va_list ap)
 {

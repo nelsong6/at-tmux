@@ -1,5 +1,7 @@
+/* $OpenBSD$ */
+
 /*
- * Copyright (c) 2017 Nicholas Marriott <nicholas.marriott@gmail.com>
+ * Copyright (c) 2009 Nicholas Marriott <nicholas.marriott@gmail.com>
  *
  * Permission to use, copy, modify, and distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -16,50 +18,37 @@
 
 #include <sys/types.h>
 
-#ifndef _WIN32
-#include <glob.h>
 #include <unistd.h>
-#if defined(HAVE_LIBPROC_H)
-#include <libproc.h>
-#endif
-#endif
+#include <kernel/OS.h>
 
 #include "compat.h"
+#include "xmalloc.h"
+#include "ordos/platform.h"
 
-void fatal(const char *, ...);
-void fatalx(const char *, ...);
-
-#if defined(HAVE_LIBPROC_H) && defined(HAVE_PROC_PIDINFO)
-int
-getdtablecount(void)
+char *
+osdep_get_name(int fd, __unused char *tty)
 {
-	int	sz;
-	pid_t	pid = getpid();
+	pid_t		tid;
+	team_info	tinfo;
 
-	sz = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, NULL, 0);
-	if (sz == -1)
-		return (0);
-	return (sz / PROC_PIDLISTFD_SIZE);
-}
-#elif defined(HAVE_PROC_PID)
-int
-getdtablecount(void)
-{
-	char	path[PATH_MAX];
-	glob_t	g;
-	int	n = 0;
+	if ((tid = tcgetpgrp(fd)) == -1)
+		return (NULL);
 
-	if (snprintf(path, sizeof path, "/proc/%ld/fd/*", (long)getpid()) < 0)
-		fatal("snprintf overflow");
-	if (glob(path, 0, NULL, &g) == 0)
-		n = g.gl_pathc;
-	globfree(&g);
-	return (n);
+	if (get_team_info(tid, &tinfo) != B_OK)
+		return (NULL);
+
+	/* Up to the first 64 characters. */
+	return (xstrdup(tinfo.args));
 }
-#else
-int
-getdtablecount(void)
+
+char *
+osdep_get_cwd(__unused int fd)
 {
-	return (0);
+	return (NULL);
 }
-#endif
+
+struct event_base *
+osdep_event_init(void)
+{
+	return (event_init());
+}

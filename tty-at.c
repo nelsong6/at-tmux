@@ -113,7 +113,7 @@ tty_at_installed_is_newer(char *path, size_t pathlen)
 	struct stat	sb;
 
 	/* Installed over on Linux, the running file's path is still found. */
-	if (start_program_self(path, pathlen) != 0)
+	if (platform_self_path(path, pathlen) != 0)
 		return (0);
 	if (stat(path, &sb) != 0)
 		return (0);

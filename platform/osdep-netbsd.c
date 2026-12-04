@@ -27,7 +27,9 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "tmux.h"
+#include "compat.h"
+#include "xmalloc.h"
+#include "ordos/platform.h"
 
 #define is_runnable(p) \
 	((p)->p_stat == LSRUN || (p)->p_stat == SIDL)

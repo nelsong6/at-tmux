@@ -414,7 +414,7 @@ proc_fork_and_daemon(int *fd)
 	if (win32_socketpair(AF_INET, SOCK_STREAM, 0, pair) != 0)
 		fatal("socketpair failed");
 
-	if (start_program_self(exepath, sizeof exepath) != 0)
+	if (platform_self_path(exepath, sizeof exepath) != 0)
 		fatal("can't find this program's own file");
 
 	/*

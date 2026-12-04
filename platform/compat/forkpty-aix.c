@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2008 Nicholas Marriott <nicholas.marriott@gmail.com>
+ * Copyright (c) 2009 Nicholas Marriott <nicholas.marriott@gmail.com>
  *
  * Permission to use, copy, modify, and distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -19,34 +19,34 @@
 
 #include <fcntl.h>
 #include <stdlib.h>
-#include <strings.h>
 #include <stropts.h>
-#include <termios.h>
 #include <unistd.h>
+#include <errno.h>
 
 #include "compat.h"
+#include "ordos/platform.h"
 
-void fatal(const char *, ...);
-void fatalx(const char *, ...);
 
 pid_t
-forkpty(int *master, char *name, struct termios *tio, struct winsize *ws)
+forkpty(int *master, __unused char *name, struct termios *tio,
+    struct winsize *ws)
 {
-	int	slave = -1;
-	char   *path;
+	int	slave = -1, fd, pipe_fd[2];
+	char   *path, dummy;
 	pid_t	pid;
 
-	if ((*master = open("/dev/ptmx", O_RDWR|O_NOCTTY)) == -1)
+	if (pipe(pipe_fd) == -1)
 		return (-1);
-	if (grantpt(*master) != 0)
-		goto out;
-	if (unlockpt(*master) != 0)
+
+	if ((*master = open("/dev/ptc", O_RDWR|O_NOCTTY)) == -1)
 		goto out;
 
-	if ((path = ptsname(*master)) == NULL)
+	if ((path = ttyname(*master)) == NULL)
 		goto out;
+
 	if (name != NULL)
 		strlcpy(name, path, TTY_NAME_MAX);
+
 	if ((slave = open(path, O_RDWR|O_NOCTTY)) == -1)
 		goto out;
 
@@ -56,31 +56,54 @@ forkpty(int *master, char *name, struct termios *tio, struct winsize *ws)
 	case 0:
 		close(*master);
 
-		setsid();
-#ifdef TIOCSCTTY
-		if (ioctl(slave, TIOCSCTTY, NULL) == -1)
-			fatal("ioctl failed");
-#endif
+		close(pipe_fd[1]);
+		while (read(pipe_fd[0], &dummy, 1) == -1) {
+			if (errno != EINTR)
+				break;
+		}
+		close(pipe_fd[0]);
 
-		if (ioctl(slave, I_PUSH, "ptem") == -1)
-			fatal("ioctl failed");
-		if (ioctl(slave, I_PUSH, "ldterm") == -1)
-			fatal("ioctl failed");
+		fd = open(_PATH_TTY, O_RDWR|O_NOCTTY);
+		if (fd >= 0) {
+			ioctl(fd, TIOCNOTTY, NULL);
+			close(fd);
+		}
+
+		if (setsid() < 0)
+			platform_fatal(1, "setsid");
+
+		fd = open(_PATH_TTY, O_RDWR|O_NOCTTY);
+		if (fd >= 0)
+			platform_fatal(0, "open succeeded (failed to disconnect)");
+
+		fd = open(path, O_RDWR);
+		if (fd < 0)
+			platform_fatal(1, "open failed");
+		close(fd);
+
+		fd = open("/dev/tty", O_WRONLY);
+		if (fd < 0)
+			platform_fatal(1, "open failed");
+		close(fd);
 
 		if (tio != NULL && tcsetattr(slave, TCSAFLUSH, tio) == -1)
-			fatal("tcsetattr failed");
+			platform_fatal(1, "tcsetattr failed");
 		if (ioctl(slave, TIOCSWINSZ, ws) == -1)
-			fatal("ioctl failed");
+			platform_fatal(1, "ioctl failed");
 
 		dup2(slave, 0);
 		dup2(slave, 1);
 		dup2(slave, 2);
 		if (slave > 2)
 			close(slave);
+
 		return (0);
 	}
 
 	close(slave);
+
+	close(pipe_fd[0]);
+	close(pipe_fd[1]);
 	return (pid);
 
 out:
@@ -88,5 +111,8 @@ out:
 		close(*master);
 	if (slave != -1)
 		close(slave);
+
+	close(pipe_fd[0]);
+	close(pipe_fd[1]);
 	return (-1);
 }

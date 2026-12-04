@@ -104,6 +104,8 @@ private_fields = fields - pubfields
 calls = collections.defaultdict(lambda: collections.defaultdict(set))
 for f, s in text.items():
     fg = group(f)
+    # A member (x->fatal, .exec = ...) is a field, not a call or reference.
+    s = re.sub(r'(->|\.)\s*[A-Za-z_]\w*', ' ', s)
     for name in set(re.findall(r'\b([A-Za-z_]\w*)\b', s)):
         if name in KW or name in static[f]:
             continue
@@ -120,8 +122,18 @@ for p in PIECES:
     into_core = calls[p].get('core', set())
     reach = set()
     includes = []
+    # Fields of the piece's own structs (in its .c and .h files) are its own.
+    own = set()
+    srcs = [text[f] for f in pfiles]
+    for dp, dn, fn in os.walk(os.path.join(root, p)):
+        srcs += [read(os.path.relpath(os.path.join(dp, h), root)) for h in fn
+                 if h.endswith('.h')]
+    for src in srcs:
+        for body in re.findall(r'struct\s+\w+\s*\{(.*?)\}', src, flags=re.S):
+            own |= set(re.findall(r'([A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\s*[;,]', body))
     for f in pfiles:
-        reach |= set(re.findall(r'(?:->|\.)\s*([A-Za-z_]\w*)', text[f])) & private_fields
+        reach |= (set(re.findall(r'(?:->|\.)\s*([A-Za-z_]\w*)', text[f]))
+                  & private_fields) - own
         if re.search(r'#include\s+"tmux\.h"', open(os.path.join(root, f), encoding='utf-8',
                                                      errors='replace').read()):
             includes.append(f)

@@ -1,7 +1,7 @@
 /* $OpenBSD$ */
 
 /*
- * Copyright (c) 2009 Nicholas Marriott <nicholas.marriott@gmail.com>
+ * Copyright (c) 2011 Nicholas Marriott <nicholas.marriott@gmail.com>
  *
  * Permission to use, copy, modify, and distribute this software for any
  * purpose with or without fee is hereby granted, provided that the above
@@ -18,7 +18,9 @@
 
 #include <sys/types.h>
 
-#include "tmux.h"
+#include "compat.h"
+#include "xmalloc.h"
+#include "ordos/platform.h"
 
 char *
 osdep_get_name(__unused int fd, __unused char *tty)
@@ -27,7 +29,7 @@ osdep_get_name(__unused int fd, __unused char *tty)
 }
 
 char *
-osdep_get_cwd(int fd)
+osdep_get_cwd(__unused int fd)
 {
 	return (NULL);
 }

@@ -28,7 +28,9 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "tmux.h"
+#include "compat.h"
+#include "xmalloc.h"
+#include "ordos/platform.h"
 
 #ifndef SD_ID128_UUID_FORMAT_STR
 #define SD_ID128_UUID_FORMAT_STR \
@@ -41,8 +43,12 @@ systemd_activated(void)
 	return (sd_listen_fds(0) >= 1);
 }
 
+/*
+ * The socket systemd activated us with: its descriptor, with its path in
+ * *path; -2 if not socket-activated (the caller makes its own); -1 on error.
+ */
 int
-systemd_create_socket(int flags, char **cause)
+systemd_create_socket(char **path, char **cause)
 {
 	int			fds;
 	int			fd;
@@ -63,11 +69,11 @@ systemd_create_socket(int flags, char **cause)
 		}
 		if (getsockname(fd, (struct sockaddr *)&sa, &addrlen) == -1)
 			goto fail;
-		socket_path = xstrdup(sa.sun_path);
+		*path = xstrdup(sa.sun_path);
 		return (fd);
 	}
 
-	return (server_create_socket(flags, cause));
+	return (-2);
 
 fail:
 	if (cause != NULL)

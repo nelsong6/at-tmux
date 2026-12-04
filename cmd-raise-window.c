@@ -130,7 +130,7 @@ raise_start(int behind, const char *keyname, char **cause)
 	uint64_t	 id;
 	int		 rc;
 
-	if (start_program_self(self, sizeof self) != 0) {
+	if (platform_self_path(self, sizeof self) != 0) {
 		*cause = xstrdup("can't find this program's own file");
 		return (-1);
 	}

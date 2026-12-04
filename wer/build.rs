@@ -1,5 +1,5 @@
-//! Builds ordos-wer.dll's C: the WER callbacks (win32/tmux-wer.c), the stack
-//! reading they share with the server's own handler (win32/win32-crash.c), and
+//! Builds ordos-wer.dll's C: the WER callbacks (platform/win32/tmux-wer.c), the stack
+//! reading they share with the server's own handler (platform/win32/win32-crash.c), and
 //! logline for the log's lines. Off Windows there is nothing to build.
 
 use std::path::Path;
@@ -13,9 +13,9 @@ const CALLBACKS: [&str; 3] = [
 fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     for f in [
-        "win32/tmux-wer.c",
-        "win32/win32-crash.c",
-        "win32/win32-crash.h",
+        "platform/win32/tmux-wer.c",
+        "platform/win32/win32-crash.c",
+        "platform/win32/win32-crash.h",
         "dep/logline/c/logline.c",
     ] {
         println!("cargo:rerun-if-changed={}", root.join(f).display());
@@ -25,10 +25,10 @@ fn main() {
     }
     let logline = root.join("dep").join("logline").join("c");
     cc::Build::new()
-        .file(root.join("win32").join("tmux-wer.c"))
-        .file(root.join("win32").join("win32-crash.c"))
+        .file(root.join("platform").join("win32").join("tmux-wer.c"))
+        .file(root.join("platform").join("win32").join("win32-crash.c"))
         .file(logline.join("logline.c"))
-        .include(root.join("win32"))
+        .include(root.join("platform").join("win32"))
         .include(&logline)
         .define("_CRT_SECURE_NO_WARNINGS", None)
         .warnings(false)
