@@ -37,6 +37,15 @@ int			 server_upgrading;
 static uint32_t		 upgrade_version;
 /* Reading a stream tmux's upgrade-server wrote (the cutover's bridge). */
 static int		 upgrade_bridge;
+/* The clients restored, attached once every part has restored. */
+struct upgrade_attach {
+	u_int		 client;
+	u_int		 session;
+	u_int		 last;
+	uint64_t	 flags;
+};
+static struct upgrade_attach	*upgrade_attaches;
+static u_int			 upgrade_nattaches;
 static int		 upgrade_old_keys;
 
 #define UPGRADE_KEY(key) key,
@@ -1503,7 +1512,6 @@ upgrade_restore_client(struct upgrade_reader *r)
 {
 	struct upgrade_reader	 o;
 	struct client		*c;
-	struct session		*s;
 #ifdef _WIN32
 	const void		*info;
 	size_t			 size;
@@ -1511,7 +1519,6 @@ upgrade_restore_client(struct upgrade_reader *r)
 	int			 fd;
 	u_int			 i, sx, sy, xpixel, ypixel, sid, lsid;
 	uint64_t		 flags;
-	char			*cause;
 
 	upr_obj(r, &o);
 #ifdef _WIN32
@@ -1629,23 +1636,60 @@ upgrade_restore_client(struct upgrade_reader *r)
 		return;
 	}
 
-	s = session_find_by_id(sid);
-	if (s == NULL)
+	/*
+	 * Attached once every part has restored (upgrade_attach_clients): a
+	 * window's cells are the window's part's, and setting its session
+	 * recalculates sizes and draws as if they were there.
+	 */
+	if (session_find_by_id(sid) == NULL)
 		return;
-	if (server_client_open(c, &cause) != 0) {
-		log_debug("%s: %s", __func__, cause);
-		free(cause);
-		r->error = 1;
-		return;
+	upgrade_attaches = xreallocarray(upgrade_attaches, upgrade_nattaches + 1,
+	    sizeof *upgrade_attaches);
+	upgrade_attaches[upgrade_nattaches].client = c->id;
+	upgrade_attaches[upgrade_nattaches].session = sid;
+	upgrade_attaches[upgrade_nattaches].last = lsid;
+	upgrade_attaches[upgrade_nattaches].flags = flags;
+	upgrade_nattaches++;
+}
+
+/* Attach each restored client to its session, as the old build had it. */
+static int
+upgrade_attach_clients(char **cause)
+{
+	struct upgrade_attach	*ua;
+	struct client		*c;
+	struct session		*s;
+	u_int			 i;
+	int			 retval = 0;
+
+	for (i = 0; i < upgrade_nattaches && retval == 0; i++) {
+		ua = &upgrade_attaches[i];
+		TAILQ_FOREACH(c, &clients, entry) {
+			if (c->id == ua->client)
+				break;
+		}
+		if (c == NULL || (s = session_find_by_id(ua->session)) == NULL)
+			continue;
+		if (server_client_open(c, cause) != 0) {
+			log_debug("%s: %s", __func__, *cause);
+			free(*cause);
+			*cause = xstrdup("can't take over the clients");
+			retval = -1;
+			break;
+		}
+		server_client_set_session(c, s);
+		if (~ua->flags & CLIENT_FOCUSED)
+			c->flags &= ~CLIENT_FOCUSED; /* set_session assumes focus */
+		c->last_session = session_find_by_id(ua->last);
+		server_client_set_key_table(c, NULL);
+		c->flags |= CLIENT_ATTACHED;
+		if (c->flags & CLIENT_CONTROL)
+			control_ready(c);
 	}
-	server_client_set_session(c, s);
-	if (~flags & CLIENT_FOCUSED)
-		c->flags &= ~CLIENT_FOCUSED;	/* set_session assumes focus */
-	c->last_session = session_find_by_id(lsid);
-	server_client_set_key_table(c, NULL);
-	c->flags |= CLIENT_ATTACHED;
-	if (c->flags & CLIENT_CONTROL)
-		control_ready(c);
+	free(upgrade_attaches);
+	upgrade_attaches = NULL;
+	upgrade_nattaches = 0;
+	return (retval);
 }
 
 /* Waiting for a quiet moment. */
@@ -2186,6 +2230,11 @@ sessions_adopt(char **cause)
 {
 #ifdef _WIN32
 	struct window_pane	*wp;
+#endif
+
+	if (upgrade_attach_clients(cause) != 0)
+		return (-1);
+#ifdef _WIN32
 
 	if (win32_ipc_import(world_socket_path(), sessions_pipe, sessions_port,
 	    sessions_nonces, sessions_low) != 0) {
