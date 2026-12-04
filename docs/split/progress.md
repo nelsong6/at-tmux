@@ -182,6 +182,64 @@ is not taking effect there yet (asked join-ordos-2 for the compile line).
   no other piece but the platform. (The field names the script lists are the language's
   message fields.)
 
+## Order changed: roles before the window link
+
+The brief listed the window link before roles, and its own rule is fewest edges first. Roles
+has fewer (core calls 21 against 29, private reaches 57 against 69), and the window link
+depends on roles (the window is started as a role: raise-window calls roles' start, watch and
+"coming"; interfaces.md 5.2), so the window link is cut after roles' public interface exists.
+
+## Step 3c: roles
+
+### R1: the core stops naming roles (done, 7938c497)
+
+- The core's by-name calls into roles became events roles hears (`roles_register`, in
+  started.c until roles moves): `EVENT_STARTING` (listening_take), `EVENT_SERVER_LISTENING`
+  (listening_tell), `EVENT_CHILD_EXITING` (a reverted successor answers it whole),
+  `EVENT_CHILD_EXITED`, `EVENT_PANE_SPAWNED`, `EVENT_PANE_EXITED`, `EVENT_PANE_GONE`,
+  `EVENT_CLIENT_LOST` (roles first, `event_listen_first`, as its wait-roles ended before a
+  tool's requests did), `EVENT_DEFAULTS` and `EVENT_DEFAULTS_LATE` (at-defaults.c),
+  `EVENT_OPTION_DEFAULT`, and `EVENT_CONFIG_SOURCING` / `EVENT_CONFIG_SOURCED`
+  (programs.conf, which source-file asked about by name). job.c reaches residents through the
+  popup provider (popup.h; `start`, not `open`, since MSVC's headers make `open` a macro).
+- It also fixes the requests step's client-lost raise, which lost its braces (the event's
+  facts were uninitialised for a client that is not a tool): **never run 3ea53c06 alone; run
+  7938c497 or later.**
+- Measured: core calls into roles by name 1, the C `main` of the CMake build (tmux.c, not built
+  by the crate) setting the program table from `ORDOS_PROGRAMS_TABLE`, which is an entry's
+  call (src/main.rs does it for the crate).
+
+### R2: roles' files move and use only the public headers (next)
+
+What roles' files still take from tmux.h (by `python /tmp/uses.py`-style listing; started.c
+54 names, at-programs.c 32, cmd-start-program.c 33, cmd-processes.c 16, at-defaults.c 13,
+resident.c 13, cmd-open-outside.c 12, cmd-role.c 11, listening.c 0), beyond roles' own
+declarations (which move into a roles header):
+
+- the command interface: arguments (`args_get`, `_has`, `_string`, `_strtonum`,
+  `_first_value`, `_next_value`, `_value`, `_to_vector`, `cmd_get_args`, `cmd_free_argv`,
+  `cmd_copy_argv`, `cmd_stringify_argv`, `cmd_get_alias`), the queue (`cmdq_error`, `_print`,
+  `_get_client`, `_continue`, `_get_current`, `_insert_after`, `_new_state`, `_free_state`,
+  `_get_command`, `_append`, `_get_callback`), parsing (`cmd_parse_from_string`,
+  `cmd_parse_and_append`, `cmd_list_free`), and the entries (to `command_register`);
+- options: server and session options by name, arrays (`options_array_get`, `_set`), and the
+  default hook's `options_from_string` on the new option;
+- the environment (`environ_for_session`, `_put`, `_push`, `_set`, `_free`,
+  `_to_win32_block`): an opaque environment in the public interface;
+- jobs (`job_run`, `job_free`, `job_get_*`) for residents;
+- panes by number: their program's pid, words and folder, exited, `input_parse_pane` (feeding
+  a pane), `grid_view_string_cells` and the screen size (a pane's text);
+- clients by number (`client_is_tool`, `_is_dead` exist; a window client's kind is needed);
+- `key_string_lookup_string`, `message_add` (exists), `world_socket_path` (exists),
+  `proc_clear_signals(server_proc)` for a child, `session_set_started`.
+- roles still names the move (`server_move_client_lost`, `_pane_role`, `_pane_words`,
+  `_started_died`), requests (`server_tool_started`, `_role_state`, `_caller_pane`) and the
+  window (`raise_window_client_lost`, `server_window_shown_lost`): the move and the window
+  listen to `EVENT_CLIENT_LOST` themselves; the typed answers go through `answer_message`
+  (answer.h, 3.6); the caller's pane becomes a fact on the request's queue state; the move's
+  pane-role questions become roles' public interface the move calls (the move depends on
+  roles, not the reverse).
+
 ## What has run where
 
 | Head | Step | Windows here (-j 4) | upstairspc |
@@ -190,8 +248,9 @@ is not taking effect there yet (asked join-ordos-2 for the compile line).
 | be9a400c | 2 platform | built | Windows: fmt, build, clippy, tests as above; Linux build failed to link (`nitems`) |
 | 71a74086 | nitems fix | built | Windows regress invalid (Defender quarantined the build's tmux.exe, 10 of 74 ran) |
 | 007fc0f3 | 3a flight | built | the runner's last full cycle (both regress suites) is running on it |
-| (next) | 3b requests | built, Rust tests compiled, not run | nothing |
+| 3ea53c06 | 3b requests | built, Rust tests compiled, not run | nothing (never run it alone: its client-lost raise is fixed in 7938c497) |
+| 7938c497 | 3c roles R1 | built | nothing |
 
 ## Next
 
-Step 3: the window link, roles. Then the move; then the crates.
+Roles R2 (above), then the window link, then the move (step 4), then the crates (step 5).
