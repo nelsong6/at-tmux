@@ -15,7 +15,8 @@ FILES = {
     'roles': ['started.c', 'cmd-start-program.c', 'cmd-role.c', 'cmd-processes.c',
               'resident.c', 'listening.c', 'at-programs.c', 'at-defaults.c',
               'cmd-open-outside.c'],
-    'move': ['server-upgrade.c', 'server-move.c', 'cmd-upgrade-server.c'],
+    # server-upgrade.c is sessions' own part of the move and its encoding (step 4).
+    'move': ['server-move.c', 'cmd-upgrade-server.c'],
     'requests': ['server-tool.c'],
     'window': ['tty-cells.c', 'tty-at.c', 'server-window.c', 'cmd-raise-window.c'],
     'flight': ['flight.c', 'key-trace.c', 'tty-record.c', 'cmd-key-trace.c'],

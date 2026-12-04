@@ -859,6 +859,93 @@ line and the program table, carried with the pane's options).
    role survives, and a refused case: a build whose table names a part it doesn't register
    refuses the move and the old copy carries on.
 
+## Step 5, the crates: read and planned (split-6, not started)
+
+Read at 2b54f1a1 against interfaces.md section 5. The measure (docs/split/measure.py, which
+now counts server-upgrade.c as sessions' own, since it is sessions' part of the move and the
+encoding) gives, per piece, the core's by-name calls into it, its calls past the public headers,
+and its files including tmux.h:
+
+| Piece | Core calls it | Its private calls | tmux.h | Calls into other pieces |
+| --- | --- | --- | --- | --- |
+| platform | 112 (sessions depends on it) | 0 | 0 | none |
+| flight | 0 | 0 | 0 | platform |
+| roles | 1 (tmux.c's C `main`, not the crate's) | 1 | 0 | platform |
+| requests | 0 | 0 | 0, plus glue.c (the known reach) | platform |
+| window | 0 | 0 | 0 | platform, roles 4, **move 2** |
+| move | 0 | **36, and 15 fields** | **3** (server-move.c, cmd-upgrade-server.c, conductor.c) | platform, roles 18, requests 1, window 1 |
+
+So four pieces could be crates now; the move and the window wait on the work below, and four
+findings change interfaces.md 5.1 or need a ruling.
+
+### What has to happen first
+
+1. **The move's cut** (its own step, like the others'): server-move.c and cmd-upgrade-server.c
+   into move/ with conductor.c, on public headers only. Its 36 private calls group as: command
+   arguments and the queue (`args_*`, `cmdq_*`, `cmd_copy_argv`/`cmd_free_argv`: command.h has
+   them), options on the server (`options_*` on global options: `option_server_*`), the
+   environment (`environ_*`: options.h has them), the log and messages (`server_add_message`:
+   `message_add`; `event_raise_text`: `event_raise`), the notice's menu (`menu_create`,
+   `menu_add_item`, `menu_display`, `menu_free`, `server_client_clear_overlay`: a new public
+   menu call, the screen's interface's), and respawning a pane for a role (`spawn_pane`,
+   `server_destroy_pane`, `window_pane_find_by_id`, `server_status_window`,
+   `server_redraw_window_borders`, `client_by_id`, `server_client_unref`: a new
+   `pane_respawn` by number and the client hold/release that exist). The conductor also reads
+   `socket_path` (`world_socket_path`) and `PROTOCOL_VERSION` (connection.h should publish it)
+   and uses libevent's timer directly (a public deferred call, or libevent's header, which
+   pieces then share). `upgrade-server` registers as the move's command (`ordos move`'s
+   in-place half) off cmd.c's table. The move's calls into roles, requests and the window are
+   allowed (the move depends on every piece).
+2. **The window's two calls into the move** (5.2: nothing depends on the move):
+   `server_move_window_coming` (raise-window waits for a window a move is starting) becomes the
+   conductor telling the link (`window_coming_set`, the window's public call the move makes);
+   `server_upgrade_request` in tty-at.c (a terminal speaking another at-protocol version asks
+   for a move) is dropped, interfaces.md 4.9: a change of behaviour, its own commit.
+3. **at-defaults.c to ordos/ordos** (kb `ordos-command-names`): in this repo it becomes the entry
+   crate's C (a `defaults/` folder the root crate compiles), with its own registration of
+   EVENT_DEFAULTS, EVENT_DEFAULTS_LATE and EVENT_OPTION_DEFAULT, taken out of roles/register.c.
+   It uses only the public headers (roles.h brings them; it calls nothing of roles'). Only
+   roles' three listeners hear these events today, and each only calls at-defaults
+   (`at_defaults_init`, `_late`, `_option`), so moving them changes no order.
+
+### Findings that change interfaces.md 5.1 (for the hub)
+
+- **libevent goes with the platform, not sessions.** osdep-windows.c and win32-pty.c use
+  evbuffers, and the platform depends on nothing above it, so libevent (and compat's imsg) is
+  compiled by ordos-platform (or a crate below it), not ordos-sessions as 5.1's table has it.
+  utf8proc and logline stay with sessions.
+- **The language's C is compiled once, by the language.** roles, requests, window and move each
+  compile against at/wire.pb-c.h; today at-tmux's build.rs compiles the language's C
+  (DEP_AT_LANGUAGE_C). With several crates it must be one static library: at-protocol's
+  gen/rust build.rs compiles gen/c itself and publishes its include folder; the pieces only
+  include. That is a change in at-protocol.
+- **sessions reads one of the language's headers**: format.c's table is generated from
+  at-fields.h (the typed fields), so sessions depends on the language's headers, though not on
+  its code. 5.2 says sessions does not depend on the language; either at-fields.h's table moves
+  to requests (it serves typed answers), or sessions takes the language's include folder only.
+- **requests' glue.c** (the known reach) includes tmux.h until the names phase regenerates the
+  glue for the public command interface. Until then requests' build.rs needs sessions' private
+  include folder for that one file: ordos-sessions publishes it under a name of its own
+  (`cargo:private_include`) and requests' build.rs uses it only for glue.c, an exception named
+  in both build.rs files that ends with the names phase.
+
+### The shape in this repo, then the repos
+
+- First as one Cargo workspace here, a member per piece folder (platform, root sessions,
+  roles, flight, requests, window, move), each with its Cargo.toml, `links = "ordos-<piece>"`,
+  a build.rs compiling its folder's C with cc into a static library and printing
+  `cargo:include=` for its public headers and `cargo:commands=` for its nouns and verbs. The
+  root crate becomes the entry stand-in (the `tmux` bin, src/lib.rs's register of every piece,
+  the defaults, the tests, and the check that no two pieces register one noun, which build.rs's
+  `commands` does today). Moving each member into its own repo is the step after, by `git
+  filter-repo` of its folder, keeping history.
+- Link order: each piece's library names the core's functions, the core names no piece, and the
+  platform names nothing above it, so dependents-first order (cargo's) links on GNU ld and MSVC
+  with no cycle once libevent sits with the platform.
+- Order of work, each compile-only here and its piece's tests on upstairspc after: the move's
+  cut (1) and the window's two calls (2); then the platform and sessions crates; then flight,
+  roles, requests (with its exception), window, move; then the defaults (3) and the entry.
+
 ## What has run where
 
 | Head | Step | Windows here (-j 4) | upstairspc |
