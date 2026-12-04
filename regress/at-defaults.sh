@@ -44,6 +44,7 @@ $TMUX list-keys -T ctrl-t C-c 2>/dev/null | grep -q 'launch-claude' ||
 $TMUX list-keys -T ctrl-t C-c 2>/dev/null | grep -q 'world_file}[^ ]* at-claude -pick-repo' ||
 	fail "Ctrl+T Ctrl+C doesn't start at-claude from the world's file"
 BY_PATH=$({ $TMUX list-keys; $TMUX show -g; $TMUX show -gw; $TMUX show -s; } 2>/dev/null |
+	grep -e '^bind-key' -e '^@' -e '^command-alias' |
 	grep -i -e 'program files' -e '/current/' -e '/at-home/[^ ]*\.exe')
 [ -z "$BY_PATH" ] || fail "a default starts a program by a path: $BY_PATH"
 case "$($TMUX display -p '#{world_file}')" in

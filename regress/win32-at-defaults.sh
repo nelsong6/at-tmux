@@ -59,9 +59,12 @@ echo 'PASS: the built-in settings are there'
 
 # No default starts a program by a path (ordos.md 2.1): the world's tools are roles
 # of its one file, started as "#{world_file}" <role>, never from an install folder the
-# cutover retires; what is past the fence (codex, the shell) goes by its name.
+# cutover retires; what is past the fence (codex, the shell) goes by its name. Read
+# where tools are started: key bindings, @ options and command aliases
+# (default-shell is the PC's own shell, a guest).
 by_path=$({ $TMUX list-keys; $TMUX show -g; $TMUX show -gw; $TMUX show -s; } \
-    2>/dev/null | tr -d '\r' | grep -i -e 'program files' -e '/current/' \
+    2>/dev/null | tr -d '\r' | grep -e '^bind-key' -e '^@' -e '^command-alias' |
+    grep -i -e 'program files' -e '/current/' \
     -e '[a-z]:/[^ ]*\.exe' -e '[a-z]:\\[^ ]*\.exe')
 [ -z "$by_path" ] || fail "a default starts a program by a path: $by_path"
 binding ctrl-t C-c | grep -q 'world_file}[^ ]* at-claude -pick-repo' ||
