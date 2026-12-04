@@ -512,3 +512,10 @@ off `ord-23-names-crates`), `ord-23-replicant` merged in and renamed:
   base dd80cef), names-check.ps1 at a9b46da; parse 0, names-check 0 clashes.
 - Owed by runner-5: Linux go vet and go test of tmux-throwaway 3907632 and at-claude dcacf1f;
   Windows a_shown_pane_outlives_... on f21841e7.
+- Final (names-6, Nelson's change of course: get to the end, fix after): at-protocol f279c5e
+  (7826e0b, worldtest's pipe, go vet/test ok), at-tmux ebb9df1a (e3255f36, test only; clippy
+  on --test requests clean), ordos da5d870 (lock; the later at-tmux and at-protocol picks
+  change no dependency), proofs 92ea29f (p6-rehearse clears ORDOS and ORDOS_PANE; it calls no
+  helper; p11 and the rest wait until after the cutover). Owed to the set: replicant-6's Linux
+  role-wait fix or Linux ignore, through the hub; runner-5's Linux Go runs and the Windows
+  shown-pane test.
