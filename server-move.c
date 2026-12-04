@@ -676,6 +676,20 @@ move_readiness_of(struct args *args, struct move_role *r)
  * A role outcome for the answer and, for a person, a line: for a new copy that
  * ended, its exit and the last of its output; the new copy's pid once known.
  */
+/* A role's answer in the world's log. */
+static void
+move_log_outcome(const char *role, pid_t pid, const char *outcome,
+    const char *reason, pid_t new_pid)
+{
+	char	old[32], new[32];
+
+	xsnprintf(old, sizeof old, "%ld", (long)pid);
+	xsnprintf(new, sizeof new, "%ld", (long)new_pid);
+	log_event("move answered", "role", role, "pid", old, "outcome", outcome,
+	    "new_pid", new_pid > 0 ? new : NULL, "reason", reason,
+	    (char *)NULL);
+}
+
 static void
 move_outcome_of(struct cmdq_item *item, At__MoveAnswer *m, const char *role,
     pid_t pid, At__MoveOutcome outcome, const char *reason, long long exit,
@@ -720,6 +734,12 @@ move_outcome_of(struct cmdq_item *item, At__MoveAnswer *m, const char *role,
 	rm->output = xstrdup(output != NULL ? output : "");
 	rm->new_pid = new_pid > 0 ? (uint32_t)new_pid : 0;
 	rm->restored = restored;
+	/*
+	 * In the world's log too, beside its "move pending": without it the log
+	 * showed what each role waited for and never that it came, so a move
+	 * held in the sessions role's hand-over read as one held on its roles.
+	 */
+	move_log_outcome(role, pid, names[outcome], reason, new_pid);
 	/* Completed after the sessions role's own move: no command waits here. */
 	if (item == NULL)
 		return;
