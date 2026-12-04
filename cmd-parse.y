@@ -768,16 +768,23 @@ cmd_parse_alias_replaces(const char *name, struct cmd_parse_commands *cmds)
 	const struct cmd_entry		*entry;
 	struct cmd_parse_command	*cmd;
 	struct cmd_parse_argument	*arg;
+	const char			*words[3];
+	u_int				 nwords = 0, used;
 
 	if ((entry = cmd_find_exact(name)) == NULL)
 		return (0);
 	cmd = TAILQ_FIRST(cmds);
 	if (cmd == NULL || TAILQ_NEXT(cmd, entry) != NULL)
 		return (1);
-	arg = TAILQ_FIRST(&cmd->arguments);
-	if (arg == NULL || arg->type != CMD_PARSE_STRING)
+	/* What the alias runs may be named by noun and verb. */
+	TAILQ_FOREACH(arg, &cmd->arguments, entry) {
+		if (nwords == nitems(words) || arg->type != CMD_PARSE_STRING)
+			break;
+		words[nwords++] = arg->string;
+	}
+	if (nwords == 0)
 		return (1);
-	return (cmd_find_exact(arg->string) != entry);
+	return (cmd_find_exact_words(nwords, words, &used) != entry);
 }
 
 static int

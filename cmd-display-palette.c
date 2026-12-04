@@ -211,19 +211,26 @@ palette_template(const char *template, const char *text)
 	return (buf);
 }
 
-/* A command's entry by name or alias. */
+/*
+ * The entry of the command a command's text starts with: its noun and verb,
+ * or its name or alias.
+ */
 static const struct cmd_entry *
-palette_find_entry(const char *name)
+palette_find_entry(const char *text)
 {
-	const struct cmd_entry	**loop;
+	const struct cmd_entry	*entry;
+	char			*copy, *next, *word;
+	const char		*words[3];
+	u_int			 nwords = 0, used;
 
-	for (loop = cmd_table; *loop != NULL; loop++) {
-		if (strcmp((*loop)->name, name) == 0)
-			return (*loop);
-		if ((*loop)->alias != NULL && strcmp((*loop)->alias, name) == 0)
-			return (*loop);
+	next = copy = xstrdup(text);
+	while (nwords < nitems(words) && (word = strsep(&next, " ")) != NULL) {
+		if (*word != '\0')
+			words[nwords++] = word;
 	}
-	return (NULL);
+	entry = cmd_find_exact_words(nwords, words, &used);
+	free(copy);
+	return (entry);
 }
 
 /*
@@ -308,6 +315,7 @@ palette_entry_tags(char **tags, const struct cmd_entry *entry)
 {
 	const struct palette_description	*pd;
 
+	palette_add_tags(tags, cmd_entry_spoken(entry), " -");
 	palette_add_tags(tags, entry->name, "-");
 	for (pd = palette_descriptions; pd->name != NULL; pd++) {
 		if (strcmp(pd->name, entry->name) == 0) {
@@ -650,10 +658,7 @@ palette_prompt(struct palette *p, u_int depth, const char *name,
 		    hint[len - 1] == ' '))
 			hint[--len] = '\0';
 	} else {
-		first = xstrdup(template);
-		first[strcspn(first, " ")] = '\0';
-		entry = palette_find_entry(first);
-		free(first);
+		entry = palette_find_entry(template);
 		hint = NULL;
 		if (entry != NULL)
 			hint = palette_required(entry->usage);
@@ -751,12 +756,12 @@ palette_add_commands(struct palette *p)
 	char			*alias;
 
 	for (loop = cmd_table; *loop != NULL; loop++) {
-		name = (*loop)->name;
 		/* An alias of the same name is what typing it runs. */
-		if ((alias = cmd_get_alias(name)) != NULL) {
+		if ((alias = cmd_get_alias((*loop)->name)) != NULL) {
 			free(alias);
 			continue;
 		}
+		name = cmd_entry_spoken(*loop);
 		free(p->tags);
 		p->tags = NULL;
 		palette_entry_tags(&p->tags, *loop);

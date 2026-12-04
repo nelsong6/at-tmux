@@ -1398,8 +1398,14 @@ struct cmd_entry_flag {
 
 /* Command definition. */
 struct cmd_entry {
-	const char		*name;
+	const char		*name;	/* today's name, "split-window" */
 	const char		*alias;
+	/*
+	 * Its noun and verb ("pane", "split"), which find it as its name does
+	 * until the old names go (ORD-23), or NULL.
+	 */
+	const char		*noun;
+	const char		*verb;
 
 	struct args_parse	 args;
 	const char		*usage;
@@ -2436,6 +2442,13 @@ char	       **cmd_copy_argv(int, char **);
 void		 cmd_free_argv(int, char **);
 char		*cmd_stringify_argv(int, char **);
 const struct cmd_entry *cmd_find_exact(const char *);
+const struct cmd_entry *cmd_find_words(u_int, const char **, u_int *, char *,
+		     char **);
+const struct cmd_entry *cmd_find_exact_words(u_int, const char **, u_int *);
+const char	*cmd_entry_spoken(const struct cmd_entry *);
+const char	*cmd_entry_spelling(const struct cmd_entry *, u_int);
+int		 cmd_is_noun(const char *);
+void		 cmd_noun_verbs(const char *, char ***, u_int *);
 char		*cmd_get_alias(const char *);
 const struct cmd_entry *cmd_get_entry(struct cmd *);
 struct args	*cmd_get_args(struct cmd *);

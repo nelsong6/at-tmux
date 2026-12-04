@@ -120,6 +120,9 @@ fn main() {
     // tmux's command names and aliases, for ordos's build, which refuses a role named like one
     // (ordos build/checks.rs): `links = "tmux"` makes this DEP_TMUX_COMMANDS there.
     println!("cargo:commands={}", commands(&root));
+    // The commands' nouns (`pane`, `tab`, ...), which a command is typed by as noun then verb
+    // (ORD-23): DEP_TMUX_NOUNS there, for the same check against a role's name.
+    println!("cargo:nouns={}", nouns(&root));
 
     match env::var("CARGO_CFG_TARGET_OS").as_deref() {
         Ok("windows") => windows(&root, &out),
@@ -415,6 +418,41 @@ const PIECES: &[&str] = &["flight", "move", "platform", "requests", "roles", "wi
 /// pieces' registered `command_entry` tables, as `name[:alias]` comma-separated and
 /// sorted (`attach-session:attach,kill-server`).
 fn commands(root: &Path) -> String {
+    let mut entries: Vec<String> = Vec::new();
+    for text in c_files(root, "cmd-") {
+        entries.extend(command_entries(&text));
+    }
+    entries.sort();
+    entries.join(",")
+}
+
+/// Every noun a command entry names (`.noun = "pane"`), each once, sorted: from every `.c`
+/// file, since a piece registers its commands from files of other names.
+fn nouns(root: &Path) -> String {
+    let mut nouns: Vec<String> = Vec::new();
+    for text in c_files(root, "") {
+        for line in text.lines() {
+            let Some(rest) = line.trim().strip_prefix(".noun") else {
+                continue;
+            };
+            let Some(rest) = rest.trim_start().strip_prefix('=') else {
+                continue;
+            };
+            let Some(rest) = rest.trim().strip_prefix('"') else {
+                continue;
+            };
+            if let Some(end) = rest.find('"') {
+                nouns.push(rest[..end].to_string());
+            }
+        }
+    }
+    nouns.sort();
+    nouns.dedup();
+    nouns.join(",")
+}
+
+/// The text of each `<prefix>*.c` at the root and in the pieces' folders, in a sorted order.
+fn c_files(root: &Path, prefix: &str) -> Vec<String> {
     let mut files: Vec<PathBuf> = std::iter::once(root.to_path_buf())
         .chain(PIECES.iter().map(|piece| root.join(piece)))
         .flat_map(|dir| fs::read_dir(dir).expect("a folder of at-tmux's C"))
@@ -424,19 +462,17 @@ fn commands(root: &Path) -> String {
                 .file_name()
                 .and_then(|name| name.to_str())
                 .unwrap_or("");
-            name.starts_with("cmd-") && name.ends_with(".c")
+            name.starts_with(prefix) && name.ends_with(".c")
         })
         .collect();
     files.sort();
-    let mut entries: Vec<String> = Vec::new();
-    for file in files {
-        println!("cargo:rerun-if-changed={}", file.display());
-        let text =
-            fs::read_to_string(&file).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
-        entries.extend(command_entries(&text));
-    }
-    entries.sort();
-    entries.join(",")
+    files
+        .into_iter()
+        .map(|file| {
+            println!("cargo:rerun-if-changed={}", file.display());
+            fs::read_to_string(&file).unwrap_or_else(|error| panic!("{}: {error}", file.display()))
+        })
+        .collect()
 }
 
 /// The `name[:alias]` of each `const struct cmd_entry` in one file's text: its `.name` and its

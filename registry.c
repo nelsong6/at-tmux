@@ -50,11 +50,33 @@ struct registry_noun {
 static struct registry_noun	*registry_nouns;
 static u_int			 registry_nnouns;
 
+static struct registry_noun *registry_noun_add(const char *, const char *);
+
+/*
+ * The nouns of the core's own commands, which are the sessions piece's (kb
+ * ordos-command-names), and ordos, whose verbs ordos itself, the move,
+ * sessions and the entry each add.
+ */
+static const char *registry_sessions_nouns[] = {
+	"bar", "buffer", "channel", "client", "command", "config",
+	"environment", "hook", "key", "layout", "menu", "message", "option",
+	"palette", "pane", "picker", "popup", "session", "shell", "sound", "tab"
+};
+static const char *registry_shared_nouns[] = { "ordos" };
+
 static struct registry_noun *
 registry_noun_find(const char *noun)
 {
-	u_int	i;
+	static int	 known;
+	u_int		 i;
 
+	if (!known) {
+		known = 1;
+		for (i = 0; i < nitems(registry_sessions_nouns); i++)
+			registry_noun_add(registry_sessions_nouns[i], "sessions");
+		for (i = 0; i < nitems(registry_shared_nouns); i++)
+			registry_noun_add(registry_shared_nouns[i], NULL)->shared = 1;
+	}
 	for (i = 0; i < registry_nnouns; i++) {
 		if (strcmp(registry_nouns[i].noun, noun) == 0)
 			return (&registry_nouns[i]);
@@ -121,6 +143,16 @@ registry_command_taken(const char *name)
 	return (0);
 }
 
+/* Whether a command is named by this noun and verb already. */
+static int
+registry_command_spoken(const char *noun, const char *verb)
+{
+	const char	*words[2] = { noun, verb };
+	u_int		 used;
+
+	return (cmd_find_exact_words(2, words, &used) != NULL && used == 2);
+}
+
 void
 command_register(const struct command_entry *ce)
 {
@@ -134,6 +166,10 @@ command_register(const struct command_entry *ce)
 		fatalx("%s: command %s is taken", piece, ce->name);
 	if (ce->alias != NULL && registry_command_taken(ce->alias))
 		fatalx("%s: command alias %s is taken", piece, ce->alias);
+	if ((ce->noun == NULL) != (ce->verb == NULL))
+		fatalx("%s: command %s has a noun or a verb alone", piece, ce->name);
+	if (ce->noun != NULL && registry_command_spoken(ce->noun, ce->verb))
+		fatalx("%s: command %s %s is taken", piece, ce->noun, ce->verb);
 	if (ce->noun != NULL) {
 		rn = registry_noun_find(ce->noun);
 		if (rn == NULL)
@@ -150,6 +186,8 @@ command_register(const struct command_entry *ce)
 	rc->public = ce;
 	rc->entry.name = ce->name;
 	rc->entry.alias = ce->alias;
+	rc->entry.noun = ce->noun;
+	rc->entry.verb = ce->verb;
 	rc->entry.args.template = ce->args == NULL ? "" : ce->args;
 	rc->entry.args.lower = ce->lower;
 	rc->entry.args.upper = ce->upper;

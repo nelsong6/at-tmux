@@ -17,12 +17,14 @@
  * that runs it (docs/split/interfaces.md 2.2, 3.1 and 3.7).
  *
  * A piece registers each command once at start (command_register). An entry
- * names its noun and verb (kb ordos-command-names: "role" "start") and today's
- * name and alias, by which it is typed until the names phase; that phase
- * changes only the lookup, so renaming is an edit of the entries.
+ * names its noun and verb (kb ordos-command-names: "role" "start"), by which
+ * it is typed (role start), and today's name and alias, by which it is also
+ * found until the old names go (ORD-23).
  *
  * A noun belongs to the piece that registers it first; another piece's verb
- * under it is refused, unless the noun is shared (command_noun_share).
+ * under it is refused, unless the noun is shared (command_noun_share). The
+ * core's own nouns (pane, tab, session and the rest) are the sessions
+ * piece's, and ordos is shared.
  */
 
 #ifndef ORDOS_COMMAND_H

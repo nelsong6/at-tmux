@@ -1774,11 +1774,53 @@ status_prompt_add_list(char ***list, u_int *size, const char *s)
 	(*list)[(*size)++] = xstrdup(s);
 }
 
-/* Build completion list. */
-static char **
-status_prompt_complete_list(u_int *size, const char *s, int at_start)
+/*
+ * The noun the word at offset follows: the prompt's first word, when the word
+ * at offset is its second and the first is a command's noun. NULL otherwise.
+ */
+static char *
+status_prompt_noun_before(struct client *c, u_int offset)
 {
-	char					**list = NULL, *tmp;
+	struct utf8_data	*ud = c->prompt_buffer;
+	u_int			 i = 0, start, end;
+	char			*word;
+	size_t			 len = 0;
+
+	while (ud[i].size != 0 && status_prompt_space(&ud[i]))
+		i++;
+	start = i;
+	while (ud[i].size != 0 && !status_prompt_space(&ud[i]))
+		i++;
+	end = i;
+	while (ud[i].size != 0 && status_prompt_space(&ud[i]))
+		i++;
+	if (end == start || end == i || i != offset)
+		return (NULL);
+
+	word = xmalloc(1);
+	for (i = start; i < end; i++) {
+		word = xrealloc(word, len + ud[i].size + 1);
+		memcpy(word + len, ud[i].data, ud[i].size);
+		len += ud[i].size;
+	}
+	word[len] = '\0';
+	if (!cmd_is_noun(word)) {
+		free(word);
+		return (NULL);
+	}
+	return (word);
+}
+
+/*
+ * Build completion list: at the start, commands' nouns and today's names;
+ * after a noun, its verbs.
+ */
+static char **
+status_prompt_complete_list(u_int *size, const char *s, int at_start,
+    const char *noun)
+{
+	char					**list = NULL, *tmp, **verbs;
+	u_int					  nverbs, i;
 	const char				**layout, *value, *cp;
 	const struct cmd_entry			**cmdent;
 	const struct options_table_entry	 *oe;
@@ -1792,7 +1834,20 @@ status_prompt_complete_list(u_int *size, const char *s, int at_start)
 	};
 
 	*size = 0;
+	if (noun != NULL) {
+		cmd_noun_verbs(noun, &verbs, &nverbs);
+		for (i = 0; i < nverbs; i++) {
+			if (strncmp(verbs[i], s, slen) == 0)
+				status_prompt_add_list(&list, size, verbs[i]);
+			free(verbs[i]);
+		}
+		free(verbs);
+		return (list);
+	}
 	for (cmdent = cmd_table; *cmdent != NULL; cmdent++) {
+		if ((*cmdent)->noun != NULL &&
+		    strncmp((*cmdent)->noun, s, slen) == 0)
+			status_prompt_add_list(&list, size, (*cmdent)->noun);
 		if (strncmp((*cmdent)->name, s, slen) == 0)
 			status_prompt_add_list(&list, size, (*cmdent)->name);
 		if ((*cmdent)->alias != NULL &&
@@ -2085,7 +2140,7 @@ status_prompt_complete(struct client *c, const char *word, u_int offset)
 {
 	struct session	 *session;
 	const char	 *s, *colon;
-	char		**list = NULL, *copy = NULL, *out = NULL;
+	char		**list = NULL, *copy = NULL, *out = NULL, *noun;
 	char		  flag = '\0';
 	u_int		  size = 0, i;
 
@@ -2098,7 +2153,10 @@ status_prompt_complete(struct client *c, const char *word, u_int offset)
 	    c->prompt_type != PROMPT_TYPE_WINDOW_TARGET &&
 	    strncmp(word, "-t", 2) != 0 &&
 	    strncmp(word, "-s", 2) != 0) {
-		list = status_prompt_complete_list(&size, word, offset == 0);
+		noun = status_prompt_noun_before(c, offset);
+		list = status_prompt_complete_list(&size, word, offset == 0,
+		    noun);
+		free(noun);
 		if (size == 0)
 			out = NULL;
 		else if (size == 1)

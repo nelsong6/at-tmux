@@ -271,6 +271,27 @@ static const struct cmd_entry *cmd_builtin[] = {
 const struct cmd_entry **cmd_table = cmd_builtin;
 
 /*
+ * A command is found by its noun and verb, which each entry carries, or by
+ * today's name, alias or a unique prefix of its name until the old names go
+ * (ORD-23). A noun and verb is typed whole, never shortened.
+ *
+ * The spellings below are the names an entry's own noun and verb can't give:
+ * one entry named by several verbs, each setting a flag (channel signal is
+ * wait-for -S), or one of several entries named by a third word (bar toggle
+ * session). A spelling with a third word is tried before one without.
+ */
+struct cmd_spelling {
+	const char		*noun;
+	const char		*verb;
+	const char		*object;	/* a third word, or NULL */
+	const struct cmd_entry	*entry;
+	char			 flag;		/* a flag it sets, or 0 */
+};
+static const struct cmd_spelling cmd_spellings[] = {
+	{ NULL, NULL, NULL, NULL, 0 }
+};
+
+/*
  * Add a command (command_register), before the first whose name sorts after
  * it, so every list of commands keeps the order the one table had.
  */
@@ -531,6 +552,240 @@ cmd_find_exact(const char *name)
 	return (NULL);
 }
 
+/*
+ * The command its first words name by noun and verb (and object), or NULL.
+ * *used is how many words the name took, *flag a flag its spelling sets.
+ */
+static const struct cmd_entry *
+cmd_find_spoken(u_int count, const char **words, u_int *used, char *flag)
+{
+	const struct cmd_spelling	 *sp;
+	const struct cmd_entry		**loop;
+	int				  object;
+
+	*flag = '\0';
+	if (count < 2)
+		return (NULL);
+	for (object = 1; object >= 0; object--) {
+		for (sp = cmd_spellings; sp->noun != NULL; sp++) {
+			if ((sp->object != NULL) != object)
+				continue;
+			if (strcmp(sp->noun, words[0]) != 0 ||
+			    strcmp(sp->verb, words[1]) != 0)
+				continue;
+			if (object &&
+			    (count < 3 || strcmp(sp->object, words[2]) != 0))
+				continue;
+			*used = object ? 3 : 2;
+			*flag = sp->flag;
+			return (sp->entry);
+		}
+	}
+	for (loop = cmd_table; *loop != NULL; loop++) {
+		if ((*loop)->noun == NULL || (*loop)->verb == NULL)
+			continue;
+		if (strcmp((*loop)->noun, words[0]) == 0 &&
+		    strcmp((*loop)->verb, words[1]) == 0) {
+			*used = 2;
+			return (*loop);
+		}
+	}
+	return (NULL);
+}
+
+/* Whether a word is a command's noun. */
+int
+cmd_is_noun(const char *word)
+{
+	const struct cmd_spelling	 *sp;
+	const struct cmd_entry		**loop;
+
+	for (sp = cmd_spellings; sp->noun != NULL; sp++) {
+		if (strcmp(sp->noun, word) == 0)
+			return (1);
+	}
+	for (loop = cmd_table; *loop != NULL; loop++) {
+		if ((*loop)->noun != NULL && strcmp((*loop)->noun, word) == 0)
+			return (1);
+	}
+	return (0);
+}
+
+/* Add a word to a list once. */
+static void
+cmd_add_word(char ***list, u_int *n, const char *word)
+{
+	u_int	i;
+
+	for (i = 0; i < *n; i++) {
+		if (strcmp((*list)[i], word) == 0)
+			return;
+	}
+	*list = xreallocarray(*list, (*n) + 1, sizeof **list);
+	(*list)[(*n)++] = xstrdup(word);
+}
+
+/* The verbs of a noun, each once, in the table's order; the caller frees. */
+void
+cmd_noun_verbs(const char *noun, char ***list, u_int *n)
+{
+	const struct cmd_spelling	 *sp;
+	const struct cmd_entry		**loop;
+
+	*list = NULL;
+	*n = 0;
+	for (loop = cmd_table; *loop != NULL; loop++) {
+		if ((*loop)->noun != NULL && (*loop)->verb != NULL &&
+		    strcmp((*loop)->noun, noun) == 0)
+			cmd_add_word(list, n, (*loop)->verb);
+	}
+	for (sp = cmd_spellings; sp->noun != NULL; sp++) {
+		if (strcmp(sp->noun, noun) == 0)
+			cmd_add_word(list, n, sp->verb);
+	}
+}
+
+/* Words joined by a separator; the caller frees. */
+static char *
+cmd_join_words(char **words, u_int n, const char *separator)
+{
+	char	*out, *old;
+	u_int	 i;
+
+	out = xstrdup(n == 0 ? "" : words[0]);
+	for (i = 1; i < n; i++) {
+		old = out;
+		xasprintf(&out, "%s%s%s", old, separator, words[i]);
+		free(old);
+	}
+	return (out);
+}
+
+/*
+ * The command the first words of a command name: by noun and verb (and
+ * object) first, then by today's name, alias or prefix. *used is how many
+ * words the name took; *flag is a flag its spelling sets, or 0.
+ */
+const struct cmd_entry *
+cmd_find_words(u_int count, const char **words, u_int *used, char *flag,
+    char **cause)
+{
+	const struct cmd_entry	 *entry;
+	char			**verbs, *list;
+	u_int			  nverbs, i;
+
+	if ((entry = cmd_find_spoken(count, words, used, flag)) != NULL)
+		return (entry);
+	*used = 1;
+	*flag = '\0';
+	if (!cmd_is_noun(words[0]))
+		return (cmd_find(words[0], cause));
+	if ((entry = cmd_find(words[0], cause)) != NULL)
+		return (entry);
+	free(*cause);
+
+	/* A noun with no verb it has: say which it has. */
+	cmd_noun_verbs(words[0], &verbs, &nverbs);
+	list = cmd_join_words(verbs, nverbs, ", ");
+	for (i = 0; i < nverbs; i++)
+		free(verbs[i]);
+	free(verbs);
+	if (count < 2)
+		xasprintf(cause, "%s needs a verb: %s", words[0], list);
+	else {
+		xasprintf(cause, "unknown command: %s %s (the verbs of %s: %s)",
+		    words[0], words[1], words[0], list);
+	}
+	free(list);
+	return (NULL);
+}
+
+/*
+ * The command the first words name exactly, by noun and verb or by today's
+ * name or alias, taking no prefix. *used is how many words the name took.
+ */
+const struct cmd_entry *
+cmd_find_exact_words(u_int count, const char **words, u_int *used)
+{
+	const struct cmd_entry	*entry;
+	char			 flag;
+
+	if (count == 0)
+		return (NULL);
+	if ((entry = cmd_find_spoken(count, words, used, &flag)) != NULL)
+		return (entry);
+	*used = 1;
+	return (cmd_find_exact(words[0]));
+}
+
+/* A spelling's words, joined. */
+static const char *
+cmd_spelling_spoken(u_int i)
+{
+	static char			*spoken[nitems(cmd_spellings)];
+	const struct cmd_spelling	*sp = &cmd_spellings[i];
+
+	if (spoken[i] == NULL) {
+		if (sp->object != NULL) {
+			xasprintf(&spoken[i], "%s %s %s", sp->noun, sp->verb,
+			    sp->object);
+		} else
+			xasprintf(&spoken[i], "%s %s", sp->noun, sp->verb);
+	}
+	return (spoken[i]);
+}
+
+/*
+ * The idx'th spelling naming an entry, besides its own noun and verb, or NULL
+ * past the last.
+ */
+const char *
+cmd_entry_spelling(const struct cmd_entry *entry, u_int idx)
+{
+	u_int	i;
+
+	for (i = 0; cmd_spellings[i].noun != NULL; i++) {
+		if (cmd_spellings[i].entry != entry)
+			continue;
+		if (idx-- == 0)
+			return (cmd_spelling_spoken(i));
+	}
+	return (NULL);
+}
+
+/*
+ * The name a command is spoken by: its noun and verb, or the spelling naming
+ * it with no flag (bar toggle session), or its name while it has neither.
+ */
+struct cmd_spoken {
+	const struct cmd_entry	*entry;
+	char			*spoken;
+};
+const char *
+cmd_entry_spoken(const struct cmd_entry *entry)
+{
+	static struct cmd_spoken	*spoken;
+	static u_int			 nspoken;
+	u_int				 i;
+
+	if (entry->noun == NULL || entry->verb == NULL) {
+		for (i = 0; cmd_spellings[i].noun != NULL; i++) {
+			if (cmd_spellings[i].entry == entry &&
+			    cmd_spellings[i].flag == '\0')
+				return (cmd_spelling_spoken(i));
+		}
+		return (entry->name);
+	}
+	for (i = 0; i < nspoken; i++) {
+		if (spoken[i].entry == entry)
+			return (spoken[i].spoken);
+	}
+	spoken = xreallocarray(spoken, nspoken + 1, sizeof *spoken);
+	spoken[nspoken].entry = entry;
+	xasprintf(&spoken[nspoken].spoken, "%s %s", entry->noun, entry->verb);
+	return (spoken[nspoken++].spoken);
+}
+
 /* Look for an alias for a command. */
 char *
 cmd_get_alias(const char *name)
@@ -620,24 +875,67 @@ cmd_parse(struct args_value *values, u_int count, const char *file, u_int line,
 	const struct cmd_entry	*entry;
 	struct cmd		*cmd;
 	struct args		*args;
-	char			*error = NULL;
+	struct args_value	*given = values, *after = NULL;
+	const char		*words[3];
+	char			*error = NULL, *typed, flag, flagword[3];
+	u_int			 nwords, used, n = 0, first = 0, i;
 
 	if (count == 0 || values[0].type != ARGS_STRING) {
 		xasprintf(cause, "no command");
 		return (NULL);
 	}
-	entry = cmd_find(values[0].string, cause);
+	for (nwords = 0; nwords < count && nwords < nitems(words); nwords++) {
+		if (values[nwords].type != ARGS_STRING)
+			break;
+		words[nwords] = values[nwords].string;
+	}
+	entry = cmd_find_words(nwords, words, &used, &flag, cause);
 	if (entry == NULL)
 		return (NULL);
 
+	/*
+	 * A name of more than one word, or one setting a flag: the arguments
+	 * are what follows it, after the flag. args_parse skips the first
+	 * value, as it skips a one-word name.
+	 */
+	if (used != 1 || flag != '\0') {
+		n = 1 + (flag != '\0') + (count - used);
+		after = xcalloc(n, sizeof *after);
+		after[0] = values[0];
+		first = 1;
+		if (flag != '\0') {
+			flagword[0] = '-';
+			flagword[1] = flag;
+			flagword[2] = '\0';
+			after[first].type = ARGS_STRING;
+			after[first++].string = flagword;
+		}
+		memcpy(after + first, values + used,
+		    (count - used) * sizeof *after);
+		values = after;
+		count = n;
+	}
+
 	args = args_parse(&entry->args, values, count, &error);
-	if (args == NULL && error == NULL) {
-		xasprintf(cause, "usage: %s %s", entry->name, entry->usage);
-		return (NULL);
+	if (after != NULL) {
+		/* A string args_parse cached is freed with the given values. */
+		for (i = first; i < n; i++)
+			given[used + i - first].cached = after[i].cached;
+		free(after);
 	}
 	if (args == NULL) {
-		xasprintf(cause, "command %s: %s", entry->name, error);
-		free(error);
+		/* By the words typed, or by its name if it took one. */
+		if (used == 1)
+			typed = xstrdup(entry->name);
+		else
+			typed = cmd_join_words((char **)words, used, " ");
+		if (error == NULL)
+			xasprintf(cause, "usage: %s %s", typed, entry->usage);
+		else {
+			xasprintf(cause, "command %s: %s", typed, error);
+			free(error);
+		}
+		free(typed);
 		return (NULL);
 	}
 

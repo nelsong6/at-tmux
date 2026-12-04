@@ -423,6 +423,29 @@ cmdq_insert_after(struct cmdq_item *after, struct cmdq_item *item)
 	return (after);
 }
 
+/*
+ * The hook run after a command: after- and its noun and verb joined by a
+ * hyphen (after-pane-split), since a hook's name is one word, once the table
+ * has that hook; else after- and its name (after-split-window).
+ */
+static char *
+cmdq_after_hook_name(const struct cmd_entry *entry)
+{
+	const struct options_table_entry	*oe;
+	char					*name;
+
+	if (entry->noun != NULL && entry->verb != NULL) {
+		xasprintf(&name, "after-%s-%s", entry->noun, entry->verb);
+		for (oe = options_table; oe->name != NULL; oe++) {
+			if (strcmp(oe->name, name) == 0)
+				return (name);
+		}
+		free(name);
+	}
+	xasprintf(&name, "after-%s", entry->name);
+	return (name);
+}
+
 /* Insert a hook. */
 void
 cmdq_insert_hook(struct session *s, struct cmdq_item *item,
@@ -682,7 +705,7 @@ cmdq_fire_command(struct cmdq_item *item)
 	enum cmd_retval		 retval;
 	struct cmd_find_state	*fsp, fs;
 	int			 flags, quiet = 0;
-	char			*tmp;
+	char			*tmp, *hook;
 
 	/* A hook's typed action takes arguments from its event. */
 	if ((item->filled = cmd_fill_event_args(item->cmd, item)) != NULL)
@@ -763,7 +786,9 @@ cmdq_fire_command(struct cmdq_item *item)
 			fsp = &fs;
 		else
 			goto out;
-		cmdq_insert_hook(fsp->s, item, fsp, "after-%s", entry->name);
+		hook = cmdq_after_hook_name(entry);
+		cmdq_insert_hook(fsp->s, item, fsp, "%s", hook);
+		free(hook);
 	}
 
 out:
