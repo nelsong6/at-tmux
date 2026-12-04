@@ -259,6 +259,19 @@ options_map_name(const char *name)
 	return (name);
 }
 
+/* An older build's option name (the upgrade stream): today's, or name. */
+static const char *
+options_map_old_name(const char *name)
+{
+	const struct options_name_map	*map;
+
+	for (map = options_old_names; map->from != NULL; map++) {
+		if (strcmp(map->from, name) == 0)
+			return (map->to);
+	}
+	return (options_map_name(name));
+}
+
 static const struct options_table_entry *
 options_parent_table_entry(struct options *oo, const char *s)
 {
@@ -1810,8 +1823,8 @@ options_upgrade_restore(struct upgrade_reader *r, struct options *oo)
 		te = NULL;
 		/* An older build's name for an option renamed since. */
 		if (name != NULL && *name != '@' &&
-		    options_map_name(name) != name) {
-			mapped = xstrdup(options_map_name(name));
+		    options_map_old_name(name) != name) {
+			mapped = xstrdup(options_map_old_name(name));
 			free(name);
 			name = mapped;
 		}

@@ -2148,6 +2148,7 @@ void	options_table_add(const struct options_table_entry *, u_int);
 const struct options_table_entry *options_table_find(const char *);
 extern const char				*options_table_claude_style;
 extern const struct options_name_map	options_other_names[];
+extern const struct options_name_map	options_old_names[];
 
 /* job.c */
 /* Its callbacks and flags are public (ordos/jobs.h). */

@@ -3698,11 +3698,10 @@ format_find(struct format_tree *ft, const char *key, int modifiers,
 {
 	char	*found, *other;
 
+	/* The old names (window for tab) are gone (ORD-23): only its own. */
+	(void)other;
+	(void)format_other_name;
 	found = format_find_key(ft, key, modifiers, time_format);
-	if (found != NULL || (other = format_other_name(key)) == NULL)
-		return (found);
-	found = format_find_key(ft, other, modifiers, time_format);
-	free(other);
 	return (found);
 }
 

@@ -818,53 +818,25 @@ cmd_get_alias(const char *name)
 	return (NULL);
 }
 
-/* Look up a command entry by name. */
+/*
+ * Look up a command entry by its one-word name. The old names are gone (ORD-23,
+ * inventory 4.2 step 7): a command with a noun and verb is found only by them
+ * (cmd_find_spoken), never by its hyphenated name, its short alias or a prefix.
+ * Only an entry with no noun and verb, one that retires with the old names
+ * (start-server, upgrade-server, the -w option entries), is found here, by its
+ * exact name.
+ */
 const struct cmd_entry *
 cmd_find(const char *name, char **cause)
 {
-	const struct cmd_entry	**loop, *entry, *found = NULL;
-	int			  ambiguous;
-	char			  s[8192];
+	const struct cmd_entry	**loop, *entry;
 
-	ambiguous = 0;
 	for (loop = cmd_table; *loop != NULL; loop++) {
 		entry = *loop;
-		if (entry->alias != NULL && strcmp(entry->alias, name) == 0) {
-			ambiguous = 0;
-			found = entry;
-			break;
-		}
-
-		if (strncmp(entry->name, name, strlen(name)) != 0)
-			continue;
-		if (found != NULL)
-			ambiguous = 1;
-		found = entry;
-
-		if (strcmp(entry->name, name) == 0)
-			break;
+		if (entry->noun == NULL && strcmp(entry->name, name) == 0)
+			return (entry);
 	}
-	if (ambiguous)
-		goto ambiguous;
-	if (found == NULL) {
-		xasprintf(cause, "unknown command: %s", name);
-		return (NULL);
-	}
-	return (found);
-
-ambiguous:
-	*s = '\0';
-	for (loop = cmd_table; *loop != NULL; loop++) {
-		entry = *loop;
-		if (strncmp(entry->name, name, strlen(name)) != 0)
-			continue;
-		if (strlcat(s, entry->name, sizeof s) >= sizeof s)
-			break;
-		if (strlcat(s, ", ", sizeof s) >= sizeof s)
-			break;
-	}
-	s[strlen(s) - 2] = '\0';
-	xasprintf(cause, "ambiguous command: %s, could be: %s", name, s);
+	xasprintf(cause, "unknown command: %s", name);
 	return (NULL);
 }
 
