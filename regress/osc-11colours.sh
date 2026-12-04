@@ -5,16 +5,16 @@ TERM=screen
 
 [ -z "$TEST_TMUX" ] && TEST_TMUX=$(readlink -f ../tmux)
 TMUX="$TEST_TMUX -Ltest"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 
-$TMUX new -d
-$TMUX set -g remain-on-exit on
+$TMUX session new -d
+$TMUX option set -g remain-on-exit on
 
 do_test() {
-	$TMUX splitw "printf '$1'"
+	$TMUX pane split "printf '$1'"
 	sleep 0.25
-	c="$($TMUX display -p '#{pane_bg}')"
-	$TMUX kill-pane
+	c="$($TMUX message show -p '#{pane_bg}')"
+	$TMUX pane kill
 	[ "$c" != "$2" ] && return 1
 	return 0
 }
@@ -240,5 +240,5 @@ do_test '\033]11;gray98\007' '#fafafa' || exit 1
 do_test '\033]11;gray99\007' '#fcfcfc' || exit 1
 do_test '\033]11;gray100\007' '#ffffff' || exit 1
 
-$TMUX -f/dev/null kill-server 2>/dev/null
+$TMUX -f/dev/null ordos end 2>/dev/null
 exit 0

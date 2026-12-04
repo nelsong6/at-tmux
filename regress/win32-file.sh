@@ -14,12 +14,12 @@ TERM=screen
 . "$(dirname "$0")/win32-test.sh"
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
-trap "$TMUX kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
+trap "$TMUX ordos end 2>/dev/null; rm -rf $OUT" 0 1 15
 
 fail() {
 	echo "FAIL: $*"
@@ -35,12 +35,12 @@ run() {
 	return $_rc
 }
 
-$TMUX -fNUL new -d </dev/null || fail "new"
+$TMUX -fNUL session new -d </dev/null || fail "new"
 
 printf 'set -g @one 1\r\nset -g @two 2\n' >"$OUT"/good.conf
 run source-file "$OUT"/good.conf || fail "source-file"
-[ "$($TMUX show -gv @one)" = 1 ] || fail "@one not set"
-[ "$($TMUX show -gv @two)" = 2 ] || fail "@two not set"
+[ "$($TMUX option show -gv @one)" = 1 ] || fail "@one not set"
+[ "$($TMUX option show -gv @two)" = 2 ] || fail "@two not set"
 
 printf 'set -g @three 3\nno-such-command\n' >"$OUT"/bad.conf
 run source-file "$OUT"/bad.conf >/dev/null 2>&1 && fail "bad file exited 0"
@@ -50,7 +50,7 @@ run source-file -q "$OUT"/quiet-missing.conf 2>"$OUT"/err || fail "-q: missing f
 run source-file -q "$OUT"/no-dir/quiet-missing.conf 2>>"$OUT"/err ||
     fail "-q: file in a missing folder failed"
 [ -s "$OUT"/err ] && fail "-q: a missing file printed: $(cat "$OUT"/err)"
-$TMUX show-messages | grep -q "No such file.*quiet-missing" && fail "-q: a missing file was logged"
+$TMUX message list | grep -q "No such file.*quiet-missing" && fail "-q: a missing file was logged"
 
 printf 'a\r\nb\000c' >"$OUT"/in.bin
 run load-buffer -b in "$OUT"/in.bin || fail "load-buffer"
@@ -68,7 +68,7 @@ printf 'set -g @relative "loaded relative"\n' \
 	MSYS2_ARG_CONV_EXCL='*' timeout 10 "$EXE" "-L$TEST_SOCKET" \
 	    source-file "inner dir/relative.conf"
 ) || fail "relative source-file from a cwd with punctuation"
-[ "$($TMUX show -gv @relative | tr -d '\r')" = "loaded relative" ] ||
+[ "$($TMUX option show -gv @relative | tr -d '\r')" = "loaded relative" ] ||
     fail "relative file was not executed"
 (
 	cd "$OUT/cwd with-[brackets].d" || exit 1
@@ -81,13 +81,13 @@ _rc=$?
 # Stdin, whatever it is, reaches the server as it was written.
 printf 'set -g @piped "h\303\251llo"\r\nset -g @piped2 2\n' |
     run source-file - || fail "piped source-file"
-[ "$($TMUX show -gv @piped)" = "$(printf 'h\303\251llo')" ] ||
+[ "$($TMUX option show -gv @piped)" = "$(printf 'h\303\251llo')" ] ||
     fail "piped @piped not set"
-[ "$($TMUX show -gv @piped2)" = 2 ] || fail "piped @piped2 not set"
+[ "$($TMUX option show -gv @piped2)" = 2 ] || fail "piped @piped2 not set"
 
 printf 'set -g @redirected 1\n' >"$OUT"/redirected.conf
 run source-file - <"$OUT"/redirected.conf || fail "redirected source-file"
-[ "$($TMUX show -gv @redirected)" = 1 ] || fail "redirected file not executed"
+[ "$($TMUX option show -gv @redirected)" = 1 ] || fail "redirected file not executed"
 
 run source-file - </dev/null || fail "source-file of empty stdin"
 
@@ -115,7 +115,7 @@ cmp -s "$OUT"/stdin.bin "$OUT"/saved.bin || fail "load-buffer changed piped byte
 	wait_for :.1 '^early-line' || touch "$OUT"/late
 ) | run split-window -I
 [ ! -e "$OUT"/late ] || fail "stdin reached the pane only when it ended"
-$TMUX kill-pane -t:.1
+$TMUX pane kill -t:.1
 
 # A stdin nobody closes doesn't keep a client whose server has gone.
 (
@@ -124,15 +124,15 @@ $TMUX kill-pane -t:.1
 	done
 ) | (
 	# shellcheck disable=SC2086 # $TMUX is a tmux command with its flags, split on purpose
-	timeout 20 $TMUX set -g @reading 1 \; source-file - 2>/dev/null
+	timeout 20 $TMUX option set -g @reading 1 \; config load - 2>/dev/null
 	echo $? >"$OUT"/rc
 ) &
 # shellcheck disable=SC2329 # called by name, through wait_until, a trap or another such helper
 reading() {
-	[ "$($TMUX show -gv @reading 2>/dev/null)" = 1 ]
+	[ "$($TMUX option show -gv @reading 2>/dev/null)" = 1 ]
 }
 wait_until reading || fail "client reading stdin did not start"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 wait_until test -e "$OUT"/rc
 _found=$?
 touch "$OUT"/stop
@@ -140,7 +140,7 @@ wait
 [ $_found -eq 0 ] || fail "client kept reading stdin after its server ended"
 [ "$(cat "$OUT"/rc)" != 124 ] || fail "client outlived its server"
 
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 
 echo "ALL FILE TESTS PASSED"
 exit 0

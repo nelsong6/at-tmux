@@ -11,12 +11,12 @@ TERM=screen
 . "$(dirname "$0")/win32-test.sh"
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 wait_gone
 
 FNULL="-fNUL"
 OUT=$(mktemp)
-trap "rm -f $OUT; $TMUX kill-server 2>/dev/null" 0 1 15
+trap "rm -f $OUT; $TMUX ordos end 2>/dev/null" 0 1 15
 FAIL=0
 
 fail() {
@@ -25,9 +25,9 @@ fail() {
 }
 
 # --- Test 1: Single pane dimensions match session size ---
-$TMUX $FNULL new -d -slayout -x 120 -y 40 < /dev/null || exit 1
+$TMUX $FNULL session new -d -slayout -x 120 -y 40 < /dev/null || exit 1
 
-$TMUX list-panes -tlayout -F '#{pane_width} #{pane_height}' | tr -d '\r' >$OUT
+$TMUX pane list -tlayout -F '#{pane_width} #{pane_height}' | tr -d '\r' >$OUT
 W=$(awk '{print $1}' $OUT)
 H=$(awk '{print $2}' $OUT)
 # Width should be 120, height = 40 (detached sessions on Windows use full height)
@@ -36,9 +36,9 @@ H=$(awk '{print $2}' $OUT)
 echo "PASS 1: single pane 120x40"
 
 # --- Test 2: Horizontal split produces two panes with equal width ---
-$TMUX split-window -h -tlayout || exit 1
+$TMUX pane split -h -tlayout || exit 1
 
-$TMUX list-panes -tlayout -F '#{pane_width}' | tr -d '\r' >$OUT
+$TMUX pane list -tlayout -F '#{pane_width}' | tr -d '\r' >$OUT
 W1=$(sed -n '1p' $OUT)
 W2=$(sed -n '2p' $OUT)
 # Both panes should have roughly equal width (total = 120, minus 1 for divider)
@@ -48,15 +48,15 @@ DIFF=$((W1 - W2))
 [ "$DIFF" -ge -1 ] && [ "$DIFF" -le 1 ] || fail "h-split uneven: $W1 vs $W2"
 echo "PASS 2: horizontal split ($W1 + $W2 + 1 = $TOTAL)"
 
-$TMUX kill-session -tlayout
-$TMUX kill-server 2>/dev/null
+$TMUX session kill -tlayout
+$TMUX ordos end 2>/dev/null
 wait_gone
 
 # --- Test 3: Vertical split produces two panes with equal height ---
-$TMUX $FNULL new -d -slayout -x 80 -y 40 < /dev/null || exit 1
-$TMUX split-window -v -tlayout || exit 1
+$TMUX $FNULL session new -d -slayout -x 80 -y 40 < /dev/null || exit 1
+$TMUX pane split -v -tlayout || exit 1
 
-$TMUX list-panes -tlayout -F '#{pane_height}' | tr -d '\r' >$OUT
+$TMUX pane list -tlayout -F '#{pane_height}' | tr -d '\r' >$OUT
 H1=$(sed -n '1p' $OUT)
 H2=$(sed -n '2p' $OUT)
 # Total = 40 (detached, no status line subtracted), minus 1 for divider
@@ -66,21 +66,21 @@ DIFF=$((H1 - H2))
 [ "$DIFF" -ge -1 ] && [ "$DIFF" -le 1 ] || fail "v-split uneven: $H1 vs $H2"
 echo "PASS 3: vertical split ($H1 + $H2 + 1 = $TOTAL)"
 
-$TMUX kill-session -tlayout
-$TMUX kill-server 2>/dev/null
+$TMUX session kill -tlayout
+$TMUX ordos end 2>/dev/null
 wait_gone
 
 # --- Test 4: Four-pane tiled layout ---
-$TMUX $FNULL new -d -slayout -x 100 -y 40 < /dev/null || exit 1
-$TMUX split-window -h -tlayout || exit 1
-$TMUX split-window -v -tlayout:^.0 || exit 1
-$TMUX split-window -v -tlayout:^.2 || exit 1
+$TMUX $FNULL session new -d -slayout -x 100 -y 40 < /dev/null || exit 1
+$TMUX pane split -h -tlayout || exit 1
+$TMUX pane split -v -tlayout:^.0 || exit 1
+$TMUX pane split -v -tlayout:^.2 || exit 1
 
-COUNT=$($TMUX list-panes -tlayout | wc -l)
+COUNT=$($TMUX pane list -tlayout | wc -l)
 [ "$COUNT" -eq 4 ] || { fail "4-pane: got $COUNT panes"; exit 1; }
 
 # All widths should sum to 100 (accounting for dividers)
-$TMUX list-panes -tlayout -F '#{pane_width} #{pane_height}' | tr -d '\r' >$OUT
+$TMUX pane list -tlayout -F '#{pane_width} #{pane_height}' | tr -d '\r' >$OUT
 WSUM=0
 while read w h; do
 	WSUM=$((WSUM + w))
@@ -90,9 +90,9 @@ done < $OUT
 echo "PASS 4: four-pane layout ($COUNT panes)"
 
 # --- Test 5: select-layout tiled ---
-$TMUX select-layout -tlayout tiled || exit 1
+$TMUX layout select -tlayout tiled || exit 1
 
-$TMUX list-panes -tlayout -F '#{pane_width} #{pane_height}' | tr -d '\r' >$OUT
+$TMUX pane list -tlayout -F '#{pane_width} #{pane_height}' | tr -d '\r' >$OUT
 # In tiled layout, all panes should be approximately equal
 LINES=$(wc -l < $OUT)
 [ "$LINES" -eq 4 ] || { fail "tiled: got $LINES panes"; exit 1; }
@@ -111,9 +111,9 @@ HDIFF=$((HMAX - HMIN))
 echo "PASS 5: tiled layout (w:$WMIN-$WMAX h:$HMIN-$HMAX)"
 
 # --- Test 6: select-layout even-horizontal ---
-$TMUX select-layout -tlayout even-horizontal || exit 1
+$TMUX layout select -tlayout even-horizontal || exit 1
 
-$TMUX list-panes -tlayout -F '#{pane_width}' | tr -d '\r' >$OUT
+$TMUX pane list -tlayout -F '#{pane_width}' | tr -d '\r' >$OUT
 WMIN=999; WMAX=0
 while read w; do
 	[ "$w" -lt "$WMIN" ] && WMIN=$w
@@ -124,9 +124,9 @@ WDIFF=$((WMAX - WMIN))
 echo "PASS 6: even-horizontal layout (w:$WMIN-$WMAX)"
 
 # --- Test 7: select-layout even-vertical ---
-$TMUX select-layout -tlayout even-vertical || exit 1
+$TMUX layout select -tlayout even-vertical || exit 1
 
-$TMUX list-panes -tlayout -F '#{pane_height}' | tr -d '\r' >$OUT
+$TMUX pane list -tlayout -F '#{pane_height}' | tr -d '\r' >$OUT
 HMIN=999; HMAX=0
 while read h; do
 	[ "$h" -lt "$HMIN" ] && HMIN=$h
@@ -136,7 +136,7 @@ HDIFF=$((HMAX - HMIN))
 [ "$HDIFF" -le 1 ] || fail "even-vertical spread: $HMIN-$HMAX (diff $HDIFF)"
 echo "PASS 7: even-vertical layout (h:$HMIN-$HMAX)"
 
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 
 if [ $FAIL -eq 0 ]; then
 	echo ""

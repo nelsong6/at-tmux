@@ -14,12 +14,12 @@ TERM=screen
 SOCKET=$TEST_SOCKET
 TMUX="$TEST_TMUX -L$SOCKET"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 wait_gone
 
 OUT=$(mktemp)
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
-trap "rm -f $OUT; $TMUX kill-server 2>/dev/null" 0 1 15
+trap "rm -f $OUT; $TMUX ordos end 2>/dev/null" 0 1 15
 FAIL=0
 
 fail() {
@@ -27,11 +27,11 @@ fail() {
 	FAIL=1
 }
 
-$TMUX -fNUL new -d -s fg </dev/null || exit 1
-$TMUX bind -T global 'W-`' set -gF @fg '#{global_key_terminal_foreground}' ||
+$TMUX -fNUL session new -d -s fg </dev/null || exit 1
+$TMUX key bind -T global 'W-`' option set -gF @fg '#{global_key_terminal_foreground}' ||
     fail "bind"
 # Outside a global key the format is empty.
-[ -z "$($TMUX display -p '#{global_key_terminal_foreground}' | tr -d '\r')" ] ||
+[ -z "$($TMUX message show -p '#{global_key_terminal_foreground}' | tr -d '\r')" ] ||
     fail "format set outside a global key"
 
 if ci_desktop; then
@@ -67,6 +67,6 @@ else
 	echo "PASS: global_key_terminal_foreground (bound; press simulated only on a CI desktop)"
 fi
 
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 [ $FAIL -eq 0 ] && exit 0
 exit 1

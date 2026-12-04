@@ -14,14 +14,14 @@ TERM=screen
 . "$(dirname "$0")/win32-test.sh"
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
-trap "$TMUX kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
+trap "$TMUX ordos end 2>/dev/null; rm -rf $OUT" 0 1 15
 
-$TMUX -fNUL new -d -x100 -y30 </dev/null || exit 1
+$TMUX -fNUL session new -d -x100 -y30 </dev/null || exit 1
 
 PS="$(cygpath -u "$POWERSHELL_EXE")"
 "$PS" -NoProfile -ExecutionPolicy Bypass \
@@ -31,7 +31,7 @@ PS="$(cygpath -u "$POWERSHELL_EXE")"
 HOST=$!
 
 identified() {
-	[ "$($TMUX show -gv @identified 2>/dev/null | tr -d '\r')" = 1 ]
+	[ "$($TMUX option show -gv @identified 2>/dev/null | tr -d '\r')" = 1 ]
 }
 wait_until identified || { echo "client never identified"; exit 1; }
 
@@ -42,7 +42,7 @@ resized() {
 wait_until resized || { echo "pseudo-console never resized"; exit 1; }
 
 client_size() {
-	$TMUX list-clients -F '#{client_width}x#{client_height}' 2>/dev/null |
+	$TMUX client list -F '#{client_width}x#{client_height}' 2>/dev/null |
 	    tr -d '\r'
 }
 client_is() {
@@ -53,7 +53,7 @@ if ! wait_until client_is 150x40; then
 	exit 1
 fi
 
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 wait $HOST
 
 echo "ALL ATTACH-SIZE TESTS PASSED"

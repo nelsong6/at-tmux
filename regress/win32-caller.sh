@@ -12,21 +12,21 @@ TERM=screen
 . "$(dirname "$0")/win32-test.sh"
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 wait_gone
 
 FNULL="-fNUL"
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
-trap "$TMUX kill-server 2>/dev/null" 0 1 15
+trap "$TMUX ordos end 2>/dev/null" 0 1 15
 
 fail() {
 	echo "FAIL: $1"
-	$TMUX lsw -a -F '#{session_name}:#{window_index} #{window_name}' 2>&1
+	$TMUX tab list -a -F '#{session_name}:#{tab_index} #{tab_name}' 2>&1
 	exit 1
 }
 
 opt() {
-	$TMUX show -wqv -t "$1" "$2" 2>/dev/null | tr -d '\r'
+	$TMUX option show -wqv -t "$1" "$2" 2>/dev/null | tr -d '\r'
 }
 
 # shellcheck disable=SC2329 # called by name, through wait_until, a trap or another such helper
@@ -36,25 +36,25 @@ opt_is() {
 
 WTMUX=$(cygpath -w "$(readlink -f "$TEST_TMUX")")
 
-$TMUX $FNULL new -d -s p -n front </dev/null || fail "start server"
-$TMUX set -g remain-on-exit on || fail "remain-on-exit"
+$TMUX $FNULL session new -d -s p -n front </dev/null || fail "start server"
+$TMUX option set -g remain-on-exit on || fail "remain-on-exit"
 
 # A program in a background window sets an option on its own window.
-$TMUX new-window -d -t p: -n back "$WTMUX" set -w -t '{caller}' @hook yes ||
+$TMUX tab new -d -t p: -n back "$WTMUX" set -w -t '{caller}' @hook yes ||
     fail "new-window"
 wait_until opt_is p:back @hook yes ||
     fail "{caller}: the background window has no @hook"
 [ -z "$(opt p:front @hook)" ] || fail "{caller}: the current window got @hook"
 
 # Without a target the same command still means the current window.
-$TMUX new-window -d -t p: -n back2 "$WTMUX" set -w @plain yes ||
+$TMUX tab new -d -t p: -n back2 "$WTMUX" set -w @plain yes ||
     fail "new-window back2"
 wait_until opt_is p:front @plain yes ||
     fail "no target: the current window has no @plain"
 
 # Outside any pane there is no caller.
 # shellcheck disable=SC2086 # $TMUX is a tmux command with its flags, split on purpose
-out=$(env -u TMUX -u TMUX_PANE $TMUX set -w -t '{caller}' @x 1 2>&1) &&
+out=$(env -u TMUX -u TMUX_PANE $TMUX option set -w -t '{caller}' @x 1 2>&1) &&
     fail "{caller} from outside a pane succeeded"
 echo "$out" | grep -q 'caller' || fail "{caller}: wrong error: $out"
 
@@ -65,7 +65,7 @@ echo "$out" | grep -q "can't read" || fail "play-sound: wrong error: $out"
 
 # -s plays nothing and records why in tmux's log, as a format for the target; a
 # sound held back is not a failure, so its line is info, not error (TMUX-169).
-$TMUX set -w -t p:front @hold 'landing x #1' || fail "set @hold"
+$TMUX option set -w -t p:front @hold 'landing x #1' || fail "set @hold"
 $TMUX play-sound -t p:front -s 'held: #{@hold}' 'C:/no/such/file.wav' ||
     fail "play-sound -s failed"
 tr -d '\r' <"$ORDOS_LOG" |

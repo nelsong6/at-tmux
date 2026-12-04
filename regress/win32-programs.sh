@@ -25,13 +25,13 @@ TERM=screen
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 AT="$TEST_TMUX -L$TEST_SOCKET-at"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
-$AT kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
+$AT ordos end 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
-trap "$TMUX kill-server 2>/dev/null; $AT kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
+trap "$TMUX ordos end 2>/dev/null; $AT ordos end 2>/dev/null; rm -rf $OUT" 0 1 15
 M=$(cygpath -m "$OUT")
 PING=$(cygpath -w "$SYSTEMROOT/System32/PING.EXE")
 CMDEXE=$(cygpath -w "$SYSTEMROOT/System32/cmd.exe")
@@ -50,26 +50,26 @@ CONF="$OUT/at-home/programs.conf"
 
 fail() {
 	echo "FAIL: $1"
-	$TMUX show-messages 2>&1 | grep programs
-	$AT show-messages 2>&1 | grep programs
+	$TMUX message list 2>&1 | grep programs
+	$AT message list 2>&1 | grep programs
 	exit 1
 }
 
 # start TABLE: a new server with the program table TABLE (none if it isn't there).
 start() {
-	$TMUX kill-server 2>/dev/null
+	$TMUX ordos end 2>/dev/null
 	wait_gone
-	ORDOS_PROGRAMS_TABLE="$M/$1" $TMUX new -d -s main </dev/null ||
+	ORDOS_PROGRAMS_TABLE="$M/$1" $TMUX session new -d -s main </dev/null ||
 	    fail "start with $1"
 }
-alias_is() { [ "$($TMUX show -sv 'command-alias[112]' 2>/dev/null | tr -d '\r')" = "$1" ]; }
-option_is() { [ "$($TMUX show -"$1"v "$2" 2>/dev/null | tr -d '\r')" = "$3" ]; }
+alias_is() { [ "$($TMUX option show -sv 'command-alias[112]' 2>/dev/null | tr -d '\r')" = "$1" ]; }
+option_is() { [ "$($TMUX option show -"$1"v "$2" 2>/dev/null | tr -d '\r')" = "$3" ]; }
 messages_have() {
-	$TMUX show-messages 2>/dev/null | tr -d '\r' | grep -q -- "$1"
+	$TMUX message list 2>/dev/null | tr -d '\r' | grep -q -- "$1"
 }
 shows() {
-	echo "alias:  $($TMUX show -sv 'command-alias[112]' 2>&1)"
-	echo "starts: $($TMUX show -gv @at-programs-start 2>&1)"
+	echo "alias:  $($TMUX option show -sv 'command-alias[112]' 2>&1)"
+	echo "starts: $($TMUX option show -gv @at-programs-start 2>&1)"
 }
 
 # json TEXT: TEXT inside a JSON string. again: inside a sed replacement too.
@@ -110,7 +110,7 @@ EOF
 start none
 alias_is "" || fail "a system-session with nothing declared: $(shows)"
 option_is g @at-programs-start "" || fail "starts with nothing declared: $(shows)"
-$TMUX run-shell 'echo ran' >/dev/null || fail "the server stopped answering"
+$TMUX shell run 'echo ran' >/dev/null || fail "the server stopped answering"
 # programs.conf alone, with a table that declares nothing, stands as it is.
 write_conf
 : >"$OUT/empty"
@@ -140,21 +140,21 @@ RUN="'$PING -n 300 127.0.0.1' ''"
 alias_is "$HEAD$(first alpha "$RUN")$(mark alpha) ; new-window -d -M zeta $NEXT $RUN$(mark zeta connected) ; new-window -d -M mail $NEXT $RUN$(mark mail)$TAIL" ||
     fail "the windows' order: $(shows)"
 option_is s 'command-alias-note[112]' "system-session=Make the system session whole: alpha, zeta and mail" ||
-    fail "the note: $($TMUX show -sv 'command-alias-note[112]')"
+    fail "the note: $($TMUX option show -sv 'command-alias-note[112]')"
 option_is s 'command-alias-tags[112]' "system-session=system session alpha zeta mail" ||
-    fail "the tags: $($TMUX show -sv 'command-alias-tags[112]')"
+    fail "the tags: $($TMUX option show -sv 'command-alias-tags[112]')"
 option_is g @at-programs-start "start-program -R -w -- 'feed' 'alerts' 'listen' '-socket' '#{socket_path}' '-from' 'a \"b\" c\\' ; start-program -R -- 'strip-owner' 'start'" ||
     fail "the starts: $(shows)"
 # The alias runs: each window in order, marked, relaunching, its program up.
 $TMUX system-session || fail "system-session"
 windows() {
-	$TMUX lsw -t system -F '#{window_name} #{@alpha-window}#{@zeta-window}#{@mail-window} #{remain-on-exit} #{pane_dead}' 2>/dev/null |
+	$TMUX tab list -t system -F '#{tab_name} #{@alpha-window}#{@zeta-window}#{@mail-window} #{remain-on-exit} #{pane_dead}' 2>/dev/null |
 	    tr -d '\r' | tr '\n' ,
 }
 [ "$(windows)" = "alpha 1 relaunch 0,zeta 1 relaunch 0,mail 1 relaunch 0," ] ||
     fail "the system session's windows: $(windows)"
 # Not the at server: sourcing programs.conf again starts nothing.
-$TMUX source-file -q "$M/at-home/programs.conf" || fail "source-file -q"
+$TMUX config load -q "$M/at-home/programs.conf" || fail "source-file -q"
 option_is g @at-programs-started "" || fail "a test server ran the starts"
 ! messages_have "programs: started" || fail "a test server started a program"
 echo "PASS: the table's programs compose system-session and the starts, in order"
@@ -168,20 +168,20 @@ table both <<'EOF'
 {"name":"alerts listener","entry":"C:\\new\\alerts.exe","args":["listen","-socket","{socket}"],"place":"at-background","whole":false,"keep":true,"order":0,"serves":[],"restart":[],"readiness":"started"}
 EOF
 start both
-SOCK=$($TMUX display -p '#{socket_path}' | tr -d '\r')
+SOCK=$($TMUX message show -p '#{socket_path}' | tr -d '\r')
 BOTH_ALIAS="$HEAD$(first spotify "'C:\\old\\spotify_player.exe' ''") ; new-window -d -M mail $NEXT 'C:\\new\\tuimail.exe --socket $SOCK' ''$(mark mail) ; new-window -d -M alerts $NEXT 'C:\\old\\alerts.exe view' ''$TAIL"
 BOTH_STARTS="run-shell -b 'call C:\\old\\strip-owner.exe start' ; start-program -R -- 'listen' '-socket' '#{socket_path}'"
 alias_is "$BOTH_ALIAS" || fail "the windows of both: $(shows)"
 option_is g @at-programs-start "$BOTH_STARTS" || fail "the starts of both: $(shows)"
 option_is g @session-set-ready-file "$M/ready" || fail "the ready file"
 # A home-sync run sources programs.conf again: the same.
-$TMUX source-file "$M/at-home/programs.conf" || fail "source programs.conf"
+$TMUX config load "$M/at-home/programs.conf" || fail "source programs.conf"
 alias_is "$BOTH_ALIAS" || fail "the windows after a second read: $(shows)"
 option_is g @at-programs-start "$BOTH_STARTS" ||
     fail "the starts after a second read: $(shows)"
 # programs.conf gone, as after home-sync stops writing it: the table's alone.
 rm "$CONF"
-$TMUX source-file -q "$M/at-home/programs.conf" || fail "source-file -q"
+$TMUX config load -q "$M/at-home/programs.conf" || fail "source-file -q"
 alias_is "$HEAD$(first mail "'C:\\new\\tuimail.exe --socket $SOCK' ''")$(mark mail)$TAIL" ||
     fail "the windows without programs.conf: $(shows)"
 option_is g @at-programs-start "start-program -R -- 'listen' '-socket' '#{socket_path}'" ||
@@ -209,8 +209,8 @@ messages_have "programs: line 4 skipped: its place is elsewhere" ||
     fail "a bad place wasn't said"
 messages_have "programs: line 6 skipped: good is already declared" ||
     fail "a second program of one name wasn't said"
-$TMUX run-shell 'echo ran' >/dev/null || fail "the server stopped answering"
-$TMUX kill-server
+$TMUX shell run 'echo ran' >/dev/null || fail "the server stopped answering"
+$TMUX ordos end
 wait_gone
 echo "PASS: a bad line is skipped and said, and the others are read"
 
@@ -232,25 +232,25 @@ ORDOS_PROGRAMS_TABLE="$M/at.table" $TMUX -f "$(cygpath -m "$OUT/test.conf")" new
 # shellcheck disable=SC2329 # called by name, through wait_until, a trap or another such helper
 keepers_are() {
 	# What the world started and still runs (its jobs' running processes).
-	[ "$($TMUX list-processes -R 2>/dev/null | grep -c 'wait-for.keeper-waits')" -eq "$1" ]
+	[ "$($TMUX role processes -R 2>/dev/null | grep -c 'wait-for.keeper-waits')" -eq "$1" ]
 }
 once_is() { [ "$(cat "$OUT/once" 2>/dev/null | wc -l)" -eq "$1" ]; }
 started_are() {
-	[ "$($TMUX show-messages 2>/dev/null | grep -c 'programs: started')" -eq "$1" ]
+	[ "$($TMUX message list 2>/dev/null | grep -c 'programs: started')" -eq "$1" ]
 }
 wait_until keepers_are 1 || fail "the at server didn't start its keep program: $(shows)"
 wait_until once_is 1 || fail "the at server didn't start its other program: $(shows)"
 option_is g @at-programs-started 1 || fail "the at server doesn't say its starts ran"
-$TMUX source-file -q "$M/at-home/programs.conf" || fail "source-file -q"
+$TMUX config load -q "$M/at-home/programs.conf" || fail "source-file -q"
 started_are 0 || fail "a running keep program was started again"
 # It ends: the next read starts it, and it alone.
-$TMUX wait-for -S keeper-waits || fail "end the keep program"
+$TMUX channel signal keeper-waits || fail "end the keep program"
 wait_until keepers_are 0 || fail "the keep program didn't end"
-$TMUX source-file -q "$M/at-home/programs.conf" || fail "source-file -q"
+$TMUX config load -q "$M/at-home/programs.conf" || fail "source-file -q"
 wait_until keepers_are 1 || fail "a keep program that wasn't running wasn't started"
 messages_have "programs: started keeper: it was not running" ||
     fail "the start wasn't said"
-$TMUX source-file -q "$M/at-home/programs.conf" || fail "source-file -q"
+$TMUX config load -q "$M/at-home/programs.conf" || fail "source-file -q"
 started_are 1 || fail "the keep program was started more than once"
 once_is 1 || fail "a program that isn't keep was started again"
 echo "PASS: the at server starts a keep program that isn't running, and no other"

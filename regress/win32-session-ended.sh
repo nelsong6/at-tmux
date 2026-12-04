@@ -23,7 +23,7 @@ system=$(cygpath "$SYSTEMROOT")/System32
 taskkill=$system/taskkill.exe
 powershell=$system/WindowsPowerShell/v1.0/powershell.exe
 package=$(cd "$(dirname "$TEST_TMUX")" && pwd)
-trap '$TMUX kill-server 2>/dev/null; $OUTER kill-server 2>/dev/null; rm -rf "$OUT"' 0 1 15
+trap '$TMUX ordos end 2>/dev/null; $OUTER ordos end 2>/dev/null; rm -rf "$OUT"' 0 1 15
 
 cat >"$OUT/test.conf" <<EOF
 set -g default-shell '$COMSPEC'
@@ -39,7 +39,7 @@ EOF
 
 fail() {
 	echo "FAIL: $1"
-	$OUTER capture-pane -p 2>&1
+	$OUTER pane capture -p 2>&1
 	ls -R "$OUT" 2>&1
 	exit 1
 }
@@ -50,26 +50,26 @@ fail() {
 home=$(cygpath -w "$OUT")
 $OUTER -f "$(cygpath -m "$OUT/outer.conf")" new -d -c "$home" -x 100 -y 30 </dev/null ||
     fail 'outer server'
-$OUTER send-keys "set TMUX=" Enter
+$OUTER pane send-keys "set TMUX=" Enter
 
-screen_has() { $OUTER capture-pane -p | tr -d '\r' | grep -q -- "$1"; }
-messages_have() { $TMUX show-messages | tr -d '\r' | grep -q -- "$1"; }
-attached() { [ -n "$($TMUX list-clients 2>/dev/null)" ]; }
-detached() { [ -z "$($TMUX list-clients 2>/dev/null)" ]; }
-killed() { ! $TMUX list-sessions >/dev/null 2>&1; }
+screen_has() { $OUTER pane capture -p | tr -d '\r' | grep -q -- "$1"; }
+messages_have() { $TMUX message list | tr -d '\r' | grep -q -- "$1"; }
+attached() { [ -n "$($TMUX client list 2>/dev/null)" ]; }
+detached() { [ -z "$($TMUX client list 2>/dev/null)" ]; }
+killed() { ! $TMUX session list >/dev/null 2>&1; }
 snapshot() { ls "$OUT"/sets/live/*"$TEST_SOCKET".set 2>/dev/null; }
 previous() { ls "$OUT"/sets/live/*-previous.set >/dev/null 2>&1; }
 snapshot_saved() { [ -n "$(snapshot)" ] && grep -q "$1" "$(snapshot)"; }
 
 # started: a server, with a client that has shown it, so its set is offered.
 started() {
-	TMP=$(cygpath -aw "$OUT") $TMUX -f "$CONF" new -d -s kept -c "$home" -x 100 -y 30 </dev/null ||
+	TMP=$(cygpath -aw "$OUT") $TMUX -f "$CONF" session new -d -s kept -c "$home" -x 100 -y 30 </dev/null ||
 	    fail 'starting a server'
-	pid=$($TMUX display-message -p '#{pid}' | tr -d '\r')
+	pid=$($TMUX message show -p '#{pid}' | tr -d '\r')
 }
 shown() {
 	started
-	$OUTER send-keys "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET attach" Enter
+	$OUTER pane send-keys "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET attach" Enter
 	wait_until attached || fail 'no client attached'
 	wait_until snapshot_saved "^attached.kept" || fail 'the set was not saved'
 	sleep 1.1
@@ -83,26 +83,26 @@ kill_it() {
 # offered WORDS: the next client gets a menu saying WORDS. Escape archives the
 # set and leaves the client in the fresh server.
 offered() {
-	$OUTER send-keys "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET attach" Enter
+	$OUTER pane send-keys "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET attach" Enter
 	wait_until attached || fail 'no client attached'
 	for _words in "$@"; do
 		wait_until screen_has "$_words" || fail "the menu lacks: $_words"
 	done
-	$TMUX send-keys -K -c "$($TMUX list-clients -F '#{client_name}' | tr -d '\r')" Escape
+	$TMUX pane send-keys -K -c "$($TMUX list-clients -F '#{client_name}' | tr -d '\r')" Escape
 	gone_previous() { ! previous; }
 	wait_until gone_previous || fail 'Escape left the set'
 }
 not_offered() { ! screen_has "$1" || fail "the menu says: $1"; }
 # stopped: the running server is gone, leaving its set as kill-server does.
 stopped() {
-	$TMUX kill-server
+	$TMUX ordos end
 	wait_until killed || fail 'kill-server'
 	sleep 1.1
 }
 detach() {
-	$TMUX detach-client
+	$TMUX client detach
 	wait_until detached || fail 'the client stayed'
-	$OUTER send-keys "cls" Enter
+	$OUTER pane send-keys "cls" Enter
 	cleared() { ! screen_has 'tmux server'; }
 	wait_until cleared || fail 'the screen stayed'
 }

@@ -14,11 +14,11 @@ TERM=screen
 . "$(dirname "$0")/win32-test.sh"
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
-trap '$TMUX kill-server 2>/dev/null; wait; rm -rf "$OUT"' 0 1 15
+trap '$TMUX ordos end 2>/dev/null; wait; rm -rf "$OUT"' 0 1 15
 FAIL=0
 
 fail() {
@@ -29,7 +29,7 @@ fail() {
 PS="$(cygpath -u "$POWERSHELL_EXE")"
 WIN=$(cygpath -wa "$TEST_TMUX")
 
-$TMUX -fNUL new -d -x80 -y24 </dev/null || exit 1
+$TMUX -fNUL session new -d -x80 -y24 </dev/null || exit 1
 
 env -u TERM "$PS" -NoProfile -ExecutionPolicy Bypass \
     -File "$(cygpath -w "$(dirname "$0")/win32-pty.ps1")" \
@@ -37,10 +37,10 @@ env -u TERM "$PS" -NoProfile -ExecutionPolicy Bypass \
     -Cols 80 -Rows 24 -ResizeFile "$(cygpath -w "$OUT/resize")" &
 
 client() {
-	$TMUX list-clients -F '#{client_name}' 2>/dev/null | head -1 | tr -d '\r'
+	$TMUX client list -F '#{client_name}' 2>/dev/null | head -1 | tr -d '\r'
 }
 features() {
-	$TMUX list-clients -F '#{client_termfeatures}' 2>/dev/null | tr -d '\r'
+	$TMUX client list -F '#{client_termfeatures}' 2>/dev/null | tr -d '\r'
 }
 has_margins() {
 	case ",$(features)," in *,margins,*) ;; *) return 1 ;; esac
@@ -54,7 +54,7 @@ wait_until has_margins || { echo "the terminal never answered: $(features)"; exi
 FIRST=$(client)
 WANT=$(features)
 
-$TMUX detach-client -t "$FIRST" -E "$WIN -L$TEST_SOCKET attach"
+$TMUX client detach -t "$FIRST" -E "$WIN -L$TEST_SOCKET attach"
 
 replaced() {
 	_c=$(client)

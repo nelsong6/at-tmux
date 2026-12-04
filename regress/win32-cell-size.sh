@@ -17,12 +17,12 @@ TERM=screen
 . "$(dirname "$0")/win32-test.sh"
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
-trap "$TMUX kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
+trap "$TMUX ordos end 2>/dev/null; rm -rf $OUT" 0 1 15
 
 PS="$(cygpath -u "$POWERSHELL_EXE")"
 
@@ -40,7 +40,7 @@ window_cell_is() {
 # attach_with SIZE: a client attaches from an 89x24 console to a window
 # started at SIZE, and the window takes its 10x20 cell.
 attach_with() {
-	$TMUX -fNUL new -d -x"${1%x*}" -y"${1#*x}" </dev/null || exit 1
+	$TMUX -fNUL session new -d -x"${1%x*}" -y"${1#*x}" </dev/null || exit 1
 	"$PS" -NoProfile -ExecutionPolicy Bypass \
 	    -File "$(cygpath -w "$(dirname "$0")/win32-pty.ps1")" \
 	    -Command "\"$(cygpath -wa "$TEST_TMUX")\" -L$TEST_SOCKET attach" \
@@ -57,7 +57,7 @@ attach_with() {
 		exit 1
 	fi
 
-	$TMUX kill-server 2>/dev/null
+	$TMUX ordos end 2>/dev/null
 	wait $host
 	wait_gone
 }

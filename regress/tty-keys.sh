@@ -5,19 +5,19 @@ TERM=screen
 
 [ -z "$TEST_TMUX" ] && TEST_TMUX=$(readlink -f ../tmux)
 TMUX="$TEST_TMUX -Ltest"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 TMUX2="$TEST_TMUX -Ltest2"
-$TMUX2 kill-server 2>/dev/null
+$TMUX2 ordos end 2>/dev/null
 
 TMP=$(mktemp)
 trap "rm -f $TMP" 0 1 15
 
-$TMUX2 -f/dev/null new -d || exit 1
+$TMUX2 -f/dev/null session new -d || exit 1
 # The pane the inner client runs in is a plain terminal, as TERM=screen says:
 # a build with its terminal's capabilities built in (the crate's, ATT-55) has
 # the inner client ask for extended keys whatever TERM is, and in that mode a
 # bare control byte such as 0x01 has no extended form.
-$TMUX -f/dev/null set -s extended-keys off \; new -d "$TMUX2 attach" || exit 1
+$TMUX -f/dev/null option set -s extended-keys off \; session new -d "$TMUX2 attach" || exit 1
 sleep 1
 
 exit_status=0
@@ -38,10 +38,10 @@ assert_key () {
 	expected_name=$2
 	format_string=$(format_string "$expected_name")
 
-	$TMUX2 command-prompt -k 'display-message -pl '"$format_string" > "$TMP" &
+	$TMUX2 command prompt -k 'message show -pl '"$format_string" > "$TMP" &
 	sleep 0.05
 
-	$TMUX send-keys $keys
+	$TMUX pane send-keys $keys
 
 	wait
 
@@ -359,7 +359,7 @@ assert_key 'Escape [32;2u' 'S-Space'
 assert_key 'Escape [9;5u' 'C-Tab'
 assert_key 'Escape [1;5Z' 'C-S-Tab'
 
-$TMUX kill-server 2>/dev/null
-$TMUX2 kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
+$TMUX2 ordos end 2>/dev/null
 
 exit $exit_status

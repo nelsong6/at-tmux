@@ -15,13 +15,13 @@ TERM=screen
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 OUTER="$TEST_TMUX -L$TEST_SOCKET-outer"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
-$OUTER kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
+$OUTER ordos end 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
-trap "$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
+trap "$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; rm -rf $OUT" 0 1 15
 
 CFG="$OUT/linesize.conf"
 cat >"$CFG" <<EOF
@@ -37,16 +37,16 @@ EOF
 E='[string][char]27'
 NL='[Environment]::NewLine'
 PRINT="[Console]::Write($E + '[H' + $E + '[2J' + $E + '#6' + ('W' * 30) + $NL + $E + '#3' + ('T' * 10) + $NL + $E + '#6' + $E + '#5' + ('S' * 30) + $NL + ('N' * 30))"
-$TMUX -f "$CFG" new -d -x40 -y10 \
+$TMUX -f "$CFG" session new -d -x40 -y10 \
     "while (-not (Test-Path '$(cygpath -m "$OUT/go")')) { Start-Sleep -Milliseconds 50 }; $PRINT; Start-Sleep 60" \
     </dev/null || exit 1
-$OUTER -f "$CFG" new -d -x40 -y10 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
+$OUTER -f "$CFG" session new -d -x40 -y10 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
     </dev/null || exit 1
 
 attached() {
-	[ -n "$($TMUX list-clients 2>/dev/null)" ]
+	[ -n "$($TMUX client list 2>/dev/null)" ]
 }
-wait_until attached || { echo "client never attached"; $OUTER capture-pane -p; exit 1; }
+wait_until attached || { echo "client never attached"; $OUTER pane capture -p; exit 1; }
 
 touch "$OUT/go"
 W20=WWWWWWWWWWWWWWWWWWWW
@@ -73,8 +73,8 @@ if ! wait_until drawn; then
 	exit 1
 fi
 
-$OUTER kill-server 2>/dev/null
-$TMUX kill-server 2>/dev/null
+$OUTER ordos end 2>/dev/null
+$TMUX ordos end 2>/dev/null
 
 echo "ALL LINE SIZE TESTS PASSED"
 exit 0

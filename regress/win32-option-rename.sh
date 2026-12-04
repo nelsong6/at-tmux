@@ -17,12 +17,12 @@ TERM=screen
 . "$(dirname "$0")/win32-test.sh"
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 wait_gone
 
 CFG=$(mktemp)
 cleanup() {
-	$TMUX kill-server 2>/dev/null
+	$TMUX ordos end 2>/dev/null
 	rm -f "$CFG"
 }
 trap cleanup 0 1 15
@@ -38,13 +38,13 @@ PING=$(cygpath -w "$SYSTEMROOT/System32/PING.EXE")
 QUIET="\"$PING\" -n 120 127.0.0.1 >nul"
 printf "set -g default-shell '%s'\n" "$COMSPEC" >"$CFG"
 printf "set -g automatic-rename-format '#{?@title,#{@title},idle}'\n" >>"$CFG"
-$TMUX -f"$CFG" new -d -s w -x 80 -y 24 "$QUIET" </dev/null || exit 1
-PANE=$($TMUX display -p -t w '#{pane_id}' | tr -d '\r')
-HAND=$($TMUX new-window -d -P -F '#{window_id}' -t w "$QUIET" | tr -d '\r')
-$TMUX rename-window -t "$HAND" by-hand
+$TMUX -f"$CFG" session new -d -s w -x 80 -y 24 "$QUIET" </dev/null || exit 1
+PANE=$($TMUX message show -p -t w '#{pane_id}' | tr -d '\r')
+HAND=$($TMUX tab new -d -P -F '#{tab_id}' -t w "$QUIET" | tr -d '\r')
+$TMUX tab rename -t "$HAND" by-hand
 
 name() {
-	$TMUX display -p -t "${2:-$PANE}" '#{window_name}' 2>/dev/null | tr -d '\r'
+	$TMUX message show -p -t "${2:-$PANE}" '#{tab_name}' 2>/dev/null | tr -d '\r'
 }
 named() {
 	[ "$(name)" = "$1" ]
@@ -57,7 +57,7 @@ expect() {
 expect "first draw" idle
 # Its console has finished drawing: no output for a second.
 activity() {
-	$TMUX display -p -t "$PANE" '#{window_activity}' 2>/dev/null | tr -d '\r'
+	$TMUX message show -p -t "$PANE" '#{tab_activity}' 2>/dev/null | tr -d '\r'
 }
 quiet() {
 	_was=$(activity)
@@ -66,20 +66,20 @@ quiet() {
 }
 wait_until quiet || fail "the window never stopped printing"
 
-$TMUX set -p -t "$PANE" @title from-pane
+$TMUX option set -p -t "$PANE" @title from-pane
 expect "a pane option" from-pane
 
-$TMUX set -p -t "$PANE" -u @title
+$TMUX option set -p -t "$PANE" -u @title
 expect "a pane option unset" idle
 
-$TMUX set -w -t "$PANE" @title from-window
+$TMUX option set -w -t "$PANE" @title from-window
 expect "a window option" from-window
-$TMUX set -w -t "$PANE" -u @title
+$TMUX option set -w -t "$PANE" -u @title
 
-$TMUX set -g @title global
+$TMUX option set -g @title global
 expect "a global option" global
 
-$TMUX set -g automatic-rename-format 'format-#{@title}'
+$TMUX option set -g automatic-rename-format 'format-#{@title}'
 expect "the format" format-global
 
 [ "$(name x "$HAND")" = by-hand ] ||

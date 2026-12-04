@@ -9,10 +9,10 @@ TERM=screen
 
 [ -z "$TEST_TMUX" ] && TEST_TMUX=$(readlink -f ../tmux)
 TMUX="$TEST_TMUX -Ltest-play-sound"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 
 DIR=$(mktemp -d)
-trap '$TMUX kill-server 2>/dev/null; rm -rf "$DIR"' 0 1 15
+trap '$TMUX ordos end 2>/dev/null; rm -rf "$DIR"' 0 1 15
 mkdir "$DIR/bin" "$DIR/empty" "$DIR/log" "$DIR/events"
 ORDOS_LOG=$DIR/tmux.log
 export ORDOS_LOG
@@ -49,8 +49,8 @@ wait_for() {
 	fail "never saw \"$1\" in: $(cat "$DIR/played" 2>/dev/null)"
 }
 
-$TMUX -f/dev/null new -d -x 80 -y 24 || exit 1
-$TMUX set-environment -g PATH "$DIR/bin:/bin:/usr/bin"
+$TMUX -f/dev/null session new -d -x 80 -y 24 || exit 1
+$TMUX environment set -g PATH "$DIR/bin:/bin:/usr/bin"
 
 out=$($TMUX play-sound "$DIR/missing.wav" 2>&1) && fail "a missing file succeeded"
 echo "$out" | grep -q "can't read" || fail "wrong error: $out"
@@ -64,7 +64,7 @@ grep -q " info sound played path=$DIR/two.wav socket=" "$DIR/tmux.log" ||
 	fail "no record of the sound played: $(cat "$DIR/tmux.log")"
 
 # -s plays nothing and records why, as a format for the target.
-$TMUX set -w @hold 'landing x #1'
+$TMUX option set -w @hold 'landing x #1'
 $TMUX play-sound -t: -s 'held: #{@hold}' "$DIR/one.wav" || fail "-s failed"
 $TMUX play-sound -t: "$DIR/three.wav" || fail "a sound for a window failed"
 wait_for "started $DIR/three.wav"
@@ -79,7 +79,7 @@ grep -q " error sound \(not \)\{0,1\}played" "$DIR/tmux.log" &&
 grep -q " error command failed command=play-sound error=\"can't read $DIR/missing.wav" "$DIR/tmux.log" ||
 	fail "a sound that failed is not logged as an error: $(cat "$DIR/tmux.log")"
 
-$TMUX set-environment -g PATH "$DIR/empty"
+$TMUX environment set -g PATH "$DIR/empty"
 out=$($TMUX play-sound "$DIR/two.wav" 2>&1) && fail "no player succeeded"
 echo "$out" | grep -q "no sound player" || fail "wrong error: $out"
 

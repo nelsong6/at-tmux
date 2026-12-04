@@ -13,12 +13,12 @@ TERM=screen
 . "$(dirname "$0")/win32-test.sh"
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
-trap "$TMUX kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
+trap "$TMUX ordos end 2>/dev/null; rm -rf $OUT" 0 1 15
 
 PS="$(cygpath -m "$POWERSHELL_EXE")"
 PICK="$(cygpath -m "$(dirname "$0")/win32-palette-pick.ps1")"
@@ -44,7 +44,7 @@ bind -n F6 reorder-session
 EOF
 $TMUX -f "$(cygpath -m "$OUT/test.conf")" new -d -x100 -y30 -n first \
     </dev/null || exit 1
-$TMUX new-window -d -n second || exit 1
+$TMUX tab new -d -n second || exit 1
 
 "$PS" -NoProfile -ExecutionPolicy Bypass \
     -File "$(cygpath -w "$(dirname "$0")/win32-pty.ps1")" \
@@ -52,10 +52,10 @@ $TMUX new-window -d -n second || exit 1
     -Cols 100 -Rows 30 -ResizeFile "$(cygpath -w "$OUT/resize")" &
 HOST=$!
 attached() {
-	[ -n "$($TMUX list-clients 2>/dev/null)" ]
+	[ -n "$($TMUX client list 2>/dev/null)" ]
 }
 wait_until attached || { echo "client never attached"; exit 1; }
-CLIENT=$($TMUX list-clients -F '#{client_name}' | tr -d '\r')
+CLIENT=$($TMUX client list -F '#{client_name}' | tr -d '\r')
 
 # palette LINE ...: open the palette with the picker told LINE ... (name=value),
 # and wait for the picker to exit.
@@ -65,18 +65,18 @@ picker_done() {
 palette() {
 	rm -f "$OUT/rows" "$OUT/done"
 	printf '%s\n' "$@" >"$OUT/pick"
-	$TMUX send-keys -K -c "$CLIENT" F5
+	$TMUX pane send-keys -K -c "$CLIENT" F5
 	wait_until picker_done || { echo "picker never ran ($*)"; exit 1; }
 }
 
 window_count() {
-	$TMUX list-windows 2>/dev/null | wc -l
+	$TMUX tab list 2>/dev/null | wc -l
 }
 count_is() {
 	[ "$(window_count)" -eq "$1" ]
 }
 window_name() {
-	$TMUX display -p '#{window_name}' 2>/dev/null | tr -d '\r'
+	$TMUX message show -p '#{tab_name}' 2>/dev/null | tr -d '\r'
 }
 window_name_is() {
 	[ "$(window_name)" = "$1" ]
@@ -88,9 +88,9 @@ row() {
 # A command with no arguments runs as picked.
 palette pick=new-window
 wait_until count_is 3 || { echo "new-window did not run: $(window_count) windows"; exit 1; }
-$TMUX kill-window
+$TMUX tab kill
 wait_until count_is 2 || exit 1
-$TMUX select-window -t first
+$TMUX tab select -t first
 
 # The rows: a command with its description from the manual, an alias, a
 # binding named by its note, a root binding's menu as a folder of the items it
@@ -139,8 +139,8 @@ ESC=$(printf '\033')
 BLUE="$ESC\[38;2;57;186;230m"
 AMBER="$ESC\[38;2;255;180;84m"
 OFF="$ESC\[39m"
-$TMUX set -w -t :=first @claude working || exit 1
-$TMUX set -w -t :=second @claude waiting || exit 1
+$TMUX option set -w -t :=first @claude working || exit 1
+$TMUX option set -w -t :=second @claude waiting || exit 1
 palette pick=nothing
 row '^0	Go to a window	' || fail_row "no window prompt row" 'Go to a window'
 row "^1	1	$BLUE\\[first\\]$OFF	" ||
@@ -150,19 +150,19 @@ row "^2	1: $BLUE\\[first\\]$OFF	1 panes	" ||
     fail_row "the chooser's current window is not blue and in brackets" first
 row "^2	2: ${AMBER}second$OFF	1 panes	" ||
     fail_row "the chooser's waiting window is not amber" second
-$TMUX set -wu -t :=first @claude || exit 1
-$TMUX set -wu -t :=second @claude || exit 1
+$TMUX option set -wu -t :=first @claude || exit 1
+$TMUX option set -wu -t :=second @claude || exit 1
 palette pick=nothing
 row '^1	2	second	' || fail_row "a window with no state is not plain" '^1	2'
 
 # Fixed alternatives are picked without typing an argument. Session picks
 # affect both windows here, window picks only the current one, and neither
 # changes another session.
-status_session=$($TMUX display -p -c "$CLIENT" '#{client_session}' | tr -d '\r')
-$TMUX new -d -s status-other </dev/null || exit 1
-$TMUX set-session-status -t status-other waiting || exit 1
+status_session=$($TMUX message show -p -c "$CLIENT" '#{client_session}' | tr -d '\r')
+$TMUX session new -d -s status-other </dev/null || exit 1
+$TMUX session set-status -t status-other waiting || exit 1
 statuses_are() {
-	[ "$($TMUX list-windows -t "$1" -F '#{?@claude,#{@claude},done}' |
+	[ "$($TMUX tab list -t "$1" -F '#{?@claude,#{@claude},done}' |
 	    tr -d '\r' | tr '\n' ' ')" = "$2 " ]
 }
 for state in working waiting 'done'; do
@@ -185,7 +185,7 @@ for state in working waiting 'done'; do
 	statuses_are status-other waiting ||
 	    { echo "window choice changed another session"; exit 1; }
 done
-$TMUX kill-session -t status-other || exit 1
+$TMUX session kill -t status-other || exit 1
 
 . "$(dirname "$0")/status-bars.sh"
 
@@ -229,10 +229,10 @@ palette pick=nothing stderr=checked
 palette pick=nothing status=3 stderr=it-failed
 sleep 0.5
 rm -f "$OUT/done"
-$TMUX send-keys -K -c "$CLIENT" F5
+$TMUX pane send-keys -K -c "$CLIENT" F5
 sleep 1
 [ -e "$OUT/done" ] && { echo "a failed picker's popup closed by itself"; exit 1; }
-$TMUX send-keys -K -c "$CLIENT" q
+$TMUX pane send-keys -K -c "$CLIENT" q
 palette pick=nothing
 
 # -b none gives the picker the border's cells: two more each way than the
@@ -243,12 +243,12 @@ framed=$(cat "$OUT/size")
 rm -f "$OUT/size" "$OUT/done"
 printf '%s
 ' pick=nothing size=1 >"$OUT/pick"
-$TMUX send-keys -K -c "$CLIENT" F7
+$TMUX pane send-keys -K -c "$CLIENT" F7
 wait_until picker_done || { echo "picker never ran with -b none"; exit 1; }
 bare=$(cat "$OUT/size")
 [ "$(echo "$framed" | awk '{print $1 + 2, $2 + 2}')" = "$bare" ] ||
     { echo "-b none gave $bare, the default $framed"; exit 1; }
-out=$($TMUX display-palette -b nonsense -c "$CLIENT" cmd 2>&1) &&
+out=$($TMUX palette open -b nonsense -c "$CLIENT" cmd 2>&1) &&
     { echo "a bad border type was accepted"; exit 1; }
 echo "$out" | grep -q 'popup-border-lines' ||
     { echo "a bad border type said: $out"; exit 1; }
@@ -258,7 +258,7 @@ echo "$out" | grep -q 'popup-border-lines' ||
 # the new one instead, and the -R command itself returns at once. Without -R, a
 # palette over an open popup opens nothing.
 held_palette() {
-	$TMUX display-palette "$@" -c "$CLIENT" -w 100% -h 100% "$PS" -NoProfile \
+	$TMUX palette open "$@" -c "$CLIENT" -w 100% -h 100% "$PS" -NoProfile \
 	    -ExecutionPolicy Bypass -File "$PICK" -Dir "$(cygpath -m "$OUT")"
 }
 got_rows() { [ -e "$OUT/rows" ]; }
@@ -269,7 +269,7 @@ held_palette &
 FIRST=$!
 wait_until got_rows || { echo "the first held palette never opened"; exit 1; }
 rm -f "$OUT/rows"
-$TMUX display-palette -c "$CLIENT" cmd ||
+$TMUX palette open -c "$CLIENT" cmd ||
     { echo "a palette over an open popup failed"; exit 1; }
 sleep 0.5
 got_rows && { echo "a palette without -R replaced the open one"; exit 1; }
@@ -288,15 +288,15 @@ wait_until gone $FIRST ||
     { echo "the first command still waits after the replacement closed"; exit 1; }
 wait $FIRST || { echo "the first command exited $? after the replacement's pick"; exit 1; }
 rm -f "$OUT/release"
-$TMUX kill-window
+$TMUX tab kill
 wait_until count_is 2 || exit 1
 
 # reorder-session with no place is a folder of the places, and a pick moves
 # the session of the tab it runs on; from a key it shows them in a menu
 # (TMUX-74: a command-alias of that name had hidden the command).
-$TMUX new -d -s later </dev/null || exit 1
-here=$($TMUX display -p -c "$CLIENT" '#{client_session}' | tr -d '\r')
-srow() { $TMUX display -p '#{S:#{session_name} }' | tr -d '\r' | sed 's/ $//'; }
+$TMUX session new -d -s later </dev/null || exit 1
+here=$($TMUX message show -p -c "$CLIENT" '#{client_session}' | tr -d '\r')
+srow() { $TMUX message show -p '#{S:#{session_name} }' | tr -d '\r' | sed 's/ $//'; }
 srow_is() { [ "$(srow)" = "$1" ]; }
 srow_is "$here later" || { echo "sessions row is $(srow)"; exit 1; }
 palette pick=Back under=reorder-session
@@ -306,17 +306,17 @@ for place in Front Forward Backward Back; do
 done
 wait_until srow_is "later $here" ||
     { echo "Back under reorder-session left the row $(srow)"; exit 1; }
-$TMUX send-keys -K -c "$CLIENT" F6
+$TMUX pane send-keys -K -c "$CLIENT" F6
 _tries=20
 until srow_is "$here later"; do
 	_tries=$((_tries - 1))
 	[ $_tries -gt 0 ] ||
 	    { echo "Front in reorder-session's menu left the row $(srow)"; exit 1; }
-	$TMUX send-keys -K -c "$CLIENT" f 2>/dev/null
+	$TMUX pane send-keys -K -c "$CLIENT" f 2>/dev/null
 	sleep 0.5
 done
 
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 wait $HOST
 
 echo "ALL PALETTE TESTS PASSED"

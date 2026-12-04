@@ -12,13 +12,13 @@ TERM=screen
 TMUX="$TEST_TMUX -Ltest"
 TMUX_OUTER="$TEST_TMUX -Ltest-outer"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
-$TMUX_OUTER kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
+$TMUX_OUTER ordos end 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
-trap "$TMUX kill-server 2>/dev/null; $TMUX_OUTER kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
+trap "$TMUX ordos end 2>/dev/null; $TMUX_OUTER ordos end 2>/dev/null; rm -rf $OUT" 0 1 15
 
 PICK="$(cd "$(dirname "$0")" && pwd)/palette-pick.sh"
 
@@ -35,15 +35,15 @@ set -g @no-menu 'display-menu -T none #{?#{==:1,0},"Never" n "kill-server",}'
 set -s command-alias[101] 'go-nowhere=run-shell -C "#{E:@no-menu}"'
 set -s command-alias[102] 'clock-mode=display-message clock'
 EOF
-$TMUX -f "$OUT/test.conf" new -d -x100 -y30 -n first </dev/null || exit 1
-$TMUX new-window -d -n second || exit 1
+$TMUX -f "$OUT/test.conf" session new -d -x100 -y30 -n first </dev/null || exit 1
+$TMUX tab new -d -n second || exit 1
 
-$TMUX_OUTER -f/dev/null new -d -x100 -y30 "$TMUX attach" </dev/null || exit 1
+$TMUX_OUTER -f/dev/null session new -d -x100 -y30 "$TMUX attach" </dev/null || exit 1
 attached() {
-	[ -n "$($TMUX list-clients 2>/dev/null)" ]
+	[ -n "$($TMUX client list 2>/dev/null)" ]
 }
 wait_until attached || { echo "client never attached"; exit 1; }
-CLIENT=$($TMUX list-clients -F '#{client_name}')
+CLIENT=$($TMUX client list -F '#{client_name}')
 
 # palette LINE ...: open the palette with the picker told LINE ... (name=value),
 # and wait for the picker to exit.
@@ -53,18 +53,18 @@ picker_done() {
 palette() {
 	rm -f "$OUT/rows" "$OUT/done"
 	printf '%s\n' "$@" >"$OUT/pick"
-	$TMUX send-keys -K -c "$CLIENT" F5
+	$TMUX pane send-keys -K -c "$CLIENT" F5
 	wait_until picker_done || { echo "picker never ran ($*)"; exit 1; }
 }
 
 window_count() {
-	$TMUX list-windows 2>/dev/null | wc -l
+	$TMUX tab list 2>/dev/null | wc -l
 }
 count_is() {
 	[ "$(window_count)" -eq "$1" ]
 }
 window_name() {
-	$TMUX display -p '#{window_name}' 2>/dev/null | tr -d '\r'
+	$TMUX message show -p '#{tab_name}' 2>/dev/null | tr -d '\r'
 }
 window_name_is() {
 	[ "$(window_name)" = "$1" ]
@@ -76,9 +76,9 @@ row() {
 # A command with no arguments runs as picked.
 palette pick=new-window
 wait_until count_is 3 || { echo "new-window did not run: $(window_count) windows"; exit 1; }
-$TMUX kill-window
+$TMUX tab kill
 wait_until count_is 2 || exit 1
-$TMUX select-window -t first
+$TMUX tab select -t first
 
 # The rows: a command with its description from the manual, an alias, a
 # binding named by its note, a root binding's menu as a folder of the items it
@@ -114,11 +114,11 @@ row "^0	go-nowhere	alias for run-shell.*		[0-9]*	run shell miscellaneous\$" ||
 # Fixed alternatives are picked without typing an argument. Session picks
 # affect both windows here, window picks only the current one, and neither
 # changes another session.
-status_session=$($TMUX display -p -c "$CLIENT" '#{client_session}' | tr -d '\r')
-$TMUX new -d -s status-other </dev/null || exit 1
-$TMUX set-session-status -t status-other waiting || exit 1
+status_session=$($TMUX message show -p -c "$CLIENT" '#{client_session}' | tr -d '\r')
+$TMUX session new -d -s status-other </dev/null || exit 1
+$TMUX session set-status -t status-other waiting || exit 1
 statuses_are() {
-	[ "$($TMUX list-windows -t "$1" -F '#{?@claude,#{@claude},done}' |
+	[ "$($TMUX tab list -t "$1" -F '#{?@claude,#{@claude},done}' |
 	    tr -d '\r' | tr '\n' ' ')" = "$2 " ]
 }
 for state in working waiting 'done'; do
@@ -141,7 +141,7 @@ for state in working waiting 'done'; do
 	statuses_are status-other waiting ||
 	    { echo "window choice changed another session"; exit 1; }
 done
-$TMUX kill-session -t status-other || exit 1
+$TMUX session kill -t status-other || exit 1
 
 . "$(dirname "$0")/status-bars.sh"
 
@@ -165,7 +165,7 @@ wait_until window_name_is second ||
 palette pick=Split under=M-w
 wait_panes : 2 || { echo "the menu item did not run"; exit 1; }
 
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 
 echo "ALL PALETTE TESTS PASSED"
 exit 0

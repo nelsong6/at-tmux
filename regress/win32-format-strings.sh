@@ -12,7 +12,7 @@ TERM=screen
 . "$(dirname "$0")/win32-test.sh"
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 wait_gone
 
 FNULL="-fNUL"
@@ -23,7 +23,7 @@ test_format()
 	fmt="$1"
 	exp="$2"
 
-	out=$($TMUX display-message -p "$fmt" | tr -d '\r')
+	out=$($TMUX message show -p "$fmt" | tr -d '\r')
 
 	if [ "$out" != "$exp" ]; then
 		echo "Format test failed for '$fmt'."
@@ -40,9 +40,9 @@ test_conditional_with_pane_in_mode()
 	exp_true="$2"
 	exp_false="$3"
 
-	$TMUX copy-mode # enter copy mode
+	$TMUX pane copy-mode # enter copy mode
 	test_format "$fmt" "$exp_true"
-	$TMUX send-keys -X cancel # leave copy mode
+	$TMUX pane send-keys -X cancel # leave copy mode
 	test_format "$fmt" "$exp_false"
 }
 
@@ -53,23 +53,23 @@ test_conditional_with_session_name()
 	exp_summer="$2"
 	exp_winter="$3"
 
-	$TMUX rename-session "Summer"
+	$TMUX session rename "Summer"
 	test_format "$fmt" "$exp_summer"
-	$TMUX rename-session "Winter"
+	$TMUX session rename "Winter"
 	test_format "$fmt" "$exp_winter"
-	$TMUX rename-session "Summer" # restore default
+	$TMUX session rename "Summer" # restore default
 }
 
-trap "$TMUX kill-server 2>/dev/null" 0 1 15
+trap "$TMUX ordos end 2>/dev/null" 0 1 15
 
-$TMUX $FNULL new-session -d || exit 1
+$TMUX $FNULL session new -d || exit 1
 
 # used later in conditionals
-$TMUX rename-session "Summer" || exit 1
-$TMUX set @true 1 || exit 1
-$TMUX set @false 0 || exit 1
-$TMUX set @warm Summer || exit 1
-$TMUX set @cold Winter || exit 1
+$TMUX session rename "Summer" || exit 1
+$TMUX option set @true 1 || exit 1
+$TMUX option set @false 0 || exit 1
+$TMUX option set @warm Summer || exit 1
+$TMUX option set @cold Winter || exit 1
 
 # Plain string without substitutions
 test_format "abc xyz" "abc xyz"
@@ -140,9 +140,9 @@ test_conditional_with_pane_in_mode "#{?pane_in_mode,#[fg=default,bg=default]abc}
 # Conditionals with comparison
 test_conditional_with_session_name "#{?#{==:#{session_name},Summer},abc,xyz}" "abc" "xyz"
 # Conditionals with comparison and escaped commas
-$TMUX rename-session ","
+$TMUX session rename ","
 test_format "#{?#{==:#,,#{session_name}},abc,xyz}" "abc"
-$TMUX rename-session "Summer"
+$TMUX session rename "Summer"
 
 # Conditional in conditional
 test_conditional_with_pane_in_mode "#{?pane_in_mode,#{?#{==:#{session_name},Summer},ABC,XYZ},xyz}" "ABC" "xyz"

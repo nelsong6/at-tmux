@@ -17,13 +17,13 @@ TERM=screen
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 OUTER="$TEST_TMUX -L$TEST_SOCKET-outer"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
-$OUTER kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
+$OUTER ordos end 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
-trap "$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
+trap "$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; rm -rf $OUT" 0 1 15
 
 CFG="$OUT/clock.conf"
 cat >"$CFG" <<EOF
@@ -49,17 +49,17 @@ zone() {
 }
 
 attached() {
-	[ -n "$($TMUX list-clients 2>/dev/null)" ]
+	[ -n "$($TMUX client list 2>/dev/null)" ]
 }
 
 # alive: the server hasn't ended, which is how a style failed before TMUX-43.
 alive() {
-	$TMUX has-session 2>/dev/null || fail "server ended"
+	$TMUX session has 2>/dev/null || fail "server ended"
 }
 
 # text: the row a window under 6 rows high shows the time on, as text.
 text() {
-	$OUTER capture-pane -p 2>/dev/null | tr -d '\r' | sed -n 2p |
+	$OUTER pane capture -p 2>/dev/null | tr -d '\r' | sed -n 2p |
 	    sed 's/ *$//'
 }
 text_is() {
@@ -71,14 +71,14 @@ text_is() {
 # its leading blanks counted, which is where the padding shows. The clock
 # redraws each second.
 text_style() {
-	$TMUX set -g clock-mode-style "$1" || fail "set $1"
+	$TMUX option set -g clock-mode-style "$1" || fail "set $1"
 	wait_until text_is "$2" || fail "$1 drew '$(text)', expected '$2'"
 }
 
 # large_column: the leftmost column of the large digits, the blanks before the
 # first coloured cell of any row.
 large_column() {
-	$OUTER capture-pane -p -e 2>/dev/null | tr -d '\r' |
+	$OUTER pane capture -p -e 2>/dev/null | tr -d '\r' |
 	    grep "$(printf '\033')\[4" |
 	    sed "s/$(printf '\033').*//" | awk '{
 		if (min == "" || length($0) < min)
@@ -92,7 +92,7 @@ large_is() {
 
 # large_style STYLE COLUMN: in STYLE the large digits start at COLUMN.
 large_style() {
-	$TMUX set -g clock-mode-style "$1" || fail "set $1"
+	$TMUX option set -g clock-mode-style "$1" || fail "set $1"
 	wait_until large_is "$2" ||
 	    fail "$1 drew from column '$(large_column)', expected $2"
 }
@@ -105,25 +105,25 @@ large_style() {
 # at FIRST further on: past a blank first character, or inside a 1.
 hour() {
 	label="$1:30"
-	TZ=$(zone "$1") $TMUX -f "$CFG" new -d -s clock -x16 -y3 </dev/null ||
+	TZ=$(zone "$1") $TMUX -f "$CFG" session new -d -s clock -x16 -y3 </dev/null ||
 	    fail "new-session"
-	$OUTER -f "$CFG" new -d -x16 -y3 \
+	$OUTER -f "$CFG" session new -d -x16 -y3 \
 	    "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" </dev/null ||
 	    fail "outer new-session"
 	wait_until attached || fail "client never attached"
 
-	$TMUX clock-mode -t clock
+	$TMUX pane clock -t clock
 	text_style 12 "    $2:3[0-9] $3"
 	text_style 12-with-seconds "   $2:3[0-9]:[0-9][0-9] $3"
 	text_style 24 "      $4:3[0-9]"
 	text_style 24-with-seconds "    $4:3[0-9]:[0-9][0-9]"
 
-	$OUTER resize-window -x70 -y8 || fail "resize"
+	$OUTER tab resize -x70 -y8 || fail "resize"
 	large_style 12 $((11 + $5))
 	large_style 12-with-seconds $((2 + $5))
 
-	$OUTER kill-server 2>/dev/null
-	$TMUX kill-server 2>/dev/null
+	$OUTER ordos end 2>/dev/null
+	$TMUX ordos end 2>/dev/null
 	wait_gone
 }
 

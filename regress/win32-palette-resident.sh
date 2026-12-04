@@ -21,13 +21,13 @@ TERM=screen
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 OUTER="$TEST_TMUX -L$TEST_SOCKET-outer"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
-$OUTER kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
+$OUTER ordos end 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
-trap "$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
+trap "$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; rm -rf $OUT" 0 1 15
 
 PS="$(cygpath -m "$POWERSHELL_EXE")"
 # The program tmux keeps running, with --serve after its own arguments.
@@ -54,9 +54,9 @@ $OUTER -f "$(cygpath -m "$OUT/outer.conf")" new -d -x80 -y20 \
     "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" </dev/null || exit 1
 
 attached() {
-	[ -n "$($TMUX list-clients 2>/dev/null)" ]
+	[ -n "$($TMUX client list 2>/dev/null)" ]
 }
-wait_until attached || { echo "client never attached"; $OUTER capture-pane -p; exit 1; }
+wait_until attached || { echo "client never attached"; $OUTER pane capture -p; exit 1; }
 
 FAILED=0
 fail() {
@@ -65,7 +65,7 @@ fail() {
 }
 
 drawn() {
-	$OUTER capture-pane -p 2>/dev/null | tr -d '\r'
+	$OUTER pane capture -p 2>/dev/null | tr -d '\r'
 }
 shows() {
 	drawn | grep -qF "$1"
@@ -86,14 +86,14 @@ pid_of() {
 	tr -d '\r\n' <"$OUT/pid-$1"
 }
 window_name() {
-	$TMUX display -p '#{window_name}' 2>/dev/null | tr -d '\r'
+	$TMUX message show -p '#{tab_name}' 2>/dev/null | tr -d '\r'
 }
 name_is() {
 	[ "$(window_name)" = "$1" ]
 }
 # palette N: open the palette and wait for menu N to draw.
 palette() {
-	$OUTER send-keys F8
+	$OUTER pane send-keys F8
 	if ! wait_until exists "open-$1" || ! wait_until shows "menu $1 alpha two words"; then
 		fail "palette $1 never drew"
 		drawn
@@ -105,8 +105,8 @@ closed() {
 }
 
 # start-program -S starts it with no palette open, once.
-$TMUX start-program -S "$MENU" || fail "start-program -S failed"
-$TMUX start-program -S "$MENU" || fail "a second start-program -S failed"
+$TMUX role start -S "$MENU" || fail "start-program -S failed"
+$TMUX role start -S "$MENU" || fail "a second start-program -S failed"
 wait_until starts_are 1 || fail "start-program -S started $(starts) programs, not 1"
 FIRST=$(tr -d '\r' <"$OUT/starts" | head -1)
 
@@ -119,9 +119,9 @@ grep -q "Mark the window" "$OUT/open-1" || fail "the rows had no binding"
 [ "$(tr -d '\r' <"$OUT/size-1")" = "80 20" ] || fail "palette 1 was $(cat "$OUT/size-1")"
 
 # Keys reach it and it draws again; Escape goes as CSI 27 u and cancels.
-$OUTER send-keys x y
+$OUTER pane send-keys x y
 wait_until shows "got xy" || fail "keys never drew: $(drawn)"
-$OUTER send-keys Escape
+$OUTER pane send-keys Escape
 wait_until closed 1 || fail "Escape left the palette open"
 tail -1 "$OUT/input-1" | tr -d '\r' | grep -qx 1b5b323775 ||
 	fail "Escape went as $(tail -1 "$OUT/input-1")"
@@ -130,7 +130,7 @@ name_is first || fail "a cancel ran something: window is $(window_name)"
 # Enter picks a row, which runs once the popup closes, in the same process.
 printf 'Mark the window\n' >"$OUT/pick"
 palette 2
-$OUTER send-keys Enter
+$OUTER pane send-keys Enter
 wait_until name_is marked || fail "the pick didn't run: window is $(window_name)"
 wait_until closed 2 || fail "the palette stayed open after its pick"
 [ "$(pid_of 2)" = "$FIRST" ] || fail "palette 2 ran in $(pid_of 2), not $FIRST"
@@ -139,27 +139,27 @@ starts_are 1 || fail "$(starts) programs started for two palettes"
 # A smaller terminal shrinks the open palette, which is told its size, and
 # tmux closing it is sent.
 palette 3
-$OUTER resize-window -x 70 -y 16
+$OUTER tab resize -x 70 -y 16
 resized() {
 	[ "$(tr -d '\r' <"$OUT/size-3")" = "70 16" ]
 }
 wait_until resized || fail "palette 3 is $(cat "$OUT/size-3"), not 70 16"
-$TMUX display-popup -C
+$TMUX popup open -C
 wait_until exists closed-3 || fail "closing the popup wasn't sent"
 wait_until closed 3 || fail "palette 3 still shows"
 
 # The program ending ends its palette, saying so, until a key; the next
 # palette has another program.
 palette 4
-$OUTER send-keys '!'
+$OUTER pane send-keys '!'
 wait_until shows "The menu's program ended (3)" || fail "the end wasn't shown: $(drawn)"
-$OUTER send-keys Space
+$OUTER pane send-keys Space
 wait_until closed 4 || fail "the failed palette stayed after a key"
 palette 5
 SECOND=$(pid_of 5)
 [ "$SECOND" != "$FIRST" ] || fail "palette 5 ran in the program that ended"
 starts_are 2 || fail "$(starts) programs started, not 2"
-$OUTER send-keys Escape
+$OUTER pane send-keys Escape
 wait_until closed 5 || fail "palette 5 stayed open"
 
 # display-picker: a script's rows piped in reach the same program as a
@@ -169,14 +169,14 @@ wait_until closed 5 || fail "palette 5 stayed open"
 # press KEY and wait for the command to end.
 picker() {
 	rm -f "$OUT/picked" "$OUT/picked-code"
-	(printf 'one\ntwo\n' | $TMUX display-picker -b none -w 100% -h 100% \
+	(printf 'one\ntwo\n' | $TMUX picker open -b none -w 100% -h 100% \
 	    "$MENU" pick --title Which >"$OUT/picked"; echo $? >"$OUT/picked-code") &
 	if ! wait_until exists "open-$1" || ! wait_until shows "menu $1 pick --title Which"; then
 		fail "picker $1 never drew"
 		drawn
 		exit 1
 	fi
-	$OUTER send-keys "$2"
+	$OUTER pane send-keys "$2"
 	wait_until exists picked-code || fail "display-picker never ended after $2"
 }
 picker 6 Enter
@@ -193,8 +193,8 @@ picker 7 Escape
 [ ! -s "$OUT/picked" ] || fail "a cancelled picker printed $(cat "$OUT/picked")"
 [ "$(pid_of 7)" = "$SECOND" ] || fail "picker 7 ran in $(pid_of 7), not $SECOND"
 
-$OUTER kill-server 2>/dev/null
-$TMUX kill-server 2>/dev/null
+$OUTER ordos end 2>/dev/null
+$TMUX ordos end 2>/dev/null
 
 [ "$FAILED" -eq 0 ] || exit 1
 echo "ALL RESIDENT PALETTE TESTS PASSED"

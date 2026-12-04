@@ -10,26 +10,26 @@ TERM=screen
 . "$(dirname "$0")/win32-test.sh"
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 wait_gone
 
 FNULL="-fNUL"
-trap "$TMUX kill-server 2>/dev/null" 0 1 15
+trap "$TMUX ordos end 2>/dev/null" 0 1 15
 
 # has-session with no server should fail
-$TMUX $FNULL has -tfoo </dev/null 2>/dev/null && exit 1
+$TMUX $FNULL session has -tfoo </dev/null 2>/dev/null && exit 1
 
 # start server, has-session for non-existent session should fail
-$TMUX $FNULL new -d </dev/null || exit 1
-$TMUX has -tfoo 2>/dev/null && exit 1
+$TMUX $FNULL session new -d </dev/null || exit 1
+$TMUX session has -tfoo 2>/dev/null && exit 1
 
 # create named session, has-session should succeed
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 wait_gone
-$TMUX $FNULL new -dsfoo </dev/null || exit 1
-$TMUX has -tfoo </dev/null 2>/dev/null || exit 1
+$TMUX $FNULL session new -dsfoo </dev/null || exit 1
+$TMUX session has -tfoo </dev/null 2>/dev/null || exit 1
 
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 
 echo "ALL HAS-SESSION TESTS PASSED"
 exit 0

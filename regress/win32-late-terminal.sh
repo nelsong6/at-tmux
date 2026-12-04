@@ -16,12 +16,12 @@ TERM=screen
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 OUTER="$TEST_TMUX -L$TEST_SOCKET-outer"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
-$OUTER kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
+$OUTER ordos end 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
-trap '$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; wait; rm -rf "$OUT"' 0 1 15
+trap '$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; wait; rm -rf "$OUT"' 0 1 15
 FAIL=0
 
 fail() {
@@ -48,15 +48,15 @@ server_up() {
 	$TMUX -N start-server 2>/dev/null
 }
 wait_until server_up || { echo "server never started"; exit 1; }
-$TMUX new -d -x40 -y10 "Start-Sleep 120" </dev/null || exit 1
+$TMUX session new -d -x40 -y10 "Start-Sleep 120" </dev/null || exit 1
 
-$OUTER -f "$CFG" new -d -x40 -y10 -e TERM=xterm-256color \
+$OUTER -f "$CFG" session new -d -x40 -y10 -e TERM=xterm-256color \
     "& '$ABS' -L$TEST_SOCKET attach" </dev/null || exit 1
 
 attached() {
-	[ -n "$($TMUX list-clients 2>/dev/null)" ]
+	[ -n "$($TMUX client list 2>/dev/null)" ]
 }
-wait_until attached || { echo "client never attached"; $OUTER capture-pane -p; exit 1; }
+wait_until attached || { echo "client never attached"; $OUTER pane capture -p; exit 1; }
 
 # sent TEXT: how many times the server sent the client ESC and TEXT.
 sent() {
@@ -67,7 +67,7 @@ sent_is() {
 	[ "$(sent "$1")" = "$2" ]
 }
 features() {
-	$TMUX list-clients -F '#{client_termfeatures}'
+	$TMUX client list -F '#{client_termfeatures}'
 }
 has_extkeys() {
 	case ",$(features)," in *,extkeys,*) ;; *) return 1 ;; esac
@@ -76,7 +76,7 @@ has_extkeys() {
 has_extkeys && fail "the client began with extkeys, so nothing below tests it"
 before=$(features)
 
-$TMUX set -s terminal-features[90] 'xterm-256color:extkeys'
+$TMUX option set -s terminal-features[90] 'xterm-256color:extkeys'
 if wait_until has_extkeys; then
 	echo "PASS: a feature set late reaches the attached client"
 else
@@ -87,7 +87,7 @@ case ",$(features)," in
 *) fail "was $before, now $(features)" ;;
 esac
 
-$TMUX set -s terminal-overrides[90] 'xterm-256color:Eneks=\E[>1u:Dseks=\E[<u'
+$TMUX option set -s terminal-overrides[90] 'xterm-256color:Eneks=\E[>1u:Dseks=\E[<u'
 if wait_until sent_is '\[>1u' 1; then
 	echo "PASS: an override set late sends its request"
 else
@@ -97,9 +97,9 @@ fi
 # Windows Terminal stacks each request, and home-sync sources the config
 # again on a running server. The last set changes the request, and its bytes
 # coming through shows the repeats before it have been handled.
-$TMUX set -s terminal-features[90] 'xterm-256color:extkeys'
-$TMUX set -s terminal-overrides[90] 'xterm-256color:Eneks=\E[>1u:Dseks=\E[<u'
-$TMUX set -s terminal-overrides[90] 'xterm-256color:Eneks=\E[>2u:Dseks=\E[<u'
+$TMUX option set -s terminal-features[90] 'xterm-256color:extkeys'
+$TMUX option set -s terminal-overrides[90] 'xterm-256color:Eneks=\E[>1u:Dseks=\E[<u'
+$TMUX option set -s terminal-overrides[90] 'xterm-256color:Eneks=\E[>2u:Dseks=\E[<u'
 if wait_until sent_is '\[>2u' 1; then
 	echo "PASS: a changed request replaces the old one"
 else
@@ -113,19 +113,19 @@ fi
 popped=$(sent '\[<u')
 [ "$popped" = 1 ] || fail "ended the old request $popped times"
 
-$TMUX set -s extended-keys off
+$TMUX option set -s extended-keys off
 if wait_until sent_is '\[<u' 2; then
 	echo "PASS: turning extended-keys off ends the request"
 else
 	fail "ended the request $(sent '\[<u') times"
 fi
-$TMUX set -s extended-keys on
+$TMUX option set -s extended-keys on
 if wait_until sent_is '\[>2u' 2; then
 	echo "PASS: turning extended-keys on sends the request"
 else
 	fail "sent the request $(sent '\[>2u') times"
 fi
 
-$TMUX list-clients | grep -q . || fail "the client is gone"
+$TMUX client list | grep -q . || fail "the client is gone"
 
 exit $FAIL

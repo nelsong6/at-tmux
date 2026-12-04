@@ -15,13 +15,13 @@ TERM=screen
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 OUTER="$TEST_TMUX -L$TEST_SOCKET-outer"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
-$OUTER kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
+$OUTER ordos end 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
-trap "$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
+trap "$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; rm -rf $OUT" 0 1 15
 
 CFG="$OUT/wrap.conf"
 cat >"$CFG" <<EOF
@@ -31,16 +31,16 @@ EOF
 
 # 40 columns, then more: the pane wraps it, as a program's long line. It
 # starts on a cleared screen, clear of anything the shell's profile printed.
-$TMUX -f "$CFG" new -d -x40 -y10 \
+$TMUX -f "$CFG" session new -d -x40 -y10 \
     "while (-not (Test-Path '$(cygpath -m "$OUT/go")')) { Start-Sleep -Milliseconds 50 }; [Console]::Write([string][char]27 + '[H' + [char]27 + '[2J' + ('A' * 39) + 'Z' + 'wrapped'); Start-Sleep 60" \
     </dev/null || exit 1
-$OUTER -f "$CFG" new -d -x40 -y10 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
+$OUTER -f "$CFG" session new -d -x40 -y10 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
     </dev/null || exit 1
 
 attached() {
-	[ -n "$($TMUX list-clients 2>/dev/null)" ]
+	[ -n "$($TMUX client list 2>/dev/null)" ]
 }
-wait_until attached || { echo "client never attached"; $OUTER capture-pane -p; exit 1; }
+wait_until attached || { echo "client never attached"; $OUTER pane capture -p; exit 1; }
 
 # Written while the client is attached, so it is drawn as it arrives.
 touch "$OUT/go"
@@ -61,8 +61,8 @@ if ! wait_until drawn; then
 	exit 1
 fi
 
-$OUTER kill-server 2>/dev/null
-$TMUX kill-server 2>/dev/null
+$OUTER ordos end 2>/dev/null
+$TMUX ordos end 2>/dev/null
 
 echo "ALL WRAP TESTS PASSED"
 exit 0

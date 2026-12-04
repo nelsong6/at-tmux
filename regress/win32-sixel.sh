@@ -18,14 +18,14 @@ TEST_TMUX=$(cd "$(dirname "$TEST_TMUX")" && pwd)/$(basename "$TEST_TMUX")
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 OUTER="$TEST_TMUX -L$TEST_SOCKET-outer"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
-$OUTER kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
+$OUTER ordos end 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
 # The server's own logs stay open until it has gone.
 remove() { rm -rf "$OUT" 2>/dev/null; [ ! -e "$OUT" ]; }
-trap '$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; cd /; wait_until remove' 0 1 15
+trap '$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; cd /; wait_until remove' 0 1 15
 cd "$OUT" || exit 1
 
 # The outer server answers device attributes as a VT100, not a level 4
@@ -46,18 +46,18 @@ EOF
 E='[string][char]27'
 Q='[string][char]34'
 PRINT="[Console]::Write($E + '[H' + $E + '[2J' + $E + 'Pq' + $Q + '1;1;20;12#1;2;100;0;0#1!20~-!20~' + $E + '\\' + 'AFTER-IMAGE')"
-$TMUX -vv -f test.conf new -d -x40 -y10 \
+$TMUX -vv -f test.conf session new -d -x40 -y10 \
     "while (-not (Test-Path '$(cygpath -m "$OUT/go")')) { Start-Sleep -Milliseconds 50 }; $PRINT; Start-Sleep 60" \
     </dev/null || exit 1
-$OUTER -f test.conf new -d -x40 -y10 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
+$OUTER -f test.conf session new -d -x40 -y10 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
     </dev/null || exit 1
 
 attached() {
-	[ -n "$($TMUX list-clients 2>/dev/null)" ]
+	[ -n "$($TMUX client list 2>/dev/null)" ]
 }
-wait_until attached || { echo "client never attached"; $OUTER capture-pane -p; exit 1; }
+wait_until attached || { echo "client never attached"; $OUTER pane capture -p; exit 1; }
 cell_known() {
-	case "$($TMUX list-clients -F '#{client_cell_width}x#{client_cell_height}' | tr -d '\r')" in
+	case "$($TMUX client list -F '#{client_cell_width}x#{client_cell_height}' | tr -d '\r')" in
 	[1-9]*x[1-9]*) return 0 ;;
 	esac
 	return 1
@@ -81,7 +81,7 @@ drawn() {
 check() {
 	if ! wait_until drawn "$1"; then
 		echo "$2: the client never drew the pane and its image"
-		$OUTER capture-pane -p
+		$OUTER pane capture -p
 		exit 1
 	fi
 	if grep -a -q 'SIXEL IMAGE' drawn.txt; then
@@ -100,7 +100,7 @@ check 0 "first draw"
 # A resize gives the client a new size in cells, not pixels: it keeps its cell
 # size, so the image never falls back to the placeholder while it asks again.
 before=$(wc -c <"$LOG")
-$OUTER resize-window -x 50 -y 12
+$OUTER tab resize -x 50 -y 12
 check "$before" "after a resize"
 
 echo "ALL SIXEL TESTS PASSED"

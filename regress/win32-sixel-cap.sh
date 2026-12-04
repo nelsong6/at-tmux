@@ -21,14 +21,14 @@ TEST_TMUX=$(cd "$(dirname "$TEST_TMUX")" && pwd)/$(basename "$TEST_TMUX")
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 OUTER="$TEST_TMUX -L$TEST_SOCKET-outer"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
-$OUTER kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
+$OUTER ordos end 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
 # The server's own logs stay open until it has gone.
 remove() { rm -rf "$OUT" 2>/dev/null; [ ! -e "$OUT" ]; }
-trap '$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; cd /; wait_until remove' 0 1 15
+trap '$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; cd /; wait_until remove' 0 1 15
 cd "$OUT" || exit 1
 
 cat >test.conf <<EOF
@@ -56,29 +56,29 @@ MAIN="[Console]::Write(\$e + '[?1049l')"
 # Pane a draws 20 red images, then a 21st. Pane b draws 20 green ones, then
 # turns on the alternate screen and draws 21 blue ones there, then turns it off.
 # shellcheck disable=SC2140 # quoted pieces joined into one string across lines
-$TMUX -vv -f test.conf new -d -x60 -y30 "$PROGRAM"\
+$TMUX -vv -f test.conf session new -d -x60 -y30 "$PROGRAM"\
 "Await a; foreach (\$n in 1..20) { Draw \$n \$n 0 0 }; "\
 "Await a-more; Draw 21 21 0 0; Start-Sleep 120" </dev/null || exit 1
 # shellcheck disable=SC2140 # quoted pieces joined into one string across lines
-$TMUX splitw -h -t:^.0 "$PROGRAM"\
+$TMUX pane split -h -t:^.0 "$PROGRAM"\
 "Await b; foreach (\$n in 1..20) { Draw \$n 0 \$n 0 }; "\
 "Await b-alternate; $ALTERNATE; foreach (\$n in 1..21) { Draw \$n 0 0 \$n }; "\
 "Await b-main; $MAIN; Start-Sleep 120" </dev/null || exit 1
-$OUTER -f test.conf new -d -x60 -y30 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
+$OUTER -f test.conf session new -d -x60 -y30 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
     </dev/null || exit 1
 
 attached() {
-	[ -n "$($TMUX list-clients 2>/dev/null)" ]
+	[ -n "$($TMUX client list 2>/dev/null)" ]
 }
-wait_until attached || { echo "client never attached"; $OUTER capture-pane -p; exit 1; }
+wait_until attached || { echo "client never attached"; $OUTER pane capture -p; exit 1; }
 cell_known() {
-	case "$($TMUX list-clients -F '#{client_cell_width}x#{client_cell_height}' | tr -d '\r')" in
+	case "$($TMUX client list -F '#{client_cell_width}x#{client_cell_height}' | tr -d '\r')" in
 	[1-9]*x[1-9]*) return 0 ;;
 	esac
 	return 1
 }
 wait_until cell_known || { echo "the client never learned its cell size"; exit 1; }
-CLIENT=$($TMUX list-clients -F '#{client_name}' | tr -d '\r')
+CLIENT=$($TMUX client list -F '#{client_name}' | tr -d '\r')
 
 # shellcheck disable=SC2012 # tmux names its logs without odd characters
 LOG=$(ls tmux-out-*.log 2>/dev/null | head -1)
@@ -135,7 +135,7 @@ drawn() {
 # holds them all at once.
 redraw() {
 	FROM=$(wc -c <"$LOG")
-	$TMUX refresh-client -t "$CLIENT" || exit 1
+	$TMUX client refresh -t "$CLIENT" || exit 1
 	drawn "$@"
 }
 

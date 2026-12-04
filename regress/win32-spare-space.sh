@@ -19,14 +19,14 @@ TEST_TMUX=$(cd "$(dirname "$TEST_TMUX")" && pwd)/$(basename "$TEST_TMUX")
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 OUTER="$TEST_TMUX -L$TEST_SOCKET-outer"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
-$OUTER kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
+$OUTER ordos end 2>/dev/null
 wait_gone
 
 HELPER=$(cygpath -w "$(cd "$(dirname "$0")" && pwd)/win32-kitty.ps1")
 OUT=$(mktemp -d)
 remove() { rm -rf "$OUT" 2>/dev/null; [ ! -e "$OUT" ]; }
-trap '$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; cd /; wait_until remove' 0 1 15
+trap '$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; cd /; wait_until remove' 0 1 15
 cd "$OUT" || exit 1
 EXE=$(cygpath -w "$TEST_TMUX")
 CMDS=$(cygpath -w "$OUT/commands.txt")
@@ -38,7 +38,7 @@ fail() {
 	# shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
 	tail -40 "$(ls -t ordos-server-*.log 2>/dev/null | head -1)" | cut -c1-200
 	echo "--- the pane:"
-	$TMUX capture-pane -p | cat -v
+	$TMUX pane capture -p | cat -v
 	exit 1
 }
 
@@ -56,10 +56,10 @@ set -g status-position bottom
 EOF
 
 helper() { echo "& '$PS' -NoProfile -ExecutionPolicy Bypass -File '$HELPER' -Commands '$1'"; }
-$TMUX -vv -f test.conf new -d -x60 -y20 "$(helper "$CMDS")" </dev/null || exit 1
-$OUTER -f outer.conf new -d -x60 -y20 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
+$TMUX -vv -f test.conf session new -d -x60 -y20 "$(helper "$CMDS")" </dev/null || exit 1
+$OUTER -f outer.conf session new -d -x60 -y20 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
     </dev/null || exit 1
-attached() { [ -n "$($TMUX list-clients 2>/dev/null)" ]; }
+attached() { [ -n "$($TMUX client list 2>/dev/null)" ]; }
 wait_until attached || fail "client never attached"
 
 # The newest output log: upgrade-server starts another.
@@ -79,7 +79,7 @@ run() {
 	echo "text 20 40 done-$N" >>"${FILE:-commands.txt}"
 	wait_until shows "done-$N" || fail "the pane never ran: $*"
 }
-shows() { $TMUX capture-pane -p | tr -d '\r' | grep -q -- "$1"; }
+shows() { $TMUX pane capture -p | tr -d '\r' | grep -q -- "$1"; }
 
 # from: where the log is now; sent: what the client was sent since.
 from() { LOG=$(log); BEFORE=$(wc -c <"$LOG"); }
@@ -117,12 +117,12 @@ quiet() {
 from
 run "spare 5"
 quiet "a terminal that doesn't speak at-protocol"
-case "$($TMUX display -p '#{pane_title}' | tr -d '\r')" in
-*at\;*) fail "the request became the pane title: $($TMUX display -p '#{pane_title}')" ;;
+case "$($TMUX message show -p '#{pane_title}' | tr -d '\r')" in
+*at\;*) fail "the request became the pane title: $($TMUX message show -p '#{pane_title}')" ;;
 esac
 
 # hello VERSION: the APC string a terminal answers with, as hex for send-keys -H.
-V=$($TMUX display -p '#{at_protocol_version}' | tr -d '\r')
+V=$($TMUX message show -p '#{at_protocol_version}' | tr -d '\r')
 [ -n "$V" ] || fail "no at_protocol_version format"
 hello() {
 	# shellcheck disable=SC1003,SC2059 # the string ends in a backslash on purpose; builds an octal escape for printf to decode
@@ -131,37 +131,37 @@ hello() {
 }
 from
 # shellcheck disable=SC2046 # send-keys -H takes each hex byte as its own argument
-$OUTER send-keys -t 0 -H $(hello "$V")
+$OUTER pane send-keys -t 0 -H $(hello "$V")
 expect 5 "a terminal that speaks at-protocol, the pane alone"
 
 # Drawing again with nothing changed sends nothing.
 from
-$TMUX refresh-client
+$TMUX client refresh
 quiet "a redraw"
 
 # A status line above the window moves the row down; below, it doesn't.
 from
-$TMUX set -g status-position top \; set -g status on
+$TMUX option set -g status-position top \; option set -g status on
 expect 6 "a status line on top"
-$TMUX set -g status-position bottom
+$TMUX option set -g status-position bottom
 expect 5 "a status line at the bottom"
-$TMUX set -g status off
+$TMUX option set -g status off
 
 # A pane beside it isn't the whole width: none; alone again, its row.
 from
-$TMUX split-window -h
+$TMUX pane split -h
 expect none "a pane split beside another"
-$TMUX kill-pane
+$TMUX pane kill
 expect 5 "the split closed"
 
 # A pane above it (5 rows and a border) moves its rows down, and its request
 # counts though it isn't the active pane.
 from
-$TMUX split-window -v -b -l 5
-[ "$($TMUX display -p -t '{bottom}' '#{pane_top}' | tr -d '\r')" = 6 ] ||
-    fail "the pane below starts at $($TMUX display -p -t '{bottom}' '#{pane_top}'), want 6"
+$TMUX pane split -v -b -l 5
+[ "$($TMUX message show -p -t '{bottom}' '#{pane_top}' | tr -d '\r')" = 6 ] ||
+    fail "the pane below starts at $($TMUX message show -p -t '{bottom}' '#{pane_top}'), want 6"
 expect 11 "a pane above it"
-$TMUX kill-pane
+$TMUX pane kill
 expect 5 "the pane above closed"
 
 # The program moves it, asks for none, and for a row its pane hasn't.
@@ -178,28 +178,28 @@ expect 7 "the program asked for row 7 again"
 
 # A window with no request: none; back, its row.
 from
-$TMUX new-window
+$TMUX tab new
 expect none "a window with no request"
-$TMUX last-window
+$TMUX tab last
 expect 7 "back to the window that asked"
 
 # upgrade-server carries the request; the client says hello to the new server.
-PID=$($TMUX display -p '#{pid}' | tr -d '\r')
+PID=$($TMUX message show -p '#{pid}' | tr -d '\r')
 $TMUX upgrade-server "$EXE" || fail "upgrade-server refused"
 upgraded() {
-	_p=$($TMUX display -p '#{pid}' 2>/dev/null | tr -d '\r')
+	_p=$($TMUX message show -p '#{pid}' 2>/dev/null | tr -d '\r')
 	[ -n "$_p" ] && [ "$_p" != "$PID" ] && [ "$(log)" != "$LOG" ]
 }
-wait_until upgraded || fail "the server was never upgraded: $($TMUX display -p '#{server_upgrade}')"
+wait_until upgraded || fail "the server was never upgraded: $($TMUX message show -p '#{server_upgrade}')"
 from
 # shellcheck disable=SC2046 # send-keys -H takes each hex byte as its own argument
-$OUTER send-keys -t 0 -H $(hello "$V")
+$OUTER pane send-keys -t 0 -H $(hello "$V")
 expect 7 "after upgrade-server"
 
 # A new program in the pane hasn't asked: none.
 : >commands2.txt
 from
-$TMUX respawn-pane -k "$(helper "$(cygpath -w "$OUT/commands2.txt")")" || fail "respawn-pane failed"
+$TMUX pane respawn -k "$(helper "$(cygpath -w "$OUT/commands2.txt")")" || fail "respawn-pane failed"
 expect none "the pane respawned"
 FILE=commands2.txt run "spare 3"
 expect 3 "the new program asked for row 3"

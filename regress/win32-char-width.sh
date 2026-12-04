@@ -14,7 +14,7 @@ TMUX="$TEST_TMUX -L$TEST_SOCKET"
 . "$(dirname "$0")/win32-wait.sh"
 OUT=$(mktemp -d)
 CFG=$(cygpath -ma "$OUT/width.conf")
-trap '$TMUX kill-server 2>/dev/null; rm -rf "$OUT"' 0 1 15
+trap '$TMUX ordos end 2>/dev/null; rm -rf "$OUT"' 0 1 15
 
 fail() {
 	echo "FAIL: $1"
@@ -32,10 +32,10 @@ fail() {
 	printf 'set -g @powerline "\356\202\260"\n'     # U+E0B0, private use
 } >"$CFG"
 
-$TMUX -f "$CFG" new -d -x80 -y5 || fail 'no server'
+$TMUX -f "$CFG" session new -d -x80 -y5 || fail 'no server'
 
 width() {
-	got=$($TMUX display-message -p "#{w:@$1}" | tr -d '\r')
+	got=$($TMUX message show -p "#{w:@$1}" | tr -d '\r')
 	[ "$got" = "$2" ] || fail "@$1 is $got wide, not $2"
 }
 
@@ -49,7 +49,7 @@ width accented 1
 width powerline 1
 
 # The option that overrides a width reaches a character past U+FFFF too.
-$TMUX set -g codepoint-widths 'U+1F552=1'
+$TMUX option set -g codepoint-widths 'U+1F552=1'
 width clock 1
 width robot 2
 

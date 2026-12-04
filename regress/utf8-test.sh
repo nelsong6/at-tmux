@@ -7,7 +7,7 @@ TERM=screen
 TMUX="$TEST_TMUX -Ltest"
 TMP=$(mktemp)
 trap "rm -f $TMP" 0 1 15
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 
 # The pane's program waits on a channel once it has printed the file, and the
 # test lets it go only when the file's last line is on the screen: a program
@@ -16,22 +16,22 @@ $TMUX kill-server 2>/dev/null
 $TMUX -f/dev/null \
 	  set -g remain-on-exit on \; \
 	  set -g remain-on-exit-format '' \; \
-      new -d -- sh -c "cat UTF-8-test.txt; $TMUX wait-for drawn"
+      new -d -- sh -c "cat UTF-8-test.txt; $TMUX channel wait drawn"
 tries=100
-until $TMUX capturep -p | grep -q '^THE END'; do
+until $TMUX pane capture -p | grep -q '^THE END'; do
 	tries=$((tries - 1))
 	[ $tries -gt 0 ] || exit 1
 	sleep 0.1
 done
-$TMUX wait-for -S drawn
+$TMUX channel signal drawn
 tries=100
-until [ "$($TMUX display -p '#{pane_dead}')" = 1 ]; do
+until [ "$($TMUX message show -p '#{pane_dead}')" = 1 ]; do
 	tries=$((tries - 1))
 	[ $tries -gt 0 ] || exit 1
 	sleep 0.1
 done
-$TMUX capturep -pCeJS- >$TMP
-$TMUX kill-server
+$TMUX pane capture -pCeJS- >$TMP
+$TMUX ordos end
 
 cmp -s $TMP utf8-test.result || exit 1
 exit 0

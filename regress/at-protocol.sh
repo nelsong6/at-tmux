@@ -19,12 +19,12 @@ PORT=$(cd "$(dirname "$0")/.." && pwd)/dep/vcpkg-overlay-ports/at-protocol/portf
 TMUX="$TEST_TMUX -Ltest-atp"
 OUTER="$TEST_TMUX -Ltest-atp-outer"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
-$OUTER kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
+$OUTER ordos end 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
-trap '$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; cd /; rm -rf "$OUT"' 0 1 15
+trap '$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; cd /; rm -rf "$OUT"' 0 1 15
 cd "$OUT" || exit 1
 
 fail() {
@@ -60,12 +60,12 @@ printf '\033[38;5;5m$P\314\205\314\205$P\314\205\314\215\033[m image-done\n'
 exec sleep 100
 EOF
 
-$TMUX -vv -f test.conf new -d -x60 -y20 "exec sleep 100" </dev/null || exit 1
-V=$($TMUX display -p '#{at_protocol_version}')
+$TMUX -vv -f test.conf session new -d -x60 -y20 "exec sleep 100" </dev/null || exit 1
+V=$($TMUX message show -p '#{at_protocol_version}')
 [ "$V" = "$REF" ] || fail "the build speaks at-protocol '$V', the portfile pins $REF"
 
-$OUTER -f outer.conf new -d -x60 -y20 "$TMUX attach" </dev/null || exit 1
-attached() { [ -n "$($TMUX list-clients 2>/dev/null)" ]; }
+$OUTER -f outer.conf session new -d -x60 -y20 "$TMUX attach" </dev/null || exit 1
+attached() { [ -n "$($TMUX client list 2>/dev/null)" ]; }
 wait_until attached || fail "client never attached"
 
 ESC=$(printf '\033')
@@ -88,19 +88,19 @@ hello() {
 
 # Another version is told so.
 # shellcheck disable=SC2046 # send-keys -H takes each hex byte as its own argument
-$OUTER send-keys -t 0 -H $(hello nope)
-told() { $OUTER capture-pane -p | grep -q 'speaks at-protocol nope'; }
-wait_until told || fail "a hello of another version wasn't told so: $($OUTER capture-pane -p | tail -2)"
+$OUTER pane send-keys -t 0 -H $(hello nope)
+told() { $OUTER pane capture -p | grep -q 'speaks at-protocol nope'; }
+wait_until told || fail "a hello of another version wasn't told so: $($OUTER pane capture -p | tail -2)"
 
 # The same version speaks it: a virtual image's picture goes once, and its
 # placeholders as a placement.
 BEFORE=$(at_msgs)
 # shellcheck disable=SC2046 # send-keys -H takes each hex byte as its own argument
-$OUTER send-keys -t 0 -H $(hello "$V")
+$OUTER pane send-keys -t 0 -H $(hello "$V")
 same() { grep -q "at-protocol $V, the same as this build" "$(srv)"; }
 wait_until same || fail "a hello of this version wasn't taken"
-$TMUX respawn-pane -k "sh $OUT/image.sh" || fail "respawn-pane"
-shows() { $TMUX capture-pane -p | grep -q image-done; }
+$TMUX pane respawn -k "sh $OUT/image.sh" || fail "respawn-pane"
+shows() { $TMUX pane capture -p | grep -q image-done; }
 wait_until shows || fail "the pane never drew its image"
 placed() { [ "$(at_msgs)" -ge $((BEFORE + 2)) ]; }
 wait_until placed || fail "the image went as $(($(at_msgs) - BEFORE)) at-protocol messages, want its picture and a placement"

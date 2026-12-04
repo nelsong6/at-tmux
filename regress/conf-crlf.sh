@@ -16,7 +16,7 @@ fi
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 . "$(dirname "$0")/win32-wait.sh"
 cleanup() {
-	$TMUX kill-server 2>/dev/null
+	$TMUX ordos end 2>/dev/null
 	rm -f "$OUT/"*.conf
 	rmdir "$OUT"
 }
@@ -37,7 +37,7 @@ file_path() {
 }
 
 option_is() {
-	_value=$($TMUX show -gqv "$1" | tr -d '\r')
+	_value=$($TMUX option show -gqv "$1" | tr -d '\r')
 	[ "$_value" = "$2" ] || fail "$1: expected <$2>, got <$_value>"
 }
 
@@ -52,18 +52,18 @@ check_options() {
 	option_is @condition if
 	option_is @condition-elif elif
 	option_is @condition-else else
-	[ "$($TMUX display -p '#{==:#{@home},#{@home-expected}}' | tr -d '\r')" = 1 ] ||
+	[ "$($TMUX message show -p '#{==:#{@home},#{@home-expected}}' | tr -d '\r')" = 1 ] ||
 	    fail "home shorthand at end of line changed"
-	[ "$($TMUX display -p '#{==:#{@home-sub},#{@home-sub-expected}}' | tr -d '\r')" = 1 ] ||
+	[ "$($TMUX message show -p '#{==:#{@home-sub},#{@home-sub-expected}}' | tr -d '\r')" = 1 ] ||
 	    fail "home shorthand with a subdirectory changed"
 }
 
 check_bare() {
-	[ "$($TMUX display -p '#{==:#{@raw},#{@escaped}}' | tr -d '\r')" = 1 ] ||
+	[ "$($TMUX message show -p '#{==:#{@raw},#{@escaped}}' | tr -d '\r')" = 1 ] ||
 	    fail "bare CR changed"
-	[ "$($TMUX display -p '#{==:#{@bare},#{@escaped}}' | tr -d '\r')" = 1 ] ||
+	[ "$($TMUX message show -p '#{==:#{@bare},#{@escaped}}' | tr -d '\r')" = 1 ] ||
 	    fail "escaped bare CR changed"
-	[ "$($TMUX display -p '#{==:#{@dollar},#{@dollar-expected}}' | tr -d '\r')" = 1 ] ||
+	[ "$($TMUX message show -p '#{==:#{@dollar},#{@dollar-expected}}' | tr -d '\r')" = 1 ] ||
 	    fail "dollar before escaped bare CR changed"
 }
 
@@ -104,17 +104,17 @@ awk '{ printf "%s\r\n", $0 }' "$OUT/lf.conf" >"$OUT/crlf.conf"
 
 for ending in lf crlf; do
 	CFG=$(file_path "$OUT/$ending.conf")
-	$TMUX $FNULL new -d -s config </dev/null || fail "$ending start"
-	$TMUX source-file -n "$CFG" || fail "$ending parse-only"
+	$TMUX $FNULL session new -d -s config </dev/null || fail "$ending start"
+	$TMUX config load -n "$CFG" || fail "$ending parse-only"
 	option_is @plain ''
-	$TMUX source-file "$CFG" || fail "$ending source-file"
+	$TMUX config load "$CFG" || fail "$ending source-file"
 	check_options
-	$TMUX kill-server
+	$TMUX ordos end
 	wait_gone || fail "$ending source server did not exit"
 
-	$TMUX -f "$CFG" new -d -s config </dev/null || fail "$ending startup"
+	$TMUX -f "$CFG" session new -d -s config </dev/null || fail "$ending startup"
 	check_options
-	$TMUX kill-server
+	$TMUX ordos end
 	wait_gone || fail "$ending startup server did not exit"
 	echo "PASS: $ending source-file, parse-only and startup config"
 done
@@ -122,17 +122,17 @@ done
 # A CR not followed by LF is data, including after an escape or a dollar.
 printf 'set -g @raw "left\rright"\nset -g @escaped "left\\rright"\nset -g @bare "left\\\rright"\nset -g @dollar "$\\\rX"\nset -g @dollar-expected "$\\rX"\n' \
     >"$OUT/bare.conf"
-$TMUX $FNULL new -d -s config </dev/null || fail "bare CR start"
-$TMUX source-file "$(file_path "$OUT/bare.conf")" || fail "bare CR source"
+$TMUX $FNULL session new -d -s config </dev/null || fail "bare CR start"
+$TMUX config load "$(file_path "$OUT/bare.conf")" || fail "bare CR source"
 check_bare
-$TMUX kill-server
+$TMUX ordos end
 wait_gone || fail "bare CR source server did not exit"
 $TMUX -f "$(file_path "$OUT/bare.conf")" new -d -s config </dev/null ||
     fail "bare CR startup"
 check_bare
 
 printf 'set -g @valid before\\\r\nafter\r\nno-such-command\r\n' >"$OUT/bad.conf"
-ERR=$($TMUX source-file "$(file_path "$OUT/bad.conf")" 2>&1) &&
+ERR=$($TMUX config load "$(file_path "$OUT/bad.conf")" 2>&1) &&
     fail "bad command exited 0"
 case "$ERR" in
 	*bad.conf:3:*) ;;
@@ -141,7 +141,7 @@ esac
 
 for fixture in regress/conf/*.conf; do
 	awk '{ sub(/\r$/, ""); printf "%s\r\n", $0 }' "$fixture" >"$OUT/corpus.conf"
-	$TMUX source-file -n "$(file_path "$OUT/corpus.conf")" ||
+	$TMUX config load -n "$(file_path "$OUT/corpus.conf")" ||
 	    fail "CRLF copy of $(basename "$fixture")"
 done
 echo "ALL CONFIG LINE ENDING TESTS PASSED"

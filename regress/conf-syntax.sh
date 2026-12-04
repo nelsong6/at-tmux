@@ -5,7 +5,7 @@ TERM=screen
 
 [ -z "$TEST_TMUX" ] && TEST_TMUX=$(readlink -f ../tmux)
 TMUX="$TEST_TMUX -Ltest"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 
 # gone PID: wait for the server PID to have exited (it exits once the
 # start's client has gone, with no sessions), so the next start doesn't reach
@@ -22,7 +22,7 @@ gone() {
 }
 
 for i in conf/*.conf; do
-	PID=$($TMUX -f/dev/null start \; source -n $i \; display -p '#{pid}') ||
+	PID=$($TMUX -f/dev/null start \; config load -n $i \; message show -p '#{pid}') ||
 	    exit 1
 	gone $PID || exit 1
 done

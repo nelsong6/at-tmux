@@ -30,15 +30,15 @@ TERM=screen
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 OUTER="$TEST_TMUX -L$TEST_SOCKET-outer"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
-$OUTER kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
+$OUTER ordos end 2>/dev/null
 wait_gone
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$(mktemp -d)
 # The server's own logs stay open until it has gone.
 remove() { rm -rf "$OUT" 2>/dev/null; [ ! -e "$OUT" ]; }
-trap '$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; wait; cd /; wait_until remove' 0 1 15
+trap '$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; wait; cd /; wait_until remove' 0 1 15
 cd "$OUT" || exit 1
 FAIL=0
 
@@ -67,19 +67,19 @@ while (\$true) {
 }
 EOF
 # -vv writes every byte the server sends the client to tmux-out-<pid>.log.
-$TMUX -vv -f "$CFG" new -d -x80 -y24 \
+$TMUX -vv -f "$CFG" session new -d -x80 -y24 \
     "& '$(cygpath -m "$POWERSHELL_EXE")' -NoProfile -ExecutionPolicy Bypass -File '$(cygpath -m "$OUT/keys.ps1")'" \
     </dev/null || exit 1
-$OUTER -f "$CFG" new -d -x80 -y24 -e TERM=xterm-256color \
+$OUTER -f "$CFG" session new -d -x80 -y24 -e TERM=xterm-256color \
     "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" </dev/null || exit 1
 
 client_has() {
-	[ -n "$($TMUX list-clients -F "$1" 2>/dev/null | tr -d '\r')" ]
+	[ -n "$($TMUX client list -F "$1" 2>/dev/null | tr -d '\r')" ]
 }
 attached() {
 	client_has '#{client_name}'
 }
-wait_until attached || { echo "client never attached"; $OUTER capture-pane -p; exit 1; }
+wait_until attached || { echo "client never attached"; $OUTER pane capture -p; exit 1; }
 
 # The first answers have been read: the version (XTVERSION) as the terminal's
 # type and the pixel size as a cell size.
@@ -88,22 +88,22 @@ answered() {
 	    case "$(cell)" in [1-9]*x[1-9]*) ;; *) return 1 ;; esac
 }
 cell() {
-	$TMUX list-clients -F '#{client_cell_width}x#{client_cell_height}' | tr -d '\r'
+	$TMUX client list -F '#{client_cell_width}x#{client_cell_height}' | tr -d '\r'
 }
 term() {
-	$TMUX list-clients -F '#{client_termtype}|#{client_termfeatures}' | tr -d '\r'
+	$TMUX client list -F '#{client_termtype}|#{client_termfeatures}' | tr -d '\r'
 }
 WAIT_TIMEOUT=20 wait_until answered ||
     { echo "the terminal never answered: $(term) $(cell)"; exit 1; }
 
 # The theme is asked after the other queries, and still answered.
 dark() {
-	[ "$($TMUX list-clients -F '#{client_theme}' | tr -d '\r')" = dark ]
+	[ "$($TMUX client list -F '#{client_theme}' | tr -d '\r')" = dark ]
 }
 if wait_until dark; then
 	echo "PASS: the client learns its terminal's theme"
 else
-	fail "the client's theme is '$($TMUX list-clients -F '#{client_theme}' | tr -d '\r')'"
+	fail "the client's theme is '$($TMUX client list -F '#{client_theme}' | tr -d '\r')'"
 fi
 # shellcheck disable=SC2012 # tmux names its logs without odd characters
 LOG=$(ls tmux-out-*.log 2>/dev/null | head -1)
@@ -125,10 +125,10 @@ E=$(printf '\033')
 # The late answers reach the client as its terminal's input, byte for byte:
 # put in its console's input, not through the pseudo-console's parser, which
 # keeps an unfinished sequence back or drops it.
-CLIENT_PID=$($TMUX list-clients -F '#{client_pid}' | tr -d '\r')
+CLIENT_PID=$($TMUX client list -F '#{client_pid}' | tr -d '\r')
 INPUT=$(cygpath -w "$HERE/win32-console-input.ps1")
 server_pid() {
-	$TMUX display -p '#{pid}' 2>/dev/null | tr -d '\r'
+	$TMUX message show -p '#{pid}' 2>/dev/null | tr -d '\r'
 }
 hex() {
 	printf '%s' "$1" | od -An -tx1 | tr -d ' \n'
@@ -216,7 +216,7 @@ handed_over() {
 }
 $TMUX upgrade-server "$(cygpath -w "$TEST_TMUX")" || fail "upgrade-server refused"
 WAIT_TIMEOUT=30 wait_until handed_over ||
-    { fail "the server never handed over: $($TMUX display -p '#{upgrade_status}' 2>/dev/null)"; exit $FAIL; }
+    { fail "the server never handed over: $($TMUX message show -p '#{upgrade_status}' 2>/dev/null)"; exit $FAIL; }
 attached || { fail "the client was lost in the handover"; exit $FAIL; }
 WAIT_TIMEOUT=20 wait_until answered || fail "the terminal never answered the new server"
 # What the laptop's client read after a handover: a copy of the pixel size

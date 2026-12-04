@@ -15,13 +15,13 @@ TERM=screen
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 OUTER="$TEST_TMUX -L$TEST_SOCKET-outer"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
-$OUTER kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
+$OUTER ordos end 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
-trap "$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
+trap "$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; rm -rf $OUT" 0 1 15
 
 CFG="$OUT/copy.conf"
 cat >"$CFG" <<EOF
@@ -36,29 +36,29 @@ fail() {
 	FAIL=1
 }
 
-$TMUX -f "$CFG" new -d -s 'work session' -n 'build window' -x40 -y10 \
+$TMUX -f "$CFG" session new -d -s 'work session' -n 'build window' -x40 -y10 \
     </dev/null || exit 1
-$TMUX new-window -d -t 'work session' -n 'other window' || exit 1
+$TMUX tab new -d -t 'work session' -n 'other window' || exit 1
 
 # The client is -c, the window or session -t.
 for c in window session; do
-	$TMUX list-commands copy-$c-name-to-clipboard | grep -q \
+	$TMUX command list copy-$c-name-to-clipboard | grep -q \
 	    "^copy-$c-name-to-clipboard \[-c target-client\] \[-t target-$c\]" || \
-	    fail "copy-$c-name-to-clipboard usage: $($TMUX list-commands copy-$c-name-to-clipboard)"
+	    fail "copy-$c-name-to-clipboard usage: $($TMUX command list copy-$c-name-to-clipboard)"
 done
 
 # No client yet: nothing to copy to.
-$TMUX copy-window-name-to-clipboard -t 'work session:build window' \
+$TMUX tab copy-name -t 'work session:build window' \
     2>/dev/null && fail "copied with no client attached"
-[ -z "$($TMUX list-buffers 2>/dev/null)" ] || \
+[ -z "$($TMUX buffer list 2>/dev/null)" ] || \
     fail "a failed copy left a paste buffer"
 
-$OUTER -f "$CFG" new -d -x40 -y10 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
+$OUTER -f "$CFG" session new -d -x40 -y10 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
     </dev/null || exit 1
 attached() {
-	[ -n "$($TMUX list-clients 2>/dev/null)" ]
+	[ -n "$($TMUX client list 2>/dev/null)" ]
 }
-wait_until attached || { echo "client never attached"; $OUTER capture-pane -p; exit 1; }
+wait_until attached || { echo "client never attached"; $OUTER pane capture -p; exit 1; }
 
 # The newest buffer of a server.
 top() {
@@ -70,7 +70,7 @@ outer_has() {
 
 # A window that isn't current, named by -t.
 EXPECTED='other window'
-$TMUX copy-window-name-to-clipboard -t 'work session:other window' || \
+$TMUX tab copy-name -t 'work session:other window' || \
     fail "copy-window-name-to-clipboard failed"
 [ "$(top "$TMUX")" = "$EXPECTED" ] || \
     fail "paste buffer is '$(top "$TMUX")', not '$EXPECTED'"
@@ -78,28 +78,28 @@ wait_until outer_has || fail "terminal clipboard got '$(top "$OUTER")', not '$EX
 
 # With no -t, the client's current window.
 EXPECTED='build window'
-$TMUX copy-window-name-to-clipboard || \
+$TMUX tab copy-name || \
     fail "copy-window-name-to-clipboard (current) failed"
 wait_until outer_has || fail "terminal clipboard got '$(top "$OUTER")', not '$EXPECTED'"
 
 EXPECTED='work session'
-$TMUX copy-session-name-to-clipboard || \
+$TMUX session copy-name || \
     fail "copy-session-name-to-clipboard failed"
 [ "$(top "$TMUX")" = "$EXPECTED" ] || \
     fail "paste buffer is '$(top "$TMUX")', not '$EXPECTED'"
 wait_until outer_has || fail "terminal clipboard got '$(top "$OUTER")', not '$EXPECTED'"
 
 # A window with no name copies nothing and says so.
-$TMUX rename-window -t 'work session:other window' '' || exit 1
-COUNT=$($TMUX list-buffers | wc -l)
-ERR=$($TMUX copy-window-name-to-clipboard -t 'work session:2' 2>&1) && \
+$TMUX tab rename -t 'work session:other window' '' || exit 1
+COUNT=$($TMUX buffer list | wc -l)
+ERR=$($TMUX tab copy-name -t 'work session:2' 2>&1) && \
     fail "copied an empty name"
 echo "$ERR" | grep -q "no name to copy" || fail "empty name error was '$ERR'"
-[ "$($TMUX list-buffers | wc -l)" = "$COUNT" ] || \
+[ "$($TMUX buffer list | wc -l)" = "$COUNT" ] || \
     fail "an empty name made a paste buffer"
 
-$OUTER kill-server 2>/dev/null
-$TMUX kill-server 2>/dev/null
+$OUTER ordos end 2>/dev/null
+$TMUX ordos end 2>/dev/null
 
 [ $FAIL = 0 ] || exit 1
 echo "ALL COPY NAME TESTS PASSED"

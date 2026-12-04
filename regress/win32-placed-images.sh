@@ -21,14 +21,14 @@ TEST_TMUX=$(cd "$(dirname "$TEST_TMUX")" && pwd)/$(basename "$TEST_TMUX")
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 OUTER="$TEST_TMUX -L$TEST_SOCKET-outer"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
-$OUTER kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
+$OUTER ordos end 2>/dev/null
 wait_gone
 
 HELPER=$(cygpath -w "$(cd "$(dirname "$0")" && pwd)/win32-kitty.ps1")
 OUT=$(mktemp -d)
 remove() { rm -rf "$OUT" 2>/dev/null; [ ! -e "$OUT" ]; }
-trap '$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; cd /; wait_until remove' 0 1 15
+trap '$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; cd /; wait_until remove' 0 1 15
 cd "$OUT" || exit 1
 EXE=$(cygpath -w "$TEST_TMUX")
 CMDS=$(cygpath -w "$OUT/commands.txt")
@@ -40,7 +40,7 @@ fail() {
 	# shellcheck disable=SC2012 # the newest log by time; tmux names its logs without odd characters
 	tail -40 "$(ls -t ordos-server-*.log 2>/dev/null | head -1)" | cut -c1-200
 	echo "--- the pane:"
-	$TMUX capture-pane -p | cat -v
+	$TMUX pane capture -p | cat -v
 	exit 1
 }
 
@@ -58,15 +58,15 @@ set -as terminal-features ',xterm-256color:sixel'
 set -g status off
 EOF
 
-$TMUX -vv -f test.conf new -d -x60 -y20 \
+$TMUX -vv -f test.conf session new -d -x60 -y20 \
     "& '$PS' -NoProfile -ExecutionPolicy Bypass -File '$HELPER' -Commands '$CMDS'" \
     </dev/null || exit 1
-$OUTER -f outer.conf new -d -x60 -y20 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
+$OUTER -f outer.conf session new -d -x60 -y20 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
     </dev/null || exit 1
-attached() { [ -n "$($TMUX list-clients 2>/dev/null)" ]; }
+attached() { [ -n "$($TMUX client list 2>/dev/null)" ]; }
 wait_until attached || fail "client never attached"
 cell_known() {
-	case "$($TMUX list-clients -F '#{client_cell_width}x#{client_cell_height}' | tr -d '\r')" in
+	case "$($TMUX client list -F '#{client_cell_width}x#{client_cell_height}' | tr -d '\r')" in
 	[1-9]*x[1-9]*) return 0 ;;
 	esac
 	return 1
@@ -90,7 +90,7 @@ run() {
 	echo "text 20 40 done-$N" >>commands.txt
 	wait_until shows "done-$N" || fail "the pane never ran: $*"
 }
-shows() { $TMUX capture-pane -p | tr -d '\r' | grep -q -- "$1"; }
+shows() { $TMUX pane capture -p | tr -d '\r' | grep -q -- "$1"; }
 
 # from: where the log is now; sent: what the client was sent since.
 from() { LOG=$(log); BEFORE=$(wc -c <"$LOG"); }
@@ -99,7 +99,7 @@ sixels() { LC_ALL=C grep -a -o "${ESC}P" sent.txt | wc -l; }
 # held N: a redraw of the client draws N images.
 held() {
 	from
-	$TMUX refresh-client
+	$TMUX client refresh
 	_want=$1
 	_held() { sent; [ "$(sixels)" -eq "$_want" ]; }
 	wait_until _held || fail "${2:-}: a redraw drew $(sixels) images, want $_want"
@@ -193,7 +193,7 @@ sent
 drawn 16 1 || fail "the first placeholder wasn't drawn at row 16"
 drawn 17 2 || fail "the last placeholder wasn't drawn at row 17 column 2"
 held 3 "with placeholders"
-[ "$($TMUX capture-pane -p | LC_ALL=C grep -c "$(printf '\364\216\273\256')")" -eq 0 ] ||
+[ "$($TMUX pane capture -p | LC_ALL=C grep -c "$(printf '\364\216\273\256')")" -eq 0 ] ||
     fail "capture-pane shows the placeholder characters"
 mark
 run "text 16 1 X"
@@ -202,10 +202,10 @@ drawn 16 2 || fail "the row's other placeholder wasn't drawn at column 2"
 # A resize frees the placed image (tmux frees every image of a resized pane,
 # which is ATC-84 and why placeholders exist), and the placeholders stay.
 mark
-$TMUX resize-window -y 19
+$TMUX tab resize -y 19
 held 2 "after a resize"
 drawn 17 1 || fail "the placeholders weren't drawn after a resize"
-$TMUX resize-window -y 20
+$TMUX tab resize -y 20
 held 2 "after resizing back"
 mark
 run "scroll"
@@ -214,13 +214,13 @@ drawn 15 2 || fail "the placeholders didn't move up a row with their text"
 drawn 16 1 || fail "the second row of placeholders didn't move up a row"
 
 # upgrade-server carries the virtual placement.
-PID=$($TMUX display -p '#{pid}' | tr -d '\r')
+PID=$($TMUX message show -p '#{pid}' | tr -d '\r')
 $TMUX upgrade-server "$EXE" || fail "upgrade-server refused"
 upgraded() {
-	_p=$($TMUX display -p '#{pid}' 2>/dev/null | tr -d '\r')
+	_p=$($TMUX message show -p '#{pid}' 2>/dev/null | tr -d '\r')
 	[ -n "$_p" ] && [ "$_p" != "$PID" ] && [ "$(log)" != "$LOG" ]
 }
-wait_until upgraded || fail "the server was never upgraded: $($TMUX display -p '#{server_upgrade}')"
+wait_until upgraded || fail "the server was never upgraded: $($TMUX message show -p '#{server_upgrade}')"
 held 2 "after upgrade-server"
 drawn 15 2 || fail "the placeholders weren't drawn after upgrade-server"
 
@@ -229,7 +229,7 @@ drawn 15 2 || fail "the placeholders weren't drawn after upgrade-server"
 # so and keeps sixel; the same version is sent the picture once (its pixels
 # carried by the upgrade above) and placements where sixel was, and a drop
 # when the image goes.
-V=$($TMUX display -p '#{at_protocol_version}' | tr -d '\r')
+V=$($TMUX message show -p '#{at_protocol_version}' | tr -d '\r')
 [ -n "$V" ] || fail "no at_protocol_version format"
 # hello VERSION: the APC string a terminal answers with, as hex for send-keys -H.
 hello() {
@@ -242,15 +242,15 @@ hello() {
 at_msgs() { LC_ALL=C grep -a -o "${ESC}_at;.." sent.txt | grep -a -c -v "_at;B[g-v]"; }
 from
 # shellcheck disable=SC2046 # send-keys -H takes each hex byte as its own argument
-$OUTER send-keys -t 0 -H $(hello nope)
-told() { $OUTER capture-pane -p | tr -d '\r' | grep -q 'speaks at-protocol nope'; }
-wait_until told || fail "a hello of another version wasn't told so: $($OUTER capture-pane -p | tail -2)"
+$OUTER pane send-keys -t 0 -H $(hello nope)
+told() { $OUTER pane capture -p | tr -d '\r' | grep -q 'speaks at-protocol nope'; }
+wait_until told || fail "a hello of another version wasn't told so: $($OUTER pane capture -p | tail -2)"
 held 2 "after a hello of another version"
 sent
 [ "$(at_msgs)" -eq 0 ] || fail "a terminal of another version was sent $(at_msgs) at-protocol messages"
 # shellcheck disable=SC2046 # send-keys -H takes each hex byte as its own argument
-$OUTER send-keys -t 0 -H $(hello "$V")
-speaks() { [ "$($TMUX display -p '#{client_flags}' 2>/dev/null)" != "" ] && [ "$(sent; at_msgs)" -ge 3 ]; }
+$OUTER pane send-keys -t 0 -H $(hello "$V")
+speaks() { [ "$($TMUX message show -p '#{client_flags}' 2>/dev/null)" != "" ] && [ "$(sent; at_msgs)" -ge 3 ]; }
 wait_until speaks || fail "a hello of this version got $(at_msgs) at-protocol messages, want the picture and two placements"
 held 0 "a terminal that speaks at-protocol"
 # held 0 holds at once, before the redraw is written: wait for its messages.
@@ -269,14 +269,14 @@ stores() { grep -o 'sent image 5 as [0-9]*' "$srv" | sort -u; }
 FIRST=$(stores)
 [ "$(echo "$FIRST" | wc -l)" -eq 1 ] || fail "want one picture sent for image 5, got: $FIRST"
 : >commands2.txt
-$TMUX new-window "& '$PS' -NoProfile -ExecutionPolicy Bypass -File '$HELPER' -Commands '$(cygpath -w "$OUT/commands2.txt")'" ||
+$TMUX tab new "& '$PS' -NoProfile -ExecutionPolicy Bypass -File '$HELPER' -Commands '$(cygpath -w "$OUT/commands2.txt")'" ||
     fail "no second window"
 printf '%s\n' "virtual 5 2x2" "holder 5 2 1 0 0" "text 20 40 second-done" >>commands2.txt
 wait_until shows second-done || fail "the second window's program never ran"
-$TMUX refresh-client
+$TMUX client refresh
 both() { [ "$(stores | wc -l)" -eq 2 ]; }
 wait_until both || fail "the second window's image 5 wasn't sent as a picture of its own: $(stores)"
-$TMUX kill-window
+$TMUX tab kill
 held 0 "back to the first window"
 [ "$(grep -c 'sent image 5 as' "$srv")" -eq 2 ] ||
     fail "closing the second window dropped the first window's picture: $(grep 'sent image 5 as' "$srv")"

@@ -18,7 +18,7 @@ TERM=screen
 . "$(dirname "$0")/win32-test.sh"
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 wait_gone
 
 PS="$(cygpath -u "$POWERSHELL_EXE")"
@@ -51,7 +51,7 @@ low_on() {
 	return $_status
 }
 
-trap 'low_on $LOWSOCK kill-server >/dev/null 2>&1; $TMUX kill-server 2>/dev/null; rm -rf "$OUT"' 0 1 15
+trap 'low_on $LOWSOCK kill-server >/dev/null 2>&1; $TMUX ordos end 2>/dev/null; rm -rf "$OUT"' 0 1 15
 
 fail() {
 	echo "FAIL: $1"
@@ -81,11 +81,11 @@ MSYS2_ARG_CONV_EXCL='*' "$PS" -NoProfile -ExecutionPolicy Bypass -File "$LOW" \
     -Exe 'C:\Windows\System32\whoami.exe' -Arguments '/groups' |
     grep -q 'S-1-16-4096' || fail "the helper doesn't run at Low"
 
-$TMUX -fNUL new -d -s a -n a1 </dev/null || fail "new-session"
-PANE=$($TMUX display -p -t a: '#{pane_id}' | tr -d '\r')
+$TMUX -fNUL session new -d -s a -n a1 </dev/null || fail "new-session"
+PANE=$($TMUX message show -p -t a: '#{pane_id}' | tr -d '\r')
 wait_ready a: || fail "the pane's shell didn't start"
 windows() {
-	$TMUX list-windows -a | wc -l | tr -d ' '
+	$TMUX tab list -a | wc -l | tr -d ' '
 }
 
 # Reads.
@@ -93,24 +93,24 @@ allowed 'display-message -p -t a: "#{session_name}"' a
 allowed 'list-panes -t a: -F "#{pane_id}"' "$PANE"
 allowed 'list-sessions -F "#{session_name}"' a
 allowed 'has-session -t a' ''
-allowed 'show-options -gv base-index' "$($TMUX show -gv base-index | tr -d '\r')"
-allowed 'capture-pane -p -t a: -S 0 -E 0' "$($TMUX capture-pane -p -t a: -S 0 -E 0 | tr -d '\r')"
+allowed 'show-options -gv base-index' "$($TMUX option show -gv base-index | tr -d '\r')"
+allowed 'capture-pane -p -t a: -S 0 -E 0' "$($TMUX pane capture -p -t a: -S 0 -E 0 | tr -d '\r')"
 
 # The state agent tools keep, checked by the normal client.
 allowed "set-option -p -t $PANE @claude-session 0f8e-11aa" ''
-[ "$($TMUX show -pqv -t "$PANE" @claude-session | tr -d '\r')" = 0f8e-11aa ] ||
+[ "$($TMUX option show -pqv -t "$PANE" @claude-session | tr -d '\r')" = 0f8e-11aa ] ||
     fail "@claude-session wasn't set"
 allowed "set -w -t $PANE @claude working" ''
 allowed "set -wu -t $PANE @claude" ''
 allowed "set-window-status -t a: waiting" ''
-[ "$($TMUX show -wqv -t a: @claude | tr -d '\r')" = waiting ] ||
+[ "$($TMUX option show -wqv -t a: @claude | tr -d '\r')" = waiting ] ||
     fail "set-window-status didn't set @claude"
 allowed "set -w -t $PANE monitor-bell off" ''
 allowed "set -pF -t $PANE @agent-question-sync \"#{e|+:0#{@agent-question-sync},1}\"" ''
-[ "$($TMUX show -pqv -t "$PANE" @agent-question-sync | tr -d '\r')" = 1 ] ||
+[ "$($TMUX option show -pqv -t "$PANE" @agent-question-sync | tr -d '\r')" = 1 ] ||
     fail "set -pF didn't expand its value"
 allowed "if -F -t $PANE \"#{?@claude-hold,,1}\" \"set -w -t $PANE @claude-hold held\"" ''
-[ "$($TMUX show -wqv -t a: @claude-hold | tr -d '\r')" = held ] ||
+[ "$($TMUX option show -wqv -t a: @claude-hold | tr -d '\r')" = held ] ||
     fail "if-shell -F didn't run its command"
 allowed 'wait-for -S low-channel' ''
 
@@ -125,7 +125,7 @@ refused 'new-session -d -s b' new-session
 [ "$(windows)" = "$before" ] || fail "a refused command made a window"
 refused 'if-shell "exit 0" "display-message hi"' if-shell
 refused "send-keys -t $PANE echo Enter" send-keys
-$TMUX set-buffer -b x secret || fail "set-buffer"
+$TMUX buffer set -b x secret || fail "set-buffer"
 SAVED=$(cygpath -w "$OUT/saved.txt")
 refused "save-buffer -b x \"$SAVED\"" save-buffer
 [ -e "$OUT/saved.txt" ] && fail "save-buffer wrote the file"
@@ -145,19 +145,19 @@ refused 'set-environment -g PATH x' set-environment
 # writes its file and the one at Low none.
 refused 'display-message -p "#(echo hi)"' display-message
 JOBS=$(cygpath -m "$OUT")
-$TMUX set -g @low-job "#(echo ran>>$JOBS/low-job)" || fail "set @low-job"
-$TMUX set -g @job "#(echo ran>>$JOBS/job)" || fail "set @job"
+$TMUX option set -g @low-job "#(echo ran>>$JOBS/low-job)" || fail "set @low-job"
+$TMUX option set -g @job "#(echo ran>>$JOBS/job)" || fail "set @job"
 low 'display-message -p "[#{E:@low-job}]" ; wait-for low-job' >"$OUT/low-out" &
 lowjob=$!
 messaged() {
-	$TMUX show-messages | tr -d '\r' | grep -q "command: wait-for $1"
+	$TMUX message list | tr -d '\r' | grep -q "command: wait-for $1"
 }
 wait_until messaged low-job || fail "the client at Low didn't reach wait-for"
-$TMUX display -p '#{E:@job}' \; wait-for job >/dev/null &
+$TMUX message show -p '#{E:@job}' \; channel wait job >/dev/null &
 job=$!
 wait_until test -s "$OUT/job" || fail "a normal client's #() didn't run"
-$TMUX wait-for -S job
-$TMUX wait-for -S low-job
+$TMUX channel signal job
+$TMUX channel signal low-job
 wait $job $lowjob
 [ "$(cat "$OUT/low-out")" = '[]' ] ||
     fail "at Low, the #() from an option gave '$(cat "$OUT/low-out")'"
@@ -183,19 +183,19 @@ refused 'if -F 1 "run-shell exit"' run-shell
 printf 'set -p -t %s @strip-who agent\n' "$PANE" >"$OUT/ok.conf"
 printf 'new-window -d\n' >"$OUT/bad.conf"
 allowed "source-file \"$(cygpath -w "$OUT/ok.conf")\"" ''
-[ "$($TMUX show -pqv -t "$PANE" @strip-who | tr -d '\r')" = agent ] ||
+[ "$($TMUX option show -pqv -t "$PANE" @strip-who | tr -d '\r')" = agent ] ||
     fail "source-file didn't run its commands"
 before=$(windows)
 refused "source-file \"$(cygpath -w "$OUT/bad.conf")\"" new-window
 [ "$(windows)" = "$before" ] || fail "a sourced new-window made a window"
 
 # A normal client is unaffected.
-got=$($TMUX run-shell 'echo hi' | tr -d '\r')
+got=$($TMUX shell run 'echo hi' | tr -d '\r')
 [ "$got" = hi ] || fail "run-shell from a normal client gave '$got'"
 before=$(windows)
-$TMUX new-window -d -t a: || fail "new-window from a normal client"
+$TMUX tab new -d -t a: || fail "new-window from a normal client"
 [ "$(windows)" -gt "$before" ] || fail "a normal client's new-window made none"
-$TMUX set -g @at-menu x || fail "set -g from a normal client"
+$TMUX option set -g @at-menu x || fail "set -g from a normal client"
 
 # A server at Low gives a client at Low every right: the two are at one level.
 # Its records go where Low may write. The client that starts it waits while
@@ -212,7 +212,7 @@ low_server() {
 wait_until low_server || fail "a client at Low couldn't start a server"
 got=$(low_on "$LOWSOCK" 'run-shell "echo hi"')
 [ "$got" = hi ] || fail "at Low on a server at Low, run-shell gave '$got'"
-got=$($TEST_TMUX -L"$LOWSOCK" run-shell 'echo hi' | tr -d '\r')
+got=$($TEST_TMUX -L"$LOWSOCK" shell run 'echo hi' | tr -d '\r')
 [ "$got" = hi ] || fail "on a server at Low, a normal client's run-shell gave '$got'"
 low_on "$LOWSOCK" 'wait-for -S low-server' >/dev/null
 wait $starter

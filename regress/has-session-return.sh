@@ -8,12 +8,12 @@ TERM=screen
 
 [ -z "$TEST_TMUX" ] && TEST_TMUX=$(readlink -f ../tmux)
 TMUX="$TEST_TMUX -Ltest"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 
-$TMUX -f/dev/null has -tfoo </dev/null 2>/dev/null && exit 1
-$TMUX -f/dev/null start\; has -tfoo </dev/null 2>/dev/null && exit 1
-$TMUX -f/dev/null new -d\; has -tfoo </dev/null 2>/dev/null && exit 1
-$TMUX -f/dev/null new -dsfoo\; has -tfoo </dev/null 2>/dev/null || exit 1
-$TMUX kill-server 2>/dev/null
+$TMUX -f/dev/null session has -tfoo </dev/null 2>/dev/null && exit 1
+$TMUX -f/dev/null start\; session has -tfoo </dev/null 2>/dev/null && exit 1
+$TMUX -f/dev/null session new -d\; session has -tfoo </dev/null 2>/dev/null && exit 1
+$TMUX -f/dev/null session new -dsfoo\; session has -tfoo </dev/null 2>/dev/null || exit 1
+$TMUX ordos end 2>/dev/null
 
 exit 0

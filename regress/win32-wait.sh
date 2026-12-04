@@ -19,7 +19,7 @@ wait_until() {
 # Anchor output with ^: the typed command line holds the same text after
 # its prompt.
 pane_has() {
-	$TMUX capture-pane -t"$1" -p 2>/dev/null | tr -d '\r' | grep -q -- "$2"
+	$TMUX pane capture -t"$1" -p 2>/dev/null | tr -d '\r' | grep -q -- "$2"
 }
 
 wait_for() {
@@ -29,7 +29,7 @@ wait_for() {
 # wait_ready TARGET: TARGET's shell has drawn its prompt, so typed input
 # reaches it.
 pane_ready() {
-	$TMUX capture-pane -t"$1" -p 2>/dev/null | tr -d '\r' |
+	$TMUX pane capture -t"$1" -p 2>/dev/null | tr -d '\r' |
 	    grep -v '^ *$' | tail -1 | grep -q '[$>#] *$'
 }
 
@@ -39,7 +39,7 @@ wait_ready() {
 
 # wait_gone: the server on $TMUX's socket has exited.
 server_gone() {
-	! $TMUX ls >/dev/null 2>&1
+	! $TMUX session list >/dev/null 2>&1
 }
 
 wait_gone() {
@@ -54,7 +54,7 @@ has_clients() {
 
 # wait_panes TARGET COUNT: TARGET has COUNT panes.
 pane_count_is() {
-	[ "$($TMUX list-panes -t"$1" 2>/dev/null | wc -l)" -eq "$2" ]
+	[ "$($TMUX pane list -t"$1" 2>/dev/null | wc -l)" -eq "$2" ]
 }
 
 wait_panes() {

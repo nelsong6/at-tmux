@@ -42,7 +42,7 @@ wer_forget() {
 
 # Junctions go first: rm -rf would follow one into the package.
 cleanup() {
-	$TMUX kill-server 2>/dev/null
+	$TMUX ordos end 2>/dev/null
 	"$powershell" -NoProfile -Command "
 		Get-CimInstance Win32_Process |
 		    Where-Object { \$_.ExecutablePath -like '$(cygpath -aw "$package")\\*' -or
@@ -70,8 +70,8 @@ wer_forget
     fail "listing a helper that is gone"
 
 # The server's %TEMP% is GetTempPath's, which reads TMP first.
-TMP=$winout $TMUX -fNUL new -d </dev/null || fail "new-session"
-server=$($TMUX display-message -p '#{pid}' | tr -d '\r')
+TMP=$winout $TMUX -fNUL session new -d </dev/null || fail "new-session"
+server=$($TMUX message show -p '#{pid}' | tr -d '\r')
 [ -n "$server" ] || fail "no server pid"
 log=$OUT/ordos-crash-$server.log
 
@@ -109,13 +109,13 @@ tr -d '\r' <"$log" | grep -q ' error stack frame frame=[0-9]* function=xstrdup a
 # has moved on, so these run from the package.
 TMUX="$package/tmux.exe -L$TEST_SOCKET"
 gone() {
-	! $TMUX list-sessions >/dev/null 2>&1
+	! $TMUX session list >/dev/null 2>&1
 }
 crash_with() {
 	WAIT_TIMEOUT=30 wait_until gone || fail "the crashed server is still up"
 	last=$server
-	TMP=$winout $TMUX -fNUL new -d </dev/null || fail "new-session"
-	server=$($TMUX display-message -p '#{pid}' | tr -d '\r')
+	TMP=$winout $TMUX -fNUL session new -d </dev/null || fail "new-session"
+	server=$($TMUX message show -p '#{pid}' | tr -d '\r')
 	[ -n "$server" ] || fail "no server pid"
 	tr -d '\r' <"$OUT/flight/ended/tmux-$last.log" | grep -q " server ended .* how=crashed reason=\"\{0,1\}$3" ||
 	    fail "the next server did not report how $last ended"
@@ -140,7 +140,7 @@ crash_with __report_gsfailure "$fail_fast" 'invalid argument to a C runtime func
 tr -d '\r' <"$log" | grep -q ' error stack frame frame=[0-9]* function=__report_gsfailure' ||
     fail 'the fail-fast log names no function'
 WAIT_TIMEOUT=30 wait_until gone || fail 'the failed server is still up'
-TMP=$winout $TMUX -fNUL new -d </dev/null || fail 'new-session after the fail-fast'
+TMP=$winout $TMUX -fNUL session new -d </dev/null || fail 'new-session after the fail-fast'
 tr -d '\r' <"$OUT/flight/ended/tmux-$server.log" | grep -q " server ended .* how=crashed reason=\"\{0,1\}$fail_fast" ||
     fail 'the next server did not report the fail-fast'
 

@@ -17,13 +17,13 @@ TERM=screen
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 OUTER="$TEST_TMUX -L$TEST_SOCKET-outer"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
-$OUTER kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
+$OUTER ordos end 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
-trap "$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
+trap "$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; rm -rf $OUT" 0 1 15
 
 DOT=$(printf '\302\267')
 CFG="$OUT/hidden.conf"
@@ -48,14 +48,14 @@ step go2; [Console]::Write(\$e + '[1;3HM'); \
 step go3; [Console]::Write(\$e + '[1;3Hm'); \
 Start-Sleep 60"
 
-$TMUX -f "$INNER_CFG" new -d -x40 -y10 "$PROGRAM" </dev/null || exit 1
-$OUTER -f "$CFG" new -d -x40 -y10 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
+$TMUX -f "$INNER_CFG" session new -d -x40 -y10 "$PROGRAM" </dev/null || exit 1
+$OUTER -f "$CFG" session new -d -x40 -y10 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
     </dev/null || exit 1
 
 attached() {
-	[ -n "$($TMUX list-clients 2>/dev/null)" ]
+	[ -n "$($TMUX client list 2>/dev/null)" ]
 }
-wait_until attached || { echo "client never attached"; $OUTER capture-pane -p; exit 1; }
+wait_until attached || { echo "client never attached"; $OUTER pane capture -p; exit 1; }
 
 rows() {
 	$1 capture-pane -p 2>/dev/null | tr -d '\r' | head -3
@@ -93,11 +93,11 @@ check "a row that stops matching shows every cell" "$OUTER" "$CHANGED"
 touch "$OUT/go3"
 check "a row that matches again hides it" "$OUTER" "$HIDDEN"
 
-$TMUX set -gu pane-hidden-text
+$TMUX option set -gu pane-hidden-text
 check "unsetting the option shows the text" "$OUTER" "$FULL"
 
-$OUTER kill-server 2>/dev/null
-$TMUX kill-server 2>/dev/null
+$OUTER ordos end 2>/dev/null
+$TMUX ordos end 2>/dev/null
 
 [ $FAILED -eq 0 ] || exit 1
 echo "ALL HIDDEN TEXT TESTS PASSED"

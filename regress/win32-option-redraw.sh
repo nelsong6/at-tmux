@@ -20,14 +20,14 @@ TEST_TMUX=$(cd "$(dirname "$TEST_TMUX")" && pwd)/$(basename "$TEST_TMUX")
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 OUTER="$TEST_TMUX -L$TEST_SOCKET-outer"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
-$OUTER kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
+$OUTER ordos end 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
 # The server's own logs stay open until it has gone.
 remove() { rm -rf "$OUT" 2>/dev/null; [ ! -e "$OUT" ]; }
-trap '$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; cd /; wait_until remove' 0 1 15
+trap '$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; cd /; wait_until remove' 0 1 15
 cd "$OUT" || exit 1
 
 # The outer server answers device attributes as a VT100, so the inner client is
@@ -62,21 +62,21 @@ PRINT="[Console]::Write($E + '[H' + $E + '[2J' + $E + 'Pq' + $Q + '1;1;20;12#1;2
 # The window is named: one named after its pane's title takes the console's,
 # which is PowerShell's full path (with "Administrator: " on an elevated
 # runner), and fills the status line, leaving status-right no room.
-$TMUX -vv -f test.conf new -d -n redraw -x60 -y16 \
+$TMUX -vv -f test.conf session new -d -n redraw -x60 -y16 \
     "while (-not (Test-Path '$(cygpath -m "$OUT/go")')) { Start-Sleep -Milliseconds 50 }; $PRINT; Start-Sleep 120" \
     </dev/null || exit 1
-LEFT=$($TMUX list-panes -F '#{pane_id}' | tr -d '\r')
-RIGHT=$($TMUX split-window -h -d -P -F '#{pane_id}' "Start-Sleep 120" | tr -d '\r')
+LEFT=$($TMUX pane list -F '#{pane_id}' | tr -d '\r')
+RIGHT=$($TMUX pane split -h -d -P -F '#{pane_id}' "Start-Sleep 120" | tr -d '\r')
 [ -n "$RIGHT" ] || { echo "split-window failed"; exit 1; }
-$OUTER -f outer.conf new -d -x60 -y16 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
+$OUTER -f outer.conf session new -d -x60 -y16 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
     </dev/null || exit 1
 
 attached() {
-	[ -n "$($TMUX list-clients 2>/dev/null)" ]
+	[ -n "$($TMUX client list 2>/dev/null)" ]
 }
-wait_until attached || { echo "client never attached"; $OUTER capture-pane -p; exit 1; }
+wait_until attached || { echo "client never attached"; $OUTER pane capture -p; exit 1; }
 cell_known() {
-	case "$($TMUX list-clients -F '#{client_cell_width}x#{client_cell_height}' | tr -d '\r')" in
+	case "$($TMUX client list -F '#{client_cell_width}x#{client_cell_height}' | tr -d '\r')" in
 	[1-9]*x[1-9]*) return 0 ;;
 	esac
 	return 1
@@ -94,7 +94,7 @@ sent() {
 }
 # shown TEXT...: the outer pane, what the client drew, holds every TEXT.
 shown() {
-	$OUTER capture-pane -p >shown.txt 2>/dev/null || return 1
+	$OUTER pane capture -p >shown.txt 2>/dev/null || return 1
 	for _text in "$@"; do
 		grep -q -F -- "$_text" shown.txt || return 1
 	done
@@ -149,7 +149,7 @@ changed "first draw" AFTER-IMAGE 'S::' 'B:'
 grep -a -q "${ESC}P0;[0-9]*q" sent.txt || { echo "first draw: no sixel image"; exit 1; }
 # The left pane's rows on the client's screen, below a status line at the top.
 # shellcheck disable=SC2046 # splits the output into fields
-set -- $($TMUX display -p -t "$LEFT" \
+set -- $($TMUX message show -p -t "$LEFT" \
     '#{pane_top} #{pane_bottom} #{?#{==:#{status-position},top},1,0}' | tr -d '\r')
 TOP=$(($1 + 1 + $3))
 BOTTOM=$(($2 + 1 + $3))
@@ -157,39 +157,39 @@ BOTTOM=$(($2 + 1 + $3))
 # A user option: the status line, the border status lines and the title
 # update; the pane is not touched.
 before=$(wc -c <"$LOG")
-$TMUX set -g @probe one || exit 1
+$TMUX option set -g @probe one || exit 1
 changed "@probe one" 'S:one:' 'B:one' AFTER-IMAGE
 pane_kept "@probe one"
 wait_until grep -a -q 'T:one' "$LOG" || { echo "@probe one: the title was not set"; exit 1; }
 
 # Border styles that are formats are drawn again with the new value.
 before=$(wc -c <"$LOG")
-$TMUX set -g @probe two || exit 1
+$TMUX option set -g @probe two || exit 1
 changed "@probe two" 'S:two:' 'B:two'
 grep -a -q "${ESC}\[31m" sent.txt || { echo "@probe two: the borders were not drawn red"; exit 1; }
 pane_kept "@probe two"
 
 # set-window-status, which Claude's hooks run, is a user option too.
 before=$(wc -c <"$LOG")
-$TMUX set-window-status working || exit 1
+$TMUX tab set-status working || exit 1
 changed "set-window-status" 'S:two:working'
 pane_kept "set-window-status"
 
 # An option only the status line reads.
 before=$(wc -c <"$LOG")
-$TMUX set -g status-right 'R:#{@probe}:#{@other}' || exit 1
+$TMUX option set -g status-right 'R:#{@probe}:#{@other}' || exit 1
 changed "status-right" 'R:two:'
 pane_kept "status-right"
 
 # window-style is a format reading user options, but it gives the same colours.
 before=$(wc -c <"$LOG")
-$TMUX set -g @other x || exit 1
+$TMUX option set -g @other x || exit 1
 changed "@other x" 'R:two:x'
 pane_kept "@other x"
 
 # Now it gives a blue background: the pane is drawn again, image and all.
 before=$(wc -c <"$LOG")
-$TMUX set -g @probe blue || exit 1
+$TMUX option set -g @probe blue || exit 1
 changed "@probe blue" 'R:blue:x' AFTER-IMAGE
 # shellcheck disable=SC2016 # expanded when eval runs
 wait_until eval 'sent "$before"; grep -a -q "${ESC}P0;[0-9]*q" sent.txt' ||

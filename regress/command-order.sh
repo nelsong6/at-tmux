@@ -5,7 +5,7 @@ TERM=screen
 
 [ -z "$TEST_TMUX" ] && TEST_TMUX=$(readlink -f ../tmux)
 TMUX="$TEST_TMUX -Ltest"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 
 # gone PID: wait for the server PID to have exited, so the next start doesn't
 # reach a server that is still exiting and drops it ("server exited
@@ -29,9 +29,9 @@ new -sbar -nbar0; neww -nbar1; neww -nbar2
 EOF
 $TMUX -f$TMP start </dev/null || exit 1
 sleep 1
-$TMUX lsw -aF '#{session_name},#{window_name}'|sort >$TMP || exit 1
-PID=$($TMUX display -p '#{pid}') || exit 1
-$TMUX kill-server 2>/dev/null
+$TMUX tab list -aF '#{session_name},#{tab_name}'|sort >$TMP || exit 1
+PID=$($TMUX message show -p '#{pid}') || exit 1
+$TMUX ordos end 2>/dev/null
 gone $PID || exit 1
 cat <<EOF|cmp -s $TMP - || exit 1
 bar,bar0
@@ -52,9 +52,9 @@ neww -nbar2
 EOF
 $TMUX -f$TMP start </dev/null || exit 1
 sleep 1
-$TMUX lsw -aF '#{session_name},#{window_name}'|sort >$TMP || exit 1
-PID=$($TMUX display -p '#{pid}') || exit 1
-$TMUX kill-server 2>/dev/null
+$TMUX tab list -aF '#{session_name},#{tab_name}'|sort >$TMP || exit 1
+PID=$($TMUX message show -p '#{pid}') || exit 1
+$TMUX ordos end 2>/dev/null
 gone $PID || exit 1
 cat <<EOF|cmp -s $TMP - || exit 1
 bar,bar0

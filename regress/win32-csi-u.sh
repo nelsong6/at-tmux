@@ -19,13 +19,13 @@ TERM=screen
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 OUTER="$TEST_TMUX -L$TEST_SOCKET-outer"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
-$OUTER kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
+$OUTER ordos end 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
-trap "$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
+trap "$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; rm -rf $OUT" 0 1 15
 FAIL=0
 
 fail() {
@@ -51,29 +51,29 @@ bind -n PageDown set -g @got PageDown
 bind -n = set -g @got =
 EOF
 
-$TMUX -f "$CFG" new -d -x40 -y10 "Start-Sleep 60" </dev/null || exit 1
-$OUTER -f "$CFG" new -d -x40 -y10 -e TERM=xterm-256color \
+$TMUX -f "$CFG" session new -d -x40 -y10 "Start-Sleep 60" </dev/null || exit 1
+$OUTER -f "$CFG" session new -d -x40 -y10 -e TERM=xterm-256color \
     "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" </dev/null || exit 1
 
 attached() {
-	[ -n "$($TMUX list-clients 2>/dev/null)" ]
+	[ -n "$($TMUX client list 2>/dev/null)" ]
 }
-wait_until attached || { echo "client never attached"; $OUTER capture-pane -p; exit 1; }
+wait_until attached || { echo "client never attached"; $OUTER pane capture -p; exit 1; }
 
 got_is() {
-	[ "$($TMUX show -gv @got 2>/dev/null)" = "$1" ]
+	[ "$($TMUX option show -gv @got 2>/dev/null)" = "$1" ]
 }
 
 # check NAME KEY HEX...: the bytes, as the client's terminal input, are KEY.
 check() {
 	_name=$1 _want=$2
 	shift 2
-	$TMUX set -g @got none
-	$OUTER send-keys -H "$@"
+	$TMUX option set -g @got none
+	$OUTER pane send-keys -H "$@"
 	if wait_until got_is "$_want"; then
 		echo "PASS: $_name"
 	else
-		fail "$_name read as $($TMUX show -gv @got)"
+		fail "$_name read as $($TMUX option show -gv @got)"
 	fi
 }
 
@@ -93,17 +93,17 @@ check "ESC [ 57415 u (keypad =) is =" = 1b 5b 35 37 34 31 35 75
 # adds nothing to it. A private use character would leave the line reading
 # kp-ran and something more; the \n tmux sent for keypad Enter before
 # TMUX-177 opened a continuation line in PowerShell instead of running it.
-$TMUX unbind -n KPEnter
-$TMUX new-window -n shell
+$TMUX key unbind -n KPEnter
+$TMUX tab new -n shell
 wait_ready shell || { echo "FAIL: shell never drew a prompt"; exit 1; }
-$OUTER send-keys -l "echo kp-ran"
-$OUTER send-keys -H 1b 5b 35 37 33 37 36 75
-$OUTER send-keys -H 1b 5b 35 37 34 31 34 75
+$OUTER pane send-keys -l "echo kp-ran"
+$OUTER pane send-keys -H 1b 5b 35 37 33 37 36 75
+$OUTER pane send-keys -H 1b 5b 35 37 34 31 34 75
 if wait_for shell '^kp-ran$'; then
 	echo "PASS: keypad Enter runs the line, F13 is dropped"
 else
 	fail "keypad Enter in a shell pane"
-	$TMUX capture-pane -t shell -p
+	$TMUX pane capture -t shell -p
 fi
 
 exit $FAIL

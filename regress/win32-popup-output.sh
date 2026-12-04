@@ -17,13 +17,13 @@ TERM=screen
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 OUTER="$TEST_TMUX -L$TEST_SOCKET-outer"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
-$OUTER kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
+$OUTER ordos end 2>/dev/null
 wait_gone
 
 OUT=$(mktemp -d)
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
-trap "$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; rm -rf $OUT" 0 1 15
+trap "$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; rm -rf $OUT" 0 1 15
 
 PS="$(cygpath -m "$POWERSHELL_EXE")"
 
@@ -104,15 +104,15 @@ $OUTER -f "$(cygpath -m "$CFG")" new -d -x100 -y30 \
     "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" </dev/null || exit 1
 
 attached() {
-	[ -n "$($TMUX list-clients 2>/dev/null)" ]
+	[ -n "$($TMUX client list 2>/dev/null)" ]
 }
-wait_until attached || { echo "client never attached"; $OUTER capture-pane -p; exit 1; }
+wait_until attached || { echo "client never attached"; $OUTER pane capture -p; exit 1; }
 
-$TMUX display-popup -E -w 90 -h 24 -x 5 -y 3 \
+$TMUX popup open -E -w 90 -h 24 -x 5 -y 3 \
     "& '$PS' -NoProfile -ExecutionPolicy Bypass -File '$(cygpath -m "$OUT/popup.ps1")'" &
 
 screen() {
-	$OUTER capture-pane -p 2>/dev/null | tr -d '\r'
+	$OUTER pane capture -p 2>/dev/null | tr -d '\r'
 }
 popup_rows() {
 	screen | grep -c 'ROW[0-9][0-9] xxx'
@@ -159,15 +159,15 @@ step wide
 step widebg
 
 # Closing the popup shows the pane as it now stands, and the server is alive.
-$TMUX display-popup -C || exit 1
+$TMUX popup open -C || exit 1
 gone() {
 	[ "$(popup_rows)" = 0 ]
 }
 wait_until gone || { echo "popup never closed"; screen; exit 1; }
-$TMUX list-sessions >/dev/null || { echo "server gone"; exit 1; }
+$TMUX session list >/dev/null || { echo "server gone"; exit 1; }
 
-$OUTER kill-server 2>/dev/null
-$TMUX kill-server 2>/dev/null
+$OUTER ordos end 2>/dev/null
+$TMUX ordos end 2>/dev/null
 
 echo "ALL POPUP OUTPUT TESTS PASSED"
 exit 0

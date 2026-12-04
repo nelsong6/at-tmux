@@ -14,12 +14,12 @@ TERM=screen
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 OUTER="$TEST_TMUX -L$TEST_SOCKET-outer"
 OUT=$(mktemp -d)
-trap '$OUTER kill-server 2>/dev/null; $TMUX kill-server 2>/dev/null; rm -rf "$OUT"' 0 1 15
+trap '$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; rm -rf "$OUT"' 0 1 15
 PS="$(cygpath -m "$POWERSHELL_EXE")"
 
 fail() {
 	echo "FAIL: $1"
-	$OUTER capture-pane -p 2>/dev/null | tr -d '\r' | head -5
+	$OUTER pane capture -p 2>/dev/null | tr -d '\r' | head -5
 	exit 1
 }
 
@@ -47,19 +47,19 @@ OLD=$(cygpath -ma "$OUT/old.ps1")
 NEW=$(cygpath -ma "$OUT/new.ps1")
 SIGNAL=$(cygpath -ma "$OUT/signal")
 
-PANE=$($TMUX -f "$OUT/tmux.conf" new -d -x60 -y12 -P -F '#{pane_id}' \
+PANE=$($TMUX -f "$OUT/tmux.conf" session new -d -x60 -y12 -P -F '#{pane_id}' \
     "$PS" -NoProfile -File "$OLD" </dev/null | tr -d '\r') || exit 1
-$OUTER -f "$OUT/tmux.conf" new -d -x60 -y12 \
+$OUTER -f "$OUT/tmux.conf" session new -d -x60 -y12 \
     "$(cygpath -ma "$TEST_TMUX")" -L"$TEST_SOCKET" attach </dev/null || exit 1
-attached() { [ -n "$($TMUX list-clients 2>/dev/null)" ]; }
+attached() { [ -n "$($TMUX client list 2>/dev/null)" ]; }
 wait_until attached || fail 'client never attached'
 
 # shows PATTERN: the attached client's first row matches.
 shows() {
-	$OUTER capture-pane -p 2>/dev/null | head -1 | tr -d '\r' | grep -q "$1"
+	$OUTER pane capture -p 2>/dev/null | head -1 | tr -d '\r' | grep -q "$1"
 }
 titled() {
-	[ "$($TMUX display -p -t "$PANE" '#{pane_title}' 2>/dev/null |
+	[ "$($TMUX message show -p -t "$PANE" '#{pane_title}' 2>/dev/null |
 	    tr -d '\r')" = "$1" ]
 }
 
@@ -67,7 +67,7 @@ wait_until shows '^OLD' || fail 'OLD never drawn'
 
 # The new program's title and alternate screen have been read (its title is
 # the pane's), yet the client still shows OLD.
-$TMUX respawn-pane -k -t "$PANE" "$PS" -NoProfile -File "$NEW" "$SIGNAL" \
+$TMUX pane respawn -k -t "$PANE" "$PS" -NoProfile -File "$NEW" "$SIGNAL" \
     started || fail 'respawn'
 wait_until titled started || fail 'the new program never set its title'
 shows '^OLD' || fail 'the pane went blank before the new program drew'
@@ -79,10 +79,10 @@ wait_until shows '^NEW' || fail 'NEW never replaced OLD'
 # A program that ends without drawing: the pane shows remain-on-exit's line,
 # not the picture it held.
 rm -f "$OUT/signal"
-$TMUX respawn-pane -k -t "$PANE" "$PS" -NoProfile -File "$NEW" "$SIGNAL" \
+$TMUX pane respawn -k -t "$PANE" "$PS" -NoProfile -File "$NEW" "$SIGNAL" \
     quit -Quit || fail 'respawn of a program that ends'
 dead() {
-	$OUTER capture-pane -p 2>/dev/null | tr -d '\r' |
+	$OUTER pane capture -p 2>/dev/null | tr -d '\r' |
 	    grep -q '^Pane is dead'
 }
 wait_until dead || fail 'no dead line after a program that drew nothing'

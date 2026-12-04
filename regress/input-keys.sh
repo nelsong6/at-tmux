@@ -5,11 +5,11 @@ TERM=screen
 
 [ -z "$TEST_TMUX" ] && TEST_TMUX=$(readlink -f ../tmux)
 TMUX="$TEST_TMUX -Ltest"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 sleep 1
-$TMUX -f/dev/null new -x20 -y2 -d || exit 1
+$TMUX -f/dev/null session new -x20 -y2 -d || exit 1
 sleep 1
-$TMUX set -g escape-time 0
+$TMUX option set -g escape-time 0
 
 exit_status=0
 
@@ -17,7 +17,7 @@ exit_status=0
 wait_shown () {
 	n=0
 	while [ "$n" -lt 100 ]; do
-		$TMUX capturep -pt"$1" | head -1 | grep -q -- "$2" && return 0
+		$TMUX pane capture -pt"$1" | head -1 | grep -q -- "$2" && return 0
 		sleep 0.1
 		n=$((n + 1))
 	done
@@ -31,15 +31,15 @@ assert_key () {
 	# Keys sent before stty raw has run go through the line discipline,
 	# which eats C-d and C-u and echoes the rest (seen under load): send
 	# them once the program says it is raw, and read once EOL shows.
-	W=$($TMUX new-window -P -- sh -c 'stty raw -echo && printf RAW && cat -tv')
+	W=$($TMUX tab new -P -- sh -c 'stty raw -echo && printf RAW && cat -tv')
 	wait_shown "$W" RAW || { echo "[FAIL] $key: the pane never went raw"; exit 1; }
-	$TMUX send-keys -t$W "$key" 'EOL' || exit 1
+	$TMUX pane send-keys -t$W "$key" 'EOL' || exit 1
 	wait_shown "$W" EOL || echo "[FAIL] $key: EOL never shown"
 
-	actual_code=$($TMUX capturep -pt$W | \
+	actual_code=$($TMUX pane capture -pt$W | \
 			      head -1 | \
 			      sed -e 's/^RAW//' -e 's/EOL.*$//')
-	$TMUX kill-window -t$W || exit 1
+	$TMUX tab kill -t$W || exit 1
 
 	if [ "$actual_code" = "$expected_code" ]; then
 		if [ -n "$VERBOSE" ]; then
@@ -248,7 +248,7 @@ assert_key 'KP8' '8' -- 'M-KP8' '^[8'
 assert_key 'KP9' '9' -- 'M-KP9' '^[9'
 
 # Extended keys
-$TMUX set -g extended-keys always
+$TMUX option set -g extended-keys always
 
 assert_extended_key () {
 	extended_key=$1
@@ -312,6 +312,6 @@ assert_extended_key 'Delete' '^[[3;_~'
 assert_key 'C-Tab' "^[[27;5;9~"
 assert_key 'C-S-Tab' "^[[27;6;9~"
 
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 
 exit $exit_status

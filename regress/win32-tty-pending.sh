@@ -13,11 +13,11 @@ TERM=screen
 . "$(dirname "$0")/win32-test.sh"
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 wait_gone
 
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
-trap "$TMUX kill-server 2>/dev/null" 0 1 15
+trap "$TMUX ordos end 2>/dev/null" 0 1 15
 
 PS="$(cygpath -u "$POWERSHELL_EXE")"
 CHANNEL=$(cygpath -w "$(dirname "$0")/win32-tty-channel.ps1")
@@ -36,12 +36,12 @@ channels() {
 # alive WHAT: the server still answers a client, which it accepts after
 # every channel opened before it.
 alive() {
-	out=$($TMUX display-message -p ok 2>&1 | tr -d '\r')
+	out=$($TMUX message show -p ok 2>&1 | tr -d '\r')
 	[ "$out" = ok ] || fail "server ended after $1: '$out'"
 }
 
-$TMUX -fNUL new -d </dev/null || fail "new-session"
-LABEL=$($TMUX display-message -p '#{socket_path}' | tr -d '\r')
+$TMUX -fNUL session new -d </dev/null || fail "new-session"
+LABEL=$($TMUX message show -p '#{socket_path}' | tr -d '\r')
 
 # 16 fill the queue and the 17th is turned away.
 channels 17
@@ -53,5 +53,5 @@ sleep 31
 channels 1
 alive "unclaimed tty channels expired"
 
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 exit 0

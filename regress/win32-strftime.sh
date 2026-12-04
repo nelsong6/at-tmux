@@ -12,11 +12,11 @@ TERM=screen
 . "$(dirname "$0")/win32-test.sh"
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 wait_gone
 
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
-trap "$TMUX kill-server 2>/dev/null" 0 1 15
+trap "$TMUX ordos end 2>/dev/null" 0 1 15
 
 fail() {
 	echo "FAIL: $1"
@@ -26,13 +26,13 @@ fail() {
 # expect FORMAT PATTERN: display -p FORMAT prints a line matching PATTERN
 # and the server is still running.
 expect() {
-	out=$($TMUX display-message -p "$1" 2>&1 | tr -d '\r')
-	$TMUX has-session 2>/dev/null || fail "server ended on '$1'"
+	out=$($TMUX message show -p "$1" 2>&1 | tr -d '\r')
+	$TMUX session has 2>/dev/null || fail "server ended on '$1'"
 	echo "$out" | grep -qx -- "$2" ||
 	    fail "'$1' printed '$out', expected '$2'"
 }
 
-$TMUX -fNUL new -d </dev/null || fail "new-session"
+$TMUX -fNUL session new -d </dev/null || fail "new-session"
 
 # Time codes the C runtime knows still expand.
 expect 'ok %H:%M' 'ok [0-9][0-9]:[0-9][0-9]'
@@ -44,7 +44,7 @@ expect 'pad %-H trailing %' 'pad %-H trailing %'
 expect 'popup -w 90% -h 80%' 'popup -w 90% -h 80%'
 
 # An option reached through E: (how @at-menu ended the server).
-$TMUX set -g @x 'a 90% b' || fail "set @x"
+$TMUX option set -g @x 'a 90% b' || fail "set @x"
 expect '#{E:@x}' 'a 90% b'
 
 # The t/ modifier's own time format (%% reaches it as %).
@@ -52,13 +52,13 @@ expect '#{t/f/%%Q:start_time}' '%Q'
 
 # Each format with an unknown sequence is recorded once.
 expect 'sale 50%Q off' 'sale 50%Q off'
-n=$($TMUX show-messages | tr -d '\r' |
+n=$($TMUX message list | tr -d '\r' |
     grep -c 'left as text: sale 50%Q off$')
 [ "$n" = 1 ] || fail "'sale 50%Q off' recorded $n times, expected 1"
-$TMUX show-messages | tr -d '\r' | grep -q 'left as text: a 90% b$' ||
+$TMUX message list | tr -d '\r' | grep -q 'left as text: a 90% b$' ||
     fail "@x's value not recorded"
 
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 
 echo "ALL STRFTIME TESTS PASSED"
 exit 0

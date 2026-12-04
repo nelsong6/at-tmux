@@ -9,7 +9,7 @@ TERM=screen
 
 [ -z "$TEST_TMUX" ] && TEST_TMUX=$(readlink -f ../tmux)
 TMUX="$TEST_TMUX -Ltest"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 
 TMP=$(mktemp)
 trap "rm -f $TMP" 0 1 15
@@ -19,7 +19,7 @@ new -stest
 EOF
 
 $TMUX -f$TMP start || exit 1
-sleep 1 && $TMUX has -t=test: || exit 1
-$TMUX kill-server 2>/dev/null
+sleep 1 && $TMUX session has -t=test: || exit 1
+$TMUX ordos end 2>/dev/null
 
 exit 0

@@ -21,7 +21,7 @@ export ORDOS_FLIGHT_DIR ORDOS_LOG
 system=$(cygpath "$SYSTEMROOT")/System32
 taskkill=$system/taskkill.exe
 powershell=$system/WindowsPowerShell/v1.0/powershell.exe
-trap '$TMUX kill-server 2>/dev/null; $OUTER kill-server 2>/dev/null; rm -rf "$OUT"' 0 1 15
+trap '$TMUX ordos end 2>/dev/null; $OUTER ordos end 2>/dev/null; rm -rf "$OUT"' 0 1 15
 
 fail() {
 	echo "FAIL: $1"
@@ -32,19 +32,19 @@ fail() {
 # What the first client is told stays until a key, not display-time's 750 ms:
 # a check reading the screen can't come too late for it (TMUX-265).
 started() {
-	$TMUX -fNUL new -d -x 80 -y 24 \; set -g display-time 0 </dev/null ||
+	$TMUX -fNUL session new -d -x 80 -y 24 \; option set -g display-time 0 </dev/null ||
 	    fail 'new-session'
-	pid=$($TMUX display-message -p '#{pid}' | tr -d '\r')
+	pid=$($TMUX message show -p '#{pid}' | tr -d '\r')
 	[ -n "$pid" ] || fail 'no server pid'
 }
 record() { ls "$OUT"/flight/*"-$1.rec" >/dev/null 2>&1; }
 no_records() { ! ls "$OUT"/flight/*.rec >/dev/null 2>&1; }
-killed() { ! $TMUX list-sessions >/dev/null 2>&1; }
+killed() { ! $TMUX session list >/dev/null 2>&1; }
 
 # A clean end leaves no record, no report, and a line saying how.
 started
 record "$pid" || fail 'a running server has no record'
-$TMUX kill-server
+$TMUX ordos end
 WAIT_TIMEOUT=30 wait_until no_records || fail 'a clean end left a record'
 [ ! -d "$OUT/flight/ended" ] || fail 'a clean end was reported'
 grep -q " pid=$pid info server stopped why=\"told to exit\"" "$OUT/tmux.log" ||
@@ -52,7 +52,7 @@ grep -q " pid=$pid info server stopped why=\"told to exit\"" "$OUT/tmux.log" ||
 
 # A forced kill gets no chance to clean up, and the record survives it.
 started
-$TMUX set -g @flight-test 1
+$TMUX option set -g @flight-test 1
 "$taskkill" //F //PID "$pid" >/dev/null || fail 'killing the server'
 wait_until killed || fail 'the server outlived its kill'
 dead=$pid
@@ -67,7 +67,7 @@ tr -d '\r' <"$report" | grep -q " pid=$dead info flight event event=\"command se
     fail 'the report has no recent events'
 tr -d '\r' <"$report" | grep -q ' client_lost="not recorded" ' ||
     fail 'no client saw that server go'
-$TMUX show-messages | tr -d '\r' | grep -q 'was killed from outside' ||
+$TMUX message list | tr -d '\r' | grep -q 'was killed from outside' ||
     fail 'show-messages does not say'
 ! ls "$OUT"/flight/*"-$dead.rec" >/dev/null 2>&1 || fail 'a reported record stayed'
 
@@ -77,9 +77,9 @@ cat >"$OUT/outer.conf" <<EOF
 set -g default-shell '$COMSPEC'
 set -g status off
 EOF
-$OUTER -f "$OUT/outer.conf" new -d -x 80 -y 24 </dev/null || fail 'outer server'
-$OUTER send-keys "set TMUX=" Enter "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET attach" Enter
-attached() { [ -n "$($TMUX list-clients 2>/dev/null)" ]; }
+$OUTER -f "$OUT/outer.conf" session new -d -x 80 -y 24 </dev/null || fail 'outer server'
+$OUTER pane send-keys "set TMUX=" Enter "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET attach" Enter
+attached() { [ -n "$($TMUX client list 2>/dev/null)" ]; }
 wait_until attached || fail 'no client attached'
 "$taskkill" //F //PID "$pid" >/dev/null || fail 'killing the attached server'
 dead=$pid
@@ -89,16 +89,16 @@ started
 report=$OUT/flight/ended/tmux-$dead.log
 tr -d '\r' <"$report" | grep -q ' client_lost=2[0-9-]*T[0-9:]*\([-+][0-9:]*\|Z\) ' ||
     fail 'the report has no moment the client lost it'
-$OUTER send-keys "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET attach" Enter
-told() { $OUTER capture-pane -p | tr -d '\r' | grep -q 'was killed from outside'; }
-wait_until told || { $OUTER capture-pane -p; fail 'the first client was not told'; }
+$OUTER pane send-keys "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET attach" Enter
+told() { $OUTER pane capture -p | tr -d '\r' | grep -q 'was killed from outside'; }
+wait_until told || { $OUTER pane capture -p; fail 'the first client was not told'; }
 
 # A handover ends the old server cleanly, with nothing to report.
 old=$pid
 $TMUX upgrade-server "$(cygpath -w "$TEST_TMUX")" || fail 'upgrade-server'
-upgraded() { [ "$($TMUX display -p '#{pid}' | tr -d '\r')" != "$old" ]; }
+upgraded() { [ "$($TMUX message show -p '#{pid}' | tr -d '\r')" != "$old" ]; }
 wait_until upgraded || fail 'the server was not replaced'
-pid=$($TMUX display-message -p '#{pid}' | tr -d '\r')
+pid=$($TMUX message show -p '#{pid}' | tr -d '\r')
 record "$pid" || fail 'the new server has no record'
 gone_old() { ! ls "$OUT"/flight/*"-$old.rec" >/dev/null 2>&1; }
 wait_until gone_old || fail 'the old server left its record'
@@ -120,7 +120,7 @@ goes() {
 }
 ended_line() { tr -d '\r' <"$OUT/flight/ended/tmux-$dead.log" | grep ' server ended '; }
 attach() {
-	$OUTER send-keys "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET attach" Enter
+	$OUTER pane send-keys "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET attach" Enter
 	wait_until attached || fail 'no client attached'
 }
 
@@ -131,11 +131,11 @@ goes
 started
 ended_line | grep -q ' info server ended .* how=windows .* windows_ended=2' ||
     fail 'the report does not say Windows ended it'
-$TMUX show-messages | tr -d '\r' | grep -q 'The last tmux server ended with Windows' ||
+$TMUX message list | tr -d '\r' | grep -q 'The last tmux server ended with Windows' ||
     fail 'show-messages does not say Windows ended it'
 attach
 sleep 1
-! $OUTER capture-pane -p | grep -q 'The last tmux server' ||
+! $OUTER pane capture -p | grep -q 'The last tmux server' ||
     fail 'the first client was told of a Windows ending'
 
 # A shutdown that was called off, or an installer closing the server, is not the
@@ -161,7 +161,7 @@ unset ORDOS_FLIGHT_SIGNIN
 ended_line | grep -q ' warn server ended .* how=signed-in reason="no word from Windows' ||
     fail 'the report does not say it ended before this sign-in'
 attach
-before() { $OUTER capture-pane -p | tr -d '\r' | grep -q 'before this Windows'; }
+before() { $OUTER pane capture -p | tr -d '\r' | grep -q 'before this Windows'; }
 wait_until before || fail 'the first client was not told'
 
 echo PASS

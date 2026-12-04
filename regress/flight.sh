@@ -15,7 +15,7 @@ cd "$OUT" || exit 1
 ORDOS_FLIGHT_DIR=$OUT/flight
 ORDOS_LOG=$OUT/tmux.log
 export ORDOS_FLIGHT_DIR ORDOS_LOG
-trap '$TMUX kill-server 2>/dev/null; rm -rf "$OUT"' 0 1 15
+trap '$TMUX ordos end 2>/dev/null; rm -rf "$OUT"' 0 1 15
 
 fail() {
 	echo "FAIL: $1"
@@ -36,21 +36,21 @@ wait_for() {
 	return 1
 }
 no_records() { ! ls "$OUT"/flight/*.rec >/dev/null 2>&1; }
-killed() { ! $TMUX list-sessions >/dev/null 2>&1; }
+killed() { ! $TMUX session list >/dev/null 2>&1; }
 
-$TMUX -f/dev/null new -d || fail 'new-session'
-pid=$($TMUX display-message -p '#{pid}')
+$TMUX -f/dev/null session new -d || fail 'new-session'
+pid=$($TMUX message show -p '#{pid}')
 ls "$OUT"/flight/*"-$pid.rec" >/dev/null 2>&1 || fail 'a running server has no record'
-$TMUX kill-server
+$TMUX ordos end
 wait_for no_records || fail 'a clean end left a record'
 [ ! -d "$OUT/flight/ended" ] || fail 'a clean end was reported'
 
-$TMUX -f/dev/null new -d || fail 'new-session'
-pid=$($TMUX display-message -p '#{pid}')
-$TMUX set -g @flight-test 1
+$TMUX -f/dev/null session new -d || fail 'new-session'
+pid=$($TMUX message show -p '#{pid}')
+$TMUX option set -g @flight-test 1
 kill -9 "$pid"
 wait_for killed || fail 'the server outlived its kill'
-$TMUX -f/dev/null new -d || fail 'new-session'
+$TMUX -f/dev/null session new -d || fail 'new-session'
 report=$OUT/flight/ended/tmux-$pid.log
 [ -f "$report" ] || fail 'a killed server was not reported'
 grep -q ' error server ended server=[0-9]* how=killed ' "$report" || fail 'the report says nothing of how it ended'

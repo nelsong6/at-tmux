@@ -25,7 +25,7 @@ TERM=screen
 TEST_TMUX=$(cd "$(dirname "$TEST_TMUX")" && pwd)/$(basename "$TEST_TMUX")
 TMUX="$TEST_TMUX -L$TEST_SOCKET"
 . "$(dirname "$0")/win32-wait.sh"
-$TMUX kill-server 2>/dev/null
+$TMUX ordos end 2>/dev/null
 wait_gone
 
 CONPTY=$(dirname "$TEST_TMUX")/conpty.dll
@@ -34,7 +34,7 @@ SLOW=$(cygpath -w "$(cd "$(dirname "$0")" && pwd)/win32-slow-terminal.ps1")
 
 OUT=$(mktemp -d)
 remove() { rm -rf "$OUT" 2>/dev/null; [ ! -e "$OUT" ]; }
-trap '$TMUX kill-server 2>/dev/null; cd /; wait_until remove' 0 1 15
+trap '$TMUX ordos end 2>/dev/null; cd /; wait_until remove' 0 1 15
 cd "$OUT" || exit 1
 ESC=$(printf '\033')
 
@@ -47,10 +47,10 @@ fail() {
 }
 
 printf 'set -g default-shell "%s"\nset -g status off\n' "$(cygpath -m "$POWERSHELL_EXE")" >test.conf
-$TMUX -f test.conf new -d -x80 -y24 </dev/null || exit 1
+$TMUX -f test.conf session new -d -x80 -y24 </dev/null || exit 1
 
 # The terminal's hello: this build's at-protocol version, as hex.
-V=$($TMUX display -p '#{at_protocol_version}' | tr -d '\r')
+V=$($TMUX message show -p '#{at_protocol_version}' | tr -d '\r')
 [ -n "$V" ] || fail "no at_protocol_version"
 # shellcheck disable=SC1003,SC2059 # the string ends in a backslash on purpose; builds an octal escape for printf to decode
 HELLO=$(printf '\033_at;%s\033\\' "$(printf '\001%s%s' "$(printf "\\$(printf '%03o' ${#V})")" "$V" | base64 -w0)" |
@@ -87,9 +87,9 @@ Start-Sleep -Seconds 120
 EOF
 # Once the client is attached, the pane runs it.
 (
-	attached() { [ -n "$($TMUX list-clients 2>/dev/null)" ]; }
+	attached() { [ -n "$($TMUX client list 2>/dev/null)" ]; }
 	WAIT_TIMEOUT=30 wait_until attached &&
-	    $TMUX respawn-pane -k "& '$(cygpath -m "$POWERSHELL_EXE")' -NoProfile -ExecutionPolicy Bypass -File '$(cygpath -w "$OUT/send.ps1")'"
+	    $TMUX pane respawn -k "& '$(cygpath -m "$POWERSHELL_EXE")' -NoProfile -ExecutionPolicy Bypass -File '$(cygpath -w "$OUT/send.ps1")'"
 ) &
 "$POWERSHELL_EXE" -NoProfile -ExecutionPolicy Bypass -File "$SLOW" \
     -Command "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET attach" \
