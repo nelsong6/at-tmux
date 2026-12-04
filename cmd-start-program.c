@@ -284,6 +284,15 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 	ok = cmd_start_program_spawn(argc, argv, args, args_has(args, 'R'),
 	    readiness, asker, &pid, &id, over, &cause);
 	cmd_free_argv(argc, argv);
+	/*
+	 * A role told Moving moves itself by what it starts (at-claude's
+	 * update): the move watches it (server-move.c). A successor (-N) is
+	 * the move's own wait already.
+	 */
+	if (c != NULL && (c->flags & CLIENT_TOOL) && c->pid > 0 && asker == 0) {
+		server_move_start_asked(c->pid, ok ? id : 0,
+		    ok ? NULL : (cause != NULL ? cause : "can't start"));
+	}
 	if (!ok) {
 		cmdq_error(item, "%s", cause != NULL ? cause : "can't start");
 		free(cause);

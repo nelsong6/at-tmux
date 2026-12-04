@@ -2799,6 +2799,7 @@ int		 started_role_coming(const char *);
 void		 started_stop(pid_t);
 void		 started_expect_pane(struct window_pane *,
 		     enum started_readiness, started_cb, void *);
+int		 started_expecting(void *);
 int		 started_revert(pid_t, int);
 void		 started_pane_spawned(struct window_pane *);
 void		 started_pane_exited(struct window_pane *, int);
@@ -2822,6 +2823,7 @@ char		*started_log_path(const char *);
 char		*server_move_pane_role(struct window_pane *);
 void		 server_move_pane_words(struct window_pane *, int *, char ***);
 int		 server_move_window_coming(void);
+void		 server_move_start_asked(pid_t, uint64_t, const char *);
 
 /* cmd-raise-window.c */
 void		 raise_window_connected(struct client *);

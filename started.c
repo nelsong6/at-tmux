@@ -1597,6 +1597,22 @@ started_expect_pane(struct window_pane *wp, enum started_readiness readiness,
 	TAILQ_INSERT_TAIL(&started_expects, se, entry);
 }
 
+/*
+ * Whether an expectation made with arg still waits for its pane's next program:
+ * no successor has started there yet.
+ */
+int
+started_expecting(void *arg)
+{
+	struct started_expect	*se;
+
+	TAILQ_FOREACH(se, &started_expects, entry) {
+		if (se->arg == arg)
+			return (1);
+	}
+	return (0);
+}
+
 /* The expectation on wp, taken off the list, or NULL. */
 static struct started_expect *
 started_take_expect(struct window_pane *wp)

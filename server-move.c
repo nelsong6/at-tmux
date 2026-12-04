@@ -778,7 +778,10 @@ struct move_run {
 	int			 in_exec;	/* move-world has not returned yet */
 	int			 scheduled;	/* a check is due */
 	int			 continued;	/* after the sessions role's move */
+	TAILQ_ENTRY(move_run)	 entry;
 };
+/* The moves in progress, for what a role told Moving starts (server_move_start_asked). */
+static TAILQ_HEAD(, move_run) move_runs = TAILQ_HEAD_INITIALIZER(move_runs);
 
 /*
  * A move whose answer had pending roles, completed by the sessions role that
@@ -839,6 +842,13 @@ struct move_pending {
 	int			 lost;		/* and that failed too */
 	char			*reason;	/* why the new copy failed */
 	char			*waiting;	/* what it waits for, since when */
+	time_t			 since;		/* the move has waited on it since */
+	/*
+	 * A role told Moving: the instances it has started since, to move it
+	 * (its movers: at-claude's update), still running.
+	 */
+	uint64_t		*movers;
+	u_int			 nmovers;
 	long long		 exit;
 	char			*output;
 	int			 done;
@@ -1053,6 +1063,7 @@ move_pending_add(struct move_run *run, struct move_role *r,
 	mp->pid = r->pid;
 	mp->kind = kind;
 	mp->readiness = readiness;
+	mp->since = time(NULL);
 	mp->old_argc = r->argc;
 	mp->old_argv = cmd_copy_argv(r->argc, r->argv);
 	if (r->wp != NULL) {
@@ -1128,29 +1139,198 @@ static void	move_restart(void *, const struct started_state *);
  * the move pending, said here with since when, and the move's notice is what
  * tells a person (ordos.md 5.2).
  */
+static int	move_itself_has_successor(struct move_pending *);
+
 static void
 move_pending_arm(struct move_pending *mp)
 {
-	const char	*what;
-	char		 since[32];
+	const char	*up;
+	char		*what, since[32];
 	struct tm	*tm;
-	time_t		 now = time(NULL);
 
-	if (mp->kind == MOVE_PENDING_WINDOW && mp->new_pid == 0)
-		what = "its old window to end";
-	else if (mp->readiness == STARTED_READY_TOLD)
-		what = "its new copy to tell it is up";
+	if (mp->readiness == STARTED_READY_TOLD)
+		up = "tell it is up";
 	else if (mp->readiness == STARTED_READY_CONNECTED)
-		what = "its new copy to connect";
+		up = "connect";
 	else
-		what = "its new copy to start";
-	if ((tm = localtime(&now)) == NULL ||
+		up = "start";
+	if (mp->kind == MOVE_PENDING_WINDOW && mp->new_pid == 0)
+		what = xstrdup("its old window to end");
+	else if (mp->kind == MOVE_PENDING_ITSELF && !mp->restoring &&
+	    !move_itself_has_successor(mp)) {
+		if (mp->nmovers == 0) {
+			xasprintf(&what, "its successor to %s; told Moving, it has "
+			    "started nothing yet to move it", up);
+		} else {
+			xasprintf(&what, "its successor to %s, or the %u "
+			    "program%s it started to move it to end without one",
+			    up, mp->nmovers, mp->nmovers == 1 ? "" : "s");
+		}
+	} else
+		xasprintf(&what, "its new copy to %s", up);
+	if ((tm = localtime(&mp->since)) == NULL ||
 	    strftime(since, sizeof since, "%H:%M:%S", tm) == 0)
 		strlcpy(since, "?", sizeof since);
 	free(mp->waiting);
 	xasprintf(&mp->waiting, "pending since %s, waiting for %s", since, what);
+	free(what);
 	log_event("move pending", "role", mp->role, "waiting", mp->waiting,
 	    (char *)NULL);
+}
+
+/*
+ * Whether a role told Moving has a successor yet: its pane's next program, or
+ * outside panes a successor in its instance (its process is no longer the
+ * copy the move found).
+ */
+static int
+move_itself_has_successor(struct move_pending *mp)
+{
+	uint64_t		id;
+	enum started_readiness	readiness;
+
+	if (mp->pane != 0)
+		return (!started_expecting(mp));
+	return (!started_instance(mp->pid, &id, &readiness));
+}
+
+/* Whether the copy of a role told Moving still runs. */
+static int
+move_itself_running(struct move_pending *mp)
+{
+	struct window_pane	*wp;
+
+	if (mp->pane != 0) {
+		wp = window_pane_find_by_id(mp->pane - 1);
+		return (wp != NULL && wp->pid == mp->pid &&
+		    (~wp->flags & PANE_EXITED));
+	}
+	return (move_alive(mp->pid));
+}
+
+/*
+ * A role told Moving has nothing left moving it (every program it started for
+ * that has ended, or one it asked for couldn't start) and no successor: its
+ * move failed, with that program's exit and output, and its old copy carries
+ * on, never having stopped (ordos.md 5.2). One whose old copy has ended too is
+ * answered by that end instead (move_up).
+ */
+static void
+move_itself_unmoved(struct move_pending *mp, const char *reason,
+    long long exit, const char *output)
+{
+	if (mp->done || mp->restoring || mp->nmovers != 0)
+		return;
+	if (move_itself_has_successor(mp)) {
+		/* What it started started its successor: the move waits on that. */
+		move_pending_arm(mp);
+		return;
+	}
+	if (!move_itself_running(mp))
+		return;
+	move_pending_done(mp, AT__MOVE_OUTCOME__MOVE_FAILED, reason, exit,
+	    output, 0, AT__ROLE_RESTORED__ROLE_RESTORED_RUNNING);
+}
+
+/* What words a start ran, one line. */
+static char *
+move_words(int argc, char **argv)
+{
+	struct evbuffer	*evb = evbuffer_new();
+	char		*words;
+	int		 i;
+
+	for (i = 0; i < argc; i++)
+		evbuffer_add_printf(evb, "%s%s", i == 0 ? "" : " ", argv[i]);
+	words = xstrndup((const char *)EVBUFFER_DATA(evb), EVBUFFER_LENGTH(evb));
+	evbuffer_free(evb);
+	return (words);
+}
+
+/* A program a role told Moving started to move it has ended. */
+static void
+move_mover_ended(void *arg, const struct started_state *ss)
+{
+	struct move_pending	*mp = arg;
+	char			*words, *reason;
+	u_int			 i;
+
+	for (i = 0; i < mp->nmovers; i++) {
+		if (mp->movers[i] == ss->id)
+			break;
+	}
+	if (i == mp->nmovers)
+		return;
+	memmove(&mp->movers[i], &mp->movers[i + 1],
+	    (mp->nmovers - i - 1) * sizeof *mp->movers);
+	mp->nmovers--;
+	if (mp->done || mp->restoring)
+		return;
+	words = move_words(ss->argc, ss->argv);
+	xasprintf(&reason, "told Moving, it started %s (pid %ld) to move it, "
+	    "which %s without starting its successor; its old copy carries on",
+	    words, (long)ss->pid, ss->how);
+	log_event("move mover ended", "role", mp->role, "words", words,
+	    "how", ss->how, (char *)NULL);
+	if (mp->nmovers != 0)
+		move_pending_arm(mp);
+	else
+		move_itself_unmoved(mp, reason, ss->exit, ss->output);
+	free(reason);
+	free(words);
+}
+
+/*
+ * Process caller, a tool's, asked the world to start a program (instance id),
+ * or the start failed (id 0, why in cause). If caller is a role told Moving
+ * whose move waits on it, or a program it started to move it, the start is
+ * part of its move (at-claude's update, and what that starts): the move waits
+ * for each such program to end, and a role left with none running and no
+ * successor has failed to move (move_itself_unmoved). Anything such a role
+ * starts while told Moving counts, as nothing else marks a start as its move.
+ */
+void
+server_move_start_asked(pid_t caller, uint64_t id, const char *cause)
+{
+	struct move_run		*run;
+	struct move_pending	*mp;
+	uint64_t		 mover;
+	enum started_readiness	 readiness;
+	char			*reason;
+	u_int			 i;
+	int			 ours;
+
+	TAILQ_FOREACH(run, &move_runs, entry) {
+		TAILQ_FOREACH(mp, &run->pendings, entry) {
+			if (mp->kind != MOVE_PENDING_ITSELF || mp->done ||
+			    mp->restoring)
+				continue;
+			ours = (caller == mp->pid);
+			for (i = 0; !ours && i < mp->nmovers; i++) {
+				if (started_instance(caller, &mover,
+				    &readiness) && mover == mp->movers[i])
+					ours = 1;
+			}
+			if (!ours)
+				continue;
+			if (id == 0) {
+				xasprintf(&reason, "told Moving, it asked the world "
+				    "to start a program to move it, which couldn't "
+				    "start: %s; its old copy carries on", cause);
+				move_itself_unmoved(mp, reason, 0, "");
+				free(reason);
+				return;
+			}
+			mp->movers = xreallocarray(mp->movers, mp->nmovers + 1,
+			    sizeof *mp->movers);
+			mp->movers[mp->nmovers++] = id;
+			move_pending_arm(mp);
+			/* One that has ended already is told now. */
+			started_watch(id, STARTED_WATCH_END, 0, move_mover_ended,
+			    mp);
+			return;
+		}
+	}
 }
 
 /* Start words for mp outside panes, watched up: 0, or -1 with why. */
@@ -1396,6 +1576,7 @@ move_pendings_free(struct move_run *run)
 		}
 		cmd_free_argv(mp->argc, mp->argv);
 		cmd_free_argv(mp->old_argc, mp->old_argv);
+		free(mp->movers);
 		free(mp->reason);
 		free(mp->waiting);
 		free(mp->output);
@@ -1731,6 +1912,8 @@ move_finish(struct move_run *run)
 	struct move_role	 r;
 	char			*cause = NULL;
 
+	TAILQ_REMOVE(&move_runs, run, entry);
+
 	/*
 	 * Windows to start: by the new build once the sessions role has moved,
 	 * else now (a window opened where the move was told, with none running).
@@ -1840,6 +2023,7 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 	run->folder = xstrdup(folder);
 	run->start = evbuffer_new();
 	TAILQ_INIT(&run->pendings);
+	TAILQ_INSERT_TAIL(&move_runs, run, entry);
 	run->in_exec = 1;
 	xasprintf(&run->exe, "%s%c%s", folder, MOVE_SEP,
 #ifdef _WIN32
@@ -1939,8 +2123,10 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 			moving.folder = (char *)folder;
 			moving.role = r->role;
 			moving.exe = run->exe;
-			if (server_tool_send_moving(r->pid, &moving) > 0)
+			if (server_tool_send_moving(r->pid, &moving) > 0) {
+				move_pending_arm(mp);
 				continue;
+			}
 			/* Not listening: a pane's is respawned, another restarted. */
 			started_unwatch(mp);
 			if (mp->pane != 0) {
@@ -2147,6 +2333,7 @@ server_move_restored(void)
 	run->exe = xstrdup(self);
 	run->start = evbuffer_new();
 	TAILQ_INIT(&run->pendings);
+	TAILQ_INSERT_TAIL(&move_runs, run, entry);
 	run->in_exec = 1;
 	copy = xstrdup(lines);
 	for (line = copy; *line != '\0'; line = next) {

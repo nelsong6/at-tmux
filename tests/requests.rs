@@ -1184,7 +1184,37 @@ fn move_role_helper() {
         std::thread::sleep(Duration::from_secs(300));
         return;
     }
+    // Started by `selfmover` to move it, `nomover` says why it can't and exits 1 without
+    // starting a successor, as at-claude's update did in the rehearsal (TMUX-282).
+    if role == "nomover" {
+        println!("no window that can be updated");
+        std::process::exit(1);
+    }
     let name = std::env::var("ATT55_MV_WORLD").expect("the world's name");
+    // `selfmover` moves itself (ordos.toml move = "message"): told Moving, it asks the world
+    // to start the new build's `nomover` to move it, as at-claude starts its update, and
+    // carries on.
+    if role == "selfmover" {
+        let tool = Tool::connect(&name).expect("connect");
+        let sub = tool
+            .subscribe(at_language::Subscribe {
+                events: vec![at_language::EventKind::EventMoving as i32],
+                ..Default::default()
+            })
+            .expect("subscribe");
+        println!("{role} up from {build}");
+        for ev in sub {
+            if let Some(at_language::event::Event::Moving(m)) = ev.event {
+                let exe = std::path::PathBuf::from(&m.exe);
+                let _ = tool.start_program(StartProgram {
+                    program: Some(role_program(exe.parent().unwrap(), "nomover")),
+                    ..Default::default()
+                });
+            }
+        }
+        std::thread::sleep(Duration::from_secs(300));
+        return;
+    }
     // Run from b, `late` tells it is up (role-ready) only once the test signals late-go.
     if role == "late" && build == "b" {
         let tool = Tool::connect(&name).expect("connect");
@@ -2470,6 +2500,100 @@ fn only_a_window_opened_in_front_may_take_the_foreground() {
     assert_eq!(seen[0], ("window".to_string(), "0".to_string()), "behind");
     assert_eq!(seen[1], ("window".to_string(), "1".to_string()), "in front");
     assert_eq!(seen[2].1, "0", "a role start-program starts: {seen:?}");
+}
+
+/// A role that moves itself (`message`) is told Moving and starts a program through the world
+/// to move it; when that program ends without starting the role's successor, the move answers
+/// the role failed, with that program's exit and output, and its old copy carries on, never
+/// having stopped (ordos.md 5.2). In a pane and outside panes alike. Before TMUX-282 nothing
+/// watched that program, so the move waited in silence for a successor that never came (the
+/// rehearsal from the live release: at-claude's update exited 1 and the move logged nothing
+/// for six minutes). While it waits, the world's log says which role and what for.
+#[test]
+#[cfg(windows)]
+fn move_fails_a_role_whose_mover_ends_without_a_successor() {
+    let world = World::start("unmoved");
+    let tool = connect(&world);
+    world.tmux(&["set-environment", "-g", "ATT55_MV_WORLD", &world.name]);
+    let a = fake_role_build(&world, "a");
+    let b = fake_role_build(&world, "b");
+    let made = tool
+        .new_window(NewWindow {
+            target: Some(session("primary")),
+            detached: true,
+            program: Some(role_program(&a, "selfmover")),
+            ..Default::default()
+        })
+        .expect("a window running the role");
+    let pane_id = made.pane.expect("its pane").id;
+    until_shown(&world, pane_id, "selfmover up from a");
+    let in_pane = pane_pid(&world, pane_id);
+    let started = tool
+        .start_program(StartProgram {
+            program: Some(role_program(&a, "selfmover")),
+            readiness: at_language::RoleReadiness::Connected as i32,
+            ..Default::default()
+        })
+        .expect("start the role outside panes");
+    let up = tool
+        .wait_role(at_language::WaitRole {
+            instance: started.id,
+        })
+        .expect("wait-role");
+    assert!(up.ready, "up before the move: {up:?}");
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let name = world.name.clone();
+    let folder = b.display().to_string();
+    std::thread::spawn(move || {
+        let tool = Tool::connect(&name).expect("connect");
+        let _ = tx.send(tool.r#move(at_language::Move {
+            folder,
+            changed: vec!["selfmover".into()],
+            message: vec!["selfmover".into()],
+            connected: vec!["selfmover".into()],
+            ..Default::default()
+        }));
+    });
+    let answer = rx
+        .recv_timeout(WAIT)
+        .expect("the move answered: it waited for a successor nothing would start")
+        .expect("the move");
+    let copies: Vec<_> = answer
+        .roles
+        .iter()
+        .filter(|r| r.role == "selfmover")
+        .collect();
+    assert_eq!(copies.len(), 2, "both copies answered: {answer:?}");
+    for copy in copies {
+        assert_eq!(
+            copy.outcome(),
+            at_language::MoveOutcome::MoveFailed,
+            "{copy:?}"
+        );
+        assert_eq!(copy.exit, 1, "its mover's exit: {copy:?}");
+        assert!(
+            copy.output.contains("no window that can be updated"),
+            "its mover's output: {copy:?}"
+        );
+        assert_eq!(
+            copy.restored(),
+            at_language::RoleRestored::Running,
+            "its old copy carries on: {copy:?}"
+        );
+        assert!(running(copy.pid), "its old copy runs: {copy:?}");
+    }
+    assert_eq!(
+        pane_pid(&world, pane_id),
+        in_pane,
+        "the pane's program is the copy it was"
+    );
+    let log = std::fs::read_to_string(world.dir.join("tmux.log")).unwrap_or_default();
+    assert!(
+        log.lines()
+            .any(|l| l.contains("move pending") && l.contains("role=selfmover")),
+        "the world's log said what the move waited for"
+    );
 }
 
 /// A restarted role is pending until the world is told it is up, however long that takes: no
