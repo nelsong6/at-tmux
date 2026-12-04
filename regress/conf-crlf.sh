@@ -68,36 +68,36 @@ check_bare() {
 }
 
 cat >"$OUT/lf.conf" <<'EOF'
-set -g @plain before\
+option set -g @plain before\
 after
-set -g @double "double\
+option set -g @double "double\
 quoted"
-set -g @single 'single\
+option set -g @single 'single\
 quoted'
-set -g @even two\\
-set -g @next next
+option set -g @even two\\
+option set -g @next next
 # This comment continues\
-set -g @hidden should-not-be-set
-set -g @home ~
-set -g @home-expected "$HOME"
-set -g @home-sub ~/sub
-set -g @home-sub-expected "$HOME/sub"
+option set -g @hidden should-not-be-set
+option set -g @home ~
+option set -g @home-expected "$HOME"
+option set -g @home-sub ~/sub
+option set -g @home-sub-expected "$HOME/sub"
 %if 1
-set -g @condition if
+option set -g @condition if
 %else
-set -g @condition wrong
+option set -g @condition wrong
 %endif
 %if 0
-set -g @condition-elif wrong
+option set -g @condition-elif wrong
 %elif 1
-set -g @condition-elif elif
+option set -g @condition-elif elif
 %else
-set -g @condition-elif wrong
+option set -g @condition-elif wrong
 %endif
 %if 0
-set -g @condition-else wrong
+option set -g @condition-else wrong
 %else
-set -g @condition-else else
+option set -g @condition-else else
 %endif
 EOF
 awk '{ printf "%s\r\n", $0 }' "$OUT/lf.conf" >"$OUT/crlf.conf"
@@ -120,7 +120,7 @@ for ending in lf crlf; do
 done
 
 # A CR not followed by LF is data, including after an escape or a dollar.
-printf 'set -g @raw "left\rright"\nset -g @escaped "left\\rright"\nset -g @bare "left\\\rright"\nset -g @dollar "$\\\rX"\nset -g @dollar-expected "$\\rX"\n' \
+printf 'option set -g @raw "left\rright"\noption set -g @escaped "left\\rright"\noption set -g @bare "left\\\rright"\noption set -g @dollar "$\\\rX"\noption set -g @dollar-expected "$\\rX"\n' \
     >"$OUT/bare.conf"
 $TMUX $FNULL session new -d -s config </dev/null || fail "bare CR start"
 $TMUX config load "$(file_path "$OUT/bare.conf")" || fail "bare CR source"
@@ -131,7 +131,7 @@ $TMUX -f "$(file_path "$OUT/bare.conf")" new -d -s config </dev/null ||
     fail "bare CR startup"
 check_bare
 
-printf 'set -g @valid before\\\r\nafter\r\nno-such-command\r\n' >"$OUT/bad.conf"
+printf 'option set -g @valid before\\\r\nafter\r\nno-such-command\r\n' >"$OUT/bad.conf"
 ERR=$($TMUX config load "$(file_path "$OUT/bad.conf")" 2>&1) &&
     fail "bad command exited 0"
 case "$ERR" in

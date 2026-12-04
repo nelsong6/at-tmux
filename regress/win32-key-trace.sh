@@ -25,12 +25,12 @@ trap "$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; rm -rf $OUT" 0 
 
 CFG="$OUT/trace.conf"
 cat >"$CFG" <<EOF
-set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
-set -g status off
+option set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
+option set -g status off
 EOF
 
 $TMUX -f "$CFG" session new -d -x80 -y24 </dev/null || exit 1
-$OUTER -f "$CFG" session new -d -x80 -y24 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
+$OUTER -f "$CFG" session new -d -x80 -y24 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET session attach" \
     </dev/null || exit 1
 attached() {
 	[ -n "$($TMUX client list 2>/dev/null)" ]

@@ -82,7 +82,7 @@ wait_gone
 
 # 8. default-shell guard: Unix shell path falls back to cmd.exe
 CFG=$(mktemp)
-printf 'set -g default-shell /bin/bash\n' >$CFG
+printf 'option set -g default-shell /bin/bash\n' >$CFG
 $TMUX -f "$CFG" session new -d -sshell < /dev/null || exit 1
 # Pane should still be alive (cmd.exe fallback worked)
 wait_ready shell || exit 1
@@ -111,7 +111,7 @@ wait_gone
 # the command, not the alias.
 $TMUX $FNULL session new -d -sa -nold < /dev/null || exit 1
 $TMUX key bind -T test x tab rename -t a:old renamed || exit 1
-$TMUX option set -s command-alias[199] 'rename-window=display-message alias' || exit 1
+$TMUX option set -s command-alias[199] 'rename-window=message show alias' || exit 1
 LINE=$($TMUX key list -T test x | tr -d '\r')
 case "$LINE" in
 *" x "*"tab rename -t a:old renamed") ;;

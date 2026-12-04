@@ -38,7 +38,7 @@ cp "$(readlink -f "$TEST_TMUX")" "$OUT/global tools/tmux-sp-probe.exe" ||
 PATH="$OUT/old:/bin:/usr/bin" $TMUX -fNUL session new -d -s p </dev/null ||
     fail "start server"
 
-$TMUX role start "$WTMUX" "-L$TEST_SOCKET" set -g @started 'two words' ||
+$TMUX role start "$WTMUX" "-L$TEST_SOCKET" option set -g @started 'two words' ||
     fail "start-program"
 started() {
 	[ "$($TMUX option show -gqv @started | tr -d '\r')" = "two words" ]
@@ -74,7 +74,7 @@ PS="$(cygpath -m "$POWERSHELL_EXE")"
 attach() {
     "$PS" -NoProfile -ExecutionPolicy Bypass \
         -File "$(cygpath -w "$(dirname "$0")/win32-pty.ps1")" \
-        -Command "\"$WTMUX\" -L$TEST_SOCKET attach" \
+        -Command "\"$WTMUX\" -L$TEST_SOCKET session attach" \
         -Cols 100 -Rows 30 -ResizeFile "$(cygpath -w "$OUT/resize")" &
 }
 delivered() {
@@ -100,7 +100,7 @@ $TMUX environment set -g PATH "$NATIVE/global tools;$SYSTEMROOT/System32" ||
     fail "set global PATH"
 $TMUX environment set -g SP_PROBE from-global || fail "set probe variable"
 $TMUX option set -ga update-environment SP_PROBE || fail "update-environment"
-$TMUX role start tmux-sp-probe.exe "-L$TEST_SOCKET" new -d -s probe ||
+$TMUX role start tmux-sp-probe.exe "-L$TEST_SOCKET" session new -d -s probe ||
     fail "a program on the global PATH didn't start"
 probed() { $TMUX session has -t probe 2>/dev/null; }
 wait_until probed || fail "the program found on the global PATH didn't run"

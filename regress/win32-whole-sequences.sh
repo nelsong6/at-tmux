@@ -46,7 +46,7 @@ fail() {
 	exit 1
 }
 
-printf 'set -g default-shell "%s"\nset -g status off\n' "$(cygpath -m "$POWERSHELL_EXE")" >test.conf
+printf 'option set -g default-shell "%s"\noption set -g status off\n' "$(cygpath -m "$POWERSHELL_EXE")" >test.conf
 $TMUX -f test.conf session new -d -x80 -y24 </dev/null || exit 1
 
 # The terminal's hello: this build's at-protocol version, as hex.
@@ -92,7 +92,7 @@ EOF
 	    $TMUX pane respawn -k "& '$(cygpath -m "$POWERSHELL_EXE")' -NoProfile -ExecutionPolicy Bypass -File '$(cygpath -w "$OUT/send.ps1")'"
 ) &
 "$POWERSHELL_EXE" -NoProfile -ExecutionPolicy Bypass -File "$SLOW" \
-    -Command "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET attach" \
+    -Command "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET session attach" \
     -Out "$(cygpath -w "$OUT/got.bin")" -ConptyDll "$(cygpath -w "$CONPTY")" \
     -Marker WHOLE-DONE -ReplyHex "$HELLO" -Seconds 60 || fail "the slow terminal didn't run"
 wait

@@ -2117,7 +2117,7 @@ ss_job_end(int done)
 	if (done) {
 		free(ss_job_last);
 		ss_job_last = xstrdup(result);
-		server_add_message("restore-set: %s", result);
+		server_add_message("session restore: %s", result);
 		if (problem)
 			log_message("session restore had problems", "result", result,
 			    (char *)NULL);
@@ -2188,7 +2188,7 @@ session_set_start_failed(const char *cause)
 			return;
 		}
 	}
-	xasprintf(&message, "reopen-window: a shell in place of: %s", cause);
+	xasprintf(&message, "tab reopen: a shell in place of: %s", cause);
 	server_add_message("%s", message);
 	log_message("tab reopen started a shell", "cause", cause,
 	    (char *)NULL);
@@ -2361,7 +2361,7 @@ ss_job_start(struct ss_snap **snaps, char **files, u_int nfiles,
 	evtimer_set(&job->timer, ss_job_step, NULL);
 	ss_job = job;
 	ss_restore_tell();
-	server_add_message("restore-set: restoring %u windows", job->total);
+	server_add_message("session restore: restoring %u windows", job->total);
 
 	/* Marked now, so a crash from here leaves the previous set offered. */
 	ss_written = 0;

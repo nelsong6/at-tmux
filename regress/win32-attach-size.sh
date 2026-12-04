@@ -26,7 +26,7 @@ $TMUX -fNUL session new -d -x100 -y30 </dev/null || exit 1
 PS="$(cygpath -u "$POWERSHELL_EXE")"
 "$PS" -NoProfile -ExecutionPolicy Bypass \
     -File "$(cygpath -w "$(dirname "$0")/win32-pty.ps1")" \
-    -Command "\"$(cygpath -wa "$TEST_TMUX")\" -L$TEST_SOCKET set -g @identified 1 ; run -d 3 ; attach" \
+    -Command "\"$(cygpath -wa "$TEST_TMUX")\" -L$TEST_SOCKET option set -g @identified 1 ; shell run -d 3 ; session attach" \
     -Cols 89 -Rows 24 -ResizeFile "$(cygpath -w "$OUT/resize")" &
 HOST=$!
 

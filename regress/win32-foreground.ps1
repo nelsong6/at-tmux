@@ -59,12 +59,12 @@ public static class Fg {
 function T { & $Tmux "-L$Socket" @args 2>$null }
 
 function Press-And-Read {
-    T set -gu '@fg' | Out-Null
+    T option set -gu '@fg' | Out-Null
     $sent = [Fg]::Send(@(0x5B, 0xC0))   # Win, `
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     while ($clock.Elapsed.TotalSeconds -lt 10) {
         [Fg]::Pump()
-        $v = (T show -gv '@fg') -join ''
+        $v = (T option show -gv '@fg') -join ''
         if ($v -ne '') { return $v }
         Start-Sleep -Milliseconds 50
     }
@@ -83,7 +83,7 @@ Say "alt"
 Say "raised"
 
 $psi = New-Object System.Diagnostics.ProcessStartInfo $Tmux
-$psi.Arguments = "-L$Socket -C attach -t $Session"
+$psi.Arguments = "-L$Socket -C session attach -t $Session"
 $psi.UseShellExecute = $false
 $psi.RedirectStandardInput = $true
 $psi.RedirectStandardOutput = $true
@@ -95,10 +95,10 @@ Say "started"
 try {
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     while ($clock.Elapsed.TotalSeconds -lt 10) {
-        if ((T list-clients -F '#{client_pid}') -contains "$($client.Id)") { break }
+        if ((T client list -F '#{client_pid}') -contains "$($client.Id)") { break }
         Start-Sleep -Milliseconds 100
     }
-    Say ("client=" + $client.Id + " listed=" + ((T list-clients -F '#{client_pid}') -join ','))
+    Say ("client=" + $client.Id + " listed=" + ((T client list -F '#{client_pid}') -join ','))
     Say ("fg=" + $(if ([Fg]::GetForegroundWindow() -eq $win) { 'yes' } else { 'no' }))
     Say ("first=" + (Press-And-Read))
 

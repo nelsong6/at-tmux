@@ -74,11 +74,11 @@ $TMUX message list | tr -d '\r' | grep -q 'was killed from outside' ||
 # A client attached when the server goes gives the moment, and the next server
 # tells the first client to attach.
 cat >"$OUT/outer.conf" <<EOF
-set -g default-shell '$COMSPEC'
-set -g status off
+option set -g default-shell '$COMSPEC'
+option set -g status off
 EOF
 $OUTER -f "$OUT/outer.conf" session new -d -x 80 -y 24 </dev/null || fail 'outer server'
-$OUTER pane send-keys "set TMUX=" Enter "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET attach" Enter
+$OUTER pane send-keys "set TMUX=" Enter "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET session attach" Enter
 attached() { [ -n "$($TMUX client list 2>/dev/null)" ]; }
 wait_until attached || fail 'no client attached'
 "$taskkill" //F //PID "$pid" >/dev/null || fail 'killing the attached server'
@@ -89,7 +89,7 @@ started
 report=$OUT/flight/ended/tmux-$dead.log
 tr -d '\r' <"$report" | grep -q ' client_lost=2[0-9-]*T[0-9:]*\([-+][0-9:]*\|Z\) ' ||
     fail 'the report has no moment the client lost it'
-$OUTER pane send-keys "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET attach" Enter
+$OUTER pane send-keys "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET session attach" Enter
 told() { $OUTER pane capture -p | tr -d '\r' | grep -q 'was killed from outside'; }
 wait_until told || { $OUTER pane capture -p; fail 'the first client was not told'; }
 
@@ -120,7 +120,7 @@ goes() {
 }
 ended_line() { tr -d '\r' <"$OUT/flight/ended/tmux-$dead.log" | grep ' server ended '; }
 attach() {
-	$OUTER pane send-keys "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET attach" Enter
+	$OUTER pane send-keys "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET session attach" Enter
 	wait_until attached || fail 'no client attached'
 }
 

@@ -22,11 +22,11 @@ while (-not (Test-Path -LiteralPath $Signal)) { Start-Sleep -Milliseconds 25 }
 while ($true) { Start-Sleep -Seconds 1 }
 EOF
 cat >"$OUT/tmux.conf" <<EOF
-set -g status off
-set -gw pane-border-lines double
-set -s terminal-features[90] 'xterm-256color:margins'
-set -s terminal-features[91] 'screen:margins'
-set -s terminal-features[92] 'tmux-256color:margins'
+option set -g status off
+option set -gw pane-border-lines double
+option set -s terminal-features[90] 'xterm-256color:margins'
+option set -s terminal-features[91] 'screen:margins'
+option set -s terminal-features[92] 'tmux-256color:margins'
 EOF
 SCRIPT=$(cygpath -ma "$OUT/clear.ps1")
 LEFT=$(cygpath -ma "$OUT/left")
@@ -36,7 +36,7 @@ OWNER=$($TMUX -f "$OUT/tmux.conf" session new -d -x60 -y12 -P -F '#{pane_id}' \
 OTHER=$($TMUX pane split -d -h -l29 -P -F '#{pane_id}' \
     "$PS" -NoProfile -File "$SCRIPT" "$RIGHT" RIGHT | tr -d '\r') || exit 1
 $OUTER -f "$OUT/tmux.conf" session new -d -x60 -y12 \
-    "$(cygpath -ma "$TEST_TMUX")" -L"$TEST_SOCKET" attach </dev/null || exit 1
+    "$(cygpath -ma "$TEST_TMUX")" -L"$TEST_SOCKET" session attach </dev/null || exit 1
 attached() { [ -n "$($TMUX client list 2>/dev/null)" ]; }
 wait_until attached || { echo 'client never attached'; exit 1; }
 initial() {

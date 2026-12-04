@@ -25,9 +25,9 @@ trap "$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; rm -rf $OUT" 0 
 
 CFG="$OUT/copy.conf"
 cat >"$CFG" <<EOF
-set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
-set -g status off
-set -g set-clipboard on
+option set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
+option set -g status off
+option set -g set-clipboard on
 EOF
 
 FAIL=0
@@ -54,7 +54,7 @@ $TMUX tab copy-name -t 'work session:build window' \
 [ -z "$($TMUX buffer list 2>/dev/null)" ] || \
     fail "a failed copy left a paste buffer"
 
-$OUTER -f "$CFG" session new -d -x40 -y10 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
+$OUTER -f "$CFG" session new -d -x40 -y10 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET session attach" \
     </dev/null || exit 1
 attached() {
 	[ -n "$($TMUX client list 2>/dev/null)" ]
@@ -63,7 +63,7 @@ wait_until attached || { echo "client never attached"; $OUTER pane capture -p; e
 
 # The newest buffer of a server.
 top() {
-	$1 show-buffer 2>/dev/null
+	$1 buffer show 2>/dev/null
 }
 outer_has() {
 	[ "$(top "$OUTER")" = "$EXPECTED" ]

@@ -15,7 +15,7 @@ TMP=$(mktemp)
 trap "rm -f $TMP" 0 1 15
 
 cat <<EOF >$TMP
-new -stest
+session new -stest
 EOF
 
 $TMUX -f$TMP start || exit 1

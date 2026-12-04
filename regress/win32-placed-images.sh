@@ -46,22 +46,22 @@ fail() {
 
 PS="$(cygpath -m "$POWERSHELL_EXE")"
 cat >outer.conf <<EOF
-set -g default-shell "$PS"
-set -g status off
-set -g window-size manual
+option set -g default-shell "$PS"
+option set -g status off
+option set -g tab-size manual
 # The outer server stands in for Windows Terminal, whose TERM is xterm-256color.
-set -g default-terminal xterm-256color
+option set -g default-terminal xterm-256color
 EOF
 cat >test.conf <<EOF
-set -g default-shell "$PS"
-set -as terminal-features ',xterm-256color:sixel'
-set -g status off
+option set -g default-shell "$PS"
+option set -as terminal-features ',xterm-256color:sixel'
+option set -g status off
 EOF
 
 $TMUX -vv -f test.conf session new -d -x60 -y20 \
     "& '$PS' -NoProfile -ExecutionPolicy Bypass -File '$HELPER' -Commands '$CMDS'" \
     </dev/null || exit 1
-$OUTER -f outer.conf session new -d -x60 -y20 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
+$OUTER -f outer.conf session new -d -x60 -y20 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET session attach" \
     </dev/null || exit 1
 attached() { [ -n "$($TMUX client list 2>/dev/null)" ]; }
 wait_until attached || fail "client never attached"

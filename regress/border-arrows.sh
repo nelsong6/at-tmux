@@ -19,7 +19,7 @@ $TMUX_OUTER ordos end 2>/dev/null
 trap "$TMUX ordos end 2>/dev/null; $TMUX_OUTER ordos end 2>/dev/null" 0 1 15
 
 # Start outer tmux that will capture the inner tmux's rendering
-$TMUX_OUTER -f/dev/null session new -d -x80 -y24 "$TMUX -f/dev/null new -x78 -y22" || exit 1
+$TMUX_OUTER -f/dev/null session new -d -x80 -y24 "$TMUX -f/dev/null session new -x78 -y22" || exit 1
 sleep 1
 
 # Set pane-border-indicators to "both" in inner tmux

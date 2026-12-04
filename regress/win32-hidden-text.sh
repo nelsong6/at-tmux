@@ -28,14 +28,14 @@ trap "$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; rm -rf $OUT" 0 
 DOT=$(printf '\302\267')
 CFG="$OUT/hidden.conf"
 cat >"$CFG" <<EOF
-set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
-set -g status off
+option set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
+option set -g status off
 EOF
 INNER_CFG="$OUT/inner.conf"
 cat "$CFG" >"$INNER_CFG"
 cat >>"$INNER_CFG" <<EOF
-set -g pane-hidden-text[0] 'mode on $DOT '
-set -g pane-hidden-text[1] 'mode on'
+option set -g pane-hidden-text[0] 'mode on $DOT '
+option set -g pane-hidden-text[1] 'mode on'
 EOF
 
 # Each step waits for its file, so it is drawn while the client is attached.
@@ -49,7 +49,7 @@ step go3; [Console]::Write(\$e + '[1;3Hm'); \
 Start-Sleep 60"
 
 $TMUX -f "$INNER_CFG" session new -d -x40 -y10 "$PROGRAM" </dev/null || exit 1
-$OUTER -f "$CFG" session new -d -x40 -y10 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
+$OUTER -f "$CFG" session new -d -x40 -y10 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET session attach" \
     </dev/null || exit 1
 
 attached() {
@@ -58,7 +58,7 @@ attached() {
 wait_until attached || { echo "client never attached"; $OUTER pane capture -p; exit 1; }
 
 rows() {
-	$1 capture-pane -p 2>/dev/null | tr -d '\r' | head -3
+	$1 pane capture -p 2>/dev/null | tr -d '\r' | head -3
 }
 FAILED=0
 # check NAME SERVER EXPECTED: the server's pane shows EXPECTED in its first rows.
@@ -83,7 +83,7 @@ HIDDEN="$(printf '            esc %s agents\n\nsay mode on' "$DOT")"
 CHANGED="$(printf '  Mode on %s esc %s agents\n\nsay mode on' "$DOT" "$DOT")"
 
 touch "$OUT/go1"
-check "capture-pane reads hidden text" "$TMUX" "$FULL"
+check "pane capture reads hidden text" "$TMUX" "$FULL"
 check "text a row starts with is drawn blank" "$OUTER" "$HIDDEN"
 
 # One cell changes, and the row no longer starts with the text.

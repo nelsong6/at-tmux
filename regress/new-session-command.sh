@@ -14,7 +14,7 @@ trap "rm -f $TMP" 0 1 15
 
 cat <<EOF >$TMP
 new sleep 101
-new -- sleep 102
+session new -- sleep 102
 new "sleep 103"
 EOF
 

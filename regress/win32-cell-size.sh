@@ -31,10 +31,10 @@ cell() {
 	$TMUX $1 -F "#{$2_cell_width}x#{$2_cell_height}" 2>/dev/null | tr -d '\r'
 }
 client_cell_is() {
-	[ "$(cell list-clients client)" = "$1" ]
+	[ "$(cell "client list" client)" = "$1" ]
 }
 window_cell_is() {
-	[ "$(cell 'display -p' window)" = "$1" ]
+	[ "$(cell 'message show -p' tab)" = "$1" ]
 }
 
 # attach_with SIZE: a client attaches from an 89x24 console to a window
@@ -43,17 +43,17 @@ attach_with() {
 	$TMUX -fNUL session new -d -x"${1%x*}" -y"${1#*x}" </dev/null || exit 1
 	"$PS" -NoProfile -ExecutionPolicy Bypass \
 	    -File "$(cygpath -w "$(dirname "$0")/win32-pty.ps1")" \
-	    -Command "\"$(cygpath -wa "$TEST_TMUX")\" -L$TEST_SOCKET attach" \
+	    -Command "\"$(cygpath -wa "$TEST_TMUX")\" -L$TEST_SOCKET session attach" \
 	    -Cols 89 -Rows 24 -ResizeFile "$(cygpath -w "$OUT/resize")" \
 	    -CellWidth 10 -CellHeight 20 &
 	host=$!
 
 	if ! wait_until client_cell_is 10x20; then
-		echo "window at $1: the client's cell is $(cell list-clients client), expected 10x20"
+		echo "window at $1: the client's cell is $(cell "client list" client), expected 10x20"
 		exit 1
 	fi
 	if ! wait_until window_cell_is 10x20; then
-		echo "window at $1: its cell is $(cell 'display -p' window), expected the client's 10x20"
+		echo "window at $1: its cell is $(cell 'message show -p' tab), expected the client's 10x20"
 		exit 1
 	fi
 

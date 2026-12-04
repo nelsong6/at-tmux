@@ -23,22 +23,22 @@ trap "$TMUX ordos end 2>/dev/null; $TMUX_OUTER ordos end 2>/dev/null; rm -rf $OU
 PICK="$(cd "$(dirname "$0")" && pwd)/palette-pick.sh"
 
 cat >"$OUT/test.conf" <<EOF
-set -g status off
+option set -g status off
 # The rows below number windows from 0, not the at system's 1.
-set -g base-index 0
-bind -n F5 display-palette -w 100% -h 100% /bin/sh "$PICK" "$OUT"
-bind -N 'Rename the window' n command-prompt -I'#W' { rename-window -- '%%' }
-bind -n M-w display-menu Split s { split-window } '' "#{?#{==:1,0},Never,}" x { kill-server } Last l { last-window }
-set -g @go-menu 'display-menu -T go "#{session_name}" g "select-window -t first"'
-set -s command-alias[100] 'go-to=run-shell -C "#{E:@go-menu}"'
-set -g @no-menu 'display-menu -T none #{?#{==:1,0},"Never" n "kill-server",}'
-set -s command-alias[101] 'go-nowhere=run-shell -C "#{E:@no-menu}"'
-set -s command-alias[102] 'clock-mode=display-message clock'
+option set -g base-index 0
+key bind -n F5 palette open -w 100% -h 100% /bin/sh "$PICK" "$OUT"
+key bind -N 'Rename the window' n command prompt -I'#W' { tab rename -- '%%' }
+key bind -n M-w menu open Split s { pane split } '' "#{?#{==:1,0},Never,}" x { ordos end } Last l { tab last }
+option set -g @go-menu 'menu open -T go "#{session_name}" g "tab select -t first"'
+option set -s command-alias[100] 'go-to=shell run -C "#{E:@go-menu}"'
+option set -g @no-menu 'menu open -T none #{?#{==:1,0},"Never" n "ordos end",}'
+option set -s command-alias[101] 'go-nowhere=shell run -C "#{E:@no-menu}"'
+option set -s command-alias[102] 'clock-mode=message show clock'
 EOF
 $TMUX -f "$OUT/test.conf" session new -d -x100 -y30 -n first </dev/null || exit 1
 $TMUX tab new -d -n second || exit 1
 
-$TMUX_OUTER -f/dev/null session new -d -x100 -y30 "$TMUX attach" </dev/null || exit 1
+$TMUX_OUTER -f/dev/null session new -d -x100 -y30 "$TMUX session attach" </dev/null || exit 1
 attached() {
 	[ -n "$($TMUX client list 2>/dev/null)" ]
 }
@@ -101,14 +101,14 @@ row '^0	session choose	' || fail_row "no session choose row" 'session choose'
 row '^2	1: second	1 panes	' || fail_row "no window under a session" second
 # An alias that runs a menu through run-shell -C, as send-to-session does: its format
 # is expanded and its menu is a folder (building it once crashed the server).
-row '^0	go-to	alias for run-shell' || fail_row "no run-shell -C alias row" go-to
+row '^0	go-to	alias for shell run' || fail_row "no run-shell -C alias row" go-to
 row '^1	0		' || fail_row "no item in the run-shell -C menu" "^1	0"
-row "^0	go-nowhere	alias for run-shell.*		[0-9]*	shell run miscellaneous\$" ||
+row "^0	go-nowhere	alias for shell run.*		[0-9]*	shell run miscellaneous\$" ||
     fail_row "no row for a run-shell -C menu with nothing in it" go-nowhere
 # An alias that takes a command's name replaces that command's row, as typing
 # the name runs the alias.
 { [ "$(tr -d '\r' <"$OUT/rows" | grep -c '^0	clock-mode	')" = 1 ] &&
-    row '^0	clock-mode	alias for display-message clock	'; } ||
+    row '^0	clock-mode	alias for message show clock	'; } ||
     fail_row "clock-mode is not one alias row" clock-mode
 
 # Fixed alternatives are picked without typing an argument. Session picks

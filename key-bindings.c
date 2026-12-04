@@ -271,10 +271,11 @@ static const struct {
 /*
  * Commands as this build prints them, or NULL if they don't parse. A binding
  * an older build sends is text in its own spelling (before ORD-23, the old
- * command names), so two bindings are compared by what they parse to.
+ * command names), so two bindings are compared by what they parse to; old is
+ * set for text from before the old names went (CMD_PARSE_OLDNAMES).
  */
 char *
-key_bindings_print_parsed(const char *text)
+key_bindings_print_parsed(const char *text, int old)
 {
 	struct cmd_parse_input	 pi;
 	struct cmd_parse_result	*pr;
@@ -282,6 +283,8 @@ key_bindings_print_parsed(const char *text)
 
 	memset(&pi, 0, sizeof pi);
 	pi.flags = CMD_PARSE_NOALIAS;
+	if (old)
+		pi.flags |= CMD_PARSE_OLDNAMES;
 	pr = cmd_parse_from_string(text, &pi);
 	if (pr->status != CMD_PARSE_SUCCESS) {
 		free(pr->error);
@@ -300,7 +303,7 @@ key_bindings_legacy_default(const char *table, key_code key, const char *cmd)
 	u_int	 i;
 	int	 found = 0;
 
-	if ((given = key_bindings_print_parsed(cmd)) == NULL)
+	if ((given = key_bindings_print_parsed(cmd, 1)) == NULL)
 		return (0);
 	for (i = 0; i < nitems(key_bindings_legacy); i++) {
 		if (strcmp(key_bindings_legacy[i].table, table) != 0)
@@ -309,7 +312,7 @@ key_bindings_legacy_default(const char *table, key_code key, const char *cmd)
 		    ~KEYC_MASK_FLAGS) != (key & ~KEYC_MASK_FLAGS))
 			continue;
 		if ((s = key_bindings_print_parsed(
-		    key_bindings_legacy[i].cmd)) == NULL)
+		    key_bindings_legacy[i].cmd, 1)) == NULL)
 			continue;
 		found = (strcmp(s, given) == 0);
 		free(s);

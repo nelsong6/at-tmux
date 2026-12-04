@@ -40,14 +40,14 @@ $TMUX $FNULL session new -d -s p -n front </dev/null || fail "start server"
 $TMUX option set -g remain-on-exit on || fail "remain-on-exit"
 
 # A program in a background window sets an option on its own window.
-$TMUX tab new -d -t p: -n back "$WTMUX" set -w -t '{caller}' @hook yes ||
+$TMUX tab new -d -t p: -n back "$WTMUX" option set -w -t '{caller}' @hook yes ||
     fail "new-window"
 wait_until opt_is p:back @hook yes ||
     fail "{caller}: the background window has no @hook"
 [ -z "$(opt p:front @hook)" ] || fail "{caller}: the current window got @hook"
 
 # Without a target the same command still means the current window.
-$TMUX tab new -d -t p: -n back2 "$WTMUX" set -w @plain yes ||
+$TMUX tab new -d -t p: -n back2 "$WTMUX" option set -w @plain yes ||
     fail "new-window back2"
 wait_until opt_is p:front @plain yes ||
     fail "no target: the current window has no @plain"
@@ -59,14 +59,14 @@ out=$(env -u TMUX -u TMUX_PANE $TMUX option set -w -t '{caller}' @x 1 2>&1) &&
 echo "$out" | grep -q 'caller' || fail "{caller}: wrong error: $out"
 
 # play-sound fails on a file it can't read.
-out=$($TMUX play-sound 'C:\no\such\file.wav' 2>&1) &&
+out=$($TMUX sound play 'C:\no\such\file.wav' 2>&1) &&
     fail "play-sound of a missing file succeeded"
 echo "$out" | grep -q "can't read" || fail "play-sound: wrong error: $out"
 
 # -s plays nothing and records why in tmux's log, as a format for the target; a
 # sound held back is not a failure, so its line is info, not error (TMUX-169).
 $TMUX option set -w -t p:front @hold 'landing x #1' || fail "set @hold"
-$TMUX play-sound -t p:front -s 'held: #{@hold}' 'C:/no/such/file.wav' ||
+$TMUX sound play -t p:front -s 'held: #{@hold}' 'C:/no/such/file.wav' ||
     fail "play-sound -s failed"
 tr -d '\r' <"$ORDOS_LOG" |
     grep -q ' info sound not played path=C:/no/such/file.wav window=@[0-9]* window_name=front why="held: landing x #1" ' ||

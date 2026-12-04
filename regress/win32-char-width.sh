@@ -22,14 +22,14 @@ fail() {
 }
 
 {
-	printf 'set -g @clock "\360\237\225\222"\n'     # U+1F552, past U+FFFF
-	printf 'set -g @robot "\360\237\244\226"\n'     # U+1F916
-	printf 'set -g @folder "\360\237\223\202"\n'    # U+1F4C2
-	printf 'set -g @check "\342\234\205"\n'         # U+2705, an emoji under U+FFFF
-	printf 'set -g @cjk "\346\227\245"\n'           # U+65E5
-	printf 'set -g @mean "\342\214\200"\n'          # U+2300, narrow
-	printf 'set -g @accented "e\314\201"\n'         # e and a combining acute
-	printf 'set -g @powerline "\356\202\260"\n'     # U+E0B0, private use
+	printf 'option set -g @clock "\360\237\225\222"\n'     # U+1F552, past U+FFFF
+	printf 'option set -g @robot "\360\237\244\226"\n'     # U+1F916
+	printf 'option set -g @folder "\360\237\223\202"\n'    # U+1F4C2
+	printf 'option set -g @check "\342\234\205"\n'         # U+2705, an emoji under U+FFFF
+	printf 'option set -g @cjk "\346\227\245"\n'           # U+65E5
+	printf 'option set -g @mean "\342\214\200"\n'          # U+2300, narrow
+	printf 'option set -g @accented "e\314\201"\n'         # e and a combining acute
+	printf 'option set -g @powerline "\356\202\260"\n'     # U+E0B0, private use
 } >"$CFG"
 
 $TMUX -f "$CFG" session new -d -x80 -y5 || fail 'no server'

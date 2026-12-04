@@ -301,9 +301,15 @@ const struct options_name_map options_other_names[] = {
 	{ "prompt-cursor-color", "prompt-cursor-colour" },
 	{ "pane-colors", "pane-colours" },
 
-	/* What tmux called a window is a tab, and a hook after a
-	 * command is named by its noun and verb (ORD-23): the old names
-	 * are still read until they go. */
+	{ NULL, NULL }
+};
+
+/*
+ * What tmux called a window is a tab, and a hook after a command is named by
+ * its noun and verb (ORD-23): the old names. Read only from an older build's
+ * upgrade stream (the cutover's bridge, options_upgrade_restore), never typed.
+ */
+const struct options_name_map options_old_names[] = {
 	{ "keep-alive-window", "keep-alive-tab" },
 	{ "renumber-windows", "renumber-tabs" },
 	{ "status-window-bar", "status-tab-bar" },

@@ -17,7 +17,7 @@ $TMUX2 -f/dev/null session new -d || exit 1
 # a build with its terminal's capabilities built in (the crate's, ATT-55) has
 # the inner client ask for extended keys whatever TERM is, and in that mode a
 # bare control byte such as 0x01 has no extended form.
-$TMUX -f/dev/null option set -s extended-keys off \; session new -d "$TMUX2 attach" || exit 1
+$TMUX -f/dev/null option set -s extended-keys off \; session new -d "$TMUX2 session attach" || exit 1
 sleep 1
 
 exit_status=0

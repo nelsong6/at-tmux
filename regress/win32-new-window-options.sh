@@ -19,7 +19,7 @@ wait_gone
 CMDEXE=$(cygpath -w "$SYSTEMROOT/System32/cmd.exe")
 PING=$(cygpath -w "$SYSTEMROOT/System32/PING.EXE")
 CFG=$(mktemp)
-printf "set -g default-shell '%s'\n" "$COMSPEC" >"$CFG"
+printf "option set -g default-shell '%s'\n" "$COMSPEC" >"$CFG"
 OUT=$(mktemp)
 CTL=$(mktemp)
 SLEEPER=$(mktemp)

@@ -14,7 +14,7 @@ LOG="$OUT/tmux.log"
 ORDOS_LOG=$(cygpath -w "$LOG")
 export ORDOS_LOG
 CFG="$OUT/config"
-printf "set -g default-shell '%s'\n" "$COMSPEC" >"$CFG"
+printf "option set -g default-shell '%s'\n" "$COMSPEC" >"$CFG"
 cleanup() {
 	$TMUX ordos end 2>/dev/null
 	rm -rf "$OUT"
@@ -25,12 +25,13 @@ fail() { echo "FAIL: $*"; exit 1; }
 $TMUX -f"$CFG" session new -d -s w -n home || fail "start server"
 PID=$($TMUX message show -p '#{pid}' | tr -d '\r')
 
-for command in new-window split-window; do
+for command in "tab new" "pane split"; do
 	case "$command" in
-new-window) set -- -a -t w:home -o remain-on-exit=failed ;;
-	split-window) set -- -t w:home ;;
+"tab new") set -- -a -t w:home -o remain-on-exit=failed ;;
+	"pane split") set -- -t w:home ;;
 	esac
-	if $TMUX "$command" "$@" tmux41-no-such-program.exe --test >"$OUT/reply" 2>&1; then
+	# shellcheck disable=SC2086 # the command is its noun and verb, two words
+	if $TMUX $command "$@" tmux41-no-such-program.exe --test >"$OUT/reply" 2>&1; then
 		fail "$command accepted a program that cannot start"
 	fi
 	grep -q "can't start tmux41-no-such-program.exe" "$OUT/reply" || fail "$command lost the caller's error: $(cat "$OUT/reply")"

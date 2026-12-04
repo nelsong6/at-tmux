@@ -19,7 +19,7 @@ $TMUX2 option set -g status-left 'LLL' || exit 1
 $TMUX2 option set -g tab-status-current-format 'WWW' || exit 1
 $TMUX2 option set -g status-position bottom || exit 1
 $TMUX2 option set -g status-justify left || exit 1
-$TMUX -f/dev/null session new -x20 -y2 -d "$TMUX2 attach" || exit 1
+$TMUX -f/dev/null session new -x20 -y2 -d "$TMUX2 session attach" || exit 1
 sleep 1
 $TMUX pane capture -p|tail -1 >$TMP || exit 1
 $TMUX ordos end 2>/dev/null

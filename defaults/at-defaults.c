@@ -201,10 +201,10 @@ static const struct {
 	 */
 	/*
 	 * The conversation's side panel is at-claude's own split (AGT-49):
-	 * tmux-strip works out its view and at-claude shows it.
+	 * strip works out its view and at-claude shows it.
 	 */
 	{ "command-alias[120]",
-	  "links=shell run -b '" AT_ROLE_RUN("tmux-strip") " menu --session \"#{@claude-session}\" --pane \"#{pane_id}\" --part links'" },
+	  "links=shell run -b '" AT_ROLE_RUN("strip") " menu --session \"#{@claude-session}\" --pane \"#{pane_id}\" --part links'" },
 	{ "command-alias-note[120]",
 	  "links=Show this conversation\xe2\x80\x99s PRs, work packages and history" },
 	{ "command-alias-tags[120]",
@@ -314,7 +314,7 @@ static const char *const at_commands[] = {
 
 	/*
 	 * A follow-up's session starts from the @followup folder and guide
-	 * (agent-tools' tmux-strip spawn, AGT-3). The guide is home-sync's local copy
+	 * (strip spawn, AGT-3). The guide is home-sync's local copy
 	 * of the home profile, not the NAS (SES-227).
 	 */
 	"option set -g @followup-repos '" AT_REPOS "'",

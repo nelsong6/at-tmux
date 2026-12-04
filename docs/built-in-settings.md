@@ -15,7 +15,7 @@ They hold what the home configuration (`windows.conf` and shell-config's shared
 opening the at menu, the Windows-style keys, the Ctrl+T chords, the command aliases in the
 at menu and the hidden bypass label. The conversation strip and its
 side panel are at-claude's own, drawn in its window and a split beside it (AGT-49);
-the at menu's `links` opens the panel through tmux-strip, and Ctrl+Shift+O gives it the
+the at menu's `links` opens the panel through strip, and Ctrl+Shift+O gives it the
 keyboard (`at-claude panel -focus`), as a click on it does.
 The shell is pwsh unless whoever starts the server names one in `SHELL`.
 

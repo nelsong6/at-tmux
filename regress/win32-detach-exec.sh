@@ -33,7 +33,7 @@ $TMUX -fNUL session new -d -x80 -y24 </dev/null || exit 1
 
 env -u TERM "$PS" -NoProfile -ExecutionPolicy Bypass \
     -File "$(cygpath -w "$(dirname "$0")/win32-pty.ps1")" \
-    -Command "\"$WIN\" -L$TEST_SOCKET attach" \
+    -Command "\"$WIN\" -L$TEST_SOCKET session attach" \
     -Cols 80 -Rows 24 -ResizeFile "$(cygpath -w "$OUT/resize")" &
 
 client() {
@@ -54,7 +54,7 @@ wait_until has_margins || { echo "the terminal never answered: $(features)"; exi
 FIRST=$(client)
 WANT=$(features)
 
-$TMUX client detach -t "$FIRST" -E "$WIN -L$TEST_SOCKET attach"
+$TMUX client detach -t "$FIRST" -E "$WIN -L$TEST_SOCKET session attach"
 
 replaced() {
 	_c=$(client)

@@ -22,7 +22,7 @@ $TMUX ordos end 2>/dev/null
 TMUX2="$TEST_TMUX -Ltest2"
 $TMUX2 ordos end 2>/dev/null
 
-$TMUX2 -f/dev/null session new -d "$TMUX -f/dev/null new -- $shell"
+$TMUX2 -f/dev/null session new -d "$TMUX -f/dev/null session new -- $shell"
 sleep 2
 $TMUX option set -g status-style fg=default,bg=default
 $TMUX option set -g status-position bottom

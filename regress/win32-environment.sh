@@ -65,7 +65,7 @@ $TMUX shell run -t probe:^ "tmux-env-probe.cmd > \"$NATIVE/lookup.txt\""
 snapshot=$(tr -d '\r' <"$OUT/lookup.txt")
 [ "$snapshot" = 'TMUX_ENV_PROBE=global' ] || fail "job PATH lookup: $snapshot"
 $TMUX shell if -t probe:^ 'tmux-env-probe.cmd | %SystemRoot%\System32\findstr.exe /x TMUX_ENV_PROBE=global' \
-    'set -g @environment-if yes' 'set -g @environment-if no'
+    'option set -g @environment-if yes' 'option set -g @environment-if no'
 [ "$($TMUX option show -gqv @environment-if | tr -d '\r')" = yes ] || fail "if-shell current environment"
 
 # Normal panes still receive the same environment.
@@ -91,7 +91,7 @@ snapshot_is "$(cat "$OUT/pipe.txt")" 'TMUX_ENV_CHANGED=session' || fail "pipe jo
 
 # Config files carry UTF-8 values without Windows argv's ANSI conversion. The
 # job must pass the environment as Unicode, just as the pane/PTY launcher does.
-printf "set-environment -g TMUX_ENV_UNICODE 'caf\303\251 \346\235\261\344\272\254'\n" >"$OUT/unicode.conf"
+printf "environment set -g TMUX_ENV_UNICODE 'caf\303\251 \346\235\261\344\272\254'\n" >"$OUT/unicode.conf"
 $TMUX config load "$NATIVE/unicode.conf"
 cat >"$OUT/unicode.ps1" <<'PS'
 [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($env:TMUX_ENV_UNICODE))

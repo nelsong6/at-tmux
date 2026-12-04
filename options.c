@@ -259,6 +259,19 @@ options_map_name(const char *name)
 	return (name);
 }
 
+/* An older build's option name (the upgrade stream): today's, or name. */
+static const char *
+options_map_old_name(const char *name)
+{
+	const struct options_name_map	*map;
+
+	for (map = options_old_names; map->from != NULL; map++) {
+		if (strcmp(map->from, name) == 0)
+			return (map->to);
+	}
+	return (options_map_name(name));
+}
+
 static const struct options_table_entry *
 options_parent_table_entry(struct options *oo, const char *s)
 {
@@ -1788,17 +1801,128 @@ options_upgrade_is_removed(const char *name)
 }
 
 /*
+ * The cutover's bridge (ORD-23): what tmux's release carries is in its own
+ * spelling, the old names. Every setting is read as this build names it, and
+ * nothing is left behind in silence: what can't be read is kept as it was where
+ * it can be (an alias's text, a user option's) and said in the world's log as
+ * an error, which the world keeps for whoever looks after the hand-over (the
+ * kept errors, ErrorLogged).
+ */
+
+/* Name an option and its index for the log. */
+static char *
+options_upgrade_where(const char *name, int idx)
+{
+	char	*where;
+
+	if (idx < 0)
+		return (xstrdup(name));
+	xasprintf(&where, "%s[%d]", name, idx);
+	return (where);
+}
+
+/* Say what a translation kept as it was. */
+static void
+options_upgrade_kept(const char *name, int idx)
+{
+	char	*kept, *where;
+
+	if ((kept = cmd_old_kept_take()) == NULL)
+		return;
+	where = options_upgrade_where(name, idx);
+	log_message("part of a setting carried over from tmux's release names a "
+	    "command the old way and was kept as it was, so it fails when it "
+	    "runs: set it again", "option", where, "kept", kept, NULL);
+	free(where);
+	free(kept);
+}
+
+/*
+ * Command text tmux's release carried, translated, or NULL (said in the log,
+ * as what is lost if keep is 0 or kept as it was if 1).
+ */
+static char *
+options_upgrade_commands(const char *name, int idx, const char *text, int keep)
+{
+	char	*formats, *s, *cause, *where;
+
+	formats = format_rename_old(text);
+	s = cmd_translate_old(formats, &cause);
+	free(formats);
+	options_upgrade_kept(name, idx);
+	if (s != NULL)
+		return (s);
+	where = options_upgrade_where(name, idx);
+	if (keep) {
+		log_message("a setting carried over from tmux's release isn't "
+		    "a command this build reads, so it was kept as it was and "
+		    "fails when it runs: set it again", "option", where,
+		    "command", text, "error", cause, NULL);
+	} else {
+		log_message("a setting carried over from tmux's release isn't "
+		    "a command this build reads, so it no longer runs: set it "
+		    "again", "option", where, "command", text, "error", cause,
+		    NULL);
+	}
+	free(where);
+	free(cause);
+	return (NULL);
+}
+
+/*
+ * A string tmux's release carried, as this build names what it holds: the
+ * variables in its formats, and for a command alias (name=commands) and a user
+ * option whose text starts with an old command's name (the at menu's
+ * @at-menu), its commands. The caller frees.
+ */
+static char *
+options_upgrade_string(const char *name, int idx, const char *text)
+{
+	const struct cmd_entry	*entry;
+	char			*formats, *s, *first, *alias;
+	const char		*equals;
+	size_t			 n;
+
+	if (strcmp(name, "command-alias") == 0 &&
+	    (equals = strchr(text, '=')) != NULL) {
+		if ((s = options_upgrade_commands(name, idx, equals + 1,
+		    1)) == NULL)
+			return (format_rename_old(text));
+		alias = xstrndup(text, equals - text);
+		xasprintf(&formats, "%s=%s", alias, s);
+		free(alias);
+		free(s);
+		return (formats);
+	}
+	if (*name == '@') {
+		n = strcspn(text, " \t");
+		first = xstrndup(text, n);
+		entry = cmd_find_exact(first);
+		free(first);
+		if (entry != NULL && entry->noun != NULL &&
+		    strncmp(entry->name, text, n) == 0 &&
+		    entry->name[n] == '\0') {
+			s = options_upgrade_commands(name, idx, text, 1);
+			if (s != NULL)
+				return (s);
+		}
+	}
+	return (format_rename_old(text));
+}
+
+/*
  * Restore options saved by options_upgrade_save. One the new build no longer
- * has, or no longer of the same kind, is left out and logged.
+ * has, or no longer of the same kind, is left out and logged. old is set for
+ * a stream from tmux's release (the cutover's bridge), read in its old names.
  */
 void
-options_upgrade_restore(struct upgrade_reader *r, struct options *oo)
+options_upgrade_restore(struct upgrade_reader *r, struct options *oo, int old)
 {
 	struct upgrade_reader			 o;
 	const struct options_table_entry	*te;
 	struct options_entry			*oe;
 	struct cmd_parse_result			*pr;
-	char					*name, *s, *cause, *mapped;
+	char					*name, *s, *cause, *mapped, *t;
 	u_int					 n, i, kind, items, j, idx;
 	uint64_t				 number;
 
@@ -1810,8 +1934,8 @@ options_upgrade_restore(struct upgrade_reader *r, struct options *oo)
 		te = NULL;
 		/* An older build's name for an option renamed since. */
 		if (name != NULL && *name != '@' &&
-		    options_map_name(name) != name) {
-			mapped = xstrdup(options_map_name(name));
+		    options_map_old_name(name) != name) {
+			mapped = xstrdup(options_map_old_name(name));
 			free(name);
 			name = mapped;
 		}
@@ -1820,6 +1944,13 @@ options_upgrade_restore(struct upgrade_reader *r, struct options *oo)
 		if (name == NULL || (*name != '@' && te == NULL) ||
 		    options_upgrade_is_removed(name)) {
 			log_debug("%s: dropping %s", __func__, name);
+			if (old && name != NULL &&
+			    !options_upgrade_is_removed(name)) {
+				log_message("an option carried over from "
+				    "tmux's release is not one this build has, "
+				    "so it was left behind", "option", name,
+				    NULL);
+			}
 			te = NULL;
 			free(name);
 			name = NULL;
@@ -1838,6 +1969,17 @@ options_upgrade_restore(struct upgrade_reader *r, struct options *oo)
 			for (j = 0; j < items && !o.error; j++) {
 				idx = upr_u32(&o);
 				s = upr_str(&o);
+				if (old && oe != NULL && s != NULL) {
+					if (OPTIONS_IS_COMMAND(oe)) {
+						t = options_upgrade_commands(
+						    name, idx, s, 0);
+					} else {
+						t = options_upgrade_string(
+						    name, idx, s);
+					}
+					free(s);
+					s = t;
+				}
 				if (oe != NULL && s != NULL &&
 				    options_array_set(oe, idx, s, 0,
 				    &cause) != 0) {
@@ -1850,6 +1992,13 @@ options_upgrade_restore(struct upgrade_reader *r, struct options *oo)
 			break;
 		case 2:
 			s = upr_str(&o);
+			if (old && te != NULL &&
+			    te->type == OPTIONS_TABLE_COMMAND &&
+			    (~te->flags & OPTIONS_TABLE_IS_ARRAY) && s != NULL) {
+				t = options_upgrade_commands(name, -1, s, 0);
+				free(s);
+				s = t;
+			}
 			if (te != NULL && te->type == OPTIONS_TABLE_COMMAND &&
 			    (~te->flags & OPTIONS_TABLE_IS_ARRAY) && s != NULL) {
 				pr = cmd_parse_from_string(s, NULL);
@@ -1878,8 +2027,14 @@ options_upgrade_restore(struct upgrade_reader *r, struct options *oo)
 			if (s != NULL && name != NULL && (*name == '@' ||
 			    (te != NULL &&
 			    te->type == OPTIONS_TABLE_STRING &&
-			    (~te->flags & OPTIONS_TABLE_IS_ARRAY))))
+			    (~te->flags & OPTIONS_TABLE_IS_ARRAY)))) {
+				if (old) {
+					t = options_upgrade_string(name, -1, s);
+					free(s);
+					s = t;
+				}
 				options_set_string(oo, name, 0, "%s", s);
+			}
 			free(s);
 			break;
 		}

@@ -3642,38 +3642,36 @@ format_find_key(struct format_tree *ft, const char *key, int modifiers,
     const char *time_format);
 
 /*
- * A format's name with tab and window traded word for word (tab_name and
- * window_name, session_tabs and session_windows), or NULL if it has neither.
- * What tmux called a window is a tab (kb ordos-window-becomes-tab): a format is
- * found by either name until the old names go (ORD-23). The language's fields
- * still say window, so a tab name finds them; at-tmux's own (hook_tab) say
- * tab, so a window name finds those.
+ * A format variable's old name as this build names it (ORD-23): an option or
+ * hook renamed since (window-status-format, after-split-window), by the
+ * table of old option names; or a variable whose words, split at _, have
+ * window for tab (window_name, session_windows, hook_window), or NULL if it is
+ * neither. A user option (@...) is its own name.
  */
 static char *
-format_other_name(const char *key)
+format_old_variable(const char *word)
 {
-	static const struct {
-		const char	*tab;
-		const char	*window;
-	} words[] = {
-		{ "tab", "window" },
-		{ "tabs", "windows" }
-	};
-	char		*copy, *next, *word, *out = NULL, *old;
-	const char	*use;
-	u_int		 i;
-	int		 changed = 0;
+	const struct options_name_map	*map;
+	char				*copy, *next, *part, *out = NULL, *old;
+	const char			*use;
+	int				 changed = 0;
 
-	next = copy = xstrdup(key);
-	while ((word = strsep(&next, "_")) != NULL) {
-		use = word;
-		for (i = 0; i < nitems(words); i++) {
-			if (strcmp(word, words[i].tab) == 0)
-				use = words[i].window;
-			else if (strcmp(word, words[i].window) == 0)
-				use = words[i].tab;
-		}
-		if (use != word)
+	if (*word == '@')
+		return (NULL);
+	for (map = options_old_names; map->from != NULL; map++) {
+		if (strcmp(map->from, word) == 0)
+			return (xstrdup(map->to));
+	}
+	if (strchr(word, '_') == NULL)
+		return (NULL);
+	next = copy = xstrdup(word);
+	while ((part = strsep(&next, "_")) != NULL) {
+		use = part;
+		if (strcmp(part, "window") == 0)
+			use = "tab";
+		else if (strcmp(part, "windows") == 0)
+			use = "tabs";
+		if (use != part)
 			changed = 1;
 		old = out;
 		if (old == NULL)
@@ -3691,19 +3689,66 @@ format_other_name(const char *key)
 	return (out);
 }
 
+/*
+ * Text an older build sent (the cutover's bridge, the v5 reader), with each
+ * variable inside a #{...} named as this build names it: tmux's release
+ * names a tab a window (#{window_index}, #{E:window-status-format}). Text
+ * outside #{...} is left as it is. The caller frees.
+ */
+char *
+format_rename_old(const char *text)
+{
+	char		*out, *word, *renamed;
+	const char	*cp = text, *end;
+	size_t		 len = strlen(text), size, used = 0, n;
+	u_int		 depth = 0;
+
+	size = len + 1;
+	out = xmalloc(size);
+	while (*cp != '\0') {
+		if (cp[0] == '#' && cp[1] == '{') {
+			depth++;
+			n = 2;
+		} else if (depth != 0 && *cp == '}') {
+			depth--;
+			n = 1;
+		} else if (depth != 0 && (isalnum((u_char)*cp) ||
+		    *cp == '_' || *cp == '-' || *cp == '@')) {
+			end = cp;
+			while (isalnum((u_char)*end) || *end == '_' ||
+			    *end == '-' || *end == '@')
+				end++;
+			word = xstrndup(cp, end - cp);
+			renamed = format_old_variable(word);
+			free(word);
+			if (renamed != NULL) {
+				n = strlen(renamed);
+				size += n;
+				out = xrealloc(out, size);
+				memcpy(out + used, renamed, n);
+				used += n;
+				free(renamed);
+				cp = end;
+				continue;
+			}
+			n = end - cp;
+		} else
+			n = 1;
+		memcpy(out + used, cp, n);
+		used += n;
+		cp += n;
+	}
+	out[used] = '\0';
+	return (out);
+}
+
 /* Find a format by its name, or by its other name (tab for window). */
 static char *
 format_find(struct format_tree *ft, const char *key, int modifiers,
     const char *time_format)
 {
-	char	*found, *other;
-
-	found = format_find_key(ft, key, modifiers, time_format);
-	if (found != NULL || (other = format_other_name(key)) == NULL)
-		return (found);
-	found = format_find_key(ft, other, modifiers, time_format);
-	free(other);
-	return (found);
+	/* The old names (window for tab) are gone (ORD-23): only its own. */
+	return (format_find_key(ft, key, modifiers, time_format));
 }
 
 static char *

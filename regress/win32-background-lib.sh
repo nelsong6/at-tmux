@@ -52,21 +52,21 @@ fail() {
 
 PS="$(cygpath -m "$POWERSHELL_EXE")"
 cat >outer.conf <<EOF
-set -g default-shell "$PS"
-set -g status off
-set -g window-size manual
-set -g default-terminal xterm-256color
+option set -g default-shell "$PS"
+option set -g status off
+option set -g tab-size manual
+option set -g default-terminal xterm-256color
 EOF
 # The test's own panes run cmd, as the other tests that make and end panes do
 # (win32-restore-set.sh): one ended while PowerShell was still starting kept
 # its console running past the test on CI's slower runner.
 cat >test.conf <<EOF
-set -g default-shell '$COMSPEC'
-set -g status off
+option set -g default-shell '$COMSPEC'
+option set -g status off
 EOF
 
 $TMUX -vv -f test.conf session new -d -s main -x60 -y20 </dev/null || exit 1
-$OUTER -f outer.conf session new -d -x60 -y20 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \
+$OUTER -f outer.conf session new -d -x60 -y20 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET session attach" \
     </dev/null || exit 1
 attached() { [ -n "$($TMUX client list 2>/dev/null)" ]; }
 wait_until attached || fail "client never attached"

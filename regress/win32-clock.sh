@@ -27,8 +27,8 @@ trap "$OUTER ordos end 2>/dev/null; $TMUX ordos end 2>/dev/null; rm -rf $OUT" 0 
 
 CFG="$OUT/clock.conf"
 cat >"$CFG" <<EOF
-set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
-set -g status off
+option set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
+option set -g status off
 EOF
 
 fail() {
@@ -108,7 +108,7 @@ hour() {
 	TZ=$(zone "$1") $TMUX -f "$CFG" session new -d -s clock -x16 -y3 </dev/null ||
 	    fail "new-session"
 	$OUTER -f "$CFG" session new -d -x16 -y3 \
-	    "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" </dev/null ||
+	    "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET session attach" </dev/null ||
 	    fail "outer new-session"
 	wait_until attached || fail "client never attached"
 

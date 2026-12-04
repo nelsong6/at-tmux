@@ -19,7 +19,7 @@ wait_gone
 DIR=$(mktemp -d)
 WDIR=$(cygpath -m "$DIR")
 CFG=$(mktemp)
-printf "set -g default-shell '%s'\n" "$COMSPEC" >"$CFG"
+printf "option set -g default-shell '%s'\n" "$COMSPEC" >"$CFG"
 # shellcheck disable=SC2064 # expanded now on purpose: the servers and paths are set above
 trap "$TMUX ordos end 2>/dev/null; rm -rf $DIR $CFG" 0 1 15
 

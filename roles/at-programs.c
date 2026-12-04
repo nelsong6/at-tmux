@@ -53,9 +53,9 @@
 #define AT_PROGRAMS_SOCKET "{socket}"
 
 /*
- * What home-sync writes around system-session's windows. Written by noun and
- * verb (ORD-23); programs.conf is read in either spelling, since home-sync
- * writes the old one until its own step of the names moves it.
+ * What home-sync writes around system-session's windows, by noun and verb
+ * (ORD-23). A programs.conf in the old spelling no longer loads at all (its
+ * set -s is no command), so only this spelling is read.
  */
 #define AT_ALIAS_HEAD \
 	"system-session=shell if -F '#{S:#{?#{==:#{session_name},system},1,}}' {} { "
@@ -63,18 +63,12 @@
 #define AT_ALIAS_FIRST "session new -d -s system -n "
 #define AT_ALIAS_NEXT "tab new -d -M "
 #define AT_ALIAS_NEXT_OPTIONS " -t system: -o remain-on-exit=relaunch "
-static const char *const at_alias_heads[] = { AT_ALIAS_HEAD,
-	"system-session=if -F '#{S:#{?#{==:#{session_name},system},1,}}' {} { ",
-	NULL };
-static const char *const at_alias_tails[] = { AT_ALIAS_TAIL,
-	" ; set -t system bell-action none }", NULL };
-static const char *const at_alias_firsts[] = { AT_ALIAS_FIRST,
-	"new-session -d -s system -n ", NULL };
-static const char *const at_alias_nexts[] = { AT_ALIAS_NEXT,
-	"new-window -d -M ", NULL };
+static const char *const at_alias_heads[] = { AT_ALIAS_HEAD, NULL };
+static const char *const at_alias_tails[] = { AT_ALIAS_TAIL, NULL };
+static const char *const at_alias_firsts[] = { AT_ALIAS_FIRST, NULL };
+static const char *const at_alias_nexts[] = { AT_ALIAS_NEXT, NULL };
 /* How programs.conf (home-sync's) starts a background program. */
-static const char *const at_start_heads[] = { "shell run -b 'call ",
-	"run-shell -b 'call ", NULL };
+static const char *const at_start_heads[] = { "shell run -b 'call ", NULL };
 
 /* The length of the first of forms that s starts with, or 0. */
 static size_t

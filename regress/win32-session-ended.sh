@@ -26,15 +26,15 @@ package=$(cd "$(dirname "$TEST_TMUX")" && pwd)
 trap '$TMUX ordos end 2>/dev/null; $OUTER ordos end 2>/dev/null; rm -rf "$OUT"' 0 1 15
 
 cat >"$OUT/test.conf" <<EOF
-set -g default-shell '$COMSPEC'
-set -g status off
-set -g @session-set-dir '$(cygpath -m "$OUT/sets")'
-set -g @session-set-signin 0
+option set -g default-shell '$COMSPEC'
+option set -g status off
+option set -g @session-set-dir '$(cygpath -m "$OUT/sets")'
+option set -g @session-set-signin 0
 EOF
 CONF=$(cygpath -m "$OUT/test.conf")
 cat >"$OUT/outer.conf" <<EOF
-set -g default-shell '$COMSPEC'
-set -g status off
+option set -g default-shell '$COMSPEC'
+option set -g status off
 EOF
 
 fail() {
@@ -69,7 +69,7 @@ started() {
 }
 shown() {
 	started
-	$OUTER pane send-keys "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET attach" Enter
+	$OUTER pane send-keys "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET session attach" Enter
 	wait_until attached || fail 'no client attached'
 	wait_until snapshot_saved "^attached.kept" || fail 'the set was not saved'
 	sleep 1.1
@@ -83,7 +83,7 @@ kill_it() {
 # offered WORDS: the next client gets a menu saying WORDS. Escape archives the
 # set and leaves the client in the fresh server.
 offered() {
-	$OUTER pane send-keys "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET attach" Enter
+	$OUTER pane send-keys "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET session attach" Enter
 	wait_until attached || fail 'no client attached'
 	for _words in "$@"; do
 		wait_until screen_has "$_words" || fail "the menu lacks: $_words"

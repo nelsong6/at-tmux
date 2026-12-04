@@ -49,12 +49,12 @@ fail() {
 
 CFG="$OUT/test.conf"
 cat >"$CFG" <<EOF
-set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
-set -g status off
+option set -g default-shell "$(cygpath -m "$POWERSHELL_EXE")"
+option set -g status off
 # The outer server stands in for Windows Terminal, whose TERM is xterm-256color.
-set -g default-terminal xterm-256color
+option set -g default-terminal xterm-256color
 # A dark background, so the outer server answers the theme query.
-set -g window-style bg=#101010
+option set -g tab-style bg=#101010
 EOF
 
 # The pane's program writes the code of each key it reads, so nothing a
@@ -71,7 +71,7 @@ $TMUX -vv -f "$CFG" session new -d -x80 -y24 \
     "& '$(cygpath -m "$POWERSHELL_EXE")' -NoProfile -ExecutionPolicy Bypass -File '$(cygpath -m "$OUT/keys.ps1")'" \
     </dev/null || exit 1
 $OUTER -f "$CFG" session new -d -x80 -y24 -e TERM=xterm-256color \
-    "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" </dev/null || exit 1
+    "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET session attach" </dev/null || exit 1
 
 client_has() {
 	[ -n "$($TMUX client list -F "$1" 2>/dev/null | tr -d '\r')" ]

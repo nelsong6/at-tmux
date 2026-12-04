@@ -40,13 +40,13 @@ REF=$(sed -n 's/^set(REF \([0-9a-f]\{40\}\))$/\1/p' "$PORT")
 [ -n "$REF" ] || fail "no REF in $PORT"
 
 cat >outer.conf <<EOF
-set -g status off
-set -g window-size manual
-set -g default-terminal xterm-256color
+option set -g status off
+option set -g tab-size manual
+option set -g default-terminal xterm-256color
 EOF
 cat >test.conf <<EOF
-set -as terminal-features ',xterm-256color:sixel'
-set -g status off
+option set -as terminal-features ',xterm-256color:sixel'
+option set -g status off
 EOF
 # The image a pane shows: a 2x2 picture over 2x1 cells as a virtual placement
 # (kitty graphics U=1), then its two placeholders, coloured with its ID.
@@ -64,7 +64,7 @@ $TMUX -vv -f test.conf session new -d -x60 -y20 "exec sleep 100" </dev/null || e
 V=$($TMUX message show -p '#{at_protocol_version}')
 [ "$V" = "$REF" ] || fail "the build speaks at-protocol '$V', the portfile pins $REF"
 
-$OUTER -f outer.conf session new -d -x60 -y20 "$TMUX attach" </dev/null || exit 1
+$OUTER -f outer.conf session new -d -x60 -y20 "$TMUX session attach" </dev/null || exit 1
 attached() { [ -n "$($TMUX client list 2>/dev/null)" ]; }
 wait_until attached || fail "client never attached"
 

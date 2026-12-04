@@ -25,7 +25,7 @@ echo TEST=\$TEST
 EOF
 
 cat <<EOF >$TMP
-new -- /bin/sh $SCRIPT
+session new -- /bin/sh $SCRIPT
 EOF
 
 (cd /; env -i TERM=ansi TEST=test1 PATH=1 SHELL=/bin/sh \
