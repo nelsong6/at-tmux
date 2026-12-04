@@ -2172,3 +2172,59 @@ fn ctrl_c_in_a_pane_ends_its_program() {
     world.tmux(&["send-keys", "-t", &target, "C-c"]);
     until_shown(&world, id, "Control-C");
 }
+
+/// Run by `a_pid_no_job_holds_gets_no_job`: a process the world did not start, running until
+/// its stdin closes.
+#[test]
+#[ignore]
+fn stranger_helper() {
+    if std::env::var_os("ATT55_STRANGER").is_none() {
+        return;
+    }
+    let mut sink = Vec::new();
+    let _ = std::io::Read::read_to_end(&mut std::io::stdin(), &mut sink);
+}
+
+#[cfg(windows)]
+unsafe extern "C" {
+    /// osdep-windows.c: what the pane whose program is `pid` runs, from its job.
+    fn win32_pane_command(pid: i32) -> *mut std::ffi::c_char;
+}
+
+/// A pane's program is named only from the job the world holds for it, never one made for its
+/// PID: once the program has ended, its PID may be a stranger's, and a job made then took the
+/// stranger and its children into the dead pane's record (and ended them with the job). Here
+/// the stranger is any running process the world did not start, which is what a reused PID is
+/// to that code: it gets no job and no name (ORD-21: a CI test's server took a dead pane's
+/// PID and was listed as running in that pane).
+#[cfg(windows)]
+#[test]
+fn a_pid_no_job_holds_gets_no_job() {
+    use at_tmux as _;
+    let mut stranger = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "stranger_helper", "--ignored"])
+        .env("ATT55_STRANGER", "1")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .expect("the stranger");
+    // SAFETY: the C side reads only the pid; a name it returns is the caller's to free,
+    // which a test process ending soon can leave.
+    let name = unsafe { win32_pane_command(stranger.id() as i32) };
+    let named = if name.is_null() {
+        None
+    } else {
+        // SAFETY: a NUL-terminated string the C side made.
+        Some(
+            unsafe { std::ffi::CStr::from_ptr(name) }
+                .to_string_lossy()
+                .into_owned(),
+        )
+    };
+    drop(stranger.stdin.take());
+    let _ = stranger.wait();
+    assert_eq!(
+        named, None,
+        "a process the world did not start was given a job"
+    );
+}

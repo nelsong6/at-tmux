@@ -411,17 +411,42 @@ win32_pane_jobs_prune(void)
  * still suspended has started nothing, so it goes in alone; otherwise what it
  * has already started is adopted.
  */
-static struct pane_job *win32_pane_job_named(DWORD, int, const WCHAR *);
+static struct pane_job *win32_pane_job_named(DWORD, int, const WCHAR *,
+		    ULONGLONG);
 
 static struct pane_job *
 win32_pane_job(DWORD pid, int suspended)
 {
-	return (win32_pane_job_named(pid, suspended, NULL));
+	return (win32_pane_job_named(pid, suspended, NULL, 0));
 }
 
-/* win32_pane_job, the job by name when given (one a successor holds). */
+/*
+ * The job the world holds for pid's program, or NULL: never made here. A pid
+ * whose program has ended may be another process's now, and a job made for it
+ * would take that stranger and its children in (and end them with the job).
+ * Called with pane_jobs_lock held.
+ */
 static struct pane_job *
-win32_pane_job_named(DWORD pid, int suspended, const WCHAR *given)
+win32_pane_job_find(DWORD pid)
+{
+	u_int	i;
+
+	for (i = 0; i < pane_njobs; i++) {
+		if (pane_jobs[i].pid == pid &&
+		    WaitForSingleObject(pane_jobs[i].process, 0) != WAIT_OBJECT_0)
+			return (&pane_jobs[i]);
+	}
+	return (NULL);
+}
+
+/*
+ * win32_pane_job, the job by name when given (one a successor holds). With
+ * want, only for the process that started then: a pid reused by a stranger
+ * gets no job.
+ */
+static struct pane_job *
+win32_pane_job_named(DWORD pid, int suspended, const WCHAR *given,
+    ULONGLONG want)
 {
 	struct pane_job				*pj;
 	JOBOBJECT_EXTENDED_LIMIT_INFORMATION	 limits;
@@ -436,6 +461,10 @@ win32_pane_job_named(DWORD pid, int suspended, const WCHAR *given)
 	if (process == NULL)
 		return (NULL);
 	start = win32_handle_start(process);
+	if (want != 0 && start != want) {
+		CloseHandle(process);
+		return (NULL);
+	}
 	for (i = 0; i < pane_njobs; i++) {
 		pj = &pane_jobs[i];
 		if (pj->pid == pid && pj->start == start) {
@@ -612,15 +641,20 @@ win32_pane_job_name(pid_t pid, char *buf, size_t size)
 void
 win32_pane_job_keep_named(pid_t pid, const char *name)
 {
-	WCHAR	wname[96];
+	WCHAR		 wname[96];
+	const char	*dash;
+	ULONGLONG	 want = 0;
 
 	if (MultiByteToWideChar(CP_UTF8, 0, name, -1, wname,
 	    sizeof wname / sizeof wname[0]) == 0) {
 		win32_pane_job_keep(pid);
 		return;
 	}
+	/* tmux-pane-<pid>-<start>: the job is that process's only. */
+	if ((dash = strrchr(name, '-')) != NULL)
+		want = strtoull(dash + 1, NULL, 10);
 	AcquireSRWLockExclusive(&pane_jobs_lock);
-	win32_pane_job_named((DWORD)pid, 0, wname);
+	win32_pane_job_named((DWORD)pid, 0, wname, want);
 	ReleaseSRWLockExclusive(&pane_jobs_lock);
 }
 
@@ -802,6 +836,7 @@ win32_job_end_keeping_apps(HANDLE job)
 	DWORD					 parent;
 	ULONGLONG				*kept_start, start;
 	HANDLE					 h;
+	BOOL					 in;
 	WCHAR					 path[MAX_PATH];
 	u_int					 room = 64, i, j, n, nkept, pass;
 	int					 ended, changed, any = 0;
@@ -881,10 +916,18 @@ win32_job_end_keeping_apps(HANDLE job)
 					;
 				if (j < nkept)
 					continue;
-				h = OpenProcess(PROCESS_TERMINATE|SYNCHRONIZE,
-				    FALSE, pid);
+				h = OpenProcess(PROCESS_TERMINATE|SYNCHRONIZE|
+				    PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
 				if (h == NULL)
 					continue;
+				/*
+				 * By the job's word, not the pid: one that ended
+				 * since the list was read may be a stranger's.
+				 */
+				if (!IsProcessInJob(h, job, &in) || !in) {
+					CloseHandle(h);
+					continue;
+				}
 				if (WaitForSingleObject(h, 0) == WAIT_TIMEOUT) {
 					TerminateProcess(h, 1);
 					WaitForSingleObject(h, 1000);
@@ -1506,7 +1549,7 @@ win32_pane_command_job(pid_t pid)
 	/* The table may move once unlocked: work from handles of our own. */
 	self = GetCurrentProcess();
 	AcquireSRWLockExclusive(&pane_jobs_lock);
-	found = win32_pane_job((DWORD)pid, 0);
+	found = win32_pane_job_find((DWORD)pid);
 	if (found != NULL) {
 		own = *found;
 		if (!DuplicateHandle(self, found->job, self, &own.job, 0, FALSE,
