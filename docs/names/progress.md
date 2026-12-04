@@ -214,3 +214,12 @@ ord-23-split merge (the hub sends split-6's green head).
   include/ordos/command.h; requests/glue.c and server-move.c are the hand-written files
   that include at-glue.h.
 - Not built: `RoleStart.mover` (`role start -M`): the move's code, for split-6.
+
+## Item 2: ord-23-split merged (names-3, TMUX-293)
+
+- fbe267d6: ord-23-split 2b54f1a1 merged (the hub's green head: the move's parts, the v5
+  bridge), no textual conflicts. Its new bridge test drives this build and tmux's release:
+  the calls to this build say noun and verb, the release's keep the old names. Builds clean
+  (`cargo build -j 4 --tests`); the six merged C files pass the WSL check. The full cycle on
+  both systems is asked of runner-4 on fbe267d6. The split goes on; the hub sends its next
+  heads to merge.
