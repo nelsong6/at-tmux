@@ -3868,11 +3868,8 @@ void	tty_cells_putn(struct tty *, const char *, size_t, u_int);
 void	tty_cells_control(struct tty *, u_char);
 void	tty_cells_clear(struct tty *, u_int, u_int, u_int, u_int);
 void	tty_cells_line_size(struct tty *, u_int, int);
-void	tty_cells_attributes(struct tty *, const struct grid_cell *,
-	    struct hyperlinks *);
 void	tty_cells_discard(struct tty *);
 void	tty_cells_flush(struct tty *);
-void	tty_cells_flush_all(void);
 void	tty_cells_title(struct tty *, const char *);
 void	tty_cells_path(struct tty *, const char *);
 void	tty_cells_mouse_mode(struct tty *, int);
@@ -3888,7 +3885,6 @@ void	tty_cells_upgrade_restore(struct upgrade_reader *, struct tty *);
 
 /* server-window.c */
 void	server_window_tty(struct client *);
-void	server_window_dispatch(struct client *, struct imsg *);
 
 /* answer.c: the core's commands answer through the sink (answer.h). */
 const struct answer_sink *cmdq_get_sink(struct cmdq_item *);
@@ -3985,6 +3981,9 @@ void		 server_crashing(const char *);
 
 /* objects.c */
 struct client	*client_by_id(u_int);
+
+/* tty.c: the terminal model a drawing backend reads (draw.h). */
+const struct draw_terminal *tty_draw_terminal(struct tty *);
 
 /* server-move.c, server-window.c: registrations until their pieces move. */
 void			 move_register(void);

@@ -431,6 +431,7 @@ server_destroy_pane(struct window_pane *wp, int notify)
 	struct window		*w = wp->window;
 	struct screen_write_ctx	 ctx;
 	struct grid_cell	 gc;
+	struct event_facts	 ef;
 	int			 remain_on_exit, refused;
 	const char		*s;
 	char			*expanded;
@@ -475,10 +476,10 @@ server_destroy_pane(struct window_pane *wp, int notify)
 		close(wp->fd);
 		wp->fd = -1;
 	}
-#ifdef HAVE_AT_PROTOCOL
 	/* Its program's spare-space request ends with it (ATT-37). */
-	tty_at_pane_reset(wp);
-#endif
+	event_facts_init(&ef, EVENT_PANE_RESET);
+	ef.pane = wp->id;
+	event_raise(&ef);
 
 	if (remain_on_exit != 0 && (~wp->flags & PANE_STATUSREADY))
 		return;

@@ -56,7 +56,7 @@ tty_draw_line_clear(struct tty *tty, u_int px, u_int py, u_int nx,
 
 	/* A window clears a rectangle in the pen's background. */
 	if (tty->flags & TTY_CELLS) {
-		tty_cells_clear(tty, px, py, nx, 1);
+		tty->backend->clear(tty->client->id, tty_draw_terminal(tty), px, py, nx, 1);
 		return;
 	}
 

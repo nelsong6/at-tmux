@@ -39,11 +39,20 @@
 #include "tmux.h"
 #include "at/wire.pb-c.h"
 
+static TAILQ_HEAD(, tty_cells) tty_cells_all =
+    TAILQ_HEAD_INITIALIZER(tty_cells_all);
+extern const struct draw_backend tty_cells_backend;
+
 /* How long the window has to take a batch before tmux stops drawing. */
 #define TTY_CELLS_BLOCK_INTERVAL (100000 /* 100 milliseconds */)
 #define TTY_CELLS_BLOCK_START(tty) (1 + ((tty)->sx * (tty)->sy) * 8)
 
 struct tty_cells {
+	/* The client it draws for, by number, and its terminal (ORD-23). */
+	u_int		  client;
+	struct tty	 *tty;
+	TAILQ_ENTRY(tty_cells) entry;
+
 	/* The batch: operations in the order they apply. */
 	At__DrawOp	**ops;
 	size_t		  nops;
@@ -95,8 +104,12 @@ tty_cells_create(struct tty *tty)
 	memcpy(&tc->pen, &grid_default_cell, sizeof tc->pen);
 	for (i = 0; i < nitems(tc->palette); i++)
 		tc->palette[i] = -1;
+	tc->client = tty->client->id;
+	tc->tty = tty;
+	TAILQ_INSERT_TAIL(&tty_cells_all, tc, entry);
 	tty->cells = tc;
 	tty->flags |= TTY_CELLS;
+	tty->backend = &tty_cells_backend;
 }
 
 /* Forget what was not sent. */
@@ -124,6 +137,7 @@ tty_cells_free(struct tty *tty)
 	if (tc == NULL)
 		return;
 	tty_cells_discard(tty);
+	TAILQ_REMOVE(&tty_cells_all, tc, entry);
 	free(tc->ops);
 	free(tc->link_uri);
 	free(tc->link_id);
@@ -387,18 +401,14 @@ tty_cells_sync(struct tty *tty, int begin)
 }
 
 /* Keep the pen the next cells are written with. */
-void
-tty_cells_attributes(struct tty *tty, const struct grid_cell *gc,
-    struct hyperlinks *hl)
+static void
+tty_cells_attributes(struct tty *tty, const struct draw_pen *gc)
 {
 	struct tty_cells	*tc = tty->cells;
-	const char		*uri = NULL, *id = NULL;
+	const char		*uri = gc->link_uri, *id = gc->link_id;
 
 	if (tc == NULL)
 		return;
-	if (gc->link == 0 || hl == NULL ||
-	    !hyperlinks_get(hl, gc->link, &uri, NULL, &id))
-		uri = id = NULL;
 	if (tc->pen.fg == gc->fg && tc->pen.bg == gc->bg &&
 	    tc->pen.us == gc->us && tc->pen.attr == gc->attr &&
 	    ((uri == NULL && tc->link_uri == NULL) ||
@@ -407,7 +417,11 @@ tty_cells_attributes(struct tty *tty, const struct grid_cell *gc,
 	    strcmp(id == NULL ? "" : id, tc->link_id) == 0)))
 		return;
 
-	memcpy(&tc->pen, gc, sizeof tc->pen);
+	/* The look is all the pen is read for (tty_cells_style, clears). */
+	tc->pen.attr = gc->attr;
+	tc->pen.fg = gc->fg;
+	tc->pen.bg = gc->bg;
+	tc->pen.us = gc->us;
 	free(tc->link_uri);
 	free(tc->link_id);
 	tc->link_uri = (uri == NULL) ? NULL : xstrdup(uri);
@@ -775,20 +789,6 @@ tty_cells_flush(struct tty *tty)
 	    tc->ncells);
 	tty_cells_send(c, &tw);
 	tty_cells_discard(tty);
-}
-
-/* Send every window its batch. */
-void
-tty_cells_flush_all(void)
-{
-	struct client	*c;
-
-	TAILQ_FOREACH(c, &clients, entry) {
-		if ((c->flags & CLIENT_CELLS) && !(c->flags & CLIENT_DEAD))
-			tty_cells_flush(&c->tty);
-	}
-	/* What each wait-shown asked before these batches waits for. */
-	server_window_shown_sent();
 }
 
 /* The number of the last Draw sent to the window. */
@@ -1176,3 +1176,241 @@ tty_cells_upgrade_restore(struct upgrade_reader *r, struct tty *tty)
 		r->error = 1;
 }
 #endif
+
+/*
+ * The drawing backend (draw.h, ORD-23): the core draws a window's client
+ * through these, by its number; each finds the window's cells.
+ */
+static struct tty *
+tty_cells_tty(u_int client)
+{
+	struct tty_cells	*tc;
+
+	TAILQ_FOREACH(tc, &tty_cells_all, entry) {
+		if (tc->client == client)
+			return (tc->tty);
+	}
+	return (NULL);
+}
+
+static void
+tty_cells_backend_start(u_int client)
+{
+	struct tty	*tty = tty_cells_tty(client);
+
+	if (tty != NULL)
+		tty_cells_start(tty);
+}
+
+static void
+tty_cells_backend_stop(u_int client)
+{
+	struct tty	*tty = tty_cells_tty(client);
+
+	if (tty != NULL)
+		tty_cells_stop(tty);
+}
+
+static void
+tty_cells_backend_free(u_int client)
+{
+	struct tty	*tty = tty_cells_tty(client);
+
+	if (tty != NULL)
+		tty_cells_free(tty);
+}
+
+static void
+tty_cells_backend_code(u_int client, __unused const struct draw_terminal *dt,
+    int code, int a, int b, const char *sa, const char *sb)
+{
+	struct tty	*tty = tty_cells_tty(client);
+
+	if (tty != NULL)
+		tty_cells_code(tty, (enum tty_code_code)code, a, b, sa, sb);
+}
+
+static void
+tty_cells_backend_put(u_int client, __unused const struct draw_terminal *dt,
+    const char *data, size_t size, u_int width)
+{
+	struct tty	*tty = tty_cells_tty(client);
+
+	if (tty != NULL)
+		tty_cells_put(tty, data, size, width);
+}
+
+static void
+tty_cells_backend_putn(u_int client, __unused const struct draw_terminal *dt,
+    const char *data, size_t size, u_int width)
+{
+	struct tty	*tty = tty_cells_tty(client);
+
+	if (tty != NULL)
+		tty_cells_putn(tty, data, size, width);
+}
+
+static void
+tty_cells_backend_control(u_int client,
+    __unused const struct draw_terminal *dt, u_char ch)
+{
+	struct tty	*tty = tty_cells_tty(client);
+
+	if (tty != NULL)
+		tty_cells_control(tty, ch);
+}
+
+static void
+tty_cells_backend_clear(u_int client, __unused const struct draw_terminal *dt,
+    u_int px, u_int py, u_int nx, u_int ny)
+{
+	struct tty	*tty = tty_cells_tty(client);
+
+	if (tty != NULL)
+		tty_cells_clear(tty, px, py, nx, ny);
+}
+
+static void
+tty_cells_backend_line_size(u_int client, u_int py, int size)
+{
+	struct tty	*tty = tty_cells_tty(client);
+
+	if (tty != NULL)
+		tty_cells_line_size(tty, py, size);
+}
+
+static void
+tty_cells_backend_attributes(u_int client, const struct draw_pen *pen)
+{
+	struct tty	*tty = tty_cells_tty(client);
+
+	if (tty != NULL)
+		tty_cells_attributes(tty, pen);
+}
+
+static void
+tty_cells_backend_discard(u_int client)
+{
+	struct tty	*tty = tty_cells_tty(client);
+
+	if (tty != NULL)
+		tty_cells_discard(tty);
+}
+
+static void
+tty_cells_backend_flush(u_int client)
+{
+	struct tty	*tty = tty_cells_tty(client);
+
+	if (tty != NULL)
+		tty_cells_flush(tty);
+}
+
+static void
+tty_cells_backend_title(u_int client, const char *title)
+{
+	struct tty	*tty = tty_cells_tty(client);
+
+	if (tty != NULL)
+		tty_cells_title(tty, title);
+}
+
+static void
+tty_cells_backend_path(u_int client, const char *path)
+{
+	struct tty	*tty = tty_cells_tty(client);
+
+	if (tty != NULL)
+		tty_cells_path(tty, path);
+}
+
+static void
+tty_cells_backend_mouse_mode(u_int client, int mode)
+{
+	struct tty	*tty = tty_cells_tty(client);
+
+	if (tty != NULL)
+		tty_cells_mouse_mode(tty, mode);
+}
+
+static void
+tty_cells_backend_bell(u_int client)
+{
+	struct tty	*tty = tty_cells_tty(client);
+
+	if (tty != NULL)
+		tty_cells_bell(tty);
+}
+
+static void
+tty_cells_backend_raise(u_int client)
+{
+	struct tty	*tty = tty_cells_tty(client);
+
+	if (tty != NULL)
+		tty_cells_raise(tty);
+}
+
+static void
+tty_cells_backend_selection(u_int client, const char *flags, const char *buf,
+    size_t len)
+{
+	struct tty	*tty = tty_cells_tty(client);
+
+	if (tty != NULL)
+		tty_cells_selection(tty, flags, buf, len);
+}
+
+static void
+tty_cells_backend_set_colours(u_int client, int fg, int bg,
+    const u_int *palette, u_int n)
+{
+	struct tty	*tty = tty_cells_tty(client);
+
+	if (tty != NULL)
+		tty_cells_set_colours(tty, fg, bg, palette, n);
+}
+
+static int
+tty_cells_backend_palette(u_int client, u_int idx)
+{
+	struct tty	*tty = tty_cells_tty(client);
+
+	if (tty == NULL)
+		return (-1);
+	return (tty_cells_palette(tty, idx));
+}
+
+static void
+tty_cells_backend_exit(u_int client)
+{
+	struct tty	*tty = tty_cells_tty(client);
+
+	if (tty != NULL)
+		tty_cells_exit(tty->client);
+}
+
+const struct draw_backend tty_cells_backend = {
+	.name = "cells",
+	.start = tty_cells_backend_start,
+	.stop = tty_cells_backend_stop,
+	.free = tty_cells_backend_free,
+	.code = tty_cells_backend_code,
+	.put = tty_cells_backend_put,
+	.putn = tty_cells_backend_putn,
+	.control = tty_cells_backend_control,
+	.clear = tty_cells_backend_clear,
+	.line_size = tty_cells_backend_line_size,
+	.attributes = tty_cells_backend_attributes,
+	.discard = tty_cells_backend_discard,
+	.flush = tty_cells_backend_flush,
+	.title = tty_cells_backend_title,
+	.path = tty_cells_backend_path,
+	.mouse_mode = tty_cells_backend_mouse_mode,
+	.bell = tty_cells_backend_bell,
+	.raise = tty_cells_backend_raise,
+	.selection = tty_cells_backend_selection,
+	.set_colours = tty_cells_backend_set_colours,
+	.palette = tty_cells_backend_palette,
+	.exit = tty_cells_backend_exit
+};

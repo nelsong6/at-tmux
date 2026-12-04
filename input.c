@@ -2767,6 +2767,7 @@ input_exit_apc(struct input_ctx *ictx)
 {
 	struct screen_write_ctx	*sctx = &ictx->ctx;
 	struct window_pane	*wp = ictx->wp;
+	struct event_facts	 ef;
 
 #ifdef ENABLE_SIXEL
 	char			*reply;
@@ -2791,9 +2792,14 @@ input_exit_apc(struct input_ctx *ictx)
 
 #ifdef HAVE_AT_PROTOCOL
 	/* An at-protocol spare-space request is the pane's, not a title. */
-	if (wp != NULL && tty_at_from_pane(wp, (char *)ictx->input_buf,
-	    ictx->input_len))
-		return;
+	if (wp != NULL) {
+		event_facts_init(&ef, EVENT_PANE_MESSAGE);
+		ef.pane = wp->id;
+		ef.data = ictx->input_buf;
+		ef.size = ictx->input_len;
+		if (event_raise(&ef))
+			return;
+	}
 #endif
 
 	if (wp != NULL &&
@@ -3433,11 +3439,12 @@ input_add_request(struct input_ctx *ictx, enum input_request_type type, int idx)
 	TAILQ_INSERT_TAIL(&c->input_requests, ir, centry);
 
 	/* A window said its palette when it attached: answer from that. */
-	if (type == INPUT_REQUEST_PALETTE && (c->flags & CLIENT_CELLS)) {
+	if (type == INPUT_REQUEST_PALETTE && c->tty.backend != NULL &&
+	    c->tty.backend->palette != NULL) {
 		struct input_request_palette_data	pd;
 
 		pd.idx = idx;
-		pd.c = tty_cells_palette(&c->tty, idx);
+		pd.c = c->tty.backend->palette(c->id, idx);
 		if (pd.c != -1)
 			input_request_reply(c, INPUT_REQUEST_PALETTE, &pd);
 		return (0);

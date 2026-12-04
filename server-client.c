@@ -2897,6 +2897,7 @@ server_client_loop(void)
 	struct window			*w;
 	struct window_pane		*wp;
 	struct window_mode_entry	*wme;
+	struct event_facts		 ef;
 
 	/* Check for window resize. This is done before redrawing. */
 	RB_FOREACH(w, windows, &windows)
@@ -2945,8 +2946,14 @@ server_client_loop(void)
 			window_pane_send_theme_update(wp);
 	}
 
-	/* Send each window what was drawn for it, whole. */
-	tty_cells_flush_all();
+	/* Send each client drawn through a backend what was drawn for it, whole. */
+	TAILQ_FOREACH(c, &clients, entry) {
+		if (c->tty.backend != NULL && c->tty.backend->flush != NULL &&
+		    !(c->flags & CLIENT_DEAD))
+			c->tty.backend->flush(c->id);
+	}
+	event_facts_init(&ef, EVENT_DRAWN);
+	event_raise(&ef);
 }
 
 
@@ -3315,7 +3322,8 @@ server_client_check_exit(struct client *c)
 	c->flags |= CLIENT_EXITED;
 
 	if (c->flags & CLIENT_CELLS) {
-		tty_cells_exit(c);
+		if (c->tty.backend != NULL && c->tty.backend->exit != NULL)
+			c->tty.backend->exit(c->id);
 		free(c->exit_session);
 		free(c->exit_message);
 		return;
@@ -3384,6 +3392,7 @@ server_client_check_redraw(struct client *c)
 	struct tty		*tty = &c->tty;
 	struct window		*w = c->session->curw->window;
 	struct window_pane	*wp;
+	struct event_facts	 ef;
 	int			 needed, tty_flags, mode = tty->mode;
 	uint64_t		 client_flags = 0;
 	int			 redraw_pane, redraw_scrollbar_only;
@@ -3510,12 +3519,13 @@ server_client_check_redraw(struct client *c)
 			server_client_set_path(c);
 		}
 		screen_redraw_screen(c);
-#ifdef HAVE_AT_PROTOCOL
-		/* What it shows may have moved its spare space (ATT-37). */
-		tty_at_spare_update(c);
-		/* Or be another window, with another effect (ATT-43). */
-		tty_at_background_update(c);
-#endif
+		/*
+		 * What it shows may have moved its spare space (ATT-37), or be
+		 * another window, with another effect (ATT-43).
+		 */
+		event_facts_init(&ef, EVENT_CLIENT_REDRAWN);
+		ef.client = c->id;
+		event_raise(&ef);
 	}
 
 	tty->flags = (tty->flags & ~TTY_NOCURSOR)|(tty_flags & TTY_NOCURSOR);
@@ -3604,13 +3614,9 @@ server_client_dispatch(struct imsg *imsg, void *arg)
 		return;
 
 	/*
-	 * The window speaks only its own messages: it has no console, no files
-	 * and no command line.
+	 * The window speaks only its own messages (the window link takes them,
+	 * above): it has no console, no files and no command line.
 	 */
-	if (imsg->hdr.type == MSG_WINDOW) {
-		server_window_dispatch(c, imsg);
-		return;
-	}
 	if (c->flags & (CLIENT_CELLS|CLIENT_TOOL))
 		goto bad;
 

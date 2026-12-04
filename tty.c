@@ -312,7 +312,7 @@ tty_set_line_size(struct tty *tty, u_int py, int size)
 	}
 	tty_cursor(tty, 0, py);
 	if (tty->flags & TTY_CELLS)
-		tty_cells_line_size(tty, py, size);
+		tty->backend->line_size(tty->client->id, py, size);
 	else
 		tty_puts(tty, s);
 	tty->line_sizes[py] = size;
@@ -578,7 +578,7 @@ tty_start_tty(struct tty *tty)
 #endif
 
 	if (tty->flags & TTY_CELLS) {
-		tty_cells_start(tty);
+		tty->backend->start(tty->client->id);
 		return;
 	}
 
@@ -739,7 +739,7 @@ tty_stop_tty(struct tty *tty)
 	event_del(&tty->event_out);
 
 	if (tty->flags & TTY_CELLS) {
-		tty_cells_stop(tty);
+		tty->backend->stop(tty->client->id);
 		return;
 	}
 
@@ -823,7 +823,8 @@ void
 tty_free(struct tty *tty)
 {
 	tty_close(tty);
-	tty_cells_free(tty);
+	if (tty->backend != NULL && tty->backend->free != NULL)
+		tty->backend->free(tty->client->id);
 
 	free(tty->r.ranges);
 	free(tty->line_sizes);
@@ -954,11 +955,52 @@ tty_raw(struct tty *tty, const char *s)
 	}
 }
 
+/*
+ * The terminal model a drawing backend reads (draw.h): the core's own, as it
+ * stands when the backend is called.
+ */
+const struct draw_terminal *
+tty_draw_terminal(struct tty *tty)
+{
+	static struct draw_terminal	dt;
+
+	dt.sx = tty->sx;
+	dt.sy = tty->sy;
+	dt.xpixel = tty->xpixel;
+	dt.ypixel = tty->ypixel;
+	dt.cx = tty->cx;
+	dt.cy = tty->cy;
+	dt.rupper = tty->rupper;
+	dt.rlower = tty->rlower;
+	dt.rleft = tty->rleft;
+	dt.rright = tty->rright;
+	dt.mode = tty->mode;
+	return (&dt);
+}
+
+/* A resolved cell's look as a backend's pen, its hyperlink looked up. */
+static void
+tty_draw_pen(const struct grid_cell *gc, struct hyperlinks *hl,
+    struct draw_pen *pen)
+{
+	const char	*uri = NULL, *id = NULL;
+
+	if (gc->link == 0 || hl == NULL ||
+	    !hyperlinks_get(hl, gc->link, &uri, NULL, &id))
+		uri = id = NULL;
+	pen->attr = gc->attr;
+	pen->fg = gc->fg;
+	pen->bg = gc->bg;
+	pen->us = gc->us;
+	pen->link_uri = uri;
+	pen->link_id = id;
+}
+
 void
 tty_putcode(struct tty *tty, enum tty_code_code code)
 {
 	if (tty->flags & TTY_CELLS) {
-		tty_cells_code(tty, code, -1, -1, NULL, NULL);
+		tty->backend->code(tty->client->id, tty_draw_terminal(tty), code, -1, -1, NULL, NULL);
 		return;
 	}
 	tty_puts(tty, tty_term_string(tty->term, code));
@@ -970,7 +1012,7 @@ tty_putcode_i(struct tty *tty, enum tty_code_code code, int a)
 	if (a < 0)
 		return;
 	if (tty->flags & TTY_CELLS) {
-		tty_cells_code(tty, code, a, -1, NULL, NULL);
+		tty->backend->code(tty->client->id, tty_draw_terminal(tty), code, a, -1, NULL, NULL);
 		return;
 	}
 	tty_puts(tty, tty_term_string_i(tty->term, code, a));
@@ -982,7 +1024,7 @@ tty_putcode_ii(struct tty *tty, enum tty_code_code code, int a, int b)
 	if (a < 0 || b < 0)
 		return;
 	if (tty->flags & TTY_CELLS) {
-		tty_cells_code(tty, code, a, b, NULL, NULL);
+		tty->backend->code(tty->client->id, tty_draw_terminal(tty), code, a, b, NULL, NULL);
 		return;
 	}
 	tty_puts(tty, tty_term_string_ii(tty->term, code, a, b));
@@ -994,7 +1036,7 @@ tty_putcode_iii(struct tty *tty, enum tty_code_code code, int a, int b, int c)
 	if (a < 0 || b < 0 || c < 0)
 		return;
 	if (tty->flags & TTY_CELLS) {
-		tty_cells_code(tty, code, a, b, NULL, NULL);
+		tty->backend->code(tty->client->id, tty_draw_terminal(tty), code, a, b, NULL, NULL);
 		return;
 	}
 	tty_puts(tty, tty_term_string_iii(tty->term, code, a, b, c));
@@ -1004,7 +1046,7 @@ void
 tty_putcode_s(struct tty *tty, enum tty_code_code code, const char *a)
 {
 	if (a != NULL && (tty->flags & TTY_CELLS))
-		tty_cells_code(tty, code, -1, -1, a, NULL);
+		tty->backend->code(tty->client->id, tty_draw_terminal(tty), code, -1, -1, a, NULL);
 	else if (a != NULL)
 		tty_puts(tty, tty_term_string_s(tty->term, code, a));
 }
@@ -1014,7 +1056,7 @@ tty_putcode_ss(struct tty *tty, enum tty_code_code code, const char *a,
     const char *b)
 {
 	if (a != NULL && b != NULL && (tty->flags & TTY_CELLS))
-		tty_cells_code(tty, code, -1, -1, a, b);
+		tty->backend->code(tty->client->id, tty_draw_terminal(tty), code, -1, -1, a, b);
 	else if (a != NULL && b != NULL)
 		tty_puts(tty, tty_term_string_ss(tty->term, code, a, b));
 }
@@ -1061,12 +1103,12 @@ tty_putc(struct tty *tty, u_char ch)
 
 	if (tty->flags & TTY_CELLS) {
 		if (ch < 0x20 || ch == 0x7f)
-			tty_cells_control(tty, ch);
+			tty->backend->control(tty->client->id, tty_draw_terminal(tty), ch);
 		else if ((tty->cell.attr & GRID_ATTR_CHARSET) &&
 		    (acs = tty_acs_get(tty, ch)) != NULL)
-			tty_cells_put(tty, acs, strlen(acs), 1);
+			tty->backend->put(tty->client->id, tty_draw_terminal(tty), acs, strlen(acs), 1);
 		else
-			tty_cells_put(tty, (const char *)&ch, 1, 1);
+			tty->backend->put(tty->client->id, tty_draw_terminal(tty), (const char *)&ch, 1, 1);
 		return;
 	}
 
@@ -1107,7 +1149,7 @@ void
 tty_putn(struct tty *tty, const void *buf, size_t len, u_int width)
 {
 	if (tty->flags & TTY_CELLS) {
-		tty_cells_putn(tty, buf, len, width);
+		tty->backend->putn(tty->client->id, tty_draw_terminal(tty), buf, len, width);
 		return;
 	}
 	if ((tty->term->flags & TERM_NOAM) &&
@@ -1145,7 +1187,7 @@ void
 tty_set_title(struct tty *tty, const char *title)
 {
 	if (tty->flags & TTY_CELLS) {
-		tty_cells_title(tty, title);
+		tty->backend->title(tty->client->id, title);
 		return;
 	}
 	if (!tty_term_has(tty->term, TTYC_TSL) ||
@@ -1161,7 +1203,7 @@ void
 tty_set_path(struct tty *tty, const char *title)
 {
 	if (tty->flags & TTY_CELLS) {
-		tty_cells_path(tty, title);
+		tty->backend->path(tty->client->id, title);
 		return;
 	}
 	if (!tty_term_has(tty->term, TTYC_SWD) ||
@@ -1310,7 +1352,7 @@ tty_update_mode(struct tty *tty, int mode, struct screen *s)
 	}
 
 	if ((changed & ALL_MOUSE_MODES) && (tty->flags & TTY_CELLS))
-		tty_cells_mouse_mode(tty, mode);
+		tty->backend->mouse_mode(tty->client->id, mode);
 	else if ((changed & ALL_MOUSE_MODES) &&
 	    tty_term_has(term, TTYC_KMOUS)) {
 		/*
@@ -1817,7 +1859,7 @@ tty_clear_area(struct tty *tty, const struct grid_cell *defaults, u_int py,
 	if (c->overlay_check == NULL && !tty_fake_bce(tty, defaults, bg)) {
 		/* A window clears any rectangle. */
 		if (tty->flags & TTY_CELLS) {
-			tty_cells_clear(tty, px, py, nx, ny);
+			tty->backend->clear(tty->client->id, tty_draw_terminal(tty), px, py, nx, ny);
 			return;
 		}
 
@@ -2715,7 +2757,7 @@ tty_set_selection(struct tty *tty, const char *flags, const char *buf,
 	if (~tty->flags & TTY_STARTED)
 		return;
 	if (tty->flags & TTY_CELLS) {
-		tty_cells_selection(tty, flags, buf, len);
+		tty->backend->selection(tty->client->id, flags, buf, len);
 		return;
 	}
 	if (!tty_term_has(tty->term, TTYC_MS))
@@ -3217,6 +3259,7 @@ tty_attributes(struct tty *tty, const struct grid_cell *gc,
     struct hyperlinks *hl)
 {
 	struct grid_cell	*tc = &tty->cell, gc2;
+	struct draw_pen		 pen;
 	int			 changed;
 
 	/* Copy cell and update default colours. */
@@ -3233,7 +3276,8 @@ tty_attributes(struct tty *tty, const struct grid_cell *gc,
 		tty_check_fg(tty, palette, &gc2);
 		tty_check_bg(tty, palette, &gc2);
 		tty_check_us(tty, palette, &gc2);
-		tty_cells_attributes(tty, &gc2, hl);
+		tty_draw_pen(&gc2, hl, &pen);
+		tty->backend->attributes(tty->client->id, &pen);
 		memcpy(tc, &gc2, sizeof *tc);
 		memcpy(&tty->last_cell, &gc2, sizeof tty->last_cell);
 		return;

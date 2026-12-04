@@ -511,14 +511,13 @@ server_window_detach(struct client *c)
 }
 
 /* One message from a window. */
-void
-server_window_dispatch(struct client *c, struct imsg *imsg)
+static void
+server_window_dispatch(struct client *c, const void *data, size_t len)
 {
 	At__ToSessions	*ts;
 	At__FromWindow	*fw;
-	size_t		 len = imsg->hdr.len - IMSG_HEADER_SIZE;
 
-	ts = at__to_sessions__unpack(NULL, len, imsg->data);
+	ts = at__to_sessions__unpack(NULL, len, data);
 	if (ts == NULL || ts->message_case != AT__TO_SESSIONS__MESSAGE_WINDOW) {
 		log_debug("client %p: not a window's message", c);
 		goto bad;
@@ -686,11 +685,81 @@ server_window_client_lost(struct event_facts *ef, __unused void *data)
 	server_window_shown_lost(c);
 }
 
+/* A window's message on its connection (connection.h). */
+static void
+server_window_message(u_int id, const struct connection_message *cm)
+{
+	struct client	*c = client_by_id(id);
+
+	if (c != NULL)
+		server_window_dispatch(c, cm->data, cm->size);
+}
+
+/* Every client's drawing of this pass is sent: what wait-shown waits for. */
+static void
+server_window_drawn(__unused struct event_facts *ef, __unused void *data)
+{
+	server_window_shown_sent();
+}
+
+#ifdef HAVE_AT_PROTOCOL
+/* A pane's program wrote an at-protocol message: the link's, if it is one. */
+static void
+server_window_pane_message(struct event_facts *ef, __unused void *data)
+{
+	struct window_pane	*wp = window_pane_find_by_id(ef->pane);
+
+	if (wp != NULL && tty_at_from_pane(wp, ef->data, ef->size))
+		ef->answer = 1;
+}
+
+/* A pane's program is replaced or gone: its spare-space request goes. */
+static void
+server_window_pane_reset(struct event_facts *ef, __unused void *data)
+{
+	struct window_pane	*wp = window_pane_find_by_id(ef->pane);
+
+	if (wp != NULL)
+		tty_at_pane_reset(wp);
+}
+
+/*
+ * A client was drawn again: what it shows may have moved its spare space
+ * (ATT-37), or be another window, with another effect (ATT-43).
+ */
+static void
+server_window_redrawn(struct event_facts *ef, __unused void *data)
+{
+	struct client	*c = client_by_id(ef->client);
+
+	if (c == NULL)
+		return;
+	tty_at_spare_update(c);
+	tty_at_background_update(c);
+}
+
+/* A window's effect set by hand reaches the terminal (ATT-43). */
+static void
+server_window_option(struct event_facts *ef, __unused void *data)
+{
+	if (strcmp(ef->name, AMBIENCE_EFFECT_OPTION) == 0)
+		tty_at_background_all();
+}
+#endif
+
 /* The window link's registrations with the core (ORD-23), before it starts. */
 void
 window_register(void)
 {
+	connection_handle(MSG_WINDOW, MSG_WINDOW, server_window_message);
 	event_listen(EVENT_CLIENT_LOST, server_window_client_lost, NULL);
+	event_listen(EVENT_DRAWN, server_window_drawn, NULL);
+#ifdef HAVE_AT_PROTOCOL
+	event_listen(EVENT_PANE_MESSAGE, server_window_pane_message, NULL);
+	event_listen(EVENT_PANE_RESET, server_window_pane_reset, NULL);
+	event_listen(EVENT_CLIENT_REDRAWN, server_window_redrawn, NULL);
+	event_listen(EVENT_OPTION_APPLIED, server_window_option, NULL);
+#endif
 }
 
 static enum cmd_retval	cmd_wait_shown_exec(struct cmd *, struct cmdq_item *);

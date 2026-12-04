@@ -71,6 +71,11 @@ enum event_kind {
 	EVENT_KEY_ANSWERED,	/* pane */
 	EVENT_PANE_MESSAGE,	/* pane, data: an at-protocol message it wrote */
 	EVENT_TOOL_CONNECTED,	/* client, pid */
+	EVENT_PANE_RESET,	/* pane: its program is replaced or gone, so
+				   what that program asked of the terminal
+				   (at-protocol spare space) ends */
+	EVENT_CLIENT_REDRAWN,	/* client: its screen was drawn again whole */
+	EVENT_DRAWN,		/* every client's drawing of this pass is sent */
 	EVENT_COUNT
 };
 

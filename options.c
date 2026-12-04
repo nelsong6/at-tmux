@@ -1478,11 +1478,6 @@ options_push_changes(const char *name)
 
 	if (strcmp(name, "@claude") == 0)
 		window_status_seen();
-#ifdef HAVE_AT_PROTOCOL
-	/* A window's effect set by hand reaches the terminal (ATT-43). */
-	if (strcmp(name, AMBIENCE_EFFECT_OPTION) == 0)
-		tty_at_background_all();
-#endif
 	/*
 	 * A window's automatic name is worked out again only when its active
 	 * pane has changed, which output does. A user option can be what the
