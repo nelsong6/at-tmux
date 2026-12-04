@@ -106,6 +106,7 @@ fn main() {
     println!("cargo:rerun-if-changed=tools/palette-descriptions.c");
     println!("cargo:rerun-if-changed=dep");
     println!("cargo:rerun-if-changed=config");
+    println!("cargo:rerun-if-changed=include");
 
     // tmux's command names and aliases, for ordos's build, which refuses a role named like one
     // (ordos build/checks.rs): `links = "tmux"` makes this DEP_TMUX_COMMANDS there.
@@ -145,6 +146,7 @@ fn windows(root: &Path, out: &Path) {
     let cmake = cmake_lists(root);
     let mut tmux = cc::Build::new();
     tmux.include(root)
+        .include(root.join("include"))
         .include(root.join("compat"))
         .include(root.join("win32"))
         .include(out)
@@ -174,6 +176,9 @@ fn windows(root: &Path, out: &Path) {
     ] {
         tmux.flag(format!("/wd{warning}"));
     }
+    // A call to a function no header declares is an error: a piece sees only the core's
+    // public headers (include/ordos/), so a call past them must fail to build (ORD-23).
+    tmux.flag("/we4013");
     for list in [
         "TMUX_SOURCES",
         "TMUX_OSDEP_SOURCES",
@@ -215,6 +220,7 @@ fn linux(root: &Path, out: &Path) {
     let cmake = cmake_lists(root);
     let mut tmux = cc::Build::new();
     tmux.include(root)
+        .include(root.join("include"))
         .include(root.join("compat"))
         .include(out)
         .include(libevent.join("include"))
@@ -228,7 +234,9 @@ fn linux(root: &Path, out: &Path) {
         .define("UTF8PROC_STATIC", None)
         .define("TMUX_NO_MAIN", None)
         .std("gnu99")
-        .warnings(false);
+        .warnings(false)
+        // As /we4013 on Windows: a piece calls only what the public headers declare.
+        .flag("-Werror=implicit-function-declaration");
     for file in cmake_list(&cmake, "TMUX_SOURCES")
         .iter()
         .map(String::as_str)

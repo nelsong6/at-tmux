@@ -394,6 +394,9 @@ server_client_is_default_key_table(struct client *c, struct key_table *table)
 	return (strcmp(table->name, server_client_get_key_table(c)) == 0);
 }
 
+/* The next client's number (objects.h). */
+static u_int	server_client_next_id;
+
 /* Create a new client. */
 struct client *
 server_client_create(int fd)
@@ -403,6 +406,7 @@ server_client_create(int fd)
 	setblocking(fd, 0);
 
 	c = xcalloc(1, sizeof *c);
+	c->id = server_client_next_id++;
 	c->references = 1;
 	c->peer = proc_add_peer(server_proc, fd, server_client_dispatch, c);
 
@@ -3584,6 +3588,10 @@ server_client_dispatch(struct imsg *imsg, void *arg)
 	}
 
 	datalen = imsg->hdr.len - IMSG_HEADER_SIZE;
+
+	/* A message type a piece registered (connection.h) is that piece's. */
+	if (connection_dispatch(c, imsg))
+		return;
 
 	/*
 	 * The window speaks only its own messages: it has no console, no files

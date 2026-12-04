@@ -393,6 +393,7 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 	}
 	proc_clear_signals(client, 0);
 	server_client_flags = flags;
+	server_low_register();
 
 	if (event_reinit(base) != 0)
 		fatalx("event_reinit failed");

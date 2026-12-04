@@ -682,7 +682,7 @@ cmdq_fire_command(struct cmdq_item *item)
 	    (~state->flags & CMDQ_STATE_NOHOOKS))
 		state->flags |= CMDQ_STATE_LOWTRUST;
 	if ((state->flags & CMDQ_STATE_LOWTRUST) &&
-	    server_low_command(cmd, &tmp) != 0) {
+	    command_gate_command(cmd, &tmp) != 0) {
 		cmdq_error(item, "%s", tmp);
 		free(tmp);
 		retval = CMD_RETURN_ERROR;

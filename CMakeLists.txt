@@ -146,6 +146,7 @@ set(TMUX_SOURCES
     format.c
     format-draw.c
     grid.c
+    handover.c
     grid-reader.c
     grid-view.c
     hyperlinks.c
@@ -169,12 +170,14 @@ set(TMUX_SOURCES
     mode-tree.c
     names.c
     notify.c
+    objects.c
     options.c
     options-table.c
     paste.c
     popup.c
     resident.c
     proc.c
+    registry.c
     regsub.c
     resize.c
     screen.c
@@ -320,6 +323,7 @@ target_compile_definitions(tmux PRIVATE
 target_include_directories(tmux PRIVATE
     ${CMAKE_CURRENT_BINARY_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/compat
     ${CMAKE_CURRENT_SOURCE_DIR}/win32
 )

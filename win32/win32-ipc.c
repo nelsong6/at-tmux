@@ -24,6 +24,9 @@
 #include <string.h>
 
 #include "win32-platform.h"
+
+/* compat/strlcpy.c */
+size_t	strlcpy(char *, const char *, size_t);
 #include <sddl.h>
 
 /*

@@ -157,7 +157,7 @@ extern const struct cmd_entry cmd_unlink_window_entry;
 extern const struct cmd_entry cmd_upgrade_server_entry;
 extern const struct cmd_entry cmd_wait_for_entry;
 
-const struct cmd_entry *cmd_table[] = {
+static const struct cmd_entry *cmd_builtin[] = {
 	&cmd_adopt_pane_entry,
 	&cmd_attach_session_entry,
 	&cmd_bind_key_entry,
@@ -283,6 +283,29 @@ const struct cmd_entry *cmd_table[] = {
 	&cmd_wait_for_entry,
 	NULL
 };
+
+/*
+ * Every command: the core's own, then those the pieces registered
+ * (registry.c), NULL-terminated.
+ */
+const struct cmd_entry **cmd_table = cmd_builtin;
+
+/* Add a command after the others (command_register). */
+void
+cmd_table_add(const struct cmd_entry *entry)
+{
+	const struct cmd_entry	**table;
+	u_int			  n = 0;
+
+	while (cmd_table[n] != NULL)
+		n++;
+	table = xcalloc(n + 2, sizeof *table);
+	memcpy(table, cmd_table, n * sizeof *table);
+	table[n] = entry;
+	if (cmd_table != cmd_builtin)
+		free((void *)cmd_table);
+	cmd_table = table;
+}
 
 /* Instance of a command. */
 /*

@@ -1,0 +1,87 @@
+/*
+ * Permission to use, copy, modify, and distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
+ * IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
+ * OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+
+/*
+ * events.h: what the core tells the pieces (docs/split/interfaces.md 3.2).
+ *
+ * A piece listens at start. Listeners are called in the order they were
+ * registered, at the moment the core reaches that point, with the numbers of
+ * what changed: nothing is queued and nothing polls (kb
+ * ordos-no-polling-between-our-pieces). A piece may raise an event too (a tool
+ * connecting is raised by requests), so another hears it without naming it.
+ *
+ * A listener that needs to answer (a key taken or not) sets the facts' answer.
+ */
+
+#ifndef ORDOS_EVENTS_H
+#define ORDOS_EVENTS_H
+
+#include "ordos/base.h"
+
+enum event_kind {
+	EVENT_SERVER_STARTED,	/* the server is up, before its first loop */
+	EVENT_SERVER_LISTENING,	/* it accepts connections */
+	EVENT_SERVER_ENDING,	/* it is about to exit; text: why */
+	EVENT_LOOP_PASS,	/* each pass of the server loop */
+	EVENT_CHILD_EXITED,	/* pid, status: a child process ended */
+	EVENT_PANE_SPAWNED,	/* pane, pid */
+	EVENT_PANE_EXITED,	/* pane, pid, status: its program ended */
+	EVENT_PANE_GONE,	/* pane: freed */
+	EVENT_TAB_CLOSED,	/* tab */
+	EVENT_CLIENT_LOST,	/* client */
+	EVENT_OPTION_CHANGED,	/* name; session, tab, pane or none */
+	EVENT_CONFIG_LOADED,	/* text: the file sourced */
+	EVENT_DEFAULTS,		/* the built-in bindings are being made */
+	EVENT_NOTIFICATION,	/* name; session, tab, pane, client */
+	EVENT_CHANNEL_SIGNALLED, /* name: a wait-for channel */
+	EVENT_ERROR_LOGGED,	/* text */
+	EVENT_CRASHING,		/* text: the cause */
+	EVENT_COMMAND_RUN,	/* text: the command; client */
+	EVENT_FORMAT_EXPANDING,	/* text: the format */
+	EVENT_KEY_READ,		/* client, key, data */
+	EVENT_KEY_TAKEN,	/* client, key, name: by what */
+	EVENT_KEY_SENT,		/* pane, key */
+	EVENT_KEY_ANSWERED,	/* pane */
+	EVENT_PANE_MESSAGE,	/* pane, data: an at-protocol message it wrote */
+	EVENT_TOOL_CONNECTED,	/* client, pid */
+	EVENT_COUNT
+};
+
+struct event_facts {
+	enum event_kind	 kind;
+	unsigned int	 session;	/* ORDOS_NONE when none */
+	unsigned int	 tab;
+	unsigned int	 pane;
+	unsigned int	 client;
+	long long	 pid;
+	int		 status;
+	unsigned long long key;
+	const char	*name;
+	const char	*text;
+	const void	*data;
+	size_t		 size;
+	int		 answer;	/* a listener's answer, 0 by default */
+};
+
+typedef void (*event_listener)(struct event_facts *, void *);
+
+void	event_listen(enum event_kind, event_listener, void *);
+/* Fill facts with no objects (ORDOS_NONE) for this kind. */
+void	event_facts_init(struct event_facts *, enum event_kind);
+/* Call every listener of facts->kind; returns the last answer set. */
+int	event_raise(struct event_facts *);
+/* Whether anything listens to this kind. */
+int	event_heard(enum event_kind);
+
+#endif /* ORDOS_EVENTS_H */

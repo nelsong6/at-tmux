@@ -41,7 +41,7 @@ AM_CFLAGS += -Wno-deprecated-declarations -Wno-macro-redefined
 endif
 AM_CPPFLAGS += -DDEBUG
 endif
-AM_CPPFLAGS += -iquote.
+AM_CPPFLAGS += -iquote. -I$(srcdir)/include
 endif
 
 # Set flags for Solaris.
@@ -178,6 +178,7 @@ dist_tmux_SOURCES = \
 	grid-reader.c \
 	grid-view.c \
 	grid.c \
+	handover.c \
 	hyperlinks.c \
 	input-keys.c \
 	input.c \
@@ -195,12 +196,14 @@ dist_tmux_SOURCES = \
 	mode-tree.c \
 	names.c \
 	notify.c \
+	objects.c \
 	options-table.c \
 	options.c \
 	paste.c \
 	popup.c \
 	resident.c \
 	proc.c \
+	registry.c \
 	regsub.c \
 	resize.c \
 	screen-redraw.c \

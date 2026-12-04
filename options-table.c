@@ -18,6 +18,7 @@
 
 #include <sys/types.h>
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "tmux.h"
@@ -303,7 +304,7 @@ const struct options_name_map options_other_names[] = {
 };
 
 /* Top-level options. */
-const struct options_table_entry options_table[] = {
+static const struct options_table_entry options_table_builtin[] = {
 	/* Server options. */
 	{ .name = "backspace",
 	  .type = OPTIONS_TABLE_KEY,
@@ -1752,3 +1753,42 @@ const struct options_table_entry options_table[] = {
 
 	{ .name = NULL }
 };
+
+/*
+ * Every option: the core's own, then those the pieces registered
+ * (registry.c), ended by an entry with no name. One array, since an option's
+ * place in it is its index (options_upgrade_baseline).
+ */
+const struct options_table_entry *options_table = options_table_builtin;
+
+/* Add a piece's options, before any option is made from the table. */
+void
+options_table_add(const struct options_table_entry *entries, u_int count)
+{
+	struct options_table_entry	*table;
+	u_int				 n = 0;
+
+	if (global_options != NULL)
+		fatalx("options registered after the table was used");
+	while (options_table[n].name != NULL)
+		n++;
+	table = xcalloc(n + count + 1, sizeof *table);
+	memcpy(table, options_table, n * sizeof *table);
+	memcpy(table + n, entries, count * sizeof *table);
+	if (options_table != options_table_builtin)
+		free((void *)options_table);
+	options_table = table;
+}
+
+/* The table's entry for this option, or NULL. */
+const struct options_table_entry *
+options_table_find(const char *name)
+{
+	const struct options_table_entry	*oe;
+
+	for (oe = options_table; oe->name != NULL; oe++) {
+		if (strcmp(oe->name, name) == 0)
+			return (oe);
+	}
+	return (NULL);
+}

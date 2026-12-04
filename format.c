@@ -3618,6 +3618,8 @@ format_find(struct format_tree *ft, const char *key, int modifiers,
 	struct format_entry		*fe, fe_find;
 	struct environ_entry		*envent;
 	struct options_entry		*o;
+	format_field_cb			 registered;
+	struct format_place		 place;
 	int				 idx;
 	char				*found = NULL, *saved, s[512];
 	const char			*errstr;
@@ -3648,6 +3650,15 @@ format_find(struct format_tree *ft, const char *key, int modifiers,
 				t = fv.u.time.tv.tv_sec;
 		} else
 			found = format_value_text(&fv);
+		goto found;
+	}
+	registered = format_registered(key);
+	if (registered != NULL) {
+		place.client = (ft->c == NULL ? ORDOS_NONE : ft->c->id);
+		place.session = (ft->s == NULL ? ORDOS_NONE : ft->s->id);
+		place.tab = (ft->w == NULL ? ORDOS_NONE : ft->w->id);
+		place.pane = (ft->wp == NULL ? ORDOS_NONE : ft->wp->id);
+		found = registered(&place);
 		goto found;
 	}
 	fe_find.key = (char *)key;

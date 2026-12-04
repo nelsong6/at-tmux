@@ -1,0 +1,76 @@
+/*
+ * Permission to use, copy, modify, and distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
+ * IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
+ * OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+
+/*
+ * options.h: options a piece adds to the table, and reading and setting
+ * options and the environment by scope and number (docs/split/interfaces.md
+ * 2.2 and 3.3).
+ */
+
+#ifndef ORDOS_OPTIONS_H
+#define ORDOS_OPTIONS_H
+
+#include "ordos/base.h"
+
+/* An option's kind; the values are the core's own. */
+enum option_type {
+	OPTION_STRING,
+	OPTION_NUMBER,
+	OPTION_KEY,
+	OPTION_COLOUR,
+	OPTION_FLAG,
+	OPTION_CHOICE,
+	OPTION_COMMAND
+};
+
+/* Where an option lives (an entry's scope may hold several). */
+#define OPTION_SERVER 0x1
+#define OPTION_SESSION 0x2
+#define OPTION_TAB 0x4
+#define OPTION_PANE 0x8
+
+#define OPTION_IS_ARRAY 0x1
+#define OPTION_IS_HOOK 0x2
+#define OPTION_IS_STYLE 0x4
+
+/* The same fields, in the same order, as the core's table entries. */
+struct option_entry {
+	const char		 *name;
+	const char		 *alternative_name;
+	enum option_type	  type;
+	int			  scope;
+	int			  flags;
+
+	unsigned int		  minimum;
+	unsigned int		  maximum;
+	const char		**choices;
+
+	const char		 *default_str;
+	long long		  default_num;
+	const char		**default_arr;
+
+	const char		 *separator;
+	const char		 *pattern;
+
+	const char		 *text;
+	const char		 *unit;
+};
+
+/*
+ * Add a piece's options to the table, before the configuration is read; the
+ * entries are kept, not copied. A name already in the table is fatal.
+ */
+void	option_table_register(const struct option_entry *, unsigned int);
+
+#endif /* ORDOS_OPTIONS_H */

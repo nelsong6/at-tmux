@@ -44,6 +44,22 @@
 #include "tmux-protocol.h"
 #include "xmalloc.h"
 
+/*
+ * The core's public interface (include/ordos/, ORD-23): what the pieces see.
+ * This header is the core's private one and holds the rest.
+ */
+#include "ordos/base.h"
+#include "ordos/answer.h"
+#include "ordos/command.h"
+#include "ordos/connection.h"
+#include "ordos/draw.h"
+#include "ordos/events.h"
+#include "ordos/format.h"
+#include "ordos/handover.h"
+#include "ordos/objects.h"
+#include "ordos/options.h"
+#include "ordos/popup.h"
+
 extern char   **environ;
 
 struct args;
@@ -1668,6 +1684,7 @@ LIST_HEAD(tty_terms, tty_term);
 /* Client terminal. */
 struct tty {
 	struct client	*client;
+	const struct draw_backend *backend; /* a piece's drawing (draw.h), or NULL */
 	struct event	 start_timer;
 	struct event	 clipboard_timer;
 	time_t		 last_requests;
@@ -2077,6 +2094,7 @@ typedef int (*overlay_key_cb)(struct client *, void *, struct key_event *);
 typedef void (*overlay_free_cb)(struct client *, void *);
 typedef void (*overlay_resize_cb)(struct client *, void *);
 struct client {
+	u_int			 id;	/* its number (objects.h), from 0 as clients come */
 	const char		*name;
 	struct tmuxpeer		*peer;
 	struct cmdq_list	*queue;
@@ -2450,7 +2468,6 @@ extern struct options	*global_w_options;
 extern struct environ	*global_environ;
 extern struct timeval	 start_time;
 extern const char	*socket_path;
-const char	*socket_label(const char *);
 char		*socket_label_path(const char *, char **);
 extern const char	*shell_command;
 extern int		 ptm_fd;
@@ -2463,8 +2480,6 @@ uint64_t	 get_timer(void);
 const char	*sig2name(int);
 const char	*find_cwd(void);
 const char	*find_home(void);
-char		*ordos_dir(const char *);
-const char	*getversion(void);
 
 /* proc.c */
 struct imsg;
@@ -2718,7 +2733,9 @@ int		 options_remove_or_default(struct options_entry *, int,
 		     char **);
 
 /* options-table.c */
-extern const struct options_table_entry	options_table[];
+extern const struct options_table_entry	*options_table;
+void	options_table_add(const struct options_table_entry *, u_int);
+const struct options_table_entry *options_table_find(const char *);
 extern const char				*options_table_claude_style;
 extern const struct options_name_map	options_other_names[];
 
@@ -3102,7 +3119,8 @@ int		 cmd_find_from_mouse(struct cmd_find_state *,
 int		 cmd_find_from_nothing(struct cmd_find_state *, int);
 
 /* cmd.c */
-extern const struct cmd_entry *cmd_table[];
+extern const struct cmd_entry **cmd_table;
+void	 cmd_table_add(const struct cmd_entry *);
 const struct cmd_entry *cmd_find(const char *, char **);
 void printflike(3, 4) cmd_log_argv(int, char **, const char *, ...);
 void		 cmd_prepend_argv(int *, char ***, const char *);
@@ -4149,16 +4167,11 @@ enum hanguljamo_state hanguljamo_check_state(const struct utf8_data *,
 
 /* log.c */
 void	log_add_level(void);
-int	log_get_level(void);
 void	log_open(const char *);
 void	log_toggle(const char *);
 void	log_close(void);
 void	log_message(const char *, ...);
-void	log_event(const char *, ...);
 void	log_prune_messages(const char *);
-void printflike(1, 2) log_debug(const char *, ...);
-__dead void printflike(1, 2) fatal(const char *, ...);
-__dead void printflike(1, 2) fatalx(const char *, ...);
 
 /* menu.c */
 #define MENU_NOMOUSE 0x1
@@ -4425,7 +4438,18 @@ void		 sixel_cell_size(struct sixel_image *, u_int *, u_int *);
 struct screen	*sixel_to_screen(struct sixel_image *);
 #endif
 
+/* registry.c: the pieces' registrations, as the core calls through them */
+int		 command_gate_command(struct cmd *, char **);
+int		 command_gate_option(const char *, int, const char *, char **);
+int		 connection_dispatch(struct client *, struct imsg *);
+format_field_cb	 format_registered(const char *);
+const struct popup_provider *popup_provider(void);
+
+/* objects.c */
+struct client	*client_by_id(u_int);
+
 /* server-low.c */
+void			 server_low_register(void);
 int			 server_low_command(struct cmd *, char **);
 int			 server_low_option(const char *, int, const char *,
 			     char **);

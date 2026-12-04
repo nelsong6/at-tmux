@@ -1,0 +1,117 @@
+/*
+ * Permission to use, copy, modify, and distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
+ * IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
+ * OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+
+/*
+ * draw.h: how a client's screen is drawn (docs/split/interfaces.md 3.5).
+ *
+ * The core composes every client's screen and draws it through the client's
+ * drawing backend: the escape-code terminal is the core's own, and a piece may
+ * set another on a client (the window link's cells). The backend reads the
+ * core's terminal model (cursor, scroll region, margins, pen, size) from
+ * struct draw_terminal, which is part of this contract; its own state it keeps
+ * by client number.
+ *
+ * A tap hears what is sent to a client or dropped for it (output recording).
+ * A dialect extends the escape-code terminal (in-band at-protocol).
+ */
+
+#ifndef ORDOS_DRAW_H
+#define ORDOS_DRAW_H
+
+#include "ordos/base.h"
+
+/* The core's terminal model of one client, as the backend may read it. */
+struct draw_terminal {
+	unsigned int	 sx;		/* size */
+	unsigned int	 sy;
+	unsigned int	 xpixel;	/* cell size, 0 if unknown */
+	unsigned int	 ypixel;
+	unsigned int	 cx;		/* cursor */
+	unsigned int	 cy;
+	unsigned int	 rupper;	/* scroll region */
+	unsigned int	 rlower;
+	unsigned int	 rleft;		/* margins */
+	unsigned int	 rright;
+	int		 mode;		/* the core's MODE_* bits */
+};
+
+/* A cell's look: attributes and colours as the core keeps them. */
+struct draw_pen {
+	unsigned short	 attr;
+	int		 fg;
+	int		 bg;
+	int		 us;
+	const char	*link_uri;	/* a hyperlink, or NULL */
+	const char	*link_id;
+};
+
+struct draw_backend {
+	const char	*name;
+	void	(*start)(unsigned int);
+	void	(*stop)(unsigned int);
+	void	(*free)(unsigned int);
+	/* A terminal code the core would send (its TTYC_* number). */
+	void	(*code)(unsigned int, const struct draw_terminal *, int, int,
+		    int, const char *, const char *);
+	void	(*put)(unsigned int, const struct draw_terminal *,
+		    const char *, size_t, unsigned int);
+	void	(*putn)(unsigned int, const struct draw_terminal *,
+		    const char *, size_t, unsigned int);
+	void	(*control)(unsigned int, const struct draw_terminal *,
+		    unsigned char);
+	void	(*clear)(unsigned int, const struct draw_terminal *,
+		    unsigned int, unsigned int, unsigned int, unsigned int);
+	void	(*line_size)(unsigned int, unsigned int, int);
+	void	(*attributes)(unsigned int, const struct draw_pen *);
+	void	(*discard)(unsigned int);
+	void	(*flush)(unsigned int);
+	void	(*title)(unsigned int, const char *);
+	void	(*path)(unsigned int, const char *);
+	void	(*mouse_mode)(unsigned int, int);
+	void	(*bell)(unsigned int);
+	void	(*raise)(unsigned int);
+	void	(*selection)(unsigned int, const char *, const char *, size_t);
+	void	(*set_colours)(unsigned int, int, int, const unsigned int *,
+		    unsigned int);
+	int	(*palette)(unsigned int, unsigned int);
+	void	(*exit)(unsigned int);
+};
+
+/* Draw this client through a backend; NULL gives it back to the terminal. */
+void	draw_backend_set(unsigned int client, const struct draw_backend *);
+
+/* What is sent to a client or dropped for it. */
+struct draw_tap {
+	void	(*sent)(unsigned int, const char *, size_t);
+	void	(*sent_cells)(unsigned int, const void *, size_t);
+	void	(*discarded)(unsigned int, size_t);
+};
+void	draw_tap_register(const struct draw_tap *);
+
+/* An extension of the escape-code terminal's conversation. */
+struct terminal_dialect {
+	const char	*name;
+	/* The terminal is set up: say hello. */
+	void	(*hello)(unsigned int);
+	/*
+	 * A reply from the terminal: how many bytes are this dialect's (0 if
+	 * none, -1 if more are needed).
+	 */
+	int	(*reply)(unsigned int, const char *, size_t);
+	/* The terminal was reset. */
+	void	(*reset)(unsigned int);
+};
+void	terminal_dialect_register(const struct terminal_dialect *);
+
+#endif /* ORDOS_DRAW_H */

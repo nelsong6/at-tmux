@@ -1,0 +1,117 @@
+/*
+ * Permission to use, copy, modify, and distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF MIND, USE, DATA OR PROFITS, WHETHER
+ * IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
+ * OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+
+/*
+ * command.h: commands a piece adds, and what a command asks of the queue
+ * that runs it (docs/split/interfaces.md 2.2, 3.1 and 3.7).
+ *
+ * A piece registers each command once at start (command_register). An entry
+ * names its noun and verb (kb ordos-command-names: "role" "start") and today's
+ * name and alias, by which it is typed until the names phase; that phase
+ * changes only the lookup, so renaming is an edit of the entries.
+ *
+ * A noun belongs to the piece that registers it first; another piece's verb
+ * under it is refused, unless the noun is shared (command_noun_share).
+ */
+
+#ifndef ORDOS_COMMAND_H
+#define ORDOS_COMMAND_H
+
+#include "ordos/base.h"
+
+/* A command as parsed, and the queue item running it; both the core's. */
+struct command;
+struct command_item;
+
+/* What a command's exec returns; the values are the core's own. */
+enum command_result {
+	COMMAND_ERROR = -1,
+	COMMAND_NORMAL = 0,
+	COMMAND_WAIT,
+	COMMAND_STOP
+};
+
+/* What a command's -t or -s names. */
+enum command_find {
+	COMMAND_FIND_PANE,
+	COMMAND_FIND_TAB,
+	COMMAND_FIND_SESSION
+};
+#define COMMAND_FIND_PREFER_UNATTACHED 0x1
+#define COMMAND_FIND_QUIET 0x2
+#define COMMAND_FIND_TAB_INDEX 0x4
+#define COMMAND_FIND_DEFAULT_MARKED 0x8
+#define COMMAND_FIND_EXACT_SESSION 0x10
+#define COMMAND_FIND_EXACT_TAB 0x20
+#define COMMAND_FIND_CANFAIL 0x40
+
+struct command_flag {
+	char			 flag;	/* 't', 's', or 0 for none */
+	enum command_find	 type;
+	int			 flags;	/* COMMAND_FIND_* */
+};
+
+/* Entry flags; the values are the core's own. */
+#define COMMAND_STARTSERVER 0x1
+#define COMMAND_READONLY 0x2
+#define COMMAND_AFTERHOOK 0x4
+#define COMMAND_CLIENT_CFLAG 0x8
+#define COMMAND_CLIENT_TFLAG 0x10
+#define COMMAND_CLIENT_CANFAIL 0x20
+#define COMMAND_WAITS_RESTORE 0x40
+
+struct command_entry {
+	const char		*piece;	/* "roles": who registers it */
+	const char		*noun;	/* "role" */
+	const char		*verb;	/* "start" */
+	const char		*name;	/* today's name, "start-program" */
+	const char		*alias;	/* today's alias, or NULL */
+
+	const char		*args;	/* getopt-style flags, as tmux's */
+	int			 lower;	/* fewest words after the flags */
+	int			 upper;	/* most, -1 for any */
+	const char		*usage;
+
+	struct command_flag	 source;
+	struct command_flag	 target;
+	int			 flags;	/* COMMAND_* */
+
+	enum command_result	 (*exec)(struct command *, struct command_item *);
+};
+
+/*
+ * Add a command. Refused (fatal at start, which is a build fault) when its
+ * name, alias or noun and verb are taken, or its noun belongs to another piece
+ * and is not shared.
+ */
+void	command_register(const struct command_entry *);
+/* Let any piece add verbs under this noun. */
+void	command_noun_share(const char *);
+/* The piece owning a noun, or NULL. */
+const char *command_noun_owner(const char *);
+
+/*
+ * The command gate (3.7): asked before a command from a client below the
+ * server's integrity level runs, and before such a command sets an option.
+ * Returns 0 to allow, or -1 with *cause set (freed by the core). One gate; a
+ * second command_gate_set replaces it. server-low.c's rules are the gate.
+ */
+struct command_gate {
+	int	(*command)(struct command *, char **cause);
+	int	(*option)(const char *name, int index, const char *value,
+		    char **cause);
+};
+void	command_gate_set(const struct command_gate *);
+
+#endif /* ORDOS_COMMAND_H */

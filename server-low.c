@@ -314,3 +314,21 @@ server_low_option(const char *name, int idx, const char *value, char **cause)
 	}
 	return (0);
 }
+
+/* The gate on commands from a client at Low (command.h), the core's own. */
+static int
+server_low_gate_command(struct command *cmd, char **cause)
+{
+	return (server_low_command((struct cmd *)cmd, cause));
+}
+
+static const struct command_gate server_low_gate = {
+	.command = server_low_gate_command,
+	.option = server_low_option
+};
+
+void
+server_low_register(void)
+{
+	command_gate_set(&server_low_gate);
+}

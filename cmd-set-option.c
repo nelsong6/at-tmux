@@ -141,7 +141,7 @@ cmd_set_option_exec(struct cmd *self, struct cmdq_item *item)
 		value = expanded;
 	}
 	if ((cmdq_get_flags(item) & CMDQ_STATE_LOWTRUST) &&
-	    server_low_option(name, idx, args_has(args, 'u') ? NULL : value,
+	    command_gate_option(name, idx, args_has(args, 'u') ? NULL : value,
 	    &cause) != 0) {
 		cmdq_error(item, "%s", cause);
 		free(cause);
