@@ -59,6 +59,10 @@
  */
 #define RESIDENT_FRAME_MAX (16U << 20)
 
+/* The end of a synchronised update, which a menu's frame may hold alone. */
+#define RESIDENT_SYNC_END "\033[?2026l"
+#define RESIDENT_SYNC_END_LEN (sizeof RESIDENT_SYNC_END - 1)
+
 /* A resident that ran this long before exiting is started again at once. */
 #define RESIDENT_RESTART_AFTER 5
 
@@ -478,6 +482,16 @@ resident_update_cb(struct job *job)
 		    r->program, kind, id, len, rm == NULL ? ", not open" : "");
 		switch (kind) {
 		case 'D':
+			/*
+			 * tcell writes the end of each synchronised update on
+			 * its own, so every change came as a second frame
+			 * holding only that, and the overlay was drawn again
+			 * for it; it draws nothing, so once per change (a
+			 * popup keeps no synchronised state to end).
+			 */
+			if (len == RESIDENT_SYNC_END_LEN &&
+			    memcmp(p, RESIDENT_SYNC_END, len) == 0)
+				break;
 			if (rm != NULL)
 				job_resident_output(rm->job, p, len);
 			break;
