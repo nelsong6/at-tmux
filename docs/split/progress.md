@@ -1,4 +1,4 @@
-# Splitting at-tmux into the ordos pieces, in place: progress (ORD-23, TMUX-281)
+# Splitting at-tmux into the ordos pieces, in place: progress (ORD-23, TMUX-281, TMUX-284)
 
 Branch `ord-23-split`, off `att-55-ordos-names` at e668792a. The design is
 `docs/split/interfaces.md` on ordos branch `ord-23-split-design` (5289ee1); this file is what
@@ -14,7 +14,8 @@ phase; command names do not change (the names phase renames by editing the entri
   `handover.h`, and `popup.h` (the popup program provider, 3.8, which the design left
   unplaced). tmux.h includes them; a piece includes only them.
 - One folder per other piece: `platform/`, `roles/`, `move/`, `requests/`, `window/` (the
-  link half), `flight/`. A piece's files move into its folder in its step.
+  link half), `flight/`. A piece's files move into its folder in its step. A piece other
+  pieces call has a public header of its own under `<piece>/include/ordos/` (roles today).
 - Every build is the crate's (build.rs, which reads `CMakeLists.txt`'s lists). Undeclared
   calls are errors (`/we4013`, `-Werror=implicit-function-declaration`), so a piece that calls
   past the public headers fails to build.
@@ -93,8 +94,9 @@ window 21. Regress: see below.
 
 A fix after step 2 (71a74086): `nitems` (and with flight, `printflike`) moved from tmux.h into
 compat.h; the Linux link failed on `nitems` in `platform/osdep-linux-keys.c`. The Linux build
-did not refuse the undeclared call at compile time, so `-Werror=implicit-function-declaration`
-is not taking effect there yet (asked join-ordos-2 for the compile line).
+did not refuse the undeclared call at compile time: `-Werror=implicit-function-declaration`
+did not take effect there (cc's `-w`; see "The Linux build and undeclared calls" below, fixed
+in 84c320d5).
 
 ## Step 3a: flight (done)
 
@@ -209,48 +211,226 @@ depends on roles (the window is started as a role: raise-window calls roles' sta
   by the crate) setting the program table from `ORDOS_PROGRAMS_TABLE`, which is an entry's
   call (src/main.rs does it for the crate).
 
-### R2: roles' files move and use only the public headers (next)
+### R2: roles' files move and use only the public headers (done, 498750e6)
 
-What roles' files still take from tmux.h (`python -I docs/split/uses.py <files>`; started.c
-54 names, at-programs.c 32, cmd-start-program.c 33, cmd-processes.c 16, at-defaults.c 13,
-resident.c 13, cmd-open-outside.c 12, cmd-role.c 11, listening.c 0), beyond roles' own
-declarations (which move into a roles header):
+- Moved into `roles/`: started.c, at-programs.c, at-defaults.c, resident.c, listening.c,
+  cmd-start-program.c, cmd-open-outside.c, cmd-role.c, cmd-processes.c. `roles/roles.h` is
+  roles' own header (compat, xmalloc, the platform's and the public headers, roles' public
+  header); `roles/include/ordos/roles.h` is what the pieces that depend on roles call (the
+  move, the window): starting a role, watching an instance, the record's questions, the
+  residents, and which role a pane's program is. `roles/register.c` holds `roles_register`.
+- roles' seven commands are registered, not in cmd.c's table: start-program (role start),
+  role-ready (role ready), wait-role (role wait), list-processes (role processes), role-usage
+  (role usage), hand-outside (outside open), make-system-session (no noun or verb yet: the
+  names phase gives it one). list-roles stays in server-move.c until the move's step (it
+  reads the move's role list).
+- New public interface, each the same tmux code behind a public name:
+  - command.h: `command_error`, `command_args_get`, `_string`, `_count`, `_strtonum`,
+    `_vector`, `_first_value`, `_next_value`, `command_value_string`, `command_item_client`,
+    `command_continue`, `command_parse`, `command_insert_after` (the item's target, as
+    make-system-session ran the alias), `command_alias`;
+  - base.h: `words_copy`, `words_free`, `words_join` (a program's words), and
+    `world_child_signals` (a forked child, before exec);
+  - objects.h: `client_is_window`, `client_of_process`, `client_active_pane`,
+    `client_caller_pane` (asked of the piece that registered `client_caller_register`:
+    requests), `pane_pid`, `pane_of_pid`, `pane_words`, `pane_folder`, `pane_read_output`,
+    `pane_text`, `pane_succeed` (a successor on the pane's console, Windows: the code that
+    was started.c's `started_spawn_pane`), `pane_take_back`, `key_known`,
+    `session_set_queue_started`;
+  - options.h: `option_server_array_get`, `_array_set`, `option_session_get`, `_set`,
+    `_remove`, `option_entry_name`, `_set`, `_array_set` (EVENT_OPTION_DEFAULT's option),
+    and the environment (`struct environment`: `environment_for_session`, `_put`, `_set`,
+    `_push`, `_free`, `_block`);
+  - jobs.h (new): `job_start` and the job callbacks and flags, out of tmux.h;
+  - answer.h: `answer_message` and the sink's `message`: a piece's command answers with one
+    of the language's messages (RoleInstance, RoleState, Processes, Usages); the core passes
+    it to the sink without reading it, or frees it with the piece's free function. requests'
+    sink puts it in the Answer member its case names (the descriptor's field).
+- The caller's pane stays a question by client number (`client_caller_pane`), not a fact on
+  the request's queue state as interfaces.md 3.6 has it: a command a tool's request runs
+  can queue commands with a state of their own, which carries no sink, and start-program
+  there still found its caller's pane by client. The design's form would change that.
+- roles names no other piece: the move's pane-role helpers (a pane's words, the role of a
+  program's words, a file's folder and stem) are roles' public `roles_pane_words`,
+  `roles_role_of`, `roles_file_folder`, `roles_file_stem`, `roles_pane_role`, which the
+  move calls (the move depends on roles); the move and the window hear EVENT_CLIENT_LOST
+  themselves (`move_register`, and `window_register`, new, called from src/lib.rs); a role's
+  end is logged by roles (the move's `server_move_started_died` was only that log line).
+- Measured: roles' files include no tmux.h; roles calls nothing private (the script's one
+  hit, `popup_provider`, is the public struct's name, which is also a private function's);
+  the field names it reports are public structs' members (`exec`, `start`, `resize`,
+  platform's `line` and `parent`, `value`); uses.py's leftovers are `TAILQ_*` (compat's
+  queue.h) and `menu` (a word in roles' names). The core calls roles by name once: tmux.c's
+  C `main` (not built by the crate) setting the program table, an entry's call.
 
-- the command interface: arguments (`args_get`, `_has`, `_string`, `_strtonum`,
-  `_first_value`, `_next_value`, `_value`, `_to_vector`, `cmd_get_args`, `cmd_free_argv`,
-  `cmd_copy_argv`, `cmd_stringify_argv`, `cmd_get_alias`), the queue (`cmdq_error`, `_print`,
-  `_get_client`, `_continue`, `_get_current`, `_insert_after`, `_new_state`, `_free_state`,
-  `_get_command`, `_append`, `_get_callback`), parsing (`cmd_parse_from_string`,
-  `cmd_parse_and_append`, `cmd_list_free`), and the entries (to `command_register`);
-- options: server and session options by name, arrays (`options_array_get`, `_set`), and the
-  default hook's `options_from_string` on the new option;
-- the environment (`environ_for_session`, `_put`, `_push`, `_set`, `_free`,
-  `_to_win32_block`): an opaque environment in the public interface;
-- jobs (`job_run`, `job_free`, `job_get_*`) for residents;
-- panes by number: their program's pid, words and folder, exited, `input_parse_pane` (feeding
-  a pane), `grid_view_string_cells` and the screen size (a pane's text);
-- clients by number (`client_is_tool`, `_is_dead` exist; a window client's kind is needed);
-- `key_string_lookup_string`, `message_add` (exists), `world_socket_path` (exists),
-  `proc_clear_signals(server_proc)` for a child, `session_set_started`.
-- roles still names the move (`server_move_client_lost`, `_pane_role`, `_pane_words`,
-  `_started_died`), requests (`server_tool_started`, `_role_state`, `_caller_pane`) and the
-  window (`raise_window_client_lost`, `server_window_shown_lost`): the move and the window
-  listen to `EVENT_CLIENT_LOST` themselves; the typed answers go through `answer_message`
-  (answer.h, 3.6); the caller's pane becomes a fact on the request's queue state; the move's
-  pane-role questions become roles' public interface the move calls (the move depends on
-  roles, not the reverse).
+## Step 3d: the window link
+
+### W1: the core draws a window and hands it its messages through registrations (done, 132e4cf6)
+
+- Drawing: tty.c and tty-draw.c call a window's client through its drawing backend
+  (`tty->backend`, draw.h) by client number: start, stop, free, code, put, putn, control,
+  clear, line size, attributes (the core resolves the cell's hyperlink into the pen: only
+  attr, fg, bg and us were ever read from the pen), title, path, mouse mode, selection.
+  input.c asks the backend for a palette colour, server-client.c for the window's exit, and
+  the loop flushes each client's backend and then raises EVENT_DRAWN (new), which the link
+  hears for wait-shown. `tty_draw_terminal` (tty.c) fills the terminal model the backend
+  reads; W1's backend doesn't read it yet (W2 will).
+- tty-cells.c keeps its cell state on a list by client number (`tty_cells_all`) and sets the
+  backend when it makes the cells; its backend functions find the cells by number.
+- MSG_WINDOW reaches server-window.c as a connection type it registers
+  (`window_register`), not from server-client.c by name.
+- Events the link hears in place of the core's calls: EVENT_PANE_MESSAGE (input.c, a pane's
+  at-protocol message), EVENT_PANE_RESET (new: spawn.c and server-fn.c, a pane's program
+  replaced or gone), EVENT_CLIENT_REDRAWN (new: server-client.c, after a client's screen is
+  drawn again: spare space and effect), EVENT_OPTION_APPLIED (the ambience effect set by
+  hand).
+- Measured: core calls into the window link 29 to 6. Left: the in-band at-protocol dialect
+  (`tty_at_hello`, `tty_at_reset`, `tty_at_place`, `tty_at_drop`, `tty_keys_at`), and
+  format.c's `format_cb_at_protocol_version`, which calls `tty_at_version` but has had no
+  table entry since 07863c8f (on att-55-ordos-names, before the split), so
+  `#{at_protocol_version}` expands empty today; left as found, for the hub.
+
+### W2: what is left of the window link (next)
+
+The link's files still include tmux.h: 70 private functions, 81 field names, and the move
+(10: the hand-over encoding, `server_upgrade_request`, `server_move_window_coming`) and roles
+(4, allowed: the window is started as a role). In this order:
+
+1. **The link's per-client state out of `struct tty`**, keyed by client number in the link:
+   `cells` and `at_version`, `at_speaks`, `at_images`/`at_nimages`, `at_background`/`_sent`,
+   `at_spare`/`_sent`, `at_effects`/`at_neffects`, and `window_pane`'s `at_spare_row` (by
+   pane number). Then the dialect becomes `terminal_dialect_register` (draw.h) with the
+   client's number: hello (tty.c `tty_send_requests`), reply (tty-keys.c: change draw.h's
+   `reply` to today's three answers, yes with its size, no, partial), reset (tty.c
+   `tty_close`: the link drops its entry, so finding the client is no longer needed, which
+   is what blocks it today), place (tty.c `tty_cmd_sixelimage`, image-placeholder.c: the
+   core hands a public picture, its at-id, size in pixels and cells, bytes per pixel and
+   pixels, not `struct image`), drop (image.c, image-placeholder.c: the at-id only, which is
+   all `tty_at_drop` reads).
+2. **tty-cells.c reads the terminal model** (`struct draw_terminal`, already passed) instead
+   of `struct tty`: cx, cy, sx, sy, the region and margins, mode; and what else it reads
+   (`tty->cell.attr` in tty_putc stays the core's; `cstyle`, `ccolour`, the mouse-drag
+   fields in `tty_cells_start`, `term`, `timer`, `discarded`) becomes a question or moves
+   to the core's side of the backend call.
+3. **server-window.c's reaches** (the window as a client: attach, identify, keys, mouse,
+   paste, focus, size, detach, set session, overlays, latest client) become objects.h
+   operations by client number, and its command queueing the command.h calls roles already
+   uses.
+4. **cmd-raise-window.c** to the public command interface and roles' public header (it
+   already includes it); `server_move_window_coming` becomes the conductor telling the link
+   a window is coming (interfaces.md 4.1), in the move's step.
+5. **tty-at.c's move request** (`server_upgrade_request` when a terminal speaks another
+   version and the installed build is newer) is dropped, per interfaces.md 4.9: that is a
+   change of behaviour, its own commit.
+6. Then the four files move to `window/`, with `window/window.h` and public headers only.
+
+The picture request join-window-4 adds on `att-128-picture` (the picture of a session's
+window) lands in server-window.c as one more message on the link's connection; it reaches
+this branch by merge, and W2's step 3 converts it with the rest.
+
+## Changes of behaviour to prove first
+
+Each is believed to change nothing anyone sees; none has run.
+
+- 3ea53c06 alone (requests): its client-lost raise lost its braces; fixed in 7938c497.
+- 498750e6 (roles R2): roles' seven commands are registered, so `list-commands` and the
+  palette list them in name order among the rest (split-1 noted the same for flight). The
+  move's and the window's client-lost work runs after requests' instead of inside roles'
+  (all of it continues queue items for the lost client).
+- 132e4cf6 (W1): the ambience effect set by hand reaches terminals after
+  options_push_changes' rename and cursor work and after flight's listener, not first.
+- 84c320d5: the Linux C build now refuses an undeclared call at compile time (below), so a
+  Linux build may now fail where it linked before; that is the point.
+
+## The Linux build and undeclared calls (found)
+
+cc's `warnings(false)` adds GCC's `-w`, which drops a warning before
+`-Werror=implicit-function-declaration` can make it an error, so an undeclared call compiled
+and failed only at link (`nitems`, 71a74086's run). Checked here with gcc 9 in WSL: `-w` with
+the flag exits 0 on an undeclared call; `-Wall -Wno-all` with it exits 1. build.rs now gives
+`-Wall`, `-Wno-all` and the flag (84c320d5). The 71a74086 link failure itself was stale
+objects (build.rs's rerun-if-changed named the .c files, not the headers: join-ordos-2);
+build.rs now reruns when tmux.h, tmux-protocol.h, upgrade-v1-keys.h or a piece's folder
+changes (498750e6).
+
+## Step 4, written down (not started): each piece hands over its own part
+
+Today one stream, `server-upgrade.c` (UPGRADE_VERSION 5), written by `upgrade_save`
+(1921-2028) and read by `server_upgrade_restore` (2597-2856); the conductor's run is
+`upgrade_run` (Windows 2151-2240, Unix 2333-2410): `upgrade_flush_clients` (2161),
+`upgrade_spawn`, `upgrade_stop_panes` (2191), `upgrade_save` and the writer thread,
+`upgrade_wait_ack` (30 s), then EVENT_SERVER_ENDING "handed over" (2213) and `_exit`; on any
+failure `upgrade_resume_panes` (2228) and a redraw. The busy check is `upgrade_busy`
+(1683-1764), asked from `server_upgrade_loop` (2460) each pass.
+
+What each piece hands over today, by where it is written and read:
+
+| Piece | Written (save) | Read (restore) | What | Refers to |
+| --- | --- | --- | --- | --- |
+| platform | `upgrade_save` 1946-1967: `win32_ipc_export` (discovery pipe, port, nonces, the low pipe as `@ordos-low-pipe`), `win32_socket_export` of the listening socket (Unix: the fd number, kept open); 1979 `win32_pane_names_export` (the jobs' completion port); hidden options `@ordos-names-port`, `@ordos-processes`, `@ordos-untold-jobs` (osdep-windows.c) ride in the global options (1983) | 2674-2690 the socket; 2703 `win32_pane_names_import`; 2705 the low pipe; 2764 `win32_ipc_import` | handles the new process takes | nothing |
+| sessions | 1969-1974 start time, next session, tab and pane numbers; 1983, 1990-1991 global server, session and tab options; 1992 global environment (`upgrade_save_environ` 382); 1993 key tables (`upgrade_save_keys` 468); 1994 paste buffers; 2001 each tab (`upgrade_save_window` 1142: options, layout 851, each pane `upgrade_save_pane` 940: console handle, screen 734, palette 913, copy mode, `@ordos-readiness` among its options); 2012 each session (`upgrade_save_session` 1267); 2019 each client (`upgrade_save_client` 1419: connection, terminal, size, theme, session $N, control state, reported colours) | 2700, 2714-2715 options (`upgrade_old_keys` for v1); 2724 environment; 2726 keys (`upgrade_restore_keys` 636, defaults merged 591-635); 2727 paste; 2735 tabs (`upgrade_restore_window` 1191, panes 1011-1141); 2742 sessions (1309); 2754 clients (1538); then 2781 each pane's job held, 2811 consoles resumed and watched, 2821 sizes, 2826 terminals asked again, 2835 `session_set_changed` | the core's objects | its own numbers; a client's session by $N |
+| requests | 1982 `server_tool_errors_export` puts the kept errors in `@ordos-errors` (global options), 1984 `_exported`; inside each tool client's record, 1489 `server_tool_upgrade_save` (subscriptions); busy: 1699 `server_tool_busy(ORDOS_NONE)` and per tool client 1728 | 2701 `server_tool_errors_import`; inside the client's record 1644 `server_tool_upgrade_restore`; 2836 `server_tool_moved` (Moved to subscribers) | kept errors and their next number; each tool's subscriptions | client number |
+| window | inside each window client's record, 1490-1492: no side panel (0), then `tty_cells_upgrade_save` (tty-cells.c 1097: palette, at-images sent, spare space, background, effect names, Draw numbering); terminal clients' at-protocol state is not carried (they are asked again, 2826) | 1649-1651 `upgrade_skip_panel`, `tty_cells_upgrade_restore` (1123); 1629 a window client's cells made at its size (`server_window_tty`), `TTY_INHERITED` | the window's drawing state | client number; image at-ids |
+| roles | `started_save` writes the started record to `@ordos-started` on every change (pid, id, readiness, ready, job name, pane + 1, role, held, words), carried in the global options (1983) | 2777 `started_adopt` (each still running back in the record, its job held by name, its end watched); 2834 EVENT_DEFAULTS_LATE (at-defaults.c queues programs.conf and the session set's start) | the record of what the world started | pane %N, pid, job name |
+| move | `@ordos-move-answer`, `@ordos-move-id`, `@ordos-move-window` (server-move.c) in the global options | 2837 `server_move_restored` (answers the asker, starts the window again) | the move's own answer and the window to start | role instance ids, move id |
+| flight | nothing in the stream; EVENT_SERVER_ENDING "handed over to N" (2213) marks the record, and EVENT_SERVER_STARTED with "handed" keeps the old recording | (its listener) | the flight record's note | nothing |
+
+Pane export and import (`server_upgrade_export_pane` 2863, `server_upgrade_import_pane`
+2961) write and read one pane's record with the same functions as the move: in step 4 they
+become sessions' own commands over the sessions part's pane record (interfaces.md 4.5).
+
+**The parts, versions and order (v6).** Each part starts at version 1 in stream v6
+(`"ordos-move"`, 6, the client protocol version, then name, version, length and bytes per
+part, interfaces.md 4.5). The order is interfaces.md 4.3's table, which keeps today's:
+
+| Phase | Order | Today |
+| --- | --- | --- |
+| busy | platform, sessions, requests | `upgrade_busy`: conpty, a restore, a job, a connecting client; then requests' busy before panes and clients (the one difference: only which reason shows) |
+| prepare (old) | sessions | `upgrade_flush_clients`, prompt history |
+| spawn | conductor | `upgrade_spawn` with the state and answer pipes |
+| quiesce (old) | sessions | `upgrade_stop_panes` |
+| save (old) | platform, sessions, requests, window, roles, move, flight | as the table above, top to bottom |
+| restore (new) | the same | as written |
+| adopt (new) | platform, roles, sessions | `win32_ipc_import`; `started_adopt`; each pane's job |
+| answer | conductor | "ok"; the old build exits with no handlers |
+| start (new) | sessions | consoles resumed, sizes, terminals asked again |
+| moved (new) | roles, sessions, requests, move | EVENT_DEFAULTS_LATE, `session_set_changed`, `server_tool_moved`, `server_move_restored` |
+
+Two orders inside today's single stream are not part boundaries and have to be split with
+care: requests' subscriptions and the window's drawing state are inside each client's record
+(sessions'), so in v6 each piece writes a list of (client number, its bytes) and the sessions
+part restores clients first; and the hidden options are written inside the global options,
+so each leaves them for its own part (interfaces.md 4.8) and sessions stops carrying them.
+
+**What the v5 reader keeps, for the cutover's bridge only** (interfaces.md 4.5): the frame
+of a v5 stream, read by the conductor in today's order; it hands sessions the whole stream
+from the ids object to the clients, with two hooks that pass each tool client's subscription
+bytes to requests (`server_tool_upgrade_restore` at version 5) and each window client's
+drawing bytes to the window (`tty_cells_upgrade_restore`, after `upgrade_skip_panel`); and
+after the global options are read, each hidden option to its piece at version 5:
+`@ordos-started` to roles, `@ordos-errors` to requests, `@ordos-move-*` to the move,
+`@ordos-low-pipe`, `@ordos-names-port`, `@ordos-processes`, `@ordos-untold-jobs` to the
+platform. v1 to v4 (`upgrade_legacy_key`, upgrade-v1-keys.h, `upgrade_old_keys`) go with the
+cutover build, as interfaces.md says.
 
 ## What has run where
 
 | Head | Step | Windows here (-j 4) | upstairspc |
 | --- | --- | --- | --- |
 | 2f5b71e4 | 1 frame | built | Windows and Linux: fmt, build, clippy, Rust tests (events 12, requests 30 + 12 ignored, window 21; Linux 12, 13 + 5, 21) |
-| be9a400c | 2 platform | built | Windows: fmt, build, clippy, tests as above; Linux build failed to link (`nitems`) |
-| 71a74086 | nitems fix | built | Windows regress invalid (Defender quarantined the build's tmux.exe, 10 of 74 ran) |
-| 007fc0f3 | 3a flight | built | the runner's last full cycle (both regress suites) is running on it |
+| be9a400c | 2 platform | built | Windows: fmt, build, clippy, tests as above; Linux build failed to link (`nitems`, stale objects) |
+| 71a74086 | nitems fix | built | Windows regress invalid (Defender quarantined the build's tmux.exe, 10 of 74 ran); its requests suite failed processes_are_recorded_per_pane_and_role (list-processes refused at Low), which passed on 007fc0f3 |
+| 007fc0f3 | 3a flight | built | Windows: fmt, clippy 0; build 101 only from a stale ordos-wer build script naming the area's old folder (not the branch: `cargo clean -p ordos-wer`), so regress staged be9a400c's crash helper; tests events 12, requests 30 + 12 ignored, window 21; regress 74 of 74. Linux: fmt, build, clippy 0; tests events 12, requests 13 + 5 ignored, window 21; regress 42 of 42 |
 | 3ea53c06 | 3b requests | built, Rust tests compiled, not run | nothing (never run it alone: its client-lost raise is fixed in 7938c497) |
 | 7938c497 | 3c roles R1 | built | nothing |
+| 84c320d5 | Linux flag | (Linux only) | nothing |
+| 498750e6 | 3c roles R2 | built and linked, Rust tests linked (`cargo build --tests`); changed files syntax-checked with gcc 9 in WSL | nothing |
+| 132e4cf6 | 3d window W1 | built and linked, Rust tests linked (`cargo test --no-run`); changed files syntax-checked with gcc 9 in WSL | nothing |
+
+The WSL checks are `gcc -fsyntax-only` with build.rs's Linux flags; WSL here is Ubuntu 20.04
+(glibc 2.31), which lacks `strlcpy`, `strlcat` and `closefrom`, so those three are reported
+for unchanged files too and are not the branch's.
 
 ## Next
 
-Roles R2 (above), then the window link, then the move (step 4), then the crates (step 5).
+W2 (above), then the move (step 4, as written down above), then the crates (step 5).
