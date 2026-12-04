@@ -26,7 +26,11 @@ fn main() {
     b.include(&here);
 
     let mut files = ordos_build::piece_files(&root, "window");
-    files.extend(["window/tty-cells.c", "window/server-window.c"].iter().map(|f| f.to_string()));
+    files.extend(
+        ["window/tty-cells.c", "window/server-window.c"]
+            .iter()
+            .map(|f| f.to_string()),
+    );
     ordos_build::add_files(&mut b, &root, &files);
     b.compile("ordos_window");
 

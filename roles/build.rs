@@ -2,7 +2,7 @@
 //! compiled with the core's configuration (ordos-build) against the public headers of
 //! the pieces it depends on and the language's.
 //!
-//! (at-defaults.c, the built-in defaults, is the entry's from the defaults step on.)
+//! (at-defaults.c, the built-in defaults, is the entry's: defaults/, the root crate.)
 
 fn main() {
     let root = ordos_build::root();
@@ -16,7 +16,7 @@ fn main() {
     b.include(here.join("include"));
     b.include(&here);
 
-    let mut files = ordos_build::piece_files(&root, "roles");
+    let files = ordos_build::piece_files(&root, "roles");
     ordos_build::add_files(&mut b, &root, &files);
     b.compile("ordos_roles");
 

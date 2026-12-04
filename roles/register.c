@@ -98,24 +98,6 @@ roles_on_client_lost(struct event_facts *ef, __unused void *data)
 }
 
 static void
-roles_on_defaults(__unused struct event_facts *ef, __unused void *data)
-{
-	at_defaults_init();
-}
-
-static void
-roles_on_defaults_late(__unused struct event_facts *ef, __unused void *data)
-{
-	at_defaults_late();
-}
-
-static void
-roles_on_option_default(struct event_facts *ef, __unused void *data)
-{
-	at_defaults_option(ef->data);
-}
-
-static void
 roles_on_config_sourcing(struct event_facts *ef, __unused void *data)
 {
 	/* What the last programs.conf set goes before this one. */
@@ -158,9 +140,6 @@ roles_register(void)
 	event_listen(EVENT_PANE_GONE, roles_on_pane_gone, NULL);
 	/* Before requests', as the lost client's wait-roles end first. */
 	event_listen_first(EVENT_CLIENT_LOST, roles_on_client_lost, NULL);
-	event_listen(EVENT_DEFAULTS, roles_on_defaults, NULL);
-	event_listen(EVENT_DEFAULTS_LATE, roles_on_defaults_late, NULL);
-	event_listen(EVENT_OPTION_DEFAULT, roles_on_option_default, NULL);
 	event_listen(EVENT_CONFIG_SOURCING, roles_on_config_sourcing, NULL);
 	event_listen(EVENT_CONFIG_SOURCED, roles_on_config_sourced, NULL);
 }

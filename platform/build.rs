@@ -84,11 +84,7 @@ fn main() {
     let event_config = if windows { "msvc" } else { "linux" };
     let logline = dep.join("logline").join("c");
 
-    let mut published = vec![
-        here.join("include"),
-        here.clone(),
-        here.join("compat"),
-    ];
+    let mut published = vec![here.join("include"), here.clone(), here.join("compat")];
     if windows {
         published.push(here.join("win32"));
     }
@@ -111,7 +107,15 @@ fn main() {
     ordos_build::add_files(&mut b, &root, &files);
     b.compile("ordos_platform");
 
-    libraries(&dep, event_config, if windows { LIBEVENT_WINDOWS } else { LIBEVENT_LINUX });
+    libraries(
+        &dep,
+        event_config,
+        if windows {
+            LIBEVENT_WINDOWS
+        } else {
+            LIBEVENT_LINUX
+        },
+    );
 
     ordos_build::publish_include(&published);
     if !windows {

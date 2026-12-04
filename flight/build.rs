@@ -12,7 +12,7 @@ fn main() {
     ordos_build::include_piece(&mut b, "sessions");
     b.include(&here);
 
-    let mut files = ordos_build::piece_files(&root, "flight");
+    let files = ordos_build::piece_files(&root, "flight");
     ordos_build::add_files(&mut b, &root, &files);
     b.compile("ordos_flight");
 

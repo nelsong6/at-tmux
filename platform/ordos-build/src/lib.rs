@@ -58,8 +58,8 @@ pub fn build(config: Option<&Path>) -> cc::Build {
             .std("c11")
             .warnings(false);
         for warning in [
-            "4005", "4018", "4028", "4047", "4090", "4133", "4146", "4244", "4267", "4456",
-            "4457", "4701", "4702", "4996",
+            "4005", "4018", "4028", "4047", "4090", "4133", "4146", "4244", "4267", "4456", "4457",
+            "4701", "4702", "4996",
         ] {
             b.flag(format!("/wd{warning}"));
         }
@@ -128,7 +128,9 @@ pub fn publish_include(folders: &[PathBuf]) {
 /// The repository's root, from a piece folder's crate (the folder above it).
 pub fn root() -> PathBuf {
     let dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("cargo sets it"));
-    dir.parent().expect("a piece's folder is in the repo").to_path_buf()
+    dir.parent()
+        .expect("a piece's folder is in the repo")
+        .to_path_buf()
 }
 
 /// CMakeLists.txt, with LF line ends: a Windows checkout has CRLF, and the lists are read
@@ -217,8 +219,8 @@ pub fn publish_commands(folder: &Path) {
     let mut entries: Vec<String> = Vec::new();
     for file in files {
         println!("cargo:rerun-if-changed={}", file.display());
-        let text = fs::read_to_string(&file)
-            .unwrap_or_else(|error| panic!("{}: {error}", file.display()));
+        let text =
+            fs::read_to_string(&file).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
         entries.extend(command_entries(&text));
     }
     entries.sort();

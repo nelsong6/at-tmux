@@ -12,13 +12,13 @@
 use at_language as _;
 // Each piece that is a crate of its own: named so its C is linked (a crate nothing names
 // isn't, and its build script's libraries with it).
-use ordos_platform as _;
-use ordos_sessions as _;
 use ordos_flight as _;
-use ordos_roles as _;
-use ordos_requests as _;
-use ordos_window as _;
 use ordos_move as _;
+use ordos_platform as _;
+use ordos_requests as _;
+use ordos_roles as _;
+use ordos_sessions as _;
+use ordos_window as _;
 
 use std::ffi::{c_char, c_int, CString, OsString};
 
@@ -32,6 +32,8 @@ unsafe extern "C" {
     fn roles_register();
     fn move_register();
     fn window_register();
+    /// The built-in defaults (defaults/, this crate's C): ordos/ordos's.
+    fn defaults_register();
     /// registry.c: let every piece add verbs under a noun (`command_noun_share`).
     fn command_noun_share(noun: *const c_char);
     /// cmd-start-program.c: the world's file name in its folder.
@@ -99,6 +101,7 @@ fn register() {
         roles_register();
         move_register();
         window_register();
+        defaults_register();
     });
 }
 

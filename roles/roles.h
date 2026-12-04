@@ -54,11 +54,6 @@ char		*started_log_path(const char *);
 void		 listening_take(void);
 void		 listening_tell(void);
 
-/* at-defaults.c */
-void		 at_defaults_option(const void *);
-void		 at_defaults_init(void);
-void		 at_defaults_late(void);
-
 /* at-programs.c */
 int		 at_programs_conf(const char *);
 void		 at_programs_clear(void);

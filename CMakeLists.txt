@@ -210,7 +210,8 @@ set(TMUX_SOURCES
     flight/key-trace.c
     flight/register.c
     flight/tty-record.c
-    roles/at-defaults.c
+    defaults/at-defaults.c
+    defaults/register.c
     roles/at-programs.c
     roles/cmd-open-outside.c
     roles/cmd-processes.c

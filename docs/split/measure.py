@@ -9,7 +9,7 @@
 import collections, json, os, re, sys
 
 root = sys.argv[1] if len(sys.argv) > 1 else '.'
-PIECES = ['platform', 'roles', 'move', 'requests', 'window', 'flight']
+PIECES = ['platform', 'roles', 'move', 'requests', 'window', 'flight', 'defaults']
 # Before a piece's files move into its folder, they are known by name.
 FILES = {
     'roles': ['started.c', 'cmd-start-program.c', 'cmd-role.c', 'cmd-processes.c',

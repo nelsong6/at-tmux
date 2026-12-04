@@ -33,7 +33,11 @@ fn main() {
     b.objects(glue);
 
     let mut files = ordos_build::piece_files(&root, "requests");
-    files.extend(["requests/server-tool.c", "requests/fields.c"].iter().map(|f| f.to_string()));
+    files.extend(
+        ["requests/server-tool.c", "requests/fields.c"]
+            .iter()
+            .map(|f| f.to_string()),
+    );
     ordos_build::add_files(&mut b, &root, &files);
     b.compile("ordos_requests");
 
