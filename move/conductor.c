@@ -557,7 +557,7 @@ move_run(char **cause)
 static pid_t
 move_spawn(int state, int ack, char **cause)
 {
-	char		 env[64], *argv[6];
+	char		 env[64], *argv[7];	/* exe, -v, -v, -D, -S, path, NULL */
 	const int	*fds;
 	pid_t		 pid;
 	u_int		 i, nfds;
