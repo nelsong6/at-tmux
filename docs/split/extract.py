@@ -14,8 +14,16 @@ apart. With --history each piece's repo is a clone of at-tmux run through git fi
 the piece's paths, today's and those its files had before the split moved them, renamed to where
 they land, so `git log` and blame carry on across the split; sessions is at-tmux itself, unfiltered
 (the hub's ruling: transferred and renamed ordos/sessions), with one commit per piece removing what
-that piece took; then the stand-alone change is one commit in each. --build runs `cargo build -j 4` in each, in the extraction order, at below-normal priority on
-Windows, with one target folder for all.
+that piece took; then the stand-alone change is one commit in each. Each filtered repo's head is
+checked against the head's files, path for path and blob for blob, before anything else runs.
+--build runs `cargo build -j 4` in each, in the extraction order, at below-normal priority on
+Windows, with one target folder for all. With --history, each repo new in the organization
+(NEW) then gets one more commit, its first files: README sections, AGENTS.md, .gitignore, a
+workspace of its own and its Cargo.lock (TMUX-304).
+
+The language is copied beside the repos as OUT/repos/language/gen, and every Cargo.toml names
+it as `../language/gen/rust`, where ordos/language's checkout sits, so no commit names a folder
+of the PC that ran this.
 """
 
 import argparse
@@ -26,6 +34,7 @@ import subprocess
 import sys
 import tarfile
 import io
+import textwrap
 
 # The order the extraction runs in: each repo depends only on those before it.
 ORDER = ["platform", "sessions", "flight", "roles", "requests", "window", "move", "ordos"]
@@ -251,7 +260,10 @@ def archive(repo, head, dest_root):
     os.makedirs(src)
     data = subprocess.run(["git", "-C", repo, "archive", head], check=True, capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(data)) as t:
-        t.extractall(src, filter="data")
+        try:
+            t.extractall(src, filter="data")
+        except TypeError:  # a Python before tarfile's filters (3.12; Ubuntu 20.04's 3.8)
+            t.extractall(src)
     return src
 
 
@@ -272,13 +284,56 @@ def copy_piece(name, src, files, dest):
         shutil.copy2(os.path.join(src, f), os.path.join(dest, f))
 
 
+def blobs(repo, ref):
+    """Each file's blob id at ref, by path."""
+    out = subprocess.run(
+        ["git", "-C", repo, "ls-tree", "-r", ref],
+        check=True, capture_output=True, text=True,
+    ).stdout
+    found = {}
+    for line in out.splitlines():
+        meta, path = line.split("\t", 1)
+        found[path] = meta.split()[2]
+    return found
+
+
+def same_as_head(name, repo, head, dest, files):
+    """The filtered repo's head holds exactly the head's files the piece takes, each where it
+    lands and with the head's content: history rewriting that lost or kept a file stops the
+    extraction here, not at a build that fails for a reason nobody can see."""
+    want = {}
+    source = blobs(repo, head)
+    for f in files:
+        to = lands(f, SPEC[name]["take"])
+        if to is not None:
+            want[to] = source[f]
+    for f in EVERY:
+        want[f] = source[f]
+    have = blobs(dest, "HEAD")
+    wrong = sorted(
+        [f"missing {p}" for p in want if p not in have]
+        + [f"extra {p}" for p in have if p not in want]
+        + [f"differs {p}" for p in want if p in have and have[p] != want[p]]
+    )
+    if wrong:
+        sys.exit(f"{name}: the filtered head isn't the head's files:\n  " + "\n  ".join(wrong[:40]))
+    print(f"{name}: the filtered head is the head's {len(want)} files", flush=True)
+
+
 def filter_repo(name, repo, head, dest, files):
     """A clone of at-tmux at head, filtered to the piece's paths with its history."""
     if os.path.exists(dest):
         remove(dest)
     run(["git", "clone", "--no-local", "--no-tags", repo, dest])
     run(["git", "checkout", "-q", "-B", "main", head], cwd=dest)
-    args = ["git", "filter-repo", "--force", "--refs", "main"]
+    # --no-ff: by default, where the filter leaves a merge's first parent an ancestor of its
+    # second, filter-repo drops that parent, and the changes the merge carried relative to it
+    # are lost. The renames' branch took the crates in by such merges (the split's 647fd64a
+    # and c4717250, whose names-side parents touch no platform file), so platform lost its
+    # Cargo.toml, lib.rs and ordos-build/Cargo.toml (extract-1, TMUX-304). --prune-degenerate
+    # never also keeps them, but with every empty upstream merge (flight 272 commits, not 27).
+    # same_as_head() below refuses any repo whose filtered head isn't the head's files.
+    args = ["git", "filter-repo", "--force", "--refs", "main", "--no-ff"]
     rules = SPEC[name]["take"] + SPEC[name]["before"]
     seen = set()
     for src, dst in rules:
@@ -305,6 +360,7 @@ def filter_repo(name, repo, head, dest, files):
         elif dst not in ("",) and not dst.endswith("/") and dst != src:
             args += ["--path-rename", f"{src}:{dst}"]
     run(args, cwd=dest)
+    same_as_head(name, repo, head, dest, files)
     # What the piece leaves to another (platform's compat/utf8proc.c is sessions').
     for f in SPEC[name]["leave"]:
         landed = lands(f, SPEC[name]["take"])
@@ -320,8 +376,10 @@ def standalone(name, dest, lists, language):
     with open(os.path.join(dest, "sources.cmake"), "w", newline="\n") as f:
         f.write(sources_cmake(name, lists))
 
-    # Every Cargo.toml: the language by its path here (by its release tag in the real repo).
-    lang = language.replace("\\", "/")
+    # Every Cargo.toml: the language beside the piece, where ordos/language's checkout sits
+    # (main() puts the given language there), until it is named by its release tag. A path
+    # relative to the repo, so the commit names no folder of this PC.
+    lang = "../language/gen/rust"
     for folder, _, names in os.walk(dest):
         if ".git" in folder.split(os.sep) or "dep" in folder.split(os.sep):
             continue
@@ -411,7 +469,7 @@ def sessions(repo, head, dest, files, owner, src, history):
             with open(listed, "w", newline="\n") as f:
                 f.write("\n".join(leaving) + "\n")
             run(["git", "rm", "-q", "--pathspec-from-file", listed], cwd=dest)
-            run(["git", "-c", "user.name=split", "-c", "user.email=split@localhost", "commit", "-q",
+            run(["git", "commit", "-q",
                  "-m", f"The {piece} piece leaves for ordos/{piece}, with its history (ORD-23)"],
                 cwd=dest)
         # Sessions' crate to the root, and the utf8proc adapter only it compiles.
@@ -429,6 +487,140 @@ def sessions(repo, head, dest, files, owner, src, history):
         target = os.path.join(dest, to)
         os.makedirs(os.path.dirname(target) or dest, exist_ok=True)
         shutil.copy2(os.path.join(src, f), target)
+
+
+# The repos the extraction makes new in the organization (ordos/sessions is at-tmux itself;
+# the window link joins ordos/window and the entry ordos/ordos), each given its first files.
+NEW = ["platform", "flight", "roles", "requests", "move"]
+
+# Each new repo's pieces of ours: what it builds against, and what builds against it.
+USES = {
+    "platform": ([], ["sessions", "flight", "roles", "requests", "window", "move", "ordos"]),
+    "flight": (["platform", "sessions"], ["ordos"]),
+    "roles": (["platform", "sessions", "language"], ["window", "move", "ordos"]),
+    "requests": (["platform", "sessions", "language"], ["move", "ordos"]),
+    "move": (["platform", "sessions", "roles", "requests", "window", "language"], ["ordos"]),
+}
+
+# What the piece's own crate is, in a line, after its README's opening paragraph.
+SHAPE = {
+    "platform": "A workspace of three crates: `ordos-platform` (this folder: the C above, "
+                "libevent and logline from `dep/`), `ordos-build` (the helper every piece "
+                "compiles its C with: the compile configuration from `config/`, the lists from "
+                "each repo's `sources.cmake`) and `ordos-wer` (`wer/`, the crash helper DLL "
+                "ordos ships beside ordos.exe).",
+    "flight": "One crate, `ordos-flight`: this folder's C, compiled with `ordos-build` against "
+              "the public headers of the pieces it builds against.",
+    "roles": "One crate, `ordos-roles`: this folder's C, compiled with `ordos-build`; its public "
+             "header is `include/ordos/`.",
+    "requests": "One crate, `ordos-requests`: this folder's C, compiled with `ordos-build`; its "
+                "public header is `include/ordos/`.",
+    "move": "One crate, `ordos-move`: this folder's C, compiled with `ordos-build` against "
+            "every piece's public headers.",
+}
+
+
+def repo_files(name, dest):
+    """A new repo's first files beyond its code: README sections, AGENTS.md, .gitignore,
+    and, for a single crate, a workspace of its own so cargo never looks above the checkout."""
+    uses, used_by = USES[name]
+    org = "https://forgejo.romaine.life/ordos"
+    link = lambda p: f"[ordos/{p}]({org}/{p})"
+    readme = os.path.join(dest, "README.md")
+    with open(readme, encoding="utf-8") as f:
+        opening = f.read().rstrip("\n")
+    # The opening paragraph names at-tmux's design document by a path that isn't in this repo.
+    opening = opening.replace("docs/split/interfaces.md", "ordos's docs/split/interfaces.md")
+    def listed(items):
+        items = [link(p) for p in items]
+        return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+    builds = listed(uses) if uses else "nothing of ours"
+    users = listed(used_by) + (" builds" if len(used_by) == 1 else " build")
+    if name == "platform":
+        building = "It names nothing of ours, so it builds on its own:"
+    else:
+        building = ("Its neighbours are named by path (`../platform`, `../language/gen/rust`) "
+                    "until each has a\nrelease tag; until then build it with its neighbours' "
+                    "checkouts beside it, named as the\norganization's repos are:")
+    if name == "platform":
+        reach = ("reaches it only through its public headers (`include/ordos/`, "
+                 "`include/compat.h`, `include/xmalloc.h`): it calls nothing of ours above it.")
+    elif os.path.isdir(os.path.join(dest, "include", "ordos")):
+        reach = ("reaches it only through its public header (`include/ordos/`) and the "
+                 f"registrations it makes when the entry calls `{name}_register`.")
+    else:
+        reach = ("reaches it only through the registrations it makes when the entry calls "
+                 f"`{name}_register`: it has no public header.")
+    fits = textwrap.fill(
+        "ordos is one program, `ordos.exe`, built from pieces that are repos of their own. This "
+        f"one builds against {builds}; {users} against it. Another piece {reach}", 95,
+        break_long_words=False, break_on_hyphens=False)
+    text = f"""{opening}
+
+{textwrap.fill(SHAPE[name], 95)}
+
+## How it fits
+
+{fits}
+
+Its history is at-tmux's: the repo was extracted from
+[nelsong6/at-tmux](https://forgejo.romaine.life/nelsong6/at-tmux) (now ordos/sessions) with
+`git filter-repo`, each file on the name it had before the split moved it, so `git log` and
+blame read through the split, and the commit messages keep their work packages (TMUX-, ATT-,
+ORD-). The extraction is `docs/split/extract.py` on at-tmux's `ord-23-extract` branch.
+
+## Building and testing
+
+{building}
+
+    cargo build -j 4
+
+It has no tests of its own: every test needs the whole program, so the Rust tests and the
+regress scripts run in [ordos/ordos](https://forgejo.romaine.life/ordos/ordos), which links
+every piece. Its own CI (the `ci-rust` suite, Linux and Windows) formats, lints and builds it.
+
+## Releases
+
+A library (`release-module`): a merge that changes the code takes the next `vX.Y.N` tag and
+publishes its source; no PC installs it. merge-queue (`anvil-cargo`) bumps the `tag = "…"` of
+every repo that takes it, and a change to a public header that spans pieces lands with theirs
+as one set (`anvil-sets`).
+
+## Licence
+
+ISC, as tmux's: [COPYING](COPYING).
+"""
+    with open(readme, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+    agents = f"""# Working on ordos/{name}
+
+This is the {name} piece of ordos (README.md): one of the repos `ordos.exe` is built from,
+whose entry and tests are ordos/ordos.
+
+- Public headers (`include/ordos/`) are the piece's interface. A change to one is a change to
+  every piece that reads it: open those repos' pull requests together and link them as
+  dependencies, so they land as one set.
+- Build with `cargo build -j 4` with the neighbours' checkouts beside this one (README,
+  Building and testing). Keep jobs capped on a PC in use.
+- No tests live here. A change's proof is ordos/ordos's tests run against it: its Rust tests
+  and its regress scripts.
+- Never end a process by image name on any PC: end only what you started, by the PID you
+  recorded.
+- Its files keep the names they had in at-tmux before the split, so blame and `git log
+  --follow` read through it; don't rename a file without a reason of its own.
+"""
+    with open(os.path.join(dest, "AGENTS.md"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(agents)
+
+    with open(os.path.join(dest, ".gitignore"), "w", newline="\n") as f:
+        f.write("/target/\n")
+
+    if name != "platform":  # platform's Cargo.toml has its workspace already (standalone())
+        _edit(os.path.join(dest, "Cargo.toml"),
+              lambda t: t.rstrip("\n") + "\n\n# A repo of its own: cargo looks no higher "
+                                         "than this checkout.\n[workspace]\n")
 
 
 def main():
@@ -464,6 +656,12 @@ def main():
 
     repos = os.path.join(a.out, "repos")
     os.makedirs(repos, exist_ok=True)
+    # The language beside the pieces, where each Cargo.toml names it (standalone()): its gen/
+    # folder, since gen/rust's build compiles gen/c.
+    language = os.path.join(repos, "language")
+    if os.path.exists(language):
+        remove(language)
+    shutil.copytree(os.path.dirname(os.path.abspath(a.language)), os.path.join(language, "gen"))
     failed = []
     for name in ORDER:
         dest = os.path.join(repos, name)
@@ -479,11 +677,17 @@ def main():
         standalone(name, dest, lists, a.language)
         if a.history:
             run(["git", "add", "-A"], cwd=dest)
-            run(["git", "-c", "user.name=split", "-c", "user.email=split@localhost", "commit",
-                 "-q", "-m", f"The {name} piece stands alone (ORD-23)"], cwd=dest)
+            run(["git", "commit", "-q", "-m", f"The {name} piece stands alone (ORD-23)"],
+                cwd=dest)
         if a.build and build(dest, os.path.join(a.out, "target")) != 0:
             failed.append(name)
             break
+        if a.history and name in NEW:
+            repo_files(name, dest)
+            run(["git", "add", "-A"], cwd=dest)
+            run(["git", "commit", "-q", "-m",
+                 f"The {name} repo's first files: README, AGENTS.md, .gitignore, its own "
+                 f"workspace and lock (ORD-23, TMUX-304)"], cwd=dest)
     if a.build:
         print("built: " + ", ".join(n for n in ORDER if n not in failed)
               if not failed else f"FAILED at {failed[0]}", flush=True)
