@@ -1179,10 +1179,22 @@ fn until_shown(world: &World, id: u32, text: &str) {
     let deadline = Instant::now() + WAIT;
     loop {
         let shown = world.tmux(&["capture-pane", "-p", "-t", &format!("%{id}")]);
-        if String::from_utf8_lossy(&shown.stdout).contains(text) {
+        let shown = String::from_utf8_lossy(&shown.stdout).to_string();
+        if shown.contains(text) {
             return;
         }
-        assert!(Instant::now() < deadline, "pane %{id} never showed {text}");
+        let state = world.tmux(&[
+            "list-panes",
+            "-a",
+            "-F",
+            "#{pane_id} #{pane_pid} #{pane_dead} #{pane_start_command}",
+        ]);
+        assert!(
+            Instant::now() < deadline,
+            "pane %{id} never showed {text}: {shown}
+{}",
+            String::from_utf8_lossy(&state.stdout)
+        );
         std::thread::sleep(Duration::from_millis(100));
     }
 }
