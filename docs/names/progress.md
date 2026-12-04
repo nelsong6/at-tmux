@@ -167,3 +167,27 @@ Checks: `cargo build -j 4 --tests` at below-normal priority: clean; roles/at-pro
 syntax-checked in WSL (`-Wall` too): clean. Asked runner-3 for the Windows Rust tests and the
 14 changed regress scripts (11 Windows, 3 Linux) on 8a2fab35; the full cycle waits for the
 ord-23-split merge (the hub sends split-6's green head).
+
+## Step 4d and the language's interface (names-3, TMUX-293)
+
+- 60c2cdd5: runner-3 on 8a2fab35 found every server exiting as it started: `command confirm
+  -p"..." tab close`, where confirm takes its command as one argument. The confirms (& and x,
+  the at defaults' C-w) quote their command; C-t's `-R` command is `'tab new'`; the C-n
+  prompt reads "new session name:" again (the renamer took its "new" for an alias). The
+  legacy defaults (builds before TMUX-207) are back to the old text those builds sent, and
+  they and `upgrade_is_default` compare an older build's binding by what it parses to
+  (`key_bindings_print_parsed`). Scanned C defaults, regress and Rust for other two-word names
+  in one-argument slots (confirm, if-shell, run-shell -C, prompts, menus, -R): none.
+- 1c9b18e0: the public command interface at-protocol ord-23-names' glue calls
+  (`command_values_*`, `command_parse_values`, `command_add_event_arg`, `command_spoken`,
+  `command_list_new`, `command_list_append`; `command_value_string` NULL for commands), in
+  answer.c. Additive: the 5484c15 glue still builds. @at-menu passes fzt-automate `--tab`.
+- Waiting on the language's generated files (its generate fails in protoc on 846e272,
+  `at.MenuOpen` defined twice; names-lang-2 fixes it, runner-3 copies gen/ here): then
+  Cargo.toml's path moves to at-protocol ord-23-names, and requests/glue.c, server-tool.c
+  (`SERVER_TOOL_EMITTER` arguments too), server-move.c, spawn.c and cmd-start-program.c take
+  the renamed C names (users.md's at-tmux@ord-23-names section), the `at_glue_extra_from_*`
+  and `at_glue_answer_*` signatures take `struct command` and `struct command_item`, and
+  format.c's 38 field callbacks become `format_cb_tab_*` with `FORMAT_VALUE_TAB`.
+- Not built here: `RoleStart.mover` (`role start -M`, counted by `server_move_start_asked`):
+  the move's code, which split-6 is reworking on ord-23-split.
