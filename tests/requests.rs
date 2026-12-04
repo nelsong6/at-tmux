@@ -2124,6 +2124,134 @@ fn a_pane_the_move_restarts_keeps_its_start_environment() {
     );
 }
 
+/// A pane exported from one world into another (`replicant show`: the replicant's build
+/// exports its pane, your ordos adopts it with split-window -M) keeps running when the world it
+/// came from moves (its upgrade-server): its program is the adopter's now. proofs-5's p11 on
+/// r1 and r2: t1's cmd.exe, shown in the host, exited 1 about a second after t1's hand-over,
+/// while it survived the host's own move (TMUX-300). Both worlds log at -v; with ATT55_LOG set
+/// their folders, the logs in them, are kept and named on stderr. The pane is asked once the
+/// old build has ended: alive, its shell runs a tmux that sets @shown alive; dead, A's
+/// pane-died hook sets @shown died; each then signals shownend, which the test waits on.
+#[test]
+#[cfg(windows)]
+fn a_shown_pane_outlives_the_move_of_the_world_it_came_from() {
+    let exe = env!("CARGO_BIN_EXE_tmux");
+    let dir = std::path::Path::new(exe).parent().unwrap();
+    assert!(
+        dir.join("conpty.dll").exists() && dir.join("OpenConsole.exe").exists(),
+        "upgrade-server needs conpty.dll and OpenConsole.exe beside {exe}"
+    );
+    let a = World::start_verbose("showa");
+    let b = World::start_verbose("showb");
+    eprintln!("world A {} in {}", a.name, a.dir.display());
+    eprintln!("world B {} in {}", b.name, b.dir.display());
+    let tool = connect(&a);
+    let line = |world: &World, args: &[&str]| {
+        let out = world.tmux(args);
+        assert!(
+            out.status.success(),
+            "{args:?} in {}: {}",
+            world.name,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    line(&a, &["set-option", "-g", "remain-on-exit", "on"]);
+    line(
+        &a,
+        &["set-hook", "-g", "pane-died", "set-option -g @shown died"],
+    );
+    line(
+        &a,
+        &["set-hook", "-ag", "pane-died", "wait-for -S shownend"],
+    );
+
+    // B's pane runs cmd.exe, as t1's shown pane did, and A adopts it.
+    let shown = line(
+        &b,
+        &["new-window", "-d", "-P", "-F", "#{pane_id}", "cmd.exe"],
+    );
+    let shown_id: u32 = shown.trim_start_matches('%').parse().unwrap();
+    until_shown(&b, shown_id, ">");
+    let a_pid = line(&a, &["display-message", "-p", "#{pid}"]);
+    let file = b.path("moved-pane");
+    line(&b, &["export-pane", "-p", &a_pid, "-t", &shown, &file]);
+    let adopted = line(
+        &a,
+        &[
+            "split-window",
+            "-d",
+            "-t",
+            "primary",
+            "-M",
+            &file,
+            "-P",
+            "-F",
+            "#{pane_id}",
+        ],
+    );
+    let adopted_id: u32 = adopted.trim_start_matches('%').parse().unwrap();
+    let program = pane_pid(&a, adopted_id);
+    line(
+        &a,
+        &["send-keys", "-t", &adopted, "echo BEFORE_MOVE", "Enter"],
+    );
+    until_shown(&a, adopted_id, "\nBEFORE_MOVE");
+    eprintln!("the shown pane {adopted} in A runs pid {program}");
+
+    // B's move: upgrade-server onto this build, and its old build's end.
+    let old = line(&b, &["display-message", "-p", "#{pid}"]);
+    let old: u32 = old.parse().unwrap();
+    line(&b, &["upgrade-server", exe]);
+    assert!(
+        exits_within(old, WAIT),
+        "B's old build {old} never ended after its upgrade-server"
+    );
+
+    // Then the pane is asked: its shell answers, or the hook says it died.
+    let probe = format!(
+        "\"{exe}\" -L {} set-option -g @shown alive ; wait-for -S shownend",
+        a.name
+    );
+    line(&a, &["send-keys", "-t", &adopted, &probe, "Enter"]);
+    tool.wait(at_language::Wait {
+        channel: "shownend".into(),
+    })
+    .expect("wait for shownend");
+    let outcome = line(&a, &["show-options", "-gv", "@shown"]);
+    if outcome != "alive" {
+        let status = a.tmux(&[
+            "display-message",
+            "-p",
+            "-t",
+            &adopted,
+            "dead #{pane_dead} status #{pane_dead_status}",
+        ]);
+        let screen = a.tmux(&["capture-pane", "-p", "-t", &adopted]);
+        let mut logs = String::new();
+        for world in [&a, &b] {
+            for entry in std::fs::read_dir(&world.dir).unwrap() {
+                let path = entry.unwrap().path();
+                let name = path.file_name().unwrap().to_string_lossy().to_string();
+                if !name.ends_with(".log") {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap_or_default();
+                for l in text.lines().filter(|l| {
+                    l.contains(&program.to_string()) || l.contains(&adopted) || l.contains(&shown)
+                }) {
+                    logs.push_str(&format!("{name}: {l}\n"));
+                }
+            }
+        }
+        panic!(
+            "the shown pane {adopted} (pid {program}) {outcome} after B's move: {}\nscreen:\n{}\nlog lines naming it:\n{logs}",
+            String::from_utf8_lossy(&status.stdout).trim(),
+            String::from_utf8_lossy(&screen.stdout)
+        );
+    }
+}
+
 /// A role may have several starts that declare different readiness (feed's listener is up
 /// once it connects, its views once started), so the move judges each copy by its own start:
 /// a system window's pane carries its start's (@ordos-readiness, which at-programs.c sets),
