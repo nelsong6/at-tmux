@@ -667,7 +667,7 @@ objects (build.rs's rerun-if-changed named the .c files, not the headers: join-o
 build.rs now reruns when tmux.h, tmux-protocol.h, upgrade-v1-keys.h or a piece's folder
 changes (498750e6).
 
-## Step 4, written down (not started): each piece hands over its own part
+## Step 4, written down before it was built: each piece hands over its own part
 
 Today one stream, `server-upgrade.c` (UPGRADE_VERSION 5), written by `upgrade_save`
 (1921-2028) and read by `server_upgrade_restore` (2597-2856); the conductor's run is
@@ -786,6 +786,79 @@ cutover build, as interfaces.md says.
   only which reason shows first changes, as interfaces.md 4.3 says); moved (sessions' focus
   update now runs before Moved to subscribers and the asker's answer, which keep their order).
 
+### Item 2: each piece's own part
+
+| Part | Commit | Version 1 holds | Restored / adopted | Covered by |
+| --- | --- | --- | --- | --- |
+| platform | d593b55c | the listening socket; on Windows the discovery pipe, its port and nonces, the low pipe, the jobs' completion port, and the platform's records (names port, jobs not yet told, ended processes), which the core now keeps in its own table (`handover_platform_state_*`) rather than hidden options | first; adopts the discovery pipe first | every move test; `errors_logged_before_a_subscribe_reach_it`, regress `win32-programs.sh` |
+| sessions | 204cd6d9, 6cd5a37f, f6f7d3cd, a6778934 | ids (with the next client number), options, environment, keys, buffers, tabs and panes, sessions, clients (each ending with its number) | second; attaches its clients in adopt, after every part has restored; holds each pane's job | every move test |
+| requests | d0e9f04c | kept errors and their next number; each tool by number with its subscriptions, Waits and WaitMoves | after sessions; Moved on moved and failed | `errors_logged_before_a_subscribe_reach_it`, `an_idle_tool_is_carried_by_a_move`, `a_subscription_outlives_the_sessions_roles_move`, `a_wait_move_reaching_the_old_build_is_carried` |
+| window | 38b15c8e | each window client by number with its drawing state; the link makes the cells as it reads | after requests | `carried_across_upgrade_server`, `upgrade_server_with_a_menu_open`, `a_whole_move_with_a_menu_open` |
+| roles | 90ef2f1c, 43cdab8b, 46a4c0df | the started record, noted on every change (each line's job named while it can still be looked up) | after the window; adopted before sessions' adopt | `a_successor_outlives_the_sessions_roles_upgrade`, `a_moved_sessions_role_starts_no_background_role_again`, `a_carried_connection_places_what_it_starts` |
+| move | d4509399 | the last move number, the answer handed to the new build, the windows it starts | last; answers on moved, fails its pending roles on failed | `move_with_the_sessions_role_answers_by_wait_move`, `a_wait_move_reaching_the_old_build_is_carried`, `move_told_where_opens_a_window` |
+| flight | none | carries nothing: its "handed over" is its EVENT_SERVER_ENDING listener, its kept recording EVENT_SERVER_STARTED's "handed" | | regress `win32-flight.sh` (upgrade-server reports nothing) |
+
+Found by runner-2 and runner-3, each fixed in its own commit:
+
+- **Client numbers were not carried** (d0e9f04c, 38b15c8e; fixed 6cd5a37f): the new build gave
+  restored clients new numbers, so requests' and the window's parts found none of theirs.
+  sessions now writes each client's number and the next one; the bridge gives v5 clients new
+  numbers and keys their kept bytes by those.
+- **A window's session was set before its cells existed** (38b15c8e; fixed f6f7d3cd): the new
+  build died ("the new server exited"). Clients are attached in sessions' adopt, after every
+  part's restore, before "ok".
+- **roles' part compiled out** (90ef2f1c; fixed 46a4c0df): `HAVE_SERVER_UPGRADE` is defined by
+  handover.h, which roles' header did not include, so no roles part was saved and a role
+  successor's job closed with the old build. The conductor now refuses a move whose table names
+  a part nobody registered. (43cdab8b, noting the record per change rather than at save, was an
+  earlier guess at this failure; it keeps the old timing of the job names and stays.)
+
+Other changes of behaviour: the busy reasons of requests come after sessions' (only which shows
+first); sessions' focus update runs before Moved and the asker's answer; `@ordos-started`,
+`@ordos-errors`, `@ordos-move-*`, `@ordos-low-pipe` and the platform's three records are no longer
+options anyone can read (`show -s`); `@ordos-readiness` stays a pane option (set from the command
+line and the program table, carried with the pane's options).
+
+### Item 3: stream v6 and the v5 reader (2b54f1a1, test 4a7da994)
+
+- The new build reads v6 and, of tmux's streams, only version 5. What the v5 reader still
+  reads, for the cutover's bridge only: the frame (`"tmux-upgrade"`, 5, the protocol version)
+  in the conductor; the body as sessions' part at `HANDOVER_OLD_STREAM | 5` (v6's sessions
+  layout plus the socket object at its start, the bytes after each tool's and window's client
+  record, kept by client number for requests and the window, the side panel's zero); and the
+  hidden options in the global options, which each piece takes at the old version
+  (`@ordos-started` roles, `@ordos-errors` requests, `@ordos-move-*` the move,
+  `@ordos-low-pipe` and the three records the platform). Every other part is restored at the
+  old version with nothing to read. A release after every home PC has cut over deletes it.
+- Gone: v1's numbered keys (upgrade-v1-keys.h, `upgrade_legacy_key`), the footer layout test,
+  the pre-v3 pane layout, the pre-v4 side panel entries, pane files other than version 5.
+- `a_v5_stream_from_tmuxs_release_restores` (requests.rs, Windows, ignored by default): tmux's
+  installed release serves a world on the test's own socket, its upgrade-server hands it to
+  this build, which keeps the pane, its program (still answering keys) and its screen.
+- 4a7da994 alone does not build (it took the header's removal with the test); 2b54f1a1 is the
+  code.
+
+### Owed to the proofs window (written down, not run here)
+
+1. **The rehearsal from Nelson's live tmux release.** On a PC with the release installed, a
+   throwaway world from the release's tmux.exe (`-L <name>`, never `at`), with what the live world
+   has that crosses the bridge: a person's terminal attached in a pane of an outer server, a
+   window (at-terminal) attached, a tool subscribed with a Wait, a role started outside panes
+   with a successor, a pane program's successor, kept errors, a menu resident. Then the release's
+   `upgrade-server <ordos build>`. Check: the new build is the server; every pane, program and
+   job survives the release's exit; the window keeps drawing (its cells, pictures, background);
+   the tool gets Moved and its Wait answers; the started record lists the role and its
+   successor (`list-roles`); kept errors replay; `list-processes` shows the ended records; the
+   world's log has `upgrade: reading tmux's stream version 5` in the new build's -vv log and no
+   hidden `@ordos-*` option left (`show -s`). Then a second move, ordos to ordos, from that world.
+2. **A move between two ordos builds that differ in the sessions role, in a world.** Two builds
+   of this branch whose `roles.json` differ only in the sessions role; `ordos move` from the first
+   to the second with the same set attached as above. Check the per-role answers (`moved` for
+   sessions, `unchanged` for the rest), that the stream's parts are platform, sessions, requests,
+   window, roles, move (the old build's -vv log lists each with its size), that every pane and
+   role survives, and a refused case: a build whose table names a part it doesn't register
+   refuses the move and the old copy carries on.
+
 ## What has run where
 
 | Head | Step | Windows here (-j 4) | upstairspc |
@@ -811,6 +884,16 @@ cutover build, as interfaces.md says.
 | eb133d84 | 3d window W2.5 | built and linked (cargo build -j 4); every C file syntax-checked in WSL | nothing |
 | d723e8b4 | review fix (check_exit) | built and linked (cargo build -j 4) | nothing |
 | c37edf79 | review fix (ClientDetached's name) | built and linked (cargo build -j 4); every C file syntax-checked in WSL (177: only strlcpy, strlcat, closefrom and SYS_pidfd_getfd) | nothing |
+| 9897ebde | merge of att-55-ordos-names b99aab0d | built (cargo build -j 4) | runner-2: Windows fmt, build, clippy 0; events 12, requests 35 + 12 ignored, window 25; regress 74 of 74. Linux the same: events 12, requests 14 + 5 ignored, window 25; regress 42 of 42 |
+| 204cd6d9 | 4 item 1 conductor | built; every C file syntax-checked in WSL | runner-2: the 12 move tests named then, Windows, 12 passed |
+| d0e9f04c | 4 requests | built; WSL check | runner-2: move tests, Windows: 8 of 12 failed (client numbers) |
+| 38b15c8e | 4 window | built; WSL check | runner-2: 30 move tests, Windows: 19 passed, 9 failed (client numbers; cells) |
+| 6cd5a37f | client numbers | built; WSL check | runner-2: 26 passed, 3 failed (the window's three upgrade tests) |
+| f6f7d3cd | attach after parts | built; WSL check | runner-3: a_successor_outlives_the_sessions_roles_upgrade alone passed |
+| 90ef2f1c | 4 roles | built; WSL check | runner-2: 28 passed, 1 failed (the successor test); regress win32-programs and win32-upgrade passed |
+| 43cdab8b | record noted per change | built; WSL check | runner-3: the same 28 and 1; both regress passed; the log showed no roles part |
+| d4509399, 46a4c0df, d593b55c, a6778934 | move, roles fix, platform, sessions | built; WSL check | full cycle asked of runner-3 on a6778934 |
+| 4a7da994, 2b54f1a1 | 4 item 3 | built, Rust tests compiled (cargo build --tests -j 4); WSL check | full cycle and the bridge test asked of runner-3 on 2b54f1a1 |
 
 The WSL checks are `gcc -fsyntax-only` with build.rs's Linux flags; WSL here is Ubuntu 20.04
 (glibc 2.31), which lacks `strlcpy`, `strlcat` and `closefrom`, so those three are reported
