@@ -1820,14 +1820,15 @@ fn wait_role_e_answers_once_the_role_has_ended_with_all_it_printed() {
     let world = World::start("waitend");
     let tool = connect(&world);
     let build = fake_role_build(&world, "e");
+    // Started outside panes from the fake build's own file (a role start would run the
+    // world's own file, whose words begin with the role's name), as the move's tests do.
     let start = |role: &str| {
         connect(&world)
             .start_program(StartProgram {
                 program: Some(role_program(&build, role)),
-                role: true,
                 ..Default::default()
             })
-            .expect("start-program -R")
+            .expect("start-program")
     };
     let three = start("threelines");
     let state = tool
