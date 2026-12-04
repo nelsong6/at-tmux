@@ -198,104 +198,125 @@ key_bindings_first_default(struct key_table *table)
 /*
  * Defaults since changed, as builds before TMUX-207 had them: those builds
  * send no defaults with an upgrade, so a binding still exactly one of these is
- * taken as never changed. Remove once no server runs such a build.
+ * taken as never changed. Written as those builds had them, old command names
+ * and all, and compared by what they parse to. Remove once no server runs such
+ * a build.
  */
 #define LEGACY_WINDOW_MENU \
-	" '#{?#{>:#{session_tabs},1},,-}Swap Left' 'l' {tab swap -t:-1}" \
-	" '#{?#{>:#{session_tabs},1},,-}Swap Right' 'r' {tab swap -t:+1}" \
-	" '#{?pane_marked_set,,-}Swap Marked' 's' {tab swap}" \
+	" '#{?#{>:#{session_windows},1},,-}Swap Left' 'l' {swap-window -t:-1}" \
+	" '#{?#{>:#{session_windows},1},,-}Swap Right' 'r' {swap-window -t:+1}" \
+	" '#{?pane_marked_set,,-}Swap Marked' 's' {swap-window}" \
 	" ''" \
-	" 'Kill' 'X' {tab kill}" \
-	" 'Respawn' 'R' {tab respawn -k}" \
-	" '#{?pane_marked,Unmark,Mark}' 'm' {pane select -m}" \
-	" 'Rename' 'n' {command prompt -FI \"#W\" {tab rename -t '#{tab_id}' -- '%%'}}" \
+	" 'Kill' 'X' {kill-window}" \
+	" 'Respawn' 'R' {respawn-window -k}" \
+	" '#{?pane_marked,Unmark,Mark}' 'm' {select-pane -m}" \
+	" 'Rename' 'n' {command-prompt -FI \"#W\" {rename-window -t '#{window_id}' -- '%%'}}" \
 	" ''" \
-	" 'New After' 'w' {tab new -a}" \
-	" 'New At End' 'W' {tab new}"
+	" 'New After' 'w' {new-window -a}" \
+	" 'New At End' 'W' {new-window}"
 #define LEGACY_PANE_MENU \
-	" '#{?#{m/r:(copy|view)-mode,#{pane_mode}},Go To Top,}' '<' {pane send-keys -X history-top}" \
-	" '#{?#{m/r:(copy|view)-mode,#{pane_mode}},Go To Bottom,}' '>' {pane send-keys -X history-bottom}" \
+	" '#{?#{m/r:(copy|view)-mode,#{pane_mode}},Go To Top,}' '<' {send -X history-top}" \
+	" '#{?#{m/r:(copy|view)-mode,#{pane_mode}},Go To Bottom,}' '>' {send -X history-bottom}" \
 	" ''" \
-	" '#{?#{&&:#{buffer_size},#{!:#{pane_in_mode}}},Paste #[underscore]#{=/9/...:buffer_sample},}' 'p' {buffer paste}" \
+	" '#{?#{&&:#{buffer_size},#{!:#{pane_in_mode}}},Paste #[underscore]#{=/9/...:buffer_sample},}' 'p' {paste-buffer}" \
 	" ''" \
-	" '#{?mouse_word,Search For #[underscore]#{=/9/...:mouse_word},}' 'C-r' {shell if -F '#{?#{m/r:(copy|view)-mode,#{pane_mode}},0,1}' 'pane copy-mode -t='; pane send-keys -Xt= search-backward -- \"#{q:mouse_word}\"}" \
-	" '#{?mouse_word,Type #[underscore]#{=/9/...:mouse_word},}' 'C-y' {pane copy-mode -q; pane send-keys -l -- \"#{q:mouse_word}\"}" \
-	" '#{?mouse_word,Copy #[underscore]#{=/9/...:mouse_word},}' 'c' {pane copy-mode -q; buffer set -- \"#{q:mouse_word}\"}" \
-	" '#{?mouse_line,Copy Line,}' 'l' {pane copy-mode -q; buffer set -- \"#{q:mouse_line}\"}" \
+	" '#{?mouse_word,Search For #[underscore]#{=/9/...:mouse_word},}' 'C-r' {if -F '#{?#{m/r:(copy|view)-mode,#{pane_mode}},0,1}' 'copy-mode -t='; send -Xt= search-backward -- \"#{q:mouse_word}\"}" \
+	" '#{?mouse_word,Type #[underscore]#{=/9/...:mouse_word},}' 'C-y' {copy-mode -q; send-keys -l -- \"#{q:mouse_word}\"}" \
+	" '#{?mouse_word,Copy #[underscore]#{=/9/...:mouse_word},}' 'c' {copy-mode -q; set-buffer -- \"#{q:mouse_word}\"}" \
+	" '#{?mouse_line,Copy Line,}' 'l' {copy-mode -q; set-buffer -- \"#{q:mouse_line}\"}" \
 	" ''" \
-	" '#{?mouse_hyperlink,Type #[underscore]#{=/9/...:mouse_hyperlink},}' 'C-h' {pane copy-mode -q; pane send-keys -l -- \"#{q:mouse_hyperlink}\"}" \
-	" '#{?mouse_hyperlink,Copy #[underscore]#{=/9/...:mouse_hyperlink},}' 'h' {pane copy-mode -q; buffer set -- \"#{q:mouse_hyperlink}\"}" \
+	" '#{?mouse_hyperlink,Type #[underscore]#{=/9/...:mouse_hyperlink},}' 'C-h' {copy-mode -q; send-keys -l -- \"#{q:mouse_hyperlink}\"}" \
+	" '#{?mouse_hyperlink,Copy #[underscore]#{=/9/...:mouse_hyperlink},}' 'h' {copy-mode -q; set-buffer -- \"#{q:mouse_hyperlink}\"}" \
 	" ''" \
-	" 'Horizontal Split' 'h' {pane split -h}" \
-	" 'Vertical Split' 'v' {pane split -v}" \
+	" 'Horizontal Split' 'h' {split-window -h}" \
+	" 'Vertical Split' 'v' {split-window -v}" \
 	" ''" \
-	" '#{?#{>:#{tab_panes},1},,-}Swap Up' 'u' {pane swap -U}" \
-	" '#{?#{>:#{tab_panes},1},,-}Swap Down' 'd' {pane swap -D}" \
-	" '#{?pane_marked_set,,-}Swap Marked' 's' {pane swap}" \
+	" '#{?#{>:#{window_panes},1},,-}Swap Up' 'u' {swap-pane -U}" \
+	" '#{?#{>:#{window_panes},1},,-}Swap Down' 'd' {swap-pane -D}" \
+	" '#{?pane_marked_set,,-}Swap Marked' 's' {swap-pane}" \
 	" ''" \
-	" 'Kill' 'X' {pane kill}" \
-	" 'Respawn' 'R' {pane respawn -k}" \
-	" '#{?pane_marked,Unmark,Mark}' 'm' {pane select -m}" \
-	" '#{?#{>:#{tab_panes},1},,-}#{?tab_zoomed_flag,Unzoom,Zoom}' 'z' {pane resize -Z}"
+	" 'Kill' 'X' {kill-pane}" \
+	" 'Respawn' 'R' {respawn-pane -k}" \
+	" '#{?pane_marked,Unmark,Mark}' 'm' {select-pane -m}" \
+	" '#{?#{>:#{window_panes},1},,-}#{?window_zoomed_flag,Unzoom,Zoom}' 'z' {resize-pane -Z}"
 static const struct {
 	const char	*table;
 	const char	*key;
 	const char	*cmd;
 } key_bindings_legacy[] = {
 	{ "prefix", "&",
-	  "command confirm -p\"tab kill #W? (y/n)\" tab kill" },
+	  "confirm-before -p\"kill-window #W? (y/n)\" kill-window" },
 	{ "prefix", "x",
-	  "command confirm -p\"pane kill #P? (y/n)\" pane kill" },
+	  "confirm-before -p\"kill-pane #P? (y/n)\" kill-pane" },
 	{ "prefix", "<",
-	  "menu open -xW -yW -T '#[align=centre]#{tab_index}:#{tab_name}' "
+	  "display-menu -xW -yW -T '#[align=centre]#{window_index}:#{window_name}' "
 	  LEGACY_WINDOW_MENU },
 	{ "prefix", ">",
-	  "menu open -xP -yP -T '#[align=centre]#{pane_index} (#{pane_id})' "
+	  "display-menu -xP -yP -T '#[align=centre]#{pane_index} (#{pane_id})' "
 	  LEGACY_PANE_MENU },
 	{ "root", "MouseDown3Status",
-	  "menu open -t= -xW -yW -T '#[align=centre]#{tab_index}:#{tab_name}' "
+	  "display-menu -t= -xW -yW -T '#[align=centre]#{window_index}:#{window_name}' "
 	  LEGACY_WINDOW_MENU },
 	{ "root", "M-MouseDown3Status",
-	  "menu open -t= -xW -yW -T '#[align=centre]#{tab_index}:#{tab_name}' "
+	  "display-menu -t= -xW -yW -T '#[align=centre]#{window_index}:#{window_name}' "
 	  LEGACY_WINDOW_MENU },
 	{ "root", "MouseDown3Pane",
-	  "shell if -Ft= '#{||:#{mouse_any_flag},#{&&:#{pane_in_mode},#{?#{m/r:(copy|view)-mode,#{pane_mode}},0,1}}}' { pane select -t=; pane send-keys -M } { menu open -t= -xM -yM -T '#[align=centre]#{pane_index} (#{pane_id})' "
+	  "if -Ft= '#{||:#{mouse_any_flag},#{&&:#{pane_in_mode},#{?#{m/r:(copy|view)-mode,#{pane_mode}},0,1}}}' { select-pane -t=; send -M } { display-menu -t= -xM -yM -T '#[align=centre]#{pane_index} (#{pane_id})' "
 	  LEGACY_PANE_MENU " }" },
 	{ "root", "M-MouseDown3Pane",
-	  "menu open -t= -xM -yM -T '#[align=centre]#{pane_index} (#{pane_id})' "
+	  "display-menu -t= -xM -yM -T '#[align=centre]#{pane_index} (#{pane_id})' "
 	  LEGACY_PANE_MENU },
 };
+
+/*
+ * Commands as this build prints them, or NULL if they don't parse. A binding
+ * an older build sends is text in its own spelling (before ORD-23, the old
+ * command names), so two bindings are compared by what they parse to.
+ */
+char *
+key_bindings_print_parsed(const char *text)
+{
+	struct cmd_parse_input	 pi;
+	struct cmd_parse_result	*pr;
+	char			*s;
+
+	memset(&pi, 0, sizeof pi);
+	pi.flags = CMD_PARSE_NOALIAS;
+	pr = cmd_parse_from_string(text, &pi);
+	if (pr->status != CMD_PARSE_SUCCESS) {
+		free(pr->error);
+		return (NULL);
+	}
+	s = cmd_list_print(pr->cmdlist, 0);
+	cmd_list_free(pr->cmdlist);
+	return (s);
+}
 
 /* Whether a binding is one of the changed defaults above, as it was. */
 int
 key_bindings_legacy_default(const char *table, key_code key, const char *cmd)
 {
-	struct cmd_parse_input	 pi;
-	struct cmd_parse_result	*pr;
-	char			*s;
-	u_int			 i;
-	int			 found = 0;
+	char	*s, *given;
+	u_int	 i;
+	int	 found = 0;
 
+	if ((given = key_bindings_print_parsed(cmd)) == NULL)
+		return (0);
 	for (i = 0; i < nitems(key_bindings_legacy); i++) {
 		if (strcmp(key_bindings_legacy[i].table, table) != 0)
 			continue;
 		if ((key_string_lookup_string(key_bindings_legacy[i].key) &
 		    ~KEYC_MASK_FLAGS) != (key & ~KEYC_MASK_FLAGS))
 			continue;
-		memset(&pi, 0, sizeof pi);
-		pi.flags = CMD_PARSE_NOALIAS;
-		pr = cmd_parse_from_string(key_bindings_legacy[i].cmd, &pi);
-		if (pr->status != CMD_PARSE_SUCCESS) {
-			free(pr->error);
+		if ((s = key_bindings_print_parsed(
+		    key_bindings_legacy[i].cmd)) == NULL)
 			continue;
-		}
-		s = cmd_list_print(pr->cmdlist, 0);
-		found = (strcmp(s, cmd) == 0);
+		found = (strcmp(s, given) == 0);
 		free(s);
-		cmd_list_free(pr->cmdlist);
 		if (found)
 			break;
 	}
+	free(given);
 	return (found);
 }
 
@@ -482,7 +503,7 @@ key_bindings_init(void)
 		"key bind -N 'List all paste buffers' '#' { buffer list }",
 		"key bind -N 'Rename current session' '$' { command prompt -I'#S' { session rename -- '%%' } }",
 		"key bind -N 'Split window horizontally' % { pane split -h }",
-		"key bind -N 'Close current window' & { command confirm -p\"tab close #W? (y/n)\" tab close }",
+		"key bind -N 'Close current window' & { command confirm -p\"tab close #W? (y/n)\" \"tab close\" }",
 		"key bind -N 'Prompt for window index to select' \"'\" { command prompt -T window-target -pindex { tab select -t ':%%' } }",
 		"key bind -N 'Switch to previous client' ( { client switch -p }",
 		"key bind -N 'Switch to next client' ) { client switch -n }",
@@ -525,7 +546,7 @@ key_bindings_init(void)
 		"key bind -N 'Choose a session from a list' s { session choose -Zs }",
 		"key bind -N 'Show a clock' t { pane clock }",
 		"key bind -N 'Choose a window from a list' w { session choose -Zw }",
-		"key bind -N 'Close the active pane' x { command confirm -p\"pane close #P? (y/n)\" pane close }",
+		"key bind -N 'Close the active pane' x { command confirm -p\"pane close #P? (y/n)\" \"pane close\" }",
 		"key bind -N 'Zoom the active pane' z { pane resize -Z }",
 		"key bind -N 'Swap the active pane with the pane above' '{' { pane swap -U }",
 		"key bind -N 'Swap the active pane with the pane below' '}' { pane swap -D }",

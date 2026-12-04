@@ -570,18 +570,22 @@ upgrade_is_default(struct upgrade_key *k)
 {
 	struct key_table	*table;
 	struct key_binding	*bd;
-	char			*s;
+	char			*s, *given;
 	int			 same;
 
 	if ((table = key_bindings_get_table(k->table, 0)) == NULL ||
 	    (bd = key_bindings_get_default(table, k->key)) == NULL)
 		return (0);
+	/* The older build's text may spell the commands the old way. */
+	if ((given = key_bindings_print_parsed(k->cmd)) == NULL)
+		return (0);
 	s = cmd_list_print(bd->cmdlist, 0);
-	same = (upgrade_same_string(s, k->cmd) &&
+	same = (upgrade_same_string(s, given) &&
 	    upgrade_same_string(bd->note, k->note) &&
 	    (bd->flags & KEY_BINDING_REPEAT) ==
 	    (k->flags & KEY_BINDING_REPEAT));
 	free(s);
+	free(given);
 	return (same);
 }
 

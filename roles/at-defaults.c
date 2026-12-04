@@ -252,10 +252,10 @@ static const char *const at_commands[] = {
 	"key bind -n C-7 tab select -t 7",
 	"key bind -n C-8 tab select -t 8",
 	"key bind -n C-9 tab last",
-	"key bind -n -N 'Close the active pane, or the window when it has only one' C-w shell if -F '#{>:#{tab_panes},1}' { shell run -C 'command confirm -p \"close pane #{?@claude-session,claude,#{?@codex-session,codex,#{pane_current_command}}}? (y/n)\" \"pane kill -t #{pane_id}\"' } { command confirm -p \"close window #W? (y/n)\" tab kill }",
+	"key bind -n -N 'Close the active pane, or the window when it has only one' C-w shell if -F '#{>:#{tab_panes},1}' { shell run -C 'command confirm -p \"close pane #{?@claude-session,claude,#{?@codex-session,codex,#{pane_current_command}}}? (y/n)\" \"pane kill -t #{pane_id}\"' } { command confirm -p \"close window #W? (y/n)\" \"tab kill\" }",
 	"key bind -n C-S-PPage tab swap -t -1 \\; tab select -t -1",
 	"key bind -n C-S-NPage tab swap -t +1 \\; tab select -t +1",
-	"key bind -n C-n command prompt -p \"session new session name:\" \"session new -s '%%'\"",
+	"key bind -n C-n command prompt -p \"new session name:\" \"session new -s '%%'\"",
 	"key bind -n 'C-`' client switch -n -O index",
 	"key bind -n 'C-~' client switch -p -O index",
 	"key bind -n 'C-S-`' client switch -p -O index",
@@ -295,7 +295,7 @@ static const char *const at_commands[] = {
 	 * launch-claude, which picks the folder before starting it.
 	 */
 	"option set -g @claude-app at-claude",
-	"key bind -n C-t client switch -T ctrl-t -H -R new-window",
+	"key bind -n C-t client switch -T ctrl-t -H -R 'tab new'",
 	"key bind -T ctrl-t C-a shell run -C 'tab new -o remain-on-exit=failed " AT_ROLE("#{@fzt-automate}") " --run'",
 	"key bind -T ctrl-t C-c shell if -F '#{==:#{@claude-app},at-claude}' "
 	    "{ shell run -C 'tab new -c \"" AT_REPOS "\" -o remain-on-exit=failed " AT_ROLE("at-claude") " -pick-repo' } "
