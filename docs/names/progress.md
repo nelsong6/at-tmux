@@ -447,3 +447,28 @@ What a first try found (merge aborted, nothing committed; the branch is at 60c84
   and `-L x`. p1h's TERM lines are only echoed, never checked; no proof expects XTVERSION.
 - Parse check: PowerShell's parser over each file (`[System.Management.Automation.Language.
   Parser]::ParseFile`), `bash -n` for .sh.
+
+## names-6 (TMUX-302)
+
+- The folder: e585b651 names at-protocol's `ord-23-names` folder in all five Cargo.toml files
+  (the root, move, requests, roles, window), as ordos `ord-23-names` and every other renamed
+  component do. `cargo metadata` in a scratch tree laid out that way (at-protocol
+  ord-23-names-crates dc72859 there): one at-language. build-3 told the head (a254af17).
+- The channel-wait carry: 6c61b3fc is ord-23-split 429b9cbb (TMUX-301) picked clean; 6819d7fd
+  renames its two tests (`channel signal`, `channel wait`, the language's ChannelWait;
+  `upgrade-server` keeps its one word in this build). `cargo build -j 4 --tests` clean, fmt
+  clean. runner-5, once on each system (nc, the language in its ord-23-names folder): build 0;
+  smoke subscriptions_get_their_events passed; the two new events tests and
+  an_idle_tool_is_carried_by_a_move, a_wait_move_reaching_the_old_build_is_carried,
+  a_subscription_outlives_the_sessions_roles_move: 5 passed, 0 failed, Windows and Linux.
+- The twelve proofs: ordos `ord-23-names-proofs` 1a2f509 merges `ord-23-replicant-docs` 57be19c
+  (64 hunks: 54 where the proofs branch had changed only names took replicant-docs' side and
+  were renamed by twelve.py, plus p7-menu's list-roles and list-processes by hand; ten carried
+  ORD-31/33 work and were merged by hand, in the merge commit's message). Parse-checked (all
+  fourteen .ps1 with PowerShell's parser, 0 errors; p7b-replicant.sh `bash -n`); nothing run.
+  pscan and the hyphenated-name sweep left only their known noise.
+- Left: replicant-docs' p11 (fcd2e44, fe2bd3f) and its new `names-check.ps1` (fe2bd3f, after
+  the merged 57be19c), on the hub's word; replicant.ps1 has no change since dd80cef. Before
+  the twelve can run on the renamed build: the replicant holder (tmux-throwaway
+  `ord-23-replicant` replicant.go:604) starts a replicant's first session with `new-session -d`,
+  which this build refuses, and tmux-throwaway's `ord-23-names` has no replicant.
