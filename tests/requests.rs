@@ -75,6 +75,46 @@ fn at_protocol_version_is_the_builds() {
     assert_eq!(shown, pinned, "the format is the build's at-protocol");
 }
 
+/// A caller that finds the world's pipe busy (its one instance answering another caller)
+/// waits for it and is the world's own, not Low: the Rust client took any failure to open
+/// it for a refusal and used the low pipe, where the world rightly took it for Low, so one of
+/// two moves sent at once was refused move-world "as an agent" (TMUX-283). Here the test
+/// holds the pipe while a second caller dials, then lets it go; that caller then runs what a
+/// Low caller can't (a tmux command through RunShell).
+#[test]
+#[cfg(windows)]
+fn a_caller_that_finds_the_pipe_busy_is_not_low() {
+    let world = World::start("busypipe");
+    let user = std::env::var("USERNAME").expect("USERNAME");
+    let pipe = format!(r"\\.\pipe\ordos-{user}-{}", world.name);
+    let held = std::fs::File::open(&pipe).expect("the world's pipe");
+    let (dialing, dialed) = std::sync::mpsc::channel();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let name = world.name.clone();
+    std::thread::spawn(move || {
+        let _ = dialing.send(());
+        let tool = Tool::connect(&name).expect("connect");
+        let _ = tx.send(tool.run_shell(at_language::RunShell {
+            tmux_command: true,
+            command: Some("display-message -p ok".into()),
+            ..Default::default()
+        }));
+    });
+    dialed.recv().expect("the caller started");
+    // The caller's open of the pipe can't be seen from here; a second is far more than it
+    // takes, so the old client had gone to the low pipe by then. The fixed one passes
+    // whatever the timing: it waits for the pipe, which is let go next.
+    std::thread::sleep(Duration::from_secs(1));
+    drop(held);
+    let answer = rx
+        .recv_timeout(WAIT)
+        .expect("the caller was answered once the pipe was free");
+    assert!(
+        answer.is_ok(),
+        "a caller that found the pipe busy was taken for Low: {answer:?}"
+    );
+}
+
 #[test]
 fn list_panes() {
     let world = World::start("list");
