@@ -158,24 +158,6 @@ tty_at_hello(u_int client)
 	tty_at_send(client, &msg);
 }
 
-/*
- * The running server's file on disk is newer than the process: home-sync
- * installed a release and switched the current junction under it, or on a
- * Mac or Linux machine a new build was installed over it.
- */
-static int
-tty_at_installed_is_newer(char *path, size_t pathlen)
-{
-	struct stat	sb;
-
-	/* Installed over on Linux, the running file's path is still found. */
-	if (platform_self_path(path, pathlen) != 0)
-		return (0);
-	if (stat(path, &sb) != 0)
-		return (0);
-	return (sb.st_mtime > world_start_seconds());
-}
-
 static void	tty_at_effects_free(struct tty_at_client *);
 
 /* The terminal answered hello with its version. */
@@ -184,8 +166,6 @@ tty_at_answered(u_int client, const char *version)
 {
 	struct tty_at_client	*tc = tty_at_record(client);
 	const char		*name = client_name(client);
-	static int		 upgrading;
-	char			 path[4096], *cause;
 
 	strlcpy(tc->at_version, version, sizeof tc->at_version);
 	tc->at_spare_sent = 0;
@@ -212,22 +192,10 @@ tty_at_answered(u_int client, const char *version)
 	tc->at_speaks = 0;
 	log_debug("%s: at-protocol %s, this build %s", name, version,
 	    at_proto_version());
-	if (!upgrading && tty_at_installed_is_newer(path, sizeof path)) {
-		upgrading = 1;
-		if (server_upgrade_request(path, &cause) != 0) {
-			client_status_message(client, 0, 1, 0, 0, "The "
-			    "terminal speaks at-protocol %.12s and this server "
-			    "%.12s; handing the server to the installed tmux "
-			    "failed: %s", version, at_proto_version(), cause);
-			free(cause);
-			return;
-		}
-		client_status_message(client, 0, 1, 0, 0, "The terminal speaks "
-		    "at-protocol %.12s and this server %.12s: handing the "
-		    "server to the installed tmux", version,
-		    at_proto_version());
-		return;
-	}
+	/*
+	 * No move from here (interfaces.md 4.9): the window and the sessions
+	 * process come from one build, and a move is at-update's one hand-off.
+	 */
 	client_status_message(client, 0, 1, 0, 1, "The terminal speaks "
 	    "at-protocol %.12s and this server %.12s: avatars go as sixel "
 	    "until both are built from the same at-protocol", version,
