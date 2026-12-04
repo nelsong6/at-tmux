@@ -603,6 +603,8 @@ tmux_main(int argc, char **argv)
 	if (**argv == '-')
 		flags = CLIENT_LOGIN;
 
+	/* A starter's pipe is the sessions role's, never its environment's. */
+	listening_take();
 	global_environ = environ_create();
 	for (var = environ; *var != NULL; var++)
 		environ_put(global_environ, *var, 0);

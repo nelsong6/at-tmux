@@ -161,6 +161,7 @@ set(TMUX_SOURCES
     layout.c
     layout-custom.c
     layout-set.c
+    listening.c
     log.c
     menu.c
     mode-tree.c

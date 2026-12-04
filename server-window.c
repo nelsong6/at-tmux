@@ -177,6 +177,9 @@ server_window_attach(struct client *c, const At__Attach *at)
 	c->flags |= CLIENT_IDENTIFIED;
 	server_client_set_name(c);
 	log_debug("client %p is a window (%ux%u)", c, c->tty.sx, c->tty.sy);
+	/* A window ready once it connects (the move's new one) is up now. */
+	if (c->pid > 0)
+		started_connected(c->pid);
 
 	/* The first client loads the configuration, as identify does. */
 	if (!cfg_finished && c == TAILQ_FIRST(&clients))

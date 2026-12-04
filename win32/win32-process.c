@@ -747,29 +747,39 @@ int log_get_level(void);
 int start_program_self(char *, size_t);
 
 /*
- * Launch a detached tmux server process.
+ * Launch a detached tmux server process and wait until it says it listens.
  * Runs: <the world's file> [-v...] -D -S "<label>" [-f "<file>"]...
  * The -D flag tells tmux to run as a foreground server (no fork).
  * On Unix the forked server inherits cfg_files; here they must be passed on
  * the command line, or a client's -f files never reach the server. cfg_quiet
  * is clear only when -f was given.
+ *
+ * The server is told the write end of a pipe (ORDOS_LISTENING, listening.c),
+ * the only handle it inherits, and writes a line there once it accepts
+ * connections (kb ordos-no-polling-between-our-pieces). 0 once it said so, -1
+ * if it could not be started or ended first.
  */
-void
+int
 win32_launch_server(const char *label)
 {
 	STARTUPINFOEXA si;
 	PROCESS_INFORMATION pi;
+	SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, FALSE };
+	HANDLE readp = NULL, writep = NULL;
 	char exe[MAX_PATH];
 	char cmdline[8192];
+	char said[32], value[32];
 	SIZE_T size = 0;
 	size_t len;
 	unsigned int i;
 	DWORD flags = DETACHED_PROCESS | CREATE_NO_WINDOW |
 	    EXTENDED_STARTUPINFO_PRESENT;
+	DWORD n, got = 0;
+	BOOL started;
 
 	/* The world's own file, not the link a typed command came in by. */
 	if (start_program_self(exe, sizeof exe) != 0)
-		return;
+		return (-1);
 
 	len = snprintf(cmdline, sizeof cmdline,
 	    "\"%s\" %s%s-D -S \"%s\"", exe, log_get_level() > 0 ? "-v " : "",
@@ -778,16 +788,33 @@ win32_launch_server(const char *label)
 		len += snprintf(cmdline + len, sizeof cmdline - len,
 		    " -f \"%s\"", cfg_files[i]);
 	if (len >= sizeof cmdline)
-		return;
+		return (-1);
+
+	/* The write end is inherited by the server alone (the handle list). */
+	if (!CreatePipe(&readp, &writep, &sa, 0))
+		return (-1);
+	if (!SetHandleInformation(writep, HANDLE_FLAG_INHERIT,
+	    HANDLE_FLAG_INHERIT)) {
+		CloseHandle(readp);
+		CloseHandle(writep);
+		return (-1);
+	}
+	snprintf(value, sizeof value, "%llu",
+	    (unsigned long long)(uintptr_t)writep);
 
 	memset(&si, 0, sizeof si);
 	si.StartupInfo.cb = sizeof si;
 	memset(&pi, 0, sizeof pi);
-	InitializeProcThreadAttributeList(NULL, 1, 0, &size);
+	InitializeProcThreadAttributeList(NULL, 2, 0, &size);
 	if ((si.lpAttributeList = malloc(size)) == NULL ||
-	    !InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0, &size)) {
+	    !InitializeProcThreadAttributeList(si.lpAttributeList, 2, 0, &size) ||
+	    !UpdateProcThreadAttribute(si.lpAttributeList, 0,
+	    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &writep, sizeof writep, NULL,
+	    NULL)) {
 		free(si.lpAttributeList);
-		return;
+		CloseHandle(readp);
+		CloseHandle(writep);
+		return (-1);
 	}
 	win32_leave_package(si.lpAttributeList);
 
@@ -798,22 +825,36 @@ win32_launch_server(const char *label)
 	 * processes in the job. Fall back without the flag if the job
 	 * doesn't allow breakaway (ERROR_ACCESS_DENIED).
 	 */
-	if (!CreateProcessA(NULL, cmdline, NULL, NULL, FALSE,
-	    flags | CREATE_BREAKAWAY_FROM_JOB, NULL, NULL, &si.StartupInfo,
-	    &pi)) {
-		if (GetLastError() != ERROR_ACCESS_DENIED ||
-		    !CreateProcessA(NULL, cmdline, NULL, NULL, FALSE, flags,
-		    NULL, NULL, &si.StartupInfo, &pi)) {
-			DeleteProcThreadAttributeList(si.lpAttributeList);
-			free(si.lpAttributeList);
-			return;
-		}
+	SetEnvironmentVariableA("ORDOS_LISTENING", value);
+	started = CreateProcessA(NULL, cmdline, NULL, NULL, TRUE,
+	    flags | CREATE_BREAKAWAY_FROM_JOB, NULL, NULL, &si.StartupInfo, &pi);
+	if (!started && GetLastError() == ERROR_ACCESS_DENIED) {
+		started = CreateProcessA(NULL, cmdline, NULL, NULL, TRUE, flags,
+		    NULL, NULL, &si.StartupInfo, &pi);
 	}
+	SetEnvironmentVariableA("ORDOS_LISTENING", NULL);
 	DeleteProcThreadAttributeList(si.lpAttributeList);
 	free(si.lpAttributeList);
-
+	/* Only the server's copy is left: its end, said or not, ends the pipe. */
+	CloseHandle(writep);
+	if (!started) {
+		CloseHandle(readp);
+		return (-1);
+	}
 	CloseHandle(pi.hThread);
 	CloseHandle(pi.hProcess);
+
+	while (got < sizeof said - 1 &&
+	    ReadFile(readp, said + got, (DWORD)(sizeof said - 1 - got), &n,
+	    NULL) && n != 0)
+		got += n;
+	CloseHandle(readp);
+	said[got] = '\0';
+	if (strcmp(said, "listening\n") != 0) {
+		log_debug("the server ended before it listened");
+		return (-1);
+	}
+	return (0);
 }
 
 #ifndef PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION

@@ -922,7 +922,7 @@ void  win32_process_watch(HANDLE hProcess, pid_t pid);
 pid_t win32_process_spawn(const char *cmd, const char *cwd, char *env, int outfd);
 int win32_child_application(const wchar_t *cmd, const char *env,
     wchar_t **application);
-void  win32_launch_server(const char *label);
+int   win32_launch_server(const char *label);
 void  win32_crash_init(void);
 void  win32_full_speed(void);
 int   win32_pane_job_start(pid_t);
@@ -947,9 +947,9 @@ int  win32_ipc_verify_auth(int fd, const char *label, char *tty_token_out,
 	 size_t tty_token_size, int *low);
 void win32_ipc_cleanup(const char *label);
 int  win32_ipc_export(HANDLE child, uint64_t *pipe, uint16_t *port,
-    char **nonces);
+    char **nonces, uint64_t *low);
 int  win32_ipc_import(const char *label, uint64_t pipe, uint16_t port,
-    const char *nonces);
+    const char *nonces, uint64_t low);
 void win32_ipc_resume(void);
 int  win32_ipc_rename(const char *label);
 int  win32_socket_export(int fd, DWORD pid, WSAPROTOCOL_INFOW *info);

@@ -1922,9 +1922,10 @@ upgrade_save(struct evbuffer *evb, int child, int child_pid, char **cause)
 	struct client		*c;
 #ifdef _WIN32
 	WSAPROTOCOL_INFOW	 info;
-	uint64_t		 pipe;
+	uint64_t		 pipe, low;
 	uint16_t		 port;
 	char			*nonces;
+	struct options_entry	*oe;
 #endif
 	u_int			 n, next_window, next_pane;
 
@@ -1934,13 +1935,18 @@ upgrade_save(struct evbuffer *evb, int child, int child_pid, char **cause)
 
 	o = evbuffer_new();
 #ifdef _WIN32
-	if (win32_ipc_export(child, &pipe, &port, &nonces) != 0 ||
+	if (win32_ipc_export(child, &pipe, &port, &nonces, &low) != 0 ||
 	    win32_socket_export(server_listen_fd(), child_pid, &info) != 0) {
 		evbuffer_free(o);
 		*cause = xstrdup("can't hand over the server's socket");
 		return (-1);
 	}
-	log_debug("upgrade: socket and pipe handed over");
+	/* The low pipe as an option: the state's format is unchanged. */
+	if (low != 0) {
+		options_set_string(global_options, "@ordos-low-pipe", 0, "%llu",
+		    (unsigned long long)low);
+	}
+	log_debug("upgrade: socket and pipes handed over");
 	upw_u64(o, pipe);
 	upw_u32(o, port);
 	upw_str(o, nonces);
@@ -1965,6 +1971,11 @@ upgrade_save(struct evbuffer *evb, int child, int child_pid, char **cause)
 	win32_pane_names_export(child);
 #endif
 	options_upgrade_save(evb, global_options);
+#ifdef _WIN32
+	/* Saved for the new build; this one carries on with its own handle. */
+	if ((oe = options_get_only(global_options, "@ordos-low-pipe")) != NULL)
+		options_remove_or_default(oe, -1, NULL);
+#endif
 	options_upgrade_save(evb, global_s_options);
 	options_upgrade_save(evb, global_w_options);
 	upgrade_save_environ(evb, global_environ);
@@ -2538,8 +2549,10 @@ server_upgrade_restore(void)
 	unsigned long long	 hstate, hack;
 	const void		*info;
 	char			*nonces = NULL;
-	uint64_t		 pipe;
+	const char		*text;
+	uint64_t		 pipe, low = 0;
 	uint32_t		 port;
+	struct options_entry	*oe;
 #else
 	int			 istate, iack;
 #endif
@@ -2627,6 +2640,13 @@ server_upgrade_restore(void)
 	options_upgrade_restore(&r, global_options);
 #ifdef _WIN32
 	win32_pane_names_import();
+	/* The low pipe, if the old build handed it over (win32_ipc_export). */
+	if ((oe = options_get_only(global_options, "@ordos-low-pipe")) != NULL) {
+		text = options_get_string(global_options, "@ordos-low-pipe");
+		if (text != NULL)
+			low = strtoull(text, NULL, 10);
+		options_remove_or_default(oe, -1, NULL);
+	}
 #endif
 	upgrade_old_keys = upgrade_version == 1 &&
 	    !upgrade_legacy_has_footer(&r);
@@ -2680,7 +2700,7 @@ server_upgrade_restore(void)
 	status_prompt_load_history();
 
 #ifdef _WIN32
-	if (win32_ipc_import(socket_path, pipe, port, nonces) != 0) {
+	if (win32_ipc_import(socket_path, pipe, port, nonces, low) != 0) {
 		cause = xstrdup("can't take over the discovery pipe");
 		goto fail;
 	}

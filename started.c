@@ -882,6 +882,88 @@ started_answer(struct cmdq_item *item, struct started *st)
 		    (unsigned long long)st->id);
 }
 
+/* A wait on the end of a process the record doesn't hold (a window). */
+struct started_pid_watch {
+	pid_t				 pid;
+	started_cb			 cb;
+	void				*arg;
+	TAILQ_ENTRY(started_pid_watch)	 entry;
+};
+static TAILQ_HEAD(, started_pid_watch) started_pid_watches =
+    TAILQ_HEAD_INITIALIZER(started_pid_watches);
+
+/*
+ * Tell cb once process pid has ended: by its instance's record if the world
+ * started it, else (Windows) by its process object, which is signalled once it
+ * has closed every handle (a window's one-window claim). 1 if it has ended
+ * already (cb is not told), 0 if cb is told later, -1 if it can't be watched (a
+ * process elsewhere that isn't the world's).
+ */
+int
+started_watch_end_pid(pid_t pid, started_cb cb, void *arg)
+{
+	struct started			*st;
+	struct started_pid_watch	*pw;
+#ifdef _WIN32
+	HANDLE				 h;
+#endif
+
+	/* A running instance: its end is still to come. */
+	if ((st = started_find_pid(pid)) != NULL) {
+		started_watch(st->id, STARTED_WATCH_END, 0, cb, arg);
+		return (0);
+	}
+#ifdef _WIN32
+	h = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)pid);
+	if (h == NULL)
+		return (1);
+	if (WaitForSingleObject(h, 0) != WAIT_TIMEOUT) {
+		CloseHandle(h);
+		return (1);
+	}
+	pw = xcalloc(1, sizeof *pw);
+	pw->pid = pid;
+	pw->cb = cb;
+	pw->arg = arg;
+	TAILQ_INSERT_TAIL(&started_pid_watches, pw, entry);
+	win32_process_watch(h, pid);
+	CloseHandle(h);
+	return (0);
+#else
+	(void)pw;
+	if (pid <= 0 || kill(pid, 0) != 0)
+		return (1);
+	return (-1);
+#endif
+}
+
+/* Process pid has ended: tell what waits on it outside the record. */
+static void
+started_pid_ended(pid_t pid, int status)
+{
+	struct started_pid_watch	*pw, *pw1;
+	struct started_state		 ss;
+	TAILQ_HEAD(, started_pid_watch)	 told = TAILQ_HEAD_INITIALIZER(told);
+
+	TAILQ_FOREACH_SAFE(pw, &started_pid_watches, entry, pw1) {
+		if (pw->pid != pid)
+			continue;
+		TAILQ_REMOVE(&started_pid_watches, pw, entry);
+		TAILQ_INSERT_TAIL(&told, pw, entry);
+	}
+	memset(&ss, 0, sizeof ss);
+	ss.pid = pid;
+	ss.ended = 1;
+	ss.exit = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+	ss.how = "ended";
+	ss.output = "";
+	while ((pw = TAILQ_FIRST(&told)) != NULL) {
+		TAILQ_REMOVE(&told, pw, entry);
+		pw->cb(pw->arg, &ss);
+		free(pw);
+	}
+}
+
 /* A process of the record's has ended: mark it in its log and forget it. */
 void
 started_died(pid_t pid, int status)
@@ -892,6 +974,7 @@ started_died(pid_t pid, int status)
 	DWORD		 code;
 #endif
 
+	started_pid_ended(pid, status);
 	if ((st = started_find_pid(pid)) == NULL)
 		return;
 	st->exit = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
@@ -1168,6 +1251,7 @@ started_unwatch(void *arg)
 	struct started		*st;
 	struct started_wait	*sw, *sw1;
 	struct started_expect	*se, *se1;
+	struct started_pid_watch *pw, *pw1;
 
 	TAILQ_FOREACH(st, &started_list, entry) {
 		TAILQ_FOREACH_SAFE(sw, &st->waits, entry, sw1) {
@@ -1181,6 +1265,12 @@ started_unwatch(void *arg)
 		if (se->arg == arg) {
 			TAILQ_REMOVE(&started_expects, se, entry);
 			free(se);
+		}
+	}
+	TAILQ_FOREACH_SAFE(pw, &started_pid_watches, entry, pw1) {
+		if (pw->arg == arg) {
+			TAILQ_REMOVE(&started_pid_watches, pw, entry);
+			free(pw);
 		}
 	}
 	started_forget_ended();

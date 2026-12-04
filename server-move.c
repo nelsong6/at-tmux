@@ -676,7 +676,8 @@ struct move_run {
 enum move_pending_kind {
 	MOVE_PENDING_PANE,		/* respawned in its pane */
 	MOVE_PENDING_BACKGROUND,	/* restarted outside panes */
-	MOVE_PENDING_ITSELF		/* moves itself on Moving */
+	MOVE_PENDING_ITSELF,		/* moves itself on Moving */
+	MOVE_PENDING_WINDOW		/* a window, once its notice says so */
 };
 struct move_pending {
 	struct move_run		*run;
@@ -718,6 +719,10 @@ struct move_notice {
 	char			*role;
 	pid_t			 pid;
 	char			*words;		/* the new window's, tab-separated */
+	int			 argc;		/* the same, as words */
+	char			**argv;
+	int			 old_argc;	/* the old build's window again */
+	char			**old_argv;
 	struct event		 timer;
 	int			 open;		/* its menu is shown */
 	int			 timed_out;
@@ -768,8 +773,28 @@ move_window_words(int argc, char **argv, int behind)
 	return (words);
 }
 
+/* Tab-separated words as an argument vector. */
+static char **
+move_tab_argv(const char *words, int *argc)
+{
+	char	*copy = xstrdup(words), *word = copy, *end, **argv = NULL;
+
+	*argc = 0;
+	while (word != NULL) {
+		if ((end = strchr(word, '\t')) != NULL)
+			*end++ = '\0';
+		argv = xreallocarray(argv, *argc + 2, sizeof *argv);
+		argv[(*argc)++] = xstrdup(word);
+		argv[*argc] = NULL;
+		word = end;
+	}
+	free(copy);
+	return (argv);
+}
+
 static void	move_finish(struct move_run *);
 static void	move_check(struct move_run *);
+static void	move_window_pending(struct move_run *, struct move_notice *);
 
 /* A notice is answered: the window moves or stays, and the move goes on. */
 static void
@@ -791,10 +816,18 @@ move_notice_done(struct move_notice *mn, enum move_notice_answer answer)
 			mn->c->exit_type = CLIENT_EXIT_REPLACED;
 			mn->c->flags |= CLIENT_EXIT;
 		}
-		evbuffer_add_printf(run->start, "%ld\t%s\n", (long)mn->pid,
-		    mn->words);
-		move_outcome(run->item, run->m, &r,
-		    AT__MOVE_OUTCOME__MOVE_MOVED, NULL);
+		if (run->sessions) {
+			/*
+			 * The new build starts it once the sessions role has
+			 * moved (server_move_restored); this one has answered
+			 * the move by then.
+			 */
+			evbuffer_add_printf(run->start, "%ld\t%s\n",
+			    (long)mn->pid, mn->words);
+			move_outcome(run->item, run->m, &r,
+			    AT__MOVE_OUTCOME__MOVE_MOVED, NULL);
+		} else
+			move_window_pending(run, mn);
 	} else {
 		move_outcome(run->item, run->m, &r,
 		    AT__MOVE_OUTCOME__MOVE_KEPT,
@@ -803,6 +836,8 @@ move_notice_done(struct move_notice *mn, enum move_notice_answer answer)
 	server_client_unref(mn->c);
 	free(mn->role);
 	free(mn->words);
+	cmd_free_argv(mn->argc, mn->argv);
+	cmd_free_argv(mn->old_argc, mn->old_argv);
 	free(mn);
 	(void)item;
 	run->waiting--;
@@ -921,6 +956,15 @@ move_pending_timer(__unused int fd, __unused short events, void *data)
 		move_pending_restored(mp, AT__ROLE_RESTORED__ROLE_RESTORED_FAILED);
 		return;
 	}
+	if (mp->kind == MOVE_PENDING_WINDOW && mp->new_pid == 0) {
+		/* Its old window still runs: nothing was started. */
+		xasprintf(&reason, "its old window did not end within %u seconds",
+		    MOVE_UP_SECONDS);
+		move_pending_done(mp, AT__MOVE_OUTCOME__MOVE_FAILED, reason, 0,
+		    "", 0, AT__ROLE_RESTORED__ROLE_RESTORED_NONE);
+		free(reason);
+		return;
+	}
 	xasprintf(&reason, "its new copy was not up within %u seconds",
 	    MOVE_UP_SECONDS);
 	move_fail(mp, reason, 0, "", mp->new_pid);
@@ -1020,10 +1064,16 @@ move_restore(__unused int fd, __unused short events, void *data)
 		return;
 	}
 	/* Outside panes: once the new copy has ended (it holds what its role holds). */
-	if (mp->new_id != 0 &&
-	    started_watch(mp->new_id, STARTED_WATCH_END, 0, move_restart, mp) == 0) {
-		started_stop(mp->new_pid);
-		return;
+	if (mp->new_id != 0) {
+		switch (started_watch(mp->new_id, STARTED_WATCH_END, 0, move_restart,
+		    mp)) {
+		case 0:
+			started_stop(mp->new_pid);
+			return;
+		case 1:
+			/* It had ended: move_restart has started the old copy. */
+			return;
+		}
 	}
 	if (move_pending_start(mp, mp->old_argc, mp->old_argv, &cause) != 0) {
 		free(cause);
@@ -1093,6 +1143,42 @@ move_restart(void *arg, __unused const struct started_state *ss)
 	if (move_pending_start(mp, mp->argc, mp->argv, &cause) != 0) {
 		move_fail(mp, cause, 0, "", 0);
 		free(cause);
+	}
+}
+
+/*
+ * A window whose notice says it moves: its new build's window starts once the
+ * old one has ended (it holds the world's one-window claim until then, and a
+ * window started before would hand itself to it and end), and it has moved
+ * once it connects (kb ordos-move-moved-means-running). One that ends first
+ * is failed, and the old build's window starts again (move_fail).
+ */
+static void
+move_window_pending(struct move_run *run, struct move_notice *mn)
+{
+	struct move_role	 r;
+	struct move_pending	*mp;
+
+	memset(&r, 0, sizeof r);
+	r.role = mn->role;
+	r.pid = mn->pid;
+	r.argc = mn->old_argc;
+	r.argv = mn->old_argv;
+	mp = move_pending_add(run, &r, MOVE_PENDING_WINDOW,
+	    STARTED_READY_CONNECTED);
+	mp->argv = cmd_copy_argv(mn->argc, mn->argv);
+	mp->argc = mn->argc;
+	move_pending_arm(mp);
+	switch (started_watch_end_pid(mn->pid, move_restart, mp)) {
+	case 0:
+		break;
+	case -1:
+		log_debug("move: can't watch window %ld end; starting its "
+		    "new one now", (long)mn->pid);
+		/* FALLTHROUGH */
+	default:
+		move_restart(mp, NULL);
+		break;
 	}
 }
 
@@ -1186,7 +1272,7 @@ move_notice_show(struct move_run *run, struct move_role *r, u_int seconds,
 	struct client		*c = r->c;
 	struct timeval		 tv = { .tv_sec = seconds };
 	u_int			 w, h, px, py;
-	char			*title, *line;
+	char			*title, *line, *words;
 	int			 argc;
 	char			**argv;
 
@@ -1202,6 +1288,13 @@ move_notice_show(struct move_run *run, struct move_role *r, u_int seconds,
 	argv[0] = xstrdup(run->exe);
 	mn->words = move_window_words(argc, argv, behind);
 	cmd_free_argv(argc, argv);
+	mn->argv = move_tab_argv(mn->words, &mn->argc);
+	/* And the old build's, should the new one fail (move_fail). */
+	argv = move_new_argv(r, r->folder, &argc);
+	words = move_window_words(argc, argv, behind);
+	cmd_free_argv(argc, argv);
+	mn->old_argv = move_tab_argv(words, &mn->old_argc);
+	free(words);
 	run->waiting++;
 
 	xasprintf(&title, " This window moves to a new build in %u seconds ",
@@ -1247,15 +1340,11 @@ move_finish(struct move_run *run)
 	struct move_role	 r;
 	char			*cause = NULL;
 
+	/* Windows the new build starts (only when the sessions role moves). */
 	if (EVBUFFER_LENGTH(run->start) != 0) {
-		if (run->sessions) {
-			options_set_string(global_options, MOVE_WINDOW_OPTION,
-			    0, "%.*s", (int)EVBUFFER_LENGTH(run->start),
-			    (const char *)EVBUFFER_DATA(run->start));
-		} else
-			server_move_start_windows(
-			    (const char *)EVBUFFER_DATA(run->start),
-			    EVBUFFER_LENGTH(run->start), run->exe);
+		options_set_string(global_options, MOVE_WINDOW_OPTION, 0, "%.*s",
+		    (int)EVBUFFER_LENGTH(run->start),
+		    (const char *)EVBUFFER_DATA(run->start));
 	}
 	if (run->sessions) {
 		memset(&r, 0, sizeof r);
@@ -1448,37 +1537,26 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 struct move_starting {
 	char		*lines;
 	char		*exe;
-	struct event	 timer;
-	u_int		 tries;
+	u_int		 waiting;	/* old windows not ended yet */
 };
 
-#define MOVE_START_WAIT_MS 100
-#define MOVE_START_TRIES 150	/* 15 seconds */
+static void	move_start_now(struct move_starting *);
+
+/* An old window has ended: once every one has, the new ones start. */
+static void
+move_start_ended(void *arg, __unused const struct started_state *ss)
+{
+	struct move_starting	*ms = arg;
+
+	if (--ms->waiting == 0)
+		move_start_now(ms);
+}
 
 static void
-move_start_try(__unused int fd, __unused short events, void *data)
+move_start_now(struct move_starting *ms)
 {
-	struct move_starting	*ms = data;
-	struct timeval		 tv = { .tv_usec = MOVE_START_WAIT_MS * 1000 };
 	char			*copy, *line, *next, *tab, **argv;
-	int			 argc, waiting = 0;
-	long			 old;
-
-	copy = xstrdup(ms->lines);
-	for (line = copy; line != NULL && *line != '\0'; line = next) {
-		if ((next = strchr(line, '\n')) != NULL)
-			*next++ = '\0';
-		old = strtol(line, NULL, 10);
-		if (old > 0 && move_alive((pid_t)old))
-			waiting = 1;
-	}
-	free(copy);
-	if (waiting && ms->tries++ < MOVE_START_TRIES) {
-		evtimer_add(&ms->timer, &tv);
-		return;
-	}
-	if (waiting)
-		server_add_message("move: the old window didn't end; starting anyway");
+	int			 argc;
 
 	copy = xstrdup(ms->lines);
 	for (line = copy; line != NULL && *line != '\0'; line = next) {
@@ -1518,11 +1596,35 @@ server_move_start_windows(const char *lines, size_t len, const char *exe)
 {
 	struct move_starting	*ms;
 
+	char			*copy, *line, *next;
+	long			 old;
+
 	ms = xcalloc(1, sizeof *ms);
 	ms->lines = xstrndup(lines, len);
 	ms->exe = xstrdup(exe);
-	evtimer_set(&ms->timer, move_start_try, ms);
-	move_start_try(-1, 0, ms);
+	/*
+	 * Told as each old window ends (started_watch_end_pid), never asked on
+	 * a timer (kb ordos-no-polling-between-our-pieces).
+	 */
+	ms->waiting = 1;
+	copy = xstrdup(ms->lines);
+	for (line = copy; line != NULL && *line != '\0'; line = next) {
+		if ((next = strchr(line, '\n')) != NULL)
+			*next++ = '\0';
+		old = strtol(line, NULL, 10);
+		if (old <= 0)
+			continue;
+		switch (started_watch_end_pid((pid_t)old, move_start_ended, ms)) {
+		case 0:
+			ms->waiting++;
+			break;
+		case -1:
+			log_debug("move: can't watch window %ld end", old);
+			break;
+		}
+	}
+	free(copy);
+	move_start_ended(ms, NULL);
 }
 
 /* This build took over from another: start the windows that waited for it. */

@@ -384,17 +384,17 @@ pipe_accept_thread(LPVOID arg)
  * CreateFile may fail with ERROR_PIPE_BUSY if the single pipe instance is
  * between DisconnectNamedPipe and the next ConnectNamedPipe in the accept
  * thread.  WaitNamedPipe waits for the instance to become available again.
- * If no pipe exists at all (ERROR_FILE_NOT_FOUND), fail immediately unless
- * WAIT_MISSING: that is the normal "no server running" fast-fail path, but a
- * low pipe missing while the first is there is one being made again.
+ * If no pipe exists at all (ERROR_FILE_NOT_FOUND), fail immediately: that is
+ * the normal "no server running" path. Neither pipe is ever missing while a
+ * server runs: upgrade-server hands both over (win32_ipc_export) and a rename
+ * makes the new ones before closing the old.
  * Returns the pipe, or INVALID_HANDLE_VALUE with the error in GetLastError().
  */
 static HANDLE
-open_pipe(const char *pipe_name, int wait_missing)
+open_pipe(const char *pipe_name)
 {
 	HANDLE	pipe;
 	DWORD	error;
-	int	tries = PIPE_WAIT_TIMEOUT_MS / 50;
 
 	for (;;) {
 		pipe = CreateFileA(pipe_name, GENERIC_READ | GENERIC_WRITE,
@@ -402,11 +402,6 @@ open_pipe(const char *pipe_name, int wait_missing)
 		if (pipe != INVALID_HANDLE_VALUE)
 			return (pipe);
 		error = GetLastError();
-		if (error == ERROR_FILE_NOT_FOUND && wait_missing &&
-		    tries-- > 0) {
-			Sleep(50);
-			continue;
-		}
 		if (error != ERROR_PIPE_BUSY)
 			break;
 		if (!WaitNamedPipeA(pipe_name, PIPE_WAIT_TIMEOUT_MS)) {
@@ -439,9 +434,9 @@ pipe_discover_and_connect(const char *label, char *nonce_out, size_t nonce_size)
 	 * A process below the server's integrity level is refused the first
 	 * pipe by its label, and uses the low pipe.
 	 */
-	pipe = open_pipe(get_pipe_name(label), 0);
+	pipe = open_pipe(get_pipe_name(label));
 	if (pipe == INVALID_HANDLE_VALUE && GetLastError() == ERROR_ACCESS_DENIED) {
-		pipe = open_pipe(get_low_pipe_name(label), 1);
+		pipe = open_pipe(get_low_pipe_name(label));
 		if (pipe == INVALID_HANDLE_VALUE) {
 			errno = EBUSY;
 			return (INVALID_SOCKET);
@@ -835,18 +830,20 @@ win32_ipc_cleanup(const char *label)
 }
 
 /*
- * Hand the discovery pipe to a server's replacement: the pipe never closes,
- * so no client finds the name missing and starts a server of its own. The
- * nonces given out and not yet used go with it, as "nonce nonce ...", but for
- * those given through the low pipe: the list has no room to say so, and such
- * a client fails to connect rather than gaining rights. The low pipe is closed
- * for the replacement to make its own; until it does, a client at Low waits
- * for it (open_pipe), and no client takes the server to be gone.
+ * Hand the discovery pipes to a server's replacement: neither ever closes, so
+ * no client finds a name missing and starts a server of its own, or waits for
+ * one to come back. The nonces given out and not yet used go with them, as
+ * "nonce nonce ...", but for those given through the low pipe: the list has no
+ * room to say so, and such a client fails to connect rather than gaining
+ * rights. The low pipe goes in *low (0 for none), which the caller hands over
+ * as a server option (server-upgrade.c), so the state's format is unchanged.
+ * This server keeps its own handles, to carry on if the handover fails.
  */
 int
-win32_ipc_export(HANDLE child, uint64_t *pipe, uint16_t *port, char **nonces)
+win32_ipc_export(HANDLE child, uint64_t *pipe, uint16_t *port, char **nonces,
+    uint64_t *low)
 {
-	HANDLE	dst;
+	HANDLE	dst, lowdst;
 	size_t	len = 0;
 	int	i;
 
@@ -856,10 +853,11 @@ win32_ipc_export(HANDLE child, uint64_t *pipe, uint16_t *port, char **nonces)
 		return (-1);
 	*pipe = (uint64_t)(uintptr_t)dst;
 	*port = server_tcp_port;
-	if (low_pipe != INVALID_HANDLE_VALUE) {
-		CloseHandle(low_pipe);
-		low_pipe = INVALID_HANDLE_VALUE;
-	}
+	*low = 0;
+	if (low_pipe != INVALID_HANDLE_VALUE &&
+	    DuplicateHandle(GetCurrentProcess(), low_pipe, child, &lowdst, 0,
+	    FALSE, DUPLICATE_SAME_ACCESS))
+		*low = (uint64_t)(uintptr_t)lowdst;
 
 	*nonces = calloc(1, MAX_PENDING_NONCES * (AUTH_TOKEN_LEN * 2 + 1) + 1);
 	if (*nonces == NULL)
@@ -876,15 +874,19 @@ win32_ipc_export(HANDLE child, uint64_t *pipe, uint16_t *port, char **nonces)
 }
 
 /*
- * Take the discovery pipe over from the server this one replaces, and make the
- * low pipe, which the old server closed (or, an older build, never had).
+ * Take the discovery pipes over from the server this one replaces: the low
+ * pipe as low, or made here if the old server gave none (0: a build before it
+ * handed it over closed it, or never had one).
  */
 int
 win32_ipc_import(const char *label, uint64_t pipe, uint16_t port,
-    const char *nonces)
+    const char *nonces, uint64_t low)
 {
 	const char	*p = nonces;
 	int		 i = 0;
+
+	if (low != 0 && low_pipe == INVALID_HANDLE_VALUE)
+		low_pipe = (HANDLE)(uintptr_t)low;
 
 	win32_wsa_init();
 	server_integrity_init();
@@ -922,7 +924,7 @@ win32_ipc_import(const char *label, uint64_t pipe, uint16_t port,
 int
 win32_ipc_rename(const char *label)
 {
-	HANDLE	pipe;
+	HANDLE	pipe, old_low = low_pipe;
 
 	pipe_thread_stop();
 	set_pipe_names(label);
@@ -933,11 +935,11 @@ win32_ipc_rename(const char *label)
 	}
 	CloseHandle(discovery_pipe);
 	discovery_pipe = pipe;
-	if (low_pipe != INVALID_HANDLE_VALUE) {
-		CloseHandle(low_pipe);
-		low_pipe = INVALID_HANDLE_VALUE;
-	}
+	/* The new low pipe before the old one goes, as the first. */
+	low_pipe = INVALID_HANDLE_VALUE;
 	create_low_pipe();
+	if (old_low != INVALID_HANDLE_VALUE)
+		CloseHandle(old_low);
 	return (pipe_thread_start());
 }
 

@@ -470,6 +470,9 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 
 	flight_start();
 	server_add_accept(0);
+	/* Whoever started this sessions role may connect now. */
+	if (server_fd != -1)
+		listening_tell();
 	proc_loop(server_proc, server_loop);
 
 	job_kill_all();

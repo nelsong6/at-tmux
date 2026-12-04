@@ -189,6 +189,7 @@ dist_tmux_SOURCES = \
 	layout-custom.c \
 	layout-set.c \
 	layout.c \
+	listening.c \
 	log.c \
 	menu.c \
 	mode-tree.c \
