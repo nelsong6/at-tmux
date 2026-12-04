@@ -29,7 +29,7 @@ session new -- /bin/sh $SCRIPT
 EOF
 
 (cd /; env -i TERM=ansi TEST=test1 PATH=1 SHELL=/bin/sh \
-	$TMUX -f$TMP start) || exit 1
+	$TMUX -f$TMP start-server) || exit 1
 sleep 1
 (cat <<EOF|cmp -s - $OUT) || exit 1
 TERM=$TERM

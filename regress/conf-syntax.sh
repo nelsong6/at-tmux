@@ -22,7 +22,7 @@ gone() {
 }
 
 for i in conf/*.conf; do
-	PID=$($TMUX -f/dev/null start \; config load -n $i \; message show -p '#{pid}') ||
+	PID=$($TMUX -f/dev/null start-server \; config load -n $i \; message show -p '#{pid}') ||
 	    exit 1
 	gone $PID || exit 1
 done
