@@ -958,6 +958,8 @@ SERVER_TOOL_EMITTER(channel_signalled, At__ChannelSignalled,
     AT__EVENT_KIND__EVENT_CHANNEL_SIGNALLED)
 SERVER_TOOL_EMITTER(moved, At__Moved, moved, AT__EVENT__EVENT_MOVED,
     AT__EVENT_KIND__EVENT_MOVED)
+SERVER_TOOL_EMITTER(error_logged, At__ErrorLogged, error_logged,
+    AT__EVENT__EVENT_ERROR_LOGGED, AT__EVENT_KIND__EVENT_ERROR_LOGGED)
 
 /* --------------------------------------------------------- the events */
 
