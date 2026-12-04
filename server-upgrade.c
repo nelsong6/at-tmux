@@ -2405,24 +2405,55 @@ resume:
  * world's log with since when, so the log says what holds the hand-over (a
  * client's open menu, a running command) rather than only the debug log.
  */
+static char	**upgrade_logged;	/* reasons this wait has logged */
+static u_int	  upgrade_nlogged;
+
+/* A wait is over (or starts): its reasons may be logged again. */
+static void
+upgrade_forget_logged(void)
+{
+	u_int	i;
+
+	for (i = 0; i < upgrade_nlogged; i++)
+		free(upgrade_logged[i]);
+	free(upgrade_logged);
+	upgrade_logged = NULL;
+	upgrade_nlogged = 0;
+}
+
 static void
 upgrade_set_waiting(char *reason)
 {
-	static time_t	 since;
 	char		*status, when[32];
+	time_t		 now;
 	struct tm	*tm;
+	u_int		 i;
 
 	xasprintf(&status, "waiting: %s", reason);
-	if (upgrade_status == NULL || strcmp(upgrade_status, status) != 0) {
+	if (upgrade_status == NULL || strcmp(upgrade_status, status) != 0)
 		upgrade_set_status("%s", status);
-		since = time(NULL);
-		if ((tm = localtime(&since)) == NULL ||
+	free(status);
+
+	/*
+	 * Each reason once per wait: a wait that goes back and forth between
+	 * a tool's request and an open menu logs each the first time, not every
+	 * turn.
+	 */
+	for (i = 0; i < upgrade_nlogged; i++) {
+		if (strcmp(upgrade_logged[i], reason) == 0)
+			break;
+	}
+	if (i == upgrade_nlogged) {
+		upgrade_logged = xreallocarray(upgrade_logged,
+		    upgrade_nlogged + 1, sizeof *upgrade_logged);
+		upgrade_logged[upgrade_nlogged++] = xstrdup(reason);
+		now = time(NULL);
+		if ((tm = localtime(&now)) == NULL ||
 		    strftime(when, sizeof when, "%H:%M:%S", tm) == 0)
 			strlcpy(when, "?", sizeof when);
 		log_event("upgrade-server waits", "for", reason, "since", when,
 		    (char *)NULL);
 	}
-	free(status);
 	free(reason);
 }
 
@@ -2480,6 +2511,7 @@ server_upgrade_loop(void)
 		log_event("upgrade-server goes on", "after", upgrade_status + 9,
 		    (char *)NULL);
 	}
+	upgrade_forget_logged();
 	event_active(&upgrade_timer, EV_TIMEOUT, 1);
 }
 
@@ -2509,6 +2541,7 @@ server_upgrade_request(const char *exe, char **cause)
 #endif
 	free(upgrade_exe);
 	upgrade_exe = xstrdup(exe);
+	upgrade_forget_logged();
 	upgrade_set_status("waiting");
 	if (!event_initialized(&upgrade_timer))
 		evtimer_set(&upgrade_timer, upgrade_timer_callback, NULL);
