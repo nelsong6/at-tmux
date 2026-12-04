@@ -810,7 +810,7 @@ fn new_build(world: &World) -> std::path::PathBuf {
     build
 }
 
-/// A command client waiting on a channel (`wait-for`, typed in a pane or run by a script) only
+/// A command client waiting on a channel (`channel wait`, typed in a pane or run by a script) only
 /// waits for an event, so a move carries it as it carries a tool's Wait (the hub's ruling,
 /// TMUX-301): before, it held the hand-over ("a tmux command is running") for as long as it
 /// waited. The new build waits on the channel again, and the client exits 0 on its signal.
@@ -821,7 +821,7 @@ fn a_command_waiting_on_a_channel_is_carried_by_a_move() {
     let before = server_text(&tool, Field::Pid);
     // It signals `waiting` first, so the old build holds its wait before the move starts.
     let waiter = world
-        .command(&["wait-for", "-S", "waiting", ";", "wait-for", "go"])
+        .command(&["channel", "signal", "waiting", ";", "channel", "wait", "go"])
         .spawn()
         .expect("the waiting command");
     signal_wait(&tool, "waiting");
@@ -832,10 +832,13 @@ fn a_command_waiting_on_a_channel_is_carried_by_a_move() {
         before,
         "the new build serves"
     );
-    let out = world.tmux(&["wait-for", "-S", "go"]);
+    let out = world.tmux(&["channel", "signal", "go"]);
     assert!(out.status.success(), "signal go");
-    let status = exits_within(waiter, WAIT).expect("the carried wait-for never returned");
-    assert!(status.success(), "the carried wait-for exits 0: {status:?}");
+    let status = exits_within(waiter, WAIT).expect("the carried channel wait never returned");
+    assert!(
+        status.success(),
+        "the carried channel wait exits 0: {status:?}"
+    );
 }
 
 /// A channel signalled with nobody waiting keeps its signal for the next wait, and a move
@@ -845,7 +848,7 @@ fn a_signal_before_a_move_wakes_a_wait_after_it() {
     let world = World::start("sigmove");
     let tool = connect(&world);
     let before = server_text(&tool, Field::Pid);
-    let out = world.tmux(&["wait-for", "-S", "early"]);
+    let out = world.tmux(&["channel", "signal", "early"]);
     assert!(out.status.success(), "signal early");
 
     upgrade_to_new_build(&world);
@@ -855,16 +858,16 @@ fn a_signal_before_a_move_wakes_a_wait_after_it() {
         "the new build serves"
     );
     let waiter = world
-        .command(&["wait-for", "early"])
+        .command(&["channel", "wait", "early"])
         .spawn()
         .expect("the wait after the move");
     let status = exits_within(waiter, WAIT).expect("the signal sent before the move was lost");
     assert!(status.success(), "{status:?}");
 }
 
-/// A tool's Wait on channel, answered once it is signalled (or at once if it was).
+/// A tool's ChannelWait on channel, answered once it is signalled (or at once if it was).
 fn signal_wait(tool: &Tool, channel: &str) {
-    tool.wait(at_language::Wait {
+    tool.channel_wait(ChannelWait {
         channel: channel.into(),
     })
     .expect("wait");
