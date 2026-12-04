@@ -2151,10 +2151,15 @@ fn a_pane_the_move_restarts_keeps_its_start_environment() {
 /// ordos adopts it beside the shower (split-window -M); the shower then ends. proofs-5's p11:
 /// t1's cmd.exe, shown in the host, exited 1 about a second after the shower ended (r1) and a
 /// second after t1's hand-over (r2), while it survived the host's own move (TMUX-300). A plain
-/// export and B's upgrade-server didn't reproduce it (114f833d), so the shower is here too.
-/// Both worlds log at -v; with ATT55_LOG set their folders, the logs in them, are kept and
-/// named on stderr. The pane is asked after each step: alive, its shell runs a tmux that sets
-/// @shown alive; dead, its pane-died hook sets @shown died; each then signals shownend.
+/// export and B's upgrade-server didn't reproduce it (114f833d), nor did the shower
+/// (a6c7b910), so the worlds stand as they did on r4 (TMUX-301): B's sessions role runs inside
+/// a role of A, as a replicant's runs inside its holder, a role of your ordos (so B and its
+/// panes' programs are in A's job for that role); after the export A moves (the host moved
+/// onto r4B in step 6), then B moves (t1's move in step 7), each by a Move naming the
+/// sessions role, as `ordos move` asks. Both worlds log at -v; with ATT55_LOG set their
+/// folders, the logs in them, are kept and named on stderr. The pane is asked after each
+/// step: alive, its shell runs a tmux that sets @shown alive; dead, its pane-died hook sets
+/// @shown died; each then signals shownend.
 #[test]
 #[cfg(windows)]
 fn a_shown_pane_outlives_its_shower_and_the_move_of_the_world_it_came_from() {
@@ -2165,10 +2170,14 @@ fn a_shown_pane_outlives_its_shower_and_the_move_of_the_world_it_came_from() {
         "upgrade-server needs conpty.dll and OpenConsole.exe beside {exe}"
     );
     let a = World::start_verbose("showa");
-    let b = World::start_verbose("showb");
-    eprintln!("world A {} in {}", a.name, a.dir.display());
-    eprintln!("world B {} in {}", b.name, b.dir.display());
     let tool = connect(&a);
+    let b = world_in_role(&a, &tool, "showb");
+    eprintln!("world A {} in {}", a.name, a.dir.display());
+    eprintln!(
+        "world B {} in {}, inside a role of A",
+        b.name,
+        b.dir.display()
+    );
     let line = |world: &World, args: &[&str]| {
         let out = world.tmux(args);
         assert!(
@@ -2316,21 +2325,105 @@ fn a_shown_pane_outlives_its_shower_and_the_move_of_the_world_it_came_from() {
         );
     };
 
-    // The shower ends (r1's trigger), then B moves (r2's).
+    // The shower ends (r1's trigger), then A moves (r4's step 6), then B (step 7).
     line(&a, &["wait-for", "-S", "go2"]);
     assert!(
         exits_within(shower_pid, WAIT),
         "the shower {shower_pid} never ended"
     );
     ask("the shower ended");
-    let old = line(&b, &["display-message", "-p", "#{pid}"]);
-    let old: u32 = old.parse().unwrap();
-    line(&b, &["upgrade-server", exe]);
+    move_sessions(&a, &tool);
+    ask("A's move");
+    move_sessions(&b, &connect(&b));
+    ask("B's move");
+}
+
+/// A world whose sessions role is started by a role of a: the role's cmd.exe runs a batch
+/// file that starts it (its client's CREATE_BREAKAWAY_FROM_JOB is refused, as the role's job
+/// allows none, so the server stays in that job), signals `<name>-up` in a, and waits on
+/// `<name>-end` there, so the role lives while the world does. Its server logs at -v in its
+/// folder, with World::tmux's isolation.
+#[cfg(windows)]
+fn world_in_role(a: &World, tool: &Tool, test: &str) -> World {
+    let exe = env!("CARGO_BIN_EXE_tmux");
+    let name = format!("att55-{test}-{}", std::process::id());
+    let world = World {
+        dir: std::env::temp_dir().join(&name),
+        name,
+    };
+    std::fs::create_dir_all(&world.dir).unwrap();
+    std::fs::write(world.dir.join("tmux.conf"), "").unwrap();
+    let script = world.dir.join("start.cmd");
+    std::fs::write(
+        &script,
+        format!(
+            "@echo off\r\n\
+             set TMUX=\r\n\
+             set ORDOS_FLIGHT_DIR={flight}\r\n\
+             set ORDOS_LOG={log}\r\n\
+             set ORDOS_PROGRAMS_CONF={programs}\r\n\
+             set ORDOS_PROGRAMS_TABLE=\r\n\
+             \"{exe}\" -v -L {bn} -f \"{conf}\" new-session -d -s primary -x 80 -y 24\r\n\
+             \"{exe}\" -L {an} wait-for -S {bn}-up\r\n\
+             \"{exe}\" -L {an} wait-for {bn}-end\r\n",
+            flight = world.path("flight"),
+            log = world.path("tmux.log"),
+            programs = world.path("programs.conf"),
+            conf = world.path("tmux.conf"),
+            an = a.name,
+            bn = world.name,
+        ),
+    )
+    .unwrap();
+    tool.start_program(StartProgram {
+        program: Some(Program {
+            argv: vec!["cmd.exe".into(), "/c".into(), script.display().to_string()],
+            working_directory: world.dir.display().to_string(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+    .expect("start the role that starts the world");
+    tool.wait(at_language::Wait {
+        channel: format!("{}-up", world.name),
+    })
+    .expect("wait for the world's start");
+    let out = world.tmux(&["has-session", "-t", "primary"]);
+    assert!(
+        out.status.success(),
+        "the world started inside a role of {}: {}",
+        a.name,
+        String::from_utf8_lossy(&out.stderr)
+    );
+    world
+}
+
+/// world's sessions role moves onto a new build as `ordos move` asks it (a Move naming the
+/// sessions role), and its old build ends.
+#[cfg(windows)]
+fn move_sessions(world: &World, tool: &Tool) {
+    let old = world.tmux(&["display-message", "-p", "#{pid}"]);
+    let old: u32 = String::from_utf8_lossy(&old.stdout).trim().parse().unwrap();
+    let answer = tool
+        .r#move(at_language::Move {
+            folder: common::new_build(world).display().to_string(),
+            changed: vec!["sessions".into()],
+            ..Default::default()
+        })
+        .expect("the move's answer");
+    assert!(
+        answer
+            .roles
+            .iter()
+            .any(|r| r.role == "sessions" && r.outcome() == at_language::MoveOutcome::MoveMoved),
+        "{} moved: {answer:?}",
+        world.name
+    );
     assert!(
         exits_within(old, WAIT),
-        "B's old build {old} never ended after its upgrade-server"
+        "{}'s old build {old} never ended after its move",
+        world.name
     );
-    ask("B's move");
 }
 
 /// A role may have several starts that declare different readiness (feed's listener is up

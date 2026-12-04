@@ -25,7 +25,7 @@ use at_language::{
 use prost::Message;
 
 mod common;
-use common::{connect, first_pane, get, kind, known, pane, session, text, World};
+use common::{connect, first_pane, get, kind, known, new_build, pane, session, text, World};
 
 /// How long any one thing the test waits for may take.
 const WAIT: Duration = Duration::from_secs(30);
@@ -779,36 +779,6 @@ fn an_idle_tool_is_carried_by_a_move() {
     let (id, a) = waiting.answer();
     assert_eq!(id, 1, "the carried Wait is answered by the new server");
     assert!(matches!(a, answer::Answer::Done(_)), "{a:?}");
-}
-
-/// A new build for a move: this build's file as the world's, in a folder of its own.
-fn new_build(world: &World) -> std::path::PathBuf {
-    let exe = std::path::Path::new(env!("CARGO_BIN_EXE_tmux"));
-    let dir = exe.parent().unwrap();
-    let build = world.dir.join("build");
-    std::fs::create_dir_all(&build).unwrap();
-    if cfg!(windows) {
-        // Panes move only on conpty.dll's consoles (TESTING.md).
-        for file in ["conpty.dll", "OpenConsole.exe"] {
-            assert!(
-                dir.join(file).exists(),
-                "upgrade-server needs {file} beside {}",
-                exe.display()
-            );
-            std::fs::copy(dir.join(file), build.join(file)).unwrap();
-        }
-        std::fs::copy(exe, build.join("ordos.exe")).unwrap();
-    } else {
-        // By cp, a process of its own: a copy open for writing here while the test's other
-        // threads start programs can make the exec of it fail with ETXTBSY.
-        let ok = std::process::Command::new("cp")
-            .arg(exe)
-            .arg(build.join("ordos"))
-            .status()
-            .expect("cp");
-        assert!(ok.success(), "cp the build");
-    }
-    build
 }
 
 /// A tool subscribed before the sessions role hands over to its successor in a move goes on
