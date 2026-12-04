@@ -1437,7 +1437,11 @@ fn innermost_world_wins() {
     })
     .expect("a window starting the inner world");
     let deadline = Instant::now() + WAIT;
-    while !inner.tmux(&["has-session", "-t", "primary"]).status.success() {
+    while !inner
+        .tmux(&["has-session", "-t", "primary"])
+        .status
+        .success()
+    {
         assert!(Instant::now() < deadline, "the inner world never started");
         std::thread::sleep(Duration::from_millis(100));
     }
