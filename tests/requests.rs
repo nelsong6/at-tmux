@@ -585,6 +585,55 @@ fn start_program_environment_and_folder() {
     );
 }
 
+/// Run by `new_window_e_path_reaches_the_pane`: writes the PATH it was given.
+#[test]
+#[ignore]
+fn path_helper() {
+    let Ok(out) = std::env::var("ATT55_PATH_OUT") else {
+        return;
+    };
+    let path = std::env::var("PATH").unwrap_or_default();
+    std::fs::write(format!("{out}.tmp"), path).unwrap();
+    std::fs::rename(format!("{out}.tmp"), out).unwrap();
+}
+
+/// new-window -e PATH=x from the command line: the pane's PATH is x. A command-line client's
+/// own PATH replaces the session's for its panes (so `new-window myprogram` finds it), but
+/// never a PATH the caller gave with -e (upstream tmux replaced that too).
+#[test]
+fn new_window_e_path_reaches_the_pane() {
+    let world = World::start("epath");
+    let out = world.dir.join("path.out");
+    let exe = std::env::current_exe().unwrap().display().to_string();
+    let path = world.dir.join("only-this").display().to_string();
+    let run = world.tmux(&[
+        "new-window",
+        "-d",
+        "-e",
+        &format!("PATH={path}"),
+        "-e",
+        &format!("ATT55_PATH_OUT={}", out.display()),
+        &exe,
+        "--exact",
+        "path_helper",
+        "--ignored",
+    ]);
+    assert!(
+        run.status.success(),
+        "new-window: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let deadline = Instant::now() + WAIT;
+    let seen = loop {
+        if let Ok(seen) = std::fs::read_to_string(&out) {
+            break seen;
+        }
+        assert!(Instant::now() < deadline, "the pane's program never wrote");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert_eq!(seen, path, "the pane's PATH");
+}
+
 /// Every field of the language, from its enum.
 fn every_field() -> Vec<Field> {
     (1..4096).filter_map(|i| Field::try_from(i).ok()).collect()

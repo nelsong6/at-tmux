@@ -456,8 +456,11 @@ spawn_pane(struct spawn_context *sc, char **cause)
 	 * Then the PATH environment variable. The session one is replaced from
 	 * the client if there is one because otherwise running "tmux new
 	 * myprogram" wouldn't work if myprogram isn't in the session's path.
+	 * A PATH given with -e is the caller's word and stays (upstream tmux
+	 * replaced it too, so -e PATH reached no pane made from a shell).
 	 */
-	if (c != NULL && c->session == NULL) { /* only unattached clients */
+	if (c != NULL && c->session == NULL && /* only unattached clients */
+	    (sc->environ == NULL || environ_find(sc->environ, "PATH") == NULL)) {
 		ee = environ_find(c->environ, "PATH");
 		if (ee != NULL)
 			environ_set(child, "PATH", 0, "%s", ee->value);
