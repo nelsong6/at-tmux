@@ -2821,6 +2821,8 @@ void		 server_move_started_died(pid_t, const char *, const char *,
 		     const char *);
 void		 server_move_start_windows(const char *, size_t, const char *);
 void		 server_move_restored(void);
+void		 server_move_upgrade_failed(const char *);
+void		 server_move_client_lost(struct client *);
 void		*job_get_data(struct job *);
 struct bufferevent *job_get_event(struct job *);
 void		 job_kill_all(void);

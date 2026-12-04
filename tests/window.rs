@@ -77,6 +77,10 @@ const TESTS: &[Test] = &[
         "move_told_where_opens_a_window",
         move_told_where_opens_a_window,
     ),
+    (
+        "move_with_the_sessions_role_answers_by_wait_move",
+        move_with_the_sessions_role_answers_by_wait_move,
+    ),
 ];
 
 fn main() {
@@ -659,6 +663,55 @@ fn move_told_where_opens_a_window() {
     let record = started_window(&world);
     assert!(record.contains("window --world "), "{record}");
     assert!(record.contains("--behind"), "{record}");
+}
+
+/// The sessions role moves in the same move as a window: the old build answers both pending
+/// (the new build would start the window after its own move), and wait-move reads the whole
+/// answer from the sessions role running after the move. Here the new build's sessions role
+/// can't start (its file is a program that ends at once), so the old one carries on and
+/// answers both failed.
+fn move_with_the_sessions_role_answers_by_wait_move() {
+    let world = World::start("wait-move", "");
+    let build = world.dir.join("ends-at-once");
+    std::fs::create_dir_all(&build).unwrap();
+    if cfg!(windows) {
+        let windir = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        std::fs::copy(
+            std::path::Path::new(&windir).join(r"System32\whoami.exe"),
+            build.join("ordos.exe"),
+        )
+        .unwrap();
+    } else {
+        std::fs::copy("/bin/true", build.join("ordos")).unwrap();
+    }
+    let mut window = Window::attach(&world, 80, 24);
+    window.until("the window drawn", drawn);
+    let answer = move_window(&world, &build, "", Some(1), &["sessions", "window"]);
+    let answer = answer.recv_timeout(WAIT).expect("the move answered");
+    let of = |a: &at_language::MoveAnswer, role: &str| {
+        a.roles
+            .iter()
+            .find(|r| r.role == role)
+            .unwrap_or_else(|| panic!("{role} in {a:?}"))
+            .outcome()
+    };
+    assert_eq!(of(&answer, "window"), at_language::MoveOutcome::MovePending);
+    assert_eq!(
+        of(&answer, "sessions"),
+        at_language::MoveOutcome::MovePending
+    );
+    assert_ne!(answer.r#move, 0, "the move's number: {answer:?}");
+    let Endpoint::Label(label) = &world.endpoint else {
+        panic!("a world by its name");
+    };
+    let tool = at_language::World::connect(label).expect("a tool's connection");
+    let whole = tool
+        .wait_move(at_language::WaitMove {
+            r#move: answer.r#move,
+        })
+        .expect("wait-move");
+    assert_eq!(of(&whole, "sessions"), at_language::MoveOutcome::MoveFailed);
+    assert_eq!(of(&whole, "window"), at_language::MoveOutcome::MoveFailed);
 }
 
 /// `ATT55_PANE=where`: asks the world in ATT55_WHERE_WORLD which pane this process is in

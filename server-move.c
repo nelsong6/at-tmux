@@ -595,21 +595,47 @@ move_outcome_of(struct cmdq_item *item, At__MoveAnswer *m, const char *role,
     const char *output, pid_t new_pid, At__RoleRestored restored)
 {
 	At__RoleMove	*rm;
-	static const char *names[] = { "unchanged", "moved", "kept", "failed" };
+	static const char *names[] = { "unchanged", "moved", "kept", "failed",
+	    "pending" };
+	size_t		 i;
 
-	rm = xcalloc(1, sizeof *rm);
-	at__role_move__init(rm);
-	rm->role = xstrdup(role);
+	/*
+	 * A role the old build answered pending (the sessions role moved
+	 * first) is completed in place by the build that started it.
+	 */
+	rm = NULL;
+	for (i = 0; i < m->n_roles; i++) {
+		if (m->roles[i]->outcome == AT__MOVE_OUTCOME__MOVE_PENDING &&
+		    m->roles[i]->pid == (uint32_t)pid &&
+		    strcmp(m->roles[i]->role, role) == 0) {
+			rm = m->roles[i];
+			/* An unpacked empty string is protobuf-c's own. */
+			if (rm->reason != protobuf_c_empty_string)
+				free(rm->reason);
+			if (rm->output != protobuf_c_empty_string)
+				free(rm->output);
+			break;
+		}
+	}
+	if (rm == NULL) {
+		rm = xcalloc(1, sizeof *rm);
+		at__role_move__init(rm);
+		rm->role = xstrdup(role);
+		rm->version = xstrdup("");
+		m->roles = xreallocarray(m->roles, m->n_roles + 1,
+		    sizeof *m->roles);
+		m->roles[m->n_roles++] = rm;
+	}
 	rm->outcome = outcome;
 	rm->reason = xstrdup(reason != NULL ? reason : "");
-	rm->version = xstrdup("");
 	rm->pid = (uint32_t)pid;
 	rm->exit = exit;
 	rm->output = xstrdup(output != NULL ? output : "");
 	rm->new_pid = new_pid > 0 ? (uint32_t)new_pid : 0;
 	rm->restored = restored;
-	m->roles = xreallocarray(m->roles, m->n_roles + 1, sizeof *m->roles);
-	m->roles[m->n_roles++] = rm;
+	/* Completed after the sessions role's own move: no command waits here. */
+	if (item == NULL)
+		return;
 	cmdq_print(item, "%s %ld %s%s%s", role, (long)pid, names[outcome],
 	    reason != NULL ? ": " : "", reason != NULL ? reason : "");
 	if (output != NULL && *output != '\0')
@@ -664,7 +690,28 @@ struct move_run {
 	u_int			 pending;
 	int			 in_exec;	/* move-world has not returned yet */
 	int			 scheduled;	/* a check is due */
+	int			 continued;	/* after the sessions role's move */
 };
+
+/*
+ * A move whose answer had pending roles, completed by the sessions role that
+ * runs after it (server_move_continue): its whole answer once no role is
+ * pending, and the wait-moves waiting for that.
+ */
+struct move_waiter {
+	struct cmdq_item		*item;
+	TAILQ_ENTRY(move_waiter)	 entry;
+};
+static uint64_t		 move_last_id;
+static At__MoveAnswer	*move_last;	/* its answer */
+static int		 move_last_done;
+static TAILQ_HEAD(, move_waiter) move_waiters =
+    TAILQ_HEAD_INITIALIZER(move_waiters);
+
+/* The option the old build hands its partial answer over in: "<move> <hex>". */
+#define MOVE_ANSWER_OPTION "@ordos-move-answer"
+/* The world's last move number, carried by upgrade-server with the options. */
+#define MOVE_ID_OPTION "@ordos-move-id"
 
 /*
  * A changed role whose new copy the move waits on (kb
@@ -825,7 +872,9 @@ move_notice_done(struct move_notice *mn, enum move_notice_answer answer)
 			evbuffer_add_printf(run->start, "%ld\t%s\n",
 			    (long)mn->pid, mn->words);
 			move_outcome(run->item, run->m, &r,
-			    AT__MOVE_OUTCOME__MOVE_MOVED, NULL);
+			    AT__MOVE_OUTCOME__MOVE_PENDING,
+			    "the new build starts it after the sessions role's "
+			    "move; wait-move answers it");
 		} else
 			move_window_pending(run, mn);
 	} else {
@@ -856,7 +905,8 @@ move_check(struct move_run *run)
 	if (run->in_exec || run->waiting != 0 || run->pending != 0)
 		return;
 	move_finish(run);
-	cmdq_continue(item);
+	if (item != NULL)
+		cmdq_continue(item);
 }
 
 static void
@@ -1022,6 +1072,15 @@ move_fail(struct move_pending *mp, const char *reason, long long exit,
 {
 	if (mp->done || mp->restoring)
 		return;
+	/*
+	 * Nothing older to start again: a window the new build started after
+	 * the sessions role's own move has no older build left to come from.
+	 */
+	if (mp->old_argc == 0 && mp->pane == 0) {
+		move_pending_done(mp, AT__MOVE_OUTCOME__MOVE_FAILED, reason, exit,
+		    output, new_pid, AT__ROLE_RESTORED__ROLE_RESTORED_NONE);
+		return;
+	}
 	mp->restoring = 1;
 	mp->reason = xstrdup(reason);
 	mp->exit = exit;
@@ -1154,32 +1213,40 @@ move_restart(void *arg, __unused const struct started_state *ss)
  * is failed, and the old build's window starts again (move_fail).
  */
 static void
-move_window_pending(struct move_run *run, struct move_notice *mn)
+move_window_pending_words(struct move_run *run, const char *role, pid_t pid,
+    int argc, char **argv, int old_argc, char **old_argv)
 {
 	struct move_role	 r;
 	struct move_pending	*mp;
 
 	memset(&r, 0, sizeof r);
-	r.role = mn->role;
-	r.pid = mn->pid;
-	r.argc = mn->old_argc;
-	r.argv = mn->old_argv;
+	r.role = (char *)role;
+	r.pid = pid;
+	r.argc = old_argc;
+	r.argv = old_argv;
 	mp = move_pending_add(run, &r, MOVE_PENDING_WINDOW,
 	    STARTED_READY_CONNECTED);
-	mp->argv = cmd_copy_argv(mn->argc, mn->argv);
-	mp->argc = mn->argc;
+	mp->argv = cmd_copy_argv(argc, argv);
+	mp->argc = argc;
 	move_pending_arm(mp);
-	switch (started_watch_end_pid(mn->pid, move_restart, mp)) {
+	switch (pid > 0 ? started_watch_end_pid(pid, move_restart, mp) : 1) {
 	case 0:
 		break;
 	case -1:
 		log_debug("move: can't watch window %ld end; starting its "
-		    "new one now", (long)mn->pid);
+		    "new one now", (long)pid);
 		/* FALLTHROUGH */
 	default:
 		move_restart(mp, NULL);
 		break;
 	}
+}
+
+static void
+move_window_pending(struct move_run *run, struct move_notice *mn)
+{
+	move_window_pending_words(run, mn->role, mn->pid, mn->argc, mn->argv,
+	    mn->old_argc, mn->old_argv);
 }
 
 /* Forget every pending role of run, each pane's remain-on-exit as it was. */
@@ -1334,6 +1401,129 @@ move_notice_show(struct move_run *run, struct move_role *r, u_int seconds,
  * The move's end: windows start (now, or by the new build once the sessions
  * role has moved), the sessions role moves last, and the move is answered.
  */
+/* The pending roles of m failed: the sessions role didn't move. */
+static void
+move_unpend(At__MoveAnswer *m, const char *why)
+{
+	struct options_entry	*o;
+	char			 self[4096];
+	size_t			 i;
+
+	for (i = 0; i < m->n_roles; i++) {
+		if (m->roles[i]->outcome != AT__MOVE_OUTCOME__MOVE_PENDING)
+			continue;
+		m->roles[i]->outcome = AT__MOVE_OUTCOME__MOVE_FAILED;
+		if (m->roles[i]->reason != protobuf_c_empty_string)
+			free(m->roles[i]->reason);
+		xasprintf(&m->roles[i]->reason, "the sessions role did not move "
+		    "(%s); this build's copy starts again", why);
+	}
+	/* The windows told to go come back from this build. */
+	o = options_get_only(global_options, MOVE_WINDOW_OPTION);
+	if (o != NULL && start_program_self(self, sizeof self) == 0) {
+		server_move_start_windows(options_get_string(global_options,
+		    MOVE_WINDOW_OPTION), strlen(options_get_string(global_options,
+		    MOVE_WINDOW_OPTION)), self);
+	}
+	if (o != NULL)
+		options_remove_or_default(o, -1, NULL);
+}
+
+/* Hand m to the build the sessions role moves to (upgrade-server's options). */
+static void
+move_save_answer(At__MoveAnswer *m)
+{
+	size_t		 size, i;
+	uint8_t		*packed;
+	char		*hex;
+
+	size = at__move_answer__get_packed_size(m);
+	packed = xmalloc(size + 1);
+	at__move_answer__pack(m, packed);
+	hex = xmalloc(size * 2 + 1);
+	for (i = 0; i < size; i++)
+		snprintf(hex + i * 2, 3, "%02x", packed[i]);
+	hex[size * 2] = '\0';
+	options_set_string(global_options, MOVE_ANSWER_OPTION, 0, "%llu %s",
+	    (unsigned long long)m->move, hex);
+	free(hex);
+	free(packed);
+}
+
+/* The answer an older build of this world handed over, or NULL; its move in *id. */
+static At__MoveAnswer *
+move_take_answer(uint64_t *id)
+{
+	struct options_entry	*o;
+	const char		*text, *hex;
+	At__MoveAnswer		*m;
+	uint8_t			*packed;
+	size_t			 size, i;
+	u_int			 byte;
+
+	o = options_get_only(global_options, MOVE_ANSWER_OPTION);
+	if (o == NULL)
+		return (NULL);
+	text = options_get_string(global_options, MOVE_ANSWER_OPTION);
+	*id = strtoull(text, NULL, 10);
+	hex = strchr(text, ' ');
+	m = NULL;
+	if (hex != NULL && (strlen(hex + 1) % 2) == 0) {
+		hex++;
+		size = strlen(hex) / 2;
+		packed = xmalloc(size + 1);
+		for (i = 0; i < size; i++) {
+			sscanf(hex + i * 2, "%2x", &byte);
+			packed[i] = (uint8_t)byte;
+		}
+		m = at__move_answer__unpack(NULL, size, packed);
+		free(packed);
+	}
+	options_remove_or_default(o, -1, NULL);
+	return (m);
+}
+
+/* A copy of m: an answer is the connection's once given (at_glue_answer_move). */
+static At__MoveAnswer *
+move_copy_answer(At__MoveAnswer *m)
+{
+	At__MoveAnswer	*copy;
+	uint8_t		*packed;
+	size_t		 size;
+
+	size = at__move_answer__get_packed_size(m);
+	packed = xmalloc(size + 1);
+	at__move_answer__pack(m, packed);
+	copy = at__move_answer__unpack(NULL, size, packed);
+	free(packed);
+	return (copy);
+}
+
+/* Answer the wait-moves waiting for the last move's whole answer. */
+static void
+move_answer_waiters(void)
+{
+	struct move_waiter	*mw;
+
+	while ((mw = TAILQ_FIRST(&move_waiters)) != NULL) {
+		TAILQ_REMOVE(&move_waiters, mw, entry);
+		at_glue_answer_move(mw->item, move_copy_answer(move_last));
+		cmdq_continue(mw->item);
+		free(mw);
+	}
+}
+
+/* The last move's answer is the one this build has, done. */
+static void
+move_set_last(uint64_t id, At__MoveAnswer *m, int done)
+{
+	if (move_last != NULL)
+		at__move_answer__free_unpacked(move_last, NULL);
+	move_last_id = id;
+	move_last = m;
+	move_last_done = done;
+}
+
 static void
 move_finish(struct move_run *run)
 {
@@ -1354,6 +1544,17 @@ move_finish(struct move_run *run)
 			    (const char *)EVBUFFER_DATA(run->start),
 			    EVBUFFER_LENGTH(run->start), run->exe);
 	}
+	if (run->continued) {
+		/* Every role is answered: the move's whole answer is known. */
+		move_last_done = 1;
+		move_answer_waiters();
+		move_pendings_free(run);
+		evbuffer_free(run->start);
+		free(run->folder);
+		free(run->exe);
+		free(run);
+		return;
+	}
 	if (run->sessions) {
 		memset(&r, 0, sizeof r);
 		r.role = (char *)"sessions";
@@ -1361,10 +1562,19 @@ move_finish(struct move_run *run)
 		if (server_upgrade_request(run->exe, &cause) != 0) {
 			move_outcome(run->item, run->m, &r,
 			    AT__MOVE_OUTCOME__MOVE_FAILED, cause);
+			move_unpend(run->m, cause);
 			free(cause);
 		} else {
+			/*
+			 * Moved once the new build runs (kb
+			 * ordos-move-moved-means-running): it answers this and
+			 * the windows it starts, and wait-move reads it there.
+			 */
 			move_outcome(run->item, run->m, &r,
-			    AT__MOVE_OUTCOME__MOVE_MOVED, NULL);
+			    AT__MOVE_OUTCOME__MOVE_PENDING,
+			    "answered once the new build has taken over; "
+			    "wait-move answers it");
+			move_save_answer(run->m);
 		}
 	}
 	at_glue_answer_move(run->item, run->m);
@@ -1411,6 +1621,14 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 	run->m = xcalloc(1, sizeof *run->m);
 	at__move_answer__init(run->m);
 	run->m->build = xstrdup(folder);
+	/* The move's number, for wait-move (carried with the options). */
+	run->m->move = 1;
+	if (options_get_only(global_options, MOVE_ID_OPTION) != NULL) {
+		run->m->move += strtoull(options_get_string(global_options,
+		    MOVE_ID_OPTION), NULL, 10);
+	}
+	options_set_string(global_options, MOVE_ID_OPTION, 0, "%llu",
+	    (unsigned long long)run->m->move);
 	run->folder = xstrdup(folder);
 	run->start = evbuffer_new();
 	TAILQ_INIT(&run->pendings);
@@ -1645,21 +1863,164 @@ server_move_start_windows(const char *lines, size_t len, const char *exe)
 	move_start_ended(ms, NULL);
 }
 
-/* This build took over from another: start the windows that waited for it. */
+/*
+ * This build took over from another in a move: it completes the move's answer
+ * the old build handed over (its sessions role moved, now that this build
+ * runs) and starts the windows that waited for it, each moved once it
+ * connects; wait-move reads the whole answer once none is pending. An older
+ * build that handed over only the windows has them started as before.
+ */
 void
 server_move_restored(void)
 {
 	struct options_entry	*o;
-	char			 self[4096];
+	struct move_run		*run;
+	At__MoveAnswer		*m;
+	uint64_t		 id = 0;
+	char			 self[4096], *copy, *line, *next, *tab, **argv;
 	const char		*lines;
+	int			 argc;
+	pid_t			 pid;
+	size_t			 i;
 
-	o = options_get_only(global_options, MOVE_WINDOW_OPTION);
-	if (o == NULL)
+	if (start_program_self(self, sizeof self) != 0)
 		return;
-	lines = options_get_string(global_options, MOVE_WINDOW_OPTION);
-	if (start_program_self(self, sizeof self) == 0)
-		server_move_start_windows(lines, strlen(lines), self);
-	options_remove_or_default(o, -1, NULL);
+	m = move_take_answer(&id);
+	o = options_get_only(global_options, MOVE_WINDOW_OPTION);
+	lines = (o != NULL) ? options_get_string(global_options,
+	    MOVE_WINDOW_OPTION) : "";
+	if (m == NULL) {
+		if (o != NULL) {
+			server_move_start_windows(lines, strlen(lines), self);
+			options_remove_or_default(o, -1, NULL);
+		}
+		return;
+	}
+	for (i = 0; i < m->n_roles; i++) {
+		if (strcmp(m->roles[i]->role, "sessions") != 0 ||
+		    m->roles[i]->outcome != AT__MOVE_OUTCOME__MOVE_PENDING)
+			continue;
+		move_outcome_of(NULL, m, "sessions", (pid_t)m->roles[i]->pid,
+		    AT__MOVE_OUTCOME__MOVE_MOVED, NULL, 0, NULL, getpid(),
+		    AT__ROLE_RESTORED__ROLE_RESTORED_NONE);
+	}
+	move_set_last(id, m, 0);
+
+	run = xcalloc(1, sizeof *run);
+	run->m = m;
+	run->continued = 1;
+	run->folder = xstrdup("");
+	run->exe = xstrdup(self);
+	run->start = evbuffer_new();
+	TAILQ_INIT(&run->pendings);
+	run->in_exec = 1;
+	copy = xstrdup(lines);
+	for (line = copy; *line != '\0'; line = next) {
+		if ((next = strchr(line, '\n')) != NULL)
+			*next++ = '\0';
+		else
+			next = line + strlen(line);
+		if ((tab = strchr(line, '\t')) == NULL)
+			continue;
+		*tab++ = '\0';
+		pid = (pid_t)strtol(line, NULL, 10);
+		argv = move_tab_argv(tab, &argc);
+		/* Started from this build's file; nothing older to start again. */
+		free(argv[0]);
+		argv[0] = xstrdup(self);
+		move_window_pending_words(run, argc > 1 ? argv[1] : "window",
+		    pid, argc, argv, 0, NULL);
+		cmd_free_argv(argc, argv);
+	}
+	free(copy);
+	if (o != NULL)
+		options_remove_or_default(o, -1, NULL);
+	run->in_exec = 0;
+	move_check(run);
+}
+
+/*
+ * The sessions role did not move after all (upgrade-server failed once it
+ * tried): this build answers the move's pending roles failed and starts its own
+ * windows again.
+ */
+void
+server_move_upgrade_failed(const char *why)
+{
+	At__MoveAnswer	*m;
+	uint64_t	 id = 0;
+	size_t		 i;
+
+	if ((m = move_take_answer(&id)) == NULL)
+		return;
+	for (i = 0; i < m->n_roles; i++) {
+		if (strcmp(m->roles[i]->role, "sessions") != 0 ||
+		    m->roles[i]->outcome != AT__MOVE_OUTCOME__MOVE_PENDING)
+			continue;
+		move_outcome_of(NULL, m, "sessions", (pid_t)m->roles[i]->pid,
+		    AT__MOVE_OUTCOME__MOVE_FAILED, why, 0, NULL, 0,
+		    AT__ROLE_RESTORED__ROLE_RESTORED_RUNNING);
+	}
+	move_unpend(m, why);
+	move_set_last(id, m, 1);
+	move_answer_waiters();
+}
+
+/* Client c has gone: its wait-moves end unanswered, so its queue can empty. */
+void
+server_move_client_lost(struct client *c)
+{
+	struct move_waiter	*mw, *mw1;
+
+	TAILQ_FOREACH_SAFE(mw, &move_waiters, entry, mw1) {
+		if (cmdq_get_client(mw->item) != c)
+			continue;
+		TAILQ_REMOVE(&move_waiters, mw, entry);
+		cmdq_continue(mw->item);
+		free(mw);
+	}
+}
+
+/* ----------------------------------------------------------- wait-move */
+
+static enum cmd_retval	cmd_wait_move_exec(struct cmd *, struct cmdq_item *);
+
+const struct cmd_entry cmd_wait_move_entry = {
+	.name = "wait-move",
+	.alias = NULL,
+
+	.args = { "", 1, 1, NULL },
+	.usage = "move",
+
+	.flags = 0,
+	.exec = cmd_wait_move_exec
+};
+
+/*
+ * The whole answer of a move whose first answer had pending roles: once none
+ * is (told by the move's own end, never asked again), at once if none is.
+ */
+static enum cmd_retval
+cmd_wait_move_exec(struct cmd *self, struct cmdq_item *item)
+{
+	struct args		*args = cmd_get_args(self);
+	struct move_waiter	*mw;
+	uint64_t		 id;
+
+	id = strtoull(args_string(args, 0), NULL, 10);
+	if (move_last == NULL || move_last_id != id) {
+		cmdq_error(item, "no move %llu is known to this sessions role",
+		    (unsigned long long)id);
+		return (CMD_RETURN_ERROR);
+	}
+	if (move_last_done) {
+		at_glue_answer_move(item, move_copy_answer(move_last));
+		return (CMD_RETURN_NORMAL);
+	}
+	mw = xcalloc(1, sizeof *mw);
+	mw->item = item;
+	TAILQ_INSERT_TAIL(&move_waiters, mw, entry);
+	return (CMD_RETURN_WAIT);
 }
 
 /*

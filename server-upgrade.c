@@ -2409,6 +2409,8 @@ upgrade_timer_callback(__unused int fd, __unused short events,
 		server_add_message("upgrade to %s failed: %s", upgrade_exe,
 		    cause);
 		server_tool_move_failed(cause);
+		/* A move that waited on this: its pending roles fail here. */
+		server_move_upgrade_failed(cause);
 		free(cause);
 	}
 	free(upgrade_exe);
