@@ -491,7 +491,7 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 	server_add_accept(0);
 	/* Whoever started this sessions role may connect now. */
 	if (server_fd != -1)
-		listening_tell();
+		event_raise_text(EVENT_SERVER_LISTENING, NULL);
 	proc_loop(server_proc, server_loop);
 
 	job_kill_all();
@@ -874,12 +874,16 @@ server_child_signal(void)
 static void
 server_child_exited(pid_t pid, int status)
 {
+	struct event_facts	 ef;
 	struct window		*w, *w1;
 	struct window_pane	*wp;
 	char			*message, *tmp, *pane;
 
 	/* A successor that died before it was up: its asker carries on. */
-	if (started_revert(pid, status)) {
+	event_facts_init(&ef, EVENT_CHILD_EXITING);
+	ef.pid = pid;
+	ef.status = status;
+	if (event_raise(&ef)) {
 		job_check_died(pid, status);
 		return;
 	}
@@ -888,7 +892,11 @@ server_child_exited(pid_t pid, int status)
 		TAILQ_FOREACH(wp, &w->panes, entry) {
 			if (wp->pid == pid) {
 				/* Its instance keeps its screen; the move hears. */
-				started_pane_exited(wp, status);
+				event_facts_init(&ef, EVENT_PANE_EXITED);
+				ef.pane = wp->id;
+				ef.pid = wp->pid;
+				ef.status = status;
+				event_raise(&ef);
 				wp->status = status;
 				wp->flags |= PANE_STATUSREADY;
 				message = NULL;
@@ -941,7 +949,10 @@ server_child_exited(pid_t pid, int status)
 	/* Its program has ended: so has everything left in its job. */
 	win32_pane_job_end(pid);
 #endif
-	started_died(pid, status);
+	event_facts_init(&ef, EVENT_CHILD_EXITED);
+	ef.pid = pid;
+	ef.status = status;
+	event_raise(&ef);
 	job_check_died(pid, status);
 }
 

@@ -1766,10 +1766,127 @@ started_on_tool_connected(struct event_facts *ef, __unused void *data)
 	started_connected((pid_t)ef->pid);
 }
 
+/* What the core tells roles (events.h), in place of its by-name calls. */
+static void
+started_on_starting(__unused struct event_facts *ef, __unused void *data)
+{
+	listening_take();
+}
+
+static void
+started_on_listening(__unused struct event_facts *ef, __unused void *data)
+{
+	listening_tell();
+}
+
+static void
+started_on_child_exiting(struct event_facts *ef, __unused void *data)
+{
+	/* A successor that died before it was up: its asker carries on. */
+	if (started_revert((pid_t)ef->pid, ef->status))
+		ef->answer = 1;
+}
+
+static void
+started_on_pane_exited(struct event_facts *ef, __unused void *data)
+{
+	struct window_pane	*wp = window_pane_find_by_id(ef->pane);
+
+	/* Its instance keeps its screen; the move hears. */
+	if (wp != NULL)
+		started_pane_exited(wp, ef->status);
+}
+
+static void
+started_on_child_exited(struct event_facts *ef, __unused void *data)
+{
+	started_died((pid_t)ef->pid, ef->status);
+}
+
+static void
+started_on_pane_spawned(struct event_facts *ef, __unused void *data)
+{
+	struct window_pane	*wp = window_pane_find_by_id(ef->pane);
+
+	/* A pane the world waits on (the move's) runs an instance now. */
+	if (wp != NULL)
+		started_pane_spawned(wp);
+}
+
+static void
+started_on_pane_gone(struct event_facts *ef, __unused void *data)
+{
+	struct window_pane	*wp = window_pane_find_by_id(ef->pane);
+
+	if (wp != NULL)
+		started_pane_gone(wp);
+}
+
+static void
+started_on_client_lost(struct event_facts *ef, __unused void *data)
+{
+	struct client	*c = client_by_id(ef->client);
+
+	/* Its wait-roles end: nobody is left to answer. */
+	if (c != NULL)
+		started_client_lost(c);
+}
+
+static void
+started_on_defaults(__unused struct event_facts *ef, __unused void *data)
+{
+	at_defaults_init();
+}
+
+static void
+started_on_defaults_late(__unused struct event_facts *ef, __unused void *data)
+{
+	at_defaults_late();
+}
+
+static void
+started_on_option_default(struct event_facts *ef, __unused void *data)
+{
+	struct options_entry	*o = (struct options_entry *)ef->data;
+
+	at_defaults_option(options_owner(o), o);
+}
+
+static void
+started_on_config_sourcing(struct event_facts *ef, __unused void *data)
+{
+	/* What the last programs.conf set goes before this one. */
+	if (at_programs_conf(ef->text)) {
+		at_programs_clear();
+		ef->answer = 1;
+	}
+}
+
+static void
+started_on_config_sourced(__unused struct event_facts *ef, __unused void *data)
+{
+	at_programs_compose(NULL, NULL);
+}
+
 /* roles' registrations with the core (ORD-23), before it starts. */
 void
 roles_register(void)
 {
 	process_owner_register(started_has_pid);
+	popup_provider_register(&resident_provider);
 	event_listen(EVENT_TOOL_CONNECTED, started_on_tool_connected, NULL);
+	event_listen(EVENT_STARTING, started_on_starting, NULL);
+	event_listen(EVENT_SERVER_LISTENING, started_on_listening, NULL);
+	event_listen(EVENT_CHILD_EXITING, started_on_child_exiting, NULL);
+	event_listen(EVENT_PANE_EXITED, started_on_pane_exited, NULL);
+	event_listen(EVENT_CHILD_EXITED, started_on_child_exited, NULL);
+	event_listen(EVENT_PANE_SPAWNED, started_on_pane_spawned, NULL);
+	event_listen(EVENT_PANE_GONE, started_on_pane_gone, NULL);
+	/* Before requests', as the lost client's wait-roles end first. */
+	event_listen_first(EVENT_CLIENT_LOST, started_on_client_lost, NULL);
+	event_listen(EVENT_DEFAULTS, started_on_defaults, NULL);
+	event_listen(EVENT_DEFAULTS_LATE, started_on_defaults_late, NULL);
+	event_listen(EVENT_OPTION_DEFAULT, started_on_option_default, NULL);
+	event_listen(EVENT_CONFIG_SOURCING, started_on_config_sourcing, NULL);
+	event_listen(EVENT_CONFIG_SOURCED, started_on_config_sourced, NULL);
 }

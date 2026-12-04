@@ -1022,7 +1022,6 @@ window_pane_destroy(struct window_pane *wp)
 	event_facts_init(&ef, EVENT_PANE_GONE);
 	ef.pane = wp->id;
 	event_raise(&ef);
-	started_pane_gone(wp);
 	window_pane_reset_mode_all(wp);
 	window_pane_release(wp);
 	free(wp->searchstr);

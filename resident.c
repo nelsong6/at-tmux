@@ -75,7 +75,7 @@ static TAILQ_HEAD(, resident) residents = TAILQ_HEAD_INITIALIZER(residents);
 struct resident_menu {
 	u_int			 id;
 	struct resident		*r;
-	struct job		*job;	/* the popup's job */
+	struct popup_program	*job;	/* the popup's job */
 	struct evbuffer		*out;	/* where its standard output goes */
 
 	TAILQ_ENTRY(resident_menu) entry;
@@ -286,7 +286,7 @@ resident_menu_set_pane(struct resident_menu *rm, u_int id_plus_one)
 
 /* The pane a resident's process answers with, id + 1; 0 for none or no resident. */
 u_int
-resident_over(struct job *job)
+resident_over(struct popup_program *job)
 {
 	struct resident	*r;
 
@@ -309,12 +309,12 @@ static void
 resident_menu_exit(struct resident_menu *rm, int code, const void *out,
     size_t outlen)
 {
-	struct job	*job = rm->job;
+	struct popup_program	*job = rm->job;
 
 	if (rm->out != NULL && outlen != 0)
 		evbuffer_add(rm->out, out, outlen);
 	rm->job = NULL;	/* the job is ending: no close frame */
-	job_resident_exited(job, (code & 0xff) << 8);
+	popup_program_exited(job, (code & 0xff) << 8);
 }
 
 /*
@@ -435,7 +435,7 @@ resident_update_cb(struct job *job)
 		switch (kind) {
 		case 'D':
 			if (rm != NULL)
-				job_resident_output(rm->job, p, len);
+				popup_program_output(rm->job, p, len);
 			break;
 		case 'U':
 			resident_up(r);
@@ -483,7 +483,7 @@ resident_complete_cb(struct job *job)
 			continue;
 		why = "\r\nThe menu's program ended (";
 		xasprintf(&text, "%s%s).\r\n", why, code);
-		job_resident_output(rm->job, text, strlen(text));
+		popup_program_output(rm->job, text, strlen(text));
 		free(text);
 		resident_menu_exit(rm, 1, NULL, 0);
 	}
@@ -518,7 +518,7 @@ resident_complete_cb(struct job *job)
 struct resident_menu *
 resident_open(const char *program, int argc, char **argv, const char *cwd,
     u_int sx, u_int sy, const void *in, size_t inlen, struct evbuffer *out,
-    struct job *job)
+    struct popup_program *job)
 {
 	struct resident		*r;
 	struct resident_menu	*rm;
@@ -605,3 +605,46 @@ resident_close(struct resident_menu *rm)
 		r->menus--;
 	resident_retire(r);
 }
+
+/* Residents are the core's popup programs (popup.h). */
+static void *
+resident_provider_open(const char *program, int argc, char **argv,
+    const char *cwd, u_int sx, u_int sy, const void *in, size_t inlen,
+    struct evbuffer *out, struct popup_program *pp)
+{
+	return (resident_open(program, argc, argv, cwd, sx, sy, in, inlen, out,
+	    pp));
+}
+
+static void
+resident_provider_input(void *rm, const void *data, size_t len)
+{
+	resident_input(rm, data, len);
+}
+
+static void
+resident_provider_resize(void *rm, u_int sx, u_int sy)
+{
+	resident_resize(rm, sx, sy);
+}
+
+static void
+resident_provider_set_pane(void *rm, u_int id_plus_one)
+{
+	resident_menu_set_pane(rm, id_plus_one);
+}
+
+static void
+resident_provider_close(void *rm)
+{
+	resident_close(rm);
+}
+
+const struct popup_provider resident_provider = {
+	.start = resident_provider_open,
+	.input = resident_provider_input,
+	.resize = resident_provider_resize,
+	.set_pane = resident_provider_set_pane,
+	.stop = resident_provider_close,
+	.over = resident_over
+};

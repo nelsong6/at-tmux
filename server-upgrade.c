@@ -2830,7 +2830,7 @@ server_upgrade_restore(void)
 	 * old build carried, @at-programs-started among them, so nothing the
 	 * table already started is started again (key_bindings_init).
 	 */
-	at_defaults_late();
+	event_raise_text(EVENT_DEFAULTS_LATE, NULL);
 	session_set_changed();
 	server_tool_moved();
 	server_move_restored();

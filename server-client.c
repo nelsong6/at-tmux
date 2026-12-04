@@ -599,14 +599,14 @@ server_client_lost(struct client *c)
 
 	c->flags |= CLIENT_DEAD;
 
-	/* Its wait-roles end: nobody is left to answer. */
-	started_client_lost(c);
-
-	/* A tool's waits and subscriptions end; its requests still run. */
-	if (c->flags & CLIENT_TOOL)
-		event_facts_init(&ef, EVENT_CLIENT_LOST);
-		ef.client = c->id;
-		event_raise(&ef);
+	/*
+	 * Its wait-roles end, as nobody is left to answer (roles, which hears
+	 * first); a tool's waits and subscriptions end, its requests still
+	 * running (requests).
+	 */
+	event_facts_init(&ef, EVENT_CLIENT_LOST);
+	ef.client = c->id;
+	event_raise(&ef);
 
 	server_client_clear_overlay(c);
 	status_prompt_clear(c);

@@ -1836,6 +1836,8 @@ server_tool_lost(struct event_facts *ef, __unused void *data)
 	struct tool_request	*tr, *tr1;
 	struct tool_gone	*g;
 
+	if (!client_is_tool(c))
+		return;
 	if ((tc = server_tool_find_caller(c)) != NULL) {
 		TAILQ_REMOVE(&server_tool_callers, tc, entry);
 		at__caller_facts__free_unpacked(tc->facts, NULL);

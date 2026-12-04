@@ -24,21 +24,25 @@
 
 #include "ordos/base.h"
 
-/* The core's side of one open popup program: how the provider answers it. */
+/* The core's side of one open popup program (its job): how it is answered. */
 struct popup_program;
+struct evbuffer;
 
 struct popup_provider {
-	/* Open: a handle of the provider's, or NULL with *cause set. */
-	void	*(*open)(struct popup_program *, const char *program, int argc,
-		    char **argv, const char *cwd, unsigned int sx,
-		    unsigned int sy, const void *in, size_t inlen,
-		    char **cause);
+	/*
+	 * A running program for this popup: the provider's handle, or NULL
+	 * (none to give; the core says so). out is where a failure's words go.
+	 */
+	void	*(*start)(const char *program, int argc, char **argv,
+		    const char *cwd, unsigned int sx, unsigned int sy,
+		    const void *in, size_t inlen, struct evbuffer *out,
+		    struct popup_program *);
 	void	 (*input)(void *, const void *, size_t);
 	void	 (*resize)(void *, unsigned int, unsigned int);
 	void	 (*set_pane)(void *, unsigned int);
-	void	 (*close)(void *);
-	/* Whether the program has ended, with *status its exit. */
-	int	 (*over)(void *, int *status);
+	void	 (*stop)(void *);
+	/* The pane a popup program's own programs answer as, + 1; 0 none. */
+	unsigned int (*over)(struct popup_program *);
 };
 
 /* One provider; a second replaces it. */

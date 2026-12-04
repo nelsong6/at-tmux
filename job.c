@@ -381,6 +381,7 @@ job_run_resident(const char *program, int argc, char **argv, const char *cwd,
     job_update_cb updatecb, job_complete_cb completecb, void *data, u_int sx,
     u_int sy, const void *in, size_t inlen, struct evbuffer *out)
 {
+	const struct popup_provider	*provider;
 	struct job	*job;
 
 	job = xcalloc(1, sizeof *job);
@@ -413,8 +414,9 @@ job_run_resident(const char *program, int argc, char **argv, const char *cwd,
 	evtimer_set(&job->flush, job_resident_flush, job);
 	evbuffer_add_cb(job->event->output, job_resident_written, job);
 
-	job->menu = resident_open(program, argc, argv, cwd, sx, sy, in, inlen,
-	    out, job);
+	provider = popup_provider();
+	job->menu = (provider == NULL) ? NULL : provider->start(program, argc,
+	    argv, cwd, sx, sy, in, inlen, out, (struct popup_program *)job);
 	if (job->menu == NULL) {
 		bufferevent_free(job->event);
 		free(job->cmd);
@@ -446,23 +448,31 @@ job_resident_flush(__unused int fd, __unused short events, void *data)
 	struct evbuffer	*evb = job->event->output;
 
 	if (job->menu != NULL)
-		resident_input(job->menu, EVBUFFER_DATA(evb), EVBUFFER_LENGTH(evb));
+		popup_provider()->input(job->menu, EVBUFFER_DATA(evb),
+		    EVBUFFER_LENGTH(evb));
 	evbuffer_drain(evb, EVBUFFER_LENGTH(evb));
 }
 
-/* What a resident's menu drew, for its popup. */
+/* What a resident's menu drew, for its popup (popup.h). */
 void
-job_resident_output(struct job *job, const void *data, size_t len)
+popup_program_output(struct popup_program *pp, const void *data, size_t len)
 {
+	struct job	*job = (struct job *)pp;
+
 	evbuffer_add(job->event->input, data, len);
 	if (job->updatecb != NULL)
 		job->updatecb(job);
 }
 
-/* A resident's menu has ended with status: the job completes and is freed. */
+/*
+ * A resident's menu has ended with status: the job completes and is freed
+ * (popup.h).
+ */
 void
-job_resident_exited(struct job *job, int status)
+popup_program_exited(struct popup_program *pp, int status)
 {
+	struct job	*job = (struct job *)pp;
+
 	log_debug("job died %p: %s", job, job->cmd);
 	job->status = status;
 	if (job->completecb != NULL)
@@ -516,7 +526,7 @@ job_free(struct job *job)
 		job->freecb(job->data);
 
 	if (job->menu != NULL)
-		resident_close(job->menu);
+		popup_provider()->stop(job->menu);
 	if (event_initialized(&job->flush))
 		evtimer_del(&job->flush);
 	if (job->pid != -1)
@@ -543,7 +553,7 @@ job_resize(struct job *job, u_int sx, u_int sy)
 #endif
 
 	if (job->menu != NULL) {
-		resident_resize(job->menu, sx, sy);
+		popup_provider()->resize(job->menu, sx, sy);
 		return;
 	}
 	if (job->fd == -1 || (~job->flags & JOB_PTY))
@@ -652,7 +662,7 @@ job_set_pane(struct job *job, u_int id_plus_one)
 {
 	job->over_pane = id_plus_one;
 	if (job->menu != NULL)
-		resident_menu_set_pane(job->menu, id_plus_one);
+		popup_provider()->set_pane(job->menu, id_plus_one);
 }
 
 /*
@@ -675,8 +685,10 @@ job_has_pid(const u_int *pids, size_t n, u_int *over)
 				 * A resident's process: a program it starts for a
 				 * pick answers with the pane the menu was over.
 				 */
-				if (*over == 0)
-					*over = resident_over(job);
+				if (*over == 0 && popup_provider() != NULL) {
+					*over = popup_provider()->over(
+					    (struct popup_program *)job);
+				}
 				return (1);
 			}
 		}

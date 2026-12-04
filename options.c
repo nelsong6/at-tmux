@@ -409,6 +409,7 @@ options_empty(struct options *oo, const struct options_table_entry *oe)
 struct options_entry *
 options_default(struct options *oo, const struct options_table_entry *oe)
 {
+	struct event_facts	 ef;
 	struct options_entry	*o;
 	union options_value	*ov;
 	u_int			 i;
@@ -448,7 +449,10 @@ options_default(struct options *oo, const struct options_table_entry *oe)
 		break;
 	}
 out:
-	at_defaults_option(oo, o);
+	event_facts_init(&ef, EVENT_OPTION_DEFAULT);
+	ef.name = options_name(o);
+	ef.data = o;
+	event_raise(&ef);
 	return (o);
 }
 

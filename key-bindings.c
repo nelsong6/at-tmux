@@ -794,7 +794,7 @@ key_bindings_init(void)
 		cmdq_append(NULL, cmdq_get_command(pr->cmdlist, NULL));
 		cmd_list_free(pr->cmdlist);
 	}
-	at_defaults_init();
+	event_raise_text(EVENT_DEFAULTS, NULL);
 	cmdq_append(NULL, cmdq_get_callback(key_bindings_init_done, NULL));
 	/*
 	 * A build upgrade-server starts runs these bindings before it reads the
@@ -803,7 +803,7 @@ key_bindings_init(void)
 	 * options that say they already ran.
 	 */
 	if (getenv("TMUX_UPGRADE") == NULL)
-		at_defaults_late();
+		event_raise_text(EVENT_DEFAULTS_LATE, NULL);
 }
 
 static enum cmd_retval

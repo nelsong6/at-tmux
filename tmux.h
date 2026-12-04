@@ -2487,8 +2487,6 @@ struct job	*job_run_resident(const char *, int, char **, const char *,
 		     job_update_cb,
 		     job_complete_cb, void *, u_int, u_int, const void *, size_t,
 		     struct evbuffer *);
-void		 job_resident_output(struct job *, const void *, size_t);
-void		 job_resident_exited(struct job *, int);
 int		 job_is_resident(struct job *);
 void		 job_free(struct job *);
 int		 job_transfer(struct job *, pid_t *, char *, size_t);
@@ -2498,7 +2496,7 @@ int		 job_get_status(struct job *);
 pid_t		 job_get_pid(struct job *);
 void		 job_set_pane(struct job *, u_int);
 struct resident_menu;
-u_int		 resident_over(struct job *);
+u_int		 resident_over(struct popup_program *);
 void		 resident_menu_set_pane(struct resident_menu *, u_int);
 int		 job_has_pid(const u_int *, size_t, u_int *);
 int		 start_program_role(int, char **, pid_t *, char **);
@@ -3881,7 +3879,7 @@ int		 resident_move(pid_t, const char *, resident_moved_cb, void *,
 		     pid_t *, char **);
 struct resident_menu *resident_open(const char *, int, char **, const char *,
 		    u_int, u_int, const void *, size_t, struct evbuffer *,
-		    struct job *);
+		    struct popup_program *);
 void		 resident_input(struct resident_menu *, const void *, size_t);
 void		 resident_resize(struct resident_menu *, u_int, u_int);
 void		 resident_close(struct resident_menu *);
@@ -4095,6 +4093,7 @@ struct client	*client_by_id(u_int);
 
 /* started.c, server-move.c: registrations until their pieces move. */
 void			 roles_register(void);
+extern const struct popup_provider resident_provider;
 void			 move_register(void);
 
 /* server-low.c */

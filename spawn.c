@@ -317,6 +317,7 @@ spawn_window(struct spawn_context *sc, char **cause)
 struct window_pane *
 spawn_pane(struct spawn_context *sc, char **cause)
 {
+	struct event_facts	 ef;
 	struct cmdq_item	 *item = sc->item;
 	struct client		 *c = item != NULL ? cmdq_get_client(item) : NULL;
 	struct session		 *s = sc->s;
@@ -758,7 +759,10 @@ complete:
 
 	if (sc->flags & SPAWN_RESPAWN) {
 		/* A pane the world waits on (the move's) runs an instance now. */
-		started_pane_spawned(new_wp);
+		event_facts_init(&ef, EVENT_PANE_SPAWNED);
+		ef.pane = new_wp->id;
+		ef.pid = new_wp->pid;
+		event_raise(&ef);
 		return (new_wp);
 	}
 	if ((~sc->flags & SPAWN_DETACHED) || w->active == NULL) {

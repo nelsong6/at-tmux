@@ -217,6 +217,18 @@ event_listen(enum event_kind kind, event_listener fn, void *data)
 }
 
 void
+event_listen_first(enum event_kind kind, event_listener fn, void *data)
+{
+	struct registry_listener	*rl;
+
+	event_listen(kind, fn, data);
+	rl = registry_listeners[kind];
+	memmove(rl + 1, rl, (registry_nlisteners[kind] - 1) * sizeof *rl);
+	rl[0].fn = fn;
+	rl[0].data = data;
+}
+
+void
 event_facts_init(struct event_facts *ef, enum event_kind kind)
 {
 	memset(ef, 0, sizeof *ef);
