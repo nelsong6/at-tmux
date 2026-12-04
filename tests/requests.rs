@@ -1096,6 +1096,31 @@ fn wait_file(out: &std::path::Path, suffix: &str) -> String {
     }
 }
 
+/// Whether pid exits within limit: a wait on its process object, which Windows
+/// signals when it ends (true too if it had already gone).
+#[cfg(windows)]
+fn exits_within(pid: u32, limit: Duration) -> bool {
+    type Handle = *mut std::ffi::c_void;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
+        fn WaitForSingleObject(h: Handle, ms: u32) -> u32;
+        fn CloseHandle(h: Handle) -> i32;
+    }
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+    // SAFETY: the handle is checked and closed.
+    unsafe {
+        let h = OpenProcess(SYNCHRONIZE, 0, pid);
+        if h.is_null() {
+            return true;
+        }
+        let ms = u32::try_from(limit.as_millis()).unwrap_or(u32::MAX);
+        let ended = WaitForSingleObject(h, ms) == 0;
+        CloseHandle(h);
+        ended
+    }
+}
+
 /// Whether pid ends within WAIT.
 #[cfg(windows)]
 fn gone(pid: u32) -> bool {
@@ -1350,27 +1375,27 @@ fn a_v5_stream_from_tmuxs_release_restores() {
         "the release's upgrade-server: {}",
         String::from_utf8_lossy(&up.stderr)
     );
-    let deadline = Instant::now() + WAIT;
-    let mut now = String::new();
-    while Instant::now() < deadline {
-        now = text(&run(
-            exe,
-            &["-S", &socket, "display-message", "-p", "#{pid}"],
+    // The release's server exits once this build has said it holds everything:
+    // wait on that, never by asking the world, since every client connecting
+    // is one more reason for the release to wait for a quiet moment (a client
+    // asking every 100 ms kept it "waiting: a client is connecting").
+    if !exits_within(before.parse().unwrap(), WAIT) {
+        let status = text(&run(
+            &old,
+            &["-S", &socket, "display-message", "-p", "#{server_upgrade}"],
         ));
-        if !now.is_empty() && now != before {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(100));
+        panic!(
+            "this build never took the world over (the release's server {before}, its status {status:?})"
+        );
     }
-    let status = text(&run(
-        &old,
-        &["-S", &socket, "display-message", "-p", "#{server_upgrade}"],
+    let now = text(&run(
+        exe,
+        &["-S", &socket, "display-message", "-p", "#{pid}"],
     ));
     assert!(
         !now.is_empty() && now != before,
-        "this build never took the world over (the release's server {before}, its status {status:?})"
+        "this build doesn't serve the world after the release's server exited: {now:?}"
     );
-    assert!(gone(before.parse().unwrap()), "the release's server exited");
 
     // The same session, pane and program, and what the program printed.
     assert_eq!(
