@@ -1,0 +1,23 @@
+# The roles piece (ORD-23 step 5, docs/split/interfaces.md 5.1): its folder's C,
+# compiled with ordos-build against the public headers of the pieces it depends on.
+[package]
+name = "ordos-roles"
+version = "0.1.0"
+edition = "2021"
+license = "ISC"
+description = "ordos's roles piece: the started record, roles' commands, the resident menus and the program table, compiled from C"
+publish = false
+links = "ordos-roles"
+build = "build.rs"
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+ordos-platform = { path = "../platform" }
+ordos-sessions = { path = "../sessions" }
+# LOCAL ONLY, as the root's: at-protocol's att-55-ordos-names worktree beside this one.
+at-language = { path = "../../../../../at-protocol/.claude/worktrees/att-55-ordos-names/gen/rust" }
+
+[build-dependencies]
+ordos-build = { path = "../platform/ordos-build" }

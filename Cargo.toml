@@ -1,6 +1,10 @@
 [workspace]
-# ordos-wer.dll, a file Windows loads beside the exe (wer/).
-members = [".", "wer"]
+# ordos-wer.dll, a file Windows loads beside the exe (wer/); each piece that is a crate
+# of its own (ORD-23 step 5) and the helper every piece builds its C with.
+members = [
+    ".", "wer", "platform", "platform/ordos-build", "sessions", "flight", "roles", "requests",
+    "window", "move",
+]
 
 # at-tmux as a Rust crate: tmux's C compiled into at-terminal's build (ATT-49, ATT-54).
 # at-terminal and at-tmux are one program; this is how its build takes tmux, at the
@@ -26,14 +30,25 @@ name = "tmux"
 path = "src/main.rs"
 
 [dependencies]
-# The world's language: its Rust (the tests' window) and, by links metadata, its C,
-# which build.rs compiles. LOCAL ONLY: a path to at-protocol's ord-23-names
-# worktree beside this one, for the join's development; at the cutover this is a
-# git dependency by release tag (never a commit).
-at-language = { path = "../../../../at-protocol/.claude/worktrees/ord-23-names/gen/rust" }
+# The world's language: its Rust (the tests' window) and its C, which the language's
+# own build compiles once into a library this links (its headers by links metadata).
+# LOCAL ONLY: a path to at-protocol's att-55-ordos-names worktree beside this one, the
+# one folder every ordos component names (at-language declares links, so a build has
+# one); which head sits there is the build's or the runner's (this branch needs
+# at-protocol ord-23-names-crates there). At the cutover this is a git dependency by
+# release tag (never a commit).
+at-language = { path = "../../../../at-protocol/.claude/worktrees/att-55-ordos-names/gen/rust" }
+# The pieces that are crates of their own (ORD-23 step 5).
+ordos-platform = { path = "platform" }
+ordos-sessions = { path = "sessions" }
+ordos-flight = { path = "flight" }
+ordos-roles = { path = "roles" }
+ordos-requests = { path = "requests" }
+ordos-window = { path = "window" }
+ordos-move = { path = "move" }
 
 [build-dependencies]
-cc = { version = "1.2", features = ["parallel"] }
+ordos-build = { path = "platform/ordos-build" }
 
 [dev-dependencies]
 # The tests' window decodes and encodes the language's messages.

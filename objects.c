@@ -608,6 +608,41 @@ pane_words(u_int id, int *argc, char ***argv)
 	return (0);
 }
 
+int
+pane_shell_words(u_int id, int *argc, char ***argv)
+{
+	struct window_pane	*wp = window_pane_find_by_id(id);
+
+	if (wp == NULL || wp->argc != 1 || wp->shell == NULL)
+		return (-1);
+	*argc = 3;
+	*argv = xcalloc(4, sizeof **argv);
+	(*argv)[0] = xstrdup(wp->shell);
+#ifdef _WIN32
+	(*argv)[1] = xstrdup(win32_shell_command_flag(wp->shell));
+#else
+	(*argv)[1] = xstrdup("-c");
+#endif
+	(*argv)[2] = xstrdup(wp->argv[0]);
+	return (0);
+}
+
+static int	(*pane_line_fn)(const char *, int *, char ***);
+
+void
+pane_line_register(int (*fn)(const char *, int *, char ***))
+{
+	pane_line_fn = fn;
+}
+
+int
+pane_line_words(const char *line, int *argc, char ***argv)
+{
+	if (pane_line_fn == NULL)
+		return (-1);
+	return (pane_line_fn(line, argc, argv));
+}
+
 const char *
 pane_folder(u_int id)
 {
@@ -1352,4 +1387,183 @@ client_activity(u_int id)
 		return (0);
 	return ((uint64_t)c->activity_time.tv_sec * 1000000 +
 	    (uint64_t)c->activity_time.tv_usec);
+}
+
+const char *
+option_pane_get(u_int id, const char *name)
+{
+	struct window_pane	*wp = window_pane_find_by_id(id);
+
+	if (wp == NULL || options_get_only(wp->options, name) == NULL)
+		return (NULL);
+	return (options_get_string(wp->options, name));
+}
+
+long long
+option_pane_number(u_int id, const char *name)
+{
+	struct window_pane	*wp = window_pane_find_by_id(id);
+
+	if (wp == NULL)
+		return (0);
+	return (options_get_number(wp->options, name));
+}
+
+void
+option_pane_set_number(u_int id, const char *name, long long value)
+{
+	struct window_pane	*wp = window_pane_find_by_id(id);
+
+	if (wp != NULL)
+		options_set_number(wp->options, name, value);
+}
+
+/* ------------------------------------------------- the move's calls */
+
+int
+pane_running(u_int id)
+{
+	struct window_pane	*wp = window_pane_find_by_id(id);
+
+	return (wp != NULL && wp->fd != -1 && (~wp->flags & PANE_EXITED) &&
+	    wp->pid > 0);
+}
+
+int
+pane_is_exited(u_int id)
+{
+	struct window_pane	*wp = window_pane_find_by_id(id);
+
+	return (wp != NULL && (wp->flags & PANE_EXITED));
+}
+
+int
+pane_respawn(u_int id, int argc, char **argv, struct command_item *item,
+    char **cause)
+{
+	struct window_pane	*wp = window_pane_find_by_id(id);
+	struct spawn_context	 sc = { 0 };
+	struct winlink		*wl;
+
+	if (wp == NULL) {
+		*cause = xstrdup("its pane has gone");
+		return (-1);
+	}
+	wl = TAILQ_FIRST(&wp->window->winlinks);
+	if (wl == NULL) {
+		*cause = xstrdup("its pane is in no session");
+		return (-1);
+	}
+	sc.item = (struct cmdq_item *)item;
+	sc.s = wl->session;
+	sc.wl = wl;
+	sc.wp0 = wp;
+	sc.argv = cmd_copy_argv(argc, argv);
+	sc.argc = argc;
+	sc.environ = environ_create();
+	sc.idx = -1;
+	sc.flags = SPAWN_RESPAWN|SPAWN_KILL;
+	if (spawn_pane(&sc, cause) == NULL) {
+		cmd_free_argv(sc.argc, sc.argv);
+		environ_free(sc.environ);
+		return (-1);
+	}
+	wp->flags |= PANE_REDRAW;
+	server_redraw_window_borders(wp->window);
+	server_status_window(wp->window);
+	cmd_free_argv(sc.argc, sc.argv);
+	environ_free(sc.environ);
+	return (0);
+}
+
+void
+pane_destroy(u_int id)
+{
+	struct window_pane	*wp = window_pane_find_by_id(id);
+
+	if (wp != NULL)
+		server_destroy_pane(wp, 1);
+}
+
+int
+client_is_focused(u_int id)
+{
+	struct client	*c = client_by_id(id);
+
+	return (c != NULL && (c->flags & CLIENT_FOCUSED));
+}
+
+void
+client_replace(u_int id)
+{
+	struct client	*c = client_by_id(id);
+
+	if (c == NULL || (c->flags & CLIENT_DEAD))
+		return;
+	c->exit_type = CLIENT_EXIT_REPLACED;
+	c->flags |= CLIENT_EXIT;
+}
+
+/* A client_menu's choice, handed on as the piece asked. */
+struct objects_menu {
+	void	(*choice)(u_int, key_code, void *);
+	void	 *data;
+};
+
+static void
+objects_menu_choice(__unused struct menu *menu, u_int idx, key_code key,
+    void *data)
+{
+	struct objects_menu	*om = data;
+
+	om->choice(idx, key, om->data);
+	free(om);
+}
+
+int
+client_menu(u_int id, const char *title, const struct client_menu_line *lines,
+    u_int n, void (*choice)(u_int, key_code, void *), void *data)
+{
+	struct client		*c = client_by_id(id);
+	struct menu		*menu;
+	struct menu_item	 mi;
+	struct objects_menu	*om;
+	u_int			 i, w, h, px, py;
+
+	if (c == NULL)
+		return (-1);
+	menu = menu_create(title);
+	for (i = 0; i < n; i++) {
+		if (lines[i].name == NULL) {
+			menu_add_item(menu, NULL, NULL, c, NULL);
+			continue;
+		}
+		memset(&mi, 0, sizeof mi);
+		mi.name = lines[i].name;
+		mi.key = lines[i].key;
+		menu_add_item(menu, &mi, NULL, c, NULL);
+	}
+	w = menu->width + 4;
+	h = menu->count + 2;
+	px = (c->tty.sx > w ? (c->tty.sx - w) / 2 : 0);
+	py = (c->tty.sy > h ? (c->tty.sy - h) / 2 : 0);
+	om = xmalloc(sizeof *om);
+	om->choice = choice;
+	om->data = data;
+	if (menu_display(menu, 0, 0, NULL, px, py, c, BOX_LINES_DEFAULT, NULL,
+	    NULL, NULL, NULL, objects_menu_choice, om) != 0) {
+		menu_free(menu);
+		free(om);
+		return (-1);
+	}
+	return (0);
+}
+
+void
+client_clear_overlay(u_int id)
+{
+	struct client	*c = client_by_id(id);
+
+	if (c != NULL)
+		server_client_clear_overlay(c);
 }

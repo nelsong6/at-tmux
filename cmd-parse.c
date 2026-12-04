@@ -1437,7 +1437,7 @@ yyreduce:
 			}
 
 			if ((~flags & CMD_PARSE_PARSEONLY) && flag)
-				environ_put(global_environ, (yyvsp[0].token), 0);
+				environ_change_put(global_environ, (yyvsp[0].token), 0);
 			free((yyvsp[0].token));
 		}
 #line 1444 "cmd-parse.c"
@@ -1458,7 +1458,8 @@ yyreduce:
 			}
 
 			if ((~flags & CMD_PARSE_PARSEONLY) && flag)
-				environ_put(global_environ, (yyvsp[0].token), ENVIRON_HIDDEN);
+				environ_change_put(global_environ, (yyvsp[0].token),
+				    ENVIRON_HIDDEN);
 			free((yyvsp[0].token));
 		}
 #line 1465 "cmd-parse.c"

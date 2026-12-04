@@ -65,12 +65,34 @@ const struct command_entry cmd_wait_role_entry = {
 	.exec = cmd_wait_role_exec
 };
 
+/*
+ * Whether pid is a running pane's own program: the world started it, in its
+ * pane, whether or not it kept a start record (a pane made by new-window with
+ * no readiness, a restored set's, a person's command).
+ */
+static int
+cmd_role_in_pane(long pid)
+{
+	u_int	pane = pane_of_pid(pid, 1);
+
+	return (pane != ORDOS_NONE && pane_running(pane));
+}
+
+/*
+ * A role says it is up: its start record, if it has one, is marked ready and
+ * whoever waits is told. A pane's own program with no record is up all the
+ * same, with nothing to mark: refusing it made a window that is up once it
+ * listens for Moving (at-claude, readiness told) take the refusal for "can't
+ * listen" and drop its Moving subscription, so the move respawned it instead
+ * of telling it, losing its conversation (TMUX-292, w17 to C17).
+ */
 static enum command_result
 cmd_role_ready_exec(__unused struct command *self, struct command_item *item)
 {
 	long	pid = client_pid(command_item_client(item));
 
-	if (pid <= 0 || started_told((pid_t)pid) != 0) {
+	if (pid <= 0 ||
+	    (started_told((pid_t)pid) != 0 && !cmd_role_in_pane(pid))) {
 		command_error(item, "this process is no role the world started");
 		return (COMMAND_ERROR);
 	}

@@ -95,14 +95,40 @@ int		 resident_move(pid_t, const char *, resident_moved_cb, void *,
 /*
  * A program file's folder (NULL for a bare name) and its name without .exe
  * (lower-cased on Windows); the role a program's words run, if it is one of the
- * world's (0 with the role and folder, allocated, or -1); the words a pane runs
- * as a program's (a lone command line split); and the role a pane's program is,
- * or NULL.
+ * world's (0 with the role and folder, allocated, or -1); whether a pane's one
+ * command line is a role started as its own process (0 with its words, the
+ * core's pane_line_words); the words a pane runs as a program's (a lone command
+ * line split, or the shell's for a shell line naming a role); and the role a
+ * pane's program is, or NULL.
  */
 char		*roles_file_folder(const char *);
 char		*roles_file_stem(const char *);
 int		 roles_role_of(int, char **, char **, char **);
+int		 roles_role_line(const char *, int *, char ***);
 void		 roles_pane_words(unsigned int, int *, char ***);
+
+/*
+ * One role the world runs now (running.c; the conductor's list, list-roles):
+ * its words, the pane it runs in (ORDOS_NONE outside panes), and for a window
+ * the connection its process holds (ORDOS_NONE for none).
+ */
+struct roles_running {
+	char		 *role;
+	long		  pid;
+	char		 *folder;
+	char		 *file;		/* the file it runs, its folder's */
+	int		  argc;
+	char		**argv;
+	unsigned int	  pane;
+	unsigned int	  client;
+	int		  resident;	/* a menu resident (resident.c) */
+};
+struct roles_running_list {
+	struct roles_running	*list;
+	unsigned int		 n;
+};
+void		 roles_running(struct roles_running_list *);
+void		 roles_running_free(struct roles_running_list *);
 char		*roles_pane_role(unsigned int);
 
 /* roles' registrations with the core, before it starts. */

@@ -113,6 +113,13 @@ void		 option_session_remove(const char *);
 /* A tab's own option as text, or NULL if it has none of its own; set one. */
 const char	*option_tab_get(unsigned int, const char *);
 void		 option_tab_set(unsigned int, const char *, const char *);
+/*
+ * A pane's own option, NULL when the pane has none; a pane's number option as
+ * it applies there (inherited), and setting it.
+ */
+const char	*option_pane_get(unsigned int, const char *);
+long long	 option_pane_number(unsigned int, const char *);
+void		 option_pane_set_number(unsigned int, const char *, long long);
 
 /*
  * An option as EVENT_OPTION_DEFAULT gives it (data): its name; set it from
@@ -137,5 +144,14 @@ void		 environment_set(struct environment *, const char *,
 void		 environment_push(struct environment *);
 void		 environment_free(struct environment *);
 char		*environment_block(struct environment *);
+
+/*
+ * The number of the world's last environment change, which every program it
+ * starts is given (ORDOS_ENVIRONMENT): the piece that numbers the changes
+ * (requests, which tells them as EnvironmentChanged) answers it; 0 with none
+ * registered.
+ */
+void		 environment_number_register(uint64_t (*)(void));
+uint64_t	 environment_number(void);
 
 #endif /* ORDOS_OPTIONS_H */

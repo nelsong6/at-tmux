@@ -35,6 +35,7 @@
 #include "ordos/handover.h"
 #include "ordos/objects.h"
 #include "ordos/options.h"
+#include "ordos/requests.h"
 
 #include "at/wire.pb-c.h"
 
@@ -49,6 +50,5 @@ At__Field	 requests_field_at(u_int);
 At__Answer	*requests_new_answer(At__Answer__AnswerCase);
 void		 requests_put(struct command_item *, At__Answer *);
 int		 requests_caller_pane(const At__CallerFacts *, u_int *);
-void		 requests_register(void);
 
 #endif /* REQUESTS_H */

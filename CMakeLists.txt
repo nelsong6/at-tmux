@@ -131,7 +131,6 @@ set(TMUX_SOURCES
     cmd-switch-client.c
     cmd-toggle-status-bars.c
     cmd-unbind-key.c
-    cmd-upgrade-server.c
     cmd-wait-for.c
     colour.c
     control.c
@@ -181,6 +180,7 @@ set(TMUX_SOURCES
     server-fn.c
     server-low.c
     server-upgrade.c
+    move/cmd-upgrade-server.c
     move/conductor.c
     session-set.c
     session.c
@@ -210,7 +210,8 @@ set(TMUX_SOURCES
     flight/key-trace.c
     flight/register.c
     flight/tty-record.c
-    roles/at-defaults.c
+    defaults/at-defaults.c
+    defaults/register.c
     roles/at-programs.c
     roles/cmd-open-outside.c
     roles/cmd-processes.c
@@ -219,6 +220,7 @@ set(TMUX_SOURCES
     roles/listening.c
     roles/register.c
     roles/resident.c
+    roles/running.c
     roles/started.c
     platform/platform.c
     platform/xmalloc.c

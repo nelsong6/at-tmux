@@ -837,6 +837,66 @@ upgrade_restore_palette(struct upgrade_reader *r, struct colour_palette *p)
 	}
 }
 
+/*
+ * Input the old build kept for a pane's program (upgrade_stop_pane), held from
+ * reading the state until this build reads the console and gives it first.
+ */
+struct upgrade_input {
+	u_int		 pane;
+	struct evbuffer	*evb;
+};
+static struct upgrade_input	*upgrade_inputs;
+static u_int			 upgrade_ninputs;
+
+static void
+upgrade_keep_input(struct window_pane *wp, const void *data, size_t size)
+{
+	struct upgrade_input	*ui;
+
+	upgrade_inputs = xreallocarray(upgrade_inputs, upgrade_ninputs + 1,
+	    sizeof *upgrade_inputs);
+	ui = &upgrade_inputs[upgrade_ninputs++];
+	ui->pane = wp->id;
+	ui->evb = evbuffer_new();
+	evbuffer_add(ui->evb, data, size);
+}
+
+/* Input kept for a pane whose console isn't read again: nobody to give it. */
+static void
+upgrade_forget_input(void)
+{
+	u_int	i;
+
+	for (i = 0; i < upgrade_ninputs; i++)
+		evbuffer_free(upgrade_inputs[i].evb);
+	free(upgrade_inputs);
+	upgrade_inputs = NULL;
+	upgrade_ninputs = 0;
+}
+
+/* The console is read now: give the program what was kept for it, first. */
+static void
+upgrade_give_input(struct window_pane *wp)
+{
+	u_int	i;
+
+	for (i = 0; i < upgrade_ninputs; i++) {
+		if (upgrade_inputs[i].pane != wp->id)
+			continue;
+		log_debug("upgrade: %%%u given %zu bytes kept for it", wp->id,
+		    EVBUFFER_LENGTH(upgrade_inputs[i].evb));
+		if (wp->event != NULL)
+			bufferevent_write_buffer(wp->event, upgrade_inputs[i].evb);
+		evbuffer_free(upgrade_inputs[i].evb);
+		upgrade_inputs[i] = upgrade_inputs[--upgrade_ninputs];
+		break;
+	}
+	if (upgrade_ninputs == 0) {
+		free(upgrade_inputs);
+		upgrade_inputs = NULL;
+	}
+}
+
 static int
 upgrade_save_pane(struct evbuffer *evb, struct window_pane *wp,
     upgrade_child child)
@@ -897,6 +957,16 @@ upgrade_save_pane(struct evbuffer *evb, struct window_pane *wp,
 	window_copy_upgrade_save(o, wp);
 	/* Last, so a build that doesn't know it ignores it (ATT-37). */
 	upw_u32(o, wp->at_spare_row);
+	/*
+	 * What the program hasn't been given yet (upgrade_stop_pane), for the
+	 * build that reads the console next to give it first; after the
+	 * spare-space row, so a build before TMUX-292 ignores it.
+	 */
+	if (wp->event != NULL) {
+		upw_data(o, EVBUFFER_DATA(bufferevent_get_output(wp->event)),
+		    EVBUFFER_LENGTH(bufferevent_get_output(wp->event)));
+	} else
+		upw_data(o, NULL, 0);
 	upw_obj(evb, o);
 	evbuffer_free(o);
 	return (0);
@@ -919,6 +989,8 @@ upgrade_read_pane(struct upgrade_reader *o, struct window_pane *wp, int moved)
 	u_int				 xoff, yoff, flags;
 	int				 i;
 	char				*s;
+	const void			*data;
+	size_t				 size;
 
 	wp->sx = upr_u32(o);
 	wp->sy = upr_u32(o);
@@ -1012,6 +1084,12 @@ upgrade_read_pane(struct upgrade_reader *o, struct window_pane *wp, int moved)
 		wp->at_spare_row = upr_u32(o);
 	else
 		wp->at_spare_row = UINT_MAX;
+	/* What the program hasn't been given yet; none before TMUX-292. */
+	if (o->left >= sizeof (uint32_t)) {
+		data = upr_data(o, &size);
+		if (size != 0 && !o->error)
+			upgrade_keep_input(wp, data, size);
+	}
 }
 
 static struct window_pane *
@@ -1756,28 +1834,36 @@ upgrade_flush_clients(void)
 #ifdef _WIN32
 /*
  * Stop reading every console and read what is left in its bridge, so the new
- * server starts at the next byte. Replies the parser makes go straight to the
- * console, behind what was already queued.
+ * server starts at the next byte. Nothing is written to the console here:
+ * input it hasn't taken yet, what was still to send it and the replies the
+ * parser makes stay in the pane's output buffer, in that order, and go in the
+ * state for the build that reads the console next (upgrade_save_pane), or
+ * back to it if the hand-over fails. Writing them here waited forever on a
+ * console blocked on output nobody read any more, the old and new builds each
+ * waiting on the other (TMUX-292).
  */
 static void
 upgrade_stop_pane(struct window_pane *wp)
 {
-	struct evbuffer		*evb, *out;
+	struct evbuffer		*evb, *left, *out;
+	char			 id[16];
 
 	evb = evbuffer_new();
+	left = evbuffer_new();
 	bufferevent_disable(wp->event, EV_READ|EV_WRITE);
 	out = bufferevent_get_output(wp->event);
-	upgrade_send_all(wp->fd, out);
-	win32_pty_stop(wp->win32_pty, evb);
-	log_debug("upgrade: %%%u stopped with %zu bytes left", wp->id,
-	    EVBUFFER_LENGTH(evb));
+	if (win32_pty_stop(wp->win32_pty, evb, left) != 0) {
+		xsnprintf(id, sizeof id, "%%%u", wp->id);
+		log_event("upgrade-server hands over", "step",
+		    "a pane's console didn't take its input in 5 s; what it hasn't "
+		    "taken goes to the new build", "pane", id, (char *)NULL);
+	}
+	evbuffer_prepend_buffer(out, left);
+	evbuffer_free(left);
+	log_debug("upgrade: %%%u stopped with %zu bytes left, %zu to send",
+	    wp->id, EVBUFFER_LENGTH(evb), EVBUFFER_LENGTH(out));
 	window_pane_upgrade_feed(wp, evb);
 	evbuffer_free(evb);
-	if (EVBUFFER_LENGTH(out) != 0) {
-		win32_pty_write(wp->win32_pty, EVBUFFER_DATA(out),
-		    EVBUFFER_LENGTH(out));
-		evbuffer_drain(out, EVBUFFER_LENGTH(out));
-	}
 	wp->fd = -1;
 }
 
@@ -1792,18 +1878,28 @@ upgrade_stop_panes(void)
 	}
 }
 
-/* Read a console again after a handover that did not happen. */
+/*
+ * Read a console again after a handover that did not happen, giving it first
+ * what upgrade_stop_pane kept for it.
+ */
 static void
 upgrade_resume_pane(struct window_pane *wp)
 {
+	struct evbuffer	*kept;
+
+	kept = evbuffer_new();
+	evbuffer_add_buffer(kept, bufferevent_get_output(wp->event));
 	bufferevent_free(wp->event);
 	wp->event = NULL;
 	wp->fd = win32_pty_resume(wp->win32_pty);
 	if (wp->fd == -1) {
 		wp->flags |= PANE_EXITED;
+		evbuffer_free(kept);
 		return;
 	}
 	window_pane_upgrade_event(wp);
+	bufferevent_write_buffer(wp->event, kept);
+	evbuffer_free(kept);
 }
 
 static void
@@ -2151,6 +2247,8 @@ sessions_prepare(char **cause)
 static int
 sessions_quiesce(__unused char **cause)
 {
+	log_event("upgrade-server hands over", "step", "stopping the panes' "
+	    "consoles", (char *)NULL);
 	upgrade_stop_panes();
 	return (0);
 }
@@ -2360,6 +2458,7 @@ sessions_start(void)
 			continue;
 		fcntl(wp->fd, F_SETFD, FD_CLOEXEC);
 		window_pane_upgrade_event(wp);
+		upgrade_give_input(wp);
 	}
 	TAILQ_FOREACH(c, &clients, entry) {
 		fcntl(proc_peer_fd(c->peer), F_SETFD, FD_CLOEXEC);
@@ -2378,10 +2477,12 @@ sessions_start(void)
 			continue;
 		}
 		window_pane_upgrade_event(wp);
+		upgrade_give_input(wp);
 		win32_process_watch(win32_pty_get_process(wp->win32_pty),
 		    wp->pid);
 	}
 #endif
+	upgrade_forget_input();
 	handover_old_clear();
 	recalculate_sizes();
 	TAILQ_FOREACH(c, &clients, entry) {
@@ -2614,10 +2715,12 @@ server_upgrade_import_pane(struct window_pane *wp, const char *path,
 			win32_pty_close(wp->win32_pty);
 			wp->win32_pty = NULL;
 		}
+		upgrade_forget_input();
 		*cause = xstrdup("can't take over the pane's console");
 		return (-1);
 	}
 	window_pane_upgrade_event(wp);
+	upgrade_give_input(wp);
 	win32_process_watch(win32_pty_get_process(wp->win32_pty), wp->pid);
 	window_copy_upgrade_apply(wp);
 	window_pane_resize(wp, sx, sy);

@@ -1,0 +1,23 @@
+# The sessions piece (ORD-23, docs/split/interfaces.md 5.1): tmux's core and the
+# sessions files, whose C sits at the repository's root (the folder that stays
+# ordos/sessions when the others move out); this folder holds only its crate. It
+# publishes the core's public headers (include/ordos) and, for requests' glue.c only,
+# its private folder (ORDOS_EXCEPTION_REQUESTS_GLUE, 5.1a rule 4).
+[package]
+name = "ordos-sessions"
+version = "0.1.0"
+edition = "2021"
+license = "ISC"
+description = "ordos's sessions piece: tmux's core, compiled from C, with utf8proc"
+publish = false
+links = "ordos-sessions"
+build = "build.rs"
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+ordos-platform = { path = "../platform" }
+
+[build-dependencies]
+ordos-build = { path = "../platform/ordos-build" }

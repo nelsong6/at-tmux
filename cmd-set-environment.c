@@ -94,14 +94,14 @@ cmd_set_environment_exec(struct cmd *self, struct cmdq_item *item)
 			retval = CMD_RETURN_ERROR;
 			goto out;
 		}
-		environ_unset(env, name);
+		environ_change(env, name, ENVIRON_CHANGE_UNSET, 0, NULL);
 	} else if (args_has(args, 'r')) {
 		if (value != NULL) {
 			cmdq_error(item, "can't specify a value with -r");
 			retval = CMD_RETURN_ERROR;
 			goto out;
 		}
-		environ_clear(env, name);
+		environ_change(env, name, ENVIRON_CHANGE_REMOVE, 0, NULL);
 	} else {
 		if (value == NULL) {
 			cmdq_error(item, "no value specified");
@@ -110,9 +110,10 @@ cmd_set_environment_exec(struct cmd *self, struct cmdq_item *item)
 		}
 
 		if (args_has(args, 'h'))
-			environ_set(env, name, ENVIRON_HIDDEN, "%s", value);
+			environ_change(env, name, ENVIRON_CHANGE_SET,
+			    ENVIRON_HIDDEN, value);
 		else
-			environ_set(env, name, 0, "%s", value);
+			environ_change(env, name, ENVIRON_CHANGE_SET, 0, value);
 	}
 
 out:

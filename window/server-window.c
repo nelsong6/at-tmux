@@ -506,6 +506,7 @@ server_window_shown_lost(u_int client)
 		command_continue(sw->item);
 		free(sw);
 	}
+	server_window_picture_lost(client);
 }
 
 /*
@@ -522,7 +523,6 @@ server_window_client_lost(struct event_facts *ef, __unused void *data)
 		return;
 	raise_window_client_lost(ef->client);
 	server_window_shown_lost(ef->client);
-	server_window_picture_lost(ef->client);
 }
 
 /* A window's message on its connection (connection.h). */
@@ -656,10 +656,10 @@ cmd_wait_shown_exec(__unused struct command *self, struct command_item *item)
 	return (COMMAND_WAIT);
 }
 
-/* ----------------------------------------------------------- window picture */
+/* -------------------------------------------------------- window-picture */
 
 /*
- * window picture: the picture of the window showing a session, from the
+ * window-picture: the picture of the window showing a session, from the
  * window's own renderer, never a capture API (ATT-128). Its mark is wait-shown's:
  * the last Draw sent to that window once the pass the ask ran in has sent its
  * batches. Once fixed, the window is asked for the frame holding it (ToWindow
@@ -687,6 +687,36 @@ server_window_picture_free(struct picture_wait *pw)
 	free(pw);
 }
 
+/* Ask the window for the frame holding pw's mark. */
+static void
+server_window_picture_ask(struct picture_wait *pw)
+{
+	At__FromSessions	 fs = AT__FROM_SESSIONS__INIT;
+	At__ToWindow		 tw = AT__TO_WINDOW__INIT;
+	At__Picture		 p = AT__PICTURE__INIT;
+	size_t			 size;
+	uint8_t			*buf;
+
+	p.through = pw->through;
+	p.file = pw->file;
+	tw.message_case = AT__TO_WINDOW__MESSAGE_PICTURE;
+	tw.picture = &p;
+	fs.message_case = AT__FROM_SESSIONS__MESSAGE_WINDOW;
+	fs.window = &tw;
+	size = at__from_sessions__get_packed_size(&fs);
+	buf = xmalloc(size == 0 ? 1 : size);
+	at__from_sessions__pack(&fs, buf);
+	if (connection_send(pw->client, CONNECTION_LANGUAGE_WINDOW, -1, buf,
+	    size) != 0)
+		log_debug("%s: picture not asked", client_name(pw->client));
+	else if (draw_tap_wanted())
+		draw_tap_sent_cells(pw->client, buf, size);
+	free(buf);
+	pw->asked = 1;
+	log_debug("%s: picture through %llu asked", client_name(pw->client),
+	    (unsigned long long)pw->through);
+}
+
 /* This pass's batches have gone: each new ask's mark is its window's last Draw. */
 static void
 server_window_picture_sent(void)
@@ -697,10 +727,8 @@ server_window_picture_sent(void)
 		if (pw->through != 0)
 			continue;
 		pw->through = tty_cells_update(pw->client);
-		if (pw->through != 0) {
-			tty_cells_picture(pw->client, pw->through, pw->file);
-			pw->asked = 1;
-		}
+		if (pw->through != 0)
+			server_window_picture_ask(pw);
 	}
 }
 
@@ -776,7 +804,7 @@ server_window_full_path(const char *f)
 static enum command_result	cmd_window_picture_exec(struct command *,
 				    struct command_item *);
 
-/* Registered by the window link (window_register). */
+/* Registered by the window link (window_register); the names phase names it. */
 const struct command_entry cmd_window_picture_entry = {
 	.piece = "window",
 	.noun = "window",
@@ -804,8 +832,8 @@ cmd_window_picture_exec(struct command *self, struct command_item *item)
 	struct picture_wait	*pw;
 
 	if (!server_window_full_path(file)) {
-		command_error(item, "%s is not a full path: the window writes it, "
-		    "from its own folder", file);
+		command_error(item, "%s is not a full path: the window writes "
+		    "it, from its own folder", file);
 		return (COMMAND_ERROR);
 	}
 	/* The window showing it; of several, the one used last (as wait-shown). */

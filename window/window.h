@@ -44,8 +44,6 @@
  * handing the world to the installed build when a terminal speaks another
  * at-protocol (tty-at.c; interfaces.md 4.9 drops it, a change of its own).
  */
-int		 server_move_window_coming(void);
-int		 server_upgrade_request(const char *, char **);
 
 /* cmd-raise-window.c */
 extern const struct command_entry cmd_raise_window_entry;
@@ -66,7 +64,6 @@ uint64_t	 tty_cells_update(unsigned int);
 uint64_t	 tty_cells_shown(unsigned int, uint64_t *);
 void		 tty_cells_set_shown(unsigned int, uint64_t, uint64_t);
 void		 tty_cells_raise_client(unsigned int);
-void		 tty_cells_picture(unsigned int, uint64_t, const char *);
 int		 tty_cells_has(unsigned int);
 int		 tty_cells_at_client(unsigned int, const struct at_proto_msg *);
 void		 tty_cells_set_colours(unsigned int, int, int,

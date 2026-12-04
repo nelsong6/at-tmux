@@ -21,6 +21,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 #include "roles.h"
 
@@ -59,6 +62,10 @@
  */
 #define RESIDENT_FRAME_MAX (16U << 20)
 
+/* The end of a synchronised update, which a menu's frame may hold alone. */
+#define RESIDENT_SYNC_END "\033[?2026l"
+#define RESIDENT_SYNC_END_LEN (sizeof RESIDENT_SYNC_END - 1)
+
 /* A resident that ran this long before exiting is started again at once. */
 #define RESIDENT_RESTART_AFTER 5
 
@@ -86,6 +93,8 @@ struct resident_menu {
 	struct resident		*r;
 	struct popup_program	*job;	/* the popup's job */
 	struct evbuffer		*out;	/* where its standard output goes */
+	u_int			 sx;	/* the size the resident was last sent */
+	u_int			 sy;
 
 	TAILQ_ENTRY(resident_menu) entry;
 };
@@ -223,7 +232,9 @@ resident_argv(struct resident *r, int *argc)
 	const char	*world = platform_world_file();
 	char		**argv, *folder;
 
-	argv = xcalloc(4, sizeof *argv);
+	char		  cwd[PATH_MAX];
+
+	argv = xcalloc(6, sizeof *argv);
 	*argc = 0;
 	if (world == NULL && r->folder == NULL)
 		argv[(*argc)++] = xstrdup(r->program);
@@ -237,6 +248,15 @@ resident_argv(struct resident *r, int *argc)
 		free(folder);
 	}
 	argv[(*argc)++] = xstrdup("--serve");
+	/*
+	 * With -v, the resident writes one line per frame it reads and writes
+	 * beside this role's own ordos-server-<pid>.log, in its working
+	 * directory (fzt-automate 975c67c on; an older build ignores it).
+	 */
+	if (log_get_level() != 0 && getcwd(cwd, sizeof cwd) != NULL) {
+		argv[(*argc)++] = xstrdup("--debug-log");
+		argv[(*argc)++] = xstrdup(cwd);
+	}
 	return (argv);
 }
 
@@ -477,6 +497,16 @@ resident_update_cb(struct job *job)
 		    r->program, kind, id, len, rm == NULL ? ", not open" : "");
 		switch (kind) {
 		case 'D':
+			/*
+			 * tcell writes the end of each synchronised update on
+			 * its own, so every change came as a second frame
+			 * holding only that, and the overlay was drawn again
+			 * for it; it draws nothing, so once per change (a
+			 * popup keeps no synchronised state to end).
+			 */
+			if (len == RESIDENT_SYNC_END_LEN &&
+			    memcmp(p, RESIDENT_SYNC_END, len) == 0)
+				break;
 			if (rm != NULL)
 				popup_program_output(rm->job, p, len);
 			break;
@@ -589,6 +619,8 @@ resident_open(const char *program, int argc, char **argv, const char *cwd,
 	rm->r = r;
 	rm->job = job;
 	rm->out = out;
+	rm->sx = sx;
+	rm->sy = sy;
 	TAILQ_INSERT_TAIL(&resident_menus, rm, entry);
 	r->menus++;
 
@@ -623,21 +655,67 @@ resident_open(const char *program, int argc, char **argv, const char *cwd,
 	return (rm);
 }
 
+/*
+ * Bytes made visible for the log: printable ASCII as it is, a backslash
+ * doubled, anything else as \ooo (as the core's utf8_stravisx with
+ * VIS_OCTAL shows them), allocated.
+ */
+static char *
+resident_shown(const u_char *data, size_t len)
+{
+	char	*shown, *p;
+	size_t	 i;
+
+	p = shown = xmalloc(4 * len + 1);
+	for (i = 0; i < len; i++) {
+		if (data[i] == '\\') {
+			*p++ = '\\';
+			*p++ = '\\';
+		} else if (data[i] >= 0x20 && data[i] < 0x7f)
+			*p++ = data[i];
+		else {
+			*p++ = '\\';
+			*p++ = '0' + ((data[i] >> 6) & 7);
+			*p++ = '0' + ((data[i] >> 3) & 7);
+			*p++ = '0' + (data[i] & 7);
+		}
+	}
+	*p = '\0';
+	return (shown);
+}
+
 /* Send a menu what its popup was given: keys, clicks, pastes, replies. */
 void
 resident_input(struct resident_menu *rm, const void *data, size_t len)
 {
-	if (rm->job != NULL && len != 0)
-		resident_send(rm->r, 'I', rm->id, data, len);
+	char	*shown;
+
+	if (rm->job == NULL || len == 0)
+		return;
+	if (log_get_level() != 0) {
+		shown = resident_shown(data, len);
+		log_debug("%s: %s menu %u, %zu bytes: %s", __func__,
+		    rm->r->program, rm->id, len, shown);
+		free(shown);
+	}
+	resident_send(rm->r, 'I', rm->id, data, len);
 }
 
+/*
+ * The menu's popup has a new size: told only when it differs from the size
+ * last sent (a client's every resize reached here, changed or not).
+ */
 void
 resident_resize(struct resident_menu *rm, u_int sx, u_int sy)
 {
 	u_char	v[8];
 
-	if (rm->job == NULL)
+	if (rm->job == NULL || (sx == rm->sx && sy == rm->sy))
 		return;
+	rm->sx = sx;
+	rm->sy = sy;
+	log_debug("%s: %s menu %u, %ux%u", __func__, rm->r->program, rm->id,
+	    sx, sy);
 	resident_put32(v, sx);
 	resident_put32(v + 4, sy);
 	resident_send(rm->r, 'R', rm->id, v, sizeof v);

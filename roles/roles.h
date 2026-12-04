@@ -54,11 +54,6 @@ char		*started_log_path(const char *);
 void		 listening_take(void);
 void		 listening_tell(void);
 
-/* at-defaults.c */
-void		 at_defaults_option(const void *);
-void		 at_defaults_init(void);
-void		 at_defaults_late(void);
-
 /* at-programs.c */
 int		 at_programs_conf(const char *);
 void		 at_programs_clear(void);
@@ -89,6 +84,7 @@ extern const struct command_entry cmd_open_outside_entry;
 extern const struct command_entry cmd_role_ready_entry;
 extern const struct command_entry cmd_wait_role_entry;
 extern const struct command_entry cmd_list_processes_entry;
+extern const struct command_entry cmd_list_roles_entry;
 extern const struct command_entry cmd_role_usage_entry;
 extern const struct command_entry cmd_make_system_session_entry;
 

@@ -80,6 +80,9 @@ enum event_kind {
 	EVENT_DRAWN,		/* every client's drawing of this pass is sent */
 	EVENT_LOOP_DONE,	/* a pass of the server loop has run its queues
 				   and drawn its clients */
+	EVENT_ENVIRONMENT_CHANGED, /* session (ORDOS_NONE: the global one);
+				   name: a variable; text: what a program
+				   would now start with, NULL for none */
 	EVENT_COUNT
 };
 

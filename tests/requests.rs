@@ -1096,6 +1096,31 @@ fn wait_file(out: &std::path::Path, suffix: &str) -> String {
     }
 }
 
+/// Whether pid exits within limit: a wait on its process object, which Windows
+/// signals when it ends (true too if it had already gone).
+#[cfg(windows)]
+fn exits_within(pid: u32, limit: Duration) -> bool {
+    type Handle = *mut std::ffi::c_void;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
+        fn WaitForSingleObject(h: Handle, ms: u32) -> u32;
+        fn CloseHandle(h: Handle) -> i32;
+    }
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+    // SAFETY: the handle is checked and closed.
+    unsafe {
+        let h = OpenProcess(SYNCHRONIZE, 0, pid);
+        if h.is_null() {
+            return true;
+        }
+        let ms = u32::try_from(limit.as_millis()).unwrap_or(u32::MAX);
+        let ended = WaitForSingleObject(h, ms) == 0;
+        CloseHandle(h);
+        ended
+    }
+}
+
 /// Whether pid ends within WAIT.
 #[cfg(windows)]
 fn gone(pid: u32) -> bool {
@@ -1350,27 +1375,39 @@ fn a_v5_stream_from_tmuxs_release_restores() {
         "the release's upgrade-server: {}",
         String::from_utf8_lossy(&up.stderr)
     );
-    let deadline = Instant::now() + WAIT;
-    let mut now = String::new();
-    while Instant::now() < deadline {
-        now = text(&run(
-            exe,
-            &["-S", &socket, "message", "show", "-p", "#{pid}"],
+    // The release's server exits once this build has said it holds everything:
+    // wait on that, never by asking the world, since every client connecting
+    // is one more reason for the release to wait for a quiet moment (a client
+    // asking every 100 ms kept it "waiting: a client is connecting").
+    if !exits_within(before.parse().unwrap(), WAIT) {
+        let status = text(&run(
+            &old,
+            &["-S", &socket, "display-message", "-p", "#{server_upgrade}"],
         ));
-        if !now.is_empty() && now != before {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(100));
+        panic!(
+            "this build never took the world over (the release's server {before}, its status {status:?})"
+        );
     }
-    let status = text(&run(
-        &old,
-        &["-S", &socket, "display-message", "-p", "#{server_upgrade}"],
-    ));
-    assert!(
-        !now.is_empty() && now != before,
-        "this build never took the world over (the release's server {before}, its status {status:?})"
-    );
-    assert!(gone(before.parse().unwrap()), "the release's server exited");
+    let asked = run(exe, &["-S", &socket, "message", "show", "-p", "#{pid}"]);
+    let now = text(&asked);
+    if now.is_empty() || now == before {
+        // The world's log has each step of the hand-over on both sides (TMUX-292): which
+        // one this build reached says where it stopped; the flight folder whose records exist.
+        let log = std::fs::read_to_string(dir.join("tmux.log")).unwrap_or_default();
+        let flight: Vec<String> = std::fs::read_dir(dir.join("flight"))
+            .map(|d| {
+                d.filter_map(|e| e.ok())
+                    .map(|e| e.file_name().to_string_lossy().to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        panic!(
+            "this build doesn't serve the world after the release's server exited: {now:?} \
+             (exit {:?}, stderr {:?}); flight folder {flight:?}; the world's log:\n{log}",
+            asked.status.code(),
+            String::from_utf8_lossy(&asked.stderr)
+        );
+    }
 
     // The same session, pane and program, and what the program printed.
     assert_eq!(
@@ -1449,6 +1486,55 @@ fn a_v5_stream_from_tmuxs_release_restores() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A process held by a handle taken while it runs, so a pid used again can't be taken for it,
+/// and whose end is waited on as the event it is (WaitForSingleObject), never by running
+/// tasklist in a loop.
+#[cfg(windows)]
+struct Held(*mut std::ffi::c_void);
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    #[link_name = "OpenProcess"]
+    fn held_open(access: u32, inherit: i32, pid: u32) -> *mut std::ffi::c_void;
+    #[link_name = "WaitForSingleObject"]
+    fn held_wait(h: *mut std::ffi::c_void, ms: u32) -> u32;
+    #[link_name = "CloseHandle"]
+    fn held_close(h: *mut std::ffi::c_void) -> i32;
+}
+
+#[cfg(windows)]
+impl Held {
+    /// The running process pid; panics, saying what, if it isn't running.
+    fn running(pid: u32, what: &str) -> Held {
+        const SYNCHRONIZE: u32 = 0x0010_0000;
+        // SAFETY: a plain Win32 call; the handle is closed on drop.
+        let h = unsafe { held_open(SYNCHRONIZE, 0, pid) };
+        let held = Held(h);
+        assert!(!h.is_null() && held.alive(), "{what} ({pid}) isn't running");
+        held
+    }
+    fn alive(&self) -> bool {
+        // SAFETY: a handle this struct holds. WAIT_TIMEOUT (258): still running.
+        unsafe { held_wait(self.0, 0) == 258 }
+    }
+    /// Whether it ends within WAIT.
+    fn ends(&self) -> bool {
+        // SAFETY: as above. WAIT_OBJECT_0 (0): it ended.
+        unsafe { held_wait(self.0, WAIT.as_millis() as u32) == 0 }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Held {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: the handle this struct opened.
+            unsafe { held_close(self.0) };
+        }
+    }
+}
+
 /// A role's successor and a pane program's successor, each started before an upgrade-server,
 /// are alive after the old build has exited, in the job the new build holds: ending each
 /// still ends what its first program started. Each job is named for its first program, so
@@ -1456,6 +1542,9 @@ fn a_v5_stream_from_tmuxs_release_restores() {
 /// refused the successor, and the old build's exit closed the job's last handle (TMUX-282:
 /// at-claude's host, started as a successor 5 s before the rehearsal's hand-over, died with
 /// its claude). The job is now opened, never made, and taken only if it holds the process.
+/// Each process is held from before the upgrade and asked directly: tasklist, run in a loop
+/// beside a loaded runner's regress, once said a running successor wasn't (TMUX-292: failed
+/// once on 6e07c81e, passed on b61a5372 with nothing between on this path).
 #[test]
 #[cfg(windows)]
 fn a_successor_outlives_the_sessions_roles_upgrade() {
@@ -1507,16 +1596,28 @@ fn a_successor_outlives_the_sessions_roles_upgrade() {
             .unwrap()
     };
     let before = pid(&world);
+    // Every process the test asks about, held while it runs, before the upgrade.
+    let old = Held::running(before, "the old build");
+    let held: Vec<(Held, Held)> = ["the role's", "the pane's"]
+        .iter()
+        .zip(&copies)
+        .map(|(what, (next, child))| {
+            (
+                Held::running(*next, &format!("{what} successor, before the upgrade")),
+                Held::running(*child, &format!("{what} job's child, before the upgrade")),
+            )
+        })
+        .collect();
     let up = world.tmux(&["upgrade-server", exe]);
     assert!(
         up.status.success(),
         "upgrade-server: {}",
         String::from_utf8_lossy(&up.stderr)
     );
-    assert!(gone(before), "the old build exited");
-    for (what, (next, child)) in ["the role's", "the pane's"].iter().zip(&copies) {
-        assert!(running(*next), "{what} successor outlived the old build");
-        assert!(running(*child), "{what} job outlived the old build");
+    assert!(old.ends(), "the old build exited");
+    for (what, (next, child)) in ["the role's", "the pane's"].iter().zip(&held) {
+        assert!(next.alive(), "{what} successor outlived the old build");
+        assert!(child.alive(), "{what} job outlived the old build");
     }
     let state = tool
         .role_wait(at_language::RoleWait { instance: first.id })
@@ -1530,10 +1631,10 @@ fn a_successor_outlives_the_sessions_roles_upgrade() {
     let _ = std::process::Command::new("taskkill")
         .args(["/PID", &copies[0].0.to_string(), "/F"])
         .output();
-    assert!(gone(copies[0].1), "the role's job ended with its successor");
+    assert!(held[0].1.ends(), "the role's job ended with its successor");
     world.tmux(&["pane", "kill", "-t", &format!("%{pane_id}")]);
-    assert!(gone(copies[1].0), "kill-pane ended the pane's successor");
-    assert!(gone(copies[1].1), "and its job");
+    assert!(held[1].0.ends(), "kill-pane ended the pane's successor");
+    assert!(held[1].1.ends(), "and its job");
 }
 
 /// Run by `move_waits_for_each_new_copy` as a role of a fake build (this test binary copied
@@ -1614,6 +1715,29 @@ fn move_role_helper() {
             })
             .expect("subscribe");
         println!("{role} up from {build}");
+        std::thread::sleep(Duration::from_secs(300));
+        return;
+    }
+    // `toldready` is up once it listens (readiness told), as at-claude's window: it subscribes
+    // to Moving, then says it is up on the same connection, printing whether the world took
+    // that, and prints each Moving it is told.
+    if role == "toldready" {
+        let tool = Tool::connect(&name).expect("connect");
+        let sub = tool
+            .subscribe(at_language::Subscribe {
+                events: vec![at_language::EventKind::EventMoving as i32],
+                ..Default::default()
+            })
+            .expect("subscribe");
+        match tool.role_ready(at_language::RoleReady {}) {
+            Ok(_) => println!("{role} ready taken from {build}"),
+            Err(e) => println!("{role} ready refused: {e:?}"),
+        }
+        for ev in sub {
+            if let Some(at_language::event::Event::Moving(_)) = ev.event {
+                println!("{role} told moving");
+            }
+        }
         std::thread::sleep(Duration::from_secs(300));
         return;
     }
@@ -2995,6 +3119,187 @@ fn move_fails_a_role_whose_mover_ends_without_a_successor() {
         log.lines()
             .any(|l| l.contains("move pending") && l.contains("role=selfmover")),
         "the world's log said what the move waited for"
+    );
+}
+
+/// A pane made from one command string that is a role of the world's (`"<a>\ordos.exe" deaf
+/// ...`) runs the role as its own process, not through the shell: moved as a role that moves
+/// itself, it is told Moving and its pane is not respawned. The same string with shell syntax
+/// in it (`... 2>&1`) is a shell line: the pane's program is the shell, and the move reads it
+/// so, never as the role. Before TMUX-292 both went through cmd.exe while the move read the
+/// role in them, so Moving went to the shell's pid, which nothing had subscribed with, and the
+/// pane was respawned (at-claude's window closed, ending its host and a running turn).
+#[test]
+#[cfg(windows)]
+fn a_role_in_one_string_is_its_own_process() {
+    let world = World::start("onestring");
+    world.tmux(&["environment", "set", "-g", "ATT55_MV_WORLD", &world.name]);
+    let a = fake_role_build(&world, "a");
+    let b = fake_role_build(&world, "b");
+    let line = format!(
+        "\"{}\" deaf --exact move_role_helper --ignored --nocapture",
+        a.join("ordos.exe").display()
+    );
+    let one = |line: &str| -> u32 {
+        let out = world.tmux(&[
+            "tab", "new",
+            "-d",
+            "-P",
+            "-F",
+            "#{pane_id}",
+            "-t",
+            "primary",
+            line,
+        ]);
+        assert!(
+            out.status.success(),
+            "new-window: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .trim_start_matches('%')
+            .parse()
+            .expect("the pane's id")
+    };
+    let direct = one(&line);
+    let shell = one(&format!("{line} 2>&1"));
+    until_shown(&world, direct, "deaf up from a");
+    until_shown(&world, shell, "deaf up from a");
+    let direct_pid = pane_pid(&world, direct);
+    let shell_pid = pane_pid(&world, shell);
+
+    // The move tells the role in the plain pane Moving (deaf never acts on it, so the move
+    // waits for its successor and says so), and leaves both panes' programs as they were.
+    let name = world.name.clone();
+    let folder = b.display().to_string();
+    std::thread::spawn(move || {
+        if let Ok(tool) = Tool::connect(&name) {
+            let _ = tool.ordos_move(at_language::OrdosMove {
+                folder,
+                changed: vec!["deaf".into()],
+                message: vec!["deaf".into()],
+                connected: vec!["deaf".into()],
+                ..Default::default()
+            });
+        }
+    });
+    let log = || std::fs::read_to_string(world.dir.join("tmux.log")).unwrap_or_default();
+    let deadline = Instant::now() + WAIT;
+    while !log()
+        .lines()
+        .any(|l| l.contains("move pending") && l.contains("role=deaf"))
+    {
+        assert!(
+            Instant::now() < deadline,
+            "the move never waited on deaf:\n{}",
+            log()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let pending: Vec<String> = log()
+        .lines()
+        .filter(|l| l.contains("move pending") && l.contains("role=deaf"))
+        .map(String::from)
+        .collect();
+    assert!(
+        pending.iter().all(|l| l.contains("told Moving")),
+        "the role was told Moving, not respawned: {pending:#?}"
+    );
+    assert_eq!(
+        pane_pid(&world, direct),
+        direct_pid,
+        "the plain pane was respawned"
+    );
+    assert_eq!(
+        pane_pid(&world, shell),
+        shell_pid,
+        "the shell line's pane was respawned"
+    );
+
+    // The plain pane's program is the role; the shell line's is the shell, no role of deaf.
+    let roles = String::from_utf8_lossy(&world.tmux(&["role", "list"]).stdout).to_string();
+    assert!(
+        roles
+            .lines()
+            .any(|l| l.starts_with(&format!("deaf {direct_pid} "))),
+        "the plain pane's program is the role: {roles}"
+    );
+    assert!(
+        !roles
+            .lines()
+            .any(|l| l.starts_with(&format!("deaf {shell_pid} "))),
+        "the shell line's pane is the shell's: {roles}"
+    );
+}
+
+/// A role in a pane made by a plain new-window (no readiness, so no start record), which is
+/// up once it listens for Moving (readiness told, as at-claude's window): its role-ready is
+/// taken, and the move tells it Moving and leaves its pane alone. Before TMUX-292 the world
+/// refused role-ready from a process it kept no start record for ("this process is no role
+/// the world started"); at-claude's window took that for "can't listen" and dropped its Moving
+/// subscription, so the move respawned it (w17 to C17: every at-claude window's conversation
+/// lost).
+#[test]
+#[cfg(windows)]
+fn a_pane_role_with_no_start_record_is_up_when_it_says_so() {
+    let world = World::start("toldready");
+    world.tmux(&["environment", "set", "-g", "ATT55_MV_WORLD", &world.name]);
+    let a = fake_role_build(&world, "a");
+    let b = fake_role_build(&world, "b");
+    let words = role_program(&a, "toldready").argv;
+    let mut args = vec![
+        "new-window",
+        "-d",
+        "-P",
+        "-F",
+        "#{pane_id}",
+        "-t",
+        "primary",
+        "--",
+    ];
+    args.extend(words.iter().map(String::as_str));
+    let out = world.tmux(&args);
+    assert!(
+        out.status.success(),
+        "new-window: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let pane: u32 = String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .trim_start_matches('%')
+        .parse()
+        .expect("the pane's id");
+    until_shown(&world, pane, "toldready ready ");
+    let shown = world.tmux(&["pane", "capture", "-p", "-t", &format!("%{pane}")]);
+    let shown = String::from_utf8_lossy(&shown.stdout).to_string();
+    assert!(
+        shown.contains("toldready ready taken from a"),
+        "the world refused the pane's role-ready: {shown}"
+    );
+    let pid = pane_pid(&world, pane);
+
+    let name = world.name.clone();
+    let folder = b.display().to_string();
+    std::thread::spawn(move || {
+        if let Ok(tool) = Tool::connect(&name) {
+            let _ = tool.ordos_move(at_language::OrdosMove {
+                folder,
+                changed: vec!["toldready".into()],
+                message: vec!["toldready".into()],
+                told: vec!["toldready".into()],
+                ..Default::default()
+            });
+        }
+    });
+    until_shown(&world, pane, "toldready told moving");
+    assert_eq!(pane_pid(&world, pane), pid, "the pane was respawned");
+    let log = std::fs::read_to_string(world.dir.join("tmux.log")).unwrap_or_default();
+    assert!(
+        log.lines().any(|l| l.contains("move pending")
+            && l.contains("role=toldready")
+            && l.contains("told Moving")),
+        "the move waits on the role it told: {log}"
     );
 }
 

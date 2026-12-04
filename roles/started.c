@@ -1841,16 +1841,73 @@ roles_split_line(const char *line, int *argc, char ***argv)
 }
 
 /*
+ * What a pane's shell reads in a command line beyond spaces and double quotes
+ * (cmd.exe's on Windows, sh's elsewhere): redirection, &&, pipes, variables,
+ * escapes, globs, groups, comments.
+ */
+#ifdef _WIN32
+#define ROLES_SHELL_SYNTAX "&|<>^%()!\r\n"
+#else
+#define ROLES_SHELL_SYNTAX "&|<>;()$`\\'*?[]{}~#!\r\n"
+#endif
+
+/*
+ * Whether a pane's one command line is a role of the world's, started as its
+ * own process from its words rather than handed to the pane's shell
+ * (TMUX-292): split as the move splits it (spaces separate, double quotes
+ * group, balanced), it names a role (roles_role_of), and it holds nothing the
+ * shell reads beyond that (ROLES_SHELL_SYNTAX; on Unix, no assignment in its
+ * first word either). Then 0 with its words. Anything else is a shell line:
+ * the shell runs it and the pane's program is the shell, never the role in
+ * it; nothing is half of each. The core starts the pane by this rule
+ * (pane_line_words, spawn.c) and the move reads it by the same rule
+ * (roles_pane_words), so the pane's process is the one the move tells Moving,
+ * watches and counts as a mover. Before, every one-string pane went through
+ * the shell while the move read the role in it: Moving went to the shell's
+ * pid, which nothing had subscribed with, and the pane was respawned instead
+ * (at-claude's window closed, ending its host).
+ */
+int
+roles_role_line(const char *line, int *argc, char ***argv)
+{
+	const char	*p;
+	char		*role, *folder;
+	u_int		 quotes = 0;
+
+	for (p = line; *p != '\0'; p++) {
+		if (*p == '"')
+			quotes++;
+	}
+	if (quotes % 2 != 0 || strpbrk(line, ROLES_SHELL_SYNTAX) != NULL)
+		return (-1);
+	roles_split_line(line, argc, argv);
+	if (*argc == 0 ||
+#ifndef _WIN32
+	    strchr((*argv)[0], '=') != NULL ||
+#endif
+	    roles_role_of(*argc, *argv, &role, &folder) != 0) {
+		words_free(*argc, *argv);
+		*argv = NULL;
+		*argc = 0;
+		return (-1);
+	}
+	free(role);
+	free(folder);
+	return (0);
+}
+
+/*
  * The words a pane runs, as a program's: a pane's one word is a command line,
  * split; so is a command line followed only by empty words, the form the
  * program table's system windows are made with ('<line>' '', so tmux joins it
  * as it is instead of handing it to a shell, at-programs.c). Otherwise its
- * words as they are.
+ * words as they are. A one-word line that would read as a role but is a shell
+ * line (roles_role_line) runs the shell, so its words are the shell's.
  */
 void
 roles_pane_words(u_int pane, int *argc, char ***argv)
 {
-	char	**words;
+	char	**words, *role, *folder;
 	int	  nwords, i, last = 0;
 
 	if (pane_words(pane, &nwords, &words) != 0) {
@@ -1862,8 +1919,22 @@ roles_pane_words(u_int pane, int *argc, char ***argv)
 		if (*words[i] != '\0')
 			last = i;
 	}
+	if (nwords == 1 && roles_role_line(words[0], argc, argv) == 0) {
+		words_free(nwords, words);
+		return;
+	}
 	if (nwords >= 1 && last == 0) {
 		roles_split_line(words[0], argc, argv);
+		if (nwords == 1 &&
+		    roles_role_of(*argc, *argv, &role, &folder) == 0) {
+			free(role);
+			free(folder);
+			words_free(*argc, *argv);
+			if (pane_shell_words(pane, argc, argv) != 0) {
+				*argc = 0;
+				*argv = NULL;
+			}
+		}
 		words_free(nwords, words);
 		return;
 	}

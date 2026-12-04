@@ -189,6 +189,118 @@ environ_unset(struct environ *env, const char *name)
 	free(envent);
 }
 
+/*
+ * What a program started from env would have for name, copied: NULL if it
+ * would have none (absent, removed with -r, or hidden).
+ */
+static char *
+environ_visible_copy(struct environ *env, const char *name)
+{
+	struct environ_entry	*envent;
+
+	envent = environ_find(env, name);
+	if (envent == NULL || envent->value == NULL ||
+	    (envent->flags & ENVIRON_HIDDEN))
+		return (NULL);
+	return (xstrdup(envent->value));
+}
+
+/*
+ * The one way the world's environments change (kb
+ * ordos-environment-changed-event): set-environment, a client's
+ * update-environment and a config file's VAR=value all go through here. how
+ * is ENVIRON_CHANGE_SET (to value, with flags), ENVIRON_CHANGE_UNSET (-u) or
+ * ENVIRON_CHANGE_REMOVE (-r). When env is one of the world's environments
+ * (the global one or a session's) and what a program would start with for
+ * name differs after, EVENT_ENVIRONMENT_CHANGED is raised
+ * (requests tells every role that subscribed: EnvironmentChanged).
+ * A set to the value it had, a hidden variable, and an environment that is no
+ * session's yet (new-session's) tell nothing. Nor does anything before the
+ * startup config has finished (cfg_finished): before any role or subscriber
+ * exists, its assignments are the starting environment, numbered 0; a config
+ * loaded later (source-file) tells like any other change.
+ */
+void
+environ_change(struct environ *env, const char *name, int how, int flags,
+    const char *value)
+{
+	struct session		*s = NULL, *loop;
+	struct event_facts	 ef;
+	char			*before, *after;
+
+	if (env != global_environ) {
+		RB_FOREACH(loop, sessions, &sessions) {
+			if (loop->environ == env) {
+				s = loop;
+				break;
+			}
+		}
+	}
+	before = environ_visible_copy(env, name);
+	switch (how) {
+	case ENVIRON_CHANGE_SET:
+		environ_set(env, name, flags, "%s", value);
+		break;
+	case ENVIRON_CHANGE_UNSET:
+		environ_unset(env, name);
+		break;
+	case ENVIRON_CHANGE_REMOVE:
+		environ_clear(env, name);
+		break;
+	}
+	if (!cfg_finished || (env != global_environ && s == NULL)) {
+		free(before);
+		return;
+	}
+	after = environ_visible_copy(env, name);
+	if ((before == NULL) != (after == NULL) ||
+	    (before != NULL && strcmp(before, after) != 0)) {
+		event_facts_init(&ef, EVENT_ENVIRONMENT_CHANGED);
+		if (s != NULL)
+			ef.session = s->id;
+		ef.name = name;
+		ef.text = after;
+		event_raise(&ef);
+	}
+	free(after);
+	free(before);
+}
+
+/* The piece numbering the changes (requests) answers the last one's number. */
+static uint64_t	(*environment_number_fn)(void);
+
+void
+environment_number_register(uint64_t (*fn)(void))
+{
+	environment_number_fn = fn;
+}
+
+uint64_t
+environment_number(void)
+{
+	if (environment_number_fn == NULL)
+		return (0);
+	return (environment_number_fn());
+}
+
+/* environ_change of a NAME=VALUE string (a config file's assignment). */
+void
+environ_change_put(struct environ *env, const char *var, int flags)
+{
+	char	*name, *value;
+
+	value = strchr(var, '=');
+	if (value == NULL)
+		return;
+	value++;
+
+	name = xstrdup(var);
+	name[strcspn(name, "=")] = '\0';
+
+	environ_change(env, name, ENVIRON_CHANGE_SET, flags, value);
+	free(name);
+}
+
 /* Copy variables from a destination into a source environment. */
 void
 environ_update(struct options *oo, struct environ *src, struct environ *dst)
@@ -209,12 +321,15 @@ environ_update(struct options *oo, struct environ *src, struct environ *dst)
 		found = 0;
 		RB_FOREACH_SAFE(envent, environ, src, envent1) {
 			if (fnmatch(ov->string, envent->name, 0) == 0) {
-				environ_set(dst, envent->name, 0, "%s", envent->value);
+				environ_change(dst, envent->name,
+				    ENVIRON_CHANGE_SET, 0, envent->value);
 				found = 1;
 			}
 		}
-		if (!found)
-			environ_clear(dst, ov->string);
+		if (!found) {
+			environ_change(dst, ov->string, ENVIRON_CHANGE_REMOVE,
+			    0, NULL);
+		}
 		a = options_array_next(a);
 	}
 }
@@ -289,6 +404,13 @@ environ_for_session(struct session *s, int no_TERM)
 		idx = -1;
 	environ_set(env, "TMUX", 0, "%s,%ld,%d", socket_path, (long)getpid(),
 	    idx);
+	/*
+	 * Which of the world's environments this is: the number of its last
+	 * change, from which the program can subscribe to the ones after
+	 * (Subscribe.environment_after), none missed and none twice.
+	 */
+	environ_set(env, "ORDOS_ENVIRONMENT", 0, "%llu",
+	    (unsigned long long)environment_number());
 
 	return (env);
 }

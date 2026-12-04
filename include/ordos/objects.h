@@ -226,6 +226,21 @@ long		 pane_pid(unsigned int);
 unsigned int	 pane_of_pid(long, int);
 /* A copy of the words a pane runs (words_free): 0, or -1 for no pane. */
 int		 pane_words(unsigned int, int *, char ***);
+/*
+ * The words a pane's shell runs its one command line with ("<shell>" /c or -c
+ * "<line>"), as words_free frees: 0, or -1 for no pane, no shell or a pane of
+ * other than one word.
+ */
+int		 pane_shell_words(unsigned int, int *, char ***);
+/*
+ * Whether a pane's one command line is started as its own process from its
+ * words rather than handed to the pane's shell: 0 with the words (words_free),
+ * or -1 for a shell line. The piece that knows the world's roles (roles)
+ * answers it (pane_line_register); with none registered, every line is the
+ * shell's.
+ */
+int		 pane_line_words(const char *, int *, char ***);
+void		 pane_line_register(int (*)(const char *, int *, char ***));
 /* The folder a pane's program started in, or NULL. */
 const char	*pane_folder(unsigned int);
 /* Read what a pane's program has written and the pane has not yet read. */
@@ -308,5 +323,42 @@ int		 pane_visible(unsigned int);
  */
 unsigned int	 pane_spare_row(unsigned int);
 void		 pane_set_spare_row(unsigned int, unsigned int);
+
+/*
+ * The move's calls (ORD-23 step 5): a pane's program and its respawn, a
+ * window replaced by another build's, and a notice shown on a client.
+ */
+struct command_item;
+/* Whether a pane's program runs: its console open, not exited, with a pid. */
+int		 pane_running(unsigned int);
+/* Whether a pane's program has exited (remain-on-exit keeping the pane). */
+int		 pane_is_exited(unsigned int);
+/*
+ * Respawn a pane with these words, ending what runs there (respawn-pane -k),
+ * for the command item asking (or NULL): 0, or -1 with why.
+ */
+int		 pane_respawn(unsigned int, int, char **, struct command_item *,
+		     char **);
+/* Remove a pane whose program has gone, as its end would have. */
+void		 pane_destroy(unsigned int);
+/* Whether a client's terminal has the focus. */
+int		 client_is_focused(unsigned int);
+/* A live client exits as replaced: a window the move starts anew. */
+void		 client_replace(unsigned int);
+/* One line of a client's menu: a name, or NULL for a separator; its key. */
+struct client_menu_line {
+	const char	*name;	/* "-text" for a line that can't be chosen */
+	key_code	 key;	/* KEYC_NONE for none */
+};
+/*
+ * Show a menu centred on a client; choice is called once with the line chosen
+ * (UINT_MAX for none) and the key, when it closes. 0, or -1 when the client is
+ * too small for it (choice is not called).
+ */
+int		 client_menu(unsigned int, const char *,
+		     const struct client_menu_line *, unsigned int,
+		     void (*)(unsigned int, key_code, void *), void *);
+/* Close what overlays a client (a menu: its choice is called with none). */
+void		 client_clear_overlay(unsigned int);
 
 #endif /* ORDOS_OBJECTS_H */

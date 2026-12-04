@@ -62,6 +62,8 @@ struct raise_wait {
 static TAILQ_HEAD(, raise_wait) raise_waits = TAILQ_HEAD_INITIALIZER(raise_waits);
 /* The window this request started, until it connects or ends. */
 static uint64_t	raise_started;
+/* Windows a move is starting (window_move_coming): raise-window waits for them. */
+static u_int	raise_move_coming;
 
 /* The world's running window: its connection, or ORDOS_NONE. */
 static u_int
@@ -181,7 +183,7 @@ cmd_raise_window_exec(struct command *self, struct command_item *item)
 	}
 	/* One coming already (this request's, a move's, a binding's): wait for it. */
 	if (raise_started == 0 && !started_role_coming("window") &&
-	    !server_move_window_coming() &&
+	    raise_move_coming == 0 &&
 	    raise_start(command_has(self, 'b'), keyname, &cause) != 0) {
 		command_error(item, "can't start the window: %s", cause);
 		free(cause);
@@ -212,7 +214,7 @@ raise_window_connected(u_int client)
  * A move's window came to nothing (it failed with nothing started, or its
  * starting is over): asks still waiting start one, as if just asked.
  */
-void
+static void
 raise_window_settled(void)
 {
 	struct raise_wait	*rw;
@@ -220,7 +222,7 @@ raise_window_settled(void)
 
 	if (TAILQ_EMPTY(&raise_waits) || raise_window_client() != ORDOS_NONE ||
 	    raise_started != 0 || started_role_coming("window") ||
-	    server_move_window_coming())
+	    raise_move_coming != 0)
 		return;
 	if (raise_start(0, NULL, &cause) == 0)
 		return;
@@ -246,4 +248,13 @@ raise_window_client_lost(u_int client)
 		command_continue(rw->item);
 		free(rw);
 	}
+}
+
+/* How many windows a move is starting, as the move tells it. */
+void
+window_move_coming(u_int n)
+{
+	raise_move_coming = n;
+	if (n == 0)
+		raise_window_settled();
 }

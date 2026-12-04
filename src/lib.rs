@@ -10,6 +10,15 @@
 // The world's language is a dependency for its C, which build.rs compiles with
 // tmux's (links metadata); its Rust is the window's, which the tests use.
 use at_language as _;
+// Each piece that is a crate of its own: named so its C is linked (a crate nothing names
+// isn't, and its build script's libraries with it).
+use ordos_flight as _;
+use ordos_move as _;
+use ordos_platform as _;
+use ordos_requests as _;
+use ordos_roles as _;
+use ordos_sessions as _;
+use ordos_window as _;
 
 use std::ffi::{c_char, c_int, CString, OsString};
 
@@ -23,6 +32,10 @@ unsafe extern "C" {
     fn roles_register();
     fn move_register();
     fn window_register();
+    /// The built-in defaults (defaults/, this crate's C): ordos/ordos's.
+    fn defaults_register();
+    /// registry.c: let every piece add verbs under a noun (`command_noun_share`).
+    fn command_noun_share(noun: *const c_char);
     /// cmd-start-program.c: the world's file name in its folder.
     fn at_tmux_set_world_file(name: *const c_char);
     /// at-programs.c: the program table the world's build compiled in.
@@ -79,11 +92,16 @@ fn register() {
     // SAFETY: each register function only adds to the core's tables, once, before
     // any of them is read.
     ONCE.call_once(|| unsafe {
+        // The noun `ordos` is ordos/ordos's, and the pieces add their verbs under it
+        // (kb ordos-command-names: the move's move and wait-move, sessions' end and
+        // access, the entry's version).
+        command_noun_share(c"ordos".as_ptr());
         flight_register();
         requests_register();
         roles_register();
         move_register();
         window_register();
+        defaults_register();
     });
 }
 

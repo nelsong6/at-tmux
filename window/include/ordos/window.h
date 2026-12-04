@@ -27,9 +27,10 @@
 void	window_register(void);
 
 /*
- * What the move calls until its step makes it the conductor's telling:
- * raise-window's waits told that the move's window came to nothing.
+ * The move tells the link how many windows it is starting (interfaces.md
+ * 4.1): raise-window waits for one of them rather than starting its own, and
+ * once none is coming, a raise still waiting starts one.
  */
-void	raise_window_settled(void);
+void	window_move_coming(unsigned int);
 
 #endif /* ORDOS_WINDOW_H */

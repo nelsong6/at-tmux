@@ -12,6 +12,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 name = "at-language"
 version = "0.0.0"
 dependencies = [
+ "cc",
  "libc",
  "prost",
  "windows-sys",
@@ -22,7 +23,14 @@ name = "at-tmux"
 version = "0.1.0"
 dependencies = [
  "at-language",
- "cc",
+ "ordos-build",
+ "ordos-flight",
+ "ordos-move",
+ "ordos-platform",
+ "ordos-requests",
+ "ordos-roles",
+ "ordos-sessions",
+ "ordos-window",
  "prost",
 ]
 
@@ -99,10 +107,85 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
+name = "ordos-build"
+version = "0.1.0"
+dependencies = [
+ "cc",
+]
+
+[[package]]
+name = "ordos-flight"
+version = "0.1.0"
+dependencies = [
+ "ordos-build",
+ "ordos-platform",
+ "ordos-sessions",
+]
+
+[[package]]
+name = "ordos-move"
+version = "0.1.0"
+dependencies = [
+ "at-language",
+ "ordos-build",
+ "ordos-platform",
+ "ordos-requests",
+ "ordos-roles",
+ "ordos-sessions",
+ "ordos-window",
+]
+
+[[package]]
+name = "ordos-platform"
+version = "0.1.0"
+dependencies = [
+ "ordos-build",
+]
+
+[[package]]
+name = "ordos-requests"
+version = "0.1.0"
+dependencies = [
+ "at-language",
+ "ordos-build",
+ "ordos-platform",
+ "ordos-sessions",
+]
+
+[[package]]
+name = "ordos-roles"
+version = "0.1.0"
+dependencies = [
+ "at-language",
+ "ordos-build",
+ "ordos-platform",
+ "ordos-sessions",
+]
+
+[[package]]
+name = "ordos-sessions"
+version = "0.1.0"
+dependencies = [
+ "ordos-build",
+ "ordos-platform",
+]
+
+[[package]]
 name = "ordos-wer"
 version = "0.1.0"
 dependencies = [
  "cc",
+]
+
+[[package]]
+name = "ordos-window"
+version = "0.1.0"
+dependencies = [
+ "at-language",
+ "ordos-build",
+ "ordos-platform",
+ "ordos-roles",
+ "ordos-sessions",
 ]
 
 [[package]]

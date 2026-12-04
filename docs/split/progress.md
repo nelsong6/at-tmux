@@ -667,7 +667,7 @@ objects (build.rs's rerun-if-changed named the .c files, not the headers: join-o
 build.rs now reruns when tmux.h, tmux-protocol.h, upgrade-v1-keys.h or a piece's folder
 changes (498750e6).
 
-## Step 4, written down (not started): each piece hands over its own part
+## Step 4, written down before it was built: each piece hands over its own part
 
 Today one stream, `server-upgrade.c` (UPGRADE_VERSION 5), written by `upgrade_save`
 (1921-2028) and read by `server_upgrade_restore` (2597-2856); the conductor's run is
@@ -786,6 +786,304 @@ cutover build, as interfaces.md says.
   only which reason shows first changes, as interfaces.md 4.3 says); moved (sessions' focus
   update now runs before Moved to subscribers and the asker's answer, which keep their order).
 
+### Item 2: each piece's own part
+
+| Part | Commit | Version 1 holds | Restored / adopted | Covered by |
+| --- | --- | --- | --- | --- |
+| platform | d593b55c | the listening socket; on Windows the discovery pipe, its port and nonces, the low pipe, the jobs' completion port, and the platform's records (names port, jobs not yet told, ended processes), which the core now keeps in its own table (`handover_platform_state_*`) rather than hidden options | first; adopts the discovery pipe first | every move test; `errors_logged_before_a_subscribe_reach_it`, regress `win32-programs.sh` |
+| sessions | 204cd6d9, 6cd5a37f, f6f7d3cd, a6778934 | ids (with the next client number), options, environment, keys, buffers, tabs and panes, sessions, clients (each ending with its number) | second; attaches its clients in adopt, after every part has restored; holds each pane's job | every move test |
+| requests | d0e9f04c | kept errors and their next number; each tool by number with its subscriptions, Waits and WaitMoves | after sessions; Moved on moved and failed | `errors_logged_before_a_subscribe_reach_it`, `an_idle_tool_is_carried_by_a_move`, `a_subscription_outlives_the_sessions_roles_move`, `a_wait_move_reaching_the_old_build_is_carried` |
+| window | 38b15c8e | each window client by number with its drawing state; the link makes the cells as it reads | after requests | `carried_across_upgrade_server`, `upgrade_server_with_a_menu_open`, `a_whole_move_with_a_menu_open` |
+| roles | 90ef2f1c, 43cdab8b, 46a4c0df | the started record, noted on every change (each line's job named while it can still be looked up) | after the window; adopted before sessions' adopt | `a_successor_outlives_the_sessions_roles_upgrade`, `a_moved_sessions_role_starts_no_background_role_again`, `a_carried_connection_places_what_it_starts` |
+| move | d4509399 | the last move number, the answer handed to the new build, the windows it starts | last; answers on moved, fails its pending roles on failed | `move_with_the_sessions_role_answers_by_wait_move`, `a_wait_move_reaching_the_old_build_is_carried`, `move_told_where_opens_a_window` |
+| flight | none | carries nothing: its "handed over" is its EVENT_SERVER_ENDING listener, its kept recording EVENT_SERVER_STARTED's "handed" | | regress `win32-flight.sh` (upgrade-server reports nothing) |
+
+Found by runner-2 and runner-3, each fixed in its own commit:
+
+- **Client numbers were not carried** (d0e9f04c, 38b15c8e; fixed 6cd5a37f): the new build gave
+  restored clients new numbers, so requests' and the window's parts found none of theirs.
+  sessions now writes each client's number and the next one; the bridge gives v5 clients new
+  numbers and keys their kept bytes by those.
+- **A window's session was set before its cells existed** (38b15c8e; fixed f6f7d3cd): the new
+  build died ("the new server exited"). Clients are attached in sessions' adopt, after every
+  part's restore, before "ok".
+- **roles' part compiled out** (90ef2f1c; fixed 46a4c0df): `HAVE_SERVER_UPGRADE` is defined by
+  handover.h, which roles' header did not include, so no roles part was saved and a role
+  successor's job closed with the old build. The conductor now refuses a move whose table names
+  a part nobody registered. (43cdab8b, noting the record per change rather than at save, was an
+  earlier guess at this failure; it keeps the old timing of the job names and stays.)
+
+Other changes of behaviour: the busy reasons of requests come after sessions' (only which shows
+first); sessions' focus update runs before Moved and the asker's answer; `@ordos-started`,
+`@ordos-errors`, `@ordos-move-*`, `@ordos-low-pipe` and the platform's three records are no longer
+options anyone can read (`show -s`); `@ordos-readiness` stays a pane option (set from the command
+line and the program table, carried with the pane's options).
+
+### Item 3: stream v6 and the v5 reader (2b54f1a1, test 4a7da994)
+
+- The new build reads v6 and, of tmux's streams, only version 5. What the v5 reader still
+  reads, for the cutover's bridge only: the frame (`"tmux-upgrade"`, 5, the protocol version)
+  in the conductor; the body as sessions' part at `HANDOVER_OLD_STREAM | 5` (v6's sessions
+  layout plus the socket object at its start, the bytes after each tool's and window's client
+  record, kept by client number for requests and the window, the side panel's zero); and the
+  hidden options in the global options, which each piece takes at the old version
+  (`@ordos-started` roles, `@ordos-errors` requests, `@ordos-move-*` the move,
+  `@ordos-low-pipe` and the three records the platform). Every other part is restored at the
+  old version with nothing to read. A release after every home PC has cut over deletes it.
+- Gone: v1's numbered keys (upgrade-v1-keys.h, `upgrade_legacy_key`), the footer layout test,
+  the pre-v3 pane layout, the pre-v4 side panel entries, pane files other than version 5.
+- `a_v5_stream_from_tmuxs_release_restores` (requests.rs, Windows, ignored by default): tmux's
+  installed release serves a world on the test's own socket, its upgrade-server hands it to
+  this build, which keeps the pane, its program (still answering keys) and its screen.
+- 4a7da994 alone does not build (it took the header's removal with the test); 2b54f1a1 is the
+  code.
+
+### Owed to the proofs window (written down, not run here)
+
+1. **The rehearsal from Nelson's live tmux release.** On a PC with the release installed, a
+   throwaway world from the release's tmux.exe (`-L <name>`, never `at`), with what the live world
+   has that crosses the bridge: a person's terminal attached in a pane of an outer server, a
+   window (at-terminal) attached, a tool subscribed with a Wait, a role started outside panes
+   with a successor, a pane program's successor, kept errors, a menu resident. Then the release's
+   `upgrade-server <ordos build>`. Check: the new build is the server; every pane, program and
+   job survives the release's exit; the window keeps drawing (its cells, pictures, background);
+   the tool gets Moved and its Wait answers; the started record lists the role and its
+   successor (`list-roles`); kept errors replay; `list-processes` shows the ended records; the
+   world's log has `upgrade: reading tmux's stream version 5` in the new build's -vv log and no
+   hidden `@ordos-*` option left (`show -s`). Then a second move, ordos to ordos, from that world.
+2. **A move between two ordos builds that differ in the sessions role, in a world.** Two builds
+   of this branch whose `roles.json` differ only in the sessions role; `ordos move` from the first
+   to the second with the same set attached as above. Check the per-role answers (`moved` for
+   sessions, `unchanged` for the rest), that the stream's parts are platform, sessions, requests,
+   window, roles, move (the old build's -vv log lists each with its size), that every pane and
+   role survives, and a refused case: a build whose table names a part it doesn't register
+   refuses the move and the old copy carries on.
+
+## Step 5, the crates: read and planned (split-6, not started)
+
+Read at 2b54f1a1 against interfaces.md section 5. The measure (docs/split/measure.py, which
+now counts server-upgrade.c as sessions' own, since it is sessions' part of the move and the
+encoding) gives, per piece, the core's by-name calls into it, its calls past the public headers,
+and its files including tmux.h:
+
+| Piece | Core calls it | Its private calls | tmux.h | Calls into other pieces |
+| --- | --- | --- | --- | --- |
+| platform | 112 (sessions depends on it) | 0 | 0 | none |
+| flight | 0 | 0 | 0 | platform |
+| roles | 1 (tmux.c's C `main`, not the crate's) | 1 | 0 | platform |
+| requests | 0 | 0 | 0, plus glue.c (the known reach) | platform |
+| window | 0 | 0 | 0 | platform, roles 4, **move 2** |
+| move | 0 | **36, and 15 fields** | **3** (server-move.c, cmd-upgrade-server.c, conductor.c) | platform, roles 18, requests 1, window 1 |
+
+So four pieces could be crates now; the move and the window wait on the work below, and four
+findings change interfaces.md 5.1 or need a ruling.
+
+### What has to happen first
+
+1. **The move's cut** (its own step, like the others'): server-move.c and cmd-upgrade-server.c
+   into move/ with conductor.c, on public headers only. Its 36 private calls group as: command
+   arguments and the queue (`args_*`, `cmdq_*`, `cmd_copy_argv`/`cmd_free_argv`: command.h has
+   them), options on the server (`options_*` on global options: `option_server_*`), the
+   environment (`environ_*`: options.h has them), the log and messages (`server_add_message`:
+   `message_add`; `event_raise_text`: `event_raise`), the notice's menu (`menu_create`,
+   `menu_add_item`, `menu_display`, `menu_free`, `server_client_clear_overlay`: a new public
+   menu call, the screen's interface's), and respawning a pane for a role (`spawn_pane`,
+   `server_destroy_pane`, `window_pane_find_by_id`, `server_status_window`,
+   `server_redraw_window_borders`, `client_by_id`, `server_client_unref`: a new
+   `pane_respawn` by number and the client hold/release that exist). The conductor also reads
+   `socket_path` (`world_socket_path`) and `PROTOCOL_VERSION` (connection.h should publish it)
+   and uses libevent's timer directly (a public deferred call, or libevent's header, which
+   pieces then share). `upgrade-server` registers as the move's command (`ordos move`'s
+   in-place half) off cmd.c's table. The move's calls into roles, requests and the window are
+   allowed (the move depends on every piece).
+2. **The window's two calls into the move** (5.2: nothing depends on the move):
+   `server_move_window_coming` (raise-window waits for a window a move is starting) becomes the
+   conductor telling the link (`window_coming_set`, the window's public call the move makes);
+   `server_upgrade_request` in tty-at.c (a terminal speaking another at-protocol version asks
+   for a move) is dropped, interfaces.md 4.9: a change of behaviour, its own commit.
+3. **at-defaults.c to ordos/ordos** (kb `ordos-command-names`): in this repo it becomes the entry
+   crate's C (a `defaults/` folder the root crate compiles), with its own registration of
+   EVENT_DEFAULTS, EVENT_DEFAULTS_LATE and EVENT_OPTION_DEFAULT, taken out of roles/register.c.
+   It uses only the public headers (roles.h brings them; it calls nothing of roles'). Only
+   roles' three listeners hear these events today, and each only calls at-defaults
+   (`at_defaults_init`, `_late`, `_option`), so moving them changes no order.
+
+Done since the plan was written (compile-only, not run): 2 above, as 93f01f2a (the move tells
+the link how many windows it is starting, `window_move_coming`) and 37e3067a (the link's own move
+request dropped, a change of behaviour). Measured after: the window calls the move 0 times; the
+move's cut (1) is next, then the crates.
+
+### Findings that change interfaces.md 5.1 (for the hub)
+
+- **libevent goes with the platform, not sessions.** osdep-windows.c and win32-pty.c use
+  evbuffers, and the platform depends on nothing above it, so libevent (and compat's imsg) is
+  compiled by ordos-platform (or a crate below it), not ordos-sessions as 5.1's table has it.
+  utf8proc and logline stay with sessions.
+- **The language's C is compiled once, by the language.** roles, requests, window and move each
+  compile against at/wire.pb-c.h; today at-tmux's build.rs compiles the language's C
+  (DEP_AT_LANGUAGE_C). With several crates it must be one static library: at-protocol's
+  gen/rust build.rs compiles gen/c itself and publishes its include folder; the pieces only
+  include. That is a change in at-protocol.
+- **sessions reads one of the language's headers**: format.c's table is generated from
+  at-fields.h (the typed fields), so sessions depends on the language's headers, though not on
+  its code. 5.2 says sessions does not depend on the language; either at-fields.h's table moves
+  to requests (it serves typed answers), or sessions takes the language's include folder only.
+- **requests' glue.c** (the known reach) includes tmux.h until the names phase regenerates the
+  glue for the public command interface. Until then requests' build.rs needs sessions' private
+  include folder for that one file: ordos-sessions publishes it under a name of its own
+  (`cargo:private_include`) and requests' build.rs uses it only for glue.c, an exception named
+  in both build.rs files that ends with the names phase.
+
+### The shape in this repo, then the repos
+
+- First as one Cargo workspace here, a member per piece folder (platform, root sessions,
+  roles, flight, requests, window, move), each with its Cargo.toml, `links = "ordos-<piece>"`,
+  a build.rs compiling its folder's C with cc into a static library and printing
+  `cargo:include=` for its public headers and `cargo:commands=` for its nouns and verbs. The
+  root crate becomes the entry stand-in (the `tmux` bin, src/lib.rs's register of every piece,
+  the defaults, the tests, and the check that no two pieces register one noun, which build.rs's
+  `commands` does today). Moving each member into its own repo is the step after, by `git
+  filter-repo` of its folder, keeping history.
+- Link order: each piece's library names the core's functions, the core names no piece, and the
+  platform names nothing above it, so dependents-first order (cargo's) links on GNU ld and MSVC
+  with no cycle once libevent sits with the platform.
+- Order of work, each compile-only here and its piece's tests on upstairspc after: the move's
+  cut (1) and the window's two calls (2); then the platform and sessions crates; then flight,
+  roles, requests (with its exception), window, move; then the defaults (3) and the entry.
+
+## Step 5, as built (split-7, TMUX-294)
+
+### Done (each compile-only: cargo build -j 4 on Windows, gcc -fsyntax-only in WSL on the files changed)
+
+| Commit | What |
+| --- | --- |
+| dd7f2246 | **The move's cut.** server-move.c and cmd-upgrade-server.c are in move/ with conductor.c, each including only move/move.h. Measured: the move calls nothing private, no move file includes tmux.h, the core calls it by no name; it calls roles 15, requests 1 (`requests_tell_moving`, requests' new public header `requests/include/ordos/requests.h`), window 1 (`window_move_coming`), platform 16. The running roles are roles' (`roles/running.c`, `roles_running()`, by pane and client number), and list-roles is roles' (noun role, verb list). The move registers move-world (ordos move), wait-move (ordos wait-move) and upgrade-server (no noun yet); the entry shares the noun `ordos` (src/lib.rs, `command_noun_share`). New public calls: `pane_running`, `pane_is_exited`, `pane_respawn`, `pane_destroy`, `client_is_focused`, `client_replace`, `client_menu`, `client_clear_overlay`, `option_pane_get`, `option_pane_number`, `option_pane_set_number`, `connection_protocol_version`; the platform's `platform_process_alive`, `platform_process_file`. Changes of behaviour: those four commands take their name-order places in list-commands; a pane gone before its respawn fails "its pane has gone". |
+| ab838923 | The bridge test `a_v5_stream_from_tmuxs_release_restores` waits on the release's server process (its process object) instead of asking this build's display-message every 100 ms: runner-3 at 2b54f1a1 found the release "waiting: a client is connecting" for all 30 s, the flight folder logging a lost client about 8 times a second; each poll was a client connecting to the release. |
+| 5bc5c674 | The hub's ruling 2: the language's C comes compiled from at-language (at-protocol `ord-23-split` 1ebf960, off `att-55-ordos-names` dc06671: gen/rust's build compiles at/*.pb-c.c and protobuf-c.c into `at_language_c` and publishes gen/c as `DEP_AT_LANGUAGE_INCLUDE`). build.rs drops those files and compiles only at-glue.c (requests' exception). Cargo.toml's local path is now at-protocol's `ord-23-split` worktree, so a runner needs that worktree at the same relative place. |
+| 11d7789b | window-picture (the join's att-128-picture) in the link, by client number, registered by `window_register` (noun window, verb picture), ahead of the merge. |
+| 7b12b4e3 | role-ready from a running pane's own program (the join's f738b234) by public calls (`pane_of_pid`, `pane_running`), ahead of the merge. |
+| 5732837e | The hub's ruling 3 as amended: sessions owns `include/ordos/format-fields.h` (192 fields) and format.c builds its table from it; `requests/fields.c` checks the language's AT_FIELDS against it at compile time (a `_Static_assert` per field on `FORMAT_FIELD_TYPE_<name>`, and the counts). Fail-first: gcc refuses a changed type, a missing variable and an extra one; MSVC refuses a changed type (C2338). |
+
+interfaces.md (ordos `ord-23-split-design`, pushed): 4902616 the rulings 1, 2 and 4 as section 5.1a;
+cb12b33 ruling 3 as amended. Ruling 4's name is `ORDOS_EXCEPTION_REQUESTS_GLUE` (used in both
+build.rs files once the requests crate exists).
+
+### The merge of att-55-ordos-names (not done: next; 2b54f1a1's cycle is green but for the bridge test, so it may go now)
+
+Merge **fa91a16f** (the hub's latest: b61a5372, ea91d6c3's rewritten successor test, and resident.c's
+debug line, `--debug-log` under -v, and 'R' only when a menu's size changed). A trial merge of
+ea91d6c3 (aborted) conflicted in cmd.c, move/server-move.c, requests/server-tool.c,
+roles/cmd-role.c, server-upgrade.c, tests/requests.rs, tmux.h, and server-window.c (deleted here).
+How each goes:
+
+- **cmd.c, tmux.h**: this side throughout (the join adds `cmd_window_picture_entry` to the table and
+  roles', requests' and the move's declarations, all pieces' own here).
+- **server-window.c** (root): delete it; window/server-window.c has window-picture (11d7789b).
+  **roles/cmd-role.c**: this side (7b12b4e3).
+- **roles/resident.c**: auto-merges (the frame holding only the end of a synchronised update
+  dropped, fa91a16f's debug lines); check it uses no private call.
+- **spawn.c and `server_move_role_line`** (6e07c81e): the rule for which one-string pane line is a
+  role's own process is roles' (it reads `roles_role_of`): make it roles' public
+  `roles_role_line(line, &argc, &argv)` beside `roles_pane_words` (the old
+  `server_move_pane_words`, which must read such a pane the same way). spawn.c is the core and
+  names no piece: a registration in objects.h, as `client_caller_register`:
+  `pane_line_register(int (*)(const char *, int *, char ***))`, which roles fills in
+  `roles_register`; spawn.c asks it where 6e07c81e calls `server_move_role_line` (Windows and Unix
+  halves). The test `a_role_in_one_string_is_its_own_process` comes with it.
+- **environ.c, cmd-set-environment.c, cmd-parse.y, cmd.c** (the environment-changed set, ba9a01f9):
+  `environ_change` calls `server_tool_environment_changed(s, name, value)` and the new pane's
+  environment `server_tool_environment_number()`, both requests' by name. The first becomes an event
+  (`EVENT_ENVIRONMENT_CHANGED`, facts: session number or ORDOS_NONE, the name, the value as `text`,
+  NULL for none) requests hears; the second a registration (options.h:
+  `environment_number_register(uint64_t (*)(void))`, requests' counter; 0 with none registered).
+- **requests/server-tool.c**: the join generalised the kept errors into `struct kept_events` with two
+  kinds (errors `@ordos-errors`, environment changes `@ordos-environment`), exported and imported
+  through those options. Here the kept errors are requests' part (step 4): keep `kept_events`, write
+  both kinds into requests' part version 1 (errors, then environment changes: each its next number
+  and its ring; no shipped build wrote v1), and in the v5 bridge take `@ordos-errors` and
+  `@ordos-environment` from the global options as the errors are taken today. The answer setters
+  stay in glue.c (add `GLUE_SETTER(picture, At__PictureTaken, picture, AT__ANSWER__ANSWER_PICTURE)`).
+  The join's `server_tool_kept_export`, `_exported` and `_import` calls in server-upgrade.c go.
+- **server-upgrade.c** (a2f55fc9, 92b92cd9, 519fb4fe; sessions' part here): nothing is written to a
+  console during the hand-over; `win32_pty_stop` keeps what the console didn't take in the pane's
+  output buffer, saved after the spare-space row in the pane record (sessions' part, shared with
+  export-pane and `split-window -M`), given first by the next build, given back on failure. The
+  step log lines ("upgrade-server hands over step=... new_pid=", "takes over step=...", "failed
+  why=") go where each step now is: the conductor's own steps in move/conductor.c, sessions' (stop
+  panes, save) in its part functions. win32-pty.c and win32-platform.h are the platform's and
+  auto-merge.
+- **move/server-move.c**: the join's lines are the role-line rule (to roles, above) and the move
+  reading panes through it; take them in the cut's terms (public calls, roles' public header).
+- **tests/**: the join's side (events.rs needs `..Default::default()` on Subscribe for dc06671's
+  `environment_after`).
+
+After the merge: one full cycle (fmt, build, clippy, every Rust test, Windows regress, Linux
+regress, the bridge test with --ignored) on the merged head, asked of runner-3, against at-protocol
+`ord-23-split` 1ebf960 at the Cargo.toml path.
+
+### Then the crates (interfaces.md 5.1, 5.1a)
+
+In order: platform (with libevent, ruling 1), sessions (publishes include/ordos and, for glue.c
+only, its private folder under `ORDOS_EXCEPTION_REQUESTS_GLUE`), flight, roles, requests (with
+fields.c and glue.c), window, move; then at-defaults.c to the entry's defaults (roles/register.c's
+EVENT_DEFAULTS, EVENT_DEFAULTS_LATE, EVENT_OPTION_DEFAULT listeners move with it) and the entry.
+One full cycle at the end.
+
+## Step 5, as built (split-8, TMUX-295)
+
+### The merge of att-55-ordos-names fa91a16f (3d72e734), then edce1af3
+
+Resolved as planned above, with interfaces.md 5.1a rule 5 (ordos `ord-23-split-design` 3e81216, split-8's
+amendment) for the three registrations the join's by-name calls became:
+
+- **The role line** (6e07c81e): roles' `roles_role_line` beside `roles_pane_words`; the core's spawn.c asks
+  `pane_line_words`, which roles fills with `pane_line_register` (objects.h). A shell line naming a role is
+  read as the shell's words through a new public `pane_shell_words` (the pane's shell and `/c` or `-c`).
+- **Environment changes**: `environ_change` raises `EVENT_ENVIRONMENT_CHANGED` (session or ORDOS_NONE, name,
+  text the new value or NULL); requests hears it, numbers, keeps and tells it. `ORDOS_ENVIRONMENT` is
+  `environment_number()`, filled by requests with `environment_number_register` (options.h).
+- **requests' part** version 1: kept errors, then kept environment changes (each its next number and ring),
+  then the tools. The v5 bridge takes `@ordos-errors` and `@ordos-environment` from the global options. The
+  option export functions are gone.
+- **server-upgrade.c**: the join's a2f55fc9 and 92b92cd9 in sessions' part (nothing written to a console;
+  what it didn't take stays in the pane's output buffer, saved after the spare-space row, given first by the
+  next build or back on failure; export-pane alike). The step log lines: the conductor's own in
+  move/conductor.c (started, saving, "sent the state; waiting for the new build to take everything over",
+  failed; the new build's reading, restoring, "holds everything", failed), sessions' "stopping the panes'
+  consoles" in its quiesce.
+- roles/resident.c: fa91a16f's debug lines, with a local visible-bytes helper for the core's `utf8_stravisx`.
+- edce1af3: the bridge test's failure after the hand-over prints the client's exit and stderr, the flight
+  folder and the world's log (build-3's run on ab838923 failed there, "this build doesn't serve the world
+  after the release's server exited", with nothing to read).
+
+### The crates (0e7c0b60, 6c758fe5, 4a79e4f4, e3009cc0)
+
+| Crate (links) | Folder | Compiles | Depends on | Publishes |
+| --- | --- | --- | --- | --- |
+| ordos-build | platform/ordos-build | (build helper) the core's defines and flags per OS, deps' include folders, CMakeLists.txt's lists by folder, the command scan | cc | |
+| ordos-platform | platform/ | its files (CMake lists; Linux osdep and compat), then libevent, logline (5.1a rule 1; logline too, since win32-crash.c writes a log line) | | include (its headers, libevent's, logline's); config (config/linux.h) |
+| ordos-sessions | sessions/ (C at the root) | the root's files, Linux's compat/utf8proc.c, then utf8proc; palette-descriptions.h | platform | include (include/), private_include (the root, ORDOS_EXCEPTION_REQUESTS_GLUE), commands |
+| ordos-flight | flight/ | its files | platform, sessions | commands |
+| ordos-roles | roles/ | its files | platform, sessions, at-language | include, commands |
+| ordos-requests | requests/ | its files, server-tool.c, fields.c; glue.c and at-glue.c with sessions' private folder (the exception), archived in the same library | platform, sessions, at-language | include, commands |
+| ordos-window | window/ | its files, tty-cells.c, server-window.c, then the at-protocol library | platform, sessions, roles, at-language | include, commands |
+| ordos-move | move/ | its files, server-move.c | every piece, at-language | commands |
+| at-tmux (tmux) | root | defaults/ (at-defaults.c and register.c: the three listeners, `defaults_register`) | every piece | commands (every piece's, a name two define refused) |
+
+- Each library is named `ordos_<piece>`; within a crate, what it calls comes after it (platform then libevent
+  then logline; sessions then utf8proc; window then at_protocol), and cargo orders crates dependents first,
+  so GNU ld reads each once. Not linked on Linux here: the cycle proves it.
+- A crate nothing names isn't linked: the entry names each (`use ordos_<piece> as _`), and each piece's lib.rs
+  names its dependencies.
+- The language's path in every Cargo.toml names at-protocol's `att-55-ordos-names` worktree folder (the hub's
+  rule); this branch needs at-protocol `ord-23-split` 1ebf960 there. On nelsonpc, where that folder holds the
+  join branch, compile in a throwaway tree with both repos at those relative places.
+- CMakeLists.txt lists defaults/at-defaults.c and defaults/register.c in place of roles/at-defaults.c. The
+  CMake build's C main still calls no piece's register (as before).
+- Moving each crate's folder to its own repo (`git filter-repo`) is the step after. What each then needs: the
+  pieces read CMakeLists.txt at the root and dep/ (platform's libevent and logline, sessions' utf8proc,
+  window's at-protocol), which go with them.
+
 ## What has run where
 
 | Head | Step | Windows here (-j 4) | upstairspc |
@@ -811,6 +1109,22 @@ cutover build, as interfaces.md says.
 | eb133d84 | 3d window W2.5 | built and linked (cargo build -j 4); every C file syntax-checked in WSL | nothing |
 | d723e8b4 | review fix (check_exit) | built and linked (cargo build -j 4) | nothing |
 | c37edf79 | review fix (ClientDetached's name) | built and linked (cargo build -j 4); every C file syntax-checked in WSL (177: only strlcpy, strlcat, closefrom and SYS_pidfd_getfd) | nothing |
+| 9897ebde | merge of att-55-ordos-names b99aab0d | built (cargo build -j 4) | runner-2: Windows fmt, build, clippy 0; events 12, requests 35 + 12 ignored, window 25; regress 74 of 74. Linux the same: events 12, requests 14 + 5 ignored, window 25; regress 42 of 42 |
+| 204cd6d9 | 4 item 1 conductor | built; every C file syntax-checked in WSL | runner-2: the 12 move tests named then, Windows, 12 passed |
+| d0e9f04c | 4 requests | built; WSL check | runner-2: move tests, Windows: 8 of 12 failed (client numbers) |
+| 38b15c8e | 4 window | built; WSL check | runner-2: 30 move tests, Windows: 19 passed, 9 failed (client numbers; cells) |
+| 6cd5a37f | client numbers | built; WSL check | runner-2: 26 passed, 3 failed (the window's three upgrade tests) |
+| f6f7d3cd | attach after parts | built; WSL check | runner-3: a_successor_outlives_the_sessions_roles_upgrade alone passed |
+| 90ef2f1c | 4 roles | built; WSL check | runner-2: 28 passed, 1 failed (the successor test); regress win32-programs and win32-upgrade passed |
+| 43cdab8b | record noted per change | built; WSL check | runner-3: the same 28 and 1; both regress passed; the log showed no roles part |
+| d4509399, 46a4c0df, d593b55c, a6778934 | move, roles fix, platform, sessions | built; WSL check | full cycle asked of runner-3 on a6778934 |
+| 4a7da994, 2b54f1a1 | 4 item 3 | built, Rust tests compiled (cargo build --tests -j 4); WSL check | full cycle and the bridge test asked of runner-3 on 2b54f1a1 (the hub folded a6778934's cycle into it) |
+| e973ccef, 93f01f2a, 37e3067a | crates plan; window's two calls into the move | built; WSL check | nothing |
+| 2b54f1a1 | 4 item 3 | (split-6) | runner-3: Windows fmt, build, clippy 0; events 12, requests 35 + 13 ignored, window 25; the bridge test FAILED ("this build never took the world over", the release "waiting: a client is connecting": the test's own poll, fixed in ab838923); Windows regress 74 of 74; Linux fmt, build, clippy 0, events 12, requests 14 + 5 ignored, window 25, regress 42 of 42 |
+| dd7f2246, ab838923, 5bc5c674, 11d7789b, 7b12b4e3, 5732837e | the move's cut; bridge wait; language C; picture; role-ready; format fields | built (cargo build -j 4; requests test built, clippy clean); WSL check on changed files | runner-3 asked for the bridge test alone on ab838923 |
+| ab838923 | bridge wait | (split-7) | build-3 for runner-4: the bridge test FAILED after the hand-over ("this build doesn't serve the world after the release's server exited: \"\"", 1.49 s; no log to read) |
+| 3d72e734, edce1af3 | merge of att-55-ordos-names fa91a16f; bridge test's report | cargo build --tests -j 4; WSL check over 182 files | full cycle asked of runner-4 on edce1af3 |
+| 0e7c0b60, 6c758fe5, 4a79e4f4, e3009cc0 | the crates, the defaults to the entry | throwaway tree (at-protocol 1ebf960 at the att-55-ordos-names place): cargo build --tests -j 4, no warnings; clippy --workspace --all-targets -D warnings; fmt; WSL check over 183 files | full cycle asked of runner-4 on e3009cc0 |
 
 The WSL checks are `gcc -fsyntax-only` with build.rs's Linux flags; WSL here is Ubuntu 20.04
 (glibc 2.31), which lacks `strlcpy`, `strlcat` and `closefrom`, so those three are reported
@@ -821,7 +1135,10 @@ changed ones, since a public header's new name can clash with any file's static.
 
 ## Next
 
-The window link is cut (W2.5). Left: run the stack (oldest first from 7938c497; no Linux head
+split-8: the full cycles on edce1af3 (the merge) and e3009cc0 (the crates), then `RoleStart.mover` in the
+move's code once the renamed language reaches this branch; then each crate to its own repo.
+
+Earlier: the window link is cut (W2.5). Left: run the stack (oldest first from 7938c497; no Linux head
 from 3292a4e7 to 19ca5c0d), aimed first at "Changes of behaviour to prove first" (the
 reviewer's read now covers every file of the cut: split-5's read above); the link's own move request dropped (its step 5, a
 change of behaviour); then the move (step 4, as written down above), then the crates (step 5).
