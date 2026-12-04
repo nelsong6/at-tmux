@@ -58,7 +58,9 @@ enum event_kind {
 	EVENT_DEFAULTS_LATE,	/* the bindings are made and any old state read:
 				   queue what starts after them */
 	EVENT_OPTION_DEFAULT,	/* name; data: the new option (option_default) */
-	EVENT_NOTIFICATION,	/* name; session, tab, pane, client */
+	EVENT_NOTIFICATION,	/* name; session, tab, pane, client; text:
+				   the client's name (a client-detached
+				   client has left the list) */
 	EVENT_CHANNEL_SIGNALLED, /* name: a wait-for channel */
 	EVENT_ERROR_LOGGED,	/* text: message; data: struct log_fields */
 	EVENT_CRASHING,		/* text: the cause */

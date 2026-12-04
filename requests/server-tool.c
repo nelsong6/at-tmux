@@ -1083,11 +1083,11 @@ SERVER_TOOL_EMITTER(error_logged, At__ErrorLogged, error_logged,
 
 /* --------------------------------------------------------- the events */
 
+/* A client by the name the notification carries (a detached one has left the list). */
 static At__ClientId *
-server_tool_client_id(u_int c)
+server_tool_client_id(const char *name)
 {
 	At__ClientId	*m;
-	const char	*name = client_name(c);
 
 	m = xcalloc(1, sizeof *m);
 	at__client_id__init(m);
@@ -1173,7 +1173,7 @@ server_tool_notify(struct event_facts *ef, __unused void *data)
 			return;
 		ca = xcalloc(1, sizeof *ca);
 		at__client_attached__init(ca);
-		ca->client = server_tool_client_id(c);
+		ca->client = server_tool_client_id(ef->text);
 		if ((session = client_session(c)) != ORDOS_NONE)
 			ca->session = server_tool_session_id(session);
 		at_glue_emit_client_attached(ca);
@@ -1182,7 +1182,7 @@ server_tool_notify(struct event_facts *ef, __unused void *data)
 			return;
 		cd = xcalloc(1, sizeof *cd);
 		at__client_detached__init(cd);
-		cd->client = server_tool_client_id(c);
+		cd->client = server_tool_client_id(ef->text);
 		at_glue_emit_client_detached(cd);
 	}
 }

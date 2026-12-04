@@ -198,6 +198,11 @@ notify_add(const char *name, struct cmd_find_state *fs, struct client *c,
 	event_facts_init(&ef, EVENT_NOTIFICATION);
 	ef.name = name;
 	ef.client = (c == NULL ? ORDOS_NONE : c->id);
+	/*
+	 * Its name too: client-detached is told once the client has left the
+	 * list (server_client_lost), where its number no longer finds it.
+	 */
+	ef.text = (c == NULL ? NULL : c->name);
 	ef.session = (s == NULL ? ORDOS_NONE : s->id);
 	ef.tab = (w == NULL ? ORDOS_NONE : w->id);
 	ef.pane = (wp == NULL ? ORDOS_NONE : wp->id);
