@@ -2415,18 +2415,25 @@ fn world_in_role(a: &World, tool: &Tool, test: &str) -> World {
 }
 
 /// world's sessions role moves onto a new build as `ordos move` asks it (a Move naming the
-/// sessions role), and its old build ends.
+/// sessions role), and its old build ends. The old build answers the sessions role pending and
+/// hands over once quiet; the WaitMove, carried with the tool's connection, is answered by the
+/// new build with the whole answer, as ordos move waits for it.
 #[cfg(windows)]
 fn move_sessions(world: &World, tool: &Tool) {
     let old = world.tmux(&["display-message", "-p", "#{pid}"]);
     let old: u32 = String::from_utf8_lossy(&old.stdout).trim().parse().unwrap();
-    let answer = tool
+    let first = tool
         .r#move(at_language::Move {
             folder: common::new_build(world).display().to_string(),
             changed: vec!["sessions".into()],
             ..Default::default()
         })
-        .expect("the move's answer");
+        .expect("the move's first answer");
+    let answer = tool
+        .wait_move(at_language::WaitMove {
+            r#move: first.r#move,
+        })
+        .expect("the move's whole answer");
     assert!(
         answer
             .roles
