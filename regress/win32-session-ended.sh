@@ -88,7 +88,7 @@ offered() {
 	for _words in "$@"; do
 		wait_until screen_has "$_words" || fail "the menu lacks: $_words"
 	done
-	$TMUX pane send-keys -K -c "$($TMUX list-clients -F '#{client_name}' | tr -d '\r')" Escape
+	$TMUX pane send-keys -K -c "$($TMUX client list -F '#{client_name}' | tr -d '\r')" Escape
 	gone_previous() { ! previous; }
 	wait_until gone_previous || fail 'Escape left the set'
 }

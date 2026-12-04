@@ -361,3 +361,22 @@ The smoke passed (events `subscriptions_get_their_events`); the cycle failed in 
   flags with quoted arguments; echo/printf text and here-document lines; Rust strings that
   start a command. `cargo test -j 4 --no-run`: every test target builds; fmt clean;
   defaults_all_read passes.
+
+### The second ask, on 3cb30ca9 (names-5, the head after it)
+
+Linux: lib and the 11 window tests passed; regress 9 of 11 (conf-syntax and
+new-session-environment: a bare `start` inside `$(...)` or before `)`; has-session-return
+had one too, and passed only because its check failed the same way). Windows: every Rust
+test named and the bridge passed; regress 18 of 22. The four, and the fixes:
+- win32-conf-syntax and conf-crlf: regress/conf, upstream's corpus of 21 real configs, was
+  never renamed. Renamed by names.py a logical line at a time (continuations joined, so a
+  binding's command on the next line is at command position; `command confirm`'s command
+  quoted, being one argument), then by hand the command strings no flag marked (`'lastp'`,
+  `"send Up"`, `"selectl ..."`, a `set-env` prefix, ...), and two keys written backslash and
+  space, which escaped the space and took the command's first word into the key, quoted.
+  Shell text (`run "tmux lsk ..."`) keeps the release's names. Checked in-process with
+  cmd_check_text over every file (a throwaway test, not kept): what it still lists is shell
+  text, the choose-window alias and a `\u` the test process's locale can't make, none of
+  which `config load -n` parses.
+- win32-session-ended: `$($TMUX list-clients ...)` inside a substitution (`client list`).
+- win32-restore-set: `$SHELL_TMUX restore-set` and `new-session` inside hook text.

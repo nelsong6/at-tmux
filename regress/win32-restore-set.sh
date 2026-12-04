@@ -310,12 +310,12 @@ hook_clean
 #     The tmux it runs can't be left waiting for the restore behind it, whether
 #     that tmux starts the restore or runs a command that waits for one.
 cp "$DIR/saved" "$DIR/shell.set"
-$TMUX hook set -g session-renamed "shell run '$SHELL_TMUX restore-set -d shell.set'"
+$TMUX hook set -g session-renamed "shell run '$SHELL_TMUX session restore -d shell.set'"
 $TMUX session rename -t =main moved || fail "rename"
 wait_hook_restored || fail "restore-set from a hook's run-shell never finished"
 hook_clean
 cp "$DIR/saved" "$DIR/inner.set"
-$TMUX hook set -g after-tab-new "shell run '$SHELL_TMUX new-session -d -s inner'"
+$TMUX hook set -g after-tab-new "shell run '$SHELL_TMUX session new -d -s inner'"
 $TMUX session restore -d inner.set || fail "a restore with a hook's tmux in it"
 wait_until restored || fail "a hook's tmux held the restore up"
 $TMUX hook set -gu after-tab-new
