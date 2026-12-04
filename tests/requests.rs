@@ -2722,11 +2722,13 @@ fn a_role_ending_under_two_moves_past_the_kept_starts() {
         .wait_role(at_language::WaitRole { instance: deaf.id })
         .expect("wait-role");
     assert!(up.ready, "up before the moves: {up:?}");
-    // 65 ended starts, all newer than the role's.
+    // 65 ended starts, all newer than the role's. Each is up once it connects, which it never
+    // does, so wait-role answers only at its end.
     for _ in 0..65 {
         let brief = tool
             .start_program(StartProgram {
                 program: Some(role_program(&a, "nomover")),
+                readiness: at_language::RoleReadiness::Connected as i32,
                 ..Default::default()
             })
             .expect("start one that ends");
