@@ -56,7 +56,7 @@ cmd_list_panes_exec(struct cmd *self, struct cmdq_item *item)
 	struct session		*s = target->s;
 	struct winlink		*wl = target->wl;
 
-	server_tool_list(item);
+	answer_list(item);
 	if (args_has(args, 'a'))
 		cmd_list_panes_server(self, item);
 	else if (args_has(args, 's'))
@@ -143,8 +143,8 @@ cmd_list_panes_window(struct cmd *self, struct session *s, struct winlink *wl,
 			free(expanded);
 		} else
 			flag = 1;
-		if (flag && cmdq_get_answer(item) != NULL)
-			server_tool_add_record(item, ft); /* a tool's List */
+		if (flag && answer_wanted((struct command_item *)item))
+			answer_add_record(item, ft); /* a tool's List */
 		else if (flag) {
 			line = format_expand(ft, template);
 			cmdq_print(item, "%s", line);

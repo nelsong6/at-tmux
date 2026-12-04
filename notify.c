@@ -180,6 +180,7 @@ notify_add(const char *name, struct cmd_find_state *fs, struct client *c,
     struct session *s, struct window *w, struct window_pane *wp,
     const char *pbname)
 {
+	struct event_facts	 ef;
 	struct notify_entry	*ne;
 	struct cmdq_item	*item;
 
@@ -194,7 +195,13 @@ notify_add(const char *name, struct cmd_find_state *fs, struct client *c,
 	 * Tools subscribed to the change get it typed now, whether or not
 	 * hooks run for it (a hook's own commands run none).
 	 */
-	server_tool_notify(name, c, s, w, wp);
+	event_facts_init(&ef, EVENT_NOTIFICATION);
+	ef.name = name;
+	ef.client = (c == NULL ? ORDOS_NONE : c->id);
+	ef.session = (s == NULL ? ORDOS_NONE : s->id);
+	ef.tab = (w == NULL ? ORDOS_NONE : w->id);
+	ef.pane = (wp == NULL ? ORDOS_NONE : wp->id);
+	event_raise(&ef);
 
 	item = cmdq_running(NULL);
 	if (item != NULL && (cmdq_get_flags(item) & CMDQ_STATE_NOHOOKS))

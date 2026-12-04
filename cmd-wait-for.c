@@ -162,7 +162,7 @@ cmd_wait_for_signal(__unused struct cmdq_item *item, const char *name,
 	if (wc == NULL)
 		wc = cmd_wait_for_add(name);
 
-	server_tool_channel_signalled(name);
+	event_raise_name(EVENT_CHANNEL_SIGNALLED, name);
 
 	if (TAILQ_EMPTY(&wc->waiters) && !wc->woken) {
 		log_debug("signal wait channel %s, no waiters", wc->name);
@@ -344,7 +344,7 @@ cmd_wait_for_latch(const char *name, int on)
 		return;
 	wc->latched = 1;
 	wc->woken = 1;
-	server_tool_channel_signalled(name);
+	event_raise_name(EVENT_CHANNEL_SIGNALLED, name);
 	TAILQ_FOREACH_SAFE(wi, &wc->waiters, entry, wi1) {
 		TAILQ_REMOVE(&wc->waiters, wi, entry);
 		cmd_wait_for_wake(wi, 1);

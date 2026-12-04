@@ -593,6 +593,7 @@ server_client_set_session(struct client *c, struct session *s)
 void
 server_client_lost(struct client *c)
 {
+	struct event_facts	 ef;
 	struct client_file	*cf, *cf1;
 	struct client_window	*cw, *cw1;
 
@@ -603,7 +604,9 @@ server_client_lost(struct client *c)
 
 	/* A tool's waits and subscriptions end; its requests still run. */
 	if (c->flags & CLIENT_TOOL)
-		server_tool_lost(c);
+		event_facts_init(&ef, EVENT_CLIENT_LOST);
+		ef.client = c->id;
+		event_raise(&ef);
 
 	server_client_clear_overlay(c);
 	status_prompt_clear(c);
@@ -3606,11 +3609,6 @@ server_client_dispatch(struct imsg *imsg, void *arg)
 	 */
 	if (imsg->hdr.type == MSG_WINDOW) {
 		server_window_dispatch(c, imsg);
-		return;
-	}
-	/* A tool speaks only typed requests. */
-	if (imsg->hdr.type == MSG_LANGUAGE_REQUEST) {
-		server_tool_dispatch(c, imsg);
 		return;
 	}
 	if (c->flags & (CLIENT_CELLS|CLIENT_TOOL))

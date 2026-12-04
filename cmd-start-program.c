@@ -161,7 +161,7 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 	args_to_vector(args, &argc, &argv);
 #ifdef _WIN32
 	/* A tool's (a typed request's) words; a lone one is never quoted. */
-	if (cmdq_get_answer(item) != NULL && argc > 1)
+	if (answer_wanted((struct command_item *)item) && argc > 1)
 		start_program_unquote(&argc, &argv);
 #endif
 	if (args_has(args, 'R')) {
@@ -189,7 +189,7 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 	 * there too, as when the caller started it itself (at-claude's host).
 	 */
 	else if (c != NULL && (c->flags & CLIENT_TOOL) &&
-	    server_tool_caller_pane(c, &caller_pane) == 0)
+	    server_tool_caller_pane(c->id, &caller_pane) == 0)
 		over = caller_pane + 1;
 	/*
 	 * Every start is recorded (started.c): a role started by its build's file

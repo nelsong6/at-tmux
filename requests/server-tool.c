@@ -20,7 +20,7 @@
  * never listed, never a target. Each REQUEST (500) carries one Request and the
  * caller's facts; the glue (at-protocol gen/c) makes it the commands it runs,
  * which go through the client's queue unchanged, hooks included. The commands
- * fill the request's answer (struct cmdq_answer, on their cmdq_state) where
+ * fill the request's answer (struct tool_answer, on their cmdq_state) where
  * they print today, and a callback queued after them sends one ANSWER (501)
  * for the request's id. A Batch's requests each get their own answer, in
  * order, sent together as one Answers.
@@ -56,13 +56,12 @@
 #include <unistd.h>
 #endif
 
-#include "tmux.h"
-#include "at-glue.h"
+#include "requests.h"
 
 struct tool_request;
 
-/* One request's answer, as its commands give it. */
-struct cmdq_answer {
+/* One request's answer, as its commands give it (the sink's data). */
+struct tool_answer {
 	struct tool_request	*tr;
 	const At__Request	*request;	/* the request, never a Batch */
 	At__Answer		*answer;	/* NULL: done, or what it printed */
@@ -72,10 +71,10 @@ struct cmdq_answer {
 
 /* A request from a tool, until its commands have run or its wait ends. */
 struct tool_request {
-	struct client		*c;
+	u_int			 c;		/* its client */
 	uint32_t		 id;
 	At__ToSessions		*message;	/* holds the request */
-	struct cmdq_answer	*answers;	/* one per request a Batch holds */
+	struct tool_answer	*answers;	/* one per request a Batch holds */
 	u_int			 nanswers;
 
 	char			*channel;	/* a Wait's or LockChannel's */
@@ -91,7 +90,7 @@ static TAILQ_HEAD(, tool_request) server_tool_move_waits =
 
 /* A tool's subscription, by the id of the request that made it. */
 struct tool_sub {
-	struct client		*c;
+	u_int			 c;
 	uint32_t		 id;
 	uint32_t		 kinds;		/* 1 << At__EventKind */
 	TAILQ_ENTRY(tool_sub)	 entry;
@@ -101,7 +100,7 @@ static TAILQ_HEAD(, tool_sub) server_tool_subs =
 
 /* A tool that has gone, its queue run until what already runs is done. */
 struct tool_gone {
-	struct client		*c;
+	u_int			 c;
 	TAILQ_ENTRY(tool_gone)	 entry;
 };
 static TAILQ_HEAD(, tool_gone) server_tool_gone =
@@ -165,7 +164,7 @@ server_tool_new_done(void)
  * failed is answered with that failure.
  */
 static void
-server_tool_put(struct cmdq_answer *ca, At__Answer *a)
+server_tool_put(struct tool_answer *ca, At__Answer *a)
 {
 	if (ca == NULL) {
 		server_tool_free_answer(a);
@@ -181,13 +180,21 @@ server_tool_put(struct cmdq_answer *ca, At__Answer *a)
 	ca->answer = a;
 }
 
-/* What a command printed (cmdq_print): lines for a person. */
-void
-server_tool_print(struct cmdq_answer *ca, struct evbuffer *evb)
+/* The answer an item's commands fill, or NULL when they answer no tool. */
+static struct tool_answer *
+server_tool_data(struct command_item *item)
 {
-	At__Output	*o;
-	const char	*data = (const char *)EVBUFFER_DATA(evb);
-	size_t		 len = EVBUFFER_LENGTH(evb);
+	if (!answer_wanted(item))
+		return (NULL);
+	return (answer_data(item));
+}
+
+/* What a command printed (cmdq_print): lines for a person. */
+static void
+server_tool_print(struct command_item *item, const char *data, size_t len)
+{
+	struct tool_answer	*ca = server_tool_data(item);
+	At__Output		*o;
 
 	if (ca->output == NULL) {
 		ca->output = xcalloc(1, sizeof *ca->output);
@@ -199,79 +206,56 @@ server_tool_print(struct cmdq_answer *ca, struct evbuffer *evb)
 }
 
 /* A command failed (cmdq_error). */
-void
-server_tool_error(struct cmdq_answer *ca, const char *msg)
+static void
+server_tool_error(struct command_item *item, const char *msg)
 {
-	server_tool_put(ca, server_tool_new_error(AT__ERROR_KIND__ERROR_FAILED,
-	    msg));
+	server_tool_put(server_tool_data(item),
+	    server_tool_new_error(AT__ERROR_KIND__ERROR_FAILED, msg));
 }
 
 /* The failure just given was a target that does not exist (cmd-find). */
-void
-server_tool_not_found(struct cmdq_answer *ca)
+static void
+server_tool_not_found(struct command_item *item)
 {
+	struct tool_answer	*ca = server_tool_data(item);
+
 	if (ca->answer != NULL &&
 	    ca->answer->answer_case == AT__ANSWER__ANSWER_ERROR)
 		ca->answer->error->kind = AT__ERROR_KIND__ERROR_NOT_FOUND;
 }
 
 /* The request an item's commands answer, or NULL. */
-const struct At__Request *
-server_tool_request(struct cmdq_item *item)
+static const struct At__Request *
+server_tool_request(struct command_item *item)
 {
-	struct cmdq_answer	*ca = cmdq_get_answer(item);
+	struct tool_answer	*ca = server_tool_data(item);
 
 	if (ca == NULL)
 		return (NULL);
 	return (ca->request);
 }
 
-/* --------------------------------------------------- the answer setters */
-
-#define SERVER_TOOL_SETTER(name, type, member, answer_case)		\
-void									\
-at_glue_answer_##name(struct cmdq_item *item, type *m)		\
-{									\
-	At__Answer	*a;						\
-									\
-	a = server_tool_new_answer(answer_case);			\
-	a->member = m;							\
-	server_tool_put(cmdq_get_answer(item), a);			\
+/* An answer a command gives in the language's own terms (requests.h). */
+At__Answer *
+requests_new_answer(At__Answer__AnswerCase answer_case)
+{
+	return (server_tool_new_answer(answer_case));
 }
-SERVER_TOOL_SETTER(done, At__Done, done, AT__ANSWER__ANSWER_DONE)
-SERVER_TOOL_SETTER(error, At__Error, error, AT__ANSWER__ANSWER_ERROR)
-SERVER_TOOL_SETTER(record, At__Record, record, AT__ANSWER__ANSWER_RECORD)
-SERVER_TOOL_SETTER(records, At__Records, records, AT__ANSWER__ANSWER_RECORDS)
-SERVER_TOOL_SETTER(options, At__Options, options, AT__ANSWER__ANSWER_OPTIONS)
-SERVER_TOOL_SETTER(environment, At__Environment, environment,
-    AT__ANSWER__ANSWER_ENVIRONMENT)
-SERVER_TOOL_SETTER(new_window, At__NewWindowAnswer, new_window,
-    AT__ANSWER__ANSWER_NEW_WINDOW)
-SERVER_TOOL_SETTER(new_pane, At__NewPaneAnswer, new_pane,
-    AT__ANSWER__ANSWER_NEW_PANE)
-SERVER_TOOL_SETTER(new_session, At__NewSessionAnswer, new_session,
-    AT__ANSWER__ANSWER_NEW_SESSION)
-SERVER_TOOL_SETTER(popup, At__PopupAnswer, popup, AT__ANSWER__ANSWER_POPUP)
-SERVER_TOOL_SETTER(picker, At__PickerAnswer, picker, AT__ANSWER__ANSWER_PICKER)
-SERVER_TOOL_SETTER(captured, At__Captured, captured,
-    AT__ANSWER__ANSWER_CAPTURED)
-SERVER_TOOL_SETTER(answers, At__Answers, answers, AT__ANSWER__ANSWER_ANSWERS)
-SERVER_TOOL_SETTER(config_errors, At__ConfigErrors, config_errors,
-    AT__ANSWER__ANSWER_CONFIG_ERRORS)
-SERVER_TOOL_SETTER(bindings, At__Bindings, bindings,
-    AT__ANSWER__ANSWER_BINDINGS)
-SERVER_TOOL_SETTER(move, At__MoveAnswer, move, AT__ANSWER__ANSWER_MOVE)
-SERVER_TOOL_SETTER(roles, At__RunningRoles, roles, AT__ANSWER__ANSWER_ROLES)
-SERVER_TOOL_SETTER(output, At__Output, output, AT__ANSWER__ANSWER_OUTPUT)
-SERVER_TOOL_SETTER(started, At__RoleInstance, started,
-    AT__ANSWER__ANSWER_STARTED)
-SERVER_TOOL_SETTER(role_state, At__RoleState, role_state,
-    AT__ANSWER__ANSWER_ROLE_STATE)
-SERVER_TOOL_SETTER(processes, At__Processes, processes,
-    AT__ANSWER__ANSWER_PROCESSES)
-SERVER_TOOL_SETTER(usages, At__Usages, usages, AT__ANSWER__ANSWER_USAGES)
-SERVER_TOOL_SETTER(window, At__WindowShown, window, AT__ANSWER__ANSWER_WINDOW)
-SERVER_TOOL_SETTER(shown, At__Shown, shown, AT__ANSWER__ANSWER_SHOWN)
+
+void
+requests_put(struct command_item *item, At__Answer *a)
+{
+	server_tool_put(server_tool_data(item), a);
+}
+
+/* Give an item's request this answer, as one of its members. */
+#define SERVER_TOOL_ANSWER(item, member, answer_case, m) do {		\
+	At__Answer	*a_;						\
+									\
+	a_ = server_tool_new_answer(answer_case);			\
+	a_->member = (m);						\
+	server_tool_put(server_tool_data(item), a_);			\
+} while (0)
 
 /* ------------------------------------------- answers in tmux's own terms */
 
@@ -309,48 +293,48 @@ server_tool_session_id(u_int id)
 }
 
 /* The pane split-window made. 1 if a tool is answered. */
-int
-server_tool_new_pane(struct cmdq_item *item, struct window_pane *wp)
+static int
+server_tool_new_pane(struct command_item *item, u_int pane)
 {
 	At__NewPaneAnswer	*m;
 
-	if (cmdq_get_answer(item) == NULL)
-		return (0);
 	m = xcalloc(1, sizeof *m);
 	at__new_pane_answer__init(m);
-	m->pane = server_tool_pane_id(wp->id);
-	at_glue_answer_new_pane(item, m);
+	m->pane = server_tool_pane_id(pane);
+	SERVER_TOOL_ANSWER(item, new_pane, AT__ANSWER__ANSWER_NEW_PANE, m);
 	return (1);
 }
 
 /* The role start-program started. 1 if a tool is answered. */
 int
-server_tool_started(struct cmdq_item *item, uint64_t id, const char *role,
+server_tool_started(struct cmdq_item *citem, uint64_t id, const char *role,
     pid_t pid)
 {
+	struct command_item	*item = (struct command_item *)citem;
 	At__RoleInstance	*m;
 
-	if (cmdq_get_answer(item) == NULL)
+	if (server_tool_data(item) == NULL)
 		return (0);
 	m = xcalloc(1, sizeof *m);
 	at__role_instance__init(m);
 	m->id = id;
 	m->role = xstrdup(role);
 	m->pid = (uint32_t)pid;
-	at_glue_answer_started(item, m);
+	SERVER_TOOL_ANSWER(item, started, AT__ANSWER__ANSWER_STARTED, m);
 	return (1);
 }
 
 /* A role start's state, as wait-role answers it. 1 if a tool is answered. */
 int
-server_tool_role_state(struct cmdq_item *item, uint64_t id, const char *role,
+server_tool_role_state(struct cmdq_item *citem, uint64_t id, const char *role,
     pid_t pid, int ready, int ended, long long exit, const char *how,
     const char *output)
 {
-	At__RoleState	*m;
-	At__RoleInstance *ri;
+	struct command_item	*item = (struct command_item *)citem;
+	At__RoleState		*m;
+	At__RoleInstance	*ri;
 
-	if (cmdq_get_answer(item) == NULL)
+	if (server_tool_data(item) == NULL)
 		return (0);
 	ri = xcalloc(1, sizeof *ri);
 	at__role_instance__init(ri);
@@ -365,49 +349,44 @@ server_tool_role_state(struct cmdq_item *item, uint64_t id, const char *role,
 	m->exit = exit;
 	m->how = xstrdup(how == NULL ? "" : how);
 	m->output = xstrdup(output == NULL ? "" : output);
-	at_glue_answer_role_state(item, m);
+	SERVER_TOOL_ANSWER(item, role_state, AT__ANSWER__ANSWER_ROLE_STATE, m);
 	return (1);
 }
 
 /* The window new-window or break-pane made (or found). */
-int
-server_tool_new_window(struct cmdq_item *item, struct winlink *wl,
-    struct window_pane *wp)
+static int
+server_tool_new_window(struct command_item *item, u_int tab, u_int index,
+    u_int pane)
 {
 	At__NewWindowAnswer	*m;
 
-	if (cmdq_get_answer(item) == NULL)
-		return (0);
 	m = xcalloc(1, sizeof *m);
 	at__new_window_answer__init(m);
-	m->window = server_tool_window_id(wl->window->id);
-	if (wp == NULL)
-		wp = wl->window->active;
-	if (wp != NULL)
-		m->pane = server_tool_pane_id(wp->id);
-	m->index = wl->idx;
-	at_glue_answer_new_window(item, m);
+	m->window = server_tool_window_id(tab);
+	if (pane != ORDOS_NONE)
+		m->pane = server_tool_pane_id(pane);
+	m->index = index;
+	SERVER_TOOL_ANSWER(item, new_window, AT__ANSWER__ANSWER_NEW_WINDOW, m);
 	return (1);
 }
 
 /* The session new-session made, or found with -A. */
-int
-server_tool_new_session(struct cmdq_item *item, struct session *s)
+static int
+server_tool_new_session(struct command_item *item, u_int session, u_int tab,
+    u_int pane)
 {
 	At__NewSessionAnswer	*m;
-	struct winlink		*wl = s->curw;
 
-	if (cmdq_get_answer(item) == NULL)
-		return (0);
 	m = xcalloc(1, sizeof *m);
 	at__new_session_answer__init(m);
-	m->session = server_tool_session_id(s->id);
-	if (wl != NULL) {
-		m->window = server_tool_window_id(wl->window->id);
-		if (wl->window->active != NULL)
-			m->pane = server_tool_pane_id(wl->window->active->id);
+	m->session = server_tool_session_id(session);
+	if (tab != ORDOS_NONE) {
+		m->window = server_tool_window_id(tab);
+		if (pane != ORDOS_NONE)
+			m->pane = server_tool_pane_id(pane);
 	}
-	at_glue_answer_new_session(item, m);
+	SERVER_TOOL_ANSWER(item, new_session, AT__ANSWER__ANSWER_NEW_SESSION,
+	    m);
 	return (1);
 }
 
@@ -430,73 +409,44 @@ server_tool_unset(void)
  * tmux never set (zero) is no moment, as #{...} shows it.
  */
 static At__Value *
-server_tool_value(struct format_value *fv)
+server_tool_value(struct format_typed *fv)
 {
 	At__Value	*v;
-	struct timeval	*tv;
 
-	switch (fv->type) {
-	case FORMAT_VALUE_TEXT:
-		if (fv->u.text.s == NULL)
-			return (server_tool_unset());
-		break;
-	case FORMAT_VALUE_NUMBER:
-		if (!fv->u.number.set)
-			return (server_tool_unset());
-		break;
-	case FORMAT_VALUE_FLAG:
-		if (!fv->u.flag.set)
-			return (server_tool_unset());
-		break;
-	case FORMAT_VALUE_TIME:
-		if (!fv->u.time.set || !timerisset(&fv->u.time.tv))
-			return (server_tool_unset());
-		break;
-	case FORMAT_VALUE_PANE:
-		if (!fv->u.pane.set)
-			return (server_tool_unset());
-		break;
-	case FORMAT_VALUE_WINDOW:
-		if (!fv->u.window.set)
-			return (server_tool_unset());
-		break;
-	case FORMAT_VALUE_SESSION:
-		if (!fv->u.session.set)
-			return (server_tool_unset());
-		break;
+	if (!fv->set) {
+		free(fv->text);
+		return (server_tool_unset());
 	}
-
 	v = xcalloc(1, sizeof *v);
 	at__value__init(v);
 	switch (fv->type) {
-	case FORMAT_VALUE_TEXT:
+	case FORMAT_TYPED_TEXT:
 		v->value_case = AT__VALUE__VALUE_TEXT;
-		v->text = fv->u.text.s;
+		v->text = fv->text;
 		break;
-	case FORMAT_VALUE_NUMBER:
+	case FORMAT_TYPED_NUMBER:
 		v->value_case = AT__VALUE__VALUE_NUMBER;
-		v->number = fv->u.number.n;
+		v->number = fv->number;
 		break;
-	case FORMAT_VALUE_FLAG:
+	case FORMAT_TYPED_FLAG:
 		v->value_case = AT__VALUE__VALUE_FLAG;
-		v->flag = fv->u.flag.on;
+		v->flag = fv->flag;
 		break;
-	case FORMAT_VALUE_TIME:
-		tv = &fv->u.time.tv;
+	case FORMAT_TYPED_TIME:
 		v->value_case = AT__VALUE__VALUE_TIME;
-		v->time = (int64_t)tv->tv_sec * 1000 + tv->tv_usec / 1000;
+		v->time = fv->time;
 		break;
-	case FORMAT_VALUE_PANE:
+	case FORMAT_TYPED_PANE:
 		v->value_case = AT__VALUE__VALUE_PANE;
-		v->pane = server_tool_pane_id(fv->u.pane.id);
+		v->pane = server_tool_pane_id(fv->id);
 		break;
-	case FORMAT_VALUE_WINDOW:
+	case FORMAT_TYPED_TAB:
 		v->value_case = AT__VALUE__VALUE_WINDOW;
-		v->window = server_tool_window_id(fv->u.window.id);
+		v->window = server_tool_window_id(fv->id);
 		break;
-	case FORMAT_VALUE_SESSION:
+	case FORMAT_TYPED_SESSION:
 		v->value_case = AT__VALUE__VALUE_SESSION;
-		v->session = server_tool_session_id(fv->u.session.id);
+		v->session = server_tool_session_id(fv->id);
 		break;
 	}
 	return (v);
@@ -504,23 +454,23 @@ server_tool_value(struct format_value *fv)
 
 /* Add one field's value to a record; with no value, only if asked for. */
 static void
-server_tool_add_field(At__Record *r, struct format_tree *ft,
+server_tool_add_field(At__Record *r, struct format_record *ft,
     const At__FieldRef *ref, int asked)
 {
-	const struct at_glue_field	*f = NULL;
+	const char			*known = NULL;
 	At__FieldValue			*fv;
 	At__Value			*value;
-	struct format_value		 typed;
+	struct format_typed		 typed;
 	char				*name, *text;
 
 	if (ref->field_case == AT__FIELD_REF__FIELD_KNOWN) {
-		f = at_glue_field_by_id(ref->known);
-		if (f == NULL || !format_field(ft, f->name, &typed))
+		known = requests_field_name(ref->known);
+		if (known == NULL || !format_record_field(ft, known, &typed))
 			return;
 		value = server_tool_value(&typed);
 	} else if (ref->field_case == AT__FIELD_REF__FIELD_USER_OPTION) {
 		xasprintf(&name, "@%s", ref->user_option);
-		text = format_lookup(ft, name);
+		text = format_record_lookup(ft, name);
 		free(name);
 		if (text == NULL)
 			value = server_tool_unset();
@@ -542,8 +492,8 @@ server_tool_add_field(At__Record *r, struct format_tree *ft,
 	fv->field = xcalloc(1, sizeof *fv->field);
 	at__field_ref__init(fv->field);
 	fv->field->field_case = ref->field_case;
-	if (f != NULL)
-		fv->field->known = f->field;
+	if (known != NULL)
+		fv->field->known = ref->known;
 	else
 		fv->field->user_option = xstrdup(ref->user_option);
 	fv->value = value;
@@ -555,7 +505,7 @@ server_tool_add_field(At__Record *r, struct format_tree *ft,
 
 /* The record of one object: the fields asked for, or every field. */
 static At__Record *
-server_tool_record(struct cmdq_item *item, struct format_tree *ft)
+server_tool_record(struct command_item *item, struct format_record *ft)
 {
 	const At__Request	*r = server_tool_request(item);
 	At__FieldRef		**fields = NULL, ref;
@@ -579,56 +529,55 @@ server_tool_record(struct cmdq_item *item, struct format_tree *ft)
 	}
 	at__field_ref__init(&ref);
 	ref.field_case = AT__FIELD_REF__FIELD_KNOWN;
-	for (i = 0; i < at_glue_nfields; i++) {
-		ref.known = at_glue_fields[i].field;
+	for (i = 0; i < requests_nfields(); i++) {
+		ref.known = requests_field_at(i);
 		server_tool_add_field(record, ft, &ref, 0);
 	}
 	return (record);
 }
 
 /* A Query's answer: the target's record (display-message -p). */
-int
-server_tool_query(struct cmdq_item *item, struct format_tree *ft)
+static int
+server_tool_query(struct command_item *item, struct format_record *ft)
 {
 	const At__Request	*r = server_tool_request(item);
+	struct tool_answer	*ca = server_tool_data(item);
+	struct format_record	*bare;
 
 	if (r == NULL || r->request_case != AT__REQUEST__REQUEST_QUERY)
 		return (0);
-	struct cmdq_answer	*ca = cmdq_get_answer(item);
-	struct format_tree	*bare;
-
 	/* A caller in this world but in no pane: its record has no pane. */
-	if (ca != NULL && ca->no_pane) {
-		bare = format_create(NULL, item, FORMAT_NONE, 0);
-		at_glue_answer_record(item, server_tool_record(item, bare));
-		format_free(bare);
+	if (ca->no_pane) {
+		bare = format_record_new(item);
+		SERVER_TOOL_ANSWER(item, record, AT__ANSWER__ANSWER_RECORD,
+		    server_tool_record(item, bare));
+		format_record_free(bare);
 		return (1);
 	}
-	at_glue_answer_record(item, server_tool_record(item, ft));
+	SERVER_TOOL_ANSWER(item, record, AT__ANSWER__ANSWER_RECORD,
+	    server_tool_record(item, ft));
 	return (1);
 }
 
 /* A List is answered: no objects yet. */
-void
-server_tool_list(struct cmdq_item *item)
+static void
+server_tool_list(struct command_item *item)
 {
 	At__Records	*m;
 
-	if (cmdq_get_answer(item) == NULL)
-		return;
 	m = xcalloc(1, sizeof *m);
 	at__records__init(m);
-	at_glue_answer_records(item, m);
+	SERVER_TOOL_ANSWER(item, records, AT__ANSWER__ANSWER_RECORDS, m);
 }
 
 /* One more object of a List (the list-* loops). */
-void
-server_tool_add_record(struct cmdq_item *item, struct format_tree *ft)
+static void
+server_tool_add_record(struct command_item *item, struct format_record *ft)
 {
-	struct cmdq_answer	*ca = cmdq_get_answer(item);
+	struct tool_answer	*ca = server_tool_data(item);
 	At__Records		*m;
 
-	if (ca == NULL || ca->answer == NULL ||
+	if (ca->answer == NULL ||
 	    ca->answer->answer_case != AT__ANSWER__ANSWER_RECORDS)
 		return;
 	m = ca->answer->records;
@@ -638,53 +587,46 @@ server_tool_add_record(struct cmdq_item *item, struct format_tree *ft)
 }
 
 /* show-options is answered: no options yet. */
-int
-server_tool_options(struct cmdq_item *item)
+static int
+server_tool_options(struct command_item *item)
 {
 	At__Options	*m;
 
-	if (cmdq_get_answer(item) == NULL)
-		return (0);
 	m = xcalloc(1, sizeof *m);
 	at__options__init(m);
-	at_glue_answer_options(item, m);
+	SERVER_TOOL_ANSWER(item, options, AT__ANSWER__ANSWER_OPTIONS, m);
 	return (1);
 }
 
-/* One option of show-options, by its type in the options table. */
-int
-server_tool_add_option(struct cmdq_item *item, struct options_entry *o,
-    const char *name, int idx, int parent)
+/* One option of show-options, typed by the core as the table says. */
+static int
+server_tool_add_option(struct command_item *item, const char *name,
+    struct format_typed *typed, int parent)
 {
-	struct cmdq_answer			*ca = cmdq_get_answer(item);
-	const struct options_table_entry	*oe = options_table_entry(o);
-	At__Options				*m;
-	At__OptionValue				*ov;
-	At__Value				*v;
+	struct tool_answer	*ca = server_tool_data(item);
+	At__Options		*m;
+	At__OptionValue		*ov;
+	At__Value		*v;
 
-	if (ca == NULL)
-		return (0);
 	if (ca->answer == NULL ||
-	    ca->answer->answer_case != AT__ANSWER__ANSWER_OPTIONS)
+	    ca->answer->answer_case != AT__ANSWER__ANSWER_OPTIONS) {
+		free(typed->text);
 		return (1);
+	}
 	m = ca->answer->options;
 
 	/* A number or flag option is its number; any other, its text. */
 	v = xcalloc(1, sizeof *v);
 	at__value__init(v);
-	if (oe != NULL && oe->type == OPTIONS_TABLE_NUMBER &&
-	    !options_is_array(o)) {
+	if (typed->type == FORMAT_TYPED_NUMBER) {
 		v->value_case = AT__VALUE__VALUE_NUMBER;
-		v->number = options_get_number(options_owner(o),
-		    options_name(o));
-	} else if (oe != NULL && oe->type == OPTIONS_TABLE_FLAG &&
-	    !options_is_array(o)) {
+		v->number = typed->number;
+	} else if (typed->type == FORMAT_TYPED_FLAG) {
 		v->value_case = AT__VALUE__VALUE_FLAG;
-		v->flag = (options_get_number(options_owner(o),
-		    options_name(o)) != 0);
+		v->flag = typed->flag;
 	} else {
 		v->value_case = AT__VALUE__VALUE_TEXT;
-		v->text = options_to_string(o, idx, 1);
+		v->text = typed->text;
 	}
 
 	ov = xcalloc(1, sizeof *ov);
@@ -699,29 +641,27 @@ server_tool_add_option(struct cmdq_item *item, struct options_entry *o,
 }
 
 /* show-environment is answered: no variables yet. */
-int
-server_tool_environment(struct cmdq_item *item)
+static int
+server_tool_environment(struct command_item *item)
 {
 	At__Environment	*m;
 
-	if (cmdq_get_answer(item) == NULL)
-		return (0);
 	m = xcalloc(1, sizeof *m);
 	at__environment__init(m);
-	at_glue_answer_environment(item, m);
+	SERVER_TOOL_ANSWER(item, environment, AT__ANSWER__ANSWER_ENVIRONMENT,
+	    m);
 	return (1);
 }
 
 /* One variable of show-environment. */
-int
-server_tool_add_variable(struct cmdq_item *item, struct environ_entry *envent)
+static int
+server_tool_add_variable(struct command_item *item, const char *name,
+    const char *value, int hidden)
 {
-	struct cmdq_answer		*ca = cmdq_get_answer(item);
+	struct tool_answer		*ca = server_tool_data(item);
 	At__Environment			*m;
 	At__EnvironmentVariable		*ev;
 
-	if (ca == NULL)
-		return (0);
 	if (ca->answer == NULL ||
 	    ca->answer->answer_case != AT__ANSWER__ANSWER_ENVIRONMENT)
 		return (1);
@@ -729,12 +669,12 @@ server_tool_add_variable(struct cmdq_item *item, struct environ_entry *envent)
 
 	ev = xcalloc(1, sizeof *ev);
 	at__environment_variable__init(ev);
-	ev->name = xstrdup(envent->name);
-	if (envent->value != NULL) {
+	ev->name = xstrdup(name);
+	if (value != NULL) {
 		ev->_value_case = AT__ENVIRONMENT_VARIABLE___VALUE_VALUE;
-		ev->value = xstrdup(envent->value);
+		ev->value = xstrdup(value);
 	}
-	ev->hidden = !!(envent->flags & ENVIRON_HIDDEN);
+	ev->hidden = hidden;
 	m->variables = xreallocarray(m->variables, m->n_variables + 1,
 	    sizeof *m->variables);
 	m->variables[m->n_variables++] = ev;
@@ -742,15 +682,13 @@ server_tool_add_variable(struct cmdq_item *item, struct environ_entry *envent)
 }
 
 /* capture-pane's lines, unless they go to a buffer. */
-int
-server_tool_captured(struct cmdq_item *item, const char *buf, size_t len)
+static int
+server_tool_captured(struct command_item *item, const char *buf, size_t len)
 {
 	At__Captured	*m;
 	At__CapturedLine *line;
 	const char	*end, *next;
 
-	if (cmdq_get_answer(item) == NULL)
-		return (0);
 	m = xcalloc(1, sizeof *m);
 	at__captured__init(m);
 	if (len > 0 && buf[len - 1] == '\n')
@@ -768,13 +706,13 @@ server_tool_captured(struct cmdq_item *item, const char *buf, size_t len)
 		m->lines[m->n_lines++] = line;
 		buf = next + 1;
 	}
-	at_glue_answer_captured(item, m);
+	SERVER_TOOL_ANSWER(item, captured, AT__ANSWER__ANSWER_CAPTURED, m);
 	return (1);
 }
 
 /* A popup a tool showed has closed. */
-void
-server_tool_popup_closed(struct cmdq_item *item, int status)
+static void
+server_tool_popup_closed(struct command_item *item, int status)
 {
 	const At__Request	*r = server_tool_request(item);
 	At__PopupAnswer		*m;
@@ -785,7 +723,7 @@ server_tool_popup_closed(struct cmdq_item *item, int status)
 	m = xcalloc(1, sizeof *m);
 	at__popup_answer__init(m);
 	m->exit = status;
-	at_glue_answer_popup(item, m);
+	SERVER_TOOL_ANSWER(item, popup, AT__ANSWER__ANSWER_POPUP, m);
 }
 
 /*
@@ -795,12 +733,13 @@ server_tool_popup_closed(struct cmdq_item *item, int status)
  * rows when resident.c speaks resident.proto (a later task). NULL if the item
  * answers no Picker.
  */
-struct evbuffer *
-server_tool_picker_rows(struct cmdq_item *item)
+static char *
+server_tool_picker_rows(struct command_item *item, size_t *size)
 {
 	const At__Request	*r = server_tool_request(item);
 	const At__Row		*row;
 	struct evbuffer		*evb;
+	char			*rows;
 	size_t			 i, j;
 
 	if (r == NULL || r->request_case != AT__REQUEST__REQUEST_PICKER)
@@ -817,7 +756,11 @@ server_tool_picker_rows(struct cmdq_item *item)
 		}
 		evbuffer_add(evb, "\n", 1);
 	}
-	return (evb);
+	*size = EVBUFFER_LENGTH(evb);
+	rows = xmalloc(*size + 1);
+	memcpy(rows, EVBUFFER_DATA(evb), *size);
+	evbuffer_free(evb);
+	return (rows);
 }
 
 /*
@@ -825,18 +768,17 @@ server_tool_picker_rows(struct cmdq_item *item)
  * and the text for a row that asks for text; nothing, or a failure, is a
  * cancel.
  */
-void
-server_tool_picked(struct cmdq_item *item, int status, struct evbuffer *out)
+static void
+server_tool_picked(struct command_item *item, int status, const char *out,
+    size_t outlen)
 {
 	At__PickerAnswer	*m;
 	char			*text, *tab, *end;
 	unsigned long		 id;
 
-	if (cmdq_get_answer(item) == NULL)
-		return;
 	m = xcalloc(1, sizeof *m);
 	at__picker_answer__init(m);
-	text = xstrndup((const char *)EVBUFFER_DATA(out), EVBUFFER_LENGTH(out));
+	text = xstrndup(out, outlen);
 	text[strcspn(text, "\r\n")] = '\0';
 	if ((tab = strchr(text, '\t')) != NULL)
 		*tab++ = '\0';
@@ -852,8 +794,29 @@ server_tool_picked(struct cmdq_item *item, int status, struct evbuffer *out)
 			m->text = xstrdup(tab);
 	}
 	free(text);
-	at_glue_answer_picker(item, m);
+	SERVER_TOOL_ANSWER(item, picker, AT__ANSWER__ANSWER_PICKER, m);
 }
+
+/* The core's commands answer a tool through these (answer.h). */
+static const struct answer_sink server_tool_sink = {
+	.print = server_tool_print,
+	.error = server_tool_error,
+	.not_found = server_tool_not_found,
+	.new_pane = server_tool_new_pane,
+	.new_tab = server_tool_new_window,
+	.new_session = server_tool_new_session,
+	.query = server_tool_query,
+	.list = server_tool_list,
+	.add_record = server_tool_add_record,
+	.options = server_tool_options,
+	.add_option = server_tool_add_option,
+	.environment = server_tool_environment,
+	.add_variable = server_tool_add_variable,
+	.captured = server_tool_captured,
+	.popup_closed = server_tool_popup_closed,
+	.picker_rows = server_tool_picker_rows,
+	.picked = server_tool_picked
+};
 
 /* ------------------------------------------------------ subscriptions */
 
@@ -910,7 +873,7 @@ server_tool_send_event(struct tool_sub *sub, At__Event *ev)
 	uint8_t			*buf;
 	size_t			 len;
 
-	if (sub->c->flags & CLIENT_DEAD)
+	if (client_is_dead(sub->c))
 		return;
 	fs.message_case = AT__FROM_SESSIONS__MESSAGE_EVENT;
 	fs.event = ev;
@@ -918,8 +881,8 @@ server_tool_send_event(struct tool_sub *sub, At__Event *ev)
 	len = at__from_sessions__get_packed_size(&fs);
 	buf = xmalloc(len);
 	at__from_sessions__pack(&fs, buf);
-	if (proc_send(sub->c->peer, MSG_LANGUAGE_EVENT, -1, buf, len) != 0)
-		log_debug("%s: event not sent", sub->c->name);
+	if (connection_send(sub->c, CONNECTION_LANGUAGE_EVENT, -1, buf, len) != 0)
+		log_debug("%s: event not sent", client_name(sub->c));
 	free(buf);
 }
 
@@ -978,8 +941,8 @@ server_tool_errors_export(void)
 		for (j = 0; j < ke->len; j++)
 			evbuffer_add_printf(evb, "%02x", ke->buf[j]);
 	}
-	options_set_string(global_options, "@ordos-errors", 0, "%.*s",
-	    (int)EVBUFFER_LENGTH(evb), (const char *)EVBUFFER_DATA(evb));
+	evbuffer_add(evb, "", 1);
+	option_server_set("@ordos-errors", (const char *)EVBUFFER_DATA(evb));
 	evbuffer_free(evb);
 }
 
@@ -987,28 +950,24 @@ server_tool_errors_export(void)
 void
 server_tool_errors_exported(void)
 {
-	struct options_entry	*o;
-
-	if ((o = options_get_only(global_options, "@ordos-errors")) != NULL)
-		options_remove_or_default(o, -1, NULL);
+	option_server_remove("@ordos-errors");
 }
 
 /* The errors an older build kept, if it handed them over. */
 void
 server_tool_errors_import(void)
 {
-	struct options_entry	*o;
+	const char		*text;
 	char			*copy, *next, *item, *colon;
 	uint8_t			*buf;
 	size_t			 len, j;
 	uint64_t		 number;
 	u_int			 byte;
 
-	o = options_get_only(global_options, "@ordos-errors");
-	if (o == NULL)
+	if ((text = option_server_get("@ordos-errors")) == NULL)
 		return;
-	copy = xstrdup(options_get_string(global_options, "@ordos-errors"));
-	options_remove_or_default(o, -1, NULL);
+	copy = xstrdup(text);
+	option_server_remove("@ordos-errors");
 	next = copy;
 	item = strsep(&next, ";");
 	number = strtoull(item, NULL, 10);
@@ -1035,7 +994,7 @@ server_tool_errors_import(void)
 }
 
 static struct tool_sub *
-server_tool_subscribe(struct client *c, uint32_t id, const At__Subscribe *m)
+server_tool_subscribe(u_int c, uint32_t id, const At__Subscribe *m)
 {
 	struct tool_sub	*sub;
 	size_t		 i;
@@ -1050,12 +1009,12 @@ server_tool_subscribe(struct client *c, uint32_t id, const At__Subscribe *m)
 	if (m->n_events == 0)
 		sub->kinds = ~0U;	/* no kinds asks for every kind */
 	TAILQ_INSERT_TAIL(&server_tool_subs, sub, entry);
-	log_debug("%s: subscription %u (%#x)", c->name, id, sub->kinds);
+	log_debug("%s: subscription %u (%#x)", client_name(c), id, sub->kinds);
 	return (sub);
 }
 
 static int
-server_tool_unsubscribe(struct client *c, uint32_t id)
+server_tool_unsubscribe(u_int c, uint32_t id)
 {
 	struct tool_sub	*sub;
 
@@ -1095,15 +1054,15 @@ server_tool_emit(At__EventKind kind, At__Event *ev)
 	fs.event = ev;
 	TAILQ_FOREACH(sub, &server_tool_subs, entry) {
 		if ((~sub->kinds & (1U << kind)) ||
-		    (sub->c->flags & CLIENT_DEAD))
+		    client_is_dead(sub->c))
 			continue;
 		fs.id = sub->id;
 		len = at__from_sessions__get_packed_size(&fs);
 		buf = xmalloc(len);
 		at__from_sessions__pack(&fs, buf);
-		if (proc_send(sub->c->peer, MSG_LANGUAGE_EVENT, -1, buf,
+		if (connection_send(sub->c, CONNECTION_LANGUAGE_EVENT, -1, buf,
 		    len) != 0)
-			log_debug("%s: event not sent", sub->c->name);
+			log_debug("%s: event not sent", client_name(sub->c));
 		free(buf);
 	}
 }
@@ -1151,39 +1110,45 @@ SERVER_TOOL_EMITTER(error_logged, At__ErrorLogged, error_logged,
 /* --------------------------------------------------------- the events */
 
 static At__ClientId *
-server_tool_client_id(struct client *c)
+server_tool_client_id(u_int c)
 {
 	At__ClientId	*m;
+	const char	*name = client_name(c);
 
 	m = xcalloc(1, sizeof *m);
 	at__client_id__init(m);
-	m->name = xstrdup(c->name != NULL ? c->name : "");
+	m->name = xstrdup(name != NULL ? name : "");
 	return (m);
 }
 
 /* A pane's program has exited (pane-died or pane-exited). */
 static void
-server_tool_pane_exited(struct window_pane *wp)
+server_tool_pane_exited(u_int pane)
 {
 	At__PaneExited	*m;
+	int		 status;
+	const char	*signal;
 
 	m = xcalloc(1, sizeof *m);
 	at__pane_exited__init(m);
-	m->pane = server_tool_pane_id(wp->id);
-	if (wp->flags & PANE_STATUSREADY) {
-		if (WIFEXITED(wp->status))
-			m->status = WEXITSTATUS(wp->status);
-		else if (WIFSIGNALED(wp->status))
-			m->signal = xstrdup(sig2name(WTERMSIG(wp->status)));
+	m->pane = server_tool_pane_id(pane);
+	if (pane_exit(pane, &status, &signal)) {
+		if (signal != NULL)
+			m->signal = xstrdup(signal);
+		else
+			m->status = status;
 	}
 	at_glue_emit_pane_exited(m);
 }
 
 /* A change notify.c reports, as the event its subscribers get. */
-void
-server_tool_notify(const char *name, struct client *c, struct session *s,
-    struct window *w, struct window_pane *wp)
+static void
+server_tool_notify(struct event_facts *ef, __unused void *data)
 {
+	const char		*name = ef->name;
+	u_int			 c = ef->client, s = ef->session;
+	u_int			 w = ef->tab, wp = ef->pane, session;
+	const char		*text;
 	At__WindowAdded		*wa;
 	At__WindowRenamed	*wr;
 	At__SessionAdded	*sa;
@@ -1194,50 +1159,51 @@ server_tool_notify(const char *name, struct client *c, struct session *s,
 	if (TAILQ_EMPTY(&server_tool_subs))
 		return;
 	if ((strcmp(name, "pane-died") == 0 ||
-	    strcmp(name, "pane-exited") == 0) && wp != NULL) {
+	    strcmp(name, "pane-exited") == 0) && wp != ORDOS_NONE) {
 		if (server_tool_wants(AT__EVENT_KIND__EVENT_PANE_EXITED))
 			server_tool_pane_exited(wp);
-	} else if (strcmp(name, "window-linked") == 0 && s != NULL &&
-	    w != NULL) {
+	} else if (strcmp(name, "window-linked") == 0 && s != ORDOS_NONE &&
+	    w != ORDOS_NONE) {
 		if (!server_tool_wants(AT__EVENT_KIND__EVENT_WINDOW_ADDED))
 			return;
 		wa = xcalloc(1, sizeof *wa);
 		at__window_added__init(wa);
-		wa->window = server_tool_window_id(w->id);
-		wa->session = server_tool_session_id(s->id);
+		wa->window = server_tool_window_id(w);
+		wa->session = server_tool_session_id(s);
 		at_glue_emit_window_added(wa);
-	} else if (strcmp(name, "window-renamed") == 0 && w != NULL) {
+	} else if (strcmp(name, "window-renamed") == 0 && w != ORDOS_NONE) {
 		if (!server_tool_wants(AT__EVENT_KIND__EVENT_WINDOW_RENAMED))
 			return;
 		wr = xcalloc(1, sizeof *wr);
 		at__window_renamed__init(wr);
-		wr->window = server_tool_window_id(w->id);
-		wr->name = xstrdup(w->name);
+		wr->window = server_tool_window_id(w);
+		text = tab_name(w);
+		wr->name = xstrdup(text != NULL ? text : "");
 		at_glue_emit_window_renamed(wr);
-	} else if (strcmp(name, "session-created") == 0 && s != NULL) {
+	} else if (strcmp(name, "session-created") == 0 && s != ORDOS_NONE) {
 		if (!server_tool_wants(AT__EVENT_KIND__EVENT_SESSION_ADDED))
 			return;
 		sa = xcalloc(1, sizeof *sa);
 		at__session_added__init(sa);
-		sa->session = server_tool_session_id(s->id);
+		sa->session = server_tool_session_id(s);
 		at_glue_emit_session_added(sa);
-	} else if (strcmp(name, "session-closed") == 0 && s != NULL) {
+	} else if (strcmp(name, "session-closed") == 0 && s != ORDOS_NONE) {
 		if (!server_tool_wants(AT__EVENT_KIND__EVENT_SESSION_CLOSED))
 			return;
 		sc = xcalloc(1, sizeof *sc);
 		at__session_closed__init(sc);
-		sc->session = server_tool_session_id(s->id);
+		sc->session = server_tool_session_id(s);
 		at_glue_emit_session_closed(sc);
-	} else if (strcmp(name, "client-attached") == 0 && c != NULL) {
+	} else if (strcmp(name, "client-attached") == 0 && c != ORDOS_NONE) {
 		if (!server_tool_wants(AT__EVENT_KIND__EVENT_CLIENT_ATTACHED))
 			return;
 		ca = xcalloc(1, sizeof *ca);
 		at__client_attached__init(ca);
 		ca->client = server_tool_client_id(c);
-		if (c->session != NULL)
-			ca->session = server_tool_session_id(c->session->id);
+		if ((session = client_session(c)) != ORDOS_NONE)
+			ca->session = server_tool_session_id(session);
 		at_glue_emit_client_attached(ca);
-	} else if (strcmp(name, "client-detached") == 0 && c != NULL) {
+	} else if (strcmp(name, "client-detached") == 0 && c != ORDOS_NONE) {
 		if (!server_tool_wants(AT__EVENT_KIND__EVENT_CLIENT_DETACHED))
 			return;
 		cd = xcalloc(1, sizeof *cd);
@@ -1247,50 +1213,39 @@ server_tool_notify(const char *name, struct client *c, struct session *s,
 	}
 }
 
-/* Whether a change now is the world's own (a server taking over). */
-static int
-server_tool_quiet(void)
-{
-#ifdef HAVE_SERVER_UPGRADE
-	return (server_upgrading);
-#else
-	return (0);
-#endif
-}
-
 /* A pane is destroyed. */
-void
-server_tool_pane_closed(struct window_pane *wp)
+static void
+server_tool_pane_closed(struct event_facts *ef, __unused void *data)
 {
 	At__PaneClosed	*m;
 
-	if (server_tool_quiet() ||
+	if (world_handing_over() ||
 	    !server_tool_wants(AT__EVENT_KIND__EVENT_PANE_CLOSED))
 		return;
 	m = xcalloc(1, sizeof *m);
 	at__pane_closed__init(m);
-	m->pane = server_tool_pane_id(wp->id);
+	m->pane = server_tool_pane_id(ef->pane);
 	at_glue_emit_pane_closed(m);
 }
 
 /* A window is destroyed. */
-void
-server_tool_window_closed(struct window *w)
+static void
+server_tool_window_closed(struct event_facts *ef, __unused void *data)
 {
 	At__WindowClosed	*m;
 
-	if (server_tool_quiet() ||
+	if (world_handing_over() ||
 	    !server_tool_wants(AT__EVENT_KIND__EVENT_WINDOW_CLOSED))
 		return;
 	m = xcalloc(1, sizeof *m);
 	at__window_closed__init(m);
-	m->window = server_tool_window_id(w->id);
+	m->window = server_tool_window_id(ef->tab);
 	at_glue_emit_window_closed(m);
 }
 
 /* A wait-for channel is signalled. */
-void
-server_tool_channel_signalled(const char *channel)
+static void
+server_tool_channel_signalled(struct event_facts *ef, __unused void *data)
 {
 	At__ChannelSignalled	*m;
 
@@ -1298,7 +1253,7 @@ server_tool_channel_signalled(const char *channel)
 		return;
 	m = xcalloc(1, sizeof *m);
 	at__channel_signalled__init(m);
-	m->channel = xstrdup(channel);
+	m->channel = xstrdup(ef->name);
 	at_glue_emit_channel_signalled(m);
 }
 
@@ -1306,27 +1261,27 @@ server_tool_channel_signalled(const char *channel)
  * The sessions role wrote an error line to its log (log.c): message and its
  * fields as the line has them, masked, the world's socket last.
  */
-void
-server_tool_error_logged(const char *message, const char **keys,
-    const char **values, size_t n)
+static void
+server_tool_error_logged(struct event_facts *ef, __unused void *data)
 {
-	At__ErrorLogged	*m;
-	At__LogField	*f;
-	size_t		 i, len;
-	uint8_t		*buf;
+	const struct log_fields	*lf = ef->data;
+	At__ErrorLogged		*m;
+	At__LogField		*f;
+	size_t			 i, len;
+	uint8_t			*buf;
 
 	/* Every error is numbered and kept, wanted now or not. */
 	m = xcalloc(1, sizeof *m);
 	at__error_logged__init(m);
-	m->message = xstrdup(message);
+	m->message = xstrdup(ef->text);
 	m->time = (int64_t)time(NULL);
 	m->number = server_tool_errors_next++;
-	m->fields = xcalloc(n + 1, sizeof *m->fields);
-	for (i = 0; i < n; i++) {
+	m->fields = xcalloc(lf->n + 1, sizeof *m->fields);
+	for (i = 0; i < lf->n; i++) {
 		f = xcalloc(1, sizeof *f);
 		at__log_field__init(f);
-		f->key = xstrdup(keys[i]);
-		f->value = xstrdup(values[i] != NULL ? values[i] : "");
+		f->key = xstrdup(lf->keys[i]);
+		f->value = xstrdup(lf->values[i] != NULL ? lf->values[i] : "");
 		m->fields[m->n_fields++] = f;
 	}
 	len = at__error_logged__get_packed_size(m);
@@ -1340,82 +1295,58 @@ server_tool_error_logged(const char *message, const char **keys,
 	at_glue_emit_error_logged(m);
 }
 
-/* Where options are: their scope and, unless global, their owner. */
-static int
-server_tool_option_owner(struct options *oo, At__OptionChanged *m)
-{
-	struct session		*s;
-	struct window		*w;
-	struct window_pane	*wp;
-	At__Target		*t;
-
-	if (oo == global_options) {
-		m->scope = AT__OPTION_SCOPE__OPTION_SCOPE_SERVER;
-		return (0);
-	}
-	if (oo == global_s_options) {
-		m->scope = AT__OPTION_SCOPE__OPTION_SCOPE_SESSION;
-		return (0);
-	}
-	if (oo == global_w_options) {
-		m->scope = AT__OPTION_SCOPE__OPTION_SCOPE_WINDOW;
-		return (0);
-	}
-	t = xcalloc(1, sizeof *t);
-	at__target__init(t);
-	m->target = t;
-	RB_FOREACH(s, sessions, &sessions) {
-		if (s->options == oo) {
-			m->scope = AT__OPTION_SCOPE__OPTION_SCOPE_SESSION;
-			t->target_case = AT__TARGET__TARGET_SESSION;
-			t->session = server_tool_session_id(s->id);
-			return (0);
-		}
-	}
-	RB_FOREACH(w, windows, &windows) {
-		if (w->options == oo) {
-			m->scope = AT__OPTION_SCOPE__OPTION_SCOPE_WINDOW;
-			t->target_case = AT__TARGET__TARGET_WINDOW;
-			t->window = server_tool_window_id(w->id);
-			return (0);
-		}
-		TAILQ_FOREACH(wp, &w->panes, entry) {
-			if (wp->options == oo) {
-				m->scope = AT__OPTION_SCOPE__OPTION_SCOPE_PANE;
-				t->target_case = AT__TARGET__TARGET_PANE;
-				t->pane = server_tool_pane_id(wp->id);
-				return (0);
-			}
-		}
-	}
-	return (-1);
-}
-
 /*
- * An option is set or unset (from options.c, whatever set it: set-option, a
- * command such as rename-window or toggle-status-bars, the sessions role
- * itself): its scope and owner found from the options it is in, and its value
- * now, typed as the options table says (unset when it has none of its own).
+ * An option is set or unset (options.c): its scope and owner found from the
+ * options it is in, and its value now, typed as the options table says (unset
+ * when it has none of its own).
  */
-void
-server_tool_option_changed(struct options *oo, const char *name)
+static void
+server_tool_option_changed(struct event_facts *ef, __unused void *data)
 {
-	const struct options_table_entry	*oe;
-	struct options_entry			*o;
-	At__OptionChanged			*m;
-	struct format_value			 typed;
+	At__OptionChanged	*m;
+	At__Target		*t;
+	struct format_typed	 typed;
+	int			 scope;
+	u_int			 session, tab, pane;
 
-	if (server_tool_quiet() ||
+	if (world_handing_over() ||
 	    !server_tool_wants(AT__EVENT_KIND__EVENT_OPTION_CHANGED))
+		return;
+	if (option_where(ef->data, &scope, &session, &tab, &pane) != 0)
 		return;
 	m = xcalloc(1, sizeof *m);
 	at__option_changed__init(m);
-	if (server_tool_option_owner(oo, m) != 0) {
-		protobuf_c_message_free_unpacked(&m->base, NULL);
-		return;
+	switch (scope) {
+	case OPTION_SERVER:
+		m->scope = AT__OPTION_SCOPE__OPTION_SCOPE_SERVER;
+		break;
+	case OPTION_SESSION:
+		m->scope = AT__OPTION_SCOPE__OPTION_SCOPE_SESSION;
+		break;
+	case OPTION_TAB:
+		m->scope = AT__OPTION_SCOPE__OPTION_SCOPE_WINDOW;
+		break;
+	case OPTION_PANE:
+		m->scope = AT__OPTION_SCOPE__OPTION_SCOPE_PANE;
+		break;
 	}
-	m->name = xstrdup(name);
-	if ((o = options_get_only(oo, name)) == NULL) {
+	if (session != ORDOS_NONE || tab != ORDOS_NONE || pane != ORDOS_NONE) {
+		t = xcalloc(1, sizeof *t);
+		at__target__init(t);
+		m->target = t;
+		if (session != ORDOS_NONE) {
+			t->target_case = AT__TARGET__TARGET_SESSION;
+			t->session = server_tool_session_id(session);
+		} else if (tab != ORDOS_NONE) {
+			t->target_case = AT__TARGET__TARGET_WINDOW;
+			t->window = server_tool_window_id(tab);
+		} else {
+			t->target_case = AT__TARGET__TARGET_PANE;
+			t->pane = server_tool_pane_id(pane);
+		}
+	}
+	m->name = xstrdup(ef->name);
+	if (!option_typed(ef->data, ef->name, &typed)) {
 		m->value = xcalloc(1, sizeof *m->value);
 		at__value__init(m->value);
 		m->value->value_case = AT__VALUE__VALUE_UNSET;
@@ -1423,20 +1354,6 @@ server_tool_option_changed(struct options *oo, const char *name)
 		at__unset__init(m->value->unset);
 	} else {
 		/* Typed at the source, as a Query's fields are. */
-		oe = options_table_entry(o);
-		memset(&typed, 0, sizeof typed);
-		if (oe != NULL && oe->type == OPTIONS_TABLE_NUMBER) {
-			typed.type = FORMAT_VALUE_NUMBER;
-			typed.u.number.set = 1;
-			typed.u.number.n = options_get_number(oo, name);
-		} else if (oe != NULL && oe->type == OPTIONS_TABLE_FLAG) {
-			typed.type = FORMAT_VALUE_FLAG;
-			typed.u.flag.set = 1;
-			typed.u.flag.on = options_get_number(oo, name) != 0;
-		} else {
-			typed.type = FORMAT_VALUE_TEXT;
-			typed.u.text.s = options_to_string(o, -1, 0);
-		}
 		m->value = server_tool_value(&typed);
 	}
 	at_glue_emit_option_changed(m);
@@ -1494,13 +1411,13 @@ server_tool_send_moving(pid_t pid, void *data)
 	fs.event = &ev;
 	TAILQ_FOREACH(sub, &server_tool_subs, entry) {
 		if ((~sub->kinds & (1U << AT__EVENT_KIND__EVENT_MOVING)) ||
-		    (sub->c->flags & CLIENT_DEAD) || sub->c->pid != pid)
+		    client_is_dead(sub->c) || client_pid(sub->c) != (long)pid)
 			continue;
 		fs.id = sub->id;
 		len = at__from_sessions__get_packed_size(&fs);
 		buf = xmalloc(len);
 		at__from_sessions__pack(&fs, buf);
-		if (proc_send(sub->c->peer, MSG_LANGUAGE_EVENT, -1, buf,
+		if (connection_send(sub->c, CONNECTION_LANGUAGE_EVENT, -1, buf,
 		    len) == 0)
 			sent++;
 		free(buf);
@@ -1508,127 +1425,37 @@ server_tool_send_moving(pid_t pid, void *data)
 	return (sent);
 }
 
-/* ------------------------------------------------ a hook's typed actions */
-
-/*
- * The formats a hook's event gives its actions: the hook's own (hook_pane
- * and the rest, as notify.c captured them) and its subject's, the pane,
- * window or session the event is about, while it still exists.
- */
-struct format_tree *
-server_tool_event_formats(struct cmdq_item *item)
-{
-	struct format_tree	*ft;
-	struct cmd_find_state	 fs, *current = cmdq_get_current(item);
-	struct window_pane	*wp = NULL;
-	struct window		*w = NULL;
-	struct session		*s = NULL;
-	char			*id;
-	int			 hooked = 0, found = -1;
-
-	ft = format_create(NULL, item, FORMAT_NONE, 0);
-	if ((id = format_lookup(ft, "hook_pane")) != NULL) {
-		wp = window_pane_find_by_id_str(id);
-		free(id);
-		hooked = 1;
-	}
-	if ((id = format_lookup(ft, "hook_window")) != NULL) {
-		w = window_find_by_id_str(id);
-		free(id);
-		hooked = 1;
-	}
-	if ((id = format_lookup(ft, "hook_session")) != NULL) {
-		s = session_find_by_id_str(id);
-		free(id);
-		hooked = 1;
-	}
-	if (wp != NULL)
-		found = cmd_find_from_pane(&fs, wp, 0);
-	else if (!hooked && cmd_find_valid_state(current)) {
-		cmd_find_copy_state(&fs, current);
-		found = 0;
-	} else if (w != NULL && s != NULL)
-		found = cmd_find_from_session_window(&fs, s, w, 0);
-	else if (w != NULL)
-		found = cmd_find_from_window(&fs, w, 0);
-	else if (s != NULL) {
-		cmd_find_from_session(&fs, s, 0);
-		found = 0;
-	}
-	if (found == 0)
-		format_defaults(ft, NULL, fs.s, fs.wl, fs.wp);
-	return (ft);
-}
-
-/*
- * A field's value for a hook's action. The subject's ids and names are the
- * ones the event captured, so a pane gone by then (pane-exited) still names
- * itself.
- */
-char *
-server_tool_event_value(struct format_tree *ft, const char *field)
-{
-	static const char	*captured[][2] = {
-		{ "pane_id", "hook_pane" },
-		{ "window_id", "hook_window" },
-		{ "window_name", "hook_window_name" },
-		{ "session_id", "hook_session" },
-		{ "session_name", "hook_session_name" },
-		{ "client_name", "hook_client" },
-	};
-	char			*value;
-	u_int			 i;
-
-	for (i = 0; i < nitems(captured); i++) {
-		if (strcmp(field, captured[i][0]) != 0)
-			continue;
-		if ((value = format_lookup(ft, captured[i][1])) != NULL)
-			return (value);
-	}
-	return (format_lookup(ft, field));
-}
-
-/* ---------------------------------------------- the glue's own parts */
+/* ------------------------------------------------- the caller's pane */
 
 /*
  * The pane the caller is in: the panes are the sessions role's own (it made
  * every ConPTY and pty, and on Windows holds a job for each), so the job the
  * caller's process is in (Windows), or its terminal and ancestors (Unix), name
- * one. No environment variable is read, and no process table.
+ * one. No environment variable is read, and no process table. The glue's
+ * at_glue_caller_pane (glue.c) is this.
  */
 int
-at_glue_caller_pane(const At__CallerFacts *caller, u_int *pane)
+requests_caller_pane(const At__CallerFacts *caller, u_int *pane)
 {
-	struct window		*w;
-	struct window_pane	*wp;
-	size_t			 i;
-	u_int			*pids, over;
-	size_t			 n;
+	u_int	 over, found;
 #ifdef _WIN32
-	pid_t			 holder;
-	u_int			 held;
+	pid_t	 holder;
+	u_int	 held;
 
 	/*
 	 * Every process the world starts runs in a job the sessions role holds,
 	 * and what it starts joins it: the job holding the caller names its pane,
 	 * or the job or role it belongs to (kb ordos-container-is-lifetime).
 	 */
-	(void)i;
-	(void)pids;
-	(void)n;
 	if ((holder = win32_job_holder((pid_t)caller->pid)) != 0) {
-		RB_FOREACH(w, windows, &windows) {
-			TAILQ_FOREACH(wp, &w->panes, entry) {
-				if (wp->fd != -1 && (~wp->flags & PANE_EXITED) &&
-				    wp->pid == holder)
-					goto found;
-			}
+		found = pane_of_process((long)holder, NULL, 0, NULL);
+		if (found != ORDOS_NONE) {
+			*pane = found;
+			return (0);
 		}
 		held = (u_int)holder;
-		if (job_has_pid(&held, 1, &over) ||
-		    started_has_pid(&held, 1, &over)) {
-			if (over != 0 &&
-			    window_pane_find_by_id(over - 1) != NULL) {
+		if (process_owner(&held, 1, &over)) {
+			if (over != 0 && pane_exists(over - 1)) {
 				*pane = over - 1;
 				return (0);
 			}
@@ -1639,23 +1466,20 @@ at_glue_caller_pane(const At__CallerFacts *caller, u_int *pane)
 	server_tool_caller_missed = 1;
 	return (-1);
 #else
+	long	*parents;
+	u_int	*pids;
+	size_t	 i, n;
 
-	RB_FOREACH(w, windows, &windows) {
-		TAILQ_FOREACH(wp, &w->panes, entry) {
-			if (wp->fd == -1 || (wp->flags & PANE_EXITED))
-				continue;
-			if (wp->pid > 0 && (pid_t)caller->pid == wp->pid)
-				goto found;
-			/* A program a pane's program started, on any terminal. */
-			for (i = 0; i < caller->n_parent_pids; i++) {
-				if (wp->pid > 0 &&
-				    (pid_t)caller->parent_pids[i] == wp->pid)
-					goto found;
-			}
-			if (*caller->tty != '\0' && *wp->tty != '\0' &&
-			    strcmp(caller->tty, wp->tty) == 0)
-				goto found;
-		}
+	parents = xreallocarray(NULL, caller->n_parent_pids + 1,
+	    sizeof *parents);
+	for (i = 0; i < caller->n_parent_pids; i++)
+		parents[i] = (long)caller->parent_pids[i];
+	found = pane_of_process((long)caller->pid, parents,
+	    caller->n_parent_pids, caller->tty);
+	free(parents);
+	if (found != ORDOS_NONE) {
+		*pane = found;
+		return (0);
 	}
 
 	/*
@@ -1668,18 +1492,9 @@ at_glue_caller_pane(const At__CallerFacts *caller, u_int *pane)
 	pids[0] = caller->pid;
 	memcpy(pids + 1, caller->parent_pids,
 	    caller->n_parent_pids * sizeof *pids);
-	if (job_has_pid(pids, n, &over)) {
+	if (process_owner(pids, n, &over)) {
 		free(pids);
-		if (over != 0 && window_pane_find_by_id(over - 1) != NULL) {
-			*pane = over - 1;
-			return (0);
-		}
-		server_tool_caller_nopane = 1;
-		return (1);
-	}
-	if (started_has_pid(pids, n, &over)) {
-		free(pids);
-		if (over != 0 && window_pane_find_by_id(over - 1) != NULL) {
+		if (over != 0 && pane_exists(over - 1)) {
 			*pane = over - 1;
 			return (0);
 		}
@@ -1690,111 +1505,6 @@ at_glue_caller_pane(const At__CallerFacts *caller, u_int *pane)
 	server_tool_caller_missed = 1;
 	return (-1);
 #endif
-
-found:
-	*pane = wp->id;
-	return (0);
-}
-
-/*
- * One argument of a tool's program (gap a): Windows joins a pane's words into
- * one command line as given, so each is quoted as CreateProcess and the C
- * runtime read it back; elsewhere the words are the argv itself.
- */
-char *
-at_glue_program_word(const char *word)
-{
-#ifdef _WIN32
-	char	*w = (char *)word;
-
-	return (win32_argv_to_cmdline(1, &w));
-#else
-	return (xstrdup(word));
-#endif
-}
-
-/* A Query's fields are read from the request when it is answered. */
-int
-at_glue_extra_to_query(__unused struct at_glue_argv *v,
-    __unused const At__Query *m, __unused const At__CallerFacts *caller,
-    __unused char **cause)
-{
-	return (0);
-}
-
-/* A List's fields are read from the request when it is answered. */
-int
-at_glue_extra_to_list(__unused struct at_glue_argv *v,
-    __unused const At__List *m, __unused const At__CallerFacts *caller,
-    __unused char **cause)
-{
-	return (0);
-}
-
-/* A Picker's rows are read from the request by display-picker. */
-int
-at_glue_extra_to_picker(__unused struct at_glue_argv *v,
-    __unused const At__Picker *m, __unused const At__CallerFacts *caller,
-    __unused char **cause)
-{
-	return (0);
-}
-
-/* A Capture is lines of text; cells come with the window's cell type. */
-int
-at_glue_extra_to_capture(__unused struct at_glue_argv *v,
-    const At__Capture *m, __unused const At__CallerFacts *caller,
-    char **cause)
-{
-	if (m->form == AT__CAPTURE_FORM__CAPTURE_CELLS) {
-		*cause = xstrdup("a capture as cells is not built yet");
-		return (-1);
-	}
-	return (0);
-}
-
-/*
- * The command role's half: a person's command as the fields the options
- * don't place. The command role is a later task (section 5).
- */
-int
-at_glue_extra_from_query(__unused struct args *args, __unused At__Query *m,
-    char **cause)
-{
-	*cause = xstrdup("the command role is not built yet");
-	return (-1);
-}
-
-int
-at_glue_extra_from_list(__unused struct args *args, __unused At__List *m,
-    char **cause)
-{
-	*cause = xstrdup("the command role is not built yet");
-	return (-1);
-}
-
-int
-at_glue_extra_from_picker(__unused struct args *args, __unused At__Picker *m,
-    char **cause)
-{
-	*cause = xstrdup("the command role is not built yet");
-	return (-1);
-}
-
-int
-at_glue_extra_from_capture(__unused struct args *args,
-    __unused At__Capture *m, char **cause)
-{
-	*cause = xstrdup("the command role is not built yet");
-	return (-1);
-}
-
-int
-at_glue_extra_from_set_hook(__unused struct args *args,
-    __unused At__SetHook *m, char **cause)
-{
-	*cause = xstrdup("the command role is not built yet");
-	return (-1);
 }
 
 /* ------------------------------------------------- running a request */
@@ -1817,11 +1527,11 @@ server_tool_count(const At__Request *r)
 static void
 server_tool_queue(struct tool_request *tr, const At__Request *r, u_int *next)
 {
-	struct client		*c = tr->c;
+	u_int			 c = tr->c;
 	const At__CallerFacts	*caller = tr->message->caller;
-	struct cmdq_answer	*ca;
-	struct cmdq_state	*state;
-	struct cmd_list		*list = NULL;
+	struct tool_answer	*ca;
+	struct command_state	*state;
+	struct command_list	*list = NULL;
 	char			*cause = NULL;
 	size_t			 i;
 	int			 n;
@@ -1844,7 +1554,7 @@ server_tool_queue(struct tool_request *tr, const At__Request *r, u_int *next)
 
 	server_tool_caller_missed = 0;
 	server_tool_caller_nopane = 0;
-	n = at_glue_request_to_cmds(r, caller, &list, &cause);
+	n = requests_commands(r, caller, &list, &cause);
 	ca->no_pane = server_tool_caller_nopane;
 	if (n == 1 && r->request_case == AT__REQUEST__REQUEST_SUBSCRIBE) {
 		/* In a Batch: its events come with the Batch's id. */
@@ -1879,11 +1589,11 @@ server_tool_queue(struct tool_request *tr, const At__Request *r, u_int *next)
 		return;
 	}
 
-	state = cmdq_new_state(NULL, NULL, 0);
-	cmdq_set_answer(state, ca);
-	cmdq_append(c, cmdq_get_command(list, state));
-	cmdq_free_state(state);
-	cmd_list_free(list);
+	state = command_state_new();
+	command_state_set_sink(state, &server_tool_sink, ca);
+	command_queue_list(c, list, state);
+	command_state_free(state);
+	command_list_free(list);
 }
 
 /* A request's answer, a Batch's built from its requests' in order. */
@@ -1891,7 +1601,7 @@ static At__Answer *
 server_tool_assemble(struct tool_request *tr, const At__Request *r,
     u_int *next)
 {
-	struct cmdq_answer	*ca;
+	struct tool_answer	*ca;
 	At__Answer		*a;
 	At__Answers		*m;
 	size_t			 i;
@@ -1943,7 +1653,7 @@ server_tool_free_request(struct tool_request *tr)
 	free(tr->answers);
 	if (tr->message != NULL)
 		at__to_sessions__free_unpacked(tr->message, NULL);
-	server_client_unref(tr->c);
+	client_release(tr->c);
 	free(tr);
 }
 
@@ -1951,12 +1661,12 @@ server_tool_free_request(struct tool_request *tr)
 static void
 server_tool_send(struct tool_request *tr, At__Answer *a)
 {
-	struct client		*c = tr->c;
+	u_int			 c = tr->c;
 	At__FromSessions	 fs = AT__FROM_SESSIONS__INIT;
 	uint8_t			*buf;
 	size_t			 len;
 
-	if (c->flags & CLIENT_DEAD)
+	if (client_is_dead(c))
 		return;
 	fs.id = tr->id;
 	fs.message_case = AT__FROM_SESSIONS__MESSAGE_ANSWER;
@@ -1964,14 +1674,14 @@ server_tool_send(struct tool_request *tr, At__Answer *a)
 	len = at__from_sessions__get_packed_size(&fs);
 	buf = xmalloc(len);
 	at__from_sessions__pack(&fs, buf);
-	if (proc_send(c->peer, MSG_LANGUAGE_ANSWER, -1, buf, len) != 0)
-		log_debug("%s: answer %u not sent", c->name, tr->id);
+	if (connection_send(c, CONNECTION_LANGUAGE_ANSWER, -1, buf, len) != 0)
+		log_debug("%s: answer %u not sent", client_name(c), tr->id);
 	free(buf);
 }
 
 /* Every command of a request has run: send its answer. */
-static enum cmd_retval
-server_tool_answer(__unused struct cmdq_item *item, void *data)
+static enum command_result
+server_tool_answer(__unused struct command_item *item, void *data)
 {
 	struct tool_request	*tr = data;
 	At__Answer		*a;
@@ -1981,7 +1691,7 @@ server_tool_answer(__unused struct cmdq_item *item, void *data)
 	server_tool_send(tr, a);
 	server_tool_free_answer(a);
 	server_tool_free_request(tr);
-	return (CMD_RETURN_NORMAL);
+	return (COMMAND_NORMAL);
 }
 
 /* Answer a request at once and free it. */
@@ -2014,32 +1724,33 @@ server_tool_woken(void *data, int done)
 static void
 server_tool_wait_on(struct tool_request *tr)
 {
-	if (cmd_wait_for_tool(tr->channel, tr->lock, server_tool_woken, tr))
+	if (channel_wait(tr->channel, tr->lock, server_tool_woken, tr))
 		server_tool_finish(tr, server_tool_new_done());
 	else
 		TAILQ_INSERT_TAIL(&server_tool_waits, tr, entry);
 }
 
 /* A Wait's turn on the tool's queue: it waits, but the queue goes on. */
-static enum cmd_retval
-server_tool_wait(__unused struct cmdq_item *item, void *data)
+static enum command_result
+server_tool_wait(__unused struct command_item *item, void *data)
 {
 	struct tool_request	*tr = data;
 
-	if (tr->c->flags & CLIENT_DEAD)
+	if (client_is_dead(tr->c))
 		server_tool_free_request(tr);
 	else
 		server_tool_wait_on(tr);
-	return (CMD_RETURN_NORMAL);
+	return (COMMAND_NORMAL);
 }
 
 /* ------------------------------------------------ waits on a move */
 
 /* A held WaitMove's move is done: its whole answer, or why there is none. */
 static void
-server_tool_move_answered(void *data, At__MoveAnswer *m, const char *why)
+server_tool_move_answered(void *data, void *answer, const char *why)
 {
 	struct tool_request	*tr = data;
+	At__MoveAnswer		*m = answer;
 	At__Answer		*a;
 
 	TAILQ_REMOVE(&server_tool_move_waits, tr, entry);
@@ -2057,19 +1768,19 @@ server_tool_move_answered(void *data, At__MoveAnswer *m, const char *why)
  * unknown, else held off the queue, so upgrade-server can carry it while the
  * sessions role's own move is what it waits for.
  */
-static enum cmd_retval
-server_tool_wait_move(__unused struct cmdq_item *item, void *data)
+static enum command_result
+server_tool_wait_move(__unused struct command_item *item, void *data)
 {
 	struct tool_request	*tr = data;
-	At__MoveAnswer		*m = NULL;
+	void			*m = NULL;
 	At__Answer		*a;
 	char			*cause = NULL;
 
-	if (tr->c->flags & CLIENT_DEAD) {
+	if (client_is_dead(tr->c)) {
 		server_tool_free_request(tr);
-		return (CMD_RETURN_NORMAL);
+		return (COMMAND_NORMAL);
 	}
-	switch (server_move_wait(tr->move, server_tool_move_answered, tr, &m,
+	switch (move_wait(tr->move, server_tool_move_answered, tr, &m,
 	    &cause)) {
 	case -1:
 		server_tool_finish(tr, server_tool_new_error(
@@ -2085,27 +1796,51 @@ server_tool_wait_move(__unused struct cmdq_item *item, void *data)
 		TAILQ_INSERT_TAIL(&server_tool_move_waits, tr, entry);
 		break;
 	}
-	return (CMD_RETURN_NORMAL);
+	return (COMMAND_NORMAL);
 }
 
 /* ---------------------------------------------- a tool that goes, a move */
+
+/* A tool's caller facts, kept by its number. */
+struct tool_caller {
+	u_int			 c;
+	At__CallerFacts		*facts;
+	TAILQ_ENTRY(tool_caller) entry;
+};
+static TAILQ_HEAD(, tool_caller) server_tool_callers =
+    TAILQ_HEAD_INITIALIZER(server_tool_callers);
+
+static struct tool_caller *
+server_tool_find_caller(u_int c)
+{
+	struct tool_caller	*tc;
+
+	TAILQ_FOREACH(tc, &server_tool_callers, entry) {
+		if (tc->c == c)
+			return (tc);
+	}
+	return (NULL);
+}
 
 /*
  * A tool's connection has gone: its subscriptions and waits end, and its
  * commands not run yet are dropped. What already runs (a popup open, say)
  * finishes, and the answers queued behind it are freed as they come.
  */
-void
-server_tool_lost(struct client *c)
+static void
+server_tool_lost(struct event_facts *ef, __unused void *data)
 {
-	if (c->caller != NULL) {
-		at__caller_facts__free_unpacked(c->caller, NULL);
-		c->caller = NULL;
-	}
+	u_int			 c = ef->client;
+	struct tool_caller	*tc;
 	struct tool_sub		*sub, *sub1;
 	struct tool_request	*tr, *tr1;
 	struct tool_gone	*g;
 
+	if ((tc = server_tool_find_caller(c)) != NULL) {
+		TAILQ_REMOVE(&server_tool_callers, tc, entry);
+		at__caller_facts__free_unpacked(tc->facts, NULL);
+		free(tc);
+	}
 	TAILQ_FOREACH_SAFE(sub, &server_tool_subs, entry, sub1) {
 		if (sub->c == c) {
 			TAILQ_REMOVE(&server_tool_subs, sub, entry);
@@ -2115,69 +1850,70 @@ server_tool_lost(struct client *c)
 	TAILQ_FOREACH_SAFE(tr, &server_tool_move_waits, entry, tr1) {
 		if (tr->c == c) {
 			TAILQ_REMOVE(&server_tool_move_waits, tr, entry);
-			server_move_wait_cancel(tr);
+			move_wait_cancel(tr);
 			server_tool_free_request(tr);
 		}
 	}
 	TAILQ_FOREACH_SAFE(tr, &server_tool_waits, entry, tr1) {
 		if (tr->c == c) {
 			TAILQ_REMOVE(&server_tool_waits, tr, entry);
-			cmd_wait_for_cancel(tr);
+			channel_wait_cancel(tr);
 			server_tool_free_request(tr);
 		}
 	}
-	if (cmdq_drop_commands(c)) {
+	if (command_queue_drop(c)) {
 		g = xcalloc(1, sizeof *g);
 		g->c = c;
-		c->references++;
+		client_hold(c);
 		TAILQ_INSERT_TAIL(&server_tool_gone, g, entry);
 	}
 }
 
 /* Run the queues of tools that have gone until they are empty. */
-u_int
-server_tool_loop(void)
+static void
+server_tool_loop(struct event_facts *ef, __unused void *data)
 {
 	struct tool_gone	*g, *g1;
 	u_int			 items = 0;
 
 	TAILQ_FOREACH_SAFE(g, &server_tool_gone, entry, g1) {
-		items += cmdq_next(g->c);
-		if (cmdq_empty(g->c)) {
+		items += command_queue_next(g->c);
+		if (command_queue_empty(g->c)) {
 			TAILQ_REMOVE(&server_tool_gone, g, entry);
-			server_client_unref(g->c);
+			client_release(g->c);
 			free(g);
 		}
 	}
-	return (items);
+	ef->answer += items;
 }
 
 /*
  * Why upgrade-server must wait for a tool (c), or for tools that have gone
- * (NULL): a request still running. An idle tool, its subscriptions, its
- * Waits and its WaitMoves are carried; a LockChannel waiting is not, since a
- * channel's lock is not.
+ * (ORDOS_NONE): a request still running. An idle tool, its subscriptions,
+ * its Waits and its WaitMoves are carried; a LockChannel waiting is not,
+ * since a channel's lock is not.
  */
 char *
-server_tool_busy(struct client *c)
+server_tool_busy(u_int c)
 {
 	struct tool_request	*tr;
 	char			*reason;
 
-	if (c == NULL) {
+	if (c == ORDOS_NONE) {
 		if (TAILQ_EMPTY(&server_tool_gone))
 			return (NULL);
 		return (xstrdup("a request from a tool that has gone is "
 		    "running"));
 	}
-	if (!cmdq_empty(c)) {
-		xasprintf(&reason, "tool %s has a request running", c->name);
+	if (!command_queue_empty(c)) {
+		xasprintf(&reason, "tool %s has a request running",
+		    client_name(c));
 		return (reason);
 	}
 	TAILQ_FOREACH(tr, &server_tool_waits, entry) {
 		if (tr->c == c && tr->lock) {
 			xasprintf(&reason, "tool %s is waiting for a lock",
-			    c->name);
+			    client_name(c));
 			return (reason);
 		}
 	}
@@ -2186,7 +1922,7 @@ server_tool_busy(struct client *c)
 
 /* A tool's subscriptions, Waits and WaitMoves, carried to the new build. */
 void
-server_tool_upgrade_save(struct evbuffer *o, struct client *c)
+server_tool_upgrade_save(struct handover_writer *o, u_int c)
 {
 	struct tool_sub		*sub;
 	struct tool_request	*tr;
@@ -2195,32 +1931,32 @@ server_tool_upgrade_save(struct evbuffer *o, struct client *c)
 	n = 0;
 	TAILQ_FOREACH(sub, &server_tool_subs, entry)
 		n += (sub->c == c);
-	upw_u32(o, n);
+	handover_put_u32(o, n);
 	TAILQ_FOREACH(sub, &server_tool_subs, entry) {
 		if (sub->c != c)
 			continue;
-		upw_u32(o, sub->id);
-		upw_u32(o, sub->kinds);
+		handover_put_u32(o, sub->id);
+		handover_put_u32(o, sub->kinds);
 	}
 	n = 0;
 	TAILQ_FOREACH(tr, &server_tool_waits, entry)
 		n += (tr->c == c && !tr->lock);
-	upw_u32(o, n);
+	handover_put_u32(o, n);
 	TAILQ_FOREACH(tr, &server_tool_waits, entry) {
 		if (tr->c != c || tr->lock)
 			continue;
-		upw_u32(o, tr->id);
-		upw_str(o, tr->channel);
+		handover_put_u32(o, tr->id);
+		handover_put_str(o, tr->channel);
 	}
 	n = 0;
 	TAILQ_FOREACH(tr, &server_tool_move_waits, entry)
 		n += (tr->c == c);
-	upw_u32(o, n);
+	handover_put_u32(o, n);
 	TAILQ_FOREACH(tr, &server_tool_move_waits, entry) {
 		if (tr->c != c)
 			continue;
-		upw_u32(o, tr->id);
-		upw_u64(o, tr->move);
+		handover_put_u32(o, tr->id);
+		handover_put_u64(o, tr->move);
 	}
 }
 
@@ -2229,57 +1965,53 @@ server_tool_upgrade_save(struct evbuffer *o, struct client *c)
  * WaitMoves.
  */
 int
-server_tool_upgrade_restore(struct upgrade_reader *o, struct client *c)
+server_tool_upgrade_restore(struct handover_reader *o, u_int c)
 {
 	struct tool_sub		*sub;
 	struct tool_request	*tr;
 	u_int			 i, n;
 
-	free((void *)c->name);
-	xasprintf((char **)&c->name, "tool-%ld", (long)c->pid);
-	if (c->ttyname == NULL)
-		c->ttyname = xstrdup("");
+	client_rename_tool(c);
 
-	n = upr_u32(o);
-	if (o->error || n > o->left)
+	n = handover_get_u32(o);
+	if (handover_failed(o) || n > handover_left(o))
 		return (-1);
 	for (i = 0; i < n; i++) {
 		sub = xcalloc(1, sizeof *sub);
 		sub->c = c;
-		sub->id = upr_u32(o);
-		sub->kinds = upr_u32(o);
+		sub->id = handover_get_u32(o);
+		sub->kinds = handover_get_u32(o);
 		TAILQ_INSERT_TAIL(&server_tool_subs, sub, entry);
 	}
-	n = upr_u32(o);
-	if (o->error || n > o->left)
+	n = handover_get_u32(o);
+	if (handover_failed(o) || n > handover_left(o))
 		return (-1);
 	for (i = 0; i < n; i++) {
 		tr = xcalloc(1, sizeof *tr);
 		tr->c = c;
-		c->references++;
-		tr->id = upr_u32(o);
-		tr->channel = upr_str(o);
+		client_hold(c);
+		tr->id = handover_get_u32(o);
+		tr->channel = handover_get_str(o);
 		if (tr->channel == NULL)
 			tr->channel = xstrdup("");
 		server_tool_wait_on(tr);
 	}
 	/* WaitMoves, which a build before them didn't write. */
-	if (o->left == 0)
-		return (o->error ? -1 : 0);
-	n = upr_u32(o);
-	if (o->error || n > o->left)
+	if (handover_left(o) == 0)
+		return (handover_failed(o) ? -1 : 0);
+	n = handover_get_u32(o);
+	if (handover_failed(o) || n > handover_left(o))
 		return (-1);
 	for (i = 0; i < n; i++) {
 		tr = xcalloc(1, sizeof *tr);
 		tr->c = c;
-		c->references++;
-		tr->id = upr_u32(o);
-		tr->move = upr_u64(o);
+		client_hold(c);
+		tr->id = handover_get_u32(o);
+		tr->move = handover_get_u64(o);
 		TAILQ_INSERT_TAIL(&server_tool_move_waits, tr, entry);
-		server_move_wait_carried(tr->move, server_tool_move_answered,
-		    tr);
+		move_wait_carried(tr->move, server_tool_move_answered, tr);
 	}
-	return (o->error ? -1 : 0);
+	return (handover_failed(o) ? -1 : 0);
 }
 
 /*
@@ -2287,33 +2019,45 @@ server_tool_upgrade_restore(struct upgrade_reader *o, struct client *c)
  * (start-program), unless it has them.
  */
 static void
-server_tool_keep_caller(struct client *c, const At__CallerFacts *caller)
+server_tool_keep_caller(u_int c, const At__CallerFacts *caller)
 {
-	uint8_t	*packed;
-	size_t	 size;
+	struct tool_caller	*tc;
+	uint8_t			*packed;
+	size_t			 size;
 
-	if (caller == NULL || c->caller != NULL)
+	if (caller == NULL || server_tool_find_caller(c) != NULL)
 		return;
 	size = at__caller_facts__get_packed_size(caller);
 	packed = xmalloc(size + 1);
 	at__caller_facts__pack(caller, packed);
-	c->caller = at__caller_facts__unpack(NULL, size, packed);
+	tc = xcalloc(1, sizeof *tc);
+	tc->c = c;
+	tc->facts = at__caller_facts__unpack(NULL, size, packed);
 	free(packed);
+	if (tc->facts == NULL) {
+		free(tc);
+		return;
+	}
+	TAILQ_INSERT_TAIL(&server_tool_callers, tc, entry);
 }
 
 /* The connection's first request makes it a tool's. */
 static void
-server_tool_identify(struct client *c, const At__CallerFacts *caller)
+server_tool_identify(u_int c, const At__CallerFacts *caller)
 {
-	c->flags |= CLIENT_TOOL|CLIENT_UTF8;
-	c->pid = (caller != NULL) ? (pid_t)caller->pid : -1;
+	struct event_facts	ef;
+	long			pid;
+
+	pid = (caller != NULL) ? (long)caller->pid : -1;
+	client_become_tool(c, pid);
 	server_tool_keep_caller(c, caller);
-	c->ttyname = xstrdup(""); /* a tool has no terminal */
 	/* A role ready once it connects is up now. */
-	if (c->pid > 0)
-		started_connected(c->pid);
-	xasprintf((char **)&c->name, "tool-%ld", (long)c->pid);
-	log_debug("client %p is a tool (%s)", c, c->name);
+	if (pid > 0) {
+		event_facts_init(&ef, EVENT_TOOL_CONNECTED);
+		ef.client = c;
+		ef.pid = pid;
+		event_raise(&ef);
+	}
 }
 
 /*
@@ -2321,37 +2065,38 @@ server_tool_identify(struct client *c, const At__CallerFacts *caller)
  * in this world in no pane, -1 for one not in it or not a tool.
  */
 int
-server_tool_caller_pane(struct client *c, u_int *pane)
+server_tool_caller_pane(u_int c, u_int *pane)
 {
-	if (c == NULL || c->caller == NULL)
+	struct tool_caller	*tc;
+
+	if (c == ORDOS_NONE || (tc = server_tool_find_caller(c)) == NULL)
 		return (-1);
-	return (at_glue_caller_pane(c->caller, pane));
+	return (requests_caller_pane(tc->facts, pane));
 }
 
 /* One request from a tool. */
-void
-server_tool_dispatch(struct client *c, struct imsg *imsg)
+static void
+server_tool_dispatch(u_int c, const struct connection_message *imsg)
 {
 	At__ToSessions		*ts;
 	const At__Request	*r;
 	struct tool_request	*tr;
 	const char		*cwd;
-	size_t			 len = imsg->hdr.len - IMSG_HEADER_SIZE;
 	u_int			 next = 0;
 
-	if (c->flags & (CLIENT_CELLS|CLIENT_IDENTIFIED)) {
-		log_debug("client %p: a request on a window's or tmux "
+	if (client_is_identified(c)) {
+		log_debug("client %u: a request on a window's or tmux "
 		    "client's connection", c);
 		goto bad;
 	}
-	ts = at__to_sessions__unpack(NULL, len, imsg->data);
+	ts = at__to_sessions__unpack(NULL, imsg->size, imsg->data);
 	if (ts == NULL || ts->message_case != AT__TO_SESSIONS__MESSAGE_REQUEST) {
-		log_debug("client %p: not a request", c);
+		log_debug("client %u: not a request", c);
 		if (ts != NULL)
 			at__to_sessions__free_unpacked(ts, NULL);
 		goto bad;
 	}
-	if (~c->flags & CLIENT_TOOL)
+	if (!client_is_tool(c))
 		server_tool_identify(c, ts->caller);
 	else {
 		/*
@@ -2363,15 +2108,14 @@ server_tool_dispatch(struct client *c, struct imsg *imsg)
 
 	/* Programs it starts start where it is, as from tmux's command line. */
 	cwd = (ts->caller != NULL) ? ts->caller->working_directory : "";
-	if (*cwd != '\0' && access(cwd, X_OK) == 0) {
-		free((void *)c->cwd);
-		c->cwd = xstrdup(cwd);
-	} else if (c->cwd == NULL)
-		c->cwd = xstrdup(find_home() != NULL ? find_home() : "/");
+	if (*cwd != '\0' && access(cwd, X_OK) == 0)
+		client_set_cwd(c, cwd);
+	else if (!client_has_cwd(c))
+		client_set_cwd(c, home_folder() != NULL ? home_folder() : "/");
 
 	r = ts->request;
 	if (r == NULL) {
-		log_debug("client %p: a request with nothing in it", c);
+		log_debug("client %u: a request with nothing in it", c);
 		at__to_sessions__free_unpacked(ts, NULL);
 		goto bad;
 	}
@@ -2395,7 +2139,7 @@ server_tool_dispatch(struct client *c, struct imsg *imsg)
 
 	tr = xcalloc(1, sizeof *tr);
 	tr->c = c;
-	c->references++;
+	client_hold(c);
 	tr->id = ts->id;
 	tr->message = ts;
 
@@ -2413,13 +2157,15 @@ server_tool_dispatch(struct client *c, struct imsg *imsg)
 			tr->channel = xstrdup(r->lock_channel->channel);
 			tr->lock = 1;
 		}
-		cmdq_append(c, cmdq_get_callback(server_tool_wait, tr));
+		command_queue_callback(c, "server_tool_wait", server_tool_wait,
+		    tr);
 		return;
 	}
 	/* A WaitMove likewise: in a Batch it is wait-move, holding it. */
 	if (r->request_case == AT__REQUEST__REQUEST_WAIT_MOVE) {
 		tr->move = r->wait_move->move;
-		cmdq_append(c, cmdq_get_callback(server_tool_wait_move, tr));
+		command_queue_callback(c, "server_tool_wait_move",
+		    server_tool_wait_move, tr);
 		return;
 	}
 
@@ -2427,9 +2173,26 @@ server_tool_dispatch(struct client *c, struct imsg *imsg)
 	tr->answers = xcalloc(tr->nanswers ? tr->nanswers : 1,
 	    sizeof *tr->answers);
 	server_tool_queue(tr, ts->request, &next);
-	cmdq_append(c, cmdq_get_callback(server_tool_answer, tr));
+	command_queue_callback(c, "server_tool_answer", server_tool_answer, tr);
 	return;
 
 bad:
-	proc_kill_peer(c->peer);
+	connection_end(c);
+}
+
+/* requests' registrations with the core (ORD-23): called before it starts. */
+void
+requests_register(void)
+{
+	connection_handle(CONNECTION_LANGUAGE_REQUEST,
+	    CONNECTION_LANGUAGE_REQUEST, server_tool_dispatch);
+	event_listen(EVENT_NOTIFICATION, server_tool_notify, NULL);
+	event_listen(EVENT_PANE_GONE, server_tool_pane_closed, NULL);
+	event_listen(EVENT_TAB_CLOSED, server_tool_window_closed, NULL);
+	event_listen(EVENT_CHANNEL_SIGNALLED, server_tool_channel_signalled,
+	    NULL);
+	event_listen(EVENT_ERROR_LOGGED, server_tool_error_logged, NULL);
+	event_listen(EVENT_OPTION_CHANGED, server_tool_option_changed, NULL);
+	event_listen(EVENT_CLIENT_LOST, server_tool_lost, NULL);
+	event_listen(EVENT_QUEUE_PASS, server_tool_loop, NULL);
 }

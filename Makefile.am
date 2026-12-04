@@ -195,6 +195,7 @@ dist_tmux_SOURCES = \
 	mode-tree.c \
 	names.c \
 	notify.c \
+	answer.c \
 	objects.c \
 	options-table.c \
 	options.c \

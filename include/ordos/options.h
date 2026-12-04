@@ -73,6 +73,21 @@ struct option_entry {
  */
 void	option_table_register(const struct option_entry *, unsigned int);
 
+struct format_typed;
+/*
+ * Where the options an option-changed event names are: their OPTION_* scope
+ * and owner (ORDOS_NONE for a global one); -1 if nothing owns them.
+ */
+int		 option_where(const void *, int *, unsigned int *,
+		     unsigned int *, unsigned int *);
+/* An option's value there, typed: 1, or 0 when it has none of its own. */
+int		 option_typed(const void *, const char *, struct format_typed *);
+
+/* A server option as text, or NULL if unset; set; remove. */
+const char	*option_server_get(const char *);
+void		 option_server_set(const char *, const char *);
+void		 option_server_remove(const char *);
+
 /* A server option's number (a flag or number option). */
 long long	option_server_number(const char *);
 

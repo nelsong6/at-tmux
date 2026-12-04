@@ -1758,3 +1758,18 @@ started_answer_start(struct cmdq_item *item, uint64_t id)
 	if (!server_tool_started(item, st->id, st->role, st->pid))
 		cmdq_print(item, "%llu", (unsigned long long)st->id);
 }
+
+/* A tool connected: a role ready once it connects is up now. */
+static void
+started_on_tool_connected(struct event_facts *ef, __unused void *data)
+{
+	started_connected((pid_t)ef->pid);
+}
+
+/* roles' registrations with the core (ORD-23), before it starts. */
+void
+roles_register(void)
+{
+	process_owner_register(started_has_pid);
+	event_listen(EVENT_TOOL_CONNECTED, started_on_tool_connected, NULL);
+}

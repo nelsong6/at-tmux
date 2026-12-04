@@ -20,6 +20,11 @@ FILES = {
     'window': ['tty-cells.c', 'tty-at.c', 'server-window.c', 'cmd-raise-window.c'],
     'flight': ['flight.c', 'key-trace.c', 'tty-record.c', 'cmd-key-trace.c'],
 }
+# Files known to reach past the public headers, reported apart (not in the
+# counts): requests' adapter of the language's generated glue, whose header
+# includes tmux.h, until the generator targets the public interface (the names
+# phase; the hub's ruling, docs/split/progress.md).
+KNOWN = {'requests/glue.c': "the language's generated glue includes tmux.h"}
 SKIP = ('dep', 'regress', 'fuzz', 'tests', 'tools', 'target', 'src', 'wer', '.git',
         'docs', '.claude', 'include', 'logo', 'presentations', 'config')
 KW = set('if for while switch return sizeof do else case defined __attribute__ '
@@ -118,7 +123,8 @@ for f, s in text.items():
 
 report = {}
 for p in PIECES:
-    pfiles = [f for f in files if group(f) == p]
+    known = [f for f in files if group(f) == p and f in KNOWN]
+    pfiles = [f for f in files if group(f) == p and f not in KNOWN]
     into_core = calls[p].get('core', set())
     reach = set()
     includes = []
@@ -145,7 +151,10 @@ for p in PIECES:
         'it_calls_pieces': {q: sorted(v) for q, v in calls[p].items() if q != 'core'},
         'struct_fields': sorted(reach),
         'includes_tmux_h': includes,
+        'known_reaches': known,
     }
+    for f in known:
+        print('%-9s known reach: %s (%s)' % (p, f, KNOWN[f]))
     print('%-9s core->it %3d  it->core private %3d public %3d  fields %3d  tmux.h %d  pieces %s'
           % (p, len(report[p]['core_calls_it']), len(report[p]['it_calls_core_private']),
              len(report[p]['it_calls_core_public']), len(reach), len(includes),

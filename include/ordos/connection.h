@@ -23,6 +23,11 @@
 
 #include "ordos/base.h"
 
+/* The language's messages on a tool's connection (the core's message types). */
+#define CONNECTION_LANGUAGE_REQUEST 500
+#define CONNECTION_LANGUAGE_ANSWER 501
+#define CONNECTION_LANGUAGE_EVENT 502
+
 /* One message as it arrived: its type, its bytes, and a descriptor or -1. */
 struct connection_message {
 	unsigned int	 type;

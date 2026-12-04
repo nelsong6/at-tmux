@@ -30,7 +30,8 @@ use std::process::Command;
 const LANGUAGE_SOURCES: &[&str] = &[
     "tty-cells.c",
     "server-window.c",
-    "server-tool.c",
+    "requests/server-tool.c",
+    "requests/glue.c",
     "server-move.c",
 ];
 

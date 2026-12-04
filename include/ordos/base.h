@@ -74,6 +74,10 @@ char		*ordos_dir(const char *);
 const char	*getversion(void);
 /* The world's name from its socket path or name (the -L label). */
 const char	*socket_label(const char *);
+/* The user's home folder, or NULL. */
+const char	*home_folder(void);
+/* A signal's name. */
+const char	*signal_name(int);
 /* The path of this world's socket or pipe. */
 const char	*world_socket_path(void);
 /* Add a line to the server's messages (show-messages). */

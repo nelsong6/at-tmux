@@ -34,6 +34,7 @@ enum event_kind {
 	EVENT_SERVER_LISTENING,	/* it accepts connections */
 	EVENT_SERVER_ENDING,	/* it is about to exit; text: why */
 	EVENT_LOOP_PASS,	/* each pass of the server loop; when: its time */
+	EVENT_QUEUE_PASS,	/* each pass of the queues: add what ran to answer */
 	EVENT_CHILD_EXITED,	/* pid, status: a child process ended */
 	EVENT_PANE_SPAWNED,	/* pane, pid */
 	EVENT_PANE_EXITED,	/* pane, pid, status: its program ended */
@@ -42,12 +43,14 @@ enum event_kind {
 	EVENT_CLIENT_LOST,	/* client */
 	EVENT_CLIENT_SESSION,	/* client, session; status 1 if it had none */
 	EVENT_SERVER_LOST,	/* a client process lost its server */
-	EVENT_OPTION_CHANGED,	/* name; session, tab, pane or none */
+	EVENT_OPTION_CHANGED,	/* name; data: the options it is in, for
+				   option_where and option_typed */
+	EVENT_OPTION_APPLIED,	/* name: a set option's effect is applied */
 	EVENT_CONFIG_LOADED,	/* text: the file sourced */
 	EVENT_DEFAULTS,		/* the built-in bindings are being made */
 	EVENT_NOTIFICATION,	/* name; session, tab, pane, client */
 	EVENT_CHANNEL_SIGNALLED, /* name: a wait-for channel */
-	EVENT_ERROR_LOGGED,	/* text */
+	EVENT_ERROR_LOGGED,	/* text: message; data: struct log_fields */
 	EVENT_CRASHING,		/* text: the cause */
 	EVENT_COMMAND_RUN,	/* text: the command; client */
 	EVENT_FORMAT_EXPANDING,	/* text: the format */
@@ -76,6 +79,13 @@ struct event_facts {
 	const void	*data;
 	size_t		 size;
 	int		 answer;	/* a listener's answer, 0 by default */
+};
+
+/* An error line's fields, as the log masked them. */
+struct log_fields {
+	const char	**keys;
+	const char	**values;
+	size_t		  n;
 };
 
 typedef void (*event_listener)(struct event_facts *, void *);

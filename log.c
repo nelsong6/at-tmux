@@ -127,6 +127,8 @@ log_record_open(void)
 static void
 log_record(logline_level level, const char *message, va_list ap)
 {
+	struct event_facts	 ef;
+	struct log_fields	 lf;
 	static logline_logger	*logger;
 	logline_field		 fields[LOG_FIELDS];
 	char			*owned[LOG_FIELDS];
@@ -160,7 +162,13 @@ log_record(logline_level level, const char *message, va_list ap)
 			keys[i] = fields[i].key;
 			values[i] = fields[i].value;
 		}
-		server_tool_error_logged(message, keys, values, n + 1);
+		lf.keys = keys;
+		lf.values = values;
+		lf.n = n + 1;
+		event_facts_init(&ef, EVENT_ERROR_LOGGED);
+		ef.text = message;
+		ef.data = &lf;
+		event_raise(&ef);
 	}
 	for (i = 0; i < n; i++)
 		free(owned[i]);

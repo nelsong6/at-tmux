@@ -68,7 +68,6 @@ struct args_command_state;
 struct client;
 struct cmd;
 struct cmd_find_state;
-struct cmdq_answer;
 struct cmdq_item;
 struct cmdq_list;
 struct cmdq_state;
@@ -1839,7 +1838,6 @@ struct client {
 	u_int			 pause_age;
 
 	pid_t			 pid;
-	void			*caller;	/* a tool's CallerFacts */
 	int			 fd;
 	int			 out_fd;
 	struct event		 event;
@@ -2926,10 +2924,8 @@ struct cmd_find_state *cmdq_get_source(struct cmdq_item *);
 struct key_event *cmdq_get_event(struct cmdq_item *);
 struct cmd_find_state *cmdq_get_current(struct cmdq_item *);
 int		  cmdq_get_flags(struct cmdq_item *);
-struct cmdq_answer *cmdq_get_answer(struct cmdq_item *);
 int		  cmdq_drop_commands(struct client *);
 int		  cmdq_empty(struct client *);
-void		  cmdq_set_answer(struct cmdq_state *, struct cmdq_answer *);
 struct cmdq_item *cmdq_get_command(struct cmd_list *, struct cmdq_state *);
 #define cmdq_get_callback(cb, data) cmdq_get_callback1(#cb, cb, data)
 struct cmdq_item *cmdq_get_callback1(const char *, cmdq_cb, void *);
@@ -3997,53 +3993,44 @@ void	tty_cells_upgrade_restore(struct upgrade_reader *, struct tty *);
 void	server_window_tty(struct client *);
 void	server_window_dispatch(struct client *, struct imsg *);
 
-/* server-tool.c */
-void	server_tool_dispatch(struct client *, struct imsg *);
-void	server_tool_print(struct cmdq_answer *, struct evbuffer *);
-void	server_tool_error(struct cmdq_answer *, const char *);
-void	server_tool_not_found(struct cmdq_answer *);
-struct At__Request;
-const struct At__Request *server_tool_request(struct cmdq_item *);
-int	server_tool_new_pane(struct cmdq_item *, struct window_pane *);
+/* answer.c: the core's commands answer through the sink (answer.h). */
+const struct answer_sink *cmdq_get_sink(struct cmdq_item *);
+void	answer_not_found(struct cmdq_item *);
+int	answer_new_pane(struct cmdq_item *, struct window_pane *);
+int	answer_new_window(struct cmdq_item *, struct winlink *,
+	    struct window_pane *);
+int	answer_new_session(struct cmdq_item *, struct session *);
+int	answer_query(struct cmdq_item *, struct format_tree *);
+void	answer_list(struct cmdq_item *);
+void	answer_add_record(struct cmdq_item *, struct format_tree *);
+int	answer_options(struct cmdq_item *);
+int	answer_add_option(struct cmdq_item *, struct options_entry *,
+	    const char *, int, int);
+int	answer_environment(struct cmdq_item *);
+int	answer_add_variable(struct cmdq_item *, struct environ_entry *);
+int	answer_captured(struct cmdq_item *, const char *, size_t);
+void	answer_popup_closed(struct cmdq_item *, int);
+struct evbuffer *answer_picker_rows(struct cmdq_item *);
+void	answer_picked(struct cmdq_item *, int, struct evbuffer *);
+void	format_typed_from_value(struct format_typed *, struct format_value *);
+
+/*
+ * requests/ (server-tool.c): what the roles and the move still call by name,
+ * until their own steps (ORD-23).
+ */
 int	server_tool_started(struct cmdq_item *, uint64_t, const char *, pid_t);
 int	server_tool_role_state(struct cmdq_item *, uint64_t, const char *, pid_t,
 	    int, int, long long, const char *, const char *);
-int	server_tool_new_window(struct cmdq_item *, struct winlink *,
-	    struct window_pane *);
-int	server_tool_new_session(struct cmdq_item *, struct session *);
-int	server_tool_query(struct cmdq_item *, struct format_tree *);
-void	server_tool_list(struct cmdq_item *);
-void	server_tool_add_record(struct cmdq_item *, struct format_tree *);
-int	server_tool_options(struct cmdq_item *);
-int	server_tool_add_option(struct cmdq_item *, struct options_entry *,
-	    const char *, int, int);
-int	server_tool_environment(struct cmdq_item *);
-int	server_tool_add_variable(struct cmdq_item *, struct environ_entry *);
-int	server_tool_captured(struct cmdq_item *, const char *, size_t);
-void	server_tool_popup_closed(struct cmdq_item *, int);
-struct evbuffer *server_tool_picker_rows(struct cmdq_item *);
-void	server_tool_picked(struct cmdq_item *, int, struct evbuffer *);
-void	server_tool_lost(struct client *);
-u_int	server_tool_loop(void);
-char	*server_tool_busy(struct client *);
-void	server_tool_upgrade_save(struct evbuffer *, struct client *);
-int	server_tool_upgrade_restore(struct upgrade_reader *, struct client *);
+int	server_tool_caller_pane(u_int, u_int *);
+char	*server_tool_busy(u_int);
+void	server_tool_upgrade_save(struct handover_writer *, u_int);
+int	server_tool_upgrade_restore(struct handover_reader *, u_int);
 void	server_tool_moved(void);
 void	server_tool_move_failed(const char *);
 u_int	server_tool_send_moving(pid_t, void *);
-void	server_tool_notify(const char *, struct client *, struct session *,
-	    struct window *, struct window_pane *);
-void	server_tool_pane_closed(struct window_pane *);
-void	server_tool_window_closed(struct window *);
-void	server_tool_option_changed(struct options *, const char *);
-void	server_tool_channel_signalled(const char *);
-void	server_tool_error_logged(const char *, const char **, const char **,
-	    size_t);
 void	server_tool_errors_export(void);
 void	server_tool_errors_exported(void);
 void	server_tool_errors_import(void);
-struct format_tree *server_tool_event_formats(struct cmdq_item *);
-char	*server_tool_event_value(struct format_tree *, const char *);
 
 /* tty-at.c */
 const char	*tty_at_version(void);
@@ -4105,6 +4092,10 @@ void		 server_crashing(const char *);
 
 /* objects.c */
 struct client	*client_by_id(u_int);
+
+/* started.c, server-move.c: registrations until their pieces move. */
+void			 roles_register(void);
+void			 move_register(void);
 
 /* server-low.c */
 void			 server_low_register(void);

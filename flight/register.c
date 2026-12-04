@@ -174,5 +174,5 @@ flight_register(void)
 	event_listen(EVENT_KEY_TAKEN, flight_on_key_taken, NULL);
 	event_listen(EVENT_KEY_SENT, flight_on_key_sent, NULL);
 	event_listen(EVENT_KEY_ANSWERED, flight_on_key_answered, NULL);
-	event_listen(EVENT_OPTION_CHANGED, flight_on_option, NULL);
+	event_listen(EVENT_OPTION_APPLIED, flight_on_option, NULL);
 }

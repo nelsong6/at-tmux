@@ -114,6 +114,42 @@ struct command_gate {
 };
 void	command_gate_set(const struct command_gate *);
 
+/* A command list and a queue state, both the core's. */
+struct command_list;
+struct command_state;
+
+/* A queue state for commands a piece queues for a client. */
+struct command_state *command_state_new(void);
+void	command_state_free(struct command_state *);
+struct answer_sink;
+/* Commands queued with this state fill their answers through the sink. */
+void	command_state_set_sink(struct command_state *,
+	    const struct answer_sink *, void *);
+
+/* Queue a list's commands for a client (they are copied). */
+void	command_queue_list(unsigned int, struct command_list *,
+	    struct command_state *);
+void	command_list_free(struct command_list *);
+/* Queue a function for a client, after what is queued; name is its log's. */
+typedef enum command_result (*command_callback)(struct command_item *,
+	    void *);
+void	command_queue_callback(unsigned int, const char *, command_callback,
+	    void *);
+/* Drop a client's commands not yet run: 1 if some still run. */
+int	command_queue_drop(unsigned int);
+/* Whether a client's queue is empty. */
+int	command_queue_empty(unsigned int);
+/* Run what a client has queued: how many ran. */
+unsigned int command_queue_next(unsigned int);
+
+/*
+ * Wait on a wait-for channel (signal or, with lock, its lock) without holding
+ * a queue: 1 if no wait is needed, else 0 and the callback is called with 1
+ * when signalled or locked, 0 when the server ends. Cancel by its data.
+ */
+int	channel_wait(const char *, int, void (*)(void *, int), void *);
+void	channel_wait_cancel(void *);
+
 /* Whether the command was given this flag. */
 int	command_has(struct command *, unsigned char);
 /* Print a line of the command's output. */

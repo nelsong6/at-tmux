@@ -1485,7 +1485,7 @@ upgrade_save_client(struct evbuffer *evb, struct client *c,
 	upw_u32(o, (uint32_t)(c->tty.bg + 1));
 	/* A tool's subscriptions, which only a build with tools writes. */
 	if (c->flags & CLIENT_TOOL)
-		server_tool_upgrade_save(o, c);
+		server_tool_upgrade_save((struct handover_writer *)o, c->id);
 	if (c->flags & CLIENT_CELLS) {
 		upw_u32(o, 0);	/* no side panel (upgrade_skip_panel) */
 		tty_cells_upgrade_save(o, &c->tty);
@@ -1640,7 +1640,8 @@ upgrade_restore_client(struct upgrade_reader *r)
 	c->tty.fg = (int)upr_u32(&o) - 1;
 	c->tty.bg = (int)upr_u32(&o) - 1;
 	if ((flags & CLIENT_TOOL) &&
-	    server_tool_upgrade_restore(&o, c) != 0) {
+	    server_tool_upgrade_restore((struct handover_reader *)&o,
+	    c->id) != 0) {
 		r->error = 1;
 		return;
 	}
@@ -1694,7 +1695,7 @@ upgrade_busy(void)
 		return (xstrdup("a command started by tmux is still running"));
 	if (server_pending_ttys() != 0)
 		return (xstrdup("a client is connecting"));
-	if ((reason = server_tool_busy(NULL)) != NULL)
+	if ((reason = server_tool_busy(ORDOS_NONE)) != NULL)
 		return (reason);
 	/*
 	 * Panes first: a client running a command is often the one asking for
@@ -1723,7 +1724,7 @@ upgrade_busy(void)
 			xasprintf(&reason, "client %s is closing", c->name);
 		else if (c->flags & CLIENT_TOOL) {
 			/* An idle tool is carried; a request runs first. */
-			reason = server_tool_busy(c);
+			reason = server_tool_busy(c->id);
 		} else if ((c->flags & CLIENT_CELLS) &&
 		    ((c->tty.flags & TTY_OSC52QUERY) ||
 		    !TAILQ_EMPTY(&c->input_requests)))

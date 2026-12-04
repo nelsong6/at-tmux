@@ -721,6 +721,84 @@ cmd_add_event_arg(struct cmd *cmd, u_int position, const char *field)
 }
 
 /*
+ * The formats a hook's event gives its actions: the hook's own (hook_pane
+ * and the rest, as notify.c captured them) and its subject's, the pane,
+ * window or session the event is about, while it still exists.
+ */
+static struct format_tree *
+cmd_event_formats(struct cmdq_item *item)
+{
+	struct format_tree	*ft;
+	struct cmd_find_state	 fs, *current = cmdq_get_current(item);
+	struct window_pane	*wp = NULL;
+	struct window		*w = NULL;
+	struct session		*s = NULL;
+	char			*id;
+	int			 hooked = 0, found = -1;
+
+	ft = format_create(NULL, item, FORMAT_NONE, 0);
+	if ((id = format_lookup(ft, "hook_pane")) != NULL) {
+		wp = window_pane_find_by_id_str(id);
+		free(id);
+		hooked = 1;
+	}
+	if ((id = format_lookup(ft, "hook_window")) != NULL) {
+		w = window_find_by_id_str(id);
+		free(id);
+		hooked = 1;
+	}
+	if ((id = format_lookup(ft, "hook_session")) != NULL) {
+		s = session_find_by_id_str(id);
+		free(id);
+		hooked = 1;
+	}
+	if (wp != NULL)
+		found = cmd_find_from_pane(&fs, wp, 0);
+	else if (!hooked && cmd_find_valid_state(current)) {
+		cmd_find_copy_state(&fs, current);
+		found = 0;
+	} else if (w != NULL && s != NULL)
+		found = cmd_find_from_session_window(&fs, s, w, 0);
+	else if (w != NULL)
+		found = cmd_find_from_window(&fs, w, 0);
+	else if (s != NULL) {
+		cmd_find_from_session(&fs, s, 0);
+		found = 0;
+	}
+	if (found == 0)
+		format_defaults(ft, NULL, fs.s, fs.wl, fs.wp);
+	return (ft);
+}
+
+/*
+ * A field's value for a hook's action. The subject's ids and names are the
+ * ones the event captured, so a pane gone by then (pane-exited) still names
+ * itself.
+ */
+static char *
+cmd_event_value(struct format_tree *ft, const char *field)
+{
+	static const char	*captured[][2] = {
+		{ "pane_id", "hook_pane" },
+		{ "window_id", "hook_window" },
+		{ "window_name", "hook_window_name" },
+		{ "session_id", "hook_session" },
+		{ "session_name", "hook_session_name" },
+		{ "client_name", "hook_client" },
+	};
+	char			*value;
+	u_int			 i;
+
+	for (i = 0; i < nitems(captured); i++) {
+		if (strcmp(field, captured[i][0]) != 0)
+			continue;
+		if ((value = format_lookup(ft, captured[i][1])) != NULL)
+			return (value);
+	}
+	return (format_lookup(ft, field));
+}
+
+/*
  * The command as it runs for an item: a copy with the arguments the event
  * fills, from the fields of the event's subject; NULL if none are filled. An
  * argument whose field has no value is empty.
@@ -736,9 +814,9 @@ cmd_fill_event_args(struct cmd *cmd, struct cmdq_item *item)
 	if (cmd->nevent_args == 0)
 		return (NULL);
 	new_cmd = cmd_copy(cmd, 0, NULL);
-	ft = server_tool_event_formats(item);
+	ft = cmd_event_formats(item);
 	for (i = 0; i < cmd->nevent_args; i++) {
-		value = server_tool_event_value(ft, cmd->event_args[i].field);
+		value = cmd_event_value(ft, cmd->event_args[i].field);
 		args_set_string(new_cmd->args, cmd->event_args[i].position,
 		    value != NULL ? value : "");
 		free(value);

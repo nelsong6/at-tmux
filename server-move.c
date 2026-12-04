@@ -2281,3 +2281,35 @@ server_move_started_died(pid_t pid, const char *role, const char *how,
 	log_debug("%s: %s (pid %ld) %s, output in %s", __func__, role, (long)pid,
 	    how, log == NULL ? "nothing" : log);
 }
+
+/* Waits on a move, as the core's registry calls them (handover.h). */
+static int
+server_move_waits_wait(uint64_t id, move_wait_cb cb, void *data,
+    void **answer, char **cause)
+{
+	struct At__MoveAnswer	*m = NULL;
+	int			 r;
+
+	r = server_move_wait(id, (server_move_wait_cb)cb, data, &m, cause);
+	*answer = m;
+	return (r);
+}
+
+static void
+server_move_waits_carried(uint64_t id, move_wait_cb cb, void *data)
+{
+	server_move_wait_carried(id, (server_move_wait_cb)cb, data);
+}
+
+static const struct move_waits server_move_waits = {
+	.wait = server_move_waits_wait,
+	.cancel = server_move_wait_cancel,
+	.carried = server_move_waits_carried
+};
+
+/* The move's registrations with the core (ORD-23), before it starts. */
+void
+move_register(void)
+{
+	move_waits_register(&server_move_waits);
+}

@@ -928,8 +928,8 @@ unknown_pane:
 static void
 cmd_find_not_found(struct cmdq_item *item)
 {
-	if (item != NULL && cmdq_get_answer(item) != NULL)
-		server_tool_not_found(cmdq_get_answer(item));
+	if (item != NULL && answer_wanted((struct command_item *)item))
+		answer_not_found(item);
 }
 
 /*
@@ -955,7 +955,7 @@ cmd_find_target(struct cmd_find_state *fs, struct cmdq_item *item,
 	 */
 	if (flags & CMD_FIND_CANFAIL) {
 		if (target != NULL && *target != '\0' && item != NULL &&
-		    cmdq_get_answer(item) != NULL)
+		    answer_wanted((struct command_item *)item))
 			flags &= ~CMD_FIND_CANFAIL;
 		else
 			flags |= CMD_FIND_QUIET;

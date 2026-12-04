@@ -169,6 +169,7 @@ set(TMUX_SOURCES
     mode-tree.c
     names.c
     notify.c
+    answer.c
     objects.c
     options.c
     options-table.c

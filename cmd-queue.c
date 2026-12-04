@@ -94,7 +94,8 @@ struct cmdq_state {
 	 * print, their errors and their typed results go into it, not to a
 	 * client. Hooks get a state of their own, so never answer.
 	 */
-	struct cmdq_answer	*answer;
+	const struct answer_sink *sink;
+	void			*sink_data;
 };
 
 /* Command queue. */
@@ -215,18 +216,34 @@ cmdq_get_flags(struct cmdq_item *item)
 	return (item->state->flags);
 }
 
-/* Get the tool's answer an item gives, or NULL when it answers no tool. */
-struct cmdq_answer *
-cmdq_get_answer(struct cmdq_item *item)
+/* Whether a sink takes the answer of an item's commands (answer.h). */
+int
+answer_wanted(struct command_item *item)
 {
-	return (item->state->answer);
+	return (((struct cmdq_item *)item)->state->sink != NULL);
 }
 
-/* Make the commands of a state answer a tool's request. */
-void
-cmdq_set_answer(struct cmdq_state *state, struct cmdq_answer *answer)
+/* What the piece that set the sink keeps there. */
+void *
+answer_data(struct command_item *item)
 {
-	state->answer = answer;
+	return (((struct cmdq_item *)item)->state->sink_data);
+}
+
+/* The sink of an item's commands, or NULL. */
+const struct answer_sink *
+cmdq_get_sink(struct cmdq_item *item)
+{
+	return (item->state->sink);
+}
+
+/* Make the commands of a state answer through a sink (command.h). */
+void
+command_state_set_sink(struct command_state *state,
+    const struct answer_sink *sink, void *data)
+{
+	((struct cmdq_state *)state)->sink = sink;
+	((struct cmdq_state *)state)->sink_data = data;
 }
 
 /* Create a new state. */
@@ -949,8 +966,9 @@ cmdq_guard(struct cmdq_item *item, const char *guard, int flags)
 void
 cmdq_print_data(struct cmdq_item *item, struct evbuffer *evb)
 {
-	if (item->state->answer != NULL) {
-		server_tool_print(item->state->answer, evb);
+	if (item->state->sink != NULL) {
+		item->state->sink->print((struct command_item *)item,
+		    (const char *)EVBUFFER_DATA(evb), EVBUFFER_LENGTH(evb));
 		return;
 	}
 	server_client_print(item->client, 1, evb);
@@ -995,8 +1013,8 @@ cmdq_error(struct cmdq_item *item, const char *fmt, ...)
 	    cmd != NULL ? cmd_get_entry(cmd)->name : NULL, "error", msg,
 	    (char *)NULL);
 
-	if (item->state->answer != NULL) {
-		server_tool_error(item->state->answer, msg);
+	if (item->state->sink != NULL) {
+		item->state->sink->error((struct command_item *)item, msg);
 		free(msg);
 		return;
 	}

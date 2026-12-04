@@ -352,9 +352,12 @@ window_create(u_int sx, u_int sy, u_int xpixel, u_int ypixel)
 static void
 window_destroy(struct window *w)
 {
+	struct event_facts	 ef;
 	log_debug("window @%u destroyed (%d references)", w->id, w->references);
 	session_set_window_destroyed(w);
-	server_tool_window_closed(w);
+	event_facts_init(&ef, EVENT_TAB_CLOSED);
+	ef.tab = w->id;
+	event_raise(&ef);
 
 	window_unzoom(w, 0);
 	RB_REMOVE(windows, &windows, w);
@@ -1012,10 +1015,13 @@ window_pane_create(struct window *w, u_int sx, u_int sy, u_int hlimit)
 static void
 window_pane_destroy(struct window_pane *wp)
 {
+	struct event_facts	 ef;
 	struct window_pane_resize	*r;
 	struct window_pane_resize	*r1;
 
-	server_tool_pane_closed(wp);
+	event_facts_init(&ef, EVENT_PANE_GONE);
+	ef.pane = wp->id;
+	event_raise(&ef);
 	started_pane_gone(wp);
 	window_pane_reset_mode_all(wp);
 	window_pane_release(wp);

@@ -531,7 +531,8 @@ server_loop(void)
 			if (c->flags & (CLIENT_IDENTIFIED|CLIENT_TOOL))
 				items += cmdq_next(c);
 		}
-		items += server_tool_loop();
+		event_facts_init(&ef, EVENT_QUEUE_PASS);
+		items += event_raise(&ef);
 	} while (items != 0);
 
 	server_client_loop();

@@ -80,7 +80,7 @@ picker_close(int status, void *arg)
 	struct client	*c = pk->c;
 
 	/* A tool's Picker is answered with the pick, typed. */
-	server_tool_picked(pk->item, status, pk->out);
+	answer_picked(pk->item, status, pk->out);
 	if (status == 0 && c != NULL && (~c->flags & CLIENT_DEAD) &&
 	    EVBUFFER_LENGTH(pk->out) != 0)
 		file_print_buffer(c, EVBUFFER_DATA(pk->out),
@@ -213,7 +213,7 @@ cmd_display_picker_exec(struct cmd *self, struct cmdq_item *item)
 	}
 
 	/* A tool's Picker gives its rows typed. */
-	if ((rows = server_tool_picker_rows(item)) != NULL) {
+	if ((rows = answer_picker_rows(item)) != NULL) {
 		n = picker_open(pk, EVBUFFER_DATA(rows), EVBUFFER_LENGTH(rows));
 		evbuffer_free(rows);
 		return (n != 0 ? CMD_RETURN_ERROR : CMD_RETURN_WAIT);

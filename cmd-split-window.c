@@ -269,7 +269,7 @@ cmd_split_window_exec(struct cmd *self, struct cmdq_item *item)
 	server_redraw_window(wp->window);
 	server_status_session(s);
 
-	if (server_tool_new_pane(item, new_wp))
+	if (answer_new_pane(item, new_wp))
 		; /* a tool's answer is the new pane */
 	else if (args_has(args, 'P')) {
 		if ((template = args_get(args, 'F')) == NULL)

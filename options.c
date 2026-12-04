@@ -46,13 +46,109 @@ static TAILQ_HEAD(, options_change) options_changes =
     TAILQ_HEAD_INITIALIZER(options_changes);
 static u_int	options_changing;
 
+/*
+ * Where options are (options.h): their scope and, unless global, their owner.
+ * 0, or -1 if they are no session's, tab's or pane's.
+ */
+int
+option_where(const void *options, int *scope, u_int *session, u_int *tab,
+    u_int *pane)
+{
+	const struct options	*oo = options;
+	struct session		*s;
+	struct window		*w;
+	struct window_pane	*wp;
+
+	*session = *tab = *pane = ORDOS_NONE;
+	if (oo == global_options) {
+		*scope = OPTION_SERVER;
+		return (0);
+	}
+	if (oo == global_s_options) {
+		*scope = OPTION_SESSION;
+		return (0);
+	}
+	if (oo == global_w_options) {
+		*scope = OPTION_TAB;
+		return (0);
+	}
+	RB_FOREACH(s, sessions, &sessions) {
+		if (s->options == oo) {
+			*scope = OPTION_SESSION;
+			*session = s->id;
+			return (0);
+		}
+	}
+	RB_FOREACH(w, windows, &windows) {
+		if (w->options == oo) {
+			*scope = OPTION_TAB;
+			*tab = w->id;
+			return (0);
+		}
+		TAILQ_FOREACH(wp, &w->panes, entry) {
+			if (wp->options == oo) {
+				*scope = OPTION_PANE;
+				*pane = wp->id;
+				return (0);
+			}
+		}
+	}
+	return (-1);
+}
+
+/*
+ * An option's value in these options, typed as the options table says: 1, or
+ * 0 when it has none of its own.
+ */
+int
+option_typed(const void *options, const char *name, struct format_typed *typed)
+{
+	struct options				*oo = (struct options *)options;
+	const struct options_table_entry	*oe;
+	struct options_entry			*o;
+
+	memset(typed, 0, sizeof *typed);
+	if ((o = options_get_only(oo, name)) == NULL)
+		return (0);
+	oe = options_table_entry(o);
+	typed->set = 1;
+	if (oe != NULL && oe->type == OPTIONS_TABLE_NUMBER) {
+		typed->type = FORMAT_TYPED_NUMBER;
+		typed->number = options_get_number(oo, name);
+	} else if (oe != NULL && oe->type == OPTIONS_TABLE_FLAG) {
+		typed->type = FORMAT_TYPED_FLAG;
+		typed->flag = options_get_number(oo, name) != 0;
+	} else {
+		typed->type = FORMAT_TYPED_TEXT;
+		typed->text = options_to_string(o, -1, 0);
+	}
+	return (1);
+}
+
+/*
+ * Tell the pieces an option is set or unset, whatever set it: set-option, a
+ * command such as rename-window or toggle-status-bars, the sessions role
+ * itself. The options it is in go as the event's data, which a listener asks
+ * about only if it wants to.
+ */
+static void
+options_tell_changed(struct options *oo, const char *name)
+{
+	struct event_facts	ef;
+
+	event_facts_init(&ef, EVENT_OPTION_CHANGED);
+	ef.name = name;
+	ef.data = oo;
+	event_raise(&ef);
+}
+
 static void
 options_changed(struct options *oo, const char *name)
 {
 	struct options_change	*oc;
 
 	if (options_changing == 0) {
-		server_tool_option_changed(oo, name);
+		options_tell_changed(oo, name);
 		return;
 	}
 	TAILQ_FOREACH(oc, &options_changes, entry) {
@@ -81,7 +177,7 @@ options_change_end(void)
 		return;
 	while ((oc = TAILQ_FIRST(&options_changes)) != NULL) {
 		TAILQ_REMOVE(&options_changes, oc, entry);
-		server_tool_option_changed(oc->oo, oc->name);
+		options_tell_changed(oc->oo, oc->name);
 		free(oc->name);
 		free(oc);
 	}
@@ -1408,7 +1504,7 @@ options_push_changes(const char *name)
 		RB_FOREACH(wp, window_pane_tree, &all_window_panes)
 			window_pane_default_cursor(wp);
 	}
-	event_raise_name(EVENT_OPTION_CHANGED, name);
+	event_raise_name(EVENT_OPTION_APPLIED, name);
 	if (strcmp(name, "fill-character") == 0) {
 		RB_FOREACH(w, windows, &windows)
 			window_set_fill_character(w);

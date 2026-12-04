@@ -416,7 +416,7 @@ cmd_new_window_app(struct cmdq_item *item, struct args *args,
 			relaunched = wp;
 	}
 
-	if (server_tool_new_window(item, wl, w->active))
+	if (answer_new_window(item, wl, w->active))
 		; /* a tool's answer is the window */
 	else if (args_has(args, 'P')) {
 		if ((template = args_get(args, 'F')) == NULL)
@@ -541,7 +541,7 @@ cmd_new_window_exec(struct cmd *self, struct cmdq_item *item)
 		}
 		free(expanded);
 		if (new_wl != NULL) {
-			server_tool_new_window(item, new_wl, NULL);
+			answer_new_window(item, new_wl, NULL);
 			if (wc != NULL) {
 				new_window_switch(wc, s, new_wl);
 				return (CMD_RETURN_NORMAL);
@@ -612,7 +612,7 @@ cmd_new_window_exec(struct cmd *self, struct cmdq_item *item)
 	} else
 		server_status_session_group(s);
 
-	if (server_tool_new_window(item, new_wl, NULL))
+	if (answer_new_window(item, new_wl, NULL))
 		; /* a tool's answer is the window */
 	else if (args_has(args, 'P')) {
 		if ((template = args_get(args, 'F')) == NULL)

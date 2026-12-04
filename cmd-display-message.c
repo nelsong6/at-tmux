@@ -130,7 +130,7 @@ cmd_display_message_exec(struct cmd *self, struct cmdq_item *item)
 	format_defaults(ft, c, s, wl, wp);
 
 	/* A tool's Query: the target's fields, typed, with no template. */
-	if (server_tool_query(item, ft)) {
+	if (answer_query(item, ft)) {
 		format_free(ft);
 		return (CMD_RETURN_NORMAL);
 	}

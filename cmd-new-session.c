@@ -120,7 +120,7 @@ cmd_new_session_exec(struct cmd *self, struct cmdq_item *item)
 		if (as != NULL) {
 			/* A tool has no screen to attach: the session is its answer. */
 			if (c != NULL && (c->flags & CLIENT_TOOL)) {
-				server_tool_new_session(item, as);
+				answer_new_session(item, as);
 				free(newname);
 				return (CMD_RETURN_NORMAL);
 			}
@@ -346,7 +346,7 @@ cmd_new_session_exec(struct cmd *self, struct cmdq_item *item)
 	}
 
 	/* Print if requested. */
-	if (server_tool_new_session(item, s))
+	if (answer_new_session(item, s))
 		; /* a tool's answer is the session */
 	else if (args_has(args, 'P')) {
 		if ((template = args_get(args, 'F')) == NULL)

@@ -116,6 +116,12 @@ handover_done(struct handover_reader *obj)
 	free(obj);
 }
 
+size_t
+handover_left(struct handover_reader *r)
+{
+	return (HR(r)->left);
+}
+
 int
 handover_failed(struct handover_reader *r)
 {

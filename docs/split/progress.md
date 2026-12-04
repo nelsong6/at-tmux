@@ -127,6 +127,71 @@ is not taking effect there yet (asked join-ordos-2 for the compile line).
   headers 0; flight files including tmux.h 0 (the 4 field names the script reports are
   public-header members: `.exec`, `discarded`, `ended`, `value`).
 
+## Step 3b: requests (done)
+
+- Moved: `server-tool.c` into `requests/`, with `requests/requests.h` (public headers, the
+  platform's, and the language's messages `at/wire.pb-c.h` only) and `requests/glue.c`.
+- **The one known reach** (the hub's ruling, option A): the language's generated glue
+  (at-protocol `gen/c/at-glue.c`, 7,793 lines) builds tmux's own argument values and calls the
+  core by tmux's names, and `at-glue.h` includes tmux.h. `requests/glue.c` is the only
+  requests file that includes it: it carries the hooks the glue declares (the answer
+  setters, the caller's pane, the program word, the `extra` hooks, all unchanged) and gives
+  server-tool.c the glue under requests' own names (`requests_commands`,
+  `requests_field_name`, `requests_nfields`, `requests_field_at`). The measure reports it apart
+  as a known reach, not folded into the counts. It ends when the glue's generator targets the
+  public command interface, in the names phase (when the language's requests are
+  regenerated for noun-then-verb commands). What the generator would need from the public
+  interface, in ordos's words (today's tmux names in brackets):
+  1. reading a command's arguments: `command_args_has` (args_has, 506 calls),
+     `command_args_get` (args_get, 209), `command_args_string` (args_string),
+     `command_args_count` (args_count), `command_args_first_value` and
+     `command_args_next_value` (args_first_value, args_next_value), and the value type
+     `struct command_value` (struct args_value), with `command_values_free`
+     (args_free_values);
+  2. building commands: `command_list_new`, `command_list_append`, `command_list_free`
+     (cmd_list_new, cmd_list_append, cmd_list_free; the last is public already), and
+     `command_parse_values` (cmd_parse over argument values);
+  3. a hook's event arguments: `command_add_event_arg` (cmd_add_event_arg);
+  4. a command's entry and arguments: `command_entry_of` and `command_args_of` (cmd_get_entry,
+     cmd_get_args), for `at_glue_cmd_to_request`.
+- The core's 28 by-name calls into requests became: the answer sink (17; `answer.h`: each
+  core command calls the core's `answer_*`, which go to the sink a queue state carries;
+  `cmdq_set_answer`/`cmdq_get_answer` became `command_state_set_sink` and
+  `answer_wanted`/`answer_data`), the connection handler for REQUEST (500), and events: a
+  notification, a pane gone, a tab closed, a channel signalled, an error logged (with its
+  fields), an option changed (its options as opaque data; requests asks `option_where` and
+  `option_typed` only when a tool wants the event, as before), a client lost, and each pass of
+  the queues (`EVENT_QUEUE_PASS`, whose answer counts what ran). A hook's event arguments
+  (`server_tool_event_formats`, `_value`) never touched the language: they moved into cmd.c.
+- requests' own state the core held moved into requests: a tool's caller facts
+  (`struct client`'s `caller` field is gone; requests keeps them by client number). A client a
+  piece holds past its end (`client_hold`/`client_release`) stays findable by its number.
+- requests no longer names roles or the move: a tool connecting is `EVENT_TOOL_CONNECTED`, which
+  roles hears (`roles_register` in started.c, called from the entry until roles moves); the
+  processes roles owns are asked through `process_owner` (roles registers `started_has_pid`);
+  a WaitMove waits through the core's `move_wait` registry, which the move fills
+  (`move_register` in server-move.c). The flight listener for record-output now hears
+  `EVENT_OPTION_APPLIED`, the name for "an option's effect is applied", apart from requests'
+  "an option is set".
+- What roles and the move still call in requests by name (they move in their own steps):
+  `server_tool_started`, `_role_state`, `_caller_pane` (now by client number), `_busy`,
+  `_upgrade_save`/`_restore` (now through the public hand-over encoding), `_moved`,
+  `_move_failed`, `_send_moving`, and the kept errors' export and import.
+- Measured: core calls into requests by name 0; requests calls into the core outside the
+  public headers 0; requests files including tmux.h 0, glue.c reported apart; requests names
+  no other piece but the platform. (The field names the script lists are the language's
+  message fields.)
+
+## What has run where
+
+| Head | Step | Windows here (-j 4) | upstairspc |
+| --- | --- | --- | --- |
+| 2f5b71e4 | 1 frame | built | Windows and Linux: fmt, build, clippy, Rust tests (events 12, requests 30 + 12 ignored, window 21; Linux 12, 13 + 5, 21) |
+| be9a400c | 2 platform | built | Windows: fmt, build, clippy, tests as above; Linux build failed to link (`nitems`) |
+| 71a74086 | nitems fix | built | Windows regress invalid (Defender quarantined the build's tmux.exe, 10 of 74 ran) |
+| 007fc0f3 | 3a flight | built | the runner's last full cycle (both regress suites) is running on it |
+| (next) | 3b requests | built, Rust tests compiled, not run | nothing |
+
 ## Next
 
-Step 3: requests, the window link, roles. Then the move; then the crates.
+Step 3: the window link, roles. Then the move; then the crates.

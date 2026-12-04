@@ -19,6 +19,9 @@ unsafe extern "C" {
     /// Each piece's registration with the sessions core (ORD-23): its commands,
     /// options, event listeners and the rest, before the core starts.
     fn flight_register();
+    fn requests_register();
+    fn roles_register();
+    fn move_register();
     /// cmd-start-program.c: the world's file name in its folder.
     fn at_tmux_set_world_file(name: *const c_char);
     /// at-programs.c: the program table the world's build compiled in.
@@ -76,6 +79,9 @@ fn register() {
     // any of them is read.
     ONCE.call_once(|| unsafe {
         flight_register();
+        requests_register();
+        roles_register();
+        move_register();
     });
 }
 

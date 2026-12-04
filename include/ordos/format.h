@@ -35,6 +35,39 @@ struct format_place {
  */
 typedef char *(*format_field_cb)(const struct format_place *);
 
+/* A format tree the core made (a record of one object); the core's own. */
+struct format_record;
+
+/* A field's value as its callback types it. */
+enum format_typed_type {
+	FORMAT_TYPED_TEXT,
+	FORMAT_TYPED_NUMBER,
+	FORMAT_TYPED_FLAG,
+	FORMAT_TYPED_TIME,
+	FORMAT_TYPED_PANE,
+	FORMAT_TYPED_TAB,
+	FORMAT_TYPED_SESSION
+};
+struct format_typed {
+	enum format_typed_type	 type;
+	int			 set;	/* 0: no value */
+	char			*text;	/* allocated; the reader frees it */
+	long long		 number;
+	int			 flag;
+	long long		 time;	/* unix ms */
+	unsigned int		 id;	/* a pane, tab or session */
+};
+
+struct command_item;
+/* A record of nothing, for a command item (its client and caller only). */
+struct format_record *format_record_new(struct command_item *);
+void		 format_record_free(struct format_record *);
+/* A variable's value as #{key} shows it, allocated, or NULL. */
+char		*format_record_lookup(struct format_record *, const char *);
+/* A field typed; 0 if key is not a field. */
+int		 format_record_field(struct format_record *, const char *,
+		     struct format_typed *);
+
 /*
  * Add the field #{name}. A name the core or another piece has is fatal; the
  * core's own table is looked in first.

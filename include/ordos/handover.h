@@ -51,6 +51,8 @@ const void	*handover_get_data(struct handover_reader *, size_t *);
 /* The next object, to read its fields from; free it with handover_done. */
 struct handover_reader *handover_get_object(struct handover_reader *);
 void		 handover_done(struct handover_reader *);
+/* How many bytes are left to read. */
+size_t		 handover_left(struct handover_reader *);
 /* Whether anything read so far was short or malformed. */
 int		 handover_failed(struct handover_reader *);
 
@@ -79,6 +81,23 @@ struct handover_part {
 	void	 (*start)(void);	/* the old build has gone */
 	void	 (*moved)(void);	/* everything is up */
 };
+
+/*
+ * Waiting on a move (a tool's WaitMove), which the move answers: wait returns 1
+ * with the answer now, 0 if it will call back, -1 with a cause; carried
+ * resumes a wait handed over by the old build. The answer is the language's
+ * MoveAnswer, given to the waiter.
+ */
+typedef void (*move_wait_cb)(void *, void *, const char *);
+struct move_waits {
+	int	(*wait)(uint64_t, move_wait_cb, void *, void **, char **);
+	void	(*cancel)(void *);
+	void	(*carried)(uint64_t, move_wait_cb, void *);
+};
+void	move_waits_register(const struct move_waits *);
+int	move_wait(uint64_t, move_wait_cb, void *, void **, char **);
+void	move_wait_cancel(void *);
+void	move_wait_carried(uint64_t, move_wait_cb, void *);
 
 /* A piece's part, registered at start; the move orders and runs them. */
 void	handover_part_register(const struct handover_part *);
