@@ -1117,7 +1117,7 @@ Forgejo.
 under the names the organization will have, applies each one's stand-alone change, and with `--build` runs
 `cargo build -j 4` in each in the order below (one shared target folder, below-normal priority).
 `--history` makes each repo by `git filter-repo` from a clone, with the paths below, and commits the
-stand-alone change in it. Run here: see "What has run where".
+stand-alone change in it (it needs `git filter-repo` on PATH: a pip install of git-filter-repo into the scratch folder, its folder on PYTHONPATH). Run here at 9ba06897, with and without history: every repo built against the others; see "What has run where".
 
 ### What each repo takes
 
@@ -1138,7 +1138,7 @@ history and blame carry on: after the renames each lands on the same name it had
 Every repo also takes COPYING (tmux's ISC licence) and `.cargo/config.toml` (the static C runtime, `/MT`, as
 the CMake release links it: a dependency's cargo config doesn't reach a repo's own tests).
 
-What stays with at-tmux (38 files at aa8948a2, the script writes them out): the CMake build and its packaging
+What stays with at-tmux (37 files at 9ba06897, the script writes them out as stays-in-at-tmux.txt): the CMake build and its packaging
 (CMakeLists.txt, CMakePresets.json, vcpkg.json, which build and release the live tmux until the cutover), the
 autotools build (Makefile.am, configure.ac, autogen.sh, mdoc2man.awk), at-app.json (the live install's),
 `.github/`, `.travis.yml`, `.githooks/`, AGENTS.md, CLAUDE.md, TESTING.md, TODO.md, README.ja,
@@ -1251,6 +1251,7 @@ its stand-alone commit, its first release tag (`release-module`), then the next 
 | 0e7c0b60, 6c758fe5, 4a79e4f4, e3009cc0 | the crates, the defaults to the entry | throwaway tree (at-protocol 1ebf960 at the att-55-ordos-names place): cargo build --tests -j 4, no warnings; clippy --workspace --all-targets -D warnings; fmt; WSL check over 183 files | full cycle asked of runner-4 on e3009cc0 |
 | aa8948a2 | bridge test by the label; the new build's last steps logged | throwaway tree: cargo build --tests -j 4, clippy --workspace --all-targets -D warnings, fmt; WSL check on server.c and move/conductor.c (only glibc 2.31's strlcpy) | runner-4: the bridge test, Windows, once: passed (1 passed, 1.89 s, nothing left running). Full cycle (647fd64a's never started): Windows fmt 0, build 0, clippy 0; events 17 passed 1 ignored, requests 37 passed 13 ignored, window 27 passed; regress running. Linux: fmt 0, clippy 0, build FAILED: the tmux bin didn't link, undefined `__b64_pton` and `__b64_ntop` (sessions' image-kitty.c, input.c, tty-keys.c, tty.c), no `-lresolv` on the line: the crates dropped the single crate's `resolv` and `m` |
 | 9ba06897 | ordos-platform links resolv and m on Linux (config/linux.h's HAVE_B64_NTOP) | clippy --workspace --all-targets -D warnings, fmt (Windows; the change is under `!windows`, so Windows' results on aa8948a2 stand) | the Linux half asked of runner-4 |
+| 9ba06897 | the split's last step, proved here | `docs/split/extract.py` without history at aa8948a2 and with history (git filter-repo 2.47.0) at 9ba06897, each with `--build`: every repo built on Windows against the others in the order, cargo build -j 4 at below-normal priority, the entry linking the `tmux` binary: platform, sessions, flight, roles, requests, window, move, ordos. With history the repos hold 470, 9471, 27, 76, 44, 132, 60 and 458 commits; a file's history there matches at-tmux's across the split (roles' started.c 29 commits, window's tty-at.c 18, move's server-move.c 43, the entry's defaults/at-defaults.c 38; platform's include/compat.h goes back to 2009). Not done: a Linux build of the separate repos, the pieces' tests apart (they have none), anything on Forgejo | nothing |
 
 The WSL checks are `gcc -fsyntax-only` with build.rs's Linux flags; WSL here is Ubuntu 20.04
 (glibc 2.31), which lacks `strlcpy`, `strlcat` and `closefrom`, so those three are reported
