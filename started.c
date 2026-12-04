@@ -95,6 +95,7 @@ struct started {
 	u_int			 pane;	/* the pane it is the program of, + 1 */
 	time_t			 when;
 	pid_t			 prev;	/* a successor's asker, until it is up */
+	int			 held;	/* holds a person's; the move keeps it */
 #ifdef _WIN32
 	HANDLE			 process;
 	HANDLE			 prev_process;
@@ -264,12 +265,12 @@ started_save(void)
 		win32_pane_job_name(st->pid, job, sizeof job);
 #endif
 		/*
-		 * pid,id,readiness,ready,job,pane,role then the words: list-roles
-		 * reads the pid.
+		 * pid,id,readiness,ready,job,pane,role,held then the words:
+		 * list-roles reads the pid.
 		 */
-		evbuffer_add_printf(evb, "%ld,%llu,%d,%d,%s,%u,%s", (long)st->pid,
-		    (unsigned long long)st->id, (int)st->readiness, st->ready, job,
-		    st->pane, st->role);
+		evbuffer_add_printf(evb, "%ld,%llu,%d,%d,%s,%u,%s,%d",
+		    (long)st->pid, (unsigned long long)st->id, (int)st->readiness,
+		    st->ready, job, st->pane, st->role, st->held);
 		for (i = 0; i < st->argc; i++)
 			evbuffer_add_printf(evb, "\t%s", st->argv[i]);
 		evbuffer_add(evb, "\n", 1);
@@ -1026,9 +1027,9 @@ started_adopt(void)
 {
 	struct options_entry	*o;
 	char			*copy, *line, *next, *tab, *end, *name;
-	char			*fields, job[128], role[128];
+	char			*fields, *field[8], job[128], role[128];
 	char			**argv;
-	int			 argc, readiness, ready;
+	int			 argc, readiness, ready, held, n;
 	u_int			 pane;
 	unsigned long long	 id;
 	pid_t			 pid;
@@ -1054,10 +1055,35 @@ started_adopt(void)
 		*job = '\0';
 		*role = '\0';
 		pane = 0;
+		held = 0;
+		/*
+		 * Split on commas, so an empty field (a job name off Windows) is
+		 * read as empty and the ones after it still are; an older build's
+		 * record has fewer fields.
+		 */
+		n = 0;
 		if (*fields == ',') {
-			sscanf(fields + 1, "%llu,%d,%d,%127[^,\t],%u,%127[^,\t]", &id,
-			    &readiness, &ready, job, &pane, role);
+			fields++;
+			while (n < 7 && fields != NULL) {
+				field[n++] = fields;
+				if ((fields = strchr(fields, ',')) != NULL)
+					*fields++ = '\0';
+			}
 		}
+		if (n > 0)
+			id = strtoull(field[0], NULL, 10);
+		if (n > 1)
+			readiness = (int)strtol(field[1], NULL, 10);
+		if (n > 2)
+			ready = (int)strtol(field[2], NULL, 10);
+		if (n > 3)
+			strlcpy(job, field[3], sizeof job);
+		if (n > 4)
+			pane = (u_int)strtoul(field[4], NULL, 10);
+		if (n > 5)
+			strlcpy(role, field[5], sizeof role);
+		if (n > 6)
+			held = (int)strtol(field[6], NULL, 10);
 #ifdef _WIN32
 		h = OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,
 		    FALSE, (DWORD)pid);
@@ -1100,6 +1126,7 @@ started_adopt(void)
 		}
 		st->readiness = readiness;
 		st->ready = ready;
+		st->held = held;
 		free(name);
 		cmd_free_argv(argc, argv);
 #ifdef _WIN32
@@ -1178,6 +1205,30 @@ started_told(pid_t pid)
 		return (-1);
 	started_set_ready(st);
 	return (0);
+}
+
+/*
+ * Start id holds something a person started (start-program -H, tmux-throwaway's
+ * hold): the move leaves it on its build and answers it kept.
+ */
+void
+started_hold(uint64_t id)
+{
+	struct started	*st;
+
+	if ((st = started_find_id(id)) == NULL || st->ended)
+		return;
+	st->held = 1;
+	started_save();
+}
+
+/* Whether the running process pid was started holding a person's. */
+int
+started_held(pid_t pid)
+{
+	struct started	*st;
+
+	return ((st = started_find_pid(pid)) != NULL && st->held);
 }
 
 /* A process connected to the world: a role ready on connecting is up. */

@@ -45,8 +45,8 @@ const struct cmd_entry cmd_start_program_entry = {
 	.name = "start-program",
 	.alias = NULL,
 
-	.args = { "c:e:K:NRSrw", 1, -1, NULL },
-	.usage = "[-NRSrw] [-c start-directory] [-e environment] [-K key] "
+	.args = { "c:e:HK:NRSrw", 1, -1, NULL },
+	.usage = "[-HNRSrw] [-c start-directory] [-e environment] [-K key] "
 	    "program [argument ...]",
 
 	.flags = CMD_AFTERHOOK,
@@ -240,6 +240,9 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 		free(cause);
 		return (CMD_RETURN_ERROR);
 	}
+	/* -H: it holds something a person started; the move leaves it be. */
+	if (args_has(args, 'H'))
+		started_hold(id);
 	if (key != KEYC_NONE)
 		options_set_string(global_s_options, "@start-program-key", 0,
 		    "%s", keyname);

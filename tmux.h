@@ -2791,6 +2791,8 @@ int		 started_watch(uint64_t, enum started_watch_for, pid_t,
 		     started_cb, void *);
 void		 started_unwatch(void *);
 int		 started_watch_end_pid(pid_t, started_cb, void *);
+void		 started_hold(uint64_t);
+int		 started_held(pid_t);
 int		 started_instance(pid_t, uint64_t *, enum started_readiness *);
 void		 started_stop(pid_t);
 void		 started_expect_pane(struct window_pane *,

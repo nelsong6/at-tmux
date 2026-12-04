@@ -463,8 +463,8 @@ const struct cmd_entry cmd_move_world_entry = {
 	.name = "move-world",
 	.alias = NULL,
 
-	.args = { "C:c:m:n:t:w:", 1, 1, NULL },
-	.usage = "[-c changed-role] [-m message-role] [-t told-role] "
+	.args = { "C:c:k:m:n:t:w:", 1, 1, NULL },
+	.usage = "[-c changed-role] [-k kept-role] [-m message-role] [-t told-role] "
 	    "[-C connected-role] [-n notice-seconds] "
 	    "[-w front|behind] folder",
 
@@ -1430,6 +1430,16 @@ cmd_move_world_exec(struct cmd *self, struct cmdq_item *item)
 		if (strcmp(r->role, "sessions") == 0) {
 			run->sessions = 1;
 			run->sessions_pid = r->pid;
+			continue;
+		}
+		/*
+		 * Holding something a person started (its ordos.toml's move =
+		 * "keep", or started held): left on its build until it ends.
+		 */
+		if (move_named(args, 'k', r->role) || started_held(r->pid)) {
+			move_outcome(item, run->m, r, AT__MOVE_OUTCOME__MOVE_KEPT,
+			    "kept: it holds something a person started and stays "
+			    "on its build until it ends");
 			continue;
 		}
 		if (r->c != NULL) {

@@ -1308,6 +1308,60 @@ fn move_waits_for_each_new_copy() {
     }
 }
 
+/// A role holding something a person started is left on its build by the move and answered
+/// kept: one started held (StartProgram.held, tmux-throwaway's hold) and one its ordos.toml
+/// declares so (Move.kept). Neither copy is touched.
+#[test]
+#[cfg(windows)]
+fn move_keeps_a_role_holding_a_persons() {
+    let world = World::start("kept");
+    let tool = connect(&world);
+    world.tmux(&["set-environment", "-g", "ATT55_MV_WORLD", &world.name]);
+    let a = fake_role_build(&world, "a");
+    let b = fake_role_build(&world, "b");
+    let mut pids = HashMap::new();
+    for (role, held) in [("holder", true), ("declared", false)] {
+        let started = tool
+            .start_program(StartProgram {
+                program: Some(role_program(&a, role)),
+                readiness: at_language::RoleReadiness::Connected as i32,
+                held,
+                ..Default::default()
+            })
+            .expect("start the role");
+        let up = tool
+            .wait_role(at_language::WaitRole {
+                instance: started.id,
+            })
+            .expect("wait-role");
+        assert!(up.ready, "{role} up before the move: {up:?}");
+        pids.insert(role, started.pid);
+    }
+    let roles: Vec<String> = vec!["holder".into(), "declared".into()];
+    let answer = tool
+        .r#move(at_language::Move {
+            folder: b.display().to_string(),
+            changed: roles.clone(),
+            connected: roles,
+            kept: vec!["declared".into()],
+            ..Default::default()
+        })
+        .expect("the move's answer");
+    for role in ["holder", "declared"] {
+        let rm = answer
+            .roles
+            .iter()
+            .find(|r| r.role == role)
+            .unwrap_or_else(|| panic!("{role} in the move's answer: {answer:?}"));
+        assert_eq!(
+            rm.outcome(),
+            at_language::MoveOutcome::MoveKept,
+            "{role}: {rm:?}"
+        );
+        assert!(running(pids[role]), "{role}'s copy still runs");
+    }
+}
+
 /// What a pane runs is told by its job (osdep-windows.c): asked once, its name follows the
 /// processes that join and leave the pane's job, with no timer re-reading it.
 #[test]
