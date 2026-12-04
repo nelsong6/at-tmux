@@ -3637,7 +3637,76 @@ format_pretty_time(time_t t, int seconds)
 
 /* Find a format entry. */
 static char *
+format_find_key(struct format_tree *ft, const char *key, int modifiers,
+    const char *time_format);
+
+/*
+ * A format's name with tab and window traded word for word (tab_name and
+ * window_name, session_tabs and session_windows), or NULL if it has neither.
+ * What tmux called a window is a tab (kb ordos-window-becomes-tab): a format is
+ * found by either name until the old names go (ORD-23). The language's fields
+ * still say window, so a tab name finds them; at-tmux's own (hook_tab) say
+ * tab, so a window name finds those.
+ */
+static char *
+format_other_name(const char *key)
+{
+	static const struct {
+		const char	*tab;
+		const char	*window;
+	} words[] = {
+		{ "tab", "window" },
+		{ "tabs", "windows" }
+	};
+	char		*copy, *next, *word, *out = NULL, *old;
+	const char	*use;
+	u_int		 i;
+	int		 changed = 0;
+
+	next = copy = xstrdup(key);
+	while ((word = strsep(&next, "_")) != NULL) {
+		use = word;
+		for (i = 0; i < nitems(words); i++) {
+			if (strcmp(word, words[i].tab) == 0)
+				use = words[i].window;
+			else if (strcmp(word, words[i].window) == 0)
+				use = words[i].tab;
+		}
+		if (use != word)
+			changed = 1;
+		old = out;
+		if (old == NULL)
+			out = xstrdup(use);
+		else {
+			xasprintf(&out, "%s_%s", old, use);
+			free(old);
+		}
+	}
+	free(copy);
+	if (!changed) {
+		free(out);
+		return (NULL);
+	}
+	return (out);
+}
+
+/* Find a format by its name, or by its other name (tab for window). */
+static char *
 format_find(struct format_tree *ft, const char *key, int modifiers,
+    const char *time_format)
+{
+	char	*found, *other;
+
+	found = format_find_key(ft, key, modifiers, time_format);
+	if (found != NULL || (other = format_other_name(key)) == NULL)
+		return (found);
+	found = format_find_key(ft, other, modifiers, time_format);
+	free(other);
+	return (found);
+}
+
+static char *
+format_find_key(struct format_tree *ft, const char *key, int modifiers,
     const char *time_format)
 {
 	struct format_table_entry	*fte;

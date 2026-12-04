@@ -130,7 +130,7 @@ cmd_select_window_exec(struct cmd *self, struct cmdq_item *item)
 		}
 		cmd_find_from_session(current, s, 0);
 		server_redraw_session(s);
-		cmdq_insert_hook(s, item, current, "after-select-window");
+		cmdq_insert_hook(s, item, current, "after-tab-select");
 	} else {
 		/*
 		 * If -T and select-window is invoked on same window as
@@ -148,7 +148,7 @@ cmd_select_window_exec(struct cmd *self, struct cmdq_item *item)
 			cmd_find_from_session(current, s, 0);
 			server_redraw_session(s);
 		}
-		cmdq_insert_hook(s, item, current, "after-select-window");
+		cmdq_insert_hook(s, item, current, "after-tab-select");
 	}
 	if (c != NULL && c->session != NULL)
 		s->curw->window->latest = c;

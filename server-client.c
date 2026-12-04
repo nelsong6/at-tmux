@@ -2553,7 +2553,7 @@ server_client_update_latest(struct client *c)
 		return;
 	w->latest = c;
 
-	if (options_get_number(w->options, "window-size") == WINDOW_SIZE_LATEST)
+	if (options_get_number(w->options, "tab-size") == WINDOW_SIZE_LATEST)
 		recalculate_size(w, 0);
 
 	notify_client("client-active", c);

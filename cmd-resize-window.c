@@ -108,7 +108,7 @@ cmd_resize_window_exec(struct cmd *self, struct cmdq_item *item)
 		    WINDOW_SIZE_SMALLEST);
 	}
 
-	options_set_number(w->options, "window-size", WINDOW_SIZE_MANUAL);
+	options_set_number(w->options, "tab-size", WINDOW_SIZE_MANUAL);
 	w->manual_sx = sx;
 	w->manual_sy = sy;
 	recalculate_size(w, 1);

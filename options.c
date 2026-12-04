@@ -1403,16 +1403,16 @@ static const char *options_outside_panes_names[] = {
 	"status-right",
 	"status-right-length",
 	"status-right-style",
-	"status-single-window",
+	"status-single-tab",
 	"status-style",
-	"window-status-activity-style",
-	"window-status-bell-style",
-	"window-status-current-format",
-	"window-status-current-style",
-	"window-status-format",
-	"window-status-last-style",
-	"window-status-separator",
-	"window-status-style",
+	"tab-status-activity-style",
+	"tab-status-bell-style",
+	"tab-status-current-format",
+	"tab-status-current-style",
+	"tab-status-format",
+	"tab-status-last-style",
+	"tab-status-separator",
+	"tab-status-style",
 };
 
 static int
@@ -1536,8 +1536,8 @@ options_push_changes(const char *name)
 		status_timer_start_all();
 	if (strcmp(name, "monitor-silence") == 0)
 		alerts_reset_all();
-	if (strcmp(name, "window-style") == 0 ||
-	    strcmp(name, "window-active-style") == 0) {
+	if (strcmp(name, "tab-style") == 0 ||
+	    strcmp(name, "tab-active-style") == 0) {
 		RB_FOREACH(wp, window_pane_tree, &all_window_panes)
 			wp->flags |= (PANE_STYLECHANGED|PANE_THEMECHANGED);
 	}
@@ -1798,7 +1798,7 @@ options_upgrade_restore(struct upgrade_reader *r, struct options *oo)
 	const struct options_table_entry	*te;
 	struct options_entry			*oe;
 	struct cmd_parse_result			*pr;
-	char					*name, *s, *cause;
+	char					*name, *s, *cause, *mapped;
 	u_int					 n, i, kind, items, j, idx;
 	uint64_t				 number;
 
@@ -1808,6 +1808,13 @@ options_upgrade_restore(struct upgrade_reader *r, struct options *oo)
 		name = upr_str(&o);
 		kind = upr_u32(&o);
 		te = NULL;
+		/* An older build's name for an option renamed since. */
+		if (name != NULL && *name != '@' &&
+		    options_map_name(name) != name) {
+			mapped = xstrdup(options_map_name(name));
+			free(name);
+			name = mapped;
+		}
 		if (name != NULL && *name != '@')
 			te = options_upgrade_table_entry(name);
 		if (name == NULL || (*name != '@' && te == NULL) ||

@@ -3789,9 +3789,9 @@ tty_window_pane_styles(struct window_pane *wp, struct grid_cell *gc,
 	ft = format_create(NULL, NULL, FORMAT_PANE|wp->id, FORMAT_NOJOBS);
 	format_defaults(ft, NULL, NULL, NULL, wp);
 	tty_window_default_style(active_gc, wp);
-	style_add(active_gc, oo, "window-active-style", ft);
+	style_add(active_gc, oo, "tab-active-style", ft);
 	tty_window_default_style(gc, wp);
-	style_add(gc, oo, "window-style", ft);
+	style_add(gc, oo, "tab-style", ft);
 	format_free(ft);
 }
 
@@ -3804,8 +3804,8 @@ tty_window_pane_styles_changed(struct window_pane *wp)
 {
 	struct grid_cell	gc, active_gc;
 
-	if (!options_is_format(wp->options, "window-style") &&
-	    !options_is_format(wp->options, "window-active-style"))
+	if (!options_is_format(wp->options, "tab-style") &&
+	    !options_is_format(wp->options, "tab-active-style"))
 		return (0);
 	if (wp->flags & PANE_STYLECHANGED)
 		return (1);

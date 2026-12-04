@@ -291,7 +291,7 @@ server_renumber_session(struct session *s)
 {
 	struct session_group	*sg;
 
-	if (options_get_number(s->options, "renumber-windows")) {
+	if (options_get_number(s->options, "renumber-tabs")) {
 		if ((sg = session_group_contains(s)) != NULL) {
 			TAILQ_FOREACH(s, &sg->sessions, gentry)
 			    session_renumber_windows(s);
@@ -337,7 +337,7 @@ server_link_window(struct session *src, struct winlink *srcwl,
 			 * Can't use session_detach as it will destroy session
 			 * if this makes it empty.
 			 */
-			notify_session_window("window-unlinked", dst,
+			notify_session_window("tab-unlinked", dst,
 			    dstwl->window);
 			dstwl->flags &= ~WINLINK_ALERTFLAGS;
 			winlink_stack_remove(&dst->lastw, dstwl);

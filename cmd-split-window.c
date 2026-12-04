@@ -282,7 +282,7 @@ cmd_split_window_exec(struct cmd *self, struct cmdq_item *item)
 	}
 
 	cmd_find_from_winlink_pane(&fs, wl, new_wp, 0);
-	cmdq_insert_hook(s, item, &fs, "after-split-window");
+	cmdq_insert_hook(s, item, &fs, "after-pane-split");
 
 	if (sc.argv != NULL)
 		cmd_free_argv(sc.argc, sc.argv);

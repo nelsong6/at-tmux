@@ -54,8 +54,10 @@ Left exactly as they are, for Nelson (what a guest that looks for tmux sees): `T
 
 | Commit | Step | What ran here | What runs on upstairspc |
 | --- | --- | --- | --- |
-| 9028beae | 1, the lookup | `cargo build -j 4` at below-normal priority: built and linked, no warnings; every C file (198) `gcc -fsyntax-only` in WSL with build.rs's Linux flags: only the four names Ubuntu 20.04 lacks (strlcpy, strlcat, closefrom, SYS_pidfd_getfd) | runner-2, Windows Rust tests: 62 passed, 10 failed, 12 ignored; 8 of the failures fail on d0e9f04c too (the move, fixed on ord-23-split after it); `innermost_world_wins` (its helper's connect_caller never returned) asked on d0e9f04c to place it; `processes_are_recorded_per_pane_and_role` fails waiting on a move, taken as the move's |
-| (this commit) | 2, the table | `cargo build -j 4`: clean; the 77 changed C files syntax-checked in WSL: clean | nothing (the full cycle at the end of step 4) |
+| 9028beae | 1, the lookup | `cargo build -j 4` at below-normal priority: built and linked, no warnings; every C file (198) `gcc -fsyntax-only` in WSL with build.rs's Linux flags: only the four names Ubuntu 20.04 lacks (strlcpy, strlcat, closefrom, SYS_pidfd_getfd) | runner-2, Windows Rust tests: 62 passed, 10 failed, 12 ignored; 8 of the failures fail on d0e9f04c too (the move, fixed on ord-23-split after it); `innermost_world_wins` (its helper's connect_caller never returned) asked on d0e9f04c to place it; `processes_are_recorded_per_pane_and_role` fails waiting on a move, taken as the move's; runner-2 ran `innermost_world_wins` once on d0e9f04c: it fails there the same way, so it is not this change (TMUX-291) |
+| 2b47d151 | 2, the table | `cargo build -j 4`: clean; the 77 changed C files syntax-checked in WSL: clean | nothing (the full cycle at the end of step 4) |
+| (merge) | ord-23-split's head 90ef2f1c merged (split-6's move fixes) | | |
+| (this commit) | 3, formats, options and hooks | `cargo build -j 4`: clean; the 23 changed C files syntax-checked in WSL: clean | nothing (the full cycle at the end of step 4) |
 
 ## Step 2: the table
 
@@ -73,3 +75,20 @@ lets roles add to (`registry_noun_also`). No noun and verb of their own: `start-
 `list-roles`, `move-world` and `wait-move` (server-move.c, the move's) are `role list`,
 `ordos move` and `ordos wait-move`; when the move registers them as a piece, `role` is the
 roles piece's noun and needs the same allowance.
+
+## Step 3: formats, options and hooks
+
+- Options (options-table.c): the 15 that say window meaning tab have tab names
+  (`tab-status-format`, `renumber-tabs`, `status-tab-bar`, `tab-size`, ...); the hooks
+  `session-tab-changed`, `tab-linked`, `tab-unlinked`; and each `after-` hook is `after-` and
+  its command's noun and verb (`after-pane-split`, `after-ordos-lock`). Every old name is in
+  `options_other_names`, so it is still read and set; the C's quoted uses of them are the new
+  names (options.c's lists, notify's event names, requests/server-tool.c's hook name).
+- The upgrade stream's reader (options.c `options_upgrade_restore`) maps an older build's
+  option name to the new one, so a world moving from a build with old names keeps them (it
+  matched the table exactly and would have dropped them).
+- Formats (format.c `format_find`): a format is found by its name or by the name with tab
+  and window traded word for word. The language's fields still say window (`window_id`): a
+  tab name finds them until the language's step renames them. at-tmux's own say tab
+  (`hook_tab`, `hook_tab_name`, `popup_tab_status_line_x|y`): a window name finds those.
+- Text that uses these names (the defaults' formats and config) moves in step 4.

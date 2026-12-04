@@ -132,9 +132,9 @@ notify_callback(struct cmdq_item *item, void *data)
 		control_notify_window_layout_changed(ne->window);
 	if (strcmp(ne->name, "window-pane-changed") == 0)
 		control_notify_window_pane_changed(ne->window);
-	if (strcmp(ne->name, "window-unlinked") == 0)
+	if (strcmp(ne->name, "tab-unlinked") == 0)
 		control_notify_window_unlinked(ne->session, ne->window);
-	if (strcmp(ne->name, "window-linked") == 0)
+	if (strcmp(ne->name, "tab-linked") == 0)
 		control_notify_window_linked(ne->session, ne->window);
 	if (strcmp(ne->name, "window-renamed") == 0)
 		control_notify_window_renamed(ne->window);
@@ -148,7 +148,7 @@ notify_callback(struct cmdq_item *item, void *data)
 		control_notify_session_created(ne->session);
 	if (strcmp(ne->name, "session-closed") == 0)
 		control_notify_session_closed(ne->session);
-	if (strcmp(ne->name, "session-window-changed") == 0)
+	if (strcmp(ne->name, "session-tab-changed") == 0)
 		control_notify_session_window_changed(ne->session);
 	if (strcmp(ne->name, "paste-buffer-changed") == 0)
 		control_notify_paste_buffer_changed(ne->pbname);
@@ -230,8 +230,8 @@ notify_add(const char *name, struct cmd_find_state *fs, struct client *c,
 		format_add(ne->formats, "hook_session_name", "%s", s->name);
 	}
 	if (w != NULL) {
-		format_add(ne->formats, "hook_window", "@%u", w->id);
-		format_add(ne->formats, "hook_window_name", "%s", w->name);
+		format_add(ne->formats, "hook_tab", "@%u", w->id);
+		format_add(ne->formats, "hook_tab_name", "%s", w->name);
 	}
 	if (wp != NULL)
 		format_add(ne->formats, "hook_pane", "%%%d", wp->id);

@@ -1031,7 +1031,7 @@ cmd_event_formats(struct cmdq_item *item)
 		free(id);
 		hooked = 1;
 	}
-	if ((id = format_lookup(ft, "hook_window")) != NULL) {
+	if ((id = format_lookup(ft, "hook_tab")) != NULL) {
 		w = window_find_by_id_str(id);
 		free(id);
 		hooked = 1;
@@ -1069,8 +1069,8 @@ cmd_event_value(struct format_tree *ft, const char *field)
 {
 	static const char	*captured[][2] = {
 		{ "pane_id", "hook_pane" },
-		{ "window_id", "hook_window" },
-		{ "window_name", "hook_window_name" },
+		{ "window_id", "hook_tab" },
+		{ "window_name", "hook_tab_name" },
 		{ "session_id", "hook_session" },
 		{ "session_name", "hook_session_name" },
 		{ "client_name", "hook_client" },

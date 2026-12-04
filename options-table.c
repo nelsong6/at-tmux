@@ -300,6 +300,65 @@ const struct options_name_map options_other_names[] = {
 	{ "cursor-color", "cursor-colour" },
 	{ "prompt-cursor-color", "prompt-cursor-colour" },
 	{ "pane-colors", "pane-colours" },
+
+	/* What tmux called a window is a tab, and a hook after a
+	 * command is named by its noun and verb (ORD-23): the old names
+	 * are still read until they go. */
+	{ "keep-alive-window", "keep-alive-tab" },
+	{ "renumber-windows", "renumber-tabs" },
+	{ "status-window-bar", "status-tab-bar" },
+	{ "status-single-window", "status-single-tab" },
+	{ "window-active-style", "tab-active-style" },
+	{ "window-size", "tab-size" },
+	{ "window-style", "tab-style" },
+	{ "window-status-activity-style", "tab-status-activity-style" },
+	{ "window-status-bell-style", "tab-status-bell-style" },
+	{ "window-status-current-format", "tab-status-current-format" },
+	{ "window-status-current-style", "tab-status-current-style" },
+	{ "window-status-format", "tab-status-format" },
+	{ "window-status-last-style", "tab-status-last-style" },
+	{ "window-status-separator", "tab-status-separator" },
+	{ "window-status-style", "tab-status-style" },
+	{ "session-window-changed", "session-tab-changed" },
+	{ "window-linked", "tab-linked" },
+	{ "window-unlinked", "tab-unlinked" },
+	{ "after-bind-key", "after-key-bind" },
+	{ "after-capture-pane", "after-pane-capture" },
+	{ "after-copy-mode", "after-pane-copy-mode" },
+	{ "after-display-message", "after-message-show" },
+	{ "after-display-panes", "after-pane-display" },
+	{ "after-kill-pane", "after-pane-kill" },
+	{ "after-list-buffers", "after-buffer-list" },
+	{ "after-list-clients", "after-client-list" },
+	{ "after-list-keys", "after-key-list" },
+	{ "after-list-panes", "after-pane-list" },
+	{ "after-list-sessions", "after-session-list" },
+	{ "after-list-windows", "after-tab-list" },
+	{ "after-load-buffer", "after-buffer-load" },
+	{ "after-lock-server", "after-ordos-lock" },
+	{ "after-new-session", "after-session-new" },
+	{ "after-new-window", "after-tab-new" },
+	{ "after-paste-buffer", "after-buffer-paste" },
+	{ "after-pipe-pane", "after-pane-pipe" },
+	{ "after-refresh-client", "after-client-refresh" },
+	{ "after-rename-session", "after-session-rename" },
+	{ "after-rename-window", "after-tab-rename" },
+	{ "after-resize-pane", "after-pane-resize" },
+	{ "after-resize-window", "after-tab-resize" },
+	{ "after-save-buffer", "after-buffer-save" },
+	{ "after-select-layout", "after-layout-select" },
+	{ "after-select-pane", "after-pane-select" },
+	{ "after-select-window", "after-tab-select" },
+	{ "after-send-keys", "after-pane-send-keys" },
+	{ "after-set-buffer", "after-buffer-set" },
+	{ "after-set-environment", "after-environment-set" },
+	{ "after-set-hook", "after-hook-set" },
+	{ "after-set-option", "after-option-set" },
+	{ "after-show-environment", "after-environment-show" },
+	{ "after-show-messages", "after-message-list" },
+	{ "after-show-options", "after-option-show" },
+	{ "after-split-window", "after-pane-split" },
+	{ "after-unbind-key", "after-key-unbind" },
 	{ NULL, NULL }
 };
 
@@ -756,7 +815,7 @@ static const struct options_table_entry options_table_builtin[] = {
 		  "Key presses are first looked up in this table."
 	},
 
-	{ .name = "keep-alive-window",
+	{ .name = "keep-alive-tab",
 	  .type = OPTIONS_TABLE_STRING,
 	  .scope = OPTIONS_TABLE_SESSION,
 	  .default_str = "",
@@ -832,7 +891,7 @@ static const struct options_table_entry options_table_builtin[] = {
 	  .text = "A second prefix key."
 	},
 
-	{ .name = "renumber-windows",
+	{ .name = "renumber-tabs",
 	  .type = OPTIONS_TABLE_FLAG,
 	  .scope = OPTIONS_TABLE_SESSION,
 	  .default_num = 0,
@@ -1020,14 +1079,14 @@ static const struct options_table_entry options_table_builtin[] = {
 	  .text = "Style of the status line."
 	},
 
-	{ .name = "status-window-bar",
+	{ .name = "status-tab-bar",
 	  .type = OPTIONS_TABLE_FLAG,
 	  .scope = OPTIONS_TABLE_SESSION,
 	  .default_num = 1,
 	  .text = "Show the window bar when 'status' is on."
 	},
 
-	{ .name = "status-single-window",
+	{ .name = "status-single-tab",
 	  .type = OPTIONS_TABLE_FLAG,
 	  .scope = OPTIONS_TABLE_SESSION,
 	  .default_num = 0,
@@ -1546,7 +1605,7 @@ static const struct options_table_entry options_table_builtin[] = {
 		  "A value of 0 means no limit."
 	},
 
-	{ .name = "window-active-style",
+	{ .name = "tab-active-style",
 	  .type = OPTIONS_TABLE_STRING,
 	  .scope = OPTIONS_TABLE_WINDOW|OPTIONS_TABLE_PANE,
 	  .default_str = "default",
@@ -1555,7 +1614,7 @@ static const struct options_table_entry options_table_builtin[] = {
 	  .text = "Default style of the active pane."
 	},
 
-	{ .name = "window-size",
+	{ .name = "tab-size",
 	  .type = OPTIONS_TABLE_CHOICE,
 	  .scope = OPTIONS_TABLE_WINDOW,
 	  .choices = options_table_window_size_list,
@@ -1567,7 +1626,7 @@ static const struct options_table_entry options_table_builtin[] = {
 		  "command."
 	},
 
-	{ .name = "window-style",
+	{ .name = "tab-style",
 	  .type = OPTIONS_TABLE_STRING,
 	  .scope = OPTIONS_TABLE_WINDOW|OPTIONS_TABLE_PANE,
 	  .default_str = "default",
@@ -1576,7 +1635,7 @@ static const struct options_table_entry options_table_builtin[] = {
 	  .text = "Default style of panes that are not the active pane."
 	},
 
-	{ .name = "window-status-activity-style",
+	{ .name = "tab-status-activity-style",
 	  .type = OPTIONS_TABLE_STRING,
 	  .scope = OPTIONS_TABLE_WINDOW,
 	  .default_str = "bg=#bfbdb6,fg=default",
@@ -1585,7 +1644,7 @@ static const struct options_table_entry options_table_builtin[] = {
 	  .text = "Style of windows in the status line with an activity alert."
 	},
 
-	{ .name = "window-status-bell-style",
+	{ .name = "tab-status-bell-style",
 	  .type = OPTIONS_TABLE_STRING,
 	  .scope = OPTIONS_TABLE_WINDOW,
 	  .default_str = "default",
@@ -1594,7 +1653,7 @@ static const struct options_table_entry options_table_builtin[] = {
 	  .text = "Style of windows in the status line with a bell alert."
 	},
 
-	{ .name = "window-status-current-format",
+	{ .name = "tab-status-current-format",
 	  .type = OPTIONS_TABLE_STRING,
 	  .scope = OPTIONS_TABLE_WINDOW,
 	  .default_str = OPTIONS_TABLE_CLAUDE_STYLE "[#W]#[none]"
@@ -1602,7 +1661,7 @@ static const struct options_table_entry options_table_builtin[] = {
 	  .text = "Format of the current window in the status line."
 	},
 
-	{ .name = "window-status-current-style",
+	{ .name = "tab-status-current-style",
 	  .type = OPTIONS_TABLE_STRING,
 	  .scope = OPTIONS_TABLE_WINDOW,
 	  .default_str = "default",
@@ -1611,7 +1670,7 @@ static const struct options_table_entry options_table_builtin[] = {
 	  .text = "Style of the current window in the status line."
 	},
 
-	{ .name = "window-status-format",
+	{ .name = "tab-status-format",
 	  .type = OPTIONS_TABLE_STRING,
 	  .scope = OPTIONS_TABLE_WINDOW,
 	  .default_str = OPTIONS_TABLE_CLAUDE_STYLE " "
@@ -1621,7 +1680,7 @@ static const struct options_table_entry options_table_builtin[] = {
 		  "window."
 	},
 
-	{ .name = "window-status-last-style",
+	{ .name = "tab-status-last-style",
 	  .type = OPTIONS_TABLE_STRING,
 	  .scope = OPTIONS_TABLE_WINDOW,
 	  .default_str = "default",
@@ -1630,14 +1689,14 @@ static const struct options_table_entry options_table_builtin[] = {
 	  .text = "Style of the last window in the status line."
 	},
 
-	{ .name = "window-status-separator",
+	{ .name = "tab-status-separator",
 	  .type = OPTIONS_TABLE_STRING,
 	  .scope = OPTIONS_TABLE_WINDOW,
 	  .default_str = "\xe2\x80\xa2",
 	  .text = "Separator between windows in the status line."
 	},
 
-	{ .name = "window-status-style",
+	{ .name = "tab-status-style",
 	  .type = OPTIONS_TABLE_STRING,
 	  .scope = OPTIONS_TABLE_WINDOW,
 	  .default_str = "bg=default,fg=#8a8f98",
@@ -1664,44 +1723,44 @@ static const struct options_table_entry options_table_builtin[] = {
 	},
 
 	/* Hook options. */
-	OPTIONS_TABLE_HOOK("after-bind-key", ""),
-	OPTIONS_TABLE_HOOK("after-capture-pane", ""),
-	OPTIONS_TABLE_HOOK("after-copy-mode", ""),
-	OPTIONS_TABLE_HOOK("after-display-message", ""),
-	OPTIONS_TABLE_HOOK("after-display-panes", ""),
-	OPTIONS_TABLE_HOOK("after-kill-pane", ""),
-	OPTIONS_TABLE_HOOK("after-list-buffers", ""),
-	OPTIONS_TABLE_HOOK("after-list-clients", ""),
-	OPTIONS_TABLE_HOOK("after-list-keys", ""),
-	OPTIONS_TABLE_HOOK("after-list-panes", ""),
-	OPTIONS_TABLE_HOOK("after-list-sessions", ""),
-	OPTIONS_TABLE_HOOK("after-list-windows", ""),
-	OPTIONS_TABLE_HOOK("after-load-buffer", ""),
-	OPTIONS_TABLE_HOOK("after-lock-server", ""),
-	OPTIONS_TABLE_HOOK("after-new-session", ""),
-	OPTIONS_TABLE_HOOK("after-new-window", ""),
-	OPTIONS_TABLE_HOOK("after-paste-buffer", ""),
-	OPTIONS_TABLE_HOOK("after-pipe-pane", ""),
+	OPTIONS_TABLE_HOOK("after-key-bind", ""),
+	OPTIONS_TABLE_HOOK("after-pane-capture", ""),
+	OPTIONS_TABLE_HOOK("after-pane-copy-mode", ""),
+	OPTIONS_TABLE_HOOK("after-message-show", ""),
+	OPTIONS_TABLE_HOOK("after-pane-display", ""),
+	OPTIONS_TABLE_HOOK("after-pane-kill", ""),
+	OPTIONS_TABLE_HOOK("after-buffer-list", ""),
+	OPTIONS_TABLE_HOOK("after-client-list", ""),
+	OPTIONS_TABLE_HOOK("after-key-list", ""),
+	OPTIONS_TABLE_HOOK("after-pane-list", ""),
+	OPTIONS_TABLE_HOOK("after-session-list", ""),
+	OPTIONS_TABLE_HOOK("after-tab-list", ""),
+	OPTIONS_TABLE_HOOK("after-buffer-load", ""),
+	OPTIONS_TABLE_HOOK("after-ordos-lock", ""),
+	OPTIONS_TABLE_HOOK("after-session-new", ""),
+	OPTIONS_TABLE_HOOK("after-tab-new", ""),
+	OPTIONS_TABLE_HOOK("after-buffer-paste", ""),
+	OPTIONS_TABLE_HOOK("after-pane-pipe", ""),
 	OPTIONS_TABLE_HOOK("after-queue", ""),
-	OPTIONS_TABLE_HOOK("after-refresh-client", ""),
-	OPTIONS_TABLE_HOOK("after-rename-session", ""),
-	OPTIONS_TABLE_HOOK("after-rename-window", ""),
-	OPTIONS_TABLE_HOOK("after-resize-pane", ""),
-	OPTIONS_TABLE_HOOK("after-resize-window", ""),
-	OPTIONS_TABLE_HOOK("after-save-buffer", ""),
-	OPTIONS_TABLE_HOOK("after-select-layout", ""),
-	OPTIONS_TABLE_HOOK("after-select-pane", ""),
-	OPTIONS_TABLE_HOOK("after-select-window", ""),
-	OPTIONS_TABLE_HOOK("after-send-keys", ""),
-	OPTIONS_TABLE_HOOK("after-set-buffer", ""),
-	OPTIONS_TABLE_HOOK("after-set-environment", ""),
-	OPTIONS_TABLE_HOOK("after-set-hook", ""),
-	OPTIONS_TABLE_HOOK("after-set-option", ""),
-	OPTIONS_TABLE_HOOK("after-show-environment", ""),
-	OPTIONS_TABLE_HOOK("after-show-messages", ""),
-	OPTIONS_TABLE_HOOK("after-show-options", ""),
-	OPTIONS_TABLE_HOOK("after-split-window", ""),
-	OPTIONS_TABLE_HOOK("after-unbind-key", ""),
+	OPTIONS_TABLE_HOOK("after-client-refresh", ""),
+	OPTIONS_TABLE_HOOK("after-session-rename", ""),
+	OPTIONS_TABLE_HOOK("after-tab-rename", ""),
+	OPTIONS_TABLE_HOOK("after-pane-resize", ""),
+	OPTIONS_TABLE_HOOK("after-tab-resize", ""),
+	OPTIONS_TABLE_HOOK("after-buffer-save", ""),
+	OPTIONS_TABLE_HOOK("after-layout-select", ""),
+	OPTIONS_TABLE_HOOK("after-pane-select", ""),
+	OPTIONS_TABLE_HOOK("after-tab-select", ""),
+	OPTIONS_TABLE_HOOK("after-pane-send-keys", ""),
+	OPTIONS_TABLE_HOOK("after-buffer-set", ""),
+	OPTIONS_TABLE_HOOK("after-environment-set", ""),
+	OPTIONS_TABLE_HOOK("after-hook-set", ""),
+	OPTIONS_TABLE_HOOK("after-option-set", ""),
+	OPTIONS_TABLE_HOOK("after-environment-show", ""),
+	OPTIONS_TABLE_HOOK("after-message-list", ""),
+	OPTIONS_TABLE_HOOK("after-option-show", ""),
+	OPTIONS_TABLE_HOOK("after-pane-split", ""),
+	OPTIONS_TABLE_HOOK("after-key-unbind", ""),
 	OPTIONS_TABLE_HOOK("alert-activity", ""),
 	OPTIONS_TABLE_HOOK("alert-bell", ""),
 	OPTIONS_TABLE_HOOK("alert-silence", ""),
@@ -1725,13 +1784,13 @@ static const struct options_table_entry options_table_builtin[] = {
 	OPTIONS_TABLE_HOOK("session-closed", ""),
 	OPTIONS_TABLE_HOOK("session-created", ""),
 	OPTIONS_TABLE_HOOK("session-renamed", ""),
-	OPTIONS_TABLE_HOOK("session-window-changed", ""),
+	OPTIONS_TABLE_HOOK("session-tab-changed", ""),
 	OPTIONS_TABLE_WINDOW_HOOK("window-layout-changed", ""),
-	OPTIONS_TABLE_HOOK("window-linked", ""),
+	OPTIONS_TABLE_HOOK("tab-linked", ""),
 	OPTIONS_TABLE_WINDOW_HOOK("window-pane-changed", ""),
 	OPTIONS_TABLE_WINDOW_HOOK("window-renamed", ""),
 	OPTIONS_TABLE_WINDOW_HOOK("window-resized", ""),
-	OPTIONS_TABLE_HOOK("window-unlinked", ""),
+	OPTIONS_TABLE_HOOK("tab-unlinked", ""),
 
 	{ .name = NULL }
 };

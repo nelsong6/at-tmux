@@ -366,7 +366,7 @@ cmd_new_session_exec(struct cmd *self, struct cmdq_item *item)
 		cmd_find_from_session(current, s, 0);
 
 	cmd_find_from_session(&fs, s, 0);
-	cmdq_insert_hook(s, item, &fs, "after-new-session");
+	cmdq_insert_hook(s, item, &fs, "after-session-new");
 
 	if (cfg_finished)
 		cfg_show_causes(s);

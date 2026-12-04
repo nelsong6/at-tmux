@@ -156,13 +156,13 @@ cmd_display_menu_get_pos(struct client *tc, struct cmdq_item *item,
 		}
 
 		if (sr != NULL) {
-			format_add(ft, "popup_window_status_line_x", "%u",
+			format_add(ft, "popup_tab_status_line_x", "%u",
 			    sr->start);
 			if (position == 0) {
-				format_add(ft, "popup_window_status_line_y",
+				format_add(ft, "popup_tab_status_line_y",
 				    "%u", line + 1 + h);
 			} else {
-				format_add(ft, "popup_window_status_line_y",
+				format_add(ft, "popup_tab_status_line_y",
 				    "%u", tty->sy - lines + line);
 			}
 		}
@@ -243,7 +243,7 @@ cmd_display_menu_get_pos(struct client *tc, struct cmdq_item *item,
 	else if (strcmp(xp, "M") == 0)
 		xp = "#{popup_mouse_centre_x}";
 	else if (strcmp(xp, "W") == 0)
-		xp = "#{popup_window_status_line_x}";
+		xp = "#{popup_tab_status_line_x}";
 	p = format_expand(ft, xp);
 	n = strtol(p, NULL, 10);
 	if (n + w >= tty->sx)
@@ -265,7 +265,7 @@ cmd_display_menu_get_pos(struct client *tc, struct cmdq_item *item,
 	else if (strcmp(yp, "S") == 0)
 		yp = "#{popup_status_line_y}";
 	else if (strcmp(yp, "W") == 0)
-		yp = "#{popup_window_status_line_y}";
+		yp = "#{popup_tab_status_line_y}";
 	p = format_expand(ft, yp);
 	n = strtol(p, NULL, 10);
 	if (n < h)

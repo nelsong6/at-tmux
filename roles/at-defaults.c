@@ -64,7 +64,7 @@ static const struct {
 	 */
 	{ "base-index",
 	  "1" },
-	{ "renumber-windows",
+	{ "renumber-tabs",
 	  "on" },
 	{ "default-terminal",
 	  "tmux-256color" },

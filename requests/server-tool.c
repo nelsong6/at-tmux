@@ -1136,7 +1136,7 @@ server_tool_notify(struct event_facts *ef, __unused void *data)
 	    strcmp(name, "pane-exited") == 0) && wp != ORDOS_NONE) {
 		if (server_tool_wants(AT__EVENT_KIND__EVENT_PANE_EXITED))
 			server_tool_pane_exited(wp);
-	} else if (strcmp(name, "window-linked") == 0 && s != ORDOS_NONE &&
+	} else if (strcmp(name, "tab-linked") == 0 && s != ORDOS_NONE &&
 	    w != ORDOS_NONE) {
 		if (!server_tool_wants(AT__EVENT_KIND__EVENT_WINDOW_ADDED))
 			return;

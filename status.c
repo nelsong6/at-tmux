@@ -281,7 +281,7 @@ status_update_cache(struct session *s)
 	s->statuslines = options_get_number(s->options, "status");
 	if (s->statuslines == 1) {
 		s->statuslines = options_get_number(s->options,
-		    "status-window-bar") + status_sessions_row(s);
+		    "status-tab-bar") + status_sessions_row(s);
 	}
 	if (s->statuslines == 0)
 		s->statusat = -1;

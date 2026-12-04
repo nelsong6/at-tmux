@@ -284,7 +284,7 @@ default_window_size(struct client *c, struct session *s, struct window *w,
 
 	/* Get type if not provided. */
 	if (type == -1)
-		type = options_get_number(global_w_options, "window-size");
+		type = options_get_number(global_w_options, "tab-size");
 
 	/*
 	 * Latest clients can use the given client if suitable. If there is no
@@ -386,7 +386,7 @@ recalculate_size(struct window *w, int now)
 	 * aggressive-resize option (do not resize based on clients where the
 	 * window is not the current window).
 	 */
-	type = options_get_number(w->options, "window-size");
+	type = options_get_number(w->options, "tab-size");
 	current = options_get_number(w->options, "aggressive-resize");
 
 	/* Look for a suitable client and get the new size. */

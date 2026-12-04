@@ -248,7 +248,7 @@ spawn_window(struct spawn_context *sc, char **cause)
 			 * if this makes it empty.
 			 */
 			wl->flags &= ~WINLINK_ALERTFLAGS;
-			notify_session_window("window-unlinked", s, wl->window);
+			notify_session_window("tab-unlinked", s, wl->window);
 			winlink_stack_remove(&s->lastw, wl);
 			winlink_remove(&s->windows, wl);
 
@@ -308,7 +308,7 @@ spawn_window(struct spawn_context *sc, char **cause)
 
 	/* Fire notification if new window. */
 	if (~sc->flags & SPAWN_RESPAWN)
-		notify_session_window("window-linked", s, w);
+		notify_session_window("tab-linked", s, w);
 
 	session_group_synchronize_from(s);
 	return (sc->wl);

@@ -397,7 +397,7 @@ cmd_new_window_app(struct cmdq_item *item, struct args *args,
 		wl = winlink_find_by_window(&s->windows, w);
 		window_remove_ref(w, __func__);
 		if (session_alive(app_s) &&
-		    options_get_number(app_s->options, "renumber-windows"))
+		    options_get_number(app_s->options, "renumber-tabs"))
 			session_renumber_windows(app_s);
 		recalculate_sizes();
 	}
@@ -626,7 +626,7 @@ cmd_new_window_exec(struct cmd *self, struct cmdq_item *item)
 	}
 
 	cmd_find_from_winlink(&fs, new_wl, 0);
-	cmdq_insert_hook(s, item, &fs, "after-new-window");
+	cmdq_insert_hook(s, item, &fs, "after-tab-new");
 
 	if (sc.argv != NULL)
 		cmd_free_argv(sc.argc, sc.argv);
