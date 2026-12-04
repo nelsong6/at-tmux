@@ -34,6 +34,13 @@
 
 struct command_item;
 
+/*
+ * A held answer (answer_hold): the data the sink gave, then one of the
+ * language's messages by its Answer case (the sink owns it), or NULL and why
+ * there is none.
+ */
+typedef void (*held_answer_cb)(void *, int, void *, const char *);
+
 struct answer_sink {
 	void	(*print)(struct command_item *, const char *, size_t);
 	void	(*error)(struct command_item *, const char *);
@@ -65,6 +72,13 @@ struct answer_sink {
 	 * protobuf-c message, by its Answer case): the sink owns it from here.
 	 */
 	void	(*message)(struct command_item *, int, void *);
+	/*
+	 * A command whose answer only waits for an event asks to give it later,
+	 * off its asker's queue (answer_hold): 1 with the callback and data that
+	 * answer it, 0 if the asker can't take it so.
+	 */
+	int	(*hold)(struct command_item *, unsigned int, int,
+		    held_answer_cb *, void **);
 };
 
 /* The core's side: called by commands; 0 when nobody asked for an answer. */
@@ -79,5 +93,32 @@ void	*answer_data(struct command_item *);
  */
 int	 answer_message(struct command_item *, int, void *,
 	    void (*)(void *));
+
+/*
+ * A wait for what a window shows (wait-shown, window-picture) answers later,
+ * off its asker's queue, so a move never waits for it (a request that only
+ * waits for an event is not work in progress): 1 with the callback and data
+ * the command answers through instead of its item, which it then finishes at
+ * once; 0 if its asker can't take an answer so (a tmux client, a Batch), and
+ * the command waits as before. The window it waits on is named, and whether
+ * the wait is carried by a move (wait-shown) or answered at the hand-over
+ * with an error (window-picture, whose half-taken picture is never given).
+ */
+int	 answer_hold(struct command_item *, unsigned int, int,
+	    held_answer_cb *, void **);
+
+/*
+ * The held waits, which the window piece answers: carried resumes, on the new
+ * build, one the old build held (its window, whether it is a wait-shown, and
+ * the held answer's callback and data); cancel forgets one whose asker has
+ * gone.
+ */
+struct shown_waits {
+	void	(*carried)(unsigned int, int, held_answer_cb, void *);
+	void	(*cancel)(void *);
+};
+void	 shown_waits_register(const struct shown_waits *);
+void	 shown_wait_carried(unsigned int, int, held_answer_cb, void *);
+void	 shown_wait_cancel(void *);
 
 #endif /* ORDOS_ANSWER_H */
