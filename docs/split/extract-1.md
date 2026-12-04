@@ -37,11 +37,17 @@ started by the script, reads it).
   two `__pycache__/*.pyc` among them, committed by the renames).
 - **Commits are the configured git identity's** (Nelson's on this PC), not `split@localhost`,
   since these are the commits the organization's repos will carry.
-- **Not on the replicant head:** `tests/regress.rs`, the entry's regress runner (e5abae1d on
-  `ord-23-split`, with its build.rs and Cargo.toml lines), which matched CTest on both systems.
-  Every other commit of `ord-23-split` after the merge base reached the replicant head by
-  content (the libevent socketpair, the start environment, the carried waits). The entry is
-  ordos/ordos's, not one of the five new repos; told to the hub.
+- **Not on the replicant head, then brought over:** `tests/regress.rs`, the entry's regress
+  runner (e5abae1d on `ord-23-split`, with its build.rs and Cargo.toml lines), which matched
+  CTest on both systems. Every other commit of `ord-23-split` after the merge base reached the
+  replicant head by content (the libevent socketpair, the start environment, the carried
+  waits). On the hub's word it is cherry-picked onto `ord-23-names-replicant` f8a5f675 as
+  c90f03c9; build.rs conflicted only where the head had added the nouns' union, and both stay.
+  Its table still matches: CMakeLists.txt, regress/win32-stage.cmake and regress/win32-run.sh
+  are unchanged since e5abae1d, `regress/` holds the same file names, the table's 74 entries
+  each name a script that exists, and the Linux list is read from `regress/` when it runs.
+  Compiled (`cargo build -j 4 --tests`), not run: its first run is the entry's, after the
+  cutover.
 
 ## The first files of the five new repos
 
