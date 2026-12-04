@@ -1,0 +1,10 @@
+[package]
+name = "ordos-build"
+version = "0.1.0"
+edition = "2021"
+license = "ISC"
+description = "How every ordos piece compiles its C (ORD-23 step 5): the core's defines and flags for this OS, the include folders the pieces it depends on publish, CMakeLists.txt's lists by folder, and the commands a folder registers."
+publish = false
+
+[dependencies]
+cc = { version = "1.2", features = ["parallel"] }

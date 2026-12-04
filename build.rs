@@ -36,68 +36,10 @@ const LANGUAGE_SOURCES: &[&str] = &[
     "move/server-move.c",
 ];
 
-/// libevent's core (its CMakeLists.txt's SRC_CORE) on every OS.
-const LIBEVENT_CORE: &[&str] = &[
-    "buffer.c",
-    "bufferevent.c",
-    "bufferevent_filter.c",
-    "bufferevent_pair.c",
-    "bufferevent_ratelim.c",
-    "bufferevent_sock.c",
-    "event.c",
-    "evmap.c",
-    "evthread.c",
-    "evutil.c",
-    "evutil_rand.c",
-    "evutil_time.c",
-    "listener.c",
-    "log.c",
-    "signal.c",
-    "strlcpy.c",
-    "watch.c",
-];
-
-/// libevent's Windows backends: wepoll, IOCP, select, and Windows threads.
-const LIBEVENT_WINDOWS: &[&str] = &[
-    "epoll.c",
-    "wepoll.c",
-    "buffer_iocp.c",
-    "bufferevent_async.c",
-    "event_iocp.c",
-    "win32select.c",
-    "evthread_win32.c",
-];
-
-/// libevent's Linux backends, as its CMake picks them there, less signalfd
-/// (`dep/vendor.sh`: tmux's signals are handlers).
-const LIBEVENT_LINUX: &[&str] = &["epoll.c", "poll.c", "select.c"];
-
-/// What Linux adds to the common list: its osdep files (Makefile.am's
-/// `osdep-@PLATFORM@.c` and `osdep-linux-keys.c`), the compat files configure puts in
-/// LIBOBJS there (and `compat/utf8proc.c` for `--enable-utf8proc`), and the built-in
-/// terminfo in place of ncurses.
-const TMUX_LINUX: &[&str] = &[
-    "platform/osdep-linux.c",
-    "platform/osdep-linux-keys.c",
-    "platform/compat/fdforkpty.c",
-    "platform/compat/fgetln.c",
-    "platform/compat/freezero.c",
-    "platform/compat/getdtablecount.c",
-    "platform/compat/getopt_long.c",
-    "platform/compat/getpeereid.c",
-    "platform/compat/getprogname.c",
-    "platform/compat/htonll.c",
-    "platform/compat/imsg-buffer.c",
-    "platform/compat/imsg.c",
-    "platform/compat/ntohll.c",
-    "platform/compat/recallocarray.c",
-    "platform/compat/setproctitle.c",
-    "platform/compat/strtonum.c",
-    "platform/compat/unvis.c",
-    "platform/compat/utf8proc.c",
-    "platform/compat/vis.c",
-    "platform/win32/win32-terminfo.c",
-];
+/// What Linux adds to the common list: utf8proc's adapter (`compat/utf8proc.c` for
+/// configure's `--enable-utf8proc`), compiled here with utf8proc. The platform's files
+/// (its osdep and compat files, the built-in terminfo) are the ordos-platform crate's.
+const TMUX_LINUX: &[&str] = &["platform/compat/utf8proc.c"];
 
 fn main() {
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
@@ -143,32 +85,24 @@ fn macos() {
 
 fn windows(root: &Path, out: &Path) {
     let dep = root.join("dep");
-    libraries(&dep, "msvc", LIBEVENT_WINDOWS);
+    libraries(&dep);
 
     palette_descriptions(root, out);
 
-    let libevent = dep.join("libevent");
     let utf8proc = dep.join("utf8proc");
-    let logline = dep.join("logline").join("c");
     let at_protocol = dep.join("at-protocol");
 
-    // tmux itself, as CMakeLists.txt builds it.
+    // tmux itself, as CMakeLists.txt builds it, less the pieces now crates of their own.
     let cmake = cmake_lists(root);
     let mut tmux = cc::Build::new();
+    ordos_build::include_piece(&mut tmux, "platform");
     tmux.include(root)
         .include(root.join("include"))
-        .include(root.join("platform").join("include"))
         .include(root.join("roles").join("include"))
         .include(root.join("window").join("include"))
         .include(root.join("requests").join("include"))
-        .include(root.join("platform"))
-        .include(root.join("platform").join("compat"))
-        .include(root.join("platform").join("win32"))
         .include(out)
-        .include(libevent.join("include"))
-        .include(libevent.join("msvc"))
         .include(&utf8proc)
-        .include(&logline)
         .include(at_protocol.join("include"))
         .define("WIN32_LEAN_AND_MEAN", None)
         .define("_CRT_SECURE_NO_WARNINGS", None)
@@ -201,52 +135,40 @@ fn windows(root: &Path, out: &Path) {
         "TMUX_WIN32_SOURCES",
     ] {
         for file in cmake_list(&cmake, list) {
+            if CRATES.iter().any(|piece| file.starts_with(&format!("{piece}/"))) {
+                continue;
+            }
             println!("cargo:rerun-if-changed={file}");
             tmux.file(root.join(file));
         }
     }
     language(&mut tmux, root);
     tmux.compile("tmux");
-
-    // CMakeLists.txt's Windows libraries, and libevent's own: iphlpapi for its
-    // interface lookups, bcrypt for its random seed.
-    for lib in [
-        "ws2_32", "advapi32", "kernel32", "user32", "shell32", "ole32", "ntdll", "winmm",
-        "wtsapi32", "iphlpapi", "bcrypt",
-    ] {
-        println!("cargo:rustc-link-lib={lib}");
-    }
+    libraries_after(&dep);
 }
 
 fn linux(root: &Path, out: &Path) {
     let dep = root.join("dep");
-    libraries(&dep, "linux", LIBEVENT_LINUX);
+    libraries(&dep);
 
     palette_descriptions(root, out);
 
-    let libevent = dep.join("libevent");
     let utf8proc = dep.join("utf8proc");
-    let logline = dep.join("logline").join("c");
     let at_protocol = dep.join("at-protocol");
-    let config = root.join("config").join("linux.h");
+    let config = ordos_build::platform_config();
 
     // tmux itself, as autotools builds it there, with configure's answers from
     // config/linux.h in every file and the built-in terminfo for ncurses.
     let cmake = cmake_lists(root);
     let mut tmux = cc::Build::new();
+    ordos_build::include_piece(&mut tmux, "platform");
     tmux.include(root)
         .include(root.join("include"))
-        .include(root.join("platform").join("include"))
         .include(root.join("roles").join("include"))
         .include(root.join("window").join("include"))
         .include(root.join("requests").join("include"))
-        .include(root.join("platform"))
-        .include(root.join("platform").join("compat"))
         .include(out)
-        .include(libevent.join("include"))
-        .include(libevent.join("linux"))
         .include(&utf8proc)
-        .include(&logline)
         .include(at_protocol.join("include"))
         .flag("-include")
         .flag(config.to_str().expect("a UTF-8 path"))
@@ -265,6 +187,7 @@ fn linux(root: &Path, out: &Path) {
     for file in cmake_list(&cmake, "TMUX_SOURCES")
         .iter()
         .map(String::as_str)
+        .filter(|file| !CRATES.iter().any(|piece| file.starts_with(&format!("{piece}/"))))
         .chain(TMUX_LINUX.iter().copied())
     {
         println!("cargo:rerun-if-changed={file}");
@@ -272,6 +195,7 @@ fn linux(root: &Path, out: &Path) {
     }
     language(&mut tmux, root);
     tmux.compile("tmux");
+    libraries_after(&dep);
 
     // b64_ntop is glibc's libresolv (HAVE_B64_NTOP); libm as configure finds it.
     for lib in ["resolv", "m"] {
@@ -298,44 +222,17 @@ fn language(tmux: &mut cc::Build, root: &Path) {
     }
 }
 
-/// The libraries under dep/, compiled for this OS: libevent's core and these backends
-/// with the configuration in `dep/libevent/<config>/`, utf8proc, logline and
-/// at-protocol (its version is the commit it is at).
-fn libraries(dep: &Path, config: &str, backends: &[&str]) {
-    let windows = config == "msvc";
-    pinned(dep, "logline");
-    let at_protocol_ref = pinned(dep, "at-protocol");
+/// The libraries under dep/ this crate still compiles, checked before tmux's C: the
+/// at-protocol library's version is the commit it is at. libevent and logline are the
+/// platform's (ordos-platform).
+fn libraries(dep: &Path) {
+    pinned(dep, "at-protocol");
+}
 
-    // libevent's core and this OS's backends, with the configuration vendor.sh
-    // generated for it, which must be of the vendored commit.
-    let libevent = dep.join("libevent");
-    let configured = fs::read_to_string(libevent.join(config).join(".ref")).unwrap_or_default();
-    let vendored = fs::read_to_string(libevent.join(".ref")).unwrap_or_default();
-    assert!(
-        configured.trim() == vendored.trim(),
-        "dep/libevent/{config} was configured at {:?}, dep/libevent is at {:?}: run \
-         sh dep/vendor.sh libevent on this OS",
-        configured.trim(),
-        vendored.trim()
-    );
-    let mut event = cc::Build::new();
-    event
-        .include(&libevent)
-        .include(libevent.join("include"))
-        .include(libevent.join(config))
-        .include(libevent.join("compat"))
-        .define("HAVE_CONFIG_H", None)
-        .warnings(false);
-    if windows {
-        event
-            .define("_CRT_SECURE_NO_WARNINGS", None)
-            .define("_CRT_NONSTDC_NO_DEPRECATE", None)
-            .flag("/wd4996");
-    }
-    for file in LIBEVENT_CORE.iter().chain(backends) {
-        event.file(libevent.join(file));
-    }
-    event.compile("event");
+/// utf8proc and at-protocol, compiled after tmux's C: the link reads each library once,
+/// in order, so what tmux calls comes after it.
+fn libraries_after(dep: &Path) {
+    let at_protocol_ref = pinned(dep, "at-protocol");
 
     let utf8proc = dep.join("utf8proc");
     cc::Build::new()
@@ -344,17 +241,6 @@ fn libraries(dep: &Path, config: &str, backends: &[&str]) {
         .define("UTF8PROC_STATIC", None)
         .warnings(false)
         .compile("utf8proc");
-
-    let logline = dep.join("logline").join("c");
-    let mut build = cc::Build::new();
-    build
-        .file(logline.join("logline.c"))
-        .include(&logline)
-        .warnings(false);
-    if windows {
-        build.define("_CRT_SECURE_NO_WARNINGS", None);
-    }
-    build.compile("logline");
 
     let at_protocol = dep.join("at-protocol");
     cc::Build::new()
@@ -398,6 +284,10 @@ fn pinned(dep: &Path, name: &str) -> String {
 /// read line by line.
 /// The folders of the pieces beside the sessions core at the root (ORD-23).
 const PIECES: &[&str] = &["flight", "move", "platform", "requests", "roles", "window"];
+
+/// The pieces that are crates of their own (ORD-23 step 5): their files are compiled by
+/// their crate, not here.
+const CRATES: &[&str] = &["platform"];
 
 /// Every command's name and alias from the `cmd_entry` tables in `cmd-*.c` and the
 /// pieces' registered `command_entry` tables, as `name[:alias]` comma-separated and
