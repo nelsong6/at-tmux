@@ -2087,6 +2087,7 @@ struct client {
 	u_int			 pause_age;
 
 	pid_t			 pid;
+	void			*caller;	/* a tool's CallerFacts */
 	int			 fd;
 	int			 out_fd;
 	struct event		 event;
@@ -2802,6 +2803,7 @@ int		 started_told(pid_t);
 void		 started_connected(pid_t);
 int		 started_wait(uint64_t, struct cmdq_item *);
 void		 started_client_lost(struct client *);
+int		 server_tool_caller_pane(struct client *, u_int *);
 void		 started_died(pid_t, int);
 void		 started_adopt(void);
 int		 started_has_pid(const u_int *, size_t, u_int *);

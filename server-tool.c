@@ -1814,6 +1814,10 @@ server_tool_wait(__unused struct cmdq_item *item, void *data)
 void
 server_tool_lost(struct client *c)
 {
+	if (c->caller != NULL) {
+		at__caller_facts__free_unpacked(c->caller, NULL);
+		c->caller = NULL;
+	}
 	struct tool_sub		*sub, *sub1;
 	struct tool_request	*tr, *tr1;
 	struct tool_gone	*g;
@@ -1962,14 +1966,37 @@ server_tool_upgrade_restore(struct upgrade_reader *o, struct client *c)
 static void
 server_tool_identify(struct client *c, const At__CallerFacts *caller)
 {
+	uint8_t	*packed;
+	size_t	 size;
+
 	c->flags |= CLIENT_TOOL|CLIENT_UTF8;
 	c->pid = (caller != NULL) ? (pid_t)caller->pid : -1;
+	/* Kept, so what it starts can be placed where it is (start-program). */
+	if (caller != NULL && c->caller == NULL) {
+		size = at__caller_facts__get_packed_size(caller);
+		packed = xmalloc(size + 1);
+		at__caller_facts__pack(caller, packed);
+		c->caller = at__caller_facts__unpack(NULL, size, packed);
+		free(packed);
+	}
 	c->ttyname = xstrdup(""); /* a tool has no terminal */
 	/* A role ready once it connects is up now. */
 	if (c->pid > 0)
 		started_connected(c->pid);
 	xasprintf((char **)&c->name, "tool-%ld", (long)c->pid);
 	log_debug("client %p is a tool (%s)", c, c->name);
+}
+
+/*
+ * The pane tool client c is in (Target caller's answer): 0 with it, 1 for one
+ * in this world in no pane, -1 for one not in it or not a tool.
+ */
+int
+server_tool_caller_pane(struct client *c, u_int *pane)
+{
+	if (c == NULL || c->caller == NULL)
+		return (-1);
+	return (at_glue_caller_pane(c->caller, pane));
 }
 
 /* One request from a tool. */

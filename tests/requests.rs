@@ -1399,3 +1399,125 @@ fn a_windows_app_outlives_its_pane() {
         .output();
     assert!(still, "the world's end left the Windows program running");
 }
+
+/// Run by `a_role_started_from_a_pane_resolves_to_it` at each stage: `starter` (a pane's
+/// program) asks the world to start this test as a role; `role` writes the pane its caller
+/// target names, starts `child` as its own child and asks for its successor `next`; `child`
+/// and `next` each write the pane they resolve to.
+#[test]
+#[ignore]
+#[cfg(windows)]
+#[allow(clippy::zombie_processes)]
+fn over_helper() {
+    let (Ok(name), Ok(out), Ok(stage)) = (
+        std::env::var("ATT55_OVER_WORLD"),
+        std::env::var("ATT55_OVER_OUT"),
+        std::env::var("ATT55_OVER_STAGE"),
+    ) else {
+        return;
+    };
+    let tool = Tool::connect(&name).expect("connect");
+    let me = |tool: &Tool| match tool.query(Query {
+        target: Some(caller()),
+        fields: vec![known(Field::PaneId)],
+    }) {
+        Ok(r) => pane_of(&r, Field::PaneId).to_string(),
+        Err(e) => format!("error {e}"),
+    };
+    let write = |stage: &str, line: String| {
+        let path = format!("{out}.{stage}");
+        std::fs::write(format!("{path}.tmp"), line).unwrap();
+        std::fs::rename(format!("{path}.tmp"), path).unwrap();
+    };
+    let exe = std::env::current_exe().unwrap().display().to_string();
+    let program = |stage: &str| Program {
+        argv: vec![
+            exe.clone(),
+            "--exact".into(),
+            "over_helper".into(),
+            "--ignored".into(),
+        ],
+        environment: HashMap::from([
+            ("ATT55_OVER_WORLD".to_string(), name.clone()),
+            ("ATT55_OVER_OUT".to_string(), out.clone()),
+            ("ATT55_OVER_STAGE".to_string(), stage.to_string()),
+        ]),
+        ..Default::default()
+    };
+    match stage.as_str() {
+        "starter" => {
+            tool.start_program(StartProgram {
+                program: Some(program("role")),
+                ..Default::default()
+            })
+            .expect("start the role");
+            std::thread::sleep(Duration::from_secs(300));
+        }
+        "role" => {
+            write("role", me(&tool));
+            std::process::Command::new(&exe)
+                .args(["--exact", "over_helper", "--ignored"])
+                .env("ATT55_OVER_STAGE", "child")
+                .spawn()
+                .expect("the role's child");
+            // Its successor once the child has answered.
+            let child = format!("{out}.child");
+            let deadline = Instant::now() + WAIT;
+            while std::fs::metadata(&child).is_err() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            tool.start_program(StartProgram {
+                program: Some(program("next")),
+                successor: true,
+                ..Default::default()
+            })
+            .expect("start the successor");
+        }
+        "child" | "next" => {
+            write(&stage, me(&tool));
+            std::thread::sleep(Duration::from_secs(300));
+        }
+        _ => {}
+    }
+}
+
+/// A role a pane's program asks the world to start (at-claude's host, started by its window)
+/// is the pane's: it, what it starts and its successor each resolve their caller to that
+/// pane, as they did when the window started the host itself.
+#[test]
+#[cfg(windows)]
+fn a_role_started_from_a_pane_resolves_to_it() {
+    let world = World::start("over");
+    let tool = connect(&world);
+    let out = world.dir.join("over");
+    let exe = std::env::current_exe().unwrap().display().to_string();
+    let made = tool
+        .new_window(NewWindow {
+            target: Some(session("primary")),
+            detached: true,
+            program: Some(Program {
+                argv: vec![
+                    exe,
+                    "--exact".into(),
+                    "over_helper".into(),
+                    "--ignored".into(),
+                ],
+                environment: HashMap::from([
+                    ("ATT55_OVER_WORLD".to_string(), world.name.clone()),
+                    ("ATT55_OVER_OUT".to_string(), out.display().to_string()),
+                    ("ATT55_OVER_STAGE".to_string(), "starter".to_string()),
+                ]),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .expect("a window running the starter");
+    let id = made.pane.expect("its pane").id.to_string();
+    for stage in ["role", "child", "next"] {
+        assert_eq!(
+            wait_file(&out, stage).trim(),
+            id,
+            "the {stage} resolves to the pane the role was started from"
+        );
+    }
+}

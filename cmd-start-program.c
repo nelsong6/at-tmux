@@ -163,7 +163,7 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 	char		  self_path[4096];
 	pid_t		  pid = -1;
 	struct client	 *c;
-	u_int		  over = 0;
+	u_int		  over = 0, caller_pane;
 	char		 *cause = NULL;
 	enum started_readiness readiness = STARTED_READY_STARTED;
 	pid_t		  asker = 0;
@@ -205,6 +205,14 @@ cmd_start_program_exec(struct cmd *self, struct cmdq_item *item)
 	if (c != NULL && (~c->flags & CLIENT_TOOL) && c->session != NULL &&
 	    c->session->curw != NULL && c->session->curw->window->active != NULL)
 		over = c->session->curw->window->active->id + 1;
+	/*
+	 * Asked by a tool, the pane its caller is in (a role's descendant is in
+	 * the pane the role was started for): what the role starts resolves
+	 * there too, as when the caller started it itself (at-claude's host).
+	 */
+	else if (c != NULL && (c->flags & CLIENT_TOOL) &&
+	    server_tool_caller_pane(c, &caller_pane) == 0)
+		over = caller_pane + 1;
 	/*
 	 * Every start is recorded (started.c): a role started by its build's file
 	 * (a program moving itself onto a new build starts its successor so) is
