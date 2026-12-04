@@ -15,6 +15,7 @@
 
 #include <windows.h>
 #include <tlhelp32.h>
+#include <psapi.h>
 #include "win32/alt-tab.h"
 #include "win32/win-tap.h"
 
@@ -105,6 +106,9 @@ static HANDLE		 pane_names_port;
 
 static DWORD WINAPI	 win32_pane_names_thread(LPVOID);
 static char		*win32_pane_command_job(pid_t);
+static void		 win32_proc_read_job(HANDLE, ULONG_PTR, DWORD);
+static void		 win32_proc_export(void);
+static void		 win32_proc_import(void);
 
 /* A job's notifications' key: FNV-1a of its name. */
 static ULONG_PTR
@@ -168,6 +172,7 @@ win32_pane_names_export(HANDLE child)
 		return;
 	options_set_string(global_options, "@ordos-names-port", 0, "%llu",
 	    (unsigned long long)(uintptr_t)dst);
+	win32_proc_export();
 }
 
 /* The port the older build handed over, if it did, before any job is held. */
@@ -184,6 +189,7 @@ win32_pane_names_import(void)
 	if (pane_names_port == NULL && text != NULL && *text != '\0')
 		pane_names_port = (HANDLE)(uintptr_t)strtoull(text, NULL, 10);
 	options_remove_or_default(o, -1, NULL);
+	win32_proc_import();
 }
 
 typedef LONG (NTAPI *nt_query_process_fn)(HANDLE, ULONG, PVOID, ULONG,
@@ -381,6 +387,9 @@ win32_pane_job_named(DWORD pid, int suspended, const WCHAR *given)
 	SetInformationJobObject(job, JobObjectExtendedLimitInformation,
 	    &limits, sizeof limits);
 	win32_job_tell(job, win32_job_key(name));
+	/* An older build's job told its port of what joined it; read it now. */
+	if (existed)
+		win32_proc_read_job(job, win32_job_key(name), pid);
 	if (!existed) {
 		if (suspended)
 			win32_job_assign(job, pid, start);
@@ -822,6 +831,476 @@ win32_pid_same_job(pid_t a, pid_t b)
 	return ((ha = win32_job_holder(a)) != 0 && ha == win32_job_holder(b));
 }
 
+/*
+ * The world's record of every process started under a role or a pane (kb
+ * ordos-records-processes-per-role), kept from the jobs' own notifications: a
+ * process joining a job of the world's is recorded with its parent, image,
+ * command line and start, and its exit with its end and exit code. Nothing
+ * walks the process table. A job an older build made (upgrade-server) is read
+ * once, when this build takes it, for what is already in it.
+ *
+ * Ended processes are kept to PROC_KEEP_ENDED in the world and PROC_KEEP_JOB of
+ * any one job, the oldest going first, each command line cut at PROC_LINE_MAX:
+ * enough to trace what a role ran in the last while (a console that flashed as
+ * an agent worked, where one turn runs some hundreds of commands) in under
+ * 3 MB, and one busy role can't push every other job's history out.
+ * upgrade-server carries the ended ones (@ordos-processes); the running ones
+ * are read from the jobs the new build takes.
+ */
+#define PROC_KEEP_ENDED 2048
+#define PROC_KEEP_JOB 256
+#define PROC_LINE_MAX 1024
+
+struct proc_rec {
+	DWORD			 pid;
+	DWORD			 parent;
+	DWORD			 owner;	/* its job's program, when last known */
+	ULONG_PTR		 key;	/* its job's */
+	ULONGLONG		 start;	/* FILETIME */
+	ULONGLONG		 end;
+	int			 ended;
+	DWORD			 exit;
+	char			*image;
+	char			*line;
+	HANDLE			 h;	/* while it runs */
+	TAILQ_ENTRY(proc_rec)	 entry;
+};
+static TAILQ_HEAD(, proc_rec) proc_running =
+    TAILQ_HEAD_INITIALIZER(proc_running);
+/* Oldest first. */
+static TAILQ_HEAD(, proc_rec) proc_ended = TAILQ_HEAD_INITIALIZER(proc_ended);
+static u_int	proc_nended;
+/* The records are the naming thread's and the server's. */
+static SRWLOCK	proc_lock = SRWLOCK_INIT;
+
+static ULONG_PTR	win32_job_key(const WCHAR *);
+static DWORD		win32_job_of_key(ULONG_PTR);
+
+/* UTF-8 of n wide characters (-1: to the end), tabs and line ends as spaces. */
+static char *
+proc_text(const WCHAR *w, int n, size_t max)
+{
+	char	*s, *cp;
+	int	 size;
+
+	if (w == NULL || n == 0)
+		return (xstrdup(""));
+	size = WideCharToMultiByte(CP_UTF8, 0, w, n, NULL, 0, NULL, NULL);
+	if (size <= 0)
+		return (xstrdup(""));
+	s = xcalloc(1, (size_t)size + 1);
+	WideCharToMultiByte(CP_UTF8, 0, w, n, s, size, NULL, NULL);
+	for (cp = s; *cp != '\0'; cp++) {
+		if (*cp == '\t' || *cp == '\r' || *cp == '\n')
+			*cp = ' ';
+	}
+	if (strlen(s) > max)
+		s[max] = '\0';
+	return (s);
+}
+
+/* h's command line, as its process has it (ProcessCommandLineInformation). */
+static char *
+proc_command_line(HANDLE h)
+{
+	static nt_query_process_fn	 query;
+	struct {
+		USHORT	 length;
+		USHORT	 maximum;
+		PWSTR	 buffer;
+	}				*us;
+	ULONG				 size = 0;
+	char				*line;
+	void				*buf;
+
+	if (query == NULL) {
+		query = (nt_query_process_fn)(void *)GetProcAddress(
+		    GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess");
+		if (query == NULL)
+			return (xstrdup(""));
+	}
+	query(h, 60 /* ProcessCommandLineInformation */, NULL, 0, &size);
+	if (size == 0 || size > 1024 * 1024)
+		return (xstrdup(""));
+	buf = xcalloc(1, size);
+	if (query(h, 60, buf, size, &size) != 0) {
+		free(buf);
+		return (xstrdup(""));
+	}
+	us = buf;
+	line = proc_text(us->buffer, us->length / sizeof (WCHAR), PROC_LINE_MAX);
+	free(buf);
+	return (line);
+}
+
+static void
+proc_free(struct proc_rec *pr)
+{
+	if (pr->h != NULL)
+		CloseHandle(pr->h);
+	free(pr->image);
+	free(pr->line);
+	free(pr);
+}
+
+/* Drop the oldest ended records past the bounds; key's job is the one that grew. */
+static void
+proc_trim(ULONG_PTR key)
+{
+	struct proc_rec	*pr, *oldest = NULL;
+	u_int		 n = 0;
+
+	TAILQ_FOREACH(pr, &proc_ended, entry) {
+		if (pr->key != key)
+			continue;
+		if (oldest == NULL)
+			oldest = pr;
+		n++;
+	}
+	if (n > PROC_KEEP_JOB && oldest != NULL) {
+		TAILQ_REMOVE(&proc_ended, oldest, entry);
+		proc_nended--;
+		proc_free(oldest);
+	}
+	while (proc_nended > PROC_KEEP_ENDED &&
+	    (pr = TAILQ_FIRST(&proc_ended)) != NULL) {
+		TAILQ_REMOVE(&proc_ended, pr, entry);
+		proc_nended--;
+		proc_free(pr);
+	}
+}
+
+/* pr has ended: its end and exit code, kept with the ended. Lock held. */
+static void
+proc_end(struct proc_rec *pr)
+{
+	FILETIME	created, exited, kernel, user;
+
+	TAILQ_REMOVE(&proc_running, pr, entry);
+	pr->ended = 1;
+	if (pr->h != NULL) {
+		if (!GetExitCodeProcess(pr->h, &pr->exit))
+			pr->exit = 0;
+		if (GetProcessTimes(pr->h, &created, &exited, &kernel, &user)) {
+			pr->end = ((ULONGLONG)exited.dwHighDateTime << 32) |
+			    exited.dwLowDateTime;
+		}
+		CloseHandle(pr->h);
+		pr->h = NULL;
+	}
+	TAILQ_INSERT_TAIL(&proc_ended, pr, entry);
+	proc_nended++;
+	proc_trim(pr->key);
+}
+
+/*
+ * Record pid, which has joined the job whose notifications come with key and
+ * whose program is owner. Once only: a process adopted into a job is told by
+ * its job and read from it both.
+ */
+static void
+proc_add(DWORD pid, ULONG_PTR key, DWORD owner)
+{
+	struct proc_rec	*pr;
+	HANDLE		 h;
+	WCHAR		 path[MAX_PATH];
+	DWORD		 size = MAX_PATH;
+	ULONGLONG	 start = 0;
+
+	h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE, FALSE,
+	    pid);
+	if (h != NULL)
+		start = win32_handle_start(h);
+	AcquireSRWLockExclusive(&proc_lock);
+	TAILQ_FOREACH(pr, &proc_running, entry) {
+		if (pr->pid == pid && pr->start == start)
+			break;
+	}
+	ReleaseSRWLockExclusive(&proc_lock);
+	if (pr != NULL) {
+		if (h != NULL)
+			CloseHandle(h);
+		return;
+	}
+
+	pr = xcalloc(1, sizeof *pr);
+	pr->pid = pid;
+	pr->key = key;
+	pr->owner = owner;
+	pr->start = start;
+	if (h == NULL) {
+		/* It ended before it could be read: what is known is kept. */
+		pr->image = xstrdup("");
+		pr->line = xstrdup("");
+		AcquireSRWLockExclusive(&proc_lock);
+		pr->ended = 1;
+		TAILQ_INSERT_TAIL(&proc_ended, pr, entry);
+		proc_nended++;
+		proc_trim(key);
+		ReleaseSRWLockExclusive(&proc_lock);
+		return;
+	}
+	pr->h = h;
+	pr->parent = win32_process_parent(h);
+	if (QueryFullProcessImageNameW(h, 0, path, &size))
+		pr->image = proc_text(path, (int)size, MAX_PATH * 3);
+	else
+		pr->image = xstrdup("");
+	pr->line = proc_command_line(h);
+	AcquireSRWLockExclusive(&proc_lock);
+	TAILQ_INSERT_TAIL(&proc_running, pr, entry);
+	ReleaseSRWLockExclusive(&proc_lock);
+}
+
+/* A job told the naming thread a process joined or left it. */
+static void
+win32_proc_note(DWORD message, ULONG_PTR key, DWORD pid)
+{
+	struct proc_rec	*pr;
+
+	switch (message) {
+	case JOB_OBJECT_MSG_NEW_PROCESS:
+		proc_add(pid, key, win32_job_of_key(key));
+		break;
+	case JOB_OBJECT_MSG_EXIT_PROCESS:
+	case JOB_OBJECT_MSG_ABNORMAL_EXIT_PROCESS:
+		AcquireSRWLockExclusive(&proc_lock);
+		TAILQ_FOREACH(pr, &proc_running, entry) {
+			if (pr->pid == pid && pr->key == key)
+				break;
+		}
+		if (pr != NULL)
+			proc_end(pr);
+		ReleaseSRWLockExclusive(&proc_lock);
+		break;
+	}
+}
+
+/*
+ * What is already in a job this build takes from an older one, which told
+ * that build's port (and so this one's) only as each process joined.
+ */
+static void
+win32_proc_read_job(HANDLE job, ULONG_PTR key, DWORD owner)
+{
+	JOBOBJECT_BASIC_PROCESS_ID_LIST	*list = NULL;
+	DWORD				 size;
+	u_int				 room = 64, i;
+
+	for (;;) {
+		size = sizeof *list + room * sizeof list->ProcessIdList[0];
+		list = xmalloc(size);
+		if (QueryInformationJobObject(job, JobObjectBasicProcessIdList,
+		    list, size, NULL))
+			break;
+		free(list);
+		list = NULL;
+		if (GetLastError() != ERROR_MORE_DATA)
+			return;
+		room *= 4;
+	}
+	for (i = 0; i < list->NumberOfProcessIdsInList; i++)
+		proc_add((DWORD)list->ProcessIdList[i], key, owner);
+	free(list);
+}
+
+/* FILETIME as unix milliseconds, 0 for none. */
+static long long
+proc_ms(ULONGLONG ft)
+{
+	if (ft < 116444736000000000ULL)
+		return (0);
+	return ((long long)((ft - 116444736000000000ULL) / 10000));
+}
+
+/*
+ * Every process recorded, running and ended, each with the program whose job
+ * holds it (the job's program now, if the world still holds the job). A
+ * process seen to have ended is ended here, in case its job's word of it was
+ * lost.
+ */
+u_int
+win32_processes(struct world_process **out)
+{
+	struct proc_rec		*pr, *pr1;
+	struct world_process	*wp;
+	u_int			 n = 0, i;
+	DWORD			 owner;
+
+	AcquireSRWLockExclusive(&proc_lock);
+	TAILQ_FOREACH_SAFE(pr, &proc_running, entry, pr1) {
+		if (pr->h != NULL && WaitForSingleObject(pr->h, 0) == WAIT_OBJECT_0)
+			proc_end(pr);
+	}
+	TAILQ_FOREACH(pr, &proc_running, entry)
+		n++;
+	n += proc_nended;
+	*out = wp = xcalloc(n + 1, sizeof *wp);
+	i = 0;
+	TAILQ_FOREACH(pr, &proc_ended, entry) {
+		if (i == n)
+			break;
+		wp[i].pid = pr->pid;
+		wp[i].parent = pr->parent;
+		wp[i].owner = pr->owner;
+		wp[i].started = proc_ms(pr->start);
+		wp[i].ended_at = proc_ms(pr->end);
+		wp[i].ended = 1;
+		wp[i].exit = pr->exit;
+		wp[i].image = xstrdup(pr->image);
+		wp[i].line = xstrdup(pr->line);
+		wp[i].key = pr->key;
+		i++;
+	}
+	TAILQ_FOREACH(pr, &proc_running, entry) {
+		if (i == n)
+			break;
+		wp[i].pid = pr->pid;
+		wp[i].parent = pr->parent;
+		wp[i].owner = pr->owner;
+		wp[i].started = proc_ms(pr->start);
+		wp[i].image = xstrdup(pr->image);
+		wp[i].line = xstrdup(pr->line);
+		wp[i].key = pr->key;
+		i++;
+	}
+	ReleaseSRWLockExclusive(&proc_lock);
+	/* The job's program now: a successor takes its asker's job. */
+	for (i = 0; i < n; i++) {
+		if ((owner = win32_job_of_key((ULONG_PTR)wp[i].key)) != 0)
+			wp[i].owner = owner;
+	}
+	return (n);
+}
+
+/*
+ * What each job of the world's uses, from its accounting: the CPU of
+ * everything that ran in it, the private bytes of what runs in it now, its
+ * peak, and its processes.
+ */
+u_int
+win32_usages(struct world_usage **out)
+{
+	JOBOBJECT_BASIC_ACCOUNTING_INFORMATION	 acct;
+	JOBOBJECT_EXTENDED_LIMIT_INFORMATION	 limits;
+	JOBOBJECT_BASIC_PROCESS_ID_LIST		*list;
+	PROCESS_MEMORY_COUNTERS_EX		 pmc;
+	struct world_usage			*wu;
+	DWORD					 size;
+	HANDLE					 h;
+	u_int					 i, j, room;
+
+	AcquireSRWLockExclusive(&pane_jobs_lock);
+	win32_pane_jobs_prune();
+	*out = wu = xcalloc(pane_njobs + 1, sizeof *wu);
+	for (i = 0; i < pane_njobs; i++) {
+		wu[i].owner = pane_jobs[i].pid;
+		if (QueryInformationJobObject(pane_jobs[i].job,
+		    JobObjectBasicAccountingInformation, &acct, sizeof acct, NULL)) {
+			wu[i].cpu_ms = (acct.TotalUserTime.QuadPart +
+			    acct.TotalKernelTime.QuadPart) / 10000;
+			wu[i].running = acct.ActiveProcesses;
+			wu[i].started = acct.TotalProcesses;
+		}
+		if (QueryInformationJobObject(pane_jobs[i].job,
+		    JobObjectExtendedLimitInformation, &limits, sizeof limits, NULL))
+			wu[i].peak = limits.PeakJobMemoryUsed;
+		for (room = 64;;) {
+			size = sizeof *list + room * sizeof list->ProcessIdList[0];
+			list = xmalloc(size);
+			if (QueryInformationJobObject(pane_jobs[i].job,
+			    JobObjectBasicProcessIdList, list, size, NULL))
+				break;
+			free(list);
+			list = NULL;
+			if (GetLastError() != ERROR_MORE_DATA)
+				break;
+			room *= 4;
+		}
+		if (list == NULL)
+			continue;
+		for (j = 0; j < list->NumberOfProcessIdsInList; j++) {
+			h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|
+			    PROCESS_VM_READ, FALSE, (DWORD)list->ProcessIdList[j]);
+			if (h == NULL)
+				continue;
+			memset(&pmc, 0, sizeof pmc);
+			if (K32GetProcessMemoryInfo(h, (PROCESS_MEMORY_COUNTERS *)&pmc,
+			    sizeof pmc))
+				wu[i].memory += pmc.PrivateUsage;
+			CloseHandle(h);
+		}
+		free(list);
+	}
+	i = pane_njobs;
+	ReleaseSRWLockExclusive(&pane_jobs_lock);
+	return (i);
+}
+
+/* upgrade-server: the ended records, as a server option the new build reads. */
+static void
+win32_proc_export(void)
+{
+	struct proc_rec	*pr;
+	struct evbuffer	*evb = evbuffer_new();
+
+	AcquireSRWLockExclusive(&proc_lock);
+	TAILQ_FOREACH(pr, &proc_ended, entry) {
+		evbuffer_add_printf(evb, "%llu\t%lu\t%lu\t%lu\t%llu\t%llu\t%lu\t%s"
+		    "\t%s\n", (unsigned long long)pr->key, (u_long)pr->owner,
+		    (u_long)pr->pid, (u_long)pr->parent, pr->start, pr->end,
+		    (u_long)pr->exit, pr->image, pr->line);
+	}
+	ReleaseSRWLockExclusive(&proc_lock);
+	options_set_string(global_options, "@ordos-processes", 0, "%.*s",
+	    (int)EVBUFFER_LENGTH(evb), (const char *)EVBUFFER_DATA(evb));
+	evbuffer_free(evb);
+}
+
+/* The ended records the older build handed over. */
+static void
+win32_proc_import(void)
+{
+	struct options_entry	*o;
+	struct proc_rec		*pr;
+	char			*copy, *line, *next, *f[9];
+	u_int			 i;
+
+	o = options_get_only(global_options, "@ordos-processes");
+	if (o == NULL)
+		return;
+	copy = xstrdup(options_get_string(global_options, "@ordos-processes"));
+	for (line = copy; line != NULL && *line != '\0'; line = next) {
+		if ((next = strchr(line, '\n')) != NULL)
+			*next++ = '\0';
+		f[0] = line;
+		for (i = 1; i < 9; i++) {
+			if ((f[i] = strchr(f[i - 1], '\t')) == NULL)
+				break;
+			*f[i]++ = '\0';
+		}
+		if (i != 9)
+			continue;
+		pr = xcalloc(1, sizeof *pr);
+		pr->key = (ULONG_PTR)strtoull(f[0], NULL, 10);
+		pr->owner = (DWORD)strtoul(f[1], NULL, 10);
+		pr->pid = (DWORD)strtoul(f[2], NULL, 10);
+		pr->parent = (DWORD)strtoul(f[3], NULL, 10);
+		pr->start = strtoull(f[4], NULL, 10);
+		pr->end = strtoull(f[5], NULL, 10);
+		pr->exit = (DWORD)strtoul(f[6], NULL, 10);
+		pr->image = xstrdup(f[7]);
+		pr->line = xstrdup(f[8]);
+		pr->ended = 1;
+		AcquireSRWLockExclusive(&proc_lock);
+		TAILQ_INSERT_TAIL(&proc_ended, pr, entry);
+		proc_nended++;
+		ReleaseSRWLockExclusive(&proc_lock);
+	}
+	free(copy);
+	options_remove_or_default(o, -1, NULL);
+}
+
 /* The base name of h's program without .exe, or NULL. */
 static char *
 win32_process_name(HANDLE h)
@@ -1038,6 +1517,8 @@ win32_pane_names_thread(__unused LPVOID arg)
 				break;	/* The port is gone. */
 			continue;
 		}
+		/* The world's record of what runs under each role and pane. */
+		win32_proc_note(message, key, (DWORD)(ULONG_PTR)data);
 		if ((pid = win32_job_of_key(key)) == 0)
 			continue;
 		switch (message) {

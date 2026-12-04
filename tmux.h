@@ -2794,6 +2794,7 @@ int		 started_watch_end_pid(pid_t, started_cb, void *);
 void		 started_hold(uint64_t);
 int		 started_held(pid_t);
 int		 started_instance(pid_t, uint64_t *, enum started_readiness *);
+int		 started_role_of(pid_t, char **, uint64_t *, u_int *);
 void		 started_stop(pid_t);
 void		 started_expect_pane(struct window_pane *,
 		     enum started_readiness, started_cb, void *);
@@ -2817,6 +2818,7 @@ int		 started_running(char **, u_int, const char *);
 char		*started_log_path(const char *);
 
 /* server-move.c */
+char		*server_move_pane_role(struct window_pane *);
 void		 server_move_started_died(pid_t, const char *, const char *,
 		     const char *);
 void		 server_move_start_windows(const char *, size_t, const char *);
@@ -4074,12 +4076,36 @@ int		 utf8_cstrhas(const char *, const struct utf8_data *);
 char		*osdep_get_name(int, char *);
 char		*osdep_get_cwd(int);
 struct event_base *osdep_event_init(void);
+/* A process the world recorded under a role or pane (list-processes). */
+struct world_process {
+	pid_t			 pid;
+	pid_t			 parent;
+	pid_t			 owner;		/* its job's program */
+	unsigned long long	 key;		/* its job's */
+	long long		 started;	/* unix ms */
+	long long		 ended_at;	/* unix ms, 0 while it runs */
+	int			 ended;
+	long long		 exit;
+	char			*image;
+	char			*line;
+};
+/* What one job of the world's uses (role-usage). */
+struct world_usage {
+	pid_t			 owner;		/* its program */
+	long long		 cpu_ms;
+	unsigned long long	 memory;
+	unsigned long long	 peak;
+	u_int			 running;
+	u_int			 started;
+};
 #ifdef _WIN32
 char		*win32_pane_command(pid_t);
 char		*win32_pane_command_kept(pid_t);
 void		 win32_pane_commands(pid_t *, u_int, char **);
 pid_t		 win32_job_holder(pid_t);
 int		 win32_pid_same_job(pid_t, pid_t);
+u_int		 win32_processes(struct world_process **);
+u_int		 win32_usages(struct world_usage **);
 #endif
 
 /*

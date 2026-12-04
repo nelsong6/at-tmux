@@ -1469,6 +1469,30 @@ started_instance(pid_t pid, uint64_t *id, enum started_readiness *readiness)
 	return (1);
 }
 
+/*
+ * The start whose process is, or last was, pid (list-processes): 1 with its
+ * role, its id and its pane + 1 (0 outside panes), or 0.
+ */
+int
+started_role_of(pid_t pid, char **role, uint64_t *id, u_int *pane)
+{
+	struct started	*st, *found = NULL;
+
+	TAILQ_FOREACH(st, &started_list, entry) {
+		if (st->pid != pid)
+			continue;
+		found = st;
+		if (!st->ended)
+			break;
+	}
+	if (found == NULL)
+		return (0);
+	*role = xstrdup(found->role);
+	*id = found->id;
+	*pane = found->pane;
+	return (1);
+}
+
 /* The text wp's screen shows now, its last STARTED_OUTPUT_TAIL bytes at most. */
 static char *
 started_pane_text(struct window_pane *wp)

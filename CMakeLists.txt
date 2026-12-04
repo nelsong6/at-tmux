@@ -128,6 +128,7 @@ set(TMUX_SOURCES
     cmd-split-window.c
     cmd-start-program.c
     cmd-open-outside.c
+    cmd-processes.c
     cmd-role.c
     cmd-swap-pane.c
     cmd-swap-window.c

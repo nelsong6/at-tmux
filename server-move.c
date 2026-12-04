@@ -392,6 +392,29 @@ move_roles(struct move_roles *mr)
 	}
 }
 
+/* The role wp's program is, if it is one of the world's (list-processes), or NULL. */
+char *
+server_move_pane_role(struct window_pane *wp)
+{
+	char	**argv, *role, *folder;
+	int	  argc;
+
+	if (wp->argc == 0)
+		return (NULL);
+	if (wp->argc == 1)
+		move_split(wp->argv[0], &argc, &argv);
+	else {
+		argv = cmd_copy_argv(wp->argc, wp->argv);
+		argc = wp->argc;
+	}
+	if (move_role_of(argc, argv, &role, &folder) != 0)
+		role = NULL;
+	else
+		free(folder);
+	cmd_free_argv(argc, argv);
+	return (role);
+}
+
 /* The file a process runs, by its id. */
 static int
 move_process_file(pid_t pid, char *path, size_t size)

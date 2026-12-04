@@ -1728,3 +1728,173 @@ fn a_role_started_from_a_pane_resolves_to_it() {
         );
     }
 }
+
+/// The words of a pane or role program run by cmd.
+#[cfg(windows)]
+fn cmd_program(line: &str) -> Program {
+    Program {
+        argv: vec!["cmd.exe".into(), "/c".into(), line.into()],
+        ..Default::default()
+    }
+}
+
+/// The world records every process started under a pane or a role from the jobs that hold
+/// them (kb ordos-records-processes-per-role): which pane or role each is, its parent, image
+/// and command line, when it started and ended and its exit; each job's accounting gives what
+/// the pane or role uses; and the record is kept across upgrade-server.
+#[test]
+#[cfg(windows)]
+fn processes_are_recorded_per_pane_and_role() {
+    use at_language::{ListProcesses, ProcessRecord, RoleUsage};
+
+    let exe = env!("CARGO_BIN_EXE_tmux");
+    let dir = std::path::Path::new(exe).parent().unwrap();
+    assert!(
+        dir.join("conpty.dll").exists() && dir.join("OpenConsole.exe").exists(),
+        "upgrade-server needs conpty.dll and OpenConsole.exe beside {exe}"
+    );
+    let world = World::start("procs");
+    let tool = connect(&world);
+    let made = tool
+        .new_window(NewWindow {
+            target: Some(session("primary")),
+            detached: true,
+            program: Some(cmd_program("whoami >NUL & ping -n 120 127.0.0.1 >NUL")),
+            ..Default::default()
+        })
+        .expect("a window");
+    let id = made.pane.expect("its pane").id;
+    let of_pane = |tool: &Tool| {
+        tool.list_processes(ListProcesses {
+            pane: Some(id),
+            ..Default::default()
+        })
+        .expect("list-processes")
+        .processes
+    };
+    let image = |r: &ProcessRecord, name: &str| r.image.to_lowercase().ends_with(name);
+    let deadline = Instant::now() + WAIT;
+    let all = loop {
+        let all = of_pane(&tool);
+        let ended = all
+            .iter()
+            .any(|r| image(r, "whoami.exe") && r.exit.is_some());
+        let pinging = all.iter().any(|r| image(r, "ping.exe"));
+        if ended && pinging {
+            break all;
+        }
+        assert!(Instant::now() < deadline, "never recorded: {all:?}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let cmd = all
+        .iter()
+        .find(|r| image(r, "cmd.exe"))
+        .unwrap_or_else(|| panic!("the pane's program: {all:?}"));
+    assert_eq!(cmd.pid, pane_pid(&world, id), "{cmd:?}");
+    assert!(cmd.exit.is_none() && cmd.ended == 0, "{cmd:?}");
+    let whoami = all.iter().find(|r| image(r, "whoami.exe")).unwrap();
+    assert_eq!(whoami.parent, cmd.pid, "{whoami:?}");
+    assert_eq!(whoami.exit, Some(0), "{whoami:?}");
+    assert_eq!(whoami.pane, Some(id), "{whoami:?}");
+    assert_eq!(whoami.owner, cmd.pid, "{whoami:?}");
+    assert!(
+        whoami.started > 0 && whoami.ended >= whoami.started,
+        "{whoami:?}"
+    );
+    assert!(
+        cmd.command_line.contains("whoami"),
+        "its command line: {cmd:?}"
+    );
+    // Which pane a process is, asked by its pid.
+    let asked = tool
+        .list_processes(ListProcesses {
+            pid: Some(whoami.pid),
+            ..Default::default()
+        })
+        .expect("list-processes -p")
+        .processes;
+    assert!(asked.iter().any(|r| r.pane == Some(id)), "{asked:?}");
+
+    // A role the world started outside panes: its own record and instance.
+    let started = tool
+        .start_program(StartProgram {
+            program: Some(cmd_program("ping -n 120 127.0.0.1 >NUL")),
+            ..Default::default()
+        })
+        .expect("start a role");
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let of_role = tool
+            .list_processes(ListProcesses {
+                role: "cmd".into(),
+                running: true,
+                ..Default::default()
+            })
+            .expect("list-processes -r")
+            .processes;
+        let mine = |r: &&ProcessRecord| r.owner == started.pid;
+        if of_role.iter().filter(mine).any(|r| image(r, "ping.exe")) {
+            let me = of_role.iter().find(|r| r.pid == started.pid).unwrap();
+            assert_eq!(me.instance, started.id, "{me:?}");
+            assert_eq!(me.pane, None, "{me:?}");
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the role's processes: {of_role:?}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    // What each uses, from its job.
+    let usages = tool.role_usage(RoleUsage {}).expect("role-usage").usages;
+    let used = usages
+        .iter()
+        .find(|u| u.pane == Some(id))
+        .unwrap_or_else(|| panic!("the pane's use: {usages:?}"));
+    assert!(
+        used.running >= 2 && used.started >= 3 && used.memory > 0 && used.peak_memory > 0,
+        "{used:?}"
+    );
+    assert!(
+        usages
+            .iter()
+            .any(|u| u.pid == started.pid && u.role == "cmd"),
+        "the role's use: {usages:?}"
+    );
+
+    // Kept across upgrade-server: the ended from the old build, the running read from the jobs.
+    let before = pane_pid(&world, id);
+    let server = |w: &World| {
+        String::from_utf8_lossy(&w.tmux(&["display-message", "-p", "#{pid}"]).stdout)
+            .trim()
+            .to_string()
+    };
+    let old = server(&world);
+    let out = world.tmux(&["upgrade-server", exe]);
+    assert!(
+        out.status.success(),
+        "upgrade-server: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let deadline = Instant::now() + WAIT;
+    while server(&world) == old {
+        assert!(Instant::now() < deadline, "the server did not move");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let tool = connect(&world);
+    let after = of_pane(&tool);
+    assert_eq!(pane_pid(&world, id), before);
+    assert!(
+        after
+            .iter()
+            .any(|r| r.pid == whoami.pid && r.exit == Some(0) && r.parent == cmd.pid),
+        "the ended process after the move: {after:?}"
+    );
+    assert!(
+        after
+            .iter()
+            .any(|r| r.pid == cmd.pid && r.exit.is_none() && r.command_line.contains("whoami")),
+        "the running program after the move: {after:?}"
+    );
+}

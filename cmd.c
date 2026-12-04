@@ -79,6 +79,7 @@ extern const struct cmd_entry cmd_list_clients_entry;
 extern const struct cmd_entry cmd_list_commands_entry;
 extern const struct cmd_entry cmd_list_keys_entry;
 extern const struct cmd_entry cmd_list_panes_entry;
+extern const struct cmd_entry cmd_list_processes_entry;
 extern const struct cmd_entry cmd_list_roles_entry;
 extern const struct cmd_entry cmd_list_sessions_entry;
 extern const struct cmd_entry cmd_list_windows_entry;
@@ -139,6 +140,7 @@ extern const struct cmd_entry cmd_open_outside_entry;
 extern const struct cmd_entry cmd_role_ready_entry;
 extern const struct cmd_entry cmd_wait_role_entry;
 extern const struct cmd_entry cmd_wait_move_entry;
+extern const struct cmd_entry cmd_role_usage_entry;
 extern const struct cmd_entry cmd_start_server_entry;
 extern const struct cmd_entry cmd_suspend_client_entry;
 extern const struct cmd_entry cmd_swap_pane_entry;
@@ -200,6 +202,7 @@ const struct cmd_entry *cmd_table[] = {
 	&cmd_list_commands_entry,
 	&cmd_list_keys_entry,
 	&cmd_list_panes_entry,
+	&cmd_list_processes_entry,
 	&cmd_list_roles_entry,
 	&cmd_list_sessions_entry,
 	&cmd_list_windows_entry,
@@ -260,6 +263,7 @@ const struct cmd_entry *cmd_table[] = {
 	&cmd_role_ready_entry,
 	&cmd_wait_role_entry,
 	&cmd_wait_move_entry,
+	&cmd_role_usage_entry,
 	&cmd_start_server_entry,
 	&cmd_suspend_client_entry,
 	&cmd_swap_pane_entry,
