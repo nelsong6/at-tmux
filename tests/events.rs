@@ -787,7 +787,7 @@ fn an_error_logged_is_an_event() {
         })
         .expect("subscribe to errors"),
     );
-    let out = world.tmux(&["display-message", "-t", "=nosuch:", "x"]);
+    let out = world.tmux(&["kill-session", "-t", "=nosuch"]);
     assert!(!out.status.success(), "the command fails");
     let logged = next(&errors, "error_logged", |e| match e {
         event::Event::ErrorLogged(l) => Some(l),
@@ -796,7 +796,7 @@ fn an_error_logged_is_an_event() {
     assert_eq!(logged.message, "command failed", "{logged:?}");
     let keys: Vec<&str> = logged.fields.iter().map(|f| f.key.as_str()).collect();
     assert_eq!(keys, ["command", "error", "socket"], "{logged:?}");
-    assert_eq!(logged.fields[0].value, "display-message", "{logged:?}");
+    assert_eq!(logged.fields[0].value, "kill-session", "{logged:?}");
     assert!(logged.fields[1].value.contains("nosuch"), "{logged:?}");
     assert!(logged.time > 0, "{logged:?}");
 }
