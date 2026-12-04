@@ -2757,6 +2757,117 @@ fn move_fails_a_role_whose_mover_ends_without_a_successor() {
     );
 }
 
+/// A pane made from one command string that is a role of the world's (`"<a>\ordos.exe" deaf
+/// ...`) runs the role as its own process, not through the shell: moved as a role that moves
+/// itself, it is told Moving and its pane is not respawned. The same string with shell syntax
+/// in it (`... 2>&1`) is a shell line: the pane's program is the shell, and the move reads it
+/// so, never as the role. Before TMUX-292 both went through cmd.exe while the move read the
+/// role in them, so Moving went to the shell's pid, which nothing had subscribed with, and the
+/// pane was respawned (at-claude's window closed, ending its host and a running turn).
+#[test]
+#[cfg(windows)]
+fn a_role_in_one_string_is_its_own_process() {
+    let world = World::start("onestring");
+    world.tmux(&["set-environment", "-g", "ATT55_MV_WORLD", &world.name]);
+    let a = fake_role_build(&world, "a");
+    let b = fake_role_build(&world, "b");
+    let line = format!(
+        "\"{}\" deaf --exact move_role_helper --ignored --nocapture",
+        a.join("ordos.exe").display()
+    );
+    let one = |line: &str| -> u32 {
+        let out = world.tmux(&[
+            "new-window",
+            "-d",
+            "-P",
+            "-F",
+            "#{pane_id}",
+            "-t",
+            "primary",
+            line,
+        ]);
+        assert!(
+            out.status.success(),
+            "new-window: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .trim_start_matches('%')
+            .parse()
+            .expect("the pane's id")
+    };
+    let direct = one(&line);
+    let shell = one(&format!("{line} 2>&1"));
+    until_shown(&world, direct, "deaf up from a");
+    until_shown(&world, shell, "deaf up from a");
+    let direct_pid = pane_pid(&world, direct);
+    let shell_pid = pane_pid(&world, shell);
+
+    // The move tells the role in the plain pane Moving (deaf never acts on it, so the move
+    // waits for its successor and says so), and leaves both panes' programs as they were.
+    let name = world.name.clone();
+    let folder = b.display().to_string();
+    std::thread::spawn(move || {
+        if let Ok(tool) = Tool::connect(&name) {
+            let _ = tool.r#move(at_language::Move {
+                folder,
+                changed: vec!["deaf".into()],
+                message: vec!["deaf".into()],
+                connected: vec!["deaf".into()],
+                ..Default::default()
+            });
+        }
+    });
+    let log = || std::fs::read_to_string(world.dir.join("tmux.log")).unwrap_or_default();
+    let deadline = Instant::now() + WAIT;
+    while !log()
+        .lines()
+        .any(|l| l.contains("move pending") && l.contains("role=deaf"))
+    {
+        assert!(
+            Instant::now() < deadline,
+            "the move never waited on deaf:\n{}",
+            log()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let pending: Vec<String> = log()
+        .lines()
+        .filter(|l| l.contains("move pending") && l.contains("role=deaf"))
+        .map(String::from)
+        .collect();
+    assert!(
+        pending.iter().all(|l| l.contains("told Moving")),
+        "the role was told Moving, not respawned: {pending:#?}"
+    );
+    assert_eq!(
+        pane_pid(&world, direct),
+        direct_pid,
+        "the plain pane was respawned"
+    );
+    assert_eq!(
+        pane_pid(&world, shell),
+        shell_pid,
+        "the shell line's pane was respawned"
+    );
+
+    // The plain pane's program is the role; the shell line's is the shell, no role of deaf.
+    let roles = String::from_utf8_lossy(&world.tmux(&["list-roles"]).stdout).to_string();
+    assert!(
+        roles
+            .lines()
+            .any(|l| l.starts_with(&format!("deaf {direct_pid} "))),
+        "the plain pane's program is the role: {roles}"
+    );
+    assert!(
+        !roles
+            .lines()
+            .any(|l| l.starts_with(&format!("deaf {shell_pid} "))),
+        "the shell line's pane is the shell's: {roles}"
+    );
+}
+
 /// Two moves wait on one role's copy, which then ends, when the world already keeps more
 /// than 64 ended starts: the first move told forgets the oldest ended starts, which the copy
 /// now is, while the second has still to be told from its record. The record is kept until

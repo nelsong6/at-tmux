@@ -2822,6 +2822,7 @@ char		*started_log_path(const char *);
 /* server-move.c */
 char		*server_move_pane_role(struct window_pane *);
 void		 server_move_pane_words(struct window_pane *, int *, char ***);
+int		 server_move_role_line(const char *, int *, char ***);
 int		 server_move_window_coming(void);
 void		 server_move_start_asked(pid_t, uint64_t, const char *);
 

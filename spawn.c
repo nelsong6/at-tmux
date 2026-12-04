@@ -517,9 +517,10 @@ spawn_pane(struct spawn_context *sc, char **cause)
 		 * Build command line, create pseudo console, launch process.
 		 */
 		struct win32_pty	*pty;
-		char			*cmdline, *envblock;
+		char			*cmdline, *envblock, **role_argv;
 		const char		*shell = new_wp->shell;
 		DWORD			 lone;
+		int			 role_argc;
 
 	start:
 		/*
@@ -535,7 +536,16 @@ spawn_pane(struct spawn_context *sc, char **cause)
 		    INVALID_FILE_ATTRIBUTES &&
 		    (~lone & FILE_ATTRIBUTE_DIRECTORY))
 			cmdline = win32_argv_to_cmdline(1, new_wp->argv);
-		else if (new_wp->argc == 1) {
+		else if (new_wp->argc == 1 &&
+		    server_move_role_line(new_wp->argv[0], &role_argc,
+		    &role_argv) == 0) {
+			/*
+			 * A role of the world's with no shell syntax is its own
+			 * process, as the move reads it (TMUX-292).
+			 */
+			cmdline = win32_argv_to_cmdline(role_argc, role_argv);
+			cmd_free_argv(role_argc, role_argv);
+		} else if (new_wp->argc == 1) {
 			xasprintf(&cmdline, "\"%s\" %s %s", shell,
 			    win32_shell_command_flag(shell), new_wp->argv[0]);
 		} else if (new_wp->argc > 1) {
@@ -719,6 +729,15 @@ spawn_pane(struct spawn_context *sc, char **cause)
 	 * If one argument, pass it to $SHELL -c. Otherwise create a login
 	 * shell.
 	 */
+	/*
+	 * A role of the world's with no shell syntax is its own process, as
+	 * the move reads it (server_move_role_line, TMUX-292).
+	 */
+	if (new_wp->argc == 1 &&
+	    server_move_role_line(new_wp->argv[0], &argc, &argvp) == 0) {
+		execvp(argvp[0], argvp);
+		_exit(1);
+	}
 	cp = strrchr(new_wp->shell, '/');
 	if (new_wp->argc == 1) {
 		tmp = new_wp->argv[0];

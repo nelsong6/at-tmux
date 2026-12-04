@@ -186,24 +186,102 @@ move_split(const char *line, int *argc, char ***argv)
 	free(word);
 }
 
+static int	move_role_of(int, char **, char **, char **);
+
+/*
+ * What a pane's shell reads in a command line beyond spaces and double quotes
+ * (cmd.exe's on Windows, sh's elsewhere): redirection, &&, pipes, variables,
+ * escapes, globs, groups, comments.
+ */
+#ifdef _WIN32
+#define MOVE_SHELL_SYNTAX "&|<>^%()!\r\n"
+#else
+#define MOVE_SHELL_SYNTAX "&|<>;()$`\\'*?[]{}~#!\r\n"
+#endif
+
+/*
+ * Whether a pane's one command line is a role of the world's, started as its
+ * own process from its words rather than handed to the pane's shell
+ * (TMUX-292): split as the move splits it (spaces separate, double quotes
+ * group, balanced), it names a role (move_role_of), and it holds nothing the
+ * shell reads beyond that (MOVE_SHELL_SYNTAX; on Unix, no assignment in its
+ * first word either). Then 0 with its words. Anything else is a shell line:
+ * the shell runs it and the pane's program is the shell, never the role in
+ * it; nothing is half of each. spawn.c starts the pane by this rule and the
+ * move reads it by the same rule (server_move_pane_words), so the pane's
+ * process is the one the move tells Moving, watches and counts as a mover.
+ * Before, every one-string pane went through the shell while the move read
+ * the role in it: Moving went to the shell's pid, which nothing had
+ * subscribed with, and the pane was respawned instead (at-claude's window
+ * closed, ending its host).
+ */
+int
+server_move_role_line(const char *line, int *argc, char ***argv)
+{
+	const char	*p;
+	char		*role, *folder;
+	u_int		 quotes = 0;
+
+	for (p = line; *p != '\0'; p++) {
+		if (*p == '"')
+			quotes++;
+	}
+	if (quotes % 2 != 0 || strpbrk(line, MOVE_SHELL_SYNTAX) != NULL)
+		return (-1);
+	move_split(line, argc, argv);
+	if (*argc == 0 ||
+#ifndef _WIN32
+	    strchr((*argv)[0], '=') != NULL ||
+#endif
+	    move_role_of(*argc, *argv, &role, &folder) != 0) {
+		cmd_free_argv(*argc, *argv);
+		*argv = NULL;
+		*argc = 0;
+		return (-1);
+	}
+	free(role);
+	free(folder);
+	return (0);
+}
+
 /*
  * The words a pane runs, as a program's: a pane's one word is a command line,
  * split; so is a command line followed only by empty words, the form the
  * program table's system windows are made with ('<line>' '', so tmux joins it
  * as it is instead of handing it to a shell, at-programs.c). Otherwise its
- * words as they are.
+ * words as they are. A one-word line that would read as a role but is a shell
+ * line (server_move_role_line) runs the shell, so its words are the shell's.
  */
 void
 server_move_pane_words(struct window_pane *wp, int *argc, char ***argv)
 {
-	int	i, last = 0;
+	char	*role, *folder;
+	int	 i, last = 0;
 
 	for (i = 1; i < wp->argc; i++) {
 		if (*wp->argv[i] != '\0')
 			last = i;
 	}
+	if (wp->argc == 1 && server_move_role_line(wp->argv[0], argc,
+	    argv) == 0)
+		return;
 	if (wp->argc >= 1 && last == 0) {
 		move_split(wp->argv[0], argc, argv);
+		if (wp->argc == 1 && wp->shell != NULL &&
+		    move_role_of(*argc, *argv, &role, &folder) == 0) {
+			free(role);
+			free(folder);
+			cmd_free_argv(*argc, *argv);
+			*argc = 3;
+			*argv = xcalloc(4, sizeof **argv);
+			(*argv)[0] = xstrdup(wp->shell);
+#ifdef _WIN32
+			(*argv)[1] = xstrdup(win32_shell_command_flag(wp->shell));
+#else
+			(*argv)[1] = xstrdup("-c");
+#endif
+			(*argv)[2] = xstrdup(wp->argv[0]);
+		}
 		return;
 	}
 	*argv = cmd_copy_argv(wp->argc, wp->argv);
