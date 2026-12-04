@@ -30,16 +30,16 @@
  */
 
 #define LIST_WINDOWS_TEMPLATE					\
-	"#{window_index}: #{window_name}#{window_raw_flags} "	\
-	"(#{window_panes} panes) "				\
-	"[#{window_width}x#{window_height}] "			\
-	"[layout #{window_layout}] #{window_id}"		\
-	"#{?window_active, (active),}";
+	"#{tab_index}: #{tab_name}#{tab_raw_flags} "	\
+	"(#{tab_panes} panes) "				\
+	"[#{tab_width}x#{tab_height}] "			\
+	"[layout #{tab_layout}] #{tab_id}"		\
+	"#{?tab_active, (active),}";
 #define LIST_WINDOWS_WITH_SESSION_TEMPLATE			\
 	"#{session_name}:"					\
-	"#{window_index}: #{window_name}#{window_raw_flags} "	\
-	"(#{window_panes} panes) "				\
-	"[#{window_width}x#{window_height}] "
+	"#{tab_index}: #{tab_name}#{tab_raw_flags} "	\
+	"(#{tab_panes} panes) "				\
+	"[#{tab_width}x#{tab_height}] "
 
 static enum cmd_retval	cmd_list_windows_exec(struct cmd *, struct cmdq_item *);
 

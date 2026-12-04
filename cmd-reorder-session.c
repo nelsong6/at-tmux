@@ -60,7 +60,7 @@ cmd_reorder_session_menu(const char *source)
 		xasprintf(&s, " -s '%s'", source);
 	else
 		s = xstrdup("");
-	xasprintf(&menu, "display-menu -T \" reorder session \" -x C -y C "
+	xasprintf(&menu, "menu open -T \" reorder session \" -x C -y C "
 	    "Front f { reorder-session%s front } "
 	    "Forward w { reorder-session%s forward } "
 	    "Backward s { reorder-session%s backward } "

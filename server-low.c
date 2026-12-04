@@ -123,7 +123,7 @@ static int
 server_low_display_message(struct args *args, char **cause)
 {
 	if (args_has(args, 'I'))
-		return (server_low_refuse(cause, "display-message",
+		return (server_low_refuse(cause, "message show",
 		    "-I sends input to a pane"));
 	return (0);
 }
@@ -132,7 +132,7 @@ static int
 server_low_capture_pane(struct args *args, char **cause)
 {
 	if (!args_has(args, 'p'))
-		return (server_low_refuse(cause, "capture-pane",
+		return (server_low_refuse(cause, "pane capture",
 		    "only -p, printing it, is allowed; a buffer is pasted "
 		    "into panes"));
 	return (0);
@@ -142,7 +142,7 @@ static int
 server_low_if_shell(struct args *args, char **cause)
 {
 	if (!args_has(args, 'F'))
-		return (server_low_refuse(cause, "if-shell",
+		return (server_low_refuse(cause, "shell if",
 		    "without -F it runs a shell command"));
 	return (0);
 }
@@ -151,10 +151,10 @@ static int
 server_low_set_option(struct args *args, char **cause)
 {
 	if (args_has(args, 'g') || args_has(args, 's'))
-		return (server_low_refuse(cause, "set-option",
+		return (server_low_refuse(cause, "option set",
 		    "-g and -s set what every pane reads"));
 	if (args_has(args, 'a'))
-		return (server_low_refuse(cause, "set-option", "-a appends"));
+		return (server_low_refuse(cause, "option set", "-a appends"));
 	return (0);
 }
 
@@ -164,7 +164,7 @@ server_low_set_pane_option(struct args *args, char **cause)
 	if (server_low_set_option(args, cause) != 0)
 		return (-1);
 	if (!args_has(args, 'p') && !args_has(args, 'w'))
-		return (server_low_refuse(cause, "set-option",
+		return (server_low_refuse(cause, "option set",
 		    "only a window's (-w) or pane's (-p) option is allowed"));
 	return (0);
 }
@@ -173,30 +173,35 @@ static const struct {
 	const char	*name;
 	int		(*check)(struct args *, char **);
 } server_low_commands[] = {
+	/*
+	 * By the name a command is spoken by (cmd_entry_spoken): its noun and
+	 * verb, or the old name of the two that have none (option set -w and
+	 * option show -w are set-window-option and show-window-options).
+	 */
 	/* Reading. */
-	{ "display-message", server_low_display_message },
-	{ "show-options", NULL },
+	{ "message show", server_low_display_message },
+	{ "option show", NULL },
 	{ "show-window-options", NULL },
-	{ "list-sessions", NULL },
-	{ "list-windows", NULL },
-	{ "list-panes", NULL },
-	{ "list-clients", NULL },
-	{ "list-commands", NULL },
-	{ "list-keys", NULL },
-	{ "has-session", NULL },
-	{ "capture-pane", server_low_capture_pane },
+	{ "session list", NULL },
+	{ "tab list", NULL },
+	{ "pane list", NULL },
+	{ "client list", NULL },
+	{ "command list", NULL },
+	{ "key list", NULL },
+	{ "session has", NULL },
+	{ "pane capture", server_low_capture_pane },
 
 	/* A window's or pane's state, kept by the agent tools. */
-	{ "set-option", server_low_set_pane_option },
+	{ "option set", server_low_set_pane_option },
 	{ "set-window-option", server_low_set_option },
-	{ "set-window-status", NULL },
-	{ "set-session-status", NULL },
-	{ "play-sound", NULL },
-	{ "wait-for", NULL },
+	{ "tab set-status", NULL },
+	{ "session set-status", NULL },
+	{ "sound play", NULL },
+	{ "channel wait", NULL },
 
 	/* Running others of these, which are checked in turn. */
-	{ "if-shell", server_low_if_shell },
-	{ "source-file", NULL },
+	{ "shell if", server_low_if_shell },
+	{ "config load", NULL },
 };
 
 /* Whether a low client may run CMD; if not, why in CAUSE. */
@@ -211,11 +216,11 @@ server_low_command(struct cmd *cmd, char **cause)
 	u_int			 i;
 
 	for (i = 0; i < nitems(server_low_commands); i++) {
-		if (strcmp(entry->name, server_low_commands[i].name) == 0)
+		if (strcmp(cmd_entry_spoken(entry), server_low_commands[i].name) == 0)
 			break;
 	}
 	if (i == nitems(server_low_commands)) {
-		return (server_low_refuse(cause, entry->name,
+		return (server_low_refuse(cause, cmd_entry_spoken(entry),
 		    "it isn't one of the commands allowed"));
 	}
 
@@ -225,7 +230,7 @@ server_low_command(struct cmd *cmd, char **cause)
 		for (; av != NULL; av = args_next_value(av)) {
 			if (av->type == ARGS_STRING &&
 			    server_low_has_job(av->string)) {
-				return (server_low_refuse(cause, entry->name,
+				return (server_low_refuse(cause, cmd_entry_spoken(entry),
 				    "a format with #() runs a command"));
 			}
 		}
@@ -233,13 +238,13 @@ server_low_command(struct cmd *cmd, char **cause)
 	for (i = 0; i < args_count(args); i++) {
 		av = args_value(args, i);
 		if (av->type == ARGS_STRING && server_low_has_job(av->string)) {
-			return (server_low_refuse(cause, entry->name,
+			return (server_low_refuse(cause, cmd_entry_spoken(entry),
 			    "a format with #() runs a command"));
 		}
 	}
 
 	for (i = 0; i < nitems(server_low_commands); i++) {
-		if (strcmp(entry->name, server_low_commands[i].name) != 0)
+		if (strcmp(cmd_entry_spoken(entry), server_low_commands[i].name) != 0)
 			continue;
 		if (server_low_commands[i].check == NULL)
 			return (0);
@@ -290,7 +295,7 @@ server_low_option(const char *name, int idx, const char *value, char **cause)
 	u_int		 i;
 
 	if (idx != -1) {
-		return (server_low_refuse(cause, "set-option",
+		return (server_low_refuse(cause, "option set",
 		    "an array option's index can't be set"));
 	}
 	for (i = 0; i < nitems(server_low_real_options); i++) {
@@ -302,14 +307,14 @@ server_low_option(const char *name, int idx, const char *value, char **cause)
 			break;
 	}
 	if (i == nitems(server_low_options)) {
-		return (server_low_refuse(cause, "set-option",
+		return (server_low_refuse(cause, "option set",
 		    "%s isn't one of the options allowed", name));
 	}
 	if (value == NULL)
 		return (0);
 	bad = server_low_bad_value(server_low_options[i].value, value);
 	if (bad != NULL) {
-		return (server_low_refuse(cause, "set-option",
+		return (server_low_refuse(cause, "option set",
 		    "%s's value has %s", name, bad));
 	}
 	return (0);

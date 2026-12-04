@@ -28,8 +28,8 @@
  */
 
 #define DISPLAY_MESSAGE_TEMPLATE			\
-	"[#{session_name}] #{window_index}:"		\
-	"#{window_name}, current pane #{pane_index} "	\
+	"[#{session_name}] #{tab_index}:"		\
+	"#{tab_name}, current pane #{pane_index} "	\
 	"- (%H:%M %d-%b-%y)"
 
 static enum cmd_retval	cmd_display_message_exec(struct cmd *,

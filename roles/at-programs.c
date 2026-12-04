@@ -54,13 +54,13 @@
 
 /* What home-sync writes around system-session's windows. */
 #define AT_ALIAS_HEAD \
-	"system-session=if -F '#{S:#{?#{==:#{session_name},system},1,}}' {} { "
-#define AT_ALIAS_TAIL " ; set -t system bell-action none }"
-#define AT_ALIAS_FIRST "new-session -d -s system -n "
-#define AT_ALIAS_NEXT "new-window -d -M "
+	"system-session=shell if -F '#{S:#{?#{==:#{session_name},system},1,}}' {} { "
+#define AT_ALIAS_TAIL " ; option set -t system bell-action none }"
+#define AT_ALIAS_FIRST "session new -d -s system -n "
+#define AT_ALIAS_NEXT "tab new -d -M "
 #define AT_ALIAS_NEXT_OPTIONS " -t system: -o remain-on-exit=relaunch "
 /* How programs.conf (home-sync's) starts a background program. */
-#define AT_START_HEAD "run-shell -b 'call "
+#define AT_START_HEAD "shell run -b 'call "
 
 struct at_program {
 	char		 *name;
@@ -738,7 +738,7 @@ at_readiness_name(enum started_readiness readiness)
 static char *
 at_program_start_for(struct at_program *p, int format)
 {
-	char	*start = xstrdup("start-program -R"), *word, *cp, *doubled;
+	char	*start = xstrdup("role start -R"), *word, *cp, *doubled;
 	u_int	 i;
 
 	/* Up as its role declares: told (-r) or connected (-w). */
@@ -1023,8 +1023,8 @@ at_programs_set_alias(struct at_programs *windows)
 			free(line);
 		}
 		if (i == 0) {
-			at_cat(&values[0], AT_ALIAS_FIRST "%s %s ; set -w -t "
-			    "system:%s @%s-window 1 ; set -w -t system:%s "
+			at_cat(&values[0], AT_ALIAS_FIRST "%s %s ; option set -w -t "
+			    "system:%s @%s-window 1 ; option set -w -t system:%s "
 			    "remain-on-exit relaunch", p->name, words, p->name,
 			    p->name, p->name);
 		} else {
@@ -1033,7 +1033,7 @@ at_programs_set_alias(struct at_programs *windows)
 		}
 		/* A table program's pane carries its start's readiness. */
 		if (p->words == NULL) {
-			at_cat(&values[0], " ; set -p -t system:%s "
+			at_cat(&values[0], " ; option set -p -t system:%s "
 			    "@ordos-readiness %s", p->name,
 			    at_readiness_name(p->readiness));
 		}

@@ -542,7 +542,7 @@ palette_menu(struct palette *p, u_int depth, const char *name,
 		}
 		if (n == 0) {
 			palette_add_command(p, depth, name, desc,
-			    "display-message 'Nothing to choose from'");
+			    "message show 'Nothing to choose from'");
 			return (1);
 		}
 		palette_add(p, depth, name, desc, NULL);
@@ -565,11 +565,11 @@ palette_menu(struct palette *p, u_int depth, const char *name,
 	if (entry == &cmd_choose_buffer_entry) {
 		if (paste_is_empty()) {
 			palette_add_command(p, depth, name, desc,
-			    "display-message 'Nothing to choose from'");
+			    "message show 'Nothing to choose from'");
 			return (1);
 		}
 		template = count != 0 ? args_string(args, 0) :
-		    "paste-buffer -p -b '%%'";
+		    "buffer paste -p -b '%%'";
 		palette_add(p, depth, name, desc, NULL);
 		pb = NULL;
 		while ((pb = paste_walk(pb)) != NULL) {
@@ -585,7 +585,7 @@ palette_menu(struct palette *p, u_int depth, const char *name,
 	if (entry == &cmd_choose_tree_entry) {
 		/* tmux's own default: switch to the chosen session or window. */
 		template = count != 0 ? args_string(args, 0) :
-		    "switch-client -Zt '%%'";
+		    "client switch -Zt '%%'";
 		palette_add(p, depth, name, desc, NULL);
 		RB_FOREACH(s, sessions, &sessions) {
 			if (s->flags & SESSION_HIDDEN)

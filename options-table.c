@@ -117,61 +117,61 @@ static const char *options_table_allow_passthrough_list[] = {
 	"#{T;=/#{status-left-length}:status-left}" \
 	"#[pop-default]" \
 	"#[norange default]" \
-	"#[list=#{?status-single-window,focus-only,collapse} " \
+	"#[list=#{?status-single-tab,focus-only,collapse} " \
 		"align=#{status-justify}]" \
 	"#[list=left-marker]\xe2\x97\x80 #[list=right-marker] \xe2\x96\xb6" \
 	"#[list=on]" \
 	"#{W:" \
-		"#[range=window|#{window_index} " \
-			"#{E:window-status-style}" \
-			"#{?#{&&:#{window_last_flag}," \
-				"#{!=:#{E:window-status-last-style},default}}, " \
-				"#{E:window-status-last-style}," \
+		"#[range=window|#{tab_index} " \
+			"#{E:tab-status-style}" \
+			"#{?#{&&:#{tab_last_flag}," \
+				"#{!=:#{E:tab-status-last-style},default}}, " \
+				"#{E:tab-status-last-style}," \
 			"}" \
-			"#{?#{&&:#{window_bell_flag}," \
-				"#{!=:#{E:window-status-bell-style},default}}, " \
-				"#{E:window-status-bell-style}," \
-				"#{?#{&&:#{||:#{window_activity_flag}," \
-					     "#{window_silence_flag}}," \
+			"#{?#{&&:#{tab_bell_flag}," \
+				"#{!=:#{E:tab-status-bell-style},default}}, " \
+				"#{E:tab-status-bell-style}," \
+				"#{?#{&&:#{||:#{tab_activity_flag}," \
+					     "#{tab_silence_flag}}," \
 					"#{!=:" \
-					"#{E:window-status-activity-style}," \
+					"#{E:tab-status-activity-style}," \
 					"default}}, " \
-					"#{E:window-status-activity-style}," \
+					"#{E:tab-status-activity-style}," \
 				"}" \
 			"}" \
 		"]" \
 		"#[push-default]" \
-		"#{T:window-status-format}" \
+		"#{T:tab-status-format}" \
 		"#[pop-default]" \
 		"#[norange default]" \
-		"#{?loop_last_flag,,#{window-status-separator}}" \
+		"#{?loop_last_flag,,#{tab-status-separator}}" \
 	"," \
-		"#[range=window|#{window_index} list=focus " \
-			"#{?#{!=:#{E:window-status-current-style},default}," \
-				"#{E:window-status-current-style}," \
-				"#{E:window-status-style}" \
+		"#[range=window|#{tab_index} list=focus " \
+			"#{?#{!=:#{E:tab-status-current-style},default}," \
+				"#{E:tab-status-current-style}," \
+				"#{E:tab-status-style}" \
 			"}" \
-			"#{?#{&&:#{window_last_flag}," \
-				"#{!=:#{E:window-status-last-style},default}}, " \
-				"#{E:window-status-last-style}," \
+			"#{?#{&&:#{tab_last_flag}," \
+				"#{!=:#{E:tab-status-last-style},default}}, " \
+				"#{E:tab-status-last-style}," \
 			"}" \
-			"#{?#{&&:#{window_bell_flag}," \
-				"#{!=:#{E:window-status-bell-style},default}}, " \
-				"#{E:window-status-bell-style}," \
-				"#{?#{&&:#{||:#{window_activity_flag}," \
-					     "#{window_silence_flag}}," \
+			"#{?#{&&:#{tab_bell_flag}," \
+				"#{!=:#{E:tab-status-bell-style},default}}, " \
+				"#{E:tab-status-bell-style}," \
+				"#{?#{&&:#{||:#{tab_activity_flag}," \
+					     "#{tab_silence_flag}}," \
 					"#{!=:" \
-					"#{E:window-status-activity-style}," \
+					"#{E:tab-status-activity-style}," \
 					"default}}, " \
-					"#{E:window-status-activity-style}," \
+					"#{E:tab-status-activity-style}," \
 				"}" \
 			"}" \
 		"]" \
 		"#[push-default]" \
-		"#{T:window-status-current-format}" \
+		"#{T:tab-status-current-format}" \
 		"#[pop-default]" \
 		"#[norange list=on default]" \
-		"#{?loop_last_flag,,#{window-status-separator}}" \
+		"#{?loop_last_flag,,#{tab-status-separator}}" \
 	"}" \
 	"#[nolist align=right range=right #{E:status-right-style}]" \
 	"#[push-default]" \
@@ -386,12 +386,12 @@ static const struct options_table_entry options_table_builtin[] = {
 	  .type = OPTIONS_TABLE_STRING,
 	  .scope = OPTIONS_TABLE_SERVER,
 	  .flags = OPTIONS_TABLE_IS_ARRAY,
-	  .default_str = "split-pane=split-window,"
-			 "splitp=split-window,"
-			 "server-info=show-messages -JT,"
-			 "info=show-messages -JT,"
-			 "choose-window=choose-tree -w,"
-			 "choose-session=choose-tree -s",
+	  .default_str = "split-pane=pane split,"
+			 "splitp=pane split,"
+			 "server-info=message list -JT,"
+			 "info=message list -JT,"
+			 "choose-window=session choose -w,"
+			 "choose-session=session choose -s",
 	  .separator = ",",
 	  .text = "Array of command aliases. "
 		  "Each entry is an alias and a command separated by '='."
@@ -453,7 +453,7 @@ static const struct options_table_entry options_table_builtin[] = {
 	{ .name = "default-client-command",
 	  .type = OPTIONS_TABLE_COMMAND,
 	  .scope = OPTIONS_TABLE_SERVER,
-	  .default_str = "new-session",
+	  .default_str = "session new",
 	  .text = "Default command to run when tmux is run without a command."
 	},
 
@@ -746,14 +746,14 @@ static const struct options_table_entry options_table_builtin[] = {
 	  .type = OPTIONS_TABLE_COLOUR,
 	  .scope = OPTIONS_TABLE_SESSION,
 	  .default_num = 1,
-	  .text = "Colour of the active pane for 'display-panes'."
+	  .text = "Colour of the active pane for 'pane display'."
 	},
 
 	{ .name = "display-panes-colour",
 	  .type = OPTIONS_TABLE_COLOUR,
 	  .scope = OPTIONS_TABLE_SESSION,
 	  .default_num = 4,
-	  .text = "Colour of not active panes for 'display-panes'."
+	  .text = "Colour of not active panes for 'pane display'."
 	},
 
 	{ .name = "display-panes-time",
@@ -763,7 +763,7 @@ static const struct options_table_entry options_table_builtin[] = {
 	  .maximum = INT_MAX,
 	  .default_num = 1000,
 	  .unit = "milliseconds",
-	  .text = "Time for which 'display-panes' should show pane numbers."
+	  .text = "Time for which 'pane display' should show pane numbers."
 	},
 
 	{ .name = "display-time",
@@ -1209,7 +1209,7 @@ static const struct options_table_entry options_table_builtin[] = {
 	  .type = OPTIONS_TABLE_FLAG,
 	  .scope = OPTIONS_TABLE_WINDOW,
 	  .default_num = 0,
-	  .text = "When 'window-size' is 'smallest', whether the maximum size "
+	  .text = "When 'tab-size' is 'smallest', whether the maximum size "
 		  "of a window is the smallest attached session where it is "
 		  "the current window ('on') or the smallest session it is "
 		  "linked to ('off')."
@@ -1565,7 +1565,7 @@ static const struct options_table_entry options_table_builtin[] = {
 	  .type = OPTIONS_TABLE_STRING,
 	  .scope = OPTIONS_TABLE_WINDOW|OPTIONS_TABLE_PANE,
 	  .default_str = "#{?#{==:#{remain-on-exit},relaunch},"
-			 "#{window_name} stopped ("
+			 "#{tab_name} stopped ("
 			 "#{?#{!=:#{pane_dead_status},},"
 			 "exit #{pane_dead_status},"
 			 "signal #{pane_dead_signal}}). "
@@ -1622,7 +1622,7 @@ static const struct options_table_entry options_table_builtin[] = {
 	  .text = "How window size is calculated. "
 		  "'latest' uses the size of the most recently used client, "
 		  "'largest' the largest client, 'smallest' the smallest "
-		  "client and 'manual' a size set by the 'resize-window' "
+		  "client and 'manual' a size set by the 'tab resize' "
 		  "command."
 	},
 
@@ -1657,7 +1657,7 @@ static const struct options_table_entry options_table_builtin[] = {
 	  .type = OPTIONS_TABLE_STRING,
 	  .scope = OPTIONS_TABLE_WINDOW,
 	  .default_str = OPTIONS_TABLE_CLAUDE_STYLE "[#W]#[none]"
-			 "#{?window_zoomed_flag,#[fg=#39bae6] \xef\x81\xa5,}",
+			 "#{?tab_zoomed_flag,#[fg=#39bae6] \xef\x81\xa5,}",
 	  .text = "Format of the current window in the status line."
 	},
 
@@ -1674,7 +1674,7 @@ static const struct options_table_entry options_table_builtin[] = {
 	  .type = OPTIONS_TABLE_STRING,
 	  .scope = OPTIONS_TABLE_WINDOW,
 	  .default_str = OPTIONS_TABLE_CLAUDE_STYLE " "
-			 "#{?window_bell_flag,#[fg=#e05252 bold],}"
+			 "#{?tab_bell_flag,#[fg=#e05252 bold],}"
 			 "#W#[none bg=default] ",
 	  .text = "Format of windows in the status line, except the current "
 		  "window."

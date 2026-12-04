@@ -32,7 +32,7 @@
  * Split a window (add a new pane).
  */
 
-#define SPLIT_WINDOW_TEMPLATE "#{session_name}:#{window_index}.#{pane_index}"
+#define SPLIT_WINDOW_TEMPLATE "#{session_name}:#{tab_index}.#{pane_index}"
 
 static enum cmd_retval	cmd_split_window_exec(struct cmd *,
 			    struct cmdq_item *);

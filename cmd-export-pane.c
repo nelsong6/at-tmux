@@ -56,7 +56,7 @@ cmd_export_pane_exec(struct cmd *self, struct cmdq_item *item)
 	return (CMD_RETURN_NORMAL);
 #else
 	(void)self;
-	cmdq_error(item, "export-pane is only on Windows");
+	cmdq_error(item, "pane export is only on Windows");
 	return (CMD_RETURN_ERROR);
 #endif
 }

@@ -1421,7 +1421,9 @@ ss_add_command(struct evbuffer *evb, const char **argv, u_int argc)
 
 	if (EVBUFFER_LENGTH(evb) != 0)
 		evbuffer_add(evb, " ; ", 3);
-	for (i = 0; i < argc; i++) {
+	/* argv[0] is the command's name, its noun and verb, written as is. */
+	evbuffer_add_printf(evb, "%s", argv[0]);
+	for (i = 1; i < argc; i++) {
 		if (argv[i] == NULL)
 			continue;
 		escaped = args_escape(argv[i]);
@@ -1589,7 +1591,7 @@ ss_add_keep_failure(struct evbuffer *evb, const char *target)
 {
 	const char	*argv[6];
 
-	argv[0] = "set-option"; argv[1] = "-p"; argv[2] = "-t";
+	argv[0] = "option set"; argv[1] = "-p"; argv[2] = "-t";
 	argv[3] = target; argv[4] = "remain-on-exit"; argv[5] = "failed";
 	ss_add_command(evb, argv, 6);
 }
@@ -1656,7 +1658,7 @@ session_set_reopen(int show, char **cause)
 	xasprintf(&target, "=%s:", f[1]);
 
 	if ((s = session_find(f[1])) == NULL) {
-		argv[0] = "new-session"; argv[1] = "-d"; argv[2] = "-s";
+		argv[0] = "session new"; argv[1] = "-d"; argv[2] = "-s";
 		argv[3] = f[1]; argv[4] = "-c"; argv[5] = f[2];
 		ss_add_command(evb, argv, 6);
 		xasprintf(&placeholder, "=%s:%lld", f[1],
@@ -1671,7 +1673,7 @@ session_set_reopen(int show, char **cause)
 		}
 	}
 
-	argv[0] = "new-window";
+	argv[0] = "tab new";
 	argv[1] = "-R";
 	i = 2;
 	if (position <= 1 && first_wl != NULL) {
@@ -1702,37 +1704,37 @@ session_set_reopen(int show, char **cause)
 
 	for (u_int p = 1; p < panes; p++) {
 		at = SS_CLOSED_PANES + p * SS_PANE_FIELDS;
-		argv[0] = "split-window"; argv[1] = "-R"; argv[2] = "-t";
+		argv[0] = "pane split"; argv[1] = "-R"; argv[2] = "-t";
 		argv[3] = target; argv[4] = "-c"; argv[5] = f[at];
 		ss_add_command(evb, argv, 6);
 		ss_add_program(evb, f[at + 1], f[at + 3]);
 	}
-	argv[0] = "select-layout"; argv[1] = "-t"; argv[2] = target;
+	argv[0] = "layout select"; argv[1] = "-t"; argv[2] = target;
 	argv[3] = f[6];
 	ss_add_command(evb, argv, 4);
 	if (~flags & SS_AUTONAME) {
-		argv[0] = "rename-window"; argv[1] = "-t"; argv[2] = target;
+		argv[0] = "tab rename"; argv[1] = "-t"; argv[2] = target;
 		argv[3] = f[5];
 		ss_add_command(evb, argv, 4);
 	}
 	xasprintf(&idx, "=%s:.%lld", f[1], strtoll(f[7], NULL, 10) +
 	    options_get_number(global_w_options, "pane-base-index"));
-	argv[0] = "select-pane"; argv[1] = "-t"; argv[2] = idx;
+	argv[0] = "pane select"; argv[1] = "-t"; argv[2] = idx;
 	ss_add_command(evb, argv, 3);
 	if (flags & SS_ZOOMED) {
-		argv[0] = "resize-pane"; argv[1] = "-Z"; argv[2] = "-t";
+		argv[0] = "pane resize"; argv[1] = "-Z"; argv[2] = "-t";
 		argv[3] = idx;
 		ss_add_command(evb, argv, 4);
 	}
 	free(idx);
 	if (placeholder != NULL) {
-		argv[0] = "kill-window"; argv[1] = "-t"; argv[2] = placeholder;
+		argv[0] = "tab kill"; argv[1] = "-t"; argv[2] = placeholder;
 		ss_add_command(evb, argv, 3);
 		free(placeholder);
 	}
 	if (show) {
 		xasprintf(&idx, "=%s", f[1]);
-		argv[0] = "switch-client"; argv[1] = "-t"; argv[2] = idx;
+		argv[0] = "client switch"; argv[1] = "-t"; argv[2] = idx;
 		ss_add_command(evb, argv, 3);
 		free(idx);
 	}
@@ -1845,7 +1847,7 @@ ss_restore_session(struct ss_job *job, struct evbuffer *evb,
 
 		/* The session's folder and size, and a window to stand in. */
 		if (first) {
-			argv[0] = "new-session"; argv[1] = "-d";
+			argv[0] = "session new"; argv[1] = "-d";
 			argv[2] = "-s"; argv[3] = name;
 			argv[4] = "-c"; argv[5] = w->f[5];
 			argv[6] = "-x"; argv[7] = w->f[2];
@@ -1862,7 +1864,7 @@ ss_restore_session(struct ss_job *job, struct evbuffer *evb,
 			last = k;
 		xasprintf(&window, "=%s:%lld", name, base + k);
 		panes = (w->n - SS_WINDOW_PANES) / SS_PANE_FIELDS;
-		argv[0] = "new-window"; argv[1] = "-dR"; argv[2] = "-t";
+		argv[0] = "tab new"; argv[1] = "-dR"; argv[2] = "-t";
 		argv[3] = window; argv[4] = "-c";
 		argv[5] = w->f[SS_WINDOW_PANES];
 		ss_add_command(evb, argv, 6);
@@ -1874,27 +1876,27 @@ ss_restore_session(struct ss_job *job, struct evbuffer *evb,
 			ss_add_keep_failure(evb, window);
 		for (p = 1; p < panes; p++) {
 			at = SS_WINDOW_PANES + p * SS_PANE_FIELDS;
-			argv[0] = "split-window"; argv[1] = "-R";
+			argv[0] = "pane split"; argv[1] = "-R";
 			argv[2] = "-t"; argv[3] = window; argv[4] = "-c";
 			argv[5] = w->f[at];
 			ss_add_command(evb, argv, 6);
 			ss_add_program(evb, w->f[at + 1], w->f[at + 3]);
 		}
-		argv[0] = "select-layout"; argv[1] = "-t"; argv[2] = window;
+		argv[0] = "layout select"; argv[1] = "-t"; argv[2] = window;
 		argv[3] = w->f[9];
 		ss_add_command(evb, argv, 4);
 		if (~atoi(w->f[7]) & SS_AUTONAME) {
-			argv[0] = "rename-window"; argv[1] = "-t";
+			argv[0] = "tab rename"; argv[1] = "-t";
 			argv[2] = window; argv[3] = w->f[8];
 			ss_add_command(evb, argv, 4);
 		}
 		at = strtoul(w->f[10], NULL, 10);
 		xasprintf(&idx, "%s.%lld", window, (long long)at +
 		    options_get_number(global_w_options, "pane-base-index"));
-		argv[0] = "select-pane"; argv[1] = "-t"; argv[2] = idx;
+		argv[0] = "pane select"; argv[1] = "-t"; argv[2] = idx;
 		ss_add_command(evb, argv, 3);
 		if (atoi(w->f[7]) & SS_ZOOMED) {
-			argv[0] = "resize-pane"; argv[1] = "-Z"; argv[2] = "-t";
+			argv[0] = "pane resize"; argv[1] = "-Z"; argv[2] = "-t";
 			argv[3] = idx;
 			ss_add_command(evb, argv, 4);
 		}
@@ -1910,20 +1912,20 @@ ss_restore_session(struct ss_job *job, struct evbuffer *evb,
 	 */
 	if (last != 0) {
 		xasprintf(&idx, "=%s:%lld", name, base + last);
-		argv[0] = "select-window"; argv[1] = "-t"; argv[2] = idx;
+		argv[0] = "tab select"; argv[1] = "-t"; argv[2] = idx;
 		ss_add_command(evb, argv, 3);
 		free(idx);
 		ss_job_add(job, evb, NULL, NULL, 0, 0);
 	}
 	if (active != 0) {
 		xasprintf(&idx, "=%s:%lld", name, base + active);
-		argv[0] = "select-window"; argv[1] = "-t"; argv[2] = idx;
+		argv[0] = "tab select"; argv[1] = "-t"; argv[2] = idx;
 		ss_add_command(evb, argv, 3);
 		free(idx);
 		ss_job_add(job, evb, NULL, NULL, 0, 0);
 	}
 	xasprintf(&idx, "=%s:%lld", name, base);
-	argv[0] = "kill-window"; argv[1] = "-t"; argv[2] = idx;
+	argv[0] = "tab kill"; argv[1] = "-t"; argv[2] = idx;
 	ss_add_command(evb, argv, 3);
 	free(idx);
 	ss_job_add(job, evb, NULL, NULL, 0, 0);
@@ -1979,7 +1981,7 @@ ss_restore(struct ss_job *job, struct ss_snap **snaps, u_int nsnaps,
 	if (replace != NULL) {
 		xasprintf(&aside, "restoring-%ld", (long)getpid());
 		xasprintf(&target, "=%s", replace->name);
-		argv[0] = "rename-session"; argv[1] = "-t"; argv[2] = target;
+		argv[0] = "session rename"; argv[1] = "-t"; argv[2] = target;
 		argv[3] = aside;
 		ss_add_command(evb, argv, 4);
 		free(target);
@@ -2033,7 +2035,7 @@ ss_restore(struct ss_job *job, struct ss_snap **snaps, u_int nsnaps,
 	}
 	if (c != NULL && nmade != 0) {
 		xasprintf(&target, "=%s", show != NULL ? show : made[0]);
-		argv[0] = "switch-client"; argv[1] = "-c"; argv[2] = c->name;
+		argv[0] = "client switch"; argv[1] = "-c"; argv[2] = c->name;
 		argv[3] = "-t"; argv[4] = target;
 		ss_add_command(evb, argv, 5);
 		free(target);
@@ -2042,11 +2044,11 @@ ss_restore(struct ss_job *job, struct ss_snap **snaps, u_int nsnaps,
 	if (aside != NULL) {
 		xasprintf(&target, "=%s", aside);
 		if (keep_primary) {
-			argv[0] = "rename-session"; argv[1] = "-t";
+			argv[0] = "session rename"; argv[1] = "-t";
 			argv[2] = target; argv[3] = "primary";
 			ss_add_command(evb, argv, 4);
 		} else {
-			argv[0] = "kill-session"; argv[1] = "-t";
+			argv[0] = "session kill"; argv[1] = "-t";
 			argv[2] = target;
 			ss_add_command(evb, argv, 3);
 		}
@@ -2117,7 +2119,7 @@ ss_job_end(int done)
 		ss_job_last = xstrdup(result);
 		server_add_message("restore-set: %s", result);
 		if (problem)
-			log_message("restore-set had problems", "result", result,
+			log_message("session restore had problems", "result", result,
 			    (char *)NULL);
 		ss_job_show(result, -1);
 		if ((dir = ss_dir()) != NULL && !undone) {
@@ -2188,7 +2190,7 @@ session_set_start_failed(const char *cause)
 	}
 	xasprintf(&message, "reopen-window: a shell in place of: %s", cause);
 	server_add_message("%s", message);
-	log_message("reopen-window started a shell", "cause", cause,
+	log_message("tab reopen started a shell", "cause", cause,
 	    (char *)NULL);
 	ss_job_show(message, -1);
 	free(message);
@@ -2257,12 +2259,12 @@ ss_job_undo(struct ss_job *job)
 		if (strcmp(s->name, aside) == 0)
 			continue;
 		xasprintf(&target, "=%s", s->name);
-		argv[0] = "kill-session"; argv[1] = "-t"; argv[2] = target;
+		argv[0] = "session kill"; argv[1] = "-t"; argv[2] = target;
 		ss_add_command(evb, argv, 3);
 		free(target);
 	}
 	xasprintf(&target, "=%s", aside);
-	argv[0] = "rename-session"; argv[1] = "-t"; argv[2] = target;
+	argv[0] = "session rename"; argv[1] = "-t"; argv[2] = target;
 	argv[3] = job->fresh;
 	ss_add_command(evb, argv, 4);
 	free(target);

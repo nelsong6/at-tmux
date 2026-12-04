@@ -48,8 +48,8 @@ control_notify_window_layout_changed(struct window *w)
 	const char	*template;
 	char		*cp;
 
-	template = "%layout-change #{window_id} #{window_layout} "
-	    "#{window_visible_layout} #{window_raw_flags}";
+	template = "%layout-change #{tab_id} #{tab_layout} "
+	    "#{tab_visible_layout} #{tab_raw_flags}";
 
 	/*
 	 * When the last pane in a window is closed it won't have a layout root

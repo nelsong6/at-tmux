@@ -348,7 +348,7 @@ cmdq_merge_formats(struct cmdq_item *item, struct format_tree *ft)
 
 	if (item->cmd != NULL) {
 		entry = cmd_get_entry(item->cmd);
-		format_add(ft, "command", "%s", entry->name);
+		format_add(ft, "command", "%s", cmd_entry_spoken(entry));
 	}
 	if (item->state->formats != NULL)
 		format_merge(ft, item->state->formats);
@@ -610,7 +610,7 @@ cmdq_get_command(struct cmd_list *cmdlist, struct cmdq_state *state)
 		entry = cmd_get_entry(cmd);
 
 		item = xcalloc(1, sizeof *item);
-		xasprintf(&item->name, "[%s/%p]", entry->name, item);
+		xasprintf(&item->name, "[%s/%p]", cmd_entry_spoken(entry), item);
 		item->type = CMDQ_COMMAND;
 
 		item->group = cmd_get_group(cmd);
@@ -716,7 +716,7 @@ cmdq_fire_command(struct cmdq_item *item)
 
 	if (cfg_finished) {
 		cmdq_add_message(item);
-		event_raise_name(EVENT_COMMAND_RUN, entry->name);
+		event_raise_name(EVENT_COMMAND_RUN, cmd_entry_spoken(entry));
 	}
 	if (log_get_level() > 1) {
 		tmp = cmd_print(cmd);
@@ -1050,7 +1050,7 @@ cmdq_error(struct cmdq_item *item, const char *fmt, ...)
 
 	log_debug("%s: %s", __func__, msg);
 	log_message("command failed", "command",
-	    cmd != NULL ? cmd_get_entry(cmd)->name : NULL, "error", msg,
+	    cmd != NULL ? cmd_entry_spoken(cmd_get_entry(cmd)) : NULL, "error", msg,
 	    (char *)NULL);
 
 	if (item->state->sink != NULL) {

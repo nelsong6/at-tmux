@@ -1115,14 +1115,17 @@ cmd_fill_event_args(struct cmd *cmd, struct cmdq_item *item)
 }
 
 /*
- * The name a command is printed by: its short name when an alias takes its
- * name, so the string parses back to this command, not the alias.
+ * The name a command is printed by: its noun and verb (ORD-23), which no
+ * alias can take; or, for one with none, its short name when an alias takes
+ * its name, so the string parses back to this command, not the alias.
  */
 static const char *
 cmd_print_name(const struct cmd_entry *entry)
 {
 	char	*alias;
 
+	if (cmd_entry_spoken(entry) != entry->name)
+		return (cmd_entry_spoken(entry));
 	if (entry->alias == NULL || (alias = cmd_get_alias(entry->name)) == NULL)
 		return (entry->name);
 	free(alias);

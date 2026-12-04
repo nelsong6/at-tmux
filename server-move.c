@@ -870,7 +870,7 @@ move_notice_done(struct move_notice *mn, enum move_notice_answer answer)
 			move_outcome(run->item, run->m, &r,
 			    AT__MOVE_OUTCOME__MOVE_PENDING,
 			    "the new build starts it after the sessions role's "
-			    "move; wait-move answers it");
+			    "move; ordos wait-move answers it");
 		} else
 			move_window_pending(run, mn);
 	} else {
@@ -1833,7 +1833,7 @@ move_finish(struct move_run *run)
 			move_outcome(run->item, run->m, &r,
 			    AT__MOVE_OUTCOME__MOVE_PENDING,
 			    "answered once the new build has taken over; "
-			    "wait-move answers it");
+			    "ordos wait-move answers it");
 			move_save_answer(run->m);
 			move_set_last(run->m->move, move_copy_answer(run->m),
 			    0);

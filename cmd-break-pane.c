@@ -26,7 +26,7 @@
  * Break pane off into a window.
  */
 
-#define BREAK_PANE_TEMPLATE "#{session_name}:#{window_index}.#{pane_index}"
+#define BREAK_PANE_TEMPLATE "#{session_name}:#{tab_index}.#{pane_index}"
 
 static enum cmd_retval	cmd_break_pane_exec(struct cmd *, struct cmdq_item *);
 

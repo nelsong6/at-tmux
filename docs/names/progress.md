@@ -57,7 +57,8 @@ Left exactly as they are, for Nelson (what a guest that looks for tmux sees): `T
 | 9028beae | 1, the lookup | `cargo build -j 4` at below-normal priority: built and linked, no warnings; every C file (198) `gcc -fsyntax-only` in WSL with build.rs's Linux flags: only the four names Ubuntu 20.04 lacks (strlcpy, strlcat, closefrom, SYS_pidfd_getfd) | runner-2, Windows Rust tests: 62 passed, 10 failed, 12 ignored; 8 of the failures fail on d0e9f04c too (the move, fixed on ord-23-split after it); `innermost_world_wins` (its helper's connect_caller never returned) asked on d0e9f04c to place it; `processes_are_recorded_per_pane_and_role` fails waiting on a move, taken as the move's; runner-2 ran `innermost_world_wins` once on d0e9f04c: it fails there the same way, so it is not this change (TMUX-291) |
 | 2b47d151 | 2, the table | `cargo build -j 4`: clean; the 77 changed C files syntax-checked in WSL: clean | nothing (the full cycle at the end of step 4) |
 | (merge) | ord-23-split's head 90ef2f1c merged (split-6's move fixes) | | |
-| (this commit) | 3, formats, options and hooks | `cargo build -j 4`: clean; the 23 changed C files syntax-checked in WSL: clean | nothing (the full cycle at the end of step 4) |
+| 63f1032a | 3, formats, options and hooks | `cargo build -j 4`: clean; the 23 changed C files syntax-checked in WSL: clean | nothing (the full cycle at the end of step 4) |
+| (step 4a) | 4, what at-tmux sends and prints: the code | `cargo build -j 4`: clean; the 27 changed C files syntax-checked in WSL: clean | the full cycle, once step 4b's tests are moved |
 
 ## Step 2: the table
 
@@ -92,3 +93,44 @@ roles piece's noun and needs the same allowance.
   tab name finds them until the language's step renames them. at-tmux's own say tab
   (`hook_tab`, `hook_tab_name`, `popup_tab_status_line_x|y`): a window name finds those.
 - Text that uses these names (the defaults' formats and config) moves in step 4.
+
+## Step 4: what at-tmux sends and prints (code done; tests in progress)
+
+Done (commit "names, step 4a"):
+- The default bindings (key-bindings.c), the at system's settings (roles/at-defaults.c), the
+  system session's alias (roles/at-programs.c), the session set (session-set.c), the
+  palette's, reorder's and display-panes' command text, example_tmux.conf, options-table.c's
+  defaults (tmux's command aliases' values, `default-command`, the status formats) and the
+  default list formats all name commands by noun and verb, options and hooks by their tab
+  names, and formats by `tab_*`. Done by `docs/names/scripts/step4.py` (`names.py` is the
+  renamer: command words at command positions, a `name=command` alias value, wait-for's flags
+  as verbs), then by hand where command text sits in a `#{?...}` value or is split around a
+  macro (`AT_SERVER`).
+- Kept as they are: the command-alias names `move-window` and `play-sound` where our text
+  invokes the alias by that name (how an alias named like a command behaves is Nelson's, as
+  today); their values now run `tab move` and `sound play -s muted`. tmux-strip's own `menu`
+  subcommand. Control mode's `%session-window-changed` (a wire protocol for programs we
+  didn't write). `upgrade-server` and `start-server` (they retire). Prose words "windows"
+  in list-sessions' and the tree's output.
+- `ss_add_command` writes a command's name as is (its two words), not escaped as one word.
+- The window link starts its client with `session new` / `session attach` (argv widened to 5).
+- Printed names: `cmd_print` prints a command by noun and verb (list-keys, show-hooks, the
+  upgrade stream's key text, which parses either way); list-keys' `key bind`; the command log
+  line and the `command` format; the gate's refusals and its list (server-low.c compares
+  `cmd_entry_spoken`); a confirm prompt's command name (arguments.c).
+
+In progress (commit "names, step 4b, WIP"): the regress scripts' tmux calls were renamed by
+`docs/names/scripts/shellnames.py` (115 scripts; every `$TMUX`-style call's command word,
+its `\;` commands and quoted commands). Left before the full run:
+1. Expectations on text the rename changes: the gate's refusal names in
+   `win32-low-trust.sh` (`refused '...' run-shell` expects `run-shell`; it is `shell run`
+   now), `show-options` listings that expect window option names (24 scripts set or read
+   them; reading one by its old name still works, a listing prints the new), list-keys or
+   list-commands output, `unknown command`/`usage:` text, after- hook names.
+   `docs/names/scripts/resid.py` and a grep for old full names list candidates; most hits
+   are verbs that keep their word (`pane copy-mode`, `pane send-keys`).
+2. The Rust tests (tests/*.rs, tests/common): word lists `&["split-window", ...]` become
+   `&["pane", "split", ...]`; command strings likewise. None reads back a renamed text
+   today (checked: no list-keys, refusal or after- hook expectations).
+3. One full cycle on upstairspc through runner-3 (both regress suites and the Rust tests,
+   Windows and Linux), then fixes, on the head with ord-23-split merged.

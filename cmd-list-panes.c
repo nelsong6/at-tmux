@@ -112,14 +112,14 @@ cmd_list_panes_window(struct cmd *self, struct session *s, struct winlink *wl,
 			    "#{?pane_active, (active),}#{?pane_dead, (dead),}";
 			break;
 		case 1:
-			template = "#{window_index}.#{pane_index}: "
+			template = "#{tab_index}.#{pane_index}: "
 			    "[#{pane_width}x#{pane_height}] [history "
 			    "#{history_size}/#{history_limit}, "
 			    "#{history_bytes} bytes] #{pane_id}"
 			    "#{?pane_active, (active),}#{?pane_dead, (dead),}";
 			break;
 		case 2:
-			template = "#{session_name}:#{window_index}."
+			template = "#{session_name}:#{tab_index}."
 			    "#{pane_index}: [#{pane_width}x#{pane_height}] "
 			    "[history #{history_size}/#{history_limit}, "
 			    "#{history_bytes} bytes] #{pane_id}"

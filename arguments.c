@@ -879,16 +879,25 @@ args_make_commands_get_command(struct args_command_state *state)
 {
 	struct cmd	*first;
 	int		 n;
+	size_t		 m;
 	char		*s;
 
 	if (state->cmdlist != NULL) {
 		first = cmd_list_first(state->cmdlist);
 		if (first == NULL)
 			return (xstrdup(""));
-		return (xstrdup(cmd_get_entry(first)->name));
+		return (xstrdup(cmd_entry_spoken(cmd_get_entry(first))));
 	}
 	n = strcspn(state->cmd, " ,");
 	xasprintf(&s, "%.*s", n, state->cmd);
+	/* A noun's command is named by its noun and verb. */
+	if (cmd_is_noun(s) && state->cmd[n] == ' ') {
+		m = strcspn(state->cmd + n + 1, " ,");
+		if (m != 0) {
+			free(s);
+			xasprintf(&s, "%.*s", (int)(n + 1 + m), state->cmd);
+		}
+	}
 	return (s);
 }
 

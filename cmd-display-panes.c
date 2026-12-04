@@ -296,7 +296,7 @@ cmd_display_panes_exec(struct cmd *self, struct cmdq_item *item)
 	if (wait)
 		cdata->item = item;
 	cdata->state = args_make_commands_prepare(self, item, 0,
-	    "select-pane -t \"%%%\"", wait, 0);
+	    "pane select -t \"%%%\"", wait, 0);
 
 	if (args_has(args, 'N')) {
 		server_client_set_overlay(tc, delay, NULL, NULL,

@@ -32,7 +32,7 @@
  * Create a new window.
  */
 
-#define NEW_WINDOW_TEMPLATE "#{session_name}:#{window_index}.#{pane_index}"
+#define NEW_WINDOW_TEMPLATE "#{session_name}:#{tab_index}.#{pane_index}"
 
 static enum cmd_retval	cmd_new_window_exec(struct cmd *, struct cmdq_item *);
 

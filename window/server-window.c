@@ -117,7 +117,7 @@ server_window_attach(u_int client, const At__Attach *at)
 	struct command_list		*list;
 	struct command_state		*state = NULL;
 	const char			**names, **values;
-	char				*argv[4], *cause;
+	char				*argv[5], *cause;
 	int				 argc = 0;
 	size_t				 i;
 
@@ -154,14 +154,16 @@ server_window_attach(u_int client, const At__Attach *at)
 	client_start_config(client);
 
 	if (at->create) {
-		argv[argc++] = xstrdup("new-session");
+		argv[argc++] = xstrdup("session");
+		argv[argc++] = xstrdup("new");
 		if (*at->session != '\0') {
 			argv[argc++] = xstrdup("-A");
 			argv[argc++] = xstrdup("-s");
 			argv[argc++] = xstrdup(at->session);
 		}
 	} else {
-		argv[argc++] = xstrdup("attach-session");
+		argv[argc++] = xstrdup("session");
+		argv[argc++] = xstrdup("attach");
 		if (*at->session != '\0') {
 			argv[argc++] = xstrdup("-t");
 			argv[argc++] = xstrdup(at->session);

@@ -29,7 +29,7 @@
  */
 
 #define LIST_SESSIONS_TEMPLATE				\
-	"#{session_name}: #{session_windows} windows "	\
+	"#{session_name}: #{session_tabs} windows "	\
 	"(created #{t:session_created})"		\
 	"#{?session_grouped, (group ,}"			\
 	"#{session_group}#{?session_grouped,),}"	\

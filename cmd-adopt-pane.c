@@ -183,7 +183,7 @@ cmd_adopt_pane_exec(struct cmd *self, struct cmdq_item *item)
 	return (CMD_RETURN_NORMAL);
 #else
 	(void)self;
-	cmdq_error(item, "adopt-pane is only on Linux");
+	cmdq_error(item, "pane adopt is only on Linux");
 	return (CMD_RETURN_ERROR);
 #endif
 }

@@ -305,9 +305,9 @@ cmd_list_keys_exec(struct cmd *self, struct cmdq_item *item)
 
 			if (args_has(args, '1') && tc != NULL) {
 				status_message_set(tc, -1, 1, 0, 0,
-				    "bind-key %s", tmp);
+				    "key bind %s", tmp);
 			} else
-				cmdq_print(item, "bind-key %s", tmp);
+				cmdq_print(item, "key bind %s", tmp);
 			free(key);
 
 			if (args_has(args, '1'))
