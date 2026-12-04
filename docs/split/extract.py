@@ -264,7 +264,7 @@ def filter_repo(name, repo, head, dest, files):
     """A clone of at-tmux at head, filtered to the piece's paths with its history."""
     if os.path.exists(dest):
         shutil.rmtree(dest)
-    run(["git", "clone", "--no-local", "--single-branch", "--no-tags", repo, dest])
+    run(["git", "clone", "--no-local", "--no-tags", repo, dest])
     run(["git", "checkout", "-q", "-B", "main", head], cwd=dest)
     args = ["git", "filter-repo", "--force", "--refs", "main"]
     rules = SPEC[name]["take"] + SPEC[name]["before"]
