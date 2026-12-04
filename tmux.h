@@ -2865,6 +2865,12 @@ void	environ_clear(struct environ *, const char *);
 void	environ_put(struct environ *, const char *, int);
 void	environ_unset(struct environ *, const char *);
 void	environ_update(struct options *, struct environ *, struct environ *);
+#define ENVIRON_CHANGE_SET 0
+#define ENVIRON_CHANGE_UNSET 1
+#define ENVIRON_CHANGE_REMOVE 2
+void	environ_change(struct environ *, const char *, int, int,
+	    const char *);
+void	environ_change_put(struct environ *, const char *, int);
 void	environ_push(struct environ *);
 void printflike(2, 3) environ_log(struct environ *, const char *, ...);
 struct environ *environ_for_session(struct session *, int);
@@ -4380,9 +4386,12 @@ void	server_tool_option_changed(struct options *, const char *);
 void	server_tool_channel_signalled(const char *);
 void	server_tool_error_logged(const char *, const char **, const char **,
 	    size_t);
-void	server_tool_errors_export(void);
-void	server_tool_errors_exported(void);
-void	server_tool_errors_import(void);
+void	server_tool_kept_export(void);
+void	server_tool_kept_exported(void);
+void	server_tool_kept_import(void);
+void	server_tool_environment_changed(struct session *, const char *,
+	    const char *);
+uint64_t server_tool_environment_number(void);
 struct format_tree *server_tool_event_formats(struct cmdq_item *);
 char	*server_tool_event_value(struct format_tree *, const char *);
 

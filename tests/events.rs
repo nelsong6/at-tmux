@@ -4,6 +4,7 @@
 //! pane from its event after the tool that armed it has gone, and what happens
 //! to a tool that goes and to an idle tool when the sessions role moves.
 
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
@@ -13,12 +14,13 @@ use at_language::transport::{
 };
 use at_language::{
     answer, event, from_sessions, from_window, request, target, to_sessions, value, ArgFromEvent,
-    Attach, Batch, CallerFacts, ChannelSignalled, Colour, Colours, ErrorKind, Event, EventKind,
-    Field, FromSessions, FromWindow, HookScope, Kill, KillKind, List, ListKind, ListScope,
-    LockChannel, Move, MoveOutcome, NewSession, NewWindow, OptionChanged, OptionScope, PaneExited,
-    Program, Query, RenameWindow, Request, Resize, Role, SessionId, SetHook, SetOption,
-    ShowOptions, Signal, SplitDirection, SplitWindow, StartProgram, Subscribe, Subscription,
-    Target, ToSessions, UnlockChannel, Unsubscribe, Value, Wait, WaitMove, WindowId, World as Tool,
+    Attach, Batch, CallerFacts, ChannelSignalled, Colour, Colours, EnvironmentChanged, ErrorKind,
+    Event, EventKind, Field, FromSessions, FromWindow, HookScope, Kill, KillKind, List, ListKind,
+    ListScope, LockChannel, Move, MoveOutcome, NewSession, NewWindow, OptionChanged, OptionScope,
+    PaneExited, Program, Query, RenameWindow, Request, Resize, Role, SessionId, SetEnvironment,
+    SetHook, SetOption, ShowOptions, Signal, SplitDirection, SplitWindow, StartProgram, Subscribe,
+    Subscription, Target, ToSessions, UnlockChannel, Unsubscribe, Value, Wait, WaitMove, WindowId,
+    World as Tool,
 };
 use prost::Message;
 
@@ -1036,6 +1038,7 @@ fn errors_logged_before_a_subscribe_reach_it() {
             tool.subscribe(Subscribe {
                 events: vec![EventKind::EventErrorLogged as i32],
                 errors_after: after,
+                ..Default::default()
             })
             .expect("subscribe to errors"),
         )
@@ -1229,4 +1232,345 @@ fn a_moved_sessions_role_starts_no_background_role_again() {
         after_starts, before_starts,
         "the new build started a background role again"
     );
+}
+
+/// Sets a variable in the world's global environment.
+fn set_global(tool: &Tool, name: &str, value: &str) {
+    tool.set_environment(SetEnvironment {
+        global: true,
+        name: name.into(),
+        value: Some(value.into()),
+        ..Default::default()
+    })
+    .expect("set-environment -g");
+}
+
+/// A subscription to the world's environment changes, from the number given (none: every
+/// change the world keeps).
+fn changes(tool: &Tool, after: Option<u64>) -> Receiver<Event> {
+    events(
+        tool.subscribe(Subscribe {
+            events: vec![EventKind::EventEnvironmentChanged as i32],
+            environment_after: after,
+            ..Default::default()
+        })
+        .expect("subscribe to environment changes"),
+    )
+}
+
+/// The next EnvironmentChanged.
+fn next_change(rx: &Receiver<Event>) -> EnvironmentChanged {
+    next(rx, "environment_changed", |e| match e {
+        event::Event::EnvironmentChanged(c) => Some(c),
+        _ => None,
+    })
+}
+
+/// A change's variable and number.
+fn named(c: EnvironmentChanged) -> (String, u64) {
+    (c.name, c.number)
+}
+
+/// A change to what a program starts with in one of the world's environments is told to
+/// whoever subscribed (EnvironmentChanged), numbered: a global set, a session's set with its
+/// session, an unset with no value, and hiding a variable programs had. A set to the value a
+/// variable has, a hidden variable's set and removing one that isn't there are no change,
+/// which the next change shows by coming next with the next number (kb
+/// ordos-environment-changed-event).
+#[test]
+fn environment_changes_reach_subscribers() {
+    let world = World::start("envtold");
+    let hearer = connect(&world);
+    let told = changes(&hearer, None);
+    let tool = connect(&world);
+
+    set_global(&tool, "ATT55_ENV_A", "1");
+    let a = next_change(&told);
+    assert_eq!(
+        (a.name.as_str(), a.value.as_deref(), a.session, a.number),
+        ("ATT55_ENV_A", Some("1"), None, 1),
+        "a global set, the world's first change: {a:?}"
+    );
+    assert!(a.time > 0, "{a:?}");
+
+    // The same value again is no change: the session's set that follows is told next.
+    set_global(&tool, "ATT55_ENV_A", "1");
+    tool.set_environment(SetEnvironment {
+        session: Some(session("primary")),
+        name: "ATT55_ENV_B".into(),
+        value: Some("2".into()),
+        ..Default::default()
+    })
+    .expect("set-environment -t primary");
+    let b = next_change(&told);
+    assert_eq!(
+        (b.name.as_str(), b.number),
+        ("ATT55_ENV_B", 2),
+        "nothing told for the same value: {b:?}"
+    );
+    let primary = tool
+        .query(Query {
+            target: Some(session("primary")),
+            fields: vec![known(Field::SessionId)],
+        })
+        .expect("primary's id");
+    let id = match get(&primary, Field::SessionId) {
+        Some(value::Value::Session(s)) => s.id,
+        other => panic!("session_id is {other:?}"),
+    };
+    assert_eq!(b.session, Some(SessionId { id }), "{b:?}");
+
+    tool.set_environment(SetEnvironment {
+        global: true,
+        name: "ATT55_ENV_A".into(),
+        unset: true,
+        ..Default::default()
+    })
+    .expect("set-environment -gu");
+    let gone = next_change(&told);
+    assert_eq!(
+        (gone.name.as_str(), gone.value.as_deref(), gone.number),
+        ("ATT55_ENV_A", None, 3),
+        "an unset has no value: {gone:?}"
+    );
+
+    // A hidden variable, and -r of one that isn't there: no change.
+    tool.set_environment(SetEnvironment {
+        global: true,
+        name: "ATT55_ENV_H".into(),
+        value: Some("x".into()),
+        hidden: true,
+        ..Default::default()
+    })
+    .expect("set-environment -gh");
+    tool.set_environment(SetEnvironment {
+        global: true,
+        name: "ATT55_ENV_NONE".into(),
+        remove: true,
+        ..Default::default()
+    })
+    .expect("set-environment -gr");
+    set_global(&tool, "ATT55_ENV_C", "3");
+    let c = next_change(&told);
+    assert_eq!(
+        named(c.clone()),
+        ("ATT55_ENV_C".to_string(), 4),
+        "nothing told for the hidden set or the -r: {c:?}"
+    );
+
+    // Hiding a variable programs had takes it from what they start with.
+    tool.set_environment(SetEnvironment {
+        global: true,
+        name: "ATT55_ENV_C".into(),
+        value: Some("3".into()),
+        hidden: true,
+        ..Default::default()
+    })
+    .expect("set-environment -gh of a visible variable");
+    let hid = next_change(&told);
+    assert_eq!(
+        (hid.name.as_str(), hid.value.as_deref(), hid.number),
+        ("ATT55_ENV_C", None, 5),
+        "{hid:?}"
+    );
+}
+
+/// A config file loaded after the start (source-file) that assigns a variable changes the
+/// environment like any other writer, so its assignment is told; the world's own startup
+/// config is its starting environment and tells nothing, so the sourced one is the world's
+/// first change.
+#[test]
+fn a_sourced_files_assignment_reaches_a_subscriber() {
+    let world = World::start("envsource");
+    let hearer = connect(&world);
+    let told = changes(&hearer, None);
+    let conf = world.path("env.conf");
+    std::fs::write(&conf, "ATT55_ENV_SOURCED=yes\n").unwrap();
+    let out = world.tmux(&["source-file", &conf]);
+    assert!(
+        out.status.success(),
+        "source-file: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let c = next_change(&told);
+    assert_eq!(
+        (c.name.as_str(), c.value.as_deref(), c.session, c.number),
+        ("ATT55_ENV_SOURCED", Some("yes"), None, 1),
+        "{c:?}"
+    );
+}
+
+/// The world keeps its environment changes, numbered, so a subscriber that comes later is
+/// first sent what it missed (every one kept, or those after the number it gives, the
+/// environment its program started with) and then the live ones, none missed and none twice.
+#[test]
+fn environment_changes_kept_for_a_later_subscriber() {
+    let world = World::start("envkept");
+    let tool = connect(&world);
+    for (name, value) in [
+        ("ATT55_ENV_1", "1"),
+        ("ATT55_ENV_2", "2"),
+        ("ATT55_ENV_3", "3"),
+    ] {
+        set_global(&tool, name, value);
+    }
+
+    let first = connect(&world);
+    let all = changes(&first, None);
+    let kept: Vec<(String, u64)> = (0..3).map(|_| named(next_change(&all))).collect();
+    assert_eq!(
+        kept,
+        [
+            ("ATT55_ENV_1".to_string(), 1),
+            ("ATT55_ENV_2".to_string(), 2),
+            ("ATT55_ENV_3".to_string(), 3)
+        ],
+        "every one kept, in order"
+    );
+    set_global(&tool, "ATT55_ENV_4", "4");
+    assert_eq!(
+        named(next_change(&all)),
+        ("ATT55_ENV_4".to_string(), 4),
+        "then the live one"
+    );
+
+    // From the environment numbered 2: the third and the fourth, then the live fifth.
+    let second = connect(&world);
+    let from2 = changes(&second, Some(2));
+    assert_eq!(named(next_change(&from2)), ("ATT55_ENV_3".to_string(), 3));
+    assert_eq!(named(next_change(&from2)), ("ATT55_ENV_4".to_string(), 4));
+    set_global(&tool, "ATT55_ENV_5", "5");
+    assert_eq!(
+        named(next_change(&from2)),
+        ("ATT55_ENV_5".to_string(), 5),
+        "the live one next, none twice"
+    );
+
+    // Up to date: the first thing heard is the next live change.
+    let third = connect(&world);
+    let current = changes(&third, Some(5));
+    set_global(&tool, "ATT55_ENV_6", "6");
+    assert_eq!(
+        named(next_change(&current)),
+        ("ATT55_ENV_6".to_string(), 6),
+        "nothing replayed"
+    );
+}
+
+/// The sessions role's move (upgrade-server) carries the kept changes and their numbering to
+/// the new build: a subscriber there from the first change's number gets the second, with its
+/// number, and the new build numbers on from the old.
+#[test]
+fn environment_numbering_survives_upgrade_server() {
+    let world = World::start("envmove");
+    let build = new_build(&world);
+    let tool = connect(&world);
+    set_global(&tool, "ATT55_ENV_1", "1");
+    set_global(&tool, "ATT55_ENV_2", "2");
+
+    let asker = connect(&world);
+    let first = asker
+        .r#move(Move {
+            folder: build.display().to_string(),
+            changed: vec!["sessions".into()],
+            ..Default::default()
+        })
+        .expect("the move's first answer");
+    let whole = asker
+        .wait_move(WaitMove {
+            r#move: first.r#move,
+        })
+        .expect("the move's whole answer");
+    assert!(
+        whole
+            .roles
+            .iter()
+            .any(|r| r.role == "sessions" && r.outcome() == MoveOutcome::MoveMoved),
+        "{whole:?}"
+    );
+
+    let now = connect(&world);
+    let from1 = changes(&now, Some(1));
+    assert_eq!(
+        named(next_change(&from1)),
+        ("ATT55_ENV_2".to_string(), 2),
+        "kept across the move, its number too"
+    );
+    set_global(&now, "ATT55_ENV_3", "3");
+    assert_eq!(
+        named(next_change(&from1)),
+        ("ATT55_ENV_3".to_string(), 3),
+        "the new build numbers on from the old"
+    );
+}
+
+/// Run by `a_role_starts_with_its_environment_number`: sets @env_<who> to the
+/// ORDOS_ENVIRONMENT it started with, then signals env_<who>.
+#[test]
+#[ignore]
+fn environment_helper() {
+    let (Ok(world), Ok(who)) = (
+        std::env::var("ATT55_ENV_WORLD"),
+        std::env::var("ATT55_ENV_WHO"),
+    ) else {
+        return;
+    };
+    let number = std::env::var("ORDOS_ENVIRONMENT").unwrap_or_else(|_| "none".into());
+    let tool = Tool::connect(&world).expect("connect to the world");
+    tool.set_option(SetOption {
+        global: true,
+        name: format!("@env_{who}"),
+        value: Some(text(&number)),
+        ..Default::default()
+    })
+    .expect("set @env_<who>");
+    signal(&tool, &format!("env_{who}"));
+}
+
+/// Every program the world starts has the number of its environment's last change in
+/// ORDOS_ENVIRONMENT, a role outside panes and a pane's program alike, so it can subscribe
+/// from exactly the environment it started with.
+#[test]
+fn a_role_starts_with_its_environment_number() {
+    let world = World::start("envnumber");
+    let tool = connect(&world);
+    set_global(&tool, "ATT55_ENV_1", "1");
+    set_global(&tool, "ATT55_ENV_2", "2");
+    let exe = std::env::current_exe().unwrap().display().to_string();
+    let helper = |who: &str| Program {
+        argv: vec![
+            exe.clone(),
+            "--exact".into(),
+            "environment_helper".into(),
+            "--ignored".into(),
+        ],
+        environment: HashMap::from([
+            ("ATT55_ENV_WORLD".to_string(), world.name.clone()),
+            ("ATT55_ENV_WHO".to_string(), who.to_string()),
+        ]),
+        ..Default::default()
+    };
+    tool.start_program(StartProgram {
+        program: Some(helper("role")),
+        ..Default::default()
+    })
+    .expect("start the helper as a role");
+    tool.new_window(NewWindow {
+        target: Some(session("primary")),
+        detached: true,
+        program: Some(helper("pane")),
+        ..Default::default()
+    })
+    .expect("a window running the helper");
+    for who in ["role", "pane"] {
+        tool.wait(Wait {
+            channel: format!("env_{who}"),
+        })
+        .expect("the helper's signal");
+        assert_eq!(
+            user_option(&tool, &format!("@env_{who}")),
+            Some(text("2")),
+            "the {who} started with the environment numbered 2"
+        );
+    }
 }
