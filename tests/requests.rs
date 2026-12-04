@@ -1944,14 +1944,14 @@ fn move_role_helper() {
     if role == "envshow" {
         let start = std::env::var("ATT55_START").unwrap_or_else(|_| "none".into());
         let tool = Tool::connect(&name).expect("connect");
-        tool.set_option(SetOption {
+        tool.option_set(OptionSet {
             global: true,
             name: format!("@envshow_{build}"),
             value: Some(text(&start)),
             ..Default::default()
         })
         .expect("set @envshow_<build>");
-        tool.signal(at_language::Signal {
+        tool.channel_signal(at_language::ChannelSignal {
             channel: format!("envshow-{build}"),
         })
         .expect("signal envshow-<build>");
@@ -2275,7 +2275,7 @@ fn a_pane_the_move_restarts_keeps_its_start_environment() {
     let a = fake_role_build(&world, "a");
     let b = fake_role_build(&world, "b");
     let shown = |build: &str| {
-        tool.wait(at_language::Wait {
+        tool.channel_wait(at_language::ChannelWait {
             channel: format!("envshow-{build}"),
         })
         .expect("wait for envshow");
@@ -2284,7 +2284,7 @@ fn a_pane_the_move_restarts_keeps_its_start_environment() {
     };
     let mut program = role_program(&a, "envshow");
     program.environment = HashMap::from([("ATT55_START".to_string(), "kept".to_string())]);
-    tool.new_window(NewWindow {
+    tool.tab_new(TabNew {
         target: Some(session("primary")),
         detached: true,
         program: Some(program),
@@ -2300,7 +2300,7 @@ fn a_pane_the_move_restarts_keeps_its_start_environment() {
         String::from_utf8_lossy(&up.stderr)
     );
     let answer = tool
-        .r#move(at_language::Move {
+        .ordos_move(at_language::OrdosMove {
             folder: b.display().to_string(),
             changed: vec!["envshow".into()],
             ..Default::default()
