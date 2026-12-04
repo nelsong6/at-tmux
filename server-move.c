@@ -243,6 +243,22 @@ move_free(struct move_roles *mr)
 	free(mr->list);
 }
 
+/*
+ * Whether pid is a live pane's program: a pane's successor (started.c) is in
+ * the record and is moved as its pane's.
+ */
+static int
+move_pane_pid(pid_t pid)
+{
+	struct window_pane	*wp;
+
+	RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
+		if (wp->pid == pid && (~wp->flags & PANE_EXITED))
+			return (1);
+	}
+	return (0);
+}
+
 /* The roles start-program -R started that still run, as @ordos-started has them. */
 static void
 move_started(struct move_roles *mr)
@@ -264,7 +280,7 @@ move_started(struct move_roles *mr)
 			continue;
 		*tab++ = '\0';
 		pid = (pid_t)strtol(line, NULL, 10);
-		if (!move_alive(pid))
+		if (!move_alive(pid) || move_pane_pid(pid))
 			continue;
 		/* The words are tab-separated: arguments may hold spaces. */
 		argc = 0;

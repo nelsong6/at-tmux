@@ -2771,6 +2771,7 @@ void		 started_answer_start(struct cmdq_item *, uint64_t);
 int		 started_told(pid_t);
 void		 started_connected(pid_t);
 int		 started_wait(uint64_t, struct cmdq_item *);
+void		 started_client_lost(struct client *);
 void		 started_died(pid_t, int);
 void		 started_adopt(void);
 int		 started_has_pid(const u_int *, size_t, u_int *);

@@ -885,6 +885,8 @@ static inline void win32_wsa_init(void) {
 struct win32_pty;
 struct win32_pty *win32_pty_spawn(const char *cmd, const char *cwd,
     char *env, int cols, int rows, pid_t *pid, int infd, int outfd);
+int  win32_pty_succeed(struct win32_pty *pty, const char *cmd,
+         const char *cwd, char *env, pid_t *out_pid, HANDLE *out_process);
 int  win32_pty_resize(struct win32_pty *pty, int cols, int rows);
 void win32_pty_hangup(struct win32_pty *pty);
 int  win32_pty_close_request(struct win32_pty *pty);

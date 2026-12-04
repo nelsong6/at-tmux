@@ -325,6 +325,98 @@ fail:
 	return (NULL);
 }
 
+/*
+ * Start cmd on pty's pseudo console as its program's successor: in the
+ * program's job (win32_pane_job_join), which is the successor's from then on,
+ * so the program it replaces may exit and end nothing (kb
+ * ordos-container-is-lifetime). The pane's program is cmd's process from now
+ * on: 0 with its pid and a handle of the caller's own to it, or -1 with the
+ * reason in GetLastError().
+ */
+int
+win32_pty_succeed(struct win32_pty *pty, const char *cmd, const char *cwd,
+    char *env, pid_t *out_pid, HANDLE *out_process)
+{
+	STARTUPINFOEXW		 si;
+	PROCESS_INFORMATION	 pi;
+	SIZE_T			 attrSize = 0;
+	DWORD			 flags, error;
+	wchar_t			 wcmd[32768];
+	wchar_t			 wcwd[MAX_PATH];
+	wchar_t			*application = NULL;
+	HANDLE			 mine;
+	int			 ok = 0;
+
+	if (pty == NULL || pty->hPC == NULL || pty->dwProcessId == 0) {
+		SetLastError(ERROR_INVALID_HANDLE);
+		return (-1);
+	}
+	memset(&si, 0, sizeof si);
+	si.StartupInfo.cb = sizeof si;
+	/* Its standard handles are the pseudo console's, as the pane's first. */
+	si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+	si.StartupInfo.hStdInput = INVALID_HANDLE_VALUE;
+	si.StartupInfo.hStdOutput = INVALID_HANDLE_VALUE;
+	si.StartupInfo.hStdError = INVALID_HANDLE_VALUE;
+	InitializeProcThreadAttributeList(NULL, 1, 0, &attrSize);
+	si.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)malloc(attrSize);
+	if (si.lpAttributeList == NULL)
+		return (-1);
+	memset(&pi, 0, sizeof pi);
+	if (!InitializeProcThreadAttributeList(si.lpAttributeList, 1, 0,
+	    &attrSize))
+		goto out;
+	if (!UpdateProcThreadAttribute(si.lpAttributeList, 0,
+	    PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, pty->hPC, sizeof(HPCON),
+	    NULL, NULL))
+		goto out_list;
+	MultiByteToWideChar(CP_UTF8, 0, cmd, -1, wcmd, sizeof wcmd / sizeof wcmd[0]);
+	if (cwd != NULL && *cwd != '\0')
+		MultiByteToWideChar(CP_UTF8, 0, cwd, -1, wcwd, sizeof wcwd / sizeof wcwd[0]);
+	if (!win32_child_application(wcmd, env, &application))
+		goto out_list;
+	flags = EXTENDED_STARTUPINFO_PRESENT|CREATE_SUSPENDED;
+	if (env != NULL)
+		flags |= CREATE_UNICODE_ENVIRONMENT;
+	if (!CreateProcessW(application, wcmd, NULL, NULL, FALSE, flags, env,
+	    (cwd != NULL && *cwd != '\0') ? wcwd : NULL, &si.StartupInfo, &pi))
+		goto out_list;
+	/* Never run outside the pane's job. */
+	if (win32_pane_job_join((pid_t)pty->dwProcessId,
+	    (pid_t)pi.dwProcessId) != 0 ||
+	    !DuplicateHandle(GetCurrentProcess(), pi.hProcess,
+	    GetCurrentProcess(), &mine, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+		error = GetLastError();
+		TerminateProcess(pi.hProcess, 1);
+		CloseHandle(pi.hThread);
+		CloseHandle(pi.hProcess);
+		SetLastError(error == 0 ? ERROR_ACCESS_DENIED : error);
+		goto out_list;
+	}
+	ResumeThread(pi.hThread);
+	if (pty->hProcess != NULL)
+		CloseHandle(pty->hProcess);
+	if (pty->hThread != NULL)
+		CloseHandle(pty->hThread);
+	pty->hProcess = pi.hProcess;
+	pty->hThread = pi.hThread;
+	pty->dwProcessId = pi.dwProcessId;
+	*out_pid = (pid_t)pi.dwProcessId;
+	*out_process = mine;
+	ok = 1;
+
+out_list:
+	error = GetLastError();
+	DeleteProcThreadAttributeList(si.lpAttributeList);
+	SetLastError(error);
+out:
+	error = GetLastError();
+	free(application);
+	free(si.lpAttributeList);
+	SetLastError(error);
+	return (ok ? 0 : -1);
+}
+
 int
 win32_pty_resize(struct win32_pty *pty, int cols, int rows)
 {

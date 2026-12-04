@@ -74,6 +74,7 @@ struct started {
 	int			 argc;
 	char			**argv;
 	u_int			 over;	/* the pane it was started for, + 1 */
+	u_int			 pane;	/* the pane it is the program of, + 1 */
 	time_t			 when;
 #ifdef _WIN32
 	HANDLE			 process;
@@ -240,9 +241,13 @@ started_save(void)
 #ifdef _WIN32
 		win32_pane_job_name(st->pid, job, sizeof job);
 #endif
-		/* pid,id,readiness,ready,job then the words: list-roles reads the pid. */
-		evbuffer_add_printf(evb, "%ld,%llu,%d,%d,%s", (long)st->pid,
-		    (unsigned long long)st->id, (int)st->readiness, st->ready, job);
+		/*
+		 * pid,id,readiness,ready,job,pane,role then the words: list-roles
+		 * reads the pid.
+		 */
+		evbuffer_add_printf(evb, "%ld,%llu,%d,%d,%s,%u,%s", (long)st->pid,
+		    (unsigned long long)st->id, (int)st->readiness, st->ready, job,
+		    st->pane, st->role);
 		for (i = 0; i < st->argc; i++)
 			evbuffer_add_printf(evb, "\t%s", st->argv[i]);
 		evbuffer_add(evb, "\n", 1);
@@ -417,6 +422,46 @@ started_spawn(int argc, char **argv, const char *role, const char *cwd,
 	free(log);
 	return (ok ? 0 : -1);
 }
+
+/*
+ * Start argv as the successor of wp's program: on the pane's own pseudo
+ * console, in the pane's job, as the pane's program from then on. Its output is
+ * the pane's, so it has no log.
+ */
+static int
+started_spawn_pane(struct window_pane *wp, int argc, char **argv,
+    const char *cwd, struct environ *env, pid_t *pid, HANDLE *process,
+    char **cause)
+{
+	char	*cmdline, *envblock;
+	int	 rc;
+
+	if (wp->win32_pty == NULL) {
+		xasprintf(cause, "pane %%%u has no console to start a successor "
+		    "on", wp->id);
+		return (-1);
+	}
+	cmdline = win32_argv_to_cmdline(argc, argv);
+	envblock = environ_to_win32_block(env);
+	rc = win32_pty_succeed(wp->win32_pty, cmdline,
+	    (cwd != NULL && *cwd != '\0') ? cwd : wp->cwd, envblock, pid,
+	    process);
+	if (rc != 0) {
+		xasprintf(cause, "can't start %s in pane %%%u (error %lu)",
+		    argv[0], wp->id, GetLastError());
+	}
+	free(envblock);
+	free(cmdline);
+	if (rc != 0)
+		return (-1);
+	/* The pane runs it now: a respawn runs it again, and its end is the pane's. */
+	cmd_free_argv(wp->argc, wp->argv);
+	wp->argc = argc;
+	wp->argv = cmd_copy_argv(argc, argv);
+	wp->pid = *pid;
+	win32_process_watch(*process, *pid);
+	return (0);
+}
 #else
 static int
 started_spawn(int argc, char **argv, const char *role, const char *cwd,
@@ -510,6 +555,19 @@ started_spawn(int argc, char **argv, const char *role, const char *cwd,
 }
 #endif
 
+/* The live pane whose program is pid, or NULL. */
+static struct window_pane *
+started_pane_of(pid_t pid)
+{
+	struct window_pane	*wp;
+
+	RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
+		if (wp->pid == pid && (~wp->flags & PANE_EXITED))
+			return (wp);
+	}
+	return (NULL);
+}
+
 /* The running start whose process is pid, or NULL. */
 static struct started *
 started_find_pid(pid_t pid)
@@ -574,30 +632,72 @@ started_start(int argc, char **argv, int role, const char *cwd,
     struct environ *env, u_int over, enum started_readiness readiness,
     pid_t asker, pid_t *pid, uint64_t *id, char **cause)
 {
-	struct started	*st, *was = NULL;
-	char		*name, pidtext[32];
-	pid_t		 child = -1;
-	long long	 offset = 0;
+	struct started		*st, *was = NULL;
+	struct window_pane	*wp = NULL;
+	char			*name, pidtext[32];
+	pid_t			 child = -1;
+	long long		 offset = 0;
+	int			 rc;
 #ifdef _WIN32
-	HANDLE		 process = NULL;
+	HANDLE			 process = NULL;
 #endif
 
 	*cause = NULL;
-	if (asker != 0 && (was = started_find_pid(asker)) == NULL) {
-		xasprintf(cause, "pid %ld is no role the world started, so it "
-		    "has no job to start a successor in", (long)asker);
-		return (-1);
+	/*
+	 * A successor's asker is a role the world started, or a pane's program
+	 * (at-claude's host may be either): it starts in that one's job, a
+	 * pane's on the pane's console.
+	 */
+	if (asker != 0) {
+		if ((was = started_find_pid(asker)) != NULL && was->pane != 0)
+			wp = window_pane_find_by_id(was->pane - 1);
+		else if (was == NULL)
+			wp = started_pane_of(asker);
+		if ((was == NULL && wp == NULL) ||
+		    (wp != NULL && wp->pid != asker)) {
+			xasprintf(cause, "pid %ld is neither a role the world "
+			    "started nor a pane's program, so it has no job to "
+			    "start a successor in", (long)asker);
+			return (-1);
+		}
 	}
-	name = started_role_name(argc, argv, role);
+	/*
+	 * A successor is its asker's role, whichever build's file it runs; a
+	 * start of the world's file runs the role its first argument names.
+	 */
+	if (was != NULL)
+		name = xstrdup(was->role);
+	else {
+		name = started_role_name(argc, argv, role ||
+		    (argc > 1 && started_is_world_file(argv[0])));
+	}
 #ifdef _WIN32
-	if (started_spawn(argc, argv, name, cwd, env, asker, &child, &process,
-	    &offset, cause) != 0) {
+	if (wp != NULL) {
+		rc = started_spawn_pane(wp, argc, argv, cwd, env, &child,
+		    &process, cause);
+	} else {
+		rc = started_spawn(argc, argv, name, cwd, env, asker, &child,
+		    &process, &offset, cause);
+	}
 #else
-	if (started_spawn(argc, argv, name, cwd, env, asker, &child, &offset,
-	    cause) != 0) {
+	if (wp != NULL) {
+		xasprintf(cause, "a successor in a pane is only on Windows so far");
+		rc = -1;
+	} else {
+		rc = started_spawn(argc, argv, name, cwd, env, asker, &child,
+		    &offset, cause);
+	}
 #endif
+	if (rc != 0) {
 		free(name);
 		return (-1);
+	}
+	if (was == NULL && wp != NULL) {
+		/* A pane's program's successor is a role of the world's from now on. */
+		was = started_add(child, argc, argv, name, wp->id + 1);
+		was->pane = wp->id + 1;
+		free(was->log);
+		was->log = NULL;
 	}
 	if (was != NULL) {
 		/* The role's process is the successor now; its asker may go. */
@@ -625,7 +725,8 @@ started_start(int argc, char **argv, int role, const char *cwd,
 	free(name);
 	snprintf(pidtext, sizeof pidtext, "%ld", (long)child);
 	log_message(was != NULL ? "started a successor" : "started", "role",
-	    st->role, "pid", pidtext, "log", st->log, (char *)NULL);
+	    st->role, "pid", pidtext, "log", st->log != NULL ? st->log :
+	    "(its pane's)", (char *)NULL);
 	if (readiness == STARTED_READY_STARTED)
 		st->ready = 1;
 	started_save();
@@ -757,9 +858,10 @@ started_adopt(void)
 {
 	struct options_entry	*o;
 	char			*copy, *line, *next, *tab, *end, *name;
-	char			*fields, job[128];
+	char			*fields, job[128], role[128];
 	char			**argv;
 	int			 argc, readiness, ready;
+	u_int			 pane;
 	unsigned long long	 id;
 	pid_t			 pid;
 	struct started		*st;
@@ -782,9 +884,12 @@ started_adopt(void)
 		readiness = 0;
 		ready = 1;
 		*job = '\0';
-		if (*fields == ',')
-			sscanf(fields + 1, "%llu,%d,%d,%127[^\t]", &id, &readiness,
-			    &ready, job);
+		*role = '\0';
+		pane = 0;
+		if (*fields == ',') {
+			sscanf(fields + 1, "%llu,%d,%d,%127[^,\t],%u,%127[^,\t]", &id,
+			    &readiness, &ready, job, &pane, role);
+		}
 #ifdef _WIN32
 		h = OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,
 		    FALSE, (DWORD)pid);
@@ -808,9 +913,18 @@ started_adopt(void)
 			argv[argc] = NULL;
 			tab = end;
 		}
-		name = started_role_name(argc, argv,
-		    argc > 1 && started_is_world_file(argv[0]));
-		st = started_add(pid, argc, argv, name, 0);
+		if (*role != '\0')
+			name = xstrdup(role);
+		else {
+			name = started_role_name(argc, argv,
+			    argc > 1 && started_is_world_file(argv[0]));
+		}
+		st = started_add(pid, argc, argv, name, pane);
+		/* A pane's program: its pane carries it and watches its end. */
+		if ((st->pane = pane) != 0) {
+			free(st->log);
+			st->log = NULL;
+		}
 		if (id != 0) {
 			st->id = id;
 			if (id >= started_next_id)
@@ -826,7 +940,8 @@ started_adopt(void)
 			win32_pane_job_keep_named(pid, job);
 		else
 			win32_pane_job_keep(pid);
-		win32_process_watch(h, pid);
+		if (pane == 0)
+			win32_process_watch(h, pid);
 #endif
 	}
 	free(copy);
@@ -868,7 +983,8 @@ started_running(char **lead, u_int nlead, const char *also)
 	int		 found, j;
 
 	TAILQ_FOREACH(st, &started_list, entry) {
-		if (st->ended)
+		/* A pane's program is no background copy. */
+		if (st->ended || st->pane != 0)
 			continue;
 		found = (u_int)st->argc > nlead;
 		for (i = 0; found && i < nlead; i++)
@@ -927,6 +1043,28 @@ started_wait(uint64_t id, struct cmdq_item *item)
 	sw->item = item;
 	TAILQ_INSERT_TAIL(&st->waits, sw, entry);
 	return (0);
+}
+
+/*
+ * Client c has gone: drop its wait-roles, each continued unanswered so its
+ * queue can empty and the client be freed.
+ */
+void
+started_client_lost(struct client *c)
+{
+	struct started		*st;
+	struct started_wait	*sw, *sw1;
+
+	TAILQ_FOREACH(st, &started_list, entry) {
+		TAILQ_FOREACH_SAFE(sw, &st->waits, entry, sw1) {
+			if (cmdq_get_client(sw->item) != c)
+				continue;
+			TAILQ_REMOVE(&st->waits, sw, entry);
+			cmdq_continue(sw->item);
+			free(sw);
+		}
+	}
+	started_forget_ended();
 }
 
 /* Answer a start: the instance, typed for a tool, its id as text for a person. */

@@ -817,3 +817,207 @@ fn make_system_session_is_a_request() {
     let again = world.tmux(&["list-windows", "-t", "=system", "-F", "#{window_name}"]);
     assert_eq!(String::from_utf8_lossy(&again.stdout), names, "nothing new");
 }
+
+/// Run by `successor_*`: as stage `first` it starts a long-lived child, asks
+/// the world for its own successor (this same test, stage `next`, ready once
+/// told), waits on it, writes `<instance> <ready> <child pid>` and exits; as
+/// `next` it says it is up, writes its pid and stays.
+#[test]
+#[ignore]
+#[cfg(windows)]
+fn succession_helper() {
+    use std::os::windows::process::CommandExt;
+
+    let (Ok(name), Ok(out), Ok(stage)) = (
+        std::env::var("ATT55_SUC_WORLD"),
+        std::env::var("ATT55_SUC_OUT"),
+        std::env::var("ATT55_SUC_STAGE"),
+    ) else {
+        return;
+    };
+    let write = |suffix: &str, line: String| {
+        let path = format!("{out}.{suffix}");
+        std::fs::write(format!("{path}.tmp"), line).unwrap();
+        std::fs::rename(format!("{path}.tmp"), path).unwrap();
+    };
+    let tool = Tool::connect(&name).expect("connect");
+    if stage == "next" {
+        tool.role_ready(at_language::RoleReady {})
+            .expect("role-ready");
+        write("next", std::process::id().to_string());
+        std::thread::sleep(Duration::from_secs(300));
+        return;
+    }
+    // No console window of its own when the role has none (CREATE_NO_WINDOW).
+    let child = std::process::Command::new("ping")
+        .args(["-n", "300", "127.0.0.1"])
+        .stdout(std::process::Stdio::null())
+        .creation_flags(0x0800_0000)
+        .spawn()
+        .expect("a child");
+    let mut program = succession_program(&name, std::path::Path::new(&out));
+    program
+        .environment
+        .insert("ATT55_SUC_STAGE".to_string(), "next".to_string());
+    let started = tool
+        .start_program(StartProgram {
+            program: Some(program),
+            successor: true,
+            readiness: at_language::RoleReadiness::Told as i32,
+            ..Default::default()
+        })
+        .expect("start the successor");
+    let state = tool
+        .wait_role(at_language::WaitRole {
+            instance: started.id,
+        })
+        .expect("wait-role");
+    write(
+        "first",
+        format!("{} {} {}", started.id, state.ready, child.id()),
+    );
+}
+
+/// The helper's program: this test binary, stage `first`, in world name.
+#[cfg(windows)]
+fn succession_program(name: &str, out: &std::path::Path) -> Program {
+    let exe = std::env::current_exe().unwrap().display().to_string();
+    Program {
+        argv: vec![
+            exe,
+            "--exact".into(),
+            "succession_helper".into(),
+            "--ignored".into(),
+        ],
+        environment: HashMap::from([
+            ("ATT55_SUC_WORLD".to_string(), name.to_string()),
+            ("ATT55_SUC_OUT".to_string(), out.display().to_string()),
+            ("ATT55_SUC_STAGE".to_string(), "first".to_string()),
+        ]),
+        ..Default::default()
+    }
+}
+
+/// Whether process pid is running (tasklist names it).
+#[cfg(windows)]
+fn running(pid: u32) -> bool {
+    let out = std::process::Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"])
+        .output()
+        .expect("tasklist");
+    String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\""))
+}
+
+/// The file out.suffix's contents, once written.
+#[cfg(windows)]
+fn wait_file(out: &std::path::Path, suffix: &str) -> String {
+    let path = format!("{}.{suffix}", out.display());
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if let Ok(line) = std::fs::read_to_string(&path) {
+            return line;
+        }
+        assert!(Instant::now() < deadline, "{suffix} never wrote");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Whether pid ends within WAIT.
+#[cfg(windows)]
+fn gone(pid: u32) -> bool {
+    let deadline = Instant::now() + WAIT;
+    while running(pid) {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    true
+}
+
+/// A role the world started asks for its successor (StartProgram successor):
+/// the successor is the same instance and runs in the role's job, so the asker
+/// exits and what it started keeps running; ending the role ends both.
+#[test]
+#[cfg(windows)]
+fn successor_of_a_role_keeps_its_job() {
+    let world = World::start("sucrole");
+    let tool = connect(&world);
+    let out = world.dir.join("suc");
+    let first = tool
+        .start_program(StartProgram {
+            program: Some(succession_program(&world.name, &out)),
+            ..Default::default()
+        })
+        .expect("start the role");
+    let line = wait_file(&out, "first");
+    let next: u32 = wait_file(&out, "next").trim().parse().unwrap();
+    let words: Vec<&str> = line.split(' ').collect();
+    assert_eq!(
+        words[0],
+        first.id.to_string(),
+        "the successor is the same instance"
+    );
+    assert_eq!(words[1], "true", "the asker's wait answered ready");
+    let child: u32 = words[2].parse().unwrap();
+    assert!(gone(first.pid), "the asker exited");
+    assert!(running(next), "the successor runs");
+    assert!(
+        running(child),
+        "the asker's child outlived it, in the role's job"
+    );
+    let state = tool
+        .wait_role(at_language::WaitRole { instance: first.id })
+        .expect("wait-role");
+    assert_eq!(
+        state.instance.map(|i| i.pid),
+        Some(next),
+        "the role's process is the successor"
+    );
+    // Ending the role's process ends its job: the child too.
+    let _ = std::process::Command::new("taskkill")
+        .args(["/PID", &next.to_string(), "/F"])
+        .output();
+    assert!(gone(next), "the successor ended");
+    assert!(gone(child), "the role's job ended with it");
+}
+
+/// A pane's program asks for its successor: it runs on the pane's console, in
+/// the pane's job, as the pane's program; the pane outlives the asker, and
+/// kill-pane ends the successor and what the asker started.
+#[test]
+#[cfg(windows)]
+fn successor_of_a_pane_program_keeps_the_pane() {
+    let world = World::start("sucpane");
+    let tool = connect(&world);
+    let out = world.dir.join("suc");
+    let made = tool
+        .new_window(NewWindow {
+            target: Some(session("primary")),
+            detached: true,
+            program: Some(succession_program(&world.name, &out)),
+            ..Default::default()
+        })
+        .expect("a window running the helper");
+    let id = made.pane.expect("the window's pane").id;
+    let line = wait_file(&out, "first");
+    let next: u32 = wait_file(&out, "next").trim().parse().unwrap();
+    let words: Vec<&str> = line.split(' ').collect();
+    assert_eq!(words[1], "true", "the asker's wait answered ready");
+    let child: u32 = words[2].parse().unwrap();
+    let shown = world.tmux(&[
+        "list-panes",
+        "-a",
+        "-F",
+        "#{pane_id} #{pane_pid} #{pane_dead}",
+    ]);
+    let shown = String::from_utf8_lossy(&shown.stdout).to_string();
+    assert!(
+        shown.contains(&format!("%{id} {next} 0")),
+        "the pane lives on with the successor as its program: {shown}"
+    );
+    assert!(running(next) && running(child));
+    world.tmux(&["kill-pane", "-t", &format!("%{id}")]);
+    assert!(gone(next), "kill-pane ended the successor");
+    assert!(gone(child), "and what the first program started");
+}
