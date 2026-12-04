@@ -3519,3 +3519,62 @@ fn move_waits_for_a_role_that_tells_late() {
         "{late:?}"
     );
 }
+
+/// A sessions role starts whatever TEMP is: libevent's socketpair on Windows makes a pair of
+/// Unix sockets at a file in TEMP, whose path must fit sun_path (108 bytes), and now takes the
+/// loopback pair when it doesn't (dep/libevent evutil.c). Before, the server and the client
+/// ended at start ("evsig_init_: socketpair"), as a replicant's sessions role did under its own
+/// TEMP, <state>/<name>/home/Temp (proofs-5's p7b on r2, exit 1).
+#[cfg(windows)]
+#[test]
+fn a_server_starts_under_a_temp_longer_than_a_unix_socket_path() {
+    let name = format!("att55-longtemp-{}", std::process::id());
+    let dir = std::env::temp_dir().join(&name);
+    let mut temp = dir.clone();
+    while temp.display().to_string().len() <= 140 {
+        temp = temp.join("a-folder-for-a-long-temp-path");
+    }
+    std::fs::create_dir_all(&temp).unwrap();
+    let conf = dir.join("tmux.conf");
+    std::fs::write(&conf, "").unwrap();
+    let slashed = |p: std::path::PathBuf| p.display().to_string().replace(char::from(b'\\'), "/");
+    let tmux = |args: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_tmux"))
+            .current_dir(&dir)
+            .arg("-L")
+            .arg(&name)
+            .args(args)
+            .env_remove("TMUX")
+            .env("TEMP", &temp)
+            .env("TMP", &temp)
+            .env("ORDOS_FLIGHT_DIR", slashed(dir.join("flight")))
+            .env("ORDOS_LOG", slashed(dir.join("tmux.log")))
+            .env("ORDOS_PROGRAMS_CONF", slashed(dir.join("programs.conf")))
+            .env_remove("ORDOS_PROGRAMS_TABLE")
+            .output()
+            .expect("the tmux binary")
+    };
+    let started = tmux(&[
+        "-f",
+        &slashed(conf.clone()),
+        "new-session",
+        "-d",
+        "-s",
+        "primary",
+    ]);
+    let listed = tmux(&["list-sessions", "-F", "#{session_name}"]);
+    let _ = tmux(&["kill-server"]);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        started.status.success(),
+        "new-session under a {}-character TEMP: {}",
+        temp.display().to_string().len(),
+        String::from_utf8_lossy(&started.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&listed.stdout).contains("primary"),
+        "list-sessions: {} {}",
+        String::from_utf8_lossy(&listed.stdout),
+        String::from_utf8_lossy(&listed.stderr)
+    );
+}
