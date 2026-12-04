@@ -1911,6 +1911,131 @@ fn a_role_started_from_a_pane_resolves_to_it() {
     }
 }
 
+/// Run by `a_carried_connection_places_what_it_starts`: as `holder` (a pane's program) it
+/// connects, asks for its own pane, writes it, waits on `carry-go` on the same connection,
+/// then starts `placed` on that connection, which writes the pane its own caller resolves to.
+#[test]
+#[ignore]
+#[cfg(windows)]
+fn carried_helper() {
+    let (Ok(name), Ok(out), Ok(stage)) = (
+        std::env::var("ATT55_CARRY_WORLD"),
+        std::env::var("ATT55_CARRY_OUT"),
+        std::env::var("ATT55_CARRY_STAGE"),
+    ) else {
+        return;
+    };
+    let tool = Tool::connect(&name).expect("connect");
+    let me = match tool.query(Query {
+        target: Some(caller()),
+        fields: vec![known(Field::PaneId)],
+    }) {
+        Ok(r) => match get(&r, Field::PaneId) {
+            Some(value::Value::Pane(p)) => p.id.to_string(),
+            other => format!("no pane: {other:?}"),
+        },
+        Err(e) => format!("error {e}"),
+    };
+    let path = format!("{out}.{stage}");
+    std::fs::write(format!("{path}.tmp"), me).unwrap();
+    std::fs::rename(format!("{path}.tmp"), path).unwrap();
+    if stage == "holder" {
+        tool.wait(at_language::Wait {
+            channel: "carry-go".into(),
+        })
+        .expect("carry-go on the carried connection");
+        let exe = std::env::current_exe().unwrap().display().to_string();
+        tool.start_program(StartProgram {
+            program: Some(Program {
+                argv: vec![
+                    exe,
+                    "--exact".into(),
+                    "carried_helper".into(),
+                    "--ignored".into(),
+                ],
+                environment: HashMap::from([
+                    ("ATT55_CARRY_WORLD".to_string(), name.clone()),
+                    ("ATT55_CARRY_OUT".to_string(), out.clone()),
+                    ("ATT55_CARRY_STAGE".to_string(), "placed".to_string()),
+                ]),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .expect("start placed on the carried connection");
+    }
+    std::thread::sleep(Duration::from_secs(300));
+}
+
+/// A connection upgrade-server carries is the same tool to the new build: a role it starts
+/// after the hand-over is placed in its pane, as one it started before would be (the new
+/// build had its subscriptions and Waits but not its caller facts, so it placed nothing:
+/// join-sessions-6 item 2).
+#[test]
+#[cfg(windows)]
+fn a_carried_connection_places_what_it_starts() {
+    let exe = env!("CARGO_BIN_EXE_tmux");
+    let dir = std::path::Path::new(exe).parent().unwrap();
+    assert!(
+        dir.join("conpty.dll").exists() && dir.join("OpenConsole.exe").exists(),
+        "upgrade-server needs conpty.dll and OpenConsole.exe beside {exe}"
+    );
+    let world = World::start("carried");
+    let tool = connect(&world);
+    let out = world.dir.join("carry");
+    let me = std::env::current_exe().unwrap().display().to_string();
+    let made = tool
+        .new_window(NewWindow {
+            target: Some(session("primary")),
+            detached: true,
+            program: Some(Program {
+                argv: vec![
+                    me,
+                    "--exact".into(),
+                    "carried_helper".into(),
+                    "--ignored".into(),
+                ],
+                environment: HashMap::from([
+                    ("ATT55_CARRY_WORLD".to_string(), world.name.clone()),
+                    ("ATT55_CARRY_OUT".to_string(), out.display().to_string()),
+                    ("ATT55_CARRY_STAGE".to_string(), "holder".to_string()),
+                ]),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+        .expect("a window running the holder");
+    let id = made.pane.expect("its pane").id.to_string();
+    assert_eq!(wait_file(&out, "holder").trim(), id, "the holder's pane");
+
+    let pid = |w: &World| {
+        String::from_utf8_lossy(&w.tmux(&["display-message", "-p", "#{pid}"]).stdout)
+            .trim()
+            .to_string()
+    };
+    let before = pid(&world);
+    let up = world.tmux(&["upgrade-server", exe]);
+    assert!(
+        up.status.success(),
+        "upgrade-server: {}",
+        String::from_utf8_lossy(&up.stderr)
+    );
+    let deadline = Instant::now() + WAIT;
+    while pid(&world) == before {
+        assert!(Instant::now() < deadline, "the server did not move");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    tool.signal(at_language::Signal {
+        channel: "carry-go".into(),
+    })
+    .expect("signal carry-go");
+    assert_eq!(
+        wait_file(&out, "placed").trim(),
+        id,
+        "what the carried connection started is placed in its pane"
+    );
+}
+
 /// The words of a pane or role program run by cmd.
 #[cfg(windows)]
 fn cmd_program(line: &str) -> Program {

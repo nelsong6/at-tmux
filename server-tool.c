@@ -2282,23 +2282,32 @@ server_tool_upgrade_restore(struct upgrade_reader *o, struct client *c)
 	return (o->error ? -1 : 0);
 }
 
-/* The connection's first request makes it a tool's. */
+/*
+ * Keep a tool's caller facts, so what it starts can be placed where it is
+ * (start-program), unless it has them.
+ */
 static void
-server_tool_identify(struct client *c, const At__CallerFacts *caller)
+server_tool_keep_caller(struct client *c, const At__CallerFacts *caller)
 {
 	uint8_t	*packed;
 	size_t	 size;
 
+	if (caller == NULL || c->caller != NULL)
+		return;
+	size = at__caller_facts__get_packed_size(caller);
+	packed = xmalloc(size + 1);
+	at__caller_facts__pack(caller, packed);
+	c->caller = at__caller_facts__unpack(NULL, size, packed);
+	free(packed);
+}
+
+/* The connection's first request makes it a tool's. */
+static void
+server_tool_identify(struct client *c, const At__CallerFacts *caller)
+{
 	c->flags |= CLIENT_TOOL|CLIENT_UTF8;
 	c->pid = (caller != NULL) ? (pid_t)caller->pid : -1;
-	/* Kept, so what it starts can be placed where it is (start-program). */
-	if (caller != NULL && c->caller == NULL) {
-		size = at__caller_facts__get_packed_size(caller);
-		packed = xmalloc(size + 1);
-		at__caller_facts__pack(caller, packed);
-		c->caller = at__caller_facts__unpack(NULL, size, packed);
-		free(packed);
-	}
+	server_tool_keep_caller(c, caller);
 	c->ttyname = xstrdup(""); /* a tool has no terminal */
 	/* A role ready once it connects is up now. */
 	if (c->pid > 0)
@@ -2344,6 +2353,13 @@ server_tool_dispatch(struct client *c, struct imsg *imsg)
 	}
 	if (~c->flags & CLIENT_TOOL)
 		server_tool_identify(c, ts->caller);
+	else {
+		/*
+		 * One upgrade-server carried has its subscriptions, Waits and
+		 * WaitMoves but no caller facts: its next request's are kept.
+		 */
+		server_tool_keep_caller(c, ts->caller);
+	}
 
 	/* Programs it starts start where it is, as from tmux's command line. */
 	cwd = (ts->caller != NULL) ? ts->caller->working_directory : "";

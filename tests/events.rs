@@ -779,17 +779,10 @@ fn an_idle_tool_is_carried_by_a_move() {
     assert!(matches!(a, answer::Answer::Done(_)), "{a:?}");
 }
 
-/// A move in which the sessions role moves: the old build answers it pending and hands over
-/// with upgrade-server once it is quiet. A WaitMove reaching the old build before then is held
-/// there off its tool's queue (the request behind it runs), carried with its connection, and
-/// answered by the new build with the whole answer (ORD-19: the old build refused it, "no
-/// move N is known to this sessions role").
-#[test]
-fn a_wait_move_reaching_the_old_build_is_carried() {
+/// A new build for a move: this build's file as the world's, in a folder of its own.
+fn new_build(world: &World) -> std::path::PathBuf {
     let exe = std::path::Path::new(env!("CARGO_BIN_EXE_tmux"));
     let dir = exe.parent().unwrap();
-    let world = World::start("waitmove");
-    // The new build: this build's file as the world's, in a folder of its own.
     let build = world.dir.join("build");
     std::fs::create_dir_all(&build).unwrap();
     if cfg!(windows) {
@@ -806,6 +799,75 @@ fn a_wait_move_reaching_the_old_build_is_carried() {
     } else {
         std::fs::copy(exe, build.join("ordos")).unwrap();
     }
+    build
+}
+
+/// A tool subscribed before the sessions role hands over to its successor in a move goes on
+/// hearing on the same subscription of the same client: the new build's Moved, and an error
+/// logged after the hand-over, reach it with nothing asked again by the tool. upgrade-server
+/// carries the connection with its subscriptions (server_tool_upgrade_save), so no client
+/// connects again (join-sessions-6 item 2).
+#[test]
+fn a_subscription_outlives_the_sessions_roles_move() {
+    let world = World::start("hears");
+    let build = new_build(&world);
+    let hearer = connect(&world);
+    let heard = events(
+        hearer
+            .subscribe(Subscribe {
+                events: vec![
+                    EventKind::EventMoved as i32,
+                    EventKind::EventErrorLogged as i32,
+                ],
+                ..Default::default()
+            })
+            .expect("subscribe"),
+    );
+    // Everything else on a connection of its own: the hearer sends nothing more.
+    let asker = connect(&world);
+    let before = server_text(&asker, Field::Pid);
+    let first = asker
+        .r#move(Move {
+            folder: build.display().to_string(),
+            changed: vec!["sessions".into()],
+            ..Default::default()
+        })
+        .expect("the move's first answer");
+    let role = next(&heard, "moved", |e| match e {
+        event::Event::Moved(m) => Some(m.role),
+        _ => None,
+    });
+    assert_eq!(role, Role::Sessions as i32, "the sessions role moved");
+    let whole = asker
+        .wait_move(WaitMove {
+            r#move: first.r#move,
+        })
+        .expect("the move's whole answer");
+    assert!(
+        whole
+            .roles
+            .iter()
+            .any(|r| r.role == "sessions" && r.outcome() == MoveOutcome::MoveMoved),
+        "{whole:?}"
+    );
+    assert_ne!(server_text(&asker, Field::Pid), before, "the new build serves");
+    log_errors(&world, 1, 1);
+    assert_eq!(
+        next_error(&heard).0,
+        "gone1",
+        "an error logged after the hand-over"
+    );
+}
+
+/// A move in which the sessions role moves: the old build answers it pending and hands over
+/// with upgrade-server once it is quiet. A WaitMove reaching the old build before then is held
+/// there off its tool's queue (the request behind it runs), carried with its connection, and
+/// answered by the new build with the whole answer (ORD-19: the old build refused it, "no
+/// move N is known to this sessions role").
+#[test]
+fn a_wait_move_reaching_the_old_build_is_carried() {
+    let world = World::start("waitmove");
+    let build = new_build(&world);
     let tool = connect(&world);
     let before = server_text(&tool, Field::Pid);
     let lock = |channel: &str| {
