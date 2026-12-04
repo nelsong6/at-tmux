@@ -94,6 +94,33 @@ $DST send-keys -t"$NEW" "echo OUTLIVED" Enter
 wait_until dst_has "$NEW" "^OUTLIVED" ||
     fail "the moved program stopped with the server it came from"
 
+# Its job came with it but still tells the server it came from, so this server
+# names the pane from its job each time it is asked; so does a new build this
+# server is upgraded onto: the name follows the program both times.
+named() {
+	test "$($DST display -p -t"$1" '#{pane_current_command}' | tr -d '\r')" = "$2"
+}
+dst_pid() {
+	$DST display -p '#{pid}' 2>/dev/null | tr -d '\r'
+}
+dst_pid_is_not() {
+	_p=$(dst_pid)
+	[ -n "$_p" ] && [ "$_p" != "$1" ]
+}
+SHELL_NAME=$($DST display -p -t"$NEW" '#{pane_current_command}' | tr -d '\r')
+PING="$(cygpath -w "$SYSTEMROOT")\System32\PING.EXE"
+$DST send-keys -t"$NEW" "\"$PING\" -n 4 127.0.0.1" Enter
+wait_until named "$NEW" PING || fail "the moved pane's program isn't named: $SHELL_NAME"
+wait_until named "$NEW" "$SHELL_NAME" ||
+    fail "the moved pane isn't named again once its program ends"
+$DST upgrade-server "$(cygpath -w "$TEST_TMUX")" || fail "upgrade-server refused"
+wait_until dst_pid_is_not "$DST_PID" || fail "the receiving server did not upgrade"
+named "$NEW" "$SHELL_NAME" || fail "after the upgrade the moved pane is named $($DST display -p -t"$NEW" '#{pane_current_command}')"
+$DST send-keys -t"$NEW" "\"$PING\" -n 4 127.0.0.1" Enter
+wait_until named "$NEW" PING || fail "after the upgrade the moved pane's program isn't named"
+wait_until named "$NEW" "$SHELL_NAME" ||
+    fail "after the upgrade the moved pane isn't named again once its program ends"
+
 $DST send-keys -t"$NEW" "exit" Enter
 wait_until dst_panes_are 1 || fail "the moved pane stayed after its program exited"
 

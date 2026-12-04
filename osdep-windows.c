@@ -110,6 +110,7 @@ static char		*win32_pane_command_job(pid_t);
 static void		 win32_proc_read_job(HANDLE, ULONG_PTR, DWORD);
 static void		 win32_proc_export(void);
 static void		 win32_proc_import(void);
+static void		 win32_pane_jobs_untold_export(void);
 
 /* A job's notifications' key: FNV-1a of its name. */
 static ULONG_PTR
@@ -173,6 +174,7 @@ win32_pane_names_export(HANDLE child)
 {
 	HANDLE	dst;
 
+	win32_pane_jobs_untold_export();
 	if (pane_names_port == NULL)
 		return;
 	if (!DuplicateHandle(GetCurrentProcess(), pane_names_port, child, &dst,
@@ -183,6 +185,75 @@ win32_pane_names_export(HANDLE child)
 	win32_proc_export();
 }
 
+/*
+ * The programs whose jobs tell another server's port (panes moved here by
+ * export-pane, win32_pane_job_take), as the older build knew them: its jobs
+ * are held again by this build, and those stay named on every ask.
+ */
+static DWORD	*untold_pids;
+static u_int	 untold_npids;
+
+static void
+win32_pane_jobs_untold_export(void)
+{
+	char	*list = xstrdup(""), *next;
+	u_int	 i;
+
+	AcquireSRWLockExclusive(&pane_jobs_lock);
+	for (i = 0; i < pane_njobs; i++) {
+		if (pane_jobs[i].told)
+			continue;
+		xasprintf(&next, "%s%s%lu", list, *list == '\0' ? "" : ",",
+		    (u_long)pane_jobs[i].pid);
+		free(list);
+		list = next;
+	}
+	ReleaseSRWLockExclusive(&pane_jobs_lock);
+	if (*list != '\0')
+		options_set_string(global_options, "@ordos-untold-jobs", 0, "%s",
+		    list);
+	free(list);
+}
+
+static void
+win32_pane_jobs_untold_import(void)
+{
+	struct options_entry	*o;
+	const char		*text;
+	char			*end;
+	u_long			 pid;
+
+	o = options_get_only(global_options, "@ordos-untold-jobs");
+	if (o == NULL)
+		return;
+	text = options_get_string(global_options, "@ordos-untold-jobs");
+	while (text != NULL && *text != '\0') {
+		pid = strtoul(text, &end, 10);
+		if (end == text)
+			break;
+		untold_pids = xreallocarray(untold_pids, untold_npids + 1,
+		    sizeof *untold_pids);
+		untold_pids[untold_npids++] = (DWORD)pid;
+		text = (*end == ',') ? end + 1 : end;
+	}
+	options_remove_or_default(o, -1, NULL);
+}
+
+/* Whether the older build's job for pid told another server's port. */
+static int
+win32_pane_job_untold(DWORD pid)
+{
+	u_int	i;
+
+	for (i = 0; i < untold_npids; i++) {
+		if (untold_pids[i] == pid) {
+			untold_pids[i] = untold_pids[--untold_npids];
+			return (1);
+		}
+	}
+	return (0);
+}
+
 /* The port the older build handed over, if it did, before any job is held. */
 void
 win32_pane_names_import(void)
@@ -190,6 +261,7 @@ win32_pane_names_import(void)
 	struct options_entry	*o;
 	const char		*text;
 
+	win32_pane_jobs_untold_import();
 	o = options_get_only(global_options, "@ordos-names-port");
 	if (o == NULL)
 		return;
@@ -395,6 +467,8 @@ win32_pane_job_named(DWORD pid, int suspended, const WCHAR *given)
 	SetInformationJobObject(job, JobObjectExtendedLimitInformation,
 	    &limits, sizeof limits);
 	told = win32_job_tell(job, win32_job_key(name), existed);
+	if (existed && win32_pane_job_untold(pid))
+		told = 0;
 	/* An older build's job told its port of what joined it; read it now. */
 	if (existed)
 		win32_proc_read_job(job, win32_job_key(name), pid);
@@ -594,7 +668,8 @@ win32_pane_job_hand(pid_t pid, HANDLE child, char *name, size_t size,
  * The job keeps telling the completion port of the server that made it (a job
  * takes one port, once), so this server names the pane from the job's process
  * list each time it is asked (win32_pane_command_kept), never from a copy kept
- * for notifications that will not come.
+ * for notifications that will not come; a build this server is upgraded onto
+ * does the same (@ordos-untold-jobs).
  */
 void
 win32_pane_job_take(pid_t pid, const char *name, uint64_t handle)
