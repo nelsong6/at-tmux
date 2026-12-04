@@ -1453,6 +1453,8 @@ upgrade_save_client(struct evbuffer *evb, struct client *c,
 	 */
 	upw_u32(o, (uint32_t)(c->tty.fg + 1));
 	upw_u32(o, (uint32_t)(c->tty.bg + 1));
+	/* Its number, by which the other parts refer to it. */
+	upw_u32(o, c->id);
 	upw_obj(evb, o);
 	evbuffer_free(o);
 	return (0);
@@ -1602,6 +1604,9 @@ upgrade_restore_client(struct upgrade_reader *r)
 	}
 	c->tty.fg = (int)upr_u32(&o) - 1;
 	c->tty.bg = (int)upr_u32(&o) - 1;
+	/* A v6 record ends with the client's number; a v5 one has none. */
+	if (!upgrade_bridge)
+		server_client_set_id(c, upr_u32(&o));
 	/*
 	 * In a version 5 stream a tool's subscriptions follow: requests' part
 	 * takes them in the bridge (handover_old_client).
@@ -1936,6 +1941,8 @@ upgrade_save(struct evbuffer *evb, int child, int child_pid, char **cause)
 	upw_u32(o, next_session_id);
 	upw_u32(o, next_window);
 	upw_u32(o, next_pane);
+	/* Client numbers, carried from stream v6 (a v5 stream has none). */
+	upw_u32(o, server_client_get_next_id());
 	upw_obj(evb, o);
 	evbuffer_free(o);
 
@@ -2107,6 +2114,8 @@ sessions_restore(struct handover_reader *hr, uint32_t version, char **cause)
 	next_session = upr_u32(&o);
 	next_window = upr_u32(&o);
 	next_pane = upr_u32(&o);
+	if (!upgrade_bridge)
+		server_client_set_next_id(upr_u32(&o));
 
 	options_upgrade_restore(r, global_options);
 #ifdef _WIN32

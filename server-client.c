@@ -397,6 +397,31 @@ server_client_is_default_key_table(struct client *c, struct key_table *table)
 /* The next client's number (objects.h). */
 static u_int	server_client_next_id;
 
+/*
+ * The client numbers a move carries: a client handed over keeps its number, and
+ * the next one given out continues the old build's.
+ */
+u_int
+server_client_get_next_id(void)
+{
+	return (server_client_next_id);
+}
+
+void
+server_client_set_id(struct client *c, u_int id)
+{
+	c->id = id;
+	if (id >= server_client_next_id)
+		server_client_next_id = id + 1;
+}
+
+void
+server_client_set_next_id(u_int id)
+{
+	if (id > server_client_next_id)
+		server_client_next_id = id;
+}
+
 /* Create a new client. */
 struct client *
 server_client_create(int fd)
