@@ -797,7 +797,14 @@ fn new_build(world: &World) -> std::path::PathBuf {
         }
         std::fs::copy(exe, build.join("ordos.exe")).unwrap();
     } else {
-        std::fs::copy(exe, build.join("ordos")).unwrap();
+        // By cp, a process of its own: a copy open for writing here while the test's other
+        // threads start programs can make the exec of it fail with ETXTBSY.
+        let ok = std::process::Command::new("cp")
+            .arg(exe)
+            .arg(build.join("ordos"))
+            .status()
+            .expect("cp");
+        assert!(ok.success(), "cp the build");
     }
     build
 }

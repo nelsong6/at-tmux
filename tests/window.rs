@@ -563,7 +563,7 @@ fn fake_build(world: &World) -> std::path::PathBuf {
     let dir = world.dir.join("build");
     std::fs::create_dir_all(&dir).unwrap();
     let file = if cfg!(windows) { "ordos.exe" } else { "ordos" };
-    std::fs::copy(std::env::current_exe().unwrap(), dir.join(file)).unwrap();
+    copy_program(&std::env::current_exe().unwrap(), &dir.join(file));
     dir
 }
 
@@ -711,8 +711,21 @@ const MENUS: &str = if cfg!(windows) { "menus.exe" } else { "menus" };
 fn resident_build(world: &World, name: &str) -> PathBuf {
     let dir = world.dir.join(name);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::copy(std::env::current_exe().unwrap(), dir.join(MENUS)).unwrap();
+    copy_program(&std::env::current_exe().unwrap(), &dir.join(MENUS));
     dir
+}
+
+/// A program file copied for a world to run. On Unix by `cp`, a process of its own: copied
+/// here, its file is open for writing in this process while the test's other threads start
+/// programs, and a child holding it between fork and exec makes the world's exec of the copy
+/// fail with ETXTBSY (seen once, the resident never running).
+fn copy_program(from: &std::path::Path, to: &std::path::Path) {
+    if cfg!(windows) {
+        std::fs::copy(from, to).unwrap();
+    } else {
+        let ok = Command::new("cp").arg(from).arg(to).status().expect("cp");
+        assert!(ok.success(), "cp {} {}", from.display(), to.display());
+    }
 }
 
 /// The menus resident as list-roles has it: its pid and its build's folder.
@@ -830,7 +843,7 @@ fn move_with_the_sessions_role_answers_by_wait_move() {
         )
         .unwrap();
     } else {
-        std::fs::copy("/bin/true", build.join("ordos")).unwrap();
+        copy_program(std::path::Path::new("/bin/true"), &build.join("ordos"));
     }
     let mut window = Window::attach(&world, 80, 24);
     window.until("the window drawn", drawn);
