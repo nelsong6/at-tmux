@@ -844,9 +844,15 @@ fn succession_helper() {
     };
     let tool = Tool::connect(&name).expect("connect");
     if stage == "next" {
+        // Copy a handle out of the asker, as at-claude's new host takes
+        // claude's: the world's jobs leave a role's processes free to.
+        let copied = copy_handle(
+            std::env::var("ATT55_SUC_ASKER").unwrap().parse().unwrap(),
+            std::env::var("ATT55_SUC_HANDLE").unwrap().parse().unwrap(),
+        );
         tool.role_ready(at_language::RoleReady {})
             .expect("role-ready");
-        write("next", std::process::id().to_string());
+        write("next", format!("{} {copied}", std::process::id()));
         std::thread::sleep(Duration::from_secs(300));
         return;
     }
@@ -857,10 +863,17 @@ fn succession_helper() {
         .creation_flags(0x0800_0000)
         .spawn()
         .expect("a child");
+    // A handle of the asker's own for the successor to copy.
+    let held = std::fs::File::open(std::env::current_exe().unwrap()).unwrap();
     let mut program = succession_program(&name, std::path::Path::new(&out));
-    program
-        .environment
-        .insert("ATT55_SUC_STAGE".to_string(), "next".to_string());
+    program.environment.extend([
+        ("ATT55_SUC_STAGE".to_string(), "next".to_string()),
+        ("ATT55_SUC_ASKER".to_string(), std::process::id().to_string()),
+        (
+            "ATT55_SUC_HANDLE".to_string(),
+            (std::os::windows::io::AsRawHandle::as_raw_handle(&held) as usize).to_string(),
+        ),
+    ]);
     let started = tool
         .start_program(StartProgram {
             program: Some(program),
@@ -878,6 +891,52 @@ fn succession_helper() {
         "first",
         format!("{} {} {}", started.id, state.ready, child.id()),
     );
+}
+
+/// Whether handle, a handle of process pid's, can be copied into this one
+/// (OpenProcess with PROCESS_DUP_HANDLE, then DuplicateHandle).
+#[cfg(windows)]
+fn copy_handle(pid: u32, handle: usize) -> bool {
+    type Handle = *mut std::ffi::c_void;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
+        fn GetCurrentProcess() -> Handle;
+        fn DuplicateHandle(
+            from: Handle,
+            handle: Handle,
+            to: Handle,
+            out: *mut Handle,
+            access: u32,
+            inherit: i32,
+            options: u32,
+        ) -> i32;
+        fn CloseHandle(h: Handle) -> i32;
+    }
+    const PROCESS_DUP_HANDLE: u32 = 0x40;
+    const DUPLICATE_SAME_ACCESS: u32 = 2;
+    // SAFETY: plain Win32 calls on handles this function opens and closes.
+    unsafe {
+        let process = OpenProcess(PROCESS_DUP_HANDLE, 0, pid);
+        if process.is_null() {
+            return false;
+        }
+        let mut out: Handle = std::ptr::null_mut();
+        let ok = DuplicateHandle(
+            process,
+            handle as Handle,
+            GetCurrentProcess(),
+            &mut out,
+            0,
+            0,
+            DUPLICATE_SAME_ACCESS,
+        ) != 0;
+        if ok {
+            CloseHandle(out);
+        }
+        CloseHandle(process);
+        ok
+    }
 }
 
 /// The helper's program: this test binary, stage `first`, in world name.
@@ -953,7 +1012,10 @@ fn successor_of_a_role_keeps_its_job() {
         })
         .expect("start the role");
     let line = wait_file(&out, "first");
-    let next: u32 = wait_file(&out, "next").trim().parse().unwrap();
+    let next_line = wait_file(&out, "next");
+    let (next, copied) = next_line.trim().split_once(' ').unwrap();
+    let next: u32 = next.parse().unwrap();
+    assert_eq!(copied, "true", "the successor copied a handle out of its asker");
     let words: Vec<&str> = line.split(' ').collect();
     assert_eq!(
         words[0],
@@ -1003,7 +1065,10 @@ fn successor_of_a_pane_program_keeps_the_pane() {
         .expect("a window running the helper");
     let id = made.pane.expect("the window's pane").id;
     let line = wait_file(&out, "first");
-    let next: u32 = wait_file(&out, "next").trim().parse().unwrap();
+    let next_line = wait_file(&out, "next");
+    let (next, copied) = next_line.trim().split_once(' ').unwrap();
+    let next: u32 = next.parse().unwrap();
+    assert_eq!(copied, "true", "the successor copied a handle out of its asker");
     let words: Vec<&str> = line.split(' ').collect();
     assert_eq!(words[1], "true", "the asker's wait answered ready");
     let child: u32 = words[2].parse().unwrap();
