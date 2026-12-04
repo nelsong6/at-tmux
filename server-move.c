@@ -187,6 +187,30 @@ move_split(const char *line, int *argc, char ***argv)
 }
 
 /*
+ * The words a pane runs, as a program's: a pane's one word is a command line,
+ * split; so is a command line followed only by empty words, the form the
+ * program table's system windows are made with ('<line>' '', so tmux joins it
+ * as it is instead of handing it to a shell, at-programs.c). Otherwise its
+ * words as they are.
+ */
+void
+server_move_pane_words(struct window_pane *wp, int *argc, char ***argv)
+{
+	int	i, last = 0;
+
+	for (i = 1; i < wp->argc; i++) {
+		if (*wp->argv[i] != '\0')
+			last = i;
+	}
+	if (wp->argc >= 1 && last == 0) {
+		move_split(wp->argv[0], argc, argv);
+		return;
+	}
+	*argv = cmd_copy_argv(wp->argc, wp->argv);
+	*argc = wp->argc;
+}
+
+/*
  * The role a program runs, if it is one of the world's: its file is
  * ordos[.exe] by its full path and its first argument the role, or a name
  * linked to ordos in a build folder (kb.exe). A command (an argument starting
@@ -348,11 +372,7 @@ move_roles(struct move_roles *mr)
 			if (wp->fd == -1 || (wp->flags & PANE_EXITED) ||
 			    wp->pid <= 0 || wp->argc == 0)
 				continue;
-			if (wp->argc == 1)
-				move_split(wp->argv[0], &argc, &argv);
-			else
-				argv = cmd_copy_argv(wp->argc, wp->argv),
-				argc = wp->argc;
+			server_move_pane_words(wp, &argc, &argv);
 			if (move_role_of(argc, argv, &role, &folder) != 0) {
 				cmd_free_argv(argc, argv);
 				continue;
@@ -401,12 +421,7 @@ server_move_pane_role(struct window_pane *wp)
 
 	if (wp->argc == 0)
 		return (NULL);
-	if (wp->argc == 1)
-		move_split(wp->argv[0], &argc, &argv);
-	else {
-		argv = cmd_copy_argv(wp->argc, wp->argv);
-		argc = wp->argc;
-	}
+	server_move_pane_words(wp, &argc, &argv);
 	if (move_role_of(argc, argv, &role, &folder) != 0)
 		role = NULL;
 	else

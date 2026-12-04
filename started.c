@@ -1636,8 +1636,7 @@ started_pane_spawned(struct window_pane *wp)
 	}
 	if (se == NULL || wp->pid <= 0)
 		return;
-	argc = wp->argc;
-	argv = cmd_copy_argv(wp->argc, wp->argv);
+	server_move_pane_words(wp, &argc, &argv);
 	name = started_role_name(argc, argv,
 	    argc > 1 && started_is_world_file(argv[0]));
 	st = started_add(wp->pid, argc, argv, name, wp->id + 1);

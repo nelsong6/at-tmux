@@ -2820,6 +2820,7 @@ char		*started_log_path(const char *);
 
 /* server-move.c */
 char		*server_move_pane_role(struct window_pane *);
+void		 server_move_pane_words(struct window_pane *, int *, char ***);
 int		 server_move_window_coming(void);
 
 /* cmd-raise-window.c */
