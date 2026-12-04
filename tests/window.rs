@@ -90,6 +90,10 @@ const TESTS: &[Test] = &[
         move_fails_a_resident_that_ends_before_it_serves,
     ),
     (
+        "a_resident_that_sends_what_cant_be_read",
+        a_resident_that_sends_what_cant_be_read,
+    ),
+    (
         "raise_window_tells_the_running_window",
         raise_window_tells_the_running_window,
     ),
@@ -107,11 +111,21 @@ fn main() {
     // world closes its pipe; from a build folder named `dies` it exits 3 before saying so.
     if args.get(1).map(String::as_str) == Some("--serve") {
         let exe = std::env::current_exe().unwrap();
-        if exe.parent().and_then(|p| p.file_name()) == Some(std::ffi::OsStr::new("dies")) {
+        let build = exe.parent().and_then(|p| p.file_name());
+        if build == Some(std::ffi::OsStr::new("dies")) {
             std::process::exit(3);
         }
         let mut out = std::io::stdout();
+        // From `badkind`, `hugelen` and `midframe` it goes wrong first, then stays: a frame
+        // of a kind no resident sends, one claiming 4 GiB, or a frame it never finishes.
+        let first: &[u8] = match build.and_then(|b| b.to_str()) {
+            Some("badkind") => &[b'Z', 0, 0, 0, 0, 0, 0, 0, 0],
+            Some("hugelen") => &[b'D', 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff],
+            Some("midframe") => &[b'D', 0, 0, 0, 0, 100, 0, 0, 0, b'a', b'b', b'c'],
+            _ => &[],
+        };
         let _ = out.write_all(&[b'U', 0, 0, 0, 0, 0, 0, 0, 0]);
+        let _ = out.write_all(first);
         let _ = out.flush();
         let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
         return;
@@ -824,6 +838,55 @@ fn move_fails_a_resident_that_ends_before_it_serves() {
     assert_eq!(now, old, "the old copy serves on");
     assert_eq!(folder, a.display().to_string(), "from the old build");
     assert!(running(old), "the old copy runs");
+}
+
+/// A menu resident that sends a frame of a kind no resident sends, or one claiming more bytes
+/// than any frame has, is ended, said once in the log, and the world answers at once; one that
+/// stops partway through a frame is waited for (its next bytes are an event; nothing else
+/// says it has stopped) while the world answers at once. Before TMUX-282 an unknown kind was
+/// read past and a 4 GiB length waited for, the resident running on in both (the hub's item 5,
+/// after w11's sessions role stopped answering when w12's resident sent its first 'U').
+fn a_resident_that_sends_what_cant_be_read() {
+    for (build, ended) in [("badkind", true), ("hugelen", true), ("midframe", false)] {
+        let world = World::start(&format!("resident-{build}"), "");
+        let dir = resident_build(&world, build);
+        world.run(&[
+            "start-program",
+            "-S",
+            &dir.join(MENUS).display().to_string(),
+        ]);
+        let deadline = Instant::now() + WAIT;
+        let pid = loop {
+            if let Some((pid, _)) = resident_role(&world) {
+                break pid;
+            }
+            assert!(Instant::now() < deadline, "{build}: the resident never ran");
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        if ended {
+            while running(pid) || resident_role(&world).is_some() {
+                assert!(
+                    Instant::now() < deadline,
+                    "{build}: the resident {pid} was not ended"
+                );
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+        let asked = Instant::now();
+        let shown = world.run(&["display-message", "-p", "#{pid}"]);
+        assert!(
+            !shown.trim().is_empty(),
+            "{build}: the world answered a request"
+        );
+        assert!(
+            asked.elapsed() < Duration::from_secs(5),
+            "{build}: the world answered at once, not after {:?}",
+            asked.elapsed()
+        );
+        if !ended {
+            assert!(running(pid), "{build}: the resident waits, not ended");
+        }
+    }
 }
 
 /// The sessions role moves in the same move as a window: the old build answers both pending

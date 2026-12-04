@@ -16,6 +16,8 @@
 
 #include <sys/types.h>
 
+#include <signal.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -51,6 +53,12 @@
 
 #define RESIDENT_HEADER 9
 
+/*
+ * The longest frame a resident sends: a menu's draw is a screen of output, far
+ * less. A longer length is a resident gone wrong, not a frame to wait for.
+ */
+#define RESIDENT_FRAME_MAX (16U << 20)
+
 /* A resident that ran this long before exiting is started again at once. */
 #define RESIDENT_RESTART_AFTER 5
 
@@ -64,6 +72,7 @@ struct resident {
 	u_int			 over;	/* its last menu's pane id + 1, or 0 */
 	int			 busy;	/* in its own callback: not freed yet */
 	int			 up;	/* it said it serves ('U') */
+	char			*rejected; /* sent what can't be read: ended */
 	struct resident		*replaces; /* a move's: the copy it replaces once up */
 	resident_moved_cb	 moved;	/* the move waiting for it to be up */
 	void			*moved_arg;
@@ -147,6 +156,7 @@ resident_retire(struct resident *r)
 		job_free(r->job);
 	free(r->program);
 	free(r->folder);
+	free(r->rejected);
 	free(r);
 }
 
@@ -406,6 +416,28 @@ resident_up(struct resident *r)
 		cb(r->moved_arg, 1, 0);
 }
 
+/*
+ * r sent what the sessions role can't read (a kind it doesn't send, a length
+ * past any frame's): said once, and its process ended. What it sends from now
+ * on is dropped unread; its end comes as any resident's (resident_complete_cb):
+ * its menus end, a move waiting for it is answered failed with the old copy
+ * serving, and it is not started again until a menu asks for it.
+ */
+static void
+resident_reject(struct resident *r, struct job *job, const char *fmt, ...)
+{
+	va_list	 ap;
+	pid_t	 pid = job_get_pid(job);
+
+	va_start(ap, fmt);
+	xvasprintf(&r->rejected, fmt, ap);
+	va_end(ap);
+	log_message("a resident menu program sent what can't be read; it is ended",
+	    "program", r->program, "frame", r->rejected, NULL);
+	if (pid > 0)
+		kill(pid, SIGTERM);
+}
+
 /* Frames from a resident: what its menus draw, and their exits. */
 static void
 resident_update_cb(struct job *job)
@@ -420,11 +452,23 @@ resident_update_cb(struct job *job)
 	int			 code;
 
 	r->busy = 1;
-	while (EVBUFFER_LENGTH(evb) >= RESIDENT_HEADER) {
+	while (r->rejected == NULL && EVBUFFER_LENGTH(evb) >= RESIDENT_HEADER) {
 		p = EVBUFFER_DATA(evb);
 		kind = p[0];
 		id = resident_get32(p + 1);
 		len = resident_get32(p + 5);
+		if (kind != 'D' && kind != 'U' && kind != 'X') {
+			resident_reject(r, job, "kind 0x%02x, which no resident "
+			    "sends (menu %u, %zu bytes)", kind, id, len);
+			break;
+		}
+		if (len > RESIDENT_FRAME_MAX) {
+			resident_reject(r, job, "%c for menu %u saying %zu bytes, "
+			    "more than any frame's %u", kind, id, len,
+			    RESIDENT_FRAME_MAX);
+			break;
+		}
+		/* The rest of a frame still to come: read once it has. */
 		if (EVBUFFER_LENGTH(evb) < RESIDENT_HEADER + len)
 			break;
 		p += RESIDENT_HEADER;
@@ -450,6 +494,8 @@ resident_update_cb(struct job *job)
 		}
 		evbuffer_drain(evb, RESIDENT_HEADER + len);
 	}
+	if (r->rejected != NULL)
+		evbuffer_drain(evb, EVBUFFER_LENGTH(evb));
 	r->busy = 0;
 	resident_retire(r);
 }
@@ -496,6 +542,7 @@ resident_complete_cb(struct job *job)
 		TAILQ_REMOVE(&residents, r, entry);
 		free(r->program);
 		free(r->folder);
+		free(r->rejected);
 		free(r);
 		if (cb != NULL)
 			cb(arg, 0, WIFEXITED(status) ? WEXITSTATUS(status) : -1);
@@ -503,6 +550,12 @@ resident_complete_cb(struct job *job)
 	}
 	if (r->quit) {
 		resident_retire(r);
+		return;
+	}
+	/* One that sent what can't be read waits for a menu to ask for it. */
+	if (r->rejected != NULL) {
+		free(r->rejected);
+		r->rejected = NULL;
 		return;
 	}
 	if (time(NULL) - r->started >= RESIDENT_RESTART_AFTER)
