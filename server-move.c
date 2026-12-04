@@ -782,6 +782,7 @@ struct move_pending {
 	pid_t			 new_pid;
 	uint64_t		 new_id;
 	int			 restoring;	/* its old copy is starting again */
+	int			 coming;	/* a window not started yet */
 	int			 lost;		/* and that failed too */
 	char			*reason;	/* why the new copy failed */
 	long long		 exit;
@@ -799,6 +800,30 @@ struct move_pending {
 
 static void	move_fail(struct move_pending *, const char *, long long,
 		    const char *, pid_t);
+
+/*
+ * Windows the move has decided to start and not started yet (each waits for the
+ * one it replaces to end): raise-window waits for them rather than starting one
+ * of its own.
+ */
+static u_int	move_windows_coming;
+
+int
+server_move_window_coming(void)
+{
+	return (move_windows_coming != 0);
+}
+
+/* A coming window has started, or come to nothing. */
+static void
+move_window_came(struct move_pending *mp)
+{
+	if (mp->kind != MOVE_PENDING_WINDOW || !mp->coming)
+		return;
+	mp->coming = 0;
+	if (--move_windows_coming == 0)
+		raise_window_settled();
+}
 
 /* A changed window's notice: the sessions role's own menu on that window. */
 struct move_notice {
@@ -1012,6 +1037,7 @@ move_pending_done(struct move_pending *mp, At__MoveOutcome outcome,
 	if (event_initialized(&mp->timer))
 		evtimer_del(&mp->timer);
 	started_unwatch(mp);
+	move_window_came(mp);
 	move_outcome_of(run->item, run->m, mp->role, mp->pid, outcome, reason,
 	    exit, output, new_pid, restored);
 	run->pending--;
@@ -1093,6 +1119,7 @@ move_pending_start(struct move_pending *mp, int argc, char **argv,
 		mp->new_pid = pid;
 		mp->new_id = id;
 	}
+	move_window_came(mp);
 	move_pending_arm(mp);
 	started_watch(id, STARTED_WATCH_UP, 0, move_up, mp);
 	return (0);
@@ -1267,6 +1294,8 @@ move_window_pending_words(struct move_run *run, const char *role, pid_t pid,
 	r.argv = old_argv;
 	mp = move_pending_add(run, &r, MOVE_PENDING_WINDOW,
 	    STARTED_READY_CONNECTED);
+	mp->coming = 1;
+	move_windows_coming++;
 	mp->argv = cmd_copy_argv(argc, argv);
 	mp->argc = argc;
 	move_pending_arm(mp);
@@ -1300,6 +1329,7 @@ move_pendings_free(struct move_run *run)
 	while ((mp = TAILQ_FIRST(&run->pendings)) != NULL) {
 		TAILQ_REMOVE(&run->pendings, mp, entry);
 		started_unwatch(mp);
+		move_window_came(mp);
 		if (event_initialized(&mp->timer))
 			evtimer_del(&mp->timer);
 		if (mp->pane != 0 &&

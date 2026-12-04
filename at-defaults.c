@@ -326,10 +326,12 @@ static const char *const at_commands[] = {
 	 * records in @at-menu-done, ATT-45; the binding clears the mark itself
 	 * before display-popup -C, since a popup ended that way is killed and
 	 * fzt-automate never clears it), Ctrl+Win (a summon that leaves any menu
-	 * open, TMUX-261) and desktop Alt+Tab. A throwaway server has none. The programs it
+	 * open, TMUX-261) and desktop Alt+Tab, each a summon by raise-window: the
+	 * sessions role tells the world's one window to come forward, or starts
+	 * it. A throwaway server has none. The programs it
 	 * starts are at_late_commands'.
 	 */
-	"if -F '" AT_SERVER "' { set -g @session-set-dir \"" AT_USER "/.tmux-session-set\" ; bind -T global Win if -F '#{global_key_terminal_foreground}' { run-shell -C '#{E:@at-menu}' ; run-shell -C 'system-session' } { if -F '#{==:#{@at-menu-done},#{client_name}}' { set -su @at-menu-done ; display-popup -C } ; start-program -R window --world at  } ; bind -T global-no-client Win start-program -R window --world at  ; bind -T global C-Win start-program -R window --world at  ; bind -T global-no-client C-Win start-program -R window --world at  ; bind -T global M-Tab { start-program -R window --world at  ; run-shell -C '#{E:@at-menu} --open windows' } ; bind -T global M-BTab { start-program -R window --world at  ; run-shell -C '#{E:@at-menu} --open windows' } ; bind -T global-no-client M-Tab start-program -R -K M-Tab window --world at  ; bind -T global-no-client M-BTab start-program -R -K M-BTab window --world at  }",
+	"if -F '" AT_SERVER "' { set -g @session-set-dir \"" AT_USER "/.tmux-session-set\" ; bind -T global Win if -F '#{global_key_terminal_foreground}' { run-shell -C '#{E:@at-menu}' ; run-shell -C 'system-session' } { if -F '#{==:#{@at-menu-done},#{client_name}}' { set -su @at-menu-done ; display-popup -C } ; raise-window } ; bind -T global-no-client Win raise-window ; bind -T global C-Win raise-window ; bind -T global-no-client C-Win raise-window ; bind -T global M-Tab { raise-window ; run-shell -C '#{E:@at-menu} --open windows' } ; bind -T global M-BTab { raise-window ; run-shell -C '#{E:@at-menu} --open windows' } ; bind -T global-no-client M-Tab raise-window -K M-Tab ; bind -T global-no-client M-BTab raise-window -K M-BTab }",
 };
 
 /*

@@ -1470,6 +1470,29 @@ started_instance(pid_t pid, uint64_t *id, enum started_readiness *readiness)
 }
 
 /*
+ * Whether a copy of role the world started still runs and has not connected:
+ * a window coming (raise-window waits for it rather than starting another).
+ */
+int
+started_role_coming(const char *role)
+{
+	struct started	*st;
+	struct client	*c;
+
+	TAILQ_FOREACH(st, &started_list, entry) {
+		if (st->ended || strcmp(st->role, role) != 0)
+			continue;
+		TAILQ_FOREACH(c, &clients, entry) {
+			if (c->pid == st->pid && (~c->flags & CLIENT_DEAD))
+				break;
+		}
+		if (c == NULL)
+			return (1);
+	}
+	return (0);
+}
+
+/*
  * The start whose process is, or last was, pid (list-processes): 1 with its
  * role, its id and its pane + 1 (0 outside panes), or 0.
  */
@@ -1694,6 +1717,7 @@ started_client_lost(struct client *c)
 		started_pid_ended(c->pid, 1, 0);
 	/* And its wait-moves (server-move.c). */
 	server_move_client_lost(c);
+	raise_window_client_lost(c);
 	TAILQ_FOREACH(st, &started_list, entry) {
 		TAILQ_FOREACH_SAFE(sw, &st->waits, entry, sw1) {
 			/* The world's own watches have no client. */

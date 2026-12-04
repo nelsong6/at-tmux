@@ -2795,6 +2795,7 @@ void		 started_hold(uint64_t);
 int		 started_held(pid_t);
 int		 started_instance(pid_t, uint64_t *, enum started_readiness *);
 int		 started_role_of(pid_t, char **, uint64_t *, u_int *);
+int		 started_role_coming(const char *);
 void		 started_stop(pid_t);
 void		 started_expect_pane(struct window_pane *,
 		     enum started_readiness, started_cb, void *);
@@ -2819,6 +2820,12 @@ char		*started_log_path(const char *);
 
 /* server-move.c */
 char		*server_move_pane_role(struct window_pane *);
+int		 server_move_window_coming(void);
+
+/* cmd-raise-window.c */
+void		 raise_window_connected(struct client *);
+void		 raise_window_settled(void);
+void		 raise_window_client_lost(struct client *);
 void		 server_move_started_died(pid_t, const char *, const char *,
 		     const char *);
 void		 server_move_start_windows(const char *, size_t, const char *);
@@ -4299,6 +4306,7 @@ void	tty_cells_title(struct tty *, const char *);
 void	tty_cells_path(struct tty *, const char *);
 void	tty_cells_mouse_mode(struct tty *, int);
 void	tty_cells_bell(struct tty *);
+void	tty_cells_raise(struct tty *);
 void	tty_cells_selection(struct tty *, const char *, const char *, size_t);
 int	tty_cells_at(struct tty *, const struct at_proto_msg *);
 void	tty_cells_exit(struct client *);

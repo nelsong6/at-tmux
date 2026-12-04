@@ -85,6 +85,10 @@ const TESTS: &[Test] = &[
         "move_starts_a_resident_from_the_new_build",
         move_starts_a_resident_from_the_new_build,
     ),
+    (
+        "raise_window_tells_the_running_window",
+        raise_window_tells_the_running_window,
+    ),
 ];
 
 fn main() {
@@ -1857,4 +1861,39 @@ mod pane {
         }
         idle();
     }
+}
+
+/// The world's one window is the sessions role's to keep (raise-window): with it running, an
+/// ask tells it to come forward (ToWindow Raise) and answers with its pid, starting none; an
+/// ask for one behind leaves a running one where it is.
+fn raise_window_tells_the_running_window() {
+    let world = World::start("raise", "");
+    let mut window = Window::attach(&world, 80, 24);
+    window.until("the window drawn", drawn);
+    let raised = |w: &Window| {
+        w.seen
+            .iter()
+            .filter(|m| matches!(m, to_window::Message::Raise(_)))
+            .count()
+    };
+    let tool = at_language::World::connect(&world.name).expect("a tool's connection");
+    let shown = tool
+        .raise_window(at_language::RaiseWindow {
+            behind: true,
+            ..Default::default()
+        })
+        .expect("raise-window -b");
+    assert!(
+        !shown.started && shown.pid == std::process::id(),
+        "{shown:?}"
+    );
+    let shown = tool
+        .raise_window(at_language::RaiseWindow::default())
+        .expect("raise-window");
+    assert!(
+        !shown.started && shown.pid == std::process::id(),
+        "{shown:?}"
+    );
+    window.until_window("told to come forward", |w| raised(w) == 1);
+    assert!(!started(&world).contains("--world"), "no window started");
 }

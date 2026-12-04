@@ -869,6 +869,18 @@ tty_cells_bell(struct tty *tty)
 	tty_cells_send(tty->client, &tw);
 }
 
+/* Come to the front (raise-window). */
+void
+tty_cells_raise(struct tty *tty)
+{
+	At__ToWindow	tw = AT__TO_WINDOW__INIT;
+	At__Raise	r = AT__RAISE__INIT;
+
+	tw.message_case = AT__TO_WINDOW__MESSAGE_RAISE;
+	tw.raise = &r;
+	tty_cells_send(tty->client, &tw);
+}
+
 /* Text for the system clipboard. */
 void
 tty_cells_selection(struct tty *tty, const char *flags, const char *buf,

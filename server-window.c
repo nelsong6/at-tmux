@@ -180,6 +180,8 @@ server_window_attach(struct client *c, const At__Attach *at)
 	/* A window ready once it connects (the move's new one) is up now. */
 	if (c->pid > 0)
 		started_connected(c->pid);
+	/* Asks for the world's window waiting for one are answered. */
+	raise_window_connected(c);
 
 	/* The first client loads the configuration, as identify does. */
 	if (!cfg_finished && c == TAILQ_FIRST(&clients))
