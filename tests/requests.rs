@@ -868,7 +868,10 @@ fn succession_helper() {
     let mut program = succession_program(&name, std::path::Path::new(&out));
     program.environment.extend([
         ("ATT55_SUC_STAGE".to_string(), "next".to_string()),
-        ("ATT55_SUC_ASKER".to_string(), std::process::id().to_string()),
+        (
+            "ATT55_SUC_ASKER".to_string(),
+            std::process::id().to_string(),
+        ),
         (
             "ATT55_SUC_HANDLE".to_string(),
             (std::os::windows::io::AsRawHandle::as_raw_handle(&held) as usize).to_string(),
@@ -1015,7 +1018,10 @@ fn successor_of_a_role_keeps_its_job() {
     let next_line = wait_file(&out, "next");
     let (next, copied) = next_line.trim().split_once(' ').unwrap();
     let next: u32 = next.parse().unwrap();
-    assert_eq!(copied, "true", "the successor copied a handle out of its asker");
+    assert_eq!(
+        copied, "true",
+        "the successor copied a handle out of its asker"
+    );
     let words: Vec<&str> = line.split(' ').collect();
     assert_eq!(
         words[0],
@@ -1068,7 +1074,10 @@ fn successor_of_a_pane_program_keeps_the_pane() {
     let next_line = wait_file(&out, "next");
     let (next, copied) = next_line.trim().split_once(' ').unwrap();
     let next: u32 = next.parse().unwrap();
-    assert_eq!(copied, "true", "the successor copied a handle out of its asker");
+    assert_eq!(
+        copied, "true",
+        "the successor copied a handle out of its asker"
+    );
     let words: Vec<&str> = line.split(' ').collect();
     assert_eq!(words[1], "true", "the asker's wait answered ready");
     let child: u32 = words[2].parse().unwrap();
