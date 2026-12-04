@@ -263,6 +263,17 @@ depends on roles (the window is started as a role: raise-window calls roles' sta
   queue.h) and `menu` (a word in roles' names). The core calls roles by name once: tmux.c's
   C `main` (not built by the crate) setting the program table, an entry's call.
 
+### Merged in: att-55-ordos-names 3fa364bd (831f8993)
+
+The fixes from 8247cb0a to 3fa364bd (a mover with no successor answered failed, a
+successor's job surviving the sessions role's move, a resident sending what can't be read
+ended, the move's and upgrade-server's log lines, the menu tests, `#{at_protocol_version}` in
+every build). Resolved into the split's shape: `started_expecting` is in roles' public
+header; the new by-name call from start-program into the move (`server_move_start_asked`)
+is a registration the move makes with roles (`roles_tool_start_listen`, one listener), so
+roles still names no other piece; tty-at.c's empty-version check reads the link's record.
+Measured after the merge: unchanged (roles 0 private, core to roles 1, core to window 6).
+
 ## Step 3d: the window link
 
 ### W1: the core draws a window and hands it its messages through registrations (done, 132e4cf6)
@@ -444,6 +455,7 @@ cutover build, as interfaces.md says.
 | 498750e6 | 3c roles R2 | built and linked, Rust tests linked (`cargo build --tests`); changed files syntax-checked with gcc 9 in WSL | nothing |
 | 132e4cf6 | 3d window W1 | built and linked, Rust tests linked (`cargo test --no-run`); changed files syntax-checked with gcc 9 in WSL | nothing |
 | 457b0c04 | 3d window W2.1a | built and linked, Rust tests linked; changed files syntax-checked with gcc 9 in WSL | nothing |
+| 831f8993 | merge of att-55-ordos-names 3fa364bd | built and linked, Rust tests linked; cargo fmt clean; changed files syntax-checked with gcc 9 in WSL | nothing |
 
 The WSL checks are `gcc -fsyntax-only` with build.rs's Linux flags; WSL here is Ubuntu 20.04
 (glibc 2.31), which lacks `strlcpy`, `strlcat` and `closefrom`, so those three are reported
