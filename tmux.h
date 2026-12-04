@@ -142,9 +142,6 @@ struct winlink;
 #define printflike(a, b) __attribute__ ((format (printf, a, b)))
 
 /* Number of items in array. */
-#ifndef nitems
-#define nitems(_a) (sizeof((_a)) / sizeof((_a)[0]))
-#endif
 
 /* Alert option values. */
 #define ALERT_NONE 0

@@ -486,4 +486,9 @@ int	BSDgetopt(int, char *const *, const char *);
 #define optreset           BSDoptreset
 #define optarg             BSDoptarg
 
+/* The number of elements in an array (was tmux.h's; the platform uses it too). */
+#ifndef nitems
+#define nitems(_a) (sizeof((_a)) / sizeof((_a)[0]))
+#endif
+
 #endif /* COMPAT_H */
