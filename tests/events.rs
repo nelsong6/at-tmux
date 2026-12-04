@@ -850,7 +850,11 @@ fn a_subscription_outlives_the_sessions_roles_move() {
             .any(|r| r.role == "sessions" && r.outcome() == MoveOutcome::MoveMoved),
         "{whole:?}"
     );
-    assert_ne!(server_text(&asker, Field::Pid), before, "the new build serves");
+    assert_ne!(
+        server_text(&asker, Field::Pid),
+        before,
+        "the new build serves"
+    );
     log_errors(&world, 1, 1);
     assert_eq!(
         next_error(&heard).0,
