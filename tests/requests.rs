@@ -825,6 +825,8 @@ fn make_system_session_is_a_request() {
 #[test]
 #[ignore]
 #[cfg(windows)]
+// The child is never waited on: it must outlive this process, in the role's job.
+#[allow(clippy::zombie_processes)]
 fn succession_helper() {
     use std::os::windows::process::CommandExt;
 
