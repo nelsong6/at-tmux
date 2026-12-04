@@ -968,13 +968,12 @@ move_pending_start(struct move_pending *mp, int argc, char **argv,
  * outside panes once the new copy has ended. A role that moves itself and whose
  * successor failed carries on by itself (reverted).
  */
+static void	move_restore(int, short, void *);
+
 static void
 move_fail(struct move_pending *mp, const char *reason, long long exit,
     const char *output, pid_t new_pid)
 {
-	struct window_pane	*wp;
-	char			*cause = NULL;
-
 	if (mp->done || mp->restoring)
 		return;
 	mp->restoring = 1;
@@ -983,6 +982,23 @@ move_fail(struct move_pending *mp, const char *reason, long long exit,
 	mp->output = xstrdup(output != NULL ? output : "");
 	mp->new_pid = new_pid;
 	started_unwatch(mp);
+	/*
+	 * Once what told of the failure (the dead copy's exit, its pane's end)
+	 * is done with: the pane is held (remain-on-exit) until then.
+	 */
+	event_once(-1, EV_TIMEOUT, move_restore, mp, NULL);
+}
+
+/* Start mp's old copy again from the old build (move_fail). */
+static void
+move_restore(__unused int fd, __unused short events, void *data)
+{
+	struct move_pending	*mp = data;
+	struct window_pane	*wp;
+	char			*cause = NULL;
+
+	if (mp->done)
+		return;
 	if (mp->pane != 0) {
 		wp = window_pane_find_by_id(mp->pane - 1);
 		if (wp == NULL) {
