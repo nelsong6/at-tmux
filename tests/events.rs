@@ -1101,7 +1101,16 @@ fn a_role_inside_a_world_moving_it_is_answered_moved() {
         panic!("not a role's state: {a:?}");
     };
     assert!(state.ended, "answered before the mover ended: {state:?}");
-    assert_eq!(state.exit, 0, "the mover passed: {state:?}");
+    if cfg!(target_os = "linux") {
+        // Still the old build's child, which has exited: the new build sees its end by its
+        // pidfd, and only a parent can read an exit status.
+        assert!(
+            state.exit == -1 && state.how.contains("exit status went with the build"),
+            "ended, its status unknown: {state:?}"
+        );
+    } else {
+        assert_eq!(state.exit, 0, "the mover passed: {state:?}");
+    }
     assert!(
         state.output.contains("mover sessions MoveMoved"),
         "the mover was answered moved, and its asker got all it printed: {state:?}"
