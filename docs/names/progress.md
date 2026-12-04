@@ -214,3 +214,16 @@ ord-23-split merge (the hub sends split-6's green head).
   include/ordos/command.h; requests/glue.c and server-move.c are the hand-written files
   that include at-glue.h.
 - Not built: `RoleStart.mover` (`role start -M`): the move's code, for split-6.
+
+## On ord-23-names-crates (names-3, TMUX-293)
+
+- 25f78d9e, 4cec9ec6: ord-23-split 647fd64a merged (see the section above for what it
+  decided), and the dead-pane hook test's index.
+- f62e3783: `role start -M` (RoleStart.mover): only a start a role marks as its mover is
+  told to the move (roles/cmd-start-program.c, roles_tool_start_listen), which counts it as
+  before (move/server-move.c server_move_start_asked); a helper a role told Moving starts
+  unmarked is not its move. Test a_helper_a_moving_role_starts_is_not_its_mover (new) and the
+  selfmover stand-in marking its mover. cargo fmt over what the renames wrote. Compile-only:
+  `cargo build -j 4 --tests` clean, fmt clean; nothing run on this branch yet.
+- Next: merge the split's green crates head when the hub sends it, then one full cycle here;
+  from then this is the renames' branch and ord-23-names is history.
