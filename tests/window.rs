@@ -104,7 +104,14 @@ fn main() {
         if let Some(i) = args.iter().position(|a| a == "--world") {
             if let Some(name) = args.get(i + 1) {
                 let window = Window::dial(name, 80, 24);
-                while window.messages.recv().is_ok() {}
+                // As a window does, it closes when its world tells it to (Exit): a
+                // server ending waits for its clients to go, so staying until the
+                // connection closed left both running (seen once on Linux).
+                while let Ok(m) = window.messages.recv() {
+                    if matches!(m.message, Some(to_window::Message::Exit(_))) {
+                        break;
+                    }
+                }
             }
         }
         return;
