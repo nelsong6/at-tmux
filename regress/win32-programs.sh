@@ -6,7 +6,10 @@
 # alias and @at-programs-start from it as home-sync composed programs.conf. The
 # world hands the table to the library; this repo's tmux takes it from the file
 # ORDOS_PROGRAMS_TABLE names. Whole system-window programs come by order then
-# name, the first as new-session; at-background ones are the starts. A program
+# name, the first as new-session; at-background ones are the starts, each a
+# role of the world's own file run directly (start-program -R, started.c: in
+# this repo's tmux that file is tmux.exe), its arguments led by its role and
+# its readiness given (-r told, -w connected). A program
 # in both the table and programs.conf is the table's, a line that can't be
 # taken is passed over and said in the messages, and with nothing in the table
 # what programs.conf set stands. On the at server (socket name
@@ -125,12 +128,12 @@ table order <<'EOF'
 {"name":"mail","entry":"@PING@","args":["-n","300","127.0.0.1"],"place":"system-window","whole":true,"keep":false,"order":2,"serves":[],"restart":[],"readiness":"started"}
 {"name":"zeta","entry":"@PING@","args":["-n","300","127.0.0.1"],"place":"system-window","whole":true,"keep":false,"order":1,"serves":[],"restart":[],"readiness":"connected"}
 {"name":"activity","entry":"@PING@","args":["-n","300","127.0.0.1"],"place":"system-window","whole":false,"keep":false,"order":0,"serves":[],"restart":[],"readiness":"started"}
-{"name":"strip-owner","entry":"C:\\Program Files\\at-home\\tools\\current\\strip-owner.exe","args":["start"],"place":"at-background","whole":false,"keep":false,"order":0,"serves":["serve"],"restart":["restart"],"readiness":"started"}
+{"name":"strip-owner","entry":"@EXE@","args":["strip-owner","start"],"place":"at-background","whole":false,"keep":false,"order":0,"serves":["serve"],"restart":["restart"],"readiness":"started"}
 EOF
 table order <<'EOF'
 {"name":"alpha","entry":"@PING@","args":["-n","300","127.0.0.1"],"place":"system-window","whole":true,"keep":false,"order":1,"serves":[],"restart":[],"readiness":"started"}
 
-{"name":"alerts listener","entry":"C:\\Program Files\\at-home\\tools\\current\\alerts.exe","args":["listen","-socket","{socket}","-from","a \"b\" c\\"],"place":"at-background","whole":false,"keep":true,"order":0,"serves":[],"restart":[],"readiness":"started","later":{"field":[1,true,null]}}
+{"name":"alerts listener","entry":"@EXE@","args":["feed","alerts","listen","-socket","{socket}","-from","a \"b\" c\\"],"place":"at-background","whole":false,"keep":true,"order":0,"serves":[],"restart":[],"readiness":"connected","later":{"field":[1,true,null]}}
 EOF
 start order
 RUN="'$PING -n 300 127.0.0.1' ''"
@@ -140,7 +143,7 @@ option_is s 'command-alias-note[112]' "system-session=Make the system session wh
     fail "the note: $($TMUX show -sv 'command-alias-note[112]')"
 option_is s 'command-alias-tags[112]' "system-session=system session alpha zeta mail" ||
     fail "the tags: $($TMUX show -sv 'command-alias-tags[112]')"
-option_is g @at-programs-start "run-shell -b 'call \"C:\\Program Files\\at-home\\tools\\current\\alerts.exe\" listen -socket #{socket_path} -from \"a \\\"b\\\" c\\\\\"' ; run-shell -b 'call \"C:\\Program Files\\at-home\\tools\\current\\strip-owner.exe\" start'" ||
+option_is g @at-programs-start "start-program -R -w 'feed' 'alerts' 'listen' '-socket' '#{socket_path}' '-from' 'a \"b\" c\\' ; start-program -R 'strip-owner' 'start'" ||
     fail "the starts: $(shows)"
 # The alias runs: each window in order, marked, relaunching, its program up.
 $TMUX system-session || fail "system-session"
@@ -167,7 +170,7 @@ EOF
 start both
 SOCK=$($TMUX display -p '#{socket_path}' | tr -d '\r')
 BOTH_ALIAS="$HEAD$(first spotify "'C:\\old\\spotify_player.exe' ''") ; new-window -d -M mail $NEXT 'C:\\new\\tuimail.exe --socket $SOCK' ''$(mark mail) ; new-window -d -M alerts $NEXT 'C:\\old\\alerts.exe view' ''$TAIL"
-BOTH_STARTS="run-shell -b 'call C:\\old\\strip-owner.exe start' ; run-shell -b 'call C:\\new\\alerts.exe listen -socket #{socket_path}'"
+BOTH_STARTS="run-shell -b 'call C:\\old\\strip-owner.exe start' ; start-program -R 'listen' '-socket' '#{socket_path}'"
 alias_is "$BOTH_ALIAS" || fail "the windows of both: $(shows)"
 option_is g @at-programs-start "$BOTH_STARTS" || fail "the starts of both: $(shows)"
 option_is g @session-set-ready-file "$M/ready" || fail "the ready file"
@@ -181,7 +184,7 @@ rm "$CONF"
 $TMUX source-file -q "$M/at-home/programs.conf" || fail "source-file -q"
 alias_is "$HEAD$(first mail "'C:\\new\\tuimail.exe --socket $SOCK' ''")$(mark mail)$TAIL" ||
     fail "the windows without programs.conf: $(shows)"
-option_is g @at-programs-start "run-shell -b 'call C:\\new\\alerts.exe listen -socket #{socket_path}'" ||
+option_is g @at-programs-start "start-program -R 'listen' '-socket' '#{socket_path}'" ||
     fail "the starts without programs.conf: $(shows)"
 echo "PASS: a program in both is the table's, and each source stands alone"
 
@@ -222,7 +225,7 @@ unbind -a -T global-no-client
 EOF
 table at.table <<'EOF'
 {"name":"keeper","entry":"@EXE@","args":["-S","{socket}","wait-for","keeper-waits"],"place":"at-background","whole":false,"keep":true,"order":0,"serves":[],"restart":[],"readiness":"started"}
-{"name":"once","entry":"@CMD@","args":["/d","/c","echo once>>@ONCE@"],"place":"at-background","whole":false,"keep":false,"order":1,"serves":[],"restart":[],"readiness":"started"}
+{"name":"once","entry":"@EXE@","args":["-S","{socket}","run-shell","echo once>>@ONCE@"],"place":"at-background","whole":false,"keep":false,"order":1,"serves":[],"restart":[],"readiness":"started"}
 EOF
 ORDOS_PROGRAMS_TABLE="$M/at.table" $TMUX -f "$(cygpath -m "$OUT/test.conf")" new -d -s primary </dev/null ||
     fail "start the at server"
