@@ -94,6 +94,15 @@ const TESTS: &[Test] = &[
         a_resident_that_sends_what_cant_be_read,
     ),
     (
+        "upgrade_server_with_a_menu_open",
+        upgrade_server_with_a_menu_open,
+    ),
+    (
+        "a_resident_moved_with_a_menu_open_on_its_old_copy",
+        a_resident_moved_with_a_menu_open_on_its_old_copy,
+    ),
+    ("a_whole_move_with_a_menu_open", a_whole_move_with_a_menu_open),
+    (
         "raise_window_tells_the_running_window",
         raise_window_tells_the_running_window,
     ),
@@ -107,6 +116,13 @@ fn main() {
     // The move's fake build (fake_build): started by the world as `ordos window --world
     // <name> [--behind]`, it is a window that connects and stays until its world ends it.
     let args: Vec<String> = std::env::args().collect();
+    // A role ready once connected (a_whole_move_with_a_menu_open): `conn-role <world>`.
+    if args.get(1).map(String::as_str) == Some("conn-role") {
+        if let Some(name) = args.get(2) {
+            connecting_role(name);
+        }
+        return;
+    }
     // A menu resident (resident_build): it says it serves (a 'U' frame) and stays until its
     // world closes its pipe; from a build folder named `dies` it exits 3 before saying so.
     if args.get(1).map(String::as_str) == Some("--serve") {
@@ -127,7 +143,7 @@ fn main() {
         let _ = out.write_all(&[b'U', 0, 0, 0, 0, 0, 0, 0, 0]);
         let _ = out.write_all(first);
         let _ = out.flush();
-        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        serve_menus(out);
         return;
     }
     if args.get(1).map(String::as_str) == Some("window") {
@@ -742,6 +758,43 @@ fn copy_program(from: &std::path::Path, to: &std::path::Path) {
     }
 }
 
+/// The fake resident's menus, as fzt-automate's serve.go frames them: each menu opened ('O')
+/// draws `menu <id> from <build>` (a 'D' frame), and a key with Escape in it ('I') ends it
+/// with 130, as a cancelled menu does (an 'X' frame); a close ('C') ends it with nothing sent.
+/// It reads until its world closes its pipe.
+fn serve_menus(mut out: std::io::Stdout) {
+    use std::io::Read;
+    let build = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent()?.file_name()?.to_str().map(String::from))
+        .unwrap_or_default();
+    let frame = |kind: u8, id: u32, data: &[u8]| {
+        let mut f = vec![kind];
+        f.extend_from_slice(&id.to_le_bytes());
+        f.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        f.extend_from_slice(data);
+        f
+    };
+    let mut stdin = std::io::stdin();
+    let mut header = [0u8; 9];
+    while stdin.read_exact(&mut header).is_ok() {
+        let id = u32::from_le_bytes(header[1..5].try_into().unwrap());
+        let len = u32::from_le_bytes(header[5..9].try_into().unwrap()) as usize;
+        let mut data = vec![0u8; len];
+        if stdin.read_exact(&mut data).is_err() {
+            return;
+        }
+        let reply = match header[0] {
+            b'O' => frame(b'D', id, format!("\x1b[H menu {id} from {build}").as_bytes()),
+            b'I' if data.contains(&0x1b) => frame(b'X', id, &130u32.to_le_bytes()),
+            _ => continue,
+        };
+        if out.write_all(&reply).and_then(|_| out.flush()).is_err() {
+            return;
+        }
+    }
+}
+
 /// The menus resident as list-roles has it: its pid and its build's folder.
 fn resident_role(world: &World) -> Option<(u32, String)> {
     world.run(&["list-roles"]).lines().find_map(|line| {
@@ -887,6 +940,262 @@ fn a_resident_that_sends_what_cant_be_read() {
             assert!(running(pid), "{build}: the resident waits, not ended");
         }
     }
+}
+
+/// A window with a resident's menu open: F5 is bound to open one, as the at menu is, on the
+/// window's own client. Returns the window, its client's name and the resident's pid.
+fn window_with_a_menu(world: &World, menus: &std::path::Path) -> (Window, String, u32) {
+    let menus = menus.display().to_string();
+    world.run(&["start-program", "-S", &menus]);
+    let deadline = Instant::now() + WAIT;
+    let pid = loop {
+        if let Some((pid, _)) = resident_role(world) {
+            break pid;
+        }
+        assert!(Instant::now() < deadline, "the resident never ran");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    world.run(&["bind-key", "-n", "F5", "display-palette", "-S", &menus]);
+    let mut window = Window::attach(world, 80, 24);
+    window.until("the window drawn", drawn);
+    let client = world.run(&["list-clients", "-F", "#{client_name}"]);
+    window.named_key(NamedKey::KeyF5);
+    window.until("the menu", |g| g.text().contains(" menu "));
+    (window, client, pid)
+}
+
+/// What the world's log (ORDOS_LOG) holds.
+fn world_log(world: &World) -> String {
+    std::fs::read_to_string(world.path("tmux.log")).unwrap_or_default()
+}
+
+/// A request is answered at once: the world isn't held by what it waits for.
+fn answers_at_once(world: &World, what: &str) -> String {
+    let asked = Instant::now();
+    let status = world.run(&["display-message", "-p", "#{server_upgrade}"]);
+    assert!(
+        asked.elapsed() < Duration::from_secs(5),
+        "{what}: a request took {:?}",
+        asked.elapsed()
+    );
+    status
+}
+
+/// upgrade-server with a menu open on an attached window waits for it, and says so in the
+/// world's log (which client, what is open, since when), not only in its debug log; while it
+/// waits the world answers requests at once and the menu is drawn and answers Escape, and
+/// closing it lets the hand-over finish (TMUX-283, the hub's item 1: a move started with a menu
+/// open never finished, its log saying nothing of what it waited for).
+fn upgrade_server_with_a_menu_open() {
+    let world = World::start("upgrade-menu", "");
+    let a = resident_build(&world, "a");
+    let (mut window, client, _) = window_with_a_menu(&world, &a.join(MENUS));
+    let old = world.pid().unwrap();
+    let (tx, rx) = mpsc::channel();
+    {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_tmux"));
+        let Endpoint::Label(label) = &world.endpoint else {
+            panic!("a world by its name");
+        };
+        cmd.arg("-L")
+            .arg(label)
+            .args(["upgrade-server", env!("CARGO_BIN_EXE_tmux")])
+            .env_remove("TMUX")
+            .env("ORDOS_LOG", world.path("tmux.log"));
+        std::thread::spawn(move || {
+            let _ = tx.send(cmd.output());
+        });
+    }
+    // The hand-over waits for the menu, and the log says what for.
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let log = world_log(&world);
+        if log.contains("upgrade-server waits") {
+            assert!(
+                log.contains(&format!("client {client} has a popup open")),
+                "the log names the client and what is open: {log}"
+            );
+            break;
+        }
+        assert!(Instant::now() < deadline, "nothing logged: {log}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let status = answers_at_once(&world, "while the menu holds the hand-over");
+    assert!(status.starts_with("waiting: "), "{status}");
+    assert_eq!(world.pid(), Some(old), "not handed over with the menu open");
+    window.until("the menu still drawn", |g| g.text().contains(" menu "));
+    // Escape closes it, and the hand-over goes on at once.
+    window.named_key(NamedKey::KeyEscape);
+    let out = rx
+        .recv_timeout(WAIT)
+        .expect("upgrade-server finished once the menu closed")
+        .expect("upgrade-server ran");
+    assert!(
+        out.status.success(),
+        "upgrade-server: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_ne!(world.pid(), Some(old), "the new build serves");
+    assert!(
+        world_log(&world).contains("upgrade-server goes on"),
+        "the log says the wait ended"
+    );
+    answers_at_once(&world, "after the hand-over");
+}
+
+/// A menu resident moved while a menu is open on its old copy: the new copy's 'U' is read and
+/// the move answers moved at once, while the old copy keeps the open menu (drawn, answering
+/// Escape) and the world answers requests; once the menu closes the old copy ends, and the
+/// next menu is the new copy's. Nothing waits on the other in a circle (TMUX-283).
+fn a_resident_moved_with_a_menu_open_on_its_old_copy() {
+    let world = World::start("resident-menu-move", "");
+    let a = resident_build(&world, "a");
+    let b = resident_build(&world, "b");
+    let (mut window, _, old) = window_with_a_menu(&world, &a.join(MENUS));
+    window.until("the old copy's menu", |g| g.text().contains("from a"));
+
+    let answer = move_window(&world, &b, "", None, &["menus"])
+        .recv_timeout(WAIT)
+        .expect("the move answered with a menu open");
+    let menus = answer
+        .roles
+        .iter()
+        .find(|r| r.role == "menus")
+        .unwrap_or_else(|| panic!("the resident in the move's answer: {answer:?}"));
+    assert_eq!(
+        menus.outcome(),
+        at_language::MoveOutcome::MoveMoved,
+        "{menus:?}"
+    );
+    answers_at_once(&world, "after the move, the menu open");
+    assert!(running(old), "the old copy keeps its open menu");
+    window.until("the open menu still drawn", |g| g.text().contains("from a"));
+
+    window.named_key(NamedKey::KeyEscape);
+    window.until("the menu closed", |g| !g.text().contains(" menu "));
+    let deadline = Instant::now() + WAIT;
+    while running(old) {
+        assert!(Instant::now() < deadline, "the old copy {old} still runs");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    window.named_key(NamedKey::KeyF5);
+    window.until("the new copy's menu", |g| g.text().contains("from b"));
+}
+
+/// `conn --world <name>`: a role ready once it connects (readiness CONNECTED). It connects,
+/// sends one request (a connection is the world's once it asks something), and stays until
+/// its world ends it.
+fn connecting_role(name: &str) {
+    let tool = at_language::World::connect(name).expect("connect to the world");
+    let _ = tool.list(at_language::List {
+        kind: at_language::ListKind::ListPanes as i32,
+        scope: at_language::ListScope::All as i32,
+        ..Default::default()
+    });
+    loop {
+        std::thread::park();
+    }
+}
+
+/// The move as the proofs ran it (w12 to C12): a window attached with a menu open, and the
+/// sessions role, a role ready once connected and the menu resident all changed. The role's
+/// new copy connects and the resident's says it serves, each answered moved, with the menu
+/// open; then upgrade-server waits for the menu, saying so in the world's log, the world
+/// answering requests meanwhile, and closing the menu hands over at once, wait-move giving
+/// the whole answer from the new build (TMUX-283: the move sat on the role's connect and the
+/// resident's 'U' for minutes with a menu open, and passed 38 of 38 with none).
+fn a_whole_move_with_a_menu_open() {
+    let exe = std::path::PathBuf::from(env!("CARGO_BIN_EXE_tmux"));
+    let here = exe.parent().unwrap();
+    let world = World::start("whole-move-menu", "");
+    let a = resident_build(&world, "a");
+    let b = resident_build(&world, "b");
+    let (ordos, conn) = if cfg!(windows) {
+        ("ordos.exe", "conn.exe")
+    } else {
+        ("ordos", "conn")
+    };
+    copy_program(&exe, &b.join(ordos));
+    if cfg!(windows) {
+        for beside in ["conpty.dll", "OpenConsole.exe"] {
+            std::fs::copy(here.join(beside), b.join(beside))
+                .unwrap_or_else(|e| panic!("{beside} beside {}: {e}", exe.display()));
+        }
+    }
+    let me = std::env::current_exe().unwrap();
+    copy_program(&me, &a.join(conn));
+    copy_program(&me, &b.join(conn));
+    let Endpoint::Label(label) = &world.endpoint else {
+        panic!("a world by its name");
+    };
+    let tool = at_language::World::connect(label).expect("a tool's connection");
+    let started = tool
+        .start_program(at_language::StartProgram {
+            program: Some(at_language::Program {
+                argv: vec![
+                    a.join(conn).display().to_string(),
+                    "conn-role".into(),
+                    label.clone(),
+                ],
+                ..Default::default()
+            }),
+            readiness: at_language::RoleReadiness::Connected as i32,
+            ..Default::default()
+        })
+        .expect("start the connecting role");
+    let (mut window, client, old_menus) = window_with_a_menu(&world, &a.join(MENUS));
+    let old = world.pid().unwrap();
+
+    let answer = move_window(&world, &b, "", None, &["sessions", "menus", "conn"])
+        .recv_timeout(WAIT)
+        .expect("the move answered with a menu open");
+    let of = |a: &at_language::MoveAnswer, role: &str| {
+        a.roles
+            .iter()
+            .find(|r| r.role == role)
+            .unwrap_or_else(|| panic!("{role} in {a:?}"))
+            .clone()
+    };
+    let menus = of(&answer, "menus");
+    assert_eq!(menus.outcome(), at_language::MoveOutcome::MoveMoved, "{menus:?}");
+    let role = of(&answer, "conn");
+    assert_eq!(role.outcome(), at_language::MoveOutcome::MoveMoved, "{role:?}");
+    assert_ne!(role.new_pid, started.pid, "{role:?}");
+    assert_eq!(
+        of(&answer, "sessions").outcome(),
+        at_language::MoveOutcome::MovePending
+    );
+
+    // The sessions role's hand-over waits for the menu and says so; the world answers.
+    let deadline = Instant::now() + WAIT;
+    while !world_log(&world).contains("upgrade-server waits") {
+        assert!(Instant::now() < deadline, "nothing logged: {}", world_log(&world));
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(
+        world_log(&world).contains(&format!("client {client} has a popup open")),
+        "{}",
+        world_log(&world)
+    );
+    answers_at_once(&world, "the hand-over waiting on the menu");
+    assert_eq!(world.pid(), Some(old), "not handed over with the menu open");
+    assert!(running(old_menus), "the old resident keeps its open menu");
+    window.until("the menu still drawn", |g| g.text().contains("from a"));
+
+    window.named_key(NamedKey::KeyEscape);
+    let whole = at_language::World::connect(label)
+        .expect("a tool's connection")
+        .wait_move(at_language::WaitMove {
+            r#move: answer.r#move,
+        })
+        .expect("wait-move");
+    assert_eq!(
+        of(&whole, "sessions").outcome(),
+        at_language::MoveOutcome::MoveMoved,
+        "{whole:?}"
+    );
+    assert_ne!(world.pid(), Some(old), "the new build serves");
+    answers_at_once(&world, "after the hand-over");
 }
 
 /// The sessions role moves in the same move as a window: the old build answers both pending

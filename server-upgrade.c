@@ -1734,13 +1734,15 @@ upgrade_busy(void)
 		else if (c->tty_token != NULL)
 			xasprintf(&reason, "client %s is connecting", c->name);
 		else if (c->overlay_draw != NULL)
-			xasprintf(&reason, "a popup or menu is open");
+			xasprintf(&reason, "client %s has a %s open", c->name,
+			    popup_present(c) ? "popup" : "menu");
 		else if (c->prompt_string != NULL)
-			xasprintf(&reason, "a prompt is open");
+			xasprintf(&reason, "client %s has a prompt open",
+			    c->name);
 		else if (c->keytable != NULL &&
 		    strcmp(c->keytable->name, "root") != 0)
-			xasprintf(&reason, "key table %s is in use",
-			    c->keytable->name);
+			xasprintf(&reason, "client %s is in key table %s",
+			    c->name, c->keytable->name);
 		else if (!RB_EMPTY(&c->files))
 			xasprintf(&reason, "client %s is reading a file",
 			    c->name);
@@ -2398,15 +2400,28 @@ resume:
 }
 #endif
 
-/* Waiting for reason, said once each time it changes. */
+/*
+ * Waiting for reason, said once each time it changes: in the status, and in the
+ * world's log with since when, so the log says what holds the hand-over (a
+ * client's open menu, a running command) rather than only the debug log.
+ */
 static void
 upgrade_set_waiting(char *reason)
 {
-	char	*status;
+	static time_t	 since;
+	char		*status, when[32];
+	struct tm	*tm;
 
 	xasprintf(&status, "waiting: %s", reason);
-	if (upgrade_status == NULL || strcmp(upgrade_status, status) != 0)
+	if (upgrade_status == NULL || strcmp(upgrade_status, status) != 0) {
 		upgrade_set_status("%s", status);
+		since = time(NULL);
+		if ((tm = localtime(&since)) == NULL ||
+		    strftime(when, sizeof when, "%H:%M:%S", tm) == 0)
+			strlcpy(when, "?", sizeof when);
+		log_event("upgrade-server waits", "for", reason, "since", when,
+		    (char *)NULL);
+	}
 	free(status);
 	free(reason);
 }
@@ -2460,6 +2475,11 @@ server_upgrade_loop(void)
 		return;
 	}
 	upgrade_waiting = 0;
+	if (upgrade_status != NULL &&
+	    strncmp(upgrade_status, "waiting: ", 9) == 0) {
+		log_event("upgrade-server goes on", "after", upgrade_status + 9,
+		    (char *)NULL);
+	}
 	event_active(&upgrade_timer, EV_TIMEOUT, 1);
 }
 
