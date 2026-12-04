@@ -2805,7 +2805,7 @@ void		 started_pane_exited(struct window_pane *, int);
 void		 started_pane_gone(struct window_pane *);
 int		 started_start(int, char **, int, const char *,
 		     struct environ *, u_int, enum started_readiness, pid_t,
-		     pid_t *, uint64_t *, char **);
+		     int, pid_t *, uint64_t *, char **);
 void		 started_answer_start(struct cmdq_item *, uint64_t);
 int		 started_told(pid_t);
 void		 started_connected(pid_t);

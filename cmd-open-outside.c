@@ -247,7 +247,13 @@ cmd_open_outside_exec(struct cmd *self, struct cmdq_item *item)
 	if (dir != NULL && *dir != '\0')
 		oo->dir = cmd_open_outside_wide(dir);
 	cmd_free_argv(argc, argv);
-	/* A window it opens may take the foreground. */
+	/*
+	 * Handed to Windows on a person's asking, a window it opens may take the
+	 * foreground. Which process opens it isn't known until the shell has
+	 * started it, and may be an app already running (a browser takes a link
+	 * in its own process), so no one process can be named here (started.c
+	 * grants a role's start to that process alone).
+	 */
 	AllowSetForegroundWindow(ASFW_ANY);
 	thread = CreateThread(NULL, 0, cmd_open_outside_thread, oo, 0, NULL);
 	if (thread == NULL) {

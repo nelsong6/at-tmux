@@ -120,7 +120,7 @@ cmd_start_program_spawn(int argc, char **argv, struct args *args, int role,
 		environ_put(env, av->string, 0);
 	ok = started_start(argc, argv, role,
 	    args != NULL ? args_get(args, 'c') : NULL, env, over, readiness,
-	    asker, pid, id, cause) == 0;
+	    asker, 0, pid, id, cause) == 0;
 	environ_free(env);
 	return (ok);
 }

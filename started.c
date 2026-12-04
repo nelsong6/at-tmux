@@ -340,7 +340,7 @@ started_open_log(const char *path)
 
 static int
 started_spawn(int argc, char **argv, const char *role, const char *cwd,
-    struct environ *env, pid_t asker, pid_t *pid, HANDLE *process,
+    struct environ *env, pid_t asker, int front, pid_t *pid, HANDLE *process,
     long long *offset, char **cause)
 {
 	LARGE_INTEGER		 end;
@@ -397,8 +397,6 @@ started_spawn(int argc, char **argv, const char *role, const char *cwd,
 	    &size) && UpdateProcThreadAttribute(si.lpAttributeList, 0,
 	    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit, sizeof inherit, NULL,
 	    NULL) && win32_child_application(wcmd, envblock, &application)) {
-		/* A window it opens may take the foreground. */
-		AllowSetForegroundWindow(ASFW_ANY);
 		/*
 		 * A console of its own with no window (kb no-popups-why): a
 		 * console program it starts shares it. With none
@@ -423,6 +421,15 @@ started_spawn(int argc, char **argv, const char *role, const char *cwd,
 	free(wcwd);
 	free(wcmd);
 	CloseHandle(in);
+
+	/*
+	 * A start meant to come to the front (a window a person opened) may take
+	 * the foreground, it alone: granted while it is still suspended. No other
+	 * start may, nor any other process (ASFW_ANY gave every process the
+	 * right, and a window started behind took the front with it).
+	 */
+	if (ok && front)
+		AllowSetForegroundWindow(pi.dwProcessId);
 
 	/* A successor goes in its asker's job, which is from now on its. */
 	if (ok && (asker != 0 ?
@@ -705,7 +712,7 @@ started_state_of(struct started *st, struct started_state *ss)
 int
 started_start(int argc, char **argv, int role, const char *cwd,
     struct environ *env, u_int over, enum started_readiness readiness,
-    pid_t asker, pid_t *pid, uint64_t *id, char **cause)
+    pid_t asker, int front, pid_t *pid, uint64_t *id, char **cause)
 {
 	struct started		*st, *was = NULL;
 	struct window_pane	*wp = NULL;
@@ -751,8 +758,8 @@ started_start(int argc, char **argv, int role, const char *cwd,
 		rc = started_spawn_pane(wp, argc, argv, cwd, env, &child,
 		    &process, cause);
 	} else {
-		rc = started_spawn(argc, argv, name, cwd, env, asker, &child,
-		    &process, &offset, cause);
+		rc = started_spawn(argc, argv, name, cwd, env, asker, front,
+		    &child, &process, &offset, cause);
 	}
 #else
 	if (wp != NULL) {
@@ -809,7 +816,7 @@ started_start(int argc, char **argv, int role, const char *cwd,
 	snprintf(pidtext, sizeof pidtext, "%ld", (long)child);
 	log_event(was != NULL ? "started a successor" : "started", "role",
 	    st->role, "pid", pidtext, "log", st->log != NULL ? st->log :
-	    "(its pane's)", (char *)NULL);
+	    "(its pane's)", "front", front ? "1" : "0", (char *)NULL);
 	if (readiness == STARTED_READY_STARTED)
 		st->ready = 1;
 	started_save();

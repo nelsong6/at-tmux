@@ -2228,3 +2228,48 @@ fn a_pid_no_job_holds_gets_no_job() {
         "a process the world did not start was given a job"
     );
 }
+
+/// Only a start meant to come to the front may take the foreground: the window opened in front
+/// (raise-window), never one opened behind (-b), a role start-program starts, or the move's
+/// restarts. The world's log says each start's decision (front=1 or 0); that Windows then
+/// lets that one process, and no other, take the foreground is AllowSetForegroundWindow's.
+#[test]
+fn only_a_window_opened_in_front_may_take_the_foreground() {
+    let world = World::start("front");
+    let fronts = || -> Vec<(String, String)> {
+        std::fs::read_to_string(world.dir.join("tmux.log"))
+            .unwrap_or_default()
+            .lines()
+            .filter(|l| l.contains(" started role="))
+            .map(|l| {
+                let field = |name: &str| {
+                    l.split(&format!(" {name}="))
+                        .nth(1)
+                        .and_then(|rest| rest.split(' ').next())
+                        .unwrap_or("")
+                        .to_string()
+                };
+                (field("role"), field("front"))
+            })
+            .collect()
+    };
+    // This build's file is no window: each window it starts ends before it connects, which
+    // answers raise-window (with an error) once the start is logged.
+    world.tmux(&["raise-window", "-b"]);
+    world.tmux(&["raise-window"]);
+    let out = world.tmux(&["start-program", "-R", "--", "-V"]);
+    assert!(
+        out.status.success(),
+        "start-program: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let deadline = Instant::now() + WAIT;
+    while fronts().len() < 3 {
+        assert!(Instant::now() < deadline, "three starts: {:?}", fronts());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let seen = fronts();
+    assert_eq!(seen[0], ("window".to_string(), "0".to_string()), "behind");
+    assert_eq!(seen[1], ("window".to_string(), "1".to_string()), "in front");
+    assert_eq!(seen[2].1, "0", "a role start-program starts: {seen:?}");
+}

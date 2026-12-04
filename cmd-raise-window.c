@@ -143,8 +143,9 @@ raise_start(int behind, const char *keyname, char **cause)
 	argv[argc] = NULL;
 	/* A role draws even before the config ends: TERM, COLORTERM. */
 	env = environ_for_session(NULL, 0);
+	/* Opened in front, it may take the foreground; behind, never. */
 	rc = started_start(argc, argv, 1, NULL, env, 0, STARTED_READY_CONNECTED,
-	    0, &pid, &id, cause);
+	    0, !behind, &pid, &id, cause);
 	environ_free(env);
 	if (rc != 0)
 		return (-1);
