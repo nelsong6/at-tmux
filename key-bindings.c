@@ -796,7 +796,14 @@ key_bindings_init(void)
 	}
 	at_defaults_init();
 	cmdq_append(NULL, cmdq_get_callback(key_bindings_init_done, NULL));
-	at_defaults_late();
+	/*
+	 * A build upgrade-server starts runs these bindings before it reads the
+	 * old build's state, and queues what comes after once it has
+	 * (server_upgrade_restore): run before, the starts ran with none of the
+	 * options that say they already ran.
+	 */
+	if (getenv("TMUX_UPGRADE") == NULL)
+		at_defaults_late();
 }
 
 static enum cmd_retval

@@ -2818,6 +2818,12 @@ server_upgrade_restore(void)
 			tty_send_requests(&c->tty);
 	}
 	server_upgrading = 0;
+	/*
+	 * programs.conf and the starts, queued only now: with the options the
+	 * old build carried, @at-programs-started among them, so nothing the
+	 * table already started is started again (key_bindings_init).
+	 */
+	at_defaults_late();
 	session_set_changed();
 	server_tool_moved();
 	server_move_restored();
