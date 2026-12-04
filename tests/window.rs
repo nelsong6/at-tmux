@@ -101,7 +101,10 @@ const TESTS: &[Test] = &[
         "a_resident_moved_with_a_menu_open_on_its_old_copy",
         a_resident_moved_with_a_menu_open_on_its_old_copy,
     ),
-    ("a_whole_move_with_a_menu_open", a_whole_move_with_a_menu_open),
+    (
+        "a_whole_move_with_a_menu_open",
+        a_whole_move_with_a_menu_open,
+    ),
     (
         "raise_window_tells_the_running_window",
         raise_window_tells_the_running_window,
@@ -785,7 +788,11 @@ fn serve_menus(mut out: std::io::Stdout) {
             return;
         }
         let reply = match header[0] {
-            b'O' => frame(b'D', id, format!("\x1b[H menu {id} from {build}").as_bytes()),
+            b'O' => frame(
+                b'D',
+                id,
+                format!("\x1b[H menu {id} from {build}").as_bytes(),
+            ),
             b'I' if data.contains(&0x1b) => frame(b'X', id, &130u32.to_le_bytes()),
             _ => continue,
         };
@@ -1141,9 +1148,17 @@ fn a_whole_move_with_a_menu_open() {
             .clone()
     };
     let menus = of(&answer, "menus");
-    assert_eq!(menus.outcome(), at_language::MoveOutcome::MoveMoved, "{menus:?}");
+    assert_eq!(
+        menus.outcome(),
+        at_language::MoveOutcome::MoveMoved,
+        "{menus:?}"
+    );
     let role = of(&answer, "conn");
-    assert_eq!(role.outcome(), at_language::MoveOutcome::MoveMoved, "{role:?}");
+    assert_eq!(
+        role.outcome(),
+        at_language::MoveOutcome::MoveMoved,
+        "{role:?}"
+    );
     assert_ne!(role.new_pid, started.pid, "{role:?}");
     assert_eq!(
         of(&answer, "sessions").outcome(),
