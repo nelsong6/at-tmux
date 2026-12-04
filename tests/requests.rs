@@ -1125,7 +1125,12 @@ fn move_role_helper() {
         std::process::exit(if role == "crasher" { 3 } else { 4 });
     }
     let name = std::env::var("ATT55_MV_WORLD").expect("the world's name");
-    let _tool = Tool::connect(&name).expect("connect");
+    // Connected as the world counts it: its first request carries who it is.
+    let tool = Tool::connect(&name).expect("connect");
+    let _ = tool.query(Query {
+        target: Some(caller()),
+        fields: vec![known(Field::PaneId)],
+    });
     println!("{role} up from {build}");
     std::thread::sleep(Duration::from_secs(300));
 }
