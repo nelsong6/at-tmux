@@ -80,13 +80,18 @@ struct tool_request {
 	char			*channel;	/* a Wait's or LockChannel's */
 	int			 lock;
 	uint64_t		 move;		/* a WaitMove's */
-	TAILQ_ENTRY(tool_request) entry;	/* waiting on its channel or move */
+	uint64_t		 instance;	/* a WaitRole's or WaitRoleEnded's */
+	int			 whole;		/* a WaitRoleEnded */
+	TAILQ_ENTRY(tool_request) entry;	/* waiting on its channel, move or role */
 };
 static TAILQ_HEAD(, tool_request) server_tool_waits =
     TAILQ_HEAD_INITIALIZER(server_tool_waits);
 /* WaitMoves held until their move is done (server_move_wait). */
 static TAILQ_HEAD(, tool_request) server_tool_move_waits =
     TAILQ_HEAD_INITIALIZER(server_tool_move_waits);
+/* WaitRoles and WaitRoleEnds held until their instance answers (role_wait). */
+static TAILQ_HEAD(, tool_request) server_tool_role_waits =
+    TAILQ_HEAD_INITIALIZER(server_tool_role_waits);
 
 /* A tool's subscription, by the id of the request that made it. */
 struct tool_sub {
@@ -1852,6 +1857,63 @@ server_tool_wait_move(__unused struct command_item *item, void *data)
 	return (COMMAND_NORMAL);
 }
 
+/* ------------------------------------------------ waits on a role */
+
+/* A held WaitRole's instance is ready or has ended: its RoleState, or why not. */
+static void
+server_tool_role_answered(void *data, void *answer, const char *why)
+{
+	struct tool_request	*tr = data;
+	At__Answer		*a;
+
+	TAILQ_REMOVE(&server_tool_role_waits, tr, entry);
+	if (answer == NULL)
+		a = server_tool_new_error(AT__ERROR_KIND__ERROR_FAILED, why);
+	else {
+		a = server_tool_new_answer(AT__ANSWER__ANSWER_ROLE_STATE);
+		a->role_state = answer;
+	}
+	server_tool_finish(tr, a);
+}
+
+/*
+ * A WaitRole's or WaitRoleEnded's turn on the tool's queue: answered now if
+ * its instance is ready (or has ended) or unknown, else held off the queue. It
+ * only waits for an event, so upgrade-server carries it rather than wait for
+ * it: a role inside a world that asks the world to move (ordos -L <world>
+ * move, which waits on the move role's end) is answered by the new build.
+ */
+static enum command_result
+server_tool_wait_role(__unused struct command_item *item, void *data)
+{
+	struct tool_request	*tr = data;
+	void			*m = NULL;
+	At__Answer		*a;
+	char			*cause = NULL;
+
+	if (client_is_dead(tr->c)) {
+		server_tool_free_request(tr);
+		return (COMMAND_NORMAL);
+	}
+	switch (role_wait(tr->instance, tr->whole, server_tool_role_answered,
+	    tr, &m, &cause)) {
+	case -1:
+		server_tool_finish(tr, server_tool_new_error(
+		    AT__ERROR_KIND__ERROR_FAILED, cause));
+		free(cause);
+		break;
+	case 1:
+		a = server_tool_new_answer(AT__ANSWER__ANSWER_ROLE_STATE);
+		a->role_state = m;
+		server_tool_finish(tr, a);
+		break;
+	default:
+		TAILQ_INSERT_TAIL(&server_tool_role_waits, tr, entry);
+		break;
+	}
+	return (COMMAND_NORMAL);
+}
+
 /* ---------------------------------------------- a tool that goes, a move */
 
 /* A tool's caller facts, kept by its number. */
@@ -1909,6 +1971,13 @@ server_tool_lost(struct event_facts *ef, __unused void *data)
 			server_tool_free_request(tr);
 		}
 	}
+	TAILQ_FOREACH_SAFE(tr, &server_tool_role_waits, entry, tr1) {
+		if (tr->c == c) {
+			TAILQ_REMOVE(&server_tool_role_waits, tr, entry);
+			role_wait_cancel(tr);
+			server_tool_free_request(tr);
+		}
+	}
 	TAILQ_FOREACH_SAFE(tr, &server_tool_waits, entry, tr1) {
 		if (tr->c == c) {
 			TAILQ_REMOVE(&server_tool_waits, tr, entry);
@@ -1945,8 +2014,9 @@ server_tool_loop(struct event_facts *ef, __unused void *data)
 /*
  * Why upgrade-server must wait for a tool (c), or for tools that have gone
  * (ORDOS_NONE): a request still running. An idle tool, its subscriptions,
- * its Waits and its WaitMoves are carried; a LockChannel waiting is not,
- * since a channel's lock is not.
+ * its Waits, WaitMoves, WaitRoles and WaitRoleEnds are carried, each only
+ * waiting for an event; a LockChannel waiting is not, since a channel's lock
+ * is not.
  */
 char *
 server_tool_busy(u_int c)
@@ -1975,7 +2045,10 @@ server_tool_busy(u_int c)
 	return (NULL);
 }
 
-/* A tool's subscriptions, Waits and WaitMoves, carried to the new build. */
+/*
+ * A tool's subscriptions, Waits, WaitMoves, then WaitRoles and WaitRoleEnds,
+ * carried to the new build.
+ */
 void
 server_tool_upgrade_save(struct handover_writer *o, u_int c)
 {
@@ -2012,6 +2085,17 @@ server_tool_upgrade_save(struct handover_writer *o, u_int c)
 			continue;
 		handover_put_u32(o, tr->id);
 		handover_put_u64(o, tr->move);
+	}
+	n = 0;
+	TAILQ_FOREACH(tr, &server_tool_role_waits, entry)
+		n += (tr->c == c);
+	handover_put_u32(o, n);
+	TAILQ_FOREACH(tr, &server_tool_role_waits, entry) {
+		if (tr->c != c)
+			continue;
+		handover_put_u32(o, tr->id);
+		handover_put_u64(o, tr->instance);
+		handover_put_u32(o, tr->whole);
 	}
 }
 
@@ -2065,6 +2149,23 @@ server_tool_upgrade_restore(struct handover_reader *o, u_int c)
 		tr->move = handover_get_u64(o);
 		TAILQ_INSERT_TAIL(&server_tool_move_waits, tr, entry);
 		move_wait_carried(tr->move, server_tool_move_answered, tr);
+	}
+	/* WaitRoles and WaitRoleEnds, which a build before them didn't write. */
+	if (handover_left(o) == 0)
+		return (handover_failed(o) ? -1 : 0);
+	n = handover_get_u32(o);
+	if (handover_failed(o) || n > handover_left(o))
+		return (-1);
+	for (i = 0; i < n; i++) {
+		tr = xcalloc(1, sizeof *tr);
+		tr->c = c;
+		client_hold(c);
+		tr->id = handover_get_u32(o);
+		tr->instance = handover_get_u64(o);
+		tr->whole = (handover_get_u32(o) != 0);
+		TAILQ_INSERT_TAIL(&server_tool_role_waits, tr, entry);
+		role_wait_carried(tr->instance, tr->whole,
+		    server_tool_role_answered, tr);
 	}
 	return (handover_failed(o) ? -1 : 0);
 }
@@ -2221,6 +2322,23 @@ server_tool_dispatch(u_int c, const struct connection_message *imsg)
 		tr->move = r->wait_move->move;
 		command_queue_callback(c, "server_tool_wait_move",
 		    server_tool_wait_move, tr);
+		return;
+	}
+	/*
+	 * A WaitRole or WaitRoleEnded likewise (in a Batch it is wait-role). A
+	 * tool at Low takes the queue, whose gate refuses wait-role as before.
+	 */
+	if ((r->request_case == AT__REQUEST__REQUEST_WAIT_ROLE ||
+	    r->request_case == AT__REQUEST__REQUEST_WAIT_ROLE_ENDED) &&
+	    !client_is_low_trust(c)) {
+		if (r->request_case == AT__REQUEST__REQUEST_WAIT_ROLE)
+			tr->instance = r->wait_role->instance;
+		else {
+			tr->instance = r->wait_role_ended->instance;
+			tr->whole = 1;
+		}
+		command_queue_callback(c, "server_tool_wait_role",
+		    server_tool_wait_role, tr);
 		return;
 	}
 

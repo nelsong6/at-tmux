@@ -54,10 +54,16 @@
 #include <windows.h>
 #endif
 
-/* A wait on an instance: a person's or tool's wait-role, or the world's own. */
+/*
+ * A wait on an instance: a person's wait-role (item), a tool's WaitRole or
+ * WaitRoleEnded held off its queue (tool, which the move carries), or the
+ * world's own (cb).
+ */
 struct started_wait {
 	struct command_item		*item;
 	started_cb			 cb;	/* the world's own, instead of item */
+	role_wait_cb			 tool;	/* a tool's, instead of item */
+	uint64_t			 id;	/* a carried tool's instance */
 	void				*arg;
 	enum started_watch_for		 watch;
 	pid_t				 after;	/* up means a process other than this */
@@ -116,6 +122,9 @@ static u_int	started_nended;
 #define STARTED_OUTPUT_TAIL 4096
 
 static void	started_answer(struct command_item *, struct started *, int);
+static At__RoleState *started_role_state(struct started *, int);
+static At__RoleState *started_role_state_message(uint64_t, const char *,
+		    pid_t, int, int, long long, const char *, const char *);
 static long long started_log_size(const char *);
 static void	started_state_of(struct started *, struct started_state *);
 static void	started_pane_program(u_int, struct started *);
@@ -281,10 +290,14 @@ started_record_text(void)
 #ifdef _WIN32
 		win32_pane_job_name(st->pid, job, sizeof job);
 #endif
-		/* pid,id,readiness,ready,job,pane,role,held then the words. */
-		evbuffer_add_printf(evb, "%ld,%llu,%d,%d,%s,%u,%s,%d",
+		/*
+		 * pid,id,readiness,ready,job,pane,role,held,offset then the
+		 * words; offset is where its output starts in its log, so a
+		 * WaitRoleEnded the move carries answers with only its own.
+		 */
+		evbuffer_add_printf(evb, "%ld,%llu,%d,%d,%s,%u,%s,%d,%lld",
 		    (long)st->pid, (unsigned long long)st->id, (int)st->readiness,
-		    st->ready, job, st->pane, st->role, st->held);
+		    st->ready, job, st->pane, st->role, st->held, st->offset);
 		for (i = 0; i < st->argc; i++)
 			evbuffer_add_printf(evb, "\t%s", st->argv[i]);
 		evbuffer_add(evb, "\n", 1);
@@ -634,6 +647,11 @@ started_answer_waits(struct started *st)
 		}
 		if (sw->whole && !st->ended)
 			continue;
+		if (sw->tool != NULL) {
+			TAILQ_REMOVE(&st->waits, sw, entry);
+			TAILQ_INSERT_TAIL(&told, sw, entry);
+			continue;
+		}
 		started_answer(sw->item, st, sw->whole);
 		TAILQ_REMOVE(&st->waits, sw, entry);
 		command_continue(sw->item);
@@ -646,8 +664,12 @@ started_answer_waits(struct started *st)
 	st->telling++;
 	while ((sw = TAILQ_FIRST(&told)) != NULL) {
 		TAILQ_REMOVE(&told, sw, entry);
-		started_state_of(st, &ss);
-		sw->cb(sw->arg, &ss);
+		if (sw->tool != NULL)
+			sw->tool(sw->arg, started_role_state(st, sw->whole), NULL);
+		else {
+			started_state_of(st, &ss);
+			sw->cb(sw->arg, &ss);
+		}
 		free(sw);
 	}
 	st->telling--;
@@ -1096,6 +1118,139 @@ started_died(pid_t pid, int status)
 	started_save();
 }
 
+/* --------------------------------------- a tool's held wait (requests') */
+
+/*
+ * Tools' WaitRoles and WaitRoleEnds the old build handed over (requests' part,
+ * restored before roles'), each waiting on its record again once the records
+ * are this build's (started_part_moved).
+ */
+static TAILQ_HEAD(, started_wait) started_carried_waits =
+    TAILQ_HEAD_INITIALIZER(started_carried_waits);
+
+/* Whether a carried wait is on instance id. */
+static int
+started_carried_wanted(uint64_t id)
+{
+	struct started_wait	*sw;
+
+	if (id == 0)
+		return (0);
+	TAILQ_FOREACH(sw, &started_carried_waits, entry) {
+		if (sw->id == id)
+			return (1);
+	}
+	return (0);
+}
+
+/*
+ * st ended while the world moved, after the old build wrote the record and
+ * before this one took it: its end, as started_died marks one, for the
+ * carried wait on it.
+ */
+static void
+started_ended_moving(struct started *st)
+{
+	char	 now[64], *line;
+#ifdef _WIN32
+	DWORD	 code;
+
+	if (st->process != NULL && GetExitCodeProcess(st->process, &code)) {
+		st->exit = (long long)code;
+		xasprintf(&st->how, code > 0xff ? "exited with 0x%lx" :
+		    "exited with status %lu", (u_long)code);
+	}
+#endif
+	if (st->how == NULL) {
+		st->exit = -1;
+		st->how = xstrdup("ended while the world moved");
+	}
+	started_now(now, sizeof now);
+	xasprintf(&line, "--- %s world %s: %s, pid %ld, %s\n", now,
+	    socket_label(world_socket_path()), st->role, (long)st->pid,
+	    st->how);
+	started_log_append(st->log, line);
+	free(line);
+	st->end = started_log_size(st->log);
+	st->ended = 1;
+	st->output = (st->pane == 0) ? started_tail(st->log, st->offset) :
+	    xstrdup("");
+}
+
+/*
+ * A tool's wait on instance id, held off its queue: 1 with its RoleState in
+ * *answer if it is ready (whole: has ended), 0 if cb is told later, -1 with a
+ * cause if the world has no such instance.
+ */
+static int
+started_tool_wait(uint64_t id, int whole, role_wait_cb cb, void *data,
+    void **answer, char **cause)
+{
+	struct started		*st;
+	struct started_wait	*sw;
+
+	if (id == 0 || (st = started_find_id(id)) == NULL) {
+		xasprintf(cause, "no role instance %llu in this world",
+		    (unsigned long long)id);
+		return (-1);
+	}
+	if (st->ended || (st->ready && !whole)) {
+		*answer = started_role_state(st, whole);
+		return (1);
+	}
+	sw = xcalloc(1, sizeof *sw);
+	sw->tool = cb;
+	sw->arg = data;
+	sw->whole = whole;
+	sw->id = id;
+	TAILQ_INSERT_TAIL(&st->waits, sw, entry);
+	return (0);
+}
+
+/* A tool's held wait whose connection has gone. */
+static void
+started_tool_wait_cancel(void *data)
+{
+	struct started		*st;
+	struct started_wait	*sw, *sw1;
+
+	TAILQ_FOREACH(st, &started_list, entry) {
+		TAILQ_FOREACH_SAFE(sw, &st->waits, entry, sw1) {
+			if (sw->tool != NULL && sw->arg == data) {
+				TAILQ_REMOVE(&st->waits, sw, entry);
+				free(sw);
+			}
+		}
+	}
+	TAILQ_FOREACH_SAFE(sw, &started_carried_waits, entry, sw1) {
+		if (sw->arg == data) {
+			TAILQ_REMOVE(&started_carried_waits, sw, entry);
+			free(sw);
+		}
+	}
+	started_forget_ended();
+}
+
+/* A tool's wait the old build handed over, kept until the records are taken. */
+static void
+started_tool_wait_carried(uint64_t id, int whole, role_wait_cb cb, void *data)
+{
+	struct started_wait	*sw;
+
+	sw = xcalloc(1, sizeof *sw);
+	sw->tool = cb;
+	sw->arg = data;
+	sw->whole = whole;
+	sw->id = id;
+	TAILQ_INSERT_TAIL(&started_carried_waits, sw, entry);
+}
+
+static const struct role_waits started_role_waits = {
+	.wait = started_tool_wait,
+	.cancel = started_tool_wait_cancel,
+	.carried = started_tool_wait_carried
+};
+
 /*
  * Take back what an older build of the sessions role started, from
  * @ordos-started, as upgrade-server carried it: each still running goes back in
@@ -1107,7 +1262,8 @@ started_adopt(const char *o)
 	char			*copy, *line, *next, *tab, *end, *name;
 	char			*fields, *field[8], job[128], role[128];
 	char			**argv;
-	int			 argc, readiness, ready, held, n;
+	int			 argc, readiness, ready, held, n, gone;
+	long long		 offset;
 	u_int			 pane;
 	unsigned long long	 id;
 	pid_t			 pid;
@@ -1133,6 +1289,7 @@ started_adopt(const char *o)
 		*role = '\0';
 		pane = 0;
 		held = 0;
+		offset = 0;
 		/*
 		 * Split on commas, so an empty field (a job name off Windows) is
 		 * read as empty and the ones after it still are; an older build's
@@ -1141,7 +1298,7 @@ started_adopt(const char *o)
 		n = 0;
 		if (*fields == ',') {
 			fields++;
-			while (n < 7 && fields != NULL) {
+			while (n < 8 && fields != NULL) {
 				field[n++] = fields;
 				if ((fields = strchr(fields, ',')) != NULL)
 					*fields++ = '\0';
@@ -1161,17 +1318,24 @@ started_adopt(const char *o)
 			strlcpy(role, field[5], sizeof role);
 		if (n > 6)
 			held = (int)strtol(field[6], NULL, 10);
+		if (n > 7)
+			offset = strtoll(field[7], NULL, 10);
+		/*
+		 * One that ended while the world moved is forgotten, unless a
+		 * tool's carried wait is on it: that is answered with its end.
+		 */
 #ifdef _WIN32
 		h = OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,
 		    FALSE, (DWORD)pid);
-		if (h == NULL)
-			continue;
-		if (WaitForSingleObject(h, 0) != WAIT_TIMEOUT) {
-			CloseHandle(h);
+		gone = (h == NULL || WaitForSingleObject(h, 0) != WAIT_TIMEOUT);
+		if (gone && !started_carried_wanted(id)) {
+			if (h != NULL)
+				CloseHandle(h);
 			continue;
 		}
 #else
-		if (pid <= 0 || kill(pid, 0) != 0)
+		gone = (pid <= 0 || kill(pid, 0) != 0);
+		if (gone && !started_carried_wanted(id))
 			continue;
 #endif
 		argc = 0;
@@ -1204,10 +1368,17 @@ started_adopt(const char *o)
 		st->readiness = readiness;
 		st->ready = ready;
 		st->held = held;
+		st->offset = offset;
 		free(name);
 		words_free(argc, argv);
 #ifdef _WIN32
 		st->process = h;
+#endif
+		if (gone) {
+			started_ended_moving(st);
+			continue;
+		}
+#ifdef _WIN32
 		if (*job != '\0')
 			win32_pane_job_keep_named(pid, job);
 		else
@@ -1479,7 +1650,7 @@ started_revert(pid_t pid, int status)
 	ss.output = output;
 	TAILQ_FOREACH_SAFE(sw, &st->waits, entry, sw1) {
 		TAILQ_REMOVE(&st->waits, sw, entry);
-		if (sw->cb != NULL) {
+		if (sw->cb != NULL || sw->tool != NULL) {
 			TAILQ_INSERT_TAIL(&told, sw, entry);
 			continue;
 		}
@@ -1492,7 +1663,11 @@ started_revert(pid_t pid, int status)
 	}
 	while ((sw = TAILQ_FIRST(&told)) != NULL) {
 		TAILQ_REMOVE(&told, sw, entry);
-		sw->cb(sw->arg, &ss);
+		if (sw->tool != NULL) {
+			sw->tool(sw->arg, started_role_state_message(st->id,
+			    st->role, pid, 0, 1, exit_code, how, output), NULL);
+		} else
+			sw->cb(sw->arg, &ss);
 		free(sw);
 	}
 	free(output);
@@ -1751,8 +1926,11 @@ started_client_lost(u_int c)
 		started_pid_ended((pid_t)client_pid(c), 1, 0);
 	TAILQ_FOREACH(st, &started_list, entry) {
 		TAILQ_FOREACH_SAFE(sw, &st->waits, entry, sw1) {
-			/* The world's own watches have no client. */
-			if (sw->cb != NULL || command_item_client(sw->item) != c)
+			/*
+			 * The world's own watches have no client, and a tool's
+			 * held wait is requests' to cancel (role_wait_cancel).
+			 */
+			if (sw->item == NULL || command_item_client(sw->item) != c)
 				continue;
 			TAILQ_REMOVE(&st->waits, sw, entry);
 			command_continue(sw->item);
@@ -1794,10 +1972,21 @@ started_answer_state(struct command_item *item, uint64_t id, const char *role,
     pid_t pid, int ready, int ended, long long exit, const char *how,
     const char *output)
 {
-	At__RoleState	*m;
-
 	if (!answer_wanted(item))
 		return (0);
+	answer_message(item, AT__ANSWER__ANSWER_ROLE_STATE,
+	    started_role_state_message(id, role, pid, ready, ended, exit, how,
+	    output), roles_message_free);
+	return (1);
+}
+
+/* An instance's state, as the language's RoleState. */
+static At__RoleState *
+started_role_state_message(uint64_t id, const char *role, pid_t pid, int ready,
+    int ended, long long exit, const char *how, const char *output)
+{
+	At__RoleState	*m;
+
 	m = xcalloc(1, sizeof *m);
 	at__role_state__init(m);
 	m->instance = started_instance_message(id, role, pid);
@@ -1806,9 +1995,20 @@ started_answer_state(struct command_item *item, uint64_t id, const char *role,
 	m->exit = exit;
 	m->how = xstrdup(how == NULL ? "" : how);
 	m->output = xstrdup(output == NULL ? "" : output);
-	answer_message(item, AT__ANSWER__ANSWER_ROLE_STATE, m,
-	    roles_message_free);
-	return (1);
+	return (m);
+}
+
+/* st's state for a tool's held wait; whole, with all it printed. */
+static At__RoleState *
+started_role_state(struct started *st, int whole)
+{
+	At__RoleState	*m;
+	char		*output = whole ? started_whole(st) : NULL;
+
+	m = started_role_state_message(st->id, st->role, st->pid, st->ready,
+	    st->ended, st->exit, st->how, output != NULL ? output : st->output);
+	free(output);
+	return (m);
 }
 
 /* Answer a start: the instance, typed for a tool, its id as text for a person. */
@@ -2114,6 +2314,36 @@ started_part_adopt(__unused char **cause)
 	return (0);
 }
 
+/*
+ * Everything is up: each tool's wait the old build handed over waits on its
+ * record again, answered now if the instance is ready or has ended (one that
+ * ended while the world moved was kept for it), or when it is.
+ */
+static void
+started_part_moved(void)
+{
+	struct started_wait	*sw;
+	void			*answer;
+	char			*cause;
+
+	while ((sw = TAILQ_FIRST(&started_carried_waits)) != NULL) {
+		TAILQ_REMOVE(&started_carried_waits, sw, entry);
+		answer = NULL;
+		cause = NULL;
+		switch (started_tool_wait(sw->id, sw->whole, sw->tool, sw->arg,
+		    &answer, &cause)) {
+		case -1:
+			sw->tool(sw->arg, NULL, cause);
+			free(cause);
+			break;
+		case 1:
+			sw->tool(sw->arg, answer, NULL);
+			break;
+		}
+		free(sw);
+	}
+}
+
 static const struct handover_part started_part = {
 	.name = "roles",
 	.version = 1,
@@ -2123,6 +2353,7 @@ static const struct handover_part started_part = {
 	.save = started_part_save,
 	.restore = started_part_restore,
 	.adopt = started_part_adopt,
+	.moved = started_part_moved,
 };
 #endif
 
@@ -2132,4 +2363,5 @@ started_part_register(void)
 #ifdef HAVE_SERVER_UPGRADE
 	handover_part_register(&started_part);
 #endif
+	role_waits_register(&started_role_waits);
 }
