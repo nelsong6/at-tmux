@@ -503,3 +503,12 @@ off `ord-23-names-crates`), `ord-23-replicant` merged in and renamed:
   changed cases named in the commit; world:: tests 6 passed.
 - site-login ac0ad27 (nothing to rename), browser-test e59dab0 (no change): cargo check clean.
 - at-claude: see TMUX-302's record.
+- Then (the hub's ids from replicant-5): at-tmux f21841e7 (ord-23-replicant da595512, test
+  only, renamed; clippy on --test requests clean; e3255f36 after it not taken, not passed yet);
+  tmux-throwaway 3907632 (bb8a89d: innerStateDir; first session stays `session new -d`; vet 0,
+  go test -p 2 ok on Windows); ordos 9643a8b is names' 977f927 already; ordos da5d870 commits
+  Cargo.lock as cargo metadata writes it in the build's layout (1,090 to 1,098 packages);
+  ordos ord-23-names-proofs d546e86: p11 from a9b46da onto names-5's conversion (three-way,
+  base dd80cef), names-check.ps1 at a9b46da; parse 0, names-check 0 clashes.
+- Owed by runner-5: Linux go vet and go test of tmux-throwaway 3907632 and at-claude dcacf1f;
+  Windows a_shown_pane_outlives_... on f21841e7.
