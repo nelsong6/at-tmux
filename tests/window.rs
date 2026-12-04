@@ -991,51 +991,35 @@ fn upgrade_server_with_a_menu_open() {
     let a = resident_build(&world, "a");
     let (mut window, client, _) = window_with_a_menu(&world, &a.join(MENUS));
     let old = world.pid().unwrap();
-    let (tx, rx) = mpsc::channel();
-    {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_tmux"));
-        let Endpoint::Label(label) = &world.endpoint else {
-            panic!("a world by its name");
-        };
-        cmd.arg("-L")
-            .arg(label)
-            .args(["upgrade-server", env!("CARGO_BIN_EXE_tmux")])
-            .env_remove("TMUX")
-            .env("ORDOS_LOG", world.path("tmux.log"));
-        std::thread::spawn(move || {
-            let _ = tx.send(cmd.output());
-        });
-    }
-    // The hand-over waits for the menu, and the log says what for.
+    // The request is taken at once; the hand-over runs once the world is quiet.
+    world.run(&["upgrade-server", env!("CARGO_BIN_EXE_tmux")]);
+    // It waits for the menu, and the log says so, naming the client and what is open.
+    let held = format!("client {client} has a popup open");
     let deadline = Instant::now() + WAIT;
-    loop {
-        let log = world_log(&world);
-        if log.contains("upgrade-server waits") {
-            assert!(
-                log.contains(&format!("client {client} has a popup open")),
-                "the log names the client and what is open: {log}"
-            );
-            break;
-        }
-        assert!(Instant::now() < deadline, "nothing logged: {log}");
+    while !world_log(&world).contains(&held) {
+        assert!(
+            Instant::now() < deadline,
+            "the log never said what the hand-over waits for: {}",
+            world_log(&world)
+        );
         std::thread::sleep(Duration::from_millis(100));
     }
+    assert!(world_log(&world).contains("upgrade-server waits"));
     let status = answers_at_once(&world, "while the menu holds the hand-over");
     assert!(status.starts_with("waiting: "), "{status}");
     assert_eq!(world.pid(), Some(old), "not handed over with the menu open");
     window.until("the menu still drawn", |g| g.text().contains(" menu "));
     // Escape closes it, and the hand-over goes on at once.
     window.named_key(NamedKey::KeyEscape);
-    let out = rx
-        .recv_timeout(WAIT)
-        .expect("upgrade-server finished once the menu closed")
-        .expect("upgrade-server ran");
-    assert!(
-        out.status.success(),
-        "upgrade-server: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert_ne!(world.pid(), Some(old), "the new build serves");
+    let deadline = Instant::now() + WAIT;
+    while world.pid() == Some(old) {
+        assert!(
+            Instant::now() < deadline,
+            "not handed over once the menu closed: {}",
+            world.format("primary", "#{server_upgrade}")
+        );
+        window.take(Duration::from_millis(100), &mut |_| {});
+    }
     assert!(
         world_log(&world).contains("upgrade-server goes on"),
         "the log says the wait ended"
@@ -1167,16 +1151,16 @@ fn a_whole_move_with_a_menu_open() {
     );
 
     // The sessions role's hand-over waits for the menu and says so; the world answers.
+    let held = format!("client {client} has a popup open");
     let deadline = Instant::now() + WAIT;
-    while !world_log(&world).contains("upgrade-server waits") {
-        assert!(Instant::now() < deadline, "nothing logged: {}", world_log(&world));
+    while !world_log(&world).contains(&held) {
+        assert!(
+            Instant::now() < deadline,
+            "the log never said what the hand-over waits for: {}",
+            world_log(&world)
+        );
         std::thread::sleep(Duration::from_millis(100));
     }
-    assert!(
-        world_log(&world).contains(&format!("client {client} has a popup open")),
-        "{}",
-        world_log(&world)
-    );
     answers_at_once(&world, "the hand-over waiting on the menu");
     assert_eq!(world.pid(), Some(old), "not handed over with the menu open");
     assert!(running(old_menus), "the old resident keeps its open menu");
