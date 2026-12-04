@@ -394,3 +394,17 @@ test named and the bridge passed; regress 18 of 22. The four, and the fixes:
 - d5eb4b31 and 640829dd (regress text only): the six pass; has-session-return passes.
 - Not run on the head as a whole: the tests that passed on 6ed42ade, after the code change
   at ef386a39 (`#W`/`#I`/`#F` name `tab_*`, which only fills what drew empty).
+
+### The final cycle, and what came after it (names-5)
+
+- edada1c4 (names-env-1's ORDOS and ORDOS_PANE, ordos-256color, XTVERSION `ordos`), language
+  at-protocol ord-23-names-crates dc72859 (ord-23-names 3dcefc1 merged: the clients read
+  ORDOS): runner-4's one full cycle, green on both systems. Windows: fmt, build, clippy
+  --workspace; lib 1, events 17 (1 ignored), requests 41 (13 ignored), window 27;
+  ordos-build 1; the bridge; regress 74 of 74. Linux: the same suites, requests 15 (5
+  ignored), regress 42 of 42.
+- Then replicant-5's three (TMUX-301), from ord-23-split: 2f9fe9a2 and e8a4cf7e (a tool's
+  WaitShown and WindowPicture never hold a move) and cc448534 (a respawn keeps the pane's
+  start environment, finishing 2efac4fd). spawn.c's conflict resolved to ORDOS_PANE; the
+  tests' language calls (tab_new, pane_respawn, window_wait_shown) and `message show`
+  renamed. By the hub's ruling no second full cycle: runner-4 runs the tests they reach.
