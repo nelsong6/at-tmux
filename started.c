@@ -1580,7 +1580,7 @@ started_of_pane(struct window_pane *wp)
 /*
  * Wait on wp's next program (the move's): when the pane is respawned, or its
  * program starts a successor, that program is an instance of the world's, ready
- * once it has drawn (or as its successor said), and cb watches it up. If the
+ * as readiness says (or as its successor said), and cb watches it up. If the
  * pane's program ends first, or the pane closes, cb is told it ended.
  */
 void
@@ -1626,7 +1626,8 @@ started_pane_program(struct window_pane *wp, struct started *st)
 
 /*
  * wp has been respawned: an expected pane's new program is an instance of the
- * world's from now on, up once it has drawn.
+ * world's from now on, up as its expectation's readiness says: at once for
+ * started (launched; nothing is waited for), else once it tells or connects.
  */
 void
 started_pane_spawned(struct window_pane *wp)

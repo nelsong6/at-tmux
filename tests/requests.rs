@@ -1173,8 +1173,13 @@ fn move_role_helper() {
         std::thread::sleep(Duration::from_secs(1));
         std::process::exit(if role == "crasher" { 3 } else { 4 });
     }
+    // Run from b, `brief` says so and exits 5 at once, as a command that runs and exits.
+    if role == "brief" && build == "b" {
+        println!("{role} ran from {build} and ends");
+        std::process::exit(5);
+    }
     // A copy that never connects: up only for a start that declared itself up once started.
-    if role == "quiet" {
+    if role == "quiet" || role == "brief" {
         println!("{role} up from {build}");
         std::thread::sleep(Duration::from_secs(300));
         return;
@@ -1426,6 +1431,63 @@ fn move_judges_each_copy_by_its_own_start() {
         "judged by its own start, not the role's: {quiet:?}"
     );
     until_shown(&world, id, "quiet up from b");
+}
+
+/// A copy declared up once started (`started`, the default: a command that runs and exits)
+/// is moved as soon as its new copy is launched, with nothing waited for and no clock: one
+/// that exits at once is still answered moved, with its pid, and what it printed and its exit
+/// are in the role's own log beside the world's (kb ordos-keeps-background-output), not in
+/// the move's answer (join-sessions-6, item 1).
+#[test]
+#[cfg(windows)]
+fn move_counts_a_started_copy_up_once_launched() {
+    let world = World::start("launched");
+    let tool = connect(&world);
+    world.tmux(&["set-environment", "-g", "ATT55_MV_WORLD", &world.name]);
+    let a = fake_role_build(&world, "a");
+    let b = fake_role_build(&world, "b");
+    let started = tool
+        .start_program(StartProgram {
+            program: Some(role_program(&a, "brief")),
+            ..Default::default()
+        })
+        .expect("start the role, up once started");
+    let answer = tool
+        .r#move(at_language::Move {
+            folder: b.display().to_string(),
+            changed: vec!["brief".into()],
+            ..Default::default()
+        })
+        .expect("the move's answer");
+    let brief = answer
+        .roles
+        .iter()
+        .find(|r| r.role == "brief")
+        .unwrap_or_else(|| panic!("brief in the move's answer: {answer:?}"));
+    assert_eq!(
+        brief.outcome(),
+        at_language::MoveOutcome::MoveMoved,
+        "launched is up: {brief:?}"
+    );
+    assert!(
+        brief.new_pid != 0 && brief.new_pid != started.pid,
+        "its new copy's pid: {brief:?}"
+    );
+    assert!(gone(started.pid), "its old copy ended");
+    let log = world.dir.join("brief.log");
+    let ended = format!("brief, pid {}, exited with status 5", brief.new_pid);
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let text = std::fs::read_to_string(&log).unwrap_or_default();
+        if text.contains("brief ran from b and ends") && text.contains(&ended) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the role's log lacks the new copy's output and exit ({ended}): {text}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// A role holding something a person started is left on its build by the move and answered
