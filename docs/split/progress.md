@@ -1029,6 +1029,61 @@ fields.c and glue.c), window, move; then at-defaults.c to the entry's defaults (
 EVENT_DEFAULTS, EVENT_DEFAULTS_LATE, EVENT_OPTION_DEFAULT listeners move with it) and the entry.
 One full cycle at the end.
 
+## Step 5, as built (split-8, TMUX-295)
+
+### The merge of att-55-ordos-names fa91a16f (3d72e734), then edce1af3
+
+Resolved as planned above, with interfaces.md 5.1a rule 5 (ordos `ord-23-split-design` 3e81216, split-8's
+amendment) for the three registrations the join's by-name calls became:
+
+- **The role line** (6e07c81e): roles' `roles_role_line` beside `roles_pane_words`; the core's spawn.c asks
+  `pane_line_words`, which roles fills with `pane_line_register` (objects.h). A shell line naming a role is
+  read as the shell's words through a new public `pane_shell_words` (the pane's shell and `/c` or `-c`).
+- **Environment changes**: `environ_change` raises `EVENT_ENVIRONMENT_CHANGED` (session or ORDOS_NONE, name,
+  text the new value or NULL); requests hears it, numbers, keeps and tells it. `ORDOS_ENVIRONMENT` is
+  `environment_number()`, filled by requests with `environment_number_register` (options.h).
+- **requests' part** version 1: kept errors, then kept environment changes (each its next number and ring),
+  then the tools. The v5 bridge takes `@ordos-errors` and `@ordos-environment` from the global options. The
+  option export functions are gone.
+- **server-upgrade.c**: the join's a2f55fc9 and 92b92cd9 in sessions' part (nothing written to a console;
+  what it didn't take stays in the pane's output buffer, saved after the spare-space row, given first by the
+  next build or back on failure; export-pane alike). The step log lines: the conductor's own in
+  move/conductor.c (started, saving, "sent the state; waiting for the new build to take everything over",
+  failed; the new build's reading, restoring, "holds everything", failed), sessions' "stopping the panes'
+  consoles" in its quiesce.
+- roles/resident.c: fa91a16f's debug lines, with a local visible-bytes helper for the core's `utf8_stravisx`.
+- edce1af3: the bridge test's failure after the hand-over prints the client's exit and stderr, the flight
+  folder and the world's log (build-3's run on ab838923 failed there, "this build doesn't serve the world
+  after the release's server exited", with nothing to read).
+
+### The crates (0e7c0b60, 6c758fe5, 4a79e4f4, e3009cc0)
+
+| Crate (links) | Folder | Compiles | Depends on | Publishes |
+| --- | --- | --- | --- | --- |
+| ordos-build | platform/ordos-build | (build helper) the core's defines and flags per OS, deps' include folders, CMakeLists.txt's lists by folder, the command scan | cc | |
+| ordos-platform | platform/ | its files (CMake lists; Linux osdep and compat), then libevent, logline (5.1a rule 1; logline too, since win32-crash.c writes a log line) | | include (its headers, libevent's, logline's); config (config/linux.h) |
+| ordos-sessions | sessions/ (C at the root) | the root's files, Linux's compat/utf8proc.c, then utf8proc; palette-descriptions.h | platform | include (include/), private_include (the root, ORDOS_EXCEPTION_REQUESTS_GLUE), commands |
+| ordos-flight | flight/ | its files | platform, sessions | commands |
+| ordos-roles | roles/ | its files | platform, sessions, at-language | include, commands |
+| ordos-requests | requests/ | its files, server-tool.c, fields.c; glue.c and at-glue.c with sessions' private folder (the exception), archived in the same library | platform, sessions, at-language | include, commands |
+| ordos-window | window/ | its files, tty-cells.c, server-window.c, then the at-protocol library | platform, sessions, roles, at-language | include, commands |
+| ordos-move | move/ | its files, server-move.c | every piece, at-language | commands |
+| at-tmux (tmux) | root | defaults/ (at-defaults.c and register.c: the three listeners, `defaults_register`) | every piece | commands (every piece's, a name two define refused) |
+
+- Each library is named `ordos_<piece>`; within a crate, what it calls comes after it (platform then libevent
+  then logline; sessions then utf8proc; window then at_protocol), and cargo orders crates dependents first,
+  so GNU ld reads each once. Not linked on Linux here: the cycle proves it.
+- A crate nothing names isn't linked: the entry names each (`use ordos_<piece> as _`), and each piece's lib.rs
+  names its dependencies.
+- The language's path in every Cargo.toml names at-protocol's `att-55-ordos-names` worktree folder (the hub's
+  rule); this branch needs at-protocol `ord-23-split` 1ebf960 there. On nelsonpc, where that folder holds the
+  join branch, compile in a throwaway tree with both repos at those relative places.
+- CMakeLists.txt lists defaults/at-defaults.c and defaults/register.c in place of roles/at-defaults.c. The
+  CMake build's C main still calls no piece's register (as before).
+- Moving each crate's folder to its own repo (`git filter-repo`) is the step after. What each then needs: the
+  pieces read CMakeLists.txt at the root and dep/ (platform's libevent and logline, sessions' utf8proc,
+  window's at-protocol), which go with them.
+
 ## What has run where
 
 | Head | Step | Windows here (-j 4) | upstairspc |
@@ -1067,6 +1122,9 @@ One full cycle at the end.
 | e973ccef, 93f01f2a, 37e3067a | crates plan; window's two calls into the move | built; WSL check | nothing |
 | 2b54f1a1 | 4 item 3 | (split-6) | runner-3: Windows fmt, build, clippy 0; events 12, requests 35 + 13 ignored, window 25; the bridge test FAILED ("this build never took the world over", the release "waiting: a client is connecting": the test's own poll, fixed in ab838923); Windows regress 74 of 74; Linux fmt, build, clippy 0, events 12, requests 14 + 5 ignored, window 25, regress 42 of 42 |
 | dd7f2246, ab838923, 5bc5c674, 11d7789b, 7b12b4e3, 5732837e | the move's cut; bridge wait; language C; picture; role-ready; format fields | built (cargo build -j 4; requests test built, clippy clean); WSL check on changed files | runner-3 asked for the bridge test alone on ab838923 |
+| ab838923 | bridge wait | (split-7) | build-3 for runner-4: the bridge test FAILED after the hand-over ("this build doesn't serve the world after the release's server exited: \"\"", 1.49 s; no log to read) |
+| 3d72e734, edce1af3 | merge of att-55-ordos-names fa91a16f; bridge test's report | cargo build --tests -j 4; WSL check over 182 files | full cycle asked of runner-4 on edce1af3 |
+| 0e7c0b60, 6c758fe5, 4a79e4f4, e3009cc0 | the crates, the defaults to the entry | throwaway tree (at-protocol 1ebf960 at the att-55-ordos-names place): cargo build --tests -j 4, no warnings; clippy --workspace --all-targets -D warnings; fmt; WSL check over 183 files | full cycle asked of runner-4 on e3009cc0 |
 
 The WSL checks are `gcc -fsyntax-only` with build.rs's Linux flags; WSL here is Ubuntu 20.04
 (glibc 2.31), which lacks `strlcpy`, `strlcat` and `closefrom`, so those three are reported
@@ -1077,7 +1135,10 @@ changed ones, since a public header's new name can clash with any file's static.
 
 ## Next
 
-The window link is cut (W2.5). Left: run the stack (oldest first from 7938c497; no Linux head
+split-8: the full cycles on edce1af3 (the merge) and e3009cc0 (the crates), then `RoleStart.mover` in the
+move's code once the renamed language reaches this branch; then each crate to its own repo.
+
+Earlier: the window link is cut (W2.5). Left: run the stack (oldest first from 7938c497; no Linux head
 from 3292a4e7 to 19ca5c0d), aimed first at "Changes of behaviour to prove first" (the
 reviewer's read now covers every file of the cut: split-5's read above); the link's own move request dropped (its step 5, a
 change of behaviour); then the move (step 4, as written down above), then the crates (step 5).
