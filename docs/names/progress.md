@@ -472,3 +472,34 @@ What a first try found (merge aborted, nothing committed; the branch is at 60c84
   the twelve can run on the renamed build: the replicant holder (tmux-throwaway
   `ord-23-replicant` replicant.go:604) starts a replicant's first session with `new-session -d`,
   which this build refuses, and tmux-throwaway's `ord-23-names` has no replicant.
+
+## The replicant set onto the renamed set (names-6, TMUX-302)
+
+One set, each component's side branch `ord-23-names-replicant` off its `ord-23-names` (at-tmux:
+off `ord-23-names-crates`), `ord-23-replicant` merged in and renamed:
+
+- at-protocol c2cbf7b: c839901 merges ord-23-replicant 910f846; WaitRoleEnded is RoleWaitEnded
+  (`role wait`, fixed flag e, Request case 52); the caller lookup is the names branch's (3dcefc1
+  already had it, reading ORDOS); c2cbf7b is runner-5's generated commit (protoc 35.0, --check 0
+  differ, the language's tests passed). A build puts it in at-protocol's `ord-23-names` folder.
+- at-tmux 69b95577: e4ee19df merges ord-23-replicant 0a0f5a55 (the role-wait carry, `role wait
+  -e`, the -v request line, their tests; what the names branch had by cherry-pick resolves to its
+  renamed form; the merge doubled the channel-wait tests, the old copy removed); 69b95577 fixes
+  clippy's format_in_format_args in world_in_role. runner-5 (nrt): Windows fmt, build, clippy,
+  lib 1, events 20, requests 44, window 29, ordos-build 1, all passed; Linux the same suites
+  passed but events a_role_inside_a_world_moving_it_is_answered_moved, which failed differently
+  on two runs (a Timeout, then MoveFailed: `server_upgrade=failed: can't send the new server its
+  state`, the new build exiting 0.6 ms after it started). It had only ever run on Windows
+  (replicant's r13); replicant-6 has the logs and the fix on ord-23-replicant, to come here.
+- tmux-throwaway 4362e9c: replicant.go and replicant_test.go (which replaced throwaway.go) on
+  the renamed language, the preview package's new path, a replicant's first session
+  `session new -d`, `pane export`, ORDOS and ORDOS_PANE dropped from a replicant's environment.
+  go vet 0 and go test -p 2 on Windows (one test rewritten: it failed on PowerShell's `=C:`
+  per-drive entries).
+- ordos 22c65d9: the table's role `replicant`; `-L <name> <role>` by RoleStart and
+  RoleWaitEnded; own_world reads ORDOS; `-L t1 window raise` is the command line. Not compiled
+  here (the check of the whole set filled drive C; build-3's whole build is its first compile).
+- owner-guard e76ffd5: replicant's -L/-S rule by the new names; compare answers rewritten, the
+  changed cases named in the commit; world:: tests 6 passed.
+- site-login ac0ad27 (nothing to rename), browser-test e59dab0 (no change): cargo check clean.
+- at-claude: see TMUX-302's record.
