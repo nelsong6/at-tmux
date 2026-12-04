@@ -170,6 +170,17 @@ LISTS = ["TMUX_SOURCES", "TMUX_OSDEP_SOURCES", "TMUX_COMPAT_SOURCES", "TMUX_WIN3
 LANGUAGE = re.compile(r'at-language = \{ path = "[^"]*" \}')
 
 
+def remove(path):
+    """A folder gone, git's read-only pack files included (Windows refuses to delete those)."""
+    import stat
+
+    def writable(func, p, _):
+        os.chmod(p, stat.S_IWRITE)
+        func(p)
+
+    shutil.rmtree(path, onerror=writable)
+
+
 def run(args, cwd=None, check=True):
     print("+", " ".join(args), flush=True)
     return subprocess.run(args, cwd=cwd, check=check)
@@ -235,7 +246,7 @@ def archive(repo, head, dest_root):
     """The head's files, via git archive, into dest_root/src."""
     src = os.path.join(dest_root, "src")
     if os.path.exists(src):
-        shutil.rmtree(src)
+        remove(src)
     os.makedirs(src)
     data = subprocess.run(["git", "-C", repo, "archive", head], check=True, capture_output=True).stdout
     with tarfile.open(fileobj=io.BytesIO(data)) as t:
@@ -263,7 +274,7 @@ def copy_piece(name, src, files, dest):
 def filter_repo(name, repo, head, dest, files):
     """A clone of at-tmux at head, filtered to the piece's paths with its history."""
     if os.path.exists(dest):
-        shutil.rmtree(dest)
+        remove(dest)
     run(["git", "clone", "--no-local", "--no-tags", repo, dest])
     run(["git", "checkout", "-q", "-B", "main", head], cwd=dest)
     args = ["git", "filter-repo", "--force", "--refs", "main"]
@@ -417,7 +428,7 @@ def main():
             filter_repo(name, a.repo, a.head, dest, files)
         else:
             if os.path.exists(dest):
-                shutil.rmtree(dest)
+                remove(dest)
             os.makedirs(dest)
             copy_piece(name, src, files, dest)
         standalone(name, dest, lists, a.language)
