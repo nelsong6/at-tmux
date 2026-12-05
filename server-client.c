@@ -61,7 +61,6 @@ static void	server_client_check_modes(struct client *);
 static void	server_client_set_title(struct client *);
 static void	server_client_set_path(struct client *);
 static void	server_client_reset_state(struct client *);
-static void	server_client_update_latest(struct client *);
 static void	server_client_dispatch(struct imsg *, void *);
 static int	server_client_dispatch_command(struct client *, struct imsg *);
 static int	server_client_dispatch_identify(struct client *, struct imsg *);
@@ -278,14 +277,15 @@ server_client_check_nested(struct client *c)
 	struct environ_entry	*envent;
 	struct window_pane	*wp;
 
-	envent = environ_find(c->environ, "TMUX");
+	envent = environ_find(c->environ, "ORDOS");
 	if (envent == NULL || *envent->value == '\0')
 		return (0);
 
 	RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
-		if (strcmp(wp->tty, c->ttyname) == 0)
+		if (*c->ttyname != '\0' && strcmp(wp->tty, c->ttyname) == 0)
 			return (1);
 	}
+
 	return (0);
 }
 
@@ -394,6 +394,34 @@ server_client_is_default_key_table(struct client *c, struct key_table *table)
 	return (strcmp(table->name, server_client_get_key_table(c)) == 0);
 }
 
+/* The next client's number (objects.h). */
+static u_int	server_client_next_id;
+
+/*
+ * The client numbers a move carries: a client handed over keeps its number, and
+ * the next one given out continues the old build's.
+ */
+u_int
+server_client_get_next_id(void)
+{
+	return (server_client_next_id);
+}
+
+void
+server_client_set_id(struct client *c, u_int id)
+{
+	c->id = id;
+	if (id >= server_client_next_id)
+		server_client_next_id = id + 1;
+}
+
+void
+server_client_set_next_id(u_int id)
+{
+	if (id > server_client_next_id)
+		server_client_next_id = id;
+}
+
 /* Create a new client. */
 struct client *
 server_client_create(int fd)
@@ -403,6 +431,7 @@ server_client_create(int fd)
 	setblocking(fd, 0);
 
 	c = xcalloc(1, sizeof *c);
+	c->id = server_client_next_id++;
 	c->references = 1;
 	c->peer = proc_add_peer(server_proc, fd, server_client_dispatch, c);
 
@@ -540,14 +569,21 @@ server_client_attached_lost(struct client *c)
 void
 server_client_set_session(struct client *c, struct session *s)
 {
-	struct session	*old = c->session;
+	struct session		*old = c->session;
+	struct event_facts	 ef;
 
 	if (s != NULL && c->session != NULL && c->session != s)
 		c->last_session = c->session;
 	else if (s == NULL)
 		c->last_session = NULL;
 	c->session = s;
-	c->flags |= CLIENT_FOCUSED;
+	/*
+	 * A window's focus is only what it says (Focus): one opened or brought
+	 * back behind another program has none, and says nothing until it gains
+	 * it (ATT-55, a replaced window came back in front).
+	 */
+	if (~c->flags & CLIENT_CELLS)
+		c->flags |= CLIENT_FOCUSED;
 
 	if (old != NULL && old->curw != NULL)
 		window_update_focus(old->curw->window);
@@ -565,11 +601,13 @@ server_client_set_session(struct client *c, struct session *s)
 		status_timer_start(c);
 		notify_client("client-session-changed", c);
 		server_redraw_client(c);
-		if (old == NULL) {
+		if (old == NULL)
 			session_set_offer_soon();
-			flight_tell(c);
-		}
-		flight_note("client %s on session %s", c->name, s->name);
+		event_facts_init(&ef, EVENT_CLIENT_SESSION);
+		ef.client = c->id;
+		ef.session = s->id;
+		ef.status = (old == NULL);
+		event_raise(&ef);
 	}
 
 	server_check_unattached();
@@ -580,10 +618,24 @@ server_client_set_session(struct client *c, struct session *s)
 void
 server_client_lost(struct client *c)
 {
+	struct event_facts	 ef;
 	struct client_file	*cf, *cf1;
 	struct client_window	*cw, *cw1;
 
 	c->flags |= CLIENT_DEAD;
+
+	/* A wait-for a move carried for it is waited no longer. */
+	if (cmd_wait_for_cancel(c) != 0)
+		server_client_unref(c);
+
+	/*
+	 * Its wait-roles end, as nobody is left to answer (roles, which hears
+	 * first); a tool's waits and subscriptions end, its requests still
+	 * running (requests).
+	 */
+	event_facts_init(&ef, EVENT_CLIENT_LOST);
+	ef.client = c->id;
+	event_raise(&ef);
 
 	server_client_clear_overlay(c);
 	status_prompt_clear(c);
@@ -2468,9 +2520,11 @@ server_client_is_assume_paste(struct client *c)
 	struct timeval	 tv;
 	int		 t;
 
-	if (c->flags & CLIENT_BRACKETPASTING)
+	/* A window's paste is typed (Paste): its keys are always keys. */
+	if (c->flags & (CLIENT_BRACKETPASTING|CLIENT_CELLS))
 		return (0);
 	if ((t = options_get_number(s->options, "assume-paste-time")) == 0)
+
 		return (0);
 
 	timersub(&c->activity_time, &c->last_activity_time, &tv);
@@ -2489,8 +2543,9 @@ server_client_is_assume_paste(struct client *c)
 }
 
 /* Has the latest client changed? */
-static void
+void
 server_client_update_latest(struct client *c)
+
 {
 	struct window	*w;
 
@@ -2502,7 +2557,7 @@ server_client_update_latest(struct client *c)
 		return;
 	w->latest = c;
 
-	if (options_get_number(w->options, "window-size") == WINDOW_SIZE_LATEST)
+	if (options_get_number(w->options, "tab-size") == WINDOW_SIZE_LATEST)
 		recalculate_size(w, 0);
 
 	notify_client("client-active", c);
@@ -2718,7 +2773,7 @@ try_again:
 		server_status_client(c);
 
 		/* Execute the key binding. */
-		key_trace_took("a key binding");
+		event_raise_name(EVENT_KEY_TAKEN, "a key binding");
 		key_bindings_dispatch(bd, item, c, event, &fs);
 		key_bindings_unref_table(table);
 		goto out;
@@ -2800,11 +2855,15 @@ server_client_handle_key(struct client *c, struct key_event *event)
 {
 	struct session		*s = c->session;
 	struct cmdq_item	*item;
+	struct event_facts	 ef;
 
 	/* Check the client is good to accept input. */
 	if (s == NULL || (c->flags & CLIENT_UNATTACHEDFLAGS))
 		return (0);
-	key_trace_read(event->key);
+	event_facts_init(&ef, EVENT_KEY_READ);
+	ef.client = c->id;
+	ef.key = event->key;
+	event_raise(&ef);
 
 	/*
 	 * Handle theme reporting keys before overlays so they work even when a
@@ -2827,13 +2886,13 @@ server_client_handle_key(struct client *c, struct key_event *event)
 	if (~c->flags & CLIENT_READONLY) {
 		if (c->message_string != NULL) {
 			if (c->message_ignore_keys) {
-				key_trace_took("a message");
+				event_raise_name(EVENT_KEY_TAKEN, "a message");
 				return (0);
 			}
 			status_message_clear(c);
 		}
 		if (c->overlay_key != NULL) {
-			key_trace_took("a menu or popup");
+			event_raise_name(EVENT_KEY_TAKEN, "a menu or popup");
 			switch (c->overlay_key(c, c->overlay_data, event)) {
 			case 0:
 				return (0);
@@ -2844,7 +2903,7 @@ server_client_handle_key(struct client *c, struct key_event *event)
 		}
 		server_client_clear_overlay(c);
 		if (c->prompt_string != NULL) {
-			key_trace_took("the command prompt");
+			event_raise_name(EVENT_KEY_TAKEN, "the command prompt");
 			if (status_prompt_key(c, event->key) == 0)
 				return (0);
 		}
@@ -2867,6 +2926,7 @@ server_client_loop(void)
 	struct window			*w;
 	struct window_pane		*wp;
 	struct window_mode_entry	*wme;
+	struct event_facts		 ef;
 
 	/* Check for window resize. This is done before redrawing. */
 	RB_FOREACH(w, windows, &windows)
@@ -2914,7 +2974,17 @@ server_client_loop(void)
 		TAILQ_FOREACH(wp, &w->panes, entry)
 			window_pane_send_theme_update(wp);
 	}
+
+	/* Send each client drawn through a backend what was drawn for it, whole. */
+	TAILQ_FOREACH(c, &clients, entry) {
+		if (c->tty.backend != NULL && c->tty.backend->flush != NULL &&
+		    !(c->flags & CLIENT_DEAD))
+			c->tty.backend->flush(c->id);
+	}
+	event_facts_init(&ef, EVENT_DRAWN);
+	event_raise(&ef);
 }
+
 
 /* Check if window needs to be resized. */
 static void
@@ -3280,6 +3350,19 @@ server_client_check_exit(struct client *c)
 	}
 	c->flags |= CLIENT_EXITED;
 
+	if (c->flags & CLIENT_CELLS) {
+		/* Its backend says why, and the client goes, backend or not. */
+		if (c->tty.backend != NULL && c->tty.backend->exit != NULL)
+			c->tty.backend->exit(c->id);
+		server_client_set_session(c, NULL);
+		recalculate_sizes();
+		tty_close(&c->tty);
+		proc_kill_peer(c->peer);
+		free(c->exit_session);
+		free(c->exit_message);
+		return;
+	}
+
 	switch (c->exit_type) {
 	case CLIENT_EXIT_RETURN:
 		if (c->exit_message != NULL)
@@ -3343,6 +3426,7 @@ server_client_check_redraw(struct client *c)
 	struct tty		*tty = &c->tty;
 	struct window		*w = c->session->curw->window;
 	struct window_pane	*wp;
+	struct event_facts	 ef;
 	int			 needed, tty_flags, mode = tty->mode;
 	uint64_t		 client_flags = 0;
 	int			 redraw_pane, redraw_scrollbar_only;
@@ -3469,12 +3553,13 @@ server_client_check_redraw(struct client *c)
 			server_client_set_path(c);
 		}
 		screen_redraw_screen(c);
-#ifdef HAVE_AT_PROTOCOL
-		/* What it shows may have moved its spare space (ATT-37). */
-		tty_at_spare_update(c);
-		/* Or be another window, with another effect (ATT-43). */
-		tty_at_background_update(c);
-#endif
+		/*
+		 * What it shows may have moved its spare space (ATT-37), or be
+		 * another window, with another effect (ATT-43).
+		 */
+		event_facts_init(&ef, EVENT_CLIENT_REDRAWN);
+		ef.client = c->id;
+		event_raise(&ef);
 	}
 
 	tty->flags = (tty->flags & ~TTY_NOCURSOR)|(tty_flags & TTY_NOCURSOR);
@@ -3557,6 +3642,17 @@ server_client_dispatch(struct imsg *imsg, void *arg)
 	}
 
 	datalen = imsg->hdr.len - IMSG_HEADER_SIZE;
+
+	/* A message type a piece registered (connection.h) is that piece's. */
+	if (connection_dispatch(c, imsg))
+		return;
+
+	/*
+	 * The window speaks only its own messages (the window link takes them,
+	 * above): it has no console, no files and no command line.
+	 */
+	if (c->flags & (CLIENT_CELLS|CLIENT_TOOL))
+		goto bad;
 
 	switch (imsg->hdr.type) {
 	case MSG_IDENTIFY_CLIENTPID:
@@ -3765,6 +3861,16 @@ server_client_command_done(struct cmdq_item *item, __unused void *data)
 		tty_send_requests(&c->tty);
 	}
 	return (CMD_RETURN_NORMAL);
+}
+
+/*
+ * Whether item, a command client's, is all it has left to run before it exits
+ * (a wait-for waiting on a channel, which a move carries: cmd-wait-for.c).
+ */
+int
+server_client_command_waits_last(struct cmdq_item *item)
+{
+	return (cmdq_waits_last(item, server_client_command_done));
 }
 
 /* Handle command message. */

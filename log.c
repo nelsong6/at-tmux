@@ -93,9 +93,29 @@ log_prune_messages(const char *dir)
 /* The longest value a line keeps whole. */
 #define LOG_VALUE_BYTES 65536
 
+/* The sessions log: ORDOS_LOG's file, else sessions.log in the world's folder. */
+static logline_logger *
+log_record_open(void)
+{
+	const char		*file;
+	char			*dir, *path;
+	logline_logger		*logger;
+
+	if ((file = getenv("ORDOS_LOG")) != NULL && *file != '\0')
+		return (logline_open_file(file));
+	if ((dir = ordos_dir(NULL)) == NULL)
+		return (NULL);
+	xasprintf(&path, "%s/sessions.log", dir);
+	free(dir);
+	logger = logline_open_file(path);
+	free(path);
+	return (logger);
+}
+
 /*
  * Write one line of tmux's log (AHT-204, at-home-tools docs/app-logs.md):
- * %LOCALAPPDATA%\tmux\tmux.log, or the file TMUX_LOG names, which tests and
+ * the world's sessions.log (ordos_dir: %LOCALAPPDATA%\ordos\sessions.log on
+ * Windows), or the file ORDOS_LOG names, which tests and
  * throwaway servers set to keep their lines out of the NAS's pile. Every
  * process of every server writes the same file; each line carries its pid and
  * socket, and logline opens and closes the file for each line, so lines never
@@ -107,13 +127,16 @@ log_prune_messages(const char *dir)
 static void
 log_record(logline_level level, const char *message, va_list ap)
 {
+	struct event_facts	 ef;
+	struct log_fields	 lf;
 	static logline_logger	*logger;
 	logline_field		 fields[LOG_FIELDS];
 	char			*owned[LOG_FIELDS];
 	const char		*key, *value;
+	const char		*keys[LOG_FIELDS], *values[LOG_FIELDS];
 	size_t			 n = 0, i;
 
-	if (logger == NULL && (logger = logline_open("tmux", "TMUX_LOG")) == NULL)
+	if (logger == NULL && (logger = log_record_open()) == NULL)
 		return;
 	while (n < LOG_FIELDS - 1 && (key = va_arg(ap, const char *)) != NULL) {
 		if ((value = va_arg(ap, const char *)) == NULL)
@@ -128,6 +151,25 @@ log_record(logline_level level, const char *message, va_list ap)
 	fields[n].key = "socket";
 	fields[n].value = socket_path;
 	logline_log(logger, level, message, fields, n + 1);
+	/*
+	 * An error line is told to whoever subscribed to it (ErrorLogged), with
+	 * the values as masked here, so no reader re-reads the log (kb
+	 * ordos-no-polling-between-our-pieces). Only the sessions role has
+	 * subscribers.
+	 */
+	if (level == LOGLINE_ERROR) {
+		for (i = 0; i <= n; i++) {
+			keys[i] = fields[i].key;
+			values[i] = fields[i].value;
+		}
+		lf.keys = keys;
+		lf.values = values;
+		lf.n = n + 1;
+		event_facts_init(&ef, EVENT_ERROR_LOGGED);
+		ef.text = message;
+		ef.data = &lf;
+		event_raise(&ef);
+	}
 	for (i = 0; i < n; i++)
 		free(owned[i]);
 }
@@ -188,7 +230,7 @@ log_open(const char *name)
 		return;
 	log_close();
 
-	xasprintf(&path, "tmux-%s-%ld.log", name, (long)getpid());
+	xasprintf(&path, "ordos-%s-%ld.log", name, (long)getpid());
 	log_file = fopen(path, "a");
 	free(path);
 	if (log_file == NULL)
@@ -267,13 +309,20 @@ log_debug(const char *msg, ...)
 	va_end(ap);
 }
 
+/* Log a debug message from a va_list (the platform's lines). */
+void
+log_vdebug(const char *msg, va_list ap)
+{
+	log_vwrite(msg, ap, "");
+}
+
 static void
 log_flight_fatal(const char *msg, va_list ap)
 {
 	char	 why[256];
 
 	vsnprintf(why, sizeof why, msg, ap);
-	flight_crashed(why);
+	server_crashing(why);
 }
 
 /* Log a critical error with error string and die. */

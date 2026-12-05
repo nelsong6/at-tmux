@@ -35,6 +35,8 @@ static enum cmd_retval		cmd_set_option_exec(struct cmd *,
 const struct cmd_entry cmd_set_option_entry = {
 	.name = "set-option",
 	.alias = "set",
+	.noun = "option",
+	.verb = "set",
 
 	.args = { "aFgopqst:uUw", 1, 2, cmd_set_option_args_parse },
 	.usage = "[-aFgopqsuUw] " CMD_TARGET_PANE_USAGE " option [value]",
@@ -61,6 +63,8 @@ const struct cmd_entry cmd_set_window_option_entry = {
 const struct cmd_entry cmd_set_hook_entry = {
 	.name = "set-hook",
 	.alias = NULL,
+	.noun = "hook",
+	.verb = "set",
 
 	.args = { "agpRt:uw", 1, 2, cmd_set_option_args_parse },
 	.usage = "[-agpRuw] " CMD_TARGET_PANE_USAGE " hook [command]",
@@ -89,6 +93,8 @@ cmd_set_option_exec(struct cmd *self, struct cmdq_item *item)
 	struct window_pane		*loop;
 	struct options			*oo;
 	struct options_entry		*parent, *o, *po;
+	struct args_value		*av;
+	struct cmd_list			*commands = NULL;
 	char				*name, *argument, *expanded = NULL;
 	char				*cause;
 	const char			*value;
@@ -107,6 +113,9 @@ cmd_set_option_exec(struct cmd *self, struct cmdq_item *item)
 		return (CMD_RETURN_NORMAL);
 	}
 
+	/* What changes is reported to tools once, as it ends up (options.c). */
+	options_change_begin();
+
 	/* Parse option name and index. */
 	name = options_match(argument, &idx, &ambiguous);
 	if (name == NULL) {
@@ -120,14 +129,23 @@ cmd_set_option_exec(struct cmd *self, struct cmdq_item *item)
 	}
 	if (args_count(args) < 2)
 		value = NULL;
-	else
+	else {
 		value = args_string(args, 1);
+		/*
+		 * A hook given commands, not text (a tool's typed actions):
+		 * they are kept as they are, not printed and parsed again.
+		 */
+		av = args_value(args, 1);
+		if (cmd_get_entry(self) == &cmd_set_hook_entry &&
+		    av->type == ARGS_COMMANDS)
+			commands = av->cmdlist;
+	}
 	if (value != NULL && args_has(args, 'F')) {
 		expanded = format_single_from_target(item, value);
 		value = expanded;
 	}
 	if ((cmdq_get_flags(item) & CMDQ_STATE_LOWTRUST) &&
-	    server_low_option(name, idx, args_has(args, 'u') ? NULL : value,
+	    command_gate_option(name, idx, args_has(args, 'u') ? NULL : value,
 	    &cause) != 0) {
 		cmdq_error(item, "%s", cause);
 		free(cause);
@@ -214,7 +232,16 @@ cmd_set_option_exec(struct cmd *self, struct cmdq_item *item)
 		}
 		if (o == NULL)
 			o = options_empty(oo, options_table_entry(parent));
-		if (idx == -1) {
+		if (commands != NULL) {
+			if (idx == -1 && !append)
+				options_array_clear(o);
+			if (options_array_add_commands(o, idx, commands,
+			    &cause) != 0) {
+				cmdq_error(item, "%s", cause);
+				free(cause);
+				goto fail;
+			}
+		} else if (idx == -1) {
 			if (!append)
 				options_array_clear(o);
 			if (options_array_assign(o, value, &cause) != 0) {
@@ -233,12 +260,14 @@ cmd_set_option_exec(struct cmd *self, struct cmdq_item *item)
 	options_push_changes(name);
 
 out:
+	options_change_end();
 	free(argument);
 	free(expanded);
 	free(name);
 	return (CMD_RETURN_NORMAL);
 
 fail:
+	options_change_end();
 	free(argument);
 	free(expanded);
 	free(name);

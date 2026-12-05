@@ -90,14 +90,34 @@ cmd_find_inside_pane(struct client *c)
 		return (NULL);
 
 	RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
-		if (wp->fd != -1 && strcmp(wp->tty, c->ttyname) == 0)
+		if (wp->fd != -1 && *c->ttyname != '\0' &&
+		    strcmp(wp->tty, c->ttyname) == 0)
+
 			break;
 	}
 	if (wp == NULL) {
-		envent = environ_find(c->environ, "TMUX_PANE");
+		envent = environ_find(c->environ, "ORDOS_PANE");
 		if (envent != NULL)
 			wp = window_pane_find_by_id_str(envent->value);
 	}
+#ifdef _WIN32
+	/*
+	 * Neither a terminal nor ORDOS_PANE: the pane whose job holds the
+	 * client's process. A shell that was in a pane before the world was
+	 * ordos (carried over by upgrade-server) has no ORDOS_PANE, but it and
+	 * everything it starts are in the pane's job (kb
+	 * ordos-container-is-lifetime).
+	 */
+	if (wp == NULL && c->pid > 0) {
+		pid_t	holder;
+		u_int	id;
+
+		holder = win32_job_holder(c->pid);
+		if (holder != 0 && (id = pane_of_process((long)holder, NULL, 0,
+		    NULL)) != ORDOS_NONE)
+			wp = window_pane_find_by_id(id);
+	}
+#endif
 	if (wp != NULL)
 		log_debug("%s: got pane %%%u (%s)", __func__, wp->id, wp->tty);
 	return (wp);
@@ -922,6 +942,14 @@ unknown_pane:
 	return (cmd_find_from_nothing(fs, flags));
 }
 
+/* A tool asked for a target that does not exist: its error says so by kind. */
+static void
+cmd_find_not_found(struct cmdq_item *item)
+{
+	if (item != NULL && answer_wanted((struct command_item *)item))
+		answer_not_found(item);
+}
+
 /*
  * Split target into pieces and resolve for the given type. Fills in the given
  * state. Returns 0 on success or -1 on error.
@@ -938,9 +966,18 @@ cmd_find_target(struct cmd_find_state *fs, struct cmdq_item *item,
 	const char		*session, *window, *pane, *s;
 	int			 window_only = 0, pane_only = 0;
 
-	/* Can fail flag implies quiet. */
-	if (flags & CMD_FIND_CANFAIL)
-		flags |= CMD_FIND_QUIET;
+	/*
+	 * Can fail flag implies quiet. But a target a tool names must exist:
+	 * the tool is told it does not, by kind, not given the command's quiet
+	 * fallback.
+	 */
+	if (flags & CMD_FIND_CANFAIL) {
+		if (target != NULL && *target != '\0' && item != NULL &&
+		    answer_wanted((struct command_item *)item))
+			flags &= ~CMD_FIND_CANFAIL;
+		else
+			flags |= CMD_FIND_QUIET;
+	}
 
 	/* Log the arguments. */
 	if (type == CMD_FIND_PANE)
@@ -1013,7 +1050,7 @@ cmd_find_target(struct cmd_find_state *fs, struct cmdq_item *item,
 		goto found;
 	}
 
-	/* {caller} is the pane the command was run from (its TMUX_PANE). */
+	/* {caller} is the pane the command was run from (its ORDOS_PANE). */
 	if (strcmp(target, "{caller}") == 0) {
 		wp = cmd_find_inside_pane(cmdq_get_client(item));
 		if (wp == NULL || cmd_find_from_pane(fs, wp, flags) != 0) {
@@ -1259,16 +1296,19 @@ found:
 no_session:
 	if (~flags & CMD_FIND_QUIET)
 		cmdq_error(item, "can't find session: %s", session);
+	cmd_find_not_found(item);
 	goto error;
 
 no_window:
 	if (~flags & CMD_FIND_QUIET)
 		cmdq_error(item, "can't find window: %s", window);
+	cmd_find_not_found(item);
 	goto error;
 
 no_pane:
 	if (~flags & CMD_FIND_QUIET)
 		cmdq_error(item, "can't find pane: %s", pane);
+	cmd_find_not_found(item);
 	goto error;
 }
 

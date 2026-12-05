@@ -57,6 +57,9 @@ struct tmuxproc {
 	TAILQ_HEAD(, tmuxpeer) peers;
 };
 
+/* The largest message either side sends (the language's MAX_FRAME). */
+#define PROC_MAX_MESSAGE ((64U << 20) - IMSG_HEADER_SIZE)
+
 struct tmuxpeer {
 	struct tmuxproc	*parent;
 
@@ -73,7 +76,6 @@ struct tmuxpeer {
 	TAILQ_ENTRY(tmuxpeer) entry;
 };
 
-static int	peer_check_version(struct tmuxpeer *, struct imsg *);
 static void	proc_update_event(struct tmuxpeer *);
 
 static void
@@ -96,11 +98,6 @@ proc_event_cb(__unused int fd, short events, void *arg)
 			if (n == 0)
 				break;
 			log_debug("peer %p message %d", peer, imsg.hdr.type);
-
-			if (peer_check_version(peer, &imsg) != 0) {
-				imsg_free(&imsg);
-				break;
-			}
 
 			peer->dispatchcb(&imsg, peer->arg);
 			imsg_free(&imsg);
@@ -139,23 +136,6 @@ proc_signal_cb(int signo, __unused short events, void *arg)
 #endif
 }
 
-static int
-peer_check_version(struct tmuxpeer *peer, struct imsg *imsg)
-{
-	int	version;
-
-	version = imsg->hdr.peerid & 0xff;
-	if (imsg->hdr.type != MSG_VERSION && version != PROTOCOL_VERSION) {
-		log_debug("peer %p bad version %d", peer, version);
-
-		proc_send(peer, MSG_VERSION, -1, NULL, 0);
-		peer->flags |= PEER_BAD;
-
-		return (-1);
-	}
-	return (0);
-}
-
 static void
 proc_update_event(struct tmuxpeer *peer)
 {
@@ -183,7 +163,8 @@ proc_send(struct tmuxpeer *peer, enum msgtype type, int fd, const void *buf,
 		return (-1);
 	log_debug("sending message %d to peer %p (%zu bytes)", type, peer, len);
 
-	retval = imsg_compose(ibuf, type, PROTOCOL_VERSION, -1, fd, vp, len);
+	/* No version: the roles are one build, so none checks another. */
+	retval = imsg_compose(ibuf, type, 0, -1, fd, vp, len);
 	if (retval != 1)
 		return (-1);
 	proc_update_event(peer);
@@ -354,6 +335,9 @@ proc_add_peer(struct tmuxproc *tp, int fd,
 	if (imsgbuf_init(&peer->ibuf, fd) == -1)
 		fatal("imsgbuf_init");
 	imsgbuf_allow_fdpass(&peer->ibuf);
+	/* A window's picture or whole screen is one message, never chunked. */
+	if (imsgbuf_set_maxsize(&peer->ibuf, PROC_MAX_MESSAGE) == -1)
+		fatal("imsgbuf_set_maxsize");
 	event_set(&peer->event, fd, EV_READ, proc_event_cb, peer);
 
 	if (getpeereid(fd, &peer->uid, &gid) != 0)
@@ -364,6 +348,13 @@ proc_add_peer(struct tmuxproc *tp, int fd,
 
 	proc_update_event(peer);
 	return (peer);
+}
+
+/* Messages queued to a peer and not yet written. */
+u_int
+proc_peer_queued(struct tmuxpeer *peer)
+{
+	return (imsgbuf_queuelen(&peer->ibuf));
 }
 
 void
@@ -423,7 +414,8 @@ proc_fork_and_daemon(int *fd)
 	if (win32_socketpair(AF_INET, SOCK_STREAM, 0, pair) != 0)
 		fatal("socketpair failed");
 
-	GetModuleFileNameA(NULL, exepath, sizeof exepath);
+	if (platform_self_path(exepath, sizeof exepath) != 0)
+		fatal("can't find this program's own file");
 
 	/*
 	 * Launch server process detached.

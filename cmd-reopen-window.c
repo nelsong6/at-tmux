@@ -31,6 +31,8 @@ static enum cmd_retval	cmd_reopen_window_exec(struct cmd *,
 const struct cmd_entry cmd_reopen_window_entry = {
 	.name = "reopen-window",
 	.alias = NULL,
+	.noun = "tab",
+	.verb = "reopen",
 
 	.args = { "d", 0, 0, NULL },
 	.usage = "[-d]",

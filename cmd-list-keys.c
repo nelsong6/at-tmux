@@ -35,6 +35,8 @@ static enum cmd_retval	cmd_list_keys_commands(struct cmd *,
 const struct cmd_entry cmd_list_keys_entry = {
 	.name = "list-keys",
 	.alias = "lsk",
+	.noun = "key",
+	.verb = "list",
 
 	.args = { "1aNP:T:", 0, 1, NULL },
 	.usage = "[-1aN] [-P prefix-string] [-T key-table] [key]",
@@ -46,8 +48,10 @@ const struct cmd_entry cmd_list_keys_entry = {
 const struct cmd_entry cmd_list_commands_entry = {
 	.name = "list-commands",
 	.alias = "lscm",
+	.noun = "command",
+	.verb = "list",
 
-	.args = { "F:", 0, 1, NULL },
+	.args = { "F:", 0, -1, NULL },
 	.usage = "[-F format] [command]",
 
 	.flags = CMD_STARTSERVER|CMD_AFTERHOOK,
@@ -301,9 +305,9 @@ cmd_list_keys_exec(struct cmd *self, struct cmdq_item *item)
 
 			if (args_has(args, '1') && tc != NULL) {
 				status_message_set(tc, -1, 1, 0, 0,
-				    "bind-key %s", tmp);
+				    "key bind %s", tmp);
 			} else
-				cmdq_print(item, "bind-key %s", tmp);
+				cmdq_print(item, "key bind %s", tmp);
 			free(key);
 
 			if (args_has(args, '1'))
@@ -323,19 +327,35 @@ out:
 	return (CMD_RETURN_NORMAL);
 }
 
+/*
+ * One command: by the name it is spoken by (its noun and verb, or a spelling
+ * of it), with the names it is still found by until they go (ORD-23).
+ */
 static void
-cmd_list_single_command(const struct cmd_entry *entry, struct format_tree *ft,
-    const char *template, struct cmdq_item *item)
+cmd_list_single_command(const struct cmd_entry *entry, const char *spoken,
+    struct format_tree *ft, const char *template, struct cmdq_item *item)
 {
 	const char	*s;
-	char		*line;
+	char		*line, *old;
 
-	format_add(ft, "command_list_name", "%s", entry->name);
+	format_add(ft, "command_list_name", "%s", spoken);
+	format_add(ft, "command_list_noun", "%s",
+	    entry->noun == NULL ? "" : entry->noun);
+	format_add(ft, "command_list_verb", "%s",
+	    entry->verb == NULL ? "" : entry->verb);
 	if (entry->alias != NULL)
 		s = entry->alias;
 	else
 		s = "";
 	format_add(ft, "command_list_alias", "%s", s);
+	if (strcmp(spoken, entry->name) == 0)
+		old = xstrdup(s);
+	else if (*s != '\0')
+		xasprintf(&old, "%s, %s", entry->name, s);
+	else
+		old = xstrdup(entry->name);
+	format_add(ft, "command_list_old_names", "%s", old);
+	free(old);
 	if (entry->usage != NULL)
 		s = entry->usage;
 	else
@@ -355,27 +375,53 @@ cmd_list_keys_commands(struct cmd *self, struct cmdq_item *item)
 	const struct cmd_entry	**entryp;
 	const struct cmd_entry	 *entry;
 	struct format_tree	 *ft;
-	const char		 *template,  *command;
-	char			 *cause;
+	const char		 *template, *words[3], *spelling;
+	char			 *cause, *typed, flag;
+	u_int			  nwords, used, i;
 
 	if ((template = args_get(args, 'F')) == NULL) {
 		template = "#{command_list_name}"
-		    "#{?command_list_alias, (#{command_list_alias}),} "
+		    "#{?command_list_old_names, (#{command_list_old_names}),} "
 		    "#{command_list_usage}";
 	}
 
 	ft = format_create(cmdq_get_client(item), item, FORMAT_NONE, 0);
 	format_defaults(ft, NULL, NULL, NULL, NULL);
 
-	command = args_string(args, 0);
-	if (command == NULL) {
-		for (entryp = cmd_table; *entryp != NULL; entryp++)
-			cmd_list_single_command(*entryp, ft, template, item);
+	if (args_count(args) == 0) {
+		for (entryp = cmd_table; *entryp != NULL; entryp++) {
+			entry = *entryp;
+			cmd_list_single_command(entry, cmd_entry_spoken(entry),
+			    ft, template, item);
+			for (i = 0; (spelling = cmd_entry_spelling(entry, i)) !=
+			    NULL; i++) {
+				if (strcmp(spelling, cmd_entry_spoken(entry)) != 0)
+					cmd_list_single_command(entry, spelling,
+					    ft, template, item);
+			}
+		}
 	} else {
-		entry = cmd_find(command, &cause);
-		if (entry != NULL)
-			cmd_list_single_command(entry, ft, template, item);
-		else {
+		nwords = args_count(args);
+		if (nwords > nitems(words))
+			nwords = nitems(words);
+		for (i = 0; i < nwords; i++)
+			words[i] = args_string(args, i);
+		entry = cmd_find_words(nwords, words, &used, &flag, &cause);
+		if (entry != NULL && used != args_count(args)) {
+			xasprintf(&cause, "unknown command: %s",
+			    args_string(args, 0));
+			entry = NULL;
+		}
+		if (entry != NULL && used == 1) {
+			cmd_list_single_command(entry, cmd_entry_spoken(entry),
+			    ft, template, item);
+		} else if (entry != NULL) {
+			xasprintf(&typed, "%s %s%s%s", words[0], words[1],
+			    used == 3 ? " " : "", used == 3 ? words[2] : "");
+			cmd_list_single_command(entry, typed, ft, template,
+			    item);
+			free(typed);
+		} else {
 			cmdq_error(item, "%s", cause);
 			free(cause);
 			format_free(ft);

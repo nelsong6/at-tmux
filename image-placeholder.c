@@ -195,9 +195,7 @@ image_virtual_free(struct image *im)
 {
 	struct screen	*s = im->s;
 
-#ifdef HAVE_AT_PROTOCOL
-	tty_at_drop(im);
-#endif
+	draw_dialect_drop(im->at_id);
 	TAILQ_REMOVE(&s->virtual_images, im, entry);
 	s->virtual_image_count--;
 	sixel_free(im->data);
@@ -205,13 +203,29 @@ image_virtual_free(struct image *im)
 	free(im);
 }
 
-/* An at_id no other virtual image in the server has. */
+/* The last at_id given, or carried by upgrade-server. */
+static u_int	image_at_id_last;
+
+/* An at_id no other image in the server has. */
 u_int
 image_virtual_next_at_id(void)
 {
-	static u_int	last;
+	return (++image_at_id_last);
+}
 
-	return (++last);
+/* An at_id carried by upgrade-server: none given later is the same. */
+void
+image_at_id_taken(u_int id)
+{
+	if (id > image_at_id_last)
+		image_at_id_last = id;
+}
+
+/* The same, for a piece (draw.h). */
+void
+draw_picture_id_taken(u_int id)
+{
+	image_at_id_taken(id);
 }
 
 /* The virtual image with an ID, if the screen has one. */
@@ -317,7 +331,8 @@ tty_draw_placeholders(struct tty *tty, struct screen *s, u_int px, u_int py,
 		return;
 	if (tty->xpixel == 0 || tty->ypixel == 0)
 		return;
-	if (!tty->at_speaks && (~tty->term->flags & TERM_SIXEL) &&
+	if (!draw_dialect_speaks(tty->client->id) &&
+	    (~tty->term->flags & TERM_SIXEL) &&
 	    !tty_term_has(tty->term, TTYC_SXL))
 		return;
 
@@ -343,12 +358,12 @@ tty_draw_placeholders(struct tty *tty, struct screen *s, u_int px, u_int py,
 			continue;
 		log_debug("%s: id=%u row=%u cols %u-%u at %u,%u", __func__,
 		    id, row, col, col + run, atx + start, aty);
-#ifdef HAVE_AT_PROTOCOL
-		if (tty->at_speaks && im->pixels != NULL) {
-			tty_at_place(tty, im, atx + start, aty, col, row, run, 1);
+		if (draw_dialect_speaks(tty->client->id) &&
+		    image_pixels(im) == 0) {
+			draw_dialect_place(tty->client->id, im, atx + start,
+			    aty, col, row, run, 1);
 			continue;
 		}
-#endif
 		if ((~tty->term->flags & TERM_SIXEL) &&
 		    !tty_term_has(tty->term, TTYC_SXL))
 			continue;

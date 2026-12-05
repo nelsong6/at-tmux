@@ -30,22 +30,24 @@
  */
 
 #define LIST_WINDOWS_TEMPLATE					\
-	"#{window_index}: #{window_name}#{window_raw_flags} "	\
-	"(#{window_panes} panes) "				\
-	"[#{window_width}x#{window_height}] "			\
-	"[layout #{window_layout}] #{window_id}"		\
-	"#{?window_active, (active),}";
+	"#{tab_index}: #{tab_name}#{tab_raw_flags} "	\
+	"(#{tab_panes} panes) "				\
+	"[#{tab_width}x#{tab_height}] "			\
+	"[layout #{tab_layout}] #{tab_id}"		\
+	"#{?tab_active, (active),}";
 #define LIST_WINDOWS_WITH_SESSION_TEMPLATE			\
 	"#{session_name}:"					\
-	"#{window_index}: #{window_name}#{window_raw_flags} "	\
-	"(#{window_panes} panes) "				\
-	"[#{window_width}x#{window_height}] "
+	"#{tab_index}: #{tab_name}#{tab_raw_flags} "	\
+	"(#{tab_panes} panes) "				\
+	"[#{tab_width}x#{tab_height}] "
 
 static enum cmd_retval	cmd_list_windows_exec(struct cmd *, struct cmdq_item *);
 
 const struct cmd_entry cmd_list_windows_entry = {
 	.name = "list-windows",
 	.alias = "lsw",
+	.noun = "tab",
+	.verb = "list",
 
 	.args = { "aF:f:O:rt:", 0, 0, NULL },
 	.usage = "[-ar] [-F format] [-f filter] [-O order]"
@@ -71,6 +73,7 @@ cmd_list_windows_exec(struct cmd *self, struct cmdq_item *item)
 	int			 flag;
 	struct sort_criteria	 sort_crit;
 
+	answer_list(item);
 	template = args_get(args, 'F');
 	filter = args_get(args, 'f');
 
@@ -100,7 +103,9 @@ cmd_list_windows_exec(struct cmd *self, struct cmdq_item *item)
 			free(expanded);
 		} else
 			flag = 1;
-		if (flag) {
+		if (flag && answer_wanted((struct command_item *)item))
+			answer_add_record(item, ft); /* a tool's List */
+		else if (flag) {
 			line = format_expand(ft, template);
 			cmdq_print(item, "%s", line);
 			free(line);

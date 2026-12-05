@@ -28,6 +28,8 @@ static enum cmd_retval	cmd_toggle_single_window_exec(struct cmd *,
 const struct cmd_entry cmd_toggle_status_bars_entry = {
 	.name = "toggle-status-bars",
 	.alias = NULL,
+	.noun = "bar",
+	.verb = "toggle",
 
 	.args = { "t:", 0, 0, NULL },
 	.usage = CMD_TARGET_SESSION_USAGE,
@@ -67,6 +69,8 @@ const struct cmd_entry cmd_toggle_session_bar_entry = {
 const struct cmd_entry cmd_toggle_single_window_entry = {
 	.name = "toggle-single-window",
 	.alias = NULL,
+	.noun = "tab",
+	.verb = "toggle-single",
 
 	.args = { "", 0, 0, NULL },
 	.usage = "",
@@ -87,16 +91,16 @@ cmd_toggle_status_bars_exec(struct cmd *self, struct cmdq_item *item)
 		enabled = (s->statuslines == 0);
 		options_set_number(oo, "status", enabled);
 		if (enabled) {
-			options_set_number(oo, "status-window-bar", 1);
+			options_set_number(oo, "status-tab-bar", 1);
 			options_set_number(oo, "status-session-bar", 1);
 		}
 	} else {
 		if (cmd_get_entry(self) == &cmd_toggle_window_bar_entry) {
-			name = "status-window-bar";
+			name = "status-tab-bar";
 			other = "status-session-bar";
 		} else {
 			name = "status-session-bar";
-			other = "status-window-bar";
+			other = "status-tab-bar";
 		}
 		enabled = options_get_number(oo, "status") != 0;
 		if (!enabled)
@@ -113,7 +117,7 @@ static enum cmd_retval
 cmd_toggle_single_window_exec(__unused struct cmd *self,
     __unused struct cmdq_item *item)
 {
-	const char	*name = "status-single-window";
+	const char	*name = "status-single-tab";
 
 	options_set_number(global_s_options, name,
 	    !options_get_number(global_s_options, name));

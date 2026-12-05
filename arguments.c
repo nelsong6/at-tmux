@@ -719,6 +719,29 @@ args_values(struct args *args)
 	return (args->values);
 }
 
+/*
+ * Replace the arguments from idx on with one string, which is taken (the
+ * cutover's bridge: bind-key's command words become that command's text).
+ */
+void
+args_replace_tail(struct args *args, u_int idx, char *s)
+{
+	u_int	i;
+
+	if (idx > args->count)
+		fatalx("argument out of range");
+	for (i = idx; i < args->count; i++)
+		args_free_value(&args->values[i]);
+	if (idx == args->count) {
+		args->values = xrecallocarray(args->values, args->count,
+		    args->count + 1, sizeof *args->values);
+	}
+	memset(&args->values[idx], 0, sizeof args->values[idx]);
+	args->values[idx].type = ARGS_STRING;
+	args->values[idx].string = s;
+	args->count = idx + 1;
+}
+
 /* Get argument value. */
 struct args_value *
 args_value(struct args *args, u_int idx)
@@ -735,6 +758,21 @@ args_string(struct args *args, u_int idx)
 	if (idx >= args->count)
 		return (NULL);
 	return (args_value_as_string(&args->values[idx]));
+}
+
+/* Replace a positional argument with a string (a hook's event fills it). */
+void
+args_set_string(struct args *args, u_int idx, const char *s)
+{
+	struct args_value	*value;
+
+	if (idx >= args->count)
+		return;
+	value = &args->values[idx];
+	args_free_value(value);
+	memset(value, 0, sizeof *value);
+	value->type = ARGS_STRING;
+	value->string = xstrdup(s);
 }
 
 /* Make a command now. */
@@ -864,16 +902,25 @@ args_make_commands_get_command(struct args_command_state *state)
 {
 	struct cmd	*first;
 	int		 n;
+	size_t		 m;
 	char		*s;
 
 	if (state->cmdlist != NULL) {
 		first = cmd_list_first(state->cmdlist);
 		if (first == NULL)
 			return (xstrdup(""));
-		return (xstrdup(cmd_get_entry(first)->name));
+		return (xstrdup(cmd_entry_spoken(cmd_get_entry(first))));
 	}
 	n = strcspn(state->cmd, " ,");
 	xasprintf(&s, "%.*s", n, state->cmd);
+	/* A noun's command is named by its noun and verb. */
+	if (cmd_is_noun(s) && state->cmd[n] == ' ') {
+		m = strcspn(state->cmd + n + 1, " ,");
+		if (m != 0) {
+			free(s);
+			xasprintf(&s, "%.*s", (int)(n + 1 + m), state->cmd);
+		}
+	}
 	return (s);
 }
 

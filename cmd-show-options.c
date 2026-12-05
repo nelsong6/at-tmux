@@ -37,6 +37,8 @@ static enum cmd_retval	cmd_show_options_all(struct cmd *, struct cmdq_item *,
 const struct cmd_entry cmd_show_options_entry = {
 	.name = "show-options",
 	.alias = "show",
+	.noun = "option",
+	.verb = "show",
 
 	.args = { "AgHpqst:vw", 0, 1, NULL },
 	.usage = "[-AgHpqsvw] " CMD_TARGET_PANE_USAGE " [option]",
@@ -63,6 +65,8 @@ const struct cmd_entry cmd_show_window_options_entry = {
 const struct cmd_entry cmd_show_hooks_entry = {
 	.name = "show-hooks",
 	.alias = NULL,
+	.noun = "hook",
+	.verb = "show",
 
 	.args = { "gpt:w", 0, 1, NULL },
 	.usage = "[-gpw] " CMD_TARGET_PANE_USAGE " [hook]",
@@ -84,6 +88,7 @@ cmd_show_options_exec(struct cmd *self, struct cmdq_item *item)
 	struct options_entry		*o;
 
 	window = (cmd_get_entry(self) == &cmd_show_window_options_entry);
+	answer_options(item);
 
 	if (args_count(args) == 0) {
 		scope = options_scope_from_flags(args, window, target, &oo,
@@ -174,6 +179,11 @@ cmd_show_options_print(struct cmd *self, struct cmdq_item *item,
 		}
 	}
 
+	/* A tool's answer is each option, typed. */
+	if (answer_add_option(item, o, name, idx, parent)) {
+		free(tmp);
+		return;
+	}
 	value = options_to_string(o, idx, 0);
 	if (args_has(args, 'v'))
 		cmdq_print(item, "%s", value);

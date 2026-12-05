@@ -31,6 +31,8 @@ static enum cmd_retval	cmd_move_window_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_move_window_entry = {
 	.name = "move-window",
 	.alias = "movew",
+	.noun = "tab",
+	.verb = "move",
 
 	.args = { "abdkrs:t:", 0, 0, NULL },
 	.usage = "[-abdkr] " CMD_SRCDST_WINDOW_USAGE,
@@ -45,6 +47,8 @@ const struct cmd_entry cmd_move_window_entry = {
 const struct cmd_entry cmd_link_window_entry = {
 	.name = "link-window",
 	.alias = "linkw",
+	.noun = "tab",
+	.verb = "link",
 
 	.args = { "abdks:t:", 0, 0, NULL },
 	.usage = "[-abdk] " CMD_SRCDST_WINDOW_USAGE,
@@ -113,7 +117,7 @@ cmd_move_window_exec(struct cmd *self, struct cmdq_item *item)
 	 * session already has the correct winlink id to us, either
 	 * automatically or specified by -s.
 	 */
-	if (!sflag && options_get_number(src->options, "renumber-windows"))
+	if (!sflag && options_get_number(src->options, "renumber-tabs"))
 		session_renumber_windows(src);
 
 	recalculate_sizes();

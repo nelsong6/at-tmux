@@ -34,6 +34,8 @@ static enum cmd_retval	cmd_kill_server_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_kill_server_entry = {
 	.name = "kill-server",
 	.alias = NULL,
+	.noun = "ordos",
+	.verb = "end",
 
 	.args = { "", 0, 0, NULL },
 	.usage = "",

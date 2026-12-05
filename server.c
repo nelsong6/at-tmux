@@ -294,6 +294,61 @@ fail:
 #endif
 }
 
+#ifdef HAVE_SERVER_UPGRADE
+/*
+ * A server upgrade-server moved here runs with the socket the build before
+ * gave it (-S), which that build may have named otherwise. Serve under this
+ * build's own name for the same label, where the world's language dials it,
+ * and close the one carried over. When the two are the same, nothing moves.
+ */
+static int
+server_own_endpoint(int fd, uint64_t flags)
+{
+	const char	*old = socket_path;
+	char		*own, *cause = NULL;
+#ifndef _WIN32
+	int		 newfd;
+#endif
+
+	own = socket_label_path(socket_label(old), &cause);
+	if (own == NULL) {
+		log_debug("upgrade: no socket of this build's for %s: %s", old,
+		    cause);
+		free(cause);
+		return (fd);
+	}
+	if (strcmp(own, old) == 0) {
+		free(own);
+		return (fd);
+	}
+	log_debug("upgrade: serving at %s, not %s", own, old);
+	log_event("upgrade-server takes over", "step", "serving under this "
+	    "build's name", "at", own, "not", old, (char *)NULL);
+#ifdef _WIN32
+	(void)flags;
+	if (win32_ipc_rename(own) != 0) {
+		log_debug("upgrade: can't make the pipes for %s", own);
+		free(own);
+		return (fd);
+	}
+	socket_path = own;
+	return (fd);
+#else
+	socket_path = own;
+	if ((newfd = server_create_socket(flags, &cause)) == -1) {
+		log_debug("upgrade: %s", cause);
+		free(cause);
+		socket_path = old;
+		free(own);
+		return (fd);
+	}
+	close(fd);
+	unlink(old);
+	return (newfd);
+#endif
+}
+#endif
+
 /* Tidy up every hour. */
 static void
 server_tidy_event(__unused int fd, __unused short events, __unused void *data)
@@ -324,6 +379,11 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 	struct client	*c = NULL;
 	char		*cause = NULL;
 	struct timeval	 tv = { .tv_sec = 3600 };
+	struct event_facts ef;
+	int		 handed;
+#ifdef HAVE_SYSTEMD
+	char		*activated = NULL;
+#endif
 
 #ifndef _WIN32
 	sigfillset(&set);
@@ -340,6 +400,7 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 	}
 	proc_clear_signals(client, 0);
 	server_client_flags = flags;
+	server_low_register();
 
 	if (event_reinit(base) != 0)
 		fatalx("event_reinit failed");
@@ -348,6 +409,14 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 	proc_set_signals(server_proc, server_signal);
 #ifndef _WIN32
 	sigprocmask(SIG_SETMASK, &oldset, NULL);
+#else
+	/*
+	 * Ctrl+C pressed in a pane ends its program, however the world was
+	 * started: a starter in a new process group (an SSH session's, a task's)
+	 * marks Ctrl+C ignored, and the mark passes to every pane's program
+	 * from here (a ping under cmd went on through Ctrl+C, ORD-17).
+	 */
+	SetConsoleCtrlHandler(NULL, FALSE);
 #endif
 
 	if (log_get_level() > 1)
@@ -366,18 +435,23 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 	TAILQ_INIT(&message_log);
 	gettimeofday(&start_time, NULL);
 
-	/* A recording belongs to one server and those it upgrades into. */
-	if (getenv("TMUX_UPGRADE") == NULL)
-		tty_record_remove();
+	/* Whether this server is one an older build handed over. */
+	handed = (getenv("TMUX_UPGRADE") != NULL);
 
 #ifdef HAVE_SERVER_UPGRADE
+	server_upgrade_register();
 	if (getenv("TMUX_UPGRADE") != NULL) {
-		server_fd = server_upgrade_restore();
+		server_fd = handover_restore_run();
+		server_fd = server_own_endpoint(server_fd, flags);
 		setblocking(server_fd, 0);
 	} else
 #endif
 #ifdef HAVE_SYSTEMD
-	server_fd = systemd_create_socket(flags, &cause);
+	server_fd = systemd_create_socket(&activated, &cause);
+	if (server_fd >= 0)
+		socket_path = activated;
+	else if (server_fd == -2)
+		server_fd = server_create_socket(flags, &cause);
 #else
 	server_fd = server_create_socket(flags, &cause);
 #endif
@@ -387,6 +461,9 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 		c = server_client_create(fd);
 #ifndef _WIN32
 	else
+		options_set_number(global_options, "exit-empty", 0);
+#else
+	else if (server_keep_empty)
 		options_set_number(global_options, "exit-empty", 0);
 #endif
 
@@ -411,8 +488,17 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 
 	server_acl_init();
 
-	flight_start();
+	event_facts_init(&ef, EVENT_SERVER_STARTED);
+	ef.status = handed;
+	event_raise(&ef);
 	server_add_accept(0);
+	/* Whoever started this sessions role may connect now. */
+	if (server_fd != -1)
+		event_raise_text(EVENT_SERVER_LISTENING, NULL);
+	if (handed) {
+		log_event("upgrade-server takes over", "step", "listening", "at",
+		    socket_path, (char *)NULL);
+	}
 	proc_loop(server_proc, server_loop);
 
 	job_kill_all();
@@ -421,9 +507,15 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 #ifdef _WIN32
 	/* Shut down the discovery pipe and accept thread. */
 	win32_ipc_cleanup(socket_path);
+	/*
+	 * The world ends what it runs, but a Windows program handed to Windows
+	 * (osdep-windows.c) outlives it; closing the jobs at exit would not.
+	 */
+	win32_pane_jobs_end_all();
 #endif
 
-	flight_end("%s", server_exit ? "told to exit" : "its last session closed");
+	event_raise_text(EVENT_SERVER_ENDING,
+	    server_exit ? "told to exit" : "its last session closed");
 	exit(0);
 }
 
@@ -431,21 +523,27 @@ server_start(struct tmuxproc *client, uint64_t flags, struct event_base *base,
 static int
 server_loop(void)
 {
-	struct client	*c;
-	u_int		 items;
+	struct client		*c;
+	struct event_facts	 ef;
+	u_int			 items;
 
 	current_time = time(NULL);
-	flight_worked(current_time);
+	event_facts_init(&ef, EVENT_LOOP_PASS);
+	ef.when = current_time;
+	event_raise(&ef);
 
 	do {
 		items = cmdq_next(NULL);
 		TAILQ_FOREACH(c, &clients, entry) {
-			if (c->flags & CLIENT_IDENTIFIED)
+			if (c->flags & (CLIENT_IDENTIFIED|CLIENT_TOOL))
 				items += cmdq_next(c);
 		}
+		event_facts_init(&ef, EVENT_QUEUE_PASS);
+		items += event_raise(&ef);
 	} while (items != 0);
 
 	server_client_loop();
+	event_raise_text(EVENT_LOOP_DONE, NULL);
 
 	if (!options_get_number(global_options, "exit-empty") && !server_exit)
 		return (0);
@@ -490,7 +588,12 @@ server_send_exit(void)
 	cmd_wait_for_flush();
 
 	TAILQ_FOREACH_SAFE(c, &clients, entry, c1) {
-		if (c->flags & CLIENT_SUSPENDED)
+		/*
+		 * A tool's connection speaks no MSG_EXIT and may be waiting for
+		 * this very request's answer (Kill{server}): it is closed now, so
+		 * the tool sees its connection end rather than both waiting.
+		 */
+		if (c->flags & (CLIENT_SUSPENDED|CLIENT_TOOL))
 			server_client_lost(c);
 		else {
 			c->flags |= CLIENT_EXIT;
@@ -689,6 +792,22 @@ server_add_accept(int timeout)
 	}
 }
 
+#ifdef _WIN32
+/*
+ * What a pane runs has changed (osdep-windows.c's naming thread, told by the
+ * pane's job): redraw the status lines that may show it; window names are
+ * checked again on the way out of this loop.
+ */
+static void
+server_pane_names_changed(void)
+{
+	struct session	*s;
+
+	RB_FOREACH(s, sessions, &sessions)
+		server_status_session(s);
+}
+#endif
+
 /* Signal handler. */
 static void
 server_signal(int sig)
@@ -718,6 +837,11 @@ server_signal(int sig)
 		break;
 	case SIGUSR2:
 		proc_toggle_log(server_proc);
+		break;
+#else
+	case SIGUSR1:
+		/* What a pane runs changed (its job told the naming thread). */
+		server_pane_names_changed();
 		break;
 #endif
 	case SIGWINCH:
@@ -757,13 +881,29 @@ server_child_signal(void)
 static void
 server_child_exited(pid_t pid, int status)
 {
+	struct event_facts	 ef;
 	struct window		*w, *w1;
 	struct window_pane	*wp;
 	char			*message, *tmp, *pane;
 
+	/* A successor that died before it was up: its asker carries on. */
+	event_facts_init(&ef, EVENT_CHILD_EXITING);
+	ef.pid = pid;
+	ef.status = status;
+	if (event_raise(&ef)) {
+		job_check_died(pid, status);
+		return;
+	}
+
 	RB_FOREACH_SAFE(w, windows, &windows, w1) {
 		TAILQ_FOREACH(wp, &w->panes, entry) {
 			if (wp->pid == pid) {
+				/* Its instance keeps its screen; the move hears. */
+				event_facts_init(&ef, EVENT_PANE_EXITED);
+				ef.pane = wp->id;
+				ef.pid = wp->pid;
+				ef.status = status;
+				event_raise(&ef);
 				wp->status = status;
 				wp->flags |= PANE_STATUSREADY;
 				message = NULL;
@@ -812,6 +952,14 @@ server_child_exited(pid_t pid, int status)
 			}
 		}
 	}
+#ifdef _WIN32
+	/* Its program has ended: so has everything left in its job. */
+	win32_pane_job_end(pid);
+#endif
+	event_facts_init(&ef, EVENT_CHILD_EXITED);
+	ef.pid = pid;
+	ef.status = status;
+	event_raise(&ef);
 	job_check_died(pid, status);
 }
 

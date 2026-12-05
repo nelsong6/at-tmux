@@ -198,7 +198,7 @@ file_can_print(struct client *c)
 {
 	if (c == NULL ||
 	    (c->flags & CLIENT_ATTACHED) ||
-	    (c->flags & CLIENT_CONTROL))
+	    (c->flags & (CLIENT_CONTROL|CLIENT_CELLS)))
 		return (0);
 	return (1);
 }
@@ -276,8 +276,19 @@ file_error(struct client *c, const char *fmt, ...)
 	struct msg_write_open	 msg;
 	va_list			 ap;
 
+	/* A window has no files: its error is why it ends (Exit). */
+	if (c != NULL && (c->flags & CLIENT_CELLS) &&
+	    (~c->flags & CLIENT_ATTACHED)) {
+		free(c->exit_message);
+		va_start(ap, fmt);
+		xvasprintf(&c->exit_message, fmt, ap);
+		va_end(ap);
+		return;
+	}
+
 	if (!file_can_print(c))
 		return;
+
 
 	va_start(ap, fmt);
 

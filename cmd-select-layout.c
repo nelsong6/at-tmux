@@ -32,6 +32,8 @@ static enum cmd_retval	cmd_select_layout_exec(struct cmd *,
 const struct cmd_entry cmd_select_layout_entry = {
 	.name = "select-layout",
 	.alias = "selectl",
+	.noun = "layout",
+	.verb = "select",
 
 	.args = { "Enopt:", 0, 1, NULL },
 	.usage = "[-Enop] " CMD_TARGET_PANE_USAGE " [layout-name]",
@@ -45,6 +47,8 @@ const struct cmd_entry cmd_select_layout_entry = {
 const struct cmd_entry cmd_next_layout_entry = {
 	.name = "next-layout",
 	.alias = "nextl",
+	.noun = "layout",
+	.verb = "next",
 
 	.args = { "t:", 0, 0, NULL },
 	.usage = CMD_TARGET_WINDOW_USAGE,
@@ -58,6 +62,8 @@ const struct cmd_entry cmd_next_layout_entry = {
 const struct cmd_entry cmd_previous_layout_entry = {
 	.name = "previous-layout",
 	.alias = "prevl",
+	.noun = "layout",
+	.verb = "previous",
 
 	.args = { "t:", 0, 0, NULL },
 	.usage = CMD_TARGET_WINDOW_USAGE,

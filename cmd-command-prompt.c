@@ -41,6 +41,8 @@ static void	cmd_command_prompt_free(void *);
 const struct cmd_entry cmd_command_prompt_entry = {
 	.name = "command-prompt",
 	.alias = NULL,
+	.noun = "command",
+	.verb = "prompt",
 
 	.args = { "1beFiklI:Np:t:T:", 0, 1, cmd_command_prompt_args_parse },
 	.usage = "[-1beFiklN] [-I inputs] [-p prompts] " CMD_TARGET_CLIENT_USAGE

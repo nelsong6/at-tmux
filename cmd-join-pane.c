@@ -36,6 +36,8 @@ static enum cmd_retval	cmd_join_pane_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_join_pane_entry = {
 	.name = "join-pane",
 	.alias = "joinp",
+	.noun = "pane",
+	.verb = "join",
 
 	.args = { "bdfhvp:l:s:t:", 0, 0, NULL },
 	.usage = "[-bdfhv] [-l size] " CMD_SRCDST_PANE_USAGE,
@@ -50,6 +52,8 @@ const struct cmd_entry cmd_join_pane_entry = {
 const struct cmd_entry cmd_move_pane_entry = {
 	.name = "move-pane",
 	.alias = "movep",
+	.noun = "pane",
+	.verb = "move",
 
 	.args = { "bdfhvp:l:s:t:", 0, 0, NULL },
 	.usage = "[-bdfhv] [-l size] " CMD_SRCDST_PANE_USAGE,

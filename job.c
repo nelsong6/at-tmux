@@ -60,6 +60,7 @@ struct job {
 
 	char			*cmd;
 	pid_t			 pid;
+	u_int			 over_pane;	/* a popup's pane id + 1, or 0 */
 	char			 tty[TTY_NAME_MAX];
 	int			 status;
 
@@ -85,7 +86,7 @@ static LIST_HEAD(joblist, job) all_jobs = LIST_HEAD_INITIALIZER(all_jobs);
 /*
  * A JOB_HOLDSQUEUE job is one the global queue waits for: a run-shell, if-shell
  * or display-popup from a hook or a config file. Its program, and every tmux it
- * runs, has TMUX_QUEUE_JOB set to this server's pid and the job's number, so a
+ * runs, has ORDOS_QUEUE_JOB set to this server's pid and the job's number, so a
  * command from one of those clients can be told it must never wait for the
  * global queue (job_holds_queue), which can't move until the job ends.
  */
@@ -100,6 +101,16 @@ job_close_fd(int fd)
 #else
 	close(fd);
 #endif
+}
+
+/* A program's words with no session, no shell and no environment of its own (jobs.h). */
+struct job *
+job_start(int argc, char **argv, const char *cwd, job_update_cb updatecb,
+    job_complete_cb completecb, job_free_cb freecb, void *data, int flags,
+    int sx, int sy)
+{
+	return (job_run(NULL, argc, argv, NULL, NULL, cwd, updatecb, completecb,
+	    freecb, data, flags, sx, sy, -1, -1));
 }
 
 /*
@@ -143,10 +154,10 @@ job_run(const char *cmd, int argc, char **argv, struct environ *e,
 		if (++job_last_queue_id == 0)
 			job_last_queue_id++;
 		queue_id = job_last_queue_id;
-		environ_set(env, "TMUX_QUEUE_JOB", 0, "%ld-%u", (long)getpid(),
+		environ_set(env, "ORDOS_QUEUE_JOB", 0, "%ld-%u", (long)getpid(),
 		    queue_id);
 	} else
-		environ_unset(env, "TMUX_QUEUE_JOB");
+		environ_unset(env, "ORDOS_QUEUE_JOB");
 
 	if (~flags & JOB_DEFAULTSHELL)
 		shell = _PATH_BSHELL;
@@ -380,6 +391,7 @@ job_run_resident(const char *program, int argc, char **argv, const char *cwd,
     job_update_cb updatecb, job_complete_cb completecb, void *data, u_int sx,
     u_int sy, const void *in, size_t inlen, struct evbuffer *out)
 {
+	const struct popup_provider	*provider;
 	struct job	*job;
 
 	job = xcalloc(1, sizeof *job);
@@ -412,8 +424,9 @@ job_run_resident(const char *program, int argc, char **argv, const char *cwd,
 	evtimer_set(&job->flush, job_resident_flush, job);
 	evbuffer_add_cb(job->event->output, job_resident_written, job);
 
-	job->menu = resident_open(program, argc, argv, cwd, sx, sy, in, inlen,
-	    out, job);
+	provider = popup_provider();
+	job->menu = (provider == NULL) ? NULL : provider->start(program, argc,
+	    argv, cwd, sx, sy, in, inlen, out, (struct popup_program *)job);
 	if (job->menu == NULL) {
 		bufferevent_free(job->event);
 		free(job->cmd);
@@ -445,23 +458,31 @@ job_resident_flush(__unused int fd, __unused short events, void *data)
 	struct evbuffer	*evb = job->event->output;
 
 	if (job->menu != NULL)
-		resident_input(job->menu, EVBUFFER_DATA(evb), EVBUFFER_LENGTH(evb));
+		popup_provider()->input(job->menu, EVBUFFER_DATA(evb),
+		    EVBUFFER_LENGTH(evb));
 	evbuffer_drain(evb, EVBUFFER_LENGTH(evb));
 }
 
-/* What a resident's menu drew, for its popup. */
+/* What a resident's menu drew, for its popup (popup.h). */
 void
-job_resident_output(struct job *job, const void *data, size_t len)
+popup_program_output(struct popup_program *pp, const void *data, size_t len)
 {
+	struct job	*job = (struct job *)pp;
+
 	evbuffer_add(job->event->input, data, len);
 	if (job->updatecb != NULL)
 		job->updatecb(job);
 }
 
-/* A resident's menu has ended with status: the job completes and is freed. */
+/*
+ * A resident's menu has ended with status: the job completes and is freed
+ * (popup.h).
+ */
 void
-job_resident_exited(struct job *job, int status)
+popup_program_exited(struct popup_program *pp, int status)
 {
+	struct job	*job = (struct job *)pp;
+
 	log_debug("job died %p: %s", job, job->cmd);
 	job->status = status;
 	if (job->completecb != NULL)
@@ -515,7 +536,7 @@ job_free(struct job *job)
 		job->freecb(job->data);
 
 	if (job->menu != NULL)
-		resident_close(job->menu);
+		popup_provider()->stop(job->menu);
 	if (event_initialized(&job->flush))
 		evtimer_del(&job->flush);
 	if (job->pid != -1)
@@ -542,7 +563,7 @@ job_resize(struct job *job, u_int sx, u_int sy)
 #endif
 
 	if (job->menu != NULL) {
-		resident_resize(job->menu, sx, sy);
+		popup_provider()->resize(job->menu, sx, sy);
 		return;
 	}
 	if (job->fd == -1 || (~job->flags & JOB_PTY))
@@ -645,6 +666,53 @@ job_check_died(pid_t pid, int status)
 	}
 }
 
+/* The pane a job is shown over (a popup's), its id + 1; 0 for none. */
+void
+job_set_pane(struct job *job, u_int id_plus_one)
+{
+	job->over_pane = id_plus_one;
+	if (job->menu != NULL)
+		popup_provider()->set_pane(job->menu, id_plus_one);
+}
+
+/*
+ * Whether any of pids is a job the server is running: 0 if not, else 1, with
+ * *over set to the pane it is shown over + 1 (0 for none).
+ */
+int
+job_has_pid(const u_int *pids, size_t n, u_int *over)
+{
+	struct job	*job;
+	size_t		 i;
+
+	LIST_FOREACH(job, &all_jobs, entry) {
+		if (job->pid <= 0 || job->state != JOB_RUNNING)
+			continue;
+		for (i = 0; i < n; i++) {
+			if ((pid_t)pids[i] == job->pid) {
+				*over = job->over_pane;
+				/*
+				 * A resident's process: a program it starts for a
+				 * pick answers with the pane the menu was over.
+				 */
+				if (*over == 0 && popup_provider() != NULL) {
+					*over = popup_provider()->over(
+					    (struct popup_program *)job);
+				}
+				return (1);
+			}
+		}
+	}
+	return (0);
+}
+
+/* A job's process. */
+pid_t
+job_get_pid(struct job *job)
+{
+	return (job->pid);
+}
+
 /* Get job status. */
 int
 job_get_status(struct job *job)
@@ -693,7 +761,7 @@ job_still_running(void)
 
 /*
  * Whether a client is a program the global queue is waiting for, or a tmux one
- * runs: its TMUX_QUEUE_JOB names a job of this server's that is still there.
+ * runs: its ORDOS_QUEUE_JOB names a job of this server's that is still there.
  */
 int
 job_holds_queue(struct client *c)
@@ -705,7 +773,7 @@ job_holds_queue(struct client *c)
 
 	if (c == NULL || c->environ == NULL)
 		return (0);
-	envent = environ_find(c->environ, "TMUX_QUEUE_JOB");
+	envent = environ_find(c->environ, "ORDOS_QUEUE_JOB");
 	if (envent == NULL || envent->value == NULL)
 		return (0);
 	if (sscanf(envent->value, "%ld-%u", &pid, &id) != 2 ||

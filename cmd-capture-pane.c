@@ -38,6 +38,8 @@ static char	*cmd_capture_pane_history(struct args *, struct cmdq_item *,
 const struct cmd_entry cmd_capture_pane_entry = {
 	.name = "capture-pane",
 	.alias = "capturep",
+	.noun = "pane",
+	.verb = "capture",
 
 	.args = { "ab:CeE:JMNpPqS:Tt:", 0, 0, NULL },
 	.usage = "[-aCeJMNpPqT] " CMD_BUFFER_USAGE " [-E end-line] "
@@ -52,6 +54,8 @@ const struct cmd_entry cmd_capture_pane_entry = {
 const struct cmd_entry cmd_clear_history_entry = {
 	.name = "clear-history",
 	.alias = "clearhist",
+	.noun = "pane",
+	.verb = "clear-history",
 
 	.args = { "Ht:", 0, 0, NULL },
 	.usage = "[-H] " CMD_TARGET_PANE_USAGE,
@@ -235,6 +239,11 @@ cmd_capture_pane_exec(struct cmd *self, struct cmdq_item *item)
 	if (buf == NULL)
 		return (CMD_RETURN_ERROR);
 
+	/* A tool's answer is the lines, unless they go to a buffer. */
+	if (!args_has(args, 'b') && answer_captured(item, buf, len)) {
+		free(buf);
+		return (CMD_RETURN_NORMAL);
+	}
 	if (args_has(args, 'p')) {
 		if (len > 0 && buf[len - 1] == '\n')
 			len--;

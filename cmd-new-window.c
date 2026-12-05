@@ -32,13 +32,15 @@
  * Create a new window.
  */
 
-#define NEW_WINDOW_TEMPLATE "#{session_name}:#{window_index}.#{pane_index}"
+#define NEW_WINDOW_TEMPLATE "#{session_name}:#{tab_index}.#{pane_index}"
 
 static enum cmd_retval	cmd_new_window_exec(struct cmd *, struct cmdq_item *);
 
 const struct cmd_entry cmd_new_window_entry = {
 	.name = "new-window",
 	.alias = "neww",
+	.noun = "tab",
+	.verb = "new",
 
 	.args = { "abc:de:F:kM:n:o:PRSt:W:", 0, -1, NULL },
 	.usage = "[-abdkPRS] [-c start-directory] [-e environment] [-F format] "
@@ -395,7 +397,7 @@ cmd_new_window_app(struct cmdq_item *item, struct args *args,
 		wl = winlink_find_by_window(&s->windows, w);
 		window_remove_ref(w, __func__);
 		if (session_alive(app_s) &&
-		    options_get_number(app_s->options, "renumber-windows"))
+		    options_get_number(app_s->options, "renumber-tabs"))
 			session_renumber_windows(app_s);
 		recalculate_sizes();
 	}
@@ -416,7 +418,9 @@ cmd_new_window_app(struct cmdq_item *item, struct args *args,
 			relaunched = wp;
 	}
 
-	if (args_has(args, 'P')) {
+	if (answer_new_window(item, wl, w->active))
+		; /* a tool's answer is the window */
+	else if (args_has(args, 'P')) {
 		if ((template = args_get(args, 'F')) == NULL)
 			template = NEW_WINDOW_TEMPLATE;
 		cp = format_single(item, template, tc, s, wl, w->active);
@@ -539,6 +543,7 @@ cmd_new_window_exec(struct cmd *self, struct cmdq_item *item)
 		}
 		free(expanded);
 		if (new_wl != NULL) {
+			answer_new_window(item, new_wl, NULL);
 			if (wc != NULL) {
 				new_window_switch(wc, s, new_wl);
 				return (CMD_RETURN_NORMAL);
@@ -609,7 +614,9 @@ cmd_new_window_exec(struct cmd *self, struct cmdq_item *item)
 	} else
 		server_status_session_group(s);
 
-	if (args_has(args, 'P')) {
+	if (answer_new_window(item, new_wl, NULL))
+		; /* a tool's answer is the window */
+	else if (args_has(args, 'P')) {
 		if ((template = args_get(args, 'F')) == NULL)
 			template = NEW_WINDOW_TEMPLATE;
 		cp = format_single(item, template, tc, s, new_wl,
@@ -619,7 +626,7 @@ cmd_new_window_exec(struct cmd *self, struct cmdq_item *item)
 	}
 
 	cmd_find_from_winlink(&fs, new_wl, 0);
-	cmdq_insert_hook(s, item, &fs, "after-new-window");
+	cmdq_insert_hook(s, item, &fs, "after-tab-new");
 
 	if (sc.argv != NULL)
 		cmd_free_argv(sc.argc, sc.argv);

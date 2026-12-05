@@ -54,6 +54,12 @@ tty_draw_line_clear(struct tty *tty, u_int px, u_int py, u_int nx,
 	if (nx == 0)
 		return;
 
+	/* A window clears a rectangle in the pen's background. */
+	if (tty->flags & TTY_CELLS) {
+		tty->backend->clear(tty->client->id, tty_draw_terminal(tty), px, py, nx, 1);
+		return;
+	}
+
 	/* A double-size row has half as many columns. */
 	if (tty_get_line_size(tty, py) > 0)
 		lsx /= 2;
@@ -134,6 +140,10 @@ tty_draw_line(struct tty *tty, struct screen *s, u_int px, u_int py, u_int nx,
 	int			 flags, empty, wrapped = 0, hidden;
 	char			 buf[1000];
 	size_t			 len;
+	/* Where each cell in buf ends and its width, for a window. */
+	u_short			 cend[sizeof buf];
+	u_char			 cwidth[sizeof buf];
+	u_int			 ncells = 0, start, k;
 	enum tty_draw_line_state current_state, next_state;
 
 	/*
@@ -348,7 +358,14 @@ tty_draw_line(struct tty *tty, struct screen *s, u_int px, u_int py, u_int nx,
 				    s->hyperlinks);
 				if (atx + i - width != 0 || !wrapped)
 					tty_cursor(tty, atx + i - width, aty);
-				if (~last.attr & GRID_ATTR_CHARSET)
+				if (tty->flags & TTY_CELLS) {
+					start = 0;
+					for (k = 0; k < ncells; k++) {
+						tty_putn(tty, buf + start,
+						    cend[k] - start, cwidth[k]);
+						start = cend[k];
+					}
+				} else if (~last.attr & GRID_ATTR_CHARSET)
 					tty_putn(tty, buf, len, width);
 				else {
 					for (j = 0; j < len; j++)
@@ -356,6 +373,7 @@ tty_draw_line(struct tty *tty, struct screen *s, u_int px, u_int py, u_int nx,
 				}
 				len = 0;
 				width = 0;
+				ncells = 0;
 				wrapped = 0;
 			}
 			last_i = i;
@@ -366,6 +384,9 @@ tty_draw_line(struct tty *tty, struct screen *s, u_int px, u_int py, u_int nx,
 		    next_state != TTY_DRAW_LINE_PAD) {
 			memcpy(buf + len, gcp->data.data, gcp->data.size);
 			len += gcp->data.size;
+			cend[ncells] = len;
+			cwidth[ncells++] = gcp->data.width;
+
 			width += gcp->data.width;
 		}
 

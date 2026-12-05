@@ -26,13 +26,15 @@
  * Break pane off into a window.
  */
 
-#define BREAK_PANE_TEMPLATE "#{session_name}:#{window_index}.#{pane_index}"
+#define BREAK_PANE_TEMPLATE "#{session_name}:#{tab_index}.#{pane_index}"
 
 static enum cmd_retval	cmd_break_pane_exec(struct cmd *, struct cmdq_item *);
 
 const struct cmd_entry cmd_break_pane_entry = {
 	.name = "break-pane",
 	.alias = "breakp",
+	.noun = "pane",
+	.verb = "break",
 
 	.args = { "abdPF:n:s:t:", 0, 0, NULL },
 	.usage = "[-abdP] [-F format] [-n window-name] [-s src-pane] "
@@ -136,7 +138,9 @@ cmd_break_pane_exec(struct cmd *self, struct cmdq_item *item)
 		server_status_session_group(dst_s);
 
 out:
-	if (args_has(args, 'P')) {
+	if (answer_new_window(item, wl, wp))
+		; /* a tool's answer is the window */
+	else if (args_has(args, 'P')) {
 		if ((template = args_get(args, 'F')) == NULL)
 			template = BREAK_PANE_TEMPLATE;
 		cp = format_single(item, template, tc, dst_s, wl, wp);

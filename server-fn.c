@@ -291,7 +291,7 @@ server_renumber_session(struct session *s)
 {
 	struct session_group	*sg;
 
-	if (options_get_number(s->options, "renumber-windows")) {
+	if (options_get_number(s->options, "renumber-tabs")) {
 		if ((sg = session_group_contains(s)) != NULL) {
 			TAILQ_FOREACH(s, &sg->sessions, gentry)
 			    session_renumber_windows(s);
@@ -337,7 +337,7 @@ server_link_window(struct session *src, struct winlink *srcwl,
 			 * Can't use session_detach as it will destroy session
 			 * if this makes it empty.
 			 */
-			notify_session_window("window-unlinked", dst,
+			notify_session_window("tab-unlinked", dst,
 			    dstwl->window);
 			dstwl->flags &= ~WINLINK_ALERTFLAGS;
 			winlink_stack_remove(&dst->lastw, dstwl);
@@ -431,6 +431,7 @@ server_destroy_pane(struct window_pane *wp, int notify)
 	struct window		*w = wp->window;
 	struct screen_write_ctx	 ctx;
 	struct grid_cell	 gc;
+	struct event_facts	 ef;
 	int			 remain_on_exit, refused;
 	const char		*s;
 	char			*expanded;
@@ -475,10 +476,10 @@ server_destroy_pane(struct window_pane *wp, int notify)
 		close(wp->fd);
 		wp->fd = -1;
 	}
-#ifdef HAVE_AT_PROTOCOL
 	/* Its program's spare-space request ends with it (ATT-37). */
-	tty_at_pane_reset(wp);
-#endif
+	event_facts_init(&ef, EVENT_PANE_RESET);
+	ef.pane = wp->id;
+	event_raise(&ef);
 
 	if (remain_on_exit != 0 && (~wp->flags & PANE_STATUSREADY))
 		return;

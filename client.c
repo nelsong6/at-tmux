@@ -170,27 +170,18 @@ client_connect(struct event_base *base, const char *path, uint64_t flags)
 	}
 
 	/*
-	 * Launch a detached server process and poll for its named
-	 * pipe to appear. Once the pipe exists, WaitNamedPipe handles
-	 * the "busy" case internally.
+	 * Launch a detached server process, which says when it listens (kb
+	 * ordos-no-polling-between-our-pieces). One that ended first may have
+	 * lost a race to another client's server: either way, connect once.
 	 */
-	win32_launch_server(path);
-	{
-		int	retries;
-
-		for (retries = 0; retries < 50; retries++) {
-			Sleep(100);
-			fd = win32_ipc_connect(path);
-			if (fd != -1) {
-				log_debug("server connected after %d retries",
-				    retries + 1);
-				setblocking(fd, 0);
-				return (fd);
-			}
-		}
+	if (win32_launch_server(path, cfg_files, cfg_nfiles, cfg_quiet) != 0)
+		log_debug("the server didn't say it listens");
+	fd = win32_ipc_connect(path);
+	if (fd != -1) {
+		setblocking(fd, 0);
+		return (fd);
 	}
-
-	log_debug("server did not start in time");
+	log_debug("no server to connect to");
 	return (-1);
 #else
 	struct sockaddr_un	sa;
@@ -317,7 +308,7 @@ client_exit_message(void)
 
 /* Exit if all streams flushed. */
 static void
-client_exit(void)
+client_exit_flushed(void)
 {
 	if (!file_write_left(&client_files))
 		proc_exit(client_proc);
@@ -1099,7 +1090,7 @@ client_file_check_cb(__unused struct client *c, __unused const char *path,
     __unused void *data)
 {
 	if (client_exitflag)
-		client_exit();
+		client_exit_flushed();
 }
 
 /* Callback for client read events. */
@@ -1110,7 +1101,7 @@ client_dispatch(struct imsg *imsg, __unused void *arg)
 		if (!client_exitflag) {
 			client_exitreason = CLIENT_EXIT_LOST_SERVER;
 			client_exitval = 1;
-			flight_lost_server();
+			event_raise_text(EVENT_SERVER_LOST, NULL);
 		}
 		proc_exit(client_proc);
 		return;
@@ -1179,7 +1170,7 @@ client_dispatch_wait(struct imsg *imsg)
 	case MSG_SHUTDOWN:
 		client_dispatch_exit_message(data, datalen);
 		client_exitflag = 1;
-		client_exit();
+		client_exit_flushed();
 		break;
 	case MSG_READY:
 		if (datalen != 0)
@@ -1196,16 +1187,6 @@ client_dispatch_wait(struct imsg *imsg)
 #else
 		proc_send(client_peer, MSG_RESIZE, -1, NULL, 0);
 #endif
-		break;
-	case MSG_VERSION:
-		if (datalen != 0)
-			fatalx("bad MSG_VERSION size");
-
-		fprintf(stderr, "protocol version mismatch "
-		    "(client %d, server %u)\n", PROTOCOL_VERSION,
-		    imsg->hdr.peerid & 0xff);
-		client_exitval = 1;
-		proc_exit(client_proc);
 		break;
 	case MSG_FLAGS:
 		if (datalen != sizeof client_flags)

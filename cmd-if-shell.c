@@ -43,6 +43,8 @@ static void	cmd_if_shell_free(void *);
 const struct cmd_entry cmd_if_shell_entry = {
 	.name = "if-shell",
 	.alias = "if",
+	.noun = "shell",
+	.verb = "if",
 
 	.args = { "bFt:", 2, 3, cmd_if_shell_args_parse },
 	.usage = "[-bF] " CMD_TARGET_PANE_USAGE " shell-command command "

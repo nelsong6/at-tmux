@@ -66,7 +66,6 @@ extern const struct cmd_entry cmd_find_window_entry;
 extern const struct cmd_entry cmd_has_session_entry;
 extern const struct cmd_entry cmd_if_shell_entry;
 extern const struct cmd_entry cmd_join_pane_entry;
-extern const struct cmd_entry cmd_key_trace_entry;
 extern const struct cmd_entry cmd_kill_pane_entry;
 extern const struct cmd_entry cmd_kill_server_entry;
 extern const struct cmd_entry cmd_kill_session_entry;
@@ -131,7 +130,6 @@ extern const struct cmd_entry cmd_show_prompt_history_entry;
 extern const struct cmd_entry cmd_show_window_options_entry;
 extern const struct cmd_entry cmd_source_file_entry;
 extern const struct cmd_entry cmd_split_window_entry;
-extern const struct cmd_entry cmd_start_program_entry;
 extern const struct cmd_entry cmd_start_server_entry;
 extern const struct cmd_entry cmd_suspend_client_entry;
 extern const struct cmd_entry cmd_swap_pane_entry;
@@ -143,10 +141,9 @@ extern const struct cmd_entry cmd_toggle_status_bars_entry;
 extern const struct cmd_entry cmd_toggle_window_bar_entry;
 extern const struct cmd_entry cmd_unbind_key_entry;
 extern const struct cmd_entry cmd_unlink_window_entry;
-extern const struct cmd_entry cmd_upgrade_server_entry;
 extern const struct cmd_entry cmd_wait_for_entry;
 
-const struct cmd_entry *cmd_table[] = {
+static const struct cmd_entry *cmd_builtin[] = {
 	&cmd_adopt_pane_entry,
 	&cmd_attach_session_entry,
 	&cmd_bind_key_entry,
@@ -180,7 +177,6 @@ const struct cmd_entry *cmd_table[] = {
 	&cmd_has_session_entry,
 	&cmd_if_shell_entry,
 	&cmd_join_pane_entry,
-	&cmd_key_trace_entry,
 	&cmd_kill_pane_entry,
 	&cmd_kill_server_entry,
 	&cmd_kill_session_entry,
@@ -245,7 +241,6 @@ const struct cmd_entry *cmd_table[] = {
 	&cmd_show_window_options_entry,
 	&cmd_source_file_entry,
 	&cmd_split_window_entry,
-	&cmd_start_program_entry,
 	&cmd_start_server_entry,
 	&cmd_suspend_client_entry,
 	&cmd_swap_pane_entry,
@@ -257,12 +252,82 @@ const struct cmd_entry *cmd_table[] = {
 	&cmd_toggle_window_bar_entry,
 	&cmd_unbind_key_entry,
 	&cmd_unlink_window_entry,
-	&cmd_upgrade_server_entry,
 	&cmd_wait_for_entry,
 	NULL
 };
 
+/*
+ * Every command: the core's own, then those the pieces registered
+ * (registry.c), NULL-terminated.
+ */
+const struct cmd_entry **cmd_table = cmd_builtin;
+
+/*
+ * A command is found by its noun and verb, which each entry carries, or by
+ * today's name, alias or a unique prefix of its name until the old names go
+ * (ORD-23). A noun and verb is typed whole, never shortened.
+ *
+ * The spellings below are the names an entry's own noun and verb can't give:
+ * one entry named by several verbs, each setting a flag (channel signal is
+ * wait-for -S), or one of several entries named by a third word (bar toggle
+ * session). A spelling with a third word is tried before one without.
+ */
+struct cmd_spelling {
+	const char		*noun;
+	const char		*verb;
+	const char		*object;	/* a third word, or NULL */
+	const struct cmd_entry	*entry;
+	char			 flag;		/* a flag it sets, or 0 */
+};
+static const struct cmd_spelling cmd_spellings[] = {
+	/* wait-for is channel wait; its flags are verbs of their own. */
+	{ "channel", "signal", NULL, &cmd_wait_for_entry, 'S' },
+	{ "channel", "lock", NULL, &cmd_wait_for_entry, 'L' },
+	{ "channel", "unlock", NULL, &cmd_wait_for_entry, 'U' },
+
+	/* toggle-status-bars is bar toggle; one bar is named after it. */
+	{ "bar", "toggle", "session", &cmd_toggle_session_bar_entry, 0 },
+	{ "bar", "toggle", "tab", &cmd_toggle_window_bar_entry, 0 },
+
+	{ NULL, NULL, NULL, NULL, 0 }
+};
+
+/*
+ * Add a command (command_register), before the first whose name sorts after
+ * it, so every list of commands keeps the order the one table had.
+ */
+void
+cmd_table_add(const struct cmd_entry *entry)
+{
+	const struct cmd_entry	**table;
+	u_int			  n = 0, at;
+
+	while (cmd_table[n] != NULL)
+		n++;
+	for (at = 0; at < n; at++) {
+		if (strcmp(cmd_table[at]->name, entry->name) > 0)
+			break;
+	}
+	table = xcalloc(n + 2, sizeof *table);
+	memcpy(table, cmd_table, at * sizeof *table);
+	table[at] = entry;
+	memcpy(table + at + 1, cmd_table + at, (n - at) * sizeof *table);
+	if (cmd_table != cmd_builtin)
+		free((void *)cmd_table);
+	cmd_table = table;
+}
+
 /* Instance of a command. */
+/*
+ * A positional argument a hook fills from the event it runs for: the field of
+ * the event's subject whose value it takes (a tool's typed hook action names
+ * it, ATT-55; it replaces #{hook_pane} in command text).
+ */
+struct cmd_event_arg {
+	u_int			  position;
+	char			 *field;
+};
+
 struct cmd {
 	const struct cmd_entry	 *entry;
 	struct args		 *args;
@@ -271,6 +336,9 @@ struct cmd {
 	char			 *file;
 	u_int			  line;
 	int			  parse_flags;
+
+	struct cmd_event_arg	 *event_args;
+	u_int			  nevent_args;
 
 	TAILQ_ENTRY(cmd)	  qentry;
 };
@@ -485,6 +553,240 @@ cmd_find_exact(const char *name)
 	return (NULL);
 }
 
+/*
+ * The command its first words name by noun and verb (and object), or NULL.
+ * *used is how many words the name took, *flag a flag its spelling sets.
+ */
+static const struct cmd_entry *
+cmd_find_spoken(u_int count, const char **words, u_int *used, char *flag)
+{
+	const struct cmd_spelling	 *sp;
+	const struct cmd_entry		**loop;
+	int				  object;
+
+	*flag = '\0';
+	if (count < 2)
+		return (NULL);
+	for (object = 1; object >= 0; object--) {
+		for (sp = cmd_spellings; sp->noun != NULL; sp++) {
+			if ((sp->object != NULL) != object)
+				continue;
+			if (strcmp(sp->noun, words[0]) != 0 ||
+			    strcmp(sp->verb, words[1]) != 0)
+				continue;
+			if (object &&
+			    (count < 3 || strcmp(sp->object, words[2]) != 0))
+				continue;
+			*used = object ? 3 : 2;
+			*flag = sp->flag;
+			return (sp->entry);
+		}
+	}
+	for (loop = cmd_table; *loop != NULL; loop++) {
+		if ((*loop)->noun == NULL || (*loop)->verb == NULL)
+			continue;
+		if (strcmp((*loop)->noun, words[0]) == 0 &&
+		    strcmp((*loop)->verb, words[1]) == 0) {
+			*used = 2;
+			return (*loop);
+		}
+	}
+	return (NULL);
+}
+
+/* Whether a word is a command's noun. */
+int
+cmd_is_noun(const char *word)
+{
+	const struct cmd_spelling	 *sp;
+	const struct cmd_entry		**loop;
+
+	for (sp = cmd_spellings; sp->noun != NULL; sp++) {
+		if (strcmp(sp->noun, word) == 0)
+			return (1);
+	}
+	for (loop = cmd_table; *loop != NULL; loop++) {
+		if ((*loop)->noun != NULL && strcmp((*loop)->noun, word) == 0)
+			return (1);
+	}
+	return (0);
+}
+
+/* Add a word to a list once. */
+static void
+cmd_add_word(char ***list, u_int *n, const char *word)
+{
+	u_int	i;
+
+	for (i = 0; i < *n; i++) {
+		if (strcmp((*list)[i], word) == 0)
+			return;
+	}
+	*list = xreallocarray(*list, (*n) + 1, sizeof **list);
+	(*list)[(*n)++] = xstrdup(word);
+}
+
+/* The verbs of a noun, each once, in the table's order; the caller frees. */
+void
+cmd_noun_verbs(const char *noun, char ***list, u_int *n)
+{
+	const struct cmd_spelling	 *sp;
+	const struct cmd_entry		**loop;
+
+	*list = NULL;
+	*n = 0;
+	for (loop = cmd_table; *loop != NULL; loop++) {
+		if ((*loop)->noun != NULL && (*loop)->verb != NULL &&
+		    strcmp((*loop)->noun, noun) == 0)
+			cmd_add_word(list, n, (*loop)->verb);
+	}
+	for (sp = cmd_spellings; sp->noun != NULL; sp++) {
+		if (strcmp(sp->noun, noun) == 0)
+			cmd_add_word(list, n, sp->verb);
+	}
+}
+
+/* Words joined by a separator; the caller frees. */
+static char *
+cmd_join_words(char **words, u_int n, const char *separator)
+{
+	char	*out, *old;
+	u_int	 i;
+
+	out = xstrdup(n == 0 ? "" : words[0]);
+	for (i = 1; i < n; i++) {
+		old = out;
+		xasprintf(&out, "%s%s%s", old, separator, words[i]);
+		free(old);
+	}
+	return (out);
+}
+
+/*
+ * The command the first words of a command name: by noun and verb (and
+ * object) first, then by today's name, alias or prefix. *used is how many
+ * words the name took; *flag is a flag its spelling sets, or 0.
+ */
+const struct cmd_entry *
+cmd_find_words(u_int count, const char **words, u_int *used, char *flag,
+    char **cause)
+{
+	const struct cmd_entry	 *entry;
+	char			**verbs, *list;
+	u_int			  nverbs, i;
+
+	if ((entry = cmd_find_spoken(count, words, used, flag)) != NULL)
+		return (entry);
+	*used = 1;
+	*flag = '\0';
+	if (!cmd_is_noun(words[0]))
+		return (cmd_find(words[0], cause));
+	if ((entry = cmd_find(words[0], cause)) != NULL)
+		return (entry);
+	free(*cause);
+
+	/* A noun with no verb it has: say which it has. */
+	cmd_noun_verbs(words[0], &verbs, &nverbs);
+	list = cmd_join_words(verbs, nverbs, ", ");
+	for (i = 0; i < nverbs; i++)
+		free(verbs[i]);
+	free(verbs);
+	if (count < 2)
+		xasprintf(cause, "%s needs a verb: %s", words[0], list);
+	else {
+		xasprintf(cause, "unknown command: %s %s (the verbs of %s: %s)",
+		    words[0], words[1], words[0], list);
+	}
+	free(list);
+	return (NULL);
+}
+
+/*
+ * The command the first words name exactly, by noun and verb or by today's
+ * name or alias, taking no prefix. *used is how many words the name took.
+ */
+const struct cmd_entry *
+cmd_find_exact_words(u_int count, const char **words, u_int *used)
+{
+	const struct cmd_entry	*entry;
+	char			 flag;
+
+	if (count == 0)
+		return (NULL);
+	if ((entry = cmd_find_spoken(count, words, used, &flag)) != NULL)
+		return (entry);
+	*used = 1;
+	return (cmd_find_exact(words[0]));
+}
+
+/* A spelling's words, joined. */
+static const char *
+cmd_spelling_spoken(u_int i)
+{
+	static char			*spoken[nitems(cmd_spellings)];
+	const struct cmd_spelling	*sp = &cmd_spellings[i];
+
+	if (spoken[i] == NULL) {
+		if (sp->object != NULL) {
+			xasprintf(&spoken[i], "%s %s %s", sp->noun, sp->verb,
+			    sp->object);
+		} else
+			xasprintf(&spoken[i], "%s %s", sp->noun, sp->verb);
+	}
+	return (spoken[i]);
+}
+
+/*
+ * The idx'th spelling naming an entry, besides its own noun and verb, or NULL
+ * past the last.
+ */
+const char *
+cmd_entry_spelling(const struct cmd_entry *entry, u_int idx)
+{
+	u_int	i;
+
+	for (i = 0; cmd_spellings[i].noun != NULL; i++) {
+		if (cmd_spellings[i].entry != entry)
+			continue;
+		if (idx-- == 0)
+			return (cmd_spelling_spoken(i));
+	}
+	return (NULL);
+}
+
+/*
+ * The name a command is spoken by: its noun and verb, or the spelling naming
+ * it with no flag (bar toggle session), or its name while it has neither.
+ */
+struct cmd_spoken {
+	const struct cmd_entry	*entry;
+	char			*spoken;
+};
+const char *
+cmd_entry_spoken(const struct cmd_entry *entry)
+{
+	static struct cmd_spoken	*spoken;
+	static u_int			 nspoken;
+	u_int				 i;
+
+	if (entry->noun == NULL || entry->verb == NULL) {
+		for (i = 0; cmd_spellings[i].noun != NULL; i++) {
+			if (cmd_spellings[i].entry == entry &&
+			    cmd_spellings[i].flag == '\0')
+				return (cmd_spelling_spoken(i));
+		}
+		return (entry->name);
+	}
+	for (i = 0; i < nspoken; i++) {
+		if (spoken[i].entry == entry)
+			return (spoken[i].spoken);
+	}
+	spoken = xreallocarray(spoken, nspoken + 1, sizeof *spoken);
+	spoken[nspoken].entry = entry;
+	xasprintf(&spoken[nspoken].spoken, "%s %s", entry->noun, entry->verb);
+	return (spoken[nspoken++].spoken);
+}
+
 /* Look for an alias for a command. */
 char *
 cmd_get_alias(const char *name)
@@ -516,54 +818,334 @@ cmd_get_alias(const char *name)
 	return (NULL);
 }
 
-/* Look up a command entry by name. */
+/*
+ * Look up a command entry by its one-word name. The old names are gone (ORD-23,
+ * inventory 4.2 step 7): a command with a noun and verb is found only by them
+ * (cmd_find_spoken), never by its hyphenated name, its short alias or a prefix.
+ * Only an entry with no noun and verb, one that retires with the old names
+ * (start-server, upgrade-server, the -w option entries), is found here, by its
+ * exact name.
+ */
 const struct cmd_entry *
 cmd_find(const char *name, char **cause)
 {
-	const struct cmd_entry	**loop, *entry, *found = NULL;
-	int			  ambiguous;
-	char			  s[8192];
+	const struct cmd_entry	**loop, *entry;
 
-	ambiguous = 0;
 	for (loop = cmd_table; *loop != NULL; loop++) {
 		entry = *loop;
-		if (entry->alias != NULL && strcmp(entry->alias, name) == 0) {
-			ambiguous = 0;
-			found = entry;
-			break;
-		}
-
-		if (strncmp(entry->name, name, strlen(name)) != 0)
-			continue;
-		if (found != NULL)
-			ambiguous = 1;
-		found = entry;
-
-		if (strcmp(entry->name, name) == 0)
-			break;
+		if (entry->noun == NULL && strcmp(entry->name, name) == 0)
+			return (entry);
 	}
-	if (ambiguous)
-		goto ambiguous;
-	if (found == NULL) {
-		xasprintf(cause, "unknown command: %s", name);
+	xasprintf(cause, "unknown command: %s", name);
+	return (NULL);
+}
+
+/*
+ * The cutover's bridge (ORD-23): command text an older build sent (tmux's
+ * release, before the old names went) is parsed with CMD_PARSE_OLDNAMES, which
+ * only the v5 reader passes. A command is then also found by its old name or
+ * short alias, exactly as that build printed it (no prefix), and the command
+ * text inside its arguments (confirm-before's command, if-shell's, a menu's,
+ * bind-key's) is translated the same way, so every command it holds prints by
+ * noun and verb from then on. A part that isn't a command on its own (a
+ * template such as '%%', a format that makes one) stays as it was; if it names
+ * a command the old way it is noted here, for the reader to report with the
+ * setting it came from.
+ */
+static char	*cmd_old_kept;
+
+/*
+ * Whether text holds a word that is an old command name or alias. The word
+ * after a noun is its verb (tab new), not the old alias it may share a
+ * spelling with (new, for new-session).
+ */
+static int
+cmd_names_old(const char *text)
+{
+	const struct cmd_entry	*entry;
+	char			*copy, *next, *word;
+	int			 found = 0, verb = 0;
+
+	next = copy = xstrdup(text);
+	/* A format's own separators too: #{?#{==:%%,y},kill-window,}. */
+	while (!found && (word = strsep(&next, " \t\n;{}'\",:?")) != NULL) {
+		if (*word == '\0')
+			continue;
+		if (verb) {
+			verb = 0;
+			continue;
+		}
+		if (cmd_is_noun(word)) {
+			verb = 1;
+			continue;
+		}
+		entry = cmd_find_exact(word);
+		found = (entry != NULL && entry->noun != NULL);
+	}
+	free(copy);
+	return (found);
+}
+
+/* Note command text kept as an older build sent it. */
+static void
+cmd_note_kept(const char *text)
+{
+	char	*old = cmd_old_kept;
+
+	if (old == NULL)
+		cmd_old_kept = xstrdup(text);
+	else {
+		xasprintf(&cmd_old_kept, "%s | %s", old, text);
+		free(old);
+	}
+}
+
+/*
+ * The command text an older build sent noted as kept as it was since the last
+ * call, or NULL; the caller frees.
+ */
+char *
+cmd_old_kept_take(void)
+{
+	char	*kept = cmd_old_kept;
+
+	cmd_old_kept = NULL;
+	return (kept);
+}
+
+/*
+ * Command text an older build sent, parsed with its old names allowed and
+ * printed by noun and verb, or NULL with the parser's error in *cause. Aliases
+ * are not expanded (the text is kept as commands, not run).
+ */
+char *
+cmd_translate_old(const char *text, char **cause)
+{
+	struct cmd_parse_input	 pi;
+	struct cmd_parse_result	*pr;
+	char			*s;
+
+	memset(&pi, 0, sizeof pi);
+	pi.flags = CMD_PARSE_OLDNAMES|CMD_PARSE_NOALIAS;
+	/*
+	 * This can run inside a parse (an argument's command text): the
+	 * parser's result is static, but the outer parse sets every field it
+	 * reads again once cmd_parse returns (cmd_parse_build_command).
+	 */
+	pr = cmd_parse_from_string(text, &pi);
+	if (pr->status != CMD_PARSE_SUCCESS) {
+		*cause = pr->error;
 		return (NULL);
 	}
-	return (found);
-
-ambiguous:
-	*s = '\0';
-	for (loop = cmd_table; *loop != NULL; loop++) {
-		entry = *loop;
-		if (strncmp(entry->name, name, strlen(name)) != 0)
-			continue;
-		if (strlcat(s, entry->name, sizeof s) >= sizeof s)
-			break;
-		if (strlcat(s, ", ", sizeof s) >= sizeof s)
-			break;
+	s = cmd_list_print(pr->cmdlist, 0);
+	cmd_list_free(pr->cmdlist);
+	/*
+	 * Text that reads as no command at all, a format a template makes one
+	 * from (#{?...} is a comment to the parser), is not command text.
+	 */
+	if (*s == '\0' && text[strspn(text, " \t\n")] != '\0') {
+		free(s);
+		xasprintf(cause, "not a command on its own: %s", text);
+		return (NULL);
 	}
-	s[strlen(s) - 2] = '\0';
-	xasprintf(cause, "ambiguous command: %s, could be: %s", name, s);
-	return (NULL);
+	return (s);
+}
+
+/* One argument's command text, translated in place if it reads. */
+static void
+cmd_translate_value(struct args_value *value)
+{
+	char	*s, *cause;
+
+	if (value->type != ARGS_STRING)
+		return;
+	if ((s = cmd_translate_old(value->string, &cause)) == NULL) {
+		free(cause);
+		if (cmd_names_old(value->string))
+			cmd_note_kept(value->string);
+		return;
+	}
+	free(value->string);
+	value->string = s;
+	free(value->cached);
+	value->cached = NULL;
+}
+
+/*
+ * The command text in a command's arguments, from an older build: each
+ * argument its entry takes as commands or a string. bind-key with more than
+ * one word after the key takes them as one command's words: they become that
+ * command, printed, as one argument.
+ */
+static void
+cmd_translate_args(const struct cmd_entry *entry, struct args *args,
+    int parse_flags)
+{
+	struct cmd_parse_input	 pi;
+	struct cmd_parse_result	*pr;
+	u_int			 count = args_count(args), i;
+	char			*cause = NULL, *s;
+
+	if (entry->args.cb == NULL)
+		return;
+	if (entry == &cmd_bind_key_entry && count > 2) {
+		memset(&pi, 0, sizeof pi);
+		pi.flags = (parse_flags & CMD_PARSE_OLDNAMES)|CMD_PARSE_NOALIAS;
+		pr = cmd_parse_from_arguments(args_values(args) + 1, count - 1,
+		    &pi);
+		if (pr->status != CMD_PARSE_SUCCESS) {
+			free(pr->error);
+			s = args_print(args);
+			if (cmd_names_old(s))
+				cmd_note_kept(s);
+			free(s);
+			return;
+		}
+		s = cmd_list_print(pr->cmdlist, 0);
+		cmd_list_free(pr->cmdlist);
+		args_replace_tail(args, 1, s);
+		return;
+	}
+	for (i = 0; i < count; i++) {
+		if (entry->args.cb(args, i, &cause) !=
+		    ARGS_PARSE_COMMANDS_OR_STRING) {
+			free(cause);
+			cause = NULL;
+			continue;
+		}
+		cmd_translate_value(args_value(args, i));
+	}
+}
+
+/*
+ * The check that every default this build reads at start reads with the old
+ * names gone (ORD-23; the at-tmux test defaults_all_read): command text is
+ * parsed as the server parses it, with no CMD_PARSE_OLDNAMES, and so is the
+ * command text inside its arguments, which the server parses only when it
+ * runs. A part that is no command on its own (a template, a format that makes
+ * one) is wrong only if it names a command the old way. The parser's result
+ * is one static struct, so each list is taken from it before a nested parse
+ * can overwrite it.
+ */
+static char	*cmd_check_list(struct cmd_list *);
+
+static char *
+cmd_check_inner(const char *text)
+{
+	struct cmd_parse_input	 pi;
+	struct cmd_parse_result	*pr;
+	struct cmd_list		*cmdlist;
+	char			*cause, *s;
+
+	memset(&pi, 0, sizeof pi);
+	pi.flags = CMD_PARSE_NOALIAS;
+	pr = cmd_parse_from_string(text, &pi);
+	if (pr->status != CMD_PARSE_SUCCESS) {
+		if (!cmd_names_old(text)) {
+			free(pr->error);
+			return (NULL);
+		}
+		xasprintf(&cause, "%s, in: %s", pr->error, text);
+		free(pr->error);
+		return (cause);
+	}
+	cmdlist = pr->cmdlist;
+	s = cmd_list_print(cmdlist, 0);
+	if (*s == '\0' && cmd_names_old(text))
+		xasprintf(&cause, "names a command the old way: %s", text);
+	else
+		cause = cmd_check_list(cmdlist);
+	free(s);
+	cmd_list_free(cmdlist);
+	return (cause);
+}
+
+static char *
+cmd_check_list(struct cmd_list *cmdlist)
+{
+	struct cmd_parse_input	 pi;
+	struct cmd_parse_result	*pr;
+	struct cmd_list		*inner;
+	struct cmd		*cmd;
+	const struct cmd_entry	*entry;
+	struct args		*args;
+	struct args_value	*value;
+	u_int			 count, i;
+	char			*cause = NULL, *ignore;
+
+	for (cmd = cmd_list_first(cmdlist); cmd != NULL && cause == NULL;
+	    cmd = cmd_list_next(cmd)) {
+		entry = cmd_get_entry(cmd);
+		args = cmd_get_args(cmd);
+		count = args_count(args);
+		if (entry == &cmd_bind_key_entry && count > 2) {
+			memset(&pi, 0, sizeof pi);
+			pi.flags = CMD_PARSE_NOALIAS;
+			pr = cmd_parse_from_arguments(args_values(args) + 1,
+			    count - 1, &pi);
+			if (pr->status != CMD_PARSE_SUCCESS)
+				return (pr->error);
+			inner = pr->cmdlist;
+			cause = cmd_check_list(inner);
+			cmd_list_free(inner);
+			continue;
+		}
+		for (i = 0; i < count && cause == NULL; i++) {
+			value = args_value(args, i);
+			if (value->type == ARGS_COMMANDS) {
+				cause = cmd_check_list(value->cmdlist);
+				continue;
+			}
+			if (entry->args.cb == NULL)
+				continue;
+			ignore = NULL;
+			if (entry->args.cb(args, i, &ignore) !=
+			    ARGS_PARSE_COMMANDS_OR_STRING) {
+				free(ignore);
+				continue;
+			}
+			cause = cmd_check_inner(value->string);
+		}
+	}
+	return (cause);
+}
+
+/* The idx'th built-in command text no table holds, or NULL past the last. */
+const char *
+cmd_default_command(u_int idx)
+{
+	static const char *const commands[] = {
+		WINDOW_BUFFER_DEFAULT_COMMAND,
+		WINDOW_CLIENT_DEFAULT_COMMAND,
+		WINDOW_TREE_DEFAULT_COMMAND
+	};
+
+	if (idx >= nitems(commands))
+		return (NULL);
+	return (commands[idx]);
+}
+
+/* Whether default command text reads: NULL, or why not; the caller frees. */
+char *
+cmd_check_text(const char *text)
+{
+	struct cmd_parse_input	 pi;
+	struct cmd_parse_result	*pr;
+	struct cmd_list		*cmdlist;
+	char			*cause;
+
+	/* The parser expands $VAR from the global environment. */
+	if (global_environ == NULL)
+		global_environ = environ_create();
+	memset(&pi, 0, sizeof pi);
+	pi.flags = CMD_PARSE_NOALIAS;
+	pr = cmd_parse_from_string(text, &pi);
+	if (pr->status != CMD_PARSE_SUCCESS)
+		return (pr->error);
+	cmdlist = pr->cmdlist;
+	cause = cmd_check_list(cmdlist);
+	cmd_list_free(cmdlist);
+	return (cause);
 }
 
 /* Parse a single command from an argument vector. */
@@ -574,31 +1156,85 @@ cmd_parse(struct args_value *values, u_int count, const char *file, u_int line,
 	const struct cmd_entry	*entry;
 	struct cmd		*cmd;
 	struct args		*args;
-	char			*error = NULL;
+	struct args_value	*given = values, *after = NULL;
+	const char		*words[3];
+	char			*error = NULL, *typed, flag, flagword[3];
+	u_int			 nwords, used, n = 0, first = 0, i;
 
 	if (count == 0 || values[0].type != ARGS_STRING) {
 		xasprintf(cause, "no command");
 		return (NULL);
 	}
-	entry = cmd_find(values[0].string, cause);
+	for (nwords = 0; nwords < count && nwords < nitems(words); nwords++) {
+		if (values[nwords].type != ARGS_STRING)
+			break;
+		words[nwords] = values[nwords].string;
+	}
+	entry = cmd_find_words(nwords, words, &used, &flag, cause);
+	if (entry == NULL && (parse_flags & CMD_PARSE_OLDNAMES) &&
+	    (entry = cmd_find_exact(words[0])) != NULL) {
+		/* An older build's name for it, exactly as it printed it. */
+		free(*cause);
+		*cause = NULL;
+		used = 1;
+		flag = '\0';
+	}
 	if (entry == NULL)
 		return (NULL);
 
+	/*
+	 * A name of more than one word, or one setting a flag: the arguments
+	 * are what follows it, after the flag. args_parse skips the first
+	 * value, as it skips a one-word name.
+	 */
+	if (used != 1 || flag != '\0') {
+		n = 1 + (flag != '\0') + (count - used);
+		after = xcalloc(n, sizeof *after);
+		after[0] = values[0];
+		first = 1;
+		if (flag != '\0') {
+			flagword[0] = '-';
+			flagword[1] = flag;
+			flagword[2] = '\0';
+			after[first].type = ARGS_STRING;
+			after[first++].string = flagword;
+		}
+		memcpy(after + first, values + used,
+		    (count - used) * sizeof *after);
+		values = after;
+		count = n;
+	}
+
 	args = args_parse(&entry->args, values, count, &error);
-	if (args == NULL && error == NULL) {
-		xasprintf(cause, "usage: %s %s", entry->name, entry->usage);
-		return (NULL);
+	if (after != NULL) {
+		/* A string args_parse cached is freed with the given values. */
+		for (i = first; i < n; i++)
+			given[used + i - first].cached = after[i].cached;
+		free(after);
 	}
 	if (args == NULL) {
-		xasprintf(cause, "command %s: %s", entry->name, error);
-		free(error);
+		/* By the words typed, or by its name if it took one. */
+		if (used == 1)
+			typed = xstrdup(entry->name);
+		else
+			typed = cmd_join_words((char **)words, used, " ");
+		if (error == NULL)
+			xasprintf(cause, "usage: %s %s", typed, entry->usage);
+		else {
+			xasprintf(cause, "command %s: %s", typed, error);
+			free(error);
+		}
+		free(typed);
 		return (NULL);
 	}
+
+	if (parse_flags & CMD_PARSE_OLDNAMES)
+		cmd_translate_args(entry, args, parse_flags);
 
 	cmd = xcalloc(1, sizeof *cmd);
 	cmd->entry = entry;
 	cmd->args = args;
-	cmd->parse_flags = parse_flags;
+	cmd->parse_flags = parse_flags & ~CMD_PARSE_OLDNAMES;
 
 	if (file != NULL)
 		cmd->file = xstrdup(file);
@@ -611,7 +1247,12 @@ cmd_parse(struct args_value *values, u_int count, const char *file, u_int line,
 void
 cmd_free(struct cmd *cmd)
 {
+	u_int	i;
+
 	free(cmd->file);
+	for (i = 0; i < cmd->nevent_args; i++)
+		free(cmd->event_args[i].field);
+	free(cmd->event_args);
 
 	args_free(cmd->args);
 	free(cmd);
@@ -622,6 +1263,7 @@ struct cmd *
 cmd_copy(struct cmd *cmd, int argc, char **argv)
 {
 	struct cmd	*new_cmd;
+	u_int		 i;
 
 	new_cmd = xcalloc(1, sizeof *new_cmd);
 	new_cmd->entry = cmd->entry;
@@ -631,18 +1273,142 @@ cmd_copy(struct cmd *cmd, int argc, char **argv)
 		new_cmd->file = xstrdup(cmd->file);
 	new_cmd->line = cmd->line;
 
+	for (i = 0; i < cmd->nevent_args; i++) {
+		cmd_add_event_arg(new_cmd, cmd->event_args[i].position,
+		    cmd->event_args[i].field);
+	}
+
+	return (new_cmd);
+}
+
+/* Fill a positional argument from the event a hook runs for. */
+void
+cmd_add_event_arg(struct cmd *cmd, u_int position, const char *field)
+{
+	cmd->event_args = xreallocarray(cmd->event_args, cmd->nevent_args + 1,
+	    sizeof *cmd->event_args);
+	cmd->event_args[cmd->nevent_args].position = position;
+	cmd->event_args[cmd->nevent_args].field = xstrdup(field);
+	cmd->nevent_args++;
+}
+
+/*
+ * The formats a hook's event gives its actions: the hook's own (hook_pane
+ * and the rest, as notify.c captured them) and its subject's, the pane,
+ * window or session the event is about, while it still exists.
+ */
+static struct format_tree *
+cmd_event_formats(struct cmdq_item *item)
+{
+	struct format_tree	*ft;
+	struct cmd_find_state	 fs, *current = cmdq_get_current(item);
+	struct window_pane	*wp = NULL;
+	struct window		*w = NULL;
+	struct session		*s = NULL;
+	char			*id;
+	int			 hooked = 0, found = -1;
+
+	ft = format_create(NULL, item, FORMAT_NONE, 0);
+	if ((id = format_lookup(ft, "hook_pane")) != NULL) {
+		wp = window_pane_find_by_id_str(id);
+		free(id);
+		hooked = 1;
+	}
+	if ((id = format_lookup(ft, "hook_tab")) != NULL) {
+		w = window_find_by_id_str(id);
+		free(id);
+		hooked = 1;
+	}
+	if ((id = format_lookup(ft, "hook_session")) != NULL) {
+		s = session_find_by_id_str(id);
+		free(id);
+		hooked = 1;
+	}
+	if (wp != NULL)
+		found = cmd_find_from_pane(&fs, wp, 0);
+	else if (!hooked && cmd_find_valid_state(current)) {
+		cmd_find_copy_state(&fs, current);
+		found = 0;
+	} else if (w != NULL && s != NULL)
+		found = cmd_find_from_session_window(&fs, s, w, 0);
+	else if (w != NULL)
+		found = cmd_find_from_window(&fs, w, 0);
+	else if (s != NULL) {
+		cmd_find_from_session(&fs, s, 0);
+		found = 0;
+	}
+	if (found == 0)
+		format_defaults(ft, NULL, fs.s, fs.wl, fs.wp);
+	return (ft);
+}
+
+/*
+ * A field's value for a hook's action. The subject's ids and names are the
+ * ones the event captured, so a pane gone by then (pane-exited) still names
+ * itself.
+ */
+static char *
+cmd_event_value(struct format_tree *ft, const char *field)
+{
+	static const char	*captured[][2] = {
+		{ "pane_id", "hook_pane" },
+		{ "window_id", "hook_tab" },
+		{ "window_name", "hook_tab_name" },
+		{ "session_id", "hook_session" },
+		{ "session_name", "hook_session_name" },
+		{ "client_name", "hook_client" },
+	};
+	char			*value;
+	u_int			 i;
+
+	for (i = 0; i < nitems(captured); i++) {
+		if (strcmp(field, captured[i][0]) != 0)
+			continue;
+		if ((value = format_lookup(ft, captured[i][1])) != NULL)
+			return (value);
+	}
+	return (format_lookup(ft, field));
+}
+
+/*
+ * The command as it runs for an item: a copy with the arguments the event
+ * fills, from the fields of the event's subject; NULL if none are filled. An
+ * argument whose field has no value is empty.
+ */
+struct cmd *
+cmd_fill_event_args(struct cmd *cmd, struct cmdq_item *item)
+{
+	struct cmd		*new_cmd;
+	struct format_tree	*ft;
+	char			*value;
+	u_int			 i;
+
+	if (cmd->nevent_args == 0)
+		return (NULL);
+	new_cmd = cmd_copy(cmd, 0, NULL);
+	ft = cmd_event_formats(item);
+	for (i = 0; i < cmd->nevent_args; i++) {
+		value = cmd_event_value(ft, cmd->event_args[i].field);
+		args_set_string(new_cmd->args, cmd->event_args[i].position,
+		    value != NULL ? value : "");
+		free(value);
+	}
+	format_free(ft);
 	return (new_cmd);
 }
 
 /*
- * The name a command is printed by: its short name when an alias takes its
- * name, so the string parses back to this command, not the alias.
+ * The name a command is printed by: its noun and verb (ORD-23), which no
+ * alias can take; or, for one with none, its short name when an alias takes
+ * its name, so the string parses back to this command, not the alias.
  */
 static const char *
 cmd_print_name(const struct cmd_entry *entry)
 {
 	char	*alias;
 
+	if (cmd_entry_spoken(entry) != entry->name)
+		return (cmd_entry_spoken(entry));
 	if (entry->alias == NULL || (alias = cmd_get_alias(entry->name)) == NULL)
 		return (entry->name);
 	free(alias);

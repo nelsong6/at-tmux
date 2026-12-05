@@ -608,8 +608,11 @@ tty_keys_build(struct tty *tty)
 void
 tty_keys_free(struct tty *tty)
 {
-	tty_keys_free1(tty->key_tree);
+	if (tty->key_tree != NULL)
+		tty_keys_free1(tty->key_tree);
+	tty->key_tree = NULL;
 }
+
 
 /* Free a single key. */
 static void
@@ -824,9 +827,8 @@ tty_keys_next(struct tty *tty)
 		return (0);
 	log_debug("%s: keys are %zu (%.*s)", c->name, len, (int)len, buf);
 
-#ifdef HAVE_AT_PROTOCOL
-	/* Is this an at-protocol message (the terminal's hello)? */
-	switch (tty_keys_at(tty, buf, len, &size)) {
+	/* Is this a reply in a dialect (at-protocol's hello)? */
+	switch (draw_dialect_reply(c->id, buf, len, &size)) {
 	case 0:		/* yes */
 		key = KEYC_UNKNOWN;
 		goto complete_key;
@@ -835,7 +837,6 @@ tty_keys_next(struct tty *tty)
 	case 1:		/* partial */
 		goto partial_key;
 	}
-#endif
 
 	/* Is this a clipboard response? */
 	switch (tty_keys_clipboard(tty, buf, len, &size)) {
@@ -1895,6 +1896,8 @@ tty_keys_extended_device_attributes(struct tty *tty, const char *buf,
 		tty_default_features(features, "iTerm2", 0);
 	else if (strncmp(tmp, "tmux ", 5) == 0)
 		tty_default_features(features, "tmux", 0);
+	else if (strncmp(tmp, "ordos ", 6) == 0)
+		tty_default_features(features, "ordos", 0);
 	else if (strncmp(tmp, "XTerm(", 6) == 0)
 		tty_default_features(features, "XTerm", 0);
 	else if (strncmp(tmp, "mintty ", 7) == 0)

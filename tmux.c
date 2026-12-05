@@ -52,6 +52,12 @@ struct environ	*global_environ;
 struct timeval	 start_time;
 const char	*socket_path;
 int		 ptm_fd = -1;
+/*
+ * A world started in the foreground by name (-D -L, `ordos sessions <world>`)
+ * keeps serving with no session, as -D does elsewhere. On Windows a client
+ * starts its server as -D -S, which ends with its last session as before.
+ */
+int		 server_keep_empty;
 const char	*shell_command;
 
 static __dead void	 usage(int);
@@ -260,21 +266,25 @@ make_label(const char *label, char **cause)
 		return (NULL);
 	}
 
-	snprintf(dir, sizeof dir, "%s\\tmux", appdata);
+	snprintf(dir, sizeof dir, "%s\\ordos", appdata);
 	_mkdir(dir);
 
-	/* Return "tmux-<username>-<label>" as the label identifier. */
+	/*
+	 * Return "ordos-<username>-<label>" as the label identifier: the
+	 * pipe the world's language dials by the world's name (at-language's
+	 * transport).
+	 */
 	{
 		char username[256];
 		DWORD size = sizeof username;
 		if (!GetUserNameA(username, &size))
 			strncpy(username, "user", sizeof username);
-		xasprintf(&path, "tmux-%s-%s", username, label);
+		xasprintf(&path, "ordos-%s-%s", username, label);
 	}
 	return (path);
 #else
-	char		**paths, *path, *base;
-	u_int		  i, n;
+	char		 *path, *base;
+	const char	 *dir;
 	struct stat	  sb;
 	uid_t		  uid;
 
@@ -283,18 +293,23 @@ make_label(const char *label, char **cause)
 		label = "default";
 	uid = getuid();
 
-	expand_paths(TMUX_SOCK, &paths, &n, 0);
-	if (n == 0) {
-		xasprintf(cause, "no suitable socket path");
-		return (NULL);
-	}
-	path = paths[0]; /* can only have one socket! */
-	for (i = 1; i < n; i++)
-		free(paths[i]);
-	free(paths);
-
-	xasprintf(&base, "%s/tmux-%ld", path, (long)uid);
-	free(path);
+	/*
+	 * The socket is where the world's language dials the world by its name
+	 * (at-language's transport): $XDG_RUNTIME_DIR/ordos/<label> on
+	 * Linux, $TMPDIR/ordos-<uid>/<label> on macOS.
+	 */
+#ifdef __APPLE__
+	dir = getenv("TMPDIR");
+	if (dir == NULL || *dir == '\0')
+		dir = "/tmp";
+	xasprintf(&base, "%s/ordos-%ld", dir, (long)uid);
+#else
+	dir = getenv("XDG_RUNTIME_DIR");
+	if (dir != NULL && *dir != '\0')
+		xasprintf(&base, "%s/ordos", dir);
+	else
+		xasprintf(&base, "/run/user/%ld/ordos", (long)uid);
+#endif
 	if (mkdir(base, S_IRWXU) != 0 && errno != EEXIST) {
 		xasprintf(cause, "couldn't create directory %s (%s)", base,
 		    strerror(errno));
@@ -323,6 +338,43 @@ fail:
 #endif
 }
 
+/*
+ * The label a socket path was made for: on Windows what follows "-<user>-"
+ * in the pipe's label (make_label's form, whatever comes before it), elsewhere
+ * the socket's file name.
+ */
+const char *
+socket_label(const char *path)
+{
+	const char	*p;
+#ifdef _WIN32
+	char		 username[256], *find;
+	DWORD		 size = sizeof username;
+
+	if (!GetUserNameA(username, &size))
+		strlcpy(username, "user", sizeof username);
+	xasprintf(&find, "-%s-", username);
+	p = strstr(path, find);
+	if (p != NULL)
+		p += strlen(find);
+	free(find);
+	if (p != NULL && *p != '\0')
+		return (p);
+	if ((p = strrchr(path, '\\')) != NULL)
+		return (p + 1);
+#endif
+	if ((p = strrchr(path, '/')) != NULL)
+		return (p + 1);
+	return (path);
+}
+
+/* This build's socket path for a label. */
+char *
+socket_label_path(const char *label, char **cause)
+{
+	return (make_label(label, cause));
+}
+
 char *
 shell_argv0(const char *shell, int is_login)
 {
@@ -346,39 +398,6 @@ shell_argv0(const char *shell, int is_login)
 	else
 		xasprintf(&argv0, "%s", name);
 	return (argv0);
-}
-
-void
-setblocking(int fd, int state)
-{
-#ifdef _WIN32
-	u_long mode = state ? 0 : 1;
-	ioctlsocket((SOCKET)fd, FIONBIO, &mode);
-#else
-	int mode;
-
-	if ((mode = fcntl(fd, F_GETFL)) != -1) {
-		if (!state)
-			mode |= O_NONBLOCK;
-		else
-			mode &= ~O_NONBLOCK;
-		fcntl(fd, F_SETFL, mode);
-	}
-#endif
-}
-
-uint64_t
-get_timer(void)
-{
-	struct timespec	ts;
-
-	/*
-	 * We want a timestamp in milliseconds suitable for time measurement,
-	 * so prefer the monotonic clock.
-	 */
-	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
-		clock_gettime(CLOCK_REALTIME, &ts);
-	return ((ts.tv_sec * 1000ULL) + (ts.tv_nsec / 1000000ULL));
 }
 
 const char *
@@ -450,22 +469,162 @@ find_home(void)
 	return (home);
 }
 
+/*
+ * The world's own folder for a user (roles-build-move 1.4), made if missing:
+ * %LOCALAPPDATA%\ordos on Windows, the cache folder's ordos elsewhere (logline's
+ * rule, so the sessions log sits in it), with sub made inside it when given.
+ * The caller frees the path; NULL if there is no such folder.
+ */
+char *
+ordos_dir(const char *sub)
+{
+	const char	*base;
+	char		*dir, *path;
+
+#ifdef _WIN32
+	if ((base = getenv("LOCALAPPDATA")) == NULL || *base == '\0')
+		return (NULL);
+	xasprintf(&dir, "%s/ordos", base);
+	_mkdir(dir);
+#else
+#ifdef __APPLE__
+	if ((base = find_home()) == NULL)
+		return (NULL);
+	xasprintf(&dir, "%s/Library/Caches/ordos", base);
+#else
+	if ((base = getenv("XDG_CACHE_HOME")) != NULL && *base == '/')
+		xasprintf(&dir, "%s/ordos", base);
+	else if ((base = find_home()) != NULL) {
+		xasprintf(&path, "%s/.cache", base);
+		mkdir(path, S_IRWXU);
+		free(path);
+		xasprintf(&dir, "%s/.cache/ordos", base);
+	} else
+		return (NULL);
+#endif
+	mkdir(dir, S_IRWXU);
+#endif
+	if (sub == NULL)
+		return (dir);
+	xasprintf(&path, "%s/%s", dir, sub);
+	free(dir);
+#ifdef _WIN32
+	_mkdir(path);
+#else
+	mkdir(path, S_IRWXU);
+#endif
+	return (path);
+}
+
 const char *
 getversion(void)
 {
 	return (TMUX_VERSION);
 }
 
+/*
+ * The world this process is in, asked of the worlds by the language's client
+ * (the entry registers it, tmux_set_caller_world): 0 with its name in world,
+ * else nothing claimed this process. Unset in a build with no language.
+ */
+static int	(*caller_world_fn)(char *, size_t);
+
+void
+tmux_set_caller_world(int (*fn)(char *, size_t))
+{
+	caller_world_fn = fn;
+}
+
+/*
+ * The program. A build that makes a Rust binary the program (Cargo.toml, ATT-54)
+ * defines TMUX_NO_MAIN and calls this from its own main.
+ */
+/*
+ * What the platform calls upward (ordos/platform.h): sessions answers for it,
+ * so the platform names nothing above it.
+ */
+static void
+tmux_platform_fatal(const char *msg, int with_errno)
+{
+	if (with_errno)
+		fatal("%s", msg);
+	fatalx("%s", msg);
+}
+
+static void
+tmux_platform_global_key(key_code key, long foreground, uint64_t at)
+{
+	/* KEYC_NONE is a key only the trace hears. */
+	struct event_facts	ef;
+
+	if (key == KEYC_NONE) {
+		event_facts_init(&ef, EVENT_KEY_PRESSED);
+		ef.when = (long long)at;
+		ef.pid = foreground;
+		event_raise(&ef);
+	} else
+		key_bindings_global(key, (pid_t)foreground);
+}
+
+static const char *
+tmux_platform_key_name(key_code key)
+{
+	return (key_string_lookup_key(key, 0));
+}
+
+static const struct platform_calls tmux_platform_calls = {
+	.debug = log_vdebug,
+	.log_level = log_get_level,
+	.fatal = tmux_platform_fatal,
+	.global_key = tmux_platform_global_key,
+	.key_name = tmux_platform_key_name,
+	.crashed = server_crashing,
+	.state_get = handover_platform_state_get,
+	.state_set = handover_platform_state_set,
+	.state_remove = handover_platform_state_remove
+};
+
+/*
+ * The core's calls into the platform, set before anything else runs: by
+ * tmux_main, and by a test that parses commands in its own process
+ * (defaults_all_read).
+ */
+void
+tmux_platform_init(void)
+{
+	platform_set_calls(&tmux_platform_calls);
+}
+
+/* The global option trees, each option at its default. */
+void
+tmux_options_init(void)
+{
+	const struct options_table_entry	*oe;
+
+	global_options = options_create(NULL);
+	global_s_options = options_create(NULL);
+	global_w_options = options_create(NULL);
+	for (oe = options_table; oe->name != NULL; oe++) {
+		if (oe->scope & OPTIONS_TABLE_SERVER)
+			options_default(global_options, oe);
+		if (oe->scope & OPTIONS_TABLE_SESSION)
+			options_default(global_s_options, oe);
+		if (oe->scope & OPTIONS_TABLE_WINDOW)
+			options_default(global_w_options, oe);
+	}
+}
+
 int
-main(int argc, char **argv)
+tmux_main(int argc, char **argv)
 {
 	char					*path = NULL, *label = NULL;
 	char					*cause, **var;
 	const char				*s, *cwd;
 	int					 opt, keys, feat = 0, fflag = 0;
 	uint64_t				 flags = 0;
-	const struct options_table_entry	*oe;
 	u_int					 i;
+
+	tmux_platform_init();
 
 #ifdef _WIN32
 	/* Redirect CRT assertion dialogs to stderr. */
@@ -500,6 +659,8 @@ main(int argc, char **argv)
 	if (**argv == '-')
 		flags = CLIENT_LOGIN;
 
+	/* A starter's pipe is the sessions role's, never its environment's. */
+	event_raise_text(EVENT_STARTING, NULL);
 	global_environ = environ_create();
 	for (var = environ; *var != NULL; var++)
 		environ_put(global_environ, *var, 0);
@@ -603,6 +764,8 @@ main(int argc, char **argv)
 		usage(1);
 	if ((flags & CLIENT_NOFORK) && argc != 0)
 		usage(1);
+	if ((flags & CLIENT_NOFORK) && label != NULL && path == NULL)
+		server_keep_empty = 1;
 
 #ifndef _WIN32
 	if ((ptm_fd = getptmfd()) == -1)
@@ -613,13 +776,13 @@ main(int argc, char **argv)
 		err(1, "pledge");
 
 	/*
-	 * tmux is a UTF-8 terminal, so if TMUX is set, assume UTF-8.
+	 * A pane is a UTF-8 terminal, so if ORDOS is set, assume UTF-8.
 	 * Otherwise, if the user has set LC_ALL, LC_CTYPE or LANG to contain
 	 * UTF-8, it is a safe assumption that either they are using a UTF-8
 	 * terminal, or if not they know that output from UTF-8-capable
 	 * programs may be wrong.
 	 */
-	if (getenv("TMUX") != NULL)
+	if (getenv("ORDOS") != NULL)
 		flags |= CLIENT_UTF8;
 	else {
 		s = getenv("LC_ALL");
@@ -634,17 +797,7 @@ main(int argc, char **argv)
 			flags |= CLIENT_UTF8;
 	}
 
-	global_options = options_create(NULL);
-	global_s_options = options_create(NULL);
-	global_w_options = options_create(NULL);
-	for (oe = options_table; oe->name != NULL; oe++) {
-		if (oe->scope & OPTIONS_TABLE_SERVER)
-			options_default(global_options, oe);
-		if (oe->scope & OPTIONS_TABLE_SESSION)
-			options_default(global_s_options, oe);
-		if (oe->scope & OPTIONS_TABLE_WINDOW)
-			options_default(global_w_options, oe);
-	}
+	tmux_options_init();
 
 	/*
 	 * The default shell comes from SHELL or from the user's passwd entry
@@ -667,15 +820,27 @@ main(int argc, char **argv)
 	}
 	/*
 	 * If socket is specified on the command-line with -S or -L, it is
-	 * used. Otherwise, $TMUX is checked and if that fails "default" is
-	 * used.
+	 * used. Otherwise, $ORDOS (the world a pane is in) is checked and if
+	 * that fails "default" is used.
 	 */
 	if (path == NULL && label == NULL) {
-		s = getenv("TMUX");
+		s = getenv("ORDOS");
 		if (s != NULL && *s != '\0' && *s != ',') {
 			path = xstrdup(s);
 			path[strcspn(path, ",")] = '\0';
 		}
+	}
+	/*
+	 * Nothing names a world: ask the worlds that are listening which holds
+	 * this process, as the language's clients do (a shell that was in a pane
+	 * before the world was ordos has no ORDOS, but is in its pane's job).
+	 * None claims it: "default", as before.
+	 */
+	if (path == NULL && label == NULL && caller_world_fn != NULL) {
+		char	world[256];
+
+		if (caller_world_fn(world, sizeof world) == 0)
+			label = xstrdup(world);
 	}
 	if (path == NULL) {
 		if ((path = make_label(label, &cause)) == NULL) {
@@ -693,3 +858,38 @@ main(int argc, char **argv)
 	/* Pass control to the client. */
 	exit(client_main(osdep_event_init(), argc, argv, flags, feat));
 }
+
+#ifndef TMUX_NO_MAIN
+/* roles' (roles/at-programs.c): an entry's call, as src/main.rs makes it. */
+void	at_tmux_set_programs(const char *);
+
+/*
+ * The world compiles its program table in (at_tmux_set_programs); tmux built
+ * on its own, for this repo's tests, takes one from the file
+ * ORDOS_PROGRAMS_TABLE names, as src/main.rs does.
+ */
+static void
+main_programs_table(void)
+{
+	const char	*file = getenv("ORDOS_PROGRAMS_TABLE");
+	FILE		*f;
+	char		*buf;
+	size_t		 size;
+
+	if (file == NULL || *file == '\0' || (f = fopen(file, "rb")) == NULL)
+		return;
+	buf = xmalloc(1024 * 1024 + 1);
+	size = fread(buf, 1, 1024 * 1024, f);
+	fclose(f);
+	buf[size] = '\0';
+	at_tmux_set_programs(buf);
+	free(buf);
+}
+
+int
+main(int argc, char **argv)
+{
+	main_programs_table();
+	return (tmux_main(argc, argv));
+}
+#endif

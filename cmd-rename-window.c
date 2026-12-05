@@ -32,6 +32,8 @@ static enum cmd_retval	cmd_rename_window_exec(struct cmd *,
 const struct cmd_entry cmd_rename_window_entry = {
 	.name = "rename-window",
 	.alias = "renamew",
+	.noun = "tab",
+	.verb = "rename",
 
 	.args = { "t:", 1, 1, NULL },
 	.usage = CMD_TARGET_WINDOW_USAGE " new-name",

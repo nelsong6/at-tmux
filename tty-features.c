@@ -481,6 +481,15 @@ tty_default_features(int *feat, const char *name, u_int version)
 		  .features = TTY_FEATURES_BASE_MODERN_XTERM
 			      ",ccolour,cstyle,focus,overline,usstyle,hyperlinks"
 		},
+		/*
+		 * A pane of another ordos (the laptop mirror's client runs in
+		 * one of nelsonpc's): its emulator is tmux's, so the same
+		 * features. tmux itself stays above, a stranger we recognise.
+		 */
+		{ .name = "ordos",
+		  .features = TTY_FEATURES_BASE_MODERN_XTERM
+			      ",ccolour,cstyle,focus,overline,usstyle,hyperlinks"
+		},
 		{ .name = "rxvt-unicode",
 		  .features = "256,bpaste,ccolour,cstyle,mouse,title,ignorefkeys"
 		},

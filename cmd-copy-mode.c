@@ -29,6 +29,8 @@ static enum cmd_retval	cmd_copy_mode_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_copy_mode_entry = {
 	.name = "copy-mode",
 	.alias = NULL,
+	.noun = "pane",
+	.verb = "copy-mode",
 
 	.args = { "deHMqSs:t:u", 0, 0, NULL },
 	.usage = "[-deHMqSu] [-s src-pane] " CMD_TARGET_PANE_USAGE,
@@ -43,6 +45,8 @@ const struct cmd_entry cmd_copy_mode_entry = {
 const struct cmd_entry cmd_clock_mode_entry = {
 	.name = "clock-mode",
 	.alias = NULL,
+	.noun = "pane",
+	.verb = "clock",
 
 	.args = { "t:", 0, 0, NULL },
 	.usage = CMD_TARGET_PANE_USAGE,

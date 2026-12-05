@@ -29,6 +29,8 @@ static enum cmd_retval	cmd_lock_server_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_lock_server_entry = {
 	.name = "lock-server",
 	.alias = "lock",
+	.noun = "ordos",
+	.verb = "lock",
 
 	.args = { "", 0, 0, NULL },
 	.usage = "",
@@ -40,6 +42,8 @@ const struct cmd_entry cmd_lock_server_entry = {
 const struct cmd_entry cmd_lock_session_entry = {
 	.name = "lock-session",
 	.alias = "locks",
+	.noun = "session",
+	.verb = "lock",
 
 	.args = { "t:", 0, 0, NULL },
 	.usage = CMD_TARGET_SESSION_USAGE,
@@ -53,6 +57,8 @@ const struct cmd_entry cmd_lock_session_entry = {
 const struct cmd_entry cmd_lock_client_entry = {
 	.name = "lock-client",
 	.alias = "lockc",
+	.noun = "client",
+	.verb = "lock",
 
 	.args = { "t:", 0, 0, NULL },
 	.usage = CMD_TARGET_CLIENT_USAGE,

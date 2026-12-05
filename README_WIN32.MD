@@ -265,7 +265,7 @@ CI comes from pipeline-templates' `cmake` and `release` suites: a pull request
 that changes the code builds the `ci` preset in `CMakePresets.json` and runs
 the `regress/` tests through CTest, and every merge to master that
 changes the build becomes a Forgejo release, `v3.6a.N`, with
-`tmux.exe`, `tmux.pdb`, `tmux-wer.dll`, `conpty.dll`, `OpenConsole.exe`,
+`tmux.exe`, `tmux.pdb`, `ordos-wer.dll`, `conpty.dll`, `OpenConsole.exe`,
 `at-protocol.txt` and `SHA256SUMS`, which home-sync installs on every home PC.
 
 ## Debugging
@@ -277,8 +277,8 @@ tmux -vvv new-session
 ```
 
 This creates timestamped log files in the current directory:
-- `tmux-client-<pid>.log` — client-side timing (connect, identify, attach)
-- `tmux-server-<pid>.log` — server-side timing (socket, auth, ConPTY, events)
+- `ordos-client-<pid>.log` — client-side timing (connect, identify, attach)
+- `ordos-server-<pid>.log` — server-side timing (socket, auth, ConPTY, events)
 
 Each line has microsecond-precision timestamps (`epoch.usec`) for profiling:
 

@@ -33,6 +33,156 @@
  * a red-black tree.
  */
 
+/*
+ * Changes made while a set is open (set-option) are reported to tools once,
+ * when it closes, with the value they end with; others as they happen.
+ */
+struct options_change {
+	struct options			*oo;
+	char				*name;
+	TAILQ_ENTRY(options_change)	 entry;
+};
+static TAILQ_HEAD(, options_change) options_changes =
+    TAILQ_HEAD_INITIALIZER(options_changes);
+static u_int	options_changing;
+
+/*
+ * Where options are (options.h): their scope and, unless global, their owner.
+ * 0, or -1 if they are no session's, tab's or pane's.
+ */
+int
+option_where(const void *options, int *scope, u_int *session, u_int *tab,
+    u_int *pane)
+{
+	const struct options	*oo = options;
+	struct session		*s;
+	struct window		*w;
+	struct window_pane	*wp;
+
+	*session = *tab = *pane = ORDOS_NONE;
+	if (oo == global_options) {
+		*scope = OPTION_SERVER;
+		return (0);
+	}
+	if (oo == global_s_options) {
+		*scope = OPTION_SESSION;
+		return (0);
+	}
+	if (oo == global_w_options) {
+		*scope = OPTION_TAB;
+		return (0);
+	}
+	RB_FOREACH(s, sessions, &sessions) {
+		if (s->options == oo) {
+			*scope = OPTION_SESSION;
+			*session = s->id;
+			return (0);
+		}
+	}
+	RB_FOREACH(w, windows, &windows) {
+		if (w->options == oo) {
+			*scope = OPTION_TAB;
+			*tab = w->id;
+			return (0);
+		}
+		TAILQ_FOREACH(wp, &w->panes, entry) {
+			if (wp->options == oo) {
+				*scope = OPTION_PANE;
+				*pane = wp->id;
+				return (0);
+			}
+		}
+	}
+	return (-1);
+}
+
+/*
+ * An option's value in these options, typed as the options table says: 1, or
+ * 0 when it has none of its own.
+ */
+int
+option_typed(const void *options, const char *name, struct format_typed *typed)
+{
+	struct options				*oo = (struct options *)options;
+	const struct options_table_entry	*oe;
+	struct options_entry			*o;
+
+	memset(typed, 0, sizeof *typed);
+	if ((o = options_get_only(oo, name)) == NULL)
+		return (0);
+	oe = options_table_entry(o);
+	typed->set = 1;
+	if (oe != NULL && oe->type == OPTIONS_TABLE_NUMBER) {
+		typed->type = FORMAT_TYPED_NUMBER;
+		typed->number = options_get_number(oo, name);
+	} else if (oe != NULL && oe->type == OPTIONS_TABLE_FLAG) {
+		typed->type = FORMAT_TYPED_FLAG;
+		typed->flag = options_get_number(oo, name) != 0;
+	} else {
+		typed->type = FORMAT_TYPED_TEXT;
+		typed->text = options_to_string(o, -1, 0);
+	}
+	return (1);
+}
+
+/*
+ * Tell the pieces an option is set or unset, whatever set it: set-option, a
+ * command such as rename-window or toggle-status-bars, the sessions role
+ * itself. The options it is in go as the event's data, which a listener asks
+ * about only if it wants to.
+ */
+static void
+options_tell_changed(struct options *oo, const char *name)
+{
+	struct event_facts	ef;
+
+	event_facts_init(&ef, EVENT_OPTION_CHANGED);
+	ef.name = name;
+	ef.data = oo;
+	event_raise(&ef);
+}
+
+static void
+options_changed(struct options *oo, const char *name)
+{
+	struct options_change	*oc;
+
+	if (options_changing == 0) {
+		options_tell_changed(oo, name);
+		return;
+	}
+	TAILQ_FOREACH(oc, &options_changes, entry) {
+		if (oc->oo == oo && strcmp(oc->name, name) == 0)
+			return;
+	}
+	oc = xcalloc(1, sizeof *oc);
+	oc->oo = oo;
+	oc->name = xstrdup(name);
+	TAILQ_INSERT_TAIL(&options_changes, oc, entry);
+}
+
+/* Open a set: its changes are reported when the last one open closes. */
+void
+options_change_begin(void)
+{
+	options_changing++;
+}
+
+void
+options_change_end(void)
+{
+	struct options_change	*oc;
+
+	if (options_changing == 0 || --options_changing != 0)
+		return;
+	while ((oc = TAILQ_FIRST(&options_changes)) != NULL) {
+		TAILQ_REMOVE(&options_changes, oc, entry);
+		options_tell_changed(oc->oo, oc->name);
+		free(oc->name);
+		free(oc);
+	}
+}
+
 struct options_array_item {
 	u_int				 index;
 	union options_value		 value;
@@ -107,6 +257,19 @@ options_map_name(const char *name)
 			return (map->to);
 	}
 	return (name);
+}
+
+/* An older build's option name (the upgrade stream): today's, or name. */
+static const char *
+options_map_old_name(const char *name)
+{
+	const struct options_name_map	*map;
+
+	for (map = options_old_names; map->from != NULL; map++) {
+		if (strcmp(map->from, name) == 0)
+			return (map->to);
+	}
+	return (options_map_name(name));
 }
 
 static const struct options_table_entry *
@@ -259,6 +422,7 @@ options_empty(struct options *oo, const struct options_table_entry *oe)
 struct options_entry *
 options_default(struct options *oo, const struct options_table_entry *oe)
 {
+	struct event_facts	 ef;
 	struct options_entry	*o;
 	union options_value	*ov;
 	u_int			 i;
@@ -298,7 +462,10 @@ options_default(struct options *oo, const struct options_table_entry *oe)
 		break;
 	}
 out:
-	at_defaults_option(oo, o);
+	event_facts_init(&ef, EVENT_OPTION_DEFAULT);
+	ef.name = options_name(o);
+	ef.data = o;
+	event_raise(&ef);
 	return (o);
 }
 
@@ -420,6 +587,7 @@ options_array_clear(struct options_entry *o)
 
 	RB_FOREACH_SAFE(a, options_array, &o->value.array, a1)
 		options_array_free(o, a);
+	options_changed(o->owner, o->name);
 }
 
 union options_value *
@@ -454,6 +622,7 @@ options_array_set(struct options_entry *o, u_int idx, const char *value,
 		a = options_array_item(o, idx);
 		if (a != NULL)
 			options_array_free(o, a);
+		options_changed(o->owner, o->name);
 		return (0);
 	}
 
@@ -476,6 +645,7 @@ options_array_set(struct options_entry *o, u_int idx, const char *value,
 		else
 			options_value_free(o, &a->value);
 		a->value.cmdlist = pr->cmdlist;
+		options_changed(o->owner, o->name);
 		return (0);
 	}
 
@@ -490,6 +660,7 @@ options_array_set(struct options_entry *o, u_int idx, const char *value,
 		else
 			options_value_free(o, &a->value);
 		a->value.string = new;
+		options_changed(o->owner, o->name);
 		return (0);
 	}
 
@@ -504,12 +675,47 @@ options_array_set(struct options_entry *o, u_int idx, const char *value,
 		else
 			options_value_free(o, &a->value);
 		a->value.number = number;
+		options_changed(o->owner, o->name);
 		return (0);
 	}
 
 	if (cause != NULL)
 		*cause = xstrdup("wrong array type");
 	return (-1);
+}
+
+/*
+ * Set a command array's item to a command list as it is (a hook's typed
+ * actions), at an index or, with -1, at the first free one.
+ */
+int
+options_array_add_commands(struct options_entry *o, int idx,
+    struct cmd_list *cmdlist, char **cause)
+{
+	struct options_array_item	*a;
+	u_int				 i;
+
+	if (!OPTIONS_IS_ARRAY(o) || !OPTIONS_IS_COMMAND(o)) {
+		*cause = xstrdup("not a list of commands");
+		return (-1);
+	}
+	if (idx >= 0)
+		i = idx;
+	else {
+		for (i = 0; i < UINT_MAX; i++) {
+			if (options_array_item(o, i) == NULL)
+				break;
+		}
+	}
+	a = options_array_item(o, i);
+	if (a == NULL)
+		a = options_array_new(o, i);
+	else
+		options_value_free(o, &a->value);
+	a->value.cmdlist = cmdlist;
+	cmdlist->references++;
+	options_changed(o->owner, o->name);
+	return (0);
 }
 
 int
@@ -804,6 +1010,7 @@ options_set_string(struct options *oo, const char *name, int append,
 	free(o->value.string);
 	o->value.string = value;
 	o->cached = 0;
+	options_changed(oo, name);
 	return (o);
 }
 
@@ -825,6 +1032,7 @@ options_set_number(struct options *oo, const char *name, long long value)
 	if (!OPTIONS_IS_NUMBER(o))
 		fatalx("option %s is not a number", name);
 	o->value.number = value;
+	options_changed(oo, name);
 	return (o);
 }
 
@@ -849,6 +1057,7 @@ options_set_command(struct options *oo, const char *name,
 	if (o->value.cmdlist != NULL)
 		cmd_list_free(o->value.cmdlist);
 	o->value.cmdlist = value;
+	options_changed(oo, name);
 	return (o);
 }
 
@@ -1207,16 +1416,16 @@ static const char *options_outside_panes_names[] = {
 	"status-right",
 	"status-right-length",
 	"status-right-style",
-	"status-single-window",
+	"status-single-tab",
 	"status-style",
-	"window-status-activity-style",
-	"window-status-bell-style",
-	"window-status-current-format",
-	"window-status-current-style",
-	"window-status-format",
-	"window-status-last-style",
-	"window-status-separator",
-	"window-status-style",
+	"tab-status-activity-style",
+	"tab-status-bell-style",
+	"tab-status-current-format",
+	"tab-status-current-style",
+	"tab-status-format",
+	"tab-status-last-style",
+	"tab-status-separator",
+	"tab-status-style",
 };
 
 static int
@@ -1282,11 +1491,6 @@ options_push_changes(const char *name)
 
 	if (strcmp(name, "@claude") == 0)
 		window_status_seen();
-#ifdef HAVE_AT_PROTOCOL
-	/* A window's effect set by hand reaches the terminal (ATT-43). */
-	if (strcmp(name, AMBIENCE_EFFECT_OPTION) == 0)
-		tty_at_background_all();
-#endif
 	/*
 	 * A window's automatic name is worked out again only when its active
 	 * pane has changed, which output does. A user option can be what the
@@ -1312,8 +1516,7 @@ options_push_changes(const char *name)
 		RB_FOREACH(wp, window_pane_tree, &all_window_panes)
 			window_pane_default_cursor(wp);
 	}
-	if (strcmp(name, "record-output") == 0)
-		tty_record_changed();
+	event_raise_name(EVENT_OPTION_APPLIED, name);
 	if (strcmp(name, "fill-character") == 0) {
 		RB_FOREACH(w, windows, &windows)
 			window_set_fill_character(w);
@@ -1346,8 +1549,8 @@ options_push_changes(const char *name)
 		status_timer_start_all();
 	if (strcmp(name, "monitor-silence") == 0)
 		alerts_reset_all();
-	if (strcmp(name, "window-style") == 0 ||
-	    strcmp(name, "window-active-style") == 0) {
+	if (strcmp(name, "tab-style") == 0 ||
+	    strcmp(name, "tab-active-style") == 0) {
 		RB_FOREACH(wp, window_pane_tree, &all_window_panes)
 			wp->flags |= (PANE_STYLECHANGED|PANE_THEMECHANGED);
 	}
@@ -1395,8 +1598,13 @@ int
 options_remove_or_default(struct options_entry *o, int idx, char **cause)
 {
 	struct options	*oo = o->owner;
+	char		*name;
+	int		 error = 0;
 
 	if (idx == -1) {
+		/* A default array is set item by item: one change. */
+		options_change_begin();
+		name = xstrdup(o->name);
 		if (o->tableentry != NULL &&
 		    (oo == global_options ||
 		    oo == global_s_options ||
@@ -1404,9 +1612,12 @@ options_remove_or_default(struct options_entry *o, int idx, char **cause)
 			options_default(oo, o->tableentry);
 		else
 			options_remove(o);
+		options_changed(oo, name);
+		free(name);
+		options_change_end();
 	} else if (options_array_set(o, idx, NULL, 0, cause) != 0)
-		return (-1);
-	return (0);
+		error = -1;
+	return (error);
 }
 
 #ifdef HAVE_SERVER_UPGRADE
@@ -1590,17 +1801,128 @@ options_upgrade_is_removed(const char *name)
 }
 
 /*
+ * The cutover's bridge (ORD-23): what tmux's release carries is in its own
+ * spelling, the old names. Every setting is read as this build names it, and
+ * nothing is left behind in silence: what can't be read is kept as it was where
+ * it can be (an alias's text, a user option's) and said in the world's log as
+ * an error, which the world keeps for whoever looks after the hand-over (the
+ * kept errors, ErrorLogged).
+ */
+
+/* Name an option and its index for the log. */
+static char *
+options_upgrade_where(const char *name, int idx)
+{
+	char	*where;
+
+	if (idx < 0)
+		return (xstrdup(name));
+	xasprintf(&where, "%s[%d]", name, idx);
+	return (where);
+}
+
+/* Say what a translation kept as it was. */
+static void
+options_upgrade_kept(const char *name, int idx)
+{
+	char	*kept, *where;
+
+	if ((kept = cmd_old_kept_take()) == NULL)
+		return;
+	where = options_upgrade_where(name, idx);
+	log_message("part of a setting carried over from tmux's release names a "
+	    "command the old way and was kept as it was, so it fails when it "
+	    "runs: set it again", "option", where, "kept", kept, NULL);
+	free(where);
+	free(kept);
+}
+
+/*
+ * Command text tmux's release carried, translated, or NULL (said in the log,
+ * as what is lost if keep is 0 or kept as it was if 1).
+ */
+static char *
+options_upgrade_commands(const char *name, int idx, const char *text, int keep)
+{
+	char	*formats, *s, *cause, *where;
+
+	formats = format_rename_old(text);
+	s = cmd_translate_old(formats, &cause);
+	free(formats);
+	options_upgrade_kept(name, idx);
+	if (s != NULL)
+		return (s);
+	where = options_upgrade_where(name, idx);
+	if (keep) {
+		log_message("a setting carried over from tmux's release isn't "
+		    "a command this build reads, so it was kept as it was and "
+		    "fails when it runs: set it again", "option", where,
+		    "command", text, "error", cause, NULL);
+	} else {
+		log_message("a setting carried over from tmux's release isn't "
+		    "a command this build reads, so it no longer runs: set it "
+		    "again", "option", where, "command", text, "error", cause,
+		    NULL);
+	}
+	free(where);
+	free(cause);
+	return (NULL);
+}
+
+/*
+ * A string tmux's release carried, as this build names what it holds: the
+ * variables in its formats, and for a command alias (name=commands) and a user
+ * option whose text starts with an old command's name (the at menu's
+ * @at-menu), its commands. The caller frees.
+ */
+static char *
+options_upgrade_string(const char *name, int idx, const char *text)
+{
+	const struct cmd_entry	*entry;
+	char			*formats, *s, *first, *alias;
+	const char		*equals;
+	size_t			 n;
+
+	if (strcmp(name, "command-alias") == 0 &&
+	    (equals = strchr(text, '=')) != NULL) {
+		if ((s = options_upgrade_commands(name, idx, equals + 1,
+		    1)) == NULL)
+			return (format_rename_old(text));
+		alias = xstrndup(text, equals - text);
+		xasprintf(&formats, "%s=%s", alias, s);
+		free(alias);
+		free(s);
+		return (formats);
+	}
+	if (*name == '@') {
+		n = strcspn(text, " \t");
+		first = xstrndup(text, n);
+		entry = cmd_find_exact(first);
+		free(first);
+		if (entry != NULL && entry->noun != NULL &&
+		    strncmp(entry->name, text, n) == 0 &&
+		    entry->name[n] == '\0') {
+			s = options_upgrade_commands(name, idx, text, 1);
+			if (s != NULL)
+				return (s);
+		}
+	}
+	return (format_rename_old(text));
+}
+
+/*
  * Restore options saved by options_upgrade_save. One the new build no longer
- * has, or no longer of the same kind, is left out and logged.
+ * has, or no longer of the same kind, is left out and logged. old is set for
+ * a stream from tmux's release (the cutover's bridge), read in its old names.
  */
 void
-options_upgrade_restore(struct upgrade_reader *r, struct options *oo)
+options_upgrade_restore(struct upgrade_reader *r, struct options *oo, int old)
 {
 	struct upgrade_reader			 o;
 	const struct options_table_entry	*te;
 	struct options_entry			*oe;
 	struct cmd_parse_result			*pr;
-	char					*name, *s, *cause;
+	char					*name, *s, *cause, *mapped, *t;
 	u_int					 n, i, kind, items, j, idx;
 	uint64_t				 number;
 
@@ -1610,11 +1932,25 @@ options_upgrade_restore(struct upgrade_reader *r, struct options *oo)
 		name = upr_str(&o);
 		kind = upr_u32(&o);
 		te = NULL;
+		/* An older build's name for an option renamed since. */
+		if (name != NULL && *name != '@' &&
+		    options_map_old_name(name) != name) {
+			mapped = xstrdup(options_map_old_name(name));
+			free(name);
+			name = mapped;
+		}
 		if (name != NULL && *name != '@')
 			te = options_upgrade_table_entry(name);
 		if (name == NULL || (*name != '@' && te == NULL) ||
 		    options_upgrade_is_removed(name)) {
 			log_debug("%s: dropping %s", __func__, name);
+			if (old && name != NULL &&
+			    !options_upgrade_is_removed(name)) {
+				log_message("an option carried over from "
+				    "tmux's release is not one this build has, "
+				    "so it was left behind", "option", name,
+				    NULL);
+			}
 			te = NULL;
 			free(name);
 			name = NULL;
@@ -1633,6 +1969,17 @@ options_upgrade_restore(struct upgrade_reader *r, struct options *oo)
 			for (j = 0; j < items && !o.error; j++) {
 				idx = upr_u32(&o);
 				s = upr_str(&o);
+				if (old && oe != NULL && s != NULL) {
+					if (OPTIONS_IS_COMMAND(oe)) {
+						t = options_upgrade_commands(
+						    name, idx, s, 0);
+					} else {
+						t = options_upgrade_string(
+						    name, idx, s);
+					}
+					free(s);
+					s = t;
+				}
 				if (oe != NULL && s != NULL &&
 				    options_array_set(oe, idx, s, 0,
 				    &cause) != 0) {
@@ -1645,6 +1992,13 @@ options_upgrade_restore(struct upgrade_reader *r, struct options *oo)
 			break;
 		case 2:
 			s = upr_str(&o);
+			if (old && te != NULL &&
+			    te->type == OPTIONS_TABLE_COMMAND &&
+			    (~te->flags & OPTIONS_TABLE_IS_ARRAY) && s != NULL) {
+				t = options_upgrade_commands(name, -1, s, 0);
+				free(s);
+				s = t;
+			}
 			if (te != NULL && te->type == OPTIONS_TABLE_COMMAND &&
 			    (~te->flags & OPTIONS_TABLE_IS_ARRAY) && s != NULL) {
 				pr = cmd_parse_from_string(s, NULL);
@@ -1657,8 +2011,6 @@ options_upgrade_restore(struct upgrade_reader *r, struct options *oo)
 			break;
 		case 1:
 			number = upr_u64(&o);
-			if (te != NULL && te->type == OPTIONS_TABLE_KEY)
-				number = upgrade_legacy_key(number);
 			if (te != NULL && te->type != OPTIONS_TABLE_STRING &&
 			    te->type != OPTIONS_TABLE_COMMAND &&
 			    (~te->flags & OPTIONS_TABLE_IS_ARRAY))
@@ -1675,8 +2027,14 @@ options_upgrade_restore(struct upgrade_reader *r, struct options *oo)
 			if (s != NULL && name != NULL && (*name == '@' ||
 			    (te != NULL &&
 			    te->type == OPTIONS_TABLE_STRING &&
-			    (~te->flags & OPTIONS_TABLE_IS_ARRAY))))
+			    (~te->flags & OPTIONS_TABLE_IS_ARRAY)))) {
+				if (old) {
+					t = options_upgrade_string(name, -1, s);
+					free(s);
+					s = t;
+				}
 				options_set_string(oo, name, 0, "%s", s);
+			}
 			free(s);
 			break;
 		}
@@ -1686,3 +2044,42 @@ options_upgrade_restore(struct upgrade_reader *r, struct options *oo)
 		r->error = 1;
 }
 #endif
+
+/*
+ * This build's option defaults that hold text, for the check that every
+ * default reads with the old names gone (ORD-23, the at-tmux test
+ * defaults_all_read): the idx'th string, command or array item, *name its
+ * option (an array's with its index) and *kind 'c' for a command option's,
+ * 'o' for the rest. NULL past the last.
+ */
+const char *
+options_default_text(u_int idx, const char **name, int *kind)
+{
+	static char				 buf[256];
+	const struct options_table_entry	*oe;
+	u_int					 i;
+
+	for (oe = options_table; oe->name != NULL; oe++) {
+		if (oe->default_arr != NULL) {
+			for (i = 0; oe->default_arr[i] != NULL; i++) {
+				if (idx-- != 0)
+					continue;
+				xsnprintf(buf, sizeof buf, "%s[%u]", oe->name, i);
+				*name = buf;
+				*kind = 'o';
+				return (oe->default_arr[i]);
+			}
+			continue;
+		}
+		if (oe->default_str == NULL ||
+		    (oe->type != OPTIONS_TABLE_STRING &&
+		    oe->type != OPTIONS_TABLE_COMMAND))
+			continue;
+		if (idx-- != 0)
+			continue;
+		*name = oe->name;
+		*kind = (oe->type == OPTIONS_TABLE_COMMAND) ? 'c' : 'o';
+		return (oe->default_str);
+	}
+	return (NULL);
+}

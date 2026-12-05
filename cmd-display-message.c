@@ -28,8 +28,8 @@
  */
 
 #define DISPLAY_MESSAGE_TEMPLATE			\
-	"[#{session_name}] #{window_index}:"		\
-	"#{window_name}, current pane #{pane_index} "	\
+	"[#{session_name}] #{tab_index}:"		\
+	"#{tab_name}, current pane #{pane_index} "	\
 	"- (%H:%M %d-%b-%y)"
 
 static enum cmd_retval	cmd_display_message_exec(struct cmd *,
@@ -38,6 +38,8 @@ static enum cmd_retval	cmd_display_message_exec(struct cmd *,
 const struct cmd_entry cmd_display_message_entry = {
 	.name = "display-message",
 	.alias = "display",
+	.noun = "message",
+	.verb = "show",
 
 	.args = { "aCc:d:lINpt:F:v", 0, 1, NULL },
 	.usage = "[-aCIlNpv] [-c target-client] [-d delay] [-F format] "
@@ -128,6 +130,12 @@ cmd_display_message_exec(struct cmd *self, struct cmdq_item *item)
 		flags = 0;
 	ft = format_create(cmdq_get_client(item), item, FORMAT_NONE, flags);
 	format_defaults(ft, c, s, wl, wp);
+
+	/* A tool's Query: the target's fields, typed, with no template. */
+	if (answer_query(item, ft)) {
+		format_free(ft);
+		return (CMD_RETURN_NORMAL);
+	}
 
 	if (args_has(args, 'a')) {
 		format_each(ft, cmd_display_message_each, item);

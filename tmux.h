@@ -37,12 +37,27 @@
 
 #include "compat.h"
 
-/* upgrade-server moves a running server to another build (Windows, Linux, macOS). */
-#if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
-#define HAVE_SERVER_UPGRADE
-#endif
+/* HAVE_SERVER_UPGRADE (a move to another build here): ordos/handover.h. */
 #include "tmux-protocol.h"
 #include "xmalloc.h"
+
+/*
+ * The core's public interface (include/ordos/, ORD-23): what the pieces see.
+ * This header is the core's private one and holds the rest.
+ */
+#include "ordos/platform.h"
+#include "ordos/base.h"
+#include "ordos/answer.h"
+#include "ordos/command.h"
+#include "ordos/connection.h"
+#include "ordos/draw.h"
+#include "ordos/events.h"
+#include "ordos/format.h"
+#include "ordos/handover.h"
+#include "ordos/jobs.h"
+#include "ordos/objects.h"
+#include "ordos/options.h"
+#include "ordos/popup.h"
 
 extern char   **environ;
 
@@ -88,22 +103,15 @@ struct tmuxproc;
 struct upgrade_reader;
 struct winlink;
 
-/* Default configuration files and socket paths. */
+/* Default configuration files and socket permissions. */
 #ifndef TMUX_CONF
 #define TMUX_CONF "/etc/tmux.conf:~/.tmux.conf"
-#endif
-#ifndef TMUX_SOCK
-#define TMUX_SOCK "$TMUX_TMPDIR:" _PATH_TMP
 #endif
 #ifndef TMUX_SOCK_PERM
 #define TMUX_SOCK_PERM (7 /* o+rwx */)
 #endif
 #ifndef TMUX_TERM
-#ifdef _WIN32
-#define TMUX_TERM "xterm-256color"
-#else
-#define TMUX_TERM "screen"
-#endif
+#define TMUX_TERM "ordos-256color"
 #endif
 #ifndef TMUX_LOCK_CMD
 #define TMUX_LOCK_CMD "lock -np"
@@ -123,13 +131,7 @@ struct winlink;
 #define DEFAULT_XPIXEL 16
 #define DEFAULT_YPIXEL 32
 
-/* Attribute to make GCC check printf-like arguments. */
-#define printflike(a, b) __attribute__ ((format (printf, a, b)))
-
 /* Number of items in array. */
-#ifndef nitems
-#define nitems(_a) (sizeof((_a)) / sizeof((_a)[0]))
-#endif
 
 /* Alert option values. */
 #define ALERT_NONE 0
@@ -142,504 +144,9 @@ struct winlink;
 #define VISUAL_ON 1
 #define VISUAL_BOTH 2
 
-/* No key or unknown key. */
-#define KEYC_NONE            0x000ff000000000ULL
-#define KEYC_UNKNOWN         0x000fe000000000ULL
+/* Key codes are the platform's (ordos/keys.h): its keyboard makes them. */
 
-/*
- * Base for special (that is, not Unicode) keys. An enum must be at most a
- * signed int, so these are based in the highest Unicode PUA.
- */
-#define KEYC_BASE            0x0000000010e000ULL
-#define KEYC_USER            0x0000000010f000ULL
-#define KEYC_USER_END	     (KEYC_USER + KEYC_NUSER)
-
-/* Key modifier bits. */
-#define KEYC_META            0x00100000000000ULL
-#define KEYC_CTRL            0x00200000000000ULL
-#define KEYC_SHIFT           0x00400000000000ULL
-#define KEYC_SUPER           0x00800000000000ULL
-
-/* Key flag bits. */
-#define KEYC_LITERAL	     0x01000000000000ULL
-#define KEYC_KEYPAD	     0x02000000000000ULL
-#define KEYC_CURSOR	     0x04000000000000ULL
-#define KEYC_IMPLIED_META    0x08000000000000ULL
-#define KEYC_BUILD_MODIFIERS 0x10000000000000ULL
-#define KEYC_VI		     0x20000000000000ULL
-#define KEYC_SENT	     0x40000000000000ULL
-
-/* Masks for key bits. */
-#define KEYC_MASK_MODIFIERS  0x00f00000000000ULL
-#define KEYC_MASK_FLAGS      0xff000000000000ULL
-#define KEYC_MASK_KEY        0x000fffffffffffULL
-
-/* Available user keys. */
-#define KEYC_NUSER 1000
-
-/* Is this a mouse key? */
-#define KEYC_IS_MOUSE(key) \
-	(((key) & KEYC_MASK_KEY) >= KEYC_MOUSE && \
-	 ((key) & KEYC_MASK_KEY) < KEYC_BSPACE)
-
-/* Is this a Unicode key? */
-#define KEYC_IS_UNICODE(key) \
-	(((key) & KEYC_MASK_KEY) > 0x7f && \
-	 (((key) & KEYC_MASK_KEY) < KEYC_BASE || \
-	  ((key) & KEYC_MASK_KEY) >= KEYC_BASE_END) && \
-	 (((key) & KEYC_MASK_KEY) < KEYC_USER || \
-	  ((key) & KEYC_MASK_KEY) >= KEYC_USER_END))
-
-/* Is this a paste key? */
-#define KEYC_IS_PASTE(key) \
-	(((key) & KEYC_MASK_KEY) == KEYC_PASTE_START || \
-	 ((key) & KEYC_MASK_KEY) == KEYC_PASTE_END)
-
-/* Multiple click timeout. */
-#define KEYC_CLICK_TIMEOUT 300
-
-/* Mouse key codes. */
-#define KEYC_MOUSE_KEY(name)		    \
-	KEYC_ ## name ## _PANE,		    \
-	KEYC_ ## name ## _STATUS,	    \
-	KEYC_ ## name ## _STATUS_LEFT,	    \
-	KEYC_ ## name ## _STATUS_RIGHT,	    \
-	KEYC_ ## name ## _STATUS_DEFAULT,   \
-	KEYC_ ## name ## _SCROLLBAR_UP,	    \
-	KEYC_ ## name ## _SCROLLBAR_SLIDER, \
-	KEYC_ ## name ## _SCROLLBAR_DOWN,   \
-	KEYC_ ## name ## _BORDER
-#define KEYC_MOUSE_STRING(name, s)				      \
-	{ #s "Pane", KEYC_ ## name ## _PANE },			      \
-	{ #s "Status", KEYC_ ## name ## _STATUS },		      \
-	{ #s "StatusLeft", KEYC_ ## name ## _STATUS_LEFT },	      \
-	{ #s "StatusRight", KEYC_ ## name ## _STATUS_RIGHT },	      \
-	{ #s "StatusDefault", KEYC_ ## name ## _STATUS_DEFAULT },     \
-	{ #s "ScrollbarUp", KEYC_ ## name ## _SCROLLBAR_UP },         \
-	{ #s "ScrollbarSlider", KEYC_ ## name ## _SCROLLBAR_SLIDER }, \
-	{ #s "ScrollbarDown", KEYC_ ## name ## _SCROLLBAR_DOWN },     \
-	{ #s "Border", KEYC_ ## name ## _BORDER }
-
-/*
- * A single key. This can be ASCII or Unicode or one of the keys between
- * KEYC_BASE and KEYC_BASE_END.
- */
-typedef unsigned long long key_code;
-
-/* C0 control characters */
-enum {
-	C0_NUL,
-	C0_SOH,
-	C0_STX,
-	C0_ETX,
-	C0_EOT,
-	C0_ENQ,
-	C0_ASC,
-	C0_BEL,
-	C0_BS,
-	C0_HT,
-	C0_LF,
-	C0_VT,
-	C0_FF,
-	C0_CR,
-	C0_SO,
-	C0_SI,
-	C0_DLE,
-	C0_DC1,
-	C0_DC2,
-	C0_DC3,
-	C0_DC4,
-	C0_NAK,
-	C0_SYN,
-	C0_ETB,
-	C0_CAN,
-	C0_EM,
-	C0_SUB,
-	C0_ESC,
-	C0_FS,
-	C0_GS,
-	C0_RS,
-	C0_US
-};
-
-/* Special key codes. */
-enum {
-	/* Focus events. */
-	KEYC_FOCUS_IN = KEYC_BASE,
-	KEYC_FOCUS_OUT,
-
-	/* "Any" key, used if not found in key table. */
-	KEYC_ANY,
-
-	/* Paste brackets. */
-	KEYC_PASTE_START,
-	KEYC_PASTE_END,
-
-	/* Mouse keys. */
-	KEYC_MOUSE, /* unclassified mouse event */
-	KEYC_DRAGGING, /* dragging in progress */
-	KEYC_DOUBLECLICK, /* double click complete */
-	KEYC_MOUSE_KEY(MOUSEMOVE),
-	KEYC_MOUSE_KEY(MOUSEDOWN1),
-	KEYC_MOUSE_KEY(MOUSEDOWN2),
-	KEYC_MOUSE_KEY(MOUSEDOWN3),
-	KEYC_MOUSE_KEY(MOUSEDOWN6),
-	KEYC_MOUSE_KEY(MOUSEDOWN7),
-	KEYC_MOUSE_KEY(MOUSEDOWN8),
-	KEYC_MOUSE_KEY(MOUSEDOWN9),
-	KEYC_MOUSE_KEY(MOUSEDOWN10),
-	KEYC_MOUSE_KEY(MOUSEDOWN11),
-	KEYC_MOUSE_KEY(MOUSEUP1),
-	KEYC_MOUSE_KEY(MOUSEUP2),
-	KEYC_MOUSE_KEY(MOUSEUP3),
-	KEYC_MOUSE_KEY(MOUSEUP6),
-	KEYC_MOUSE_KEY(MOUSEUP7),
-	KEYC_MOUSE_KEY(MOUSEUP8),
-	KEYC_MOUSE_KEY(MOUSEUP9),
-	KEYC_MOUSE_KEY(MOUSEUP10),
-	KEYC_MOUSE_KEY(MOUSEUP11),
-	KEYC_MOUSE_KEY(MOUSEDRAG1),
-	KEYC_MOUSE_KEY(MOUSEDRAG2),
-	KEYC_MOUSE_KEY(MOUSEDRAG3),
-	KEYC_MOUSE_KEY(MOUSEDRAG6),
-	KEYC_MOUSE_KEY(MOUSEDRAG7),
-	KEYC_MOUSE_KEY(MOUSEDRAG8),
-	KEYC_MOUSE_KEY(MOUSEDRAG9),
-	KEYC_MOUSE_KEY(MOUSEDRAG10),
-	KEYC_MOUSE_KEY(MOUSEDRAG11),
-	KEYC_MOUSE_KEY(MOUSEDRAGEND1),
-	KEYC_MOUSE_KEY(MOUSEDRAGEND2),
-	KEYC_MOUSE_KEY(MOUSEDRAGEND3),
-	KEYC_MOUSE_KEY(MOUSEDRAGEND6),
-	KEYC_MOUSE_KEY(MOUSEDRAGEND7),
-	KEYC_MOUSE_KEY(MOUSEDRAGEND8),
-	KEYC_MOUSE_KEY(MOUSEDRAGEND9),
-	KEYC_MOUSE_KEY(MOUSEDRAGEND10),
-	KEYC_MOUSE_KEY(MOUSEDRAGEND11),
-	KEYC_MOUSE_KEY(WHEELUP),
-	KEYC_MOUSE_KEY(WHEELDOWN),
-	KEYC_MOUSE_KEY(SECONDCLICK1),
-	KEYC_MOUSE_KEY(SECONDCLICK2),
-	KEYC_MOUSE_KEY(SECONDCLICK3),
-	KEYC_MOUSE_KEY(SECONDCLICK6),
-	KEYC_MOUSE_KEY(SECONDCLICK7),
-	KEYC_MOUSE_KEY(SECONDCLICK8),
-	KEYC_MOUSE_KEY(SECONDCLICK9),
-	KEYC_MOUSE_KEY(SECONDCLICK10),
-	KEYC_MOUSE_KEY(SECONDCLICK11),
-	KEYC_MOUSE_KEY(DOUBLECLICK1),
-	KEYC_MOUSE_KEY(DOUBLECLICK2),
-	KEYC_MOUSE_KEY(DOUBLECLICK3),
-	KEYC_MOUSE_KEY(DOUBLECLICK6),
-	KEYC_MOUSE_KEY(DOUBLECLICK7),
-	KEYC_MOUSE_KEY(DOUBLECLICK8),
-	KEYC_MOUSE_KEY(DOUBLECLICK9),
-	KEYC_MOUSE_KEY(DOUBLECLICK10),
-	KEYC_MOUSE_KEY(DOUBLECLICK11),
-	KEYC_MOUSE_KEY(TRIPLECLICK1),
-	KEYC_MOUSE_KEY(TRIPLECLICK2),
-	KEYC_MOUSE_KEY(TRIPLECLICK3),
-	KEYC_MOUSE_KEY(TRIPLECLICK6),
-	KEYC_MOUSE_KEY(TRIPLECLICK7),
-	KEYC_MOUSE_KEY(TRIPLECLICK8),
-	KEYC_MOUSE_KEY(TRIPLECLICK9),
-	KEYC_MOUSE_KEY(TRIPLECLICK10),
-	KEYC_MOUSE_KEY(TRIPLECLICK11),
-
-	/* Backspace key. */
-	KEYC_BSPACE,
-
-	/* Function keys. */
-	KEYC_F1,
-	KEYC_F2,
-	KEYC_F3,
-	KEYC_F4,
-	KEYC_F5,
-	KEYC_F6,
-	KEYC_F7,
-	KEYC_F8,
-	KEYC_F9,
-	KEYC_F10,
-	KEYC_F11,
-	KEYC_F12,
-	KEYC_IC,
-	KEYC_DC,
-	KEYC_HOME,
-	KEYC_END,
-	KEYC_NPAGE,
-	KEYC_PPAGE,
-	KEYC_BTAB,
-
-	/* Arrow keys. */
-	KEYC_UP,
-	KEYC_DOWN,
-	KEYC_LEFT,
-	KEYC_RIGHT,
-
-	/* Numeric keypad. */
-	KEYC_KP_SLASH,
-	KEYC_KP_STAR,
-	KEYC_KP_MINUS,
-	KEYC_KP_SEVEN,
-	KEYC_KP_EIGHT,
-	KEYC_KP_NINE,
-	KEYC_KP_PLUS,
-	KEYC_KP_FOUR,
-	KEYC_KP_FIVE,
-	KEYC_KP_SIX,
-	KEYC_KP_ONE,
-	KEYC_KP_TWO,
-	KEYC_KP_THREE,
-	KEYC_KP_ENTER,
-	KEYC_KP_ZERO,
-	KEYC_KP_PERIOD,
-
-	/* Theme reporting. */
-	KEYC_REPORT_DARK_THEME,
-	KEYC_REPORT_LIGHT_THEME,
-
-	/* The Windows key pressed and released on its own (ATT-32). */
-	KEYC_WIN,
-
-	/* End of special keys. */
-	KEYC_BASE_END
-};
-
-/* Termcap codes. */
-enum tty_code_code {
-	TTYC_ACSC,
-	TTYC_AM,
-	TTYC_AX,
-	TTYC_BCE,
-	TTYC_BEL,
-	TTYC_BIDI,
-	TTYC_BLINK,
-	TTYC_BOLD,
-	TTYC_CIVIS,
-	TTYC_CLEAR,
-	TTYC_CLMG,
-	TTYC_CMG,
-	TTYC_CNORM,
-	TTYC_COLORS,
-	TTYC_CR,
-	TTYC_CS,
-	TTYC_CSR,
-	TTYC_CUB,
-	TTYC_CUB1,
-	TTYC_CUD,
-	TTYC_CUD1,
-	TTYC_CUF,
-	TTYC_CUF1,
-	TTYC_CUP,
-	TTYC_CUU,
-	TTYC_CUU1,
-	TTYC_CVVIS,
-	TTYC_DCH,
-	TTYC_DCH1,
-	TTYC_DIM,
-	TTYC_DL,
-	TTYC_DL1,
-	TTYC_DSBP,
-	TTYC_DSEKS,
-	TTYC_DSFCS,
-	TTYC_DSMG,
-	TTYC_E3,
-	TTYC_ECH,
-	TTYC_ED,
-	TTYC_EL,
-	TTYC_EL1,
-	TTYC_ENACS,
-	TTYC_ENBP,
-	TTYC_ENEKS,
-	TTYC_ENFCS,
-	TTYC_ENMG,
-	TTYC_FSL,
-	TTYC_HLS,
-	TTYC_HOME,
-	TTYC_HPA,
-	TTYC_ICH,
-	TTYC_ICH1,
-	TTYC_IL,
-	TTYC_IL1,
-	TTYC_INDN,
-	TTYC_INVIS,
-	TTYC_KCBT,
-	TTYC_KCUB1,
-	TTYC_KCUD1,
-	TTYC_KCUF1,
-	TTYC_KCUU1,
-	TTYC_KDC2,
-	TTYC_KDC3,
-	TTYC_KDC4,
-	TTYC_KDC5,
-	TTYC_KDC6,
-	TTYC_KDC7,
-	TTYC_KDCH1,
-	TTYC_KDN2,
-	TTYC_KDN3,
-	TTYC_KDN4,
-	TTYC_KDN5,
-	TTYC_KDN6,
-	TTYC_KDN7,
-	TTYC_KEND,
-	TTYC_KEND2,
-	TTYC_KEND3,
-	TTYC_KEND4,
-	TTYC_KEND5,
-	TTYC_KEND6,
-	TTYC_KEND7,
-	TTYC_KF1,
-	TTYC_KF10,
-	TTYC_KF11,
-	TTYC_KF12,
-	TTYC_KF13,
-	TTYC_KF14,
-	TTYC_KF15,
-	TTYC_KF16,
-	TTYC_KF17,
-	TTYC_KF18,
-	TTYC_KF19,
-	TTYC_KF2,
-	TTYC_KF20,
-	TTYC_KF21,
-	TTYC_KF22,
-	TTYC_KF23,
-	TTYC_KF24,
-	TTYC_KF25,
-	TTYC_KF26,
-	TTYC_KF27,
-	TTYC_KF28,
-	TTYC_KF29,
-	TTYC_KF3,
-	TTYC_KF30,
-	TTYC_KF31,
-	TTYC_KF32,
-	TTYC_KF33,
-	TTYC_KF34,
-	TTYC_KF35,
-	TTYC_KF36,
-	TTYC_KF37,
-	TTYC_KF38,
-	TTYC_KF39,
-	TTYC_KF4,
-	TTYC_KF40,
-	TTYC_KF41,
-	TTYC_KF42,
-	TTYC_KF43,
-	TTYC_KF44,
-	TTYC_KF45,
-	TTYC_KF46,
-	TTYC_KF47,
-	TTYC_KF48,
-	TTYC_KF49,
-	TTYC_KF5,
-	TTYC_KF50,
-	TTYC_KF51,
-	TTYC_KF52,
-	TTYC_KF53,
-	TTYC_KF54,
-	TTYC_KF55,
-	TTYC_KF56,
-	TTYC_KF57,
-	TTYC_KF58,
-	TTYC_KF59,
-	TTYC_KF6,
-	TTYC_KF60,
-	TTYC_KF61,
-	TTYC_KF62,
-	TTYC_KF63,
-	TTYC_KF7,
-	TTYC_KF8,
-	TTYC_KF9,
-	TTYC_KHOM2,
-	TTYC_KHOM3,
-	TTYC_KHOM4,
-	TTYC_KHOM5,
-	TTYC_KHOM6,
-	TTYC_KHOM7,
-	TTYC_KHOME,
-	TTYC_KIC2,
-	TTYC_KIC3,
-	TTYC_KIC4,
-	TTYC_KIC5,
-	TTYC_KIC6,
-	TTYC_KIC7,
-	TTYC_KICH1,
-	TTYC_KIND,
-	TTYC_KLFT2,
-	TTYC_KLFT3,
-	TTYC_KLFT4,
-	TTYC_KLFT5,
-	TTYC_KLFT6,
-	TTYC_KLFT7,
-	TTYC_KMOUS,
-	TTYC_KNP,
-	TTYC_KNXT2,
-	TTYC_KNXT3,
-	TTYC_KNXT4,
-	TTYC_KNXT5,
-	TTYC_KNXT6,
-	TTYC_KNXT7,
-	TTYC_KPP,
-	TTYC_KPRV2,
-	TTYC_KPRV3,
-	TTYC_KPRV4,
-	TTYC_KPRV5,
-	TTYC_KPRV6,
-	TTYC_KPRV7,
-	TTYC_KRI,
-	TTYC_KRIT2,
-	TTYC_KRIT3,
-	TTYC_KRIT4,
-	TTYC_KRIT5,
-	TTYC_KRIT6,
-	TTYC_KRIT7,
-	TTYC_KUP2,
-	TTYC_KUP3,
-	TTYC_KUP4,
-	TTYC_KUP5,
-	TTYC_KUP6,
-	TTYC_KUP7,
-	TTYC_MS,
-	TTYC_NOBR,
-	TTYC_OL,
-	TTYC_OP,
-	TTYC_RECT,
-	TTYC_REV,
-	TTYC_RGB,
-	TTYC_RI,
-	TTYC_RIN,
-	TTYC_RMACS,
-	TTYC_RMCUP,
-	TTYC_RMKX,
-	TTYC_SE,
-	TTYC_SETAB,
-	TTYC_SETAF,
-	TTYC_SETAL,
-	TTYC_SETRGBB,
-	TTYC_SETRGBF,
-	TTYC_SETULC,
-	TTYC_SETULC1,
-	TTYC_SGR0,
-	TTYC_SITM,
-	TTYC_SMACS,
-	TTYC_SMCUP,
-	TTYC_SMKX,
-	TTYC_SMOL,
-	TTYC_SMSO,
-	TTYC_SMUL,
-	TTYC_SMULX,
-	TTYC_SMXX,
-	TTYC_SXL,
-	TTYC_SS,
-	TTYC_SWD,
-	TTYC_SYNC,
-	TTYC_TC,
-	TTYC_TSL,
-	TTYC_U8,
-	TTYC_VPA,
-	TTYC_XT
-};
+/* Termcap codes: enum tty_code_code, in draw.h. */
 
 /* Character classes. */
 #define WHITESPACE "\t "
@@ -648,34 +155,7 @@ enum tty_code_code {
 #define MODEKEY_EMACS 0
 #define MODEKEY_VI 1
 
-/* Modes. */
-#define MODE_CURSOR 0x1
-#define MODE_INSERT 0x2
-#define MODE_KCURSOR 0x4
-#define MODE_KKEYPAD 0x8
-#define MODE_WRAP 0x10
-#define MODE_MOUSE_STANDARD 0x20
-#define MODE_MOUSE_BUTTON 0x40
-#define MODE_CURSOR_BLINKING 0x80
-#define MODE_MOUSE_UTF8 0x100
-#define MODE_MOUSE_SGR 0x200
-#define MODE_BRACKETPASTE 0x400
-#define MODE_FOCUSON 0x800
-#define MODE_MOUSE_ALL 0x1000
-#define MODE_ORIGIN 0x2000
-#define MODE_CRLF 0x4000
-#define MODE_KEYS_EXTENDED 0x8000
-#define MODE_CURSOR_VERY_VISIBLE 0x10000
-#define MODE_CURSOR_BLINKING_SET 0x20000
-#define MODE_KEYS_EXTENDED_2 0x40000
-#define MODE_THEME_UPDATES 0x80000
-#define MODE_SYNC 0x100000
-
-#define ALL_MODES 0xffffff
-#define ALL_MOUSE_MODES (MODE_MOUSE_STANDARD|MODE_MOUSE_BUTTON|MODE_MOUSE_ALL)
-#define MOTION_MOUSE_MODES (MODE_MOUSE_BUTTON|MODE_MOUSE_ALL)
-#define CURSOR_MODES (MODE_CURSOR|MODE_CURSOR_BLINKING|MODE_CURSOR_VERY_VISIBLE)
-#define EXTENDED_KEY_MODES (MODE_KEYS_EXTENDED|MODE_KEYS_EXTENDED_2)
+/* Modes: MODE_*, in draw.h. */
 
 /* Mouse protocol constants. */
 #define MOUSE_PARAM_MAX 0xff
@@ -714,12 +194,7 @@ enum hanguljamo_state {
 	HANGULJAMO_STATE_NOT_COMPOSABLE
 };
 
-/* Colour flags. */
-#define COLOUR_FLAG_256 0x01000000
-#define COLOUR_FLAG_RGB 0x02000000
-
-/* Special colours. */
-#define COLOUR_DEFAULT(c) ((c) == 8 || (c) == 9)
+/* Colour flags and special colours: COLOUR_*, in draw.h. */
 
 /* Replacement palette. */
 struct colour_palette {
@@ -730,30 +205,7 @@ struct colour_palette {
 	int	*default_palette;
 };
 
-/* Grid attributes. Anything above 0xff is stored in an extended cell. */
-#define GRID_ATTR_BRIGHT 0x1
-#define GRID_ATTR_DIM 0x2
-#define GRID_ATTR_UNDERSCORE 0x4
-#define GRID_ATTR_BLINK 0x8
-#define GRID_ATTR_REVERSE 0x10
-#define GRID_ATTR_HIDDEN 0x20
-#define GRID_ATTR_ITALICS 0x40
-#define GRID_ATTR_CHARSET 0x80	/* alternative character set */
-#define GRID_ATTR_STRIKETHROUGH 0x100
-#define GRID_ATTR_UNDERSCORE_2 0x200
-#define GRID_ATTR_UNDERSCORE_3 0x400
-#define GRID_ATTR_UNDERSCORE_4 0x800
-#define GRID_ATTR_UNDERSCORE_5 0x1000
-#define GRID_ATTR_OVERLINE 0x2000
-#define GRID_ATTR_NOATTR 0x4000
-
-/* All underscore attributes. */
-#define GRID_ATTR_ALL_UNDERSCORE \
-	(GRID_ATTR_UNDERSCORE|	 \
-	 GRID_ATTR_UNDERSCORE_2| \
-	 GRID_ATTR_UNDERSCORE_3| \
-	 GRID_ATTR_UNDERSCORE_4| \
-	 GRID_ATTR_UNDERSCORE_5)
+/* Grid attributes: GRID_ATTR_*, in draw.h. */
 
 /* Grid flags. */
 #define GRID_FLAG_FG256 0x1
@@ -765,18 +217,7 @@ struct colour_palette {
 #define GRID_FLAG_CLEARED 0x40
 #define GRID_FLAG_TAB 0x80
 
-/* Grid line flags. */
-#define GRID_LINE_WRAPPED 0x1
-#define GRID_LINE_EXTENDED 0x2
-#define GRID_LINE_DEAD 0x4
-#define GRID_LINE_START_PROMPT 0x8
-#define GRID_LINE_START_OUTPUT 0x10
-#define GRID_LINE_DOUBLE_WIDTH 0x20
-#define GRID_LINE_DOUBLE_TOP 0x40
-#define GRID_LINE_DOUBLE_BOTTOM 0x80
-#define GRID_LINE_HIDDEN_TEXT 0x100
-#define GRID_LINE_SIZE \
-	(GRID_LINE_DOUBLE_WIDTH|GRID_LINE_DOUBLE_TOP|GRID_LINE_DOUBLE_BOTTOM)
+/* Grid line flags: GRID_LINE_*, in draw.h. */
 
 /* Grid string flags. */
 #define GRID_STRING_WITH_SEQUENCES 0x1
@@ -995,13 +436,7 @@ struct image {
 TAILQ_HEAD(images, image);
 #endif
 
-/* Cursor style. */
-enum screen_cursor_style {
-	SCREEN_CURSOR_DEFAULT,
-	SCREEN_CURSOR_BLOCK,
-	SCREEN_CURSOR_UNDERLINE,
-	SCREEN_CURSOR_BAR
-};
+/* Cursor style: enum screen_cursor_style, in draw.h. */
 
 /* Virtual screen. */
 struct screen_sel;
@@ -1289,6 +724,11 @@ struct window_pane {
 	char	       **argv;
 	char		*shell;
 	char		*cwd;
+	/*
+	 * What -e gave its program, its start environment: the move's
+	 * respawn (pane_respawn) gives it to the next copy.
+	 */
+	struct environ	*start_environ;
 	char		*session_set_command; /* session-set.c */
 
 	pid_t		 pid;
@@ -1670,6 +1110,7 @@ LIST_HEAD(tty_terms, tty_term);
 /* Client terminal. */
 struct tty {
 	struct client	*client;
+	const struct draw_backend *backend; /* a piece's drawing (draw.h), or NULL */
 	struct event	 start_timer;
 	struct event	 clipboard_timer;
 	time_t		 last_requests;
@@ -1741,32 +1182,13 @@ struct tty {
 #define TTY_EXTKEYS 0x20000
 #define TTY_CELLWAIT 0x40000
 #define TTY_THEMEASKED 0x80000
+#define TTY_CELLS 0x100000 /* a window: cells, not escape codes (tty-cells.c) */
 #define TTY_ALL_REQUEST_FLAGS \
 	(TTY_HAVEDA|TTY_HAVEDA2|TTY_HAVEXDA)
 	int		 flags;
 
 	struct tty_term	*term;
 
-	/*
-	 * at-protocol (tty-at.c): the version the terminal said in its hello,
-	 * whether it is this build's, and the virtual images sent to it by ID.
-	 */
-	char		 at_version[64];
-	int		 at_speaks;
-	u_int		*at_images;
-	u_int		 at_nimages;
-	/* The spare-space row last sent, once at_spare_sent says one was. */
-	u_int		 at_spare;
-	int		 at_spare_sent;
-	/*
-	 * The ambience effects the terminal said it draws (at-protocol
-	 * effects, ATT-43), and the background last sent, once
-	 * at_background_sent says one was.
-	 */
-	char		**at_effects;
-	u_int		 at_neffects;
-	char		*at_background;
-	int		 at_background_sent;
 
 	u_int		 mouse_last_x;
 	u_int		 mouse_last_y;
@@ -1950,6 +1372,7 @@ struct cmd_parse_input {
 #define CMD_PARSE_NOALIAS 0x4
 #define CMD_PARSE_VERBOSE 0x8
 #define CMD_PARSE_ONEGROUP 0x10
+#define CMD_PARSE_OLDNAMES 0x20 /* the v5 reader only: an older build's names */
 
 	const char		*file;
 	u_int			 line;
@@ -1977,8 +1400,14 @@ struct cmd_entry_flag {
 
 /* Command definition. */
 struct cmd_entry {
-	const char		*name;
+	const char		*name;	/* today's name, "split-window" */
 	const char		*alias;
+	/*
+	 * Its noun and verb ("pane", "split"), which find it as its name does
+	 * until the old names go (ORD-23), or NULL.
+	 */
+	const char		*noun;
+	const char		*verb;
 
 	struct args_parse	 args;
 	const char		*usage;
@@ -2075,6 +1504,7 @@ typedef int (*overlay_key_cb)(struct client *, void *, struct key_event *);
 typedef void (*overlay_free_cb)(struct client *, void *);
 typedef void (*overlay_resize_cb)(struct client *, void *);
 struct client {
+	u_int			 id;	/* its number (objects.h), from 0 as clients come */
 	const char		*name;
 	struct tmuxpeer		*peer;
 	struct cmdq_list	*queue;
@@ -2176,6 +1606,8 @@ struct client {
 #define CLIENT_ASSUMEPASTING 0x2000000000ULL
 #define CLIENT_REDRAWSCROLLBARS 0x4000000000ULL
 #define CLIENT_NO_DETACH_ON_DESTROY 0x8000000000ULL
+#define CLIENT_CELLS 0x10000000000ULL /* the window role (server-window.c) */
+#define CLIENT_TOOL 0x20000000000ULL /* a tool's connection (server-tool.c) */
 #define CLIENT_ALLREDRAWFLAGS		\
 	(CLIENT_REDRAWWINDOW|		\
 	 CLIENT_REDRAWSTATUS|		\
@@ -2200,7 +1632,8 @@ struct client {
 	enum {
 		CLIENT_EXIT_RETURN,
 		CLIENT_EXIT_SHUTDOWN,
-		CLIENT_EXIT_DETACH
+		CLIENT_EXIT_DETACH,
+		CLIENT_EXIT_REPLACED	/* the move started a new window */
 	}			 exit_type;
 	enum msgtype		 exit_msgtype;
 	char			*exit_session;
@@ -2444,17 +1877,17 @@ extern struct options	*global_w_options;
 extern struct environ	*global_environ;
 extern struct timeval	 start_time;
 extern const char	*socket_path;
+char		*socket_label_path(const char *, char **);
 extern const char	*shell_command;
 extern int		 ptm_fd;
+extern int		 server_keep_empty;
 extern const char	*shell_command;
 int		 checkshell(const char *);
-void		 setblocking(int, int);
 char 		*shell_argv0(const char *, int);
-uint64_t	 get_timer(void);
 const char	*sig2name(int);
 const char	*find_cwd(void);
 const char	*find_home(void);
-const char	*getversion(void);
+void		 tmux_set_caller_world(int (*)(char *, size_t));
 
 /* proc.c */
 struct imsg;
@@ -2469,6 +1902,7 @@ struct tmuxpeer *proc_add_peer(struct tmuxproc *, int,
 void	proc_remove_peer(struct tmuxpeer *);
 void	proc_kill_peer(struct tmuxpeer *);
 void	proc_flush_peer(struct tmuxpeer *);
+u_int	proc_peer_queued(struct tmuxpeer *);
 #ifdef HAVE_SERVER_UPGRADE
 int	proc_peer_read_pending(struct tmuxpeer *);
 #endif
@@ -2540,6 +1974,46 @@ struct winlink		**sort_get_winlinks_session(struct session *, u_int *,
 struct format_tree;
 struct format_modifier;
 typedef void *(*format_cb)(struct format_tree *);
+
+/*
+ * A format variable's value, typed by its callback in format.c's table, one
+<<<<<<< HEAD
+ * struct per type of the language's fields (at-fields.h): text (NULL: none),
+ * a number, a flag, a time, and pane, tab and session ids. set is 0 when
+=======
+ * struct per type of the format fields (ordos/format-fields.h): text (NULL: none),
+ * a number, a flag, a time, and pane, window and session ids. set is 0 when
+>>>>>>> 647fd64a
+ * the variable has no value here.
+ */
+struct format_text	{ char *s; };
+struct format_number	{ int set; long long n; };
+struct format_flag	{ int set; int on; };
+struct format_time	{ int set; struct timeval tv; };
+struct format_pane	{ int set; u_int id; };
+struct format_tab	{ int set; u_int id; };
+struct format_session	{ int set; u_int id; };
+enum format_value_type {
+	FORMAT_VALUE_TEXT,
+	FORMAT_VALUE_NUMBER,
+	FORMAT_VALUE_FLAG,
+	FORMAT_VALUE_TIME,
+	FORMAT_VALUE_PANE,
+	FORMAT_VALUE_TAB,
+	FORMAT_VALUE_SESSION
+};
+struct format_value {
+	enum format_value_type	type;
+	union {
+		struct format_text	text;
+		struct format_number	number;
+		struct format_flag	flag;
+		struct format_time	time;
+		struct format_pane	pane;
+		struct format_tab	tab;
+		struct format_session	session;
+	} u;
+};
 void		 format_tidy_jobs(void);
 const char	*format_skip(const char *, const char *);
 int		 format_true(const char *);
@@ -2559,6 +2033,12 @@ void		 format_each(struct format_tree *, void (*)(const char *,
 char		*format_pretty_time(time_t, int);
 char		*format_expand_time(struct format_tree *, const char *);
 char		*format_expand(struct format_tree *, const char *);
+int		 format_field(struct format_tree *, const char *,
+		     struct format_value *);
+char		*format_lookup(struct format_tree *, const char *);
+char		*format_rename_old(const char *);
+int		 format_names_old(const char *);
+const char	*format_alias_text(u_int, char *);
 char		*format_single(struct cmdq_item *, const char *,
 		     struct client *, struct session *, struct winlink *,
 		     struct window_pane *);
@@ -2625,6 +2105,8 @@ int		 options_array_set(struct options_entry *, u_int, const char *,
 		     int, char **);
 int		 options_array_assign(struct options_entry *, const char *,
 		     char **);
+int		 options_array_add_commands(struct options_entry *, int,
+		     struct cmd_list *, char **);
 struct options_array_item *options_array_first(struct options_entry *);
 struct options_array_item *options_array_next(struct options_array_item *);
 u_int		 options_array_item_index(struct options_array_item *);
@@ -2661,24 +2143,21 @@ int	 	 options_find_choice(const struct options_table_entry *,
 		     const char *, char **);
 int		 options_is_format(struct options *, const char *);
 void		 options_push_changes(const char *);
+void		 options_change_begin(void);
+void		 options_change_end(void);
 int		 options_remove_or_default(struct options_entry *, int,
 		     char **);
 
 /* options-table.c */
-extern const struct options_table_entry	options_table[];
+extern const struct options_table_entry	*options_table;
+void	options_table_add(const struct options_table_entry *, u_int);
+const struct options_table_entry *options_table_find(const char *);
 extern const char				*options_table_claude_style;
 extern const struct options_name_map	options_other_names[];
+extern const struct options_name_map	options_old_names[];
 
 /* job.c */
-typedef void (*job_update_cb) (struct job *);
-typedef void (*job_complete_cb) (struct job *);
-typedef void (*job_free_cb) (void *);
-#define JOB_NOWAIT 0x1
-#define JOB_KEEPWRITE 0x2
-#define JOB_PTY 0x4
-#define JOB_DEFAULTSHELL 0x8
-#define JOB_SHOWSTDERR 0x10
-#define JOB_HOLDSQUEUE 0x20
+/* Its callbacks and flags are public (ordos/jobs.h). */
 struct job	*job_run(const char *, int, char **, struct environ *,
 		     struct session *, const char *, job_update_cb,
 		     job_complete_cb, job_free_cb, void *, int, int, int, int,
@@ -2687,14 +2166,16 @@ struct job	*job_run_resident(const char *, int, char **, const char *,
 		     job_update_cb,
 		     job_complete_cb, void *, u_int, u_int, const void *, size_t,
 		     struct evbuffer *);
-void		 job_resident_output(struct job *, const void *, size_t);
-void		 job_resident_exited(struct job *, int);
 int		 job_is_resident(struct job *);
 void		 job_free(struct job *);
 int		 job_transfer(struct job *, pid_t *, char *, size_t);
 void		 job_resize(struct job *, u_int, u_int);
 void		 job_check_died(pid_t, int);
 int		 job_get_status(struct job *);
+pid_t		 job_get_pid(struct job *);
+void		 job_set_pane(struct job *, u_int);
+int		 job_has_pid(const u_int *, size_t, u_int *);
+
 void		*job_get_data(struct job *);
 struct bufferevent *job_get_event(struct job *);
 void		 job_kill_all(void);
@@ -2715,6 +2196,12 @@ void	environ_clear(struct environ *, const char *);
 void	environ_put(struct environ *, const char *, int);
 void	environ_unset(struct environ *, const char *);
 void	environ_update(struct options *, struct environ *, struct environ *);
+#define ENVIRON_CHANGE_SET 0
+#define ENVIRON_CHANGE_UNSET 1
+#define ENVIRON_CHANGE_REMOVE 2
+void	environ_change(struct environ *, const char *, int, int,
+	    const char *);
+void	environ_change_put(struct environ *, const char *, int);
 void	environ_push(struct environ *);
 void printflike(2, 3) environ_log(struct environ *, const char *, ...);
 struct environ *environ_for_session(struct session *, int);
@@ -2830,6 +2317,7 @@ extern struct tty_terms tty_terms;
 u_int		 tty_term_ncodes(void);
 void		 tty_term_apply(struct tty_term *, const char *, int);
 void		 tty_term_apply_overrides(struct tty_term *);
+struct tty_term *tty_term_create_cells(struct tty *);
 struct tty_term *tty_term_create(struct tty *, char *, char **, u_int, int *,
 		     char **);
 void		 tty_term_free(struct tty_term *);
@@ -2872,13 +2360,6 @@ int		tty_keys_next(struct tty *);
 int		tty_keys_colours(struct tty *, const char *, size_t, size_t *,
 		     int *, int *);
 
-/* tty-record.c */
-int		tty_record_wanted(void);
-void		tty_record_sent(struct client *, const char *, size_t);
-void		tty_record_discarded(struct client *, size_t);
-void		tty_record_remove(void);
-void		tty_record_changed(void);
-
 /* arguments.c */
 void		 args_set(struct args *, u_char, struct args_value *, int);
 struct args 	*args_create(void);
@@ -2899,7 +2380,9 @@ u_char		 args_next(struct args_entry **);
 u_int		 args_count(struct args *);
 struct args_value *args_values(struct args *);
 struct args_value *args_value(struct args *, u_int);
+void		 args_replace_tail(struct args *, u_int, char *);
 const char	*args_string(struct args *, u_int);
+void		 args_set_string(struct args *, u_int, const char *);
 struct cmd_list	*args_make_commands_now(struct cmd *, struct cmdq_item *,
 		     u_int, int);
 struct args_command_state *args_make_commands_prepare(struct cmd *,
@@ -2951,8 +2434,14 @@ int		 cmd_find_from_mouse(struct cmd_find_state *,
 		     struct mouse_event *, int);
 int		 cmd_find_from_nothing(struct cmd_find_state *, int);
 
+/* The choosers' default commands (choose-buffer, choose-client, choose-tree). */
+#define WINDOW_BUFFER_DEFAULT_COMMAND "buffer paste -p -b '%%'"
+#define WINDOW_CLIENT_DEFAULT_COMMAND "client detach -t '%%'"
+#define WINDOW_TREE_DEFAULT_COMMAND "client switch -Zt '%%'"
+
 /* cmd.c */
-extern const struct cmd_entry *cmd_table[];
+extern const struct cmd_entry **cmd_table;
+void	 cmd_table_add(const struct cmd_entry *);
 const struct cmd_entry *cmd_find(const char *, char **);
 void printflike(3, 4) cmd_log_argv(int, char **, const char *, ...);
 void		 cmd_prepend_argv(int *, char ***, const char *);
@@ -2963,6 +2452,19 @@ char	       **cmd_copy_argv(int, char **);
 void		 cmd_free_argv(int, char **);
 char		*cmd_stringify_argv(int, char **);
 const struct cmd_entry *cmd_find_exact(const char *);
+char		*cmd_translate_old(const char *, char **);
+char		*cmd_old_kept_take(void);
+char		*cmd_check_text(const char *);
+const char	*cmd_default_command(u_int);
+void		 tmux_platform_init(void);
+void		 tmux_options_init(void);
+const struct cmd_entry *cmd_find_words(u_int, const char **, u_int *, char *,
+		     char **);
+const struct cmd_entry *cmd_find_exact_words(u_int, const char **, u_int *);
+const char	*cmd_entry_spoken(const struct cmd_entry *);
+const char	*cmd_entry_spelling(const struct cmd_entry *, u_int);
+int		 cmd_is_noun(const char *);
+void		 cmd_noun_verbs(const char *, char ***, u_int *);
 char		*cmd_get_alias(const char *);
 const struct cmd_entry *cmd_get_entry(struct cmd *);
 struct args	*cmd_get_args(struct cmd *);
@@ -2973,6 +2475,8 @@ struct cmd	*cmd_parse(struct args_value *, u_int, const char *, u_int, int,
 		     char **);
 struct cmd	*cmd_copy(struct cmd *, int, char **);
 void		 cmd_free(struct cmd *);
+void		 cmd_add_event_arg(struct cmd *, u_int, const char *);
+struct cmd	*cmd_fill_event_args(struct cmd *, struct cmdq_item *);
 char		*cmd_print(struct cmd *);
 struct cmd_list	*cmd_list_new(void);
 struct cmd_list	*cmd_list_copy(const struct cmd_list *, int, char **);
@@ -3035,6 +2539,8 @@ struct cmd_find_state *cmdq_get_source(struct cmdq_item *);
 struct key_event *cmdq_get_event(struct cmdq_item *);
 struct cmd_find_state *cmdq_get_current(struct cmdq_item *);
 int		  cmdq_get_flags(struct cmdq_item *);
+int		  cmdq_drop_commands(struct client *);
+int		  cmdq_empty(struct client *);
 struct cmdq_item *cmdq_get_command(struct cmd_list *, struct cmdq_state *);
 #define cmdq_get_callback(cb, data) cmdq_get_callback1(#cb, cb, data)
 struct cmdq_item *cmdq_get_callback1(const char *, cmdq_cb, void *);
@@ -3045,6 +2551,7 @@ struct cmdq_item *cmdq_append_server(struct client *, struct cmdq_item *);
 void printflike(4, 5) cmdq_insert_hook(struct session *, struct cmdq_item *,
 		     struct cmd_find_state *, const char *, ...);
 void		 cmdq_continue(struct cmdq_item *);
+int		 cmdq_waits_last(struct cmdq_item *, cmdq_cb);
 u_int		 cmdq_next(struct client *);
 struct cmdq_item *cmdq_running(struct client *);
 void		 cmdq_guard(struct cmdq_item *, const char *, int);
@@ -3059,6 +2566,13 @@ void	new_window_draw_client_lost(struct client *);
 
 /* cmd-wait-for.c */
 void	cmd_wait_for_flush(void);
+int	cmd_wait_for_tool(const char *, int, void (*)(void *, int), void *);
+void	cmd_wait_for_latch(const char *, int);
+int	cmd_wait_for_cancel(void *);
+const char *cmd_wait_for_client_channel(struct client *);
+u_int	cmd_wait_for_woken(char ***);
+void	cmd_wait_for_carry(const char *, struct client *);
+void	cmd_wait_for_carry_woken(const char *);
 
 /* client.c */
 int	client_main(struct event_base *, int, char **, uint64_t, int);
@@ -3074,6 +2588,8 @@ struct key_binding *key_bindings_first(struct key_table *);
 struct key_binding *key_bindings_next(struct key_table *, struct key_binding *);
 struct key_binding *key_bindings_first_default(struct key_table *);
 int	 key_bindings_legacy_default(const char *, key_code, const char *);
+char	*key_bindings_print_parsed(const char *, int);
+const char *key_bindings_default_text(u_int);
 void	 key_bindings_add(const char *, key_code, const char *, int,
 	     struct cmd_list *);
 void	 key_bindings_remove(const char *, key_code);
@@ -3082,15 +2598,7 @@ void	 key_bindings_remove_table(const char *);
 void	 key_bindings_reset_table(const char *);
 void	 key_bindings_init(void);
 
-/* at-defaults.c */
-void	 at_defaults_option(struct options *, struct options_entry *);
-void	 at_defaults_init(void);
-void	 at_defaults_late(void);
 
-/* at-programs.c */
-int		 at_programs_conf(const char *);
-void		 at_programs_clear(void);
-enum cmd_retval	 at_programs_compose(struct cmdq_item *, void *);
 void	 key_bindings_global(key_code, pid_t);
 void	 key_bindings_client_attached(struct client *);
 struct cmdq_item *key_bindings_dispatch(struct key_binding *,
@@ -3180,12 +2688,18 @@ void	 server_client_cancel_hold(struct client *);
 const char *server_client_get_key_table(struct client *);
 int	 server_client_check_nested(struct client *);
 int	 server_client_handle_key(struct client *, struct key_event *);
+u_int	 server_client_get_next_id(void);
+void	 server_client_set_id(struct client *, u_int);
+void	 server_client_set_next_id(u_int);
 struct client *server_client_create(int);
 void	 server_client_set_name(struct client *);
+void	 server_client_update_latest(struct client *);
+
 int	 server_client_open(struct client *, char **);
 void	 server_client_unref(struct client *);
 void	 server_client_set_session(struct client *, struct session *);
 void	 server_client_lost(struct client *);
+int	 server_client_command_waits_last(struct cmdq_item *);
 void	 server_client_suspend(struct client *);
 void	 server_client_detach(struct client *, enum msgtype);
 void	 server_client_exec(struct client *, const char *);
@@ -3469,7 +2983,8 @@ void	 screen_write_rawstring(struct screen_write_ctx *, u_char *, u_int,
 void	 screen_write_sixelimage(struct screen_write_ctx *,
 	     struct sixel_image *, u_int);
 void	 screen_write_placeimage(struct screen_write_ctx *,
-	     struct sixel_image *, u_int, u_int, int);
+	     struct sixel_image *, u_int, u_int, int, const u_char *, u_int,
+	     u_int, u_int);
 void	 screen_write_deleteimages(struct screen_write_ctx *, int, u_int);
 void	 screen_write_placeimage_virtual(struct screen_write_ctx *,
 	     struct sixel_image *, u_int, const u_char *, u_int, u_int, u_int,
@@ -3799,11 +3314,7 @@ void	control_notify_session_window_changed(struct session *);
 void	control_notify_paste_buffer_changed(const char *);
 void	control_notify_paste_buffer_deleted(const char *);
 
-/*
- * The window option holding the ambience effect drawn behind a window
- * (ATT-43): dealt in tty-at.c, saved and restored in session-set.c.
- */
-#define AMBIENCE_EFFECT_OPTION "@ambience-effect"
+/* AMBIENCE_EFFECT_OPTION, the ambience effect's tab option: options.h. */
 
 /* session-set.c */
 void	 session_set_changed(void);
@@ -3824,33 +3335,6 @@ int	 session_set_hold(struct cmdq_item *, struct cmd *, struct client *,
 /* cmd-run-shell.c */
 void	 session_set_offer_soon(void);
 enum cmd_retval session_set_started(struct cmdq_item *, void *);
-
-/* key-trace.c */
-void	 key_trace_pressed(uint64_t, pid_t);
-void	 key_trace_read(key_code);
-void	 key_trace_took(const char *);
-void	 key_trace_sent(struct window_pane *);
-void	 key_trace_answered(struct window_pane *);
-void	 key_trace_print(struct cmdq_item *);
-
-/* flight.c */
-enum flight_how {
-	FLIGHT_HOW_UNKNOWN,
-	FLIGHT_HOW_KILLED,
-	FLIGHT_HOW_CRASHED,
-	FLIGHT_HOW_WINDOWS,
-	FLIGHT_HOW_SIGNED_IN
-};
-int64_t	 flight_signed_in(void);
-void	 flight_start(void);
-void printflike(1, 2) flight_note(const char *, ...);
-void	 flight_worked(time_t);
-void	 flight_expanding(const char *);
-void	 flight_crashed(const char *);
-void printflike(1, 2) flight_end(const char *, ...);
-enum flight_how flight_ended(long long, time_t, char **, char **);
-void	 flight_tell(struct client *);
-void	 flight_lost_server(void);
 
 /* session.c */
 extern struct sessions sessions;
@@ -3926,28 +3410,7 @@ char		*utf8_padcstr(const char *, u_int);
 char		*utf8_rpadcstr(const char *, u_int);
 int		 utf8_cstrhas(const char *, const struct utf8_data *);
 
-/* osdep-*.c */
-char		*osdep_get_name(int, char *);
-char		*osdep_get_cwd(int);
-struct event_base *osdep_event_init(void);
-#ifdef _WIN32
-char		*win32_pane_command(pid_t);
-char		*win32_pane_command_kept(pid_t);
-void		 win32_pane_commands(pid_t *, u_int, char **);
-int		 win32_pid_descends(pid_t, pid_t);
-#endif
-
-/*
- * The keyboard of the desktop the server runs on (osdep-windows.c,
- * osdep-darwin-keys.c, osdep-linux-keys.c): held modifiers for
- * switch-client -H, and the global key table.
- */
-#if defined(_WIN32) || defined(__APPLE__) || defined(__linux__)
-#define HAVE_DESKTOP_KEYBOARD
-int		 desktop_modifiers_held(key_code);
-void		 desktop_global_key_add(key_code);
-void		 desktop_global_key_remove(key_code);
-#endif
+/* osdep-*.c: the platform's (ordos/platform.h). */
 
 /* utf8-combined.c */
 int		 utf8_has_zwj(const struct utf8_data *);
@@ -3961,16 +3424,12 @@ enum hanguljamo_state hanguljamo_check_state(const struct utf8_data *,
 
 /* log.c */
 void	log_add_level(void);
-int	log_get_level(void);
 void	log_open(const char *);
 void	log_toggle(const char *);
 void	log_close(void);
 void	log_message(const char *, ...);
-void	log_event(const char *, ...);
 void	log_prune_messages(const char *);
-void printflike(1, 2) log_debug(const char *, ...);
-__dead void printflike(1, 2) fatal(const char *, ...);
-__dead void printflike(1, 2) fatalx(const char *, ...);
+void	log_vdebug(const char *, va_list);
 
 /* menu.c */
 #define MENU_NOMOUSE 0x1
@@ -4024,16 +3483,6 @@ struct cmdq_item *popup_take_item(struct client *);
 int		 popup_modify(struct client *, const char *, const char *,
 		    const char *, enum box_lines, int);
 
-/* resident.c */
-struct resident_menu;
-int		 resident_prepare(const char *);
-struct resident_menu *resident_open(const char *, int, char **, const char *,
-		    u_int, u_int, const void *, size_t, struct evbuffer *,
-		    struct job *);
-void		 resident_input(struct resident_menu *, const void *, size_t);
-void		 resident_resize(struct resident_menu *, u_int, u_int);
-void		 resident_close(struct resident_menu *);
-
 /* style.c */
 int		 style_parse(struct style *,const struct grid_cell *,
 		     const char *);
@@ -4066,6 +3515,7 @@ void		 image_save(struct screen *);
 void		 image_restore(struct screen *);
 void		 image_free_screen(struct screen *);
 struct image	*image_store(struct screen *, struct sixel_image *);
+int		 image_pixels(struct image *);
 struct image	*image_place(struct screen *, struct sixel_image *, u_int, u_int,
 		     int *);
 int		 image_delete(struct screen *, int, u_int);
@@ -4075,8 +3525,12 @@ int		 image_check_cells(struct screen *, u_int, u_int, u_int, u_int);
 int		 image_clear(struct screen *);
 int		 image_scroll_up(struct screen *, u_int);
 int		 image_move_rows(struct screen *, u_int, u_int, int);
-void		 image_upgrade_save(struct evbuffer *, struct screen *);
-void		 image_upgrade_restore(struct upgrade_reader *, struct screen *);
+void		 image_upgrade_save(struct evbuffer *, struct screen *,
+		     struct evbuffer *);
+void		 image_upgrade_restore(struct upgrade_reader *, struct screen *,
+		     struct image ***, u_int *);
+void		 image_upgrade_restore_ids(struct upgrade_reader *,
+		     struct image **, u_int);
 
 /* image-placeholder.c */
 int		 image_placeholder_cell(const struct grid_cell *, u_int *, u_int *,
@@ -4084,6 +3538,7 @@ int		 image_placeholder_cell(const struct grid_cell *, u_int *, u_int *,
 void		 image_placeholder_blank(const struct grid_cell *,
 		     struct grid_cell *);
 u_int		 image_virtual_next_at_id(void);
+void		 image_at_id_taken(u_int);
 struct image	*image_virtual_find(struct screen *, u_int);
 struct image	*image_virtual_place(struct screen *, struct sixel_image *, u_int,
 		     const u_char *, u_int, u_int, u_int, u_int, u_int, int *);
@@ -4096,22 +3551,40 @@ void		 tty_draw_placeholders(struct tty *, struct screen *, u_int, u_int,
 		     u_int, u_int, u_int);
 
 #ifdef HAVE_AT_PROTOCOL
-/* tty-at.c */
-const char	*tty_at_version(void);
-void		 tty_at_hello(struct tty *);
-void		 tty_at_answered(struct tty *, const char *);
-void		 tty_at_place(struct tty *, struct image *, u_int, u_int, u_int,
-		     u_int, u_int, u_int);
-void		 tty_at_drop(struct image *);
-void		 tty_at_reset(struct tty *);
-int		 tty_keys_at(struct tty *, const char *, size_t, size_t *);
-int		 tty_at_from_pane(struct window_pane *, const char *, size_t);
-void		 tty_at_pane_reset(struct window_pane *);
-void		 tty_at_spare_space(struct tty *, u_int);
-void		 tty_at_spare_update(struct client *);
-void		 tty_at_spare_window(struct window *);
-void		 tty_at_background_update(struct client *);
-void		 tty_at_background_all(void);
+/* answer.c: the core's commands answer through the sink (answer.h). */
+const struct answer_sink *cmdq_get_sink(struct cmdq_item *);
+void	answer_not_found(struct cmdq_item *);
+int	answer_new_pane(struct cmdq_item *, struct window_pane *);
+int	answer_new_window(struct cmdq_item *, struct winlink *,
+	    struct window_pane *);
+int	answer_new_session(struct cmdq_item *, struct session *);
+int	answer_query(struct cmdq_item *, struct format_tree *);
+void	answer_list(struct cmdq_item *);
+void	answer_add_record(struct cmdq_item *, struct format_tree *);
+int	answer_options(struct cmdq_item *);
+int	answer_add_option(struct cmdq_item *, struct options_entry *,
+	    const char *, int, int);
+int	answer_environment(struct cmdq_item *);
+int	answer_add_variable(struct cmdq_item *, struct environ_entry *);
+int	answer_captured(struct cmdq_item *, const char *, size_t);
+void	answer_popup_closed(struct cmdq_item *, int);
+struct evbuffer *answer_picker_rows(struct cmdq_item *);
+void	answer_picked(struct cmdq_item *, int, struct evbuffer *);
+void	format_typed_from_value(struct format_typed *, struct format_value *);
+
+/*
+ * requests/ (server-tool.c): what the roles and the move still call by name,
+ * until their own steps (ORD-23).
+ */
+char	*server_tool_busy(u_int);
+void	server_tool_upgrade_save(struct handover_writer *, u_int);
+int	server_tool_upgrade_restore(struct handover_reader *, u_int);
+void	server_tool_moved(void);
+void	server_tool_move_failed(const char *);
+void	server_tool_errors_export(void);
+void	server_tool_errors_exported(void);
+void	server_tool_errors_import(void);
+
 #endif
 
 /* image-kitty.c */
@@ -4129,13 +3602,51 @@ struct sixel_image *sixel_scale(struct sixel_image *, u_int, u_int, u_int,
 		     u_int, u_int, u_int, int);
 char		*sixel_print(struct sixel_image *, struct sixel_image *,
 		     size_t *);
+u_char		*sixel_to_pixels(struct sixel_image *, u_int *, u_int *);
 struct sixel_image *sixel_from_pixels(const u_char *, u_int, u_int, u_int,
 		     u_int, u_int);
 void		 sixel_cell_size(struct sixel_image *, u_int *, u_int *);
 struct screen	*sixel_to_screen(struct sixel_image *);
 #endif
 
+/* registry.c: the pieces' registrations, as the core calls through them */
+int		 command_gate_command(struct cmd *, char **);
+int		 command_gate_option(const char *, int, const char *, char **);
+int		 connection_dispatch(struct client *, struct imsg *);
+format_field_cb	 format_registered(const char *);
+const struct popup_provider *popup_provider(void);
+void		 draw_tap_sent(u_int, const char *, size_t);
+enum ending_how	 ending_ended(long long, long long, char **, char **);
+int64_t		 ending_signed_in(void);
+void		 event_raise_text(enum event_kind, const char *);
+void		 event_raise_name(enum event_kind, const char *);
+void		 server_crashing(const char *);
+
+/* objects.c */
+struct client	*client_by_id(u_int);
+
+/*
+ * registry.c: the terminal's dialects (draw.h), as the core calls them: whether
+ * one takes pictures by ID on this client's terminal, hello, a reply, the
+ * terminal closed, a picture placed or going (by its at-id).
+ */
+int		 draw_dialect_speaks(u_int);
+void		 draw_dialect_hello(u_int);
+int		 draw_dialect_reply(u_int, const char *, size_t, size_t *);
+void		 draw_dialect_reset(u_int);
+void		 draw_dialect_drop(u_int);
+#ifdef ENABLE_SIXEL
+void		 draw_dialect_place(u_int, struct image *, u_int, u_int, u_int,
+		     u_int, u_int, u_int);
+#endif
+
+/* tty.c: the terminal model a drawing backend reads (draw.h). */
+struct draw_terminal *tty_draw_terminal(struct tty *);
+void		 tty_draw_terminal_fill(struct tty *, struct draw_terminal *);
+
+
 /* server-low.c */
+void			 server_low_register(void);
 int			 server_low_command(struct cmd *, char **);
 int			 server_low_option(const char *, int, const char *,
 			     char **);
@@ -4181,7 +3692,6 @@ void		 upw_obj(struct evbuffer *, struct evbuffer *);
 uint32_t	 upr_u32(struct upgrade_reader *);
 uint64_t	 upr_u64(struct upgrade_reader *);
 key_code	 upr_key(struct upgrade_reader *);
-key_code	 upgrade_legacy_key(key_code);
 char		*upr_str(struct upgrade_reader *);
 const void	*upr_data(struct upgrade_reader *, size_t *);
 void		 upr_obj(struct upgrade_reader *, struct upgrade_reader *);
@@ -4194,9 +3704,13 @@ void		 upr_utf8(struct upgrade_reader *, struct utf8_data *);
 void		 upw_link(struct evbuffer *, struct hyperlinks *, u_int);
 u_int		 upr_link(struct upgrade_reader *, struct hyperlinks *);
 extern int	 server_upgrading;
-int		 server_upgrade_request(const char *, char **);
-const char	*server_upgrade_status(void);
-int		 server_upgrade_restore(void);
+void		 server_upgrade_register(void);
+void		 handover_old_client_keep(u_int, const void *, size_t);
+void		 handover_old_clear(void);
+const char	*handover_platform_state_get(const char *);
+void		 handover_platform_state_set(const char *, const char *);
+void		 handover_platform_state_remove(const char *);
+/* server-upgrade.c: a pane carried by itself (export-pane, split-window -M). */
 int		 server_upgrade_export_pane(struct window_pane *, pid_t,
 		     const char *, char **);
 int		 server_upgrade_import_pane(struct window_pane *, const char *,
@@ -4223,7 +3737,8 @@ void		 paste_upgrade_restore(struct upgrade_reader *);
 void		 options_upgrade_baseline(void);
 void		 options_upgrade_save(struct evbuffer *, struct options *);
 void		 options_upgrade_restore(struct upgrade_reader *,
-		     struct options *);
+		     struct options *, int);
+const char	*options_default_text(u_int, const char **, int *);
 void		 window_get_next_ids(u_int *, u_int *);
 void		 window_set_next_ids(u_int, u_int);
 void		 window_pane_upgrade_event(struct window_pane *);

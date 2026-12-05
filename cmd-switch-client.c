@@ -33,6 +33,8 @@ static enum cmd_retval	cmd_switch_client_exec(struct cmd *,
 const struct cmd_entry cmd_switch_client_entry = {
 	.name = "switch-client",
 	.alias = "switchc",
+	.noun = "client",
+	.verb = "switch",
 
 	.args = { "c:EFHlnO:pt:rR:T:Z", 0, 0, NULL },
 	.usage = "[-EHlnprZ] [-c target-client] [-t target-session] "

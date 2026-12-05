@@ -35,6 +35,8 @@ static enum cmd_retval	cmd_display_picker_exec(struct cmd *,
 const struct cmd_entry cmd_display_picker_entry = {
 	.name = "display-picker",
 	.alias = NULL,
+	.noun = "picker",
+	.verb = "open",
 
 	.args = { "b:c:h:t:w:", 1, -1, NULL },
 	.usage = "[-b border-lines] [-c target-client] [-h height] "
@@ -79,6 +81,8 @@ picker_close(int status, void *arg)
 	struct picker	*pk = arg;
 	struct client	*c = pk->c;
 
+	/* A tool's Picker is answered with the pick, typed. */
+	answer_picked(pk->item, status, pk->out);
 	if (status == 0 && c != NULL && (~c->flags & CLIENT_DEAD) &&
 	    EVBUFFER_LENGTH(pk->out) != 0)
 		file_print_buffer(c, EVBUFFER_DATA(pk->out),
@@ -148,6 +152,8 @@ cmd_display_picker_exec(struct cmd *self, struct cmdq_item *item)
 	const char		*value;
 	char			*cause = NULL;
 	u_int			 w, h, i, count;
+	struct evbuffer		*rows;
+	int			 n;
 
 	if (tc->overlay_draw != NULL) {
 		cmdq_error(item, "a popup or menu is already open");
@@ -206,6 +212,13 @@ cmd_display_picker_exec(struct cmd *self, struct cmdq_item *item)
 	for (i = 0; i < count; i++) {
 		pk->argv[i] = format_single_from_target(item,
 		    args_string(args, i));
+	}
+
+	/* A tool's Picker gives its rows typed. */
+	if ((rows = answer_picker_rows(item)) != NULL) {
+		n = picker_open(pk, EVBUFFER_DATA(rows), EVBUFFER_LENGTH(rows));
+		evbuffer_free(rows);
+		return (n != 0 ? CMD_RETURN_ERROR : CMD_RETURN_WAIT);
 	}
 
 	/*

@@ -32,6 +32,8 @@ static enum cmd_retval	cmd_select_pane_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_select_pane_entry = {
 	.name = "select-pane",
 	.alias = "selectp",
+	.noun = "pane",
+	.verb = "select",
 
 	.args = { "DdegLlMmP:RT:t:UZ", 0, 0, NULL }, /* -P and -g deprecated */
 	.usage = "[-DdeLlMmRUZ] [-T title] " CMD_TARGET_PANE_USAGE,
@@ -45,6 +47,8 @@ const struct cmd_entry cmd_select_pane_entry = {
 const struct cmd_entry cmd_last_pane_entry = {
 	.name = "last-pane",
 	.alias = "lastp",
+	.noun = "pane",
+	.verb = "last",
 
 	.args = { "det:Z", 0, 0, NULL },
 	.usage = "[-deZ] " CMD_TARGET_WINDOW_USAGE,
@@ -165,16 +169,16 @@ cmd_select_pane_exec(struct cmd *self, struct cmdq_item *item)
 
 	style = args_get(args, 'P');
 	if (style != NULL) {
-		o = options_set_string(oo, "window-style", 0, "%s", style);
+		o = options_set_string(oo, "tab-style", 0, "%s", style);
 		if (o == NULL) {
 			cmdq_error(item, "bad style: %s", style);
 			return (CMD_RETURN_ERROR);
 		}
-		options_set_string(oo, "window-active-style", 0, "%s", style);
+		options_set_string(oo, "tab-active-style", 0, "%s", style);
 		wp->flags |= (PANE_REDRAW|PANE_STYLECHANGED|PANE_THEMECHANGED);
 	}
 	if (args_has(args, 'g')) {
-		cmdq_print(item, "%s", options_get_string(oo, "window-style"));
+		cmdq_print(item, "%s", options_get_string(oo, "tab-style"));
 		return (CMD_RETURN_NORMAL);
 	}
 
@@ -235,7 +239,7 @@ cmd_select_pane_exec(struct cmd *self, struct cmdq_item *item)
 		server_client_set_pane(c, wp);
 	else if (window_set_active_pane(w, wp, 1))
 		cmd_find_from_winlink_pane(current, wl, wp, 0);
-	cmdq_insert_hook(s, item, current, "after-select-pane");
+	cmdq_insert_hook(s, item, current, "after-pane-select");
 	cmd_select_pane_redraw(w);
 	if (window_pop_zoom(w))
 		server_redraw_window(w);

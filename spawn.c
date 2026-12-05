@@ -248,7 +248,7 @@ spawn_window(struct spawn_context *sc, char **cause)
 			 * if this makes it empty.
 			 */
 			wl->flags &= ~WINLINK_ALERTFLAGS;
-			notify_session_window("window-unlinked", s, wl->window);
+			notify_session_window("tab-unlinked", s, wl->window);
 			winlink_stack_remove(&s->lastw, wl);
 			winlink_remove(&s->windows, wl);
 
@@ -308,7 +308,7 @@ spawn_window(struct spawn_context *sc, char **cause)
 
 	/* Fire notification if new window. */
 	if (~sc->flags & SPAWN_RESPAWN)
-		notify_session_window("window-linked", s, w);
+		notify_session_window("tab-linked", s, w);
 
 	session_group_synchronize_from(s);
 	return (sc->wl);
@@ -317,6 +317,7 @@ spawn_window(struct spawn_context *sc, char **cause)
 struct window_pane *
 spawn_pane(struct spawn_context *sc, char **cause)
 {
+	struct event_facts	 ef;
 	struct cmdq_item	 *item = sc->item;
 	struct client		 *c = item != NULL ? cmdq_get_client(item) : NULL;
 	struct session		 *s = sc->s;
@@ -398,10 +399,10 @@ spawn_pane(struct spawn_context *sc, char **cause)
 		sc->wp0->ictx = NULL;
 		new_wp = sc->wp0;
 		new_wp->flags &= ~(PANE_STATUSREADY|PANE_STATUSDRAWN|PANE_DREW);
-#ifdef HAVE_AT_PROTOCOL
 		/* The old program's spare-space request goes (ATT-37). */
-		tty_at_pane_reset(new_wp);
-#endif
+		event_facts_init(&ef, EVENT_PANE_RESET);
+		ef.pane = new_wp->id;
+		event_raise(&ef);
 	} else if (sc->lc == NULL) {
 		new_wp = window_add_pane(w, NULL, hlimit, sc->flags);
 		layout_init(w, new_wp);
@@ -446,18 +447,36 @@ spawn_pane(struct spawn_context *sc, char **cause)
 		new_wp->argv = cmd_copy_argv(argc, argv);
 	}
 
+	/*
+	 * The pane's start environment: what -e gave its program. A respawn
+	 * keeps the one the pane was started with and adds its own -e to it,
+	 * so every later copy is started alike: the move's respawn
+	 * (pane_respawn) and a role's respawn of itself onto a new build
+	 * (RespawnPane, respawn-pane -k with its argv and no -e: tuimail's
+	 * Moving), and the restore of the old copy after either.
+	 */
+	if ((~sc->flags & SPAWN_RESPAWN) || new_wp->start_environ == NULL) {
+		if (new_wp->start_environ != NULL)
+			environ_free(new_wp->start_environ);
+		new_wp->start_environ = environ_create();
+	}
+	if (sc->environ != NULL)
+		environ_copy(sc->environ, new_wp->start_environ);
+
 	/* Create an environment for this pane. */
 	child = environ_for_session(s, 0);
-	if (sc->environ != NULL)
-		environ_copy(sc->environ, child);
-	environ_set(child, "TMUX_PANE", 0, "%%%u", new_wp->id);
+	environ_copy(new_wp->start_environ, child);
+	environ_set(child, "ORDOS_PANE", 0, "%%%u", new_wp->id);
 
 	/*
 	 * Then the PATH environment variable. The session one is replaced from
 	 * the client if there is one because otherwise running "tmux new
 	 * myprogram" wouldn't work if myprogram isn't in the session's path.
+	 * A PATH given with -e is the caller's word and stays (upstream tmux
+	 * replaced it too, so -e PATH reached no pane made from a shell).
 	 */
-	if (c != NULL && c->session == NULL) { /* only unattached clients */
+	if (c != NULL && c->session == NULL && /* only unattached clients */
+	    environ_find(new_wp->start_environ, "PATH") == NULL) {
 		ee = environ_find(c->environ, "PATH");
 		if (ee != NULL)
 			environ_set(child, "PATH", 0, "%s", ee->value);
@@ -514,11 +533,35 @@ spawn_pane(struct spawn_context *sc, char **cause)
 		 * Build command line, create pseudo console, launch process.
 		 */
 		struct win32_pty	*pty;
-		char			*cmdline, *envblock;
+		char			*cmdline, *envblock, **role_argv;
 		const char		*shell = new_wp->shell;
+		DWORD			 lone;
+		int			 role_argc;
 
 	start:
-		if (new_wp->argc == 1) {
+		/*
+		 * A lone word naming a file is that program, started directly
+		 * (a tool's lone Program.argv); any other lone word is a command
+		 * for the default shell. Several words are a command line's
+		 * pieces, joined as given: whoever made them quoted each (a
+		 * tool's through at_glue_program_word, the program table and the
+		 * session set their own).
+		 */
+		if (new_wp->argc == 1 &&
+		    (lone = GetFileAttributesA(new_wp->argv[0])) !=
+		    INVALID_FILE_ATTRIBUTES &&
+		    (~lone & FILE_ATTRIBUTE_DIRECTORY))
+			cmdline = win32_argv_to_cmdline(1, new_wp->argv);
+		else if (new_wp->argc == 1 &&
+		    pane_line_words(new_wp->argv[0], &role_argc,
+		    &role_argv) == 0) {
+			/*
+			 * A role of the world's with no shell syntax is its own
+			 * process, as the move reads it (TMUX-292).
+			 */
+			cmdline = win32_argv_to_cmdline(role_argc, role_argv);
+			cmd_free_argv(role_argc, role_argv);
+		} else if (new_wp->argc == 1) {
 			xasprintf(&cmdline, "\"%s\" %s %s", shell,
 			    win32_shell_command_flag(shell), new_wp->argv[0]);
 		} else if (new_wp->argc > 1) {
@@ -702,6 +745,15 @@ spawn_pane(struct spawn_context *sc, char **cause)
 	 * If one argument, pass it to $SHELL -c. Otherwise create a login
 	 * shell.
 	 */
+	/*
+	 * A role of the world's with no shell syntax is its own process, as
+	 * the move reads it (pane_line_words, roles', TMUX-292).
+	 */
+	if (new_wp->argc == 1 &&
+	    pane_line_words(new_wp->argv[0], &argc, &argvp) == 0) {
+		execvp(argvp[0], argvp);
+		_exit(1);
+	}
 	cp = strrchr(new_wp->shell, '/');
 	if (new_wp->argc == 1) {
 		tmp = new_wp->argv[0];
@@ -739,8 +791,14 @@ complete:
 
 	environ_free(child);
 
-	if (sc->flags & SPAWN_RESPAWN)
+	if (sc->flags & SPAWN_RESPAWN) {
+		/* A pane the world waits on (the move's) runs an instance now. */
+		event_facts_init(&ef, EVENT_PANE_SPAWNED);
+		ef.pane = new_wp->id;
+		ef.pid = new_wp->pid;
+		event_raise(&ef);
 		return (new_wp);
+	}
 	if ((~sc->flags & SPAWN_DETACHED) || w->active == NULL) {
 		if (sc->flags & SPAWN_NONOTIFY)
 			window_set_active_pane(w, new_wp, 0);

@@ -100,7 +100,7 @@ TEST_TMUX=./build/Debug/tmux.exe bash regress/win32-basic.sh
   The full test suite is in `regress/win32-*.sh` (8 scripts, 230+ assertions).
 
 - For IPC or connectivity issues, include the server log
-  (`tmux-server-*.log`) — it shows pipe creation, nonce auth, and TCP setup.
+  (`ordos-server-*.log`) — it shows pipe creation, nonce auth, and TCP setup.
 
 ## What does it mean if an issue is closed?
 

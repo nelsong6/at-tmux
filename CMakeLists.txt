@@ -81,7 +81,6 @@ set(TMUX_SOURCES
     cmd-kill-pane.c
     cmd-kill-server.c
     cmd-kill-session.c
-    cmd-key-trace.c
     cmd-kill-window.c
     cmd-list-buffers.c
     cmd-list-clients.c
@@ -126,13 +125,12 @@ set(TMUX_SOURCES
     cmd-show-prompt-history.c
     cmd-source-file.c
     cmd-split-window.c
-    cmd-start-program.c
+    window/cmd-raise-window.c
     cmd-swap-pane.c
     cmd-swap-window.c
     cmd-switch-client.c
     cmd-toggle-status-bars.c
     cmd-unbind-key.c
-    cmd-upgrade-server.c
     cmd-wait-for.c
     colour.c
     control.c
@@ -142,6 +140,7 @@ set(TMUX_SOURCES
     format.c
     format-draw.c
     grid.c
+    handover.c
     grid-reader.c
     grid-view.c
     hyperlinks.c
@@ -153,8 +152,6 @@ set(TMUX_SOURCES
     input-keys.c
     job.c
     key-bindings.c
-    at-defaults.c
-    at-programs.c
     key-string.c
     layout.c
     layout-custom.c
@@ -164,12 +161,14 @@ set(TMUX_SOURCES
     mode-tree.c
     names.c
     notify.c
+    answer.c
+    objects.c
     options.c
     options-table.c
     paste.c
     popup.c
-    resident.c
     proc.c
+    registry.c
     regsub.c
     resize.c
     screen.c
@@ -181,8 +180,8 @@ set(TMUX_SOURCES
     server-fn.c
     server-low.c
     server-upgrade.c
-    flight.c
-    key-trace.c
+    move/cmd-upgrade-server.c
+    move/conductor.c
     session-set.c
     session.c
     sort.c
@@ -193,10 +192,9 @@ set(TMUX_SOURCES
     tty.c
     tty-acs.c
     tty-draw.c
-    tty-at.c
+    window/tty-at.c
     tty-features.c
     tty-keys.c
-    tty-record.c
     tty-term.c
     utf8.c
     utf8-combined.c
@@ -207,58 +205,76 @@ set(TMUX_SOURCES
     window-copy.c
     window-customize.c
     window-tree.c
-    xmalloc.c
+    flight/cmd-key-trace.c
+    flight/flight.c
+    flight/key-trace.c
+    flight/register.c
+    flight/tty-record.c
+    defaults/at-defaults.c
+    defaults/register.c
+    roles/at-programs.c
+    roles/cmd-open-outside.c
+    roles/cmd-processes.c
+    roles/cmd-role.c
+    roles/cmd-start-program.c
+    roles/listening.c
+    roles/register.c
+    roles/resident.c
+    roles/running.c
+    roles/started.c
+    platform/platform.c
+    platform/xmalloc.c
 )
 
 # Windows-specific osdep
 set(TMUX_OSDEP_SOURCES
-    osdep-windows.c
+    platform/osdep-windows.c
 )
 
 # compat library sources (subset needed for Windows)
 # Note: closefrom, daemon, setenv, getprogname, getpeereid, clock_gettime
-# are provided by win32/win32-compat.c; forkpty/fdforkpty are replaced by ConPTY
+# are provided by platform/win32/win32-compat.c; forkpty/fdforkpty are replaced by ConPTY
 set(TMUX_COMPAT_SOURCES
-    compat/imsg.c
-    compat/imsg-buffer.c
-    compat/vis.c
-    compat/unvis.c
-    compat/strlcpy.c
-    compat/strlcat.c
-    compat/strtonum.c
-    compat/asprintf.c
-    compat/reallocarray.c
-    compat/recallocarray.c
-    compat/explicit_bzero.c
-    compat/freezero.c
-    compat/getdtablecount.c
-    compat/getdtablesize.c
+    platform/compat/imsg.c
+    platform/compat/imsg-buffer.c
+    platform/compat/vis.c
+    platform/compat/unvis.c
+    platform/compat/strlcpy.c
+    platform/compat/strlcat.c
+    platform/compat/strtonum.c
+    platform/compat/asprintf.c
+    platform/compat/reallocarray.c
+    platform/compat/recallocarray.c
+    platform/compat/explicit_bzero.c
+    platform/compat/freezero.c
+    platform/compat/getdtablecount.c
+    platform/compat/getdtablesize.c
     # htonll.c/ntohll.c not needed - winsock2.h provides these
-    compat/base64.c
-    compat/strndup.c
+    platform/compat/base64.c
+    platform/compat/strndup.c
     # strnlen: MSVC CRT provides strnlen; we define HAVE_STRNLEN in platform.h
-    compat/memmem.c
-    compat/getline.c
-    compat/fgetln.c
-    compat/strcasestr.c
-    compat/getopt_long.c
-    compat/err.c
+    platform/compat/memmem.c
+    platform/compat/getline.c
+    platform/compat/fgetln.c
+    platform/compat/strcasestr.c
+    platform/compat/getopt_long.c
+    platform/compat/err.c
 )
 
 # win32 layer sources
 set(TMUX_WIN32_SOURCES
-    win32/win32-compat.c
-    win32/win32-crash.c
-    win32/win32-ipc.c
-    win32/win32-process.c
-    win32/win32-pty.c
-    win32/win32-signal.c
-    win32/win32-terminfo.c
-    win32/win32-tty.c
-    win32/win32-regex.c
+    platform/win32/win32-compat.c
+    platform/win32/win32-crash.c
+    platform/win32/win32-ipc.c
+    platform/win32/win32-process.c
+    platform/win32/win32-pty.c
+    platform/win32/win32-signal.c
+    platform/win32/win32-terminfo.c
+    platform/win32/win32-tty.c
+    platform/win32/win32-regex.c
 )
 
-# utf8proc answers how wide a character is. compat/utf8proc.c is not built: it passes
+# utf8proc answers how wide a character is. platform/compat/utf8proc.c is not built: it passes
 # code points in wchar_t, 16 bits here, so utf8.c calls the library directly.
 find_package(utf8proc CONFIG REQUIRED)
 
@@ -299,7 +315,7 @@ target_compile_definitions(tmux PRIVATE
     PACKAGE_NAME="tmux"
     PACKAGE_VERSION="3.6a-win32"
     TMUX_CONF="${CMAKE_INSTALL_PREFIX}/etc/tmux.conf"
-    # Functions provided by compat/ source files we compile:
+    # Functions provided by platform/compat/ source files we compile:
     # Do NOT define HAVE_X for these - compat.h needs to declare them
     # and the compat .c files provide implementations.
     # The HAVE_IMSG flag tells tmux to use the compat imsg.
@@ -314,8 +330,13 @@ target_compile_definitions(tmux PRIVATE
 target_include_directories(tmux PRIVATE
     ${CMAKE_CURRENT_BINARY_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_CURRENT_SOURCE_DIR}/compat
-    ${CMAKE_CURRENT_SOURCE_DIR}/win32
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/roles/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/window/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform/compat
+    ${CMAKE_CURRENT_SOURCE_DIR}/platform/win32
 )
 
 # libevent include/link
@@ -376,10 +397,10 @@ endif()
 
 # Windows error reporting loads this to write the crash log of a process that
 # failed too abruptly to write its own.
-add_library(tmux-wer SHARED win32/tmux-wer.c win32/win32-crash.c)
-target_compile_definitions(tmux-wer PRIVATE _CRT_SECURE_NO_WARNINGS)
-target_link_libraries(tmux-wer PRIVATE logline::logline)
-add_dependencies(tmux tmux-wer)
+add_library(ordos-wer SHARED platform/win32/ordos-wer.c platform/win32/win32-crash.c)
+target_compile_definitions(ordos-wer PRIVATE _CRT_SECURE_NO_WARNINGS)
+target_link_libraries(ordos-wer PRIVATE logline::logline)
+add_dependencies(tmux ordos-wer)
 
 add_executable(alt-tab-test regress/alt-tab.c)
 
@@ -412,7 +433,7 @@ file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/at-protocol.txt CONTENT "${AT_
 # name (pipeline-templates' release suite, PIPT-33).
 install(TARGETS tmux RUNTIME DESTINATION .)
 install(FILES
-    $<TARGET_FILE:tmux-wer>
+    $<TARGET_FILE:ordos-wer>
     $<TARGET_PDB_FILE:tmux>
     ${CMAKE_CURRENT_BINARY_DIR}/conpty/runtimes/win-x64/native/conpty.dll
     ${CMAKE_CURRENT_BINARY_DIR}/conpty/build/native/runtimes/x64/OpenConsole.exe
@@ -498,11 +519,10 @@ foreach(script conf-crlf win32-pty-close win32-keys win32-csi-u win32-late-termi
     tmux_test(${script} ${script}.sh build TIMEOUT 300)
 endforeach()
 foreach(script win32-has-session win32-file win32-strftime win32-char-width
-        win32-tty-pending win32-clock win32-respawn-failed win32-respawn-hold
-        win32-temp-files)
+        win32-tty-pending win32-clock win32-respawn-failed win32-respawn-hold)
     tmux_test(${script} ${script}.sh build)
 endforeach()
-foreach(script win32-message-log win32-run-shell-background)
+foreach(script win32-message-log win32-run-shell-background win32-low-trust)
     tmux_test(${script} ${script}.sh build TIMEOUT 300)
 endforeach()
 foreach(script win32-layout win32-attach-size win32-cell-size win32-wrap)
@@ -535,7 +555,7 @@ tmux_test(win32-session-ended win32-session-ended.sh pdb TIMEOUT 300)
 tmux_test(win32-global-foreground win32-global-foreground.sh build TIMEOUT 300 LOCK global-keys)
 # An at server, so it binds the desktop's keys until its config unbinds them.
 tmux_test(win32-session-hold win32-session-hold.sh build TIMEOUT 300 LOCK global-keys)
-tmux_test(win32-programs-d win32-programs-d.sh build TIMEOUT 300 LOCK global-keys)
+tmux_test(win32-programs win32-programs.sh build TIMEOUT 300 LOCK global-keys)
 # Runs alt-tab-test.exe from beside tmux.exe.
 tmux_test(win32-start-program win32-start-program.sh alt-tab TIMEOUT 300 LOCK global-keys)
 
@@ -545,7 +565,7 @@ foreach(script win32-pty-close win32-pane-clear win32-popup-output win32-sixel
         win32-sixel-cap win32-placed-images win32-option-redraw win32-upgrade
         win32-move-pane win32-close
         win32-flight win32-whole-sequences win32-spare-space win32-late-replies
-        win32-background win32-background-restore)
+        win32-background win32-background-upgrade win32-background-restore)
     tmux_test(conpty-${script} ${script}.sh conpty)
 endforeach()
 
@@ -556,7 +576,7 @@ get_property(TMUX_TEST_STAGE GLOBAL PROPERTY TMUX_TEST_STAGE)
 set(TMUX_TEST_STAGE_FILE ${CMAKE_CURRENT_BINARY_DIR}/test-stage-$<CONFIG>.cmake)
 file(GENERATE OUTPUT ${TMUX_TEST_STAGE_FILE} CONTENT "set(TESTS \"${TMUX_TEST_STAGE}\")
 set(EXE \"$<TARGET_FILE:tmux>\")
-set(WER \"$<TARGET_FILE:tmux-wer>\")
+set(WER \"$<TARGET_FILE:ordos-wer>\")
 set(ALTTAB \"$<TARGET_FILE:alt-tab-test>\")
 set(POWERSHELL \"$<TARGET_FILE:test-powershell>\")
 set(PDB \"$<TARGET_PDB_FILE:tmux>\")

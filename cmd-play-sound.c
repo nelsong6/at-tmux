@@ -42,6 +42,8 @@ static enum cmd_retval	cmd_play_sound_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_play_sound_entry = {
 	.name = "play-sound",
 	.alias = NULL,
+	.noun = "sound",
+	.verb = "play",
 
 	.args = { "s:t:", 1, 1, NULL },
 	.usage = "[-s reason] " CMD_TARGET_PANE_USAGE " path",
@@ -146,6 +148,19 @@ cmd_play_sound_exec(struct cmd *self, struct cmdq_item *item)
 		reason = format_single_from_target(item, args_get(args, 's'));
 		cmd_play_sound_record(w, path, reason);
 		free(reason);
+		return (CMD_RETURN_NORMAL);
+	}
+
+	/*
+	 * Agent sounds muted (toggle-agent-sounds, looper's switch): the
+	 * play-sound alias is the switch (HOMECFG-210, the alias itself is the
+	 * state), and it holds back every sound, however it is played: sound
+	 * play typed, or SoundPlay through the language, which no alias ever
+	 * reached. It is named by the old name, which nothing types any more.
+	 */
+	if ((reason = cmd_get_alias("play-sound")) != NULL) {
+		free(reason);
+		cmd_play_sound_record(w, path, "muted");
 		return (CMD_RETURN_NORMAL);
 	}
 

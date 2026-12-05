@@ -132,9 +132,9 @@ notify_callback(struct cmdq_item *item, void *data)
 		control_notify_window_layout_changed(ne->window);
 	if (strcmp(ne->name, "window-pane-changed") == 0)
 		control_notify_window_pane_changed(ne->window);
-	if (strcmp(ne->name, "window-unlinked") == 0)
+	if (strcmp(ne->name, "tab-unlinked") == 0)
 		control_notify_window_unlinked(ne->session, ne->window);
-	if (strcmp(ne->name, "window-linked") == 0)
+	if (strcmp(ne->name, "tab-linked") == 0)
 		control_notify_window_linked(ne->session, ne->window);
 	if (strcmp(ne->name, "window-renamed") == 0)
 		control_notify_window_renamed(ne->window);
@@ -148,7 +148,7 @@ notify_callback(struct cmdq_item *item, void *data)
 		control_notify_session_created(ne->session);
 	if (strcmp(ne->name, "session-closed") == 0)
 		control_notify_session_closed(ne->session);
-	if (strcmp(ne->name, "session-window-changed") == 0)
+	if (strcmp(ne->name, "session-tab-changed") == 0)
 		control_notify_session_window_changed(ne->session);
 	if (strcmp(ne->name, "paste-buffer-changed") == 0)
 		control_notify_paste_buffer_changed(ne->pbname);
@@ -180,18 +180,37 @@ notify_add(const char *name, struct cmd_find_state *fs, struct client *c,
     struct session *s, struct window *w, struct window_pane *wp,
     const char *pbname)
 {
+	struct event_facts	 ef;
 	struct notify_entry	*ne;
 	struct cmdq_item	*item;
 
 	session_set_changed();
-	item = cmdq_running(NULL);
-	if (item != NULL && (cmdq_get_flags(item) & CMDQ_STATE_NOHOOKS))
-		return;
 #ifdef HAVE_SERVER_UPGRADE
 	/* A server taking over from another is not a change to report. */
 	if (server_upgrading)
 		return;
 #endif
+
+	/*
+	 * Tools subscribed to the change get it typed now, whether or not
+	 * hooks run for it (a hook's own commands run none).
+	 */
+	event_facts_init(&ef, EVENT_NOTIFICATION);
+	ef.name = name;
+	ef.client = (c == NULL ? ORDOS_NONE : c->id);
+	/*
+	 * Its name too: client-detached is told once the client has left the
+	 * list (server_client_lost), where its number no longer finds it.
+	 */
+	ef.text = (c == NULL ? NULL : c->name);
+	ef.session = (s == NULL ? ORDOS_NONE : s->id);
+	ef.tab = (w == NULL ? ORDOS_NONE : w->id);
+	ef.pane = (wp == NULL ? ORDOS_NONE : wp->id);
+	event_raise(&ef);
+
+	item = cmdq_running(NULL);
+	if (item != NULL && (cmdq_get_flags(item) & CMDQ_STATE_NOHOOKS))
+		return;
 
 	ne = xcalloc(1, sizeof *ne);
 	ne->name = xstrdup(name);
@@ -211,8 +230,8 @@ notify_add(const char *name, struct cmd_find_state *fs, struct client *c,
 		format_add(ne->formats, "hook_session_name", "%s", s->name);
 	}
 	if (w != NULL) {
-		format_add(ne->formats, "hook_window", "@%u", w->id);
-		format_add(ne->formats, "hook_window_name", "%s", w->name);
+		format_add(ne->formats, "hook_tab", "@%u", w->id);
+		format_add(ne->formats, "hook_tab_name", "%s", w->name);
 	}
 	if (wp != NULL)
 		format_add(ne->formats, "hook_pane", "%%%d", wp->id);

@@ -19,18 +19,32 @@
 #include <sys/types.h>
 
 #ifndef _WIN32
+#include <fnmatch.h>
+#endif
+#if !defined(_WIN32) && !defined(TMUX_BUILTIN_TERMINFO)
 #if defined(HAVE_CURSES_H)
 #include <curses.h>
 #elif defined(HAVE_NCURSES_H)
 #include <ncurses.h>
 #endif
-#include <fnmatch.h>
 #include <term.h>
 #endif
 #include <stdlib.h>
 #include <string.h>
 
 #include "tmux.h"
+
+/*
+ * Windows, and the cargo build on Linux (build.rs defines
+ * TMUX_BUILTIN_TERMINFO), compile in xterm-256color's capabilities
+ * (win32/win32-terminfo.c) instead of reading a terminfo database.
+ */
+#if defined(_WIN32) || defined(TMUX_BUILTIN_TERMINFO)
+#define TTY_TERM_BUILTIN
+#endif
+#if defined(TMUX_BUILTIN_TERMINFO) && !defined(_WIN32)
+#include "win32/win32-terminfo.h"
+#endif
 
 static char	*tty_term_strip(const char *);
 
@@ -404,6 +418,9 @@ tty_term_apply(struct tty_term *term, const char *capabilities, int quiet)
 			if (strcmp(s, ent->name) != 0)
 				continue;
 			code = &term->codes[i];
+		/* No bidi isolates: they are bytes for a parser. */
+		if (i == TTYC_BIDI)
+			continue;
 
 			if (remove) {
 				code->type = TTYCODE_NONE;
@@ -615,7 +632,7 @@ tty_term_create(struct tty *tty, char *name, char **caps, u_int ncaps,
 		a = options_array_next(a);
 	}
 
-#ifndef _WIN32
+#ifndef TTY_TERM_BUILTIN
 	/* Delete curses data. */
 #if !defined(NCURSES_VERSION_MAJOR) || NCURSES_VERSION_MAJOR > 5 || \
     (NCURSES_VERSION_MAJOR == 5 && NCURSES_VERSION_MINOR > 6)
@@ -696,6 +713,52 @@ error:
 	return (NULL);
 }
 
+/*
+ * The window's terminal (tty-cells.c), built in: no terminfo and nothing
+ * parsed. It has everything the window draws, so tty.c never takes a fallback
+ * for want of a capability, and no sixel: pictures go to the window as
+ * pictures. Its strings are empty because none is ever sent; tty.c turns each
+ * code into a cell operation instead.
+ */
+struct tty_term *
+tty_term_create_cells(struct tty *tty)
+{
+	struct tty_term	*term;
+	struct tty_code	*code;
+	u_int		 i;
+
+	term = xcalloc(1, sizeof *term);
+	term->tty = tty;
+	term->name = xstrdup("at-terminal");
+	term->codes = xcalloc(tty_term_ncodes(), sizeof *term->codes);
+	LIST_INSERT_HEAD(&tty_terms, term, entry);
+
+	for (i = 0; i < tty_term_ncodes(); i++) {
+		code = &term->codes[i];
+		switch (tty_term_codes[i].type) {
+		case TTYCODE_NONE:
+			break;
+		case TTYCODE_STRING:
+			code->type = TTYCODE_STRING;
+			code->value.string = xstrdup("");
+			break;
+		case TTYCODE_NUMBER:
+			code->type = TTYCODE_NUMBER;
+			code->value.number = (i == TTYC_COLORS) ? 256 : 1;
+			break;
+		case TTYCODE_FLAG:
+			if (i == TTYC_SXL)
+				break;
+			code->type = TTYCODE_FLAG;
+			code->value.flag = 1;
+			break;
+		}
+	}
+	term->flags = TERM_256COLOURS|TERM_RGBCOLOURS|TERM_DECSLRM|
+	    TERM_VT100LIKE;
+	return (term);
+}
+
 void
 tty_term_free(struct tty_term *term)
 {
@@ -718,11 +781,11 @@ int
 tty_term_read_list(const char *name, int fd, char ***caps, u_int *ncaps,
     char **cause)
 {
-#ifdef _WIN32
+#ifdef TTY_TERM_BUILTIN
 	const struct win32_terminfo_entry	*table;
 	u_int					 count, i;
 
-	/* Use hardcoded xterm-256color capabilities on Windows. */
+	/* Use the built-in xterm-256color capabilities. */
 	table = win32_terminfo_table(&count);
 
 	*ncaps = 0;
@@ -818,7 +881,7 @@ tty_term_read_list(const char *name, int fd, char ***caps, u_int *ncaps,
 	del_curterm(cur_term);
 #endif
 	return (0);
-#endif /* _WIN32 */
+#endif /* TTY_TERM_BUILTIN */
 }
 
 void

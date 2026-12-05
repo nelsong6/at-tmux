@@ -16,6 +16,8 @@ static enum cmd_retval	cmd_export_pane_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_export_pane_entry = {
 	.name = "export-pane",
 	.alias = NULL,
+	.noun = "pane",
+	.verb = "export",
 
 	.args = { "p:t:", 1, 1, NULL },
 	.usage = "-p server-pid " CMD_TARGET_PANE_USAGE " pane-file",
@@ -54,7 +56,7 @@ cmd_export_pane_exec(struct cmd *self, struct cmdq_item *item)
 	return (CMD_RETURN_NORMAL);
 #else
 	(void)self;
-	cmdq_error(item, "export-pane is only on Windows");
+	cmdq_error(item, "pane export is only on Windows");
 	return (CMD_RETURN_ERROR);
 #endif
 }

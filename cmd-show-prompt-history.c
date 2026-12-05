@@ -30,6 +30,8 @@ static enum cmd_retval	cmd_show_prompt_history_exec(struct cmd *,
 const struct cmd_entry cmd_show_prompt_history_entry = {
 	.name = "show-prompt-history",
 	.alias = "showphist",
+	.noun = "command",
+	.verb = "history",
 
 	.args = { "T:", 0, 0, NULL },
 	.usage = "[-T prompt-type]",
@@ -41,6 +43,8 @@ const struct cmd_entry cmd_show_prompt_history_entry = {
 const struct cmd_entry cmd_clear_prompt_history_entry = {
 	.name = "clear-prompt-history",
 	.alias = "clearphist",
+	.noun = "command",
+	.verb = "clear-history",
 
 	.args = { "T:", 0, 0, NULL },
 	.usage = "[-T prompt-type]",

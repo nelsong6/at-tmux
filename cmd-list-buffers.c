@@ -35,6 +35,8 @@ static enum cmd_retval	cmd_list_buffers_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_list_buffers_entry = {
 	.name = "list-buffers",
 	.alias = "lsb",
+	.noun = "buffer",
+	.verb = "list",
 
 	.args = { "F:f:O:r", 0, 0, NULL },
 	.usage = "[-F format] [-f filter] [-O order]",
@@ -55,6 +57,7 @@ cmd_list_buffers_exec(struct cmd *self, struct cmdq_item *item)
 	u_int			  i, n;
 	struct sort_criteria	  sort_crit;
 
+	answer_list(item);
 	if ((template = args_get(args, 'F')) == NULL)
 		template = LIST_BUFFERS_TEMPLATE;
 	filter = args_get(args, 'f');
@@ -73,7 +76,9 @@ cmd_list_buffers_exec(struct cmd *self, struct cmdq_item *item)
 			free(expanded);
 		} else
 			flag = 1;
-		if (flag) {
+		if (flag && answer_wanted((struct command_item *)item))
+			answer_add_record(item, ft); /* a tool's List */
+		else if (flag) {
 			line = format_expand(ft, template);
 			cmdq_print(item, "%s", line);
 			free(line);

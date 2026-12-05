@@ -2455,17 +2455,21 @@ screen_write_rawstring(struct screen_write_ctx *ctx, u_char *str, u_int len,
  * cut to the screen, never scrolling it, and drawn now. One it replaces
  * leaves its pixels behind, so the pane is drawn again. The cursor moves to
  * just right of the image on its last row, as kitty moves it, unless told to
- * stay.
+ * stay. The program's pixels (w by h, bpp bytes each) stay with the image for
+ * a window sent pictures, unless it was cut to fit.
  */
 void
 screen_write_placeimage(struct screen_write_ctx *ctx, struct sixel_image *si,
-    u_int id, u_int placement, int stay)
+    u_int id, u_int placement, int stay, const u_char *pixels, u_int w,
+    u_int h, u_int bpp)
 {
 	struct screen		*s = ctx->s;
 	struct tty_ctx		 ttyctx;
 	struct sixel_image	*new;
+	struct image		*im;
 	u_int			 x, y, sx, sy, cx = s->cx, cy = s->cy;
 	int			 replaced;
+	size_t			 n;
 
 	sixel_size_in_cells(si, &x, &y);
 	sx = screen_size_x(s) - cx;
@@ -2478,11 +2482,22 @@ screen_write_placeimage(struct screen_write_ctx *ctx, struct sixel_image *si,
 			return;
 		si = new;
 		sixel_size_in_cells(si, &x, &y);
+		pixels = NULL;
 	}
 
 	screen_write_collect_flush(ctx, 0, __func__);
 	screen_write_initctx(ctx, &ttyctx, 0);
-	ttyctx.ptr = image_place(s, si, id, placement, &replaced);
+	ttyctx.ptr = im = image_place(s, si, id, placement, &replaced);
+	if (pixels != NULL) {
+		n = (size_t)w * h * bpp;
+		im->pixels = xmalloc(n);
+		memcpy(im->pixels, pixels, n);
+		im->pwidth = w;
+		im->pheight = h;
+		im->pbpp = bpp;
+		im->pcols = x;
+		im->prows = y;
+	}
 	if (replaced && ctx->wp != NULL)
 		ctx->wp->flags |= PANE_REDRAW;
 	tty_write(tty_cmd_sixelimage, &ttyctx);

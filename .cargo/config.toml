@@ -1,0 +1,8 @@
+# The C runtime linked into tmux.exe, as CMake's release links it
+# (CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded): the package needs no Visual C++
+# runtime on the PC, and abort() and the CRT's own checks are tmux's code, in
+# its PDB, which regress/win32-crash-log.sh crashes in. cc builds the C with /MT
+# when this is set. A dependency's .cargo/config.toml doesn't apply in another
+# workspace, so a build that takes this crate in (ordos) sets it itself.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -31,6 +31,8 @@ static enum cmd_retval	cmd_find_window_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_find_window_entry = {
 	.name = "find-window",
 	.alias = "findw",
+	.noun = "tab",
+	.verb = "find",
 
 	.args = { "CiNrt:TZ", 1, 1, NULL },
 	.usage = "[-CiNrTZ] " CMD_TARGET_PANE_USAGE " match-string",
@@ -74,12 +76,12 @@ cmd_find_window_exec(struct cmd *self, struct cmdq_item *item)
 	if (C && N && T) {
 		xasprintf(&filter->string,
 		    "#{||:"
-		    "#{C%s:%s},#{||:#{m%s:%s%s%s,#{window_name}},"
+		    "#{C%s:%s},#{||:#{m%s:%s%s%s,#{tab_name}},"
 		    "#{m%s:%s%s%s,#{pane_title}}}}",
 		    suffix, s, suffix, star, s, star, suffix, star, s, star);
 	} else if (C && N) {
 		xasprintf(&filter->string,
-		    "#{||:#{C%s:%s},#{m%s:%s%s%s,#{window_name}}}",
+		    "#{||:#{C%s:%s},#{m%s:%s%s%s,#{tab_name}}}",
 		    suffix, s, suffix, star, s, star);
 	} else if (C && T) {
 		xasprintf(&filter->string,
@@ -87,7 +89,7 @@ cmd_find_window_exec(struct cmd *self, struct cmdq_item *item)
 		    suffix, s, suffix, star, s, star);
 	} else if (N && T) {
 		xasprintf(&filter->string,
-		    "#{||:#{m%s:%s%s%s,#{window_name}},"
+		    "#{||:#{m%s:%s%s%s,#{tab_name}},"
 		    "#{m%s:%s%s%s,#{pane_title}}}",
 		    suffix, star, s, star, suffix, star, s, star);
 	} else if (C) {
@@ -96,7 +98,7 @@ cmd_find_window_exec(struct cmd *self, struct cmdq_item *item)
 		    suffix, s);
 	} else if (N) {
 		xasprintf(&filter->string,
-		    "#{m%s:%s%s%s,#{window_name}}",
+		    "#{m%s:%s%s%s,#{tab_name}}",
 		    suffix, star, s, star);
 	} else {
 		xasprintf(&filter->string,

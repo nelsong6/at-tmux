@@ -39,6 +39,8 @@ static enum cmd_retval	cmd_set_status_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_set_window_status_entry = {
 	.name = "set-window-status",
 	.alias = NULL,
+	.noun = "tab",
+	.verb = "set-status",
 
 	.args = { "t:", 1, 1, NULL },
 	.usage = CMD_TARGET_WINDOW_USAGE " working|waiting|attention|done",
@@ -52,6 +54,8 @@ const struct cmd_entry cmd_set_window_status_entry = {
 const struct cmd_entry cmd_set_session_status_entry = {
 	.name = "set-session-status",
 	.alias = NULL,
+	.noun = "session",
+	.verb = "set-status",
 
 	.args = { "t:", 1, 1, NULL },
 	.usage = CMD_TARGET_SESSION_USAGE " working|waiting|attention|done",

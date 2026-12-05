@@ -133,6 +133,7 @@ static int		 ss_set_aside;
 static int		 ss_new_server;
 static int		 ss_holding;	/* the hold, below */
 static int		 ss_after_hold;	/* released, the restore not yet tried */
+static int		 ss_started_seen;	/* the server's start commands ran */
 static char		*ss_attached;
 static char		*ss_show;
 static char		*ss_last_sessions;
@@ -168,6 +169,16 @@ struct ss_job {
 	char		 *fresh;	/* the session a restore with no offer replaces */
 };
 static struct ss_job	*ss_job;
+
+/*
+ * The wait-for channel signalled while the restore has ended: once the
+ * server's start commands have run (session_set_started) and #{server_restore}
+ * is empty, nothing held, starting or restoring, which is what home-sync waits
+ * for at sign-in. It stays signalled (cmd_wait_for_latch), so a wait that comes
+ * after it returns at once, until a restore runs again.
+ */
+#define SS_RESTORED_CHANNEL "ordos-restored"
+static void	ss_restore_tell(void);
 static char		*ss_job_last;
 
 static void	ss_job_end(int);
@@ -1410,7 +1421,9 @@ ss_add_command(struct evbuffer *evb, const char **argv, u_int argc)
 
 	if (EVBUFFER_LENGTH(evb) != 0)
 		evbuffer_add(evb, " ; ", 3);
-	for (i = 0; i < argc; i++) {
+	/* argv[0] is the command's name, its noun and verb, written as is. */
+	evbuffer_add_printf(evb, "%s", argv[0]);
+	for (i = 1; i < argc; i++) {
 		if (argv[i] == NULL)
 			continue;
 		escaped = args_escape(argv[i]);
@@ -1478,8 +1491,8 @@ ss_add_words(struct evbuffer *evb, const char *s)
 static char *
 ss_resume_command(const char *id)
 {
-	const char	*template, *at, *option = "@session-set-resume";
-	char		*out;
+	const char	*at, *option = "@session-set-resume";
+	char		*template, *out;
 
 	if (*id == '\0')
 		return (NULL);
@@ -1489,10 +1502,13 @@ ss_resume_command(const char *id)
 	}
 	if (options_get_only(global_s_options, option) == NULL)
 		return (NULL);
-	template = options_get_string(global_s_options, option);
+	/* A format: a role runs as "#{world_file}" <role>, expanded now. */
+	template = format_single(NULL, options_get_string(global_s_options,
+	    option), NULL, NULL, NULL, NULL);
 	if ((at = strstr(template, "{id}")) == NULL)
-		return (xstrdup(template));
+		return (template);
 	xasprintf(&out, "%.*s%s%s", (int)(at - template), template, id, at + 4);
+	free(template);
 	return (out);
 }
 
@@ -1575,7 +1591,7 @@ ss_add_keep_failure(struct evbuffer *evb, const char *target)
 {
 	const char	*argv[6];
 
-	argv[0] = "set-option"; argv[1] = "-p"; argv[2] = "-t";
+	argv[0] = "option set"; argv[1] = "-p"; argv[2] = "-t";
 	argv[3] = target; argv[4] = "remain-on-exit"; argv[5] = "failed";
 	ss_add_command(evb, argv, 6);
 }
@@ -1642,7 +1658,7 @@ session_set_reopen(int show, char **cause)
 	xasprintf(&target, "=%s:", f[1]);
 
 	if ((s = session_find(f[1])) == NULL) {
-		argv[0] = "new-session"; argv[1] = "-d"; argv[2] = "-s";
+		argv[0] = "session new"; argv[1] = "-d"; argv[2] = "-s";
 		argv[3] = f[1]; argv[4] = "-c"; argv[5] = f[2];
 		ss_add_command(evb, argv, 6);
 		xasprintf(&placeholder, "=%s:%lld", f[1],
@@ -1657,7 +1673,7 @@ session_set_reopen(int show, char **cause)
 		}
 	}
 
-	argv[0] = "new-window";
+	argv[0] = "tab new";
 	argv[1] = "-R";
 	i = 2;
 	if (position <= 1 && first_wl != NULL) {
@@ -1688,37 +1704,37 @@ session_set_reopen(int show, char **cause)
 
 	for (u_int p = 1; p < panes; p++) {
 		at = SS_CLOSED_PANES + p * SS_PANE_FIELDS;
-		argv[0] = "split-window"; argv[1] = "-R"; argv[2] = "-t";
+		argv[0] = "pane split"; argv[1] = "-R"; argv[2] = "-t";
 		argv[3] = target; argv[4] = "-c"; argv[5] = f[at];
 		ss_add_command(evb, argv, 6);
 		ss_add_program(evb, f[at + 1], f[at + 3]);
 	}
-	argv[0] = "select-layout"; argv[1] = "-t"; argv[2] = target;
+	argv[0] = "layout select"; argv[1] = "-t"; argv[2] = target;
 	argv[3] = f[6];
 	ss_add_command(evb, argv, 4);
 	if (~flags & SS_AUTONAME) {
-		argv[0] = "rename-window"; argv[1] = "-t"; argv[2] = target;
+		argv[0] = "tab rename"; argv[1] = "-t"; argv[2] = target;
 		argv[3] = f[5];
 		ss_add_command(evb, argv, 4);
 	}
 	xasprintf(&idx, "=%s:.%lld", f[1], strtoll(f[7], NULL, 10) +
 	    options_get_number(global_w_options, "pane-base-index"));
-	argv[0] = "select-pane"; argv[1] = "-t"; argv[2] = idx;
+	argv[0] = "pane select"; argv[1] = "-t"; argv[2] = idx;
 	ss_add_command(evb, argv, 3);
 	if (flags & SS_ZOOMED) {
-		argv[0] = "resize-pane"; argv[1] = "-Z"; argv[2] = "-t";
+		argv[0] = "pane resize"; argv[1] = "-Z"; argv[2] = "-t";
 		argv[3] = idx;
 		ss_add_command(evb, argv, 4);
 	}
 	free(idx);
 	if (placeholder != NULL) {
-		argv[0] = "kill-window"; argv[1] = "-t"; argv[2] = placeholder;
+		argv[0] = "tab kill"; argv[1] = "-t"; argv[2] = placeholder;
 		ss_add_command(evb, argv, 3);
 		free(placeholder);
 	}
 	if (show) {
 		xasprintf(&idx, "=%s", f[1]);
-		argv[0] = "switch-client"; argv[1] = "-t"; argv[2] = idx;
+		argv[0] = "client switch"; argv[1] = "-t"; argv[2] = idx;
 		ss_add_command(evb, argv, 3);
 		free(idx);
 	}
@@ -1831,7 +1847,7 @@ ss_restore_session(struct ss_job *job, struct evbuffer *evb,
 
 		/* The session's folder and size, and a window to stand in. */
 		if (first) {
-			argv[0] = "new-session"; argv[1] = "-d";
+			argv[0] = "session new"; argv[1] = "-d";
 			argv[2] = "-s"; argv[3] = name;
 			argv[4] = "-c"; argv[5] = w->f[5];
 			argv[6] = "-x"; argv[7] = w->f[2];
@@ -1848,7 +1864,7 @@ ss_restore_session(struct ss_job *job, struct evbuffer *evb,
 			last = k;
 		xasprintf(&window, "=%s:%lld", name, base + k);
 		panes = (w->n - SS_WINDOW_PANES) / SS_PANE_FIELDS;
-		argv[0] = "new-window"; argv[1] = "-dR"; argv[2] = "-t";
+		argv[0] = "tab new"; argv[1] = "-dR"; argv[2] = "-t";
 		argv[3] = window; argv[4] = "-c";
 		argv[5] = w->f[SS_WINDOW_PANES];
 		ss_add_command(evb, argv, 6);
@@ -1860,27 +1876,27 @@ ss_restore_session(struct ss_job *job, struct evbuffer *evb,
 			ss_add_keep_failure(evb, window);
 		for (p = 1; p < panes; p++) {
 			at = SS_WINDOW_PANES + p * SS_PANE_FIELDS;
-			argv[0] = "split-window"; argv[1] = "-R";
+			argv[0] = "pane split"; argv[1] = "-R";
 			argv[2] = "-t"; argv[3] = window; argv[4] = "-c";
 			argv[5] = w->f[at];
 			ss_add_command(evb, argv, 6);
 			ss_add_program(evb, w->f[at + 1], w->f[at + 3]);
 		}
-		argv[0] = "select-layout"; argv[1] = "-t"; argv[2] = window;
+		argv[0] = "layout select"; argv[1] = "-t"; argv[2] = window;
 		argv[3] = w->f[9];
 		ss_add_command(evb, argv, 4);
 		if (~atoi(w->f[7]) & SS_AUTONAME) {
-			argv[0] = "rename-window"; argv[1] = "-t";
+			argv[0] = "tab rename"; argv[1] = "-t";
 			argv[2] = window; argv[3] = w->f[8];
 			ss_add_command(evb, argv, 4);
 		}
 		at = strtoul(w->f[10], NULL, 10);
 		xasprintf(&idx, "%s.%lld", window, (long long)at +
 		    options_get_number(global_w_options, "pane-base-index"));
-		argv[0] = "select-pane"; argv[1] = "-t"; argv[2] = idx;
+		argv[0] = "pane select"; argv[1] = "-t"; argv[2] = idx;
 		ss_add_command(evb, argv, 3);
 		if (atoi(w->f[7]) & SS_ZOOMED) {
-			argv[0] = "resize-pane"; argv[1] = "-Z"; argv[2] = "-t";
+			argv[0] = "pane resize"; argv[1] = "-Z"; argv[2] = "-t";
 			argv[3] = idx;
 			ss_add_command(evb, argv, 4);
 		}
@@ -1896,20 +1912,20 @@ ss_restore_session(struct ss_job *job, struct evbuffer *evb,
 	 */
 	if (last != 0) {
 		xasprintf(&idx, "=%s:%lld", name, base + last);
-		argv[0] = "select-window"; argv[1] = "-t"; argv[2] = idx;
+		argv[0] = "tab select"; argv[1] = "-t"; argv[2] = idx;
 		ss_add_command(evb, argv, 3);
 		free(idx);
 		ss_job_add(job, evb, NULL, NULL, 0, 0);
 	}
 	if (active != 0) {
 		xasprintf(&idx, "=%s:%lld", name, base + active);
-		argv[0] = "select-window"; argv[1] = "-t"; argv[2] = idx;
+		argv[0] = "tab select"; argv[1] = "-t"; argv[2] = idx;
 		ss_add_command(evb, argv, 3);
 		free(idx);
 		ss_job_add(job, evb, NULL, NULL, 0, 0);
 	}
 	xasprintf(&idx, "=%s:%lld", name, base);
-	argv[0] = "kill-window"; argv[1] = "-t"; argv[2] = idx;
+	argv[0] = "tab kill"; argv[1] = "-t"; argv[2] = idx;
 	ss_add_command(evb, argv, 3);
 	free(idx);
 	ss_job_add(job, evb, NULL, NULL, 0, 0);
@@ -1965,7 +1981,7 @@ ss_restore(struct ss_job *job, struct ss_snap **snaps, u_int nsnaps,
 	if (replace != NULL) {
 		xasprintf(&aside, "restoring-%ld", (long)getpid());
 		xasprintf(&target, "=%s", replace->name);
-		argv[0] = "rename-session"; argv[1] = "-t"; argv[2] = target;
+		argv[0] = "session rename"; argv[1] = "-t"; argv[2] = target;
 		argv[3] = aside;
 		ss_add_command(evb, argv, 4);
 		free(target);
@@ -2019,7 +2035,7 @@ ss_restore(struct ss_job *job, struct ss_snap **snaps, u_int nsnaps,
 	}
 	if (c != NULL && nmade != 0) {
 		xasprintf(&target, "=%s", show != NULL ? show : made[0]);
-		argv[0] = "switch-client"; argv[1] = "-c"; argv[2] = c->name;
+		argv[0] = "client switch"; argv[1] = "-c"; argv[2] = c->name;
 		argv[3] = "-t"; argv[4] = target;
 		ss_add_command(evb, argv, 5);
 		free(target);
@@ -2028,11 +2044,11 @@ ss_restore(struct ss_job *job, struct ss_snap **snaps, u_int nsnaps,
 	if (aside != NULL) {
 		xasprintf(&target, "=%s", aside);
 		if (keep_primary) {
-			argv[0] = "rename-session"; argv[1] = "-t";
+			argv[0] = "session rename"; argv[1] = "-t";
 			argv[2] = target; argv[3] = "primary";
 			ss_add_command(evb, argv, 4);
 		} else {
-			argv[0] = "kill-session"; argv[1] = "-t";
+			argv[0] = "session kill"; argv[1] = "-t";
 			argv[2] = target;
 			ss_add_command(evb, argv, 3);
 		}
@@ -2101,9 +2117,9 @@ ss_job_end(int done)
 	if (done) {
 		free(ss_job_last);
 		ss_job_last = xstrdup(result);
-		server_add_message("restore-set: %s", result);
+		server_add_message("session restore: %s", result);
 		if (problem)
-			log_message("restore-set had problems", "result", result,
+			log_message("session restore had problems", "result", result,
 			    (char *)NULL);
 		ss_job_show(result, -1);
 		if ((dir = ss_dir()) != NULL && !undone) {
@@ -2150,6 +2166,7 @@ ss_job_end(int done)
 
 	ss_written = 0;
 	session_set_changed();
+	ss_restore_tell();
 }
 
 /*
@@ -2171,9 +2188,9 @@ session_set_start_failed(const char *cause)
 			return;
 		}
 	}
-	xasprintf(&message, "reopen-window: a shell in place of: %s", cause);
+	xasprintf(&message, "tab reopen: a shell in place of: %s", cause);
 	server_add_message("%s", message);
-	log_message("reopen-window started a shell", "cause", cause,
+	log_message("tab reopen started a shell", "cause", cause,
 	    (char *)NULL);
 	ss_job_show(message, -1);
 	free(message);
@@ -2242,12 +2259,12 @@ ss_job_undo(struct ss_job *job)
 		if (strcmp(s->name, aside) == 0)
 			continue;
 		xasprintf(&target, "=%s", s->name);
-		argv[0] = "kill-session"; argv[1] = "-t"; argv[2] = target;
+		argv[0] = "session kill"; argv[1] = "-t"; argv[2] = target;
 		ss_add_command(evb, argv, 3);
 		free(target);
 	}
 	xasprintf(&target, "=%s", aside);
-	argv[0] = "rename-session"; argv[1] = "-t"; argv[2] = target;
+	argv[0] = "session rename"; argv[1] = "-t"; argv[2] = target;
 	argv[3] = job->fresh;
 	ss_add_command(evb, argv, 4);
 	free(target);
@@ -2343,7 +2360,8 @@ ss_job_start(struct ss_snap **snaps, char **files, u_int nfiles,
 	ss_restore(job, snaps, nfiles, replace, c);
 	evtimer_set(&job->timer, ss_job_step, NULL);
 	ss_job = job;
-	server_add_message("restore-set: restoring %u windows", job->total);
+	ss_restore_tell();
+	server_add_message("session restore: restoring %u windows", job->total);
 
 	/* Marked now, so a crash from here leaves the previous set offered. */
 	ss_written = 0;
@@ -2431,6 +2449,16 @@ int
 session_set_restoring(void)
 {
 	return (ss_job != NULL);
+}
+
+/* Signal SS_RESTORED_CHANNEL while the restore has ended, and only then. */
+static void
+ss_restore_tell(void)
+{
+	if (!ss_started_seen)
+		return;
+	cmd_wait_for_latch(SS_RESTORED_CHANNEL,
+	    ss_job == NULL && !ss_holding && !ss_after_hold);
 }
 
 /*
@@ -2569,18 +2597,18 @@ static void
 ss_ended(struct ss_snap *snap, struct ss_ended *ended)
 {
 	char		*report, *crash, *text;
-	enum flight_how	 how;
+	enum ending_how	 how;
 
 	memset(ended, 0, sizeof *ended);
-	how = flight_ended(snap->pid, (time_t)snap->seen, &report, &crash);
-	if (how != FLIGHT_HOW_UNKNOWN) {
+	how = ending_ended(snap->pid, (long long)snap->seen, &report, &crash);
+	if (how != ENDING_UNKNOWN) {
 		text = ss_menu_text(report);
 		xasprintf(&ended->report, "-Report: %s", text);
 		free(text);
 		free(report);
 	}
 	switch (how) {
-	case FLIGHT_HOW_CRASHED:
+	case ENDING_CRASHED:
 		text = ss_menu_text(crash);
 		xasprintf(&ended->line, "-The tmux server crashed: %s", text);
 		free(text);
@@ -2588,19 +2616,19 @@ ss_ended(struct ss_snap *snap, struct ss_ended *ended)
 		ended->title = " Server crashed ";
 		ended->logged = "after a crash";
 		break;
-	case FLIGHT_HOW_KILLED:
+	case ENDING_KILLED:
 		ended->line = xstrdup("-The tmux server was killed from "
 		    "outside: it left no crash record");
 		ended->title = " Server killed ";
 		ended->logged = "after an outside kill";
 		break;
-	case FLIGHT_HOW_WINDOWS:
+	case ENDING_WINDOWS:
 		ended->line = xstrdup("-Windows ended the session, and the "
 		    "tmux server with it");
 		ended->title = " Ended with Windows ";
 		ended->logged = "after Windows ended the session";
 		break;
-	case FLIGHT_HOW_SIGNED_IN:
+	case ENDING_SIGNED_IN:
 #ifdef _WIN32
 		ended->line = xstrdup("-The tmux server ended before this "
 		    "Windows sign-in, with no word from Windows");
@@ -2611,7 +2639,7 @@ ss_ended(struct ss_snap *snap, struct ss_ended *ended)
 		ended->title = " Previous session set ";
 		ended->logged = "after an end before this sign-in";
 		break;
-	case FLIGHT_HOW_UNKNOWN:
+	case ENDING_UNKNOWN:
 		if (snap->stopped != 0) {
 			ended->line = xstrdup("-The tmux server was told to "
 			    "exit");
@@ -2725,7 +2753,7 @@ ss_signed_in(void)
 		return (strtoll(options_get_string(global_s_options,
 		    "@session-set-signin"), NULL, 10));
 	}
-	return (flight_signed_in());
+	return (ending_signed_in());
 }
 
 /* A new server's only session, if nothing is running in its shell right now. */
@@ -2883,6 +2911,7 @@ ss_release(const char *why)
 		free(start);
 	}
 	session_set_offer_soon();
+	ss_restore_tell();
 }
 
 /* Has the ready file read yet? */
@@ -2930,10 +2959,12 @@ session_set_started(struct cmdq_item *item, void *data)
 		    "@session-set-ready-file");
 	}
 
+	ss_started_seen = 1;
 	/* An upgraded server took over a running one: nothing to hold. */
 	if (cfg_finished || *ready == '\0') {
 		if (*start != '\0')
 			ss_run_start(start, item);
+		ss_restore_tell();
 		return (CMD_RETURN_NORMAL);
 	}
 
@@ -3031,8 +3062,17 @@ ss_wait_menu(struct client *c)
  * the hold lasts, that first try waits for its end, and a client is shown the
  * wait instead.
  */
+static void	ss_offer_try(void);
+
 static void
 ss_offer(__unused int fd, __unused short events, __unused void *data)
+{
+	ss_offer_try();
+	ss_restore_tell();
+}
+
+static void
+ss_offer_try(void)
 {
 	const char	*dir;
 	struct client	*c;

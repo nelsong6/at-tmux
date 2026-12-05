@@ -40,6 +40,8 @@ static enum cmd_retval	cmd_list_clients_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_list_clients_entry = {
 	.name = "list-clients",
 	.alias = "lsc",
+	.noun = "client",
+	.verb = "list",
 
 	.args = { "F:f:O:rt:", 0, 0, NULL },
 	.usage = "[-F format] [-f filter] [-O order]" CMD_TARGET_SESSION_USAGE,
@@ -64,6 +66,7 @@ cmd_list_clients_exec(struct cmd *self, struct cmdq_item *item)
 	int			  flag;
 	struct sort_criteria	  sort_crit;
 
+	answer_list(item);
 	if (args_has(args, 't'))
 		s = target->s;
 	else
@@ -91,7 +94,9 @@ cmd_list_clients_exec(struct cmd *self, struct cmdq_item *item)
 			free(expanded);
 		} else
 			flag = 1;
-		if (flag) {
+		if (flag && answer_wanted((struct command_item *)item))
+			answer_add_record(item, ft); /* a tool's List */
+		else if (flag) {
 			line = format_expand(ft, template);
 			cmdq_print(item, "%s", line);
 			free(line);

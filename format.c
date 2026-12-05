@@ -43,6 +43,7 @@
 #endif
 
 #include "tmux.h"
+#include "ordos/format-fields.h"
 
 /*
  * Build a list of key-value pairs and use them to expand #{key} entries in a
@@ -198,10 +199,10 @@ static const char *format_upper[] = {
 	NULL,		/* C */
 	"pane_id",	/* D */
 	NULL,		/* E */
-	"window_flags",	/* F */
+	"tab_flags",	/* F */
 	NULL,		/* G */
 	"host",		/* H */
-	"window_index",	/* I */
+	"tab_index",	/* I */
 	NULL,		/* J */
 	NULL,		/* K */
 	NULL,		/* L */
@@ -215,7 +216,7 @@ static const char *format_upper[] = {
 	"pane_title",	/* T */
 	NULL,		/* U */
 	NULL,		/* V */
-	"window_name",	/* W */
+	"tab_name",	/* W */
 	NULL,		/* X */
 	NULL,		/* Y */
 	NULL		/* Z */
@@ -573,42 +574,142 @@ format_printf(const char *fmt, ...)
 	return (s);
 }
 
+/*
+ * The table's callbacks return their value typed (struct format_text and the
+ * rest, tmux.h). FORMAT_UNSET(type) is no value of that type here (no pane,
+ * say); these make a value.
+ */
+#define FORMAT_UNSET(t) ((struct format_##t) { 0 })
+
+static struct format_text
+format_text(char *s)
+{
+	struct format_text	v = { s };
+
+	return (v);
+}
+
+static struct format_number
+format_number(long long n)
+{
+	struct format_number	v = { 1, n };
+
+	return (v);
+}
+
+static struct format_flag
+format_flag(int on)
+{
+	struct format_flag	v = { 1, on != 0 };
+
+	return (v);
+}
+
+static struct format_time
+format_time(const struct timeval *tv)
+{
+	struct format_time	v = { 1 };
+
+	v.tv = *tv;
+	return (v);
+}
+
+static struct format_pane
+format_pane(u_int id)
+{
+	struct format_pane	v = { 1, id };
+
+	return (v);
+}
+
+static struct format_tab
+format_tab(u_int id)
+{
+	struct format_tab	v = { 1, id };
+
+	return (v);
+}
+
+static struct format_session
+format_session(u_int id)
+{
+	struct format_session	v = { 1, id };
+
+	return (v);
+}
+
+/*
+ * A typed value as #{...} shows it, as the callbacks printed it before they
+ * were typed: a number in decimal, a flag 1 or 0, a time its seconds, ids as
+ * tmux writes them (%1, @1, $1). NULL if there is no value. Takes the text.
+ */
+static char *
+format_value_text(struct format_value *fv)
+{
+	switch (fv->type) {
+	case FORMAT_VALUE_TEXT:
+		return (fv->u.text.s);
+	case FORMAT_VALUE_NUMBER:
+		if (!fv->u.number.set)
+			return (NULL);
+		return (format_printf("%lld", fv->u.number.n));
+	case FORMAT_VALUE_FLAG:
+		if (!fv->u.flag.set)
+			return (NULL);
+		return (xstrdup(fv->u.flag.on ? "1" : "0"));
+	case FORMAT_VALUE_TIME:
+		if (!fv->u.time.set)
+			return (NULL);
+		return (format_printf("%lld", (long long)fv->u.time.tv.tv_sec));
+	case FORMAT_VALUE_PANE:
+		if (!fv->u.pane.set)
+			return (NULL);
+		return (format_printf("%%%u", fv->u.pane.id));
+	case FORMAT_VALUE_TAB:
+		if (!fv->u.tab.set)
+			return (NULL);
+		return (format_printf("@%u", fv->u.tab.id));
+	case FORMAT_VALUE_SESSION:
+		if (!fv->u.session.set)
+			return (NULL);
+		return (format_printf("$%u", fv->u.session.id));
+	}
+	return (NULL);
+}
+
 /* Callback for host. */
-static void *
+static struct format_text
 format_cb_host(__unused struct format_tree *ft)
 {
 	char host[HOST_NAME_MAX + 1];
 
 	if (gethostname(host, sizeof host) != 0)
-		return (xstrdup(""));
-	return (xstrdup(host));
+		return (format_text(xstrdup("")));
+	return (format_text(xstrdup(host)));
 }
 
 /* Callback for host_short. */
-static void *
+static struct format_text
 format_cb_host_short(__unused struct format_tree *ft)
 {
 	char host[HOST_NAME_MAX + 1], *cp;
 
 	if (gethostname(host, sizeof host) != 0)
-		return (xstrdup(""));
+		return (format_text(xstrdup("")));
 	if ((cp = strchr(host, '.')) != NULL)
 		*cp = '\0';
-	return (xstrdup(host));
+	return (format_text(xstrdup(host)));
 }
 
 /* Callback for pid. */
-static void *
+static struct format_number
 format_cb_pid(__unused struct format_tree *ft)
 {
-	char	*value;
-
-	xasprintf(&value, "%ld", (long)getpid());
-	return (value);
+	return (format_number((long)getpid()));
 }
 
 /* Callback for session_attached_list. */
-static void *
+static struct format_text
 format_cb_session_attached_list(struct format_tree *ft)
 {
 	struct session	*s = ft->s;
@@ -618,7 +719,7 @@ format_cb_session_attached_list(struct format_tree *ft)
 	char		*value = NULL;
 
 	if (s == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 
 	buffer = evbuffer_new();
 	if (buffer == NULL)
@@ -635,18 +736,18 @@ format_cb_session_attached_list(struct format_tree *ft)
 	if ((size = EVBUFFER_LENGTH(buffer)) != 0)
 		xasprintf(&value, "%.*s", size, EVBUFFER_DATA(buffer));
 	evbuffer_free(buffer);
-	return (value);
+	return (format_text(value));
 }
 
 /* Callback for server_restore. */
-static void *
+static struct format_text
 format_cb_server_restore(__unused struct format_tree *ft)
 {
-	return (session_set_restore_status());
+	return (format_text(session_set_restore_status()));
 }
 
 /* Callback for session_alert. */
-static void *
+static struct format_text
 format_cb_session_alert(struct format_tree *ft)
 {
 	struct session	*s = ft->s;
@@ -655,7 +756,7 @@ format_cb_session_alert(struct format_tree *ft)
 	int		 alerted = 0;
 
 	if (s == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 
 	*alerts = '\0';
 	RB_FOREACH(wl, winlinks, &s->windows) {
@@ -674,11 +775,11 @@ format_cb_session_alert(struct format_tree *ft)
 			alerted |= WINLINK_SILENCE;
 		}
 	}
-	return (xstrdup(alerts));
+	return (format_text(xstrdup(alerts)));
 }
 
 /* Callback for session_alerts. */
-static void *
+static struct format_text
 format_cb_session_alerts(struct format_tree *ft)
 {
 	struct session	*s = ft->s;
@@ -686,7 +787,7 @@ format_cb_session_alerts(struct format_tree *ft)
 	char		 alerts[1024], tmp[16];
 
 	if (s == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 
 	*alerts = '\0';
 	RB_FOREACH(wl, winlinks, &s->windows) {
@@ -704,11 +805,11 @@ format_cb_session_alerts(struct format_tree *ft)
 		if (wl->flags & WINLINK_SILENCE)
 			strlcat(alerts, "~", sizeof alerts);
 	}
-	return (xstrdup(alerts));
+	return (format_text(xstrdup(alerts)));
 }
 
 /* Callback for session_stack. */
-static void *
+static struct format_text
 format_cb_session_stack(struct format_tree *ft)
 {
 	struct session	*s = ft->s;
@@ -716,7 +817,7 @@ format_cb_session_stack(struct format_tree *ft)
 	char		 result[1024], tmp[16];
 
 	if (s == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 
 	xsnprintf(result, sizeof result, "%u", s->curw->idx);
 	TAILQ_FOREACH(wl, &s->lastw, sentry) {
@@ -726,20 +827,19 @@ format_cb_session_stack(struct format_tree *ft)
 			strlcat(result, ",", sizeof result);
 		strlcat(result, tmp, sizeof result);
 	}
-	return (xstrdup(result));
+	return (format_text(xstrdup(result)));
 }
 
-/* Callback for window_stack_index. */
-static void *
-format_cb_window_stack_index(struct format_tree *ft)
+/* Callback for tab_stack_index. */
+static struct format_number
+format_cb_tab_stack_index(struct format_tree *ft)
 {
 	struct session	*s;
 	struct winlink	*wl;
 	u_int		 idx;
-	char		*value = NULL;
 
 	if (ft->wl == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(number));
 	s = ft->wl->session;
 
 	idx = 0;
@@ -749,14 +849,13 @@ format_cb_window_stack_index(struct format_tree *ft)
 			break;
 	}
 	if (wl == NULL)
-		return (xstrdup("0"));
-	xasprintf(&value, "%u", idx);
-	return (value);
+		return (format_number(0));
+	return (format_number(idx));
 }
 
-/* Callback for window_linked_sessions_list. */
-static void *
-format_cb_window_linked_sessions_list(struct format_tree *ft)
+/* Callback for tab_linked_sessions_list. */
+static struct format_text
+format_cb_tab_linked_sessions_list(struct format_tree *ft)
 {
 	struct window	*w;
 	struct winlink	*wl;
@@ -765,7 +864,7 @@ format_cb_window_linked_sessions_list(struct format_tree *ft)
 	char		*value = NULL;
 
 	if (ft->wl == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 	w = ft->wl->window;
 
 	buffer = evbuffer_new();
@@ -781,20 +880,19 @@ format_cb_window_linked_sessions_list(struct format_tree *ft)
 	if ((size = EVBUFFER_LENGTH(buffer)) != 0)
 		xasprintf(&value, "%.*s", size, EVBUFFER_DATA(buffer));
 	evbuffer_free(buffer);
-	return (value);
+	return (format_text(value));
 }
 
-/* Callback for window_active_sessions. */
-static void *
-format_cb_window_active_sessions(struct format_tree *ft)
+/* Callback for tab_active_sessions. */
+static struct format_number
+format_cb_tab_active_sessions(struct format_tree *ft)
 {
 	struct window	*w;
 	struct winlink	*wl;
 	u_int		 n = 0;
-	char		*value;
 
 	if (ft->wl == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(number));
 	w = ft->wl->window;
 
 	TAILQ_FOREACH(wl, &w->winlinks, wentry) {
@@ -802,13 +900,12 @@ format_cb_window_active_sessions(struct format_tree *ft)
 			n++;
 	}
 
-	xasprintf(&value, "%u", n);
-	return (value);
+	return (format_number(n));
 }
 
-/* Callback for window_active_sessions_list. */
-static void *
-format_cb_window_active_sessions_list(struct format_tree *ft)
+/* Callback for tab_active_sessions_list. */
+static struct format_text
+format_cb_tab_active_sessions_list(struct format_tree *ft)
 {
 	struct window	*w;
 	struct winlink	*wl;
@@ -817,7 +914,7 @@ format_cb_window_active_sessions_list(struct format_tree *ft)
 	char		*value = NULL;
 
 	if (ft->wl == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 	w = ft->wl->window;
 
 	buffer = evbuffer_new();
@@ -835,21 +932,20 @@ format_cb_window_active_sessions_list(struct format_tree *ft)
 	if ((size = EVBUFFER_LENGTH(buffer)) != 0)
 		xasprintf(&value, "%.*s", size, EVBUFFER_DATA(buffer));
 	evbuffer_free(buffer);
-	return (value);
+	return (format_text(value));
 }
 
-/* Callback for window_active_clients. */
-static void *
-format_cb_window_active_clients(struct format_tree *ft)
+/* Callback for tab_active_clients. */
+static struct format_number
+format_cb_tab_active_clients(struct format_tree *ft)
 {
 	struct window	*w;
 	struct client	*loop;
 	struct session	*client_session;
 	u_int		 n = 0;
-	char		*value;
 
 	if (ft->wl == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(number));
 	w = ft->wl->window;
 
 	TAILQ_FOREACH(loop, &clients, entry) {
@@ -861,13 +957,12 @@ format_cb_window_active_clients(struct format_tree *ft)
 			n++;
 	}
 
-	xasprintf(&value, "%u", n);
-	return (value);
+	return (format_number(n));
 }
 
-/* Callback for window_active_clients_list. */
-static void *
-format_cb_window_active_clients_list(struct format_tree *ft)
+/* Callback for tab_active_clients_list. */
+static struct format_text
+format_cb_tab_active_clients_list(struct format_tree *ft)
 {
 	struct window	*w;
 	struct client	*loop;
@@ -877,7 +972,7 @@ format_cb_window_active_clients_list(struct format_tree *ft)
 	char		*value = NULL;
 
 	if (ft->wl == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 	w = ft->wl->window;
 
 	buffer = evbuffer_new();
@@ -899,70 +994,70 @@ format_cb_window_active_clients_list(struct format_tree *ft)
 	if ((size = EVBUFFER_LENGTH(buffer)) != 0)
 		xasprintf(&value, "%.*s", size, EVBUFFER_DATA(buffer));
 	evbuffer_free(buffer);
-	return (value);
+	return (format_text(value));
 }
 
-/* Callback for window_layout. */
-static void *
-format_cb_window_layout(struct format_tree *ft)
+/* Callback for tab_layout. */
+static struct format_text
+format_cb_tab_layout(struct format_tree *ft)
 {
 	struct window	*w = ft->w;
 
 	if (w == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 
 	if (w->saved_layout_root != NULL)
-		return (layout_dump(w->saved_layout_root));
-	return (layout_dump(w->layout_root));
+		return (format_text(layout_dump(w->saved_layout_root)));
+	return (format_text(layout_dump(w->layout_root)));
 }
 
-/* Callback for window_visible_layout. */
-static void *
-format_cb_window_visible_layout(struct format_tree *ft)
+/* Callback for tab_visible_layout. */
+static struct format_text
+format_cb_tab_visible_layout(struct format_tree *ft)
 {
 	struct window	*w = ft->w;
 
 	if (w == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 
-	return (layout_dump(w->layout_root));
+	return (format_text(layout_dump(w->layout_root)));
 }
 
 /* Callback for pane_start_command. */
-static void *
-format_cb_start_command(struct format_tree *ft)
+static struct format_text
+format_cb_pane_start_command(struct format_tree *ft)
 {
 	struct window_pane	*wp = ft->wp;
 
 	if (wp == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 
-	return (cmd_stringify_argv(wp->argc, wp->argv));
+	return (format_text(cmd_stringify_argv(wp->argc, wp->argv)));
 }
 
 /* Callback for pane_start_path. */
-static void *
-format_cb_start_path(struct format_tree *ft)
+static struct format_text
+format_cb_pane_start_path(struct format_tree *ft)
 {
 	struct window_pane	*wp = ft->wp;
 
 	if (wp == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 
 	if (wp->cwd == NULL)
-		return (xstrdup(""));
-	return (xstrdup(wp->cwd));
+		return (format_text(xstrdup("")));
+	return (format_text(xstrdup(wp->cwd)));
 }
 
 /* Callback for pane_current_command. */
-static void *
-format_cb_current_command(struct format_tree *ft)
+static struct format_text
+format_cb_pane_current_command(struct format_tree *ft)
 {
 	struct window_pane	*wp = ft->wp;
 	char			*cmd, *value;
 
 	if (wp == NULL || wp->shell == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 
 #ifdef _WIN32
 	cmd = win32_pane_command_kept(wp->pid);
@@ -979,18 +1074,18 @@ format_cb_current_command(struct format_tree *ft)
 	}
 	value = parse_window_name(cmd);
 	free(cmd);
-	return (value);
+	return (format_text(value));
 }
 
 /* Callback for pane_current_path. */
-static void *
-format_cb_current_path(struct format_tree *ft)
+static struct format_text
+format_cb_pane_current_path(struct format_tree *ft)
 {
 	struct window_pane	*wp = ft->wp;
 	char			*cwd;
 
 	if (wp == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 
 	cwd = osdep_get_cwd(wp->fd);
 #ifdef _WIN32
@@ -1005,16 +1100,16 @@ format_cb_current_path(struct format_tree *ft)
 		    (p = strchr(p + 7, '/')) != NULL)
 			p++;
 		if (*p != '\0')
-			return (xstrdup(p));
+			return (format_text(xstrdup(p)));
 	}
 #endif
 	if (cwd == NULL)
-		return (NULL);
-	return (xstrdup(cwd));
+		return (FORMAT_UNSET(text));
+	return (format_text(xstrdup(cwd)));
 }
 
 /* Callback for history_bytes. */
-static void *
+static struct format_number
 format_cb_history_bytes(struct format_tree *ft)
 {
 	struct window_pane	*wp = ft->wp;
@@ -1022,10 +1117,9 @@ format_cb_history_bytes(struct format_tree *ft)
 	struct grid_line	*gl;
 	size_t			 size = 0;
 	u_int			 i;
-	char			*value;
 
 	if (wp == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(number));
 	gd = wp->base.grid;
 
 	for (i = 0; i < gd->hsize + gd->sy; i++) {
@@ -1035,12 +1129,11 @@ format_cb_history_bytes(struct format_tree *ft)
 	}
 	size += (gd->hsize + gd->sy) * sizeof *gl;
 
-	xasprintf(&value, "%zu", size);
-	return (value);
+	return (format_number(size));
 }
 
 /* Callback for history_all_bytes. */
-static void *
+static struct format_text
 format_cb_history_all_bytes(struct format_tree *ft)
 {
 	struct window_pane	*wp = ft->wp;
@@ -1050,7 +1143,7 @@ format_cb_history_all_bytes(struct format_tree *ft)
 	char			*value;
 
 	if (wp == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 	gd = wp->base.grid;
 
 	lines = gd->hsize + gd->sy;
@@ -1063,11 +1156,11 @@ format_cb_history_all_bytes(struct format_tree *ft)
 	xasprintf(&value, "%u,%zu,%u,%zu,%u,%zu", lines,
 	    lines * sizeof *gl, cells, cells * sizeof *gl->celldata,
 	    extended_cells, extended_cells * sizeof *gl->extddata);
-	return (value);
+	return (format_text(value));
 }
 
 /* Callback for pane_tabs. */
-static void *
+static struct format_text
 format_cb_pane_tabs(struct format_tree *ft)
 {
 	struct window_pane	*wp = ft->wp;
@@ -1077,7 +1170,7 @@ format_cb_pane_tabs(struct format_tree *ft)
 	char			*value = NULL;
 
 	if (wp == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 
 	buffer = evbuffer_new();
 	if (buffer == NULL)
@@ -1093,39 +1186,39 @@ format_cb_pane_tabs(struct format_tree *ft)
 	if ((size = EVBUFFER_LENGTH(buffer)) != 0)
 		xasprintf(&value, "%.*s", size, EVBUFFER_DATA(buffer));
 	evbuffer_free(buffer);
-	return (value);
+	return (format_text(value));
 }
 
 /* Callback for pane_fg. */
-static void *
+static struct format_text
 format_cb_pane_fg(struct format_tree *ft)
 {
 	struct window_pane	*wp = ft->wp;
 	struct grid_cell	 gc;
 
 	if (wp == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 
 	tty_default_colours(&gc, wp);
-	return (xstrdup(colour_tostring(gc.fg)));
+	return (format_text(xstrdup(colour_tostring(gc.fg))));
 }
 
 /* Callback for pane_bg. */
-static void *
+static struct format_text
 format_cb_pane_bg(struct format_tree *ft)
 {
 	struct window_pane	*wp = ft->wp;
 	struct grid_cell	 gc;
 
 	if (wp == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 
 	tty_default_colours(&gc, wp);
-	return (xstrdup(colour_tostring(gc.bg)));
+	return (format_text(xstrdup(colour_tostring(gc.bg))));
 }
 
 /* Callback for session_group_list. */
-static void *
+static struct format_text
 format_cb_session_group_list(struct format_tree *ft)
 {
 	struct session		*s = ft->s;
@@ -1136,10 +1229,10 @@ format_cb_session_group_list(struct format_tree *ft)
 	char			*value = NULL;
 
 	if (s == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 	sg = session_group_contains(s);
 	if (sg == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 
 	buffer = evbuffer_new();
 	if (buffer == NULL)
@@ -1154,11 +1247,11 @@ format_cb_session_group_list(struct format_tree *ft)
 	if ((size = EVBUFFER_LENGTH(buffer)) != 0)
 		xasprintf(&value, "%.*s", size, EVBUFFER_DATA(buffer));
 	evbuffer_free(buffer);
-	return (value);
+	return (format_text(value));
 }
 
 /* Callback for session_group_attached_list. */
-static void *
+static struct format_text
 format_cb_session_group_attached_list(struct format_tree *ft)
 {
 	struct session		*s = ft->s, *client_session, *session_loop;
@@ -1169,10 +1262,10 @@ format_cb_session_group_attached_list(struct format_tree *ft)
 	char			*value = NULL;
 
 	if (s == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 	sg = session_group_contains(s);
 	if (sg == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 
 	buffer = evbuffer_new();
 	if (buffer == NULL)
@@ -1194,38 +1287,35 @@ format_cb_session_group_attached_list(struct format_tree *ft)
 	if ((size = EVBUFFER_LENGTH(buffer)) != 0)
 		xasprintf(&value, "%.*s", size, EVBUFFER_DATA(buffer));
 	evbuffer_free(buffer);
-	return (value);
+	return (format_text(value));
 }
 
 /* Callback for pane_in_mode. */
-static void *
+static struct format_number
 format_cb_pane_in_mode(struct format_tree *ft)
 {
 	struct window_pane		*wp = ft->wp;
 	u_int				 n = 0;
 	struct window_mode_entry	*wme;
-	char				*value;
 
 	if (wp == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(number));
 
 	TAILQ_FOREACH(wme, &wp->modes, entry)
 		n++;
-	xasprintf(&value, "%u", n);
-	return (value);
+	return (format_number(n));
 }
 
 /* Callback for pane_at_top. */
-static void *
+static struct format_flag
 format_cb_pane_at_top(struct format_tree *ft)
 {
 	struct window_pane	*wp = ft->wp;
 	struct window		*w;
 	int			 status, flag;
-	char			*value;
 
 	if (wp == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(flag));
 	w = wp->window;
 
 	status = options_get_number(w->options, "pane-border-status");
@@ -1233,21 +1323,19 @@ format_cb_pane_at_top(struct format_tree *ft)
 		flag = (wp->yoff == 1);
 	else
 		flag = (wp->yoff == 0);
-	xasprintf(&value, "%d", flag);
-	return (value);
+	return (format_flag(flag));
 }
 
 /* Callback for pane_at_bottom. */
-static void *
+static struct format_flag
 format_cb_pane_at_bottom(struct format_tree *ft)
 {
 	struct window_pane	*wp = ft->wp;
 	struct window		*w;
 	int			 status, flag;
-	char			*value;
 
 	if (wp == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(flag));
 	w = wp->window;
 
 	status = options_get_number(w->options, "pane-border-status");
@@ -1255,12 +1343,11 @@ format_cb_pane_at_bottom(struct format_tree *ft)
 		flag = (wp->yoff + wp->sy == w->sy - 1);
 	else
 		flag = (wp->yoff + wp->sy == w->sy);
-	xasprintf(&value, "%d", flag);
-	return (value);
+	return (format_flag(flag));
 }
 
 /* Callback for cursor_character. */
-static void *
+static struct format_text
 format_cb_cursor_character(struct format_tree *ft)
 {
 	struct window_pane	*wp = ft->wp;
@@ -1268,30 +1355,30 @@ format_cb_cursor_character(struct format_tree *ft)
 	char			*value = NULL;
 
 	if (wp == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 
 	grid_view_get_cell(wp->base.grid, wp->base.cx, wp->base.cy, &gc);
 	if (~gc.flags & GRID_FLAG_PADDING)
 		xasprintf(&value, "%.*s", (int)gc.data.size, gc.data.data);
-	return (value);
+	return (format_text(value));
 }
 
 /* Callback for cursor_colour. */
-static void *
+static struct format_text
 format_cb_cursor_colour(struct format_tree *ft)
 {
 	struct window_pane	*wp = ft->wp;
 
 	if (wp == NULL || wp->screen == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 
 	if (wp->screen->ccolour != -1)
-		return (xstrdup(colour_tostring(wp->screen->ccolour)));
-	return (xstrdup(colour_tostring(wp->screen->default_ccolour)));
+		return (format_text(xstrdup(colour_tostring(wp->screen->ccolour))));
+	return (format_text(xstrdup(colour_tostring(wp->screen->default_ccolour))));
 }
 
 /* Callback for mouse_word. */
-static void *
+static struct format_text
 format_cb_mouse_word(struct format_tree *ft)
 {
 	struct window_pane	*wp;
@@ -1299,24 +1386,24 @@ format_cb_mouse_word(struct format_tree *ft)
 	u_int			 x, y;
 
 	if (!ft->m.valid)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 	wp = cmd_mouse_pane(&ft->m, NULL, NULL);
 	if (wp == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 	if (cmd_mouse_at(wp, &ft->m, &x, &y, 0) != 0)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 
 	if (!TAILQ_EMPTY(&wp->modes)) {
 		if (window_pane_mode(wp) != WINDOW_PANE_NO_MODE)
-			return (window_copy_get_word(wp, x, y));
-		return (NULL);
+			return (format_text(window_copy_get_word(wp, x, y)));
+		return (FORMAT_UNSET(text));
 	}
 	gd = wp->base.grid;
-	return (format_grid_word(gd, x, gd->hsize + y));
+	return (format_text(format_grid_word(gd, x, gd->hsize + y)));
 }
 
 /* Callback for mouse_hyperlink. */
-static void *
+static struct format_text
 format_cb_mouse_hyperlink(struct format_tree *ft)
 {
 	struct window_pane	*wp;
@@ -1324,24 +1411,24 @@ format_cb_mouse_hyperlink(struct format_tree *ft)
 	u_int			 x, y;
 
 	if (!ft->m.valid)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 	wp = cmd_mouse_pane(&ft->m, NULL, NULL);
 	if (wp == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 	if (cmd_mouse_at(wp, &ft->m, &x, &y, 0) != 0)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 
 	if (!TAILQ_EMPTY(&wp->modes)) {
 		if (window_pane_mode(wp) != WINDOW_PANE_NO_MODE)
-			return (window_copy_get_hyperlink(wp, x, y));
-		return (NULL);
+			return (format_text(window_copy_get_hyperlink(wp, x, y)));
+		return (FORMAT_UNSET(text));
 	}
 	gd = wp->base.grid;
-	return (format_grid_hyperlink(gd, x, gd->hsize + y, wp->screen));
+	return (format_text(format_grid_hyperlink(gd, x, gd->hsize + y, wp->screen)));
 }
 
 /* Callback for mouse_line. */
-static void *
+static struct format_text
 format_cb_mouse_line(struct format_tree *ft)
 {
 	struct window_pane	*wp;
@@ -1349,56 +1436,53 @@ format_cb_mouse_line(struct format_tree *ft)
 	u_int			 x, y;
 
 	if (!ft->m.valid)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 	wp = cmd_mouse_pane(&ft->m, NULL, NULL);
 	if (wp == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 	if (cmd_mouse_at(wp, &ft->m, &x, &y, 0) != 0)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 
 	if (!TAILQ_EMPTY(&wp->modes)) {
 		if (window_pane_mode(wp) != WINDOW_PANE_NO_MODE)
-			return (window_copy_get_line(wp, y));
-		return (NULL);
+			return (format_text(window_copy_get_line(wp, y)));
+		return (FORMAT_UNSET(text));
 	}
 	gd = wp->base.grid;
-	return (format_grid_line(gd, gd->hsize + y));
+	return (format_text(format_grid_line(gd, gd->hsize + y)));
 }
 
 /* Callback for mouse_status_line. */
-static void *
+static struct format_number
 format_cb_mouse_status_line(struct format_tree *ft)
 {
-	char	*value;
 	u_int	 y;
 
 	if (!ft->m.valid)
-		return (NULL);
+		return (FORMAT_UNSET(number));
 	if (ft->c == NULL || (~ft->c->tty.flags & TTY_STARTED))
-		return (NULL);
+		return (FORMAT_UNSET(number));
 
 	if (ft->m.statusat == 0 && ft->m.y < ft->m.statuslines) {
 		y = ft->m.y;
 	} else if (ft->m.statusat > 0 && ft->m.y >= (u_int)ft->m.statusat) {
 		y = ft->m.y - ft->m.statusat;
 	} else
-		return (NULL);
-	xasprintf(&value, "%u", y);
-	return (value);
-
+		return (FORMAT_UNSET(number));
+	return (format_number(y));
 }
 
 /* Callback for mouse_status_range. */
-static void *
+static struct format_text
 format_cb_mouse_status_range(struct format_tree *ft)
 {
 	struct style_range	*sr;
 	u_int			 x, y;
 
 	if (!ft->m.valid)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 	if (ft->c == NULL || (~ft->c->tty.flags & TTY_STARTED))
-		return (NULL);
+		return (FORMAT_UNSET(text));
 
 	if (ft->m.statusat == 0 && ft->m.y < ft->m.statuslines) {
 		x = ft->m.x;
@@ -1407,80 +1491,80 @@ format_cb_mouse_status_range(struct format_tree *ft)
 		x = ft->m.x;
 		y = ft->m.y - ft->m.statusat;
 	} else
-		return (NULL);
+		return (FORMAT_UNSET(text));
 
 	sr = status_get_range(ft->c, x, y);
 	if (sr == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(text));
 	switch (sr->type) {
 	case STYLE_RANGE_NONE:
-		return (NULL);
+		return (FORMAT_UNSET(text));
 	case STYLE_RANGE_LEFT:
-		return (xstrdup("left"));
+		return (format_text(xstrdup("left")));
 	case STYLE_RANGE_RIGHT:
-		return (xstrdup("right"));
+		return (format_text(xstrdup("right")));
 	case STYLE_RANGE_PANE:
-		return (xstrdup("pane"));
+		return (format_text(xstrdup("pane")));
 	case STYLE_RANGE_WINDOW:
-		return (xstrdup("window"));
+		return (format_text(xstrdup("window")));
 	case STYLE_RANGE_SESSION:
-		return (xstrdup("session"));
+		return (format_text(xstrdup("session")));
 	case STYLE_RANGE_USER:
-		return (xstrdup(sr->string));
+		return (format_text(xstrdup(sr->string)));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for alternate_on. */
-static void *
+static struct format_flag
 format_cb_alternate_on(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp->base.saved_grid != NULL)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for alternate_saved_x. */
-static void *
+static struct format_number
 format_cb_alternate_saved_x(struct format_tree *ft)
 {
 	if (ft->wp != NULL)
-		return (format_printf("%u", ft->wp->base.saved_cx));
-	return (NULL);
+		return (format_number(ft->wp->base.saved_cx));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for alternate_saved_y. */
-static void *
+static struct format_number
 format_cb_alternate_saved_y(struct format_tree *ft)
 {
 	if (ft->wp != NULL)
-		return (format_printf("%u", ft->wp->base.saved_cy));
-	return (NULL);
+		return (format_number(ft->wp->base.saved_cy));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for buffer_name. */
-static void *
+static struct format_text
 format_cb_buffer_name(struct format_tree *ft)
 {
 	if (ft->pb != NULL)
-		return (xstrdup(paste_buffer_name(ft->pb)));
-	return (NULL);
+		return (format_text(xstrdup(paste_buffer_name(ft->pb))));
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for buffer_sample. */
-static void *
+static struct format_text
 format_cb_buffer_sample(struct format_tree *ft)
 {
 	if (ft->pb != NULL)
-		return (paste_make_sample(ft->pb));
-	return (NULL);
+		return (format_text(paste_make_sample(ft->pb)));
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for buffer_full. */
-static void *
+static struct format_text
 format_cb_buffer_full(struct format_tree *ft)
 {
 	size_t		 size;
@@ -1489,121 +1573,121 @@ format_cb_buffer_full(struct format_tree *ft)
 	if (ft->pb != NULL) {
 		s = paste_buffer_data(ft->pb, &size);
 		if (s != NULL)
-			return (xstrndup(s, size));
+			return (format_text(xstrndup(s, size)));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for buffer_size. */
-static void *
+static struct format_number
 format_cb_buffer_size(struct format_tree *ft)
 {
 	size_t	size;
 
 	if (ft->pb != NULL) {
 		paste_buffer_data(ft->pb, &size);
-		return (format_printf("%zu", size));
+		return (format_number(size));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for client_cell_height. */
-static void *
+static struct format_number
 format_cb_client_cell_height(struct format_tree *ft)
 {
 	if (ft->c != NULL && (ft->c->tty.flags & TTY_STARTED))
-		return (format_printf("%u", ft->c->tty.ypixel));
-	return (NULL);
+		return (format_number(ft->c->tty.ypixel));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for client_cell_width. */
-static void *
+static struct format_number
 format_cb_client_cell_width(struct format_tree *ft)
 {
 	if (ft->c != NULL && (ft->c->tty.flags & TTY_STARTED))
-		return (format_printf("%u", ft->c->tty.xpixel));
-	return (NULL);
+		return (format_number(ft->c->tty.xpixel));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for client_control_mode. */
-static void *
+static struct format_flag
 format_cb_client_control_mode(struct format_tree *ft)
 {
 	if (ft->c != NULL) {
 		if (ft->c->flags & CLIENT_CONTROL)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for client_discarded. */
-static void *
+static struct format_number
 format_cb_client_discarded(struct format_tree *ft)
 {
 	if (ft->c != NULL)
-		return (format_printf("%zu", ft->c->discarded));
-	return (NULL);
+		return (format_number(ft->c->discarded));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for client_flags. */
-static void *
+static struct format_text
 format_cb_client_flags(struct format_tree *ft)
 {
 	if (ft->c != NULL)
-		return (xstrdup(server_client_get_flags(ft->c)));
-	return (NULL);
+		return (format_text(xstrdup(server_client_get_flags(ft->c))));
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for client_height. */
-static void *
+static struct format_number
 format_cb_client_height(struct format_tree *ft)
 {
 	if (ft->c != NULL && (ft->c->tty.flags & TTY_STARTED))
-		return (format_printf("%u", ft->c->tty.sy));
-	return (NULL);
+		return (format_number(ft->c->tty.sy));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for client_key_table. */
-static void *
+static struct format_text
 format_cb_client_key_table(struct format_tree *ft)
 {
 	if (ft->c != NULL)
-		return (xstrdup(ft->c->keytable->name));
-	return (NULL);
+		return (format_text(xstrdup(ft->c->keytable->name)));
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for client_last_session. */
-static void *
+static struct format_text
 format_cb_client_last_session(struct format_tree *ft)
 {
 	if (ft->c != NULL &&
 	    ft->c->last_session != NULL &&
 	    session_alive(ft->c->last_session))
-		return (xstrdup(ft->c->last_session->name));
-	return (NULL);
+		return (format_text(xstrdup(ft->c->last_session->name)));
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for client_name. */
-static void *
+static struct format_text
 format_cb_client_name(struct format_tree *ft)
 {
 	if (ft->c != NULL)
-		return (xstrdup(ft->c->name));
-	return (NULL);
+		return (format_text(xstrdup(ft->c->name)));
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for client_pid. */
-static void *
+static struct format_number
 format_cb_client_pid(struct format_tree *ft)
 {
 	if (ft->c != NULL)
-		return (format_printf("%ld", (long)ft->c->pid));
-	return (NULL);
+		return (format_number((long)ft->c->pid));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for client_prefix. */
-static void *
+static struct format_flag
 format_cb_client_prefix(struct format_tree *ft)
 {
 	const char	*name;
@@ -1611,74 +1695,74 @@ format_cb_client_prefix(struct format_tree *ft)
 	if (ft->c != NULL) {
 		name = server_client_get_key_table(ft->c);
 		if (strcmp(ft->c->keytable->name, name) == 0)
-			return (xstrdup("0"));
-		return (xstrdup("1"));
+			return (format_flag(0));
+		return (format_flag(1));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for client_readonly. */
-static void *
+static struct format_flag
 format_cb_client_readonly(struct format_tree *ft)
 {
 	if (ft->c != NULL) {
 		if (ft->c->flags & CLIENT_READONLY)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for client_session. */
-static void *
+static struct format_text
 format_cb_client_session(struct format_tree *ft)
 {
 	if (ft->c != NULL && ft->c->session != NULL)
-		return (xstrdup(ft->c->session->name));
-	return (NULL);
+		return (format_text(xstrdup(ft->c->session->name)));
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for client_termfeatures. */
-static void *
+static struct format_text
 format_cb_client_termfeatures(struct format_tree *ft)
 {
 	if (ft->c != NULL)
-		return (xstrdup(tty_get_features(ft->c->term_features)));
-	return (NULL);
+		return (format_text(xstrdup(tty_get_features(ft->c->term_features))));
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for client_termname. */
-static void *
+static struct format_text
 format_cb_client_termname(struct format_tree *ft)
 {
 	if (ft->c != NULL)
-		return (xstrdup(ft->c->term_name));
-	return (NULL);
+		return (format_text(xstrdup(ft->c->term_name)));
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for client_termtype. */
-static void *
+static struct format_text
 format_cb_client_termtype(struct format_tree *ft)
 {
 	if (ft->c != NULL) {
 		if (ft->c->term_type == NULL)
-			return (xstrdup(""));
-		return (xstrdup(ft->c->term_type));
+			return (format_text(xstrdup("")));
+		return (format_text(xstrdup(ft->c->term_type)));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for client_tty. */
-static void *
+static struct format_text
 format_cb_client_tty(struct format_tree *ft)
 {
 	if (ft->c != NULL)
-		return (xstrdup(ft->c->ttyname));
-	return (NULL);
+		return (format_text(xstrdup(ft->c->ttyname)));
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for client_uid. */
-static void *
+static struct format_number
 format_cb_client_uid(struct format_tree *ft)
 {
 	uid_t	uid;
@@ -1686,13 +1770,13 @@ format_cb_client_uid(struct format_tree *ft)
 	if (ft->c != NULL) {
 		uid = proc_get_peer_uid(ft->c->peer);
 		if (uid != (uid_t)-1)
-			return (format_printf("%ld", (long)uid));
+			return (format_number((long)uid));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for client_user. */
-static void *
+static struct format_text
 format_cb_client_user(struct format_tree *ft)
 {
 	uid_t		 uid;
@@ -1701,60 +1785,60 @@ format_cb_client_user(struct format_tree *ft)
 	if (ft->c != NULL) {
 		uid = proc_get_peer_uid(ft->c->peer);
 		if (uid != (uid_t)-1 && (pw = getpwuid(uid)) != NULL)
-			return (xstrdup(pw->pw_name));
+			return (format_text(xstrdup(pw->pw_name)));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for client_utf8. */
-static void *
+static struct format_flag
 format_cb_client_utf8(struct format_tree *ft)
 {
 	if (ft->c != NULL) {
 		if (ft->c->flags & CLIENT_UTF8)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for client_width. */
-static void *
+static struct format_number
 format_cb_client_width(struct format_tree *ft)
 {
 	if (ft->c != NULL)
-		return (format_printf("%u", ft->c->tty.sx));
-	return (NULL);
+		return (format_number(ft->c->tty.sx));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for client_written. */
-static void *
+static struct format_number
 format_cb_client_written(struct format_tree *ft)
 {
 	if (ft->c != NULL)
-		return (format_printf("%zu", ft->c->written));
-	return (NULL);
+		return (format_number(ft->c->written));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for client_theme. */
-static void *
+static struct format_text
 format_cb_client_theme(struct format_tree *ft)
 {
 	if (ft->c != NULL) {
 		switch (ft->c->theme) {
 		case THEME_DARK:
-			return (xstrdup("dark"));
+			return (format_text(xstrdup("dark")));
 		case THEME_LIGHT:
-			return (xstrdup("light"));
+			return (format_text(xstrdup("light")));
 		case THEME_UNKNOWN:
-			return (NULL);
+			return (FORMAT_UNSET(text));
 		}
 	}
-	return (NULL);
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for config_files. */
-static void *
+static struct format_text
 format_cb_config_files(__unused struct format_tree *ft)
 {
 	char	*s = NULL;
@@ -1768,185 +1852,185 @@ format_cb_config_files(__unused struct format_tree *ft)
 		slen += xsnprintf(s + slen, n + 1, "%s,", cfg_files[i]);
 	}
 	if (s == NULL)
-		return (xstrdup(""));
+		return (format_text(xstrdup("")));
 	s[slen - 1] = '\0';
-	return (s);
+	return (format_text(s));
 }
 
 /* Callback for cursor_flag. */
-static void *
+static struct format_flag
 format_cb_cursor_flag(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp->base.mode & MODE_CURSOR)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for cursor_shape. */
-static void *
+static struct format_text
 format_cb_cursor_shape(struct format_tree *ft)
 {
 	if (ft->wp != NULL && ft->wp->screen != NULL) {
 		switch (ft->wp->screen->cstyle) {
 		case SCREEN_CURSOR_BLOCK:
-			return (xstrdup("block"));
+			return (format_text(xstrdup("block")));
 		case SCREEN_CURSOR_UNDERLINE:
-			return (xstrdup("underline"));
+			return (format_text(xstrdup("underline")));
 		case SCREEN_CURSOR_BAR:
-			return (xstrdup("bar"));
+			return (format_text(xstrdup("bar")));
 		default:
-			return (xstrdup("default"));
+			return (format_text(xstrdup("default")));
 		}
 	}
-	return (NULL);
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for cursor_very_visible. */
-static void *
+static struct format_flag
 format_cb_cursor_very_visible(struct format_tree *ft)
 {
 	if (ft->wp != NULL && ft->wp->screen != NULL) {
 		if (ft->wp->screen->mode & MODE_CURSOR_VERY_VISIBLE)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for cursor_x. */
-static void *
+static struct format_number
 format_cb_cursor_x(struct format_tree *ft)
 {
 	if (ft->wp != NULL)
-		return (format_printf("%u", ft->wp->base.cx));
-	return (NULL);
+		return (format_number(ft->wp->base.cx));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for cursor_y. */
-static void *
+static struct format_number
 format_cb_cursor_y(struct format_tree *ft)
 {
 	if (ft->wp != NULL)
-		return (format_printf("%u", ft->wp->base.cy));
-	return (NULL);
+		return (format_number(ft->wp->base.cy));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for cursor_blinking. */
-static void *
+static struct format_flag
 format_cb_cursor_blinking(struct format_tree *ft)
 {
 	if (ft->wp != NULL && ft->wp->screen != NULL) {
 		if (ft->wp->screen->mode & MODE_CURSOR_BLINKING)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for history_limit. */
-static void *
+static struct format_number
 format_cb_history_limit(struct format_tree *ft)
 {
 	if (ft->wp != NULL)
-		return (format_printf("%u", ft->wp->base.grid->hlimit));
-	return (NULL);
+		return (format_number(ft->wp->base.grid->hlimit));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for history_size. */
-static void *
+static struct format_number
 format_cb_history_size(struct format_tree *ft)
 {
 	if (ft->wp != NULL)
-		return (format_printf("%u", ft->wp->base.grid->hsize));
-	return (NULL);
+		return (format_number(ft->wp->base.grid->hsize));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for insert_flag. */
-static void *
+static struct format_flag
 format_cb_insert_flag(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp->base.mode & MODE_INSERT)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for keypad_cursor_flag. */
-static void *
+static struct format_flag
 format_cb_keypad_cursor_flag(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp->base.mode & MODE_KCURSOR)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for keypad_flag. */
-static void *
+static struct format_flag
 format_cb_keypad_flag(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp->base.mode & MODE_KKEYPAD)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for loop_last_flag. */
-static void *
+static struct format_flag
 format_cb_loop_last_flag(struct format_tree *ft)
 {
 	if (ft->flags & FORMAT_LAST)
-		return (xstrdup("1"));
-	return (xstrdup("0"));
+		return (format_flag(1));
+	return (format_flag(0));
 }
 
 /* Callback for mouse_all_flag. */
-static void *
+static struct format_flag
 format_cb_mouse_all_flag(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp->base.mode & MODE_MOUSE_ALL)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for mouse_any_flag. */
-static void *
+static struct format_flag
 format_cb_mouse_any_flag(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp->base.mode & ALL_MOUSE_MODES)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for mouse_button_flag. */
-static void *
+static struct format_flag
 format_cb_mouse_button_flag(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp->base.mode & MODE_MOUSE_BUTTON)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for mouse_pane. */
-static void *
+static struct format_pane
 format_cb_mouse_pane(struct format_tree *ft)
 {
 	struct window_pane	*wp;
@@ -1954,206 +2038,206 @@ format_cb_mouse_pane(struct format_tree *ft)
 	if (ft->m.valid) {
 		wp = cmd_mouse_pane(&ft->m, NULL, NULL);
 		if (wp != NULL)
-			return (format_printf("%%%u", wp->id));
-		return (NULL);
+			return (format_pane(wp->id));
+		return (FORMAT_UNSET(pane));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(pane));
 }
 
 /* Callback for mouse_sgr_flag. */
-static void *
+static struct format_flag
 format_cb_mouse_sgr_flag(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp->base.mode & MODE_MOUSE_SGR)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for mouse_standard_flag. */
-static void *
+static struct format_flag
 format_cb_mouse_standard_flag(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp->base.mode & MODE_MOUSE_STANDARD)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for mouse_utf8_flag. */
-static void *
+static struct format_flag
 format_cb_mouse_utf8_flag(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp->base.mode & MODE_MOUSE_UTF8)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for mouse_x. */
-static void *
+static struct format_number
 format_cb_mouse_x(struct format_tree *ft)
 {
 	struct window_pane	*wp;
 	u_int			 x, y;
 
 	if (!ft->m.valid)
-		return (NULL);
+		return (FORMAT_UNSET(number));
 	wp = cmd_mouse_pane(&ft->m, NULL, NULL);
 	if (wp != NULL && cmd_mouse_at(wp, &ft->m, &x, &y, 0) == 0)
-		return (format_printf("%u", x));
+		return (format_number(x));
 	if (ft->c != NULL && (ft->c->tty.flags & TTY_STARTED)) {
 		if (ft->m.statusat == 0 && ft->m.y < ft->m.statuslines)
-			return (format_printf("%u", ft->m.x));
+			return (format_number(ft->m.x));
 		if (ft->m.statusat > 0 && ft->m.y >= (u_int)ft->m.statusat)
-			return (format_printf("%u", ft->m.x));
+			return (format_number(ft->m.x));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for mouse_y. */
-static void *
+static struct format_number
 format_cb_mouse_y(struct format_tree *ft)
 {
 	struct window_pane	*wp;
 	u_int			 x, y;
 
 	if (!ft->m.valid)
-		return (NULL);
+		return (FORMAT_UNSET(number));
 	wp = cmd_mouse_pane(&ft->m, NULL, NULL);
 	if (wp != NULL && cmd_mouse_at(wp, &ft->m, &x, &y, 0) == 0)
-		return (format_printf("%u", y));
+		return (format_number(y));
 	if (ft->c != NULL && (ft->c->tty.flags & TTY_STARTED)) {
 		if (ft->m.statusat == 0 && ft->m.y < ft->m.statuslines)
-			return (format_printf("%u", ft->m.y));
+			return (format_number(ft->m.y));
 		if (ft->m.statusat > 0 && ft->m.y >= (u_int)ft->m.statusat)
-			return (format_printf("%u", ft->m.y - ft->m.statusat));
+			return (format_number(ft->m.y - ft->m.statusat));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for next_session_id. */
-static void *
+static struct format_session
 format_cb_next_session_id(__unused struct format_tree *ft)
 {
-	return (format_printf("$%u", next_session_id));
+	return (format_session(next_session_id));
 }
 
 /* Callback for origin_flag. */
-static void *
+static struct format_flag
 format_cb_origin_flag(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp->base.mode & MODE_ORIGIN)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for synchronized_output_flag. */
-static void *
+static struct format_flag
 format_cb_synchronized_output_flag(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp->base.mode & MODE_SYNC)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for pane_active. */
-static void *
+static struct format_flag
 format_cb_pane_active(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp == ft->wp->window->active)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for pane_at_left. */
-static void *
+static struct format_flag
 format_cb_pane_at_left(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp->xoff == 0)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for pane_at_right. */
-static void *
+static struct format_flag
 format_cb_pane_at_right(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp->xoff + ft->wp->sx == ft->wp->window->sx)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for pane_bottom. */
-static void *
+static struct format_number
 format_cb_pane_bottom(struct format_tree *ft)
 {
 	if (ft->wp != NULL)
-		return (format_printf("%u", ft->wp->yoff + ft->wp->sy - 1));
-	return (NULL);
+		return (format_number(ft->wp->yoff + ft->wp->sy - 1));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for pane_closing. */
-static void *
+static struct format_flag
 format_cb_pane_closing(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp->flags & PANE_CLOSING)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
-/* Callback for window_closing. */
-static void *
-format_cb_window_closing(struct format_tree *ft)
+/* Callback for tab_closing. */
+static struct format_flag
+format_cb_tab_closing(struct format_tree *ft)
 {
 	if (ft->w != NULL) {
 		if (window_closing(ft->w))
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for pane_dead. */
-static void *
+static struct format_flag
 format_cb_pane_dead(struct format_tree *ft)
 {
 	struct window_pane	*wp = ft->wp;
 
 	if (wp != NULL) {
 		if (wp->fd == -1 && (wp->flags & PANE_STATUSREADY))
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for pane_dead_signal. */
-static void *
+static struct format_text
 format_cb_pane_dead_signal(struct format_tree *ft)
 {
 	struct window_pane	*wp = ft->wp;
@@ -2162,167 +2246,167 @@ format_cb_pane_dead_signal(struct format_tree *ft)
 	if (wp != NULL) {
 		if ((wp->flags & PANE_STATUSREADY) && WIFSIGNALED(wp->status)) {
 			name = sig2name(WTERMSIG(wp->status));
-			return (format_printf("%s", name));
+			return (format_text(format_printf("%s", name)));
 		}
-		return (NULL);
+		return (FORMAT_UNSET(text));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for pane_dead_status. */
-static void *
+static struct format_number
 format_cb_pane_dead_status(struct format_tree *ft)
 {
 	struct window_pane	*wp = ft->wp;
 
 	if (wp != NULL) {
 		if ((wp->flags & PANE_STATUSREADY) && WIFEXITED(wp->status))
-			return (format_printf("%d", WEXITSTATUS(wp->status)));
-		return (NULL);
+			return (format_number(WEXITSTATUS(wp->status)));
+		return (FORMAT_UNSET(number));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for pane_dead_time. */
-static void *
+static struct format_time
 format_cb_pane_dead_time(struct format_tree *ft)
 {
 	struct window_pane	*wp = ft->wp;
 
 	if (wp != NULL) {
 		if (wp->flags & PANE_STATUSDRAWN)
-			return (&wp->dead_time);
-		return (NULL);
+			return (format_time(&wp->dead_time));
+		return (FORMAT_UNSET(time));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(time));
 }
 
 /* Callback for pane_format. */
-static void *
+static struct format_flag
 format_cb_pane_format(struct format_tree *ft)
 {
 	if (ft->type == FORMAT_TYPE_PANE)
-		return (xstrdup("1"));
-	return (xstrdup("0"));
+		return (format_flag(1));
+	return (format_flag(0));
 }
 
 /* Callback for pane_height. */
-static void *
+static struct format_number
 format_cb_pane_height(struct format_tree *ft)
 {
 	if (ft->wp != NULL)
-		return (format_printf("%u", ft->wp->sy));
-	return (NULL);
+		return (format_number(ft->wp->sy));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for pane_id. */
-static void *
+static struct format_pane
 format_cb_pane_id(struct format_tree *ft)
 {
 	if (ft->wp != NULL)
-		return (format_printf("%%%u", ft->wp->id));
-	return (NULL);
+		return (format_pane(ft->wp->id));
+	return (FORMAT_UNSET(pane));
 }
 
 /* Callback for pane_index. */
-static void *
+static struct format_number
 format_cb_pane_index(struct format_tree *ft)
 {
 	u_int	idx;
 
 	if (ft->wp != NULL && window_pane_index(ft->wp, &idx) == 0)
-		return (format_printf("%u", idx));
-	return (NULL);
+		return (format_number(idx));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for pane_input_off. */
-static void *
+static struct format_flag
 format_cb_pane_input_off(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp->flags & PANE_INPUTOFF)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for pane_unseen_changes. */
-static void *
+static struct format_flag
 format_cb_pane_unseen_changes(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp->flags & PANE_UNSEENCHANGES)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for pane_key_mode. */
-static void *
+static struct format_text
 format_cb_pane_key_mode(struct format_tree *ft)
 {
 	if (ft->wp != NULL && ft->wp->screen != NULL) {
 		switch (ft->wp->screen->mode & EXTENDED_KEY_MODES) {
 		case MODE_KEYS_EXTENDED:
-			return (xstrdup("Ext 1"));
+			return (format_text(xstrdup("Ext 1")));
 		case MODE_KEYS_EXTENDED_2:
-			return (xstrdup("Ext 2"));
+			return (format_text(xstrdup("Ext 2")));
 		default:
-			return (xstrdup("VT10x"));
+			return (format_text(xstrdup("VT10x")));
 		}
 	}
-	return (NULL);
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for pane_last. */
-static void *
+static struct format_flag
 format_cb_pane_last(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp == TAILQ_FIRST(&ft->wp->window->last_panes))
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for pane_left. */
-static void *
+static struct format_number
 format_cb_pane_left(struct format_tree *ft)
 {
 	if (ft->wp != NULL)
-		return (format_printf("%u", ft->wp->xoff));
-	return (NULL);
+		return (format_number(ft->wp->xoff));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for pane_marked. */
-static void *
+static struct format_flag
 format_cb_pane_marked(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (server_check_marked() && marked_pane.wp == ft->wp)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for pane_marked_set. */
-static void *
+static struct format_flag
 format_cb_pane_marked_set(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (server_check_marked())
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for pane_mode. */
-static void *
+static struct format_text
 format_cb_pane_mode(struct format_tree *ft)
 {
 	struct window_mode_entry	*wme;
@@ -2330,134 +2414,134 @@ format_cb_pane_mode(struct format_tree *ft)
 	if (ft->wp != NULL) {
 		wme = TAILQ_FIRST(&ft->wp->modes);
 		if (wme != NULL)
-			return (xstrdup(wme->mode->name));
-		return (NULL);
+			return (format_text(xstrdup(wme->mode->name)));
+		return (FORMAT_UNSET(text));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for pane_path. */
-static void *
+static struct format_text
 format_cb_pane_path(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp->base.path == NULL)
-			return (xstrdup(""));
-		return (xstrdup(ft->wp->base.path));
+			return (format_text(xstrdup("")));
+		return (format_text(xstrdup(ft->wp->base.path)));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for pane_pid. */
-static void *
+static struct format_number
 format_cb_pane_pid(struct format_tree *ft)
 {
 	if (ft->wp != NULL)
-		return (format_printf("%ld", (long)ft->wp->pid));
-	return (NULL);
+		return (format_number((long)ft->wp->pid));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for pane_pipe. */
-static void *
+static struct format_flag
 format_cb_pane_pipe(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp->pipe_fd != -1)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for pane_right. */
-static void *
+static struct format_number
 format_cb_pane_right(struct format_tree *ft)
 {
 	if (ft->wp != NULL)
-		return (format_printf("%u", ft->wp->xoff + ft->wp->sx - 1));
-	return (NULL);
+		return (format_number(ft->wp->xoff + ft->wp->sx - 1));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for pane_search_string. */
-static void *
+static struct format_text
 format_cb_pane_search_string(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp->searchstr == NULL)
-			return (xstrdup(""));
-		return (xstrdup(ft->wp->searchstr));
+			return (format_text(xstrdup("")));
+		return (format_text(xstrdup(ft->wp->searchstr)));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for pane_synchronized. */
-static void *
+static struct format_flag
 format_cb_pane_synchronized(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (options_get_number(ft->wp->options, "synchronize-panes"))
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for pane_title. */
-static void *
+static struct format_text
 format_cb_pane_title(struct format_tree *ft)
 {
 	if (ft->wp != NULL)
-		return (xstrdup(ft->wp->base.title));
-	return (NULL);
+		return (format_text(xstrdup(ft->wp->base.title)));
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for pane_top. */
-static void *
+static struct format_number
 format_cb_pane_top(struct format_tree *ft)
 {
 	if (ft->wp != NULL)
-		return (format_printf("%u", ft->wp->yoff));
-	return (NULL);
+		return (format_number(ft->wp->yoff));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for pane_tty. */
-static void *
+static struct format_text
 format_cb_pane_tty(struct format_tree *ft)
 {
 	if (ft->wp != NULL)
-		return (xstrdup(ft->wp->tty));
-	return (NULL);
+		return (format_text(xstrdup(ft->wp->tty)));
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for pane_width. */
-static void *
+static struct format_number
 format_cb_pane_width(struct format_tree *ft)
 {
 	if (ft->wp != NULL)
-		return (format_printf("%u", ft->wp->sx));
-	return (NULL);
+		return (format_number(ft->wp->sx));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for scroll_region_lower. */
-static void *
+static struct format_number
 format_cb_scroll_region_lower(struct format_tree *ft)
 {
 	if (ft->wp != NULL)
-		return (format_printf("%u", ft->wp->base.rlower));
-	return (NULL);
+		return (format_number(ft->wp->base.rlower));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for scroll_region_upper. */
-static void *
+static struct format_number
 format_cb_scroll_region_upper(struct format_tree *ft)
 {
 	if (ft->wp != NULL)
-		return (format_printf("%u", ft->wp->base.rupper));
-	return (NULL);
+		return (format_number(ft->wp->base.rupper));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for server_sessions. */
-static void *
+static struct format_number
 format_cb_server_sessions(__unused struct format_tree *ft)
 {
 	struct session	*s;
@@ -2465,32 +2549,41 @@ format_cb_server_sessions(__unused struct format_tree *ft)
 
 	RB_FOREACH(s, sessions, &sessions)
 		n++;
-	return (format_printf("%u", n));
+	return (format_number(n));
 }
 
 #ifdef HAVE_SERVER_UPGRADE
-/* Callback for server_upgrade. */
-static void *
+/* Callback for server_upgrade: the move registers it (ORD-23). */
+static struct format_text
 format_cb_server_upgrade(__unused struct format_tree *ft)
 {
-	return (xstrdup(server_upgrade_status()));
+	format_field_cb		 cb;
+	struct format_place	 place;
+	char			*value;
+
+	if ((cb = format_registered("server_upgrade")) == NULL)
+		return (format_text(xstrdup("")));
+	place.client = place.session = place.tab = place.pane = ORDOS_NONE;
+	if ((value = cb(&place)) == NULL)
+		return (format_text(xstrdup("")));
+	return (format_text(value));
 }
 #endif
 
 /* Callback for session_active. */
-static void *
+static struct format_flag
 format_cb_session_active(struct format_tree *ft)
 {
 	if (ft->s == NULL || ft->c == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(flag));
 
 	if (ft->c->session == ft->s)
-		return (xstrdup("1"));
-	return (xstrdup("0"));
+		return (format_flag(1));
+	return (format_flag(0));
 }
 
 /* Callback for session_activity_flag. */
-static void *
+static struct format_flag
 format_cb_session_activity_flag(struct format_tree *ft)
 {
 	struct winlink		*wl;
@@ -2498,15 +2591,15 @@ format_cb_session_activity_flag(struct format_tree *ft)
 	if (ft->s != NULL) {
 		RB_FOREACH(wl, winlinks, &ft->s->windows) {
 			if (ft->wl->flags & WINLINK_ACTIVITY)
-				return (xstrdup("1"));
-			return (xstrdup("0"));
+				return (format_flag(1));
+			return (format_flag(0));
 		}
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for session_bell_flag. */
-static void *
+static struct format_flag
 format_cb_session_bell_flag(struct format_tree *ft)
 {
 	struct winlink		*wl;
@@ -2514,15 +2607,15 @@ format_cb_session_bell_flag(struct format_tree *ft)
 	if (ft->s != NULL) {
 		RB_FOREACH(wl, winlinks, &ft->s->windows) {
 			if (wl->flags & WINLINK_BELL)
-				return (xstrdup("1"));
-			return (xstrdup("0"));
+				return (format_flag(1));
+			return (format_flag(0));
 		}
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for session_silence_flag. */
-static void *
+static struct format_flag
 format_cb_session_silence_flag(struct format_tree *ft)
 {
 	struct winlink		*wl;
@@ -2530,358 +2623,401 @@ format_cb_session_silence_flag(struct format_tree *ft)
 	if (ft->s != NULL) {
 		RB_FOREACH(wl, winlinks, &ft->s->windows) {
 			if (ft->wl->flags & WINLINK_SILENCE)
-				return (xstrdup("1"));
-			return (xstrdup("0"));
+				return (format_flag(1));
+			return (format_flag(0));
 		}
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for session_attached. */
-static void *
+static struct format_number
 format_cb_session_attached(struct format_tree *ft)
 {
 	if (ft->s != NULL)
-		return (format_printf("%u", ft->s->attached));
-	return (NULL);
+		return (format_number(ft->s->attached));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for session_format. */
-static void *
+static struct format_flag
 format_cb_session_format(struct format_tree *ft)
 {
 	if (ft->type == FORMAT_TYPE_SESSION)
-		return (xstrdup("1"));
-	return (xstrdup("0"));
+		return (format_flag(1));
+	return (format_flag(0));
 }
 
 /* Callback for session_group. */
-static void *
+static struct format_text
 format_cb_session_group(struct format_tree *ft)
 {
 	struct session_group	*sg;
 
 	if (ft->s != NULL && (sg = session_group_contains(ft->s)) != NULL)
-		return (xstrdup(sg->name));
-	return (NULL);
+		return (format_text(xstrdup(sg->name)));
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for session_group_attached. */
-static void *
+static struct format_number
 format_cb_session_group_attached(struct format_tree *ft)
 {
 	struct session_group	*sg;
 
 	if (ft->s != NULL && (sg = session_group_contains(ft->s)) != NULL)
-		return (format_printf("%u", session_group_attached_count (sg)));
-	return (NULL);
+		return (format_number(session_group_attached_count (sg)));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for session_group_many_attached. */
-static void *
+static struct format_flag
 format_cb_session_group_many_attached(struct format_tree *ft)
 {
 	struct session_group	*sg;
 
 	if (ft->s != NULL && (sg = session_group_contains(ft->s)) != NULL) {
 		if (session_group_attached_count (sg) > 1)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for session_group_size. */
-static void *
+static struct format_number
 format_cb_session_group_size(struct format_tree *ft)
 {
 	struct session_group	*sg;
 
 	if (ft->s != NULL && (sg = session_group_contains(ft->s)) != NULL)
-		return (format_printf("%u", session_group_count (sg)));
-	return (NULL);
+		return (format_number(session_group_count (sg)));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for session_grouped. */
-static void *
+static struct format_flag
 format_cb_session_grouped(struct format_tree *ft)
 {
 	if (ft->s != NULL) {
 		if (session_group_contains(ft->s) != NULL)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for session_hidden. */
-static void *
+static struct format_flag
 format_cb_session_hidden(struct format_tree *ft)
 {
 	if (ft->s != NULL) {
 		if (ft->s->flags & SESSION_HIDDEN)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for session_id. */
-static void *
+static struct format_session
 format_cb_session_id(struct format_tree *ft)
 {
 	if (ft->s != NULL)
-		return (format_printf("$%u", ft->s->id));
-	return (NULL);
+		return (format_session(ft->s->id));
+	return (FORMAT_UNSET(session));
 }
 
 /* Callback for session_many_attached. */
-static void *
+static struct format_flag
 format_cb_session_many_attached(struct format_tree *ft)
 {
 	if (ft->s != NULL) {
 		if (ft->s->attached > 1)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for session_marked. */
-static void *
+static struct format_flag
 format_cb_session_marked(struct format_tree *ft)
 {
 	if (ft->s != NULL) {
 		if (server_check_marked() && marked_pane.s == ft->s)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for session_name. */
-static void *
+static struct format_text
 format_cb_session_name(struct format_tree *ft)
 {
 	if (ft->s != NULL)
-		return (xstrdup(ft->s->name));
-	return (NULL);
+		return (format_text(xstrdup(ft->s->name)));
+	return (FORMAT_UNSET(text));
 }
 
 /* Callback for session_path. */
-static void *
+static struct format_text
 format_cb_session_path(struct format_tree *ft)
 {
 	if (ft->s != NULL)
-		return (xstrdup(ft->s->cwd));
-	return (NULL);
+		return (format_text(xstrdup(ft->s->cwd)));
+	return (FORMAT_UNSET(text));
 }
 
-/* Callback for session_windows. */
-static void *
-format_cb_session_windows(struct format_tree *ft)
+/* Callback for session_tabs. */
+static struct format_number
+format_cb_session_tabs(struct format_tree *ft)
 {
 	if (ft->s != NULL)
-		return (format_printf("%u", winlink_count(&ft->s->windows)));
-	return (NULL);
+		return (format_number(winlink_count(&ft->s->windows)));
+	return (FORMAT_UNSET(number));
 }
 
 /* Callback for socket_path. */
-static void *
+static struct format_text
 format_cb_socket_path(__unused struct format_tree *ft)
 {
-	return (xstrdup(socket_path));
+	return (format_text(xstrdup(socket_path)));
 }
 
 /* Callback for version. */
-static void *
+static struct format_text
 format_cb_version(__unused struct format_tree *ft)
 {
-	return (xstrdup(getversion()));
+	return (format_text(xstrdup(getversion())));
 }
 
-#ifdef HAVE_AT_PROTOCOL
-/* Callback for at_protocol_version. */
-static void *
-format_cb_at_protocol_version(__unused struct format_tree *ft)
+/*
+ * Callback for world_file: the file every role of the world runs as, so a
+ * binding starts one as "#{world_file}" <role> ... (ordos.md 2.1). On Windows
+ * its separators are '/', which CreateProcess and cmd take as they take '\', so
+ * the path survives a tmux command's double quotes, where '\' is an escape.
+ */
+static struct format_text
+format_cb_world_file(__unused struct format_tree *ft)
 {
-	return (xstrdup(tty_at_version()));
-}
+	char	path[4096];
+#ifdef _WIN32
+	char	*cp;
 #endif
 
+	if (platform_self_path(path, sizeof path) != 0)
+		return (FORMAT_UNSET(text));
+#ifdef _WIN32
+	for (cp = path; *cp != '\0'; cp++) {
+		if (*cp == '\\')
+			*cp = '/';
+	}
+#endif
+	return (format_text(xstrdup(path)));
+}
+
+/*
+ * Callback for at_protocol_version: the at-protocol commit this build pinned.
+ * Defined in every build, as format-fields.h lists the field in every build (one
+ * made with --disable-at-protocol didn't compile); a build without at-protocol
+ * has none, and the format is empty there, which every reader refuses. The
+ * window link registers the value (format_register), so the core doesn't name
+ * it.
+ */
+static struct format_text
+format_cb_at_protocol_version(struct format_tree *ft)
+{
+	format_field_cb		 cb;
+	struct format_place	 place;
+	char			*value;
+
+	/* The window link registers it (ORD-23): the core names no piece. */
+	if ((cb = format_registered("at_protocol_version")) == NULL)
+		return (FORMAT_UNSET(text));
+	place.client = (ft->c == NULL ? ORDOS_NONE : ft->c->id);
+	place.session = (ft->s == NULL ? ORDOS_NONE : ft->s->id);
+	place.tab = (ft->w == NULL ? ORDOS_NONE : ft->w->id);
+	place.pane = (ft->wp == NULL ? ORDOS_NONE : ft->wp->id);
+	if ((value = cb(&place)) == NULL)
+		return (FORMAT_UNSET(text));
+	return (format_text(value));
+}
+
 /* Callback for sixel_support. */
-static void *
+static struct format_flag
 format_cb_sixel_support(__unused struct format_tree *ft)
 {
 #ifdef ENABLE_SIXEL
-	return (xstrdup("1"));
+	return (format_flag(1));
 #else
-	return (xstrdup("0"));
+	return (format_flag(0));
 #endif
 }
 
-/* Callback for active_window_index. */
-static void *
-format_cb_active_window_index(struct format_tree *ft)
+/* Callback for active_tab_index. */
+static struct format_number
+format_cb_active_tab_index(struct format_tree *ft)
 {
 	if (ft->s != NULL)
-		return (format_printf("%u", ft->s->curw->idx));
-	return (NULL);
+		return (format_number(ft->s->curw->idx));
+	return (FORMAT_UNSET(number));
 }
 
-/* Callback for last_window_index. */
-static void *
-format_cb_last_window_index(struct format_tree *ft)
+/* Callback for last_tab_index. */
+static struct format_number
+format_cb_last_tab_index(struct format_tree *ft)
 {
 	struct winlink	*wl;
 
 	if (ft->s != NULL) {
 		wl = RB_MAX(winlinks, &ft->s->windows);
-		return (format_printf("%u", wl->idx));
+		return (format_number(wl->idx));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(number));
 }
 
-/* Callback for window_active. */
-static void *
-format_cb_window_active(struct format_tree *ft)
+/* Callback for tab_active. */
+static struct format_flag
+format_cb_tab_active(struct format_tree *ft)
 {
 	if (ft->wl != NULL) {
 		if (ft->wl == ft->wl->session->curw)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
-/* Callback for window_activity_flag. */
-static void *
-format_cb_window_activity_flag(struct format_tree *ft)
+/* Callback for tab_activity_flag. */
+static struct format_flag
+format_cb_tab_activity_flag(struct format_tree *ft)
 {
 	if (ft->wl != NULL) {
 		if (ft->wl->flags & WINLINK_ACTIVITY)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
-/* Callback for window_bell_flag. */
-static void *
-format_cb_window_bell_flag(struct format_tree *ft)
+/* Callback for tab_bell_flag. */
+static struct format_flag
+format_cb_tab_bell_flag(struct format_tree *ft)
 {
 	if (ft->wl != NULL) {
 		if (ft->wl->flags & WINLINK_BELL)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
-/* Callback for window_bigger. */
-static void *
-format_cb_window_bigger(struct format_tree *ft)
+/* Callback for tab_bigger. */
+static struct format_flag
+format_cb_tab_bigger(struct format_tree *ft)
 {
 	u_int	ox, oy, sx, sy;
 
 	if (ft->c != NULL) {
 		if (tty_window_offset(&ft->c->tty, &ox, &oy, &sx, &sy))
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
-/* Callback for window_cell_height. */
-static void *
-format_cb_window_cell_height(struct format_tree *ft)
+/* Callback for tab_cell_height. */
+static struct format_number
+format_cb_tab_cell_height(struct format_tree *ft)
 {
 	if (ft->w != NULL)
-		return (format_printf("%u", ft->w->ypixel));
-	return (NULL);
+		return (format_number(ft->w->ypixel));
+	return (FORMAT_UNSET(number));
 }
 
-/* Callback for window_cell_width. */
-static void *
-format_cb_window_cell_width(struct format_tree *ft)
+/* Callback for tab_cell_width. */
+static struct format_number
+format_cb_tab_cell_width(struct format_tree *ft)
 {
 	if (ft->w != NULL)
-		return (format_printf("%u", ft->w->xpixel));
-	return (NULL);
+		return (format_number(ft->w->xpixel));
+	return (FORMAT_UNSET(number));
 }
 
-/* Callback for window_end_flag. */
-static void *
-format_cb_window_end_flag(struct format_tree *ft)
+/* Callback for tab_end_flag. */
+static struct format_flag
+format_cb_tab_end_flag(struct format_tree *ft)
 {
 	if (ft->wl != NULL) {
 		if (ft->wl == RB_MAX(winlinks, &ft->wl->session->windows))
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
-/* Callback for window_flags. */
-static void *
-format_cb_window_flags(struct format_tree *ft)
+/* Callback for tab_flags. */
+static struct format_text
+format_cb_tab_flags(struct format_tree *ft)
 {
 	if (ft->wl != NULL)
-		return (xstrdup(window_printable_flags(ft->wl, 1)));
-	return (NULL);
+		return (format_text(xstrdup(window_printable_flags(ft->wl, 1))));
+	return (FORMAT_UNSET(text));
 }
 
-/* Callback for window_format. */
-static void *
-format_cb_window_format(struct format_tree *ft)
+/* Callback for tab_format. */
+static struct format_flag
+format_cb_tab_format(struct format_tree *ft)
 {
 	if (ft->type == FORMAT_TYPE_WINDOW)
-		return (xstrdup("1"));
-	return (xstrdup("0"));
+		return (format_flag(1));
+	return (format_flag(0));
 }
 
-/* Callback for window_height. */
-static void *
-format_cb_window_height(struct format_tree *ft)
+/* Callback for tab_height. */
+static struct format_number
+format_cb_tab_height(struct format_tree *ft)
 {
 	if (ft->w != NULL)
-		return (format_printf("%u", ft->w->sy));
-	return (NULL);
+		return (format_number(ft->w->sy));
+	return (FORMAT_UNSET(number));
 }
 
-/* Callback for window_id. */
-static void *
-format_cb_window_id(struct format_tree *ft)
+/* Callback for tab_id. */
+static struct format_tab
+format_cb_tab_id(struct format_tree *ft)
 {
 	if (ft->w != NULL)
-		return (format_printf("@%u", ft->w->id));
-	return (NULL);
+		return (format_tab(ft->w->id));
+	return (FORMAT_UNSET(tab));
 }
 
-/* Callback for window_index. */
-static void *
-format_cb_window_index(struct format_tree *ft)
+/* Callback for tab_index. */
+static struct format_number
+format_cb_tab_index(struct format_tree *ft)
 {
 	if (ft->wl != NULL)
-		return (format_printf("%d", ft->wl->idx));
-	return (NULL);
+		return (format_number(ft->wl->idx));
+	return (FORMAT_UNSET(number));
 }
 
-/* Callback for window_last_flag. */
-static void *
-format_cb_window_last_flag(struct format_tree *ft)
+/* Callback for tab_last_flag. */
+static struct format_flag
+format_cb_tab_last_flag(struct format_tree *ft)
 {
 	if (ft->wl != NULL) {
 		if (ft->wl == TAILQ_FIRST(&ft->wl->session->lastw))
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
-/* Callback for window_linked. */
-static void *
-format_cb_window_linked(struct format_tree *ft)
+/* Callback for tab_linked. */
+static struct format_flag
+format_cb_tab_linked(struct format_tree *ft)
 {
 	struct winlink	*wl;
 	struct session	*s;
@@ -2892,19 +3028,19 @@ format_cb_window_linked(struct format_tree *ft)
 			RB_FOREACH(wl, winlinks, &s->windows) {
 				if (wl->window == ft->wl->window) {
 					if (found)
-						return (xstrdup("1"));
+						return (format_flag(1));
 					found = 1;
 				}
 			}
 		}
-		return (xstrdup("0"));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
-/* Callback for window_linked_sessions. */
-static void *
-format_cb_window_linked_sessions(struct format_tree *ft)
+/* Callback for tab_linked_sessions. */
+static struct format_number
+format_cb_tab_linked_sessions(struct format_tree *ft)
 {
 	struct window		*w;
 	struct session_group	*sg;
@@ -2912,7 +3048,7 @@ format_cb_window_linked_sessions(struct format_tree *ft)
 	u_int			 n = 0;
 
 	if (ft->wl == NULL)
-		return (NULL);
+		return (FORMAT_UNSET(number));
 	w = ft->wl->window;
 
 	RB_FOREACH(sg, session_groups, &session_groups) {
@@ -2926,135 +3062,135 @@ format_cb_window_linked_sessions(struct format_tree *ft)
 		if (winlink_find_by_window(&s->windows, w) != NULL)
 			n++;
 	}
-	return (format_printf("%u", n));
+	return (format_number(n));
 }
 
-/* Callback for window_marked_flag. */
-static void *
-format_cb_window_marked_flag(struct format_tree *ft)
+/* Callback for tab_marked_flag. */
+static struct format_flag
+format_cb_tab_marked_flag(struct format_tree *ft)
 {
 	if (ft->wl != NULL) {
 		if (server_check_marked() && marked_pane.wl == ft->wl)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
-/* Callback for window_name. */
-static void *
-format_cb_window_name(struct format_tree *ft)
+/* Callback for tab_name. */
+static struct format_text
+format_cb_tab_name(struct format_tree *ft)
 {
 	if (ft->w != NULL)
-		return (format_printf("%s", ft->w->name));
-	return (NULL);
+		return (format_text(format_printf("%s", ft->w->name)));
+	return (FORMAT_UNSET(text));
 }
 
-/* Callback for window_offset_x. */
-static void *
-format_cb_window_offset_x(struct format_tree *ft)
+/* Callback for tab_offset_x. */
+static struct format_number
+format_cb_tab_offset_x(struct format_tree *ft)
 {
 	u_int	ox, oy, sx, sy;
 
 	if (ft->c != NULL) {
 		if (tty_window_offset(&ft->c->tty, &ox, &oy, &sx, &sy))
-			return (format_printf("%u", ox));
-		return (NULL);
+			return (format_number(ox));
+		return (FORMAT_UNSET(number));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(number));
 }
 
-/* Callback for window_offset_y. */
-static void *
-format_cb_window_offset_y(struct format_tree *ft)
+/* Callback for tab_offset_y. */
+static struct format_number
+format_cb_tab_offset_y(struct format_tree *ft)
 {
 	u_int	ox, oy, sx, sy;
 
 	if (ft->c != NULL) {
 		if (tty_window_offset(&ft->c->tty, &ox, &oy, &sx, &sy))
-			return (format_printf("%u", oy));
-		return (NULL);
+			return (format_number(oy));
+		return (FORMAT_UNSET(number));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(number));
 }
 
-/* Callback for window_panes. */
-static void *
-format_cb_window_panes(struct format_tree *ft)
+/* Callback for tab_panes. */
+static struct format_number
+format_cb_tab_panes(struct format_tree *ft)
 {
 	if (ft->w != NULL)
-		return (format_printf("%u", window_count_panes(ft->w)));
-	return (NULL);
+		return (format_number(window_count_panes(ft->w)));
+	return (FORMAT_UNSET(number));
 }
 
-/* Callback for window_raw_flags. */
-static void *
-format_cb_window_raw_flags(struct format_tree *ft)
+/* Callback for tab_raw_flags. */
+static struct format_text
+format_cb_tab_raw_flags(struct format_tree *ft)
 {
 	if (ft->wl != NULL)
-		return (xstrdup(window_printable_flags(ft->wl, 0)));
-	return (NULL);
+		return (format_text(xstrdup(window_printable_flags(ft->wl, 0))));
+	return (FORMAT_UNSET(text));
 }
 
-/* Callback for window_silence_flag. */
-static void *
-format_cb_window_silence_flag(struct format_tree *ft)
+/* Callback for tab_silence_flag. */
+static struct format_flag
+format_cb_tab_silence_flag(struct format_tree *ft)
 {
 	if (ft->wl != NULL) {
 		if (ft->wl->flags & WINLINK_SILENCE)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
-/* Callback for window_start_flag. */
-static void *
-format_cb_window_start_flag(struct format_tree *ft)
+/* Callback for tab_start_flag. */
+static struct format_flag
+format_cb_tab_start_flag(struct format_tree *ft)
 {
 	if (ft->wl != NULL) {
 		if (ft->wl == RB_MIN(winlinks, &ft->wl->session->windows))
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
-/* Callback for window_width. */
-static void *
-format_cb_window_width(struct format_tree *ft)
+/* Callback for tab_width. */
+static struct format_number
+format_cb_tab_width(struct format_tree *ft)
 {
 	if (ft->w != NULL)
-		return (format_printf("%u", ft->w->sx));
-	return (NULL);
+		return (format_number(ft->w->sx));
+	return (FORMAT_UNSET(number));
 }
 
-/* Callback for window_zoomed_flag. */
-static void *
-format_cb_window_zoomed_flag(struct format_tree *ft)
+/* Callback for tab_zoomed_flag. */
+static struct format_flag
+format_cb_tab_zoomed_flag(struct format_tree *ft)
 {
 	if (ft->w != NULL) {
 		if (ft->w->flags & WINDOW_ZOOMED)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for wrap_flag. */
-static void *
+static struct format_flag
 format_cb_wrap_flag(struct format_tree *ft)
 {
 	if (ft->wp != NULL) {
 		if (ft->wp->base.mode & MODE_WRAP)
-			return (xstrdup("1"));
-		return (xstrdup("0"));
+			return (format_flag(1));
+		return (format_flag(0));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(flag));
 }
 
 /* Callback for buffer_created. */
-static void *
+static struct format_time
 format_cb_buffer_created(struct format_tree *ft)
 {
 	static struct timeval	 tv;
@@ -3062,707 +3198,142 @@ format_cb_buffer_created(struct format_tree *ft)
 	if (ft->pb != NULL) {
 		timerclear(&tv);
 		tv.tv_sec = paste_buffer_created(ft->pb);
-		return (&tv);
+		return (format_time(&tv));
 	}
-	return (NULL);
+	return (FORMAT_UNSET(time));
 }
 
 /* Callback for client_activity. */
-static void *
+static struct format_time
 format_cb_client_activity(struct format_tree *ft)
 {
 	if (ft->c != NULL)
-		return (&ft->c->activity_time);
-	return (NULL);
+		return (format_time(&ft->c->activity_time));
+	return (FORMAT_UNSET(time));
 }
 
 /* Callback for client_created. */
-static void *
+static struct format_time
 format_cb_client_created(struct format_tree *ft)
 {
 	if (ft->c != NULL)
-		return (&ft->c->creation_time);
-	return (NULL);
+		return (format_time(&ft->c->creation_time));
+	return (FORMAT_UNSET(time));
 }
 
 /* Callback for session_activity. */
-static void *
+static struct format_time
 format_cb_session_activity(struct format_tree *ft)
 {
 	if (ft->s != NULL)
-		return (&ft->s->activity_time);
-	return (NULL);
+		return (format_time(&ft->s->activity_time));
+	return (FORMAT_UNSET(time));
 }
 
 /* Callback for session_created. */
-static void *
+static struct format_time
 format_cb_session_created(struct format_tree *ft)
 {
 	if (ft->s != NULL)
-		return (&ft->s->creation_time);
-	return (NULL);
+		return (format_time(&ft->s->creation_time));
+	return (FORMAT_UNSET(time));
 }
 
 /* Callback for session_last_attached. */
-static void *
+static struct format_time
 format_cb_session_last_attached(struct format_tree *ft)
 {
 	if (ft->s != NULL)
-		return (&ft->s->last_attached_time);
-	return (NULL);
+		return (format_time(&ft->s->last_attached_time));
+	return (FORMAT_UNSET(time));
 }
 
 /* Callback for start_time. */
-static void *
+static struct format_time
 format_cb_start_time(__unused struct format_tree *ft)
 {
-	return (&start_time);
+	return (format_time(&start_time));
 }
 
-/* Callback for window_activity. */
-static void *
-format_cb_window_activity(struct format_tree *ft)
+/* Callback for tab_activity. */
+static struct format_time
+format_cb_tab_activity(struct format_tree *ft)
 {
 	if (ft->w != NULL)
-		return (&ft->w->activity_time);
-	return (NULL);
+		return (format_time(&ft->w->activity_time));
+	return (FORMAT_UNSET(time));
 }
 
 /* Callback for buffer_mode_format, */
-static void *
+static struct format_text
 format_cb_buffer_mode_format(__unused struct format_tree *ft)
 {
-	return (xstrdup(window_buffer_mode.default_format));
+	return (format_text(xstrdup(window_buffer_mode.default_format)));
 }
 
 /* Callback for client_mode_format, */
-static void *
+static struct format_text
 format_cb_client_mode_format(__unused struct format_tree *ft)
 {
-	return (xstrdup(window_client_mode.default_format));
+	return (format_text(xstrdup(window_client_mode.default_format)));
 }
 
 /* Callback for tree_mode_format, */
-static void *
+static struct format_text
 format_cb_tree_mode_format(__unused struct format_tree *ft)
 {
-	return (xstrdup(window_tree_mode.default_format));
+	return (format_text(xstrdup(window_tree_mode.default_format)));
 }
 
 /* Callback for uid. */
-static void *
+static struct format_number
 format_cb_uid(__unused struct format_tree *ft)
 {
-	return (format_printf("%ld", (long)getuid()));
+	return (format_number((long)getuid()));
 }
 
 /* Callback for user. */
-static void *
+static struct format_text
 format_cb_user(__unused struct format_tree *ft)
 {
 	struct passwd	*pw;
 
 	if ((pw = getpwuid(getuid())) != NULL)
-		return (xstrdup(pw->pw_name));
-	return (NULL);
+		return (format_text(xstrdup(pw->pw_name)));
+	return (FORMAT_UNSET(text));
 }
 
-/* Format table type. */
-enum format_table_type {
-	FORMAT_TABLE_STRING,
-	FORMAT_TABLE_TIME
-};
+/*
+ * Each format variable's typed value: its callback's return placed in a
+ * format_value. The variables, their names and types are sessions' own list
+ * (ordos/format-fields.h; the language's Field list is checked against it by
+ * requests when building), so a field without its callback, or with a
+ * callback of another type, does not compile.
+ */
+#define FORMAT_GET(f, t, T)						\
+static void								\
+format_get_##f(struct format_tree *ft, struct format_value *fv)	\
+{									\
+	fv->type = FORMAT_VALUE_##T;					\
+	fv->u.t = format_cb_##f(ft);					\
+}
+FORMAT_FIELDS(FORMAT_GET)
 
 /* Format table entry. */
 struct format_table_entry {
-	const char		*key;
-	enum format_table_type	 type;
-	format_cb		 cb;
+	const char	*key;
+	void		 (*get)(struct format_tree *, struct format_value *);
 };
 
 /*
  * Format table. Default format variables (that are almost always in the tree
- * and where the value is expanded by a callback in this file) are listed here.
- * Only variables which are added by the caller go into the tree.
+ * and where the value is expanded by a callback in this file) are listed here,
+ * sorted by name as format-fields.h is. Only variables which are added by the
+ * caller go into the tree.
  */
+#define FORMAT_ENTRY(f, t, T) { #f, format_get_##f },
 static const struct format_table_entry format_table[] = {
-	{ "active_window_index", FORMAT_TABLE_STRING,
-	  format_cb_active_window_index
-	},
-	{ "alternate_on", FORMAT_TABLE_STRING,
-	  format_cb_alternate_on
-	},
-	{ "alternate_saved_x", FORMAT_TABLE_STRING,
-	  format_cb_alternate_saved_x
-	},
-	{ "alternate_saved_y", FORMAT_TABLE_STRING,
-	  format_cb_alternate_saved_y
-	},
-#ifdef HAVE_AT_PROTOCOL
-	{ "at_protocol_version", FORMAT_TABLE_STRING,
-	  format_cb_at_protocol_version
-	},
-#endif
-	{ "buffer_created", FORMAT_TABLE_TIME,
-	  format_cb_buffer_created
-	},
-	{ "buffer_full", FORMAT_TABLE_STRING,
-	  format_cb_buffer_full
-	},
-	{ "buffer_mode_format", FORMAT_TABLE_STRING,
-	  format_cb_buffer_mode_format
-	},
-	{ "buffer_name", FORMAT_TABLE_STRING,
-	  format_cb_buffer_name
-	},
-	{ "buffer_sample", FORMAT_TABLE_STRING,
-	  format_cb_buffer_sample
-	},
-	{ "buffer_size", FORMAT_TABLE_STRING,
-	  format_cb_buffer_size
-	},
-	{ "client_activity", FORMAT_TABLE_TIME,
-	  format_cb_client_activity
-	},
-	{ "client_cell_height", FORMAT_TABLE_STRING,
-	  format_cb_client_cell_height
-	},
-	{ "client_cell_width", FORMAT_TABLE_STRING,
-	  format_cb_client_cell_width
-	},
-	{ "client_control_mode", FORMAT_TABLE_STRING,
-	  format_cb_client_control_mode
-	},
-	{ "client_created", FORMAT_TABLE_TIME,
-	  format_cb_client_created
-	},
-	{ "client_discarded", FORMAT_TABLE_STRING,
-	  format_cb_client_discarded
-	},
-	{ "client_flags", FORMAT_TABLE_STRING,
-	  format_cb_client_flags
-	},
-	{ "client_height", FORMAT_TABLE_STRING,
-	  format_cb_client_height
-	},
-	{ "client_key_table", FORMAT_TABLE_STRING,
-	  format_cb_client_key_table
-	},
-	{ "client_last_session", FORMAT_TABLE_STRING,
-	  format_cb_client_last_session
-	},
-	{ "client_mode_format", FORMAT_TABLE_STRING,
-	  format_cb_client_mode_format
-	},
-	{ "client_name", FORMAT_TABLE_STRING,
-	  format_cb_client_name
-	},
-	{ "client_pid", FORMAT_TABLE_STRING,
-	  format_cb_client_pid
-	},
-	{ "client_prefix", FORMAT_TABLE_STRING,
-	  format_cb_client_prefix
-	},
-	{ "client_readonly", FORMAT_TABLE_STRING,
-	  format_cb_client_readonly
-	},
-	{ "client_session", FORMAT_TABLE_STRING,
-	  format_cb_client_session
-	},
-	{ "client_termfeatures", FORMAT_TABLE_STRING,
-	  format_cb_client_termfeatures
-	},
-	{ "client_termname", FORMAT_TABLE_STRING,
-	  format_cb_client_termname
-	},
-	{ "client_termtype", FORMAT_TABLE_STRING,
-	  format_cb_client_termtype
-	},
-	{ "client_theme", FORMAT_TABLE_STRING,
-	  format_cb_client_theme
-	},
-	{ "client_tty", FORMAT_TABLE_STRING,
-	  format_cb_client_tty
-	},
-	{ "client_uid", FORMAT_TABLE_STRING,
-	  format_cb_client_uid
-	},
-	{ "client_user", FORMAT_TABLE_STRING,
-	  format_cb_client_user
-	},
-	{ "client_utf8", FORMAT_TABLE_STRING,
-	  format_cb_client_utf8
-	},
-	{ "client_width", FORMAT_TABLE_STRING,
-	  format_cb_client_width
-	},
-	{ "client_written", FORMAT_TABLE_STRING,
-	  format_cb_client_written
-	},
-	{ "config_files", FORMAT_TABLE_STRING,
-	  format_cb_config_files
-	},
-	{ "cursor_blinking", FORMAT_TABLE_STRING,
-	  format_cb_cursor_blinking
-	},
-	{ "cursor_character", FORMAT_TABLE_STRING,
-	  format_cb_cursor_character
-	},
-	{ "cursor_colour", FORMAT_TABLE_STRING,
-	  format_cb_cursor_colour
-	},
-	{ "cursor_flag", FORMAT_TABLE_STRING,
-	  format_cb_cursor_flag
-	},
-	{ "cursor_shape", FORMAT_TABLE_STRING,
-	  format_cb_cursor_shape
-	},
-	{ "cursor_very_visible", FORMAT_TABLE_STRING,
-	  format_cb_cursor_very_visible
-	},
-	{ "cursor_x", FORMAT_TABLE_STRING,
-	  format_cb_cursor_x
-	},
-	{ "cursor_y", FORMAT_TABLE_STRING,
-	  format_cb_cursor_y
-	},
-	{ "history_all_bytes", FORMAT_TABLE_STRING,
-	  format_cb_history_all_bytes
-	},
-	{ "history_bytes", FORMAT_TABLE_STRING,
-	  format_cb_history_bytes
-	},
-	{ "history_limit", FORMAT_TABLE_STRING,
-	  format_cb_history_limit
-	},
-	{ "history_size", FORMAT_TABLE_STRING,
-	  format_cb_history_size
-	},
-	{ "host", FORMAT_TABLE_STRING,
-	  format_cb_host
-	},
-	{ "host_short", FORMAT_TABLE_STRING,
-	  format_cb_host_short
-	},
-	{ "insert_flag", FORMAT_TABLE_STRING,
-	  format_cb_insert_flag
-	},
-	{ "keypad_cursor_flag", FORMAT_TABLE_STRING,
-	  format_cb_keypad_cursor_flag
-	},
-	{ "keypad_flag", FORMAT_TABLE_STRING,
-	  format_cb_keypad_flag
-	},
-	{ "last_window_index", FORMAT_TABLE_STRING,
-	  format_cb_last_window_index
-	},
-	{ "loop_last_flag", FORMAT_TABLE_STRING,
-	  format_cb_loop_last_flag
-	},
-	{ "mouse_all_flag", FORMAT_TABLE_STRING,
-	  format_cb_mouse_all_flag
-	},
-	{ "mouse_any_flag", FORMAT_TABLE_STRING,
-	  format_cb_mouse_any_flag
-	},
-	{ "mouse_button_flag", FORMAT_TABLE_STRING,
-	  format_cb_mouse_button_flag
-	},
-	{ "mouse_hyperlink", FORMAT_TABLE_STRING,
-	  format_cb_mouse_hyperlink
-	},
-	{ "mouse_line", FORMAT_TABLE_STRING,
-	  format_cb_mouse_line
-	},
-	{ "mouse_pane", FORMAT_TABLE_STRING,
-	  format_cb_mouse_pane
-	},
-	{ "mouse_sgr_flag", FORMAT_TABLE_STRING,
-	  format_cb_mouse_sgr_flag
-	},
-	{ "mouse_standard_flag", FORMAT_TABLE_STRING,
-	  format_cb_mouse_standard_flag
-	},
-	{ "mouse_status_line", FORMAT_TABLE_STRING,
-	  format_cb_mouse_status_line
-	},
-	{ "mouse_status_range", FORMAT_TABLE_STRING,
-	  format_cb_mouse_status_range
-	},
-	{ "mouse_utf8_flag", FORMAT_TABLE_STRING,
-	  format_cb_mouse_utf8_flag
-	},
-	{ "mouse_word", FORMAT_TABLE_STRING,
-	  format_cb_mouse_word
-	},
-	{ "mouse_x", FORMAT_TABLE_STRING,
-	  format_cb_mouse_x
-	},
-	{ "mouse_y", FORMAT_TABLE_STRING,
-	  format_cb_mouse_y
-	},
-	{ "next_session_id", FORMAT_TABLE_STRING,
-	  format_cb_next_session_id
-	},
-	{ "origin_flag", FORMAT_TABLE_STRING,
-	  format_cb_origin_flag
-	},
-	{ "pane_active", FORMAT_TABLE_STRING,
-	  format_cb_pane_active
-	},
-	{ "pane_at_bottom", FORMAT_TABLE_STRING,
-	  format_cb_pane_at_bottom
-	},
-	{ "pane_at_left", FORMAT_TABLE_STRING,
-	  format_cb_pane_at_left
-	},
-	{ "pane_at_right", FORMAT_TABLE_STRING,
-	  format_cb_pane_at_right
-	},
-	{ "pane_at_top", FORMAT_TABLE_STRING,
-	  format_cb_pane_at_top
-	},
-	{ "pane_bg", FORMAT_TABLE_STRING,
-	  format_cb_pane_bg
-	},
-	{ "pane_bottom", FORMAT_TABLE_STRING,
-	  format_cb_pane_bottom
-	},
-	{ "pane_closing", FORMAT_TABLE_STRING,
-	  format_cb_pane_closing
-	},
-	{ "pane_current_command", FORMAT_TABLE_STRING,
-	  format_cb_current_command
-	},
-	{ "pane_current_path", FORMAT_TABLE_STRING,
-	  format_cb_current_path
-	},
-	{ "pane_dead", FORMAT_TABLE_STRING,
-	  format_cb_pane_dead
-	},
-	{ "pane_dead_signal", FORMAT_TABLE_STRING,
-	  format_cb_pane_dead_signal
-	},
-	{ "pane_dead_status", FORMAT_TABLE_STRING,
-	  format_cb_pane_dead_status
-	},
-	{ "pane_dead_time", FORMAT_TABLE_TIME,
-	  format_cb_pane_dead_time
-	},
-	{ "pane_fg", FORMAT_TABLE_STRING,
-	  format_cb_pane_fg
-	},
-	{ "pane_format", FORMAT_TABLE_STRING,
-	  format_cb_pane_format
-	},
-	{ "pane_height", FORMAT_TABLE_STRING,
-	  format_cb_pane_height
-	},
-	{ "pane_id", FORMAT_TABLE_STRING,
-	  format_cb_pane_id
-	},
-	{ "pane_in_mode", FORMAT_TABLE_STRING,
-	  format_cb_pane_in_mode
-	},
-	{ "pane_index", FORMAT_TABLE_STRING,
-	  format_cb_pane_index
-	},
-	{ "pane_input_off", FORMAT_TABLE_STRING,
-	  format_cb_pane_input_off
-	},
-	{ "pane_key_mode", FORMAT_TABLE_STRING,
-	  format_cb_pane_key_mode
-	},
-	{ "pane_last", FORMAT_TABLE_STRING,
-	  format_cb_pane_last
-	},
-	{ "pane_left", FORMAT_TABLE_STRING,
-	  format_cb_pane_left
-	},
-	{ "pane_marked", FORMAT_TABLE_STRING,
-	  format_cb_pane_marked
-	},
-	{ "pane_marked_set", FORMAT_TABLE_STRING,
-	  format_cb_pane_marked_set
-	},
-	{ "pane_mode", FORMAT_TABLE_STRING,
-	  format_cb_pane_mode
-	},
-	{ "pane_path", FORMAT_TABLE_STRING,
-	  format_cb_pane_path
-	},
-	{ "pane_pid", FORMAT_TABLE_STRING,
-	  format_cb_pane_pid
-	},
-	{ "pane_pipe", FORMAT_TABLE_STRING,
-	  format_cb_pane_pipe
-	},
-	{ "pane_right", FORMAT_TABLE_STRING,
-	  format_cb_pane_right
-	},
-	{ "pane_search_string", FORMAT_TABLE_STRING,
-	  format_cb_pane_search_string
-	},
-	{ "pane_start_command", FORMAT_TABLE_STRING,
-	  format_cb_start_command
-	},
-	{ "pane_start_path", FORMAT_TABLE_STRING,
-	  format_cb_start_path
-	},
-	{ "pane_synchronized", FORMAT_TABLE_STRING,
-	  format_cb_pane_synchronized
-	},
-	{ "pane_tabs", FORMAT_TABLE_STRING,
-	  format_cb_pane_tabs
-	},
-	{ "pane_title", FORMAT_TABLE_STRING,
-	  format_cb_pane_title
-	},
-	{ "pane_top", FORMAT_TABLE_STRING,
-	  format_cb_pane_top
-	},
-	{ "pane_tty", FORMAT_TABLE_STRING,
-	  format_cb_pane_tty
-	},
-	{ "pane_unseen_changes", FORMAT_TABLE_STRING,
-	  format_cb_pane_unseen_changes
-	},
-	{ "pane_width", FORMAT_TABLE_STRING,
-	  format_cb_pane_width
-	},
-	{ "pid", FORMAT_TABLE_STRING,
-	  format_cb_pid
-	},
-	{ "scroll_region_lower", FORMAT_TABLE_STRING,
-	  format_cb_scroll_region_lower
-	},
-	{ "scroll_region_upper", FORMAT_TABLE_STRING,
-	  format_cb_scroll_region_upper
-	},
-	{ "server_restore", FORMAT_TABLE_STRING,
-	  format_cb_server_restore
-	},
-	{ "server_sessions", FORMAT_TABLE_STRING,
-	  format_cb_server_sessions
-	},
-#ifdef HAVE_SERVER_UPGRADE
-	{ "server_upgrade", FORMAT_TABLE_STRING,
-	  format_cb_server_upgrade
-	},
-#endif
-	{ "session_active", FORMAT_TABLE_STRING,
-	  format_cb_session_active
-	},
-	{ "session_activity", FORMAT_TABLE_TIME,
-	  format_cb_session_activity
-	},
-	{ "session_activity_flag", FORMAT_TABLE_STRING,
-	  format_cb_session_activity_flag
-	},
-	{ "session_alert", FORMAT_TABLE_STRING,
-	  format_cb_session_alert
-	},
-	{ "session_alerts", FORMAT_TABLE_STRING,
-	  format_cb_session_alerts
-	},
-	{ "session_attached", FORMAT_TABLE_STRING,
-	  format_cb_session_attached
-	},
-	{ "session_attached_list", FORMAT_TABLE_STRING,
-	  format_cb_session_attached_list
-	},
-	{ "session_bell_flag", FORMAT_TABLE_STRING,
-	  format_cb_session_bell_flag
-	},
-	{ "session_created", FORMAT_TABLE_TIME,
-	  format_cb_session_created
-	},
-	{ "session_format", FORMAT_TABLE_STRING,
-	  format_cb_session_format
-	},
-	{ "session_group", FORMAT_TABLE_STRING,
-	  format_cb_session_group
-	},
-	{ "session_group_attached", FORMAT_TABLE_STRING,
-	  format_cb_session_group_attached
-	},
-	{ "session_group_attached_list", FORMAT_TABLE_STRING,
-	  format_cb_session_group_attached_list
-	},
-	{ "session_group_list", FORMAT_TABLE_STRING,
-	  format_cb_session_group_list
-	},
-	{ "session_group_many_attached", FORMAT_TABLE_STRING,
-	  format_cb_session_group_many_attached
-	},
-	{ "session_group_size", FORMAT_TABLE_STRING,
-	  format_cb_session_group_size
-	},
-	{ "session_grouped", FORMAT_TABLE_STRING,
-	  format_cb_session_grouped
-	},
-	{ "session_hidden", FORMAT_TABLE_STRING,
-	  format_cb_session_hidden
-	},
-	{ "session_id", FORMAT_TABLE_STRING,
-	  format_cb_session_id
-	},
-	{ "session_last_attached", FORMAT_TABLE_TIME,
-	  format_cb_session_last_attached
-	},
-	{ "session_many_attached", FORMAT_TABLE_STRING,
-	  format_cb_session_many_attached
-	},
-	{ "session_marked", FORMAT_TABLE_STRING,
-	  format_cb_session_marked,
-	},
-	{ "session_name", FORMAT_TABLE_STRING,
-	  format_cb_session_name
-	},
-	{ "session_path", FORMAT_TABLE_STRING,
-	  format_cb_session_path
-	},
-	{ "session_silence_flag", FORMAT_TABLE_STRING,
-	  format_cb_session_silence_flag
-	},
-	{ "session_stack", FORMAT_TABLE_STRING,
-	  format_cb_session_stack
-	},
-	{ "session_windows", FORMAT_TABLE_STRING,
-	  format_cb_session_windows
-	},
-	{ "sixel_support", FORMAT_TABLE_STRING,
-	  format_cb_sixel_support
-	},
-	{ "socket_path", FORMAT_TABLE_STRING,
-	  format_cb_socket_path
-	},
-	{ "start_time", FORMAT_TABLE_TIME,
-	  format_cb_start_time
-	},
-	{ "synchronized_output_flag", FORMAT_TABLE_STRING,
-	  format_cb_synchronized_output_flag
-	},
-	{ "tree_mode_format", FORMAT_TABLE_STRING,
-	  format_cb_tree_mode_format
-	},
-	{ "uid", FORMAT_TABLE_STRING,
-	  format_cb_uid
-	},
-	{ "user", FORMAT_TABLE_STRING,
-	  format_cb_user
-	},
-	{ "version", FORMAT_TABLE_STRING,
-	  format_cb_version
-	},
-	{ "window_active", FORMAT_TABLE_STRING,
-	  format_cb_window_active
-	},
-	{ "window_active_clients", FORMAT_TABLE_STRING,
-	  format_cb_window_active_clients
-	},
-	{ "window_active_clients_list", FORMAT_TABLE_STRING,
-	  format_cb_window_active_clients_list
-	},
-	{ "window_active_sessions", FORMAT_TABLE_STRING,
-	  format_cb_window_active_sessions
-	},
-	{ "window_active_sessions_list", FORMAT_TABLE_STRING,
-	  format_cb_window_active_sessions_list
-	},
-	{ "window_activity", FORMAT_TABLE_TIME,
-	  format_cb_window_activity
-	},
-	{ "window_activity_flag", FORMAT_TABLE_STRING,
-	  format_cb_window_activity_flag
-	},
-	{ "window_bell_flag", FORMAT_TABLE_STRING,
-	  format_cb_window_bell_flag
-	},
-	{ "window_bigger", FORMAT_TABLE_STRING,
-	  format_cb_window_bigger
-	},
-	{ "window_cell_height", FORMAT_TABLE_STRING,
-	  format_cb_window_cell_height
-	},
-	{ "window_cell_width", FORMAT_TABLE_STRING,
-	  format_cb_window_cell_width
-	},
-	{ "window_closing", FORMAT_TABLE_STRING,
-	  format_cb_window_closing
-	},
-	{ "window_end_flag", FORMAT_TABLE_STRING,
-	  format_cb_window_end_flag
-	},
-	{ "window_flags", FORMAT_TABLE_STRING,
-	  format_cb_window_flags
-	},
-	{ "window_format", FORMAT_TABLE_STRING,
-	  format_cb_window_format
-	},
-	{ "window_height", FORMAT_TABLE_STRING,
-	  format_cb_window_height
-	},
-	{ "window_id", FORMAT_TABLE_STRING,
-	  format_cb_window_id
-	},
-	{ "window_index", FORMAT_TABLE_STRING,
-	  format_cb_window_index
-	},
-	{ "window_last_flag", FORMAT_TABLE_STRING,
-	  format_cb_window_last_flag
-	},
-	{ "window_layout", FORMAT_TABLE_STRING,
-	  format_cb_window_layout
-	},
-	{ "window_linked", FORMAT_TABLE_STRING,
-	  format_cb_window_linked
-	},
-	{ "window_linked_sessions", FORMAT_TABLE_STRING,
-	  format_cb_window_linked_sessions
-	},
-	{ "window_linked_sessions_list", FORMAT_TABLE_STRING,
-	  format_cb_window_linked_sessions_list
-	},
-	{ "window_marked_flag", FORMAT_TABLE_STRING,
-	  format_cb_window_marked_flag
-	},
-	{ "window_name", FORMAT_TABLE_STRING,
-	  format_cb_window_name
-	},
-	{ "window_offset_x", FORMAT_TABLE_STRING,
-	  format_cb_window_offset_x
-	},
-	{ "window_offset_y", FORMAT_TABLE_STRING,
-	  format_cb_window_offset_y
-	},
-	{ "window_panes", FORMAT_TABLE_STRING,
-	  format_cb_window_panes
-	},
-	{ "window_raw_flags", FORMAT_TABLE_STRING,
-	  format_cb_window_raw_flags
-	},
-	{ "window_silence_flag", FORMAT_TABLE_STRING,
-	  format_cb_window_silence_flag
-	},
-	{ "window_stack_index", FORMAT_TABLE_STRING,
-	  format_cb_window_stack_index
-	},
-	{ "window_start_flag", FORMAT_TABLE_STRING,
-	  format_cb_window_start_flag
-	},
-	{ "window_visible_layout", FORMAT_TABLE_STRING,
-	  format_cb_window_visible_layout
-	},
-	{ "window_width", FORMAT_TABLE_STRING,
-	  format_cb_window_width
-	},
-	{ "window_zoomed_flag", FORMAT_TABLE_STRING,
-	  format_cb_window_zoomed_flag
-	},
-	{ "wrap_flag", FORMAT_TABLE_STRING,
-	  format_cb_wrap_flag
-	}
+	FORMAT_FIELDS(FORMAT_ENTRY)
 };
 
 /* Compare format table entries. */
@@ -3883,25 +3454,20 @@ format_each(struct format_tree *ft, void (*cb)(const char *, const char *,
 {
 	const struct format_table_entry	*fte;
 	struct format_entry		*fe;
+	struct format_value		 fv;
 	u_int				 i;
 	char				 s[64];
-	void				*value;
-	struct timeval			*tv;
+	char				*value;
 
 	for (i = 0; i < nitems(format_table); i++) {
 		fte = &format_table[i];
 
-		value = fte->cb(ft);
+		fte->get(ft, &fv);
+		value = format_value_text(&fv);
 		if (value == NULL)
 			continue;
-		if (fte->type == FORMAT_TABLE_TIME) {
-			tv = value;
-			xsnprintf(s, sizeof s, "%lld", (long long)tv->tv_sec);
-			cb(fte->key, s, arg);
-		} else {
-			cb(fte->key, value, arg);
-			free(value);
-		}
+		cb(fte->key, value, arg);
+		free(value);
 	}
 	RB_FOREACH(fe, format_entry_tree, &ft->tree) {
 		if (fe->time != 0) {
@@ -4072,14 +3638,171 @@ format_pretty_time(time_t t, int seconds)
 
 /* Find a format entry. */
 static char *
+format_find_key(struct format_tree *ft, const char *key, int modifiers,
+    const char *time_format);
+
+/*
+ * A format variable's old name as this build names it (ORD-23): an option or
+ * hook renamed since (window-status-format, after-split-window), by the
+ * table of old option names; or a variable whose words, split at _, have
+ * window for tab (window_name, session_windows, hook_window), or NULL if it is
+ * neither. A user option (@...) is its own name.
+ */
+static char *
+format_old_variable(const char *word)
+{
+	const struct options_name_map	*map;
+	char				*copy, *next, *part, *out = NULL, *old;
+	const char			*use;
+	int				 changed = 0;
+
+	if (*word == '@')
+		return (NULL);
+	for (map = options_old_names; map->from != NULL; map++) {
+		if (strcmp(map->from, word) == 0)
+			return (xstrdup(map->to));
+	}
+	if (strchr(word, '_') == NULL)
+		return (NULL);
+	next = copy = xstrdup(word);
+	while ((part = strsep(&next, "_")) != NULL) {
+		use = part;
+		if (strcmp(part, "window") == 0)
+			use = "tab";
+		else if (strcmp(part, "windows") == 0)
+			use = "tabs";
+		if (use != part)
+			changed = 1;
+		old = out;
+		if (old == NULL)
+			out = xstrdup(use);
+		else {
+			xasprintf(&out, "%s_%s", old, use);
+			free(old);
+		}
+	}
+	free(copy);
+	if (!changed) {
+		free(out);
+		return (NULL);
+	}
+	return (out);
+}
+
+/*
+ * Text an older build sent (the cutover's bridge, the v5 reader), with each
+ * variable inside a #{...} named as this build names it: tmux's release
+ * names a tab a window (#{window_index}, #{E:window-status-format}). Text
+ * outside #{...} is left as it is. The caller frees.
+ */
+char *format_rename_old(const char *);
+
+/* Whether text names a format variable or option the old way (ORD-23). */
+int
+format_names_old(const char *text)
+{
+	char	*renamed = format_rename_old(text);
+	int	 changed = (strcmp(renamed, text) != 0);
+
+	free(renamed);
+	return (changed);
+}
+
+/*
+ * The idx'th single-character alias's variable (#W is tab_name), or NULL past
+ * the last; *letter is its letter, 0 for an unused one. For the check that no
+ * alias names a variable the old way (defaults_all_read).
+ */
+const char *
+format_alias_text(u_int idx, char *letter)
+{
+	static char	 text[64];
+	const char	*name;
+
+	if (idx < nitems(format_upper)) {
+		*letter = 'A' + idx;
+		name = format_upper[idx];
+	} else if (idx - nitems(format_upper) < nitems(format_lower)) {
+		idx -= nitems(format_upper);
+		*letter = 'a' + idx;
+		name = format_lower[idx];
+	} else
+		return (NULL);
+	if (name == NULL) {
+		*letter = 0;
+		return ("");
+	}
+	xsnprintf(text, sizeof text, "#{%s}", name);
+	return (text);
+}
+
+char *
+format_rename_old(const char *text)
+{
+	char		*out, *word, *renamed;
+	const char	*cp = text, *end;
+	size_t		 len = strlen(text), size, used = 0, n;
+	u_int		 depth = 0;
+
+	size = len + 1;
+	out = xmalloc(size);
+	while (*cp != '\0') {
+		if (cp[0] == '#' && cp[1] == '{') {
+			depth++;
+			n = 2;
+		} else if (depth != 0 && *cp == '}') {
+			depth--;
+			n = 1;
+		} else if (depth != 0 && (isalnum((u_char)*cp) ||
+		    *cp == '_' || *cp == '-' || *cp == '@')) {
+			end = cp;
+			while (isalnum((u_char)*end) || *end == '_' ||
+			    *end == '-' || *end == '@')
+				end++;
+			word = xstrndup(cp, end - cp);
+			renamed = format_old_variable(word);
+			free(word);
+			if (renamed != NULL) {
+				n = strlen(renamed);
+				size += n;
+				out = xrealloc(out, size);
+				memcpy(out + used, renamed, n);
+				used += n;
+				free(renamed);
+				cp = end;
+				continue;
+			}
+			n = end - cp;
+		} else
+			n = 1;
+		memcpy(out + used, cp, n);
+		used += n;
+		cp += n;
+	}
+	out[used] = '\0';
+	return (out);
+}
+
+/* Find a format by its name, or by its other name (tab for window). */
+static char *
 format_find(struct format_tree *ft, const char *key, int modifiers,
     const char *time_format)
 {
+	/* The old names (window for tab) are gone (ORD-23): only its own. */
+	return (format_find_key(ft, key, modifiers, time_format));
+}
+
+static char *
+format_find_key(struct format_tree *ft, const char *key, int modifiers,
+    const char *time_format)
+{
 	struct format_table_entry	*fte;
-	void				*value;
+	struct format_value		 fv;
 	struct format_entry		*fe, fe_find;
 	struct environ_entry		*envent;
 	struct options_entry		*o;
+	format_field_cb			 registered;
+	struct format_place		 place;
 	int				 idx;
 	char				*found = NULL, *saved, s[512];
 	const char			*errstr;
@@ -4104,11 +3827,21 @@ format_find(struct format_tree *ft, const char *key, int modifiers,
 
 	fte = format_table_get(key);
 	if (fte != NULL) {
-		value = fte->cb(ft);
-		if (fte->type == FORMAT_TABLE_TIME && value != NULL)
-			t = ((struct timeval *)value)->tv_sec;
-		else
-			found = value;
+		fte->get(ft, &fv);
+		if (fv.type == FORMAT_VALUE_TIME) {
+			if (fv.u.time.set)
+				t = fv.u.time.tv.tv_sec;
+		} else
+			found = format_value_text(&fv);
+		goto found;
+	}
+	registered = format_registered(key);
+	if (registered != NULL) {
+		place.client = (ft->c == NULL ? ORDOS_NONE : ft->c->id);
+		place.session = (ft->s == NULL ? ORDOS_NONE : ft->s->id);
+		place.tab = (ft->w == NULL ? ORDOS_NONE : ft->w->id);
+		place.pane = (ft->wp == NULL ? ORDOS_NONE : ft->wp->id);
+		found = registered(&place);
 		goto found;
 	}
 	fe_find.key = (char *)key;
@@ -5547,7 +5280,7 @@ format_expand1(struct format_expand_state *es, const char *fmt)
 	int			 ch, brackets;
 
 	if (es->loop == 0)
-		flight_expanding(fmt);
+		event_raise_text(EVENT_FORMAT_EXPANDING, fmt);
 	char			 expanded[8192];
 
 	if (fmt == NULL || *fmt == '\0')
@@ -5720,6 +5453,34 @@ format_expand_time(struct format_tree *ft, const char *fmt)
 	es.ft = ft;
 	es.flags = FORMAT_EXPAND_TIME;
 	return (format_expand1(&es, fmt));
+}
+
+/*
+ * A field's value, typed as its callback gives it: a tool's Query and List
+ * read their fields by this (server-tool.c). 0 if key is not in the table. A
+ * text value is the caller's to free.
+ */
+int
+format_field(struct format_tree *ft, const char *key, struct format_value *fv)
+{
+	const struct format_table_entry	*fte;
+
+	fte = format_table_get(key);
+	if (fte == NULL)
+		return (0);
+	fte->get(ft, fv);
+	return (1);
+}
+
+/*
+ * A variable's value as #{key} shows it, as text: a user option (@name, the
+ * tree's pane's, window's or session's, or the global one), a variable added
+ * to the tree (a hook's hook_pane) or a field. NULL if it has none.
+ */
+char *
+format_lookup(struct format_tree *ft, const char *key)
+{
+	return (format_find(ft, key, 0, NULL));
 }
 
 /* Expand keys in a template. */

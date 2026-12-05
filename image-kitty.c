@@ -216,7 +216,8 @@ kitty_place(struct window_pane *wp, struct screen_write_ctx *ctx,
 		screen_write_placeimage_virtual(ctx, si, k->i, pixels, k->s, k->v,
 		    bpp, k->c, k->r);
 	} else
-		screen_write_placeimage(ctx, si, k->i, k->p, k->C == 1);
+		screen_write_placeimage(ctx, si, k->i, k->p, k->C == 1,
+		    pixels, k->s, k->v, bpp);
 	free(pixels);
 	return (NULL);
 }

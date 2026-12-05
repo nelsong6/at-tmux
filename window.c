@@ -80,6 +80,7 @@ struct window_pane_input_data {
 static struct window_pane *window_pane_create(struct window *, u_int, u_int,
 		    u_int);
 static void	window_pane_destroy(struct window_pane *);
+static void	window_pane_key_event(struct window_pane *, enum event_kind);
 static void	window_pane_full_size_offset(struct window_pane *wp,
 		    u_int *xoff, u_int *yoff, u_int *sx, u_int *sy);
 
@@ -351,8 +352,12 @@ window_create(u_int sx, u_int sy, u_int xpixel, u_int ypixel)
 static void
 window_destroy(struct window *w)
 {
+	struct event_facts	 ef;
 	log_debug("window @%u destroyed (%d references)", w->id, w->references);
 	session_set_window_destroyed(w);
+	event_facts_init(&ef, EVENT_TAB_CLOSED);
+	ef.tab = w->id;
+	event_raise(&ef);
 
 	window_unzoom(w, 0);
 	RB_REMOVE(windows, &windows, w);
@@ -1010,9 +1015,13 @@ window_pane_create(struct window *w, u_int sx, u_int sy, u_int hlimit)
 static void
 window_pane_destroy(struct window_pane *wp)
 {
+	struct event_facts	 ef;
 	struct window_pane_resize	*r;
 	struct window_pane_resize	*r1;
 
+	event_facts_init(&ef, EVENT_PANE_GONE);
+	ef.pane = wp->id;
+	event_raise(&ef);
 	window_pane_reset_mode_all(wp);
 	window_pane_release(wp);
 	free(wp->searchstr);
@@ -1068,6 +1077,8 @@ window_pane_destroy(struct window_pane *wp)
 	options_free(wp->options);
 	free((void *)wp->cwd);
 	free(wp->shell);
+	if (wp->start_environ != NULL)
+		environ_free(wp->start_environ);
 	free(wp->session_set_command);
 	cmd_free_argv(wp->argc, wp->argv);
 	colour_palette_free(&wp->palette);
@@ -1094,7 +1105,7 @@ window_pane_read_callback(__unused struct bufferevent *bufev, void *data)
 	}
 
 	log_debug("%%%u has %zu bytes", wp->id, size);
-	key_trace_answered(wp);
+	window_pane_key_event(wp, EVENT_KEY_ANSWERED);
 	session_set_output();
 	TAILQ_FOREACH(c, &clients, entry) {
 		if (c->session != NULL && (c->flags & CLIENT_CONTROL))
@@ -1347,6 +1358,17 @@ window_pane_paste(struct window_pane *wp, key_code key, char *buf, size_t len)
 		window_pane_copy_paste(wp, buf, len);
 }
 
+/* Tell the pieces a key went into a pane, or its program answered. */
+static void
+window_pane_key_event(struct window_pane *wp, enum event_kind kind)
+{
+	struct event_facts	ef;
+
+	event_facts_init(&ef, kind);
+	ef.pane = wp->id;
+	event_raise(&ef);
+}
+
 int
 window_pane_key(struct window_pane *wp, struct client *c, struct session *s,
     struct winlink *wl, key_code key, struct mouse_event *m)
@@ -1359,7 +1381,7 @@ window_pane_key(struct window_pane *wp, struct client *c, struct session *s,
 
 	wme = TAILQ_FIRST(&wp->modes);
 	if (wme != NULL) {
-		key_trace_took(wme->mode->name);
+		event_raise_name(EVENT_KEY_TAKEN, wme->mode->name);
 		if (wme->mode->key != NULL && c != NULL) {
 			key &= ~KEYC_MASK_FLAGS;
 			wme->mode->key(wme, c, s, wl, key, m);
@@ -1369,7 +1391,7 @@ window_pane_key(struct window_pane *wp, struct client *c, struct session *s,
 
 	if (window_pane_relaunches(wp) && s != NULL && wl != NULL) {
 		if ((key & ~KEYC_MASK_FLAGS) == '\r') {
-			key_trace_took("relaunching a dead pane");
+			event_raise_name(EVENT_KEY_TAKEN, "relaunching a dead pane");
 			if (spawn_relaunch(NULL, s, wl, wp, &cause) != 0) {
 				log_debug("%s: %%%u: %s", __func__, wp->id,
 				    cause);
@@ -1380,7 +1402,7 @@ window_pane_key(struct window_pane *wp, struct client *c, struct session *s,
 	}
 
 	if (wp->fd == -1 || wp->flags & PANE_INPUTOFF) {
-		key_trace_took("a pane with input off");
+		event_raise_name(EVENT_KEY_TAKEN, "a pane with input off");
 		return (0);
 	}
 
@@ -1389,7 +1411,7 @@ window_pane_key(struct window_pane *wp, struct client *c, struct session *s,
 
 	if (KEYC_IS_MOUSE(key))
 		return (0);
-	key_trace_sent(wp);
+	window_pane_key_event(wp, EVENT_KEY_SENT);
 	if (options_get_number(wp->options, "synchronize-panes"))
 		window_pane_copy_key(wp, key);
 	return (0);

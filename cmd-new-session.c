@@ -40,6 +40,8 @@ static enum cmd_retval	cmd_new_session_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_new_session_entry = {
 	.name = "new-session",
 	.alias = "new",
+	.noun = "session",
+	.verb = "new",
 
 	.args = { "Ac:dDe:EF:f:Hn:Ps:t:x:Xy:", 0, -1, NULL },
 	.usage = "[-AdDEHPX] [-c start-directory] [-e environment] [-F format] "
@@ -56,6 +58,8 @@ const struct cmd_entry cmd_new_session_entry = {
 const struct cmd_entry cmd_has_session_entry = {
 	.name = "has-session",
 	.alias = "has",
+	.noun = "session",
+	.verb = "has",
 
 	.args = { "t:", 0, 0, NULL },
 	.usage = CMD_TARGET_SESSION_USAGE,
@@ -118,6 +122,12 @@ cmd_new_session_exec(struct cmd *self, struct cmdq_item *item)
 		else
 			as = target->s;
 		if (as != NULL) {
+			/* A tool has no screen to attach: the session is its answer. */
+			if (c != NULL && (c->flags & CLIENT_TOOL)) {
+				answer_new_session(item, as);
+				free(newname);
+				return (CMD_RETURN_NORMAL);
+			}
 			retval = cmd_attach_session(item, as->name,
 			    args_has(args, 'D'), args_has(args, 'X'), 0, NULL,
 			    args_has(args, 'E'), args_get(args, 'f'));
@@ -152,9 +162,9 @@ cmd_new_session_exec(struct cmd *self, struct cmdq_item *item)
 		}
 	}
 
-	/* Set -d if no client. */
+	/* Set -d if no client, or a tool's, which has no screen. */
 	detached = args_has(args, 'd');
-	if (c == NULL)
+	if (c == NULL || (c->flags & CLIENT_TOOL))
 		detached = 1;
 	else if (c->flags & CLIENT_CONTROL)
 		is_control = 1;
@@ -185,7 +195,7 @@ cmd_new_session_exec(struct cmd *self, struct cmdq_item *item)
 	    (~c->flags & CLIENT_CONTROL)) {
 		if (server_client_check_nested(cmdq_get_client(item))) {
 			cmdq_error(item, "sessions should be nested with care, "
-			    "unset $TMUX to force");
+			    "unset $ORDOS to force");
 			goto fail;
 		}
 		if (tcgetattr(c->fd, &tio) != 0)
@@ -340,7 +350,9 @@ cmd_new_session_exec(struct cmd *self, struct cmdq_item *item)
 	}
 
 	/* Print if requested. */
-	if (args_has(args, 'P')) {
+	if (answer_new_session(item, s))
+		; /* a tool's answer is the session */
+	else if (args_has(args, 'P')) {
 		if ((template = args_get(args, 'F')) == NULL)
 			template = NEW_SESSION_TEMPLATE;
 		cp = format_single(item, template, c, s, s->curw, NULL);
@@ -354,7 +366,7 @@ cmd_new_session_exec(struct cmd *self, struct cmdq_item *item)
 		cmd_find_from_session(current, s, 0);
 
 	cmd_find_from_session(&fs, s, 0);
-	cmdq_insert_hook(s, item, &fs, "after-new-session");
+	cmdq_insert_hook(s, item, &fs, "after-session-new");
 
 	if (cfg_finished)
 		cfg_show_causes(s);

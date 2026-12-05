@@ -32,6 +32,8 @@ static enum cmd_retval	cmd_reorder_session_exec(struct cmd *,
 const struct cmd_entry cmd_reorder_session_entry = {
 	.name = "reorder-session",
 	.alias = "reorders",
+	.noun = "session",
+	.verb = "reorder",
 
 	.args = { "abs:t:", 0, 1, NULL },
 	.usage = "[-ab] [-s src-session] [-t dst-session] "
@@ -58,11 +60,11 @@ cmd_reorder_session_menu(const char *source)
 		xasprintf(&s, " -s '%s'", source);
 	else
 		s = xstrdup("");
-	xasprintf(&menu, "display-menu -T \" reorder session \" -x C -y C "
-	    "Front f { reorder-session%s front } "
-	    "Forward w { reorder-session%s forward } "
-	    "Backward s { reorder-session%s backward } "
-	    "Back b { reorder-session%s back }", s, s, s, s);
+	xasprintf(&menu, "menu open -T \" reorder session \" -x C -y C "
+	    "Front f { session reorder%s front } "
+	    "Forward w { session reorder%s forward } "
+	    "Backward s { session reorder%s backward } "
+	    "Back b { session reorder%s back }", s, s, s, s);
 	free(s);
 	return (menu);
 }

@@ -6,8 +6,8 @@ CLEANFILES = tmux.1.mdoc tmux.1.man cmd-parse.c \
 # Distribution tarball options.
 EXTRA_DIST = \
 	CHANGES README README.ja COPYING example_tmux.conf \
-	osdep-*.c mdoc2man.awk tmux.1 tools/palette-descriptions.c
-dist_EXTRA_tmux_SOURCES = compat/*.[ch]
+	platform/osdep-*.c mdoc2man.awk tmux.1 tools/palette-descriptions.c
+dist_EXTRA_tmux_SOURCES = platform/compat/*.[ch]
 
 # Preprocessor flags.
 AM_CPPFLAGS += @XOPEN_DEFINES@ \
@@ -41,7 +41,7 @@ AM_CFLAGS += -Wno-deprecated-declarations -Wno-macro-redefined
 endif
 AM_CPPFLAGS += -DDEBUG
 endif
-AM_CPPFLAGS += -iquote.
+AM_CPPFLAGS += -iquote. -I$(srcdir)/include -I$(srcdir)/platform/include -I$(srcdir)/roles/include -I$(srcdir)/window/include -I$(srcdir)/platform -I$(srcdir)/platform/compat
 endif
 
 # Set flags for Solaris.
@@ -111,7 +111,6 @@ dist_tmux_SOURCES = \
 	cmd-kill-pane.c \
 	cmd-kill-server.c \
 	cmd-kill-session.c \
-	cmd-key-trace.c \
 	cmd-kill-window.c \
 	cmd-list-buffers.c \
 	cmd-list-clients.c \
@@ -156,17 +155,15 @@ dist_tmux_SOURCES = \
 	cmd-show-prompt-history.c \
 	cmd-source-file.c \
 	cmd-split-window.c \
-	cmd-start-program.c \
 	cmd-swap-pane.c \
 	cmd-swap-window.c \
 	cmd-switch-client.c \
 	cmd-toggle-status-bars.c \
 	cmd-unbind-key.c \
-	cmd-upgrade-server.c \
 	cmd-wait-for.c \
 	cmd.c \
 	colour.c \
-	compat.h \
+	platform/include/compat.h \
 	control-notify.c \
 	control.c \
 	environ.c \
@@ -176,12 +173,11 @@ dist_tmux_SOURCES = \
 	grid-reader.c \
 	grid-view.c \
 	grid.c \
+	handover.c \
 	hyperlinks.c \
 	input-keys.c \
 	input.c \
 	job.c \
-	at-defaults.c \
-	at-programs.c \
 	key-bindings.c \
 	key-string.c \
 	layout-custom.c \
@@ -192,12 +188,14 @@ dist_tmux_SOURCES = \
 	mode-tree.c \
 	names.c \
 	notify.c \
+	answer.c \
+	objects.c \
 	options-table.c \
 	options.c \
 	paste.c \
 	popup.c \
-	resident.c \
 	proc.c \
+	registry.c \
 	regsub.c \
 	resize.c \
 	screen-redraw.c \
@@ -208,9 +206,9 @@ dist_tmux_SOURCES = \
 	server-fn.c \
 	server-low.c \
 	server-upgrade.c \
+	move/cmd-upgrade-server.c \
+	move/conductor.c \
 	server.c \
-	flight.c \
-	key-trace.c \
 	session-set.c \
 	session.c \
 	sort.c \
@@ -219,13 +217,11 @@ dist_tmux_SOURCES = \
 	style.c \
 	tmux.c \
 	tmux.h \
-	upgrade-v1-keys.h \
 	tmux-protocol.h \
 	tty-acs.c \
 	tty-draw.c \
 	tty-features.c \
 	tty-keys.c \
-	tty-record.c \
 	tty-term.c \
 	tty.c \
 	utf8-combined.c \
@@ -237,9 +233,25 @@ dist_tmux_SOURCES = \
 	window-customize.c \
 	window-tree.c \
 	window.c \
-	xmalloc.c \
-	xmalloc.h
-nodist_tmux_SOURCES = osdep-@PLATFORM@.c
+	flight/cmd-key-trace.c \
+	flight/flight.c \
+	flight/key-trace.c \
+	flight/register.c \
+	flight/tty-record.c \
+	roles/at-defaults.c \
+	roles/at-programs.c \
+	roles/cmd-open-outside.c \
+	roles/cmd-role.c \
+	roles/cmd-start-program.c \
+	roles/listening.c \
+	roles/register.c \
+	roles/resident.c \
+	roles/running.c \
+	roles/started.c \
+	platform/platform.c \
+	platform/xmalloc.c \
+	platform/include/xmalloc.h
+nodist_tmux_SOURCES = platform/osdep-@PLATFORM@.c
 
 # display-palette's command descriptions, from tmux.1, by a tool built for
 # the build host.
@@ -250,28 +262,28 @@ palette-descriptions.h: $(srcdir)/tools/palette-descriptions.c $(srcdir)/tmux.1
 
 # Add compat file for forkpty.
 if NEED_FORKPTY
-nodist_tmux_SOURCES += compat/forkpty-@PLATFORM@.c
+nodist_tmux_SOURCES += platform/compat/forkpty-@PLATFORM@.c
 endif
 
 # The desktop's keyboard on macOS: held modifiers and global keys.
 if IS_DARWIN
-dist_tmux_SOURCES += osdep-darwin-keys.c
+dist_tmux_SOURCES += platform/osdep-darwin-keys.c
 AM_LDFLAGS += -framework Carbon -framework ApplicationServices
 endif
 
 # The desktop's keyboard on Linux: evdev, for held modifiers and global keys.
 if IS_LINUX
-dist_tmux_SOURCES += osdep-linux-keys.c
+dist_tmux_SOURCES += platform/osdep-linux-keys.c
 endif
 
 # Add compat file for systemd.
 if HAVE_SYSTEMD
-nodist_tmux_SOURCES += compat/systemd.c
+nodist_tmux_SOURCES += platform/compat/systemd.c
 endif
 
 # Add compat file for utf8proc.
 if HAVE_UTF8PROC
-nodist_tmux_SOURCES += compat/utf8proc.c
+nodist_tmux_SOURCES += platform/compat/utf8proc.c
 endif
 
 # Images: sixel, kitty graphics and Unicode placeholders.
@@ -282,7 +294,7 @@ endif
 # at-protocol (docs/at-protocol.md): tty-at.c, and the package's source as
 # dep/fetch.sh fetched it.
 if HAVE_AT_PROTOCOL
-dist_tmux_SOURCES += tty-at.c
+dist_tmux_SOURCES += window/tty-at.c
 nodist_tmux_SOURCES += dep/at-protocol/src/at_protocol.c
 AM_CPPFLAGS += -I$(top_srcdir)/dep/at-protocol/include
 endif

@@ -38,6 +38,8 @@ static enum cmd_retval	cmd_attach_session_exec(struct cmd *,
 const struct cmd_entry cmd_attach_session_entry = {
 	.name = "attach-session",
 	.alias = "attach",
+	.noun = "session",
+	.verb = "attach",
 
 	.args = { "c:dEf:rt:x", 0, 0, NULL },
 	.usage = "[-dErx] [-c working-directory] [-f flags] "
@@ -74,7 +76,7 @@ cmd_attach_session(struct cmdq_item *item, const char *tflag, int dflag,
 
 	if (server_client_check_nested(c)) {
 		cmdq_error(item, "sessions should be nested with care, "
-		    "unset $TMUX to force");
+		    "unset $ORDOS to force");
 		return (CMD_RETURN_ERROR);
 	}
 

@@ -40,6 +40,8 @@ static enum cmd_retval	cmd_source_file_exec(struct cmd *, struct cmdq_item *);
 const struct cmd_entry cmd_source_file_entry = {
 	.name = "source-file",
 	.alias = "source",
+	.noun = "config",
+	.verb = "load",
 
 	.args = { "t:Fnqv", 1, -1, NULL },
 	.usage = "[-Fnqv] " CMD_TARGET_PANE_USAGE " path ...",
@@ -81,6 +83,14 @@ cmd_source_file_complete_cb(struct cmdq_item *item, __unused void *data)
 	return (CMD_RETURN_NORMAL);
 }
 
+/* A file a piece composes over has run: it composes now (events.h). */
+static enum cmd_retval
+cmd_source_file_composed(__unused struct cmdq_item *item, __unused void *data)
+{
+	event_raise_text(EVENT_CONFIG_SOURCED, NULL);
+	return (CMD_RETURN_NORMAL);
+}
+
 static void
 cmd_source_file_complete(struct client *c, struct cmd_source_file_data *cdata)
 {
@@ -88,11 +98,11 @@ cmd_source_file_complete(struct client *c, struct cmd_source_file_data *cdata)
 	u_int			 i;
 
 	/*
-	 * A programs.conf read, or looked for: what the apps declare in
-	 * programs.d is composed over what it set (at-programs.c, AHT-231).
+	 * A programs.conf read, or looked for: the program table the world
+	 * compiled in is composed over what it set (at-programs.c, AHT-231).
 	 */
 	if (cdata->programs) {
-		new_item = cmdq_get_callback(at_programs_compose, NULL);
+		new_item = cmdq_get_callback(cmd_source_file_composed, NULL);
 		cdata->after = cmdq_insert_after(cdata->after, new_item);
 	}
 
@@ -181,6 +191,7 @@ cmd_source_file_quote_for_glob(const char *path)
 static enum cmd_retval
 cmd_source_file_exec(struct cmd *self, struct cmdq_item *item)
 {
+	struct event_facts	 ef;
 	struct args			*args = cmd_get_args(self);
 	struct cmd_source_file_data	*cdata;
 	struct client			*c = cmdq_get_client(item);
@@ -241,10 +252,12 @@ cmd_source_file_exec(struct cmd *self, struct cmdq_item *item)
 			continue;
 		}
 		/* What the last programs.conf set goes before this one. */
-		if (!cdata->programs && at_programs_conf(path) &&
+		if (!cdata->programs &&
 		    (~cdata->flags & CMD_PARSE_PARSEONLY)) {
-			cdata->programs = 1;
-			at_programs_clear();
+			event_facts_init(&ef, EVENT_CONFIG_SOURCING);
+			ef.text = path;
+			if (event_raise(&ef))
+				cdata->programs = 1;
 		}
 
 		if (*path == '/'

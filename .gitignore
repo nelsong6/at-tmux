@@ -3,7 +3,6 @@
 *.diff
 *.o
 *.patch
-!dep/vcpkg-overlay-ports/*/*.patch
 *.swp
 *~
 .deps/
@@ -61,7 +60,4 @@ winflex/
 winflex.zip
 palette-descriptions
 palette-descriptions.h
-
-# at-protocol and logline source fetched by dep/fetch.sh (Mac and Linux builds)
-dep/at-protocol/
-dep/logline/
+/target/

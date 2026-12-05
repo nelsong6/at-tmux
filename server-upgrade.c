@@ -27,76 +27,36 @@
  * this server carries on as it was.
  */
 
-#define UPGRADE_MAGIC "tmux-upgrade"
+/* A pane export-pane writes: version 5, a pane record as the move writes it. */
 #define UPGRADE_VERSION 5
-#define UPGRADE_ACK_TIMEOUT 30000
 #define UPGRADE_FLUSH_TIMEOUT 5000
 
 int			 server_upgrading;
-static char		*upgrade_exe;
-static char		*upgrade_status;
-static struct event	 upgrade_timer;
-static uint32_t		 upgrade_version;
-static int		 upgrade_old_keys;
-
-#define UPGRADE_KEY(key) key,
-#define UPGRADE_V1_MOUSE(name) \
-	KEYC_ ## name ## _PANE, KEYC_ ## name ## _STATUS, \
-	KEYC_ ## name ## _STATUS_LEFT, KEYC_ ## name ## _STATUS_RIGHT, \
-	KEYC_ ## name ## _STATUS_DEFAULT, KEYC_ ## name ## _SCROLLBAR_UP, \
-	KEYC_ ## name ## _SCROLLBAR_SLIDER, KEYC_ ## name ## _SCROLLBAR_DOWN, \
-	KEYC_ ## name ## _BORDER,
-#define UPGRADE_MOUSE(name) UPGRADE_V1_MOUSE(name)
-static const key_code upgrade_v1_keys[] = {
-#include "upgrade-v1-keys.h"
+/* Reading a stream tmux's upgrade-server wrote (the cutover's bridge). */
+static int		 upgrade_bridge;
+#ifdef _WIN32
+/* The platform's records a v5 stream carried as hidden options. */
+static const char *upgrade_platform_options[] = {
+	"@ordos-names-port", "@ordos-untold-jobs", "@ordos-processes"
 };
-#undef UPGRADE_MOUSE
-/*
- * The footer layout gave each mouse event a Footer key too. Footer keys are
- * gone (AGT-49): their places stay, as keys no binding is read for.
- */
-#define UPGRADE_MOUSE(name) UPGRADE_V1_MOUSE(name) KEYC_UNKNOWN,
-static const key_code upgrade_v1_footer_keys[] = {
-#include "upgrade-v1-keys.h"
+#endif
+/* The clients restored, attached once every part has restored. */
+struct upgrade_attach {
+	u_int		 client;
+	u_int		 session;
+	u_int		 last;
+	uint64_t	 flags;
 };
-#undef UPGRADE_MOUSE
-#undef UPGRADE_V1_MOUSE
-#undef UPGRADE_KEY
+static struct upgrade_attach	*upgrade_attaches;
+static u_int			 upgrade_nattaches;
 
-static void	upgrade_timer_callback(int, short, void *);
 
 #ifdef _WIN32
 typedef HANDLE upgrade_child;
 #else
-/*
- * On Linux and macOS the new build is started from this process and inherits every
- * descriptor handed over at the same number; these are the ones to keep open
- * across its exec.
- */
+/* The descriptors handed over are listed with handover_keep_fd. */
 typedef int upgrade_child;
-static int	*upgrade_fds;
-static u_int	 upgrade_nfds;
-
-static void
-upgrade_keep_fd(int fd)
-{
-	upgrade_fds = xreallocarray(upgrade_fds, upgrade_nfds + 1,
-	    sizeof *upgrade_fds);
-	upgrade_fds[upgrade_nfds++] = fd;
-}
 #endif
-
-static void printflike(1, 2)
-upgrade_set_status(const char *fmt, ...)
-{
-	va_list	ap;
-
-	free(upgrade_status);
-	va_start(ap, fmt);
-	xvasprintf(&upgrade_status, fmt, ap);
-	va_end(ap);
-	log_debug("upgrade: %s", upgrade_status);
-}
 
 /* Writing and reading the stream. */
 
@@ -217,28 +177,6 @@ upw_key(struct evbuffer *evb, key_code key)
 	upw_u64(evb, key & ~(KEYC_MASK_KEY|KEYC_MASK_MODIFIERS));
 }
 
-key_code
-upgrade_legacy_key(key_code key)
-{
-	key_code value = key & KEYC_MASK_KEY;
-	const key_code *keys;
-	size_t count;
-
-	if (upgrade_version != 1 || value < KEYC_BASE)
-		return (key);
-	if (upgrade_old_keys) {
-		keys = upgrade_v1_keys;
-		count = nitems(upgrade_v1_keys);
-	} else {
-		keys = upgrade_v1_footer_keys;
-		count = nitems(upgrade_v1_footer_keys);
-	}
-	value -= KEYC_BASE;
-	if (value >= count)
-		return (key);
-	return ((key & ~KEYC_MASK_KEY)|keys[value]);
-}
-
 /*
  * A key by its name. One this build has no key for, such as a Footer mouse
  * key the old build had (AGT-49), is KEYC_UNKNOWN, which the caller drops: a
@@ -250,8 +188,6 @@ upr_key(struct upgrade_reader *r)
 	key_code key, flags;
 	char *name;
 
-	if (upgrade_version == 1)
-		return (upgrade_legacy_key(upr_u64(r)));
 	name = upr_str(r);
 	flags = upr_u64(r);
 	if (name == NULL) {
@@ -472,42 +408,6 @@ upgrade_save_keys(struct evbuffer *evb)
 	evbuffer_free(o);
 }
 
-/* Version 1 predates named keys. The footer distinguishes its two layouts. */
-static int
-upgrade_legacy_has_footer(struct upgrade_reader *r)
-{
-	struct upgrade_reader copy = *r, o;
-	char *name, *value;
-	u_int n, i, kind, items, j;
-	int found = 0;
-
-	upr_obj(&copy, &o);
-	n = upr_u32(&o);
-	for (i = 0; i < n && !o.error; i++) {
-		name = upr_str(&o);
-		if (name != NULL && strcmp(name, "status-footer") == 0)
-			found = 1;
-		free(name);
-		kind = upr_u32(&o);
-		if (kind == 1)
-			upr_u64(&o);
-		else if (kind == 3) {
-			items = upr_u32(&o);
-			for (j = 0; j < items && !o.error; j++) {
-				upr_u32(&o);
-				value = upr_str(&o);
-				free(value);
-			}
-		} else {
-			value = upr_str(&o);
-			free(value);
-		}
-	}
-	if (copy.error || o.error)
-		r->error = 1;
-	return (found);
-}
-
 /* A key binding as an upgrade carries it. */
 struct upgrade_key {
 	char		*table;
@@ -589,18 +489,32 @@ upgrade_is_default(struct upgrade_key *k)
 {
 	struct key_table	*table;
 	struct key_binding	*bd;
-	char			*s;
+	char			*s, *given, *text;
 	int			 same;
 
 	if ((table = key_bindings_get_table(k->table, 0)) == NULL ||
 	    (bd = key_bindings_get_default(table, k->key)) == NULL)
 		return (0);
+	/*
+	 * The older build's text may spell the commands the old way, and from
+	 * tmux's release name a tab a window in its formats.
+	 */
+	if (upgrade_bridge) {
+		text = format_rename_old(k->cmd);
+		given = key_bindings_print_parsed(text, 1);
+		free(text);
+		free(cmd_old_kept_take());
+	} else
+		given = key_bindings_print_parsed(k->cmd, 0);
+	if (given == NULL)
+		return (0);
 	s = cmd_list_print(bd->cmdlist, 0);
-	same = (upgrade_same_string(s, k->cmd) &&
+	same = (upgrade_same_string(s, given) &&
 	    upgrade_same_string(bd->note, k->note) &&
 	    (bd->flags & KEY_BINDING_REPEAT) ==
 	    (k->flags & KEY_BINDING_REPEAT));
 	free(s);
+	free(given);
 	return (same);
 }
 
@@ -622,6 +536,21 @@ upgrade_take_default(const char *name, key_code key)
 	    dd->flags & KEY_BINDING_REPEAT, dd->cmdlist);
 }
 
+/* Say what a carried binding's translation kept as it was (the bridge). */
+static void
+upgrade_report_kept(struct upgrade_key *k)
+{
+	char	*kept;
+
+	if ((kept = cmd_old_kept_take()) == NULL)
+		return;
+	log_message("part of a key binding carried over from tmux's release "
+	    "names a command the old way and was kept as it was, so it fails "
+	    "when it runs: bind the key again", "table", k->table, "key",
+	    key_string_lookup_key(k->key, 0), "kept", kept, NULL);
+	free(kept);
+}
+
 /*
  * Take out every binding of this build's own, then put the old server's in.
  * One still as the old build's default becomes this build's default, or goes
@@ -639,6 +568,7 @@ upgrade_restore_keys(struct upgrade_reader *r)
 	struct cmd_parse_result	*pr;
 	struct cmd_parse_input	 pi;
 	key_code		*own = NULL;
+	char			*text;
 	u_int			 nkeys, nold = 0, n, i;
 	int			 defaults, untouched;
 
@@ -683,14 +613,42 @@ upgrade_restore_keys(struct upgrade_reader *r)
 		 */
 		memset(&pi, 0, sizeof pi);
 		pi.flags = CMD_PARSE_NOALIAS;
-		pr = cmd_parse_from_string(k->cmd, &pi);
+		/*
+		 * tmux's release (the cutover's bridge) printed its bindings
+		 * in the old names, and its formats name a tab a window: read
+		 * as this build names them, the binding prints by noun and
+		 * verb from then on.
+		 */
+		text = NULL;
+		if (upgrade_bridge) {
+			pi.flags |= CMD_PARSE_OLDNAMES;
+			text = format_rename_old(k->cmd);
+			/* Only this parse's notes: the comparisons made some. */
+			free(cmd_old_kept_take());
+		}
+		pr = cmd_parse_from_string(text != NULL ? text : k->cmd, &pi);
+		free(text);
+		if (upgrade_bridge)
+			upgrade_report_kept(k);
 		if (pr->status != CMD_PARSE_SUCCESS) {
 			/*
 			 * A command this build no longer has (display-panel,
 			 * AGT-49): the old build's default for the key
 			 * becomes this build's, as it would had it parsed.
+			 * One a person set is gone: said in the world's log
+			 * when it came from tmux's release, which the world
+			 * keeps for whoever looks after the hand-over.
 			 */
 			log_debug("%s: %s: %s", __func__, k->table, pr->error);
+			if (upgrade_bridge && !untouched) {
+				log_message("a key binding carried over from "
+				    "tmux's release isn't a command this build "
+				    "reads, so the key does nothing: bind it "
+				    "again",
+				    "table", k->table, "key",
+				    key_string_lookup_key(k->key, 0),
+				    "command", k->cmd, "error", pr->error, NULL);
+			}
 			free(pr->error);
 			if (untouched)
 				upgrade_take_default(k->table, k->key);
@@ -731,6 +689,9 @@ static void
 upgrade_save_screen(struct evbuffer *evb, struct screen *s)
 {
 	struct evbuffer	*o = evbuffer_new();
+#ifdef ENABLE_SIXEL
+	struct evbuffer	*ids = evbuffer_new();
+#endif
 
 	upw_str(o, s->title);
 	upw_str(o, s->path);
@@ -754,8 +715,10 @@ upgrade_save_screen(struct evbuffer *evb, struct screen *s)
 	upw_u32(o, s->saved_flags);
 	upw_data(o, s->tabs, bitstr_size(s->grid->sx));
 #ifdef ENABLE_SIXEL
-	image_upgrade_save(o, s);
+	image_upgrade_save(o, s, ids);
 	image_upgrade_save_pixels(o, s);
+	upw_obj(o, ids);
+	evbuffer_free(ids);
 #endif
 	upw_obj(evb, o);
 	evbuffer_free(o);
@@ -769,6 +732,10 @@ upgrade_restore_screen(struct upgrade_reader *r, struct screen *s)
 	char			*title, *path;
 	const void		*tabs;
 	size_t			 size;
+#ifdef ENABLE_SIXEL
+	struct image		**list = NULL;
+	u_int			 n = 0;
+#endif
 
 	upr_obj(r, &o);
 	title = upr_str(&o);
@@ -822,9 +789,12 @@ upgrade_restore_screen(struct upgrade_reader *r, struct screen *s)
 	/* A build before images were carried sent none, and one before the
 	 * virtual images' pixels no pixels. */
 	if (o.left != 0)
-		image_upgrade_restore(&o, s);
+		image_upgrade_restore(&o, s, &list, &n);
 	if (o.left != 0)
 		image_upgrade_restore_pixels(&o, s);
+	if (o.left != 0)
+		image_upgrade_restore_ids(&o, list, n);
+	free(list);
 #endif
 
 	if (o.error || s->cx > s->grid->sx || s->cy >= s->grid->sy ||
@@ -921,6 +891,66 @@ upgrade_restore_palette(struct upgrade_reader *r, struct colour_palette *p)
 	}
 }
 
+/*
+ * Input the old build kept for a pane's program (upgrade_stop_pane), held from
+ * reading the state until this build reads the console and gives it first.
+ */
+struct upgrade_input {
+	u_int		 pane;
+	struct evbuffer	*evb;
+};
+static struct upgrade_input	*upgrade_inputs;
+static u_int			 upgrade_ninputs;
+
+static void
+upgrade_keep_input(struct window_pane *wp, const void *data, size_t size)
+{
+	struct upgrade_input	*ui;
+
+	upgrade_inputs = xreallocarray(upgrade_inputs, upgrade_ninputs + 1,
+	    sizeof *upgrade_inputs);
+	ui = &upgrade_inputs[upgrade_ninputs++];
+	ui->pane = wp->id;
+	ui->evb = evbuffer_new();
+	evbuffer_add(ui->evb, data, size);
+}
+
+/* Input kept for a pane whose console isn't read again: nobody to give it. */
+static void
+upgrade_forget_input(void)
+{
+	u_int	i;
+
+	for (i = 0; i < upgrade_ninputs; i++)
+		evbuffer_free(upgrade_inputs[i].evb);
+	free(upgrade_inputs);
+	upgrade_inputs = NULL;
+	upgrade_ninputs = 0;
+}
+
+/* The console is read now: give the program what was kept for it, first. */
+static void
+upgrade_give_input(struct window_pane *wp)
+{
+	u_int	i;
+
+	for (i = 0; i < upgrade_ninputs; i++) {
+		if (upgrade_inputs[i].pane != wp->id)
+			continue;
+		log_debug("upgrade: %%%u given %zu bytes kept for it", wp->id,
+		    EVBUFFER_LENGTH(upgrade_inputs[i].evb));
+		if (wp->event != NULL)
+			bufferevent_write_buffer(wp->event, upgrade_inputs[i].evb);
+		evbuffer_free(upgrade_inputs[i].evb);
+		upgrade_inputs[i] = upgrade_inputs[--upgrade_ninputs];
+		break;
+	}
+	if (upgrade_ninputs == 0) {
+		free(upgrade_inputs);
+		upgrade_inputs = NULL;
+	}
+}
+
 static int
 upgrade_save_pane(struct evbuffer *evb, struct window_pane *wp,
     upgrade_child child)
@@ -929,6 +959,8 @@ upgrade_save_pane(struct evbuffer *evb, struct window_pane *wp,
 #ifdef _WIN32
 	struct win32_pty_handoff	 h;
 #endif
+	struct environ_entry		*ee;
+	u_int				 n;
 	int				 i;
 
 	upw_u32(o, wp->id);
@@ -972,7 +1004,7 @@ upgrade_save_pane(struct evbuffer *evb, struct window_pane *wp,
 	upw_u32(o, wp->fd != -1);
 	if (wp->fd != -1) {
 		upw_u32(o, wp->fd);
-		upgrade_keep_fd(wp->fd);
+		handover_keep_fd(wp->fd);
 	}
 #endif
 	upw_u32(o, wp->ictx != NULL);
@@ -981,6 +1013,35 @@ upgrade_save_pane(struct evbuffer *evb, struct window_pane *wp,
 	window_copy_upgrade_save(o, wp);
 	/* Last, so a build that doesn't know it ignores it (ATT-37). */
 	upw_u32(o, wp->at_spare_row);
+	/*
+	 * What the program hasn't been given yet (upgrade_stop_pane), for the
+	 * build that reads the console next to give it first; after the
+	 * spare-space row, so a build before TMUX-292 ignores it.
+	 */
+	if (wp->event != NULL) {
+		upw_data(o, EVBUFFER_DATA(bufferevent_get_output(wp->event)),
+		    EVBUFFER_LENGTH(bufferevent_get_output(wp->event)));
+	} else
+		upw_data(o, NULL, 0);
+	/*
+	 * Its program's start environment (what -e gave it), for the move's
+	 * respawn; after the input, so a build before it ignores it.
+	 */
+	n = 0;
+	if (wp->start_environ != NULL) {
+		for (ee = environ_first(wp->start_environ); ee != NULL;
+		    ee = environ_next(ee))
+			n++;
+	}
+	upw_u32(o, n);
+	if (n != 0) {
+		for (ee = environ_first(wp->start_environ); ee != NULL;
+		    ee = environ_next(ee)) {
+			upw_str(o, ee->name);
+			upw_str(o, ee->value);
+			upw_u32(o, ee->flags);
+		}
+	}
 	upw_obj(evb, o);
 	evbuffer_free(o);
 	return (0);
@@ -1000,9 +1061,11 @@ upgrade_read_pane(struct upgrade_reader *o, struct window_pane *wp, int moved)
 	struct win32_pty_handoff	 h;
 #endif
 	struct grid			*gd;
-	u_int				 xoff, yoff, flags;
-	int				 i;
-	char				*s;
+	u_int				 xoff, yoff, flags, n;
+	int				 i, envflags;
+	char				*s, *name, *value;
+	const void			*data;
+	size_t				 size;
 
 	wp->sx = upr_u32(o);
 	wp->sy = upr_u32(o);
@@ -1046,7 +1109,8 @@ upgrade_read_pane(struct upgrade_reader *o, struct window_pane *wp, int moved)
 	if (moved)
 		upr_obj(o, &skip);
 	else
-		options_upgrade_restore(o, wp->options);
+		options_upgrade_restore(o, wp->options,
+		    upgrade_bridge && !moved);
 	upgrade_restore_palette(o, &wp->palette);
 
 	/*
@@ -1090,13 +1154,42 @@ upgrade_read_pane(struct upgrade_reader *o, struct window_pane *wp, int moved)
 		wp->ictx = input_init(wp, NULL, &wp->palette, NULL);
 		input_upgrade_restore(o, wp->ictx, wp->base.hyperlinks);
 	}
-	if (upgrade_version >= 3)
-		window_copy_upgrade_read(o, wp);
+	window_copy_upgrade_read(o, wp);
 	/* A spare-space request, which a build before ATT-37 didn't write. */
-	if (upgrade_version >= 3 && o->left >= sizeof (uint32_t))
+	if (o->left >= sizeof (uint32_t))
 		wp->at_spare_row = upr_u32(o);
 	else
 		wp->at_spare_row = UINT_MAX;
+	/* What the program hasn't been given yet; none before TMUX-292. */
+	if (o->left >= sizeof (uint32_t)) {
+		data = upr_data(o, &size);
+		if (size != 0 && !o->error)
+			upgrade_keep_input(wp, data, size);
+	}
+	/* Its program's start environment; none before TMUX-299. */
+	if (wp->start_environ != NULL)
+		environ_free(wp->start_environ);
+	wp->start_environ = environ_create();
+	if (o->left >= sizeof (uint32_t)) {
+		n = upr_u32(o);
+		if (n > o->left)
+			o->error = 1;
+		for (i = 0; i < (int)n && !o->error; i++) {
+			name = upr_str(o);
+			value = upr_str(o);
+			envflags = (int)upr_u32(o);
+			if (name != NULL && !o->error) {
+				if (value == NULL)
+					environ_clear(wp->start_environ, name);
+				else {
+					environ_set(wp->start_environ, name,
+					    envflags, "%s", value);
+				}
+			}
+			free(name);
+			free(value);
+		}
+	}
 }
 
 static struct window_pane *
@@ -1209,7 +1302,7 @@ upgrade_restore_window(struct upgrade_reader *r)
 	upr_time(&o, &w->activity_time);
 	upr_time(&o, &w->creation_time);
 	upr_time(&o, &w->name_time);
-	options_upgrade_restore(&o, w->options);
+	options_upgrade_restore(&o, w->options, upgrade_bridge);
 	window_set_fill_character(w);
 
 	n = upr_u32(&o);
@@ -1312,7 +1405,7 @@ upgrade_restore_session(struct upgrade_reader *r)
 		upr_time(&o, &tv[i]);
 	flags = upr_u32(&o);
 	oo = options_create(global_s_options);
-	options_upgrade_restore(&o, oo);
+	options_upgrade_restore(&o, oo, upgrade_bridge);
 	env = environ_create();
 	upgrade_restore_environ(&o, env);
 	group = upr_str(&o);
@@ -1395,7 +1488,7 @@ upgrade_restore_session(struct upgrade_reader *r)
 	CLIENT_DEFAULTSOCKET|CLIENT_STARTSERVER|CLIENT_NOSTARTSERVER|	\
 	CLIENT_NOFORK|CLIENT_ACTIVEPANE|CLIENT_CONTROL_PAUSEAFTER|	\
 	CLIENT_CONTROL_WAITEXIT|CLIENT_NO_DETACH_ON_DESTROY|CLIENT_LOGIN|	\
-	CLIENT_LOWTRUST)
+	CLIENT_LOWTRUST|CLIENT_CELLS|CLIENT_TOOL)
 
 static int
 #ifdef _WIN32
@@ -1425,16 +1518,16 @@ upgrade_save_client(struct evbuffer *evb, struct client *c,
 	}
 #else
 	upw_u32(o, proc_peer_fd(c->peer));
-	upgrade_keep_fd(proc_peer_fd(c->peer));
+	handover_keep_fd(proc_peer_fd(c->peer));
 	upw_u32(o, c->fd != -1);
 	if (c->fd != -1) {
 		upw_u32(o, c->fd);
-		upgrade_keep_fd(c->fd);
+		handover_keep_fd(c->fd);
 	}
 	upw_u32(o, c->out_fd != -1);
 	if (c->out_fd != -1) {
 		upw_u32(o, c->out_fd);
-		upgrade_keep_fd(c->out_fd);
+		handover_keep_fd(c->out_fd);
 	}
 #endif
 	upw_u64(o, c->flags & UPGRADE_CLIENT_FLAGS);
@@ -1469,6 +1562,8 @@ upgrade_save_client(struct evbuffer *evb, struct client *c,
 	 */
 	upw_u32(o, (uint32_t)(c->tty.fg + 1));
 	upw_u32(o, (uint32_t)(c->tty.bg + 1));
+	/* Its number, by which the other parts refer to it. */
+	upw_u32(o, c->id);
 	upw_obj(evb, o);
 	evbuffer_free(o);
 	return (0);
@@ -1480,7 +1575,7 @@ upgrade_save_client(struct evbuffer *evb, struct client *c,
  * dropped. A build from before the panel wrote nothing here.
  */
 static void
-upgrade_skip_panel(struct upgrade_reader *o, u_int version)
+upgrade_skip_panel(struct upgrade_reader *o)
 {
 	u_int	 i, count;
 
@@ -1503,8 +1598,7 @@ upgrade_skip_panel(struct upgrade_reader *o, u_int version)
 		if (upr_u32(o))
 			upr_key(o);
 		free(upr_str(o));	/* command */
-		if (version >= 4)
-			free(upr_str(o));	/* command name */
+		free(upr_str(o));	/* command name */
 	}
 }
 
@@ -1517,7 +1611,6 @@ upgrade_restore_client(struct upgrade_reader *r)
 {
 	struct upgrade_reader	 o;
 	struct client		*c;
-	struct session		*s;
 #ifdef _WIN32
 	const void		*info;
 	size_t			 size;
@@ -1525,7 +1618,6 @@ upgrade_restore_client(struct upgrade_reader *r)
 	int			 fd;
 	u_int			 i, sx, sy, xpixel, ypixel, sid, lsid;
 	uint64_t		 flags;
-	char			*cause;
 
 	upr_obj(r, &o);
 #ifdef _WIN32
@@ -1557,7 +1649,9 @@ upgrade_restore_client(struct upgrade_reader *r)
 		c->out_fd = (int)upr_u32(&o);
 #endif
 	flags = upr_u64(&o);
-	c->flags |= flags | CLIENT_IDENTIFIED;
+	c->flags |= flags;
+	if (~flags & CLIENT_TOOL)
+		c->flags |= CLIENT_IDENTIFIED;
 	c->pid = (pid_t)upr_u32(&o);
 	c->term_name = upr_str(&o);
 	c->term_features = upr_u32(&o);
@@ -1597,6 +1691,14 @@ upgrade_restore_client(struct upgrade_reader *r)
 	if (upr_u32(&o)) {
 		control_start(c);
 		control_upgrade_restore(&o, c);
+	} else if (flags & CLIENT_CELLS) {
+		/*
+		 * A window: its tty at the size it had, showing what the old
+		 * build drew; its cells are the window's part's.
+		 */
+		client_window_tty(c->id);
+		tty_set_size(&c->tty, sx, sy, xpixel, ypixel);
+		c->tty.flags |= TTY_INHERITED;
 	} else if (c->fd != -1) {
 		if (tty_init(&c->tty, c) != 0) {
 			r->error = 1;
@@ -1608,29 +1710,126 @@ upgrade_restore_client(struct upgrade_reader *r)
 	}
 	c->tty.fg = (int)upr_u32(&o) - 1;
 	c->tty.bg = (int)upr_u32(&o) - 1;
-	upgrade_skip_panel(&o, upgrade_version);
+	/* A v6 record ends with the client's number; a v5 one has none. */
+	if (!upgrade_bridge)
+		server_client_set_id(c, upr_u32(&o));
+	/*
+	 * In a version 5 stream a tool's subscriptions follow: requests' part
+	 * takes them in the bridge (handover_old_client).
+	 */
+	if (upgrade_bridge && (flags & CLIENT_TOOL) && o.left != 0) {
+		handover_old_client_keep(c->id, o.p, o.left);
+		o.p += o.left;
+		o.left = 0;
+	}
+	upgrade_skip_panel(&o);
+	/* Then a window's drawing state: the window's part takes it. */
+	if (upgrade_bridge && (flags & CLIENT_CELLS) && !o.error &&
+	    o.left != 0) {
+		handover_old_client_keep(c->id, o.p, o.left);
+		o.p += o.left;
+		o.left = 0;
+	}
 	if (o.error) {
 		r->error = 1;
 		return;
 	}
 
-	s = session_find_by_id(sid);
-	if (s == NULL)
+	/*
+	 * Attached once every part has restored (upgrade_attach_clients): a
+	 * window's cells are the window's part's, and setting its session
+	 * recalculates sizes and draws as if they were there.
+	 */
+	if (session_find_by_id(sid) == NULL)
 		return;
-	if (server_client_open(c, &cause) != 0) {
-		log_debug("%s: %s", __func__, cause);
-		free(cause);
-		r->error = 1;
-		return;
+	upgrade_attaches = xreallocarray(upgrade_attaches, upgrade_nattaches + 1,
+	    sizeof *upgrade_attaches);
+	upgrade_attaches[upgrade_nattaches].client = c->id;
+	upgrade_attaches[upgrade_nattaches].session = sid;
+	upgrade_attaches[upgrade_nattaches].last = lsid;
+	upgrade_attaches[upgrade_nattaches].flags = flags;
+	upgrade_nattaches++;
+}
+
+/*
+ * The command clients the old build carried waiting on a channel, each waiting
+ * there again, and the channels signalled with nobody waiting (upgrade_save).
+ * A build before them wrote neither.
+ */
+static int
+upgrade_restore_waits(struct upgrade_reader *r)
+{
+	struct client	*c;
+	char		*name;
+	u_int		 n, i, id;
+
+	if (r->left == 0)
+		return (r->error ? -1 : 0);
+	n = upr_u32(r);
+	if (r->error || n > r->left)
+		return (-1);
+	for (i = 0; i < n && !r->error; i++) {
+		id = upr_u32(r);
+		if ((name = upr_str(r)) == NULL)
+			return (-1);
+		TAILQ_FOREACH(c, &clients, entry) {
+			if (c->id == id)
+				break;
+		}
+		if (c != NULL)
+			cmd_wait_for_carry(name, c);
+		free(name);
 	}
-	server_client_set_session(c, s);
-	if (~flags & CLIENT_FOCUSED)
-		c->flags &= ~CLIENT_FOCUSED;	/* set_session assumes focus */
-	c->last_session = session_find_by_id(lsid);
-	server_client_set_key_table(c, NULL);
-	c->flags |= CLIENT_ATTACHED;
-	if (c->flags & CLIENT_CONTROL)
-		control_ready(c);
+	n = upr_u32(r);
+	if (r->error || n > r->left)
+		return (-1);
+	for (i = 0; i < n && !r->error; i++) {
+		if ((name = upr_str(r)) == NULL)
+			return (-1);
+		cmd_wait_for_carry_woken(name);
+		free(name);
+	}
+	return (r->error ? -1 : 0);
+}
+
+/* Attach each restored client to its session, as the old build had it. */
+static int
+upgrade_attach_clients(char **cause)
+{
+	struct upgrade_attach	*ua;
+	struct client		*c;
+	struct session		*s;
+	u_int			 i;
+	int			 retval = 0;
+
+	for (i = 0; i < upgrade_nattaches && retval == 0; i++) {
+		ua = &upgrade_attaches[i];
+		TAILQ_FOREACH(c, &clients, entry) {
+			if (c->id == ua->client)
+				break;
+		}
+		if (c == NULL || (s = session_find_by_id(ua->session)) == NULL)
+			continue;
+		if (server_client_open(c, cause) != 0) {
+			log_debug("%s: %s", __func__, *cause);
+			free(*cause);
+			*cause = xstrdup("can't take over the clients");
+			retval = -1;
+			break;
+		}
+		server_client_set_session(c, s);
+		if (~ua->flags & CLIENT_FOCUSED)
+			c->flags &= ~CLIENT_FOCUSED; /* set_session assumes focus */
+		c->last_session = session_find_by_id(ua->last);
+		server_client_set_key_table(c, NULL);
+		c->flags |= CLIENT_ATTACHED;
+		if (c->flags & CLIENT_CONTROL)
+			control_ready(c);
+	}
+	free(upgrade_attaches);
+	upgrade_attaches = NULL;
+	upgrade_nattaches = 0;
+	return (retval);
 }
 
 /* Waiting for a quiet moment. */
@@ -1656,35 +1855,10 @@ upgrade_busy(void)
 		return (xstrdup("a command started by tmux is still running"));
 	if (server_pending_ttys() != 0)
 		return (xstrdup("a client is connecting"));
-	TAILQ_FOREACH(c, &clients, entry) {
-		if (c->flags & (CLIENT_DEAD|CLIENT_EXIT|CLIENT_SUSPENDED))
-			xasprintf(&reason, "client %s is closing", c->name);
-		else if (~c->flags & CLIENT_ATTACHED)
-			xasprintf(&reason, "a tmux command is running");
-		else if (c->tty_token != NULL)
-			xasprintf(&reason, "client %s is connecting", c->name);
-		else if (c->overlay_draw != NULL)
-			xasprintf(&reason, "a popup or menu is open");
-		else if (c->prompt_string != NULL)
-			xasprintf(&reason, "a prompt is open");
-		else if (c->keytable != NULL &&
-		    strcmp(c->keytable->name, "root") != 0)
-			xasprintf(&reason, "key table %s is in use",
-			    c->keytable->name);
-		else if (!RB_EMPTY(&c->files))
-			xasprintf(&reason, "client %s is reading a file",
-			    c->name);
-		else if (proc_peer_read_pending(c->peer) ||
-		    ((c->flags & CLIENT_TERMINAL) && c->tty.in != NULL &&
-		    EVBUFFER_LENGTH(c->tty.in) != 0))
-			xasprintf(&reason, "client %s is sending keys",
-			    c->name);
-		else if ((c->flags & CLIENT_CONTROL) && !control_all_done(c))
-			xasprintf(&reason, "client %s has output waiting",
-			    c->name);
-		if (reason != NULL)
-			return (reason);
-	}
+	/*
+	 * Panes first: a client running a command is often the one asking for
+	 * the status (display -p), and would hide what holds the move.
+	 */
 	RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
 		if (!window_copy_upgrade_carries(wp)) {
 			xasprintf(&reason, "pane %%%u is in %s", wp->id,
@@ -1700,6 +1874,47 @@ upgrade_busy(void)
 		else if (wp->fd != -1 && wp->win32_pty == NULL)
 			xasprintf(&reason, "pane %%%u has no console", wp->id);
 #endif
+		if (reason != NULL)
+			return (reason);
+	}
+	TAILQ_FOREACH(c, &clients, entry) {
+		if (c->flags & (CLIENT_DEAD|CLIENT_EXIT|CLIENT_SUSPENDED))
+			xasprintf(&reason, "client %s is closing", c->name);
+		else if (c->flags & CLIENT_TOOL) {
+			/* A tool's request: requests' part says. */
+		} else if ((c->flags & CLIENT_CELLS) &&
+		    ((c->tty.flags & TTY_OSC52QUERY) ||
+		    !TAILQ_EMPTY(&c->input_requests)))
+			xasprintf(&reason, "window %s is asked for its clipboard",
+			    c->name);
+		else if (~c->flags & CLIENT_ATTACHED) {
+			/* One waiting on a channel, and only that, is carried. */
+			if (cmd_wait_for_client_channel(c) == NULL)
+				xasprintf(&reason, "a tmux command is running");
+		}
+		else if (c->tty_token != NULL)
+			xasprintf(&reason, "client %s is connecting", c->name);
+		else if (c->overlay_draw != NULL)
+			xasprintf(&reason, "client %s has a %s open", c->name,
+			    popup_present(c) ? "popup" : "menu");
+		else if (c->prompt_string != NULL)
+			xasprintf(&reason, "client %s has a prompt open",
+			    c->name);
+		else if (c->keytable != NULL &&
+		    strcmp(c->keytable->name, "root") != 0)
+			xasprintf(&reason, "client %s is in key table %s",
+			    c->name, c->keytable->name);
+		else if (!RB_EMPTY(&c->files))
+			xasprintf(&reason, "client %s is reading a file",
+			    c->name);
+		else if (proc_peer_read_pending(c->peer) ||
+		    ((c->flags & CLIENT_TERMINAL) && c->tty.in != NULL &&
+		    EVBUFFER_LENGTH(c->tty.in) != 0))
+			xasprintf(&reason, "client %s is sending keys",
+			    c->name);
+		else if ((c->flags & CLIENT_CONTROL) && !control_all_done(c))
+			xasprintf(&reason, "client %s has output waiting",
+			    c->name);
 		if (reason != NULL)
 			return (reason);
 	}
@@ -1763,28 +1978,36 @@ upgrade_flush_clients(void)
 #ifdef _WIN32
 /*
  * Stop reading every console and read what is left in its bridge, so the new
- * server starts at the next byte. Replies the parser makes go straight to the
- * console, behind what was already queued.
+ * server starts at the next byte. Nothing is written to the console here:
+ * input it hasn't taken yet, what was still to send it and the replies the
+ * parser makes stay in the pane's output buffer, in that order, and go in the
+ * state for the build that reads the console next (upgrade_save_pane), or
+ * back to it if the hand-over fails. Writing them here waited forever on a
+ * console blocked on output nobody read any more, the old and new builds each
+ * waiting on the other (TMUX-292).
  */
 static void
 upgrade_stop_pane(struct window_pane *wp)
 {
-	struct evbuffer		*evb, *out;
+	struct evbuffer		*evb, *left, *out;
+	char			 id[16];
 
 	evb = evbuffer_new();
+	left = evbuffer_new();
 	bufferevent_disable(wp->event, EV_READ|EV_WRITE);
 	out = bufferevent_get_output(wp->event);
-	upgrade_send_all(wp->fd, out);
-	win32_pty_stop(wp->win32_pty, evb);
-	log_debug("upgrade: %%%u stopped with %zu bytes left", wp->id,
-	    EVBUFFER_LENGTH(evb));
+	if (win32_pty_stop(wp->win32_pty, evb, left) != 0) {
+		xsnprintf(id, sizeof id, "%%%u", wp->id);
+		log_event("upgrade-server hands over", "step",
+		    "a pane's console didn't take its input in 5 s; what it hasn't "
+		    "taken goes to the new build", "pane", id, (char *)NULL);
+	}
+	evbuffer_prepend_buffer(out, left);
+	evbuffer_free(left);
+	log_debug("upgrade: %%%u stopped with %zu bytes left, %zu to send",
+	    wp->id, EVBUFFER_LENGTH(evb), EVBUFFER_LENGTH(out));
 	window_pane_upgrade_feed(wp, evb);
 	evbuffer_free(evb);
-	if (EVBUFFER_LENGTH(out) != 0) {
-		win32_pty_write(wp->win32_pty, EVBUFFER_DATA(out),
-		    EVBUFFER_LENGTH(out));
-		evbuffer_drain(out, EVBUFFER_LENGTH(out));
-	}
 	wp->fd = -1;
 }
 
@@ -1799,18 +2022,28 @@ upgrade_stop_panes(void)
 	}
 }
 
-/* Read a console again after a handover that did not happen. */
+/*
+ * Read a console again after a handover that did not happen, giving it first
+ * what upgrade_stop_pane kept for it.
+ */
 static void
 upgrade_resume_pane(struct window_pane *wp)
 {
+	struct evbuffer	*kept;
+
+	kept = evbuffer_new();
+	evbuffer_add_buffer(kept, bufferevent_get_output(wp->event));
 	bufferevent_free(wp->event);
 	wp->event = NULL;
 	wp->fd = win32_pty_resume(wp->win32_pty);
 	if (wp->fd == -1) {
 		wp->flags |= PANE_EXITED;
+		evbuffer_free(kept);
 		return;
 	}
 	window_pane_upgrade_event(wp);
+	bufferevent_write_buffer(wp->event, kept);
+	evbuffer_free(kept);
 }
 
 static void
@@ -1874,43 +2107,18 @@ upgrade_save(struct evbuffer *evb, int child, int child_pid, char **cause)
 	struct window		*w;
 	struct session		*s;
 	struct client		*c;
-#ifdef _WIN32
-	WSAPROTOCOL_INFOW	 info;
-	uint64_t		 pipe;
-	uint16_t		 port;
-	char			*nonces;
-#endif
-	u_int			 n, next_window, next_pane;
-
-	upw_str(evb, UPGRADE_MAGIC);
-	upw_u32(evb, UPGRADE_VERSION);
-	upw_u32(evb, PROTOCOL_VERSION);
+	u_int			 n, i, next_window, next_pane;
+	char			**woken;
+	const char		*name;
 
 	o = evbuffer_new();
-#ifdef _WIN32
-	if (win32_ipc_export(child, &pipe, &port, &nonces) != 0 ||
-	    win32_socket_export(server_listen_fd(), child_pid, &info) != 0) {
-		evbuffer_free(o);
-		*cause = xstrdup("can't hand over the server's socket");
-		return (-1);
-	}
-	log_debug("upgrade: socket and pipe handed over");
-	upw_u64(o, pipe);
-	upw_u32(o, port);
-	upw_str(o, nonces);
-	free(nonces);
-	upw_data(o, &info, sizeof info);
-#else
-	upw_u32(o, server_listen_fd());
-	upgrade_keep_fd(server_listen_fd());
-#endif
-	upw_obj(evb, o);
-
 	window_get_next_ids(&next_window, &next_pane);
 	upw_time(o, &start_time);
 	upw_u32(o, next_session_id);
 	upw_u32(o, next_window);
 	upw_u32(o, next_pane);
+	/* Client numbers, carried from stream v6 (a v5 stream has none). */
+	upw_u32(o, server_client_get_next_id());
 	upw_obj(evb, o);
 	evbuffer_free(o);
 
@@ -1949,597 +2157,314 @@ upgrade_save(struct evbuffer *evb, int child, int child_pid, char **cause)
 			return (-1);
 		}
 	}
+
+	/*
+	 * Then the command clients waiting on a channel, by number, with it, and
+	 * the channels signalled with nobody waiting (cmd-wait-for.c), which a
+	 * build before them neither wrote nor reads.
+	 */
+	n = 0;
+	TAILQ_FOREACH(c, &clients, entry)
+		n += (cmd_wait_for_client_channel(c) != NULL);
+	upw_u32(evb, n);
+	TAILQ_FOREACH(c, &clients, entry) {
+		if ((name = cmd_wait_for_client_channel(c)) == NULL)
+			continue;
+		upw_u32(evb, c->id);
+		upw_str(evb, name);
+	}
+	n = cmd_wait_for_woken(&woken);
+	upw_u32(evb, n);
+	for (i = 0; i < n; i++) {
+		upw_str(evb, woken[i]);
+		free(woken[i]);
+	}
+	free(woken);
 	return (0);
 }
 
+/*
+ * The sessions part of the move (docs/split/interfaces.md 4.2): the core's own
+ * objects, which the conductor (the move) asks for in its order. Its version 1
+ * is laid out as the whole of a version 5 stream after the frame, so the
+ * cutover's bridge reads the old build's stream with the same code.
+ */
+
+/*
+ * The platform's part (interfaces.md 4.2, 4.8): the listening socket, and on
+ * Windows the discovery pipes and the jobs' completion port, handed to the new
+ * process, and the records the platform keeps across a move (its state, which
+ * it sets and reads through platform_state_*: the names port, the jobs not yet
+ * told, the ended processes). The platform names nothing above it, so the core
+ * registers its part from the platform's own calls.
+ */
+struct platform_state {
+	char	*name;
+	char	*value;
+};
+static struct platform_state	*platform_states;
+static u_int			 platform_nstates;
+
+const char *
+handover_platform_state_get(const char *name)
+{
+	u_int	i;
+
+	for (i = 0; i < platform_nstates; i++) {
+		if (strcmp(platform_states[i].name, name) == 0)
+			return (platform_states[i].value);
+	}
+	return (NULL);
+}
+
+void
+handover_platform_state_remove(const char *name)
+{
+	u_int	i;
+
+	for (i = 0; i < platform_nstates; i++) {
+		if (strcmp(platform_states[i].name, name) != 0)
+			continue;
+		free(platform_states[i].name);
+		free(platform_states[i].value);
+		platform_states[i] = platform_states[--platform_nstates];
+		return;
+	}
+}
+
+void
+handover_platform_state_set(const char *name, const char *value)
+{
+	handover_platform_state_remove(name);
+	platform_states = xreallocarray(platform_states, platform_nstates + 1,
+	    sizeof *platform_states);
+	platform_states[platform_nstates].name = xstrdup(name);
+	platform_states[platform_nstates].value = xstrdup(value);
+	platform_nstates++;
+}
+
+static void
+platform_states_clear(void)
+{
+	while (platform_nstates != 0)
+		handover_platform_state_remove(platform_states[0].name);
+}
+
+/* What the restore read, for adopt (the pipes). */
 #ifdef _WIN32
-/* Start the new build, with the two pipes it talks to us on. */
+static uint64_t		 platform_pipe, platform_low;
+static uint32_t		 platform_port;
+static char		*platform_nonces;
+#endif
+
 static int
-upgrade_spawn(HANDLE state, HANDLE ack, PROCESS_INFORMATION *pi,
+platform_part_save(struct handover_writer *w,
+    const struct handover_child *child, char **cause)
+{
+	u_int			 i;
+#ifdef _WIN32
+	WSAPROTOCOL_INFOW	 info;
+	uint64_t		 pipe, low;
+	uint16_t		 port;
+	char			*nonces;
+
+	if (win32_ipc_export(child->process, &pipe, &port, &nonces, &low) != 0 ||
+	    win32_socket_export(server_listen_fd(), (DWORD)child->pid,
+	    &info) != 0) {
+		*cause = xstrdup("can't hand over the server's socket");
+		return (-1);
+	}
+	log_debug("upgrade: socket and pipes handed over");
+	handover_put_u64(w, pipe);
+	handover_put_u32(w, port);
+	handover_put_str(w, nonces);
+	free(nonces);
+	handover_put_u64(w, low);
+	handover_put_data(w, &info, sizeof info);
+
+	/* The jobs' completion port, which they tell and no other. */
+	platform_states_clear();
+	win32_pane_names_export(child->process);
+#else
+	(void)child;
+	(void)cause;
+	handover_put_u32(w, server_listen_fd());
+	handover_keep_fd(server_listen_fd());
+#endif
+	handover_put_u32(w, platform_nstates);
+	for (i = 0; i < platform_nstates; i++) {
+		handover_put_str(w, platform_states[i].name);
+		handover_put_str(w, platform_states[i].value);
+	}
+	/* Saved for the new build; this one carries on keeping its own. */
+	platform_states_clear();
+	return (0);
+}
+
+static int
+platform_part_restore(struct handover_reader *r, uint32_t version,
     char **cause)
 {
-	STARTUPINFOEXA	 si;
-	SIZE_T		 size = 0;
-	HANDLE		 inherit[2] = { state, ack };
-	DWORD		 flags;
-	char		 env[64], *cmdline;
-	int		 ok;
+	u_int		 n, i;
+	char		*name, *value;
+	int		 fd;
+#ifdef _WIN32
+	const void	*info;
+	size_t		 size;
+#endif
 
-	snprintf(env, sizeof env, "%llu,%llu",
-	    (unsigned long long)(uintptr_t)state,
-	    (unsigned long long)(uintptr_t)ack);
-	xasprintf(&cmdline, "\"%s\" %s%s-D -S \"%s\"", upgrade_exe,
-	    log_get_level() > 0 ? "-v " : "", log_get_level() > 1 ? "-v " : "",
-	    socket_path);
+	/* The bridge: sessions reads them where a v5 stream has them. */
+	if (HANDOVER_IS_OLD(version))
+		return (0);
 
-	memset(&si, 0, sizeof si);
-	si.StartupInfo.cb = sizeof si;
-	InitializeProcThreadAttributeList(NULL, 2, 0, &size);
-	si.lpAttributeList = xmalloc(size);
-	InitializeProcThreadAttributeList(si.lpAttributeList, 2, 0, &size);
-	UpdateProcThreadAttribute(si.lpAttributeList, 0,
-	    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit, sizeof inherit, NULL,
-	    NULL);
-	win32_leave_package(si.lpAttributeList);
-
-	SetEnvironmentVariableA("TMUX_UPGRADE", env);
-	flags = DETACHED_PROCESS|CREATE_NO_WINDOW|EXTENDED_STARTUPINFO_PRESENT;
-	ok = CreateProcessA(NULL, cmdline, NULL, NULL, TRUE,
-	    flags|CREATE_BREAKAWAY_FROM_JOB, NULL, NULL, &si.StartupInfo, pi);
-	if (!ok && GetLastError() == ERROR_ACCESS_DENIED) {
-		ok = CreateProcessA(NULL, cmdline, NULL, NULL, TRUE, flags,
-		    NULL, NULL, &si.StartupInfo, pi);
+#ifdef _WIN32
+	platform_pipe = handover_get_u64(r);
+	platform_port = handover_get_u32(r);
+	platform_nonces = handover_get_str(r);
+	platform_low = handover_get_u64(r);
+	info = handover_get_data(r, &size);
+	if (handover_failed(r) || size != sizeof (WSAPROTOCOL_INFOW) ||
+	    (fd = win32_socket_import(info)) == -1) {
+		*cause = xstrdup("can't take over the server's socket");
+		return (-1);
 	}
-	if (!ok)
-		xasprintf(cause, "can't start %s (error %lu)", upgrade_exe,
-		    GetLastError());
-	SetEnvironmentVariableA("TMUX_UPGRADE", NULL);
-
-	DeleteProcThreadAttributeList(si.lpAttributeList);
-	free(si.lpAttributeList);
-	free(cmdline);
-	return (ok ? 0 : -1);
-}
-
-static int
-upgrade_write_all(HANDLE h, const void *data, size_t size)
-{
-	const char	*p = data;
-	DWORD		 n;
-
-	while (size != 0) {
-		if (!WriteFile(h, p, size > 65536 ? 65536 : (DWORD)size, &n,
-		    NULL))
-			return (-1);
-		p += n;
-		size -= n;
+#else
+	fd = (int)handover_get_u32(r);
+	if (handover_failed(r)) {
+		*cause = xstrdup("can't take over the server's socket");
+		return (-1);
 	}
+	fcntl(fd, F_SETFD, FD_CLOEXEC);
+#endif
+	handover_set_listen(fd);
+
+	n = handover_get_u32(r);
+	if (handover_failed(r) || n > handover_left(r)) {
+		*cause = xstrdup("can't read the platform's records");
+		return (-1);
+	}
+	for (i = 0; i < n; i++) {
+		name = handover_get_str(r);
+		value = handover_get_str(r);
+		if (name != NULL && value != NULL)
+			handover_platform_state_set(name, value);
+		free(name);
+		free(value);
+	}
+#ifdef _WIN32
+	win32_pane_names_import();
+#endif
 	return (0);
 }
 
-/*
- * The state goes from a thread so a new server that stops reading can't hold
- * this one up: the wait for its answer times out and ends it.
- */
-struct upgrade_write {
-	HANDLE		 h;
-	const void	*data;
-	uint64_t	 size;
+static int
+platform_part_adopt(char **cause)
+{
+#ifdef _WIN32
+	if (win32_ipc_import(world_socket_path(), platform_pipe, platform_port,
+	    platform_nonces, platform_low) != 0) {
+		*cause = xstrdup("can't take over the discovery pipe");
+		return (-1);
+	}
+	free(platform_nonces);
+	platform_nonces = NULL;
+#else
+	(void)cause;
+#endif
+	return (0);
+}
+
+static void
+platform_part_resume(void)
+{
+#ifdef _WIN32
+	win32_ipc_resume();
+#endif
+}
+
+static const struct handover_part platform_part = {
+	.name = "platform",
+	.version = 1,
+	.oldest = 1,
+	.may_start_empty = 0,
+
+	.save = platform_part_save,
+	.resume = platform_part_resume,
+
+	.restore = platform_part_restore,
+	.adopt = platform_part_adopt,
 };
 
-static DWORD WINAPI
-upgrade_writer(LPVOID arg)
+
+static char *
+sessions_busy(void)
 {
-	struct upgrade_write	*uw = arg;
-
-	if (upgrade_write_all(uw->h, &uw->size, sizeof uw->size) == 0)
-		upgrade_write_all(uw->h, uw->data, (size_t)uw->size);
-	return (0);
-}
-
-/* Wait for the new server's line: "ok" once it holds everything. */
-static int
-upgrade_wait_ack(HANDLE ack, HANDLE child, char **cause)
-{
-	uint64_t	 start = get_timer();
-	char		 line[512];
-	size_t		 len = 0;
-	DWORD		 avail, n;
-
-	for (;;) {
-		if (PeekNamedPipe(ack, NULL, 0, NULL, &avail, NULL) &&
-		    avail != 0) {
-			if (!ReadFile(ack, line + len, 1, &n, NULL) || n == 0)
-				break;
-			if (line[len] == '\n') {
-				line[len] = '\0';
-				if (strcmp(line, "ok") == 0)
-					return (0);
-				*cause = xstrdup(line);
-				return (-1);
-			}
-			if (++len == sizeof line - 1)
-				break;
-			continue;
-		}
-		if (WaitForSingleObject(child, 10) == WAIT_OBJECT_0) {
-			*cause = xstrdup("the new server exited");
-			return (-1);
-		}
-		if (get_timer() - start > UPGRADE_ACK_TIMEOUT) {
-			*cause = xstrdup("the new server did not answer");
-			return (-1);
-		}
-	}
-	*cause = xstrdup("lost the new server");
-	return (-1);
+	return (upgrade_busy());
 }
 
 static int
-upgrade_run(char **cause)
+sessions_prepare(char **cause)
 {
-	SECURITY_ATTRIBUTES	 sa = { sizeof sa, NULL, TRUE };
-	PROCESS_INFORMATION	 pi;
-	HANDLE			 state_r, state_w, ack_r, ack_w, writer;
-	struct evbuffer		*evb;
-	struct client		*c;
-	struct upgrade_write	 uw;
-
 	if (upgrade_flush_clients() != 0) {
 		*cause = xstrdup("a client is not reading");
 		return (-1);
 	}
 	status_prompt_save_history();
-
-	if (!CreatePipe(&state_r, &state_w, &sa, 0)) {
-		*cause = xstrdup("can't create a pipe");
-		return (-1);
-	}
-	if (!CreatePipe(&ack_r, &ack_w, &sa, 0)) {
-		CloseHandle(state_r);
-		CloseHandle(state_w);
-		*cause = xstrdup("can't create a pipe");
-		return (-1);
-	}
-	SetHandleInformation(state_w, HANDLE_FLAG_INHERIT, 0);
-	SetHandleInformation(ack_r, HANDLE_FLAG_INHERIT, 0);
-
-	if (upgrade_spawn(state_r, ack_w, &pi, cause) != 0) {
-		CloseHandle(state_r);
-		CloseHandle(state_w);
-		CloseHandle(ack_r);
-		CloseHandle(ack_w);
-		return (-1);
-	}
-	CloseHandle(state_r);
-	CloseHandle(ack_w);
-
-	log_debug("upgrade: started %s (pid %lu)", upgrade_exe, pi.dwProcessId);
-	upgrade_stop_panes();
-	evb = evbuffer_new();
-	writer = NULL;
-	if (upgrade_save(evb, pi.hProcess, pi.dwProcessId, cause) == 0) {
-		uw.h = state_w;
-		uw.size = EVBUFFER_LENGTH(evb);
-		uw.data = EVBUFFER_DATA(evb);
-		writer = CreateThread(NULL, 0, upgrade_writer, &uw, 0, NULL);
-		if (writer == NULL)
-			*cause = xstrdup("can't send the new server its state");
-	}
-	log_debug("upgrade: state is %zu bytes", EVBUFFER_LENGTH(evb));
-
-	if (*cause == NULL && upgrade_wait_ack(ack_r, pi.hProcess, cause) == 0) {
-		/*
-		 * The new server holds every console and socket now. Nothing
-		 * here may close one on the way out, so no exit handlers run.
-		 */
-		log_debug("upgrade: handed over to %s (pid %lu)", upgrade_exe,
-		    pi.dwProcessId);
-		flight_end("handed over to %lu", pi.dwProcessId);
-		TerminateProcess(GetCurrentProcess(), 0);
-	}
-
-	TerminateProcess(pi.hProcess, 1);
-	WaitForSingleObject(pi.hProcess, 5000);
-	if (writer != NULL) {
-		WaitForSingleObject(writer, INFINITE);
-		CloseHandle(writer);
-	}
-	CloseHandle(state_w);
-	evbuffer_free(evb);
-	CloseHandle(pi.hProcess);
-	CloseHandle(pi.hThread);
-	CloseHandle(ack_r);
-	upgrade_resume_panes();
-	win32_ipc_resume();
-	TAILQ_FOREACH(c, &clients, entry)
-		server_redraw_client(c);
-	return (-1);
-}
-#else
-/*
- * Start the new build as a child of this server, which it outlives. It keeps
- * every descriptor handed over at the same number, and the state pipe and
- * the answer pipe besides.
- */
-static pid_t
-upgrade_spawn(int state, int ack, char **cause)
-{
-	char	 env[64], *argv[6];
-	pid_t	 pid;
-	u_int	 i;
-	int	 argc = 0;
-
-	argv[argc++] = upgrade_exe;
-	if (log_get_level() > 0)
-		argv[argc++] = (char *)"-v";
-	if (log_get_level() > 1)
-		argv[argc++] = (char *)"-v";
-	argv[argc++] = (char *)"-D";
-	argv[argc++] = (char *)"-S";
-	argv[argc++] = (char *)socket_path;
-	argv[argc] = NULL;
-
-	switch (pid = fork()) {
-	case -1:
-		xasprintf(cause, "can't fork: %s", strerror(errno));
-		return (-1);
-	case 0:
-		for (i = 0; i < upgrade_nfds; i++)
-			fcntl(upgrade_fds[i], F_SETFD, 0);
-		fcntl(state, F_SETFD, 0);
-		fcntl(ack, F_SETFD, 0);
-		snprintf(env, sizeof env, "%d,%d", state, ack);
-		setenv("TMUX_UPGRADE", env, 1);
-		setsid();
-		execv(upgrade_exe, argv);
-		_exit(127);
-	}
-	return (pid);
-}
-
-static int
-upgrade_write_all(int fd, const void *data, size_t size)
-{
-	const char	*p = data;
-	ssize_t		 n;
-
-	while (size != 0) {
-		n = write(fd, p, size);
-		if (n == -1 && errno == EINTR)
-			continue;
-		if (n <= 0)
-			return (-1);
-		p += n;
-		size -= n;
-	}
 	return (0);
 }
 
-/* Wait for the new server's line: "ok" once it holds everything. */
 static int
-upgrade_wait_ack(int ack, char **cause)
+sessions_quiesce(__unused char **cause)
 {
-	uint64_t	 start = get_timer();
-	struct pollfd	 pfd = { .fd = ack, .events = POLLIN };
-	char		 line[512];
-	size_t		 len = 0;
-	ssize_t		 n;
-
-	for (;;) {
-		if (get_timer() - start > UPGRADE_ACK_TIMEOUT) {
-			*cause = xstrdup("the new server did not answer");
-			return (-1);
-		}
-		if (poll(&pfd, 1, 100) <= 0)
-			continue;
-		n = read(ack, line + len, 1);
-		if (n == -1 && errno == EINTR)
-			continue;
-		if (n <= 0) {
-			*cause = xstrdup("the new server exited");
-			return (-1);
-		}
-		if (line[len] == '\n') {
-			line[len] = '\0';
-			if (strcmp(line, "ok") == 0)
-				return (0);
-			*cause = xstrdup(line);
-			return (-1);
-		}
-		if (++len == sizeof line - 1) {
-			*cause = xstrdup("lost the new server");
-			return (-1);
-		}
-	}
+	log_event("upgrade-server hands over", "step", "stopping the panes' "
+	    "consoles", (char *)NULL);
+	upgrade_stop_panes();
+	return (0);
 }
 
 static int
-upgrade_run(char **cause)
+sessions_save(struct handover_writer *w, const struct handover_child *child,
+    char **cause)
 {
-	struct evbuffer	*evb;
+#ifdef _WIN32
+	return (upgrade_save((struct evbuffer *)w, child->process,
+	    (DWORD)child->pid, cause));
+#else
+	(void)child;
+	return (upgrade_save((struct evbuffer *)w, -1, -1, cause));
+#endif
+}
+
+static void
+sessions_resume(void)
+{
 	struct client	*c;
-	int		 state[2], ack[2];
-	pid_t		 pid;
-	uint64_t	 size;
 
-	if (upgrade_flush_clients() != 0) {
-		*cause = xstrdup("a client is not reading");
-		return (-1);
-	}
-	status_prompt_save_history();
-
-	free(upgrade_fds);
-	upgrade_fds = NULL;
-	upgrade_nfds = 0;
-	upgrade_stop_panes();
-	evb = evbuffer_new();
-	if (upgrade_save(evb, -1, -1, cause) != 0)
-		goto resume;
-	log_debug("upgrade: state is %zu bytes", EVBUFFER_LENGTH(evb));
-
-	if (pipe(state) != 0) {
-		*cause = xstrdup("can't create a pipe");
-		goto resume;
-	}
-	if (pipe(ack) != 0) {
-		close(state[0]);
-		close(state[1]);
-		*cause = xstrdup("can't create a pipe");
-		goto resume;
-	}
-	fcntl(state[1], F_SETFD, FD_CLOEXEC);
-	fcntl(ack[0], F_SETFD, FD_CLOEXEC);
-	pid = upgrade_spawn(state[0], ack[1], cause);
-	close(state[0]);
-	close(ack[1]);
-	if (pid == -1) {
-		close(state[1]);
-		close(ack[0]);
-		goto resume;
-	}
-	log_debug("upgrade: started %s (pid %ld)", upgrade_exe, (long)pid);
-
-	size = EVBUFFER_LENGTH(evb);
-	if (upgrade_write_all(state[1], &size, sizeof size) != 0 ||
-	    upgrade_write_all(state[1], EVBUFFER_DATA(evb), size) != 0)
-		*cause = xstrdup("can't send the new server its state");
-	close(state[1]);
-
-	if (*cause == NULL && upgrade_wait_ack(ack[0], cause) == 0) {
-		/*
-		 * The new server holds every pty and socket now. Nothing here
-		 * may close one on the way out, so no exit handlers run.
-		 */
-		log_debug("upgrade: handed over to %s (pid %ld)", upgrade_exe,
-		    (long)pid);
-		flight_end("handed over to %ld", (long)pid);
-		_exit(0);
-	}
-	kill(pid, SIGKILL);
-	close(ack[0]);
-
-resume:
-	evbuffer_free(evb);
 	upgrade_resume_panes();
 	TAILQ_FOREACH(c, &clients, entry)
 		server_redraw_client(c);
-	return (-1);
-}
-#endif
-
-static void
-upgrade_timer_callback(__unused int fd, __unused short events,
-    __unused void *data)
-{
-	struct timeval	 tv = { .tv_sec = 1 };
-	char		*reason, *cause = NULL;
-
-	if (upgrade_exe == NULL)
-		return;
-	if ((reason = upgrade_busy()) != NULL) {
-		upgrade_set_status("waiting: %s", reason);
-		free(reason);
-		evtimer_add(&upgrade_timer, &tv);
-		return;
-	}
-	if (upgrade_run(&cause) != 0) {
-		upgrade_set_status("failed: %s", cause);
-		server_add_message("upgrade to %s failed: %s", upgrade_exe,
-		    cause);
-		free(cause);
-	}
-	free(upgrade_exe);
-	upgrade_exe = NULL;
-}
-
-/* Ask for the server to move to another build once it is quiet. */
-int
-server_upgrade_request(const char *exe, char **cause)
-{
-	struct timeval	tv = { 0 };
-#ifdef _WIN32
-	DWORD		attr;
-
-	attr = GetFileAttributesA(exe);
-	if (attr == INVALID_FILE_ATTRIBUTES ||
-	    (attr & FILE_ATTRIBUTE_DIRECTORY)) {
-		xasprintf(cause, "no such file: %s", exe);
-		return (-1);
-	}
-#else
-	if (*exe != '/' || access(exe, X_OK) != 0) {
-		xasprintf(cause, "no such file: %s", exe);
-		return (-1);
-	}
-#endif
-	free(upgrade_exe);
-	upgrade_exe = xstrdup(exe);
-	upgrade_set_status("waiting");
-	if (!event_initialized(&upgrade_timer))
-		evtimer_set(&upgrade_timer, upgrade_timer_callback, NULL);
-	evtimer_add(&upgrade_timer, &tv);
-	return (0);
-}
-
-/* "", "waiting[: reason]" or "failed: reason". */
-const char *
-server_upgrade_status(void)
-{
-	return (upgrade_status == NULL ? "" : upgrade_status);
-}
-
-/* The new server's side. */
-
-#ifdef _WIN32
-typedef HANDLE upgrade_pipe;
-#else
-typedef int upgrade_pipe;
-#endif
-
-static void
-upgrade_answer(upgrade_pipe ack, const char *line)
-{
-	upgrade_write_all(ack, line, strlen(line));
-	upgrade_write_all(ack, "\n", 1);
-}
-
-#ifdef _WIN32
-static int
-upgrade_read_state(HANDLE state, u_char **data, size_t *size)
-{
-	uint64_t	 n;
-	size_t		 done = 0;
-	DWORD		 got;
-
-	if (!ReadFile(state, &n, sizeof n, &got, NULL) || got != sizeof n ||
-	    n > (uint64_t)SIZE_MAX)
-		return (-1);
-	*data = xmalloc(n == 0 ? 1 : (size_t)n);
-	while (done < n) {
-		if (!ReadFile(state, *data + done, (DWORD)(n - done > 65536 ?
-		    65536 : n - done), &got, NULL) || got == 0) {
-			free(*data);
-			return (-1);
-		}
-		done += got;
-	}
-	*size = (size_t)n;
-	return (0);
-}
-
-#else
-static int
-upgrade_read_all(int fd, void *data, size_t size)
-{
-	char	*p = data;
-	ssize_t	 n;
-
-	while (size != 0) {
-		n = read(fd, p, size);
-		if (n == -1 && errno == EINTR)
-			continue;
-		if (n <= 0)
-			return (-1);
-		p += n;
-		size -= n;
-	}
-	return (0);
 }
 
 static int
-upgrade_read_state(int state, u_char **data, size_t *size)
+sessions_restore(struct handover_reader *hr, uint32_t version, char **cause)
 {
-	uint64_t	n;
-
-	if (upgrade_read_all(state, &n, sizeof n) != 0 ||
-	    n > (uint64_t)SIZE_MAX)
-		return (-1);
-	*data = xmalloc(n == 0 ? 1 : (size_t)n);
-	if (upgrade_read_all(state, *data, (size_t)n) != 0) {
-		free(*data);
-		return (-1);
-	}
-	*size = (size_t)n;
-	return (0);
-}
-#endif
-
-/*
- * Rebuild the server handed over in TMUX_UPGRADE and answer. Returns the
- * listening socket, or exits if this build can't take it over, leaving the
- * old server to carry on. Nothing handed over is read or written until the
- * old server is told: it may still need them.
- */
-int
-server_upgrade_restore(void)
-{
-	struct upgrade_reader	 r, o;
-	struct window		*w;
+	struct upgrade_reader	*r = (struct upgrade_reader *)hr, o;
 	struct window_pane	*wp;
-	struct client		*c;
-	upgrade_pipe		 state, ack;
-	u_char			*data;
-	size_t			 size;
-	char			*magic, *cause = NULL;
-	uint32_t		 version;
 #ifdef _WIN32
-	unsigned long long	 hstate, hack;
 	const void		*info;
-	char			*nonces = NULL;
-	uint64_t		 pipe;
-	uint32_t		 port;
-#else
-	int			 istate, iack;
+	const char		*text;
+	size_t			 size;
+	struct options_entry	*oe;
 #endif
 	u_int			 n, i, next_session, next_window, next_pane;
 	int			 fd = -1;
 
-#ifdef _WIN32
-	if (sscanf(getenv("TMUX_UPGRADE"), "%llu,%llu", &hstate, &hack) != 2)
-		exit(1);
-	state = (HANDLE)(uintptr_t)hstate;
-	ack = (HANDLE)(uintptr_t)hack;
-	_putenv("TMUX_UPGRADE=");
-#else
-	if (sscanf(getenv("TMUX_UPGRADE"), "%d,%d", &istate, &iack) != 2)
-		exit(1);
-	state = istate;
-	ack = iack;
-	unsetenv("TMUX_UPGRADE");
-#endif
-
-	if (upgrade_read_state(state, &data, &size) != 0) {
-		upgrade_answer(ack, "can't read the state");
-		exit(1);
-	}
-#ifdef _WIN32
-	CloseHandle(state);
-#else
-	close(state);
-#endif
-	r.p = data;
-	r.left = size;
-	r.error = 0;
-
-	magic = upr_str(&r);
-	version = upr_u32(&r);
-	if (magic == NULL || strcmp(magic, UPGRADE_MAGIC) != 0 ||
-	    version < 1 || version > UPGRADE_VERSION) {
-		xasprintf(&cause, "state version %u is not %u", version,
-		    UPGRADE_VERSION);
-		goto fail;
-	}
-	free(magic);
-	upgrade_version = version;
-
-	/* Clients keep talking as they did, so they must be understood. */
-	version = upr_u32(&r);
-	if (version != PROTOCOL_VERSION) {
-		xasprintf(&cause, "clients use protocol %u, not %u", version,
-		    PROTOCOL_VERSION);
-		goto fail;
-	}
+	/*
+	 * The bridge reads a version 5 stream's body (the conductor takes no
+	 * other); version 1 of the part is laid out as that body, less what
+	 * the other parts carry from v6.
+	 */
+	upgrade_bridge = HANDOVER_IS_OLD(version);
 
 	server_upgrading = 1;
 
@@ -2547,37 +2472,75 @@ server_upgrade_restore(void)
 	while (cmdq_next(NULL) != 0)
 		/* nothing */;
 
-	upr_obj(&r, &o);
+	/*
+	 * A v5 stream starts with the platform's socket and pipes, which the
+	 * platform's part holds from v6.
+	 */
+	if (upgrade_bridge) {
+		upr_obj(r, &o);
 #ifdef _WIN32
-	pipe = upr_u64(&o);
-	port = upr_u32(&o);
-	nonces = upr_str(&o);
-	info = upr_data(&o, &size);
-	if (o.error || size != sizeof (WSAPROTOCOL_INFOW) ||
-	    (fd = win32_socket_import(info)) == -1) {
-		cause = xstrdup("can't take over the server's socket");
-		goto fail;
-	}
+		platform_pipe = upr_u64(&o);
+		platform_port = upr_u32(&o);
+		platform_nonces = upr_str(&o);
+		info = upr_data(&o, &size);
+		if (o.error || size != sizeof (WSAPROTOCOL_INFOW) ||
+		    (fd = win32_socket_import(info)) == -1) {
+			*cause = xstrdup("can't take over the server's socket");
+			return (-1);
+		}
 #else
-	fd = (int)upr_u32(&o);
-	if (o.error) {
-		cause = xstrdup("can't take over the server's socket");
-		goto fail;
-	}
-	fcntl(fd, F_SETFD, FD_CLOEXEC);
+		fd = (int)upr_u32(&o);
+		if (o.error) {
+			*cause = xstrdup("can't take over the server's socket");
+			return (-1);
+		}
+		fcntl(fd, F_SETFD, FD_CLOEXEC);
 #endif
+		handover_set_listen(fd);
+	}
 
-	upr_obj(&r, &o);
+	upr_obj(r, &o);
 	upr_time(&o, &start_time);
 	next_session = upr_u32(&o);
 	next_window = upr_u32(&o);
 	next_pane = upr_u32(&o);
+	if (!upgrade_bridge)
+		server_client_set_next_id(upr_u32(&o));
 
-	options_upgrade_restore(&r, global_options);
-	upgrade_old_keys = upgrade_version == 1 &&
-	    !upgrade_legacy_has_footer(&r);
-	options_upgrade_restore(&r, global_s_options);
-	options_upgrade_restore(&r, global_w_options);
+	options_upgrade_restore(r, global_options, upgrade_bridge);
+#ifdef _WIN32
+	/*
+	 * The bridge: the platform's records and the low pipe, which the old
+	 * build carried as hidden options, go to the platform.
+	 */
+	if (upgrade_bridge) {
+		for (i = 0; i < nitems(upgrade_platform_options); i++) {
+			oe = options_get_only(global_options,
+			    upgrade_platform_options[i]);
+			if (oe == NULL)
+				continue;
+			text = options_get_string(global_options,
+			    upgrade_platform_options[i]);
+			if (text != NULL) {
+				handover_platform_state_set(
+				    upgrade_platform_options[i], text);
+			}
+			options_remove_or_default(oe, -1, NULL);
+		}
+		win32_pane_names_import();
+		platform_low = 0;
+		oe = options_get_only(global_options, "@ordos-low-pipe");
+		if (oe != NULL) {
+			text = options_get_string(global_options,
+			    "@ordos-low-pipe");
+			if (text != NULL)
+				platform_low = strtoull(text, NULL, 10);
+			options_remove_or_default(oe, -1, NULL);
+		}
+	}
+#endif
+	options_upgrade_restore(r, global_s_options, upgrade_bridge);
+	options_upgrade_restore(r, global_w_options, upgrade_bridge);
 	/*
 	 * The old server's global environment replaces the one built from this
 	 * process's environment at startup, which holds what was removed since.
@@ -2586,67 +2549,89 @@ server_upgrade_restore(void)
 	 */
 	environ_free(global_environ);
 	global_environ = environ_create();
-	upgrade_restore_environ(&r, global_environ);
+	upgrade_restore_environ(r, global_environ);
 	environ_unset(global_environ, "TMUX_UPGRADE");
-	upgrade_restore_keys(&r);
-	paste_upgrade_restore(&r);
-	if (r.error) {
-		cause = xstrdup("can't read the options");
-		goto fail;
+	upgrade_restore_keys(r);
+	paste_upgrade_restore(r);
+	if (r->error) {
+		*cause = xstrdup("can't read the options");
+		return (-1);
 	}
 
-	n = upr_u32(&r);
-	for (i = 0; i < n && !r.error; i++)
-		upgrade_restore_window(&r);
-	if (r.error) {
-		cause = xstrdup("can't rebuild the windows");
-		goto fail;
+	n = upr_u32(r);
+	for (i = 0; i < n && !r->error; i++)
+		upgrade_restore_window(r);
+	if (r->error) {
+		*cause = xstrdup("can't rebuild the windows");
+		return (-1);
 	}
-	n = upr_u32(&r);
-	for (i = 0; i < n && !r.error; i++)
-		upgrade_restore_session(&r);
-	if (r.error) {
-		cause = xstrdup("can't rebuild the sessions");
-		goto fail;
+	n = upr_u32(r);
+	for (i = 0; i < n && !r->error; i++)
+		upgrade_restore_session(r);
+	if (r->error) {
+		*cause = xstrdup("can't rebuild the sessions");
+		return (-1);
 	}
 	window_set_next_ids(next_window, next_pane);
 	next_session_id = next_session;
 	RB_FOREACH(wp, window_pane_tree, &all_window_panes)
 		window_copy_upgrade_apply(wp);
 
-	n = upr_u32(&r);
-	for (i = 0; i < n && !r.error; i++)
-		upgrade_restore_client(&r);
-	if (r.error) {
-		cause = xstrdup("can't take over the clients");
-		goto fail;
+	n = upr_u32(r);
+	for (i = 0; i < n && !r->error; i++)
+		upgrade_restore_client(r);
+	if (r->error) {
+		*cause = xstrdup("can't take over the clients");
+		return (-1);
 	}
-	free(data);
+	if (upgrade_restore_waits(r) != 0) {
+		*cause = xstrdup("can't take over the waits on channels");
+		return (-1);
+	}
 	cfg_finished = 1;
 	status_prompt_load_history();
+	return (0);
+}
 
+static int
+sessions_adopt(char **cause)
+{
 #ifdef _WIN32
-	if (win32_ipc_import(socket_path, pipe, port, nonces) != 0) {
-		cause = xstrdup("can't take over the discovery pipe");
-		goto fail;
+	struct window_pane	*wp;
+#endif
+
+	if (upgrade_attach_clients(cause) != 0)
+		return (-1);
+
+	/*
+	 * Hold every pane's job the old build holds before it exits: a job whose
+	 * last handle closes ends everything in it. roles' part adopted its
+	 * record first, so a pane whose program is a successor already holds its
+	 * first program's job by name.
+	 */
+#ifdef _WIN32
+	RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
+		if (wp->pid > 0 && wp->win32_pty != NULL)
+			win32_pane_job_keep(wp->pid);
 	}
-	free(nonces);
 #endif
+	return (0);
+}
 
-	upgrade_answer(ack, "ok");
-#ifdef _WIN32
-	CloseHandle(ack);
-#else
-	close(ack);
-#endif
+/* The old server has gone; start reading. */
+static void
+sessions_start(void)
+{
+	struct window_pane	*wp;
+	struct client		*c;
 
-	/* The old server has gone; start reading. */
 #ifndef _WIN32
 	RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
 		if (wp->fd == -1)
 			continue;
 		fcntl(wp->fd, F_SETFD, FD_CLOEXEC);
 		window_pane_upgrade_event(wp);
+		upgrade_give_input(wp);
 	}
 	TAILQ_FOREACH(c, &clients, entry) {
 		fcntl(proc_peer_fd(c->peer), F_SETFD, FD_CLOEXEC);
@@ -2665,10 +2650,13 @@ server_upgrade_restore(void)
 			continue;
 		}
 		window_pane_upgrade_event(wp);
+		upgrade_give_input(wp);
 		win32_process_watch(win32_pty_get_process(wp->win32_pty),
 		    wp->pid);
 	}
 #endif
+	upgrade_forget_input();
+	handover_old_clear();
 	recalculate_sizes();
 	TAILQ_FOREACH(c, &clients, entry) {
 		server_redraw_client(c);
@@ -2677,21 +2665,53 @@ server_upgrade_restore(void)
 			tty_send_requests(&c->tty);
 	}
 	server_upgrading = 0;
+}
+
+static void
+sessions_moved(void)
+{
+	struct window	*w;
+
+	/*
+	 * programs.conf and the starts, queued only now: with the options the
+	 * old build carried, @at-programs-started among them, so nothing the
+	 * table already started is started again (key_bindings_init).
+	 */
+	event_raise_text(EVENT_DEFAULTS_LATE, NULL);
 	session_set_changed();
 	RB_FOREACH(w, windows, &windows)
 		window_update_focus(w);
-	log_debug("upgrade: took over from the old server");
-	return (fd);
+}
 
-fail:
-	log_debug("upgrade: %s", cause);
-	upgrade_answer(ack, cause);
-#ifdef _WIN32
-	TerminateProcess(GetCurrentProcess(), 1);
-#else
-	_exit(1);
-#endif
-	return (-1);
+static const struct handover_part sessions_part = {
+	.name = "sessions",
+	.version = 1,
+	.oldest = 1,
+	.may_start_empty = 0,
+
+	.busy = sessions_busy,
+	.prepare = sessions_prepare,
+	.quiesce = sessions_quiesce,
+	.save = sessions_save,
+	.resume = sessions_resume,
+
+	.restore = sessions_restore,
+	.adopt = sessions_adopt,
+	.start = sessions_start,
+	.moved = sessions_moved,
+};
+
+/* The core's own part, registered as the server starts. */
+void
+server_upgrade_register(void)
+{
+	static int	registered;
+
+	if (!registered) {
+		handover_part_register(&platform_part);
+		handover_part_register(&sessions_part);
+		registered = 1;
+	}
 }
 
 /*
@@ -2711,7 +2731,9 @@ server_upgrade_export_pane(struct window_pane *wp, pid_t pid, const char *path,
 	HANDLE		 child;
 	FILE		*f;
 	size_t		 size;
-	int		 saved, written = 0;
+	int		 saved, written = 0, handed;
+	char		 job[192];
+	uint64_t	 job_handle = 0;
 
 	if (!win32_pty_can_export()) {
 		*cause = xstrdup("this build's consoles can't be handed on");
@@ -2735,7 +2757,17 @@ server_upgrade_export_pane(struct window_pane *wp, pid_t pid, const char *path,
 	upw_str(evb, UPGRADE_PANE_MAGIC);
 	upw_u32(evb, UPGRADE_VERSION);
 	saved = (upgrade_save_pane(evb, wp, child) == 0);
-	CloseHandle(child);
+	/*
+	 * The pane's job goes with it (kb ordos-container-is-lifetime): the
+	 * other server holds a copy from now, and this one lets go of its own,
+	 * so the program lives as long as its pane, whichever world has it.
+	 */
+	handed = saved && win32_pane_job_hand(wp->pid, child, job, sizeof job,
+	    &job_handle) == 0;
+	if (saved) {
+		upw_str(evb, handed ? job : "");
+		upw_u64(evb, handed ? job_handle : 0);
+	}
 	if (saved && (f = fopen(path, "wb")) != NULL) {
 		size = EVBUFFER_LENGTH(evb);
 		written = (fwrite(EVBUFFER_DATA(evb), 1, size, f) == size);
@@ -2745,6 +2777,13 @@ server_upgrade_export_pane(struct window_pane *wp, pid_t pid, const char *path,
 			remove(path);
 	}
 	evbuffer_free(evb);
+	if (handed && !written) {
+		/* Not moved after all: take the job back, close the copy given. */
+		win32_pane_job_keep_named(wp->pid, job);
+		DuplicateHandle(child, (HANDLE)(uintptr_t)job_handle, NULL, NULL,
+		    0, FALSE, DUPLICATE_CLOSE_SOURCE);
+	}
+	CloseHandle(child);
 	if (!saved || !written) {
 		if (!saved)
 			xasprintf(cause, "can't hand the console to process %ld",
@@ -2789,9 +2828,10 @@ server_upgrade_import_pane(struct window_pane *wp, const char *path,
 	struct upgrade_reader	 r, o;
 	FILE			*f;
 	u_char			*data;
-	char			*magic;
+	char			*magic, *job;
 	long			 size;
 	uint32_t		 version;
+	uint64_t		 job_handle;
 	u_int			 sx = wp->sx, sy = wp->sy;
 
 	if ((f = fopen(path, "rb")) == NULL) {
@@ -2819,18 +2859,23 @@ server_upgrade_import_pane(struct window_pane *wp, const char *path,
 	magic = upr_str(&r);
 	version = upr_u32(&r);
 	if (magic == NULL || strcmp(magic, UPGRADE_PANE_MAGIC) != 0 ||
-	    version < 1 || version > UPGRADE_VERSION) {
+	    version != UPGRADE_VERSION) {
 		free(magic);
 		free(data);
 		xasprintf(cause, "%s is not a pane this build can take", path);
 		return (-1);
 	}
 	free(magic);
-	upgrade_version = version;
 
 	upr_obj(&r, &o);
 	upr_u32(&o);
 	upgrade_read_pane(&o, wp, 1);
+	/* The pane's job, handed with it: hold it before anything else. */
+	job = upr_str(&r);
+	job_handle = upr_u64(&r);
+	if (!o.error && !r.error && wp->pid > 0)
+		win32_pane_job_take(wp->pid, job == NULL ? "" : job, job_handle);
+	free(job);
 	free(data);
 
 	/* The empty pane read nothing. */
@@ -2843,10 +2888,12 @@ server_upgrade_import_pane(struct window_pane *wp, const char *path,
 			win32_pty_close(wp->win32_pty);
 			wp->win32_pty = NULL;
 		}
+		upgrade_forget_input();
 		*cause = xstrdup("can't take over the pane's console");
 		return (-1);
 	}
 	window_pane_upgrade_event(wp);
+	upgrade_give_input(wp);
 	win32_process_watch(win32_pty_get_process(wp->win32_pty), wp->pid);
 	window_copy_upgrade_apply(wp);
 	window_pane_resize(wp, sx, sy);

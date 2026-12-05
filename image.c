@@ -56,11 +56,38 @@ image_free(struct image *im)
 
 	image_log(im, __func__, NULL);
 
+	if (im->at_id != 0)
+		draw_dialect_drop(im->at_id);
 	TAILQ_REMOVE(&s->images, im, entry);
 	s->image_count--;
 	sixel_free(im->data);
 	free(im->fallback);
+	free(im->pixels);
 	free(im);
+}
+
+/*
+ * An image as a picture for a window or terminal sent pictures by ID
+ * (tty-at.c): the ID it is known by, and its pixels, made from its sixel the
+ * first time they are needed (a placed or sixel image, or a virtual one from a
+ * build that didn't keep them). 0 once it has both.
+ */
+int
+image_pixels(struct image *im)
+{
+	u_int	w, h;
+
+	if (im->at_id == 0)
+		im->at_id = image_virtual_next_at_id();
+	if (im->pixels != NULL)
+		return (0);
+	if ((im->pixels = sixel_to_pixels(im->data, &w, &h)) == NULL)
+		return (-1);
+	im->pwidth = w;
+	im->pheight = h;
+	im->pbpp = 4;
+	sixel_size_in_cells(im->data, &im->pcols, &im->prows);
+	return (0);
 }
 
 /* Make room for another image: the oldest sixel image goes, else the oldest. */
@@ -384,7 +411,8 @@ image_scroll_up(struct screen *s, u_int lines)
 }
 
 static void
-image_upgrade_save_list(struct evbuffer *o, struct images *images)
+image_upgrade_save_list(struct evbuffer *o, struct evbuffer *ids,
+    struct images *images)
 {
 	struct image	*im;
 	char		*data;
@@ -410,28 +438,92 @@ image_upgrade_save_list(struct evbuffer *o, struct images *images)
 		upw_u32(o, ypixel);
 		upw_data(o, data, size);
 		free(data);
+		upw_u32(ids, im->at_id);
+		upw_u32(ids, im->pixels != NULL);
+		if (im->pixels != NULL) {
+			upw_u32(ids, im->pwidth);
+			upw_u32(ids, im->pheight);
+			upw_u32(ids, im->pbpp);
+			upw_u32(ids, im->pcols);
+			upw_u32(ids, im->prows);
+			upw_data(ids, im->pixels,
+			    (size_t)im->pwidth * im->pheight * im->pbpp);
+		}
 	}
 }
 
 /*
  * A screen's images, for upgrade-server: each as the sixel it is drawn with,
  * after the screen's other state, where a build that doesn't read them
- * leaves them.
+ * leaves them. The ID each is known by to windows and terminals sent pictures,
+ * and its pixels if it has them (the program's, which its sixel only comes
+ * near), go to ids, one for each image written, for image_upgrade_restore_ids.
  */
 void
-image_upgrade_save(struct evbuffer *evb, struct screen *s)
+image_upgrade_save(struct evbuffer *evb, struct screen *s,
+    struct evbuffer *ids)
 {
 	struct evbuffer	*o = evbuffer_new();
 
-	image_upgrade_save_list(o, &s->images);
-	image_upgrade_save_list(o, &s->saved_images);
-	image_upgrade_save_list(o, &s->virtual_images);
+	image_upgrade_save_list(o, ids, &s->images);
+	image_upgrade_save_list(o, ids, &s->saved_images);
+	image_upgrade_save_list(o, ids, &s->virtual_images);
 	upw_obj(evb, o);
 	evbuffer_free(o);
 }
 
+/*
+ * The IDs the images restored were known by and their pixels, in the order
+ * they were written (list holds each, or NULL for one that couldn't be read),
+ * so a window or terminal holding a picture isn't sent it again and one shown
+ * again is the same.
+ */
 void
-image_upgrade_restore(struct upgrade_reader *r, struct screen *s)
+image_upgrade_restore_ids(struct upgrade_reader *r, struct image **list,
+    u_int n)
+{
+	struct upgrade_reader	 o;
+	struct image		*im;
+	const void		*data;
+	size_t			 size;
+	u_int			 i, id, w, h, bpp, cols, rows;
+
+	upr_obj(r, &o);
+	for (i = 0; i < n && o.left != 0 && !o.error; i++) {
+		im = list[i];
+		id = upr_u32(&o);
+		if (upr_u32(&o)) {
+			w = upr_u32(&o);
+			h = upr_u32(&o);
+			bpp = upr_u32(&o);
+			cols = upr_u32(&o);
+			rows = upr_u32(&o);
+			data = upr_data(&o, &size);
+			if (im != NULL && !o.error && w != 0 && h != 0 &&
+			    (bpp == 3 || bpp == 4) && cols != 0 && rows != 0 &&
+			    size == (size_t)w * h * bpp) {
+				free(im->pixels);
+				im->pixels = xmalloc(size);
+				memcpy(im->pixels, data, size);
+				im->pwidth = w;
+				im->pheight = h;
+				im->pbpp = bpp;
+				im->pcols = cols;
+				im->prows = rows;
+			}
+		}
+		if (im == NULL || id == 0)
+			continue;
+		im->at_id = id;
+		image_at_id_taken(id);
+	}
+	if (o.error)
+		r->error = 1;
+}
+
+void
+image_upgrade_restore(struct upgrade_reader *r, struct screen *s,
+    struct image ***list, u_int *n)
 {
 	struct upgrade_reader	 o;
 	struct image		*im;
@@ -454,6 +546,8 @@ image_upgrade_restore(struct upgrade_reader *r, struct screen *s)
 		data = upr_data(&o, &size);
 		if (o.error || data == NULL)
 			break;
+		*list = xreallocarray(*list, *n + 1, sizeof **list);
+		(*list)[(*n)++] = NULL;
 
 		/* sixel_print writes "\033P0;<p2>q...\033\\". */
 		q = memchr(data, 'q', size);
@@ -474,8 +568,8 @@ image_upgrade_restore(struct upgrade_reader *r, struct screen *s)
 		im->id = id;
 		im->placement = placement;
 		sixel_size_in_cells(si, &im->sx, &im->sy);
+		(*list)[*n - 1] = im;
 		if (saved == 2) {
-			im->at_id = image_virtual_next_at_id();
 			TAILQ_INSERT_TAIL(&s->virtual_images, im, entry);
 			s->virtual_image_count++;
 			image_log(im, __func__, "virtual, id=%u", id);

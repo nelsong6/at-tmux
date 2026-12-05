@@ -64,6 +64,7 @@ struct cmdq_item {
 
 	struct cmd_list		*cmdlist;
 	struct cmd		*cmd;
+	struct cmd		*filled;	/* cmd with its event's arguments */
 
 	cmdq_cb			 cb;
 	void			*data;
@@ -87,6 +88,14 @@ struct cmdq_state {
 
 	struct key_event	 event;
 	struct cmd_find_state	 current;
+
+	/*
+	 * A tool's request these commands answer (server-tool.c): what they
+	 * print, their errors and their typed results go into it, not to a
+	 * client. Hooks get a state of their own, so never answer.
+	 */
+	const struct answer_sink *sink;
+	void			*sink_data;
 };
 
 /* Command queue. */
@@ -207,6 +216,63 @@ cmdq_get_flags(struct cmdq_item *item)
 	return (item->state->flags);
 }
 
+/* Whether a sink takes the answer of an item's commands (answer.h). */
+int
+answer_wanted(struct command_item *item)
+{
+	return (((struct cmdq_item *)item)->state->sink != NULL);
+}
+
+/* What the piece that set the sink keeps there. */
+void *
+answer_data(struct command_item *item)
+{
+	return (((struct cmdq_item *)item)->state->sink_data);
+}
+
+/* Pass a language message on to the item's sink, or free it (answer.h). */
+int
+answer_message(struct command_item *item, int answer_case, void *message,
+    void (*free_fn)(void *))
+{
+	struct cmdq_state	*state = ((struct cmdq_item *)item)->state;
+
+	if (state->sink == NULL || state->sink->message == NULL) {
+		free_fn(message);
+		return (0);
+	}
+	state->sink->message(item, answer_case, message);
+	return (1);
+}
+
+/* Give an item's answer later, off its asker's queue, if the sink can (answer.h). */
+int
+answer_hold(struct command_item *item, unsigned int window, int carried,
+    held_answer_cb *cb, void **data)
+{
+	struct cmdq_state	*state = ((struct cmdq_item *)item)->state;
+
+	if (state->sink == NULL || state->sink->hold == NULL)
+		return (0);
+	return (state->sink->hold(item, window, carried, cb, data));
+}
+
+/* The sink of an item's commands, or NULL. */
+const struct answer_sink *
+cmdq_get_sink(struct cmdq_item *item)
+{
+	return (item->state->sink);
+}
+
+/* Make the commands of a state answer through a sink (command.h). */
+void
+command_state_set_sink(struct command_state *state,
+    const struct answer_sink *sink, void *data)
+{
+	((struct cmdq_state *)state)->sink = sink;
+	((struct cmdq_state *)state)->sink_data = data;
+}
+
 /* Create a new state. */
 struct cmdq_state *
 cmdq_new_state(struct cmd_find_state *current, struct key_event *event,
@@ -294,7 +360,7 @@ cmdq_merge_formats(struct cmdq_item *item, struct format_tree *ft)
 
 	if (item->cmd != NULL) {
 		entry = cmd_get_entry(item->cmd);
-		format_add(ft, "command", "%s", entry->name);
+		format_add(ft, "command", "%s", cmd_entry_spoken(entry));
 	}
 	if (item->state->formats != NULL)
 		format_merge(ft, item->state->formats);
@@ -367,6 +433,29 @@ cmdq_insert_after(struct cmdq_item *after, struct cmdq_item *item)
 		item = next;
 	} while (item != NULL);
 	return (after);
+}
+
+/*
+ * The hook run after a command: after- and its noun and verb joined by a
+ * hyphen (after-pane-split), since a hook's name is one word, once the table
+ * has that hook; else after- and its name (after-split-window).
+ */
+static char *
+cmdq_after_hook_name(const struct cmd_entry *entry)
+{
+	const struct options_table_entry	*oe;
+	char					*name;
+
+	if (entry->noun != NULL && entry->verb != NULL) {
+		xasprintf(&name, "after-%s-%s", entry->noun, entry->verb);
+		for (oe = options_table; oe->name != NULL; oe++) {
+			if (strcmp(oe->name, name) == 0)
+				return (name);
+		}
+		free(name);
+	}
+	xasprintf(&name, "after-%s", entry->name);
+	return (name);
 }
 
 /* Insert a hook. */
@@ -470,6 +559,23 @@ cmdq_continue(struct cmdq_item *item)
 	item->flags &= ~CMDQ_WAITING;
 }
 
+/*
+ * Whether item waits and is all its queue has left to run but a callback item
+ * of cb's after it (a command client's server_client_command_done).
+ */
+int
+cmdq_waits_last(struct cmdq_item *item, cmdq_cb cb)
+{
+	struct cmdq_item	*next;
+
+	if (~item->flags & CMDQ_WAITING)
+		return (0);
+	if ((next = TAILQ_NEXT(item, entry)) == NULL)
+		return (1);
+	return (next->type == CMDQ_CALLBACK && next->cb == cb &&
+	    TAILQ_NEXT(next, entry) == NULL);
+}
+
 /* Remove an item. */
 static void
 cmdq_remove(struct cmdq_item *item)
@@ -478,6 +584,8 @@ cmdq_remove(struct cmdq_item *item)
 		server_client_unref(item->client);
 	if (item->cmdlist != NULL)
 		cmd_list_free(item->cmdlist);
+	if (item->filled != NULL)
+		cmd_free(item->filled);
 	cmdq_free_state(item->state);
 
 	TAILQ_REMOVE(&item->queue->list, item, entry);
@@ -531,7 +639,7 @@ cmdq_get_command(struct cmd_list *cmdlist, struct cmdq_state *state)
 		entry = cmd_get_entry(cmd);
 
 		item = xcalloc(1, sizeof *item);
-		xasprintf(&item->name, "[%s/%p]", entry->name, item);
+		xasprintf(&item->name, "[%s/%p]", cmd_entry_spoken(entry), item);
 		item->type = CMDQ_COMMAND;
 
 		item->group = cmd_get_group(cmd);
@@ -619,18 +727,25 @@ cmdq_fire_command(struct cmdq_item *item)
 {
 	const char		*name = cmdq_name(item->client);
 	struct cmdq_state	*state = item->state;
-	struct cmd		*cmd = item->cmd;
-	struct args		*args = cmd_get_args(cmd);
-	const struct cmd_entry	*entry = cmd_get_entry(cmd);
+	struct cmd		*cmd;
+	struct args		*args;
+	const struct cmd_entry	*entry;
 	struct client		*tc, *saved = item->client;
 	enum cmd_retval		 retval;
 	struct cmd_find_state	*fsp, fs;
 	int			 flags, quiet = 0;
-	char			*tmp;
+	char			*tmp, *hook;
+
+	/* A hook's typed action takes arguments from its event. */
+	if ((item->filled = cmd_fill_event_args(item->cmd, item)) != NULL)
+		item->cmd = item->filled;
+	cmd = item->cmd;
+	args = cmd_get_args(cmd);
+	entry = cmd_get_entry(cmd);
 
 	if (cfg_finished) {
 		cmdq_add_message(item);
-		flight_note("command %s", entry->name);
+		event_raise_name(EVENT_COMMAND_RUN, cmd_entry_spoken(entry));
 	}
 	if (log_get_level() > 1) {
 		tmp = cmd_print(cmd);
@@ -651,7 +766,7 @@ cmdq_fire_command(struct cmdq_item *item)
 	    (~state->flags & CMDQ_STATE_NOHOOKS))
 		state->flags |= CMDQ_STATE_LOWTRUST;
 	if ((state->flags & CMDQ_STATE_LOWTRUST) &&
-	    server_low_command(cmd, &tmp) != 0) {
+	    command_gate_command(cmd, &tmp) != 0) {
 		cmdq_error(item, "%s", tmp);
 		free(tmp);
 		retval = CMD_RETURN_ERROR;
@@ -700,7 +815,9 @@ cmdq_fire_command(struct cmdq_item *item)
 			fsp = &fs;
 		else
 			goto out;
-		cmdq_insert_hook(fsp->s, item, fsp, "after-%s", entry->name);
+		hook = cmdq_after_hook_name(entry);
+		cmdq_insert_hook(fsp->s, item, fsp, "%s", hook);
+		free(hook);
 	}
 
 out:
@@ -863,6 +980,32 @@ waiting:
 	return (items);
 }
 
+/*
+ * A gone client's commands not run yet are dropped; its callbacks still run.
+ * Returns 1 if anything is left on its queue.
+ */
+int
+cmdq_drop_commands(struct client *c)
+{
+	struct cmdq_list	*queue = cmdq_get(c);
+	struct cmdq_item	*item, *item1;
+
+	TAILQ_FOREACH_SAFE(item, &queue->list, entry, item1) {
+		if (item == queue->item || (item->flags & CMDQ_FIRED))
+			continue;
+		if (item->type == CMDQ_COMMAND)
+			cmdq_remove(item);
+	}
+	return (!TAILQ_EMPTY(&queue->list));
+}
+
+/* Whether a client's queue is empty. */
+int
+cmdq_empty(struct client *c)
+{
+	return (TAILQ_EMPTY(&cmdq_get(c)->list));
+}
+
 /* Get running item if any. */
 struct cmdq_item *
 cmdq_running(struct client *c)
@@ -892,6 +1035,11 @@ cmdq_guard(struct cmdq_item *item, const char *guard, int flags)
 void
 cmdq_print_data(struct cmdq_item *item, struct evbuffer *evb)
 {
+	if (item->state->sink != NULL) {
+		item->state->sink->print((struct command_item *)item,
+		    (const char *)EVBUFFER_DATA(evb), EVBUFFER_LENGTH(evb));
+		return;
+	}
 	server_client_print(item->client, 1, evb);
 }
 
@@ -931,9 +1079,14 @@ cmdq_error(struct cmdq_item *item, const char *fmt, ...)
 
 	log_debug("%s: %s", __func__, msg);
 	log_message("command failed", "command",
-	    cmd != NULL ? cmd_get_entry(cmd)->name : NULL, "error", msg,
+	    cmd != NULL ? cmd_entry_spoken(cmd_get_entry(cmd)) : NULL, "error", msg,
 	    (char *)NULL);
 
+	if (item->state->sink != NULL) {
+		item->state->sink->error((struct command_item *)item, msg);
+		free(msg);
+		return;
+	}
 	if (c == NULL) {
 		server_add_message("command error: %s", msg);
 		cmd_get_source(cmd, &file, &line);

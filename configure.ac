@@ -4,7 +4,7 @@ AC_INIT([tmux], next-3.7)
 AC_PREREQ([2.60])
 
 AC_CONFIG_AUX_DIR(etc)
-AC_CONFIG_LIBOBJ_DIR(compat)
+AC_CONFIG_LIBOBJ_DIR(platform/compat)
 AM_INIT_AUTOMAKE([foreign subdir-objects])
 
 AC_CANONICAL_HOST
@@ -489,7 +489,7 @@ if test "x$enable_at_protocol" = xyes; then
 	fi
 	AC_MSG_CHECKING(for at-protocol)
 	at_protocol_ref=`sh "$srcdir/dep/fetch.sh" "$srcdir" at-protocol \
-	    https://github.com/romaine-life/at-protocol.git \
+	    https://forgejo.romaine.life/ordos/language.git \
 	    src/at_protocol.c include/at_protocol.h`
 	if test -z "$at_protocol_ref"; then
 		AC_MSG_RESULT(no)
@@ -505,7 +505,7 @@ AM_CONDITIONAL(HAVE_AT_PROTOCOL, [test "x$enable_at_protocol" = xyes])
 # public GitHub mirror.
 AC_MSG_CHECKING(for logline)
 logline_ref=`sh "$srcdir/dep/fetch.sh" "$srcdir" logline \
-    https://github.com/romaine-life/logline.git c/logline.c c/logline.h`
+    https://forgejo.romaine.life/ordos/logline.git c/logline.c c/logline.h`
 if test -z "$logline_ref"; then
 	AC_MSG_RESULT(no)
 	AC_MSG_ERROR([can't fetch logline (dep/fetch.sh says why)])

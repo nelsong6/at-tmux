@@ -230,7 +230,7 @@ session_destroy(struct session *s, int notify, const char *from)
 		winlink_stack_remove(&s->lastw, TAILQ_FIRST(&s->lastw));
 	while (!RB_EMPTY(&s->windows)) {
 		wl = RB_ROOT(&s->windows);
-		notify_session_window("window-unlinked", s, wl->window);
+		notify_session_window("tab-unlinked", s, wl->window);
 		winlink_remove(&s->windows, wl);
 	}
 
@@ -388,7 +388,7 @@ session_attach(struct session *s, struct window *w, int idx, char **cause)
 	}
 	wl->session = s;
 	winlink_set_window(wl, w);
-	notify_session_window("window-linked", s, w);
+	notify_session_window("tab-linked", s, w);
 
 	session_group_synchronize_from(s);
 	return (wl);
@@ -407,7 +407,7 @@ session_keep_alive(struct session *s, struct window *gone)
 	const char		*name;
 	char			*cause;
 
-	name = options_get_string(s->options, "keep-alive-window");
+	name = options_get_string(s->options, "keep-alive-tab");
 	if (*name == '\0' || (s->flags & SESSION_CLOSING))
 		return (0);
 	if ((gone->flags & WINDOW_KEEPALIVE) && TAILQ_EMPTY(&gone->panes)) {
@@ -443,7 +443,7 @@ session_detach(struct session *s, struct winlink *wl)
 		session_next(s, 0);
 
 	wl->flags &= ~WINLINK_ALERTFLAGS;
-	notify_session_window("window-unlinked", s, w);
+	notify_session_window("tab-unlinked", s, w);
 	winlink_stack_remove(&s->lastw, wl);
 	window_add_ref(w, __func__);
 	winlink_remove(&s->windows, wl);
@@ -592,7 +592,7 @@ session_set_current(struct session *s, struct winlink *wl)
 	window_status_seen();
 	window_update_activity(wl->window);
 	tty_update_window_offset(wl->window);
-	notify_session("session-window-changed", s);
+	notify_session("session-tab-changed", s);
 	return (0);
 }
 
@@ -756,7 +756,7 @@ session_group_synchronize1(struct session *target, struct session *s)
 		wl2 = winlink_add(&s->windows, wl->idx);
 		wl2->session = s;
 		winlink_set_window(wl2, wl->window);
-		notify_session_window("window-linked", s, wl2->window);
+		notify_session_window("tab-linked", s, wl2->window);
 		wl2->flags |= wl->flags & WINLINK_ALERTFLAGS;
 	}
 
@@ -782,7 +782,7 @@ session_group_synchronize1(struct session *target, struct session *s)
 		wl = RB_ROOT(&old_windows);
 		wl2 = winlink_find_by_window_id(&s->windows, wl->window->id);
 		if (wl2 == NULL)
-			notify_session_window("window-unlinked", s, wl->window);
+			notify_session_window("tab-unlinked", s, wl->window);
 		winlink_remove(&old_windows, wl);
 	}
 }

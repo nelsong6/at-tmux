@@ -32,6 +32,8 @@ static enum cmd_retval	cmd_resize_window_exec(struct cmd *,
 const struct cmd_entry cmd_resize_window_entry = {
 	.name = "resize-window",
 	.alias = "resizew",
+	.noun = "tab",
+	.verb = "resize",
 
 	.args = { "aADLRt:Ux:y:", 0, 1, NULL },
 	.usage = "[-aADLRU] [-x width] [-y height] " CMD_TARGET_WINDOW_USAGE " "
@@ -106,7 +108,7 @@ cmd_resize_window_exec(struct cmd *self, struct cmdq_item *item)
 		    WINDOW_SIZE_SMALLEST);
 	}
 
-	options_set_number(w->options, "window-size", WINDOW_SIZE_MANUAL);
+	options_set_number(w->options, "tab-size", WINDOW_SIZE_MANUAL);
 	w->manual_sx = sx;
 	w->manual_sy = sy;
 	recalculate_size(w, 1);

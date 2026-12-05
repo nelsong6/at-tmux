@@ -37,6 +37,8 @@ static void	 cmd_show_environment_print(struct cmd *, struct cmdq_item *,
 const struct cmd_entry cmd_show_environment_entry = {
 	.name = "show-environment",
 	.alias = "showenv",
+	.noun = "environment",
+	.verb = "show",
 
 	.args = { "hgst:", 0, 1, NULL },
 	.usage = "[-hgs] " CMD_TARGET_SESSION_USAGE " [variable]",
@@ -76,6 +78,8 @@ cmd_show_environment_print(struct cmd *self, struct cmdq_item *item,
 		return;
 	if (args_has(args, 'h') && (~envent->flags & ENVIRON_HIDDEN))
 		return;
+	if (answer_add_variable(item, envent))
+		return; /* a tool's answer is each variable */
 
 	if (!args_has(args, 's')) {
 		if (envent->value != NULL)
@@ -103,6 +107,7 @@ cmd_show_environment_exec(struct cmd *self, struct cmdq_item *item)
 	struct environ_entry	*envent;
 	const char		*tflag, *name = args_string(args, 0);
 
+	answer_environment(item);
 	if ((tflag = args_get(args, 't')) != NULL) {
 		if (target->s == NULL) {
 			cmdq_error(item, "no such session: %s", tflag);
