@@ -483,12 +483,6 @@ spawn_pane(struct spawn_context *sc, char **cause)
 	}
 	if (environ_find(child, "PATH") == NULL)
 		environ_set(child, "PATH", 0, "%s", _PATH_DEFPATH);
-	/*
-	 * With the world's own build first on it, unless the caller gave the pane
-	 * its PATH with -e: that is the caller's word, exactly (ORD-23).
-	 */
-	if (environ_find(new_wp->start_environ, "PATH") == NULL)
-		environ_world_path(child);
 
 	/* Then the shell. If respawning, use the old one. */
 	if (~sc->flags & SPAWN_RESPAWN) {
