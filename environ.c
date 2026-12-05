@@ -19,6 +19,7 @@
 #include <sys/types.h>
 
 #ifndef _WIN32
+#include <ctype.h>
 #include <fnmatch.h>
 #endif
 #include <stdlib.h>
@@ -371,6 +372,96 @@ environ_log(struct environ *env, const char *fmt, ...)
 	free(prefix);
 }
 
+/*
+ * Whether two PATH entries name one folder: as Windows compares them, without
+ * case, and either separator, a trailing one ignored.
+ */
+static int
+environ_same_folder(const char *a, size_t alen, const char *b, size_t blen)
+{
+	size_t	i;
+	char	ca, cb;
+
+	while (alen > 0 && (a[alen - 1] == '/' || a[alen - 1] == '\\'))
+		alen--;
+	while (blen > 0 && (b[blen - 1] == '/' || b[blen - 1] == '\\'))
+		blen--;
+	if (alen != blen)
+		return (0);
+	for (i = 0; i < alen; i++) {
+		ca = a[i];
+		cb = b[i];
+#ifdef _WIN32
+		if (ca == '\\')
+			ca = '/';
+		if (cb == '\\')
+			cb = '/';
+		ca = tolower((u_char)ca);
+		cb = tolower((u_char)cb);
+#endif
+		if (ca != cb)
+			return (0);
+	}
+	return (1);
+}
+
+/*
+ * The world's own build first on a child's PATH: the folder its file is in,
+ * the one #{world_file} names, so a program the world starts finds the world's
+ * roles by name in the build that started it, never in an older build's
+ * folder nor through the desktop's links to whatever build is installed
+ * (ORD-23). It is done to each child, not to the global environment, so a move
+ * needs nothing undone: the new build's sessions role puts its own folder
+ * first, and an older build's folder later on a PATH (a caller's) is
+ * shadowed. A child with no PATH is left without one.
+ */
+void
+environ_world_path(struct environ *env)
+{
+	struct environ_entry	*ee;
+	char			 self[4096], *dir, *cp, *path;
+	const char		*entry, *end;
+	size_t			 dirlen;
+#ifdef _WIN32
+	const char		 sep = ';';
+#else
+	const char		 sep = ':';
+#endif
+
+	ee = environ_find(env, "PATH");
+	if (ee == NULL || ee->value == NULL)
+		return;
+	if (platform_self_path(self, sizeof self) != 0)
+		return;
+	dir = NULL;
+	for (cp = self; *cp != '\0'; cp++) {
+		if (*cp == '/' || *cp == '\\')
+			dir = cp;
+	}
+	if (dir == NULL || dir == self)
+		return;
+	*dir = '\0';
+	dirlen = strlen(self);
+
+	path = xstrdup(self);
+	for (entry = ee->value; *entry != '\0'; entry = end) {
+		end = strchr(entry, sep);
+		if (end == NULL)
+			end = entry + strlen(entry);
+		if (end != entry &&
+		    !environ_same_folder(entry, end - entry, self, dirlen)) {
+			cp = path;
+			xasprintf(&path, "%s%c%.*s", cp, sep,
+			    (int)(end - entry), entry);
+			free(cp);
+		}
+		if (*end == sep)
+			end++;
+	}
+	environ_set(env, "PATH", 0, "%s", path);
+	free(path);
+}
+
 /* Create initial environment for new child. */
 struct environ *
 environ_for_session(struct session *s, int no_TERM)
@@ -411,6 +502,8 @@ environ_for_session(struct session *s, int no_TERM)
 	 */
 	environ_set(env, "ORDOS_ENVIRONMENT", 0, "%llu",
 	    (unsigned long long)environment_number());
+
+	environ_world_path(env);
 
 	return (env);
 }
