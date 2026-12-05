@@ -62,26 +62,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "ordos-build"
-version = "0.1.0"
-source = "git+https://forgejo.romaine.life/ordos/platform?tag=v0.1.2#df9682e7f469243d1c2d3a017106fa1ad53aa00d"
-dependencies = [
- "cc",
-]
-
-[[package]]
 name = "ordos-platform"
 version = "0.1.0"
 source = "git+https://forgejo.romaine.life/ordos/platform?tag=v0.1.2#df9682e7f469243d1c2d3a017106fa1ad53aa00d"
 dependencies = [
- "ordos-build 0.1.0 (git+https://forgejo.romaine.life/ordos/platform?tag=v0.1.2)",
+ "ordos-build",
 ]
 
 [[package]]
 name = "ordos-sessions"
 version = "0.1.0"
 dependencies = [
- "ordos-build 0.1.0 (git+https://forgejo.romaine.life/ordos/platform?tag=v0.1.1)",
+ "ordos-build",
  "ordos-platform",
 ]
 
