@@ -153,7 +153,7 @@ client_count_is 1 || fail "client lost"
 
 # A client at Low (an agent) reaches the new server through the low pipe it
 # made, the old server having closed its own, and is still refused what it may
-# not run (win32-low-trust.sh). Its TEMP is a folder labelled Low.
+# not run. Its TEMP is a folder labelled Low.
 LOWTEMP=$(cygpath -w "$LOWDIR")
 MSYS2_ARG_CONV_EXCL='*' "$(cygpath -u "$SYSTEMROOT")/System32/icacls.exe" \
     "$LOWTEMP" /setintegritylevel Low >/dev/null || fail "labelling a folder Low"

@@ -3,6 +3,7 @@
 *.diff
 *.o
 *.patch
+!dep/vcpkg-overlay-ports/*/*.patch
 *.swp
 *~
 .deps/

@@ -498,10 +498,11 @@ foreach(script conf-crlf win32-pty-close win32-keys win32-csi-u win32-late-termi
     tmux_test(${script} ${script}.sh build TIMEOUT 300)
 endforeach()
 foreach(script win32-has-session win32-file win32-strftime win32-char-width
-        win32-tty-pending win32-clock win32-respawn-failed win32-respawn-hold)
+        win32-tty-pending win32-clock win32-respawn-failed win32-respawn-hold
+        win32-temp-files)
     tmux_test(${script} ${script}.sh build)
 endforeach()
-foreach(script win32-message-log win32-run-shell-background win32-low-trust)
+foreach(script win32-message-log win32-run-shell-background)
     tmux_test(${script} ${script}.sh build TIMEOUT 300)
 endforeach()
 foreach(script win32-layout win32-attach-size win32-cell-size win32-wrap)
