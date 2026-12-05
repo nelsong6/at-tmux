@@ -24,7 +24,7 @@
 #include <string.h>
 #include <wchar.h>
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(HAVE_UTF8PROC)
 #include <utf8proc.h>
 #endif
 

@@ -37,6 +37,10 @@
 #include <ncurses.h>
 #endif
 
+#ifdef HAVE_UTF8PROC
+#include <utf8proc.h>
+#endif
+
 #include "tmux.h"
 
 struct tmuxproc {
