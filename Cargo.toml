@@ -17,7 +17,7 @@ build = "build.rs"
 path = "lib.rs"
 
 [dependencies]
-ordos-platform = { git = "https://forgejo.romaine.life/ordos/platform", tag = "v0.1.1" }
+ordos-platform = { git = "https://forgejo.romaine.life/ordos/platform", tag = "v0.1.2" }
 
 [build-dependencies]
-ordos-build = { git = "https://forgejo.romaine.life/ordos/platform", tag = "v0.1.1" }
+ordos-build = { git = "https://forgejo.romaine.life/ordos/platform", tag = "v0.1.2" }
