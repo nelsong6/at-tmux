@@ -483,6 +483,8 @@ spawn_pane(struct spawn_context *sc, char **cause)
 	}
 	if (environ_find(child, "PATH") == NULL)
 		environ_set(child, "PATH", 0, "%s", _PATH_DEFPATH);
+	/* With the world's own build first on it, whichever PATH it is. */
+	environ_world_path(child);
 
 	/* Then the shell. If respawning, use the old one. */
 	if (~sc->flags & SPAWN_RESPAWN) {

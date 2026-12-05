@@ -2205,6 +2205,7 @@ void	environ_change_put(struct environ *, const char *, int);
 void	environ_push(struct environ *);
 void printflike(2, 3) environ_log(struct environ *, const char *, ...);
 struct environ *environ_for_session(struct session *, int);
+void		 environ_world_path(struct environ *);
 
 /* tty.c */
 void	tty_create_log(void);
