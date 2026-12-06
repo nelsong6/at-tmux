@@ -13,14 +13,12 @@ use crate::Core;
 
 /// window_update_activity(wp->window).
 pub fn tab_update_activity(core: &mut Core, t: TabId) {
-    let _ = (core, t);
-    todo!("S3: window_update_activity (objects::tab::update_activity on ord-45-s3-objects)")
+    crate::objects::tab::update_activity(core, t)
 }
 
 /// window_pane_release_drawn: a respawned pane's held picture goes once its program drew.
 pub fn release_drawn(core: &mut Core, p: PaneId) {
-    let _ = (core, p);
-    todo!("S3: window_pane_release_drawn (objects::pane::release_drawn on ord-45-s3-objects)")
+    crate::objects::pane::release_drawn(core, p)
 }
 
 /// `if (wp->draw_wait != NULL) new_window_draw_check(wp)`: new-window -W's wait.
@@ -31,56 +29,46 @@ pub fn draw_check(core: &mut Core, p: PaneId) {
 
 /// wp->palette.
 pub fn palette(core: &Core, p: PaneId) -> &Palette {
-    let _ = (core, p);
-    todo!("S3: wp->palette (Pane::palette on ord-45-s3-objects)")
+    &core.panes.get(&p).expect("the pane exists").palette
 }
 pub fn palette_mut(core: &mut Core, p: PaneId) -> &mut Palette {
-    let _ = (core, p);
-    todo!("S3: wp->palette (Pane::palette on ord-45-s3-objects)")
+    &mut core.panes.get_mut(&p).expect("the pane exists").palette
 }
 
 /// window_pane_get_theme.
 pub fn theme(core: &Core, p: PaneId) -> Theme {
-    let _ = (core, p);
-    todo!("S3: window_pane_get_theme (objects::pane::get_theme on ord-45-s3-objects)")
+    crate::objects::pane::get_theme(core, Some(p))
 }
 /// window_pane_get_fg_control_client.
 pub fn fg_control_client(core: &Core, p: PaneId) -> i32 {
-    let _ = (core, p);
-    todo!("S3: window_pane_get_fg_control_client (objects::pane::get_fg_control_client)")
+    crate::objects::pane::get_fg_control_client(core, p)
 }
 /// window_pane_get_fg.
 pub fn pane_fg(core: &Core, p: PaneId) -> i32 {
-    let _ = (core, p);
-    todo!("S3: window_pane_get_fg (objects::pane::get_fg)")
+    crate::objects::pane::get_fg(core, p)
 }
 /// window_pane_get_bg.
 pub fn pane_bg(core: &Core, p: PaneId) -> i32 {
-    let _ = (core, p);
-    todo!("S3: window_pane_get_bg (objects::pane::get_bg)")
+    crate::objects::pane::get_bg(core, p)
 }
 /// window_pane_visible.
 pub fn pane_visible(core: &Core, p: PaneId) -> bool {
-    let _ = (core, p);
-    todo!("S3: window_pane_visible")
+    crate::objects::pane::visible(core, p)
 }
 
 /// alerts_queue(w, WINDOW_BELL).
 pub fn bell(core: &mut Core, t: TabId) {
-    let _ = (core, t);
-    todo!("S3: alerts_queue(w, WINDOW_BELL)")
+    crate::objects::alerts::queue(core, t, crate::objects::tab::TAB_BELL)
 }
 
 /// window_set_name.
 pub fn set_tab_name(core: &mut Core, t: TabId, name: &str) {
-    let _ = (core, t, name);
-    todo!("S3: window_set_name (objects::tab::set_name on ord-45-s3-objects)")
+    crate::objects::tab::set_name(core, t, name)
 }
 
 /// layout_fix_panes(w, NULL): the alternate screen came or went.
 pub fn layout_fix_panes(core: &mut Core, t: TabId) {
-    let _ = (core, t);
-    todo!("S3: layout_fix_panes(w, NULL)")
+    crate::objects::layout::fix_panes(core, t, None)
 }
 
 /// The cursor moved in a pane: the tab's 10 ms offset timer (screen_write_offset_timer),
@@ -105,7 +93,7 @@ pub fn status_window(core: &mut Core, t: TabId) {
 }
 /// getversion().
 pub fn version() -> String {
-    todo!("S6: getversion")
+    crate::server::start::VERSION.to_string()
 }
 
 // --- S8b: status.c ---
@@ -154,8 +142,7 @@ pub fn client_palette(core: &Core, c: ClientId, idx: i32) -> i32 {
 
 /// session_set_changed: the set is saved again soon.
 pub fn session_set_changed(core: &mut Core) {
-    let _ = core;
-    todo!("S10: session_set_changed")
+    crate::restore::set::changed(core)
 }
 
 // --- S1: image-kitty.c (on ord-45-s1-screen b4ae25a2, not yet on ord-45-rust) ---
@@ -169,8 +156,13 @@ pub fn kitty(
     pixels: (u32, u32),
     data: &[u8],
 ) -> Option<Vec<u8>> {
-    let _ = (sw, h, pixels, data);
-    todo!("S1: screen::image::kitty::image_kitty with the pane's KittyState (wp->kitty_data)")
+    // The state is lent out of the pane while the writer holds the pane's target.
+    let mut state = h.core.panes.get_mut(&h.pane).map(|p| std::mem::take(&mut p.kitty)).unwrap_or_default();
+    let answer = crate::screen::image::kitty::image_kitty(&mut state, sw, h, pixels, data);
+    if let Some(p) = h.core.panes.get_mut(&h.pane) {
+        p.kitty = state;
+    }
+    answer
 }
 
 // --- The loop's clock ---
