@@ -90,6 +90,28 @@ pub fn world_defaults(core: &crate::Core) -> &[(&'static str, &'static str)] {
 /// - S6/S9: key-table, terminal-features/overrides, extended-keys, user-keys (each opened
 ///   terminal).
 /// - The pieces: EVENT_OPTION_APPLIED.
+/// A pane's screen takes the pane's `pane-hidden-text`, as the pane sees it (its own, its
+/// tab's or the global one): the texts its rows hide (screen_hidden_text's options).
+pub fn pane_hidden_text(core: &mut crate::Core, p: crate::ids::PaneId) {
+    use super::{get_item, Place, Value};
+    let texts: Vec<String> = match get_item(core, Place::Pane(p), "pane-hidden-text") {
+        Some((_, o)) => match &o.value {
+            Value::Array(a) => a
+                .values()
+                .filter_map(|v| match v {
+                    Value::String(s) => Some(s.clone()),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        },
+        None => Vec::new(),
+    };
+    if let Some(wp) = core.panes.get_mut(&p) {
+        wp.base.hidden_text = texts;
+    }
+}
+
 pub fn push_changes(core: &mut crate::Core, name: &str, outside_panes_only: bool) {
     use crate::objects::pane::{PANE_CHANGED, PANE_REDRAW, PANE_STYLECHANGED, PANE_THEMECHANGED};
     use crate::server::client::flags::{CLIENT_REDRAWBORDERS, CLIENT_REDRAWSTATUS};
@@ -155,6 +177,16 @@ pub fn push_changes(core: &mut crate::Core, name: &str, outside_panes_only: bool
     if name == "tab-style" || name == "tab-active-style" {
         for wp in core.panes.values_mut() {
             wp.flags |= PANE_STYLECHANGED | PANE_THEMECHANGED;
+        }
+    }
+    // The C's screen read the pane's options live (wp->base.hidden_text = wp->options); the
+    // screen keeps the texts, so each pane takes them again, and is drawn again.
+    if name == "pane-hidden-text" {
+        for p in &panes {
+            pane_hidden_text(core, *p);
+            if let Some(wp) = core.panes.get_mut(p) {
+                wp.flags |= PANE_REDRAW;
+            }
         }
     }
     if name == "pane-colours" {

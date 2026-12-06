@@ -204,6 +204,7 @@ pub fn create(core: &mut Core, t: TabId, sx: u32, sy: u32, hlimit: u32) -> PaneI
     // The scrollbar's style, palette, hidden text and cursor come from its options.
     needs::pane_style_from_options(core, id);
     needs::palette_init(core, id);
+    crate::options::seams::pane_hidden_text(core, id);
     default_cursor(core, id);
     id
 }
