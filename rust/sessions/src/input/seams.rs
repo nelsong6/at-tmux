@@ -112,22 +112,25 @@ pub fn tty_write(core: &mut Core, cmd: crate::tty::TtyCmd, ctx: &mut crate::tty:
 /// tty_default_colours(&defaults, wp).
 pub fn default_colours(core: &Core, p: PaneId) -> Cell {
     let _ = (core, p);
-    todo!("S9: tty_default_colours")
+    todo!("S9: tty::life::default_colours takes &mut Core (it caches the styles after a change); this seam is &Core, for Target::default_fg(&self)")
 }
 /// tty_window_offset: whether the tab is bigger than the client, and its offset and size.
 pub fn window_offset(core: &Core, c: ClientId) -> (bool, u32, u32, u32, u32) {
-    let _ = (core, c);
-    todo!("S9: tty_window_offset (server::seams::tty_window_offset lacks its return value)")
+    crate::tty::life::window_offset(core, c)
 }
 /// tty_puts(&c->tty, "\033]4;<idx>;?\033\\") then tty_exchanged.
 pub fn client_query_palette(core: &mut Core, c: ClientId, idx: i32) {
-    let _ = (core, c, idx);
-    todo!("S9: tty_puts of OSC 4 ?, tty_exchanged")
+    crate::tty::puts(core, c, format!("\x1b]4;{idx};?\x1b\\").as_bytes());
+    if let Some(cl) = core.clients.get_mut(&c) {
+        crate::tty::exchanged(&mut cl.tty);
+    }
 }
 /// tty_putcode_ss(&c->tty, TTYC_MS, "", "?") then tty_exchanged.
 pub fn client_query_clipboard(core: &mut Core, c: ClientId) {
-    let _ = (core, c);
-    todo!("S9: tty_putcode_ss(TTYC_MS, \"\", \"?\"), tty_exchanged")
+    if let Some(mut t) = crate::tty::out::T::new(core, c) {
+        t.putcode_ss(crate::draw::TermCode::Ms, "", "?");
+        crate::tty::exchanged(t.tty());
+    }
 }
 
 // --- R3: the window link ---

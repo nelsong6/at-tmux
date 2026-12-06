@@ -166,19 +166,19 @@ pub(crate) fn disarm_drag_timer(core: &mut Core, pane: PaneId) {
 /// format_grid_word (format.c, S4): the word at a position, by word-separators.
 pub(crate) fn format_grid_word(gd: &Grid, x: u32, y: u32) -> Option<String> {
     let _ = (gd, x, y);
-    todo!("S4: format_grid_word")
+    todo!("S4: format_grid_word reads the global word-separators and this has no core; format::seams::grid_word(core, gd, x, y) is the port")
 }
 
 /// format_grid_line (format.c, S4).
 pub(crate) fn format_grid_line(gd: &Grid, y: u32) -> Option<String> {
-    let _ = (gd, y);
-    todo!("S4: format_grid_line")
+    crate::format::seams::grid_line(gd, y)
 }
 
 /// format_grid_hyperlink (format.c, S4), the URI by the pane's hyperlinks.
 pub(crate) fn format_grid_hyperlink(core: &Core, pane: PaneId, gd: &Grid, x: u32, y: u32) -> Option<String> {
-    let _ = (core, pane, gd, x, y);
-    todo!("S4: format_grid_hyperlink")
+    // wp->screen's hyperlinks: the copy's screen shares the pane's set.
+    let hyperlinks = core.pane(pane).and_then(|p| p.base.hyperlinks.as_ref());
+    crate::format::seams::grid_hyperlink(gd, x, y, hyperlinks)
 }
 
 /// A style option of the pane's tab as a cell (style_apply(gc, oo, name, ft)): its text

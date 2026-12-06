@@ -75,7 +75,7 @@ impl WriteTarget for PaneWrite<'_> {
             // No pane: the screen is written for nobody, and tty_write sends nothing.
             return;
         }
-        ctx.defaults = seams::default_colours(self.core, self.pane);
+        ctx.defaults = crate::tty::life::default_colours(self.core, self.pane);
         ctx.target = CtxTarget::Pane(self.pane);
         ctx.set_client = Some(set_client_cb);
         seams::tty_write(self.core, cmd, ctx);
