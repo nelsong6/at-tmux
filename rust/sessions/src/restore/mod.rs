@@ -3,6 +3,8 @@
 
 pub mod handover;
 
-/// The restore and hand-over state (S10 defines its fields).
-#[derive(Default)]
-pub struct State {}
+/// The restore and hand-over state: handover.c's process records, which every part reaches.
+#[derive(Debug, Default)]
+pub struct State {
+    pub handover: handover::State,
+}
