@@ -520,10 +520,26 @@ pub mod testing {
         }
     }
 
-    /// A core with the option table's globals filled, as the server starts.
+    /// A core with the option table's globals filled, as the server starts
+    /// (options::fill_globals), less a command option whose default is command text: reading
+    /// that is S5's parser, which these tests don't need.
     pub fn core() -> Core {
+        use crate::options::{OptionType, Place, Scope};
         let mut core = Core::new(ordos_platform::reactor::Reactor::new());
-        crate::options::fill_globals(&mut core);
+        let entries: Vec<_> = crate::options::table(&core)
+            .filter(|e| !(e.kind == OptionType::Command && !e.is_array() && !e.default_str.unwrap_or("").is_empty()))
+            .collect();
+        for entry in entries {
+            for (scope, place) in [
+                (Scope::SERVER, Place::Server),
+                (Scope::SESSION, Place::GlobalSession),
+                (Scope::TAB, Place::GlobalTab),
+            ] {
+                if entry.scope.has(scope) {
+                    crate::options::default(&mut core, place, entry);
+                }
+            }
+        }
         core
     }
 }
