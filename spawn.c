@@ -32,6 +32,30 @@
 
 #ifdef _WIN32
 /*
+ * The command line that runs line, one string of shell syntax, in shell.
+ * cmd.exe takes everything after /c as its command, as written. Any other
+ * shell (pwsh, bash) has its command line read as words and joined again,
+ * which loses the quotes of a quoted path with spaces, so line goes to it as
+ * one quoted word, read back exactly (ORD-44).
+ */
+char *
+win32_shell_cmdline(const char *shell, const char *line)
+{
+	const char	*flag = win32_shell_command_flag(shell);
+	char		*word, *cmdline;
+
+	if (strcmp(flag, "/c") == 0) {
+		xasprintf(&cmdline, "\"%s\" %s %s", shell, flag, line);
+		return (cmdline);
+	}
+	if ((word = win32_argv_to_cmdline(1, (char **)&line)) == NULL)
+		fatal("win32_argv_to_cmdline");
+	xasprintf(&cmdline, "\"%s\" %s %s", shell, flag, word);
+	free(word);
+	return (cmdline);
+}
+
+/*
  * Build a Windows Unicode environment block from a tmux environ struct.
  * The block format is: L"KEY=VALUE\0KEY=VALUE\0\0" (wide strings).
  * Returns an allocated block suitable for CreateProcessW with
@@ -562,8 +586,7 @@ spawn_pane(struct spawn_context *sc, char **cause)
 			cmdline = win32_argv_to_cmdline(role_argc, role_argv);
 			cmd_free_argv(role_argc, role_argv);
 		} else if (new_wp->argc == 1) {
-			xasprintf(&cmdline, "\"%s\" %s %s", shell,
-			    win32_shell_command_flag(shell), new_wp->argv[0]);
+			cmdline = win32_shell_cmdline(shell, new_wp->argv[0]);
 		} else if (new_wp->argc > 1) {
 			int i;
 			size_t total = 0;

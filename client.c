@@ -668,13 +668,18 @@ static __dead void
 client_exec(const char *shell, const char *shellcmd)
 {
 #ifdef _WIN32
-	char cmd[32768];
+	char	*line, *cmd;
 
 	log_debug("shell %s, command %s", shell, shellcmd);
 	proc_clear_signals(client_proc, 1);
 
-	snprintf(cmd, sizeof cmd, "\"%s\" %s %s", shell,
-	    win32_shell_command_flag(shell), shellcmd);
+	/*
+	 * system() hands its string to cmd.exe /c, which drops the first and
+	 * last quote of a line holding more than two: the outer pair is its.
+	 */
+	line = win32_shell_cmdline(shell, shellcmd);
+	xasprintf(&cmd, "\"%s\"", line);
+	free(line);
 	system(cmd);
 	exit(0);
 #else

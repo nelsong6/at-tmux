@@ -3503,6 +3503,7 @@ int		 spawn_relaunch(struct cmdq_item *, struct session *,
 		     struct winlink *, struct window_pane *, char **);
 #ifdef _WIN32
 char		*environ_to_win32_block(struct environ *);
+char		*win32_shell_cmdline(const char *, const char *);
 #endif
 
 /* regsub.c */

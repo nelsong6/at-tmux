@@ -185,8 +185,7 @@ job_run(const char *cmd, int argc, char **argv, struct environ *e,
 	/* Windows: use ConPTY for PTY jobs, pipes + CreateProcess otherwise. */
 	if (flags & JOB_PTY) {
 		if (cmd != NULL)
-			xasprintf(&cmdline, "\"%s\" %s %s", shell,
-			    win32_shell_command_flag(shell), cmd);
+			cmdline = win32_shell_cmdline(shell, cmd);
 		else
 			cmdline = win32_argv_to_cmdline(argc, argv);
 		envblock = environ_to_win32_block(env);
@@ -200,8 +199,7 @@ job_run(const char *cmd, int argc, char **argv, struct environ *e,
 		if (socketpair(AF_UNIX, SOCK_STREAM, PF_UNSPEC, out) != 0)
 			goto fail;
 		if (cmd != NULL)
-			xasprintf(&cmdline, "\"%s\" %s %s", shell,
-			    win32_shell_command_flag(shell), cmd);
+			cmdline = win32_shell_cmdline(shell, cmd);
 		else
 			cmdline = win32_argv_to_cmdline(argc, argv);
 		envblock = environ_to_win32_block(env);
