@@ -558,33 +558,50 @@ pub fn client_set_drag_update(
 }
 /// tty_window_bigger: the client shows its tab bigger than its terminal (offsets may move).
 pub fn client_window_bigger(core: &Core, c: ClientId) -> bool {
-    todo!("S9: tty_window_bigger")
+    crate::tty::life::window_bigger(core, c)
 }
 /// Whether the client's terminal takes a clipboard: started, not a control client, and
 /// its terminal has Ms.
 pub fn client_has_clipboard(core: &Core, c: ClientId) -> bool {
-    todo!("S9: TTY_STARTED, !CLIENT_CONTROL and tty_term_has(TTYC_MS)")
+    let Some(cl) = core.client(c) else { return false };
+    cl.flags & client_flag::CONTROL == 0
+        && cl.tty.flags & crate::tty::flags::STARTED != 0
+        && cl.tty.term.as_ref().is_some_and(|t| t.has(crate::draw::TermCode::Ms))
 }
 /// tty_set_selection: the text on the client's terminal clipboard (OSC 52).
 pub fn client_set_selection(core: &mut Core, c: ClientId, text: &str) {
-    todo!("S9: tty_set_selection")
+    crate::tty::life::set_selection(core, c, "", text.as_bytes())
 }
-/// The client's view of its tab (tty_window_offset) and its status line's place.
+/// The client's view of its tab (tty_window_offset) and its status line's place
+/// (screen_redraw_ctx's statustop and statuslines).
 pub fn client_view(core: &Core, c: ClientId) -> super::pane::View {
-    todo!("S9: tty_window_offset, status_at_line, status_line_size")
+    let (_, ox, oy, sx, sy) = crate::tty::life::window_offset(core, c);
+    let statuslines = crate::ui::status::line_size(core, c);
+    let statustop = crate::ui::status::at_line(core, c) == 0 && statuslines != 0;
+    super::pane::View { ox, oy, sx, sy, statustop, statuslines }
 }
 /// Text at a cell of the client's terminal in foreground `fg` (tty_attributes, tty_cursor,
 /// tty_putn), as an overlay draws.
 pub fn client_draw_text(core: &mut Core, c: ClientId, x: u32, y: u32, text: &str, fg: i32) {
-    todo!("S9: tty_attributes, tty_cursor, tty_putn")
+    let Some(mut t) = crate::tty::out::T::new(core, c) else { return };
+    let mut gc = crate::screen::grid::DEFAULT_CELL;
+    gc.fg = fg;
+    t.attributes(&gc, &crate::screen::grid::DEFAULT_CELL, None, None);
+    t.cursor(x, y);
+    t.putn(text.as_bytes(), text.len() as u32);
 }
 /// A blank cell of background `bg` (tty_putc ' ' under the colour as background).
 pub fn client_draw_block(core: &mut Core, c: ClientId, x: u32, y: u32, bg: i32) {
-    todo!("S9: tty_attributes, tty_cursor, tty_putc")
+    let Some(mut t) = crate::tty::out::T::new(core, c) else { return };
+    let mut gc = crate::screen::grid::DEFAULT_CELL;
+    gc.bg = bg;
+    t.attributes(&gc, &crate::screen::grid::DEFAULT_CELL, None, None);
+    t.cursor(x, y);
+    t.putc(b' ');
 }
 /// The cursor home after an overlay drew (tty_cursor(tty, 0, 0)).
 pub fn client_draw_home(core: &mut Core, c: ClientId) {
-    todo!("S9: tty_cursor")
+    crate::tty::life::cursor(core, c, 0, 0)
 }
 
 // ------------------------------------------------------------------ cmd-find.c, cmd-queue.c (S5)
