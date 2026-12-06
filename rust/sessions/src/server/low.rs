@@ -118,7 +118,11 @@ fn option_set(o: &at_language::OptionSet) -> Result<(), String> {
         ));
     }
     let (opt, idx) = split_index(&o.name);
-    option(opt, idx, value.as_deref())
+    // With -F the value is a format until option set expands it, and option set checks what
+    // it expands to (server_low_option after -F, as the C's cmd-set-option did); here only
+    // the name and index are.
+    let value = if o.expand_format { Some("") } else { value.as_deref() };
+    option(opt, idx, value)
 }
 
 /// `name[i]`'s name and index.
@@ -290,6 +294,20 @@ mod tests {
         assert!(request(&core, &set(OptionScope::Pane, "@claude", "working")).is_ok());
         assert!(request(&core, &set(OptionScope::Tab, "monitor-bell", "on")).is_ok());
         assert!(request(&core, &set(OptionScope::Pane, "@claude-session", "abc-1.2_3")).is_ok());
+    }
+
+    #[test]
+    fn a_format_value_is_checked_once_expanded() {
+        let core = core();
+        let mut r = set(OptionScope::Pane, "@agent-question-sync", "#{e|+:0#{@agent-question-sync},1}");
+        if let R::OptionSet(o) = &mut r {
+            o.expand_format = true;
+        }
+        assert!(request(&core, &r).is_ok(), "option set does the value's check after -F");
+        if let R::OptionSet(o) = &mut r {
+            o.name = "@at-menu".into();
+        }
+        assert!(request(&core, &r).unwrap_err().contains("@at-menu isn't one of the options allowed"));
     }
 
     #[test]
