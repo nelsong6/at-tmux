@@ -971,7 +971,7 @@ pub fn spread_cell(core: &mut Core, t: TabId, parent: CellId) -> bool {
 
     let mut changed = false;
     for &lc in &c.cells {
-        let mut change = 0i32;
+        let mut change: i32;
         if c.kind == LayoutType::LeftRight {
             change = each as i32 - lay(core, t).get(lc).sx as i32;
             if remainder > 0 {

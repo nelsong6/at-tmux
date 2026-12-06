@@ -214,7 +214,7 @@ pub fn default_window_size(
     kind: Option<i64>,
 ) -> (u32, u32, u32, u32) {
     let kind = kind.unwrap_or_else(|| opts::global_tab_number(core, "tab-size"));
-    let (mut sx, mut sy, mut xpixel, mut ypixel);
+    let (mut sx, mut sy, xpixel, ypixel);
     if kind == SIZE_LATEST && c.is_some_and(|c| !ignore_client_size(core, c)) {
         let c = c.expect("checked");
         let (tsx, tsy, tx, ty) = needs::client_tty_size(core, c);

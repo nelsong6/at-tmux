@@ -205,7 +205,7 @@ pub fn replace(core: &mut Core, name: &str, data: Vec<u8>) {
 /// paste_upgrade_save: every buffer as it is, for the next build (one object: its length,
 /// then the counters and the buffers newest first).
 pub fn upgrade_save(core: &Core, w: &mut crate::restore::handover::Writer) {
-    let mut o = crate::restore::handover::Writer { bytes: Vec::new() };
+    let mut o = crate::restore::handover::Writer::new();
     let all = core.buffers.walk();
     o.u32(core.buffers.next_index);
     o.u32(core.buffers.next_order);
@@ -217,14 +217,13 @@ pub fn upgrade_save(core: &Core, w: &mut crate::restore::handover::Writer) {
         o.u32(pb.automatic as u32);
         o.u32(pb.order);
     }
-    crate::objects::upw_obj(w, o);
+    w.obj(&o);
 }
 
 /// paste_upgrade_restore: the buffers paste_upgrade_save wrote. A buffer that doesn't read
 /// whole, or whose name is taken, is skipped.
 pub fn upgrade_restore(core: &mut Core, r: &mut crate::restore::handover::Reader<'_>) -> Result<(), String> {
-    let bytes = r.data()?;
-    let mut o = crate::restore::handover::Reader { bytes: &bytes, at: 0 };
+    let mut o = r.obj()?;
     core.buffers.next_index = o.u32()?;
     core.buffers.next_order = o.u32()?;
     let n = o.u32()?;

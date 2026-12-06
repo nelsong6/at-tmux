@@ -9,6 +9,8 @@ pub mod alerts;
 pub mod environment;
 pub mod job;
 pub mod layout;
+pub mod layout_custom;
+pub mod layout_set;
 pub mod names;
 pub mod needs;
 pub mod notify;
@@ -22,6 +24,7 @@ pub mod session;
 pub mod sort;
 pub mod spawn;
 pub mod tab;
+pub mod winlink;
 
 pub use environment::Environment;
 pub use pane::Pane;
@@ -194,11 +197,6 @@ pub fn fnmatch(pattern: &str, text: &str, casefold: bool) -> bool {
     let p: Vec<char> = pattern.chars().collect();
     let t: Vec<char> = text.chars().collect();
     go(&p, &t, casefold)
-}
-
-/// upw_obj: an object written as its length, then its bytes.
-pub fn upw_obj(w: &mut crate::restore::handover::Writer, o: crate::restore::handover::Writer) {
-    w.data(&o.bytes);
 }
 
 /// strtonum of the number after an id's sigil (`$3`, `@4`, `%5`).
