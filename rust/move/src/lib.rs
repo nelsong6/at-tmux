@@ -263,4 +263,5 @@ pub fn register(registry: &mut Registry) {
     }
     registry.part(Box::new(part::MovePart));
     registry.waiters.push(Box::new(MoveWaiter));
+    registry.timers.push((TIMER, timer));
 }

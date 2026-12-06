@@ -1013,3 +1013,24 @@ fn a_tell_during_a_call_runs_after_it() {
     assert!(!core.piece::<crate::Deferred>().unwrap().busy);
     assert_eq!(core.piece::<World>().unwrap().next, 11);
 }
+
+/// The move registers what the C's move_register did: the start from a hand-over, its
+/// commands under the shared noun ordos, its part, its waits, its timers and #{server_upgrade}.
+#[test]
+fn the_move_registers_its_parts() {
+    let mut core = core();
+    crate::register(&mut core.registry);
+    assert!(core.registry.restore.is_some());
+    assert!(core.registry.find("ordos", "move").is_some());
+    assert!(core.registry.find("ordos", "wait-move").is_some());
+    assert_eq!(core.registry.parts.iter().map(|p| p.name()).collect::<Vec<_>>(), ["move"]);
+    assert!(core.registry.timers.iter().any(|(k, _)| *k == crate::TIMER));
+    assert!(core.registry.formats.iter().any(|(n, _)| *n == "server_upgrade"));
+    let status = core.registry.formats.iter().find(|(n, _)| *n == "server_upgrade").unwrap().1;
+    assert_eq!(status(&core, &Default::default()).as_deref(), Some(""));
+    use ordos_sessions::waits::{wait, WaitOn, Waited};
+    match wait(&mut core, 3, &WaitOn::Move(9)) {
+        Waited::Now(Err(why)) => assert_eq!(why, "no move 9 is known to this sessions role"),
+        _ => panic!("a move this build doesn't know is answered why at once"),
+    }
+}
