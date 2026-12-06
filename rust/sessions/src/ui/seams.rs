@@ -17,9 +17,14 @@ pub fn add_message(core: &mut Core, text: &str) {
     crate::server::add_message(core, text);
 }
 
+/// Takes a pane out of its mode (window_pane_reset_mode, S3).
+pub fn reset_mode(core: &mut Core, wp: crate::ids::PaneId) {
+    todo!("S3: window_pane_reset_mode")
+}
+
 /// Sizes every tab again for its clients (recalculate_sizes, S3).
 pub fn recalculate_sizes(core: &mut Core) {
-    todo!("S3: resize::recalculate_sizes")
+    crate::objects::resize::recalculate_sizes(core)
 }
 
 /// Draws a client again in full (server_redraw_client).
@@ -38,99 +43,280 @@ pub fn find_home() -> Option<String> {
     }
 }
 
-// Drawing: screen-write.c (S1), format-draw.c (S4), tty-draw.c (S9) and style.c's option
-// styles, called as the C calls them, on a screen whose cursor is the writer's.
+// Drawing: screen-write.c is S1's ScreenWrite; format-draw.c's format_draw (S4) and
+// tty-draw.c's tty_draw_line (S9) are still to land.
 
+use crate::screen::grid::DEFAULT_CELL;
 use crate::screen::style::StyleRange;
+use crate::screen::write::{ScreenWrite, WriteTarget};
+use crate::screen::utf8::Utf8Data;
 use crate::screen::{Cell, Screen};
+pub use crate::screen::write::BoxLines;
 
-/// How a box's lines are drawn (enum box_lines).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum BoxLines {
-    #[default]
-    Default = -1,
-    Single = 0,
-    Double,
-    Heavy,
-    Simple,
-    Rounded,
-    Padded,
-    None,
-}
-
-impl BoxLines {
-    /// From the `menu-border-lines` / `popup-border-lines` choice number.
-    pub fn from_number(n: i64) -> BoxLines {
-        match n {
-            0 => BoxLines::Single,
-            1 => BoxLines::Double,
-            2 => BoxLines::Heavy,
-            3 => BoxLines::Simple,
-            4 => BoxLines::Rounded,
-            5 => BoxLines::Padded,
-            6 => BoxLines::None,
-            _ => BoxLines::Default,
-        }
+/// The `menu-border-lines` / `popup-border-lines` choice as box lines (the table's order).
+pub fn box_lines_from(n: i64) -> BoxLines {
+    match n {
+        0 => BoxLines::Single,
+        1 => BoxLines::Double,
+        2 => BoxLines::Heavy,
+        3 => BoxLines::Simple,
+        4 => BoxLines::Rounded,
+        5 => BoxLines::Padded,
+        6 => BoxLines::None,
+        _ => BoxLines::Default,
     }
 }
 
-/// screen_write_clearscreen.
-pub fn clear_screen(s: &mut Screen, bg: u32) {
-    todo!("S1: screen_write_clearscreen")
+/// format_draw: `expanded` drawn from the cursor in `width` columns over `base`, its ranges
+/// kept if asked.
+pub fn format_draw(
+    w: &mut ScreenWrite,
+    h: &mut dyn WriteTarget,
+    base: &Cell,
+    width: u32,
+    expanded: &str,
+    ranges: Option<&mut Vec<StyleRange>>,
+) {
+    crate::format::draw::draw(w, h, base, width, expanded, ranges)
 }
-/// screen_write_cursormove (origin 0).
-pub fn cursor_move(s: &mut Screen, x: u32, y: u32) {
-    todo!("S1: screen_write_cursormove")
-}
-/// screen_write_putc.
-pub fn putc(s: &mut Screen, gc: &Cell, ch: u8) {
-    todo!("S1: screen_write_putc")
-}
-/// screen_write_cell.
-pub fn put_cell(s: &mut Screen, gc: &Cell) {
-    todo!("S1: screen_write_cell")
-}
-/// screen_write_nputs of plain text, at most `width` columns.
-pub fn nputs(s: &mut Screen, width: u32, gc: &Cell, text: &str) {
-    todo!("S1: screen_write_nputs")
-}
-/// screen_write_fast_copy of `src`'s top left `nx` by `ny`.
-pub fn fast_copy(s: &mut Screen, src: &Screen, px: u32, py: u32, nx: u32, ny: u32) {
-    todo!("S1: screen_write_fast_copy")
-}
-/// screen_write_box.
-pub fn draw_box(s: &mut Screen, nx: u32, ny: u32, lines: BoxLines, gc: Option<&Cell>, title: &str) {
-    todo!("S1: screen_write_box")
-}
-/// screen_write_hline.
-pub fn hline(s: &mut Screen, nx: u32, left: bool, right: bool, lines: BoxLines, gc: Option<&Cell>) {
-    todo!("S1: screen_write_hline")
-}
-/// grid_compare of two screens' grids: whether they differ.
-pub fn screens_differ(a: &Screen, b: &Screen) -> bool {
-    todo!("S1: grid_compare")
-}
-/// format_draw: `expanded` drawn from the cursor in `width` columns, its ranges kept.
-pub fn format_draw(s: &mut Screen, base: &Cell, width: u32, expanded: &str, ranges: Option<&mut Vec<StyleRange>>) {
-    todo!("S4: format_draw")
-}
+
 /// format_width.
 pub fn format_width(expanded: &str) -> u32 {
-    todo!("S4: format::draw::width")
+    crate::format::draw::width(expanded)
 }
+
 /// format_trim_right.
 pub fn format_trim_right(expanded: &str, limit: u32) -> String {
-    todo!("S4: format::draw::trim_right")
+    crate::format::draw::trim_right(expanded, limit)
 }
-/// style_apply with an option's style (options and formats from `place`, the client's
-/// state): the cell the option's style makes from the default cell.
-pub fn option_style(core: &Core, c: ClientId, place: crate::options::Place, name: &str) -> Cell {
-    todo!("S4: style_apply(gc, oo, name, ft)")
+
+/// The cell an option's style makes (style_apply with an options tree): the default cell
+/// with the style's colours and attributes, a format in it expanded with `ft`.
+pub fn option_style(
+    core: &Core,
+    place: crate::options::Place,
+    name: &str,
+    ft: Option<&crate::format::Tree<'_>>,
+) -> Cell {
+    let mut gc = DEFAULT_CELL;
+    if let Some(sy) = crate::options::string_to_style(core, place, name, ft) {
+        gc.fg = sy.gc.fg;
+        gc.bg = sy.gc.bg;
+        gc.us = sy.gc.us;
+        gc.attr |= sy.gc.attr;
+    }
+    gc
 }
-/// tty_draw_line: `nx` cells of `s`'s row `py` from `px`, at the client's `x`,`y`.
+
+/// A double-line border's character (tty_acs_double_borders).
+pub fn double_borders(cell_type: usize) -> Utf8Data {
+    border_char(crate::screen::write::DOUBLE_BORDERS[cell_type])
+}
+/// A heavy-line border's character (tty_acs_heavy_borders).
+pub fn heavy_borders(cell_type: usize) -> Utf8Data {
+    border_char(crate::screen::write::HEAVY_BORDERS[cell_type])
+}
+fn border_char(s: &str) -> Utf8Data {
+    crate::screen::utf8::fromcstr(s).first().copied().unwrap_or_else(|| Utf8Data::one(b' '))
+}
+
+/// Whether two screens' grids differ (grid_compare): their heights, or any line's used
+/// cells.
+pub fn screens_differ(a: &Screen, b: &Screen) -> bool {
+    let (ga, gb) = (&a.grid, &b.grid);
+    if ga.sy != gb.sy {
+        return true;
+    }
+    for yy in 0..ga.sy {
+        let (la, lb) = (&ga.linedata[(ga.hsize + yy) as usize], &gb.linedata[(gb.hsize + yy) as usize]);
+        if la.cellused != lb.cellused {
+            return true;
+        }
+        for xx in 0..la.cellused {
+            if !crate::screen::grid::cells_equal(&ga.get_cell(xx, yy), &gb.get_cell(xx, yy)) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+// The terminal (tty.c and tty-draw.c, S9). A screen S8b owns (a status line, a menu) is
+// lent whole; a pane's is named, so the terminal reads it from the core itself.
+
+/// tty_draw_line: `nx` cells of `s`'s row `py` from `px`, at the client's `x`,`y`, over the
+/// default cell.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_line(core: &mut Core, c: ClientId, s: &Screen, px: u32, py: u32, nx: u32, x: u32, y: u32) {
     todo!("S9: tty_draw_line")
 }
+/// tty_draw_line of a pane's screen (the one it shows, a mode's included), over `defaults`
+/// and with the pane's palette.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_pane_line(
+    core: &mut Core,
+    c: ClientId,
+    wp: crate::ids::PaneId,
+    px: u32,
+    py: u32,
+    nx: u32,
+    x: u32,
+    y: u32,
+    defaults: &Cell,
+) {
+    todo!("S9: tty_draw_line(tty, wp->screen, ..., defaults, &wp->palette)")
+}
+/// tty_draw_placeholders: the image placeholders of that pane line.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_placeholders(core: &mut Core, c: ClientId, wp: crate::ids::PaneId, px: u32, py: u32, nx: u32, x: u32, y: u32) {
+    todo!("S9: tty_draw_placeholders")
+}
+/// tty_draw_images: a pane's images.
+pub fn draw_images(core: &mut Core, c: ClientId, wp: crate::ids::PaneId) {
+    todo!("S9: tty_draw_images")
+}
+/// tty_default_colours: a pane's default cell (its window-style and window-active-style).
+pub fn default_colours(core: &mut Core, wp: crate::ids::PaneId) -> Cell {
+    todo!("S9: tty_default_colours")
+}
+/// tty_cursor.
+pub fn tty_cursor(core: &mut Core, c: ClientId, x: u32, y: u32) {
+    todo!("S9: tty_cursor")
+}
+/// tty_set_line_size.
+pub fn tty_set_line_size(core: &mut Core, c: ClientId, py: u32, size: i32) {
+    todo!("S9: tty_set_line_size")
+}
+/// tty_cell over the default cell.
+pub fn tty_cell(core: &mut Core, c: ClientId, gc: &Cell) {
+    todo!("S9: tty_cell")
+}
+/// tty_puts.
+pub fn tty_puts(core: &mut Core, c: ClientId, s: &[u8]) {
+    todo!("S9: tty_puts")
+}
+/// tty_sync_start.
+pub fn tty_sync_start(core: &mut Core, c: ClientId) {
+    todo!("S9: tty_sync_start")
+}
+/// tty_update_mode with the terminal's own mode and no screen.
+pub fn tty_update_mode(core: &mut Core, c: ClientId) {
+    todo!("S9: tty_update_mode(tty, tty->mode, NULL)")
+}
+/// tty_reset.
+pub fn tty_reset(core: &mut Core, c: ClientId) {
+    todo!("S9: tty_reset")
+}
+/// tty_term_has(tty->term, TTYC_BIDI).
+pub fn term_has_bidi(core: &Core, c: ClientId) -> bool {
+    todo!("S9: tty_term_has(TTYC_BIDI)")
+}
+/// screen_write_stop_sync for a pane whose program asked for a synchronized update.
+pub fn pane_stop_sync(core: &mut Core, wp: crate::ids::PaneId) {
+    todo!("S1/S2: screen_write_stop_sync(wp)")
+}
+/// window_copy_get_current_offset: copy mode's place in its history, (offset, size).
+pub fn copy_offset(core: &Core, wp: crate::ids::PaneId) -> Option<(i32, i32)> {
+    todo!("S8a: window_copy_get_current_offset")
+}
+
+/// tty_draw_line of a screen S8b owns over `defaults`, with `palette` (a popup's).
+#[allow(clippy::too_many_arguments)]
+pub fn draw_line_with(
+    core: &mut Core,
+    c: ClientId,
+    s: &Screen,
+    px: u32,
+    py: u32,
+    nx: u32,
+    x: u32,
+    y: u32,
+    defaults: &Cell,
+    palette: &crate::screen::colour::Palette,
+) {
+    todo!("S9: tty_draw_line(tty, s, ..., defaults, palette)")
+}
+
+/// tty_resize.
+pub fn tty_resize(core: &mut Core, c: ClientId) {
+    todo!("S9: tty_resize")
+}
+
+// A popup's program (S3's jobs) and its input (S2's parser and key encoding).
+
+/// Runs a popup's program in a pseudo-console `sx` by `sy` (job_run with JOB_NOWAIT|JOB_PTY|
+/// JOB_KEEPWRITE|JOB_DEFAULTSHELL, and JOB_HOLDSQUEUE when `holds_queue`): its output goes
+/// to ui::popup::program_output(popup) and its end to ui::popup::program_exited(popup, wait
+/// status, empty).
+pub fn job_run_popup(
+    core: &mut Core,
+    popup: u64,
+    run: &super::popup::Run,
+    session: Option<crate::ids::SessionId>,
+    holds_queue: bool,
+    sx: u32,
+    sy: u32,
+) -> Option<u32> {
+    todo!("S3: objects::job::run with a pty, its update and complete calling ui::popup")
+}
+/// Writes to a job's input.
+pub fn job_write(core: &mut Core, job: u32, bytes: &[u8]) {
+    todo!("S3: objects::job::write")
+}
+/// Resizes a job's pseudo-console.
+pub fn job_resize(core: &mut Core, job: u32, sx: u32, sy: u32) {
+    todo!("S3: objects::job::resize")
+}
+/// Ends and forgets a job.
+pub fn job_free(core: &mut Core, job: u32) {
+    todo!("S3: objects::job::free")
+}
+/// The pane a job's programs answer as, plus one (job_set_pane).
+pub fn job_set_pane(core: &mut Core, job: u32, pane_plus_one: u32) {
+    todo!("S3: objects::job::set_pane")
+}
+/// Moves a popup's program into a new pane beside the client's active one
+/// (popup_make_pane's window_unzoom, layout_split_pane, window_add_pane,
+/// layout_assign_pane, job_transfer, the screen and title moved, default-shell,
+/// window_set_active_pane): Err gives the screen back when it can't.
+pub fn popup_to_pane(core: &mut Core, c: ClientId, job: u32, screen: Screen, left_right: bool) -> Result<(), Screen> {
+    todo!("S3: popup_make_pane's split and job_transfer")
+}
+/// A new input parser for a popup (input_init), kept by S2 for the popup's number.
+pub fn input_popup_start(core: &mut Core, popup: u64) {
+    todo!("S2: input_init for ui::popup's screen")
+}
+/// Parses a popup's program output into its screen (input_parse_screen with the popup's
+/// target: its client, palette and defaults).
+pub fn input_parse_popup(core: &mut Core, popup: u64, bytes: &[u8]) {
+    todo!("S2: InputParser::parse_into with ui::popup's target")
+}
+/// A key as the program in a screen of `mode` reads it (input_key).
+pub fn input_key(core: &Core, mode: u32, key: u64) -> Option<Vec<u8>> {
+    todo!("S2: input::keys::input_key")
+}
+/// A mouse event at `x`,`y` of a screen of `mode` (input_key_get_mouse).
+pub fn input_key_get_mouse(mode: u32, m: &crate::keys::Mouse, x: u32, y: u32) -> Option<Vec<u8>> {
+    todo!("S2: input::keys::input_key_get_mouse")
+}
+/// The global tab options' cursor style and colour on a screen (screen_set_default_cursor).
+pub fn set_default_cursor_from_options(core: &Core, s: &mut Screen) {
+    todo!("S1/S4: screen_set_default_cursor(s, global_w_options)")
+}
+/// A palette from the global tab options (colour_palette_from_option).
+pub fn palette_from_options(core: &Core) -> crate::screen::colour::Palette {
+    todo!("S1/S4: colour_palette_from_option(global_w_options)")
+}
+/// A tool's popup is answered as it closes, and a command-line client without a session
+/// exits with its status (answer_popup_closed, client retval).
+pub fn answer_popup_closed(core: &mut Core, item: u64, status: i32) {
+    todo!("S5/R2: answer_popup_closed; S6: the item's client's retval")
+}
+/// The item was queued for no client (a hook's or config file's).
+pub fn item_has_no_client(core: &Core, item: u64) -> bool {
+    todo!("S5: the item's client")
+}
+
 /// tty_window_offset: the client's view of its tab, (ox, oy, sx, sy).
 pub fn window_offset(core: &Core, c: ClientId) -> (u32, u32, u32, u32) {
     todo!("S9: tty_window_offset")

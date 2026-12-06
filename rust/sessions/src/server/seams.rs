@@ -328,10 +328,10 @@ pub fn status_prompt_line_at(core: &Core, c: ClientId) -> u32 {
     crate::ui::status::prompt_line_at(core, c)
 }
 pub fn status_prompt_cursor(core: &Core, c: ClientId) -> u32 {
-    todo!("S8b: c->prompt_cursor")
+    crate::ui::prompt::cursor(core, c)
 }
 pub fn status_prompt_mode(core: &Core, c: ClientId) -> i32 {
-    todo!("S8b: c->status.active->mode")
+    crate::ui::prompt::mode(core, c)
 }
 pub fn status_prompt_load_history(core: &mut Core) {
     crate::ui::prompt::load_history(core)
@@ -370,10 +370,10 @@ pub fn status_get_range(core: &Core, c: ClientId, x: u32, y: u32) -> Option<Stat
     })
 }
 pub fn screen_redraw_screen(core: &mut Core, c: ClientId) {
-    todo!("S8b: screen_redraw_screen")
+    crate::ui::redraw::screen(core, c)
 }
 pub fn screen_redraw_pane(core: &mut Core, c: ClientId, wp: PaneId, scrollbar_only: bool) {
-    todo!("S8b: screen_redraw_pane")
+    crate::ui::redraw::pane(core, c, wp, scrollbar_only)
 }
 pub fn menu_centred(
     core: &mut Core,
@@ -613,10 +613,10 @@ pub fn session_set_stop(core: &mut Core) {
     todo!("S10: session_set_stop")
 }
 pub fn session_set_hold(core: &mut Core, item: &Item, c: ClientId) -> Result<bool, String> {
-    todo!("S10: session_set_hold")
+    crate::restore::set::hold(core, item, c)
 }
 pub fn session_set_changed(core: &mut Core) {
-    todo!("S10: session_set_changed")
+    crate::restore::set::changed(core)
 }
 pub fn status_message_set_with(
     core: &mut Core,
@@ -639,7 +639,7 @@ pub fn status_message_set(core: &mut Core, c: ClientId, text: &str) {
     crate::ui::status::message_set(core, Some(c), -1, false, false, false, text)
 }
 pub fn session_set_offer_soon(core: &mut Core) {
-    todo!("S10: session_set_offer_soon")
+    crate::restore::set::offer_soon(core)
 }
 pub fn handover_restore_run(core: &mut Core) -> Result<ordos_platform::ipc::Listener, String> {
     todo!("S10/R5: handover_restore_run, then server_own_endpoint")
@@ -663,8 +663,23 @@ pub fn raise_drawn(core: &mut Core) {
 pub fn timer(core: &mut Core, kind: u8, n: u32) {
     todo!("S0: the owner of timer kind {kind}")
 }
+/// What the entry registers (every piece, then the world's built-ins), handed to sessions
+/// before the server starts, since sessions can't name the entry (set_register).
+static REGISTER: std::sync::OnceLock<fn(&mut Core)> = std::sync::OnceLock::new();
+/// The words that start the sessions role after the world's own file (`sessions` in
+/// ordos.exe; none for the dev binary, whose `-D -S` is the server).
+static SERVER_WORDS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+pub fn set_register(f: fn(&mut Core)) {
+    let _ = REGISTER.set(f);
+}
+pub fn set_server_words(words: Vec<String>) {
+    let _ = SERVER_WORDS.set(words);
+}
 pub fn register_all(core: &mut Core) {
-    todo!("E1: entry::register_all(&mut core.registry), before the server starts")
+    if let Some(f) = REGISTER.get() {
+        f(core);
+    }
 }
 pub fn recreate_socket(core: &mut Core) {
     todo!("P1: SIGUSR1's new listening socket")
@@ -683,7 +698,10 @@ pub fn caller_world() -> Option<String> {
 }
 /// The program and leading words that start a server (proc_fork_and_daemon's command).
 pub fn server_command() -> (std::path::PathBuf, Vec<String>) {
-    todo!("E1: the world's own file and the sessions role's word")
+    (
+        std::env::current_exe().unwrap_or_default(),
+        SERVER_WORDS.get().cloned().unwrap_or_default(),
+    )
 }
 pub fn client_signals(handler: Box<dyn Fn(i32) + Send>) {
     todo!("P1: the client's SIGTERM, SIGHUP, SIGCONT and SIGWINCH (Windows: console events, the size poll)")

@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use windows_sys::Win32::Foundation::{
-    DUPLICATE_SAME_ACCESS, DuplicateHandle, FILETIME, GetLastError, HANDLE, MAX_PATH,
+    DUPLICATE_SAME_ACCESS, DuplicateHandle, FILETIME, HANDLE, MAX_PATH,
     WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Storage::FileSystem::SYNCHRONIZE;
@@ -326,12 +326,6 @@ pub fn filetime_unix_ms(ft: u64) -> i64 {
 }
 
 pub const MAX_PATH_LEN: usize = MAX_PATH as usize;
-
-/// GetLastError as a number (for log lines that quote it as the C did).
-pub fn last_error_code() -> u32 {
-    // SAFETY: reads the thread's last error.
-    unsafe { GetLastError() }
-}
 
 #[cfg(test)]
 mod tests {

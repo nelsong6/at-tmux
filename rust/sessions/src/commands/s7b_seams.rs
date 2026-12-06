@@ -1,0 +1,775 @@
+//! Every call S7b's commands (session, client, buffer, message, menu, popup, picker, palette)
+//! make into another area, in one place, as S4's options/seams.rs does: the C called these
+//! directly (session.c, spawn.c, server-client.c, server-fn.c, file.c, status.c, popup.c,
+//! menu.c, tty.c, session-set.c, ...). Each says whose it is; one still `todo!` is an area that
+//! hasn't landed on ord-45-rust yet, and is switched to that area's function when it does.
+//! Constants copied from tmux.h are the owning area's to define; each says whose.
+
+use crate::command::queue::Item;
+use crate::core::Core;
+use crate::ids::*;
+use crate::keys::bindings::Action;
+use std::time::SystemTime;
+
+/// A client's flags (CLIENT_* in tmux.h): S6's, on `server::client::Client::flags`.
+pub mod client_flags {
+    pub const EXIT: u64 = 0x4;
+    pub const SUSPENDED: u64 = 0x40;
+    pub const ATTACHED: u64 = 0x80;
+    pub const DEAD: u64 = 0x200;
+    pub const READONLY: u64 = 0x800;
+    pub const CONTROL: u64 = 0x2000;
+    pub const FOCUSED: u64 = 0x8000;
+    pub const IGNORESIZE: u64 = 0x20000;
+    pub const STATUSFORCE: u64 = 0x80000;
+    pub const SIZECHANGED: u64 = 0x400000;
+    /// A tool's connection (server-tool.c): it has no screen.
+    pub const TOOL: u64 = 0x200_0000_0000;
+}
+
+/// The screen's bracketed-paste mode (MODE_BRACKETPASTE): S1's, on `Screen::mode`.
+pub const MODE_BRACKETPASTE: u32 = 0x400;
+
+/// A run of commands repeats a key (CMDQ_STATE_REPEAT): S5's, in `Origin::flags`.
+pub const STATE_REPEAT: u32 = 0x1;
+
+/// How a popup closes (POPUP_*): S8b's.
+pub mod popup_flags {
+    pub const CLOSEEXIT: i32 = 0x1;
+    pub const CLOSEEXITZERO: i32 = 0x2;
+    pub const CLOSEANYKEY: i32 = 0x8;
+    pub const CLOSEEXITCANCEL: i32 = 0x10;
+}
+
+/// A menu's flags (MENU_*): S8b's.
+pub mod menu_flags {
+    pub const NOMOUSE: i32 = 0x1;
+    pub const STAYOPEN: i32 = 0x4;
+}
+
+/// A box's lines (enum box_lines): the default is the option's, -1; S8b's.
+pub const BOX_LINES_DEFAULT: i32 = -1;
+pub const BOX_LINES_NONE: i32 = 6;
+
+// ------------------------------------------------------------------ S3: objects
+
+/// A name a session may have, or None (session_check_name: no colon or dot, not empty).
+pub fn session_check_name(name: &str) -> Option<String> {
+    todo!("S3: session_check_name({name})")
+}
+
+/// The session of a name (session_find).
+pub fn session_find(core: &Core, name: &str) -> Option<SessionId> {
+    core.sessions.values().find(|s| s.name == name).map(|s| s.id)
+}
+
+/// The group a session is in (session_group_contains).
+pub fn session_group_of(core: &Core, s: SessionId) -> Option<String> {
+    core.objects
+        .groups
+        .iter()
+        .find(|(_, members)| members.contains(&s))
+        .map(|(name, _)| name.clone())
+}
+
+/// Puts a session in a group, made if new (session_group_new, session_group_add).
+pub fn session_group_add(core: &mut Core, group: &str, s: SessionId) {
+    todo!("S3: session_group_new({group}) and session_group_add({s})")
+}
+
+/// Makes a session's tabs its group's (session_group_synchronize_to).
+pub fn session_group_synchronize_to(core: &mut Core, s: SessionId) {
+    todo!("S3: session_group_synchronize_to({s})")
+}
+
+/// A new session (session_create): its group prefix or name, folder, environment, its own
+/// options (`default-size` when given) and the terminal settings it was made from.
+pub fn session_create(
+    core: &mut Core,
+    prefix: Option<&str>,
+    name: Option<&str>,
+    cwd: &str,
+    environment: crate::objects::Environment,
+    default_size: Option<(u32, u32)>,
+    tio: Option<Vec<u8>>,
+) -> SessionId {
+    todo!("S3: session_create")
+}
+
+/// Ends a session (session_destroy), told as session-closed when `notify`.
+pub fn session_destroy(core: &mut Core, s: SessionId, notify: bool, from: &str) {
+    todo!("S3: session_destroy({s}, {from})")
+}
+
+/// Makes a winlink current (session_select).
+pub fn session_select(core: &mut Core, s: SessionId, idx: u32) {
+    todo!("S3: session_select({s}, {idx})")
+}
+
+/// Makes a winlink current without the select hooks (session_set_current).
+pub fn session_set_current(core: &mut Core, s: SessionId, idx: u32) {
+    todo!("S3: session_set_current({s}, {idx})")
+}
+
+/// The next or previous session in an order (session_next_session, session_previous_session).
+pub fn session_next(core: &Core, s: Option<SessionId>, order: Option<&str>, reversed: bool, previous: bool) -> Option<SessionId> {
+    todo!("S3: session_next_session / session_previous_session")
+}
+
+/// A new session's first tab (spawn_window with idx -1): its client to size it from, name,
+/// program and folder; the error's cause on failure.
+pub fn spawn_first_tab(
+    core: &mut Core,
+    item: &Item,
+    s: SessionId,
+    tc: Option<ClientId>,
+    name: Option<&str>,
+    program: Option<&at_language::Program>,
+    cwd: Option<&str>,
+) -> Result<(), String> {
+    todo!("S3: spawn_window")
+}
+
+/// window_set_active_pane with notify.
+pub fn tab_set_active_pane(core: &mut Core, tab: TabId, pane: PaneId) {
+    todo!("S3: window_set_active_pane")
+}
+
+/// window_push_zoom: whether it unzoomed.
+pub fn tab_push_zoom(core: &mut Core, tab: TabId, keep: bool) -> bool {
+    todo!("S3: window_push_zoom")
+}
+
+/// window_pop_zoom: whether it zoomed again.
+pub fn tab_pop_zoom(core: &mut Core, tab: TabId) -> bool {
+    todo!("S3: window_pop_zoom")
+}
+
+/// window_redraw_active_switch.
+pub fn tab_redraw_active_switch(core: &mut Core, tab: TabId, pane: PaneId) {
+    todo!("S3: window_redraw_active_switch")
+}
+
+/// notify_session.
+pub fn notify_session(core: &mut Core, name: &str, s: SessionId) {
+    todo!("S3: notify_session({name})")
+}
+
+/// notify_client.
+pub fn notify_client(core: &mut Core, name: &str, c: ClientId) {
+    todo!("S3: notify_client({name})")
+}
+
+/// Sessions in an order (sort_get_sessions with sort_order_from_string's names).
+pub fn sort_sessions(core: &Core, order: Option<&str>, reversed: bool) -> Vec<SessionId> {
+    todo!("S3: sort_get_sessions")
+}
+
+/// Clients in an order (sort_get_clients).
+pub fn sort_clients(core: &Core, order: Option<&str>, reversed: bool) -> Vec<ClientId> {
+    todo!("S3: sort_get_clients")
+}
+
+/// Paste buffers' names in an order (sort_get_buffers).
+pub fn sort_buffers(core: &Core, order: Option<&str>, reversed: bool) -> Vec<String> {
+    todo!("S3: sort_get_buffers")
+}
+
+/// Whether a client is a hook's program's holding the queue (job_holds_queue).
+pub fn job_holds_queue(core: &Core, c: ClientId) -> bool {
+    todo!("S3: job_holds_queue")
+}
+
+/// The jobs' summary lines (job_print_summary), with an empty line first when `blank`.
+pub fn job_summary(core: &Core, blank: bool) -> Vec<String> {
+    todo!("S3: job_print_summary")
+}
+
+/// recalculate_sizes, and recalculate_sizes_now(1).
+pub fn recalculate_sizes(core: &mut Core, now: bool) {
+    todo!("S3: recalculate_sizes")
+}
+
+/// Writes bytes to a pane's program (bufferevent_write(wp->event)).
+pub fn pane_write(core: &mut Core, pane: PaneId, data: &[u8]) {
+    todo!("S3: the pane's terminal write")
+}
+
+/// Gives an empty pane input to show (window_pane_start_input with the input the command
+/// role read): Ok(true) when the pane isn't empty and nothing was done.
+pub fn pane_start_input(core: &mut Core, pane: PaneId, data: &[u8]) -> Result<bool, String> {
+    todo!("S3: window_pane_start_input")
+}
+
+/// environ_update: the variables `update-environment` (at `place`) names, from a client's
+/// environment into a session's.
+pub fn environment_update(core: &mut Core, place: crate::options::Place, c: ClientId, s: SessionId) {
+    todo!("S3/S6: environ_update with the client's environment")
+}
+
+/// A new session's environment: `update-environment`'s variables from a client's
+/// (environ_update into a new environ).
+pub fn client_environment_for_new(core: &Core, c: ClientId) -> crate::objects::Environment {
+    todo!("S3/S6: environ_update(global_s_options, c->environ, env)")
+}
+
+// ------------------------------------------------------------------ S4: formats
+
+/// format_true: not empty and not "0".
+pub fn format_true(s: &str) -> bool {
+    !s.is_empty() && s != "0"
+}
+
+/// A format expanded with extra variables (format_add), as format_expand or, with `time`,
+/// format_expand_time; `verbose` is FORMAT_VERBOSE.
+pub fn format_expand_with(
+    core: &Core,
+    ctx: &crate::format::Context,
+    vars: &[(&str, String)],
+    template: &str,
+    time: bool,
+    verbose: bool,
+) -> String {
+    if vars.is_empty() && !time && !verbose {
+        return crate::format::expand(core, ctx, template);
+    }
+    todo!("S4: format_add and format_expand(_time)")
+}
+
+/// Every variable a format of this context has, name and value (format_each).
+pub fn format_each(core: &Core, ctx: &crate::format::Context, verbose: bool) -> Vec<(String, String)> {
+    todo!("S4: format_each")
+}
+
+/// A tool's record of an object: the asked fields' values (answer_add_record, answer_query).
+pub fn format_record(core: &Core, ctx: &crate::format::Context, fields: &[at_language::FieldRef]) -> at_language::Record {
+    todo!("S4/R2: answer_add_record")
+}
+
+/// A paste buffer's format variables, for buffer list's format (format_defaults_paste_buffer).
+pub fn format_buffer_vars(core: &Core, name: &str) -> Vec<(&'static str, String)> {
+    todo!("S4: format_defaults_paste_buffer")
+}
+
+// ------------------------------------------------------------------ S5: the queue
+
+/// Runs actions right after a waiting item, with its state (cmdq_insert_after on an item
+/// held by a popup or file callback, by its number).
+pub fn insert_after_id(core: &mut Core, id: u64, actions: Vec<Action>) {
+    crate::command::queue::Queue::insert_after_id(core, id, actions);
+}
+
+/// Fails a waiting item with an error item after it (cmdq_insert_after(cmdq_get_error)).
+pub fn insert_error_after_id(core: &mut Core, id: u64, error: &str) {
+    let item = crate::command::queue::Item::error_item(error);
+    crate::command::queue::Queue::insert_items_after_id(core, id, vec![item]);
+}
+
+/// key_bindings_client_attached.
+pub fn key_bindings_client_attached(core: &mut Core, c: ClientId) {
+    todo!("S5: key_bindings_client_attached")
+}
+
+/// Whether a key table exists (key_bindings_get_table(name, 0)).
+pub fn key_table_exists(core: &Core, name: &str) -> bool {
+    core.bindings.tables.contains_key(name)
+}
+
+// ------------------------------------------------------------------ S6: server and clients
+
+/// server_client_get_cwd.
+pub fn client_cwd(core: &Core, c: Option<ClientId>, s: Option<SessionId>) -> String {
+    todo!("S6: server_client_get_cwd")
+}
+
+/// server_client_check_nested.
+pub fn client_check_nested(core: &Core, c: ClientId) -> bool {
+    todo!("S6: server_client_check_nested")
+}
+
+/// server_client_open: the client's terminal opened, or why not.
+pub fn client_open(core: &mut Core, c: ClientId) -> Result<(), String> {
+    todo!("S6: server_client_open")
+}
+
+/// The client's terminal settings for a new session's panes (tcgetattr on its fd); None on
+/// Windows and for a client with no terminal.
+pub fn client_tio(core: &Core, c: ClientId) -> Option<Vec<u8>> {
+    todo!("S6: tcgetattr(c->fd)")
+}
+
+/// server_client_set_flags.
+pub fn client_set_flags(core: &mut Core, c: ClientId, flags: &str) {
+    todo!("S6: server_client_set_flags")
+}
+
+/// proc_send(c->peer, MSG_READY): a command client that takes a session stays.
+pub fn client_ready(core: &mut Core, c: ClientId) {
+    todo!("S6: MSG_READY")
+}
+
+/// server_client_set_session.
+pub fn client_set_session(core: &mut Core, c: ClientId, s: SessionId) {
+    todo!("S6: server_client_set_session")
+}
+
+/// server_client_set_key_table(c, NULL): back to its default table.
+pub fn client_reset_key_table(core: &mut Core, c: ClientId) {
+    todo!("S6: server_client_set_key_table")
+}
+
+/// Makes a client's key table one by name (tc->keytable = table).
+pub fn client_set_key_table(core: &mut Core, c: ClientId, table: &str) {
+    todo!("S6: key table references")
+}
+
+/// server_client_cancel_hold.
+pub fn client_cancel_hold(core: &mut Core, c: ClientId) {
+    todo!("S6: server_client_cancel_hold")
+}
+
+/// server_client_hold_key_table: the table is held while modifiers are down; `release`
+/// runs when they are released.
+pub fn client_hold_key_table(core: &mut Core, c: ClientId, modifiers: u64, release: Option<Action>) {
+    todo!("S6: server_client_hold_key_table")
+}
+
+/// server_client_detach, MSG_DETACHKILL when `kill`.
+pub fn client_detach(core: &mut Core, c: ClientId, kill: bool) {
+    todo!("S6: server_client_detach")
+}
+
+/// server_client_exec: the client leaves running a command line in its place.
+pub fn client_exec(core: &mut Core, c: ClientId, command: &str) {
+    todo!("S6: server_client_exec")
+}
+
+/// server_client_suspend.
+pub fn client_suspend(core: &mut Core, c: ClientId) {
+    todo!("S6: server_client_suspend")
+}
+
+/// server_redraw_session.
+pub fn redraw_session(core: &mut Core, s: SessionId) {
+    todo!("S6: server_redraw_session")
+}
+
+/// server_redraw_client.
+pub fn redraw_client(core: &mut Core, c: ClientId) {
+    todo!("S6: server_redraw_client")
+}
+
+/// server_redraw_window.
+pub fn redraw_tab(core: &mut Core, t: TabId) {
+    todo!("S6: server_redraw_window")
+}
+
+/// server_status_session.
+pub fn status_session(core: &mut Core, s: SessionId) {
+    todo!("S6: server_status_session")
+}
+
+/// server_status_client.
+pub fn status_client(core: &mut Core, c: ClientId) {
+    todo!("S6: server_status_client")
+}
+
+/// server_status_window.
+pub fn status_tab(core: &mut Core, t: TabId) {
+    todo!("S6: server_status_window")
+}
+
+/// server_destroy_session: its clients move on or detach.
+pub fn destroy_session_clients(core: &mut Core, s: SessionId) {
+    todo!("S6: server_destroy_session")
+}
+
+/// server_lock, server_lock_session, server_lock_client.
+pub fn lock_all(core: &mut Core) {
+    todo!("S6: server_lock")
+}
+pub fn lock_session(core: &mut Core, s: SessionId) {
+    todo!("S6: server_lock_session")
+}
+pub fn lock_client(core: &mut Core, c: ClientId) {
+    todo!("S6: server_lock_client")
+}
+
+/// cfg_show_causes.
+pub fn config_show_causes(core: &mut Core, s: SessionId) {
+    todo!("S6: cfg_show_causes")
+}
+
+/// The message log, oldest first (message_log): text, number, time.
+pub fn message_log(core: &Core) -> Vec<(String, u32, SystemTime)> {
+    todo!("S6: message_log")
+}
+
+/// What a file read or write gives its caller once closed: the data read, or the error and
+/// the path (file_read's and file_write's callbacks).
+pub type FileDone = Box<dyn FnOnce(&mut Core, Result<Vec<u8>, String>)>;
+
+/// file_read: a client's file (or `-`, its standard input), read client-side.
+pub fn file_read(core: &mut Core, c: Option<ClientId>, path: &str, done: FileDone) {
+    todo!("S6: file_read")
+}
+
+/// file_write: to a client's file (or `-`), appending or truncating.
+pub fn file_write(core: &mut Core, c: Option<ClientId>, path: &str, append: bool, data: Vec<u8>, done: FileDone) {
+    todo!("S6: file_write")
+}
+
+/// file_print_buffer: data to a command-line client's standard output.
+pub fn file_print(core: &mut Core, c: ClientId, data: &[u8]) {
+    todo!("S6: file_print_buffer")
+}
+
+/// cmdq_print_data: a buffer's bytes as a command's output.
+pub fn print_data(item: &mut Item, data: &[u8]) {
+    item.print(&String::from_utf8_lossy(data));
+}
+
+/// checkshell.
+pub fn check_shell(core: &Core, shell: &str) -> bool {
+    todo!("S6: checkshell")
+}
+
+/// _PATH_BSHELL, the shell used when default-shell is unusable.
+pub fn default_shell() -> &'static str {
+    todo!("S6: _PATH_BSHELL")
+}
+
+// ------------------------------------------------------------------ S8b: status, menus, popups
+
+/// status_message_set.
+pub fn status_message_set(core: &mut Core, c: ClientId, delay: i32, ignore_keys: bool, keep_updating: bool, text: &str) {
+    todo!("S8b: status_message_set")
+}
+
+/// status_sessions_changed: the sessions row is redrawn.
+pub fn status_sessions_changed(core: &mut Core) {
+    todo!("S8b: status_sessions_changed")
+}
+
+/// status_at_line: the line the status bar is on, -1 for none.
+pub fn status_at_line(core: &Core, c: ClientId) -> i32 {
+    todo!("S8b: status_at_line")
+}
+
+/// status_line_size.
+pub fn status_line_size(core: &Core, c: ClientId) -> u32 {
+    todo!("S8b: status_line_size")
+}
+
+/// The status bar line and start column of a tab's range (STYLE_RANGE_WINDOW for idx).
+pub fn status_tab_range(core: &Core, c: ClientId, idx: u32) -> Option<(u32, u32)> {
+    todo!("S8b: the status ranges")
+}
+
+/// Whether a client shows an overlay (tc->overlay_draw != NULL).
+pub fn overlay_open(core: &Core, c: ClientId) -> bool {
+    todo!("S8b: the client's overlay")
+}
+
+/// server_client_clear_overlay.
+pub fn clear_overlay(core: &mut Core, c: ClientId) {
+    todo!("S8b: server_client_clear_overlay")
+}
+
+/// popup_present.
+pub fn popup_present(core: &Core, c: ClientId) -> bool {
+    todo!("S8b: popup_present")
+}
+
+/// popup_take_item: the waiting item an open popup holds, which a replacing popup takes.
+pub fn popup_take_item(core: &mut Core, c: ClientId) -> Option<u64> {
+    todo!("S8b: popup_take_item")
+}
+
+/// popup_modify.
+pub fn popup_modify(core: &mut Core, c: ClientId, title: &str, style: Option<&str>, border_style: Option<&str>, lines: i32, flags: i32) {
+    todo!("S8b: popup_modify")
+}
+
+/// What a popup shows (popup_display's arguments).
+pub struct PopupSpec {
+    pub flags: i32,
+    pub lines: i32,
+    /// The waiting item the popup holds until it closes, when it continues it (popup_free).
+    pub item: u64,
+    pub px: u32,
+    pub py: u32,
+    pub sx: u32,
+    pub sy: u32,
+    pub environment: Option<crate::objects::Environment>,
+    /// A command line for the shell, or the argv.
+    pub shell_command: Option<String>,
+    pub argv: Vec<String>,
+    pub cwd: String,
+    pub title: String,
+    pub client: ClientId,
+    pub session: SessionId,
+    pub style: Option<String>,
+    pub border_style: Option<String>,
+}
+
+/// popup_display: Err when it can't open.
+pub fn popup_display(core: &mut Core, spec: PopupSpec) -> Result<(), ()> {
+    todo!("S8b: popup_display")
+}
+
+/// What a popup whose program a command reads gives once it closes: its exit status and
+/// what it wrote to standard output.
+pub type PopupClose = Box<dyn FnOnce(&mut Core, i32, Vec<u8>)>;
+
+/// A popup running a program whose standard input is `input` and whose standard output is
+/// kept for `close` (popup_display with the palette's pipes), or, with `resident`, shown by
+/// the copy of the program already running (popup_display_resident): Err when it can't open.
+pub fn popup_program(
+    core: &mut Core,
+    spec: PopupSpec,
+    resident: bool,
+    input: Vec<u8>,
+    close: PopupClose,
+) -> Result<(), ()> {
+    todo!("S8b: popup_display with input and output, popup_display_resident")
+}
+
+/// What a menu shows (menu_display's arguments).
+pub struct MenuSpec {
+    pub title: String,
+    pub entries: Vec<crate::ui::menu::MenuEntry>,
+    pub flags: i32,
+    pub starting_choice: i32,
+    pub px: u32,
+    pub py: u32,
+    pub client: ClientId,
+    pub lines: i32,
+    pub style: Option<String>,
+    pub selected_style: Option<String>,
+    pub border_style: Option<String>,
+}
+
+/// A menu's count and width once its entries are added as menu_add_item adds them (names
+/// expanded against the item's target, one expanding to nothing left out).
+pub fn menu_measure(core: &Core, item: &Item, spec: &MenuSpec) -> (u32, u32) {
+    todo!("S8b: menu_add_item's count and width")
+}
+
+/// menu_display: Err when it can't open (the item then doesn't wait).
+pub fn menu_display(core: &mut Core, item: &Item, spec: MenuSpec) -> Result<(), ()> {
+    todo!("S8b: menu_display with typed entries")
+}
+
+// ------------------------------------------------------------------ S9: the terminal client
+
+/// tty_set_selection: the client's clipboard.
+pub fn tty_set_selection(core: &mut Core, c: ClientId, data: &[u8]) {
+    todo!("S9: tty_set_selection")
+}
+
+/// tty_clipboard_query.
+pub fn tty_clipboard_query(core: &mut Core, c: ClientId) {
+    todo!("S9: tty_clipboard_query")
+}
+
+/// tty_window_offset: the visible part of the client's tab, (ox, oy, sx, sy).
+pub fn tty_window_offset(core: &Core, c: ClientId) -> (u32, u32, u32, u32) {
+    todo!("S9: tty_window_offset")
+}
+
+/// The client's pan (tc->pan_window, pan_ox, pan_oy) and its terminal's offset and size
+/// (tty->oox, ooy, osx, osy).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pan {
+    pub tab: Option<TabId>,
+    pub ox: u32,
+    pub oy: u32,
+}
+pub fn client_pan(core: &Core, c: ClientId) -> (Pan, (u32, u32, u32, u32)) {
+    todo!("S9: the client's pan and tty offsets")
+}
+pub fn client_set_pan(core: &mut Core, c: ClientId, pan: Pan) {
+    todo!("S9: tc->pan_window and tty_update_client_offset")
+}
+
+/// tty_keys_colours: a colour report (OSC 10/11) for a pane's control colours.
+pub fn pane_report_colours(core: &mut Core, pane: PaneId, report: &str) {
+    todo!("S9: tty_keys_colours")
+}
+
+/// show-messages -T: each terminal description (name, its client's name, flags, its codes'
+/// lines), of one client's terminal or all.
+pub fn terminal_descriptions(core: &Core, c: Option<ClientId>) -> Vec<(String, String, u32, Vec<String>)> {
+    todo!("S9: tty_terms and tty_term_describe")
+}
+
+// ------------------------------------------------------------------ S10 and R1
+
+/// session_set_restore_status: how a restore is going, empty for none running.
+pub fn restore_status(core: &Core) -> String {
+    todo!("S10: session_set_restore_status")
+}
+
+/// session_set_restore_last: the last restore's result.
+pub fn restore_last(core: &Core) -> Option<String> {
+    todo!("S10: session_set_restore_last")
+}
+
+/// session_set_restore: Err with the cause; `wait` is the item continued once it ends.
+pub fn restore(core: &mut Core, files: &[String], tc: Option<ClientId>, wait: Option<u64>) -> Result<(), String> {
+    todo!("S10: session_set_restore")
+}
+
+/// The argv of the program a capability names, by the build's role table (roles).
+pub fn program_for_capability(core: &Core, capability: &str, args: &[String]) -> Option<Vec<String>> {
+    todo!("R1: the role table's program for a capability")
+}
+
+// ------------------------------------------------------------------ shared by S7b's commands
+// (not seams: what cmd.c and cmd-queue.c did for every command, done by each command now that
+// S5's queue leaves a command to find its own targets).
+
+use crate::command::find;
+use crate::command::{CmdResult, Found, Request, TargetKind};
+
+/// The request an item runs, if it is `R`'s kind; the item fails if not (a registry entry
+/// given another command's request).
+pub fn request(item: &Item) -> Option<Request> {
+    item.request().cloned()
+}
+
+/// A command given a request of another kind.
+pub fn wrong(item: &mut Item) -> CmdResult {
+    item.error("the wrong request for this command");
+    CmdResult::Error
+}
+
+/// Finds the command's target (cmd_find_target into cmdq_get_target): None when it failed,
+/// the item having been told.
+pub fn target(core: &Core, item: &mut Item, t: Option<&at_language::Target>, kind: TargetKind, flags: u32) -> Option<Found> {
+    let found = find::resolve_flags(core, item, t, kind, flags).ok()?;
+    item.target = found;
+    Some(found)
+}
+
+/// Finds the command's source (-s, cmdq_get_source).
+pub fn source(core: &Core, item: &mut Item, t: Option<&at_language::Target>, kind: TargetKind, flags: u32) -> Option<Found> {
+    let found = find::resolve_flags(core, item, t, kind, flags).ok()?;
+    item.source = found;
+    Some(found)
+}
+
+/// Finds the client a command's -c or -t names, or the current one (CMD_CLIENT_CFLAG,
+/// CMD_CLIENT_TFLAG): Err when it can't and `canfail` (CMD_CLIENT_CANFAIL) isn't set.
+pub fn target_client(core: &Core, item: &mut Item, t: Option<&at_language::Target>, canfail: bool) -> Result<Option<ClientId>, ()> {
+    let c = find::client(core, item, t, canfail);
+    if c.is_none() && !canfail {
+        return Err(());
+    }
+    item.target_client = c;
+    Ok(c)
+}
+
+/// What format_create_from_target expands against: the target client and target.
+pub fn target_context(item: &Item) -> crate::format::Context {
+    crate::format::Context {
+        client: item.target_client,
+        session: item.target.session,
+        tab: item.target.tab,
+        pane: item.target.pane,
+    }
+}
+
+/// format_single_from_target.
+pub fn expand_from_target(core: &Core, item: &Item, template: &str) -> String {
+    crate::format::expand(core, &target_context(item), template)
+}
+
+/// Whether the item's run of commands repeats a key (CMDQ_STATE_REPEAT).
+pub fn repeating(core: &Core, item: &Item) -> bool {
+    item.origin(core).flags & STATE_REPEAT != 0
+}
+
+/// A client's flags, none for a gone client.
+pub fn client_flags(core: &Core, c: ClientId) -> u64 {
+    core.client(c).map_or(0, |c| c.flags)
+}
+
+pub fn client_mut(core: &mut Core, c: ClientId) -> Option<&mut crate::server::client::Client> {
+    core.clients.get_mut(&c)
+}
+
+/// The language's action (a menu item's, a switch's release) as a binding's: a request, or a
+/// handler the registry knows by that name.
+pub fn action_from_language(core: &Core, action: &at_language::Action) -> Result<Action, String> {
+    use at_language::action::Action as A;
+    match &action.action {
+        Some(A::Request(r)) => match &r.request {
+            Some(r) => Ok(Action::Request(r.clone())),
+            None => Err("an action with no request".to_string()),
+        },
+        Some(A::Handler(name)) => core
+            .registry
+            .find_handler(name)
+            .map(|h| Action::Handler(h.name))
+            .ok_or_else(|| format!("no handler: {name}")),
+        None => Err("an empty action".to_string()),
+    }
+}
+
+/// A binding's action as the language's, to print or send.
+pub fn action_to_language(action: &Action) -> Vec<at_language::Action> {
+    use at_language::action::Action as A;
+    match action {
+        Action::Request(r) => vec![at_language::Action {
+            action: Some(A::Request(Box::new(at_language::Request { request: Some(r.clone()) }))),
+        }],
+        Action::Handler(name) => vec![at_language::Action {
+            action: Some(A::Handler(name.to_string())),
+        }],
+        Action::Sequence(actions) => actions.iter().flat_map(action_to_language).collect(),
+    }
+}
+
+/// An action as a person writes it (`pane split -h`, `handler <name>`), `;` between a
+/// sequence's.
+pub fn action_text(action: &Action) -> String {
+    action_to_language(action)
+        .iter()
+        .map(at_language::words::print_action_text)
+        .collect::<Vec<_>>()
+        .join(" ; ")
+}
+
+/// strtonum's errors as tmux words them ("too small", "too large", "invalid").
+pub fn strtonum(s: &str, min: i64, max: i64) -> Result<i64, &'static str> {
+    crate::options::strtonum(s, min, max)
+}
+
+/// args_string_percentage: a size in cells within min..=max, or `N%` of `total`.
+pub fn percentage(value: &str, min: i64, max: i64, total: u32) -> Result<u32, &'static str> {
+    if value.is_empty() {
+        return Err("empty");
+    }
+    let Some(p) = value.strip_suffix('%') else {
+        return strtonum(value, min, max).map(|n| n as u32);
+    };
+    let n = total as i64 * strtonum(p, 0, 100)? / 100;
+    if n < min {
+        return Err("too small");
+    }
+    if n > max {
+        return Err("too large");
+    }
+    Ok(n as u32)
+}
+
+// ------------------------------------------------------------------ E1
+
+/// The menu a handler opens, built from live state, for the palette to show as a folder
+/// (the C's palette looked inside an alias's display-menu): its title and entries, None for
+/// a handler that opens none.
+pub fn handler_menu(core: &Core, name: &str) -> Option<(String, Vec<crate::ui::menu::MenuEntry>)> {
+    todo!("E1/S0: a handler's menu, built from state")
+}

@@ -70,7 +70,7 @@ pub fn text_width(s: &str) -> Option<u32> {
 
 /// cmd_stringify_argv (S5: cmd.c): the words joined, each quoted as the command line would.
 pub fn stringify_argv(words: &[String]) -> String {
-    todo!("S5: cmd_stringify_argv")
+    crate::command::stringify_argv(words)
 }
 
 /// args_string_percentage (S5: arguments.c).

@@ -223,3 +223,61 @@ pub mod entry_flags {
     pub const CLIENT_CANFAIL: u32 = 0x20;
     pub const WAITS_RESTORE: u32 = 0x40;
 }
+
+/// A word as command text (arguments.c's args_escape): `''` for an empty word, a lone special
+/// character escaped, otherwise double quotes for one holding `#';${}%` or a space, single
+/// quotes for one holding a double quote, with the visible escapes and a leading `~` kept
+/// literal.
+pub fn args_escape(s: &str) -> String {
+    use crate::screen::utf8::{stravis, VIS_CSTYLE, VIS_DQ, VIS_NL, VIS_OCTAL, VIS_TAB};
+    const DQUOTED: &[u8] = b" #';${}%";
+    const SQUOTED: &[u8] = b" \"";
+    let b = s.as_bytes();
+    if b.is_empty() {
+        return "''".to_string();
+    }
+    let quotes = if b.iter().any(|c| DQUOTED.contains(c)) {
+        b'"'
+    } else if b.iter().any(|c| SQUOTED.contains(c)) {
+        b'\''
+    } else {
+        0
+    };
+    if b[0] != b' ' && b.len() == 1 && (quotes != 0 || b[0] == b'~') {
+        return format!("\\{}", b[0] as char);
+    }
+    let mut flags = VIS_OCTAL | VIS_CSTYLE | VIS_TAB | VIS_NL;
+    if quotes == b'"' {
+        flags |= VIS_DQ;
+    }
+    let escaped = stravis(b, flags);
+    match quotes {
+        b'\'' => format!("'{escaped}'"),
+        b'"' if escaped.starts_with('~') => format!("\"\\{escaped}\""),
+        b'"' => format!("\"{escaped}\""),
+        _ if escaped.starts_with('~') => format!("\\{escaped}"),
+        _ => escaped,
+    }
+}
+
+/// Words as one command line (cmd_stringify_argv): each escaped, joined by spaces.
+pub fn stringify_argv(words: &[String]) -> String {
+    words.iter().map(|w| args_escape(w)).collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod escape_tests {
+    use super::*;
+    #[test]
+    fn words_escape_as_the_c_does() {
+        assert_eq!(args_escape(""), "''");
+        assert_eq!(args_escape("plain"), "plain");
+        assert_eq!(args_escape("a b"), "\"a b\"");
+        assert_eq!(args_escape("say \"hi\""), "\"say \\\"hi\\\"\"");
+        assert_eq!(args_escape("x\"y"), "'x\"y'");
+        assert_eq!(args_escape(";"), "\\;");
+        assert_eq!(args_escape("~"), "\\~");
+        assert_eq!(args_escape("~/x"), "\\~/x");
+        assert_eq!(stringify_argv(&["pwsh".into(), "-c".into(), "a b".into()]), "pwsh -c \"a b\"");
+    }
+}
