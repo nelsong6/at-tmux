@@ -55,7 +55,7 @@ pub const BOX_LINES_NONE: i32 = 6;
 
 /// A name a session may have, or None (session_check_name: no colon or dot, not empty).
 pub fn session_check_name(name: &str) -> Option<String> {
-    todo!("S3: session_check_name({name})")
+    crate::objects::session::check_name(name)
 }
 
 /// The session of a name (session_find).
@@ -74,12 +74,13 @@ pub fn session_group_of(core: &Core, s: SessionId) -> Option<String> {
 
 /// Puts a session in a group, made if new (session_group_new, session_group_add).
 pub fn session_group_add(core: &mut Core, group: &str, s: SessionId) {
-    todo!("S3: session_group_new({group}) and session_group_add({s})")
+    let group = crate::objects::session::group_new(core, group);
+    crate::objects::session::group_add(core, &group, s)
 }
 
 /// Makes a session's tabs its group's (session_group_synchronize_to).
 pub fn session_group_synchronize_to(core: &mut Core, s: SessionId) {
-    todo!("S3: session_group_synchronize_to({s})")
+    crate::objects::session::group_synchronize_to(core, s)
 }
 
 /// A new session (session_create): its group prefix or name, folder, environment, its own
@@ -93,27 +94,39 @@ pub fn session_create(
     default_size: Option<(u32, u32)>,
     tio: Option<Vec<u8>>,
 ) -> SessionId {
-    todo!("S3: session_create")
+    // cmd_new_session's own options: default-size set on them when given.
+    let s = crate::objects::session::create(core, prefix, name, cwd, environment, crate::options::Options::new(), tio);
+    if let Some((sx, sy)) = default_size {
+        crate::options::set_string(core, crate::options::Place::Session(s), "default-size", false, &format!("{sx}x{sy}"));
+    }
+    s
 }
 
 /// Ends a session (session_destroy), told as session-closed when `notify`.
 pub fn session_destroy(core: &mut Core, s: SessionId, notify: bool, from: &str) {
-    todo!("S3: session_destroy({s}, {from})")
+    crate::objects::session::destroy(core, s, notify, from)
 }
 
 /// Makes a winlink current (session_select).
 pub fn session_select(core: &mut Core, s: SessionId, idx: u32) {
-    todo!("S3: session_select({s}, {idx})")
+    crate::objects::session::select(core, s, idx);
 }
 
 /// Makes a winlink current without the select hooks (session_set_current).
 pub fn session_set_current(core: &mut Core, s: SessionId, idx: u32) {
-    todo!("S3: session_set_current({s}, {idx})")
+    crate::objects::session::set_current(core, s, Some(idx));
 }
 
 /// The next or previous session in an order (session_next_session, session_previous_session).
 pub fn session_next(core: &Core, s: Option<SessionId>, order: Option<&str>, reversed: bool, previous: bool) -> Option<SessionId> {
-    todo!("S3: session_next_session / session_previous_session")
+    use crate::objects::{session, sort};
+    let s = s?;
+    let crit = sort::Criteria::new(sort::order_from_string(order), reversed);
+    if previous {
+        session::previous_session(core, s, &crit)
+    } else {
+        session::next_session(core, s, &crit)
+    }
 }
 
 /// A new session's first tab (spawn_window with idx -1): its client to size it from, name,
@@ -127,72 +140,89 @@ pub fn spawn_first_tab(
     program: Option<&at_language::Program>,
     cwd: Option<&str>,
 ) -> Result<(), String> {
-    todo!("S3: spawn_window")
+    use crate::objects::spawn;
+    let mut sc = spawn::Context::new(s);
+    sc.client = item.client;
+    sc.target_session = item.target.session;
+    sc.command = "session new".into();
+    sc.tc = tc;
+    sc.name = name.map(str::to_string);
+    sc.argv = program.map(|p| p.argv.clone()).unwrap_or_default();
+    sc.idx = -1;
+    sc.cwd = cwd.map(str::to_string);
+    spawn::window(core, &mut sc).map(|_| ())
 }
 
 /// window_set_active_pane with notify.
 pub fn tab_set_active_pane(core: &mut Core, tab: TabId, pane: PaneId) {
-    todo!("S3: window_set_active_pane")
+    crate::objects::tab::set_active_pane(core, tab, pane, true);
 }
 
 /// window_push_zoom: whether it unzoomed.
 pub fn tab_push_zoom(core: &mut Core, tab: TabId, keep: bool) -> bool {
-    todo!("S3: window_push_zoom")
+    crate::objects::tab::push_zoom(core, tab, false, keep)
 }
 
 /// window_pop_zoom: whether it zoomed again.
 pub fn tab_pop_zoom(core: &mut Core, tab: TabId) -> bool {
-    todo!("S3: window_pop_zoom")
+    crate::objects::tab::pop_zoom(core, tab)
 }
 
 /// window_redraw_active_switch.
 pub fn tab_redraw_active_switch(core: &mut Core, tab: TabId, pane: PaneId) {
-    todo!("S3: window_redraw_active_switch")
+    crate::objects::tab::redraw_active_switch(core, tab, pane)
 }
 
 /// notify_session.
 pub fn notify_session(core: &mut Core, name: &str, s: SessionId) {
-    todo!("S3: notify_session({name})")
+    crate::objects::notify::session(core, name, s)
 }
 
 /// notify_client.
 pub fn notify_client(core: &mut Core, name: &str, c: ClientId) {
-    todo!("S3: notify_client({name})")
+    crate::objects::notify::client(core, name, c)
 }
 
 /// Sessions in an order (sort_get_sessions with sort_order_from_string's names).
 pub fn sort_sessions(core: &Core, order: Option<&str>, reversed: bool) -> Vec<SessionId> {
-    todo!("S3: sort_get_sessions")
+    use crate::objects::sort;
+    sort::sessions(core, &sort::Criteria::new(sort::order_from_string(order), reversed))
 }
 
 /// Clients in an order (sort_get_clients).
 pub fn sort_clients(core: &Core, order: Option<&str>, reversed: bool) -> Vec<ClientId> {
-    todo!("S3: sort_get_clients")
+    use crate::objects::sort;
+    sort::clients(core, &sort::Criteria::new(sort::order_from_string(order), reversed))
 }
 
 /// Paste buffers' names in an order (sort_get_buffers).
 pub fn sort_buffers(core: &Core, order: Option<&str>, reversed: bool) -> Vec<String> {
-    todo!("S3: sort_get_buffers")
+    use crate::objects::sort;
+    sort::buffers(core, &sort::Criteria::new(sort::order_from_string(order), reversed))
+        .into_iter()
+        .map(|pb| pb.name.clone())
+        .collect()
 }
 
 /// Whether a client is a hook's program's holding the queue (job_holds_queue).
 pub fn job_holds_queue(core: &Core, c: ClientId) -> bool {
-    todo!("S3: job_holds_queue")
+    let environment = core.clients.get(&c).map(|cl| &cl.environment);
+    crate::objects::job::holds_queue(core, environment)
 }
 
 /// The jobs' summary lines (job_print_summary), with an empty line first when `blank`.
 pub fn job_summary(core: &Core, blank: bool) -> Vec<String> {
-    todo!("S3: job_print_summary")
+    crate::objects::job::summary(core, blank)
 }
 
 /// recalculate_sizes, and recalculate_sizes_now(1).
 pub fn recalculate_sizes(core: &mut Core, now: bool) {
-    todo!("S3: recalculate_sizes")
+    crate::objects::resize::recalculate_sizes_now(core, now)
 }
 
 /// Writes bytes to a pane's program (bufferevent_write(wp->event)).
 pub fn pane_write(core: &mut Core, pane: PaneId, data: &[u8]) {
-    todo!("S3: the pane's terminal write")
+    crate::objects::pane::write(core, pane, data)
 }
 
 /// Gives an empty pane input to show (window_pane_start_input with the input the command
@@ -211,7 +241,14 @@ pub fn pane_start_input(core: &mut Core, pane: PaneId, data: &[u8]) -> Result<bo
 /// environ_update: the variables `update-environment` (at `place`) names, from a client's
 /// environment into a session's.
 pub fn environment_update(core: &mut Core, place: crate::options::Place, c: ClientId, s: SessionId) {
-    todo!("S3/S6: environ_update with the client's environment")
+    use crate::objects::environment::{self, Which};
+    let session = match place {
+        crate::options::Place::Session(s) => Some(s),
+        _ => None,
+    };
+    let patterns = crate::objects::opts::session_array(core, session, "update-environment");
+    let Some(src) = core.clients.get(&c).map(|cl| cl.environment.clone()) else { return };
+    environment::update(core, &patterns, &src, Which::Session(s))
 }
 
 /// A new session's environment: `update-environment`'s variables from a client's
@@ -253,17 +290,24 @@ pub fn format_expand_with(
     if vars.is_empty() && !time && !verbose {
         return crate::format::expand(core, ctx, template);
     }
-    todo!("S4: format_add and format_expand(_time)")
+    let ft = format_tree(core, ctx, vars, verbose);
+    if time {
+        ft.expand_time(template)
+    } else {
+        ft.expand(template)
+    }
 }
 
 /// Every variable a format of this context has, name and value (format_each).
 pub fn format_each(core: &Core, ctx: &crate::format::Context, verbose: bool) -> Vec<(String, String)> {
-    todo!("S4: format_each")
+    let mut each = Vec::new();
+    format_tree(core, ctx, &[], verbose).each(|k, v| each.push((k.to_string(), v.to_string())));
+    each
 }
 
 /// A tool's record of an object: the asked fields' values (answer_add_record, answer_query).
 pub fn format_record(core: &Core, ctx: &crate::format::Context, fields: &[at_language::FieldRef]) -> at_language::Record {
-    todo!("S4/R2: answer_add_record")
+    crate::command::answer::record_of(&format_tree(core, ctx, &[], false), fields)
 }
 
 /// A paste buffer's format variables, for buffer list's format (format_defaults_paste_buffer).
@@ -287,7 +331,7 @@ pub fn insert_error_after_id(core: &mut Core, id: u64, error: &str) {
 
 /// key_bindings_client_attached.
 pub fn key_bindings_client_attached(core: &mut Core, c: ClientId) {
-    todo!("S5: key_bindings_client_attached")
+    crate::keys::bindings::client_attached(core, c)
 }
 
 /// Whether a key table exists (key_bindings_get_table(name, 0)).
@@ -299,130 +343,140 @@ pub fn key_table_exists(core: &Core, name: &str) -> bool {
 
 /// server_client_get_cwd.
 pub fn client_cwd(core: &Core, c: Option<ClientId>, s: Option<SessionId>) -> String {
-    todo!("S6: server_client_get_cwd")
+    crate::server::client::get_cwd(core, c, s).to_string_lossy().into_owned()
 }
 
 /// server_client_check_nested.
 pub fn client_check_nested(core: &Core, c: ClientId) -> bool {
-    todo!("S6: server_client_check_nested")
+    crate::server::client::check_nested(core, c)
 }
 
 /// server_client_open: the client's terminal opened, or why not.
 pub fn client_open(core: &mut Core, c: ClientId) -> Result<(), String> {
-    todo!("S6: server_client_open")
+    crate::server::client::open(core, c)
 }
 
 /// The client's terminal settings for a new session's panes (tcgetattr on its fd); None on
 /// Windows and for a client with no terminal.
 pub fn client_tio(core: &Core, c: ClientId) -> Option<Vec<u8>> {
-    todo!("S6: tcgetattr(c->fd)")
+    let _ = (core, c);
+    #[cfg(windows)]
+    return None;
+    #[cfg(not(windows))]
+    todo!("S6: tcgetattr(c->fd): the Client keeps no terminal settings")
 }
 
 /// server_client_set_flags.
 pub fn client_set_flags(core: &mut Core, c: ClientId, flags: &str) {
-    todo!("S6: server_client_set_flags")
+    crate::server::client::set_flags(core, c, flags)
 }
 
 /// proc_send(c->peer, MSG_READY): a command client that takes a session stays.
 pub fn client_ready(core: &mut Core, c: ClientId) {
-    todo!("S6: MSG_READY")
+    if let Some(cl) = core.clients.get_mut(&c) {
+        cl.send(crate::server::proto::MSG_READY, &[]);
+    }
 }
 
 /// server_client_set_session.
 pub fn client_set_session(core: &mut Core, c: ClientId, s: SessionId) {
-    todo!("S6: server_client_set_session")
+    crate::server::client::set_session(core, c, Some(s))
 }
 
 /// server_client_set_key_table(c, NULL): back to its default table.
 pub fn client_reset_key_table(core: &mut Core, c: ClientId) {
-    todo!("S6: server_client_set_key_table")
+    crate::server::client::set_key_table(core, c, None)
 }
 
 /// Makes a client's key table one by name (tc->keytable = table).
 pub fn client_set_key_table(core: &mut Core, c: ClientId, table: &str) {
-    todo!("S6: key table references")
+    // switch-client -T sets the table alone (no hold cancelled, no activity time).
+    if let Some(cl) = core.clients.get_mut(&c) {
+        cl.key_table = table.to_string();
+    }
 }
 
 /// server_client_cancel_hold.
 pub fn client_cancel_hold(core: &mut Core, c: ClientId) {
-    todo!("S6: server_client_cancel_hold")
+    crate::server::client::cancel_hold(core, c)
 }
 
 /// server_client_hold_key_table: the table is held while modifiers are down; `release`
 /// runs when they are released.
 pub fn client_hold_key_table(core: &mut Core, c: ClientId, modifiers: u64, release: Option<Action>) {
-    todo!("S6: server_client_hold_key_table")
+    crate::server::client::hold_key_table(core, c, modifiers, release.map(|a| vec![a]))
 }
 
 /// server_client_detach, MSG_DETACHKILL when `kill`.
 pub fn client_detach(core: &mut Core, c: ClientId, kill: bool) {
-    todo!("S6: server_client_detach")
+    use crate::server::proto::{MSG_DETACH, MSG_DETACHKILL};
+    crate::server::client::detach(core, c, if kill { MSG_DETACHKILL } else { MSG_DETACH })
 }
 
 /// server_client_exec: the client leaves running a command line in its place.
 pub fn client_exec(core: &mut Core, c: ClientId, command: &str) {
-    todo!("S6: server_client_exec")
+    crate::server::client::exec(core, c, command)
 }
 
 /// server_client_suspend.
 pub fn client_suspend(core: &mut Core, c: ClientId) {
-    todo!("S6: server_client_suspend")
+    crate::server::client::suspend(core, c)
 }
 
 /// server_redraw_session.
 pub fn redraw_session(core: &mut Core, s: SessionId) {
-    todo!("S6: server_redraw_session")
+    crate::server::fns::redraw_session(core, s)
 }
 
 /// server_redraw_client.
 pub fn redraw_client(core: &mut Core, c: ClientId) {
-    todo!("S6: server_redraw_client")
+    crate::server::fns::redraw_client(core, c)
 }
 
 /// server_redraw_window.
 pub fn redraw_tab(core: &mut Core, t: TabId) {
-    todo!("S6: server_redraw_window")
+    crate::server::fns::redraw_window(core, t)
 }
 
 /// server_status_session.
 pub fn status_session(core: &mut Core, s: SessionId) {
-    todo!("S6: server_status_session")
+    crate::server::fns::status_session(core, s)
 }
 
 /// server_status_client.
 pub fn status_client(core: &mut Core, c: ClientId) {
-    todo!("S6: server_status_client")
+    crate::server::fns::status_client(core, c)
 }
 
 /// server_status_window.
 pub fn status_tab(core: &mut Core, t: TabId) {
-    todo!("S6: server_status_window")
+    crate::server::fns::status_window(core, t)
 }
 
 /// server_destroy_session: its clients move on or detach.
 pub fn destroy_session_clients(core: &mut Core, s: SessionId) {
-    todo!("S6: server_destroy_session")
+    crate::server::fns::destroy_session(core, s)
 }
 
 /// server_lock, server_lock_session, server_lock_client.
 pub fn lock_all(core: &mut Core) {
-    todo!("S6: server_lock")
+    crate::server::fns::lock(core)
 }
 pub fn lock_session(core: &mut Core, s: SessionId) {
-    todo!("S6: server_lock_session")
+    crate::server::fns::lock_session(core, s)
 }
 pub fn lock_client(core: &mut Core, c: ClientId) {
-    todo!("S6: server_lock_client")
+    crate::server::fns::lock_client(core, c)
 }
 
 /// cfg_show_causes.
 pub fn config_show_causes(core: &mut Core, s: SessionId) {
-    todo!("S6: cfg_show_causes")
+    crate::server::cfg::show_causes(core, Some(s))
 }
 
 /// The message log, oldest first (message_log): text, number, time.
 pub fn message_log(core: &Core) -> Vec<(String, u32, SystemTime)> {
-    todo!("S6: message_log")
+    core.server.messages.iter().map(|m| (m.text.clone(), m.num, m.time)).collect()
 }
 
 /// What a file read or write gives its caller once closed: the data read, or the error and
@@ -431,17 +485,17 @@ pub type FileDone = Box<dyn FnOnce(&mut Core, Result<Vec<u8>, String>)>;
 
 /// file_read: a client's file (or `-`, its standard input), read client-side.
 pub fn file_read(core: &mut Core, c: Option<ClientId>, path: &str, done: FileDone) {
-    todo!("S6: file_read")
+    crate::server::file::read(core, c, path, Some(file_done(done)));
 }
 
 /// file_write: to a client's file (or `-`), appending or truncating.
 pub fn file_write(core: &mut Core, c: Option<ClientId>, path: &str, append: bool, data: Vec<u8>, done: FileDone) {
-    todo!("S6: file_write")
+    crate::server::file::write(core, c, path, append, &data, Some(file_done(done)))
 }
 
 /// file_print_buffer: data to a command-line client's standard output.
 pub fn file_print(core: &mut Core, c: ClientId, data: &[u8]) {
-    todo!("S6: file_print_buffer")
+    crate::server::file::print_buffer(core, Some(c), data)
 }
 
 /// cmdq_print_data: a buffer's bytes as a command's output.
@@ -451,64 +505,78 @@ pub fn print_data(item: &mut Item, data: &[u8]) {
 
 /// checkshell.
 pub fn check_shell(core: &Core, shell: &str) -> bool {
-    todo!("S6: checkshell")
+    let _ = core;
+    crate::server::start::check_shell(shell)
 }
 
 /// _PATH_BSHELL, the shell used when default-shell is unusable.
 pub fn default_shell() -> &'static str {
-    todo!("S6: _PATH_BSHELL")
+    crate::server::start::PATH_BSHELL
 }
 
 // ------------------------------------------------------------------ S8b: status, menus, popups
 
 /// status_message_set.
 pub fn status_message_set(core: &mut Core, c: ClientId, delay: i32, ignore_keys: bool, keep_updating: bool, text: &str) {
-    todo!("S8b: status_message_set")
+    // display-message: no styles ignored; -N lets keys through, -C keeps the panes drawing.
+    crate::ui::status::message_set(core, Some(c), delay as i64, false, ignore_keys, keep_updating, text)
 }
 
 /// status_sessions_changed: the sessions row is redrawn.
 pub fn status_sessions_changed(core: &mut Core) {
-    todo!("S8b: status_sessions_changed")
+    crate::ui::status::sessions_changed(core)
 }
 
 /// status_at_line: the line the status bar is on, -1 for none.
 pub fn status_at_line(core: &Core, c: ClientId) -> i32 {
-    todo!("S8b: status_at_line")
+    crate::ui::status::at_line(core, c)
 }
 
 /// status_line_size.
 pub fn status_line_size(core: &Core, c: ClientId) -> u32 {
-    todo!("S8b: status_line_size")
+    crate::ui::status::line_size(core, c)
 }
 
 /// The status bar line and start column of a tab's range (STYLE_RANGE_WINDOW for idx).
 pub fn status_tab_range(core: &Core, c: ClientId, idx: u32) -> Option<(u32, u32)> {
-    todo!("S8b: the status ranges")
+    use crate::screen::style::StyleRangeType;
+    let st = core.ui.clients.get(&c)?;
+    let lines = crate::ui::status::line_size(core, c) as usize;
+    st.entries.iter().take(lines).enumerate().find_map(|(line, entry)| {
+        entry
+            .ranges
+            .iter()
+            .find(|r| r.kind == StyleRangeType::Window && r.argument == idx)
+            .map(|r| (line as u32, r.start))
+    })
 }
 
 /// Whether a client shows an overlay (tc->overlay_draw != NULL).
 pub fn overlay_open(core: &Core, c: ClientId) -> bool {
-    todo!("S8b: the client's overlay")
+    core.clients.get(&c).is_some_and(|cl| cl.overlay.is_some())
 }
 
 /// server_client_clear_overlay.
 pub fn clear_overlay(core: &mut Core, c: ClientId) {
-    todo!("S8b: server_client_clear_overlay")
+    crate::server::client::clear_overlay(core, c)
 }
 
 /// popup_present.
 pub fn popup_present(core: &Core, c: ClientId) -> bool {
-    todo!("S8b: popup_present")
+    crate::ui::popup::present(core, c)
 }
 
 /// popup_take_item: the waiting item an open popup holds, which a replacing popup takes.
 pub fn popup_take_item(core: &mut Core, c: ClientId) -> Option<u64> {
-    todo!("S8b: popup_take_item")
+    crate::ui::popup::take_item(core, c)
 }
 
 /// popup_modify.
 pub fn popup_modify(core: &mut Core, c: ClientId, title: &str, style: Option<&str>, border_style: Option<&str>, lines: i32, flags: i32) {
-    todo!("S8b: popup_modify")
+    // -1 keeps the flags as they are; lines' -1 is the option's default.
+    let flags = (flags >= 0).then_some(flags as u32);
+    let lines = crate::ui::seams::box_lines_from(lines as i64);
+    let _ = crate::ui::popup::modify(core, c, Some(title), style, border_style, lines, flags);
 }
 
 /// What a popup shows (popup_display's arguments).
@@ -535,7 +603,9 @@ pub struct PopupSpec {
 
 /// popup_display: Err when it can't open.
 pub fn popup_display(core: &mut Core, spec: PopupSpec) -> Result<(), ()> {
-    todo!("S8b: popup_display")
+    let c = spec.client;
+    let (spec, run) = popup_spec(spec);
+    crate::ui::popup::display(core, c, spec, run, None).map(|_| ())
 }
 
 /// What a popup whose program a command reads gives once it closes: its exit status and
@@ -552,7 +622,14 @@ pub fn popup_program(
     input: Vec<u8>,
     close: PopupClose,
 ) -> Result<(), ()> {
-    todo!("S8b: popup_display with input and output, popup_display_resident")
+    let c = spec.client;
+    let (spec, run) = popup_spec(spec);
+    let cb: crate::ui::popup::Closed = Box::new(move |core, status, output| close(core, status, output.to_vec()));
+    if !resident {
+        let _ = (core, c, spec, run, input, cb);
+        todo!("S8b: popup_display with a program's standard input (ui::popup::display takes none)")
+    }
+    crate::ui::popup::display_resident(core, c, spec, &run.argv, run.cwd.as_deref(), &input, Some(cb)).map(|_| ())
 }
 
 /// What a menu shows (menu_display's arguments).
@@ -573,29 +650,55 @@ pub struct MenuSpec {
 /// A menu's count and width once its entries are added as menu_add_item adds them (names
 /// expanded against the item's target, one expanding to nothing left out).
 pub fn menu_measure(core: &Core, item: &Item, spec: &MenuSpec) -> (u32, u32) {
-    todo!("S8b: menu_add_item's count and width")
+    let m = menu_of(core, item, spec);
+    (m.items.len() as u32, m.width)
 }
 
 /// menu_display: Err when it can't open (the item then doesn't wait).
 pub fn menu_display(core: &mut Core, item: &Item, spec: MenuSpec) -> Result<(), ()> {
-    todo!("S8b: menu_display with typed entries")
+    let m = menu_of(core, item, &spec);
+    let mut origin = item.origin(core);
+    if item.target.session.is_some() {
+        origin.current = item.target;
+    }
+    let styles = crate::ui::menu::Styles {
+        style: spec.style,
+        selected: spec.selected_style,
+        border: spec.border_style,
+    };
+    crate::ui::menu::display(
+        core,
+        spec.client,
+        m,
+        spec.flags as u32,
+        spec.starting_choice,
+        Some(item.id),
+        spec.px,
+        spec.py,
+        crate::ui::seams::box_lines_from(spec.lines as i64),
+        styles,
+        Some(origin),
+        None,
+    )
 }
 
 // ------------------------------------------------------------------ S9: the terminal client
 
 /// tty_set_selection: the client's clipboard.
 pub fn tty_set_selection(core: &mut Core, c: ClientId, data: &[u8]) {
-    todo!("S9: tty_set_selection")
+    // set-buffer -w: no selection flags, as tty_set_selection(&tc->tty, "", ...).
+    crate::tty::life::set_selection(core, c, "", data)
 }
 
 /// tty_clipboard_query.
 pub fn tty_clipboard_query(core: &mut Core, c: ClientId) {
-    todo!("S9: tty_clipboard_query")
+    crate::tty::life::clipboard_query(core, c)
 }
 
 /// tty_window_offset: the visible part of the client's tab, (ox, oy, sx, sy).
 pub fn tty_window_offset(core: &Core, c: ClientId) -> (u32, u32, u32, u32) {
-    todo!("S9: tty_window_offset")
+    let (_, ox, oy, sx, sy) = crate::tty::life::window_offset(core, c);
+    (ox, oy, sx, sy)
 }
 
 /// The client's pan (tc->pan_window, pan_ox, pan_oy) and its terminal's offset and size
@@ -607,43 +710,169 @@ pub struct Pan {
     pub oy: u32,
 }
 pub fn client_pan(core: &Core, c: ClientId) -> (Pan, (u32, u32, u32, u32)) {
-    todo!("S9: the client's pan and tty offsets")
+    let Some(t) = core.clients.get(&c).map(|cl| &cl.tty) else {
+        return (Pan::default(), (0, 0, 0, 0));
+    };
+    (Pan { tab: t.pan_tab, ox: t.pan_ox, oy: t.pan_oy }, (t.oox, t.ooy, t.osx, t.osy))
 }
 pub fn client_set_pan(core: &mut Core, c: ClientId, pan: Pan) {
-    todo!("S9: tc->pan_window and tty_update_client_offset")
+    if let Some(cl) = core.clients.get_mut(&c) {
+        cl.tty.pan_tab = pan.tab;
+        cl.tty.pan_ox = pan.ox;
+        cl.tty.pan_oy = pan.oy;
+    }
+    crate::tty::life::update_client_offset(core, c)
 }
 
 /// tty_keys_colours: a colour report (OSC 10/11) for a pane's control colours.
 pub fn pane_report_colours(core: &mut Core, pane: PaneId, report: &str) {
-    todo!("S9: tty_keys_colours")
+    // The C passed the reporting client's tty, whose only use here is clearing its wait for
+    // an OSC 10/11 answer; a control client (refresh-client -r's) never asks one, so a
+    // scratch tty stands in.
+    let mut tty = crate::tty::Tty::new(ClientId(0));
+    let Some(wp) = core.panes.get_mut(&pane) else { return };
+    let (mut fg, mut bg) = (wp.control_fg, wp.control_bg);
+    let _ = crate::tty::keys::colours(&mut tty, None, report.as_bytes(), &mut fg, &mut bg);
+    wp.control_fg = fg;
+    wp.control_bg = bg;
 }
 
 /// show-messages -T: each terminal description (name, its client's name, flags, its codes'
 /// lines), of one client's terminal or all.
 pub fn terminal_descriptions(core: &Core, c: Option<ClientId>) -> Vec<(String, String, u32, Vec<String>)> {
-    todo!("S9: tty_terms and tty_term_describe")
+    // tty_terms is newest first (LIST_INSERT_HEAD): clients by number, newest first.
+    core.clients
+        .values()
+        .rev()
+        .filter(|cl| c.is_none_or(|c| cl.id == c))
+        .filter_map(|cl| {
+            let term = cl.tty.term.as_ref()?;
+            let codes = crate::draw::TermCode::ALL.iter().map(|code| term.describe(*code)).collect();
+            Some((term.name.clone(), cl.name.clone(), term.flags as u32, codes))
+        })
+        .collect()
 }
 
 // ------------------------------------------------------------------ S10 and R1
 
 /// session_set_restore_status: how a restore is going, empty for none running.
 pub fn restore_status(core: &Core) -> String {
-    todo!("S10: session_set_restore_status")
+    crate::restore::set::status(core)
 }
 
 /// session_set_restore_last: the last restore's result.
 pub fn restore_last(core: &Core) -> Option<String> {
-    todo!("S10: session_set_restore_last")
+    crate::restore::set::last(core).map(str::to_string)
 }
 
 /// session_set_restore: Err with the cause; `wait` is the item continued once it ends.
 pub fn restore(core: &mut Core, files: &[String], tc: Option<ClientId>, wait: Option<u64>) -> Result<(), String> {
-    todo!("S10: session_set_restore")
+    // The restore says a failure on the item unless the item's own client has gone.
+    let item = wait.map(|id| {
+        let mut client = None;
+        crate::command::queue::Queue::with_item(core, id, |i| client = i.client);
+        (id, client)
+    });
+    crate::restore::set::restore(core, files, tc, item)
 }
 
 /// The argv of the program a capability names, by the build's role table (roles).
 pub fn program_for_capability(core: &Core, capability: &str, args: &[String]) -> Option<Vec<String>> {
     todo!("R1: the role table's program for a capability")
+}
+
+// ------------------------------------------------------------------ helpers for the seams above
+
+/// A format tree for a context with variables added (format_create, format_defaults,
+/// format_add), FORMAT_VERBOSE when `verbose`.
+fn format_tree<'a>(
+    core: &'a Core,
+    ctx: &crate::format::Context,
+    vars: &[(&str, String)],
+    verbose: bool,
+) -> crate::format::Tree<'a> {
+    let wl = ctx.session.and_then(|s| {
+        let tab = ctx.tab?;
+        let sess = core.sessions.get(&s)?;
+        sess.tabs.iter().find(|(_, l)| l.tab == tab).map(|(idx, _)| (s, *idx))
+    });
+    let mut ft = crate::format::Tree::with_defaults(core, None, ctx.client, ctx.session, wl, ctx.pane);
+    if verbose {
+        ft.flags |= crate::format::FORMAT_VERBOSE;
+    }
+    for (k, v) in vars {
+        ft.add(k, v.clone());
+    }
+    ft
+}
+
+/// A file's done callback as S6 calls it (each piece read, then the end) for a caller that
+/// wants only the end: the data, or "path: error".
+fn file_done(done: FileDone) -> crate::server::file::FileCb {
+    let mut done = Some(done);
+    Box::new(move |core, f| {
+        if !f.closed {
+            return;
+        }
+        let Some(done) = done.take() else { return };
+        let result = if f.error != 0 {
+            Err(format!("{}: {}", f.path, crate::server::file::strerror(f.error)))
+        } else {
+            Ok(std::mem::take(f.buffer))
+        };
+        done(core, result);
+    })
+}
+
+/// A popup's arguments as S8b takes them.
+fn popup_spec(spec: PopupSpec) -> (crate::ui::popup::Spec, crate::ui::popup::Run) {
+    let environment = spec
+        .environment
+        .map(|env| env.iter().filter_map(|e| Some((e.name.clone(), e.value.clone()?))).collect())
+        .unwrap_or_default();
+    let run = crate::ui::popup::Run {
+        shell: spec.shell_command,
+        argv: spec.argv,
+        environment,
+        cwd: Some(spec.cwd),
+    };
+    let ui = crate::ui::popup::Spec {
+        flags: spec.flags as u32,
+        lines: crate::ui::seams::box_lines_from(spec.lines as i64),
+        item: (spec.item != 0).then_some(spec.item),
+        px: spec.px,
+        py: spec.py,
+        sx: spec.sx,
+        sy: spec.sy,
+        title: Some(spec.title),
+        session: Some(spec.session),
+        style: spec.style,
+        border_style: spec.border_style,
+    };
+    (ui, run)
+}
+
+/// The menu a spec makes, its entries added as menu_add_item adds them: a name expanded
+/// against the item's target and one expanding to nothing left out, an entry with no action
+/// shown disabled.
+fn menu_of(core: &Core, item: &Item, spec: &MenuSpec) -> crate::ui::menu::Menu {
+    use ordos_platform::keys::KEYC_NONE;
+    let sx = core.clients.get(&spec.client).map_or(0, |cl| cl.tty.sx);
+    let mut m = crate::ui::menu::Menu::new(&spec.title);
+    for e in &spec.entries {
+        if e.label.is_empty() {
+            m.add(None, KEYC_NONE, None, sx);
+            continue;
+        }
+        let label = expand_from_target(core, item, &e.label);
+        if label.is_empty() {
+            continue;
+        }
+        let key = e.key.as_deref().and_then(crate::keys::key_from_name).map_or(KEYC_NONE, |k| k.0);
+        let label = if e.action.is_none() && !label.starts_with('-') { format!("-{label}") } else { label };
+        m.add(Some(&label), key, e.action.clone(), sx);
+    }
+    m
 }
 
 // ------------------------------------------------------------------ shared by S7b's commands
