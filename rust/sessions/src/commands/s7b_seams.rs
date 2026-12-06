@@ -604,12 +604,14 @@ pub fn popup_display(core: &mut Core, spec: PopupSpec) -> Result<(), ()> {
 }
 
 /// What a popup whose program a command reads gives once it closes: its exit status and
-/// what it wrote to standard output.
+/// what it wrote to standard output (piped, only when the status is 0).
 pub type PopupClose = Box<dyn FnOnce(&mut Core, i32, Vec<u8>)>;
 
 /// A popup running a program whose standard input is `input` and whose standard output is
 /// kept for `close` (popup_display with the palette's pipes), or, with `resident`, shown by
 /// the copy of the program already running (popup_display_resident): Err when it can't open.
+/// A piped program's output reaches `close` only when it ended with 0: a popup closed before
+/// its program ended (another palette replacing it, a kill) has status 129 and none.
 pub fn popup_program(
     core: &mut Core,
     spec: PopupSpec,
@@ -635,8 +637,13 @@ pub fn popup_program(
             let _ = std::io::Read::read_to_end(&mut r, &mut out);
             out
         });
+        // Only a program that ended with 0 has a pick, and its end of the pipe is closed, so
+        // the reader has its output or is about to. A popup closed while its program still
+        // runs (palette open -R replacing it) has none: waiting for the reader then held the
+        // server forever, since the program is ended only once this callback returns (the
+        // popup's free ends its job after it). The reader ends with the program.
         let close: crate::ui::popup::Closed = Box::new(move |core, status, _| {
-            let pick = reader.join().unwrap_or_default();
+            let pick = if status == 0 { reader.join().unwrap_or_default() } else { Vec::new() };
             cb(core, status, &pick)
         });
         let opened = crate::ui::popup::display_with_stdio(core, c, spec, run, Some(stdio), Some(close));
