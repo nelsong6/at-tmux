@@ -432,14 +432,16 @@ fn a_client_is_recorded_and_made_again_on_its_connection() {
     assert_eq!(&buf, b"ok");
 }
 
-/// A record whose terminal is on a descriptor of its own (a plainly attached C client) can't
-/// be carried: the move fails, as the C's failed tty_init did.
+/// A record whose terminal is on a descriptor of its own, attached to a session (a plainly
+/// attached C client), can't be carried: the move fails, as the C's failed tty_init did.
 #[test]
 fn a_client_with_its_own_terminal_descriptor_fails_the_move() {
     let mut core = testing::core();
     let (_listener, _far, old) = connected_client(&mut core, "own-terminal");
     core.restore.handover.child.pid = Some(std::process::id());
     let mut rec = seams::client_record(&mut core, old).unwrap();
+    // Attached: a command client's own terminal is closed and the client carried.
+    rec.session = 1;
     let gone = core.clients.remove(&old).unwrap();
     core.server.sources.clear();
     // The C's record: its terminal on a socket (Windows) or descriptor (Unix) of its own.

@@ -383,9 +383,12 @@ pub fn client_record(core: &mut crate::Core, client: ClientId) -> Result<super::
 /// (upgrade_restore_client).
 ///
 /// A record carrying a terminal descriptor of its own (the C's tty channel socket, or its
-/// tty and output descriptors on Unix) fails the move, as the C's failed tty_init did: the
-/// world reads a client's terminal only from its connection, so a plainly attached C
-/// client's terminal can't be served. A window (CLIENT_CELLS) and a tool carry.
+/// tty and output descriptors on Unix) attached to a session fails the move, as the C's failed
+/// tty_init did: the world reads a client's terminal only from its connection, so a plainly
+/// attached C client's terminal can't be served. A window (CLIENT_CELLS) and a tool carry, and
+/// so does a command client: the C gives every client started from a console its terminal's
+/// channel (a held `channel wait` run in a shell has one), which a command never draws on, so
+/// it is closed and the client carried on its connection.
 pub fn client_from_record(core: &mut crate::Core, rec: &super::upgrade::ClientRecord) -> Result<ClientId, String> {
     let low = rec.flags & CLIENT_LOWTRUST != 0;
     let conn = if cfg!(windows) {
@@ -405,10 +408,12 @@ pub fn client_from_record(core: &mut crate::Core, rec: &super::upgrade::ClientRe
         if let Some(t) = &rec.tty {
             let _ = ordos_platform::ipc::Connection::import(t, false);
         }
-        return Err(format!(
-            "client {} has a terminal on a descriptor of its own (a plain attach), which the world can't carry: the bridge detaches it first",
-            rec.pid
-        ));
+        if rec.session != u32::MAX {
+            return Err(format!(
+                "client {} is attached with a terminal on a descriptor of its own (a plain attach), which the world can't carry: the bridge detaches it first",
+                rec.pid
+            ));
+        }
     }
 
     let mut c = crate::server::client::create(core, Some(crate::server::peer::Peer::new(conn)));
