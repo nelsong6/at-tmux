@@ -148,6 +148,16 @@ integrator changes it on `ord-45-rust`.
   C's failed tty_init did, and the old build carries on; no reader for a second terminal channel
   is built, since the cutover's bridge (ordos.md 5.4 step 2) detaches every such client first
   (the laptop mirror's, window-shot's). R5's v5 proof includes a world with one attached.
+- **Temporary, goes with the bridge:** the client parses a command line on its side (a mistake
+  is told before any server is reached) but sends the words as msg_command's argv
+  (`dispatch::encode_argv`), which the C's server and this build's both read, so a PC that
+  installs the first Rust release before its move finishes keeps its typed commands against its
+  C server. Decision 4's end state is unchanged: when the bridge goes (5.3.3), the client sends
+  the typed Batch again (`encode_command`).
+- **The set lands with the pieces' tests off** (Nelson, 2026-12-06: the Rust in now, broken or
+  not): in the assembly, each piece's crate and ordos's entry set `autotests = false` and
+  `test = false` on their targets, so the batch builds them and runs none; ord-45-rust keeps
+  them, and they come back on in the pieces as the fix windows finish.
 - Test hooks live in the dev binary (`ordos-dev`, entry/src/main.rs) and nowhere else:
   `ordos_test_fault` (the crash scripts start a thread at it by its PDB name, where the C's tests
   used xstrdup), the ORDOS_PROGRAMS_TABLE role stand-in, and `--stacks PID` (the runner's dump
