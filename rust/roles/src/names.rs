@@ -170,7 +170,46 @@ pub fn pane_words(words: &[String], shell: impl FnOnce() -> Option<Vec<String>>)
         }
         return split;
     }
-    words.to_vec()
+    words.iter().map(|w| program_word(w)).collect()
+}
+
+/// One of a pane's several words as its program reads it (roles_word). On Windows a tool's
+/// words come quoted for the pane's command line, so each is read back as the C runtime reads
+/// an argument: quotes group and go, a quote after an odd run of backslashes is one, and
+/// backslashes before a quote are halved; a word with no quote is as it is. Read as given, a
+/// quoted path named a file `ordos.exe"`, so the pane was no role and no move told it Moving
+/// (ORD-68). Elsewhere the words are the argv itself.
+fn program_word(word: &str) -> String {
+    if !cfg!(windows) || !word.contains('"') {
+        return word.to_string();
+    }
+    const SLASH: char = '\\';
+    let mut out = String::with_capacity(word.len());
+    let mut chars = word.chars().peekable();
+    loop {
+        let mut slashes = 0;
+        while chars.peek() == Some(&SLASH) {
+            slashes += 1;
+            chars.next();
+        }
+        match chars.next() {
+            Some('"') => {
+                out.extend(std::iter::repeat_n(SLASH, slashes / 2));
+                if slashes % 2 != 0 {
+                    out.push('"');
+                }
+            }
+            Some(c) => {
+                out.extend(std::iter::repeat_n(SLASH, slashes));
+                out.push(c);
+            }
+            None => {
+                out.extend(std::iter::repeat_n(SLASH, slashes));
+                break;
+            }
+        }
+    }
+    out
 }
 
 /// One argument of a Windows command line as Go's EscapeArg writes it (at_escape_arg): quoted
@@ -224,6 +263,19 @@ mod tests {
 
     fn w(words: &[&str]) -> Vec<String> {
         words.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// A pane's words come quoted for its command line on Windows (a tool's, the move's
+    /// respawn), and are read back as its program reads them (ORD-68).
+    #[test]
+    #[cfg(windows)]
+    fn a_pane_from_a_folder_with_a_space_reads_as_its_program_does() {
+        let given = w(&[r"C:\Program Files\at-home\ordos\current\ordos.exe", "tuimail", r#"a "b" c\"#, "plain"]);
+        let quoted: Vec<String> = given.iter().map(|g| escape_arg(g)).collect();
+        assert_eq!(quoted[0], r#""C:\Program Files\at-home\ordos\current\ordos.exe""#);
+        assert_eq!(pane_words(&quoted, || None), given);
+        assert_eq!(program_word(r#"x\\\"y"#), r#"x\"y"#);
+        assert_eq!(program_word(r"C:\plain\path"), r"C:\plain\path");
     }
 
     #[test]

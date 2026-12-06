@@ -283,6 +283,12 @@ pub fn pane_respawn(core: &mut Core, id: PaneId, argv: Vec<String>, item: Option
     }
     sc.wl = Some(wl);
     sc.wp0 = Some(id);
+    // On Windows the pane joins its words into one command line as given, so each is quoted
+    // for it, as a tool's are: the world's file under C:\Program Files, unquoted, was found
+    // only by Windows' guess at where the name ends, and an argument with a space came apart.
+    // roles reads them back as the program does (ORD-68).
+    #[cfg(windows)]
+    let argv = argv.iter().map(|w| needs::argv_to_cmdline(std::slice::from_ref(w))).collect();
     sc.argv = argv;
     sc.environment = Some(super::Environment::new());
     sc.idx = -1;
