@@ -855,7 +855,7 @@ mod os {
             }
             // An event the old build selected on the socket keeps it non-blocking: drop it, so
             // the connection can be made blocking.
-            WSAEventSelect(s, std::ptr::null_mut(), 0);
+            WSAEventSelect(s, 0, 0);
             Ok(std::os::windows::io::OwnedSocket::from_raw_socket(s as u64))
         }
     }
