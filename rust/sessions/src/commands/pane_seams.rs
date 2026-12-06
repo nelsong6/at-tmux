@@ -157,7 +157,8 @@ pub fn pane_key(
 ) -> bool {
     opane::key(core, p, client, s, wl, key, mouse).is_ok()
 }
-/// window_pane_start_input: Ok(true) when the input is already all there (case 1).
+/// window_pane_start_input: Ok(true) while the client's stdin is read into the pane (the
+/// item waits: the C's 0), Ok(false) when there is nothing to read (the C's 1).
 pub fn start_input(core: &mut Core, p: PaneId, item: &mut Item) -> Result<bool, String> {
     opane::start_input(core, p, item)
 }

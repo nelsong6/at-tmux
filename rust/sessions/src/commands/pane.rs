@@ -382,8 +382,10 @@ fn exec_split(core: &mut Core, item: &mut Item) -> CmdResult {
                 item.error(&cause);
                 return CmdResult::Error;
             }
-            Ok(true) => input = false,
-            Ok(false) => {}
+            // Reading the client's stdin: the item waits for its end (the C's 0).
+            Ok(true) => {}
+            // Nothing to read (the C's 1): the command is done now.
+            Ok(false) => input = false,
         }
     }
     if !a.detached {
