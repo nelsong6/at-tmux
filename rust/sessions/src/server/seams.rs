@@ -618,10 +618,10 @@ pub fn session_set_stop(core: &mut Core) {
     todo!("S10: session_set_stop")
 }
 pub fn session_set_hold(core: &mut Core, item: &Item, c: ClientId) -> Result<bool, String> {
-    todo!("S10: session_set_hold")
+    crate::restore::set::hold(core, item, c)
 }
 pub fn session_set_changed(core: &mut Core) {
-    todo!("S10: session_set_changed")
+    crate::restore::set::changed(core)
 }
 pub fn status_message_set_with(
     core: &mut Core,
@@ -644,7 +644,7 @@ pub fn status_message_set(core: &mut Core, c: ClientId, text: &str) {
     crate::ui::status::message_set(core, Some(c), -1, false, false, false, text)
 }
 pub fn session_set_offer_soon(core: &mut Core) {
-    todo!("S10: session_set_offer_soon")
+    crate::restore::set::offer_soon(core)
 }
 pub fn handover_restore_run(core: &mut Core) -> Result<ordos_platform::ipc::Listener, String> {
     todo!("S10/R5: handover_restore_run, then server_own_endpoint")
@@ -670,12 +670,12 @@ pub fn timer(core: &mut Core, kind: u8, n: u32) {
 }
 /// What the entry registers (every piece, then the world's built-ins), handed to sessions
 /// before the server starts, since sessions can't name the entry (set_register).
-static REGISTER: std::sync::OnceLock<fn(&mut crate::registry::Registry)> = std::sync::OnceLock::new();
+static REGISTER: std::sync::OnceLock<fn(&mut Core)> = std::sync::OnceLock::new();
 /// The words that start the sessions role after the world's own file (`sessions` in
 /// ordos.exe; none for the dev binary, whose `-D -S` is the server).
 static SERVER_WORDS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
 
-pub fn set_register(f: fn(&mut crate::registry::Registry)) {
+pub fn set_register(f: fn(&mut Core)) {
     let _ = REGISTER.set(f);
 }
 pub fn set_server_words(words: Vec<String>) {
@@ -683,7 +683,7 @@ pub fn set_server_words(words: Vec<String>) {
 }
 pub fn register_all(core: &mut Core) {
     if let Some(f) = REGISTER.get() {
-        f(&mut core.registry);
+        f(core);
     }
 }
 pub fn recreate_socket(core: &mut Core) {

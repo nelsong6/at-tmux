@@ -11,13 +11,25 @@ pub mod handlers;
 pub mod state;
 
 /// Registers every piece, then the built-ins, before the server starts.
-pub fn register_all(registry: &mut ordos_sessions::registry::Registry) {
+pub fn register_all(core: &mut ordos_sessions::Core) {
+    let registry = &mut core.registry;
     ordos_sessions::commands::register(registry);
+    for h in ordos_sessions::restore::set::handlers() {
+        registry.handler(h);
+    }
+    ordos_sessions::restore::upgrade::register(registry);
     ordos_requests::register(registry);
     ordos_flight::register(registry);
     ordos_window_link::register(registry);
-    // roles (R1) and the move (R5) register here as they land.
+    // The move (R5) registers here when it lands.
     defaults::register(registry);
     handlers::register(registry);
     registry.listen(Box::new(handlers::keep_alive_primary));
+    if let Err(e) = ordos_roles::register(core) {
+        panic!("registering roles: {e}");
+    }
+    // The build's program table: ordos.exe's is compiled in from each app's ordos.toml; the
+    // dev binary takes the one ORDOS_PROGRAMS_TABLE names (the tests').
+    let table = std::env::var("ORDOS_PROGRAMS_TABLE").ok();
+    ordos_roles::set_programs(core, table.as_deref());
 }

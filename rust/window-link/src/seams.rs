@@ -210,21 +210,21 @@ pub fn picture_id_taken(_core: &mut Core, id: u32) {
 /// when `front` (started_start(argc, argv, 1, NULL, env, 0, STARTED_READY_CONNECTED, 0,
 /// front)): its started instance.
 pub fn start_window(core: &mut Core, args: &[String], front: bool) -> Result<u64, String> {
-    todo!("R1: started_start of this program's own file, ready once it connects")
+    ordos_roles::started::start_self(core, args, ordos_roles::started::Readiness::Connected, front)
 }
 
 /// Calls `ended` with how a started instance ended and what it printed, once it ends before
 /// it is ready (started_watch(id, STARTED_WATCH_END, ...)).
 pub fn watch_end(core: &mut Core, instance: u64, ended: fn(&mut Core, u64, &str, &str)) {
-    todo!("R1: started_watch(STARTED_WATCH_END)")
+    ordos_roles::started::watch_end(core, instance, ended);
 }
 
 /// Whether a role is starting and not yet ready (started_role_coming).
 pub fn role_coming(core: &Core, role: &str) -> bool {
-    todo!("R1: started_role_coming")
+    ordos_roles::started::role_coming(core, role)
 }
 
 /// A role ready once it connects has connected (started_connected).
 pub fn role_connected(core: &mut Core, pid: u32) {
-    todo!("R1: started_connected")
+    ordos_roles::started::connected(core, pid)
 }
