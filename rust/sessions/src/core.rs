@@ -32,8 +32,28 @@ pub struct Core {
 }
 
 impl Core {
+    /// An empty world: no sessions, the global options and environment as their tables'
+    /// defaults (S4 fills `Options::defaults`), no bindings until the built-ins are added.
     pub fn new(reactor: ordos_platform::reactor::Reactor) -> Self {
-        todo!("S0/S6: server.c server_start's setup, tmux.c's globals")
+        Core {
+            sessions: BTreeMap::new(),
+            tabs: BTreeMap::new(),
+            panes: BTreeMap::new(),
+            clients: BTreeMap::new(),
+            next: NextIds::default(),
+            global_options: Options::default(),
+            global_session_options: Options::default(),
+            global_tab_options: Options::default(),
+            environment: Environment::default(),
+            bindings: Default::default(),
+            buffers: PasteBuffers::default(),
+            hooks: Default::default(),
+            queue: Default::default(),
+            registry: Default::default(),
+            reactor,
+            messages: Vec::new(),
+            start_time: std::time::SystemTime::now(),
+        }
     }
 
     pub fn session(&self, id: SessionId) -> Option<&Session> {
@@ -51,6 +71,14 @@ impl Core {
 
     /// Raises an event to every listener, in registration order (events.rs).
     pub fn raise(&mut self, event: crate::events::Event) {
-        todo!("S0: registry.c event_raise")
+        // The listeners are taken out while they run, so each gets the whole core; one a
+        // listener registers meanwhile goes after them, as registry.c appends.
+        let mut listeners = std::mem::take(&mut self.registry.listeners);
+        for listener in listeners.iter_mut() {
+            listener(self, &event);
+        }
+        let added = std::mem::take(&mut self.registry.listeners);
+        listeners.extend(added);
+        self.registry.listeners = listeners;
     }
 }
