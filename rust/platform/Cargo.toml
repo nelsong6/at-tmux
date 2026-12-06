@@ -1,6 +1,6 @@
 [package]
 name = "ordos-platform"
-version = "0.1.0"
+version = "0.2.0"
 description = "ordos's platform: pseudo-consoles and ptys, processes and jobs, the world's pipes, the crash handler, global keys; the bottom of the graph (interfaces.md 2.3)"
 edition.workspace = true
 license.workspace = true

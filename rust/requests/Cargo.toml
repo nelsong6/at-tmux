@@ -1,6 +1,6 @@
 [package]
 name = "ordos-requests"
-version = "0.1.0"
+version = "0.2.0"
 description = "ordos's requests piece: the language's side in the sessions process (tool connections, typed requests and answers, subscriptions, kept errors)"
 edition.workspace = true
 license.workspace = true

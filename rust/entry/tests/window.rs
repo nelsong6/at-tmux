@@ -35,6 +35,11 @@ const WAIT: Duration = Duration::from_secs(30);
 
 type Test = (&'static str, fn());
 
+/// Tests that fail today, skipped as libtest skips `#[ignore]` (run them with --ignored or
+/// --include-ignored): the set lands with them known (ORD-45), and the window that fixes one
+/// takes it off this list.
+const KNOWN_FAILURES: &[(&str, &str)] = &[];
+
 const TESTS: &[Test] = &[
     (
         "window_types_resizes_and_splits",
@@ -208,11 +213,28 @@ fn main() {
         .skip(1)
         .filter(|a| !a.starts_with('-'))
         .collect();
-    let chosen: Vec<&Test> = TESTS
+    // libtest's --ignored and --include-ignored, for the known failures.
+    let flag = |f: &str| std::env::args().any(|a| a == f);
+    let (only_ignored, with_ignored) = (flag("--ignored"), flag("--include-ignored"));
+    let known = |name: &str| KNOWN_FAILURES.iter().find(|(n, _)| *n == name).map(|(_, why)| *why);
+    let named: Vec<&Test> = TESTS
         .iter()
         .filter(|(name, _)| filter.is_empty() || filter.iter().any(|f| name.contains(f.as_str())))
         .collect();
+    let chosen: Vec<&Test> = named
+        .iter()
+        .copied()
+        .filter(|(name, _)| match known(name) {
+            Some(_) => only_ignored || with_ignored,
+            None => !only_ignored,
+        })
+        .collect();
     println!("\nrunning {} tests", chosen.len());
+    for (name, _) in named.iter().filter(|t| !chosen.iter().any(|c| c.0 == t.0)) {
+        if let Some(why) = known(name) {
+            println!("test {name} ... ignored, {why}");
+        }
+    }
     let handles: Vec<_> = chosen
         .iter()
         .map(|&&(name, f)| {

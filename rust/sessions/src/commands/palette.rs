@@ -210,7 +210,7 @@ pub fn descriptions_of(manual: &str) -> Vec<Description> {
 /// The manual's descriptions, read once.
 fn descriptions() -> &'static [Description] {
     static D: OnceLock<Vec<Description>> = OnceLock::new();
-    D.get_or_init(|| descriptions_of(include_str!("../../../../tmux.1")))
+    D.get_or_init(|| descriptions_of(include_str!("../../data/tmux.1")))
 }
 
 fn description_of(entry: &CommandEntry) -> Option<&'static Description> {
