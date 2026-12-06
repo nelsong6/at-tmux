@@ -314,3 +314,33 @@ fn styles_from_options() {
     let sy = string_to_style(&c, Place::GlobalSession, "status-style", Some(&ft)).unwrap();
     assert_eq!(sy.gc.fg, 4);
 }
+
+#[test]
+fn the_move_carries_what_changed() {
+    use crate::restore::handover::{Reader, Writer};
+    let mut c = filled();
+    upgrade::baseline(&mut c);
+    let g = Place::GlobalSession;
+    set_number(&mut c, g, "history-limit", 9000);
+    set_string(&mut c, g, "status-left", false, "#{window_index} left");
+    set_string(&mut c, g, "@keep", false, "kept");
+    set_string(&mut c, g, "@strip-agent", false, "gone");
+    array_assign(&mut c, g, "update-environment", "EXTRA").unwrap();
+    let mut w = Writer::default();
+    upgrade::save(&c, g, &mut w);
+
+    // The next build: its own defaults, then what the stream carries.
+    let mut next = filled();
+    let mut r = Reader::new(&w.bytes);
+    upgrade::restore(&mut next, g, &mut r, false).unwrap();
+    assert_eq!(get_number(&next, g, "history-limit"), 9000);
+    assert_eq!(get_string(&next, g, "status-left"), "#{window_index} left");
+    assert_eq!(get_string(&next, g, "@keep"), "kept");
+    assert!(options_at(&next, g).unwrap().get_only("@strip-agent").is_none(), "AGT-49's are left out");
+    let o = get_item(&next, g, "update-environment").unwrap().1;
+    assert!(to_string(o, None, false).ends_with(" EXTRA"));
+    // One left at its start isn't carried: the count is only what changed.
+    let mut r = Reader::new(&w.bytes);
+    let mut o = r.obj().unwrap();
+    assert_eq!(o.u32().unwrap(), 5);
+}
