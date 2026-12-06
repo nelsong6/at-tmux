@@ -407,14 +407,16 @@ pub fn restore_screen(r: &mut Reader<'_>, s: &mut crate::screen::Screen) -> Resu
     let title = o.str()?;
     let path = o.str()?;
     let hl = s.hyperlinks.as_ref().map(|h| h.share());
-    let grid = get_wire(&mut o, |g| crate::screen::Grid::upgrade_restore(g, hl.as_ref()))?;
+    let grid = get_wire(&mut o, |g| crate::screen::Grid::upgrade_restore(g, hl.as_ref()))
+        .map_err(|_| "its grid doesn't read".to_string())?;
     let Some(grid) = grid else {
         r.fail();
         return Err("its grid doesn't read".into());
     };
     s.grid = grid;
     if o.u32()? != 0 {
-        let saved = get_wire(&mut o, |g| crate::screen::Grid::upgrade_restore(g, hl.as_ref()))?;
+        let saved = get_wire(&mut o, |g| crate::screen::Grid::upgrade_restore(g, hl.as_ref()))
+            .map_err(|_| "its alternate screen's grid doesn't read".to_string())?;
         let Some(saved) = saved else {
             r.fail();
             return Err("its alternate screen's grid doesn't read".into());
@@ -472,7 +474,8 @@ pub fn restore_screen(r: &mut Reader<'_>, s: &mut crate::screen::Screen) -> Resu
         o.at += before - cr.left();
     }
     if o.failed() {
-        return Err(r.fail());
+        r.fail();
+        return Err("its images or tab stops don't read".into());
     }
     if s.cx > s.grid.sx || s.cy >= s.grid.sy || s.rlower >= s.grid.sy || s.rupper > s.rlower {
         r.fail();
