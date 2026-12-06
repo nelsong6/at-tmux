@@ -437,6 +437,9 @@ fn copy_mode_test_emacs() {
     }
 
     let mut core = crate::command::testing::core();
+    // The global word-separators as the table makes it, then set as the script sets it.
+    let entry = crate::options::table_find(&core, "word-separators").unwrap();
+    crate::options::default(&mut core, crate::options::Place::GlobalSession, entry);
     crate::options::set_string(&mut core, crate::options::Place::GlobalSession, "word-separators", false, "");
     let mut d = mode(gd, ModeKeys::Emacs);
     d.cx = 14;
