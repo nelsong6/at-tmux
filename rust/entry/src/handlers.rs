@@ -1277,12 +1277,11 @@ pub fn defaults_late(core: &mut Core, event: &ordos_sessions::events::Event) {
     ordos_sessions::restore::set::queue_started(core, start);
 }
 
-/// programs.conf's path: ORDOS_PROGRAMS_CONF, else $LOCALAPPDATA/at-home/programs.conf
-/// ($HOME/.local/share on Linux and macOS).
+/// programs.conf's path: ORDOS_PROGRAMS_CONF, else (unset or empty, as at_defaults_late
+/// read it) $LOCALAPPDATA/at-home/programs.conf ($HOME/.local/share on Linux and macOS).
 fn programs_conf() -> Option<String> {
-    if let Some(p) = std::env::var_os("ORDOS_PROGRAMS_CONF") {
-        let p = p.to_string_lossy().into_owned();
-        return (!p.is_empty()).then_some(p);
+    if let Some(p) = std::env::var_os("ORDOS_PROGRAMS_CONF").filter(|p| !p.is_empty()) {
+        return Some(p.to_string_lossy().into_owned());
     }
     #[cfg(windows)]
     let base = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
