@@ -296,7 +296,17 @@ impl<'a> Tree<'a> {
                 self.w = core.panes.get(&wp).map(|p| p.tab);
             }
             self.wp = Some(wp);
-            // A mode's own variables (wme->mode->formats) are the mode's to add.
+            // The pane's mode adds its own variables (wme->mode->formats): copy mode's
+            // scroll_position, selection_present, copy_cursor_x and the rest.
+            let fields = core
+                .panes
+                .get(&wp)
+                .and_then(|p| p.modes.first())
+                .map(|m| m.formats(core))
+                .unwrap_or_default();
+            for (k, v) in fields {
+                self.add(k, v);
+            }
         }
         self.pb = ROW_BUFFER
             .with(|b| b.borrow().clone())
