@@ -64,10 +64,8 @@ pub fn client_loop(core: &mut Core) {
     }
     // Each client drawn through a backend gets what was drawn for it, whole.
     for c in core.clients.keys().copied().collect::<Vec<_>>() {
-        if let Some(cl) = core.clients.get_mut(&c) {
-            if !cl.has(CLIENT_DEAD) {
-                cl.tty.with_backend(|b, dt| b.flush(dt));
-            }
+        if core.clients.get(&c).is_some_and(|cl| !cl.has(CLIENT_DEAD)) {
+            crate::tty::draw(core, c, |b, dt| b.flush(dt));
         }
     }
     seams::raise_drawn(core);
@@ -466,7 +464,7 @@ fn set_title(core: &mut Core, c: ClientId) {
     let cl = core.clients.get_mut(&c).unwrap();
     if cl.title.as_deref() != Some(title.as_str()) {
         cl.title = Some(title.clone());
-        cl.tty.with_backend(|b, dt| b.title(dt, &title));
+        crate::tty::draw(core, c, |b, dt| b.title(dt, &title));
     }
 }
 

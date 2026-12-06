@@ -1335,9 +1335,12 @@ pub const MOUSE_KEY_NAMES: &[(&str, u64)] = &[
     ("TripleClick11Border", KEYC_TRIPLECLICK11_BORDER),
 ];
 
-/// Starts the global keyboard hook; pressed keys arrive as Input::GlobalKey.
+/// Sends the desktop's global keys to the loop as Input::GlobalKey from now on. The keyboard hook
+/// itself starts when the global table first gets a key ([`crate::desktop::global_key_add`]),
+/// as the C started it (desktop_global_key_add).
 pub fn hook_global(to_loop: std::sync::mpsc::Sender<crate::reactor::Input>) -> std::io::Result<()> {
-    todo!("P1: osdep-windows.c, osdep-linux-keys.c")
+    crate::desktop::set_loop(to_loop);
+    Ok(())
 }
 
 #[cfg(test)]

@@ -9,6 +9,8 @@ pub mod alerts;
 pub mod environment;
 pub mod job;
 pub mod layout;
+pub mod layout_custom;
+pub mod layout_set;
 pub mod names;
 pub mod needs;
 pub mod notify;
@@ -22,6 +24,10 @@ pub mod session;
 pub mod sort;
 pub mod spawn;
 pub mod tab;
+pub mod winlink;
+
+#[cfg(test)]
+mod tests_model;
 
 pub use environment::Environment;
 pub use pane::Pane;
@@ -47,17 +53,14 @@ pub struct State {
     /// Who else owns processes the world started (roles' started record): given pids, the
     /// pane a popup showing one is over, plus one (0 for none), if one is theirs.
     pub process_owners: Vec<fn(&Core, &[u32]) -> Option<u32>>,
-    /// The piece that knows the world's roles (roles): a command line that is a role of the
-    /// world's with no shell syntax, as its own words (pane_line_register).
-    pub pane_line: Option<fn(&str) -> Option<Vec<String>>>,
     /// The piece numbering the environment's changes (requests): the last one's number.
-    pub environment_number: Option<fn() -> u64>,
+    pub environment_number: Option<fn(&Core) -> u64>,
 }
 
 impl State {
     /// environment_number: 0 with no piece numbering them.
-    pub fn environment_number(&self) -> u64 {
-        self.environment_number.map_or(0, |f| f())
+    pub fn environment_number(core: &Core) -> u64 {
+        core.objects.environment_number.map_or(0, |f| f(core))
     }
 }
 
@@ -194,11 +197,6 @@ pub fn fnmatch(pattern: &str, text: &str, casefold: bool) -> bool {
     let p: Vec<char> = pattern.chars().collect();
     let t: Vec<char> = text.chars().collect();
     go(&p, &t, casefold)
-}
-
-/// upw_obj: an object written as its length, then its bytes.
-pub fn upw_obj(w: &mut crate::restore::handover::Writer, o: crate::restore::handover::Writer) {
-    w.data(&o.bytes);
 }
 
 /// strtonum of the number after an id's sigil (`$3`, `@4`, `%5`).

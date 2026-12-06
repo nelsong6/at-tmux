@@ -11,6 +11,7 @@
 //! the dialect drains the queue each loop pass ([`take_dropped_pictures`]). A screen dropped
 //! drops its images the same way.
 
+pub mod kitty;
 pub mod placeholder;
 pub mod sixel;
 
@@ -748,8 +749,10 @@ mod tests {
         ims.place(image(2, 2), 5, 0, 3, 0);
         assert!(ims.check_line(1, 1));
         assert_eq!(ims.images.len(), 1);
-        assert!(ims.check_cells(0, 0, 2, 1));
-        assert!(!ims.check_cells(0, 0, 2, 1) || ims.images.len() == 1);
+        // Cells beside the placed image leave it alone; its own cells redraw it.
+        assert!(!ims.check_cells(0, 0, 2, 1));
+        assert!(ims.check_cells(5, 0, 2, 1));
+        assert_eq!(ims.images.len(), 1);
         assert!(ims.move_rows(0, 10, 2));
         assert_eq!(ims.images[0].py, 2);
         assert!(ims.move_rows(0, 3, 1));
