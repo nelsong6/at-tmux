@@ -26,7 +26,7 @@ ordos-platform = { path = "platform" }
 ordos-sessions = { path = "sessions" }
 ordos-roles = { path = "roles" }
 ordos-requests = { path = "requests" }
-ordos-window-link = { path = "window-link" }
+ordos-window = { path = "window-link" }
 ordos-flight = { path = "flight" }
 ordos-move = { path = "move" }
 at-language = { git = "https://forgejo.romaine.life/ordos/language", branch = "ord-45-l1-language" }
