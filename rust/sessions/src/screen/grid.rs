@@ -1118,7 +1118,7 @@ impl Grid {
             gl.time = lo.u64() as i64;
             gl.cellused = lo.u32();
             let data = lo.data();
-            if data.len() != gl.cellused as usize * 5 {
+            if data.len() != gl.cellused as usize * ENTRY_BYTES {
                 lo.error = true;
                 gl.cellused = 0;
             } else {
@@ -1153,7 +1153,7 @@ impl Grid {
             // Older senders have no cells after the text.
             if !lo.error && lo.left() != 0 {
                 let data = lo.data();
-                if data.len() % 5 != 0 {
+                if data.len() % ENTRY_BYTES != 0 {
                     lo.error = true;
                 } else if !lo.error && !data.is_empty() {
                     gl.celldata.extend(bytes_entries(data));
@@ -1178,17 +1178,24 @@ impl Grid {
     }
 }
 
+/// A cell entry as the C build of this OS lays it out in the hand-over (sizeof struct
+/// grid_cell_entry): its four bytes and flags, five where `__packed` packs it (gcc, clang),
+/// eight on Windows, where MSVC ignores `__packed` and pads it to the union's alignment. The
+/// live C release writes it so, and the move reads what it wrote (ORD-45, v5 bridge).
+const ENTRY_BYTES: usize = if cfg!(windows) { 8 } else { 5 };
+
 fn entries_bytes(e: &[CellEntry]) -> Vec<u8> {
-    let mut v = Vec::with_capacity(e.len() * 5);
+    let mut v = Vec::with_capacity(e.len() * ENTRY_BYTES);
     for c in e {
         v.extend_from_slice(&c.data);
         v.push(c.flags);
+        v.extend_from_slice(&[0; ENTRY_BYTES - 5]);
     }
     v
 }
 
 fn bytes_entries(b: &[u8]) -> Vec<CellEntry> {
-    b.chunks_exact(5).map(|c| CellEntry { data: [c[0], c[1], c[2], c[3]], flags: c[4] }).collect()
+    b.chunks_exact(ENTRY_BYTES).map(|c| CellEntry { data: [c[0], c[1], c[2], c[3]], flags: c[4] }).collect()
 }
 
 /// Copies lines between grids, as far as both have them (grid_duplicate_lines).

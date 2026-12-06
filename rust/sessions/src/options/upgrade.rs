@@ -137,9 +137,9 @@ fn where_(name: &str, idx: Option<u32>) -> String {
 
 /// Command text tmux's release carried, translated, or None: said in the log, as what is
 /// lost if `keep` is false or kept as it was if true (options_upgrade_commands).
-fn upgrade_commands(name: &str, idx: Option<u32>, text: &str, keep: bool) -> Option<String> {
+fn upgrade_commands(core: &crate::Core, name: &str, idx: Option<u32>, text: &str, keep: bool) -> Option<String> {
     let renamed = crate::format::rename_old(text);
-    let (result, kept) = seams::translate_old_text(&renamed);
+    let (result, kept) = seams::translate_old_text(core, &renamed);
     if let Some(kept) = kept {
         let w = where_(name, idx);
         seams::log_message(
@@ -166,10 +166,10 @@ fn upgrade_commands(name: &str, idx: Option<u32>, text: &str, keep: bool) -> Opt
 /// (options_upgrade_string): the variables in its formats, and for a command alias
 /// (name=commands) and a user option whose text starts with an old command's name (the at
 /// menu's @at-menu), its commands.
-fn upgrade_string(name: &str, idx: Option<u32>, text: &str) -> String {
+fn upgrade_string(core: &crate::Core, name: &str, idx: Option<u32>, text: &str) -> String {
     if name == "command-alias" {
         if let Some(eq) = text.find('=') {
-            return match upgrade_commands(name, idx, &text[eq + 1..], true) {
+            return match upgrade_commands(core, name, idx, &text[eq + 1..], true) {
                 None => crate::format::rename_old(text),
                 Some(s) => format!("{}={}", &text[..eq], s),
             };
@@ -177,8 +177,8 @@ fn upgrade_string(name: &str, idx: Option<u32>, text: &str) -> String {
     }
     if name.starts_with('@') {
         let n = text.find([' ', '\t']).unwrap_or(text.len());
-        if seams::names_old_command(&text[..n]) {
-            if let Some(s) = upgrade_commands(name, idx, text, true) {
+        if seams::names_old_command(core, &text[..n]) {
+            if let Some(s) = upgrade_commands(core, name, idx, text, true) {
                 return s;
             }
         }
@@ -247,9 +247,9 @@ pub fn restore(core: &mut crate::Core, place: Place, r: &mut Reader<'_>, old: bo
                     if old {
                         if let Some(text) = s.take() {
                             s = if e.kind == OptionType::Command {
-                                upgrade_commands(name, Some(idx), &text, false)
+                                upgrade_commands(core, name, Some(idx), &text, false)
                             } else {
-                                Some(upgrade_string(name, Some(idx), &text))
+                                Some(upgrade_string(core, name, Some(idx), &text))
                             };
                         }
                     }
@@ -263,7 +263,7 @@ pub fn restore(core: &mut crate::Core, place: Place, r: &mut Reader<'_>, old: bo
                 let command = entry.filter(|e| e.kind == OptionType::Command && !e.is_array());
                 if let (Some(_), Some(name)) = (command, &name) {
                     if old {
-                        s = s.and_then(|text| upgrade_commands(name, None, &text, false));
+                        s = s.and_then(|text| upgrade_commands(core, name, None, &text, false));
                     }
                     if let Some(text) = s {
                         if let Ok(commands) = seams::parse_commands(&text) {
@@ -294,7 +294,7 @@ pub fn restore(core: &mut crate::Core, place: Place, r: &mut Reader<'_>, old: bo
                     let string = name.starts_with('@')
                         || entry.is_some_and(|e| e.kind == OptionType::String && !e.is_array());
                     if string {
-                        let text = if old { upgrade_string(name, None, &text) } else { text };
+                        let text = if old { upgrade_string(core, name, None, &text) } else { text };
                         set_string(core, place, name, false, &text);
                     }
                 }

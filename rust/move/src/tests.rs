@@ -1034,3 +1034,48 @@ fn the_move_registers_its_parts() {
         _ => panic!("a move this build doesn't know is answered why at once"),
     }
 }
+
+/// The streams the live C release (ordos v0.1.7, MSVC) wrote moving a throwaway world onto the
+/// Rust build (ORD-45's v5 bridge proof, recorded by examples/move-proof.rs): two sessions, three
+/// tabs, a split, programs printing, 60 lines of scrollback with copy mode at 13 lines up, a
+/// session set, a held `channel wait` command client and a held tool; one taken with a plain
+/// terminal client attached, one after the bridge detached it. The real platform and sessions
+/// parts take each over as far as a test process can: every option, key binding and buffer,
+/// and the first pane's palette and screen, its grid in the C's eight-byte cells, up to its
+/// console, which only the process the old build handed it to can open.
+#[cfg(windows)]
+#[test]
+fn the_live_c_releases_bridge_streams_read_up_to_the_consoles() {
+    for (name, data) in [
+        ("attached", &include_bytes!("../tests/data/c-v0.1.7-bridge-attached.bin")[..]),
+        ("detached", &include_bytes!("../tests/data/c-v0.1.7-bridge.bin")[..]),
+    ] {
+        let mut frame = conductor::read_frame(data).unwrap();
+        assert_eq!((frame.old, frame.version, frame.protocol), (false, 6, 8), "{name}");
+        let parts = conductor::read_parts(&mut frame.body).unwrap();
+        let names: Vec<&str> = parts.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["platform", "sessions", "requests", "window", "roles", "move"], "{name}");
+
+        let mut h = Host1::new();
+        ordos_sessions::commands::register(&mut h.core.registry);
+        ordos_sessions::restore::upgrade::register(&mut h.core.registry);
+        // As the server starts (server/mod.rs): every option at its default.
+        ordos_sessions::options::fill_globals(&mut h.core);
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        for part in ["requests", "window", "roles"] {
+            h.core.registry.part(Box::new(Sink(part, calls.clone())));
+        }
+        h.core.registry.part(Box::new(crate::part::MovePart));
+        let e = conductor::take_over(&mut h, data).unwrap_err();
+        assert!(
+            e.starts_with("can't rebuild the windows: pane %0 can't take over its console"),
+            "{name}: {e}"
+        );
+        // The world's own options came across in their place.
+        let history = ordos_sessions::options::get_number(&h.core, ordos_sessions::options::Place::GlobalSession, "history-limit");
+        assert_eq!(history, 10000, "{name}");
+        // The first pane's screen: 23 of its 60 lines scrolled off its 38 rows.
+        let p = h.core.panes.values().next().unwrap();
+        assert_eq!((p.base.grid.hsize, p.base.grid.sy), (23, 38), "{name}");
+    }
+}

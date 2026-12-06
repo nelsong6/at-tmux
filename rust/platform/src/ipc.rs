@@ -131,7 +131,12 @@ impl Connection {
 
     /// The new build: the connection [`Connection::export`] described, not yet started.
     pub fn import(bytes: &[u8], low_trust: bool) -> std::io::Result<Connection> {
-        Ok(Connection::new(os::socket_import(bytes)?, low_trust, None))
+        let stream = os::socket_import(bytes)?;
+        // The old build kept its connections non-blocking (libevent's), and its copy keeps that;
+        // this build reads each on a thread of its own, which a read that would block ended at
+        // once, losing every carried client as the move finished.
+        stream.set_nonblocking(false)?;
+        Ok(Connection::new(stream, low_trust, None))
     }
 }
 
@@ -318,7 +323,7 @@ mod os {
         ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_IO_PENDING, ERROR_PIPE_BUSY,
         ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE, GetLastError, HANDLE, LocalFree,
     };
-    use windows_sys::Win32::Networking::WinSock::{FROM_PROTOCOL_INFO, WSADuplicateSocketW, WSAPROTOCOL_INFOW, WSASocketW};
+    use windows_sys::Win32::Networking::WinSock::{FROM_PROTOCOL_INFO, WSADuplicateSocketW, WSAEventSelect, WSAPROTOCOL_INFOW, WSASocketW};
     use windows_sys::Win32::Security::Authorization::{
         ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
     };
@@ -848,6 +853,9 @@ mod os {
             if s == usize::MAX {
                 return Err(std::io::Error::last_os_error());
             }
+            // An event the old build selected on the socket keeps it non-blocking: drop it, so
+            // the connection can be made blocking.
+            WSAEventSelect(s, 0, 0);
             Ok(std::os::windows::io::OwnedSocket::from_raw_socket(s as u64))
         }
     }

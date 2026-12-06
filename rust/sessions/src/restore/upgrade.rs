@@ -166,7 +166,7 @@ pub fn action_text(a: &Action) -> String {
 /// the words are. In the bridge, tmux's release's text is translated first.
 fn action_from_text(core: &crate::Core, text: &str, bridge: bool) -> Result<Action, String> {
     let text = if bridge {
-        let (translated, kept) = options::seams::translate_old_text(text);
+        let (translated, kept) = options::seams::translate_old_text(core, text);
         if let Some(kept) = kept {
             seams::log_message(
                 "part of a key binding carried over from tmux's release names a command the old way and was kept as it was, so it fails when it runs: bind the key again",
@@ -407,15 +407,19 @@ pub fn restore_screen(r: &mut Reader<'_>, s: &mut crate::screen::Screen) -> Resu
     let title = o.str()?;
     let path = o.str()?;
     let hl = s.hyperlinks.as_ref().map(|h| h.share());
-    let grid = get_wire(&mut o, |g| crate::screen::Grid::upgrade_restore(g, hl.as_ref()))?;
+    let grid = get_wire(&mut o, |g| crate::screen::Grid::upgrade_restore(g, hl.as_ref()))
+        .map_err(|_| "its grid doesn't read".to_string())?;
     let Some(grid) = grid else {
-        return Err(r.fail());
+        r.fail();
+        return Err("its grid doesn't read".into());
     };
     s.grid = grid;
     if o.u32()? != 0 {
-        let saved = get_wire(&mut o, |g| crate::screen::Grid::upgrade_restore(g, hl.as_ref()))?;
+        let saved = get_wire(&mut o, |g| crate::screen::Grid::upgrade_restore(g, hl.as_ref()))
+            .map_err(|_| "its alternate screen's grid doesn't read".to_string())?;
         let Some(saved) = saved else {
-            return Err(r.fail());
+            r.fail();
+            return Err("its alternate screen's grid doesn't read".into());
         };
         s.saved_grid = Some(saved);
     }
@@ -442,7 +446,8 @@ pub fn restore_screen(r: &mut Reader<'_>, s: &mut crate::screen::Screen) -> Resu
         let before = cr.left();
         s.saved_cell = cr.cell(hl.as_ref());
         if cr.error {
-            return Err(r.fail());
+            r.fail();
+            return Err("its saved cell doesn't read".into());
         }
         o.at += before - cr.left();
     }
@@ -468,8 +473,16 @@ pub fn restore_screen(r: &mut Reader<'_>, s: &mut crate::screen::Screen) -> Resu
         s.images.upgrade_restore_ids(&mut cr, &list);
         o.at += before - cr.left();
     }
-    if o.failed() || s.cx > s.grid.sx || s.cy >= s.grid.sy || s.rlower >= s.grid.sy || s.rupper > s.rlower {
-        return Err(r.fail());
+    if o.failed() {
+        r.fail();
+        return Err("its images or tab stops don't read".into());
+    }
+    if s.cx > s.grid.sx || s.cy >= s.grid.sy || s.rlower >= s.grid.sy || s.rupper > s.rlower {
+        r.fail();
+        return Err(format!(
+            "its cursor {},{} or region {}-{} is outside its {}x{} grid",
+            s.cx, s.cy, s.rupper, s.rlower, s.grid.sx, s.grid.sy
+        ));
     }
     Ok(())
 }
@@ -733,19 +746,20 @@ impl SessionsPart {
         }
         {
             let wp = core.panes.get_mut(&p).unwrap();
-            restore_palette(o, &mut wp.palette)?;
+            restore_palette(o, &mut wp.palette).map_err(|e| format!("pane %{}'s palette: {e}", p.0))?;
             // The screen was made at the tab's size; make it the pane's. The grid restored
             // into it brings its own history limit.
             let hidden = std::mem::take(&mut wp.base.hidden_text);
             let mut base = crate::screen::Screen::new(wp.sx, wp.sy, 0);
             base.hidden_text = hidden;
-            restore_screen(o, &mut base)?;
+            restore_screen(o, &mut base).map_err(|e| format!("pane %{}'s screen: {e}", p.0))?;
             // A build before exit 75's relaunch didn't keep whether it drew.
             if !base.is_blank() {
                 wp.flags |= PANE_DREW;
             }
             if base.grid.sx != wp.sx || base.grid.sy != wp.sy {
-                return Err(o.fail());
+                o.fail();
+                return Err(format!("pane %{}'s screen is {}x{}, not its {}x{}", p.0, base.grid.sx, base.grid.sy, wp.sx, wp.sy));
             }
             wp.base = base;
         }
@@ -769,13 +783,16 @@ impl SessionsPart {
                     ..Default::default()
                 }
             };
-            let pty = seams::import_pty(core, p, &h).map_err(|_| o.fail())?;
+            let pty = seams::import_pty(core, p, &h).map_err(|e| {
+                o.fail();
+                format!("pane %{} can't take over its console: {e}", p.0)
+            })?;
             core.panes.get_mut(&p).unwrap().pty = Some(pty);
         }
         if o.u32()? != 0 {
-            seams::input_restore(core, p, o)?;
+            seams::input_restore(core, p, o).map_err(|e| format!("pane %{}'s parser: {e}", p.0))?;
         }
-        if let Some(copy) = seams::copy_read(core, o, p)? {
+        if let Some(copy) = seams::copy_read(core, o, p).map_err(|e| format!("pane %{}'s copy mode: {e}", p.0))? {
             self.copies.insert(p, copy);
         }
         // A spare-space request, which a build before ATT-37 didn't write.
@@ -910,17 +927,18 @@ impl SessionsPart {
             }
             seams::set_name_time(core, t, name_time);
         }
-        options::upgrade::restore(core, Place::Tab(t), &mut o, self.bridge).map_err(|e| fail(r, e))?;
+        options::upgrade::restore(core, Place::Tab(t), &mut o, self.bridge).map_err(|e| fail(r, format!("tab @{id}'s options: {e}")))?;
         objects::tab::set_fill_character(core, t);
 
         let n = o.u32()?;
         for _ in 0..n {
             self.restore_pane(core, &mut o, t).map_err(|e| fail(r, e))?;
         }
-        let root = restore_layout(core, &mut o, t, None, 0).map_err(|e| fail(r, e))?;
+        let root = restore_layout(core, &mut o, t, None, 0).map_err(|e| fail(r, format!("tab @{id}'s layout: {e}")))?;
         core.tabs.get_mut(&t).unwrap().layout.root = Some(root);
         if core.tabs[&t].panes.iter().any(|p| core.panes[p].layout_cell.is_none()) {
-            return Err(r.fail());
+            r.fail();
+            return Err(format!("tab @{id} has a pane its layout doesn't place"));
         }
 
         let active = PaneId(o.u32()?);
@@ -1071,7 +1089,10 @@ impl SessionsPart {
     fn restore_client(&mut self, core: &mut crate::Core, r: &mut Reader<'_>) -> Result<(), String> {
         let mut o = r.obj()?;
         let rec = ClientRecord::read(&mut o, self.bridge)?;
-        let c = seams::client_from_record(core, &rec).map_err(|_| r.fail())?;
+        let c = seams::client_from_record(core, &rec).map_err(|e| {
+            r.fail();
+            e
+        })?;
         // In a version 5 stream a tool's subscriptions follow, and after the old side panel a
         // window's drawing state: requests' and the window's parts take them in the bridge.
         if self.bridge && rec.flags & crate::server::client::flags::CLIENT_TOOL != 0 && o.left() != 0 {
@@ -1631,11 +1652,11 @@ impl handover::HandoverPart for SessionsPart {
 
         let n = r.u32()?;
         for _ in 0..n {
-            self.restore_window(core, r).map_err(|_| "can't rebuild the windows".to_string())?;
+            self.restore_window(core, r).map_err(|e| format!("can't rebuild the windows: {e}"))?;
         }
         let n = r.u32()?;
         for _ in 0..n {
-            self.restore_session(core, r).map_err(|_| "can't rebuild the sessions".to_string())?;
+            self.restore_session(core, r).map_err(|e| format!("can't rebuild the sessions: {e}"))?;
         }
         objects::pane::set_next_ids(core, next_tab, next_pane);
         core.next.session = next_session;
@@ -1645,9 +1666,9 @@ impl handover::HandoverPart for SessionsPart {
 
         let n = r.u32()?;
         for _ in 0..n {
-            self.restore_client(core, r).map_err(|_| "can't take over the clients".to_string())?;
+            self.restore_client(core, r).map_err(|e| format!("can't take over the clients: {e}"))?;
         }
-        Self::restore_waits(core, r).map_err(|_| "can't take over the waits on channels".to_string())?;
+        Self::restore_waits(core, r).map_err(|e| format!("can't take over the waits on channels: {e}"))?;
         core.config_finished = true;
         seams::load_prompt_history(core);
         Ok(())
