@@ -308,12 +308,43 @@ pub fn load_config(
     target: Found,
     flags: u32,
 ) -> Result<Option<u64>, ()> {
-    todo!("S6: load_cfg_from_buffer")
+    // load_cfg_from_buffer: parsed whole first, so a file with an error queues nothing; with
+    // parse-only nothing runs; otherwise its commands go after `after` (or on the global queue
+    // with no item), each with the file as #{current_file}'s source and `target` current.
+    crate::log_debug!("loading {path}");
+    let text_s = String::from_utf8_lossy(text);
+    let requests = match crate::command::parse::config_to_requests(&text_s) {
+        Ok(r) => r,
+        Err((line, error)) => {
+            crate::server::cfg::add_cause(core, format!("{path}:{line}: {error}"));
+            return Err(());
+        }
+    };
+    if flags & PARSE_PARSEONLY != 0 {
+        return Ok(None);
+    }
+    if after == 0 {
+        crate::server::cfg::load_buffer(core, text, path, client, None, false)?;
+        return Ok(None);
+    }
+    let items: Vec<crate::command::queue::Item> = requests
+        .into_iter()
+        .map(|r| {
+            let mut item = crate::command::queue::Item::command(r);
+            item.current = target;
+            item.file = Some((path.to_string(), 0));
+            item
+        })
+        .collect();
+    if items.is_empty() {
+        return Ok(None);
+    }
+    Ok(crate::command::queue::Queue::insert_items_after_id(core, after, items))
 }
 
 /// cfg_print_causes: the config errors kept so far, said on the item.
 pub fn print_config_causes(core: &mut Core, item: &mut Item) {
-    todo!("S6: cfg_print_causes")
+    crate::server::cfg::print_causes(core, item)
 }
 
 /// EVENT_CONFIG_SOURCING's answer: does a piece compose over this file (programs.conf)?
@@ -323,7 +354,7 @@ pub fn composes_over(core: &Core, path: &str) -> bool {
 
 /// A user the server may admit (getpwnam): its uid and name.
 pub fn user_lookup(name: &str) -> Option<(u32, String)> {
-    todo!("S6: getpwnam (server-acl)")
+    ordos_platform::system::user_by_name(name)
 }
 
 /// The server's own user (getuid).
@@ -355,7 +386,15 @@ pub fn acl_write(core: &mut Core, uid: u32, write: bool) {
 /// Every client whose peer is this user exits with "access not allowed"
 /// (cmd_server_access_deny's loop).
 pub fn exit_clients_of(core: &mut Core, uid: u32, message: &str) {
-    todo!("S6: proc_get_peer_uid, exit_message, CLIENT_EXIT")
+    let ids: Vec<ClientId> = core.clients.keys().copied().collect();
+    for c in ids {
+        if crate::server::acl::peer_uid(core, c) == Some(uid) {
+            if let Some(cl) = core.clients.get_mut(&c) {
+                cl.exit_message = Some(message.to_string());
+                cl.flags |= crate::server::client::flags::CLIENT_EXIT;
+            }
+        }
+    }
 }
 
 /// log_event: a line in the world's log at info, with its fields (a field None is left out).
