@@ -256,3 +256,19 @@ build any PC meets can read the C it replaces. What has to hold around it:
    language named by repository alone.
 4. anvil builds the set; the batch runs ordos's tests, the regress, and the bridge proof of 5.3.1.
 5. The set lands as one event; at-update delivers it; each machine's move is read in its logs.
+
+### 5.5 After the set lands
+
+- **The piece repos are the code.** ord-45-rust stops taking changes once the set lands: a fix
+  is a PR in the piece repo it touches (a set when it touches several, kb pr-sets-every-layer),
+  landing through the world batch like any component. Its fix is written against the piece's
+  own crate, which is this workspace's crate, formatted, with its manifest standalone.
+- **Tests come back piece by piece.** A piece's tests go back on (drop `autotests = false` and
+  the `test = false` lines from its Cargo.toml) in the PR that makes them pass, so the batch
+  runs them from then on. ordos's entry tests (events, requests, window) and the regress runner
+  likewise, in ordos.
+- **A developer workspace across pieces** is a local `--config` patch of each piece's git URL
+  to a local checkout (as docs/assembly's trial did), never a committed path dependency.
+- **Carried over from ord-45-rust after the cut:** the caller-pane fix (84de5ac1, sessions'
+  find.rs and server/client.rs), ported as a sessions PR.
+
