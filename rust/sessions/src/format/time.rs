@@ -182,7 +182,9 @@ pub fn strftime(fmt: &str, tm: &Tm) -> String {
         i += 1;
         // Flags and width: glibc's -, _, 0, ^, # and a width; the C runtime's # alone.
         let mut flag: Option<char> = None;
+        #[allow(unused_mut)]
         let mut upper = false;
+        #[allow(unused_mut)]
         let mut width: Option<usize> = None;
         #[cfg(not(windows))]
         {

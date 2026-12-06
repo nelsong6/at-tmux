@@ -1247,3 +1247,11 @@ pub fn string_to_style(
     crate::screen::style::style_parse(&mut style, &DEFAULT_CELL, text).ok()?;
     Some(style)
 }
+
+/// Make an empty option of the table's at a place, replacing any there (options_empty): an
+/// array option set item by item starts so.
+pub fn empty(core: &mut crate::Core, place: Place, entry: &'static OptionEntry) {
+    if let Some(oo) = options_at_mut(core, place) {
+        oo.empty(entry);
+    }
+}
