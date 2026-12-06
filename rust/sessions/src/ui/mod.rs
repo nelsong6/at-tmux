@@ -5,6 +5,7 @@
 pub mod menu;
 pub mod popup;
 pub mod prompt;
+pub mod redraw;
 pub(crate) mod seams;
 pub mod status;
 
