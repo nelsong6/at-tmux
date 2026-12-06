@@ -1,0 +1,224 @@
+#![allow(unused_variables)]
+//! The real [`Host`]: the move's calls into the other pieces, over the core. What a landed
+//! area exports is called here; what isn't exported yet says whose it is (its area), and is
+//! filled as each lands (the integrator's ruling: the move calls R1, R2 and R3 directly).
+
+use crate::host::*;
+use at_language::{MoveAnswer, Moving};
+use ordos_sessions::command::queue::{Item, Queue};
+use ordos_sessions::ids::{ClientId, PaneId, Source};
+use ordos_sessions::options::{self, Place};
+use ordos_sessions::server::client::flags::*;
+use ordos_sessions::Core;
+
+pub struct CoreHost<'a> {
+    core: &'a mut Core,
+    /// The item running now (an exec), which a print to its id goes straight to.
+    item: Option<&'a mut Item>,
+}
+
+impl<'a> CoreHost<'a> {
+    pub fn new(core: &'a mut Core, item: Option<&'a mut Item>) -> Self {
+        CoreHost { core, item }
+    }
+
+    /// Gives an item, the running one or a waiting one, to f.
+    fn with_item(&mut self, id: u64, f: impl FnOnce(&mut Item)) {
+        match self.item.as_deref_mut() {
+            Some(item) if item.id == id => f(item),
+            _ => Queue::with_item(self.core, id, f),
+        }
+    }
+}
+
+/// A move's answer as the language's Answer.
+pub fn move_answer(m: MoveAnswer) -> at_language::Answer {
+    at_language::Answer {
+        answer: Some(at_language::answer::Answer::Move(m)),
+    }
+}
+
+impl Host for CoreHost<'_> {
+    fn core(&mut self) -> &mut Core {
+        self.core
+    }
+
+    fn log_event(&mut self, what: &str, fields: &[(&str, Option<&str>)]) {
+        ordos_sessions::server::log::event(what, fields);
+    }
+    fn log_debug(&mut self, text: &str) {
+        ordos_sessions::server::log::debug(text);
+    }
+    fn message(&mut self, text: &str) {
+        ordos_sessions::server::add_message(self.core, text);
+    }
+    fn log_level(&self) -> u32 {
+        ordos_sessions::server::log::level().max(0) as u32
+    }
+    fn clock(&self, t: std::time::SystemTime) -> String {
+        ordos_platform::handover::local_clock(t).unwrap_or_else(|| "?".into())
+    }
+
+    fn socket_path(&self) -> String {
+        self.core.server.socket_path.clone()
+    }
+    fn socket_label(&self) -> String {
+        ordos_sessions::server::start::socket_label(&self.core.server.socket_path)
+    }
+    fn protocol_version(&self) -> u32 {
+        ordos_sessions::server::proto::PROTOCOL_VERSION
+    }
+    fn self_path(&self) -> Option<String> {
+        ordos_platform::self_path().map(|p| p.to_string_lossy().into_owned())
+    }
+    fn world_file(&self) -> Option<String> {
+        ordos_platform::world_file_name()
+    }
+    fn process_alive(&self, pid: u32) -> bool {
+        ordos_platform::process_alive(pid)
+    }
+    fn raise_ending(&mut self, handed: &str) {
+        self.core.raise(ordos_sessions::events::Event::ServerEnding {
+            handed: Some(handed.to_string()),
+        });
+    }
+    fn move_soon(&mut self) {
+        self.timer(0, std::time::Duration::ZERO);
+    }
+    fn timer(&mut self, token: Token, after: std::time::Duration) {
+        let id = Source::Timer { kind: crate::TIMER, n: token as u32 }.encode();
+        self.core.reactor.cancel_timer(id);
+        self.core.reactor.timer(id, after);
+    }
+    fn cancel_timer(&mut self, token: Token) {
+        let id = Source::Timer { kind: crate::TIMER, n: token as u32 }.encode();
+        self.core.reactor.cancel_timer(id);
+    }
+
+    fn running(&mut self) -> Vec<Running> {
+        todo!("R1: roles_running")
+    }
+    fn instance(&self, pid: u32) -> Option<(u64, Readiness)> {
+        todo!("R1: started_instance")
+    }
+    fn held(&self, pid: u32) -> bool {
+        todo!("R1: started_held")
+    }
+    fn watch(&mut self, id: u64, what: WatchFor, pid: u32, token: Token) -> Watch {
+        todo!("R1: started_watch, telling crate::told")
+    }
+    fn watch_end_pid(&mut self, pid: u32, token: Token) -> Watch {
+        todo!("R1: started_watch_end_pid, telling crate::told")
+    }
+    fn unwatch(&mut self, token: Token) {
+        todo!("R1: started_unwatch")
+    }
+    fn expect_pane(&mut self, pane: PaneId, readiness: Readiness, token: Token) {
+        todo!("R1: started_expect_pane, telling crate::told")
+    }
+    fn expecting(&self, token: Token) -> bool {
+        todo!("R1: started_expecting")
+    }
+    fn start(&mut self, words: &[String], readiness: Readiness) -> Result<(u32, u64), String> {
+        todo!("R1: started_start with environment_for_session(none)")
+    }
+    fn stop(&mut self, pid: u32) {
+        todo!("R1: started_stop")
+    }
+    fn resident_move(&mut self, pid: u32, folder: &str, token: Token) -> Result<u32, String> {
+        todo!("R1: resident_move, telling crate::told")
+    }
+    fn start_window(&mut self, words: &[String]) -> Result<u32, String> {
+        todo!("R1: start_program_role")
+    }
+
+    fn tell_moving(&mut self, pid: u32, moving: Moving) -> u32 {
+        todo!("R2: requests_tell_moving")
+    }
+    fn answer_wait(&mut self, token: Token, answer: Result<MoveAnswer, String>) {
+        ordos_sessions::waits::waited(self.core, token, answer.map(move_answer));
+    }
+    fn windows_coming(&mut self, n: u32) {
+        todo!("R3: window_move_coming")
+    }
+
+    fn pane_option(&self, pane: PaneId, name: &str) -> Option<String> {
+        options::get_item(self.core, Place::Pane(pane), name)?;
+        Some(options::get_string(self.core, Place::Pane(pane), name).to_string())
+    }
+    fn pane_number(&self, pane: PaneId, name: &str) -> i64 {
+        options::get_number(self.core, Place::Pane(pane), name)
+    }
+    fn set_pane_number(&mut self, pane: PaneId, name: &str, value: i64) {
+        options::set_number(self.core, Place::Pane(pane), name, value);
+    }
+    fn pane_respawn(&mut self, pane: PaneId, words: &[String], item: Option<u64>) -> Result<(), String> {
+        todo!("S3/S7a: pane_respawn with words")
+    }
+    fn pane_pid(&self, pane: PaneId) -> Option<u32> {
+        self.core.pane(pane).and_then(|p| p.pid)
+    }
+    fn pane_is_exited(&self, pane: PaneId) -> bool {
+        self.core
+            .pane(pane)
+            .is_some_and(|p| p.flags & ordos_sessions::objects::pane::PANE_EXITED != 0)
+    }
+    fn pane_exists(&self, pane: PaneId) -> bool {
+        self.core.pane(pane).is_some()
+    }
+    fn pane_destroy(&mut self, pane: PaneId) {
+        ordos_sessions::server::fns::destroy_pane(self.core, pane, true);
+    }
+    fn server_option(&self, name: &str) -> Option<String> {
+        options::get_item(self.core, Place::Server, name)?;
+        Some(options::get_string(self.core, Place::Server, name).to_string())
+    }
+    fn remove_server_option(&mut self, name: &str) {
+        let _ = options::remove_or_default(self.core, Place::Server, name, None);
+    }
+
+    fn client_name(&self, c: ClientId) -> String {
+        self.core.client(c).map_or_else(String::new, |cl| cl.name.clone())
+    }
+    fn client_gone(&self, c: ClientId) -> bool {
+        self.core
+            .client(c)
+            .is_none_or(|cl| cl.flags & (CLIENT_DEAD | CLIENT_EXIT) != 0)
+    }
+    fn client_focused(&self, c: ClientId) -> bool {
+        self.core.client(c).is_some_and(|cl| cl.flags & CLIENT_FOCUSED != 0)
+    }
+    fn client_hold(&mut self, c: ClientId) {
+        if let Some(cl) = self.core.clients.get_mut(&c) {
+            cl.references += 1;
+        }
+    }
+    fn client_release(&mut self, c: ClientId) {
+        ordos_sessions::server::client::unref(self.core, c);
+    }
+    fn client_replace(&mut self, c: ClientId) {
+        ordos_sessions::server::client::replace(self.core, c);
+    }
+    fn client_clear_overlay(&mut self, c: ClientId) {
+        ordos_sessions::server::client::clear_overlay(self.core, c);
+    }
+    fn client_menu(&mut self, c: ClientId, title: &str, lines: &[MenuLine], token: Token) -> bool {
+        todo!("S8b: ui::menu::ask, answering crate::notice_answered")
+    }
+    fn item_client(&self, item: u64) -> Option<ClientId> {
+        todo!("S5: a waiting item's client by its id")
+    }
+
+    fn item_print(&mut self, item: u64, text: &str) {
+        self.with_item(item, |i| i.print(text));
+    }
+    fn item_error(&mut self, item: u64, text: &str) {
+        self.with_item(item, |i| i.error(text));
+    }
+    fn item_answer(&mut self, item: u64, answer: MoveAnswer) {
+        self.with_item(item, |i| i.answer(move_answer(answer)));
+    }
+    fn item_continue(&mut self, item: u64) {
+        Queue::continue_item(self.core, item);
+    }
+}

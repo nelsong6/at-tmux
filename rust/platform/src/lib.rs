@@ -12,6 +12,7 @@
 
 pub mod crash;
 pub mod desktop;
+pub mod handover;
 pub mod ipc;
 pub mod keys;
 pub mod process;

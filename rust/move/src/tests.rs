@@ -1,0 +1,904 @@
+//! The move's tests: a fake world (every Host call recorded, its answers set by the test)
+//! and fake parts, each case pinning what conductor.c or server-move.c does.
+
+use crate::conductor::{self, Conductor, Phase};
+use crate::host::*;
+use crate::world::{self, Tell, World};
+use at_language::{MoveAnswer, MoveOutcome, Moving, OrdosMove, RoleMove, RoleRestored};
+use ordos_platform::keys::KeyCode;
+use ordos_sessions::ids::{ClientId, PaneId};
+use ordos_sessions::restore::handover::{self, HandoverPart, Reader, Writer};
+use ordos_sessions::Core;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+fn core() -> Core {
+    Core::new(ordos_platform::reactor::Reactor::new())
+}
+
+#[derive(Default)]
+struct Fake {
+    log: Vec<String>,
+    messages: Vec<String>,
+    running: Vec<Running>,
+    instances: BTreeMap<u32, (u64, Readiness)>,
+    held: BTreeSet<u32>,
+    /// Instances (or pids, for watch_end_pid) that have ended already.
+    ended: BTreeMap<u64, Started>,
+    watches: Vec<(u64, Token)>,
+    unwatched: Vec<Token>,
+    expects: Vec<(PaneId, Token)>,
+    starts: Vec<Vec<String>>,
+    next_pid: u32,
+    stopped: Vec<u32>,
+    moving: Vec<(u32, Moving)>,
+    listening: u32,
+    coming: Vec<u32>,
+    remain: BTreeMap<PaneId, i64>,
+    respawns: Vec<(PaneId, Vec<String>)>,
+    focused: BTreeSet<ClientId>,
+    menus: Vec<(ClientId, String, Token)>,
+    replaced: Vec<ClientId>,
+    timers: Vec<(Token, Duration)>,
+    prints: Vec<(u64, String)>,
+    errors: Vec<(u64, String)>,
+    answers: Vec<(u64, MoveAnswer)>,
+    continued: Vec<u64>,
+    waited: Vec<(Token, Result<MoveAnswer, String>)>,
+    windows: Vec<Vec<String>>,
+    world_file: Option<String>,
+}
+
+struct Host1 {
+    core: Core,
+    f: Fake,
+}
+
+impl Host1 {
+    fn new() -> Self {
+        Host1 {
+            core: core(),
+            f: Fake { next_pid: 1000, listening: 1, world_file: Some("ordos.exe".into()), ..Default::default() },
+        }
+    }
+}
+
+impl Host for Host1 {
+    fn core(&mut self) -> &mut Core {
+        &mut self.core
+    }
+    fn log_event(&mut self, what: &str, fields: &[(&str, Option<&str>)]) {
+        let mut line = what.to_string();
+        for (k, v) in fields {
+            if let Some(v) = v {
+                line.push_str(&format!(" {k}={v}"));
+            }
+        }
+        self.f.log.push(line);
+    }
+    fn log_debug(&mut self, _: &str) {}
+    fn message(&mut self, text: &str) {
+        self.f.messages.push(text.into());
+    }
+    fn log_level(&self) -> u32 {
+        0
+    }
+    fn clock(&self, _: std::time::SystemTime) -> String {
+        "12:00:00".into()
+    }
+    fn socket_path(&self) -> String {
+        "/s/at".into()
+    }
+    fn socket_label(&self) -> String {
+        "at".into()
+    }
+    fn protocol_version(&self) -> u32 {
+        8
+    }
+    fn self_path(&self) -> Option<String> {
+        Some("/new/ordos.exe".into())
+    }
+    fn world_file(&self) -> Option<String> {
+        self.f.world_file.clone()
+    }
+    fn process_alive(&self, _: u32) -> bool {
+        true
+    }
+    fn raise_ending(&mut self, _: &str) {}
+    fn move_soon(&mut self) {
+        self.f.timers.push((0, Duration::ZERO));
+    }
+    fn timer(&mut self, token: Token, after: Duration) {
+        self.f.timers.push((token, after));
+    }
+    fn cancel_timer(&mut self, _: Token) {}
+    fn running(&mut self) -> Vec<Running> {
+        self.f.running.clone()
+    }
+    fn instance(&self, pid: u32) -> Option<(u64, Readiness)> {
+        self.f.instances.get(&pid).copied()
+    }
+    fn held(&self, pid: u32) -> bool {
+        self.f.held.contains(&pid)
+    }
+    fn watch(&mut self, id: u64, _: WatchFor, _: u32, token: Token) -> Watch {
+        if let Some(ss) = self.f.ended.get(&id) {
+            return Watch::Ended(ss.clone());
+        }
+        self.f.watches.push((id, token));
+        Watch::Watching
+    }
+    fn watch_end_pid(&mut self, pid: u32, token: Token) -> Watch {
+        self.watch(pid as u64, WatchFor::End, 0, token)
+    }
+    fn unwatch(&mut self, token: Token) {
+        self.f.unwatched.push(token);
+    }
+    fn expect_pane(&mut self, pane: PaneId, _: Readiness, token: Token) {
+        self.f.expects.push((pane, token));
+    }
+    fn expecting(&self, token: Token) -> bool {
+        self.f.expects.iter().any(|(_, t)| *t == token)
+    }
+    fn start(&mut self, words: &[String], _: Readiness) -> Result<(u32, u64), String> {
+        self.f.starts.push(words.to_vec());
+        self.f.next_pid += 1;
+        Ok((self.f.next_pid, self.f.next_pid as u64 + 50_000))
+    }
+    fn stop(&mut self, pid: u32) {
+        self.f.stopped.push(pid);
+    }
+    fn resident_move(&mut self, _: u32, _: &str, _: Token) -> Result<u32, String> {
+        Ok(4242)
+    }
+    fn start_window(&mut self, words: &[String]) -> Result<u32, String> {
+        self.f.windows.push(words.to_vec());
+        Ok(77)
+    }
+    fn tell_moving(&mut self, pid: u32, moving: Moving) -> u32 {
+        self.f.moving.push((pid, moving));
+        self.f.listening
+    }
+    fn answer_wait(&mut self, token: Token, answer: Result<MoveAnswer, String>) {
+        self.f.waited.push((token, answer));
+    }
+    fn windows_coming(&mut self, n: u32) {
+        self.f.coming.push(n);
+    }
+    fn pane_option(&self, _: PaneId, _: &str) -> Option<String> {
+        None
+    }
+    fn pane_number(&self, pane: PaneId, _: &str) -> i64 {
+        self.f.remain.get(&pane).copied().unwrap_or(0)
+    }
+    fn set_pane_number(&mut self, pane: PaneId, _: &str, value: i64) {
+        self.f.remain.insert(pane, value);
+    }
+    fn pane_respawn(&mut self, pane: PaneId, words: &[String], _: Option<u64>) -> Result<(), String> {
+        self.f.respawns.push((pane, words.to_vec()));
+        Ok(())
+    }
+    fn pane_pid(&self, _: PaneId) -> Option<u32> {
+        None
+    }
+    fn pane_is_exited(&self, _: PaneId) -> bool {
+        false
+    }
+    fn pane_exists(&self, _: PaneId) -> bool {
+        true
+    }
+    fn pane_destroy(&mut self, _: PaneId) {}
+    fn server_option(&self, _: &str) -> Option<String> {
+        None
+    }
+    fn remove_server_option(&mut self, _: &str) {}
+    fn client_name(&self, c: ClientId) -> String {
+        format!("client-{}", c.0)
+    }
+    fn client_gone(&self, _: ClientId) -> bool {
+        false
+    }
+    fn client_focused(&self, c: ClientId) -> bool {
+        self.f.focused.contains(&c)
+    }
+    fn client_hold(&mut self, _: ClientId) {}
+    fn client_release(&mut self, _: ClientId) {}
+    fn client_replace(&mut self, c: ClientId) {
+        self.f.replaced.push(c);
+    }
+    fn client_clear_overlay(&mut self, _: ClientId) {}
+    fn client_menu(&mut self, c: ClientId, title: &str, _: &[MenuLine], token: Token) -> bool {
+        self.f.menus.push((c, title.into(), token));
+        true
+    }
+    fn item_client(&self, _: u64) -> Option<ClientId> {
+        None
+    }
+    fn item_print(&mut self, item: u64, text: &str) {
+        self.f.prints.push((item, text.into()));
+    }
+    fn item_error(&mut self, item: u64, text: &str) {
+        self.f.errors.push((item, text.into()));
+    }
+    fn item_answer(&mut self, item: u64, answer: MoveAnswer) {
+        self.f.answers.push((item, answer));
+    }
+    fn item_continue(&mut self, item: u64) {
+        self.f.continued.push(item);
+    }
+}
+
+// ------------------------------------------------------------------ the conductor
+
+/// A part that writes its name and records what the conductor asks of it.
+struct Part {
+    name: &'static str,
+    version: u32,
+    oldest: u32,
+    empty: bool,
+    busy: Option<String>,
+    calls: Arc<Mutex<Vec<String>>>,
+}
+
+impl HandoverPart for Part {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+    fn version(&self) -> u32 {
+        self.version
+    }
+    fn oldest(&self) -> u32 {
+        self.oldest
+    }
+    fn may_start_empty(&self) -> bool {
+        self.empty
+    }
+    fn busy(&self, _: &Core) -> Option<String> {
+        self.busy.clone()
+    }
+    fn prepare(&mut self, _: &mut Core) -> Result<(), String> {
+        self.calls.lock().unwrap().push(format!("prepare {}", self.name));
+        Ok(())
+    }
+    fn quiesce(&mut self, _: &mut Core) -> Result<(), String> {
+        self.calls.lock().unwrap().push(format!("quiesce {}", self.name));
+        Ok(())
+    }
+    fn save(&mut self, _: &mut Core, w: &mut Writer) -> Result<(), String> {
+        w.str(Some(self.name));
+        Ok(())
+    }
+    fn failed(&mut self, _: &mut Core, cause: &str) {
+        self.calls.lock().unwrap().push(format!("failed {} {cause}", self.name));
+    }
+    fn restore(&mut self, _: &mut Core, r: &mut Reader<'_>, version: u32) -> Result<(), String> {
+        let got = r.str().map_err(|e| e.to_string())?.unwrap_or_default();
+        self.calls.lock().unwrap().push(format!("restore {} {version:#x} {got}", self.name));
+        Ok(())
+    }
+    fn adopt(&mut self, _: &mut Core) -> Result<(), String> {
+        self.calls.lock().unwrap().push(format!("adopt {}", self.name));
+        Ok(())
+    }
+    fn start(&mut self, _: &mut Core) {
+        self.calls.lock().unwrap().push(format!("start {}", self.name));
+    }
+    fn moved(&mut self, _: &mut Core) {
+        self.calls.lock().unwrap().push(format!("moved {}", self.name));
+    }
+    fn resume(&mut self, _: &mut Core) {
+        self.calls.lock().unwrap().push(format!("resume {}", self.name));
+    }
+}
+
+const NAMES: [&str; 6] = ["move", "roles", "window", "requests", "sessions", "platform"];
+
+/// A host whose core has every part the order names, registered in an order of their own.
+fn with_parts() -> (Host1, Arc<Mutex<Vec<String>>>) {
+    let mut h = Host1::new();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    for name in NAMES {
+        h.core.registry.part(Box::new(Part {
+            name,
+            version: 2,
+            oldest: 1,
+            empty: false,
+            busy: None,
+            calls: calls.clone(),
+        }));
+    }
+    (h, calls)
+}
+
+fn taken(calls: &Arc<Mutex<Vec<String>>>) -> Vec<String> {
+    std::mem::take(&mut *calls.lock().unwrap())
+}
+
+#[test]
+fn the_order_names_every_part_and_every_part_has_a_place() {
+    let (mut h, _) = with_parts();
+    conductor::check_order(&h.core).unwrap();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    h.core.registry.part(Box::new(Part { name: "tuner", version: 1, oldest: 1, empty: false, busy: None, calls }));
+    assert_eq!(
+        conductor::check_order(&h.core).unwrap_err(),
+        "hand-over part tuner has no place in the move's order"
+    );
+    let mut h = Host1::new();
+    assert_eq!(
+        conductor::check_order(&h.core).unwrap_err(),
+        "the move's order names platform, which no piece registered"
+    );
+    h.core.registry.parts.clear();
+}
+
+#[test]
+fn every_phase_asks_the_parts_in_its_order() {
+    let (mut h, calls) = with_parts();
+    conductor::prepare(&mut h.core, Phase::Quiesce).unwrap();
+    conductor::resume(&mut h.core);
+    conductor::failed(&mut h.core, "x");
+    assert_eq!(
+        taken(&calls),
+        [
+            "quiesce sessions",
+            "resume move",
+            "resume roles",
+            "resume window",
+            "resume requests",
+            "resume sessions",
+            "resume platform",
+            "failed requests x",
+            "failed roles x",
+            "failed move x",
+        ]
+    );
+}
+
+#[test]
+fn busy_is_the_first_reason_in_the_busy_order() {
+    let mut h = Host1::new();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    for (name, busy) in [("requests", Some("a tool's request")), ("sessions", Some("a menu is open")), ("platform", None)] {
+        h.core.registry.part(Box::new(Part { name, version: 1, oldest: 1, empty: false, busy: busy.map(String::from), calls: calls.clone() }));
+    }
+    assert_eq!(conductor::busy(&h.core).as_deref(), Some("a menu is open"));
+}
+
+/// The stream is the C's: the frame, then each part's name, version and bytes in the save
+/// order.
+#[test]
+fn the_stream_is_framed_as_the_c_frames_it() {
+    let (mut h, _) = with_parts();
+    let mut w = Writer::new();
+    conductor::save(&mut h, &mut w).unwrap();
+    let mut want = Writer::new();
+    want.str(Some("ordos-move"));
+    want.u32(6);
+    want.u32(8);
+    want.u32(6);
+    for name in Phase::Save.order() {
+        let mut pw = Writer::new();
+        pw.str(Some(name));
+        want.str(Some(name));
+        want.u32(2);
+        want.data(&pw.bytes);
+    }
+    assert_eq!(w.bytes, want.bytes);
+}
+
+#[test]
+fn a_stream_is_taken_over_part_by_part_in_the_restore_order() {
+    let (mut old, _) = with_parts();
+    let mut w = Writer::new();
+    conductor::save(&mut old, &mut w).unwrap();
+    let (mut new, calls) = with_parts();
+    conductor::take_over(&mut new, &w.bytes).unwrap();
+    conductor::started(&mut new.core);
+    assert_eq!(
+        taken(&calls),
+        [
+            "restore platform 0x2 platform",
+            "restore sessions 0x2 sessions",
+            "restore requests 0x2 requests",
+            "restore window 0x2 window",
+            "restore roles 0x2 roles",
+            "restore move 0x2 move",
+            "adopt platform",
+            "adopt roles",
+            "adopt sessions",
+            "start sessions",
+            "moved roles",
+            "moved sessions",
+            "moved requests",
+            "moved move",
+        ]
+    );
+}
+
+fn frame(magic: &str, version: u32, protocol: u32) -> Writer {
+    let mut w = Writer::new();
+    w.str(Some(magic));
+    w.u32(version);
+    w.u32(protocol);
+    w
+}
+
+#[test]
+fn a_stream_this_build_cannot_read_is_refused_with_why() {
+    let (mut h, _) = with_parts();
+    let refuse = |h: &mut Host1, w: &Writer| conductor::take_over(h, &w.bytes).unwrap_err();
+    assert_eq!(refuse(&mut h, &frame("nope", 6, 8)), "not a move's state");
+    assert_eq!(refuse(&mut h, &frame("ordos-move", 7, 8)), "state version 7 is not 6");
+    assert_eq!(refuse(&mut h, &frame("tmux-upgrade", 4, 8)), "state version 4 is not 5");
+    assert_eq!(refuse(&mut h, &frame("ordos-move", 6, 7)), "clients use protocol 7, not 8");
+    let mut w = frame("ordos-move", 6, 8);
+    w.u32(1);
+    w.str(Some("tuner"));
+    w.u32(1);
+    w.data(&[]);
+    assert_eq!(refuse(&mut h, &w), "the old build handed over tuner, which this build has no piece for");
+    let mut w = frame("ordos-move", 6, 8);
+    w.u32(1);
+    w.str(Some("roles"));
+    w.u32(3);
+    w.data(&[]);
+    assert_eq!(refuse(&mut h, &w), "roles is version 3, this build reads 1 to 2");
+    let mut w = frame("ordos-move", 6, 8);
+    w.u32(1);
+    w.str(Some("roles"));
+    w.u32(1);
+    w.data(&[]);
+    assert_eq!(refuse(&mut h, &w), "the old build handed over no platform");
+    let mut w = frame("ordos-move", 6, 8);
+    w.u32(40);
+    assert_eq!(refuse(&mut h, &w), "can't read the parts");
+}
+
+/// A part that may start empty is left as a fresh server has it.
+#[test]
+fn a_part_the_stream_lacks_starts_empty_if_it_may() {
+    let mut h = Host1::new();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    for name in NAMES {
+        h.core.registry.part(Box::new(Part { name, version: 1, oldest: 1, empty: name == "window", busy: None, calls: calls.clone() }));
+    }
+    let mut w = frame("ordos-move", 6, 8);
+    let others: Vec<&str> = NAMES.iter().copied().filter(|n| *n != "window").collect();
+    w.u32(others.len() as u32);
+    for name in others {
+        let mut pw = Writer::new();
+        pw.str(Some(name));
+        w.str(Some(name));
+        w.u32(1);
+        w.data(&pw.bytes);
+    }
+    conductor::take_over(&mut h, &w.bytes).unwrap();
+    assert!(!taken(&calls).iter().any(|c| c.starts_with("restore window")));
+}
+
+/// The cutover's bridge: a tmux-upgrade stream's body is the sessions part's, read at
+/// OLD_STREAM plus 5; every other part restores from nothing at that version.
+#[test]
+fn a_version_5_stream_is_the_sessions_parts_alone() {
+    let (mut h, calls) = with_parts();
+    let mut w = frame("tmux-upgrade", 5, 8);
+    w.str(Some("the sessions role's state"));
+    conductor::take_over(&mut h, &w.bytes).unwrap();
+    let v = handover::OLD_STREAM | 5;
+    let calls = taken(&calls);
+    assert_eq!(calls[0], format!("restore platform {v:#x} "));
+    assert_eq!(calls[1], format!("restore sessions {v:#x} the sessions role's state"));
+    assert_eq!(calls[5], format!("restore move {v:#x} "));
+}
+
+#[test]
+fn a_move_waits_for_a_quiet_moment_saying_why_once() {
+    let mut h = Host1::new();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    h.core.registry.part(Box::new(Part { name: "sessions", version: 1, oldest: 1, empty: false, busy: Some("a menu is open".into()), calls }));
+    let mut c = Conductor::default();
+    assert_eq!(c.request(&mut h, "/no/such/ordos").unwrap_err(), "no such file: /no/such/ordos");
+    let exe = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+    c.request(&mut h, &exe).unwrap();
+    assert_eq!(c.status(), "waiting");
+    assert_eq!(h.f.timers, [(0, Duration::ZERO)]);
+    c.run_now(&mut h);
+    assert_eq!(c.status(), "waiting: a menu is open");
+    c.loop_pass(&mut h);
+    c.loop_pass(&mut h);
+    let waits: Vec<_> = h.f.log.iter().filter(|l| l.starts_with("upgrade-server waits")).collect();
+    assert_eq!(waits, ["upgrade-server waits for=a menu is open since=12:00:00"]);
+    // Quiet now: it goes on, saying after what, and runs from the loop.
+    h.core.registry.parts.clear();
+    h.f.timers.clear();
+    c.loop_pass(&mut h);
+    assert!(h.f.log.contains(&"upgrade-server goes on after=a menu is open".to_string()));
+    assert_eq!(h.f.timers, [(0, Duration::ZERO)]);
+}
+
+/// A move that fails before the new build starts carries on, saying why in the status, the
+/// message log and to the parts that wait on it.
+#[test]
+fn a_failed_move_carries_on_and_says_why() {
+    let mut h = Host1::new();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    h.core.registry.part(Box::new(Part { name: "requests", version: 1, oldest: 1, empty: false, busy: None, calls: calls.clone() }));
+    let mut c = Conductor::default();
+    let exe = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+    c.request(&mut h, &exe).unwrap();
+    c.run_now(&mut h);
+    let why = "the move's order names platform, which no piece registered";
+    assert_eq!(c.status(), format!("failed: {why}"));
+    assert_eq!(h.f.messages, [format!("upgrade to {exe} failed: {why}")]);
+    assert_eq!(taken(&calls), [format!("failed requests {why}")]);
+    assert!(c.asked().is_none());
+}
+
+// ------------------------------------------------------------------ the world's move
+
+fn req(folder: &str, changed: &[&str]) -> OrdosMove {
+    OrdosMove {
+        folder: folder.into(),
+        changed: changed.iter().map(|s| s.to_string()).collect(),
+        ..Default::default()
+    }
+}
+
+fn role(role: &str, pid: u32, folder: &str) -> Running {
+    Running {
+        role: role.into(),
+        pid,
+        folder: folder.into(),
+        file: "ordos.exe".into(),
+        words: vec![format!("{folder}{}ordos.exe", world::SEP), role.into(), "--x".into()],
+        ..Default::default()
+    }
+}
+
+fn outcomes(m: &MoveAnswer) -> Vec<(String, &'static str, String)> {
+    m.roles.iter().map(|r| (r.role.clone(), world::outcome_name(r.outcome), r.reason.clone())).collect()
+}
+
+#[test]
+fn words_on_the_new_build() {
+    let sep = world::SEP;
+    let r = Running { role: "kb".into(), file: "kb.exe".into(), words: vec!["/old/kb.exe".into(), "search".into()], ..Default::default() };
+    assert_eq!(world::new_words(&r, "/new", Some("ordos.exe")), [format!("/new{sep}ordos.exe"), "kb".into(), "search".into()]);
+    let r = Running { role: "tuner".into(), file: "Ordos.EXE".into(), words: vec!["/old/Ordos.EXE".into(), "tuner".into()], ..Default::default() };
+    // The same file whatever its case on Windows; on Linux another name, so the role goes
+    // first. Either way it starts from the new build's world file.
+    assert_eq!(world::new_words(&r, "/new", Some("ordos.exe"))[0], format!("/new{sep}ordos.exe"));
+    assert_eq!(world::new_words(&r, "/new", None)[0], format!("/new{sep}Ordos.EXE"));
+    assert_eq!(world::file_stem("C:\\b\\KB.exe"), if cfg!(windows) { "kb" } else { "KB" });
+    assert_eq!(world::window_words(&["a".into(), "--behind".into(), "b".into()], false), "a\tb");
+    assert_eq!(world::window_words(&["a".into()], true), "a\t--behind");
+    assert_eq!(world::tab_words("a\tb c"), ["a", "b c"]);
+}
+
+/// The carried answer is protobuf's bytes in hex, as protobuf-c packs them (fields in number
+/// order, defaults left out), so a C build and a Rust one read each other's.
+#[test]
+fn the_carried_answer_is_the_c_hex() {
+    let m = MoveAnswer {
+        roles: vec![RoleMove { role: "x".into(), outcome: MoveOutcome::MoveMoved as i32, ..Default::default() }],
+        build: "b".into(),
+        r#move: 3,
+    };
+    let text = world::answer_text(&m);
+    assert_eq!(text, "3 0a050a01781001120162" .to_string() + "1803");
+    assert_eq!(world::parse_answer(&text), (3, Some(m)));
+    assert_eq!(world::parse_answer("7 abc"), (7, None));
+    assert_eq!(world::parse_answer("x"), (0, None));
+}
+
+#[test]
+fn a_move_with_nothing_to_wait_for_answers_at_once() {
+    let mut h = Host1::new();
+    h.f.running = vec![role("tuner", 10, "/new"), role("kb", 11, "/old"), role("feed", 12, "/old"), role("shows", 13, "/old")];
+    h.f.held.insert(12);
+    let mut w = World::default();
+    let mut r = req("/new", &["tuner", "kb", "feed"]);
+    r.kept = vec!["kb".into()];
+    assert_eq!(w.move_world(&mut h, 1, &r), Ok(false));
+    let (item, m) = &h.f.answers[0];
+    assert_eq!(*item, 1);
+    assert_eq!(m.r#move, 1);
+    assert_eq!(m.build, "/new");
+    let kept = "kept: it holds something a person started and stays on its build until it ends";
+    assert_eq!(
+        outcomes(m),
+        [
+            ("tuner".into(), "unchanged", String::new()),
+            ("kb".into(), "kept", kept.into()),
+            ("feed".into(), "kept", kept.into()),
+        ]
+    );
+    assert_eq!(h.f.prints[0], (1, "tuner 10 unchanged".into()));
+    assert_eq!(h.f.prints[1], (1, format!("kb 11 kept: {kept}")));
+    // The next move is numbered on.
+    assert_eq!(w.move_world(&mut h, 2, &req("/new", &[])), Ok(false));
+    assert_eq!(h.f.answers[1].1.r#move, 2);
+}
+
+#[test]
+fn a_bad_place_or_notice_is_refused() {
+    let mut h = Host1::new();
+    let mut w = World::default();
+    let mut r = req("/new", &[]);
+    r.window = "left".into();
+    assert_eq!(w.move_world(&mut h, 1, &r).unwrap_err(), "-w is front or behind, not left");
+    let mut r = req("/new", &[]);
+    r.notice = Some(0);
+    assert_eq!(w.move_world(&mut h, 1, &r).unwrap_err(), "notice too small");
+    r.notice = Some(3601);
+    assert_eq!(w.move_world(&mut h, 1, &r).unwrap_err(), "notice too large");
+}
+
+/// A pane role is respawned on the new build's file and has moved once its new copy is up.
+#[test]
+fn a_pane_role_moves_once_its_new_copy_is_up() {
+    let mut h = Host1::new();
+    let mut r = role("tuner", 20, "/old");
+    r.pane = Some(PaneId(3));
+    h.f.running = vec![r];
+    let mut w = World::default();
+    assert_eq!(w.move_world(&mut h, 5, &req("/new", &["tuner"])), Ok(true));
+    let sep = world::SEP;
+    assert_eq!(h.f.respawns, [(PaneId(3), vec![format!("/new{sep}ordos.exe"), "tuner".into(), "--x".into()])]);
+    assert_eq!(h.f.remain[&PaneId(3)], 1, "held for its old copy");
+    let (_, t) = h.f.expects[0];
+    assert!(h.f.log.iter().any(|l| l.starts_with("move pending role=tuner waiting=pending since 12:00:00, waiting for its new copy to start")));
+    w.told(&mut h, t, &Started { pid: 21, ..Default::default() });
+    // Checked once the watch is done with it.
+    let (check, _) = *h.f.timers.last().unwrap();
+    assert_eq!(world::untoken(check).unwrap().0, Tell::CheckDue);
+    assert!(h.f.answers.is_empty());
+    w.told(&mut h, check, &Started::default());
+    assert_eq!(h.f.continued, [5]);
+    let m = &h.f.answers[0].1;
+    assert_eq!(outcomes(m), [("tuner".into(), "moved", String::new())]);
+    assert_eq!(m.roles[0].new_pid, 21);
+    assert_eq!(h.f.remain[&PaneId(3)], 0, "remain-on-exit as it was");
+    assert!(w.runs.is_empty());
+}
+
+/// A new copy that ends before it is up fails the role, and its old copy starts again from
+/// the old build in its pane.
+#[test]
+fn a_failed_new_copy_brings_its_old_copy_back() {
+    let mut h = Host1::new();
+    let mut r = role("tuner", 20, "/old");
+    r.pane = Some(PaneId(3));
+    h.f.running = vec![r.clone()];
+    let mut w = World::default();
+    w.move_world(&mut h, 5, &req("/new", &["tuner"])).unwrap();
+    let (_, t) = h.f.expects[0];
+    let ended = Started { pid: 21, ended: true, exit: 2, how: "exited with status 2".into(), output: "bad config".into(), ..Default::default() };
+    w.told(&mut h, t, &ended);
+    let (restore, _) = *h.f.timers.last().unwrap();
+    assert_eq!(world::untoken(restore).unwrap().0, Tell::Restore);
+    w.told(&mut h, restore, &Started::default());
+    assert_eq!(h.f.respawns[1], (PaneId(3), r.words.clone()));
+    let (_, t) = *h.f.expects.last().unwrap();
+    w.told(&mut h, t, &Started { pid: 22, ..Default::default() });
+    let (check, _) = *h.f.timers.last().unwrap();
+    w.told(&mut h, check, &Started::default());
+    let m = &h.f.answers[0].1;
+    assert_eq!(outcomes(m), [("tuner".into(), "failed", "its new copy exited with status 2 before it was up".into())]);
+    assert_eq!(m.roles[0].exit, 2);
+    assert_eq!(m.roles[0].output, "bad config");
+    assert_eq!(m.roles[0].new_pid, 21);
+    assert_eq!(m.roles[0].restored, RoleRestored::Running as i32);
+    assert!(h.f.prints.contains(&(5, "tuner: its old build's copy runs again".into())));
+}
+
+/// A role that moves itself is told Moving; one not listening is respawned instead.
+#[test]
+fn a_role_that_moves_itself_is_told_moving() {
+    let mut h = Host1::new();
+    let mut r = role("at-claude", 30, "/old");
+    r.pane = Some(PaneId(4));
+    h.f.running = vec![r];
+    let mut q = req("/new", &["at-claude"]);
+    q.message = vec!["at-claude".into()];
+    let mut w = World::default();
+    assert_eq!(w.move_world(&mut h, 1, &q), Ok(true));
+    let sep = world::SEP;
+    assert_eq!(h.f.moving, [(30, Moving { folder: "/new".into(), role: "at-claude".into(), exe: format!("/new{sep}ordos.exe") })]);
+    assert!(h.f.respawns.is_empty());
+    assert!(h.f.log.iter().any(|l| l.contains("waiting for its new copy to start")));
+
+    let mut h2 = Host1::new();
+    h2.f.listening = 0;
+    let mut r = role("at-claude", 30, "/old");
+    r.pane = Some(PaneId(4));
+    h2.f.running = vec![r];
+    let mut w = World::default();
+    assert_eq!(w.move_world(&mut h2, 1, &q), Ok(true));
+    assert_eq!(h2.f.respawns.len(), 1, "not listening: respawned");
+    assert_eq!(w.runs[0].pending, 1);
+}
+
+/// A role outside panes ends, then its new copy starts from the new build.
+#[test]
+fn a_background_role_is_restarted() {
+    let mut h = Host1::new();
+    h.f.running = vec![role("feed", 40, "/old")];
+    h.f.instances.insert(40, (900, Readiness::Connected));
+    let mut w = World::default();
+    assert_eq!(w.move_world(&mut h, 1, &req("/new", &["feed"])), Ok(true));
+    assert_eq!(h.f.stopped, [40]);
+    let (id, t) = h.f.watches[0];
+    assert_eq!(id, 900);
+    w.told(&mut h, t, &Started { ended: true, ..Default::default() });
+    let sep = world::SEP;
+    assert_eq!(h.f.starts, [vec![format!("/new{sep}ordos.exe"), "feed".into(), "--x".into()]]);
+    assert!(h.f.log.iter().any(|l| l.contains("waiting for its new copy to connect")));
+    // No record: failed at once.
+    let mut h = Host1::new();
+    h.f.running = vec![role("feed", 40, "/old")];
+    let mut w = World::default();
+    assert_eq!(w.move_world(&mut h, 1, &req("/new", &["feed"])), Ok(false));
+    assert_eq!(
+        outcomes(&h.f.answers[0].1)[0].2,
+        "it runs outside a pane, is not listening for Moving, and the world has no record of starting it"
+    );
+}
+
+/// A window gets its notice; Enter moves it, which starts the new build's window once the
+/// old one has ended, moved once it connects.
+#[test]
+fn a_window_moves_once_its_notice_is_answered() {
+    let mut h = Host1::new();
+    let mut r = role("window", 50, "/old");
+    r.client = Some(ClientId(2));
+    h.f.running = vec![r];
+    let mut w = World::default();
+    assert_eq!(w.move_world(&mut h, 1, &req("/new", &["window"])), Ok(true));
+    let (c, title, t) = h.f.menus[0].clone();
+    assert_eq!(c, ClientId(2));
+    assert_eq!(title, " This window moves to a new build in 30 seconds ");
+    assert!(h.f.messages[0].ends_with("it comes back behind"), "it didn't have the focus");
+    let (_, n) = world::untoken(t).unwrap();
+    w.notice_choice(&mut h, n, true, KeyCode('\r' as u64));
+    assert_eq!(h.f.replaced, [ClientId(2)]);
+    assert_eq!(h.f.coming, [1]);
+    // It starts once the old window has ended.
+    let (pid, t) = *h.f.watches.last().unwrap();
+    assert_eq!(pid, 50);
+    w.told(&mut h, t, &Started { ended: true, ..Default::default() });
+    let sep = world::SEP;
+    assert_eq!(h.f.starts, [vec![format!("/new{sep}ordos.exe"), "window".into(), "--x".into(), "--behind".into()]]);
+    assert_eq!(h.f.coming, [1, 0]);
+    let (_, up) = *h.f.watches.last().unwrap();
+    w.told(&mut h, up, &Started { pid: 51, ..Default::default() });
+    let (check, _) = *h.f.timers.last().unwrap();
+    w.told(&mut h, check, &Started::default());
+    assert_eq!(outcomes(&h.f.answers[0].1), [("window".into(), "moved", String::new())]);
+}
+
+/// Esc keeps a window on its build.
+#[test]
+fn escape_keeps_a_window() {
+    let mut h = Host1::new();
+    let mut r = role("window", 50, "/old");
+    r.client = Some(ClientId(2));
+    h.f.focused.insert(ClientId(2));
+    h.f.running = vec![r];
+    let mut w = World::default();
+    w.move_world(&mut h, 1, &req("/new", &["window"])).unwrap();
+    assert!(h.f.messages[0].ends_with("it comes back in front"));
+    let (_, _, t) = h.f.menus[0].clone();
+    w.notice_choice(&mut h, world::untoken(t).unwrap().1, true, KeyCode(0x1b));
+    assert_eq!(h.f.continued, [1]);
+    assert_eq!(outcomes(&h.f.answers[0].1), [("window".into(), "kept", "kept: it stays on its build until it is closed".into())]);
+    assert!(world::notice_decide(KeyCode(0x1b), false, true, false), "out of time: it moves");
+    assert!(world::notice_decide(KeyCode(0), false, false, true), "gone: it moves");
+}
+
+/// The sessions role moves last: the old build answers it pending with the move's number,
+/// carries the answer, and the conductor takes over; the new build completes it.
+#[test]
+fn the_sessions_role_moves_last_and_the_new_build_completes_its_answer() {
+    let dir = std::env::temp_dir().join(format!("r5-move-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("ordos.exe"), b"").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir.join("ordos.exe"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let folder = dir.to_string_lossy().into_owned();
+    let mut h = Host1::new();
+    let mut win = role("window", 50, "/old");
+    win.client = Some(ClientId(2));
+    h.f.running = vec![role("sessions", 1, "/old"), win];
+    let mut w = World::default();
+    assert_eq!(w.move_world(&mut h, 9, &req(&folder, &["sessions", "window"])), Ok(true));
+    let (_, _, t) = h.f.menus[0].clone();
+    w.notice_choice(&mut h, world::untoken(t).unwrap().1, true, KeyCode('\r' as u64));
+    let m = h.f.answers[0].1.clone();
+    assert_eq!(
+        outcomes(&m),
+        [
+            ("window".into(), "pending", "the new build starts it after the sessions role's move; ordos wait-move answers it".into()),
+            ("sessions".into(), "pending", "answered once the new build has taken over; ordos wait-move answers it".into()),
+        ]
+    );
+    assert!(w.handing_over);
+    assert_eq!(w.upgrade.as_deref(), Some(&*format!("{folder}{}ordos.exe", world::SEP)));
+    assert!(w.carried_window.as_deref().unwrap().starts_with("50\t"));
+    assert_eq!(w.wait_move(&mut h, 3, 1).unwrap_err(), "the sessions role is handing move 1 to its new build; send WaitMove on its own, not in a Batch or as a command");
+    assert_eq!(w.wait(1, 77), Ok(None), "a tool's wait is held, to be carried");
+
+    // The new build: the move's part carried over, the wait carried with its connection.
+    let mut bytes = Writer::new();
+    crate::part::save(&mut bytes, &w);
+    let mut new = World::default();
+    crate::part::read(&mut Reader::new(&bytes.bytes), &mut new).unwrap();
+    new.wait_carried(1, 77);
+    let mut h = Host1::new();
+    new.restored(&mut h);
+    let (pid, t) = *h.f.watches.last().unwrap();
+    assert_eq!(pid, 50, "the window starts once the old one has ended");
+    new.told(&mut h, t, &Started { ended: true, ..Default::default() });
+    assert_eq!(h.f.starts[0][0], "/new/ordos.exe");
+    let (_, up) = *h.f.watches.last().unwrap();
+    new.told(&mut h, up, &Started { pid: 51, ..Default::default() });
+    let (check, _) = *h.f.timers.last().unwrap();
+    new.told(&mut h, check, &Started::default());
+    let (ticket, whole) = h.f.waited[0].clone();
+    assert_eq!(ticket, 77);
+    let whole = whole.unwrap();
+    assert_eq!(
+        outcomes(&whole),
+        [("window".into(), "moved", String::new()), ("sessions".into(), "moved", String::new())]
+    );
+    assert_eq!(whole.roles[1].new_pid, std::process::id());
+    assert_eq!(new.wait(1, 78).unwrap().unwrap(), whole, "once whole, at once");
+    assert_eq!(new.wait(2, 78).unwrap_err(), "no move 2 is known to this sessions role");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The sessions role didn't move after all: its pending roles fail and its windows come back.
+#[test]
+fn a_failed_sessions_move_fails_its_pending_roles() {
+    let mut h = Host1::new();
+    let mut w = World::default();
+    let m = MoveAnswer {
+        roles: vec![
+            RoleMove { role: "window".into(), outcome: MoveOutcome::MovePending as i32, pid: 50, ..Default::default() },
+            RoleMove { role: "sessions".into(), outcome: MoveOutcome::MovePending as i32, pid: 1, ..Default::default() },
+        ],
+        build: "/new".into(),
+        r#move: 4,
+    };
+    w.carried_answer = Some(world::answer_text(&m));
+    w.carried_window = Some("50\t/new/ordos.exe\twindow\n".into());
+    w.wait_carried(4, 5);
+    w.upgrade_failed(&mut h, "the new server did not answer");
+    let whole = h.f.waited[0].1.clone().unwrap();
+    assert_eq!(
+        outcomes(&whole),
+        [
+            ("window".into(), "failed", "the sessions role did not move (the new server did not answer); this build's copy starts again".into()),
+            ("sessions".into(), "failed", "the new server did not answer".into()),
+        ]
+    );
+    assert_eq!(whole.roles[1].restored, RoleRestored::Running as i32);
+    // Its window comes back from this build once the old one has ended.
+    let (pid, t) = *h.f.watches.last().unwrap();
+    assert_eq!(pid, 50);
+    w.told(&mut h, t, &Started::default());
+    assert_eq!(h.f.windows, [vec!["/new/ordos.exe".to_string(), "window".into()]]);
+}
+
+#[test]
+fn tokens_round_trip() {
+    for tell in [Tell::Up, Tell::StartEnded, Tell::NoticeChoice] {
+        assert_eq!(world::untoken(world::token(tell, 0xabcdef)), Some((tell, 0xabcdef)));
+    }
+    assert_eq!(world::untoken(0), None);
+}
