@@ -906,7 +906,7 @@ fn cmd_next_word_end(data: &mut CopyMode, core: &mut Core, cs: &State<'_>) -> Ou
 
 fn cmd_other_end(data: &mut CopyMode, core: &mut Core, _: &State<'_>) -> Outcome {
     data.selflag = SelMode::Char;
-    if np(data) % 2 != 0 {
+    if !np(data).is_multiple_of(2) {
         data.other_end();
     }
     Outcome::Nothing

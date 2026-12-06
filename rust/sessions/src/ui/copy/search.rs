@@ -762,15 +762,12 @@ impl CopyMode {
         };
         let tstart = Instant::now();
 
-        let (mut start, mut end);
-        let mut stop = None;
-        if visible_only {
-            (start, end) = self.visible_lines();
+        let (mut start, mut end, mut stop) = if visible_only {
+            let (start, end) = self.visible_lines();
+            (start, end, None)
         } else {
-            start = 0;
-            end = self.gd().hsize + self.gd().sy;
-            stop = Some(Instant::now() + SEARCH_ALL_TIMEOUT);
-        }
+            (0, self.gd().hsize + self.gd().sy, Some(Instant::now() + SEARCH_ALL_TIMEOUT))
+        };
 
         let (sx, sy) = (self.gd().sx, self.gd().sy);
         let mut nfound = 0u32;

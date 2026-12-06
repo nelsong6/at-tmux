@@ -696,7 +696,7 @@ impl CopyMode {
         let _ = oldy;
         let cy = py - hsize + oy;
         let yy = sy - 1;
-        let mut ny = if cy > yy { cy - yy } else { 0 };
+        let mut ny = cy.saturating_sub(yy);
         while ny > 0 {
             self.cursor_down(true);
             ny -= 1;
