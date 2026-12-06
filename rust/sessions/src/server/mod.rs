@@ -429,6 +429,8 @@ pub fn server_loop(core: &mut Core) -> bool {
     file::run_done(core);
     crate::command::queue::Queue::run(core);
     redraw::client_loop(core);
+    // What was drawn goes out to each client's terminal (the escape-code terminals' output).
+    crate::tty::life::write_all(core);
     for text in log::take_errors() {
         core.raise(Event::ErrorLogged { text, fields: Vec::new() });
     }

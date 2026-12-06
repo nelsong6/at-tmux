@@ -252,11 +252,6 @@ pub struct Client {
     pub flags: u64,
     pub pid: Option<u32>,
     pub cwd: Option<PathBuf>,
-    /// The terminal's size in cells and a cell's in pixels (tty.sx, sy, xpixel, ypixel).
-    pub sx: u32,
-    pub sy: u32,
-    pub xpixel: u32,
-    pub ypixel: u32,
     /// The key table it is in (c->keytable), and when it last changed.
     pub key_table: String,
     pub key_table_time: Instant,
@@ -312,11 +307,6 @@ pub struct Client {
     pub overlay_hides_cursor: bool,
     /// Per-tab sizes S3 reads (the window's size for this client).
     pub tab_sizes: BTreeMap<TabId, (u32, u32)>,
-    /// The terminal has not answered its cell size yet (TTY_CELLWAIT).
-    pub cell_wait: bool,
-    /// The terminal's foreground and background colours, -1 unknown (tty.fg, tty.bg).
-    pub tty_fg: i32,
-    pub tty_bg: i32,
     pub parts: Parts,
 }
 
@@ -332,13 +322,15 @@ impl Client {
             flags: CLIENT_FOCUSED,
             pid: None,
             cwd: None,
-            sx: 80,
-            sy: 24,
-            xpixel: 0,
-            ypixel: 0,
             key_table: "root".to_string(),
             key_table_time: now,
-            tty: crate::tty::Tty::new(id),
+            tty: {
+                // 80x24 until the client says its size.
+                let mut tty = crate::tty::Tty::new(id);
+                tty.sx = 80;
+                tty.sy = 24;
+                tty
+            },
             low_trust: false,
             peer,
             references: 1,
@@ -377,9 +369,6 @@ impl Client {
             overlay_freezes: false,
             overlay_hides_cursor: false,
             tab_sizes: BTreeMap::new(),
-            cell_wait: false,
-            tty_fg: -1,
-            tty_bg: -1,
             parts: Parts::default(),
         }
     }
@@ -1146,12 +1135,12 @@ pub fn usable_cwd(cwd: &str) -> PathBuf {
 /// A window's terminal: blank, 80 by 24, drawn by a backend (client_window_tty).
 pub fn window_tty(core: &mut Core, c: ClientId) {
     let Some(cl) = client_mut(core, c) else { return };
-    cl.sx = 80;
-    cl.sy = 24;
-    cl.xpixel = 0;
-    cl.ypixel = 0;
-    cl.tty_fg = -1;
-    cl.tty_bg = -1;
+    cl.tty.sx = 80;
+    cl.tty.sy = 24;
+    cl.tty.xpixel = 0;
+    cl.tty.ypixel = 0;
+    cl.tty.fg = -1;
+    cl.tty.bg = -1;
     cl.mouse = MouseState::default();
     cl.flags |= CLIENT_CELLS | CLIENT_TERMINAL;
 }
@@ -1170,7 +1159,7 @@ pub fn identify_window(core: &mut Core, c: ClientId) {
     }
     set_name(core, c);
     if let Some(cl) = core.clients.get(&c) {
-        crate::log_debug!("client {} is a window ({}x{})", c.0, cl.sx, cl.sy);
+        crate::log_debug!("client {} is a window ({}x{})", c.0, cl.tty.sx, cl.tty.sy);
     }
 }
 

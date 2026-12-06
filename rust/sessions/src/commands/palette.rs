@@ -784,7 +784,7 @@ fn open_exec(core: &mut Core, item: &mut Item) -> CmdResult {
     if seams::overlay_open(core, tc) && (!r.replace || !seams::popup_present(core, tc)) {
         return CmdResult::Normal;
     }
-    let (tty_sx, tty_sy) = core.client(tc).map_or((0, 0), |c| (c.sx, c.sy));
+    let (tty_sx, tty_sy) = core.client(tc).map_or((0, 0), |c| (c.tty.sx, c.tty.sy));
     let mut h = tty_sy / 2;
     if let Some(v) = &r.height {
         match seams::percentage(v, 3, tty_sy as i64, tty_sy) {
