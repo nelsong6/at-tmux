@@ -110,7 +110,7 @@ public static class V5Win {
 # The window's picture as it draws it (PrintWindow, full content), saved and hashed.
 function Shot([string]$name) {
     $h = (Get-Process -Id $win.Id -ErrorAction SilentlyContinue).MainWindowHandle
-    if (-not $h) { Log "shot $name`: no window"; return '' }
+    if (-not $h) { Add-Content -LiteralPath $LogFile -Value "shot $name`: no window"; return '' }
     $r = New-Object V5Win+RECT
     [V5Win]::GetWindowRect($h, [ref]$r) | Out-Null
     $bmp = New-Object Drawing.Bitmap ([Math]::Max(1, $r.R - $r.L)), ([Math]::Max(1, $r.B - $r.T))
@@ -119,7 +119,8 @@ function Shot([string]$name) {
     $g.ReleaseHdc($dc); $g.Dispose()
     $file = "$Root\window-$name.png"; $bmp.Save($file); $bmp.Dispose()
     $hash = (Get-FileHash $file -Algorithm SHA256).Hash.Substring(0, 12)
-    Log "shot $name`: $($r.R - $r.L)x$($r.B - $r.T) printed=$ok $hash"
+    # Logged to the file only: the hash alone is this function's value.
+    Add-Content -LiteralPath $LogFile -Value "$((Get-Date).ToString('HH:mm:ss.fff')) shot $name`: $($r.R - $r.L)x$($r.B - $r.T) printed=$ok $hash"
     $hash
 }
 # A line typed into the window (it has the keyboard focus first), then looked for in its pane.
@@ -193,10 +194,16 @@ foreach ($s in $srv) { Log "server process $($s.ProcessId): $($s.ExecutablePath)
 # The window after the move: still running, still the new server's client, drawing and typed into.
 if ($win) {
     Log "window after the move: running $(-not $win.HasExited); clients $(RustC client list -F '#{client_name} pid=#{client_pid} flags=#{client_flags} session=#{client_session}')"
+    Start-Sleep 2
     $a = Shot 'after'
     TypeLine 'TYPED-AFTER-MOVE' ${function:RustC}
+    Start-Sleep 2
     $b = Shot 'after-typed'
-    Log "window drew the typed line: $($a -and $b -and $a -ne $b)"
+    Log "window drew the typed line: $([bool]($a -and $b -and $a -ne $b)) ($a, $b)"
+    Log "redraw asked: $(RustC client refresh -t $((RustC client list -F '#{client_name}') -replace '^\[\d+\] ', ''))"
+    Start-Sleep 2
+    $c = Shot 'after-refresh'
+    Log "window drew after a redraw: $([bool]($b -and $c -and $b -ne $c)) ($b, $c)"
 }
 
 # 4. The waits answered by the Rust server; a new tab made there.
