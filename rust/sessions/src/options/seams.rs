@@ -562,8 +562,8 @@ mod tests {
             "key bind -T root C-x command confirm -p kill? 'tab kill'"
         );
         assert_eq!(
-            ok(&core, "bind-key -n C-y select-pane -U \; display-message up"),
-            "key bind -n C-y pane select -U \; message show up"
+            ok(&core, r"bind-key -n C-y select-pane -U \; display-message up"),
+            r"key bind -n C-y pane select -U \; message show up"
         );
         assert_eq!(
             ok(&core, "confirm-before -p \"kill #W?\" \"kill-window -t 1\""),
