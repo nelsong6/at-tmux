@@ -41,6 +41,11 @@ fn main() {
     out.push_str(&format!("answer {line}\n"));
     let _ = std::fs::write(here.join("read.txt"), &out);
     handover::answer(&mut ack, &line);
+    // R5_ANSWER_WAIT=<ms>: stay that long after answering, as a new build that goes on
+    // living would, so the old build reads the line before it sees this process end.
+    if let Some(ms) = std::env::var("R5_ANSWER_WAIT").ok().and_then(|v| v.parse().ok()) {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
     std::process::exit(1);
 }
 
