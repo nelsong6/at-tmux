@@ -143,13 +143,21 @@ pub fn cancel_stdin_read() {
     {
         use windows_sys::Win32::System::Console::{GetStdHandle, STD_INPUT_HANDLE};
         use windows_sys::Win32::System::IO::CancelIoEx;
-        // SAFETY: the process's own stdin handle; a null OVERLAPPED cancels every read on it.
-        unsafe {
-            let h = GetStdHandle(STD_INPUT_HANDLE);
-            if !h.is_null() && h as isize != -1 {
-                CancelIoEx(h, std::ptr::null());
+        // On a thread of its own, waited for 200 ms at most: on a pseudo-console CancelIoEx
+        // blocked while the read it cancels was pending, so a client told to exit never did
+        // (and its server waited for it). The process ending ends the read anyway.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = std::thread::Builder::new().stack_size(64 * 1024).spawn(move || {
+            // SAFETY: the process's own stdin handle; a null OVERLAPPED cancels every read on it.
+            unsafe {
+                let h = GetStdHandle(STD_INPUT_HANDLE);
+                if !h.is_null() && h as isize != -1 {
+                    CancelIoEx(h, std::ptr::null());
+                }
             }
-        }
+            let _ = tx.send(());
+        });
+        let _ = rx.recv_timeout(std::time::Duration::from_millis(200));
     }
 }
 
