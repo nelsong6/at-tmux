@@ -4261,6 +4261,52 @@ fn a_pane_role_with_no_start_record_is_up_when_it_says_so() {
     );
 }
 
+/// A role whose world file is in a folder with a space (C:\Program Files\...) is a role all
+/// the same: its pane's words are read as the C runtime splits them, so `role list` lists it by
+/// its role, and a move tells it Moving (ORD-68: the quoted path read as several words, so
+/// the role wasn't seen and nothing told it).
+#[test]
+#[cfg(windows)]
+fn a_role_in_a_folder_with_a_space_is_listed_and_told_moving() {
+    let world = World::start("spaced");
+    world.tmux(&["environment", "set", "-g", "ATT55_MV_WORLD", &world.name]);
+    let a = fake_role_build(&world, "build a");
+    let b = fake_role_build(&world, "build b");
+    let words = role_program(&a, "toldready").argv;
+    let mut args = vec!["tab", "new", "-d", "-P", "-F", "#{pane_id}", "-t", "primary", "--"];
+    args.extend(words.iter().map(String::as_str));
+    let out = world.tmux(&args);
+    assert!(out.status.success(), "new-window: {}", String::from_utf8_lossy(&out.stderr));
+    let pane: u32 = String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .trim_start_matches('%')
+        .parse()
+        .expect("the pane's id");
+    until_shown(&world, pane, "toldready ready ");
+
+    let listed = world.tmux(&["role", "list"]);
+    let listed = String::from_utf8_lossy(&listed.stdout).to_string();
+    assert!(
+        listed.lines().any(|l| l.starts_with("toldready ") && l.ends_with("(pane)") && l.contains("build a")),
+        "role list doesn't list the role from the spaced folder: {listed}"
+    );
+
+    let name = world.name.clone();
+    let folder = b.display().to_string();
+    std::thread::spawn(move || {
+        if let Ok(tool) = Tool::connect(&name) {
+            let _ = tool.ordos_move(at_language::OrdosMove {
+                folder,
+                changed: vec!["toldready".into()],
+                message: vec!["toldready".into()],
+                told: vec!["toldready".into()],
+                ..Default::default()
+            });
+        }
+    });
+    until_shown(&world, pane, "toldready told moving");
+}
+
 /// Two moves wait on one role's copy, which then ends, when the world already keeps more
 /// than 64 ended starts: the first move told forgets the oldest ended starts, which the copy
 /// now is, while the second has still to be told from its record. The record is kept until
