@@ -116,7 +116,51 @@ pub type MouseDragFn = fn(&mut crate::Core, ClientId, &crate::keys::Mouse);
 impl Tty {
     /// A closed terminal for a client (tty_init's state before tty_open).
     pub fn new(client: ClientId) -> Self {
-        todo!("S9: tty_init")
+        // tty_init's state: zeroed, the default cursor, no cursor colour, default colours.
+        // (The terminal's own settings, tcgetattr, are tty_open's, S9's.)
+        Tty {
+            client,
+            backend: None,
+            last_requests: 0,
+            last_exchange: 0,
+            sx: 0,
+            sy: 0,
+            xpixel: 0,
+            ypixel: 0,
+            cx: 0,
+            cy: 0,
+            cstyle: CursorStyle::Default,
+            ccolour: -1,
+            oflag: false,
+            oox: 0,
+            ooy: 0,
+            osx: 0,
+            osy: 0,
+            mode: 0,
+            fg: -1,
+            bg: -1,
+            rlower: 0,
+            rupper: 0,
+            rleft: 0,
+            rright: 0,
+            input: Vec::new(),
+            output: Vec::new(),
+            discarded: 0,
+            cell: Cell::default(),
+            last_cell: Cell::default(),
+            line_sizes: Vec::new(),
+            flags: 0,
+            term: None,
+            mouse_last_x: 0,
+            mouse_last_y: 0,
+            mouse_last_b: 0,
+            mouse_drag_flag: 0,
+            mouse_scrolling_flag: false,
+            mouse_slider_mpos: 0,
+            mouse_drag_update: None,
+            mouse_drag_release: None,
+            key_delay: 0,
+        }
     }
 }
 
