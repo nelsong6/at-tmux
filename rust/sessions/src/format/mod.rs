@@ -16,7 +16,7 @@ pub mod draw;
 pub mod fields;
 pub mod seams;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 pub mod time;
 
 use crate::ids::*;
