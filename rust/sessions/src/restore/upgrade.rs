@@ -409,13 +409,15 @@ pub fn restore_screen(r: &mut Reader<'_>, s: &mut crate::screen::Screen) -> Resu
     let hl = s.hyperlinks.as_ref().map(|h| h.share());
     let grid = get_wire(&mut o, |g| crate::screen::Grid::upgrade_restore(g, hl.as_ref()))?;
     let Some(grid) = grid else {
-        return Err(r.fail());
+        r.fail();
+        return Err("its grid doesn't read".into());
     };
     s.grid = grid;
     if o.u32()? != 0 {
         let saved = get_wire(&mut o, |g| crate::screen::Grid::upgrade_restore(g, hl.as_ref()))?;
         let Some(saved) = saved else {
-            return Err(r.fail());
+            r.fail();
+            return Err("its alternate screen's grid doesn't read".into());
         };
         s.saved_grid = Some(saved);
     }
@@ -442,7 +444,8 @@ pub fn restore_screen(r: &mut Reader<'_>, s: &mut crate::screen::Screen) -> Resu
         let before = cr.left();
         s.saved_cell = cr.cell(hl.as_ref());
         if cr.error {
-            return Err(r.fail());
+            r.fail();
+            return Err("its saved cell doesn't read".into());
         }
         o.at += before - cr.left();
     }
@@ -468,8 +471,15 @@ pub fn restore_screen(r: &mut Reader<'_>, s: &mut crate::screen::Screen) -> Resu
         s.images.upgrade_restore_ids(&mut cr, &list);
         o.at += before - cr.left();
     }
-    if o.failed() || s.cx > s.grid.sx || s.cy >= s.grid.sy || s.rlower >= s.grid.sy || s.rupper > s.rlower {
+    if o.failed() {
         return Err(r.fail());
+    }
+    if s.cx > s.grid.sx || s.cy >= s.grid.sy || s.rlower >= s.grid.sy || s.rupper > s.rlower {
+        r.fail();
+        return Err(format!(
+            "its cursor {},{} or region {}-{} is outside its {}x{} grid",
+            s.cx, s.cy, s.rupper, s.rlower, s.grid.sx, s.grid.sy
+        ));
     }
     Ok(())
 }
