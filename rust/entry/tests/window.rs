@@ -235,25 +235,29 @@ fn main() {
             println!("test {name} ... ignored, {why}");
         }
     }
-    let handles: Vec<_> = chosen
-        .iter()
-        .map(|&&(name, f)| {
-            (
-                name,
-                std::thread::Builder::new()
-                    .name(name.into())
-                    .spawn(f)
-                    .expect("a test thread"),
-            )
-        })
-        .collect();
+    // A few at a time: each test starts a world, panes and windows, and moves start whole new
+    // builds, so all at once on a four-core PC made moves take 25 s and time out.
     let mut failed = 0;
-    for (name, h) in handles {
-        if h.join().is_ok() {
-            println!("test {name} ... ok");
-        } else {
-            println!("test {name} ... FAILED");
-            failed += 1;
+    for batch in chosen.chunks(AT_ONCE) {
+        let handles: Vec<_> = batch
+            .iter()
+            .map(|&&(name, f)| {
+                (
+                    name,
+                    std::thread::Builder::new()
+                        .name(name.into())
+                        .spawn(f)
+                        .expect("a test thread"),
+                )
+            })
+            .collect();
+        for (name, h) in handles {
+            if h.join().is_ok() {
+                println!("test {name} ... ok");
+            } else {
+                println!("test {name} ... FAILED");
+                failed += 1;
+            }
         }
     }
     let passed = chosen.len() - failed;
@@ -263,6 +267,9 @@ fn main() {
         std::process::exit(1);
     }
 }
+
+/// How many tests run at once.
+const AT_ONCE: usize = 4;
 
 /// How the tmux command line names a world's server.
 #[derive(Clone)]
