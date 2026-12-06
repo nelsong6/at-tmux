@@ -17,8 +17,16 @@ pub fn foreground_process() -> Option<u32> {
     (pid != 0).then_some(pid)
 }
 
-/// Whether the client's terminal, the process `terminal` runs under (or its job), holds the
-/// foreground window (Win's summon; #{global_key_terminal_foreground}).
-pub fn terminal_foreground(terminal: u32) -> bool {
-    foreground_process().is_some_and(|fg| crate::process::same_job(fg, terminal))
+/// Whether a global key went down with the client's terminal in front: the client `client`
+/// runs under the process `foreground` (the key's Input::GlobalKey foreground) or in its job
+/// (key_bindings_global's win32_pid_same_job(c->pid, foreground)).
+pub fn terminal_foreground_for(client: u32, foreground: u32) -> bool {
+    crate::process::same_job(client, foreground)
+}
+
+/// The skeleton's form, which can't know the client or the key: false. Call
+/// [`terminal_foreground_for`] with the best client's pid and the key's foreground process.
+#[deprecated(note = "use terminal_foreground_for(client_pid, the GlobalKey's foreground)")]
+pub fn terminal_foreground() -> bool {
+    false
 }
