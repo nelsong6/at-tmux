@@ -7,6 +7,10 @@ pub mod client;
 pub mod low;
 pub mod proto;
 
+/// The server's own state (S6 defines its fields).
+#[derive(Default)]
+pub struct State {}
+
 /// The sessions role: starts or takes over a server and runs its loop until it ends.
 pub fn run(args: Vec<std::ffi::OsString>) -> i32 {
     todo!("S6: tmux.c main's server half, server.c server_start and server_loop")

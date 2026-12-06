@@ -26,8 +26,9 @@ pub struct Core {
     pub queue: crate::command::queue::Queue,
     pub registry: crate::registry::Registry,
     pub reactor: ordos_platform::reactor::Reactor,
-    /// Messages (message show -l, the message log).
-    pub messages: Vec<String>,
+    /// server.c, server-client.c, cfg.c and file.c's globals (S6): the exit flag, the marked
+    /// pane, the numbered and timed message log, config causes, file streams, the ACL.
+    pub server: crate::server::State,
     pub start_time: std::time::SystemTime,
 }
 
@@ -51,7 +52,7 @@ impl Core {
             queue: Default::default(),
             registry: Default::default(),
             reactor,
-            messages: Vec::new(),
+            server: Default::default(),
             start_time: std::time::SystemTime::now(),
         }
     }
