@@ -314,53 +314,55 @@ pub fn notify_session_tab(core: &mut Core, name: &str, s: SessionId, t: TabId) {
 
 // ------------------------------------------------------------------ server-fn.c (S6)
 
+use crate::server::fns;
+
 pub fn redraw_tab(core: &mut Core, t: TabId) {
-    todo!("S6: server_redraw_window")
+    fns::redraw_window(core, t)
 }
 pub fn redraw_tab_borders(core: &mut Core, t: TabId) {
-    todo!("S6: server_redraw_window_borders")
+    fns::redraw_window_borders(core, t)
 }
 pub fn status_tab(core: &mut Core, t: TabId) {
-    todo!("S6: server_status_window")
+    fns::status_window(core, t)
 }
 pub fn redraw_session(core: &mut Core, s: SessionId) {
-    todo!("S6: server_redraw_session")
+    fns::redraw_session(core, s)
 }
 pub fn redraw_session_group(core: &mut Core, s: SessionId) {
-    todo!("S6: server_redraw_session_group")
+    fns::redraw_session_group(core, s)
 }
 pub fn status_session(core: &mut Core, s: SessionId) {
-    todo!("S6: server_status_session")
+    fns::status_session(core, s)
 }
 pub fn status_session_group(core: &mut Core, s: SessionId) {
-    todo!("S6: server_status_session_group")
+    fns::status_session_group(core, s)
 }
 pub fn redraw_client(core: &mut Core, c: ClientId) {
-    todo!("S6: server_redraw_client")
+    fns::redraw_client(core, c)
 }
 pub fn status_client(core: &mut Core, c: ClientId) {
-    todo!("S6: server_status_client")
+    fns::status_client(core, c)
 }
 pub fn kill_pane(core: &mut Core, p: PaneId) {
-    todo!("S6: server_kill_pane")
+    fns::kill_pane(core, p)
 }
 pub fn kill_tab(core: &mut Core, t: TabId, renumber: bool) {
-    todo!("S6: server_kill_window")
+    fns::kill_window(core, t, renumber)
 }
 pub fn close_pane(core: &mut Core, p: PaneId) {
-    todo!("S6: server_close_pane")
+    fns::close_pane(core, p)
 }
 pub fn close_tab(core: &mut Core, t: TabId) {
-    todo!("S6: server_close_window")
+    fns::close_window(core, t)
 }
 pub fn close_session(core: &mut Core, s: SessionId) {
-    todo!("S6: server_close_session")
+    fns::close_session(core, s)
 }
 pub fn unzoom_tab(core: &mut Core, t: TabId) {
-    todo!("S6: server_unzoom_window")
+    fns::unzoom_window(core, t)
 }
 pub fn destroy_pane(core: &mut Core, p: PaneId, notify: bool) {
-    todo!("S6: server_destroy_pane")
+    fns::destroy_pane(core, p, notify)
 }
 /// server_link_window: Err(cause).
 pub fn link_tab(
@@ -372,38 +374,42 @@ pub fn link_tab(
     kill_existing: bool,
     select: bool,
 ) -> Result<(), String> {
-    todo!("S6: server_link_window")
+    fns::link_window(core, src, src_idx, dst, dst_idx, kill_existing, select)
 }
 pub fn unlink_tab(core: &mut Core, s: SessionId, idx: u32) {
-    todo!("S6: server_unlink_window")
+    fns::unlink_window(core, s, idx)
 }
-/// server_check_marked: the marked pane, if it is still there.
+pub fn renumber_session(core: &mut Core, s: SessionId) {
+    fns::renumber_session(core, s)
+}
+pub fn renumber_all(core: &mut Core) {
+    fns::renumber_all(core)
+}
+/// server_check_marked and marked_pane.wp: the marked pane, if the mark still holds.
 pub fn marked_pane(core: &Core) -> Option<PaneId> {
-    todo!("S6: server_check_marked and marked_pane.wp")
+    if !crate::server::check_marked(core) {
+        return None;
+    }
+    core.server.marked.map(|m| m.pane)
+}
+/// The marked pane's session and winlink index, if the mark still holds.
+pub fn marked_winlink(core: &Core) -> Option<(SessionId, u32)> {
+    if !crate::server::check_marked(core) {
+        return None;
+    }
+    core.server.marked.map(|m| (m.session, m.index))
 }
 pub fn is_marked(core: &Core, s: SessionId, idx: u32, p: PaneId) -> bool {
-    todo!("S6: server_is_marked")
+    crate::server::is_marked(core, s, idx, p)
 }
 pub fn set_marked(core: &mut Core, s: SessionId, idx: u32, p: PaneId) {
-    todo!("S6: server_set_marked")
+    crate::server::set_marked(core, s, idx, p)
 }
 pub fn clear_marked(core: &mut Core) {
-    todo!("S6: server_clear_marked")
-}
-/// The marked pane's winlink (marked_pane.s, marked_pane.wl), if it is still there.
-pub fn marked_winlink(core: &Core) -> Option<(SessionId, u32)> {
-    todo!("S6: marked_pane.s and .wl")
-}
-/// server_renumber_session.
-pub fn renumber_session(core: &mut Core, s: SessionId) {
-    todo!("S6: server_renumber_session")
-}
-/// server_check_unattached / unused for kill-window's tidy-up (server_kill_window does it).
-pub fn redraw_tab_all(core: &mut Core) {
-    todo!("S6: server_redraw_session over every session")
+    crate::server::clear_marked(core)
 }
 
-// ------------------------------------------------------------------ server-client.c (S6)
+// ------------------------------------------------------------------ server-client.c (S6), tty.c (S9)
 
 /// A client's flags (CLIENT_*) the commands read and set.
 pub mod client_flag {
@@ -414,182 +420,207 @@ pub mod client_flag {
 }
 
 pub fn client_remove_pane(core: &mut Core, p: PaneId) {
-    todo!("S6: server_client_remove_pane")
+    crate::server::client::remove_pane(core, p)
 }
 pub fn client_get_pane(core: &Core, c: ClientId) -> Option<PaneId> {
-    todo!("S6: server_client_get_pane")
+    crate::server::client::get_pane(core, c)
 }
 pub fn client_set_pane(core: &mut Core, c: ClientId, p: PaneId) {
-    todo!("S6: server_client_set_pane")
+    crate::server::client::set_pane(core, c, p)
 }
-/// server_client_handle_key with a sent key (KEYC_SENT): whether the client took it.
-pub fn client_handle_key(core: &mut Core, c: ClientId, key: crate::keys::KeyCode) -> bool {
-    todo!("S6: server_client_handle_key")
+/// server_client_handle_key with a sent key (KEYC_SENT).
+pub fn client_handle_key(core: &mut Core, c: ClientId, key: u64) -> bool {
+    crate::server::input::handle_key(core, c, crate::server::client::KeyEvent::key(key))
 }
-/// tty_window_bigger: the client shows its tab bigger than its terminal (offsets may move).
-pub fn client_window_bigger(core: &Core, c: ClientId) -> bool {
-    todo!("S9/S6: tty_window_bigger")
-}
-/// Whether the client's terminal takes a clipboard (started, not control, has Ms).
-pub fn client_has_clipboard(core: &Core, c: ClientId) -> bool {
-    todo!("S9/S6: tty started, !CLIENT_CONTROL and tty_term_has(TTYC_MS)")
-}
-/// tty_set_selection: the text on the client's terminal clipboard (OSC 52).
-pub fn client_set_selection(core: &mut Core, c: ClientId, text: &str) {
-    todo!("S9/S6: tty_set_selection")
-}
-/// file_can_print and file_print_buffer: text printed on a command-line client's output.
+/// file_can_print, then file_print_buffer: text on a command-line client's output.
 pub fn client_print(core: &mut Core, c: Option<ClientId>, bytes: &[u8]) -> Result<(), ()> {
-    todo!("S6: file_can_print, file_print_buffer")
-}
-/// A client's overlay (server_client_set_overlay): drawn over its tab until a key, the
-/// delay or its end; `key` is None for no keys (display-panes -N).
-pub struct Overlay {
-    pub delay_ms: u32,
-    pub draw: fn(&Core, ClientId, &mut dyn crate::draw::DrawBackend),
-    /// A key: Some(true) taken and the overlay ends, Some(false) taken and it stays, None
-    /// not taken (the C's 1, 0 and -1).
-    pub key: Option<fn(&mut Core, ClientId, &crate::keys::KeyEvent) -> Option<bool>>,
-    /// The overlay ended (its free callback).
-    pub done: Option<Box<dyn FnOnce(&mut Core)>>,
+    if !crate::server::file::can_print(core, c) {
+        return Err(());
+    }
+    crate::server::file::print_buffer(core, c, bytes);
+    Ok(())
 }
 pub fn client_has_overlay(core: &Core, c: ClientId) -> bool {
-    todo!("S6: tc->overlay_draw != NULL")
+    core.client(c).is_some_and(|c| c.overlay.is_some())
 }
-pub fn client_set_overlay(core: &mut Core, c: ClientId, overlay: Overlay) {
-    todo!("S6: server_client_set_overlay")
+pub fn client_set_overlay(core: &mut Core, c: ClientId, delay: u32, overlay: Box<dyn crate::server::client::Overlay>) {
+    crate::server::client::set_overlay(core, c, delay, overlay)
 }
 /// The mouse slider's position (c->tty.mouse_slider_mpos) for copy mode -S.
 pub fn client_slider_mpos(core: &Core, c: ClientId) -> i32 {
-    todo!("S9/S6: tty.mouse_slider_mpos")
+    core.client(c).map_or(-1, |c| c.mouse.slider_mpos)
 }
-/// Hands a client's mouse drags to the pane resize (c->tty.mouse_drag_update); None stops.
-pub fn client_set_drag_update(core: &mut Core, c: ClientId, update: Option<fn(&mut Core, ClientId, &crate::keys::Mouse)>) {
-    todo!("S9/S6: tty.mouse_drag_update")
+/// Hands a client's mouse drags to a function (c->tty.mouse_drag_update); None stops.
+pub fn client_set_drag_update(
+    core: &mut Core,
+    c: ClientId,
+    update: Option<fn(&mut Core, ClientId, &crate::keys::Mouse)>,
+) {
+    if let Some(client) = core.clients.get_mut(&c) {
+        client.mouse.drag_update = update;
+    }
 }
-/// The full mouse event a drag update reads (m->x, y, lx, ly, ox, oy, statusat, statuslines).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct MouseCells {
-    pub x: u32,
-    pub y: u32,
-    pub lx: u32,
-    pub ly: u32,
-    pub ox: u32,
-    pub oy: u32,
-    pub statusat: i32,
-    pub statuslines: u32,
+/// tty_window_bigger: the client shows its tab bigger than its terminal (offsets may move).
+pub fn client_window_bigger(core: &Core, c: ClientId) -> bool {
+    todo!("S9: tty_window_bigger")
 }
-pub fn mouse_cells(m: &crate::keys::Mouse) -> MouseCells {
-    todo!("S5/S9: struct mouse_event's offsets and status place")
+/// Whether the client's terminal takes a clipboard: started, not a control client, and
+/// its terminal has Ms.
+pub fn client_has_clipboard(core: &Core, c: ClientId) -> bool {
+    todo!("S9: TTY_STARTED, !CLIENT_CONTROL and tty_term_has(TTYC_MS)")
+}
+/// tty_set_selection: the text on the client's terminal clipboard (OSC 52).
+pub fn client_set_selection(core: &mut Core, c: ClientId, text: &str) {
+    todo!("S9: tty_set_selection")
+}
+/// The client's view of its tab (tty_window_offset) and its status line's place.
+pub fn client_view(core: &Core, c: ClientId) -> super::pane::View {
+    todo!("S9: tty_window_offset, status_at_line, status_line_size")
+}
+/// Text at a cell of the client's terminal in foreground `fg` (tty_attributes, tty_cursor,
+/// tty_putn), as an overlay draws.
+pub fn client_draw_text(core: &mut Core, c: ClientId, x: u32, y: u32, text: &str, fg: i32) {
+    todo!("S9: tty_attributes, tty_cursor, tty_putn")
+}
+/// A blank cell of background `bg` (tty_putc ' ' under the colour as background).
+pub fn client_draw_block(core: &mut Core, c: ClientId, x: u32, y: u32, bg: i32) {
+    todo!("S9: tty_attributes, tty_cursor, tty_putc")
+}
+/// The cursor home after an overlay drew (tty_cursor(tty, 0, 0)).
+pub fn client_draw_home(core: &mut Core, c: ClientId) {
+    todo!("S9: tty_cursor")
 }
 
 // ------------------------------------------------------------------ cmd-find.c, cmd-queue.c (S5)
 
-/// cmd_find_target with its flags: -s with CMD_FIND_DEFAULT_MARKED and the like.
+/// cmd_find_target with its flags; a failure is given to the item as tmux gives it.
 pub fn resolve(
     core: &Core,
-    item: &Item,
+    item: &mut Item,
     target: Option<&at_language::Target>,
     kind: TargetKind,
-    default_marked: bool,
-) -> Result<Found, String> {
-    todo!("S5: cmd_find_target with CMD_FIND_DEFAULT_MARKED")
+    flags: u32,
+) -> Option<Found> {
+    crate::command::find::resolve_flags(core, item, target, kind, flags).ok()
+}
+/// The client -c or -t names (or the current one); a failure is given to the item.
+pub fn find_client(core: &Core, item: &mut Item, target: Option<&at_language::Target>, quiet: bool) -> Option<ClientId> {
+    crate::command::find::client(core, item, target, quiet)
 }
 
 /// cmd_find_from_session: the session, its current tab and that tab's active pane.
 pub fn found_from_session(core: &Core, s: SessionId) -> Found {
-    let session = core.session(s);
-    let tab_index = session.and_then(|s| s.current);
-    let tab = session.and_then(|s| s.current_tab());
-    let pane = tab.and_then(|t| core.tab(t)).and_then(|t| t.active);
-    Found { session: Some(s), tab, tab_index, pane }
+    crate::command::find::from_session(core, s)
 }
-
 /// cmd_find_from_winlink: the winlink's tab and its active pane.
 pub fn found_from_winlink(core: &Core, s: SessionId, idx: u32) -> Found {
-    let tab = core.session(s).and_then(|s| s.winlink(idx)).map(|wl| wl.tab);
-    let pane = tab.and_then(|t| core.tab(t)).and_then(|t| t.active);
-    Found { session: Some(s), tab, tab_index: Some(idx), pane }
+    crate::command::find::from_winlink(core, s, idx).unwrap_or_default()
 }
-
 /// cmd_find_from_winlink_pane.
 pub fn found_from_winlink_pane(core: &Core, s: SessionId, idx: u32, p: PaneId) -> Found {
-    Found { pane: Some(p), ..found_from_winlink(core, s, idx) }
+    crate::command::find::from_winlink_pane(core, s, idx, p).unwrap_or_default()
 }
 
 /// cmdq_insert_hook: the hook's actions run after the item, with `found` as their target.
 pub fn insert_hook(core: &mut Core, item: &Item, s: Option<SessionId>, found: &Found, name: &str) {
-    todo!("S5: cmdq_insert_hook")
+    let facts = crate::command::queue::HookFacts { hook: name.to_string(), ..Default::default() };
+    crate::command::queue::Queue::insert_hook(core, Some(item), s, *found, facts)
 }
 
-/// The target client (cmdq_get_target_client): -c, or the item's client, or the best one.
+/// The target client (cmdq_get_target_client), as the queue found it.
 pub fn target_client(core: &Core, item: &Item) -> Option<ClientId> {
-    item.target_client.or(item.client)
+    item.target_client
 }
 
 /// cmd_mouse_pane: the pane a mouse event is over, with its session and winlink.
 pub fn mouse_pane(core: &Core, m: &crate::keys::Mouse) -> Option<(SessionId, u32, PaneId)> {
-    todo!("S5: cmd_mouse_pane")
+    crate::command::mouse_pane(core, m)
 }
 /// cmd_mouse_window: the winlink a mouse event is over.
 pub fn mouse_window(core: &Core, m: &crate::keys::Mouse) -> Option<(SessionId, u32)> {
-    todo!("S5: cmd_mouse_window")
+    crate::command::mouse_tab(core, m)
 }
 
-/// A key bound in a mode's table (key_bindings_get_table, key_bindings_get) runs after
-/// `after` with the item's target (key_bindings_dispatch). Whether one was bound.
-pub fn dispatch_table_key(core: &mut Core, item: &Item, table: &str, key: crate::keys::KeyCode) -> bool {
-    todo!("S5: key_bindings_dispatch")
+/// A key bound in a mode's table runs after the item with its target
+/// (key_bindings_get_table, key_bindings_get, key_bindings_dispatch).
+pub fn dispatch_table_key(core: &mut Core, item: &Item, table: &str, key: u64) {
+    todo!("S5: key_bindings_dispatch after an item")
 }
 
-/// Runs actions after the item with its state (cmdq_insert_after over a command list).
-pub fn insert_after(core: &mut Core, item: &Item, actions: Vec<crate::keys::bindings::Action>) {
-    crate::command::queue::Queue::insert_after(core, item, actions)
+/// Runs an action for a client with `found` as its target (cmdq_append of a command list).
+pub fn run_for_client(core: &mut Core, c: ClientId, found: Found, action: crate::keys::bindings::Action) {
+    let origin = crate::command::queue::Origin { current: found, ..Default::default() };
+    crate::command::queue::Queue::run_actions(core, Some(c), origin, vec![action])
 }
 
-/// The key a binding ran the item with (cmdq_get_event's key), or KEYC_NONE.
-pub fn event_key(item: &Item) -> Option<crate::keys::KeyCode> {
-    item.event.as_ref().map(|e| e.key)
+/// The key a binding ran the item with (cmdq_get_event's key).
+pub fn event_key(item: &Item) -> Option<u64> {
+    item.event.as_ref().map(|e| e.key.0)
 }
 
-// ------------------------------------------------------------------ answer.c (S5, R2)
+// ------------------------------------------------------------------ answers (answer.c, R2's sink)
 
 /// answer_new_pane: a tool asked; its answer is the new pane. True when answered.
-pub fn answer_new_pane(core: &mut Core, item: &mut Item, p: PaneId) -> bool {
-    todo!("S5: answer_new_pane")
+pub fn answer_new_pane(core: &Core, item: &mut Item, p: PaneId) -> bool {
+    if !item.answer_wanted(core) {
+        return false;
+    }
+    let pane = Some(at_language::PaneId { id: p.0 });
+    item.answer(at_language::Answer {
+        answer: Some(at_language::answer::Answer::NewPane(at_language::NewPaneAnswer { pane })),
+    });
+    true
 }
-/// answer_new_window: a tool asked; its answer is the new tab. True when answered.
-pub fn answer_new_tab(core: &mut Core, item: &mut Item, s: SessionId, idx: u32, p: PaneId) -> bool {
-    todo!("S5: answer_new_window")
+/// answer_new_window: a tool asked; its answer is the new tab, its pane and index.
+pub fn answer_new_tab(core: &Core, item: &mut Item, idx: u32, t: TabId, p: PaneId) -> bool {
+    if !item.answer_wanted(core) {
+        return false;
+    }
+    let tab_new = at_language::TabNewAnswer {
+        tab: Some(at_language::TabId { id: t.0 }),
+        pane: Some(at_language::PaneId { id: p.0 }),
+        index: idx,
+    };
+    item.answer(at_language::Answer { answer: Some(at_language::answer::Answer::TabNew(tab_new)) });
+    true
+}
+/// The captured text as lines (server_tool_captured): the last newline dropped, then each
+/// line; an empty capture none.
+pub fn captured_lines(buf: &[u8]) -> Vec<String> {
+    let buf = buf.strip_suffix(b"\n").unwrap_or(buf);
+    if buf.is_empty() {
+        return Vec::new();
+    }
+    buf.split(|&b| b == b'\n').map(|l| String::from_utf8_lossy(l).into_owned()).collect()
 }
 /// answer_captured: a tool asked; its answer is the lines. True when answered.
-pub fn answer_captured(core: &mut Core, item: &mut Item, text: &[u8]) -> bool {
-    todo!("S5: answer_captured")
-}
-/// answer_records: a tool asked a list; its answer is the records. True when answered.
-pub fn answer_records(core: &mut Core, item: &mut Item, records: &[crate::format::Context]) -> bool {
-    todo!("S5: answer_records")
+pub fn answer_captured(core: &Core, item: &mut Item, buf: &[u8]) -> bool {
+    if !item.answer_wanted(core) {
+        return false;
+    }
+    let lines = captured_lines(buf).into_iter().map(|text| at_language::CapturedLine { text }).collect();
+    let captured = at_language::Captured { lines, ..Default::default() };
+    item.answer(at_language::Answer { answer: Some(at_language::answer::Answer::Captured(captured)) });
+    true
 }
 
-// ------------------------------------------------------------------ format.c (S4)
+// ------------------------------------------------------------------ format.c, options.c (S4)
 
-/// format_single: a template expanded for the client, session, winlink and pane.
-pub fn format_single(core: &Core, item: &Item, template: &str, ctx: &crate::format::Context) -> String {
+/// format_single: a template expanded for the client, session, tab and pane.
+pub fn format_single(core: &Core, template: &str, ctx: &crate::format::Context) -> String {
     crate::format::expand(core, ctx, template)
 }
-/// format_single_from_target: expanded for the item's target.
-pub fn format_from_target(core: &Core, item: &Item, template: &str) -> String {
-    let ctx = crate::format::Context {
-        client: target_client(core, item),
-        session: item.target.session,
-        tab: item.target.tab,
-        pane: item.target.pane,
-    };
-    crate::format::expand(core, &ctx, template)
-}
-/// format_true over a filter (list commands' -f).
+/// format_true: a filter's expansion is true.
 pub fn format_true(text: &str) -> bool {
     !text.is_empty() && text != "0"
+}
+/// options_from_string onto a throwaway set: whether the value parses for the option.
+pub fn option_value_check(entry: &'static crate::options::OptionEntry, value: &str) -> Result<(), String> {
+    todo!("S4: options_from_string onto options_create(global_w_options)")
+}
+/// style_parse over the default cell: whether a style parses.
+pub fn style_parses(style: &str) -> bool {
+    crate::screen::style::style_parses(style)
 }
 
 // ------------------------------------------------------------------ window-copy.c, window-clock.c (S8)
@@ -680,9 +711,9 @@ pub fn pane_take_terminal(core: &mut Core, p: PaneId, term: AdoptedTerminal, pid
     todo!("S3/S1: screen_reinit, window_pane_set_event")
 }
 
-// ------------------------------------------------------------------ sort.c (S3)
 
-/// sort_get_panes / sort_get_winlinks's order by its name (list commands' -O).
-pub fn sort_order(name: &str) -> Option<crate::objects::sort::Criteria> {
-    todo!("S3: sort_order_from_string")
+/// Runs an action right after a waiting item, with its state (cmdq_insert_after for an
+/// item a display-panes or prompt holds), with `found` as its target.
+pub fn insert_after_waiting(core: &mut Core, id: u64, found: Found, action: crate::keys::bindings::Action) {
+    todo!("S5: cmdq_insert_after for the waiting item by its id")
 }

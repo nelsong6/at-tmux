@@ -40,7 +40,7 @@ pub(crate) mod cmd_flag {
 /// variant (the queue ran this command for it).
 macro_rules! request {
     ($item:expr, $variant:ident) => {
-        match &$item.request.request {
+        match $item.request() {
             Some(at_language::request::Request::$variant(r)) => r.clone(),
             _ => {
                 $item.error(concat!("not a ", stringify!($variant), " request"));
@@ -67,16 +67,24 @@ impl At {
     }
 }
 
-/// The item's -t, every level there, or the error the queue would have given.
-pub(crate) fn target(item: &mut Item) -> Option<At> {
-    let at = At::of(&item.target);
-    if at.is_none() {
-        item.error("no target");
-    }
-    at
+/// The command's -t found for its kind (the entry's .target, which cmdq_fire_command found
+/// before the C's exec): kept as the item's target, every level there.
+pub(crate) fn target(core: &Core, item: &mut Item, spec: Option<&at_language::Target>, kind: TargetKind) -> Option<At> {
+    let found = seam::resolve(core, item, spec, kind, 0)?;
+    item.target = found;
+    At::of(&found)
 }
 
-/// -s resolved as the entry's source (cmd_find_target with the source's kind and flags).
+/// The command's -t when it may name a tab index with no tab yet (CMD_FIND_WINDOW_INDEX):
+/// the found state as it is.
+pub(crate) fn target_found(core: &Core, item: &mut Item, spec: Option<&at_language::Target>, kind: TargetKind) -> Option<Found> {
+    let found = seam::resolve(core, item, spec, kind, 0)?;
+    item.target = found;
+    Some(found)
+}
+
+/// -s found as the entry's .source (its kind and flags: CMD_FIND_DEFAULT_MARKED for the
+/// commands taking the marked pane when -s is left out).
 pub(crate) fn source(
     core: &Core,
     item: &mut Item,
@@ -84,20 +92,10 @@ pub(crate) fn source(
     kind: TargetKind,
     default_marked: bool,
 ) -> Option<At> {
-    match seam::resolve(core, item, spec, kind, default_marked) {
-        Ok(found) => {
-            item.source = found;
-            let at = At::of(&found);
-            if at.is_none() {
-                item.error("no source");
-            }
-            at
-        }
-        Err(e) => {
-            item.error(&e);
-            None
-        }
-    }
+    let flags = if default_marked { crate::command::find::DEFAULT_MARKED } else { 0 };
+    let found = seam::resolve(core, item, spec, kind, flags)?;
+    item.source = found;
+    At::of(&found)
 }
 
 /// args_string_percentage: a number in [min, max], or `N%` of `curval`; why not.
@@ -176,7 +174,11 @@ struct Split {
 
 impl Split {
     fn from(r: at_language::PaneSplit) -> Split {
+        let mut options: Vec<(String, String)> = r.options.into_iter().collect();
+        options.sort();
         let mut a = Split {
+            print: r.print,
+            format: r.print_format,
             horizontal: r.direction == at_language::SplitDirection::SplitRight as i32,
             size: r.size,
             percent: r.percent_legacy,
@@ -192,6 +194,9 @@ impl Split {
         if let Some(program) = r.program {
             program_into(&program, &mut a.argv, &mut a.cwd, &mut a.environment, &mut a.options);
         }
+        // -o after the program's keep, as the glue put them (the map has no order of its
+        // own: by name).
+        a.options.extend(options);
         a
     }
 }
@@ -212,9 +217,9 @@ pub(crate) fn program_into(
     }
     environment.extend(program.environment.iter().map(|(k, v)| (k.clone(), v.clone())));
     let keep = match Keep::try_from(program.keep) {
-        Ok(Keep::KeepFailed) => Some("failed"),
-        Ok(Keep::KeepAlways) => Some("on"),
-        Ok(Keep::KeepRelaunch) => Some("relaunch"),
+        Ok(Keep::Failed) => Some("failed"),
+        Ok(Keep::Always) => Some("on"),
+        Ok(Keep::Relaunch) => Some("relaunch"),
         _ => None,
     };
     if let Some(keep) = keep {
@@ -241,20 +246,16 @@ pub(crate) fn pane_options(
             .ok_or_else(|| format!("not a pane option: {name}"))?;
         match place {
             Some(place) => crate::options::from_string(core, place, Some(entry), entry.name, Some(value), false)?,
-            None => seam_option_check(entry, value)?,
+            None => seam::option_value_check(entry, value)?,
         }
     }
     Ok(())
 }
 
-/// options_from_string onto a throwaway set: whether the value parses for the option.
-fn seam_option_check(entry: &'static crate::options::OptionEntry, value: &str) -> Result<(), String> {
-    super::pane_seams_options::check(entry, value)
-}
-
 fn exec_split(core: &mut Core, item: &mut Item) -> CmdResult {
-    let a = Split::from(request!(item, PaneSplit));
-    let Some(at) = target(item) else { return CmdResult::Error };
+    let r = request!(item, PaneSplit);
+    let Some(at) = target(core, item, r.target.as_ref(), TargetKind::Pane) else { return CmdResult::Error };
+    let a = Split::from(r);
     let (s, idx, p) = (at.s, at.idx, at.p);
     let Some(t) = tab_of(core, p) else { return CmdResult::Error };
 
@@ -395,7 +396,7 @@ fn exec_split(core: &mut Core, item: &mut Item) -> CmdResult {
             tab: Some(t),
             pane: Some(new_wp),
         };
-        let text = seam::format_single(core, item, template, &ctx);
+        let text = seam::format_single(core, template, &ctx);
         item.print(&text);
     }
 
@@ -414,7 +415,7 @@ fn exec_split(core: &mut Core, item: &mut Item) -> CmdResult {
 /// kill-pane, from a Kill whose kind is a pane.
 fn exec_kill(core: &mut Core, item: &mut Item) -> CmdResult {
     let r = request!(item, Kill);
-    let Some(at) = target(item) else { return CmdResult::Error };
+    let Some(at) = target(core, item, r.target.as_ref(), TargetKind::Pane) else { return CmdResult::Error };
     let t = at.t;
     if r.all_others {
         seam::unzoom_tab(core, t);
@@ -458,7 +459,7 @@ fn close_other_tabs(core: &mut Core, s: SessionId, keep: TabId) {
 
 fn exec_close_pane(core: &mut Core, item: &mut Item) -> CmdResult {
     let r = request!(item, PaneClose);
-    let Some(at) = target(item) else { return CmdResult::Error };
+    let Some(at) = target(core, item, r.target.as_ref(), TargetKind::Pane) else { return CmdResult::Error };
     if !r.all_others {
         seam::close_pane(core, at.p);
         return CmdResult::Normal;
@@ -474,7 +475,7 @@ fn exec_close_pane(core: &mut Core, item: &mut Item) -> CmdResult {
 
 fn exec_close_tab(core: &mut Core, item: &mut Item) -> CmdResult {
     let r = request!(item, TabClose);
-    let Some(at) = target(item) else { return CmdResult::Error };
+    let Some(at) = target(core, item, r.target.as_ref(), TargetKind::Tab) else { return CmdResult::Error };
     if r.all_others {
         close_other_tabs(core, at.s, at.t);
     } else {
@@ -485,8 +486,10 @@ fn exec_close_tab(core: &mut Core, item: &mut Item) -> CmdResult {
 
 fn exec_close_session(core: &mut Core, item: &mut Item) -> CmdResult {
     let r = request!(item, SessionClose);
-    let Some(s) = item.target.session else {
-        item.error("no target");
+    let Some(s) = seam::resolve(core, item, r.target.as_ref(), TargetKind::Session, 0).and_then(|f| {
+        item.target = f;
+        f.session
+    }) else {
         return CmdResult::Error;
     };
     if !r.all_others {
@@ -565,7 +568,14 @@ fn input_on_off(core: &mut Core, p: PaneId, off: bool) {
 }
 
 fn exec_select(core: &mut Core, item: &mut Item) -> CmdResult {
-    let a = match &item.request.request {
+    // last-pane's target is a tab; select-pane's a pane.
+    let (spec, kind) = match item.request() {
+        Some(R::PaneSelect(r)) => (r.target.clone(), TargetKind::Pane),
+        Some(R::SetPaneTitle(r)) => (r.target.clone(), TargetKind::Pane),
+        Some(R::PaneLast(r)) => (r.target.clone(), TargetKind::Tab),
+        _ => (None, TargetKind::Pane),
+    };
+    let a = match item.request() {
         Some(R::PaneSelect(r)) => Select {
             last: r.last,
             down: r.down,
@@ -594,23 +604,13 @@ fn exec_select(core: &mut Core, item: &mut Item) -> CmdResult {
             return CmdResult::Error;
         }
     };
-    select(core, item, a)
+    let Some(at) = target(core, item, spec.as_ref(), kind) else { return CmdResult::Error };
+    select(core, item, a, at)
 }
 
-fn select(core: &mut Core, item: &mut Item, a: Select) -> CmdResult {
-    // last-pane targets a tab: its active pane stands in for the target pane.
-    let Some(s) = item.target.session else {
-        item.error("no target");
-        return CmdResult::Error;
-    };
-    let (Some(idx), Some(w)) = (item.target.tab_index, item.target.tab) else {
-        item.error("no target");
-        return CmdResult::Error;
-    };
-    let Some(mut wp) = item.target.pane.or_else(|| core.tab(w).and_then(|w| w.active)) else {
-        item.error("no target");
-        return CmdResult::Error;
-    };
+fn select(core: &mut Core, item: &mut Item, a: Select, at: At) -> CmdResult {
+    // A tab target found its active pane, which stands in for the target pane.
+    let (s, idx, w, mut wp) = (at.s, at.idx, at.t, at.p);
 
     if a.last {
         // Check for no last pane found in case the other pane was spawned without being
@@ -671,7 +671,7 @@ fn select(core: &mut Core, item: &mut Item, a: Select) -> CmdResult {
 
     let place = crate::options::Place::Pane(wp);
     if let Some(style) = &a.style {
-        if !seam_style_parses(style) {
+        if !seam::style_parses(style) {
             item.error(&format!("bad style: {style}"));
             return CmdResult::Error;
         }
@@ -760,16 +760,11 @@ fn select(core: &mut Core, item: &mut Item, a: Select) -> CmdResult {
     CmdResult::Normal
 }
 
-/// options_set_string's style check for tab-style (style_parse over the default cell).
-fn seam_style_parses(style: &str) -> bool {
-    super::pane_seams_options::style_parses(style)
-}
-
 // ------------------------------------------------------------------------- pane swap
 
 fn exec_swap(core: &mut Core, item: &mut Item) -> CmdResult {
     let r = request!(item, PaneSwap);
-    let Some(dst) = target(item) else { return CmdResult::Error };
+    let Some(dst) = target(core, item, r.target.as_ref(), TargetKind::Pane) else { return CmdResult::Error };
     let Some(src) = source(core, item, r.source.as_ref(), TargetKind::Pane, true) else {
         return CmdResult::Error;
     };
@@ -920,10 +915,11 @@ struct Join {
     percent: Option<u32>,
     size: Option<String>,
     source: Option<at_language::Target>,
+    target: Option<at_language::Target>,
 }
 
 fn exec_join(core: &mut Core, item: &mut Item) -> CmdResult {
-    let a = match &item.request.request {
+    let a = match item.request() {
         Some(R::PaneJoin(r)) => Join {
             before: r.before,
             detached: r.detached,
@@ -932,6 +928,7 @@ fn exec_join(core: &mut Core, item: &mut Item) -> CmdResult {
             percent: r.percent_legacy,
             size: r.size.clone(),
             source: r.source.clone(),
+            target: r.target.clone(),
         },
         Some(R::PaneMove(r)) => Join {
             before: r.before,
@@ -941,13 +938,14 @@ fn exec_join(core: &mut Core, item: &mut Item) -> CmdResult {
             percent: r.percent_legacy,
             size: r.size.clone(),
             source: r.source.clone(),
+            target: r.target.clone(),
         },
         _ => {
             item.error("not a PaneJoin request");
             return CmdResult::Error;
         }
     };
-    let Some(dst) = target(item) else { return CmdResult::Error };
+    let Some(dst) = target(core, item, a.target.as_ref(), TargetKind::Pane) else { return CmdResult::Error };
     let (dst_s, dst_idx, dst_w, dst_wp) = (dst.s, dst.idx, dst.t, dst.p);
     seam::unzoom_tab(core, dst_w);
 
@@ -1061,13 +1059,13 @@ fn exec_break(core: &mut Core, item: &mut Item) -> CmdResult {
     let (src_s, wp) = (src.s, src.p);
     let mut wl = src.idx;
     let mut w = src.t;
-    let Some(dst_s) = item.target.session else {
-        item.error("no target");
+    let Some(dst) = target_found(core, item, r.target.as_ref(), TargetKind::TabIndex) else {
         return CmdResult::Error;
     };
+    let Some(dst_s) = dst.session else { return CmdResult::Error };
     // The target's winlink, if its index has one, and the index (-1 for none given).
-    let target_wl = item.target.tab.and(item.target.tab_index);
-    let mut idx: i32 = item.target.tab_index.map_or(-1, |i| i as i32);
+    let target_wl = dst.tab.and(dst.tab_index);
+    let mut idx: i32 = dst.idx.map_or(-1, |i| i as i32);
 
     if r.after || r.before {
         let from = match target_wl.or_else(|| core.session(dst_s).and_then(|s| s.current)) {
@@ -1165,12 +1163,12 @@ fn exec_break(core: &mut Core, item: &mut Item) -> CmdResult {
         }
     }
 
-    if seam::answer_new_tab(core, item, dst_s, wl, wp) {
+    if seam::answer_new_tab(core, item, wl, w, wp) {
         // A tool's answer is the tab.
     } else if r.print {
         let template = r.print_format.as_deref().unwrap_or(BREAK_PANE_TEMPLATE);
         let ctx = crate::format::Context { client: tc, session: Some(dst_s), tab: Some(w), pane: Some(wp) };
-        let text = seam::format_single(core, item, template, &ctx);
+        let text = seam::format_single(core, template, &ctx);
         item.print(&text);
     }
     CmdResult::Normal
@@ -1180,7 +1178,7 @@ fn exec_break(core: &mut Core, item: &mut Item) -> CmdResult {
 
 fn exec_resize(core: &mut Core, item: &mut Item) -> CmdResult {
     let r = request!(item, PaneResize);
-    let Some(at) = target(item) else { return CmdResult::Error };
+    let Some(at) = target(core, item, r.target.as_ref(), TargetKind::Pane) else { return CmdResult::Error };
     let (wp, w) = (at.p, at.t);
 
     if r.trim_below {
@@ -1276,14 +1274,13 @@ fn exec_resize(core: &mut Core, item: &mut Item) -> CmdResult {
     CmdResult::Normal
 }
 
-/// A mouse row or column without the status line's rows (resize_pane_mouse_update's).
-fn without_status(v: u32, m: &seam::MouseCells) -> u32 {
-    if m.statusat == 0 && v >= m.statuslines {
-        v - m.statuslines
-    } else if m.statusat > 0 && v >= m.statusat as u32 {
-        m.statusat as u32 - 1
-    } else {
-        v
+/// A mouse row without the status line's rows (resize_pane_mouse_update's): below a status
+/// line on top, less its rows; at or past one at the bottom, the row above it.
+fn without_status(v: u32, m: &crate::keys::Mouse) -> u32 {
+    match m.status_at {
+        Some(0) if v >= m.status_lines => v - m.status_lines,
+        Some(at) if at > 0 && v >= at => at - 1,
+        _ => v,
     }
 }
 
@@ -1299,10 +1296,10 @@ fn resize_mouse_update(core: &mut Core, c: ClientId, mouse: &crate::keys::Mouse)
         seam::client_set_drag_update(core, c, None);
         return;
     };
-    let m = seam::mouse_cells(mouse);
-    let y = without_status(m.y + m.oy, &m);
+    let m = mouse;
+    let y = without_status(m.y + m.oy, m);
     let x = m.x + m.ox;
-    let ly = without_status(m.ly + m.oy, &m);
+    let ly = without_status(m.ly + m.oy, m);
     let lx = m.lx + m.ox;
 
     let mut cells = Vec::with_capacity(OFFSETS.len());
@@ -1339,7 +1336,7 @@ fn resize_mouse_update(core: &mut Core, c: ClientId, mouse: &crate::keys::Mouse)
 
 fn exec_respawn(core: &mut Core, item: &mut Item) -> CmdResult {
     let r = request!(item, PaneRespawn);
-    let Some(at) = target(item) else { return CmdResult::Error };
+    let Some(at) = target(core, item, r.target.as_ref(), TargetKind::Pane) else { return CmdResult::Error };
     let mut sc = seam::Spawn {
         client: item.client,
         target_client: seam::target_client(core, item),
@@ -1520,7 +1517,7 @@ fn capture_history(core: &Core, item: &mut Item, a: &Capture, wp: PaneId) -> Opt
 fn exec_capture(core: &mut Core, item: &mut Item) -> CmdResult {
     let r = request!(item, PaneCapture);
     let a = Capture::from(&r);
-    let Some(at) = target(item) else { return CmdResult::Error };
+    let Some(at) = target(core, item, r.target.as_ref(), TargetKind::Pane) else { return CmdResult::Error };
     let wp = at.p;
 
     let buf = if a.pending {
@@ -1558,7 +1555,7 @@ fn exec_capture(core: &mut Core, item: &mut Item) -> CmdResult {
 
 fn exec_clear_history(core: &mut Core, item: &mut Item) -> CmdResult {
     let r = request!(item, PaneClearHistory);
-    let Some(at) = target(item) else { return CmdResult::Error };
+    let Some(at) = target(core, item, r.target.as_ref(), TargetKind::Pane) else { return CmdResult::Error };
     seam::reset_mode_all(core, at.p);
     if let Some(pane) = core.panes.get_mut(&at.p) {
         pane.base.grid.clear_history();
@@ -1571,14 +1568,7 @@ fn exec_clear_history(core: &mut Core, item: &mut Item) -> CmdResult {
 
 // ------------------------------------------------------------------------- pane send-keys
 
-/// KEYC_LITERAL, KEYC_SENT, KEYC_NONE, KEYC_UNKNOWN and the flag mask (tmux.h).
-mod keyc {
-    pub const LITERAL: u64 = 0x0001_0000_0000_0000;
-    pub const SENT: u64 = 0x0040_0000_0000_0000;
-    pub const NONE: u64 = 0x000f_f000_0000_0000;
-    pub const UNKNOWN: u64 = 0x000f_e000_0000_0000;
-    pub const MASK_FLAGS: u64 = 0xff00_0000_0000_0000 | LITERAL;
-}
+use ordos_platform::keys::{KEYC_LITERAL, KEYC_MASK_FLAGS, KEYC_NONE, KEYC_SENT, KEYC_UNKNOWN};
 
 /// send-keys' arguments.
 #[derive(Default)]
@@ -1595,17 +1585,16 @@ struct SendKeys {
 
 /// cmd_send_keys_inject_key: false when the key went nowhere (the C's NULL).
 fn inject_key(core: &mut Core, item: &Item, a: &SendKeys, at: &At, tc: Option<ClientId>, key: u64) -> bool {
-    use crate::keys::KeyCode;
     if a.as_client_key {
         if let Some(tc) = tc {
-            seam::client_handle_key(core, tc, KeyCode(key | keyc::SENT));
+            seam::client_handle_key(core, tc, key | KEYC_SENT);
         }
         return true;
     }
     match seam::mode_key_table(core, at.p) {
-        None => seam::pane_key(core, at.p, tc, Some(at.s), Some(at.idx), KeyCode(key), None),
+        None => seam::pane_key(core, at.p, tc, Some(at.s), Some(at.idx), crate::keys::KeyCode(key), None),
         Some(table) => {
-            seam::dispatch_table_key(core, item, &table, KeyCode(key & !keyc::MASK_FLAGS));
+            seam::dispatch_table_key(core, item, &table, key & !KEYC_MASK_FLAGS);
             true
         }
     }
@@ -1614,21 +1603,19 @@ fn inject_key(core: &mut Core, item: &Item, a: &SendKeys, at: &At, tc: Option<Cl
 /// cmd_send_keys_inject_string: a key by its name, or the text as keys, one per character.
 fn inject_string(core: &mut Core, item: &Item, a: &SendKeys, at: &At, tc: Option<ClientId>, s: &str) {
     if a.hex {
-        if s.is_empty() {
-            return;
-        }
-        if let Ok(n) = u64::from_str_radix(s, 16) {
-            if n <= 0xff {
-                inject_key(core, item, a, at, tc, keyc::LITERAL | n);
+        // strtol base 16: an optional 0x, digits and nothing after, 0 to 0xff.
+        let digits = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")).unwrap_or(s);
+        if let Ok(n) = u64::from_str_radix(digits, 16) {
+            if !s.is_empty() && n <= 0xff {
+                inject_key(core, item, a, at, tc, KEYC_LITERAL | n);
             }
         }
         return;
     }
     if !a.literal {
-        if let Some(key) = crate::keys::key_from_name(s) {
-            if key.0 != keyc::NONE && key.0 != keyc::UNKNOWN && inject_key(core, item, a, at, tc, key.0) {
-                return;
-            }
+        let key = crate::keys::lookup_string(s);
+        if key != KEYC_NONE && key != KEYC_UNKNOWN && inject_key(core, item, a, at, tc, key) {
+            return;
         }
     }
     for ch in s.chars() {
@@ -1636,30 +1623,45 @@ fn inject_string(core: &mut Core, item: &Item, a: &SendKeys, at: &At, tc: Option
     }
 }
 
-/// A character typed as a key: itself below 0x80, else its Unicode key (utf8_from_data).
+/// A character typed as a key: itself up to 0x7f, else its Unicode key (utf8_from_data).
 fn literal_key(ch: char) -> u64 {
-    crate::keys::KeyCode::from_char(ch).0
+    if (ch as u32) <= 0x7f {
+        ch as u64
+    } else {
+        crate::keys::code::unicode(ch)
+    }
 }
 
 fn exec_send_keys(core: &mut Core, item: &mut Item) -> CmdResult {
-    let a = match &item.request.request {
-        Some(R::PaneSendKeys(r)) => SendKeys {
-            hex: r.hex,
-            as_client_key: r.as_client_key,
-            literal: r.literal,
-            mouse: r.mouse,
-            reset: r.reset,
-            mode_command: r.copy_mode_command,
-            repeat: r.repeat,
-            keys: r.keys.clone(),
-        },
-        Some(R::PaneSendPrefix(r)) => return send_prefix(core, item, r.second_prefix),
+    let (a, spec, client) = match item.request() {
+        Some(R::PaneSendKeys(r)) => (
+            SendKeys {
+                hex: r.hex,
+                as_client_key: r.as_client_key,
+                literal: r.literal,
+                mouse: r.mouse,
+                reset: r.reset,
+                mode_command: r.copy_mode_command,
+                repeat: r.repeat,
+                keys: r.keys.clone(),
+            },
+            r.target.clone(),
+            r.client.clone(),
+        ),
+        Some(R::PaneSendPrefix(r)) => {
+            let (second, spec) = (r.second_prefix, r.target.clone());
+            return send_prefix(core, item, second, spec);
+        }
         _ => {
             item.error("not a PaneSendKeys request");
             return CmdResult::Error;
         }
     };
-    let Some(at) = target(item) else { return CmdResult::Error };
+    let Some(at) = target(core, item, spec.as_ref(), TargetKind::Pane) else { return CmdResult::Error };
+    // -c names the client (CMD_CLIENT_CFLAG); none found is no error (CMD_CLIENT_CANFAIL).
+    if client.is_some() {
+        item.target_client = seam::find_client(core, item, client.as_ref(), true);
+    }
     let tc = seam::target_client(core, item);
     let has_mode = core.pane(at.p).is_some_and(|wp| !wp.modes.is_empty());
 
@@ -1679,7 +1681,8 @@ fn exec_send_keys(core: &mut Core, item: &mut Item) -> CmdResult {
         }
     }
 
-    let mouse = item.event.as_ref().and_then(|e| e.mouse);
+    let event = item.event.clone();
+    let mouse = event.as_ref().and_then(|e| e.mouse);
     if a.mode_command {
         if !has_mode || !seam::mode_takes_commands(core, at.p) {
             item.error("not in a mode");
@@ -1690,14 +1693,13 @@ fn exec_send_keys(core: &mut Core, item: &mut Item) -> CmdResult {
     }
 
     if a.mouse {
-        let Some((s, idx, wp)) = mouse.as_ref().and_then(|m| seam::mouse_pane(core, m)) else {
+        let Some((s, _, wp)) = mouse.as_ref().and_then(|m| seam::mouse_pane(core, m)) else {
             item.error("no mouse target");
             return CmdResult::Error;
         };
-        let m = mouse.unwrap();
-        let key = item.event.as_ref().map_or(crate::keys::KeyCode(keyc::NONE), |e| e.key);
-        seam::pane_key(core, wp, tc, Some(s), Some(at.idx), key, Some(&m));
-        let _ = idx;
+        let key = event.as_ref().map_or(crate::keys::KeyCode(KEYC_NONE), |e| e.key);
+        // The C passed the target's winlink with the mouse's pane and session.
+        seam::pane_key(core, wp, tc, Some(s), Some(at.idx), key, mouse.as_ref());
         return CmdResult::Normal;
     }
 
@@ -1715,7 +1717,7 @@ fn exec_send_keys(core: &mut Core, item: &mut Item) -> CmdResult {
         if a.repeat.is_some() || a.reset {
             return CmdResult::Normal;
         }
-        let key = seam::event_key(item).map_or(keyc::NONE, |k| k.0);
+        let key = seam::event_key(item).unwrap_or(KEYC_NONE);
         for _ in 0..np {
             inject_key(core, item, &a, &at, tc, key);
         }
@@ -1730,8 +1732,8 @@ fn exec_send_keys(core: &mut Core, item: &mut Item) -> CmdResult {
     CmdResult::Normal
 }
 
-fn send_prefix(core: &mut Core, item: &mut Item, second: bool) -> CmdResult {
-    let Some(at) = target(item) else { return CmdResult::Error };
+fn send_prefix(core: &mut Core, item: &mut Item, second: bool, spec: Option<at_language::Target>) -> CmdResult {
+    let Some(at) = target(core, item, spec.as_ref(), TargetKind::Pane) else { return CmdResult::Error };
     let tc = seam::target_client(core, item);
     let name = if second { "prefix2" } else { "prefix" };
     let key = crate::options::get_number(core, crate::options::Place::Session(at.s), name) as u64;
@@ -1743,7 +1745,7 @@ fn send_prefix(core: &mut Core, item: &mut Item, second: bool) -> CmdResult {
 
 fn exec_pipe(core: &mut Core, item: &mut Item) -> CmdResult {
     let r = request!(item, PanePipe);
-    let Some(at) = target(item) else { return CmdResult::Error };
+    let Some(at) = target(core, item, r.target.as_ref(), TargetKind::Pane) else { return CmdResult::Error };
     let wp = at.p;
 
     // Do nothing if pane is dead.
@@ -1796,13 +1798,13 @@ fn exec_pipe(core: &mut Core, item: &mut Item) -> CmdResult {
 // ------------------------------------------------------------------------- pane copy-mode, clock
 
 fn exec_copy_mode(core: &mut Core, item: &mut Item) -> CmdResult {
-    if let Some(R::PaneClock(_)) = &item.request.request {
-        let Some(at) = target(item) else { return CmdResult::Error };
+    if let Some(R::PaneClock(r)) = item.request().cloned() {
+        let Some(at) = target(core, item, r.target.as_ref(), TargetKind::Pane) else { return CmdResult::Error };
         seam::set_mode(core, at.p, seam::clock_mode());
         return CmdResult::Normal;
     }
     let r = request!(item, PaneCopyMode);
-    let Some(at) = target(item) else { return CmdResult::Error };
+    let Some(at) = target(core, item, r.target.as_ref(), TargetKind::Pane) else { return CmdResult::Error };
     let mut wp = at.p;
     let c = item.client;
     let mouse = item.event.as_ref().and_then(|e| e.mouse);
@@ -1981,12 +1983,13 @@ pub(crate) fn display_key_index(key: u64) -> Option<u32> {
 
 fn exec_display(core: &mut Core, item: &mut Item) -> CmdResult {
     let r = request!(item, PaneDisplay);
-    let Some(tc) = seam::target_client(core, item) else {
-        item.error("no client");
+    // -t is the client (CMD_CLIENT_TFLAG).
+    let Some(tc) = seam::find_client(core, item, r.target.as_ref(), false) else {
         return CmdResult::Error;
     };
+    item.target_client = Some(tc);
     let Some(s) = core.client(tc).and_then(|c| c.session) else {
-        item.error("no session");
+        item.error("no current session");
         return CmdResult::Error;
     };
     let wait = !r.background;
@@ -2000,25 +2003,12 @@ fn exec_display(core: &mut Core, item: &mut Item) -> CmdResult {
         None => crate::options::get_number(core, crate::options::Place::Session(s), "display-panes-time") as u32,
     };
 
-    // What a pick runs: `pane select -t %N` unless the template is another typed action,
-    // with the picked pane as its target.
-    let action = display_action(r.template.as_deref());
-    core.commands.display_panes.insert(tc, DisplayPanes { item: wait.then_some(item.id), action });
-
-    let item_id = item.id;
-    let overlay = seam::Overlay {
-        delay_ms: delay,
-        draw: display_draw,
-        key: if r.no_keys { None } else { Some(display_pick) },
-        done: Some(Box::new(move |core: &mut Core| {
-            if let Some(d) = core.commands.display_panes.remove(&tc) {
-                if d.item.is_some() {
-                    crate::command::queue::Queue::continue_item(core, item_id);
-                }
-            }
-        })),
+    let overlay = DisplayPanes {
+        item: wait.then_some(item.id),
+        action: display_action(r.template.as_deref()),
+        keys: !r.no_keys,
     };
-    seam::client_set_overlay(core, tc, overlay);
+    seam::client_set_overlay(core, tc, delay, Box::new(overlay));
     if wait {
         CmdResult::Wait
     } else {
@@ -2026,21 +2016,24 @@ fn exec_display(core: &mut Core, item: &mut Item) -> CmdResult {
     }
 }
 
-/// A display-panes overlay's state (cmd_display_panes_data): the item waiting, if it does,
-/// and the action a pick runs.
-pub struct DisplayPanes {
-    pub item: Option<u64>,
-    pub action: DisplayAction,
+/// A display-panes overlay (cmd_display_panes_data): the item waiting on it, if one does,
+/// what a pick runs, and whether it takes keys (-N doesn't).
+struct DisplayPanes {
+    item: Option<u64>,
+    action: DisplayAction,
+    keys: bool,
 }
 
-/// What a pick runs: select the pane, or a named handler with the pane as its target.
+/// What a pick runs, with the picked pane as its target: `pane select` (the C's default
+/// template), or a compiled handler the template names (`handler <name>`).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DisplayAction {
+pub(crate) enum DisplayAction {
     SelectPane,
     Handler(String),
 }
 
-/// The template as an action: none is `pane select`; `handler <name>` names a compiled one.
+/// The template as an action: none, or anything but `handler <name>`, is `pane select`
+/// (a built-in never sends command text; PLAN 1.5).
 fn display_action(template: Option<&str>) -> DisplayAction {
     match template.map(str::trim) {
         Some(t) if t.starts_with("handler ") => DisplayAction::Handler(t["handler ".len()..].trim().to_string()),
@@ -2048,64 +2041,87 @@ fn display_action(template: Option<&str>) -> DisplayAction {
     }
 }
 
-fn display_draw(core: &Core, c: ClientId, backend: &mut dyn crate::draw::DrawBackend) {
-    let Some(s) = core.client(c).and_then(|c| c.session) else { return };
-    let Some(w) = core.session(s).and_then(|s| s.current_tab()) else { return };
-    let Some(tab) = core.tab(w) else { return };
-    let view = display_view(core, c, w);
-    let place = crate::options::Place::Session(s);
-    let colour = crate::options::get_number(core, place, "display-panes-colour") as i32;
-    let active_colour = crate::options::get_number(core, place, "display-panes-active-colour") as i32;
-    for &p in &tab.panes {
-        if !seam::pane_visible(core, p) {
-            continue;
-        }
-        let Some(wp) = core.pane(p) else { continue };
-        let Some(index) = seam::pane_index(core, p) else { continue };
-        let ops = pane_number_cells(index, (wp.xoff, wp.yoff, wp.sx, wp.sy), &view, seam::clock_digit);
-        let c = if tab.active == Some(p) { active_colour } else { colour };
-        for op in ops {
-            match op {
-                PaneNumber::Text { x, y, text } => {
-                    let cells: Vec<crate::screen::Cell> =
-                        text.chars().map(|ch| crate::screen::grid::Cell::with_char(ch, c, 8)).collect();
-                    backend.put(x, y, &cells);
-                }
-                PaneNumber::Block { x, y } => backend.clear(x, y, 1, 1, c),
+impl crate::server::client::Overlay for DisplayPanes {
+    /// cmd_display_panes_draw: each visible pane of the client's current tab.
+    fn draw(&mut self, core: &mut Core, c: ClientId) {
+        let Some(s) = core.client(c).and_then(|c| c.session) else { return };
+        let Some(w) = core.session(s).and_then(|s| s.current_tab()) else { return };
+        crate::objects::log_debug(&format!("cmd_display_panes_draw: {} @{}", c.0, w.0));
+        let view = seam::client_view(core, c);
+        let place = crate::options::Place::Session(s);
+        let colour = crate::options::get_number(core, place, "display-panes-colour") as i32;
+        let active_colour = crate::options::get_number(core, place, "display-panes-active-colour") as i32;
+        let (panes, active) = match core.tab(w) {
+            Some(tab) => (tab.panes.clone(), tab.active),
+            None => return,
+        };
+        for p in panes {
+            if !seam::pane_visible(core, p) {
+                continue;
             }
+            let Some(index) = seam::pane_index(core, p) else {
+                crate::objects::needs::log_debug("display-panes: index not found");
+                continue;
+            };
+            let Some(wp) = core.pane(p) else { continue };
+            let geometry = (wp.xoff, wp.yoff, wp.sx, wp.sy);
+            let ops = pane_number_cells(index, geometry, &view, seam::clock_digit);
+            let colour = if active == Some(p) { active_colour } else { colour };
+            for op in ops {
+                match op {
+                    PaneNumber::Text { x, y, text } => seam::client_draw_text(core, c, x, y, &text, colour),
+                    PaneNumber::Block { x, y } => seam::client_draw_block(core, c, x, y, colour),
+                }
+            }
+            seam::client_draw_home(core, c);
         }
     }
-    backend.cursor(0, 0, false);
-}
 
-/// The client's view of its tab (tty_window_offset and the status line's place).
-fn display_view(core: &Core, c: ClientId, w: TabId) -> View {
-    super::pane_seams_options::client_view(core, c, w)
-}
+    /// cmd_display_panes_key: a digit or letter picks a pane and closes it; another key
+    /// passes on.
+    fn key(&mut self, core: &mut Core, c: ClientId, event: &crate::server::client::KeyEvent) -> i32 {
+        if !self.keys {
+            return -1;
+        }
+        let Some(index) = display_key_index(event.key) else { return -1 };
+        let Some(s) = core.client(c).and_then(|c| c.session) else { return 1 };
+        let Some(idx) = core.session(s).and_then(|s| s.current) else { return 1 };
+        let Some(w) = core.session(s).and_then(|s| s.current_tab()) else { return 1 };
+        let Some(wp) = seam::pane_at_index(core, w, index) else { return 1 };
+        seam::unzoom(core, w, true);
 
-fn display_pick(core: &mut Core, c: ClientId, event: &crate::keys::KeyEvent) -> Option<bool> {
-    let index = display_key_index(event.key.0)?;
-    let s = core.client(c).and_then(|c| c.session)?;
-    let w = core.session(s).and_then(|s| s.current_tab())?;
-    let Some(wp) = seam::pane_at_index(core, w, index) else { return Some(true) };
-    seam::unzoom(core, w, true);
-    let action = core.commands.display_panes.get(&c).map(|d| d.action.clone())?;
-    let target = at_language::Target {
-        target: Some(at_language::target::Target::Pane(at_language::PaneId { id: wp.0 })),
-    };
-    let act = match action {
-        DisplayAction::SelectPane => crate::keys::bindings::Action::Request(crate::command::Request {
-            request: Some(R::PaneSelect(at_language::PaneSelect { target: Some(target), ..Default::default() })),
-        }),
-        DisplayAction::Handler(name) => crate::keys::bindings::Action::Handler(leak_name(&name)),
-    };
-    super::pane_seams_options::run_for_client(core, c, wp, act);
-    Some(true)
-}
+        let pane = Some(at_language::Target {
+            target: Some(at_language::target::Target::Pane(at_language::PaneId { id: wp.0 })),
+        });
+        let action = match &self.action {
+            DisplayAction::SelectPane => crate::keys::bindings::Action::Request(R::PaneSelect(at_language::PaneSelect {
+                target: pane,
+                ..Default::default()
+            })),
+            DisplayAction::Handler(name) => match core.registry.find_handler(name) {
+                Some(h) => crate::keys::bindings::Action::Handler(h.name),
+                None => {
+                    let error = format!("unknown handler: {name}");
+                    crate::command::queue::Queue::append(core, Some(c), Item::error_item(&error));
+                    return 1;
+                }
+            },
+        };
+        let found = seam::found_from_winlink_pane(core, s, idx, wp);
+        match self.item {
+            // The pick runs after the waiting item, with its state (cmdq_insert_after).
+            Some(id) => seam::insert_after_waiting(core, id, found, action),
+            None => seam::run_for_client(core, c, found, action),
+        }
+        1
+    }
 
-/// A handler's name as the static the registry holds (it was one when named).
-fn leak_name(name: &str) -> &'static str {
-    Box::leak(name.to_string().into_boxed_str())
+    /// cmd_display_panes_free: the waiting item goes on.
+    fn free(&mut self, core: &mut Core, c: ClientId) {
+        if let Some(id) = self.item.take() {
+            crate::command::queue::Queue::continue_item(core, id);
+        }
+    }
 }
 
 // ------------------------------------------------------------------------- pane adopt
@@ -2128,7 +2144,7 @@ fn exec_adopt(core: &mut Core, item: &mut Item) -> CmdResult {
         item.error("pane adopt is only on Linux");
         return CmdResult::Error;
     }
-    let Some(at) = target(item) else { return CmdResult::Error };
+    let Some(at) = target(core, item, r.target.as_ref(), TargetKind::Pane) else { return CmdResult::Error };
     let wp = at.p;
     let (Some(server_pid), Some(fd_number), Some(pane_pid)) = (r.server_pid, r.fd, r.pane_pid) else {
         item.error("-p, -f and -P are needed");
@@ -2160,7 +2176,7 @@ fn exec_adopt(core: &mut Core, item: &mut Item) -> CmdResult {
     if let Some(path) = &r.screen_file {
         match std::fs::read(path) {
             Ok(buf) => seam::input_parse_buffer(core, wp, &adopt_screen_bytes(&buf)),
-            Err(e) => item.error(&format!("{path}: {}", crate::objects::needs_error(&e))),
+            Err(e) => item.error(&format!("{path}: {}", crate::server::file::strerror(crate::server::file::errno_of(&e)))),
         }
     }
 
@@ -2186,7 +2202,7 @@ fn exec_export(core: &mut Core, item: &mut Item) -> CmdResult {
         item.error("pane export is only on Windows");
         return CmdResult::Error;
     }
-    let Some(at) = target(item) else { return CmdResult::Error };
+    let Some(at) = target(core, item, r.target.as_ref(), TargetKind::Pane) else { return CmdResult::Error };
     if r.server_pid == 0 {
         item.error("-p names the server to hand the pane to");
         return CmdResult::Error;
@@ -2356,7 +2372,7 @@ mod tests {
         let program = at_language::Program {
             argv: vec!["pwsh".into()],
             working_directory: "C:\\x".into(),
-            keep: at_language::Keep::KeepRelaunch as i32,
+            keep: at_language::Keep::Relaunch as i32,
             ..Default::default()
         };
         let (mut argv, mut cwd, mut env, mut options) = (Vec::new(), None, Vec::new(), Vec::new());
