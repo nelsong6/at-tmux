@@ -985,7 +985,7 @@ fn send_copy(item: &Item, command: &str, answer: &str) -> Vec<Action> {
     };
     vec![act(R::PaneSendKeys(l::PaneSendKeys {
         copy_mode_command: true,
-        keys: vec![command.to_string(), answer.to_string()],
+        keys: vec![command.to_string(), "--".to_string(), answer.to_string()],
         target: pane_target(p),
         ..Default::default()
     }))]
