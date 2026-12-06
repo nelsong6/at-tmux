@@ -63,7 +63,15 @@ mod callbacks {
             let r = &info.exceptionRecord;
             let mut what = format!("exception 0x{:08x}", r.ExceptionCode as u32);
             if r.ExceptionCode as u32 == STATUS_FAIL_FAST && r.NumberParameters > 0 {
-                what.push_str(&format!(" (fail-fast code {})", r.ExceptionInformation[0]));
+                // The codes a Rust build ends with, named: std::process::abort is
+                // FAST_FAIL_FATAL_APP_EXIT, and the C runtime's invalid-argument handler
+                // FAST_FAIL_INVALID_ARG.
+                let code = r.ExceptionInformation[0];
+                match code {
+                    7 => what.push_str(" (fail-fast code 7, fatal app exit)"),
+                    5 => what.push_str(" (fail-fast code 5, invalid argument to a C runtime function)"),
+                    _ => what.push_str(&format!(" (fail-fast code {code})")),
+                }
             }
             what.push_str(&format!(" at {:p}", r.ExceptionAddress));
             record(&mut f, pid, "tmux crashed", &[("what", &what)]);

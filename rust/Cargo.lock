@@ -222,6 +222,7 @@ dependencies = [
  "ordos-sessions",
  "ordos-window-link",
  "prost",
+ "windows-sys",
 ]
 
 [[package]]

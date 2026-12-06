@@ -16,6 +16,10 @@ ordos-flight.workspace = true
 ordos-move.workspace = true
 at-language.workspace = true
 
+# The dev binary's --stacks (a hung test server's threads, read by the regress runner).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_Diagnostics_ToolHelp", "Win32_System_Diagnostics_Debug", "Win32_System_Threading", "Win32_System_Kernel"] }
+
 [[bin]]
 name = "ordos-dev"
 path = "src/main.rs"
