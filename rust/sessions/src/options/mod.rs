@@ -345,9 +345,9 @@ pub fn get_commands<'a>(core: &'a crate::Core, place: Place, name: &str) -> &'a 
 
 /// Tell the pieces an option was set or unset, whatever set it (options_tell_changed).
 fn tell_changed(core: &mut crate::Core, place: Place, name: &str) {
-    let _ = place;
     core.raise(crate::events::Event::OptionChanged {
         name: name.to_string(),
+        place,
     });
 }
 

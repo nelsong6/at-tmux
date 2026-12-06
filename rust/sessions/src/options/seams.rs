@@ -65,6 +65,7 @@ pub fn commands_to_text(commands: &Commands) -> String {
         .map(|a| match a {
             Action::Request(r) => crate::command::parse::request_to_words(r).join(" "),
             Action::Handler(name) => name.to_string(),
+            Action::Sequence(actions) => commands_to_text(actions),
         })
         .collect::<Vec<_>>()
         .join(" ; ")
@@ -72,8 +73,8 @@ pub fn commands_to_text(commands: &Commands) -> String {
 
 /// The world's own option defaults (E1: at-defaults' at_options), by name or `name[i]`, as
 /// text the option reads. Until the registry carries them (an interface asked of S0), none.
-pub fn world_defaults(core: &crate::Core) -> &'static [(&'static str, &'static str)] {
-    &[]
+pub fn world_defaults(core: &crate::Core) -> &[(&'static str, &'static str)] {
+    &core.registry.option_defaults
 }
 
 /// What options_push_changes did after a command set an option: each area that keeps
