@@ -7,6 +7,8 @@ pub mod answer;
 pub mod find;
 pub mod parse;
 pub mod queue;
+#[cfg(test)]
+pub mod testing;
 
 use crate::ids::*;
 pub use at_language::request::Request;
@@ -48,11 +50,122 @@ pub enum TargetKind {
     Client,
 }
 
-/// What a target resolved to (struct cmd_find_state): each level by number.
+/// What a target resolved to (struct cmd_find_state): each level by number. `tab_index` is
+/// the winlink's (the session's index of `tab`); `idx` is the index a target asked for, which
+/// may name no tab yet (`tab new -t :5`), None where tmux's is -1.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Found {
     pub session: Option<SessionId>,
     pub tab: Option<TabId>,
     pub tab_index: Option<u32>,
     pub pane: Option<PaneId>,
+    pub idx: Option<u32>,
+}
+
+/// A mouse event's position in a pane, from the pane's top left (cmd_mouse_at): the event's,
+/// or with `last` the one before it (a drag's start); None outside the pane.
+pub fn mouse_at(core: &crate::Core, pane: PaneId, m: &crate::keys::Mouse, last: bool) -> Option<(u32, u32)> {
+    let wp = core.panes.get(&pane)?;
+    let (x, mut y) = if last {
+        (m.lx + m.ox, m.ly + m.oy)
+    } else {
+        (m.x + m.ox, m.y + m.oy)
+    };
+    if m.status_at == Some(0) && y >= m.status_lines {
+        y -= m.status_lines;
+    }
+    if x < wp.xoff || x >= wp.xoff + wp.sx || y < wp.yoff || y >= wp.yoff + wp.sy {
+        return None;
+    }
+    Some((x - wp.xoff, y - wp.yoff))
+}
+
+/// The session and winlink index under a mouse event (cmd_mouse_window): its tab, or the
+/// session's current one when it names none.
+pub fn mouse_tab(core: &crate::Core, m: &crate::keys::Mouse) -> Option<(SessionId, u32)> {
+    if !m.valid {
+        return None;
+    }
+    let s = core.sessions.get(&m.session?)?;
+    let idx = match m.tab {
+        None => s.current?,
+        Some(t) => {
+            core.tabs.get(&t)?;
+            *s.tabs.iter().find(|(_, wl)| wl.tab == t)?.0
+        }
+    };
+    Some((s.id, idx))
+}
+
+/// The session, winlink index and pane under a mouse event (cmd_mouse_pane): its pane, or
+/// the tab's active one when it names none; None for a pane not in that tab.
+pub fn mouse_pane(core: &crate::Core, m: &crate::keys::Mouse) -> Option<(SessionId, u32, PaneId)> {
+    let (s, idx) = mouse_tab(core, m)?;
+    let tab = core.tabs.get(&core.sessions.get(&s)?.tabs.get(&idx)?.tab)?;
+    let p = match m.pane {
+        None => tab.active?,
+        Some(p) => {
+            core.panes.get(&p)?;
+            if !tab.panes.contains(&p) {
+                return None;
+            }
+            p
+        }
+    };
+    Some((s, idx, p))
+}
+
+/// Replaces the first `%%` or `%idx` in a template by `s` (cmd_template_replace); `%%%` or
+/// `%idx%` puts `s` with `"`, `\`, `$`, `;` and `~` escaped by a backslash. A person's
+/// prompt template is the only text this is for.
+pub fn template_replace(template: &str, s: &str, idx: u32) -> String {
+    if !template.contains('%') {
+        return template.to_string();
+    }
+    let t = template.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(template.len() + s.len());
+    let mut replaced = false;
+    let mut i = 0;
+    while i < t.len() {
+        let ch = t[i];
+        i += 1;
+        if ch == b'%' {
+            let next = t.get(i).copied().unwrap_or(0);
+            let is_idx = (b'1'..=b'9').contains(&next) && (next - b'0') as u32 == idx;
+            if is_idx || (next == b'%' && !replaced) {
+                if !is_idx {
+                    replaced = true;
+                }
+                i += 1;
+                let quoted = t.get(i) == Some(&b'%');
+                if quoted {
+                    i += 1;
+                }
+                for b in s.bytes() {
+                    if quoted && b"\"\\$;~".contains(&b) {
+                        out.push(b'\\');
+                    }
+                    out.push(b);
+                }
+                continue;
+            }
+        }
+        out.push(ch);
+    }
+    String::from_utf8(out).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn template_replace_as_tmux() {
+        assert_eq!(template_replace("rename %%", "a b", 1), "rename a b");
+        assert_eq!(template_replace("x %% %%", "v", 1), "x v %%");
+        assert_eq!(template_replace("say %%%", "a;b", 1), r"say a\;b");
+        assert_eq!(template_replace("%1 and %2", "two", 2), "%1 and two");
+        assert_eq!(template_replace("no percent", "v", 1), "no percent");
+        assert_eq!(template_replace("50%", "v", 1), "50%");
+    }
 }
