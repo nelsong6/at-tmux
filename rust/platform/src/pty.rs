@@ -707,6 +707,8 @@ mod os {
                 unsafe {
                     let m = LoadLibraryExW(w.as_ptr(), std::ptr::null_mut(), LOAD_WITH_ALTERED_SEARCH_PATH);
                     if !m.is_null() {
+                        // GetProcAddress's FARPROC, unwrapped.
+                        type Proc = unsafe extern "system" fn() -> isize;
                         let f = |name: &std::ffi::CStr| GetProcAddress(m, name.as_ptr() as *const u8);
                         let (c, r, d, p) = (
                             f(c"ConptyCreatePseudoConsole"),
@@ -716,10 +718,10 @@ mod os {
                         );
                         if let (Some(c), Some(r), Some(d)) = (c, r, d) {
                             return Api {
-                                create: std::mem::transmute::<_, Create>(c),
-                                resize: std::mem::transmute::<_, Resize>(r),
-                                destroy: std::mem::transmute::<_, Destroy>(d),
-                                pack: p.map(|p| std::mem::transmute::<_, Pack>(p)),
+                                create: std::mem::transmute::<Proc, Create>(c),
+                                resize: std::mem::transmute::<Proc, Resize>(r),
+                                destroy: std::mem::transmute::<Proc, Destroy>(d),
+                                pack: p.map(|p| std::mem::transmute::<Proc, Pack>(p)),
                             };
                         }
                         FreeLibrary(m);

@@ -912,7 +912,7 @@ mod os {
     pub fn readable(s: &TcpStream, ms: i32) -> std::io::Result<bool> {
         use std::os::windows::io::AsRawSocket;
         use windows_sys::Win32::Networking::WinSock::{WSAPoll, POLLRDNORM, WSAPOLLFD};
-        let mut fd = WSAPOLLFD { fd: s.as_raw_socket() as usize, events: POLLRDNORM as i16, revents: 0 };
+        let mut fd = WSAPOLLFD { fd: s.as_raw_socket() as usize, events: POLLRDNORM, revents: 0 };
         // SAFETY: one poll descriptor for a socket this connection owns.
         let n = unsafe { WSAPoll(&mut fd, 1, ms) };
         if n < 0 {

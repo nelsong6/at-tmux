@@ -65,6 +65,7 @@ pub const C0_RS: u64 = 30;
 pub const C0_US: u64 = 31;
 
 // The special keys, numbered from KEYC_BASE in the C enum's order.
+#[allow(clippy::identity_op)] // numbered from KEYC_BASE, as the rest
 pub const KEYC_FOCUS_IN: u64 = KEYC_BASE + 0;
 pub const KEYC_FOCUS_OUT: u64 = KEYC_BASE + 1;
 pub const KEYC_ANY: u64 = KEYC_BASE + 2;
@@ -729,7 +730,7 @@ impl KeyCode {
     /// KEYC_IS_UNICODE
     pub fn is_unicode(self) -> bool {
         let k = self.key();
-        k > 0x7f && (k < KEYC_BASE || k >= KEYC_BASE_END) && (k < KEYC_USER || k >= KEYC_USER_END)
+        k > 0x7f && !(KEYC_BASE..KEYC_BASE_END).contains(&k) && !(KEYC_USER..KEYC_USER_END).contains(&k)
     }
     /// KEYC_IS_PASTE
     pub fn is_paste(self) -> bool {

@@ -92,6 +92,7 @@ impl Reactor {
 
     /// The next input, waiting for one or for the earliest timer. A timer that is due goes
     /// first, so a busy channel can't hold it back.
+    #[allow(clippy::should_implement_trait)] // it blocks, so it isn't an Iterator
     pub fn next(&mut self) -> Input {
         loop {
             let now = Instant::now();

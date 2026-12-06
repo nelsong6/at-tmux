@@ -1270,7 +1270,7 @@ pub fn defaults_late(core: &mut Core, event: &ordos_sessions::events::Event) {
         ordos_sessions::command::queue::Queue::append(
             core,
             None,
-            ordos_sessions::command::queue::Item::command(R::ConfigLoad(load.into())),
+            ordos_sessions::command::queue::Item::command(R::ConfigLoad(load)),
         );
     }
     let start = if is_at_world(core) { vec![handler("start-programs")] } else { Vec::new() };
