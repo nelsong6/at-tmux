@@ -685,7 +685,7 @@ pub fn wait_for_flush(core: &mut Core) {
     crate::commands::channel::flush(core)
 }
 pub fn wait_for_cancel(core: &mut Core, c: ClientId) -> bool {
-    todo!("S7c: cmd_wait_for_cancel")
+    crate::commands::channel::cancel_client(core, c) != 0
 }
 
 // Restore and the move (S10, R5), flight (R4), the platform (P1), the entry (E1).
@@ -811,7 +811,9 @@ pub fn server_command() -> (std::path::PathBuf, Vec<String>) {
     )
 }
 pub fn client_signals(handler: Box<dyn Fn(i32) + Send>) {
-    todo!("P1: the client's SIGTERM, SIGHUP, SIGCONT and SIGWINCH (Windows: console events, the size poll)")
+    // Until P1's client signals land (rs-small-ports): none are delivered, so a command client
+    // ends with its server or its command, and an attached one isn't told of a resize.
+    let _ = handler;
 }
 pub fn terminal_size() -> Option<(u32, u32)> {
     ordos_platform::tty::size().map(|(cols, rows, _, _)| (cols as u32, rows as u32))
@@ -831,7 +833,8 @@ pub fn terminal_raw(on: bool) {
     }
 }
 pub fn cancel_stdin_read() {
-    todo!("P1: CancelIoEx on the console's input")
+    // Until P1's CancelIoEx lands (rs-small-ports): a blocked stdin read ends with the
+    // process.
 }
 pub fn suspend_self() {
     #[cfg(unix)]

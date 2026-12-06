@@ -235,6 +235,20 @@ pub fn cancel(core: &mut Core, token: u64) -> usize {
     n
 }
 
+/// cmd_wait_for_cancel with a client: the waits a move carried for a command client that has
+/// now gone (the C passed the client as the waiter's data). How many were waiting.
+pub fn cancel_client(core: &mut Core, client: ClientId) -> usize {
+    let mut n = 0;
+    for wc in channels(core).channels.values_mut() {
+        for list in [&mut wc.waiters, &mut wc.lockers] {
+            let before = list.len();
+            list.retain(|w| !matches!(w, Waiter::Carried { client: c } if *c == client));
+            n += before - list.len();
+        }
+    }
+    n
+}
+
 /// cmd_wait_for_client_channel: the channel a client waits on, if that wait is all it has
 /// left to run (a wait typed or carried); such a client holds no move.
 pub fn client_channel(core: &Core, client: ClientId) -> Option<String> {
