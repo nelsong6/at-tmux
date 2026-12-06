@@ -62,6 +62,9 @@ pub struct Origin {
     pub hook: Option<HookFacts>,
     /// The config file and line the commands were read from.
     pub file: Option<(String, u32)>,
+    /// A global key's: whether the client's terminal had the focus when it was pressed
+    /// (global_key_terminal_foreground).
+    pub terminal_foreground: Option<bool>,
 }
 
 /// One thing a command gave: printed, failed with, or its typed answer.
@@ -92,6 +95,8 @@ pub struct Item {
     pub hook: Option<HookFacts>,
     /// The config file and line it was read from.
     pub file: Option<(String, u32)>,
+    /// A global key's: whether the client's terminal had the focus.
+    pub terminal_foreground: Option<bool>,
     pub id: u64,
     /// Items of one command line or file; an error drops the rest of its group.
     pub group: u32,
@@ -119,6 +124,7 @@ impl Item {
             low_trust: false,
             hook: None,
             file: None,
+            terminal_foreground: None,
             id: 0,
             group: 0,
             out: Vec::new(),
@@ -227,6 +233,7 @@ impl Item {
             answer: None,
             hook: self.hook.clone(),
             file: self.file.clone(),
+            terminal_foreground: self.terminal_foreground,
         }
     }
 }
@@ -291,6 +298,7 @@ struct State {
     current: Found,
     hook: Option<HookFacts>,
     file: Option<(String, u32)>,
+    terminal_foreground: Option<bool>,
     answer: Option<(u64, AnswerSlot)>,
 }
 
@@ -371,6 +379,7 @@ impl Queue {
                 current: origin.current,
                 hook: origin.hook,
                 file: origin.file,
+                terminal_foreground: origin.terminal_foreground,
                 answer: origin.answer.map(|n| (n, AnswerSlot::default())),
             },
         );
@@ -385,6 +394,7 @@ impl Queue {
             item.event = s.event.clone();
             item.hook = s.hook.clone();
             item.file = s.file.clone();
+            item.terminal_foreground = s.terminal_foreground;
             item.low_trust = s.flags & STATE_LOW_TRUST != 0;
         }
         self.next_id += 1;
@@ -442,6 +452,19 @@ impl Queue {
             q.queues.entry(queue).or_default().push_back(item);
         }
         q.drop_unused_state(state);
+    }
+
+    /// Runs actions on queue `queue` (None: the server's) for `client`, with a state made
+    /// from `origin`: a binding while its client shows a menu runs from the server's queue.
+    pub fn run_actions_on(
+        core: &mut crate::Core,
+        queue: Option<ClientId>,
+        client: Option<ClientId>,
+        origin: Origin,
+        actions: Vec<Action>,
+    ) {
+        let items = actions.into_iter().flat_map(Item::of_action).collect();
+        Queue::append_with(core, queue, client, origin, items);
     }
 
     /// Runs actions (a binding's, a menu pick's, a prompt's answer) for `client` on its queue,
@@ -586,6 +609,7 @@ impl Queue {
             answer: None,
             hook: Some(facts),
             file: None,
+            terminal_foreground: None,
         };
         let items: Vec<Item> = actions.into_iter().flat_map(Item::of_action).collect();
         match item {
@@ -664,6 +688,17 @@ impl Queue {
             remove(core, item);
         }
         Queue::running(core, Some(client)).is_some() || !Queue::is_empty(core, Some(client))
+    }
+
+    /// A client's queue goes with it (cmdq_free); anything still on it is a bug the server
+    /// reports, as tmux's fatal "queue not empty" did, by dropping it.
+    pub fn free(core: &mut crate::Core, client: ClientId) {
+        core.queue.running.remove(&Some(client));
+        if let Some(q) = core.queue.queues.remove(&Some(client)) {
+            for item in q {
+                remove(core, item);
+            }
+        }
     }
 
     /// Whether a client's (or the global) queue is empty (cmdq_empty).
