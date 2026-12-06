@@ -127,13 +127,16 @@ pub fn window_pane_release(core: &mut Core, wp: PaneId) {
     crate::objects::pane::release(core, wp)
 }
 pub fn window_pane_key(core: &mut Core, wp: PaneId, c: ClientId, key: u64, m: &crate::keys::Mouse) {
-    todo!("S3/S2: window_pane_key")
+    // As forward_key: the client's session and its current winlink.
+    let s = core.clients.get(&c).and_then(|cl| cl.session);
+    let wl = s.and_then(|s| core.session(s)).and_then(|ss| ss.current);
+    let _ = crate::objects::pane::key(core, wp, Some(c), s, wl, crate::keys::KeyCode(key), Some(m));
 }
 pub fn window_pane_paste(core: &mut Core, wp: PaneId, key: u64, data: &[u8]) {
     crate::objects::pane::paste(core, wp, crate::keys::KeyCode(key), data)
 }
 pub fn window_status_seen(core: &mut Core) {
-    todo!("S3/S8b: window_status_seen")
+    crate::commands::session::status_seen(core)
 }
 pub fn check_window_name(core: &mut Core, w: TabId) {
     crate::objects::names::check(core, w)
@@ -196,16 +199,16 @@ pub fn spawn_relaunch(core: &mut Core, s: SessionId, idx: u32, wp: PaneId) -> Re
     crate::objects::spawn::relaunch(core, None, s, idx, wp)
 }
 pub fn new_window_draw_end(core: &mut Core, wp: PaneId, why: &str) {
-    todo!("S7a: new_window_draw_end")
+    crate::commands::tab::new_tab_draw_end(core, wp, why)
 }
 pub fn new_window_draw_check(core: &mut Core, wp: PaneId) {
-    todo!("S7a: new_window_draw_check")
+    crate::commands::tab::new_tab_draw_check(core, wp)
 }
 pub fn new_window_draw_waiting(core: &Core, wp: PaneId) -> bool {
-    todo!("S7a: wp->draw_wait != NULL")
+    crate::commands::tab::new_tab_draw_waiting(core, wp)
 }
 pub fn new_window_draw_client_lost(core: &mut Core, c: ClientId) {
-    todo!("S7a: new_window_draw_client_lost")
+    crate::commands::tab::new_tab_draw_client_lost(core, c)
 }
 pub fn pane_output(core: &mut Core, wp: PaneId, bytes: Option<Vec<u8>>) {
     crate::objects::pane::output(core, wp, bytes)
@@ -223,16 +226,18 @@ pub fn job_kill_all(core: &mut Core) {
     crate::objects::job::kill_all(core)
 }
 pub fn format_tidy_jobs(core: &mut Core) {
-    todo!("S4: format_tidy_jobs")
+    // Formats run no #() jobs (S4: formats only draw), so there are none to tidy.
+    let _ = core;
 }
 pub fn format_lost_client(core: &mut Core, c: ClientId) {
-    todo!("S4: format_lost_client")
+    // No #() job is kept for a client (S4: formats only draw).
+    let _ = (core, c);
 }
 pub fn format_single_pane(core: &mut Core, wp: PaneId, format: &str) -> String {
-    todo!("S4: format_single(NULL, s, NULL, NULL, NULL, wp)")
+    crate::format::single(core, None, format, None, None, None, Some(wp))
 }
 pub fn format_client_expand_time(core: &mut Core, c: ClientId, template: &str) -> String {
-    todo!("S4: format_create(c) + format_defaults + format_expand_time")
+    crate::format::Tree::with_defaults(core, None, Some(c), None, None, None).expand_time(template)
 }
 
 // Screens and input (S1, S2).
@@ -241,31 +246,68 @@ pub fn input_parse_pane(core: &mut Core, wp: PaneId) {
     todo!("S2: input_parse_pane")
 }
 pub fn input_cancel_requests(core: &mut Core, c: ClientId) {
-    todo!("S2: input::request_cancel")
+    crate::input::cancel_requests(core, c)
 }
 pub fn input_request_clipboard_reply(core: &mut Core, c: ClientId, data: &[u8]) {
-    todo!("S2: input_request_reply(c, INPUT_REQUEST_CLIPBOARD)")
+    crate::input::pane_request_reply(core, c, &crate::input::RequestReply::Clipboard(data.to_vec()))
 }
 pub fn draw_dead_message(core: &mut Core, wp: PaneId, text: &str, then: Option<&str>) {
-    todo!("S1: server_destroy_pane's screen_write of remain-on-exit's line (fns::dead_line)")
+    use crate::screen::write::{ScreenWrite, WriteTarget};
+    // Row y, or the last row scrolled up one when y is past it.
+    fn row(sw: &mut ScreenWrite, h: &mut dyn WriteTarget, y: u32, sy: u32) {
+        if y < sy {
+            sw.cursor_move(h, 0, y as i32, false);
+        } else {
+            sw.cursor_move(h, 0, sy as i32 - 1, false);
+            sw.linefeed(h, true, 8);
+        }
+    }
+    let Some(p) = core.pane(wp) else { return };
+    let (sx, sy) = (p.base.size_x(), p.base.size_y());
+    let hsize = p.base.grid.hsize;
+    let lengths: Vec<u32> = (0..sy).map(|y| p.base.grid.line_length(hsize + y)).collect();
+    let y = super::fns::dead_line(&lengths);
+    let to_tty = p.modes.is_empty() && p.held.is_none();
+    let gc = crate::screen::grid::DEFAULT_CELL;
+    let mut w = crate::input::PaneWrite::new(core, wp, to_tty);
+    ScreenWrite::with(&mut w, |sw, h| {
+        sw.scroll_region(h, 0, sy - 1);
+        row(sw, h, y, sy);
+        crate::format::draw::draw(sw, h, &gc, sx, text, None);
+        if let Some(then) = then {
+            row(sw, h, y + 1, sy);
+            crate::format::draw::draw(sw, h, &gc, sx, then, None);
+        }
+    });
 }
 pub fn pane_cursor_off(core: &mut Core, wp: PaneId) {
-    todo!("S1: wp->base.mode &= ~MODE_CURSOR")
+    if let Some(p) = core.panes.get_mut(&wp) {
+        p.base.mode &= !crate::screen::mode::CURSOR;
+    }
 }
 pub fn pane_screen_mode(core: &Core, wp: PaneId) -> i32 {
-    todo!("S1: wp->screen->mode")
+    core.pane(wp).map_or(0, |p| match p.modes.first() {
+        Some(m) => m.screen().mode as i32,
+        None => p.shown_screen().mode as i32,
+    })
 }
 pub fn pane_screen_cursor(core: &Core, wp: PaneId) -> (u32, u32) {
-    todo!("S1: wp->screen->cx, cy")
+    core.pane(wp).map_or((0, 0), |p| {
+        let s = match p.modes.first() {
+            Some(m) => m.screen(),
+            None => p.shown_screen(),
+        };
+        (s.cx, s.cy)
+    })
 }
 pub fn pane_path(core: &Core, wp: PaneId) -> Option<String> {
-    todo!("S1: wp->base.path")
+    core.pane(wp).and_then(|p| p.base.path.clone())
 }
 pub fn screen_mode_to_string(mode: i32) -> String {
-    todo!("S1: screen_mode_to_string")
+    crate::screen::mode_to_string(mode as u32)
 }
 pub fn utf8_sanitize(s: &str) -> String {
-    todo!("S1: utf8_sanitize")
+    crate::screen::utf8::sanitize(s)
 }
 pub const MODE_CURSOR: i32 = 0x1;
 pub const MODE_BRACKETPASTE: i32 = 0x40;
@@ -284,19 +326,31 @@ pub enum CursorScreen {
 // Modes, status, menus (S8).
 
 pub fn pane_mode_key_table(core: &Core, wp: PaneId) -> Option<String> {
-    todo!("S8a: the pane's first mode's key_table")
+    core.pane(wp)?.modes.first()?.key_table(core).map(str::to_string)
 }
 pub fn mode_style_changed(core: &mut Core, wp: PaneId) {
-    todo!("S8a: wme->mode->style_changed")
+    // The mode out of the pane while it has the core.
+    let Some(p) = core.panes.get_mut(&wp) else { return };
+    if p.modes.is_empty() {
+        return;
+    }
+    let mut m = p.modes.remove(0);
+    m.style_changed(core);
+    if let Some(p) = core.panes.get_mut(&wp) {
+        p.modes.insert(0, m);
+    }
 }
 pub fn mode_update(core: &mut Core, wp: PaneId) {
-    todo!("S8a: wme->mode->update")
+    // No mode of this build has an update (S8a: copy mode has none; the clock redraws on
+    // its timer).
+    let _ = (core, wp);
 }
 pub fn view_mode_enter(core: &mut Core, wp: PaneId) {
-    todo!("S8a: window_pane_set_mode(wp, window_view_mode) unless in it")
+    let mode = crate::ui::copy::CopyMode::init_view(core, wp);
+    crate::objects::pane::set_mode(core, wp, Box::new(mode));
 }
 pub fn view_mode_add(core: &mut Core, wp: PaneId, parse: bool, line: &str) {
-    todo!("S8a: window_copy_add")
+    crate::ui::copy::add(core, wp, parse, line)
 }
 /// status_init: S8b keeps a client's status line in Client::parts, made when first used.
 pub fn status_init(core: &mut Core, c: ClientId) {}
@@ -388,101 +442,113 @@ pub fn menu_centred(
 // The client's terminal (S9).
 
 pub fn tty_init(core: &mut Core, c: ClientId) -> Result<(), String> {
-    todo!("S9: tty_init")
+    crate::tty::life::init(core, c)
 }
 pub fn tty_open(core: &mut Core, c: ClientId) -> Result<(), String> {
-    todo!("S9: tty_open")
+    crate::tty::life::open(core, c)
 }
 pub fn tty_close(core: &mut Core, c: ClientId) {
-    todo!("S9: tty_close")
+    crate::tty::life::close(core, c)
 }
 pub fn tty_free(core: &mut Core, c: ClientId) {
-    todo!("S9: tty_free")
+    crate::tty::life::free(core, c)
 }
 pub fn tty_input(core: &mut Core, c: ClientId, bytes: &[u8]) {
-    todo!("S9: the terminal's bytes into tty->in, then tty_keys_next")
+    crate::tty::life::input(core, c, bytes)
 }
 pub fn tty_resize(core: &mut Core, c: ClientId) {
-    todo!("S9: tty_resize")
+    crate::tty::life::resize(core, c)
 }
 pub fn tty_set_size(core: &mut Core, c: ClientId, sx: u32, sy: u32, xpixel: u32, ypixel: u32) {
     crate::tty::set_size(core, c, sx, sy, xpixel, ypixel);
 }
 pub fn tty_invalidate(core: &mut Core, c: ClientId) {
-    todo!("S9: tty_invalidate")
+    crate::tty::invalidate(core, c)
 }
 pub fn tty_query_cell_size(core: &mut Core, c: ClientId) {
-    todo!("S9: tty_query_cell_size")
+    crate::tty::life::query_cell_size(core, c)
 }
 pub fn tty_repeat_requests(core: &mut Core, c: ClientId, force: bool) {
-    todo!("S9: tty_repeat_requests")
+    crate::tty::life::repeat_requests(core, c, force)
 }
 pub fn tty_send_requests(core: &mut Core, c: ClientId) {
-    todo!("S9: tty_send_requests")
+    crate::tty::life::send_requests(core, c)
 }
 pub fn tty_start_tty(core: &mut Core, c: ClientId) {
-    todo!("S9: tty_start_tty")
+    crate::tty::life::start_tty(core, c)
 }
 pub fn tty_stop_tty(core: &mut Core, c: ClientId) {
-    todo!("S9: tty_stop_tty")
+    crate::tty::life::stop_tty(core, c)
 }
 pub fn tty_lock_screen(core: &mut Core, c: ClientId) {
-    todo!("S9: tty_stop_tty, then smcup, clear and E3 raw")
+    crate::tty::life::lock_screen(core, c)
 }
 pub fn tty_update_client_offset(core: &mut Core, c: ClientId) {
-    todo!("S9: tty_update_client_offset")
+    crate::tty::life::update_client_offset(core, c)
 }
 /// tty_window_offset: the window's offset and size in the client.
 pub fn tty_window_offset(core: &Core, c: ClientId) -> (u32, u32, u32, u32) {
-    todo!("S9: tty_window_offset")
+    let (_, ox, oy, sx, sy) = crate::tty::life::window_offset(core, c);
+    (ox, oy, sx, sy)
 }
 pub fn tty_output_left(core: &Core, c: ClientId) -> usize {
-    todo!("S9: EVBUFFER_LENGTH(tty->out)")
+    crate::tty::life::output_left(core, c)
 }
 pub fn tty_region_off(core: &mut Core, c: ClientId) {
-    todo!("S9: tty_region_off")
+    crate::tty::life::region_off(core, c)
 }
 pub fn tty_margin_off(core: &mut Core, c: ClientId) {
-    todo!("S9: tty_margin_off")
+    crate::tty::life::margin_off(core, c)
 }
 pub fn tty_cursor(core: &mut Core, c: ClientId, x: u32, y: u32) {
-    todo!("S9: tty_cursor")
+    crate::tty::life::cursor(core, c, x, y)
 }
+/// The cursor's style and colour come from the screen the mode is (a pane's, its mode's
+/// while it has one; the prompt's line). An overlay's screen is the overlay's own, out of
+/// reach here, so its cursor keeps the style it has.
 pub fn tty_update_mode(core: &mut Core, c: ClientId, mode: i32, screen: CursorScreen) {
-    todo!("S9: tty_update_mode")
+    use crate::tty::cmd::{screen_cursor, Src};
+    let cursor = match screen {
+        CursorScreen::Pane(wp) => screen_cursor(core, Src::Pane(wp)),
+        CursorScreen::Prompt => crate::ui::status::of(core, c).active.as_ref().map(crate::tty::out::ScreenCursor::of),
+        CursorScreen::None | CursorScreen::Overlay => None,
+    };
+    if let Some(mut t) = crate::tty::out::T::new(core, c) {
+        t.update_mode(mode, cursor.as_ref());
+    }
 }
 pub fn tty_reset(core: &mut Core, c: ClientId) {
-    todo!("S9: tty_reset")
+    crate::tty::life::reset(core, c)
 }
 pub fn tty_sync_end(core: &mut Core, c: ClientId) {
-    todo!("S9: tty_sync_end")
+    crate::tty::life::sync_end(core, c)
 }
 /// TTY_BLOCK taken off for the reset, given back after.
 pub fn tty_take_block(core: &mut Core, c: ClientId) -> bool {
-    todo!("S9: tty->flags & TTY_BLOCK, cleared")
+    crate::tty::life::take_block(core, c)
 }
 pub fn tty_restore_block(core: &mut Core, c: ClientId, block: bool) {
-    todo!("S9: tty->flags |= TTY_BLOCK")
+    crate::tty::life::restore_block(core, c, block)
 }
 /// The redraw's terminal flags: frozen, no cursor (check_redraw); what to put back.
 pub fn tty_begin_redraw(core: &mut Core, c: ClientId) -> u32 {
-    todo!("S9: tty->flags = (flags & ~(BLOCK|FREEZE)) | NOCURSOR")
+    crate::tty::life::begin_redraw(core, c)
 }
 pub fn tty_end_redraw(core: &mut Core, c: ClientId, saved: u32) {
-    todo!("S9: tty_update_mode(tty, mode, NULL) and the flags put back")
+    crate::tty::life::end_redraw(core, c, saved)
 }
 pub fn tty_set_path(core: &mut Core, c: ClientId, path: &str) {
-    todo!("S9: tty_set_path")
+    crate::tty::life::set_path(core, c, path)
 }
 pub fn tty_clipboard_answered(core: &mut Core, c: ClientId, data: &[u8]) {
-    todo!("S9: TTY_OSC52QUERY: paste_add and the clipboard timer off")
+    crate::tty::life::clipboard_answered(core, c, data)
 }
 /// The features -T and -2 name, as a client sends them (tty_add_features).
 pub fn tty_features(names: &[String]) -> i32 {
     if names.is_empty() {
         return 0;
     }
-    todo!("S9: tty_add_features")
+    crate::tty::life::features_from_names(names)
 }
 pub fn window_backend_exit(core: &mut Core, c: ClientId) {
     use crate::draw::Leaving as D;
@@ -554,7 +620,19 @@ pub fn queue_waits_last(core: &Core, item: &Item, done: fn(&mut Core, &mut Item)
     crate::command::queue::Queue::waits_last(core, item.id, callback_name(done))
 }
 pub fn default_client_command(core: &Core) -> Vec<Request> {
-    todo!("S5/S4: options_get_command(global_options, default-client-command)")
+    // Its requests in order; a handler is no request a client sends.
+    fn requests(actions: &[Action], out: &mut Vec<Request>) {
+        for a in actions {
+            match a {
+                Action::Request(r) => out.push(r.clone()),
+                Action::Sequence(v) => requests(v, out),
+                Action::Handler(_) => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    requests(options::get_commands(core, Place::Server, "default-client-command"), &mut out);
+    out
 }
 /// The entry a request runs, from its command name.
 fn entry(core: &Core, r: &Request) -> Option<&'static crate::command::CommandEntry> {
@@ -601,7 +679,7 @@ pub fn key_bindings_global(core: &mut Core, key: crate::keys::KeyCode) {
     crate::keys::bindings::global(core, key)
 }
 pub fn wait_for_flush(core: &mut Core) {
-    todo!("S7c: cmd_wait_for_flush")
+    crate::commands::channel::flush(core)
 }
 pub fn wait_for_cancel(core: &mut Core, c: ClientId) -> bool {
     todo!("S7c: cmd_wait_for_cancel")
@@ -610,7 +688,7 @@ pub fn wait_for_cancel(core: &mut Core, c: ClientId) -> bool {
 // Restore and the move (S10, R5), flight (R4), the platform (P1), the entry (E1).
 
 pub fn session_set_stop(core: &mut Core) {
-    todo!("S10: session_set_stop")
+    crate::restore::set::stop(core)
 }
 pub fn session_set_hold(core: &mut Core, item: &Item, c: ClientId) -> Result<bool, String> {
     crate::restore::set::hold(core, item, c)
@@ -630,10 +708,13 @@ pub fn status_message_set_with(
     crate::ui::status::message_set(core, Some(c), delay as i64, ignore_styles, ignore_keys, no_freeze, text)
 }
 pub fn find_best_client(core: &Core) -> Option<ClientId> {
-    todo!("S5: cmd_find_best_client")
+    crate::command::find::best_client(core, None)
 }
 pub fn key_bindings_press(core: &mut Core, c: ClientId, key: crate::keys::KeyCode) {
-    todo!("S5: key_bindings_dispatch of the root table's binding with no item")
+    if let Some(b) = crate::keys::bindings::get(core, "root", key).cloned() {
+        let event = crate::keys::KeyEvent::of_key(key);
+        crate::keys::bindings::dispatch(core, &b, None, Some(c), Some(event), None, false);
+    }
 }
 pub fn status_message_set(core: &mut Core, c: ClientId, text: &str) {
     crate::ui::status::message_set(core, Some(c), -1, false, false, false, text)
@@ -642,7 +723,10 @@ pub fn session_set_offer_soon(core: &mut Core) {
     crate::restore::set::offer_soon(core)
 }
 pub fn handover_restore_run(core: &mut Core) -> Result<ordos_platform::ipc::Listener, String> {
-    todo!("S10/R5: handover_restore_run, then server_own_endpoint")
+    if let Some(restore) = core.registry.restore {
+        restore(core);
+    }
+    core.server.listener.take().ok_or_else(|| "can't take the server over".to_string())
 }
 pub fn server_crashing(why: &str) {
     todo!("R4: server_crashing")
@@ -651,13 +735,13 @@ pub fn client_server_lost() {
     todo!("R4: EVENT_SERVER_LOST in the client")
 }
 pub fn raise_client_session(core: &mut Core, c: ClientId, s: SessionId, first: bool) {
-    todo!("S0: EVENT_CLIENT_SESSION")
+    core.raise(crate::events::Event::ClientSession { client: c, session: s, first })
 }
 pub fn raise_client_redrawn(core: &mut Core, c: ClientId) {
-    todo!("S0: EVENT_CLIENT_REDRAWN")
+    core.raise(crate::events::Event::ClientRedrawn(c))
 }
 pub fn raise_drawn(core: &mut Core) {
-    todo!("S0: EVENT_DRAWN")
+    core.raise(crate::events::Event::Drawn)
 }
 /// A timer of another area's kind.
 pub fn timer(core: &mut Core, kind: u8, n: u32) {
@@ -682,16 +766,33 @@ pub fn register_all(core: &mut Core) {
     }
 }
 pub fn recreate_socket(core: &mut Core) {
-    todo!("P1: SIGUSR1's new listening socket")
+    if core.server.listener.is_none() {
+        return;
+    }
+    core.server.listener = None;
+    let path = core.server.socket_path.clone();
+    match ordos_platform::ipc::Listener::listen(&path, core.reactor.sender()) {
+        Ok(l) => {
+            core.server.listener = Some(l);
+            super::update_socket(core);
+        }
+        Err(e) => crate::log_debug!("error creating server socket for {path} ({e})"),
+    }
 }
 pub fn pane_job_end(core: &mut Core, pid: u32) {
-    todo!("P1: win32_pane_job_end")
+    let _ = core;
+    #[cfg(windows)]
+    ordos_platform::jobs::end(pid);
+    #[cfg(not(windows))]
+    let _ = pid;
 }
 pub fn pane_jobs_end_all(core: &mut Core) {
-    todo!("P1: win32_pane_jobs_end_all")
+    let _ = core;
+    #[cfg(windows)]
+    ordos_platform::jobs::end_all();
 }
 pub fn desktop_modifiers_held(modifiers: u64) -> bool {
-    todo!("P1: desktop_modifiers_held")
+    ordos_platform::desktop::modifiers_held(modifiers)
 }
 pub fn caller_world() -> Option<String> {
     todo!("the language's client: the world that claims this process (tmux_set_caller_world)")
@@ -707,20 +808,35 @@ pub fn client_signals(handler: Box<dyn Fn(i32) + Send>) {
     todo!("P1: the client's SIGTERM, SIGHUP, SIGCONT and SIGWINCH (Windows: console events, the size poll)")
 }
 pub fn terminal_size() -> Option<(u32, u32)> {
-    todo!("P1: the console's or tty's size")
+    ordos_platform::tty::size().map(|(cols, rows, _, _)| (cols as u32, rows as u32))
 }
 pub fn terminal_raw(on: bool) {
-    todo!("P1: win32_tty_raw_mode / restore, termios raw / restore")
+    // What the terminal was before raw mode, for its restore.
+    static SAVED: std::sync::Mutex<Option<ordos_platform::tty::Saved>> = std::sync::Mutex::new(None);
+    let mut saved = SAVED.lock().unwrap_or_else(|e| e.into_inner());
+    if on {
+        if saved.is_none() {
+            if let Ok(s) = ordos_platform::tty::raw_mode() {
+                *saved = Some(s);
+            }
+        }
+    } else if let Some(s) = saved.take() {
+        ordos_platform::tty::restore(&s);
+    }
 }
 pub fn cancel_stdin_read() {
     todo!("P1: CancelIoEx on the console's input")
 }
 pub fn suspend_self() {
-    todo!("P1: SIGTSTP to this process (none on Windows)")
+    #[cfg(unix)]
+    let _ = ordos_platform::process::kill(std::process::id(), ordos_platform::signal::SIGTSTP);
 }
 pub fn hangup_parent() {
-    todo!("P1: kill(getppid(), SIGHUP) when the parent is not init")
+    let parent = ordos_platform::process::pid_parent(std::process::id());
+    if parent > 1 {
+        let _ = ordos_platform::process::kill(parent, ordos_platform::signal::SIGHUP);
+    }
 }
 pub fn shell_command_flag(shell: &str) -> String {
-    todo!("P1: win32_shell_command_flag / -c")
+    ordos_platform::process::shell_command_flag(shell).to_string()
 }
