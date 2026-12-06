@@ -242,6 +242,7 @@ dependencies = [
  "ordos-roles",
  "ordos-sessions",
  "ordos-window-link",
+ "prost",
 ]
 
 [[package]]
