@@ -240,6 +240,16 @@ pub fn handing_over(core: &Core) -> bool {
 pub fn old_client(core: &Core, c: ClientId) -> Option<Vec<u8>> {
     core.restore.handover.old_client(c.0).map(<[u8]>::to_vec)
 }
+/// Holds a client past its connection, so its queue lives on (client_hold, as a C queue item's
+/// reference on its client did).
+pub fn client_hold(core: &mut Core, c: ClientId) {
+    ordos_sessions::server::client::hold(core, c)
+}
+/// Lets a held client go (client_release): the last reference frees it and its queue.
+pub fn client_release(core: &mut Core, c: ClientId) {
+    ordos_sessions::server::client::release(core, c)
+}
+
 /// The process holding a process's job (win32_job_holder): 0 for none.
 #[cfg(windows)]
 pub fn job_holder(pid: u32) -> u32 {

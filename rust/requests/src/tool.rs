@@ -598,6 +598,9 @@ pub fn lost(core: &mut Core, c: ClientId) {
         }
     }
     if Queue::drop_commands(core, c) {
+        // What runs keeps the client, and so its queue, until it ends: the C's queue items each
+        // held their client; here the gone list holds it, so the move waits for it (busy).
+        seams::client_hold(core, c);
         seams::state_mut(core).gone.push(c);
     }
 }
@@ -609,6 +612,7 @@ pub fn loop_pass(core: &mut Core) {
         Queue::next(core, Some(c));
         if Queue::is_empty(core, Some(c)) {
             seams::state_mut(core).gone.retain(|g| *g != c);
+            seams::client_release(core, c);
         }
     }
 }
