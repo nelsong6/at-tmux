@@ -1040,6 +1040,9 @@ fn the_move_registers_its_parts() {
 #[test]
 fn a_recorded_c_stream_restores_with_the_real_parts() {
     let Ok(path) = std::env::var("V5_STREAM") else { return };
+    ordos_sessions::server::log::set_crash_hook(|why| {
+        eprintln!("fatal: {why}\n{}", std::backtrace::Backtrace::force_capture())
+    });
     let data = std::fs::read(path).unwrap();
     let mut h = Host1::new();
     ordos_sessions::commands::register(&mut h.core.registry);
