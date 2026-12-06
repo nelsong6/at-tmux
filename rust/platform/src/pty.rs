@@ -29,7 +29,9 @@ enum Sink {
 
 /// What the reader and writer threads share with the pane.
 struct Shared {
-    id: SourceId,
+    /// The number its output goes to the loop under; a retag moves it (a popup's program
+    /// becoming a pane's).
+    id: AtomicU64,
     sink: Mutex<Sink>,
     closing: AtomicBool,
     /// When the write under way began ([`crate::timer_ms`]), or 0.
@@ -43,7 +45,7 @@ struct Shared {
 impl Shared {
     fn new(id: SourceId, to_loop: Sender<Input>) -> Arc<Shared> {
         Arc::new(Shared {
-            id,
+            id: AtomicU64::new(id),
             sink: Mutex::new(Sink::Loop(to_loop)),
             closing: AtomicBool::new(false),
             input_since: AtomicU64::new(0),
@@ -56,7 +58,7 @@ impl Shared {
     fn deliver(&self, bytes: Option<Vec<u8>>) -> bool {
         let mut sink = self.sink.lock().unwrap_or_else(|e| e.into_inner());
         match &mut *sink {
-            Sink::Loop(tx) => tx.send(Input::PaneOutput(self.id, bytes)).is_ok(),
+            Sink::Loop(tx) => tx.send(Input::PaneOutput(self.id.load(Ordering::SeqCst), bytes)).is_ok(),
             Sink::Hold(buf) => {
                 if let Some(b) = bytes {
                     buf.extend_from_slice(&b);
@@ -110,6 +112,13 @@ pub struct Pty {
 }
 
 impl Pty {
+    /// Its output goes to the loop as `id` from now on (popup.c's job_transfer: a popup's
+    /// program moved into a pane keeps its console and reader).
+    pub fn retag(&mut self, id: SourceId) {
+        self.id = id;
+        self.shared.id.store(id, Ordering::SeqCst);
+    }
+
     /// Starts `spawn` on a new terminal of `cols` x `rows`, its output read into the loop as `id`.
     pub fn open(
         id: SourceId,

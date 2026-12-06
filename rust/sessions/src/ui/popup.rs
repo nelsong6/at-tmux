@@ -619,7 +619,7 @@ impl Overlay for PopupOverlay {
         }
         if let Some(item) = pd.item.take() {
             // A tool's popup is answered as it closes, with its status.
-            seams::answer_popup_closed(core, item, pd.status);
+            seams::answer_popup_closed(core, item, pd.status, &pd.output);
             Queue::continue_item(core, item);
         }
         match pd.program.take() {
@@ -872,8 +872,13 @@ pub fn exit_status(wait_status: i32) -> i32 {
 /// popup_program_exited): the popup closes if its flags say so. `wait_status` is a wait
 /// status; `output` what a resident wrote to its standard output.
 pub fn program_exited(core: &mut Core, popup: u64, wait_status: i32, output: &[u8]) {
+    program_ended(core, popup, exit_status(wait_status), output);
+}
+
+/// The same with the status worked out (an exit code, or the signal that ended it).
+pub fn program_ended(core: &mut Core, popup: u64, status: i32, output: &[u8]) {
     let Some(close) = with(core, popup, |_, pd| {
-        pd.status = exit_status(wait_status);
+        pd.status = status;
         pd.output.extend_from_slice(output);
         pd.program = None;
         pd.flags & CLOSEEXIT != 0
