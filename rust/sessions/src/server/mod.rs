@@ -547,8 +547,18 @@ pub fn accept(core: &mut Core, mut conn: ordos_platform::ipc::Connection) {
         return;
     }
     let low = conn.low_trust;
-    let source = conn.id;
     let c = client::create(core, Some(peer::Peer::new(conn)));
+    // Nothing is read from a connection until the loop gives it its number.
+    let source = Source::Client(c).encode();
+    let sender = core.reactor.sender();
+    let started = core
+        .clients
+        .get_mut(&c)
+        .and_then(|cl| cl.peer.as_mut())
+        .map(|p| p.conn.start(source, sender));
+    if let Some(Err(e)) = started {
+        crate::log_debug!("client {}: can't read its connection: {e}", c.0);
+    }
     core.server.sources.insert(source, c);
     if low {
         if let Some(cl) = core.clients.get_mut(&c) {
