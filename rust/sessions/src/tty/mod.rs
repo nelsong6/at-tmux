@@ -13,6 +13,10 @@ use crate::draw::{CursorStyle, DrawBackend};
 use crate::ids::{ClientId, ImageId, PaneId};
 use crate::screen::Cell;
 
+pub mod acs;
+pub mod features;
+pub mod keys;
+mod seams;
 pub mod term;
 
 /// TTY_* flags.
@@ -91,29 +95,66 @@ pub struct Tty {
     pub last_cell: Cell,
 
     /// Line size (grid line flags' SIZE bits) of each terminal row, once one is used.
-    pub line_sizes: Vec<i32>,
+    pub line_sizes: Option<Vec<i32>>,
 
     /// [`flags`].
     pub flags: i32,
     pub term: Option<term::Term>,
 
-    pub mouse_last_x: u32,
-    pub mouse_last_y: u32,
-    pub mouse_last_b: u32,
-    pub mouse_drag_flag: i32,
-    pub mouse_scrolling_flag: bool,
-    pub mouse_slider_mpos: i32,
-    pub mouse_drag_update: Option<MouseDragFn>,
-    pub mouse_drag_release: Option<MouseDragFn>,
-
+    /// The key tree its keys are looked up in (tty-keys.c).
+    pub key_tree: keys::KeyTree,
+    /// The terminal's erase character, read as Backspace (tio.c_cc[VERASE]; 0 for none).
+    pub verase: u8,
+    /// What the terminal called itself in its XTVERSION reply (c->term_type).
+    pub term_type: Option<String>,
+    /// What was discarded for this client over its life (c->discarded, client_discarded).
+    pub client_discarded: usize,
     /// The ms the key timer was started with.
     pub key_delay: u32,
 }
 
-/// A drag's update or release (tty->mouse_drag_update, mouse_drag_release).
-pub type MouseDragFn = fn(&mut crate::Core, ClientId, &crate::keys::Mouse);
-
 impl Tty {
+    /// Calls the client's backend, if it has one, with the terminal model filled from this tty
+    /// and what the backend changed read back (draw.h's draw_terminal_* facts): the cursor,
+    /// started, blocked, inherited, cells discarded. S9's tty functions draw through it.
+    pub fn with_backend<R>(
+        &mut self,
+        f: impl FnOnce(&mut dyn DrawBackend, &mut crate::draw::DrawTerminal) -> R,
+    ) -> Option<R> {
+        let mut backend = self.backend.take()?;
+        let mut dt = crate::draw::DrawTerminal {
+            sx: self.sx,
+            sy: self.sy,
+            xpixel: self.xpixel,
+            ypixel: self.ypixel,
+            cx: self.cx,
+            cy: self.cy,
+            rupper: self.rupper,
+            rlower: self.rlower,
+            rleft: self.rleft,
+            rright: self.rright,
+            mode: self.mode,
+            cstyle: self.cstyle,
+            ccolour: self.ccolour,
+            started: self.flags & flags::STARTED != 0,
+            blocked: self.flags & flags::BLOCK != 0,
+            inherited: self.flags & flags::INHERITED != 0,
+            ..Default::default()
+        };
+        let result = f(backend.as_mut(), &mut dt);
+        self.cx = dt.cx;
+        self.cy = dt.cy;
+        self.discarded += dt.discarding as usize;
+        if dt.blocked {
+            self.flags |= flags::BLOCK;
+        }
+        if !dt.inherited {
+            self.flags &= !flags::INHERITED;
+        }
+        self.backend = Some(backend);
+        Some(result)
+    }
+
     /// A closed terminal for a client (tty_init's state before tty_open).
     pub fn new(client: ClientId) -> Self {
         // tty_init's state: zeroed, the default cursor, no cursor colour, default colours.
@@ -148,17 +189,13 @@ impl Tty {
             discarded: 0,
             cell: Cell::default(),
             last_cell: Cell::default(),
-            line_sizes: Vec::new(),
+            line_sizes: None,
             flags: 0,
             term: None,
-            mouse_last_x: 0,
-            mouse_last_y: 0,
-            mouse_last_b: 0,
-            mouse_drag_flag: 0,
-            mouse_scrolling_flag: false,
-            mouse_slider_mpos: 0,
-            mouse_drag_update: None,
-            mouse_drag_release: None,
+            key_tree: keys::KeyTree::default(),
+            verase: 0x7f,
+            term_type: None,
+            client_discarded: 0,
             key_delay: 0,
         }
     }
@@ -268,4 +305,223 @@ pub struct TtyCtx {
 /// Runs a command on every client its context's callback draws for (tty_write).
 pub fn write(core: &mut crate::Core, cmd: TtyCmd, ctx: &mut TtyCtx) {
     todo!("S9: tty_write and tty_cmd_*")
+}
+
+/// The timers a client's terminal owns, by their kind in Source::Timer (S9's range is
+/// 0x70..0x7f); n is the client.
+pub mod timers {
+    /// The key timer: a partial sequence's wait (tty->key_timer).
+    pub const KEY: u8 = 0x70;
+    /// The start timer: what the terminal was asked at start has had its time (start_timer).
+    pub const START: u8 = 0x71;
+    /// The clipboard query's wait (clipboard_timer).
+    pub const CLIPBOARD: u8 = 0x72;
+    /// The block timer: output dropped while the terminal couldn't keep up (tty->timer).
+    pub const BLOCK: u8 = 0x73;
+}
+
+/// How long after the last query or reply a terminal counts as answering (s).
+pub const QUERY_TIMEOUT: u64 = 5;
+/// The block timer's interval (us).
+pub const BLOCK_INTERVAL: u32 = 100_000;
+
+fn timer_id(c: ClientId, kind: u8) -> u64 {
+    crate::ids::Source::Timer { kind, n: c.0 }.encode()
+}
+
+pub(crate) fn timer_add(core: &mut crate::Core, c: ClientId, kind: u8, after: std::time::Duration) {
+    core.reactor.timer(timer_id(c, kind), after);
+}
+
+pub(crate) fn timer_del(core: &mut crate::Core, c: ClientId, kind: u8) {
+    core.reactor.cancel_timer(timer_id(c, kind));
+}
+
+pub(crate) fn timer_pending(core: &crate::Core, c: ClientId, kind: u8) -> bool {
+    core.reactor.timer_pending(timer_id(c, kind))
+}
+
+/// One of the terminal's timers fired (S6's loop calls this for kinds 0x70..0x7f).
+pub fn timer(core: &mut crate::Core, kind: u8, n: u32) {
+    let c = ClientId(n);
+    match kind {
+        timers::KEY => keys::timer(core, c),
+        timers::START => start_timer(core, c),
+        timers::CLIPBOARD => clipboard_timer(core, c),
+        timers::BLOCK => block_timer(core, c),
+        _ => {}
+    }
+}
+
+/// A query went to the terminal, or a reply came from it (tty_exchanged). Over SSH to a
+/// Windows PC a second copy of a reply can follow the first, in pieces or with its start lost
+/// (TMUX-258), which the key reader watches for while the terminal is answering.
+pub fn exchanged(tty: &mut Tty) {
+    tty.last_exchange = ordos_platform::timer_ms().max(1);
+}
+
+/// Whether a query or a reply went either way in the last QUERY_TIMEOUT seconds
+/// (tty_exchange_recent).
+pub fn exchange_recent(tty: &Tty) -> bool {
+    tty.last_exchange != 0
+        && ordos_platform::timer_ms().saturating_sub(tty.last_exchange) < QUERY_TIMEOUT * 1000
+}
+
+/// Whether left and right margins are used: the terminal has DECSLRM and no row is double
+/// size (tty_use_margin).
+pub fn use_margin(tty: &Tty) -> bool {
+    tty.term
+        .as_ref()
+        .is_some_and(|t| t.flags & term::flags::DECSLRM != 0)
+        && tty.flags & flags::LINESIZED == 0
+}
+
+/// Sets the terminal's size (tty_set_size): its cells and a cell's pixels; each row's size is
+/// forgotten until next drawn. The client keeps a copy S6 reads.
+pub fn set_size(core: &mut crate::Core, c: ClientId, sx: u32, sy: u32, xpixel: u32, ypixel: u32) {
+    let Some(cl) = core.clients.get_mut(&c) else {
+        return;
+    };
+    let tty = &mut cl.tty;
+    tty.sx = sx;
+    tty.sy = sy;
+    tty.xpixel = xpixel;
+    tty.ypixel = ypixel;
+    reset_line_sizes(tty);
+    cl.sx = sx;
+    cl.sy = sy;
+    cl.xpixel = xpixel;
+    cl.ypixel = ypixel;
+}
+
+/// Forgets the size of every row; the next full draw of each sets it (tty_reset_line_sizes).
+fn reset_line_sizes(tty: &mut Tty) {
+    if let Some(sizes) = tty.line_sizes.as_mut() {
+        *sizes = vec![-1; tty.sy as usize];
+    }
+}
+
+/// A row's line size, or -1 if not known (tty_get_line_size).
+pub fn get_line_size(tty: &Tty, py: u32) -> i32 {
+    match tty.line_sizes.as_ref() {
+        None => 0,
+        Some(sizes) => sizes.get(py as usize).copied().unwrap_or(-1),
+    }
+}
+
+/// Stops holding a new client's size out of window sizing: its terminal has said how big its
+/// cells are, or shown it won't (tty_cell_size_known).
+pub fn cell_size_known(core: &mut crate::Core, c: ClientId) {
+    let Some(cl) = core.clients.get_mut(&c) else {
+        return;
+    };
+    if cl.tty.flags & flags::CELLWAIT == 0 {
+        return;
+    }
+    cl.tty.flags &= !flags::CELLWAIT;
+    cl.cell_wait = false;
+    crate::server::seams::recalculate_sizes(core);
+}
+
+/// Draws through the client's backend (the window's cells) with the terminal model filled and
+/// read back, as draw.h's draw_terminal_* calls had it: what its connection hasn't sent yet
+/// before; after, its frames sent as MSG_WINDOW and handed to the taps, a drawing it started
+/// begun, and a block it asked for taken. None when the client has no backend.
+pub fn draw<R>(
+    core: &mut crate::Core,
+    c: ClientId,
+    f: impl FnOnce(&mut dyn DrawBackend, &mut crate::draw::DrawTerminal) -> R,
+) -> Option<R> {
+    let queued = seams::connection_queued(core, c);
+    let cl = core.clients.get_mut(&c)?;
+    let was_started = cl.tty.flags & flags::STARTED != 0;
+    let margins = use_margin(&cl.tty);
+    let mut block = None;
+    let mut started = was_started;
+    let mut frames = Vec::new();
+    let result = cl.tty.with_backend(|backend, dt| {
+        dt.queued = queued;
+        dt.margins = margins;
+        let r = f(backend, dt);
+        block = dt.block;
+        started = dt.started;
+        frames = backend.outgoing();
+        r
+    })?;
+    for frame in &frames {
+        cl.send(crate::server::proto::MSG_WINDOW, frame);
+    }
+    seams::taps_sent_cells(core, c, &frames);
+    if started && !was_started {
+        // draw_terminal_begin: started, and nothing known of what it shows.
+        if let Some(cl) = core.clients.get_mut(&c) {
+            cl.tty.flags |= flags::STARTED;
+        }
+        invalidate(core, c);
+    }
+    if let Some((cells, usec)) = block {
+        block_for(core, c, cells, usec);
+    }
+    Some(result)
+}
+
+/// It can't keep up: what was not sent is dropped (counted for the client), nothing more is
+/// drawn for `usec`, then it is drawn again whole (draw_terminal_block).
+pub fn block_for(core: &mut crate::Core, c: ClientId, discarded: usize, usec: u32) {
+    let Some(cl) = core.clients.get_mut(&c) else {
+        return;
+    };
+    cl.tty.client_discarded += discarded;
+    cl.tty.flags |= flags::BLOCK;
+    cl.tty.discarded = 0;
+    timer_add(
+        core,
+        c,
+        timers::BLOCK,
+        std::time::Duration::from_micros(usec as u64),
+    );
+}
+
+/// The client's window backend says why it leaves (S6's window_backend_exit).
+pub fn backend_exit(core: &mut crate::Core, c: ClientId, leaving: crate::draw::Leaving) {
+    draw(core, c, |b, dt| b.exit(dt, leaving));
+}
+
+// tty.c, ported next.
+
+pub fn invalidate(core: &mut crate::Core, c: ClientId) {
+    todo!("S9: tty_invalidate")
+}
+pub fn update_features(core: &mut crate::Core, c: ClientId) {
+    todo!("S9: tty_update_features")
+}
+pub fn ask_theme(core: &mut crate::Core, c: ClientId, force: bool) {
+    todo!("S9: tty_ask_theme")
+}
+pub fn puts(core: &mut crate::Core, c: ClientId, s: &[u8]) {
+    todo!("S9: tty_puts")
+}
+/// Reads what is waiting before the key timer decides (tty_read_waiting).
+pub fn read_waiting(core: &mut crate::Core, c: ClientId) {
+    let bytes = seams::read_waiting(core, c);
+    if bytes.is_empty() {
+        return;
+    }
+    if let Some(cl) = core.clients.get_mut(&c) {
+        ordos_platform::debug(&format!(
+            "{}: read {} bytes waiting at the key timer",
+            cl.name,
+            bytes.len()
+        ));
+        cl.tty.input.extend_from_slice(&bytes);
+    }
+}
+fn start_timer(core: &mut crate::Core, c: ClientId) {
+    todo!("S9: tty_start_timer_callback")
+}
+fn clipboard_timer(core: &mut crate::Core, c: ClientId) {
+    todo!("S9: tty_clipboard_query_callback")
+}
+fn block_timer(core: &mut crate::Core, c: ClientId) {
+    todo!("S9: tty_timer_callback")
 }

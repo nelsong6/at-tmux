@@ -12,6 +12,7 @@ pub mod acl;
 pub mod cfg;
 pub mod cli;
 pub mod client;
+pub mod client_hooks;
 pub mod dispatch;
 pub mod file;
 pub mod fns;
@@ -93,6 +94,11 @@ pub struct State {
     pub sources: HashMap<SourceId, ClientId>,
     /// Clients whose last reference went, freed at the end of the pass.
     pub freed: Vec<ClientId>,
+    /// Clients gone from the list and still referenced (a file, a hold): their number still
+    /// finds them (client_held) until released.
+    pub dead: std::collections::BTreeMap<ClientId, client::Client>,
+    /// The piece that knows a client's caller's pane (client_caller_register).
+    pub caller: Option<fn(&Core, ClientId) -> Option<PaneId>>,
     pub listener: Option<ordos_platform::ipc::Listener>,
     /// Socket permissions last set from whether a session is attached (-1: none yet).
     pub socket_attached: Option<bool>,
@@ -214,7 +220,7 @@ fn server_start(o: start::Options, path: String) -> i32 {
     seams::register_all(&mut core);
     core.registry.gate = Some(low::gate);
     core.queue.outlet = Some(outlet());
-    seams::server_init(&mut core, &o);
+    server_init(&mut core);
     log::open("server");
     crate::log_debug!(
         "server started ({}): version {}, socket {}, protocol {}",
@@ -255,7 +261,7 @@ fn server_start(o: start::Options, path: String) -> i32 {
     core.reactor
         .timer(client::timer::id(client::timer::TIDY, 0), Duration::from_secs(3600));
     acl::init(&mut core);
-    core.raise(Event::ServerStarted);
+    core.raise(Event::ServerStarted { handed_over: handed });
     core.raise(Event::Listening);
     if launched {
         cli::say_listening();
@@ -282,8 +288,41 @@ fn server_start(o: start::Options, path: String) -> i32 {
     seams::status_prompt_save_history(&mut core);
     core.server.listener = None;
     seams::pane_jobs_end_all(&mut core);
-    core.raise(Event::ServerEnding);
+    core.raise(Event::ServerEnding {
+        handed: None,
+        why: "the server exited".to_string(),
+    });
     0
+}
+
+/// The global options at their defaults and the hand-over's record of them, then what
+/// tmux_main set from the environment: the default shell, and the editor's keys
+/// (tmux_options_init, tmux_main).
+fn server_init(core: &mut Core) {
+    use crate::options::{self, Place};
+    options::fill_globals(core);
+    options::set_string(core, Place::GlobalSession, "default-shell", false, &start::get_shell());
+    let editor = std::env::var("VISUAL").or_else(|_| std::env::var("EDITOR"));
+    if let Ok(s) = editor {
+        options::set_string(core, Place::Server, "editor", false, &s);
+        let name = s.rsplit('/').next().unwrap_or(&s);
+        // MODEKEY_VI or MODEKEY_EMACS.
+        let keys = if name.contains("vi") { 1 } else { 0 };
+        options::set_number(core, Place::GlobalSession, "status-keys", keys);
+        options::set_number(core, Place::GlobalTab, "mode-keys", keys);
+    }
+    options::upgrade::baseline(core);
+    // key-table: every client goes back to its default table (options_push_changes).
+    core.registry.listen(Box::new(|core, event| {
+        if let Event::OptionApplied { name } = event {
+            if name == "key-table" {
+                let clients: Vec<ClientId> = core.clients.keys().copied().collect();
+                for c in clients {
+                    client::set_key_table(core, c, None);
+                }
+            }
+        }
+    }));
 }
 
 /// What the queue delivers to the server (S5's Outlet).
@@ -328,7 +367,7 @@ pub fn handle(core: &mut Core, input: Input) {
         }
         Input::Exited { pid, status } => child_exited(core, pid, status),
         Input::Timer(id) => timer(core, id),
-        Input::GlobalKey(key) => seams::key_bindings_global(core, key),
+        Input::GlobalKey { key, .. } => seams::key_bindings_global(core, key),
         Input::Signal(sig) => server_signal(core, sig),
         Input::Wake => {}
     }
@@ -351,8 +390,15 @@ fn timer(core: &mut Core, id: SourceId) {
             core.server.redraw_deferred = false;
         }
         ACCEPT => {}
+        // Each area's kinds: S3 1-6, S8b 16-19, S10 20-24 (restore::set, at its merge),
+        // flight 32 and other pieces' through the registry, S6 0x60-0x67 above, S9 0x70-0x7f.
         1..=6 => crate::objects::timer(core, kind, n),
-        _ => seams::timer(core, kind, n),
+        16..=19 => crate::ui::timer(core, kind, n),
+        0x70..=0x7f => crate::tty::timer(core, kind, n),
+        _ => match core.registry.timers.iter().find(|(k, _)| *k == kind) {
+            Some(&(_, fire)) => fire(core, n),
+            None => seams::timer(core, kind, n),
+        },
     }
 }
 
@@ -373,7 +419,11 @@ pub fn server_loop(core: &mut Core) -> bool {
     crate::command::queue::Queue::run(core);
     redraw::client_loop(core);
     for text in log::take_errors() {
-        core.raise(Event::ErrorLogged { text });
+        core.raise(Event::ErrorLogged { text, fields: Vec::new() });
+    }
+    // A time format strftime couldn't expand, said once in the messages (win32-strftime.sh).
+    for text in crate::format::time::take_reports() {
+        add_message(core, &text);
     }
     reap_peers(core);
     client::free_unreferenced(core);

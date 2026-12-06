@@ -16,17 +16,7 @@ pub fn core() -> Core {
 }
 
 fn screen() -> Screen {
-    Screen {
-        grid: Grid::default(),
-        saved_grid: None,
-        cx: 0,
-        cy: 0,
-        title: String::new(),
-        path: String::new(),
-        mode: 0,
-        rupper: 0,
-        rlower: 0,
-    }
+    Screen::new(1, 1, 0)
 }
 
 /// A session named `name` whose activity is `age` seconds before the epoch's first day.
@@ -145,6 +135,7 @@ fn pane(id: PaneId, tab: TabId, xoff: u32) -> Pane {
         pty: None,
         resize_queue: Vec::new(),
         input: None,
+        kitty: Default::default(),
         at_spare_row: 0,
         base: screen(),
         held: None,
@@ -159,8 +150,8 @@ fn pane(id: PaneId, tab: TabId, xoff: u32) -> Pane {
         border_cell: None,
         control_bg: 0,
         control_fg: 0,
-        scrollbar_width: 0,
-        scrollbar_pad: 0,
+        scrollbar_style: crate::screen::style::scrollbar_style(None),
+        palette: crate::screen::colour::Palette::new(),
         pipe: None,
     }
 }
