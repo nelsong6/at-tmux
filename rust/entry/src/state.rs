@@ -126,12 +126,14 @@ pub fn mouse_hyperlink(core: &Core, item: &Item) -> Option<String> {
 /// This world is the person's own `at` world (at-defaults' AT_SERVER: the socket's label ends
 /// in `-at`, or is `at` on Unix), not a throwaway or test world.
 pub fn is_at_world(core: &Core) -> bool {
-    todo!("S6: the server's label")
+    let label = &core.server.socket_path;
+    label.ends_with("-at") || (cfg!(unix) && label.ends_with("/at"))
 }
 
 /// The marked pane (server.c's marked_pane).
 pub fn marked_pane(core: &Core) -> Option<PaneId> {
-    todo!("S6: server::State's marked pane")
+    let m = core.server.marked?;
+    core.pane(m.pane).map(|_| m.pane)
 }
 
 /// `#{pane_index}`: the pane's place in its tab, from pane-base-index.
