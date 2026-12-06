@@ -19,6 +19,10 @@ pub mod seams;
 pub(crate) mod tests;
 pub mod time;
 
+/// A value typed as its field's function or its option's table types it (struct
+/// format_value, ordos/format.h's format_typed): what a tool's Query and List records read.
+pub use fields::Value as Typed;
+
 use crate::ids::*;
 use crate::options::Place;
 use std::collections::BTreeMap;

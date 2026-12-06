@@ -348,3 +348,17 @@ fn the_move_carries_what_changed() {
     let mut o = r.obj().unwrap();
     assert_eq!(o.u32().unwrap(), 5);
 }
+
+#[test]
+fn typed_values() {
+    use crate::format::Typed;
+    let mut c = filled();
+    let g = Place::GlobalSession;
+    assert_eq!(typed(&c, g, "history-limit"), Some(Typed::Number(Some(2000))));
+    assert_eq!(typed(&c, g, "mouse"), Some(Typed::Flag(Some(false))));
+    assert_eq!(typed(&c, g, "status"), Some(Typed::Text(Some("on".to_string()))));
+    set_string(&mut c, g, "@x", false, "y");
+    assert_eq!(typed(&c, g, "@x"), Some(Typed::Text(Some("y".to_string()))));
+    let s = add_session(&mut c, 1, "one");
+    assert_eq!(typed(&c, Place::Session(s), "history-limit"), None, "only its own");
+}

@@ -1255,3 +1255,20 @@ pub fn empty(core: &mut crate::Core, place: Place, entry: &'static OptionEntry) 
         oo.empty(entry);
     }
 }
+
+/// An option's own value at a place, typed as the table says (option_typed): a number option
+/// as a number, a flag as a flag, the rest as text (a flag-less choice by its name, an array
+/// whole). None when the place holds none of its own.
+pub fn typed(core: &crate::Core, place: Place, name: &str) -> Option<crate::format::Typed> {
+    use crate::format::Typed;
+    let o = options_at(core, place)?.get_only(name)?;
+    let n = match o.value {
+        Value::Number(n) => n,
+        _ => 0,
+    };
+    Some(match o.table.map(|t| t.kind) {
+        Some(OptionType::Number) if !o.is_array() => Typed::Number(Some(n)),
+        Some(OptionType::Flag) if !o.is_array() => Typed::Flag(Some(n != 0)),
+        _ => Typed::Text(Some(to_string(o, None, false))),
+    })
+}
