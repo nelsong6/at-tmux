@@ -29,3 +29,14 @@ pub struct KeyTable {
 pub struct KeyTables {
     pub tables: BTreeMap<String, KeyTable>,
 }
+
+/// A built-in binding the world starts with (key_bindings_init's table, at-defaults' key
+/// binds), by key name; S5 adds each as a default when the server starts, so the move tells
+/// them from what a person set.
+pub struct DefaultBinding {
+    pub table: &'static str,
+    pub key: &'static str,
+    pub note: Option<&'static str>,
+    pub repeat: bool,
+    pub action: Action,
+}

@@ -15,27 +15,29 @@ pub struct KeyEvent {
     pub mouse: Option<Mouse>,
 }
 
-/// A mouse event (struct mouse_event): where it was, and the session, tab and pane under it
-/// as the client found them (None: the session's current tab, the tab's active pane).
+/// A mouse event as the client read it (struct mouse_event), every field the C keeps: the
+/// position now (x, y, b), the last (lx, ly, lb) and the offset (ox, oy) it was read at, what
+/// it is over by number, and the SGR report (sgr_type, sgr_b) input-keys.c re-encodes.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Mouse {
     pub valid: bool,
+    pub ignore: bool,
     pub x: u32,
     pub y: u32,
     pub b: u32,
-    /// The last event's position and button (a drag's start).
     pub lx: u32,
     pub ly: u32,
     pub lb: u32,
-    /// The client's view offset into its tab.
     pub ox: u32,
     pub oy: u32,
+    /// The status line row it is on (statusat), and how many there are.
+    pub status_at: Option<u32>,
+    pub status_lines: u32,
     pub session: Option<crate::ids::SessionId>,
     pub tab: Option<crate::ids::TabId>,
     pub pane: Option<crate::ids::PaneId>,
-    /// The status line's row, if the event was on it (statusat); None: no status line on top.
-    pub status_at: Option<u32>,
-    pub status_lines: u32,
+    pub sgr_type: u32,
+    pub sgr_b: u32,
 }
 
 /// The names keys are known by (key_string_table), in the table's order: a key prints as the

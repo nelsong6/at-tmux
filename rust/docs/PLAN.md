@@ -103,3 +103,36 @@ integrator changes it on `ord-45-rust`.
 - Record on ORD-45 (or the area's own work package, if the hub makes one): what was ported, the
   cases and scripts that pass, each stated difference in one line, what isn't proven.
 - Tell the hub "Done:" with the branch and head, or "Stalled on <what>; reap me".
+
+## 4. Integrator rulings (as areas asked; ORD-45's comments have the detail)
+
+- Key codes are `ordos_platform::keys` (generated from keys.h, numbers checked against gcc).
+- `ids::Source` is the one numbering of every input the platform delivers; S6's loop decodes it
+  and calls the owner (S3's timers are kinds 1-6, `objects::timer`).
+- `Core` holds `server: server::State` (S6), `objects: objects::State` (S3), `config_finished`.
+- An action is a typed request, a handler's name, or a sequence of actions. Menus
+  (`ui::menu::open`), confirm and prompts (`ui::prompt::{confirm, ask}`) take actions or compiled
+  answer code, never `%%` text. Copy mode's prompts are handlers.
+- The registry carries the world's option defaults (`option_defaults`, S4 applies them) and the
+  built-in bindings (`default_bindings`, S5 binds them as defaults at start). E1 fills both.
+- `sound play` holds a sound back while the server user option `@agent-sounds-muted` is set
+  (S7c): toggle-agent-sounds' replacement for aliasing play-sound to `sound play -s muted`.
+- S10 builds the agent resume commands in code (fzt-automate resume-claude <id>; codex
+  --no-daemon resume <id>), as reload-app does; `@session-set-resume` and its codex twin go.
+- The Rust command role reaches a running server only through the language: `ordos move` is a
+  typed OrdosMove request, which the live C requests piece serves (R5 proves it).
+- On Windows an attached client's terminal bytes ride its own connection (types 400/401); no
+  tty channel; win32-tty-pending.sh retires.
+- objects.c's client half (client_become_window and the rest) is S6's; S3 keeps sessions, tabs
+  and panes. `screen::colour::Theme` is the one theme type.
+- Never commit `target/` (rust/.gitignore).
+- Config files (S5): the world reads only home-sync's programs.conf (one `option set` line) and
+  test configs; the work Mac's tmux.conf drives the old fork, not ordos (macOS waits for ATT-24),
+  and when it joins, its scripted bindings become the same compiled built-ins. So the parser
+  keeps a person's command line and a plain config: words, quotes and escapes, `$VAR` and `~`,
+  comments, `\` continuations, CRLF, `;` between commands, and `\;` in `key bind` giving a
+  sequence. Not ported: `%if`/`%elif`/`%else`/`%endif`, `%hidden`, `VAR=value` lines, `{ }`
+  blocks, formats in command text. conf-syntax.sh and win32-conf-syntax.sh retire (a stated
+  difference: tmux's config scripting is not the world's); conf-crlf.sh stays.
+- `keys::Mouse` carries every field of the C's mouse_event (lb, sgr_type, sgr_b, ignore, ...);
+  S2 and S6 use it, no second mouse type.

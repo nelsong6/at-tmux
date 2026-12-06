@@ -10,7 +10,7 @@ use crate::Core;
 use std::time::{Duration, SystemTime};
 
 pub fn core() -> Core {
-    let mut core = Core::new(ordos_platform::reactor::Reactor::new());
+    let core = Core::new(ordos_platform::reactor::Reactor::new());
     // The options tables are not filled: their command defaults need the parser (L1).
     core
 }

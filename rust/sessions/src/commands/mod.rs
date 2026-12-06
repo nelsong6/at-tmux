@@ -21,6 +21,10 @@ pub mod session;
 pub mod sound;
 pub mod tab;
 
+/// The commands' own state (S7c defines its fields; S7a and S7b add theirs).
+#[derive(Default)]
+pub struct State {}
+
 pub fn register(registry: &mut crate::registry::Registry) {
     todo!("S7: every module's entries")
 }
