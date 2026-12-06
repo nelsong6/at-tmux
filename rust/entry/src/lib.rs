@@ -27,6 +27,7 @@ pub fn register_all(core: &mut ordos_sessions::Core) {
     handlers::register(registry);
     registry.listen(Box::new(handlers::keep_alive_primary));
     registry.listen(Box::new(handlers::at_world_started));
+    registry.listen(Box::new(handlers::defaults_late));
     if let Err(e) = ordos_roles::register(core) {
         panic!("registering roles: {e}");
     }

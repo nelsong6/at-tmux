@@ -361,7 +361,7 @@ pub const COPY_MODE: &[(&str, &str)] = &[
     ("Escape", "cancel"),
     ("Space", "page-down"),
     (",", "jump-reverse"),
-    ("\\;", "jump-again"),
+    (";", "jump-again"),
     ("N", "search-reverse"),
     ("P", "toggle-position"),
     ("R", "rectangle-toggle"),
@@ -397,3 +397,25 @@ pub const COPY_MODE: &[(&str, &str)] = &[
     ("C-Up", "scroll-up"),
     ("C-Down", "scroll-down"),
 ];
+
+#[cfg(test)]
+mod tests {
+    /// Every built-in binding names a key the key table knows, in either world: the server
+    /// binds them as it starts and refuses to run with one it can't read.
+    #[test]
+    fn every_default_key_reads() {
+        for at_world in [false, true] {
+            let mut registry = ordos_sessions::registry::Registry::default();
+            super::register(&mut registry, at_world);
+            assert!(!registry.default_bindings.is_empty());
+            for b in &registry.default_bindings {
+                assert!(
+                    ordos_sessions::keys::key_from_name(b.key).is_some(),
+                    "{} in {} isn't a key",
+                    b.key,
+                    b.table
+                );
+            }
+        }
+    }
+}

@@ -200,6 +200,11 @@ pub fn init(core: &mut Core) {
     for t in core.bindings.tables.values_mut() {
         t.defaults = t.bindings.clone();
     }
+    // A build upgrade-server starts raises it once it has read the old build's state
+    // (restore::upgrade's moved), so the starts see the options saying what already ran.
+    if std::env::var_os("TMUX_UPGRADE").is_none() {
+        core.raise(crate::events::Event::DefaultsLate);
+    }
 }
 
 /// Runs a binding for a client (key_bindings_dispatch): its action after `after` if a
