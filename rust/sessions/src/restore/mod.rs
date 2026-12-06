@@ -4,6 +4,7 @@
 pub mod handover;
 pub mod seams;
 pub mod set;
+pub mod upgrade;
 
 /// The restore and hand-over state: handover.c's process records, which every part reaches,
 /// and session-set.c's.

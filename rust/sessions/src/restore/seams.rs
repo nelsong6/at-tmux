@@ -1,10 +1,13 @@
 //! Every call S10 makes into another area, in one place (as options/seams.rs is for S4): what
 //! session-set.c and server-upgrade.c reached directly in server.c, server-client.c and log.c
 //! (S6), window.c, layout-custom.c and job.c (S3), cmd-wait-for.c (S7c), menu.c and status.c
-//! (S8b), registry.c's ending questions (R4) and the OS (P1). One still `todo!` is an area
-//! that hasn't landed on ord-45-rust yet, switched to that area's function when it does.
+//! (S8b), input.c (S2), window-copy.c (S8a), tty.c (S9), the flight record (R4) and the OS
+//! (P1). One still `todo!` is an area that hasn't landed on ord-45-rust yet, switched to that
+//! area's function when it does.
 
+use super::handover::{Reader, Writer};
 use crate::ids::*;
+use crate::server::client::flags::*;
 
 /// log_debug (S6).
 pub fn log_debug(text: &str) {
@@ -14,6 +17,11 @@ pub fn log_debug(text: &str) {
 /// log_message: a line in the world's log, with its fields (S6).
 pub fn log_message(message: &str, fields: &[(&str, &str)]) {
     crate::options::seams::log_message(message, fields);
+}
+
+/// log_event: a step of the move in the world's log (S6).
+pub fn log_event(message: &str, fields: &[(&str, &str)]) {
+    log_message(message, fields);
 }
 
 /// server_add_message: a line in the server's message log (S6, through the queue's outlet).
@@ -29,47 +37,65 @@ pub fn add_message(core: &mut crate::Core, text: &str) {
 
 /// The server's socket path (S6: socket_path).
 pub fn socket_path(core: &crate::Core) -> String {
-    todo!("S6: socket_path")
+    core.server.socket_path.clone()
 }
 
-/// status_message_set on a client: `text` for `delay` (None for the display-time option,
-/// Some(0) until the next message, Some(-1) until a key), as session-set.c showed its
-/// progress (S8b).
-pub fn status_message(core: &mut crate::Core, client: ClientId, text: &str, delay: Option<i64>, ignore_keys: bool) {
-    todo!("S8b: status_message_set({client:?}, {text})")
+/// status_message_set on a client: `delay` -1 is display-time, 0 until a key, else
+/// milliseconds (S8b).
+pub fn status_message(core: &mut crate::Core, client: ClientId, text: &str, delay: i64, ignore_keys: bool) {
+    crate::ui::status::message_set(core, Some(client), delay, false, ignore_keys, false, text);
 }
 
 /// A tab's layout as text, its unzoomed one when `saved` (S3: layout_dump).
 pub fn layout_dump(core: &crate::Core, tab: TabId, saved: bool) -> String {
-    todo!("S3: layout_dump({tab})")
+    let Some(w) = core.tab(tab) else {
+        return String::new();
+    };
+    let root = if saved { w.layout.saved_root } else { w.layout.root };
+    root.and_then(|r| crate::objects::layout_custom::dump(core, tab, r)).unwrap_or_default()
 }
 
 /// Is a tab closing (S3: window_closing)?
 pub fn tab_closing(core: &crate::Core, tab: TabId) -> bool {
-    todo!("S3: window_closing({tab})")
+    crate::objects::tab::closing(core, tab)
 }
 
 /// Is a client one a hook's program (a job holding the global queue) runs (S3:
-/// job_holds_queue)?
+/// job_holds_queue, by the client's environment)?
 pub fn holds_queue(core: &crate::Core, client: Option<ClientId>) -> bool {
-    todo!("S3: job_holds_queue")
+    let env = client.and_then(|c| core.client(c)).map(|c| &c.environment);
+    crate::objects::job::holds_queue(core, env)
 }
 
 /// cmd_wait_for_latch: a channel that stays signalled while `on` (S7c).
 pub fn channel_latch(core: &mut crate::Core, channel: &str, on: bool) {
-    todo!("S7c: cmd_wait_for_latch({channel}, {on})")
+    crate::commands::channel::latch(core, channel, on);
 }
 
 /// The programs panes run now, one look at the process table for all (P1:
-/// win32_pane_commands; on Unix, each pane's terminal's foreground process).
+/// win32_pane_commands; elsewhere each pane's terminal's foreground process).
 pub fn pane_commands(core: &crate::Core, panes: &[PaneId]) -> Vec<Option<String>> {
-    todo!("P1: pane_commands")
+    #[cfg(windows)]
+    {
+        let pids: Vec<u32> = panes.iter().map(|p| core.pane(*p).and_then(|wp| wp.pid).unwrap_or(0)).collect();
+        ordos_platform::jobs::pane_commands(&pids)
+    }
+    #[cfg(not(windows))]
+    {
+        panes
+            .iter()
+            .map(|p| core.pane(*p).and_then(|wp| wp.pty.as_ref()).and_then(|t| t.current_command()))
+            .collect()
+    }
 }
 
 /// The folder a pane's program is in (P1: osdep_get_cwd), or None.
 pub fn pane_folder(core: &crate::Core, pane: PaneId) -> Option<String> {
-    let pid = core.panes.get(&pane)?.pid?;
-    ordos_platform::process_folder(pid).map(|p| p.to_string_lossy().into_owned())
+    let wp = core.panes.get(&pane)?;
+    if let Some(f) = wp.pty.as_ref().and_then(|t| t.current_folder()) {
+        return Some(f.to_string_lossy().into_owned());
+    }
+    ordos_platform::process_folder(wp.pid?).map(|p| p.to_string_lossy().into_owned())
 }
 
 /// Is Windows ending this session (GetSystemMetrics(SM_SHUTTINGDOWN), P1)? Never elsewhere.
@@ -80,59 +106,56 @@ pub fn shutting_down() -> bool {
     false
 }
 
-/// How the server before this one ended (registry.c's ending questions, which the flight
-/// record answers, R4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Ending {
-    Unknown,
-    Killed,
-    Crashed,
-    Windows,
-    SignedIn,
-}
+/// How the server before this one ended (the flight record's answer, R4).
+pub use crate::registry::EndingHow as Ending;
 
 /// ending_ended: how the server with `pid`, last seen at `seen` (unix seconds), ended, with
-/// its report and its crash text.
+/// its report and its crash text; unknown with no flight record registered.
 pub fn ending_ended(core: &crate::Core, pid: i64, seen: i64) -> (Ending, Option<String>, Option<String>) {
-    todo!("R4: ending_ended({pid}, {seen})")
+    match &core.registry.flight {
+        Some(f) => (f.ended)(pid as u32, seen),
+        None => (Ending::Unknown, None, None),
+    }
 }
 
 /// ending_signed_in: when this sign-in began (unix seconds), 0 if that can't be told.
 pub fn ending_signed_in(core: &crate::Core) -> i64 {
-    todo!("R4/P1: ending_signed_in")
+    core.registry.flight.as_ref().map_or(0, |f| (f.signed_in)())
 }
 
 /// A client that can show a menu: it has a session, shows no overlay, and isn't a control
-/// client, dead, exiting or suspended (S6's flags, S8b's overlay).
+/// client, dead, exiting or suspended.
 pub fn client_can_show(core: &crate::Core, client: ClientId) -> bool {
-    todo!("S6/S8b: c->session && !c->overlay_draw && !(CONTROL|DEAD|EXIT|SUSPENDED)")
+    core.client(client).is_some_and(|c| {
+        c.session.is_some()
+            && c.overlay.is_none()
+            && c.flags & (CLIENT_CONTROL | CLIENT_DEAD | CLIENT_EXIT | CLIENT_SUSPENDED) == 0
+    })
 }
 
-/// A client attached to a session and not a control client (ss_job_show's and ss_flush's
-/// test, S6's flags).
+/// A client attached to a session and not a control client.
 pub fn client_shows_session(core: &crate::Core, client: ClientId) -> bool {
-    todo!("S6: c->session != NULL && !(c->flags & CLIENT_CONTROL)")
+    core.client(client).is_some_and(|c| c.session.is_some() && c.flags & CLIENT_CONTROL == 0)
 }
 
-/// Is a client dead (CLIENT_DEAD, S6)?
+/// Is a client dead (CLIENT_DEAD)?
 pub fn client_dead(core: &crate::Core, client: ClientId) -> bool {
-    todo!("S6: CLIENT_DEAD")
+    core.client(client).is_some_and(|c| c.flags & CLIENT_DEAD != 0)
 }
 
 /// server_client_set_session (S6).
 pub fn set_client_session(core: &mut crate::Core, client: ClientId, session: SessionId) {
-    todo!("S6: server_client_set_session")
+    crate::server::client::set_session(core, client, Some(session));
 }
 
 /// server_client_clear_overlay (S6).
 pub fn clear_overlay(core: &mut crate::Core, client: ClientId) {
-    todo!("S6: server_client_clear_overlay")
+    crate::server::client::clear_overlay(core, client);
 }
 
-/// Shows a built-in menu on a client, centred, with no command item (a timer's): menu_display
-/// with typed entries. A pick runs its entry's action with the client as the item's; a menu
-/// closed without a pick calls `closed` with the client. Err when the client is too small
-/// for it (S8b).
+/// Shows a built-in menu on a client, centred, with no command item (a timer's): a pick runs
+/// its entry's action for the client; a menu closed without a pick calls `closed` with the
+/// client. Err when the client is too small for it (S8b: ui::menu::show).
 pub fn show_menu(
     core: &mut crate::Core,
     client: ClientId,
@@ -140,18 +163,18 @@ pub fn show_menu(
     entries: Vec<crate::ui::menu::MenuEntry>,
     closed: fn(&mut crate::Core, ClientId),
 ) -> Result<(), ()> {
-    todo!("S8b: menu_display on a client, centred, with a close callback")
+    todo!("S8b: ui::menu::show({client:?}, {title})")
 }
 
-/// A unix time as local time through strftime (S4: format::time's localtime and strftime).
+/// A unix time as local time through strftime (S4: format::time).
 pub fn strftime_local(fmt: &str, t: i64) -> String {
-    todo!("S4: format::time::strftime({fmt}, localtime({t}))")
+    crate::format::time::strftime(fmt, &crate::format::time::localtime(t))
 }
 
-/// A unix time's local year and day of the year (S4: format::time::localtime's tm_year and
-/// tm_yday).
+/// A unix time's local year and day of the year (S4: format::time::localtime).
 pub fn local_year_day(t: i64) -> (i32, i32) {
-    todo!("S4: format::time::localtime({t})")
+    let tm = crate::format::time::localtime(t);
+    (tm.year, tm.yday)
 }
 
 /// A word quoted so the parser reads it back as itself (S5: args_escape).
@@ -162,4 +185,315 @@ pub fn escape(word: &str) -> String {
 /// A command line's words, as the parser reads them (S5/L1: the language's words split).
 pub fn split(text: &str) -> Result<Vec<String>, String> {
     at_language::words::split(text)
+}
+
+// ---------------------------------------------------------------------------- the move's
+
+/// The new build's process, which handles are copied into.
+fn child_process(core: &crate::Core) -> Result<ordos_platform::process::Process, String> {
+    let pid = core.restore.handover.child.pid.ok_or("no new build to hand over to")?;
+    ordos_platform::process::Process::open(pid).map_err(|e| format!("can't open process {pid}: {e}"))
+}
+
+/// win32_pty_export: a stopped pane's terminal copied into the new build (P1).
+pub fn export_pty(core: &crate::Core, pty: &ordos_platform::pty::Pty) -> Result<ordos_platform::pty::Handoff, String> {
+    let child = child_process(core)?;
+    pty.export(&child).map_err(|e| e.to_string())
+}
+
+/// win32_pty_import: a pane's terminal the old build handed over, not read until resumed (P1).
+pub fn import_pty(core: &crate::Core, pane: PaneId, h: &ordos_platform::pty::Handoff) -> std::io::Result<ordos_platform::pty::Pty> {
+    ordos_platform::pty::Pty::import(Source::Pane(pane).encode(), h, core.reactor.sender())
+}
+
+/// input_upgrade_save: a pane's parser as one object, None if it has none (S2:
+/// InputParser::handover_save).
+pub fn input_save(core: &crate::Core, pane: PaneId) -> Option<Vec<u8>> {
+    todo!("S2: InputParser::handover_save({pane})")
+}
+
+/// input_upgrade_restore: a pane's parser made and read from its object (S2).
+pub fn input_restore(core: &mut crate::Core, pane: PaneId, r: &mut Reader<'_>) -> Result<(), String> {
+    todo!("S2: InputParser::handover_restore({pane})")
+}
+
+/// window_copy_upgrade_carries (S8a: ui::copy::upgrade::carries).
+pub fn copy_carries(core: &crate::Core, pane: PaneId) -> bool {
+    todo!("S8a: copy::upgrade::carries({pane})")
+}
+
+/// The name of the mode a pane is in (its first mode's).
+pub fn mode_name(core: &crate::Core, pane: PaneId) -> String {
+    todo!("S8a: the name of {pane}'s first mode")
+}
+
+/// window_copy_upgrade_save (S8a: ui::copy::upgrade::save).
+pub fn copy_save(core: &crate::Core, w: &mut Writer, pane: PaneId) {
+    todo!("S8a: copy::upgrade::save({pane})")
+}
+
+/// window_copy_upgrade_read (S8a: ui::copy::upgrade::read), held until the tab is whole.
+pub fn copy_read(core: &crate::Core, r: &mut Reader<'_>, pane: PaneId) -> Result<Option<Box<dyn std::any::Any>>, String> {
+    todo!("S8a: copy::upgrade::read({pane})")
+}
+
+/// window_copy_upgrade_apply (S8a: ui::copy::upgrade::apply).
+pub fn copy_apply(core: &mut crate::Core, pane: PaneId, pending: Box<dyn std::any::Any>) {
+    todo!("S8a: copy::upgrade::apply({pane})")
+}
+
+/// When a tab was last named automatically, as a time the record carries.
+pub fn name_time(core: &crate::Core, tab: TabId) -> Option<std::time::SystemTime> {
+    let at = core.tab(tab)?.name_time?;
+    std::time::SystemTime::now().checked_sub(at.elapsed())
+}
+
+/// The same, set from the record.
+pub fn set_name_time(core: &mut crate::Core, tab: TabId, t: Option<std::time::SystemTime>) {
+    let at = t.and_then(|t| {
+        let ago = std::time::SystemTime::now().duration_since(t).unwrap_or_default();
+        std::time::Instant::now().checked_sub(ago)
+    });
+    if let Some(w) = core.tabs.get_mut(&tab) {
+        w.name_time = at;
+    }
+}
+
+/// status_sessions_changed: the sessions row is drawn again (S8b).
+pub fn sessions_changed(core: &mut crate::Core) {
+    crate::ui::status::sessions_changed(core);
+}
+
+/// A client's record, its connection and terminal copied into the new build (S6: the
+/// client's fields, ipc's Connection::export).
+pub fn client_record(core: &crate::Core, client: ClientId) -> Result<super::upgrade::ClientRecord, ()> {
+    todo!("S6: upgrade_save_client's fields of {client:?} (peer export, term caps, cwd)")
+}
+
+/// A client made from its record: its connection taken over, named, identified unless a
+/// tool, its terminal at the size it had showing what the old build drew (S6, S9).
+pub fn client_from_record(core: &mut crate::Core, rec: &super::upgrade::ClientRecord) -> Result<ClientId, ()> {
+    todo!("S6: upgrade_restore_client's server_client_create from an imported connection, tty_init")
+}
+
+/// server_client_get_next_id / set_next_id (S6).
+pub fn next_client_id(core: &crate::Core) -> u32 {
+    crate::server::client::next_id(core)
+}
+pub fn set_next_client_id(core: &mut crate::Core, next: u32) {
+    crate::server::client::set_next_id(core, next);
+}
+
+/// upgrade_attach_clients' each: server_client_open, the session set with no hook, focus as
+/// it was (set_session assumes it), the last session, the root table, attached (S6).
+pub fn attach_restored(core: &mut crate::Core, client: ClientId, session: SessionId, last: SessionId, flags: u64) -> Result<(), String> {
+    crate::server::client::open(core, client)?;
+    crate::server::client::set_session(core, client, Some(session));
+    let last = core.session(last).map(|s| s.id);
+    if let Some(c) = core.clients.get_mut(&client) {
+        if flags & CLIENT_FOCUSED == 0 {
+            c.flags &= !CLIENT_FOCUSED;
+        }
+        c.last_session = last;
+    }
+    crate::server::client::set_key_table(core, client, None);
+    if let Some(c) = core.clients.get_mut(&client) {
+        c.flags |= CLIENT_ATTACHED;
+    }
+    Ok(())
+}
+
+/// The channel a command client waits on, if that is all it does (S7c).
+pub fn client_channel(core: &crate::Core, client: ClientId) -> Option<String> {
+    crate::commands::channel::client_channel(core, client)
+}
+
+/// The channels signalled with nobody waiting (S7c: cmd_wait_for_woken).
+pub fn channels_woken(core: &crate::Core) -> Vec<String> {
+    crate::commands::channel::woken(core)
+}
+
+/// cmd_wait_for_carry, cmd_wait_for_carry_woken (S7c).
+pub fn channel_carry(core: &mut crate::Core, channel: &str, client: ClientId) {
+    crate::commands::channel::carry(core, channel, client);
+}
+pub fn channel_carry_woken(core: &mut crate::Core, channel: &str) {
+    crate::commands::channel::carry_woken(core, channel);
+}
+
+/// job_still_running (S3).
+pub fn jobs_running(core: &crate::Core) -> bool {
+    crate::objects::job::still_running(core)
+}
+
+/// server_pending_ttys: none, since a Windows client's terminal rides its own connection (the
+/// integrator's ruling: no tty channel).
+pub fn pending_ttys(core: &crate::Core) -> bool {
+    false
+}
+
+/// A pane `tab new -W` waits on to draw (S3/S7a: wp->draw_wait).
+pub fn draw_waiting(core: &crate::Core, pane: PaneId) -> bool {
+    todo!("S3/S7a: wp->draw_wait != NULL for {pane}")
+}
+
+/// What upgrade_busy asks of a client (S6's flags and state, S8b's overlay and prompt).
+pub fn client_facts(core: &crate::Core, client: ClientId) -> super::upgrade::ClientFacts {
+    todo!("S6: a client's facts for upgrade_busy ({client:?}): OSC 52 query, files, peer pending")
+}
+
+/// upgrade_flush_clients: each client sent everything queued for it (S6, S9).
+pub fn flush_clients(core: &mut crate::Core) -> Result<(), ()> {
+    todo!("S6/S9: proc_flush_peer and the terminal's output")
+}
+
+/// status_prompt_save_history, status_prompt_load_history (S8b).
+pub fn save_prompt_history(core: &mut crate::Core) {
+    crate::ui::prompt::save_history(core);
+}
+pub fn load_prompt_history(core: &mut crate::Core) {
+    crate::ui::prompt::load_history(core);
+}
+
+/// server_redraw_client (S6).
+pub fn redraw_client(core: &mut crate::Core, client: ClientId) {
+    crate::server::fns::redraw_client(core, client);
+}
+
+/// tty_send_requests: ask a terminal client's terminal again for what it reports (S9).
+pub fn send_terminal_requests(core: &mut crate::Core, client: ClientId) {
+    todo!("S9: tty_send_requests({client:?})")
+}
+
+/// recalculate_sizes (S3).
+pub fn recalculate_sizes(core: &mut crate::Core) {
+    crate::objects::resize::recalculate_sizes(core);
+}
+
+/// win32_process_watch: the pane's program watched for its exit (P1).
+pub fn process_watch(core: &mut crate::Core, pane: PaneId) {
+    if let Some(pid) = core.pane(pane).and_then(|wp| wp.pid) {
+        if let Err(e) = ordos_platform::process::watch(pid, core.reactor.sender()) {
+            log_debug(&format!("upgrade: can't watch {pane}'s program {pid}: {e}"));
+        }
+    }
+}
+
+/// server_destroy_pane (S6).
+pub fn destroy_pane(core: &mut crate::Core, pane: PaneId) {
+    crate::server::fns::destroy_pane(core, pane, false);
+}
+
+/// win32_pane_job_keep: hold a pane's job before the old build exits (P1).
+pub fn pane_job_keep(core: &mut crate::Core, pid: u32) {
+    #[cfg(windows)]
+    ordos_platform::jobs::keep(pid);
+}
+
+/// win32_pane_job_hand: the pane's job given to process `to`: its name and the handle there.
+pub fn pane_job_hand(core: &mut crate::Core, pane: PaneId, to: u32) -> Result<(String, u64), ()> {
+    #[cfg(windows)]
+    {
+        let pid = core.pane(pane).and_then(|wp| wp.pid).ok_or(())?;
+        let child = ordos_platform::process::Process::open(to).map_err(|_| ())?;
+        ordos_platform::jobs::hand(pid, &child).ok_or(())
+    }
+    #[cfg(not(windows))]
+    Err(())
+}
+
+/// Not moved after all: the job taken back and the copy given closed.
+pub fn pane_job_take_back(core: &mut crate::Core, pane: PaneId, to: u32, job: &(String, u64)) {
+    todo!("P1: win32_pane_job_keep_named and closing the copy given to {to}")
+}
+
+/// win32_pane_job_take: hold the job handed with a moved pane.
+pub fn pane_job_take(core: &mut crate::Core, pid: u32, job: &str, handle: u64) {
+    #[cfg(windows)]
+    ordos_platform::jobs::take(pid, job, handle);
+}
+
+/// win32_pane_names_import: the names port and the jobs' records taken from the hand-over's
+/// platform records (P1).
+pub fn pane_names_import(core: &mut crate::Core) {
+    #[cfg(windows)]
+    ordos_platform::jobs::names_import(&mut core.restore.handover);
+}
+
+/// The listener's hand-off as the record carries it (P1: ipc::ListenerHandoff).
+pub type Pipes = ordos_platform::ipc::ListenerHandoff;
+
+/// The pipes' record: on Windows the discovery pipe, the port, the nonces, the low pipe (not
+/// in a v5 stream, whose old build carried it as an option) and the socket; on Unix the
+/// socket's descriptor number.
+pub fn write_pipes(w: &mut Writer, p: &Pipes) {
+    if cfg!(windows) {
+        w.u64(p.pipe);
+        w.u32(p.port as u32);
+        w.str(Some(&p.nonces));
+        w.u64(p.low);
+        w.data(&p.listen);
+    } else {
+        let fd: u32 = std::str::from_utf8(&p.listen).ok().and_then(|s| s.parse().ok()).unwrap_or(u32::MAX);
+        w.u32(fd);
+    }
+}
+
+/// The pipes' record read back; `bridge` for a v5 stream's.
+pub fn read_pipes(r: &mut Reader<'_>, bridge: bool) -> Result<Pipes, String> {
+    let mut p = Pipes::default();
+    if cfg!(windows) {
+        p.pipe = r.u64()?;
+        p.port = r.u32()? as u16;
+        p.nonces = r.str()?.unwrap_or_default();
+        if !bridge {
+            p.low = r.u64()?;
+        }
+        p.listen = r.data()?;
+        if p.listen.is_empty() {
+            return Err(r.fail());
+        }
+    } else {
+        p.listen = r.u32()?.to_string().into_bytes();
+    }
+    Ok(p)
+}
+
+/// win32_ipc_export: the pipes and listening socket copied into the new build (P1, S6's
+/// listener).
+pub fn export_pipes(core: &mut crate::Core) -> Result<Pipes, String> {
+    let child = child_process(core)?;
+    let l = core.server.listener.as_mut().ok_or("no listener")?;
+    l.export(&child).map_err(|e| e.to_string())
+}
+
+/// win32_ipc_resume: the old build carries on serving after a move that failed (P1).
+pub fn resume_pipes(core: &mut crate::Core) {
+    if let Some(l) = core.server.listener.as_mut() {
+        l.resume();
+    }
+}
+
+/// In the bridge, sessions' part reads the pipes; the platform's adopt takes them over.
+pub fn keep_pipes(core: &mut crate::Core, p: Pipes) {
+    core.restore.handover.bridge_pipes = Some(p);
+}
+pub fn taken_pipes(core: &mut crate::Core) -> Option<Pipes> {
+    core.restore.handover.bridge_pipes.take()
+}
+
+/// The bridge's low pipe, from the old build's option.
+pub fn set_low_pipe(core: &mut crate::Core, low: u64) {
+    if let Some(p) = core.restore.handover.bridge_pipes.as_mut() {
+        p.low = low;
+    }
+}
+
+/// win32_ipc_import: serve the pipes and socket the old build handed over (P1, S6's
+/// listener).
+pub fn import_pipes(core: &mut crate::Core, p: Pipes) -> Result<(), String> {
+    let label = socket_path(core);
+    let l = ordos_platform::ipc::Listener::import(&label, &p, core.reactor.sender()).map_err(|e| e.to_string())?;
+    core.server.listener = Some(l);
+    Ok(())
 }

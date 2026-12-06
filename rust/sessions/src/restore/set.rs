@@ -1537,7 +1537,7 @@ fn job_show(core: &mut crate::Core, status: &str, delay: i64) {
     let clients: Vec<ClientId> = core.clients.keys().copied().collect();
     for c in clients {
         if seams::client_shows_session(core, c) {
-            seams::status_message(core, c, status, Some(delay), true);
+            seams::status_message(core, c, status, delay, true);
         }
     }
 }
@@ -2271,7 +2271,7 @@ fn offer_choice(core: &mut crate::Core, item: &mut Item, restore: bool) -> CmdRe
     let session = core.client(client).and_then(|c| c.session);
     if restore && state(core).job.is_some() {
         let s = status(core);
-        seams::status_message(core, client, &s, Some(-1), true);
+        seams::status_message(core, client, &s, -1, true);
     } else if restore && session.is_some() {
         job_start(core, vec![snap], vec![previous], session, Some(client), None, false);
     } else {
