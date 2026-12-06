@@ -3,7 +3,11 @@
 # label, flight folder, log, programs.conf, TEMP and no ORDOS, as ordos's regress harness isolates.
 #   v5-proof.ps1 -OldDir <installed C release folder> -Dev <ordos-dev.exe> -Probe <move-proof.exe>
 #       -Tool <v5-proof-tool.exe (proof/v5-tool)> -Pty <ordos entry/regress/win32-pty.ps1>
-#       -ConPty <a build-fetched conpty folder> -Root <run folder> [-ScrollLines 3000]
+#       -ConPty <a build-fetched conpty folder> -Root <run folder> [-ScrollLines 3000] [-Window]
+# -Window also attaches an at-terminal window (the release's own window.exe, a cells client) to
+# session beta, keeps it through the bridge's detach, and shows it still draws and takes typed
+# input after the move. It is a real window with keys sent to it: run it only on a PC nobody is
+# near (where-nelson), in that PC's desktop session.
 # Run it from a folder Defender skips (the sessions' Temp\claude scratch), and never copy the
 # release's own files: Defender convicts copies of its conpty.dll (kb defender-exclusions).
 param(
@@ -14,7 +18,8 @@ param(
     [Parameter(Mandatory)][string]$Pty,
     [Parameter(Mandatory)][string]$ConPty,
     [Parameter(Mandatory)][string]$Root,
-    [int]$ScrollLines = 3000
+    [int]$ScrollLines = 3000,
+    [switch]$Window
 )
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force $Root, "$Root\temp", "$Root\flight", "$Root\set" | Out-Null
@@ -82,6 +87,60 @@ for ($n = 0; $n -lt 100; $n++) { $c = OldC client list -F '#{client_name}'; if (
 Log "clients: $(OldC client list -F '#{client_name} pid=#{client_pid} flags=#{client_flags} term=#{client_termname} session=#{client_session}')"
 Start-Sleep 3
 
+# The window: the release's own window.exe, run from its install folder, on session beta.
+$win = $null
+if ($Window) {
+    Add-Type -AssemblyName System.Drawing
+    Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class V5Win {
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+}
+'@
+    $shell = New-Object -ComObject WScript.Shell
+    $win = Start-Process -FilePath "$Old\window.exe" -ArgumentList '--world', $W, '--session', 'beta', '--no-create' -PassThru
+    $null = $win.Handle
+    for ($n = 0; $n -lt 150; $n++) { if ((OldC client list -F '#{client_pid}') -match "\b$($win.Id)\b") { break }; Start-Sleep -Milliseconds 200 }
+    for ($n = 0; $n -lt 50 -and (Get-Process -Id $win.Id -ErrorAction SilentlyContinue).MainWindowHandle -eq 0; $n++) { Start-Sleep -Milliseconds 200 }
+    Log "window: pid $($win.Id), clients $(OldC client list -F '#{client_name} pid=#{client_pid} flags=#{client_flags} session=#{client_session}')"
+}
+# The window's picture as it draws it (PrintWindow, full content), saved and hashed.
+function Shot([string]$name) {
+    $h = (Get-Process -Id $win.Id -ErrorAction SilentlyContinue).MainWindowHandle
+    if (-not $h) { Log "shot $name`: no window"; return '' }
+    $r = New-Object V5Win+RECT
+    [V5Win]::GetWindowRect($h, [ref]$r) | Out-Null
+    $bmp = New-Object Drawing.Bitmap ([Math]::Max(1, $r.R - $r.L)), ([Math]::Max(1, $r.B - $r.T))
+    $g = [Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc()
+    $ok = [V5Win]::PrintWindow($h, $dc, 2)
+    $g.ReleaseHdc($dc); $g.Dispose()
+    $file = "$Root\window-$name.png"; $bmp.Save($file); $bmp.Dispose()
+    $hash = (Get-FileHash $file -Algorithm SHA256).Hash.Substring(0, 12)
+    Log "shot $name`: $($r.R - $r.L)x$($r.B - $r.T) printed=$ok $hash"
+    $hash
+}
+# A line typed into the window (it has the keyboard focus first), then looked for in its pane.
+function TypeLine([string]$text, [scriptblock]$c) {
+    $h = (Get-Process -Id $win.Id -ErrorAction SilentlyContinue).MainWindowHandle
+    if ($h) { [V5Win]::SetForegroundWindow($h) | Out-Null }
+    $null = $shell.AppActivate($win.Id)
+    Start-Sleep -Milliseconds 500
+    $shell.SendKeys("echo $text{ENTER}")
+    $seen = $false
+    for ($n = 0; $n -lt 50 -and -not $seen; $n++) {
+        Start-Sleep -Milliseconds 200
+        $seen = [bool]((& $c pane capture -p -t beta:idle) -split "`n" | Where-Object { $_ -match "^$text" })
+    }
+    Log "typed $text`: reached the pane $seen"
+}
+if ($win) {
+    TypeLine 'TYPED-BEFORE-MOVE' ${function:OldC}
+    $null = Shot 'before'
+}
+
 function State([string]$who, [scriptblock]$c) {
     Log "$who server: $(& $c message show -p '#{pid} #{version} #{server_upgrade}')"
     Log "$who sessions: $(& $c session list -F '#{session_name} tabs=#{session_tabs} attached=#{session_attached}')"
@@ -112,8 +171,12 @@ State 'after-refused' ${function:OldC}
 Log "clients after refusal: $(OldC client list -F '#{client_name} pid=#{client_pid}')"
 
 # 2. The bridge's step 2: detach every client but windows, tools and command clients.
-$names = (OldC client list -F '#{client_name}') -replace '^\[\d+\] ', '' -split "`r?`n" | Where-Object { $_ -match '\S' }
-foreach ($n in $names) { Log "detach $n`: $(OldC client detach -t $n)" }
+$rows = (OldC client list -F '#{client_name} #{client_pid}') -replace '^\[\d+\] ', '' -split "`r?`n" | Where-Object { $_ -match '\S' }
+foreach ($row in $rows) {
+    $n, $cpid = $row -split ' '
+    if ($win -and $cpid -eq "$($win.Id)") { Log "keep the window's $n"; continue }
+    Log "detach $n`: $(OldC client detach -t $n)"
+}
 $attach.WaitForExit(10000) | Out-Null
 Log "attached client ended: $($attach.HasExited)"
 
@@ -126,6 +189,15 @@ State 'after (rust client)' ${function:RustC}
 State 'after (old client)' ${function:OldC}
 $srv = Get-CimInstance Win32_Process -Filter "Name='ordos.exe'" | Where-Object { $_.CommandLine -match [regex]::Escape($W) -or $_.CommandLine -match ' -D ' } | Where-Object { $_.ExecutablePath -like "$Root*" }
 foreach ($s in $srv) { Log "server process $($s.ProcessId): $($s.ExecutablePath) $($s.CommandLine)" }
+
+# The window after the move: still running, still the new server's client, drawing and typed into.
+if ($win) {
+    Log "window after the move: running $(-not $win.HasExited); clients $(RustC client list -F '#{client_name} pid=#{client_pid} flags=#{client_flags} session=#{client_session}')"
+    $a = Shot 'after'
+    TypeLine 'TYPED-AFTER-MOVE' ${function:RustC}
+    $b = Shot 'after-typed'
+    Log "window drew the typed line: $($a -and $b -and $a -ne $b)"
+}
 
 # 4. The waits answered by the Rust server; a new tab made there.
 Log "held still waiting: command $(-not $cmdWait.HasExited), tool $(-not $toolWait.HasExited)"
@@ -142,5 +214,5 @@ Log "ticking later: $((RustC pane capture -p -t alpha:counter.0) -split "`n" | S
 Log "end: $(RustC ordos end) / $(OldC ordos end)"
 Start-Sleep 2
 Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "$Root*" -or $_.CommandLine -match "ordos-[^ ]*-$W|-L $W " } | ForEach-Object { Log "left running: $($_.ProcessId) $($_.ExecutablePath)"; Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-foreach ($p in $cmdWait, $toolWait, $attach) { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
+foreach ($p in @($cmdWait, $toolWait, $attach, $win) | Where-Object { $_ }) { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
 Log 'done'
