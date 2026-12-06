@@ -25,19 +25,19 @@ pub fn taps_discarded(core: &mut Core, c: ClientId, n: usize) {}
 /// Whether any pane is waiting on this client's terminal for an answer
 /// (!TAILQ_EMPTY(&c->input_requests)).
 pub fn client_has_input_requests(core: &Core, c: ClientId) -> bool {
-    todo!("S2: the client's input requests (input/requests.rs)")
+    crate::input::client_has_requests(core, c)
 }
 
 /// The terminal's clipboard, to the pane whose OSC 52 query asked
 /// (input_request_reply(c, INPUT_REQUEST_CLIPBOARD, ...)).
 pub fn input_request_clipboard_reply(core: &mut Core, c: ClientId, data: &[u8]) {
-    todo!("S2: input::requests::request_reply with the clipboard")
+    crate::input::pane_request_reply(core, c, &crate::input::RequestReply::Clipboard(data.to_vec()));
 }
 
 /// A palette colour, to the pane whose OSC 4 query asked
 /// (input_request_reply(c, INPUT_REQUEST_PALETTE, ...)).
 pub fn input_request_palette_reply(core: &mut Core, c: ClientId, idx: u32, colour: i32) {
-    todo!("S2: input::requests::request_reply with the palette colour")
+    crate::input::pane_request_reply(core, c, &crate::input::RequestReply::Palette { idx: idx as i32, colour });
 }
 
 /// What the client has sent that the loop hasn't delivered yet, so the key timer decides on

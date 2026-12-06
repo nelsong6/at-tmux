@@ -155,7 +155,13 @@ pub fn rows_above(core: &Core, c: ClientId) -> u32 {
 /// Writes a string to an escape-code terminal whole: nothing is discarded until the output
 /// has all gone (draw_terminal_write_whole).
 pub fn write_whole(core: &mut Core, c: ClientId, bytes: &[u8]) {
-    todo!("S9: draw_terminal_write_whole (tty_add with TTY_NOBLOCK)")
+    if !core.clients.contains_key(&c) {
+        return;
+    }
+    ordos_sessions::tty::puts(core, c, bytes);
+    if let Some(cl) = core.clients.get_mut(&c) {
+        cl.tty.flags |= ordos_sessions::tty::flags::NOBLOCK;
+    }
 }
 
 /// A status message, ignoring styles, not freezing (client_status_message(c, 0, 1, 0, 1)).
