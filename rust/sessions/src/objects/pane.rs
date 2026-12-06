@@ -77,6 +77,8 @@ pub struct Pane {
     pub resize_queue: Vec<PaneResize>,
     /// The parser of what its program writes (ictx); None after a respawn freed it.
     pub input: Option<crate::input::InputParser>,
+    /// A kitty graphics transmission still arriving in chunks (wp->kitty_data, kitty_keys).
+    pub kitty: crate::screen::image::kitty::KittyState,
 
     /// The row of this pane its program asked the terminal's spare pixels to go above
     /// (at-protocol spare-space, ATT-37), u32::MAX for none.
@@ -175,6 +177,7 @@ pub fn create(core: &mut Core, t: TabId, sx: u32, sy: u32, hlimit: u32) -> PaneI
             pty: None,
             resize_queue: Vec::new(),
             input: None,
+            kitty: Default::default(),
             at_spare_row: u32::MAX,
             base,
             held: None,

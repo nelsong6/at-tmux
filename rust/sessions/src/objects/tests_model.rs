@@ -333,6 +333,7 @@ fn loose_pane(core: &mut Core, t: TabId) -> PaneId {
             pty: None,
             resize_queue: Vec::new(),
             input: None,
+            kitty: Default::default(),
             at_spare_row: u32::MAX,
             base: screen(80, 24),
             held: None,

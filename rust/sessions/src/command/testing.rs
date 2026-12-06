@@ -135,6 +135,7 @@ fn pane(id: PaneId, tab: TabId, xoff: u32) -> Pane {
         pty: None,
         resize_queue: Vec::new(),
         input: None,
+        kitty: Default::default(),
         at_spare_row: 0,
         base: screen(),
         held: None,
