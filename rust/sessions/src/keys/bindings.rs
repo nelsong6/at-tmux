@@ -418,3 +418,13 @@ mod tests {
             .any(|u| matches!(u, crate::command::queue::Undelivered::Status(_, m) if m == "Client is read-only")));
     }
 }
+
+/// A language Action (a tool's or a person's key bind, hook set, menu item, confirm, release)
+/// as the core's: a request as it is, a handler by the name the registry knows it by (its
+/// static name), None for a handler nobody registered or an empty action.
+pub fn from_language(core: &crate::Core, action: &at_language::Action) -> Option<Action> {
+    match action.action.as_ref()? {
+        at_language::action::Action::Request(r) => r.request.clone().map(Action::Request),
+        at_language::action::Action::Handler(name) => core.registry.find_handler(name).map(|h| Action::Handler(h.name)),
+    }
+}
