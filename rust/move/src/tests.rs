@@ -36,6 +36,7 @@ struct Fake {
     listening: u32,
     coming: Vec<u32>,
     remain: BTreeMap<PaneId, i64>,
+    pane_pids: BTreeMap<PaneId, u32>,
     respawns: Vec<(PaneId, Vec<String>)>,
     focused: BTreeSet<ClientId>,
     menus: Vec<(ClientId, String, Token)>,
@@ -179,8 +180,8 @@ impl Host for Host1 {
         self.f.respawns.push((pane, words.to_vec()));
         Ok(())
     }
-    fn pane_pid(&self, _: PaneId) -> Option<u32> {
-        None
+    fn pane_pid(&self, pane: PaneId) -> Option<u32> {
+        self.f.pane_pids.get(&pane).copied()
     }
     fn pane_is_exited(&self, _: PaneId) -> bool {
         false
@@ -708,7 +709,28 @@ fn a_role_that_moves_itself_is_told_moving() {
     let sep = world::SEP;
     assert_eq!(h.f.moving, [(30, Moving { folder: "/new".into(), role: "at-claude".into(), exe: format!("/new{sep}ordos.exe") })]);
     assert!(h.f.respawns.is_empty());
-    assert!(h.f.log.iter().any(|l| l.contains("waiting for its new copy to start")));
+    assert!(h.f.log.iter().any(|l| l.contains(
+        "waiting for its successor to start; told Moving, it has started nothing yet to move it"
+    )));
+    // It asks the world to start its mover: the move waits for that, by count.
+    let t = h.f.expects[0].1;
+    w.start_asked(&mut h, 30, 600, "");
+    assert!(h.f.log.last().unwrap().ends_with("or the 1 program it started to move it to end without one"));
+    // Its mover ends with no successor started, its old copy still running: failed, the old
+    // copy carrying on.
+    h.f.pane_pids.insert(PaneId(4), 30);
+    let mover = Started { id: 600, pid: 31, exit: 0, how: "exited with status 0".into(), words: vec!["at-claude".into(), "update".into()], ..Default::default() };
+    let (_, mt) = *h.f.watches.last().unwrap();
+    w.told(&mut h, mt, &mover);
+    let (check, _) = *h.f.timers.last().unwrap();
+    w.told(&mut h, check, &Started::default());
+    let m = &h.f.answers[0].1;
+    assert_eq!(
+        outcomes(m)[0].2,
+        "told Moving, it started at-claude update (pid 31) to move it, which exited with status 0 without starting its successor; its old copy carries on"
+    );
+    assert_eq!(m.roles[0].restored, RoleRestored::Running as i32);
+    assert!(h.f.unwatched.contains(&t));
 
     let mut h2 = Host1::new();
     h2.f.listening = 0;
