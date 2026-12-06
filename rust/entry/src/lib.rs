@@ -34,6 +34,7 @@ pub fn register_all(core: &mut ordos_sessions::Core) {
     ordos_roles::commands::tool_start_listen(core, ordos_move::tool_start_asked);
     // The build's program table: ordos.exe's is compiled in from each app's ordos.toml; the
     // dev binary takes the one ORDOS_PROGRAMS_TABLE names (the tests').
-    let table = std::env::var("ORDOS_PROGRAMS_TABLE").ok();
+    // The variable names the file; roles takes the table's text (none if it can't be read).
+    let table = std::env::var_os("ORDOS_PROGRAMS_TABLE").and_then(|f| std::fs::read_to_string(f).ok());
     ordos_roles::set_programs(core, table.as_deref());
 }
