@@ -143,3 +143,8 @@ integrator changes it on `ord-45-rust`.
   folder holding only a copy of the dev binary therefore has a real record, and only the roles
   whose record differs move (none, for an identical copy, besides the sessions process when
   `-c sessions` asks for it).
+- A move carries at-terminal windows (CLIENT_CELLS), tools and command clients. A client with a
+  terminal descriptor of its own (a plain attach to the live C release) fails the move, as the
+  C's failed tty_init did, and the old build carries on; no reader for a second terminal channel
+  is built, since the cutover's bridge (ordos.md 5.4 step 2) detaches every such client first
+  (the laptop mirror's, window-shot's). R5's v5 proof includes a world with one attached.
