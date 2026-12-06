@@ -5,7 +5,7 @@
 # its private folder (ORDOS_EXCEPTION_REQUESTS_GLUE, 5.1a rule 4).
 [package]
 name = "ordos-sessions"
-version = "0.1.5"
+version = "0.1.6"
 edition = "2021"
 license = "ISC"
 description = "ordos's sessions piece: tmux's core, compiled from C, with utf8proc"

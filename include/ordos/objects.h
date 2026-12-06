@@ -334,8 +334,10 @@ int		 pane_running(unsigned int);
 /* Whether a pane's program has exited (remain-on-exit keeping the pane). */
 int		 pane_is_exited(unsigned int);
 /*
- * Respawn a pane with these words, ending what runs there (respawn-pane -k),
- * for the command item asking (or NULL): 0, or -1 with why.
+ * Respawn a pane with these words, a program's argv as it reads them (on
+ * Windows each is quoted for the pane's command line, as a tool's are), ending
+ * what runs there (respawn-pane -k), for the command item asking (or NULL): 0,
+ * or -1 with why.
  */
 int		 pane_respawn(unsigned int, int, char **, struct command_item *,
 		     char **);

@@ -1458,7 +1458,25 @@ pane_respawn(u_int id, int argc, char **argv, struct command_item *item,
 	sc.s = wl->session;
 	sc.wl = wl;
 	sc.wp0 = wp;
+#ifdef _WIN32
+	/*
+	 * The pane joins its words into one command line as given, so each is
+	 * quoted for it, as a tool's are (requests' at_glue_program_word): the
+	 * world's file under C:\Program Files, unquoted, was found only by
+	 * Windows' guess at where the program's name ends, and an argument with
+	 * a space came apart (ORD-68). roles reads them back as the program
+	 * does.
+	 */
+	{
+		int	 i;
+
+		sc.argv = xcalloc(argc + 1, sizeof *sc.argv);
+		for (i = 0; i < argc; i++)
+			sc.argv[i] = win32_argv_to_cmdline(1, &argv[i]);
+	}
+#else
 	sc.argv = cmd_copy_argv(argc, argv);
+#endif
 	sc.argc = argc;
 	/* No -e of its own: spawn starts it with the pane's start environment. */
 	sc.environ = environ_create();
