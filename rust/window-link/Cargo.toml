@@ -11,6 +11,7 @@ ordos-platform.workspace = true
 ordos-sessions.workspace = true
 ordos-roles.workspace = true
 at-language.workspace = true
+prost.workspace = true
 
 [lints]
 workspace = true

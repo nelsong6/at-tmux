@@ -5,6 +5,21 @@
 
 #![allow(dead_code, unused_variables)]
 
+pub mod at;
+pub mod cells;
+pub mod protocol;
+pub mod raise;
+pub mod seams;
+pub mod window;
+
+pub use raise::move_coming;
+
+/// The window link's registrations with the core (window_register), before it starts: the
+/// window's connection messages, its listeners, `window raise`, `window wait-shown` and
+/// `window picture`, the held waits, the in-band dialect, `#{at_protocol_version}`, a pane's
+/// at-protocol messages and the window's part of the move.
 pub fn register(registry: &mut ordos_sessions::registry::Registry) {
-    todo!("R3")
+    if let Err(e) = window::register(registry) {
+        panic!("the window link can't register: {e}");
+    }
 }
