@@ -221,12 +221,16 @@ dependencies = [
  "ordos-roles",
  "ordos-sessions",
  "ordos-window-link",
+ "prost",
 ]
 
 [[package]]
 name = "ordos-flight"
 version = "0.1.0"
 dependencies = [
+ "at-language",
+ "chrono",
+ "logline",
  "ordos-platform",
  "ordos-sessions",
 ]
@@ -248,6 +252,7 @@ dependencies = [
 name = "ordos-platform"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "libc",
  "logline",
  "windows-sys",
@@ -292,6 +297,7 @@ dependencies = [
  "ordos-platform",
  "ordos-roles",
  "ordos-sessions",
+ "prost",
 ]
 
 [[package]]

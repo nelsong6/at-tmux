@@ -160,7 +160,7 @@ fn mouse_in_pane(core: &Core, wp: PaneId, px: u32, py: u32) -> (Where, u32) {
     let sb_pos = seams::tab_option_number(core, w, "pane-scrollbars-position");
     let pane_status = seams::tab_option_number(core, w, "pane-border-status");
     let (sb_w, sb_pad) = if seams::window_pane_show_scrollbar(core, wp, sb) {
-        (p.scrollbar_width.max(0) as u32, p.scrollbar_pad.max(0) as u32)
+        (p.scrollbar_style.width.max(0) as u32, p.scrollbar_style.pad.max(0) as u32)
     } else {
         (0, 0)
     };

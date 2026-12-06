@@ -29,12 +29,14 @@ pub mod input;
 pub mod keys;
 pub mod objects;
 pub mod options;
+pub mod pieces;
 pub mod registry;
 pub mod restore;
 pub mod screen;
 pub mod server;
 pub mod tty;
 pub mod ui;
+pub mod waits;
 
 pub use crate::core::Core;
 pub use ids::{ClientId, PaneId, SessionId, TabId};

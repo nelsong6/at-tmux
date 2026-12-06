@@ -79,121 +79,121 @@ pub fn session_is_linked(core: &Core, s: SessionId, w: TabId) -> bool {
 // Objects (S3): functions.
 
 pub fn recalculate_sizes(core: &mut Core) {
-    todo!("S3: recalculate_sizes")
+    crate::objects::resize::recalculate_sizes(core)
 }
 pub fn recalculate_size(core: &mut Core, w: TabId, now: bool) {
-    todo!("S3: recalculate_size")
+    crate::objects::resize::recalculate_size(core, w, now)
 }
 pub fn resize_window(core: &mut Core, w: TabId, sx: u32, sy: u32, xpixel: u32, ypixel: u32) {
-    todo!("S3: resize_window")
+    crate::objects::tab::resize(core, w, sx, sy, xpixel as i32, ypixel as i32)
 }
 pub fn window_update_focus(core: &mut Core, w: TabId) {
-    todo!("S3: window_update_focus")
+    crate::objects::tab::update_focus(core, w)
 }
 pub fn window_set_active_pane(core: &mut Core, w: TabId, wp: PaneId, notify: bool) {
-    todo!("S3: window_set_active_pane")
+    crate::objects::tab::set_active_pane(core, w, wp, notify);
 }
 pub fn window_get_active_at(core: &Core, w: TabId, x: u32, y: u32) -> Option<PaneId> {
-    todo!("S3: window_get_active_at")
+    crate::objects::tab::get_active_at(core, w, x, y)
 }
 pub fn window_unzoom(core: &mut Core, w: TabId, notify: bool) -> bool {
-    todo!("S3: window_unzoom (true if it was zoomed)")
+    crate::objects::tab::unzoom(core, w, notify)
 }
 pub fn window_remove_pane(core: &mut Core, w: TabId, wp: PaneId) {
-    todo!("S3: window_remove_pane")
+    crate::objects::tab::remove_pane(core, w, wp)
 }
 pub fn window_add_ref(core: &mut Core, w: TabId) {
-    todo!("S3: window_add_ref")
+    crate::objects::tab::add_ref(core, w, "server")
 }
 pub fn window_remove_ref(core: &mut Core, w: TabId) {
-    todo!("S3: window_remove_ref")
+    crate::objects::tab::remove_ref(core, w, "server")
 }
 pub fn window_pane_show_scrollbar(core: &Core, wp: PaneId, sb: i64) -> bool {
-    todo!("S3: window_pane_show_scrollbar")
+    crate::objects::pane::show_scrollbar(core, wp, sb)
 }
 pub fn window_pane_send_resize(core: &mut Core, wp: PaneId, sx: u32, sy: u32) {
-    todo!("S3: window_pane_send_resize")
+    crate::objects::pane::send_resize(core, wp, sx, sy)
 }
 pub fn window_pane_send_theme_update(core: &mut Core, wp: PaneId) {
-    todo!("S3: window_pane_send_theme_update")
+    crate::objects::pane::send_theme_update(core, Some(wp))
 }
 pub fn window_pane_asks_relaunch(core: &Core, wp: PaneId) -> bool {
-    todo!("S3: window_pane_asks_relaunch")
+    crate::objects::pane::asks_relaunch(core, wp)
 }
 pub fn window_pane_destroy_ready(core: &Core, wp: PaneId) -> bool {
-    todo!("S3: window_pane_destroy_ready")
+    crate::objects::pane::destroy_ready(core, wp)
 }
 pub fn window_pane_release(core: &mut Core, wp: PaneId) {
-    todo!("S3: window_pane_release")
+    crate::objects::pane::release(core, wp)
 }
 pub fn window_pane_key(core: &mut Core, wp: PaneId, c: ClientId, key: u64, m: &crate::keys::Mouse) {
     todo!("S3/S2: window_pane_key")
 }
 pub fn window_pane_paste(core: &mut Core, wp: PaneId, key: u64, data: &[u8]) {
-    todo!("S3: window_pane_paste")
+    crate::objects::pane::paste(core, wp, crate::keys::KeyCode(key), data)
 }
 pub fn window_status_seen(core: &mut Core) {
     todo!("S3/S8b: window_status_seen")
 }
 pub fn check_window_name(core: &mut Core, w: TabId) {
-    todo!("S3: check_window_name")
+    crate::objects::names::check(core, w)
 }
 pub fn check_pane_buffer(core: &mut Core, wp: PaneId) {
     todo!("S3/S2: server_client_check_pane_buffer's drain of what the pane's readers used")
 }
 pub fn layout_close_pane(core: &mut Core, wp: PaneId) {
-    todo!("S3: layout_close_pane")
+    crate::objects::layout::close_pane(core, wp)
 }
 pub fn session_detach(core: &mut Core, s: SessionId, idx: u32) -> bool {
-    todo!("S3: session_detach (true if the session ended)")
+    crate::objects::session::detach(core, s, idx)
 }
 pub fn session_destroy(core: &mut Core, s: SessionId, notify: bool, from: &str) {
-    todo!("S3: session_destroy")
+    crate::objects::session::destroy(core, s, notify, from)
 }
 pub fn session_attach(core: &mut Core, s: SessionId, w: TabId, idx: i32) -> Result<u32, String> {
-    todo!("S3: session_attach (the new winlink's index)")
+    crate::objects::session::attach(core, s, w, idx)
 }
 pub fn session_select(core: &mut Core, s: SessionId, idx: u32) {
-    todo!("S3: session_select")
+    crate::objects::session::select(core, s, idx);
 }
 pub fn session_renumber_windows(core: &mut Core, s: SessionId) {
-    todo!("S3: session_renumber_windows")
+    crate::objects::session::renumber_windows(core, s)
 }
 pub fn session_add_ref(core: &mut Core, s: SessionId) {
-    todo!("S3: session_add_ref")
+    
 }
 pub fn session_remove_ref(core: &mut Core, s: SessionId) {
-    todo!("S3: session_remove_ref")
+    
 }
 pub fn session_previous_session(core: &Core, s: SessionId) -> Option<SessionId> {
-    todo!("S3: session_previous_session")
+    crate::objects::session::previous_session(core, s, &crate::objects::sort::Criteria::new(crate::objects::sort::Order::End, false))
 }
 pub fn session_next_session(core: &Core, s: SessionId) -> Option<SessionId> {
-    todo!("S3: session_next_session")
+    crate::objects::session::next_session(core, s, &crate::objects::sort::Criteria::new(crate::objects::sort::Order::End, false))
 }
 pub fn session_update_activity(core: &mut Core, s: SessionId, at: Option<std::time::SystemTime>) {
-    todo!("S3: session_update_activity")
+    crate::objects::session::update_activity(core, s, at)
 }
 pub fn session_theme_changed(core: &mut Core, s: SessionId) {
-    todo!("S3: session_theme_changed")
+    crate::objects::session::theme_changed(core, Some(s))
 }
 pub fn winlink_remove(core: &mut Core, s: SessionId, idx: u32) {
-    todo!("S3: winlink_remove")
+    crate::objects::winlink::remove(core, s, idx)
 }
 pub fn alerts_check_session(core: &mut Core, s: SessionId) {
-    todo!("S3: alerts_check_session")
+    crate::objects::alerts::check_session(core, s)
 }
 pub fn notify_client(core: &mut Core, name: &str, c: ClientId) {
-    todo!("S3: notify_client")
+    crate::objects::notify::client(core, name, c)
 }
 pub fn notify_pane(core: &mut Core, name: &str, wp: PaneId) {
-    todo!("S3: notify_pane")
+    crate::objects::notify::pane(core, name, wp)
 }
 pub fn notify_session_window(core: &mut Core, name: &str, s: SessionId, w: TabId) {
-    todo!("S3: notify_session_window")
+    crate::objects::notify::session_tab(core, name, s, w)
 }
 pub fn spawn_relaunch(core: &mut Core, s: SessionId, idx: u32, wp: PaneId) -> Result<(), String> {
-    todo!("S3: spawn_relaunch")
+    crate::objects::spawn::relaunch(core, None, s, idx, wp)
 }
 pub fn new_window_draw_end(core: &mut Core, wp: PaneId, why: &str) {
     todo!("S7a: new_window_draw_end")
@@ -208,19 +208,19 @@ pub fn new_window_draw_client_lost(core: &mut Core, c: ClientId) {
     todo!("S7a: new_window_draw_client_lost")
 }
 pub fn pane_output(core: &mut Core, wp: PaneId, bytes: Option<Vec<u8>>) {
-    todo!("S3: objects::pane::output")
+    crate::objects::pane::output(core, wp, bytes)
 }
 pub fn job_output(core: &mut Core, job: u32, bytes: Option<Vec<u8>>) {
-    todo!("S3: objects::job::output")
+    crate::objects::job::output(core, job, bytes)
 }
 pub fn job_check_died(core: &mut Core, pid: u32, status: ExitStatus) {
-    todo!("S3: job_check_died")
+    crate::objects::job::died(core, pid, status);
 }
 pub fn job_still_running(core: &Core) -> bool {
-    todo!("S3: job_still_running")
+    crate::objects::job::still_running(core)
 }
 pub fn job_kill_all(core: &mut Core) {
-    todo!("S3: job_kill_all")
+    crate::objects::job::kill_all(core)
 }
 pub fn format_tidy_jobs(core: &mut Core) {
     todo!("S4: format_tidy_jobs")
@@ -301,31 +301,31 @@ pub fn view_mode_add(core: &mut Core, wp: PaneId, parse: bool, line: &str) {
 /// status_init: S8b keeps a client's status line in Client::parts, made when first used.
 pub fn status_init(core: &mut Core, c: ClientId) {}
 pub fn status_free(core: &mut Core, c: ClientId) {
-    todo!("S8b: status_free")
+    crate::ui::status::free(core, c)
 }
 pub fn status_timer_start(core: &mut Core, c: ClientId) {
-    todo!("S8b: status_timer_start")
+    crate::ui::status::timer_start(core, c)
 }
 pub fn status_message_active(core: &Core, c: ClientId) -> bool {
-    todo!("S8b: c->message_string != NULL")
+    crate::ui::status::message_active(core, c)
 }
 pub fn status_message_ignore_keys(core: &Core, c: ClientId) -> bool {
-    todo!("S8b: c->message_ignore_keys")
+    crate::ui::status::message_ignore_keys(core, c)
 }
 pub fn status_message_clear(core: &mut Core, c: ClientId) {
-    todo!("S8b: status_message_clear")
+    crate::ui::status::message_clear(core, c)
 }
 pub fn status_prompt_active(core: &Core, c: ClientId) -> bool {
-    todo!("S8b: c->prompt_string != NULL")
+    crate::ui::prompt::active(core, c)
 }
 pub fn status_prompt_key(core: &mut Core, c: ClientId, key: u64) -> i32 {
-    todo!("S8b: status_prompt_key")
+    crate::ui::prompt::key(core, c, key)
 }
 pub fn status_prompt_clear(core: &mut Core, c: ClientId) {
-    todo!("S8b: status_prompt_clear")
+    crate::ui::prompt::clear(core, c)
 }
 pub fn status_prompt_line_at(core: &Core, c: ClientId) -> u32 {
-    todo!("S8b: status_prompt_line_at")
+    crate::ui::status::prompt_line_at(core, c)
 }
 pub fn status_prompt_cursor(core: &Core, c: ClientId) -> u32 {
     todo!("S8b: c->prompt_cursor")
@@ -334,15 +334,15 @@ pub fn status_prompt_mode(core: &Core, c: ClientId) -> i32 {
     todo!("S8b: c->status.active->mode")
 }
 pub fn status_prompt_load_history(core: &mut Core) {
-    todo!("S8b: status_prompt_load_history")
+    crate::ui::prompt::load_history(core)
 }
 pub fn status_prompt_save_history(core: &mut Core) {
-    todo!("S8b: status_prompt_save_history")
+    crate::ui::prompt::save_history(core)
 }
 /// status_at_line and status_line_size: the row the status lines start at (-1 for none)
 /// and how many.
 pub fn status_at_line(core: &Core, c: ClientId) -> (i32, u32) {
-    todo!("S8b: status_at_line, status_line_size")
+    (crate::ui::status::at_line(core, c), crate::ui::status::line_size(core, c))
 }
 /// A status line range (struct style_range's type and argument).
 pub enum StatusRange {
@@ -356,7 +356,18 @@ pub enum StatusRange {
     User,
 }
 pub fn status_get_range(core: &Core, c: ClientId, x: u32, y: u32) -> Option<StatusRange> {
-    todo!("S8b: status_get_range")
+    crate::ui::status::get_range(core, c, x, y).map(|r| {
+        use crate::screen::style::StyleRangeType as T;
+        match r.kind {
+            T::None => StatusRange::None,
+            T::Left => StatusRange::Left,
+            T::Right => StatusRange::Right,
+            T::Pane => StatusRange::Pane(PaneId(r.argument)),
+            T::Window => StatusRange::Tab(r.argument),
+            T::Session => StatusRange::Session(SessionId(r.argument)),
+            T::User => StatusRange::User,
+        }
+    })
 }
 pub fn screen_redraw_screen(core: &mut Core, c: ClientId) {
     todo!("S8b: screen_redraw_screen")
@@ -371,7 +382,7 @@ pub fn menu_centred(
     lines: Vec<super::client::MenuLine>,
     choice: Box<dyn FnOnce(&mut Core, Option<u32>, u64)>,
 ) -> Result<(), ()> {
-    todo!("S8b: menu_create, menu_add_item, menu_display centred")
+    crate::ui::menu::centred(core, c, title, lines.into_iter().map(|l| (l.name, l.key)).collect(), choice)
 }
 
 // The client's terminal (S9).
@@ -479,7 +490,15 @@ pub fn tty_features(names: &[String]) -> i32 {
     todo!("S9: tty_add_features")
 }
 pub fn window_backend_exit(core: &mut Core, c: ClientId) {
-    todo!("R3: c->tty.backend->exit")
+    use crate::draw::Leaving as D;
+    use crate::server::client::Leaving as L;
+    let leaving = match crate::server::client::leaving(core, c) {
+        L::ServerEnded => D::ServerEnded,
+        L::Replaced => D::Replaced,
+        L::Detached(s) => D::Detached(s),
+        L::SessionEnded(m) => D::SessionEnded(m),
+    };
+    crate::tty::backend_exit(core, c, leaving);
 }
 
 // Control mode is not ported: no client is ever a control client, so these do nothing.
@@ -534,7 +553,7 @@ pub fn queue_error(core: &mut Core, c: Option<ClientId>, text: &str) {
     crate::command::queue::Queue::append(core, c, Item::error_item(text));
 }
 pub fn queue_free(core: &mut Core, c: ClientId) {
-    todo!("S5: cmdq_free(c->queue)")
+    crate::command::queue::Queue::free(core, c)
 }
 pub fn queue_waits_last(core: &Core, item: &Item, done: fn(&mut Core, &mut Item) -> CmdResult) -> bool {
     crate::command::queue::Queue::waits_last(core, item.id, callback_name(done))
@@ -563,10 +582,10 @@ pub fn request_spoken(r: &Request) -> String {
     crate::command::parse::request_command(r).to_string()
 }
 pub fn find_from_client(core: &Core, c: ClientId) -> Found {
-    todo!("S5: cmd_find_from_client")
+    crate::command::find::from_client(core, c).unwrap_or_default()
 }
 pub fn find_from_mouse(core: &Core, m: &crate::keys::Mouse) -> Option<Found> {
-    todo!("S5: cmd_find_from_mouse")
+    crate::command::find::from_mouse(core, m)
 }
 pub fn key_table_create(core: &mut Core, name: &str) {
     core.bindings.tables.entry(name.to_string()).or_default();
@@ -579,10 +598,12 @@ pub fn key_bindings_dispatch(
     c: ClientId,
     found: &Found,
 ) {
-    todo!("S5: key_bindings_dispatch")
+    if let Some(b) = crate::keys::bindings::get(core, table, key).cloned() {
+        crate::keys::bindings::dispatch(core, &b, Some(item), Some(c), item.event.clone(), Some(*found), false);
+    }
 }
 pub fn key_bindings_global(core: &mut Core, key: crate::keys::KeyCode) {
-    todo!("S5/E1: key_bindings_global")
+    crate::keys::bindings::global(core, key)
 }
 pub fn wait_for_flush(core: &mut Core) {
     todo!("S7c: cmd_wait_for_flush")
@@ -602,8 +623,25 @@ pub fn session_set_hold(core: &mut Core, item: &Item, c: ClientId) -> Result<boo
 pub fn session_set_changed(core: &mut Core) {
     todo!("S10: session_set_changed")
 }
+pub fn status_message_set_with(
+    core: &mut Core,
+    c: ClientId,
+    delay: i32,
+    ignore_styles: bool,
+    ignore_keys: bool,
+    no_freeze: bool,
+    text: &str,
+) {
+    crate::ui::status::message_set(core, Some(c), delay as i64, ignore_styles, ignore_keys, no_freeze, text)
+}
+pub fn find_best_client(core: &Core) -> Option<ClientId> {
+    todo!("S5: cmd_find_best_client")
+}
+pub fn key_bindings_press(core: &mut Core, c: ClientId, key: crate::keys::KeyCode) {
+    todo!("S5: key_bindings_dispatch of the root table's binding with no item")
+}
 pub fn status_message_set(core: &mut Core, c: ClientId, text: &str) {
-    todo!("S8b: status_message_set")
+    crate::ui::status::message_set(core, Some(c), -1, false, false, false, text)
 }
 pub fn session_set_offer_soon(core: &mut Core) {
     todo!("S10: session_set_offer_soon")
@@ -630,13 +668,23 @@ pub fn raise_drawn(core: &mut Core) {
 pub fn timer(core: &mut Core, kind: u8, n: u32) {
     todo!("S0: the owner of timer kind {kind}")
 }
-pub fn register_all(core: &mut Core) {
-    todo!("E1: entry::register_all(&mut core.registry), before the server starts")
+/// What the entry registers (every piece, then the world's built-ins), handed to sessions
+/// before the server starts, since sessions can't name the entry (set_register).
+static REGISTER: std::sync::OnceLock<fn(&mut crate::registry::Registry)> = std::sync::OnceLock::new();
+/// The words that start the sessions role after the world's own file (`sessions` in
+/// ordos.exe; none for the dev binary, whose `-D -S` is the server).
+static SERVER_WORDS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+pub fn set_register(f: fn(&mut crate::registry::Registry)) {
+    let _ = REGISTER.set(f);
 }
-/// What the server does before its socket (server_start, tmux_main): the global options at
-/// their defaults (S4: fill_globals, the hand-over's baseline), the shell and editor.
-pub fn server_init(core: &mut Core, o: &super::start::Options) {
-    todo!("S4: options::fill_globals, options::upgrade::baseline; then default-shell, editor")
+pub fn set_server_words(words: Vec<String>) {
+    let _ = SERVER_WORDS.set(words);
+}
+pub fn register_all(core: &mut Core) {
+    if let Some(f) = REGISTER.get() {
+        f(&mut core.registry);
+    }
 }
 pub fn recreate_socket(core: &mut Core) {
     todo!("P1: SIGUSR1's new listening socket")
@@ -655,7 +703,10 @@ pub fn caller_world() -> Option<String> {
 }
 /// The program and leading words that start a server (proc_fork_and_daemon's command).
 pub fn server_command() -> (std::path::PathBuf, Vec<String>) {
-    todo!("E1: the world's own file and the sessions role's word")
+    (
+        std::env::current_exe().unwrap_or_default(),
+        SERVER_WORDS.get().cloned().unwrap_or_default(),
+    )
 }
 pub fn client_signals(handler: Box<dyn Fn(i32) + Send>) {
     todo!("P1: the client's SIGTERM, SIGHUP, SIGCONT and SIGWINCH (Windows: console events, the size poll)")

@@ -8,7 +8,7 @@ use crate::keys::bindings::Action;
 
 /// fatalx: the server can't go on.
 pub fn fatal(text: &str) -> ! {
-    panic!("{text}")
+    crate::server::log::fatalx(text)
 }
 
 /// A key's name (S5: key_string_lookup_key).
@@ -23,27 +23,27 @@ pub fn key_from_name(name: &str) -> Option<u64> {
 
 /// A colour's name (S1: colour_tostring).
 pub fn colour_to_string(colour: i32) -> String {
-    todo!("S1: colour_tostring({colour})")
+    crate::screen::colour::tostring(colour)
 }
 
 /// A colour from its name, or -1 (S1: colour_fromstring).
 pub fn colour_from_string(name: &str) -> i32 {
-    todo!("S1: colour_fromstring({name})")
+    crate::screen::colour::fromstring(name)
 }
 
 /// A colour as RGB, or -1 if it has none (S1: colour_force_rgb).
 pub fn colour_force_rgb(colour: i32) -> i32 {
-    todo!("S1: colour_force_rgb({colour})")
+    crate::screen::colour::force_rgb(colour)
 }
 
 /// Does a style parse (S1: style_parse over grid_default_cell)?
 pub fn style_parses(text: &str) -> bool {
-    todo!("S1: style_parse({text})")
+    crate::screen::style::style_parses(text)
 }
 
 /// Is a shell usable as default-shell (S6: tmux.c checkshell)?
 pub fn check_shell(shell: &str) -> bool {
-    todo!("S6: checkshell({shell})")
+    crate::server::start::check_shell(shell)
 }
 
 /// Commands from text a person or config file gave (S5: cmd_parse_from_string, now words to
@@ -91,7 +91,195 @@ pub fn world_defaults(core: &crate::Core) -> &[(&'static str, &'static str)] {
 ///   terminal).
 /// - The pieces: EVENT_OPTION_APPLIED.
 pub fn push_changes(core: &mut crate::Core, name: &str, outside_panes_only: bool) {
-    todo!("S3/S6/S8/S9: options_push_changes's reactions to {name}")
+    use crate::objects::pane::{PANE_CHANGED, PANE_REDRAW, PANE_STYLECHANGED, PANE_THEMECHANGED};
+    use crate::server::client::flags::{CLIENT_REDRAWBORDERS, CLIENT_REDRAWSTATUS};
+    use super::{get_item, get_number, Place, Value};
+    crate::log_debug!("options_push_changes: {name}");
+    let panes: Vec<crate::ids::PaneId> = core.panes.keys().copied().collect();
+    let tabs: Vec<crate::ids::TabId> = core.tabs.keys().copied().collect();
+    let clients: Vec<crate::ids::ClientId> = core.clients.keys().copied().collect();
+
+    if name == "@claude" {
+        crate::objects::needs::window_status_seen(core);
+    }
+    // A window's automatic name is worked out again only when its active pane changed;
+    // a user option the format reads, or the format itself, has every one checked
+    // again (TMUX-231).
+    if name.starts_with('@') || name == "automatic-rename" || name == "automatic-rename-format" {
+        for t in &tabs {
+            let Some(active) = core.tab(*t).and_then(|w| w.active) else { continue };
+            if get_number(core, Place::Tab(*t), "automatic-rename") != 0 {
+                if let Some(wp) = core.panes.get_mut(&active) {
+                    wp.flags |= PANE_CHANGED;
+                }
+            }
+        }
+    }
+    if name == "cursor-colour" || name == "cursor-style" {
+        for p in &panes {
+            crate::objects::pane::default_cursor(core, *p);
+        }
+    }
+    core.raise(crate::events::Event::OptionApplied { name: name.to_string() });
+    if name == "fill-character" {
+        for t in &tabs {
+            crate::objects::tab::set_fill_character(core, *t);
+        }
+    }
+    if name == "key-table" {
+        for c in &clients {
+            crate::server::client::set_key_table(core, *c, None);
+        }
+    }
+    if name == "terminal-features" || name == "terminal-overrides" {
+        for c in &clients {
+            tty_update_term(core, *c);
+        }
+    }
+    if name == "extended-keys" {
+        for c in &clients {
+            tty_update_extended_keys(core, *c);
+        }
+    }
+    if name == "user-keys" {
+        for c in &clients {
+            tty_keys_build(core, *c);
+        }
+    }
+    if name == "status" || name == "status-interval" {
+        crate::ui::status::timer_start_all(core);
+    }
+    if name == "monitor-silence" {
+        crate::objects::alerts::reset_all(core);
+    }
+    if name == "tab-style" || name == "tab-active-style" {
+        for wp in core.panes.values_mut() {
+            wp.flags |= PANE_STYLECHANGED | PANE_THEMECHANGED;
+        }
+    }
+    if name == "pane-colours" {
+        for p in &panes {
+            let items: Vec<(u32, i32)> = match get_item(core, Place::Pane(*p), "pane-colours") {
+                Some((_, o)) => match &o.value {
+                    Value::Array(a) => a
+                        .iter()
+                        .filter_map(|(i, v)| match v {
+                            Value::Number(n) => Some((*i, *n as i32)),
+                            _ => None,
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                },
+                None => Vec::new(),
+            };
+            if let Some(wp) = core.panes.get_mut(p) {
+                wp.palette.from_option(items);
+            }
+        }
+    }
+    if name == "pane-border-status" || name == "pane-scrollbars" || name == "pane-scrollbars-position" {
+        for t in &tabs {
+            crate::objects::layout::fix_panes(core, *t, None);
+        }
+    }
+    if name == "pane-scrollbars-style" {
+        for p in &panes {
+            crate::objects::needs::pane_style_from_options(core, *p);
+        }
+        for t in &tabs {
+            crate::objects::layout::fix_panes(core, *t, None);
+        }
+    }
+    if name == "codepoint-widths" {
+        let items: Vec<String> = match get_item(core, Place::Server, name) {
+            Some((_, o)) => match &o.value {
+                Value::Array(a) => a
+                    .values()
+                    .filter_map(|v| match v {
+                        Value::String(s) => Some(s.clone()),
+                        _ => None,
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            },
+            None => Vec::new(),
+        };
+        crate::screen::utf8::update_width_cache(&items);
+    }
+    if name == "input-buffer-size" {
+        let n = get_number(core, Place::Server, name);
+        input_set_buffer_size(n);
+    }
+    if name == "history-limit" {
+        let sessions: Vec<crate::ids::SessionId> = core.sessions.keys().copied().collect();
+        for s in sessions {
+            crate::objects::session::update_history(core, s);
+        }
+    }
+    let sessions: Vec<crate::ids::SessionId> = core.sessions.keys().copied().collect();
+    for s in sessions {
+        crate::ui::status::update_cache(core, s);
+    }
+
+    if outside_panes_only {
+        // options_redraw_outside_panes: panes only where their styles changed, then the
+        // status lines, and the borders for a border option or format border styles.
+        for p in &panes {
+            let changed = tty_window_pane_styles_changed(core, *p);
+            if let Some(wp) = core.panes.get_mut(p) {
+                if changed {
+                    wp.flags |= PANE_REDRAW;
+                }
+                if !wp.modes.is_empty() {
+                    wp.flags |= PANE_STYLECHANGED;
+                }
+            }
+        }
+        for c in &clients {
+            let Some(s) = core.client(*c).and_then(|cl| cl.session) else { continue };
+            let tab = core.session(s).and_then(|x| x.current_tab());
+            let borders = name.starts_with("pane-")
+                || tab.is_some_and(|t| {
+                    super::is_format(core, Place::Tab(t), "pane-border-style")
+                        || super::is_format(core, Place::Tab(t), "pane-active-border-style")
+                });
+            if let Some(cl) = core.clients.get_mut(c) {
+                cl.flags |= CLIENT_REDRAWSTATUS;
+                if borders {
+                    cl.flags |= CLIENT_REDRAWBORDERS;
+                }
+            }
+        }
+        return;
+    }
+    crate::objects::resize::recalculate_sizes(core);
+    for c in &clients {
+        if core.client(*c).is_some_and(|cl| cl.session.is_some()) {
+            crate::server::fns::redraw_client(core, *c);
+        }
+    }
+}
+
+/// tty_update_term (S9: tty.c).
+fn tty_update_term(core: &mut crate::Core, c: crate::ids::ClientId) {
+    let _ = (core, c);
+}
+/// tty_update_extended_keys (S9: tty.c).
+fn tty_update_extended_keys(core: &mut crate::Core, c: crate::ids::ClientId) {
+    let _ = (core, c);
+}
+/// tty_keys_build (S9: tty-keys.c).
+fn tty_keys_build(core: &mut crate::Core, c: crate::ids::ClientId) {
+    let _ = (core, c);
+}
+/// tty_window_pane_styles_changed (S9: tty.c): until it lands, no pane counts as changed.
+fn tty_window_pane_styles_changed(core: &crate::Core, p: crate::ids::PaneId) -> bool {
+    let _ = (core, p);
+    false
+}
+/// input_set_buffer_size (S2: input.c).
+fn input_set_buffer_size(n: i64) {
+    let _ = n;
 }
 
 /// The command text tmux's release carried, as this build's command text
@@ -109,5 +297,6 @@ pub fn names_old_command(first_word: &str) -> bool {
 /// Say a hand-over problem in the world's log as an error (log.c log_message): the message
 /// and its fields.
 pub fn log_message(message: &str, fields: &[(&str, &str)]) {
-    todo!("S6: log_message({message})")
+    let fields: Vec<(&str, Option<&str>)> = fields.iter().map(|(k, v)| (*k, Some(*v))).collect();
+    crate::server::log::message(message, &fields);
 }

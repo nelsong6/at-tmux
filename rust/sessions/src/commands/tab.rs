@@ -1210,8 +1210,8 @@ entry!(REOPEN, "tab", "reopen", Some("reopen-window"), None, "[-d]", None, crate
 entry!(COPY_NAME, "tab", "copy-name", Some("copy-window-name-to-clipboard"), None, "[-c target-client] [-t target-window]", Tab, AFTERHOOK | CLIENT_CFLAG, exec_copy_name);
 entry!(SESSION_COPY_NAME, "session", "copy-name", Some("copy-session-name-to-clipboard"), None, "[-c target-client] [-t target-session]", Session, AFTERHOOK | CLIENT_CFLAG, exec_copy_name);
 entry!(TOGGLE_SINGLE, "tab", "toggle-single", Some("toggle-single-window"), None, "", None, AFTERHOOK, exec_toggle_single);
-entry!(LIST, "tab", "list", Some("list-windows"), Some("lsw"), "[-ar] [-F format] [-f filter] [-O order] [-t target-session]", Session, AFTERHOOK, exec_list);
-entry!(LIST_PANES, "pane", "list", Some("list-panes"), Some("lsp"), "[-asr] [-F format] [-f filter] [-O order] [-t target-window]", Tab, AFTERHOOK, exec_list);
+entry!(LIST, "tab", "list", Some("list-windows"), Some("lsw"), "[-ar] [-F format] [-f filter] [-O order][-t target-session]", Session, AFTERHOOK, exec_list);
+entry!(LIST_PANES, "pane", "list", Some("list-panes"), Some("lsp"), "[-asr] [-F format] [-f filter] [-O order][-t target-window]", Tab, AFTERHOOK, exec_list);
 
 /// The tab commands, session copy-name (cmd-copy-name.c is one function) and pane list.
 pub static ENTRIES: &[&CommandEntry] = &[
