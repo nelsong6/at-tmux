@@ -1135,8 +1135,8 @@ fn remove(core: &mut crate::Core, item: Item) {
     let s = core.queue.states.remove(&state).unwrap();
     if let Some((request, slot)) = s.answer {
         let answer = slot.finish();
-        match core.registry.answer_sink.as_mut() {
-            Some(sink) => sink.answer(request, answer),
+        match core.registry.answer_sink {
+            Some(sink) => sink(core, request, answer),
             None => core.queue.answered.push((request, answer)),
         }
     }
