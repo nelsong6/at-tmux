@@ -537,13 +537,25 @@ fn no_window(core: &Core, s: SessionId) -> String {
     format!("no window shows session {name}")
 }
 
+/// The session a window command names (-t), resolved as every command resolves its own
+/// target (cmd_find_target); a failure is the item's error.
+fn session_target(core: &Core, item: &mut Item, t: Option<&at_language::Target>) -> Option<SessionId> {
+    let found = ordos_sessions::command::find::resolve_flags(core, item, t, TargetKind::Session, 0).ok()?;
+    item.target = found;
+    found.session
+}
+
 /// `window wait-shown [-t target-session]`.
 fn wait_shown_exec(core: &mut Core, item: &mut Item) -> CmdResult {
-    let Some(s) = item.target.session else {
+    let t = match item.request() {
+        Some(Request::WindowWaitShown(r)) => r.target.clone(),
+        _ => None,
+    };
+    let Some(s) = session_target(core, item, t.as_ref()) else {
         return CmdResult::Error;
     };
     let Some(found) = window_of(core, s) else {
-        let why = no_window(core, s);
+            let why = no_window(core, s);
         item.error(&why);
         return CmdResult::Error;
     };
@@ -689,11 +701,11 @@ pub fn full_path(f: &str) -> bool {
 
 /// `window picture [-t target-session] file`.
 fn picture_exec(core: &mut Core, item: &mut Item) -> CmdResult {
-    let file = match item.request() {
-        Some(Request::WindowPicture(p)) => p.file.clone(),
+    let (file, t) = match item.request() {
+        Some(Request::WindowPicture(p)) => (p.file.clone(), p.target.clone()),
         _ => return CmdResult::Error,
     };
-    let Some(s) = item.target.session else {
+    let Some(s) = session_target(core, item, t.as_ref()) else {
         return CmdResult::Error;
     };
     if !full_path(&file) {
@@ -769,7 +781,7 @@ impl Waiter for ShownWaiter {
                 .find(|pw| pw.client == c && pw.asker == Some(Asker::HeldPending))
                 .map(|pw| pw.asker = Some(Asker::Held(ticket)))
         };
-        match taken {
+            match taken {
             Some(()) => Waited::Later,
             None => Waited::Now(Err("the window went before it showed what was drawn".into())),
         }

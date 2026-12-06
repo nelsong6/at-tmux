@@ -229,6 +229,9 @@ impl Images {
     pub fn store(&mut self, si: SixelImage, cx: u32, cy: u32) -> usize {
         let mut im = Image::new(si, cx, cy);
         im.fallback = Some(fallback(im.sx, im.sy));
+        // Its at-protocol ID and pixels now (image_pixels): a window or an at-protocol terminal
+        // is sent the picture by ID, and the terminal code reads screens it can't change.
+        im.ensure_pixels();
         self.images.push(im);
         if self.images.len() > MAX_IMAGE_COUNT {
             self.evict();

@@ -205,7 +205,8 @@ pub fn place(
 /// terminals are the link's records, so one that never was sent anything has none to forget.
 pub fn drop(core: &mut Core, at_id: u32) {
     for c in seams::clients(core) {
-        if !seams::terminal_open(core, c) || !find(core, c).is_some_and(|r| r.speaks) {
+        // A started window speaks it too (tty_cells_start set at_speaks).
+        if !seams::terminal_open(core, c) || !speaks(core, c) {
             continue;
         }
         let Some(r) = record(core, c) else { continue };

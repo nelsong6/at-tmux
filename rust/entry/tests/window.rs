@@ -2687,10 +2687,9 @@ fn wait_shown_answers_once_the_window_has_shown() {
         .take(Duration::from_millis(300), &mut |_| {})
         .is_some()
     {}
-    assert!(
-        answer.try_recv().is_err(),
-        "answered before the window showed anything"
-    );
+    if let Ok(a) = answer.try_recv() {
+        panic!("answered before the window showed anything: {a:?}");
+    }
     // It tells what it has shown, as a window does after each frame.
     let deadline = Instant::now() + WAIT;
     let mut told = 0;
