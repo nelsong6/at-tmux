@@ -293,8 +293,14 @@ pub fn spawn(
 // ------------------------------------------------------------------ panes (S3)
 
 /// Starts a successor on a pane's console, in its program's job (pane_succeed, Windows).
-//
-// S3 adds these (objects.c's pane half); not on ord-45-rust yet.
+
+fn environment(env: &BTreeMap<String, String>) -> ordos_sessions::objects::Environment {
+    let mut e = ordos_sessions::objects::Environment::new();
+    for (k, v) in env {
+        e.set(k, 0, v);
+    }
+    e
+}
 
 pub fn pane_succeed(
     core: &mut Core,
@@ -306,32 +312,28 @@ pub fn pane_succeed(
     if cfg!(not(windows)) {
         return Err("a successor in a pane is only on Windows so far".into());
     }
-    let _ = (core, pane, argv, cwd, env);
-    todo!("S3: pane_succeed, a successor on the pane's console in its program's job")
+    let pid = ordos_sessions::objects::query::pane_succeed(core, pane, argv.to_vec(), cwd, &environment(env))?;
+    Ok((pid, Process::open(pid).ok()))
 }
 
 /// The pane's program is `pid` again (pane_take_back).
 pub fn pane_take_back(core: &mut Core, pane: PaneId, pid: u32) {
-    let _ = (core, pane, pid);
-    todo!("S3: pane_take_back")
+    ordos_sessions::objects::query::pane_take_back(core, pane, pid);
 }
 
 /// What the pane has read of its program's output, on its screen (pane_read_output).
 pub fn pane_read_output(core: &mut Core, pane: PaneId) {
-    let _ = (core, pane);
-    todo!("S3: pane_read_output")
+    ordos_sessions::objects::query::pane_read_output(core, pane);
 }
 
 /// The last of its screen's text (pane_text).
 pub fn pane_text(core: &Core, pane: PaneId, max: usize) -> String {
-    let _ = (core, pane, max);
-    todo!("S3: pane_text")
+    ordos_sessions::objects::query::pane_text(core, pane, max)
 }
 
 /// The words a pane's shell runs with (pane_shell_words).
 pub fn pane_shell_words(core: &Core, pane: PaneId) -> Option<Vec<String>> {
-    let _ = (core, pane);
-    todo!("S3: pane_shell_words")
+    ordos_sessions::objects::query::pane_shell_words(core, pane)
 }
 
 // ------------------------------------------------------------------ clients (S6)
@@ -365,60 +367,49 @@ pub fn caller_pane(core: &Core, c: ClientId) -> Option<PaneId> {
 }
 
 // --------------------------------------------- residents' jobs (S3) and popups (S8b)
-//
-// S3's kept-open job (stdin open, stdout handed to its owner) and S8b's popup provider are
-// not on ord-45-rust yet; these are the calls roles makes to them, wired when they land.
 
 /// Starts a resident's program in a job of its own, with no console, its stdin kept open and
-/// its output told to roles under `key` (job_start with JOB_NOWAIT|JOB_KEEPWRITE).
+/// what it writes and its end told to roles under `key` (job_start with
+/// JOB_NOWAIT|JOB_KEEPWRITE).
 pub fn job_start(core: &mut Core, argv: &[String], key: u64) -> Result<u32, ()> {
-    let _ = (core, argv, key);
-    todo!("S3: objects::job's kept-open start")
+    use ordos_sessions::objects::job;
+    job::start_kept(
+        core,
+        argv.to_vec(),
+        None,
+        Box::new(move |core, _, data| crate::resident::output(core, key, &data)),
+        Box::new(move |core, id| {
+            let status = job::status(core, id).unwrap_or(ExitStatus::Exited(-1));
+            crate::resident::exited(core, key, status);
+        }),
+    )
+    .ok_or(())
 }
 
 /// Writes to a job's stdin.
 pub fn job_write(core: &mut Core, job: u32, bytes: &[u8]) {
-    let _ = (core, job, bytes);
-    todo!("S3: objects::job write")
+    ordos_sessions::objects::job::write(core, job, bytes);
 }
 
 /// Ends and forgets a job.
 pub fn job_free(core: &mut Core, job: u32) {
-    let _ = (core, job);
-    todo!("S3: objects::job free")
+    ordos_sessions::objects::job::free(core, job);
 }
 
 /// A job's process.
 pub fn job_pid(core: &Core, job: u32) -> Option<u32> {
-    let _ = (core, job);
-    todo!("S3: objects::job pid")
-}
-
-/// Has S3 tell roles what its residents' jobs write and when they end.
-pub fn register_resident_jobs(
-    core: &mut Core,
-    output: fn(&mut Core, u64, &[u8]),
-    exited: fn(&mut Core, u64, ExitStatus),
-) {
-    let _ = (core, output, exited);
+    ordos_sessions::objects::job::pid(core, job)
 }
 
 /// What a menu draws, into its popup (popup_program_output).
 pub fn popup_output(core: &mut Core, popup: u64, bytes: &[u8]) {
-    let _ = (core, popup, bytes);
-    todo!("S8b: popup program output")
+    ordos_sessions::ui::popup::program_output(core, popup, bytes);
 }
 
 /// A menu's popup program has ended, with its wait status and what it printed
 /// (popup_program_exited).
 pub fn popup_exited(core: &mut Core, popup: u64, status: i32, stdout: &[u8]) {
-    let _ = (core, popup, status, stdout);
-    todo!("S8b: popup program exited")
-}
-
-/// Residents are the core's popup programs (popup_provider_register).
-pub fn register_popup_provider(core: &mut Core) {
-    let _ = core;
+    ordos_sessions::ui::popup::program_exited(core, popup, status, stdout);
 }
 
 /// A global session option's value as text, if it is set (option_session_get).

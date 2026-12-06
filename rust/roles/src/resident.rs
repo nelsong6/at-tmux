@@ -617,10 +617,31 @@ pub fn close(core: &mut Core, menu: u32) {
     retire(core, m.resident);
 }
 
-/// The job events roles hears for its residents (S3's kept-open jobs tell their owner).
+/// Residents are the core's popup programs (resident_provider, popup_provider_register).
+struct Provider;
+
+impl ordos_sessions::ui::popup::PopupProvider for Provider {
+    fn start(&mut self, core: &mut Core, program: &str, argv: &[String], cwd: Option<&str>, sx: u32, sy: u32, stdin: &[u8], popup: u64) -> Option<u32> {
+        open(core, program, argv, cwd, sx, sy, stdin, popup)
+    }
+    fn input(&mut self, core: &mut Core, menu: u32, bytes: &[u8]) {
+        input(core, menu, bytes);
+    }
+    fn resize(&mut self, core: &mut Core, menu: u32, sx: u32, sy: u32) {
+        resize(core, menu, sx, sy);
+    }
+    fn set_pane(&mut self, core: &mut Core, menu: u32, pane_plus_one: u32) {
+        set_pane(core, menu, pane_plus_one);
+    }
+    fn stop(&mut self, core: &mut Core, menu: u32) {
+        close(core, menu);
+    }
+}
+
+/// Registers residents as the core's popup programs; each resident's job tells roles what
+/// it writes and when it ends (seams::job_start).
 pub fn register(core: &mut Core) {
-    seams::register_resident_jobs(core, output, exited);
-    seams::register_popup_provider(core);
+    ordos_sessions::ui::popup::register_provider(core, Box::new(Provider));
 }
 
 #[cfg(test)]
