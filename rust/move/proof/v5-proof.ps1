@@ -2,7 +2,7 @@
 # Runs on nelsonlaptop in its desktop session (remote-build.ps1), never on Nelson's world: its own
 # label, flight folder, log, programs.conf, TEMP and no ORDOS, as ordos's regress harness isolates.
 #   v5-proof.ps1 -OldDir <installed C release folder> -Dev <ordos-dev.exe> -Probe <move-proof.exe>
-#       -Tool <v5-tool.exe (proof/v5-tool)> -Pty <ordos entry/regress/win32-pty.ps1>
+#       -Tool <v5-proof-tool.exe (proof/v5-tool)> -Pty <ordos entry/regress/win32-pty.ps1>
 #       -ConPty <a build-fetched conpty folder> -Root <run folder> [-ScrollLines 3000]
 # Run it from a folder Defender skips (the sessions' Tempaude scratch), and never copy the
 # release's own files: Defender convicts copies of its conpty.dll (kb defender-exclusions).
