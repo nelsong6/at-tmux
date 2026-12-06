@@ -258,6 +258,81 @@ impl Process {
     pub(crate) fn raw(&self) -> windows_sys::Win32::Foundation::HANDLE {
         crate::win::raw(&self.handle)
     }
+
+    /// Whether it still runs: on Windows its process object isn't signalled (roles' revert
+    /// asks whether a successor's asker still runs; started_adopt whether a role ended while
+    /// the world moved).
+    pub fn running(&self) -> bool {
+        #[cfg(windows)]
+        {
+            !crate::win::signalled(self.raw())
+        }
+        #[cfg(unix)]
+        {
+            crate::process_alive(self.pid)
+        }
+    }
+
+    /// Its whole exit code once it has ended, where the OS keeps one (Windows: a crash's
+    /// NTSTATUS, which a wait status can't hold); None while it runs, or elsewhere.
+    pub fn exit_code(&self) -> Option<u32> {
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::System::Threading::GetExitCodeProcess;
+            if self.running() {
+                return None;
+            }
+            let mut code = 0u32;
+            // SAFETY: reads the exit code of a process handle this value owns.
+            (unsafe { GetExitCodeProcess(self.raw(), &mut code) } != 0).then_some(code)
+        }
+        #[cfg(unix)]
+        {
+            None
+        }
+    }
+}
+
+/// Watches a process the world took over in a move, outside panes (roles' adopt): on Windows
+/// as [`watch`]; on Linux by its pidfd (5.3), readable once it has ended, since it is the
+/// child of the build that started it and no wait of ours can reap it. Its exit status went
+/// with that build, so the loop is told `Exited(-1)`.
+pub fn watch_adopted(pid: u32, to_loop: Sender<Input>) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        watch(pid, to_loop)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: pidfd_open takes a pid and flags and returns a descriptor we own.
+        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0) } as i32;
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        std::thread::Builder::new()
+            .name("ordos-adopted".into())
+            .stack_size(64 * 1024)
+            .spawn(move || {
+                let mut pfd = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+                loop {
+                    // SAFETY: polls the one descriptor this thread owns.
+                    let r = unsafe { libc::poll(&mut pfd, 1, -1) };
+                    if r == -1 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                        continue;
+                    }
+                    break;
+                }
+                // SAFETY: closes the descriptor pidfd_open gave.
+                unsafe { libc::close(fd) };
+                let _ = to_loop.send(Input::Exited { pid, status: ExitStatus::Exited(-1) });
+            })?;
+        Ok(())
+    }
+    #[cfg(all(unix, not(target_os = "linux")))]
+    {
+        let _ = (pid, to_loop);
+        Err(std::io::Error::other("no pidfd here"))
+    }
 }
 
 /// Watches process `pid` (one the world started or adopted) and tells the loop when it exits
