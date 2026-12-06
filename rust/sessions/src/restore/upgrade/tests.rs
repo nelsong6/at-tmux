@@ -379,8 +379,9 @@ fn a_client_is_recorded_and_made_again_on_its_connection() {
     }
     core.restore.handover.child.pid = Some(std::process::id());
     let rec = seams::client_record(&mut core, old).unwrap();
-    // Only what the C's mask carries: no redraw flag, and no CLIENT_TERMINAL for a window.
-    assert_eq!(rec.flags, CLIENT_UTF8 | CLIENT_CELLS);
+    // Only what the C's mask carries (a new client is focused): no redraw flag, and no
+    // CLIENT_TERMINAL for a window.
+    assert_eq!(rec.flags, CLIENT_UTF8 | CLIENT_CELLS | CLIENT_FOCUSED);
     assert_eq!(rec.theme, 2);
     assert_eq!((rec.session, rec.last_session), (u32::MAX, u32::MAX));
     assert_eq!(rec.id, Some(old.0));

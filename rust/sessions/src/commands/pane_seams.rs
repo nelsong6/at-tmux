@@ -932,7 +932,17 @@ pub struct AdoptedTerminal {
 /// on exec, read for the pane as Pty::open's are; why not, as the C words it ("server N:
 /// ...", "fd F of server N: ...", "fd F of server N is not a terminal").
 pub fn adopt_terminal(core: &Core, p: PaneId, server_pid: u32, fd: u32) -> Result<AdoptedTerminal, String> {
-    todo!("P1: pidfd_open, pidfd_getfd, ptsname, TIOCGWINSZ and a Pty reading it")
+    #[cfg(target_os = "linux")]
+    {
+        let source = crate::ids::Source::Pane(p).encode();
+        let a = ordos_platform::pty::Pty::adopt(source, server_pid, fd, core.reactor.sender())?;
+        Ok(AdoptedTerminal { pty: a.pty, tty: a.tty, size: a.size.map(|(c, r)| (c as u32, r as u32)) })
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (core, p, server_pid, fd);
+        Err("pane adopt is only on Linux".to_string())
+    }
 }
 /// The pane lets go of its own terminal (its program gets a hangup and its exit matches no
 /// pane once the pid is the adopted one) and takes the adopted one: its parser, screen and
@@ -944,7 +954,9 @@ pub fn pane_take_terminal(core: &mut Core, p: PaneId, term: AdoptedTerminal, pid
         old.close();
     }
     wp.input = None;
-    wp.pty = Some(term.pty);
+    let mut pty = term.pty;
+    pty.set_pid(pid);
+    wp.pty = Some(pty);
     wp.pid = Some(pid);
     wp.tty = term.tty;
     wp.flags &= !(PANE_EXITED | PANE_STATUSREADY | PANE_STATUSDRAWN | PANE_DREW);
