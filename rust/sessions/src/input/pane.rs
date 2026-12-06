@@ -444,6 +444,8 @@ impl Target for PaneTarget<'_> {
     /// input_reply's write: to the pane's program, if its terminal is open.
     fn reply(&mut self, bytes: &[u8]) {
         if let Some(pty) = self.w.wp_mut().pty.as_mut() {
+            // input_send_reply's debug line, which win32-placed-images reads.
+            crate::log_debug!("input_send_reply: {}", String::from_utf8_lossy(bytes));
             let _ = pty.write(bytes);
         }
     }
