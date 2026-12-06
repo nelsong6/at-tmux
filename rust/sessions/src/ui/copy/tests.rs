@@ -412,6 +412,11 @@ fn prompts_by_line_flags() {
     assert_eq!((d.cy, d.oy), (0, 2));
 }
 
+/// A shell test's `[ "$(a)" = "$(b)" ]`: command substitution drops trailing newlines from both.
+fn shell_eq(got: &str, want: &str) {
+    assert_eq!(got.trim_end_matches('\n'), want.trim_end_matches('\n'), "copied {got:?}");
+}
+
 /// ordos's entry/regress/copy-mode-test-emacs.sh, command for command, on the grid its pane
 /// holds: copy-mode-test.txt printed into a 40x10 pane with `tab-size manual` (a tab is one
 /// cell of its width). Each `buffer show` is the text copy-selection copies, read here where
@@ -472,14 +477,14 @@ fn copy_mode_test_emacs() {
     run(&mut d, &["previous-space"]);
     run(&mut d, &["previous-word"]);
     copy(&mut d, &mut buffer);
-    assert_eq!(buffer, "");
+    shell_eq(&buffer, "");
 
     // next-word-end doesn't skip one-letter words.
     run(&mut d, &["next-word-end"]);
     run(&mut d, &["begin-selection"]);
     run(&mut d, &["previous-word"]);
     copy(&mut d, &mut buffer);
-    assert_eq!(buffer, "A");
+    shell_eq(&buffer, "A");
 
     // next-word-end wraps round indented line breaks.
     run(&mut d, &["next-word"]);
@@ -489,35 +494,35 @@ fn copy_mode_test_emacs() {
     run(&mut d, &["next-word-end"]);
     run(&mut d, &["next-word-end"]);
     copy(&mut d, &mut buffer);
-    assert_eq!(buffer, "words\n\tIndented");
+    shell_eq(&buffer, "words\n\tIndented");
 
     // next-word wraps round unindented line breaks.
     run(&mut d, &["next-word"]);
     run(&mut d, &["begin-selection"]);
     run(&mut d, &["next-word"]);
     copy(&mut d, &mut buffer);
-    assert_eq!(buffer, "line\n");
+    shell_eq(&buffer, "line\n");
 
     // next-word-end treats periods as letters.
     run(&mut d, &["next-word"]);
     run(&mut d, &["begin-selection"]);
     run(&mut d, &["next-word-end"]);
     copy(&mut d, &mut buffer);
-    assert_eq!(buffer, "line...");
+    shell_eq(&buffer, "line...");
 
     // previous-word and next-word treat periods as letters.
     run(&mut d, &["previous-word"]);
     run(&mut d, &["begin-selection"]);
     run(&mut d, &["next-word"]);
     copy(&mut d, &mut buffer);
-    assert_eq!(buffer, "line...\n");
+    shell_eq(&buffer, "line...\n");
 
     // previous-space and next-space treat periods as letters.
     run(&mut d, &["previous-space"]);
     run(&mut d, &["begin-selection"]);
     run(&mut d, &["next-space"]);
     copy(&mut d, &mut buffer);
-    assert_eq!(buffer, "line...\n");
+    shell_eq(&buffer, "line...\n");
 
     // next-word and next-word-end treat other symbols as letters.
     run(&mut d, &["begin-selection"]);
@@ -526,7 +531,7 @@ fn copy_mode_test_emacs() {
     run(&mut d, &["next-word-end"]);
     run(&mut d, &["next-word-end"]);
     copy(&mut d, &mut buffer);
-    assert_eq!(buffer, "... @nd then $ym_bols[]{}");
+    shell_eq(&buffer, "... @nd then $ym_bols[]{}");
 
     // previous-word treats other symbols as letters, and next-word wraps round for indented
     // symbols.
@@ -534,20 +539,20 @@ fn copy_mode_test_emacs() {
     run(&mut d, &["begin-selection"]);
     run(&mut d, &["next-word"]);
     copy(&mut d, &mut buffer);
-    assert_eq!(buffer, "$ym_bols[]{}\n ");
+    shell_eq(&buffer, "$ym_bols[]{}\n ");
 
     // next-word-end treats digits as letters.
     run(&mut d, &["next-word-end"]);
     run(&mut d, &["begin-selection"]);
     run(&mut d, &["next-word-end"]);
     copy(&mut d, &mut buffer);
-    assert_eq!(buffer, " 500xyz");
+    shell_eq(&buffer, " 500xyz");
 
     // previous-word treats digits as letters.
     run(&mut d, &["begin-selection"]);
     run(&mut d, &["previous-word"]);
     copy(&mut d, &mut buffer);
-    assert_eq!(buffer, "500xyz");
+    shell_eq(&buffer, "500xyz");
 
     // next-word and next-word-end stop at the end of the text.
     run(&mut d, &["begin-selection"]);
@@ -557,7 +562,7 @@ fn copy_mode_test_emacs() {
     run(&mut d, &["next-space"]);
     run(&mut d, &["next-space-end"]);
     copy(&mut d, &mut buffer);
-    assert_eq!(buffer, "500xyz");
+    shell_eq(&buffer, "500xyz");
 }
 
 #[test]
