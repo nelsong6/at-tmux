@@ -1422,7 +1422,9 @@ fn a_moved_sessions_role_starts_no_background_role_again() {
     );
     let deadline = Instant::now() + WAIT;
     while server_text(&tool, Field::Pid) == before {
-        assert!(Instant::now() < deadline, "the server never moved");
+        assert!(Instant::now() < deadline, "the server never moved: {}",
+            server_text(&tool, Field::ServerUpgrade)
+        );
         std::thread::sleep(Duration::from_millis(50));
     }
     // The new build's own start-up commands run before any client's.

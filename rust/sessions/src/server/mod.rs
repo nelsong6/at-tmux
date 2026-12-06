@@ -502,6 +502,7 @@ pub fn server_loop(core: &mut Core) -> bool {
     }
     // What was drawn goes out to each client's terminal (the escape-code terminals' output).
     crate::tty::life::write_all(core);
+    core.raise(Event::LoopDone);
     for (text, fields) in log::take_errors() {
         core.raise(Event::ErrorLogged { text, fields });
     }

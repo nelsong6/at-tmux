@@ -253,7 +253,9 @@ impl ordos_sessions::waits::Waiter for MoveWaiter {
 pub fn register(registry: &mut Registry) {
     registry.restore = Some(|core| conductor::restore(&mut CoreHost::new(core, None)));
     registry.listen(Box::new(|core, event| match event {
-        ordos_sessions::events::Event::LoopPass => with_conductor(core, |c, host| c.loop_pass(host)),
+        // After the pass's queues have run (move_on_loop_done): a request a client sent this
+        // pass is answered by now, not counted as running.
+        ordos_sessions::events::Event::LoopDone => with_conductor(core, |c, host| c.loop_pass(host)),
         ordos_sessions::events::Event::ClientLost(c) => {
             let c = *c;
             with_world(core, |w, host| w.client_lost(host, c))

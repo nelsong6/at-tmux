@@ -13,6 +13,9 @@ pub enum Event {
     /// The server is ending; handed names the build it was handed to by a move.
     ServerEnding { handed: Option<String>, why: String },
     LoopPass,
+    /// The pass's queues have run and its clients been drawn (EVENT_LOOP_DONE): what waits for
+    /// a quiet server (the move) looks now, when nothing a client sent this pass is still queued.
+    LoopDone,
     ChildExited { pid: u32, status: ordos_platform::process::ExitStatus },
     PaneSpawned { pane: PaneId, pid: u32 },
     /// A pane's screen was reset (tty_at_pane_reset's event).
