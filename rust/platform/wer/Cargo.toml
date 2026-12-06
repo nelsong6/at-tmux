@@ -1,0 +1,28 @@
+# ordos-wer.dll (ordos.md N4): a file Windows' error reporting loads to write the crash log of
+# an ordos process that failed too abruptly to write its own (a fail-fast runs nothing in the
+# process). A cdylib of its own beside ordos.exe, so a workspace of its own here; at final
+# assembly it is ordos/platform's wer crate.
+[workspace]
+
+[package]
+name = "ordos-wer"
+version = "0.1.0"
+edition = "2021"
+license = "ISC"
+publish = false
+
+[lib]
+name = "ordos_wer"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ordos-platform = { path = ".." }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.60", features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_ErrorReporting",
+    "Win32_System_Kernel",
+    "Win32_System_Threading",
+] }

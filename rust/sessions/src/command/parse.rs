@@ -1110,4 +1110,74 @@ mod tests {
         // At the top level `;` ends the command.
         assert_eq!(words_to_requests(&w(&["tab", "next", ";", "tab", "previous"])).unwrap().len(), 2);
     }
+
+    /// conf-crlf.sh's cases, as far as parsing reads them (its %if blocks are not the
+    /// world's config): LF and CRLF give the same values, a bare CR is data, and an error
+    /// names its physical line.
+    #[test]
+    fn conf_crlf_cases() {
+        // The file's lines as conf-crlf.sh writes them.
+        let lines = [
+            r"option set -g @plain before\",
+            r"after",
+            r#"option set -g @double "double\"#,
+            r#"quoted""#,
+            r"option set -g @single 'single\",
+            r"quoted'",
+            r"option set -g @even two\\",
+            r"option set -g @next next",
+            r"# This comment continues\",
+            r"option set -g @hidden should-not-be-set",
+            r"option set -g @home ~",
+            r"option set -g @home-sub ~/sub",
+        ];
+        let lf: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        let crlf: String = lines.iter().map(|l| format!("{l}\r\n")).collect();
+        let lf = lf.as_str();
+        let values = |text: &str| -> Vec<(String, String)> {
+            parse_commands(text, &Input { file: None, line: 1 }, &Env)
+                .unwrap()
+                .into_iter()
+                .map(|c| (c.words[3].clone(), c.words.get(4).cloned().unwrap_or_default()))
+                .collect()
+        };
+        let want: Vec<(String, String)> = [
+            ("@plain", "beforeafter"),
+            ("@double", "doublequoted"),
+            ("@single", "singlequoted"),
+            ("@even", "two\\"),
+            ("@next", "next"),
+            ("@home", "/home/n"),
+            ("@home-sub", "/home/n/sub"),
+        ]
+        .iter()
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .collect();
+        assert_eq!(values(lf), want);
+        assert_eq!(values(&crlf), want);
+
+        // printf's text in conf-crlf.sh: a raw CR, the escape \r, a backslash before a raw
+        // CR, and a dollar before that.
+        let bare = [
+            "option set -g @raw \"left\rright\"",
+            r#"option set -g @escaped "left\rright""#,
+            "option set -g @bare \"left\\\rright\"",
+            "option set -g @dollar \"$\\\rX\"",
+            r#"option set -g @dollar-expected "$\rX""#,
+        ]
+        .map(|l| format!("{l}\n"))
+        .concat();
+        let bare = bare.as_str();
+        let v = values(bare);
+        assert_eq!(v[0].1, "left\rright");
+        assert_eq!(v[1].1, v[0].1);
+        assert_eq!(v[2].1, v[0].1);
+        assert_eq!(v[3].1, v[4].1);
+        assert_eq!(v[3].1, "$\rX");
+
+        let bad = "option set -g @valid before\\\r\nafter\r\nno-such-command\r\n";
+        let input = Input { file: Some("bad.conf".into()), line: 1 };
+        let e = text_to_requests(bad, &input, &Env).unwrap_err();
+        assert!(e.starts_with("bad.conf:3:"), "{e}");
+    }
 }

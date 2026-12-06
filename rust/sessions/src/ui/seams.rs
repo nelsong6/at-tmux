@@ -19,12 +19,12 @@ pub fn add_message(core: &mut Core, text: &str) {
 
 /// Takes a pane out of its mode (window_pane_reset_mode, S3).
 pub fn reset_mode(core: &mut Core, wp: crate::ids::PaneId) {
-    todo!("S3: window_pane_reset_mode")
+    crate::objects::pane::reset_mode(core, wp)
 }
 
 /// Sizes every tab again for its clients (recalculate_sizes, S3).
 pub fn recalculate_sizes(core: &mut Core) {
-    todo!("S3: resize::recalculate_sizes")
+    crate::objects::resize::recalculate_sizes(core)
 }
 
 /// Draws a client again in full (server_redraw_client).
@@ -77,7 +77,7 @@ pub fn format_draw(
     expanded: &str,
     ranges: Option<&mut Vec<StyleRange>>,
 ) {
-    todo!("S4: format_draw")
+    crate::format::draw::draw(w, h, base, width, expanded, ranges)
 }
 
 /// format_width.
@@ -120,25 +120,9 @@ fn border_char(s: &str) -> Utf8Data {
     crate::screen::utf8::fromcstr(s).first().copied().unwrap_or_else(|| Utf8Data::one(b' '))
 }
 
-/// Whether two screens' grids differ (grid_compare): their heights, or any line's used
-/// cells.
+/// Whether two screens' grids differ (grid_compare).
 pub fn screens_differ(a: &Screen, b: &Screen) -> bool {
-    let (ga, gb) = (&a.grid, &b.grid);
-    if ga.sy != gb.sy {
-        return true;
-    }
-    for yy in 0..ga.sy {
-        let (la, lb) = (&ga.linedata[(ga.hsize + yy) as usize], &gb.linedata[(gb.hsize + yy) as usize]);
-        if la.cellused != lb.cellused {
-            return true;
-        }
-        for xx in 0..la.cellused {
-            if !crate::screen::grid::cells_equal(&ga.get_cell(xx, yy), &gb.get_cell(xx, yy)) {
-                return true;
-            }
-        }
-    }
-    false
+    a.grid.differs(&b.grid)
 }
 
 // The terminal (tty.c and tty-draw.c, S9). A screen S8b owns (a status line, a menu) is
@@ -257,23 +241,59 @@ pub fn job_run_popup(
     sx: u32,
     sy: u32,
 ) -> Option<u32> {
-    todo!("S3: objects::job::run with a pty, its update and complete calling ui::popup")
+    use crate::objects::job::{self, JOB_DEFAULTSHELL, JOB_HOLDSQUEUE, JOB_KEEPWRITE, JOB_NOWAIT, JOB_PTY};
+    let environment = (!run.environment.is_empty()).then(|| {
+        let mut env = crate::objects::Environment::default();
+        for (name, value) in &run.environment {
+            env.set(name, 0, value);
+        }
+        env
+    });
+    let mut flags = JOB_NOWAIT | JOB_PTY | JOB_KEEPWRITE | JOB_DEFAULTSHELL;
+    if holds_queue {
+        flags |= JOB_HOLDSQUEUE;
+    }
+    let r = job::Run {
+        cmd: run.shell.clone(),
+        argv: run.argv.clone(),
+        environment,
+        session,
+        cwd: run.cwd.clone(),
+        flags,
+        sx,
+        sy,
+    };
+    // Its output goes into the popup as it comes (popup_job_update_cb); its end closes it as
+    // its flags say (popup_job_complete_cb).
+    let update: job::JobCallback = Box::new(move |core, id| {
+        let bytes = job::take_input(core, id);
+        super::popup::program_output(core, popup, &bytes);
+    });
+    let complete: job::JobCallback = Box::new(move |core, id| {
+        let status = match job::status(core, id) {
+            Some(ordos_platform::process::ExitStatus::Exited(c)) => c,
+            Some(ordos_platform::process::ExitStatus::Signalled(s)) => s,
+            None => 0,
+        };
+        super::popup::program_ended(core, popup, status, &[]);
+    });
+    job::run(core, r, Some(update), Some(complete))
 }
 /// Writes to a job's input.
 pub fn job_write(core: &mut Core, job: u32, bytes: &[u8]) {
-    todo!("S3: objects::job::write")
+    crate::objects::job::write(core, job, bytes)
 }
 /// Resizes a job's pseudo-console.
 pub fn job_resize(core: &mut Core, job: u32, sx: u32, sy: u32) {
-    todo!("S3: objects::job::resize")
+    crate::objects::job::resize(core, job, sx, sy)
 }
 /// Ends and forgets a job.
 pub fn job_free(core: &mut Core, job: u32) {
-    todo!("S3: objects::job::free")
+    crate::objects::job::free(core, job)
 }
 /// The pane a job's programs answer as, plus one (job_set_pane).
 pub fn job_set_pane(core: &mut Core, job: u32, pane_plus_one: u32) {
-    todo!("S3: objects::job::set_pane")
+    crate::objects::job::set_pane(core, job, pane_plus_one)
 }
 /// Moves a popup's program into a new pane beside the client's active one
 /// (popup_make_pane's window_unzoom, layout_split_pane, window_add_pane,

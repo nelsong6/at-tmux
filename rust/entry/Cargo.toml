@@ -22,3 +22,13 @@ path = "src/main.rs"
 
 [lints]
 workspace = true
+
+# ordos's entry tests, moved from ordos/ordos entry/tests onto the language's typed requests
+# (ORD-45, T1): each starts ordos-dev as its world. The window's tests are their own pane
+# program too (ATT55_PANE), so they run from their own main, not libtest's.
+[dev-dependencies]
+prost.workspace = true
+
+[[test]]
+name = "window"
+harness = false

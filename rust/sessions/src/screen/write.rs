@@ -2083,7 +2083,8 @@ mod tests {
         write(&mut s, |w, h| {
             w.nputs(h, 4, &DEFAULT_CELL, "ab世c");
             w.cursor_move(h, 0, 1, false);
-            assert!(w.text(h, 0, 6, 2, false, &DEFAULT_CELL, "one two three"));
+            // "three" is left over, so it fails, having written what fits.
+            assert!(!w.text(h, 0, 6, 2, false, &DEFAULT_CELL, "one two three"));
         });
         assert_eq!(row(&s, 0), "ab世");
         assert_eq!(row(&s, 1), "one");
@@ -2148,6 +2149,8 @@ mod tests {
             for gc in plain("abc") {
                 w.collect_add(h, &gc);
             }
+            // input.c ends a collection before anything that isn't a plain character.
+            w.collect_end(h);
             w.cell(h, &plain("d")[0]);
         });
         assert_eq!(row(&rec.s, 0), "abcd");
