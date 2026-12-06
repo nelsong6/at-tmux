@@ -306,7 +306,7 @@ impl crate::waits::Waiter for ChannelWaiter {
     }
 
     /// The move carries the wait: the new build waits again, so this one lets it go.
-    fn carried(&mut self, core: &mut Core, ticket: u64) {
+    fn carried(&mut self, core: &mut Core, ticket: u64, _on: &crate::waits::WaitOn) {
         cancel(core, ticket);
     }
 
