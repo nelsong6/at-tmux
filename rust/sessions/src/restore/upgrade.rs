@@ -1475,7 +1475,9 @@ pub fn busy(core: &crate::Core) -> Option<String> {
     if seams::jobs_running(core) {
         return Some("a command started by tmux is still running".into());
     }
-    if seams::pending_ttys(core) {
+    // A client the listener took and the loop hasn't is in no part's hands: handed over now
+    // it would be lost (the conductor pauses the listener first, so none is taken meanwhile).
+    if seams::pending_ttys(core) || core.server.listener.as_ref().is_some_and(|l| l.connecting() > 0) {
         return Some("a client is connecting".into());
     }
     // Panes first: a client running a command is often the one asking for the status, and

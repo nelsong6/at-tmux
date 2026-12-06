@@ -395,6 +395,9 @@ pub struct Conductor {
     waiting: bool,
     /// The reasons this wait has logged.
     logged: Vec<String>,
+    /// The listener takes no clients: nothing else holds the move, and it waits for the
+    /// clients already taken to reach the loop (quiet).
+    paused: bool,
 }
 
 impl Conductor {
@@ -451,12 +454,14 @@ impl Conductor {
     /// happen: a busy server waits, a failed move carries on.
     pub fn run_now(&mut self, host: &mut dyn Host) {
         let Some(exe) = self.exe.clone() else { return };
-        if let Some(reason) = busy(host.core()) {
+        if let Some(reason) = self.quiet(host) {
             self.set_waiting(host, reason);
             self.waiting = true;
             return;
         }
         self.waiting = false;
+        // The listener is the parts' from here: exported with the rest, or resumed with them.
+        self.paused = false;
         if let Err(cause) = run(host, &exe) {
             host.log_event(
                 "upgrade-server failed",
@@ -469,13 +474,41 @@ impl Conductor {
         self.exe = None;
     }
 
+    /// What holds the move now (move_busy), the listener paused once nothing else does. The
+    /// hand-over runs on the loop's thread, so a client the listener takes meanwhile (its
+    /// accept runs on a thread of its own, where the C accepted in its loop) waits in the
+    /// loop's queue in no part's hands, and is lost when this build ends (ordos/ordos#18's
+    /// wait-move, reset). Paused, it takes none, and the move waits for the clients it took
+    /// to reach the loop: those that connect meanwhile wait in the socket's queue, which the
+    /// new build takes over. It takes clients again while anything else holds the move, which
+    /// may be long.
+    fn quiet(&mut self, host: &mut dyn Host) -> Option<String> {
+        if let Some(reason) = busy(host.core()) {
+            if self.paused {
+                self.paused = false;
+                if let Some(l) = host.core().server.listener.as_mut() {
+                    l.resume();
+                }
+            }
+            return Some(reason);
+        }
+        if !self.paused {
+            if let Some(l) = host.core().server.listener.as_mut() {
+                l.pause();
+                self.paused = true;
+            }
+        }
+        // Only the clients already taken can hold it now ("a client is connecting").
+        busy(host.core())
+    }
+
     /// After each pass of the server's loop: a move waiting for a quiet moment runs if this
     /// is one (move_on_loop_done).
     pub fn loop_pass(&mut self, host: &mut dyn Host) {
         if !self.waiting || self.exe.is_none() {
             return;
         }
-        if let Some(reason) = busy(host.core()) {
+        if let Some(reason) = self.quiet(host) {
             self.set_waiting(host, reason);
             return;
         }

@@ -411,7 +411,13 @@ fn outlet() -> crate::command::queue::Outlet {
 /// One input from the platform, to whoever owns it.
 pub fn handle(core: &mut Core, input: Input) {
     match input {
-        Input::Connected(conn) => accept(core, conn),
+        Input::Connected(conn) => {
+            // In the loop's hands now, which a move waits for (restore::upgrade::busy).
+            if let Some(l) = core.server.listener.as_ref() {
+                l.taken();
+            }
+            accept(core, conn)
+        }
         Input::ClientFrame(id, bytes) => {
             let Some(c) = core.server.sources.get(&id).copied() else { return };
             dispatch::read(core, c, bytes);

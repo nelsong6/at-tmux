@@ -221,9 +221,28 @@ impl Listener {
         self.os.export(child)
     }
 
-    /// Carries on serving after a handover that failed (win32_ipc_resume).
+    /// Carries on serving after a handover that failed (win32_ipc_resume), or after a pause.
     pub fn resume(&mut self) {
         self.os.resume();
+    }
+
+    /// Takes no more clients until resumed or exported, without taking one on the way: a
+    /// client connecting meanwhile waits in the socket's queue for whoever accepts next (the
+    /// move's quiet moment, so nothing it took is left behind when the server hands over).
+    pub fn pause(&mut self) {
+        self.os.pause();
+    }
+
+    /// How many clients it has taken that the loop hasn't (proving themselves, or waiting in
+    /// the loop's queue as [`Input::Connected`]): a move hands over only once none is, since
+    /// such a client is in no part's hands and would be lost.
+    pub fn connecting(&self) -> usize {
+        self.os.connecting()
+    }
+
+    /// The loop has taken an [`Input::Connected`] from this listener.
+    pub fn taken(&self) {
+        self.os.taken();
     }
 
     /// The new build: serves the pipes the old one handed over (win32_ipc_import).
@@ -365,13 +384,13 @@ mod os {
     use std::ffi::c_void;
     use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream};
     use std::os::windows::io::{AsRawSocket, FromRawSocket, OwnedHandle};
-    use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicUsize, Ordering};
     use std::sync::Arc;
     use windows_sys::Win32::Foundation::{
         ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_IO_PENDING, ERROR_PIPE_BUSY,
         ERROR_PIPE_CONNECTED, GENERIC_READ, GENERIC_WRITE, GetLastError, HANDLE, LocalFree,
     };
-    use windows_sys::Win32::Networking::WinSock::{FROM_PROTOCOL_INFO, WSADuplicateSocketW, WSAEventSelect, WSAPROTOCOL_INFOW, WSASocketW};
+    use windows_sys::Win32::Networking::WinSock::{FD_ACCEPT, FROM_PROTOCOL_INFO, WSADuplicateSocketW, WSAEventSelect, WSAPROTOCOL_INFOW, WSASocketW};
     use windows_sys::Win32::Security::Authorization::{
         ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
     };
@@ -554,6 +573,13 @@ mod os {
         port: AtomicU16,
         /// Wakes the accept threads (an event).
         shutdown: OwnedHandle,
+        /// The loopback socket's accept thread takes connections (cleared by a pause).
+        accepting: AtomicBool,
+        /// Stops the accept thread without its taking another connection (an event).
+        stop_accept: OwnedHandle,
+        /// Connections taken from the socket that the loop hasn't taken yet: proving their
+        /// nonce, or waiting in the loop's queue as Input::Connected.
+        connecting: Arc<AtomicUsize>,
     }
 
     pub struct Listener {
@@ -615,28 +641,66 @@ mod os {
         }
     }
 
-    /// Accepts loopback connections; each proves itself with a nonce on a thread of its own.
+    /// Accepts loopback connections while the listener accepts; each proves itself with a nonce
+    /// on a thread of its own. It takes a connection only when one is waiting (FD_ACCEPT on an
+    /// event), so stopping it (a pause, a move) takes nothing: a client connecting meanwhile
+    /// stays in the socket's queue for whoever accepts next, this build again or the new one,
+    /// as the C's accept in the loop left it.
     fn accept_thread(tcp: TcpListener, shared: Arc<Shared>, to_loop: Sender<Input>) {
-        for stream in tcp.incoming() {
-            if !shared.running.load(Ordering::SeqCst) {
-                return;
-            }
-            let Ok(stream) = stream else { continue };
-            let to_loop = to_loop.clone();
-            let _ = std::thread::Builder::new()
-                .name("ordos-auth".into())
-                .stack_size(64 * 1024)
-                .spawn(move || {
-                    if let Some(conn) = verify(stream) {
-                        let _ = to_loop.send(Input::Connected(conn));
-                    }
-                });
+        let s = tcp.as_raw_socket() as usize;
+        // SAFETY: a manual-reset event for the socket's FD_ACCEPT.
+        let Some(ev) = owned(unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) }) else { return };
+        // SAFETY: selects FD_ACCEPT on our listening socket, which makes it non-blocking.
+        if unsafe { WSAEventSelect(s, raw(&ev) as isize, FD_ACCEPT as i32) } != 0 {
+            return;
         }
+        let events = [raw(&ev), raw(&shared.stop_accept)];
+        while shared.accepting.load(Ordering::SeqCst) {
+            // Reset before the accept, which re-arms FD_ACCEPT: one arriving after it sets it.
+            // SAFETY: our event.
+            unsafe { ResetEvent(raw(&ev)) };
+            match tcp.accept() {
+                Ok((stream, _)) => {
+                    // It takes the listener's event selection: dropped, so it can block.
+                    // SAFETY: a socket we own.
+                    unsafe { WSAEventSelect(stream.as_raw_socket() as usize, 0, 0) };
+                    let (to_loop, connecting) = (to_loop.clone(), shared.connecting.clone());
+                    connecting.fetch_add(1, Ordering::SeqCst);
+                    let started = std::thread::Builder::new()
+                        .name("ordos-auth".into())
+                        .stack_size(64 * 1024)
+                        .spawn(move || match verify(stream) {
+                            Some(conn) => {
+                                let _ = to_loop.send(Input::Connected(conn));
+                            }
+                            None => {
+                                // A move waiting for connections in flight learns this one went.
+                                connecting.fetch_sub(1, Ordering::SeqCst);
+                                let _ = to_loop.send(Input::Wake);
+                            }
+                        });
+                    if started.is_err() {
+                        shared.connecting.fetch_sub(1, Ordering::SeqCst);
+                    }
+                }
+                // Nothing waiting (or an error): until one is, or the accept thread stops.
+                Err(_) => {
+                    // SAFETY: two events we own.
+                    if unsafe { WaitForMultipleObjects(2, events.as_ptr(), 0, INFINITE) } != 0 {
+                        break;
+                    }
+                }
+            }
+        }
+        // SAFETY: no event on the socket from here (it stays non-blocking).
+        unsafe { WSAEventSelect(s, 0, 0) };
     }
 
     /// Reads the client's line a byte at a time (nothing past it is taken) and checks its nonce.
     fn verify(mut stream: TcpStream) -> Option<Connection> {
         let _ = stream.set_nonblocking(false);
+        // A client sends its nonce at once; one that doesn't is not left counted as connecting.
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(10)));
         let mut line = Vec::new();
         let mut b = [0u8; 1];
         while line.len() < 255 {
@@ -647,6 +711,7 @@ mod os {
             }
         }
         let low = verify_line(&String::from_utf8_lossy(&line))?;
+        let _ = stream.set_read_timeout(None);
         Some(Connection::new(stream, low, None))
     }
 
@@ -669,9 +734,17 @@ mod os {
                     Err(_) => {}
                 }
             }
+            self.start_accept()
+        }
+
+        /// Starts the loopback socket's accept thread, unless it runs.
+        fn start_accept(&mut self) -> std::io::Result<()> {
             if self.accept.is_none() {
                 if let Some(tcp) = &self.tcp {
                     let tcp = tcp.try_clone()?;
+                    // SAFETY: resets our stop event.
+                    unsafe { ResetEvent(raw(&self.shared.stop_accept)) };
+                    self.shared.accepting.store(true, Ordering::SeqCst);
                     let (shared, to_loop) = (self.shared.clone(), self.to_loop.clone());
                     self.accept = Some(
                         std::thread::Builder::new()
@@ -682,6 +755,32 @@ mod os {
                 }
             }
             Ok(())
+        }
+
+        /// Stops the accept thread without its taking another connection.
+        fn stop_accept(&mut self) {
+            self.shared.accepting.store(false, Ordering::SeqCst);
+            // SAFETY: wakes the accept thread.
+            unsafe { SetEvent(raw(&self.shared.stop_accept)) };
+            if let Some(t) = self.accept.take() {
+                let _ = t.join();
+            }
+        }
+
+        /// Takes no more connections from the loopback socket until resumed; the pipes go on
+        /// handing out nonces, whose clients wait in the socket's queue.
+        pub fn pause(&mut self) {
+            self.stop_accept();
+        }
+
+        /// Connections taken and not yet in the loop's hands (Listener::connecting).
+        pub fn connecting(&self) -> usize {
+            self.shared.connecting.load(Ordering::SeqCst)
+        }
+
+        /// The loop has taken one (Listener::taken).
+        pub fn taken(&self) {
+            let _ = self.shared.connecting.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1));
         }
 
         /// Stops the pipe threads, leaving the pipes open.
@@ -707,9 +806,19 @@ mod os {
             // SAFETY: a manual-reset event, initially clear.
             let shutdown = owned(unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) })
                 .ok_or_else(win::last_error)?;
+            // SAFETY: a manual-reset event, initially clear.
+            let stop_accept = owned(unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) })
+                .ok_or_else(win::last_error)?;
             Ok(Listener {
                 label: label.to_owned(),
-                shared: Arc::new(Shared { running: AtomicBool::new(false), port: AtomicU16::new(0), shutdown }),
+                shared: Arc::new(Shared {
+                    running: AtomicBool::new(false),
+                    port: AtomicU16::new(0),
+                    shutdown,
+                    accepting: AtomicBool::new(false),
+                    stop_accept,
+                    connecting: Arc::default(),
+                }),
                 pipes: [
                     PipeListener { pipe: None, low: false, thread: None },
                     PipeListener { pipe: None, low: true, thread: None },
@@ -753,6 +862,8 @@ mod os {
         }
 
         pub fn export(&mut self, child: &crate::process::Process) -> std::io::Result<ListenerHandoff> {
+            // Nothing taken from here: what connects next is the new build's.
+            self.stop_accept();
             self.stop_threads();
             let target = child.raw();
             let pipe = win::duplicate_into(raw(self.pipes[0].pipe.as_ref().unwrap()), target)?;
@@ -773,9 +884,15 @@ mod os {
             })
         }
 
+        /// After a pause, or a move that failed: the pipe threads if they stopped (a move),
+        /// and the accept thread.
         pub fn resume(&mut self) {
-            self.make_low_pipe();
-            let _ = self.start_threads();
+            if self.pipes[0].thread.is_none() {
+                self.make_low_pipe();
+                let _ = self.start_threads();
+            } else {
+                let _ = self.start_accept();
+            }
         }
 
         pub fn import(label: &str, h: &ListenerHandoff, to_loop: Sender<Input>) -> std::io::Result<Listener> {
@@ -804,14 +921,8 @@ mod os {
                 }
                 pl.pipe = None;
             }
-            // The accept thread ends at its next accept; wake it with one.
-            if let Some(port) = self.tcp.as_ref().and_then(|t| t.local_addr().ok()) {
-                let _ = TcpStream::connect(port);
-            }
+            self.stop_accept();
             self.tcp = None;
-            if let Some(t) = self.accept.take() {
-                let _ = t.join();
-            }
         }
     }
 
@@ -933,10 +1044,10 @@ mod os {
 #[cfg(unix)]
 mod os {
     use super::*;
-    use std::os::fd::{AsRawFd, FromRawFd, RawFd};
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     pub struct Listener {
         listener: Option<UnixListener>,
@@ -944,6 +1055,27 @@ mod os {
         path: String,
         to_loop: Sender<Input>,
         stopping: Arc<AtomicBool>,
+        /// The write end of the accept thread's wake pipe, while it runs.
+        wake: Option<OwnedFd>,
+        /// Connections taken from the socket that the loop hasn't taken yet (in its queue as
+        /// Input::Connected).
+        connecting: Arc<AtomicUsize>,
+    }
+
+    /// A pipe, close-on-exec: (read end, write end).
+    fn wake_pipe() -> std::io::Result<(OwnedFd, OwnedFd)> {
+        let mut fds = [0; 2];
+        // SAFETY: fills two descriptors we own from here.
+        if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: the pipe's descriptors, just made.
+        unsafe {
+            for fd in fds {
+                libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+            }
+            Ok((OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])))
+        }
     }
 
     fn peer_pid(s: &UnixStream) -> Option<u32> {
@@ -964,20 +1096,48 @@ mod os {
         }
     }
 
-    fn accept_thread(l: UnixListener, to_loop: Sender<Input>, stopping: Arc<AtomicBool>) {
-        for s in l.incoming() {
+    /// Accepts clients while the listener accepts. It takes a connection only once poll says
+    /// one waits, and stops on its wake pipe without taking one: a client connecting while it
+    /// is stopped (a pause, a move) stays in the socket's queue for whoever accepts next, this
+    /// build again or the new one, as the C's accept in the loop left it.
+    fn accept_thread(l: UnixListener, to_loop: Sender<Input>, stopping: Arc<AtomicBool>, wake: OwnedFd, connecting: Arc<AtomicUsize>) {
+        if l.set_nonblocking(true).is_err() {
+            return;
+        }
+        loop {
             if stopping.load(Ordering::SeqCst) {
                 return;
             }
-            let s = match s {
-                Ok(s) => s,
-                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                // A shut-down socket fails every accept from then on.
+            let mut fds = [
+                libc::pollfd { fd: l.as_raw_fd(), events: libc::POLLIN, revents: 0 },
+                libc::pollfd { fd: wake.as_raw_fd(), events: libc::POLLIN, revents: 0 },
+            ];
+            // SAFETY: two pollfds for descriptors we hold.
+            let r = unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) };
+            if r < 0 {
+                if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return;
+            }
+            if fds[1].revents != 0 || stopping.load(Ordering::SeqCst) {
+                return;
+            }
+            // A shut-down socket polls as hung up and fails every accept from then on.
+            if fds[0].revents & (libc::POLLHUP | libc::POLLNVAL | libc::POLLERR) != 0 && fds[0].revents & libc::POLLIN == 0 {
+                return;
+            }
+            let s = match l.accept() {
+                Ok((s, _)) => s,
+                Err(e) if matches!(e.kind(), std::io::ErrorKind::Interrupted | std::io::ErrorKind::WouldBlock) => continue,
                 Err(e) if matches!(e.raw_os_error(), Some(libc::EINVAL) | Some(libc::EBADF)) => return,
                 Err(_) => continue,
             };
+            let _ = s.set_nonblocking(false);
             let pid = peer_pid(&s);
+            connecting.fetch_add(1, Ordering::SeqCst);
             if to_loop.send(Input::Connected(Connection::new(s, false, pid))).is_err() {
+                connecting.fetch_sub(1, Ordering::SeqCst);
                 return;
             }
         }
@@ -988,18 +1148,47 @@ mod os {
             if self.accept.is_none() {
                 if let Some(l) = &self.listener {
                     let l = l.try_clone()?;
-                    let to_loop = self.to_loop.clone();
+                    let (wake_rd, wake_wr) = wake_pipe()?;
+                    let (to_loop, connecting) = (self.to_loop.clone(), self.connecting.clone());
                     self.stopping.store(false, Ordering::SeqCst);
                     let stopping = self.stopping.clone();
                     self.accept = Some(
                         std::thread::Builder::new()
                             .name("ordos-accept".into())
                             .stack_size(64 * 1024)
-                            .spawn(move || accept_thread(l, to_loop, stopping))?,
+                            .spawn(move || accept_thread(l, to_loop, stopping, wake_rd, connecting))?,
                     );
+                    self.wake = Some(wake_wr);
                 }
             }
             Ok(())
+        }
+
+        /// Stops the accept thread without its taking another connection.
+        fn stop(&mut self) {
+            self.stopping.store(true, Ordering::SeqCst);
+            if let Some(w) = self.wake.take() {
+                // SAFETY: one byte to our pipe wakes the accept thread's poll.
+                unsafe { libc::write(w.as_raw_fd(), b"x".as_ptr() as *const libc::c_void, 1) };
+            }
+            if let Some(t) = self.accept.take() {
+                let _ = t.join();
+            }
+        }
+
+        /// Takes no more connections until resumed: clients wait in the socket's queue.
+        pub fn pause(&mut self) {
+            self.stop();
+        }
+
+        /// Connections taken and not yet in the loop's hands (Listener::connecting).
+        pub fn connecting(&self) -> usize {
+            self.connecting.load(Ordering::SeqCst)
+        }
+
+        /// The loop has taken one (Listener::taken).
+        pub fn taken(&self) {
+            let _ = self.connecting.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1));
         }
 
         /// The socket at `path`, made owner-only (server_create_socket's umask). A socket a live
@@ -1020,7 +1209,15 @@ mod os {
             let bound = UnixListener::bind(path);
             // SAFETY: restores the umask.
             unsafe { libc::umask(old) };
-            let mut l = Listener { listener: Some(bound?), accept: None, path: path.to_owned(), to_loop, stopping: Arc::default() };
+            let mut l = Listener {
+                listener: Some(bound?),
+                accept: None,
+                path: path.to_owned(),
+                to_loop,
+                stopping: Arc::default(),
+                wake: None,
+                connecting: Arc::default(),
+            };
             l.start()?;
             Ok(l)
         }
@@ -1031,8 +1228,10 @@ mod os {
             Ok(())
         }
 
-        /// The socket stays open across exec at its number.
+        /// The socket stays open across exec at its number. Nothing is taken from it from here:
+        /// what connects next is the new build's.
         pub fn export(&mut self, _child: &crate::process::Process) -> std::io::Result<ListenerHandoff> {
+            self.stop();
             let l = self.listener.as_ref().ok_or_else(|| std::io::Error::other("closed"))?;
             let fd = l.as_raw_fd();
             // SAFETY: clears close-on-exec on our socket.
@@ -1053,19 +1252,24 @@ mod os {
                 libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
                 UnixListener::from_raw_fd(fd)
             };
-            let mut l = Listener { listener: Some(l), accept: None, path: path.to_owned(), to_loop, stopping: Arc::default() };
+            let mut l = Listener {
+                listener: Some(l),
+                accept: None,
+                path: path.to_owned(),
+                to_loop,
+                stopping: Arc::default(),
+                wake: None,
+                connecting: Arc::default(),
+            };
             l.start()?;
             Ok(l)
         }
 
         pub fn cleanup(&mut self) {
-            self.stopping.store(true, Ordering::SeqCst);
+            self.stop();
             if let Some(l) = self.listener.take() {
-                // SAFETY: shutdown wakes the accept thread's accept.
+                // SAFETY: no one accepts on it from here.
                 unsafe { libc::shutdown(l.as_raw_fd(), libc::SHUT_RDWR) };
-            }
-            if let Some(t) = self.accept.take() {
-                let _ = t.join();
             }
         }
     }
@@ -1179,5 +1383,50 @@ mod tests {
         drop(listener);
         let err = connect(&label).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::ConnectionRefused);
+    }
+
+    /// A paused listener takes no client: one connecting meanwhile waits in the socket's queue
+    /// (its connect returns), reaches the loop only once the listener resumes, and counts as
+    /// connecting until the loop takes it. Before, the accept thread went on taking clients
+    /// while the loop's thread handed the server over, and one taken then was lost with the
+    /// old build (ordos/ordos#18's wait-move, reset).
+    #[test]
+    fn a_paused_listener_leaves_a_client_queued_until_it_resumes() {
+        let mut r = crate::reactor::Reactor::new();
+        let label = format!("{}-pause", label());
+        let mut listener = Listener::listen(&label, r.sender()).unwrap();
+        listener.pause();
+        let client = std::thread::spawn({
+            let label = label.clone();
+            move || connect(&label).unwrap()
+        })
+        .join()
+        .unwrap();
+        // Nothing reaches the loop while paused: the timer comes first.
+        r.timer(7, std::time::Duration::from_millis(300));
+        match r.next() {
+            Input::Timer(7) => {}
+            Input::Connected(_) => panic!("a paused listener took a client"),
+            _ => panic!("unexpected input"),
+        }
+        assert_eq!(listener.connecting(), 0);
+        listener.resume();
+        let mut conn = loop {
+            match r.next() {
+                Input::Connected(c) => break c,
+                Input::Wake => {}
+                _ => panic!("unexpected input"),
+            }
+        };
+        assert_eq!(listener.connecting(), 1, "taken, not yet the loop's");
+        listener.taken();
+        assert_eq!(listener.connecting(), 0);
+        conn.start(43, r.sender()).unwrap();
+        drop(client);
+        loop {
+            if let Input::ClientFrame(43, None) = r.next() {
+                break;
+            }
+        }
     }
 }
