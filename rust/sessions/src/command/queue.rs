@@ -171,10 +171,12 @@ impl Item {
         )
     }
 
-    fn of_action(action: Action) -> Item {
+    /// The items an action runs: one, or a sequence's each in order.
+    fn of_action(action: Action) -> Vec<Item> {
         match action {
-            Action::Request(request) => Item::command(request),
-            Action::Handler(name) => Item::new(Work::Handler(name), format!("[{name}]")),
+            Action::Request(request) => vec![Item::command(request)],
+            Action::Handler(name) => vec![Item::new(Work::Handler(name), format!("[{name}]"))],
+            Action::Sequence(actions) => actions.into_iter().flat_map(Item::of_action).collect(),
         }
     }
 
@@ -450,7 +452,7 @@ impl Queue {
         origin: Origin,
         actions: Vec<Action>,
     ) {
-        let items = actions.into_iter().map(Item::of_action).collect();
+        let items = actions.into_iter().flat_map(Item::of_action).collect();
         Queue::append_with(core, client, client, origin, items);
     }
 
@@ -497,7 +499,7 @@ impl Queue {
     /// Runs `actions` next, right after the item `after` and with its state (its client,
     /// target and event), as cmdq_insert_after does: how a handler acts.
     pub fn insert_after(core: &mut crate::Core, after: &Item, actions: Vec<Action>) {
-        let items = actions.into_iter().map(Item::of_action).collect();
+        let items = actions.into_iter().flat_map(Item::of_action).collect();
         Queue::insert_items(core, after, None, items);
     }
 
@@ -541,7 +543,7 @@ impl Queue {
             return false;
         };
         let (_, _, queue, client, origin, actions) = core.queue.delayed.remove(at);
-        let items = actions.into_iter().map(Item::of_action).collect();
+        let items = actions.into_iter().flat_map(Item::of_action).collect();
         Queue::append_with(core, queue, client, origin, items);
         true
     }
@@ -585,7 +587,7 @@ impl Queue {
             hook: Some(facts),
             file: None,
         };
-        let items: Vec<Item> = actions.into_iter().map(Item::of_action).collect();
+        let items: Vec<Item> = actions.into_iter().flat_map(Item::of_action).collect();
         match item {
             Some(after) => {
                 let state = core.queue.new_state(origin);
@@ -722,6 +724,10 @@ impl Queue {
                         }
                     }
                 }
+                // The state's current target as it is now: an item before may have moved it.
+                if let Some(s) = core.queue.states.get(&item.state) {
+                    item.current = s.current;
+                }
                 item.time = Some(SystemTime::now());
                 core.queue.number += 1;
                 item.number = core.queue.number;
@@ -741,7 +747,10 @@ impl Queue {
                         }
                         retval
                     }
-                    Work::Handler(name) => fire_handler(core, &mut item, name),
+                    Work::Handler(name) => {
+                        let name = *name;
+                        fire_handler(core, &mut item, name)
+                    }
                     Work::Callback(..) => {
                         let Work::Callback(name, mut cb) =
                             std::mem::replace(&mut item.work, Work::Handler("callback"))
@@ -779,7 +788,7 @@ pub const DELAY_TIMER: u64 = 1 << 62;
 /// (cmdq_after_hook_name).
 fn after_hook_name(core: &crate::Core, entry: &CommandEntry) -> String {
     let name = format!("after-{}-{}", entry.noun, entry.verb);
-    if core.registry.options.iter().any(|o| o.name == name) {
+    if crate::options::table_find(core, &name).is_some() {
         return name;
     }
     match entry.old_name {
@@ -788,14 +797,30 @@ fn after_hook_name(core: &crate::Core, entry: &CommandEntry) -> String {
     }
 }
 
-/// A hook's actions: a session's own, else the global ones.
+/// A hook's actions (cmdq_insert_hook's options_get): the session's hook option, or the
+/// global session options' when it has none, each array item's actions in order.
 fn hook_actions(core: &crate::Core, session: Option<SessionId>, name: &str) -> Vec<Action> {
-    if let Some(s) = session.and_then(|s| core.objects.hooks_of(s)) {
-        if let Some(actions) = s.get(name) {
-            return actions.clone();
+    use crate::options::{get_item, Place, Value};
+    let place = match session {
+        Some(s) if core.sessions.contains_key(&s) => Place::Session(s),
+        _ => Place::GlobalSession,
+    };
+    let Some((_, item)) = get_item(core, place, name) else {
+        return Vec::new();
+    };
+    let mut actions = Vec::new();
+    match &item.value {
+        Value::Array(items) => {
+            for v in items.values() {
+                if let Value::Commands(c) = v {
+                    actions.extend(c.iter().cloned());
+                }
+            }
         }
+        Value::Commands(c) => actions.extend(c.iter().cloned()),
+        _ => {}
     }
-    core.hooks.hooks.get(name).cloned().unwrap_or_default()
+    actions
 }
 
 /// The entry a command item runs, found from its request's command name if not yet known.
@@ -1201,5 +1226,352 @@ fn error_to(core: &mut crate::Core, item: &Item, msg: &str) {
             Some(o) => (o.status)(core, id, &upper),
             None => core.queue.undelivered.push(Undelivered::Status(id, upper)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::command::testing;
+    use crate::command::{CmdResult, CommandEntry, TargetKind};
+    use std::cell::RefCell;
+
+    thread_local! {
+        static RAN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+    fn ran() -> Vec<String> {
+        RAN.with(|r| r.borrow_mut().drain(..).collect())
+    }
+    fn note(s: String) {
+        RAN.with(|r| r.borrow_mut().push(s));
+    }
+
+    /// A request whose message names the test command it is.
+    fn req(text: &str) -> Request {
+        Request::MessageShow(at_language::MessageShow {
+            text: text.to_string(),
+            ..Default::default()
+        })
+    }
+    fn text(item: &Item) -> String {
+        match item.request() {
+            Some(Request::MessageShow(m)) => m.text.clone(),
+            _ => String::new(),
+        }
+    }
+
+    fn run_ok(core: &mut crate::Core, item: &mut Item) -> CmdResult {
+        if let Some(Request::PaneSplit(p)) = item.request() {
+            note(p.program.as_ref().unwrap().argv.join(","));
+            return CmdResult::Normal;
+        }
+        let t = text(item);
+        note(t.clone());
+        match t.as_str() {
+            "fail" => {
+                item.error("it failed");
+                CmdResult::Error
+            }
+            "wait" => CmdResult::Wait,
+            "print" => {
+                item.print("printed");
+                CmdResult::Normal
+            }
+            "mark" => {
+                item.current.pane = Some(PaneId(9));
+                CmdResult::Normal
+            }
+            "seen" => {
+                note(format!("current {:?}", item.current.pane));
+                CmdResult::Normal
+            }
+            "handler" => {
+                let after: &Item = item;
+                Queue::insert_after(core, after, vec![Action::Handler("h1"), Action::Handler("h2")]);
+                CmdResult::Normal
+            }
+            _ => CmdResult::Normal,
+        }
+    }
+
+    static CMD: CommandEntry = CommandEntry {
+        piece: "sessions",
+        noun: "message",
+        verb: "show",
+        old_name: Some("display-message"),
+        alias: None,
+        usage: "",
+        target: TargetKind::None,
+        flags: 0,
+        exec: run_ok,
+    };
+    static HOOKED: CommandEntry = CommandEntry {
+        piece: "sessions",
+        noun: "key",
+        verb: "bind",
+        old_name: Some("bind-key"),
+        alias: None,
+        usage: "",
+        target: TargetKind::None,
+        flags: AFTER_HOOK,
+        exec: run_ok,
+    };
+
+    fn items(texts: &[&str]) -> Vec<Item> {
+        texts.iter().map(|t| Item::with_entry(&CMD, req(t))).collect()
+    }
+
+    fn handler(_: &mut crate::Core, item: &mut Item) -> CmdResult {
+        if let Work::Handler(n) = &item.work {
+            note(n.to_string());
+        }
+        CmdResult::Normal
+    }
+
+    fn add_handler(core: &mut crate::Core, name: &'static str) {
+        core.registry.handler(crate::keys::handlers::Handler {
+            name,
+            note: "",
+            tags: "",
+            listed: false,
+            run: handler,
+        });
+    }
+
+    #[test]
+    fn items_run_in_order_and_an_error_drops_the_rest_of_its_group() {
+        let mut core = testing::core();
+        Queue::append_with(&mut core, None, None, Origin::default(), items(&["a", "fail", "b"]));
+        Queue::append_with(&mut core, None, None, Origin::default(), items(&["c"]));
+        assert_eq!(Queue::run(&mut core), 3);
+        assert_eq!(ran(), ["a", "fail", "c"]);
+        assert!(Queue::is_empty(&core, None));
+        // No client: the message log and the config's errors.
+        assert_eq!(
+            core.queue.undelivered,
+            [
+                Undelivered::Message("command error: it failed".into()),
+                Undelivered::ConfigCause(":0: it failed".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_waiting_item_holds_its_queue_until_continued() {
+        let mut core = testing::core();
+        Queue::append_with(&mut core, None, None, Origin::default(), items(&["wait", "after"]));
+        Queue::run(&mut core);
+        assert_eq!(ran(), ["wait"]);
+        let id = core.queue.ids(None)[0];
+        Queue::run(&mut core);
+        assert!(ran().is_empty(), "still waiting");
+        Queue::continue_item(&mut core, id);
+        Queue::run(&mut core);
+        assert_eq!(ran(), ["after"], "the waiting item is not run again");
+        assert!(Queue::is_empty(&core, None));
+    }
+
+    #[test]
+    fn a_command_moves_the_current_target_for_those_after_it() {
+        let mut core = testing::core();
+        Queue::append_with(&mut core, None, None, Origin::default(), items(&["mark", "seen"]));
+        Queue::append_with(&mut core, None, None, Origin::default(), items(&["seen"]));
+        Queue::run(&mut core);
+        assert_eq!(ran(), ["mark", "seen", "current Some(PaneId(9))", "seen", "current None"]);
+    }
+
+    #[test]
+    fn handlers_inserted_after_run_next_in_order() {
+        let mut core = testing::core();
+        add_handler(&mut core, "h1");
+        add_handler(&mut core, "h2");
+        Queue::append_with(&mut core, None, None, Origin::default(), items(&["handler", "last"]));
+        Queue::run(&mut core);
+        assert_eq!(ran(), ["handler", "h1", "h2", "last"]);
+    }
+
+    #[test]
+    fn a_sequence_runs_each_action() {
+        let mut core = testing::core();
+        add_handler(&mut core, "h1");
+        let seq = Action::Sequence(vec![Action::Handler("h1"), Action::Handler("h1")]);
+        Queue::run_actions(&mut core, None, Origin::default(), vec![seq]);
+        Queue::run(&mut core);
+        assert_eq!(ran(), ["h1", "h1"]);
+    }
+
+    #[test]
+    fn a_tool_is_answered_once_its_commands_are_done() {
+        let mut core = testing::core();
+        let tool = |n| Origin {
+            answer: Some(n),
+            ..Default::default()
+        };
+        Queue::append_with(&mut core, None, None, tool(1), items(&["print", "print"]));
+        Queue::append_with(&mut core, None, None, tool(2), items(&["a"]));
+        Queue::append_with(&mut core, None, None, tool(3), items(&["fail"]));
+        Queue::run(&mut core);
+        ran();
+        use at_language::answer::Answer as A;
+        let answered: Vec<(u64, Option<A>)> =
+            core.queue.answered.drain(..).map(|(n, a)| (n, a.answer)).collect();
+        assert_eq!(
+            answered,
+            [
+                (
+                    1,
+                    Some(A::Output(at_language::Output {
+                        lines: vec!["printed".into(), "printed".into()]
+                    }))
+                ),
+                (2, Some(A::Done(at_language::Done {}))),
+                (
+                    3,
+                    Some(A::Error(at_language::Error {
+                        kind: 0,
+                        message: "it failed".into()
+                    }))
+                ),
+            ]
+        );
+        assert!(core.queue.undelivered.is_empty(), "a tool's errors go only to it");
+    }
+
+    #[test]
+    fn an_error_answer_stays() {
+        let mut slot = AnswerSlot::default();
+        slot.put(error_answer(at_language::ErrorKind::ErrorFailed, "x"));
+        slot.put(Answer {
+            answer: Some(at_language::answer::Answer::Done(at_language::Done {})),
+        });
+        assert!(is_error(&slot.answer));
+    }
+
+    #[test]
+    fn errors_reach_a_command_line_client_or_an_attached_ones_status_line() {
+        let mut core = testing::core();
+        let s = testing::session(&mut core, 1, "main", 0);
+        testing::tab(&mut core, s, 1, 1, "edit", 1, 1);
+        let cli = testing::client(&mut core, 1, "client-1", None);
+        let att = testing::client(&mut core, 2, "client-2", Some(s));
+        Queue::append(&mut core, Some(cli), Item::with_entry(&CMD, req("fail")));
+        Queue::append(&mut core, Some(att), Item::with_entry(&CMD, req("fail")));
+        Queue::append(&mut core, Some(att), Item::with_entry(&CMD, req("print")));
+        Queue::run(&mut core);
+        assert_eq!(
+            core.queue.undelivered,
+            [
+                Undelivered::Message("client-1 message: it failed".into()),
+                Undelivered::Error(cli, "it failed".into()),
+                Undelivered::Status(att, "It failed".into()),
+                Undelivered::Print(Some(att), "printed".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_low_trust_client_meets_the_gate() {
+        fn refuse(_: &crate::Core, _: &Item) -> Result<(), String> {
+            Err("not at Low".into())
+        }
+        let mut core = testing::core();
+        core.registry.gate = Some(refuse);
+        let c = testing::client(&mut core, 1, "client-1", None);
+        core.clients.get_mut(&c).unwrap().low_trust = true;
+        Queue::append(&mut core, Some(c), Item::with_entry(&CMD, req("a")));
+        Queue::run(&mut core);
+        assert!(ran().is_empty(), "never ran");
+        assert!(core
+            .queue
+            .undelivered
+            .contains(&Undelivered::Error(c, "not at Low".into())));
+    }
+
+    #[test]
+    fn callbacks_and_waits_last() {
+        let mut core = testing::core();
+        let c = testing::client(&mut core, 1, "client-1", None);
+        let mut q = items(&["wait"]);
+        q.push(Item::callback(
+            "done",
+            Box::new(|_, item| {
+                note(format!("done {:?}", item.client));
+                CmdResult::Normal
+            }),
+        ));
+        Queue::append_with(&mut core, Some(c), Some(c), Origin::default(), q);
+        Queue::run(&mut core);
+        let id = core.queue.ids(Some(c))[0];
+        assert!(Queue::waits_last(&core, id, "done"));
+        assert!(!Queue::waits_last(&core, id, "other"));
+        // A gone client's commands go, its callbacks stay.
+        Queue::append(&mut core, Some(c), Item::with_entry(&CMD, req("never")));
+        assert!(Queue::drop_commands(&mut core, c));
+        assert_eq!(core.queue.ids(Some(c)).len(), 2);
+        Queue::continue_item(&mut core, id);
+        Queue::run(&mut core);
+        assert_eq!(ran(), ["wait", "done Some(ClientId(1))"]);
+    }
+
+    #[test]
+    fn an_after_hook_runs_its_option_s_actions_with_the_event_filled() {
+        let mut core = testing::core();
+        let s = testing::session(&mut core, 1, "main", 0);
+        testing::tab(&mut core, s, 1, 1, "edit", 3, 1);
+        static SPLIT: CommandEntry = CommandEntry {
+            piece: "sessions",
+            noun: "pane",
+            verb: "split",
+            old_name: Some("split-window"),
+            alias: None,
+            usage: "",
+            target: TargetKind::Pane,
+            flags: 0,
+            exec: run_ok,
+        };
+        let split = Request::PaneSplit(at_language::PaneSplit {
+            program: Some(at_language::Program {
+                argv: vec!["tool".into(), String::new()],
+                from_event: vec![at_language::ArgFromEvent {
+                    index: 1,
+                    field: at_language::Field::PaneId as i32,
+                }],
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        // The hook's item is given its entry here; in the server it is found by the
+        // request's command name, which L1 generates.
+        let hook_item = Item::with_entry(&SPLIT, split);
+        let Work::Command { request, .. } = &hook_item.work else { unreachable!() };
+        let entry = crate::options::table_find(&core, "after-key-bind").unwrap();
+        crate::options::default(&mut core, crate::options::Place::GlobalSession, entry);
+        crate::options::array_add_commands(
+            &mut core,
+            crate::options::Place::GlobalSession,
+            "after-key-bind",
+            None,
+            vec![Action::Request(request.clone())],
+        )
+        .unwrap();
+        let mut item = Item::with_entry(&HOOKED, req("bound"));
+        item.target = crate::command::find::from_session(&core, s);
+        Queue::append_with(&mut core, None, None, Origin::default(), vec![item]);
+        // Run only the command: its hook is then queued after it.
+        let first = core.queue.queues.get_mut(&None).unwrap().pop_front().unwrap();
+        let mut first = first;
+        let r = fire_command(&mut core, &mut first);
+        assert_eq!(r, CmdResult::Normal);
+        assert_eq!(ran(), ["bound"]);
+        let mut hook = core.queue.queues.get_mut(&None).unwrap().pop_front().unwrap();
+        assert_eq!(hook.hook.as_ref().unwrap().hook, "after-key-bind");
+        assert_eq!(hook.hook.as_ref().unwrap().pane, Some(PaneId(3)));
+        if let Work::Command { entry, .. } = &mut hook.work {
+            *entry = Some(&SPLIT);
+        }
+        fire_command(&mut core, &mut hook);
+        assert_eq!(ran(), ["tool,%3"]);
+        // A hook's own commands run no hooks.
+        assert!(core.queue.queues.get(&None).unwrap().is_empty());
     }
 }
