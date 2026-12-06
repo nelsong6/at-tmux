@@ -493,8 +493,8 @@ pub fn server_loop(core: &mut Core) -> bool {
     }
     // What was drawn goes out to each client's terminal (the escape-code terminals' output).
     crate::tty::life::write_all(core);
-    for text in log::take_errors() {
-        core.raise(Event::ErrorLogged { text, fields: Vec::new() });
+    for (text, fields) in log::take_errors() {
+        core.raise(Event::ErrorLogged { text, fields });
     }
     // A time format strftime couldn't expand, said once in the messages (win32-strftime.sh).
     for text in crate::format::time::take_reports() {

@@ -16,7 +16,9 @@ static LEVEL: AtomicI32 = AtomicI32::new(0);
 static FILE: Mutex<Option<File>> = Mutex::new(None);
 static SOCKET: Mutex<String> = Mutex::new(String::new());
 static RECORD: OnceLock<Option<logline::Logger>> = OnceLock::new();
-static ERRORS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Error lines written since the loop last told them: the message and its fields as written
+/// (masked, the socket last), as the C's log_record handed them to EVENT_ERROR_LOGGED.
+static ERRORS: Mutex<Vec<(String, Vec<(String, String)>)>> = Mutex::new(Vec::new());
 static CRASHED: OnceLock<fn(&str)> = OnceLock::new();
 
 /// Flight reports (flight.c) are kept this long.
@@ -107,10 +109,12 @@ fn record(level: logline::Level, message: &str, fields: &[(&str, Option<&str>)])
     shown.push(("socket", &socket));
     logger.log(level, message, &shown);
     if level == logline::Level::Error {
+        let mut kept: Vec<(String, String)> = owned.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+        kept.push(("socket".to_string(), socket.to_string()));
         ERRORS
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .push(message.to_string());
+            .push((message.to_string(), kept));
     }
 }
 
@@ -130,7 +134,7 @@ pub fn platform_line(level: logline::Level, text: &str) {
 }
 
 /// The error lines written since last asked, for ErrorLogged.
-pub fn take_errors() -> Vec<String> {
+pub fn take_errors() -> Vec<(String, Vec<(String, String)>)> {
     std::mem::take(&mut *ERRORS.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
