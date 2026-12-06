@@ -5,8 +5,10 @@
 
 #![allow(dead_code, unused_variables)]
 
+pub mod at;
 pub mod cells;
 pub mod protocol;
+pub mod seams;
 
 pub fn register(registry: &mut ordos_sessions::registry::Registry) {
     todo!("R3")
