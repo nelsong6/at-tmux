@@ -543,6 +543,16 @@ pub fn fill_globals(core: &mut crate::Core) {
             default(core, Place::GlobalTab, entry);
         }
     }
+    // The world's user options (at-defaults' `option set -g @name value`): no table entry
+    // names them, so they go into the global session options as they are.
+    let user: Vec<(&'static str, &'static str)> = seams::world_defaults(core)
+        .iter()
+        .filter(|(name, _)| name.starts_with('@') && !name.contains('['))
+        .copied()
+        .collect();
+    for (name, value) in user {
+        set_string(core, Place::GlobalSession, name, false, value);
+    }
 }
 
 /// The array an option at a place holds, and its table entry.
