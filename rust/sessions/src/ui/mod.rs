@@ -15,3 +15,7 @@ pub trait Mode {
     fn screen(&self) -> &crate::screen::Screen;
     // Freeing is Drop.
 }
+
+/// The screen interface's own state (S8b defines its fields).
+#[derive(Default)]
+pub struct State {}
