@@ -526,16 +526,12 @@ fn window_of(core: &Core, s: SessionId) -> Option<ClientId> {
 }
 
 /// Whether a tool's request asked this, so requests holds its answer off its queue
-/// (answer_hold): then requests gives the wait its ticket (waits::wait).
+/// (answer_hold): then requests gives the wait its ticket (waits::wait), now or as it holds.
 fn hold(core: &mut Core, item: &Item, window: ClientId, shown: bool) -> bool {
     let Some(hold) = core.registry.answer_hold else {
         return false;
     };
-    if !item.answer_wanted(core) {
-        return false;
-    }
-    hold(core, item, window.0, shown);
-    true
+    hold(core, item, window.0, shown)
 }
 
 fn no_window(core: &Core, s: SessionId) -> String {
@@ -781,10 +777,10 @@ impl Waiter for ShownWaiter {
         }
     }
 
-    fn carried(&mut self, core: &mut Core, ticket: u64) {
-        // The waiter is told only the ticket; held_carried needs the window and kind, which
-        // requests carries with it (see held_carried).
-        ordos_sessions::log_debug!("held wait {ticket} carried with no window named");
+    fn carried(&mut self, core: &mut Core, ticket: u64, on: &WaitOn) {
+        if let WaitOn::Shown { window, shown } = *on {
+            held_carried(core, ticket, ClientId(window), shown);
+        }
     }
 
     fn cancel(&mut self, core: &mut Core, ticket: u64) {

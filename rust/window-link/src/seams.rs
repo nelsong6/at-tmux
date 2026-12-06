@@ -183,10 +183,13 @@ pub fn with_cells<R>(
     c: ClientId,
     f: impl FnOnce(&mut crate::cells::Cells, &mut ordos_sessions::draw::DrawTerminal) -> R,
 ) -> Option<R> {
-    let cl = core.clients.get_mut(&c)?;
-    cl.tty
-        .with_backend(|b, dt| b.as_any_mut().downcast_mut::<crate::cells::Cells>().map(|cells| f(cells, dt)))
-        .flatten()
+    // Through the terminal model, so what the cells send goes at once (tty::draw).
+    ordos_sessions::tty::draw(core, c, |b, dt| {
+        b.as_any_mut()
+            .downcast_mut::<crate::cells::Cells>()
+            .map(|cells| f(cells, dt))
+    })
+    .flatten()
 }
 
 /// Whether a client is a window drawn by cells (tty_cells_has).
@@ -196,8 +199,8 @@ pub fn has_cells(core: &mut Core, c: ClientId) -> bool {
 
 /// A picture ID carried across a move is in use: no picture given an ID later gets the same
 /// one (draw_picture_id_taken, image_at_id_taken).
-pub fn picture_id_taken(core: &mut Core, id: u32) {
-    todo!("S1: image_at_id_taken (the virtual images' at_id counter)")
+pub fn picture_id_taken(_core: &mut Core, id: u32) {
+    ordos_sessions::screen::image::at_id_taken(id);
 }
 
 // The started roles (R1's started.c), which `window raise` starts the window through.
