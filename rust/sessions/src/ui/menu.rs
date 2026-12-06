@@ -266,6 +266,13 @@ impl MenuData {
         }
     }
 
+    /// Its screen's mode and the cursor, on the chosen line (menu_mode_cb).
+    pub fn cursor(&self) -> (i32, u32, u32) {
+        let cx = self.px + 2;
+        let cy = if self.choice == -1 { self.py } else { self.py + 1 + self.choice as u32 };
+        (self.screen.as_ref().map_or(0, |s| s.mode as i32), cx, cy)
+    }
+
     fn not_pickable(&self, i: i32) -> bool {
         !self.menu.pickable_at(i)
     }
@@ -501,10 +508,7 @@ impl Overlay for MenuData {
     }
     /// The menu's cursor, on its line (menu_mode_cb).
     fn mode(&mut self, _: &mut Core, _: ClientId) -> Option<(i32, u32, u32)> {
-        let cx = self.px + 2;
-        let cy = if self.choice == -1 { self.py } else { self.py + 1 + self.choice as u32 };
-        let m = self.screen.as_ref().map_or(0, |s| s.mode as i32);
-        Some((m, cx, cy))
+        Some(self.cursor())
     }
     /// Draws it (menu_draw_cb).
     fn draw(&mut self, core: &mut Core, c: ClientId) {
@@ -597,15 +601,37 @@ pub fn display(
     origin: Option<Origin>,
     cb: Option<Choice>,
 ) -> Result<(), ()> {
+    let Some(mut md) = prepare(core, c, menu, flags, starting_choice, px, py, lines) else {
+        return Err(());
+    };
+    md.item = item;
+    md.styles = styles;
+    md.origin = origin;
+    md.cb = cb;
+    crate::server::client::set_overlay(core, c, 0, Box::new(md));
+    Ok(())
+}
+
+/// An open menu for client `c`, not yet shown (menu_prepare): placed on it, with its screen.
+/// None if it doesn't fit.
+#[allow(clippy::too_many_arguments)]
+pub fn prepare(
+    core: &Core,
+    c: ClientId,
+    menu: Menu,
+    flags: u32,
+    starting_choice: i32,
+    px: u32,
+    py: u32,
+    lines: BoxLines,
+) -> Option<MenuData> {
     let (sx, sy) = core.clients.get(&c).map_or((0, 0), |cl| (cl.tty.sx, cl.tty.sy));
     let lines = match lines {
         BoxLines::Default => current_tab_place(core, c)
             .map_or(BoxLines::Default, |p| seams::box_lines_from(options::get_number(core, p, "menu-border-lines"))),
         l => l,
     };
-    let Some(mut md) = MenuData::new(menu, flags, starting_choice, px, py, sx, sy, lines) else {
-        return Err(());
-    };
+    let mut md = MenuData::new(menu, flags, starting_choice, px, py, sx, sy, lines)?;
     let (w, h) = (md.menu.width + 4, md.menu.count() + 2);
     let mut screen = Screen::new(w, h, 0);
     if flags & NOMOUSE == 0 {
@@ -613,12 +639,7 @@ pub fn display(
     }
     screen.mode &= !(mode::CURSOR as u32);
     md.screen = Some(screen);
-    md.item = item;
-    md.styles = styles;
-    md.origin = origin;
-    md.cb = cb;
-    crate::server::client::set_overlay(core, c, 0, Box::new(md));
-    Ok(())
+    Some(md)
 }
 
 fn current_tab_place(core: &Core, c: ClientId) -> Option<OptionPlace> {

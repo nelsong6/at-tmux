@@ -220,6 +220,103 @@ pub fn copy_offset(core: &Core, wp: crate::ids::PaneId) -> Option<(i32, i32)> {
     todo!("S8a: window_copy_get_current_offset")
 }
 
+/// tty_draw_line of a screen S8b owns over `defaults`, with `palette` (a popup's).
+#[allow(clippy::too_many_arguments)]
+pub fn draw_line_with(
+    core: &mut Core,
+    c: ClientId,
+    s: &Screen,
+    px: u32,
+    py: u32,
+    nx: u32,
+    x: u32,
+    y: u32,
+    defaults: &Cell,
+    palette: &crate::screen::colour::Palette,
+) {
+    todo!("S9: tty_draw_line(tty, s, ..., defaults, palette)")
+}
+
+/// tty_resize.
+pub fn tty_resize(core: &mut Core, c: ClientId) {
+    todo!("S9: tty_resize")
+}
+
+// A popup's program (S3's jobs) and its input (S2's parser and key encoding).
+
+/// Runs a popup's program in a pseudo-console `sx` by `sy` (job_run with JOB_NOWAIT|JOB_PTY|
+/// JOB_KEEPWRITE|JOB_DEFAULTSHELL, and JOB_HOLDSQUEUE when `holds_queue`): its output goes
+/// to ui::popup::program_output(popup) and its end to ui::popup::program_exited(popup, wait
+/// status, empty).
+pub fn job_run_popup(
+    core: &mut Core,
+    popup: u64,
+    run: &super::popup::Run,
+    session: Option<crate::ids::SessionId>,
+    holds_queue: bool,
+    sx: u32,
+    sy: u32,
+) -> Option<u32> {
+    todo!("S3: objects::job::run with a pty, its update and complete calling ui::popup")
+}
+/// Writes to a job's input.
+pub fn job_write(core: &mut Core, job: u32, bytes: &[u8]) {
+    todo!("S3: objects::job::write")
+}
+/// Resizes a job's pseudo-console.
+pub fn job_resize(core: &mut Core, job: u32, sx: u32, sy: u32) {
+    todo!("S3: objects::job::resize")
+}
+/// Ends and forgets a job.
+pub fn job_free(core: &mut Core, job: u32) {
+    todo!("S3: objects::job::free")
+}
+/// The pane a job's programs answer as, plus one (job_set_pane).
+pub fn job_set_pane(core: &mut Core, job: u32, pane_plus_one: u32) {
+    todo!("S3: objects::job::set_pane")
+}
+/// Moves a popup's program into a new pane beside the client's active one
+/// (popup_make_pane's window_unzoom, layout_split_pane, window_add_pane,
+/// layout_assign_pane, job_transfer, the screen and title moved, default-shell,
+/// window_set_active_pane): Err gives the screen back when it can't.
+pub fn popup_to_pane(core: &mut Core, c: ClientId, job: u32, screen: Screen, left_right: bool) -> Result<(), Screen> {
+    todo!("S3: popup_make_pane's split and job_transfer")
+}
+/// A new input parser for a popup (input_init), kept by S2 for the popup's number.
+pub fn input_popup_start(core: &mut Core, popup: u64) {
+    todo!("S2: input_init for ui::popup's screen")
+}
+/// Parses a popup's program output into its screen (input_parse_screen with the popup's
+/// target: its client, palette and defaults).
+pub fn input_parse_popup(core: &mut Core, popup: u64, bytes: &[u8]) {
+    todo!("S2: InputParser::parse_into with ui::popup's target")
+}
+/// A key as the program in a screen of `mode` reads it (input_key).
+pub fn input_key(core: &Core, mode: u32, key: u64) -> Option<Vec<u8>> {
+    todo!("S2: input::keys::input_key")
+}
+/// A mouse event at `x`,`y` of a screen of `mode` (input_key_get_mouse).
+pub fn input_key_get_mouse(mode: u32, m: &crate::keys::Mouse, x: u32, y: u32) -> Option<Vec<u8>> {
+    todo!("S2: input::keys::input_key_get_mouse")
+}
+/// The global tab options' cursor style and colour on a screen (screen_set_default_cursor).
+pub fn set_default_cursor_from_options(core: &Core, s: &mut Screen) {
+    todo!("S1/S4: screen_set_default_cursor(s, global_w_options)")
+}
+/// A palette from the global tab options (colour_palette_from_option).
+pub fn palette_from_options(core: &Core) -> crate::screen::colour::Palette {
+    todo!("S1/S4: colour_palette_from_option(global_w_options)")
+}
+/// A tool's popup is answered as it closes, and a command-line client without a session
+/// exits with its status (answer_popup_closed, client retval).
+pub fn answer_popup_closed(core: &mut Core, item: u64, status: i32) {
+    todo!("S5/R2: answer_popup_closed; S6: the item's client's retval")
+}
+/// The item was queued for no client (a hook's or config file's).
+pub fn item_has_no_client(core: &Core, item: u64) -> bool {
+    todo!("S5: the item's client")
+}
+
 /// tty_window_offset: the client's view of its tab, (ox, oy, sx, sy).
 pub fn window_offset(core: &Core, c: ClientId) -> (u32, u32, u32, u32) {
     todo!("S9: tty_window_offset")

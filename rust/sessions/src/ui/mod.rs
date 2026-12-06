@@ -41,6 +41,9 @@ pub struct State {
     /// The number the next prompt is known by, so an answer can tell whether its prompt
     /// is still the client's.
     pub next_prompt: u64,
+    /// Open popups by number; each is on its client's overlay.
+    pub popups: BTreeMap<u64, popup::PopupData>,
+    pub next_popup: u64,
 }
 
 /// The timers S8b owns (ids::Source::Timer's kind; S3 has 1 to 6).
