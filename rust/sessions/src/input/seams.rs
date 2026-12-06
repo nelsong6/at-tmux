@@ -23,8 +23,9 @@ pub fn release_drawn(core: &mut Core, p: PaneId) {
 
 /// `if (wp->draw_wait != NULL) new_window_draw_check(wp)`: new-window -W's wait.
 pub fn draw_check(core: &mut Core, p: PaneId) {
-    let _ = (core, p);
-    todo!("S3/S7a: wp->draw_wait and new_window_draw_check (cmd-new-window.c)")
+    if crate::commands::tab::new_tab_draw_waiting(core, p) {
+        crate::commands::tab::new_tab_draw_check(core, p);
+    }
 }
 
 /// wp->palette.
