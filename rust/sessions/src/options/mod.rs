@@ -955,7 +955,7 @@ fn from_string_check(entry: Option<&OptionEntry>, value: &str) -> Result<(), Str
         return Err(format!("not a suitable shell: {value}"));
     }
     if let Some(pattern) = entry.pattern {
-        if !crate::format::fnmatch::fnmatch(pattern, value, false) {
+        if !crate::objects::fnmatch(pattern, value, false) {
             return Err(format!("value is invalid: {value}"));
         }
     }
