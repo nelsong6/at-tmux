@@ -169,3 +169,14 @@ mod tests {
         assert_eq!(template_replace("50%", "v", 1), "50%");
     }
 }
+
+/// A command's flags (cmd_entry's CMD_*), the C's values.
+pub mod entry_flags {
+    pub const STARTSERVER: u32 = 0x1;
+    pub const READONLY: u32 = 0x2;
+    pub const AFTERHOOK: u32 = 0x4;
+    pub const CLIENT_CFLAG: u32 = 0x8;
+    pub const CLIENT_TFLAG: u32 = 0x10;
+    pub const CLIENT_CANFAIL: u32 = 0x20;
+    pub const WAITS_RESTORE: u32 = 0x40;
+}

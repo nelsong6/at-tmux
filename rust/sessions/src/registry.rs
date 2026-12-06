@@ -7,6 +7,34 @@ use crate::keys::handlers::Handler;
 use crate::options::OptionEntry;
 use crate::restore::handover::HandoverPart;
 
+/// A tap on what a client is sent (interfaces.md 3.5).
+pub struct DrawTap {
+    pub wanted: fn(&crate::Core, crate::ids::ClientId) -> bool,
+    pub sent: fn(&mut crate::Core, crate::ids::ClientId, &[u8]),
+    pub sent_window: fn(&mut crate::Core, crate::ids::ClientId, &[u8]),
+    pub discarded: fn(&mut crate::Core, crate::ids::ClientId, usize),
+}
+
+/// What the flight record says of the server that ran before (flight_ended, flight_signed_in).
+pub struct FlightQuery {
+    /// For a server of pid `pid` since `since`: how it ended, its report's path, the crash's
+    /// reason.
+    pub ended: fn(u32, i64) -> (EndingHow, Option<String>, Option<String>),
+    /// When this sign-in began (seconds).
+    pub signed_in: fn() -> i64,
+}
+
+/// How a server ended, as its flight record says (flight's record.rs EndingHow, the C's
+/// flight_how; flight converts or re-exports it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndingHow {
+    Unknown,
+    Killed,
+    Crashed,
+    Windows,
+    SignedIn,
+}
+
 /// Where a client's request came from (requests' caller facts).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CallerPane {
@@ -59,6 +87,14 @@ pub struct Registry {
     pub pane_messages: Vec<fn(&mut crate::Core, crate::ids::PaneId, &[u8]) -> bool>,
     /// The in-band dialect the escape-code terminal speaks (the window link's).
     pub dialect: Option<crate::draw::TerminalDialect>,
+    /// Who hears what is sent to or dropped for a client (draw_tap_register: flight's output
+    /// recording); the tty and the window link ask `wanted` before copying anything.
+    pub draw_taps: Vec<DrawTap>,
+    /// How the last server of this world ended, for the session set's offer (flight's record).
+    pub flight: Option<FlightQuery>,
+    /// Timers of pieces outside sessions, by kind (flight's is 32): S6's loop calls the one
+    /// whose kind fired.
+    pub timers: Vec<(u8, fn(&mut crate::Core, u32))>,
 }
 
 impl Registry {

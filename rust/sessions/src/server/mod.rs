@@ -12,6 +12,7 @@ pub mod acl;
 pub mod cfg;
 pub mod cli;
 pub mod client;
+pub mod client_hooks;
 pub mod dispatch;
 pub mod file;
 pub mod fns;
@@ -260,7 +261,7 @@ fn server_start(o: start::Options, path: String) -> i32 {
     core.reactor
         .timer(client::timer::id(client::timer::TIDY, 0), Duration::from_secs(3600));
     acl::init(&mut core);
-    core.raise(Event::ServerStarted);
+    core.raise(Event::ServerStarted { handed_over: handed });
     core.raise(Event::Listening);
     if launched {
         cli::say_listening();
@@ -287,7 +288,10 @@ fn server_start(o: start::Options, path: String) -> i32 {
     seams::status_prompt_save_history(&mut core);
     core.server.listener = None;
     seams::pane_jobs_end_all(&mut core);
-    core.raise(Event::ServerEnding { handed: None });
+    core.raise(Event::ServerEnding {
+        handed: None,
+        why: "the server exited".to_string(),
+    });
     0
 }
 
@@ -387,7 +391,10 @@ fn timer(core: &mut Core, id: SourceId) {
         }
         ACCEPT => {}
         1..=6 => crate::objects::timer(core, kind, n),
-        _ => seams::timer(core, kind, n),
+        _ => match core.registry.timers.iter().find(|(k, _)| *k == kind) {
+            Some(&(_, fire)) => fire(core, n),
+            None => seams::timer(core, kind, n),
+        },
     }
 }
 
