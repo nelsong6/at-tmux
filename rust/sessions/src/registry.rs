@@ -102,6 +102,10 @@ pub struct Registry {
     /// Nouns another piece may add a verb under (registry.c's registry_noun_also): `session`
     /// takes roles' `session system`.
     pub noun_also: Vec<(String, String)>,
+    /// The menu a handler opens, built from state, for the palette to show as a folder (the C's
+    /// palette looked inside an alias's display-menu): by handler name.
+    #[allow(clippy::type_complexity)]
+    pub handler_menus: Vec<(&'static str, fn(&crate::Core) -> Option<(String, Vec<crate::ui::menu::MenuEntry>)>)>,
 }
 
 impl Registry {

@@ -20,7 +20,7 @@ pub mod features;
 pub mod keys;
 pub mod life;
 pub mod out;
-mod seams;
+pub(crate) mod seams;
 pub mod term;
 
 /// TTY_* flags.

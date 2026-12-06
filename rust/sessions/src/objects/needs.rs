@@ -237,7 +237,20 @@ pub fn colour_totheme(c: i32) -> colour::Theme {
 
 /// tty_default_colours' background for a pane (S9: tty.c).
 pub fn tty_default_bg(core: &Core, p: PaneId) -> i32 {
-    todo!("S9: tty_default_colours")
+    // tty_default_colours' background, read without keeping the worked-out styles (S9's
+    // default_colours keeps them; here only the colour is wanted).
+    let Some(wp) = core.pane(p) else { return 8 };
+    let active = core.tab(wp.tab).and_then(|t| t.active) == Some(p);
+    let (normal, act) = if wp.flags & super::pane::PANE_STYLECHANGED != 0 {
+        crate::tty::seams::pane_styles(core, p)
+    } else {
+        (wp.cached_cell, wp.cached_active_cell)
+    };
+    if active && act.bg != 8 {
+        act.bg
+    } else {
+        normal.bg
+    }
 }
 
 // ------------------------------------------------------------------ pane input (S2)

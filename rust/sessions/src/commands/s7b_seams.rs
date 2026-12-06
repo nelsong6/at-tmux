@@ -840,7 +840,20 @@ pub fn restore(core: &mut Core, files: &[String], tc: Option<ClientId>, wait: Op
 
 /// The argv of the program a capability names, by the build's role table (roles).
 pub fn program_for_capability(core: &Core, capability: &str, args: &[String]) -> Option<Vec<String>> {
-    todo!("R1: the role table's program for a capability")
+    // A program named by its path (a test's stand-in) runs as it is; a bare name is a role of
+    // the world, run as this build's own file with the role first (ordos.md 2.1), never a
+    // name looked up on PATH. (The C took a program and expanded #{@fzt-automate} into it.)
+    let _ = core;
+    if capability.is_empty() {
+        return None;
+    }
+    let mut argv = if capability.contains(['/', '\\']) {
+        vec![capability.to_string()]
+    } else {
+        vec![ordos_platform::world_file().display().to_string(), capability.to_string()]
+    };
+    argv.extend(args.iter().cloned());
+    Some(argv)
 }
 
 // ------------------------------------------------------------------ helpers for the seams above
@@ -1082,5 +1095,6 @@ pub fn percentage(value: &str, min: i64, max: i64, total: u32) -> Result<u32, &'
 /// (the C's palette looked inside an alias's display-menu): its title and entries, None for
 /// a handler that opens none.
 pub fn handler_menu(core: &Core, name: &str) -> Option<(String, Vec<crate::ui::menu::MenuEntry>)> {
-    todo!("E1/S0: a handler's menu, built from state")
+    let build = core.registry.handler_menus.iter().find(|(n, _)| *n == name)?.1;
+    build(core)
 }
