@@ -328,10 +328,10 @@ pub fn status_prompt_line_at(core: &Core, c: ClientId) -> u32 {
     crate::ui::status::prompt_line_at(core, c)
 }
 pub fn status_prompt_cursor(core: &Core, c: ClientId) -> u32 {
-    todo!("S8b: c->prompt_cursor")
+    crate::ui::prompt::cursor(core, c)
 }
 pub fn status_prompt_mode(core: &Core, c: ClientId) -> i32 {
-    todo!("S8b: c->status.active->mode")
+    crate::ui::prompt::mode(core, c)
 }
 pub fn status_prompt_load_history(core: &mut Core) {
     crate::ui::prompt::load_history(core)
@@ -370,10 +370,10 @@ pub fn status_get_range(core: &Core, c: ClientId, x: u32, y: u32) -> Option<Stat
     })
 }
 pub fn screen_redraw_screen(core: &mut Core, c: ClientId) {
-    todo!("S8b: screen_redraw_screen")
+    crate::ui::redraw::screen(core, c)
 }
 pub fn screen_redraw_pane(core: &mut Core, c: ClientId, wp: PaneId, scrollbar_only: bool) {
-    todo!("S8b: screen_redraw_pane")
+    crate::ui::redraw::pane(core, c, wp, scrollbar_only)
 }
 pub fn menu_centred(
     core: &mut Core,
