@@ -420,6 +420,13 @@ pub fn hand(pid: u32, child: &crate::process::Process) -> Option<(String, u64)> 
     Some((j.name, value))
 }
 
+/// A move that didn't happen: closes the copy of a job's handle [`hand`] gave process
+/// `child` (its value there), so nothing of the job stays in it. The job itself is taken back
+/// with [`keep_named`] (server-upgrade.c's DuplicateHandle with DUPLICATE_CLOSE_SOURCE).
+pub fn close_given(child: &crate::process::Process, handle: u64) -> bool {
+    handle != 0 && win::close_in(child.raw(), handle).is_ok()
+}
+
 /// The receiving side of [`hand`]: hold the moved pane's job by its name as this server's own,
 /// then close the copy the old server gave. The job keeps telling the port of the server that
 /// made it, so this server names the pane from the job each time it is asked, never from a
@@ -1116,6 +1123,24 @@ pub fn pane_commands(pids: &[u32]) -> Vec<Option<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A copy given to a process (here this one, as the move's child would be) is closed in
+    /// it: its value there no longer names the object, and a second close finds nothing.
+    #[test]
+    fn a_handle_given_to_a_process_is_closed_there() {
+        use windows_sys::Win32::Foundation::CompareObjectHandles;
+        use windows_sys::Win32::System::Threading::CreateEventW;
+        // SAFETY: an unnamed event this test owns.
+        let event = win::owned(unsafe { CreateEventW(std::ptr::null(), 1, 0, std::ptr::null()) }).unwrap();
+        let child = crate::process::Process::open(std::process::id()).unwrap();
+        let given = win::duplicate_into(raw(&event), child.raw()).unwrap();
+        // SAFETY: two handle values of this process.
+        assert_ne!(unsafe { CompareObjectHandles(raw(&event), given as usize as _) }, 0);
+        assert!(close_given(&child, given));
+        // SAFETY: as above; a closed or reused value is not the event.
+        assert_eq!(unsafe { CompareObjectHandles(raw(&event), given as usize as _) }, 0);
+        assert!(!close_given(&child, 0));
+    }
 
     #[test]
     fn job_keys_are_fnv1a_of_utf16_never_zero() {

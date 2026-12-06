@@ -326,3 +326,137 @@ fn bindings_carry_and_defaults_stay_defaults() {
     assert_eq!(action_text(&f2.action), action_text(&select(2)));
     assert!(t.bindings.contains_key(&k3), "a default new in this build is added");
 }
+
+/// A client accepted on a real connection, and the connection's far end.
+fn connected_client(
+    core: &mut crate::Core,
+    name: &str,
+) -> (ordos_platform::ipc::Listener, ordos_platform::ipc::Stream, ClientId) {
+    use ordos_platform::reactor::Input;
+    let label = format!("ordos-s10-{name}-{}", std::process::id());
+    let label = if cfg!(windows) { label } else { std::env::temp_dir().join(label).display().to_string() };
+    let listener = ordos_platform::ipc::Listener::listen(&label, core.reactor.sender()).unwrap();
+    let far = ordos_platform::ipc::connect(&label).unwrap();
+    let conn = loop {
+        if let Input::Connected(c) = core.reactor.next() {
+            break c;
+        }
+    };
+    crate::server::accept(core, conn);
+    let c = *core.clients.keys().next().unwrap();
+    (listener, far, c)
+}
+
+/// upgrade_save_client then upgrade_restore_client over a real connection, in this process:
+/// the record carries the client's fields byte for byte, and the client made from it has its
+/// number, its window's terminal at the size it had, and reads its connection again.
+#[test]
+fn a_client_is_recorded_and_made_again_on_its_connection() {
+    use crate::server::client::flags::*;
+    use ordos_platform::reactor::Input;
+    use std::io::{Read, Write};
+
+    let mut core = testing::core();
+    let (_listener, mut far, old) = connected_client(&mut core, "made-again");
+
+    // The client as identify and its window left it.
+    {
+        let cl = core.clients.get_mut(&old).unwrap();
+        cl.flags |= CLIENT_IDENTIFIED | CLIENT_UTF8 | CLIENT_CELLS | CLIENT_TERMINAL | CLIENT_REDRAWWINDOW;
+        cl.pid = Some(4242);
+        cl.term_name = "xterm-256color".into();
+        cl.term_caps = vec!["Tc".into()];
+        cl.ttyname = "CON".into();
+        cl.cwd = Some("C:/x y".into());
+        cl.environment.set("TERM", 0, "xterm");
+        cl.tty.sx = 120;
+        cl.tty.sy = 40;
+        cl.tty.xpixel = 10;
+        cl.tty.ypixel = 20;
+        cl.tty.fg = -1;
+        cl.tty.bg = 0x101010;
+        cl.theme = crate::server::client::Theme::Dark;
+    }
+    core.restore.handover.child.pid = Some(std::process::id());
+    let rec = seams::client_record(&mut core, old).unwrap();
+    // Only what the C's mask carries (a new client is focused): no redraw flag, and no
+    // CLIENT_TERMINAL for a window.
+    assert_eq!(rec.flags, CLIENT_UTF8 | CLIENT_CELLS | CLIENT_FOCUSED);
+    assert_eq!(rec.theme, 2);
+    assert_eq!((rec.session, rec.last_session), (u32::MAX, u32::MAX));
+    assert_eq!(rec.id, Some(old.0));
+    assert!(rec.tty.is_none() && rec.tty_fd.is_none());
+    let mut w = Writer::new();
+    rec.write(&mut w);
+
+    // The old build's client goes; on Unix its descriptor is the new build's at that number.
+    let gone = core.clients.remove(&old).unwrap();
+    core.server.sources.clear();
+    if cfg!(windows) {
+        drop(gone);
+    } else {
+        std::mem::forget(gone);
+    }
+    crate::server::client::set_next_id(&mut core, 0);
+
+    let back = ClientRecord::read(&mut Reader::new(&w.bytes), false).unwrap();
+    let c = seams::client_from_record(&mut core, &back).unwrap();
+    assert_eq!(c, old);
+    let cl = core.client(c).unwrap();
+    assert!(cl.has(CLIENT_IDENTIFIED) && cl.has(CLIENT_CELLS) && cl.has(CLIENT_UTF8));
+    assert!(!cl.has(CLIENT_REDRAWWINDOW));
+    assert_eq!(cl.name, if cfg!(windows) { "client-4242" } else { "CON" });
+    assert_eq!(cl.cwd.as_deref(), Some(std::path::Path::new("C:/x y")));
+    assert_eq!(cl.environment.find("TERM").and_then(|e| e.value.clone()).as_deref(), Some("xterm"));
+    assert_eq!((cl.tty.sx, cl.tty.sy, cl.tty.xpixel, cl.tty.ypixel), (120, 40, 10, 20));
+    assert!(cl.tty.flags & crate::tty::flags::INHERITED != 0);
+    assert_eq!((cl.tty.fg, cl.tty.bg), (-1, 0x101010));
+    assert_eq!(cl.theme, crate::server::client::Theme::Dark);
+
+    // It reads its connection again, under its number.
+    far.write_all(b"hi").unwrap();
+    let source = crate::ids::Source::Client(c).encode();
+    let mut got = Vec::new();
+    while got.len() < 2 {
+        match core.reactor.next() {
+            Input::ClientFrame(id, Some(b)) if id == source => got.extend(b),
+            _ => {}
+        }
+    }
+    assert_eq!(got, b"hi");
+    assert_eq!(core.server.sources.get(&source), Some(&c));
+    // And what it is sent reaches the far end.
+    core.clients.get_mut(&c).unwrap().peer.as_mut().unwrap().conn.send(b"ok").unwrap();
+    let mut buf = [0u8; 2];
+    far.read_exact(&mut buf).unwrap();
+    assert_eq!(&buf, b"ok");
+}
+
+/// A record whose terminal is on a descriptor of its own (a plainly attached C client) can't
+/// be carried: the move fails, as the C's failed tty_init did.
+#[test]
+fn a_client_with_its_own_terminal_descriptor_fails_the_move() {
+    let mut core = testing::core();
+    let (_listener, _far, old) = connected_client(&mut core, "own-terminal");
+    core.restore.handover.child.pid = Some(std::process::id());
+    let mut rec = seams::client_record(&mut core, old).unwrap();
+    let gone = core.clients.remove(&old).unwrap();
+    core.server.sources.clear();
+    // The C's record: its terminal on a socket (Windows) or descriptor (Unix) of its own.
+    #[cfg(windows)]
+    {
+        rec.tty = Some(rec.peer.clone());
+        drop(gone);
+    }
+    #[cfg(unix)]
+    {
+        let spare = std::fs::File::open(std::env::current_exe().unwrap()).unwrap();
+        rec.tty_fd = Some(std::os::fd::IntoRawFd::into_raw_fd(spare) as u32);
+        std::mem::forget(gone);
+    }
+    let mut w = Writer::new();
+    rec.write(&mut w);
+    let back = ClientRecord::read(&mut Reader::new(&w.bytes), false).unwrap();
+    assert!(seams::client_from_record(&mut core, &back).is_err());
+    assert!(core.clients.is_empty());
+}

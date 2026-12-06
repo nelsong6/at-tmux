@@ -93,6 +93,15 @@ pub struct Handoff {
     pub pid: u32,
 }
 
+/// What [`Pty::adopt`] took: the terminal, its name (ptsname), and its size in cells
+/// (TIOCGWINSZ) when it says.
+#[cfg(target_os = "linux")]
+pub struct Adopted {
+    pub pty: Pty,
+    pub tty: String,
+    pub size: Option<(u16, u16)>,
+}
+
 /// Standard handles a program on a terminal gets in place of the terminal's own (a popup's
 /// piped input, a picker's output); each None is the terminal's.
 #[derive(Default)]
@@ -388,6 +397,75 @@ impl Pty {
     /// process that took it holds copies of everything (win32_pty_forget).
     pub fn forget(mut self) {
         self.os.forget();
+    }
+
+    /// The terminal's path, as a pane's tty names it: the pty's on Unix (ptsname), none for
+    /// a Windows console.
+    pub fn path(&self) -> Option<String> {
+        self.os.path()
+    }
+
+    /// The program on this terminal is now `pid`, one this process didn't start (a terminal
+    /// [`Pty::adopt`] took from another server): closing the terminal hangs up its group.
+    pub fn set_pid(&mut self, pid: u32) {
+        self.pid = pid;
+    }
+
+    /// Linux: a copy of another server's terminal (process `server_pid`'s descriptor `fd`,
+    /// by pidfd_open and pidfd_getfd), close on exec, read into the loop as `id` from now on
+    /// (cmd-adopt-pane.c). Its program is unknown until [`Pty::set_pid`]. Why not, as the C
+    /// words it: "server N: ...", "fd F of server N: ...", "fd F of server N is not a
+    /// terminal".
+    #[cfg(target_os = "linux")]
+    pub fn adopt(id: SourceId, server_pid: u32, fd: u32, to_loop: Sender<Input>) -> Result<Adopted, String> {
+        use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
+        // strerror's words, without Rust's " (os error N)".
+        let words = |e: std::io::Error| {
+            let s = e.to_string();
+            match s.find(" (os error") {
+                Some(i) => s[..i].to_string(),
+                None => s,
+            }
+        };
+        // SAFETY: pidfd_open returns a new descriptor or -1.
+        let pidfd = unsafe { libc::syscall(libc::SYS_pidfd_open, server_pid as libc::pid_t, 0) } as i32;
+        if pidfd == -1 {
+            return Err(format!("server {server_pid}: {}", words(std::io::Error::last_os_error())));
+        }
+        // SAFETY: ours, closed when this goes.
+        let pidfd = unsafe { OwnedFd::from_raw_fd(pidfd) };
+        // SAFETY: pidfd_getfd returns a new descriptor (close on exec) or -1.
+        let got = unsafe { libc::syscall(libc::SYS_pidfd_getfd, pidfd.as_raw_fd(), fd as i32, 0) } as i32;
+        if got == -1 {
+            return Err(format!("fd {fd} of server {server_pid}: {}", words(std::io::Error::last_os_error())));
+        }
+        drop(pidfd);
+        // SAFETY: the copy is ours from here.
+        let master = unsafe { OwnedFd::from_raw_fd(got) };
+        let mut name = [0 as libc::c_char; 128];
+        // SAFETY: name is a buffer of its length for the call to fill.
+        if unsafe { libc::ptsname_r(master.as_raw_fd(), name.as_mut_ptr(), name.len()) } != 0 {
+            return Err(format!("fd {fd} of server {server_pid} is not a terminal"));
+        }
+        // SAFETY: ptsname_r wrote a NUL-terminated name.
+        let tty = unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) }.to_string_lossy().into_owned();
+        // SAFETY: a zeroed winsize for TIOCGWINSZ to fill.
+        let mut ws: libc::winsize = unsafe { std::mem::zeroed() };
+        // SAFETY: TIOCGWINSZ on our copy of the master.
+        let size = (unsafe { libc::ioctl(master.as_raw_fd(), libc::TIOCGWINSZ, &mut ws) } == 0)
+            .then_some((ws.ws_col, ws.ws_row));
+        let raw = master.into_raw_fd();
+        let handoff = Handoff { input: raw as u64, output: raw as u64, ..Default::default() };
+        let mut pty = match Pty::import(id, &handoff, to_loop.clone()) {
+            Ok(p) => p,
+            Err(e) => {
+                // SAFETY: not taken by import: still ours to close.
+                drop(unsafe { OwnedFd::from_raw_fd(raw) });
+                return Err(format!("fd {fd} of server {server_pid}: {}", words(e)));
+            }
+        };
+        pty.resume(to_loop).map_err(|e| format!("fd {fd} of server {server_pid}: {}", words(e)))?;
+        Ok(Adopted { pty, tty, size })
     }
 
     /// Takes over a terminal handed on by [`Pty::export`]. Nothing reads it until
@@ -916,6 +994,13 @@ mod os {
         // SAFETY: the thread is alive while its JoinHandle is.
         unsafe { CancelSynchronousIo(t.as_raw_handle() as HANDLE) };
     }
+
+    impl Terminal {
+        /// A console has no path.
+        pub fn path(&self) -> Option<String> {
+            None
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -970,6 +1055,19 @@ mod os {
         pub loop_sender: Option<Sender<Input>>,
         pub forgotten: bool,
         child: Option<std::process::Child>,
+        /// The pty's path (ptsname), empty if it couldn't be read.
+        name: String,
+    }
+
+    /// ptsname of a master.
+    fn pts_name(fd: RawFd) -> String {
+        let mut name = [0 as libc::c_char; 128];
+        // SAFETY: name holds 128 bytes for ptsname_r to fill.
+        if unsafe { libc::ptsname_r(fd, name.as_mut_ptr(), name.len()) } != 0 {
+            return String::new();
+        }
+        // SAFETY: ptsname_r wrote a NUL-ended name.
+        unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) }.to_string_lossy().into_owned()
     }
 
     fn wake_pipe() -> std::io::Result<(OwnedFd, OwnedFd)> {
@@ -1021,6 +1119,9 @@ mod os {
             winsize(master.as_raw_fd(), cols, rows, 0, 0)?;
 
             let mut cmd = std::process::Command::new(&spawn.program);
+            if let Some(argv0) = &spawn.argv0 {
+                cmd.arg0(argv0);
+            }
             cmd.args(&spawn.args);
             if !spawn.env.is_empty() {
                 cmd.env_clear().envs(&spawn.env);
@@ -1065,6 +1166,7 @@ mod os {
                     loop_sender: None,
                     forgotten: false,
                     child: Some(child),
+                    name: slave_name.to_string_lossy().into_owned(),
                 },
                 pid,
             ))
@@ -1165,6 +1267,7 @@ mod os {
                 OwnedFd::from_raw_fd(fd)
             };
             let (wake_r, wake_w) = wake_pipe()?;
+            let name = pts_name(fd);
             Ok(Terminal {
                 master: Some(master),
                 wake_r,
@@ -1172,11 +1275,20 @@ mod os {
                 loop_sender: None,
                 forgotten: false,
                 child: None,
+                name,
             })
+        }
+
+        pub fn path(&self) -> Option<String> {
+            (!self.name.is_empty()).then(|| self.name.clone())
         }
 
         pub fn destroy(&mut self, pid: u32) {
             self.master = None;
+            // No program yet (an adopted terminal before set_pid): -0 would be our own group.
+            if pid == 0 {
+                return;
+            }
             // SAFETY: a signal to the session's process group we made.
             unsafe { libc::kill(-(pid as i32), libc::SIGHUP) };
         }
@@ -1194,6 +1306,52 @@ mod os {
 mod tests {
     use super::*;
 
+    /// A terminal held by another process (here this one, by pidfd as any other) is copied
+    /// and read into the loop; its name and size come with it; the C's three refusals.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn another_servers_terminal_is_adopted() {
+        use std::io::Write;
+        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+        // SAFETY: a new pty master, granted and unlocked, and its slave opened.
+        let (master, slave) = unsafe {
+            let m = libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC);
+            assert!(m >= 0);
+            assert_eq!(libc::grantpt(m), 0);
+            assert_eq!(libc::unlockpt(m), 0);
+            let name = std::ffi::CStr::from_ptr(libc::ptsname(m)).to_owned();
+            let ws = libc::winsize { ws_row: 33, ws_col: 101, ws_xpixel: 0, ws_ypixel: 0 };
+            libc::ioctl(m, libc::TIOCSWINSZ, &ws);
+            let s = libc::open(name.as_ptr(), libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC);
+            assert!(s >= 0);
+            (OwnedFd::from_raw_fd(m), std::fs::File::from_raw_fd(s))
+        };
+        let me = std::process::id();
+        let mut r = crate::reactor::Reactor::new();
+        let a = Pty::adopt(77, me, master.as_raw_fd() as u32, r.sender()).unwrap();
+        assert!(a.tty.starts_with("/dev/pts/"), "{}", a.tty);
+        assert_eq!(a.size, Some((101, 33)));
+        // The program's output reaches the loop through the copy.
+        let mut slave = slave;
+        slave.write_all(b"from the program").unwrap();
+        let mut got = Vec::new();
+        while !got.ends_with(b"program") {
+            if let Input::PaneOutput(77, Some(b)) = r.next() {
+                got.extend(b);
+            }
+        }
+        assert!(String::from_utf8_lossy(&got).contains("from the program"));
+        drop(a);
+
+        let (pr, pw) = std::io::pipe().unwrap();
+        let fd = pr.as_raw_fd() as u32;
+        let err = |server, fd| Pty::adopt(78, server, fd, r.sender()).err().unwrap();
+        assert_eq!(err(me, fd), format!("fd {fd} of server {me} is not a terminal"));
+        assert_eq!(err(me, 999_999), format!("fd 999999 of server {me}: Bad file descriptor"));
+        assert_eq!(err(i32::MAX as u32, 0), format!("server {}: No such process", i32::MAX));
+        drop((pr, pw));
+    }
+
     fn shell(line: &str) -> Spawn {
         let mut s = Spawn::default();
         if cfg!(windows) {
@@ -1204,6 +1362,27 @@ mod tests {
             s.args = vec!["-c".into(), line.into()];
         }
         s
+    }
+
+    /// A pty's path is its slave's (ptsname), the same after the terminal is handed over;
+    /// a console has none.
+    #[test]
+    fn a_terminal_names_its_path() {
+        let r = crate::reactor::Reactor::new();
+        let (mut pty, started) = Pty::open(14, &shell("exit 0"), 80, 24, r.sender()).unwrap();
+        let _ = started;
+        if cfg!(windows) {
+            assert_eq!(pty.path(), None);
+            return;
+        }
+        let path = pty.path().unwrap();
+        assert!(path.starts_with("/dev/pts/"), "{path}");
+        pty.stop();
+        let child = crate::process::Process::open(std::process::id()).unwrap();
+        let handoff = pty.export(&child).unwrap();
+        pty.forget();
+        let again = Pty::import(15, &handoff, r.sender()).unwrap();
+        assert_eq!(again.path(), Some(path));
     }
 
     /// Reads the pane's output until `want` shows or it ends, noting whether `pid` exited

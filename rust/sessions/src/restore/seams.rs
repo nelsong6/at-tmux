@@ -281,16 +281,210 @@ pub fn sessions_changed(core: &mut crate::Core) {
     crate::ui::status::sessions_changed(core);
 }
 
-/// A client's record, its connection and terminal copied into the new build (S6: the
-/// client's fields, ipc's Connection::export).
-pub fn client_record(core: &crate::Core, client: ClientId) -> Result<super::upgrade::ClientRecord, ()> {
-    todo!("S6: upgrade_save_client's fields of {client:?} (peer export, term caps, cwd)")
+/// The flags a client's record carries (UPGRADE_CLIENT_FLAGS).
+pub const UPGRADE_CLIENT_FLAGS: u64 = CLIENT_UTF8
+    | CLIENT_CONTROL
+    | CLIENT_CONTROLCONTROL
+    | CLIENT_READONLY
+    | CLIENT_IGNORESIZE
+    | CLIENT_FOCUSED
+    | CLIENT_STATUSOFF
+    | CLIENT_CONTROL_NOOUTPUT
+    | CLIENT_DEFAULTSOCKET
+    | CLIENT_STARTSERVER
+    | CLIENT_NOSTARTSERVER
+    | CLIENT_NOFORK
+    | CLIENT_ACTIVEPANE
+    | CLIENT_CONTROL_PAUSEAFTER
+    | CLIENT_CONTROL_WAITEXIT
+    | CLIENT_NO_DETACH_ON_DESTROY
+    | CLIENT_LOGIN
+    | CLIENT_LOWTRUST
+    | CLIENT_CELLS
+    | CLIENT_TOOL;
+
+/// enum client_theme's numbers as the record carries them.
+fn theme_number(t: crate::server::client::Theme) -> u32 {
+    use crate::server::client::Theme;
+    match t {
+        Theme::Unknown => 0,
+        Theme::Light => 1,
+        Theme::Dark => 2,
+    }
+}
+fn theme_from_number(n: u32) -> crate::server::client::Theme {
+    use crate::server::client::Theme;
+    match n {
+        1 => Theme::Light,
+        2 => Theme::Dark,
+        _ => Theme::Unknown,
+    }
+}
+
+/// An unset string the C kept as NULL (before identify).
+fn text_or_none(s: &str) -> Option<String> {
+    (!s.is_empty()).then(|| s.to_string())
+}
+
+/// A client's record, its connection copied into the new build (upgrade_save_client).
+///
+/// The C kept a client's terminal on a descriptor of its own (Windows: the tty channel's
+/// socket); here every client's terminal rides its connection, so the record's terminal slot
+/// is always empty and a terminal client says so with CLIENT_TERMINAL among its flags, which
+/// the C's mask left out (nothing else in the record changes).
+pub fn client_record(core: &mut crate::Core, client: ClientId) -> Result<super::upgrade::ClientRecord, ()> {
+    let to = core.restore.handover.child.pid.ok_or(())?;
+    let cl = core.client(client).ok_or(())?;
+    let conn = &cl.peer.as_ref().ok_or(())?.conn;
+    let exported = conn.export(to).map_err(|e| log_debug(&format!("client {}: can't export: {e}", client.0)))?;
+    let mut rec = super::upgrade::ClientRecord::default();
+    if cfg!(windows) {
+        rec.peer = exported;
+    } else {
+        let fd: u32 = std::str::from_utf8(&exported).ok().and_then(|s| s.parse().ok()).ok_or(())?;
+        rec.peer_fd = fd;
+    }
+    let mut flags = cl.flags & UPGRADE_CLIENT_FLAGS;
+    if cl.has(CLIENT_TERMINAL) && !cl.has(CLIENT_CELLS) {
+        flags |= CLIENT_TERMINAL;
+    }
+    rec.flags = flags;
+    rec.pid = cl.pid.unwrap_or(0);
+    rec.term_name = text_or_none(&cl.term_name);
+    rec.term_features = cl.term_features as u32;
+    rec.term_type = cl.tty.term_type.clone();
+    rec.term_caps = cl.term_caps.clone();
+    rec.ttyname = text_or_none(&cl.ttyname);
+    rec.cwd = cl.cwd.as_ref().map(|p| p.to_string_lossy().into_owned());
+    rec.environment = cl.environment.iter().map(|e| (e.name.clone(), e.value.clone(), e.flags)).collect();
+    rec.created = Some(cl.creation_time);
+    rec.activity = Some(cl.activity_wall);
+    rec.sx = cl.tty.sx;
+    rec.sy = cl.tty.sy;
+    rec.xpixel = cl.tty.xpixel;
+    rec.ypixel = cl.tty.ypixel;
+    rec.theme = theme_number(cl.theme);
+    rec.session = cl.session.map_or(u32::MAX, |s| s.0);
+    rec.last_session = cl.last_session.map_or(u32::MAX, |s| s.0);
+    // Control mode's pause age: no control clients in the world.
+    rec.pause_age = 0;
+    rec.control = None;
+    rec.fg = cl.tty.fg;
+    rec.bg = cl.tty.bg;
+    rec.id = Some(client.0);
+    if !cfg!(windows) {
+        core.restore.handover.keep_fd(rec.peer_fd as i32);
+    }
+    Ok(rec)
 }
 
 /// A client made from its record: its connection taken over, named, identified unless a
-/// tool, its terminal at the size it had showing what the old build drew (S6, S9).
+/// tool, its terminal at the size it had showing what the old build drew
+/// (upgrade_restore_client).
+///
+/// A record carrying a terminal descriptor of its own (the C's tty channel socket, or its
+/// tty and output descriptors on Unix) fails the move, as the C's failed tty_init did: the
+/// world reads a client's terminal only from its connection, so a plainly attached C
+/// client's terminal can't be served. A window (CLIENT_CELLS) and a tool carry.
 pub fn client_from_record(core: &mut crate::Core, rec: &super::upgrade::ClientRecord) -> Result<ClientId, ()> {
-    todo!("S6: upgrade_restore_client's server_client_create from an imported connection, tty_init")
+    let low = rec.flags & CLIENT_LOWTRUST != 0;
+    let conn = if cfg!(windows) {
+        ordos_platform::ipc::Connection::import(&rec.peer, low)
+    } else {
+        ordos_platform::ipc::Connection::import(rec.peer_fd.to_string().as_bytes(), low)
+    }
+    .map_err(|e| log_debug(&format!("upgrade_restore_client: can't import the connection: {e}")))?;
+    let own_terminal = rec.tty.is_some() || rec.tty_fd.is_some() || rec.out_fd.is_some();
+    if own_terminal {
+        // Taken so it closes with the record's other copies; nothing reads it.
+        #[cfg(unix)]
+        for fd in [rec.tty_fd, rec.out_fd].into_iter().flatten() {
+            let _ = ordos_platform::ipc::Connection::import(fd.to_string().as_bytes(), false);
+        }
+        #[cfg(windows)]
+        if let Some(t) = &rec.tty {
+            let _ = ordos_platform::ipc::Connection::import(t, false);
+        }
+        log_debug("upgrade_restore_client: a terminal on a descriptor of its own can't be carried");
+        return Err(());
+    }
+
+    let mut c = crate::server::client::create(core, Some(crate::server::peer::Peer::new(conn)));
+    if let Some(id) = rec.id {
+        crate::server::client::set_id(core, c, ClientId(id));
+        c = ClientId(id);
+    }
+    let flags = rec.flags;
+    {
+        let cl = core.clients.get_mut(&c).ok_or(())?;
+        cl.flags |= flags & !CLIENT_TERMINAL;
+        if flags & CLIENT_TOOL == 0 {
+            cl.flags |= CLIENT_IDENTIFIED;
+        }
+        cl.low_trust = low;
+        cl.pid = (rec.pid != 0).then_some(rec.pid);
+        cl.term_name = rec.term_name.clone().unwrap_or_else(|| "unknown".to_string());
+        cl.term_features = rec.term_features as i32;
+        cl.term_caps = rec.term_caps.clone();
+        cl.ttyname = rec.ttyname.clone().unwrap_or_default();
+        cl.cwd = Some(match &rec.cwd {
+            Some(cwd) => std::path::PathBuf::from(cwd),
+            None => crate::server::start::find_home().unwrap_or_else(|| std::path::PathBuf::from("/")),
+        });
+        for (name, value, eflags) in &rec.environment {
+            match value {
+                None => cl.environment.clear(name),
+                Some(v) => cl.environment.set(name, *eflags, v),
+            }
+        }
+        if let Some(t) = rec.created {
+            cl.creation_time = t;
+        }
+        if let Some(t) = rec.activity {
+            cl.activity_wall = t;
+            let ago = std::time::SystemTime::now().duration_since(t).unwrap_or_default();
+            if let Some(at) = std::time::Instant::now().checked_sub(ago) {
+                cl.activity_time = at;
+                cl.last_activity_time = at;
+            }
+        }
+        cl.theme = theme_from_number(rec.theme);
+    }
+    crate::server::client::set_name(core, c);
+
+    if flags & CLIENT_CELLS != 0 {
+        // A window: its tty at the size it had, showing what the old build drew; its cells
+        // are the window's part's.
+        crate::server::client::window_tty(core, c);
+        crate::tty::set_size(core, c, rec.sx, rec.sy, rec.xpixel, rec.ypixel);
+        if let Some(cl) = core.clients.get_mut(&c) {
+            cl.tty.flags |= crate::tty::flags::INHERITED;
+        }
+    } else if flags & CLIENT_TERMINAL != 0 {
+        crate::tty::life::init(core, c).map_err(|e| log_debug(&format!("upgrade_restore_client: {e}")))?;
+        crate::tty::set_size(core, c, rec.sx, rec.sy, rec.xpixel, rec.ypixel);
+        if let Some(cl) = core.clients.get_mut(&c) {
+            cl.tty.flags |= crate::tty::flags::INHERITED;
+            cl.flags |= CLIENT_TERMINAL;
+            cl.has_terminal = true;
+        }
+    }
+    if let Some(cl) = core.clients.get_mut(&c) {
+        cl.tty.term_type = rec.term_type.clone();
+        cl.tty.fg = rec.fg;
+        cl.tty.bg = rec.bg;
+    }
+
+    // Read from here on, by the number the loop knows it by.
+    let source = Source::Client(c).encode();
+    let sender = core.reactor.sender();
+    let cl = core.clients.get_mut(&c).ok_or(())?;
+    let peer = cl.peer.as_mut().ok_or(())?;
+    peer.conn
+        .start(source, sender)
+        .map_err(|e| log_debug(&format!("upgrade_restore_client: can't read client {}: {e}", c.0)))?;
+    core.server.sources.insert(source, c);
+    Ok(c)
 }
 
 /// server_client_get_next_id / set_next_id (S6).
@@ -454,7 +648,17 @@ pub fn pane_job_hand(core: &mut crate::Core, pane: PaneId, to: u32) -> Result<(S
 
 /// Not moved after all: the job taken back and the copy given closed.
 pub fn pane_job_take_back(core: &mut crate::Core, pane: PaneId, to: u32, job: &(String, u64)) {
-    todo!("P1: win32_pane_job_keep_named and closing the copy given to {to}")
+    #[cfg(windows)]
+    {
+        if let Some(pid) = core.pane(pane).and_then(|wp| wp.pid) {
+            ordos_platform::jobs::keep_named(pid, &job.0);
+        }
+        if let Ok(child) = ordos_platform::process::Process::open(to) {
+            ordos_platform::jobs::close_given(&child, job.1);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (core, pane, to, job);
 }
 
 /// win32_pane_job_take: hold the job handed with a moved pane.

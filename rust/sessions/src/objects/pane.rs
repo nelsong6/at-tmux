@@ -107,6 +107,9 @@ pub struct Pane {
     pub palette: crate::screen::colour::Palette,
     /// pipe-pane's job, given what the program writes.
     pub pipe: Option<u32>,
+    /// The pipe's job is given what the program writes (`pane pipe -O`, or neither -I nor
+    /// -O); with -I alone it gets none, where the C gave it /dev/null for its input.
+    pub pipe_output: bool,
 }
 
 impl Pane {
@@ -195,6 +198,7 @@ pub fn create(core: &mut Core, t: TabId, sx: u32, sy: u32, hlimit: u32) -> PaneI
             scrollbar_style: crate::screen::style::scrollbar_style(None),
             palette: crate::screen::colour::Palette::new(),
             pipe: None,
+            pipe_output: false,
         },
     );
     // The scrollbar's style, palette, hidden text and cursor come from its options.
@@ -249,15 +253,22 @@ pub fn write(core: &mut Core, p: PaneId, bytes: &[u8]) {
     }
 }
 
+/// What its program wrote, to its pipe's job when the pipe takes the pane's output
+/// (window_pane_read_callback's write to wp->pipe_event; `pane pipe -I` alone takes none).
+pub(crate) fn pipe_output(core: &mut Core, p: PaneId, data: &[u8]) {
+    let Some(wp) = core.panes.get(&p) else { return };
+    if let Some(job) = wp.pipe.filter(|_| wp.pipe_output) {
+        super::job::write(core, job, data);
+    }
+}
+
 /// What its program wrote, or its end (window_pane_read_callback, window_pane_error_callback):
 /// S6's loop calls this for Source::Pane.
 pub fn output(core: &mut Core, p: PaneId, bytes: Option<Vec<u8>>) {
     let Some(wp) = core.panes.get(&p) else { return };
     match bytes {
         Some(data) => {
-            if let Some(job) = wp.pipe {
-                super::job::write(core, job, &data);
-            }
+            pipe_output(core, p, &data);
             log_debug(&format!("{p} has {} bytes", data.len()));
             core.raise(Event::KeyAnswered(p));
             needs::session_set_output(core);

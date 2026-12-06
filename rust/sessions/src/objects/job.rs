@@ -388,6 +388,43 @@ pub fn write(core: &mut Core, id: u32, data: &[u8]) {
     }
 }
 
+/// A job standing in for a process that keeps what it is given (a resident's menu's), for
+/// tests that watch what reaches a job.
+#[cfg(test)]
+pub fn insert_recording(core: &mut Core) -> u32 {
+    let j = jobs_mut(core);
+    let id = j.next;
+    j.next = j.next.wrapping_add(1);
+    let job = Job {
+        id,
+        state: JobState::Running,
+        flags: JOB_NOWAIT,
+        queue_id: 0,
+        cmd: String::new(),
+        pid: None,
+        over_pane: 0,
+        tty: String::new(),
+        status: None,
+        pty: None,
+        process: None,
+        input: Vec::new(),
+        menu: Some(0),
+        menu_output: Vec::new(),
+        update: None,
+        complete: None,
+        data: None,
+    };
+    j.jobs.insert(id, job);
+    j.order.insert(0, id);
+    id
+}
+
+/// What a job from [`insert_recording`] has been given.
+#[cfg(test)]
+pub fn recorded(core: &Core, id: u32) -> Vec<u8> {
+    jobs(core).jobs.get(&id).map(|j| j.menu_output.clone()).unwrap_or_default()
+}
+
 /// Whether what was written to it is still on its way (a pipe-pane's backlog).
 pub fn output_pending(core: &Core, id: u32) -> bool {
     jobs(core).jobs.get(&id).and_then(|j| j.process.as_ref()).is_some_and(needs::process_stdin_pending)
