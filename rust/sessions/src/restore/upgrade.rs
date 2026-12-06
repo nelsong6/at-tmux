@@ -733,19 +733,20 @@ impl SessionsPart {
         }
         {
             let wp = core.panes.get_mut(&p).unwrap();
-            restore_palette(o, &mut wp.palette)?;
+            restore_palette(o, &mut wp.palette).map_err(|e| format!("pane %{}'s palette: {e}", p.0))?;
             // The screen was made at the tab's size; make it the pane's. The grid restored
             // into it brings its own history limit.
             let hidden = std::mem::take(&mut wp.base.hidden_text);
             let mut base = crate::screen::Screen::new(wp.sx, wp.sy, 0);
             base.hidden_text = hidden;
-            restore_screen(o, &mut base)?;
+            restore_screen(o, &mut base).map_err(|e| format!("pane %{}'s screen: {e}", p.0))?;
             // A build before exit 75's relaunch didn't keep whether it drew.
             if !base.is_blank() {
                 wp.flags |= PANE_DREW;
             }
             if base.grid.sx != wp.sx || base.grid.sy != wp.sy {
-                return Err(o.fail());
+                o.fail();
+                return Err(format!("pane %{}'s screen is {}x{}, not its {}x{}", p.0, base.grid.sx, base.grid.sy, wp.sx, wp.sy));
             }
             wp.base = base;
         }
@@ -769,13 +770,16 @@ impl SessionsPart {
                     ..Default::default()
                 }
             };
-            let pty = seams::import_pty(core, p, &h).map_err(|_| o.fail())?;
+            let pty = seams::import_pty(core, p, &h).map_err(|e| {
+                o.fail();
+                format!("pane %{} can't take over its console: {e}", p.0)
+            })?;
             core.panes.get_mut(&p).unwrap().pty = Some(pty);
         }
         if o.u32()? != 0 {
-            seams::input_restore(core, p, o)?;
+            seams::input_restore(core, p, o).map_err(|e| format!("pane %{}'s parser: {e}", p.0))?;
         }
-        if let Some(copy) = seams::copy_read(core, o, p)? {
+        if let Some(copy) = seams::copy_read(core, o, p).map_err(|e| format!("pane %{}'s copy mode: {e}", p.0))? {
             self.copies.insert(p, copy);
         }
         // A spare-space request, which a build before ATT-37 didn't write.
@@ -910,17 +914,18 @@ impl SessionsPart {
             }
             seams::set_name_time(core, t, name_time);
         }
-        options::upgrade::restore(core, Place::Tab(t), &mut o, self.bridge).map_err(|e| fail(r, e))?;
+        options::upgrade::restore(core, Place::Tab(t), &mut o, self.bridge).map_err(|e| fail(r, format!("tab @{id}'s options: {e}")))?;
         objects::tab::set_fill_character(core, t);
 
         let n = o.u32()?;
         for _ in 0..n {
             self.restore_pane(core, &mut o, t).map_err(|e| fail(r, e))?;
         }
-        let root = restore_layout(core, &mut o, t, None, 0).map_err(|e| fail(r, e))?;
+        let root = restore_layout(core, &mut o, t, None, 0).map_err(|e| fail(r, format!("tab @{id}'s layout: {e}")))?;
         core.tabs.get_mut(&t).unwrap().layout.root = Some(root);
         if core.tabs[&t].panes.iter().any(|p| core.panes[p].layout_cell.is_none()) {
-            return Err(r.fail());
+            r.fail();
+            return Err(format!("tab @{id} has a pane its layout doesn't place"));
         }
 
         let active = PaneId(o.u32()?);
