@@ -636,6 +636,8 @@ server_client_lost(struct client *c)
 	event_facts_init(&ef, EVENT_CLIENT_LOST);
 	ef.client = c->id;
 	event_raise(&ef);
+	/* An offer on its splash is offered again on the next attach. */
+	session_set_client_lost(c);
 
 	server_client_clear_overlay(c);
 	status_prompt_clear(c);

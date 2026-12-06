@@ -83,6 +83,13 @@ enum event_kind {
 	EVENT_ENVIRONMENT_CHANGED, /* session (ORDOS_NONE: the global one);
 				   name: a variable; text: what a program
 				   would now start with, NULL for none */
+	EVENT_SET_OFFERED,	/* client; name: the offer's title; data: its
+				   lines (char *const *), size: how many: the
+				   previous session set is offered on that
+				   client. A listener that shows it (a window's
+				   splash, ORD-60) answers 1 and later calls
+				   set_offer_answer; else the client gets the
+				   menu */
 	EVENT_COUNT
 };
 
@@ -143,5 +150,12 @@ struct ending_questions {
 	int64_t		 (*signed_in)(void);
 };
 void	ending_questions_register(const struct ending_questions *);
+
+/*
+ * The answer to an offer a listener of EVENT_SET_OFFERED showed (ORD-60):
+ * restore the previous set (1), or archive it and start fresh (0). An answer
+ * from a client the offer isn't on is dropped.
+ */
+void	set_offer_answer(unsigned int, int);
 
 #endif /* ORDOS_EVENTS_H */

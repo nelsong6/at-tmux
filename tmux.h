@@ -3334,6 +3334,7 @@ int	 session_set_hold(struct cmdq_item *, struct cmd *, struct client *,
 
 /* cmd-run-shell.c */
 void	 session_set_offer_soon(void);
+void	 session_set_client_lost(struct client *);
 enum cmd_retval session_set_started(struct cmdq_item *, void *);
 
 /* session.c */

@@ -2528,21 +2528,24 @@ session_set_hold(struct cmdq_item *item, struct cmd *cmd, struct client *c,
 static struct event	 ss_offer_timer;
 static struct client	*ss_offer_client;
 
-/* A client's choice in the offer: Enter restores, Escape archives. */
+/*
+ * A client's choice in the offer: restore (Enter), archive (Escape), or
+ * neither, when it closed with no choice and the set is offered again.
+ */
+enum ss_choice { SS_CHOICE_NONE, SS_CHOICE_RESTORE, SS_CHOICE_ARCHIVE };
+
 static void
-ss_offer_choice(__unused struct menu *menu, u_int idx, key_code key,
-    void *data)
+ss_offer_chosen(struct client *c, enum ss_choice choice)
 {
-	struct client		*c = data;
 	struct ss_snap		*snap, **snaps;
 	const char		*dir;
 	char			*previous, **files, *status;
+	key_code		 key;
 
 	ss_offer_client = NULL;
-	log_debug("session-set: offer closed, item %d key %llx", (int)idx,
-	    (unsigned long long)key);
-	if (idx == UINT_MAX || (dir = ss_dir()) == NULL)
+	if (choice == SS_CHOICE_NONE || (dir = ss_dir()) == NULL)
 		return;
+	key = (choice == SS_CHOICE_RESTORE ? '\r' : '\033');
 	previous = ss_snapshot_path(dir, "-previous");
 	if ((snap = ss_snap_read(previous)) == NULL) {
 		free(previous);
@@ -2563,6 +2566,51 @@ ss_offer_choice(__unused struct menu *menu, u_int idx, key_code key,
 		ss_archive(dir, previous, snap);
 	ss_snap_free(snap);
 	free(previous);
+}
+
+/* The menu's choice: Enter restores, Escape archives. */
+static void
+ss_offer_choice(__unused struct menu *menu, u_int idx, key_code key,
+    void *data)
+{
+	log_debug("session-set: offer closed, item %d key %llx", (int)idx,
+	    (unsigned long long)key);
+	if (idx == UINT_MAX)
+		ss_offer_chosen(data, SS_CHOICE_NONE);
+	else if (key == '\r')
+		ss_offer_chosen(data, SS_CHOICE_RESTORE);
+	else if (key == '\033')
+		ss_offer_chosen(data, SS_CHOICE_ARCHIVE);
+	else
+		ss_offer_chosen(data, SS_CHOICE_NONE);
+}
+
+/*
+ * A window's answer to the offer its splash showed (ORD-60): restore, or
+ * archive and start fresh. An answer from a client the offer isn't on is
+ * dropped.
+ */
+void
+set_offer_answer(u_int id, int restore)
+{
+	struct client	*c = client_by_id(id);
+
+	if (c == NULL || c != ss_offer_client) {
+		log_debug("session-set: an offer answer from client %u, not "
+		    "the offer's", id);
+		return;
+	}
+	log_debug("session-set: %s answered the offer: %s", c->name,
+	    restore ? "restore" : "start fresh");
+	ss_offer_chosen(c, restore ? SS_CHOICE_RESTORE : SS_CHOICE_ARCHIVE);
+}
+
+/* A client has gone: an offer it held is offered on the next attach. */
+void
+session_set_client_lost(struct client *c)
+{
+	if (c == ss_offer_client)
+		ss_offer_chosen(c, SS_CHOICE_NONE);
 }
 
 /* How the server that saved a set ended, as the offer says it. */
@@ -2596,44 +2644,40 @@ ss_menu_text(const char *text)
 static void
 ss_ended(struct ss_snap *snap, struct ss_ended *ended)
 {
-	char		*report, *crash, *text;
+	char		*report, *crash;
 	enum ending_how	 how;
 
 	memset(ended, 0, sizeof *ended);
 	how = ending_ended(snap->pid, (long long)snap->seen, &report, &crash);
 	if (how != ENDING_UNKNOWN) {
-		text = ss_menu_text(report);
-		xasprintf(&ended->report, "-Report: %s", text);
-		free(text);
+		xasprintf(&ended->report, "Report: %s", report);
 		free(report);
 	}
 	switch (how) {
 	case ENDING_CRASHED:
-		text = ss_menu_text(crash);
-		xasprintf(&ended->line, "-The tmux server crashed: %s", text);
-		free(text);
+		xasprintf(&ended->line, "The tmux server crashed: %s", crash);
 		free(crash);
 		ended->title = " Server crashed ";
 		ended->logged = "after a crash";
 		break;
 	case ENDING_KILLED:
-		ended->line = xstrdup("-The tmux server was killed from "
+		ended->line = xstrdup("The tmux server was killed from "
 		    "outside: it left no crash record");
 		ended->title = " Server killed ";
 		ended->logged = "after an outside kill";
 		break;
 	case ENDING_WINDOWS:
-		ended->line = xstrdup("-Windows ended the session, and the "
+		ended->line = xstrdup("Windows ended the session, and the "
 		    "tmux server with it");
 		ended->title = " Ended with Windows ";
 		ended->logged = "after Windows ended the session";
 		break;
 	case ENDING_SIGNED_IN:
 #ifdef _WIN32
-		ended->line = xstrdup("-The tmux server ended before this "
+		ended->line = xstrdup("The tmux server ended before this "
 		    "Windows sign-in, with no word from Windows");
 #else
-		ended->line = xstrdup("-The tmux server ended before this "
+		ended->line = xstrdup("The tmux server ended before this "
 		    "sign-in");
 #endif
 		ended->title = " Previous session set ";
@@ -2641,12 +2685,12 @@ ss_ended(struct ss_snap *snap, struct ss_ended *ended)
 		break;
 	case ENDING_UNKNOWN:
 		if (snap->stopped != 0) {
-			ended->line = xstrdup("-The tmux server was told to "
+			ended->line = xstrdup("The tmux server was told to "
 			    "exit");
 			ended->title = " Server shut down ";
 			ended->logged = "after being told to exit";
 		} else {
-			ended->line = xstrdup("-The tmux server stopped while "
+			ended->line = xstrdup("The tmux server stopped while "
 			    "this PC was running, and nothing says why");
 			ended->title = " Previous session set ";
 			ended->logged = "after a stop with no report";
@@ -2655,21 +2699,46 @@ ss_ended(struct ss_snap *snap, struct ss_ended *ended)
 	}
 }
 
+/* The offer's lines, plain text, in order. */
+struct ss_lines {
+	char	**line;
+	u_int	  n;
+};
+
+static void
+ss_lines_add(struct ss_lines *sl, char *line)
+{
+	sl->line = xreallocarray(sl->line, sl->n + 1, sizeof *sl->line);
+	sl->line[sl->n++] = line;
+}
+
+static void
+ss_lines_free(struct ss_lines *sl)
+{
+	u_int	i;
+
+	for (i = 0; i < sl->n; i++)
+		free(sl->line[i]);
+	free(sl->line);
+	memset(sl, 0, sizeof *sl);
+}
+
 /*
  * The offer: how the server ended, for a set lost while the PC stayed up, when
- * the set was saved, its sessions, and the two choices.
+ * the set was saved, an empty line, and its sessions. Plain text: the menu
+ * escapes it, and a window shows it on its splash (ORD-60).
  */
-static struct menu *
-ss_offer_menu(struct ss_snap *snap, struct client *c, struct ss_ended *ended)
+static void
+ss_offer_lines(struct ss_snap *snap, struct ss_ended *ended,
+    struct ss_lines *sl)
 {
-	struct menu		*menu;
-	struct menu_item	 item;
 	struct tm		*tm, now;
 	time_t			 t;
-	char			 when[64], day[64], *line, *name;
+	char			 when[64], day[64], *line;
 	u_int			 i, j, windows, claude, pane;
 	int			 seen;
 
+	memset(sl, 0, sizeof *sl);
 	t = time(NULL);
 	tm = localtime(&t);
 	now = *tm;
@@ -2683,22 +2752,13 @@ ss_offer_menu(struct ss_snap *snap, struct client *c, struct ss_ended *ended)
 	else
 		strftime(day, sizeof day, "%A %b %d", tm);
 
-	menu = menu_create(ended->title);
-	memset(&item, 0, sizeof item);
-	item.key = KEYC_NONE;
-	if (ended->line != NULL) {
-		item.name = ended->line;
-		menu_add_item(menu, &item, NULL, c, NULL);
-	}
-	if (ended->report != NULL) {
-		item.name = ended->report;
-		menu_add_item(menu, &item, NULL, c, NULL);
-	}
-	xasprintf(&line, "-Last saved %s %s", when + (when[0] == '0'), day);
-	item.name = line;
-	menu_add_item(menu, &item, NULL, c, NULL);
-	free(line);
-	menu_add_item(menu, NULL, NULL, c, NULL);
+	if (ended->line != NULL)
+		ss_lines_add(sl, xstrdup(ended->line));
+	if (ended->report != NULL)
+		ss_lines_add(sl, xstrdup(ended->report));
+	xasprintf(&line, "Last saved %s %s", when + (when[0] == '0'), day);
+	ss_lines_add(sl, line);
+	ss_lines_add(sl, xstrdup(""));
 
 	for (i = 0; i < snap->nwindows; i++) {
 		seen = 0;
@@ -2721,15 +2781,39 @@ ss_offer_menu(struct ss_snap *snap, struct client *c, struct ss_ended *ended)
 					claude++;
 			}
 		}
-		name = ss_menu_text(snap->windows[i].f[4]);
 		if (claude != 0) {
-			xasprintf(&line, "-%-20s%u window%s, %u Claude", name,
-			    windows, windows == 1 ? "" : "s", claude);
+			xasprintf(&line, "%-20s%u window%s, %u Claude",
+			    snap->windows[i].f[4], windows,
+			    windows == 1 ? "" : "s", claude);
 		} else {
-			xasprintf(&line, "-%-20s%u window%s", name, windows,
+			xasprintf(&line, "%-20s%u window%s",
+			    snap->windows[i].f[4], windows,
 			    windows == 1 ? "" : "s");
 		}
-		free(name);
+		ss_lines_add(sl, line);
+	}
+}
+
+/* The offer as a menu: its lines, escaped, then the two choices. */
+static struct menu *
+ss_offer_menu(struct ss_lines *sl, struct client *c, struct ss_ended *ended)
+{
+	struct menu		*menu;
+	struct menu_item	 item;
+	char			*line, *text;
+	u_int			 i;
+
+	menu = menu_create(ended->title);
+	memset(&item, 0, sizeof item);
+	item.key = KEYC_NONE;
+	for (i = 0; i < sl->n; i++) {
+		if (*sl->line[i] == '\0') {
+			menu_add_item(menu, NULL, NULL, c, NULL);
+			continue;
+		}
+		text = ss_menu_text(sl->line[i]);
+		xasprintf(&line, "-%s", text);
+		free(text);
 		item.name = line;
 		menu_add_item(menu, &item, NULL, c, NULL);
 		free(line);
@@ -3080,6 +3164,8 @@ ss_offer_try(void)
 	struct ss_snap	*snap;
 	struct menu	*menu;
 	struct ss_ended	 ended;
+	struct ss_lines	 sl;
+	struct event_facts ef;
 	char		*previous;
 	u_int		 w, h, px, py;
 	int		 new_server, lost;
@@ -3148,8 +3234,27 @@ ss_offer_try(void)
 		ended.title = " Previous session set ";
 		ended.logged = "as the previous set";
 	}
-	menu = ss_offer_menu(snap, c, &ended);
+	ss_offer_lines(snap, &ended, &sl);
 	ss_snap_free(snap);
+
+	/* A window shows it on its splash (ORD-60); a terminal gets the menu. */
+	event_facts_init(&ef, EVENT_SET_OFFERED);
+	ef.client = c->id;
+	ef.name = ended.title;
+	ef.data = sl.line;
+	ef.size = sl.n;
+	if (event_raise(&ef) == 1) {
+		ss_lines_free(&sl);
+		free(ended.line);
+		free(ended.report);
+		log_debug("session-set: offered on %s's splash", c->name);
+		server_add_message("session-set: offered %s", ended.logged);
+		ss_offer_client = c;
+		return;
+	}
+
+	menu = ss_offer_menu(&sl, c, &ended);
+	ss_lines_free(&sl);
 	free(ended.line);
 	free(ended.report);
 	w = menu->width + 4;
