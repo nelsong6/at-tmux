@@ -13,6 +13,8 @@ pub mod kept;
 mod seams;
 pub mod subs;
 pub mod tool;
+#[cfg(test)]
+mod tests;
 
 use at_language::Answer;
 use ordos_sessions::ids::ClientId;
@@ -36,6 +38,9 @@ pub struct Requests {
     pub gone: Vec<ClientId>,
     /// Answers the queue finished, by their number, until their request takes them.
     pub finished: BTreeMap<u64, Answer>,
+    /// What the tests' clients were sent: (client, frame type, bytes).
+    #[cfg(test)]
+    pub outbox: Vec<(ClientId, u32, Vec<u8>)>,
 }
 
 impl Default for Requests {
@@ -49,6 +54,8 @@ impl Default for Requests {
             callers: BTreeMap::new(),
             gone: Vec::new(),
             finished: BTreeMap::new(),
+            #[cfg(test)]
+            outbox: Vec::new(),
         }
     }
 }

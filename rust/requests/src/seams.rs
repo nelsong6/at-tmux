@@ -87,6 +87,11 @@ pub fn client_set_cwd(core: &mut Core, c: ClientId, cwd: &str) {
 }
 /// Sends one frame on a client's connection (connection_send); false if it can't take it.
 pub fn send(core: &mut Core, c: ClientId, kind: u32, bytes: &[u8]) -> bool {
+    #[cfg(test)]
+    if core.clients.contains_key(&c) {
+        state_mut(core).outbox.push((c, kind, bytes.to_vec()));
+        return true;
+    }
     core.clients
         .get_mut(&c)
         .is_some_and(|cl| cl.send(kind, bytes))
@@ -184,15 +189,19 @@ pub fn tab_name(core: &Core, t: TabId) -> Option<String> {
 
 // ------------------------------------------------------------------ options (S4)
 
-/// A server option's text (option_server_get), for the v5 bridge's kept events.
+/// A server option's text (option_server_get), for the v5 bridge's kept events: None when
+/// unset.
 pub fn server_option(core: &Core, name: &str) -> Option<String> {
-    todo!("S4: the server option's text, None when unset")
+    use ordos_sessions::options;
+    let o = options::options_at(core, options::Place::Server)?.get_only(name)?;
+    Some(options::to_string(o, None, false))
 }
 pub fn remove_server_option(core: &mut Core, name: &str) {
-    todo!("S4: options remove")
+    use ordos_sessions::options;
+    let _ = options::remove_or_default(core, options::Place::Server, name, None);
 }
-/// Where a changed option lives and its value now, typed as the table says (option_where,
-/// option_typed): None when the place is gone.
+/// Where a changed option lives and its value now, typed as the table says, unset when it
+/// has none of its own (option_where, option_typed).
 pub fn option_changed(
     core: &Core,
     place: &ordos_sessions::options::Place,
@@ -202,7 +211,23 @@ pub fn option_changed(
     Option<at_language::Target>,
     at_language::Value,
 )> {
-    todo!("S4: options::typed and the place's scope and owner")
+    use at_language::target::Target as T;
+    use at_language::OptionScope as S;
+    use ordos_sessions::options::Place as P;
+    let (scope, target) = match *place {
+        P::Server => (S::Server, None),
+        P::GlobalSession => (S::Session, None),
+        P::GlobalTab => (S::Tab, None),
+        P::Session(s) => (S::Session, Some(T::Session(at_language::SessionId { id: s.0 }))),
+        P::Tab(t) => (S::Tab, Some(T::Tab(at_language::TabId { id: t.0 }))),
+        P::Pane(p) => (S::Pane, Some(T::Pane(at_language::PaneId { id: p.0 }))),
+    };
+    let target = target.map(|t| at_language::Target { target: Some(t) });
+    let value = match ordos_sessions::options::typed(core, *place, name) {
+        Some(typed) => ordos_sessions::command::answer::value(typed),
+        None => ordos_sessions::command::answer::value(ordos_sessions::format::Typed::Text(None)),
+    };
+    Some((scope, target, value))
 }
 
 // ------------------------------------------------------------------ restore (S10), platform (P1)
