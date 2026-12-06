@@ -1082,3 +1082,231 @@ fn arrange(o: &mut Out, available: u32, walked: Walked) -> Vec<Range> {
     }
     frs
 }
+
+#[cfg(test)]
+mod draw_tests {
+    //! format_draw's cases, each expectation worked through format-draw.c: escapes and
+    //! characters, alignment and trimming, fill, styles and the default stack, ranges, and
+    //! lists (whole, cut with markers, collapse, focus-only, centre and right).
+
+    use super::*;
+
+    /// Draws `text` over the default cell into a fresh one-row screen `width` wide, from
+    /// column `at`; gives the screen and the ranges.
+    fn drawn_at(width: u32, at: u32, text: &str) -> (Screen, Vec<StyleRange>) {
+        let mut s = Screen::new(width + at, 1, 0);
+        let mut ranges = Vec::new();
+        ScreenWrite::with(&mut OwnScreen(&mut s), |w, h| {
+            w.cursor_move(h, at as i32, 0, false);
+            draw(w, h, &DEFAULT_CELL, width, text, Some(&mut ranges));
+        });
+        (s, ranges)
+    }
+
+    fn drawn(width: u32, text: &str) -> (String, Vec<StyleRange>) {
+        let (s, ranges) = drawn_at(width, 0, text);
+        (row(&s), ranges)
+    }
+
+    fn row(s: &Screen) -> String {
+        s.grid.view_string_cells(0, 0, s.size_x()).trim_end().to_string()
+    }
+
+    fn cell(s: &Screen, x: u32) -> Cell {
+        s.grid.view_get_cell(x, 0)
+    }
+
+    /// Ranges as (kind, argument, start, end).
+    fn spans(ranges: &[StyleRange]) -> Vec<(StyleRangeType, u32, u32, u32)> {
+        ranges.iter().map(|r| (r.kind, r.argument, r.start, r.end)).collect()
+    }
+
+    fn window(n: u32, start: u32, end: u32) -> (StyleRangeType, u32, u32, u32) {
+        (StyleRangeType::Window, n, start, end)
+    }
+
+    #[test]
+    fn escapes_and_characters() {
+        // ## is one #, ### two; ##[ is a # and a [, not a style.
+        let text = "a##b###c ##[x";
+        let (r, _) = drawn(20, text);
+        assert_eq!(r, "a#b##c #[x");
+        assert_eq!(width(text), 10);
+
+        // Control characters are left out; a wide character takes two columns.
+        let (s, _) = drawn_at(10, 0, "a\x01\u{e9}\u{6f22}b");
+        assert_eq!(cell(&s, 0).data.bytes(), b"a");
+        assert_eq!(cell(&s, 1).data.bytes(), "\u{e9}".as_bytes());
+        assert_eq!(cell(&s, 2).data.bytes(), "\u{6f22}".as_bytes());
+        assert_eq!(cell(&s, 4).data.bytes(), b"b");
+        assert_eq!(width("a\x01\u{e9}\u{6f22}b"), 5);
+
+        // ignore draws later styles as text.
+        assert_eq!(drawn(20, "#[ignore]#[fg=red]x").0, "#[fg=red]x");
+
+        // A style with no closing ] draws nothing at all.
+        let (r, ranges) = drawn(10, "ab#[fg=red");
+        assert_eq!(r, "");
+        assert!(ranges.is_empty());
+
+        // Empty text draws nothing.
+        assert_eq!(drawn(10, "").0, "");
+    }
+
+    #[test]
+    fn alignment() {
+        assert_eq!(drawn(9, "#[align=left]L#[align=centre]C#[align=right]R").0, "L   C   R");
+        // The centre is the middle of what the left and right leave; the absolute centre the
+        // middle of all of it.
+        assert_eq!(drawn(11, "#[align=left]LLL#[align=centre]C").0, "LLL    C");
+        assert_eq!(drawn(11, "#[align=left]LLL#[align=absolute-centre]A").0, "LLL  A");
+    }
+
+    #[test]
+    fn drawing_starts_at_the_cursor_and_leaves_it() {
+        let (s, _) = drawn_at(4, 3, "#[align=right]R");
+        assert_eq!(row(&s), "      R");
+        assert_eq!(s.cx, 3);
+    }
+
+    #[test]
+    fn trimming_keeps_left_and_right_over_the_centre() {
+        // The centre goes first, from both its ends.
+        assert_eq!(drawn(8, "#[align=left]ab#[align=centre]cdefg#[align=right]yz").0, "abcdefyz");
+        // Then the right, from its start.
+        assert_eq!(drawn(7, "#[align=left]abcdef#[align=right]XYZ").0, "abcdefZ");
+    }
+
+    #[test]
+    fn fill() {
+        let (s, _) = drawn_at(5, 0, "#[fill=red]x");
+        assert_eq!(row(&s), "x");
+        assert_eq!(cell(&s, 0).bg, 8);
+        for x in 1..5 {
+            assert_eq!(cell(&s, x).bg, 1, "column {x}");
+        }
+        // No fill leaves the rest alone.
+        let (s, _) = drawn_at(5, 0, "x");
+        assert_eq!(cell(&s, 1).bg, 8);
+    }
+
+    #[test]
+    fn styles_and_the_default_stack() {
+        let (s, _) = drawn_at(10, 0, "#[fg=red]a#[default]b");
+        assert_eq!((cell(&s, 0).fg, cell(&s, 1).fg), (1, 8));
+
+        // push-default makes the current style what default means until pop-default.
+        let (s, _) = drawn_at(10, 0, "#[fg=blue]#[push-default]x#[default]y#[pop-default]#[default]z");
+        assert_eq!(row(&s), "xyz");
+        assert_eq!((cell(&s, 0).fg, cell(&s, 1).fg, cell(&s, 2).fg), (4, 4, 8));
+
+        // set-default changes the base too, so pop-default comes back to it.
+        let (s, _) = drawn_at(10, 0, "#[fg=green]#[set-default]#[fg=red]x#[pop-default]#[default]y");
+        assert_eq!((cell(&s, 0).fg, cell(&s, 1).fg), (1, 2));
+    }
+
+    #[test]
+    fn ranges() {
+        let (r, ranges) =
+            drawn(20, "#[range=left]L#[norange]  #[range=window|3]w3#[norange]#[range=user|hi]U#[norange]");
+        assert_eq!(r, "L  w3U");
+        assert_eq!(
+            spans(&ranges),
+            vec![(StyleRangeType::Left, 0, 0, 1), window(3, 3, 5), (StyleRangeType::User, 0, 5, 6)]
+        );
+        assert_eq!(ranges[2].string, "hi");
+
+        // A range is moved with its part.
+        let (r, ranges) = drawn(10, "#[align=right range=right]R#[norange]");
+        assert_eq!(r, "         R");
+        assert_eq!(spans(&ranges), vec![(StyleRangeType::Right, 0, 9, 10)]);
+
+        // One never ended is dropped, as is one with nothing in it.
+        assert!(drawn(10, "#[range=left]L").1.is_empty());
+        assert!(drawn(10, "#[range=left]#[norange]L").1.is_empty());
+
+        // Without asking for ranges, none are kept.
+        let mut s = Screen::new(10, 1, 0);
+        ScreenWrite::with(&mut OwnScreen(&mut s), |w, h| {
+            draw(w, h, &DEFAULT_CELL, 10, "#[range=left]L#[norange]", None)
+        });
+        assert_eq!(row(&s), "L");
+    }
+
+    #[test]
+    fn a_list_that_fits_is_drawn_whole() {
+        let text = "#[align=left]AB#[list=on]#[range=window|1]w1#[norange] \
+                    #[range=window|2 list=focus]w2#[norange list=on]#[nolist]Z";
+        let (r, ranges) = drawn(20, text);
+        assert_eq!(r, "ABw1 w2Z");
+        assert_eq!(spans(&ranges), vec![window(1, 2, 4), window(2, 5, 7)]);
+    }
+
+    #[test]
+    fn a_list_too_long_is_cut_around_its_focus_with_markers() {
+        let text = "#[list=on align=left]#[list=left-marker]<#[list=right-marker]>#[list=on]\
+                    aaaa bbbb #[list=focus]cccc#[list=on] dddd";
+        assert_eq!(drawn(8, text).0, "< cccc >");
+        // Room for it all: no markers.
+        assert_eq!(drawn(19, text).0, "aaaa bbbb cccc dddd");
+    }
+
+    /// The window bar's shape: markers, windows 1..=n each with its range, the current one the
+    /// focus, and a right part after the list.
+    fn bar(kind: &str, n: u32, current: u32) -> String {
+        let mut s = format!("#[list={kind} align=left]#[list=left-marker]<#[list=right-marker]>#[list=on]");
+        for i in 1..=n {
+            if i == current {
+                s += &format!("#[range=window|{i} list=focus]w{i}#[norange list=on]");
+            } else {
+                s += &format!("#[range=window|{i}]w{i}#[norange]");
+            }
+            if i != n {
+                s += " ";
+            }
+        }
+        s + "#[nolist align=right]R"
+    }
+
+    #[test]
+    fn collapse_draws_everything_when_it_fits() {
+        let (r, ranges) = drawn(30, &bar("collapse", 5, 3));
+        assert_eq!(r, format!("w1 w2 w3 w4 w5{}R", " ".repeat(15)));
+        assert_eq!(
+            spans(&ranges),
+            vec![window(1, 0, 2), window(2, 3, 5), window(3, 6, 8), window(4, 9, 11), window(5, 12, 14)]
+        );
+    }
+
+    #[test]
+    fn collapse_keeps_the_focus_and_its_neighbours_counting_the_rest() {
+        let (r, ranges) = drawn(16, &bar("collapse", 7, 4));
+        assert_eq!(r, "<2 w3 w4 w5 2> R");
+        assert_eq!(spans(&ranges), vec![window(3, 3, 5), window(4, 6, 8), window(5, 9, 11)]);
+    }
+
+    #[test]
+    fn collapse_keeps_the_focus_alone_when_neighbours_will_not_fit() {
+        let (r, ranges) = drawn(12, &bar("collapse", 5, 3));
+        assert_eq!(r, "<2 w3 2>   R");
+        assert_eq!(spans(&ranges), vec![window(3, 3, 5)]);
+    }
+
+    #[test]
+    fn focus_only_keeps_the_focus_however_much_room() {
+        let (r, ranges) = drawn(40, &bar("focus-only", 7, 4));
+        assert_eq!(r, format!("<3 w4 3>{}R", " ".repeat(31)));
+        assert_eq!(spans(&ranges), vec![window(4, 3, 5)]);
+
+        // The first window has nothing before it: no left marker or count.
+        let (r, _) = drawn(20, &bar("focus-only", 3, 1));
+        assert_eq!(r, format!("w1 2>{}R", " ".repeat(14)));
+    }
+
+    #[test]
+    fn a_list_in_the_centre_or_on_the_right() {
+        assert_eq!(drawn(12, "#[align=left]L#[list=on align=centre]abcd#[nolist align=right]R").0, "L   abcd   R");
+        // On the right, what follows the list ends the line.
+        assert_eq!(drawn(12, "#[align=left]L#[list=on align=right]abcd#[nolist]Z").0, "L      abcdZ");
+    }
+}
