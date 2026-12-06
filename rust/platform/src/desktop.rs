@@ -13,7 +13,9 @@
 //!
 //! macOS (osdep-darwin-keys.c) is not ported: no build compiles it until ATT-24.
 
-use crate::keys::{KEYC_BTAB, KEYC_CTRL, KEYC_META, KEYC_NONE, KEYC_SHIFT, KEYC_SUPER, KEYC_WIN, KeyCode};
+use crate::keys::{KEYC_BTAB, KEYC_CTRL, KEYC_META, KEYC_SHIFT, KEYC_SUPER, KEYC_WIN, KeyCode};
+#[cfg(windows)]
+use crate::keys::KEYC_NONE;
 use crate::reactor::Input;
 use std::sync::Mutex;
 use std::sync::mpsc::Sender;
