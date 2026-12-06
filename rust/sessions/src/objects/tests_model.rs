@@ -415,7 +415,8 @@ fn a_split_needs_room_and_takes_a_size() {
     let lc = layout::split_pane(&mut core, p0, LayoutType::LeftRight, Some(10), 0).unwrap();
     let p1 = loose_pane(&mut core, t);
     layout::assign_pane(&mut core, t, lc, p1, false);
-    assert_eq!(&dump(&core, t)[5..], "80x24,0,0{69x24,0,0,0,10x24,70,0,1}");
+    // Pane 0 went to the 2x2 tab, so these are 1 and 2.
+    assert_eq!(&dump(&core, t)[5..], "80x24,0,0{69x24,0,0,1,10x24,70,0,2}");
 }
 
 #[test]
