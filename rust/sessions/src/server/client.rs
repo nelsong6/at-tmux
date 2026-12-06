@@ -1572,9 +1572,16 @@ pub fn caller_register(core: &mut Core, f: fn(&Core, ClientId) -> Option<PaneId>
     core.server.caller = Some(f);
 }
 
-/// The pane a client's caller runs in, if a piece knows (client_caller_pane).
+/// The pane a client's caller runs in, if a piece knows (client_caller_pane): the one
+/// registered here, else requests' (its registry hook, server_tool_caller_pane).
 pub fn caller_pane(core: &Core, c: ClientId) -> Option<PaneId> {
-    core.server.caller.and_then(|f| f(core, c))
+    if let Some(f) = core.server.caller {
+        return f(core, c);
+    }
+    match core.registry.caller_pane.map(|f| f(core, c)) {
+        Some(crate::registry::CallerPane::Pane(p)) => Some(p),
+        _ => None,
+    }
 }
 
 /// Every client in the list, in order (client_list): held ones are not in it.
