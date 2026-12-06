@@ -609,7 +609,8 @@ fn handed_over(host: &mut dyn Host, exe: &str, pid: u32) -> ! {
 
 /// The new build's start from a handed-over state (move_restore, handover_restore_set's):
 /// reads the state TMUX_UPGRADE names, takes everything over and answers "ok", then starts
-/// the parts and returns the listening socket a part took over. If this build can't take it
+/// the parts; Some once a part has taken the listening socket over (the platform's, into
+/// core.server.listener). If this build can't take it
 /// over it says why and exits, leaving the old server to carry on; nothing handed over is
 /// read or written until the old server is told, since it may still need them.
 pub fn restore(host: &mut dyn Host) -> Option<i64> {
@@ -644,5 +645,7 @@ pub fn restore(host: &mut dyn Host) -> Option<i64> {
     started(host.core());
     step(host, TAKES, "started the parts; the server listens next", None);
     host.log_debug("upgrade: took over from the old server");
-    host.core().restore.handover.listen
+    // The platform's part took the listening socket over in its adopt (core.server.listener);
+    // registry.restore's number only says one is there.
+    host.core().server.listener.is_some().then_some(0)
 }

@@ -148,6 +148,12 @@ pub fn start_asked(core: &mut Core, caller: u32, id: u64, cause: &str) {
     tell(core, Later::StartAsked(caller, id, cause.to_string()));
 }
 
+/// The same in roles' listener shape (commands::ToolStartListener), for
+/// `ordos_roles::commands::tool_start_listen(core, ordos_move::tool_start_asked)`.
+pub fn tool_start_asked(core: &mut Core, caller: u32, id: u64, cause: Option<&str>) {
+    start_asked(core, caller, id, cause.unwrap_or(""));
+}
+
 /// #{server_upgrade}: "", "waiting[: reason]" or "failed: reason".
 fn format_status(core: &Core, _: &ordos_sessions::format::Context) -> Option<String> {
     Some(core.piece::<Conductor>().map_or("", |c| c.status()).to_string())

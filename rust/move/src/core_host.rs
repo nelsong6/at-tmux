@@ -9,7 +9,59 @@ use ordos_sessions::command::queue::{Item, Queue};
 use ordos_sessions::ids::{ClientId, PaneId, Source};
 use ordos_sessions::options::{self, Place};
 use ordos_sessions::server::client::flags::*;
+use ordos_roles::started;
 use ordos_sessions::Core;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+fn readiness_from(r: started::Readiness) -> Readiness {
+    match r {
+        started::Readiness::Started => Readiness::Started,
+        started::Readiness::Told => Readiness::Told,
+        started::Readiness::Connected => Readiness::Connected,
+    }
+}
+
+fn readiness_to(r: Readiness) -> started::Readiness {
+    match r {
+        Readiness::Started => started::Readiness::Started,
+        Readiness::Told => started::Readiness::Told,
+        Readiness::Connected => started::Readiness::Connected,
+    }
+}
+
+/// What a roles watch tells, as the move reads it (struct started_state).
+fn started_from(ss: &started::StartedState) -> Started {
+    Started {
+        id: ss.id,
+        pid: ss.pid,
+        ended: ss.ended,
+        reverted: ss.reverted,
+        exit: ss.exit,
+        how: ss.how.clone(),
+        output: ss.output.clone(),
+        words: ss.argv.clone(),
+    }
+}
+
+/// A watch's callback for token, with what it was told during the call that asks (roles
+/// delivers an ended instance's at once) and the flag that call clears once it has returned:
+/// told later, it tells the move.
+type Asked = (started::Watch, Rc<RefCell<Option<Started>>>, Rc<Cell<bool>>);
+
+fn watch_cb(token: Token) -> Asked {
+    let now: Rc<RefCell<Option<Started>>> = Rc::new(RefCell::new(None));
+    let asking = Rc::new(Cell::new(true));
+    let (slot, during) = (now.clone(), asking.clone());
+    let cb: started::Watch = Box::new(move |core, ss| {
+        if during.get() {
+            *slot.borrow_mut() = Some(started_from(ss));
+        } else {
+            crate::told(core, token, &started_from(ss));
+        }
+    });
+    (cb, now, asking)
+}
 
 pub struct CoreHost<'a> {
     core: &'a mut Core,
@@ -98,40 +150,100 @@ impl Host for CoreHost<'_> {
     }
 
     fn running(&mut self) -> Vec<Running> {
-        todo!("R1: roles_running")
+        ordos_roles::running::roles(self.core)
+            .into_iter()
+            .map(|r| Running {
+                role: r.role,
+                pid: r.pid,
+                folder: r.folder,
+                file: r.file,
+                words: r.argv,
+                pane: r.pane,
+                client: r.client,
+                resident: r.resident,
+            })
+            .collect()
     }
     fn instance(&self, pid: u32) -> Option<(u64, Readiness)> {
-        todo!("R1: started_instance")
+        ordos_roles::state(self.core)
+            .started
+            .instance_of(pid)
+            .map(|(id, r)| (id, readiness_from(r)))
     }
     fn held(&self, pid: u32) -> bool {
-        todo!("R1: started_held")
+        ordos_roles::state(self.core).started.held(pid)
     }
     fn watch(&mut self, id: u64, what: WatchFor, pid: u32, token: Token) -> Watch {
-        todo!("R1: started_watch, telling crate::told")
+        let what = match what {
+            WatchFor::Up => started::WatchFor::Up,
+            WatchFor::End => started::WatchFor::End,
+        };
+        let (cb, now, asking) = watch_cb(token);
+        let r = started::watch(self.core, id, what, pid, token, cb);
+        asking.set(false);
+        match r {
+            0 => Watch::Watching,
+            // Told at once, inside the call: the move acts on it itself.
+            1 => now.borrow_mut().take().map_or(Watch::Cannot, Watch::Ended),
+            _ => Watch::Cannot,
+        }
     }
     fn watch_end_pid(&mut self, pid: u32, token: Token) -> Watch {
-        todo!("R1: started_watch_end_pid, telling crate::told")
+        let (cb, now, asking) = watch_cb(token);
+        let r = started::watch_end_pid(self.core, pid, token, cb);
+        asking.set(false);
+        match r {
+            0 => Watch::Watching,
+            // It had ended already: its watch is not told (or was, by its record, at once).
+            1 => Watch::Ended(now.borrow_mut().take().unwrap_or(Started {
+                pid,
+                ended: true,
+                ..Default::default()
+            })),
+            _ => Watch::Cannot,
+        }
     }
     fn unwatch(&mut self, token: Token) {
-        todo!("R1: started_unwatch")
+        started::record(self.core).unwatch(token);
     }
     fn expect_pane(&mut self, pane: PaneId, readiness: Readiness, token: Token) {
-        todo!("R1: started_expect_pane, telling crate::told")
+        let cb: started::Watch = Box::new(move |core, ss| crate::told(core, token, &started_from(ss)));
+        started::record(self.core).expect_pane(pane, readiness_to(readiness), token, cb);
     }
     fn expecting(&self, token: Token) -> bool {
-        todo!("R1: started_expecting")
+        ordos_roles::state(self.core).started.expecting(token)
     }
     fn start(&mut self, words: &[String], readiness: Readiness) -> Result<(u32, u64), String> {
-        todo!("R1: started_start with environment_for_session(none)")
+        // A role draws even before the config ends: TERM, COLORTERM.
+        let env = ordos_sessions::objects::environment::for_session(self.core, None, false).for_program();
+        let req = started::StartRequest {
+            argv: words,
+            role: true,
+            cwd: None,
+            env,
+            over: 0,
+            readiness: readiness_to(readiness),
+            asker: 0,
+            front: false,
+        };
+        started::start(self.core, req).map(|(id, pid)| (pid, id))
     }
     fn stop(&mut self, pid: u32) {
-        todo!("R1: started_stop")
+        started::stop(pid);
     }
     fn resident_move(&mut self, pid: u32, folder: &str, token: Token) -> Result<u32, String> {
-        todo!("R1: resident_move, telling crate::told")
+        ordos_roles::resident::move_to(
+            self.core,
+            pid,
+            folder,
+            Box::new(move |core, up, exit| {
+                let ss = Started { ended: !up, exit: exit as i64, ..Default::default() };
+                crate::told(core, token, &ss)
+            }),
+        )
     }
     fn start_window(&mut self, words: &[String]) -> Result<u32, String> {
-        todo!("R1: start_program_role")
+        ordos_roles::commands::start_program_role(self.core, words).map(|(_, pid)| pid)
     }
 
     fn tell_moving(&mut self, pid: u32, moving: Moving) -> u32 {
