@@ -410,6 +410,10 @@ pub fn server_loop(core: &mut Core) -> bool {
     for text in log::take_errors() {
         core.raise(Event::ErrorLogged { text, fields: Vec::new() });
     }
+    // A time format strftime couldn't expand, said once in the messages (win32-strftime.sh).
+    for text in crate::format::time::take_reports() {
+        add_message(core, &text);
+    }
     reap_peers(core);
     client::free_unreferenced(core);
 
