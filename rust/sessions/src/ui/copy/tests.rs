@@ -412,6 +412,151 @@ fn prompts_by_line_flags() {
     assert_eq!((d.cy, d.oy), (0, 2));
 }
 
+/// ordos's entry/regress/copy-mode-test-emacs.sh, command for command, on the grid its pane
+/// holds: copy-mode-test.txt printed into a 40x10 pane with `tab-size manual` (a tab is one
+/// cell of its width). Each `buffer show` is the text copy-selection copies, read here where
+/// the paste buffer would take it (paste buffers need S3's server options).
+#[test]
+fn copy_mode_test_emacs() {
+    let mut gd = grid(
+        40,
+        10,
+        &["A line of words", "", "Another line...", "... @nd then $ym_bols[]{}", " ?? 500xyz"],
+        &[],
+    );
+    let mut tab = DEFAULT_CELL;
+    tab.set_tab(8);
+    gd.set_cell(0, 1, &tab);
+    for x in 1..8 {
+        gd.set_padding(x, 1);
+    }
+    for (i, ud) in crate::screen::utf8::fromcstr("Indented line").into_iter().enumerate() {
+        let mut gc = DEFAULT_CELL;
+        gc.data = ud;
+        gd.set_cell(8 + i as u32, 1, &gc);
+    }
+
+    let mut core = crate::command::testing::core();
+    crate::options::set_string(&mut core, crate::options::Place::GlobalSession, "word-separators", false, "");
+    let mut d = mode(gd, ModeKeys::Emacs);
+    d.cx = 14;
+    d.cy = 8;
+
+    let session = Some(SessionId(1));
+    let mut run = |d: &mut CopyMode, words: &[&str]| {
+        let cmd = crate::ui::ModeCommand {
+            words: words.iter().map(|w| w.to_string()).collect(),
+            session,
+            ..Default::default()
+        };
+        d.run_words(&mut core, &cmd)
+    };
+    // copy-selection: the selection's text (the new buffer, if any), then no selection.
+    let mut buffer = String::new();
+    let mut copy = |d: &mut CopyMode, buffer: &mut String| {
+        if let Some(b) = d.get_selection() {
+            *buffer = String::from_utf8(b).unwrap();
+        }
+        d.clear_selection();
+    };
+
+    run(&mut d, &["history-top"]);
+    run(&mut d, &["start-of-line"]);
+
+    // previous-word and previous-space don't go past the start of the text.
+    run(&mut d, &["begin-selection"]);
+    run(&mut d, &["previous-word"]);
+    run(&mut d, &["previous-space"]);
+    run(&mut d, &["previous-word"]);
+    copy(&mut d, &mut buffer);
+    assert_eq!(buffer, "");
+
+    // next-word-end doesn't skip one-letter words.
+    run(&mut d, &["next-word-end"]);
+    run(&mut d, &["begin-selection"]);
+    run(&mut d, &["previous-word"]);
+    copy(&mut d, &mut buffer);
+    assert_eq!(buffer, "A");
+
+    // next-word-end wraps round indented line breaks.
+    run(&mut d, &["next-word"]);
+    run(&mut d, &["next-word"]);
+    run(&mut d, &["next-word"]);
+    run(&mut d, &["begin-selection"]);
+    run(&mut d, &["next-word-end"]);
+    run(&mut d, &["next-word-end"]);
+    copy(&mut d, &mut buffer);
+    assert_eq!(buffer, "words\n\tIndented");
+
+    // next-word wraps round unindented line breaks.
+    run(&mut d, &["next-word"]);
+    run(&mut d, &["begin-selection"]);
+    run(&mut d, &["next-word"]);
+    copy(&mut d, &mut buffer);
+    assert_eq!(buffer, "line\n");
+
+    // next-word-end treats periods as letters.
+    run(&mut d, &["next-word"]);
+    run(&mut d, &["begin-selection"]);
+    run(&mut d, &["next-word-end"]);
+    copy(&mut d, &mut buffer);
+    assert_eq!(buffer, "line...");
+
+    // previous-word and next-word treat periods as letters.
+    run(&mut d, &["previous-word"]);
+    run(&mut d, &["begin-selection"]);
+    run(&mut d, &["next-word"]);
+    copy(&mut d, &mut buffer);
+    assert_eq!(buffer, "line...\n");
+
+    // previous-space and next-space treat periods as letters.
+    run(&mut d, &["previous-space"]);
+    run(&mut d, &["begin-selection"]);
+    run(&mut d, &["next-space"]);
+    copy(&mut d, &mut buffer);
+    assert_eq!(buffer, "line...\n");
+
+    // next-word and next-word-end treat other symbols as letters.
+    run(&mut d, &["begin-selection"]);
+    run(&mut d, &["next-word"]);
+    run(&mut d, &["next-word"]);
+    run(&mut d, &["next-word-end"]);
+    run(&mut d, &["next-word-end"]);
+    copy(&mut d, &mut buffer);
+    assert_eq!(buffer, "... @nd then $ym_bols[]{}");
+
+    // previous-word treats other symbols as letters, and next-word wraps round for indented
+    // symbols.
+    run(&mut d, &["previous-word"]);
+    run(&mut d, &["begin-selection"]);
+    run(&mut d, &["next-word"]);
+    copy(&mut d, &mut buffer);
+    assert_eq!(buffer, "$ym_bols[]{}\n ");
+
+    // next-word-end treats digits as letters.
+    run(&mut d, &["next-word-end"]);
+    run(&mut d, &["begin-selection"]);
+    run(&mut d, &["next-word-end"]);
+    copy(&mut d, &mut buffer);
+    assert_eq!(buffer, " 500xyz");
+
+    // previous-word treats digits as letters.
+    run(&mut d, &["begin-selection"]);
+    run(&mut d, &["previous-word"]);
+    copy(&mut d, &mut buffer);
+    assert_eq!(buffer, "500xyz");
+
+    // next-word and next-word-end stop at the end of the text.
+    run(&mut d, &["begin-selection"]);
+    run(&mut d, &["next-word"]);
+    run(&mut d, &["next-word-end"]);
+    run(&mut d, &["next-word"]);
+    run(&mut d, &["next-space"]);
+    run(&mut d, &["next-space-end"]);
+    copy(&mut d, &mut buffer);
+    assert_eq!(buffer, "500xyz");
+}
+
 #[test]
 fn selection_contains() {
     let sel = Selection {
