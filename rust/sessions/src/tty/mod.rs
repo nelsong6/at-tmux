@@ -116,6 +116,47 @@ pub struct Tty {
 pub type MouseDragFn = fn(&mut crate::Core, ClientId, &crate::keys::Mouse);
 
 impl Tty {
+    /// Calls the client's backend, if it has one, with the terminal model filled from this tty
+    /// and what the backend changed read back (draw.h's draw_terminal_* facts): the cursor,
+    /// started, blocked, inherited, cells discarded. S9's tty functions draw through it.
+    pub fn with_backend<R>(
+        &mut self,
+        f: impl FnOnce(&mut dyn DrawBackend, &mut crate::draw::DrawTerminal) -> R,
+    ) -> Option<R> {
+        let mut backend = self.backend.take()?;
+        let mut dt = crate::draw::DrawTerminal {
+            sx: self.sx,
+            sy: self.sy,
+            xpixel: self.xpixel,
+            ypixel: self.ypixel,
+            cx: self.cx,
+            cy: self.cy,
+            rupper: self.rupper,
+            rlower: self.rlower,
+            rleft: self.rleft,
+            rright: self.rright,
+            mode: self.mode,
+            cstyle: self.cstyle,
+            ccolour: self.ccolour,
+            started: self.flags & flags::STARTED != 0,
+            blocked: self.flags & flags::BLOCK != 0,
+            inherited: self.flags & flags::INHERITED != 0,
+            ..Default::default()
+        };
+        let result = f(backend.as_mut(), &mut dt);
+        self.cx = dt.cx;
+        self.cy = dt.cy;
+        self.discarded += dt.discarding as usize;
+        if dt.blocked {
+            self.flags |= flags::BLOCK;
+        }
+        if !dt.inherited {
+            self.flags &= !flags::INHERITED;
+        }
+        self.backend = Some(backend);
+        Some(result)
+    }
+
     /// A closed terminal for a client (tty_init's state before tty_open).
     pub fn new(client: ClientId) -> Self {
         // tty_init's state: zeroed, the default cursor, no cursor colour, default colours.

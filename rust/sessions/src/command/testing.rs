@@ -168,23 +168,13 @@ fn pane(id: PaneId, tab: TabId, xoff: u32) -> Pane {
 /// A client named `name`, attached to `session` if given.
 pub fn client(core: &mut Core, id: u32, name: &str, session: Option<SessionId>) -> ClientId {
     let cid = ClientId(id);
-    core.clients.insert(
-        cid,
-        Client {
-            id: cid,
-            name: name.to_string(),
-            session,
-            last_session: None,
-            flags: 0,
-            pid: None,
-            cwd: None,
-            sx: 80,
-            sy: 24,
-            key_table: "root".to_string(),
-            tty: crate::tty::Tty::new(cid),
-            low_trust: false,
-        },
-    );
+    let mut c = Client::new(cid, None);
+    c.name = name.to_string();
+    c.session = session;
+    c.sx = 80;
+    c.sy = 24;
+    c.key_table = "root".to_string();
+    core.clients.insert(cid, c);
     if let Some(s) = session {
         core.sessions.get_mut(&s).unwrap().attached += 1;
     }
