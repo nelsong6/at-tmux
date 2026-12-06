@@ -993,6 +993,7 @@ fn partial(core: &mut Core, c: ClientId, name: &str, buf: &[u8], m: Mouse) -> bo
         return false;
     };
     let tty = &cl.tty;
+    #[allow(clippy::needless_late_init)]
     let delay;
 
     // If the timer is going, check whether it has run out.
@@ -1942,7 +1943,7 @@ pub fn colours(tty: &mut Tty, name: Option<&str>, buf: &[u8], fg: &mut i32, bg: 
     if buf[3] != b'0' && buf[3] != b'1' {
         return P::No;
     }
-    let (size, tmp) = match osc_body(buf, &buf[..5].to_vec()) {
+    let (size, tmp) = match osc_body(buf, &buf[..5]) {
         Ok(v) => v,
         Err(p) => return p,
     };

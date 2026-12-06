@@ -1109,3 +1109,75 @@ pub fn features_from_names(names: &[String]) -> i32 {
     }
     feat
 }
+
+// What S6's redraw, lock and window answer ask of the terminal.
+
+/// Locks the terminal before the lock command runs (server_lock_client's tty part): stopped,
+/// then the alternate screen, cleared, its scrollback too.
+pub fn lock_screen(core: &mut Core, c: ClientId) {
+    stop_tty(core, c);
+    let Some(term) = tty(core, c).and_then(|t| t.term.as_ref()) else {
+        return;
+    };
+    let mut s = Vec::new();
+    s.extend(term.string(TermCode::Smcup).bytes());
+    s.extend(term.string(TermCode::Clear).bytes());
+    s.extend(term.string(TermCode::E3).bytes());
+    raw(core, c, &s);
+}
+
+/// TTY_BLOCK taken off for a reset and whether it was on (server_client_reset_state).
+pub fn take_block(core: &mut Core, c: ClientId) -> bool {
+    let Some(t) = tty_mut(core, c) else {
+        return false;
+    };
+    let was = t.flags & tf::BLOCK != 0;
+    t.flags &= !tf::BLOCK;
+    was
+}
+
+/// TTY_BLOCK given back after the reset.
+pub fn restore_block(core: &mut Core, c: ClientId, block: bool) {
+    if let Some(t) = tty_mut(core, c) {
+        if block {
+            t.flags |= tf::BLOCK;
+        }
+    }
+}
+
+/// A redraw starts (server_client_check_redraw): not blocked or frozen, no cursor; the flags
+/// to put back.
+pub fn begin_redraw(core: &mut Core, c: ClientId) -> u32 {
+    let Some(t) = tty_mut(core, c) else {
+        return 0;
+    };
+    let saved = t.flags & (tf::BLOCK | tf::FREEZE | tf::NOCURSOR);
+    t.flags = (t.flags & !(tf::BLOCK | tf::FREEZE)) | tf::NOCURSOR;
+    saved as u32
+}
+
+/// The redraw ends: the cursor as it was, the mode set again, the flags put back.
+pub fn end_redraw(core: &mut Core, c: ClientId, saved: u32) {
+    let saved = saved as i32;
+    let Some(t) = tty_mut(core, c) else {
+        return;
+    };
+    t.flags = (t.flags & !tf::NOCURSOR) | (saved & tf::NOCURSOR);
+    let m = t.mode;
+    update_mode(core, c, m, None);
+    if let Some(t) = tty_mut(core, c) {
+        t.flags = (t.flags & !(tf::BLOCK | tf::FREEZE | tf::NOCURSOR)) | saved;
+    }
+}
+
+/// A window answered the clipboard query: a paste buffer, and the query over
+/// (client_clipboard_answer's tty part).
+pub fn clipboard_answered(core: &mut Core, c: ClientId, data: &[u8]) {
+    if tty(core, c).is_some_and(|t| t.flags & tf::OSC52QUERY != 0) {
+        crate::objects::paste::add(core, None, data.to_vec());
+        super::timer_del(core, c, timers::CLIPBOARD);
+        if let Some(t) = tty_mut(core, c) {
+            t.flags &= !tf::OSC52QUERY;
+        }
+    }
+}

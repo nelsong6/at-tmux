@@ -260,6 +260,7 @@ impl<'a> T<'a> {
         let mut current = State::First;
         loop {
             let mut empty = 0u32;
+            #[allow(clippy::needless_late_init)]
             let next;
             let mut gcp = DEFAULT_CELL;
             if i == nx {
