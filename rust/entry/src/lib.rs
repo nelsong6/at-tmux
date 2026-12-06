@@ -15,7 +15,8 @@ pub fn register_all(registry: &mut ordos_sessions::registry::Registry) {
     ordos_sessions::commands::register(registry);
     ordos_requests::register(registry);
     ordos_flight::register(registry);
-    // roles (R1), the window link (R3) and the move (R5) register here as they land.
+    ordos_window_link::register(registry);
+    // roles (R1) and the move (R5) register here as they land.
     defaults::register(registry);
     handlers::register(registry);
     registry.listen(Box::new(handlers::keep_alive_primary));

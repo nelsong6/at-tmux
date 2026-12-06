@@ -50,6 +50,8 @@ pub fn register_s7c(registry: &mut crate::registry::Registry) -> Result<(), Stri
 pub fn register(registry: &mut crate::registry::Registry) {
     // `ordos` takes verbs from several pieces (kb ordos-command-names).
     registry.share_noun("ordos");
+    // roles adds `session system` (make-system-session) under sessions' noun (ORD-23).
+    registry.allow_noun("session", "roles");
     let all: [(&str, fn(&mut crate::registry::Registry) -> Result<(), String>); 7] = [
         ("S7c", register_s7c),
         ("session", session::register),

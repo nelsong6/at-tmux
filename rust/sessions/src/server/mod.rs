@@ -600,6 +600,15 @@ fn pane_program(p: &crate::objects::Pane) -> String {
 /// A child exited: its pane, if any, is dead and maybe gone, and its job hears
 /// (server_child_exited).
 pub fn child_exited(core: &mut Core, pid: u32, status: ExitStatus) {
+    // A piece may take the exit first (EVENT_CHILD_EXITING's answer): roles keeps a
+    // successor's asker, a pane's program too, running when the successor died before it was
+    // up, and the pane isn't dead.
+    let vetoes = core.registry.child_exiting.clone();
+    for veto in vetoes {
+        if veto(core, pid, status) {
+            return;
+        }
+    }
     let pane = core
         .panes
         .values()
