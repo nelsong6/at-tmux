@@ -200,15 +200,12 @@ pub struct Child {
 }
 
 /// handover.c's process state: what one build hands the next beside the parts' bytes.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct State {
     /// The new build being handed to, while a move saves.
     pub child: Child,
     /// handover_keep_fd: the descriptors the new build inherits at the same number (Unix).
     pub kept_fds: Vec<i32>,
-    /// handover_set_listen: the listening socket a part took over in the new build, which
-    /// the server goes on listening on.
-    pub listen: Option<i64>,
     /// handover_old_client_keep: in the bridge, the bytes a version 5 stream held after a
     /// client's own record (a tool's subscriptions, a window's drawing state), by client
     /// number, until sessions starts.
@@ -216,6 +213,9 @@ pub struct State {
     /// handover_platform_state_*: the records the platform keeps across a move (the names
     /// port, the jobs not yet told, the ended processes), by name.
     pub platform: BTreeMap<String, String>,
+    /// In the bridge, the pipes a v5 stream carried in sessions' part, which the platform's
+    /// part takes over at adopt.
+    pub bridge_pipes: Option<ordos_platform::ipc::ListenerHandoff>,
 }
 
 impl State {
@@ -294,6 +294,19 @@ pub trait HandoverPart {
     fn moved(&mut self, core: &mut crate::Core) {}
     /// The move failed: carry on.
     fn resume(&mut self, core: &mut crate::Core) {}
+}
+
+/// The platform reads and writes its records through the hand-over's state.
+impl ordos_platform::State for State {
+    fn get(&self, name: &str) -> Option<String> {
+        self.platform.get(name).cloned()
+    }
+    fn set(&mut self, name: &str, value: String) {
+        self.platform.insert(name.to_string(), value);
+    }
+    fn remove(&mut self, name: &str) {
+        self.platform.remove(name);
+    }
 }
 
 #[cfg(test)]

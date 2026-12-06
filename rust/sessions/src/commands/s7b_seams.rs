@@ -256,12 +256,13 @@ pub fn format_buffer_vars(core: &Core, name: &str) -> Vec<(&'static str, String)
 /// Runs actions right after a waiting item, with its state (cmdq_insert_after on an item
 /// held by a popup or file callback, by its number).
 pub fn insert_after_id(core: &mut Core, id: u64, actions: Vec<Action>) {
-    todo!("S5: Queue::insert_after by an item's number")
+    crate::command::queue::Queue::insert_after_id(core, id, actions);
 }
 
 /// Fails a waiting item with an error item after it (cmdq_insert_after(cmdq_get_error)).
 pub fn insert_error_after_id(core: &mut Core, id: u64, error: &str) {
-    todo!("S5: Queue::insert_items_after by an item's number")
+    let item = crate::command::queue::Item::error_item(error);
+    crate::command::queue::Queue::insert_items_after_id(core, id, vec![item]);
 }
 
 /// key_bindings_client_attached.

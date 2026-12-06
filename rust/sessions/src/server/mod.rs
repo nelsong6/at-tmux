@@ -127,7 +127,7 @@ impl State {
 }
 
 /// The entry's registration (every piece and the built-ins), run as the server starts.
-pub fn set_register(f: fn(&mut crate::registry::Registry)) {
+pub fn set_register(f: fn(&mut crate::Core)) {
     seams::set_register(f)
 }
 
@@ -404,6 +404,7 @@ fn timer(core: &mut Core, id: SourceId) {
         // flight 32 and other pieces' through the registry, S6 0x60-0x67 above, S9 0x70-0x7f.
         1..=6 => crate::objects::timer(core, kind, n),
         16..=19 => crate::ui::timer(core, kind, n),
+        20..=24 => crate::restore::set::timer(core, kind, n),
         0x70..=0x7f => crate::tty::timer(core, kind, n),
         _ => match core.registry.timers.iter().find(|(k, _)| *k == kind) {
             Some(&(_, fire)) => fire(core, n),
