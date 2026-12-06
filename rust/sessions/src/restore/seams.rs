@@ -100,10 +100,7 @@ pub fn pane_folder(core: &crate::Core, pane: PaneId) -> Option<String> {
 
 /// Is Windows ending this session (GetSystemMetrics(SM_SHUTTINGDOWN), P1)? Never elsewhere.
 pub fn shutting_down() -> bool {
-    if cfg!(windows) {
-        todo!("P1: GetSystemMetrics(SM_SHUTTINGDOWN)")
-    }
-    false
+    ordos_platform::system::shutting_down()
 }
 
 /// How the server before this one ended (the flight record's answer, R4).
@@ -163,7 +160,7 @@ pub fn show_menu(
     entries: Vec<crate::ui::menu::MenuEntry>,
     closed: fn(&mut crate::Core, ClientId),
 ) -> Result<(), ()> {
-    todo!("S8b: ui::menu::show({client:?}, {title})")
+    crate::ui::menu::show(core, client, title, entries, closed)
 }
 
 /// A unix time as local time through strftime (S4: format::time).
@@ -209,37 +206,57 @@ pub fn import_pty(core: &crate::Core, pane: PaneId, h: &ordos_platform::pty::Han
 /// input_upgrade_save: a pane's parser as one object, None if it has none (S2:
 /// InputParser::handover_save).
 pub fn input_save(core: &crate::Core, pane: PaneId) -> Option<Vec<u8>> {
-    todo!("S2: InputParser::handover_save({pane})")
+    let wp = core.pane(pane)?;
+    let ictx = wp.input.as_ref()?;
+    let mut w = crate::screen::wire::W::new();
+    ictx.handover_save(&mut w, wp.base.hyperlinks.as_ref());
+    Some(w.0)
 }
 
 /// input_upgrade_restore: a pane's parser made and read from its object (S2).
 pub fn input_restore(core: &mut crate::Core, pane: PaneId, r: &mut Reader<'_>) -> Result<(), String> {
-    todo!("S2: InputParser::handover_restore({pane})")
+    // input_init, then the object read through S2's reader where this one stands.
+    let wp = core.panes.get_mut(&pane).ok_or_else(|| r.fail())?;
+    let mut ictx = crate::input::InputParser::new();
+    let mut o = crate::screen::wire::R::new(r.rest());
+    let before = o.left();
+    ictx.handover_restore(&mut o, wp.base.hyperlinks.as_ref());
+    if o.error {
+        return Err(r.fail());
+    }
+    r.at += before - o.left();
+    wp.input = Some(ictx);
+    Ok(())
 }
 
 /// window_copy_upgrade_carries (S8a: ui::copy::upgrade::carries).
 pub fn copy_carries(core: &crate::Core, pane: PaneId) -> bool {
-    todo!("S8a: copy::upgrade::carries({pane})")
+    crate::ui::copy::upgrade::carries(core, pane)
 }
 
 /// The name of the mode a pane is in (its first mode's).
 pub fn mode_name(core: &crate::Core, pane: PaneId) -> String {
-    todo!("S8a: the name of {pane}'s first mode")
+    core.pane(pane)
+        .and_then(|wp| wp.modes.first())
+        .map_or_else(String::new, |m| m.name().to_string())
 }
 
 /// window_copy_upgrade_save (S8a: ui::copy::upgrade::save).
 pub fn copy_save(core: &crate::Core, w: &mut Writer, pane: PaneId) {
-    todo!("S8a: copy::upgrade::save({pane})")
+    crate::ui::copy::upgrade::save(core, w, pane);
 }
 
 /// window_copy_upgrade_read (S8a: ui::copy::upgrade::read), held until the tab is whole.
 pub fn copy_read(core: &crate::Core, r: &mut Reader<'_>, pane: PaneId) -> Result<Option<Box<dyn std::any::Any>>, String> {
-    todo!("S8a: copy::upgrade::read({pane})")
+    Ok(crate::ui::copy::upgrade::read(core, r, pane)?.map(|p| Box::new(p) as Box<dyn std::any::Any>))
 }
 
 /// window_copy_upgrade_apply (S8a: ui::copy::upgrade::apply).
 pub fn copy_apply(core: &mut crate::Core, pane: PaneId, pending: Box<dyn std::any::Any>) {
-    todo!("S8a: copy::upgrade::apply({pane})")
+    match pending.downcast::<crate::ui::copy::upgrade::Pending>() {
+        Ok(p) => crate::ui::copy::upgrade::apply(core, pane, *p),
+        Err(_) => log_debug(&format!("upgrade: {pane}'s carried mode isn't copy mode's")),
+    }
 }
 
 /// When a tab was last named automatically, as a time the record carries.
@@ -339,12 +356,45 @@ pub fn draw_waiting(core: &crate::Core, pane: PaneId) -> bool {
 
 /// What upgrade_busy asks of a client (S6's flags and state, S8b's overlay and prompt).
 pub fn client_facts(core: &crate::Core, client: ClientId) -> super::upgrade::ClientFacts {
-    todo!("S6: a client's facts for upgrade_busy ({client:?}): OSC 52 query, files, peer pending")
+    let Some(c) = core.client(client) else {
+        return super::upgrade::ClientFacts { closing: true, ..Default::default() };
+    };
+    super::upgrade::ClientFacts {
+        name: c.name.clone(),
+        closing: c.flags & (CLIENT_DEAD | CLIENT_EXIT | CLIENT_SUSPENDED) != 0,
+        tool: c.flags & CLIENT_TOOL != 0,
+        clipboard_asked: c.flags & CLIENT_CELLS != 0
+            && (c.tty.flags & crate::tty::flags::OSC52QUERY != 0 || crate::input::client_has_requests(core, client)),
+        attached: c.flags & CLIENT_ATTACHED != 0,
+        waits_on_channel: client_channel(core, client).is_some(),
+        // A tty channel waiting for its client (c->tty_token): none on Windows, which carries
+        // the terminal on the client's own connection (pending_ttys).
+        connecting: false,
+        overlay: c.overlay.as_ref().map(|_| if crate::ui::popup::present(core, client) { "popup" } else { "menu" }),
+        prompt: crate::ui::prompt::active(core, client),
+        key_table: c.key_table.clone(),
+        reading_file: core.server.files.keys().any(|(fc, _)| *fc == Some(client)),
+        sending_keys: c.peer.as_ref().is_some_and(|p| p.read_pending())
+            || (c.flags & CLIENT_TERMINAL != 0 && !c.tty.input.is_empty()),
+    }
 }
 
 /// upgrade_flush_clients: each client sent everything queued for it (S6, S9).
 pub fn flush_clients(core: &mut crate::Core) -> Result<(), ()> {
-    todo!("S6/S9: proc_flush_peer and the terminal's output")
+    // Each terminal's output into its connection, then every connection's writer given up
+    // to UPGRADE_FLUSH_TIMEOUT to take what is queued (upgrade_send_all).
+    crate::tty::life::write_all(core);
+    let start = ordos_platform::timer_ms();
+    loop {
+        let queued = core.clients.values().filter_map(|c| c.peer.as_ref()).any(|p| p.conn.queued() != 0);
+        if !queued {
+            return Ok(());
+        }
+        if ordos_platform::timer_ms().saturating_sub(start) > 5000 {
+            return Err(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
 }
 
 /// status_prompt_save_history, status_prompt_load_history (S8b).
@@ -362,7 +412,7 @@ pub fn redraw_client(core: &mut crate::Core, client: ClientId) {
 
 /// tty_send_requests: ask a terminal client's terminal again for what it reports (S9).
 pub fn send_terminal_requests(core: &mut crate::Core, client: ClientId) {
-    todo!("S9: tty_send_requests({client:?})")
+    crate::tty::life::send_requests(core, client);
 }
 
 /// recalculate_sizes (S3).
