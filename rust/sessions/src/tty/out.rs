@@ -24,6 +24,26 @@ fn log_debug(text: &str) {
     ordos_platform::debug(text);
 }
 
+/// Every byte sent to any client's terminal, when the server runs at -vv (tty_log_fd):
+/// `tmux-out-<pid>.log` in the folder the server runs in, which the scripts read for what a
+/// client sent its terminal.
+static OUT_LOG: std::sync::Mutex<Option<std::fs::File>> = std::sync::Mutex::new(None);
+
+/// Opens the output log (tty_create_log).
+pub fn create_log() {
+    let name = format!("tmux-out-{}.log", std::process::id());
+    if let Ok(f) = std::fs::File::create(name) {
+        *OUT_LOG.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+}
+
+fn write_log(buf: &[u8]) {
+    use std::io::Write;
+    if let Some(f) = OUT_LOG.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        let _ = f.write_all(buf);
+    }
+}
+
 /// One client's terminal in the core (the C's struct tty *).
 pub struct T<'a> {
     pub core: &'a mut Core,
@@ -228,6 +248,7 @@ impl<'a> T<'a> {
         tty.output.extend_from_slice(buf);
         tty.written += buf.len();
         log_debug(&format!("{}: {}", name, String::from_utf8_lossy(buf)));
+        write_log(buf);
     }
 
     pub fn puts(&mut self, s: &[u8]) {
