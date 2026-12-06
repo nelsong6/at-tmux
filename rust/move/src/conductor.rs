@@ -371,6 +371,8 @@ pub fn started(core: &mut Core) {
 /// The steps in the world's log (move_step): a hand-over that doesn't finish says which step
 /// it is on and what it waits for, the old build and the new one alike (TMUX-292).
 pub const HANDS: &str = "upgrade-server hands over";
+/// How long a new build that refused waits for the old one to end it.
+pub const REFUSED_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 pub const TAKES: &str = "upgrade-server takes over";
 
 pub fn step(host: &mut dyn Host, side: &str, what: &str, pid: Option<u32>) {
@@ -630,6 +632,10 @@ pub fn restore(host: &mut dyn Host) -> Option<i64> {
             &[("step", Some("failed; the old build carries on")), ("why", Some(&cause))],
         );
         os::answer(&mut ack, &cause);
+        // The old build reads the line, then ends this process. Ending first can lose the
+        // line: a C old build that finds this process gone before it has peeked the line
+        // says only "the new server exited" (seen moving the live release onto a stand-in).
+        std::thread::sleep(REFUSED_WAIT);
         os::end_self(1);
     }
     os::answer(&mut ack, "ok");

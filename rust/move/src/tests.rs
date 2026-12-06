@@ -924,3 +924,70 @@ fn tokens_round_trip() {
     }
     assert_eq!(world::untoken(0), None);
 }
+
+// ------------------------------------------------------------------ the live C release's stream
+
+/// A part that takes whatever its bytes are.
+struct Sink(&'static str, Arc<Mutex<Vec<String>>>);
+
+impl HandoverPart for Sink {
+    fn name(&self) -> &'static str {
+        self.0
+    }
+    fn version(&self) -> u32 {
+        1
+    }
+    fn oldest(&self) -> u32 {
+        1
+    }
+    fn save(&mut self, _: &mut Core, _: &mut Writer) -> Result<(), String> {
+        Ok(())
+    }
+    fn restore(&mut self, _: &mut Core, r: &mut Reader<'_>, version: u32) -> Result<(), String> {
+        self.1.lock().unwrap().push(format!("{} {version} {}", self.0, r.left()));
+        Ok(())
+    }
+}
+
+/// The stream the live C release (ordos v0.1.7) wrote moving a throwaway world onto the Rust
+/// stand-in (examples/move-proof.rs; ORD-45's R5 record): its frame, its six parts in the save
+/// order, and the move's own part, whose carried answer protobuf-c packed and prost reads and
+/// packs again byte for byte.
+#[test]
+fn the_live_c_releases_stream_reads_and_is_taken_over() {
+    let data: &[u8] = include_bytes!("../tests/data/c-v0.1.7-move.bin");
+    let mut frame = conductor::read_frame(data).unwrap();
+    assert!(!frame.old);
+    assert_eq!((frame.version, frame.protocol), (6, 8));
+    let parts = conductor::read_parts(&mut frame.body).unwrap();
+    let names: Vec<(&str, u32)> = parts.iter().map(|p| (p.name.as_str(), p.version)).collect();
+    assert_eq!(
+        names,
+        [("platform", 1), ("sessions", 1), ("requests", 1), ("window", 1), ("roles", 1), ("move", 1)]
+    );
+    assert_eq!(frame.body.left(), 0);
+
+    let mut h = Host1::new();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    for name in ["platform", "sessions", "requests", "window", "roles"] {
+        h.core.registry.part(Box::new(Sink(name, calls.clone())));
+    }
+    h.core.registry.part(Box::new(crate::part::MovePart));
+    conductor::take_over(&mut h, data).unwrap();
+    assert_eq!(
+        taken(&calls),
+        ["platform 1 776", "sessions 1 72470", "requests 1 108", "window 1 4", "roles 1 198"]
+    );
+    let w = h.core.piece::<World>().unwrap();
+    assert_eq!(w.carried_id.as_deref(), Some("1"));
+    assert_eq!(w.carried_window, None);
+    let text = w.carried_answer.clone().unwrap();
+    let (id, m) = world::parse_answer(&text);
+    let m = m.unwrap();
+    assert_eq!(id, 1);
+    assert_eq!(
+        outcomes(&m),
+        [("sessions".into(), "pending", "answered once the new build has taken over; ordos wait-move answers it".into())]
+    );
+    assert_eq!(world::answer_text(&m), text);
+}
