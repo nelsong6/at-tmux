@@ -19,7 +19,7 @@ pub fn add_message(core: &mut Core, text: &str) {
 
 /// Takes a pane out of its mode (window_pane_reset_mode, S3).
 pub fn reset_mode(core: &mut Core, wp: crate::ids::PaneId) {
-    todo!("S3: window_pane_reset_mode")
+    crate::objects::pane::reset_mode(core, wp)
 }
 
 /// Sizes every tab again for its clients (recalculate_sizes, S3).
@@ -120,25 +120,9 @@ fn border_char(s: &str) -> Utf8Data {
     crate::screen::utf8::fromcstr(s).first().copied().unwrap_or_else(|| Utf8Data::one(b' '))
 }
 
-/// Whether two screens' grids differ (grid_compare): their heights, or any line's used
-/// cells.
+/// Whether two screens' grids differ (grid_compare).
 pub fn screens_differ(a: &Screen, b: &Screen) -> bool {
-    let (ga, gb) = (&a.grid, &b.grid);
-    if ga.sy != gb.sy {
-        return true;
-    }
-    for yy in 0..ga.sy {
-        let (la, lb) = (&ga.linedata[(ga.hsize + yy) as usize], &gb.linedata[(gb.hsize + yy) as usize]);
-        if la.cellused != lb.cellused {
-            return true;
-        }
-        for xx in 0..la.cellused {
-            if !crate::screen::grid::cells_equal(&ga.get_cell(xx, yy), &gb.get_cell(xx, yy)) {
-                return true;
-            }
-        }
-    }
-    false
+    a.grid.differs(&b.grid)
 }
 
 // The terminal (tty.c and tty-draw.c, S9). A screen S8b owns (a status line, a menu) is
@@ -257,30 +241,66 @@ pub fn job_run_popup(
     sx: u32,
     sy: u32,
 ) -> Option<u32> {
-    todo!("S3: objects::job::run with a pty, its update and complete calling ui::popup")
+    use crate::objects::job::{self, JOB_DEFAULTSHELL, JOB_HOLDSQUEUE, JOB_KEEPWRITE, JOB_NOWAIT, JOB_PTY};
+    let environment = (!run.environment.is_empty()).then(|| {
+        let mut env = crate::objects::Environment::default();
+        for (name, value) in &run.environment {
+            env.set(name, 0, value);
+        }
+        env
+    });
+    let mut flags = JOB_NOWAIT | JOB_PTY | JOB_KEEPWRITE | JOB_DEFAULTSHELL;
+    if holds_queue {
+        flags |= JOB_HOLDSQUEUE;
+    }
+    let r = job::Run {
+        cmd: run.shell.clone(),
+        argv: run.argv.clone(),
+        environment,
+        session,
+        cwd: run.cwd.clone(),
+        flags,
+        sx,
+        sy,
+    };
+    // Its output goes into the popup as it comes (popup_job_update_cb); its end closes it as
+    // its flags say (popup_job_complete_cb).
+    let update: job::JobCallback = Box::new(move |core, id| {
+        let bytes = job::take_input(core, id);
+        super::popup::program_output(core, popup, &bytes);
+    });
+    let complete: job::JobCallback = Box::new(move |core, id| {
+        let status = match job::status(core, id) {
+            Some(ordos_platform::process::ExitStatus::Exited(c)) => c,
+            Some(ordos_platform::process::ExitStatus::Signalled(s)) => s,
+            None => 0,
+        };
+        super::popup::program_ended(core, popup, status, &[]);
+    });
+    job::run(core, r, Some(update), Some(complete))
 }
 /// Writes to a job's input.
 pub fn job_write(core: &mut Core, job: u32, bytes: &[u8]) {
-    todo!("S3: objects::job::write")
+    crate::objects::job::write(core, job, bytes)
 }
 /// Resizes a job's pseudo-console.
 pub fn job_resize(core: &mut Core, job: u32, sx: u32, sy: u32) {
-    todo!("S3: objects::job::resize")
+    crate::objects::job::resize(core, job, sx, sy)
 }
 /// Ends and forgets a job.
 pub fn job_free(core: &mut Core, job: u32) {
-    todo!("S3: objects::job::free")
+    crate::objects::job::free(core, job)
 }
 /// The pane a job's programs answer as, plus one (job_set_pane).
 pub fn job_set_pane(core: &mut Core, job: u32, pane_plus_one: u32) {
-    todo!("S3: objects::job::set_pane")
+    crate::objects::job::set_pane(core, job, pane_plus_one)
 }
 /// Moves a popup's program into a new pane beside the client's active one
 /// (popup_make_pane's window_unzoom, layout_split_pane, window_add_pane,
 /// layout_assign_pane, job_transfer, the screen and title moved, default-shell,
 /// window_set_active_pane): Err gives the screen back when it can't.
 pub fn popup_to_pane(core: &mut Core, c: ClientId, job: u32, screen: Screen, left_right: bool) -> Result<(), Screen> {
-    todo!("S3: popup_make_pane's split and job_transfer")
+    todo!("P1/S3: job_transfer must give the console's reader to the new pane (Source::Pane), which Pty can't yet")
 }
 /// A new input parser for a popup (input_init), kept by S2 for the popup's number.
 pub fn input_popup_start(core: &mut Core, popup: u64) {
@@ -301,20 +321,51 @@ pub fn input_key_get_mouse(mode: u32, m: &crate::keys::Mouse, x: u32, y: u32) ->
 }
 /// The global tab options' cursor style and colour on a screen (screen_set_default_cursor).
 pub fn set_default_cursor_from_options(core: &Core, s: &mut Screen) {
-    todo!("S1/S4: screen_set_default_cursor(s, global_w_options)")
+    let place = crate::options::Place::GlobalTab;
+    let colour = crate::options::get_number(core, place, "cursor-colour") as i32;
+    let style = crate::options::get_number(core, place, "cursor-style") as u32;
+    s.set_default_cursor(colour, style);
 }
 /// A palette from the global tab options (colour_palette_from_option).
 pub fn palette_from_options(core: &Core) -> crate::screen::colour::Palette {
-    todo!("S1/S4: colour_palette_from_option(global_w_options)")
+    let mut p = crate::screen::colour::Palette::default();
+    let items: Vec<(u32, i32)> = match crate::options::get_item(core, crate::options::Place::GlobalTab, "pane-colours") {
+        Some((_, o)) => match &o.value {
+            crate::options::Value::Array(items) => items
+                .iter()
+                .filter_map(|(n, v)| match v {
+                    crate::options::Value::Number(c) => Some((*n, *c as i32)),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        },
+        None => Vec::new(),
+    };
+    p.from_option(items);
+    p
 }
-/// A tool's popup is answered as it closes, and a command-line client without a session
-/// exits with its status (answer_popup_closed, client retval).
-pub fn answer_popup_closed(core: &mut Core, item: u64, status: i32) {
-    todo!("S5/R2: answer_popup_closed; S6: the item's client's retval")
+/// A tool's popup is answered as it closes, with its program's exit and what it wrote, and
+/// a command-line client without a session exits with its status (answer_popup_closed, the
+/// client's retval). A popup no tool asked for answers nobody.
+pub fn answer_popup_closed(core: &mut Core, item: u64, status: i32, output: &[u8]) {
+    let mut client = None;
+    let answer = crate::command::answer::popup(status, output.to_vec());
+    crate::command::queue::Queue::with_item(core, item, |it| {
+        client = it.client;
+        it.answer(answer);
+    });
+    if let Some(cl) = client.and_then(|c| core.clients.get_mut(&c)) {
+        if cl.session.is_none() {
+            cl.retval = status;
+        }
+    }
 }
 /// The item was queued for no client (a hook's or config file's).
-pub fn item_has_no_client(core: &Core, item: u64) -> bool {
-    todo!("S5: the item's client")
+pub fn item_has_no_client(core: &mut Core, item: u64) -> bool {
+    let mut none = false;
+    crate::command::queue::Queue::with_item(core, item, |it| none = it.client.is_none());
+    none
 }
 
 /// tty_window_offset: the client's view of its tab, (ox, oy, sx, sy).
