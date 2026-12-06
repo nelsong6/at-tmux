@@ -124,6 +124,11 @@ pub fn event(message: &str, fields: &[(&str, Option<&str>)]) {
     record(logline::Level::Info, message, fields);
 }
 
+/// A line the platform logs (its log upcall): at its own level, with no fields.
+pub fn platform_line(level: logline::Level, text: &str) {
+    record(level, text, &[]);
+}
+
 /// The error lines written since last asked, for ErrorLogged.
 pub fn take_errors() -> Vec<String> {
     std::mem::take(&mut *ERRORS.lock().unwrap_or_else(|e| e.into_inner()))

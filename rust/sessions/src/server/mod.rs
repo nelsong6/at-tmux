@@ -139,6 +139,7 @@ pub fn set_server_words(words: Vec<String>) {
 /// The sessions role: starts a server in the foreground, or takes over one a move hands
 /// it, and runs its loop until it ends (tmux.c main with -D, server_start).
 pub fn run(args: Vec<std::ffi::OsString>) -> i32 {
+    platform_upcalls();
     let args: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
     let mut o = match start::parse(&args) {
         Ok(o) => o,
@@ -165,9 +166,23 @@ pub fn run(args: Vec<std::ffi::OsString>) -> i32 {
     server_start(o, path)
 }
 
+/// Hands the platform its upward calls, first thing in either role (platform.c's table): its
+/// lines go to this process's log, its debug lines to the -v log, the -v count it passes on
+/// to a server it launches, and fatal and a crash end as sessions' own.
+fn platform_upcalls() {
+    ordos_platform::set_upcalls(ordos_platform::Upcalls {
+        log: log::platform_line,
+        debug: log::debug,
+        log_level: || log::level().max(0) as u32,
+        fatal: log::fatalx,
+        crashed: |facts| seams::server_crashing(&facts.what),
+    });
+}
+
 /// The command role: a person's command line sent typed and its answer printed, or an
 /// attached terminal (tmux.c main, client.c client_main).
 pub fn command(args: Vec<std::ffi::OsString>) -> i32 {
+    platform_upcalls();
     let args: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
     let mut o = match start::parse(&args) {
         Ok(o) => o,
@@ -227,11 +242,19 @@ fn server_start(o: start::Options, path: String) -> i32 {
     core.server.keep_empty = o.keep_empty;
     core.server.cfg.files = o.config_files.clone();
     core.server.cfg.quiet = !o.config_named;
+    // Launched by a client: its starter's pipe (ORDOS_LISTENING, which roles takes out of the
+    // environment as it registers) or the older stdout mark.
+    let launched = std::env::var_os(cli::LAUNCHED_ENV).is_some()
+        || std::env::var_os("ORDOS_LISTENING").is_some();
     seams::register_all(&mut core);
     core.registry.gate = Some(low::gate);
     core.queue.outlet = Some(outlet());
     server_init(&mut core);
     log::open("server");
+    // At -vv every byte a terminal is sent goes to tmux-out-<pid>.log too (server_start).
+    if log::level() > 1 {
+        crate::tty::out::create_log();
+    }
     crate::log_debug!(
         "server started ({}): version {}, socket {}, protocol {}",
         std::process::id(),
@@ -260,7 +283,6 @@ fn server_start(o: start::Options, path: String) -> i32 {
     }
     // A server a person started in the foreground keeps serving with no session; one a
     // client launched ends with its last session.
-    let launched = std::env::var_os(cli::LAUNCHED_ENV).is_some();
     if (!launched && !cfg!(windows)) || o.keep_empty {
         seams::global_option_set_number(&mut core, "exit-empty", 0);
     }
@@ -273,7 +295,8 @@ fn server_start(o: start::Options, path: String) -> i32 {
     acl::init(&mut core);
     core.raise(Event::ServerStarted { handed_over: handed });
     core.raise(Event::Listening);
-    if launched {
+    // A starter that reads stdout (ORDOS_LAUNCHED); the pipe's is roles' to tell.
+    if std::env::var_os(cli::LAUNCHED_ENV).is_some() {
         cli::say_listening();
     }
     if handed {

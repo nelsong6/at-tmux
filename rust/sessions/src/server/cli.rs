@@ -341,45 +341,19 @@ fn connect(path: &str, flags: u64, o: &Options) -> std::io::Result<Halves> {
     open(path).inspect_err(|_| crate::log_debug!("no server to connect to"))
 }
 
-/// Starts a server detached and waits for it to say it listens, or end.
+/// Starts a server detached and waits for it to say it listens, or end: the platform's launch
+/// (win32_launch_server), whose server inherits nothing of this process's but the pipe it says
+/// so on (ORDOS_LISTENING, which roles' listening answers). A plain spawn handed the server
+/// every inheritable handle, the client's own stdout and stderr among them, so a shell reading
+/// the client's output waited on the server's end too.
 fn launch_server(path: &str, o: &Options) -> bool {
-    let (program, mut args) = super::seams::server_command();
-    args.push("-D".into());
-    args.push("-S".into());
-    args.push(path.to_string());
-    for f in &o.config_files {
-        args.push("-f".into());
-        args.push(f.clone());
-    }
-    for _ in 0..o.verbose {
-        args.push("-v".into());
-    }
-    let mut cmd = std::process::Command::new(program);
-    cmd.args(&args)
-        .env(LAUNCHED_ENV, "1")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP.
-        cmd.creation_flags(0x0000_0008 | 0x0000_0200);
-    }
-    let Ok(mut child) = cmd.spawn() else { return false };
-    let Some(mut out) = child.stdout.take() else { return false };
-    let mut said = Vec::new();
-    let mut b = [0u8; 64];
-    while let Ok(n) = out.read(&mut b) {
-        if n == 0 {
-            break;
-        }
-        said.extend_from_slice(&b[..n]);
-        if said.contains(&b'\n') {
-            break;
+    match ordos_platform::process::launch_server(path, &o.config_files, !o.config_named) {
+        Ok(()) => true,
+        Err(e) => {
+            crate::log_debug!("launching the server: {e}");
+            false
         }
     }
-    String::from_utf8_lossy(&said).trim() == LISTENING
 }
 
 /// The terminal name the client runs in (ttyname): `CON` for a Windows console.
