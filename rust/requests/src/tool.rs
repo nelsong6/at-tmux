@@ -533,6 +533,21 @@ pub fn waited(core: &mut Core, ticket: u64, result: Result<Answer, String>) {
 /// own is held off the tool's queue, as a WaitMove is, so a move never waits for it. In a
 /// Batch it holds the Batch's queue as before (None). The ticket comes back with the answer.
 pub fn hold(core: &mut Core, item: &Item, window: u32, shown: bool) -> Option<u64> {
+    let ticket = held(core, item, window, shown)?;
+    let on = WaitOn::Shown { window, shown };
+    if let Waited::Now(result) = seams::wait(core, ticket, &on) {
+        waited(core, ticket, result);
+    }
+    Some(ticket)
+}
+
+/// The registry's answer_hold: hold, starting the window's wait.
+pub fn answer_hold(core: &mut Core, item: &Item, window: u32, shown: bool) {
+    hold(core, item, window, shown);
+}
+
+/// Marks the request an item answers as held, if it can be.
+fn held(core: &mut Core, item: &Item, window: u32, shown: bool) -> Option<u64> {
     let number = seams::item_answer_request(core, item)?;
     let st = seams::state_mut(core);
     let (ticket, tr) = st

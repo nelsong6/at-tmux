@@ -3,10 +3,12 @@
 //! `todo!` with the area that owns them, asked of the integrator (ORD-45, "Interface for R2").
 //! When they land, only this file changes.
 
+#![allow(unused_variables, dead_code)]
+
 use crate::Requests;
 use at_language::Answer;
 use ordos_sessions::ids::*;
-use ordos_sessions::server::client::{
+use ordos_sessions::server::client::flags::{
     CLIENT_CELLS, CLIENT_DEAD, CLIENT_IDENTIFIED, CLIENT_TOOL, CLIENT_UTF8,
 };
 use ordos_sessions::Core;
@@ -118,7 +120,7 @@ pub fn take_answer(core: &mut Core, number: u64) -> Option<Answer> {
 
 /// The tool request an item's commands answer, by its number (S5: Item::answer_request).
 pub fn item_answer_request(core: &Core, item: &Item) -> Option<u64> {
-    todo!("S5: Item::answer_request")
+    item.answer_request(core)
 }
 
 // ------------------------------------------------------------------ waits (waits.rs)

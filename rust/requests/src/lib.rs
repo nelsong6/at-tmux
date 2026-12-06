@@ -7,7 +7,6 @@
 //! It exposes nothing but what the move calls (`tell_moving`, `answer_wait`): everything else
 //! reaches it through its registrations.
 
-pub mod answers;
 pub mod caller;
 pub mod events;
 pub mod kept;
@@ -194,7 +193,7 @@ pub fn register(registry: &mut ordos_sessions::registry::Registry) {
     ));
     registry.answer_sink = Some(sink);
     registry.wait_answered = Some(tool::waited);
-    registry.answer_hold = Some(tool::hold);
+    registry.answer_hold = Some(tool::answer_hold);
     registry.listen(Box::new(events::listen));
     // environment_number: S3's hook takes the core once it is fn(&Core) -> u64.
 }
