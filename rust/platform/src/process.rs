@@ -10,6 +10,7 @@ use crate::reactor::{Input, SourceId};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::mpsc::{self, Sender};
 
 /// What to start: a program and its words, never a command line for a shell.
@@ -34,6 +35,9 @@ pub struct Spawn {
     pub successor_of: Option<u32>,
     /// May take the foreground once (a window a person opened; AllowSetForegroundWindow).
     pub front: bool,
+    /// Unix: argv[0] in place of the program's name (a login shell's `-name`). Ignored on
+    /// Windows, whose programs get a command line.
+    pub argv0: Option<String>,
 }
 
 pub struct Started {
@@ -129,7 +133,8 @@ impl ExitStatus {
 /// A child's stdin: what is written goes to it on a thread of its own, since a write to a full
 /// pipe blocks until the child reads (pipe-pane -O). Dropping it closes the pipe.
 pub struct ChildInput {
-    tx: Option<mpsc::Sender<Vec<u8>>>,
+    /// None once closed; behind a lock so a shared Started can write and close it.
+    tx: Mutex<Option<mpsc::Sender<Vec<u8>>>>,
 }
 
 impl ChildInput {
@@ -145,18 +150,19 @@ impl ChildInput {
                     }
                 }
             });
-        ChildInput { tx: Some(tx) }
+        ChildInput { tx: Mutex::new(Some(tx)) }
     }
 
-    pub fn write(&mut self, bytes: &[u8]) {
-        if let Some(tx) = &self.tx {
+    /// Queues `bytes` for its stdin; nothing once closed.
+    pub fn write(&self, bytes: &[u8]) {
+        if let Some(tx) = &*self.tx.lock().unwrap_or_else(|e| e.into_inner()) {
             let _ = tx.send(bytes.to_vec());
         }
     }
 
     /// Closes its stdin once what was written has gone.
-    pub fn close(&mut self) {
-        self.tx = None;
+    pub fn close(&self) {
+        *self.tx.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }
 
@@ -1289,6 +1295,9 @@ mod unix_impl {
 
     pub fn start_suspended(id: SourceId, spawn: &Spawn, to_loop: Sender<Input>) -> std::io::Result<Suspended> {
         let mut cmd = Command::new(&spawn.program);
+        if let Some(argv0) = &spawn.argv0 {
+            cmd.arg0(argv0);
+        }
         cmd.args(&spawn.args);
         if !spawn.env.is_empty() {
             cmd.env_clear().envs(&spawn.env);
@@ -1468,6 +1477,31 @@ mod tests {
         assert_eq!(exit, Some(ExitStatus::Exited(3)));
     }
 
+    /// argv[0] in place of the program's name, as a login shell is started (`-sh`).
+    #[cfg(unix)]
+    #[test]
+    fn a_program_gets_the_argv0_it_was_given() {
+        let s = Spawn {
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), r"tr '\0' ' ' < /proc/$$/cmdline".into()],
+            hidden: true,
+            argv0: Some("-ordos-login-sh".into()),
+            ..Default::default()
+        };
+        let mut r = crate::reactor::Reactor::new();
+        let _started = start(10, &s, r.sender()).unwrap();
+        let mut out = Vec::new();
+        loop {
+            match r.next() {
+                Input::JobOutput(10, Some(b)) => out.extend(b),
+                Input::JobOutput(10, None) => break,
+                _ => {}
+            }
+        }
+        let out = String::from_utf8_lossy(&out);
+        assert!(out.starts_with("-ordos-login-sh -c "), "{out}");
+    }
+
     #[test]
     fn stdin_reaches_the_child() {
         let mut s = Spawn { hidden: true, ..Default::default() };
@@ -1478,10 +1512,14 @@ mod tests {
             s.program = "/bin/cat".into();
         }
         let mut r = crate::reactor::Reactor::new();
-        let mut started = start(8, &s, r.sender()).unwrap();
-        let mut input = started.input.take().unwrap();
+        let started = start(8, &s, r.sender()).unwrap();
+        // Written and closed through a shared Started, as a job's owner holds it.
+        let shared: &Started = &started;
+        let input = shared.input.as_ref().unwrap();
         input.write(b"x1\n");
         input.close();
+        // Closed: a later write goes nowhere.
+        input.write(b"x2\n");
         let mut out = Vec::new();
         loop {
             match r.next() {
