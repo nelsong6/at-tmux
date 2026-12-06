@@ -196,7 +196,8 @@ mod tests {
     #[test]
     fn uri_is_made_visible() {
         let hl = Hyperlinks::new();
-        let a = hl.put("a\nb", None);
-        assert_eq!(hl.get(a).unwrap().uri, "a\\nb");
+        // VIS_OCTAL|VIS_CSTYLE without VIS_NL keeps a newline as it is.
+        let a = hl.put("a\x01b\nc", None);
+        assert_eq!(hl.get(a).unwrap().uri, "a\\001b\nc");
     }
 }

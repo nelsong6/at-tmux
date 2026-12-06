@@ -1215,3 +1215,60 @@ pub fn default_texts() -> Vec<(String, char, &'static str)> {
     }
     out
 }
+
+/// A string option read as a style (options_string_to_style): over the default cell, a value
+/// holding a format expanded first with the tree, if one is given. None if the option isn't a
+/// string or doesn't parse. The C cached the parsed style of one holding no format; parsing
+/// again is the same style.
+pub fn string_to_style(
+    core: &crate::Core,
+    place: Place,
+    name: &str,
+    ft: Option<&crate::format::Tree<'_>>,
+) -> Option<crate::screen::Style> {
+    use crate::screen::grid::DEFAULT_CELL;
+    use crate::screen::Style;
+    let (_, o) = get_item(core, place, name)?;
+    let Value::String(s) = &o.value else {
+        return None;
+    };
+    if !o.is_string() {
+        return None;
+    }
+    let mut style = Style::from_cell(&DEFAULT_CELL);
+    let expanded;
+    let text = match ft {
+        Some(ft) if s.contains("#{") => {
+            expanded = ft.expand(s);
+            expanded.as_str()
+        }
+        _ => s.as_str(),
+    };
+    crate::screen::style::style_parse(&mut style, &DEFAULT_CELL, text).ok()?;
+    Some(style)
+}
+
+/// Make an empty option of the table's at a place, replacing any there (options_empty): an
+/// array option set item by item starts so.
+pub fn empty(core: &mut crate::Core, place: Place, entry: &'static OptionEntry) {
+    if let Some(oo) = options_at_mut(core, place) {
+        oo.empty(entry);
+    }
+}
+
+/// An option's own value at a place, typed as the table says (option_typed): a number option
+/// as a number, a flag as a flag, the rest as text (a flag-less choice by its name, an array
+/// whole). None when the place holds none of its own.
+pub fn typed(core: &crate::Core, place: Place, name: &str) -> Option<crate::format::Typed> {
+    use crate::format::Typed;
+    let o = options_at(core, place)?.get_only(name)?;
+    let n = match o.value {
+        Value::Number(n) => n,
+        _ => 0,
+    };
+    Some(match o.table.map(|t| t.kind) {
+        Some(OptionType::Number) if !o.is_array() => Typed::Number(Some(n)),
+        Some(OptionType::Flag) if !o.is_array() => Typed::Flag(Some(n != 0)),
+        _ => Typed::Text(Some(to_string(o, None, false))),
+    })
+}

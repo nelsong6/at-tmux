@@ -15,6 +15,13 @@ pub struct KeyEvent {
     pub mouse: Option<Mouse>,
 }
 
+impl KeyEvent {
+    /// A key with no mouse event.
+    pub fn of_key(key: KeyCode) -> KeyEvent {
+        KeyEvent { key, mouse: None }
+    }
+}
+
 /// A mouse event as the client read it (struct mouse_event), every field the C keeps: the
 /// position now (x, y, b), the last (lx, ly, lb) and the offset (ox, oy) it was read at, what
 /// it is over by number, and the SGR report (sgr_type, sgr_b) input-keys.c re-encodes.

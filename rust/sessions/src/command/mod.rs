@@ -155,9 +155,52 @@ pub fn template_replace(template: &str, s: &str, idx: u32) -> String {
     String::from_utf8(out).unwrap_or_default()
 }
 
+/// A typed size in cells (args_string_percentage): cells as given, or a percentage (0 to
+/// 100) of `total`; either must lie between `min` and `max`, with strtonum's wording.
+pub fn size_cells(size: &at_language::Size, min: i64, max: i64, total: i64) -> Result<i64, String> {
+    use at_language::size::Size as S;
+    match size.size {
+        None => Err("empty".to_string()),
+        Some(S::Percent(p)) => {
+            if p > 100 {
+                return Err("too large".to_string());
+            }
+            let n = total * p as i64 / 100;
+            if n < min {
+                Err("too small".to_string())
+            } else if n > max {
+                Err("too large".to_string())
+            } else {
+                Ok(n)
+            }
+        }
+        Some(S::Cells(c)) => {
+            let n = c as i64;
+            if n < min {
+                Err("too small".to_string())
+            } else if n > max {
+                Err("too large".to_string())
+            } else {
+                Ok(n)
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sizes_as_args_string_percentage() {
+        use at_language::{size::Size as S, Size};
+        let sz = |s| Size { size: Some(s) };
+        assert_eq!(size_cells(&sz(S::Cells(10)), 1, 100, 80), Ok(10));
+        assert_eq!(size_cells(&sz(S::Percent(50)), 1, 100, 81), Ok(40));
+        assert_eq!(size_cells(&sz(S::Percent(0)), 1, 100, 80), Err("too small".into()));
+        assert_eq!(size_cells(&sz(S::Cells(200)), 1, 100, 80), Err("too large".into()));
+        assert_eq!(size_cells(&Size { size: None }, 1, 100, 80), Err("empty".into()));
+    }
 
     #[test]
     fn template_replace_as_tmux() {
@@ -168,4 +211,15 @@ mod tests {
         assert_eq!(template_replace("no percent", "v", 1), "no percent");
         assert_eq!(template_replace("50%", "v", 1), "50%");
     }
+}
+
+/// A command's flags (cmd_entry's CMD_*), the C's values.
+pub mod entry_flags {
+    pub const STARTSERVER: u32 = 0x1;
+    pub const READONLY: u32 = 0x2;
+    pub const AFTERHOOK: u32 = 0x4;
+    pub const CLIENT_CFLAG: u32 = 0x8;
+    pub const CLIENT_TFLAG: u32 = 0x10;
+    pub const CLIENT_CANFAIL: u32 = 0x20;
+    pub const WAITS_RESTORE: u32 = 0x40;
 }
