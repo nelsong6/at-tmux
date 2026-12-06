@@ -257,6 +257,10 @@ fn server_start(o: start::Options, path: String) -> i32 {
     core.registry.gate = Some(low::gate);
     core.queue.outlet = Some(outlet());
     server_init(&mut core);
+    // The world's built-in bindings, kept as each table's defaults (key_bindings_init, before
+    // a handover is read or a client comes); it raises Defaults and, unless this build is
+    // taking over a running one, DefaultsLate: programs.conf and the session set's start.
+    crate::keys::bindings::init(&mut core);
     log::open("server");
     // At -vv every byte a terminal is sent goes to tmux-out-<pid>.log too (server_start).
     if log::level() > 1 {
