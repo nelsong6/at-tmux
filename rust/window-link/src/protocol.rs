@@ -18,11 +18,11 @@ pub const EFFECT_MAX: usize = 63;
 /// A spare-space's row when the spare pixels go nowhere in particular.
 pub const SPARE_NONE: u32 = 0xffff_ffff;
 
-/// The version of the language this build speaks: the at-protocol commit the build pinned
-/// (AT_PROTOCOL_VERSION, set by the build), never typed by hand. Two sides whose versions
-/// differ don't speak.
+/// The version of the language this build speaks: the language's commit the build pinned
+/// (at_language::VERSION, read from the language's checkout as the crate builds), never typed
+/// by hand. Two sides whose versions differ don't speak.
 pub fn version() -> &'static str {
-    option_env!("AT_PROTOCOL_VERSION").unwrap_or("unversioned")
+    at_language::VERSION
 }
 
 /// A message's kind, by its byte on the wire.
@@ -579,5 +579,13 @@ mod tests {
         assert!(check_effects(0, b""));
         let long = [vec![b'x'; 64], vec![0]].concat();
         assert!(!check_effects(1, &long));
+    }
+
+    #[test]
+    fn the_version_is_the_pinned_commit_and_fits_a_hello() {
+        let v = version();
+        assert_eq!(v.len(), 40, "{v}");
+        assert!(v.bytes().all(|b| b.is_ascii_hexdigit()), "{v}");
+        assert!(v.len() <= VERSION_MAX);
     }
 }
