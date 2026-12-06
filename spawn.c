@@ -561,6 +561,16 @@ spawn_pane(struct spawn_context *sc, char **cause)
 			 */
 			cmdline = win32_argv_to_cmdline(role_argc, role_argv);
 			cmd_free_argv(role_argc, role_argv);
+		} else if (new_wp->argc == 1 && shell_is_world(shell) &&
+		    world_shell_words(new_wp->argv[0], &role_argc,
+		    &role_argv) == 0) {
+			/*
+			 * A shell line goes to the world's shell as one word,
+			 * quoted, so its quotes and spaces reach the shell as
+			 * typed.
+			 */
+			cmdline = win32_argv_to_cmdline(role_argc, role_argv);
+			cmd_free_argv(role_argc, role_argv);
 		} else if (new_wp->argc == 1) {
 			xasprintf(&cmdline, "\"%s\" %s %s", shell,
 			    win32_shell_command_flag(shell), new_wp->argv[0]);
@@ -576,6 +586,11 @@ spawn_pane(struct spawn_context *sc, char **cause)
 					strlcat(cmdline, " ", total + 1);
 				strlcat(cmdline, new_wp->argv[i], total + 1);
 			}
+		} else if (shell_is_world(shell) &&
+		    world_shell_words(NULL, &role_argc, &role_argv) == 0) {
+			/* The world's own shell, where a person types. */
+			cmdline = win32_argv_to_cmdline(role_argc, role_argv);
+			cmd_free_argv(role_argc, role_argv);
 		} else {
 			/*
 			 * Login shell. pwsh and Windows PowerShell print a
@@ -752,6 +767,17 @@ spawn_pane(struct spawn_context *sc, char **cause)
 	if (new_wp->argc == 1 &&
 	    pane_line_words(new_wp->argv[0], &argc, &argvp) == 0) {
 		execvp(argvp[0], argvp);
+		_exit(1);
+	}
+	/*
+	 * The world's own shell: its file with the role, and a shell line as the
+	 * one word after -c.
+	 */
+	if (shell_is_world(new_wp->shell) &&
+	    world_shell_words(new_wp->argc == 1 ? new_wp->argv[0] : NULL,
+	    &argc, &argv) == 0) {
+		argvp = cmd_copy_argv(argc, argv);
+		execv(argvp[0], argvp);
 		_exit(1);
 	}
 	cp = strrchr(new_wp->shell, '/');

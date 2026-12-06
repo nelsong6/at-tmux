@@ -77,9 +77,78 @@ usage(int status)
 }
 
 #ifdef _WIN32
-/* The at system's shell, used when whoever started the server names none. */
+/*
+ * The shell of a server that isn't a world (this crate's own test program),
+ * used when whoever started it names none.
+ */
 #define AT_DEFAULT_SHELL "C:/Program Files/PowerShell/7/pwsh.exe"
 #endif
+
+/*
+ * The world's own shell (ORD-45): the role of that name in the world's file,
+ * which default-shell names by the one word. A pane, respawn or popup given no
+ * program starts it as "<world file>" shell (world_shell_words), so it needs no
+ * link on disk and is always this build's. A program set as default-shell is
+ * started as before.
+ */
+#define WORLD_SHELL "shell"
+
+int
+shell_is_world(const char *shell)
+{
+	return (shell != NULL && strcmp(shell, WORLD_SHELL) == 0);
+}
+
+/*
+ * The words that start the world's shell, then -c and line when line isn't
+ * NULL (a pane's one command line with shell syntax). Where the world was
+ * installed, its name is a link beside the world's file (shell.exe; a symlink
+ * on Linux and macOS), and the shell starts as that, so the pane's program is
+ * named shell (pane_current_command); where it wasn't (a build folder), it
+ * starts as the world's file with the role.
+ */
+int
+world_shell_words(const char *line, int *argc, char ***argv)
+{
+	char	 self[PATH_MAX], link[PATH_MAX], *slash;
+#ifdef _WIN32
+	char	*back;
+#endif
+
+	if (platform_self_path(self, sizeof self) != 0)
+		return (-1);
+	*argc = 0;
+	*argv = NULL;
+	strlcpy(link, self, sizeof link);
+	slash = strrchr(link, '/');
+#ifdef _WIN32
+	back = strrchr(link, '\\');
+	if (back != NULL && (slash == NULL || back > slash))
+		slash = back;
+#endif
+	if (slash != NULL) {
+		slash[1] = '\0';
+#ifdef _WIN32
+		strlcat(link, WORLD_SHELL ".exe", sizeof link);
+#else
+		strlcat(link, WORLD_SHELL, sizeof link);
+#endif
+	}
+	if (slash != NULL && access(link, X_OK) == 0)
+		cmd_append_argv(argc, argv, link);
+	else {
+		cmd_append_argv(argc, argv, self);
+		cmd_append_argv(argc, argv, WORLD_SHELL);
+	}
+	if (line != NULL) {
+		cmd_append_argv(argc, argv, "-c");
+		cmd_append_argv(argc, argv, line);
+	}
+	/* Ended by NULL, as cmd_copy_argv's are. */
+	*argv = xreallocarray(*argv, *argc + 1, sizeof **argv);
+	(*argv)[*argc] = NULL;
+	return (0);
+}
 
 static const char *
 getshell(void)
@@ -87,6 +156,12 @@ getshell(void)
 #ifdef _WIN32
 	const char	*shell;
 
+	/*
+	 * In a world, its own shell: a shell from the PC (the caller's SHELL,
+	 * pwsh, cmd) is a guest there (kb ordos-shells-not-trusted).
+	 */
+	if (platform_world_file() != NULL)
+		return (WORLD_SHELL);
 	shell = getenv("SHELL");
 	if (shell != NULL && *shell != '\0')
 		return (shell);
@@ -100,6 +175,8 @@ getshell(void)
 	struct passwd	*pw;
 	const char	*shell;
 
+	if (platform_world_file() != NULL)
+		return (WORLD_SHELL);
 	shell = getenv("SHELL");
 	if (checkshell(shell))
 		return (shell);
@@ -117,6 +194,8 @@ checkshell(const char *shell)
 {
 	if (shell == NULL || *shell == '\0')
 		return (0);
+	if (shell_is_world(shell))
+		return (platform_world_file() != NULL);
 #ifdef _WIN32
 	if (*shell == '/') {
 		log_debug("ignoring Unix shell path \"%s\" on Windows", shell);

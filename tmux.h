@@ -1883,6 +1883,8 @@ extern int		 ptm_fd;
 extern int		 server_keep_empty;
 extern const char	*shell_command;
 int		 checkshell(const char *);
+int		 shell_is_world(const char *);
+int		 world_shell_words(const char *, int *, char ***);
 char 		*shell_argv0(const char *, int);
 const char	*sig2name(int);
 const char	*find_cwd(void);

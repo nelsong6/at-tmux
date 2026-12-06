@@ -127,6 +127,8 @@ job_run(const char *cmd, int argc, char **argv, struct environ *e,
 	struct environ	 *env;
 	pid_t		  pid;
 	u_int		  queue_id = 0;
+	int		  world_argc = 0;
+	char		**world_argv = NULL;
 #ifdef _WIN32
 	int		  out[2];
 	const char	 *shell;
@@ -169,6 +171,16 @@ job_run(const char *cmd, int argc, char **argv, struct environ *e,
 		shell = options_get_string(oo, "default-shell");
 		if (!checkshell(shell))
 			shell = _PATH_BSHELL;
+	}
+	/*
+	 * A popup's command for the world's own shell: its file, the role, -c
+	 * and the command as one word, started as a program's words.
+	 */
+	if (cmd != NULL && shell_is_world(shell) &&
+	    world_shell_words(cmd, &world_argc, &world_argv) == 0) {
+		argc = world_argc;
+		argv = world_argv;
+		cmd = NULL;
 	}
 	argv0 = shell_argv0(shell, 0);
 
@@ -227,6 +239,7 @@ job_run(const char *cmd, int argc, char **argv, struct environ *e,
 		job->cmd = xstrdup(cmd);
 	else
 		job->cmd = cmd_stringify_argv(argc, argv);
+	cmd_free_argv(world_argc, world_argv);
 	job->pid = pid;
 	job->status = 0;
 
@@ -341,6 +354,7 @@ job_run(const char *cmd, int argc, char **argv, struct environ *e,
 		job->cmd = xstrdup(cmd);
 	else
 		job->cmd = cmd_stringify_argv(argc, argv);
+	cmd_free_argv(world_argc, world_argv);
 	job->pid = pid;
 	if (flags & JOB_PTY)
 		strlcpy(job->tty, tty, sizeof job->tty);
@@ -376,6 +390,7 @@ fail:
 #endif
 	environ_free(env);
 	free(argv0);
+	cmd_free_argv(world_argc, world_argv);
 	return (NULL);
 }
 

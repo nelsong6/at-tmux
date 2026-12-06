@@ -615,6 +615,9 @@ pane_shell_words(u_int id, int *argc, char ***argv)
 
 	if (wp == NULL || wp->argc != 1 || wp->shell == NULL)
 		return (-1);
+	/* The world's shell: its file, the role, -c and the line (spawn.c). */
+	if (shell_is_world(wp->shell))
+		return (world_shell_words(wp->argv[0], argc, argv));
 	*argc = 3;
 	*argv = xcalloc(4, sizeof **argv);
 	(*argv)[0] = xstrdup(wp->shell);

@@ -459,7 +459,10 @@ cmd_display_popup_exec(struct cmd *self, struct cmdq_item *item)
 			shell = options_get_string(s->options, "default-shell");
 			if (!checkshell(shell))
 				shell = _PATH_BSHELL;
-			cmd_append_argv(&argc, &argv, shell);
+			/* The world's own shell is its file with the role. */
+			if (!shell_is_world(shell) ||
+			    world_shell_words(NULL, &argc, &argv) != 0)
+				cmd_append_argv(&argc, &argv, shell);
 		} else
 			args_to_vector(args, &argc, &argv);
 
