@@ -131,7 +131,7 @@ static KEYS: CommandEntry = CommandEntry {
 };
 
 fn keys_exec(core: &mut Core, item: &mut Item) -> CmdResult {
-    let record_press = matches!(&item.request, Request::FlightKeys(k) if k.record_press);
+    let record_press = matches!(item.request(), Some(Request::FlightKeys(k)) if k.record_press);
     if record_press {
         key_pressed(core, needs::timer_ms(), None);
     } else {
@@ -150,12 +150,43 @@ pub fn register(registry: &mut Registry) {
         .unwrap_or_else(|e| panic!("{e}"));
     registry.options(&OPTIONS);
     registry.listen(Box::new(listener));
+    registry.timers.push((TIMER_KIND, |core, _| timer_fired(core)));
+    registry.draw_taps.push(ordos_sessions::registry::DrawTap {
+        wanted: |_, _| tap_wanted(),
+        sent: |core, c, data| tap_sent(core, c, data),
+        sent_window: |core, c, data| tap_sent_window(core, c, data),
+        discarded: |core, c, n| tap_discarded(core, c, n),
+    });
+    registry.flight = Some(ordos_sessions::registry::FlightQuery {
+        ended: |pid, since| {
+            use ordos_sessions::registry::EndingHow as H;
+            let (how, report, reason) = ended(pid as i64, since);
+            let how = match how {
+                EndingHow::Unknown => H::Unknown,
+                EndingHow::Killed => H::Killed,
+                EndingHow::Crashed => H::Crashed,
+                EndingHow::Windows => H::Windows,
+                EndingHow::SignedIn => H::SignedIn,
+            };
+            (how, report, reason)
+        },
+        signed_in,
+    });
 }
+
+/// The kind flight's timer fires as (Source::Timer { kind, .. }).
+pub const TIMER_KIND: u8 = 32;
 
 fn listener(core: &mut Core, event: &Event) {
     match event {
-        Event::ServerStarted => started(core),
-        Event::ServerEnding => end(&needs::ending_why(core)),
+        Event::ServerStarted { .. } => started(core),
+        Event::ServerEnding { why, .. } => end(why),
+        Event::Crashing { why } => crashed(why),
+        Event::FormatExpanding { format } => expanding(format),
+        Event::ClientSession { client, session, first } => {
+            client_session(core, *client, *session, *first)
+        }
+        Event::KeyPressed { at, foreground } => key_pressed(core, *at, *foreground),
         Event::LoopPass => {
             if let Some(r) = record().as_mut() {
                 r.worked(unix_now());
