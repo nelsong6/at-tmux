@@ -7,22 +7,7 @@
 use crate::ids::ClientId;
 use crate::screen::Cell;
 
-/// A pane's theme as the terminals report it (enum client_theme).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Theme {
-    #[default]
-    Unknown,
-    Light,
-    Dark,
-}
-
-/// The pane flags input.c sets or clears (PANE_STYLECHANGED, PANE_THEMECHANGED, PANE_REDRAW).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PaneFlag {
-    StyleChanged,
-    ThemeChanged,
-    Redraw,
-}
+use crate::objects::pane::Theme;
 
 pub trait Target {
     // --- Writing the screen (screen-write.c) ---
@@ -124,8 +109,8 @@ pub trait Target {
     // --- The pane or popup (S3, S4, S6) ---
     /// input.c's `wp != NULL`: a pane, not a popup or copy mode's backing screen.
     fn is_pane(&self) -> bool;
-    /// options_get_number(wp->options, name), the pane's options with inheritance. Asked only
-    /// of a pane, except cursor-style, which a popup asks of the global options.
+    /// options_get_number(wp->options, name), the pane's options with inheritance; asked only
+    /// of a pane.
     fn pane_option(&self, name: &str) -> i64;
     /// options_get_number(global_options, name).
     fn global_option(&self, name: &str) -> i64;
@@ -148,8 +133,9 @@ pub trait Target {
     fn palette_clear(&mut self);
     fn palette_set_fg(&mut self, colour: i32);
     fn palette_set_bg(&mut self, colour: i32);
-    fn pane_flag_set(&mut self, flag: PaneFlag);
-    fn pane_flag_clear(&mut self, flag: PaneFlag);
+    /// Sets or clears the pane's PANE_* flags (STYLECHANGED, THEMECHANGED, REDRAW).
+    fn pane_flags_set(&mut self, flags: u32);
+    fn pane_flags_clear(&mut self, flags: u32);
     /// window_pane_get_theme.
     fn theme(&self) -> Theme;
     fn set_last_theme(&mut self, theme: Theme);

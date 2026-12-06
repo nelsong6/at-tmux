@@ -30,7 +30,8 @@ mod tests;
 
 use consts::*;
 pub use requests::{request_cancel, request_reply, RequestReply};
-pub use target::{PaneFlag, Target, Theme};
+pub use target::Target;
+use crate::objects::pane::Theme;
 
 use crate::screen::Cell;
 

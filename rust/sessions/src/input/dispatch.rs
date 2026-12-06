@@ -2,7 +2,8 @@
 //! input_csi_dispatch and its helpers for modes, window operations and SGR).
 
 use super::consts::*;
-use super::{InputParser, Param, Target, Theme, INPUT_DISCARD, INPUT_LAST};
+use super::{InputParser, Param, Target, INPUT_DISCARD, INPUT_LAST};
+use crate::objects::pane::{Theme, PANE_REDRAW, PANE_THEMECHANGED};
 
 /// The ESC sequences tmux knows (input_esc_table), by final byte and intermediates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,6 +182,7 @@ impl InputParser {
         if cx >= sx.wrapping_sub(1) {
             return;
         }
+        let last = sx.wrapping_sub(1);
         let line = t.cy() + t.hsize();
         let first = t.cell_at(cx, line);
         let mut has_content = false;
@@ -195,7 +197,7 @@ impl InputParser {
             if t.tab_is_set(cx) {
                 break;
             }
-            if cx >= sx - 1 {
+            if cx >= last {
                 break;
             }
         }
@@ -556,13 +558,13 @@ impl InputParser {
                 2031 => {
                     t.mode_clear(MODE_THEME_UPDATES);
                     if t.is_pane() {
-                        t.pane_flag_clear(super::PaneFlag::ThemeChanged);
+                        t.pane_flags_clear(PANE_THEMECHANGED);
                     }
                 }
                 2026 => {
                     t.stop_sync();
                     if t.is_pane() {
-                        t.pane_flag_set(super::PaneFlag::Redraw);
+                        t.pane_flags_set(PANE_REDRAW);
                     }
                 }
                 _ => {}
@@ -624,7 +626,7 @@ impl InputParser {
                     if t.is_pane() {
                         let theme = t.theme();
                         t.set_last_theme(theme);
-                        t.pane_flag_clear(super::PaneFlag::ThemeChanged);
+                        t.pane_flags_clear(PANE_THEMECHANGED);
                     }
                 }
                 2026 => t.start_sync(),
@@ -683,13 +685,13 @@ impl InputParser {
                 }
                 14 => {
                     if pane {
-                        let text = format!("\x1b[4;{};{}t", y * ypixel, x * xpixel);
+                        let text = format!("\x1b[4;{};{}t", y.wrapping_mul(ypixel), x.wrapping_mul(xpixel));
                         self.reply(t, true, text.as_bytes());
                     }
                 }
                 15 => {
                     if pane {
-                        let text = format!("\x1b[5;{};{}t", y * ypixel, x * xpixel);
+                        let text = format!("\x1b[5;{};{}t", y.wrapping_mul(ypixel), x.wrapping_mul(xpixel));
                         self.reply(t, true, text.as_bytes());
                     }
                 }
@@ -928,7 +930,7 @@ impl InputParser {
         }
         let theme = t.theme();
         t.set_last_theme(theme);
-        t.pane_flag_clear(super::PaneFlag::ThemeChanged);
+        t.pane_flags_clear(PANE_THEMECHANGED);
         match theme {
             Theme::Dark => self.reply(t, false, b"\x1b[?997;1n"),
             Theme::Light => self.reply(t, false, b"\x1b[?997;2n"),
