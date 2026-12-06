@@ -922,7 +922,11 @@ fn set_status_exec(core: &mut Core, item: &mut Item) -> CmdResult {
         return CmdResult::Error;
     };
     let Ok(state) = status_value(status) else {
-        let name = WorkStatus::try_from(status).map_or("", |w| w.as_str_name());
+        // As a person writes a status: its word in lower case, or the number a tool sent.
+        let name = WorkStatus::try_from(status).map_or_else(
+            |_| status.to_string(),
+            |w| w.as_str_name().trim_start_matches("WORK_STATUS_").to_ascii_lowercase(),
+        );
         item.error(&format!("unknown status {name}: working, waiting, attention or done"));
         return CmdResult::Error;
     };
@@ -1089,7 +1093,7 @@ mod tests {
         assert_eq!(
             out,
             [crate::command::queue::Out::Error(
-                "unknown status NONE: working, waiting, attention or done".to_string()
+                "unknown status none: working, waiting, attention or done".to_string()
             )]
         );
     }
