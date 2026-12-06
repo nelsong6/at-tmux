@@ -18,6 +18,7 @@ pub mod process;
 pub mod pty;
 pub mod reactor;
 pub mod signal;
+pub mod system;
 pub mod terminfo;
 pub mod tty;
 #[cfg(windows)]
