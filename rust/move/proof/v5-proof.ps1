@@ -4,7 +4,7 @@
 #   v5-proof.ps1 -OldDir <installed C release folder> -Dev <ordos-dev.exe> -Probe <move-proof.exe>
 #       -Tool <v5-proof-tool.exe (proof/v5-tool)> -Pty <ordos entry/regress/win32-pty.ps1>
 #       -ConPty <a build-fetched conpty folder> -Root <run folder> [-ScrollLines 3000]
-# Run it from a folder Defender skips (the sessions' Tempaude scratch), and never copy the
+# Run it from a folder Defender skips (the sessions' Temp\claude scratch), and never copy the
 # release's own files: Defender convicts copies of its conpty.dll (kb defender-exclusions).
 param(
     [Parameter(Mandatory)][string]$OldDir,
