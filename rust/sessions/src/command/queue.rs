@@ -222,6 +222,14 @@ impl Item {
             .is_some_and(|s| s.answer.is_some())
     }
 
+    /// The tool request this item's commands answer, by its number (R2 holds it).
+    pub fn answer_request(&self, core: &crate::Core) -> Option<u64> {
+        core.queue
+            .states
+            .get(&self.state)
+            .and_then(|s| s.answer.as_ref().map(|(n, _)| *n))
+    }
+
     /// What a menu, prompt or delayed action keeps to run later as this item's commands
     /// would: its current target, event and flags (never its tool's answer).
     pub fn origin(&self, core: &crate::Core) -> Origin {
