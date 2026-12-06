@@ -176,7 +176,7 @@ lock: only the pieces and at-tmux name them).
 | ordos/sessions | 157 C files, CMake, the C regress | `rust/sessions` at the root as `ordos-sessions` | docs/ stays; the C regress scripts go (T1's branch replaces them in ordos) |
 | ordos/roles | 10 C files | `rust/roles` as `ordos-roles` | |
 | ordos/requests | 3 C files | `rust/requests` as `ordos-requests` | |
-| ordos/window | `link/` (C, crate `ordos-window`) beside the window app | `rust/window-link` into `link/`, renamed `ordos-window` (decision 1: crates carry the piece's name) | the window app (rioterm) is untouched; it uses the language's Rust only |
+| ordos/window | `link/` (C, crate `ordos-window`) beside the window app | `rust/window-link` (crate `ordos-window`, the piece's name since 2026-12-06) into `link/` | the window app (rioterm) is untouched; it uses the language's Rust only |
 | ordos/flight | 5 C files | `rust/flight` as `ordos-flight` | |
 | ordos/move | 3 C files | `rust/move` as `ordos-move` | |
 | ordos/language | `gen/c`, `src/at_protocol.c`, the C build in `gen/rust/build.rs` | branch `ord-45-l1-language` merged to main: the C goes, `gen/rust`'s build.rs only reads the language's commit (`VERSION`) | the window's C link was the C's last user besides the pieces |

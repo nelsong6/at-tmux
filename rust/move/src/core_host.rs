@@ -253,7 +253,7 @@ impl Host for CoreHost<'_> {
         ordos_sessions::waits::waited(self.core, token, answer.map(move_answer));
     }
     fn windows_coming(&mut self, n: u32) {
-        ordos_window_link::raise::move_coming(self.core, n);
+        ordos_window::raise::move_coming(self.core, n);
     }
 
     fn pane_option(&self, pane: PaneId, name: &str) -> Option<String> {

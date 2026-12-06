@@ -220,7 +220,7 @@ dependencies = [
  "ordos-requests",
  "ordos-roles",
  "ordos-sessions",
- "ordos-window-link",
+ "ordos-window",
  "prost",
  "windows-sys",
 ]
@@ -246,7 +246,7 @@ dependencies = [
  "ordos-requests",
  "ordos-roles",
  "ordos-sessions",
- "ordos-window-link",
+ "ordos-window",
  "prost",
 ]
 
@@ -294,7 +294,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "ordos-window-link"
+name = "ordos-window"
 version = "0.1.0"
 dependencies = [
  "at-language",
