@@ -141,22 +141,25 @@ pub(crate) fn style_option(core: &Core, pane: PaneId, name: &str) -> Cell {
 }
 
 /// copy-mode-position-format expanded for the pane with copy mode's own fields added
-/// (format_create_defaults with the mode's formats, then format_expand, S4). None when the
-/// option is empty.
+/// (format_create_defaults, which adds the mode's formats, then format_expand): the mode is
+/// out of the pane while it draws, so it gives its fields itself. None when empty.
 pub(crate) fn position_format(core: &Core, pane: PaneId, fields: &[(&'static str, String)]) -> Option<String> {
     let place = crate::options::Place::Pane(pane);
     let template = crate::options::get_string(core, place, "copy-mode-position-format");
     if template.is_empty() {
         return None;
     }
-    let _ = fields;
-    todo!("S4: format_expand with a mode's fields added (the pane's mode is out of the pane while it draws)")
+    let tab = core.pane(pane).map(|p| p.tab);
+    let ctx = crate::format::Context { pane: Some(pane), tab, ..Default::default() };
+    let extra: Vec<(&str, String)> = fields.iter().map(|(k, v)| (*k, v.clone())).collect();
+    let expanded = crate::format::expand_with(core, &ctx, &extra, template);
+    (!expanded.is_empty()).then_some(expanded)
 }
 
-/// format_draw(ctx, gc, sx, text) at the top left of the view (format-draw.c, S4).
+/// format_draw(ctx, gc, sx, text) from the top left of the view, through S8b's writers.
 pub(crate) fn format_draw(s: &mut Screen, y: u32, gc: &Cell, sx: u32, text: &str) {
-    let _ = (s, y, gc, sx, text);
-    todo!("S4: format_draw")
+    crate::ui::seams::cursor_move(s, 0, y);
+    crate::ui::seams::format_draw(s, gc, sx, text, None);
 }
 
 /// Cells written into a row of the mode's screen as screen_write_cell writes them: padding
