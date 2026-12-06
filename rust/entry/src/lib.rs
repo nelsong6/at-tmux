@@ -12,6 +12,7 @@ pub mod state;
 
 /// Registers every piece, then the built-ins, before the server starts.
 pub fn register_all(core: &mut ordos_sessions::Core) {
+    let at_world = state::is_at_world(core);
     let registry = &mut core.registry;
     ordos_sessions::commands::register(registry);
     for h in ordos_sessions::restore::set::handlers() {
@@ -22,9 +23,10 @@ pub fn register_all(core: &mut ordos_sessions::Core) {
     ordos_flight::register(registry);
     ordos_window_link::register(registry);
     // The move (R5) registers here when it lands.
-    defaults::register(registry);
+    defaults::register(registry, at_world);
     handlers::register(registry);
     registry.listen(Box::new(handlers::keep_alive_primary));
+    registry.listen(Box::new(handlers::at_world_started));
     if let Err(e) = ordos_roles::register(core) {
         panic!("registering roles: {e}");
     }

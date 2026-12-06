@@ -1216,16 +1216,45 @@ pub fn keep_alive_primary(core: &mut Core, event: &ordos_sessions::events::Event
     }
 }
 
-/// Only the person's own world (at-defaults' AT_SERVER blocks): fzt-automate's resident copy
-/// started with the server so the at menu opens with no program starting; the session set's
-/// folder; Win (summon: the at menu and the system session when the window is in front, else
-/// close a resting at menu and raise the window), Ctrl+Win and desktop Alt+Tab, each through
-/// window raise; then the programs the world keeps running (roles' program table).
-pub fn at_world_startup(core: &mut Core) {
-    if !is_at_world(core) {
+/// Win's summon in the person's own world (at-defaults' global Win binding): with the world's
+/// window in front, the at menu and the system session; else a resting at menu its client
+/// marked done (@at-menu-done, ATT-45) is closed first, and the window comes forward.
+fn win_summon(core: &mut Core, item: &mut Item) -> CmdResult {
+    if item.terminal_foreground == Some(true) {
+        let r = at_menu(core, item, None);
+        Queue::insert_after(core, item, vec![act(R::SessionSystem(Default::default()))]);
+        return r;
+    }
+    let client = item.client.and_then(|c| core.client(c)).map(|c| c.name.clone());
+    let done = global_string(core, Place::Server, "@at-menu-done");
+    let mut actions = Vec::new();
+    if client.is_some() && done == client {
+        let _ = options::remove_or_default(core, Place::Server, "@at-menu-done", None);
+        actions.push(act(R::PopupOpen(l::PopupOpen {
+            close_existing: true,
+            ..Default::default()
+        })));
+    }
+    actions.push(act(R::WindowRaise(Default::default())));
+    run(core, item, actions)
+}
+
+/// The programs the world keeps running, started once a world (@at-programs-started), held by
+/// the session set's restore as at_programs_start was.
+fn start_programs(core: &mut Core, item: &mut Item) -> CmdResult {
+    ordos_roles::programs::start_all(core);
+    CmdResult::Normal
+}
+
+/// The at world's start (at-defaults' AT_SERVER blocks): fzt-automate's resident copy so the
+/// at menu opens with no program starting, and the programs' starts queued behind the
+/// restore. Its global bindings and @session-set-dir are defaults (defaults.rs).
+pub fn at_world_started(core: &mut Core, event: &ordos_sessions::events::Event) {
+    if !matches!(event, ordos_sessions::events::Event::ServerStarted { .. }) || !is_at_world(core) {
         return;
     }
-    todo!("E1 with R1 and R3: role start -S fzt-automate; @session-set-dir; the global and global-no-client tables' Win, C-Win, M-Tab, M-BTab bindings (handlers win-summon, window-raise from R3); roles' program table starts once (@at-programs-started)")
+    let _ = ordos_roles::resident::prepare(core, FZT_AUTOMATE.0);
+    ordos_sessions::restore::set::queue_started(core, vec![handler("start-programs")]);
 }
 
 // ---------------------------------------------------------------------------- the table
@@ -1260,6 +1289,8 @@ pub const HANDLERS: &[Handler] = &[
     Handler { name: "copy-mode-repeat", note: "A repeat count in copy mode", tags: "", listed: false, run: copy_mode_repeat },
     Handler { name: "new-session-prompt", note: "A new session, named at a prompt", tags: "", listed: false, run: new_session_prompt },
     Handler { name: "rename-tab", note: "Rename the window", tags: "", listed: false, run: rename_tab },
+    Handler { name: "win-summon", note: "Summon the world's window, or open the at menu over it", tags: "", listed: false, run: win_summon },
+    Handler { name: "start-programs", note: "Start the programs the world keeps running", tags: "", listed: false, run: start_programs },
 ];
 
 pub fn register(registry: &mut ordos_sessions::registry::Registry) {
