@@ -88,6 +88,29 @@ pub fn duplicate_into(h: HANDLE, target: HANDLE) -> std::io::Result<u64> {
     Ok(out as usize as u64)
 }
 
+/// Closes the copy [`duplicate_into`] made in process `target`, by its value there
+/// (DuplicateHandle with DUPLICATE_CLOSE_SOURCE and no target).
+pub fn close_in(target: HANDLE, value: u64) -> std::io::Result<()> {
+    use windows_sys::Win32::Foundation::DUPLICATE_CLOSE_SOURCE;
+    // SAFETY: closes a handle in `target`, which was opened with PROCESS_DUP_HANDLE; nothing
+    // is made here.
+    let ok = unsafe {
+        DuplicateHandle(
+            target,
+            value as usize as HANDLE,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            0,
+            0,
+            DUPLICATE_CLOSE_SOURCE,
+        )
+    };
+    if ok == 0 {
+        return Err(last_error());
+    }
+    Ok(())
+}
+
 /// A handle value another process gave this one (the move's), now this one's to own.
 pub fn adopt(value: u64) -> Option<OwnedHandle> {
     owned(value as usize as HANDLE)

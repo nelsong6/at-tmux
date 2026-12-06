@@ -648,7 +648,17 @@ pub fn pane_job_hand(core: &mut crate::Core, pane: PaneId, to: u32) -> Result<(S
 
 /// Not moved after all: the job taken back and the copy given closed.
 pub fn pane_job_take_back(core: &mut crate::Core, pane: PaneId, to: u32, job: &(String, u64)) {
-    todo!("P1: win32_pane_job_keep_named and closing the copy given to {to}")
+    #[cfg(windows)]
+    {
+        if let Some(pid) = core.pane(pane).and_then(|wp| wp.pid) {
+            ordos_platform::jobs::keep_named(pid, &job.0);
+        }
+        if let Ok(child) = ordos_platform::process::Process::open(to) {
+            ordos_platform::jobs::close_given(&child, job.1);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (core, pane, to, job);
 }
 
 /// win32_pane_job_take: hold the job handed with a moved pane.
