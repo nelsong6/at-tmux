@@ -340,7 +340,7 @@ pub fn tab_offset_timer_cancel(core: &mut Core, t: TabId) {
 
 /// cmdq_running's CMDQ_STATE_NOHOOKS: the command running asked for no hooks.
 pub fn running_without_hooks(core: &Core) -> bool {
-    pending!(false, "S5: cmdq_running + CMDQ_STATE_NOHOOKS")
+    crate::command::queue::Queue::running_without_hooks(core)
 }
 
 /// notify_add's cmdq_append of notify_callback: queue the hook `name` with this target, to

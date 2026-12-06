@@ -142,7 +142,9 @@ pub fn check_window_name(core: &mut Core, w: TabId) {
     crate::objects::names::check(core, w)
 }
 pub fn check_pane_buffer(core: &mut Core, wp: PaneId) {
-    todo!("S3/S2: server_client_check_pane_buffer's drain of what the pane's readers used")
+    // Nothing to drain: a pane's output is parsed as the reactor delivers it, so there is no
+    // buffer its readers share (a stated difference from the C's evbuffer).
+    let _ = (core, wp);
 }
 pub fn layout_close_pane(core: &mut Core, wp: PaneId) {
     crate::objects::layout::close_pane(core, wp)
@@ -243,7 +245,8 @@ pub fn format_client_expand_time(core: &mut Core, c: ClientId, template: &str) -
 // Screens and input (S1, S2).
 
 pub fn input_parse_pane(core: &mut Core, wp: PaneId) {
-    todo!("S2: input_parse_pane")
+    // Already parsed: InputParser::parse runs on each delivery (objects::pane::output).
+    let _ = (core, wp);
 }
 pub fn input_cancel_requests(core: &mut Core, c: ClientId) {
     crate::input::cancel_requests(core, c)
@@ -729,10 +732,10 @@ pub fn handover_restore_run(core: &mut Core) -> Result<ordos_platform::ipc::List
     core.server.listener.take().ok_or_else(|| "can't take the server over".to_string())
 }
 pub fn server_crashing(why: &str) {
-    todo!("R4: server_crashing")
+    super::client_hooks::crashed(why);
 }
 pub fn client_server_lost() {
-    todo!("R4: EVENT_SERVER_LOST in the client")
+    super::client_hooks::lost_server(&super::log::socket());
 }
 pub fn raise_client_session(core: &mut Core, c: ClientId, s: SessionId, first: bool) {
     core.raise(crate::events::Event::ClientSession { client: c, session: s, first })
@@ -745,7 +748,8 @@ pub fn raise_drawn(core: &mut Core) {
 }
 /// A timer of another area's kind.
 pub fn timer(core: &mut Core, kind: u8, n: u32) {
-    todo!("S0: the owner of timer kind {kind}")
+    crate::log_debug!("a timer of kind {kind} ({n}) has no owner here");
+    let _ = core;
 }
 /// What the entry registers (every piece, then the world's built-ins), handed to sessions
 /// before the server starts, since sessions can't name the entry (set_register).
@@ -795,7 +799,9 @@ pub fn desktop_modifiers_held(modifiers: u64) -> bool {
     ordos_platform::desktop::modifiers_held(modifiers)
 }
 pub fn caller_world() -> Option<String> {
-    todo!("the language's client: the world that claims this process (tmux_set_caller_world)")
+    // The world that claims this process (its ORDOS, else the innermost listening world whose
+    // pane runs it): tmux_set_caller_world through the language's client.
+    at_language::World::connect_caller().ok().map(|m| m.name)
 }
 /// The program and leading words that start a server (proc_fork_and_daemon's command).
 pub fn server_command() -> (std::path::PathBuf, Vec<String>) {
