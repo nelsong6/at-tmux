@@ -6,6 +6,8 @@ import re, shutil, sys, tomllib
 from pathlib import Path
 
 rust, out = Path(sys.argv[1]), Path(sys.argv[2])
+# --lib-tests: the pieces' library unit tests on (the follow-up after the landing).
+LIB_TESTS = "--lib-tests" in sys.argv[3:]
 ws = tomllib.loads((rust / "Cargo.toml").read_text(encoding="utf-8"))
 deps = ws["workspace"]["dependencies"]
 pkg = ws["workspace"]["package"]
@@ -57,10 +59,13 @@ def standalone(text):
 def tests_off(text):
     """The set lands with the pieces' tests off (Nelson, 2026-12-06; PLAN 4): built, none run."""
     text = re.sub(r"^(\[package\]\n(?:(?!\n\[).)*?)(\n\n|\n(?=\[))", lambda m: m[1] + "\nautotests = false\nautobenches = false" + m[2], text, count=1, flags=re.S)
+    # The library's unit tests pass (763 of 763 on 2026-12-06) and stay on; doctests and the
+    # integration tests (which start servers and consoles) come back as their fixes land.
+    lib_tests = "" if LIB_TESTS else "test = false\n"
     if re.search(r"^\[lib\]$", text, flags=re.M):
-        text = re.sub(r"^\[lib\]$", "[lib]\ntest = false\ndoctest = false", text, count=1, flags=re.M)
+        text = re.sub(r"^\[lib\]$", "[lib]\n" + lib_tests + "doctest = false", text, count=1, flags=re.M)
     else:
-        text = re.sub(r"^(\[package\](?:(?!\n\[).)*?\n)(?=\n|\[)", lambda m: m[1] + "\n[lib]\ntest = false\ndoctest = false\n", text, count=1, flags=re.S)
+        text = re.sub(r"^(\[package\](?:(?!\n\[).)*?\n)(?=\n|\[)", lambda m: m[1] + "\n[lib]\n" + lib_tests + "doctest = false\n", text, count=1, flags=re.S)
     text = re.sub(r"^\[\[(bin|test)\]\]$", lambda m: f"[[{m[1]}]]\ntest = false", text, flags=re.M)
     return text
 
