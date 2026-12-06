@@ -890,16 +890,24 @@ pub fn program_exited(core: &mut Core, popup: u64, wait_status: i32, output: &[u
 
 /// The same with the status worked out (an exit code, or the signal that ended it).
 pub fn program_ended(core: &mut Core, popup: u64, status: i32, output: &[u8]) {
+    let mut resident = None;
     let Some(close) = with(core, popup, |_, pd| {
         pd.status = status;
         pd.output.extend_from_slice(output);
-        pd.program = None;
+        if let Some(Program::Resident(menu)) = pd.program.take() {
+            resident = Some(menu);
+        }
         pd.flags & CLOSEEXIT != 0
             || (pd.flags & CLOSEEXITZERO != 0 && pd.status == 0)
             || (pd.flags & CLOSEEXITCANCEL != 0 && (pd.status == 0 || pd.status == 130))
     }) else {
         return;
     };
+    // A resident's menu that ended is still its provider's to close (resident_close): the
+    // menu is forgotten and its resident, if replaced, can end; the popup holds no program now.
+    if let Some(menu) = resident {
+        with_provider(core, |p, core| p.stop(core, menu));
+    }
     if close {
         if let Some(c) = core.ui.popups.get(&popup).map(|pd| pd.c) {
             seams::clear_overlay(core, c);
