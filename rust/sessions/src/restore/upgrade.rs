@@ -1748,6 +1748,11 @@ impl handover::HandoverPart for PlatformPart {
             if let Some(fd) = std::str::from_utf8(&pipes.listen).ok().and_then(|s| s.parse().ok()) {
                 core.restore.handover.keep_fd(fd);
             }
+        } else {
+            // The jobs' completion port, which they tell and no other, with the process records
+            // and the moved panes' jobs that tell another server's (win32_pane_names_export).
+            core.restore.handover.platform.clear();
+            seams::pane_names_export(core);
         }
         let records: Vec<(String, String)> = core.restore.handover.platform.clone().into_iter().collect();
         w.u32(records.len() as u32);

@@ -679,6 +679,19 @@ pub fn pane_job_take(core: &mut crate::Core, pid: u32, job: &str, handle: u64) {
     ordos_platform::jobs::take(pid, job, handle);
 }
 
+/// win32_pane_names_export: the names port copied into the new build, with the jobs' records,
+/// as the hand-over's platform records (P1).
+pub fn pane_names_export(core: &mut crate::Core) {
+    #[cfg(windows)]
+    {
+        let Some(to) = core.restore.handover.child.pid else { return };
+        let Ok(child) = ordos_platform::process::Process::open(to) else { return };
+        ordos_platform::jobs::names_export(&child, &mut core.restore.handover);
+    }
+    #[cfg(not(windows))]
+    let _ = core;
+}
+
 /// win32_pane_names_import: the names port and the jobs' records taken from the hand-over's
 /// platform records (P1).
 pub fn pane_names_import(core: &mut crate::Core) {
