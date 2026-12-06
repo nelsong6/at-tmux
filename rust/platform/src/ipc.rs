@@ -18,6 +18,8 @@
 
 use crate::reactor::{Input, SourceId};
 use std::io::{Read, Write};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering as Order};
 use std::sync::mpsc::{self, Sender};
 
 /// A client's connection: a loopback socket on Windows, a Unix socket elsewhere.
@@ -35,11 +37,13 @@ pub struct Connection {
     pub pid: Option<u32>,
     stream: Option<Stream>,
     out: Option<mpsc::Sender<Vec<u8>>>,
+    /// Bytes queued and not yet written (the C's connection_queued).
+    queued: Arc<AtomicUsize>,
 }
 
 impl Connection {
     fn new(stream: Stream, low_trust: bool, pid: Option<u32>) -> Connection {
-        Connection { id: 0, low_trust, pid, stream: Some(stream), out: None }
+        Connection { id: 0, low_trust, pid, stream: Some(stream), out: None, queued: Arc::default() }
     }
 
     /// Gives the connection its number and starts reading it into the loop as
@@ -70,12 +74,15 @@ impl Connection {
                 let _ = to_loop.send(Input::ClientFrame(id, None));
             })?;
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
+        let queued = self.queued.clone();
         std::thread::Builder::new()
             .name("ordos-client-out".into())
             .stack_size(64 * 1024)
             .spawn(move || {
                 for data in rx {
-                    if writer.write_all(&data).is_err() {
+                    let ok = writer.write_all(&data).is_ok();
+                    queued.fetch_sub(data.len(), Order::SeqCst);
+                    if !ok {
                         break;
                     }
                 }
@@ -87,14 +94,23 @@ impl Connection {
     /// Queues exactly these bytes for the client.
     pub fn send(&mut self, frame: &[u8]) -> std::io::Result<()> {
         match &self.out {
-            Some(tx) => tx
-                .send(frame.to_vec())
-                .map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "the client has gone")),
+            Some(tx) => {
+                self.queued.fetch_add(frame.len(), Order::SeqCst);
+                tx.send(frame.to_vec()).map_err(|_| {
+                    self.queued.fetch_sub(frame.len(), Order::SeqCst);
+                    std::io::Error::new(std::io::ErrorKind::BrokenPipe, "the client has gone")
+                })
+            }
             None => {
                 let s = self.stream.as_mut().ok_or_else(|| std::io::Error::other("closed"))?;
                 s.write_all(frame)
             }
         }
+    }
+
+    /// Bytes sent and not yet written to the client: a slow window's backlog (connection_queued).
+    pub fn queued(&self) -> usize {
+        self.queued.load(Order::SeqCst)
     }
 
     /// Ends the connection both ways: the reader sees its end.
@@ -850,12 +866,15 @@ mod os {
     use super::*;
     use std::os::fd::{AsRawFd, FromRawFd, RawFd};
     use std::os::unix::net::{UnixListener, UnixStream};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     pub struct Listener {
         listener: Option<UnixListener>,
         accept: Option<std::thread::JoinHandle<()>>,
         path: String,
         to_loop: Sender<Input>,
+        stopping: Arc<AtomicBool>,
     }
 
     fn peer_pid(s: &UnixStream) -> Option<u32> {
@@ -876,9 +895,18 @@ mod os {
         }
     }
 
-    fn accept_thread(l: UnixListener, to_loop: Sender<Input>) {
+    fn accept_thread(l: UnixListener, to_loop: Sender<Input>, stopping: Arc<AtomicBool>) {
         for s in l.incoming() {
-            let Ok(s) = s else { continue };
+            if stopping.load(Ordering::SeqCst) {
+                return;
+            }
+            let s = match s {
+                Ok(s) => s,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                // A shut-down socket fails every accept from then on.
+                Err(e) if matches!(e.raw_os_error(), Some(libc::EINVAL) | Some(libc::EBADF)) => return,
+                Err(_) => continue,
+            };
             let pid = peer_pid(&s);
             if to_loop.send(Input::Connected(Connection::new(s, false, pid))).is_err() {
                 return;
@@ -892,27 +920,38 @@ mod os {
                 if let Some(l) = &self.listener {
                     let l = l.try_clone()?;
                     let to_loop = self.to_loop.clone();
+                    self.stopping.store(false, Ordering::SeqCst);
+                    let stopping = self.stopping.clone();
                     self.accept = Some(
                         std::thread::Builder::new()
                             .name("ordos-accept".into())
                             .stack_size(64 * 1024)
-                            .spawn(move || accept_thread(l, to_loop))?,
+                            .spawn(move || accept_thread(l, to_loop, stopping))?,
                     );
                 }
             }
             Ok(())
         }
 
-        /// The socket at `path`, made owner-only (server_create_socket's umask), any stale file
-        /// there removed first.
+        /// The socket at `path`, made owner-only (server_create_socket's umask). A socket a live
+        /// server holds is refused (AddrInUse), so two clients starting one world start one
+        /// server; a stale file nobody answers on is removed first.
         pub fn listen(path: &str, to_loop: Sender<Input>) -> std::io::Result<Listener> {
-            let _ = std::fs::remove_file(path);
+            match UnixStream::connect(path) {
+                Ok(_) => {
+                    return Err(std::io::Error::new(std::io::ErrorKind::AddrInUse, "a server already listens there"));
+                }
+                Err(e) if e.raw_os_error() == Some(libc::ECONNREFUSED) => {
+                    let _ = std::fs::remove_file(path);
+                }
+                Err(_) => {}
+            }
             // SAFETY: umask around the bind, as server_create_socket did.
             let old = unsafe { libc::umask(libc::S_IXUSR | libc::S_IRWXG | libc::S_IRWXO) };
             let bound = UnixListener::bind(path);
             // SAFETY: restores the umask.
             unsafe { libc::umask(old) };
-            let mut l = Listener { listener: Some(bound?), accept: None, path: path.to_owned(), to_loop };
+            let mut l = Listener { listener: Some(bound?), accept: None, path: path.to_owned(), to_loop, stopping: Arc::default() };
             l.start()?;
             Ok(l)
         }
@@ -945,12 +984,13 @@ mod os {
                 libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
                 UnixListener::from_raw_fd(fd)
             };
-            let mut l = Listener { listener: Some(l), accept: None, path: path.to_owned(), to_loop };
+            let mut l = Listener { listener: Some(l), accept: None, path: path.to_owned(), to_loop, stopping: Arc::default() };
             l.start()?;
             Ok(l)
         }
 
         pub fn cleanup(&mut self) {
+            self.stopping.store(true, Ordering::SeqCst);
             if let Some(l) = self.listener.take() {
                 // SAFETY: shutdown wakes the accept thread's accept.
                 unsafe { libc::shutdown(l.as_raw_fd(), libc::SHUT_RDWR) };
@@ -1038,12 +1078,16 @@ mod tests {
             _ => panic!("no connection"),
         };
         assert!(!conn.low_trust);
+        // A second server for the same world is refused while this one listens.
+        assert!(Listener::listen(&label, r.sender()).is_err());
         conn.start(42, r.sender()).unwrap();
         client.write_all(b"hello").unwrap();
         let mut got = Vec::new();
         while got.len() < 5 {
             match r.next() {
                 Input::ClientFrame(42, Some(b)) => got.extend(b),
+                // The refused server's probe (Unix) is a client that came and went.
+                Input::Connected(_) => {}
                 _ => panic!("unexpected input"),
             }
         }
@@ -1052,6 +1096,11 @@ mod tests {
         let mut buf = [0u8; 4];
         client.read_exact(&mut buf).unwrap();
         assert_eq!(&buf, b"back");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while conn.queued() != 0 && std::time::Instant::now() < deadline {
+            std::thread::yield_now();
+        }
+        assert_eq!(conn.queued(), 0);
         drop(client);
         loop {
             if let Input::ClientFrame(42, None) = r.next() {

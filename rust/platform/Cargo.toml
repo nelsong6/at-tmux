@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 logline.workspace = true
+# The crash log's line time (logline::format takes chrono's time; logline already depends on it).
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [
@@ -30,6 +32,12 @@ windows-sys = { workspace = true, features = [
     "Win32_System_SystemInformation",
     "Win32_System_SystemServices",
     "Win32_UI_Shell",
+    "Win32_Globalization",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Time",
+    "Win32_System_WindowsProgramming",
 ] }
 
 [target.'cfg(unix)'.dependencies]

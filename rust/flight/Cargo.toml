@@ -9,6 +9,10 @@ publish.workspace = true
 [dependencies]
 ordos-platform.workspace = true
 ordos-sessions.workspace = true
+at-language.workspace = true
+logline.workspace = true
+# Local time with its offset for a report's lines, as logline writes them (logline's own dependency).
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [lints]
 workspace = true
