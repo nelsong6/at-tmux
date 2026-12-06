@@ -14,8 +14,11 @@ use crate::ids::{ClientId, ImageId, PaneId};
 use crate::screen::Cell;
 
 pub mod acs;
+pub mod cmd;
+mod draw_line;
 pub mod features;
 pub mod keys;
+pub mod out;
 mod seams;
 pub mod term;
 
@@ -109,6 +112,8 @@ pub struct Tty {
     pub term_type: Option<String>,
     /// What was discarded for this client over its life (c->discarded, client_discarded).
     pub client_discarded: usize,
+    /// What was written to it over its life (c->written, client_written).
+    pub written: usize,
     /// The ms the key timer was started with.
     pub key_delay: u32,
 }
@@ -196,6 +201,7 @@ impl Tty {
             verase: 0x7f,
             term_type: None,
             client_discarded: 0,
+            written: 0,
             key_delay: 0,
         }
     }
@@ -304,7 +310,7 @@ pub struct TtyCtx {
 
 /// Runs a command on every client its context's callback draws for (tty_write).
 pub fn write(core: &mut crate::Core, cmd: TtyCmd, ctx: &mut TtyCtx) {
-    todo!("S9: tty_write and tty_cmd_*")
+    cmd::write(core, cmd, ctx)
 }
 
 /// The timers a client's terminal owns, by their kind in Source::Timer (S9's range is

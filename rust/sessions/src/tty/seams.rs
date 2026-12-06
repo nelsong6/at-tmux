@@ -46,3 +46,19 @@ pub fn input_request_palette_reply(core: &mut Core, c: ClientId, idx: u32, colou
 pub fn read_waiting(core: &mut Core, c: ClientId) -> Vec<u8> {
     Vec::new()
 }
+
+/// A pane's palette (wp->palette): the colours its program set and pane-colours sets. The pane
+/// has none yet (S3/S2), so none: colours are drawn as the program gave them.
+pub fn pane_palette(core: &Core, wp: crate::ids::PaneId) -> Option<crate::screen::colour::Palette> {
+    None
+}
+
+/// Where the client's status lines are (status_at_line): 0 at the top, more below, -1 none.
+pub fn status_at_line(core: &Core, c: ClientId) -> i32 {
+    todo!("S8b: status_at_line")
+}
+
+/// How many status lines the client has (status_line_size).
+pub fn status_line_size(core: &Core, c: ClientId) -> u32 {
+    todo!("S8b: status_line_size")
+}
