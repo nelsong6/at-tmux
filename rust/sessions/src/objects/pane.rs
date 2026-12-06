@@ -253,15 +253,22 @@ pub fn write(core: &mut Core, p: PaneId, bytes: &[u8]) {
     }
 }
 
+/// What its program wrote, to its pipe's job when the pipe takes the pane's output
+/// (window_pane_read_callback's write to wp->pipe_event; `pane pipe -I` alone takes none).
+pub(crate) fn pipe_output(core: &mut Core, p: PaneId, data: &[u8]) {
+    let Some(wp) = core.panes.get(&p) else { return };
+    if let Some(job) = wp.pipe.filter(|_| wp.pipe_output) {
+        super::job::write(core, job, data);
+    }
+}
+
 /// What its program wrote, or its end (window_pane_read_callback, window_pane_error_callback):
 /// S6's loop calls this for Source::Pane.
 pub fn output(core: &mut Core, p: PaneId, bytes: Option<Vec<u8>>) {
     let Some(wp) = core.panes.get(&p) else { return };
     match bytes {
         Some(data) => {
-            if let Some(job) = wp.pipe.filter(|_| wp.pipe_output) {
-                super::job::write(core, job, &data);
-            }
+            pipe_output(core, p, &data);
             log_debug(&format!("{p} has {} bytes", data.len()));
             core.raise(Event::KeyAnswered(p));
             needs::session_set_output(core);

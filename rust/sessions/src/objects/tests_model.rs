@@ -444,10 +444,10 @@ fn a_pipe_gets_the_panes_output_only_with_its_flag() {
     core.panes.get_mut(&p).unwrap().pipe = Some(job);
 
     core.panes.get_mut(&p).unwrap().pipe_output = false;
-    super::pane::output(&mut core, p, Some(b"not for the pipe".to_vec()));
+    super::pane::pipe_output(&mut core, p, b"not for the pipe");
     assert_eq!(super::job::recorded(&core, job), b"");
 
     core.panes.get_mut(&p).unwrap().pipe_output = true;
-    super::pane::output(&mut core, p, Some(b"for the pipe".to_vec()));
+    super::pane::pipe_output(&mut core, p, b"for the pipe");
     assert_eq!(super::job::recorded(&core, job), b"for the pipe");
 }
