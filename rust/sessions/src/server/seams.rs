@@ -511,7 +511,8 @@ pub fn queue_callback(
 }
 /// The name a callback is known by (waits_last finds the command client's done by it).
 fn callback_name(f: fn(&mut Core, &mut Item) -> CmdResult) -> &'static str {
-    if f as usize == super::dispatch::command_done as usize {
+    let done: fn(&mut Core, &mut Item) -> CmdResult = super::dispatch::command_done;
+    if f as usize == done as usize {
         "command_done"
     } else {
         "server"

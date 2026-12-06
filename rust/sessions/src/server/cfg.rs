@@ -107,7 +107,6 @@ pub fn load_buffer(
     if parse_only {
         return Ok(());
     }
-    core.raise(crate::events::Event::ConfigLoaded { path: path.to_string() });
     match item {
         Some(item) => {
             let actions = requests.into_iter().map(Action::Request).collect();
