@@ -1,6 +1,6 @@
 //! buffer: list, set, delete, load, save, show, paste (cmd-list-buffers.c, cmd-set-buffer.c,
 //! cmd-load-buffer.c, cmd-save-buffer.c, cmd-paste-buffer.c). choose is the choose screens',
-//! which aren't ported; the palette offers its buffers as a folder.
+//! which aren't ported (PLAN 1.7), so the palette offers no folder of buffers either.
 //!
 //! A difference from the C, where nothing reads it: `buffer show` with no client (a config
 //! file's) prints the buffer as any command's output, where the C read a client it didn't
