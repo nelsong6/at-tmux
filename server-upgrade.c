@@ -536,19 +536,21 @@ upgrade_take_default(const char *name, key_code key)
 	    dd->flags & KEY_BINDING_REPEAT, dd->cmdlist);
 }
 
-/* Say what a carried binding's translation kept as it was (the bridge). */
+/*
+ * Say what a carried binding's translation kept as it was (the bridge), for a
+ * binding that stays as the old server had it: one that becomes this build's
+ * default runs none of it (ORD-46: every move from tmux's release logged its
+ * own default C-w, which the new build had already replaced).
+ */
 static void
-upgrade_report_kept(struct upgrade_key *k)
+upgrade_report_kept(struct upgrade_key *k, char *kept)
 {
-	char	*kept;
-
-	if ((kept = cmd_old_kept_take()) == NULL)
+	if (kept == NULL)
 		return;
 	log_message("part of a key binding carried over from tmux's release "
 	    "names a command the old way and was kept as it was, so it fails "
 	    "when it runs: bind the key again", "table", k->table, "key",
 	    key_string_lookup_key(k->key, 0), "kept", kept, NULL);
-	free(kept);
 }
 
 /*
@@ -568,7 +570,7 @@ upgrade_restore_keys(struct upgrade_reader *r)
 	struct cmd_parse_result	*pr;
 	struct cmd_parse_input	 pi;
 	key_code		*own = NULL;
-	char			*text;
+	char			*text, *kept;
 	u_int			 nkeys, nold = 0, n, i;
 	int			 defaults, untouched;
 
@@ -628,8 +630,11 @@ upgrade_restore_keys(struct upgrade_reader *r)
 		}
 		pr = cmd_parse_from_string(text != NULL ? text : k->cmd, &pi);
 		free(text);
-		if (upgrade_bridge)
-			upgrade_report_kept(k);
+		/*
+		 * This parse's notes, taken before upgrade_is_default parses
+		 * again; said only once the binding is known to stay.
+		 */
+		kept = (upgrade_bridge ? cmd_old_kept_take() : NULL);
 		if (pr->status != CMD_PARSE_SUCCESS) {
 			/*
 			 * A command this build no longer has (display-panel,
@@ -650,6 +655,7 @@ upgrade_restore_keys(struct upgrade_reader *r)
 				    "command", k->cmd, "error", pr->error, NULL);
 			}
 			free(pr->error);
+			free(kept);
 			if (untouched)
 				upgrade_take_default(k->table, k->key);
 			continue;
@@ -660,6 +666,9 @@ upgrade_restore_keys(struct upgrade_reader *r)
 			untouched = upgrade_is_default(k);
 		if (untouched)
 			key_bindings_reset(k->table, k->key);
+		else
+			upgrade_report_kept(k, kept);
+		free(kept);
 	}
 
 	for (table = key_bindings_first_table(); defaults && table != NULL;
