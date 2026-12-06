@@ -488,6 +488,14 @@ pub fn server_loop(core: &mut Core) -> bool {
     file::run_done(core);
     crate::command::queue::Queue::run(core);
     redraw::client_loop(core);
+    // Pictures gone since the last pass: the dialect tells each terminal holding one to drop it
+    // (draw_dialect_drop, which the C called as each went).
+    let dropped = crate::screen::image::take_dropped_pictures();
+    if let Some(drop) = core.registry.dialect.as_ref().map(|d| d.drop) {
+        for at_id in dropped {
+            drop(core, at_id);
+        }
+    }
     // What was drawn goes out to each client's terminal (the escape-code terminals' output).
     crate::tty::life::write_all(core);
     for text in log::take_errors() {
