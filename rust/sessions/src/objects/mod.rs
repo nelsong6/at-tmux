@@ -13,6 +13,10 @@ pub use pane::Pane;
 pub use session::Session;
 pub use tab::Tab;
 
+/// The objects' own state (S3 defines its fields).
+#[derive(Default)]
+pub struct State {}
+
 #[derive(Default)]
 pub struct PasteBuffers {
     pub buffers: Vec<PasteBuffer>,
