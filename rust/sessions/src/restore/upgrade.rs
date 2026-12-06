@@ -166,7 +166,7 @@ pub fn action_text(a: &Action) -> String {
 /// the words are. In the bridge, tmux's release's text is translated first.
 fn action_from_text(core: &crate::Core, text: &str, bridge: bool) -> Result<Action, String> {
     let text = if bridge {
-        let (translated, kept) = options::seams::translate_old_text(text);
+        let (translated, kept) = options::seams::translate_old_text(core, text);
         if let Some(kept) = kept {
             seams::log_message(
                 "part of a key binding carried over from tmux's release names a command the old way and was kept as it was, so it fails when it runs: bind the key again",
