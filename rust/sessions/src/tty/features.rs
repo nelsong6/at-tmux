@@ -37,23 +37,76 @@ pub static FEATURES: [Feature; 20] = [
         capabilities: &["AX", SETAB_256, SETAF_256],
         flags: flags::COLOURS256,
     },
-    Feature { name: "bpaste", capabilities: &["Enbp=\\E[?2004h", "Dsbp=\\E[?2004l"], flags: 0 },
-    Feature { name: "ccolour", capabilities: &["Cs=\\E]12;%p1%s\\a", "Cr=\\E]112\\a"], flags: 0 },
-    Feature { name: "clipboard", capabilities: &["Ms=\\E]52;%p1%s;%p2%s\\a"], flags: 0 },
-    Feature { name: "hyperlinks", capabilities: &[], flags: 0 },
-    Feature { name: "cstyle", capabilities: &["Ss=\\E[%p1%d q", "Se=\\E[2 q"], flags: 0 },
-    Feature { name: "extkeys", capabilities: &["Eneks=\\E[>4;2m", "Dseks=\\E[>4m"], flags: 0 },
-    Feature { name: "focus", capabilities: &["Enfcs=\\E[?1004h", "Dsfcs=\\E[?1004l"], flags: 0 },
-    Feature { name: "ignorefkeys", capabilities: IGNOREFKEYS, flags: 0 },
+    Feature {
+        name: "bpaste",
+        capabilities: &["Enbp=\\E[?2004h", "Dsbp=\\E[?2004l"],
+        flags: 0,
+    },
+    Feature {
+        name: "ccolour",
+        capabilities: &["Cs=\\E]12;%p1%s\\a", "Cr=\\E]112\\a"],
+        flags: 0,
+    },
+    Feature {
+        name: "clipboard",
+        capabilities: &["Ms=\\E]52;%p1%s;%p2%s\\a"],
+        flags: 0,
+    },
+    Feature {
+        name: "hyperlinks",
+        capabilities: &[],
+        flags: 0,
+    },
+    Feature {
+        name: "cstyle",
+        capabilities: &["Ss=\\E[%p1%d q", "Se=\\E[2 q"],
+        flags: 0,
+    },
+    Feature {
+        name: "extkeys",
+        capabilities: &["Eneks=\\E[>4;2m", "Dseks=\\E[>4m"],
+        flags: 0,
+    },
+    Feature {
+        name: "focus",
+        capabilities: &["Enfcs=\\E[?1004h", "Dsfcs=\\E[?1004l"],
+        flags: 0,
+    },
+    Feature {
+        name: "ignorefkeys",
+        capabilities: IGNOREFKEYS,
+        flags: 0,
+    },
     Feature {
         name: "margins",
-        capabilities: &["Enmg=\\E[?69h", "Dsmg=\\E[?69l", "Clmg=\\E[s", "Cmg=\\E[%i%p1%d;%p2%ds"],
+        capabilities: &[
+            "Enmg=\\E[?69h",
+            "Dsmg=\\E[?69l",
+            "Clmg=\\E[s",
+            "Cmg=\\E[%i%p1%d;%p2%ds",
+        ],
         flags: flags::DECSLRM,
     },
-    Feature { name: "mouse", capabilities: &["kmous=\\E[M"], flags: 0 },
-    Feature { name: "osc7", capabilities: &["Swd=\\E]7;", "fsl=\\a"], flags: 0 },
-    Feature { name: "overline", capabilities: &["Smol=\\E[53m"], flags: 0 },
-    Feature { name: "rectfill", capabilities: &["Rect"], flags: flags::DECFRA },
+    Feature {
+        name: "mouse",
+        capabilities: &["kmous=\\E[M"],
+        flags: 0,
+    },
+    Feature {
+        name: "osc7",
+        capabilities: &["Swd=\\E]7;", "fsl=\\a"],
+        flags: 0,
+    },
+    Feature {
+        name: "overline",
+        capabilities: &["Smol=\\E[53m"],
+        flags: 0,
+    },
+    Feature {
+        name: "rectfill",
+        capabilities: &["Rect"],
+        flags: flags::DECFRA,
+    },
     Feature {
         name: "RGB",
         capabilities: &[
@@ -65,10 +118,26 @@ pub static FEATURES: [Feature; 20] = [
         ],
         flags: flags::COLOURS256 | flags::RGBCOLOURS,
     },
-    Feature { name: "sixel", capabilities: &["Sxl"], flags: flags::SIXEL },
-    Feature { name: "strikethrough", capabilities: &["smxx=\\E[9m"], flags: 0 },
-    Feature { name: "sync", capabilities: &["Sync=\\E[?2026%?%p1%{1}%-%tl%eh%;"], flags: 0 },
-    Feature { name: "title", capabilities: &["tsl=\\E]0;", "fsl=\\a"], flags: 0 },
+    Feature {
+        name: "sixel",
+        capabilities: &["Sxl"],
+        flags: flags::SIXEL,
+    },
+    Feature {
+        name: "strikethrough",
+        capabilities: &["smxx=\\E[9m"],
+        flags: 0,
+    },
+    Feature {
+        name: "sync",
+        capabilities: &["Sync=\\E[?2026%?%p1%{1}%-%tl%eh%;"],
+        flags: 0,
+    },
+    Feature {
+        name: "title",
+        capabilities: &["tsl=\\E]0;", "fsl=\\a"],
+        flags: 0,
+    },
     Feature {
         name: "usstyle",
         capabilities: &[
@@ -90,7 +159,10 @@ fn log_debug(text: &str) {
 pub fn add(feat: &mut i32, s: &str, separators: &str) {
     log_debug(&format!("adding terminal features {}", s));
     for next in s.split(|c| separators.contains(c)) {
-        let Some(i) = FEATURES.iter().position(|f| f.name.eq_ignore_ascii_case(next)) else {
+        let Some(i) = FEATURES
+            .iter()
+            .position(|f| f.name.eq_ignore_ascii_case(next))
+        else {
             log_debug(&format!("unknown terminal feature: {}", next));
             break;
         };
@@ -143,21 +215,44 @@ const BASE_MODERN_XTERM: &str = "256,RGB,bpaste,clipboard,mouse,strikethrough,ti
 
 /// The features a terminal named `name` (its XTVERSION or DA2 name) has (tty_default_features).
 pub fn defaults(feat: &mut i32, name: &str, version: u32) {
-    let ordos_like = format!("{BASE_MODERN_XTERM},ccolour,cstyle,focus,overline,usstyle,hyperlinks");
+    let ordos_like =
+        format!("{BASE_MODERN_XTERM},ccolour,cstyle,focus,overline,usstyle,hyperlinks");
     let table: [(&str, u32, String); 8] = [
-        ("mintty", 0, format!("{BASE_MODERN_XTERM},ccolour,cstyle,extkeys,margins,overline,usstyle")),
+        (
+            "mintty",
+            0,
+            format!("{BASE_MODERN_XTERM},ccolour,cstyle,extkeys,margins,overline,usstyle"),
+        ),
         ("tmux", 0, ordos_like.clone()),
         // A pane of another ordos (the laptop mirror's client runs in one of nelsonpc's): its
         // emulator is tmux's, so the same features.
         ("ordos", 0, ordos_like),
-        ("rxvt-unicode", 0, "256,bpaste,ccolour,cstyle,mouse,title,ignorefkeys".to_string()),
-        ("iTerm2", 0, format!("{BASE_MODERN_XTERM},cstyle,extkeys,margins,usstyle,sync,osc7,hyperlinks")),
+        (
+            "rxvt-unicode",
+            0,
+            "256,bpaste,ccolour,cstyle,mouse,title,ignorefkeys".to_string(),
+        ),
+        (
+            "iTerm2",
+            0,
+            format!("{BASE_MODERN_XTERM},cstyle,extkeys,margins,usstyle,sync,osc7,hyperlinks"),
+        ),
         ("foot", 0, format!("{BASE_MODERN_XTERM},cstyle,extkeys")),
         // Rio, which at-terminal is built on: curly and coloured underlines, the kitty
         // keyboard protocol, synchronized output, OSC 8 and 7, cursor colour and style, focus.
-        ("Rio", 0, format!("{BASE_MODERN_XTERM},ccolour,cstyle,extkeys,focus,hyperlinks,osc7,sync,usstyle")),
+        (
+            "Rio",
+            0,
+            format!(
+                "{BASE_MODERN_XTERM},ccolour,cstyle,extkeys,focus,hyperlinks,osc7,sync,usstyle"
+            ),
+        ),
         // xterm's DECSLRM and DECFRA can be turned off, so come from a VT420 secondary DA.
-        ("XTerm", 0, format!("{BASE_MODERN_XTERM},ccolour,cstyle,extkeys,focus")),
+        (
+            "XTerm",
+            0,
+            format!("{BASE_MODERN_XTERM},ccolour,cstyle,extkeys,focus"),
+        ),
     ];
     for (n, v, features) in table.iter() {
         if *n != name {

@@ -13,6 +13,8 @@ use crate::draw::{CursorStyle, DrawBackend};
 use crate::ids::{ClientId, ImageId, PaneId};
 use crate::screen::Cell;
 
+pub mod acs;
+pub mod features;
 pub mod term;
 
 /// TTY_* flags.

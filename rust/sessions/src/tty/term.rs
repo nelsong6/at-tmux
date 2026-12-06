@@ -635,7 +635,10 @@ impl Term {
             self.apply("Enmg@:Dsmg@:Clmg@:Cmg@", true);
         }
 
-        log_debug(&format!("SIXEL flag is {}", (self.flags & flags::SIXEL != 0) as i32));
+        log_debug(&format!(
+            "SIXEL flag is {}",
+            (self.flags & flags::SIXEL != 0) as i32
+        ));
 
         if self.has(TermCode::Setrgbf) && self.has(TermCode::Setrgbb) {
             self.flags |= flags::RGBCOLOURS;
@@ -652,14 +655,20 @@ impl Term {
         } else {
             self.flags &= !flags::DECSLRM;
         }
-        log_debug(&format!("DECSLRM flag is {}", (self.flags & flags::DECSLRM != 0) as i32));
+        log_debug(&format!(
+            "DECSLRM flag is {}",
+            (self.flags & flags::DECSLRM != 0) as i32
+        ));
 
         if self.has(TermCode::Rect) {
             self.flags |= flags::DECFRA;
         } else {
             self.flags &= !flags::DECFRA;
         }
-        log_debug(&format!("DECFRA flag is {}", (self.flags & flags::DECFRA != 0) as i32));
+        log_debug(&format!(
+            "DECFRA flag is {}",
+            (self.flags & flags::DECFRA != 0) as i32
+        ));
 
         // Without am the terminal wraps a column short; tty.c works around it.
         if !self.flag(TermCode::Am) {
@@ -667,7 +676,10 @@ impl Term {
         } else {
             self.flags &= !flags::NOAM;
         }
-        log_debug(&format!("NOAM flag is {}", (self.flags & flags::NOAM != 0) as i32));
+        log_debug(&format!(
+            "NOAM flag is {}",
+            (self.flags & flags::NOAM != 0) as i32
+        ));
 
         // The ACS table; with none, the nearest ASCII.
         self.acs = [0; 256];
@@ -705,15 +717,13 @@ impl Term {
                 term.codes[j] = match kind {
                     CodeType::None => Code::None,
                     CodeType::String => Code::String(strip(value)),
-                    CodeType::Number => {
-                        match crate::options::strtonum(value, 0, i32::MAX as i64) {
-                            Ok(n) => Code::Number(n as i32),
-                            Err(e) => {
-                                log_debug(&format!("{}: {}", code_name, e));
-                                Code::None
-                            }
+                    CodeType::Number => match crate::options::strtonum(value, 0, i32::MAX as i64) {
+                        Ok(n) => Code::Number(n as i32),
+                        Err(e) => {
+                            log_debug(&format!("{}: {}", code_name, e));
+                            Code::None
                         }
-                    }
+                    },
                     CodeType::Flag => Code::Flag(value.starts_with('1')),
                 };
             }
@@ -830,7 +840,11 @@ impl Term {
     pub fn string_iii(&self, code: TermCode, a: i32, b: i32, c: i32) -> Vec<u8> {
         self.expand(
             code,
-            &[Param::Int(a as i64), Param::Int(b as i64), Param::Int(c as i64)],
+            &[
+                Param::Int(a as i64),
+                Param::Int(b as i64),
+                Param::Int(c as i64),
+            ],
         )
     }
 
@@ -869,7 +883,12 @@ impl Term {
             }
             Code::Number(v) => format!("{:4}: {}: (number) {}", n, name, v),
             Code::Flag(v) => {
-                format!("{:4}: {}: (flag) {}", n, name, if *v { "true" } else { "false" })
+                format!(
+                    "{:4}: {}: (flag) {}",
+                    n,
+                    name,
+                    if *v { "true" } else { "false" }
+                )
             }
         };
         truncate_bytes(&mut s, 255);
@@ -883,4 +902,111 @@ pub fn read_list(name: &str) -> Result<Vec<(String, String)>, String> {
     let caps = terminfo::capabilities(name)
         .ok_or_else(|| format!("missing or unsuitable terminal: {}", name))?;
     Ok(caps)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unvis_decodes_as_the_c_did() {
+        assert_eq!(strunvis(r"\E[?2004h").unwrap(), b"\x1b[?2004h");
+        assert_eq!(strunvis(r"\a\n\t\s\\").unwrap(), b"\x07\n\t \\");
+        assert_eq!(strunvis(r"\033x\0").unwrap(), b"\x1bx\x00");
+        assert_eq!(strunvis(r"\^G\^?").unwrap(), b"\x07\x7f");
+        assert_eq!(strunvis(r"\M-a").unwrap(), b"\xe1");
+        assert_eq!(strunvis(r"\q"), None);
+        assert_eq!(strunvis(r"ab\"), None);
+    }
+
+    #[test]
+    fn override_items_split_at_single_colons() {
+        let s = "xterm*:Ms=a::b:Tc";
+        let mut at = 0;
+        assert_eq!(override_next(s, &mut at).as_deref(), Some("xterm*"));
+        assert_eq!(override_next(s, &mut at).as_deref(), Some("Ms=a:b"));
+        assert_eq!(override_next(s, &mut at).as_deref(), Some("Tc"));
+        assert_eq!(override_next(s, &mut at), None);
+    }
+
+    #[test]
+    fn padding_is_stripped() {
+        assert_eq!(strip("\x1b[H$<5>\x1b[2J"), "\x1b[H\x1b[2J");
+        assert_eq!(strip("abc$<5"), "abc");
+    }
+
+    fn builtin(overrides: &[String], features: &[String]) -> (Term, i32) {
+        let caps = read_list("ordos-256color").unwrap();
+        let mut feat = 0;
+        let opts = TermOptions {
+            features,
+            overrides,
+            colorterm: None,
+        };
+        let term = Term::create("ordos-256color", &caps, &mut feat, &opts, "client-1").unwrap();
+        (term, feat)
+    }
+
+    #[test]
+    fn the_builtin_terminal_is_described() {
+        let (term, feat) = builtin(&[], &[]);
+        assert!(term.flags & flags::VT100LIKE != 0);
+        assert!(term.flags & flags::COLOURS256 != 0);
+        assert_eq!(term.number(TermCode::Colors), 256);
+        assert!(term.flag(TermCode::Am));
+        assert!(term.flags & flags::NOAM == 0);
+        assert_eq!(term.string_ii(TermCode::Cup, 2, 4), b"\x1b[3;5H");
+        assert_eq!(term.acs[b'q' as usize], b'q');
+        assert_eq!(term.features, feat);
+        let names = features::names(feat);
+        assert!(names.contains("bpaste") && names.contains("focus") && names.contains("title"));
+        if cfg!(windows) {
+            assert!(names.contains("RGB"));
+            assert!(term.flags & flags::RGBCOLOURS != 0);
+        }
+        assert_eq!(term.describe(TermCode::Am), "   1: am: (flag) true");
+        assert_eq!(
+            term.describe(TermCode::Colors),
+            "  13: colors: (number) 256"
+        );
+        assert_eq!(
+            term.describe(TermCode::Cuf1),
+            r"  22: cuf1: (string) \033[C"
+        );
+        assert_eq!(term.describe(TermCode::Ms), " 193: Ms: [missing]");
+    }
+
+    #[test]
+    fn overrides_and_features_apply_by_pattern() {
+        let overrides = vec![r"ordos*:Ms=\E]52;%p1%s;%p2%s\a:am@:Bidi=x".to_string()];
+        let features = vec!["ordos:sixel:margins".to_string()];
+        let (term, _) = builtin(&overrides, &features);
+        assert_eq!(
+            term.string_ss(TermCode::Ms, "c", "eA=="),
+            b"\x1b]52;c;eA==\x07"
+        );
+        assert!(!term.has(TermCode::Am));
+        assert!(term.flags & flags::NOAM != 0);
+        assert!(!term.has(TermCode::Bidi));
+        assert!(term.flags & flags::SIXEL != 0);
+        assert!(term.flag(TermCode::Sxl));
+        // Windows' console keeps no DECSLRM, so margins never stay there.
+        assert_eq!(term.has(TermCode::Cmg), !cfg!(windows));
+        assert_eq!(term.flags & flags::DECSLRM != 0, !cfg!(windows));
+
+        let other = vec!["xterm*:Ms=x".to_string()];
+        let (term, _) = builtin(&other, &[]);
+        assert!(!term.has(TermCode::Ms));
+    }
+
+    #[test]
+    fn the_window_terminal_has_everything_but_sixel() {
+        let term = Term::create_cells();
+        assert_eq!(term.number(TermCode::Colors), 256);
+        assert_eq!(term.number(TermCode::U8), 1);
+        assert!(term.flag(TermCode::Am));
+        assert!(!term.has(TermCode::Sxl));
+        assert_eq!(term.string(TermCode::Cup), "");
+        assert!(term.has(TermCode::Cup));
+    }
 }
