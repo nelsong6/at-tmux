@@ -5,6 +5,8 @@
 
 pub mod colour;
 pub mod grid;
+pub mod grid_reader;
+pub mod grid_view;
 pub mod hyperlinks;
 pub mod image;
 pub mod style;
