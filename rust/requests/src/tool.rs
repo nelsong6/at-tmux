@@ -541,9 +541,10 @@ pub fn hold(core: &mut Core, item: &Item, window: u32, shown: bool) -> Option<u6
     Some(ticket)
 }
 
-/// The registry's answer_hold: hold, starting the window's wait.
-pub fn answer_hold(core: &mut Core, item: &Item, window: u32, shown: bool) {
-    hold(core, item, window, shown);
+/// The registry's answer_hold: hold, starting the window's wait; whether it held (a tool's lone
+/// request off the queue) or the command waits on the queue itself.
+pub fn answer_hold(core: &mut Core, item: &Item, window: u32, shown: bool) -> bool {
+    hold(core, item, window, shown).is_some()
 }
 
 /// Marks the request an item answers as held, if it can be.

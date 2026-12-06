@@ -139,7 +139,7 @@ pub fn wait(core: &mut Core, ticket: u64, on: &WaitOn) -> Waited {
 }
 /// A wait carried by the move goes on in this build (move_wait_carried and the others).
 pub fn wait_carried(core: &mut Core, ticket: u64, on: &WaitOn) {
-    with_waiter(core, on, |w, core| w.carried(core, ticket));
+    with_waiter(core, on, |w, core| w.carried(core, ticket, on));
 }
 /// A wait is given up (channel_wait_cancel and the others).
 pub fn wait_cancel(core: &mut Core, ticket: u64, on: &WaitOn) {

@@ -196,7 +196,7 @@ impl ordos_sessions::waits::Waiter for Moves {
         SEEN.with(|s| s.borrow_mut().push(format!("wait {ticket} {on:?}")));
         Waited::Later
     }
-    fn carried(&mut self, _: &mut Core, ticket: u64) {
+    fn carried(&mut self, _: &mut Core, ticket: u64, _on: &ordos_sessions::waits::WaitOn) {
         SEEN.with(|s| s.borrow_mut().push(format!("carried {ticket}")));
     }
     fn cancel(&mut self, _: &mut Core, ticket: u64) {
