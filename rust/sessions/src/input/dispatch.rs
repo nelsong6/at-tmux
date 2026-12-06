@@ -1,7 +1,7 @@
 //! C0 controls, ESC and CSI sequences (input_c0_dispatch, input_esc_dispatch,
 //! input_csi_dispatch and its helpers for modes, window operations and SGR).
 
-use super::consts::*;
+use crate::screen::{mode, SCREEN_CURSOR_BAR, SCREEN_CURSOR_BLOCK, SCREEN_CURSOR_DEFAULT, SCREEN_CURSOR_UNDERLINE, SIXEL_COLOUR_REGISTERS};
 use crate::screen::colour::{attr, join_rgb, COLOUR_FLAG_256};
 use crate::screen::grid::{line_flag, DEFAULT_CELL};
 use super::{InputParser, Param, Target, INPUT_DISCARD, INPUT_LAST};
@@ -164,7 +164,7 @@ impl InputParser {
             0x09 => self.tab(t),
             0x0a..=0x0c => {
                 t.linefeed(false, self.cell.cell.bg);
-                if t.mode() & MODE_CRLF != 0 {
+                if t.mode() & mode::CRLF != 0 {
                     t.carriage_return();
                 }
             }
@@ -242,8 +242,8 @@ impl InputParser {
                 }
             }
             Esc::Ri => t.reverse_index(self.cell.cell.bg),
-            Esc::Deckpam => t.mode_set(MODE_KKEYPAD),
-            Esc::Deckpnm => t.mode_clear(MODE_KKEYPAD),
+            Esc::Deckpam => t.mode_set(mode::KKEYPAD),
+            Esc::Deckpnm => t.mode_clear(mode::KKEYPAD),
             Esc::Decsc => self.save_state(t),
             Esc::Decrc => self.restore_state(t),
             Esc::Decaln => t.alignment_test(),
@@ -312,11 +312,11 @@ impl InputParser {
                     // The program's extended key mode, unless extended-keys is off.
                     let ek = t.global_option("extended-keys");
                     if ek != 0 {
-                        t.mode_clear(EXTENDED_KEY_MODES);
+                        t.mode_clear(mode::EXTENDED_KEY_MODES);
                         if m == 2 {
-                            t.mode_set(MODE_KEYS_EXTENDED_2);
+                            t.mode_set(mode::KEYS_EXTENDED_2);
                         } else if m == 1 || ek == 2 {
-                            t.mode_set(MODE_KEYS_EXTENDED);
+                            t.mode_set(mode::KEYS_EXTENDED);
                         }
                     }
                 }
@@ -324,9 +324,9 @@ impl InputParser {
             Csi::Modoff => {
                 if self.get(0, 0, 0) == 4 {
                     // Off, unless extended-keys always holds mode 1.
-                    t.mode_clear(MODE_KEYS_EXTENDED | MODE_KEYS_EXTENDED_2);
+                    t.mode_clear(mode::KEYS_EXTENDED | mode::KEYS_EXTENDED_2);
                     if t.global_option("extended-keys") == 2 {
-                        t.mode_set(MODE_KEYS_EXTENDED);
+                        t.mode_set(mode::KEYS_EXTENDED);
                     }
                 }
             }
@@ -432,7 +432,7 @@ impl InputParser {
                     t.set_cursor_style(n);
                     if n == 0 {
                         // Back to the default blinking.
-                        t.mode_clear(MODE_CURSOR_BLINKING_SET);
+                        t.mode_clear(mode::CURSOR_BLINKING_SET);
                     }
                 }
             }
@@ -487,9 +487,9 @@ impl InputParser {
             12 => {
                 // Cursor blink: 1 blinking, 2 steady.
                 let n = if t.cursor_style() != SCREEN_CURSOR_DEFAULT
-                    || mode & MODE_CURSOR_BLINKING_SET != 0
+                    || mode & mode::CURSOR_BLINKING_SET != 0
                 {
-                    if mode & MODE_CURSOR_BLINKING != 0 {
+                    if mode & mode::CURSOR_BLINKING != 0 {
                         1
                     } else {
                         2
@@ -509,9 +509,9 @@ impl InputParser {
                 };
                 format!("\x1b[?12;{n}$y")
             }
-            2004 => format!("\x1b[?2004;{}$y", on_off(mode & MODE_BRACKETPASTE)),
-            1004 => format!("\x1b[?1004;{}$y", on_off(mode & MODE_FOCUSON)),
-            1006 => format!("\x1b[?1006;{}$y", on_off(mode & MODE_MOUSE_SGR)),
+            2004 => format!("\x1b[?2004;{}$y", on_off(mode & mode::BRACKETPASTE)),
+            1004 => format!("\x1b[?1004;{}$y", on_off(mode & mode::FOCUSON)),
+            1006 => format!("\x1b[?1006;{}$y", on_off(mode & mode::MOUSE_SGR)),
             2031 => "\x1b[?2031;2$y".to_string(),
             _ => return,
         };
@@ -522,8 +522,8 @@ impl InputParser {
     fn csi_rm(&mut self, t: &mut dyn Target) {
         for i in 0..self.params.len() {
             match self.get(i, 0, -1) {
-                4 => t.mode_clear(MODE_INSERT),
-                34 => t.mode_set(MODE_CURSOR_VERY_VISIBLE),
+                4 => t.mode_clear(mode::INSERT),
+                34 => t.mode_set(mode::CURSOR_VERY_VISIBLE),
                 _ => {}
             }
         }
@@ -531,33 +531,32 @@ impl InputParser {
 
     /// input_csi_dispatch_rm_private.
     fn csi_rm_private(&mut self, t: &mut dyn Target) {
-        let gc = self.cell.cell;
         for i in 0..self.params.len() {
             match self.get(i, 0, -1) {
-                1 => t.mode_clear(MODE_KCURSOR),
+                1 => t.mode_clear(mode::KCURSOR),
                 3 => {
                     t.cursor_move(0, 0, true);
-                    t.clear_screen(gc.bg);
+                    t.clear_screen(self.cell.cell.bg);
                 }
                 6 => {
-                    t.mode_clear(MODE_ORIGIN);
+                    t.mode_clear(mode::ORIGIN);
                     t.cursor_move(0, 0, true);
                 }
-                7 => t.mode_clear(MODE_WRAP),
+                7 => t.mode_clear(mode::WRAP),
                 12 => {
-                    t.mode_clear(MODE_CURSOR_BLINKING);
-                    t.mode_set(MODE_CURSOR_BLINKING_SET);
+                    t.mode_clear(mode::CURSOR_BLINKING);
+                    t.mode_set(mode::CURSOR_BLINKING_SET);
                 }
-                25 => t.mode_clear(MODE_CURSOR),
-                1000..=1003 => t.mode_clear(ALL_MOUSE_MODES),
-                1004 => t.mode_clear(MODE_FOCUSON),
-                1005 => t.mode_clear(MODE_MOUSE_UTF8),
-                1006 => t.mode_clear(MODE_MOUSE_SGR),
-                47 | 1047 => t.alternate_off(&gc, false),
-                1049 => t.alternate_off(&gc, true),
-                2004 => t.mode_clear(MODE_BRACKETPASTE),
+                25 => t.mode_clear(mode::CURSOR),
+                1000..=1003 => t.mode_clear(mode::ALL_MOUSE_MODES),
+                1004 => t.mode_clear(mode::FOCUSON),
+                1005 => t.mode_clear(mode::MOUSE_UTF8),
+                1006 => t.mode_clear(mode::MOUSE_SGR),
+                47 | 1047 => t.alternate_off(&mut self.cell.cell, false),
+                1049 => t.alternate_off(&mut self.cell.cell, true),
+                2004 => t.mode_clear(mode::BRACKETPASTE),
                 2031 => {
-                    t.mode_clear(MODE_THEME_UPDATES);
+                    t.mode_clear(mode::THEME_UPDATES);
                     if t.is_pane() {
                         t.pane_flags_clear(PANE_THEMECHANGED);
                     }
@@ -577,8 +576,8 @@ impl InputParser {
     fn csi_sm(&mut self, t: &mut dyn Target) {
         for i in 0..self.params.len() {
             match self.get(i, 0, -1) {
-                4 => t.mode_set(MODE_INSERT),
-                34 => t.mode_clear(MODE_CURSOR_VERY_VISIBLE),
+                4 => t.mode_set(mode::INSERT),
+                34 => t.mode_clear(mode::CURSOR_VERY_VISIBLE),
                 _ => {}
             }
         }
@@ -589,41 +588,41 @@ impl InputParser {
         let gc = self.cell.cell;
         for i in 0..self.params.len() {
             match self.get(i, 0, -1) {
-                1 => t.mode_set(MODE_KCURSOR),
+                1 => t.mode_set(mode::KCURSOR),
                 3 => {
                     t.cursor_move(0, 0, true);
                     t.clear_screen(self.cell.cell.bg);
                 }
                 6 => {
-                    t.mode_set(MODE_ORIGIN);
+                    t.mode_set(mode::ORIGIN);
                     t.cursor_move(0, 0, true);
                 }
-                7 => t.mode_set(MODE_WRAP),
+                7 => t.mode_set(mode::WRAP),
                 12 => {
-                    t.mode_set(MODE_CURSOR_BLINKING);
-                    t.mode_set(MODE_CURSOR_BLINKING_SET);
+                    t.mode_set(mode::CURSOR_BLINKING);
+                    t.mode_set(mode::CURSOR_BLINKING_SET);
                 }
-                25 => t.mode_set(MODE_CURSOR),
+                25 => t.mode_set(mode::CURSOR),
                 1000 => {
-                    t.mode_clear(ALL_MOUSE_MODES);
-                    t.mode_set(MODE_MOUSE_STANDARD);
+                    t.mode_clear(mode::ALL_MOUSE_MODES);
+                    t.mode_set(mode::MOUSE_STANDARD);
                 }
                 1002 => {
-                    t.mode_clear(ALL_MOUSE_MODES);
-                    t.mode_set(MODE_MOUSE_BUTTON);
+                    t.mode_clear(mode::ALL_MOUSE_MODES);
+                    t.mode_set(mode::MOUSE_BUTTON);
                 }
                 1003 => {
-                    t.mode_clear(ALL_MOUSE_MODES);
-                    t.mode_set(MODE_MOUSE_ALL);
+                    t.mode_clear(mode::ALL_MOUSE_MODES);
+                    t.mode_set(mode::MOUSE_ALL);
                 }
-                1004 => t.mode_set(MODE_FOCUSON),
-                1005 => t.mode_set(MODE_MOUSE_UTF8),
-                1006 => t.mode_set(MODE_MOUSE_SGR),
+                1004 => t.mode_set(mode::FOCUSON),
+                1005 => t.mode_set(mode::MOUSE_UTF8),
+                1006 => t.mode_set(mode::MOUSE_SGR),
                 47 | 1047 => t.alternate_on(&gc, false),
                 1049 => t.alternate_on(&gc, true),
-                2004 => t.mode_set(MODE_BRACKETPASTE),
+                2004 => t.mode_set(mode::BRACKETPASTE),
                 2031 => {
-                    t.mode_set(MODE_THEME_UPDATES);
+                    t.mode_set(mode::THEME_UPDATES);
                     if t.is_pane() {
                         let theme = t.theme();
                         t.set_last_theme(theme);

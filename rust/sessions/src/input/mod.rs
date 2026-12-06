@@ -18,22 +18,26 @@
 //! server on its next byte.
 
 mod base64;
-pub mod consts;
 mod dispatch;
 pub mod handover;
 pub mod keys;
+pub mod pane;
+mod seams;
 mod requests;
 mod strings;
 pub mod target;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod recorded;
 
 use crate::screen::colour::attr;
 use crate::screen::grid::DEFAULT_CELL;
 use crate::screen::utf8::{Utf8Data, Utf8State};
-use consts::*;
+use crate::screen::{mode, SCREEN_CURSOR_BAR, SCREEN_CURSOR_BLOCK, SCREEN_CURSOR_DEFAULT, SCREEN_CURSOR_UNDERLINE, SIXEL_COLOUR_REGISTERS};
 pub use requests::{request_cancel, request_reply, RequestReply};
 pub use target::Target;
+pub use pane::{cancel_requests, client_has_requests, key_pane, request_reply as pane_request_reply, reset_pane, timer_pane, PaneTarget, PaneWrite};
 use crate::objects::pane::Theme;
 
 use crate::screen::Cell;
@@ -360,14 +364,6 @@ impl InputParser {
         ictx
     }
 
-    /// Parses a pane's output into its screen (input_parse_buffer). The pane's own target
-    /// (its screen writer started on the pane, or on its base screen alone while a mode or a
-    /// held picture shows) is S2's to build from the core once the screen writer, the pane
-    /// and the options have their bodies (S1, S3, S4).
-    pub fn parse(core: &mut crate::Core, pane: crate::ids::PaneId, bytes: &[u8]) {
-        todo!("S2: the pane's Target over the core, once S1, S3 and S4 land")
-    }
-
     /// Parses bytes through a target (input_parse, and input_parse_screen for popups and
     /// copy mode).
     pub fn parse_into(&mut self, t: &mut dyn Target, buf: &[u8]) {
@@ -500,10 +496,10 @@ impl InputParser {
     /// input_restore_state (DECRC, CSI u).
     fn restore_state(&mut self, t: &mut dyn Target) {
         self.cell = self.old_cell;
-        if self.old_mode & MODE_ORIGIN != 0 {
-            t.mode_set(MODE_ORIGIN);
+        if self.old_mode & mode::ORIGIN != 0 {
+            t.mode_set(mode::ORIGIN);
         } else {
-            t.mode_clear(MODE_ORIGIN);
+            t.mode_clear(mode::ORIGIN);
         }
         t.cursor_move(self.old_cx as i32, self.old_cy as i32, false);
     }

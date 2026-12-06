@@ -2,7 +2,7 @@
 //! sequence, read from the C, pinned here until the recorded byte streams (T1) and the
 //! regress scripts can run against the whole server.
 
-use super::consts::*;
+use crate::screen::{mode, SCREEN_CURSOR_BAR, SCREEN_CURSOR_BLOCK, SCREEN_CURSOR_DEFAULT, SCREEN_CURSOR_UNDERLINE, SIXEL_COLOUR_REGISTERS};
 use super::keys::{input_key, input_key_get_mouse, KeyEnv};
 use crate::keys::Mouse;
 use super::*;
@@ -63,7 +63,7 @@ impl Rec {
             cy: 0,
             sx,
             sy: 24,
-            mode: MODE_CURSOR | MODE_WRAP,
+            mode: mode::CURSOR | mode::WRAP,
             tabs: (0..sx).map(|x| x % 8 == 0 && x != 0).collect(),
             cstyle: SCREEN_CURSOR_DEFAULT,
             title: Vec::new(),
@@ -208,7 +208,7 @@ impl Target for Rec {
     fn alternate_on(&mut self, _cell: &Cell, cursor: bool) {
         self.call(format!("alt_on {cursor}"));
     }
-    fn alternate_off(&mut self, _cell: &Cell, cursor: bool) {
+    fn alternate_off(&mut self, _cell: &mut Cell, cursor: bool) {
         self.call(format!("alt_off {cursor}"));
     }
     fn start_sync(&mut self) {
@@ -514,7 +514,7 @@ fn modes() {
     let (_, t) = run(b"\x1b[?1;1000;1006;2004h\x1b[?1002h\x1b[4h\x1b[?25l\x1b[?1049h\x1b[?1049l");
     assert_eq!(
         t.mode,
-        MODE_WRAP | MODE_KCURSOR | MODE_MOUSE_BUTTON | MODE_MOUSE_SGR | MODE_BRACKETPASTE | MODE_INSERT
+        mode::WRAP | mode::KCURSOR | mode::MOUSE_BUTTON | mode::MOUSE_SGR | mode::BRACKETPASTE | mode::INSERT
     );
     assert!(t.calls.contains(&"alt_on true".to_string()));
     assert!(t.calls.contains(&"alt_off true".to_string()));
@@ -715,14 +715,14 @@ fn save_and_restore_cursor() {
 #[test]
 fn extended_keys_modes() {
     let (_, t) = run(b"\x1b[>4;2m");
-    assert_eq!(t.mode & EXTENDED_KEY_MODES, MODE_KEYS_EXTENDED_2);
+    assert_eq!(t.mode & mode::EXTENDED_KEY_MODES, mode::KEYS_EXTENDED_2);
     let (_, t) = run(b"\x1b[>4;2m\x1b[>4n");
-    assert_eq!(t.mode & EXTENDED_KEY_MODES, 0);
+    assert_eq!(t.mode & mode::EXTENDED_KEY_MODES, 0);
     let mut t = Rec::new();
     t.options.insert("extended-keys", 2);
     let mut p = InputParser::new();
     t.feed(&mut p, b"\x1b[>4n");
-    assert_eq!(t.mode & EXTENDED_KEY_MODES, MODE_KEYS_EXTENDED);
+    assert_eq!(t.mode & mode::EXTENDED_KEY_MODES, mode::KEYS_EXTENDED);
 }
 
 #[test]
@@ -849,21 +849,21 @@ fn keys_standard_and_extended() {
     assert_eq!(k(0, b'/' as u64 | KEYC_CTRL, 0), (true, "\x1f".into()));
     assert_eq!(k(0, KEYC_BSPACE, 0), (true, "\x7f".into()));
     assert_eq!(k(0, KEYC_UP, 0), (true, "\x1b[A".into()));
-    assert_eq!(k(MODE_KCURSOR, KEYC_UP | KEYC_CURSOR, 0), (true, "\x1bOA".into()));
+    assert_eq!(k(mode::KCURSOR, KEYC_UP | KEYC_CURSOR, 0), (true, "\x1bOA".into()));
     assert_eq!(k(0, KEYC_UP | KEYC_CURSOR, 0), (true, "\x1b[A".into()));
     assert_eq!(k(0, KEYC_UP | KEYC_CTRL, 0), (true, "\x1b[1;5A".into()));
     assert_eq!(k(0, KEYC_F5 | KEYC_SHIFT | KEYC_META | KEYC_IMPLIED_META, 0), (true, "\x1b[15;4~".into()));
     assert_eq!(k(0, KEYC_KP_ENTER | KEYC_KEYPAD, 0), (true, "\r".into()));
-    assert_eq!(k(MODE_KKEYPAD, KEYC_KP_ENTER | KEYC_KEYPAD, 0), (true, "\x1bOM".into()));
+    assert_eq!(k(mode::KKEYPAD, KEYC_KP_ENTER | KEYC_KEYPAD, 0), (true, "\x1bOM".into()));
     assert_eq!(k(0, KEYC_PASTE_START, 0), (true, "".into()));
-    assert_eq!(k(MODE_BRACKETPASTE, KEYC_PASTE_START, 0), (true, "\x1b[200~".into()));
+    assert_eq!(k(mode::BRACKETPASTE, KEYC_PASTE_START, 0), (true, "\x1b[200~".into()));
     assert_eq!(k(0, KEYC_BTAB | KEYC_SHIFT, 0), (true, "\x1b[Z".into()));
-    assert_eq!(k(MODE_KEYS_EXTENDED_2, KEYC_BTAB, 1), (true, "\x1b[27;2;9~".into()));
-    assert_eq!(k(MODE_KEYS_EXTENDED_2, b'a' as u64 | KEYC_CTRL, 0), (true, "\x1b[97;5u".into()));
-    assert_eq!(k(MODE_KEYS_EXTENDED_2, b'a' as u64 | KEYC_CTRL, 1), (true, "\x1b[27;5;97~".into()));
+    assert_eq!(k(mode::KEYS_EXTENDED_2, KEYC_BTAB, 1), (true, "\x1b[27;2;9~".into()));
+    assert_eq!(k(mode::KEYS_EXTENDED_2, b'a' as u64 | KEYC_CTRL, 0), (true, "\x1b[97;5u".into()));
+    assert_eq!(k(mode::KEYS_EXTENDED_2, b'a' as u64 | KEYC_CTRL, 1), (true, "\x1b[27;5;97~".into()));
     // Mode 1 keeps Ctrl+a standard and extends Ctrl+Enter.
-    assert_eq!(k(MODE_KEYS_EXTENDED, b'a' as u64 | KEYC_CTRL, 0), (true, "\x01".into()));
-    assert_eq!(k(MODE_KEYS_EXTENDED, b'\r' as u64 | KEYC_CTRL, 0), (true, "\x1b[13;5u".into()));
+    assert_eq!(k(mode::KEYS_EXTENDED, b'a' as u64 | KEYC_CTRL, 0), (true, "\x01".into()));
+    assert_eq!(k(mode::KEYS_EXTENDED, b'\r' as u64 | KEYC_CTRL, 0), (true, "\x1b[13;5u".into()));
     // Standard mode can't send Ctrl+!; the world's own keys send nothing.
     assert_eq!(k(0, b'!' as u64 | KEYC_CTRL, 0), (true, "1".into()));
     assert_eq!(k(0, b'#' as u64 | KEYC_CTRL, 0), (false, "".into()));
@@ -871,7 +871,7 @@ fn keys_standard_and_extended() {
     // Literal and Unicode keys.
     let euro = crate::screen::utf8::from_data(&crate::screen::Utf8Data::from_codepoint(0x20ac).unwrap()).unwrap() as u64;
     assert_eq!(k(0, euro, 0), (true, "\u{20ac}".into()));
-    assert_eq!(k(MODE_KEYS_EXTENDED_2, euro | KEYC_CTRL, 0), (true, "\x1b[8364;5u".into()));
+    assert_eq!(k(mode::KEYS_EXTENDED_2, euro | KEYC_CTRL, 0), (true, "\x1b[8364;5u".into()));
 }
 
 #[test]
@@ -894,22 +894,22 @@ fn literal_key_is_one_byte() {
 fn mouse_encodings() {
     let m = Mouse { b: 0, lb: 3, sgr_b: 0, sgr_type: 'M' as u32, ..Mouse::default() };
     assert_eq!(input_key_get_mouse(0, &m, 1, 2), None);
-    assert_eq!(input_key_get_mouse(MODE_MOUSE_STANDARD, &m, 1, 2).unwrap(), b"\x1b[M \"#");
+    assert_eq!(input_key_get_mouse(mode::MOUSE_STANDARD, &m, 1, 2).unwrap(), b"\x1b[M \"#");
     assert_eq!(
-        input_key_get_mouse(MODE_MOUSE_STANDARD | MODE_MOUSE_SGR, &m, 1, 2).unwrap(),
+        input_key_get_mouse(mode::MOUSE_STANDARD | mode::MOUSE_SGR, &m, 1, 2).unwrap(),
         b"\x1b[<0;2;3M"
     );
     // Not SGR from the terminal: X10 even in 1006.
     let x10 = Mouse { sgr_type: ' ' as u32, ..m };
-    assert_eq!(input_key_get_mouse(MODE_MOUSE_STANDARD | MODE_MOUSE_SGR, &x10, 1, 2).unwrap(), b"\x1b[M \"#");
+    assert_eq!(input_key_get_mouse(mode::MOUSE_STANDARD | mode::MOUSE_SGR, &x10, 1, 2).unwrap(), b"\x1b[M \"#");
     // Clamped past 223 in X10; UTF-8 in 1005.
-    assert_eq!(input_key_get_mouse(MODE_MOUSE_STANDARD, &x10, 300, 0).unwrap(), b"\x1b[M \xff!");
-    assert_eq!(input_key_get_mouse(MODE_MOUSE_STANDARD | MODE_MOUSE_UTF8, &x10, 300, 0).unwrap(), b"\x1b[M \xc5\x8d!");
+    assert_eq!(input_key_get_mouse(mode::MOUSE_STANDARD, &x10, 300, 0).unwrap(), b"\x1b[M \xff!");
+    assert_eq!(input_key_get_mouse(mode::MOUSE_STANDARD | mode::MOUSE_UTF8, &x10, 300, 0).unwrap(), b"\x1b[M \xc5\x8d!");
     // A drag needs button or all mode; a drag release needs all mode.
     let drag = Mouse { b: 32, ..x10 };
-    assert_eq!(input_key_get_mouse(MODE_MOUSE_STANDARD, &drag, 0, 0), None);
-    assert!(input_key_get_mouse(MODE_MOUSE_BUTTON, &drag, 0, 0).is_some());
+    assert_eq!(input_key_get_mouse(mode::MOUSE_STANDARD, &drag, 0, 0), None);
+    assert!(input_key_get_mouse(mode::MOUSE_BUTTON, &drag, 0, 0).is_some());
     let up = Mouse { b: 35, lb: 3, sgr_b: 35, sgr_type: 'm' as u32, ..Mouse::default() };
-    assert_eq!(input_key_get_mouse(MODE_MOUSE_BUTTON, &up, 0, 0), None);
-    assert!(input_key_get_mouse(MODE_MOUSE_ALL, &up, 0, 0).is_some());
+    assert_eq!(input_key_get_mouse(mode::MOUSE_BUTTON, &up, 0, 0), None);
+    assert!(input_key_get_mouse(mode::MOUSE_ALL, &up, 0, 0).is_some());
 }

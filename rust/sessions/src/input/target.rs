@@ -46,7 +46,9 @@ pub trait Target {
     fn clear_start_of_line(&mut self, bg: i32);
     fn clear_line(&mut self, bg: i32);
     fn alternate_on(&mut self, cell: &Cell, cursor: bool);
-    fn alternate_off(&mut self, cell: &Cell, cursor: bool);
+    /// screen_write_alternateoff: with the cursor, the cell saved with it comes back into
+    /// the parser's cell (screen_alternate_off's memcpy into gc).
+    fn alternate_off(&mut self, cell: &mut Cell, cursor: bool);
     /// screen_write_start_sync / stop_sync: the pane's synchronized output (mode 2026).
     fn start_sync(&mut self);
     fn stop_sync(&mut self);

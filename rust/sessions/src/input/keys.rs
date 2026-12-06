@@ -2,7 +2,7 @@
 //! and keypad keys, bracketed paste, extended keys (modifyOtherKeys 1 and 2, in xterm's or
 //! the CSI u form), and mouse modes 1000/1002/1003 with the 1005 and 1006 encodings.
 
-use super::consts::*;
+use crate::screen::{mode, SCREEN_CURSOR_BAR, SCREEN_CURSOR_BLOCK, SCREEN_CURSOR_DEFAULT, SCREEN_CURSOR_UNDERLINE, SIXEL_COLOUR_REGISTERS};
 use ordos_platform::keys::*;
 use crate::keys::Mouse;
 use std::collections::BTreeMap;
@@ -290,7 +290,7 @@ pub fn input_key(mode: u32, env: &dyn KeyEnv, out: &mut Vec<u8>, key: KeyCode) -
 
     // Backtab: Shift+Tab in xterm's extended mode, else no modifiers.
     if key & KEYC_MASK_KEY == KEYC_BTAB {
-        if mode & MODE_KEYS_EXTENDED_2 != 0 {
+        if mode & mode::KEYS_EXTENDED_2 != 0 {
             key = 0x09 | (key & !KEYC_MASK_KEY) | KEYC_SHIFT;
         } else {
             key &= !KEYC_MASK_MODIFIERS;
@@ -311,10 +311,10 @@ pub fn input_key(mode: u32, env: &dyn KeyEnv, out: &mut Vec<u8>, key: KeyCode) -
     }
 
     // The VT10x keys, in application keypad or cursor mode only when the pane is.
-    if mode & MODE_KKEYPAD == 0 {
+    if mode & mode::KKEYPAD == 0 {
         key &= !KEYC_KEYPAD;
     }
-    if mode & MODE_KCURSOR == 0 {
+    if mode & mode::KCURSOR == 0 {
         key &= !KEYC_CURSOR;
     }
     let tree = tree();
@@ -329,7 +329,7 @@ pub fn input_key(mode: u32, env: &dyn KeyEnv, out: &mut Vec<u8>, key: KeyCode) -
         ike = tree.get(&(key & !KEYC_KEYPAD));
     }
     if let Some(data) = ike {
-        if KeyCode(key).is_paste() && mode & MODE_BRACKETPASTE == 0 {
+        if KeyCode(key).is_paste() && mode & mode::BRACKETPASTE == 0 {
             return Ok(());
         }
         if key & KEYC_META != 0 && key & KEYC_IMPLIED_META == 0 {
@@ -346,11 +346,11 @@ pub fn input_key(mode: u32, env: &dyn KeyEnv, out: &mut Vec<u8>, key: KeyCode) -
 
     // No fixed sequence: an extended key as the pane's mode asks. Something that can't be
     // typed (Ctrl+Shift+2 rather than Ctrl+Shift+@) may come out wrong.
-    match mode & EXTENDED_KEY_MODES {
+    match mode & mode::EXTENDED_KEY_MODES {
         // Every modified key in the extended form.
-        MODE_KEYS_EXTENDED_2 => key_extended(env, out, key),
+        mode::KEYS_EXTENDED_2 => key_extended(env, out, key),
         // Some still in the standard form, for programs that don't know extended keys.
-        MODE_KEYS_EXTENDED => {
+        mode::KEYS_EXTENDED => {
             if key_mode1(env, out, key).is_err() {
                 key_extended(env, out, key)
             } else {
@@ -388,31 +388,31 @@ fn split2(c: u32, out: &mut Vec<u8>) {
 /// encodes it, or None when the mode doesn't want it.
 pub fn input_key_get_mouse(mode: u32, m: &Mouse, x: u32, y: u32) -> Option<Vec<u8>> {
     // Motion only in button or all mode, and nothing without a mouse mode.
-    if mouse_drag(m.b) && mode & MOTION_MOUSE_MODES == 0 {
+    if mouse_drag(m.b) && mode & mode::MOTION_MOUSE_MODES == 0 {
         return None;
     }
-    if mode & ALL_MOUSE_MODES == 0 {
+    if mode & mode::ALL_MOUSE_MODES == 0 {
         return None;
     }
 
     // A release, unless in all mode: SGR says it in its final byte; otherwise the last
     // event was a release too.
     if m.sgr_type != ' ' as u32 {
-        if mouse_drag(m.sgr_b) && mouse_release(m.sgr_b) && mode & MODE_MOUSE_ALL == 0 {
+        if mouse_drag(m.sgr_b) && mouse_release(m.sgr_b) && mode & mode::MOUSE_ALL == 0 {
             return None;
         }
-    } else if mouse_drag(m.b) && mouse_release(m.b) && mouse_release(m.lb) && mode & MODE_MOUSE_ALL == 0 {
+    } else if mouse_drag(m.b) && mouse_release(m.b) && mouse_release(m.lb) && mode & mode::MOUSE_ALL == 0 {
         return None;
     }
 
     // SGR (1006) only when the program asked and the terminal sent it (an old release can't
     // say which button); else UTF-8 (1005) if asked, else X10.
     let mut buf = Vec::with_capacity(16);
-    if m.sgr_type != ' ' as u32 && mode & MODE_MOUSE_SGR != 0 {
+    if m.sgr_type != ' ' as u32 && mode & mode::MOUSE_SGR != 0 {
         buf.extend_from_slice(
             format!("\x1b[<{};{};{}{}", m.sgr_b, x + 1, y + 1, char::from_u32(m.sgr_type).unwrap_or(' ')).as_bytes(),
         );
-    } else if mode & MODE_MOUSE_UTF8 != 0 {
+    } else if mode & mode::MOUSE_UTF8 != 0 {
         if m.b > MOUSE_PARAM_UTF8_MAX - MOUSE_PARAM_BTN_OFF
             || x > MOUSE_PARAM_UTF8_MAX - MOUSE_PARAM_POS_OFF
             || y > MOUSE_PARAM_UTF8_MAX - MOUSE_PARAM_POS_OFF
@@ -444,7 +444,7 @@ pub fn input_key_mouse(
     at: Option<(u32, u32)>,
     visible: bool,
 ) -> Option<Vec<u8>> {
-    if m.ignore || mode & ALL_MOUSE_MODES == 0 {
+    if m.ignore || mode & mode::ALL_MOUSE_MODES == 0 {
         return None;
     }
     let (x, y) = at?;

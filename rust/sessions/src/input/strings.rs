@@ -3,7 +3,7 @@
 //! and screen's ESC k naming the tab (input.c's input_dcs_dispatch, input_exit_osc and the
 //! input_osc_* handlers, input_exit_apc, input_exit_rename).
 
-use super::consts::*;
+use crate::screen::{mode, SCREEN_CURSOR_BAR, SCREEN_CURSOR_BLOCK, SCREEN_CURSOR_DEFAULT, SCREEN_CURSOR_UNDERLINE, SIXEL_COLOUR_REGISTERS};
 use super::requests::Kind;
 use super::{base64, End, InputParser, Target, INPUT_DISCARD};
 use crate::screen::colour::{self, colour_default, split_rgb, COLOUR_FLAG_256};
@@ -59,7 +59,7 @@ impl InputParser {
         let cstyle = t.cursor_style();
         let ps = if matches!(cstyle, SCREEN_CURSOR_BLOCK | SCREEN_CURSOR_UNDERLINE | SCREEN_CURSOR_BAR)
         {
-            let blinking = t.mode() & MODE_CURSOR_BLINKING != 0;
+            let blinking = t.mode() & mode::CURSOR_BLINKING != 0;
             match cstyle {
                 SCREEN_CURSOR_BLOCK => if blinking { 1 } else { 2 },
                 SCREEN_CURSOR_UNDERLINE => if blinking { 3 } else { 4 },
