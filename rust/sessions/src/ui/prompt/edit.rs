@@ -208,6 +208,18 @@ pub struct Outcome {
     pub pass_on: bool,
 }
 
+/// What a key needs from the world outside the prompt.
+pub trait Host {
+    /// The newest paste buffer's bytes (paste_get_top).
+    fn paste_top(&self) -> Option<Vec<u8>>;
+    /// A key's name (key_string_lookup_key).
+    fn key_name(&self, key: u64) -> String;
+    /// Completes `word`, which starts at character `offset` of `editor`'s line
+    /// (status_prompt_complete): the text to put in its place, or None (perhaps having
+    /// opened a menu of choices).
+    fn complete(&mut self, editor: &Editor, word: &str, offset: usize) -> Option<String>;
+}
+
 /// What a key needs from outside the prompt.
 pub struct Env<'a> {
     /// `status-keys` is vi.
@@ -217,13 +229,7 @@ pub struct Env<'a> {
     /// The `prompt-history-limit` option.
     pub history_limit: usize,
     pub history: &'a mut History,
-    /// The newest paste buffer's bytes (paste_get_top).
-    pub paste_top: &'a dyn Fn() -> Option<Vec<u8>>,
-    /// A key's name (key_string_lookup_key).
-    pub key_name: &'a dyn Fn(u64) -> String,
-    /// Completes `word`, which starts at character `offset` (status_prompt_complete): the
-    /// text to put in its place, or None (perhaps having opened a menu of choices).
-    pub complete: &'a mut dyn FnMut(&Editor, &str, usize) -> Option<String>,
+    pub host: &'a mut dyn Host,
 }
 
 /// A prompt's line: its characters, the cursor (an index into them), and the state keys
@@ -393,11 +399,11 @@ impl Editor {
     /// Puts what C-w cut back, or else the newest paste buffer up to its first control
     /// character or byte that starts no character (status_prompt_paste). False with nothing
     /// to paste.
-    pub fn paste(&mut self, top: &dyn Fn() -> Option<Vec<u8>>) -> bool {
+    pub fn paste(&mut self, host: &dyn Host) -> bool {
         let ud: Vec<Utf8Data> = match &self.saved {
             Some(saved) => saved.clone(),
             None => {
-                let Some(data) = top() else {
+                let Some(data) = host.paste_top() else {
                     return false;
                 };
                 paste_characters(&data)
@@ -412,11 +418,7 @@ impl Editor {
     /// Puts `s` in place of the word the cursor is in or after (status_prompt_replace_complete),
     /// or, with `s` None, what `complete` makes of that word. False if there is no word or
     /// nothing to put.
-    pub fn replace_word(
-        &mut self,
-        s: Option<&str>,
-        complete: &mut dyn FnMut(&Editor, &str, usize) -> Option<String>,
-    ) -> bool {
+    pub fn replace_word(&mut self, s: Option<&str>, host: &mut dyn Host) -> bool {
         let size = self.buffer.len();
         let idx = self.index.saturating_sub(1);
 
@@ -454,7 +456,7 @@ impl Editor {
                     word.extend_from_slice(ud.bytes());
                 }
                 let word = String::from_utf8_lossy(&word).into_owned();
-                match complete(self, &word, first) {
+                match host.complete(self, &word, first) {
                     Some(c) => {
                         completed = c;
                         &completed
@@ -616,7 +618,7 @@ impl Editor {
         let mut out = Outcome::default();
 
         if self.flags & KEY != 0 {
-            let name = (env.key_name)(key);
+            let name = env.host.key_name(key);
             out.steps.push(Step::Answer { text: Some(name), done: true, close: Close::Always });
             return out;
         }
@@ -683,7 +685,7 @@ impl Editor {
                 self.index = size;
                 false
             }
-            0x09 => self.replace_word(None, env.complete),
+            0x09 => self.replace_word(None, env.host),
             k if k == KEYC_BSPACE || k == ctrl(b'h') => {
                 if self.flags & BSPACE_EXIT != 0 && size == 0 {
                     out.steps.push(Step::Answer { text: None, done: true, close: Close::UnlessKept });
@@ -764,7 +766,7 @@ impl Editor {
                 self.index = self.buffer.len();
                 true
             }
-            k if k == ctrl(b'y') => self.paste(env.paste_top),
+            k if k == ctrl(b'y') => self.paste(env.host),
             k if k == ctrl(b't') => {
                 let mut idx = self.index;
                 if idx < size {
@@ -896,22 +898,17 @@ mod tests {
             T { history: History::default(), paste: None, vi: false, completions: vec![], complete_with: None }
         }
         fn key(&mut self, e: &mut Editor, key: u64) -> Outcome {
-            let paste = self.paste.clone();
-            let top = move || paste.clone();
-            let with = self.complete_with.clone();
-            let completions = &mut self.completions;
-            let mut complete = |_: &Editor, w: &str, off: usize| {
-                completions.push((w.to_string(), off));
-                with.clone()
+            let mut host = TestHost {
+                paste: self.paste.clone(),
+                with: self.complete_with.clone(),
+                completions: &mut self.completions,
             };
             let mut env = Env {
                 vi: self.vi,
                 separators: "!\"#$%&'()*+,-./:;<=>?@[\\]^`{|}~",
                 history_limit: 100,
                 history: &mut self.history,
-                paste_top: &top,
-                key_name: &|k| format!("key{k}"),
-                complete: &mut complete,
+                host: &mut host,
             };
             e.key(key, &mut env)
         }
@@ -919,6 +916,25 @@ mod tests {
             for b in s.bytes() {
                 self.key(e, b as u64);
             }
+        }
+    }
+
+    struct TestHost<'a> {
+        paste: Option<Vec<u8>>,
+        with: Option<String>,
+        completions: &'a mut Vec<(String, usize)>,
+    }
+
+    impl Host for TestHost<'_> {
+        fn paste_top(&self) -> Option<Vec<u8>> {
+            self.paste.clone()
+        }
+        fn key_name(&self, key: u64) -> String {
+            format!("key{key}")
+        }
+        fn complete(&mut self, _: &Editor, word: &str, offset: usize) -> Option<String> {
+            self.completions.push((word.to_string(), offset));
+            self.with.clone()
         }
     }
 
@@ -1096,7 +1112,9 @@ mod tests {
         assert_eq!(e.text(), "pa");
         // A menu's pick replaces the word directly.
         let mut e = Editor::new("-tmy", 0, Kind::Command);
-        assert!(e.replace_word(Some("-tmysession:"), &mut |_, _, _| None));
+        let mut none = Vec::new();
+        let mut host = TestHost { paste: None, with: None, completions: &mut none };
+        assert!(e.replace_word(Some("-tmysession:"), &mut host));
         assert_eq!(e.text(), "-tmysession:");
     }
 
