@@ -149,26 +149,26 @@ pub fn sorted_clients(core: &crate::Core, sc: super::SortCriteria) -> Vec<Client
 
 /// How many times text is found in a pane (S3: window_pane_search).
 pub fn pane_search(core: &crate::Core, wp: PaneId, s: &str, regex: bool, ignore: bool) -> u32 {
-    todo!("S3: window_pane_search({wp}, {s})")
+    crate::objects::pane::search(core, wp, s, regex, ignore)
 }
 
 /// The machine's name (P1: gethostname).
 pub fn hostname() -> Option<String> {
-    todo!("P1: gethostname")
+    Some(ordos_platform::system::hostname())
 }
 
 /// The local time zone at a time: its offset from UTC in seconds, whether it is daylight
 /// time, and its name (P1: localtime_r's tm_gmtoff, tm_isdst, tm_zone).
 pub fn local_offset(t: i64) -> (i64, bool, String) {
-    todo!("P1: localtime_r({t})")
+    (ordos_platform::system::utc_offset(t) as i64, false, String::new())
 }
 
 /// The user the server runs as, by number and name (P1: getuid, getpwuid).
 pub fn uid() -> Option<u32> {
-    todo!("P1: getuid")
+    Some(ordos_platform::system::uid())
 }
 pub fn user() -> Option<String> {
-    todo!("P1: getpwuid(getuid())")
+    ordos_platform::system::user_name(ordos_platform::system::uid())
 }
 
 /// A client's peer's user (P1/S6: proc_get_peer_uid, getpwuid).
@@ -187,17 +187,17 @@ pub fn signal_name(sig: i32) -> String {
 /// What a pane's program is called now (S3/P1: win32_pane_command_kept on Windows,
 /// osdep_get_name elsewhere), or None.
 pub fn pane_command_now(core: &crate::Core, wp: PaneId) -> Option<String> {
-    todo!("S3: the pane's current command ({wp})")
+    core.pane(wp).and_then(|p| p.pty.as_ref()).and_then(|t| t.current_command())
 }
 
 /// A command line's words as one string, quoted where needed (S5: cmd_stringify_argv).
 pub fn stringify_argv(words: &[String]) -> String {
-    todo!("S5: cmd_stringify_argv")
+    crate::command::stringify_argv(words)
 }
 
 /// A program's name as a tab's automatic name shows it (S3: names.c parse_window_name).
 pub fn parse_window_name(cmd: &str) -> String {
-    todo!("S3: parse_window_name({cmd})")
+    crate::objects::names::parse_name(cmd)
 }
 
 /// The folder a pane's program is in (P1: osdep_get_cwd), or None.
@@ -208,17 +208,19 @@ pub fn pane_folder(core: &crate::Core, wp: PaneId) -> Option<String> {
 
 /// A layout as text (S3: layout_dump).
 pub fn layout_dump(core: &crate::Core, w: TabId, saved: bool) -> Option<String> {
-    todo!("S3: layout_dump({w})")
+    let tab = core.tab(w)?;
+    let root = if saved { tab.layout.saved_root? } else { tab.layout.root? };
+    crate::objects::layout_custom::dump(core, w, root)
 }
 
 /// A winlink's flags as the status line shows them (S3: window_printable_flags).
 pub fn printable_flags(core: &crate::Core, s: SessionId, idx: u32, escape: bool) -> String {
-    todo!("S3: window_printable_flags")
+    crate::objects::tab::printable_flags(core, s, idx, escape)
 }
 
 /// Is a tab closing (S3: window_closing)?
 pub fn tab_closing(core: &crate::Core, w: TabId) -> bool {
-    todo!("S3: window_closing({w})")
+    crate::objects::tab::closing(core, w)
 }
 
 /// The marked pane, if one is (S6: server_check_marked and marked_pane): its session,
@@ -245,7 +247,7 @@ pub fn socket_path(core: &crate::Core) -> String {
     core.server.socket_path.clone()
 }
 pub fn version() -> String {
-    todo!("S6: getversion")
+    crate::server::start::VERSION.to_string()
 }
 
 /// A pane's terminal's default colours as text (S9: tty_default_colours), foreground and
