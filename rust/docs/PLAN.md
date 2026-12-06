@@ -148,6 +148,16 @@ integrator changes it on `ord-45-rust`.
   C's failed tty_init did, and the old build carries on; no reader for a second terminal channel
   is built, since the cutover's bridge (ordos.md 5.4 step 2) detaches every such client first
   (the laptop mirror's, window-shot's). R5's v5 proof includes a world with one attached.
+- **Temporary, goes with the bridge:** the client parses a command line on its side (a mistake
+  is told before any server is reached) but sends the words as msg_command's argv
+  (`dispatch::encode_argv`), which the C's server and this build's both read, so a PC that
+  installs the first Rust release before its move finishes keeps its typed commands against its
+  C server. Decision 4's end state is unchanged: when the bridge goes (5.3.3), the client sends
+  the typed Batch again (`encode_command`).
+- **The set lands with the pieces' tests off** (Nelson, 2026-12-06: the Rust in now, broken or
+  not): in the assembly, each piece's crate and ordos's entry set `autotests = false` and
+  `test = false` on their targets, so the batch builds them and runs none; ord-45-rust keeps
+  them, and they come back on in the pieces as the fix windows finish.
 - Test hooks live in the dev binary (`ordos-dev`, entry/src/main.rs) and nowhere else:
   `ordos_test_fault` (the crash scripts start a thread at it by its PDB name, where the C's tests
   used xstrdup), the ORDOS_PROGRAMS_TABLE role stand-in, and `--stacks PID` (the runner's dump
@@ -176,7 +186,7 @@ lock: only the pieces and at-tmux name them).
 | ordos/sessions | 157 C files, CMake, the C regress | `rust/sessions` at the root as `ordos-sessions` | docs/ stays; the C regress scripts go (T1's branch replaces them in ordos) |
 | ordos/roles | 10 C files | `rust/roles` as `ordos-roles` | |
 | ordos/requests | 3 C files | `rust/requests` as `ordos-requests` | |
-| ordos/window | `link/` (C, crate `ordos-window`) beside the window app | `rust/window-link` into `link/`, renamed `ordos-window` (decision 1: crates carry the piece's name) | the window app (rioterm) is untouched; it uses the language's Rust only |
+| ordos/window | `link/` (C, crate `ordos-window`) beside the window app | `rust/window-link` (crate `ordos-window`, the piece's name since 2026-12-06) into `link/` | the window app (rioterm) is untouched; it uses the language's Rust only |
 | ordos/flight | 5 C files | `rust/flight` as `ordos-flight` | |
 | ordos/move | 3 C files | `rust/move` as `ordos-move` | |
 | ordos/language | `gen/c`, `src/at_protocol.c`, the C build in `gen/rust/build.rs` | branch `ord-45-l1-language` merged to main: the C goes, `gen/rust`'s build.rs only reads the language's commit (`VERSION`) | the window's C link was the C's last user besides the pieces |
@@ -189,12 +199,18 @@ piece repo keeps its crate at the root, as the C crates sit now.
 
 ### 5.2 ordos's entry
 
-- `ordos-entry`'s library is `register_all`, `set_programs_table` and the built-ins. A new
-  `ordos_entry::run(args)` replaces at-tmux's `run`: it hands in the program table ordos.exe
-  compiled in (`set_programs_table`, where the C took `at_tmux_set_programs`), the caller lookup,
-  `set_register(register_all)`, the client hooks (flight's lost-server and crashed), then
-  `ordos_sessions::server::command(args)`. The world file's name (`at_tmux_set_world_file`) goes
-  the same way.
+- `ordos_entry::run(args, world_file, programs)` (done 2026-12-06) replaces at-tmux's `run`,
+  `set_world_file` and `set_programs`: it names the world file, hands in the program table,
+  registers every piece and the built-ins, sets flight's client hooks, then runs
+  `ordos_sessions::server::command(args)`. The dev binary runs through it too.
+- **ordos's side** (branch `ord-45-assembly` in ordos/ordos, made from the regress-scripts branch
+  merged into main): `entry/` holds the Rust entry (its C, `defaults/`'s C and `build.rs` gone;
+  `ordos-256color.terminfo` and `docs/` kept); `main.rs` calls `ordos_entry::run` through
+  `entry_run`; the record and `ordos version` name `ordos-entry` where they named at-tmux; the
+  bare command names (nouns and one-word commands, the hard links) come from the language's
+  command table (`at_language::words::COMMANDS`, a build-dependency), where at-tmux's build
+  exported `DEP_TMUX_COMMANDS`; the regress runner runs `ordos-dev` (`CARGO_BIN_EXE_ordos-dev`)
+  and the entry declares it as a `[[test]]`.
 - **The server-start words are gone** (done 2026-12-06): the Rust starts a server as
   `<world file> [-v] -D -S <label>` (platform's `launch_server`, the move's `handover::words`),
   which ordos.exe's dispatch already sends to the command line (`-D` names no role), as the C's
@@ -240,3 +256,19 @@ build any PC meets can read the C it replaces. What has to hold around it:
    language named by repository alone.
 4. anvil builds the set; the batch runs ordos's tests, the regress, and the bridge proof of 5.3.1.
 5. The set lands as one event; at-update delivers it; each machine's move is read in its logs.
+
+### 5.5 After the set lands
+
+- **The piece repos are the code.** ord-45-rust stops taking changes once the set lands: a fix
+  is a PR in the piece repo it touches (a set when it touches several, kb pr-sets-every-layer),
+  landing through the world batch like any component. Its fix is written against the piece's
+  own crate, which is this workspace's crate, formatted, with its manifest standalone.
+- **Tests come back piece by piece.** A piece's tests go back on (drop `autotests = false` and
+  the `test = false` lines from its Cargo.toml) in the PR that makes them pass, so the batch
+  runs them from then on. ordos's entry tests (events, requests, window) and the regress runner
+  likewise, in ordos.
+- **A developer workspace across pieces** is a local `--config` patch of each piece's git URL
+  to a local checkout (as docs/assembly's trial did), never a committed path dependency.
+- **Carried over from ord-45-rust after the cut:** the caller-pane fix (84de5ac1, sessions'
+  find.rs and server/client.rs), ported as a sessions PR.
+

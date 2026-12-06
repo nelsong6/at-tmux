@@ -59,6 +59,7 @@ fn table_role(args: &[std::ffi::OsString]) -> Option<i32> {
 /// Faults reading `p`: the crash scripts (win32-crash.ps1) start a thread here with an
 /// argument of 1, as the C's tests started one at xstrdup. The dev binary only.
 #[no_mangle]
+#[allow(clippy::not_unsafe_ptr_arg_deref)] // faulting on `p` is its whole job
 pub extern "system" fn ordos_test_fault(p: *const u8) -> u32 {
     // SAFETY: none; reading a bad address is the point.
     u32::from(unsafe { std::ptr::read_volatile(p) })

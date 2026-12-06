@@ -38,6 +38,9 @@ use std::sync::RwLock;
 #[derive(Clone, Copy)]
 pub struct Upcalls {
     pub log: fn(level: logline::Level, text: &str),
+    /// A line with key and value fields (log_record's varargs): the message, then each field,
+    /// so a reader of fielded lines finds them; a None value leaves its field out.
+    pub log_fields: fn(level: logline::Level, message: &str, fields: &[(&str, Option<&str>)]),
     /// A line for the -v log (log_debug); dropped by the receiver when not verbose.
     pub debug: fn(text: &str),
     /// How many -v the server was started with (the server's start passes them on).
@@ -77,6 +80,14 @@ pub fn debug(text: &str) {
 pub fn log(level: logline::Level, text: &str) {
     if let Some(u) = upcalls() {
         (u.log)(level, text);
+    }
+}
+
+/// A log line with fields (platform_log with the C's key, value pairs): `message key=value ...`,
+/// each field its own, as logline writes them.
+pub fn log_fields(level: logline::Level, message: &str, fields: &[(&str, Option<&str>)]) {
+    if let Some(u) = upcalls() {
+        (u.log_fields)(level, message, fields);
     }
 }
 

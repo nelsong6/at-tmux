@@ -362,6 +362,18 @@ fn command(core: &mut Core, c: ClientId, data: &[u8]) -> bool {
 /// as a little-endian int, then exactly argc strings, each ending in NUL. A language Batch
 /// never has that shape: its first byte is a field tag (0x0a), so its argc would need
 /// hundreds of strings and the count never matches.
+/// A command line as the C's client sent it (msg_command's argc, then each word NUL-ended),
+/// which every build's server reads: what this build's client sends while the bridge stays
+/// (PLAN section 4), so a world whose server is still the C's keeps its typed commands.
+pub fn encode_argv(words: &[String]) -> Vec<u8> {
+    let mut b = (words.len() as i32).to_le_bytes().to_vec();
+    for w in words {
+        b.extend_from_slice(w.as_bytes());
+        b.push(0);
+    }
+    b
+}
+
 fn old_argv(data: &[u8]) -> Option<Vec<String>> {
     let argc = i32::from_le_bytes(data.get(..4)?.try_into().ok()?);
     let rest = &data[4..];
@@ -459,12 +471,18 @@ mod old_client {
     use super::*;
 
     fn pack(argv: &[&str]) -> Vec<u8> {
-        let mut b = (argv.len() as i32).to_le_bytes().to_vec();
-        for a in argv {
-            b.extend(a.as_bytes());
-            b.push(0);
-        }
-        b
+        let words: Vec<String> = argv.iter().map(|a| a.to_string()).collect();
+        encode_argv(&words)
+    }
+
+    #[test]
+    fn this_clients_words_are_the_c_clients_bytes() {
+        // msg_command's argc (LE) and each word NUL-ended, as client.c's cmd_pack_argv packed
+        // them for the C's server_client_dispatch_command.
+        let mut c = 2i32.to_le_bytes().to_vec();
+        c.extend_from_slice(b"session\0list\0");
+        assert_eq!(pack(&["session", "list"]), c);
+        assert_eq!(pack(&[]), 0i32.to_le_bytes().to_vec());
     }
 
     #[test]

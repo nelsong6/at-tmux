@@ -8,6 +8,7 @@
 use super::queue::Item;
 use super::{Found, TargetKind};
 use crate::ids::*;
+use crate::registry::CallerPane;
 use crate::Core;
 use at_language::target::Target as T;
 
@@ -285,6 +286,7 @@ pub fn inside_pane(core: &Core, c: ClientId) -> Option<PaneId> {
         .process_owners
         .iter()
         .find_map(|f| f(core, &[pid]))
+        .and_then(|over| over.checked_sub(1))
         .map(PaneId)
         .filter(|p| core.panes.contains_key(p))
 }
@@ -800,6 +802,18 @@ pub fn resolve_flags(
 ) -> Result<Found, String> {
     let text = match target {
         None => None,
+        // A tool's caller is the pane its caller facts name (the glue's at_glue_caller_pane):
+        // in no pane but in this world, no target; facts naming nothing here, `{caller}`.
+        Some(at_language::Target { target: Some(T::Caller(_)) }) => {
+            match (item.client, core.registry.caller_pane) {
+                (Some(c), Some(f)) => match f(core, c) {
+                    CallerPane::Pane(p) => Some(format!("%{}", p.0)),
+                    CallerPane::NoPane => None,
+                    CallerPane::NotHere => Some("{caller}".to_string()),
+                },
+                _ => Some("{caller}".to_string()),
+            }
+        }
         Some(t) => match target_text(t) {
             Ok(s) => Some(s),
             Err(e) => {

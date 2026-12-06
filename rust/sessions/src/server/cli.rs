@@ -126,12 +126,15 @@ pub fn main(o: Options, path: String) -> i32 {
     if start_utf8() {
         flags |= CLIENT_UTF8;
     }
-    // The first command, parsed here: the server is sent typed requests.
+    // The first command, parsed here, so a mistake is told before any server is reached.
+    // While the bridge stays (PLAN section 4) it is sent as the words, which the C's server
+    // reads too, so a world whose move hasn't finished keeps its typed commands; with the
+    // bridge it goes back to the typed requests (encode_command).
     let mut payload = None;
     if o.shell_command.is_some() || o.words.is_empty() {
         flags |= CLIENT_STARTSERVER;
         if o.shell_command.is_none() {
-            payload = Some(super::dispatch::encode_command(vec![]));
+            payload = Some(super::dispatch::encode_argv(&[]));
         }
     } else {
         match crate::command::parse::words_to_requests(&o.words) {
@@ -139,7 +142,7 @@ pub fn main(o: Options, path: String) -> i32 {
                 if requests.iter().any(super::seams::request_starts_server) {
                     flags |= CLIENT_STARTSERVER;
                 }
-                payload = Some(super::dispatch::encode_command(requests));
+                payload = Some(super::dispatch::encode_argv(&o.words));
             }
             Err(e) => {
                 eprintln!("{e}");

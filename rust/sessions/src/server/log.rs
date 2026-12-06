@@ -128,7 +128,13 @@ pub fn event(message: &str, fields: &[(&str, Option<&str>)]) {
     record(logline::Level::Info, message, fields);
 }
 
-/// A line the platform logs (its log upcall): at its own level, with no fields.
+/// A line the platform logs with fields (its log_fields upcall), at its own level, each field
+/// written as its own, as log_record writes the C's.
+pub fn platform_fields(level: logline::Level, message: &str, fields: &[(&str, Option<&str>)]) {
+    record(level, message, fields);
+}
+
+/// A line the platform logs with no fields (its log upcall), at its own level.
 pub fn platform_line(level: logline::Level, text: &str) {
     record(level, text, &[]);
 }

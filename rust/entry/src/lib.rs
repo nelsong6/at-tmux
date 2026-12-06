@@ -21,7 +21,7 @@ pub fn register_all(core: &mut ordos_sessions::Core) {
     ordos_sessions::restore::upgrade::register(registry);
     ordos_requests::register(registry);
     ordos_flight::register(registry);
-    ordos_window_link::register(registry);
+    ordos_window::register(registry);
     ordos_move::register(registry);
     defaults::register(registry, at_world);
     handlers::register(registry);

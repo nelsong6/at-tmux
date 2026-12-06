@@ -46,13 +46,13 @@ pub fn log_debug(text: &str) {
 }
 
 /// A standard log line (log_event): something the world did.
-pub fn log_event(text: &str) {
-    ordos_platform::log(logline::Level::Info, text);
+pub fn log_event(message: &str, fields: &[(&str, Option<&str>)]) {
+    ordos_platform::log_fields(logline::Level::Info, message, fields);
 }
 
 /// A standard log line (log_message): something that went wrong and was handled.
-pub fn log_message(text: &str) {
-    ordos_platform::log(logline::Level::Warn, text);
+pub fn log_message(message: &str, fields: &[(&str, Option<&str>)]) {
+    ordos_platform::log_fields(logline::Level::Warn, message, fields);
 }
 
 /// The time now as a log line gives it: `%Y-%m-%d %H:%M:%S %z` in local time.
