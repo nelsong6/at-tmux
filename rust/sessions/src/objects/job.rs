@@ -74,6 +74,8 @@ pub struct Run {
     pub flags: u32,
     pub sx: u32,
     pub sy: u32,
+    /// Standard handles in place of the terminal's (a palette's piped rows and pick).
+    pub stdio: Option<ordos_platform::pty::PtyStdio>,
 }
 
 fn jobs(core: &Core) -> &Jobs {
@@ -85,11 +87,11 @@ fn jobs_mut(core: &mut Core) -> &mut Jobs {
 
 /// job_start: a program's words, with no session, no shell and no environment of its own.
 pub fn start(core: &mut Core, argv: Vec<String>, cwd: Option<String>, update: Option<JobCallback>, complete: Option<JobCallback>, flags: u32, sx: u32, sy: u32) -> Option<u32> {
-    run(core, Run { cmd: None, argv, environment: None, session: None, cwd, flags, sx, sy }, update, complete)
+    run(core, Run { cmd: None, argv, environment: None, session: None, cwd, flags, sx, sy, stdio: None }, update, complete)
 }
 
 /// job_run: start a job. None if it can't start.
-pub fn run(core: &mut Core, r: Run, update: Option<JobCallback>, complete: Option<JobCallback>) -> Option<u32> {
+pub fn run(core: &mut Core, mut r: Run, update: Option<JobCallback>, complete: Option<JobCallback>) -> Option<u32> {
     // TERM isn't set while the startup config is read.
     let no_term = !super::config_finished(core);
     let mut env = super::environment::for_session(core, r.session, no_term);
@@ -140,7 +142,11 @@ pub fn run(core: &mut Core, r: Run, update: Option<JobCallback>, complete: Optio
     let source = Source::Job(id).encode();
     let (pid, pty, process) = if r.flags & JOB_PTY != 0 {
         let (cols, rows) = (r.sx.min(u16::MAX as u32) as u16, r.sy.min(u16::MAX as u32) as u16);
-        match ordos_platform::pty::Pty::open(source, &spawn, cols, rows, core.reactor.sender()) {
+        let opened = match r.stdio.take() {
+            Some(stdio) => ordos_platform::pty::Pty::open_with(source, &spawn, cols, rows, stdio, core.reactor.sender()),
+            None => ordos_platform::pty::Pty::open(source, &spawn, cols, rows, core.reactor.sender()),
+        };
+        match opened {
             Ok((pty, st)) => (st.pid, Some(pty), Some(st)),
             Err(e) => {
                 log_debug(&format!("job_run: {e}"));
@@ -201,7 +207,7 @@ pub fn start_kept(
     });
     run(
         core,
-        Run { cmd: None, argv, environment: env, session: None, cwd: None, flags: JOB_NOWAIT | JOB_KEEPWRITE, sx: 0, sy: 0 },
+        Run { cmd: None, argv, environment: env, session: None, cwd: None, flags: JOB_NOWAIT | JOB_KEEPWRITE, sx: 0, sy: 0, stdio: None },
         Some(update),
         Some(on_exit),
     )

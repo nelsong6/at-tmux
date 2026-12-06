@@ -298,7 +298,9 @@ impl<'a> Tree<'a> {
             self.wp = Some(wp);
             // A mode's own variables (wme->mode->formats) are the mode's to add.
         }
-        self.pb = core.buffers.top().map(|pb| pb.name.clone());
+        self.pb = ROW_BUFFER
+            .with(|b| b.borrow().clone())
+            .or_else(|| core.buffers.top().map(|pb| pb.name.clone()));
     }
 
     /// The tree's tab (format_defaults_window).
@@ -1654,6 +1656,20 @@ pub fn single(
     wp: Option<PaneId>,
 ) -> String {
     Tree::with_defaults(core, item, c, s, wl, wp).expand(fmt)
+}
+
+thread_local! {
+    /// The paste buffer a list's row is about (format_defaults_paste_buffer): `buffer list`
+    /// expands each row with it, where every other tree has the newest.
+    static ROW_BUFFER: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` with every format tree made meanwhile about the paste buffer `name`.
+pub fn with_buffer<R>(name: &str, f: impl FnOnce() -> R) -> R {
+    let before = ROW_BUFFER.with(|b| b.replace(Some(name.to_string())));
+    let r = f();
+    ROW_BUFFER.with(|b| *b.borrow_mut() = before);
+    r
 }
 
 /// Expand a format for a context: the skeleton's entry point, as [`single`] with no item.

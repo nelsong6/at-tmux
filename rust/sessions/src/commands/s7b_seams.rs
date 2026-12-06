@@ -310,10 +310,6 @@ pub fn format_record(core: &Core, ctx: &crate::format::Context, fields: &[at_lan
     crate::command::answer::record_of(&format_tree(core, ctx, &[], false), fields)
 }
 
-/// A paste buffer's format variables, for buffer list's format (format_defaults_paste_buffer).
-pub fn format_buffer_vars(core: &Core, name: &str) -> Vec<(&'static str, String)> {
-    todo!("S4: format_defaults_paste_buffer")
-}
 
 // ------------------------------------------------------------------ S5: the queue
 
@@ -626,10 +622,76 @@ pub fn popup_program(
     let (spec, run) = popup_spec(spec);
     let cb: crate::ui::popup::Closed = Box::new(move |core, status, output| close(core, status, output.to_vec()));
     if !resident {
-        let _ = (core, c, spec, run, input, cb);
-        todo!("S8b: popup_display with a program's standard input (ui::popup::display takes none)")
+        // The palette's pipes (cmd-display-palette.c): its rows go to the picker's standard
+        // input, and what it prints on standard output is the pick, kept until it ends.
+        let (in_read, mut in_write) = std::io::pipe().map_err(|_| ())?;
+        let (out_read, out_write) = std::io::pipe().map_err(|_| ())?;
+        let stdio = ordos_platform::pty::PtyStdio {
+            stdin: Some(pipe_file(in_read)),
+            stdout: Some(pipe_file(out_write)),
+        };
+        let reader = std::thread::spawn(move || {
+            let mut out = Vec::new();
+            let mut r = out_read;
+            let _ = std::io::Read::read_to_end(&mut r, &mut out);
+            out
+        });
+        let close: crate::ui::popup::Closed = Box::new(move |core, status, _| {
+            let pick = reader.join().unwrap_or_default();
+            cb(core, status, &pick)
+        });
+        let opened = crate::ui::popup::display_with_stdio(core, c, spec, run, Some(stdio), Some(close));
+        if opened.is_ok() {
+            std::thread::spawn(move || {
+                let _ = std::io::Write::write_all(&mut in_write, &input);
+            });
+        }
+        return opened.map(|_| ());
     }
     crate::ui::popup::display_resident(core, c, spec, &run.argv, run.cwd.as_deref(), &input, Some(cb)).map(|_| ())
+}
+
+/// A pipe end as a file a child process takes as a standard handle.
+fn pipe_file<P>(end: P) -> std::fs::File
+where
+    std::fs::File: From<P::Owned>,
+    P: PipeOwned,
+{
+    std::fs::File::from(end.owned())
+}
+
+/// The owned OS handle of a pipe end.
+trait PipeOwned {
+    type Owned;
+    fn owned(self) -> Self::Owned;
+}
+#[cfg(windows)]
+impl PipeOwned for std::io::PipeReader {
+    type Owned = std::os::windows::io::OwnedHandle;
+    fn owned(self) -> Self::Owned {
+        self.into()
+    }
+}
+#[cfg(windows)]
+impl PipeOwned for std::io::PipeWriter {
+    type Owned = std::os::windows::io::OwnedHandle;
+    fn owned(self) -> Self::Owned {
+        self.into()
+    }
+}
+#[cfg(unix)]
+impl PipeOwned for std::io::PipeReader {
+    type Owned = std::os::fd::OwnedFd;
+    fn owned(self) -> Self::Owned {
+        self.into()
+    }
+}
+#[cfg(unix)]
+impl PipeOwned for std::io::PipeWriter {
+    type Owned = std::os::fd::OwnedFd;
+    fn owned(self) -> Self::Owned {
+        self.into()
+    }
 }
 
 /// What a menu shows (menu_display's arguments).
