@@ -131,11 +131,6 @@ pub fn set_register(f: fn(&mut crate::Core)) {
     seams::set_register(f)
 }
 
-/// The words after the world's own file that start the sessions role.
-pub fn set_server_words(words: Vec<String>) {
-    seams::set_server_words(words)
-}
-
 /// The sessions role: starts a server in the foreground, or takes over one a move hands
 /// it, and runs its loop until it ends (tmux.c main with -D, server_start).
 pub fn run(args: Vec<std::ffi::OsString>) -> i32 {
@@ -498,8 +493,8 @@ pub fn server_loop(core: &mut Core) -> bool {
     }
     // What was drawn goes out to each client's terminal (the escape-code terminals' output).
     crate::tty::life::write_all(core);
-    for text in log::take_errors() {
-        core.raise(Event::ErrorLogged { text, fields: Vec::new() });
+    for (text, fields) in log::take_errors() {
+        core.raise(Event::ErrorLogged { text, fields });
     }
     // A time format strftime couldn't expand, said once in the messages (win32-strftime.sh).
     for text in crate::format::time::take_reports() {

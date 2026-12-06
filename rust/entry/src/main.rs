@@ -15,10 +15,9 @@ fn main() {
     if let Some(status) = table_role(&args) {
         std::process::exit(status);
     }
-    ordos_sessions::server::set_register(ordos_entry::register_all);
-    ordos_sessions::server::client_hooks::set_lost_server(ordos_flight::lost_server);
-    ordos_sessions::server::client_hooks::set_crashed(ordos_flight::crashed);
-    std::process::exit(ordos_sessions::server::command(args));
+    // The tests name their program table by file; ordos.exe hands in the one compiled into it.
+    let programs = std::env::var_os("ORDOS_PROGRAMS_TABLE").and_then(|f| std::fs::read_to_string(f).ok());
+    std::process::exit(ordos_entry::run(args, None, programs));
 }
 
 /// A role ordos.exe has compiled in and this binary hasn't (fzt-automate, for the session
