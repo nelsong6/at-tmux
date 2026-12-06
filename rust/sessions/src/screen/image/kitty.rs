@@ -371,7 +371,9 @@ mod tests {
     fn keys() {
         let k = parse_keys(b"a=T,f=24,s=2,v=1,i=7,C=1").unwrap();
         assert_eq!((k.a, k.f, k.s, k.v, k.i, k.cc), (b'T', 24, 2, 1, 7, 1));
-        assert!(parse_keys(b"a=T,").is_none());
+        // A trailing comma ends the loop as tmux's does, so it is read.
+        assert!(parse_keys(b"a=T,").is_some());
+        assert!(parse_keys(b"a=T,f").is_none());
         assert!(parse_keys(b"aT").is_none());
         assert!(parse_keys(b"i=99999999999").is_none());
     }
