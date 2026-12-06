@@ -147,9 +147,18 @@ fn free(core: &mut Core, key: FileKey) {
     }
 }
 
-/// The done callback, at the end of this pass (file_fire_done).
+/// The done callback, on the loop's next pass (file_fire_done's event_once).
 pub fn fire_done(core: &mut Core, key: FileKey) {
     core.server.files_done.push(key);
+    wake(core);
+}
+
+/// Has the loop go round again, as libevent's event_once with no wait did: work deferred to
+/// the next pass runs then, not whenever some other input happens to come. A read fired
+/// while the queue ran (a config load of a file the server reads itself) otherwise left its
+/// command waiting, and a startup config's nested load held the first client for good.
+fn wake(core: &mut Core) {
+    let _ = core.reactor.sender().send(ordos_platform::reactor::Input::Wake);
 }
 
 /// Runs the done callbacks fired this pass (file_fire_done_cb).
@@ -403,6 +412,7 @@ pub fn push(core: &mut Core, key: FileKey) {
     if !f.buffer.is_empty() {
         f.references += 1;
         core.server.files_push.push(key);
+        wake(core);
     } else if key.1 > 2 {
         let msg = key.1.to_le_bytes();
         if let Some(cl) = key.0.and_then(|c| core.clients.get_mut(&c)) {
@@ -512,6 +522,20 @@ mod tests {
         assert_eq!(seen.lock().unwrap()[1], (ENOENT, true, vec![]));
         assert_eq!(strerror(ENOENT), "No such file or directory");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A read the server does itself, fired while the queue runs, wakes the loop, so its
+    /// callback runs on the next pass with no other input (win32-session-offer's sixth
+    /// server: a startup config's nested `config load` waited for good, and the first
+    /// client's command with it).
+    #[test]
+    fn a_fired_read_wakes_the_loop() {
+        let mut core = core();
+        assert!(core.reactor.try_next().is_none());
+        let none = std::env::temp_dir().join("s6-file-wake-none").display().to_string();
+        read(&mut core, None, &none, Some(Box::new(|_, _: FileDone<'_>| {})));
+        assert!(matches!(core.reactor.try_next(), Some(ordos_platform::reactor::Input::Wake)));
+        run_done(&mut core);
     }
 
     #[test]
