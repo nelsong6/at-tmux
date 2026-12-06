@@ -908,7 +908,7 @@ fn tab_end_flag(ft: &Tree<'_>) -> Value {
     winlink(ft).map_or(NO_FLAG, |(s, idx, _)| flag(s.tabs.keys().next_back() == Some(&idx)))
 }
 fn tab_flags(ft: &Tree<'_>) -> Value {
-    winlink(ft).map_or(NO_TEXT, |(s, idx, _)| text(printable_flags(ft.core, s.id, idx, true)))
+    winlink(ft).map_or(NO_TEXT, |(s, idx, _)| text(crate::objects::tab::printable_flags(ft.core, s.id, idx, true)))
 }
 fn tab_format(ft: &Tree<'_>) -> Value {
     flag(ft.kind == TreeType::Tab)
@@ -984,7 +984,7 @@ fn tab_panes(ft: &Tree<'_>) -> Value {
     tab(ft).map_or(NO_NUMBER, |w| number(w.panes.len()))
 }
 fn tab_raw_flags(ft: &Tree<'_>) -> Value {
-    winlink(ft).map_or(NO_TEXT, |(s, idx, _)| text(printable_flags(ft.core, s.id, idx, false)))
+    winlink(ft).map_or(NO_TEXT, |(s, idx, _)| text(crate::objects::tab::printable_flags(ft.core, s.id, idx, false)))
 }
 fn tab_silence_flag(ft: &Tree<'_>) -> Value {
     wl_flag(ft, WINLINK_SILENCE)

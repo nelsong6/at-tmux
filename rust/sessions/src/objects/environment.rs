@@ -280,7 +280,7 @@ pub fn for_session(core: &Core, session: Option<SessionId>, no_term: bool) -> En
         0,
         &format!("{},{},{}", crate::objects::needs::socket_path(core), std::process::id(), idx),
     );
-    env.set("ORDOS_ENVIRONMENT", 0, &crate::objects::state(core).environment_number().to_string());
+    env.set("ORDOS_ENVIRONMENT", 0, &crate::objects::State::environment_number(core).to_string());
     env
 }
 

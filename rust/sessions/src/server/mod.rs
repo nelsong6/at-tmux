@@ -390,7 +390,11 @@ fn timer(core: &mut Core, id: SourceId) {
             core.server.redraw_deferred = false;
         }
         ACCEPT => {}
+        // Each area's kinds: S3 1-6, S8b 16-19, S10 20-24 (restore::set, at its merge),
+        // flight 32 and other pieces' through the registry, S6 0x60-0x67 above, S9 0x70-0x7f.
         1..=6 => crate::objects::timer(core, kind, n),
+        16..=19 => crate::ui::timer(core, kind, n),
+        0x70..=0x7f => crate::tty::timer(core, kind, n),
         _ => match core.registry.timers.iter().find(|(k, _)| *k == kind) {
             Some(&(_, fire)) => fire(core, n),
             None => seams::timer(core, kind, n),

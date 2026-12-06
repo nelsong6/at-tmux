@@ -76,8 +76,9 @@ pub struct Registry {
     pub waiters: Vec<Box<dyn crate::waits::Waiter>>,
     /// requests' answer to a held wait that ended (waits::waited).
     pub wait_answered: Option<fn(&mut crate::Core, u64, Result<crate::command::answer::Answer, String>)>,
-    /// requests holding an item's answer until a window shows (window wait-shown).
-    pub answer_hold: Option<fn(&mut crate::Core, &crate::command::queue::Item, u32, bool)>,
+    /// requests holding an item's answer until a window shows (window wait-shown): true if it held
+    /// it (a tool's request off the queue), false if the command waits on the queue itself.
+    pub answer_hold: Option<fn(&mut crate::Core, &crate::command::queue::Item, u32, bool) -> bool>,
     /// The pane a client's process runs in (requests' caller facts; S6's process owners).
     pub caller_pane: Option<fn(&crate::Core, crate::ids::ClientId) -> CallerPane>,
     /// Whether a pane's one-string line is a role started as its own process, and its words
