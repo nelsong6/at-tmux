@@ -93,6 +93,11 @@ pub struct State {
     pub sources: HashMap<SourceId, ClientId>,
     /// Clients whose last reference went, freed at the end of the pass.
     pub freed: Vec<ClientId>,
+    /// Clients gone from the list and still referenced (a file, a hold): their number still
+    /// finds them (client_held) until released.
+    pub dead: std::collections::BTreeMap<ClientId, client::Client>,
+    /// The piece that knows a client's caller's pane (client_caller_register).
+    pub caller: Option<fn(&Core, ClientId) -> Option<PaneId>>,
     pub listener: Option<ordos_platform::ipc::Listener>,
     /// Socket permissions last set from whether a session is attached (-1: none yet).
     pub socket_attached: Option<bool>,
@@ -404,6 +409,10 @@ pub fn server_loop(core: &mut Core) -> bool {
     redraw::client_loop(core);
     for text in log::take_errors() {
         core.raise(Event::ErrorLogged { text, fields: Vec::new() });
+    }
+    // A time format strftime couldn't expand, said once in the messages (win32-strftime.sh).
+    for text in crate::format::time::take_reports() {
+        add_message(core, &text);
     }
     reap_peers(core);
     client::free_unreferenced(core);

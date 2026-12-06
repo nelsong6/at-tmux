@@ -90,7 +90,7 @@ pub fn save(core: &crate::Core, place: Place, w: &mut Writer) {
             o.str(Some(&to_string(item, None, false)));
         }
     }
-    w.data(&o.bytes);
+    w.obj(&o);
 }
 
 /// Key masks (platform keys.h).
@@ -190,8 +190,7 @@ fn upgrade_string(name: &str, idx: Option<u32>, text: &str) -> String {
 /// no longer has, or no longer of the same kind, is left out and logged; `old` is set for a
 /// stream from tmux's release (the cutover's bridge), read in its old names.
 pub fn restore(core: &mut crate::Core, place: Place, r: &mut Reader<'_>, old: bool) -> Result<(), String> {
-    let bytes = r.data()?;
-    let mut o = Reader { bytes: &bytes, at: 0 };
+    let mut o = r.obj()?;
     let n = o.u32()?;
     for _ in 0..n {
         let read_name = o.str()?;
