@@ -131,11 +131,6 @@ pub fn set_register(f: fn(&mut crate::Core)) {
     seams::set_register(f)
 }
 
-/// The words after the world's own file that start the sessions role.
-pub fn set_server_words(words: Vec<String>) {
-    seams::set_server_words(words)
-}
-
 /// The sessions role: starts a server in the foreground, or takes over one a move hands
 /// it, and runs its loop until it ends (tmux.c main with -D, server_start).
 pub fn run(args: Vec<std::ffi::OsString>) -> i32 {

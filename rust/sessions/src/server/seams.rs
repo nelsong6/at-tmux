@@ -756,15 +756,9 @@ pub fn timer(core: &mut Core, kind: u8, n: u32) {
 /// What the entry registers (every piece, then the world's built-ins), handed to sessions
 /// before the server starts, since sessions can't name the entry (set_register).
 static REGISTER: std::sync::OnceLock<fn(&mut Core)> = std::sync::OnceLock::new();
-/// The words that start the sessions role after the world's own file (`sessions` in
-/// ordos.exe; none for the dev binary, whose `-D -S` is the server).
-static SERVER_WORDS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
 
 pub fn set_register(f: fn(&mut Core)) {
     let _ = REGISTER.set(f);
-}
-pub fn set_server_words(words: Vec<String>) {
-    let _ = SERVER_WORDS.set(words);
 }
 pub fn register_all(core: &mut Core) {
     if let Some(f) = REGISTER.get() {
@@ -804,13 +798,6 @@ pub fn caller_world() -> Option<String> {
     // The world that claims this process (its ORDOS, else the innermost listening world whose
     // pane runs it): tmux_set_caller_world through the language's client.
     at_language::World::connect_caller().ok().map(|m| m.name)
-}
-/// The program and leading words that start a server (proc_fork_and_daemon's command).
-pub fn server_command() -> (std::path::PathBuf, Vec<String>) {
-    (
-        std::env::current_exe().unwrap_or_default(),
-        SERVER_WORDS.get().cloned().unwrap_or_default(),
-    )
 }
 /// The command client's signals (client_main's proc_set_signals): SIGTERM, SIGHUP, SIGCONT
 /// and SIGWINCH to `handler`; on Windows the console's control events (Ctrl+C as SIGINT,

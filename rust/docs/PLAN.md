@@ -158,3 +158,85 @@ integrator changes it on `ord-45-rust`.
   code 7), where the C's abort ended in an access violation; the crash log records the fault it
   saw (fail-fast 7) and crash-log's abort case expects that. A stated difference: the log names
   the real cause, never one copied from the C.
+
+## 5. Final assembly (the integrator's; written 2026-12-06)
+
+The conversion lands as **one anvil set**: one pull request in each repo below, linked as a set,
+so anvil builds ordos's tree once with every branch in place and lands them as one world event,
+ordos's Cargo.lock moving last (kb world-queue-batches-one-event, world-sets-whole-no-edge). No
+piece lands alone: a Rust piece beside a C piece doesn't link (the C pieces share headers and
+`ordos-build`, the Rust share `Core`). Nothing outside the set depends on a piece crate (ordos's
+lock: only the pieces and at-tmux name them).
+
+### 5.1 Which crate replaces which C
+
+| Repo | Its C now | Becomes | Notes |
+|---|---|---|---|
+| ordos/platform | 97 C files, `ordos-build` (the C pieces' build helper), `wer/` | `rust/platform` at the root as `ordos-platform`, `rust/platform/wer` as `wer/` (ordos-wer.dll) | `ordos-build` goes: no C piece is left to build |
+| ordos/sessions | 157 C files, CMake, the C regress | `rust/sessions` at the root as `ordos-sessions` | docs/ stays; the C regress scripts go (T1's branch replaces them in ordos) |
+| ordos/roles | 10 C files | `rust/roles` as `ordos-roles` | |
+| ordos/requests | 3 C files | `rust/requests` as `ordos-requests` | |
+| ordos/window | `link/` (C, crate `ordos-window`) beside the window app | `rust/window-link` into `link/`, renamed `ordos-window` (decision 1: crates carry the piece's name) | the window app (rioterm) is untouched; it uses the language's Rust only |
+| ordos/flight | 5 C files | `rust/flight` as `ordos-flight` | |
+| ordos/move | 3 C files | `rust/move` as `ordos-move` | |
+| ordos/language | `gen/c`, `src/at_protocol.c`, the C build in `gen/rust/build.rs` | branch `ord-45-l1-language` merged to main: the C goes, `gen/rust`'s build.rs only reads the language's commit (`VERSION`) | the window's C link was the C's last user besides the pieces |
+| ordos/ordos | `entry/` = at-tmux (C `tmux_main`, `defaults/` C built-ins, its regress) | `rust/entry`'s library into `entry/` as `ordos-entry`; `src/main.rs` calls `ordos_entry::run` where it called `at_tmux::run`; T1's `ord-45-regress-scripts` merged | below |
+
+Every workspace-internal dependency (`ordos-sessions = { path = ... }`) becomes the piece's git
+repository named alone, no tag (kb world-components-no-version-pins), as ordos names every
+component today. The workspace's own Cargo.lock and `rust/` folder go from ordos/sessions; each
+piece repo keeps its crate at the root, as the C crates sit now.
+
+### 5.2 ordos's entry
+
+- `ordos-entry`'s library is `register_all`, `set_programs_table` and the built-ins. A new
+  `ordos_entry::run(args)` replaces at-tmux's `run`: it hands in the program table ordos.exe
+  compiled in (`set_programs_table`, where the C took `at_tmux_set_programs`), the caller lookup,
+  `set_register(register_all)`, the client hooks (flight's lost-server and crashed), then
+  `ordos_sessions::server::command(args)`. The world file's name (`at_tmux_set_world_file`) goes
+  the same way.
+- **The server-start words are gone** (done 2026-12-06): the Rust starts a server as
+  `<world file> [-v] -D -S <label>` (platform's `launch_server`, the move's `handover::words`),
+  which ordos.exe's dispatch already sends to the command line (`-D` names no role), as the C's
+  `"<exe>" -D` did. `SERVER_WORDS`, `set_server_words` and the unused `server_command` are
+  deleted; nothing set them.
+- **The dev binary's test hooks stay out of ordos.exe** (section 4's ruling). The program-table
+  variable was read in the library; it is now read in the dev binary's main and handed in, so
+  the library names no test variable (done 2026-12-06). The release check is a test in ordos
+  (`tests/no_test_hooks.rs`), which the batch's build of ordos's tree runs: it reads the ordos.exe
+  that build made (`CARGO_BIN_EXE_ordos`) and the PDB beside it and fails on `ordos_test_fault`,
+  `ORDOS_PROGRAMS_TABLE`, `ORDOS_SYMBOLS` or `--stacks`. A debug build carries every name a
+  release does, and more, so the check on it covers the release.
+
+### 5.3 Order: at-update's world never meets an ordos without the bridge
+
+at-update installs the newest ordos release and runs `ordos install`, which moves the running
+world (kb at-update-no-special-ordos). The first release with the Rust pieces is the set's own
+release (the prebuild the batch tested, kb world-release-built-once-by-prebuild), and that build
+holds the bridge (sessions' v5 reader, the window's and requests' old parts), so the first Rust
+build any PC meets can read the C it replaces. What has to hold around it:
+
+1. **The bridge reads the last C release.** The set's batch runs the move from the C release
+   then published (R5's v5 proof: a throwaway world on the installed release, an at-terminal
+   window attached, tools and command clients, moved to the batch's ordos.exe) on Windows and on
+   Linux. A C release landing after the last proof changes what the bridge reads, so the proof
+   runs on the batch, not once beforehand.
+2. **No C release after the set lands.** The C leaves main in the same event, so none can follow.
+3. **The bridge stays until every machine's world runs Rust.** A PC that was off (nelsonlaptop
+   roams) installs only the newest release when it returns, so every release carries the bridge
+   until each machine that runs ordos (the home PCs and the Linux work laptop; the Mac waits for
+   ATT-24) has reported a move onto a Rust build (`search logs`, at-update's install lines).
+   Removing it is the first of the improvements, gated on those reports.
+4. **A failed move leaves the C running.** The move's rule (section 4): a client it can't carry
+   fails the move and the old build carries on; at-update's install reports the failure and the
+   PC stays on the C until the fix's release.
+
+### 5.4 Steps
+
+1. Regress to 69 of 69 on Windows and the Linux scripts on Linux; the Rust tests on both.
+2. The move-nowait port (ORD-64) merged; rs-regress's R5 pass, including the attached-window case.
+3. Open the set: the nine pull requests of 5.1, each the crate moved to its repo's root with its
+   C removed, and ordos's with the entry, T1's scripts, `tests/no_test_hooks.rs`, and the
+   language named by repository alone.
+4. anvil builds the set; the batch runs ordos's tests, the regress, and the bridge proof of 5.3.1.
+5. The set lands as one event; at-update delivers it; each machine's move is read in its logs.
