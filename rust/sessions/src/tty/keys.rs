@@ -160,7 +160,12 @@ impl KeyTree {
                 self.add1(s, key);
             }
             (Some(idx), _) => {
-                log_debug(&format!("replacing key {}: {:#x} ({})", shown(s), key, name));
+                log_debug(&format!(
+                    "replacing key {}: {:#x} ({})",
+                    shown(s),
+                    key,
+                    name
+                ));
                 self.nodes[idx].key = key;
             }
         }
@@ -552,7 +557,7 @@ pub fn free(tty: &mut Tty) {
 
 /// A reply parser's answer: read (its size), not this, or the start of one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum P {
+pub enum P {
     Yes(usize),
     No,
     Partial,
@@ -576,7 +581,10 @@ fn next1(tty: &Tty, name: &str, buf: &[u8], expired: bool) -> (i32, u64, usize) 
         if node.key != KEYC_UNKNOWN {
             let mut at = Some(idx);
             while let Some(i) = at {
-                log_debug(&format!("{}: keys in list: {:#x}", name, tty.key_tree.nodes[i].key));
+                log_debug(&format!(
+                    "{}: keys in list: {:#x}",
+                    name, tty.key_tree.nodes[i].key
+                ));
                 at = tty.key_tree.nodes[i].next;
             }
             if node.next.is_some() && !expired {
@@ -603,7 +611,12 @@ fn next1(tty: &Tty, name: &str, buf: &[u8], expired: bool) -> (i32, u64, usize) 
         let Ok(uc) = utf8::from_data(&ud) else {
             return (-1, 0, size);
         };
-        log_debug(&format!("{}: UTF-8 key {} {:#x}", name, shown(ud.bytes()), uc));
+        log_debug(&format!(
+            "{}: UTF-8 key {} {:#x}",
+            name,
+            shown(ud.bytes()),
+            uc
+        ));
         return (0, uc as u64, size);
     }
     (-1, 0, size)
@@ -682,7 +695,11 @@ fn winsz(core: &mut Core, c: ClientId, buf: &[u8]) -> P {
     // No key ends in t, so one not asked for is a report all the same: a second answer to the
     // one query (TMUX-258), which goes unread.
     if tty.flags & tf::WINSIZEQUERY == 0 {
-        log_debug(&format!("{}: discarded window size report: {}", name, shown(tmp)));
+        log_debug(&format!(
+            "{}: discarded window size report: {}",
+            name,
+            shown(tmp)
+        ));
         return P::Yes(end + 1);
     }
 
@@ -693,8 +710,16 @@ fn winsz(core: &mut Core, c: ClientId, buf: &[u8]) -> P {
     }
     if let (2, ypixel, xpixel) = scan_two(tmp, b"4;") {
         let (tsx, tsy, oxp, oyp) = (tty.sx, tty.sy, tty.xpixel, tty.ypixel);
-        let char_x = if xpixel != 0 && tsx != 0 { xpixel / tsx } else { 0 };
-        let char_y = if ypixel != 0 && tsy != 0 { ypixel / tsy } else { 0 };
+        let char_x = if xpixel != 0 && tsx != 0 {
+            xpixel / tsx
+        } else {
+            0
+        };
+        let char_y = if ypixel != 0 && tsy != 0 {
+            ypixel / tsy
+        } else {
+            0
+        };
         let changed = char_x != oxp || char_y != oyp;
         super::set_size(core, c, tsx, tsy, char_x, char_y);
         super::invalidate(core, c);
@@ -714,12 +739,19 @@ fn winsz(core: &mut Core, c: ClientId, buf: &[u8]) -> P {
         return P::Yes(end + 1);
     }
 
-    log_debug(&format!("{}: unrecognized window size sequence: {}", name, shown(tmp)));
+    log_debug(&format!(
+        "{}: unrecognized window size sequence: {}",
+        name,
+        shown(tmp)
+    ));
     P::No
 }
 
 fn client_name(core: &Core, c: ClientId) -> String {
-    core.clients.get(&c).map(|cl| cl.name.clone()).unwrap_or_default()
+    core.clients
+        .get(&c)
+        .map(|cl| cl.name.clone())
+        .unwrap_or_default()
 }
 
 /// Reads at least one key or reply from what the terminal sent; false when there is nothing
@@ -732,14 +764,24 @@ pub fn next(core: &mut Core, c: ClientId) -> bool {
     if buf.is_empty() {
         return false;
     }
-    log_debug(&format!("{}: keys are {} ({})", name, buf.len(), shown(&buf)));
+    log_debug(&format!(
+        "{}: keys are {} ({})",
+        name,
+        buf.len(),
+        shown(&buf)
+    ));
 
     let mut m = Mouse::default();
     let outcome = classify(core, c, &name, &buf, &mut m);
     match outcome {
         Outcome::Complete(key, size) => complete(core, c, &name, &buf, key, size, m),
         Outcome::Discard(key, size) => {
-            log_debug(&format!("{}: discard key {} {:#x}", name, shown(&buf[..size]), key));
+            log_debug(&format!(
+                "{}: discard key {} {:#x}",
+                name,
+                shown(&buf[..size]),
+                key
+            ));
             drain(core, c, size);
             true
         }
@@ -766,7 +808,12 @@ fn classify(core: &mut Core, c: ClientId, name: &str, buf: &[u8], m: &mut Mouse)
     }
 
     type Parser = fn(&mut Core, ClientId, &[u8]) -> P;
-    let replies: [Parser; 4] = [clipboard, device_attributes, device_attributes2, extended_device_attributes];
+    let replies: [Parser; 4] = [
+        clipboard,
+        device_attributes,
+        device_attributes2,
+        extended_device_attributes,
+    ];
     for parse in replies {
         match parse(core, c, buf) {
             P::Yes(size) => return Outcome::Complete(KEYC_UNKNOWN, size),
@@ -844,9 +891,16 @@ fn classify(core: &mut Core, c: ClientId, name: &str, buf: &[u8], m: &mut Mouse)
     }
 
     // What is left of a string reply whose start was lost?
-    let tail = core.clients.get(&c).map_or(0, |cl| reply_tail(&cl.tty, buf));
+    let tail = core
+        .clients
+        .get(&c)
+        .map_or(0, |cl| reply_tail(&cl.tty, buf));
     if tail != 0 {
-        log_debug(&format!("{}: discarded the end of a reply {}", name, shown(&buf[..tail])));
+        log_debug(&format!(
+            "{}: discarded the end of a reply {}",
+            name,
+            shown(&buf[..tail])
+        ));
         return Outcome::Complete(KEYC_UNKNOWN, tail);
     }
 
@@ -858,7 +912,13 @@ fn classify(core: &mut Core, c: ClientId, name: &str, buf: &[u8], m: &mut Mouse)
 
 /// From first_key: a key from the tree or UTF-8, with or without an Escape for meta, or the
 /// byte itself; None if it may be the start of a longer one.
-fn first_key(core: &Core, c: ClientId, name: &str, buf: &[u8], expired: bool) -> Option<(u64, usize)> {
+fn first_key(
+    core: &Core,
+    c: ClientId,
+    name: &str,
+    buf: &[u8],
+    expired: bool,
+) -> Option<(u64, usize)> {
     let tty = &core.clients.get(&c)?.tty;
     let (n, key, size) = next1(tty, name, buf, expired);
     if n == 0 {
@@ -942,7 +1002,11 @@ fn partial(core: &mut Core, c: ClientId, name: &str, buf: &[u8], m: Mouse) -> bo
         if !super::timer_pending(core, c, super::timers::KEY) {
             // What only a reply starts with is no key.
             if reply_start(buf) {
-                log_debug(&format!("{}: discarded unfinished reply {}", name, shown(buf)));
+                log_debug(&format!(
+                    "{}: discarded unfinished reply {}",
+                    name,
+                    shown(buf)
+                ));
                 if let Some(cl) = core.clients.get_mut(&c) {
                     cl.tty.flags &= !tf::TIMER;
                     cl.tty.input.clear();
@@ -999,14 +1063,32 @@ fn partial(core: &mut Core, c: ClientId, name: &str, buf: &[u8], m: Mouse) -> bo
         cl.tty.key_delay = delay;
         cl.tty.flags |= tf::TIMER;
     }
-    super::timer_add(core, c, super::timers::KEY, std::time::Duration::from_millis(delay as u64));
+    super::timer_add(
+        core,
+        c,
+        super::timers::KEY,
+        std::time::Duration::from_millis(delay as u64),
+    );
     false
 }
 
 /// complete_key: focus, the key fired, the bytes drained; a reply may have been the last the
 /// terminal owed, so its theme is asked.
-fn complete(core: &mut Core, c: ClientId, name: &str, buf: &[u8], key: u64, size: usize, m: Mouse) -> bool {
-    log_debug(&format!("{}: complete key {} {:#x}", name, shown(&buf[..size.min(buf.len())]), key));
+fn complete(
+    core: &mut Core,
+    c: ClientId,
+    name: &str,
+    buf: &[u8],
+    key: u64,
+    size: usize,
+    m: Mouse,
+) -> bool {
+    log_debug(&format!(
+        "{}: complete key {} {:#x}",
+        name,
+        shown(&buf[..size.min(buf.len())]),
+        key
+    ));
 
     super::timer_del(core, c, super::timers::KEY);
     if let Some(cl) = core.clients.get_mut(&c) {
@@ -1037,7 +1119,11 @@ fn complete(core: &mut Core, c: ClientId, name: &str, buf: &[u8], key: u64, size
     if key != KEYC_UNKNOWN {
         let mut m = m;
         m.valid = key == KEYC_MOUSE || m.valid;
-        let event = KeyEvent { key, m, buf: buf[..size.min(buf.len())].to_vec() };
+        let event = KeyEvent {
+            key,
+            m,
+            buf: buf[..size.min(buf.len())].to_vec(),
+        };
         crate::server::input::handle_key(core, c, event);
     }
 
@@ -1063,13 +1149,24 @@ fn current_tab(core: &Core, c: ClientId) -> Option<crate::ids::TabId> {
 /// once its second number has begun (tty_keys_reply_start).
 pub fn reply_start(buf: &[u8]) -> bool {
     const STARTS: [&[u8]; 8] = [
-        b"\x1b[?", b"\x1b[>", b"\x1bP>|", b"\x1b]4;", b"\x1b]10;", b"\x1b]11;", b"\x1b]52;",
+        b"\x1b[?",
+        b"\x1b[>",
+        b"\x1bP>|",
+        b"\x1b]4;",
+        b"\x1b]10;",
+        b"\x1b]11;",
+        b"\x1b]52;",
         b"\x1b_at;",
     ];
     if STARTS.iter().any(|s| buf.starts_with(s)) {
         return true;
     }
-    if buf.len() > 4 && buf[0] == 0x1b && buf[1] == b'[' && (buf[2] == b'4' || buf[2] == b'8') && buf[3] == b';' {
+    if buf.len() > 4
+        && buf[0] == 0x1b
+        && buf[1] == b'['
+        && (buf[2] == b'4' || buf[2] == b'8')
+        && buf[3] == b';'
+    {
         let mut end = 4;
         while end < buf.len() && buf[end].is_ascii_digit() {
             end += 1;
@@ -1115,7 +1212,10 @@ fn reply_tail(tty: &Tty, buf: &[u8]) -> usize {
 
 /// The key timer ran out (tty_keys_callback): read what is waiting, then decide.
 pub fn timer(core: &mut Core, c: ClientId) {
-    let timing = core.clients.get(&c).is_some_and(|cl| cl.tty.flags & tf::TIMER != 0);
+    let timing = core
+        .clients
+        .get(&c)
+        .is_some_and(|cl| cl.tty.flags & tf::TIMER != 0);
     if timing {
         super::read_waiting(core, c);
         while next(core, c) {}
@@ -1294,7 +1394,11 @@ fn mouse(cl: &mut crate::server::client::Client, buf: &[u8], m: &mut Mouse) -> M
                 _ => y = ch,
             }
         }
-        log_debug(&format!("{}: mouse input: {}", cl.name, shown(&buf[..size])));
+        log_debug(&format!(
+            "{}: mouse input: {}",
+            cl.name,
+            shown(&buf[..size])
+        ));
         if b < MOUSE_PARAM_BTN_OFF || x < MOUSE_PARAM_POS_OFF || y < MOUSE_PARAM_POS_OFF {
             return MouseParse::Ignore(size);
         }
@@ -1346,7 +1450,11 @@ fn mouse(cl: &mut crate::server::client::Client, buf: &[u8], m: &mut Mouse) -> M
             }
             y = y.wrapping_mul(10).wrapping_add((ch - b'0') as u32);
         }
-        log_debug(&format!("{}: mouse input (SGR): {}", cl.name, shown(&buf[..size])));
+        log_debug(&format!(
+            "{}: mouse input (SGR): {}",
+            cl.name,
+            shown(&buf[..size])
+        ));
         if x < 1 || y < 1 {
             return MouseParse::Ignore(size);
         }
@@ -1537,7 +1645,10 @@ fn clipboard(core: &mut Core, c: ClientId, buf: &[u8]) -> P {
     seams::input_request_clipboard_reply(core, c, &out);
 
     // A buffer, if tmux asked.
-    let asked = core.clients.get(&c).is_some_and(|cl| cl.tty.flags & tf::OSC52QUERY != 0);
+    let asked = core
+        .clients
+        .get(&c)
+        .is_some_and(|cl| cl.tty.flags & tf::OSC52QUERY != 0);
     if asked {
         crate::objects::paste::add(core, None, out);
         super::timer_del(core, c, super::timers::CLIPBOARD);
@@ -1554,7 +1665,11 @@ fn da_numbers(tmp: &[u8]) -> Vec<i32> {
     let mut p = Vec::new();
     for next in tmp.split(|&b| b == b';') {
         let (n, used) = leading_number(next);
-        let v = if used != next.len() { 0 } else { n as u8 as i8 as i32 };
+        let v = if used != next.len() {
+            0
+        } else {
+            n as u8 as i8 as i32
+        };
         p.push(v);
         if p.len() == 32 {
             break;
@@ -1605,7 +1720,11 @@ fn device_attributes(core: &mut Core, c: ClientId, buf: &[u8]) -> P {
         return P::No;
     };
     if cl.tty.flags & tf::HAVEDA != 0 {
-        log_debug(&format!("{}: discarded primary DA {}", cl.name, shown(&buf[..size])));
+        log_debug(&format!(
+            "{}: discarded primary DA {}",
+            cl.name,
+            shown(&buf[..size])
+        ));
         return P::Yes(size);
     }
 
@@ -1622,7 +1741,11 @@ fn device_attributes(core: &mut Core, c: ClientId, buf: &[u8]) -> P {
             }
         }
     }
-    log_debug(&format!("{}: received primary DA {}", cl.name, shown(&buf[..size])));
+    log_debug(&format!(
+        "{}: received primary DA {}",
+        cl.name,
+        shown(&buf[..size])
+    ));
 
     super::update_features(core, c);
     if let Some(cl) = core.clients.get_mut(&c) {
@@ -1642,7 +1765,11 @@ fn device_attributes2(core: &mut Core, c: ClientId, buf: &[u8]) -> P {
         return P::No;
     };
     if cl.tty.flags & tf::HAVEDA2 != 0 {
-        log_debug(&format!("{}: discarded secondary DA {}", cl.name, shown(&buf[..size])));
+        log_debug(&format!(
+            "{}: discarded secondary DA {}",
+            cl.name,
+            shown(&buf[..size])
+        ));
         return P::Yes(size);
     }
 
@@ -1657,7 +1784,11 @@ fn device_attributes2(core: &mut Core, c: ClientId, buf: &[u8]) -> P {
         }
         _ => {}
     }
-    log_debug(&format!("{}: received secondary DA {}", cl.name, shown(&buf[..size])));
+    log_debug(&format!(
+        "{}: received secondary DA {}",
+        cl.name,
+        shown(&buf[..size])
+    ));
 
     super::update_features(core, c);
     let lost_primary = match core.clients.get_mut(&c) {
@@ -1708,7 +1839,11 @@ fn extended_device_attributes(core: &mut Core, c: ClientId, buf: &[u8]) -> P {
         return P::No;
     };
     if cl.tty.flags & tf::HAVEXDA != 0 {
-        log_debug(&format!("{}: discarded extended DA {}", cl.name, shown(&buf[..size])));
+        log_debug(&format!(
+            "{}: discarded extended DA {}",
+            cl.name,
+            shown(&buf[..size])
+        ));
         return P::Yes(size);
     }
     let tmp = &buf[4..4 + i - 1];
@@ -1729,7 +1864,11 @@ fn extended_device_attributes(core: &mut Core, c: ClientId, buf: &[u8]) -> P {
     } else if tmp.starts_with(b"Rio ") || tmp.starts_with(b"at-terminal ") {
         super::features::defaults(f, "Rio", 0);
     }
-    log_debug(&format!("{}: received extended DA {}", cl.name, shown(&buf[..size])));
+    log_debug(&format!(
+        "{}: received extended DA {}",
+        cl.name,
+        shown(&buf[..size])
+    ));
 
     cl.tty.term_type = Some(shown(tmp));
 
@@ -1773,13 +1912,17 @@ fn osc_body<'a>(buf: &'a [u8], start: &[u8]) -> Result<(usize, &'a [u8]), P> {
         return Ok((size, &[]));
     }
     let body = &buf[n..n + i];
-    let body = if body[i - 1] == 0x1b { &body[..i - 1] } else { body };
+    let body = if body[i - 1] == 0x1b {
+        &body[..i - 1]
+    } else {
+        body
+    };
     Ok((size, body))
 }
 
 /// OSC 10 or 11, the terminal's foreground or background (tty_keys_colours). `name` is the
 /// client's for the log; cmd-refresh-client's pane colours come through here too.
-pub fn colours(tty: &mut Tty, name: Option<&str>, buf: &[u8], fg: &mut i32, bg: &mut i32) -> P2 {
+pub fn colours(tty: &mut Tty, name: Option<&str>, buf: &[u8], fg: &mut i32, bg: &mut i32) -> P {
     if buf[0] != 0x1b {
         return P::No;
     }
@@ -1812,19 +1955,24 @@ pub fn colours(tty: &mut Tty, name: Option<&str>, buf: &[u8], fg: &mut i32, bg: 
     let n = crate::screen::colour::parse_x11(&text);
     let who = name.map(|n| format!("{} ", n)).unwrap_or_default();
     if n != -1 && buf[3] == b'0' {
-        log_debug(&format!("{}fg is {}", who, crate::screen::colour::tostring(n)));
+        log_debug(&format!(
+            "{}fg is {}",
+            who,
+            crate::screen::colour::tostring(n)
+        ));
         *fg = n;
         tty.flags &= !tf::WAITFG;
     } else if n != -1 {
-        log_debug(&format!("{}bg is {}", who, crate::screen::colour::tostring(n)));
+        log_debug(&format!(
+            "{}bg is {}",
+            who,
+            crate::screen::colour::tostring(n)
+        ));
         *bg = n;
         tty.flags &= !tf::WAITBG;
     }
     P::Yes(size)
 }
-
-/// What [`colours`] answers: read (its size), not this, or the start of one.
-pub type P2 = P;
 
 /// OSC 4, a palette colour (tty_keys_palette).
 fn palette(core: &mut Core, c: ClientId, buf: &[u8]) -> P {
@@ -1881,20 +2029,32 @@ mod tests {
     fn tty() -> Tty {
         let mut t = Tty::new(ClientId(1));
         t.term = Some(super::super::term::Term::create_cells());
-        build(&mut t, &[(0, "\x1b[99~".to_string())]);
+        build(
+            &mut t,
+            &[(0, "\x1b[99~".to_string()), (1, "\x1b[9".to_string())],
+        );
         t
     }
 
     #[test]
     fn keys_are_looked_up_as_the_c_did() {
         let t = tty();
-        assert_eq!(next1(&t, "c", b"\x1b[1;5A", false), (0, KEYC_UP | KEYC_CTRL, 6));
+        assert_eq!(
+            next1(&t, "c", b"\x1b[1;5A", false),
+            (0, KEYC_UP | KEYC_CTRL, 6)
+        );
         assert_eq!(next1(&t, "c", b"\x1b[1;3D", false), (0, KEYC_LEFT | M, 6));
-        assert_eq!(next1(&t, "c", b"\x1b[200~", false), (0, KEYC_PASTE_START | KEYC_IMPLIED_META, 6));
+        assert_eq!(
+            next1(&t, "c", b"\x1b[200~", false),
+            (0, KEYC_PASTE_START | KEYC_IMPLIED_META, 6)
+        );
         assert_eq!(next1(&t, "c", b"\x1b[99~", false), (0, KEYC_USER, 5));
-        // A prefix with more possible is partial until expired.
-        assert_eq!(next1(&t, "c", b"\x1b[1;", false).0, 1);
-        assert_eq!(next1(&t, "c", b"\x1b", false).0, 1);
+        // A key that starts a longer one is partial until expired; a prefix that is no key is
+        // none here (the reply parsers before it say partial for those).
+        assert_eq!(next1(&t, "c", b"\x1b[9", false).0, 1);
+        assert_eq!(next1(&t, "c", b"\x1b[9", true), (0, KEYC_USER + 1, 3));
+        assert_eq!(next1(&t, "c", b"\x1b[1;", false).0, -1);
+        assert_eq!(next1(&t, "c", b"\x1b", false).0, -1);
         // UTF-8.
         assert_eq!(next1(&t, "c", "é".as_bytes(), false).0, 0);
         assert_eq!(next1(&t, "c", &"é".as_bytes()[..1], false).0, 1);
@@ -1905,16 +2065,34 @@ mod tests {
     #[test]
     fn extended_keys_take_their_modifiers() {
         let t = tty();
-        assert_eq!(extended_key(&t, "c", b"\x1b[97;5u"), (P::Yes(7), b'a' as u64 | KEYC_CTRL));
+        assert_eq!(
+            extended_key(&t, "c", b"\x1b[97;5u"),
+            (P::Yes(7), b'a' as u64 | KEYC_CTRL)
+        );
         assert_eq!(extended_key(&t, "c", b"\x1b[27u"), (P::Yes(5), 27));
-        assert_eq!(extended_key(&t, "c", b"\x1b[27;5;105~"), (P::Yes(11), b'i' as u64 | KEYC_CTRL));
+        assert_eq!(
+            extended_key(&t, "c", b"\x1b[27;5;105~"),
+            (P::Yes(11), b'i' as u64 | KEYC_CTRL)
+        );
         // Shift alone on a printable is lost; S-Tab is BTab.
-        assert_eq!(extended_key(&t, "c", b"\x1b[65;2u"), (P::Yes(7), b'A' as u64));
+        assert_eq!(
+            extended_key(&t, "c", b"\x1b[65;2u"),
+            (P::Yes(7), b'A' as u64)
+        );
         assert_eq!(extended_key(&t, "c", b"\x1b[9;2u"), (P::Yes(6), KEYC_BTAB));
         // The kitty keypad, and a key with no name dropped.
-        assert_eq!(extended_key(&t, "c", b"\x1b[57414u"), (P::Yes(8), KEYC_KP_ENTER | KEYC_KEYPAD));
-        assert_eq!(extended_key(&t, "c", b"\x1b[57376u"), (P::Yes(8), KEYC_UNKNOWN));
-        assert_eq!(extended_key(&t, "c", b"\x1b[127u"), (P::Yes(6), KEYC_BSPACE));
+        assert_eq!(
+            extended_key(&t, "c", b"\x1b[57414u"),
+            (P::Yes(8), KEYC_KP_ENTER | KEYC_KEYPAD)
+        );
+        assert_eq!(
+            extended_key(&t, "c", b"\x1b[57376u"),
+            (P::Yes(8), KEYC_UNKNOWN)
+        );
+        assert_eq!(
+            extended_key(&t, "c", b"\x1b[127u"),
+            (P::Yes(6), KEYC_BSPACE)
+        );
         assert_eq!(extended_key(&t, "c", b"\x1b[97;"), (P::Partial, 0));
         assert_eq!(extended_key(&t, "c", b"\x1b[97;u").0, P::No);
         assert_eq!(extended_key(&t, "c", b"\x1bOA").0, P::No);
@@ -1940,13 +2118,28 @@ mod tests {
         let mut t = Tty::new(ClientId(1));
         let (mut fg, mut bg) = (-1, -1);
         t.flags |= tf::WAITBG;
-        let r = colours(&mut t, None, b"\x1b]11;rgb:0000/0000/0000\x1b\\", &mut fg, &mut bg);
-        assert_eq!(r, P::Yes(26));
+        let r = colours(
+            &mut t,
+            None,
+            b"\x1b]11;rgb:0000/0000/0000\x1b\\",
+            &mut fg,
+            &mut bg,
+        );
+        assert_eq!(r, P::Yes(25));
         assert_ne!(bg, -1);
         assert_eq!(t.flags & tf::WAITBG, 0);
-        assert_eq!(colours(&mut t, None, b"\x1b]11;rgb:00", &mut fg, &mut bg), P::Partial);
-        assert_eq!(colours(&mut t, None, b"\x1b]12;x\x07", &mut fg, &mut bg), P::No);
-        assert_eq!(da_body(b"\x1b[?64;4;21c", b"\x1b[?"), Ok((11, &b"64;4;21"[..])));
+        assert_eq!(
+            colours(&mut t, None, b"\x1b]11;rgb:00", &mut fg, &mut bg),
+            P::Partial
+        );
+        assert_eq!(
+            colours(&mut t, None, b"\x1b]12;x\x07", &mut fg, &mut bg),
+            P::No
+        );
+        assert_eq!(
+            da_body(b"\x1b[?64;4;21c", b"\x1b[?"),
+            Ok((11, &b"64;4;21"[..]))
+        );
         assert_eq!(da_body(b"\x1b[?64;4", b"\x1b[?"), Err(P::Partial));
         assert_eq!(da_numbers(b"64;x;300"), vec![64, 0, 44]);
     }
