@@ -108,14 +108,14 @@ pub struct PopupData {
     pub border_lines: BoxLines,
     /// The program's screen.
     pub screen: Screen,
-    defaults: Cell,
+    pub(crate) defaults: Cell,
     pub palette: Palette,
     pub program: Option<Program>,
     pub status: i32,
     cb: Option<Closed>,
     /// A resident's standard output, given to `cb`.
     output: Vec<u8>,
-    md: Option<MenuData>,
+    pub(crate) md: Option<MenuData>,
     close: bool,
     /// Where and how big it is, and where and how big it was asked to be.
     pub px: u32,
@@ -212,7 +212,7 @@ impl PopupData {
     }
 
     /// Sends the program bytes.
-    fn send(&self, core: &mut Core, bytes: &[u8]) {
+    pub(crate) fn send(&self, core: &mut Core, bytes: &[u8]) {
         match self.program {
             Some(Program::Job(job)) => seams::job_write(core, job, bytes),
             Some(Program::Resident(menu)) => {

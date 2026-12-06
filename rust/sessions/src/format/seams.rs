@@ -274,7 +274,69 @@ pub struct ScreenFacts {
 /// A pane's screen's facts: its base screen's, or the screen shown (a mode's) for those
 /// tmux read from wp->screen (S1).
 pub fn screen_facts(core: &crate::Core, wp: PaneId, shown: bool) -> ScreenFacts {
-    todo!("S1: the screen's mode, cursor, saved cursor, tabs and grid sizes for {wp}")
+    use crate::screen::grid::flag;
+    let Some(p) = core.pane(wp) else {
+        return ScreenFacts {
+            mode: 0,
+            cstyle: 0,
+            ccolour: -1,
+            default_ccolour: -1,
+            saved_cx: 0,
+            saved_cy: 0,
+            tabs: Vec::new(),
+            cursor_character: None,
+            history_bytes: 0,
+            history_all_bytes: String::new(),
+        };
+    };
+    // wp->screen is the first mode's while the pane has one; wp->base otherwise.
+    let s = match p.modes.first() {
+        Some(m) if shown => m.screen(),
+        _ => &p.base,
+    };
+    let gd = &s.grid;
+
+    // format_cb_cursor_character: the cell under the cursor unless it is a wide one's padding.
+    let gc = gd.get_cell(s.cx, gd.hsize + s.cy);
+    let cursor_character = (gc.flags & flag::PADDING == 0).then(|| String::from_utf8_lossy(gc.data.bytes()).into_owned());
+
+    // format_cb_history_bytes and format_cb_history_all_bytes, with the C's struct sizes
+    // (grid_line 40, grid_cell_entry 5, grid_extd_entry 23 bytes).
+    const LINE: u64 = 40;
+    const CELL: u64 = 5;
+    const EXTD: u64 = 23;
+    let lines = gd.hsize + gd.sy;
+    let (mut cells, mut extended) = (0u64, 0u64);
+    for i in 0..lines {
+        if let Some(gl) = gd.peek_line(i) {
+            cells += gl.celldata.len() as u64;
+            extended += gl.extddata.len() as u64;
+        }
+    }
+    let history_bytes = cells * CELL + extended * EXTD + lines as u64 * LINE;
+    let history_all_bytes = format!(
+        "{},{},{},{},{},{}",
+        lines,
+        lines as u64 * LINE,
+        cells,
+        cells * CELL,
+        extended,
+        extended * EXTD
+    );
+
+    ScreenFacts {
+        mode: s.mode,
+        cstyle: s.cstyle as u32,
+        ccolour: s.ccolour,
+        default_ccolour: s.default_ccolour,
+        saved_cx: s.saved_cx,
+        saved_cy: s.saved_cy,
+        // format_cb_pane_tabs: the stops within the grid's width.
+        tabs: (0..gd.sx).filter(|&i| s.tabs.get(i as usize).copied().unwrap_or(false)).collect(),
+        cursor_character,
+        history_bytes,
+        history_all_bytes,
+    }
 }
 
 /// Screen mode bits (S1's MODE_*, tmux.h).
@@ -349,22 +411,23 @@ pub fn client_facts(core: &crate::Core, c: ClientId) -> ClientFacts {
 
 /// How many bytes have been written to a client's terminal (S9: c->written).
 pub fn client_written(core: &crate::Core, c: ClientId) -> u64 {
-    todo!("S9: the bytes written to the client's terminal")
+    core.clients.get(&c).map_or(0, |cl| cl.tty.written as u64)
 }
 
 /// A client's terminal type as it told it (S6: c->term_type), and its features as text
 /// (S9: tty_get_features).
 pub fn client_term_type(core: &crate::Core, c: ClientId) -> Option<String> {
-    todo!("S6: c->term_type")
+    core.clients.get(&c).and_then(|cl| cl.tty.term_type.clone())
 }
 pub fn client_term_features(core: &crate::Core, c: ClientId) -> String {
-    todo!("S9: tty_get_features(c->term_features)")
+    core.clients.get(&c).map_or_else(String::new, |cl| crate::tty::features::names(cl.term_features))
 }
 
 /// The tab's offset in a client smaller than it (S9: tty_window_offset's offset, when it
 /// says the tab is bigger), or None.
 pub fn tab_offset(core: &crate::Core, c: ClientId) -> Option<(u32, u32)> {
-    todo!("S9: tty_window_offset")
+    let (bigger, ox, oy, _, _) = crate::tty::life::window_offset(core, c);
+    bigger.then_some((ox, oy))
 }
 
 /// The pane a mouse event is over and the cell in it (S5: cmd_mouse_pane, cmd_mouse_at).
@@ -382,11 +445,145 @@ pub enum MouseText {
     Hyperlink,
 }
 pub fn text_at(core: &crate::Core, wp: PaneId, x: u32, y: u32, what: MouseText) -> Option<String> {
-    todo!("S1/S8a: the word, line or link at a cell")
+    let p = core.pane(wp)?;
+    if !p.modes.is_empty() {
+        // window_copy_get_word/line/hyperlink, in copy or view mode only.
+        let cm = crate::ui::copy::of(core, wp)?;
+        return match what {
+            MouseText::Word => cm.word_at(x, y),
+            MouseText::Line => cm.line_at(y),
+            MouseText::Hyperlink => cm.hyperlink_at(core, x, y),
+        };
+    }
+    let gd = &p.base.grid;
+    let y = gd.hsize + y;
+    match what {
+        MouseText::Word => grid_word(core, gd, x, y),
+        MouseText::Line => grid_line(gd, y),
+        MouseText::Hyperlink => grid_hyperlink(gd, x, y, p.base.hyperlinks.as_ref()),
+    }
+}
+
+/// format_is_word_separator.
+fn is_word_separator(ws: &str, gc: &crate::screen::Cell) -> bool {
+    use crate::screen::grid::flag;
+    crate::screen::utf8::cstrhas(ws, &gc.data) || gc.flags & flag::TAB != 0 || gc.data.bytes() == b" "
+}
+
+/// format_grid_word: the word at a cell (absolute row), by the global word-separators,
+/// following wrapped lines either way.
+pub fn grid_word(core: &crate::Core, gd: &crate::screen::grid::Grid, x: u32, y: u32) -> Option<String> {
+    use crate::screen::grid::{flag, line_flag};
+    let ws = crate::options::get_string(core, crate::options::Place::GlobalSession, "word-separators").to_string();
+    let (mut x, mut y) = (x, y);
+    let mut found = false;
+    loop {
+        let gc = gd.get_cell(x, y);
+        if gc.flags & flag::PADDING == 0 && is_word_separator(&ws, &gc) {
+            found = true;
+            break;
+        }
+        if x == 0 {
+            if y == 0 {
+                break;
+            }
+            if gd.peek_line(y - 1).is_none_or(|gl| gl.flags & line_flag::WRAPPED == 0) {
+                break;
+            }
+            y -= 1;
+            x = gd.line_length(y);
+            if x == 0 {
+                break;
+            }
+        }
+        x -= 1;
+    }
+    let mut ud = Vec::new();
+    loop {
+        if found {
+            let end = gd.line_length(y);
+            if end == 0 || x == end - 1 {
+                if y == gd.hsize + gd.sy - 1 {
+                    break;
+                }
+                if gd.peek_line(y).is_none_or(|gl| gl.flags & line_flag::WRAPPED == 0) {
+                    break;
+                }
+                y += 1;
+                x = 0;
+            } else {
+                x += 1;
+            }
+        }
+        found = true;
+        let gc = gd.get_cell(x, y);
+        if gc.flags & flag::PADDING != 0 {
+            continue;
+        }
+        if is_word_separator(&ws, &gc) {
+            break;
+        }
+        ud.push(gc.data);
+    }
+    (!ud.is_empty()).then(|| crate::screen::utf8::tocstr(&ud))
+}
+
+/// format_grid_line: a line's text (absolute row), a tab as a tab.
+pub fn grid_line(gd: &crate::screen::grid::Grid, y: u32) -> Option<String> {
+    use crate::screen::grid::flag;
+    let mut ud = Vec::new();
+    for x in 0..gd.line_length(y) {
+        let gc = gd.get_cell(x, y);
+        if gc.flags & flag::PADDING != 0 {
+            continue;
+        }
+        if gc.flags & flag::TAB != 0 {
+            ud.push(crate::screen::utf8::Utf8Data::one(b'\t'));
+        } else {
+            ud.push(gc.data);
+        }
+    }
+    (!ud.is_empty()).then(|| crate::screen::utf8::tocstr(&ud))
+}
+
+/// format_grid_hyperlink: the URI of the link at a cell (absolute row), the wide character's
+/// own cell if it is padding, by the screen's hyperlinks.
+pub fn grid_hyperlink(
+    gd: &crate::screen::grid::Grid,
+    x: u32,
+    y: u32,
+    hyperlinks: Option<&crate::screen::hyperlinks::Hyperlinks>,
+) -> Option<String> {
+    use crate::screen::grid::flag;
+    let mut x = x;
+    let gc = loop {
+        let gc = gd.get_cell(x, y);
+        if gc.flags & flag::PADDING == 0 {
+            break gc;
+        }
+        if x == 0 {
+            return None;
+        }
+        x -= 1;
+    };
+    if gc.link == 0 {
+        return None;
+    }
+    hyperlinks?.get(gc.link).map(|h| h.uri)
 }
 
 /// The status line range at a cell of a client's status lines (S8b: status_get_range): its
 /// kind as the field names it.
 pub fn status_range(core: &crate::Core, c: ClientId, x: u32, y: u32) -> Option<String> {
-    todo!("S8b: status_get_range")
+    use crate::screen::style::StyleRangeType as T;
+    let sr = crate::ui::status::get_range(core, c, x, y)?;
+    match sr.kind {
+        T::None => None,
+        T::Left => Some("left".into()),
+        T::Right => Some("right".into()),
+        T::Pane => Some("pane".into()),
+        T::Window => Some("window".into()),
+        T::Session => Some("session".into()),
+        T::User => Some(sr.string.clone()),
+    }
 }

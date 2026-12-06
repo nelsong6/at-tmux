@@ -1,11 +1,11 @@
-//! The recorded byte streams (PLAN.md 1.9, S1/S2): T1's `recorded/screen.cases`, each fed to
-//! an 80x24 pane of the C build on Linux, and what the pane held after it (`capture-pane -p
-//! -e -J -S -`) and its state, recorded by `recorded-screen.sh` with the C's own command
-//! names. `recorded/in/<case>.in` is what the pane's program wrote (the case between T1's
-//! title and path markers); `recorded/screen/<case>.out` is the C's answer. Here the same
-//! bytes go through the parser and S1's writer, with the pty's ONLCR (a program's LF reaches
-//! tmux as CR LF) applied as Linux's line discipline did, and the capture and state are
-//! printed as cmd-capture-pane.c and the formats do.
+//! The recorded byte streams (PLAN.md 1.9, S1/S2): T1's `entry/regress/recorded/screen.cases`,
+//! each fed to an 80x24 pane of the C build on Linux, and what the pane held after it
+//! (`capture-pane -p -e -J -S -`) and its state, recorded by `recorded-screen.sh` with the C's
+//! own command names into `entry/regress/recorded/screen/<case>.out`. What the pane's program
+//! wrote is the case's printf format printed, between the recorder's title and path markers.
+//! Here the same bytes go through the parser and S1's writer, with the pty's ONLCR (a
+//! program's LF reaches tmux as CR LF) applied as Linux's line discipline did, and the capture
+//! and state are printed as cmd-capture-pane.c and the formats do.
 
 use super::pane::screen_half;
 use super::*;
@@ -199,19 +199,100 @@ fn capture(s: &Screen) -> String {
     out
 }
 
+/// What printf(1) prints for a format given no arguments, as recorded-screen.sh's `printf
+/// "$format"`: backslash escapes (octal as up to three digits, the leading zero counted, so
+/// `\0337` is ESC then 7; `\xHH`; the letters), `%%`, and
+/// a conversion with no argument as zero or empty, padded to its width.
+fn printf(format: &str) -> Vec<u8> {
+    let b = format.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    let octal = |b: &[u8], mut i: usize, max: usize| {
+        let (mut v, mut n) = (0u32, 0);
+        while n < max && i < b.len() && (b'0'..=b'7').contains(&b[i]) {
+            v = v * 8 + (b[i] - b'0') as u32;
+            i += 1;
+            n += 1;
+        }
+        (v as u8, i)
+    };
+    while i < b.len() {
+        match b[i] {
+            b'\\' if i + 1 < b.len() => {
+                i += 1;
+                let c = b[i];
+                i += 1;
+                match c {
+                    b'a' => out.push(7),
+                    b'b' => out.push(8),
+                    b'e' | b'E' => out.push(0x1b),
+                    b'f' => out.push(12),
+                    b'n' => out.push(b'\n'),
+                    b'r' => out.push(b'\r'),
+                    b't' => out.push(b'\t'),
+                    b'v' => out.push(11),
+                    b'\\' => out.push(b'\\'),
+                    b'"' | b'\'' => out.push(c),
+                    b'0'..=b'7' => {
+                        let (v, next) = octal(b, i - 1, 3);
+                        out.push(v);
+                        i = next;
+                    }
+                    b'x' => {
+                        let start = i;
+                        while i < b.len() && i - start < 2 && b[i].is_ascii_hexdigit() {
+                            i += 1;
+                        }
+                        out.push(u8::from_str_radix(&format[start..i], 16).expect("a hex escape"));
+                    }
+                    _ => out.extend_from_slice(&[b'\\', c]),
+                }
+            }
+            b'%' if i + 1 < b.len() && b[i + 1] == b'%' => {
+                out.push(b'%');
+                i += 2;
+            }
+            b'%' => {
+                i += 1;
+                let zero = b.get(i) == Some(&b'0');
+                let start = i;
+                while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'-') {
+                    i += 1;
+                }
+                let width: usize = format[start..i].trim_start_matches(['0', '-']).parse().unwrap_or(0);
+                let conv = b[i];
+                i += 1;
+                let value = if conv == b's' { "" } else { "0" };
+                let fill = if zero && conv != b's' { b'0' } else { b' ' };
+                out.extend(std::iter::repeat_n(fill, width.saturating_sub(value.len())));
+                out.extend_from_slice(value.as_bytes());
+            }
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
 #[test]
 fn recorded_screens_match_the_c_build() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/input/recorded");
-    let mut names: Vec<String> = std::fs::read_dir(dir.join("in"))
-        .expect("the recorded inputs")
-        .map(|e| e.unwrap().file_name().to_string_lossy().trim_end_matches(".in").to_string())
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../entry/regress/recorded");
+    let cases = std::fs::read_to_string(dir.join("screen.cases")).expect("T1's screen cases");
+    let cases: Vec<(&str, &str)> = cases
+        .lines()
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|l| l.split_once('\t').expect("a name, a tab and the bytes"))
         .collect();
-    names.sort();
-    assert_eq!(names.len(), 39, "every case in T1's screen.cases is recorded");
+    assert_eq!(cases.len(), 39, "every case in T1's screen.cases");
 
     let mut failed = Vec::new();
-    for name in &names {
-        let input = std::fs::read(dir.join("in").join(format!("{name}.in"))).unwrap();
+    for (name, format) in &cases {
+        // recorded-screen.sh's begin marker, the case, then its done marker.
+        let mut input = b"\x1b]2;untitled\x07".to_vec();
+        input.extend(printf(format));
+        input.extend_from_slice(b"\x1b]7;file:///recorded-screen-done\x07");
         let want = String::from_utf8(std::fs::read(dir.join("screen").join(format!("{name}.out"))).unwrap()).unwrap();
 
         let mut p = InputParser::new();
@@ -232,5 +313,5 @@ fn recorded_screens_match_the_c_build() {
             failed.push(format!("{name}:\n{}", diff.join("\n")));
         }
     }
-    assert!(failed.is_empty(), "{} of {} differ from the C build:\n{}", failed.len(), names.len(), failed.join("\n"));
+    assert!(failed.is_empty(), "{} of {} differ from the C build:\n{}", failed.len(), cases.len(), failed.join("\n"));
 }
