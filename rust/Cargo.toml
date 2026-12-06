@@ -29,7 +29,7 @@ ordos-requests = { path = "requests" }
 ordos-window-link = { path = "window-link" }
 ordos-flight = { path = "flight" }
 ordos-move = { path = "move" }
-at-language = { git = "https://forgejo.romaine.life/ordos/language" }
+at-language = { git = "https://forgejo.romaine.life/ordos/language", branch = "ord-45-l1-language" }
 uniseg = { git = "https://forgejo.romaine.life/ordos/uniseg" }
 logline = { git = "https://forgejo.romaine.life/ordos/logline" }
 prost = "0.14"
