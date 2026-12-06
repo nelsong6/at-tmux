@@ -310,6 +310,18 @@ fn server_start(o: start::Options, path: String) -> i32 {
 /// (tmux_options_init, tmux_main).
 fn server_init(core: &mut Core) {
     use crate::options::{self, Place};
+    // The global environment is the server's own (tmux.c main's environ loop), less the
+    // launch's mark, which is this process's alone; PWD is the folder it runs in.
+    for (k, v) in std::env::vars_os() {
+        if k == cli::LAUNCHED_ENV {
+            continue;
+        }
+        let var = format!("{}={}", k.to_string_lossy(), v.to_string_lossy());
+        core.environment.put(&var, 0);
+    }
+    if let Some(cwd) = start::find_cwd() {
+        core.environment.set("PWD", 0, &cwd.display().to_string());
+    }
     options::fill_globals(core);
     options::set_string(core, Place::GlobalSession, "default-shell", false, &start::get_shell());
     let editor = std::env::var("VISUAL").or_else(|_| std::env::var("EDITOR"));
