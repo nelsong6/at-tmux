@@ -22,7 +22,9 @@ pub enum Event {
     SessionClosed(SessionId),
     ClientAttached(ClientId),
     ClientLost(ClientId),
-    OptionChanged { name: String },
+    OptionChanged { name: String, place: crate::options::Place },
+    /// options_push_changes: the core's areas react to their options (options/seams.rs).
+    OptionApplied { name: String },
     EnvironmentChanged { session: Option<SessionId>, name: String, value: Option<String> },
     ConfigLoaded { path: String },
     Defaults,
