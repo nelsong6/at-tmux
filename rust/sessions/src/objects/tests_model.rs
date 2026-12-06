@@ -6,9 +6,22 @@ use super::{tab, winlink, Environment};
 use crate::core::Core;
 use crate::ids::*;
 
+/// A core with the option table's defaults (fill_globals), less the command options whose
+/// default text needs S5's parser (not landed yet); S3 reads none of them.
 fn core() -> Core {
+    use crate::options::{OptionType, Place, Scope};
     let mut c = Core::new(ordos_platform::reactor::Reactor::new());
-    crate::options::fill_globals(&mut c);
+    let entries: Vec<_> = crate::options::table(&c).collect();
+    for entry in entries {
+        if entry.kind == OptionType::Command && entry.default_str.is_some_and(|d| !d.is_empty()) {
+            continue;
+        }
+        for (scope, place) in [(Scope::SERVER, Place::Server), (Scope::SESSION, Place::GlobalSession), (Scope::TAB, Place::GlobalTab)] {
+            if entry.scope.has(scope) {
+                crate::options::default(&mut c, place, entry);
+            }
+        }
+    }
     c
 }
 
