@@ -303,10 +303,39 @@ pub fn bindings() -> Vec<DefaultBinding> {
     b
 }
 
-/// Adds the world's options and bindings to the registry before the server starts.
-pub fn register(registry: &mut Registry) {
+/// The person's own world only (at-defaults' AT_SERVER block): the session set's folder, Win
+/// (summon), Ctrl+Win and the desktop's Alt+Tab, each through window raise. A test world has
+/// none.
+pub fn at_world_bindings() -> Vec<DefaultBinding> {
+    let raise = |key: &str| {
+        r(R::WindowRaise(l::WindowRaise {
+            key: key.to_string(),
+            ..Default::default()
+        }))
+    };
+    vec![
+        bind("global", "Win", h("win-summon")),
+        bind("global-no-client", "Win", raise("")),
+        bind("global", "C-Win", raise("")),
+        bind("global-no-client", "C-Win", raise("")),
+        bind("global", "M-Tab", Action::Sequence(vec![raise(""), h("at-menu-windows")])),
+        bind("global", "M-BTab", Action::Sequence(vec![raise(""), h("at-menu-windows")])),
+        bind("global-no-client", "M-Tab", raise("M-Tab")),
+        bind("global-no-client", "M-BTab", raise("M-BTab")),
+    ]
+}
+
+/// Adds the world's options and bindings to the registry before the server starts; `at_world`
+/// adds the person's own world's.
+pub fn register(registry: &mut Registry, at_world: bool) {
     registry.option_defaults.extend(OPTIONS.iter().copied());
     registry.default_bindings.extend(bindings());
+    if at_world {
+        let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
+        let dir: &'static str = Box::leak(format!("{home}/.tmux-session-set").into_boxed_str());
+        registry.option_defaults.push(("@session-set-dir", dir));
+        registry.default_bindings.extend(at_world_bindings());
+    }
 }
 
 /// key-bindings.c's emacs copy-mode table: each key and the copy-mode command it sends

@@ -349,3 +349,161 @@ pub fn message_ignore_keys(core: &Core, c: ClientId) -> bool {
 pub fn message_text(core: &Core, c: ClientId) -> Option<&str> {
     get(core, c).and_then(|st| st.message.as_ref()).map(|m| m.text.as_str())
 }
+
+/// The status line's flags as a format tree reads them.
+fn status_tree_flags(core: &Core, c: ClientId) -> u32 {
+    let force = core.clients.get(&c).is_some_and(|cl| cl.flags & CLIENT_STATUSFORCE != 0);
+    crate::format::FORMAT_STATUS | if force { crate::format::FORMAT_FORCE } else { 0 }
+}
+
+/// Draws the status lines into the client's status screen (status_redraw): whether they
+/// changed. A line whose expanded format is the same as last time is left alone.
+pub fn redraw(core: &mut Core, c: ClientId) -> bool {
+    use crate::screen::write::{OwnScreen, ScreenWrite};
+
+    let (width, sy) = tty_size(core, c);
+    let lines = line_size(core, c);
+    if sy == 0 || lines == 0 {
+        return true;
+    }
+    let Some(s) = core.clients.get(&c).and_then(|cl| cl.session) else {
+        return true;
+    };
+    let sessions_row = sessions_row(core, s);
+
+    // What each line shows (None: the format isn't set), and the style.
+    let (gc, formats) = {
+        let mut ft = crate::format::Tree::new(core, Some(c), None, crate::format::FORMAT_NONE, status_tree_flags(core, c));
+        ft.defaults(Some(c), None, None, None);
+        let place = Place::Session(s);
+        let mut gc = seams::option_style(core, place, "status-style", Some(&ft));
+        let fg = session_number(core, s, "status-fg") as i32;
+        if !crate::screen::colour::colour_default(fg) {
+            gc.fg = fg;
+        }
+        let bg = session_number(core, s, "status-bg") as i32;
+        if !crate::screen::colour::colour_default(bg) {
+            gc.bg = bg;
+        }
+        let formats: Option<Vec<Option<String>>> = options::get_item(core, place, "status-format").map(|(_, o)| {
+            (0..lines)
+                .map(|i| {
+                    let fmt = if sessions_row && i == 0 {
+                        Some(options::get_string(core, place, "status-sessions-format").to_string())
+                    } else {
+                        let idx = if sessions_row { i - 1 } else { i };
+                        match options::array_get(o, idx) {
+                            Some(options::Value::String(v)) => Some(v.clone()),
+                            _ => None,
+                        }
+                    };
+                    fmt.map(|f| ft.expand_time(&f))
+                })
+                .collect()
+        });
+        (gc, formats)
+    };
+
+    let st = of(core, c);
+    let mut force = false;
+    let mut changed = false;
+    if !crate::screen::grid::cells_equal(&gc, &st.style) {
+        force = true;
+        st.style = gc;
+    }
+    let mut screen = st.screen.take().unwrap_or_else(|| Screen::new(width, lines, 0));
+    if screen.size_x() != width || screen.size_y() != lines {
+        screen.resize(width, lines, false);
+        changed = true;
+        force = true;
+    }
+    let mut entries = std::mem::take(&mut st.entries);
+
+    ScreenWrite::with(&mut OwnScreen(&mut screen), |w, h| match &formats {
+        None => {
+            for _ in 0..width * lines {
+                w.putc(h, &gc, b' ');
+            }
+        }
+        Some(formats) => {
+            for (i, expanded) in formats.iter().enumerate() {
+                w.cursor_move(h, 0, i as i32, false);
+                let Some(expanded) = expanded else {
+                    for _ in 0..width {
+                        w.putc(h, &gc, b' ');
+                    }
+                    continue;
+                };
+                let sle = &mut entries[i];
+                if !force && sle.expanded.as_deref() == Some(expanded.as_str()) {
+                    continue;
+                }
+                changed = true;
+                for _ in 0..width {
+                    w.putc(h, &gc, b' ');
+                }
+                w.cursor_move(h, 0, i as i32, false);
+                sle.ranges.clear();
+                seams::format_draw(w, h, &gc, width, expanded, Some(&mut sle.ranges));
+                sle.expanded = Some(expanded.clone());
+            }
+        }
+    });
+
+    let st = of(core, c);
+    st.screen = Some(screen);
+    st.entries = entries;
+    crate::objects::log_debug(&format!("status_redraw exit: force={}, changed={}", force as i32, changed as i32));
+    force || changed
+}
+
+/// Draws the message over the status line, on the line messages take (status_message_redraw):
+/// whether it changed.
+pub fn message_redraw(core: &mut Core, c: ClientId) -> bool {
+    use crate::screen::write::{strlen, OwnScreen, ScreenWrite};
+
+    let (sx, sy) = tty_size(core, c);
+    if sx == 0 || sy == 0 {
+        return false;
+    }
+    let Some(message) = get(core, c).and_then(|st| st.message.clone()) else {
+        return false;
+    };
+    let lines = line_size(core, c).max(1);
+    let messageline = prompt_line_at(core, c).min(lines - 1);
+    let len = strlen(&message.text).min(sx);
+    let gc = {
+        let s = core.clients.get(&c).and_then(|cl| cl.session);
+        let ft = crate::format::Tree::with_defaults(core, None, Some(c), None, None, None);
+        match s {
+            Some(s) => seams::option_style(core, Place::Session(s), "message-style", Some(&ft)),
+            None => crate::screen::grid::DEFAULT_CELL,
+        }
+    };
+
+    let st = of(core, c);
+    let old = st.active.take();
+    let base = st.screen.take();
+    let mut screen = Screen::new(sx, lines, 0);
+    ScreenWrite::with(&mut OwnScreen(&mut screen), |w, h| {
+        if let Some(base) = &base {
+            w.fast_copy(h, base, 0, 0, sx, lines);
+        }
+        w.cursor_move(h, 0, messageline as i32, false);
+        for _ in 0..sx {
+            w.putc(h, &gc, b' ');
+        }
+        w.cursor_move(h, 0, messageline as i32, false);
+        if message.ignore_styles {
+            w.nputs(h, len as i64, &gc, &message.text);
+        } else {
+            seams::format_draw(w, h, &gc, sx, &message.text, None);
+        }
+    });
+
+    let changed = old.as_ref().is_none_or(|old| seams::screens_differ(&screen, old));
+    let st = of(core, c);
+    st.screen = base;
+    st.active = Some(screen);
+    changed
+}

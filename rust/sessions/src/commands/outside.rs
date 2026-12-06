@@ -192,13 +192,14 @@ pub fn run_actions(core: &mut Core, client: Option<ClientId>, origin: crate::com
 /// Runs actions right after a waiting item, with its state (cmdq_insert_after on an item
 /// held by its number: a prompt's or a file's callback has only the number).
 pub fn insert_after_id(core: &mut Core, after: u64, actions: Vec<Action>) {
-    todo!("S5: Queue::insert_after by an item's number")
+    crate::command::queue::Queue::insert_after_id(core, after, actions);
 }
 
 /// Inserts a step after a waiting item, with its state (cmdq_get_callback, cmdq_insert_after);
 /// returns the step's number, for the next insert to go after it.
 pub fn insert_callback_after(core: &mut Core, after: u64, name: &'static str, f: crate::command::queue::Callback) -> u64 {
-    todo!("S5: Queue::insert_items_after by an item's number, returning the new item's")
+    let item = crate::command::queue::Item::callback(name, f);
+    crate::command::queue::Queue::insert_items_after_id(core, after, vec![item]).unwrap_or(after)
 }
 
 /// An error item on a client's queue (cmdq_append(c, cmdq_get_error(error))).

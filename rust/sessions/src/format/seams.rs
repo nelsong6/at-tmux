@@ -234,7 +234,7 @@ pub fn marked(core: &crate::Core) -> Option<(SessionId, u32, PaneId)> {
 
 /// What the move registers as its state (the server_upgrade field), "" with none.
 pub fn server_restore(core: &crate::Core) -> String {
-    todo!("S10: session_set_restore_status")
+    crate::restore::set::status(core)
 }
 
 /// The config files loaded, joined by commas (S6: cfg_files).
