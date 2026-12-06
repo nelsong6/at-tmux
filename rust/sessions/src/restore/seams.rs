@@ -383,17 +383,20 @@ pub fn client_record(core: &mut crate::Core, client: ClientId) -> Result<super::
 /// (upgrade_restore_client).
 ///
 /// A record carrying a terminal descriptor of its own (the C's tty channel socket, or its
-/// tty and output descriptors on Unix) fails the move, as the C's failed tty_init did: the
-/// world reads a client's terminal only from its connection, so a plainly attached C
-/// client's terminal can't be served. A window (CLIENT_CELLS) and a tool carry.
-pub fn client_from_record(core: &mut crate::Core, rec: &super::upgrade::ClientRecord) -> Result<ClientId, ()> {
+/// tty and output descriptors on Unix) attached to a session fails the move, as the C's failed
+/// tty_init did: the world reads a client's terminal only from its connection, so a plainly
+/// attached C client's terminal can't be served. A window (CLIENT_CELLS) and a tool carry, and
+/// so does a command client: the C gives every client started from a console its terminal's
+/// channel (a held `channel wait` run in a shell has one), which a command never draws on, so
+/// it is closed and the client carried on its connection.
+pub fn client_from_record(core: &mut crate::Core, rec: &super::upgrade::ClientRecord) -> Result<ClientId, String> {
     let low = rec.flags & CLIENT_LOWTRUST != 0;
     let conn = if cfg!(windows) {
         ordos_platform::ipc::Connection::import(&rec.peer, low)
     } else {
         ordos_platform::ipc::Connection::import(rec.peer_fd.to_string().as_bytes(), low)
     }
-    .map_err(|e| log_debug(&format!("upgrade_restore_client: can't import the connection: {e}")))?;
+    .map_err(|e| format!("can't take over client {}'s connection: {e}", rec.pid))?;
     let own_terminal = rec.tty.is_some() || rec.tty_fd.is_some() || rec.out_fd.is_some();
     if own_terminal {
         // Taken so it closes with the record's other copies; nothing reads it.
@@ -405,8 +408,12 @@ pub fn client_from_record(core: &mut crate::Core, rec: &super::upgrade::ClientRe
         if let Some(t) = &rec.tty {
             let _ = ordos_platform::ipc::Connection::import(t, false);
         }
-        log_debug("upgrade_restore_client: a terminal on a descriptor of its own can't be carried");
-        return Err(());
+        if rec.session != u32::MAX {
+            return Err(format!(
+                "client {} is attached with a terminal on a descriptor of its own (a plain attach), which the world can't carry: the bridge detaches it first",
+                rec.pid
+            ));
+        }
     }
 
     let mut c = crate::server::client::create(core, Some(crate::server::peer::Peer::new(conn)));
@@ -416,7 +423,7 @@ pub fn client_from_record(core: &mut crate::Core, rec: &super::upgrade::ClientRe
     }
     let flags = rec.flags;
     {
-        let cl = core.clients.get_mut(&c).ok_or(())?;
+        let cl = core.clients.get_mut(&c).ok_or("the client went")?;
         cl.flags |= flags & !CLIENT_TERMINAL;
         if flags & CLIENT_TOOL == 0 {
             cl.flags |= CLIENT_IDENTIFIED;
@@ -461,7 +468,7 @@ pub fn client_from_record(core: &mut crate::Core, rec: &super::upgrade::ClientRe
             cl.tty.flags |= crate::tty::flags::INHERITED;
         }
     } else if flags & CLIENT_TERMINAL != 0 {
-        crate::tty::life::init(core, c).map_err(|e| log_debug(&format!("upgrade_restore_client: {e}")))?;
+        crate::tty::life::init(core, c).map_err(|e| format!("client {}'s terminal: {e}", rec.pid))?;
         crate::tty::set_size(core, c, rec.sx, rec.sy, rec.xpixel, rec.ypixel);
         if let Some(cl) = core.clients.get_mut(&c) {
             cl.tty.flags |= crate::tty::flags::INHERITED;
@@ -478,11 +485,11 @@ pub fn client_from_record(core: &mut crate::Core, rec: &super::upgrade::ClientRe
     // Read from here on, by the number the loop knows it by.
     let source = Source::Client(c).encode();
     let sender = core.reactor.sender();
-    let cl = core.clients.get_mut(&c).ok_or(())?;
-    let peer = cl.peer.as_mut().ok_or(())?;
+    let cl = core.clients.get_mut(&c).ok_or("the client went")?;
+    let peer = cl.peer.as_mut().ok_or("the client has no connection")?;
     peer.conn
         .start(source, sender)
-        .map_err(|e| log_debug(&format!("upgrade_restore_client: can't read client {}: {e}", c.0)))?;
+        .map_err(|e| format!("can't read client {}: {e}", c.0))?;
     core.server.sources.insert(source, c);
     Ok(c)
 }

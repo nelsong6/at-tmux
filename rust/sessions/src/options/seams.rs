@@ -337,13 +337,212 @@ fn input_set_buffer_size(n: i64) {
 /// The command text tmux's release carried, as this build's command text
 /// (S5/S10: cmd_translate_old over format_rename_old's text), or why not; and what part of it
 /// was kept as it was (cmd_old_kept_take).
-pub fn translate_old_text(text: &str) -> (Result<String, String>, Option<String>) {
-    todo!("S5/S10: cmd_translate_old({text})")
+///
+/// cmd.c's bridge, over S5's parser and `command::parse::translate_old`: the text is parsed
+/// with no aliases expanded, each command found by this build's name or else by its old name
+/// or alias exactly (no prefix), and the command text inside its arguments translated the
+/// same way: the arguments the C's entries took as commands (`key bind`'s action, a
+/// confirmation's, a prompt's template, `option set`'s and `hook set`'s value, the choose
+/// commands' and `pane display`'s template). An argument that is no command on its own (a
+/// template such as '%%', a format that makes one) stays as it was, and if it names a command
+/// the old way it is noted as kept. The whole is then read as this build's commands, as the
+/// reader will read it, so a command whose flags this build no longer takes is said here.
+pub fn translate_old_text(core: &crate::Core, text: &str) -> (Result<String, String>, Option<String>) {
+    let mut kept: Option<String> = None;
+    let result = old::text(core, text, &mut kept).and_then(|s| {
+        crate::command::parse::config_to_requests(&s)
+            .map(|_| s)
+            .map_err(|(_, cause)| cause)
+    });
+    (result, kept)
 }
 
-/// Is the first word of text an old command's whole name (S5: cmd_find_exact with a noun)?
-pub fn names_old_command(first_word: &str) -> bool {
-    todo!("S5: cmd_find_exact({first_word})")
+/// Is the first word of text an old command's whole name, of a command with a noun (S5:
+/// cmd_find_exact, then the entry's name equal to the word, not its alias)?
+pub fn names_old_command(core: &crate::Core, first_word: &str) -> bool {
+    core.registry
+        .commands
+        .iter()
+        .any(|e| !e.noun.is_empty() && e.old_name == Some(first_word))
+}
+
+/// cmd.c's cmd_translate_old, cmd_translate_args, cmd_translate_value, cmd_names_old and
+/// cmd_note_kept.
+mod old {
+    use crate::command::parse::{escape, parse_commands, split_commands, translate_old, Input};
+    use at_language::words;
+
+    /// Command text translated, or the parser's error; `kept` gathers what stayed as it was.
+    pub(super) fn text(core: &crate::Core, text: &str, kept: &mut Option<String>) -> Result<String, String> {
+        // No aliases: parse_commands only reads words; aliases are expanded when a command
+        // is built, which this doesn't do (CMD_PARSE_NOALIAS).
+        let cmds = parse_commands(text, &Input::default(), core)?;
+        let mut out = Vec::new();
+        for c in &cmds {
+            let w = command(core, &c.words, kept)?;
+            out.push(w.iter().map(|w| escape(w)).collect::<Vec<_>>().join(" "));
+        }
+        let s = out.join(" ; ");
+        // Text that reads as no command at all, a format a template makes one from (#{?...}
+        // is a comment to the parser), is not command text.
+        if s.is_empty() && !text.trim_start_matches([' ', '\t', '\n']).is_empty() {
+            return Err(format!("not a command on its own: {text}"));
+        }
+        Ok(s)
+    }
+
+    /// One command's words: its name as this build's, and the command text in its arguments
+    /// translated (cmd_parse_build_command with CMD_PARSE_OLDNAMES).
+    fn command(core: &crate::Core, given: &[String], kept: &mut Option<String>) -> Result<Vec<String>, String> {
+        let mut w = given.to_vec();
+        if let Err(cause) = words::find(&w) {
+            let renamed = translate_old(core, &w);
+            if renamed == w {
+                return Err(cause);
+            }
+            w = renamed;
+        }
+        let Ok((c, used, flag)) = words::find(&w) else {
+            return Ok(w);
+        };
+        // A spelling's flag is the first argument, as args_parse sees it.
+        let start = positions(c.template, &w[used..]) + used;
+        let _ = flag;
+        let all = start..w.len();
+        match c.name {
+            "key bind" => {
+                // The key, then the action: more than one word is one command's words (or
+                // several, split at `;`), which become that command, printed.
+                let action = start + 1;
+                if w.len() > action + 1 {
+                    let tail = w[action..].to_vec();
+                    let mut parts = Vec::new();
+                    let mut failed = false;
+                    for part in split_commands(&tail) {
+                        match command(core, &part, kept) {
+                            Ok(p) => parts.push(p),
+                            Err(_) => {
+                                failed = true;
+                                break;
+                            }
+                        }
+                    }
+                    if failed {
+                        let s = tail.iter().map(|w| escape(w)).collect::<Vec<_>>().join(" ");
+                        if names_old(core, &s) {
+                            note(kept, &s);
+                        }
+                    } else {
+                        w.truncate(action);
+                        for (i, p) in parts.into_iter().enumerate() {
+                            if i > 0 {
+                                w.push(";".to_string());
+                            }
+                            w.extend(p);
+                        }
+                    }
+                } else if action < w.len() {
+                    value(core, &mut w[action], kept);
+                }
+            }
+            "option set" | "hook set" => {
+                if start + 1 < w.len() {
+                    value(core, &mut w[start + 1], kept);
+                }
+            }
+            "command confirm" | "command prompt" | "pane display" | "session choose" | "client choose"
+            | "buffer choose" => {
+                for i in all {
+                    value(core, &mut w[i], kept);
+                }
+            }
+            _ => {}
+        }
+        Ok(w)
+    }
+
+    /// Where a command's positions start among the words after its name: past its flags and
+    /// their values (args_parse's getopt over the entry's template).
+    fn positions(template: &str, words: &[String]) -> usize {
+        let mut i = 0;
+        while i < words.len() {
+            let Some(rest) = words[i].strip_prefix('-') else { break };
+            if rest.is_empty() {
+                break;
+            }
+            i += 1;
+            if rest == "-" {
+                break;
+            }
+            for (at, flag) in rest.char_indices() {
+                let takes = template.find(flag).is_some_and(|f| template[f + 1..].starts_with(':'));
+                if takes {
+                    if at + flag.len_utf8() == rest.len() {
+                        i += 1;
+                    }
+                    break;
+                }
+            }
+        }
+        i.min(words.len())
+    }
+
+    /// One argument's command text, translated in place if it reads (cmd_translate_value).
+    fn value(core: &crate::Core, v: &mut String, kept: &mut Option<String>) {
+        match text(core, v, kept) {
+            Ok(s) => *v = s,
+            Err(_) => {
+                if names_old(core, v) {
+                    note(kept, v);
+                }
+            }
+        }
+    }
+
+    /// Note command text kept as an older build sent it (cmd_note_kept).
+    fn note(kept: &mut Option<String>, text: &str) {
+        *kept = Some(match kept.take() {
+            None => text.to_string(),
+            Some(old) => format!("{old} | {text}"),
+        });
+    }
+
+    /// Whether a word is a command's noun (cmd_is_noun).
+    fn is_noun(word: &str) -> bool {
+        words::COMMANDS
+            .iter()
+            .any(|c| c.name.contains(' ') && c.name.split(' ').next() == Some(word))
+            || words::SPELLINGS.iter().any(|s| s.words.split(' ').next() == Some(word))
+    }
+
+    /// Whether text holds a word that is an old command name or alias of a command with a
+    /// noun (cmd_names_old). The word after a noun is its verb (`tab new`), not the old alias
+    /// it may share a spelling with (`new`, for new-session).
+    pub(super) fn names_old(core: &crate::Core, text: &str) -> bool {
+        let mut verb = false;
+        for word in text.split([' ', '\t', '\n', ';', '{', '}', '\'', '"', ',', ':', '?']) {
+            if word.is_empty() {
+                continue;
+            }
+            if verb {
+                verb = false;
+                continue;
+            }
+            if is_noun(word) {
+                verb = true;
+                continue;
+            }
+            let old = core
+                .registry
+                .commands
+                .iter()
+                .find(|e| e.old_name == Some(word) || e.alias == Some(word));
+            if old.is_some_and(|e| !e.noun.is_empty()) {
+                return true;
+            }
+        }
+        false
+    }
 }
 
 /// Say a hand-over problem in the world's log as an error (log.c log_message): the message
@@ -351,4 +550,87 @@ pub fn names_old_command(first_word: &str) -> bool {
 pub fn log_message(message: &str, fields: &[(&str, &str)]) {
     let fields: Vec<(&str, Option<&str>)> = fields.iter().map(|(k, v)| (*k, Some(*v))).collect();
     crate::server::log::message(message, &fields);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn core() -> crate::Core {
+        let mut core = crate::command::testing::core();
+        crate::commands::register(&mut core.registry);
+        core
+    }
+
+    fn ok(core: &crate::Core, text: &str) -> String {
+        let (r, kept) = translate_old_text(core, text);
+        assert_eq!(kept, None, "{text}");
+        r.unwrap_or_else(|e| panic!("{text}: {e}"))
+    }
+
+    /// Old names and aliases become this build's words; today's stay as they are.
+    #[test]
+    fn old_names_and_aliases() {
+        let core = core();
+        assert_eq!(ok(&core, "select-pane -L"), "pane select -L");
+        assert_eq!(ok(&core, "selectp -t :1.2"), "pane select -t :1.2");
+        assert_eq!(ok(&core, "pane select -L"), "pane select -L");
+        assert_eq!(ok(&core, "setw -g mode-keys vi"), "option set -w -g mode-keys vi");
+        assert_eq!(
+            ok(&core, "send-keys -X cancel ; display-message \"a b\""),
+            "pane send-keys -X cancel ; message show \"a b\""
+        );
+        // An empty text is no commands.
+        assert_eq!(ok(&core, ""), "");
+    }
+
+    /// The command text inside arguments: a binding's action, a confirmation's command, an
+    /// option's value.
+    #[test]
+    fn command_text_in_arguments() {
+        let core = core();
+        assert_eq!(
+            ok(&core, "bind-key -T root C-x confirm-before -p kill? kill-window"),
+            "key bind -T root C-x command confirm -p kill? \"tab kill\""
+        );
+        assert_eq!(
+            ok(&core, r"bind-key -n C-y select-pane -U \; display-message up"),
+            r"key bind -n C-y pane select -U \; message show up"
+        );
+        assert_eq!(
+            ok(&core, "confirm-before -p \"kill #W?\" \"kill-window -t 1\""),
+            "command confirm -p \"kill #W?\" \"tab kill -t 1\""
+        );
+        assert_eq!(
+            ok(&core, "set-option -g @x \"display-message hi\""),
+            "option set -g @x \"message show hi\""
+        );
+    }
+
+    /// A part that is no command on its own stays as it was, noted only if it names a
+    /// command the old way; text that is no command at all, or names none, fails.
+    #[test]
+    fn kept_and_refused() {
+        let core = core();
+        let (r, kept) = translate_old_text(&core, "set-option -g @x \"#{?a,kill-window,}\"");
+        assert_eq!(r.unwrap(), "option set -g @x \"#{?a,kill-window,}\"");
+        assert_eq!(kept.as_deref(), Some("#{?a,kill-window,}"));
+        let (r, kept) = translate_old_text(&core, "set-option -g status-left \"#{session_name}\"");
+        assert_eq!(r.unwrap(), "option set -g status-left \"#{session_name}\"");
+        assert_eq!(kept, None);
+        let (r, kept) = translate_old_text(&core, "#{?a,b,}");
+        assert_eq!(r.unwrap_err(), "not a command on its own: #{?a,b,}");
+        assert_eq!(kept, None);
+        let (r, _) = translate_old_text(&core, "no-such-command x");
+        assert!(r.unwrap_err().contains("unknown command: no-such-command"));
+    }
+
+    #[test]
+    fn names_old_command_is_a_whole_old_name() {
+        let core = core();
+        assert!(names_old_command(&core, "display-menu"));
+        assert!(!names_old_command(&core, "menu"));
+        assert!(!names_old_command(&core, "set-window-option"));
+        assert!(!names_old_command(&core, "tab"));
+    }
 }
