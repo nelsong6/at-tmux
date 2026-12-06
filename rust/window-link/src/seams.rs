@@ -193,3 +193,35 @@ pub fn with_cells<R>(
 pub fn has_cells(core: &mut Core, c: ClientId) -> bool {
     with_cells(core, c, |_, _| ()).is_some()
 }
+
+/// A picture ID carried across a move is in use: no picture given an ID later gets the same
+/// one (draw_picture_id_taken, image_at_id_taken).
+pub fn picture_id_taken(core: &mut Core, id: u32) {
+    todo!("S1: image_at_id_taken (the virtual images' at_id counter)")
+}
+
+// The started roles (R1's started.c), which `window raise` starts the window through.
+
+/// Starts the world's window from this program's own file with `args`, as a role ready once
+/// it connects, with the environment of no session (TERM, COLORTERM), taking the foreground
+/// when `front` (started_start(argc, argv, 1, NULL, env, 0, STARTED_READY_CONNECTED, 0,
+/// front)): its started instance.
+pub fn start_window(core: &mut Core, args: &[String], front: bool) -> Result<u64, String> {
+    todo!("R1: started_start of this program's own file, ready once it connects")
+}
+
+/// Calls `ended` with how a started instance ended and what it printed, once it ends before
+/// it is ready (started_watch(id, STARTED_WATCH_END, ...)).
+pub fn watch_end(core: &mut Core, instance: u64, ended: fn(&mut Core, u64, &str, &str)) {
+    todo!("R1: started_watch(STARTED_WATCH_END)")
+}
+
+/// Whether a role is starting and not yet ready (started_role_coming).
+pub fn role_coming(core: &Core, role: &str) -> bool {
+    todo!("R1: started_role_coming")
+}
+
+/// A role ready once it connects has connected (started_connected).
+pub fn role_connected(core: &mut Core, pid: u32) {
+    todo!("R1: started_connected")
+}
