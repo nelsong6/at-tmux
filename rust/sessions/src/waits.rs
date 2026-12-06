@@ -26,7 +26,8 @@ pub trait Waiter {
     fn handles(&self, on: &WaitOn) -> bool;
     fn wait(&mut self, core: &mut crate::Core, ticket: u64, on: &WaitOn) -> Waited;
     /// The held wait is carried to a new build by the move.
-    fn carried(&mut self, core: &mut crate::Core, ticket: u64) {}
+    /// It is given the wait again, since the new build never saw it.
+    fn carried(&mut self, core: &mut crate::Core, ticket: u64, on: &WaitOn) {}
     /// The asker went away.
     fn cancel(&mut self, core: &mut crate::Core, ticket: u64) {}
 }

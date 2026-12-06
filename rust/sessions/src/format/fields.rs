@@ -485,8 +485,8 @@ fn pane_current_path(ft: &Tree<'_>) -> Value {
     }
     // No process folder on Windows: the folder the pane reported with OSC 7,
     // file://HOST/D:/x read as D:/x.
-    if cfg!(windows) && !p.base.path.is_empty() {
-        let path = p.base.path.as_str();
+    if cfg!(windows) && !p.base.path.as_deref().unwrap_or("").is_empty() {
+        let path = p.base.path.as_deref().unwrap_or("");
         let rest = match path.strip_prefix("file://") {
             Some(r) => r.find('/').map_or(r, |i| &r[i + 1..]),
             None => path,
@@ -577,7 +577,7 @@ fn pane_mode(ft: &Tree<'_>) -> Value {
         .map_or(NO_TEXT, |m| text(m.name()))
 }
 fn pane_path(ft: &Tree<'_>) -> Value {
-    pane(ft).map_or(NO_TEXT, |p| text(p.base.path.clone()))
+    pane(ft).map_or(NO_TEXT, |p| text(p.base.path.clone().unwrap_or_default()))
 }
 fn pane_pid(ft: &Tree<'_>) -> Value {
     // A pane with no process printed tmux's -1.
@@ -908,7 +908,7 @@ fn tab_end_flag(ft: &Tree<'_>) -> Value {
     winlink(ft).map_or(NO_FLAG, |(s, idx, _)| flag(s.tabs.keys().next_back() == Some(&idx)))
 }
 fn tab_flags(ft: &Tree<'_>) -> Value {
-    winlink(ft).map_or(NO_TEXT, |(s, idx, _)| text(printable_flags(ft.core, s.id, idx, true)))
+    winlink(ft).map_or(NO_TEXT, |(s, idx, _)| text(crate::objects::tab::printable_flags(ft.core, s.id, idx, true)))
 }
 fn tab_format(ft: &Tree<'_>) -> Value {
     flag(ft.kind == TreeType::Tab)
@@ -984,7 +984,7 @@ fn tab_panes(ft: &Tree<'_>) -> Value {
     tab(ft).map_or(NO_NUMBER, |w| number(w.panes.len()))
 }
 fn tab_raw_flags(ft: &Tree<'_>) -> Value {
-    winlink(ft).map_or(NO_TEXT, |(s, idx, _)| text(printable_flags(ft.core, s.id, idx, false)))
+    winlink(ft).map_or(NO_TEXT, |(s, idx, _)| text(crate::objects::tab::printable_flags(ft.core, s.id, idx, false)))
 }
 fn tab_silence_flag(ft: &Tree<'_>) -> Value {
     wl_flag(ft, WINLINK_SILENCE)

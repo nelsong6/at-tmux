@@ -590,10 +590,10 @@ impl Grid {
             self.clear_lines(py, ny, bg);
             return;
         }
-        if !self.check_y(py) || !self.check_y(py + ny - 1) {
+        if !self.check_y(py) || !self.check_y(py.wrapping_add(ny).wrapping_sub(1)) {
             return;
         }
-        for yy in py..py + ny {
+        for yy in py..py.wrapping_add(ny) {
             let sx = self.sx.min(self.linedata[yy as usize].cellsize());
             let mut ox = nx;
             if colour_default(bg) {
@@ -614,10 +614,10 @@ impl Grid {
 
     /// Clears whole lines (grid_clear_lines).
     pub fn clear_lines(&mut self, py: u32, ny: u32, bg: i32) {
-        if ny == 0 || !self.check_y(py) || !self.check_y(py + ny - 1) {
+        if ny == 0 || !self.check_y(py) || !self.check_y(py.wrapping_add(ny).wrapping_sub(1)) {
             return;
         }
-        for yy in py..py + ny {
+        for yy in py..py.wrapping_add(ny) {
             self.empty_line(yy, bg);
         }
         if py != 0 {
@@ -631,9 +631,9 @@ impl Grid {
             return;
         }
         if !self.check_y(py)
-            || !self.check_y(py + ny - 1)
+            || !self.check_y(py.wrapping_add(ny).wrapping_sub(1))
             || !self.check_y(dy)
-            || !self.check_y(dy + ny - 1)
+            || !self.check_y(dy.wrapping_add(ny).wrapping_sub(1))
         {
             return;
         }
@@ -646,7 +646,7 @@ impl Grid {
         for (i, line) in moved.into_iter().enumerate() {
             self.linedata[dy as usize + i] = line;
         }
-        for yy in py..py + ny {
+        for yy in py..py.wrapping_add(ny) {
             if yy < dy || yy >= dy + ny {
                 self.empty_line(yy, bg);
             }
