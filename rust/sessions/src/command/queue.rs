@@ -979,6 +979,17 @@ fn event_value(
 /// Runs a command item (cmdq_fire_command).
 fn fire_command(core: &mut crate::Core, item: &mut Item) -> CmdResult {
     let saved = item.client;
+    // A Batch (a key bind's `\;` chain) is its requests, run next in order with this state.
+    if let Some(Request::Batch(b)) = item.request() {
+        let actions = b
+            .requests
+            .iter()
+            .filter_map(|r| r.request.clone())
+            .map(Action::Request)
+            .collect();
+        Queue::insert_after(core, item, actions);
+        return CmdResult::Normal;
+    }
     fill_event_args(core, item);
     let Some(entry) = entry_of(core, item) else {
         let name = item
@@ -1573,5 +1584,20 @@ mod tests {
         assert_eq!(ran(), ["tool,%3"]);
         // A hook's own commands run no hooks.
         assert!(core.queue.queues.get(&None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_batch_runs_its_requests_in_order_by_their_names() {
+        let mut core = testing::core();
+        core.registry.command("sessions", &CMD).unwrap();
+        let batch = Request::Batch(at_language::Batch {
+            requests: ["one", "two"]
+                .iter()
+                .map(|t| at_language::Request { request: Some(req(t)) })
+                .collect(),
+        });
+        Queue::append_with(&mut core, None, None, Origin::default(), vec![Item::command(batch), Item::command(req("three"))]);
+        Queue::run(&mut core);
+        assert_eq!(ran(), ["one", "two", "three"]);
     }
 }
