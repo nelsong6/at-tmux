@@ -97,8 +97,6 @@ fn colours(core: &mut Core, c: ClientId, co: Option<&Colours>) {
         // draw_terminal_set_colours: the terminal's colours as the client says they are.
         cl.tty.fg = fg;
         cl.tty.bg = bg;
-        cl.tty_fg = fg;
-        cl.tty_bg = bg;
     }
     seams::with_cells(core, c, |cells, _| cells.set_palette(&co.palette));
     let theme = match at_language::Theme::try_from(co.theme) {
