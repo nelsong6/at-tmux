@@ -1585,6 +1585,7 @@ mod tests {
         let id = started(&mut rec, 60, Readiness::Told);
         rec.hold(id);
         rec.list[0].offset = 123;
+        rec.save();
         let text = rec.part_text();
         assert!(text.starts_with("60,1,1,0,"), "{text}");
         assert!(text.ends_with(",0,feed,1,123\t/b/ordos\tfeed\tx\n"), "{text}");

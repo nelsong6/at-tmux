@@ -652,8 +652,8 @@ mod tests {
 
     #[test]
     fn strings_take_every_escape() {
-        let p = parse(&LINE.replace("\"view\"", r#""a\u00e9\ud83d\ude00\n\/""#)).unwrap();
-        assert_eq!(p.args[1], "aé😀\n/");
+        let p = parse(&LINE.replace("\"view\"", r#""a\u00e9\ud83d\ude00\t\/\"""#)).unwrap();
+        assert_eq!(p.args[1], "aé😀\t/\"");
         assert!(parse(&LINE.replace("\"view\"", r#""\u0000""#)).is_err());
         assert!(parse(&LINE.replace("\"view\"", r#""\udc00""#)).is_err());
         assert!(parse(&LINE.replace("\"view\"", "\"a\tb\"")).is_err(), "a raw control character");
