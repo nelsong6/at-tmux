@@ -178,9 +178,9 @@ fn a_restore_makes_each_tab_in_a_step_of_its_own() {
     assert_eq!(n.name.as_deref(), Some("primary"));
     assert_eq!((n.width.as_deref(), n.height.as_deref()), (Some("80"), Some("20")));
     assert!(n.detached);
-    // Primary's tab is zoomed and keeps its name (no AUTONAME).
+    // Primary's tab is zoomed and named automatically (flags 3): no rename.
     assert!(p.steps[0].select.as_ref().unwrap().zoomed);
-    assert!(p.steps[0].requests.iter().any(|r| matches!(r, R::TabRename(t) if t.name == "z")));
+    assert!(!p.steps[0].requests.iter().any(|r| matches!(r, R::TabRename(t) if t.name == "z")));
 
     // work-2's second tab: a rerun program kept on failure, its marks and effect, a split
     // resuming Claude, its layout, its second pane active.
