@@ -12,5 +12,11 @@ pub mod state;
 
 /// Registers every piece, then the built-ins, before the server starts.
 pub fn register_all(registry: &mut ordos_sessions::registry::Registry) {
-    todo!("E1")
+    ordos_sessions::commands::register(registry);
+    ordos_requests::register(registry);
+    ordos_flight::register(registry);
+    // roles (R1), the window link (R3) and the move (R5) register here as they land.
+    defaults::register(registry);
+    handlers::register(registry);
+    registry.listen(Box::new(handlers::keep_alive_primary));
 }

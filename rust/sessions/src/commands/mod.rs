@@ -48,5 +48,21 @@ pub fn register_s7c(registry: &mut crate::registry::Registry) -> Result<(), Stri
 }
 
 pub fn register(registry: &mut crate::registry::Registry) {
-    todo!("S7: every module's entries")
+    // `ordos` takes verbs from several pieces (kb ordos-command-names).
+    registry.share_noun("ordos");
+    let all: [(&str, fn(&mut crate::registry::Registry) -> Result<(), String>); 7] = [
+        ("S7c", register_s7c),
+        ("session", session::register),
+        ("client", client::register),
+        ("buffer", buffer::register),
+        ("message", message::register),
+        ("menu", menu::register),
+        ("palette", palette::register),
+    ];
+    // S7a's pane, tab and layout join here when they land.
+    for (name, f) in all {
+        if let Err(e) = f(registry) {
+            panic!("registering the {name} commands: {e}");
+        }
+    }
 }

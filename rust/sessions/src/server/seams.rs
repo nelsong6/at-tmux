@@ -668,8 +668,23 @@ pub fn raise_drawn(core: &mut Core) {
 pub fn timer(core: &mut Core, kind: u8, n: u32) {
     todo!("S0: the owner of timer kind {kind}")
 }
+/// What the entry registers (every piece, then the world's built-ins), handed to sessions
+/// before the server starts, since sessions can't name the entry (set_register).
+static REGISTER: std::sync::OnceLock<fn(&mut crate::registry::Registry)> = std::sync::OnceLock::new();
+/// The words that start the sessions role after the world's own file (`sessions` in
+/// ordos.exe; none for the dev binary, whose `-D -S` is the server).
+static SERVER_WORDS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+pub fn set_register(f: fn(&mut crate::registry::Registry)) {
+    let _ = REGISTER.set(f);
+}
+pub fn set_server_words(words: Vec<String>) {
+    let _ = SERVER_WORDS.set(words);
+}
 pub fn register_all(core: &mut Core) {
-    todo!("E1: entry::register_all(&mut core.registry), before the server starts")
+    if let Some(f) = REGISTER.get() {
+        f(&mut core.registry);
+    }
 }
 pub fn recreate_socket(core: &mut Core) {
     todo!("P1: SIGUSR1's new listening socket")
@@ -688,7 +703,10 @@ pub fn caller_world() -> Option<String> {
 }
 /// The program and leading words that start a server (proc_fork_and_daemon's command).
 pub fn server_command() -> (std::path::PathBuf, Vec<String>) {
-    todo!("E1: the world's own file and the sessions role's word")
+    (
+        std::env::current_exe().unwrap_or_default(),
+        SERVER_WORDS.get().cloned().unwrap_or_default(),
+    )
 }
 pub fn client_signals(handler: Box<dyn Fn(i32) + Send>) {
     todo!("P1: the client's SIGTERM, SIGHUP, SIGCONT and SIGWINCH (Windows: console events, the size poll)")
