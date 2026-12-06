@@ -719,8 +719,13 @@ enum Side {
 
 /// The pane beside another (window_pane_find_up and its kin): S3's window.c.
 fn pane_beside(core: &Core, p: PaneId, side: Side) -> Option<PaneId> {
-    let _ = (core, p, side);
-    todo!("S3: window_pane_find_up/down/left/right")
+    use crate::objects::tab;
+    match side {
+        Side::Up => tab::pane_find_up(core, Some(p)),
+        Side::Down => tab::pane_find_down(core, Some(p)),
+        Side::Left => tab::pane_find_left(core, Some(p)),
+        Side::Right => tab::pane_find_right(core, Some(p)),
+    }
 }
 
 /// The pane at a named place in a tab: top, bottom-left, ... (window_find_string): S3's
@@ -732,8 +737,7 @@ fn pane_at_place(core: &Core, t: TabId, place: &str) -> Option<PaneId> {
     if !PLACES.iter().any(|p| p.eq_ignore_ascii_case(place)) {
         return None;
     }
-    let _ = (core, t);
-    todo!("S3: window_find_string (window_get_active_at)")
+    crate::objects::tab::find_string(core, t, place)
 }
 
 // ---------------------------------------------------------------- the entry points
