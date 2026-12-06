@@ -602,6 +602,23 @@ pub fn session_set_hold(core: &mut Core, item: &Item, c: ClientId) -> Result<boo
 pub fn session_set_changed(core: &mut Core) {
     todo!("S10: session_set_changed")
 }
+pub fn status_message_set_with(
+    core: &mut Core,
+    c: ClientId,
+    delay: i32,
+    ignore_styles: bool,
+    ignore_keys: bool,
+    no_freeze: bool,
+    text: &str,
+) {
+    todo!("S8b: status_message_set(c, delay, ignore_styles, ignore_keys, no_freeze)")
+}
+pub fn find_best_client(core: &Core) -> Option<ClientId> {
+    todo!("S5: cmd_find_best_client")
+}
+pub fn key_bindings_press(core: &mut Core, c: ClientId, key: crate::keys::KeyCode) {
+    todo!("S5: key_bindings_dispatch of the root table's binding with no item")
+}
 pub fn status_message_set(core: &mut Core, c: ClientId, text: &str) {
     todo!("S8b: status_message_set")
 }

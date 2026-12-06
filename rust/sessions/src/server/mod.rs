@@ -93,6 +93,11 @@ pub struct State {
     pub sources: HashMap<SourceId, ClientId>,
     /// Clients whose last reference went, freed at the end of the pass.
     pub freed: Vec<ClientId>,
+    /// Clients gone from the list and still referenced (a file, a hold): their number still
+    /// finds them (client_held) until released.
+    pub dead: std::collections::BTreeMap<ClientId, client::Client>,
+    /// The piece that knows a client's caller's pane (client_caller_register).
+    pub caller: Option<fn(&Core, ClientId) -> Option<PaneId>>,
     pub listener: Option<ordos_platform::ipc::Listener>,
     /// Socket permissions last set from whether a session is attached (-1: none yet).
     pub socket_attached: Option<bool>,
