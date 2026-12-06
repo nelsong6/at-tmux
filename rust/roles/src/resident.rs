@@ -296,7 +296,7 @@ fn start(core: &mut Core, key: u64) -> Result<(), ()> {
             Ok(())
         }
         Err(_) => {
-            seams::log_message(&format!("a resident menu program didn't start program={program}"));
+            seams::log_message("a resident menu program didn't start", &[("program", Some(&program))]);
             Err(())
         }
     }
@@ -455,10 +455,10 @@ fn up(core: &mut Core, key: u64) {
 /// asks for it.
 fn reject(core: &mut Core, key: u64, why: String) {
     let Some(r) = find(core, key) else { return };
-    seams::log_message(&format!(
-        "a resident menu program sent what can't be read; it is ended program={} frame={why}",
-        r.program
-    ));
+    seams::log_message(
+        "a resident menu program sent what can't be read; it is ended",
+        &[("program", Some(&r.program)), ("frame", Some(&why.to_string()))],
+    );
     r.rejected = Some(why);
     if let Some(job) = r.job {
         if let Some(pid) = seams::job_pid(core, job) {
@@ -512,7 +512,7 @@ pub fn exited(core: &mut Core, key: u64, status: seams::ExitStatus) {
         seams::ExitStatus::Signalled(s) => format!("signal {s}"),
     };
     if !r.quit {
-        seams::log_message(&format!("a resident menu program exited program={} status={code}", r.program));
+        seams::log_message("a resident menu program exited", &[("program", Some(&r.program)), ("status", Some(&code.to_string()))]);
     }
     let menus: Vec<(u32, u64)> = residents(core)
         .menus

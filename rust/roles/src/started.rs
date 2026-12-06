@@ -881,10 +881,10 @@ impl Record {
         st.pid = st.prev;
         st.prev = 0;
         st.ready = true;
-        seams::log_message(&format!(
-            "a successor ended before it was up; its asker carries on role={} how={how}",
-            st.role
-        ));
+        seams::log_message(
+            "a successor ended before it was up; its asker carries on",
+            &[("role", Some(&st.role)), ("how", Some(&how.to_string()))],
+        );
         let state = StartedState {
             id: st.id,
             pid,
@@ -1273,12 +1273,16 @@ pub fn start(core: &mut Core, req: StartRequest<'_>) -> Result<(u64, u32), Strin
     let successor = was.is_some();
     let (i, mut tells) = rec.record_start(was, pid, process, req.argv, &name, req.over, offset, req.readiness);
     let (id, log) = (rec.list[i].id, rec.list[i].log.clone());
-    seams::log_event(&format!(
-        "{} role={name} pid={pid} log={} front={}",
+    let log_text = log.map_or("(its pane's)".into(), |l| l.display().to_string());
+    seams::log_event(
         if successor { "started a successor" } else { "started" },
-        log.map_or("(its pane's)".into(), |l| l.display().to_string()),
-        req.front as u8
-    ));
+        &[
+            ("role", Some(&name)),
+            ("pid", Some(&pid.to_string())),
+            ("log", Some(&log_text)),
+            ("front", Some(if req.front { "1" } else { "0" })),
+        ],
+    );
     // A pane's successor is the pane's new program, which the move may wait on.
     if let Some(p) = pane {
         tells.extend(record(core).pane_program(p, i));

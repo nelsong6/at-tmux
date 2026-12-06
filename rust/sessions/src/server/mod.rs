@@ -167,6 +167,7 @@ pub fn run(args: Vec<std::ffi::OsString>) -> i32 {
 fn platform_upcalls() {
     ordos_platform::set_upcalls(ordos_platform::Upcalls {
         log: log::platform_line,
+        log_fields: log::platform_fields,
         debug: log::debug,
         log_level: || log::level().max(0) as u32,
         fatal: log::fatalx,
