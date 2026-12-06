@@ -113,3 +113,34 @@ pub fn mouse_hyperlink(core: &Core, item: &Item) -> Option<String> {
 pub fn is_at_world(core: &Core) -> bool {
     todo!("S6: the server's label")
 }
+
+/// The marked pane (server.c's marked_pane).
+pub fn marked_pane(core: &Core) -> Option<PaneId> {
+    todo!("S6: server::State's marked pane")
+}
+
+/// `#{pane_index}`: the pane's place in its tab, from pane-base-index.
+pub fn pane_index(core: &Core, pane: PaneId) -> u32 {
+    let Some(p) = core.pane(pane) else { return 0 };
+    let base = match core.tab(p.tab).and_then(|t| t.options.values.get("pane-base-index")) {
+        Some(OptionValue::Number(n)) => *n as u32,
+        _ => 0,
+    };
+    let at = core
+        .tab(p.tab)
+        .and_then(|t| t.panes.iter().position(|x| *x == pane))
+        .unwrap_or(0) as u32;
+    base + at
+}
+
+/// `#{tab_index}` and `#{tab_name}` in the item's session.
+pub fn tab_index_name(core: &Core, item: &Item, tab: TabId) -> (u32, String) {
+    let index = item
+        .current
+        .session
+        .and_then(|s| core.session(s))
+        .and_then(|s| s.tabs.iter().find(|(_, wl)| wl.tab == tab).map(|(i, _)| *i))
+        .unwrap_or(0);
+    let name = core.tab(tab).map(|t| t.name.clone()).unwrap_or_default();
+    (index, name)
+}

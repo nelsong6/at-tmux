@@ -422,21 +422,203 @@ fn pane_menu(core: &mut Core, item: &mut Item) -> CmdResult {
         e.push(entry(&format!("Copy {link}"), "h", copy_to_buffer(p, link)));
         e.push(separator());
     }
-    todo!("E1: the split, swap, close, kill, respawn, mark and zoom entries (needs S7a's typed requests for pane split/resize/mark); menu::open at the mouse");
+    let split = |direction: l::SplitDirection| {
+        act(R::PaneSplit(l::PaneSplit {
+            target: pane_target(p),
+            direction: direction as i32,
+            ..Default::default()
+        }))
+    };
+    e.push(entry("Horizontal Split", "h", split(l::SplitDirection::SplitRight)));
+    e.push(entry("Vertical Split", "v", split(l::SplitDirection::SplitBelow)));
+    e.push(separator());
+    let tab = core.pane(p).map(|x| x.tab);
+    let several = tab.is_some_and(|t| tab_panes(core, t) > 1);
+    let swap = |up: bool| {
+        act(R::PaneSwap(l::PaneSwap {
+            up,
+            down: !up,
+            target: pane_target(p),
+            ..Default::default()
+        }))
+    };
+    if several {
+        e.push(entry("Swap Up", "u", swap(true)));
+        e.push(entry("Swap Down", "d", swap(false)));
+    } else {
+        e.push(shown_disabled("Swap Up", "u"));
+        e.push(shown_disabled("Swap Down", "d"));
+    }
+    if marked_pane(core).is_some() {
+        e.push(entry(
+            "Swap Marked",
+            "s",
+            act(R::PaneSwap(l::PaneSwap {
+                target: pane_target(p),
+                ..Default::default()
+            })),
+        ));
+    } else {
+        e.push(shown_disabled("Swap Marked", "s"));
+    }
+    e.push(separator());
+    e.push(entry(
+        "Close",
+        "x",
+        act(R::PaneClose(l::PaneClose {
+            target: pane_target(p),
+            ..Default::default()
+        })),
+    ));
+    e.push(entry("Kill", "X", kill(l::KillKind::KillPane, pane_target(p))));
+    e.push(entry(
+        "Respawn",
+        "R",
+        act(R::PaneRespawn(l::PaneRespawn {
+            target: pane_target(p),
+            kill: true,
+            program: None,
+        })),
+    ));
+    let marked = marked_pane(core) == Some(p);
+    e.push(entry(
+        if marked { "Unmark" } else { "Mark" },
+        "m",
+        act(R::PaneSelect(l::PaneSelect {
+            target: pane_target(p),
+            mark: true,
+            ..Default::default()
+        })),
+    ));
+    let zoomed = tab.and_then(|t| core.tab(t)).is_some_and(|t| t.zoomed());
+    let zoom = if zoomed { "Unzoom" } else { "Zoom" };
+    if several {
+        e.push(entry(
+            zoom,
+            "z",
+            act(R::PaneResize(l::PaneResize {
+                zoom: true,
+                target: pane_target(p),
+                ..Default::default()
+            })),
+        ));
+    } else {
+        e.push(shown_disabled(zoom, "z"));
+    }
+    let title = format!("{} (%{})", pane_index(core, p), p.0);
+    menu::open(core, item, &title, Place::Mouse, Place::Mouse, e)
 }
 
 /// Several actions as one menu entry's action.
 fn handler_chain(actions: Vec<Action>) -> Action {
-    todo!("E1: Action gains a list form, or menus take Vec<Action> (S0 decision)")
+    Action::Sequence(actions)
 }
 
+/// The pane menu's Copy entries: leave copy mode, then the text into a new paste buffer.
 fn copy_to_buffer(p: PaneId, text: String) -> Action {
-    todo!("E1: copy-mode -q; buffer set (S7b's BufferSet)")
+    Action::Sequence(vec![
+        copy_mode(p, |m| m.cancel = true),
+        act(R::BufferSet(l::BufferSet {
+            data: Some(text),
+            target: pane_target(p),
+            ..Default::default()
+        })),
+    ])
 }
 
 /// The tab menu (DEFAULT_WINDOW_MENU) at the tab's place on the status bar.
 fn tab_menu(core: &mut Core, item: &mut Item) -> CmdResult {
-    todo!("E1: swap left/right (more than one tab), swap marked, close, kill, respawn, mark, rename, new after, new at end")
+    let Some(tab) = item_tab(core, item) else {
+        return CmdResult::Normal;
+    };
+    let t = || {
+        Some(l::Target {
+            target: Some(l::target::Target::Tab(l::TabId { id: tab.0 })),
+        })
+    };
+    let session_tabs = item
+        .current
+        .session
+        .and_then(|s| core.session(s))
+        .map(|s| s.tabs.len())
+        .unwrap_or(0);
+    let mut e = Vec::new();
+    let swap = |to: &str| {
+        act(R::TabSwap(l::TabSwap {
+            source: t(),
+            target: spec(to),
+            ..Default::default()
+        }))
+    };
+    if session_tabs > 1 {
+        e.push(entry("Swap Left", "l", swap(":-1")));
+        e.push(entry("Swap Right", "r", swap(":+1")));
+    } else {
+        e.push(shown_disabled("Swap Left", "l"));
+        e.push(shown_disabled("Swap Right", "r"));
+    }
+    if marked_pane(core).is_some() {
+        e.push(entry(
+            "Swap Marked",
+            "s",
+            act(R::TabSwap(l::TabSwap {
+                target: t(),
+                ..Default::default()
+            })),
+        ));
+    } else {
+        e.push(shown_disabled("Swap Marked", "s"));
+    }
+    e.push(separator());
+    e.push(entry(
+        "Close",
+        "x",
+        act(R::TabClose(l::TabClose {
+            target: t(),
+            ..Default::default()
+        })),
+    ));
+    e.push(entry("Kill", "X", kill(l::KillKind::KillTab, t())));
+    e.push(entry(
+        "Respawn",
+        "R",
+        act(R::TabRespawn(l::TabRespawn {
+            kill: true,
+            target: t(),
+            program: None,
+        })),
+    ));
+    let active = core.tab(tab).and_then(|x| x.active);
+    let marked = active.is_some() && marked_pane(core) == active;
+    e.push(entry(
+        if marked { "Unmark" } else { "Mark" },
+        "m",
+        act(R::PaneSelect(l::PaneSelect {
+            target: active.and_then(pane_target),
+            mark: true,
+            ..Default::default()
+        })),
+    ));
+    e.push(entry("Rename", "n", handler("rename-tab")));
+    e.push(separator());
+    e.push(entry(
+        "New After",
+        "w",
+        act(R::TabNew(l::TabNew {
+            target: t(),
+            after: true,
+            ..Default::default()
+        })),
+    ));
+    e.push(entry(
+        "New At End",
+        "W",
+        act(R::TabNew(l::TabNew {
+            ..Default::default()
+        })),
+    ));
+    let (index, name) = tab_index_name(core, item, tab);
+    menu::open(core, item, &format!("{index}:{name}"), Place::StatusTab, Place::StatusTab, e)
 }
 
 // ---------------------------------------------------------------------------- tabs
