@@ -557,10 +557,9 @@ pub fn child_application(
             return Ok(Some(candidate));
         }
     }
-    Err(std::io::Error::new(
-        std::io::ErrorKind::NotFound,
-        format!("{word}: not found"),
-    ))
+    // SearchPathW's failure, as the C reported it: ERROR_FILE_NOT_FOUND, which reads "The
+    // system cannot find the file specified" in the pane and the caller's error.
+    Err(std::io::Error::from_raw_os_error(2))
 }
 
 /// Starts a process outside any terminal, its stdout and stderr read into the loop as `id`
@@ -1433,7 +1432,7 @@ mod tests {
         let found = child_application("tool -x", &env, &[]).unwrap();
         assert_eq!(found, Some(spaced.join("tool.exe")));
         assert_eq!(child_application("other.cmd", &env, &[]).unwrap(), Some(spaced.join("other.cmd")));
-        assert!(child_application("missing", &env, &[]).is_err());
+        assert_eq!(child_application("missing", &env, &[]).unwrap_err().raw_os_error(), Some(2));
         assert_eq!(child_application("C:\\x\\tool.exe", &env, &[]).unwrap(), None);
         assert_eq!(child_application("./tool", &env, &[]).unwrap(), None);
         // A removed PATH finds nothing in it.
