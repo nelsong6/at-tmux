@@ -49,6 +49,16 @@ pub trait HandoverPart {
     fn busy(&self, core: &crate::Core) -> Option<String> {
         None
     }
+    /// Before the new build starts (the old build).
+    fn prepare(&mut self, core: &mut crate::Core) -> Result<(), String> {
+        Ok(())
+    }
+    /// Stop taking input (the old build).
+    fn quiesce(&mut self, core: &mut crate::Core) -> Result<(), String> {
+        Ok(())
+    }
+    /// The move failed: tell whoever waits.
+    fn failed(&mut self, core: &mut crate::Core, cause: &str) {}
     fn save(&mut self, core: &mut crate::Core, w: &mut Writer) -> Result<(), String>;
     fn restore(&mut self, core: &mut crate::Core, r: &mut Reader<'_>, version: u32) -> Result<(), String>;
     fn adopt(&mut self, core: &mut crate::Core) -> Result<(), String> {
