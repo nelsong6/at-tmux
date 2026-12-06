@@ -1185,17 +1185,22 @@ impl World {
             Some(n) if n > 3600 => return Err("notice too large".into()),
             Some(n) => n,
         };
-        let world = host.world_file().or_else(|| {
+        // A role's new words take the world's file as named (move_new_argv's
+        // platform_world_file): a process that names none (the dev binary) starts each role
+        // from the new build's file of the same name. The new build itself is its world file,
+        // else this process's own name.
+        let named = host.world_file();
+        let world = named.as_deref();
+        let own = named.clone().or_else(|| {
             host.self_path().map(|p| p.rsplit(['/', '\\']).next().unwrap_or(&p).to_string())
         });
-        let world = world.as_deref();
         // The move's number, for wait-move (carried with the move's part).
         let number = 1 + self.carried_id.as_deref().map_or(0, |s| {
             s.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap_or(0)
         });
         self.carried_id = Some(number.to_string());
         let n = self.number();
-        let exe = format!("{folder}{SEP}{}", world.unwrap_or(if cfg!(windows) { "ordos.exe" } else { "ordos" }));
+        let exe = format!("{folder}{SEP}{}", own.as_deref().unwrap_or(if cfg!(windows) { "ordos.exe" } else { "ordos" }));
         self.runs.push(Run {
             n,
             item: Some(item),
