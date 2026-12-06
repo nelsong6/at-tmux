@@ -225,6 +225,10 @@ pub fn start_tty(core: &mut Core, c: ClientId) {
     cl.mouse.drag_release = None;
 
     if cl.tty.flags & tf::CELLS != 0 {
+        // The core begins the terminal (draw_terminal_begin: started, its model invalidated),
+        // then the window's backend starts on it (tty_cells_start).
+        cl.tty.flags |= tf::STARTED;
+        super::invalidate(core, c);
         super::draw(core, c, |be, dt| be.start(dt));
         return;
     }
