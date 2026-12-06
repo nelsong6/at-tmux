@@ -257,7 +257,7 @@ fn new_exec(core: &mut Core, item: &mut Item) -> CmdResult {
     }
 
     // The default session size.
-    let client_size = c.and_then(|c| core.client(c)).map(|c| (c.sx, c.sy));
+    let client_size = c.and_then(|c| core.client(c)).map(|c| (c.tty.sx, c.tty.sy));
     let mut dsx = 80;
     if let Some(x) = &r.width {
         match size_flag(x, client_size.map(|s| s.0), 80, "width") {
