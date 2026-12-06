@@ -666,17 +666,19 @@ pub fn menu_display(core: &mut Core, item: &Item, spec: MenuSpec) -> Result<(), 
 
 /// tty_set_selection: the client's clipboard.
 pub fn tty_set_selection(core: &mut Core, c: ClientId, data: &[u8]) {
-    todo!("S9: tty_set_selection")
+    // set-buffer -w: no selection flags, as tty_set_selection(&tc->tty, "", ...).
+    crate::tty::life::set_selection(core, c, "", data)
 }
 
 /// tty_clipboard_query.
 pub fn tty_clipboard_query(core: &mut Core, c: ClientId) {
-    todo!("S9: tty_clipboard_query")
+    crate::tty::life::clipboard_query(core, c)
 }
 
 /// tty_window_offset: the visible part of the client's tab, (ox, oy, sx, sy).
 pub fn tty_window_offset(core: &Core, c: ClientId) -> (u32, u32, u32, u32) {
-    todo!("S9: tty_window_offset")
+    let (_, ox, oy, sx, sy) = crate::tty::life::window_offset(core, c);
+    (ox, oy, sx, sy)
 }
 
 /// The client's pan (tc->pan_window, pan_ox, pan_oy) and its terminal's offset and size
@@ -688,21 +690,47 @@ pub struct Pan {
     pub oy: u32,
 }
 pub fn client_pan(core: &Core, c: ClientId) -> (Pan, (u32, u32, u32, u32)) {
-    todo!("S9: the client's pan and tty offsets")
+    let Some(t) = core.clients.get(&c).map(|cl| &cl.tty) else {
+        return (Pan::default(), (0, 0, 0, 0));
+    };
+    (Pan { tab: t.pan_tab, ox: t.pan_ox, oy: t.pan_oy }, (t.oox, t.ooy, t.osx, t.osy))
 }
 pub fn client_set_pan(core: &mut Core, c: ClientId, pan: Pan) {
-    todo!("S9: tc->pan_window and tty_update_client_offset")
+    if let Some(cl) = core.clients.get_mut(&c) {
+        cl.tty.pan_tab = pan.tab;
+        cl.tty.pan_ox = pan.ox;
+        cl.tty.pan_oy = pan.oy;
+    }
+    crate::tty::life::update_client_offset(core, c)
 }
 
 /// tty_keys_colours: a colour report (OSC 10/11) for a pane's control colours.
 pub fn pane_report_colours(core: &mut Core, pane: PaneId, report: &str) {
-    todo!("S9: tty_keys_colours")
+    // The C passed the reporting client's tty, whose only use here is clearing its wait for
+    // an OSC 10/11 answer; a control client (refresh-client -r's) never asks one, so a
+    // scratch tty stands in.
+    let mut tty = crate::tty::Tty::new(ClientId(0));
+    let Some(wp) = core.panes.get_mut(&pane) else { return };
+    let (mut fg, mut bg) = (wp.control_fg, wp.control_bg);
+    let _ = crate::tty::keys::colours(&mut tty, None, report.as_bytes(), &mut fg, &mut bg);
+    wp.control_fg = fg;
+    wp.control_bg = bg;
 }
 
 /// show-messages -T: each terminal description (name, its client's name, flags, its codes'
 /// lines), of one client's terminal or all.
 pub fn terminal_descriptions(core: &Core, c: Option<ClientId>) -> Vec<(String, String, u32, Vec<String>)> {
-    todo!("S9: tty_terms and tty_term_describe")
+    // tty_terms is newest first (LIST_INSERT_HEAD): clients by number, newest first.
+    core.clients
+        .values()
+        .rev()
+        .filter(|cl| c.is_none_or(|c| cl.id == c))
+        .filter_map(|cl| {
+            let term = cl.tty.term.as_ref()?;
+            let codes = crate::draw::TermCode::ALL.iter().map(|code| term.describe(*code)).collect();
+            Some((term.name.clone(), cl.name.clone(), term.flags as u32, codes))
+        })
+        .collect()
 }
 
 // ------------------------------------------------------------------ S10 and R1
