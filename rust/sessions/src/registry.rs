@@ -22,6 +22,9 @@ pub struct Registry {
     pub option_defaults: Vec<(&'static str, &'static str)>,
     /// The world's built-in key bindings (E1 adds them; S5 binds them at start, as defaults).
     pub default_bindings: Vec<crate::keys::bindings::DefaultBinding>,
+    /// Whether a piece composes over a file config load reads (roles' program table over
+    /// programs.conf): asked before ConfigSourcing.
+    pub composes_over: Vec<fn(&crate::Core, &str) -> bool>,
     pub formats: Vec<(&'static str, crate::format::FormatCallback)>,
     pub handlers: Vec<Handler>,
     pub parts: Vec<Box<dyn HandoverPart>>,

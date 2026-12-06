@@ -126,3 +126,20 @@ integrator changes it on `ord-45-rust`.
 - objects.c's client half (client_become_window and the rest) is S6's; S3 keeps sessions, tabs
   and panes. `screen::colour::Theme` is the one theme type.
 - Never commit `target/` (rust/.gitignore).
+- Config files (S5): the world reads only home-sync's programs.conf (one `option set` line) and
+  test configs; the work Mac's tmux.conf drives the old fork, not ordos (macOS waits for ATT-24),
+  and when it joins, its scripted bindings become the same compiled built-ins. So the parser
+  keeps a person's command line and a plain config: words, quotes and escapes, `$VAR` and `~`,
+  comments, `\` continuations, CRLF, `;` between commands, and `\;` in `key bind` giving a
+  sequence. Not ported: `%if`/`%elif`/`%else`/`%endif`, `%hidden`, `VAR=value` lines, `{ }`
+  blocks, formats in command text. conf-syntax.sh and win32-conf-syntax.sh retire (a stated
+  difference: tmux's config scripting is not the world's); conf-crlf.sh stays.
+- `keys::Mouse` carries every field of the C's mouse_event (lb, sgr_type, sgr_b, ignore, ...);
+  S2 and S6 use it, no second mouse type.
+- The move's record (R5; kb ordos-no-generated-json-files, which replaces ordos.md 4's
+  roles.json): a build's role record lives inside its executable, never in a file beside it.
+  The move reads the new build's record by running `<new exe> version --record` and compares it
+  with the running build's own; it writes and reads no roles.json. A test that moves onto a
+  folder holding only a copy of the dev binary therefore has a real record, and only the roles
+  whose record differs move (none, for an identical copy, besides the sessions process when
+  `-c sessions` asks for it).
