@@ -200,7 +200,8 @@ fn capture(s: &Screen) -> String {
 }
 
 /// What printf(1) prints for a format given no arguments, as recorded-screen.sh's `printf
-/// "$format"`: backslash escapes (octal as `\NNN` or `\0NNN`, `\xHH`, the letters), `%%`, and
+/// "$format"`: backslash escapes (octal as up to three digits, the leading zero counted, so
+/// `\0337` is ESC then 7; `\xHH`; the letters), `%%`, and
 /// a conversion with no argument as zero or empty, padded to its width.
 fn printf(format: &str) -> Vec<u8> {
     let b = format.as_bytes();
@@ -232,12 +233,7 @@ fn printf(format: &str) -> Vec<u8> {
                     b'v' => out.push(11),
                     b'\\' => out.push(b'\\'),
                     b'"' | b'\'' => out.push(c),
-                    b'0' => {
-                        let (v, next) = octal(b, i, 3);
-                        out.push(v);
-                        i = next;
-                    }
-                    b'1'..=b'7' => {
+                    b'0'..=b'7' => {
                         let (v, next) = octal(b, i - 1, 3);
                         out.push(v);
                         i = next;
