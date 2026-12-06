@@ -1379,6 +1379,8 @@ fn a_window_draws_after_its_sessions_move() {
     std::fs::create_dir_all(&b).unwrap();
     let ordos = if cfg!(windows) { "ordos.exe" } else { "ordos" };
     copy_program(&exe, &b.join(ordos));
+    // The move starts the new folder's copy under the running server's own name.
+    copy_program(&exe, &b.join(exe.file_name().unwrap()));
     if cfg!(windows) {
         for beside in ["conpty.dll", "OpenConsole.exe"] {
             std::fs::copy(here.join(beside), b.join(beside))
