@@ -594,7 +594,7 @@ mod tests {
         let Split::Read(n, apc) = split_reply(b"\x1b_at;AQJhYg==\x1b\\rest") else {
             panic!()
         };
-        assert_eq!(n, 14);
+        assert_eq!(n, 15);
         assert_eq!(apc, b"at;AQJhYg==");
     }
 

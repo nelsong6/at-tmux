@@ -63,9 +63,11 @@ fn text_beyond_ascii_is_its_utf8_character() {
     assert_ne!(k, KEYC_UNKNOWN);
     let back = utf8::to_data(k as u32);
     assert_eq!(back.bytes(), "é".as_bytes());
-    // Not one character: unknown.
-    assert_eq!(key_of_text("\u{e9}\u{e9}"), KEYC_UNKNOWN);
-    assert_eq!(key_of_text("\u{1f600}x"), KEYC_UNKNOWN);
+    // The C reads one character and stops there: what follows it is ignored.
+    assert_eq!(key_of_text("\u{e9}\u{e9}"), k);
+    assert_eq!(key_of_text("\u{1f600}x"), key_of_text("\u{1f600}"));
+    // Longer than a character can be: unknown.
+    assert_eq!(key_of_text(&"\u{1f600}".repeat(9)), KEYC_UNKNOWN);
 }
 
 #[test]
