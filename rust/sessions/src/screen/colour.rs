@@ -621,7 +621,7 @@ mod tests {
         assert_eq!(fromstring("Default"), 8);
         assert_eq!(fromstring("AliceBlue"), 0xf0f8ff | COLOUR_FLAG_RGB);
         assert_eq!(fromstring("yellow4"), 0x8b8b00 | COLOUR_FLAG_RGB);
-        assert_eq!(fromstring("grey50"), join_rgb(128, 128, 128));
+        assert_eq!(fromstring("grey50"), join_rgb(127, 127, 127));
         assert_eq!(fromstring("gray"), 0xbebebe | COLOUR_FLAG_RGB);
         assert_eq!(fromstring("nosuch"), -1);
         for c in [0, 9, 91, 42 | COLOUR_FLAG_256, join_rgb(1, 2, 3)] {

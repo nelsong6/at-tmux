@@ -157,7 +157,7 @@ pub fn run_done(core: &mut Core) {
     for key in std::mem::take(&mut core.server.files_done) {
         let Some(f) = core.server.files.get_mut(&key) else { continue };
         let c = f.client;
-        let dead = c.and_then(|c| core.clients.get(&c)).is_some_and(|cl| cl.has(CLIENT_DEAD));
+        let dead = c.is_some_and(|c| core.clients.get(&c).is_none_or(|cl| cl.has(CLIENT_DEAD)));
         let f = core.server.files.get_mut(&key).unwrap();
         if f.cb.is_some() && (f.closed || c.is_none() || !dead) {
             call(core, key, true);
@@ -165,7 +165,7 @@ pub fn run_done(core: &mut Core) {
         free(core, key);
     }
     for key in std::mem::take(&mut core.server.files_push) {
-        let dead = key.0.and_then(|c| core.clients.get(&c)).is_some_and(|cl| cl.has(CLIENT_DEAD));
+        let dead = key.0.is_some_and(|c| core.clients.get(&c).is_none_or(|cl| cl.has(CLIENT_DEAD)));
         if key.0.is_none() || !dead {
             push(core, key);
         }
