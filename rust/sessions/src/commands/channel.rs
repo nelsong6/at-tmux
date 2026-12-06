@@ -402,7 +402,10 @@ mod tests {
         assert!(!tool(&mut core, "c", false, 8, wake()));
         signal(&mut core, "c");
         assert_eq!(*seen.borrow(), [true, true]);
-        assert!(core.commands.channels.channels.is_empty(), "woken with its waiters gone");
+        // As the C: a channel whose waiters were woken was never "woken" itself, so it stays,
+        // and the next wait waits.
+        let wc = &core.commands.channels.channels["c"];
+        assert!(wc.waiters.is_empty() && !wc.woken);
     }
 
     #[test]
@@ -415,7 +418,7 @@ mod tests {
         assert_eq!(*seen.borrow(), [true]);
         assert!(core.commands.channels.channels["l"].locked, "the locker holds it");
         unlock(&mut core, &mut client_run(3), "l");
-        assert!(!core.commands.channels.channels.contains_key("l"));
+        assert!(!core.commands.channels.channels["l"].locked, "unlocked; kept, as the C keeps it");
     }
 
     #[test]
