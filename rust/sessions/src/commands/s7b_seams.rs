@@ -198,7 +198,14 @@ pub fn pane_write(core: &mut Core, pane: PaneId, data: &[u8]) {
 /// Gives an empty pane input to show (window_pane_start_input with the input the command
 /// role read): Ok(true) when the pane isn't empty and nothing was done.
 pub fn pane_start_input(core: &mut Core, pane: PaneId, data: &[u8]) -> Result<bool, String> {
-    todo!("S3: window_pane_start_input")
+    // window_pane_start_input with its callback (window_pane_input_callback): the command
+    // role read the input itself and sent it in the request, so it is drawn here at once.
+    let empty = core.pane(pane).is_some_and(|p| p.flags & crate::objects::pane::PANE_EMPTY != 0);
+    if !empty {
+        return Err("pane is not empty".into());
+    }
+    crate::input::InputParser::parse(core, pane, data);
+    Ok(false)
 }
 
 /// environ_update: the variables `update-environment` (at `place`) names, from a client's
@@ -210,7 +217,20 @@ pub fn environment_update(core: &mut Core, place: crate::options::Place, c: Clie
 /// A new session's environment: `update-environment`'s variables from a client's
 /// (environ_update into a new environ).
 pub fn client_environment_for_new(core: &Core, c: ClientId) -> crate::objects::Environment {
-    todo!("S3/S6: environ_update(global_s_options, c->environ, env)")
+    // environ_update(global_s_options, c->environ, env) into a new environment.
+    let mut env = crate::objects::Environment::new();
+    let Some(src) = core.client(c).map(|cl| &cl.environment) else { return env };
+    for pattern in crate::objects::opts::session_array(core, None, "update-environment") {
+        let mut found = false;
+        for e in src.iter().filter(|e| crate::objects::fnmatch(&pattern, &e.name, false)) {
+            env.set(&e.name, 0, e.value.as_deref().unwrap_or(""));
+            found = true;
+        }
+        if !found {
+            env.clear(&pattern);
+        }
+    }
+    env
 }
 
 // ------------------------------------------------------------------ S4: formats
