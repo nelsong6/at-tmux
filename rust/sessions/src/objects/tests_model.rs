@@ -1,0 +1,287 @@
+//! S3's model tests: sessions, winlinks, groups and tabs on a real core with the option
+//! table's defaults, no clients and no panes (a pane needs S1's screen.c, not landed yet).
+
+use super::session::{self, WINLINK_BELL, WINLINK_VISITED};
+use super::{tab, winlink, Environment};
+use crate::core::Core;
+use crate::ids::*;
+
+fn core() -> Core {
+    let mut c = Core::new(ordos_platform::reactor::Reactor::new());
+    crate::options::fill_globals(&mut c);
+    c
+}
+
+fn new_session(core: &mut Core, name: &str) -> SessionId {
+    session::create(core, None, Some(name), "/", Environment::new(), crate::options::Options::default(), None)
+}
+
+fn new_tab(core: &mut Core) -> TabId {
+    tab::create(core, 80, 24, 0, 0)
+}
+
+fn indexes(core: &Core, s: SessionId) -> Vec<u32> {
+    core.sessions[&s].tabs.keys().copied().collect()
+}
+
+#[test]
+fn sessions_are_numbered_and_named() {
+    let mut core = core();
+    let a = session::create(&mut core, None, None, "/", Environment::new(), Default::default(), None);
+    let b = session::create(&mut core, Some("work"), None, "/", Environment::new(), Default::default(), None);
+    assert_eq!(core.sessions[&a].name, "0");
+    assert_eq!(core.sessions[&b].name, "work-1");
+    assert_eq!(session::find(&core, "work-1"), Some(b));
+    assert_eq!(session::find_by_id_str(&core, "$0"), Some(a));
+    assert_eq!(session::find_by_id_str(&core, "$9"), None);
+    // The sessions row's order follows creation.
+    assert!(core.sessions[&a].order < core.sessions[&b].order);
+    // A name taken by number moves the number on.
+    let c = session::create(&mut core, None, Some("3"), "/", Environment::new(), Default::default(), None);
+    let d = session::create(&mut core, None, None, "/", Environment::new(), Default::default(), None);
+    assert_eq!(core.sessions[&c].id, SessionId(2));
+    assert_eq!(core.sessions[&d].name, "4", "3 was taken");
+}
+
+#[test]
+fn names_are_checked() {
+    assert_eq!(session::check_name("a:b.c").as_deref(), Some("a_b_c"));
+    assert_eq!(session::check_name(""), None);
+}
+
+#[test]
+fn attach_takes_free_indexes_and_refuses_used_ones() {
+    let mut core = core();
+    let s = new_session(&mut core, "s");
+    let (t1, t2, t3) = (new_tab(&mut core), new_tab(&mut core), new_tab(&mut core));
+    assert_eq!(session::attach(&mut core, s, t1, -1), Ok(0));
+    assert_eq!(session::attach(&mut core, s, t2, -1), Ok(1));
+    assert_eq!(session::attach(&mut core, s, t3, 0), Err("index in use: 0".to_string()));
+    assert_eq!(session::attach(&mut core, s, t3, 5), Ok(5));
+    assert_eq!(indexes(&core, s), vec![0, 1, 5]);
+    assert_eq!(core.tabs[&t1].references, 1);
+    assert_eq!(core.tabs[&t1].winlinks, vec![(s, 0)]);
+    assert!(session::has(&core, s, t2));
+    assert!(!session::is_linked(&core, s, t2));
+}
+
+#[test]
+fn current_next_previous_and_last() {
+    let mut core = core();
+    let s = new_session(&mut core, "s");
+    for _ in 0..3 {
+        let t = new_tab(&mut core);
+        session::attach(&mut core, s, t, -1).unwrap();
+    }
+    assert_eq!(session::select(&mut core, s, 0), 0);
+    assert_eq!(session::select(&mut core, s, 0), 1, "already there");
+    assert_eq!(session::select(&mut core, s, 9), -1, "no such tab");
+    assert_eq!(session::next(&mut core, s, false), 0);
+    assert_eq!(core.sessions[&s].current, Some(1));
+    assert_eq!(core.sessions[&s].last, vec![0]);
+    session::next(&mut core, s, false);
+    session::next(&mut core, s, false);
+    assert_eq!(core.sessions[&s].current, Some(0), "wraps");
+    session::previous(&mut core, s, false);
+    assert_eq!(core.sessions[&s].current, Some(2), "wraps back");
+    assert_eq!(session::last(&mut core, s), 0);
+    assert_eq!(core.sessions[&s].current, Some(0));
+    // Each index is on the stack once, flagged visited.
+    assert_eq!(core.sessions[&s].last, vec![2, 1]);
+    assert!(core.sessions[&s].tabs[&2].flags & WINLINK_VISITED != 0);
+    assert!(core.sessions[&s].tabs[&0].flags & WINLINK_VISITED == 0);
+}
+
+#[test]
+fn next_with_an_alert_finds_the_alerted_tab() {
+    let mut core = core();
+    let s = new_session(&mut core, "s");
+    for _ in 0..3 {
+        let t = new_tab(&mut core);
+        session::attach(&mut core, s, t, -1).unwrap();
+    }
+    session::select(&mut core, s, 0);
+    assert_eq!(session::next(&mut core, s, true), -1, "no alerts");
+    core.sessions.get_mut(&s).unwrap().tabs.get_mut(&2).unwrap().flags |= WINLINK_BELL;
+    assert_eq!(session::next(&mut core, s, true), 0);
+    assert_eq!(core.sessions[&s].current, Some(2));
+    // Selecting it cleared the alert.
+    assert_eq!(core.sessions[&s].tabs[&2].flags & WINLINK_BELL, 0);
+}
+
+#[test]
+fn detaching_a_tab_destroys_it_when_nothing_else_shows_it() {
+    let mut core = core();
+    let s = new_session(&mut core, "s");
+    let (t1, t2) = (new_tab(&mut core), new_tab(&mut core));
+    session::attach(&mut core, s, t1, -1).unwrap();
+    session::attach(&mut core, s, t2, -1).unwrap();
+    session::select(&mut core, s, 1);
+    assert!(!session::detach(&mut core, s, 1), "one tab is left");
+    assert!(!core.tabs.contains_key(&t2), "destroyed");
+    assert_eq!(core.sessions[&s].current, Some(0), "moved to the last tab");
+    assert!(core.sessions[&s].last.is_empty());
+}
+
+#[test]
+fn a_group_shares_its_tabs() {
+    let mut core = core();
+    let a = new_session(&mut core, "a");
+    let b = new_session(&mut core, "b");
+    let g = session::group_new(&mut core, "g");
+    session::group_add(&mut core, &g, a);
+    session::group_add(&mut core, &g, b);
+    session::group_add(&mut core, &g, b);
+    assert_eq!(session::group_count(&core, &g), 2, "added once");
+    let t1 = new_tab(&mut core);
+    session::attach(&mut core, a, t1, -1).unwrap();
+    session::select(&mut core, a, 0);
+    let t2 = new_tab(&mut core);
+    session::attach(&mut core, a, t2, 3).unwrap();
+    assert_eq!(indexes(&core, b), vec![0, 3]);
+    assert_eq!(core.sessions[&b].current, Some(0));
+    assert_eq!(core.tabs[&t2].references, 2);
+    assert!(!session::is_linked(&core, a, t2), "only within its group");
+    // Unlinking in one unlinks in the other; the tab goes with its last winlink.
+    session::detach(&mut core, a, 3);
+    assert_eq!(indexes(&core, b), vec![0]);
+    assert!(!core.tabs.contains_key(&t2));
+    // Destroying a session leaves the group with one and keeps the shared tab.
+    session::destroy(&mut core, a, false, "test");
+    assert!(!session::alive(&core, a));
+    assert_eq!(session::group_count(&core, &g), 1);
+    assert_eq!(core.tabs[&t1].references, 1);
+    session::destroy(&mut core, b, false, "test");
+    assert!(core.tabs.is_empty());
+    assert!(session::group_find(&core, &g).is_none(), "an emptied group goes");
+}
+
+#[test]
+fn renumbering_keeps_order_current_and_last() {
+    let mut core = core();
+    let s = new_session(&mut core, "s");
+    let mut tabs = Vec::new();
+    for idx in [3, 7, 9] {
+        let t = new_tab(&mut core);
+        session::attach(&mut core, s, t, idx).unwrap();
+        tabs.push(t);
+    }
+    session::select(&mut core, s, 7);
+    session::select(&mut core, s, 9);
+    session::renumber_windows(&mut core, s);
+    assert_eq!(indexes(&core, s), vec![0, 1, 2]);
+    assert_eq!(core.sessions[&s].current, Some(2));
+    assert_eq!(core.sessions[&s].tabs[&0].tab, tabs[0]);
+    assert_eq!(core.sessions[&s].last, vec![1]);
+    for t in &tabs {
+        assert_eq!(core.tabs[t].references, 1);
+        assert_eq!(core.tabs[t].winlinks.len(), 1);
+    }
+}
+
+#[test]
+fn shuffle_up_makes_room() {
+    let mut core = core();
+    let s = new_session(&mut core, "s");
+    let mut tabs = Vec::new();
+    for _ in 0..3 {
+        let t = new_tab(&mut core);
+        session::attach(&mut core, s, t, -1).unwrap();
+        tabs.push(t);
+    }
+    session::select(&mut core, s, 2);
+    assert_eq!(winlink::shuffle_up(&mut core, s, Some(0), false), Some(1));
+    assert_eq!(indexes(&core, s), vec![0, 2, 3]);
+    assert_eq!(core.sessions[&s].tabs[&3].tab, tabs[2]);
+    assert_eq!(core.sessions[&s].current, Some(3), "the current tab moved with it");
+    assert_eq!(core.tabs[&tabs[2]].winlinks, vec![(s, 3)]);
+    assert_eq!(winlink::shuffle_up(&mut core, s, Some(0), true), Some(0));
+    assert_eq!(indexes(&core, s), vec![1, 2, 3]);
+}
+
+#[test]
+fn printable_flags_say_current_and_last() {
+    let mut core = core();
+    let s = new_session(&mut core, "s");
+    for _ in 0..2 {
+        let t = new_tab(&mut core);
+        session::attach(&mut core, s, t, -1).unwrap();
+    }
+    session::select(&mut core, s, 0);
+    session::select(&mut core, s, 1);
+    assert_eq!(tab::printable_flags(&core, s, 1, false), "*");
+    assert_eq!(tab::printable_flags(&core, s, 0, false), "-");
+    core.sessions.get_mut(&s).unwrap().tabs.get_mut(&0).unwrap().flags |= super::session::WINLINK_ACTIVITY;
+    assert_eq!(tab::printable_flags(&core, s, 0, true), "##-");
+}
+
+#[test]
+fn next_session_passes_over_hidden_ones() {
+    let mut core = core();
+    let a = new_session(&mut core, "a");
+    let b = new_session(&mut core, "b");
+    let c = new_session(&mut core, "c");
+    core.sessions.get_mut(&b).unwrap().flags |= super::session::SESSION_HIDDEN;
+    let crit = super::sort::Criteria::new(super::sort::Order::Index, false);
+    assert_eq!(session::next_session(&core, a, &crit), Some(c));
+    assert_eq!(session::next_session(&core, c, &crit), Some(a));
+    assert_eq!(session::previous_session(&core, a, &crit), Some(c));
+    let byname = super::sort::Criteria::new(super::sort::Order::Name, true);
+    assert_eq!(super::sort::sessions(&core, &byname), vec![c, b, a]);
+}
+
+#[test]
+fn paste_buffers_name_limit_and_rename() {
+    let mut core = core();
+    crate::options::set_number(&mut core, crate::options::Place::Server, "buffer-limit", 2);
+    super::paste::add(&mut core, None, b"one".to_vec());
+    super::paste::add(&mut core, None, b"two".to_vec());
+    super::paste::add(&mut core, None, b"".to_vec());
+    super::paste::add(&mut core, None, b"three".to_vec());
+    let names: Vec<String> = core.buffers.walk().iter().map(|b| b.name.clone()).collect();
+    assert_eq!(names, vec!["buffer2", "buffer1"], "the oldest automatic went");
+    assert_eq!(super::paste::rename(&mut core, Some("buffer9"), Some("x")), Err("no buffer buffer9".into()));
+    assert_eq!(super::paste::rename(&mut core, Some("buffer1"), Some("")), Err("new name is empty".into()));
+    super::paste::rename(&mut core, Some("buffer1"), Some("kept")).unwrap();
+    assert!(!core.buffers.get("kept").unwrap().automatic);
+    assert_eq!(core.buffers.top().unwrap().name, "buffer2");
+    assert_eq!(super::paste::set(&mut core, b"v".to_vec(), Some("")), Err("empty buffer name".into()));
+    super::paste::set(&mut core, b"v".to_vec(), Some("kept")).unwrap();
+    assert_eq!(core.buffers.get("kept").unwrap().data, b"v");
+    assert_eq!(core.buffers.walk()[0].name, "kept", "newest first");
+
+    // The move carries them as they are.
+    let mut w = crate::restore::handover::Writer::new();
+    super::paste::upgrade_save(&core, &mut w);
+    let mut other = self::core();
+    let mut r = crate::restore::handover::Reader::new(&w.bytes);
+    super::paste::upgrade_restore(&mut other, &mut r).unwrap();
+    assert_eq!(other.buffers.buffers, core.buffers.buffers);
+    assert_eq!(other.buffers.next_index, core.buffers.next_index);
+    assert_eq!(other.buffers.num_automatic, 1);
+}
+
+#[test]
+fn environment_changes_are_told_once_config_has_finished() {
+    use super::environment::{change, Change, Which};
+    use std::sync::{Arc, Mutex};
+    let mut core = core();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let s2 = seen.clone();
+    core.registry.listen(Box::new(move |_, e| {
+        if let crate::events::Event::EnvironmentChanged { name, value, .. } = e {
+            s2.lock().unwrap().push((name.clone(), value.clone()));
+        }
+    }));
+    change(&mut core, Which::Global, "A", Change::Set, 0, Some("1"));
+    assert!(seen.lock().unwrap().is_empty(), "the startup config's are the start");
+    core.config_finished = true;
+    change(&mut core, Which::Global, "A", Change::Set, 0, Some("1"));
+    change(&mut core, Which::Global, "A", Change::Set, 0, Some("2"));
+    change(&mut core, Which::Global, "H", Change::Set, super::environment::HIDDEN, Some("x"));
+    change(&mut core, Which::Global, "A", Change::Remove, 0, None);
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec![("A".to_string(), Some("2".to_string())), ("A".to_string(), None)]
+    );
+}

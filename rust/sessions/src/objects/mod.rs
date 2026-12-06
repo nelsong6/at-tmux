@@ -26,6 +26,9 @@ pub mod spawn;
 pub mod tab;
 pub mod winlink;
 
+#[cfg(test)]
+mod tests_model;
+
 pub use environment::Environment;
 pub use pane::Pane;
 pub use paste::{PasteBuffer, PasteBuffers};
@@ -106,9 +109,16 @@ pub mod timers {
 
 /// Arms one of S3's timers.
 pub fn arm(core: &mut Core, kind: u8, n: u32, after: std::time::Duration) {
+    // S3's unit tests run no loop (and P1's timers aren't on ord-45-rust yet).
+    if cfg!(test) {
+        return;
+    }
     core.reactor.timer(Source::Timer { kind, n }.encode(), after);
 }
 pub fn disarm(core: &mut Core, kind: u8, n: u32) {
+    if cfg!(test) {
+        return;
+    }
     core.reactor.cancel_timer(Source::Timer { kind, n }.encode());
 }
 

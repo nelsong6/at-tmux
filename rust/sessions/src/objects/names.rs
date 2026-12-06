@@ -170,7 +170,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_paths_are_their_last_part() {
-        assert_eq!(parse_name("\\Program Files\\pwsh.exe"), "\\Program");
+        // Cut at the space, then the part after the leading backslash.
+        assert_eq!(parse_name("\\Program Files\\pwsh.exe"), "Program");
         assert_eq!(parse_name("\"\\Windows\\cmd.exe\" /c x"), "cmd.exe");
         assert_eq!(parse_name("/c/x/y"), "y");
         assert_eq!(parse_name("C:\\x\\y.exe"), "C:\\x\\y.exe");

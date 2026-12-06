@@ -10,6 +10,18 @@ use crate::ids::*;
 use crate::keys::KeyCode;
 use crate::screen::{colour, grid, utf8, Cell, Grid, Screen};
 
+/// An area not yet landed: its function panics naming it, except in S3's own unit tests,
+/// where it answers as a server with no clients, no move and no hooks would.
+macro_rules! pending {
+    ($test:expr, $what:literal) => {
+        if cfg!(test) {
+            $test
+        } else {
+            todo!($what)
+        }
+    };
+}
+
 // ------------------------------------------------------------------ the log and fatal
 
 /// log_debug (S6: log.c).
@@ -272,31 +284,31 @@ pub fn tab_offset_timer_cancel(core: &mut Core, t: TabId) {
 
 /// cmdq_running's CMDQ_STATE_NOHOOKS: the command running asked for no hooks.
 pub fn running_without_hooks(core: &Core) -> bool {
-    todo!("S5: cmdq_running + CMDQ_STATE_NOHOOKS")
+    pending!(false, "S5: cmdq_running + CMDQ_STATE_NOHOOKS")
 }
 
 /// notify_add's cmdq_append of notify_callback: queue the hook `name` with this target, to
 /// run as a global queue item with no hooks of its own; when it runs, S5 calls
 /// objects::notify::run_hook(core, item, name, &target).
 pub fn queue_hook(core: &mut Core, name: &str, target: Found) {
-    todo!("S5: cmdq_append(NULL, cmdq_get_callback(notify_callback))")
+    pending!((), "S5: cmdq_append(NULL, cmdq_get_callback(notify_callback))")
 }
 
 /// cmd_find_from_nothing.
 pub fn found_from_nothing(core: &Core) -> Found {
-    todo!("S5: cmd_find_from_nothing")
+    pending!(Found::default(), "S5: cmd_find_from_nothing")
 }
 /// cmd_find_from_client.
 pub fn found_from_client(core: &Core, c: ClientId) -> Found {
-    todo!("S5: cmd_find_from_client")
+    pending!(Found::default(), "S5: cmd_find_from_client")
 }
 /// cmd_find_from_window.
 pub fn found_from_tab(core: &Core, t: TabId) -> Found {
-    todo!("S5: cmd_find_from_window")
+    pending!(Found { tab: Some(t), ..Found::default() }, "S5: cmd_find_from_window")
 }
 /// cmd_find_from_pane.
 pub fn found_from_pane(core: &Core, p: PaneId) -> Found {
-    todo!("S5: cmd_find_from_pane")
+    pending!(Found { pane: Some(p), ..Found::default() }, "S5: cmd_find_from_pane")
 }
 
 /// window_pane_start_input's file_read of the client's stdin into an empty pane (S6:
@@ -327,10 +339,10 @@ pub mod client_flags {
 
 /// The clients in the server's list order.
 pub fn clients(core: &Core) -> Vec<ClientId> {
-    todo!("S6: the clients list in order")
+    pending!(Vec::new(), "S6: the clients list in order")
 }
 pub fn client_flags(core: &Core, c: ClientId) -> u64 {
-    todo!("S6: client flags")
+    pending!(0, "S6: client flags")
 }
 pub fn client_session(core: &Core, c: ClientId) -> Option<SessionId> {
     core.clients.get(&c).and_then(|x| x.session)
@@ -438,47 +450,47 @@ pub fn server_client_remove_pane(core: &mut Core, p: PaneId) {
     todo!("S6: server_client_remove_pane")
 }
 pub fn server_lock_session(core: &mut Core, s: SessionId) {
-    todo!("S6: server_lock_session")
+    pending!((), "S6: server_lock_session")
 }
 pub fn server_redraw_window(core: &mut Core, t: TabId) {
-    todo!("S6: server_redraw_window")
+    pending!((), "S6: server_redraw_window")
 }
 pub fn server_redraw_window_borders(core: &mut Core, t: TabId) {
-    todo!("S6: server_redraw_window_borders")
+    pending!((), "S6: server_redraw_window_borders")
 }
 pub fn server_status_window(core: &mut Core, t: TabId) {
-    todo!("S6: server_status_window")
+    pending!((), "S6: server_status_window")
 }
 pub fn server_status_session(core: &mut Core, s: SessionId) {
-    todo!("S6: server_status_session")
+    pending!((), "S6: server_status_session")
 }
 pub fn window_status_seen(core: &mut Core) {
     let _ = core;
 }
 pub fn tty_update_window_offset(core: &mut Core, t: TabId) {
-    todo!("S9: tty_update_window_offset")
+    pending!((), "S9: tty_update_window_offset")
 }
 /// The marked pane's winlink (server-fn.c's marked_pane.s/wl).
 pub fn marked_winlink(core: &Core) -> Option<(SessionId, u32)> {
-    todo!("S6: marked_pane")
+    pending!(None, "S6: marked_pane")
 }
 pub fn set_marked_winlink(core: &mut Core, s: SessionId, idx: u32) {
-    todo!("S6: marked_pane.wl")
+    pending!((), "S6: marked_pane.wl")
 }
 pub fn marked_pane(core: &Core) -> Option<PaneId> {
-    todo!("S6: marked_pane.wp")
+    pending!(None, "S6: marked_pane.wp")
 }
 pub fn server_check_marked(core: &Core) -> bool {
-    todo!("S6: server_check_marked")
+    pending!(false, "S6: server_check_marked")
 }
 pub fn server_clear_marked(core: &mut Core) {
-    todo!("S6: server_clear_marked")
+    pending!((), "S6: server_clear_marked")
 }
 
 // ------------------------------------------------------------------ restore and the move (S10, R5)
 
 pub fn handing_over(core: &Core) -> bool {
-    todo!("S10: server_upgrading")
+    pending!(false, "S10: server_upgrading")
 }
 pub fn session_set_changed(core: &mut Core) {
     let _ = core;
