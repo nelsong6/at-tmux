@@ -203,7 +203,7 @@ pub fn request(core: &crate::Core, request: &crate::command::Request) -> Result<
         R::SessionHas(_) => Ok(()),
         R::CommandList(l) => no_job(
             "command list",
-            &[l.format.as_deref().unwrap_or(""), l.command.as_deref().unwrap_or("")],
+            &[l.format.as_deref().unwrap_or(""), &l.command.join(" ")],
         ),
         R::KeyList(k) => no_job(
             "key list",

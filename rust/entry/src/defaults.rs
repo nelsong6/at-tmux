@@ -90,6 +90,9 @@ pub const OPTIONS: &[(&str, &str)] = &[
     // User options other programs read: the app Claude windows run (fzt-automate, ATC-7),
     // and a follow-up's folder and guide (strip spawn, AGT-3, SES-227).
     ("@claude-app", "at-claude"),
+    // fzt-automate's role, which a person's picker names (`picker open '#{@fzt-automate}'`,
+    // fzt-tab.ps1, termconsole's palette).
+    ("@fzt-automate", "fzt-automate"),
     ("@followup-repos", repos!()),
     ("@followup-guide", followup_guide!()),
 ];

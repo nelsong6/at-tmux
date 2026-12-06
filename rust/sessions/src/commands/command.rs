@@ -374,7 +374,8 @@ pub fn list(core: &Core, run: &mut dyn Run, r: &at_language::CommandList) -> Cmd
         }
     };
 
-    let Some(text) = r.command.as_deref() else {
+    let joined = r.command.join(" ");
+    let Some(text) = (!r.command.is_empty()).then_some(joined.as_str()) else {
         for command in at_language::words::COMMANDS {
             print(core, run, listed(core, command, command.name));
             for spelling in outside::spellings(command.name) {
@@ -637,7 +638,7 @@ mod tests {
         let mut core = core();
         register(&mut core.registry).unwrap();
         let mut run = Collect::default();
-        let r = at_language::CommandList { command: Some("command list".into()), ..Default::default() };
+        let r = at_language::CommandList { command: vec!["command".into(), "list".into()], ..Default::default() };
         assert_eq!(list(&core, &mut run, &r), CmdResult::Normal);
         let usage = at_language::words::command("command list").unwrap().usage;
         assert_eq!(run.printed, [format!("command list (list-commands, lscm) {usage}")]);
@@ -652,11 +653,11 @@ mod tests {
     fn list_of_unknown_or_extra_words_is_an_error() {
         let core = core();
         let mut run = Collect::default();
-        let r = at_language::CommandList { command: Some("nosuch".into()), ..Default::default() };
+        let r = at_language::CommandList { command: vec!["nosuch".into()], ..Default::default() };
         assert_eq!(list(&core, &mut run, &r), CmdResult::Error);
         assert_eq!(run.errors, ["unknown command: nosuch"]);
         let mut run = Collect::default();
-        let r = at_language::CommandList { command: Some("command list extra".into()), ..Default::default() };
+        let r = at_language::CommandList { command: vec!["command".into(), "list".into(), "extra".into()], ..Default::default() };
         list(&core, &mut run, &r);
         assert_eq!(run.errors, ["unknown command: command"]);
     }

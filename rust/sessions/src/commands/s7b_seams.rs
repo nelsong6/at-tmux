@@ -842,7 +842,14 @@ pub fn program_for_capability(core: &Core, capability: &str, args: &[String]) ->
     // A program named by its path (a test's stand-in) runs as it is; a bare name is a role of
     // the world, run as this build's own file with the role first (ordos.md 2.1), never a
     // name looked up on PATH. (The C took a program and expanded #{@fzt-automate} into it.)
-    let _ = core;
+    // The program may name options, as #{@fzt-automate} (cmd-display-picker.c expanded it).
+    let expanded;
+    let capability = if capability.contains("#{") {
+        expanded = crate::format::expand(core, &Default::default(), capability);
+        expanded.as_str()
+    } else {
+        capability
+    };
     if capability.is_empty() {
         return None;
     }
