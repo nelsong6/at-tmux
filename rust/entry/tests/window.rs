@@ -2892,6 +2892,14 @@ fn a_wait_shown_is_carried_by_a_move() {
             .each_ref()
             .map(|w| w.as_str()),
     );
+    // The hand-over first: the old build may draw again while the move waits for a quiet
+    // pass, so a Draw past old_last alone doesn't say which build sent it. Nothing is told
+    // shown until the new build serves.
+    let deadline = Instant::now() + WAIT;
+    while world.pid().is_none_or(|p| p == old) {
+        assert!(Instant::now() < deadline, "the server never moved");
+        window.take(Duration::from_millis(100), &mut |_| {});
+    }
     // The new build redraws every window as it starts: a Draw numbered past the old's.
     window.until_window("the new build's first Draw", |w| {
         w.numbers.last().is_some_and(|&n| n > old_last)
