@@ -234,7 +234,7 @@ pub fn option_changed(
 
 /// A hand-over is under way (world_handing_over): what goes now isn't gone.
 pub fn handing_over(core: &Core) -> bool {
-    todo!("S10: restore::handing_over")
+    ordos_sessions::restore::handing_over(core)
 }
 /// The bytes an older build kept for a client (handover_old_client; the v5 bridge).
 pub fn old_client(core: &Core, c: ClientId) -> Option<Vec<u8>> {
