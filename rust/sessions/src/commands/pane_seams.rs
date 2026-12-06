@@ -886,6 +886,7 @@ pub fn pipe_start(core: &mut Core, p: PaneId, s: SessionId, command: &str, input
         flags: 0,
         sx: 0,
         sy: 0,
+        stdio: None,
     };
     // cmd_pipe_pane_read_callback: what it wrote, into the pane, or dropped without -I.
     let update: job::JobCallback = Box::new(move |core: &mut Core, id: u32| {

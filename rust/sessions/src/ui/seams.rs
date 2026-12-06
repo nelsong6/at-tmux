@@ -240,6 +240,7 @@ pub fn job_run_popup(
     holds_queue: bool,
     sx: u32,
     sy: u32,
+    stdio: Option<ordos_platform::pty::PtyStdio>,
 ) -> Option<u32> {
     use crate::objects::job::{self, JOB_DEFAULTSHELL, JOB_HOLDSQUEUE, JOB_KEEPWRITE, JOB_NOWAIT, JOB_PTY};
     let environment = (!run.environment.is_empty()).then(|| {
@@ -262,6 +263,7 @@ pub fn job_run_popup(
         flags,
         sx,
         sy,
+        stdio,
     };
     // Its output goes into the popup as it comes (popup_job_update_cb); its end closes it as
     // its flags say (popup_job_complete_cb).

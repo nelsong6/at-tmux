@@ -800,6 +800,19 @@ fn show(core: &mut Core, pd: PopupData) -> u64 {
 /// Runs a program in a popup on client `c` (popup_display): the popup's number, or Err if it
 /// doesn't fit or the program can't start.
 pub fn display(core: &mut Core, c: ClientId, spec: Spec, run: Run, cb: Option<Closed>) -> Result<u64, ()> {
+    display_with_stdio(core, c, spec, run, None, cb)
+}
+
+/// The same, the program's standard input and output piped where `stdio` says (the
+/// palette's rows and pick) instead of the terminal.
+pub fn display_with_stdio(
+    core: &mut Core,
+    c: ClientId,
+    spec: Spec,
+    run: Run,
+    stdio: Option<ordos_platform::pty::PtyStdio>,
+    cb: Option<Closed>,
+) -> Result<u64, ()> {
     let session = spec.session;
     let item = spec.item;
     let mut pd = new_popup(core, c, spec, cb).ok_or(())?;
@@ -807,7 +820,7 @@ pub fn display(core: &mut Core, c: ClientId, spec: Spec, run: Run, cb: Option<Cl
     let (jx, jy) = pd.inner();
     // A hook's or config file's: the global queue waits for it.
     let holds_queue = item.is_some_and(|i| seams::item_has_no_client(core, i));
-    let Some(job) = seams::job_run_popup(core, id, &run, session, holds_queue, jx, jy) else {
+    let Some(job) = seams::job_run_popup(core, id, &run, session, holds_queue, jx, jy, stdio) else {
         return Err(());
     };
     pd.program = Some(Program::Job(job));

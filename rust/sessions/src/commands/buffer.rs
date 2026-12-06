@@ -70,8 +70,9 @@ fn list_exec(core: &mut Core, item: &mut Item) -> CmdResult {
     let mut records = super::session::list_records(core, item);
     for name in seams::sort_buffers(core, super::session::order(&r), r.reverse) {
         let ctx = crate::format::Context { client: item.client, ..Default::default() };
-        let vars = seams::format_buffer_vars(core, &name);
-        super::session::list_one(core, item, &r, &ctx, &vars, LIST_BUFFERS_TEMPLATE, &mut records);
+        crate::format::with_buffer(&name, || {
+            super::session::list_one(core, item, &r, &ctx, &[], LIST_BUFFERS_TEMPLATE, &mut records)
+        });
     }
     super::session::list_answer(item, records);
     CmdResult::Normal
