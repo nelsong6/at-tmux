@@ -22,24 +22,32 @@ fn main() {
 }
 
 /// A role ordos.exe has compiled in and this binary hasn't (fzt-automate, for the session
-/// set's compiled resume `<world file> fzt-automate resume-claude <id>`): when the first word
-/// names a program in the table ORDOS_PROGRAMS_TABLE names, that program's entry runs with the
-/// table's words after its role and this call's words after that, and its status is this
-/// binary's. The tests define their stand-ins there; ordos.exe never takes this path.
+/// set's compiled resume `<world file> fzt-automate resume-claude <id>`, and the at menu's
+/// resident program): when this binary's own file name (a copy named `fzt-automate.exe` on the
+/// test's PATH, as the world finds its role) or else its first word names a program in the
+/// table ORDOS_PROGRAMS_TABLE names, that program's entry runs with the table's words after its
+/// role and this call's remaining words after that, and its status is this binary's. The tests
+/// define their stand-ins there; ordos.exe never takes this path.
 fn table_role(args: &[std::ffi::OsString]) -> Option<i32> {
-    let role = args.first()?.to_str()?;
-    if role.is_empty() || role.starts_with('-') {
-        return None;
-    }
     let table = std::fs::read_to_string(std::env::var_os("ORDOS_PROGRAMS_TABLE")?).ok()?;
     let (programs, _) = ordos_roles::programs::read(&table);
-    let p = programs.into_iter().find(|p| p.name == role)?;
+    let stem = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_stem().and_then(|s| s.to_str()).map(str::to_owned))
+        .unwrap_or_default();
+    let (p, rest) = match programs.iter().find(|p| p.name == stem) {
+        Some(p) => (p, args),
+        None => {
+            let role = args.first()?.to_str()?;
+            if role.is_empty() || role.starts_with('-') {
+                return None;
+            }
+            (programs.iter().find(|p| p.name == role)?, &args[1..])
+        }
+    };
     // The table's words are led by the role itself, as the world's are.
-    let lead = p.args.iter().skip(usize::from(p.args.first().is_some_and(|a| a == role)));
-    let status = std::process::Command::new(&p.entry)
-        .args(lead)
-        .args(&args[1..])
-        .status();
+    let lead = p.args.iter().skip(usize::from(p.args.first().is_some_and(|a| *a == p.name)));
+    let status = std::process::Command::new(&p.entry).args(lead).args(rest).status();
     Some(match status {
         Ok(s) => s.code().unwrap_or(1),
         Err(e) => {
