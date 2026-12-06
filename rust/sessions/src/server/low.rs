@@ -218,7 +218,8 @@ pub fn request(core: &crate::Core, request: &crate::command::Request) -> Result<
             ],
         ),
         R::PaneCapture(p) => {
-            if p.buffer.is_some() {
+            // Only -p (server_low_capture_pane): without it the capture is a paste buffer.
+            if !p.print || p.buffer.is_some() {
                 return Err(refuse(
                     "pane capture",
                     "only -p, printing it, is allowed; a buffer is pasted into panes",
@@ -353,7 +354,9 @@ mod tests {
         let core = core();
         let p = at_language::PaneCapture { buffer: Some("b".into()), ..Default::default() };
         assert!(request(&core, &req(R::PaneCapture(p))).unwrap_err().contains("only -p"));
-        assert!(request(&core, &req(R::PaneCapture(Default::default()))).is_ok());
+        assert!(request(&core, &req(R::PaneCapture(Default::default()))).unwrap_err().contains("only -p"));
+        let p = at_language::PaneCapture { print: true, ..Default::default() };
+        assert!(request(&core, &req(R::PaneCapture(p))).is_ok());
         let m = at_language::MessageShow { input: b"x".to_vec(), ..Default::default() };
         assert!(request(&core, &req(R::MessageShow(m))).unwrap_err().contains("-I sends input"));
     }
