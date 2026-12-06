@@ -22,6 +22,9 @@ mod numbers {
     pub const SIGCONT: i32 = 18;
     pub const SIGTSTP: i32 = 20;
     pub const SIGWINCH: i32 = 28;
+    pub const SIGPIPE: i32 = 13;
+    pub const SIGTTIN: i32 = 21;
+    pub const SIGTTOU: i32 = 22;
 }
 #[cfg(unix)]
 mod numbers {
@@ -36,17 +39,30 @@ mod numbers {
     pub const SIGCONT: i32 = libc::SIGCONT;
     pub const SIGTSTP: i32 = libc::SIGTSTP;
     pub const SIGWINCH: i32 = libc::SIGWINCH;
+    pub const SIGPIPE: i32 = libc::SIGPIPE;
+    pub const SIGTTIN: i32 = libc::SIGTTIN;
+    pub const SIGTTOU: i32 = libc::SIGTTOU;
 }
 pub use numbers::*;
 
-/// The loop's sender, once started.
-static TO_LOOP: Mutex<Option<Sender<Input>>> = Mutex::new(None);
+/// Where a signal goes once started: the loop, or a process with no loop's callback.
+enum Target {
+    Loop(Sender<Input>),
+    Call(Box<dyn Fn(i32) + Send>),
+}
 
-/// Sends `sig` to the loop as if the process had received it (win32_signal_notify).
+static TARGET: Mutex<Option<Target>> = Mutex::new(None);
+
+/// Sends `sig` to the loop, or the callback, as if the process had received it
+/// (win32_signal_notify).
 pub fn notify(sig: i32) {
-    let tx = TO_LOOP.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    if let Some(tx) = tx {
-        let _ = tx.send(Input::Signal(sig));
+    let target = TARGET.lock().unwrap_or_else(|e| e.into_inner());
+    match target.as_ref() {
+        Some(Target::Loop(tx)) => {
+            let _ = tx.send(Input::Signal(sig));
+        }
+        Some(Target::Call(f)) => f(sig),
+        None => {}
     }
 }
 
@@ -71,7 +87,16 @@ pub fn name(sig: i32) -> &'static str {
 /// On Windows the console's control events arrive as SIGINT and SIGTERM, and with SIGWINCH in
 /// `sigs` a thread watches the console's size; [`notify`] works whatever `sigs` holds.
 pub fn start(to_loop: Sender<Input>, sigs: &[i32]) {
-    *TO_LOOP.lock().unwrap_or_else(|e| e.into_inner()) = Some(to_loop);
+    *TARGET.lock().unwrap_or_else(|e| e.into_inner()) = Some(Target::Loop(to_loop));
+    os::start(sigs);
+}
+
+/// As [`start`], for a process with no loop (the command client's proc_set_signals):
+/// `handler` is called with each signal, on a thread of the platform's, one at a time. On
+/// Windows the console's control events are SIGINT (Ctrl+C, Ctrl+Break) and SIGTERM (the
+/// console closing, log-off, shut-down), each handled so the process isn't ended for it.
+pub fn start_callback(handler: Box<dyn Fn(i32) + Send>, sigs: &[i32]) {
+    *TARGET.lock().unwrap_or_else(|e| e.into_inner()) = Some(Target::Call(handler));
     os::start(sigs);
 }
 
@@ -79,13 +104,19 @@ pub fn start(to_loop: Sender<Input>, sigs: &[i32]) {
 /// handlers return to their defaults (win32_signal_cleanup; proc_clear_signals).
 pub fn stop() {
     os::stop();
-    *TO_LOOP.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *TARGET.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// Unix: ignores `sig` in this process (the server ignores SIGINT, SIGTSTP and the like).
 /// Windows: nothing; the console's events are handled.
 pub fn ignore(sig: i32) {
     os::ignore(sig);
+}
+
+/// Unix: `sig` back to its default action (client_suspend's SIGTSTP before it stops itself).
+/// Windows: nothing.
+pub fn reset(sig: i32) {
+    os::reset(sig);
 }
 
 #[cfg(windows)]
@@ -103,7 +134,7 @@ mod os {
     /// cols << 16 | rows, 0 before the first read.
     static LAST: AtomicU32 = AtomicU32::new(0);
 
-    unsafe extern "system" fn ctrl_handler(kind: u32) -> i32 {
+    pub(super) unsafe extern "system" fn ctrl_handler(kind: u32) -> i32 {
         match kind {
             CTRL_C_EVENT | CTRL_BREAK_EVENT => {
                 notify(SIGINT);
@@ -176,6 +207,8 @@ mod os {
     }
 
     pub fn ignore(_sig: i32) {}
+
+    pub fn reset(_sig: i32) {}
 }
 
 #[cfg(unix)]
@@ -260,6 +293,11 @@ mod os {
     pub fn ignore(sig: i32) {
         set(sig, libc::SIG_IGN);
     }
+
+    pub fn reset(sig: i32) {
+        set(sig, libc::SIG_DFL);
+        HANDLED.lock().unwrap_or_else(|e| e.into_inner()).retain(|&s| s != sig);
+    }
 }
 
 /// In a child before exec (Unix): every signal the server handled or ignored back to its
@@ -302,6 +340,7 @@ mod tests {
 
     #[test]
     fn notify_reaches_the_loop() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let mut r = crate::reactor::Reactor::new();
         start(r.sender(), &[SIGUSR2]);
         notify(SIGUSR1);
@@ -321,4 +360,34 @@ mod tests {
         stop();
         assert_eq!(name(SIGTERM), "Terminated");
     }
+
+    /// The command client's signals reach its callback, with no loop: one notified, and on
+    /// Unix one really sent; Windows' console control event handler answers for its events.
+    #[test]
+    fn a_callback_gets_the_signals_with_no_loop() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let (tx, rx) = std::sync::mpsc::channel();
+        start_callback(Box::new(move |sig| tx.send(sig).unwrap()), &[SIGTERM, SIGHUP, SIGCONT, SIGWINCH]);
+        notify(SIGWINCH);
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(5)), Ok(SIGWINCH));
+        #[cfg(unix)]
+        {
+            // SAFETY: a signal to ourselves, handled above.
+            unsafe { libc::kill(libc::getpid(), SIGCONT) };
+            assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(5)), Ok(SIGCONT));
+        }
+        #[cfg(windows)]
+        {
+            // SAFETY: the handler start_callback registered, called as the console would.
+            let handled = unsafe { os::ctrl_handler(windows_sys::Win32::System::Console::CTRL_CLOSE_EVENT) };
+            assert_eq!(handled, 1);
+            assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(5)), Ok(SIGTERM));
+        }
+        stop();
+        notify(SIGHUP);
+        assert!(rx.recv_timeout(std::time::Duration::from_millis(50)).is_err());
+    }
+
+    /// The tests share one process's signal target.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 }

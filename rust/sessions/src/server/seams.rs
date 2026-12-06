@@ -810,10 +810,24 @@ pub fn server_command() -> (std::path::PathBuf, Vec<String>) {
         SERVER_WORDS.get().cloned().unwrap_or_default(),
     )
 }
+/// The command client's signals (client_main's proc_set_signals): SIGTERM, SIGHUP, SIGCONT
+/// and SIGWINCH to `handler`; on Windows the console's control events (Ctrl+C as SIGINT,
+/// which the client passes over, the console closing as SIGTERM) and its size, polled. On
+/// Unix SIGINT, SIGQUIT, SIGPIPE, SIGTSTP, SIGTTIN and SIGTTOU are ignored, as the C's
+/// proc_set_signals did ([`suspend_self`] puts SIGTSTP back first).
 pub fn client_signals(handler: Box<dyn Fn(i32) + Send>) {
-    // Until P1's client signals land (rs-small-ports): none are delivered, so a command client
-    // ends with its server or its command, and an attached one isn't told of a resize.
-    let _ = handler;
+    use ordos_platform::signal::*;
+    for sig in [SIGINT, SIGQUIT, SIGPIPE, SIGTSTP, SIGTTIN, SIGTTOU] {
+        ignore(sig);
+    }
+    // Back from a suspend: SIGTSTP is ignored again (client_signal's SIGCONT).
+    let handler = Box::new(move |sig| {
+        if sig == SIGCONT {
+            ignore(SIGTSTP);
+        }
+        handler(sig)
+    });
+    start_callback(handler, &[SIGTERM, SIGHUP, SIGCONT, SIGWINCH]);
 }
 pub fn terminal_size() -> Option<(u32, u32)> {
     ordos_platform::tty::size().map(|(cols, rows, _, _)| (cols as u32, rows as u32))
@@ -833,12 +847,15 @@ pub fn terminal_raw(on: bool) {
     }
 }
 pub fn cancel_stdin_read() {
-    // Until P1's CancelIoEx lands (rs-small-ports): a blocked stdin read ends with the
-    // process.
+    ordos_platform::tty::cancel_stdin_read();
 }
 pub fn suspend_self() {
+    // client_suspend: SIGTSTP's default back (the client ignores it), then stopped by it.
     #[cfg(unix)]
-    let _ = ordos_platform::process::kill(std::process::id(), ordos_platform::signal::SIGTSTP);
+    {
+        ordos_platform::signal::reset(ordos_platform::signal::SIGTSTP);
+        let _ = ordos_platform::process::kill(std::process::id(), ordos_platform::signal::SIGTSTP);
+    }
 }
 pub fn hangup_parent() {
     let parent = ordos_platform::process::pid_parent(std::process::id());

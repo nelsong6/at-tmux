@@ -135,6 +135,24 @@ pub fn is_terminal() -> bool {
     std::io::stdin().is_terminal()
 }
 
+/// Ends a read of stdin another thread is blocked in (client_stop_tty_relay's CancelIoEx on
+/// the console's input): the read returns an error and its thread can see it should stop.
+/// Unix: nothing; the client's read ends with the process, as the C had no thread there.
+pub fn cancel_stdin_read() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Console::{GetStdHandle, STD_INPUT_HANDLE};
+        use windows_sys::Win32::System::IO::CancelIoEx;
+        // SAFETY: the process's own stdin handle; a null OVERLAPPED cancels every read on it.
+        unsafe {
+            let h = GetStdHandle(STD_INPUT_HANDLE);
+            if !h.is_null() && h as isize != -1 {
+                CancelIoEx(h, std::ptr::null());
+            }
+        }
+    }
+}
+
 #[cfg(windows)]
 fn handles() -> std::io::Result<(windows_sys::Win32::Foundation::HANDLE, windows_sys::Win32::Foundation::HANDLE)> {
     use windows_sys::Win32::System::Console::{GetStdHandle, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE};
@@ -159,5 +177,54 @@ mod tests {
             assert!(c > 0 && r > 0);
         }
         super::init_utf8();
+    }
+
+    /// A thread blocked reading stdin returns once the read is cancelled. Run in a child of
+    /// this test binary whose stdin is a pipe nobody writes to, so nothing else reads it.
+    #[cfg(windows)]
+    #[test]
+    fn a_blocked_stdin_read_is_cancelled() {
+        if std::env::var_os("ORDOS_TTY_CANCEL_CHILD").is_some() {
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                use std::io::Read;
+                let mut buf = [0u8; 16];
+                let _ = tx.send(std::io::stdin().read(&mut buf).map_err(|e| e.raw_os_error()));
+            });
+            // Cancelled until the thread has started its read.
+            let got = loop {
+                super::cancel_stdin_read();
+                if let Ok(r) = rx.recv_timeout(std::time::Duration::from_millis(100)) {
+                    break r;
+                }
+            };
+            // ERROR_OPERATION_ABORTED.
+            assert_eq!(got, Err(Some(995)));
+            return;
+        }
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tty::tests::a_blocked_stdin_read_is_cancelled", "--test-threads=1"])
+            .env("ORDOS_TTY_CANCEL_CHILD", "1")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let _held_open = child.stdin.take();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let status = loop {
+            if let Some(s) = child.try_wait().unwrap() {
+                break s;
+            }
+            if std::time::Instant::now() > deadline {
+                let _ = child.kill();
+                panic!("the read was never cancelled");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        };
+        let mut out = String::new();
+        use std::io::Read;
+        child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+        assert!(status.success(), "{out}");
+        assert!(out.contains("1 passed"), "{out}");
     }
 }
