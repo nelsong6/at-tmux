@@ -17,6 +17,11 @@ pub fn add_message(core: &mut Core, text: &str) {
     crate::server::add_message(core, text);
 }
 
+/// Takes a pane out of its mode (window_pane_reset_mode, S3).
+pub fn reset_mode(core: &mut Core, wp: crate::ids::PaneId) {
+    todo!("S3: window_pane_reset_mode")
+}
+
 /// Sizes every tab again for its clients (recalculate_sizes, S3).
 pub fn recalculate_sizes(core: &mut Core) {
     todo!("S3: resize::recalculate_sizes")
