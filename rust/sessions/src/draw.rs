@@ -33,6 +33,17 @@ pub struct DrawTerminal {
     pub ccolour: i32,
     /// Left and right margins kept.
     pub margins: bool,
+    /// Facts the core fills before each call and reads back after (draw.h's
+    /// draw_terminal_* calls): started (TTY_STARTED), blocked (TTY_BLOCK, a backend may set it),
+    /// bytes still unsent on the connection, inherited (TTY_INHERITED; a backend clearing it has
+    /// taken it), cells discarded (the core adds them to tty.discarded) and a block asked for
+    /// (cells, microseconds).
+    pub started: bool,
+    pub blocked: bool,
+    pub queued: usize,
+    pub inherited: bool,
+    pub discarding: u32,
+    pub block: Option<(usize, u32)>,
 }
 
 /// A cell's look: attributes and colours as the core keeps them (struct draw_pen).
@@ -49,10 +60,19 @@ pub struct DrawPen<'a> {
 
 /// A client's drawing other than escape codes (struct draw_backend). Each method is draw.h's,
 /// the client implied by the object; free is Drop.
+/// Why a backend's client leaves (the window's exit message).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Leaving {
+    ServerEnded,
+    Replaced,
+    Detached(Option<String>),
+    SessionEnded(Option<String>),
+}
+
 pub trait DrawBackend {
     fn name(&self) -> &'static str;
-    fn start(&mut self);
-    fn stop(&mut self);
+    fn start(&mut self, dt: &mut DrawTerminal);
+    fn stop(&mut self, dt: &mut DrawTerminal);
     /// A terminal code the core would send. This, put, putn and control may move the cursor in
     /// the model they are handed (cx, cy): the core keeps where they leave it.
     #[allow(clippy::too_many_arguments)]
@@ -71,22 +91,61 @@ pub trait DrawBackend {
     /// Bytes making `width` cells.
     fn putn(&mut self, dt: &mut DrawTerminal, data: &[u8], width: u32);
     fn control(&mut self, dt: &mut DrawTerminal, ch: u8);
-    fn clear(&mut self, dt: &DrawTerminal, px: u32, py: u32, nx: u32, ny: u32);
+    fn clear(&mut self, dt: &mut DrawTerminal, px: u32, py: u32, nx: u32, ny: u32);
     /// A row's size (grid line flags' SIZE bits).
-    fn line_size(&mut self, py: u32, size: i32);
-    fn attributes(&mut self, pen: &DrawPen<'_>);
-    fn discard(&mut self);
-    fn flush(&mut self);
-    fn title(&mut self, title: &str);
-    fn path(&mut self, path: &str);
-    fn mouse_mode(&mut self, mode: i32);
-    fn bell(&mut self);
-    fn raise(&mut self);
-    fn selection(&mut self, flags: &str, data: &[u8]);
-    fn set_colours(&mut self, fg: i32, bg: i32, palette: &[u32]);
+    fn line_size(&mut self, dt: &mut DrawTerminal, py: u32, size: i32);
+    fn attributes(&mut self, dt: &mut DrawTerminal, pen: &DrawPen<'_>);
+    fn discard(&mut self, dt: &mut DrawTerminal);
+    fn flush(&mut self, dt: &mut DrawTerminal);
+    fn title(&mut self, dt: &mut DrawTerminal, title: &str);
+    fn path(&mut self, dt: &mut DrawTerminal, path: &str);
+    fn mouse_mode(&mut self, dt: &mut DrawTerminal, mode: i32);
+    fn bell(&mut self, dt: &mut DrawTerminal);
+    fn raise(&mut self, dt: &mut DrawTerminal);
+    fn selection(&mut self, dt: &mut DrawTerminal, flags: &str, data: &[u8]);
+    fn set_colours(&mut self, dt: &mut DrawTerminal, fg: i32, bg: i32, palette: &[u32]);
     /// A palette entry as the client knows it, -1 if it doesn't.
-    fn palette(&mut self, idx: u32) -> i32;
-    fn exit(&mut self);
+    fn palette(&mut self, dt: &mut DrawTerminal, idx: u32) -> i32;
+    fn exit(&mut self, dt: &mut DrawTerminal, leaving: Leaving);
+    /// Frames for the client's connection, in order, which the core sends and hands to the
+    /// output taps after every call.
+    fn outgoing(&mut self) -> Vec<Vec<u8>>;
+    /// The backend as itself (tty_cells_find: the link reaching its own by client).
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
+}
+
+/// A picture a pane placed, as the in-band dialect delivers it (draw.h's struct draw_picture).
+#[derive(Clone, Debug, Default)]
+pub struct DrawPicture {
+    pub id: u32,
+    pub at_id: u32,
+    pub width: u32,
+    pub height: u32,
+    pub cols: u32,
+    pub rows: u32,
+    pub bpp: u32,
+    pub pixels: Vec<u8>,
+}
+
+/// How a terminal reply is taken by the in-band dialect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DialectReply {
+    /// Its first n bytes were the dialect's.
+    Read(usize),
+    NotMine,
+    Partial,
+}
+
+/// The in-band dialect a piece adds to the escape-code terminal (terminal_dialect_register:
+/// the window link's at-protocol for terminal clients), which tty.c calls.
+pub struct TerminalDialect {
+    pub hello: fn(&mut crate::Core, crate::ids::ClientId),
+    pub reply: fn(&mut crate::Core, crate::ids::ClientId, &[u8]) -> DialectReply,
+    pub reset: fn(&mut crate::Core, crate::ids::ClientId),
+    pub speaks: fn(&crate::Core, crate::ids::ClientId) -> bool,
+    #[allow(clippy::type_complexity)]
+    pub place: fn(&mut crate::Core, crate::ids::ClientId, &DrawPicture, u32, u32, u32, u32, u32, u32),
+    pub drop: fn(&mut crate::Core, u32),
 }
 
 /// Cursor style (enum screen_cursor_style).
