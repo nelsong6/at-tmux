@@ -1,0 +1,12 @@
+[package]
+name = "v5-proof-tool"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# A tool as v0.1.7's tools are built: the language at the tag v0.1.7 pins.
+[dependencies]
+at-language = { git = "https://forgejo.romaine.life/ordos/language", tag = "v0.1.0" }
+
+# Its own workspace: it builds against the language the live release pins, not this one.
+[workspace]
