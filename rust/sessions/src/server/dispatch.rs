@@ -314,6 +314,29 @@ fn command(core: &mut Core, c: ClientId, data: &[u8]) -> bool {
     if cl.has(CLIENT_EXIT) {
         return true;
     }
+    // A client of the C builds (a process still running from the release before the
+    // cutover) sends its command line as words, msg_command's argc and the packed argv; it is
+    // read as this build's client reads its own, old names translated.
+    if let Some(argv) = old_argv(data) {
+        let requests = if argv.is_empty() {
+            Ok(default_command(core))
+        } else {
+            old_requests(core, &argv)
+        };
+        match requests {
+            Ok(requests) => {
+                queue_commands(core, c, requests);
+                seams::queue_callback(core, Some(c), command_done);
+            }
+            Err(cause) => {
+                seams::queue_error(core, Some(c), &cause);
+                if let Some(cl) = core.clients.get_mut(&c) {
+                    cl.flags |= CLIENT_EXIT;
+                }
+            }
+        }
+        return true;
+    }
     let batch = match at_language::Batch::decode(data) {
         Ok(b) => b,
         Err(e) => {
@@ -333,6 +356,46 @@ fn command(core: &mut Core, c: ClientId, data: &[u8]) -> bool {
     queue_commands(core, c, requests);
     seams::queue_callback(core, Some(c), command_done);
     true
+}
+
+/// The C client's command message (struct msg_command, then cmd_pack_argv's strings): argc
+/// as a little-endian int, then exactly argc strings, each ending in NUL. A language Batch
+/// never has that shape: its first byte is a field tag (0x0a), so its argc would need
+/// hundreds of strings and the count never matches.
+fn old_argv(data: &[u8]) -> Option<Vec<String>> {
+    let argc = i32::from_le_bytes(data.get(..4)?.try_into().ok()?);
+    let rest = &data[4..];
+    if argc < 0 {
+        return None;
+    }
+    if argc == 0 {
+        return rest.is_empty().then(Vec::new);
+    }
+    if rest.last() != Some(&0) {
+        return None;
+    }
+    let argv: Vec<String> = rest[..rest.len() - 1]
+        .split(|&b| b == 0)
+        .map(|w| String::from_utf8_lossy(w).into_owned())
+        .collect();
+    (argv.len() == argc as usize).then_some(argv)
+}
+
+/// An old command line's requests: each command, split at `;`, under this build's name when
+/// it used the C's (`new-session`, `list-panes`).
+fn old_requests(core: &Core, argv: &[String]) -> Result<Vec<Request>, String> {
+    let mut words = Vec::new();
+    for (i, part) in crate::command::parse::split_commands(argv).into_iter().enumerate() {
+        if i > 0 {
+            words.push(";".to_string());
+        }
+        if at_language::words::find(&part).is_ok() {
+            words.extend(part);
+        } else {
+            words.extend(crate::command::parse::translate_old(core, &part));
+        }
+    }
+    crate::command::parse::words_to_requests(&words)
 }
 
 /// default-client-command's requests (server_client_default_command).
@@ -389,6 +452,46 @@ pub fn encode_command(requests: Vec<Request>) -> Vec<u8> {
         .map(|r| at_language::Request { request: Some(r) })
         .collect();
     at_language::Batch { requests }.encode_to_vec()
+}
+
+#[cfg(test)]
+mod old_client {
+    use super::*;
+
+    fn pack(argv: &[&str]) -> Vec<u8> {
+        let mut b = (argv.len() as i32).to_le_bytes().to_vec();
+        for a in argv {
+            b.extend(a.as_bytes());
+            b.push(0);
+        }
+        b
+    }
+
+    #[test]
+    fn reads_the_c_clients_argv() {
+        assert_eq!(old_argv(&pack(&[])), Some(vec![]));
+        assert_eq!(
+            old_argv(&pack(&["new-session", "-d", "-s", "a b"])),
+            Some(vec!["new-session".into(), "-d".into(), "-s".into(), "a b".into()])
+        );
+    }
+
+    #[test]
+    fn a_batch_is_never_argv() {
+        let r = at_language::words::parse(&["session".into(), "new".into(), "-d".into()]);
+        let requests = vec![r.expect("session new parses").request.expect("a request")];
+        assert_eq!(old_argv(&encode_command(requests)), None);
+        assert_eq!(old_argv(&encode_command(vec![])), None);
+    }
+
+    #[test]
+    fn old_names_become_requests() {
+        let mut core = crate::command::testing::core();
+        crate::commands::register(&mut core.registry);
+        let argv: Vec<String> = ["new-session", "-d", ";", "list-panes"].iter().map(|s| s.to_string()).collect();
+        let requests = old_requests(&core, &argv).expect("old names translate");
+        assert_eq!(requests.len(), 2);
+    }
 }
 
 #[cfg(test)]
