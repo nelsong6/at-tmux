@@ -1588,8 +1588,22 @@ struct SendKeys {
     keys: Vec<String>,
 }
 
-/// cmd_send_keys_inject_key: false when the key went nowhere (the C's NULL).
-fn inject_key(core: &mut Core, item: &Item, a: &SendKeys, at: &At, tc: Option<ClientId>, key: u64) -> bool {
+/// The bindings a mode's keys ran, in the order sent: the C dispatched each after the one
+/// before (its `after`), so they run in that order once the command ends.
+type Bound = Vec<crate::keys::bindings::Binding>;
+
+/// Runs the collected bindings after the item, in the order sent (key_bindings_dispatch
+/// with the target; each inserted right after the item, so the last goes in first).
+fn dispatch_bound(core: &mut Core, item: &Item, tc: Option<ClientId>, bound: Bound) {
+    let target = item.target;
+    for binding in bound.into_iter().rev() {
+        crate::keys::bindings::dispatch(core, &binding, Some(item), tc, None, Some(target), false);
+    }
+}
+
+/// cmd_send_keys_inject_key: false when the key went nowhere (the C's NULL). A key a
+/// mode's table binds is kept to run after the command.
+fn inject_key(core: &mut Core, bound: &mut Bound, a: &SendKeys, at: &At, tc: Option<ClientId>, key: u64) -> bool {
     if a.as_client_key {
         if let Some(tc) = tc {
             seam::client_handle_key(core, tc, key | KEYC_SENT);
@@ -1599,32 +1613,35 @@ fn inject_key(core: &mut Core, item: &Item, a: &SendKeys, at: &At, tc: Option<Cl
     match seam::mode_key_table(core, at.p) {
         None => seam::pane_key(core, at.p, tc, Some(at.s), Some(at.idx), crate::keys::KeyCode(key), None),
         Some(table) => {
-            seam::dispatch_table_key(core, item, &table, key & !KEYC_MASK_FLAGS);
+            let key = crate::keys::KeyCode(key & !KEYC_MASK_FLAGS);
+            if let Some(binding) = crate::keys::bindings::get(core, &table, key) {
+                bound.push(binding.clone());
+            }
             true
         }
     }
 }
 
 /// cmd_send_keys_inject_string: a key by its name, or the text as keys, one per character.
-fn inject_string(core: &mut Core, item: &Item, a: &SendKeys, at: &At, tc: Option<ClientId>, s: &str) {
+fn inject_string(core: &mut Core, bound: &mut Bound, a: &SendKeys, at: &At, tc: Option<ClientId>, s: &str) {
     if a.hex {
         // strtol base 16: an optional 0x, digits and nothing after, 0 to 0xff.
         let digits = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")).unwrap_or(s);
         if let Ok(n) = u64::from_str_radix(digits, 16) {
             if !s.is_empty() && n <= 0xff {
-                inject_key(core, item, a, at, tc, KEYC_LITERAL | n);
+                inject_key(core, bound, a, at, tc, KEYC_LITERAL | n);
             }
         }
         return;
     }
     if !a.literal {
         let key = crate::keys::lookup_string(s);
-        if key != KEYC_NONE && key != KEYC_UNKNOWN && inject_key(core, item, a, at, tc, key) {
+        if key != KEYC_NONE && key != KEYC_UNKNOWN && inject_key(core, bound, a, at, tc, key) {
             return;
         }
     }
     for ch in s.chars() {
-        inject_key(core, item, a, at, tc, literal_key(ch));
+        inject_key(core, bound, a, at, tc, literal_key(ch));
     }
 }
 
@@ -1668,6 +1685,7 @@ fn exec_send_keys(core: &mut Core, item: &mut Item) -> CmdResult {
         item.target_client = seam::find_client(core, item, client.as_ref(), true);
     }
     let tc = seam::target_client(core, item);
+    let mut bound = Bound::new();
     let has_mode = core.pane(at.p).is_some_and(|wp| !wp.modes.is_empty());
 
     let mut np = 1;
@@ -1724,16 +1742,18 @@ fn exec_send_keys(core: &mut Core, item: &mut Item) -> CmdResult {
         }
         let key = seam::event_key(item).unwrap_or(KEYC_NONE);
         for _ in 0..np {
-            inject_key(core, item, &a, &at, tc, key);
+            inject_key(core, &mut bound, &a, &at, tc, key);
         }
+        dispatch_bound(core, item, tc, bound);
         return CmdResult::Normal;
     }
 
     for _ in 0..np {
         for key in &a.keys {
-            inject_string(core, item, &a, &at, tc, key);
+            inject_string(core, &mut bound, &a, &at, tc, key);
         }
     }
+    dispatch_bound(core, item, tc, bound);
     CmdResult::Normal
 }
 
@@ -1742,7 +1762,9 @@ fn send_prefix(core: &mut Core, item: &mut Item, second: bool, spec: Option<at_l
     let tc = seam::target_client(core, item);
     let name = if second { "prefix2" } else { "prefix" };
     let key = crate::options::get_number(core, crate::options::Place::Session(at.s), name) as u64;
-    inject_key(core, item, &SendKeys::default(), &at, tc, key);
+    let mut bound = Bound::new();
+    inject_key(core, &mut bound, &SendKeys::default(), &at, tc, key);
+    dispatch_bound(core, item, tc, bound);
     CmdResult::Normal
 }
 
@@ -1897,7 +1919,7 @@ fn visible_part(off: u32, size: u32, view_off: u32, view_size: u32) -> Option<(u
 
 /// The view a client has of its tab: offset, size and the status line's place.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct View {
+pub struct View {
     pub ox: u32,
     pub oy: u32,
     pub sx: u32,
@@ -2116,7 +2138,9 @@ impl crate::server::client::Overlay for DisplayPanes {
         let found = seam::found_from_winlink_pane(core, s, idx, wp);
         match self.item {
             // The pick runs after the waiting item, with its state (cmdq_insert_after).
-            Some(id) => seam::insert_after_waiting(core, id, found, action),
+            // The waiting item holds the client's queue: what is appended there runs right
+            // after it goes on (cmdq_insert_after).
+            Some(_) => seam::run_for_client(core, c, found, action),
             None => seam::run_for_client(core, c, found, action),
         }
         1
@@ -2167,7 +2191,7 @@ fn exec_adopt(core: &mut Core, item: &mut Item) -> CmdResult {
         }
     }
 
-    let term = match seam::adopt_terminal(server_pid, fd_number) {
+    let term = match seam::adopt_terminal(core, wp, server_pid, fd_number) {
         Ok(term) => term,
         Err(cause) => {
             item.error(&cause);

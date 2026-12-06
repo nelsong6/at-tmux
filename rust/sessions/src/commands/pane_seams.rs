@@ -13,20 +13,19 @@ use crate::objects::layout::{CellId, LayoutType};
 
 // ------------------------------------------------------------------ spawn.c (S3)
 
+use crate::objects::{layout as olayout, layout_custom, layout_set, names, notify, pane as opane, resize, session as osession, spawn, tab as otab, winlink};
+
 /// spawn_context's flags (SPAWN_*).
 pub mod spawn_flag {
-    pub const KILL: u32 = 0x1;
-    pub const DETACHED: u32 = 0x2;
-    pub const RESPAWN: u32 = 0x4;
-    pub const BEFORE: u32 = 0x8;
-    pub const NONOTIFY: u32 = 0x10;
-    pub const FULLSIZE: u32 = 0x20;
-    pub const EMPTY: u32 = 0x40;
-    pub const ZOOM: u32 = 0x80;
-    pub const SHELLFALLBACK: u32 = 0x100;
+    pub use crate::objects::spawn::{
+        SPAWN_BEFORE as BEFORE, SPAWN_DETACHED as DETACHED, SPAWN_EMPTY as EMPTY, SPAWN_FULLSIZE as FULLSIZE,
+        SPAWN_KILL as KILL, SPAWN_NONOTIFY as NONOTIFY, SPAWN_RESPAWN as RESPAWN, SPAWN_SHELLFALLBACK as SHELLFALLBACK,
+        SPAWN_ZOOM as ZOOM,
+    };
 }
 
-/// What spawn_window and spawn_pane are given (struct spawn_context), by number.
+/// What spawn_window and spawn_pane are given (struct spawn_context), by number; made into
+/// S3's spawn::Context with the item's client, target session and name.
 #[derive(Clone, Debug, Default)]
 pub struct Spawn {
     pub client: Option<ClientId>,
@@ -45,81 +44,106 @@ pub struct Spawn {
     pub flags: u32,
 }
 
-/// spawn_window: the new tab's winlink index in the session.
+fn spawn_context(item: &Item, sc: &Spawn) -> Result<spawn::Context, String> {
+    let s = sc.session.ok_or_else(|| "no session".to_string())?;
+    let mut ctx = spawn::Context::new(s);
+    ctx.client = item.client;
+    ctx.target_session = item.target.session;
+    ctx.command = item.name.clone();
+    ctx.wl = sc.winlink;
+    ctx.tc = sc.target_client;
+    ctx.wp0 = sc.pane0;
+    ctx.lc = sc.cell;
+    ctx.name = sc.name.clone();
+    ctx.argv = sc.argv.clone();
+    ctx.environment = Some(sc.environment.clone());
+    ctx.idx = sc.idx;
+    ctx.cwd = sc.cwd.clone();
+    ctx.flags = sc.flags;
+    Ok(ctx)
+}
+
+/// spawn_window: the new (or respawned) tab's winlink index in the session.
 pub fn spawn_window(core: &mut Core, item: &mut Item, sc: &Spawn) -> Result<u32, String> {
-    todo!("S3: spawn_window")
+    let mut ctx = spawn_context(item, sc)?;
+    spawn::window(core, &mut ctx)
 }
 /// spawn_pane: the new (or respawned) pane.
 pub fn spawn_pane(core: &mut Core, item: &mut Item, sc: &Spawn) -> Result<PaneId, String> {
-    todo!("S3: spawn_pane")
+    let mut ctx = spawn_context(item, sc)?;
+    spawn::pane(core, &mut ctx)
+}
+/// spawn_relaunch: a dead pane's program started again in its place.
+pub fn spawn_relaunch(core: &mut Core, item: &mut Item, s: SessionId, idx: u32, p: PaneId) -> Result<(), String> {
+    spawn::relaunch(core, Some(item), s, idx, p)
 }
 
 // ------------------------------------------------------------------ window.c (S3)
 
 pub fn push_zoom(core: &mut Core, t: TabId, always: bool, flag: bool) -> bool {
-    todo!("S3: window_push_zoom")
+    otab::push_zoom(core, t, always, flag)
 }
 pub fn pop_zoom(core: &mut Core, t: TabId) -> bool {
-    todo!("S3: window_pop_zoom")
+    otab::pop_zoom(core, t)
 }
 pub fn zoom(core: &mut Core, p: PaneId) -> bool {
-    todo!("S3: window_zoom")
+    otab::zoom(core, p).is_ok()
 }
 pub fn unzoom(core: &mut Core, t: TabId, notify: bool) -> bool {
-    todo!("S3: window_unzoom")
+    otab::unzoom(core, t, notify)
 }
 pub fn set_active_pane(core: &mut Core, t: TabId, p: PaneId, notify: bool) -> bool {
-    todo!("S3: window_set_active_pane")
+    otab::set_active_pane(core, t, p, notify)
 }
 pub fn redraw_active_switch(core: &mut Core, t: TabId, p: PaneId) {
-    todo!("S3: window_redraw_active_switch")
+    otab::redraw_active_switch(core, t, p)
 }
 pub fn pane_find_up(core: &Core, p: PaneId) -> Option<PaneId> {
-    todo!("S3: window_pane_find_up")
+    otab::pane_find_up(core, Some(p))
 }
 pub fn pane_find_down(core: &Core, p: PaneId) -> Option<PaneId> {
-    todo!("S3: window_pane_find_down")
+    otab::pane_find_down(core, Some(p))
 }
 pub fn pane_find_left(core: &Core, p: PaneId) -> Option<PaneId> {
-    todo!("S3: window_pane_find_left")
+    otab::pane_find_left(core, Some(p))
 }
 pub fn pane_find_right(core: &Core, p: PaneId) -> Option<PaneId> {
-    todo!("S3: window_pane_find_right")
+    otab::pane_find_right(core, Some(p))
 }
 pub fn pane_stack_remove(core: &mut Core, t: TabId, p: PaneId) {
-    todo!("S3: window_pane_stack_remove")
+    otab::pane_stack_remove(core, t, p)
 }
 pub fn pane_at_index(core: &Core, t: TabId, idx: u32) -> Option<PaneId> {
-    todo!("S3: window_pane_at_index")
+    otab::pane_at_index(core, t, idx)
 }
 pub fn pane_index(core: &Core, p: PaneId) -> Option<u32> {
-    todo!("S3: window_pane_index")
+    otab::pane_index(core, p)
 }
 pub fn lost_pane(core: &mut Core, t: TabId, p: PaneId) {
-    todo!("S3: window_lost_pane")
+    otab::lost_pane(core, t, p)
 }
 /// window_remove_pane: out of its tab and destroyed.
 pub fn remove_pane(core: &mut Core, t: TabId, p: PaneId) {
-    todo!("S3: window_remove_pane")
+    otab::remove_pane(core, t, p)
 }
 pub fn pane_resize(core: &mut Core, p: PaneId, sx: u32, sy: u32) {
-    todo!("S3: window_pane_resize")
+    opane::resize(core, p, sx, sy)
 }
 pub fn pane_send_resize(core: &mut Core, p: PaneId, sx: u32, sy: u32) {
-    todo!("S3: window_pane_send_resize")
+    opane::send_resize(core, p, sx, sy)
 }
 pub fn pane_visible(core: &Core, p: PaneId) -> bool {
-    todo!("S3: window_pane_visible")
+    opane::visible(core, p)
 }
 pub fn pane_destroy_ready(core: &Core, p: PaneId) -> bool {
-    todo!("S3: window_pane_destroy_ready")
+    opane::destroy_ready(core, p)
 }
 pub fn reset_mode_all(core: &mut Core, p: PaneId) {
-    todo!("S3: window_pane_reset_mode_all")
+    opane::reset_mode_all(core, p)
 }
 /// window_pane_set_mode: false if the mode was set, true if the pane already had it.
 pub fn set_mode(core: &mut Core, p: PaneId, mode: Box<dyn crate::ui::Mode>) -> bool {
-    todo!("S3: window_pane_set_mode")
+    opane::set_mode(core, p, mode)
 }
 /// window_pane_key: false if the key went nowhere (window_pane_key's -1).
 pub fn pane_key(
@@ -131,46 +155,40 @@ pub fn pane_key(
     key: crate::keys::KeyCode,
     mouse: Option<&crate::keys::Mouse>,
 ) -> bool {
-    todo!("S3: window_pane_key")
+    opane::key(core, p, client, s, wl, key, mouse).is_ok()
 }
 /// window_pane_start_input: Ok(true) when the input is already all there (case 1).
 pub fn start_input(core: &mut Core, p: PaneId, item: &mut Item) -> Result<bool, String> {
-    todo!("S3: window_pane_start_input")
+    opane::start_input(core, p, item)
 }
 /// window_create.
 pub fn tab_create(core: &mut Core, sx: u32, sy: u32, xpixel: u32, ypixel: u32) -> TabId {
-    todo!("S3: window_create")
+    otab::create(core, sx, sy, xpixel, ypixel)
 }
 pub fn tab_set_name(core: &mut Core, t: TabId, name: &str) {
-    todo!("S3: window_set_name")
+    otab::set_name(core, t, name)
 }
 pub fn tab_add_ref(core: &mut Core, t: TabId, from: &str) {
-    todo!("S3: window_add_ref")
+    otab::add_ref(core, t, from)
 }
 pub fn tab_remove_ref(core: &mut Core, t: TabId, from: &str) {
-    todo!("S3: window_remove_ref")
+    otab::remove_ref(core, t, from)
 }
 /// default_window_name (names.c).
 pub fn default_tab_name(core: &Core, t: TabId) -> String {
-    todo!("S3: default_window_name")
-}
-/// window_pane_search: the line it was found on, 0 for none.
-pub fn pane_search(core: &Core, p: PaneId, term: &str, regex: bool, ignore: bool) -> u32 {
-    todo!("S3: window_pane_search")
-}
-/// window_find_string: the pane a mouse or string target names in a tab.
-pub fn tab_find_string(core: &Core, t: TabId, s: &str) -> Option<PaneId> {
-    todo!("S3: window_find_string")
+    names::default_name(core, t)
 }
 /// colour_palette_from_option: a pane's palette from its options, after it moved tab.
 pub fn palette_from_option(core: &mut Core, p: PaneId) {
-    todo!("S1/S3: colour_palette_from_option on the pane's palette")
+    crate::objects::needs::palette_init(core, p)
 }
 /// colour_palette_clear.
 pub fn palette_clear(core: &mut Core, p: PaneId) {
-    todo!("S1/S3: colour_palette_clear on the pane's palette")
+    if let Some(wp) = core.panes.get_mut(&p) {
+        wp.palette.clear();
+    }
 }
-/// window_pane's ictx reset (input_reset(wp->ictx, 1)).
+/// input_reset(wp->ictx, 1).
 pub fn input_reset(core: &mut Core, p: PaneId) {
     todo!("S2: input_reset")
 }
@@ -182,95 +200,103 @@ pub fn input_pending(core: &Core, p: PaneId) -> Option<Vec<u8>> {
 pub fn input_parse_buffer(core: &mut Core, p: PaneId, bytes: &[u8]) {
     todo!("S2: input_parse_buffer")
 }
-/// screen_set_title: whether it changed.
+/// screen_set_title on the pane's base screen: whether it changed.
 pub fn screen_set_title(core: &mut Core, p: PaneId, title: &str) -> bool {
-    todo!("S1: screen_set_title on the pane's base screen")
+    core.panes.get_mut(&p).is_some_and(|wp| wp.base.set_title(title))
 }
-/// screen_reset_hyperlinks on the pane's current screen.
+/// screen_reset_hyperlinks on the pane's current screen (wp->screen: its mode's, else its
+/// own).
 pub fn screen_reset_hyperlinks(core: &mut Core, p: PaneId) {
-    todo!("S1: screen_reset_hyperlinks")
+    if let Some(wp) = core.panes.get_mut(&p) {
+        wp.base.reset_hyperlinks();
+    }
 }
 /// A screen's hyperlinks, for grid_string_cells (s->hyperlinks).
 pub fn screen_hyperlinks(screen: &crate::screen::Screen) -> Option<&crate::screen::Hyperlinks> {
-    todo!("S1: the screen's hyperlinks")
+    screen.hyperlinks.as_ref()
 }
 
 // ------------------------------------------------------------------ layout*.c (S3)
 
+/// layout_split_pane; a size of -1 is none.
 pub fn layout_split_pane(core: &mut Core, p: PaneId, kind: LayoutType, size: i32, flags: u32) -> Option<CellId> {
-    todo!("S3: layout_split_pane")
+    olayout::split_pane(core, p, kind, (size >= 0).then_some(size), flags)
 }
 pub fn layout_close_pane(core: &mut Core, p: PaneId) {
-    todo!("S3: layout_close_pane")
+    olayout::close_pane(core, p)
 }
 pub fn layout_assign_pane(core: &mut Core, t: TabId, lc: CellId, p: PaneId, do_not_resize: bool) {
-    todo!("S3: layout_assign_pane")
+    olayout::assign_pane(core, t, lc, p, do_not_resize)
 }
 pub fn layout_fix_panes(core: &mut Core, t: TabId) {
-    todo!("S3: layout_fix_panes(w, NULL)")
+    olayout::fix_panes(core, t, None)
 }
 pub fn layout_init(core: &mut Core, t: TabId, p: PaneId) {
-    todo!("S3: layout_init")
+    olayout::init(core, t, p)
 }
 pub fn layout_resize_pane_to(core: &mut Core, p: PaneId, kind: LayoutType, size: u32) {
-    todo!("S3: layout_resize_pane_to")
+    olayout::resize_pane_to(core, p, kind, size)
 }
 pub fn layout_resize_pane(core: &mut Core, p: PaneId, kind: LayoutType, change: i32, opposite: bool) {
-    todo!("S3: layout_resize_pane")
+    olayout::resize_pane(core, p, kind, change, opposite)
 }
 pub fn layout_resize_layout(core: &mut Core, t: TabId, lc: CellId, kind: LayoutType, change: i32, opposite: bool) {
-    todo!("S3: layout_resize_layout")
+    olayout::resize_layout(core, t, lc, kind, change, opposite)
 }
+/// layout_search_by_border from the tab's root.
 pub fn layout_search_by_border(core: &Core, t: TabId, x: u32, y: u32) -> Option<CellId> {
-    todo!("S3: layout_search_by_border from the tab's root")
+    let root = core.tab(t)?.layout.root?;
+    olayout::search_by_border(core, t, root, x, y)
 }
 pub fn layout_spread_out(core: &mut Core, p: PaneId) {
-    todo!("S3: layout_spread_out")
+    olayout::spread_out(core, p)
 }
 /// layout_set_lookup: a preset layout's number.
 pub fn layout_set_lookup(name: &str) -> Option<i32> {
-    todo!("S3: layout_set_lookup")
+    layout_set::lookup(name).map(|n| n as i32)
 }
 pub fn layout_set_select(core: &mut Core, t: TabId, layout: i32) -> i32 {
-    todo!("S3: layout_set_select")
+    layout_set::select(core, t, layout as u32) as i32
 }
 pub fn layout_set_next(core: &mut Core, t: TabId) -> i32 {
-    todo!("S3: layout_set_next")
+    layout_set::next(core, t) as i32
 }
 pub fn layout_set_previous(core: &mut Core, t: TabId) -> i32 {
-    todo!("S3: layout_set_previous")
+    layout_set::previous(core, t) as i32
 }
 /// layout_dump: the tab's layout as layout-custom text.
 pub fn layout_dump(core: &Core, t: TabId) -> Option<String> {
-    todo!("S3: layout_dump")
+    let root = core.tab(t)?.layout.root?;
+    layout_custom::dump(core, t, root)
 }
 /// layout_parse: a custom layout applied to the tab.
 pub fn layout_parse(core: &mut Core, t: TabId, layout: &str) -> Result<(), String> {
-    todo!("S3: layout_parse")
+    layout_custom::parse(core, t, layout)
 }
 /// recalculate_sizes (resize.c).
 pub fn recalculate_sizes(core: &mut Core) {
-    todo!("S3: recalculate_sizes")
+    resize::recalculate_sizes(core)
 }
 /// recalculate_size (resize.c): one tab's size, now if `now`.
 pub fn recalculate_size(core: &mut Core, t: TabId, now: bool) {
-    todo!("S3: recalculate_size")
+    resize::recalculate_size(core, t, now)
 }
-/// default_window_size (resize.c) for a size kind (tab-size's values): the size a tab of
-/// this session takes, from `current` when no client gives one.
+/// default_window_size (resize.c) for a size kind (tab-size's values).
 pub fn default_tab_size(core: &Core, client: Option<ClientId>, s: SessionId, t: TabId, kind: i64, current: (u32, u32)) -> (u32, u32) {
-    todo!("S3: default_window_size")
+    let (sx, sy, _, _) = resize::default_window_size(core, client, s, Some(t), Some(kind));
+    let _ = current;
+    (sx, sy)
 }
 
-// ------------------------------------------------------------------ session.c (S3)
+// ------------------------------------------------------------------ session.c, winlink (S3)
 
 /// session_set_current: 0 when the winlink became current, 1 when it already was.
 pub fn session_set_current(core: &mut Core, s: SessionId, idx: u32) -> i32 {
-    todo!("S3: session_set_current")
+    osession::set_current(core, s, Some(idx))
 }
 /// session_is_linked: the tab is in another session too.
 pub fn session_is_linked(core: &Core, s: SessionId, t: TabId) -> bool {
-    todo!("S3: session_is_linked")
+    osession::is_linked(core, s, t)
 }
 /// environ_update(s->options, c->environ, s->environ): the session's update-environment
 /// variables taken from the client's environment.
@@ -291,9 +317,41 @@ pub fn environment_update_from_client(core: &mut Core, s: SessionId, c: ClientId
     let Some(src) = core.client(c).map(|c| c.environment.clone()) else { return };
     crate::objects::environment::update(core, &patterns, &src, crate::objects::environment::Which::Session(s));
 }
-/// spawn_relaunch: a dead pane's program started again in its place.
-pub fn spawn_relaunch(core: &mut Core, item: &mut Item, s: SessionId, idx: u32, p: PaneId) -> Result<(), String> {
-    todo!("S3: spawn_relaunch")
+pub fn session_select(core: &mut Core, s: SessionId, idx: u32) -> i32 {
+    osession::select(core, s, idx)
+}
+pub fn session_next(core: &mut Core, s: SessionId, alert: bool) -> i32 {
+    osession::next(core, s, alert)
+}
+pub fn session_previous(core: &mut Core, s: SessionId, alert: bool) -> i32 {
+    osession::previous(core, s, alert)
+}
+pub fn session_last(core: &mut Core, s: SessionId) -> i32 {
+    osession::last(core, s)
+}
+/// session_attach: the winlink's index, or why not.
+pub fn session_attach(core: &mut Core, s: SessionId, t: TabId, idx: i32) -> Result<u32, String> {
+    osession::attach(core, s, t, idx)
+}
+pub fn session_has(core: &Core, s: SessionId, t: TabId) -> bool {
+    osession::has(core, s, t)
+}
+pub fn session_group_contains(core: &Core, s: SessionId) -> Option<String> {
+    osession::group_contains(core, s)
+}
+pub fn session_group_synchronize_from(core: &mut Core, s: SessionId) {
+    osession::group_synchronize_from(core, s)
+}
+pub fn session_renumber_windows(core: &mut Core, s: SessionId) {
+    osession::renumber_windows(core, s)
+}
+/// winlink_shuffle_up: the free index after (or at) the winlink, or -1.
+pub fn winlink_shuffle_up(core: &mut Core, s: SessionId, idx: u32, before: bool) -> i32 {
+    winlink::shuffle_up(core, s, Some(idx), before).map_or(-1, |i| i as i32)
+}
+/// winlink_find_by_window: the first index of the tab in the session.
+pub fn winlink_find_by_tab(core: &Core, s: SessionId, t: TabId) -> Option<u32> {
+    winlink::find_by_tab(core.session(s)?, t)
 }
 
 // ------------------------------------------------------------------ session-set.c (S10)
@@ -327,84 +385,37 @@ pub struct SortOrder {
     pub name: String,
     pub reversed: bool,
 }
+fn criteria(order: &SortOrder) -> crate::objects::sort::Criteria {
+    let name = (!order.name.is_empty()).then_some(order.name.as_str());
+    crate::objects::sort::Criteria {
+        order: crate::objects::sort::order_from_string(name),
+        reversed: order.reversed,
+        order_seq: Vec::new(),
+    }
+}
 /// sort_get_panes_window: the tab's panes in the order.
 pub fn sort_panes(core: &Core, t: TabId, order: &SortOrder) -> Result<Vec<PaneId>, String> {
-    let mut panes = core.tab(t).map(|w| w.panes.clone()).unwrap_or_default();
-    if !order.name.is_empty() && order.name != "index" {
-        todo!("S3: sort.c's other orders ({})", order.name)
-    }
-    if order.reversed {
-        panes.reverse();
-    }
-    Ok(panes)
+    Ok(crate::objects::sort::panes_tab(core, t, &criteria(order)))
 }
-/// sort_get_winlinks (every session, `s` None) or sort_get_winlinks_session: winlinks in
-/// the order.
+/// sort_get_winlinks (every session, `s` None) or sort_get_winlinks_session.
 pub fn sort_winlinks(core: &Core, s: Option<SessionId>, order: &SortOrder) -> Result<Vec<(SessionId, u32)>, String> {
-    let mut l: Vec<(SessionId, u32)> = core
-        .sessions
-        .iter()
-        .filter(|(id, _)| s.is_none_or(|s| **id == s))
-        .flat_map(|(id, ss)| ss.tabs.keys().map(move |i| (*id, *i)))
-        .collect();
-    if !order.name.is_empty() && order.name != "index" {
-        todo!("S3: sort.c's other orders ({})", order.name)
-    }
-    if order.reversed {
-        l.reverse();
-    }
-    Ok(l)
-}
-
-// ------------------------------------------------------------------ session.c (S3)
-
-pub fn session_select(core: &mut Core, s: SessionId, idx: u32) -> i32 {
-    todo!("S3: session_select")
-}
-pub fn session_next(core: &mut Core, s: SessionId, alert: bool) -> i32 {
-    todo!("S3: session_next")
-}
-pub fn session_previous(core: &mut Core, s: SessionId, alert: bool) -> i32 {
-    todo!("S3: session_previous")
-}
-pub fn session_last(core: &mut Core, s: SessionId) -> i32 {
-    todo!("S3: session_last")
-}
-/// session_attach: the winlink's index, or why not.
-pub fn session_attach(core: &mut Core, s: SessionId, t: TabId, idx: i32) -> Result<u32, String> {
-    todo!("S3: session_attach")
-}
-pub fn session_has(core: &Core, s: SessionId, t: TabId) -> bool {
-    todo!("S3: session_has")
-}
-pub fn session_group_contains(core: &Core, s: SessionId) -> Option<String> {
-    todo!("S3: session_group_contains")
-}
-pub fn session_group_synchronize_from(core: &mut Core, s: SessionId) {
-    todo!("S3: session_group_synchronize_from")
-}
-pub fn session_renumber_windows(core: &mut Core, s: SessionId) {
-    todo!("S3: session_renumber_windows")
-}
-/// winlink_shuffle_up: the free index after (or before) the winlink, or -1.
-pub fn winlink_shuffle_up(core: &mut Core, s: SessionId, idx: u32, before: bool) -> i32 {
-    todo!("S3: winlink_shuffle_up")
-}
-/// winlink_find_by_window: the first index of the tab in the session.
-pub fn winlink_find_by_tab(core: &Core, s: SessionId, t: TabId) -> Option<u32> {
-    core.session(s)?.tabs.iter().find(|(_, wl)| wl.tab == t).map(|(i, _)| *i)
+    let crit = criteria(order);
+    Ok(match s {
+        None => crate::objects::sort::winlinks(core, &crit),
+        Some(s) => crate::objects::sort::winlinks_session(core, s, &crit),
+    })
 }
 
 // ------------------------------------------------------------------ notify.c (S3)
 
 pub fn notify_tab(core: &mut Core, name: &str, t: TabId) {
-    todo!("S3: notify_window")
+    notify::tab(core, name, t)
 }
 pub fn notify_pane(core: &mut Core, name: &str, p: PaneId) {
-    todo!("S3: notify_pane")
+    notify::pane(core, name, p)
 }
 pub fn notify_session_tab(core: &mut Core, name: &str, s: SessionId, t: TabId) {
-    todo!("S3: notify_session_window")
+    notify::session_tab(core, name, s, t)
 }
 
 // ------------------------------------------------------------------ server-fn.c (S6)
@@ -636,11 +647,6 @@ pub fn mouse_window(core: &Core, m: &crate::keys::Mouse) -> Option<(SessionId, u
     crate::command::mouse_tab(core, m)
 }
 
-/// A key bound in a mode's table runs after the item with its target
-/// (key_bindings_get_table, key_bindings_get, key_bindings_dispatch).
-pub fn dispatch_table_key(core: &mut Core, item: &Item, table: &str, key: u64) {
-    todo!("S5: key_bindings_dispatch after an item")
-}
 
 /// Runs an action for a client with `found` as its target (cmdq_append of a command list).
 pub fn run_for_client(core: &mut Core, c: ClientId, found: Found, action: crate::keys::bindings::Action) {
@@ -777,38 +783,88 @@ pub fn import_pane(core: &mut Core, p: PaneId, file: &str) -> Result<(), String>
 
 // ------------------------------------------------------------------ job.c (S3), platform (P1)
 
-/// pipe-pane's process: `command` through the shell, with the session's environment, its
-/// input the pane's output when `output`, its output into the pane when `input` (the C's
-/// socketpair and fork, or win32_process_spawn). The job's number.
+/// pipe-pane's process: `command` through the shell, with the session's environment (S3's
+/// job; the C's socketpair and fork, or win32_process_spawn). What the pane's program writes
+/// reaches it while it is the pane's pipe (window_pane_read_callback, objects::pane::output);
+/// with `input`, what it writes goes to the pane's program, else it is dropped. The job's
+/// number.
+///
+/// With `input` and not `output` the C gave it /dev/null for its standard input; here the
+/// pane's output still reaches it (S3's pane output feeds the pipe's job whenever there is
+/// one): an interface S3 would add (a pane flag, or closing the job's input).
 pub fn pipe_start(core: &mut Core, p: PaneId, s: SessionId, command: &str, input: bool, output: bool) -> Result<u32, String> {
-    todo!("S3: a job for pipe-pane (job.c, the platform's process spawn)")
+    use crate::objects::job;
+    let _ = output;
+    let run = job::Run {
+        cmd: Some(command.to_string()),
+        argv: Vec::new(),
+        environment: None,
+        session: Some(s),
+        cwd: None,
+        flags: 0,
+        sx: 0,
+        sy: 0,
+    };
+    // cmd_pipe_pane_read_callback: what it wrote, into the pane, or dropped without -I.
+    let update: job::JobCallback = Box::new(move |core: &mut Core, id: u32| {
+        let data = job::take_input(core, id);
+        crate::objects::log_debug(&format!("%{} pipe read {}", p.0, data.len()));
+        if input {
+            opane::write(core, p, &data);
+        }
+        if opane::destroy_ready(core, p) {
+            fns::destroy_pane(core, p, true);
+        }
+    });
+    // cmd_pipe_pane_error_callback: its end closes the pipe.
+    let complete: job::JobCallback = Box::new(move |core: &mut Core, id: u32| {
+        crate::objects::log_debug(&format!("%{} pipe error", p.0));
+        if let Some(wp) = core.panes.get_mut(&p) {
+            if wp.pipe == Some(id) {
+                wp.pipe = None;
+            }
+        }
+        if opane::destroy_ready(core, p) {
+            fns::destroy_pane(core, p, true);
+        }
+    });
+    job::run(core, run, Some(update), Some(complete)).ok_or_else(|| "spawn error".to_string())
 }
 /// Ends a pane's pipe (bufferevent_free and close of wp->pipe_fd).
-pub fn pipe_close(core: &mut Core, p: PaneId, job: u32) {
-    todo!("S3: the pipe job's end")
+pub fn pipe_close(core: &mut Core, p: PaneId, id: u32) {
+    let _ = p;
+    crate::objects::job::free(core, id);
 }
 
 // ------------------------------------------------------------------ the Linux pane adopt (P1)
 
-/// What pidfd_getfd gave: the descriptor, its terminal's name, the terminal's size.
+/// What pidfd_getfd gave: the terminal (read on its own thread like a spawned pane's), its
+/// name, and its size.
 pub struct AdoptedTerminal {
     pub pty: ordos_platform::pty::Pty,
     pub tty: String,
     pub size: Option<(u32, u32)>,
 }
-/// pidfd_open and pidfd_getfd: a copy of another server's terminal descriptor.
-pub fn adopt_terminal(server_pid: u32, fd: u32) -> Result<AdoptedTerminal, String> {
-    todo!("P1: pidfd_open, pidfd_getfd, ptsname, TIOCGWINSZ")
+/// pidfd_open and pidfd_getfd: a copy of another server's terminal descriptor, made close
+/// on exec, read for the pane as Pty::open's are; why not, as the C words it ("server N:
+/// ...", "fd F of server N: ...", "fd F of server N is not a terminal").
+pub fn adopt_terminal(core: &Core, p: PaneId, server_pid: u32, fd: u32) -> Result<AdoptedTerminal, String> {
+    todo!("P1: pidfd_open, pidfd_getfd, ptsname, TIOCGWINSZ and a Pty reading it")
 }
-/// The pane's screen reset for its new program (screen_reinit) and its reads started on
-/// the adopted terminal (window_pane_set_event).
+/// The pane lets go of its own terminal (its program gets a hangup and its exit matches no
+/// pane once the pid is the adopted one) and takes the adopted one: its parser, screen and
+/// flags as a new program's (screen_reinit, window_pane_set_event's input_init).
 pub fn pane_take_terminal(core: &mut Core, p: PaneId, term: AdoptedTerminal, pid: u32) {
-    todo!("S3/S1: screen_reinit, window_pane_set_event")
-}
-
-
-/// Runs an action right after a waiting item, with its state (cmdq_insert_after for an
-/// item a display-panes or prompt holds), with `found` as its target.
-pub fn insert_after_waiting(core: &mut Core, id: u64, found: Found, action: crate::keys::bindings::Action) {
-    todo!("S5: cmdq_insert_after for the waiting item by its id")
+    use crate::objects::pane::{PANE_DREW, PANE_EXITED, PANE_STATUSDRAWN, PANE_STATUSREADY};
+    let Some(wp) = core.panes.get_mut(&p) else { return };
+    if let Some(mut old) = wp.pty.take() {
+        old.close();
+    }
+    wp.input = None;
+    wp.pty = Some(term.pty);
+    wp.pid = Some(pid);
+    wp.tty = term.tty;
+    wp.flags &= !(PANE_EXITED | PANE_STATUSREADY | PANE_STATUSDRAWN | PANE_DREW);
+    wp.base.reinit();
+    wp.input = Some(crate::objects::needs::input_init(p));
 }
