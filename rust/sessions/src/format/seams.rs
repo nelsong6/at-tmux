@@ -13,12 +13,12 @@ pub fn char_width(c: char) -> u32 {
 
 /// Is debug logging on (S6: log_get_level)?
 pub fn log_enabled() -> bool {
-    false
+    crate::server::log::enabled()
 }
 
 /// log_debug (S6).
 pub fn log_debug(text: &str) {
-    crate::objects::log_debug(text);
+    crate::server::log::debug(text);
 }
 
 /// A verbose format's lines go to the command's output (S5: cmdq_print, for message show
@@ -181,7 +181,7 @@ pub fn client_user(core: &crate::Core, c: ClientId) -> Option<String> {
 
 /// A signal's name (compat sig2name).
 pub fn signal_name(sig: i32) -> String {
-    todo!("P1: sig2name({sig})")
+    ordos_platform::signal::name(sig).to_string()
 }
 
 /// What a pane's program is called now (S3/P1: win32_pane_command_kept on Windows,
@@ -224,7 +224,10 @@ pub fn tab_closing(core: &crate::Core, w: TabId) -> bool {
 /// The marked pane, if one is (S6: server_check_marked and marked_pane): its session,
 /// winlink and pane.
 pub fn marked(core: &crate::Core) -> Option<(SessionId, u32, PaneId)> {
-    todo!("S6: marked_pane")
+    if !crate::server::check_marked(core) {
+        return None;
+    }
+    core.server.marked.as_ref().map(|m| (m.session, m.index, m.pane))
 }
 
 /// What the move registers as its state (the server_upgrade field), "" with none.
@@ -234,12 +237,12 @@ pub fn server_restore(core: &crate::Core) -> String {
 
 /// The config files loaded, joined by commas (S6: cfg_files).
 pub fn config_files(core: &crate::Core) -> String {
-    todo!("S6: cfg_files")
+    core.server.cfg.files.join(",")
 }
 
 /// The server's socket and its version (S6: socket_path, getversion).
 pub fn socket_path(core: &crate::Core) -> String {
-    todo!("S6: socket_path")
+    core.server.socket_path.clone()
 }
 pub fn version() -> String {
     todo!("S6: getversion")
@@ -292,7 +295,7 @@ pub const MODE_SYNC: u32 = 0x100000;
 pub const ALL_MOUSE_MODES: u32 = MODE_MOUSE_STANDARD | MODE_MOUSE_BUTTON | MODE_MOUSE_ALL;
 pub const EXTENDED_KEY_MODES: u32 = MODE_KEYS_EXTENDED | MODE_KEYS_EXTENDED_2;
 
-/// What a client's terminal and connection keep that formats show (S6/S9: struct client and
+/// What a client's terminal and connection keep that formats show (S6's struct client, S9's
 /// struct tty).
 pub struct ClientFacts {
     pub started: bool,
@@ -304,23 +307,62 @@ pub struct ClientFacts {
     pub readonly: bool,
     pub utf8: bool,
     pub discarded: u64,
-    pub written: u64,
     pub flags: String,
     pub term_name: String,
-    pub term_type: Option<String>,
-    pub term_features: String,
     pub tty_name: String,
     pub theme: crate::objects::pane::Theme,
     pub activity: i64,
     pub created: i64,
     /// The key table a client would be in with no key pressed (server_client_get_key_table).
     pub default_key_table: String,
-    /// The tab's offset in a client smaller than it (tty_window_offset), if it is.
-    pub offset: Option<(u32, u32)>,
 }
 
 pub fn client_facts(core: &crate::Core, c: ClientId) -> ClientFacts {
-    todo!("S6/S9: the client's terminal and connection facts")
+    use crate::server::client::{flags::*, Theme as T};
+    use crate::objects::pane::Theme;
+    let cl = &core.clients[&c];
+    ClientFacts {
+        started: cl.tty.flags & crate::tty::flags::STARTED != 0,
+        sx: cl.tty.sx,
+        sy: cl.tty.sy,
+        xpixel: cl.tty.xpixel,
+        ypixel: cl.tty.ypixel,
+        control: cl.flags & CLIENT_CONTROL != 0,
+        readonly: cl.flags & CLIENT_READONLY != 0,
+        utf8: cl.flags & CLIENT_UTF8 != 0,
+        discarded: cl.tty.discarded as u64,
+        flags: crate::server::client::get_flags(core, c),
+        term_name: cl.term_name.clone(),
+        tty_name: cl.ttyname.clone(),
+        theme: match cl.theme {
+            T::Unknown => Theme::Unknown,
+            T::Light => Theme::Light,
+            T::Dark => Theme::Dark,
+        },
+        activity: super::time::seconds(cl.activity_wall),
+        created: super::time::seconds(cl.creation_time),
+        default_key_table: crate::server::client::default_key_table(core, c),
+    }
+}
+
+/// How many bytes have been written to a client's terminal (S9: c->written).
+pub fn client_written(core: &crate::Core, c: ClientId) -> u64 {
+    todo!("S9: the bytes written to the client's terminal")
+}
+
+/// A client's terminal type as it told it (S6: c->term_type), and its features as text
+/// (S9: tty_get_features).
+pub fn client_term_type(core: &crate::Core, c: ClientId) -> Option<String> {
+    todo!("S6: c->term_type")
+}
+pub fn client_term_features(core: &crate::Core, c: ClientId) -> String {
+    todo!("S9: tty_get_features(c->term_features)")
+}
+
+/// The tab's offset in a client smaller than it (S9: tty_window_offset's offset, when it
+/// says the tab is bigger), or None.
+pub fn tab_offset(core: &crate::Core, c: ClientId) -> Option<(u32, u32)> {
+    todo!("S9: tty_window_offset")
 }
 
 /// The pane a mouse event is over and the cell in it (S5: cmd_mouse_pane, cmd_mouse_at).

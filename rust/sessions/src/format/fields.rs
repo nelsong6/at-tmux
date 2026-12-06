@@ -220,13 +220,15 @@ fn client_session(ft: &Tree<'_>) -> Value {
         .map_or(NO_TEXT, |s| text(session_name(ft, s)))
 }
 fn client_termfeatures(ft: &Tree<'_>) -> Value {
-    facts(ft).map_or(NO_TEXT, |f| text(f.term_features))
+    ft.c.filter(|c| ft.core.clients.contains_key(c))
+        .map_or(NO_TEXT, |c| text(client_term_features(ft.core, c)))
 }
 fn client_termname(ft: &Tree<'_>) -> Value {
     facts(ft).map_or(NO_TEXT, |f| text(f.term_name))
 }
 fn client_termtype(ft: &Tree<'_>) -> Value {
-    facts(ft).map_or(NO_TEXT, |f| text(f.term_type.unwrap_or_default()))
+    ft.c.filter(|c| ft.core.clients.contains_key(c))
+        .map_or(NO_TEXT, |c| text(client_term_type(ft.core, c).unwrap_or_default()))
 }
 fn client_theme(ft: &Tree<'_>) -> Value {
     match facts(ft).map(|f| f.theme) {
@@ -253,7 +255,8 @@ fn client_width(ft: &Tree<'_>) -> Value {
     facts(ft).map_or(NO_NUMBER, |f| number(f.sx))
 }
 fn client_written(ft: &Tree<'_>) -> Value {
-    facts(ft).map_or(NO_NUMBER, |f| number(f.written))
+    ft.c.filter(|c| ft.core.clients.contains_key(c))
+        .map_or(NO_NUMBER, |c| number(seams::client_written(ft.core, c)))
 }
 fn config_files(ft: &Tree<'_>) -> Value {
     text(seams::config_files(ft.core))
@@ -885,8 +888,12 @@ fn tab_activity_flag(ft: &Tree<'_>) -> Value {
 fn tab_bell_flag(ft: &Tree<'_>) -> Value {
     wl_flag(ft, WINLINK_BELL)
 }
+fn client_offset(ft: &Tree<'_>) -> Option<Option<(u32, u32)>> {
+    ft.c.filter(|c| ft.core.clients.contains_key(c))
+        .map(|c| tab_offset(ft.core, c))
+}
 fn tab_bigger(ft: &Tree<'_>) -> Value {
-    facts(ft).map_or(NO_FLAG, |f| flag(f.offset.is_some()))
+    client_offset(ft).map_or(NO_FLAG, |o| flag(o.is_some()))
 }
 fn tab_cell_height(ft: &Tree<'_>) -> Value {
     tab(ft).map_or(NO_NUMBER, |w| number(w.ypixel))
@@ -968,10 +975,10 @@ fn tab_name(ft: &Tree<'_>) -> Value {
     tab(ft).map_or(NO_TEXT, |w| text(w.name.clone()))
 }
 fn tab_offset_x(ft: &Tree<'_>) -> Value {
-    facts(ft).map_or(NO_NUMBER, |f| Value::Number(f.offset.map(|o| o.0 as i64)))
+    client_offset(ft).map_or(NO_NUMBER, |o| Value::Number(o.map(|o| o.0 as i64)))
 }
 fn tab_offset_y(ft: &Tree<'_>) -> Value {
-    facts(ft).map_or(NO_NUMBER, |f| Value::Number(f.offset.map(|o| o.1 as i64)))
+    client_offset(ft).map_or(NO_NUMBER, |o| Value::Number(o.map(|o| o.1 as i64)))
 }
 fn tab_panes(ft: &Tree<'_>) -> Value {
     tab(ft).map_or(NO_NUMBER, |w| number(w.panes.len()))
