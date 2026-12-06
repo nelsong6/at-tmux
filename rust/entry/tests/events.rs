@@ -852,6 +852,12 @@ fn signal_wait(tool: &Tool, channel: &str) {
 
 /// upgrade-server onto a new build of this file, which must finish.
 fn upgrade_to_new_build(world: &World) {
+    let server = |w: &World| {
+        String::from_utf8_lossy(&w.tmux(&["message", "show", "-p", "#{pid}"]).stdout)
+            .trim()
+            .to_string()
+    };
+    let old = server(world);
     let build = new_build(world);
     let up = world
         .command(&move_words(&build).each_ref().map(|w| w.as_str()))
@@ -859,6 +865,17 @@ fn upgrade_to_new_build(world: &World) {
         .expect("ordos move");
     let status = exits_within(up, WAIT).expect("ordos move never finished");
     assert!(status.success(), "upgrade-server: {status:?}");
+    // `ordos move` answers the sessions role pending and the hand-over follows: it has
+    // finished once another process serves.
+    let deadline = Instant::now() + WAIT;
+    while server(world) == old {
+        assert!(
+            Instant::now() < deadline,
+            "the server did not move: {}",
+            String::from_utf8_lossy(&world.tmux(&["message", "show", "-p", "#{server_upgrade}"]).stdout).trim()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// child's exit status if it exits within limit (a thread waits on it).

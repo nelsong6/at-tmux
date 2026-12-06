@@ -1187,6 +1187,8 @@ fn a_whole_move_with_a_menu_open() {
         ("ordos", "conn")
     };
     copy_program(&exe, &b.join(ordos));
+    // The move starts the new folder's copy under the running server's own name.
+    copy_program(&exe, &b.join(exe.file_name().unwrap()));
     if cfg!(windows) {
         for beside in ["conpty.dll", "OpenConsole.exe"] {
             std::fs::copy(here.join(beside), b.join(beside))
@@ -1305,6 +1307,8 @@ fn a_hand_over_with_a_pane_mid_flood() {
     std::fs::create_dir_all(&b).unwrap();
     let ordos = if cfg!(windows) { "ordos.exe" } else { "ordos" };
     copy_program(&exe, &b.join(ordos));
+    // The move starts the new folder's copy under the running server's own name.
+    copy_program(&exe, &b.join(exe.file_name().unwrap()));
     if cfg!(windows) {
         for beside in ["conpty.dll", "OpenConsole.exe"] {
             std::fs::copy(here.join(beside), b.join(beside))
@@ -1401,6 +1405,8 @@ fn a_window_draws_after_its_sessions_move() {
     std::fs::create_dir_all(&b).unwrap();
     let ordos = if cfg!(windows) { "ordos.exe" } else { "ordos" };
     copy_program(&exe, &b.join(ordos));
+    // The move starts the new folder's copy under the running server's own name.
+    copy_program(&exe, &b.join(exe.file_name().unwrap()));
     if cfg!(windows) {
         for beside in ["conpty.dll", "OpenConsole.exe"] {
             std::fs::copy(here.join(beside), b.join(beside))
@@ -1463,8 +1469,11 @@ fn move_with_the_sessions_role_answers_by_wait_move() {
             build.join("ordos.exe"),
         )
         .unwrap();
+        // The move starts the new folder's file under the running server's own name.
+        std::fs::copy(build.join("ordos.exe"), build.join("ordos-dev.exe")).unwrap();
     } else {
         copy_program(std::path::Path::new("/bin/true"), &build.join("ordos"));
+        copy_program(std::path::Path::new("/bin/true"), &build.join("ordos-dev"));
     }
     let mut window = Window::attach(&world, 80, 24);
     window.until("the window drawn", drawn);
