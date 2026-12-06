@@ -1,6 +1,7 @@
 //! ordos: end, access (cmd-kill-server.c, cmd-server-access.c); the noun is shared (other
-//! pieces add verbs: `ordos move`). start-server (cmd_start_server_entry) is no command of
-//! the world: the command role starts a server when it finds none.
+//! pieces add verbs: `ordos move`). start-server (cmd_start_server_entry) does nothing on the
+//! server: the command role starts a server for it when it finds none, and it answers once
+//! there is one (`-N start-server` asks whether a server is up).
 
 use super::outside::{self, Run};
 use crate::command::{CmdResult, CommandEntry, TargetKind};
@@ -108,9 +109,27 @@ pub static ACCESS: CommandEntry = CommandEntry {
     exec: exec_access,
 };
 
+/// cmd_start_server_entry: the server is up; nothing more to do.
+fn exec_start(_core: &mut Core, _item: &mut crate::command::queue::Item) -> CmdResult {
+    CmdResult::Normal
+}
+
+pub static START: CommandEntry = CommandEntry {
+    piece: "sessions",
+    noun: "start-server",
+    verb: "",
+    old_name: None,
+    alias: Some("start"),
+    usage: "",
+    target: TargetKind::None,
+    flags: crate::command::entry_flags::STARTSERVER,
+    exec: exec_start,
+};
+
 pub fn register(registry: &mut crate::registry::Registry) -> Result<(), String> {
     registry.share_noun("ordos");
     registry.command("sessions", &END)?;
+    registry.command("sessions", &START)?;
     registry.command("sessions", &ACCESS)
 }
 
