@@ -297,7 +297,13 @@ pub fn send_resize(core: &mut Core, p: PaneId, sx: u32, sy: u32) {
     let xpixel = (xp * sx).min(u16::MAX as u32) as u16;
     let ypixel = (yp * sy).min(u16::MAX as u32) as u16;
     if let Err(e) = pty.resize(cols, rows, xpixel, ypixel) {
-        needs::fatal(&format!("ioctl failed: {e}"));
+        // A console that is closing (close's event sent, its program still ending) can't be
+        // resized: the C's win32_pty_resize ignored it; only Unix's TIOCSWINSZ was fatal.
+        if cfg!(windows) {
+            log_debug(&format!("window_pane_send_resize: {p} not resized: {e}"));
+        } else {
+            needs::fatal(&format!("ioctl failed: {e}"));
+        }
     }
 }
 
