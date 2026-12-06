@@ -1677,6 +1677,13 @@ pub fn expand(core: &crate::Core, ctx: &Context, template: &str) -> String {
     expand_with(core, ctx, &[], template)
 }
 
+/// Expand a format for a context, strftime's sequences too (format_create, format_defaults,
+/// format_expand_time): what pipe-pane expands its command with.
+pub fn expand_time(core: &crate::Core, ctx: &Context, template: &str) -> String {
+    let wl = winlink_of(core, ctx);
+    Tree::with_defaults(core, None, ctx.client, ctx.session, wl, ctx.pane).expand_time(template)
+}
+
 /// Expand a format for a context with variables of the caller's own added to its tree
 /// (format_add before format_expand): a list command's per-row fields, `command list -F`'s
 /// command_list_name and the rest.

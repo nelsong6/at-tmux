@@ -885,7 +885,8 @@ pub fn pipe_start(core: &mut Core, p: PaneId, s: SessionId, command: &str, input
         environment: None,
         session: Some(s),
         cwd: None,
-        flags: 0,
+        // On Windows the C started the line itself (win32_process_spawn), with no shell.
+        flags: job::JOB_NOSHELL,
         sx: 0,
         sy: 0,
         stdio: None,

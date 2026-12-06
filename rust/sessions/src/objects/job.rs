@@ -15,6 +15,9 @@ pub const JOB_PTY: u32 = 0x4;
 pub const JOB_DEFAULTSHELL: u32 = 0x8;
 pub const JOB_SHOWSTDERR: u32 = 0x10;
 pub const JOB_HOLDSQUEUE: u32 = 0x20;
+/// On Windows the command is the whole command line, started with no shell (pipe-pane's
+/// win32_process_spawn); elsewhere the shell runs it as usual.
+pub const JOB_NOSHELL: u32 = 0x40;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JobState {
@@ -131,7 +134,12 @@ pub fn run(core: &mut Core, mut r: Run, update: Option<JobCallback>, complete: O
     if r.cmd.is_some() && r.flags & JOB_DEFAULTSHELL != 0 {
         env.set("SHELL", 0, &shell);
     }
-    let spawn = needs::job_spawn(&r.cmd, &r.argv, &shell, r.cwd.clone(), env.for_program());
+    let mut spawn = needs::job_spawn(&r.cmd, &r.argv, &shell, r.cwd.clone(), env.for_program());
+    if cfg!(windows) && r.flags & JOB_NOSHELL != 0 {
+        if let Some(c) = &r.cmd {
+            spawn.command_line = Some(c.clone());
+        }
+    }
 
     let id = {
         let j = jobs_mut(core);

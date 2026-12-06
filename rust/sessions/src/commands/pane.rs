@@ -1813,6 +1813,15 @@ fn exec_pipe(core: &mut Core, item: &mut Item) -> CmdResult {
         return CmdResult::Normal;
     }
 
+    // Expand the command (format_expand_time with the target's defaults).
+    let ctx = crate::format::Context {
+        client: seam::target_client(core, item),
+        session: Some(at.s),
+        tab: Some(at.t),
+        pane: Some(wp),
+    };
+    let command = crate::format::expand_time(core, &ctx, &command);
+
     // What do we want to do? Neither -I or -O is -O.
     let (input, output) = if r.to_pane { (true, r.from_pane) } else { (false, true) };
 
