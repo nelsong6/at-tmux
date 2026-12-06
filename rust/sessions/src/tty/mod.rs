@@ -14,8 +14,12 @@ use crate::ids::{ClientId, ImageId, PaneId};
 use crate::screen::Cell;
 
 pub mod acs;
+pub mod cmd;
+mod draw_line;
 pub mod features;
 pub mod keys;
+pub mod life;
+pub mod out;
 mod seams;
 pub mod term;
 
@@ -109,6 +113,12 @@ pub struct Tty {
     pub term_type: Option<String>,
     /// What was discarded for this client over its life (c->discarded, client_discarded).
     pub client_discarded: usize,
+    /// The tab the client panned, and where to (c->pan_window, pan_ox, pan_oy).
+    pub pan_tab: Option<crate::ids::TabId>,
+    pub pan_ox: u32,
+    pub pan_oy: u32,
+    /// What was written to it over its life (c->written, client_written).
+    pub written: usize,
     /// The ms the key timer was started with.
     pub key_delay: u32,
 }
@@ -196,6 +206,10 @@ impl Tty {
             verase: 0x7f,
             term_type: None,
             client_discarded: 0,
+            written: 0,
+            pan_tab: None,
+            pan_ox: 0,
+            pan_oy: 0,
             key_delay: 0,
         }
     }
@@ -304,7 +318,7 @@ pub struct TtyCtx {
 
 /// Runs a command on every client its context's callback draws for (tty_write).
 pub fn write(core: &mut crate::Core, cmd: TtyCmd, ctx: &mut TtyCtx) {
-    todo!("S9: tty_write and tty_cmd_*")
+    cmd::write(core, cmd, ctx)
 }
 
 /// The timers a client's terminal owns, by their kind in Source::Timer (S9's range is
@@ -377,7 +391,7 @@ pub fn use_margin(tty: &Tty) -> bool {
 }
 
 /// Sets the terminal's size (tty_set_size): its cells and a cell's pixels; each row's size is
-/// forgotten until next drawn. The client keeps a copy S6 reads.
+/// forgotten until next drawn.
 pub fn set_size(core: &mut crate::Core, c: ClientId, sx: u32, sy: u32, xpixel: u32, ypixel: u32) {
     let Some(cl) = core.clients.get_mut(&c) else {
         return;
@@ -388,10 +402,6 @@ pub fn set_size(core: &mut crate::Core, c: ClientId, sx: u32, sy: u32, xpixel: u
     tty.xpixel = xpixel;
     tty.ypixel = ypixel;
     reset_line_sizes(tty);
-    cl.sx = sx;
-    cl.sy = sy;
-    cl.xpixel = xpixel;
-    cl.ypixel = ypixel;
 }
 
 /// Forgets the size of every row; the next full draw of each sets it (tty_reset_line_sizes).
@@ -419,7 +429,6 @@ pub fn cell_size_known(core: &mut crate::Core, c: ClientId) {
         return;
     }
     cl.tty.flags &= !flags::CELLWAIT;
-    cl.cell_wait = false;
     crate::server::seams::recalculate_sizes(core);
 }
 
@@ -487,20 +496,30 @@ pub fn backend_exit(core: &mut crate::Core, c: ClientId, leaving: crate::draw::L
     draw(core, c, |b, dt| b.exit(dt, leaving));
 }
 
-// tty.c, ported next.
+// tty.c's other half, in life.rs; these are the names the rest of the module calls.
 
+pub use life::{
+    ask_theme, clipboard_query, close, cursor, free, init, input, margin_off, open, raw,
+    region_off, repeat_requests, reset, resize, send_requests, set_path, set_selection, set_title,
+    start_tty, stop_tty, sync_end, sync_start, update_client_offset, update_extended_keys,
+    update_features, update_mode, update_term, update_window_offset, window_bigger, window_offset,
+    write_all, write_out,
+};
+
+/// Nothing is known of what the terminal shows (tty_invalidate).
 pub fn invalidate(core: &mut crate::Core, c: ClientId) {
-    todo!("S9: tty_invalidate")
+    if let Some(mut t) = out::T::new(core, c) {
+        t.invalidate();
+    }
 }
-pub fn update_features(core: &mut crate::Core, c: ClientId) {
-    todo!("S9: tty_update_features")
-}
-pub fn ask_theme(core: &mut crate::Core, c: ClientId, force: bool) {
-    todo!("S9: tty_ask_theme")
-}
+
+/// Text to the terminal (tty_puts).
 pub fn puts(core: &mut crate::Core, c: ClientId, s: &[u8]) {
-    todo!("S9: tty_puts")
+    if let Some(mut t) = out::T::new(core, c) {
+        t.puts(s);
+    }
 }
+
 /// Reads what is waiting before the key timer decides (tty_read_waiting).
 pub fn read_waiting(core: &mut crate::Core, c: ClientId) {
     let bytes = seams::read_waiting(core, c);
@@ -516,12 +535,16 @@ pub fn read_waiting(core: &mut crate::Core, c: ClientId) {
         cl.tty.input.extend_from_slice(&bytes);
     }
 }
+
 fn start_timer(core: &mut crate::Core, c: ClientId) {
-    todo!("S9: tty_start_timer_callback")
+    life::start_timer(core, c)
 }
 fn clipboard_timer(core: &mut crate::Core, c: ClientId) {
-    todo!("S9: tty_clipboard_query_callback")
+    life::clipboard_timer(core, c)
 }
 fn block_timer(core: &mut crate::Core, c: ClientId) {
-    todo!("S9: tty_timer_callback")
+    life::block_timer(core, c)
 }
+
+#[cfg(test)]
+mod tests;

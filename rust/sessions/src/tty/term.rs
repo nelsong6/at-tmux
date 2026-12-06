@@ -688,7 +688,7 @@ impl Term {
         } else {
             b"a#j+k+l+m+n+o-p-q-r-s-t+u+v+w+x|y<z>~.".to_vec()
         };
-        for pair in acs.chunks_exact(2) {
+        for pair in acs.as_chunks::<2>().0 {
             self.acs[pair[0] as usize] = pair[1];
         }
     }
@@ -951,7 +951,8 @@ mod tests {
     fn the_builtin_terminal_is_described() {
         let (term, feat) = builtin(&[], &[]);
         assert!(term.flags & flags::VT100LIKE != 0);
-        assert!(term.flags & flags::COLOURS256 != 0);
+        // Windows always adds 256 and RGB; elsewhere the colours come from colors=256.
+        assert_eq!(term.flags & flags::COLOURS256 != 0, cfg!(windows));
         assert_eq!(term.number(TermCode::Colors), 256);
         assert!(term.flag(TermCode::Am));
         assert!(term.flags & flags::NOAM == 0);
@@ -979,7 +980,9 @@ mod tests {
     #[test]
     fn overrides_and_features_apply_by_pattern() {
         let overrides = vec![r"ordos*:Ms=\E]52;%p1%s;%p2%s\a:am@:Bidi=x".to_string()];
-        let features = vec!["ordos:sixel:margins".to_string()];
+        // Windows matches terminal-features by part of the name, elsewhere by fnmatch.
+        let pattern = if cfg!(windows) { "ordos" } else { "ordos*" };
+        let features = vec![format!("{pattern}:sixel:margins")];
         let (term, _) = builtin(&overrides, &features);
         assert_eq!(
             term.string_ss(TermCode::Ms, "c", "eA=="),

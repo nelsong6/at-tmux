@@ -450,8 +450,8 @@ fn tap_frame(
     let Some(c) = core.client(client) else { return };
     let to = output::To {
         name: &c.name,
-        sx: c.sx,
-        sy: c.sy,
+        sx: c.tty.sx,
+        sy: c.tty.sy,
     };
     let socket = needs::socket_path(core);
     let at = output::Place {
