@@ -46,3 +46,27 @@ pub fn input_request_palette_reply(core: &mut Core, c: ClientId, idx: u32, colou
 pub fn read_waiting(core: &mut Core, c: ClientId) -> Vec<u8> {
     Vec::new()
 }
+
+/// A pane's palette (wp->palette): the colours its program set and pane-colours sets.
+pub fn pane_palette(core: &Core, wp: crate::ids::PaneId) -> Option<crate::screen::colour::Palette> {
+    core.pane(wp).map(|p| p.palette.clone())
+}
+
+/// Where the client's status lines are (status_at_line): 0 at the top, more below, -1 none.
+pub fn status_at_line(core: &Core, c: ClientId) -> i32 {
+    todo!("S8b: status_at_line")
+}
+
+/// How many status lines the client has (status_line_size).
+pub fn status_line_size(core: &Core, c: ClientId) -> u32 {
+    todo!("S8b: status_line_size")
+}
+
+/// A pane's tab-style and tab-active-style as cells, expanded as formats of the pane
+/// (tty_window_pane_styles: style_add of each over its palette's colours).
+pub fn pane_styles(
+    core: &Core,
+    wp: crate::ids::PaneId,
+) -> (crate::screen::Cell, crate::screen::Cell) {
+    todo!("S4/S1: format_create for the pane and style_add of tab-style and tab-active-style")
+}

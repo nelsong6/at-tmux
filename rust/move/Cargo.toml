@@ -14,6 +14,7 @@ ordos-requests.workspace = true
 ordos-window-link.workspace = true
 ordos-flight.workspace = true
 at-language.workspace = true
+prost.workspace = true
 
 [lints]
 workspace = true

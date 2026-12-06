@@ -187,7 +187,7 @@ fn reset_state(core: &mut Core, c: ClientId) {
     // The cursor: the prompt's, or the pane's within the window's offset.
     if prompt {
         let n = seams::session_option_number(core, s, "status-position");
-        let sy = core.clients.get(&c).map(|cl| cl.sy).unwrap_or(24);
+        let sy = core.clients.get(&c).map(|cl| cl.tty.sy).unwrap_or(24);
         cy = if n == 0 {
             seams::status_prompt_line_at(core, c)
         } else {

@@ -235,7 +235,7 @@ pub fn place(x: &str, y: &str, sx: u32, sy: u32, w: u32, h: u32) -> (u32, u32) {
 /// (cmd_display_menu_get_pos).
 fn get_pos(core: &Core, item: &Item, tc: ClientId, x: Option<&str>, y: Option<&str>, w: u32, h: u32) -> Option<(u32, u32)> {
     let client = core.client(tc)?;
-    let (tty_sx, tty_sy) = (client.sx, client.sy);
+    let (tty_sx, tty_sy) = (client.tty.sx, client.tty.sy);
     if w > tty_sx || h > tty_sy {
         return None;
     }
@@ -423,7 +423,7 @@ fn popup_exec(core: &mut Core, item: &mut Item) -> CmdResult {
     if !modify && seams::overlay_open(core, tc) {
         return CmdResult::Normal;
     }
-    let (tty_sx, tty_sy) = core.client(tc).map_or((0, 0), |c| (c.sx, c.sy));
+    let (tty_sx, tty_sy) = core.client(tc).map_or((0, 0), |c| (c.tty.sx, c.tty.sy));
     let program = r.program.clone().unwrap_or_default();
 
     let mut shown = None;
@@ -644,7 +644,7 @@ fn picker_exec(core: &mut Core, item: &mut Item) -> CmdResult {
         item.error("a popup or menu is already open");
         return CmdResult::Error;
     }
-    let (tty_sx, tty_sy) = core.client(tc).map_or((0, 0), |c| (c.sx, c.sy));
+    let (tty_sx, tty_sy) = core.client(tc).map_or((0, 0), |c| (c.tty.sx, c.tty.sy));
     let mut h = tty_sy * 6 / 10;
     if let Some(v) = &r.height {
         match seams::percentage(v, 3, tty_sy as i64, tty_sy) {

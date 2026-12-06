@@ -162,8 +162,8 @@ pub fn client(core: &mut Core, id: u32, name: &str, session: Option<SessionId>) 
     let mut c = Client::new(cid, None);
     c.name = name.to_string();
     c.session = session;
-    c.sx = 80;
-    c.sy = 24;
+    c.tty.sx = 80;
+    c.tty.sy = 24;
     c.key_table = "root".to_string();
     core.clients.insert(cid, c);
     if let Some(s) = session {
