@@ -205,10 +205,61 @@ pub fn save(host: &mut dyn Host, w: &mut Writer) -> Result<(), String> {
 }
 
 /// One part as the stream holds it (struct move_got).
-struct Got<'a> {
-    name: String,
-    version: u32,
-    data: &'a [u8],
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Got<'a> {
+    pub name: String,
+    pub version: u32,
+    pub data: &'a [u8],
+}
+
+/// The parts a version 6 stream holds after its frame, as they are (move_restore_parts'
+/// first half).
+pub fn read_parts<'a>(r: &mut Reader<'a>) -> Result<Vec<Got<'a>>, String> {
+    const CANT: &str = "can't read the parts";
+    let count = r.u32().map_err(|_| CANT.to_string())?;
+    if count as usize > r.left() {
+        return Err(CANT.into());
+    }
+    let mut got = Vec::new();
+    for _ in 0..count {
+        let name = r.str().map_err(|_| CANT.to_string())?;
+        let version = r.u32().map_err(|_| CANT.to_string())?;
+        let data = r.data_ref().map_err(|_| CANT.to_string())?;
+        let Some(name) = name else {
+            return Err(CANT.into());
+        };
+        got.push(Got { name, version, data });
+    }
+    Ok(got)
+}
+
+/// A stream's frame: which kind and version, the clients' protocol, and the reader at its
+/// body (move_restore's checks, before the parts).
+pub struct Frame<'a> {
+    /// A tmux upgrade-server stream (version 5), read only by the cutover's bridge.
+    pub old: bool,
+    pub version: u32,
+    pub protocol: u32,
+    pub body: Reader<'a>,
+}
+
+pub fn read_frame(data: &[u8]) -> Result<Frame<'_>, String> {
+    let mut r = Reader::new(data);
+    let magic = r.str().ok().flatten();
+    let version = r.u32().unwrap_or(0);
+    let old = match magic.as_deref() {
+        Some(MAGIC) if version != STREAM => {
+            return Err(format!("state version {version} is not {STREAM}"))
+        }
+        Some(MAGIC) => false,
+        Some(OLD_MAGIC) if version != OLD_STREAM => {
+            return Err(format!("state version {version} is not {OLD_STREAM}"))
+        }
+        Some(OLD_MAGIC) => true,
+        _ => return Err("not a move's state".into()),
+    };
+    let protocol = r.u32().unwrap_or(0);
+    Ok(Frame { old, version, protocol, body: r })
 }
 
 /// Reads a version 6 stream's parts and restores each in the restore order
@@ -216,34 +267,25 @@ struct Got<'a> {
 /// a version it reads; a part this build has and the stream lacks is restored from nothing
 /// only if it says it may be.
 pub fn restore_parts(host: &mut dyn Host, r: &mut Reader<'_>) -> Result<(), String> {
-    const CANT: &str = "can't read the parts";
-    let count = r.u32().map_err(|_| CANT.to_string())?;
-    if count as usize > r.left() {
-        return Err(CANT.into());
-    }
-    let mut got = Vec::new();
+    let got = read_parts(r)?;
     {
         let parts = &host.core().registry.parts;
-        for _ in 0..count {
-            let name = r.str().map_err(|_| CANT.to_string())?;
-            let version = r.u32().map_err(|_| CANT.to_string())?;
-            let data = r.data_ref().map_err(|_| CANT.to_string())?;
-            let Some(name) = name else {
-                return Err(CANT.into());
-            };
-            let Some(part) = parts.iter().find(|p| p.name() == name) else {
+        for g in &got {
+            let Some(part) = parts.iter().find(|p| p.name() == g.name) else {
                 return Err(format!(
-                    "the old build handed over {name}, which this build has no piece for"
+                    "the old build handed over {}, which this build has no piece for",
+                    g.name
                 ));
             };
-            if version < part.oldest() || version > part.version() {
+            if g.version < part.oldest() || g.version > part.version() {
                 return Err(format!(
-                    "{name} is version {version}, this build reads {} to {}",
+                    "{} is version {}, this build reads {} to {}",
+                    g.name,
+                    g.version,
                     part.oldest(),
                     part.version()
                 ));
             }
-            got.push(Got { name, version, data });
         }
     }
     let mut log = Vec::new();
@@ -293,31 +335,17 @@ pub fn restore_old(core: &mut Core, r: &mut Reader<'_>, stream: u32) -> Result<(
 /// outlive the old build.
 pub fn take_over(host: &mut dyn Host, data: &[u8]) -> Result<(), String> {
     check_order(host.core())?;
-    let mut r = Reader::new(data);
-    let magic = r.str().ok().flatten();
-    let version = r.u32().unwrap_or(0);
-    let old = match magic.as_deref() {
-        Some(MAGIC) if version != STREAM => {
-            return Err(format!("state version {version} is not {STREAM}"))
-        }
-        Some(MAGIC) => false,
-        Some(OLD_MAGIC) if version != OLD_STREAM => {
-            return Err(format!("state version {version} is not {OLD_STREAM}"))
-        }
-        Some(OLD_MAGIC) => true,
-        _ => return Err("not a move's state".into()),
-    };
+    let Frame { old, version, protocol, mut body } = read_frame(data)?;
     // Clients keep talking as they did, so they must be understood.
-    let protocol = r.u32().unwrap_or(0);
     let ours = host.protocol_version();
     if protocol != ours {
         return Err(format!("clients use protocol {protocol}, not {ours}"));
     }
     if old {
         host.log_debug(&format!("upgrade: reading tmux's stream version {version}"));
-        restore_old(host.core(), &mut r, version)?;
+        restore_old(host.core(), &mut body, version)?;
     } else {
-        restore_parts(host, &mut r)?;
+        restore_parts(host, &mut body)?;
     }
     with_parts(host.core(), |core, parts| {
         for i in ordered(parts, Phase::Adopt) {
