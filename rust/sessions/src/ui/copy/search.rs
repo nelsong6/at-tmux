@@ -610,8 +610,7 @@ impl CopyMode {
         let cis = is_lowercase(&str_);
         let keys = self.keys;
 
-        let endline;
-        if down {
+        let endline = if down {
             // emacs leaves the cursor after the match going down; vi at its start either way,
             // so a vi search down starts after the match the cursor is on.
             if keys == ModeKeys::Vi {
@@ -622,11 +621,11 @@ impl CopyMode {
                     self.move_right(&mut fx, &mut fy, wrapflag);
                 }
             }
-            endline = self.gd().hsize + self.gd().sy - 1;
+            self.gd().hsize + self.gd().sy - 1
         } else {
             self.move_left(&mut fx, &mut fy, wrapflag);
-            endline = 0;
-        }
+            0
+        };
 
         let found = self.search_jump(&ss, fx, fy, endline, cis, wrapflag, down, regex);
         if found {
