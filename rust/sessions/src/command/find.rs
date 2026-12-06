@@ -1212,3 +1212,197 @@ mod tests {
         assert!(target_text(&Target { target: None }).is_err());
     }
 }
+
+#[cfg(test)]
+mod world_tests {
+    use super::*;
+    use crate::command::testing;
+
+    /// main ($1, most active): 1 edit @1 (%1 %2), 2 build @2 (%3), current 2, last 1.
+    /// other ($2): 1 logs @3 (%4). work ($3): links @1 at 4.
+    fn world() -> Core {
+        let mut core = testing::core();
+        let main = testing::session(&mut core, 1, "main", 30);
+        testing::tab(&mut core, main, 1, 1, "edit", 1, 2);
+        testing::tab(&mut core, main, 2, 2, "build", 3, 1);
+        let other = testing::session(&mut core, 2, "other", 10);
+        testing::tab(&mut core, other, 1, 3, "logs", 4, 1);
+        let work = testing::session(&mut core, 3, "work", 20);
+        testing::link(&mut core, work, 4, TabId(1));
+        core
+    }
+
+    fn item() -> Item {
+        Item::callback("test", Box::new(|_, _| crate::command::CmdResult::Normal))
+    }
+
+    fn find(core: &Core, text: &str, kind: TargetKind) -> Result<Found, String> {
+        find_target(core, &mut item(), Some(text), kind, 0)
+    }
+
+    fn at(s: u32, idx: u32, t: u32, p: u32) -> (Option<SessionId>, Option<u32>, Option<TabId>, Option<PaneId>) {
+        (Some(SessionId(s)), Some(idx), Some(TabId(t)), Some(PaneId(p)))
+    }
+    fn of(f: Found) -> (Option<SessionId>, Option<u32>, Option<TabId>, Option<PaneId>) {
+        (f.session, f.tab_index, f.tab, f.pane)
+    }
+
+    #[test]
+    fn nothing_is_the_most_active_session_s_current() {
+        let core = world();
+        assert_eq!(of(find_target(&core, &mut item(), None, TargetKind::Pane, 0).unwrap()), at(1, 2, 2, 3));
+    }
+
+    #[test]
+    fn sessions_by_number_name_prefix_and_pattern() {
+        let core = world();
+        assert_eq!(of(find(&core, "$2", TargetKind::Session).unwrap()), at(2, 1, 3, 4));
+        assert_eq!(of(find(&core, "other", TargetKind::Session).unwrap()), at(2, 1, 3, 4));
+        assert_eq!(of(find(&core, "oth", TargetKind::Session).unwrap()), at(2, 1, 3, 4));
+        assert_eq!(of(find(&core, "o*r", TargetKind::Session).unwrap()), at(2, 1, 3, 4));
+        // =name is exact: no prefix.
+        assert!(find(&core, "=oth", TargetKind::Session).is_err());
+        let mut i = item();
+        assert_eq!(
+            find_target(&core, &mut i, Some("nosuch"), TargetKind::Session, 0),
+            Err("can't find session: nosuch".into())
+        );
+        assert_eq!(i.out, [super::super::queue::Out::Error("can't find session: nosuch".into())]);
+    }
+
+    #[test]
+    fn tabs_by_index_name_and_specials() {
+        let core = world();
+        assert_eq!(of(find(&core, "main:1", TargetKind::Tab).unwrap()), at(1, 1, 1, 1));
+        assert_eq!(of(find(&core, ":edit", TargetKind::Tab).unwrap()), at(1, 1, 1, 1));
+        assert_eq!(of(find(&core, ":ed", TargetKind::Tab).unwrap()), at(1, 1, 1, 1));
+        assert_eq!(of(find(&core, ":b*", TargetKind::Tab).unwrap()), at(1, 2, 2, 3));
+        assert_eq!(of(find(&core, "{last}", TargetKind::Tab).unwrap()), at(1, 1, 1, 1));
+        assert_eq!(of(find(&core, "{start}", TargetKind::Tab).unwrap()), at(1, 1, 1, 1));
+        assert_eq!(of(find(&core, "{end}", TargetKind::Tab).unwrap()), at(1, 2, 2, 3));
+        // From the current (2), the next wraps to 1.
+        assert_eq!(of(find(&core, "+", TargetKind::Tab).unwrap()), at(1, 1, 1, 1));
+        // A tab in two sessions is found in the most active one holding it.
+        assert_eq!(of(find(&core, "@1", TargetKind::Tab).unwrap()), at(1, 1, 1, 1));
+        assert_eq!(of(find(&core, "work:", TargetKind::Tab).unwrap()), at(3, 4, 1, 1));
+        assert_eq!(
+            find(&core, ":nosuch", TargetKind::Tab),
+            Err("can't find window: nosuch".into())
+        );
+    }
+
+    #[test]
+    fn an_index_may_name_no_tab_yet() {
+        let core = world();
+        let f = find_target(&core, &mut item(), Some(":5"), TargetKind::TabIndex, WINDOW_INDEX).unwrap();
+        assert_eq!((f.session, f.idx), (Some(SessionId(1)), Some(5)));
+        let f = find_target(&core, &mut item(), None, TargetKind::TabIndex, WINDOW_INDEX).unwrap();
+        assert_eq!(f.idx, None, "no index asked: tmux's -1");
+        let mut i = item();
+        assert_eq!(
+            find_target(&core, &mut i, Some(":1.1"), TargetKind::TabIndex, WINDOW_INDEX),
+            Err("can't specify pane here".into())
+        );
+    }
+
+    #[test]
+    fn panes_by_number_index_offset_and_last() {
+        let mut core = world();
+        assert_eq!(of(find(&core, "%4", TargetKind::Pane).unwrap()), at(2, 1, 3, 4));
+        // %2 is in @1, which main and work hold: main is more active.
+        assert_eq!(of(find(&core, "%2", TargetKind::Pane).unwrap()), at(1, 1, 1, 2));
+        let base = crate::options::table_find(&core, "pane-base-index").unwrap();
+        crate::options::default(&mut core, crate::options::Place::GlobalTab, base);
+        assert_eq!(of(find(&core, "main:1.1", TargetKind::Pane).unwrap()), at(1, 1, 1, 2));
+        assert_eq!(of(find(&core, "main:1.+", TargetKind::Pane).unwrap()), at(1, 1, 1, 2));
+        assert_eq!(of(find(&core, "main:1.-", TargetKind::Pane).unwrap()), at(1, 1, 1, 2), "wraps");
+        core.tabs.get_mut(&TabId(1)).unwrap().last_panes = vec![PaneId(2)];
+        assert_eq!(of(find(&core, "main:1.{last}", TargetKind::Pane).unwrap()), at(1, 1, 1, 2));
+        assert_eq!(
+            find(&core, "main:1.7", TargetKind::Pane),
+            Err("can't find pane: 7".into())
+        );
+        // A pane name that is a tab instead.
+        assert_eq!(of(find(&core, "edit", TargetKind::Pane).unwrap()), at(1, 1, 1, 1));
+    }
+
+    #[test]
+    fn an_attached_client_s_session_is_current() {
+        let mut core = world();
+        let c = testing::client(&mut core, 1, "client-1", Some(SessionId(2)));
+        let mut i = item();
+        i.client = Some(c);
+        assert_eq!(of(find_target(&core, &mut i, None, TargetKind::Pane, 0).unwrap()), at(2, 1, 3, 4));
+        assert_eq!(of(find_target(&core, &mut i, Some("{current}"), TargetKind::Pane, 0).unwrap()), at(2, 1, 3, 4));
+        assert_eq!(current_client(&core, &item()), Some(c), "the only attached client");
+        assert_eq!(client(&core, &mut item(), None, true), Some(c));
+        let named = at_language::Target {
+            target: Some(T::Client(at_language::ClientId { name: "client-1".into() })),
+        };
+        assert_eq!(client(&core, &mut item(), Some(&named), false), Some(c));
+        let mut i = item();
+        let nobody = at_language::Target {
+            target: Some(T::Client(at_language::ClientId { name: "nobody:".into() })),
+        };
+        assert_eq!(client(&core, &mut i, Some(&nobody), false), None);
+        assert_eq!(i.out, [super::super::queue::Out::Error("can't find client: nobody".into())]);
+    }
+
+    #[test]
+    fn can_fail_is_quiet_and_finds_nothing() {
+        let core = world();
+        let mut i = item();
+        let f = find_target(&core, &mut i, Some("nosuch:"), TargetKind::Tab, CANFAIL).unwrap();
+        assert_eq!(f, Found::default());
+        assert!(i.out.is_empty());
+    }
+
+    #[test]
+    fn the_mouse_names_its_pane() {
+        let core = world();
+        let mut i = item();
+        i.event = Some(crate::keys::KeyEvent {
+            key: crate::keys::KeyCode(0),
+            mouse: Some(crate::keys::Mouse {
+                valid: true,
+                session: Some(SessionId(1)),
+                tab: Some(TabId(1)),
+                pane: Some(PaneId(2)),
+                ..Default::default()
+            }),
+        });
+        assert_eq!(of(find_target(&core, &mut i, Some("{mouse}"), TargetKind::Pane, 0).unwrap()), at(1, 1, 1, 2));
+        // For a tab, the tab's active pane.
+        assert_eq!(of(find_target(&core, &mut i, Some("="), TargetKind::Tab, 0).unwrap()), at(1, 1, 1, 1));
+        assert!(find_target(&core, &mut item(), Some("{mouse}"), TargetKind::Pane, 0).is_err());
+    }
+
+    #[test]
+    fn typed_targets_resolve_as_their_text() {
+        let core = world();
+        let t = at_language::Target {
+            target: Some(T::TabIn(at_language::TabIn {
+                session: Some(at_language::tab_in::Session::SessionName("other".into())),
+                tab: Some(at_language::tab_in::Tab::Name("logs".into())),
+            })),
+        };
+        assert_eq!(of(resolve(&core, &mut item(), Some(&t), TargetKind::Pane).unwrap()), at(2, 1, 3, 4));
+        let named = at_language::Target {
+            target: Some(T::SessionNamed("ot".into())),
+        };
+        assert!(resolve(&core, &mut item(), Some(&named), TargetKind::Session).is_err(), "exact");
+    }
+
+    #[test]
+    fn valid_states() {
+        let core = world();
+        let f = from_session(&core, SessionId(1));
+        assert!(valid(&core, &f));
+        let mut g = f;
+        g.pane = Some(PaneId(4));
+        assert!(!valid(&core, &g), "a pane not in the tab");
+        assert_eq!(of(from_pane(&core, PaneId(2)).unwrap()), at(1, 1, 1, 2));
+        assert_eq!(of(from_tab(&core, TabId(3)).unwrap()), at(2, 1, 3, 4));
+        assert_eq!(of(from_session_tab(&core, SessionId(3), TabId(1)).unwrap()), at(3, 4, 1, 1));
+    }
+}
