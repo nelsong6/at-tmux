@@ -16,17 +16,7 @@ pub fn core() -> Core {
 }
 
 fn screen() -> Screen {
-    Screen {
-        grid: Grid::default(),
-        saved_grid: None,
-        cx: 0,
-        cy: 0,
-        title: String::new(),
-        path: String::new(),
-        mode: 0,
-        rupper: 0,
-        rlower: 0,
-    }
+    Screen::new(1, 1, 0)
 }
 
 /// A session named `name` whose activity is `age` seconds before the epoch's first day.

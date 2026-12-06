@@ -400,7 +400,10 @@ mod tests {
         assert_eq!(gr.cursor(), (11, 0));
         gr.cursor_previous_word("-", false, false);
         assert_eq!(gr.cursor(), (8, 0));
+        // From a word's start it stays unless told it is already there.
         gr.cursor_previous_word("-", false, false);
+        assert_eq!(gr.cursor(), (8, 0));
+        gr.cursor_previous_word("-", true, false);
         assert_eq!(gr.cursor(), (7, 0));
     }
 
