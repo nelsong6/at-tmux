@@ -337,13 +337,10 @@ pub fn key(core: &mut Core, c: ClientId, key: u64) -> i32 {
 /// What the prompt's answer runs with: the item's state, its target as the current target.
 fn origin_of(core: &Core, item: &Item) -> crate::command::queue::Origin {
     let mut origin = item.origin(core);
-    let t = item.target;
-    origin.current = Found {
-        session: t.session.or(origin.current.session),
-        tab: t.tab.or(origin.current.tab),
-        tab_index: t.tab_index.or(origin.current.tab_index),
-        pane: t.pane.or(origin.current.pane),
-    };
+    // The target, where the item found one: cmd-confirm-before passes its target state.
+    if item.target.session.is_some() {
+        origin.current = item.target;
+    }
     origin
 }
 
