@@ -8,7 +8,8 @@ use crate::ids::*;
 pub enum Event {
     ServerStarted,
     Listening,
-    ServerEnding,
+    /// The server is ending; handed names the build it was handed to by a move.
+    ServerEnding { handed: Option<String> },
     LoopPass,
     ChildExited { pid: u32, status: ordos_platform::process::ExitStatus },
     PaneSpawned { pane: PaneId, pid: u32 },
@@ -26,7 +27,9 @@ pub enum Event {
     /// options_push_changes: the core's areas react to their options (options/seams.rs).
     OptionApplied { name: String },
     EnvironmentChanged { session: Option<SessionId>, name: String, value: Option<String> },
-    ConfigLoaded { path: String },
+    /// config load is about to read a file (EVENT_CONFIG_SOURCING), and has read it.
+    ConfigSourcing { path: String },
+    ConfigSourced { path: String },
     Defaults,
     /// tmux's control notifications (notify.c), with what they are about.
     Notification {
@@ -38,7 +41,10 @@ pub enum Event {
         text: Option<String>,
     },
     ChannelSignalled { channel: String },
-    ErrorLogged { text: String },
+    ErrorLogged { text: String, fields: Vec<(String, String)> },
+    /// Every client has been drawn (EVENT_DRAWN), and one client was (EVENT_CLIENT_REDRAWN).
+    Drawn,
+    ClientRedrawn(ClientId),
     Crashing,
     CommandRun { noun_verb: String },
     KeyRead { client: ClientId, key: ordos_platform::keys::KeyCode },

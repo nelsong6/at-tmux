@@ -17,3 +17,19 @@ pub fn config_to_requests(text: &str) -> Result<Vec<super::Request>, (usize, Str
 pub fn request_to_words(request: &super::Request) -> Vec<String> {
     todo!("S5/L1")
 }
+
+/// The command a request runs, its noun and verb ("pane split", "bar toggle session"), from
+/// tools.proto's options (L1 generates the table: at_language::command_name).
+pub fn request_command(request: &super::Request) -> &'static str {
+    todo!("L1: at_language::command_name")
+}
+
+/// A request as one line of words, quoted where a word needs it (cmd_print).
+pub fn request_line(request: &super::Request) -> String {
+    request_to_words(request).iter().map(|w| escape(w)).collect::<Vec<_>>().join(" ")
+}
+
+/// A word quoted so the parser reads it back as itself (args_escape).
+pub fn escape(word: &str) -> String {
+    todo!("S5: args_escape")
+}

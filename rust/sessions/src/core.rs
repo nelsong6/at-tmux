@@ -39,6 +39,11 @@ pub struct Core {
     /// The commands' own globals (S7): wait-for's channels, config load's client-less depth,
     /// sound play's player job; S7a, S7b and S7c add their fields.
     pub commands: crate::commands::State,
+    /// status.c's globals (S8b): the prompt history every client shares, the sessions row's
+    /// pending relayout.
+    pub ui: crate::ui::State,
+    /// Each piece's own world-wide state, by type (pieces.rs).
+    pub pieces: crate::pieces::Pieces,
     /// The config has been read (cfg_finished), set by S6.
     pub config_finished: bool,
     pub start_time: std::time::SystemTime,
@@ -68,6 +73,8 @@ impl Core {
             objects: Default::default(),
             restore: Default::default(),
             commands: Default::default(),
+            ui: Default::default(),
+            pieces: Default::default(),
             config_finished: false,
             start_time: std::time::SystemTime::now(),
         }
