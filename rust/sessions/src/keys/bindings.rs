@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 pub enum Action {
     Request(super::super::command::Request),
     Handler(&'static str),
+    /// Several, in order, as one (a menu entry that leaves copy mode and types a word).
+    Sequence(Vec<Action>),
 }
 
 pub struct Binding {

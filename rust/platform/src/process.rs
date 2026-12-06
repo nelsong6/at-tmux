@@ -14,6 +14,8 @@ pub struct Spawn {
     pub env: BTreeMap<String, String>,
     /// No console window, as the world's background programs start.
     pub hidden: bool,
+    /// Windows: a command line given whole, passed as it is instead of program and rgs`n    /// quoted again (a pane's one-string line handed to its shell). Ignored elsewhere.
+    pub command_line: Option<String>,
 }
 
 pub struct Started {
