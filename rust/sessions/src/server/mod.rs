@@ -274,9 +274,13 @@ fn server_start(o: start::Options, path: String) -> i32 {
     // Whether this server is one an older build handed over.
     let handed = std::env::var_os("TMUX_UPGRADE").is_some();
     let mut cause = None;
+    let mut path = path;
     if handed {
         match seams::handover_restore_run(&mut core) {
-            Ok(listener) => core.server.listener = Some(listener),
+            Ok(listener) => {
+                core.server.listener = Some(listener);
+                own_endpoint(&mut core, &mut path);
+            }
             Err(e) => cause = Some(e),
         }
     } else {
@@ -340,6 +344,53 @@ fn server_start(o: start::Options, path: String) -> i32 {
         why: if core.server.exit { "told to exit" } else { "its last session closed" }.to_string(),
     });
     0
+}
+
+/// A build handed over serves under the name the build before gave its world (-S), which that
+/// build may have named otherwise. It serves under this build's own name for the same label,
+/// where the world's language dials it, and closes the one carried over; when the two are the
+/// same nothing moves (server_own_endpoint).
+fn own_endpoint(core: &mut Core, path: &mut String) {
+    let old = path.clone();
+    let own = match start::make_label(Some(&start::socket_label(&old))) {
+        Ok(own) => own,
+        Err(cause) => {
+            crate::log_debug!("upgrade: no socket of this build's for {old}: {cause}");
+            return;
+        }
+    };
+    if own == old {
+        return;
+    }
+    crate::log_debug!("upgrade: serving at {own}, not {old}");
+    log::event(
+        "upgrade-server takes over",
+        &[("step", Some("serving under this build's name")), ("at", Some(&own)), ("not", Some(&old))],
+    );
+    #[cfg(windows)]
+    {
+        let Some(l) = core.server.listener.as_mut() else { return };
+        if let Err(e) = l.rename(&own) {
+            crate::log_debug!("upgrade: can't make the pipes for {own}: {e}");
+            return;
+        }
+    }
+    #[cfg(unix)]
+    {
+        match ordos_platform::ipc::Listener::listen(&own, core.reactor.sender()) {
+            Ok(l) => {
+                core.server.listener = Some(l);
+                let _ = std::fs::remove_file(&old);
+            }
+            Err(e) => {
+                crate::log_debug!("upgrade: {e}");
+                return;
+            }
+        }
+    }
+    core.server.socket_path = own.clone();
+    log::set_socket(&own);
+    *path = own;
 }
 
 /// Inputs handled in one pass of the loop before the queue, redraws and output run.

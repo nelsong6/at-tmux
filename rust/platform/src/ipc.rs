@@ -71,7 +71,11 @@ impl Connection {
             .spawn(move || {
                 for data in rx {
                     let ok = writer.write_all(&data).is_ok();
-                    queued.fetch_sub(data.len(), Order::SeqCst);
+                    // Drained: the loop runs a pass, so what waited for the connection to empty
+                    // (a window's next batch) goes now, as libevent's write callback woke it.
+                    if queued.fetch_sub(data.len(), Order::SeqCst) == data.len() {
+                        let _ = to_loop.send(Input::Wake);
+                    }
                     if !ok {
                         break;
                     }
