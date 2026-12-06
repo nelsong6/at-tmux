@@ -110,13 +110,15 @@ fn tab_rotate_moves_each_pane_to_the_next_place() {
     assert_eq!(w.panes, vec![PaneId(3), PaneId(1), PaneId(2)]);
     let xoffs: Vec<u32> = w.panes.iter().map(|p| core.panes[p].xoff).collect();
     assert_eq!(xoffs, vec![0, 27, 54]);
-    // The active pane is the one before the old active, wrapping: %1 was first, so %2.
-    assert_eq!(w.active, Some(PaneId(2)));
+    // The active pane is the one before the old active (%1) in the new order: %3.
+    assert_eq!(w.active, Some(PaneId(3)));
 
     let r = R::TabRotate(at_language::TabRotate { down: false, up: true, keep_zoom: false, target: tab_target(1) });
     run(&mut core, &super::tab::ROTATE, r);
     let w = &core.tabs[&TabId(1)];
     assert_eq!(w.panes, vec![PaneId(1), PaneId(2), PaneId(3)]);
+    // Up: the one after the old active (%3), none, so the first: %1.
+    assert_eq!(w.active, Some(PaneId(1)));
     let xoffs: Vec<u32> = w.panes.iter().map(|p| core.panes[p].xoff).collect();
     assert_eq!(xoffs, vec![0, 27, 54]);
 }
@@ -279,6 +281,8 @@ fn lists_print_a_line_per_object() {
         kind: at_language::ListKind::ListPanes as i32,
         target: tab_target(1),
         format: Some("#{pane_id}".into()),
+        // -r reverses a sort; with no -O there is none (SORT_END), as in the C.
+        order: "index".into(),
         reverse: true,
         ..Default::default()
     });

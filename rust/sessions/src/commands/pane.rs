@@ -18,6 +18,8 @@
 //! - display's numbers: a pane whose right or bottom edge is out of view is clipped to the
 //!   view (the C subtracted from the pane's size and wrapped), and a number with its letter
 //!   is drawn as "12 c" (the C wrote the number's NUL and the byte after it).
+//! - `pane join -p N` and `pane move -p N` take N percent; the C read -l there by mistake
+//!   and failed with "size missing".
 //! - `tab find` is not ported: it opened the choose-tree screen, which the world drops
 //!   (PLAN 1.7).
 
