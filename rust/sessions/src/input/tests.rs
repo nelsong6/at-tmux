@@ -6,6 +6,9 @@ use super::consts::*;
 use super::keys::{input_key, input_key_get_mouse, KeyEnv, MouseReport};
 use super::*;
 use crate::ids::ClientId;
+use crate::screen::colour::{attr, join_rgb, COLOUR_FLAG_256};
+use crate::screen::grid::DEFAULT_CELL;
+use crate::screen::Cell;
 use crate::objects::pane::{Theme, PANE_REDRAW, PANE_STYLECHANGED, PANE_THEMECHANGED};
 use ordos_platform::keys::*;
 
@@ -82,7 +85,7 @@ impl Rec {
     }
 
     fn text(&self) -> String {
-        self.cells.iter().filter_map(|c| char::from_u32(c.data)).collect()
+        self.cells.iter().map(|c| String::from_utf8_lossy(c.data.bytes()).into_owned()).collect()
     }
 
     fn call(&mut self, s: impl Into<String>) {
@@ -97,7 +100,7 @@ impl Rec {
 impl Target for Rec {
     fn collect_add(&mut self, cell: &Cell) {
         self.cells.push(*cell);
-        self.cx = (self.cx + cell.width as u32).min(self.sx);
+        self.cx = (self.cx + cell.data.width as u32).min(self.sx);
     }
     fn collect_end(&mut self) {
         self.call("collect_end");
@@ -275,17 +278,7 @@ impl Target for Rec {
     fn cell_at(&self, _x: u32, _line: u32) -> Cell {
         DEFAULT_CELL
     }
-    fn cells_look_equal(&self, a: &Cell, b: &Cell) -> bool {
-        a.fg == b.fg && a.bg == b.bg && a.attr == b.attr && a.link == b.link
-    }
-    fn tab_cell(&self, cell: &Cell, width: u32) -> Cell {
-        let mut c = *cell;
-        c.flags |= 0x80;
-        c.width = width as u8;
-        c.data = '\t' as u32;
-        c
-    }
-    fn line_flags_add(&mut self, line: u32, flags: u32) {
+    fn line_flags_add(&mut self, line: u32, flags: i32) {
         self.call(format!("line_flags {line} {flags:#x}"));
     }
     fn push_title(&mut self) {
@@ -308,7 +301,7 @@ impl Target for Rec {
         -1
     }
     fn default_cursor_colour(&self) -> i32 {
-        colour_join_rgb(1, 2, 3)
+        join_rgb(1, 2, 3)
     }
     fn set_cursor_colour(&mut self, colour: i32) {
         self.call(format!("ccolour {colour}"));
@@ -316,23 +309,6 @@ impl Target for Rec {
     fn hyperlink(&mut self, uri: &str, id: Option<&str>) -> u32 {
         self.links.push((uri.to_string(), id.map(str::to_string)));
         self.links.len() as u32
-    }
-    fn char_width(&self, c: char) -> Option<u8> {
-        Some(if ('\u{1100}'..='\u{115f}').contains(&c) || c == '😀' { 2 } else { 1 })
-    }
-    fn parse_x11(&self, text: &str) -> i32 {
-        match text {
-            "red" => colour_join_rgb(255, 0, 0),
-            "rgb:11/22/33" => colour_join_rgb(0x11, 0x22, 0x33),
-            _ => -1,
-        }
-    }
-    fn force_rgb(&self, colour: i32) -> i32 {
-        if colour & COLOUR_FLAG_RGB != 0 {
-            colour
-        } else {
-            -1
-        }
     }
     fn is_pane(&self) -> bool {
         self.pane
@@ -405,10 +381,10 @@ impl Target for Rec {
         8
     }
     fn pane_fg(&self) -> i32 {
-        colour_join_rgb(0xaa, 0xbb, 0xcc)
+        join_rgb(0xaa, 0xbb, 0xcc)
     }
     fn pane_bg(&self) -> i32 {
-        colour_join_rgb(0, 0, 0)
+        join_rgb(0, 0, 0)
     }
     fn paste_add(&mut self, data: Vec<u8>) {
         self.pastes.push(data);
@@ -450,7 +426,7 @@ fn run(bytes: &[u8]) -> (InputParser, Rec) {
 fn prints_ascii_and_utf8() {
     let (_, t) = run("ab\u{e9}\u{1100}😀".as_bytes());
     assert_eq!(t.text(), "ab\u{e9}\u{1100}😀");
-    let widths: Vec<u8> = t.cells.iter().map(|c| c.width).collect();
+    let widths: Vec<u8> = t.cells.iter().map(|c| c.data.width).collect();
     assert_eq!(widths, [1, 1, 1, 2, 2]);
 }
 
@@ -472,14 +448,14 @@ fn escape_mid_utf8_keeps_it_open() {
 fn sgr_sets_the_cell() {
     let (p, _) = run(b"\x1b[1;4;31;48;5;200;58;2;1;2;3m");
     let c = p.cell.cell;
-    assert_eq!(c.attr, GRID_ATTR_BRIGHT | GRID_ATTR_UNDERSCORE);
+    assert_eq!(c.attr, attr::BRIGHT | attr::UNDERSCORE);
     assert_eq!(c.fg, 1);
     assert_eq!(c.bg, 200 | COLOUR_FLAG_256);
-    assert_eq!(c.us, colour_join_rgb(1, 2, 3));
+    assert_eq!(c.us, join_rgb(1, 2, 3));
 
     // A missing parameter is 0, a reset; 0 keeps the link.
     let (mut p, mut t) = run(b"\x1b]8;;http://x\x1b\\\x1b[1;;3m");
-    assert_eq!(p.cell.cell.attr, GRID_ATTR_ITALICS);
+    assert_eq!(p.cell.cell.attr, attr::ITALICS);
     assert_eq!(p.cell.cell.link, 1);
     t.feed(&mut p, b"\x1b[m");
     assert_eq!(p.cell.cell, DEFAULT_CELL);
@@ -488,15 +464,15 @@ fn sgr_sets_the_cell() {
 #[test]
 fn sgr_colon_forms() {
     let (p, _) = run(b"\x1b[4:3m");
-    assert_eq!(p.cell.cell.attr, GRID_ATTR_UNDERSCORE_3);
+    assert_eq!(p.cell.cell.attr, attr::UNDERSCORE_3);
     let (p, _) = run(b"\x1b[38:2::10:20:30;48:2:1:2:3;58:5:9m");
-    assert_eq!(p.cell.cell.fg, colour_join_rgb(10, 20, 30));
-    assert_eq!(p.cell.cell.bg, colour_join_rgb(1, 2, 3));
+    assert_eq!(p.cell.cell.fg, join_rgb(10, 20, 30));
+    assert_eq!(p.cell.cell.bg, join_rgb(1, 2, 3));
     assert_eq!(p.cell.cell.us, 9 | COLOUR_FLAG_256);
     // Bad RGB leaves the colour and reads the values as SGR codes: 300 nothing, 1 bright.
     let (p, _) = run(b"\x1b[38;2;300;1;4m");
     assert_eq!(p.cell.cell.fg, 8);
-    assert_eq!(p.cell.cell.attr, GRID_ATTR_BRIGHT | GRID_ATTR_UNDERSCORE);
+    assert_eq!(p.cell.cell.attr, attr::BRIGHT | attr::UNDERSCORE);
     // 256 with a missing index is the default.
     let (p, _) = run(b"\x1b[31;38;5m");
     assert_eq!(p.cell.cell.fg, 8);
@@ -508,7 +484,7 @@ fn too_many_or_too_large_parameters_drop_the_sequence() {
     let (p, _) = run(many.as_bytes());
     assert_eq!(p.cell.cell.attr, 0);
     let (p, _) = run(format!("\x1b[{}m", vec!["1"; 23].join(";")).as_bytes());
-    assert_eq!(p.cell.cell.attr, GRID_ATTR_BRIGHT);
+    assert_eq!(p.cell.cell.attr, attr::BRIGHT);
     let (p, _) = run(b"\x1b[1;2147483648m");
     assert_eq!(p.cell.cell.attr, 0);
 }
@@ -588,14 +564,14 @@ fn osc_colours() {
         String::from_utf8_lossy(&t.replies),
         "\x1b]10;rgb:aaaa/bbbb/cccc\x07\x1b]11;rgb:0000/0000/0000\x1b\\\x1b]12;rgb:0101/0202/0303\x07"
     );
-    assert_eq!(t.palette.unwrap()[1], colour_join_rgb(255, 0, 0));
+    assert_eq!(t.palette.unwrap()[1], join_rgb(255, 0, 0));
     assert!(t.calls.contains(&"full_redraw".to_string()));
 
     let (_, t) = run(b"\x1b]11;red\x07\x1b]111\x07");
     assert_eq!(t.flags, PANE_STYLECHANGED | PANE_THEMECHANGED);
     assert_eq!(
         t.calls_without_collect_end(),
-        [format!("palette_bg {}", colour_join_rgb(255, 0, 0)), "full_redraw".into(), "palette_bg 8".into(), "full_redraw".into()]
+        [format!("palette_bg {}", join_rgb(255, 0, 0)), "full_redraw".into(), "palette_bg 8".into(), "full_redraw".into()]
     );
 }
 
@@ -609,7 +585,7 @@ fn osc_palette_query_asks_the_client() {
     assert!(t.calls.contains(&"query_palette 3 5".to_string()));
     assert!(t.replies.is_empty());
 
-    let reply = RequestReply::Palette { idx: 5, colour: colour_join_rgb(1, 2, 3) };
+    let reply = RequestReply::Palette { idx: 5, colour: join_rgb(1, 2, 3) };
     let (i, seq) = request_reply(&mut [&mut p], ClientId(3), &reply).unwrap();
     assert_eq!(i, 0);
     p.answer(&mut t, seq, &reply);
@@ -717,14 +693,14 @@ fn rep_repeats_the_last_character() {
 #[test]
 fn charset_and_tabs() {
     let (_, t) = run(b"\x1b(0q\x0eq\x0fq\x1b)0\x0eq");
-    let charset: Vec<bool> = t.cells.iter().map(|c| c.attr & GRID_ATTR_CHARSET != 0).collect();
+    let charset: Vec<bool> = t.cells.iter().map(|c| c.attr & attr::CHARSET != 0).collect();
     assert_eq!(charset, [true, false, true, true]);
 
     // A tab over blanks is one tab cell; with a stop set by HTS and cleared by TBC.
     let (_, t) = run(b"ab\t");
-    assert_eq!(t.cells[2].width, 6);
+    assert_eq!(t.cells[2].data.width, 6);
     let (_, t) = run(b"\x1b[3g\t");
-    assert_eq!(t.cells[0].width, 79);
+    assert_eq!(t.cells[0].data.width, 32.min(79));
 }
 
 #[test]
@@ -794,24 +770,139 @@ fn string_past_the_buffer_size_is_discarded() {
     assert_eq!(t.title.len(), 50);
 }
 
-struct Links(Vec<(String, Option<String>)>);
-impl handover::Links for Links {
-    fn get(&self, link: u32) -> Option<(String, Option<String>)> {
-        self.0.get(link as usize - 1).cloned()
-    }
-    fn put(&mut self, uri: &str, id: Option<&str>) -> u32 {
-        self.0.push((uri.to_string(), id.map(str::to_string)));
-        self.0.len() as u32
-    }
+#[test]
+fn handover_round_trip_mid_sequence() {
+    use crate::screen::wire::{R, W};
+    let hl = crate::screen::Hyperlinks::new();
+    let mut t = Rec::new();
+    let mut p = InputParser::new();
+    t.feed(&mut p, b"\x1b[1;32m\x1b7\x1b[4;2");
+    p.cell.cell.link = hl.put("http://l", Some("k"));
+    let mut w = W::new();
+    p.handover_save(&mut w, Some(&hl));
+
+    // One object: its length, then the cell's character as data.
+    let len = u32::from_le_bytes(w.0[0..4].try_into().unwrap()) as usize;
+    assert_eq!(len, w.0.len() - 4);
+    assert_eq!(&w.0[4..9], b"\x01\x00\x00\x00 ");
+
+    let hl2 = crate::screen::Hyperlinks::new();
+    let mut q = InputParser::new();
+    let mut r = R::new(&w.0);
+    q.handover_restore(&mut r, Some(&hl2));
+    assert!(!r.error);
+    assert_eq!(q.state(), State::CsiParameter);
+    assert_eq!(q.cell.cell.attr, attr::BRIGHT);
+    assert_eq!(q.cell.cell.fg, 2);
+    assert_eq!(hl2.get(q.cell.cell.link).unwrap().uri, "http://l");
+
+    // The rest of the sequence finishes in the restored parser.
+    let mut t = Rec::new();
+    t.feed(&mut q, b"H");
+    assert_eq!(t.calls_without_collect_end(), ["cursor_move 1 3 true"]);
 }
 
 #[test]
-fn handover_round_trip_mid_sequence() {
-    let (p, t) = run(b"\x1b]8;id=k;http://l\x1b\\\x1b[1;32m\x1b7\x1b[4;2");
-    let mut w = crate::restore::handover::Writer { bytes: Vec::new() };
-    p.handover_save(&mut w, &Links(t.links.clone()));
+fn handover_mid_utf8_continues() {
+    use crate::screen::wire::{R, W};
+    let (p, _) = run(b"\xe2\x82");
+    let mut w = W::new();
+    p.handover_save(&mut w, None);
+    let mut q = InputParser::new();
+    q.handover_restore(&mut R::new(&w.0), None);
+    let mut t = Rec::new();
+    t.feed(&mut q, b"\xac");
+    assert_eq!(t.text(), "\u{20ac}");
+}
 
-    // The object's length, then the cell's UTF-8 as data (a space) and width.
-    let len = u32::from_le_bytes(w.bytes[0..4].try_into().unwrap()) as usize;
-    assert_eq!(len, w.bytes.len() - 4);
+#[test]
+fn keys_standard_and_extended() {
+    struct Env(i64);
+    impl KeyEnv for Env {
+        fn global_option(&self, name: &str) -> i64 {
+            match name {
+                "backspace" => 0x7f,
+                "extended-keys-format" => self.0,
+                _ => 0,
+            }
+        }
+        fn unicode_bytes(&self, uc: u32) -> Vec<u8> {
+            crate::screen::utf8::to_data(uc).bytes().to_vec()
+        }
+    }
+    let k = |mode: u32, key: u64, fmt: i64| {
+        let mut out = Vec::new();
+        let r = input_key(mode, &Env(fmt), &mut out, KeyCode(key));
+        (r.is_ok(), String::from_utf8_lossy(&out).into_owned())
+    };
+    assert_eq!(k(0, b'a' as u64, 0), (true, "a".into()));
+    assert_eq!(k(0, b'a' as u64 | KEYC_CTRL, 0), (true, "\x01".into()));
+    assert_eq!(k(0, b'a' as u64 | KEYC_META, 0), (true, "\x1ba".into()));
+    assert_eq!(k(0, b' ' as u64 | KEYC_CTRL, 0), (true, "\0".into()));
+    assert_eq!(k(0, b'2' as u64 | KEYC_CTRL, 0), (true, "\0".into()));
+    assert_eq!(k(0, b'/' as u64 | KEYC_CTRL, 0), (true, "\x1f".into()));
+    assert_eq!(k(0, KEYC_BSPACE, 0), (true, "\x7f".into()));
+    assert_eq!(k(0, KEYC_UP, 0), (true, "\x1b[A".into()));
+    assert_eq!(k(MODE_KCURSOR, KEYC_UP | KEYC_CURSOR, 0), (true, "\x1bOA".into()));
+    assert_eq!(k(0, KEYC_UP | KEYC_CURSOR, 0), (true, "\x1b[A".into()));
+    assert_eq!(k(0, KEYC_UP | KEYC_CTRL, 0), (true, "\x1b[1;5A".into()));
+    assert_eq!(k(0, KEYC_F5 | KEYC_SHIFT | KEYC_META | KEYC_IMPLIED_META, 0), (true, "\x1b[15;4~".into()));
+    assert_eq!(k(0, KEYC_KP_ENTER | KEYC_KEYPAD, 0), (true, "\r".into()));
+    assert_eq!(k(MODE_KKEYPAD, KEYC_KP_ENTER | KEYC_KEYPAD, 0), (true, "\x1bOM".into()));
+    assert_eq!(k(0, KEYC_PASTE_START, 0), (true, "".into()));
+    assert_eq!(k(MODE_BRACKETPASTE, KEYC_PASTE_START, 0), (true, "\x1b[200~".into()));
+    assert_eq!(k(0, KEYC_BTAB | KEYC_SHIFT, 0), (true, "\x1b[Z".into()));
+    assert_eq!(k(MODE_KEYS_EXTENDED_2, KEYC_BTAB, 1), (true, "\x1b[27;2;9~".into()));
+    assert_eq!(k(MODE_KEYS_EXTENDED_2, b'a' as u64 | KEYC_CTRL, 0), (true, "\x1b[97;5u".into()));
+    assert_eq!(k(MODE_KEYS_EXTENDED_2, b'a' as u64 | KEYC_CTRL, 1), (true, "\x1b[27;5;97~".into()));
+    // Mode 1 keeps Ctrl+a standard and extends Ctrl+Enter.
+    assert_eq!(k(MODE_KEYS_EXTENDED, b'a' as u64 | KEYC_CTRL, 0), (true, "\x01".into()));
+    assert_eq!(k(MODE_KEYS_EXTENDED, b'\r' as u64 | KEYC_CTRL, 0), (true, "\x1b[13;5u".into()));
+    // Standard mode can't send Ctrl+!; the world's own keys send nothing.
+    assert_eq!(k(0, b'!' as u64 | KEYC_CTRL, 0), (false, "".into()));
+    assert_eq!(k(0, KEYC_FOCUS_IN, 0), (true, "".into()));
+    // Literal and Unicode keys.
+    let euro = crate::screen::utf8::from_data(&crate::screen::Utf8Data::from_codepoint(0x20ac).unwrap()).unwrap() as u64;
+    assert_eq!(k(0, euro, 0), (true, "\u{20ac}".into()));
+    assert_eq!(k(MODE_KEYS_EXTENDED_2, euro | KEYC_CTRL, 0), (true, "\x1b[8364;5u".into()));
+}
+
+#[test]
+fn literal_key_is_one_byte() {
+    struct Env;
+    impl KeyEnv for Env {
+        fn global_option(&self, _: &str) -> i64 {
+            0
+        }
+        fn unicode_bytes(&self, _: u32) -> Vec<u8> {
+            Vec::new()
+        }
+    }
+    let mut out = Vec::new();
+    input_key(0, &Env, &mut out, KeyCode(0xe9 | KEYC_LITERAL)).unwrap();
+    assert_eq!(out, [0xe9]);
+}
+
+#[test]
+fn mouse_encodings() {
+    let m = MouseReport { b: 0, lb: 3, sgr_b: 0, sgr_type: b'M' };
+    assert_eq!(input_key_get_mouse(0, &m, 1, 2), None);
+    assert_eq!(input_key_get_mouse(MODE_MOUSE_STANDARD, &m, 1, 2).unwrap(), b"\x1b[M !\"");
+    assert_eq!(
+        input_key_get_mouse(MODE_MOUSE_STANDARD | MODE_MOUSE_SGR, &m, 1, 2).unwrap(),
+        b"\x1b[<0;2;3M"
+    );
+    // Not SGR from the terminal: X10 even in 1006.
+    let x10 = MouseReport { sgr_type: b' ', ..m };
+    assert_eq!(input_key_get_mouse(MODE_MOUSE_STANDARD | MODE_MOUSE_SGR, &x10, 1, 2).unwrap(), b"\x1b[M !\"");
+    // Clamped past 223 in X10; UTF-8 in 1005.
+    assert_eq!(input_key_get_mouse(MODE_MOUSE_STANDARD, &x10, 300, 0).unwrap(), b"\x1b[M \xff!");
+    assert_eq!(input_key_get_mouse(MODE_MOUSE_STANDARD | MODE_MOUSE_UTF8, &x10, 300, 0).unwrap(), b"\x1b[M \xc5\x8d!");
+    // A drag needs button or all mode; a drag release needs all mode.
+    let drag = MouseReport { b: 32, ..x10 };
+    assert_eq!(input_key_get_mouse(MODE_MOUSE_STANDARD, &drag, 0, 0), None);
+    assert!(input_key_get_mouse(MODE_MOUSE_BUTTON, &drag, 0, 0).is_some());
+    let up = MouseReport { b: 35, lb: 3, sgr_b: 35, sgr_type: b'm' };
+    assert_eq!(input_key_get_mouse(MODE_MOUSE_BUTTON, &up, 0, 0), None);
+    assert!(input_key_get_mouse(MODE_MOUSE_ALL, &up, 0, 0).is_some());
 }

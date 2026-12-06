@@ -81,12 +81,8 @@ pub trait Target {
     fn hsize(&self) -> u32;
     /// grid_get_cell on the screen's grid (line counts history).
     fn cell_at(&self, x: u32, line: u32) -> Cell;
-    /// grid_cells_look_equal.
-    fn cells_look_equal(&self, a: &Cell, b: &Cell) -> bool;
-    /// grid_set_tab: the cell drawn for a tab `width` columns wide.
-    fn tab_cell(&self, cell: &Cell, width: u32) -> Cell;
     /// Adds GRID_LINE_* flags to a line of the grid (line counts history; in range).
-    fn line_flags_add(&mut self, line: u32, flags: u32);
+    fn line_flags_add(&mut self, line: u32, flags: i32);
     fn push_title(&mut self);
     fn pop_title(&mut self);
     /// screen_set_title: false (and nothing set) for text that isn't valid UTF-8.
@@ -99,12 +95,6 @@ pub trait Target {
     fn set_cursor_colour(&mut self, colour: i32);
     /// hyperlinks_put on the screen's hyperlinks.
     fn hyperlink(&mut self, uri: &str, id: Option<&str>) -> u32;
-    /// utf8_width: a character's columns, or None where utf8.c says UTF8_ERROR.
-    fn char_width(&self, c: char) -> Option<u8>;
-    /// colour_parseX11: -1 for a colour it doesn't know.
-    fn parse_x11(&self, text: &str) -> i32;
-    /// colour_force_rgb: -1 for one with no RGB.
-    fn force_rgb(&self, colour: i32) -> i32;
 
     // --- The pane or popup (S3, S4, S6) ---
     /// input.c's `wp != NULL`: a pane, not a popup or copy mode's backing screen.

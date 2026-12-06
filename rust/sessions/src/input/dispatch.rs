@@ -2,6 +2,8 @@
 //! input_csi_dispatch and its helpers for modes, window operations and SGR).
 
 use super::consts::*;
+use crate::screen::colour::{attr, join_rgb, COLOUR_FLAG_256};
+use crate::screen::grid::{line_flag, DEFAULT_CELL};
 use super::{InputParser, Param, Target, INPUT_DISCARD, INPUT_LAST};
 use crate::objects::pane::{Theme, PANE_REDRAW, PANE_THEMECHANGED};
 
@@ -189,7 +191,7 @@ impl InputParser {
         loop {
             if !has_content {
                 let gc = t.cell_at(cx, line);
-                if gc.width != 1 || gc.data != b' ' as u32 || !t.cells_look_equal(&gc, &first) {
+                if gc.data.size != 1 || gc.data.data[0] != b' ' || !gc.looks_equal(&first) {
                     has_content = true;
                 }
             }
@@ -203,13 +205,13 @@ impl InputParser {
         }
 
         let width = cx - t.cx();
-        // sizeof gc.data.data: a tab cell holds at most 32 columns of spaces.
-        if has_content || width > 32 {
+        // A tab cell holds at most UTF8_SIZE columns of spaces.
+        if has_content || width as usize > crate::screen::utf8::UTF8_SIZE {
             t.set_cx(cx);
         } else {
-            let gc = t.cell_at(t.cx(), line);
-            let tab = t.tab_cell(&gc, width);
-            t.collect_add(&tab);
+            let mut gc = t.cell_at(t.cx(), line);
+            gc.set_tab(width);
+            t.collect_add(&gc);
         }
     }
 
@@ -245,10 +247,10 @@ impl InputParser {
             Esc::Decsc => self.save_state(t),
             Esc::Decrc => self.restore_state(t),
             Esc::Decaln => t.alignment_test(),
-            Esc::DecdhlTop => t.line_size(GRID_LINE_DOUBLE_TOP),
-            Esc::DecdhlBottom => t.line_size(GRID_LINE_DOUBLE_BOTTOM),
+            Esc::DecdhlTop => t.line_size(line_flag::DOUBLE_TOP as u32),
+            Esc::DecdhlBottom => t.line_size(line_flag::DOUBLE_BOTTOM as u32),
             Esc::Decswl => t.line_size(0),
-            Esc::Decdwl => t.line_size(GRID_LINE_DOUBLE_WIDTH),
+            Esc::Decdwl => t.line_size(line_flag::DOUBLE_WIDTH as u32),
             Esc::Scsg0On => self.cell.g0set = 1,
             Esc::Scsg0Off => self.cell.g0set = 0,
             Esc::Scsg1On => self.cell.g1set = 1,
@@ -468,12 +470,11 @@ impl InputParser {
         }
         let set = if self.cell.set == 0 { self.cell.g0set } else { self.cell.g1set };
         if set == 1 {
-            self.cell.cell.attr |= GRID_ATTR_CHARSET;
+            self.cell.cell.attr |= attr::CHARSET;
         } else {
-            self.cell.cell.attr &= !GRID_ATTR_CHARSET;
+            self.cell.cell.attr &= !attr::CHARSET;
         }
-        self.cell.cell.data = self.last.char().map_or(b' ' as u32, |c| c as u32);
-        self.cell.cell.width = self.last.width;
+        self.cell.cell.data.copy_from(&self.last);
         for _ in 0..n.max(0) {
             t.collect_add(&self.cell.cell);
         }
@@ -760,7 +761,7 @@ impl InputParser {
         if !ok(r) || !ok(g) || !ok(b) {
             return false;
         }
-        let c = colour_join_rgb(r as u8, g as u8, b as u8);
+        let c = join_rgb(r as u8, g as u8, b as u8);
         let gc = &mut self.cell.cell;
         match fgbg {
             38 => gc.fg = c,
@@ -801,14 +802,14 @@ impl InputParser {
             }
             let style = match p[1] {
                 0 => 0,
-                1 => GRID_ATTR_UNDERSCORE,
-                2 => GRID_ATTR_UNDERSCORE_2,
-                3 => GRID_ATTR_UNDERSCORE_3,
-                4 => GRID_ATTR_UNDERSCORE_4,
-                5 => GRID_ATTR_UNDERSCORE_5,
+                1 => attr::UNDERSCORE,
+                2 => attr::UNDERSCORE_2,
+                3 => attr::UNDERSCORE_3,
+                4 => attr::UNDERSCORE_4,
+                5 => attr::UNDERSCORE_5,
                 _ => return,
             };
-            gc.attr &= !GRID_ATTR_ALL_UNDERSCORE;
+            gc.attr &= !attr::ALL_UNDERSCORE;
             gc.attr |= style;
             return;
         }
@@ -886,34 +887,34 @@ impl InputParser {
                     *gc = DEFAULT_CELL;
                     gc.link = link;
                 }
-                1 => gc.attr |= GRID_ATTR_BRIGHT,
-                2 => gc.attr |= GRID_ATTR_DIM,
-                3 => gc.attr |= GRID_ATTR_ITALICS,
+                1 => gc.attr |= attr::BRIGHT,
+                2 => gc.attr |= attr::DIM,
+                3 => gc.attr |= attr::ITALICS,
                 4 => {
-                    gc.attr &= !GRID_ATTR_ALL_UNDERSCORE;
-                    gc.attr |= GRID_ATTR_UNDERSCORE;
+                    gc.attr &= !attr::ALL_UNDERSCORE;
+                    gc.attr |= attr::UNDERSCORE;
                 }
-                5 | 6 => gc.attr |= GRID_ATTR_BLINK,
-                7 => gc.attr |= GRID_ATTR_REVERSE,
-                8 => gc.attr |= GRID_ATTR_HIDDEN,
-                9 => gc.attr |= GRID_ATTR_STRIKETHROUGH,
+                5 | 6 => gc.attr |= attr::BLINK,
+                7 => gc.attr |= attr::REVERSE,
+                8 => gc.attr |= attr::HIDDEN,
+                9 => gc.attr |= attr::STRIKETHROUGH,
                 21 => {
-                    gc.attr &= !GRID_ATTR_ALL_UNDERSCORE;
-                    gc.attr |= GRID_ATTR_UNDERSCORE_2;
+                    gc.attr &= !attr::ALL_UNDERSCORE;
+                    gc.attr |= attr::UNDERSCORE_2;
                 }
-                22 => gc.attr &= !(GRID_ATTR_BRIGHT | GRID_ATTR_DIM),
-                23 => gc.attr &= !GRID_ATTR_ITALICS,
-                24 => gc.attr &= !GRID_ATTR_ALL_UNDERSCORE,
-                25 => gc.attr &= !GRID_ATTR_BLINK,
-                27 => gc.attr &= !GRID_ATTR_REVERSE,
-                28 => gc.attr &= !GRID_ATTR_HIDDEN,
-                29 => gc.attr &= !GRID_ATTR_STRIKETHROUGH,
+                22 => gc.attr &= !(attr::BRIGHT | attr::DIM),
+                23 => gc.attr &= !attr::ITALICS,
+                24 => gc.attr &= !attr::ALL_UNDERSCORE,
+                25 => gc.attr &= !attr::BLINK,
+                27 => gc.attr &= !attr::REVERSE,
+                28 => gc.attr &= !attr::HIDDEN,
+                29 => gc.attr &= !attr::STRIKETHROUGH,
                 30..=37 => gc.fg = n - 30,
                 39 => gc.fg = 8,
                 40..=47 => gc.bg = n - 40,
                 49 => gc.bg = 8,
-                53 => gc.attr |= GRID_ATTR_OVERLINE,
-                55 => gc.attr &= !GRID_ATTR_OVERLINE,
+                53 => gc.attr |= attr::OVERLINE,
+                55 => gc.attr &= !attr::OVERLINE,
                 59 => gc.us = 8,
                 90..=97 => gc.fg = n,
                 100..=107 => gc.bg = n - 10,

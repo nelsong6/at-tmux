@@ -28,6 +28,9 @@ pub mod target;
 #[cfg(test)]
 mod tests;
 
+use crate::screen::colour::attr;
+use crate::screen::grid::DEFAULT_CELL;
+use crate::screen::utf8::{Utf8Data, Utf8State};
 use consts::*;
 pub use requests::{request_cancel, request_reply, RequestReply};
 pub use target::Target;
@@ -250,104 +253,6 @@ fn transition(state: State, ch: u8) -> (Handler, Option<State>) {
     }
 }
 
-/// A UTF-8 character as utf8.c holds one while reading it (struct utf8_data): the bytes, how
-/// many it will have and has, and its width (0xff once a byte shows it invalid).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Utf8 {
-    pub data: [u8; 4],
-    pub size: u8,
-    pub have: u8,
-    pub width: u8,
-}
-
-/// utf8_open / utf8_append's answers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Utf8State {
-    More,
-    Done,
-    Error,
-}
-
-impl Utf8 {
-    /// utf8_set: one ASCII character.
-    fn one(ch: u8) -> Utf8 {
-        Utf8 { data: [ch, 0, 0, 0], size: 1, have: 1, width: 1 }
-    }
-
-    fn bytes(&self) -> &[u8] {
-        &self.data[..self.size.min(4) as usize]
-    }
-
-    /// The character, if the bytes are one.
-    fn char(&self) -> Option<char> {
-        std::str::from_utf8(self.bytes()).ok()?.chars().next()
-    }
-
-    /// utf8_open: a lead byte starts a character of 2 to 4 bytes.
-    fn open(&mut self, ch: u8, target: &dyn Target) -> Utf8State {
-        *self = Utf8::default();
-        self.size = match ch {
-            0xc2..=0xdf => 2,
-            0xe0..=0xef => 3,
-            0xf0..=0xf4 => 4,
-            _ => return Utf8State::Error,
-        };
-        self.append(ch, target);
-        Utf8State::More
-    }
-
-    /// utf8_append: done when the last byte arrives, an error if a byte wasn't a continuation
-    /// or the character has no width.
-    fn append(&mut self, ch: u8, target: &dyn Target) -> Utf8State {
-        if self.have != 0 && (ch & 0xc0) != 0x80 {
-            self.width = 0xff;
-        }
-        self.data[self.have as usize] = ch;
-        self.have += 1;
-        if self.have != self.size {
-            return Utf8State::More;
-        }
-        if self.width == 0xff {
-            return Utf8State::Error;
-        }
-        match self.char().and_then(|c| target.char_width(c)) {
-            Some(width) => {
-                self.width = width;
-                Utf8State::Done
-            }
-            None => Utf8State::Error,
-        }
-    }
-}
-
-/// utf8_isvalid: printable ASCII and whole UTF-8 characters only.
-fn utf8_is_valid(s: &[u8], target: &dyn Target) -> bool {
-    let mut i = 0;
-    while i < s.len() {
-        let mut ud = Utf8::default();
-        if ud.open(s[i], target) == Utf8State::More {
-            let mut more = Utf8State::More;
-            while more == Utf8State::More {
-                i += 1;
-                if i >= s.len() {
-                    break;
-                }
-                more = ud.append(s[i], target);
-            }
-            if more == Utf8State::Done {
-                i += 1;
-                continue;
-            }
-            return false;
-        }
-        if s[i] < 0x20 || s[i] > 0x7e {
-            return false;
-        }
-        i += 1;
-    }
-    true
-}
-
 /// The cell being written and the character sets (struct input_cell).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InputCell {
@@ -401,11 +306,11 @@ pub struct InputParser {
 
     params: Vec<Param>,
 
-    pub(crate) utf8data: Utf8,
+    pub(crate) utf8data: Utf8Data,
     pub(crate) utf8started: bool,
 
     pub(crate) ch: u8,
-    pub(crate) last: Utf8,
+    pub(crate) last: Utf8Data,
 
     pub(crate) state: State,
     pub(crate) flags: u32,
@@ -439,10 +344,10 @@ impl InputParser {
             input_space: INPUT_BUF_START,
             input_end: End::St,
             params: Vec::new(),
-            utf8data: Utf8::default(),
+            utf8data: Utf8Data::default(),
             utf8started: false,
             ch: 0,
-            last: Utf8::default(),
+            last: Utf8Data::default(),
             state: State::Ground,
             flags: 0,
             requests: Default::default(),
@@ -634,8 +539,9 @@ impl InputParser {
     /// input_stop_utf8: a character cut short is written as U+FFFD.
     fn stop_utf8(&mut self, t: &mut dyn Target) {
         if self.utf8started {
-            self.cell.cell.data = 0xfffd;
-            self.cell.cell.width = 1;
+            let mut rc = Utf8Data { size: 3, have: 3, width: 1, ..Utf8Data::default() };
+            rc.data[..3].copy_from_slice(b"\xef\xbf\xbd");
+            self.cell.cell.data.copy_from(&rc);
             t.collect_add(&self.cell.cell);
         }
         self.utf8started = false;
@@ -647,17 +553,16 @@ impl InputParser {
         self.stop_utf8(t);
         let set = if self.cell.set == 0 { self.cell.g0set } else { self.cell.g1set };
         if set == 1 {
-            self.cell.cell.attr |= GRID_ATTR_CHARSET;
+            self.cell.cell.attr |= attr::CHARSET;
         } else {
-            self.cell.cell.attr &= !GRID_ATTR_CHARSET;
+            self.cell.cell.attr &= !attr::CHARSET;
         }
-        self.cell.cell.data = self.ch as u32;
-        self.cell.cell.width = 1;
+        self.cell.cell.data.set(self.ch);
         t.collect_add(&self.cell.cell);
 
-        self.last = Utf8::one(self.ch);
+        self.last.copy_from(&self.cell.cell.data);
         self.flags |= INPUT_LAST;
-        self.cell.cell.attr &= !GRID_ATTR_CHARSET;
+        self.cell.cell.attr &= !attr::CHARSET;
     }
 
     /// input_intermediate.
@@ -702,12 +607,12 @@ impl InputParser {
 
         if !self.utf8started {
             self.utf8started = true;
-            if self.utf8data.open(self.ch, t) != Utf8State::More {
+            if self.utf8data.open(self.ch) != Utf8State::More {
                 self.stop_utf8(t);
             }
             return;
         }
-        match self.utf8data.append(self.ch, t) {
+        match self.utf8data.append(self.ch) {
             Utf8State::More => return,
             Utf8State::Error => {
                 self.stop_utf8(t);
@@ -717,12 +622,10 @@ impl InputParser {
         }
         self.utf8started = false;
 
-        let ud = self.utf8data;
-        self.cell.cell.data = ud.char().map_or(0xfffd, |c| c as u32);
-        self.cell.cell.width = ud.width;
+        self.cell.cell.data.copy_from(&self.utf8data);
         t.collect_add(&self.cell.cell);
 
-        self.last = ud;
+        self.last.copy_from(&self.cell.cell.data);
         self.flags |= INPUT_LAST;
     }
 

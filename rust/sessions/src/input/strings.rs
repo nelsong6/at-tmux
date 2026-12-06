@@ -5,7 +5,10 @@
 
 use super::consts::*;
 use super::requests::Kind;
-use super::{base64, utf8_is_valid, End, InputParser, Target, INPUT_DISCARD};
+use super::{base64, End, InputParser, Target, INPUT_DISCARD};
+use crate::screen::colour::{self, colour_default, split_rgb, COLOUR_FLAG_256};
+use crate::screen::grid::line_flag;
+use crate::screen::utf8;
 use crate::objects::pane::{PANE_STYLECHANGED, PANE_THEMECHANGED};
 
 /// The prefix of a DCS passed through to the terminals.
@@ -106,7 +109,7 @@ impl InputParser {
             }
             4 => self.osc_4(t, p),
             7 => {
-                if utf8_is_valid(p, t) {
+                if utf8::isvalid(p) {
                     let path = String::from_utf8_lossy(p).into_owned();
                     let changed = t.path().as_deref() != Some(path.as_str());
                     t.set_path(&path);
@@ -142,11 +145,11 @@ impl InputParser {
         c: i32,
         end: End,
     ) {
-        let c = if c != -1 { t.force_rgb(c) } else { c };
+        let c = if c != -1 { colour::force_rgb(c) } else { c };
         if c == -1 {
             return;
         }
-        let (r, g, b) = colour_split_rgb(c);
+        let (r, g, b) = split_rgb(c);
         let end = match end {
             End::Bel => "\x07",
             End::St => "\x1b\\",
@@ -188,7 +191,7 @@ impl InputParser {
                 }
                 continue;
             }
-            let c = t.parse_x11(value);
+            let c = colour::parse_x11(value);
             if c == -1 {
                 continue;
             }
@@ -243,13 +246,13 @@ impl InputParser {
             let mut c = t.fg_control_client();
             if c == -1 {
                 let d = t.default_fg();
-                c = if colour_is_default(d) { t.pane_fg() } else { d };
+                c = if colour_default(d) { t.pane_fg() } else { d };
             }
             let end = self.input_end;
             self.osc_colour_reply(t, true, 10, 0, c, end);
             return;
         }
-        let c = t.parse_x11(&String::from_utf8_lossy(p));
+        let c = colour::parse_x11(&String::from_utf8_lossy(p));
         if c == -1 {
             return;
         }
@@ -273,7 +276,7 @@ impl InputParser {
             self.osc_colour_reply(t, true, 11, 0, c, end);
             return;
         }
-        let c = t.parse_x11(&String::from_utf8_lossy(p));
+        let c = colour::parse_x11(&String::from_utf8_lossy(p));
         if c == -1 {
             return;
         }
@@ -321,7 +324,7 @@ impl InputParser {
             }
             return;
         }
-        let c = t.parse_x11(&String::from_utf8_lossy(p));
+        let c = colour::parse_x11(&String::from_utf8_lossy(p));
         if c == -1 {
             return;
         }
@@ -336,8 +339,8 @@ impl InputParser {
             return;
         }
         match p.first() {
-            Some(b'A') => t.line_flags_add(line, GRID_LINE_START_PROMPT),
-            Some(b'C') => t.line_flags_add(line, GRID_LINE_START_OUTPUT),
+            Some(b'A') => t.line_flags_add(line, line_flag::START_PROMPT),
+            Some(b'C') => t.line_flags_add(line, line_flag::START_OUTPUT),
             _ => {}
         }
     }
@@ -467,7 +470,7 @@ impl InputParser {
         if t.pane_option("allow-rename") == 0 {
             return;
         }
-        if !utf8_is_valid(&self.input, t) {
+        if !utf8::isvalid(&self.input) {
             return;
         }
         if self.input.is_empty() {
@@ -477,11 +480,6 @@ impl InputParser {
             t.rename_tab(Some(&name));
         }
     }
-}
-
-/// COLOUR_DEFAULT: 8 (default) or 9 (terminal).
-fn colour_is_default(c: i32) -> bool {
-    c == 8 || c == 9
 }
 
 /// strtol(s, &end, 10) as OSC 4 and 104 use it: leading spaces and a sign allowed, no digits
