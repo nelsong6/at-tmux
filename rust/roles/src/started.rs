@@ -1846,18 +1846,16 @@ pub fn register(core: &mut Core) {
     core.registry.waiters.push(Box::new(RoleWaiter));
     core.objects.process_owners.push(owner);
     core.registry.pane_line = Some(pane_line);
+    // A successor that died before it was up: its asker carries on, and nothing else of the
+    // core handles the exit (the C's EVENT_CHILD_EXITING answered).
+    core.registry.child_exiting.push(revert);
     core.registry.listen(Box::new(|core, event| match event {
         // A tool connected: a role ready once it connects is up now.
         Event::ToolConnected { pid } => {
             let tells = record(core).connected(*pid);
             deliver(core, tells);
         }
-        Event::ChildExited { pid, status } => {
-            // A successor that died before it was up: its asker carries on.
-            if !revert(core, *pid, *status) {
-                died(core, *pid, *status);
-            }
-        }
+        Event::ChildExited { pid, status } => died(core, *pid, *status),
         Event::PaneExited(pane) => pane_exited(core, *pane),
         Event::PaneSpawned { pane, pid } => pane_spawned(core, *pane, *pid),
         Event::PaneGone(pane) => pane_gone(core, *pane),
