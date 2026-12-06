@@ -331,8 +331,11 @@ fn text_or_none(s: &str) -> Option<String> {
 /// frame its reader already handed the loop and the loop hasn't handled would be lost with
 /// this build, so then every client is read again and the move waits a pass: why, or None.
 pub fn quiet_clients(core: &mut crate::Core) -> Option<String> {
+    // No connection is accepted either: one being accepted, or given to the loop and not yet
+    // handled, holds the move a pass like a client's frame.
+    let connecting = core.server.listener.as_mut().is_some_and(|l| l.pause());
     let clients: Vec<ClientId> = core.clients.keys().copied().collect();
-    let mut sending = None;
+    let mut sending = connecting.then(|| "a client is connecting".to_string());
     for &c in &clients {
         let Some(cl) = core.clients.get_mut(&c) else { continue };
         let name = cl.name.clone();
@@ -343,6 +346,9 @@ pub fn quiet_clients(core: &mut crate::Core) -> Option<String> {
         }
     }
     if sending.is_some() {
+        if let Some(l) = core.server.listener.as_mut() {
+            l.resume();
+        }
         for c in clients {
             if let Some(peer) = core.clients.get_mut(&c).and_then(|cl| cl.peer.as_mut()) {
                 let _ = peer.conn.resume_reading();

@@ -412,7 +412,12 @@ fn outlet() -> crate::command::queue::Outlet {
 /// One input from the platform, to whoever owns it.
 pub fn handle(core: &mut Core, input: Input) {
     match input {
-        Input::Connected(conn) => accept(core, conn),
+        Input::Connected(conn) => {
+            if let Some(l) = core.server.listener.as_mut() {
+                l.connection_handled();
+            }
+            accept(core, conn)
+        }
         Input::ClientFrame(id, bytes) => {
             let Some(c) = core.server.sources.get(&id).copied() else { return };
             if let Some(peer) = core.clients.get_mut(&c).and_then(|cl| cl.peer.as_mut()) {

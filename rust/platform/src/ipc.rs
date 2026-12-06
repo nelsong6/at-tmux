@@ -245,6 +245,18 @@ impl Listener {
         self.os.resume();
     }
 
+    /// Stops accepting before a move, leaving the listener open: a client connecting from
+    /// here waits for the new build. Whether a connection is still being accepted or waits in
+    /// the loop's queue unhandled; the move then waits a pass ([`Listener::resume`]).
+    pub fn pause(&mut self) -> bool {
+        self.os.pause()
+    }
+
+    /// The loop has handled one of the connections it was given (its `Connected`).
+    pub fn connection_handled(&mut self) {
+        self.os.connection_handled();
+    }
+
     /// The new build: serves the pipes the old one handed over (win32_ipc_import).
     pub fn import(label: &str, handoff: &ListenerHandoff, to_loop: Sender<Input>) -> std::io::Result<Listener> {
         Ok(Listener { label: label.to_owned(), os: os::Listener::import(label, handoff, to_loop)? })
@@ -571,6 +583,10 @@ mod os {
     struct Shared {
         running: AtomicBool,
         port: AtomicU16,
+        /// Connections being verified (begun, not yet ended) and handed to the loop.
+        begun: std::sync::atomic::AtomicU64,
+        ended: std::sync::atomic::AtomicU64,
+        handed: std::sync::atomic::AtomicU64,
         /// Wakes the accept threads (an event).
         shutdown: OwnedHandle,
     }
@@ -582,6 +598,8 @@ mod os {
         tcp: Option<TcpListener>,
         to_loop: Sender<Input>,
         accept: Option<std::thread::JoinHandle<()>>,
+        /// The connections the loop has handled (see Shared's handed).
+        handled: u64,
     }
 
     /// Waits for clients on a pipe, gives each "port:nonce\n" and disconnects, until woken.
@@ -635,27 +653,55 @@ mod os {
     }
 
     /// Accepts loopback connections; each proves itself with a nonce on a thread of its own.
+    /// It accepts only once the listener has a connection waiting (WSAPoll) and it is still
+    /// running, so stopping it takes none: one not accepted waits for whoever holds the listener
+    /// next (the new build, in a move).
     fn accept_thread(tcp: TcpListener, shared: Arc<Shared>, to_loop: Sender<Input>) {
-        for stream in tcp.incoming() {
-            if !shared.running.load(Ordering::SeqCst) {
-                return;
+        loop {
+            match listener_readable(&tcp, 100) {
+                _ if !shared.running.load(Ordering::SeqCst) => return,
+                Ok(false) => continue,
+                Ok(true) => {}
+                Err(_) => return,
             }
-            let Ok(stream) = stream else { continue };
+            let Ok((stream, _)) = tcp.accept() else { continue };
+            shared.begun.fetch_add(1, Ordering::SeqCst);
             let to_loop = to_loop.clone();
-            let _ = std::thread::Builder::new()
+            let auth = shared.clone();
+            let spawned = std::thread::Builder::new()
                 .name("ordos-auth".into())
                 .stack_size(64 * 1024)
                 .spawn(move || {
                     if let Some(conn) = verify(stream) {
+                        auth.handed.fetch_add(1, Ordering::SeqCst);
                         let _ = to_loop.send(Input::Connected(conn));
                     }
+                    auth.ended.fetch_add(1, Ordering::SeqCst);
                 });
+            if spawned.is_err() {
+                shared.ended.fetch_add(1, Ordering::SeqCst);
+            }
         }
+    }
+
+    /// Whether the listener has a connection to accept within `ms` (WSAPoll).
+    fn listener_readable(l: &TcpListener, ms: i32) -> std::io::Result<bool> {
+        use windows_sys::Win32::Networking::WinSock::{WSAPoll, POLLRDNORM, WSAPOLLFD};
+        let mut fd = WSAPOLLFD { fd: l.as_raw_socket() as usize, events: POLLRDNORM as i16, revents: 0 };
+        // SAFETY: one poll descriptor for a socket this listener owns.
+        let n = unsafe { WSAPoll(&mut fd, 1, ms) };
+        if n < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(n > 0)
     }
 
     /// Reads the client's line a byte at a time (nothing past it is taken) and checks its nonce.
     fn verify(mut stream: TcpStream) -> Option<Connection> {
         let _ = stream.set_nonblocking(false);
+        // A client sends its line as it connects; one that doesn't is dropped, so it can't hold
+        // a move that waits for connections being accepted.
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
         let mut line = Vec::new();
         let mut b = [0u8; 1];
         while line.len() < 255 {
@@ -666,6 +712,7 @@ mod os {
             }
         }
         let low = verify_line(&String::from_utf8_lossy(&line))?;
+        let _ = stream.set_read_timeout(None);
         Some(Connection::new(stream, low, None))
     }
 
@@ -703,7 +750,7 @@ mod os {
             Ok(())
         }
 
-        /// Stops the pipe threads, leaving the pipes open.
+        /// Stops the pipe threads and the accept thread, leaving the pipes and listener open.
         fn stop_threads(&mut self) {
             self.shared.running.store(false, Ordering::SeqCst);
             // SAFETY: wakes every waiting pipe thread.
@@ -713,6 +760,20 @@ mod os {
                     let _ = t.join();
                 }
             }
+            if let Some(t) = self.accept.take() {
+                let _ = t.join();
+            }
+        }
+
+        pub fn pause(&mut self) -> bool {
+            self.stop_threads();
+            let s = &self.shared;
+            s.begun.load(Ordering::SeqCst) != s.ended.load(Ordering::SeqCst)
+                || s.handed.load(Ordering::SeqCst) != self.handled
+        }
+
+        pub fn connection_handled(&mut self) {
+            self.handled += 1;
         }
 
         fn make_low_pipe(&mut self) {
@@ -728,7 +789,14 @@ mod os {
                 .ok_or_else(win::last_error)?;
             Ok(Listener {
                 label: label.to_owned(),
-                shared: Arc::new(Shared { running: AtomicBool::new(false), port: AtomicU16::new(0), shutdown }),
+                shared: Arc::new(Shared {
+                    running: AtomicBool::new(false),
+                    port: AtomicU16::new(0),
+                    begun: Default::default(),
+                    ended: Default::default(),
+                    handed: Default::default(),
+                    shutdown,
+                }),
                 pipes: [
                     PipeListener { pipe: None, low: false, thread: None },
                     PipeListener { pipe: None, low: true, thread: None },
@@ -736,6 +804,7 @@ mod os {
                 tcp: None,
                 to_loop,
                 accept: None,
+                handled: 0,
             })
         }
 
@@ -1003,6 +1072,12 @@ mod os {
     }
 
     impl Listener {
+        pub fn pause(&mut self) -> bool {
+            false
+        }
+
+        pub fn connection_handled(&mut self) {}
+
         fn start(&mut self) -> std::io::Result<()> {
             if self.accept.is_none() {
                 if let Some(l) = &self.listener {
