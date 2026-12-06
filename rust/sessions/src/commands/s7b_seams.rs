@@ -494,7 +494,7 @@ pub fn popup_modify(core: &mut Core, c: ClientId, title: &str, style: Option<&st
 pub struct PopupSpec {
     pub flags: i32,
     pub lines: i32,
-    /// The waiting item the popup holds until it closes.
+    /// The waiting item the popup holds until it closes, when it continues it (popup_free).
     pub item: u64,
     pub px: u32,
     pub py: u32,
@@ -549,9 +549,10 @@ pub struct MenuSpec {
     pub border_style: Option<String>,
 }
 
-/// A menu's width once its entries are measured (menu_create and menu_add_item's width).
-pub fn menu_width(core: &Core, spec: &MenuSpec) -> u32 {
-    todo!("S8b: menu_add_item's width")
+/// A menu's count and width once its entries are added as menu_add_item adds them (names
+/// expanded against the item's target, one expanding to nothing left out).
+pub fn menu_measure(core: &Core, item: &Item, spec: &MenuSpec) -> (u32, u32) {
+    todo!("S8b: menu_add_item's count and width")
 }
 
 /// menu_display: Err when it can't open (the item then doesn't wait).
