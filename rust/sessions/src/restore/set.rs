@@ -158,8 +158,8 @@ pub struct Job {
     pub shells: String,
     pub files: Vec<PathBuf>,
     pub snaps: Vec<Snap>,
-    /// The command that started it, which waits for its end.
-    pub item: Option<u64>,
+    /// The command that started it, which waits for its end, and its client.
+    pub item: Option<(u64, Option<ClientId>)>,
     /// Commands held while it runs (session_set_hold).
     pub held: Vec<u64>,
     /// Restoring the set offered.
@@ -1332,11 +1332,11 @@ pub fn plan(
     let shown = show.clone().or_else(|| made.first().cloned());
     if let (Some(c), Some(s)) = (client, &shown) {
         steps.push(Step {
-            requests: vec![R::ClientSwitch(l::ClientSwitch {
+            requests: vec![R::ClientSwitch(Box::new(l::ClientSwitch {
                 client: target(l::target::Target::Client(l::ClientId { name: c.to_string() })),
                 target: session_named(s),
                 ..Default::default()
-            })],
+            }))],
             window: None,
             select: None,
         });
@@ -1382,8 +1382,8 @@ pub fn reopen(core: &mut crate::Core, show: bool) -> Result<Vec<Action>, String>
     }
     let session = core.sessions.values().find(|s| s.name == f[1]).map(|s| s.id);
     let base = options::get_number(core, Place::GlobalSession, "base-index") as u32;
-    let base_pane = options::get_number(core, Place::GlobalTab, "pane-base-index");
-    let pane = (strtoll(&f[7]) + base_pane - base_pane).max(0) as u32;
+    // Its place among the panes (the C added pane-base-index to make a target).
+    let pane = strtoll(&f[7]).max(0) as u32;
     let actions = reopen_requests(
         &f,
         session.map(|s| core.sessions[&s].tabs.keys().copied().collect()),
@@ -1458,10 +1458,10 @@ pub fn reopen_requests(f: &[String], indexes: Option<Vec<u32>>, base: u32, show:
         actions.push(Action::Request(kill(l::KillKind::KillTab, tab_in(name, p))));
     }
     if show {
-        actions.push(Action::Request(R::ClientSwitch(l::ClientSwitch {
+        actions.push(Action::Request(R::ClientSwitch(Box::new(l::ClientSwitch {
             target: session_named(name),
             ..Default::default()
-        })));
+        }))));
     }
     actions
 }
@@ -1554,7 +1554,7 @@ fn job_start(
     files: Vec<PathBuf>,
     replace: Option<SessionId>,
     client: Option<ClientId>,
-    item: Option<u64>,
+    item: Option<(u64, Option<ClientId>)>,
     silent: bool,
 ) {
     let replace = replace.filter(|&s| lone_shell(core, s));
@@ -1752,13 +1752,10 @@ fn job_end(core: &mut crate::Core, done: bool) {
             offer_soon(core); // the restore the hold kept
         }
     }
-    if let Some(id) = job.item {
-        if done && problem {
-            Queue::with_item(core, id, |item| {
-                if !item.client.is_some_and(|_| false) {
-                    item.error(&result);
-                }
-            });
+    if let Some((id, item_client)) = job.item {
+        let dead = item_client.is_some_and(|c| seams::client_dead(core, c));
+        if done && problem && !dead {
+            Queue::with_item(core, id, |item| item.error(&result));
         }
         Queue::continue_item(core, id);
     }
@@ -1792,8 +1789,14 @@ pub fn start_failed(core: &mut crate::Core, cause: &str) {
 
 /// session_set_restore: rebuild saved servers (snapshot files, a relative path under
 /// @session-set-dir) in this server, beside its own sessions, and show them on `client`. This
-/// starts the restore and returns: `item`, if given, waits until it has ended.
-pub fn restore(core: &mut crate::Core, paths: &[String], client: Option<ClientId>, item: Option<u64>) -> Result<(), String> {
+/// starts the restore and returns: `item` (its number and client), if given, waits until it
+/// has ended.
+pub fn restore(
+    core: &mut crate::Core,
+    paths: &[String],
+    client: Option<ClientId>,
+    item: Option<(u64, Option<ClientId>)>,
+) -> Result<(), String> {
     let dir = dir(core).ok_or("@session-set-dir is not set")?;
     if state(core).job.is_some() {
         return Err(status(core));

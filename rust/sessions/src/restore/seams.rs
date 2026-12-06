@@ -36,7 +36,7 @@ pub fn socket_path(core: &crate::Core) -> String {
 /// Some(0) until the next message, Some(-1) until a key), as session-set.c showed its
 /// progress (S8b).
 pub fn status_message(core: &mut crate::Core, client: ClientId, text: &str, delay: Option<i64>, ignore_keys: bool) {
-    todo!("S8b: status_message_set({client}, {text})")
+    todo!("S8b: status_message_set({client:?}, {text})")
 }
 
 /// A tab's layout as text, its unzoomed one when `saved` (S3: layout_dump).
