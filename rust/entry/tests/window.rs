@@ -115,6 +115,10 @@ const TESTS: &[Test] = &[
         a_hand_over_with_a_pane_mid_flood,
     ),
     (
+        "a_window_draws_after_its_sessions_move",
+        a_window_draws_after_its_sessions_move,
+    ),
+    (
         "raise_window_tells_the_running_window",
         raise_window_tells_the_running_window,
     ),
@@ -1361,6 +1365,64 @@ fn a_hand_over_with_a_pane_mid_flood() {
         );
         std::thread::sleep(Duration::from_millis(100));
     }
+}
+
+/// A window attached while the sessions role moves to a new build stays attached and drawn on:
+/// a line typed into it after the move runs in its pane and is drawn in it (ORD-45: across
+/// the v5 bridge the window kept its connection and its keys reached the pane, but nothing
+/// was drawn on it again).
+fn a_window_draws_after_its_sessions_move() {
+    let exe = std::path::PathBuf::from(env!("CARGO_BIN_EXE_ordos-dev"));
+    let here = exe.parent().unwrap();
+    let world = World::start("window-after-move", "");
+    let b = world.dir.join("b");
+    std::fs::create_dir_all(&b).unwrap();
+    let ordos = if cfg!(windows) { "ordos.exe" } else { "ordos" };
+    copy_program(&exe, &b.join(ordos));
+    if cfg!(windows) {
+        for beside in ["conpty.dll", "OpenConsole.exe"] {
+            std::fs::copy(here.join(beside), b.join(beside))
+                .unwrap_or_else(|e| panic!("{beside} beside {}: {e}", exe.display()));
+        }
+    }
+    let mut window = Window::attach(&world, 80, 24);
+    window.until("the window drawn", drawn);
+    window.until("a prompt", prompted);
+    window.text_key("echo before-move");
+    window.named_key(NamedKey::KeyEnter);
+    window.until("the line typed before the move", |g| has_line(g, "before-move"));
+    let old = world.pid().unwrap();
+
+    let answer = move_window(&world, &b, "", None, &["sessions"])
+        .recv_timeout(WAIT)
+        .expect("the move answered");
+    let (tx, rx) = mpsc::channel();
+    let label = world.name.clone();
+    let id = answer.r#move;
+    std::thread::spawn(move || {
+        let whole = at_language::World::connect(&label)
+            .map_err(|e| format!("connect: {e:?}"))
+            .and_then(|tool| {
+                tool.ordos_wait_move(at_language::OrdosWaitMove { r#move: id })
+                    .map_err(|e| format!("wait-move: {e:?}"))
+            });
+        let _ = tx.send(whole);
+    });
+    let whole = rx
+        .recv_timeout(WAIT)
+        .expect("the hand-over finished")
+        .expect("wait-move");
+    let sessions = whole
+        .roles
+        .iter()
+        .find(|r| r.role == "sessions")
+        .map(|r| r.outcome());
+    assert_eq!(sessions, Some(at_language::MoveOutcome::MoveMoved), "{whole:?}");
+    assert_ne!(world.pid(), Some(old), "the new build serves");
+
+    window.text_key("echo after-move");
+    window.named_key(NamedKey::KeyEnter);
+    window.until("the line typed after the move, drawn", |g| has_line(g, "after-move"));
 }
 
 /// The sessions role moves in the same move as a window: the old build answers both pending
