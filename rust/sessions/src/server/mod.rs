@@ -213,6 +213,7 @@ fn server_start(o: start::Options, path: String) -> i32 {
     core.server.cfg.quiet = !o.config_named;
     seams::register_all(&mut core);
     core.registry.gate = Some(low::gate);
+    core.queue.outlet = Some(outlet());
     seams::server_init(&mut core, &o);
     log::open("server");
     crate::log_debug!(
@@ -285,6 +286,28 @@ fn server_start(o: start::Options, path: String) -> i32 {
     0
 }
 
+/// What the queue delivers to the server (S5's Outlet).
+fn outlet() -> crate::command::queue::Outlet {
+    crate::command::queue::Outlet {
+        print: |core, c, text| client::print(core, Some(c), true, text.as_bytes()),
+        error: |core, c, text| {
+            file::error(core, Some(c), &format!("{text}
+"));
+            if let Some(cl) = core.clients.get_mut(&c) {
+                cl.retval = 1;
+            }
+        },
+        status: seams::status_message_set,
+        message: add_message,
+        config_cause: |core, cause| cfg::add_cause(core, cause.to_string()),
+        failed: |_, command, msg| {
+            log::message("command failed", &[("command", command), ("error", Some(msg))])
+        },
+        restore_hold: seams::session_set_hold,
+        changed: seams::session_set_changed,
+    }
+}
+
 /// One input from the platform, to whoever owns it.
 pub fn handle(core: &mut Core, input: Input) {
     match input {
@@ -313,7 +336,7 @@ pub fn handle(core: &mut Core, input: Input) {
 
 /// A timer fired: S6's own, or S3's, or another area's (by its kind).
 fn timer(core: &mut Core, id: SourceId) {
-    use client::timer::*;
+    use client::timer::{ACCEPT, CLICK, HOLD, OVERLAY, PANE_RESIZE, REDRAW, REPEAT, TIDY};
     let Some(Source::Timer { kind, n }) = Source::decode(id) else { return };
     let c = ClientId(n);
     match kind {

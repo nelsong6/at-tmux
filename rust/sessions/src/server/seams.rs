@@ -505,34 +505,61 @@ pub fn queue_callback(
     c: Option<ClientId>,
     f: fn(&mut Core, &mut Item) -> CmdResult,
 ) -> u64 {
-    todo!("S5: cmdq_append(c, cmdq_get_callback(f)), returning the item's id")
+    use crate::command::queue::Queue;
+    Queue::append(core, c, Item::callback(callback_name(f), Box::new(f)));
+    core.queue.ids(c).last().copied().unwrap_or(0)
+}
+/// The name a callback is known by (waits_last finds the command client's done by it).
+fn callback_name(f: fn(&mut Core, &mut Item) -> CmdResult) -> &'static str {
+    if f as usize == super::dispatch::command_done as usize {
+        "command_done"
+    } else {
+        "server"
+    }
 }
 pub fn queue_request(core: &mut Core, c: Option<ClientId>, request: Request, low_trust: bool) {
-    todo!("S5: cmdq_append(c, cmdq_get_command(request, state with low trust))")
+    use crate::command::queue::{Origin, Queue, STATE_LOW_TRUST};
+    let origin = Origin {
+        flags: if low_trust { STATE_LOW_TRUST } else { 0 },
+        ..Default::default()
+    };
+    Queue::append_with(core, c, c, origin, vec![Item::command(request)]);
 }
 pub fn queue_actions(core: &mut Core, c: Option<ClientId>, actions: Vec<Action>, event: Option<crate::keys::KeyEvent>) {
-    todo!("S5: cmdq_append of a binding's actions")
+    use crate::command::queue::{Origin, Queue};
+    Queue::run_actions(core, c, Origin { event, ..Default::default() }, actions);
 }
 pub fn queue_error(core: &mut Core, c: Option<ClientId>, text: &str) {
-    todo!("S5: cmdq_get_error")
+    crate::command::queue::Queue::append(core, c, Item::error_item(text));
 }
 pub fn queue_free(core: &mut Core, c: ClientId) {
     todo!("S5: cmdq_free(c->queue)")
 }
 pub fn queue_waits_last(core: &Core, item: &Item, done: fn(&mut Core, &mut Item) -> CmdResult) -> bool {
-    todo!("S5: cmdq_waits_last")
+    crate::command::queue::Queue::waits_last(core, item.id, callback_name(done))
 }
 pub fn default_client_command(core: &Core) -> Vec<Request> {
     todo!("S5/S4: options_get_command(global_options, default-client-command)")
 }
-pub fn request_read_only(core: &Core, r: &Request) -> bool {
-    todo!("S5: the request's entry has CMD_READONLY")
+/// The entry a request runs, from its command name.
+fn entry(core: &Core, r: &Request) -> Option<&'static crate::command::CommandEntry> {
+    let name = crate::command::parse::request_command(r);
+    let (noun, verb) = name.split_once(' ').unwrap_or((name, ""));
+    core.registry.find(noun, verb)
 }
+pub fn request_read_only(core: &Core, r: &Request) -> bool {
+    entry(core, r).is_some_and(|e| e.flags & crate::command::queue::READ_ONLY != 0)
+}
+/// CMD_STARTSERVER, known to the command role with no registry: session new, session
+/// attach, start-server and key list.
 pub fn request_starts_server(r: &Request) -> bool {
-    todo!("S5: the request's entry has CMD_STARTSERVER")
+    matches!(
+        r,
+        Request::SessionNew(_) | Request::SessionAttach(_) | Request::StartServer(_) | Request::KeyList(_)
+    )
 }
 pub fn request_spoken(r: &Request) -> String {
-    todo!("S5: cmd_entry_spoken: the request's noun and verb")
+    crate::command::parse::request_command(r).to_string()
 }
 pub fn find_from_client(core: &Core, c: ClientId) -> Found {
     todo!("S5: cmd_find_from_client")
@@ -567,6 +594,15 @@ pub fn wait_for_cancel(core: &mut Core, c: ClientId) -> bool {
 
 pub fn session_set_stop(core: &mut Core) {
     todo!("S10: session_set_stop")
+}
+pub fn session_set_hold(core: &mut Core, item: &Item, c: ClientId) -> Result<bool, String> {
+    todo!("S10: session_set_hold")
+}
+pub fn session_set_changed(core: &mut Core) {
+    todo!("S10: session_set_changed")
+}
+pub fn status_message_set(core: &mut Core, c: ClientId, text: &str) {
+    todo!("S8b: status_message_set")
 }
 pub fn session_set_offer_soon(core: &mut Core) {
     todo!("S10: session_set_offer_soon")

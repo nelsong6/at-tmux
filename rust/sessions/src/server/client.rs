@@ -474,8 +474,8 @@ pub fn clear_overlay(core: &mut Core, c: ClientId) {
 /// Whether a client runs inside this server, in one of its panes (server_client_check_nested).
 pub fn check_nested(core: &Core, c: ClientId) -> bool {
     let Some(cl) = core.clients.get(&c) else { return false };
-    match cl.environment.vars.get("ORDOS") {
-        Some(Some(v)) if !v.is_empty() => {}
+    match cl.environment.find("ORDOS").and_then(|e| e.value.as_deref()) {
+        Some(v) if !v.is_empty() => {}
         _ => return false,
     }
     !cl.ttyname.is_empty()
@@ -888,10 +888,10 @@ pub fn get_cwd(core: &Core, c: Option<ClientId>, s: Option<SessionId>) -> PathBu
         }
     }
     if let Some(s) = s.and_then(|s| core.session(s)) {
-        return s.cwd.clone();
+        return PathBuf::from(&s.cwd);
     }
     if let Some(s) = cl.and_then(|cl| cl.session).and_then(|s| core.session(s)) {
-        return s.cwd.clone();
+        return PathBuf::from(&s.cwd);
     }
     super::start::find_home().unwrap_or_else(|| PathBuf::from("/"))
 }
@@ -1119,7 +1119,7 @@ pub fn become_window(core: &mut Core, c: ClientId, wf: &WindowFacts) {
     cl.cwd = Some(usable_cwd(&wf.cwd));
     cl.pid = Some(wf.pid);
     for (n, v) in &wf.environment {
-        cl.environment.vars.insert(n.clone(), Some(v.clone()));
+        cl.environment.set(n, 0, v);
     }
     cl.term_name = "at-terminal".to_string();
     cl.ttyname = String::new();

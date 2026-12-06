@@ -255,8 +255,8 @@ fn identify(core: &mut Core, c: ClientId, f: &Frame) -> bool {
         }
         MSG_IDENTIFY_ENVIRON => {
             let Some(s) = c_string(data) else { return false };
-            if let Some((name, value)) = s.split_once('=') {
-                cl.environment.vars.insert(name.to_string(), Some(value.to_string()));
+            if s.contains('=') {
+                cl.environment.put(&s, 0);
             }
             crate::log_debug!("client {} IDENTIFY_ENVIRON {s}", c.0);
         }
@@ -328,7 +328,7 @@ fn command(core: &mut Core, c: ClientId, data: &[u8]) -> bool {
     let requests = if batch.requests.is_empty() {
         default_command(core)
     } else {
-        batch.requests
+        batch.requests.into_iter().filter_map(|r| r.request).collect()
     };
     queue_commands(core, c, requests);
     seams::queue_callback(core, Some(c), command_done);
@@ -384,6 +384,10 @@ pub fn command_waits_last(core: &Core, item: &Item) -> bool {
 
 /// The Batch a command line becomes on the wire.
 pub fn encode_command(requests: Vec<Request>) -> Vec<u8> {
+    let requests = requests
+        .into_iter()
+        .map(|r| at_language::Request { request: Some(r) })
+        .collect();
     at_language::Batch { requests }.encode_to_vec()
 }
 
@@ -397,12 +401,9 @@ mod tests {
         assert!(bytes.is_empty());
         let back = at_language::Batch::decode(&bytes[..]).unwrap();
         assert!(back.requests.is_empty());
-        let r = Request {
-            request: Some(at_language::request::Request::StartServer(
-                at_language::StartServer {},
-            )),
-        };
+        let r = Request::StartServer(at_language::StartServer {});
         let bytes = encode_command(vec![r.clone()]);
-        assert_eq!(at_language::Batch::decode(&bytes[..]).unwrap().requests, vec![r]);
+        let back = at_language::Batch::decode(&bytes[..]).unwrap().requests;
+        assert_eq!(back[0].request, Some(r));
     }
 }

@@ -187,8 +187,7 @@ pub fn option(name: &str, idx: Option<u32>, value: Option<&str>) -> Result<(), S
 
 /// Whether a low client may run `request` (server_low_command), by what it is.
 pub fn request(core: &crate::Core, request: &crate::command::Request) -> Result<(), String> {
-    let Some(r) = request.request.as_ref() else { return Ok(()) };
-    match r {
+    match request {
         // Reading.
         R::MessageShow(m) => {
             no_job("message show", &[&m.text])?;
@@ -223,7 +222,7 @@ pub fn request(core: &crate::Core, request: &crate::command::Request) -> Result<
         }
         // A tab's or pane's state, kept by the agent tools.
         R::OptionSet(o) => option_set(o),
-        R::SetOptions(s) => s.options.iter().try_for_each(option_set),
+        R::SetOptions(s) => s.options.iter().try_for_each(|o| option_set(o)),
         R::TabSetStatus(_) | R::SessionSetStatus(_) => Ok(()),
         R::SoundPlay(s) => no_job("sound play", &[&s.sound, s.reason.as_deref().unwrap_or("")]),
         R::ChannelWait(w) => no_job("channel wait", &[&w.channel]),
@@ -235,6 +234,7 @@ pub fn request(core: &crate::Core, request: &crate::command::Request) -> Result<
         R::Batch(b) => b
             .requests
             .iter()
+            .filter_map(|r| r.request.as_ref())
             .try_for_each(|r| self::request(core, r)),
         _ => {
             let name = super::seams::request_spoken(request);
@@ -248,7 +248,10 @@ pub fn gate(core: &crate::Core, item: &crate::command::queue::Item) -> Result<()
     if !item.low_trust {
         return Ok(());
     }
-    request(core, &item.request)
+    match item.request() {
+        Some(r) => request(core, r),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -261,7 +264,7 @@ mod tests {
     }
 
     fn req(r: R) -> crate::command::Request {
-        crate::command::Request { request: Some(r) }
+        r
     }
 
     fn set(scope: OptionScope, name: &str, v: &str) -> crate::command::Request {
@@ -324,8 +327,8 @@ mod tests {
         let core = core();
         let b = at_language::Batch {
             requests: vec![
-                set(OptionScope::Pane, "@claude", "ok"),
-                set(OptionScope::Pane, "@nope", "x"),
+                at_language::Request { request: Some(set(OptionScope::Pane, "@claude", "ok")) },
+                at_language::Request { request: Some(set(OptionScope::Pane, "@nope", "x")) },
             ],
         };
         assert!(request(&core, &req(R::Batch(b))).is_err());
