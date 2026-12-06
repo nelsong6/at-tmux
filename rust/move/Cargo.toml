@@ -1,6 +1,6 @@
 [package]
 name = "ordos-move"
-version = "0.1.0"
+version = "0.2.0"
 description = "ordos's move: the conductor of `ordos move` and the sessions process's hand-over to a new build"
 edition.workspace = true
 license.workspace = true

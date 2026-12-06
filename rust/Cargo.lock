@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "ordos-entry"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "at-language",
  "ordos-flight",
@@ -227,7 +227,7 @@ dependencies = [
 
 [[package]]
 name = "ordos-flight"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "at-language",
  "chrono",
@@ -238,7 +238,7 @@ dependencies = [
 
 [[package]]
 name = "ordos-move"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "at-language",
  "ordos-flight",
@@ -252,7 +252,7 @@ dependencies = [
 
 [[package]]
 name = "ordos-platform"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "libc",
@@ -262,7 +262,7 @@ dependencies = [
 
 [[package]]
 name = "ordos-requests"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "at-language",
  "ordos-platform",
@@ -272,7 +272,7 @@ dependencies = [
 
 [[package]]
 name = "ordos-roles"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "at-language",
  "chrono",
@@ -283,7 +283,7 @@ dependencies = [
 
 [[package]]
 name = "ordos-sessions"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "at-language",
  "logline",
@@ -295,7 +295,7 @@ dependencies = [
 
 [[package]]
 name = "ordos-window"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "at-language",
  "ordos-platform",

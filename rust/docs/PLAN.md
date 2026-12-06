@@ -189,12 +189,18 @@ piece repo keeps its crate at the root, as the C crates sit now.
 
 ### 5.2 ordos's entry
 
-- `ordos-entry`'s library is `register_all`, `set_programs_table` and the built-ins. A new
-  `ordos_entry::run(args)` replaces at-tmux's `run`: it hands in the program table ordos.exe
-  compiled in (`set_programs_table`, where the C took `at_tmux_set_programs`), the caller lookup,
-  `set_register(register_all)`, the client hooks (flight's lost-server and crashed), then
-  `ordos_sessions::server::command(args)`. The world file's name (`at_tmux_set_world_file`) goes
-  the same way.
+- `ordos_entry::run(args, world_file, programs)` (done 2026-12-06) replaces at-tmux's `run`,
+  `set_world_file` and `set_programs`: it names the world file, hands in the program table,
+  registers every piece and the built-ins, sets flight's client hooks, then runs
+  `ordos_sessions::server::command(args)`. The dev binary runs through it too.
+- **ordos's side** (branch `ord-45-assembly` in ordos/ordos, made from the regress-scripts branch
+  merged into main): `entry/` holds the Rust entry (its C, `defaults/`'s C and `build.rs` gone;
+  `ordos-256color.terminfo` and `docs/` kept); `main.rs` calls `ordos_entry::run` through
+  `entry_run`; the record and `ordos version` name `ordos-entry` where they named at-tmux; the
+  bare command names (nouns and one-word commands, the hard links) come from the language's
+  command table (`at_language::words::COMMANDS`, a build-dependency), where at-tmux's build
+  exported `DEP_TMUX_COMMANDS`; the regress runner runs `ordos-dev` (`CARGO_BIN_EXE_ordos-dev`)
+  and the entry declares it as a `[[test]]`.
 - **The server-start words are gone** (done 2026-12-06): the Rust starts a server as
   `<world file> [-v] -D -S <label>` (platform's `launch_server`, the move's `handover::words`),
   which ordos.exe's dispatch already sends to the command line (`-D` names no role), as the C's

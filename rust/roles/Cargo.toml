@@ -1,6 +1,6 @@
 [package]
 name = "ordos-roles"
-version = "0.1.0"
+version = "0.2.0"
 description = "ordos's roles piece: what the world runs outside panes (started record, program table, residents, readiness, outside open)"
 edition.workspace = true
 license.workspace = true
