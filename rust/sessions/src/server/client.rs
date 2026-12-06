@@ -13,6 +13,7 @@ pub struct Client {
     pub sx: u32,
     pub sy: u32,
     pub key_table: String,
-    pub backend: Option<Box<dyn crate::draw::DrawBackend>>,
+    /// Its terminal model (tty.c, S9); the window's cells are a backend on it.
+    pub tty: crate::tty::Tty,
     pub low_trust: bool,
 }
