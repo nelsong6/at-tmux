@@ -341,8 +341,8 @@ pub fn fix_panes(core: &mut Core, t: TabId, skip: Option<PaneId>) {
         let show = pane::show_scrollbar(core, p, scrollbars);
         let wp = core.panes.get_mut(&p).expect("checked above");
         if show {
-            let sb_w = wp.scrollbar_width.max(1);
-            let sb_pad = wp.scrollbar_pad.max(0);
+            let sb_w = wp.scrollbar_style.width.max(1);
+            let sb_pad = wp.scrollbar_style.pad.max(0);
             let min = PANE_MINIMUM as i32;
             if sb_pos == PANE_SCROLLBARS_LEFT {
                 if sx as i32 - sb_w < min {
@@ -383,7 +383,7 @@ fn resize_check(core: &Core, t: TabId, l: &Layout, lc: CellId, kind: LayoutType)
         .get(&t)
         .and_then(|w| w.active)
         .and_then(|a| core.panes.get(&a))
-        .map_or((1, 0), |wp| (wp.scrollbar_width, wp.scrollbar_pad));
+        .map_or((1, 0), |wp| (wp.scrollbar_style.width, wp.scrollbar_style.pad));
     let c = l.get(lc);
     if c.kind == LayoutType::Pane {
         let (available, minimum) = if kind == LayoutType::LeftRight {
@@ -795,7 +795,7 @@ pub fn split_pane(core: &mut Core, p: PaneId, kind: LayoutType, size: Option<i32
     use super::spawn::{SPAWN_BEFORE, SPAWN_FULLSIZE};
     let wp = core.panes.get(&p)?;
     let t = wp.tab;
-    let (sb_width, sb_pad) = (wp.scrollbar_width, wp.scrollbar_pad);
+    let (sb_width, sb_pad) = (wp.scrollbar_style.width, wp.scrollbar_style.pad);
     let full_size = flags & SPAWN_FULLSIZE != 0;
     let before = flags & SPAWN_BEFORE != 0;
     let lc = if full_size { lay(core, t).root? } else { wp.layout_cell? };

@@ -27,14 +27,8 @@ pub const PANE_DREW: u32 = 0x10000;
 pub const REMAIN_ON_EXIT_RELAUNCH: i64 = 3;
 pub const REMAIN_ON_EXIT_AGAIN: i32 = 75;
 
-/// A terminal's theme, told or worked out from its background (enum client_theme).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Theme {
-    #[default]
-    Unknown,
-    Light,
-    Dark,
-}
+/// A terminal's theme (enum client_theme): the screen's.
+pub use crate::screen::colour::Theme;
 
 /// A resize waiting to reach the program (struct window_pane_resize).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,9 +99,10 @@ pub struct Pane {
     pub border_cell: Option<crate::screen::Cell>,
     pub control_bg: i32,
     pub control_fg: i32,
-    /// The scrollbar's width and padding (its style's).
-    pub scrollbar_width: i32,
-    pub scrollbar_pad: i32,
+    /// pane-scrollbars-style as read (its width and padding).
+    pub scrollbar_style: crate::screen::Style,
+    /// Its colours (colour_palette).
+    pub palette: crate::screen::colour::Palette,
     /// pipe-pane's job, given what the program writes.
     pub pipe: Option<u32>,
 }
@@ -194,8 +189,8 @@ pub fn create(core: &mut Core, t: TabId, sx: u32, sy: u32, hlimit: u32) -> PaneI
             border_cell: None,
             control_bg: -1,
             control_fg: -1,
-            scrollbar_width: 1,
-            scrollbar_pad: 0,
+            scrollbar_style: crate::screen::style::scrollbar_style(None),
+            palette: crate::screen::colour::Palette::new(),
             pipe: None,
         },
     );
@@ -578,7 +573,7 @@ pub fn full_size_offset(core: &Core, p: PaneId) -> (u32, u32, u32, u32) {
     let sb = opts::tab_number(core, wp.tab, "pane-scrollbars");
     let pos = opts::tab_number(core, wp.tab, "pane-scrollbars-position");
     let sb_w = if show_scrollbar(core, p, sb) {
-        (wp.scrollbar_width + wp.scrollbar_pad) as u32
+        (wp.scrollbar_style.width + wp.scrollbar_style.pad) as u32
     } else {
         0
     };
