@@ -1363,16 +1363,38 @@ pub fn stop(pid: u32) {
 
 /// Whether a copy of `role` the world started still runs and has not connected: a window
 /// coming (window raise waits for it rather than starting another; started_role_coming).
-pub fn role_coming(core: &mut Core, role: &str) -> bool {
-    let pids: Vec<u32> = crate::state(core)
+pub fn role_coming(core: &Core, role: &str) -> bool {
+    crate::state(core)
         .started
         .list
         .iter()
         .filter(|s| !s.ended && s.role == role)
-        .map(|s| s.pid)
-        .collect();
-    pids.into_iter()
-        .any(|pid| crate::panes::client_of_process(core, pid, false).is_none())
+        .any(|s| crate::panes::client_of_process(core, s.pid, false).is_none())
+}
+
+/// A process connected to the world: a role ready once it connects is up (started_connected).
+pub fn connected(core: &mut Core, pid: u32) {
+    let tells = record(core).connected(pid);
+    deliver(core, tells);
+}
+
+/// Starts a role of this program's own file, `args` led by the role, with the environment of
+/// no session (TERM, COLORTERM), up as `readiness` says, taking the foreground when `front`
+/// (window raise's start of the world's window: started_start(argc, argv, 1, NULL, env, 0,
+/// readiness, 0, front)). Its instance.
+pub fn start_self(core: &mut Core, args: &[String], readiness: Readiness, front: bool) -> Result<u64, String> {
+    let me = seams::self_path().ok_or("can't find this program's own file")?;
+    let argv: Vec<String> = std::iter::once(me.display().to_string()).chain(args.iter().cloned()).collect();
+    let env = ordos_sessions::objects::environment::for_session(core, None, false).for_program();
+    start(core, StartRequest { argv: &argv, role: true, cwd: None, env, over: 0, readiness, asker: 0, front }).map(|(id, _)| id)
+}
+
+/// Calls `ended` with the instance, how it ended and what it printed, once it ends
+/// (started_watch(id, STARTED_WATCH_END, ...)); at once if it has. False if the world has no
+/// such instance.
+pub fn watch_end(core: &mut Core, instance: u64, ended: fn(&mut Core, u64, &str, &str)) -> bool {
+    let cb: Watch = Box::new(move |core, st| ended(core, instance, &st.how, &st.output));
+    watch(core, instance, WatchFor::End, 0, instance, cb) >= 0
 }
 
 /// Answers a start: the instance, typed for a tool, its id as text for a person
@@ -1735,6 +1757,14 @@ impl ordos_sessions::waits::Waiter for RoleWaiter {
             Err((_, cause)) => Waited::Now(Err(cause)),
             Ok(Some((_, state))) => Waited::Now(Ok(l::Answer { answer: Some(l::answer::Answer::RoleState(state)) })),
             Ok(None) => Waited::Later,
+        }
+    }
+
+    /// A tool's wait the old build handed over: kept until the record is this build's, then
+    /// waiting on it again (started_part_moved).
+    fn carried(&mut self, core: &mut Core, ticket: u64, on: &ordos_sessions::waits::WaitOn) {
+        if let ordos_sessions::waits::WaitOn::Role { instance, whole } = *on {
+            record(core).tool_wait_carried(instance, whole, ticket, tool_answer(ticket));
         }
     }
 
