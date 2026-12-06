@@ -166,7 +166,7 @@ fn with_waiter(
 
 /// The live pane whose program is the process or one of its parents (pane_of_process).
 pub fn pane_of_process(core: &Core, pid: u32, parents: &[u32], tty: &str) -> Option<PaneId> {
-    todo!("S3: objects::query::pane_of_process")
+    ordos_sessions::objects::query::pane_of_process(core, pid, parents, (!tty.is_empty()).then_some(tty))
 }
 /// Whether another piece owns one of these processes (process_owner): Some(over) where
 /// over is the pane it shows over plus one, or 0 for none.
@@ -181,10 +181,10 @@ pub fn pane_exists(core: &Core, p: PaneId) -> bool {
 }
 /// How a pane's program ended (pane_exit): its status, or the signal that ended it.
 pub fn pane_exit(core: &Core, p: PaneId) -> Option<(i32, Option<String>)> {
-    todo!("S3: objects::pane::exit")
+    ordos_sessions::objects::query::pane_exit(core, p)
 }
 pub fn tab_name(core: &Core, t: TabId) -> Option<String> {
-    todo!("S3: the tab's name")
+    core.tab(t).map(|t| t.name.clone())
 }
 
 // ------------------------------------------------------------------ options (S4)
@@ -247,7 +247,7 @@ pub fn job_holder(pid: u32) -> u32 {
 }
 /// A process's parent (win32_pid_parent), 0 unknown.
 pub fn pid_parent(pid: u32) -> u32 {
-    todo!("P1: export win::pid_parent")
+    ordos_platform::process::pid_parent(pid)
 }
 
 // ------------------------------------------------------------------ the log (S6)
