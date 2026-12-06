@@ -298,3 +298,143 @@ fn environment_changes_are_told_once_config_has_finished() {
         vec![("A".to_string(), Some("2".to_string())), ("A".to_string(), None)]
     );
 }
+
+/// A pane known to the core but not in its tab's list, so the layout code can split and
+/// place its cell while fix_panes (which resizes screens: S1's screen.c, not landed) skips it.
+fn loose_pane(core: &mut Core, t: TabId) -> PaneId {
+    let id = PaneId(core.next.pane);
+    core.next.pane += 1;
+    let screen = |sx, sy| crate::screen::Screen {
+        grid: crate::screen::Grid::new(sx, sy, 0),
+        saved_grid: None,
+        cx: 0,
+        cy: 0,
+        title: String::new(),
+        path: String::new(),
+        mode: 0,
+        rupper: 0,
+        rlower: 0,
+    };
+    core.panes.insert(
+        id,
+        super::Pane {
+            id,
+            tab: t,
+            active_point: 0,
+            options: Default::default(),
+            layout_cell: None,
+            saved_layout_cell: None,
+            sx: 80,
+            sy: 24,
+            xoff: 0,
+            yoff: 0,
+            flags: 0,
+            sb_slider_y: 0,
+            sb_slider_h: 0,
+            words: Vec::new(),
+            shell: None,
+            cwd: None,
+            start_environment: None,
+            session_set_command: None,
+            pid: None,
+            tty: String::new(),
+            status: ordos_platform::process::ExitStatus::Exited(0),
+            dead_time: None,
+            pty: None,
+            resize_queue: Vec::new(),
+            input: None,
+            at_spare_row: u32::MAX,
+            base: screen(80, 24),
+            held: None,
+            status_screen: screen(1, 1),
+            status_size: 0,
+            modes: Vec::new(),
+            cached_cell: Default::default(),
+            cached_active_cell: Default::default(),
+            last_theme: Default::default(),
+            searchstr: None,
+            searchregex: false,
+            border_cell: None,
+            control_bg: -1,
+            control_fg: -1,
+            scrollbar_style: crate::screen::style::scrollbar_style(None),
+            palette: crate::screen::colour::Palette::new(),
+            pipe: None,
+        },
+    );
+    id
+}
+
+fn dump(core: &Core, t: TabId) -> String {
+    let root = core.tabs[&t].layout.root.unwrap();
+    super::layout_custom::dump(core, t, root).unwrap()
+}
+
+#[test]
+fn a_split_halves_the_cell_and_closing_merges_it_back() {
+    use super::layout::{self, LayoutType};
+    let mut core = core();
+    let t = new_tab(&mut core);
+    let p0 = loose_pane(&mut core, t);
+    layout::init(&mut core, t, p0);
+    assert_eq!(dump(&core, t), "b25d,80x24,0,0,0");
+
+    let lc = layout::split_pane(&mut core, p0, LayoutType::LeftRight, None, 0).expect("room");
+    let p1 = loose_pane(&mut core, t);
+    layout::assign_pane(&mut core, t, lc, p1, false);
+    // tmux splits 80 as 40, a border, 39.
+    let text = dump(&core, t);
+    assert_eq!(&text[5..], "80x24,0,0{40x24,0,0,0,39x24,41,0,1}");
+    assert_eq!(text[..4], format!("{:04x}", super::layout_custom::checksum(&text[5..])));
+
+    // A split below the right pane nests a top-bottom cell: 24 rows as 12, a border, 11.
+    let lc2 = layout::split_pane(&mut core, p1, LayoutType::TopBottom, None, 0).expect("room");
+    let p2 = loose_pane(&mut core, t);
+    layout::assign_pane(&mut core, t, lc2, p2, false);
+    assert_eq!(&dump(&core, t)[5..], "80x24,0,0{40x24,0,0,0,39x24,41,0[39x12,41,0,1,39x11,41,13,2]}");
+
+    // Closing the bottom pane gives its rows back; closing the right gives its columns.
+    layout::close_pane(&mut core, p2);
+    assert_eq!(&dump(&core, t)[5..], "80x24,0,0{40x24,0,0,0,39x24,41,0,1}");
+    layout::close_pane(&mut core, p1);
+    assert_eq!(dump(&core, t), "b25d,80x24,0,0,0");
+}
+
+#[test]
+fn a_split_needs_room_and_takes_a_size() {
+    use super::layout::{self, LayoutType};
+    let mut core = core();
+    let t = tab::create(&mut core, 2, 2, 0, 0);
+    let p0 = loose_pane(&mut core, t);
+    layout::init(&mut core, t, p0);
+    assert!(layout::split_pane(&mut core, p0, LayoutType::LeftRight, None, 0).is_none(), "2 columns can't split");
+
+    let t = new_tab(&mut core);
+    let p0 = loose_pane(&mut core, t);
+    layout::init(&mut core, t, p0);
+    let lc = layout::split_pane(&mut core, p0, LayoutType::LeftRight, Some(10), 0).unwrap();
+    let p1 = loose_pane(&mut core, t);
+    layout::assign_pane(&mut core, t, lc, p1, false);
+    assert_eq!(&dump(&core, t)[5..], "80x24,0,0{69x24,0,0,0,10x24,70,0,1}");
+}
+
+#[test]
+fn a_layout_string_round_trips_and_spreads_evenly() {
+    use super::layout::{self, LayoutType};
+    let mut core = core();
+    let t = new_tab(&mut core);
+    let p0 = loose_pane(&mut core, t);
+    layout::init(&mut core, t, p0);
+    for _ in 0..2 {
+        let lc = layout::split_pane(&mut core, p0, LayoutType::LeftRight, None, 0).unwrap();
+        let p = loose_pane(&mut core, t);
+        layout::assign_pane(&mut core, t, lc, p, false);
+    }
+    let root = core.tabs[&t].layout.root.unwrap();
+    assert!(layout::spread_cell(&mut core, t, root));
+    layout::fix_offsets(&mut core, t);
+    // The second split went beside pane 0 (20, 19, 39 wide); spread, 80 is three of 26 and
+    // two borders.
+    assert_eq!(&dump(&core, t)[5..], "80x24,0,0{26x24,0,0,0,26x24,27,0,2,26x24,54,0,1}");
+    assert!(!layout::spread_cell(&mut core, t, root), "already even");
+}
