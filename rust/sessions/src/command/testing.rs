@@ -181,7 +181,7 @@ pub fn client(core: &mut Core, id: u32, name: &str, session: Option<SessionId>) 
             sx: 80,
             sy: 24,
             key_table: "root".to_string(),
-            backend: None,
+            tty: crate::tty::Tty::new(cid),
             low_trust: false,
         },
     );
