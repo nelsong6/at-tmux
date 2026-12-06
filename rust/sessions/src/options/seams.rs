@@ -546,7 +546,7 @@ mod tests {
         assert_eq!(ok(&core, "setw -g mode-keys vi"), "option set -w -g mode-keys vi");
         assert_eq!(
             ok(&core, "send-keys -X cancel ; display-message \"a b\""),
-            "pane send-keys -X cancel ; message show 'a b'"
+            "pane send-keys -X cancel ; message show \"a b\""
         );
         // An empty text is no commands.
         assert_eq!(ok(&core, ""), "");
@@ -559,7 +559,7 @@ mod tests {
         let core = core();
         assert_eq!(
             ok(&core, "bind-key -T root C-x confirm-before -p kill? kill-window"),
-            "key bind -T root C-x command confirm -p kill? 'tab kill'"
+            "key bind -T root C-x command confirm -p kill? \"tab kill\""
         );
         assert_eq!(
             ok(&core, r"bind-key -n C-y select-pane -U \; display-message up"),
@@ -567,11 +567,11 @@ mod tests {
         );
         assert_eq!(
             ok(&core, "confirm-before -p \"kill #W?\" \"kill-window -t 1\""),
-            "command confirm -p \"kill #W?\" 'tab kill -t 1'"
+            "command confirm -p \"kill #W?\" \"tab kill -t 1\""
         );
         assert_eq!(
             ok(&core, "set-option -g @x \"display-message hi\""),
-            "option set -g @x 'message show hi'"
+            "option set -g @x \"message show hi\""
         );
     }
 
