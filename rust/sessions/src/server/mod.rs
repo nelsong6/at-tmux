@@ -328,7 +328,7 @@ pub fn handle(core: &mut Core, input: Input) {
         }
         Input::Exited { pid, status } => child_exited(core, pid, status),
         Input::Timer(id) => timer(core, id),
-        Input::GlobalKey(key) => seams::key_bindings_global(core, key),
+        Input::GlobalKey { key, .. } => seams::key_bindings_global(core, key),
         Input::Signal(sig) => server_signal(core, sig),
         Input::Wake => {}
     }
