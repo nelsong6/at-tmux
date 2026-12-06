@@ -124,6 +124,11 @@ pub fn home() -> Option<std::path::PathBuf> {
 pub fn utc_offset(t: i64) -> i32 {
     #[cfg(windows)]
     {
+        // The C runtime's localtime read TZ first, as the CRT's _tzset does (win32-clock.sh
+        // sets it); Windows' own zone only without one.
+        if let Some(east) = std::env::var("TZ").ok().as_deref().and_then(crt_tz_offset) {
+            return east;
+        }
         use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
         use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime};
         let ft_of = |secs: i64| {
@@ -158,6 +163,61 @@ pub fn utc_offset(t: i64) -> i32 {
             return 0;
         }
         tm.tm_gmtoff as i32
+    }
+}
+
+/// A TZ value as the Microsoft C runtime reads it (_tzset): `tzn[+|-]hh[:mm[:ss]][dzn]`, the
+/// zone's name of three or more letters, then the hours west of UTC. The seconds east of UTC,
+/// or None when the value isn't that form. A daylight name (dzn) is not applied.
+pub fn crt_tz_offset(tz: &str) -> Option<i32> {
+    let b = tz.as_bytes();
+    let mut i = b.iter().take_while(|c| c.is_ascii_alphabetic()).count();
+    if i < 3 {
+        return None;
+    }
+    let mut sign = 1;
+    if let Some(&c) = b.get(i) {
+        if c == b'+' || c == b'-' {
+            sign = if c == b'-' { -1 } else { 1 };
+            i += 1;
+        }
+    }
+    let mut part = |i: &mut usize| -> Option<i32> {
+        let n = b[*i..].iter().take_while(|c| c.is_ascii_digit()).count();
+        if n == 0 || n > 2 {
+            return None;
+        }
+        let v = tz[*i..*i + n].parse().ok();
+        *i += n;
+        v
+    };
+    let hours = part(&mut i)?;
+    let mut west = hours * 3600;
+    for unit in [60, 1] {
+        if b.get(i) != Some(&b':') {
+            break;
+        }
+        i += 1;
+        west += part(&mut i)? * unit;
+    }
+    if b[i..].iter().any(|c| !c.is_ascii_alphabetic()) {
+        return None;
+    }
+    Some(-sign * west)
+}
+
+#[cfg(test)]
+mod crt_tz_tests {
+    #[test]
+    fn tz_is_hours_west_of_utc() {
+        use super::crt_tz_offset as tz;
+        assert_eq!(tz("PST8"), Some(-8 * 3600));
+        assert_eq!(tz("PST8PDT"), Some(-8 * 3600));
+        assert_eq!(tz("CLK+5:30"), Some(-(5 * 3600 + 30 * 60)));
+        assert_eq!(tz("CLK-10:05"), Some(10 * 3600 + 5 * 60));
+        assert_eq!(tz("CLK-0:00"), Some(0));
+        assert_eq!(tz("UTC"), None);
+        assert_eq!(tz("Europe/Paris"), None);
     }
 }
 
