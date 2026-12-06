@@ -593,6 +593,48 @@ pub fn kill(pid: u32, sig: i32) -> std::io::Result<()> {
     }
 }
 
+/// The program whose job of the world's holds `pid` (a pane's, a role's, a job's or a popup's),
+/// or None: the world's own record of what it runs, read from its jobs (win32_job_holder). On
+/// Unix, where a program's session is its job, the session `pid` is in.
+pub fn job_holder(pid: u32) -> Option<u32> {
+    #[cfg(windows)]
+    {
+        crate::jobs::holder(pid)
+    }
+    #[cfg(unix)]
+    {
+        // SAFETY: getsid only reads.
+        let sid = unsafe { libc::getsid(pid as i32) };
+        (sid > 0).then_some(sid as u32)
+    }
+}
+
+/// Whether `a` and `b` are one process or in one job of the world's (win32_pid_same_job).
+pub fn same_job(a: u32, b: u32) -> bool {
+    if a == 0 || b == 0 {
+        return false;
+    }
+    a == b || matches!((job_holder(a), job_holder(b)), (Some(x), Some(y)) if x == y)
+}
+
+/// The pid of the process that started `pid`'s, or 0 (win32_pid_parent; the request log,
+/// TMUX-301): NtQueryInformationProcess on Windows, /proc/<pid>/stat elsewhere.
+pub fn pid_parent(pid: u32) -> u32 {
+    #[cfg(windows)]
+    {
+        crate::win::pid_parent(pid)
+    }
+    #[cfg(unix)]
+    {
+        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else { return 0 };
+        // After the command's closing parenthesis: its state, then its parent.
+        stat.rsplit_once(')')
+            .and_then(|(_, rest)| rest.split_whitespace().nth(1))
+            .and_then(|p| p.parse().ok())
+            .unwrap_or(0)
+    }
+}
+
 /// A pipe's write end a starter handed this process by number (ORDOS_LISTENING: a handle's value
 /// on Windows, a descriptor's number elsewhere), kept from being inherited further; None if the
 /// number names nothing usable (listening.c's take).
@@ -1399,6 +1441,14 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert_eq!(text.trim(), "hello");
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn parents_and_jobs() {
+        let me = std::process::id();
+        assert_ne!(pid_parent(me), 0);
+        assert!(same_job(me, me));
+        assert!(!same_job(me, 0));
     }
 
     #[test]

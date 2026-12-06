@@ -850,12 +850,15 @@ mod os {
     use super::*;
     use std::os::fd::{AsRawFd, FromRawFd, RawFd};
     use std::os::unix::net::{UnixListener, UnixStream};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     pub struct Listener {
         listener: Option<UnixListener>,
         accept: Option<std::thread::JoinHandle<()>>,
         path: String,
         to_loop: Sender<Input>,
+        stopping: Arc<AtomicBool>,
     }
 
     fn peer_pid(s: &UnixStream) -> Option<u32> {
@@ -876,9 +879,18 @@ mod os {
         }
     }
 
-    fn accept_thread(l: UnixListener, to_loop: Sender<Input>) {
+    fn accept_thread(l: UnixListener, to_loop: Sender<Input>, stopping: Arc<AtomicBool>) {
         for s in l.incoming() {
-            let Ok(s) = s else { continue };
+            if stopping.load(Ordering::SeqCst) {
+                return;
+            }
+            let s = match s {
+                Ok(s) => s,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                // A shut-down socket fails every accept from then on.
+                Err(e) if matches!(e.raw_os_error(), Some(libc::EINVAL) | Some(libc::EBADF)) => return,
+                Err(_) => continue,
+            };
             let pid = peer_pid(&s);
             if to_loop.send(Input::Connected(Connection::new(s, false, pid))).is_err() {
                 return;
@@ -892,27 +904,38 @@ mod os {
                 if let Some(l) = &self.listener {
                     let l = l.try_clone()?;
                     let to_loop = self.to_loop.clone();
+                    self.stopping.store(false, Ordering::SeqCst);
+                    let stopping = self.stopping.clone();
                     self.accept = Some(
                         std::thread::Builder::new()
                             .name("ordos-accept".into())
                             .stack_size(64 * 1024)
-                            .spawn(move || accept_thread(l, to_loop))?,
+                            .spawn(move || accept_thread(l, to_loop, stopping))?,
                     );
                 }
             }
             Ok(())
         }
 
-        /// The socket at `path`, made owner-only (server_create_socket's umask), any stale file
-        /// there removed first.
+        /// The socket at `path`, made owner-only (server_create_socket's umask). A socket a live
+        /// server holds is refused (AddrInUse), so two clients starting one world start one
+        /// server; a stale file nobody answers on is removed first.
         pub fn listen(path: &str, to_loop: Sender<Input>) -> std::io::Result<Listener> {
-            let _ = std::fs::remove_file(path);
+            match UnixStream::connect(path) {
+                Ok(_) => {
+                    return Err(std::io::Error::new(std::io::ErrorKind::AddrInUse, "a server already listens there"));
+                }
+                Err(e) if e.raw_os_error() == Some(libc::ECONNREFUSED) => {
+                    let _ = std::fs::remove_file(path);
+                }
+                Err(_) => {}
+            }
             // SAFETY: umask around the bind, as server_create_socket did.
             let old = unsafe { libc::umask(libc::S_IXUSR | libc::S_IRWXG | libc::S_IRWXO) };
             let bound = UnixListener::bind(path);
             // SAFETY: restores the umask.
             unsafe { libc::umask(old) };
-            let mut l = Listener { listener: Some(bound?), accept: None, path: path.to_owned(), to_loop };
+            let mut l = Listener { listener: Some(bound?), accept: None, path: path.to_owned(), to_loop, stopping: Arc::default() };
             l.start()?;
             Ok(l)
         }
@@ -945,12 +968,13 @@ mod os {
                 libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
                 UnixListener::from_raw_fd(fd)
             };
-            let mut l = Listener { listener: Some(l), accept: None, path: path.to_owned(), to_loop };
+            let mut l = Listener { listener: Some(l), accept: None, path: path.to_owned(), to_loop, stopping: Arc::default() };
             l.start()?;
             Ok(l)
         }
 
         pub fn cleanup(&mut self) {
+            self.stopping.store(true, Ordering::SeqCst);
             if let Some(l) = self.listener.take() {
                 // SAFETY: shutdown wakes the accept thread's accept.
                 unsafe { libc::shutdown(l.as_raw_fd(), libc::SHUT_RDWR) };
@@ -1038,12 +1062,16 @@ mod tests {
             _ => panic!("no connection"),
         };
         assert!(!conn.low_trust);
+        // A second server for the same world is refused while this one listens.
+        assert!(Listener::listen(&label, r.sender()).is_err());
         conn.start(42, r.sender()).unwrap();
         client.write_all(b"hello").unwrap();
         let mut got = Vec::new();
         while got.len() < 5 {
             match r.next() {
                 Input::ClientFrame(42, Some(b)) => got.extend(b),
+                // The refused server's probe (Unix) is a client that came and went.
+                Input::Connected(_) => {}
                 _ => panic!("unexpected input"),
             }
         }
