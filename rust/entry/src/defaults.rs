@@ -138,7 +138,7 @@ fn tab_select(f: impl FnOnce(&mut l::TabSelect)) -> Action {
 fn client_switch(f: impl FnOnce(&mut l::ClientSwitch)) -> Action {
     let mut s = l::ClientSwitch::default();
     f(&mut s);
-    r(R::ClientSwitch(s))
+    r(R::ClientSwitch(Box::new(s)))
 }
 
 /// Every mouse key whose default the `mouse` handler gives (root table).

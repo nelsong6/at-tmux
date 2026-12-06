@@ -655,10 +655,10 @@ fn send_tab(core: &mut Core, item: &mut Item, follow: bool) -> CmdResult {
             ..Default::default()
         }))];
         if follow {
-            a.push(act(R::ClientSwitch(l::ClientSwitch {
+            a.push(act(R::ClientSwitch(Box::new(l::ClientSwitch {
                 target: Some(target.clone()),
                 ..Default::default()
-            })));
+            }))));
         }
         a
     };
@@ -878,7 +878,18 @@ fn new_role_tab(role: Role, args: &[&str], cwd: Option<&str>, after: bool) -> Ac
 /// Ctrl+T: holds the ctrl-t table while Ctrl stays down; released alone, a new tab on the at
 /// menu (Nelson: Ctrl+T opens the at menu by default, TMUX-278).
 fn ctrl_t(core: &mut Core, item: &mut Item) -> CmdResult {
-    todo!("E1: client switch -T ctrl-t -H with on_release the handler new-tab-menu (L1's typed on_release)")
+    run(
+        core,
+        item,
+        vec![act(R::ClientSwitch(Box::new(l::ClientSwitch {
+            key_table: Some("ctrl-t".into()),
+            end_on_release: true,
+            on_release: Some(Box::new(l::Action {
+                action: Some(l::action::Action::Handler("new-tab-menu".into())),
+            })),
+            ..Default::default()
+        })))],
+    )
 }
 
 /// Ctrl+T then A, or Ctrl+T released: a new tab on the at menu.
