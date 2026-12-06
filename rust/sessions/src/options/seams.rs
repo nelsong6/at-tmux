@@ -23,22 +23,22 @@ pub fn key_from_name(name: &str) -> Option<u64> {
 
 /// A colour's name (S1: colour_tostring).
 pub fn colour_to_string(colour: i32) -> String {
-    todo!("S1: colour_tostring({colour})")
+    crate::screen::colour::tostring(colour)
 }
 
 /// A colour from its name, or -1 (S1: colour_fromstring).
 pub fn colour_from_string(name: &str) -> i32 {
-    todo!("S1: colour_fromstring({name})")
+    crate::screen::colour::fromstring(name)
 }
 
 /// A colour as RGB, or -1 if it has none (S1: colour_force_rgb).
 pub fn colour_force_rgb(colour: i32) -> i32 {
-    todo!("S1: colour_force_rgb({colour})")
+    crate::screen::colour::force_rgb(colour)
 }
 
 /// Does a style parse (S1: style_parse over grid_default_cell)?
 pub fn style_parses(text: &str) -> bool {
-    todo!("S1: style_parse({text})")
+    crate::screen::style::style_parses(text)
 }
 
 /// Is a shell usable as default-shell (S6: tmux.c checkshell)?

@@ -1215,3 +1215,35 @@ pub fn default_texts() -> Vec<(String, char, &'static str)> {
     }
     out
 }
+
+/// A string option read as a style (options_string_to_style): over the default cell, a value
+/// holding a format expanded first with the tree, if one is given. None if the option isn't a
+/// string or doesn't parse. The C cached the parsed style of one holding no format; parsing
+/// again is the same style.
+pub fn string_to_style(
+    core: &crate::Core,
+    place: Place,
+    name: &str,
+    ft: Option<&crate::format::Tree<'_>>,
+) -> Option<crate::screen::Style> {
+    use crate::screen::grid::DEFAULT_CELL;
+    use crate::screen::Style;
+    let (_, o) = get_item(core, place, name)?;
+    let Value::String(s) = &o.value else {
+        return None;
+    };
+    if !o.is_string() {
+        return None;
+    }
+    let mut style = Style::from_cell(&DEFAULT_CELL);
+    let expanded;
+    let text = match ft {
+        Some(ft) if s.contains("#{") => {
+            expanded = ft.expand(s);
+            expanded.as_str()
+        }
+        _ => s.as_str(),
+    };
+    crate::screen::style::style_parse(&mut style, &DEFAULT_CELL, text).ok()?;
+    Some(style)
+}
