@@ -199,16 +199,16 @@ pub fn spawn_relaunch(core: &mut Core, s: SessionId, idx: u32, wp: PaneId) -> Re
     crate::objects::spawn::relaunch(core, None, s, idx, wp)
 }
 pub fn new_window_draw_end(core: &mut Core, wp: PaneId, why: &str) {
-    todo!("S7a: new_window_draw_end")
+    crate::commands::tab::new_tab_draw_end(core, wp, why)
 }
 pub fn new_window_draw_check(core: &mut Core, wp: PaneId) {
-    todo!("S7a: new_window_draw_check")
+    crate::commands::tab::new_tab_draw_check(core, wp)
 }
 pub fn new_window_draw_waiting(core: &Core, wp: PaneId) -> bool {
-    todo!("S7a: wp->draw_wait != NULL")
+    crate::commands::tab::new_tab_draw_waiting(core, wp)
 }
 pub fn new_window_draw_client_lost(core: &mut Core, c: ClientId) {
-    todo!("S7a: new_window_draw_client_lost")
+    crate::commands::tab::new_tab_draw_client_lost(core, c)
 }
 pub fn pane_output(core: &mut Core, wp: PaneId, bytes: Option<Vec<u8>>) {
     crate::objects::pane::output(core, wp, bytes)

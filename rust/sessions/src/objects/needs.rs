@@ -323,7 +323,7 @@ pub fn mode_key(
 
 /// new_window_draw_end (S7a: cmd-new-window.c's -W wait).
 pub fn new_window_draw_end(core: &mut Core, p: PaneId, why: &str) {
-    let _ = (core, p, why);
+    crate::commands::tab::new_tab_draw_end(core, p, why);
 }
 
 /// A pane's resize and sync timers cancelled (S2/S1 own them).
