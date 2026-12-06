@@ -2355,8 +2355,10 @@ fn offer_try(core: &mut crate::Core) {
     let new_server = std::mem::take(&mut st.new_server);
     st.after_hold = false;
 
+    // The session to show is kept until a client can be put on it: the pass after a restore
+    // with no client (job_end's offer_soon) would otherwise lose it.
     let c = offer_target(core);
-    if let (Some(c), Some(show)) = (c, state_mut(core).show.take()) {
+    if let Some((c, show)) = c.and_then(|c| Some((c, state_mut(core).show.take()?))) {
         if let Some(s) = core.sessions.values().find(|s| s.name == show).map(|s| s.id) {
             if core.client(c).and_then(|c| c.session) != Some(s) {
                 seams::set_client_session(core, c, s);
