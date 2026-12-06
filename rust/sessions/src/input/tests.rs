@@ -3,7 +3,8 @@
 //! regress scripts can run against the whole server.
 
 use super::consts::*;
-use super::keys::{input_key, input_key_get_mouse, KeyEnv, MouseReport};
+use super::keys::{input_key, input_key_get_mouse, KeyEnv};
+use crate::keys::Mouse;
 use super::*;
 use crate::ids::ClientId;
 use crate::screen::colour::{attr, join_rgb, COLOUR_FLAG_256};
@@ -891,7 +892,7 @@ fn literal_key_is_one_byte() {
 
 #[test]
 fn mouse_encodings() {
-    let m = MouseReport { b: 0, lb: 3, sgr_b: 0, sgr_type: b'M' };
+    let m = Mouse { b: 0, lb: 3, sgr_b: 0, sgr_type: 'M' as u32, ..Mouse::default() };
     assert_eq!(input_key_get_mouse(0, &m, 1, 2), None);
     assert_eq!(input_key_get_mouse(MODE_MOUSE_STANDARD, &m, 1, 2).unwrap(), b"\x1b[M \"#");
     assert_eq!(
@@ -899,16 +900,16 @@ fn mouse_encodings() {
         b"\x1b[<0;2;3M"
     );
     // Not SGR from the terminal: X10 even in 1006.
-    let x10 = MouseReport { sgr_type: b' ', ..m };
+    let x10 = Mouse { sgr_type: ' ' as u32, ..m };
     assert_eq!(input_key_get_mouse(MODE_MOUSE_STANDARD | MODE_MOUSE_SGR, &x10, 1, 2).unwrap(), b"\x1b[M \"#");
     // Clamped past 223 in X10; UTF-8 in 1005.
     assert_eq!(input_key_get_mouse(MODE_MOUSE_STANDARD, &x10, 300, 0).unwrap(), b"\x1b[M \xff!");
     assert_eq!(input_key_get_mouse(MODE_MOUSE_STANDARD | MODE_MOUSE_UTF8, &x10, 300, 0).unwrap(), b"\x1b[M \xc5\x8d!");
     // A drag needs button or all mode; a drag release needs all mode.
-    let drag = MouseReport { b: 32, ..x10 };
+    let drag = Mouse { b: 32, ..x10 };
     assert_eq!(input_key_get_mouse(MODE_MOUSE_STANDARD, &drag, 0, 0), None);
     assert!(input_key_get_mouse(MODE_MOUSE_BUTTON, &drag, 0, 0).is_some());
-    let up = MouseReport { b: 35, lb: 3, sgr_b: 35, sgr_type: b'm' };
+    let up = Mouse { b: 35, lb: 3, sgr_b: 35, sgr_type: 'm' as u32, ..Mouse::default() };
     assert_eq!(input_key_get_mouse(MODE_MOUSE_BUTTON, &up, 0, 0), None);
     assert!(input_key_get_mouse(MODE_MOUSE_ALL, &up, 0, 0).is_some());
 }

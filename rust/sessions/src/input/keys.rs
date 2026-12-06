@@ -4,6 +4,7 @@
 
 use super::consts::*;
 use ordos_platform::keys::*;
+use crate::keys::Mouse;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
@@ -360,20 +361,6 @@ pub fn input_key(mode: u32, env: &dyn KeyEnv, out: &mut Vec<u8>, key: KeyCode) -
     }
 }
 
-/// The parts of a mouse event the encoding reads (struct mouse_event's b, lb, sgr_b,
-/// sgr_type).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct MouseReport {
-    /// The button and modifiers, as the X10 encoding has them.
-    pub b: u32,
-    /// The previous event's.
-    pub lb: u32,
-    /// The button as SGR (1006) gave it, and its final byte: M press, m release, or ' ' when
-    /// the terminal didn't send SGR.
-    pub sgr_b: u32,
-    pub sgr_type: u8,
-}
-
 /// MOUSE_PARAM_*: the X10 encoding's offsets and limits.
 const MOUSE_PARAM_MAX: u32 = 0xff;
 const MOUSE_PARAM_UTF8_MAX: u32 = 0x7ff;
@@ -399,7 +386,7 @@ fn split2(c: u32, out: &mut Vec<u8>) {
 
 /// input_key_get_mouse: a mouse event at (x, y) in the pane as the program's mouse mode
 /// encodes it, or None when the mode doesn't want it.
-pub fn input_key_get_mouse(mode: u32, m: &MouseReport, x: u32, y: u32) -> Option<Vec<u8>> {
+pub fn input_key_get_mouse(mode: u32, m: &Mouse, x: u32, y: u32) -> Option<Vec<u8>> {
     // Motion only in button or all mode, and nothing without a mouse mode.
     if mouse_drag(m.b) && mode & MOTION_MOUSE_MODES == 0 {
         return None;
@@ -410,7 +397,7 @@ pub fn input_key_get_mouse(mode: u32, m: &MouseReport, x: u32, y: u32) -> Option
 
     // A release, unless in all mode: SGR says it in its final byte; otherwise the last
     // event was a release too.
-    if m.sgr_type != b' ' {
+    if m.sgr_type != ' ' as u32 {
         if mouse_drag(m.sgr_b) && mouse_release(m.sgr_b) && mode & MODE_MOUSE_ALL == 0 {
             return None;
         }
@@ -421,9 +408,9 @@ pub fn input_key_get_mouse(mode: u32, m: &MouseReport, x: u32, y: u32) -> Option
     // SGR (1006) only when the program asked and the terminal sent it (an old release can't
     // say which button); else UTF-8 (1005) if asked, else X10.
     let mut buf = Vec::with_capacity(16);
-    if m.sgr_type != b' ' && mode & MODE_MOUSE_SGR != 0 {
+    if m.sgr_type != ' ' as u32 && mode & MODE_MOUSE_SGR != 0 {
         buf.extend_from_slice(
-            format!("\x1b[<{};{};{}{}", m.sgr_b, x + 1, y + 1, m.sgr_type as char).as_bytes(),
+            format!("\x1b[<{};{};{}{}", m.sgr_b, x + 1, y + 1, char::from_u32(m.sgr_type).unwrap_or(' ')).as_bytes(),
         );
     } else if mode & MODE_MOUSE_UTF8 != 0 {
         if m.b > MOUSE_PARAM_UTF8_MAX - MOUSE_PARAM_BTN_OFF
@@ -453,12 +440,11 @@ pub fn input_key_get_mouse(mode: u32, m: &MouseReport, x: u32, y: u32) -> Option
 /// event is inside it; `at` is cmd_mouse_at's position in the pane (None outside).
 pub fn input_key_mouse(
     mode: u32,
-    m: &MouseReport,
-    ignore: bool,
+    m: &Mouse,
     at: Option<(u32, u32)>,
     visible: bool,
 ) -> Option<Vec<u8>> {
-    if ignore || mode & ALL_MOUSE_MODES == 0 {
+    if m.ignore || mode & ALL_MOUSE_MODES == 0 {
         return None;
     }
     let (x, y) = at?;
