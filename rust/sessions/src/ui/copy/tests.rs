@@ -671,3 +671,50 @@ fn copy_mode_test_vi() {
         ],
     );
 }
+
+/// The view drawn through S1's writer: the backing's text on the mode's screen, a search
+/// match in copy-mode-match-style, the match at the cursor in copy-mode-current-match-style,
+/// and a `$` where the cursor is past its line's end.
+#[test]
+fn render_draws_matches_and_the_end_marker() {
+    let mut core = crate::command::testing::core();
+    for name in [
+        "mode-style",
+        "copy-mode-match-style",
+        "copy-mode-current-match-style",
+        "copy-mode-mark-style",
+        "copy-mode-position-style",
+        "copy-mode-selection-style",
+    ] {
+        let entry = crate::options::table_find(&core, name).unwrap();
+        crate::options::default(&mut core, crate::options::Place::GlobalTab, entry);
+    }
+    let gd = grid(10, 2, &["ab foo foo", "x"], &[]);
+    let mut d = mode(gd, ModeKeys::Vi);
+    d.hide_position = true;
+    d.cy = 1;
+    d.searchstr = Some("foo".into());
+    assert!(d.search_up(false));
+    assert_eq!((d.cx, d.cy), (7, 0));
+    d.render(&core);
+
+    let g = &d.screen.grid;
+    let text: String = (0..10).map(|x| g.get_cell(x, 0).data.data[0] as char).collect();
+    assert_eq!(text, "ab foo foo");
+    let plain = g.get_cell(0, 0);
+    let other = g.get_cell(3, 0);
+    let current = g.get_cell(7, 0);
+    let styles = draw::Styles::read(&core, d.pane);
+    assert_eq!((plain.fg, plain.bg), (8, 8));
+    assert_eq!((other.fg, other.bg), (styles.matched.fg, styles.matched.bg));
+    assert_eq!((current.fg, current.bg), (styles.current.fg, styles.current.bg));
+    assert_ne!(styles.matched.bg, styles.current.bg);
+    assert_eq!((d.screen.cx, d.screen.cy), (7, 0));
+
+    // The cursor past the end of its line: a $ in the last column.
+    d.clear_marks();
+    d.cx = 10;
+    d.cy = 1;
+    d.render(&core);
+    assert_eq!(d.screen.grid.get_cell(9, 1).data.data[0], b'$');
+}
