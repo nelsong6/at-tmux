@@ -490,18 +490,24 @@ fn show_all(core: &Core, out: &mut Shown, of: Of, args: &Show, scope: Scope, pla
 }
 
 fn exec_set(core: &mut Core, item: &mut crate::command::queue::Item) -> CmdResult {
-    let Request::OptionSet(r) = outside::request(item) else {
+    let Some(Request::OptionSet(r)) = outside::request(item) else {
         return CmdResult::Error;
     };
-    let args = read_set(r);
+    let (args, target) = (read_set(r), r.target.clone());
+    if outside::resolve_target(core, item, target.as_ref(), TargetKind::Pane).is_err() {
+        return CmdResult::Error;
+    }
     set(core, item, Of::Options, &args)
 }
 
 fn exec_show(core: &mut Core, item: &mut crate::command::queue::Item) -> CmdResult {
-    let Request::OptionShow(r) = outside::request(item) else {
+    let Some(Request::OptionShow(r)) = outside::request(item) else {
         return CmdResult::Error;
     };
-    let args = read_show(r);
+    let (args, target) = (read_show(r), r.target.clone());
+    if outside::resolve_target(core, item, target.as_ref(), TargetKind::Pane).is_err() {
+        return CmdResult::Error;
+    }
     show(core, item, Of::Options, &args)
 }
 
@@ -513,7 +519,7 @@ pub static SET: CommandEntry = CommandEntry {
     alias: Some("set"),
     usage: "[-aFgopqsuUw] [-t target-pane] option [value]",
     target: TargetKind::Pane,
-    flags: outside::AFTER_HOOK | outside::TARGET_CAN_FAIL,
+    flags: outside::AFTER_HOOK,
     exec: exec_set,
 };
 
@@ -525,7 +531,7 @@ pub static SHOW: CommandEntry = CommandEntry {
     alias: Some("show"),
     usage: "[-AgHpqsvw] [-t target-pane] [option]",
     target: TargetKind::Pane,
-    flags: outside::AFTER_HOOK | outside::TARGET_CAN_FAIL,
+    flags: outside::AFTER_HOOK,
     exec: exec_show,
 };
 

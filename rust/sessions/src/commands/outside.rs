@@ -1,20 +1,22 @@
 //! What S7c's commands (key, option, hook, environment, config, channel, command, ordos,
 //! sound) call in other areas, in one place, as S3's objects/needs.rs and S4's options/seams.rs
-//! do: each function says whose it is and what the C called. When the owning area lands its
-//! function, the body here becomes that call and nothing else in S7c changes.
+//! do: each function says whose it is and what the C called. Where the owner's function isn't
+//! there yet the body is a todo naming it; when it lands, the body becomes that call and
+//! nothing else in S7c changes.
 //!
 //! Also [`Run`]: what one of these commands needs of the queue item that runs it (its target,
 //! client, trust, output, answer). The commands take `&mut dyn Run`, so their behaviour is
-//! tested here without the queue (S5), and the queue item is one implementation of it.
+//! tested without a running queue; the queue's item is the one implementation that runs.
 
-use crate::command::queue::Item;
-use crate::command::{CmdResult, Found};
+use crate::command::queue::{HookFacts, Item, Queue};
+use crate::command::{CmdResult, Found, TargetKind};
 use crate::ids::*;
 use crate::keys::bindings::Action;
 use crate::keys::KeyCode;
 use crate::Core;
-use at_language::target::Target as T;
 use at_language::Target;
+
+pub use crate::command::queue::{AFTER_HOOK, START_SERVER};
 
 /// What a command of this area reads from, and says through, the item that runs it.
 pub trait Run {
@@ -36,6 +38,8 @@ pub trait Run {
     fn wants_answer(&self, core: &Core) -> bool;
     /// Gives the item its typed answer.
     fn answer(&mut self, answer: at_language::Answer);
+    /// The queue's item itself, where one runs (hooks and inserts after it need it).
+    fn item(&self) -> Option<&Item>;
 }
 
 impl Run for Item {
@@ -61,32 +65,34 @@ impl Run for Item {
         self.id
     }
     fn wants_answer(&self, core: &Core) -> bool {
-        todo!("S5: Item::answer_wanted (cmdq_get_sink != NULL)")
+        self.answer_wanted(core)
     }
     fn answer(&mut self, answer: at_language::Answer) {
-        todo!("S5: Item::answer")
+        Item::answer(self, answer)
+    }
+    fn item(&self) -> Option<&Item> {
+        Some(self)
     }
 }
 
-/// The request an item runs (S5: the skeleton's `item.request`, S5's `item.request()`).
-pub fn request(item: &Item) -> &at_language::request::Request {
-    &item.request
+/// The request an item runs.
+pub fn request(item: &Item) -> Option<&at_language::request::Request> {
+    item.request()
 }
 
-/// A target as a person would type it, for "no such session: %s" (args_get(args, 't')): the
-/// text typed, or the number the tool named.
+/// Resolves a command's -t into the item's target, where failing finds nothing
+/// (CMD_FIND_CANFAIL): the command says what's missing itself. Err when even that fails (a
+/// target naming nothing), already said on the item.
+pub fn resolve_target(core: &Core, item: &mut Item, target: Option<&Target>, kind: TargetKind) -> Result<(), ()> {
+    let found = crate::command::find::resolve_flags(core, item, target, kind, crate::command::find::CANFAIL)
+        .map_err(|_| ())?;
+    item.target = found;
+    Ok(())
+}
+
+/// A target as a person would type it, for "no such session: %s" (args_get(args, 't')).
 pub fn target_text(target: &Option<Target>) -> Option<String> {
-    let t = target.as_ref()?.target.as_ref()?;
-    Some(match t {
-        T::Pane(p) => format!("%{}", p.id),
-        T::Tab(w) => format!("@{}", w.id),
-        T::Session(s) => format!("${}", s.id),
-        T::Client(c) => c.name.clone(),
-        T::Caller(_) => "{caller}".to_string(),
-        T::SessionNamed(name) => format!("={name}"),
-        T::TabIn(_) => "(a tab)".to_string(),
-        T::Spec(spec) => spec.clone(),
-    })
+    at_language::words::target_text(target.as_ref()?)
 }
 
 /// The format context of an item's target (format_create_from_target).
@@ -107,13 +113,18 @@ pub fn expand(core: &Core, run: &dyn Run, text: &str) -> String {
 
 /// A format with fields of the caller's own (format_add then format_expand): command list -F.
 pub fn expand_with(core: &Core, run: &dyn Run, extra: &[(&str, String)], template: &str) -> String {
-    todo!("S4: format::expand_with (asked of the integrator)")
+    todo!("S4: format::expand_with(core, ctx, extra, template), agreed with the integrator")
 }
 
-// --- S5: keys, bindings, words ---
+// --- S5 and the language: keys, bindings, words, the queue ---
 
-/// key_string_lookup_string: None for KEYC_NONE or KEYC_UNKNOWN as callers need.
+/// key_string_lookup_string as bind and unbind take it: None for KEYC_NONE or KEYC_UNKNOWN.
 pub fn key_from_name(name: &str) -> Option<KeyCode> {
+    crate::keys::key_from_name(name).filter(|k| k.0 != ordos_platform::keys::KEYC_NONE)
+}
+
+/// key_string_lookup_string as list takes it: None only for KEYC_UNKNOWN.
+pub fn key_or_none_from_name(name: &str) -> Option<KeyCode> {
     crate::keys::key_from_name(name)
 }
 
@@ -137,61 +148,79 @@ pub fn remove_table(core: &mut Core, table: &str) {
     todo!("S5: key_bindings_remove_table")
 }
 
-/// A person's words as requests (cmd_parse_from_arguments).
-pub fn words_to_requests(words: &[String]) -> Result<Vec<at_language::request::Request>, String> {
-    crate::command::parse::words_to_requests(words)
-}
-
-/// A person's command text as requests (cmd_parse_from_string).
-pub fn text_to_requests(text: &str) -> Result<Vec<at_language::request::Request>, String> {
-    crate::command::parse::config_to_requests(text).map_err(|(_, cause)| cause)
-}
-
-/// A request in a person's words (cmd_print).
-pub fn request_words(request: &at_language::request::Request) -> Vec<String> {
-    crate::command::parse::request_to_words(request)
-}
-
-/// args_escape: a word quoted so a command line reads it back as one.
+/// args_escape: a word quoted so a command line reads it back as one (the language's
+/// quoting, which its parser reads back).
 pub fn escape(word: &str) -> String {
-    todo!("S5: args_escape")
+    at_language::words::join(&[word.to_string()])
 }
 
 /// cmd_find_words: the command the first words name, how many words it took, or why none.
-pub fn find_words(core: &Core, words: &[&str]) -> Result<(&'static crate::command::CommandEntry, usize), String> {
-    todo!("S5: cmd_find_words")
+pub fn find_words(words: &[String]) -> Result<(&'static at_language::words::Command, usize), String> {
+    at_language::words::find(words).map(|(c, used, _)| (c, used))
 }
 
-/// cmd_entry_spelling: the other spellings a command is spoken by (`channel signal` for
-/// `channel wait -S`), from the language's table.
-pub fn spellings(entry: &crate::command::CommandEntry) -> Vec<String> {
-    todo!("S5/L1: cmd_entry_spelling")
+/// cmd_entry_spelling: the other names a command is typed by (`channel signal` for
+/// `channel wait -S`).
+pub fn spellings(command: &str) -> Vec<&'static str> {
+    at_language::words::SPELLINGS
+        .iter()
+        .filter(|s| s.command == command)
+        .map(|s| s.words)
+        .collect()
 }
 
 /// cmdq_continue.
 pub fn continue_item(core: &mut Core, id: u64) {
-    crate::command::queue::Queue::continue_item(core, id)
+    Queue::continue_item(core, id)
 }
 
-/// Runs actions after an item with its state, or on a client's queue when the item didn't
-/// wait (cmdq_insert_after or cmdq_append with the commands' state).
-pub fn run_actions(core: &mut Core, after: Option<u64>, client: Option<ClientId>, target: Found, actions: Vec<Action>) {
-    todo!("S5: Queue::run_actions (cmdq_get_command with the item's state, inserted after it)")
+/// The state a menu, prompt or wait keeps to run an action later as the item would have.
+pub fn origin(core: &Core, run: &dyn Run) -> crate::command::queue::Origin {
+    run.item().map(|i| i.origin(core)).unwrap_or_default()
 }
 
-/// An error item on a client's queue (cmdq_get_error).
+/// Runs actions on a client's queue with a kept state (cmdq_get_command and cmdq_append).
+pub fn run_actions(core: &mut Core, client: Option<ClientId>, origin: crate::command::queue::Origin, actions: Vec<Action>) {
+    Queue::run_actions(core, client, origin, actions)
+}
+
+/// Runs actions right after a waiting item, with its state (cmdq_insert_after on an item
+/// held by its number: a prompt's or a file's callback has only the number).
+pub fn insert_after_id(core: &mut Core, after: u64, actions: Vec<Action>) {
+    todo!("S5: Queue::insert_after by an item's number")
+}
+
+/// Inserts a step after a waiting item, with its state (cmdq_get_callback, cmdq_insert_after);
+/// returns the step's number, for the next insert to go after it.
+pub fn insert_callback_after(core: &mut Core, after: u64, name: &'static str, f: crate::command::queue::Callback) -> u64 {
+    todo!("S5: Queue::insert_items_after by an item's number, returning the new item's")
+}
+
+/// An error item on a client's queue (cmdq_append(c, cmdq_get_error(error))).
 pub fn queue_error(core: &mut Core, client: Option<ClientId>, error: &str) {
-    todo!("S5: cmdq_append(c, cmdq_get_error(error))")
+    Queue::append(core, client, Item::error_item(error))
 }
 
-/// server_client_command_waits_last: the item's command is all its client has left to run.
+/// server_client_command_waits_last: the item's command is all its client has left to run
+/// but the command client's done callback.
 pub fn waits_last(core: &Core, id: u64) -> bool {
-    todo!("S5: Queue::waits_last")
+    Queue::waits_last(core, id, COMMAND_DONE)
 }
 
-/// notify_hook: runs a hook now with the item's state (hook set -R).
+/// The name S6 gives a command client's done callback (server_client_command_done).
+pub const COMMAND_DONE: &str = "command done";
+
+/// notify_hook: runs a hook now, for the item's target (hook set -R).
 pub fn run_hook_now(core: &mut Core, run: &dyn Run, hook: &str) {
-    todo!("S5: Queue::insert_hook")
+    let target = run.target();
+    let facts = HookFacts {
+        hook: hook.to_string(),
+        pane: target.pane,
+        tab: target.tab,
+        session: target.session,
+        ..Default::default()
+    };
+    Queue::insert_hook(core, run.item(), target.session, target, facts)
 }
 
 // --- S6: server, clients, files, config, access, log ---
@@ -227,11 +256,6 @@ pub fn client_dead(core: &Core, client: ClientId) -> bool {
     todo!("S6: CLIENT_DEAD")
 }
 
-/// c->flags & CLIENT_CONTROL (a control client parses without -v's verbosity).
-pub fn client_is_control(core: &Core, client: ClientId) -> bool {
-    false
-}
-
 /// c->source_file_depth (S6's Client field).
 pub fn client_depth(core: &mut Core, client: ClientId) -> Option<&mut u32> {
     todo!("S6: Client.source_file_depth")
@@ -243,14 +267,32 @@ pub fn carried_wait_done(core: &mut Core, client: ClientId) {
     todo!("S6: CLIENT_EXIT, server_client_unref")
 }
 
-/// A config file's bytes, read for a client or the server (file_read): Err is the errno.
+/// A file's bytes, read for a client or the server (file_read): Err is the errno.
 pub type FileDone = Box<dyn FnOnce(&mut Core, Result<Vec<u8>, i32>)>;
 pub fn read_file(core: &mut Core, client: Option<ClientId>, path: &str, done: FileDone) {
     todo!("S6: file_read")
 }
 
-/// load_cfg_from_buffer: a config's commands queued after `after`, the last one queued, or
-/// Err when the file had errors (the causes are kept for cfg_print_causes).
+/// ENOENT, as file_read reports a file that isn't there.
+pub const ENOENT: i32 = 2;
+
+/// strerror.
+pub fn strerror(errno: i32) -> String {
+    std::io::Error::from_raw_os_error(errno)
+        .to_string()
+        .split(" (os error")
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// The parse flags config load passes (CMD_PARSE_QUIET, _PARSEONLY, _VERBOSE).
+pub const PARSE_QUIET: u32 = 0x1;
+pub const PARSE_PARSEONLY: u32 = 0x2;
+pub const PARSE_VERBOSE: u32 = 0x4;
+
+/// load_cfg_from_buffer: a config's commands queued after item `after`; the last one queued
+/// (None for none), or Err when the file had errors (kept for cfg_print_causes).
 pub fn load_config(
     core: &mut Core,
     text: &[u8],
@@ -263,24 +305,14 @@ pub fn load_config(
     todo!("S6: load_cfg_from_buffer")
 }
 
-/// Queues a step after an item (cmdq_get_callback, cmdq_insert_after): its number.
-pub fn insert_callback_after(core: &mut Core, after: u64, name: &'static str, f: Box<dyn FnOnce(&mut Core, Option<ClientId>)>) -> u64 {
-    todo!("S5: Item::callback inserted after")
-}
-
-/// cfg_print_causes: the config errors kept so far, said on the item's client.
-pub fn print_config_causes(core: &mut Core, client: Option<ClientId>) {
+/// cfg_print_causes: the config errors kept so far, said on the item.
+pub fn print_config_causes(core: &mut Core, item: &mut Item) {
     todo!("S6: cfg_print_causes")
 }
 
-/// EVENT_CONFIG_SOURCING: does a piece compose over this file (programs.conf)?
-pub fn composes_over(core: &mut Core, path: &str) -> bool {
-    todo!("S0/R1: Event::ConfigSourcing's answer (asked of the integrator)")
-}
-
-/// EVENT_CONFIG_SOURCED: the files a piece composes over have run.
-pub fn config_composed(core: &mut Core) {
-    todo!("S0/R1: Event::ConfigSourced (asked of the integrator)")
+/// EVENT_CONFIG_SOURCING's answer: does a piece compose over this file (programs.conf)?
+pub fn composes_over(core: &Core, path: &str) -> bool {
+    core.registry.composes_over.iter().any(|f| f(core, path))
 }
 
 /// A user the server may admit (getpwnam): its uid and name.
@@ -320,7 +352,7 @@ pub fn exit_clients_of(core: &mut Core, uid: u32, message: &str) {
     todo!("S6: proc_get_peer_uid, exit_message, CLIENT_EXIT")
 }
 
-/// log_event: a line in the world's log at info, with its fields.
+/// log_event: a line in the world's log at info, with its fields (a field None is left out).
 pub fn log_event(message: &str, fields: &[(&str, Option<&str>)]) {
     todo!("S6: log_event")
 }
@@ -364,6 +396,7 @@ pub enum PromptNext {
 pub type PromptInput = Box<dyn FnMut(&mut Core, ClientId, Option<&str>, bool) -> PromptNext>;
 
 /// status_prompt_set: asks on a client's status line.
+#[allow(clippy::too_many_arguments)]
 pub fn prompt_set(
     core: &mut Core,
     client: ClientId,
@@ -374,22 +407,22 @@ pub fn prompt_set(
     kind: u32,
     on_input: PromptInput,
 ) {
-    todo!("S8b: ui::prompt::set (asked of the integrator)")
+    todo!("S8b: ui::prompt::set, agreed with the integrator")
 }
 
 /// tc->prompt_string != NULL: the client has a prompt open.
 pub fn prompt_active(core: &Core, client: ClientId) -> bool {
-    todo!("S8b: a client's open prompt")
+    todo!("S8b: ui::prompt::active")
 }
 
 /// status_prompt_hlist[type].
 pub fn prompt_history(core: &Core, kind: u32) -> Vec<String> {
-    todo!("S8b: the prompt history")
+    todo!("S8b: ui::prompt::history")
 }
 
 /// Clears one type's history, or every type's.
 pub fn clear_prompt_history(core: &mut Core, kind: Option<u32>) {
-    todo!("S8b: the prompt history")
+    todo!("S8b: ui::prompt::clear_history")
 }
 
 /// The prompt types (enum prompt_type) by name, in their order (status_prompt_type_string).
@@ -405,6 +438,15 @@ pub fn prompt_type_name(kind: u32) -> &'static str {
     PROMPT_TYPES.get(kind as usize).copied().unwrap_or("invalid")
 }
 
+// --- P1: the platform ---
+
+/// PlaySoundW(path, NULL, SND_FILENAME|SND_ASYNC|SND_NODEFAULT): plays a sound file without
+/// waiting; false if Windows can't (a path that isn't UTF-8 included).
+#[cfg(windows)]
+pub fn play_sound_file(path: &str) -> bool {
+    todo!("P1: ordos_platform's PlaySoundW (windows-sys Win32_Media_Audio)")
+}
+
 // --- S3: jobs (a sound player on Linux) ---
 
 /// job_run of a program with no shell and nothing read (JOB_NOWAIT): its job number.
@@ -417,7 +459,7 @@ pub fn free_job(core: &mut Core, job: u32) {
     todo!("S3: job_free")
 }
 
-/// Whether a command result is the C's: used by tests.
+/// Whether a result is a plain success (tests).
 pub fn is_normal(r: CmdResult) -> bool {
     r == CmdResult::Normal
 }
@@ -467,6 +509,9 @@ pub mod testing {
         }
         fn answer(&mut self, answer: at_language::Answer) {
             self.answers.push(answer);
+        }
+        fn item(&self) -> Option<&Item> {
+            None
         }
     }
 
