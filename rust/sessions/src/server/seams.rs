@@ -85,7 +85,9 @@ pub fn recalculate_size(core: &mut Core, w: TabId, now: bool) {
     crate::objects::resize::recalculate_size(core, w, now)
 }
 pub fn resize_window(core: &mut Core, w: TabId, sx: u32, sy: u32, xpixel: u32, ypixel: u32) {
-    crate::objects::tab::resize(core, w, sx, sy, xpixel as i32, ypixel as i32)
+    // resize.c's resize_window: the layout first, then the tab no smaller than it (the
+    // tab's own window_resize alone left every pane its old size).
+    crate::objects::resize::resize_window(core, w, sx, sy, xpixel as i32, ypixel as i32)
 }
 pub fn window_update_focus(core: &mut Core, w: TabId) {
     crate::objects::tab::update_focus(core, w)
