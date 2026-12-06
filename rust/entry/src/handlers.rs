@@ -681,7 +681,7 @@ fn send_tab(core: &mut Core, item: &mut Item, follow: bool) -> CmdResult {
 /// reorder-window: to the front, forward, backward, or the back, one place either way only
 /// where there is one.
 fn tab_reorder(core: &mut Core, item: &mut Item) -> CmdResult {
-    todo!("E1: the four entries; forward and backward check #{{tab_start_flag}} and #{{tab_end_flag}} in code")
+    tab_reorder_menu(core, item)
 }
 
 // ---------------------------------------------------------------------------- panes

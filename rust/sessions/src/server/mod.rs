@@ -405,6 +405,8 @@ fn timer(core: &mut Core, id: SourceId) {
         1..=6 => crate::objects::timer(core, kind, n),
         16..=19 => crate::ui::timer(core, kind, n),
         20..=24 => crate::restore::set::timer(core, kind, n),
+        crate::ui::timers::COPY_DRAG => crate::ui::copy::drag_timer(core, PaneId(n)),
+        crate::ui::timers::TAB_OFFSET => crate::tty::life::update_window_offset(core, crate::ids::TabId(n)),
         0x70..=0x7f => crate::tty::timer(core, kind, n),
         _ => match core.registry.timers.iter().find(|(k, _)| *k == kind) {
             Some(&(_, fire)) => fire(core, n),

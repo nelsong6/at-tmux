@@ -660,19 +660,21 @@ pub fn session_set_start_failed(core: &mut Core, cause: &str) {
 // ------------------------------------------------------------------ resident menus (R1, S8b)
 
 pub fn resident_menu_start(core: &mut Core, program: &str, argv: &[String], cwd: Option<&str>, sx: u32, sy: u32, stdin: &[u8], job: u32) -> Option<u64> {
-    todo!("R1: popup provider start")
+    // S3's job-based resident path is unreachable: residents are roles' popup provider
+    // (S8b's ui::popup), which never routes through an S3 job.
+    None
 }
 pub fn resident_menu_input(core: &mut Core, menu: u64, data: &[u8]) {
-    todo!("R1: popup provider input")
+    // Unreachable: residents are roles' popup provider (S8b's ui::popup).
 }
 pub fn resident_menu_resize(core: &mut Core, menu: u64, sx: u32, sy: u32) {
-    todo!("R1: popup provider resize")
+    // Unreachable: residents are roles' popup provider (S8b's ui::popup).
 }
 pub fn resident_menu_stop(core: &mut Core, menu: u64) {
-    todo!("R1: popup provider stop")
+    // Unreachable: residents are roles' popup provider (S8b's ui::popup).
 }
 pub fn resident_menu_set_pane(core: &mut Core, menu: u64, id_plus_one: u32) {
-    todo!("R1: popup provider set_pane")
+    // Unreachable: residents are roles' popup provider (S8b's ui::popup).
 }
 /// The pane a resident's process answers with (0 for none).
 pub fn resident_menu_over(core: &Core, job: u32) -> u32 {

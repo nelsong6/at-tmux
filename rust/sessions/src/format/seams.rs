@@ -173,10 +173,10 @@ pub fn user() -> Option<String> {
 
 /// A client's peer's user (P1/S6: proc_get_peer_uid, getpwuid).
 pub fn client_uid(core: &crate::Core, c: ClientId) -> Option<u32> {
-    todo!("S6: proc_get_peer_uid")
+    crate::server::acl::peer_uid(core, c)
 }
 pub fn client_user(core: &crate::Core, c: ClientId) -> Option<String> {
-    todo!("S6: getpwuid(proc_get_peer_uid)")
+    client_uid(core, c).and_then(ordos_platform::system::user_name)
 }
 
 /// A signal's name (compat sig2name).
@@ -253,7 +253,8 @@ pub fn version() -> String {
 /// A pane's terminal's default colours as text (S9: tty_default_colours), foreground and
 /// background.
 pub fn pane_default_colours(core: &crate::Core, wp: PaneId) -> (String, String) {
-    todo!("S9: tty_default_colours({wp})")
+    let gc = crate::tty::life::default_colours_now(core, wp);
+    (crate::screen::colour::tostring(gc.fg), crate::screen::colour::tostring(gc.bg))
 }
 
 /// What a screen keeps that formats show (S1: struct screen's mode, cstyle, ccolour,
@@ -450,7 +451,7 @@ pub fn text_at(core: &crate::Core, wp: PaneId, x: u32, y: u32, what: MouseText) 
         // window_copy_get_word/line/hyperlink, in copy or view mode only.
         let cm = crate::ui::copy::of(core, wp)?;
         return match what {
-            MouseText::Word => cm.word_at(x, y),
+            MouseText::Word => cm.word_at(core, x, y),
             MouseText::Line => cm.line_at(y),
             MouseText::Hyperlink => cm.hyperlink_at(core, x, y),
         };

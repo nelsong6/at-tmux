@@ -154,19 +154,17 @@ pub(crate) fn set_active_pane(core: &mut Core, pane: PaneId) {
 
 /// Copy mode's drag timer (evtimer on dragtimer), its firing calling [`super::drag_timer`].
 pub(crate) fn arm_drag_timer(core: &mut Core, pane: PaneId, after: std::time::Duration) {
-    let _ = (core, pane, after);
-    todo!("S0: a timer source for copy mode's drag (ui::copy::drag_timer)")
+    crate::ui::arm(core, crate::ui::timers::COPY_DRAG, pane.0, after);
 }
 
 pub(crate) fn disarm_drag_timer(core: &mut Core, pane: PaneId) {
-    let _ = (core, pane);
-    todo!("S0: a timer source for copy mode's drag (ui::copy::drag_timer)")
+    core.reactor
+        .cancel_timer(crate::ids::Source::Timer { kind: crate::ui::timers::COPY_DRAG, n: pane.0 }.encode());
 }
 
 /// format_grid_word (format.c, S4): the word at a position, by word-separators.
-pub(crate) fn format_grid_word(gd: &Grid, x: u32, y: u32) -> Option<String> {
-    let _ = (gd, x, y);
-    todo!("S4: format_grid_word reads the global word-separators and this has no core; format::seams::grid_word(core, gd, x, y) is the port")
+pub(crate) fn format_grid_word(core: &Core, gd: &Grid, x: u32, y: u32) -> Option<String> {
+    crate::format::seams::grid_word(core, gd, x, y)
 }
 
 /// format_grid_line (format.c, S4).

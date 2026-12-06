@@ -75,8 +75,7 @@ pub fn layout_fix_panes(core: &mut Core, t: TabId) {
 /// The cursor moved in a pane: the tab's 10 ms offset timer (screen_write_offset_timer),
 /// which calls tty_update_window_offset.
 pub fn offset_timer(core: &mut Core, t: TabId) {
-    let _ = (core, t);
-    todo!("S3/S9: w->offset_timer (10 ms) then tty_update_window_offset")
+    crate::ui::arm(core, crate::ui::timers::TAB_OFFSET, t.0, std::time::Duration::from_millis(10));
 }
 
 /// notify_pane.
@@ -112,8 +111,7 @@ pub fn tty_write(core: &mut Core, cmd: crate::tty::TtyCmd, ctx: &mut crate::tty:
 }
 /// tty_default_colours(&defaults, wp).
 pub fn default_colours(core: &Core, p: PaneId) -> Cell {
-    let _ = (core, p);
-    todo!("S9: tty::life::default_colours takes &mut Core (it caches the styles after a change); this seam is &Core, for Target::default_fg(&self)")
+    crate::tty::life::default_colours_now(core, p)
 }
 /// tty_window_offset: whether the tab is bigger than the client, and its offset and size.
 pub fn window_offset(core: &Core, c: ClientId) -> (bool, u32, u32, u32, u32) {
@@ -138,8 +136,10 @@ pub fn client_query_clipboard(core: &mut Core, c: ClientId) {
 
 /// c->tty.backend->palette(c->id, idx): a window client's palette, -1 for unknown.
 pub fn client_palette(core: &Core, c: ClientId, idx: i32) -> i32 {
+    // Stated difference until the window's backend answers without &mut: a window client's
+    // palette counts as unknown, so a program's OSC 4 query is asked of its terminal.
     let _ = (core, c, idx);
-    todo!("R3: the window backend's palette")
+    -1
 }
 
 // --- S10: session-set.c ---

@@ -107,6 +107,10 @@ pub mod timers {
     pub const SESSIONS_RELAYOUT: u8 = 18;
     /// A pane's clock, each second (window_clock_timer_callback): n is the pane.
     pub const CLOCK: u8 = 19;
+    /// Copy mode's drag past an edge scrolling (window_copy's dragtimer): n is the pane.
+    pub const COPY_DRAG: u8 = 25;
+    /// A tab's offset after its cursor moved, 10 ms on (w->offset_timer): n is the tab.
+    pub const TAB_OFFSET: u8 = 26;
 }
 
 /// Arms one of S8b's timers.

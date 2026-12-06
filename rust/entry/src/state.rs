@@ -108,19 +108,31 @@ pub fn array_has_items(core: &Core, place: Place, name: &str) -> bool {
 
 /// The program running in a pane (`#{pane_current_command}`).
 pub fn current_command(core: &Core, pane: PaneId) -> String {
-    todo!("S3: names.c's pane command, from the platform's process names")
+    core.pane(pane)
+        .and_then(|p| p.pty.as_ref())
+        .and_then(|t| t.current_command())
+        .unwrap_or_default()
 }
 
 /// The word, line and link under the mouse (`#{mouse_word}`, `#{mouse_line}`,
 /// `#{mouse_hyperlink}`), for the pane menu.
 pub fn mouse_word(core: &Core, item: &Item) -> Option<String> {
-    todo!("S1/S8a: the grid reader's word at the mouse")
+    mouse_text(core, item, ordos_sessions::format::seams::MouseText::Word)
 }
 pub fn mouse_line(core: &Core, item: &Item) -> Option<String> {
-    todo!("S1/S8a")
+    mouse_text(core, item, ordos_sessions::format::seams::MouseText::Line)
 }
 pub fn mouse_hyperlink(core: &Core, item: &Item) -> Option<String> {
-    todo!("S1")
+    mouse_text(core, item, ordos_sessions::format::seams::MouseText::Hyperlink)
+}
+/// The text under the event's mouse, as #{mouse_word}, #{mouse_line} and #{mouse_hyperlink}
+/// read it (copy mode's view, else the pane's own screen).
+fn mouse_text(core: &Core, item: &Item, what: ordos_sessions::format::seams::MouseText) -> Option<String> {
+    let m = item.event.as_ref()?.mouse?;
+    let pane = event_pane(item)?;
+    let (x, y) = ordos_sessions::command::mouse_at(core, pane, &m, false)?;
+    let text = ordos_sessions::format::seams::text_at(core, pane, x, y, what)?;
+    (!text.is_empty()).then_some(text)
 }
 
 /// This world is the person's own `at` world (at-defaults' AT_SERVER: the socket's label ends

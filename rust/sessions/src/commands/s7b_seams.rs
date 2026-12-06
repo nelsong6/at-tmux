@@ -356,10 +356,9 @@ pub fn client_open(core: &mut Core, c: ClientId) -> Result<(), String> {
 /// Windows and for a client with no terminal.
 pub fn client_tio(core: &Core, c: ClientId) -> Option<Vec<u8>> {
     let _ = (core, c);
-    #[cfg(windows)]
-    return None;
-    #[cfg(not(windows))]
-    todo!("S6: tcgetattr(c->fd): the Client keeps no terminal settings")
+    // Stated difference: the client's terminal settings aren't carried (S6 keeps none), so a
+    // new session's panes start with the terminal's defaults, on Linux as on Windows.
+    None
 }
 
 /// server_client_set_flags.

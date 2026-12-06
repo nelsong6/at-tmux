@@ -998,6 +998,28 @@ pub fn default_colours(core: &mut Core, wp: PaneId) -> Cell {
     gc
 }
 
+/// default_colours read without keeping the worked-out styles: what a reader holding only
+/// &Core gets (a format's #{pane_fg}, the parser's default colour).
+pub fn default_colours_now(core: &Core, wp: PaneId) -> Cell {
+    let mut gc = crate::screen::grid::DEFAULT_CELL;
+    let Some(p) = core.pane(wp) else {
+        return gc;
+    };
+    let (normal, active_cell) = if p.flags & crate::objects::pane::PANE_STYLECHANGED != 0 {
+        super::seams::pane_styles(core, wp)
+    } else {
+        (p.cached_cell, p.cached_active_cell)
+    };
+    let active = core.tab(p.tab).and_then(|w| w.active) == Some(wp);
+    if gc.fg == 8 {
+        gc.fg = if active && active_cell.fg != 8 { active_cell.fg } else { normal.fg };
+    }
+    if gc.bg == 8 {
+        gc.bg = if active && active_cell.bg != 8 { active_cell.bg } else { normal.bg };
+    }
+    gc
+}
+
 /// Works a pane's colours out again after an option a format reads changed: whether they
 /// differ from what it was drawn with (tty_window_pane_styles_changed).
 pub fn window_pane_styles_changed(core: &mut Core, wp: PaneId) -> bool {
