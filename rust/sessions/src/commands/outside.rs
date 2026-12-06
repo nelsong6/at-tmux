@@ -332,7 +332,7 @@ pub fn load_config(
     // with no item), each with the file as #{current_file}'s source and `target` current.
     crate::log_debug!("loading {path}");
     let text_s = String::from_utf8_lossy(text);
-    let requests = match crate::command::parse::config_to_requests(&text_s) {
+    let requests = match crate::command::parse::config_to_requests_in(&text_s, &*core) {
         Ok(r) => r,
         Err((line, error)) => {
             crate::server::cfg::add_cause(core, format!("{path}:{line}: {error}"));

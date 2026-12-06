@@ -547,6 +547,15 @@ pub fn parse_commands(
     input: &Input,
     env: &dyn ParseEnv,
 ) -> Result<Vec<ParsedCommand>, String> {
+    parse_lines(text, input, env).map_err(|(line, msg)| located(input, line, &msg))
+}
+
+/// parse_commands, its error the line it was found on and the message alone.
+fn parse_lines(
+    text: &str,
+    input: &Input,
+    env: &dyn ParseEnv,
+) -> Result<Vec<ParsedCommand>, (u32, String)> {
     let mut lx = Lexer {
         buf: text.as_bytes(),
         off: 0,
@@ -560,9 +569,9 @@ pub fn parse_commands(
     };
     let mut out = Vec::new();
     let mut tok = lx.next();
-    let fail = |lx: &Lexer| -> String {
+    let fail = |lx: &Lexer| -> (u32, String) {
         let msg = lx.error.clone().unwrap_or_else(|| "syntax error".to_string());
-        located(input, lx.line, &msg)
+        (lx.line, msg)
     };
     loop {
         // statement: empty, or commands; then a line end.
@@ -786,16 +795,27 @@ pub fn text_to_requests(
 /// A config's text as requests (option defaults hold such text): no variables or aliases;
 /// the error with its line.
 pub fn config_to_requests(text: &str) -> Result<Vec<Request>, (usize, String)> {
+    config_to_requests_in(text, &NoEnv)
+}
+
+/// config_to_requests with `$VAR`, `~` and aliases read from `env`: a config file the
+/// server loads reads its global environment and command-alias (the C's lexer read
+/// global_environ), so `~` and `$HOME` there are the server's. An error is the line it was
+/// found on, with its message.
+pub fn config_to_requests_in(
+    text: &str,
+    env: &dyn ParseEnv,
+) -> Result<Vec<Request>, (usize, String)> {
     let input = Input {
         file: None,
         line: 1,
     };
-    match parse_commands(text, &input, &NoEnv) {
-        Err(e) => Err((0, e)),
+    match parse_lines(text, &input, env) {
+        Err((line, e)) => Err((line as usize, e)),
         Ok(cmds) => {
             let mut out = Vec::new();
             for c in &cmds {
-                match command_request(&c.words, &NoEnv, false) {
+                match command_request(&c.words, env, false) {
                     Ok(r) => out.extend(r),
                     Err(e) => return Err((c.line as usize, e)),
                 }
@@ -1044,6 +1064,15 @@ mod tests {
         assert_eq!(e("a { b }"), "f.conf:1: { } blocks are not part of the world's config");
         assert_eq!(e("a ${X"), "f.conf:1: invalid environment variable");
         assert_eq!(e("a \\uzz"), "f.conf:1: invalid \\u argument");
+        // A config's error keeps the line it was found on; its file is the caller's to name.
+        assert_eq!(config_to_requests("\n\n; b"), Err((3, "syntax error".to_string())));
+    }
+
+    #[test]
+    fn a_config_file_reads_the_environment_it_is_given() {
+        // The words read the environment given: `~` is its home, `$X` its variable.
+        let r = config_to_requests_in("option set -g @h ~/x$X", &Env).unwrap();
+        assert!(format!("{r:?}").contains("/home/n/xex"), "{r:?}");
     }
 
     #[test]

@@ -97,7 +97,7 @@ pub fn load_buffer(
 ) -> Result<(), ()> {
     crate::log_debug!("loading {path}");
     let text = String::from_utf8_lossy(bytes);
-    let requests = match crate::command::parse::config_to_requests(&text) {
+    let requests = match crate::command::parse::config_to_requests_in(&text, &*core) {
         Ok(r) => r,
         Err((line, error)) => {
             add_cause(core, format!("{path}:{line}: {error}"));
