@@ -464,7 +464,8 @@ fn set_title(core: &mut Core, c: ClientId) {
     let cl = core.clients.get_mut(&c).unwrap();
     if cl.title.as_deref() != Some(title.as_str()) {
         cl.title = Some(title.clone());
-        crate::tty::draw(core, c, |b, dt| b.title(dt, &title));
+        // tty_set_title: an escape-code terminal's title codes, or the window's backend.
+        crate::tty::life::set_title(core, c, &title);
     }
 }
 
