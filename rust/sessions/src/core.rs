@@ -32,6 +32,13 @@ pub struct Core {
     /// session.c, window.c, alerts.c, job.c and paste.c's globals (S3): session groups, the
     /// next session order, the alerts queue, jobs, the marked pane, paste counters.
     pub objects: crate::objects::State,
+    /// handover.c's and session-set.c's process globals (S10): the new build's process and
+    /// kept descriptors, the handed-over socket, the v5 bridge's per-client bytes, the
+    /// platform's records, the session set's restore job, hold and offer.
+    pub restore: crate::restore::State,
+    /// The commands' own globals (S7): wait-for's channels, config load's client-less depth,
+    /// sound play's player job; S7a, S7b and S7c add their fields.
+    pub commands: crate::commands::State,
     /// The config has been read (cfg_finished), set by S6.
     pub config_finished: bool,
     pub start_time: std::time::SystemTime,
@@ -59,6 +66,8 @@ impl Core {
             reactor,
             server: Default::default(),
             objects: Default::default(),
+            restore: Default::default(),
+            commands: Default::default(),
             config_finished: false,
             start_time: std::time::SystemTime::now(),
         }
