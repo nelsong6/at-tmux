@@ -15,6 +15,11 @@
 //! - display's template is a typed action run with the picked pane as its target, not
 //!   command text with `%%` replaced (PLAN 1.5).
 //! - pipe's command is run as written; the C expanded formats in it first.
+//! - display's numbers: a pane whose right or bottom edge is out of view is clipped to the
+//!   view (the C subtracted from the pane's size and wrapped), and a number with its letter
+//!   is drawn as "12 c" (the C wrote the number's NUL and the byte after it).
+//! - `tab find` is not ported: it opened the choose-tree screen, which the world drops
+//!   (PLAN 1.7).
 
 use super::pane_seams as seam;
 use super::pane_seams::spawn_flag;
@@ -1883,9 +1888,10 @@ fn visible_part(off: u32, size: u32, view_off: u32, view_size: u32) -> Option<(u
         // Start not visible.
         (0, size - (view_off - off))
     } else {
-        // End not visible.
+        // End not visible: what is left of the view (the C took it from the pane's size,
+        // which wrapped round; a stated difference).
         let o = off - view_off;
-        (o, size - o)
+        (o, view_off + view_size - off)
     })
 }
 
@@ -2342,7 +2348,8 @@ mod tests {
         // A status line on top moves it down; a pane out of view draws nothing.
         let top = View { statustop: true, ..view };
         let ops = pane_number_cells(1, (0, 0, 8, 4), &top, eight);
-        assert_eq!(ops, vec![PaneNumber::Text { x: 4, y: 3, text: "1".into() }]);
+        // The C counts the space before a letter even with none: "1 " starts a cell left.
+        assert_eq!(ops, vec![PaneNumber::Text { x: 3, y: 3, text: "1 ".into() }]);
         assert!(pane_number_cells(1, (100, 0, 8, 4), &view, eight).is_empty());
     }
 

@@ -252,13 +252,108 @@ pub fn layout_parse(core: &mut Core, t: TabId, layout: &str) -> Result<(), Strin
 pub fn recalculate_sizes(core: &mut Core) {
     todo!("S3: recalculate_sizes")
 }
-/// resize_window (resize.c).
-pub fn resize_tab(core: &mut Core, t: TabId, sx: u32, sy: u32, xpixel: i32, ypixel: i32) {
-    todo!("S3: resize_window")
+/// recalculate_size (resize.c): one tab's size, now if `now`.
+pub fn recalculate_size(core: &mut Core, t: TabId, now: bool) {
+    todo!("S3: recalculate_size")
 }
-/// default_window_size (resize.c): the size a tab of this session takes for a client.
-pub fn default_tab_size(core: &Core, client: Option<ClientId>, s: SessionId, t: TabId) -> (u32, u32, i32, i32) {
+/// default_window_size (resize.c) for a size kind (tab-size's values): the size a tab of
+/// this session takes, from `current` when no client gives one.
+pub fn default_tab_size(core: &Core, client: Option<ClientId>, s: SessionId, t: TabId, kind: i64, current: (u32, u32)) -> (u32, u32) {
     todo!("S3: default_window_size")
+}
+
+// ------------------------------------------------------------------ session.c (S3)
+
+/// session_set_current: 0 when the winlink became current, 1 when it already was.
+pub fn session_set_current(core: &mut Core, s: SessionId, idx: u32) -> i32 {
+    todo!("S3: session_set_current")
+}
+/// session_is_linked: the tab is in another session too.
+pub fn session_is_linked(core: &Core, s: SessionId, t: TabId) -> bool {
+    todo!("S3: session_is_linked")
+}
+/// environ_update(s->options, c->environ, s->environ): the session's update-environment
+/// variables taken from the client's environment.
+pub fn environment_update_from_client(core: &mut Core, s: SessionId, c: ClientId) {
+    let patterns: Vec<String> = match crate::options::get_item(core, crate::options::Place::Session(s), "update-environment") {
+        Some((_, item)) => match &item.value {
+            crate::options::Value::Array(values) => values
+                .values()
+                .filter_map(|v| match v {
+                    crate::options::Value::String(s) => Some(s.clone()),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        },
+        None => Vec::new(),
+    };
+    let Some(src) = core.client(c).map(|c| c.environment.clone()) else { return };
+    crate::objects::environment::update(core, &patterns, &src, crate::objects::environment::Which::Session(s));
+}
+/// spawn_relaunch: a dead pane's program started again in its place.
+pub fn spawn_relaunch(core: &mut Core, item: &mut Item, s: SessionId, idx: u32, p: PaneId) -> Result<(), String> {
+    todo!("S3: spawn_relaunch")
+}
+
+// ------------------------------------------------------------------ session-set.c (S10)
+
+/// session_set_reopen: the actions that bring back the tab closed last (and on each call
+/// the one before it), shown on the client if `show`; why not.
+pub fn session_set_reopen(core: &mut Core, show: bool) -> Result<Vec<crate::keys::bindings::Action>, String> {
+    todo!("S10: session_set_reopen as typed actions")
+}
+
+// ------------------------------------------------------------------ cmd-queue.c (S5)
+
+/// Runs actions right after the item, with its state (cmdq_insert_after).
+pub fn insert_after(core: &mut Core, item: &Item, actions: Vec<crate::keys::bindings::Action>) {
+    crate::command::queue::Queue::insert_after(core, item, actions)
+}
+
+// ------------------------------------------------------------------ format.c (S4), fields.c (R2), sort.c (S3)
+
+/// format_expand of a list command's template or filter, with the list's `#{line}` (its
+/// count, format_add(ft, "line", ...)) added to the object's own variables.
+pub fn format_with_line(core: &Core, ctx: &crate::format::Context, line: usize, template: &str) -> String {
+    todo!("S4: format_expand with an added variable (line)")
+}
+/// answer_add_record: the List's fields of one object, as a tool's record.
+pub fn record(core: &Core, ctx: &crate::format::Context, fields: &[at_language::FieldRef]) -> at_language::Record {
+    todo!("R2: fields.c's record of a format tree")
+}
+/// A list's order (-O) and -r (struct sort_criteria).
+pub struct SortOrder {
+    pub name: String,
+    pub reversed: bool,
+}
+/// sort_get_panes_window: the tab's panes in the order.
+pub fn sort_panes(core: &Core, t: TabId, order: &SortOrder) -> Result<Vec<PaneId>, String> {
+    let mut panes = core.tab(t).map(|w| w.panes.clone()).unwrap_or_default();
+    if !order.name.is_empty() && order.name != "index" {
+        todo!("S3: sort.c's other orders ({})", order.name)
+    }
+    if order.reversed {
+        panes.reverse();
+    }
+    Ok(panes)
+}
+/// sort_get_winlinks (every session, `s` None) or sort_get_winlinks_session: winlinks in
+/// the order.
+pub fn sort_winlinks(core: &Core, s: Option<SessionId>, order: &SortOrder) -> Result<Vec<(SessionId, u32)>, String> {
+    let mut l: Vec<(SessionId, u32)> = core
+        .sessions
+        .iter()
+        .filter(|(id, _)| s.is_none_or(|s| **id == s))
+        .flat_map(|(id, ss)| ss.tabs.keys().map(move |i| (*id, *i)))
+        .collect();
+    if !order.name.is_empty() && order.name != "index" {
+        todo!("S3: sort.c's other orders ({})", order.name)
+    }
+    if order.reversed {
+        l.reverse();
+    }
+    Ok(l)
 }
 
 // ------------------------------------------------------------------ session.c (S3)
