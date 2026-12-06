@@ -750,6 +750,20 @@ impl Queue {
     }
 
     /// The item a queue is running, if it isn't waiting (cmdq_running).
+    /// Whether the item running now runs without hooks (its state's STATE_NO_HOOKS): a
+    /// hook's own commands.
+    pub fn running_without_hooks(core: &crate::Core) -> bool {
+        core.queue.running.values().any(|r| {
+            core.queue
+                .queues
+                .values()
+                .flat_map(|q| q.iter())
+                .find(|i| i.id == r.0)
+                .and_then(|i| core.queue.states.get(&i.state))
+                .is_some_and(|st| st.flags & STATE_NO_HOOKS != 0)
+        })
+    }
+
     pub fn running(core: &crate::Core, client: Option<ClientId>) -> Option<u64> {
         core.queue.running.get(&client).map(|r| r.0)
     }

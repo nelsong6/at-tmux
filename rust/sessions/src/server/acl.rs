@@ -34,7 +34,7 @@ pub fn uid() -> u32 {
 }
 
 /// The user a client connected as (proc_get_peer_uid).
-fn peer_uid(_core: &Core, _c: ClientId) -> Option<u32> {
+pub(crate) fn peer_uid(_core: &Core, _c: ClientId) -> Option<u32> {
     Some(uid())
 }
 

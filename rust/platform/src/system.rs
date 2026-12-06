@@ -42,6 +42,30 @@ pub fn uid() -> u32 {
     }
 }
 
+/// A user by name (getpwnam): its uid and name. Windows has one user per world, this
+/// process's (uid 0, as uid() says), found by its name in any case.
+pub fn user_by_name(name: &str) -> Option<(u32, String)> {
+    #[cfg(windows)]
+    {
+        let me = user_name(0)?;
+        me.eq_ignore_ascii_case(name).then_some((0, me))
+    }
+    #[cfg(unix)]
+    {
+        let c = std::ffi::CString::new(name).ok()?;
+        // SAFETY: getpwnam takes a NUL-terminated name and returns NULL or a pointer to a
+        // static entry, read at once.
+        unsafe {
+            let pw = libc::getpwnam(c.as_ptr());
+            if pw.is_null() {
+                return None;
+            }
+            let n = std::ffi::CStr::from_ptr((*pw).pw_name).to_string_lossy().into_owned();
+            Some(((*pw).pw_uid, n))
+        }
+    }
+}
+
 /// The user's name: the account's on Unix (getpwuid), GetUserName on Windows, "user" if it
 /// won't say (win32_getpwuid's fallback). `uid` is Unix's; Windows has one user.
 pub fn user_name(uid: u32) -> Option<String> {

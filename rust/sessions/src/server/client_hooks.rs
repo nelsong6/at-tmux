@@ -16,3 +16,17 @@ pub fn lost_server(socket_path: &str) {
         f(socket_path);
     }
 }
+
+static CRASHED: OnceLock<fn(&str)> = OnceLock::new();
+
+/// flight's crashed, set by the entry: the record keeps why the server is crashing.
+pub fn set_crashed(f: fn(&str)) {
+    let _ = CRASHED.set(f);
+}
+
+/// The server is crashing (a fatal on the loop): flight records why.
+pub fn crashed(why: &str) {
+    if let Some(f) = CRASHED.get() {
+        f(why);
+    }
+}

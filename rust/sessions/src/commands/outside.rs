@@ -113,7 +113,7 @@ pub fn expand(core: &Core, run: &dyn Run, text: &str) -> String {
 
 /// A format with fields of the caller's own (format_add then format_expand): command list -F.
 pub fn expand_with(core: &Core, run: &dyn Run, extra: &[(&str, String)], template: &str) -> String {
-    todo!("S4: format::expand_with(core, ctx, extra, template), agreed with the integrator")
+    crate::format::expand_with(core, &context(run), extra, template)
 }
 
 // --- S5 and the language: keys, bindings, words, the queue ---
@@ -135,17 +135,17 @@ pub fn key_name(key: KeyCode) -> String {
 
 /// key_bindings_add: bind (or with None, a note alone) in a table, made if missing.
 pub fn bind(core: &mut Core, table: &str, key: KeyCode, note: Option<&str>, repeat: bool, action: Option<Action>) {
-    todo!("S5: key_bindings_add")
+    crate::keys::bindings::add(core, table, key, note, repeat, action)
 }
 
 /// key_bindings_remove.
 pub fn unbind(core: &mut Core, table: &str, key: KeyCode) {
-    todo!("S5: key_bindings_remove")
+    crate::keys::bindings::remove(core, table, key)
 }
 
 /// key_bindings_remove_table.
 pub fn remove_table(core: &mut Core, table: &str) {
-    todo!("S5: key_bindings_remove_table")
+    crate::keys::bindings::remove_table(core, table)
 }
 
 /// A person's command line as requests, `;` between commands (cmd_parse_from_string).
@@ -233,17 +233,20 @@ pub fn run_hook_now(core: &mut Core, run: &dyn Run, hook: &str) {
 
 /// command_gate_option (server-low.c): may a client below the server's level set this?
 pub fn gate_option(core: &Core, name: &str, idx: Option<u32>, value: Option<&str>) -> Result<(), String> {
-    todo!("S6: command_gate_option")
+    let _ = core;
+    crate::server::low::option(name, idx, value)
 }
 
 /// kill(getpid(), SIGTERM): the server ends as on a signal.
 pub fn end_server(core: &mut Core) {
-    todo!("S6: server_signal(SIGTERM)'s exit")
+    // server_signal's SIGTERM arm.
+    core.server.exit = true;
+    crate::server::send_exit(core);
 }
 
 /// server_client_get_cwd(c, NULL).
 pub fn client_cwd(core: &Core, client: Option<ClientId>) -> String {
-    todo!("S6: server_client_get_cwd")
+    crate::server::client::get_cwd(core, client, None).to_string_lossy().into_owned()
 }
 
 /// The client is attached to no session (c->session == NULL), so its exit code is its
@@ -254,29 +257,45 @@ pub fn client_detached(core: &Core, client: ClientId) -> bool {
 
 /// c->retval.
 pub fn set_client_retval(core: &mut Core, client: ClientId, retval: i32) {
-    todo!("S6: Client.retval")
+    if let Some(cl) = core.clients.get_mut(&client) {
+        cl.retval = retval;
+    }
 }
 
 /// c->flags & CLIENT_DEAD.
 pub fn client_dead(core: &Core, client: ClientId) -> bool {
-    todo!("S6: CLIENT_DEAD")
+    crate::server::client::is_dead(core, client)
 }
 
 /// c->source_file_depth (S6's Client field).
 pub fn client_depth(core: &mut Core, client: ClientId) -> &mut u32 {
-    todo!("S6: Client.source_file_depth")
+    &mut core.clients.get_mut(&client).expect("a command's client is live while it runs").source_file_depth
 }
 
 /// A carried command client's wait is over: it exits as its command would have
 /// (cmd_wait_for_carried_done: CLIENT_EXIT unless dead, then server_client_unref).
 pub fn carried_wait_done(core: &mut Core, client: ClientId) {
-    todo!("S6: CLIENT_EXIT, server_client_unref")
+    if !crate::server::client::is_dead(core, client) {
+        crate::server::client::exit(core, client);
+    }
+    crate::server::client::unref(core, client);
 }
 
 /// A file's bytes, read for a client or the server (file_read): Err is the errno.
 pub type FileDone = Box<dyn FnOnce(&mut Core, Result<Vec<u8>, i32>)>;
 pub fn read_file(core: &mut Core, client: Option<ClientId>, path: &str, done: FileDone) {
-    todo!("S6: file_read")
+    // file_read's callback hears each piece as it comes (closed false) and the end once;
+    // this seam's caller wants only the end, with the whole buffer.
+    let mut done = Some(done);
+    let cb: crate::server::file::FileCb = Box::new(move |core, f| {
+        if !f.closed {
+            return;
+        }
+        let Some(done) = done.take() else { return };
+        let result = if f.error != 0 { Err(f.error) } else { Ok(std::mem::take(f.buffer)) };
+        done(core, result);
+    });
+    crate::server::file::read(core, client, path, Some(cb));
 }
 
 /// ENOENT, as file_read reports a file that isn't there.
@@ -308,12 +327,43 @@ pub fn load_config(
     target: Found,
     flags: u32,
 ) -> Result<Option<u64>, ()> {
-    todo!("S6: load_cfg_from_buffer")
+    // load_cfg_from_buffer: parsed whole first, so a file with an error queues nothing; with
+    // parse-only nothing runs; otherwise its commands go after `after` (or on the global queue
+    // with no item), each with the file as #{current_file}'s source and `target` current.
+    crate::log_debug!("loading {path}");
+    let text_s = String::from_utf8_lossy(text);
+    let requests = match crate::command::parse::config_to_requests(&text_s) {
+        Ok(r) => r,
+        Err((line, error)) => {
+            crate::server::cfg::add_cause(core, format!("{path}:{line}: {error}"));
+            return Err(());
+        }
+    };
+    if flags & PARSE_PARSEONLY != 0 {
+        return Ok(None);
+    }
+    if after == 0 {
+        crate::server::cfg::load_buffer(core, text, path, client, None, false)?;
+        return Ok(None);
+    }
+    let items: Vec<crate::command::queue::Item> = requests
+        .into_iter()
+        .map(|r| {
+            let mut item = crate::command::queue::Item::command(r);
+            item.current = target;
+            item.file = Some((path.to_string(), 0));
+            item
+        })
+        .collect();
+    if items.is_empty() {
+        return Ok(None);
+    }
+    Ok(crate::command::queue::Queue::insert_items_after_id(core, after, items))
 }
 
 /// cfg_print_causes: the config errors kept so far, said on the item.
 pub fn print_config_causes(core: &mut Core, item: &mut Item) {
-    todo!("S6: cfg_print_causes")
+    crate::server::cfg::print_causes(core, item)
 }
 
 /// EVENT_CONFIG_SOURCING's answer: does a piece compose over this file (programs.conf)?
@@ -323,44 +373,58 @@ pub fn composes_over(core: &Core, path: &str) -> bool {
 
 /// A user the server may admit (getpwnam): its uid and name.
 pub fn user_lookup(name: &str) -> Option<(u32, String)> {
-    todo!("S6: getpwnam (server-acl)")
+    ordos_platform::system::user_by_name(name)
 }
 
 /// The server's own user (getuid).
 pub fn server_uid() -> u32 {
-    todo!("S6: getuid")
+    crate::server::acl::uid()
 }
 
 /// server_acl_display: the access list, printed on the item.
 pub fn acl_display(core: &Core, run: &mut dyn Run) {
-    todo!("S6: server_acl_display")
+    for line in crate::server::acl::display(core) {
+        run.print(&line);
+    }
 }
 
 /// server_acl_user_find.
 pub fn acl_has(core: &Core, uid: u32) -> bool {
-    todo!("S6: server_acl_user_find")
+    core.server.acl.users.contains_key(&uid)
 }
 
 /// server_acl_user_allow, _deny, _allow_write, _deny_write.
 pub fn acl_allow(core: &mut Core, uid: u32) {
-    todo!("S6: server_acl_user_allow")
+    crate::server::acl::allow(core, uid)
 }
 pub fn acl_deny(core: &mut Core, uid: u32) {
-    todo!("S6: server_acl_user_deny")
+    crate::server::acl::deny(core, uid)
 }
 pub fn acl_write(core: &mut Core, uid: u32, write: bool) {
-    todo!("S6: server_acl_user_allow_write / deny_write")
+    if write {
+        crate::server::acl::allow_write(core, uid)
+    } else {
+        crate::server::acl::deny_write(core, uid)
+    }
 }
 
 /// Every client whose peer is this user exits with "access not allowed"
 /// (cmd_server_access_deny's loop).
 pub fn exit_clients_of(core: &mut Core, uid: u32, message: &str) {
-    todo!("S6: proc_get_peer_uid, exit_message, CLIENT_EXIT")
+    let ids: Vec<ClientId> = core.clients.keys().copied().collect();
+    for c in ids {
+        if crate::server::acl::peer_uid(core, c) == Some(uid) {
+            if let Some(cl) = core.clients.get_mut(&c) {
+                cl.exit_message = Some(message.to_string());
+                cl.flags |= crate::server::client::flags::CLIENT_EXIT;
+            }
+        }
+    }
 }
 
 /// log_event: a line in the world's log at info, with its fields (a field None is left out).
 pub fn log_event(message: &str, fields: &[(&str, Option<&str>)]) {
-    todo!("S6: log_event")
+    crate::server::log::event(message, fields)
 }
 
 /// log_debug.
@@ -372,12 +436,12 @@ pub fn log_debug(text: &str) {
 
 /// status_message_set(c, -1, 1, 0, 0, text).
 pub fn status_message(core: &mut Core, client: ClientId, text: &str) {
-    todo!("S8b: status_message_set")
+    crate::ui::status::message_set(core, Some(client), -1, true, false, false, text)
 }
 
 /// window_seen: a client is looking at this tab.
 pub fn tab_seen(core: &Core, tab: TabId) -> bool {
-    todo!("S8b: window_seen")
+    crate::commands::session::tab_seen(core, tab)
 }
 
 /// How a prompt reads its answer (PROMPT_SINGLE, _NUMERIC, _INCREMENTAL, _KEY, _BSPACE_EXIT).
@@ -413,22 +477,36 @@ pub fn prompt_set(
     kind: u32,
     on_input: PromptInput,
 ) {
-    todo!("S8b: ui::prompt::set, agreed with the integrator")
+    use crate::ui::prompt;
+    let flags = prompt::PromptFlags {
+        single: flags.single,
+        numeric: flags.numeric,
+        incremental: flags.incremental,
+        key: flags.key,
+        bspace_exit: flags.bspace_exit,
+    };
+    let mut on_input = on_input;
+    let on_input: prompt::OnInput = Box::new(move |core, c, text, done| match on_input(core, c, text, done) {
+        PromptNext::Close => prompt::PromptNext::Close,
+        PromptNext::Keep => prompt::PromptNext::Keep,
+        PromptNext::Update { prompt, input } => prompt::PromptNext::Update { prompt, input },
+    });
+    prompt::set(core, client, target, prompt, input, flags, prompt_kind(kind), on_input)
 }
 
 /// tc->prompt_string != NULL: the client has a prompt open.
 pub fn prompt_active(core: &Core, client: ClientId) -> bool {
-    todo!("S8b: ui::prompt::active")
+    crate::ui::prompt::active(core, client)
 }
 
 /// status_prompt_hlist[type].
 pub fn prompt_history(core: &Core, kind: u32) -> Vec<String> {
-    todo!("S8b: ui::prompt::history")
+    crate::ui::prompt::history(core, prompt_kind(kind)).to_vec()
 }
 
 /// Clears one type's history, or every type's.
 pub fn clear_prompt_history(core: &mut Core, kind: Option<u32>) {
-    todo!("S8b: ui::prompt::clear_history")
+    crate::ui::prompt::clear_history(core, kind.map(prompt_kind))
 }
 
 /// The prompt types (enum prompt_type) by name, in their order (status_prompt_type_string).
@@ -437,6 +515,12 @@ pub const PROMPT_TYPES: [&str; 4] = ["command", "search", "target", "window-targ
 /// status_prompt_type: a type's number by name.
 pub fn prompt_type(name: &str) -> Option<u32> {
     PROMPT_TYPES.iter().position(|t| *t == name).map(|i| i as u32)
+}
+
+/// A prompt type's number as S8b's kind; one that isn't a type reads as command, and no
+/// caller passes one (they come from prompt_type).
+fn prompt_kind(kind: u32) -> crate::ui::prompt::Kind {
+    crate::ui::prompt::Kind::from_name(prompt_type_name(kind)).unwrap_or(crate::ui::prompt::Kind::Command)
 }
 
 /// status_prompt_type_string.
@@ -450,19 +534,20 @@ pub fn prompt_type_name(kind: u32) -> &'static str {
 /// waiting; false if Windows can't (a path that isn't UTF-8 included).
 #[cfg(windows)]
 pub fn play_sound_file(path: &str) -> bool {
-    todo!("P1: ordos_platform's PlaySoundW (windows-sys Win32_Media_Audio)")
+    ordos_platform::system::play_sound(std::path::Path::new(path)).is_ok()
 }
 
 // --- S3: jobs (a sound player on Linux) ---
 
 /// job_run of a program with no shell and nothing read (JOB_NOWAIT): its job number.
 pub fn start_job(core: &mut Core, argv: &[String]) -> Option<u32> {
-    todo!("S3: job_run")
+    let job = crate::objects::job::JOB_NOWAIT;
+    crate::objects::job::start(core, argv.to_vec(), None, None, None, job, 0, 0)
 }
 
 /// job_free.
 pub fn free_job(core: &mut Core, job: u32) {
-    todo!("S3: job_free")
+    crate::objects::job::free(core, job)
 }
 
 /// Whether a result is a plain success (tests).
