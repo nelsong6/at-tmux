@@ -452,3 +452,163 @@ pub fn ask(
     set(core, c, origin_of(core, item).current, &format!("{prompt} "), initial, flags, kind, on_input);
     CmdResult::Normal
 }
+
+/// The prompt's cursor column, as last drawn (c->prompt_cursor).
+pub fn cursor(core: &Core, c: ClientId) -> u32 {
+    core.ui.clients.get(&c).map_or(0, |st| st.prompt_cursor)
+}
+
+/// The mode of the screen the prompt draws on (c->status.active->mode): its cursor style.
+pub fn mode(core: &Core, c: ClientId) -> i32 {
+    core.ui
+        .clients
+        .get(&c)
+        .and_then(|st| st.active.as_ref())
+        .map_or(0, |s| s.mode as i32)
+}
+
+/// Draws one character of the line, if it is in the part shown (status_prompt_redraw_character):
+/// false once past it. A control character shows as `^X`.
+fn draw_character(
+    w: &mut crate::screen::write::ScreenWrite,
+    h: &mut dyn crate::screen::write::WriteTarget,
+    offset: u32,
+    pwidth: u32,
+    width: &mut u32,
+    gc: &mut crate::screen::Cell,
+    ud: &crate::screen::utf8::Utf8Data,
+) -> bool {
+    if *width < offset {
+        *width += ud.width as u32;
+        return true;
+    }
+    if *width >= offset + pwidth {
+        return false;
+    }
+    *width += ud.width as u32;
+    if *width > offset + pwidth {
+        return false;
+    }
+    let ch = ud.data[0];
+    if ud.size == 1 && (ch <= 0x1f || ch == 0x7f) {
+        let mut d = crate::screen::utf8::Utf8Data::one(b'^');
+        d.data[1] = if ch == 0x7f { b'?' } else { ch | 0x40 };
+        d.size = 2;
+        d.have = 2;
+        d.width = 2;
+        gc.data = d;
+    } else {
+        gc.data.copy_from(ud);
+    }
+    w.cell(h, gc);
+    true
+}
+
+/// Draws the prompt over the status line, on the line messages take (status_prompt_redraw):
+/// whether it changed. The line scrolls to keep the cursor in view.
+pub fn redraw(core: &mut Core, c: ClientId) -> bool {
+    use crate::screen::write::{OwnScreen, ScreenWrite};
+
+    let (sx, sy) = core.clients.get(&c).map_or((0, 0), |cl| (cl.tty.sx, cl.tty.sy));
+    if sx == 0 || sy == 0 {
+        return false;
+    }
+    let Some(s) = core.clients.get(&c).and_then(|cl| cl.session) else {
+        return false;
+    };
+    let Some((text, editor, target)) = core
+        .ui
+        .clients
+        .get(&c)
+        .and_then(|st| st.prompt.as_ref())
+        .map(|p| (p.text.clone(), p.editor.clone(), p.target))
+    else {
+        return false;
+    };
+    let lines = status::line_size(core, c).max(1);
+    let promptline = status::prompt_line_at(core, c).min(lines - 1);
+    let place = Place::Session(s);
+    let command = editor.mode == edit::Mode::Command;
+    let ccolour = options::get_number(core, place, "prompt-cursor-colour") as i32;
+    let cstyle = if command {
+        options::get_number(core, place, "prompt-command-cursor-style")
+    } else {
+        options::get_number(core, place, "prompt-cursor-style")
+    } as u32;
+
+    let (gc, prompt) = {
+        let wl = target.session.zip(target.idx.or(target.tab_index));
+        let mut ft = crate::format::Tree::with_defaults(core, None, Some(c), target.session, wl, target.pane);
+        let name = if command { "message-command-style" } else { "message-style" };
+        let gc = seams::option_style(core, place, name, Some(&ft));
+        ft.add("prompt-input", editor.text());
+        (gc, ft.expand_time(&text))
+    };
+    let start = seams::format_width(&prompt).min(sx);
+
+    let st = status::of(core, c);
+    let old = st.active.take();
+    let base = st.screen.take();
+    let mut screen = crate::screen::Screen::new(sx, lines, 0);
+    screen.set_default_cursor(ccolour, cstyle);
+    let mut prompt_cursor = st.prompt_cursor;
+
+    ScreenWrite::with(&mut OwnScreen(&mut screen), |w, h| {
+        if let Some(base) = &base {
+            w.fast_copy(h, base, 0, 0, sx, lines);
+        }
+        w.cursor_move(h, 0, promptline as i32, false);
+        for _ in 0..sx {
+            w.putc(h, &gc, b' ');
+        }
+        w.cursor_move(h, 0, promptline as i32, false);
+        seams::format_draw(w, h, &gc, start, &prompt, None);
+        w.cursor_move(h, start as i32, promptline as i32, false);
+
+        let left = sx - start;
+        if left == 0 {
+            return;
+        }
+        let quote = editor.flags & edit::flags::QUOTENEXT != 0;
+        let (pcursor, mut pwidth) = editor.cursor_width();
+        if quote {
+            pwidth += 1;
+        }
+        let offset = if pcursor >= left {
+            // The cursor would be off the screen: draw with it at the right.
+            pwidth = left;
+            pcursor - left + 1
+        } else {
+            0
+        };
+        pwidth = pwidth.min(left);
+        prompt_cursor = start + pcursor - offset;
+
+        let mut gc = gc;
+        let mut width = 0;
+        let caret = crate::screen::utf8::Utf8Data::one(b'^');
+        // The ^ that marks C-v waiting for its key, where the cursor is.
+        let draw_quote = |w: &mut ScreenWrite, h: &mut dyn crate::screen::write::WriteTarget, width: &mut u32, gc: &mut crate::screen::Cell| {
+            if quote && h.screen().cx == pcursor + 1 {
+                return draw_character(w, h, offset, pwidth, width, gc, &caret);
+            }
+            true
+        };
+        for ud in &editor.buffer {
+            if !draw_quote(w, h, &mut width, &mut gc) {
+                break;
+            }
+            if !draw_character(w, h, offset, pwidth, &mut width, &mut gc, ud) {
+                break;
+            }
+        }
+        draw_quote(w, h, &mut width, &mut gc);
+    });
+
+    let changed = old.as_ref().is_none_or(|old| seams::screens_differ(&screen, old));
+    let st = status::of(core, c);
+    st.screen = base;
+    st.active = Some(screen);
+    st.prompt_cursor = prompt_cursor;
+    changed
+}

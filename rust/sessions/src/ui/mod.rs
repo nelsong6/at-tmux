@@ -2,9 +2,11 @@
 //! window-clock.c), the status bars (status.c), redraw (screen-redraw.c), menus (menu.c),
 //! popups (popup.c).
 
+pub mod clock;
 pub mod menu;
 pub mod popup;
 pub mod prompt;
+pub mod redraw;
 pub(crate) mod seams;
 pub mod status;
 
@@ -19,6 +21,10 @@ pub trait Mode {
     fn resize(&mut self, sx: u32, sy: u32);
     /// What the mode draws in place of the pane's screen (window.c draws it).
     fn screen(&self) -> &crate::screen::Screen;
+    /// Its timer fired (the clock's second); the mode is out of its pane meanwhile.
+    fn timer(&mut self, core: &mut crate::Core) {
+        let _ = core;
+    }
     // Freeing is Drop.
 }
 
@@ -35,6 +41,9 @@ pub struct State {
     /// The number the next prompt is known by, so an answer can tell whether its prompt
     /// is still the client's.
     pub next_prompt: u64,
+    /// Open popups by number; each is on its client's overlay.
+    pub popups: BTreeMap<u64, popup::PopupData>,
+    pub next_popup: u64,
 }
 
 /// The timers S8b owns (ids::Source::Timer's kind; S3 has 1 to 6).
@@ -65,6 +74,19 @@ pub fn timer(core: &mut Core, kind: u8, n: u32) {
         timers::STATUS => status::timer_fired(core, ClientId(n)),
         timers::MESSAGE => status::message_clear(core, ClientId(n)),
         timers::SESSIONS_RELAYOUT => status::sessions_relayout(core),
+        timers::CLOCK => {
+            // The pane's first mode, if it is still the clock, out of the pane while it runs.
+            let wp = crate::ids::PaneId(n);
+            let Some(p) = core.panes.get_mut(&wp) else { return };
+            if p.modes.first().is_none_or(|m| m.name() != "clock-mode") {
+                return;
+            }
+            let mut m = p.modes.remove(0);
+            m.timer(core);
+            if let Some(p) = core.panes.get_mut(&wp) {
+                p.modes.insert(0, m);
+            }
+        }
         _ => {}
     }
 }
