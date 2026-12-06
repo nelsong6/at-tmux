@@ -1047,6 +1047,8 @@ fn a_recorded_c_stream_restores_with_the_real_parts() {
     let mut h = Host1::new();
     ordos_sessions::commands::register(&mut h.core.registry);
     ordos_sessions::restore::upgrade::register(&mut h.core.registry);
+    // As the server starts (server/mod.rs): every option at its default.
+    ordos_sessions::options::fill_globals(&mut h.core);
     let calls = Arc::new(Mutex::new(Vec::new()));
     for name in ["requests", "window", "roles"] {
         h.core.registry.part(Box::new(Sink(name, calls.clone())));
