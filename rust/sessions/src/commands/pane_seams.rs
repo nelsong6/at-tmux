@@ -871,12 +871,13 @@ pub fn import_pane(core: &mut Core, p: PaneId, file: &str) -> Result<(), String>
 /// with `input`, what it writes goes to the pane's program, else it is dropped. The job's
 /// number.
 ///
-/// With `input` and not `output` the C gave it /dev/null for its standard input; here the
-/// pane's output still reaches it (S3's pane output feeds the pipe's job whenever there is
-/// one): an interface S3 would add (a pane flag, or closing the job's input).
+/// Without `output` the pane's output doesn't reach it (S3's `Pane::pipe_output`), where
+/// the C gave it /dev/null for its standard input.
 pub fn pipe_start(core: &mut Core, p: PaneId, s: SessionId, command: &str, input: bool, output: bool) -> Result<u32, String> {
     use crate::objects::job;
-    let _ = output;
+    if let Some(wp) = core.panes.get_mut(&p) {
+        wp.pipe_output = output;
+    }
     let run = job::Run {
         cmd: Some(command.to_string()),
         argv: Vec::new(),

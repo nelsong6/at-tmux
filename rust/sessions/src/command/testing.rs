@@ -153,6 +153,7 @@ fn pane(id: PaneId, tab: TabId, xoff: u32) -> Pane {
         scrollbar_style: crate::screen::style::scrollbar_style(None),
         palette: crate::screen::colour::Palette::new(),
         pipe: None,
+        pipe_output: false,
     }
 }
 

@@ -107,6 +107,9 @@ pub struct Pane {
     pub palette: crate::screen::colour::Palette,
     /// pipe-pane's job, given what the program writes.
     pub pipe: Option<u32>,
+    /// The pipe's job is given what the program writes (`pane pipe -O`, or neither -I nor
+    /// -O); with -I alone it gets none, where the C gave it /dev/null for its input.
+    pub pipe_output: bool,
 }
 
 impl Pane {
@@ -195,6 +198,7 @@ pub fn create(core: &mut Core, t: TabId, sx: u32, sy: u32, hlimit: u32) -> PaneI
             scrollbar_style: crate::screen::style::scrollbar_style(None),
             palette: crate::screen::colour::Palette::new(),
             pipe: None,
+            pipe_output: false,
         },
     );
     // The scrollbar's style, palette, hidden text and cursor come from its options.
@@ -255,7 +259,7 @@ pub fn output(core: &mut Core, p: PaneId, bytes: Option<Vec<u8>>) {
     let Some(wp) = core.panes.get(&p) else { return };
     match bytes {
         Some(data) => {
-            if let Some(job) = wp.pipe {
+            if let Some(job) = wp.pipe.filter(|_| wp.pipe_output) {
                 super::job::write(core, job, &data);
             }
             log_debug(&format!("{p} has {} bytes", data.len()));

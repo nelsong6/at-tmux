@@ -351,6 +351,7 @@ fn loose_pane(core: &mut Core, t: TabId) -> PaneId {
             scrollbar_style: crate::screen::style::scrollbar_style(None),
             palette: crate::screen::colour::Palette::new(),
             pipe: None,
+            pipe_output: false,
         },
     );
     id
@@ -429,4 +430,24 @@ fn a_layout_string_round_trips_and_spreads_evenly() {
     // two borders.
     assert_eq!(&dump(&core, t)[5..], "80x24,0,0{26x24,0,0,0,26x24,27,0,2,26x24,54,0,1}");
     assert!(!layout::spread_cell(&mut core, t, root), "already even");
+}
+
+/// `pane pipe -I` alone: the pipe's job gets nothing of what the pane's program writes
+/// (the C gave it /dev/null for its input); with -O it gets every byte.
+#[test]
+fn a_pipe_gets_the_panes_output_only_with_its_flag() {
+    let mut core = core();
+    new_session(&mut core, "s");
+    let t = new_tab(&mut core);
+    let p = loose_pane(&mut core, t);
+    let job = super::job::insert_recording(&mut core);
+    core.panes.get_mut(&p).unwrap().pipe = Some(job);
+
+    core.panes.get_mut(&p).unwrap().pipe_output = false;
+    super::pane::output(&mut core, p, Some(b"not for the pipe".to_vec()));
+    assert_eq!(super::job::recorded(&core, job), b"");
+
+    core.panes.get_mut(&p).unwrap().pipe_output = true;
+    super::pane::output(&mut core, p, Some(b"for the pipe".to_vec()));
+    assert_eq!(super::job::recorded(&core, job), b"for the pipe");
 }
