@@ -107,7 +107,7 @@ impl Reactor {
                 None => Some(self.rx.recv().expect("the reactor holds a sender")),
             };
             if let Some(input) = got {
-                return input;
+                return taken(input);
             }
         }
     }
@@ -118,8 +118,16 @@ impl Reactor {
         if let Some(id) = self.due(Instant::now()) {
             return Some(Input::Timer(id));
         }
-        self.rx.try_recv().ok()
+        self.rx.try_recv().ok().map(taken)
     }
+}
+
+/// A terminal's output the loop takes gives its reader the room back (pty.rs's credit).
+fn taken(input: Input) -> Input {
+    if let Input::PaneOutput(id, Some(b)) = &input {
+        crate::pty::taken(*id, b.len());
+    }
+    input
 }
 
 impl Default for Reactor {

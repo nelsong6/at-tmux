@@ -182,7 +182,7 @@ pub fn crt_tz_offset(tz: &str) -> Option<i32> {
             i += 1;
         }
     }
-    let mut part = |i: &mut usize| -> Option<i32> {
+    let part = |i: &mut usize| -> Option<i32> {
         let n = b[*i..].iter().take_while(|c| c.is_ascii_digit()).count();
         if n == 0 || n > 2 {
             return None;

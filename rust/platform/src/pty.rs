@@ -27,8 +27,42 @@ enum Sink {
     Hold(Vec<u8>),
 }
 
+/// Bytes of one terminal's output sent to the loop and not yet taken from it: the reader
+/// waits while there are [`IN_FLIGHT`] of them, as libevent stopped reading a pane past its
+/// watermark, so a program flooding its terminal never fills the loop's one channel ahead of
+/// every client's commands. The loop gives them back as it takes each output
+/// ([`taken`], from the reactor).
+#[derive(Default)]
+struct Credit {
+    in_flight: Mutex<usize>,
+    freed: std::sync::Condvar,
+}
+
+/// What a terminal may have in the loop's channel at once.
+const IN_FLIGHT: usize = 64 * 1024;
+
+/// Each terminal's credit, by the number its output goes to the loop under.
+static CREDITS: Mutex<std::collections::BTreeMap<SourceId, Arc<Credit>>> =
+    Mutex::new(std::collections::BTreeMap::new());
+
+fn credits() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<SourceId, Arc<Credit>>> {
+    CREDITS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The loop has taken `len` bytes of output `id` sent (the reactor's next and try_next).
+pub(crate) fn taken(id: SourceId, len: usize) {
+    let credit = credits().get(&id).cloned();
+    if let Some(c) = credit {
+        let mut n = c.in_flight.lock().unwrap_or_else(|e| e.into_inner());
+        *n = n.saturating_sub(len);
+        c.freed.notify_all();
+    }
+}
+
 /// What the reader and writer threads share with the pane.
 struct Shared {
+    /// Its output in the loop's channel, not yet taken.
+    credit: Arc<Credit>,
     /// The number its output goes to the loop under; a retag moves it (a popup's program
     /// becoming a pane's).
     id: AtomicU64,
@@ -44,7 +78,10 @@ struct Shared {
 
 impl Shared {
     fn new(id: SourceId, to_loop: Sender<Input>) -> Arc<Shared> {
+        let credit = Arc::new(Credit::default());
+        credits().insert(id, credit.clone());
         Arc::new(Shared {
+            credit,
             id: AtomicU64::new(id),
             sink: Mutex::new(Sink::Loop(to_loop)),
             closing: AtomicBool::new(false),
@@ -58,13 +95,29 @@ impl Shared {
     fn deliver(&self, bytes: Option<Vec<u8>>) -> bool {
         let mut sink = self.sink.lock().unwrap_or_else(|e| e.into_inner());
         match &mut *sink {
-            Sink::Loop(tx) => tx.send(Input::PaneOutput(self.id.load(Ordering::SeqCst), bytes)).is_ok(),
+            Sink::Loop(tx) => {
+                if let Some(b) = &bytes {
+                    *self.credit.in_flight.lock().unwrap_or_else(|e| e.into_inner()) += b.len();
+                }
+                tx.send(Input::PaneOutput(self.id.load(Ordering::SeqCst), bytes)).is_ok()
+            }
             Sink::Hold(buf) => {
                 if let Some(b) = bytes {
                     buf.extend_from_slice(&b);
                 }
                 true
             }
+        }
+    }
+}
+
+impl Drop for Shared {
+    /// Its credit goes with it, unless its number is another terminal's now.
+    fn drop(&mut self) {
+        let id = self.id.load(Ordering::SeqCst);
+        let mut c = credits();
+        if c.get(&id).is_some_and(|x| Arc::ptr_eq(x, &self.credit)) {
+            c.remove(&id);
         }
     }
 }
@@ -124,6 +177,12 @@ impl Pty {
     /// Its output goes to the loop as `id` from now on (popup.c's job_transfer: a popup's
     /// program moved into a pane keeps its console and reader).
     pub fn retag(&mut self, id: SourceId) {
+        let old = self.shared.id.load(Ordering::SeqCst);
+        {
+            let mut c = credits();
+            c.remove(&old);
+            c.insert(id, self.shared.credit.clone());
+        }
         self.id = id;
         self.shared.id.store(id, Ordering::SeqCst);
     }
@@ -517,6 +576,21 @@ fn read_loop(mut r: os::Reader, shared: Arc<Shared>) {
     use std::io::Read;
     let mut buf = vec![0u8; 4096];
     while !shared.closing.load(Ordering::SeqCst) {
+        // Not past what the loop hasn't taken yet; a close is seen within 50 ms.
+        {
+            let mut n = shared.credit.in_flight.lock().unwrap_or_else(|e| e.into_inner());
+            while *n >= IN_FLIGHT && !shared.closing.load(Ordering::SeqCst) {
+                n = shared
+                    .credit
+                    .freed
+                    .wait_timeout(n, Duration::from_millis(50))
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
+            }
+        }
+        if shared.closing.load(Ordering::SeqCst) {
+            break;
+        }
         match r.read(&mut buf) {
             Ok(0) | Err(_) => break,
             Ok(n) => {
