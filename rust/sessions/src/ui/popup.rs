@@ -619,7 +619,7 @@ impl Overlay for PopupOverlay {
         }
         if let Some(item) = pd.item.take() {
             // A tool's popup is answered as it closes, with its status.
-            seams::answer_popup_closed(core, item, pd.status);
+            seams::answer_popup_closed(core, item, pd.status, &pd.output);
             Queue::continue_item(core, item);
         }
         match pd.program.take() {

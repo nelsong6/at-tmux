@@ -300,7 +300,7 @@ pub fn job_set_pane(core: &mut Core, job: u32, pane_plus_one: u32) {
 /// layout_assign_pane, job_transfer, the screen and title moved, default-shell,
 /// window_set_active_pane): Err gives the screen back when it can't.
 pub fn popup_to_pane(core: &mut Core, c: ClientId, job: u32, screen: Screen, left_right: bool) -> Result<(), Screen> {
-    todo!("S3: popup_make_pane's split and job_transfer")
+    todo!("P1/S3: job_transfer must give the console's reader to the new pane (Source::Pane), which Pty can't yet")
 }
 /// A new input parser for a popup (input_init), kept by S2 for the popup's number.
 pub fn input_popup_start(core: &mut Core, popup: u64) {
@@ -321,20 +321,51 @@ pub fn input_key_get_mouse(mode: u32, m: &crate::keys::Mouse, x: u32, y: u32) ->
 }
 /// The global tab options' cursor style and colour on a screen (screen_set_default_cursor).
 pub fn set_default_cursor_from_options(core: &Core, s: &mut Screen) {
-    todo!("S1/S4: screen_set_default_cursor(s, global_w_options)")
+    let place = crate::options::Place::GlobalTab;
+    let colour = crate::options::get_number(core, place, "cursor-colour") as i32;
+    let style = crate::options::get_number(core, place, "cursor-style") as u32;
+    s.set_default_cursor(colour, style);
 }
 /// A palette from the global tab options (colour_palette_from_option).
 pub fn palette_from_options(core: &Core) -> crate::screen::colour::Palette {
-    todo!("S1/S4: colour_palette_from_option(global_w_options)")
+    let mut p = crate::screen::colour::Palette::default();
+    let items: Vec<(u32, i32)> = match crate::options::get_item(core, crate::options::Place::GlobalTab, "pane-colours") {
+        Some((_, o)) => match &o.value {
+            crate::options::Value::Array(items) => items
+                .iter()
+                .filter_map(|(n, v)| match v {
+                    crate::options::Value::Number(c) => Some((*n, *c as i32)),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        },
+        None => Vec::new(),
+    };
+    p.from_option(items);
+    p
 }
-/// A tool's popup is answered as it closes, and a command-line client without a session
-/// exits with its status (answer_popup_closed, client retval).
-pub fn answer_popup_closed(core: &mut Core, item: u64, status: i32) {
-    todo!("S5/R2: answer_popup_closed; S6: the item's client's retval")
+/// A tool's popup is answered as it closes, with its program's exit and what it wrote, and
+/// a command-line client without a session exits with its status (answer_popup_closed, the
+/// client's retval). A popup no tool asked for answers nobody.
+pub fn answer_popup_closed(core: &mut Core, item: u64, status: i32, output: &[u8]) {
+    let mut client = None;
+    let answer = crate::command::answer::popup(status, output.to_vec());
+    crate::command::queue::Queue::with_item(core, item, |it| {
+        client = it.client;
+        it.answer(answer);
+    });
+    if let Some(cl) = client.and_then(|c| core.clients.get_mut(&c)) {
+        if cl.session.is_none() {
+            cl.retval = status;
+        }
+    }
 }
 /// The item was queued for no client (a hook's or config file's).
-pub fn item_has_no_client(core: &Core, item: u64) -> bool {
-    todo!("S5: the item's client")
+pub fn item_has_no_client(core: &mut Core, item: u64) -> bool {
+    let mut none = false;
+    crate::command::queue::Queue::with_item(core, item, |it| none = it.client.is_none());
+    none
 }
 
 /// tty_window_offset: the client's view of its tab, (ox, oy, sx, sy).
