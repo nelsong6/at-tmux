@@ -297,6 +297,37 @@ pub fn watch(pid: u32, to_loop: Sender<Input>) -> std::io::Result<()> {
 }
 
 #[cfg(windows)]
+pub(crate) use windows_impl::{AttributeList, env_block, search_dirs};
+
+/// The Windows command line a Spawn runs: its whole line, or its words quoted.
+#[cfg(windows)]
+pub(crate) fn windows_command_line(spawn: &Spawn) -> String {
+    windows_impl::command_line(spawn)
+}
+
+/// Watches a process by a handle of the caller's (win32_process_watch).
+#[cfg(windows)]
+pub(crate) fn watch_handle(handle: std::os::windows::io::OwnedHandle, pid: u32, to_loop: Sender<Input>) {
+    watch_windows(handle, pid, to_loop);
+}
+
+/// Reaps a child std started and tells the loop.
+#[cfg(unix)]
+pub(crate) fn watch_child(mut child: std::process::Child, to_loop: Sender<Input>) {
+    let pid = child.id();
+    let _ = std::thread::Builder::new()
+        .name("ordos-wait".into())
+        .stack_size(64 * 1024)
+        .spawn(move || {
+            let status = match child.wait() {
+                Ok(s) => ExitStatus::from_std(s),
+                Err(_) => ExitStatus::Exited(127),
+            };
+            let _ = to_loop.send(Input::Exited { pid, status });
+        });
+}
+
+#[cfg(windows)]
 fn watch_windows(handle: std::os::windows::io::OwnedHandle, pid: u32, to_loop: Sender<Input>) {
     use windows_sys::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
     let _ = std::thread::Builder::new()
@@ -488,19 +519,7 @@ impl Suspended {
             watch_windows(self.process, pid, to_loop);
         }
         #[cfg(unix)]
-        {
-            let mut child = self.child;
-            let _ = std::thread::Builder::new()
-                .name("ordos-wait".into())
-                .stack_size(64 * 1024)
-                .spawn(move || {
-                    let status = match child.wait() {
-                        Ok(s) => ExitStatus::from_std(s),
-                        Err(_) => ExitStatus::Exited(127),
-                    };
-                    let _ = to_loop.send(Input::Exited { pid, status });
-                });
-        }
+        watch_child(self.child, to_loop);
         Started { pid, job: Job { pid }, input: self.input }
     }
 
