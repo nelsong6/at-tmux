@@ -3,7 +3,7 @@
 //! scripted bindings. When S3's object model replaces the skeleton's, only this file follows it.
 
 use ordos_sessions::command::queue::Item;
-use ordos_sessions::options::OptionValue;
+use ordos_sessions::options::{self, Place, Value};
 use ordos_sessions::{Core, PaneId, TabId};
 
 /// draw.h's mouse modes.
@@ -78,17 +78,32 @@ pub fn tab_panes(core: &Core, tab: TabId) -> usize {
 /// A user option as a pane reads it: the pane's, its tab's, then the global tab options
 /// (`#{@claude-session}` in a pane's context).
 pub fn user_option(core: &Core, pane: PaneId, name: &str) -> Option<String> {
-    let p = core.pane(pane)?;
-    let found = p
-        .options
-        .values
-        .get(name)
-        .or_else(|| core.tab(p.tab).and_then(|t| t.options.values.get(name)))
-        .or_else(|| core.global_tab_options.values.get(name));
-    match found {
-        Some(OptionValue::String(s)) if !s.is_empty() => Some(s.clone()),
-        _ => None,
+    match options::get_item(core, Place::Pane(pane), name) {
+        Some((_, item)) => match &item.value {
+            Value::String(s) if !s.is_empty() => Some(s.clone()),
+            _ => None,
+        },
+        None => None,
     }
+}
+
+/// A global option's text (the server's, or the global session or tab ones), if set.
+pub fn global_string(core: &Core, place: Place, name: &str) -> Option<String> {
+    match options::get_item(core, place, name) {
+        Some((_, item)) => match &item.value {
+            Value::String(s) => Some(s.clone()),
+            _ => None,
+        },
+        None => None,
+    }
+}
+
+/// Whether an array option holds anything (`#{pane-hidden-text}` not empty).
+pub fn array_has_items(core: &Core, place: Place, name: &str) -> bool {
+    matches!(
+        options::get_item(core, place, name),
+        Some((_, item)) if matches!(&item.value, Value::Array(a) if !a.is_empty())
+    )
 }
 
 /// The program running in a pane (`#{pane_current_command}`).
@@ -122,10 +137,7 @@ pub fn marked_pane(core: &Core) -> Option<PaneId> {
 /// `#{pane_index}`: the pane's place in its tab, from pane-base-index.
 pub fn pane_index(core: &Core, pane: PaneId) -> u32 {
     let Some(p) = core.pane(pane) else { return 0 };
-    let base = match core.tab(p.tab).and_then(|t| t.options.values.get("pane-base-index")) {
-        Some(OptionValue::Number(n)) => *n as u32,
-        _ => 0,
-    };
+    let base = options::get_number(core, Place::Pane(pane), "pane-base-index") as u32;
     let at = core
         .tab(p.tab)
         .and_then(|t| t.panes.iter().position(|x| *x == pane))
