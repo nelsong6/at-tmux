@@ -316,8 +316,14 @@ fn server_start(o: start::Options, path: String) -> i32 {
     loop {
         let input = core.reactor.next();
         handle(&mut core, input);
-        while let Some(input) = core.reactor.try_next() {
-            handle(&mut core, input);
+        // What else waits, but one pass's worth at most (libevent ran the events active at the
+        // pass, then the loop callback): a pane flooding output never empties the channel, and
+        // draining it whole kept the queue, clients' commands and redraws from ever running.
+        for _ in 0..PASS_INPUTS {
+            match core.reactor.try_next() {
+                Some(input) => handle(&mut core, input),
+                None => break,
+            }
         }
         if server_loop(&mut core) {
             break;
@@ -335,6 +341,9 @@ fn server_start(o: start::Options, path: String) -> i32 {
     });
     0
 }
+
+/// Inputs handled in one pass of the loop before the queue, redraws and output run.
+const PASS_INPUTS: usize = 256;
 
 /// The global options at their defaults and the hand-over's record of them, then what
 /// tmux_main set from the environment: the default shell, and the editor's keys
