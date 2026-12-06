@@ -282,7 +282,7 @@ fn server_start(o: start::Options, path: String) -> i32 {
     seams::status_prompt_save_history(&mut core);
     core.server.listener = None;
     seams::pane_jobs_end_all(&mut core);
-    core.raise(Event::ServerEnding);
+    core.raise(Event::ServerEnding { handed: None });
     0
 }
 
@@ -373,7 +373,7 @@ pub fn server_loop(core: &mut Core) -> bool {
     crate::command::queue::Queue::run(core);
     redraw::client_loop(core);
     for text in log::take_errors() {
-        core.raise(Event::ErrorLogged { text });
+        core.raise(Event::ErrorLogged { text, fields: Vec::new() });
     }
     reap_peers(core);
     client::free_unreferenced(core);

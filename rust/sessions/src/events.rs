@@ -8,7 +8,8 @@ use crate::ids::*;
 pub enum Event {
     ServerStarted,
     Listening,
-    ServerEnding,
+    /// The server is ending; handed names the build it was handed to by a move.
+    ServerEnding { handed: Option<String> },
     LoopPass,
     ChildExited { pid: u32, status: ordos_platform::process::ExitStatus },
     PaneSpawned { pane: PaneId, pid: u32 },
@@ -40,7 +41,10 @@ pub enum Event {
         text: Option<String>,
     },
     ChannelSignalled { channel: String },
-    ErrorLogged { text: String },
+    ErrorLogged { text: String, fields: Vec<(String, String)> },
+    /// Every client has been drawn (EVENT_DRAWN), and one client was (EVENT_CLIENT_REDRAWN).
+    Drawn,
+    ClientRedrawn(ClientId),
     Crashing,
     CommandRun { noun_verb: String },
     KeyRead { client: ClientId, key: ordos_platform::keys::KeyCode },

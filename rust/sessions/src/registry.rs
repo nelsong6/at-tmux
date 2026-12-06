@@ -7,6 +7,14 @@ use crate::keys::handlers::Handler;
 use crate::options::OptionEntry;
 use crate::restore::handover::HandoverPart;
 
+/// Where a client's request came from (requests' caller facts).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallerPane {
+    Pane(crate::ids::PaneId),
+    NoPane,
+    NotHere,
+}
+
 /// The owner a shared noun records.
 const SHARED: &str = "(shared)";
 
@@ -31,7 +39,26 @@ pub struct Registry {
     pub gate: Option<crate::server::low::Gate>,
     pub popup_provider: Option<Box<dyn crate::ui::popup::PopupProvider>>,
     pub connections: Vec<(u32, u32, crate::server::proto::ConnectionHandler)>,
-    pub answer_sink: Option<Box<dyn crate::command::answer::AnswerSink>>,
+    /// Where a tool's typed answer goes (requests: server-tool.c's sink), by request number.
+    pub answer_sink: Option<fn(&mut crate::Core, u64, crate::command::answer::Answer)>,
+    /// The move's restore at start (handover_restore_set): S6's start calls it when it was
+    /// started as a move's new build, and listens on the socket it returns.
+    pub restore: Option<fn(&mut crate::Core) -> Option<i64>>,
+    /// The pieces' waits (S7c channels, R5 the move, R1 roles, R3 the window; waits.rs).
+    pub waiters: Vec<Box<dyn crate::waits::Waiter>>,
+    /// requests' answer to a held wait that ended (waits::waited).
+    pub wait_answered: Option<fn(&mut crate::Core, u64, Result<crate::command::answer::Answer, String>)>,
+    /// requests holding an item's answer until a window shows (window wait-shown).
+    pub answer_hold: Option<fn(&mut crate::Core, &crate::command::queue::Item, u32, bool)>,
+    /// The pane a client's process runs in (requests' caller facts; S6's process owners).
+    pub caller_pane: Option<fn(&crate::Core, crate::ids::ClientId) -> CallerPane>,
+    /// Whether a pane's one-string line is a role started as its own process, and its words
+    /// (roles' pane_line_register; TMUX-292); with none, every line is the shell's.
+    pub pane_line: Option<fn(&crate::Core, &str) -> Option<Vec<String>>>,
+    /// A pane program's APC message (EVENT_PANE_MESSAGE): the first that returns true took it.
+    pub pane_messages: Vec<fn(&mut crate::Core, crate::ids::PaneId, &[u8]) -> bool>,
+    /// The in-band dialect the escape-code terminal speaks (the window link's).
+    pub dialect: Option<crate::draw::TerminalDialect>,
 }
 
 impl Registry {
