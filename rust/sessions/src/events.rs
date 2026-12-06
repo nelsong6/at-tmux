@@ -11,7 +11,9 @@ pub enum Event {
     ServerEnding,
     LoopPass,
     ChildExited { pid: u32, status: ordos_platform::process::ExitStatus },
-    PaneSpawned(PaneId),
+    PaneSpawned { pane: PaneId, pid: u32 },
+    /// A pane's screen was reset (tty_at_pane_reset's event).
+    PaneReset(PaneId),
     PaneExited(PaneId),
     PaneGone(PaneId),
     TabClosed(TabId),
@@ -24,13 +26,24 @@ pub enum Event {
     EnvironmentChanged { session: Option<SessionId>, name: String, value: Option<String> },
     ConfigLoaded { path: String },
     Defaults,
-    Notification { name: String },
+    /// tmux's control notifications (notify.c), with what they are about.
+    Notification {
+        name: String,
+        client: Option<ClientId>,
+        session: Option<SessionId>,
+        tab: Option<TabId>,
+        pane: Option<PaneId>,
+        text: Option<String>,
+    },
     ChannelSignalled { channel: String },
     ErrorLogged { text: String },
     Crashing,
     CommandRun { noun_verb: String },
     KeyRead { client: ClientId, key: ordos_platform::keys::KeyCode },
-    KeyTaken { client: ClientId, key: ordos_platform::keys::KeyCode },
+    KeyTaken { client: ClientId, key: ordos_platform::keys::KeyCode, reason: String },
+    /// A key was written to a pane, and its program answered (key trace).
+    KeySent(PaneId),
+    KeyAnswered(PaneId),
     ToolConnected { pid: u32 },
 }
 

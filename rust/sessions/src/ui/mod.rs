@@ -2,7 +2,9 @@
 //! window-clock.c), the status bars (status.c), redraw (screen-redraw.c), menus (menu.c),
 //! popups (popup.c).
 
+pub mod menu;
 pub mod popup;
+pub mod prompt;
 
 /// A mode over a pane (struct window_mode): copy mode, the clock.
 pub trait Mode {

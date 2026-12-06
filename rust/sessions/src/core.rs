@@ -26,8 +26,14 @@ pub struct Core {
     pub queue: crate::command::queue::Queue,
     pub registry: crate::registry::Registry,
     pub reactor: ordos_platform::reactor::Reactor,
-    /// Messages (message show -l, the message log).
-    pub messages: Vec<String>,
+    /// server.c, server-client.c, cfg.c and file.c's globals (S6): the exit flag, the marked
+    /// pane, the numbered and timed message log, config causes, file streams, the ACL.
+    pub server: crate::server::State,
+    /// session.c, window.c, alerts.c, job.c and paste.c's globals (S3): session groups, the
+    /// next session order, the alerts queue, jobs, the marked pane, paste counters.
+    pub objects: crate::objects::State,
+    /// The config has been read (cfg_finished), set by S6.
+    pub config_finished: bool,
     pub start_time: std::time::SystemTime,
 }
 
@@ -51,7 +57,9 @@ impl Core {
             queue: Default::default(),
             registry: Default::default(),
             reactor,
-            messages: Vec::new(),
+            server: Default::default(),
+            objects: Default::default(),
+            config_finished: false,
             start_time: std::time::SystemTime::now(),
         }
     }

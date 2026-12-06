@@ -36,6 +36,22 @@ impl Pty {
         todo!("P1")
     }
 
+    /// Closes the terminal: its program gets the console's close event or SIGHUP.
+    pub fn close(&mut self) {
+        todo!("P1")
+    }
+
+    /// The program's process.
+    pub fn pid(&self) -> u32 {
+        todo!("P1")
+    }
+
+    /// Bytes written and not yet taken by the program, and for how long writing has been
+    /// blocked (the key trace's stuck pane).
+    pub fn backlog(&self) -> (usize, std::time::Duration) {
+        todo!("P1")
+    }
+
     /// The handles the move hands the new build (win32-pty.c's export).
     pub fn export(&self) -> Vec<u8> {
         todo!("P1")
