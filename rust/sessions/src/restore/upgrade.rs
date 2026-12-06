@@ -1089,7 +1089,10 @@ impl SessionsPart {
     fn restore_client(&mut self, core: &mut crate::Core, r: &mut Reader<'_>) -> Result<(), String> {
         let mut o = r.obj()?;
         let rec = ClientRecord::read(&mut o, self.bridge)?;
-        let c = seams::client_from_record(core, &rec).map_err(|_| r.fail())?;
+        let c = seams::client_from_record(core, &rec).map_err(|e| {
+            r.fail();
+            e
+        })?;
         // In a version 5 stream a tool's subscriptions follow, and after the old side panel a
         // window's drawing state: requests' and the window's parts take them in the bridge.
         if self.bridge && rec.flags & crate::server::client::flags::CLIENT_TOOL != 0 && o.left() != 0 {
