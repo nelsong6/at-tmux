@@ -1157,6 +1157,15 @@ mod windows_impl {
     }
 
     pub fn open_outside(target: &str, parameters: Option<&str>, dir: Option<&Path>) -> std::io::Result<()> {
+        // Handed to Windows on a person's asking, a window it opens may take the foreground.
+        // Which process opens it isn't known until the shell has started it, and may be an app
+        // already running (a browser takes a link in its own process), so no one process can
+        // be named (cmd_open_outside_exec; a role's start grants that process alone).
+        {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
+            // SAFETY: a plain call with a constant.
+            unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+        }
         let file = wide(target);
         let params = parameters.map(wide);
         let dir = dir.map(wide);
