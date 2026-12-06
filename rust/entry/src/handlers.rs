@@ -18,8 +18,8 @@ use ordos_sessions::command::queue::{Item, Queue};
 use ordos_sessions::command::CmdResult;
 use ordos_sessions::keys::bindings::Action;
 use ordos_sessions::keys::handlers::Handler;
-use ordos_sessions::options::OptionValue;
-use ordos_sessions::ui::menu::{self, MenuEntry, Place};
+use ordos_sessions::options::{self, Place};
+use ordos_sessions::ui::menu::{self, MenuEntry, Place as At};
 use ordos_sessions::ui::prompt;
 use ordos_sessions::{Core, PaneId};
 use std::time::Duration;
@@ -506,7 +506,7 @@ fn pane_menu(core: &mut Core, item: &mut Item) -> CmdResult {
         e.push(shown_disabled(zoom, "z"));
     }
     let title = format!("{} (%{})", pane_index(core, p), p.0);
-    menu::open(core, item, &title, Place::Mouse, Place::Mouse, e)
+    menu::open(core, item, &title, At::Mouse, At::Mouse, e)
 }
 
 /// Several actions as one menu entry's action.
@@ -618,7 +618,7 @@ fn tab_menu(core: &mut Core, item: &mut Item) -> CmdResult {
         })),
     ));
     let (index, name) = tab_index_name(core, item, tab);
-    menu::open(core, item, &format!("{index}:{name}"), Place::StatusTab, Place::StatusTab, e)
+    menu::open(core, item, &format!("{index}:{name}"), At::StatusTab, At::StatusTab, e)
 }
 
 // ---------------------------------------------------------------------------- tabs
@@ -675,7 +675,7 @@ fn send_tab(core: &mut Core, item: &mut Item, follow: bool) -> CmdResult {
         })
         .collect();
     let title = if follow { " bring window to " } else { " move window to " };
-    menu::open(core, item, title, Place::Centre, Place::Centre, entries)
+    menu::open(core, item, title, At::Centre, At::Centre, entries)
 }
 
 /// reorder-window: to the front, forward, backward, or the back, one place either way only
@@ -787,36 +787,28 @@ fn codex_resume(id: &str) -> l::Program {
 /// built-in texts are pane-hidden-text's default; showing it empties the list).
 fn toggle_bypass_label(core: &mut Core, item: &mut Item) -> CmdResult {
     let name = "pane-hidden-text";
-    let hidden = matches!(
-        core.global_tab_options.values.get(name),
-        Some(OptionValue::Array(a)) if !a.is_empty()
-    ) || !core.global_tab_options.values.contains_key(name);
-    if hidden {
-        core.global_tab_options
-            .values
-            .insert(name.to_string(), OptionValue::Array(Default::default()));
+    if array_has_items(core, Place::GlobalTab, name) {
+        options::array_clear(core, Place::GlobalTab, name);
     } else {
-        core.global_tab_options.values.remove(name);
+        let _ = options::remove_or_default(core, Place::GlobalTab, name, None);
     }
-    core.raise(ordos_sessions::events::Event::OptionChanged { name: name.into() });
     CmdResult::Normal
 }
 
 /// toggle-agent-sounds: mutes Claude's and Codex's sounds and the terminal bells until
-/// toggled again, saying which. `sound play` reads `sound-muted` (S7c) where the world
-/// aliased play-sound to `sound play -s muted`.
+/// toggled again, saying which. `sound play` holds a sound back while `@agent-sounds-muted` is
+/// set (S7c), where the world aliased play-sound to `sound play -s muted`.
+const MUTED: &str = "@agent-sounds-muted";
+
 fn toggle_agent_sounds(core: &mut Core, item: &mut Item) -> CmdResult {
-    let muted = matches!(core.global_options.values.get("sound-muted"), Some(OptionValue::Flag(true)));
+    let muted = global_string(core, Place::Server, MUTED).is_some_and(|v| !v.is_empty());
     if muted {
-        core.global_options.values.remove("sound-muted");
-        core.global_session_options.values.remove("bell-action");
+        let _ = options::remove_or_default(core, Place::Server, MUTED, None);
+        let _ = options::remove_or_default(core, Place::GlobalSession, "bell-action", None);
     } else {
-        core.global_options
-            .values
-            .insert("sound-muted".into(), OptionValue::Flag(true));
-        core.global_session_options
-            .values
-            .insert("bell-action".into(), OptionValue::String("none".into()));
+        options::set_string(core, Place::Server, MUTED, false, "1");
+        let entry = options::table_find(core, "bell-action");
+        let _ = options::from_string(core, Place::GlobalSession, entry, "bell-action", Some("none"), false);
     }
     let text = if muted { "Agent sounds on" } else { "Agent sounds muted" };
     run(core, item, vec![message(text)])
@@ -898,10 +890,8 @@ fn new_tab_menu(core: &mut Core, item: &mut Item) -> CmdResult {
 /// app Claude windows run (@claude-app), else Claude Code through fzt-automate's
 /// launch-claude.
 fn new_claude(core: &mut Core, item: &mut Item) -> CmdResult {
-    let at_claude = matches!(
-        core.global_tab_options.values.get("@claude-app"),
-        Some(OptionValue::String(s)) if s == "at-claude"
-    ) || !core.global_tab_options.values.contains_key("@claude-app");
+    let at_claude = global_string(core, Place::GlobalSession, "@claude-app")
+        .is_none_or(|app| app == "at-claude");
     let action = if at_claude {
         new_role_tab(AT_CLAUDE, &["-pick-repo"], Some(REPOS), false)
     } else {
