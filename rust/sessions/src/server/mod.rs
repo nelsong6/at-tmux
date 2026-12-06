@@ -543,6 +543,10 @@ fn reap_peers(core: &mut Core) {
 
 /// Ends the server: every client told, every session destroyed (server_send_exit).
 pub fn send_exit(core: &mut Core) {
+    // No new client from here: the listener (and its discovery pipe) goes now, so a client
+    // starting the next server finds none and launches its own, rather than connecting to this
+    // one while its panes and jobs end and being closed part way through identifying.
+    core.server.listener = None;
     seams::session_set_stop(core);
     seams::wait_for_flush(core);
     let clients: Vec<ClientId> = core.clients.keys().copied().collect();
