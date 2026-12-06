@@ -2,7 +2,5 @@
 
 pub use at_language::Answer;
 
-/// requests registers the sink that turns answers into the language's Answer frames.
-pub trait AnswerSink {
-    fn answer(&mut self, request_id: u64, answer: Answer);
-}
+// requests registers the sink (Registry.answer_sink) that turns answers into the language's
+// Answer frames.
