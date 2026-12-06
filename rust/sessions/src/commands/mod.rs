@@ -17,6 +17,7 @@ pub mod option;
 pub mod ordos;
 pub mod palette;
 pub mod pane;
+pub mod s7b_seams;
 pub mod session;
 pub mod sound;
 pub mod tab;

@@ -623,3 +623,142 @@ pub fn restore(core: &mut Core, files: &[String], tc: Option<ClientId>, wait: Op
 pub fn program_for_capability(core: &Core, capability: &str, args: &[String]) -> Option<Vec<String>> {
     todo!("R1: the role table's program for a capability")
 }
+
+// ------------------------------------------------------------------ shared by S7b's commands
+// (not seams: what cmd.c and cmd-queue.c did for every command, done by each command now that
+// S5's queue leaves a command to find its own targets).
+
+use crate::command::find;
+use crate::command::{CmdResult, Found, Request, TargetKind};
+
+/// The request an item runs, if it is `R`'s kind; the item fails if not (a registry entry
+/// given another command's request).
+pub fn request(item: &Item) -> Option<Request> {
+    item.request().cloned()
+}
+
+/// A command given a request of another kind.
+pub fn wrong(item: &mut Item) -> CmdResult {
+    item.error("the wrong request for this command");
+    CmdResult::Error
+}
+
+/// Finds the command's target (cmd_find_target into cmdq_get_target): None when it failed,
+/// the item having been told.
+pub fn target(core: &Core, item: &mut Item, t: Option<&at_language::Target>, kind: TargetKind, flags: u32) -> Option<Found> {
+    let found = find::resolve_flags(core, item, t, kind, flags).ok()?;
+    item.target = found;
+    Some(found)
+}
+
+/// Finds the command's source (-s, cmdq_get_source).
+pub fn source(core: &Core, item: &mut Item, t: Option<&at_language::Target>, kind: TargetKind, flags: u32) -> Option<Found> {
+    let found = find::resolve_flags(core, item, t, kind, flags).ok()?;
+    item.source = found;
+    Some(found)
+}
+
+/// Finds the client a command's -c or -t names, or the current one (CMD_CLIENT_CFLAG,
+/// CMD_CLIENT_TFLAG): Err when it can't and `canfail` (CMD_CLIENT_CANFAIL) isn't set.
+pub fn target_client(core: &Core, item: &mut Item, t: Option<&at_language::Target>, canfail: bool) -> Result<Option<ClientId>, ()> {
+    let c = find::client(core, item, t, canfail);
+    if c.is_none() && !canfail {
+        return Err(());
+    }
+    item.target_client = c;
+    Ok(c)
+}
+
+/// What format_create_from_target expands against: the target client and target.
+pub fn target_context(item: &Item) -> crate::format::Context {
+    crate::format::Context {
+        client: item.target_client,
+        session: item.target.session,
+        tab: item.target.tab,
+        pane: item.target.pane,
+    }
+}
+
+/// format_single_from_target.
+pub fn expand_from_target(core: &Core, item: &Item, template: &str) -> String {
+    crate::format::expand(core, &target_context(item), template)
+}
+
+/// Whether the item's run of commands repeats a key (CMDQ_STATE_REPEAT).
+pub fn repeating(core: &Core, item: &Item) -> bool {
+    item.origin(core).flags & STATE_REPEAT != 0
+}
+
+/// A client's flags, none for a gone client.
+pub fn client_flags(core: &Core, c: ClientId) -> u64 {
+    core.client(c).map_or(0, |c| c.flags)
+}
+
+pub fn client_mut(core: &mut Core, c: ClientId) -> Option<&mut crate::server::client::Client> {
+    core.clients.get_mut(&c)
+}
+
+/// The language's action (a menu item's, a switch's release) as a binding's: a request, or a
+/// handler the registry knows by that name.
+pub fn action_from_language(core: &Core, action: &at_language::Action) -> Result<Action, String> {
+    use at_language::action::Action as A;
+    match &action.action {
+        Some(A::Request(r)) => match &r.request {
+            Some(r) => Ok(Action::Request(r.clone())),
+            None => Err("an action with no request".to_string()),
+        },
+        Some(A::Handler(name)) => core
+            .registry
+            .find_handler(name)
+            .map(|h| Action::Handler(h.name))
+            .ok_or_else(|| format!("no handler: {name}")),
+        None => Err("an empty action".to_string()),
+    }
+}
+
+/// A binding's action as the language's, to print or send.
+pub fn action_to_language(action: &Action) -> Vec<at_language::Action> {
+    use at_language::action::Action as A;
+    match action {
+        Action::Request(r) => vec![at_language::Action {
+            action: Some(A::Request(Box::new(at_language::Request { request: Some(r.clone()) }))),
+        }],
+        Action::Handler(name) => vec![at_language::Action {
+            action: Some(A::Handler(name.to_string())),
+        }],
+        Action::Sequence(actions) => actions.iter().flat_map(action_to_language).collect(),
+    }
+}
+
+/// An action as a person writes it (`pane split -h`, `handler <name>`), `;` between a
+/// sequence's.
+pub fn action_text(action: &Action) -> String {
+    action_to_language(action)
+        .iter()
+        .map(at_language::words::print_action_text)
+        .collect::<Vec<_>>()
+        .join(" ; ")
+}
+
+/// strtonum's errors as tmux words them ("too small", "too large", "invalid").
+pub fn strtonum(s: &str, min: i64, max: i64) -> Result<i64, &'static str> {
+    crate::options::strtonum(s, min, max)
+}
+
+/// args_string_percentage: a size in cells within min..=max, or `N%` of `total`.
+pub fn percentage(value: &str, min: i64, max: i64, total: u32) -> Result<u32, &'static str> {
+    if value.is_empty() {
+        return Err("empty");
+    }
+    let Some(p) = value.strip_suffix('%') else {
+        return strtonum(value, min, max).map(|n| n as u32);
+    };
+    let n = total as i64 * strtonum(p, 0, 100)? / 100;
+    if n < min {
+        return Err("too small");
+    }
+    if n > max {
+        return Err("too large");
+    }
+    Ok(n as u32)
+}
