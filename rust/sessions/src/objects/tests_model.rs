@@ -304,17 +304,7 @@ fn environment_changes_are_told_once_config_has_finished() {
 fn loose_pane(core: &mut Core, t: TabId) -> PaneId {
     let id = PaneId(core.next.pane);
     core.next.pane += 1;
-    let screen = |sx, sy| crate::screen::Screen {
-        grid: crate::screen::Grid::new(sx, sy, 0),
-        saved_grid: None,
-        cx: 0,
-        cy: 0,
-        title: String::new(),
-        path: String::new(),
-        mode: 0,
-        rupper: 0,
-        rlower: 0,
-    };
+    let screen = |sx, sy| crate::screen::Screen::new(sx, sy, 0);
     core.panes.insert(
         id,
         super::Pane {
