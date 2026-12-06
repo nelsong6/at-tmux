@@ -778,19 +778,22 @@ pub fn reorder_row(row: &[SessionId], s: SessionId, place: Place2) -> Vec<Sessio
     l
 }
 
+/// A typed target naming a session by its number.
+pub fn session_target(s: SessionId) -> at_language::Target {
+    at_language::Target { target: Some(at_language::target::Target::Session(at_language::SessionId { id: s.0 })) }
+}
+
 /// The menu of places for a session (or, with none, the one the pick runs in), as a typed
 /// menu open: what reorder with no place opens, and the palette shows as a folder
 /// (cmd_reorder_session_menu).
-pub fn reorder_menu(source: Option<SessionId>) -> at_language::MenuOpen {
+pub fn reorder_menu(source: Option<at_language::Target>) -> at_language::MenuOpen {
     let item = |name: &str, key: &str, place: &str| at_language::MenuItem {
         name: name.to_string(),
         key: key.to_string(),
         action: Some(at_language::Action {
             action: Some(at_language::action::Action::Request(Box::new(at_language::Request {
                 request: Some(Request::SessionReorder(at_language::SessionReorder {
-                    source: source.map(|s| at_language::Target {
-                        target: Some(at_language::target::Target::Session(at_language::SessionId { id: s.0 })),
-                    }),
+                    source: source.clone(),
                     place: Some(place.to_string()),
                     ..Default::default()
                 })),
@@ -838,7 +841,7 @@ fn reorder_exec(core: &mut Core, item: &mut Item) -> CmdResult {
             item.error("-a and -b need -t");
             return CmdResult::Error;
         }
-        let menu = Request::MenuOpen(reorder_menu(Some(s)));
+        let menu = Request::MenuOpen(reorder_menu(Some(session_target(s))));
         Queue::insert_after(core, item, vec![Action::Request(menu)]);
         return CmdResult::Normal;
     }
@@ -1024,7 +1027,7 @@ mod tests {
 
     #[test]
     fn the_reorder_menu_runs_typed_reorders() {
-        let menu = reorder_menu(Some(SessionId(7)));
+        let menu = reorder_menu(Some(session_target(SessionId(7))));
         assert_eq!(menu.title.as_deref(), Some(" reorder session "));
         let keys: Vec<&str> = menu.items.iter().map(|i| i.key.as_str()).collect();
         assert_eq!(keys, ["f", "w", "s", "b"]);

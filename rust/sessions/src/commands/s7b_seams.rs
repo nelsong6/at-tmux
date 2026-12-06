@@ -763,3 +763,12 @@ pub fn percentage(value: &str, min: i64, max: i64, total: u32) -> Result<u32, &'
     }
     Ok(n as u32)
 }
+
+// ------------------------------------------------------------------ E1
+
+/// The menu a handler opens, built from live state, for the palette to show as a folder
+/// (the C's palette looked inside an alias's display-menu): its title and entries, None for
+/// a handler that opens none.
+pub fn handler_menu(core: &Core, name: &str) -> Option<(String, Vec<crate::ui::menu::MenuEntry>)> {
+    todo!("E1/S0: a handler's menu, built from state")
+}
