@@ -214,7 +214,7 @@ fn server_start(o: start::Options, path: String) -> i32 {
     seams::register_all(&mut core);
     core.registry.gate = Some(low::gate);
     core.queue.outlet = Some(outlet());
-    seams::server_init(&mut core, &o);
+    server_init(&mut core);
     log::open("server");
     crate::log_debug!(
         "server started ({}): version {}, socket {}, protocol {}",
@@ -284,6 +284,36 @@ fn server_start(o: start::Options, path: String) -> i32 {
     seams::pane_jobs_end_all(&mut core);
     core.raise(Event::ServerEnding { handed: None });
     0
+}
+
+/// The global options at their defaults and the hand-over's record of them, then what
+/// tmux_main set from the environment: the default shell, and the editor's keys
+/// (tmux_options_init, tmux_main).
+fn server_init(core: &mut Core) {
+    use crate::options::{self, Place};
+    options::fill_globals(core);
+    options::set_string(core, Place::GlobalSession, "default-shell", false, &start::get_shell());
+    let editor = std::env::var("VISUAL").or_else(|_| std::env::var("EDITOR"));
+    if let Ok(s) = editor {
+        options::set_string(core, Place::Server, "editor", false, &s);
+        let name = s.rsplit('/').next().unwrap_or(&s);
+        // MODEKEY_VI or MODEKEY_EMACS.
+        let keys = if name.contains("vi") { 1 } else { 0 };
+        options::set_number(core, Place::GlobalSession, "status-keys", keys);
+        options::set_number(core, Place::GlobalTab, "mode-keys", keys);
+    }
+    options::upgrade::baseline(core);
+    // key-table: every client goes back to its default table (options_push_changes).
+    core.registry.listen(Box::new(|core, event| {
+        if let Event::OptionApplied { name } = event {
+            if name == "key-table" {
+                let clients: Vec<ClientId> = core.clients.keys().copied().collect();
+                for c in clients {
+                    client::set_key_table(core, c, None);
+                }
+            }
+        }
+    }));
 }
 
 /// What the queue delivers to the server (S5's Outlet).
