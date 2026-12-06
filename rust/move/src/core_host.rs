@@ -78,8 +78,10 @@ impl Host for CoreHost<'_> {
         ordos_platform::process_alive(pid)
     }
     fn raise_ending(&mut self, handed: &str) {
+        // Flight marks the end with it ("server stopped why=handed over to <pid>").
         self.core.raise(ordos_sessions::events::Event::ServerEnding {
             handed: Some(handed.to_string()),
+            why: handed.to_string(),
         });
     }
     fn move_soon(&mut self) {
@@ -133,13 +135,13 @@ impl Host for CoreHost<'_> {
     }
 
     fn tell_moving(&mut self, pid: u32, moving: Moving) -> u32 {
-        todo!("R2: requests_tell_moving")
+        ordos_requests::tell_moving(self.core, pid, &moving)
     }
     fn answer_wait(&mut self, token: Token, answer: Result<MoveAnswer, String>) {
         ordos_sessions::waits::waited(self.core, token, answer.map(move_answer));
     }
     fn windows_coming(&mut self, n: u32) {
-        todo!("R3: window_move_coming")
+        ordos_window_link::raise::move_coming(self.core, n);
     }
 
     fn pane_option(&self, pane: PaneId, name: &str) -> Option<String> {
@@ -153,7 +155,10 @@ impl Host for CoreHost<'_> {
         options::set_number(self.core, Place::Pane(pane), name, value);
     }
     fn pane_respawn(&mut self, pane: PaneId, words: &[String], item: Option<u64>) -> Result<(), String> {
-        todo!("S3/S7a: pane_respawn with words")
+        // The item asking, when it is the one running now (a respawn the move does later,
+        // its old copy again, has none at hand: the C's waiting item gave only its client).
+        let item = self.item.as_deref().filter(|i| Some(i.id) == item);
+        ordos_sessions::objects::query::pane_respawn(self.core, pane, words.to_vec(), item)
     }
     fn pane_pid(&self, pane: PaneId) -> Option<u32> {
         self.core.pane(pane).and_then(|p| p.pid)
@@ -203,10 +208,28 @@ impl Host for CoreHost<'_> {
         ordos_sessions::server::client::clear_overlay(self.core, c);
     }
     fn client_menu(&mut self, c: ClientId, title: &str, lines: &[MenuLine], token: Token) -> bool {
-        todo!("S8b: ui::menu::ask, answering crate::notice_answered")
+        let lines = lines
+            .iter()
+            .map(|l| (l.name.map(String::from), l.key.map(String::from)))
+            .collect();
+        ordos_sessions::ui::menu::centred(
+            self.core,
+            c,
+            title,
+            lines,
+            Box::new(move |core, idx, key| {
+                crate::notice_answered(core, token, idx.map(|i| i as usize), ordos_platform::keys::KeyCode(key))
+            }),
+        )
+        .is_ok()
     }
-    fn item_client(&self, item: u64) -> Option<ClientId> {
-        todo!("S5: a waiting item's client by its id")
+    fn item_client(&mut self, item: u64) -> Option<ClientId> {
+        if let Some(i) = self.item.as_deref().filter(|i| i.id == item) {
+            return i.client;
+        }
+        let mut c = None;
+        Queue::with_item(self.core, item, |i| c = i.client);
+        c
     }
 
     fn item_print(&mut self, item: u64, text: &str) {

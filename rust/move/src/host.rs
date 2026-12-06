@@ -76,11 +76,11 @@ pub enum Watch {
 }
 
 /// One line of a client's menu (struct client_menu_line): a name (`-` first shows it
-/// disabled), None for a separator, and its key.
+/// disabled), None for a separator, and its key by name ("Enter").
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MenuLine {
     pub name: Option<&'static str>,
-    pub key: Option<ordos_platform::keys::KeyCode>,
+    pub key: Option<&'static str>,
 }
 
 /// The world as the move sees it.
@@ -188,7 +188,7 @@ pub trait Host {
     /// (None for none) and the key.
     fn client_menu(&mut self, c: ClientId, title: &str, lines: &[MenuLine], token: Token) -> bool;
     /// The client a queue item runs for (command_item_client).
-    fn item_client(&self, item: u64) -> Option<ClientId>;
+    fn item_client(&mut self, item: u64) -> Option<ClientId>;
 
     // ---- the queue (S5): a waiting item, by its id
 

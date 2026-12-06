@@ -936,12 +936,11 @@ impl World {
         });
         let title = format!(" This window moves to a new build in {seconds} seconds ");
         use crate::host::MenuLine;
-        use ordos_platform::keys::KeyCode;
         let lines = [
             MenuLine { name: Some("-Your sessions and windows keep running."), key: None },
             MenuLine { name: None, key: None },
-            MenuLine { name: Some("Move now"), key: Some(KeyCode('\r' as u64)) },
-            MenuLine { name: Some("Keep this window until it closes"), key: Some(KeyCode(0x1b)) },
+            MenuLine { name: Some("Move now"), key: Some("Enter") },
+            MenuLine { name: Some("Keep this window until it closes"), key: Some("Escape") },
         ];
         // Too small to show it: the time still runs out and it moves.
         if host.client_menu(c, &title, &lines, token(Tell::NoticeChoice, n)) {

@@ -213,7 +213,7 @@ impl Host for Host1 {
         self.f.menus.push((c, title.into(), token));
         true
     }
-    fn item_client(&self, _: u64) -> Option<ClientId> {
+    fn item_client(&mut self, _: u64) -> Option<ClientId> {
         None
     }
     fn item_print(&mut self, item: u64, text: &str) {
