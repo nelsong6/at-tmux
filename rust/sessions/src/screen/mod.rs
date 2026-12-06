@@ -3,11 +3,19 @@
 //! uniseg where tmux took them from utf8proc or Windows' tables; identical cells are the bar
 //! (what programs draw and what the window shows).
 
+pub mod colour;
 pub mod grid;
+pub mod hyperlinks;
 pub mod image;
+pub mod style;
+pub mod utf8;
+pub mod wire;
 pub mod write;
 
 pub use grid::{Cell, Grid};
+pub use hyperlinks::Hyperlinks;
+pub use style::Style;
+pub use utf8::Utf8Data;
 
 pub struct Screen {
     pub grid: Grid,
