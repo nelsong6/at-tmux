@@ -8,6 +8,7 @@
 
 pub mod defaults;
 pub mod handlers;
+pub mod state;
 
 /// Registers every piece, then the built-ins, before the server starts.
 pub fn register_all(registry: &mut ordos_sessions::registry::Registry) {

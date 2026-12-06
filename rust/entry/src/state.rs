@@ -35,7 +35,7 @@ pub fn item_tab(core: &Core, item: &Item) -> Option<TabId> {
 }
 
 fn mode(core: &Core, pane: PaneId) -> u32 {
-    core.pane(pane).map(|p| p.screen.mode).unwrap_or(0)
+    core.pane(pane).map(|p| p.base.mode).unwrap_or(0)
 }
 
 /// `#{mouse_any_flag}`: the pane's program asked for the mouse.
