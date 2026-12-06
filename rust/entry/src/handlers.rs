@@ -966,6 +966,257 @@ const REPOS: &str = "D:/repos";
 #[cfg(not(windows))]
 const REPOS: &str = "/d/repos";
 
+// ---------------------------------------------------------------------------- prompts
+
+fn send_copy(item: &Item, command: &str, answer: &str) -> Vec<Action> {
+    let Some(p) = item_pane(item) else {
+        return vec![];
+    };
+    vec![act(R::PaneSendKeys(l::PaneSendKeys {
+        copy_mode_command: true,
+        keys: vec![command.to_string(), answer.to_string()],
+        target: pane_target(p),
+        ..Default::default()
+    }))]
+}
+
+fn search_up(_: &mut Core, item: &Item, a: &str) -> Vec<Action> {
+    send_copy(item, "search-backward-incremental", a)
+}
+fn search_down(_: &mut Core, item: &Item, a: &str) -> Vec<Action> {
+    send_copy(item, "search-forward-incremental", a)
+}
+fn jump_backward(_: &mut Core, item: &Item, a: &str) -> Vec<Action> {
+    send_copy(item, "jump-backward", a)
+}
+fn jump_to_backward(_: &mut Core, item: &Item, a: &str) -> Vec<Action> {
+    send_copy(item, "jump-to-backward", a)
+}
+fn jump_forward(_: &mut Core, item: &Item, a: &str) -> Vec<Action> {
+    send_copy(item, "jump-forward", a)
+}
+fn jump_to_forward(_: &mut Core, item: &Item, a: &str) -> Vec<Action> {
+    send_copy(item, "jump-to-forward", a)
+}
+fn goto_line(_: &mut Core, item: &Item, a: &str) -> Vec<Action> {
+    send_copy(item, "goto-line", a)
+}
+
+/// Copy mode's prompts (key-bindings.c): C-r and C-s search as typed from the last search,
+/// F, T, f and t jump to the next key typed, g goes to a line.
+fn copy_mode_prompt(core: &mut Core, item: &mut Item) -> CmdResult {
+    let Some(key) = item.event.as_ref().map(|e| e.key.0) else {
+        return CmdResult::Normal;
+    };
+    let ctrl = key & KEYC_CTRL != 0;
+    let ch = (key & KEYC_MASK_KEY) as u8 as char;
+    let one = prompt::Ask {
+        one_key: true,
+        ..Default::default()
+    };
+    let search = prompt::Ask {
+        incremental: true,
+        ..Default::default()
+    };
+    let last = item_pane(item)
+        .and_then(|p| core.pane(p))
+        .and_then(|p| p.searchstr.clone())
+        .unwrap_or_default();
+    match (ctrl, ch) {
+        (true, 'r') => prompt::ask(core, item, "(search up)", &last, "search", search, search_up),
+        (true, 's') => prompt::ask(core, item, "(search down)", &last, "search", search, search_down),
+        (false, 'F') => prompt::ask(core, item, "(jump backward)", "", "command", one, jump_backward),
+        (false, 'T') => prompt::ask(core, item, "(jump to backward)", "", "command", one, jump_to_backward),
+        (false, 'f') => prompt::ask(core, item, "(jump forward)", "", "command", one, jump_forward),
+        (false, 't') => prompt::ask(core, item, "(jump to forward)", "", "command", one, jump_to_forward),
+        (false, 'g') => prompt::ask(core, item, "(goto line)", "", "command", Default::default(), goto_line),
+        _ => CmdResult::Normal,
+    }
+}
+
+fn repeat_answered(_: &mut Core, item: &Item, a: &str) -> Vec<Action> {
+    let (Some(p), Ok(n)) = (item_pane(item), a.parse::<u32>()) else {
+        return vec![];
+    };
+    vec![act(R::PaneSendKeys(l::PaneSendKeys {
+        repeat: Some(n),
+        target: pane_target(p),
+        ..Default::default()
+    }))]
+}
+
+/// Copy mode's M-1 to M-9: a repeat count, starting with the digit pressed.
+fn copy_mode_repeat(core: &mut Core, item: &mut Item) -> CmdResult {
+    let Some(key) = item.event.as_ref().map(|e| e.key.0) else {
+        return CmdResult::Normal;
+    };
+    let digit = ((key & KEYC_MASK_KEY) as u8 as char).to_string();
+    let how = prompt::Ask {
+        numeric: true,
+        ..Default::default()
+    };
+    prompt::ask(core, item, "(repeat)", &digit, "command", how, repeat_answered)
+}
+
+fn new_session_answered(_: &mut Core, _: &Item, name: &str) -> Vec<Action> {
+    vec![act(R::SessionNew(l::SessionNew {
+        name: Some(name.to_string()),
+        ..Default::default()
+    }))]
+}
+
+/// Ctrl+N: a new session, named at a prompt.
+fn new_session_prompt(core: &mut Core, item: &mut Item) -> CmdResult {
+    prompt::ask(
+        core,
+        item,
+        "new session name:",
+        "",
+        "command",
+        Default::default(),
+        new_session_answered,
+    )
+}
+
+fn window_nav_answered(_: &mut Core, _: &Item, target: &str) -> Vec<Action> {
+    vec![act(R::TabSelect(l::TabSelect {
+        target: spec(target),
+        ..Default::default()
+    }))]
+}
+
+/// window-nav: go to a window by searching for it (the prompt completes window targets).
+fn window_nav(core: &mut Core, item: &mut Item) -> CmdResult {
+    prompt::ask(
+        core,
+        item,
+        "(tab select)",
+        "",
+        "window-target",
+        Default::default(),
+        window_nav_answered,
+    )
+}
+
+fn rename_answered(core: &mut Core, item: &Item, name: &str) -> Vec<Action> {
+    let Some(tab) = item_tab(core, item) else {
+        return vec![];
+    };
+    vec![act(R::TabRename(l::TabRename {
+        target: Some(l::Target {
+            target: Some(l::target::Target::Tab(l::TabId { id: tab.0 })),
+        }),
+        name: name.to_string(),
+    }))]
+}
+
+/// The tab menu's Rename: a prompt starting with the tab's name.
+fn rename_tab(core: &mut Core, item: &mut Item) -> CmdResult {
+    let name = item_tab(core, item)
+        .and_then(|t| core.tab(t))
+        .map(|t| t.name.clone())
+        .unwrap_or_default();
+    prompt::ask(core, item, "(tab rename)", &name, "command", Default::default(), rename_answered)
+}
+
+// ---------------------------------------------------------------------------- reorder
+
+/// reorder-window: to the front or back (renumbering), or one place forward or backward,
+/// which does nothing at the first or last place (`#{tab_start_flag}`, `#{tab_end_flag}`).
+fn tab_reorder_menu(core: &mut Core, item: &mut Item) -> CmdResult {
+    let (first, last) = match item_tab(core, item).zip(item.current.session) {
+        Some((tab, s)) => match core.session(s) {
+            Some(s) => (
+                s.tabs.values().next().map(|wl| wl.tab) == Some(tab),
+                s.tabs.values().next_back().map(|wl| wl.tab) == Some(tab),
+            ),
+            None => (true, true),
+        },
+        None => (true, true),
+    };
+    let tab_move = |before: bool, after: bool, to: Option<&str>| {
+        act(R::TabMove(l::TabMove {
+            before,
+            after,
+            target: to.and_then(spec),
+            ..Default::default()
+        }))
+    };
+    let renumber = act(R::TabMove(l::TabMove {
+        renumber: true,
+        ..Default::default()
+    }));
+    let step = |to: &str| {
+        Action::Sequence(vec![
+            act(R::TabSwap(l::TabSwap {
+                target: spec(to),
+                ..Default::default()
+            })),
+            act(R::TabSelect(l::TabSelect {
+                target: spec(to),
+                ..Default::default()
+            })),
+        ])
+    };
+    let entries = vec![
+        entry(
+            "Front",
+            "f",
+            Action::Sequence(vec![tab_move(true, false, Some(":^")), renumber.clone()]),
+        ),
+        entry(
+            "Forward",
+            "w",
+            if first { Action::Sequence(vec![]) } else { step(":-1") },
+        ),
+        entry(
+            "Backward",
+            "s",
+            if last { Action::Sequence(vec![]) } else { step(":+1") },
+        ),
+        entry(
+            "Back",
+            "b",
+            Action::Sequence(vec![tab_move(false, true, Some(":$")), renumber]),
+        ),
+    ];
+    menu::open(core, item, " reorder window ", At::Centre, At::Centre, entries)
+}
+
+// ---------------------------------------------------------------------------- the at world
+
+/// The primary session opens a shell window when its last one closes (at-defaults'
+/// session-created[1] and session-renamed[0] hooks): keep-alive-tab is `autolaunched` on a
+/// session named primary, and unset on one renamed away from it.
+pub fn keep_alive_primary(core: &mut Core, event: &ordos_sessions::events::Event) {
+    use ordos_sessions::events::Event;
+    let (session, renamed) = match event {
+        Event::SessionCreated(s) => (*s, false),
+        Event::SessionRenamed(s) => (*s, true),
+        _ => return,
+    };
+    let primary = core.session(session).is_some_and(|s| s.name == "primary");
+    let place = Place::Session(session);
+    if primary {
+        let entry = options::table_find(core, "keep-alive-tab");
+        let _ = options::from_string(core, place, entry, "keep-alive-tab", Some("autolaunched"), false);
+    } else if renamed {
+        let _ = options::remove_or_default(core, place, "keep-alive-tab", None);
+    }
+}
+
+/// Only the person's own world (at-defaults' AT_SERVER blocks): fzt-automate's resident copy
+/// started with the server so the at menu opens with no program starting; the session set's
+/// folder; Win (summon: the at menu and the system session when the window is in front, else
+/// close a resting at menu and raise the window), Ctrl+Win and desktop Alt+Tab, each through
+/// window raise; then the programs the world keeps running (roles' program table).
+pub fn at_world_startup(core: &mut Core) {
+    if !is_at_world(core) {
+        return;
+    }
+    todo!("E1 with R1 and R3: role start -S fzt-automate; @session-set-dir; the global and global-no-client tables' Win, C-Win, M-Tab, M-BTab bindings (handlers win-summon, window-raise from R3); roles' program table starts once (@at-programs-started)")
+}
+
 // ---------------------------------------------------------------------------- the table
 
 /// Every built-in handler, registered by `register`. `listed` ones are the at menu's
@@ -993,6 +1244,11 @@ pub const HANDLERS: &[Handler] = &[
     Handler { name: "toggle-bypass-label", note: "Show or hide Claude Code's bypass permissions label", tags: "claude bypass permissions label show hide", listed: true, run: toggle_bypass_label },
     Handler { name: "toggle-agent-sounds", note: "Mute or unmute Claude and Codex sounds and terminal bells until toggled again", tags: "sound sounds mute unmute audio quiet notification claude codex agent bell beep looper", listed: true, run: toggle_agent_sounds },
     Handler { name: "links", note: "Show this conversation\u{2019}s PRs, work packages and history", tags: "links pr prs ticket followup history strip conversation", listed: true, run: links },
+    Handler { name: "window-nav", note: "Go to a window by searching for it", tags: "go switch window tab find nav", listed: true, run: window_nav },
+    Handler { name: "copy-mode-prompt", note: "Copy mode's search, jump and go-to-line prompts", tags: "", listed: false, run: copy_mode_prompt },
+    Handler { name: "copy-mode-repeat", note: "A repeat count in copy mode", tags: "", listed: false, run: copy_mode_repeat },
+    Handler { name: "new-session-prompt", note: "A new session, named at a prompt", tags: "", listed: false, run: new_session_prompt },
+    Handler { name: "rename-tab", note: "Rename the window", tags: "", listed: false, run: rename_tab },
 ];
 
 pub fn register(registry: &mut ordos_sessions::registry::Registry) {
