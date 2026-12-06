@@ -227,6 +227,9 @@ dependencies = [
 name = "ordos-flight"
 version = "0.1.0"
 dependencies = [
+ "at-language",
+ "chrono",
+ "logline",
  "ordos-platform",
  "ordos-sessions",
 ]
