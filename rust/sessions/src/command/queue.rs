@@ -539,6 +539,40 @@ impl Queue {
         Queue::insert_items(core, after, None, items);
     }
 
+    /// The same for an item known only by its number (one that is waiting: config load's next
+    /// file, a prompt's or confirm's answer, display-panes' pick), sharing its state. The
+    /// number of the last item inserted, or None if `after` is no longer queued.
+    pub fn insert_items_after_id(core: &mut crate::Core, after: u64, items: Vec<Item>) -> Option<u64> {
+        let (queue, at, state, client, group) = core.queue.queues.iter().find_map(|(q, items)| {
+            items
+                .iter()
+                .position(|i| i.id == after)
+                .map(|p| (*q, p, items[p].state, items[p].client, items[p].group))
+        })?;
+        let q = &mut core.queue;
+        let mut at = at + 1;
+        let mut last = None;
+        for mut item in items {
+            item.client = client;
+            item.queue = queue;
+            q.link(&mut item, state);
+            if matches!(item.work, Work::Command { .. }) {
+                item.group = group;
+            }
+            last = Some(item.id);
+            q.queues.entry(queue).or_default().insert(at, item);
+            at += 1;
+        }
+        q.drop_unused_state(state);
+        last
+    }
+
+    /// Runs `actions` right after the item numbered `after`, with its state.
+    pub fn insert_after_id(core: &mut crate::Core, after: u64, actions: Vec<Action>) -> Option<u64> {
+        let items = actions.into_iter().flat_map(Item::of_action).collect();
+        Queue::insert_items_after_id(core, after, items)
+    }
+
     /// The same, once `delay` has passed (a compiled pause: double-click's copy waits 0.3 s
     /// so the selection shows). The item does not wait for it; the actions run on its queue
     /// for its client with its origin.
