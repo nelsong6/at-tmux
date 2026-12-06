@@ -135,6 +135,42 @@ pub fn is_terminal() -> bool {
     std::io::stdin().is_terminal()
 }
 
+/// Reads what the terminal sends the client, as it comes: ReadFile on the console's input
+/// handle (the C's tty relay thread), which cancel_stdin_read can cancel; read(0) elsewhere.
+/// std's stdin goes through ReadConsoleW and a lock of its own, and a read pending there
+/// outlived the client's relay and took the terminal's next reply from whoever read next.
+pub fn read_stdin(buf: &mut [u8]) -> std::io::Result<usize> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Storage::FileSystem::ReadFile;
+        use windows_sys::Win32::System::Console::{GetStdHandle, STD_INPUT_HANDLE};
+        let mut n = 0u32;
+        // SAFETY: the process's own stdin handle, a buffer of the length given.
+        let ok = unsafe {
+            ReadFile(
+                GetStdHandle(STD_INPUT_HANDLE),
+                buf.as_mut_ptr(),
+                buf.len().min(u32::MAX as usize) as u32,
+                &mut n,
+                std::ptr::null_mut(),
+            )
+        };
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(n as usize)
+    }
+    #[cfg(unix)]
+    {
+        // SAFETY: descriptor 0 and a buffer of the length given.
+        let n = unsafe { libc::read(0, buf.as_mut_ptr().cast(), buf.len()) };
+        if n < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(n as usize)
+    }
+}
+
 /// Ends a read of stdin another thread is blocked in (client_stop_tty_relay's CancelIoEx on
 /// the console's input): the read returns an error and its thread can see it should stop.
 /// Unix: nothing; the client's read ends with the process, as the C had no thread there.

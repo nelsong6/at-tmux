@@ -913,10 +913,9 @@ impl Relay {
         let running = Arc::new(std::sync::atomic::AtomicBool::new(true));
         let r2 = running.clone();
         std::thread::spawn(move || {
-            let mut stdin = std::io::stdin();
             let mut buf = [0u8; 8192];
             while r2.load(std::sync::atomic::Ordering::Relaxed) {
-                match stdin.read(&mut buf) {
+                match ordos_platform::tty::read_stdin(&mut buf) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
                         if !out.send(MSG_TTY_INPUT, &buf[..n]) {
