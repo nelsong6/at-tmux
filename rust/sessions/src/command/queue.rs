@@ -62,6 +62,9 @@ pub struct Origin {
     pub hook: Option<HookFacts>,
     /// The config file and line the commands were read from.
     pub file: Option<(String, u32)>,
+    /// A global key's: whether the client's terminal had the focus when it was pressed
+    /// (global_key_terminal_foreground).
+    pub terminal_foreground: Option<bool>,
 }
 
 /// One thing a command gave: printed, failed with, or its typed answer.
@@ -92,6 +95,8 @@ pub struct Item {
     pub hook: Option<HookFacts>,
     /// The config file and line it was read from.
     pub file: Option<(String, u32)>,
+    /// A global key's: whether the client's terminal had the focus.
+    pub terminal_foreground: Option<bool>,
     pub id: u64,
     /// Items of one command line or file; an error drops the rest of its group.
     pub group: u32,
@@ -119,6 +124,7 @@ impl Item {
             low_trust: false,
             hook: None,
             file: None,
+            terminal_foreground: None,
             id: 0,
             group: 0,
             out: Vec::new(),
@@ -216,6 +222,14 @@ impl Item {
             .is_some_and(|s| s.answer.is_some())
     }
 
+    /// The tool request this item's commands answer, by its number (R2 holds it).
+    pub fn answer_request(&self, core: &crate::Core) -> Option<u64> {
+        core.queue
+            .states
+            .get(&self.state)
+            .and_then(|s| s.answer.as_ref().map(|(n, _)| *n))
+    }
+
     /// What a menu, prompt or delayed action keeps to run later as this item's commands
     /// would: its current target, event and flags (never its tool's answer).
     pub fn origin(&self, core: &crate::Core) -> Origin {
@@ -227,6 +241,7 @@ impl Item {
             answer: None,
             hook: self.hook.clone(),
             file: self.file.clone(),
+            terminal_foreground: self.terminal_foreground,
         }
     }
 }
@@ -291,6 +306,7 @@ struct State {
     current: Found,
     hook: Option<HookFacts>,
     file: Option<(String, u32)>,
+    terminal_foreground: Option<bool>,
     answer: Option<(u64, AnswerSlot)>,
 }
 
@@ -371,6 +387,7 @@ impl Queue {
                 current: origin.current,
                 hook: origin.hook,
                 file: origin.file,
+                terminal_foreground: origin.terminal_foreground,
                 answer: origin.answer.map(|n| (n, AnswerSlot::default())),
             },
         );
@@ -385,6 +402,7 @@ impl Queue {
             item.event = s.event.clone();
             item.hook = s.hook.clone();
             item.file = s.file.clone();
+            item.terminal_foreground = s.terminal_foreground;
             item.low_trust = s.flags & STATE_LOW_TRUST != 0;
         }
         self.next_id += 1;
@@ -442,6 +460,19 @@ impl Queue {
             q.queues.entry(queue).or_default().push_back(item);
         }
         q.drop_unused_state(state);
+    }
+
+    /// Runs actions on queue `queue` (None: the server's) for `client`, with a state made
+    /// from `origin`: a binding while its client shows a menu runs from the server's queue.
+    pub fn run_actions_on(
+        core: &mut crate::Core,
+        queue: Option<ClientId>,
+        client: Option<ClientId>,
+        origin: Origin,
+        actions: Vec<Action>,
+    ) {
+        let items = actions.into_iter().flat_map(Item::of_action).collect();
+        Queue::append_with(core, queue, client, origin, items);
     }
 
     /// Runs actions (a binding's, a menu pick's, a prompt's answer) for `client` on its queue,
@@ -586,6 +617,7 @@ impl Queue {
             answer: None,
             hook: Some(facts),
             file: None,
+            terminal_foreground: None,
         };
         let items: Vec<Item> = actions.into_iter().flat_map(Item::of_action).collect();
         match item {
@@ -664,6 +696,17 @@ impl Queue {
             remove(core, item);
         }
         Queue::running(core, Some(client)).is_some() || !Queue::is_empty(core, Some(client))
+    }
+
+    /// A client's queue goes with it (cmdq_free); anything still on it is a bug the server
+    /// reports, as tmux's fatal "queue not empty" did, by dropping it.
+    pub fn free(core: &mut crate::Core, client: ClientId) {
+        core.queue.running.remove(&Some(client));
+        if let Some(q) = core.queue.queues.remove(&Some(client)) {
+            for item in q {
+                remove(core, item);
+            }
+        }
     }
 
     /// Whether a client's (or the global) queue is empty (cmdq_empty).
@@ -979,6 +1022,17 @@ fn event_value(
 /// Runs a command item (cmdq_fire_command).
 fn fire_command(core: &mut crate::Core, item: &mut Item) -> CmdResult {
     let saved = item.client;
+    // A Batch (a key bind's `\;` chain) is its requests, run next in order with this state.
+    if let Some(Request::Batch(b)) = item.request() {
+        let actions = b
+            .requests
+            .iter()
+            .filter_map(|r| r.request.clone())
+            .map(Action::Request)
+            .collect();
+        Queue::insert_after(core, item, actions);
+        return CmdResult::Normal;
+    }
     fill_event_args(core, item);
     let Some(entry) = entry_of(core, item) else {
         let name = item
@@ -1135,8 +1189,8 @@ fn remove(core: &mut crate::Core, item: Item) {
     let s = core.queue.states.remove(&state).unwrap();
     if let Some((request, slot)) = s.answer {
         let answer = slot.finish();
-        match core.registry.answer_sink.as_mut() {
-            Some(sink) => sink.answer(request, answer),
+        match core.registry.answer_sink {
+            Some(sink) => sink(core, request, answer),
             None => core.queue.answered.push((request, answer)),
         }
     }
@@ -1573,5 +1627,20 @@ mod tests {
         assert_eq!(ran(), ["tool,%3"]);
         // A hook's own commands run no hooks.
         assert!(core.queue.queues.get(&None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_batch_runs_its_requests_in_order_by_their_names() {
+        let mut core = testing::core();
+        core.registry.command("sessions", &CMD).unwrap();
+        let batch = Request::Batch(at_language::Batch {
+            requests: ["one", "two"]
+                .iter()
+                .map(|t| at_language::Request { request: Some(req(t)) })
+                .collect(),
+        });
+        Queue::append_with(&mut core, None, None, Origin::default(), vec![Item::command(batch), Item::command(req("three"))]);
+        Queue::run(&mut core);
+        assert_eq!(ran(), ["one", "two", "three"]);
     }
 }
