@@ -43,4 +43,21 @@ impl Queue {
     pub fn continue_item(core: &mut crate::Core, id: u64) {
         todo!("S5: cmdq_continue")
     }
+
+    /// Runs `actions` next, right after the item `after` and with its state (its client,
+    /// target and event), as cmdq_insert_after does: how a handler acts.
+    pub fn insert_after(core: &mut crate::Core, after: &Item, actions: Vec<crate::keys::bindings::Action>) {
+        todo!("S5: cmdq_insert_after with typed requests and handlers")
+    }
+
+    /// The same, once `delay` has passed (a compiled pause: double-click's copy waits 0.3 s
+    /// so the selection shows). The item does not wait for it.
+    pub fn insert_after_delay(
+        core: &mut crate::Core,
+        after: &Item,
+        delay: std::time::Duration,
+        actions: Vec<crate::keys::bindings::Action>,
+    ) {
+        todo!("S5: a reactor timer, then insert_after")
+    }
 }

@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+#[derive(Clone, Debug)]
 pub enum Action {
     Request(super::super::command::Request),
     Handler(&'static str),
