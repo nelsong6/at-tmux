@@ -1197,20 +1197,40 @@ mod tests {
         s
     }
 
-    /// Reads the pane's output until `want` shows or it ends.
-    fn read_until(r: &mut crate::reactor::Reactor, id: SourceId, want: &str) -> (String, bool) {
+    /// Reads the pane's output until `want` shows or it ends, noting whether `pid` exited
+    /// meanwhile (on Windows the exit can come before the last output is read).
+    fn read_until(r: &mut crate::reactor::Reactor, id: SourceId, want: &str, pid: u32) -> (String, bool, bool) {
         let mut out = Vec::new();
+        let mut exited = false;
         r.timer(u64::MAX, Duration::from_secs(20));
+        let text = |out: &Vec<u8>| String::from_utf8_lossy(out).into_owned();
         loop {
             match r.next() {
                 Input::PaneOutput(i, Some(b)) if i == id => {
                     out.extend(b);
-                    if String::from_utf8_lossy(&out).contains(want) {
-                        return (String::from_utf8_lossy(&out).into_owned(), true);
+                    if text(&out).contains(want) {
+                        r.cancel_timer(u64::MAX);
+                        return (text(&out), true, exited);
                     }
                 }
-                Input::PaneOutput(i, None) if i == id => return (String::from_utf8_lossy(&out).into_owned(), false),
-                Input::Timer(u64::MAX) => return (String::from_utf8_lossy(&out).into_owned(), false),
+                Input::PaneOutput(i, None) if i == id => return (text(&out), false, exited),
+                Input::Exited { pid: p, .. } if p == pid => exited = true,
+                Input::Timer(u64::MAX) => return (text(&out), false, exited),
+                _ => {}
+            }
+        }
+    }
+
+    /// Waits for `pid` to exit, at most 20 s.
+    fn wait_exit(r: &mut crate::reactor::Reactor, pid: u32) -> bool {
+        r.timer(u64::MAX - 1, Duration::from_secs(20));
+        loop {
+            match r.next() {
+                Input::Exited { pid: p, .. } if p == pid => {
+                    r.cancel_timer(u64::MAX - 1);
+                    return true;
+                }
+                Input::Timer(t) if t == u64::MAX - 1 => return false,
                 _ => {}
             }
         }
@@ -1223,17 +1243,12 @@ mod tests {
         let (mut pty, started) = Pty::open(11, &shell(line), 80, 24, r.sender()).unwrap();
         assert_eq!(pty.pid(), started.pid);
         pty.write(b"abc\r").unwrap();
-        let (out, found) = read_until(&mut r, 11, "got-abc");
+        let (out, found, exited) = read_until(&mut r, 11, "got-abc", started.pid);
         assert!(found, "output: {out:?}");
         let (queued, blocked) = pty.backlog();
         assert_eq!(queued, 0);
         assert_eq!(blocked, Duration::ZERO);
-        let mut exited = false;
-        while !exited {
-            if let Input::Exited { pid, .. } = r.next() {
-                exited = pid == started.pid;
-            }
-        }
+        assert!(exited || wait_exit(&mut r, started.pid), "the program never ended");
         pty.hangup();
         drop(pty);
     }
@@ -1246,12 +1261,12 @@ mod tests {
         } else {
             "read X; stty size"
         };
-        let (mut pty, _) = Pty::open(12, &shell(line), 80, 24, r.sender()).unwrap();
+        let (mut pty, started) = Pty::open(12, &shell(line), 80, 24, r.sender()).unwrap();
         pty.resize(100, 30, 0, 0).unwrap();
         std::thread::sleep(Duration::from_millis(300));
         pty.write(b"\r").unwrap();
         let want = if cfg!(windows) { "100" } else { "30 100" };
-        let (out, found) = read_until(&mut r, 12, want);
+        let (out, found, _) = read_until(&mut r, 12, want, started.pid);
         assert!(found, "output: {out:?}");
     }
 
@@ -1259,14 +1274,14 @@ mod tests {
     fn a_stop_keeps_what_was_read_and_a_resume_reads_on() {
         let mut r = crate::reactor::Reactor::new();
         let line = if cfg!(windows) { "set /p X=& call echo after-%X%" } else { "read X; echo after-$X" };
-        let (mut pty, _) = Pty::open(13, &shell(line), 80, 24, r.sender()).unwrap();
+        let (mut pty, started) = Pty::open(13, &shell(line), 80, 24, r.sender()).unwrap();
         std::thread::sleep(Duration::from_millis(500));
         let stopped = pty.stop();
         assert!(!stopped.stalled);
         assert!(stopped.left.is_empty());
         pty.resume(r.sender()).unwrap();
         pty.write(b"z\r").unwrap();
-        let (out, found) = read_until(&mut r, 13, "after-z");
+        let (out, found, _) = read_until(&mut r, 13, "after-z", started.pid);
         assert!(found, "output: {out:?}");
     }
 
@@ -1277,13 +1292,6 @@ mod tests {
         let (mut pty, started) = Pty::open(14, &shell(line), 80, 24, r.sender()).unwrap();
         std::thread::sleep(Duration::from_millis(300));
         pty.close();
-        r.timer(u64::MAX, Duration::from_secs(20));
-        loop {
-            match r.next() {
-                Input::Exited { pid, .. } if pid == started.pid => break,
-                Input::Timer(u64::MAX) => panic!("the program never ended"),
-                _ => {}
-            }
-        }
+        assert!(wait_exit(&mut r, started.pid), "the program never ended");
     }
 }
