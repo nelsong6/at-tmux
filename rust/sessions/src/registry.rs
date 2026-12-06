@@ -17,6 +17,9 @@ pub struct Registry {
     pub nouns: Vec<(String, String)>,
     pub listeners: Vec<Listener>,
     pub options: Vec<&'static OptionEntry>,
+    /// The world's defaults over the table's ("name" or "name[i]", value text): at-defaults'
+    /// options, which option set -u returns to (E1 adds them; S4 applies them).
+    pub option_defaults: Vec<(&'static str, &'static str)>,
     pub formats: Vec<(&'static str, crate::format::FormatCallback)>,
     pub handlers: Vec<Handler>,
     pub parts: Vec<Box<dyn HandoverPart>>,
