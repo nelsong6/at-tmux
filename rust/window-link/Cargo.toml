@@ -1,0 +1,16 @@
+[package]
+name = "ordos-window-link"
+version = "0.1.0"
+description = "ordos's window link: a window's connection to the sessions role (cells, typed input), the in-band at-protocol, window raise"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ordos-platform.workspace = true
+ordos-sessions.workspace = true
+ordos-roles.workspace = true
+at-language.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,28 @@
+//! Key tables (key-bindings.c): root, prefix, copy-mode, ... Each binding's action is a typed
+//! request or a compiled handler, with its note; the defaults are built in code (no text).
+
+use std::collections::BTreeMap;
+
+pub enum Action {
+    Request(super::super::command::Request),
+    Handler(&'static str),
+}
+
+pub struct Binding {
+    pub key: super::KeyCode,
+    pub action: Action,
+    pub note: Option<String>,
+    pub repeat: bool,
+}
+
+#[derive(Default)]
+pub struct KeyTable {
+    pub bindings: BTreeMap<super::KeyCode, Binding>,
+    /// This build's defaults, from which the move tells what a person set.
+    pub defaults: BTreeMap<super::KeyCode, Binding>,
+}
+
+#[derive(Default)]
+pub struct KeyTables {
+    pub tables: BTreeMap<String, KeyTable>,
+}

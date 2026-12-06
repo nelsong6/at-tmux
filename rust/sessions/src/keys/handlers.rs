@@ -1,0 +1,10 @@
+//! Compiled handlers (kb ordos-builtins-compiled-not-scripted): what a key, mouse event, menu
+//! pick or hook runs when it is the world's own behaviour. A handler reads live state (the
+//! event's client, pane and tab) and acts through the core's functions and typed requests.
+//! Its name is what `key list` shows and the move carries; its note says what it does.
+
+pub struct Handler {
+    pub name: &'static str,
+    pub note: &'static str,
+    pub run: fn(&mut crate::Core, &mut crate::command::queue::Item) -> crate::command::CmdResult,
+}

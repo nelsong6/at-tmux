@@ -1,0 +1,53 @@
+# The world's C, converted to Rust (ORD-45; kb ordos-builtins-compiled-not-scripted).
+# One workspace while the conversion runs, so every area builds against the same
+# interfaces; at final assembly each crate moves to its piece's repo (ordos/platform,
+# ordos/sessions, ordos/roles, ordos/requests, ordos/window, ordos/flight, ordos/move)
+# and ordos's entry. docs/PLAN.md is the split: areas, order, sizes, tests.
+[workspace]
+resolver = "2"
+members = [
+    "platform",
+    "sessions",
+    "roles",
+    "requests",
+    "window-link",
+    "flight",
+    "move",
+    "entry",
+]
+
+[workspace.package]
+edition = "2021"
+license = "ISC"
+publish = false
+
+[workspace.dependencies]
+ordos-platform = { path = "platform" }
+ordos-sessions = { path = "sessions" }
+ordos-roles = { path = "roles" }
+ordos-requests = { path = "requests" }
+ordos-window-link = { path = "window-link" }
+ordos-flight = { path = "flight" }
+ordos-move = { path = "move" }
+at-language = { git = "https://forgejo.romaine.life/ordos/language" }
+uniseg = { git = "https://forgejo.romaine.life/ordos/uniseg" }
+logline = { git = "https://forgejo.romaine.life/ordos/logline" }
+prost = "0.14"
+regex = "1"
+libc = "0.2"
+windows-sys = { version = "0.60", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"

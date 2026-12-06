@@ -1,0 +1,18 @@
+[package]
+name = "ordos-sessions"
+version = "0.1.0"
+description = "ordos's sessions piece: tmux's core in Rust (sessions, tabs, panes, clients, the screen, commands, options, formats, restore), with the world's built-ins as compiled handlers"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ordos-platform.workspace = true
+at-language.workspace = true
+uniseg.workspace = true
+logline.workspace = true
+prost.workspace = true
+regex.workspace = true
+
+[lints]
+workspace = true

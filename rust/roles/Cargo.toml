@@ -1,0 +1,15 @@
+[package]
+name = "ordos-roles"
+version = "0.1.0"
+description = "ordos's roles piece: what the world runs outside panes (started record, program table, residents, readiness, outside open)"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ordos-platform.workspace = true
+ordos-sessions.workspace = true
+at-language.workspace = true
+
+[lints]
+workspace = true

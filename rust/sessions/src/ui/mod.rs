@@ -1,0 +1,12 @@
+//! The screen's interface (S8): modes over a pane (copy mode window-copy.c, clock
+//! window-clock.c), the status bars (status.c), redraw (screen-redraw.c), menus (menu.c),
+//! popups (popup.c).
+
+pub mod popup;
+
+/// A mode over a pane (struct window_mode): copy mode, the clock.
+pub trait Mode {
+    fn name(&self) -> &'static str;
+    fn key(&mut self, core: &mut crate::Core, key: &crate::keys::KeyEvent);
+    fn resize(&mut self, sx: u32, sy: u32);
+}

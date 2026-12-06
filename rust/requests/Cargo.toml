@@ -1,0 +1,16 @@
+[package]
+name = "ordos-requests"
+version = "0.1.0"
+description = "ordos's requests piece: the language's side in the sessions process (tool connections, typed requests and answers, subscriptions, kept errors)"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ordos-platform.workspace = true
+ordos-sessions.workspace = true
+at-language.workspace = true
+prost.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,24 @@
+[package]
+name = "ordos-entry"
+version = "0.1.0"
+description = "ordos's entry for the conversion: the world's built-in behaviour as compiled handlers and defaults, every piece registered, and a binary for the regress scripts"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ordos-platform.workspace = true
+ordos-sessions.workspace = true
+ordos-roles.workspace = true
+ordos-requests.workspace = true
+ordos-window-link.workspace = true
+ordos-flight.workspace = true
+ordos-move.workspace = true
+at-language.workspace = true
+
+[[bin]]
+name = "ordos-dev"
+path = "src/main.rs"
+
+[lints]
+workspace = true

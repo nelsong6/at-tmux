@@ -1,0 +1,105 @@
+# The world's C in Rust: the split (ORD-45)
+
+Nelson, 2026-12-06: the sessions role (tmux's C) and the pieces around it are converted to Rust
+tonight, under the hub's watch. The improvements are part of the deliverable (kb
+ordos-builtins-compiled-not-scripted): the world's built-in behaviour becomes compiled handlers,
+commands are typed requests, and tmux's scripting layer (`if-shell`, `run-shell`, `;` and `{ }`
+chains in built-ins, `#{...}` in binding values) is not carried over. This file is the split: the
+decisions every area builds on, the areas in dependency order with their C files, sizes and tests,
+and how an area window works. The integrator (the ORD-45 command-run window) owns this workspace's
+interfaces and the final assembly.
+
+## 1. Decisions every area builds on
+
+1. **One workspace while converting.** `rust/` in ordos/sessions, branch `ord-45-rust`, holds one
+   crate per piece (platform, sessions, roles, requests, window-link, flight, move) and `entry`
+   (the built-ins and a dev binary). At final assembly each crate replaces its piece repo's C and
+   `entry` moves into ordos's entry. Crate names are the pieces' (ordos-platform, ...).
+2. **One state, numbers not pointers.** Everything tmux keeps in globals is one `Core` the loop
+   owns; functions take `&mut Core`. Sessions, tabs, panes, clients and images are kept in maps by
+   their numbers (`ids.rs`) and refer to each other by number (interfaces.md 2.1 rule 2). No `Rc`,
+   no raw pointers between objects, no `unsafe` outside the platform's OS calls.
+3. **One loop, no libevent.** The platform's `Reactor` is a channel every input source sends to
+   (pane output and client frames read on their own threads, exits, timers, global keys); the loop
+   drains it, runs the command queue, raises `LoopPass`, redraws. Nothing else touches `Core`.
+4. **Commands are typed.** A command's input is the language's `Request` (tools.proto); its
+   function reads the typed fields. The person's command line and config files are parsed to
+   typed requests by a parser generated from tools.proto (area L1), client-side for the command
+   line. This changes interfaces.md 5.2: sessions depends on the language's Rust crate (prost
+   types only; its C goes).
+5. **Built-ins are compiled handlers.** A key binding's, hook's or menu item's action is a typed
+   request or a named `Handler` (`keys/handlers.rs`). The world's own behaviour (ORD-45's
+   inventory, area E1) is handlers reading live state; a program that needs to know where it was
+   started from asks the world through the language, and is named by the build's role table,
+   never a string (Nelson, 2026-12-06).
+6. **Formats stay for drawing only:** the status bars, a tab's automatic name, `message show`,
+   list commands' `-F`. No binding, hook or menu action uses them.
+7. **Not ported:** compat/ and the other OSes' osdep files (std, libc, windows-sys), imsg (sessions'
+   own framing), win32-regex (regex crate), utf8proc and its adapter (uniseg, the world's crate),
+   the generated cmd-parse.c, control mode (no caller), the choose and customize screens (their
+   keys are unreachable: the world's prefix is None), `if-shell`, `run-shell`, the prefix and vi
+   copy-mode default tables, the language's C glue. Kept: the escape-code terminal client and sixel
+   (the laptop mirror).
+8. **The bar** (kb conversion-good-not-perfect): identical wherever something reads the result:
+   what programs see in a pane (input parsing, key encoding, sizes), cells the window and the
+   mirror draw, the move's stream (the cutover's v5 bridge and sessions' own part), files written,
+   command output tools parse. Free to differ where nothing reads it; each difference one line in
+   the area's record. Reference for tricky translations: tmux-rs (github.com/richardscollin/tmux-rs,
+   upstream tmux, unsafe Rust), never copied wholesale: its shape is C's.
+9. **The comparison** is tmux's own: the regress scripts in ordos's `entry/regress` (131 scripts)
+   and its Rust tests (events, requests, window), run against `ordos-dev`, plus each area's
+   recorded cases where a script doesn't reach (S1/S2: byte streams fed to a pane in the C build,
+   its `pane capture -e -p -J` recorded, the same through the Rust; S4: formats expanded by the C;
+   S10: v5 and v6 streams written by the C build). Scripts that used `run-shell`/`if-shell` are
+   rewritten to call the commands directly (area T1).
+
+## 2. Areas, in dependency order
+
+Sizes are lines of C (headers included). "Starts" is when a window can begin: every area builds
+against the skeleton's interfaces from the start; "proves" is the tests that hold it, runnable once
+the areas it needs have landed.
+
+| Area | Crate::module | C files (lines) | Needs | Starts | Proves |
+| --- | --- | --- | --- | --- | --- |
+| **P1 platform** | platform | win32/ (pty, process, signal, ipc, crash, terminfo, compat), osdep-windows.c, osdep-linux.c, osdep-*-keys.c, platform.c (8,036) | none | wave 1 | its unit tests; win32-pty.ps1, win32-pty-close.sh, win32-pty-flood.ps1, win32-console-input.ps1, win32-crash.ps1, win32-crash-log.sh, win32-low.ps1 once S6 lands |
+| **S1 screen and grid** | sessions::screen | grid.c, grid-view.c, grid-reader.c, screen.c, screen-write.c, utf8.c, utf8-combined.c, colour.c, attributes.c, style.c, hyperlinks.c, image.c, image-sixel.c, image-kitty.c, image-placeholder.c (10,272) | none | wave 1 | recorded cases (grid dumps); utf8-test.sh, combine-test.sh, style-trim.sh, win32-char-width.sh, win32-wrap.sh, win32-sixel.sh, win32-placed-images.sh |
+| **S4 options and formats** | sessions::options, ::format | options.c, options-table.c, format.c, format-draw.c (10,029) | S0 | wave 1 | recorded expansions; format-strings.sh, win32-format-strings.sh, win32-strftime.sh, style-trim.sh |
+| **S5 commands framework** | sessions::command, ::keys | cmd.c, cmd-queue.c, arguments.c, cmd-find.c, registry.c, answer.c, cmd-parse.y, key-string.c, key-bindings.c (9,173; the default tables move to E1) | L1 for parsing | wave 1 | command-order.sh, conf-syntax.sh, conf-crlf.sh, win32-conf-syntax.sh, win32-wait.sh |
+| **L1 language** | ordos/language | protoc-gen-at's Rust side: words to Request and back from tools.proto's flags and positions; `KeyBind` and `HookSet` take typed actions (a Request or a handler name); `ShellRun`/`ShellIf` removed; the C glue and C generation retired once requests is Rust | none | wave 1 | its generator check and round-trip tests over every command |
+| **T1 tests** | ordos entry/regress, tests/ | the regress runner pointed at `ordos-dev`; the 214 lines using run-shell/if-shell rewritten; the recorders for S1/S2/S4/S10 | none | wave 1 | runs the C build green first, then each area's scripts as it lands |
+| **S2 pane input** | sessions::input | input.c, input-keys.c (4,079) | S1 | wave 2 | recorded byte streams; input-keys.sh, cursor-test1-4.sh, osc-11colours.sh, capture-pane-hyperlink.sh, capture-pane-sgr0.sh, win32-csi-u.sh, win32-kitty.ps1, win32-whole-sequences.sh, win32-late-replies.sh |
+| **S3 objects** | sessions::objects | window.c, session.c, layout.c, layout-set.c, layout-custom.c, resize.c, spawn.c, environ.c, paste.c, names.c, alerts.c, notify.c, job.c, objects.c, sort.c, regsub.c (9,848) | S1, S4, P1 | wave 2 | win32-layout.sh, win32-environment.sh, win32-child-path.sh, new-session-*.sh, new-window-command.sh, kill-session-process-exit.sh, hold.sh, win32-respawn-*.sh |
+| **S6 server and clients** | sessions::server | server.c, server-client.c, server-fn.c, server-acl.c, server-low.c, proc.c, tmux.c, cfg.c, file.c, log.c, handover.c, client.c, tmux-protocol.h (10,212) | P1, S5, S3 | wave 2 | win32-basic.sh, win32-test.sh, win32-client-name.sh, has-session-return.sh, win32-has-session.sh, win32-low-trust.sh, win32-file.sh, win32-message-log.sh, win32-detach-exec.sh, win32-unidentified-client.ps1, win32-endsession.ps1 |
+| **S7a commands: pane, tab, layout, bar** | sessions::commands | 30 cmd-*.c files (about 5,000) | S5, S3 | wave 3 | the scripts of their verbs (win32-move-pane.sh, win32-close.sh, win32-pane-command.sh, win32-new-window-*.sh, win32-reorder-session.sh, win32-single-window.sh, status-bars.sh, win32-copy-name.sh, ...) |
+| **S7b commands: session, client, buffer, message, menu, palette, picker** | sessions::commands | 20 cmd-*.c files (about 3,800) | S5, S3, S8 for menus | wave 3 | palette.sh, palette-pick.sh, win32-palette*.sh/.ps1, win32-set-status.sh, win32-hidden-session.sh |
+| **S7c commands: key, option, hook, environment, config, channel, command, ordos, sound** | sessions::commands | 20 cmd-*.c files (about 2,900) | S5, S4 | wave 3 | win32-option-*.sh, win32-key-trace.sh, play-sound.sh, win32-wait.sh |
+| **S8a copy mode** | sessions::ui | window-copy.c (5,486) | S1, S3 | wave 3 | copy-mode-test-emacs.sh, win32-pane-clear.sh |
+| **S8b status, redraw, menus, popups, clock** | sessions::ui | status.c, screen-redraw.c, menu.c, popup.c, window-clock.c (4,804) | S1, S4, S3 | wave 3 | status-bars.sh, border-arrows.sh, win32-clock.sh, win32-popup-output.sh, win32-option-redraw.sh |
+| **S9 terminal client (mirror)** | sessions::tty | tty.c, tty-keys.c, tty-term.c, tty-features.c, tty-acs.c, tty-draw.c (7,299) | S1, S6, P1 | wave 3 | tty-keys.sh, am-terminal.sh, win32-attach-size.sh, win32-tty-*.sh/.ps1, win32-slow-terminal.ps1, win32-sixel-cap.sh |
+| **S10 restore and hand-over** | sessions::restore | session-set.c, server-upgrade.c (5,626) | S3, S6 | wave 3 | upgrade.sh, win32-upgrade.sh, win32-restore-set.sh, win32-session-*.sh, win32-background-restore.sh; the recorded v5 stream from the live C release (the cutover bridge) |
+| **R1 roles** | roles | started.c, at-programs.c, resident.c, listening.c, running.c, cmd-start-program.c, cmd-role.c, cmd-processes.c, cmd-open-outside.c, register.c (5,723) | S6, P1 | wave 4 | win32-start-program.sh, win32-programs.sh, win32-process-watch.sh, win32-palette-resident.sh, win32-resident-menu.ps1, win32-background*.sh |
+| **R2 requests** | requests | server-tool.c, fields.c (2,805; glue.c not ported) | S5, S6, L1 | wave 4 | ordos's tests/requests.rs, tests/events.rs, win32-caller.sh |
+| **R3 window link** | window-link | server-window.c, tty-cells.c, tty-at.c, cmd-raise-window.c, dep/at-protocol (3,900) | S6, S1, R1 | wave 4 | ordos's tests/window.rs, at-protocol.sh, win32-cell-size.sh, win32-spare-space.sh, win32-foreground.ps1, win32-global-foreground.sh |
+| **R4 flight** | flight | flight.c, key-trace.c, tty-record.c, cmd-key-trace.c, register.c (1,572) | S6 | wave 4 | flight.sh, win32-flight.sh, win32-key-trace.sh |
+| **R5 move** | move | conductor.c, server-move.c, cmd-upgrade-server.c (3,232) | every part | wave 4 | win32-upgrade.sh, upgrade.sh, the move's tests; a move from the live C release (the v5 bridge) on a throwaway world |
+| **E1 built-ins** | entry | at-defaults.c, register.c (534), key-bindings.c's default tables; the ORD-45 inventory: about 40 behaviours and 8 menus as handlers | S5, S8b, R1 | wave 4 | at-defaults.sh, win32-at-defaults.sh, win32-keep-alive.sh, win32-hidden-text.sh, claude-attention.sh, win32-press.ps1, win32-keys.sh |
+| **Final assembly** (integrator) | all | each crate into its piece repo, ordos's entry, anvil's batch | everything | last | every script and Rust test on Windows and Linux; a move from the live release on a throwaway world |
+
+Not in any area: S0 (the skeleton and `core.rs`, `ids.rs`, `events.rs`, `registry.rs`, `draw.rs`)
+is the integrator's; an area that needs an interface changed says so through the hub, and the
+integrator changes it on `ord-45-rust`.
+
+## 3. How an area window works
+
+- Branch `ord-45-<area>` (lower case, e.g. `ord-45-s1`) off `ord-45-rust` in ordos/sessions; L1 and
+  T1 branch in ordos/language and ordos/ordos. Touch only your modules (the table's
+  crate::module). Merge `ord-45-rust` in when the integrator moves it.
+- Port one function at a time from the C, every behaviour kept (error wording included), checked
+  as you go against the C build: the area's recorded cases and its scripts. tmux-rs is a reference
+  for a hard function, not a source.
+- `cargo check -j 4` on nelsonpc only; builds and tests on upstairspc or nelsonlaptop by load,
+  through the hub's remote-build.ps1. Both Windows and Linux (WSL Ubuntu-24.04) where the C
+  differs by platform.
+- Record on ORD-45 (or the area's own work package, if the hub makes one): what was ported, the
+  cases and scripts that pass, each stated difference in one line, what isn't proven.
+- Tell the hub "Done:" with the branch and head, or "Stalled on <what>; reap me".
