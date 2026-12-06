@@ -23,6 +23,8 @@ pub mod s7b_seams;
 pub mod session;
 pub mod sound;
 pub mod tab;
+#[cfg(test)]
+mod s7a_run_tests;
 
 /// The commands' own state (S7c defines its fields; S7a and S7b add theirs).
 #[derive(Default)]
