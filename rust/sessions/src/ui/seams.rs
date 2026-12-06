@@ -19,7 +19,7 @@ pub fn add_message(core: &mut Core, text: &str) {
 
 /// Sizes every tab again for its clients (recalculate_sizes, S3).
 pub fn recalculate_sizes(core: &mut Core) {
-    todo!("S3: resize::recalculate_sizes")
+    crate::objects::resize::recalculate_sizes(core)
 }
 
 /// Draws a client again in full (server_redraw_client).
@@ -74,53 +74,75 @@ impl BoxLines {
     }
 }
 
+fn own<R>(s: &mut Screen, f: impl FnOnce(&mut crate::screen::write::ScreenWrite, &mut dyn crate::screen::write::WriteTarget) -> R) -> R {
+    crate::screen::write::ScreenWrite::with(&mut crate::screen::write::OwnScreen(s), f)
+}
+fn lines_of(l: BoxLines) -> crate::screen::write::BoxLines {
+    use crate::screen::write::BoxLines as B;
+    match l {
+        BoxLines::Default => B::Default,
+        BoxLines::Single => B::Single,
+        BoxLines::Double => B::Double,
+        BoxLines::Heavy => B::Heavy,
+        BoxLines::Simple => B::Simple,
+        BoxLines::Rounded => B::Rounded,
+        BoxLines::Padded => B::Padded,
+        BoxLines::None => B::None,
+    }
+}
+
 /// screen_write_clearscreen.
 pub fn clear_screen(s: &mut Screen, bg: u32) {
-    todo!("S1: screen_write_clearscreen")
+    own(s, |w, h| w.clear_screen(h, bg as i32))
 }
 /// screen_write_cursormove (origin 0).
 pub fn cursor_move(s: &mut Screen, x: u32, y: u32) {
-    todo!("S1: screen_write_cursormove")
+    own(s, |w, h| w.cursor_move(h, x as i32, y as i32, false))
 }
 /// screen_write_putc.
 pub fn putc(s: &mut Screen, gc: &Cell, ch: u8) {
-    todo!("S1: screen_write_putc")
+    own(s, |w, h| w.putc(h, gc, ch))
 }
 /// screen_write_cell.
 pub fn put_cell(s: &mut Screen, gc: &Cell) {
-    todo!("S1: screen_write_cell")
+    own(s, |w, h| w.cell(h, gc))
 }
 /// screen_write_nputs of plain text, at most `width` columns.
 pub fn nputs(s: &mut Screen, width: u32, gc: &Cell, text: &str) {
-    todo!("S1: screen_write_nputs")
+    own(s, |w, h| w.nputs(h, width as i64, gc, text))
 }
 /// screen_write_fast_copy of `src`'s top left `nx` by `ny`.
 pub fn fast_copy(s: &mut Screen, src: &Screen, px: u32, py: u32, nx: u32, ny: u32) {
-    todo!("S1: screen_write_fast_copy")
+    own(s, |w, h| w.fast_copy(h, src, px, py, nx, ny))
 }
 /// screen_write_box.
 pub fn draw_box(s: &mut Screen, nx: u32, ny: u32, lines: BoxLines, gc: Option<&Cell>, title: &str) {
-    todo!("S1: screen_write_box")
+    own(s, |w, h| {
+        let mut fd = |w: &mut crate::screen::write::ScreenWrite, h: &mut dyn crate::screen::write::WriteTarget, gc: &Cell, n: u32, t: &str| {
+            crate::format::draw::draw(w, h, gc, n, t, None)
+        };
+        w.draw_box(h, nx, ny, lines_of(lines), gc, (!title.is_empty()).then_some(title), Some(&mut fd))
+    })
 }
 /// screen_write_hline.
 pub fn hline(s: &mut Screen, nx: u32, left: bool, right: bool, lines: BoxLines, gc: Option<&Cell>) {
-    todo!("S1: screen_write_hline")
+    own(s, |w, h| w.hline(h, nx, left, right, lines_of(lines), gc))
 }
 /// grid_compare of two screens' grids: whether they differ.
 pub fn screens_differ(a: &Screen, b: &Screen) -> bool {
-    todo!("S1: grid_compare")
+    a.grid.differs(&b.grid)
 }
 /// format_draw: `expanded` drawn from the cursor in `width` columns, its ranges kept.
 pub fn format_draw(s: &mut Screen, base: &Cell, width: u32, expanded: &str, ranges: Option<&mut Vec<StyleRange>>) {
-    todo!("S4: format_draw")
+    own(s, |w, h| crate::format::draw::draw(w, h, base, width, expanded, ranges))
 }
 /// format_width.
 pub fn format_width(expanded: &str) -> u32 {
-    todo!("S4: format::draw::width")
+    crate::format::draw::width(expanded)
 }
 /// format_trim_right.
 pub fn format_trim_right(expanded: &str, limit: u32) -> String {
-    todo!("S4: format::draw::trim_right")
+    crate::format::draw::trim_right(expanded, limit)
 }
 /// style_apply with an option's style (options and formats from `place`, the client's
 /// state): the cell the option's style makes from the default cell.
