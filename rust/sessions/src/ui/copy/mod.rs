@@ -406,9 +406,9 @@ impl CopyMode {
     }
 
     /// The word at a cell of the view, for the mouse's word (window_copy_get_word).
-    pub fn word_at(&self, x: u32, y: u32) -> Option<String> {
+    pub fn word_at(&self, core: &Core, x: u32, y: u32) -> Option<String> {
         let gd = self.gd();
-        shim::format_grid_word(gd, x, gd.hsize + y - self.oy)
+        shim::format_grid_word(core, gd, x, gd.hsize + y - self.oy)
     }
     /// A line of the view (window_copy_get_line).
     pub fn line_at(&self, y: u32) -> Option<String> {
@@ -462,7 +462,7 @@ impl CopyMode {
         if let Some(m) = self.match_at_cursor() {
             out.push(("search_match", m));
         }
-        if let Some(w) = self.word_at(self.cx, self.cy) {
+        if let Some(w) = self.word_at(core, self.cx, self.cy) {
             out.push(("copy_cursor_word", w));
         }
         if let Some(l) = self.line_at(self.cy) {

@@ -681,7 +681,7 @@ fn send_tab(core: &mut Core, item: &mut Item, follow: bool) -> CmdResult {
 /// reorder-window: to the front, forward, backward, or the back, one place either way only
 /// where there is one.
 fn tab_reorder(core: &mut Core, item: &mut Item) -> CmdResult {
-    todo!("E1: the four entries; forward and backward check #{{tab_start_flag}} and #{{tab_end_flag}} in code")
+    tab_reorder_menu(core, item)
 }
 
 // ---------------------------------------------------------------------------- panes
@@ -1293,7 +1293,78 @@ pub const HANDLERS: &[Handler] = &[
     Handler { name: "start-programs", note: "Start the programs the world keeps running", tags: "", listed: false, run: start_programs },
 ];
 
+/// reorder-window's entries as the palette's folder shows them: no tab is current there, so
+/// forward and backward are always offered.
+fn reorder_folder(_: &Core) -> Option<(String, Vec<MenuEntry>)> {
+    let tab_move = |before: bool, after: bool, to: &str| {
+        act(R::TabMove(l::TabMove {
+            before,
+            after,
+            target: spec(to),
+            ..Default::default()
+        }))
+    };
+    let renumber = || {
+        act(R::TabMove(l::TabMove {
+            renumber: true,
+            ..Default::default()
+        }))
+    };
+    let step = |to: &str| {
+        Action::Sequence(vec![
+            act(R::TabSwap(l::TabSwap {
+                target: spec(to),
+                ..Default::default()
+            })),
+            act(R::TabSelect(l::TabSelect {
+                target: spec(to),
+                ..Default::default()
+            })),
+        ])
+    };
+    Some((
+        " reorder window ".to_string(),
+        vec![
+            entry("Front", "f", Action::Sequence(vec![tab_move(true, false, ":^"), renumber()])),
+            entry("Forward", "w", step(":-1")),
+            entry("Backward", "s", step(":+1")),
+            entry("Back", "b", Action::Sequence(vec![tab_move(false, true, ":$"), renumber()])),
+        ],
+    ))
+}
+
+/// move-window's and bring-to-session's sessions as the palette's folder shows them.
+fn send_folder(core: &Core, follow: bool) -> Option<(String, Vec<MenuEntry>)> {
+    let entries = core
+        .sessions
+        .values()
+        .filter(|s| !s.hidden())
+        .map(|s| {
+            let target = l::Target {
+                target: Some(l::target::Target::SessionNamed(s.name.clone())),
+            };
+            let mut a = vec![act(R::TabMove(l::TabMove {
+                target: Some(target.clone()),
+                ..Default::default()
+            }))];
+            if follow {
+                a.push(act(R::ClientSwitch(Box::new(l::ClientSwitch {
+                    target: Some(target),
+                    ..Default::default()
+                }))));
+            }
+            let key = s.name.chars().next().map(|c| c.to_string()).unwrap_or_default();
+            entry(&s.name, &key, Action::Sequence(a))
+        })
+        .collect();
+    let title = if follow { " bring window to " } else { " move window to " };
+    Some((title.to_string(), entries))
+}
+
 pub fn register(registry: &mut ordos_sessions::registry::Registry) {
+    registry.handler_menus.push(("reorder-window", reorder_folder));
+    registry.handler_menus.push(("move-window", |core| send_folder(core, false)));
+    registry.handler_menus.push(("bring-to-session", |core| send_folder(core, true)));
     for h in HANDLERS {
         registry.handler(Handler { ..*h });
     }

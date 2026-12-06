@@ -1,0 +1,42 @@
+# Byte streams a pane's program writes, one per line: a name, a tab, and the bytes as a
+# printf format (\033 is ESC, \\ a backslash, %% a percent sign). recorded-screen.sh feeds
+# each to an 80x24 pane and records what the screen holds after it (ORD-45, S1 and S2).
+plain	hello world\nsecond line\n\tthird after a tab\n
+wrap	0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789 the rest\n
+wrap-last-column	%079dX\nY\n
+history	1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n22\n23\n24\n25\n26\n27\n28\n29\n30\n
+cr-overstrike	abcdef\rXY\n12345\b\b-\n
+utf8-wide	\344\275\240\345\245\275\344\270\226\347\225\214 wide\n\360\237\230\200 emoji \360\237\221\215\360\237\217\275 toned\n
+utf8-combining	e\314\201 a\314\200\314\202 n\314\203\n
+utf8-zwj	\360\237\221\250\342\200\215\360\237\221\251\342\200\215\360\237\221\247 family\n
+utf8-invalid	bad \377\376 bytes \300\200 and \355\240\200 surrogate\n
+wide-at-edge	%078d\344\275\240\n
+sgr-attributes	\033[1mbold\033[0m \033[2mdim\033[0m \033[3mitalic\033[0m \033[4munder\033[0m \033[4:3mcurly\033[0m \033[5mblink\033[0m \033[7mreverse\033[0m \033[8mhidden\033[0m \033[9mstrike\033[0m \033[53mover\033[0m\n
+sgr-colours	\033[31mred\033[42mgreen-bg\033[0m \033[91mbright\033[0m \033[38;5;208m208\033[48;5;17m17\033[0m \033[38;2;10;20;30mrgb\033[48:2::40:50:60mbg\033[0m \033[58;5;196m\033[4mul-colour\033[0m \033[39;49mdefault\n
+sgr-reset-parts	\033[1;3;4;31mall\033[22mnot-bold\033[23mnot-italic\033[24mnot-under\033[39mdefault-fg\033[0m\n
+hyperlink	\033]8;;https://example.com/a\033\\link\033]8;;\033\\ plain \033]8;id=x;https://example.com/b\007second\033]8;;\007\n
+tabs	a\tb\tc\n\033[3g\033[10G\033Hd\te\n\033[2I*\033[1Z+\n
+erase-line	abcdefghij\033[5D\033[K\nabcdefghij\033[5D\033[1K\nabcdefghij\033[2K\nabcdefghij\033[3D\033[2X\n
+erase-display	line1\nline2\nline3\033[1;3H\033[J\n\033[5;1Hkeep\033[3;1H\033[1J
+insert-delete-chars	abcdef\033[3D\033[2@XY\nabcdef\033[4D\033[2P\n
+insert-delete-lines	1\n2\n3\n4\n5\033[2;1H\033[2L\033[5;1H\033[1M
+scroll-region	\033[3;6r\033[3;1Ha\nb\nc\nd\ne\nf\ng\033[3;1H\033M\033Mtop\033[r\033[10;1Houtside\n
+scroll-up-down	1\n2\n3\n4\n5\033[2S\033[8;1H\033[1T
+cursor-moves	\033[5;10HA\033[2AB\033[3BC\033[4CD\033[6DE\033[20GF\033[12dG\033[2EH\033[1FI\033[5aJ\033[3`K
+save-restore	\033[1;31m\033[4;4Hsaved\0337\033[0m\033[10;10Hmoved\0338restored\033[0m\n
+alternate-screen	main text\n\033[?1049halt text\n
+alternate-and-back	main text\n\033[?1049halt text\n\033[?1049lback\n
+alternate-47	main\n\033[?47halt47\033[?47l after\n
+line-drawing	\033(0lqqk\nx  x\nmqqj\033(B ascii\n
+repeat	ab\033[5b\n
+origin-mode	\033[5;10r\033[?6h\033[1;1Horigin\033[?6l\033[r\033[1;1Htop\n
+no-autowrap	\033[?7l%085dZ\033[?7h\n
+insert-mode	abcdef\033[4D\033[4hXY\033[4l\n
+title	\033]2;the title\007\033]0;icon and title\033\\after\n
+decaln	\033#8\033[12;30Hcentre
+full-reset	before\n\033ccleared\n
+keypad-and-modes	\033[?1h\033=\033[?2004h\033[?1000h\033[?1006h\033[4hmodes on\n
+cursor-hidden	\033[?25lhidden cursor\n
+c1-controls	a\302\204b\302\205c\302\215d\n
+dcs-ignored	before\033P1$r0m\033\\after\n
+osc-colours	\033]10;rgb:11/22/33\007\033]11;rgb:44/55/66\033\\\033]4;1;rgb:aa/bb/cc\007colours set\n

@@ -351,7 +351,7 @@ pub fn pending_ttys(core: &crate::Core) -> bool {
 
 /// A pane `tab new -W` waits on to draw (S3/S7a: wp->draw_wait).
 pub fn draw_waiting(core: &crate::Core, pane: PaneId) -> bool {
-    todo!("S3/S7a: wp->draw_wait != NULL for {pane}")
+    crate::commands::tab::new_tab_draw_waiting(core, pane)
 }
 
 /// What upgrade_busy asks of a client (S6's flags and state, S8b's overlay and prompt).

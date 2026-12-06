@@ -262,20 +262,40 @@ pub fn push_changes(core: &mut crate::Core, name: &str, outside_panes_only: bool
 
 /// tty_update_term (S9: tty.c).
 fn tty_update_term(core: &mut crate::Core, c: crate::ids::ClientId) {
-    let _ = (core, c);
+    if core.client(c).is_some_and(|cl| cl.tty.flags & crate::tty::flags::OPENED != 0) {
+        crate::tty::life::update_term(core, c);
+    }
 }
 /// tty_update_extended_keys (S9: tty.c).
 fn tty_update_extended_keys(core: &mut crate::Core, c: crate::ids::ClientId) {
-    let _ = (core, c);
+    if core.client(c).is_some_and(|cl| cl.tty.flags & crate::tty::flags::OPENED != 0) {
+        crate::tty::life::update_extended_keys(core, c);
+    }
 }
 /// tty_keys_build (S9: tty-keys.c).
 fn tty_keys_build(core: &mut crate::Core, c: crate::ids::ClientId) {
-    let _ = (core, c);
+    let user_keys: Vec<(u32, String)> = match super::get_item(core, super::Place::Server, "user-keys") {
+        Some((_, o)) => match &o.value {
+            super::Value::Array(a) => a
+                .iter()
+                .filter_map(|(i, v)| match v {
+                    super::Value::String(s) => Some((*i, s.clone())),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        },
+        None => Vec::new(),
+    };
+    if let Some(cl) = core.clients.get_mut(&c) {
+        if cl.tty.flags & crate::tty::flags::OPENED != 0 {
+            crate::tty::keys::build(&mut cl.tty, &user_keys);
+        }
+    }
 }
-/// tty_window_pane_styles_changed (S9: tty.c): until it lands, no pane counts as changed.
-fn tty_window_pane_styles_changed(core: &crate::Core, p: crate::ids::PaneId) -> bool {
-    let _ = (core, p);
-    false
+/// tty_window_pane_styles_changed (S9: tty.c).
+fn tty_window_pane_styles_changed(core: &mut crate::Core, p: crate::ids::PaneId) -> bool {
+    crate::tty::life::window_pane_styles_changed(core, p)
 }
 /// input_set_buffer_size (S2: input.c).
 fn input_set_buffer_size(n: i64) {
