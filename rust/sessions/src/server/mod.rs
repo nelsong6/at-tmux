@@ -98,6 +98,15 @@ pub struct State {
     pub socket_attached: Option<bool>,
     /// A redraw put off because a client's output was full.
     pub redraw_deferred: bool,
+    /// Files through clients, or the server's own (file.c), by client and stream.
+    pub files: std::collections::BTreeMap<file::FileKey, file::ClientFile>,
+    /// Files whose done callback runs at the end of the pass, and those with more to send.
+    pub files_done: Vec<file::FileKey>,
+    pub files_push: Vec<file::FileKey>,
+    /// Each client's key events waiting for their queued turn.
+    pub key_events: HashMap<ClientId, VecDeque<client::KeyEvent>>,
+    /// Panes whose resize timer is running.
+    pub resize_pending: std::collections::HashSet<PaneId>,
 }
 
 impl State {
@@ -314,7 +323,10 @@ fn timer(core: &mut Core, id: SourceId) {
         OVERLAY => client::clear_overlay(core, c),
         TIDY => tidy(core),
         PANE_RESIZE => redraw::resize_timer(core, PaneId(n)),
-        REDRAW => crate::log_debug!("redraw timer fired"),
+        REDRAW => {
+            crate::log_debug!("redraw timer fired");
+            core.server.redraw_deferred = false;
+        }
         ACCEPT => {}
         1..=6 => crate::objects::timer(core, kind, n),
         _ => seams::timer(core, kind, n),
@@ -334,6 +346,7 @@ fn tidy(core: &mut Core) {
 /// and drawn, and whether the server ends.
 pub fn server_loop(core: &mut Core) -> bool {
     core.raise(Event::LoopPass);
+    file::run_done(core);
     crate::command::queue::Queue::run(core);
     redraw::client_loop(core);
     for text in log::take_errors() {

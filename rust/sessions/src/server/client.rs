@@ -160,28 +160,8 @@ pub trait Overlay {
     fn free(&mut self, core: &mut Core, c: ClientId) {}
 }
 
-/// A mouse event as the client delivered it (struct mouse_event).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct MouseEvent {
-    pub valid: bool,
-    pub ignore: bool,
-    pub key: u64,
-    pub statusat: i32,
-    pub statuslines: u32,
-    pub x: u32,
-    pub y: u32,
-    pub b: u32,
-    pub lx: u32,
-    pub ly: u32,
-    pub lb: u32,
-    pub ox: u32,
-    pub oy: u32,
-    pub s: Option<SessionId>,
-    pub w: Option<TabId>,
-    pub wp: Option<PaneId>,
-    pub sgr_type: u8,
-    pub sgr_b: u32,
-}
+/// A mouse event as the client delivered it (struct mouse_event): S0's, shared with S2.
+pub use crate::keys::Mouse as MouseEvent;
 
 /// A key or mouse event (struct key_event), with a paste's bytes.
 #[derive(Clone, Debug, Default)]
@@ -200,13 +180,7 @@ impl KeyEvent {
     pub fn to_item_event(&self) -> crate::keys::KeyEvent {
         crate::keys::KeyEvent {
             key: crate::keys::KeyCode(self.key),
-            mouse: self.m.valid.then(|| crate::keys::Mouse {
-                x: self.m.x,
-                y: self.m.y,
-                b: self.m.b,
-                pane: self.m.wp,
-                status_at: (self.m.statusat >= 0).then_some(self.m.statusat as u32),
-            }),
+            mouse: self.m.valid.then_some(self.m),
         }
     }
 }
@@ -311,8 +285,8 @@ pub struct Client {
     pub exit_message: Option<String>,
     pub retval: i32,
 
-    /// Files open through it (c->files), by stream.
-    pub files: BTreeMap<i32, super::file::ClientFile>,
+    /// How deep config load runs inside config load for it (source_file_depth).
+    pub source_file_depth: u32,
     /// Its own active pane in each tab (client_windows, active-pane).
     pub tab_panes: BTreeMap<TabId, PaneId>,
 
@@ -383,7 +357,7 @@ impl Client {
             exit_session: None,
             exit_message: None,
             retval: 0,
-            files: BTreeMap::new(),
+            source_file_depth: 0,
             tab_panes: BTreeMap::new(),
             click_button: 0,
             click_where: 0,
@@ -739,10 +713,12 @@ pub fn lost(core: &mut Core, c: ClientId) {
     seams::status_prompt_clear(core, c);
     seams::status_message_clear(core, c);
     let streams: Vec<i32> = core
-        .clients
-        .get(&c)
-        .map(|cl| cl.files.keys().copied().collect())
-        .unwrap_or_default();
+        .server
+        .files
+        .keys()
+        .filter(|(fc, _)| *fc == Some(c))
+        .map(|(_, s)| *s)
+        .collect();
     for stream in streams {
         super::file::fail(core, c, stream, super::file::EINTR);
     }
@@ -800,6 +776,7 @@ pub fn free_unreferenced(core: &mut Core) {
             crate::log_debug!("free client {}", c.0);
             core.clients.remove(&c);
             core.server.sources.retain(|_, v| *v != c);
+            core.server.key_events.remove(&c);
         }
     }
 }
@@ -1301,7 +1278,7 @@ pub fn mouse(core: &mut Core, c: ClientId, cm: &WindowMouse) {
         y: cm.row,
         lb: cl.mouse.last_b,
         sgr_b: b,
-        sgr_type: if release { b'm' } else { b'M' },
+        sgr_type: if release { b'm' as u32 } else { b'M' as u32 },
         b: if release { 3 } else { b },
         ..Default::default()
     };

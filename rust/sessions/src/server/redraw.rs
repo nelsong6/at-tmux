@@ -267,10 +267,10 @@ fn check_exit(core: &mut Core, c: ClientId) {
             return;
         }
     }
-    let Some(cl) = core.clients.get_mut(&c) else { return };
-    if cl.files.values().any(|f| !f.buffer.is_empty()) {
+    if super::file::unsent(core, c) {
         return;
     }
+    let Some(cl) = core.clients.get_mut(&c) else { return };
     cl.flags |= CLIENT_EXITED;
     if cl.has(CLIENT_CELLS) {
         // Its backend says why, and the client goes, backend or not.

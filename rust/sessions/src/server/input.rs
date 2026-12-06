@@ -192,7 +192,6 @@ fn run_key(core: &mut Core, c: ClientId, item: &mut Item, event: &mut KeyEvent) 
             return key;
         }
         event.m.valid = true;
-        event.m.key = key;
         // A drag in progress: its callback, now the event is valid.
         if key & KEYC_MASK_KEY == KEYC_DRAGGING {
             if let Some(update) = core.clients.get(&c).and_then(|cl| cl.mouse.drag_update) {

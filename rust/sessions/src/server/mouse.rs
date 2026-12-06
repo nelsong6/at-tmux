@@ -240,8 +240,8 @@ pub fn check_mouse(core: &mut Core, c: ClientId, event: &mut KeyEvent) -> u64 {
         (x, y, b) = (m.x, m.y, m.b);
         ignore = true;
         crate::log_debug!("double-click at {x},{y}");
-    } else if (m.sgr_type != b' ' && mouse_drag(m.sgr_b) && mouse_release(m.sgr_b))
-        || (m.sgr_type == b' ' && mouse_drag(m.b) && mouse_release(m.b) && mouse_release(m.lb))
+    } else if (m.sgr_type != b' ' as u32 && mouse_drag(m.sgr_b) && mouse_release(m.sgr_b))
+        || (m.sgr_type == b' ' as u32 && mouse_drag(m.b) && mouse_release(m.b) && mouse_release(m.lb))
     {
         ty = Type::Move;
         (x, y, b) = (m.x, m.y, 0);
@@ -266,7 +266,7 @@ pub fn check_mouse(core: &mut Core, c: ClientId, event: &mut KeyEvent) -> u64 {
         ty = Type::Up;
         x = m.x;
         y = m.y;
-        b = if m.sgr_type == b'm' { m.sgr_b } else { m.lb };
+        b = if m.sgr_type == b'm' as u32 { m.sgr_b } else { m.lb };
         crate::log_debug!("up at {x},{y}");
     } else {
         ty = Type::NoType;
@@ -297,15 +297,15 @@ pub fn check_mouse(core: &mut Core, c: ClientId, event: &mut KeyEvent) -> u64 {
 
     // Save the session.
     let m = &mut event.m;
-    m.s = Some(s);
-    m.w = None;
-    m.wp = None;
+    m.session = Some(s);
+    m.tab = None;
+    m.pane = None;
     m.ignore = ignore;
 
     // On the status line?
     let (statusat, statuslines) = seams::status_at_line(core, c);
-    m.statusat = statusat;
-    m.statuslines = statuslines;
+    m.status_at = (statusat >= 0).then_some(statusat as u32);
+    m.status_lines = statuslines;
     let mut wh = Where::Nowhere;
     let mut sl_mpos = 0;
     let mut wp_found: Option<PaneId> = None;
@@ -325,7 +325,7 @@ pub fn check_mouse(core: &mut Core, c: ClientId, event: &mut KeyEvent) -> u64 {
                 if core.pane(p).is_none() {
                     return KEYC_UNKNOWN;
                 }
-                event.m.wp = Some(p);
+                event.m.pane = Some(p);
                 crate::log_debug!("mouse range: pane %{}", p.0);
                 wh = Where::Status;
             }
@@ -334,7 +334,7 @@ pub fn check_mouse(core: &mut Core, c: ClientId, event: &mut KeyEvent) -> u64 {
                 else {
                     return KEYC_UNKNOWN;
                 };
-                event.m.w = Some(tab);
+                event.m.tab = Some(tab);
                 crate::log_debug!("mouse range: window @{}", tab.0);
                 wh = Where::Status;
             }
@@ -342,7 +342,7 @@ pub fn check_mouse(core: &mut Core, c: ClientId, event: &mut KeyEvent) -> u64 {
                 if core.session(fs).is_none() {
                     return KEYC_UNKNOWN;
                 }
-                event.m.s = Some(fs);
+                event.m.session = Some(fs);
                 crate::log_debug!("mouse range: session ${}", fs.0);
                 wh = Where::Status;
             }
@@ -382,15 +382,15 @@ pub fn check_mouse(core: &mut Core, c: ClientId, event: &mut KeyEvent) -> u64 {
                 _ if wh.scrollbar() => crate::log_debug!("mouse on pane %{} scrollbar", wp.0),
                 _ => {}
             }
-            event.m.wp = Some(wp);
-            event.m.w = core.pane(wp).map(|p| p.tab);
+            event.m.pane = Some(wp);
+            event.m.tab = core.pane(wp).map(|p| p.tab);
             wp_found = Some(wp);
         }
     }
 
     // Reset the click type, or start a click timer.
     let m_b = event.m.b;
-    let m_wp = event.m.wp;
+    let m_wp = event.m.pane;
     if matches!(ty, Type::Down | Type::Second | Type::Triple) {
         let cl = core.clients.get_mut(&c).unwrap();
         if ty != Type::Down
