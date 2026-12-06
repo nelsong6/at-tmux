@@ -36,6 +36,9 @@ pub struct Core {
     /// kept descriptors, the handed-over socket, the v5 bridge's per-client bytes, the
     /// platform's records, the session set's restore job, hold and offer.
     pub restore: crate::restore::State,
+    /// The commands' own globals (S7): wait-for's channels, config load's client-less depth,
+    /// sound play's player job; S7a, S7b and S7c add their fields.
+    pub commands: crate::commands::State,
     /// The config has been read (cfg_finished), set by S6.
     pub config_finished: bool,
     pub start_time: std::time::SystemTime,
@@ -64,6 +67,7 @@ impl Core {
             server: Default::default(),
             objects: Default::default(),
             restore: Default::default(),
+            commands: Default::default(),
             config_finished: false,
             start_time: std::time::SystemTime::now(),
         }
