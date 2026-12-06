@@ -658,6 +658,9 @@ fn fake_build(world: &World) -> std::path::PathBuf {
     std::fs::create_dir_all(&dir).unwrap();
     let file = if cfg!(windows) { "ordos.exe" } else { "ordos" };
     copy_program(&std::env::current_exe().unwrap(), &dir.join(file));
+    // The move starts the folder's copy under the running server's own name.
+    let own = std::path::Path::new(env!("CARGO_BIN_EXE_ordos-dev")).file_name().unwrap();
+    copy_program(&std::env::current_exe().unwrap(), &dir.join(own));
     dir
 }
 
@@ -739,7 +742,7 @@ fn move_notice_enter_moves() {
     window.until("the notice", notice_shown);
     window.named_key(NamedKey::KeyEnter);
     let answer = answer.recv_timeout(WAIT).expect("the move answered");
-    assert_eq!(window_outcome(&answer), at_language::MoveOutcome::MoveMoved);
+    assert_eq!(window_outcome(&answer), at_language::MoveOutcome::MoveMoved, "{answer:?}");
     let exit = window.until_closed();
     assert_eq!(exit.reason(), ExitReason::ExitReplaced);
     let record = started_window(&world);
@@ -775,7 +778,7 @@ fn move_notice_runs_out_and_moves_behind() {
     window.send(from_window::Message::Focus(Focus { focused: false }));
     let answer = move_window(&world, &build, "", Some(1), &["window"]);
     let answer = answer.recv_timeout(WAIT).expect("the move answered");
-    assert_eq!(window_outcome(&answer), at_language::MoveOutcome::MoveMoved);
+    assert_eq!(window_outcome(&answer), at_language::MoveOutcome::MoveMoved, "{answer:?}");
     let exit = window.until_closed();
     assert_eq!(exit.reason(), ExitReason::ExitReplaced);
     let record = started_window(&world);
@@ -791,9 +794,9 @@ fn move_told_where_opens_a_window() {
     let world = World::start("notice-told", "");
     let build = fake_build(&world);
     let answer = move_window(&world, &build, "behind", None, &[]);
-    answer.recv_timeout(WAIT).expect("the move answered");
+    let answer = answer.recv_timeout(WAIT).expect("the move answered");
     let record = started_window(&world);
-    assert!(record.contains("window --world "), "{record}");
+    assert!(record.contains("window --world "), "{record} {answer:?}");
     assert!(record.contains("--behind"), "{record}");
 }
 
