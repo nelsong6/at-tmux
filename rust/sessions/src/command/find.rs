@@ -272,6 +272,15 @@ pub fn inside_pane(core: &Core, c: ClientId) -> Option<PaneId> {
         return Some(p);
     }
     let pid = client.pid?;
+    // Neither a terminal nor ORDOS_PANE: the pane whose job holds the client's process. A
+    // shell that was in a pane before the world was ordos has no ORDOS_PANE, but it and what
+    // it starts are in the pane's job (kb ordos-container-is-lifetime).
+    #[cfg(windows)]
+    if let Some(holder) = ordos_platform::jobs::holder(pid) {
+        if let Some(p) = crate::objects::query::pane_of_process(core, holder, &[], None) {
+            return Some(p);
+        }
+    }
     core.objects
         .process_owners
         .iter()
