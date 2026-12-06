@@ -148,3 +148,12 @@ integrator changes it on `ord-45-rust`.
   C's failed tty_init did, and the old build carries on; no reader for a second terminal channel
   is built, since the cutover's bridge (ordos.md 5.4 step 2) detaches every such client first
   (the laptop mirror's, window-shot's). R5's v5 proof includes a world with one attached.
+- Test hooks live in the dev binary (`ordos-dev`, entry/src/main.rs) and nowhere else:
+  `ordos_test_fault` (the crash scripts start a thread at it by its PDB name, where the C's tests
+  used xstrdup) and the ORDOS_PROGRAMS_TABLE role stand-in. Final assembly checks that the release
+  ordos.exe exports and names neither (its PDB has no `ordos_test_fault`, its strings no
+  `ORDOS_PROGRAMS_TABLE`).
+- An abort in the Rust is std's `__fastfail(FAST_FAIL_FATAL_APP_EXIT)` (status 0xC0000409,
+  code 7), where the C's abort ended in an access violation; the crash log records the fault it
+  saw (fail-fast 7) and crash-log's abort case expects that. A stated difference: the log names
+  the real cause, never one copied from the C.
