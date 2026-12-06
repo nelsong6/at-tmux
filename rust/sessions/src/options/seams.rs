@@ -8,7 +8,7 @@ use crate::keys::bindings::Action;
 
 /// fatalx: the server can't go on.
 pub fn fatal(text: &str) -> ! {
-    panic!("{text}")
+    crate::server::log::fatalx(text)
 }
 
 /// A key's name (S5: key_string_lookup_key).
@@ -23,27 +23,27 @@ pub fn key_from_name(name: &str) -> Option<u64> {
 
 /// A colour's name (S1: colour_tostring).
 pub fn colour_to_string(colour: i32) -> String {
-    todo!("S1: colour_tostring({colour})")
+    crate::screen::colour::tostring(colour)
 }
 
 /// A colour from its name, or -1 (S1: colour_fromstring).
 pub fn colour_from_string(name: &str) -> i32 {
-    todo!("S1: colour_fromstring({name})")
+    crate::screen::colour::fromstring(name)
 }
 
 /// A colour as RGB, or -1 if it has none (S1: colour_force_rgb).
 pub fn colour_force_rgb(colour: i32) -> i32 {
-    todo!("S1: colour_force_rgb({colour})")
+    crate::screen::colour::force_rgb(colour)
 }
 
 /// Does a style parse (S1: style_parse over grid_default_cell)?
 pub fn style_parses(text: &str) -> bool {
-    todo!("S1: style_parse({text})")
+    crate::screen::style::style_parses(text)
 }
 
 /// Is a shell usable as default-shell (S6: tmux.c checkshell)?
 pub fn check_shell(shell: &str) -> bool {
-    todo!("S6: checkshell({shell})")
+    crate::server::start::check_shell(shell)
 }
 
 /// Commands from text a person or config file gave (S5: cmd_parse_from_string, now words to
@@ -109,5 +109,6 @@ pub fn names_old_command(first_word: &str) -> bool {
 /// Say a hand-over problem in the world's log as an error (log.c log_message): the message
 /// and its fields.
 pub fn log_message(message: &str, fields: &[(&str, &str)]) {
-    todo!("S6: log_message({message})")
+    let fields: Vec<(&str, Option<&str>)> = fields.iter().map(|(k, v)| (*k, Some(*v))).collect();
+    crate::server::log::message(message, &fields);
 }

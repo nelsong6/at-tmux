@@ -248,9 +248,30 @@ pub fn from_client(core: &Core, c: ClientId) -> Option<Found> {
 }
 
 /// The pane a client runs in, if it runs in one of this world's (cmd_find_inside_pane): the
-/// pane whose program holds the client's process.
+/// pane whose terminal is the client's, else the pane its ORDOS_PANE names, else the pane
+/// whose program holds the client's process (Windows: its job).
 pub fn inside_pane(core: &Core, c: ClientId) -> Option<PaneId> {
-    let pid = core.clients.get(&c)?.pid?;
+    let client = core.clients.get(&c)?;
+    if !client.ttyname.is_empty() {
+        if let Some(p) = core
+            .panes
+            .values()
+            .find(|p| p.has_terminal() && p.tty == client.ttyname)
+        {
+            return Some(p.id);
+        }
+    }
+    if let Some(p) = client
+        .environment
+        .find("ORDOS_PANE")
+        .and_then(|e| e.value.as_deref())
+        .and_then(|v| id_of(v, '%'))
+        .map(PaneId)
+        .filter(|p| core.panes.contains_key(p))
+    {
+        return Some(p);
+    }
+    let pid = client.pid?;
     core.objects
         .process_owners
         .iter()
@@ -1049,28 +1070,36 @@ fn to_current(mut fs: State, current: &State, flags: u32) -> Found {
     fs.found()
 }
 
-/// The marked pane, while it is valid (server_check_marked). S6 keeps the mark; until it
-/// does there is none.
+/// The marked pane, while it is valid (server_check_marked).
 fn marked_pane(core: &Core) -> Option<Found> {
-    let _ = core;
-    None
+    let m = core.server.marked?;
+    let found = Found {
+        session: Some(m.session),
+        tab: Some(m.tab),
+        tab_index: Some(m.index),
+        pane: Some(m.pane),
+        idx: None,
+    };
+    valid(core, &found).then_some(found)
 }
 
-/// When a client last did something (c->activity_time). S6 keeps it; until it does, the
-/// newest client counts as the most recent.
-fn client_activity(core: &Core, c: ClientId) -> u64 {
-    let _ = (core, c);
-    0
+/// When a client last did something (c->activity_time).
+fn client_activity(core: &Core, c: ClientId) -> Option<std::time::Instant> {
+    core.clients.get(&c).map(|c| c.activity_time)
 }
 
-/// A client by its name, attached ones only (cmd_find_client's search). tmux also took a
-/// client's tty path; every Windows console's is CON, so the name is how a client is named.
+/// A client by its name or its tty's path (with or without /dev/), attached ones only
+/// (cmd_find_client's search).
 pub fn client_by_name(core: &Core, name: &str) -> Option<ClientId> {
     let name = name.strip_suffix(':').unwrap_or(name);
     core.clients
         .values()
         .filter(|c| c.session.is_some())
-        .find(|c| c.name == name)
+        .find(|c| {
+            c.name == name
+                || (!c.ttyname.is_empty()
+                    && (c.ttyname == name || c.ttyname.strip_prefix("/dev/") == Some(name)))
+        })
         .map(|c| c.id)
 }
 
