@@ -1631,11 +1631,11 @@ impl handover::HandoverPart for SessionsPart {
 
         let n = r.u32()?;
         for _ in 0..n {
-            self.restore_window(core, r).map_err(|_| "can't rebuild the windows".to_string())?;
+            self.restore_window(core, r).map_err(|e| format!("can't rebuild the windows: {e}"))?;
         }
         let n = r.u32()?;
         for _ in 0..n {
-            self.restore_session(core, r).map_err(|_| "can't rebuild the sessions".to_string())?;
+            self.restore_session(core, r).map_err(|e| format!("can't rebuild the sessions: {e}"))?;
         }
         objects::pane::set_next_ids(core, next_tab, next_pane);
         core.next.session = next_session;
@@ -1645,9 +1645,9 @@ impl handover::HandoverPart for SessionsPart {
 
         let n = r.u32()?;
         for _ in 0..n {
-            self.restore_client(core, r).map_err(|_| "can't take over the clients".to_string())?;
+            self.restore_client(core, r).map_err(|e| format!("can't take over the clients: {e}"))?;
         }
-        Self::restore_waits(core, r).map_err(|_| "can't take over the waits on channels".to_string())?;
+        Self::restore_waits(core, r).map_err(|e| format!("can't take over the waits on channels: {e}"))?;
         core.config_finished = true;
         seams::load_prompt_history(core);
         Ok(())

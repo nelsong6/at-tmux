@@ -1034,3 +1034,23 @@ fn the_move_registers_its_parts() {
         _ => panic!("a move this build doesn't know is answered why at once"),
     }
 }
+
+/// A stream the live C release wrote (V5_STREAM names its file) taken over by the real
+/// platform and sessions parts, the others read past: says where the Rust build refuses it.
+#[test]
+fn a_recorded_c_stream_restores_with_the_real_parts() {
+    let Ok(path) = std::env::var("V5_STREAM") else { return };
+    let data = std::fs::read(path).unwrap();
+    let mut h = Host1::new();
+    ordos_sessions::commands::register(&mut h.core.registry);
+    ordos_sessions::restore::upgrade::register(&mut h.core.registry);
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    for name in ["requests", "window", "roles"] {
+        h.core.registry.part(Box::new(Sink(name, calls.clone())));
+    }
+    h.core.registry.part(Box::new(crate::part::MovePart));
+    let r = conductor::take_over(&mut h, &data);
+    eprintln!("take_over: {r:?}");
+    eprintln!("tabs {} panes {} sessions {}", h.core.tabs.len(), h.core.panes.len(), h.core.sessions.len());
+    r.unwrap();
+}
