@@ -13,6 +13,7 @@ use crate::ids::ClientId;
 use crate::keys::bindings::Action;
 use crate::options::{self, Place as OptionPlace};
 use crate::screen::style::{style_parse, Style};
+use crate::screen::write::{OwnScreen, ScreenWrite, WriteTarget};
 use crate::screen::{grid::DEFAULT_CELL, Cell, Screen};
 use crate::server::client::{overlay_range, KeyEvent, Overlay, VisibleRanges};
 use crate::server::mouse::{mouse_buttons, mouse_drag, mouse_release, mouse_wheel, MOUSE_BUTTON_1};
@@ -446,8 +447,11 @@ impl MenuData {
             return;
         };
         let place = OptionPlace::Tab(tab);
+        let session = core.clients.get(&c).and_then(|cl| cl.session);
+        let wl = session.and_then(|s| core.sessions.get(&s)).and_then(|s| s.current.map(|i| (s.id, i)));
+        let ft = crate::format::Tree::with_defaults(core, None, Some(c), session, wl, None);
         let with = |gc: &mut Cell, name: &str, custom: &Option<String>| {
-            *gc = seams::option_style(core, c, place, name);
+            *gc = seams::option_style(core, place, name, Some(&ft));
             if let Some(custom) = custom {
                 let mut sy = Style::from_cell(&DEFAULT_CELL);
                 if style_parse(&mut sy, gc, custom).is_ok() {
@@ -459,43 +463,6 @@ impl MenuData {
         with(&mut self.style_gc, "menu-style", &self.styles.style);
         with(&mut self.selected_style_gc, "menu-selected-style", &self.styles.selected);
         with(&mut self.border_style_gc, "menu-border-style", &self.styles.border);
-    }
-
-    /// Draws the menu's lines on its screen (screen_write_menu).
-    fn write_menu(&self, s: &mut Screen) {
-        let width = self.menu.width;
-        let (cx, cy) = (s.cx, s.cy);
-        let mut default_gc = self.style_gc;
-        seams::draw_box(s, width + 4, self.menu.count() + 2, self.border_lines, Some(&self.border_style_gc), &self.menu.title);
-
-        for (i, item) in self.menu.items.iter().enumerate() {
-            let i = i as u32;
-            let Some(name) = item.name.as_deref() else {
-                seams::cursor_move(s, cx, cy + 1 + i);
-                seams::hline(s, width + 4, true, true, self.border_lines, Some(&self.border_style_gc));
-                continue;
-            };
-            let gc = if self.choice >= 0 && i == self.choice as u32 && !name.starts_with('-') {
-                self.selected_style_gc
-            } else {
-                default_gc
-            };
-            seams::cursor_move(s, cx + 1, cy + 1 + i);
-            for _ in 0..width + 2 {
-                seams::putc(s, &gc, b' ');
-            }
-            seams::cursor_move(s, cx + 2, cy + 1 + i);
-            if let Some(rest) = name.strip_prefix('-') {
-                default_gc.attr |= crate::screen::colour::attr::DIM;
-                let dim = default_gc;
-                seams::format_draw(s, &dim, width, rest, None);
-                default_gc.attr &= !crate::screen::colour::attr::DIM;
-                continue;
-            }
-            seams::format_draw(s, &gc, width, name, None);
-        }
-        s.cx = cx;
-        s.cy = cy;
     }
 
     /// Runs the pick (menu_key_cb's `chosen`): returns whether the menu closes.
@@ -545,21 +512,32 @@ impl Overlay for MenuData {
         let Some(mut s) = self.screen.take() else {
             return;
         };
-        seams::cursor_move(&mut s, 0, 0);
-        seams::clear_screen(&mut s, 8);
-        if self.border_lines != BoxLines::None {
-            seams::draw_box(
-                &mut s,
-                self.menu.width + 4,
-                self.menu.count() + 2,
+        let (w, h) = (self.menu.width + 4, self.menu.count() + 2);
+        let items: Vec<Option<&str>> = self.menu.items.iter().map(|i| i.name.as_deref()).collect();
+        let title = (!self.menu.title.is_empty()).then_some(self.menu.title.as_str());
+        let mut draw = |w: &mut ScreenWrite, h: &mut dyn WriteTarget, gc: &Cell, width: u32, text: &str| {
+            seams::format_draw(w, h, gc, width, text, None);
+        };
+        ScreenWrite::with(&mut OwnScreen(&mut s), |wr, t| {
+            wr.clear_screen(t, 8);
+            if self.border_lines != BoxLines::None {
+                wr.draw_box(t, w, h, self.border_lines, Some(&self.border_style_gc), title, Some(&mut draw));
+            }
+            wr.menu(
+                t,
+                &items,
+                self.menu.width,
+                title,
+                self.choice,
                 self.border_lines,
+                &self.style_gc,
                 Some(&self.border_style_gc),
-                &self.menu.title,
+                &self.selected_style_gc,
+                &mut draw,
             );
-        }
-        self.write_menu(&mut s);
-        for i in 0..self.menu.count() + 2 {
-            seams::draw_line(core, c, &s, 0, i, self.menu.width + 4, self.px, self.py + i);
+        });
+        for i in 0..h {
+            seams::draw_line(core, c, &s, 0, i, w, self.px, self.py + i);
         }
         self.screen = Some(s);
     }
@@ -622,7 +600,7 @@ pub fn display(
     let (sx, sy) = core.clients.get(&c).map_or((0, 0), |cl| (cl.tty.sx, cl.tty.sy));
     let lines = match lines {
         BoxLines::Default => current_tab_place(core, c)
-            .map_or(BoxLines::Default, |p| BoxLines::from_number(options::get_number(core, p, "menu-border-lines"))),
+            .map_or(BoxLines::Default, |p| seams::box_lines_from(options::get_number(core, p, "menu-border-lines"))),
         l => l,
     };
     let Some(mut md) = MenuData::new(menu, flags, starting_choice, px, py, sx, sy, lines) else {
@@ -903,6 +881,36 @@ pub fn ask(
         })
         .collect();
     centred(core, c, title, lines, Box::new(move |core, idx, key| on_answer(core, idx.map(|i| i as usize), key)))
+}
+
+/// A built-in menu centred on client `c` with no command item (S10's session-set offer): a
+/// pick runs its entry's action for the client, and a menu closed without one calls
+/// `closed`. Err if the client isn't there or the menu doesn't fit.
+pub fn show(
+    core: &mut Core,
+    c: ClientId,
+    title: &str,
+    entries: Vec<MenuEntry>,
+    closed: fn(&mut Core, ClientId),
+) -> Result<(), ()> {
+    let Some(cl) = core.clients.get(&c) else {
+        return Err(());
+    };
+    let (sx, sy) = (cl.tty.sx, cl.tty.sy);
+    let m = build(title, entries, sx);
+    let actions: Vec<Option<Action>> = m.items.iter().map(|i| i.action.clone()).collect();
+    let (w, h) = (m.width + 4, m.count() + 2);
+    let px = if sx > w { (sx - w) / 2 } else { 0 };
+    let py = if sy > h { (sy - h) / 2 } else { 0 };
+    let cb: Choice = Box::new(move |core, c, picked| match picked {
+        Some((idx, _)) => {
+            if let Some(Some(action)) = actions.get(idx as usize) {
+                Queue::run_actions(core, Some(c), Origin::default(), vec![action.clone()]);
+            }
+        }
+        None => closed(core, c),
+    });
+    display(core, c, m, 0, 0, None, px, py, BoxLines::Default, Styles::default(), None, Some(cb))
 }
 
 #[cfg(test)]

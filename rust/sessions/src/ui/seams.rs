@@ -38,99 +38,76 @@ pub fn find_home() -> Option<String> {
     }
 }
 
-// Drawing: screen-write.c (S1), format-draw.c (S4), tty-draw.c (S9) and style.c's option
-// styles, called as the C calls them, on a screen whose cursor is the writer's.
+// Drawing: screen-write.c is S1's ScreenWrite; format-draw.c's format_draw (S4) and
+// tty-draw.c's tty_draw_line (S9) are still to land.
 
+use crate::screen::grid::DEFAULT_CELL;
 use crate::screen::style::StyleRange;
+use crate::screen::write::{ScreenWrite, WriteTarget};
 use crate::screen::{Cell, Screen};
+pub use crate::screen::write::BoxLines;
 
-/// How a box's lines are drawn (enum box_lines).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum BoxLines {
-    #[default]
-    Default = -1,
-    Single = 0,
-    Double,
-    Heavy,
-    Simple,
-    Rounded,
-    Padded,
-    None,
-}
-
-impl BoxLines {
-    /// From the `menu-border-lines` / `popup-border-lines` choice number.
-    pub fn from_number(n: i64) -> BoxLines {
-        match n {
-            0 => BoxLines::Single,
-            1 => BoxLines::Double,
-            2 => BoxLines::Heavy,
-            3 => BoxLines::Simple,
-            4 => BoxLines::Rounded,
-            5 => BoxLines::Padded,
-            6 => BoxLines::None,
-            _ => BoxLines::Default,
-        }
+/// The `menu-border-lines` / `popup-border-lines` choice as box lines (the table's order).
+pub fn box_lines_from(n: i64) -> BoxLines {
+    match n {
+        0 => BoxLines::Single,
+        1 => BoxLines::Double,
+        2 => BoxLines::Heavy,
+        3 => BoxLines::Simple,
+        4 => BoxLines::Rounded,
+        5 => BoxLines::Padded,
+        6 => BoxLines::None,
+        _ => BoxLines::Default,
     }
 }
 
-/// screen_write_clearscreen.
-pub fn clear_screen(s: &mut Screen, bg: u32) {
-    todo!("S1: screen_write_clearscreen")
-}
-/// screen_write_cursormove (origin 0).
-pub fn cursor_move(s: &mut Screen, x: u32, y: u32) {
-    todo!("S1: screen_write_cursormove")
-}
-/// screen_write_putc.
-pub fn putc(s: &mut Screen, gc: &Cell, ch: u8) {
-    todo!("S1: screen_write_putc")
-}
-/// screen_write_cell.
-pub fn put_cell(s: &mut Screen, gc: &Cell) {
-    todo!("S1: screen_write_cell")
-}
-/// screen_write_nputs of plain text, at most `width` columns.
-pub fn nputs(s: &mut Screen, width: u32, gc: &Cell, text: &str) {
-    todo!("S1: screen_write_nputs")
-}
-/// screen_write_fast_copy of `src`'s top left `nx` by `ny`.
-pub fn fast_copy(s: &mut Screen, src: &Screen, px: u32, py: u32, nx: u32, ny: u32) {
-    todo!("S1: screen_write_fast_copy")
-}
-/// screen_write_box.
-pub fn draw_box(s: &mut Screen, nx: u32, ny: u32, lines: BoxLines, gc: Option<&Cell>, title: &str) {
-    todo!("S1: screen_write_box")
-}
-/// screen_write_hline.
-pub fn hline(s: &mut Screen, nx: u32, left: bool, right: bool, lines: BoxLines, gc: Option<&Cell>) {
-    todo!("S1: screen_write_hline")
-}
-/// grid_compare of two screens' grids: whether they differ.
-pub fn screens_differ(a: &Screen, b: &Screen) -> bool {
-    todo!("S1: grid_compare")
-}
-/// format_draw: `expanded` drawn from the cursor in `width` columns, its ranges kept.
-pub fn format_draw(s: &mut Screen, base: &Cell, width: u32, expanded: &str, ranges: Option<&mut Vec<StyleRange>>) {
+/// format_draw: `expanded` drawn from the cursor in `width` columns over `base`, its ranges
+/// kept if asked.
+pub fn format_draw(
+    w: &mut ScreenWrite,
+    h: &mut dyn WriteTarget,
+    base: &Cell,
+    width: u32,
+    expanded: &str,
+    ranges: Option<&mut Vec<StyleRange>>,
+) {
     todo!("S4: format_draw")
 }
+
 /// format_width.
 pub fn format_width(expanded: &str) -> u32 {
-    todo!("S4: format::draw::width")
+    crate::format::draw::width(expanded)
 }
+
 /// format_trim_right.
 pub fn format_trim_right(expanded: &str, limit: u32) -> String {
-    todo!("S4: format::draw::trim_right")
+    crate::format::draw::trim_right(expanded, limit)
 }
-/// style_apply with an option's style (options and formats from `place`, the client's
-/// state): the cell the option's style makes from the default cell.
-pub fn option_style(core: &Core, c: ClientId, place: crate::options::Place, name: &str) -> Cell {
-    todo!("S4: style_apply(gc, oo, name, ft)")
+
+/// The cell an option's style makes (style_apply with an options tree): the default cell
+/// with the style's colours and attributes, a format in it expanded with `ft`.
+pub fn option_style(
+    core: &Core,
+    place: crate::options::Place,
+    name: &str,
+    ft: Option<&crate::format::Tree<'_>>,
+) -> Cell {
+    let mut gc = DEFAULT_CELL;
+    if let Some(sy) = crate::options::string_to_style(core, place, name, ft) {
+        gc.fg = sy.gc.fg;
+        gc.bg = sy.gc.bg;
+        gc.us = sy.gc.us;
+        gc.attr |= sy.gc.attr;
+    }
+    gc
 }
+
 /// tty_draw_line: `nx` cells of `s`'s row `py` from `px`, at the client's `x`,`y`.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_line(core: &mut Core, c: ClientId, s: &Screen, px: u32, py: u32, nx: u32, x: u32, y: u32) {
     todo!("S9: tty_draw_line")
 }
+
 /// tty_window_offset: the client's view of its tab, (ox, oy, sx, sy).
 pub fn window_offset(core: &Core, c: ClientId) -> (u32, u32, u32, u32) {
     todo!("S9: tty_window_offset")
