@@ -230,9 +230,9 @@ fn pictures_are_answered_oldest_first_and_stale_ones_dropped() {
     });
     seams::with_cells(&mut core, c, |cells, _| cells.set_numbering(4, 0, 0));
     shown_sent(&mut core);
-    // The ask went to the window with its mark.
-    let frames = seams::with_cells(&mut core, c, |cells, _| cells.take_outgoing()).unwrap();
-    assert_eq!(frames.len(), 1);
+    // The ask went to the window with its mark (the frame leaves through tty::draw).
+    let ask = link(&mut core).picture_waits[1].clone();
+    assert_eq!((ask.through, ask.asked), (4, true));
     assert_eq!(pictures_asked(&mut core, c), 2);
     let taken_msg = |through| PictureTaken {
         through,
