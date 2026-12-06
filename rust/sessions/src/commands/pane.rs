@@ -1879,7 +1879,8 @@ fn exec_copy_mode(core: &mut Core, item: &mut Item) -> CmdResult {
         wp
     };
     let mode = seam::copy_mode(core, wp, swp, r.exit_at_bottom, r.hide_position);
-    if !seam::set_mode(core, wp, mode) && r.mouse_drag {
+    // set_mode is true when the mode was set (window_pane_set_mode's 0).
+    if seam::set_mode(core, wp, mode) && r.mouse_drag {
         if let Some(m) = &mouse {
             seam::copy_start_drag(core, c, m);
         }

@@ -534,6 +534,14 @@ impl Queue {
         Queue::insert_items(core, after, None, items);
     }
 
+    /// Inserts actions (a key's binding) after `after` with a state of their own made from
+    /// `origin`: the key's event, target and flags (key_bindings_dispatch's cmdq_new_state).
+    pub fn insert_after_with(core: &mut crate::Core, after: &Item, origin: Origin, actions: Vec<Action>) {
+        let items = actions.into_iter().flat_map(Item::of_action).collect();
+        let state = core.queue.new_state(origin);
+        Queue::insert_items(core, after, Some(state), items);
+    }
+
     /// Inserts items (a callback, a config's commands) after `after`, sharing its state.
     pub fn insert_items_after(core: &mut crate::Core, after: &Item, items: Vec<Item>) {
         Queue::insert_items(core, after, None, items);

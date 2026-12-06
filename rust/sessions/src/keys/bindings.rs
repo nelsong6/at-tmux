@@ -239,7 +239,8 @@ pub fn dispatch(
     };
     let actions = vec![binding.action.clone()];
     match after {
-        Some(a) => Queue::insert_after(core, a, actions),
+        // Its own state either way, from the key's event and target: the key's item has none.
+        Some(a) => Queue::insert_after_with(core, a, origin, actions),
         None => {
             let queue = if server_queue { None } else { client };
             Queue::run_actions_on(core, queue, client, origin, actions);
