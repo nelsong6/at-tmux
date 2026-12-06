@@ -86,6 +86,12 @@ fn stacks(pid: u32) -> i32 {
             String::new()
         };
         let folder = std::path::Path::new(&exe).parent().map(|p| p.display().to_string()).unwrap_or_default();
+        // ORDOS_SYMBOLS adds folders to search (the regress runner's copy of the exe has its
+        // PDB only in the build's folder).
+        let folder = match std::env::var("ORDOS_SYMBOLS") {
+            Ok(more) if !more.is_empty() => format!("{folder};{more}"),
+            _ => folder,
+        };
         println!("process {pid} {exe}");
         let snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
         if snap == INVALID_HANDLE_VALUE {
