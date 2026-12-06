@@ -334,6 +334,11 @@ fn text_or_none(s: &str) -> Option<String> {
 /// the C's mask left out (nothing else in the record changes).
 pub fn client_record(core: &mut crate::Core, client: ClientId) -> Result<super::upgrade::ClientRecord, ()> {
     let to = core.restore.handover.child.pid.ok_or(())?;
+    // This build stops reading it first: what the client sends from here is the new build's,
+    // and no read may be pending when this process ends (it would reset the connection).
+    if let Some(peer) = core.clients.get_mut(&client).and_then(|cl| cl.peer.as_mut()) {
+        peer.conn.stop_reading();
+    }
     let cl = core.client(client).ok_or(())?;
     let conn = &cl.peer.as_ref().ok_or(())?.conn;
     let exported = conn.export(to).map_err(|e| log_debug(&format!("client {}: can't export: {e}", client.0)))?;

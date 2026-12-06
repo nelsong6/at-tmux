@@ -1587,6 +1587,10 @@ impl handover::HandoverPart for SessionsPart {
         self.resume_panes(core);
         let clients: Vec<ClientId> = core.clients.keys().copied().collect();
         for c in clients {
+            // Its connection stopped being read as it was saved for the new build.
+            if let Some(peer) = core.clients.get_mut(&c).and_then(|cl| cl.peer.as_mut()) {
+                let _ = peer.conn.resume_reading();
+            }
             seams::redraw_client(core, c);
         }
     }

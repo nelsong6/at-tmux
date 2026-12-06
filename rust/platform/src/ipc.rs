@@ -39,11 +39,15 @@ pub struct Connection {
     out: Option<mpsc::Sender<Vec<u8>>>,
     /// Bytes queued and not yet written (the C's connection_queued).
     queued: Arc<AtomicUsize>,
+    /// Set by [`Connection::stop_reading`]; the reader ends within its poll's 100 ms.
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    reader: Option<std::thread::JoinHandle<()>>,
+    to_loop: Option<Sender<Input>>,
 }
 
 impl Connection {
     fn new(stream: Stream, low_trust: bool, pid: Option<u32>) -> Connection {
-        Connection { id: 0, low_trust, pid, stream: Some(stream), out: None, queued: Arc::default() }
+        Connection { id: 0, low_trust, pid, stream: Some(stream), out: None, queued: Arc::default(), stop: Arc::default(), reader: None, to_loop: None }
     }
 
     /// Gives the connection its number and starts reading it into the loop as
@@ -52,27 +56,9 @@ impl Connection {
     pub fn start(&mut self, id: SourceId, to_loop: Sender<Input>) -> std::io::Result<()> {
         self.id = id;
         let stream = self.stream.as_ref().ok_or_else(|| std::io::Error::other("closed"))?;
-        let mut reader = stream.try_clone()?;
         let mut writer = stream.try_clone()?;
-        std::thread::Builder::new()
-            .name("ordos-client-in".into())
-            .stack_size(128 * 1024)
-            .spawn(move || {
-                let mut buf = vec![0u8; 16384];
-                loop {
-                    match reader.read(&mut buf) {
-                        Ok(0) => break,
-                        Ok(n) => {
-                            if to_loop.send(Input::ClientFrame(id, Some(buf[..n].to_vec()))).is_err() {
-                                return;
-                            }
-                        }
-                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                        Err(_) => break,
-                    }
-                }
-                let _ = to_loop.send(Input::ClientFrame(id, None));
-            })?;
+        self.to_loop = Some(to_loop.clone());
+        self.spawn_reader()?;
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
         let queued = self.queued.clone();
         std::thread::Builder::new()
@@ -118,6 +104,68 @@ impl Connection {
         self.out = None;
         if let Some(s) = self.stream.take() {
             let _ = s.shutdown(std::net::Shutdown::Both);
+        }
+    }
+
+    /// The thread that reads the connection into the loop as `ClientFrame(id, ...)`.
+    fn spawn_reader(&mut self) -> std::io::Result<()> {
+        let stream = self.stream.as_ref().ok_or_else(|| std::io::Error::other("closed"))?;
+        let mut reader = stream.try_clone()?;
+        let to_loop = self.to_loop.clone().ok_or_else(|| std::io::Error::other("not started"))?;
+        let id = self.id;
+        self.stop.store(false, Order::SeqCst);
+        let stop = self.stop.clone();
+        self.reader = Some(std::thread::Builder::new()
+            .name("ordos-client-in".into())
+            .stack_size(128 * 1024)
+            .spawn(move || {
+                let mut buf = vec![0u8; 16384];
+                loop {
+                    // Windows: no read is left pending, only one that has data: a move hands
+                    // the socket to the new build and this process ends, and a receive pending
+                    // when it ends is cancelled, which resets the connection for both.
+                    #[cfg(windows)]
+                    match os::readable(&reader, 100) {
+                        _ if stop.load(Order::SeqCst) => return,
+                        Ok(false) => continue,
+                        Ok(true) => {}
+                        Err(_) => break,
+                    }
+                    #[cfg(unix)]
+                    let _ = &stop;
+                    match reader.read(&mut buf) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            if to_loop.send(Input::ClientFrame(id, Some(buf[..n].to_vec()))).is_err() {
+                                return;
+                            }
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                        Err(_) => break,
+                    }
+                }
+                let _ = to_loop.send(Input::ClientFrame(id, None));
+            })?);
+        Ok(())
+    }
+
+    /// Reads the connection again after [`Connection::stop_reading`] (a move that didn't
+    /// happen); nothing if it is still reading.
+    pub fn resume_reading(&mut self) -> std::io::Result<()> {
+        if self.reader.is_some() || self.to_loop.is_none() {
+            return Ok(());
+        }
+        self.spawn_reader()
+    }
+
+    /// Stops reading the connection, leaving it open, and returns once the reader has ended
+    /// (within 100 ms on Windows): what the client sends from here is the new build's to read.
+    /// The move does this before it exports the connection.
+    pub fn stop_reading(&mut self) {
+        self.stop.store(true, Order::SeqCst);
+        #[cfg(windows)]
+        if let Some(r) = self.reader.take() {
+            let _ = r.join();
         }
     }
 
@@ -858,6 +906,19 @@ mod os {
             WSAEventSelect(s, 0, 0);
             Ok(std::os::windows::io::OwnedSocket::from_raw_socket(s as u64))
         }
+    }
+
+    /// Whether the socket has data (or its end) within `ms` (WSAPoll), so a read won't wait.
+    pub fn readable(s: &TcpStream, ms: i32) -> std::io::Result<bool> {
+        use std::os::windows::io::AsRawSocket;
+        use windows_sys::Win32::Networking::WinSock::{WSAPoll, POLLRDNORM, WSAPOLLFD};
+        let mut fd = WSAPOLLFD { fd: s.as_raw_socket() as usize, events: POLLRDNORM as i16, revents: 0 };
+        // SAFETY: one poll descriptor for a socket this connection owns.
+        let n = unsafe { WSAPoll(&mut fd, 1, ms) };
+        if n < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(n > 0)
     }
 
     pub fn socket_export(s: &TcpStream, pid: u32) -> std::io::Result<Vec<u8>> {
