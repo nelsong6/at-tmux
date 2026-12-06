@@ -414,6 +414,9 @@ pub fn handle(core: &mut Core, input: Input) {
         Input::Connected(conn) => accept(core, conn),
         Input::ClientFrame(id, bytes) => {
             let Some(c) = core.server.sources.get(&id).copied() else { return };
+            if let Some(peer) = core.clients.get_mut(&c).and_then(|cl| cl.peer.as_mut()) {
+                peer.conn.frame_handled();
+            }
             dispatch::read(core, c, bytes);
         }
         // A terminal's output: a pane's, or a job's that runs on a terminal (a popup's, JOB_PTY).

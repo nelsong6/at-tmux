@@ -85,6 +85,11 @@ pub struct MenuLine {
 
 /// The world as the move sees it.
 pub trait Host {
+    /// Stops reading every client before the hand-over; why the move must wait instead
+    /// (frames read and not yet handled), every client then read again.
+    fn quiet_clients(&mut self) -> Option<String> {
+        None
+    }
     /// The core itself, for the hand-over's parts (the registry's, which take `&mut Core`).
     fn core(&mut self) -> &mut ordos_sessions::Core;
 

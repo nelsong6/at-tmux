@@ -326,6 +326,32 @@ fn text_or_none(s: &str) -> Option<String> {
     (!s.is_empty()).then(|| s.to_string())
 }
 
+/// Before the hand-over, which holds the loop from here on: every client's connection
+/// stops being read, so what a client sends waits on its connection for the new build. A
+/// frame its reader already handed the loop and the loop hasn't handled would be lost with
+/// this build, so then every client is read again and the move waits a pass: why, or None.
+pub fn quiet_clients(core: &mut crate::Core) -> Option<String> {
+    let clients: Vec<ClientId> = core.clients.keys().copied().collect();
+    let mut sending = None;
+    for &c in &clients {
+        let Some(cl) = core.clients.get_mut(&c) else { continue };
+        let name = cl.name.clone();
+        let Some(peer) = cl.peer.as_mut() else { continue };
+        peer.conn.stop_reading();
+        if sending.is_none() && peer.conn.frames_waiting() {
+            sending = Some(format!("client {name} is sending"));
+        }
+    }
+    if sending.is_some() {
+        for c in clients {
+            if let Some(peer) = core.clients.get_mut(&c).and_then(|cl| cl.peer.as_mut()) {
+                let _ = peer.conn.resume_reading();
+            }
+        }
+    }
+    sending
+}
+
 /// A client's record, its connection copied into the new build (upgrade_save_client).
 ///
 /// The C kept a client's terminal on a descriptor of its own (Windows: the tty channel's

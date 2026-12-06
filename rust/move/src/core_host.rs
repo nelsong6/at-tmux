@@ -139,6 +139,9 @@ impl Host for CoreHost<'_> {
     fn move_soon(&mut self) {
         self.timer(0, std::time::Duration::ZERO);
     }
+    fn quiet_clients(&mut self) -> Option<String> {
+        ordos_sessions::restore::seams::quiet_clients(self.core)
+    }
     fn timer(&mut self, token: Token, after: std::time::Duration) {
         let id = Source::Timer { kind: crate::TIMER, n: token as u32 }.encode();
         self.core.reactor.cancel_timer(id);

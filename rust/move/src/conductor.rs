@@ -456,6 +456,13 @@ impl Conductor {
             self.waiting = true;
             return;
         }
+        // No client is read from here on; one whose frames wait in the loop holds the move a
+        // pass (the C read in the loop, so what it hadn't read stayed on the connection).
+        if let Some(reason) = host.quiet_clients() {
+            self.set_waiting(host, reason);
+            self.waiting = true;
+            return;
+        }
         self.waiting = false;
         if let Err(cause) = run(host, &exe) {
             host.log_event(

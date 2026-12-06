@@ -43,11 +43,15 @@ pub struct Connection {
     stop: Arc<std::sync::atomic::AtomicBool>,
     reader: Option<std::thread::JoinHandle<()>>,
     to_loop: Option<Sender<Input>>,
+    /// Frames the reader has handed the loop, and those the loop has handled
+    /// ([`Connection::frame_handled`]): unequal, some wait in the loop's queue.
+    handed: Arc<std::sync::atomic::AtomicU64>,
+    handled: u64,
 }
 
 impl Connection {
     fn new(stream: Stream, low_trust: bool, pid: Option<u32>) -> Connection {
-        Connection { id: 0, low_trust, pid, stream: Some(stream), out: None, queued: Arc::default(), stop: Arc::default(), reader: None, to_loop: None }
+        Connection { id: 0, low_trust, pid, stream: Some(stream), out: None, queued: Arc::default(), stop: Arc::default(), reader: None, to_loop: None, handed: Arc::default(), handled: 0 }
     }
 
     /// Gives the connection its number and starts reading it into the loop as
@@ -115,6 +119,7 @@ impl Connection {
         let id = self.id;
         self.stop.store(false, Order::SeqCst);
         let stop = self.stop.clone();
+        let handed = self.handed.clone();
         self.reader = Some(std::thread::Builder::new()
             .name("ordos-client-in".into())
             .stack_size(128 * 1024)
@@ -136,6 +141,7 @@ impl Connection {
                     match reader.read(&mut buf) {
                         Ok(0) => break,
                         Ok(n) => {
+                            handed.fetch_add(1, Order::SeqCst);
                             if to_loop.send(Input::ClientFrame(id, Some(buf[..n].to_vec()))).is_err() {
                                 return;
                             }
@@ -144,9 +150,22 @@ impl Connection {
                         Err(_) => break,
                     }
                 }
+                handed.fetch_add(1, Order::SeqCst);
                 let _ = to_loop.send(Input::ClientFrame(id, None));
             })?);
         Ok(())
+    }
+
+    /// The loop has handled one of this connection's frames (its `ClientFrame`).
+    pub fn frame_handled(&mut self) {
+        self.handled += 1;
+    }
+
+    /// Whether frames the reader read wait in the loop's queue, not yet handled: a move that
+    /// stopped reading waits for them, since the new build reads only what is left on the
+    /// connection itself.
+    pub fn frames_waiting(&self) -> bool {
+        self.handed.load(Order::SeqCst) != self.handled
     }
 
     /// Reads the connection again after [`Connection::stop_reading`] (a move that didn't
