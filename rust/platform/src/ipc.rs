@@ -18,6 +18,8 @@
 
 use crate::reactor::{Input, SourceId};
 use std::io::{Read, Write};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering as Order};
 use std::sync::mpsc::{self, Sender};
 
 /// A client's connection: a loopback socket on Windows, a Unix socket elsewhere.
@@ -35,11 +37,13 @@ pub struct Connection {
     pub pid: Option<u32>,
     stream: Option<Stream>,
     out: Option<mpsc::Sender<Vec<u8>>>,
+    /// Bytes queued and not yet written (the C's connection_queued).
+    queued: Arc<AtomicUsize>,
 }
 
 impl Connection {
     fn new(stream: Stream, low_trust: bool, pid: Option<u32>) -> Connection {
-        Connection { id: 0, low_trust, pid, stream: Some(stream), out: None }
+        Connection { id: 0, low_trust, pid, stream: Some(stream), out: None, queued: Arc::default() }
     }
 
     /// Gives the connection its number and starts reading it into the loop as
@@ -70,12 +74,15 @@ impl Connection {
                 let _ = to_loop.send(Input::ClientFrame(id, None));
             })?;
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
+        let queued = self.queued.clone();
         std::thread::Builder::new()
             .name("ordos-client-out".into())
             .stack_size(64 * 1024)
             .spawn(move || {
                 for data in rx {
-                    if writer.write_all(&data).is_err() {
+                    let ok = writer.write_all(&data).is_ok();
+                    queued.fetch_sub(data.len(), Order::SeqCst);
+                    if !ok {
                         break;
                     }
                 }
@@ -87,14 +94,23 @@ impl Connection {
     /// Queues exactly these bytes for the client.
     pub fn send(&mut self, frame: &[u8]) -> std::io::Result<()> {
         match &self.out {
-            Some(tx) => tx
-                .send(frame.to_vec())
-                .map_err(|_| std::io::Error::new(std::io::ErrorKind::BrokenPipe, "the client has gone")),
+            Some(tx) => {
+                self.queued.fetch_add(frame.len(), Order::SeqCst);
+                tx.send(frame.to_vec()).map_err(|_| {
+                    self.queued.fetch_sub(frame.len(), Order::SeqCst);
+                    std::io::Error::new(std::io::ErrorKind::BrokenPipe, "the client has gone")
+                })
+            }
             None => {
                 let s = self.stream.as_mut().ok_or_else(|| std::io::Error::other("closed"))?;
                 s.write_all(frame)
             }
         }
+    }
+
+    /// Bytes sent and not yet written to the client: a slow window's backlog (connection_queued).
+    pub fn queued(&self) -> usize {
+        self.queued.load(Order::SeqCst)
     }
 
     /// Ends the connection both ways: the reader sees its end.
@@ -1080,6 +1096,11 @@ mod tests {
         let mut buf = [0u8; 4];
         client.read_exact(&mut buf).unwrap();
         assert_eq!(&buf, b"back");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while conn.queued() != 0 && std::time::Instant::now() < deadline {
+            std::thread::yield_now();
+        }
+        assert_eq!(conn.queued(), 0);
         drop(client);
         loop {
             if let Input::ClientFrame(42, None) = r.next() {

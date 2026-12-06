@@ -126,6 +126,16 @@ impl State {
     }
 }
 
+/// The entry's registration (every piece and the built-ins), run as the server starts.
+pub fn set_register(f: fn(&mut crate::registry::Registry)) {
+    seams::set_register(f)
+}
+
+/// The words after the world's own file that start the sessions role.
+pub fn set_server_words(words: Vec<String>) {
+    seams::set_server_words(words)
+}
+
 /// The sessions role: starts a server in the foreground, or takes over one a move hands
 /// it, and runs its loop until it ends (tmux.c main with -D, server_start).
 pub fn run(args: Vec<std::ffi::OsString>) -> i32 {
@@ -590,6 +600,15 @@ fn pane_program(p: &crate::objects::Pane) -> String {
 /// A child exited: its pane, if any, is dead and maybe gone, and its job hears
 /// (server_child_exited).
 pub fn child_exited(core: &mut Core, pid: u32, status: ExitStatus) {
+    // A piece may take the exit first (EVENT_CHILD_EXITING's answer): roles keeps a
+    // successor's asker, a pane's program too, running when the successor died before it was
+    // up, and the pane isn't dead.
+    let vetoes = core.registry.child_exiting.clone();
+    for veto in vetoes {
+        if veto(core, pid, status) {
+            return;
+        }
+    }
     let pane = core
         .panes
         .values()

@@ -96,6 +96,12 @@ pub struct Registry {
     /// Timers of pieces outside sessions, by kind (flight's is 32): S6's loop calls the one
     /// whose kind fired.
     pub timers: Vec<(u8, fn(&mut crate::Core, u32))>,
+    /// Asked before the core handles a child's exit (EVENT_CHILD_EXITING): true means the
+    /// piece took it and the core does nothing more.
+    pub child_exiting: Vec<fn(&mut crate::Core, u32, ordos_platform::process::ExitStatus) -> bool>,
+    /// Nouns another piece may add a verb under (registry.c's registry_noun_also): `session`
+    /// takes roles' `session system`.
+    pub noun_also: Vec<(String, String)>,
 }
 
 impl Registry {
@@ -103,7 +109,8 @@ impl Registry {
     /// refused (ordos's build checks the same before linking).
     pub fn command(&mut self, piece: &str, entry: &'static CommandEntry) -> Result<(), String> {
         if let Some((_, owner)) = self.nouns.iter().find(|(noun, _)| noun == entry.noun) {
-            if owner != piece && owner != SHARED {
+            let allowed = self.noun_also.iter().any(|(n, p)| n == entry.noun && p == piece);
+            if owner != piece && owner != SHARED && !allowed {
                 return Err(format!(
                     "{piece} registers {} {}, but the noun {} is {owner}'s",
                     entry.noun, entry.verb, entry.noun
@@ -129,6 +136,11 @@ impl Registry {
             Some(entry) => entry.1 = SHARED.to_string(),
             None => self.nouns.push((noun.to_string(), SHARED.to_string())),
         }
+    }
+
+    /// Lets `piece` add verbs under another piece's `noun`.
+    pub fn allow_noun(&mut self, noun: &str, piece: &str) {
+        self.noun_also.push((noun.to_string(), piece.to_string()));
     }
 
     /// The command a noun and verb name.
