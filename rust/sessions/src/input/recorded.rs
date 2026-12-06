@@ -25,6 +25,10 @@ impl WriteTarget for Own {
     fn is_pane(&self) -> bool {
         true
     }
+    /// The option's default (on): a whole-screen clear scrolls into history.
+    fn scroll_on_clear(&self) -> bool {
+        true
+    }
     fn alternate_screen(&self) -> bool {
         true
     }
