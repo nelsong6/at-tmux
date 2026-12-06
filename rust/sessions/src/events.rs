@@ -33,6 +33,9 @@ pub enum Event {
     ConfigSourcing { path: String },
     ConfigSourced { path: String },
     Defaults,
+    /// What the server reads and runs once the defaults are set (EVENT_DEFAULTS_LATE): at
+    /// start, or for a build that took over a running one, once it has the old build's state.
+    DefaultsLate,
     /// tmux's control notifications (notify.c), with what they are about.
     Notification {
         name: String,

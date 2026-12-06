@@ -1716,7 +1716,7 @@ impl handover::HandoverPart for SessionsPart {
     /// sessions_moved: programs.conf and the starts queued only now, with the options the old
     /// build carried; the set written; each tab's focus told.
     fn moved(&mut self, core: &mut crate::Core) {
-        core.raise(crate::events::Event::Defaults);
+        core.raise(crate::events::Event::DefaultsLate);
         super::set::changed(core);
         let tabs: Vec<TabId> = core.tabs.keys().copied().collect();
         for t in tabs {

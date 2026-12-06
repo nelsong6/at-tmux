@@ -1247,14 +1247,48 @@ fn start_programs(core: &mut Core, item: &mut Item) -> CmdResult {
 }
 
 /// The at world's start (at-defaults' AT_SERVER blocks): fzt-automate's resident copy so the
-/// at menu opens with no program starting, and the programs' starts queued behind the
-/// restore. Its global bindings and @session-set-dir are defaults (defaults.rs).
+/// at menu opens with no program starting. Its global bindings and @session-set-dir are
+/// defaults (defaults.rs); programs.conf and the starts are [`defaults_late`].
 pub fn at_world_started(core: &mut Core, event: &ordos_sessions::events::Event) {
     if !matches!(event, ordos_sessions::events::Event::ServerStarted { .. }) || !is_at_world(core) {
         return;
     }
     let _ = ordos_roles::resident::prepare(core, FZT_AUTOMATE.0);
-    ordos_sessions::restore::set::queue_started(core, vec![handler("start-programs")]);
+}
+
+/// at_defaults_late, on every server: home-sync's programs.conf read quietly (it sets
+/// @session-set-ready-file, which holds the restore), then the session set's start, which
+/// runs the restore or holds it, and in the at world the programs' starts with it. The file is
+/// ORDOS_PROGRAMS_CONF's when set (a test's own), else the local at-home folder's. The path
+/// goes as a typed request's field, so a quote or $ in it needs no refusal.
+pub fn defaults_late(core: &mut Core, event: &ordos_sessions::events::Event) {
+    if !matches!(event, ordos_sessions::events::Event::DefaultsLate) {
+        return;
+    }
+    if let Some(path) = programs_conf() {
+        let load = at_language::ConfigLoad { paths: vec![path], quiet: true, ..Default::default() };
+        ordos_sessions::command::queue::Queue::append(
+            core,
+            None,
+            ordos_sessions::command::queue::Item::command(R::ConfigLoad(load.into())),
+        );
+    }
+    let start = if is_at_world(core) { vec![handler("start-programs")] } else { Vec::new() };
+    ordos_sessions::restore::set::queue_started(core, start);
+}
+
+/// programs.conf's path: ORDOS_PROGRAMS_CONF, else $LOCALAPPDATA/at-home/programs.conf
+/// ($HOME/.local/share on Linux and macOS).
+fn programs_conf() -> Option<String> {
+    if let Some(p) = std::env::var_os("ORDOS_PROGRAMS_CONF") {
+        let p = p.to_string_lossy().into_owned();
+        return (!p.is_empty()).then_some(p);
+    }
+    #[cfg(windows)]
+    let base = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+    #[cfg(not(windows))]
+    let base = std::path::PathBuf::from(std::env::var_os("HOME")?).join(".local/share");
+    Some(base.join("at-home").join("programs.conf").to_string_lossy().into_owned())
 }
 
 // ---------------------------------------------------------------------------- the table
