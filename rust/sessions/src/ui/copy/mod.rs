@@ -438,7 +438,8 @@ impl CopyMode {
         data.mx = data.cx;
         data.my = hsize + data.cy - data.oy;
         data.showmark = false;
-        data.dirty = true;
+        // The view drawn now, as window_copy_init writes it.
+        data.render(core);
         data
     }
 
@@ -451,6 +452,8 @@ impl CopyMode {
         data.mx = data.cx;
         data.my = data.hsize() + data.cy - data.oy;
         data.showmark = false;
+        // tmux wrote nothing until the first line came: an empty view.
+        data.dirty = false;
         data
     }
 
@@ -1014,5 +1017,8 @@ impl super::Mode for CopyMode {
     }
     fn selection(&self) -> Option<&Selection> {
         self.sel.as_ref()
+    }
+    fn draw(&mut self, core: &mut Core) {
+        self.flush(core);
     }
 }

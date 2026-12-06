@@ -141,6 +141,15 @@ impl CopyMode {
         if !self.dirty {
             return;
         }
+        self.render(core);
+        if let Some(p) = core.panes.get_mut(&self.pane) {
+            p.flags |= crate::objects::pane::PANE_REDRAW | crate::objects::pane::PANE_REDRAWSCROLLBAR;
+        }
+    }
+
+    /// Writes the whole view into the mode's screen (window_copy_write_line for each row, as
+    /// window_copy_init and window_copy_size_changed write it).
+    pub(crate) fn render(&mut self, core: &Core) {
         self.dirty = false;
         let styles = Styles::read(core, self.pane);
         if let Some(sel) = &mut self.sel {
@@ -158,8 +167,5 @@ impl CopyMode {
         self.screen.cx = self.cx;
         self.screen.cy = self.cy;
         shim::screen_set_selection(&mut self.screen, self.sel.as_ref());
-        if let Some(p) = core.panes.get_mut(&self.pane) {
-            p.flags |= crate::objects::pane::PANE_REDRAW | crate::objects::pane::PANE_REDRAWSCROLLBAR;
-        }
     }
 }

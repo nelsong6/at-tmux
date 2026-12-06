@@ -59,6 +59,11 @@ pub trait Mode: std::any::Any {
     fn style_changed(&mut self, core: &mut crate::Core) {
         let _ = core;
     }
+    /// Draws what a change it couldn't draw at once left (a resize, which has no core): the
+    /// caller of `resize` calls this after (window_copy_resize's redraw).
+    fn draw(&mut self, core: &mut crate::Core) {
+        let _ = core;
+    }
     /// The selection on its screen, which the drawers paint over the cells
     /// (screen->sel, screen_select_cell).
     fn selection(&self) -> Option<&copy::Selection> {
