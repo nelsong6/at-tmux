@@ -485,8 +485,8 @@ fn pane_current_path(ft: &Tree<'_>) -> Value {
     }
     // No process folder on Windows: the folder the pane reported with OSC 7,
     // file://HOST/D:/x read as D:/x.
-    if cfg!(windows) && !p.base.path.is_empty() {
-        let path = p.base.path.as_str();
+    if cfg!(windows) && !p.base.path.as_deref().unwrap_or("").is_empty() {
+        let path = p.base.path.as_deref().unwrap_or("");
         let rest = match path.strip_prefix("file://") {
             Some(r) => r.find('/').map_or(r, |i| &r[i + 1..]),
             None => path,
@@ -577,7 +577,7 @@ fn pane_mode(ft: &Tree<'_>) -> Value {
         .map_or(NO_TEXT, |m| text(m.name()))
 }
 fn pane_path(ft: &Tree<'_>) -> Value {
-    pane(ft).map_or(NO_TEXT, |p| text(p.base.path.clone()))
+    pane(ft).map_or(NO_TEXT, |p| text(p.base.path.clone().unwrap_or_default()))
 }
 fn pane_pid(ft: &Tree<'_>) -> Value {
     // A pane with no process printed tmux's -1.

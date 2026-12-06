@@ -534,7 +534,7 @@ pub fn queue_error(core: &mut Core, c: Option<ClientId>, text: &str) {
     crate::command::queue::Queue::append(core, c, Item::error_item(text));
 }
 pub fn queue_free(core: &mut Core, c: ClientId) {
-    todo!("S5: cmdq_free(c->queue)")
+    crate::command::queue::Queue::free(core, c)
 }
 pub fn queue_waits_last(core: &Core, item: &Item, done: fn(&mut Core, &mut Item) -> CmdResult) -> bool {
     crate::command::queue::Queue::waits_last(core, item.id, callback_name(done))
@@ -563,10 +563,10 @@ pub fn request_spoken(r: &Request) -> String {
     crate::command::parse::request_command(r).to_string()
 }
 pub fn find_from_client(core: &Core, c: ClientId) -> Found {
-    todo!("S5: cmd_find_from_client")
+    crate::command::find::from_client(core, c).unwrap_or_default()
 }
 pub fn find_from_mouse(core: &Core, m: &crate::keys::Mouse) -> Option<Found> {
-    todo!("S5: cmd_find_from_mouse")
+    crate::command::find::from_mouse(core, m)
 }
 pub fn key_table_create(core: &mut Core, name: &str) {
     core.bindings.tables.entry(name.to_string()).or_default();
@@ -579,10 +579,12 @@ pub fn key_bindings_dispatch(
     c: ClientId,
     found: &Found,
 ) {
-    todo!("S5: key_bindings_dispatch")
+    if let Some(b) = crate::keys::bindings::get(core, table, key).cloned() {
+        crate::keys::bindings::dispatch(core, &b, Some(item), Some(c), item.event.clone(), Some(*found), false);
+    }
 }
 pub fn key_bindings_global(core: &mut Core, key: crate::keys::KeyCode) {
-    todo!("S5/E1: key_bindings_global")
+    crate::keys::bindings::global(core, key)
 }
 pub fn wait_for_flush(core: &mut Core) {
     todo!("S7c: cmd_wait_for_flush")
