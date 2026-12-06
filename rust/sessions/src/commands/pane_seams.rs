@@ -188,18 +188,6 @@ pub fn palette_clear(core: &mut Core, p: PaneId) {
         wp.palette.clear();
     }
 }
-/// input_reset(wp->ictx, 1).
-pub fn input_reset(core: &mut Core, p: PaneId) {
-    todo!("S2: input_reset")
-}
-/// input_pending: what the parser holds back, unparsed.
-pub fn input_pending(core: &Core, p: PaneId) -> Option<Vec<u8>> {
-    todo!("S2: input_pending")
-}
-/// input_parse_buffer: bytes drawn into the pane as if its program wrote them.
-pub fn input_parse_buffer(core: &mut Core, p: PaneId, bytes: &[u8]) {
-    todo!("S2: input_parse_buffer")
-}
 /// screen_set_title on the pane's base screen: whether it changed.
 pub fn screen_set_title(core: &mut Core, p: PaneId, title: &str) -> bool {
     core.panes.get_mut(&p).is_some_and(|wp| wp.base.set_title(title))
@@ -359,7 +347,7 @@ pub fn winlink_find_by_tab(core: &Core, s: SessionId, t: TabId) -> Option<u32> {
 /// session_set_reopen: the actions that bring back the tab closed last (and on each call
 /// the one before it), shown on the client if `show`; why not.
 pub fn session_set_reopen(core: &mut Core, show: bool) -> Result<Vec<crate::keys::bindings::Action>, String> {
-    todo!("S10: session_set_reopen as typed actions")
+    crate::restore::set::reopen(core, show)
 }
 
 // ------------------------------------------------------------------ cmd-queue.c (S5)
@@ -374,11 +362,13 @@ pub fn insert_after(core: &mut Core, item: &Item, actions: Vec<crate::keys::bind
 /// format_expand of a list command's template or filter, with the list's `#{line}` (its
 /// count, format_add(ft, "line", ...)) added to the object's own variables.
 pub fn format_with_line(core: &Core, ctx: &crate::format::Context, line: usize, template: &str) -> String {
-    todo!("S4: format_expand with an added variable (line)")
+    crate::format::expand_with(core, ctx, &[("line", line.to_string())], template)
 }
 /// answer_add_record: the List's fields of one object, as a tool's record.
 pub fn record(core: &Core, ctx: &crate::format::Context, fields: &[at_language::FieldRef]) -> at_language::Record {
-    todo!("R2: fields.c's record of a format tree")
+    let wl = ctx.session.zip(ctx.tab).and_then(|(s, t)| winlink_find_by_tab(core, s, t).map(|i| (s, i)));
+    let tree = crate::format::Tree::with_defaults(core, None, ctx.client, ctx.session, wl, ctx.pane);
+    crate::command::answer::record_of(&tree, fields)
 }
 /// A list's order (-O) and -r (struct sort_criteria).
 pub struct SortOrder {
@@ -717,68 +707,143 @@ pub fn format_true(text: &str) -> bool {
 }
 /// options_from_string onto a throwaway set: whether the value parses for the option.
 pub fn option_value_check(entry: &'static crate::options::OptionEntry, value: &str) -> Result<(), String> {
-    todo!("S4: options_from_string onto options_create(global_w_options)")
+    // options_from_string's checks, on the value alone: nothing is set (the C set it on
+    // options it then threw away).
+    use crate::options::{seams as oseams, OptionType};
+    match entry.kind {
+        OptionType::String => {
+            if entry.name == "default-shell" && !oseams::check_shell(value) {
+                return Err(format!("not a suitable shell: {value}"));
+            }
+            if let Some(pattern) = entry.pattern {
+                if !crate::objects::fnmatch(pattern, value, false) {
+                    return Err(format!("value is invalid: {value}"));
+                }
+            }
+            if entry.flags & crate::options::IS_STYLE != 0 && !value.contains("#{") && !oseams::style_parses(value) {
+                return Err(format!("invalid style: {value}"));
+            }
+            Ok(())
+        }
+        OptionType::Number => crate::options::strtonum(value, entry.minimum, entry.maximum)
+            .map(|_| ())
+            .map_err(|errstr| format!("value is {errstr}: {value}")),
+        OptionType::Key => oseams::key_from_name(value).map(|_| ()).ok_or_else(|| format!("bad key: {value}")),
+        OptionType::Colour => match oseams::colour_from_string(value) {
+            -1 => Err(format!("bad colour: {value}")),
+            _ => Ok(()),
+        },
+        OptionType::Flag => {
+            let ok = value.is_empty()
+                || ["1", "0"].contains(&value)
+                || ["on", "yes", "off", "no"].iter().any(|v| value.eq_ignore_ascii_case(v));
+            if ok { Ok(()) } else { Err(format!("bad value: {value}")) }
+        }
+        OptionType::Choice => {
+            if value.is_empty() {
+                Ok(())
+            } else {
+                crate::options::find_choice(entry, value).map(|_| ())
+            }
+        }
+        OptionType::Command => oseams::parse_commands(value).map(|_| ()),
+    }
 }
 /// style_parse over the default cell: whether a style parses.
 pub fn style_parses(style: &str) -> bool {
     crate::screen::style::style_parses(style)
 }
 
-// ------------------------------------------------------------------ window-copy.c, window-clock.c (S8)
+// ------------------------------------------------------------------ window-copy.c (S8a), window-clock.c (S8b)
 
-pub fn clock_mode() -> Box<dyn crate::ui::Mode> {
-    todo!("S8b: window_clock_mode")
+/// window_clock_mode over the pane, None if it has gone.
+pub fn clock_mode(core: &mut Core, p: PaneId) -> Option<Box<dyn crate::ui::Mode>> {
+    crate::ui::clock::Clock::start(core, p)
 }
-/// window_copy_mode over `p`, its text from `source`; hide_position is -H.
-pub fn copy_mode(core: &Core, p: PaneId, source: PaneId, hide_position: bool) -> Box<dyn crate::ui::Mode> {
-    todo!("S8a: window_copy_mode's init")
+/// window_copy_mode over `p`, its text from `source`; -e leaves at the bottom, -H hides
+/// the position.
+pub fn copy_mode(core: &Core, p: PaneId, source: PaneId, scroll_exit: bool, hide_position: bool) -> Box<dyn crate::ui::Mode> {
+    Box::new(crate::ui::copy::CopyMode::init_copy(core, p, source, scroll_exit, hide_position))
 }
 pub fn copy_start_drag(core: &mut Core, c: Option<ClientId>, m: &crate::keys::Mouse) {
-    todo!("S8a: window_copy_start_drag")
+    crate::ui::copy::start_drag(core, c, m)
 }
 pub fn copy_pageup(core: &mut Core, p: PaneId) {
-    todo!("S8a: window_copy_pageup(wp, 0)")
+    crate::ui::copy::pageup(core, p, false)
 }
 pub fn copy_pagedown(core: &mut Core, p: PaneId, exit_at_bottom: bool) {
-    todo!("S8a: window_copy_pagedown(wp, 0, e)")
+    crate::ui::copy::pagedown(core, p, false, exit_at_bottom)
 }
 pub fn copy_scroll(core: &mut Core, p: PaneId, mpos: i32, y: u32, exit_at_bottom: bool) {
-    todo!("S8a: window_copy_scroll")
+    crate::ui::copy::scroll(core, p, mpos, y, exit_at_bottom)
 }
 /// The pane's mode's key table (wme->mode->key_table), if it has one.
-pub fn mode_key_table(core: &Core, p: PaneId) -> Option<String> {
-    todo!("S8: wme->mode->key_table")
+pub fn mode_key_table(core: &Core, p: PaneId) -> Option<&'static str> {
+    core.pane(p)?.modes.first()?.key_table(core)
 }
-/// Whether the pane's mode takes commands (wme->mode->command != NULL).
-pub fn mode_takes_commands(core: &Core, p: PaneId) -> bool {
-    todo!("S8: wme->mode->command")
+/// Sets a count for the mode's next command (wme->prefix, send-keys -N with no keys):
+/// false if its mode takes no commands. Copy mode is the one that does.
+pub fn mode_set_prefix(core: &mut Core, p: PaneId, n: u32) -> bool {
+    crate::ui::copy::with(core, p, |m, _| {
+        m.prefix = n;
+        ((), false)
+    })
+    .is_some()
 }
-/// Sets the mode's repeat count (wme->prefix).
-pub fn mode_set_prefix(core: &mut Core, p: PaneId, n: u32) {
-    todo!("S8: wme->prefix")
-}
-/// Runs a mode command (send-keys -X): its words.
-pub fn mode_command(core: &mut Core, p: PaneId, c: Option<ClientId>, s: Option<SessionId>, words: &[String], m: Option<&crate::keys::Mouse>) {
-    todo!("S8a: wme->mode->command")
+/// Runs a command in the pane's mode (send-keys -X): taken out of the pane while it runs,
+/// put back unless it left (then the mode is reset, window_pane_reset_mode). NotInMode if
+/// the pane has no mode or its mode takes none.
+pub fn mode_command(core: &mut Core, p: PaneId, cmd: &crate::ui::ModeCommand) -> crate::ui::ModeAction {
+    use crate::ui::ModeAction;
+    let Some(mut mode) = core.panes.get_mut(&p).and_then(|wp| (!wp.modes.is_empty()).then(|| wp.modes.remove(0))) else {
+        return ModeAction::NotInMode;
+    };
+    let action = mode.command(core, cmd);
+    if let Some(wp) = core.panes.get_mut(&p) {
+        wp.modes.insert(0, mode);
+    }
+    if action == ModeAction::Leave {
+        opane::reset_mode(core, p);
+    }
+    action
 }
 /// The screen the pane's mode shows (wme->mode->get_screen), if it has one.
 pub fn mode_screen(core: &Core, p: PaneId) -> Option<&crate::screen::Screen> {
     core.pane(p)?.modes.first().map(|m| m.screen())
 }
-/// window_clock_table: the big digits display-panes draws.
+/// window_clock_table: whether a big digit's cell (row, col) is filled, as the clock draws
+/// it (its layout of the one digit on a screen just big enough).
 pub fn clock_digit(digit: usize, row: usize, col: usize) -> bool {
-    todo!("S8b: window_clock_table")
+    match crate::ui::clock::layout(6, 6, &digit.to_string()) {
+        Ok(cells) => cells.contains(&(col as u32, row as u32)),
+        Err(_) => false,
+    }
+}
+
+// ------------------------------------------------------------------ input.c (S2)
+
+/// input_reset(wp->ictx, 1): the parser and the screen reset.
+pub fn input_reset(core: &mut Core, p: PaneId) {
+    crate::input::pane::reset_pane(core, p, true)
+}
+/// input_pending: what the parser holds back, unparsed.
+pub fn input_pending(core: &Core, p: PaneId) -> Option<Vec<u8>> {
+    core.pane(p)?.input.as_ref().map(|ictx| ictx.pending().to_vec())
+}
+/// input_parse_buffer: bytes drawn into the pane as if its program wrote them.
+pub fn input_parse_buffer(core: &mut Core, p: PaneId, bytes: &[u8]) {
+    crate::input::InputParser::parse(core, p, bytes)
 }
 
 // ------------------------------------------------------------------ server-upgrade.c (S10/R5)
 
 /// server_upgrade_export_pane.
 pub fn export_pane(core: &mut Core, p: PaneId, server_pid: u32, file: &str) -> Result<(), String> {
-    todo!("S10: server_upgrade_export_pane")
+    crate::restore::upgrade::export_pane(core, p, server_pid, file)
 }
 /// server_upgrade_import_pane.
 pub fn import_pane(core: &mut Core, p: PaneId, file: &str) -> Result<(), String> {
-    todo!("S10: server_upgrade_import_pane")
+    crate::restore::upgrade::import_pane(core, p, file)
 }
 
 // ------------------------------------------------------------------ job.c (S3), platform (P1)

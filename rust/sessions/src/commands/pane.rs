@@ -1614,7 +1614,7 @@ fn inject_key(core: &mut Core, bound: &mut Bound, a: &SendKeys, at: &At, tc: Opt
         None => seam::pane_key(core, at.p, tc, Some(at.s), Some(at.idx), crate::keys::KeyCode(key), None),
         Some(table) => {
             let key = crate::keys::KeyCode(key & !KEYC_MASK_FLAGS);
-            if let Some(binding) = crate::keys::bindings::get(core, &table, key) {
+            if let Some(binding) = crate::keys::bindings::get(core, table, key) {
                 bound.push(binding.clone());
             }
             true
@@ -1695,23 +1695,27 @@ fn exec_send_keys(core: &mut Core, item: &mut Item) -> CmdResult {
             return CmdResult::Error;
         }
         np = n;
-        if has_mode && (a.mode_command || a.keys.is_empty()) {
-            if !seam::mode_takes_commands(core, at.p) {
-                item.error("not in a mode");
-                return CmdResult::Error;
-            }
-            seam::mode_set_prefix(core, at.p, np);
+        // The count for the mode's next command: with -X it goes with the command below.
+        if has_mode && !a.mode_command && a.keys.is_empty() && !seam::mode_set_prefix(core, at.p, np) {
+            item.error("not in a mode");
+            return CmdResult::Error;
         }
     }
 
     let event = item.event.clone();
     let mouse = event.as_ref().and_then(|e| e.mouse);
     if a.mode_command {
-        if !has_mode || !seam::mode_takes_commands(core, at.p) {
+        let cmd = crate::ui::ModeCommand {
+            words: a.keys.clone(),
+            count: a.repeat,
+            client: tc,
+            session: Some(at.s),
+            mouse: mouse.filter(|m| m.valid),
+        };
+        if !has_mode || seam::mode_command(core, at.p, &cmd) == crate::ui::ModeAction::NotInMode {
             item.error("not in a mode");
             return CmdResult::Error;
         }
-        seam::mode_command(core, at.p, tc, Some(at.s), &a.keys, mouse.as_ref());
         return CmdResult::Normal;
     }
 
@@ -1827,7 +1831,9 @@ fn exec_pipe(core: &mut Core, item: &mut Item) -> CmdResult {
 fn exec_copy_mode(core: &mut Core, item: &mut Item) -> CmdResult {
     if let Some(R::PaneClock(r)) = item.request().cloned() {
         let Some(at) = target(core, item, r.target.as_ref(), TargetKind::Pane) else { return CmdResult::Error };
-        seam::set_mode(core, at.p, seam::clock_mode());
+        if let Some(mode) = seam::clock_mode(core, at.p) {
+            seam::set_mode(core, at.p, mode);
+        }
         return CmdResult::Normal;
     }
     let r = request!(item, PaneCopyMode);
@@ -1859,7 +1865,7 @@ fn exec_copy_mode(core: &mut Core, item: &mut Item) -> CmdResult {
     } else {
         wp
     };
-    let mode = seam::copy_mode(core, wp, swp, r.hide_position);
+    let mode = seam::copy_mode(core, wp, swp, r.exit_at_bottom, r.hide_position);
     if !seam::set_mode(core, wp, mode) && r.mouse_drag {
         if let Some(m) = &mouse {
             seam::copy_start_drag(core, c, m);
