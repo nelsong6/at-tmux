@@ -177,6 +177,13 @@ fn platform_upcalls() {
         fatal: log::fatalx,
         crashed: |facts| seams::server_crashing(&facts.what),
     });
+    // The crash handlers, in every role (tmux.c main's win32_crash_init): the panic hook, the
+    // exception filter, and ordos-wer.dll registered for a fail-fast.
+    ordos_platform::crash::install();
+    // Out of Windows' power throttling (win32_full_speed), and the console in UTF-8
+    // (win32_tty_init_utf8), as tmux.c main set both for every role.
+    ordos_platform::process::full_speed();
+    ordos_platform::tty::init_utf8();
 }
 
 /// The command role: a person's command line sent typed and its answer printed, or an
@@ -323,7 +330,8 @@ fn server_start(o: start::Options, path: String) -> i32 {
     seams::pane_jobs_end_all(&mut core);
     core.raise(Event::ServerEnding {
         handed: None,
-        why: "the server exited".to_string(),
+        // Why it ended, as the C's EVENT_SERVER_ENDING text: what flight's line says.
+        why: if core.server.exit { "told to exit" } else { "its last session closed" }.to_string(),
     });
     0
 }
