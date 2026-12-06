@@ -113,8 +113,3 @@ pub fn handed_over(core: &Core) -> bool {
     std::env::var_os("TMUX_UPGRADE").is_some()
 }
 
-/// S6: why the server is ending ("told to exit", "its last session closed"), until
-/// ServerEnding carries it.
-pub fn ending_why(core: &Core) -> String {
-    todo!("S0/S6: ServerEnding's text")
-}
