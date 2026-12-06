@@ -142,7 +142,7 @@ fn resize(core: &mut Core, c: ClientId, data: &[u8]) -> bool {
         let sx = if sx == 0 { 80 } else { sx };
         let sy = if sy == 0 { 24 } else { sy };
         crate::log_debug!("client {} resize from msg: {sx}x{sy}", c.0);
-        let (xp, yp) = core.clients.get(&c).map(|cl| (cl.xpixel, cl.ypixel)).unwrap();
+        let (xp, yp) = core.clients.get(&c).map(|cl| (cl.tty.xpixel, cl.tty.ypixel)).unwrap();
         seams::tty_set_size(core, c, sx, sy, xp, yp);
         seams::tty_invalidate(core, c);
         seams::tty_query_cell_size(core, c);

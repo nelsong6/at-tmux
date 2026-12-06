@@ -406,12 +406,7 @@ pub fn tty_resize(core: &mut Core, c: ClientId) {
     todo!("S9: tty_resize")
 }
 pub fn tty_set_size(core: &mut Core, c: ClientId, sx: u32, sy: u32, xpixel: u32, ypixel: u32) {
-    if let Some(cl) = core.clients.get_mut(&c) {
-        cl.sx = sx;
-        cl.sy = sy;
-        cl.xpixel = xpixel;
-        cl.ypixel = ypixel;
-    }
+    crate::tty::set_size(core, c, sx, sy, xpixel, ypixel);
 }
 pub fn tty_invalidate(core: &mut Core, c: ClientId) {
     todo!("S9: tty_invalidate")

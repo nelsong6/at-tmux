@@ -383,7 +383,7 @@ pub fn use_margin(tty: &Tty) -> bool {
 }
 
 /// Sets the terminal's size (tty_set_size): its cells and a cell's pixels; each row's size is
-/// forgotten until next drawn. The client keeps a copy S6 reads.
+/// forgotten until next drawn.
 pub fn set_size(core: &mut crate::Core, c: ClientId, sx: u32, sy: u32, xpixel: u32, ypixel: u32) {
     let Some(cl) = core.clients.get_mut(&c) else {
         return;
@@ -394,10 +394,6 @@ pub fn set_size(core: &mut crate::Core, c: ClientId, sx: u32, sy: u32, xpixel: u
     tty.xpixel = xpixel;
     tty.ypixel = ypixel;
     reset_line_sizes(tty);
-    cl.sx = sx;
-    cl.sy = sy;
-    cl.xpixel = xpixel;
-    cl.ypixel = ypixel;
 }
 
 /// Forgets the size of every row; the next full draw of each sets it (tty_reset_line_sizes).
@@ -425,7 +421,6 @@ pub fn cell_size_known(core: &mut crate::Core, c: ClientId) {
         return;
     }
     cl.tty.flags &= !flags::CELLWAIT;
-    cl.cell_wait = false;
     crate::server::seams::recalculate_sizes(core);
 }
 

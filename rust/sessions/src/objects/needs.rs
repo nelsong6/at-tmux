@@ -354,11 +354,11 @@ pub fn client_name(core: &Core, c: ClientId) -> Option<String> {
 }
 /// tty.flags & TTY_CELLWAIT.
 pub fn client_cell_wait(core: &Core, c: ClientId) -> bool {
-    core.clients.get(&c).is_some_and(|x| x.cell_wait)
+    core.clients.get(&c).is_some_and(|x| x.tty.flags & crate::tty::flags::CELLWAIT != 0)
 }
 /// (tty.sx, tty.sy, tty.xpixel, tty.ypixel).
 pub fn client_tty_size(core: &Core, c: ClientId) -> (u32, u32, u32, u32) {
-    core.clients.get(&c).map_or((0, 0, 0, 0), |x| (x.sx, x.sy, x.xpixel, x.ypixel))
+    core.clients.get(&c).map_or((0, 0, 0, 0), |x| (x.tty.sx, x.tty.sy, x.tty.xpixel, x.tty.ypixel))
 }
 /// server_client_get_client_window's size for a tab.
 pub fn client_tab_size(core: &Core, c: ClientId, t: TabId) -> Option<(u32, u32)> {
@@ -390,10 +390,10 @@ pub fn clients_showing(core: &Core, t: TabId) -> Vec<ClientId> {
         .collect()
 }
 pub fn client_tty_bg(core: &Core, c: ClientId) -> i32 {
-    core.clients.get(&c).map_or(-1, |x| x.tty_bg)
+    core.clients.get(&c).map_or(-1, |x| x.tty.bg)
 }
 pub fn client_tty_fg(core: &Core, c: ClientId) -> i32 {
-    core.clients.get(&c).map_or(-1, |x| x.tty_fg)
+    core.clients.get(&c).map_or(-1, |x| x.tty.fg)
 }
 pub fn client_theme(core: &Core, c: ClientId) -> colour::Theme {
     use crate::server::client::Theme as T;
@@ -458,7 +458,7 @@ pub struct ClientSortKey {
 }
 pub fn client_sort_key(core: &Core, c: ClientId) -> ClientSortKey {
     let x = &core.clients[&c];
-    ClientSortKey { name: x.name.clone(), sx: x.sx, sy: x.sy, created: x.creation_time, activity: x.activity_wall }
+    ClientSortKey { name: x.name.clone(), sx: x.tty.sx, sy: x.tty.sy, created: x.creation_time, activity: x.activity_wall }
 }
 
 // ------------------------------------------------------------------ the server (S6, S8b, S9)

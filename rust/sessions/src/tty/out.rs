@@ -9,7 +9,9 @@
 use super::{acs, flags as tf, term::flags as termf, Tty};
 use crate::draw::{mode, CursorStyle, DrawPen, TermCode};
 use crate::ids::ClientId;
-use crate::screen::colour::{self, attr, colour_default, Palette, COLOUR_FLAG_256, COLOUR_FLAG_RGB};
+use crate::screen::colour::{
+    self, attr, colour_default, Palette, COLOUR_FLAG_256, COLOUR_FLAG_RGB,
+};
 use crate::screen::grid::{flag, Cell, DEFAULT_CELL};
 use crate::screen::{Hyperlinks, Screen};
 use crate::server::client::flags as cf;
@@ -74,7 +76,10 @@ impl<'a> T<'a> {
 
     /// Whether the client has an overlay that checks what it covers (c->overlay_check).
     pub fn has_overlay_check(&self) -> bool {
-        self.client().overlay.as_ref().is_some_and(|o| o.has_check())
+        self.client()
+            .overlay
+            .as_ref()
+            .is_some_and(|o| o.has_check())
     }
 
     fn client_utf8(&self) -> bool {
@@ -83,8 +88,18 @@ impl<'a> T<'a> {
 
     // Backend calls that may move the cursor (tty_backend_code, put, putn, control).
 
-    fn backend_code(&mut self, code: TermCode, a: i32, b: i32, c: i32, sa: Option<&str>, sb: Option<&str>) {
-        super::draw(self.core, self.c, |be, dt| be.code(dt, code, a, b, c, sa, sb));
+    fn backend_code(
+        &mut self,
+        code: TermCode,
+        a: i32,
+        b: i32,
+        c: i32,
+        sa: Option<&str>,
+        sb: Option<&str>,
+    ) {
+        super::draw(self.core, self.c, |be, dt| {
+            be.code(dt, code, a, b, c, sa, sb)
+        });
     }
 
     fn backend_put(&mut self, data: &[u8], width: u32) {
@@ -106,7 +121,11 @@ impl<'a> T<'a> {
             self.backend_code(code, -1, -1, -1, None, None);
             return;
         }
-        let s = self.tty_ref().term.as_ref().map(|t| t.string(code).as_bytes().to_vec());
+        let s = self
+            .tty_ref()
+            .term
+            .as_ref()
+            .map(|t| t.string(code).as_bytes().to_vec());
         if let Some(s) = s {
             self.puts(&s);
         }
@@ -134,7 +153,11 @@ impl<'a> T<'a> {
             self.backend_code(code, a, b, -1, None, None);
             return;
         }
-        let s = self.tty_ref().term.as_ref().map(|t| t.string_ii(code, a, b));
+        let s = self
+            .tty_ref()
+            .term
+            .as_ref()
+            .map(|t| t.string_ii(code, a, b));
         if let Some(s) = s {
             self.puts(&s);
         }
@@ -149,7 +172,11 @@ impl<'a> T<'a> {
             self.backend_code(code, a, b, -1, None, None);
             return;
         }
-        let s = self.tty_ref().term.as_ref().map(|t| t.string_iii(code, a, b, c));
+        let s = self
+            .tty_ref()
+            .term
+            .as_ref()
+            .map(|t| t.string_iii(code, a, b, c));
         if let Some(s) = s {
             self.puts(&s);
         }
@@ -171,7 +198,11 @@ impl<'a> T<'a> {
             self.backend_code(code, -1, -1, -1, Some(a), Some(b));
             return;
         }
-        let s = self.tty_ref().term.as_ref().map(|t| t.string_ss(code, a, b));
+        let s = self
+            .tty_ref()
+            .term
+            .as_ref()
+            .map(|t| t.string_ss(code, a, b));
         if let Some(s) = s {
             self.puts(&s);
         }
@@ -182,7 +213,11 @@ impl<'a> T<'a> {
     pub fn add(&mut self, buf: &[u8]) {
         let name = self.name();
         if self.cells() {
-            log_debug(&format!("{}: untyped output dropped: {}", name, String::from_utf8_lossy(buf)));
+            log_debug(&format!(
+                "{}: untyped output dropped: {}",
+                name,
+                String::from_utf8_lossy(buf)
+            ));
             return;
         }
         let tty = self.tty();
@@ -223,7 +258,8 @@ impl<'a> T<'a> {
         let noam = self.term_flags() & termf::NOAM != 0;
         {
             let t = self.tty_ref();
-            if noam && ch >= 0x20 && ch != 0x7f && t.cy == t.sy.wrapping_sub(1) && t.cx + 1 >= t.sx {
+            if noam && ch >= 0x20 && ch != 0x7f && t.cy == t.sy.wrapping_sub(1) && t.cx + 1 >= t.sx
+            {
                 return;
             }
         }
@@ -295,7 +331,12 @@ impl<'a> T<'a> {
     /// Italics, or standout where the default terminal is screen's (tty_set_italics).
     fn set_italics(&mut self) {
         if self.has(TermCode::Sitm) {
-            let s = crate::options::get_string(self.core, crate::options::Place::Server, "default-terminal").to_string();
+            let s = crate::options::get_string(
+                self.core,
+                crate::options::Place::Server,
+                "default-terminal",
+            )
+            .to_string();
             if s != "screen" && !s.starts_with("screen-") {
                 self.putcode(TermCode::Sitm);
                 return;
@@ -354,7 +395,11 @@ impl<'a> T<'a> {
         let mut cmode = m;
 
         if let Some(s) = s {
-            let ccolour = if s.ccolour == -1 { s.default_ccolour } else { s.ccolour };
+            let ccolour = if s.ccolour == -1 {
+                s.default_ccolour
+            } else {
+                s.ccolour
+            };
             self.force_cursor_colour(ccolour);
         }
 
@@ -438,7 +483,11 @@ impl<'a> T<'a> {
         let changed = m ^ self.tty_ref().mode;
         if ordos_platform::log_level() != 0 && changed != 0 {
             let name = self.name();
-            log_debug(&format!("{}: current mode {:#x}", name, self.tty_ref().mode));
+            log_debug(&format!(
+                "{}: current mode {:#x}",
+                name,
+                self.tty_ref().mode
+            ));
             log_debug(&format!("{}: setting mode {:#x}", name, m));
         }
 
@@ -487,7 +536,11 @@ impl<'a> T<'a> {
 
     /// Whether BCE is needed but the terminal hasn't it, so it must be emulated (tty_fake_bce).
     pub fn fake_bce(&self, gc: &Cell, bg: u32) -> bool {
-        let has_bce = self.tty_ref().term.as_ref().is_some_and(|t| t.flag(TermCode::Bce));
+        let has_bce = self
+            .tty_ref()
+            .term
+            .as_ref()
+            .is_some_and(|t| t.flag(TermCode::Bce));
         if has_bce {
             return false;
         }
@@ -563,7 +616,12 @@ impl<'a> T<'a> {
         }
 
         if size <= 0 && self.flags() & tf::LINESIZED != 0 {
-            if self.tty_ref().line_sizes.as_ref().is_some_and(|v| v.iter().any(|&x| x > 0)) {
+            if self
+                .tty_ref()
+                .line_sizes
+                .as_ref()
+                .is_some_and(|v| v.iter().any(|&x| x > 0))
+            {
                 return;
             }
             self.tty().flags &= !tf::LINESIZED;
@@ -685,7 +743,11 @@ impl<'a> T<'a> {
             return;
         }
         if cx > sx.wrapping_sub(1) {
-            log_debug(&format!("tty_cursor: x too big {} > {}", cx, sx.wrapping_sub(1)));
+            log_debug(&format!(
+                "tty_cursor: x too big {} > {}",
+                cx,
+                sx.wrapping_sub(1)
+            ));
             cx = sx.wrapping_sub(1);
         }
 
@@ -707,7 +769,11 @@ impl<'a> T<'a> {
             }
 
             // Zero on the next line.
-            if cx == 0 && cy == thisy.wrapping_add(1) && thisy != rlower && (!use_margin || rleft == 0) {
+            if cx == 0
+                && cy == thisy.wrapping_add(1)
+                && thisy != rlower
+                && (!use_margin || rleft == 0)
+            {
                 self.putc(b'\r');
                 self.putc(b'\n');
                 return self.cursor_at(cx, cy);
@@ -754,7 +820,7 @@ impl<'a> T<'a> {
                     return self.cursor_at(cx, cy);
                 }
                 let change = thisy as i64 - cy as i64; // +ve up, -ve down
-                // VPA if the change is larger than absolute or would cross the region.
+                                                       // VPA if the change is larger than absolute or would cross the region.
                 if change.unsigned_abs() > cy as u64
                     || (change < 0 && cy as i64 - change > rlower as i64)
                     || (change > 0 && (cy as i64 - change) < rupper as i64)
@@ -808,7 +874,9 @@ impl<'a> T<'a> {
             if gc.link != 0 {
                 self.putcode_ss(TermCode::Hls, "", "");
             }
-            if gc.attr & attr::CHARSET != 0 && acs::needed(self.tty_ref().term.as_ref(), self.client_utf8()) {
+            if gc.attr & attr::CHARSET != 0
+                && acs::needed(self.tty_ref().term.as_ref(), self.client_utf8())
+            {
                 self.putcode(TermCode::Rmacs);
             }
             self.putcode(TermCode::Sgr0);
@@ -818,7 +886,13 @@ impl<'a> T<'a> {
     }
 
     /// A cell's attributes and colours (tty_attributes), after its defaults and the palette.
-    pub fn attributes(&mut self, gc: &Cell, defaults: &Cell, palette: Option<&Palette>, hl: Option<&Hyperlinks>) {
+    pub fn attributes(
+        &mut self,
+        gc: &Cell,
+        defaults: &Cell,
+        palette: Option<&Palette>,
+        hl: Option<&Hyperlinks>,
+    ) {
         let mut gc2 = *gc;
         if gc.flags & flag::NOPALETTE == 0 {
             if gc2.fg == 8 {
@@ -834,7 +908,9 @@ impl<'a> T<'a> {
             self.check_fg(palette, &mut gc2);
             self.check_bg(palette, &mut gc2);
             self.check_us(palette, &mut gc2);
-            let link = (gc2.link != 0).then(|| hl.and_then(|h| h.get(gc2.link))).flatten();
+            let link = (gc2.link != 0)
+                .then(|| hl.and_then(|h| h.get(gc2.link)))
+                .flatten();
             let pen = DrawPen {
                 attr: gc2.attr,
                 fg: gc2.fg,
@@ -853,7 +929,12 @@ impl<'a> T<'a> {
         // The same as the last: nothing.
         {
             let l = &self.tty_ref().last_cell;
-            if gc2.attr == l.attr && gc2.fg == l.fg && gc2.bg == l.bg && gc2.us == l.us && gc2.link == l.link {
+            if gc2.attr == l.attr
+                && gc2.fg == l.fg
+                && gc2.bg == l.bg
+                && gc2.us == l.us
+                && gc2.link == l.link
+            {
                 return;
             }
         }
@@ -928,7 +1009,9 @@ impl<'a> T<'a> {
         if changed & attr::OVERLINE != 0 {
             self.putcode(TermCode::Smol);
         }
-        if changed & attr::CHARSET != 0 && acs::needed(self.tty_ref().term.as_ref(), self.client_utf8()) {
+        if changed & attr::CHARSET != 0
+            && acs::needed(self.tty_ref().term.as_ref(), self.client_utf8())
+        {
             self.putcode(TermCode::Smacs);
         }
 
@@ -947,7 +1030,11 @@ impl<'a> T<'a> {
 
         // A default colour: without AX sgr0 (both to default), else each as needed.
         if colour_default(gc.fg) || colour_default(gc.bg) {
-            let ax = self.tty_ref().term.as_ref().is_some_and(|t| t.flag(TermCode::Ax));
+            let ax = self
+                .tty_ref()
+                .term
+                .as_ref()
+                .is_some_and(|t| t.flag(TermCode::Ax));
             if !ax {
                 self.reset();
             } else {
@@ -1178,7 +1265,13 @@ impl<'a> T<'a> {
     }
 
     /// The default attributes with background `bg` (tty_default_attributes).
-    pub fn default_attributes(&mut self, defaults: &Cell, palette: Option<&Palette>, bg: u32, hl: Option<&Hyperlinks>) {
+    pub fn default_attributes(
+        &mut self,
+        defaults: &Cell,
+        palette: Option<&Palette>,
+        bg: u32,
+        hl: Option<&Hyperlinks>,
+    ) {
         let mut gc = DEFAULT_CELL;
         gc.bg = bg as i32;
         self.attributes(&gc, defaults, palette, hl);
@@ -1213,7 +1306,11 @@ impl<'a> T<'a> {
     /// The parts of nx cells at px,py an overlay leaves visible (tty_check_overlay_range).
     pub fn check_overlay_range(&mut self, px: u32, py: u32, nx: u32) -> Vec<(u32, u32)> {
         let c = self.c;
-        let overlay = self.core.clients.get_mut(&c).and_then(|cl| cl.overlay.take());
+        let overlay = self
+            .core
+            .clients
+            .get_mut(&c)
+            .and_then(|cl| cl.overlay.take());
         let Some(overlay) = overlay else {
             return vec![(px, nx)];
         };
@@ -1230,11 +1327,19 @@ impl<'a> T<'a> {
 
     /// Whether one cell is visible past an overlay (tty_check_overlay).
     pub fn check_overlay(&mut self, px: u32, py: u32) -> bool {
-        self.check_overlay_range(px, py, 1).iter().any(|&(_, nx)| nx != 0)
+        self.check_overlay_range(px, py, 1)
+            .iter()
+            .any(|&(_, nx)| nx != 0)
     }
 
     /// Writes one cell (tty_cell).
-    pub fn cell(&mut self, gc: &Cell, defaults: &Cell, palette: Option<&Palette>, hl: Option<&Hyperlinks>) {
+    pub fn cell(
+        &mut self,
+        gc: &Cell,
+        defaults: &Cell,
+        palette: Option<&Palette>,
+        hl: Option<&Hyperlinks>,
+    ) {
         // Skip the last character if the terminal is stupid.
         {
             let noam = self.term_flags() & termf::NOAM != 0;
@@ -1351,7 +1456,11 @@ pub fn cursor_style(n: i32) -> CursorStyle {
 
 /// colour_split_rgb.
 pub fn split_rgb(c: i32) -> (u8, u8, u8) {
-    (((c >> 16) & 0xff) as u8, ((c >> 8) & 0xff) as u8, (c & 0xff) as u8)
+    (
+        ((c >> 16) & 0xff) as u8,
+        ((c >> 8) & 0xff) as u8,
+        (c & 0xff) as u8,
+    )
 }
 
 /// Base64 as b64_ntop writes it.
@@ -1359,12 +1468,24 @@ pub fn b64_encode(src: &[u8]) -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(4 * src.len().div_ceil(3));
     for chunk in src.chunks(3) {
-        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
         let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
         out.push(ALPHABET[(n >> 18) as usize & 63] as char);
         out.push(ALPHABET[(n >> 12) as usize & 63] as char);
-        out.push(if chunk.len() > 1 { ALPHABET[(n >> 6) as usize & 63] as char } else { '=' });
-        out.push(if chunk.len() > 2 { ALPHABET[n as usize & 63] as char } else { '=' });
+        out.push(if chunk.len() > 1 {
+            ALPHABET[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            ALPHABET[n as usize & 63] as char
+        } else {
+            '='
+        });
     }
     out
 }

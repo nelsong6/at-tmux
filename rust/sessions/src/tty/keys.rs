@@ -835,8 +835,6 @@ fn classify(core: &mut Core, c: ClientId, name: &str, buf: &[u8], m: &mut Mouse)
     if let Some(cl) = core.clients.get_mut(&c) {
         cl.tty.fg = fg;
         cl.tty.bg = bg;
-        cl.tty_fg = fg;
-        cl.tty_bg = bg;
     }
     match r {
         P::Yes(size) => {

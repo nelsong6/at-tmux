@@ -88,11 +88,23 @@ pub fn write(core: &mut Core, cmd: TtyCmd, ctx: &mut TtyCtx) {
 }
 
 /// tty_write for a screen its writer holds (a popup's or menu's), with its palette.
-pub fn write_screen(core: &mut Core, cmd: TtyCmd, ctx: &mut TtyCtx, s: &Screen, palette: Option<&Palette>) {
+pub fn write_screen(
+    core: &mut Core,
+    cmd: TtyCmd,
+    ctx: &mut TtyCtx,
+    s: &Screen,
+    palette: Option<&Palette>,
+) {
     write_with(core, cmd, ctx, Src::Given(s), palette);
 }
 
-fn write_with(core: &mut Core, cmd: TtyCmd, ctx: &mut TtyCtx, src: Src<'_>, palette: Option<&Palette>) {
+fn write_with(
+    core: &mut Core,
+    cmd: TtyCmd,
+    ctx: &mut TtyCtx,
+    src: Src<'_>,
+    palette: Option<&Palette>,
+) {
     let Some(set_client) = ctx.set_client else {
         return;
     };
@@ -143,7 +155,9 @@ struct Env<'s, 'p> {
 impl<'a> T<'a> {
     /// One command for this client (the cmdfn tty_write calls).
     pub fn run(&mut self, cmd: TtyCmd, ctx: &TtyCtx, src: Src<'_>, palette: Option<&Palette>) {
-        let hl = src.get(self.core).and_then(|s| s.hyperlinks.as_ref().map(|h| h.share()));
+        let hl = src
+            .get(self.core)
+            .and_then(|s| s.hyperlinks.as_ref().map(|h| h.share()));
         let e = Env { src, palette, hl };
         match cmd {
             TtyCmd::AlignmentTest => self.cmd_alignmenttest(ctx, &e),
@@ -297,7 +311,13 @@ impl<'a> T<'a> {
 
     /// The visible part of a pane area: (i, j, x, y, rx, ry) (tty_clamp_area).
     #[allow(clippy::type_complexity)]
-    fn clamp_area(ctx: &TtyCtx, px: u32, py: u32, nx: u32, ny: u32) -> Option<(u32, u32, u32, u32, u32, u32)> {
+    fn clamp_area(
+        ctx: &TtyCtx,
+        px: u32,
+        py: u32,
+        nx: u32,
+        ny: u32,
+    ) -> Option<(u32, u32, u32, u32, u32, u32)> {
         if !Self::is_visible(ctx, px, py, nx, ny) {
             return None;
         }
@@ -329,7 +349,13 @@ impl<'a> T<'a> {
     /// Clears part of a terminal row (tty_clear_line).
     fn clear_line(&mut self, defaults: &Cell, py: u32, px: u32, nx: u32, bg: u32) {
         let mut nx = nx;
-        log_debug(&format!("tty_clear_line: {}, {} at {},{}", self.name(), nx, px, py));
+        log_debug(&format!(
+            "tty_clear_line: {}, {} at {},{}",
+            self.name(),
+            nx,
+            px,
+            py
+        ));
 
         let mut lsx = self.tty_ref().sx;
         if super::get_line_size(self.tty_ref(), py) > 0 {
@@ -373,7 +399,13 @@ impl<'a> T<'a> {
     }
 
     fn clear_pane_line(&mut self, ctx: &TtyCtx, py: u32, px: u32, nx: u32, bg: u32) {
-        log_debug(&format!("tty_clear_pane_line: {}, {} at {},{}", self.name(), nx, px, py));
+        log_debug(&format!(
+            "tty_clear_pane_line: {}, {} at {},{}",
+            self.name(),
+            nx,
+            px,
+            py
+        ));
         if let Some((_, x, rx, ry)) = Self::clamp_line(ctx, px, py, nx) {
             self.clear_line(&ctx.defaults, ry, x, rx, bg);
         }
@@ -381,7 +413,14 @@ impl<'a> T<'a> {
 
     /// Clears an area (tty_clear_area): ED, DECFRA, scrolling it away, or line by line.
     fn clear_area(&mut self, defaults: &Cell, py: u32, ny: u32, px: u32, nx: u32, bg: u32) {
-        log_debug(&format!("tty_clear_area: {}, {},{} at {},{}", self.name(), nx, ny, px, py));
+        log_debug(&format!(
+            "tty_clear_area: {}, {},{} at {},{}",
+            self.name(),
+            nx,
+            ny,
+            px,
+            py
+        ));
         if nx == 0 || ny == 0 {
             return;
         }
@@ -398,20 +437,32 @@ impl<'a> T<'a> {
                 return;
             }
             // DECFRA on VT420s, if the background isn't default (it fails after SGR 0).
-            if self.term_flags() & termf::DECFRA != 0 && !crate::screen::colour::colour_default(bg as i32) {
+            if self.term_flags() & termf::DECFRA != 0
+                && !crate::screen::colour::colour_default(bg as i32)
+            {
                 let s = format!("\x1b[32;{};{};{};{}$x", py + 1, px + 1, py + ny, px + nx);
                 self.puts(s.as_bytes());
                 return;
             }
             // Full lines scroll away.
-            if px == 0 && px + nx >= sx && ny > 2 && self.has(TermCode::Csr) && self.has(TermCode::Indn) {
+            if px == 0
+                && px + nx >= sx
+                && ny > 2
+                && self.has(TermCode::Csr)
+                && self.has(TermCode::Indn)
+            {
                 self.region(py, py + ny - 1);
                 self.margin_off();
                 self.putcode_i(TermCode::Indn, ny as i32);
                 return;
             }
             // With margins any area scrolls away.
-            if nx > 2 && ny > 2 && self.has(TermCode::Csr) && self.use_margin() && self.has(TermCode::Indn) {
+            if nx > 2
+                && ny > 2
+                && self.has(TermCode::Csr)
+                && self.use_margin()
+                && self.has(TermCode::Indn)
+            {
                 self.region(py, py + ny - 1);
                 self.margin(px, px + nx - 1);
                 self.putcode_i(TermCode::Indn, ny as i32);
@@ -432,7 +483,12 @@ impl<'a> T<'a> {
 
     /// Draws a pane line again from its screen (tty_draw_pane), and what images it has.
     fn draw_pane(&mut self, ctx: &TtyCtx, e: &Env<'_, '_>, py: u32) {
-        log_debug(&format!("tty_draw_pane: {} {} {}", self.name(), py, ctx.bigger as i32));
+        log_debug(&format!(
+            "tty_draw_pane: {} {} {}",
+            self.name(),
+            py,
+            ctx.bigger as i32
+        ));
         let nx = ctx.sx;
         let (i, x, rx, ry) = if !ctx.bigger {
             (0, ctx.xoff, nx, ctx.yoff.wrapping_add(py))
@@ -482,7 +538,10 @@ impl<'a> T<'a> {
     fn margin_pane(&mut self, ctx: &TtyCtx) {
         self.margin(
             ctx.xoff.wrapping_sub(ctx.wox),
-            ctx.xoff.wrapping_add(ctx.sx).wrapping_sub(1).wrapping_sub(ctx.wox),
+            ctx.xoff
+                .wrapping_add(ctx.sx)
+                .wrapping_sub(1)
+                .wrapping_sub(ctx.wox),
         );
     }
 
@@ -509,7 +568,10 @@ impl<'a> T<'a> {
         {
             self.cursor_pane(ctx, cx, cy);
         } else {
-            log_debug(&format!("tty_cursor_pane_unless_wrap: will wrap at {},{}", t.cx, t.cy));
+            log_debug(&format!(
+                "tty_cursor_pane_unless_wrap: will wrap at {},{}",
+                t.cx, t.cy
+            ));
         }
     }
 
@@ -521,7 +583,11 @@ impl<'a> T<'a> {
 
     /// Insert or delete characters (tty_cmd_insertcharacter, tty_cmd_deletecharacter).
     fn cmd_character(&mut self, ctx: &TtyCtx, e: &Env<'_, '_>, insert: bool) {
-        let (code, code1) = if insert { (TermCode::Ich, TermCode::Ich1) } else { (TermCode::Dch, TermCode::Dch1) };
+        let (code, code1) = if insert {
+            (TermCode::Ich, TermCode::Ich1)
+        } else {
+            (TermCode::Dch, TermCode::Dch1)
+        };
         if ctx.bigger
             || (!self.full_width(ctx) && !self.cells_margin())
             || self.fake_bce(&ctx.defaults, ctx.bg)
@@ -551,7 +617,11 @@ impl<'a> T<'a> {
 
     /// Insert or delete lines (tty_cmd_insertline, tty_cmd_deleteline).
     fn cmd_line(&mut self, ctx: &TtyCtx, e: &Env<'_, '_>, insert: bool) {
-        let (code, code1) = if insert { (TermCode::Il, TermCode::Il1) } else { (TermCode::Dl, TermCode::Dl1) };
+        let (code, code1) = if insert {
+            (TermCode::Il, TermCode::Il1)
+        } else {
+            (TermCode::Dl, TermCode::Dl1)
+        };
         if ctx.bigger
             || (!self.full_width(ctx) && !self.cells_margin())
             || self.fake_bce(&ctx.defaults, ctx.bg)
@@ -768,10 +838,15 @@ impl<'a> T<'a> {
         let gcp = ctx.cell;
         let px = ctx.xoff.wrapping_add(ctx.ocx).wrapping_sub(ctx.wox);
         let py = ctx.yoff.wrapping_add(ctx.ocy).wrapping_sub(ctx.woy);
-        if !Self::is_visible(ctx, ctx.ocx, ctx.ocy, 1, 1) || (gcp.data.width == 1 && !self.check_overlay(px, py)) {
+        if !Self::is_visible(ctx, ctx.ocx, ctx.ocy, 1, 1)
+            || (gcp.data.width == 1 && !self.check_overlay(px, py))
+        {
             return;
         }
-        if self.hidden_text_line(e, ctx.ocy) || self.line_size_differs(ctx, e, ctx.ocy) || ctx.num == 2 {
+        if self.hidden_text_line(e, ctx.ocy)
+            || self.line_size_differs(ctx, e, ctx.ocy)
+            || ctx.num == 2
+        {
             self.draw_pane(ctx, e, ctx.ocy);
             return;
         }
@@ -828,7 +903,8 @@ impl<'a> T<'a> {
 
         if ctx.bigger
             && (ctx.xoff.wrapping_add(ctx.ocx) < ctx.wox
-                || ctx.xoff.wrapping_add(ctx.ocx).wrapping_add(ctx.num) > ctx.wox.wrapping_add(ctx.wsx))
+                || ctx.xoff.wrapping_add(ctx.ocx).wrapping_add(ctx.num)
+                    > ctx.wox.wrapping_add(ctx.wsx))
         {
             let noam = self.term_flags() & termf::NOAM != 0;
             let full = self.full_width(ctx);
@@ -908,7 +984,11 @@ impl<'a> T<'a> {
     }
 
     fn dialect_speaks(&self) -> bool {
-        self.core.registry.dialect.as_ref().is_some_and(|d| (d.speaks)(self.core, self.c))
+        self.core
+            .registry
+            .dialect
+            .as_ref()
+            .is_some_and(|d| (d.speaks)(self.core, self.c))
     }
 
     /// Places cells of a picture through the dialect (draw_dialect_place).
@@ -943,7 +1023,9 @@ impl<'a> T<'a> {
 
         if self.cells() {
             if im.pixels.is_some() {
-                if let Some((i, j, x, y, rx, ry)) = Self::clamp_area(ctx, cx, cy, im.pcols, im.prows) {
+                if let Some((i, j, x, y, rx, ry)) =
+                    Self::clamp_area(ctx, cx, cy, im.pcols, im.prows)
+                {
                     self.dialect_place(&im, x, y, i, j, rx, ry);
                 }
             }
@@ -960,7 +1042,10 @@ impl<'a> T<'a> {
         let Some((i, j, x, y, rx, ry)) = Self::clamp_area(ctx, cx, cy, sx, sy) else {
             return;
         };
-        log_debug(&format!("tty_cmd_sixelimage: clamping to {},{}-{},{}", i, j, rx, ry));
+        log_debug(&format!(
+            "tty_cmd_sixelimage: clamping to {},{}-{},{}",
+            i, j, rx, ry
+        ));
 
         if fallback {
             let text = im.fallback.clone().unwrap_or_default();
@@ -972,7 +1057,11 @@ impl<'a> T<'a> {
 
     /// An image's bytes at x,y (tty_put_image).
     fn put_image(&mut self, data: &[u8], x: u32, y: u32) {
-        log_debug(&format!("tty_put_image: {} bytes: {}", data.len(), String::from_utf8_lossy(data)));
+        log_debug(&format!(
+            "tty_put_image: {} bytes: {}",
+            data.len(),
+            String::from_utf8_lossy(data)
+        ));
         self.region_off();
         self.margin_off();
         self.cursor(x, y);
@@ -1072,7 +1161,13 @@ pub fn draw_images(core: &mut Core, c: ClientId, wp: PaneId) {
         let s = Src::Pane(wp);
         let serials: Vec<(u32, u32, u32)> = s
             .get(core)
-            .map(|sc| sc.images.images.iter().map(|im| (im.px, im.py, im.serial)).collect())
+            .map(|sc| {
+                sc.images
+                    .images
+                    .iter()
+                    .map(|im| (im.px, im.py, im.serial))
+                    .collect()
+            })
             .unwrap_or_default();
         let sc = s.get(core);
         (

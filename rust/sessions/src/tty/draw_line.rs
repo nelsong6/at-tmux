@@ -28,7 +28,15 @@ enum State {
 
 impl<'a> T<'a> {
     /// Clears part of a line while drawing it (tty_draw_line_clear).
-    fn draw_line_clear(&mut self, px: u32, py: u32, nx: u32, defaults: &Cell, bg: u32, wrapped: bool) {
+    fn draw_line_clear(
+        &mut self,
+        px: u32,
+        py: u32,
+        nx: u32,
+        defaults: &Cell,
+        bg: u32,
+        wrapped: bool,
+    ) {
         if nx == 0 {
             return;
         }
@@ -89,7 +97,10 @@ impl<'a> T<'a> {
         palette: Option<&Palette>,
     ) {
         let (mut px, mut nx, mut atx) = (px, nx, atx);
-        log_debug(&format!("tty_draw_line: px={} py={} nx={} atx={} aty={}", px, py, nx, atx, aty));
+        log_debug(&format!(
+            "tty_draw_line: px={} py={} nx={} atx={} aty={}",
+            px, py, nx, atx, aty
+        ));
 
         // Nothing past the end of the terminal (TMUX-250: a whole line passes UINT_MAX).
         let tsx = self.tty_ref().sx;
@@ -103,19 +114,22 @@ impl<'a> T<'a> {
             return;
         }
 
-        let Some((ssx, line_size, cellsize, prev_wrapped, hl, cursor)) = s.get(self.core).map(|sc| {
-            let gd = &sc.grid;
-            let gl = gd.get_line(gd.hsize + py);
-            let prev = py != 0 && gd.get_line(gd.hsize + py - 1).flags & line_flag::WRAPPED != 0;
-            (
-                sc.size_x(),
-                gl.flags & line_flag::SIZE,
-                gl.cellsize(),
-                prev,
-                sc.hyperlinks.as_ref().map(|h| h.share()),
-                ScreenCursor::of(sc),
-            )
-        }) else {
+        let Some((ssx, line_size, cellsize, prev_wrapped, hl, cursor)) =
+            s.get(self.core).map(|sc| {
+                let gd = &sc.grid;
+                let gl = gd.get_line(gd.hsize + py);
+                let prev =
+                    py != 0 && gd.get_line(gd.hsize + py - 1).flags & line_flag::WRAPPED != 0;
+                (
+                    sc.size_x(),
+                    gl.flags & line_flag::SIZE,
+                    gl.cellsize(),
+                    prev,
+                    sc.hyperlinks.as_ref().map(|h| h.share()),
+                    ScreenCursor::of(sc),
+                )
+            })
+        else {
             return;
         };
         let hl: Option<Hyperlinks> = hl;
@@ -167,9 +181,12 @@ impl<'a> T<'a> {
         ));
 
         let cell_at = |t: &T<'_>, x: u32| -> Cell {
-            s.get(t.core).map_or(DEFAULT_CELL, |sc| sc.grid.view_get_cell(x, py))
+            s.get(t.core)
+                .map_or(DEFAULT_CELL, |sc| sc.grid.view_get_cell(x, py))
         };
-        let select = |t: &T<'_>, gc: &Cell| -> Option<Cell> { s.get(t.core).and_then(|sc| sc.select_cell(gc)) };
+        let select = |t: &T<'_>, gc: &Cell| -> Option<Cell> {
+            s.get(t.core).and_then(|sc| sc.select_cell(gc))
+        };
 
         // Padding at the start: a wide character was cut. Clear it.
         let mut cx = 0;
@@ -215,7 +232,8 @@ impl<'a> T<'a> {
         let mut wrapped = false;
         if !cfg!(windows) {
             let t = self.tty_ref();
-            if py != 0 && atx == 0 && t.cx != UNKNOWN && t.cx >= t.sx && nx == t.sx && prev_wrapped {
+            if py != 0 && atx == 0 && t.cx != UNKNOWN && t.cx >= t.sx && nx == t.sx && prev_wrapped
+            {
                 wrapped = true;
             }
         }
@@ -308,7 +326,14 @@ impl<'a> T<'a> {
             if next != current {
                 if current == State::Empty {
                     self.attributes(&last, defaults, palette, hl.as_ref());
-                    self.draw_line_clear(atx + last_i, aty, i - last_i, defaults, last.bg as u32, wrapped);
+                    self.draw_line_clear(
+                        atx + last_i,
+                        aty,
+                        i - last_i,
+                        defaults,
+                        last.bg as u32,
+                        wrapped,
+                    );
                     wrapped = false;
                 } else if next != State::Same && !buf.is_empty() {
                     self.attributes(&last, defaults, palette, hl.as_ref());
