@@ -827,9 +827,12 @@ pub fn job_spawn(
 pub fn terminate(p: &ordos_platform::process::Started) {
     p.job.kill();
 }
-/// win32_pty_hangup: the console's reading ends with the process.
+/// win32_pty_hangup: the console's reading ends with the process. Its program has exited, so
+/// the console is let go and its output ends once what it left is read; until then the job
+/// stays dead and never completes (a palette's or popup's program exited and its popup stayed
+/// open, its pick never run).
 pub fn pty_hangup(pty: &mut ordos_platform::pty::Pty) {
-    let _ = pty;
+    pty.hangup();
 }
 /// bufferevent_write on a job's stdin; without JOB_KEEPWRITE its stdin is closed once what was
 /// written has gone (job_write_callback's shutdown).
