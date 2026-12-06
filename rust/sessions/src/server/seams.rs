@@ -598,7 +598,8 @@ pub fn queue_callback(
 fn callback_name(f: fn(&mut Core, &mut Item) -> CmdResult) -> &'static str {
     let done: fn(&mut Core, &mut Item) -> CmdResult = super::dispatch::command_done;
     if f as usize == done as usize {
-        "command_done"
+        // The name S5 looks for to tell a command that only waits (cmdq_waits_last).
+        crate::commands::outside::COMMAND_DONE
     } else {
         "server"
     }
