@@ -751,6 +751,10 @@ pub fn lost(core: &mut Core, c: ClientId) {
         }
         cl.tty.backend = None;
     }
+    // Out of the list; held until its last reference goes.
+    if let Some(cl) = core.clients.remove(&c) {
+        core.server.dead.insert(c, cl);
+    }
     unref(core, c);
     seams::recalculate_sizes(core);
     super::fns::check_unattached(core);
@@ -760,7 +764,13 @@ pub fn lost(core: &mut Core, c: ClientId) {
 /// Drops a reference; the last frees the client once this pass is over
 /// (server_client_unref, server_client_free).
 pub fn unref(core: &mut Core, c: ClientId) {
-    let Some(cl) = client_mut(core, c) else { return };
+    let cl = match core.clients.get_mut(&c) {
+        Some(cl) => cl,
+        None => match core.server.dead.get_mut(&c) {
+            Some(cl) => cl,
+            None => return,
+        },
+    };
     crate::log_debug!("unref client {} ({} references)", c.0, cl.references);
     cl.references = cl.references.saturating_sub(1);
     if cl.references == 0 {
@@ -772,9 +782,9 @@ pub fn unref(core: &mut Core, c: ClientId) {
 pub fn free_unreferenced(core: &mut Core) {
     for c in std::mem::take(&mut core.server.freed) {
         seams::queue_free(core, c);
-        if core.clients.get(&c).is_some_and(|cl| cl.references == 0) {
+        if core.server.dead.get(&c).is_some_and(|cl| cl.references == 0) {
             crate::log_debug!("free client {}", c.0);
-            core.clients.remove(&c);
+            core.server.dead.remove(&c);
             core.server.sources.retain(|_, v| *v != c);
             core.server.key_events.remove(&c);
         }
@@ -1420,6 +1430,216 @@ pub fn menu(
         return Err(());
     }
     seams::menu_centred(core, c, title, lines, choice)
+}
+
+/// A client by number, one held past its end included (client_by_id).
+pub fn by_id(core: &Core, c: ClientId) -> Option<&Client> {
+    core.clients.get(&c).or_else(|| core.server.dead.get(&c))
+}
+
+/// The client named `name` (client_find).
+pub fn find(core: &Core, name: &str) -> Option<ClientId> {
+    core.clients.values().find(|c| c.name == name).map(|c| c.id)
+}
+
+/// The client a command with none acts for (client_best: cmd_find_best_client).
+pub fn best(core: &Core) -> Option<ClientId> {
+    seams::find_best_client(core)
+}
+
+/// A message on a client's status line until a key (client_show_message).
+pub fn show_message(core: &mut Core, c: ClientId, text: &str) {
+    if core.clients.contains_key(&c) {
+        seams::status_message_set_with(core, c, -1, true, false, false, text);
+    }
+}
+
+/// A message on a client's status line, as status_message_set takes it (client_status_message).
+pub fn status_message(
+    core: &mut Core,
+    c: ClientId,
+    delay: i32,
+    ignore_styles: bool,
+    ignore_keys: bool,
+    no_freeze: bool,
+    text: &str,
+) {
+    if core.clients.contains_key(&c) {
+        seams::status_message_set_with(core, c, delay, ignore_styles, ignore_keys, no_freeze, text);
+    }
+}
+
+/// Why a client is leaving (enum client_leaving).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Leaving {
+    /// Its session ended, or other: the exit message, if any.
+    SessionEnded(Option<String>),
+    ServerEnded,
+    Replaced,
+    /// Detached, from the session named.
+    Detached(Option<String>),
+}
+
+/// Why a client is leaving (client_leaving).
+pub fn leaving(core: &Core, c: ClientId) -> Leaving {
+    let Some(cl) = by_id(core, c) else { return Leaving::SessionEnded(None) };
+    match cl.exit_type {
+        ExitType::Shutdown => Leaving::ServerEnded,
+        ExitType::Replaced => Leaving::Replaced,
+        ExitType::Detach => Leaving::Detached(cl.exit_session.clone()),
+        ExitType::Return => Leaving::SessionEnded(cl.exit_message.clone()),
+    }
+}
+
+/// Holds a client past its end, so its number still finds it (client_hold).
+pub fn hold(core: &mut Core, c: ClientId) {
+    if let Some(cl) = core.clients.get_mut(&c) {
+        cl.references += 1;
+    } else if let Some(cl) = core.server.dead.get_mut(&c) {
+        cl.references += 1;
+    }
+}
+
+/// Lets a held client go (client_release).
+pub fn release(core: &mut Core, c: ClientId) {
+    unref(core, c);
+}
+
+pub fn is_dead(core: &Core, c: ClientId) -> bool {
+    by_id(core, c).is_none_or(|cl| cl.has(CLIENT_DEAD))
+}
+pub fn is_tool(core: &Core, c: ClientId) -> bool {
+    by_id(core, c).is_some_and(|cl| cl.has(CLIENT_TOOL))
+}
+pub fn is_identified(core: &Core, c: ClientId) -> bool {
+    by_id(core, c).is_some_and(|cl| cl.has(CLIENT_CELLS | CLIENT_IDENTIFIED))
+}
+pub fn is_window(core: &Core, c: ClientId) -> bool {
+    by_id(core, c).is_some_and(|cl| cl.has(CLIENT_CELLS))
+}
+pub fn is_focused(core: &Core, c: ClientId) -> bool {
+    by_id(core, c).is_some_and(|cl| cl.has(CLIENT_FOCUSED))
+}
+pub fn is_attached(core: &Core, c: ClientId) -> bool {
+    by_id(core, c).is_some_and(|cl| cl.has(CLIENT_ATTACHED))
+}
+pub fn is_exiting(core: &Core, c: ClientId) -> bool {
+    by_id(core, c).is_some_and(|cl| cl.has(CLIENT_EXIT))
+}
+pub fn is_low_trust(core: &Core, c: ClientId) -> bool {
+    by_id(core, c).is_some_and(|cl| cl.has(CLIENT_LOWTRUST))
+}
+
+/// Tells a client to exit (client_exit).
+pub fn exit(core: &mut Core, c: ClientId) {
+    if let Some(cl) = client_mut(core, c) {
+        cl.flags |= CLIENT_EXIT;
+    }
+}
+
+/// A connection is a tool's, named after its process (client_become_tool).
+pub fn become_tool(core: &mut Core, c: ClientId, pid: u32) {
+    let Some(cl) = client_mut(core, c) else { return };
+    cl.flags |= CLIENT_TOOL | CLIENT_UTF8;
+    cl.pid = Some(pid);
+    cl.ttyname = String::new();
+    cl.name = format!("tool-{pid}");
+    crate::log_debug!("client {} is a tool ({})", c.0, cl.name);
+}
+
+/// A tool's name again from its process, after the move (client_rename_tool).
+pub fn rename_tool(core: &mut Core, c: ClientId) {
+    let Some(cl) = client_mut(core, c) else { return };
+    cl.name = format!("tool-{}", cl.pid.unwrap_or(0));
+}
+
+pub fn set_cwd(core: &mut Core, c: ClientId, cwd: &str) {
+    if let Some(cl) = client_mut(core, c) {
+        cl.cwd = Some(PathBuf::from(cwd));
+    }
+}
+
+/// The live client of a process, a window's only if asked (client_of_process).
+pub fn of_process(core: &Core, pid: u32, window: bool) -> Option<ClientId> {
+    core.clients
+        .values()
+        .find(|c| (!window || c.has(CLIENT_CELLS)) && !c.has(CLIENT_DEAD) && c.pid == Some(pid))
+        .map(|c| c.id)
+}
+
+/// Its current tab's active pane (client_active_pane).
+pub fn active_pane(core: &Core, c: ClientId) -> Option<PaneId> {
+    let s = by_id(core, c)?.session?;
+    core.tab(core.session(s)?.current_tab()?)?.active
+}
+
+/// Its current tab (client_tab).
+pub fn tab(core: &Core, c: ClientId) -> Option<TabId> {
+    core.session(by_id(core, c)?.session?)?.current_tab()
+}
+
+/// The piece that knows a client's caller's pane (client_caller_register).
+pub fn caller_register(core: &mut Core, f: fn(&Core, ClientId) -> Option<PaneId>) {
+    core.server.caller = Some(f);
+}
+
+/// The pane a client's caller runs in, if a piece knows (client_caller_pane).
+pub fn caller_pane(core: &Core, c: ClientId) -> Option<PaneId> {
+    core.server.caller.and_then(|f| f(core, c))
+}
+
+/// Every client in the list, in order (client_list): held ones are not in it.
+pub fn list(core: &Core) -> Vec<ClientId> {
+    core.clients.keys().copied().collect()
+}
+
+/// The tab's offset and size in the client (client_tab_view).
+pub fn tab_view(core: &Core, c: ClientId) -> (u32, u32, u32, u32) {
+    if by_id(core, c).is_none() {
+        return (0, 0, 0, 0);
+    }
+    seams::tty_window_offset(core, c)
+}
+
+/// The status rows above its tab (client_rows_above).
+pub fn rows_above(core: &Core, c: ClientId) -> u32 {
+    let Some(s) = by_id(core, c).and_then(|cl| cl.session) else { return 0 };
+    let mut lines = seams::status_at_line(core, c).1;
+    if seams::status_message_active(core, c) || seams::status_prompt_active(core, c) {
+        lines = lines.max(1);
+    }
+    if lines != 0 && seams::session_option_number(core, s, "status-position") == 0 {
+        return lines;
+    }
+    0
+}
+
+/// Presses a key by name on a client, as its root table binds it (client_press).
+pub fn press(core: &mut Core, c: ClientId, keyname: &str) {
+    if !core.clients.contains_key(&c) {
+        return;
+    }
+    let Some(key) = crate::keys::key_from_name(keyname) else { return };
+    let bound = core
+        .bindings
+        .tables
+        .get("root")
+        .is_some_and(|t| t.bindings.contains_key(&key));
+    if bound {
+        seams::key_bindings_press(core, c, key);
+    }
+}
+
+/// When a client was last used, in microseconds since the epoch (client_activity).
+pub fn activity(core: &Core, c: ClientId) -> u64 {
+    by_id(core, c)
+        .map(|cl| {
+            cl.activity_wall
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_micros() as u64)
+                .unwrap_or(0)
+        })
+        .unwrap_or(0)
 }
 
 #[cfg(test)]
