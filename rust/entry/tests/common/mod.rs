@@ -27,7 +27,19 @@ impl World {
         World::start_with(test, &["-v"])
     }
 
+    /// A world whose sessions role is another build's (`exe`, an installed release run from its
+    /// own folder), started with the same isolation; everything after the start is this
+    /// build's command line, as `tmux` gives it.
+    #[allow(dead_code)]
+    pub fn start_from(test: &str, exe: &std::path::Path) -> World {
+        World::start_exe(test, &[], Some(exe))
+    }
+
     fn start_with(test: &str, flags: &[&str]) -> World {
+        World::start_exe(test, flags, None)
+    }
+
+    fn start_exe(test: &str, flags: &[&str], exe: Option<&std::path::Path>) -> World {
         let name = format!("att55-{test}-{}", std::process::id());
         let dir = std::env::temp_dir().join(&name);
         std::fs::create_dir_all(&dir).unwrap();
@@ -60,7 +72,12 @@ impl World {
         if cfg!(windows) {
             args.extend(["ping.exe", "-t", "localhost"]);
         }
-        let out = world.tmux(&args);
+        let out = match exe {
+            Some(exe) => world.command_of(exe, &args),
+            None => world.command(&args),
+        }
+        .output()
+        .expect("the build's file");
         assert!(
             out.status.success(),
             "new-session: {}",
@@ -77,7 +94,12 @@ impl World {
 
     /// World::tmux's command line, to start rather than run to its end.
     pub fn command(&self, args: &[&str]) -> Command {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_ordos-dev"));
+        self.command_of(std::path::Path::new(env!("CARGO_BIN_EXE_ordos-dev")), args)
+    }
+
+    /// World::command with another build's file (`exe`): its command line, the same isolation.
+    pub fn command_of(&self, exe: &std::path::Path, args: &[&str]) -> Command {
+        let mut cmd = Command::new(exe);
         // ATT55_LOG=1 keeps the world's folder with the server's -vv logs in it.
         if std::env::var_os("ATT55_LOG").is_some() {
             cmd.arg("-vv");

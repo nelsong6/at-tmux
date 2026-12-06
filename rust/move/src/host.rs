@@ -170,6 +170,8 @@ pub trait Host {
     fn pane_exists(&self, pane: PaneId) -> bool;
     fn pane_destroy(&mut self, pane: PaneId);
     fn server_option(&self, name: &str) -> Option<String>;
+    /// option_server_set: a server string option (a user option, `@...`, made if missing).
+    fn set_server_option(&mut self, name: &str, value: &str);
     fn remove_server_option(&mut self, name: &str);
 
     // ---- clients (S6, S8b)

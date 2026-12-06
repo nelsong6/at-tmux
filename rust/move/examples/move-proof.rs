@@ -67,9 +67,10 @@ fn read(data: &[u8], out: &mut String) -> Result<String, String> {
         if p.name == "move" {
             let mut w = world::World::default();
             let mut r = ordos_sessions::restore::handover::Reader::new(p.data);
-            ordos_move::part::read(&mut r, &mut w)?;
+            ordos_move::part::read(&mut r, &mut w, p.version)?;
             let _ = writeln!(out, "move id {:?}", w.carried_id);
             let _ = writeln!(out, "move window {:?}", w.carried_window);
+            let _ = writeln!(out, "move pendings {:?}", w.carried_pendings);
             match w.carried_answer.as_deref() {
                 None => {
                     let _ = writeln!(out, "move answer none");

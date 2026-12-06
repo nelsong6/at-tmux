@@ -54,10 +54,13 @@ pub enum Tell {
     NoticeChoice,
     /// An old window has ended: the windows waiting for it start (move_start_ended).
     StartEnded,
+    /// A dead pane whose role came to nothing goes, once its end is done with
+    /// (move_pane_gone's event_once).
+    PaneGone,
 }
 
 impl Tell {
-    const ALL: [Tell; 9] = [
+    const ALL: [Tell; 10] = [
         Tell::Up,
         Tell::Restart,
         Tell::MoverEnded,
@@ -67,8 +70,16 @@ impl Tell {
         Tell::NoticeTimer,
         Tell::NoticeChoice,
         Tell::StartEnded,
+        Tell::PaneGone,
     ];
 }
+
+/// The panes whose remain-on-exit a move has set, each with the value it had before (+ 1), as
+/// this server option's lines ("<pane>\t<remain>"), which the sessions part carries across a
+/// hand-over (MOVE_REMAIN). A pane a move marked is told apart from one a person set, so the
+/// build that takes over puts back what a move it doesn't carry left set (remain_restore,
+/// ORD-64); a pane already marked keeps the value from before any move.
+pub const MOVE_REMAIN: &str = "@ordos-move-remain";
 
 /// A token: what it tells in the top byte of 32 bits, whose number below (so a timer's fits
 /// a Source::Timer's n).
@@ -115,6 +126,9 @@ pub struct Pending {
     pub old_words: Vec<String>,
     pub new_pid: u32,
     pub new_id: u64,
+    /// A role that moves itself outside panes: the instance its successor starts in, which the
+    /// new build watches once it has the move.
+    pub inst: u64,
     /// Its old copy is starting again.
     pub restoring: bool,
     /// A window not started yet.
@@ -131,6 +145,8 @@ pub struct Pending {
     pub exit: i64,
     pub output: String,
     pub done: bool,
+    /// Its pane is as it was.
+    pub back: bool,
 }
 
 /// A move in progress (struct move_run): waiting for its windows' notices, then finished.
@@ -156,8 +172,13 @@ pub struct Run {
     pub in_exec: bool,
     /// A check is due.
     pub scheduled: bool,
-    /// After the sessions role's move.
-    pub continued: bool,
+    /// Answered already, its roles that move themselves still pending (ORD-46): the command's
+    /// answer, or the sessions role's move, waited for none of them. Its answer is the last
+    /// move's (World::last), or its own (`m`) once a later move has replaced that (`owns_m`).
+    /// The C's `dead` (a run freed with a check due) has no counterpart: a check finds its run
+    /// by number, and a run gone is not found.
+    pub trailing: bool,
+    pub owns_m: bool,
 }
 
 /// A changed window's notice: the sessions role's own menu on that window (move_notice).
@@ -204,6 +225,9 @@ pub struct World {
     pub carried_id: Option<String>,
     pub carried_answer: Option<String>,
     pub carried_window: Option<String>,
+    /// The roles that move themselves the handing run carried, as the old build handed them
+    /// over (pendings_text's lines).
+    pub carried_pendings: Option<String>,
     pub runs: Vec<Run>,
     pub notices: Vec<Notice>,
     pub startings: Vec<(u32, Starting)>,
@@ -211,8 +235,18 @@ pub struct World {
     /// The last move's number and answer, and whether it is whole.
     pub last: Option<(u64, MoveAnswer)>,
     pub last_done: bool,
+    /// Nothing of it is pending but roles that move themselves at their own moment, which
+    /// wait-move doesn't wait for (ORD-46): it answers what it has, those roles pending, and a
+    /// later wait-move what has come since.
+    pub last_settled: bool,
     /// This build has handed its move to the conductor, which hasn't failed.
     pub handing_over: bool,
+    /// The run (by number) whose sessions role is being handed over with roles that move
+    /// themselves still pending: they are watched here until the hand-over, and the move's
+    /// part carries them to the new build (part::MovePart's save).
+    pub handing_run: Option<u32>,
+    /// Dead panes to go once their end is done with (move_pane_gone), by timer number.
+    pub gone: Vec<(u32, PaneId)>,
     /// Windows the move has decided to start and not started yet.
     pub windows_coming: u32,
     /// The sessions role's own move, for the conductor once this call returns
@@ -235,6 +269,76 @@ impl World {
         self.runs.iter().enumerate().find_map(|(ri, r)| {
             r.pendings.iter().position(|p| p.n == n).map(|pi| (ri, pi))
         })
+    }
+
+    /// The answer run ri completes: its own, or, trailing without one of its own, the last
+    /// move's (the C's run->m pointing at move_last).
+    fn answer_of(&mut self, ri: usize) -> &mut MoveAnswer {
+        let run = &self.runs[ri];
+        if run.trailing && !run.owns_m && self.last.is_some() {
+            return &mut self.last.as_mut().unwrap().1;
+        }
+        &mut self.runs[ri].m
+    }
+}
+
+/// The value from before a move pane had (+ 1), or 0 when no move marked it
+/// (move_remain_marked).
+fn remain_marked(host: &dyn Host, pane: PaneId) -> i64 {
+    let Some(text) = host.server_option(MOVE_REMAIN) else { return 0 };
+    for line in text.split('\n') {
+        if let Some((p, rest)) = mark_line(line) {
+            if p == pane.0 as u64 {
+                return leading_number(rest);
+            }
+        }
+    }
+    0
+}
+
+/// A mark line's pane and what follows its tab, as strtoul and the C's check of the tab read
+/// it.
+fn mark_line(line: &str) -> Option<(u64, &str)> {
+    let digits = line.chars().take_while(|c| c.is_ascii_digit()).count();
+    let rest = line[digits..].strip_prefix('\t')?;
+    Some((line[..digits].parse().unwrap_or(0), rest))
+}
+
+/// Sets or (remain 0) drops pane's mark (move_remain_mark).
+fn remain_mark(host: &mut dyn Host, pane: PaneId, remain: i64) {
+    let mut out = String::new();
+    if let Some(text) = host.server_option(MOVE_REMAIN) {
+        for line in text.split_inclusive('\n') {
+            if mark_line(line).is_some_and(|(p, _)| p == pane.0 as u64) {
+                continue;
+            }
+            out.push_str(line);
+        }
+    }
+    if remain != 0 {
+        out.push_str(&format!("{}\t{remain}\n", pane.0));
+    }
+    if out.is_empty() {
+        host.remove_server_option(MOVE_REMAIN);
+    } else {
+        host.set_server_option(MOVE_REMAIN, &out);
+    }
+}
+
+/// enum started_readiness's numbers, as the move's part writes them.
+fn readiness_number(r: Readiness) -> i64 {
+    match r {
+        Readiness::Started => 0,
+        Readiness::Told => 1,
+        Readiness::Connected => 2,
+    }
+}
+
+fn readiness_from_number(n: i64) -> Readiness {
+    match n {
+        1 => Readiness::Told,
+        2 => Readiness::Connected,
+        _ => Readiness::Started,
     }
 }
 
@@ -432,12 +536,18 @@ impl World {
     }
 
     /// A pending role (move_pending_add): a pane's new copy that dies leaves the pane, for
-    /// its old copy.
+    /// its old copy. A pane an earlier move still marks keeps its value from before.
     fn pending_add(&mut self, host: &mut dyn Host, ri: usize, r: &Running, kind: Kind, readiness: Readiness) -> usize {
         let n = self.number();
         let mut remain = 0;
         if let Some(pane) = r.pane {
-            remain = host.pane_number(pane, "remain-on-exit");
+            let marked = remain_marked(host, pane);
+            if marked != 0 {
+                remain = marked - 1;
+            } else {
+                remain = host.pane_number(pane, "remain-on-exit");
+                remain_mark(host, pane, remain + 1);
+            }
             host.set_pane_number(pane, "remain-on-exit", 1);
         }
         let run = &mut self.runs[ri];
@@ -453,6 +563,7 @@ impl World {
             old_words: r.words.clone(),
             new_pid: 0,
             new_id: 0,
+            inst: 0,
             restoring: false,
             coming: false,
             lost: false,
@@ -463,6 +574,7 @@ impl World {
             exit: 0,
             output: String::new(),
             done: false,
+            back: false,
         });
         run.pending += 1;
         run.pendings.len() - 1
@@ -488,11 +600,64 @@ impl World {
         self.runs[ri].pendings[pi].done = true;
         Self::unwatch(host, self.runs[ri].pendings[pi].n);
         self.window_came(host, ri, pi);
-        let run = &mut self.runs[ri];
-        let (role, pid) = (run.pendings[pi].role.clone(), run.pendings[pi].pid);
-        outcome_of(host, run.item, &mut run.m, &role, pid, o, reason, exit, output, new_pid, restored);
-        run.pending -= 1;
+        let run = &self.runs[ri];
+        let (item, role, pid) = (run.item, run.pendings[pi].role.clone(), run.pendings[pi].pid);
+        outcome_of(host, item, self.answer_of(ri), &role, pid, o, reason, exit, output, new_pid, restored);
+        self.pane_back(host, ri, pi);
+        self.runs[ri].pending -= 1;
         self.check_later(host, ri);
+    }
+
+    /// Whether a pending role other than (ri, pi), not yet answered, holds pane; a run being
+    /// freed (`freeing`, out of the C's list by then) holds nothing (move_pane_held).
+    fn pane_held(&self, pane: PaneId, ri: usize, pi: usize, freeing: Option<usize>) -> bool {
+        self.runs.iter().enumerate().any(|(rj, run)| {
+            Some(rj) != freeing
+                && run
+                    .pendings
+                    .iter()
+                    .enumerate()
+                    .any(|(pj, p)| (rj, pj) != (ri, pi) && p.pane == Some(pane) && !p.done)
+        })
+    }
+
+    /// The pane of pending (ri, pi) as it was before the move, once it is answered
+    /// (move_pane_back): its remain-on-exit put back and its mark dropped (a pane another
+    /// move still holds keeps what that one set), and, dead with nothing running again where
+    /// it would have gone, the pane goes. Done as each role is answered, not when the move
+    /// ends: a move may go on for long after (a role that never answers).
+    fn pane_back(&mut self, host: &mut dyn Host, ri: usize, pi: usize) {
+        let mp = &mut self.runs[ri].pendings[pi];
+        let Some(pane) = mp.pane else { return };
+        if mp.back {
+            return;
+        }
+        mp.back = true;
+        let (remain, lost) = (mp.remain, mp.lost);
+        if !host.pane_exists(pane) {
+            remain_mark(host, pane, 0);
+            return;
+        }
+        if self.pane_held(pane, ri, pi, None) {
+            return;
+        }
+        remain_mark(host, pane, 0);
+        host.set_pane_number(pane, "remain-on-exit", remain);
+        if lost && host.pane_is_exited(pane) && remain == 0 {
+            let n = self.number();
+            self.gone.push((n, pane));
+            host.timer(token(Tell::PaneGone, n), Duration::ZERO);
+        }
+    }
+
+    /// A dead pane whose role came to nothing goes, once its end is done with
+    /// (move_pane_gone).
+    fn pane_gone(&mut self, host: &mut dyn Host, n: u32) {
+        let Some(i) = self.gone.iter().position(|(k, _)| *k == n) else { return };
+        let (_, pane) = self.gone.remove(i);
+        if host.pane_exists(pane) && host.pane_is_exited(pane) {
+            host.pane_destroy(pane);
+        }
     }
 
     /// The old copy's outcome: the move answers failed, with the new copy's why
@@ -806,21 +971,72 @@ impl World {
         }
     }
 
-    /// Forgets every pending role of a run, each pane's remain-on-exit as it was
-    /// (move_pendings_free); a pane dead with nothing running again goes as it would have.
+    /// Forgets every pending role of a run that is going (move_pendings_free): one not
+    /// answered (the move ended first) has its pane put back now, unless another move holds it.
     fn pendings_free(&mut self, host: &mut dyn Host, ri: usize) {
         for pi in 0..self.runs[ri].pendings.len() {
             Self::unwatch(host, self.runs[ri].pendings[pi].n);
             self.window_came(host, ri, pi);
-            let mp = &self.runs[ri].pendings[pi];
-            if let Some(pane) = mp.pane.filter(|p| host.pane_exists(*p)) {
-                host.set_pane_number(pane, "remain-on-exit", mp.remain);
-                if mp.lost && host.pane_is_exited(pane) && mp.remain == 0 {
-                    host.pane_destroy(pane);
-                }
+            let mp = &mut self.runs[ri].pendings[pi];
+            let Some(pane) = mp.pane.filter(|_| !mp.back) else { continue };
+            mp.back = true;
+            let remain = mp.remain;
+            if !host.pane_exists(pane) {
+                remain_mark(host, pane, 0);
+            } else if !self.pane_held(pane, ri, pi, Some(ri)) {
+                remain_mark(host, pane, 0);
+                host.set_pane_number(pane, "remain-on-exit", remain);
             }
         }
         self.runs[ri].pendings.clear();
+    }
+
+    /// Forgets run ri (move_run_free), now: the C waits for a check due on it, which here
+    /// finds no run by its number.
+    fn run_free(&mut self, host: &mut dyn Host, ri: usize) {
+        self.pendings_free(host, ri);
+        self.runs.remove(ri);
+    }
+
+    /// Whether every role run ri still waits on moves itself at its own moment (told Moving,
+    /// its old copy not being started again): what the move doesn't wait for (ORD-64). Such a
+    /// role answers once its successor is up, which may be when it is safe (tuimail), at the
+    /// end of a Claude turn (at-claude's host), or never; the sessions role moves meanwhile,
+    /// and the new build watches it (move_only_itself).
+    fn only_itself(&self, ri: usize) -> bool {
+        self.runs[ri]
+            .pendings
+            .iter()
+            .filter(|p| !p.done)
+            .all(|p| p.kind == Kind::Itself && !p.restoring)
+    }
+
+    /// A trailing run has no role pending: the move's whole answer is known, and the
+    /// wait-moves waiting for it are answered. One being handed over has the sessions role's
+    /// own move left, which the new build answers (move_trail_end).
+    fn trail_end(&mut self, host: &mut dyn Host, ri: usize) {
+        let run = &self.runs[ri];
+        if self.handing_run == Some(run.n) {
+            self.handing_run = None;
+        } else if !run.owns_m {
+            self.last_done = true;
+            self.last_settled = true;
+            self.answer_waiters(host);
+        }
+        self.run_free(host, ri);
+    }
+
+    /// A trailing run: whole once nothing is pending, settled once only roles that move
+    /// themselves are (move_trail_check).
+    fn trail_check(&mut self, host: &mut dyn Host, ri: usize) {
+        let run = &self.runs[ri];
+        if run.pending == 0 {
+            return self.trail_end(host, ri);
+        }
+        if self.handing_run != Some(run.n) && !run.owns_m && !self.last_settled && self.only_itself(ri) {
+            self.last_settled = true;
+            self.answer_waiters(host);
+        }
     }
 
     /// Restarts a role outside panes that is not moving itself (move_restart_role): its old
@@ -840,11 +1056,18 @@ impl World {
         Ok(())
     }
 
-    /// The move ends once every notice is answered and every new copy is up or has failed
-    /// (move_check).
+    /// The move ends once every notice is answered and every new copy is up or has failed,
+    /// or once only roles that move themselves are left (ORD-46), whether or not the sessions
+    /// role moves (move_check).
     fn check(&mut self, host: &mut dyn Host, ri: usize) {
         let run = &self.runs[ri];
-        if run.in_exec || run.waiting != 0 || run.pending != 0 {
+        if run.in_exec || run.waiting != 0 {
+            return;
+        }
+        if run.trailing {
+            return self.trail_check(host, ri);
+        }
+        if run.pending != 0 && !self.only_itself(ri) {
             return;
         }
         let item = run.item;
@@ -1011,11 +1234,23 @@ pub fn parse_answer(text: &str) -> (u64, Option<MoveAnswer>) {
 }
 
 impl World {
+    /// The roles that move themselves run `ri` still watches, by role and copy
+    /// (move_watching's question, asked of each).
+    fn watching(&self, ri: Option<usize>) -> Vec<(String, u32)> {
+        let Some(ri) = ri else { return Vec::new() };
+        self.runs[ri].pendings.iter().filter(|p| !p.done).map(|p| (p.role.clone(), p.pid)).collect()
+    }
+
     /// The pending roles of m failed: the sessions role didn't move (move_unpend); the
-    /// windows told to go come back from this build.
-    fn unpend(&mut self, host: &mut dyn Host, m: &mut MoveAnswer, why: &str) {
+    /// windows told to go come back from this build. A role that moves itself, which the run
+    /// still watches (`watching`), stays pending: it moves at its own moment whatever the
+    /// sessions role did, and is answered then.
+    fn unpend(&mut self, host: &mut dyn Host, m: &mut MoveAnswer, why: &str, watching: &[(String, u32)]) {
         for r in m.roles.iter_mut() {
             if r.outcome != MoveOutcome::MovePending as i32 {
+                continue;
+            }
+            if watching.iter().any(|(role, pid)| *role == r.role && *pid == r.pid) {
                 continue;
             }
             r.outcome = MoveOutcome::MoveFailed as i32;
@@ -1062,11 +1297,12 @@ impl World {
     }
 
     /// A tool's WaitMove (server_move_wait): Err if this build knows no such move, Some if
-    /// its whole answer is known, else None and held until the move is done.
+    /// its answer is known (whole, or with only roles that move themselves pending, ORD-46),
+    /// else None and held until it is.
     pub fn wait(&mut self, id: u64, ticket: u64) -> Result<Option<MoveAnswer>, String> {
         match &self.last {
             Some((last, m)) if *last == id => {
-                if self.last_done {
+                if self.last_done || self.last_settled {
                     return Ok(Some(m.clone()));
                 }
             }
@@ -1101,10 +1337,18 @@ impl World {
         self.waiters = keep;
     }
 
-    /// The last move's answer is the one this build has (move_set_last).
+    /// The last move's answer is the one this build has (move_set_last). A trailing run of the
+    /// move it replaces keeps that answer as its own.
     fn set_last(&mut self, id: u64, m: MoveAnswer, done: bool) {
+        if let Some((_, last)) = &self.last {
+            for run in self.runs.iter_mut().filter(|r| r.trailing && !r.owns_m) {
+                run.m = last.clone();
+                run.owns_m = true;
+            }
+        }
         self.last = Some((id, m));
         self.last_done = done;
+        self.last_settled = done;
     }
 
     /// The move's end (move_finish): windows start (now, or by the new build once the
@@ -1119,24 +1363,34 @@ impl World {
                 self.start_windows(host, &start, &exe);
             }
         }
-        if self.runs[ri].continued {
-            // Every role is answered: the move's whole answer is known.
-            if let Some((_, last)) = &mut self.last {
-                *last = self.runs[ri].m.clone();
+        // Roles that move themselves and haven't yet: the move doesn't wait for them (ORD-46),
+        // nor does the sessions role's when it moves too, so ordos move returns and a release
+        // reaches a PC by itself. Each is answered pending, watched here (until the hand-over,
+        // then by the new build), and answered once its successor is up (kb
+        // ordos-move-moved-means-running), through ordos wait-move.
+        let item = self.runs[ri].item;
+        for pi in 0..self.runs[ri].pendings.len() {
+            let run = &mut self.runs[ri];
+            let mp = &run.pendings[pi];
+            if mp.done {
+                continue;
             }
-            self.last_done = true;
-            self.answer_waiters(host);
-            self.pendings_free(host, ri);
-            self.runs.remove(ri);
-            return;
+            let reason = format!(
+                "it moves itself at its own moment, which the move doesn't wait for; {}; ordos wait-move answers it",
+                mp.waiting.as_deref().unwrap_or("pending")
+            );
+            let (role, pid) = (mp.role.clone(), mp.pid);
+            outcome(host, item, &mut run.m, &role, pid, MoveOutcome::MovePending, Some(&reason));
         }
+        let mut handed = false;
         if self.runs[ri].sessions {
-            let (pid, exe, item) = (self.runs[ri].sessions_pid, self.runs[ri].exe.clone(), self.runs[ri].item);
+            let (pid, exe) = (self.runs[ri].sessions_pid, self.runs[ri].exe.clone());
             match crate::conductor::check_file(&exe) {
                 Err(cause) => {
                     let mut m = std::mem::take(&mut self.runs[ri].m);
                     outcome(host, item, &mut m, "sessions", pid, MoveOutcome::MoveFailed, Some(&cause));
-                    self.unpend(host, &mut m, &cause);
+                    let watching = self.watching(Some(ri));
+                    self.unpend(host, &mut m, &cause, &watching);
                     self.runs[ri].m = m;
                 }
                 Ok(()) => {
@@ -1158,17 +1412,61 @@ impl World {
                     self.save_answer(&m);
                     self.set_last(m.r#move, m, false);
                     self.handing_over = true;
+                    handed = true;
                     // The conductor takes it from here, once this call is done.
                     self.upgrade = Some(exe);
                 }
             }
         }
-        let m = self.runs[ri].m.clone();
-        if let Some(item) = self.runs[ri].item {
+        // What wait-move reads while roles that move themselves are pending.
+        if self.runs[ri].pending != 0 && !handed {
+            let m = self.runs[ri].m.clone();
+            self.set_last(m.r#move, m, false);
+        }
+        let m = std::mem::take(&mut self.runs[ri].m);
+        if let Some(item) = item {
             host.item_answer(item, m);
         }
-        self.pendings_free(host, ri);
-        self.runs.remove(ri);
+        if self.runs[ri].pending == 0 {
+            return self.run_free(host, ri);
+        }
+        let run = &mut self.runs[ri];
+        run.item = None;
+        run.trailing = true;
+        run.owns_m = false;
+        if handed {
+            self.handing_run = Some(run.n);
+        } else {
+            self.trail_check(host, ri);
+        }
+    }
+
+    /// A move starts while an earlier one still waits on roles that move themselves (a
+    /// release while tuimail has yet to find a safe moment): this move tells each Moving
+    /// again, from its own records, and answers it. The earlier move answers each failed, its
+    /// old copy running on, before this one watches the same panes, and is whole once nothing
+    /// else of it is pending (move_retire).
+    fn retire(&mut self, host: &mut dyn Host, next: u64) {
+        for ri in 0..self.runs.len() {
+            if !self.runs[ri].trailing {
+                continue;
+            }
+            for pi in 0..self.runs[ri].pendings.len() {
+                let mp = &self.runs[ri].pendings[pi];
+                if mp.done || mp.kind != Kind::Itself || mp.restoring {
+                    continue;
+                }
+                let reason = format!("move {next} started before it moved itself, and moves it instead; its old copy carries on");
+                self.pending_done(host, ri, pi, MoveOutcome::MoveFailed, Some(&reason), 0, None, 0, RoleRestored::Running);
+            }
+            // Its wait-moves read it whole before this move replaces it.
+            let run = &self.runs[ri];
+            if run.pending == 0 && self.handing_run != Some(run.n) && !run.owns_m {
+                self.last_done = true;
+                self.last_settled = true;
+                self.answer_waiters(host);
+            }
+        }
     }
 
     /// `ordos move` (cmd_move_world_exec): the roles OrdosMove names move; Ok(true) when the
@@ -1214,9 +1512,11 @@ impl World {
             pending: 0,
             in_exec: true,
             scheduled: false,
-            continued: false,
+            trailing: false,
+            owns_m: false,
         });
         let ri = self.runs.len() - 1;
+        self.retire(host, number);
         let named = |list: &[String], role: &str| list.iter().any(|r| r == role);
         let mut windows = 0;
         for r in host.running() {
@@ -1284,6 +1584,7 @@ impl World {
                 if let Some(pane) = r.pane {
                     host.expect_pane(pane, readiness, token(Tell::Up, n));
                 } else if let Some((id, _)) = host.instance(r.pid) {
+                    self.runs[ri].pendings[pi].inst = id;
                     if let Watch::Ended(ss) = host.watch(id, WatchFor::Up, r.pid, token(Tell::Up, n)) {
                         self.up(host, ri, pi, &ss);
                     }
@@ -1348,7 +1649,7 @@ impl World {
         }
         let run = &mut self.runs[ri];
         run.in_exec = false;
-        if run.waiting != 0 || run.pending != 0 {
+        if run.waiting != 0 || (run.pending != 0 && !self.only_itself(ri)) {
             return Ok(true);
         }
         self.finish(host, ri);
@@ -1359,7 +1660,7 @@ impl World {
     pub fn wait_move(&mut self, host: &mut dyn Host, item: u64, id: u64) -> Result<bool, String> {
         match &self.last {
             Some((last, m)) if *last == id => {
-                if self.last_done {
+                if self.last_done || self.last_settled {
                     host.item_answer(item, m.clone());
                     return Ok(false);
                 }
@@ -1424,8 +1725,11 @@ impl World {
     }
 
     /// This build took over from another in a move (server_move_restored): it completes the
-    /// move's answer the old build handed over and starts the windows that waited for it,
-    /// each moved once it connects; wait-move reads the whole answer once none is pending.
+    /// move's answer the old build handed over (its sessions role moved, now that this build
+    /// runs), starts the windows that waited for it, each moved once it connects, and waits on
+    /// the roles that move themselves the old build carried (ORD-46); wait-move reads the
+    /// answer once nothing but those is pending, and whole once none is. An older build that
+    /// handed over only the windows has them started as before.
     pub fn restored(&mut self, host: &mut dyn Host) {
         let Some(me) = host.self_path() else { return };
         let taken = self.take_answer();
@@ -1434,6 +1738,8 @@ impl World {
             if !lines.is_empty() {
                 self.start_windows(host, &lines, &me);
             }
+            self.carried_pendings = None;
+            self.remain_restore(host, None);
             // A wait carried for a move whose answer didn't come.
             self.answer_waiters(host);
             return;
@@ -1448,12 +1754,12 @@ impl World {
         for pid in pendings {
             outcome_of(host, None, &mut m, "sessions", pid, MoveOutcome::MoveMoved, None, 0, None, own, RoleRestored::None);
         }
-        self.set_last(id, m.clone(), false);
+        self.set_last(id, m, false);
         let n = self.number();
         self.runs.push(Run {
             n,
             item: None,
-            m,
+            m: MoveAnswer::default(),
             folder: String::new(),
             exe: me.clone(),
             sessions: false,
@@ -1464,7 +1770,8 @@ impl World {
             pending: 0,
             in_exec: true,
             scheduled: false,
-            continued: true,
+            trailing: true,
+            owns_m: false,
         });
         let ri = self.runs.len() - 1;
         for line in lines.split('\n').filter(|l| !l.is_empty()) {
@@ -1476,15 +1783,207 @@ impl World {
             let role = argv.get(1).cloned().unwrap_or_else(|| "window".into());
             self.window_pending(host, ri, &role, pid, argv, Vec::new());
         }
+        if let Some(text) = self.carried_pendings.take() {
+            for line in text.split('\n').filter(|l| !l.is_empty()) {
+                self.pending_take(host, ri, line);
+            }
+        }
+        self.remain_restore(host, Some(ri));
         self.runs[ri].in_exec = false;
         self.check(host, ri);
     }
 
+    /// The roles that move themselves run ri still waits on, as text for the move's part
+    /// (ORD-46), one line each: pid, pane + 1, the pane's remain-on-exit + 1, readiness,
+    /// since, the instance its successor is in (0: its pane's next program, not started yet),
+    /// its movers' instances (comma separated, or -), the role, then the words it ran with,
+    /// tab-separated (move_pendings_text). Each is referred to by the world's IDs (kb
+    /// ordos-move-each-piece-carries-its-own): the panes and instances are the sessions and
+    /// roles parts' to carry. None when there is none.
+    pub fn pendings_text(&self, host: &dyn Host, ri: usize) -> Option<String> {
+        let mut out = String::new();
+        for mp in self.runs[ri].pendings.iter().filter(|p| !p.done) {
+            let mut inst = mp.inst;
+            if let Some(pane) = mp.pane {
+                if !host.expecting(token(Tell::Up, mp.n)) {
+                    inst = host.pane_pid(pane).and_then(|pid| host.instance(pid)).map_or(0, |(id, _)| id);
+                }
+            }
+            let since = match mp.since.duration_since(std::time::UNIX_EPOCH) {
+                Ok(d) => d.as_secs() as i64,
+                Err(e) => -(e.duration().as_secs() as i64),
+            };
+            let (pane, remain) = match mp.pane {
+                Some(p) => (p.0 as u64 + 1, mp.remain + 1),
+                None => (0, 0),
+            };
+            out.push_str(&format!(
+                "{}\t{pane}\t{remain}\t{}\t{since}\t{inst}\t",
+                mp.pid,
+                readiness_number(mp.readiness)
+            ));
+            if mp.movers.is_empty() {
+                out.push('-');
+            }
+            let movers: Vec<String> = mp.movers.iter().map(u64::to_string).collect();
+            out.push_str(&movers.join(","));
+            out.push('\t');
+            out.push_str(&mp.role);
+            for w in &mp.old_words {
+                out.push('\t');
+                out.push_str(w);
+            }
+            out.push('\n');
+        }
+        (!out.is_empty()).then_some(out)
+    }
+
+    /// One carried role that moves itself, waited on by this build as the old one waited
+    /// (move_pending_take): its successor up, by its pane's next program or its instance, or
+    /// what its movers do. Its answer is already pending in the move's answer.
+    fn pending_take(&mut self, host: &mut dyn Host, ri: usize, line: &str) {
+        let mut field = Vec::with_capacity(7);
+        let mut rest = line;
+        for _ in 0..7 {
+            let Some((f, r)) = rest.split_once('\t') else { return };
+            field.push(f);
+            rest = r;
+        }
+        // The role, then the words it ran with.
+        let mut argv = tab_words(rest);
+        let role = argv.remove(0);
+        let r = Running {
+            role,
+            pid: leading_number(field[0]).max(0) as u32,
+            words: argv,
+            ..Default::default()
+        };
+        let readiness = readiness_from_number(leading_number(field[3]));
+        let pi = self.pending_add(host, ri, &r, Kind::Itself, readiness);
+        let pane = leading_number(field[1]);
+        let since = leading_number(field[4]);
+        let mp = &mut self.runs[ri].pendings[pi];
+        mp.pane = (pane > 0).then(|| PaneId((pane - 1) as u32));
+        mp.remain = leading_number(field[2]) - 1;
+        mp.since = if since >= 0 {
+            std::time::UNIX_EPOCH + Duration::from_secs(since as u64)
+        } else {
+            std::time::UNIX_EPOCH - Duration::from_secs(since.unsigned_abs())
+        };
+        mp.inst = field[5].parse().unwrap_or(0);
+        let ids: Vec<u64> = if field[6] == "-" {
+            Vec::new()
+        } else {
+            field[6].split(',').filter(|s| !s.is_empty()).map(|s| s.parse().unwrap_or(0)).collect()
+        };
+        let (n, pid, inst, pane) = (mp.n, mp.pid, mp.inst, mp.pane);
+
+        if pane.is_some_and(|p| !host.pane_exists(p)) {
+            self.runs[ri].pendings[pi].pane = None;
+            self.pending_done(host, ri, pi, MoveOutcome::MoveFailed, Some("its pane closed while the sessions role moved"), 0, None, 0, RoleRestored::None);
+            return;
+        }
+        if inst != 0 {
+            // Its successor is up once its instance is, in a process past its old copy.
+            match host.watch(inst, WatchFor::Up, pid, token(Tell::Up, n)) {
+                Watch::Cannot => {
+                    self.pending_done(
+                        host,
+                        ri,
+                        pi,
+                        MoveOutcome::MoveFailed,
+                        Some("the world has no record of it after the sessions role moved"),
+                        0,
+                        None,
+                        0,
+                        RoleRestored::None,
+                    );
+                    return;
+                }
+                Watch::Ended(ss) => self.up(host, ri, pi, &ss),
+                Watch::Watching => {}
+            }
+        } else if let Some(pane) = pane {
+            host.expect_pane(pane, readiness, token(Tell::Up, n));
+        }
+        if self.runs[ri].pendings[pi].done {
+            return;
+        }
+
+        // Its movers, each watched to its end; one already gone is lost.
+        self.runs[ri].pendings[pi].movers = ids.clone();
+        let mut lost = 0;
+        for id in ids {
+            if self.runs[ri].pendings[pi].done {
+                break;
+            }
+            match host.watch(id, WatchFor::End, 0, token(Tell::MoverEnded, n)) {
+                Watch::Watching => {}
+                Watch::Ended(ss) => self.mover_ended(host, ri, pi, &ss),
+                Watch::Cannot => {
+                    let movers = &mut self.runs[ri].pendings[pi].movers;
+                    if let Some(i) = movers.iter().position(|m| *m == id) {
+                        movers.remove(i);
+                        lost += 1;
+                    }
+                }
+            }
+        }
+        if lost != 0 && self.runs[ri].pendings[pi].movers.is_empty() {
+            self.itself_unmoved(
+                host,
+                ri,
+                pi,
+                "told Moving, the program it started to move it ended while the sessions role moved, without starting its successor; its old copy carries on",
+                0,
+                "",
+            );
+        }
+        // In this build's log too: what it waits for, and since when.
+        if !self.runs[ri].pendings[pi].done {
+            self.pending_arm(host, ri, pi);
+        }
+    }
+
+    /// On taking over: a pane a move marked (MOVE_REMAIN) that no move this build carries
+    /// holds gets back the remain-on-exit it had before that move, which ended with the old
+    /// build without putting it back (a move a later one took over, an upgrade-server asked
+    /// directly). One gone is forgotten (move_remain_restore).
+    fn remain_restore(&mut self, host: &mut dyn Host, ri: Option<usize>) {
+        let Some(text) = host.server_option(MOVE_REMAIN) else { return };
+        for line in text.split('\n') {
+            let Some((pane, rest)) = mark_line(line) else { continue };
+            let pane = PaneId(pane as u32);
+            let remain = leading_number(rest);
+            let held = ri.is_some_and(|ri| self.runs[ri].pendings.iter().any(|p| !p.done && p.pane == Some(pane)));
+            if held {
+                continue;
+            }
+            if host.pane_exists(pane) && remain > 0 {
+                host.set_pane_number(pane, "remain-on-exit", remain - 1);
+                let number = pane.0.to_string();
+                host.log_event(
+                    "move put back",
+                    &[("pane", Some(&number)), ("remain-on-exit", Some(if remain > 1 { "on" } else { "off" }))],
+                );
+            }
+            remain_mark(host, pane, 0);
+        }
+    }
+
     /// The sessions role did not move after all (server_move_upgrade_failed): this build
-    /// answers the move's pending roles failed and starts its own windows again.
+    /// answers the move's pending roles failed and starts its own windows again; a role that
+    /// moves itself, which the handing run still watches, stays pending and is answered here
+    /// as it comes.
     pub fn upgrade_failed(&mut self, host: &mut dyn Host, why: &str) {
+        self.carried_pendings = None;
         let Some((id, m)) = self.take_answer() else { return };
-        let Some(mut m) = m else { return };
+        let Some(saved) = m else { return };
+        let ri = self.handing_run.and_then(|n| self.runs.iter().position(|r| r.n == n));
+        // The answer this build kept answering since it handed the move over (roles that move
+        // themselves, ORD-46) is newer than the one it saved.
+        let live = matches!(&self.last, Some((last, _)) if *last == id) && !self.last_done;
+        let mut m = if live { std::mem::take(&mut self.last.as_mut().unwrap().1) } else { saved };
         let pendings: Vec<u32> = m
             .roles
             .iter()
@@ -1495,8 +1994,20 @@ impl World {
             outcome_of(host, None, &mut m, "sessions", pid, MoveOutcome::MoveFailed, Some(why), 0, None, 0, RoleRestored::Running);
         }
         self.handing_over = false;
-        self.unpend(host, &mut m, why);
-        self.set_last(id, m, true);
+        self.handing_run = None;
+        let watching = self.watching(ri);
+        self.unpend(host, &mut m, why, &watching);
+        if live {
+            self.last.as_mut().unwrap().1 = m;
+            if let Some(ri) = ri {
+                // Its roles that move themselves are answered here as they come.
+                return self.trail_check(host, ri);
+            }
+            self.last_done = true;
+            self.last_settled = true;
+        } else {
+            self.set_last(id, m, true);
+        }
         self.answer_waiters(host);
     }
 
@@ -1513,6 +2024,7 @@ impl World {
             Tell::NoticeTimer => self.notice_timer(host, n),
             Tell::NoticeChoice => {}
             Tell::StartEnded => self.start_ended(host, n),
+            Tell::PaneGone => self.pane_gone(host, n),
             Tell::Up | Tell::Restart | Tell::MoverEnded | Tell::ResidentUp | Tell::Restore => {
                 let Some((ri, pi)) = self.find_pending(n) else { return };
                 match tell {

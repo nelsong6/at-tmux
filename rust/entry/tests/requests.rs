@@ -2113,6 +2113,57 @@ fn move_role_helper() {
         }
         return;
     }
+    // From a, `safemover`, `latemover` and `hostmover` move themselves at a moment of their own, as tuimail
+    // (when safe) and at-claude's host (at the end of a Claude turn) do: told Moving, each waits
+    // until the test puts go-<role> in the world's folder, then moves onto the build b beside
+    // a. `safemover` and `latemover` respawn their own pane onto b, as tuimail does. `hostmover` starts its
+    // update through the world, marked as its mover (-M), then its own successor from b in its
+    // pane (-N), and exits, as at-claude's host does. From b each is the plain role below.
+    if (role == "safemover" || role == "latemover" || role == "hostmover") && build == "a" {
+        let tool = Tool::connect(&name).expect("connect");
+        let sub = tool
+            .subscribe(at_language::Subscribe {
+                events: vec![at_language::EventKind::EventMoving as i32],
+                ..Default::default()
+            })
+            .expect("subscribe");
+        println!("{role} up from {build}");
+        let world_dir = exe.parent().unwrap().parent().unwrap().to_path_buf();
+        let b = world_dir.join("b");
+        for ev in sub {
+            let Some(at_language::event::Event::Moving(_)) = ev.event else {
+                continue;
+            };
+            println!("{role} told moving");
+            while !world_dir.join(format!("go-{role}")).exists() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            let tool = Tool::connect(&name).expect("connect after the world's move");
+            if role != "hostmover" {
+                let _ = tool.pane_respawn(at_language::PaneRespawn {
+                    target: Some(caller()),
+                    kill: true,
+                    program: Some(role_program(&b, role.as_str())),
+                });
+                std::thread::sleep(Duration::from_secs(300));
+                return;
+            }
+            tool.role_start(RoleStart {
+                program: Some(role_program(&b, "quiet")),
+                mover: true,
+                ..Default::default()
+            })
+            .expect("start its update");
+            tool.role_start(RoleStart {
+                program: Some(role_program(&b, role.as_str())),
+                successor: true,
+                ..Default::default()
+            })
+            .expect("start its successor");
+            std::process::exit(0);
+        }
+        return;
+    }
     // `deaf` moves itself (it listens for Moving) but never acts on it.
     if role == "deaf" {
         let tool = Tool::connect(&name).expect("connect");
@@ -3944,6 +3995,32 @@ fn only_a_window_opened_in_front_may_take_the_foreground() {
     assert_eq!(seen[2].1, "0", "a role start-program starts: {seen:?}");
 }
 
+/// Move `id`'s answer once no copy of `role` is pending in it: the move answers a role that
+/// moves itself pending (ORD-64), and wait-move answers what has come since, asked again until
+/// it has come (or WAIT).
+#[cfg(windows)]
+fn settled(world: &World, id: u64, role: &str) -> at_language::MoveAnswer {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let answer = connect(world)
+            .ordos_wait_move(at_language::OrdosWaitMove { r#move: id })
+            .expect("wait-move");
+        if answer
+            .roles
+            .iter()
+            .filter(|r| r.role == role)
+            .all(|r| r.outcome() != at_language::MoveOutcome::MovePending)
+        {
+            return answer;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{role} still pending in move {id}: {answer:?}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// A role that moves itself (`message`) is told Moving and starts a program through the world,
 /// marked as its mover (-M), to move it; when that program ends without starting the role's
 /// successor, the move answers the role failed, with that program's exit and output, and its
@@ -3951,7 +4028,9 @@ fn only_a_window_opened_in_front_may_take_the_foreground() {
 /// alike. Before TMUX-282 nothing
 /// watched that program, so the move waited in silence for a successor that never came (the
 /// rehearsal from the live release: at-claude's update exited 1 and the move logged nothing
-/// for six minutes). While it waits, the world's log says which role and what for.
+/// for six minutes). While it waits, the world's log says which role and what for. The move
+/// itself doesn't wait for such a role (ORD-64): it answers it pending, and the move's whole
+/// answer (wait-move) says failed.
 #[test]
 #[cfg(windows)]
 fn move_fails_a_role_whose_mover_ends_without_a_successor() {
@@ -3998,10 +4077,11 @@ fn move_fails_a_role_whose_mover_ends_without_a_successor() {
             ..Default::default()
         }));
     });
-    let answer = rx
+    let first = rx
         .recv_timeout(WAIT)
-        .expect("the move answered: it waited for a successor nothing would start")
+        .expect("the move answered: it waited for a role that moves itself")
         .expect("the move");
+    let answer = settled(&world, first.r#move, "selfmover");
     let copies: Vec<_> = answer
         .roles
         .iter()
@@ -4075,6 +4155,8 @@ fn a_helper_a_moving_role_starts_is_not_its_mover() {
             ..Default::default()
         })
         .expect("the move's answer");
+    // Answered pending, as a role that moves itself is (ORD-64); its move is in the whole answer.
+    let answer = settled(&world, answer.r#move, "helpedmover");
     let copy = answer
         .roles
         .iter()
@@ -4307,13 +4389,14 @@ fn a_role_in_a_folder_with_a_space_is_listed_and_told_moving() {
     until_shown(&world, pane, "toldready told moving");
 }
 
-/// Two moves wait on one role's copy, which then ends, when the world already keeps more
-/// than 64 ended starts: the first move told forgets the oldest ended starts, which the copy
-/// now is, while the second has still to be told from its record. The record is kept until
-/// every watch is told (TMUX-282: it was freed and then read). Both moves answer it failed,
-/// its old copy started again, and the world serves on. A freed record read again only shows
-/// when the memory has been reused, so this can't be shown failing on every run; it runs
-/// the path.
+/// Two moves in turn tell one role Moving, whose copy then ends, when the world already keeps
+/// more than 64 ended starts. Neither move waits for it (ORD-64): each answers it pending. The
+/// second takes it over from the first, which answers it failed ("move 2 started before it moved
+/// itself") and stops watching it, so no two moves ever wait on one copy; the second answers
+/// it failed once it ends, and the world serves on. Before ORD-64 both moves waited on the
+/// copy at once, and its record was kept until every watch was told (TMUX-282: it was freed
+/// and then read); the 65 ended starts still run the path where a watch told forgets the
+/// oldest ended starts.
 #[test]
 #[cfg(windows)]
 fn a_role_ending_under_two_moves_past_the_kept_starts() {
@@ -4348,61 +4431,16 @@ fn a_role_ending_under_two_moves_past_the_kept_starts() {
             .expect("wait for its end");
         assert!(state.ended, "{state:?}");
     }
-    let (tx, rx) = std::sync::mpsc::channel();
+    let mut answers = Vec::new();
     for _ in 0..2 {
-        let tx = tx.clone();
-        let name = world.name.clone();
-        let folder = b.display().to_string();
-        std::thread::spawn(move || {
-            let tool = Tool::connect(&name).expect("connect");
-            let _ = tx.send(tool.ordos_move(at_language::OrdosMove {
-                folder,
+        let answer = tool
+            .ordos_move(at_language::OrdosMove {
+                folder: b.display().to_string(),
                 changed: vec!["deaf".into()],
                 message: vec!["deaf".into()],
                 connected: vec!["deaf".into()],
                 ..Default::default()
-            }));
-        });
-    }
-    // Both moves have told the role Moving once the log says each waits on it.
-    let deadline = Instant::now() + WAIT;
-    loop {
-        let log = std::fs::read_to_string(world.dir.join("tmux.log")).unwrap_or_default();
-        let waiting = log
-            .lines()
-            .filter(|l| l.contains("move pending") && l.contains("role=deaf"))
-            .count();
-        if waiting >= 2 {
-            break;
-        }
-        // A move that answers first never waits: say what it answered (it failed both
-        // before and after TMUX-282's fix with only "never both waited", TMUX-283).
-        if let Ok(early) = rx.try_recv() {
-            panic!(
-                "a move answered before both waited ({waiting} pending lines): {early:?}\n{}",
-                log.lines()
-                    .filter(|l| l.contains("move") || l.contains("deaf"))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            );
-        }
-        assert!(
-            Instant::now() < deadline,
-            "the moves never both waited ({waiting} pending lines):\n{}",
-            log.lines()
-                .filter(|l| l.contains("move") || l.contains("deaf"))
-                .collect::<Vec<_>>()
-                .join("\n")
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    let _ = std::process::Command::new("taskkill")
-        .args(["/PID", &deaf.pid.to_string(), "/F"])
-        .output();
-    for _ in 0..2 {
-        let answer = rx
-            .recv_timeout(WAIT)
-            .expect("each move answered")
+            })
             .expect("the move");
         let copy = answer
             .roles
@@ -4411,11 +4449,36 @@ fn a_role_ending_under_two_moves_past_the_kept_starts() {
             .unwrap_or_else(|| panic!("deaf in {answer:?}"));
         assert_eq!(
             copy.outcome(),
-            at_language::MoveOutcome::MoveFailed,
+            at_language::MoveOutcome::MovePending,
             "{copy:?}"
         );
-        assert_eq!(copy.pid, deaf.pid, "about the copy that ended: {copy:?}");
+        answers.push(answer);
     }
+    let log = || std::fs::read_to_string(world.dir.join("tmux.log")).unwrap_or_default();
+    let taken = format!("move {} started before it moved itself", answers[1].r#move);
+    assert!(
+        log().lines().any(|l| l.contains("move answered")
+            && l.contains("role=deaf")
+            && l.contains("outcome=failed")
+            && l.contains(&taken)),
+        "the first move answered deaf failed when the second took it over:\n{}",
+        log()
+    );
+    let _ = std::process::Command::new("taskkill")
+        .args(["/PID", &deaf.pid.to_string(), "/F"])
+        .output();
+    let whole = settled(&world, answers[1].r#move, "deaf");
+    let copy = whole
+        .roles
+        .iter()
+        .find(|r| r.role == "deaf")
+        .unwrap_or_else(|| panic!("deaf in {whole:?}"));
+    assert_eq!(
+        copy.outcome(),
+        at_language::MoveOutcome::MoveFailed,
+        "{copy:?}"
+    );
+    assert_eq!(copy.pid, deaf.pid, "about the copy that ended: {copy:?}");
     let out = world.tmux(&["message", "show", "-p", "#{pid}"]);
     assert!(out.status.success(), "the world serves on");
 }
@@ -4492,6 +4555,655 @@ fn move_waits_for_a_role_that_tells_late() {
         at_language::MoveOutcome::MoveMoved,
         "{late:?}"
     );
+}
+
+/// The sessions role moves without waiting for roles that move themselves (ORD-46): on the
+/// PCs, tuimail (moving when safe), an at-claude host (at the end of its window's Claude turn)
+/// and an `at-claude -restore` pane (which never answered) held the sessions role's move with
+/// no clock, so the server was never asked to move and at-update ended `ordos move` at its
+/// limit. Here three panes run such roles: `safemover` moves itself only when the test lets it,
+/// by respawning its pane; `hostmover` likewise starts its update as its mover and then its
+/// successor in its pane; `deaf` never acts on Moving. The first answer has every one of
+/// them pending and the sessions role pending; the old build hands over at once and ends,
+/// and wait-move then answers the sessions role moved with the three still pending, carried
+/// to the new build, whose log says what each waits for. Let go, each of the first two moves
+/// itself onto b and the new build answers it moved; `deaf` stays pending, its old copy
+/// running, and nothing in the move ever failed it. Then a move that leaves the sessions role
+/// alone (a release changing only tuimail, ORD-64) names `latemover`, a fourth such pane, and
+/// `deaf`: it answers both pending at once, so `ordos move` returns, the first move answers
+/// `deaf` failed as this one takes it over, and once let go `latemover` moves itself and
+/// wait-move answers it moved.
+#[test]
+#[cfg(windows)]
+fn the_sessions_role_moves_without_waiting_for_roles_that_move_themselves() {
+    use at_language::MoveOutcome;
+    let exe = env!("CARGO_BIN_EXE_ordos-dev");
+    assert!(
+        common::conpty_beside_build(),
+        "upgrade-server needs conpty.dll and OpenConsole.exe beside {exe}"
+    );
+    let world = World::start("nowait");
+    let tool = connect(&world);
+    world.tmux(&["environment", "set", "-g", "ATT55_MV_WORLD", &world.name]);
+    let a = fake_role_build(&world, "a");
+    fake_role_build(&world, "b");
+    let movers = ["safemover", "hostmover", "deaf"];
+    let mut panes = HashMap::new();
+    for role in ["safemover", "hostmover", "deaf", "latemover"] {
+        let made = tool
+            .tab_new(TabNew {
+                target: Some(session("primary")),
+                detached: true,
+                program: Some(role_program(&a, role)),
+                ..Default::default()
+            })
+            .expect("a window running the role");
+        let id = made.pane.expect("its pane").id;
+        until_shown(&world, id, &format!("{role} up from a"));
+        panes.insert(role, id);
+    }
+    let deaf_pid = pane_pid(&world, panes["deaf"]);
+    let old = world.tmux(&["message", "show", "-p", "#{pid}"]);
+    let old: u32 = String::from_utf8_lossy(&old.stdout).trim().parse().unwrap();
+
+    let of = |answer: &at_language::MoveAnswer, role: &str| {
+        answer
+            .roles
+            .iter()
+            .find(|r| r.role == role)
+            .unwrap_or_else(|| panic!("{role} in the move's answer: {answer:?}"))
+            .clone()
+    };
+    // Each ask on its own thread, so one that waits on the roles fails here, not never.
+    let ask = |what: &'static str, f: Box<dyn FnOnce() -> at_language::MoveAnswer + Send>| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(f());
+        });
+        rx.recv_timeout(WAIT)
+            .unwrap_or_else(|_| panic!("{what} waited on the roles that move themselves"))
+    };
+    let name = world.name.clone();
+    let folder = common::new_build(&world).display().to_string();
+    let message: Vec<String> = movers.iter().map(|r| r.to_string()).collect();
+    let mut changed = message.clone();
+    changed.push("sessions".into());
+    let first = ask(
+        "the move's first answer",
+        Box::new(move || {
+            Tool::connect(&name)
+                .expect("connect")
+                .ordos_move(at_language::OrdosMove {
+                    folder,
+                    changed,
+                    message: message.clone(),
+                    connected: message,
+                    ..Default::default()
+                })
+                .expect("the move")
+        }),
+    );
+    assert_eq!(of(&first, "sessions").outcome(), MoveOutcome::MovePending);
+    for role in movers {
+        let rm = of(&first, role);
+        assert_eq!(rm.outcome(), MoveOutcome::MovePending, "{rm:?}");
+        assert!(rm.reason.contains("told Moving"), "{rm:?}");
+    }
+    let id = first.r#move;
+    let name = world.name.clone();
+    let wait = move || {
+        Tool::connect(&name)
+            .expect("connect")
+            .ordos_wait_move(at_language::OrdosWaitMove { r#move: id })
+            .expect("wait-move")
+    };
+    let whole = ask("wait-move", Box::new(wait.clone()));
+    assert_eq!(
+        of(&whole, "sessions").outcome(),
+        MoveOutcome::MoveMoved,
+        "{whole:?}"
+    );
+    for role in movers {
+        assert_eq!(
+            of(&whole, role).outcome(),
+            MoveOutcome::MovePending,
+            "{whole:?}"
+        );
+    }
+    assert!(exits_within(old, WAIT), "the old build {old} never ended");
+    // The new build waits on each: its log says so once it starts taking over.
+    let log = std::fs::read_to_string(world.dir.join("tmux.log")).unwrap_or_default();
+    let after = log
+        .find("upgrade-server takes over")
+        .map(|at| &log[at..])
+        .unwrap_or_else(|| panic!("the new build never took over:\n{log}"));
+    for role in movers {
+        assert!(
+            after
+                .lines()
+                .any(|l| l.contains("move pending") && l.contains(&format!("role={role}"))),
+            "the new build doesn't wait on {role}:\n{after}"
+        );
+    }
+
+    // Let go, each moves itself onto b, and the new build answers it moved.
+    for role in ["safemover", "hostmover"] {
+        std::fs::write(world.dir.join(format!("go-{role}")), "").unwrap();
+        until_shown(&world, panes[role], &format!("{role} up from b"));
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let now = ask("wait-move", Box::new(wait.clone()));
+            let rm = of(&now, role);
+            if rm.outcome() == MoveOutcome::MoveMoved {
+                assert!(rm.new_pid != 0 && running(rm.new_pid), "{rm:?}");
+                break;
+            }
+            assert_eq!(rm.outcome(), MoveOutcome::MovePending, "{rm:?}");
+            assert!(
+                Instant::now() < deadline,
+                "{role} never answered moved: {now:?}"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    // The carried move put safemover's pane back as it was once done with it.
+    let out = world.tmux(&[
+        "option",
+        "show",
+        "-pv",
+        "-t",
+        &format!("%{}", panes["safemover"]),
+        "remain-on-exit",
+    ]);
+    assert_ne!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "on",
+        "safemover's pane kept the remain-on-exit its move set"
+    );
+    let last = ask("wait-move", Box::new(wait));
+    assert_eq!(
+        of(&last, "deaf").outcome(),
+        MoveOutcome::MovePending,
+        "{last:?}"
+    );
+    assert!(running(deaf_pid), "deaf's old copy runs on");
+    assert_eq!(
+        pane_pid(&world, panes["deaf"]),
+        deaf_pid,
+        "deaf's pane is as it was"
+    );
+
+    // A move that leaves the sessions role alone answers its roles that move themselves pending
+    // at once too.
+    let name = world.name.clone();
+    let folder = world.dir.join("b").display().to_string();
+    let second = ask(
+        "a move without the sessions role",
+        Box::new(move || {
+            let roles = vec!["latemover".to_string(), "deaf".to_string()];
+            Tool::connect(&name)
+                .expect("connect")
+                .ordos_move(at_language::OrdosMove {
+                    folder,
+                    changed: roles.clone(),
+                    message: roles.clone(),
+                    connected: roles,
+                    ..Default::default()
+                })
+                .expect("the second move")
+        }),
+    );
+    assert!(
+        second.roles.iter().all(|r| r.role != "sessions"),
+        "{second:?}"
+    );
+    for role in ["latemover", "deaf"] {
+        assert_eq!(
+            of(&second, role).outcome(),
+            MoveOutcome::MovePending,
+            "{second:?}"
+        );
+    }
+    let log = std::fs::read_to_string(world.dir.join("tmux.log")).unwrap_or_default();
+    let taken = format!("move {} started before it moved itself", second.r#move);
+    assert!(
+        log.lines().any(|l| l.contains("move answered")
+            && l.contains("role=deaf")
+            && l.contains("outcome=failed")
+            && l.contains(&taken)),
+        "the first move answered deaf failed as the second took it over:\n{log}"
+    );
+    std::fs::write(world.dir.join("go-latemover"), "").unwrap();
+    until_shown(&world, panes["latemover"], "latemover up from b");
+    let whole = settled(&world, second.r#move, "latemover");
+    let rm = of(&whole, "latemover");
+    assert_eq!(rm.outcome(), MoveOutcome::MoveMoved, "{rm:?}");
+    assert!(rm.new_pid != 0 && running(rm.new_pid), "{rm:?}");
+    assert_eq!(
+        of(&whole, "deaf").outcome(),
+        MoveOutcome::MovePending,
+        "{whole:?}"
+    );
+    assert!(running(deaf_pid), "deaf's old copy runs on");
+}
+
+/// A move sets remain-on-exit on a pane it waits on and puts the pane's own value back when
+/// done; one that ends with its build never does. It marks the pane (@ordos-move-remain), and
+/// the build that takes over puts back each marked pane no move it carries holds (ORD-64).
+/// Here a move leaves `deaf` pending (it never acts on Moving), then the sessions role is moved
+/// with upgrade-server directly, not by the move: the new build puts `deaf`'s pane back.
+/// This build has no upgrade-server (the sessions role moves only as `ordos move` names it), so
+/// the old build is the C's with ORD-64 (ATT55_C_ORDOS names its ordos.exe, run from its own
+/// build or install folder) and this build takes over from it: what the C marked, the Rust puts
+/// back. Run by hand (never in CI: it needs that build).
+#[test]
+#[ignore]
+#[cfg(windows)]
+fn a_hand_over_puts_back_the_remain_on_exit_a_move_left_set() {
+    let exe = env!("CARGO_BIN_EXE_ordos-dev");
+    assert!(
+        common::conpty_beside_build(),
+        "upgrade-server needs conpty.dll and OpenConsole.exe beside {exe}"
+    );
+    let c = std::path::PathBuf::from(
+        std::env::var_os("ATT55_C_ORDOS")
+            .expect("ATT55_C_ORDOS names a C build's ordos.exe with ORD-64 (v0.1.14)"),
+    );
+    let world = World::start_from("putback", &c);
+    let tool = connect(&world);
+    world
+        .command_of(&c, &["environment", "set", "-g", "ATT55_MV_WORLD", &world.name])
+        .output()
+        .expect("the C build");
+    let a = fake_role_build(&world, "a");
+    let b = fake_role_build(&world, "b");
+    let made = tool
+        .tab_new(TabNew {
+            target: Some(session("primary")),
+            detached: true,
+            program: Some(role_program(&a, "deaf")),
+            ..Default::default()
+        })
+        .expect("a window running deaf");
+    let pane = made.pane.expect("its pane").id;
+    until_shown(&world, pane, "deaf up from a");
+    // Asked of each build with its own command line.
+    let remain_of = |exe: &std::path::Path| {
+        let out = world
+            .command_of(
+                exe,
+                &[
+                    "option",
+                    "show",
+                    "-pv",
+                    "-t",
+                    &format!("%{pane}"),
+                    "remain-on-exit",
+                ],
+            )
+            .output()
+            .expect("option show");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    let remain = || remain_of(std::path::Path::new(exe));
+    assert_ne!(remain_of(&c), "on", "deaf's pane before the move");
+    let answer = tool
+        .ordos_move(at_language::OrdosMove {
+            folder: b.display().to_string(),
+            changed: vec!["deaf".into()],
+            message: vec!["deaf".into()],
+            connected: vec!["deaf".into()],
+            ..Default::default()
+        })
+        .expect("the move");
+    assert!(
+        answer
+            .roles
+            .iter()
+            .any(|r| r.role == "deaf" && r.outcome() == at_language::MoveOutcome::MovePending),
+        "{answer:?}"
+    );
+    assert_eq!(remain_of(&c), "on", "the move holds deaf's pane");
+
+    let old = world
+        .command_of(&c, &["message", "show", "-p", "#{pid}"])
+        .output()
+        .expect("the C build");
+    let old: u32 = String::from_utf8_lossy(&old.stdout).trim().parse().unwrap();
+    let new = common::new_build(&world);
+    let up = world
+        .command_of(
+            &c,
+            &["upgrade-server", &new.join("ordos.exe").display().to_string()],
+        )
+        .output()
+        .expect("the C build's upgrade-server");
+    assert!(
+        up.status.success(),
+        "upgrade-server: {}",
+        String::from_utf8_lossy(&up.stderr)
+    );
+    assert!(exits_within(old, WAIT), "the old build never handed over");
+    let deadline = Instant::now() + WAIT;
+    while remain() == "on" {
+        assert!(
+            Instant::now() < deadline,
+            "the new build left deaf's pane as the move set it"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let log = std::fs::read_to_string(world.dir.join("tmux.log")).unwrap_or_default();
+    assert!(
+        log.lines()
+            .any(|l| l.contains("move put back") && l.contains(&format!("pane={pane}"))),
+        "the new build said what it put back:\n{log}"
+    );
+}
+
+/// Run by `an_old_builds_stacked_moves_end_with_a_straight_hand_over` as an `ordos move` that
+/// at-update ends at its limit: it asks the world in ATT55_STACK_WORLD to move its sessions
+/// role and `safemover` onto ATT55_STACK_BUILD, and waits for an answer the old build never
+/// gives while `safemover` hasn't moved.
+#[test]
+#[ignore]
+#[cfg(windows)]
+fn stacked_move_helper() {
+    let (Ok(world), Ok(build)) = (
+        std::env::var("ATT55_STACK_WORLD"),
+        std::env::var("ATT55_STACK_BUILD"),
+    ) else {
+        return;
+    };
+    let tool = Tool::connect(&world).expect("connect");
+    let _ = tool.ordos_move(at_language::OrdosMove {
+        folder: build,
+        changed: vec!["sessions".into(), "safemover".into()],
+        message: vec!["safemover".into()],
+        connected: vec!["safemover".into()],
+        ..Default::default()
+    });
+}
+
+/// A world whose sessions role is a build from before ORD-64 (an installed release, run from
+/// its own folder: ATT55_OLD_ORDOS names its ordos.exe), holding two moves at once, each
+/// waiting on `safemover` with no clock, as nelsonpc, upstairspc, nelsonlaptop and treadmill
+/// held one per release on 2026-12-06 (their `ordos move` ended by at-update): the new build's
+/// `ordos move` finds that build's record names no conductor, and asks its sessions role to
+/// hand itself straight to the new build with that build's own `upgrade-server`, as
+/// src/moving.rs does. The old build takes the request but waits: the stacked moves' own
+/// requests, from tools that have gone, still run. Each ends once its role answers it, one
+/// pane program each (safemover moving itself, then its pane started again), and once both
+/// have, the old build hands over.
+/// Run by hand on a PC with that release installed (never in CI: it needs the release).
+#[test]
+#[ignore]
+#[cfg(windows)]
+fn an_old_builds_stacked_moves_end_with_a_straight_hand_over() {
+    let old = std::path::PathBuf::from(
+        std::env::var_os("ATT55_OLD_ORDOS")
+            .expect("ATT55_OLD_ORDOS names an installed ordos.exe from before ORD-64"),
+    );
+    let exe = env!("CARGO_BIN_EXE_ordos-dev");
+    assert!(
+        common::conpty_beside_build(),
+        "upgrade-server needs conpty.dll and OpenConsole.exe beside {exe}"
+    );
+    // Its record names no conductor, which is what `ordos move` reads.
+    let record = std::process::Command::new(&old)
+        .args(["version", "--record"])
+        .output()
+        .expect("the old build's record");
+    let record = String::from_utf8_lossy(&record.stdout).to_string();
+    assert!(record.contains("\"roles\""), "a record: {record}");
+    assert!(
+        !record.contains("\"conductor\""),
+        "the old build names a conductor"
+    );
+
+    let world = World::start_from("oldstack", &old);
+    let tool = connect(&world);
+    let a = fake_role_build(&world, "a");
+    let b = fake_role_build(&world, "b");
+    let new = common::new_build(&world);
+    // Its world named in its start environment, which its respawn onto b keeps: the old
+    // build's command line may not be this one's, so nothing here asks it but the language.
+    let mut program = role_program(&a, "safemover");
+    program.environment = HashMap::from([("ATT55_MV_WORLD".to_string(), world.name.clone())]);
+    let made = tool
+        .tab_new(TabNew {
+            target: Some(session("primary")),
+            detached: true,
+            program: Some(program),
+            ..Default::default()
+        })
+        .expect("a window running safemover");
+    let pane = made.pane.expect("its pane").id;
+    until_shown(&world, pane, "safemover up from a");
+    // Asked in the language, which `ordos move` speaks to the old build too.
+    let server = |what: &str| {
+        let record = connect(&world)
+            .query(Query {
+                target: Some(session("primary")),
+                fields: vec![known(Field::Pid)],
+            })
+            .unwrap_or_else(|e| panic!("{what}'s pid: {e:?}"));
+        match get(&record, Field::Pid) {
+            Some(at_language::value::Value::Number(n)) => n as u32,
+            other => panic!("{what}'s pid is {other:?}"),
+        }
+    };
+    let old_pid = server("the old build");
+
+    // Two moves, each its own `ordos move`, each left waiting on safemover, then ended.
+    let log = || std::fs::read_to_string(world.dir.join("tmux.log")).unwrap_or_default();
+    let mut movers = Vec::new();
+    for n in 1..=2 {
+        movers.push(
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "stacked_move_helper", "--ignored"])
+                .env("ATT55_STACK_WORLD", &world.name)
+                .env("ATT55_STACK_BUILD", new.display().to_string())
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .expect("an ordos move"),
+        );
+        let deadline = Instant::now() + WAIT;
+        while log()
+            .lines()
+            .filter(|l| l.contains("move pending") && l.contains("role=safemover"))
+            .count()
+            < n
+        {
+            assert!(
+                Instant::now() < deadline,
+                "move {n} never waited on safemover:\n{}",
+                log()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    for mut m in movers {
+        let _ = m.kill();
+        let _ = m.wait();
+    }
+
+    // The new build's `ordos move` hands the old build's sessions role straight to it.
+    let out = world
+        .command_of(
+            &old,
+            &[
+                "upgrade-server",
+                &new.join("ordos.exe").display().to_string(),
+            ],
+        )
+        .output()
+        .expect("the old build's upgrade-server");
+    assert!(
+        out.status.success(),
+        "upgrade-server: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // The old build takes the request but doesn't hand over: the stacked moves' own
+    // requests, whose `ordos move` has ended, still run, and it waits for them.
+    let deadline = Instant::now() + WAIT;
+    while !log().lines().any(|l| {
+        l.contains("upgrade-server waits")
+            && l.contains("a request from a tool that has gone is running")
+    }) {
+        assert!(
+            Instant::now() < deadline,
+            "the old build never said what its hand-over waits for:\n{}",
+            log()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(
+        running(old_pid),
+        "the old build handed over with its moves running"
+    );
+
+    // Each stacked move ends once its role answers it, one pane program each: safemover moves
+    // itself onto b, which answers the first move; the old build still waits on the second.
+    std::fs::write(world.dir.join("go-safemover"), "").unwrap();
+    until_shown(&world, pane, "safemover up from b");
+    let deadline = Instant::now() + WAIT;
+    while log()
+        .lines()
+        .filter(|l| l.contains("move answered") && l.contains("role=safemover"))
+        .count()
+        < 1
+    {
+        assert!(
+            Instant::now() < deadline,
+            "the first move never answered safemover"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(
+        running(old_pid),
+        "the old build handed over with its second move running"
+    );
+    // The pane's next program answers the second: its role started again, as it is.
+    let mut program = role_program(&b, "safemover");
+    program.environment = HashMap::from([("ATT55_MV_WORLD".to_string(), world.name.clone())]);
+    tool.pane_respawn(at_language::PaneRespawn {
+        target: Some(common::pane(pane)),
+        kill: true,
+        program: Some(program),
+    })
+    .expect("safemover's pane started again");
+    assert!(
+        exits_within(old_pid, WAIT),
+        "the old build never handed over once its moves had answered:\n{}",
+        log()
+    );
+    let new_pid = server("the new build");
+    assert_ne!(new_pid, old_pid);
+    println!(
+        "safemover's pane's remain-on-exit after the hand-over: {}",
+        String::from_utf8_lossy(
+            &world
+                .tmux(&[
+                    "option",
+                    "show",
+                    "-pv",
+                    "-t",
+                    &format!("%{pane}"),
+                    "remain-on-exit"
+                ])
+                .stdout
+        )
+        .trim()
+    );
+}
+
+/// Records the stream a C build with ORD-64 writes when its sessions role moves while a role
+/// that moves itself is pending, for the move's unit test of the cross-build read
+/// (rust/move/tests/data, `a_c_version_2_move_part_is_taken_over`). The world runs on the C
+/// build ATT55_C_ORDOS names (v0.1.14, run from its own build or install folder); `deaf`, a
+/// pane role that never acts on Moving, is told Moving; the move's new build is the move's
+/// stand-in (ATT55_MOVE_PROOF names move-proof.exe, rust/move/examples), which keeps the
+/// stream it was handed (`state.bin` beside it) and doesn't take over, so the C carries on: it
+/// answers the sessions role failed and `deaf` still pending. The stream is copied to
+/// ATT55_RECORD_OUT. Run by hand (never in CI: it needs that build).
+#[test]
+#[ignore]
+#[cfg(windows)]
+fn record_a_c_move_part_with_a_role_that_moves_itself() {
+    use at_language::MoveOutcome;
+    let env = |name: &str| {
+        std::path::PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("{name} is needed")))
+    };
+    let (c, proof, out) = (env("ATT55_C_ORDOS"), env("ATT55_MOVE_PROOF"), env("ATT55_RECORD_OUT"));
+    let world = World::start_from("record", &c);
+    let tool = connect(&world);
+    world
+        .command_of(&c, &["environment", "set", "-g", "ATT55_MV_WORLD", &world.name])
+        .output()
+        .expect("the C build");
+    let a = fake_role_build(&world, "a");
+    let made = tool
+        .tab_new(TabNew {
+            target: Some(session("primary")),
+            detached: true,
+            program: Some(role_program(&a, "deaf")),
+            ..Default::default()
+        })
+        .expect("a window running deaf");
+    let pane = made.pane.expect("its pane").id;
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let shown = world
+            .command_of(&c, &["pane", "capture", "-p", "-t", &format!("%{pane}")])
+            .output()
+            .expect("the C build");
+        if String::from_utf8_lossy(&shown.stdout).contains("deaf up from a") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "deaf never came up");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let probe = world.dir.join("probe");
+    std::fs::create_dir_all(&probe).unwrap();
+    std::fs::copy(&proof, probe.join("ordos.exe")).unwrap();
+    let first = tool
+        .ordos_move(at_language::OrdosMove {
+            folder: probe.display().to_string(),
+            changed: vec!["sessions".into(), "deaf".into()],
+            message: vec!["deaf".into()],
+            connected: vec!["deaf".into()],
+            ..Default::default()
+        })
+        .expect("the move");
+    let of = |m: &at_language::MoveAnswer, role: &str| {
+        m.roles
+            .iter()
+            .find(|r| r.role == role)
+            .unwrap_or_else(|| panic!("{role} in {m:?}"))
+            .outcome()
+    };
+    assert_eq!(of(&first, "deaf"), MoveOutcome::MovePending, "{first:?}");
+    assert_eq!(of(&first, "sessions"), MoveOutcome::MovePending, "{first:?}");
+    let state = probe.join("state.bin");
+    let deadline = Instant::now() + WAIT;
+    while !state.exists() {
+        assert!(Instant::now() < deadline, "the stand-in was never handed the stream");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // The stand-in refused: the C answers the sessions role failed, deaf still pending.
+    let whole = connect(&world)
+        .ordos_wait_move(at_language::OrdosWaitMove { r#move: first.r#move })
+        .expect("wait-move");
+    assert_eq!(of(&whole, "sessions"), MoveOutcome::MoveFailed, "{whole:?}");
+    assert_eq!(of(&whole, "deaf"), MoveOutcome::MovePending, "{whole:?}");
+    std::thread::sleep(Duration::from_millis(500));
+    std::fs::copy(&state, &out).expect("the stream copied out");
+    println!(
+        "recorded {} bytes; the stand-in read: {}",
+        std::fs::metadata(&out).unwrap().len(),
+        std::fs::read_to_string(probe.join("read.txt")).unwrap_or_default()
+    );
+    world.command_of(&c, &["ordos", "end"]).output().ok();
 }
 
 /// A sessions role starts whatever TEMP is: libevent's socketpair on Windows makes a pair of

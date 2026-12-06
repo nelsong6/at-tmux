@@ -290,6 +290,9 @@ impl Host for CoreHost<'_> {
         options::get_item(self.core, Place::Server, name)?;
         Some(options::get_string(self.core, Place::Server, name).to_string())
     }
+    fn set_server_option(&mut self, name: &str, value: &str) {
+        options::set_string(self.core, Place::Server, name, false, value);
+    }
     fn remove_server_option(&mut self, name: &str) {
         let _ = options::remove_or_default(self.core, Place::Server, name, None);
     }

@@ -49,6 +49,10 @@ struct Fake {
     waited: Vec<(Token, Result<MoveAnswer, String>)>,
     windows: Vec<Vec<String>>,
     world_file: Option<String>,
+    server_options: BTreeMap<String, String>,
+    exited: BTreeSet<PaneId>,
+    gone_panes: BTreeSet<PaneId>,
+    destroyed: Vec<PaneId>,
 }
 
 struct Host1 {
@@ -183,17 +187,24 @@ impl Host for Host1 {
     fn pane_pid(&self, pane: PaneId) -> Option<u32> {
         self.f.pane_pids.get(&pane).copied()
     }
-    fn pane_is_exited(&self, _: PaneId) -> bool {
-        false
+    fn pane_is_exited(&self, pane: PaneId) -> bool {
+        self.f.exited.contains(&pane)
     }
-    fn pane_exists(&self, _: PaneId) -> bool {
-        true
+    fn pane_exists(&self, pane: PaneId) -> bool {
+        !self.f.gone_panes.contains(&pane)
     }
-    fn pane_destroy(&mut self, _: PaneId) {}
-    fn server_option(&self, _: &str) -> Option<String> {
-        None
+    fn pane_destroy(&mut self, pane: PaneId) {
+        self.f.destroyed.push(pane);
     }
-    fn remove_server_option(&mut self, _: &str) {}
+    fn server_option(&self, name: &str) -> Option<String> {
+        self.f.server_options.get(name).cloned()
+    }
+    fn set_server_option(&mut self, name: &str, value: &str) {
+        self.f.server_options.insert(name.into(), value.into());
+    }
+    fn remove_server_option(&mut self, name: &str) {
+        self.f.server_options.remove(name);
+    }
     fn client_name(&self, c: ClientId) -> String {
         format!("client-{}", c.0)
     }
@@ -704,33 +715,55 @@ fn a_role_that_moves_itself_is_told_moving() {
     h.f.running = vec![r];
     let mut q = req("/new", &["at-claude"]);
     q.message = vec!["at-claude".into()];
+    h.f.remain.insert(PaneId(4), 0);
     let mut w = World::default();
-    assert_eq!(w.move_world(&mut h, 1, &q), Ok(true));
+    // The move doesn't wait for it (ORD-64): answered pending at once, the command done.
+    assert_eq!(w.move_world(&mut h, 1, &q), Ok(false));
     let sep = world::SEP;
     assert_eq!(h.f.moving, [(30, Moving { folder: "/new".into(), role: "at-claude".into(), exe: format!("/new{sep}ordos.exe") })]);
     assert!(h.f.respawns.is_empty());
-    assert!(h.f.log.iter().any(|l| l.contains(
-        "waiting for its successor to start; told Moving, it has started nothing yet to move it"
-    )));
+    let waiting = "pending since 12:00:00, waiting for its successor to start; told Moving, it has started nothing yet to move it";
+    assert!(h.f.log.iter().any(|l| l.contains(waiting)));
+    let first = h.f.answers[0].1.clone();
+    assert_eq!(
+        outcomes(&first),
+        [(
+            "at-claude".into(),
+            "pending",
+            format!("it moves itself at its own moment, which the move doesn't wait for; {waiting}; ordos wait-move answers it")
+        )]
+    );
+    assert!(h.f.continued.is_empty(), "answered in its own call, nothing to continue");
+    // Its pane is held for the old copy, and marked with what it had.
+    assert_eq!(h.f.remain[&PaneId(4)], 1);
+    assert_eq!(h.f.server_options[world::MOVE_REMAIN], "4\t1\n");
+    // wait-move answers what it has, the role pending, at once.
+    assert_eq!(w.wait(1, 70), Ok(Some(first.clone())));
     // It asks the world to start its mover: the move waits for that, by count.
     let t = h.f.expects[0].1;
     w.start_asked(&mut h, 30, 600, "");
     assert!(h.f.log.last().unwrap().ends_with("or the 1 program it started to move it to end without one"));
     // Its mover ends with no successor started, its old copy still running: failed, the old
-    // copy carrying on.
+    // copy carrying on; wait-move reads it in the whole answer.
     h.f.pane_pids.insert(PaneId(4), 30);
     let mover = Started { id: 600, pid: 31, exit: 0, how: "exited with status 0".into(), words: vec!["at-claude".into(), "update".into()], ..Default::default() };
     let (_, mt) = *h.f.watches.last().unwrap();
     w.told(&mut h, mt, &mover);
+    // Its pane is as it was as soon as it is answered.
+    assert_eq!(h.f.remain[&PaneId(4)], 0);
+    assert!(!h.f.server_options.contains_key(world::MOVE_REMAIN));
     let (check, _) = *h.f.timers.last().unwrap();
     w.told(&mut h, check, &Started::default());
-    let m = &h.f.answers[0].1;
+    assert!(w.runs.is_empty(), "the run is whole and gone");
+    assert!(w.last_done);
+    let m = w.wait(1, 71).unwrap().unwrap();
     assert_eq!(
-        outcomes(m)[0].2,
+        outcomes(&m)[0].2,
         "told Moving, it started at-claude update (pid 31) to move it, which exited with status 0 without starting its successor; its old copy carries on"
     );
     assert_eq!(m.roles[0].restored, RoleRestored::Running as i32);
     assert!(h.f.unwatched.contains(&t));
+    assert_eq!(h.f.answers.len(), 1, "the command was answered once");
 
     let mut h2 = Host1::new();
     h2.f.listening = 0;
@@ -741,6 +774,165 @@ fn a_role_that_moves_itself_is_told_moving() {
     assert_eq!(w.move_world(&mut h2, 1, &q), Ok(true));
     assert_eq!(h2.f.respawns.len(), 1, "not listening: respawned");
     assert_eq!(w.runs[0].pending, 1);
+    // Its pane is marked once, with the value from before the move.
+    assert_eq!(h2.f.server_options[world::MOVE_REMAIN], "4\t1\n");
+}
+
+/// The sessions role moves without waiting for a role that moves itself (ORD-64): the old
+/// build answers both pending and hands over at once; the move's part carries the role (C's
+/// line layout), which the new build takes, waits on and answers moved once its pane's next
+/// program is up, putting its pane back. A pane an earlier move marked and no carried move
+/// holds gets its value back.
+#[test]
+fn the_sessions_role_hands_over_with_a_role_that_moves_itself_pending() {
+    let dir = std::env::temp_dir().join(format!("r5-nowait-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("ordos.exe"), b"").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir.join("ordos.exe"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let folder = dir.to_string_lossy().into_owned();
+    let mut h = Host1::new();
+    let mut tui = role("tuimail", 30, "/old");
+    tui.pane = Some(PaneId(4));
+    h.f.running = vec![role("sessions", 1, "/old"), tui];
+    h.f.remain.insert(PaneId(4), 2);
+    let mut q = req(&folder, &["sessions", "tuimail"]);
+    q.message = vec!["tuimail".into()];
+    q.connected = vec!["tuimail".into()];
+    let mut w = World::default();
+    assert_eq!(w.move_world(&mut h, 9, &q), Ok(false), "answered at once");
+    let first = h.f.answers[0].1.clone();
+    let got: Vec<(String, &str)> = outcomes(&first).into_iter().map(|(r, o, _)| (r, o)).collect();
+    assert_eq!(got, [("tuimail".into(), "pending"), ("sessions".into(), "pending")]);
+    assert!(w.handing_over);
+    assert!(w.upgrade.is_some(), "the conductor is asked at once");
+    let ri = w.runs.iter().position(|r| Some(r.n) == w.handing_run).expect("the handing run");
+    assert!(w.runs[ri].trailing);
+    // A wait-move held for the new build: the old one's answer isn't settled while it hands over.
+    assert_eq!(w.wait(first.r#move, 70), Ok(None));
+
+    // The part: the answer as it stands, and the role in the C's layout.
+    let pendings = w.pendings_text(&h, ri).unwrap();
+    let since = h.f.server_options.clone();
+    assert_eq!(since[world::MOVE_REMAIN], "4\t3\n");
+    let fields: Vec<&str> = pendings.trim_end_matches('\n').split('\t').collect();
+    assert_eq!(fields[..4], ["30", "5", "3", "2"], "pid, pane + 1, remain + 1, readiness (connected)");
+    let old_file = format!("/old{}ordos.exe", world::SEP);
+    assert_eq!(fields[5..], ["0", "-", "tuimail", old_file.as_str(), "tuimail", "--x"], "inst, movers, role, words");
+    let mut bytes = Writer::new();
+    crate::part::save(&mut bytes, &w, Some(&pendings));
+
+    // The new build: the part read at version 2, the server options carried by the sessions
+    // part, another pane a move marked that no carried move holds.
+    let mut new = World::default();
+    crate::part::read(&mut Reader::new(&bytes.bytes), &mut new, 2).unwrap();
+    assert_eq!(new.carried_pendings.as_deref(), Some(&*pendings));
+    new.wait_carried(first.r#move, 70);
+    let mut h = Host1::new();
+    h.f.server_options = since;
+    h.f.server_options.get_mut(world::MOVE_REMAIN).unwrap().push_str("6\t1\n");
+    h.f.remain.insert(PaneId(4), 1);
+    h.f.remain.insert(PaneId(6), 1);
+    new.restored(&mut h);
+    // The role is waited on by its pane's next program, and said so in this build's log.
+    let (pane, up) = *h.f.expects.last().unwrap();
+    assert_eq!(pane, PaneId(4));
+    assert!(h.f.log.iter().any(|l| l.starts_with("move pending role=tuimail")));
+    // Pane 6 is put back; pane 4, held by the carried role, keeps its mark.
+    assert_eq!(h.f.remain[&PaneId(6)], 0);
+    assert!(h.f.log.iter().any(|l| l == "move put back pane=6 remain-on-exit=off"), "{:?}", h.f.log);
+    assert_eq!(h.f.server_options[world::MOVE_REMAIN], "4\t3\n");
+    assert_eq!(h.f.remain[&PaneId(4)], 1);
+    // The sessions role moved, the role pending: the held wait-move is answered with that.
+    let (ticket, now) = h.f.waited[0].clone();
+    assert_eq!(ticket, 70);
+    let got: Vec<(String, &str)> = outcomes(&now.unwrap()).into_iter().map(|(r, o, _)| (r, o)).collect();
+    assert_eq!(got, [("tuimail".into(), "pending"), ("sessions".into(), "moved")]);
+    // Up: moved, its pane as it was, the move whole.
+    new.told(&mut h, up, &Started { pid: 31, ..Default::default() });
+    assert_eq!(h.f.remain[&PaneId(4)], 2);
+    assert!(!h.f.server_options.contains_key(world::MOVE_REMAIN));
+    let (check, _) = *h.f.timers.last().unwrap();
+    new.told(&mut h, check, &Started::default());
+    assert!(new.runs.is_empty() && new.last_done);
+    let whole = new.wait(first.r#move, 71).unwrap().unwrap();
+    let got: Vec<(String, &str)> = outcomes(&whole).into_iter().map(|(r, o, _)| (r, o)).collect();
+    assert_eq!(got, [("tuimail".into(), "moved"), ("sessions".into(), "moved")]);
+    assert_eq!(whole.roles[0].new_pid, 31);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A move starting while an earlier one waits on a role that moves itself takes it over: the
+/// earlier answers it failed, its old copy running on, puts its pane back first, and is whole;
+/// the new one marks the pane again and answers the role pending.
+#[test]
+fn a_later_move_takes_over_a_role_still_pending() {
+    let mut h = Host1::new();
+    let mut deaf = role("deaf", 30, "/old");
+    deaf.pane = Some(PaneId(4));
+    h.f.running = vec![deaf];
+    let mut q = req("/new", &["deaf"]);
+    q.message = vec!["deaf".into()];
+    let mut w = World::default();
+    assert_eq!(w.move_world(&mut h, 1, &q), Ok(false));
+    assert_eq!(w.wait(1, 70).unwrap().unwrap().roles[0].outcome, MoveOutcome::MovePending as i32);
+    assert_eq!(w.runs.len(), 1);
+    assert_eq!(w.move_world(&mut h, 2, &q), Ok(false));
+    let taken = "move 2 started before it moved itself, and moves it instead; its old copy carries on";
+    assert!(h.f.log.iter().any(|l| l.contains("move answered role=deaf") && l.contains("outcome=failed") && l.contains(taken)), "{:?}", h.f.log);
+    let second = &h.f.answers[1].1;
+    assert_eq!(second.r#move, 2);
+    assert_eq!(outcomes(second)[0].1, "pending");
+    // The earlier run, owning its answer now, ends at its check; the pane stays marked for
+    // the new one.
+    let (check, _) = *h.f.timers.iter().rev().find(|(t, _)| world::untoken(*t).unwrap().0 == Tell::CheckDue).unwrap();
+    w.told(&mut h, check, &Started::default());
+    assert_eq!(w.runs.len(), 1);
+    assert_eq!(h.f.server_options[world::MOVE_REMAIN], "4\t1\n");
+    assert_eq!(h.f.remain[&PaneId(4)], 1);
+    assert_eq!(w.wait(2, 71).unwrap().unwrap().roles[0].outcome, MoveOutcome::MovePending as i32);
+    assert_eq!(w.wait(1, 72).unwrap_err(), "no move 1 is known to this sessions role");
+}
+
+/// The sessions role doesn't move after all while a role that moves itself is pending: the
+/// sessions role fails, the role stays pending (it moves at its own moment whatever the
+/// sessions role did), and this build answers it as it comes.
+#[test]
+fn a_failed_hand_over_leaves_a_role_that_moves_itself_pending() {
+    let dir = std::env::temp_dir().join(format!("r5-nowait-fail-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("ordos.exe"), b"").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir.join("ordos.exe"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let folder = dir.to_string_lossy().into_owned();
+    let mut h = Host1::new();
+    let mut tui = role("tuimail", 30, "/old");
+    tui.pane = Some(PaneId(4));
+    h.f.running = vec![role("sessions", 1, "/old"), tui];
+    let mut q = req(&folder, &["sessions", "tuimail"]);
+    q.message = vec!["tuimail".into()];
+    let mut w = World::default();
+    assert_eq!(w.move_world(&mut h, 9, &q), Ok(false));
+    w.wait_carried(1, 70);
+    w.upgrade_failed(&mut h, "the new server did not answer");
+    assert!(w.handing_run.is_none() && !w.handing_over);
+    let (_, now) = h.f.waited[0].clone();
+    let got: Vec<(String, &str)> = outcomes(&now.unwrap()).into_iter().map(|(r, o, _)| (r, o)).collect();
+    assert_eq!(got, [("tuimail".into(), "pending"), ("sessions".into(), "failed")]);
+    let (_, up) = *h.f.expects.last().unwrap();
+    w.told(&mut h, up, &Started { pid: 31, ..Default::default() });
+    let (check, _) = *h.f.timers.last().unwrap();
+    w.told(&mut h, check, &Started::default());
+    let whole = w.wait(1, 71).unwrap().unwrap();
+    let got: Vec<(String, &str)> = outcomes(&whole).into_iter().map(|(r, o, _)| (r, o)).collect();
+    assert_eq!(got, [("tuimail".into(), "moved"), ("sessions".into(), "failed")]);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A role outside panes ends, then its new copy starts from the new build.
@@ -857,9 +1049,9 @@ fn the_sessions_role_moves_last_and_the_new_build_completes_its_answer() {
 
     // The new build: the move's part carried over, the wait carried with its connection.
     let mut bytes = Writer::new();
-    crate::part::save(&mut bytes, &w);
+    crate::part::save(&mut bytes, &w, None);
     let mut new = World::default();
-    crate::part::read(&mut Reader::new(&bytes.bytes), &mut new).unwrap();
+    crate::part::read(&mut Reader::new(&bytes.bytes), &mut new, 2).unwrap();
     new.wait_carried(1, 77);
     let mut h = Host1::new();
     new.restored(&mut h);
@@ -990,6 +1182,82 @@ fn the_live_c_releases_stream_reads_and_is_taken_over() {
         [("sessions".into(), "pending", "answered once the new build has taken over; ordos wait-move answers it".into())]
     );
     assert_eq!(world::answer_text(&m), text);
+}
+
+/// The stream a C build with ORD-64 (ordos v0.1.14, run from its install folder) wrote moving
+/// its sessions role while `deaf`, a pane role told Moving that never acts on it, was pending
+/// (entry's `record_a_c_move_part_with_a_role_that_moves_itself`): its move part is version 2,
+/// whose fourth string carries deaf in the C's line layout. This build reads it, and, taking
+/// over, waits on deaf by its pane's next program with the sessions role answered moved, so a
+/// role the C left pending is carried across builds.
+#[test]
+fn a_c_version_2_move_part_is_taken_over() {
+    let data: &[u8] = include_bytes!("../tests/data/c-v0.1.14-move-nowait.bin");
+    let mut frame = conductor::read_frame(data).unwrap();
+    assert_eq!((frame.version, frame.protocol), (6, 8));
+    let parts = conductor::read_parts(&mut frame.body).unwrap();
+    let names: Vec<(&str, u32)> = parts.iter().map(|p| (p.name.as_str(), p.version)).collect();
+    assert_eq!(
+        names,
+        [("platform", 1), ("sessions", 1), ("requests", 1), ("window", 1), ("roles", 1), ("move", 2)]
+    );
+
+    let mut h = Host1::new();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    for name in ["platform", "sessions", "requests", "window", "roles"] {
+        h.core.registry.part(Box::new(Sink(name, calls.clone())));
+    }
+    h.core.registry.part(Box::new(crate::part::MovePart));
+    conductor::take_over(&mut h, data).unwrap();
+    let mut w = std::mem::take(h.core.piece_or_default::<World>());
+    assert_eq!(w.carried_id.as_deref(), Some("1"));
+    assert_eq!(w.carried_window, None);
+    let pendings = w.carried_pendings.clone().unwrap();
+    let fields: Vec<&str> = pendings.trim_end_matches('\n').split('\t').collect();
+    assert_eq!(
+        fields[..7],
+        ["6412", "2", "1", "2", "1796579135", "0", "-"],
+        "pid, pane + 1, remain-on-exit + 1, readiness (connected), since, no instance, no movers"
+    );
+    assert_eq!(fields[7], "deaf");
+    assert!(fields[8].ends_with("\\a\\ordos.exe"), "{pendings}");
+    assert_eq!(fields[9..], ["deaf", "--exact", "move_role_helper", "--ignored", "--nocapture"]);
+    let text = w.carried_answer.clone().unwrap();
+    let (id, m) = world::parse_answer(&text);
+    let m = m.unwrap();
+    assert_eq!(id, 1);
+    assert_eq!(world::answer_text(&m), text, "the answer re-encodes byte for byte");
+    let got: Vec<(String, &str)> = outcomes(&m).into_iter().map(|(r, o, _)| (r, o)).collect();
+    assert_eq!(got, [("deaf".into(), "pending"), ("sessions".into(), "pending")]);
+
+    // Taking over: the sessions role moved, deaf waited on by its pane's next program, the
+    // move settled (only deaf pending) for wait-move.
+    w.restored(&mut h);
+    let (pane, up) = *h.f.expects.last().unwrap();
+    assert_eq!(pane, PaneId(1));
+    let ri = w.runs.iter().position(|r| r.trailing).unwrap();
+    let mp = &w.runs[ri].pendings[0];
+    assert_eq!((mp.role.as_str(), mp.pid, mp.remain, mp.readiness), ("deaf", 6412, 0, Readiness::Connected));
+    assert_eq!(mp.since, std::time::UNIX_EPOCH + Duration::from_secs(1796579135));
+    assert!(h.f.log.iter().any(|l| l.starts_with("move pending role=deaf")));
+    let now = w.wait(1, 70).unwrap().unwrap();
+    let got: Vec<(String, &str)> = outcomes(&now).into_iter().map(|(r, o, _)| (r, o)).collect();
+    assert_eq!(got, [("deaf".into(), "pending"), ("sessions".into(), "moved")]);
+    // Its pane's next program up: moved, and the move whole.
+    w.told(&mut h, up, &Started { pid: 7000, ..Default::default() });
+    let (check, _) = *h.f.timers.last().unwrap();
+    w.told(&mut h, check, &Started::default());
+    assert!(w.runs.is_empty() && w.last_done);
+    assert_eq!(outcomes(&w.wait(1, 71).unwrap().unwrap())[0].1, "moved");
+    // And this build writes the same line back, so a Rust build hands it on as the C did.
+    let mut again = World::default();
+    let mut h2 = Host1::new();
+    again.carried_answer = Some(text);
+    again.carried_pendings = Some(pendings.clone());
+    again.restored(&mut h2);
+    let ri = again.runs.iter().position(|r| r.trailing).unwrap();
+    // The pane's next program not started yet: no instance, as the C wrote it.
+    assert_eq!(again.pendings_text(&h2, ri).as_deref(), Some(&*pendings));
 }
 
 /// Something told while one of the move's own calls runs (a watch delivered at once, a menu
