@@ -991,3 +991,25 @@ fn the_live_c_releases_stream_reads_and_is_taken_over() {
     );
     assert_eq!(world::answer_text(&m), text);
 }
+
+/// Something told while one of the move's own calls runs (a watch delivered at once, a menu
+/// answered as the move closes it) runs once that call is done, never inside it.
+#[test]
+fn a_tell_during_a_call_runs_after_it() {
+    let mut core = core();
+    crate::with_world(&mut core, |w, _| w.next = 7);
+    // A tell outside any call runs at once, with the state the last call left.
+    crate::told(&mut core, world::token(Tell::CheckDue, 1), &Started::default());
+    assert_eq!(core.piece::<World>().unwrap().next, 7);
+    // One during a call is held while it runs, then run after it.
+    let held = std::cell::Cell::new(0);
+    crate::with_world(&mut core, |w, host| {
+        crate::told(host.core(), world::token(Tell::CheckDue, 1), &Started::default());
+        held.set(host.core().piece::<crate::Deferred>().map_or(0, |d| d.later.len()));
+        w.next = 11;
+    });
+    assert_eq!(held.get(), 1);
+    assert!(core.piece::<crate::Deferred>().unwrap().later.is_empty());
+    assert!(!core.piece::<crate::Deferred>().unwrap().busy);
+    assert_eq!(core.piece::<World>().unwrap().next, 11);
+}

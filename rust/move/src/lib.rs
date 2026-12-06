@@ -30,8 +30,24 @@ pub use core_host::CoreHost;
 /// a world token (world::token).
 pub const TIMER: u8 = 0x50;
 
-/// Runs f with the world's state taken out of the core and a host over it; the sessions
-/// role's own move it asked for goes to the conductor after.
+/// Something told the move while one of its own calls ran (a roles watch delivered at once,
+/// a menu answered as the move closed it): run once that call is done, in order, so the move
+/// is never entered twice.
+enum Later {
+    Told(host::Token, Started),
+    Notice(host::Token, Option<usize>, ordos_platform::keys::KeyCode),
+    StartAsked(u32, u64, String),
+}
+
+/// Whether one of the move's calls runs, and what was told meanwhile.
+#[derive(Default)]
+struct Deferred {
+    busy: bool,
+    later: Vec<Later>,
+}
+
+/// Runs f with the world's state taken out of the core and a host over it, then anything
+/// told meanwhile; the sessions role's own move it asked for goes to the conductor after.
 pub fn with_world<R>(core: &mut Core, f: impl FnOnce(&mut World, &mut dyn Host) -> R) -> R {
     with_world_item(core, None, f)
 }
@@ -41,11 +57,34 @@ fn with_world_item<R>(
     item: Option<&mut Item>,
     f: impl FnOnce(&mut World, &mut dyn Host) -> R,
 ) -> R {
+    let outer = std::mem::replace(&mut core.piece_or_default::<Deferred>().busy, true);
     let mut world = std::mem::take(core.piece_or_default::<World>());
     let r = {
         let mut host = CoreHost::new(core, item);
         f(&mut world, &mut host)
     };
+    // What was told meanwhile, in order, each with the world in hand.
+    if !outer {
+        loop {
+            let later = std::mem::take(&mut core.piece_or_default::<Deferred>().later);
+            if later.is_empty() {
+                break;
+            }
+            for l in later {
+                let mut host = CoreHost::new(core, None);
+                match l {
+                    Later::Told(t, ss) => world.told(&mut host, t, &ss),
+                    Later::Notice(t, chosen, key) => {
+                        if let Some((world::Tell::NoticeChoice, n)) = world::untoken(t) {
+                            world.notice_choice(&mut host, n, chosen.is_some(), key);
+                        }
+                    }
+                    Later::StartAsked(caller, id, cause) => world.start_asked(&mut host, caller, id, &cause),
+                }
+            }
+        }
+        core.piece_or_default::<Deferred>().busy = false;
+    }
     let upgrade = world.upgrade.take();
     core.set_piece(world);
     if let Some(exe) = upgrade {
@@ -53,6 +92,24 @@ fn with_world_item<R>(
         let _ = with_conductor(core, |c, host| c.request(host, &exe));
     }
     r
+}
+
+/// Tells the world, now or once the call running has finished.
+fn tell(core: &mut Core, later: Later) {
+    let d = core.piece_or_default::<Deferred>();
+    if d.busy {
+        d.later.push(later);
+        return;
+    }
+    with_world(core, |w, host| match later {
+        Later::Told(t, ss) => w.told(host, t, &ss),
+        Later::Notice(t, chosen, key) => {
+            if let Some((world::Tell::NoticeChoice, n)) = world::untoken(t) {
+                w.notice_choice(host, n, chosen.is_some(), key);
+            }
+        }
+        Later::StartAsked(caller, id, cause) => w.start_asked(host, caller, id, &cause),
+    });
 }
 
 /// The same for the conductor's state.
@@ -71,26 +128,24 @@ pub fn timer(core: &mut Core, n: u32) {
     if n == 0 {
         with_conductor(core, |c, host| c.run_now(host));
     } else {
-        with_world(core, |w, host| w.told(host, n as u64, &Started::default()));
+        told(core, n as u64, &Started::default());
     }
 }
 
 /// What the world tells one of the move's tokens (a roles watch, R1).
 pub fn told(core: &mut Core, token: host::Token, ss: &Started) {
-    with_world(core, |w, host| w.told(host, token, ss));
+    tell(core, Later::Told(token, ss.clone()));
 }
 
-/// A notice's menu was answered (S8b's menu::ask): the line chosen, or none, and the key.
+/// A notice's menu was answered (S8b's centred menu): the line chosen, or none, and the key.
 pub fn notice_answered(core: &mut Core, token: host::Token, chosen: Option<usize>, key: ordos_platform::keys::KeyCode) {
-    if let Some((world::Tell::NoticeChoice, n)) = world::untoken(token) {
-        with_world(core, |w, host| w.notice_choice(host, n, chosen.is_some(), key));
-    }
+    tell(core, Later::Notice(token, chosen, key));
 }
 
 /// A tool asked the world to start a program it marked as its mover (roles' tool start, R1):
 /// its instance, or 0 and why it couldn't start.
 pub fn start_asked(core: &mut Core, caller: u32, id: u64, cause: &str) {
-    with_world(core, |w, host| w.start_asked(host, caller, id, cause));
+    tell(core, Later::StartAsked(caller, id, cause.to_string()));
 }
 
 /// #{server_upgrade}: "", "waiting[: reason]" or "failed: reason".
@@ -170,6 +225,15 @@ impl ordos_sessions::waits::Waiter for MoveWaiter {
             Ok(Some(m)) => Waited::Now(Ok(core_host::move_answer(m))),
             Ok(None) => Waited::Later,
             Err(why) => Waited::Now(Err(why)),
+        }
+    }
+    /// A WaitMove the old build held, carried here with its tool's connection
+    /// (server_move_wait_carried): held for its move, which this build learns once it has
+    /// taken over.
+    fn carried(&mut self, core: &mut Core, ticket: u64, on: &ordos_sessions::waits::WaitOn) {
+        if let ordos_sessions::waits::WaitOn::Move(id) = on {
+            let id = *id;
+            with_world(core, |w, _| w.wait_carried(id, ticket));
         }
     }
     fn cancel(&mut self, core: &mut Core, ticket: u64) {
