@@ -417,11 +417,12 @@ pub fn handle(core: &mut Core, input: Input) {
             let Some(c) = core.server.sources.get(&id).copied() else { return };
             dispatch::read(core, c, bytes);
         }
-        Input::PaneOutput(id, bytes) => {
-            if let Some(Source::Pane(p)) = Source::decode(id) {
-                seams::pane_output(core, p, bytes);
-            }
-        }
+        // A terminal's output: a pane's, or a job's that runs on a terminal (a popup's, JOB_PTY).
+        Input::PaneOutput(id, bytes) => match Source::decode(id) {
+            Some(Source::Pane(p)) => seams::pane_output(core, p, bytes),
+            Some(Source::Job(j)) => seams::job_output(core, j, bytes),
+            _ => {}
+        },
         Input::JobOutput(id, bytes) => {
             if let Some(Source::Job(j)) = Source::decode(id) {
                 seams::job_output(core, j, bytes);
