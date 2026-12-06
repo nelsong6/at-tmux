@@ -477,6 +477,7 @@ fn build_spawn(core: &Core, words: &[String], shell: &str, folder: Option<String
             log: None,
             successor_of: None,
             front: false,
+            argv0: None,
         }
     }
     #[cfg(not(windows))]
@@ -492,6 +493,7 @@ fn build_spawn(core: &Core, words: &[String], shell: &str, folder: Option<String
             log: None,
             successor_of: None,
             front: false,
+            argv0: None,
         };
         needs::spawn_set_argv0(&mut spawn, &argv0);
         spawn

@@ -399,6 +399,12 @@ impl Pty {
         self.os.forget();
     }
 
+    /// The terminal's path, as a pane's tty names it: the pty's on Unix (ptsname), none for
+    /// a Windows console.
+    pub fn path(&self) -> Option<String> {
+        self.os.path()
+    }
+
     /// The program on this terminal is now `pid`, one this process didn't start (a terminal
     /// [`Pty::adopt`] took from another server): closing the terminal hangs up its group.
     pub fn set_pid(&mut self, pid: u32) {
@@ -988,6 +994,13 @@ mod os {
         // SAFETY: the thread is alive while its JoinHandle is.
         unsafe { CancelSynchronousIo(t.as_raw_handle() as HANDLE) };
     }
+
+    impl Terminal {
+        /// A console has no path.
+        pub fn path(&self) -> Option<String> {
+            None
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -1042,6 +1055,19 @@ mod os {
         pub loop_sender: Option<Sender<Input>>,
         pub forgotten: bool,
         child: Option<std::process::Child>,
+        /// The pty's path (ptsname), empty if it couldn't be read.
+        name: String,
+    }
+
+    /// ptsname of a master.
+    fn pts_name(fd: RawFd) -> String {
+        let mut name = [0 as libc::c_char; 128];
+        // SAFETY: name holds 128 bytes for ptsname_r to fill.
+        if unsafe { libc::ptsname_r(fd, name.as_mut_ptr(), name.len()) } != 0 {
+            return String::new();
+        }
+        // SAFETY: ptsname_r wrote a NUL-ended name.
+        unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) }.to_string_lossy().into_owned()
     }
 
     fn wake_pipe() -> std::io::Result<(OwnedFd, OwnedFd)> {
@@ -1093,6 +1119,9 @@ mod os {
             winsize(master.as_raw_fd(), cols, rows, 0, 0)?;
 
             let mut cmd = std::process::Command::new(&spawn.program);
+            if let Some(argv0) = &spawn.argv0 {
+                cmd.arg0(argv0);
+            }
             cmd.args(&spawn.args);
             if !spawn.env.is_empty() {
                 cmd.env_clear().envs(&spawn.env);
@@ -1137,6 +1166,7 @@ mod os {
                     loop_sender: None,
                     forgotten: false,
                     child: Some(child),
+                    name: slave_name.to_string_lossy().into_owned(),
                 },
                 pid,
             ))
@@ -1237,6 +1267,7 @@ mod os {
                 OwnedFd::from_raw_fd(fd)
             };
             let (wake_r, wake_w) = wake_pipe()?;
+            let name = pts_name(fd);
             Ok(Terminal {
                 master: Some(master),
                 wake_r,
@@ -1244,7 +1275,12 @@ mod os {
                 loop_sender: None,
                 forgotten: false,
                 child: None,
+                name,
             })
+        }
+
+        pub fn path(&self) -> Option<String> {
+            (!self.name.is_empty()).then(|| self.name.clone())
         }
 
         pub fn destroy(&mut self, pid: u32) {
@@ -1326,6 +1362,27 @@ mod tests {
             s.args = vec!["-c".into(), line.into()];
         }
         s
+    }
+
+    /// A pty's path is its slave's (ptsname), the same after the terminal is handed over;
+    /// a console has none.
+    #[test]
+    fn a_terminal_names_its_path() {
+        let r = crate::reactor::Reactor::new();
+        let (mut pty, started) = Pty::open(14, &shell("exit 0"), 80, 24, r.sender()).unwrap();
+        let _ = started;
+        if cfg!(windows) {
+            assert_eq!(pty.path(), None);
+            return;
+        }
+        let path = pty.path().unwrap();
+        assert!(path.starts_with("/dev/pts/"), "{path}");
+        pty.stop();
+        let child = crate::process::Process::open(std::process::id()).unwrap();
+        let handoff = pty.export(&child).unwrap();
+        pty.forget();
+        let again = Pty::import(15, &handoff, r.sender()).unwrap();
+        assert_eq!(again.path(), Some(path));
     }
 
     /// Reads the pane's output until `want` shows or it ends, noting whether `pid` exited

@@ -272,6 +272,7 @@ pub fn spawn(
         log: Some(out),
         successor_of: (asker != 0).then_some(asker),
         front,
+        argv0: None,
     };
     let to_loop = core.reactor.sender();
     let suspended = ordos_platform::process::start_suspended(0, &spawn, to_loop.clone()).map_err(|e| {

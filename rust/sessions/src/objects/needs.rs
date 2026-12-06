@@ -777,19 +777,18 @@ pub fn start_error(program: &str, e: &std::io::Error) -> String {
     }
 }
 
-/// The pane's terminal's name ("conpty" on Windows).
+/// The pane's terminal's name ("conpty" on Windows, the pty's path elsewhere).
 pub fn pty_name(pty: &ordos_platform::pty::Pty) -> String {
-    let _ = pty;
     if cfg!(windows) {
         "conpty".into()
     } else {
-        todo!("P1: the pty's path")
+        pty.path().unwrap_or_default()
     }
 }
 
 /// argv[0] for a Unix exec (a login shell's `-name`).
 pub fn spawn_set_argv0(spawn: &mut ordos_platform::process::Spawn, argv0: &str) {
-    todo!("P1: Spawn's argv[0]")
+    spawn.argv0 = Some(argv0.to_string());
 }
 
 /// A job's Spawn: a command line through the shell, or its words.
@@ -806,7 +805,7 @@ pub fn job_spawn(
         None if cfg!(windows) => (argv.first().cloned().unwrap_or_default(), argv.get(1..).unwrap_or(&[]).to_vec(), Some(argv_to_cmdline(argv))),
         None => (argv.first().cloned().unwrap_or_default(), argv.get(1..).unwrap_or(&[]).to_vec(), None),
     };
-    ordos_platform::process::Spawn { program: program.into(), args, cwd: cwd.map(Into::into), env, hidden: true, command_line, log: None, successor_of: None, front: false }
+    ordos_platform::process::Spawn { program: program.into(), args, cwd: cwd.map(Into::into), env, hidden: true, command_line, log: None, successor_of: None, front: false, argv0: None }
 }
 
 /// kill(pid, SIGTERM) / ending the job's process.
@@ -817,8 +816,14 @@ pub fn terminate(p: &ordos_platform::process::Started) {
 pub fn pty_hangup(pty: &mut ordos_platform::pty::Pty) {
     let _ = pty;
 }
+/// bufferevent_write on a job's stdin; without JOB_KEEPWRITE its stdin is closed once what was
+/// written has gone (job_write_callback's shutdown).
 pub fn process_write_stdin(p: &ordos_platform::process::Started, data: &[u8], keep_open: bool) {
-    todo!("P1: a job's standard input")
+    let Some(input) = &p.input else { return };
+    input.write(data);
+    if !keep_open {
+        input.close();
+    }
 }
 pub fn process_stdin_pending(p: &ordos_platform::process::Started) -> bool {
     let _ = p;
@@ -837,6 +842,7 @@ pub fn pty_succeed(pty: &mut ordos_platform::pty::Pty, argv: &[String], cwd: Opt
         log: None,
         successor_of: None,
         front: false,
+        argv0: None,
     };
     pty.succeed(&spawn).map_err(|e| e.to_string())
 }
