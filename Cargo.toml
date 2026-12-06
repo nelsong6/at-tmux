@@ -5,7 +5,7 @@
 # its private folder (ORDOS_EXCEPTION_REQUESTS_GLUE, 5.1a rule 4).
 [package]
 name = "ordos-sessions"
-version = "0.1.0"
+version = "0.1.5"
 edition = "2021"
 license = "ISC"
 description = "ordos's sessions piece: tmux's core, compiled from C, with utf8proc"
@@ -17,7 +17,7 @@ build = "build.rs"
 path = "lib.rs"
 
 [dependencies]
-ordos-platform = { git = "https://forgejo.romaine.life/ordos/platform", tag = "v0.1.2" }
+ordos-platform = { git = "https://forgejo.romaine.life/ordos/platform" }
 
 [build-dependencies]
-ordos-build = { git = "https://forgejo.romaine.life/ordos/platform", tag = "v0.1.2" }
+ordos-build = { git = "https://forgejo.romaine.life/ordos/platform" }
