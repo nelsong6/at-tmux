@@ -199,6 +199,8 @@ pub fn request(core: &crate::Core, request: &crate::command::Request) -> Result<
         R::OptionShow(o) => no_job("option show", &[o.name.as_deref().unwrap_or("")]),
         R::List(l) => no_job("list", &[&l.order]),
         R::Query(_) => Ok(()),
+        // Whether a session is there: server-low.c's "session has", a read like the lists.
+        R::SessionHas(_) => Ok(()),
         R::CommandList(l) => no_job(
             "command list",
             &[l.format.as_deref().unwrap_or(""), l.command.as_deref().unwrap_or("")],
@@ -225,7 +227,11 @@ pub fn request(core: &crate::Core, request: &crate::command::Request) -> Result<
         R::SetOptions(s) => s.options.iter().try_for_each(|o| option_set(o)),
         R::TabSetStatus(_) | R::SessionSetStatus(_) => Ok(()),
         R::SoundPlay(s) => no_job("sound play", &[&s.sound, s.reason.as_deref().unwrap_or("")]),
+        // The C's "channel wait" was every channel verb (-S, -L, -U), typed apart here.
         R::ChannelWait(w) => no_job("channel wait", &[&w.channel]),
+        R::ChannelSignal(w) => no_job("channel signal", &[&w.channel]),
+        R::ChannelLock(w) => no_job("channel lock", &[&w.channel]),
+        R::ChannelUnlock(w) => no_job("channel unlock", &[&w.channel]),
         // Running others of these, which are checked in turn.
         R::ConfigLoad(c) => {
             let paths: Vec<&str> = c.paths.iter().map(String::as_str).collect();
@@ -284,6 +290,18 @@ mod tests {
         assert!(request(&core, &set(OptionScope::Pane, "@claude", "working")).is_ok());
         assert!(request(&core, &set(OptionScope::Tab, "monitor-bell", "on")).is_ok());
         assert!(request(&core, &set(OptionScope::Pane, "@claude-session", "abc-1.2_3")).is_ok());
+    }
+
+    #[test]
+    fn agents_read_and_use_channels_as_server_low_c_let_them() {
+        let core = core();
+        assert!(request(&core, &R::SessionHas(Default::default())).is_ok());
+        let ch = |c: &str| c.to_string();
+        assert!(request(&core, &R::ChannelSignal(at_language::ChannelSignal { channel: ch("c") })).is_ok());
+        assert!(request(&core, &R::ChannelLock(at_language::ChannelLock { channel: ch("c") })).is_ok());
+        assert!(request(&core, &R::ChannelUnlock(at_language::ChannelUnlock { channel: ch("c") })).is_ok());
+        let e = request(&core, &R::ChannelSignal(at_language::ChannelSignal { channel: ch("#(x)") })).unwrap_err();
+        assert!(e.contains("a format with #() runs a command"));
     }
 
     #[test]
