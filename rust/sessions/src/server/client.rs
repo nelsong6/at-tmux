@@ -260,8 +260,8 @@ pub struct Client {
     /// The key table it is in (c->keytable), and when it last changed.
     pub key_table: String,
     pub key_table_time: Instant,
-    /// What draws it: the escape-code terminal (S9) or the window link's cells (R3).
-    pub backend: Option<Box<dyn crate::draw::DrawBackend>>,
+    /// Its terminal model (tty.c, S9); the window's cells are a backend on it.
+    pub tty: crate::tty::Tty,
     /// Below the server's integrity level (CLIENT_LOWTRUST kept as a field too).
     pub low_trust: bool,
 
@@ -338,7 +338,7 @@ impl Client {
             ypixel: 0,
             key_table: "root".to_string(),
             key_table_time: now,
-            backend: None,
+            tty: crate::tty::Tty::new(id),
             low_trust: false,
             peer,
             references: 1,
@@ -749,7 +749,7 @@ pub fn lost(core: &mut Core, c: ClientId) {
         if let Some(mut p) = cl.peer.take() {
             p.close();
         }
-        cl.backend = None;
+        cl.tty.backend = None;
     }
     unref(core, c);
     seams::recalculate_sizes(core);

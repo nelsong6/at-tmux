@@ -26,7 +26,9 @@ pub enum Event {
     /// options_push_changes: the core's areas react to their options (options/seams.rs).
     OptionApplied { name: String },
     EnvironmentChanged { session: Option<SessionId>, name: String, value: Option<String> },
-    ConfigLoaded { path: String },
+    /// config load is about to read a file (EVENT_CONFIG_SOURCING), and has read it.
+    ConfigSourcing { path: String },
+    ConfigSourced { path: String },
     Defaults,
     /// tmux's control notifications (notify.c), with what they are about.
     Notification {
