@@ -26,7 +26,7 @@ macro_rules! pending {
 
 /// log_debug (S6: log.c).
 pub fn log_debug(text: &str) {
-    let _ = text;
+    crate::server::log::debug(text);
 }
 
 /// fatal / fatalx: the server can't go on.
@@ -41,7 +41,7 @@ pub fn version() -> String {
 
 /// socket_path (S6: tmux.c's global).
 pub fn socket_path(core: &Core) -> String {
-    todo!("S6: socket_path")
+    core.server.socket_path.clone()
 }
 
 /// sig2name (P1/S6: tmux.c): no signal names on this build, the number.
@@ -319,30 +319,32 @@ pub fn pane_read_client_stdin(core: &mut Core, p: PaneId, item: &mut crate::comm
 
 // ------------------------------------------------------------------ clients (S6)
 
-/// Client flags (CLIENT_*), S6's.
+/// Client flags (CLIENT_*): S6's, by the names S3 uses.
 pub mod client_flags {
-    pub const EXIT: u64 = 0x4;
-    pub const SUSPENDED: u64 = 0x40;
-    pub const ATTACHED: u64 = 0x80;
-    pub const DEAD: u64 = 0x200;
-    pub const READONLY: u64 = 0x800;
-    pub const CONTROL: u64 = 0x2000;
-    pub const FOCUSED: u64 = 0x8000;
-    pub const IGNORESIZE: u64 = 0x20000;
-    pub const IDENTIFIED: u64 = 0x40000;
-    pub const SIZECHANGED: u64 = 0x400000;
-    pub const STATUSOFF: u64 = 0x800000;
-    pub const WINDOWSIZECHANGED: u64 = 0x4_0000_0000;
-    pub const UNATTACHEDFLAGS: u64 = DEAD | SUSPENDED | EXIT;
-    pub const NOSIZEFLAGS: u64 = DEAD | SUSPENDED | EXIT;
+    use crate::server::client::flags as f;
+    pub const EXIT: u64 = f::CLIENT_EXIT;
+    pub const SUSPENDED: u64 = f::CLIENT_SUSPENDED;
+    pub const ATTACHED: u64 = f::CLIENT_ATTACHED;
+    pub const DEAD: u64 = f::CLIENT_DEAD;
+    pub const READONLY: u64 = f::CLIENT_READONLY;
+    pub const CONTROL: u64 = f::CLIENT_CONTROL;
+    pub const FOCUSED: u64 = f::CLIENT_FOCUSED;
+    pub const IGNORESIZE: u64 = f::CLIENT_IGNORESIZE;
+    pub const IDENTIFIED: u64 = f::CLIENT_IDENTIFIED;
+    pub const SIZECHANGED: u64 = f::CLIENT_SIZECHANGED;
+    pub const STATUSOFF: u64 = f::CLIENT_STATUSOFF;
+    pub const WINDOWSIZECHANGED: u64 = f::CLIENT_WINDOWSIZECHANGED;
+    pub const UNATTACHEDFLAGS: u64 = f::CLIENT_UNATTACHEDFLAGS;
+    pub const NOSIZEFLAGS: u64 = f::CLIENT_NOSIZEFLAGS;
 }
 
 /// The clients in the server's list order.
 pub fn clients(core: &Core) -> Vec<ClientId> {
-    pending!(Vec::new(), "S6: the clients list in order")
+    // Numbered as they connect, so by number is the list's order.
+    core.clients.keys().copied().collect()
 }
 pub fn client_flags(core: &Core, c: ClientId) -> u64 {
-    pending!(0, "S6: client flags")
+    core.clients.get(&c).map_or(0, |x| x.flags)
 }
 pub fn client_session(core: &Core, c: ClientId) -> Option<SessionId> {
     core.clients.get(&c).and_then(|x| x.session)
@@ -352,19 +354,25 @@ pub fn client_name(core: &Core, c: ClientId) -> Option<String> {
 }
 /// tty.flags & TTY_CELLWAIT.
 pub fn client_cell_wait(core: &Core, c: ClientId) -> bool {
-    todo!("S6/S9: TTY_CELLWAIT")
+    core.clients.get(&c).is_some_and(|x| x.cell_wait)
 }
 /// (tty.sx, tty.sy, tty.xpixel, tty.ypixel).
 pub fn client_tty_size(core: &Core, c: ClientId) -> (u32, u32, u32, u32) {
-    todo!("S6/S9: the client's tty size")
+    core.clients.get(&c).map_or((0, 0, 0, 0), |x| (x.sx, x.sy, x.xpixel, x.ypixel))
 }
 /// server_client_get_client_window's size for a tab.
 pub fn client_tab_size(core: &Core, c: ClientId, t: TabId) -> Option<(u32, u32)> {
-    todo!("S6: server_client_get_client_window")
+    core.clients.get(&c).and_then(|x| x.tab_sizes.get(&t).copied())
 }
 /// CLIENT_STATUSOFF set or cleared.
 pub fn set_client_status_off(core: &mut Core, c: ClientId, off: bool) {
-    todo!("S6: CLIENT_STATUSOFF")
+    if let Some(x) = core.clients.get_mut(&c) {
+        if off {
+            x.flags |= client_flags::STATUSOFF;
+        } else {
+            x.flags &= !client_flags::STATUSOFF;
+        }
+    }
 }
 pub fn client_is_control(core: &Core, c: ClientId) -> bool {
     client_flags(core, c) & client_flags::CONTROL != 0
@@ -382,20 +390,31 @@ pub fn clients_showing(core: &Core, t: TabId) -> Vec<ClientId> {
         .collect()
 }
 pub fn client_tty_bg(core: &Core, c: ClientId) -> i32 {
-    todo!("S9: tty.bg")
+    core.clients.get(&c).map_or(-1, |x| x.tty_bg)
 }
 pub fn client_tty_fg(core: &Core, c: ClientId) -> i32 {
-    todo!("S9: tty.fg")
+    core.clients.get(&c).map_or(-1, |x| x.tty_fg)
 }
 pub fn client_theme(core: &Core, c: ClientId) -> colour::Theme {
-    todo!("S6: client theme")
+    use crate::server::client::Theme as T;
+    match core.clients.get(&c).map(|x| x.theme) {
+        Some(T::Light) => colour::Theme::Light,
+        Some(T::Dark) => colour::Theme::Dark,
+        _ => colour::Theme::Unknown,
+    }
 }
 pub fn any_control_client(core: &Core) -> bool {
     clients(core).into_iter().any(|c| client_is_control(core, c))
 }
 /// Some attached, focused client with no overlay shows the tab as its session's current.
 pub fn focused_client_shows(core: &Core, t: TabId) -> bool {
-    todo!("S6: window_pane_update_focus's client loop")
+    core.clients.values().any(|x| {
+        let Some(s) = x.session.and_then(|s| core.sessions.get(&s)) else { return false };
+        s.attached != 0
+            && x.flags & client_flags::FOCUSED != 0
+            && s.current_tab() == Some(t)
+            && x.overlay.is_none()
+    })
 }
 /// tty_putcode(TTYC_BEL).
 pub fn client_bell(core: &mut Core, c: ClientId) {
@@ -419,11 +438,11 @@ pub fn status_sessions_changed(core: &mut Core) {
 }
 /// server_client_get_cwd (S6): the folder programs a client starts start in.
 pub fn client_cwd(core: &Core, c: Option<ClientId>, s: Option<SessionId>) -> String {
-    todo!("S6: server_client_get_cwd")
+    crate::server::client::get_cwd(core, c, s).to_string_lossy().into_owned()
 }
 /// A client's environment variable (its PATH for spawn).
 pub fn client_environment_value(core: &Core, c: ClientId, name: &str) -> Option<String> {
-    todo!("S6: client environment")
+    core.clients.get(&c).and_then(|x| x.environment.find(name)).and_then(|e| e.value.clone())
 }
 /// Identified clients for sort.
 pub fn identified_clients(core: &Core) -> Vec<ClientId> {
@@ -438,31 +457,32 @@ pub struct ClientSortKey {
     pub activity: std::time::SystemTime,
 }
 pub fn client_sort_key(core: &Core, c: ClientId) -> ClientSortKey {
-    todo!("S6: a client's name, size, creation and activity")
+    let x = &core.clients[&c];
+    ClientSortKey { name: x.name.clone(), sx: x.sx, sy: x.sy, created: x.creation_time, activity: x.activity_wall }
 }
 
 // ------------------------------------------------------------------ the server (S6, S8b, S9)
 
 pub fn server_destroy_pane(core: &mut Core, p: PaneId, notify: bool) {
-    todo!("S6: server_destroy_pane")
+    crate::server::fns::destroy_pane(core, p, notify);
 }
 pub fn server_client_remove_pane(core: &mut Core, p: PaneId) {
-    todo!("S6: server_client_remove_pane")
+    crate::server::client::remove_pane(core, p);
 }
 pub fn server_lock_session(core: &mut Core, s: SessionId) {
-    pending!((), "S6: server_lock_session")
+    crate::server::fns::lock_session(core, s);
 }
 pub fn server_redraw_window(core: &mut Core, t: TabId) {
-    pending!((), "S6: server_redraw_window")
+    crate::server::fns::redraw_window(core, t);
 }
 pub fn server_redraw_window_borders(core: &mut Core, t: TabId) {
-    pending!((), "S6: server_redraw_window_borders")
+    crate::server::fns::redraw_window_borders(core, t);
 }
 pub fn server_status_window(core: &mut Core, t: TabId) {
-    pending!((), "S6: server_status_window")
+    crate::server::fns::status_window(core, t);
 }
 pub fn server_status_session(core: &mut Core, s: SessionId) {
-    pending!((), "S6: server_status_session")
+    crate::server::fns::status_session(core, s);
 }
 pub fn window_status_seen(core: &mut Core) {
     let _ = core;
@@ -472,19 +492,24 @@ pub fn tty_update_window_offset(core: &mut Core, t: TabId) {
 }
 /// The marked pane's winlink (server-fn.c's marked_pane.s/wl).
 pub fn marked_winlink(core: &Core) -> Option<(SessionId, u32)> {
-    pending!(None, "S6: marked_pane")
+    core.server.marked.map(|m| (m.session, m.index))
 }
+/// The marked pane's winlink moved to another index (renumber, shuffle).
 pub fn set_marked_winlink(core: &mut Core, s: SessionId, idx: u32) {
-    pending!((), "S6: marked_pane.wl")
+    if let Some(m) = core.server.marked.as_mut() {
+        if m.session == s {
+            m.index = idx;
+        }
+    }
 }
 pub fn marked_pane(core: &Core) -> Option<PaneId> {
-    pending!(None, "S6: marked_pane.wp")
+    core.server.marked.map(|m| m.pane)
 }
 pub fn server_check_marked(core: &Core) -> bool {
-    pending!(false, "S6: server_check_marked")
+    crate::server::check_marked(core)
 }
 pub fn server_clear_marked(core: &mut Core) {
-    pending!((), "S6: server_clear_marked")
+    crate::server::clear_marked(core);
 }
 
 // ------------------------------------------------------------------ restore and the move (S10, R5)
@@ -670,7 +695,7 @@ pub fn job_spawn(
         None if cfg!(windows) => (argv.first().cloned().unwrap_or_default(), argv.get(1..).unwrap_or(&[]).to_vec(), Some(argv_to_cmdline(argv))),
         None => (argv.first().cloned().unwrap_or_default(), argv.get(1..).unwrap_or(&[]).to_vec(), None),
     };
-    ordos_platform::process::Spawn { program: program.into(), args, cwd: cwd.map(Into::into), env, hidden: true, command_line }
+    ordos_platform::process::Spawn { program: program.into(), args, cwd: cwd.map(Into::into), env, hidden: true, command_line, log: None, successor_of: None, front: false }
 }
 
 /// kill(pid, SIGTERM) / ending the job's process.

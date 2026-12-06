@@ -56,14 +56,14 @@ pub fn found_from_session(core: &Core, s: SessionId) -> Found {
     let idx = sess.and_then(|x| x.current);
     let tab = sess.and_then(|x| x.current_tab());
     let pane = tab.and_then(|t| core.tabs.get(&t)).and_then(|w| w.active);
-    Found { session: Some(s), tab, tab_index: idx, pane }
+    Found { session: Some(s), tab, tab_index: idx, pane, idx }
 }
 
 /// cmd_find_from_winlink.
 pub fn found_from_winlink(core: &Core, s: SessionId, idx: u32) -> Found {
     let tab = core.sessions.get(&s).and_then(|x| x.winlink(idx)).map(|wl| wl.tab);
     let pane = tab.and_then(|t| core.tabs.get(&t)).and_then(|w| w.active);
-    Found { session: Some(s), tab, tab_index: Some(idx), pane }
+    Found { session: Some(s), tab, tab_index: Some(idx), pane, idx: Some(idx) }
 }
 
 /// cmd_find_from_session_window: the session's winlink of the tab (its current one if it
@@ -75,7 +75,7 @@ pub fn found_from_session_tab(core: &Core, s: SessionId, t: TabId) -> Found {
         .and_then(|x| super::winlink::find_by_tab(x, t))
         .or_else(|| core.sessions.get(&s).and_then(|x| x.current));
     let pane = core.tabs.get(&t).and_then(|w| w.active);
-    Found { session: Some(s), tab: Some(t), tab_index: idx, pane }
+    Found { session: Some(s), tab: Some(t), tab_index: idx, pane, idx }
 }
 
 /// notify_add: raise it, then queue its hook unless the command running asked for none.

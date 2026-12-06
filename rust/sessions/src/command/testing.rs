@@ -159,8 +159,8 @@ fn pane(id: PaneId, tab: TabId, xoff: u32) -> Pane {
         border_cell: None,
         control_bg: 0,
         control_fg: 0,
-        scrollbar_width: 0,
-        scrollbar_pad: 0,
+        scrollbar_style: crate::screen::style::scrollbar_style(None),
+        palette: crate::screen::colour::Palette::new(),
         pipe: None,
     }
 }

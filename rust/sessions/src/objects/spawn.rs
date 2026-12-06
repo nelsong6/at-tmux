@@ -225,7 +225,7 @@ fn windows_command_line(core: &Core, words: &[String], shell: &str) -> String {
         if std::path::Path::new(lone).is_file() {
             return needs::argv_to_cmdline(&[lone.clone()]);
         }
-        if let Some(role) = super::state(core).pane_line.and_then(|f| f(lone)) {
+        if let Some(role) = core.registry.pane_line.and_then(|f| f(core, lone)) {
             // A role of the world's with no shell syntax is its own process (TMUX-292).
             return needs::argv_to_cmdline(&role);
         }
@@ -251,7 +251,7 @@ fn unix_exec(core: &Core, words: &[String], shell: &str) -> (String, String, Vec
         return (words[0].clone(), words[0].clone(), words[1..].to_vec());
     }
     if words.len() == 1 {
-        if let Some(role) = super::state(core).pane_line.and_then(|f| f(&words[0])) {
+        if let Some(role) = core.registry.pane_line.and_then(|f| f(core, &words[0])) {
             if let Some((first, rest)) = role.split_first() {
                 return (first.clone(), first.clone(), rest.to_vec());
             }
@@ -474,6 +474,9 @@ fn build_spawn(core: &Core, words: &[String], shell: &str, folder: Option<String
             env,
             hidden: false,
             command_line: Some(windows_command_line(core, words, shell)),
+            log: None,
+            successor_of: None,
+            front: false,
         }
     }
     #[cfg(not(windows))]
@@ -486,6 +489,9 @@ fn build_spawn(core: &Core, words: &[String], shell: &str, folder: Option<String
             env,
             hidden: false,
             command_line: None,
+            log: None,
+            successor_of: None,
+            front: false,
         };
         needs::spawn_set_argv0(&mut spawn, &argv0);
         spawn

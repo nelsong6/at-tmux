@@ -53,17 +53,14 @@ pub struct State {
     /// Who else owns processes the world started (roles' started record): given pids, the
     /// pane a popup showing one is over, plus one (0 for none), if one is theirs.
     pub process_owners: Vec<fn(&Core, &[u32]) -> Option<u32>>,
-    /// The piece that knows the world's roles (roles): a command line that is a role of the
-    /// world's with no shell syntax, as its own words (pane_line_register).
-    pub pane_line: Option<fn(&str) -> Option<Vec<String>>>,
     /// The piece numbering the environment's changes (requests): the last one's number.
-    pub environment_number: Option<fn() -> u64>,
+    pub environment_number: Option<fn(&Core) -> u64>,
 }
 
 impl State {
     /// environment_number: 0 with no piece numbering them.
-    pub fn environment_number(&self) -> u64 {
-        self.environment_number.map_or(0, |f| f())
+    pub fn environment_number(core: &Core) -> u64 {
+        core.objects.environment_number.map_or(0, |f| f(core))
     }
 }
 
@@ -109,16 +106,9 @@ pub mod timers {
 
 /// Arms one of S3's timers.
 pub fn arm(core: &mut Core, kind: u8, n: u32, after: std::time::Duration) {
-    // S3's unit tests run no loop (and P1's timers aren't on ord-45-rust yet).
-    if cfg!(test) {
-        return;
-    }
     core.reactor.timer(Source::Timer { kind, n }.encode(), after);
 }
 pub fn disarm(core: &mut Core, kind: u8, n: u32) {
-    if cfg!(test) {
-        return;
-    }
     core.reactor.cancel_timer(Source::Timer { kind, n }.encode());
 }
 

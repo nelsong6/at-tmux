@@ -183,6 +183,30 @@ pub fn run(core: &mut Core, r: Run, update: Option<JobCallback>, complete: Optio
     Some(id)
 }
 
+/// A job kept open for its owner (roles' residents): its words started with no shell and the
+/// world's environment plus `env`, waited for by nothing (JOB_NOWAIT), its standard input
+/// kept open (JOB_KEEPWRITE). `on_output` gets what it writes as it comes, `on_exit` its end.
+pub fn start_kept(
+    core: &mut Core,
+    argv: Vec<String>,
+    env: Option<super::Environment>,
+    mut on_output: Box<dyn FnMut(&mut Core, u32, Vec<u8>)>,
+    on_exit: JobCallback,
+) -> Option<u32> {
+    let update: JobCallback = Box::new(move |core, id| {
+        let data = take_input(core, id);
+        if !data.is_empty() {
+            on_output(core, id, data);
+        }
+    });
+    run(
+        core,
+        Run { cmd: None, argv, environment: env, session: None, cwd: None, flags: JOB_NOWAIT | JOB_KEEPWRITE, sx: 0, sy: 0 },
+        Some(update),
+        Some(on_exit),
+    )
+}
+
 /// job_run_resident: a menu in a program's resident as a popup's job — no process; what the
 /// popup writes goes to the menu at the end of the turn, what it draws comes back as output.
 pub fn run_resident(

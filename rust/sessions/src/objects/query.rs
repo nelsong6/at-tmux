@@ -124,15 +124,21 @@ pub fn pane_shell_words(core: &Core, id: PaneId) -> Option<Vec<String>> {
     Some(vec![shell, flag, wp.words[0].clone()])
 }
 
-/// pane_line_register.
-pub fn pane_line_register(core: &mut Core, f: fn(&str) -> Option<Vec<String>>) {
-    state_mut(core).pane_line = Some(f);
+/// pane_line_register: the registry's hook (S0's `registry.pane_line`).
+pub fn pane_line_register(core: &mut Core, f: fn(&Core, &str) -> Option<Vec<String>>) {
+    core.registry.pane_line = Some(f);
 }
 
 /// pane_line_words: a line that is a role's with no shell syntax, as its words; none with no
 /// piece registered.
 pub fn pane_line_words(core: &Core, line: &str) -> Option<Vec<String>> {
-    state(core).pane_line.and_then(|f| f(line))
+    core.registry.pane_line.and_then(|f| f(core, line))
+}
+
+/// pane_read_output: read what its program wrote and the pane hasn't yet. Its output
+/// reaches the pane as the loop delivers it (Source::Pane), so nothing waits to be read.
+pub fn pane_read_output(core: &mut Core, id: PaneId) {
+    let _ = (core, id);
 }
 
 /// pane_folder.
