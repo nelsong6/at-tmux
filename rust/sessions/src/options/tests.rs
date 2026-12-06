@@ -285,6 +285,7 @@ fn scopes_from_flags_and_names() {
         tab: Some(TabId(2)),
         tab_index: Some(0),
         pane: Some(PaneId(3)),
+        ..Default::default()
     };
     assert_eq!(
         scope_from_flags(ScopeFlags { window: true, ..flags }, &found, None),
@@ -319,7 +320,6 @@ fn styles_from_options() {
 }
 
 #[test]
-#[ignore = "the baseline names keys by S5's key_name, not yet on ord-45-rust"]
 fn the_move_carries_what_changed() {
     use crate::restore::handover::{Reader, Writer};
     let mut c = filled();

@@ -38,21 +38,18 @@ pub fn environment_value(core: &crate::Core, session: Option<SessionId>, key: &s
         .and_then(|e| e.value.clone())
 }
 
-/// The mouse event a command ran with, as a tree keeps it: the client's status lines
-/// (S5/S6: the event's statusat and statuslines).
-pub fn mouse_at(core: &crate::Core, client: Option<ClientId>, m: &crate::keys::Mouse) -> super::MouseAt {
-    let session = client.and_then(|c| core.clients.get(&c)).and_then(|c| c.session);
-    let (statusat, statuslines) = session
-        .and_then(|s| core.sessions.get(&s))
-        .map_or((-1, 0), |s| (s.statusat, s.statuslines));
+/// The mouse event a command ran with, as a tree keeps it (format_create_add_item's copy):
+/// its place and the client's status lines (none is -1, as tmux's statusat).
+pub fn mouse_at(m: &crate::keys::Mouse) -> super::MouseAt {
     super::MouseAt {
-        valid: true,
+        valid: m.valid,
         x: m.x,
         y: m.y,
         b: m.b,
         pane: m.pane,
-        statusat: m.status_at.map_or(statusat, |s| s as i32),
-        statuslines,
+        statusat: m.status_at.map_or(-1, |s| s as i32),
+        statuslines: m.status_lines,
+        event: *m,
     }
 }
 
@@ -328,7 +325,8 @@ pub fn client_facts(core: &crate::Core, c: ClientId) -> ClientFacts {
 
 /// The pane a mouse event is over and the cell in it (S5: cmd_mouse_pane, cmd_mouse_at).
 pub fn mouse_pane_at(core: &crate::Core, m: &super::MouseAt) -> Option<(PaneId, Option<(u32, u32)>)> {
-    todo!("S5: cmd_mouse_pane, cmd_mouse_at")
+    let (_, _, wp) = crate::command::mouse_pane(core, &m.event)?;
+    Some((wp, crate::command::mouse_at(core, wp, &m.event, false)))
 }
 
 /// The word, line or link at a cell of a pane, in copy mode from its copy (S8a:

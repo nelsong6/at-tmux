@@ -110,6 +110,8 @@ pub struct MouseAt {
     /// The client's status lines' first row (0 when on top, -1 for none), and how many.
     pub statusat: i32,
     pub statuslines: u32,
+    /// The event as the client read it, for the commands' mouse functions.
+    pub event: crate::keys::Mouse,
 }
 
 /// A format tree (struct format_tree): what a format is expanded against.
@@ -216,7 +218,7 @@ impl<'a> Tree<'a> {
             // The event the item ran with (format_create_add_item); the item's own formats
             // (cmdq_merge_formats) are the queue's, added by its caller.
             if let Some(m) = item.event.as_ref().and_then(|e| e.mouse) {
-                ft.m = seams::mouse_at(core, client, &m);
+                ft.m = seams::mouse_at(&m);
             }
         }
         ft
@@ -1652,15 +1654,31 @@ pub fn single(
 
 /// Expand a format for a context: the skeleton's entry point, as [`single`] with no item.
 pub fn expand(core: &crate::Core, ctx: &Context, template: &str) -> String {
-    let wl = ctx.session.and_then(|s| {
+    expand_with(core, ctx, &[], template)
+}
+
+/// Expand a format for a context with variables of the caller's own added to its tree
+/// (format_add before format_expand): a list command's per-row fields, `command list -F`'s
+/// command_list_name and the rest.
+pub fn expand_with(core: &crate::Core, ctx: &Context, extra: &[(&str, String)], template: &str) -> String {
+    let wl = winlink_of(core, ctx);
+    let mut ft = Tree::with_defaults(core, None, ctx.client, ctx.session, wl, ctx.pane);
+    for (k, v) in extra {
+        ft.add(k, v.clone());
+    }
+    ft.expand(template)
+}
+
+/// The winlink a context's session shows its tab at, if it does.
+fn winlink_of(core: &crate::Core, ctx: &Context) -> Option<(SessionId, u32)> {
+    ctx.session.and_then(|s| {
         let tab = ctx.tab?;
         let sess = core.sessions.get(&s)?;
         sess.tabs
             .iter()
             .find(|(_, l)| l.tab == tab)
             .map(|(idx, _)| (s, *idx))
-    });
-    single(core, None, template, ctx.client, ctx.session, wl, ctx.pane)
+    })
 }
 
 /// A format variable's old name as this build names it (format_old_variable; ORD-23): an

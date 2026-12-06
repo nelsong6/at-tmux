@@ -502,3 +502,15 @@ fn skip_finds_the_end() {
     assert_eq!(skip("#,a,b", ","), Some(3));
     assert_eq!(skip("abc", ","), None);
 }
+
+#[test]
+fn a_callers_own_variables() {
+    let c = summer();
+    let ctx = Context {
+        session: Some(SessionId(0)),
+        ..Context::default()
+    };
+    let extra = [("command_list_name", "pane split".to_string())];
+    assert_eq!(expand_with(&c, &ctx, &extra, "#S: #{command_list_name}"), "Summer: pane split");
+    assert_eq!(expand(&c, &ctx, "#S"), "Summer");
+}
