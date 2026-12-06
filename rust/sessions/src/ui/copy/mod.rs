@@ -37,7 +37,7 @@ use crate::ids::{ClientId, PaneId, SessionId};
 use crate::keys::Mouse;
 use crate::screen::grid::Grid;
 use crate::screen::utf8::Utf8Data;
-use crate::screen::{Cell, Screen};
+use crate::screen::Screen;
 use crate::Core;
 
 pub use commands::{Command, Outcome};
@@ -138,112 +138,6 @@ pub(crate) enum SelMode {
     Line,
 }
 
-/// The selection as the shown screen holds it for its drawers (struct screen_sel): its corners
-/// on the shown screen, whether a rectangle, the key set, the cell it is drawn with, and
-/// whether it is hidden (scrolled off).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Selection {
-    pub sx: u32,
-    pub sy: u32,
-    pub ex: u32,
-    pub ey: u32,
-    pub rectangle: bool,
-    pub modekeys: ModeKeys,
-    pub cell: Cell,
-    pub hidden: bool,
-}
-
-impl Selection {
-    /// Whether a cell of the shown screen is selected (screen_check_selection).
-    pub fn contains(&self, px: u32, py: u32) -> bool {
-        if self.hidden {
-            return false;
-        }
-        if self.rectangle {
-            if self.sy < self.ey {
-                if py < self.sy || py > self.ey {
-                    return false;
-                }
-            } else if self.sy > self.ey {
-                if py > self.sy || py < self.ey {
-                    return false;
-                }
-            } else if py != self.sy {
-                return false;
-            }
-            // The start's column is in, the cursor's not, so which is left matters.
-            if self.ex < self.sx {
-                if px < self.ex || px > self.sx {
-                    return false;
-                }
-            } else if px < self.sx || px > self.ex {
-                return false;
-            }
-            return true;
-        }
-        // Stream selection: from start to end in reading order, either way round.
-        if self.sy < self.ey {
-            if py < self.sy || py > self.ey {
-                return false;
-            }
-            if py == self.sy && px < self.sx {
-                return false;
-            }
-            let xx = if self.modekeys == ModeKeys::Emacs { self.ex.wrapping_sub(1) } else { self.ex };
-            if py == self.ey && px > xx {
-                return false;
-            }
-        } else if self.sy > self.ey {
-            if py > self.sy || py < self.ey {
-                return false;
-            }
-            if py == self.ey && px < self.ex {
-                return false;
-            }
-            let xx = if self.modekeys == ModeKeys::Emacs { self.sx.wrapping_sub(1) } else { self.sx };
-            if py == self.sy && (self.sx == 0 || px > xx) {
-                return false;
-            }
-        } else {
-            if py != self.sy {
-                return false;
-            }
-            if self.ex < self.sx {
-                let xx = if self.modekeys == ModeKeys::Emacs { self.sx.wrapping_sub(1) } else { self.sx };
-                if px > xx || px < self.ex {
-                    return false;
-                }
-            } else {
-                let xx = if self.modekeys == ModeKeys::Emacs { self.ex.wrapping_sub(1) } else { self.ex };
-                if px < self.sx || px > xx {
-                    return false;
-                }
-            }
-        }
-        true
-    }
-
-    /// How a selected cell draws (screen_select_cell): the selection's colours where it has
-    /// them, else the cell's; the cell's character and flags; the attributes added.
-    pub fn paint(&self, src: &Cell) -> Cell {
-        let mut dst = self.cell;
-        if crate::screen::colour::colour_default(dst.fg) {
-            dst.fg = src.fg;
-        }
-        if crate::screen::colour::colour_default(dst.bg) {
-            dst.bg = src.bg;
-        }
-        dst.data = src.data;
-        dst.flags = src.flags;
-        if dst.attr & crate::screen::colour::attr::NOATTR != 0 {
-            dst.attr |= src.attr & crate::screen::colour::attr::CHARSET;
-        } else {
-            dst.attr |= src.attr;
-        }
-        dst
-    }
-}
-
 /// Copy or view mode over a pane (struct window_copy_mode_data with its window_mode_entry).
 pub struct CopyMode {
     pub kind: Kind,
@@ -253,10 +147,9 @@ pub struct CopyMode {
     /// A count given before the next command (wme->prefix, send-keys -N).
     pub prefix: u32,
 
-    /// What the pane shows while the mode is on.
+    /// What the pane shows while the mode is on, with the selection on it (screen.sel) for
+    /// the drawers to paint.
     pub(crate) screen: Screen,
-    /// The selection on `screen` (screen->sel).
-    pub(crate) sel: Option<Selection>,
 
     /// What the mode shows from.
     pub(crate) backing: Screen,
@@ -343,8 +236,11 @@ impl CopyMode {
             .map(|p| (p.base.grid.sx, p.base.grid.sy))
             .unwrap_or((backing.grid.sx, backing.grid.sy));
         let pane_search = core.pane(pane).and_then(|p| p.searchstr.clone().map(|s| (s, p.searchregex)));
-        let mut screen = shim::screen_new(sx, sy, 0);
-        shim::screen_set_default_cursor(core, &mut screen);
+        let mut screen = Screen::new(sx, sy, 0);
+        // screen_set_default_cursor(s, global_w_options).
+        let colour = crate::options::get_number(core, crate::options::Place::GlobalTab, "cursor-colour");
+        let style = crate::options::get_number(core, crate::options::Place::GlobalTab, "cursor-style");
+        screen.set_default_cursor(colour as i32, style as u32);
         let modekeys = mode_keys(core, pane);
         let (searchtype, searchregex, searchstr) = match &pane_search {
             Some((s, regex)) => (SearchType::Up, *regex, Some(s.clone())),
@@ -356,7 +252,6 @@ impl CopyMode {
             source,
             prefix: 1,
             screen,
-            sel: None,
             backing,
             backing_written: false,
             viewmode: kind == Kind::View,
@@ -418,7 +313,7 @@ impl CopyMode {
         let (backing, cx, cy) = match core.pane(source) {
             Some(swp) => clone_screen(&swp.base, base_sx, base_sy, true, source != pane),
             None => {
-                let s = shim::screen_new(base_sx, base_sy, 0);
+                let s = Screen::new(base_sx, base_sy, 0);
                 (s, Some(0), Some(0))
             }
         };
@@ -435,6 +330,9 @@ impl CopyMode {
         }
         data.scroll_exit = scroll_exit;
         data.hide_position = hide_position;
+        if let Some(hl) = core.pane(source).and_then(|p| p.base.hyperlinks.as_ref()) {
+            data.screen.hyperlinks = Some(hl.share());
+        }
         data.mx = data.cx;
         data.my = hsize + data.cy - data.oy;
         data.showmark = false;
@@ -447,7 +345,7 @@ impl CopyMode {
     /// by [`add`].
     pub fn init_view(core: &Core, pane: PaneId) -> CopyMode {
         let (sx, sy) = core.pane(pane).map(|p| (p.base.grid.sx, p.base.grid.sy)).unwrap_or((80, 24));
-        let backing = shim::screen_new(sx, sy, u32::MAX);
+        let backing = Screen::new(sx, sy, u32::MAX);
         let mut data = CopyMode::common(core, Kind::View, pane, pane, backing);
         data.mx = data.cx;
         data.my = data.hsize() + data.cy - data.oy;
@@ -533,7 +431,7 @@ impl CopyMode {
         out.push(("rectangle_toggle", (self.rectflag as u32).to_string()));
         out.push(("copy_cursor_x", self.cx.to_string()));
         out.push(("copy_cursor_y", self.cy.to_string()));
-        if self.sel.is_some() {
+        if self.screen.sel.is_some() {
             out.push(("selection_start_x", self.selx.to_string()));
             out.push(("selection_start_y", self.sely.to_string()));
             out.push(("selection_end_x", self.endselx.to_string()));
@@ -595,7 +493,7 @@ impl CopyMode {
     /// The pane changed size (window_copy_resize): the view takes the new size, the backing
     /// reflows to its width, the cursor keeps its place in the text.
     pub fn resize(&mut self, sx: u32, sy: u32) {
-        shim::screen_resize(&mut self.screen, sx, sy, false);
+        self.screen.resize(sx, sy, false);
         let mut cx = self.cx;
         let mut cy = self.gd().hsize + self.cy - self.oy;
         let reflow = self.gd().sx != sx;
@@ -603,7 +501,7 @@ impl CopyMode {
         if reflow {
             wrapped = self.gd().wrap_position(cx, cy);
         }
-        shim::screen_resize_cursor(&mut self.backing, sx, sy, true, false, false);
+        self.backing.resize_cursor(sx, sy, true, false, false);
         if reflow {
             (cx, cy) = self.gd().unwrap_position(wrapped.0, wrapped.1);
         }
@@ -622,7 +520,7 @@ impl CopyMode {
 
     /// The pane's styles changed (window_copy_style_changed).
     pub fn style_changed(&mut self, core: &Core) {
-        if self.sel.is_some() {
+        if self.screen.sel.is_some() {
             self.set_selection(false, true);
         }
         self.dirty = true;
@@ -685,7 +583,7 @@ fn clone_screen(src: &Screen, hint_sx: u32, hint_sy: u32, cursor: bool, trim: bo
         hint_sx,
         hsize + src.grid.sy
     ));
-    let mut dst = shim::screen_new(src.grid.sx, sy, shim::screen_hlimit(src));
+    let mut dst = Screen::new(src.grid.sx, sy, src.hlimit());
     // History on, so resizing deletes no lines.
     dst.grid.flags |= crate::screen::grid::GRID_HISTORY;
     dst.grid.adjust_lines(sy);
@@ -700,8 +598,6 @@ fn clone_screen(src: &Screen, hint_sx: u32, hint_sy: u32, cursor: bool, trim: bo
         dst.cx = src.cx;
         dst.cy = src.cy;
     }
-    dst.rupper = 0;
-    dst.rlower = dst.grid.sy.wrapping_sub(1);
 
     let (mut cx, mut cy) = (None, None);
     let mut reflow = false;
@@ -714,7 +610,7 @@ fn clone_screen(src: &Screen, hint_sx: u32, hint_sy: u32, cursor: bool, trim: bo
     if reflow {
         wrapped = dst.grid.wrap_position(cx.unwrap(), cy.unwrap());
     }
-    shim::screen_resize_cursor(&mut dst, hint_sx, hint_sy, true, false, false);
+    dst.resize_cursor(hint_sx, hint_sy, true, false, false);
     if reflow {
         let (x, y) = dst.grid.unwrap_position(wrapped.0, wrapped.1);
         cx = Some(x);
@@ -927,8 +823,8 @@ impl CopyMode {
             return;
         };
         if let Some(c) = core.clients.get_mut(&client) {
-            c.tty.mouse_drag_update = Some(drag_update);
-            c.tty.mouse_drag_release = Some(drag_release);
+            c.mouse.drag_update = Some(drag_update);
+            c.mouse.drag_release = Some(drag_release);
         }
         let yg = self.hsize() + y - self.oy;
         if x < self.selrx || x > self.endselrx || yg != self.selry {
@@ -1014,9 +910,6 @@ impl super::Mode for CopyMode {
     fn style_changed(&mut self, core: &mut Core) {
         CopyMode::style_changed(self, core);
         self.flush(core);
-    }
-    fn selection(&self) -> Option<&Selection> {
-        self.sel.as_ref()
     }
     fn draw(&mut self, core: &mut Core) {
         self.flush(core);

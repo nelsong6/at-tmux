@@ -33,16 +33,15 @@ pub(crate) fn grid(sx: u32, sy: u32, lines: &[&str], wrapped: &[u32]) -> Grid {
 /// Copy mode over a backing of `gd`, its view the grid's size, the cursor at the top left.
 pub(crate) fn mode(gd: Grid, keys: ModeKeys) -> CopyMode {
     let (sx, sy) = (gd.sx, gd.sy);
-    let mut backing = shim::screen_new(sx, sy, 0);
+    let mut backing = Screen::new(sx, sy, 0);
     backing.grid = gd;
-    let screen = shim::screen_new(sx, sy, 0);
+    let screen = Screen::new(sx, sy, 0);
     CopyMode {
         kind: Kind::Copy,
         pane: PaneId(1),
         source: PaneId(1),
         prefix: 1,
         screen,
-        sel: None,
         backing,
         backing_written: false,
         viewmode: false,
@@ -671,28 +670,4 @@ fn copy_mode_test_vi() {
             Shows("500xyz"),
         ],
     );
-}
-
-#[test]
-fn selection_contains() {
-    let sel = Selection {
-        sx: 2,
-        sy: 0,
-        ex: 3,
-        ey: 1,
-        rectangle: false,
-        modekeys: ModeKeys::Emacs,
-        cell: DEFAULT_CELL,
-        hidden: false,
-    };
-    assert!(!sel.contains(1, 0));
-    assert!(sel.contains(2, 0));
-    assert!(sel.contains(10, 0));
-    assert!(sel.contains(0, 1));
-    assert!(sel.contains(2, 1));
-    assert!(!sel.contains(3, 1));
-    let rect = Selection { rectangle: true, ..sel };
-    assert!(!rect.contains(10, 0));
-    assert!(rect.contains(3, 1));
-    assert!(!rect.contains(4, 1));
 }

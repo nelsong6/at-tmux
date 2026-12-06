@@ -501,7 +501,7 @@ fn cmd_cursor_left(data: &mut CopyMode, core: &mut Core, _: &State<'_>) -> Outco
 
 fn cmd_cursor_right(data: &mut CopyMode, core: &mut Core, _: &State<'_>) -> Outcome {
     for _ in 0..np(data) {
-        let all = data.sel.is_some() && data.rectflag;
+        let all = data.screen.sel.is_some() && data.rectflag;
         data.cursor_right(all);
     }
     Outcome::Nothing
@@ -543,7 +543,7 @@ fn cmd_scroll_to_mouse(data: &mut CopyMode, core: &mut Core, cs: &State<'_>) -> 
     let (Some(client), Some(m)) = (cs.client, cs.mouse) else {
         return Outcome::Nothing;
     };
-    let mpos = core.clients.get(&client).map_or(0, |c| c.tty.mouse_slider_mpos);
+    let mpos = core.clients.get(&client).map_or(0, |c| c.mouse.slider_mpos);
     shim::set_active_pane(core, data.pane);
     if data.scroll1(core, mpos, m.y, scroll_exit) {
         return Outcome::Cancel;

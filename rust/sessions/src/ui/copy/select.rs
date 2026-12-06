@@ -125,7 +125,7 @@ impl CopyMode {
     /// The selection moved with the cursor, if there is one (window_copy_update_selection);
     /// true if it shows.
     pub(crate) fn update_selection(&mut self, may_redraw: bool, no_reset: bool) -> bool {
-        if self.sel.is_none() && self.lineflag == LineSel::None {
+        if self.screen.sel.is_none() && self.lineflag == LineSel::None {
             return false;
         }
         self.set_selection(may_redraw, no_reset)
@@ -143,23 +143,14 @@ impl CopyMode {
 
         // Off the view altogether.
         if startrelpos == endrelpos && startrelpos != RelPos::OnScreen {
-            if let Some(sel) = &mut self.sel {
-                sel.hidden = true;
-            }
+            self.screen.hide_selection();
             return false;
         }
 
-        let cell = self.sel.map_or(crate::screen::grid::DEFAULT_CELL, |s| s.cell);
-        self.sel = Some(Selection {
-            sx,
-            sy,
-            ex: endsx,
-            ey: endsy,
-            rectangle: self.rectflag,
-            modekeys: self.modekeys,
-            cell,
-            hidden: false,
-        });
+        // Its cell is copy-mode-selection-style, set when the view draws.
+        let cell = self.screen.sel.as_ref().map_or(crate::screen::grid::DEFAULT_CELL, |s| s.cell);
+        let modekeys = self.modekeys.number() as i32;
+        self.screen.set_selection(sx, sy, endsx, endsy, self.rectflag, modekeys, &cell);
         if self.rectflag && may_redraw {
             self.dirty = true;
         }
@@ -169,7 +160,7 @@ impl CopyMode {
     /// No selection (window_copy_clear_selection): the cursor back to the end of its line's
     /// text if it was past it.
     pub(crate) fn clear_selection(&mut self) {
-        self.sel = None;
+        self.screen.clear_selection();
         self.cursordrag = CursorDrag::None;
         self.lineflag = LineSel::None;
         self.selflag = SelMode::Char;
@@ -190,7 +181,7 @@ impl CopyMode {
     /// under the cursor. Lines end in newlines but the last (unless vi and at its end); a
     /// wrapped line runs on into the next; a rectangle takes its columns of each line.
     pub(crate) fn get_selection(&self) -> Option<Vec<u8>> {
-        if self.sel.is_none() && self.lineflag == LineSel::None {
+        if self.screen.sel.is_none() && self.lineflag == LineSel::None {
             return self.match_at_cursor().map(String::into_bytes);
         }
 
@@ -290,10 +281,10 @@ impl CopyMode {
                 }
                 let mut ud = if gc.flags & flag::TAB != 0 { Utf8Data::one(b'\t') } else { gc.data };
                 if ud.size == 1 && gc.attr & attr::CHARSET != 0 {
-                    if let Some(s) = shim::acs_get(ud.data[0]) {
+                    if let Some(s) = crate::tty::acs::get(None, true, ud.data[0]) {
                         if s.len() <= ud.data.len() {
                             let mut u = Utf8Data::default();
-                            u.data[..s.len()].copy_from_slice(s.as_bytes());
+                            u.data[..s.len()].copy_from_slice(&s);
                             u.size = s.len() as u8;
                             u.have = u.size;
                             u.width = ud.width;

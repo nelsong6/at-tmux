@@ -70,11 +70,6 @@ pub trait Mode: std::any::Any {
     fn draw(&mut self, core: &mut crate::Core) {
         let _ = core;
     }
-    /// The selection on its screen, which the drawers paint over the cells
-    /// (screen->sel, screen_select_cell).
-    fn selection(&self) -> Option<&copy::Selection> {
-        None
-    }
     // Freeing is Drop.
 }
 

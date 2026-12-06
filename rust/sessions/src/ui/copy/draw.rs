@@ -3,7 +3,8 @@
 //! indicator on the top line and a `$` where the cursor is past the line's end.
 
 use super::*;
-use crate::screen::grid::flag;
+use crate::screen::grid::{flag, Cell};
+use crate::screen::write::{OwnScreen, ScreenWrite};
 
 /// The cells a line is drawn with (style_apply of copy mode's styles, with NOPALETTE).
 pub(crate) struct Styles {
@@ -100,39 +101,18 @@ impl CopyMode {
         }
     }
 
-    /// Row `py` of the view from line `fy` of `backing`, `nx` cells wide
+    /// Row `py` of the view from line `fy` of `backing`, `nx` cells wide, as the cells to write
     /// (window_copy_write_one): a character that would run past the edge is left out.
-    fn write_one(&mut self, py: u32, fy: u32, nx: u32, styles: &Styles) {
-        let mut row: Vec<(u32, Cell)> = Vec::with_capacity(nx as usize);
+    fn row(&self, fy: u32, nx: u32, styles: &Styles) -> Vec<Cell> {
+        let mut row = Vec::with_capacity(nx as usize);
         for fx in 0..nx {
             let mut gc = self.gd().get_cell(fx, fy);
             if fx + gc.data.width as u32 <= nx {
                 self.update_style(fx, fy, &mut gc, styles);
-                row.push((fx, gc));
+                row.push(gc);
             }
         }
-        shim::write_row(&mut self.screen, py, nx, &row);
-    }
-
-    /// One row of the view (window_copy_write_line).
-    fn write_line(&mut self, py: u32, styles: &Styles, position: Option<&str>) {
-        let sx = self.sx();
-        let hsize = self.hsize();
-        self.write_one(py, hsize - self.oy + py, sx, styles);
-
-        if py == 0 && self.screen.rupper < self.screen.rlower && !self.hide_position {
-            if let Some(text) = position {
-                if !text.is_empty() {
-                    shim::format_draw(&mut self.screen, 0, &styles.position, sx, text);
-                }
-            }
-        }
-
-        if py == self.cy && self.cx == sx {
-            let mut gc = crate::screen::grid::DEFAULT_CELL;
-            gc.data = Utf8Data::one(b'$');
-            shim::write_row(&mut self.screen, py, sx, &[(sx - 1, gc)]);
-        }
+        row
     }
 
     /// Draws the view if something changed, and tells the pane's clients to draw it
@@ -148,11 +128,12 @@ impl CopyMode {
     }
 
     /// Writes the whole view into the mode's screen (window_copy_write_line for each row, as
-    /// window_copy_init and window_copy_size_changed write it).
+    /// window_copy_init and window_copy_size_changed write it): each row's cells, the position
+    /// indicator over the top row, a `$` where the cursor is past its line's end.
     pub(crate) fn render(&mut self, core: &Core) {
         self.dirty = false;
         let styles = Styles::read(core, self.pane);
-        if let Some(sel) = &mut self.sel {
+        if let Some(sel) = &mut self.screen.sel {
             sel.cell = styles.selection;
         }
         let position = if self.hide_position {
@@ -161,11 +142,29 @@ impl CopyMode {
             let fields = self.formats(core);
             shim::position_format(core, self.pane, &fields)
         };
-        for py in 0..self.sy() {
-            self.write_line(py, &styles, position.as_deref());
+        let sx = self.sx();
+        let hsize = self.hsize();
+        let rows: Vec<Vec<Cell>> = (0..self.sy()).map(|py| self.row(hsize - self.oy + py, sx, &styles)).collect();
+        let (cx, cy) = (self.cx, self.cy);
+        ScreenWrite::with(&mut OwnScreen(&mut self.screen), |w, h| {
+            for (py, row) in rows.iter().enumerate() {
+                w.cursor_move(h, 0, py as i32, false);
+                for gc in row {
+                    w.cell(h, gc);
+                }
+            }
+        });
+        if self.screen.rupper < self.screen.rlower {
+            if let Some(text) = position.as_deref() {
+                shim::format_draw(&mut self.screen, 0, &styles.position, sx, text);
+            }
         }
-        self.screen.cx = self.cx;
-        self.screen.cy = self.cy;
-        shim::screen_set_selection(&mut self.screen, self.sel.as_ref());
+        ScreenWrite::with(&mut OwnScreen(&mut self.screen), |w, h| {
+            if cx == sx {
+                w.cursor_move(h, sx as i32 - 1, cy as i32, false);
+                w.putc(h, &crate::screen::grid::DEFAULT_CELL, b'$');
+            }
+            w.cursor_move(h, cx as i32, cy as i32, false);
+        });
     }
 }

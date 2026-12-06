@@ -94,7 +94,7 @@ pub fn save(core: &Core, w: &mut Writer, pane: PaneId) {
         return;
     };
     w.u32(data.viewmode as u32);
-    w.u32(data.sel.is_some() as u32);
+    w.u32(data.screen.sel.is_some() as u32);
     w.u32(data.rectflag as u32);
     w.u32(data.scroll_exit as u32);
     w.u32(data.hide_position as u32);
@@ -113,7 +113,7 @@ pub fn save(core: &Core, w: &mut Writer, pane: PaneId) {
     w.u32(data.my);
     w.u32(data.backing.cx);
     w.u32(data.backing.cy);
-    let hl = core.pane(pane).and_then(|p| shim::screen_hyperlinks(&p.base));
+    let hl = core.pane(pane).and_then(|p| p.base.hyperlinks.as_ref());
     w.data(&data.backing.grid.upgrade_save(hl).0);
 }
 
@@ -144,13 +144,13 @@ pub fn read(core: &Core, r: &mut Reader<'_>, pane: PaneId) -> Result<Option<Pend
         my: r.u32()?,
         backing: {
             let (sx, sy) = core.pane(pane).map_or((80, 24), |p| (p.base.grid.sx, p.base.grid.sy));
-            shim::screen_new(sx, sy, 0)
+            Screen::new(sx, sy, 0)
         },
     };
     u.backing.cx = r.u32()?;
     u.backing.cy = r.u32()?;
     let bytes = r.data_ref()?;
-    let hl = core.pane(pane).and_then(|p| shim::screen_hyperlinks(&p.base));
+    let hl = core.pane(pane).and_then(|p| p.base.hyperlinks.as_ref());
     let mut o = crate::screen::wire::R::new(bytes);
     let Some(gd) = Grid::upgrade_restore(&mut o, hl) else {
         return Err(r.fail());

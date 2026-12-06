@@ -75,7 +75,7 @@ impl CopyMode {
         // The selection's tail doesn't follow a scrollbar drag.
         self.cursordrag = CursorDrag::None;
 
-        if self.sel.is_none() || !self.rectflag {
+        if self.screen.sel.is_none() || !self.rectflag {
             let py = self.cursor_line();
             let px = self.find_length(py);
             if (self.cx >= self.lastsx && self.cx != px) || self.cx > px {
@@ -170,7 +170,7 @@ impl CopyMode {
     /// Keeps the cursor at the end of a shorter line it lands on, when it was at the end of its
     /// line before (the lastcx, lastsx check every vertical move makes).
     fn keep_end_of_line(&mut self) {
-        if self.sel.is_none() || !self.rectflag {
+        if self.screen.sel.is_none() || !self.rectflag {
             let py = self.cursor_line();
             let px = self.find_length(py);
             if (self.cx >= self.lastsx && self.cx != px) || self.cx > px {
@@ -282,7 +282,7 @@ impl CopyMode {
     pub(crate) fn cursor_end_of_line(&mut self) {
         let hsize = self.hsize();
         let oldy = self.cy;
-        let all = self.sel.is_some() && self.rectflag;
+        let all = self.screen.sel.is_some() && self.rectflag;
         let mut gr = GridReader::start(&self.backing.grid, self.cx, hsize + self.cy - self.oy);
         gr.cursor_end_of_line(true, all);
         let (px, py) = gr.cursor();
@@ -292,7 +292,7 @@ impl CopyMode {
 
     /// The cursor to the other end of the selection (window_copy_other_end).
     pub(crate) fn other_end(&mut self) {
-        if self.sel.is_none() && self.lineflag == LineSel::None {
+        if self.screen.sel.is_none() && self.lineflag == LineSel::None {
             return;
         }
         self.lineflag = match self.lineflag {
@@ -355,7 +355,7 @@ impl CopyMode {
     /// Up a line, scrolling at the top; with `scroll_only` the view scrolls and the cursor
     /// stays on its row (window_copy_cursor_up).
     pub(crate) fn cursor_up(&mut self, scroll_only: bool) {
-        let norectsel = self.sel.is_none() || !self.rectflag;
+        let norectsel = self.screen.sel.is_none() || !self.rectflag;
         let oy = self.cursor_line();
         let ox = self.find_length(oy);
         if norectsel && self.cx != ox {
@@ -407,7 +407,7 @@ impl CopyMode {
 
     /// Down a line, scrolling at the bottom (window_copy_cursor_down).
     pub(crate) fn cursor_down(&mut self, scroll_only: bool) {
-        let norectsel = self.sel.is_none() || !self.rectflag;
+        let norectsel = self.screen.sel.is_none() || !self.rectflag;
         let oy = self.cursor_line();
         let ox = self.find_length(oy);
         if norectsel && self.cx != ox {
