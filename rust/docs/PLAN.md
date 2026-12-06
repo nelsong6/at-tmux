@@ -136,3 +136,10 @@ integrator changes it on `ord-45-rust`.
   difference: tmux's config scripting is not the world's); conf-crlf.sh stays.
 - `keys::Mouse` carries every field of the C's mouse_event (lb, sgr_type, sgr_b, ignore, ...);
   S2 and S6 use it, no second mouse type.
+- The move's record (R5; kb ordos-no-generated-json-files, which replaces ordos.md 4's
+  roles.json): a build's role record lives inside its executable, never in a file beside it.
+  The move reads the new build's record by running `<new exe> version --record` and compares it
+  with the running build's own; it writes and reads no roles.json. A test that moves onto a
+  folder holding only a copy of the dev binary therefore has a real record, and only the roles
+  whose record differs move (none, for an identical copy, besides the sessions process when
+  `-c sessions` asks for it).
