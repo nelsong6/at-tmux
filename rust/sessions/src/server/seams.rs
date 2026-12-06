@@ -633,11 +633,6 @@ pub fn timer(core: &mut Core, kind: u8, n: u32) {
 pub fn register_all(core: &mut Core) {
     todo!("E1: entry::register_all(&mut core.registry), before the server starts")
 }
-/// What the server does before its socket (server_start, tmux_main): the global options at
-/// their defaults (S4: fill_globals, the hand-over's baseline), the shell and editor.
-pub fn server_init(core: &mut Core, o: &super::start::Options) {
-    todo!("S4: options::fill_globals, options::upgrade::baseline; then default-shell, editor")
-}
 pub fn recreate_socket(core: &mut Core) {
     todo!("P1: SIGUSR1's new listening socket")
 }
