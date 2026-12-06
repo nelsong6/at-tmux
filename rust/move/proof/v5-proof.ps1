@@ -200,6 +200,15 @@ if ($win) {
     Start-Sleep 2
     $b = Shot 'after-typed'
     Log "window drew the typed line: $([bool]($a -and $b -and $a -ne $b)) ($a, $b)"
+    # The window's own word: wait-shown answers once it has presented every Draw sent before
+    # the ask (its Shown), which no picture of the screen can stand in for.
+    $sw = Start-Process -FilePath "$Root\rust\ordos.exe" -ArgumentList '-L', $W, 'window', 'wait-shown', '-t', 'beta' -NoNewWindow -PassThru -RedirectStandardOutput "$Root\shown.txt" -RedirectStandardError "$Root\shown.err"
+    if ($sw.WaitForExit(15000)) {
+        Log "window showed the new build's Draws: exit $($sw.ExitCode) '$((Get-Content "$Root\shown.txt" -Raw))' '$((Get-Content "$Root\shown.err" -Raw))'"
+    } else {
+        Log "window showed the new build's Draws: no answer in 15 s"
+        Stop-Process -Id $sw.Id -Force -ErrorAction SilentlyContinue
+    }
     Log "redraw asked: $(RustC client refresh -t $((RustC client list -F '#{client_name}') -replace '^\[\d+\] ', ''))"
     Start-Sleep 2
     $c = Shot 'after-refresh'
