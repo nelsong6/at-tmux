@@ -412,17 +412,22 @@ fn prompts_by_line_flags() {
     assert_eq!((d.cy, d.oy), (0, 2));
 }
 
-/// A shell test's `[ "$(a)" = "$(b)" ]`: command substitution drops trailing newlines from both.
-fn shell_eq(got: &str, want: &str) {
-    assert_eq!(got.trim_end_matches('\n'), want.trim_end_matches('\n'), "copied {got:?}");
+/// A step of a copy-mode regress script: `send-keys -X` a command, `copy-selection`, or a
+/// check of what `buffer show` prints.
+enum Step {
+    X(&'static str),
+    Copy,
+    Shows(&'static str),
 }
+use Step::*;
 
-/// ordos's entry/regress/copy-mode-test-emacs.sh, command for command, on the grid its pane
-/// holds: copy-mode-test.txt printed into a 40x10 pane with `tab-size manual` (a tab is one
-/// cell of its width). Each `buffer show` is the text copy-selection copies, read here where
-/// the paste buffer would take it (paste buffers need S3's server options).
-#[test]
-fn copy_mode_test_emacs() {
+/// Runs a copy-mode regress script (ordos's entry/regress/copy-mode-test-*.sh) on the grid
+/// its pane holds: copy-mode-test.txt printed into a 40x10 pane with `tab-size manual` (a tab
+/// one cell of its width), the cursor left at row 9 column 15. `buffer show` is the text the
+/// last copy-selection that copied anything copied, read where the paste buffer would take
+/// it (paste buffers need S3's server options). Its checks compare as the shell's
+/// `[ "$(a)" = "$(b)" ]` does: command substitution drops trailing newlines from both.
+fn run_script(keys: ModeKeys, separators: Option<&str>, steps: &[Step]) {
     let mut gd = grid(
         40,
         10,
@@ -442,127 +447,230 @@ fn copy_mode_test_emacs() {
     }
 
     let mut core = crate::command::testing::core();
-    // The global word-separators as the table makes it, then set as the script sets it.
+    // word-separators as the table makes it, or as the script sets it.
     let entry = crate::options::table_find(&core, "word-separators").unwrap();
     crate::options::default(&mut core, crate::options::Place::GlobalSession, entry);
-    crate::options::set_string(&mut core, crate::options::Place::GlobalSession, "word-separators", false, "");
-    let mut d = mode(gd, ModeKeys::Emacs);
+    if let Some(s) = separators {
+        crate::options::set_string(&mut core, crate::options::Place::GlobalSession, "word-separators", false, s);
+    }
+    let mut d = mode(gd, keys);
     d.cx = 14;
     d.cy = 8;
 
-    let session = Some(SessionId(1));
-    let mut run = |d: &mut CopyMode, words: &[&str]| {
-        let cmd = crate::ui::ModeCommand {
-            words: words.iter().map(|w| w.to_string()).collect(),
-            session,
-            ..Default::default()
-        };
-        d.run_words(&mut core, &cmd)
-    };
-    // copy-selection: the selection's text (the new buffer, if any), then no selection.
     let mut buffer = String::new();
-    let mut copy = |d: &mut CopyMode, buffer: &mut String| {
-        if let Some(b) = d.get_selection() {
-            *buffer = String::from_utf8(b).unwrap();
+    for (n, step) in steps.iter().enumerate() {
+        match step {
+            X(command) => {
+                let cmd = crate::ui::ModeCommand {
+                    words: vec![command.to_string()],
+                    session: Some(SessionId(1)),
+                    ..Default::default()
+                };
+                d.run_words(&mut core, &cmd);
+            }
+            Copy => {
+                // copy-selection: the selection's text into a new buffer, then no selection.
+                if let Some(b) = d.get_selection() {
+                    buffer = String::from_utf8(b).unwrap();
+                }
+                d.clear_selection();
+            }
+            Shows(want) => {
+                assert_eq!(
+                    buffer.trim_end_matches('\n'),
+                    want.trim_end_matches('\n'),
+                    "step {n}: copied {buffer:?}"
+                );
+            }
         }
-        d.clear_selection();
-    };
+    }
+}
 
-    run(&mut d, &["history-top"]);
-    run(&mut d, &["start-of-line"]);
+/// entry/regress/copy-mode-test-emacs.sh.
+#[test]
+fn copy_mode_test_emacs() {
+    run_script(
+        ModeKeys::Emacs,
+        Some(""),
+        &[
+            X("history-top"),
+            X("start-of-line"),
+            // previous-word and previous-space don't go past the start of the text.
+            X("begin-selection"),
+            X("previous-word"),
+            X("previous-space"),
+            X("previous-word"),
+            Copy,
+            Shows(""),
+            // next-word-end doesn't skip one-letter words.
+            X("next-word-end"),
+            X("begin-selection"),
+            X("previous-word"),
+            Copy,
+            Shows("A"),
+            // next-word-end wraps round indented line breaks.
+            X("next-word"),
+            X("next-word"),
+            X("next-word"),
+            X("begin-selection"),
+            X("next-word-end"),
+            X("next-word-end"),
+            Copy,
+            Shows("words\n\tIndented"),
+            // next-word wraps round unindented line breaks.
+            X("next-word"),
+            X("begin-selection"),
+            X("next-word"),
+            Copy,
+            Shows("line\n"),
+            // next-word-end treats periods as letters.
+            X("next-word"),
+            X("begin-selection"),
+            X("next-word-end"),
+            Copy,
+            Shows("line..."),
+            // previous-word and next-word treat periods as letters.
+            X("previous-word"),
+            X("begin-selection"),
+            X("next-word"),
+            Copy,
+            Shows("line...\n"),
+            // previous-space and next-space treat periods as letters.
+            X("previous-space"),
+            X("begin-selection"),
+            X("next-space"),
+            Copy,
+            Shows("line...\n"),
+            // next-word and next-word-end treat other symbols as letters.
+            X("begin-selection"),
+            X("next-word"),
+            X("next-word"),
+            X("next-word-end"),
+            X("next-word-end"),
+            Copy,
+            Shows("... @nd then $ym_bols[]{}"),
+            // previous-word treats other symbols as letters, and next-word wraps round for
+            // indented symbols.
+            X("previous-word"),
+            X("begin-selection"),
+            X("next-word"),
+            Copy,
+            Shows("$ym_bols[]{}\n "),
+            // next-word-end treats digits as letters.
+            X("next-word-end"),
+            X("begin-selection"),
+            X("next-word-end"),
+            Copy,
+            Shows(" 500xyz"),
+            // previous-word treats digits as letters.
+            X("begin-selection"),
+            X("previous-word"),
+            Copy,
+            Shows("500xyz"),
+            // next-word and next-word-end stop at the end of the text.
+            X("begin-selection"),
+            X("next-word"),
+            X("next-word-end"),
+            X("next-word"),
+            X("next-space"),
+            X("next-space-end"),
+            Copy,
+            Shows("500xyz"),
+        ],
+    );
+}
 
-    // previous-word and previous-space don't go past the start of the text.
-    run(&mut d, &["begin-selection"]);
-    run(&mut d, &["previous-word"]);
-    run(&mut d, &["previous-space"]);
-    run(&mut d, &["previous-word"]);
-    copy(&mut d, &mut buffer);
-    shell_eq(&buffer, "");
-
-    // next-word-end doesn't skip one-letter words.
-    run(&mut d, &["next-word-end"]);
-    run(&mut d, &["begin-selection"]);
-    run(&mut d, &["previous-word"]);
-    copy(&mut d, &mut buffer);
-    shell_eq(&buffer, "A");
-
-    // next-word-end wraps round indented line breaks.
-    run(&mut d, &["next-word"]);
-    run(&mut d, &["next-word"]);
-    run(&mut d, &["next-word"]);
-    run(&mut d, &["begin-selection"]);
-    run(&mut d, &["next-word-end"]);
-    run(&mut d, &["next-word-end"]);
-    copy(&mut d, &mut buffer);
-    shell_eq(&buffer, "words\n\tIndented");
-
-    // next-word wraps round unindented line breaks.
-    run(&mut d, &["next-word"]);
-    run(&mut d, &["begin-selection"]);
-    run(&mut d, &["next-word"]);
-    copy(&mut d, &mut buffer);
-    shell_eq(&buffer, "line\n");
-
-    // next-word-end treats periods as letters.
-    run(&mut d, &["next-word"]);
-    run(&mut d, &["begin-selection"]);
-    run(&mut d, &["next-word-end"]);
-    copy(&mut d, &mut buffer);
-    shell_eq(&buffer, "line...");
-
-    // previous-word and next-word treat periods as letters.
-    run(&mut d, &["previous-word"]);
-    run(&mut d, &["begin-selection"]);
-    run(&mut d, &["next-word"]);
-    copy(&mut d, &mut buffer);
-    shell_eq(&buffer, "line...\n");
-
-    // previous-space and next-space treat periods as letters.
-    run(&mut d, &["previous-space"]);
-    run(&mut d, &["begin-selection"]);
-    run(&mut d, &["next-space"]);
-    copy(&mut d, &mut buffer);
-    shell_eq(&buffer, "line...\n");
-
-    // next-word and next-word-end treat other symbols as letters.
-    run(&mut d, &["begin-selection"]);
-    run(&mut d, &["next-word"]);
-    run(&mut d, &["next-word"]);
-    run(&mut d, &["next-word-end"]);
-    run(&mut d, &["next-word-end"]);
-    copy(&mut d, &mut buffer);
-    shell_eq(&buffer, "... @nd then $ym_bols[]{}");
-
-    // previous-word treats other symbols as letters, and next-word wraps round for indented
-    // symbols.
-    run(&mut d, &["previous-word"]);
-    run(&mut d, &["begin-selection"]);
-    run(&mut d, &["next-word"]);
-    copy(&mut d, &mut buffer);
-    shell_eq(&buffer, "$ym_bols[]{}\n ");
-
-    // next-word-end treats digits as letters.
-    run(&mut d, &["next-word-end"]);
-    run(&mut d, &["begin-selection"]);
-    run(&mut d, &["next-word-end"]);
-    copy(&mut d, &mut buffer);
-    shell_eq(&buffer, " 500xyz");
-
-    // previous-word treats digits as letters.
-    run(&mut d, &["begin-selection"]);
-    run(&mut d, &["previous-word"]);
-    copy(&mut d, &mut buffer);
-    shell_eq(&buffer, "500xyz");
-
-    // next-word and next-word-end stop at the end of the text.
-    run(&mut d, &["begin-selection"]);
-    run(&mut d, &["next-word"]);
-    run(&mut d, &["next-word-end"]);
-    run(&mut d, &["next-word"]);
-    run(&mut d, &["next-space"]);
-    run(&mut d, &["next-space-end"]);
-    copy(&mut d, &mut buffer);
-    shell_eq(&buffer, "500xyz");
+/// entry/regress/copy-mode-test-vi.sh (mode-keys vi, word-separators its default).
+#[test]
+fn copy_mode_test_vi() {
+    run_script(
+        ModeKeys::Vi,
+        None,
+        &[
+            X("history-top"),
+            X("start-of-line"),
+            // previous-word and previous-space don't go past the start of the text.
+            X("begin-selection"),
+            X("previous-word"),
+            X("previous-space"),
+            X("previous-word"),
+            Copy,
+            Shows("A"),
+            // next-word-end skips one-letter words; previous-word doesn't skip longer ones.
+            X("next-word-end"),
+            X("begin-selection"),
+            X("previous-word"),
+            Copy,
+            Shows("line"),
+            // next-word-end wraps round indented line breaks.
+            X("next-word"),
+            X("next-word"),
+            X("begin-selection"),
+            X("next-word-end"),
+            X("next-word-end"),
+            Copy,
+            Shows("words\n\tIndented"),
+            // next-word wraps round unindented line breaks.
+            X("next-word"),
+            X("begin-selection"),
+            X("next-word"),
+            Copy,
+            Shows("line\nA"),
+            // next-word-end doesn't treat periods as letters.
+            X("next-word"),
+            X("begin-selection"),
+            X("next-word-end"),
+            Copy,
+            Shows("line"),
+            // next-space-end treats periods as letters.
+            X("previous-word"),
+            X("begin-selection"),
+            X("next-space-end"),
+            Copy,
+            Shows("line..."),
+            // previous-space and next-space treat periods as letters.
+            X("previous-space"),
+            X("begin-selection"),
+            X("next-space"),
+            Copy,
+            Shows("line...\n."),
+            // next-word and next-word-end don't treat other symbols as letters.
+            X("begin-selection"),
+            X("next-word"),
+            X("next-word"),
+            X("next-word-end"),
+            X("next-word-end"),
+            Copy,
+            Shows("... @nd then"),
+            // next-space wraps round for indented symbols.
+            X("next-space"),
+            X("begin-selection"),
+            X("next-space"),
+            Copy,
+            Shows("$ym_bols[]{}\n ?"),
+            // next-word-end treats digits as letters.
+            X("next-word-end"),
+            X("begin-selection"),
+            X("next-word-end"),
+            Copy,
+            Shows("? 500xyz"),
+            // previous-word treats digits as letters.
+            X("begin-selection"),
+            X("previous-word"),
+            Copy,
+            Shows("500xyz"),
+            // next-word, next-word-end, next-space and next-space-end stop at the end of the
+            // text.
+            X("begin-selection"),
+            X("next-word"),
+            X("next-word-end"),
+            X("next-word"),
+            X("next-space"),
+            X("next-space-end"),
+            Copy,
+            Shows("500xyz"),
+        ],
+    );
 }
 
 #[test]
