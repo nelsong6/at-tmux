@@ -38,10 +38,7 @@ struct Load {
 fn depth(core: &mut Core, client: Option<ClientId>) -> &mut u32 {
     match client {
         None => &mut core.commands.config_depth,
-        Some(c) => match outside::client_depth(core, c) {
-            Some(d) => d,
-            None => &mut core.commands.config_depth,
-        },
+        Some(c) => outside::client_depth(core, c),
     }
 }
 
@@ -126,6 +123,7 @@ pub fn load(core: &mut Core, item: &mut Item, r: &at_language::ConfigLoad) -> Cm
     }
     let cwd = outside::client_cwd(core, client);
 
+    #[cfg_attr(windows, allow(unused_mut))]
     let mut retval = CmdResult::Normal;
     let mut files = Vec::new();
     let mut programs = None;

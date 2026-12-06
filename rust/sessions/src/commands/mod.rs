@@ -14,6 +14,7 @@ pub mod layout;
 pub mod menu;
 pub mod message;
 pub mod option;
+pub mod outside;
 pub mod ordos;
 pub mod palette;
 pub mod pane;
@@ -23,7 +24,27 @@ pub mod tab;
 
 /// The commands' own state (S7c defines its fields; S7a and S7b add theirs).
 #[derive(Default)]
-pub struct State {}
+pub struct State {
+    /// channel wait's channels (cmd-wait-for.c's wait_channels).
+    pub channels: channel::Channels,
+    /// config load's nesting with no client (cmd_source_file_depth).
+    pub config_depth: u32,
+    /// sound play's player (cmd_play_sound_job).
+    pub sound: sound::State,
+}
+
+/// S7c's commands: key, option, hook, environment, config, channel, command, ordos, sound.
+pub fn register_s7c(registry: &mut crate::registry::Registry) -> Result<(), String> {
+    key::register(registry)?;
+    option::register(registry)?;
+    hook::register(registry)?;
+    environment::register(registry)?;
+    config::register(registry)?;
+    channel::register(registry)?;
+    command::register(registry)?;
+    ordos::register(registry)?;
+    sound::register(registry)
+}
 
 pub fn register(registry: &mut crate::registry::Registry) {
     todo!("S7: every module's entries")

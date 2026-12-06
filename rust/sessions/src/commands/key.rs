@@ -78,7 +78,7 @@ pub fn bind(core: &mut Core, run: &mut dyn Run, r: &at_language::KeyBind) -> Cmd
 /// cmd_unbind_key_exec.
 pub fn unbind(core: &mut Core, run: &mut dyn Run, r: &at_language::KeyUnbind) -> CmdResult {
     let quiet = r.quiet;
-    let mut fail = |run: &mut dyn Run, text: &str| {
+    let fail = |run: &mut dyn Run, text: &str| {
         if !quiet {
             run.error(text);
         }
@@ -416,9 +416,9 @@ mod tests {
         let mut run = Collect::default();
         let r = at_language::KeyBind {
             key: "C-x".into(),
-            action: Some(at_language::Action {
+            action: Some(Box::new(at_language::Action {
                 action: Some(at_language::action::Action::Handler("no-such".into())),
-            }),
+            })),
             ..Default::default()
         };
         assert_eq!(bind(&mut core, &mut run, &r), CmdResult::Error);

@@ -143,7 +143,7 @@ pub fn unlock(core: &mut Core, run: &mut dyn Run, name: &str) -> CmdResult {
         Some(next) => wake(core, next, true),
         None => {
             wc.locked = false;
-            chans.remove(name);
+            channels(core).remove(name);
         }
     }
     CmdResult::Normal
@@ -284,6 +284,48 @@ pub fn carry_woken(core: &mut Core, name: &str) {
     }
 }
 
+/// The channels' waiter for a tool's held request (waits.rs): a Wait or LockChannel held
+/// without holding the tool's queue, answered Done when signalled or the lock is taken.
+pub struct ChannelWaiter;
+
+impl crate::waits::Waiter for ChannelWaiter {
+    fn handles(&self, on: &crate::waits::WaitOn) -> bool {
+        matches!(on, crate::waits::WaitOn::Channel { .. })
+    }
+
+    fn wait(&mut self, core: &mut Core, ticket: u64, on: &crate::waits::WaitOn) -> crate::waits::Waited {
+        let crate::waits::WaitOn::Channel { channel, lock } = on else {
+            return crate::waits::Waited::Now(Err("not a channel".to_string()));
+        };
+        let wake: Wake = Box::new(move |core, done| crate::waits::waited(core, ticket, answer(done)));
+        if tool(core, channel, *lock, ticket, wake) {
+            crate::waits::Waited::Now(answer(true))
+        } else {
+            crate::waits::Waited::Later
+        }
+    }
+
+    /// The move carries the wait: the new build waits again, so this one lets it go.
+    fn carried(&mut self, core: &mut Core, ticket: u64) {
+        cancel(core, ticket);
+    }
+
+    fn cancel(&mut self, core: &mut Core, ticket: u64) {
+        cancel(core, ticket);
+    }
+}
+
+/// A held wait's answer: Done, or the server ending.
+fn answer(done: bool) -> Result<at_language::Answer, String> {
+    if done {
+        Ok(at_language::Answer {
+            answer: Some(at_language::answer::Answer::Done(at_language::Done {})),
+        })
+    } else {
+        Err("the server is ending".to_string())
+    }
+}
+
 /// cmd_wait_for_exec, by the request's spelling: signal (-S), lock (-L), unlock (-U), wait.
 fn exec(core: &mut Core, item: &mut crate::command::queue::Item) -> CmdResult {
     match outside::request(item).cloned() {
@@ -308,6 +350,7 @@ pub static WAIT: CommandEntry = CommandEntry {
 };
 
 pub fn register(registry: &mut crate::registry::Registry) -> Result<(), String> {
+    registry.waiters.push(Box::new(ChannelWaiter));
     registry.command("sessions", &WAIT)
 }
 

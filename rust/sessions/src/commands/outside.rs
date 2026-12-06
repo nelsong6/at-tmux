@@ -148,6 +148,11 @@ pub fn remove_table(core: &mut Core, table: &str) {
     todo!("S5: key_bindings_remove_table")
 }
 
+/// A person's command line as requests, `;` between commands (cmd_parse_from_string).
+pub fn parse_line(text: &str) -> Result<Vec<at_language::request::Request>, String> {
+    crate::command::parse::config_to_requests(text).map_err(|(_, cause)| cause)
+}
+
 /// args_escape: a word quoted so a command line reads it back as one (the language's
 /// quoting, which its parser reads back).
 pub fn escape(word: &str) -> String {
@@ -257,7 +262,7 @@ pub fn client_dead(core: &Core, client: ClientId) -> bool {
 }
 
 /// c->source_file_depth (S6's Client field).
-pub fn client_depth(core: &mut Core, client: ClientId) -> Option<&mut u32> {
+pub fn client_depth(core: &mut Core, client: ClientId) -> &mut u32 {
     todo!("S6: Client.source_file_depth")
 }
 

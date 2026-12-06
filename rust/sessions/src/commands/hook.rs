@@ -119,9 +119,9 @@ mod tests {
         let core = core();
         let r = at_language::HookSet {
             hook: "after-new-window".into(),
-            action: Some(at_language::Action {
+            action: Some(Box::new(at_language::Action {
                 action: Some(at_language::action::Action::Handler("nope".into())),
-            }),
+            })),
             ..Default::default()
         };
         assert_eq!(read_set(&core, &r).err().as_deref(), Some("unknown handler: nope"));
@@ -138,11 +138,11 @@ mod tests {
         let r = at_language::HookSet {
             hook: hook.into(),
             global: true,
-            action: Some(at_language::Action {
+            action: Some(Box::new(at_language::Action {
                 action: Some(at_language::action::Action::Request(Box::new(at_language::Request {
                     request: Some(request),
                 }))),
-            }),
+            })),
             ..Default::default()
         };
         let args = read_set(&core, &r).unwrap();
