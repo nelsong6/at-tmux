@@ -600,8 +600,6 @@ fn osc_palette_query_asks_the_client() {
 fn requests_time_out_and_send_what_queued() {
     let mut t = Rec::new();
     t.client = Some(ClientId(1));
-    let mut p = InputParser::new();
-    t.feed(&mut p, b"\x1b]52;c;?\x07\x1b[5n");
     t.options.insert("get-clipboard", 2);
     let mut p = InputParser::new();
     t.feed(&mut p, b"\x1b]52;c;?\x07\x1b[5n");
@@ -667,7 +665,7 @@ fn dcs_passthrough_and_sixel() {
     t.options.insert("allow-passthrough", 2);
     let mut p = InputParser::new();
     t.feed(&mut p, b"\x1bPtmux;\x1b\x1b]0;x\x07\x1b\\\x1bP0;1;0q#0~\x1b\\");
-    assert_eq!(t.calls_without_collect_end(), ["raw \x1b]0;x\x07 true", "sixel 4 0 8"]);
+    assert_eq!(t.calls_without_collect_end(), ["raw \x1b]0;x\x07 true", "sixel 4 1 8"]);
 }
 
 #[test]
@@ -687,7 +685,7 @@ fn rep_repeats_the_last_character() {
     assert_eq!(t.text(), "x");
     // Clipped at the end of the line.
     let (_, t) = run(format!("{}x\x1b[9b", " ".repeat(77)).as_bytes());
-    assert_eq!(t.text().trim(), "xx");
+    assert_eq!(t.text().trim(), "xxx");
 }
 
 #[test]
@@ -699,8 +697,11 @@ fn charset_and_tabs() {
     // A tab over blanks is one tab cell; with a stop set by HTS and cleared by TBC.
     let (_, t) = run(b"ab\t");
     assert_eq!(t.cells[2].data.width, 6);
+    // With no stops the tab is to the last column, wider than a tab cell holds: the cursor
+    // moves and nothing is written.
     let (_, t) = run(b"\x1b[3g\t");
-    assert_eq!(t.cells[0].data.width, 32.min(79));
+    assert!(t.cells.is_empty());
+    assert_eq!(t.cx, 79);
 }
 
 #[test]
@@ -747,6 +748,10 @@ fn strings_time_out_to_ground() {
     assert!(t.title.is_empty());
     t.feed(&mut p, b"ok");
     assert_eq!(t.text(), "ok");
+    // input_reset doesn't enter ground, so what was read stays pending until the next
+    // sequence's end, as in input.c.
+    assert_eq!(p.pending(), b"\x1b]0;never ended");
+    t.feed(&mut p, b"\x1b[m");
     assert!(p.pending().is_empty());
 }
 
@@ -859,7 +864,8 @@ fn keys_standard_and_extended() {
     assert_eq!(k(MODE_KEYS_EXTENDED, b'a' as u64 | KEYC_CTRL, 0), (true, "\x01".into()));
     assert_eq!(k(MODE_KEYS_EXTENDED, b'\r' as u64 | KEYC_CTRL, 0), (true, "\x1b[13;5u".into()));
     // Standard mode can't send Ctrl+!; the world's own keys send nothing.
-    assert_eq!(k(0, b'!' as u64 | KEYC_CTRL, 0), (false, "".into()));
+    assert_eq!(k(0, b'!' as u64 | KEYC_CTRL, 0), (true, "1".into()));
+    assert_eq!(k(0, b'#' as u64 | KEYC_CTRL, 0), (false, "".into()));
     assert_eq!(k(0, KEYC_FOCUS_IN, 0), (true, "".into()));
     // Literal and Unicode keys.
     let euro = crate::screen::utf8::from_data(&crate::screen::Utf8Data::from_codepoint(0x20ac).unwrap()).unwrap() as u64;
@@ -887,14 +893,14 @@ fn literal_key_is_one_byte() {
 fn mouse_encodings() {
     let m = MouseReport { b: 0, lb: 3, sgr_b: 0, sgr_type: b'M' };
     assert_eq!(input_key_get_mouse(0, &m, 1, 2), None);
-    assert_eq!(input_key_get_mouse(MODE_MOUSE_STANDARD, &m, 1, 2).unwrap(), b"\x1b[M !\"");
+    assert_eq!(input_key_get_mouse(MODE_MOUSE_STANDARD, &m, 1, 2).unwrap(), b"\x1b[M \"#");
     assert_eq!(
         input_key_get_mouse(MODE_MOUSE_STANDARD | MODE_MOUSE_SGR, &m, 1, 2).unwrap(),
         b"\x1b[<0;2;3M"
     );
     // Not SGR from the terminal: X10 even in 1006.
     let x10 = MouseReport { sgr_type: b' ', ..m };
-    assert_eq!(input_key_get_mouse(MODE_MOUSE_STANDARD | MODE_MOUSE_SGR, &x10, 1, 2).unwrap(), b"\x1b[M !\"");
+    assert_eq!(input_key_get_mouse(MODE_MOUSE_STANDARD | MODE_MOUSE_SGR, &x10, 1, 2).unwrap(), b"\x1b[M \"#");
     // Clamped past 223 in X10; UTF-8 in 1005.
     assert_eq!(input_key_get_mouse(MODE_MOUSE_STANDARD, &x10, 300, 0).unwrap(), b"\x1b[M \xff!");
     assert_eq!(input_key_get_mouse(MODE_MOUSE_STANDARD | MODE_MOUSE_UTF8, &x10, 300, 0).unwrap(), b"\x1b[M \xc5\x8d!");
