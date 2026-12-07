@@ -1251,6 +1251,9 @@ impl SessionsPart {
         o.u32(next_pane);
         // Client numbers, carried from stream v6.
         o.u32(seams::next_client_id(core));
+        // The client showing the session set's offer, which the new build shows it again
+        // (ORD-114); an older reader leaves it, an older writer reads as none.
+        o.str(super::set::offer_carry(core).as_deref());
         w.obj(&o);
 
         options::upgrade::save(core, Place::Server, w);
@@ -1760,10 +1763,13 @@ impl handover::HandoverPart for SessionsPart {
         let next_session = o.u32()?;
         let next_tab = o.u32()?;
         let next_pane = o.u32()?;
+        let mut offer = None;
         if !self.bridge {
             let next = o.u32()?;
             seams::set_next_client_id(core, next);
+            offer = o.str()?;
         }
+        super::set::upgraded(core, offer);
 
         let options_failed = |_| "can't read the options".to_string();
         options::upgrade::restore(core, Place::Server, r, self.bridge).map_err(options_failed)?;
@@ -1879,6 +1885,7 @@ impl handover::HandoverPart for SessionsPart {
     fn moved(&mut self, core: &mut crate::Core) {
         core.raise(crate::events::Event::DefaultsLate);
         super::set::changed(core);
+        super::set::moved(core);
         let tabs: Vec<TabId> = core.tabs.keys().copied().collect();
         for t in tabs {
             objects::tab::update_focus(core, t);

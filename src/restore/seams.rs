@@ -699,13 +699,18 @@ pub fn client_facts(core: &crate::Core, client: ClientId) -> super::upgrade::Cli
         // A tty channel waiting for its client (c->tty_token): none on Windows, which carries
         // the terminal on the client's own connection (pending_ttys).
         connecting: false,
-        overlay: c.overlay.as_ref().map(|_| {
-            if crate::ui::popup::present(core, client) {
-                "popup"
-            } else {
-                "menu"
-            }
-        }),
+        // The session set's offer is carried, not waited on (ORD-114).
+        overlay: c
+            .overlay
+            .as_ref()
+            .filter(|_| !super::set::offer_shown_on(core, client))
+            .map(|_| {
+                if crate::ui::popup::present(core, client) {
+                    "popup"
+                } else {
+                    "menu"
+                }
+            }),
         prompt: crate::ui::prompt::active(core, client),
         key_table: c.key_table.clone(),
         reading_file: core.server.files.keys().any(|(fc, _)| *fc == Some(client)),

@@ -20,7 +20,10 @@
 //! sets it aside as live/<socket>-previous.set, and the first client to attach is offered it
 //! in a menu. Restore rebuilds it in place of the fresh session the client opened in; Start
 //! fresh archives it. `session restore` rebuilds any snapshot the same way, beside the
-//! server's own sessions. archive/ keeps the last [`ARCHIVE_MAX`].
+//! server's own sessions. archive/ keeps the last [`ARCHIVE_MAX`]. A server that took over a
+//! running one (upgrade-server) lost nothing, so it offers nothing: an offer the old build was
+//! showing is carried instead, shown again on the same client, and holds no hand-over
+//! ([`offer_shown_on`], ORD-114).
 //!
 //! A restore is a job of steps, one a tab, run off the global queue with a turn of the
 //! server's loop between them, so clients are answered while it runs. Each step is typed
@@ -204,6 +207,11 @@ pub struct State {
     pub wait_dismissed: Option<String>,
     pub offer_client: Option<ClientId>,
     pub offer_pending: bool,
+    /// This server took over a running one (upgrade-server): the world wasn't lost, so it
+    /// offers the previous set only where the old one was showing the offer.
+    pub upgraded: bool,
+    /// The client the old build was showing the offer on, by name, until it is shown here.
+    pub offer_carried: Option<String>,
     /// A reopen's active pane, for the reopen's own handler.
     pub reopen_select: Option<Select>,
 }
@@ -2525,7 +2533,7 @@ fn offer_try(core: &mut crate::Core) {
         take_earlier(core, &dir);
     }
     let st = state_mut(core);
-    let new_server = std::mem::take(&mut st.new_server);
+    let new_server = std::mem::take(&mut st.new_server) && !st.upgraded;
     st.after_hold = false;
 
     // The session to show is kept until a client can be put on it: the pass after a restore
@@ -2544,7 +2552,31 @@ fn offer_try(core: &mut crate::Core) {
         }
     }
 
+    // A server that took over a running one offers nothing new: only the offer the old one
+    // was showing, on the same client.
+    let c = if state(core).upgraded {
+        let Some(name) = state(core).offer_carried.clone() else {
+            return;
+        };
+        match core
+            .clients
+            .values()
+            .find(|cl| cl.name == name)
+            .map(|cl| cl.id)
+        {
+            None => {
+                state_mut(core).offer_carried = None;
+                return;
+            }
+            Some(c) if !seams::client_can_show(core, c) => return,
+            Some(c) => Some(c),
+        }
+    } else {
+        c
+    };
+
     let Some(snap) = read_snap(&snapshot_path(core, &dir, "-previous")) else {
+        state_mut(core).offer_carried = None;
         return;
     };
     let lost = snap.seen >= signed_in(core);
@@ -2580,8 +2612,46 @@ fn offer_try(core: &mut crate::Core) {
         return;
     }
     seams::log_debug(&format!("session-set: offered on {name}"));
-    seams::add_message(core, &format!("session-set: offered {}", ended.logged));
+    let carried = state_mut(core).offer_carried.take().is_some();
+    seams::add_message(
+        core,
+        &format!(
+            "session-set: offered {}{}",
+            ended.logged,
+            if carried {
+                ", carried over the hand-over"
+            } else {
+                ""
+            }
+        ),
+    );
     state_mut(core).offer_client = Some(c);
+}
+
+/// The client showing the offer, if one is: the hand-over carries it rather than wait on it.
+pub fn offer_shown_on(core: &crate::Core, client: ClientId) -> bool {
+    state(core).offer_client == Some(client)
+}
+
+/// The name of the client showing the offer, for the hand-over to carry.
+pub fn offer_carry(core: &crate::Core) -> Option<String> {
+    let c = state(core).offer_client?;
+    core.client(c).map(|c| c.name.clone())
+}
+
+/// This server took over a running one; `offer` names the client the old one was showing
+/// the offer on, shown it again once the hand-over is done ([`moved`]).
+pub fn upgraded(core: &mut crate::Core, offer: Option<String>) {
+    let st = state_mut(core);
+    st.upgraded = true;
+    st.offer_carried = offer.filter(|n| !n.is_empty());
+}
+
+/// The hand-over is done: the offer the old build was showing, shown again.
+pub fn moved(core: &mut crate::Core) {
+    if state(core).offer_carried.is_some() {
+        offer_soon(core);
+    }
 }
 
 /// session_set_offer_soon: a client attached or was resized: offer the previous set if there
