@@ -138,11 +138,15 @@ integrator changes it on `ord-45-rust`.
   S2 and S6 use it, no second mouse type.
 - The move's record (R5; kb ordos-no-generated-json-files, which replaces ordos.md 4's
   roles.json): a build's role record lives inside its executable, never in a file beside it.
-  The move reads the new build's record by running `<new exe> version --record` and compares it
-  with the running build's own; it writes and reads no roles.json. A test that moves onto a
-  folder holding only a copy of the dev binary therefore has a real record, and only the roles
-  whose record differs move (none, for an identical copy, besides the sessions process when
-  `-c sessions` asks for it).
+  The move reads the new build's record by running `<new exe> version --record` (one call for
+  all its roles) and compares it with what each running role reports about itself: ordos.exe
+  hands every role it starts its own inputs hash and tag from its build's record and reports
+  them to the world (`role report`), and `role list` answers them (Nelson, 2026-12-04; kb
+  move-decides-role-needs-moving; ORD-104). Nothing is read from the folder a role was started
+  from, and no folder decides whether it moves. It writes and reads no roles.json. A test that
+  moves onto a folder holding only a copy of the dev binary therefore has a real record, and
+  only the processes whose reported hash differs move (none, for an identical copy, besides the
+  sessions process when `-c sessions` asks for it).
 - A move carries at-terminal windows (CLIENT_CELLS), tools and command clients. A client with a
   terminal descriptor of its own (a plain attach to the live C release) fails the move, as the
   C's failed tty_init did, and the old build carries on; no reader for a second terminal channel
