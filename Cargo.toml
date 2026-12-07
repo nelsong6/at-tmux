@@ -1,6 +1,6 @@
 [package]
 name = "ordos-sessions"
-version = "0.1.9"
+version = "0.1.10"
 description = "ordos's sessions piece: tmux's core in Rust (sessions, tabs, panes, clients, the screen, commands, options, formats, restore), with the world's built-ins as compiled handlers"
 edition = "2021"
 license = "ISC"
