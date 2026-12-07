@@ -13,10 +13,10 @@ test = false
 doctest = false
 
 [dependencies]
-ordos-platform = { git = "https://forgejo.romaine.life/ordos/platform" }
-at-language = { git = "https://forgejo.romaine.life/ordos/language" }
-uniseg = { git = "https://forgejo.romaine.life/ordos/uniseg" }
-logline = { git = "https://forgejo.romaine.life/ordos/logline" }
+ordos-platform = { git = "https://forgejo.romaine.life/ix/platform" }
+at-language = { git = "https://forgejo.romaine.life/ix/language" }
+uniseg = { git = "https://forgejo.romaine.life/ix/uniseg" }
+logline = { git = "https://forgejo.romaine.life/ix/logline" }
 prost = { version = "0.14" }
 regex = { version = "1" }
 

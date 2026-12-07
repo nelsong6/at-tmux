@@ -42,9 +42,9 @@ read each line before changing it.
 
 ## at-claude@ord-23-names (19)
 
-- `.goreleaser.yaml:19` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ordos/buildinfo.version={{ .Env.VERSION }}{{ end }}`
-- `.goreleaser.yaml:20` alias:if: `{{ if isEnvSet "GITHUB_REPOSITORY" }}-X forgejo.romaine.life/ordos/buildinfo.buildRepo={{ .Env.GITHUB_REPOSITORY `
-- `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ordos/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
+- `.goreleaser.yaml:19` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ix/buildinfo.version={{ .Env.VERSION }}{{ end }}`
+- `.goreleaser.yaml:20` alias:if: `{{ if isEnvSet "GITHUB_REPOSITORY" }}-X forgejo.romaine.life/ix/buildinfo.buildRepo={{ .Env.GITHUB_REPOSITORY `
+- `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ix/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
 - `app/at-claude/main.go:203` cmd:new-window: `promptFile := flags.String("prompt-file", "", "send this file's text as the session's first message (the new-window skil`
 - `app/at-claude/main.go:204` cmd:new-window: `name := flags.String("name", "", "the new session's name, for its window and in Claude Code, given by the session that s`
 - `internal/host/worker.go:477` alias:send: `return Event{Kind: "refused", Text: fmt.Sprintf("worker %s's claude isn't running: its window is starting or restarting `
@@ -939,9 +939,9 @@ read each line before changing it.
 
 ## auth@ord-23-names (5)
 
-- `.goreleaser.yaml:19` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ordos/buildinfo.version={{ .Env.VERSION }}{{ end }}`
-- `.goreleaser.yaml:20` alias:if: `{{ if isEnvSet "GITHUB_REPOSITORY" }}-X forgejo.romaine.life/ordos/buildinfo.buildRepo={{ .Env.GITHUB_REPOSITORY `
-- `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ordos/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
+- `.goreleaser.yaml:19` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ix/buildinfo.version={{ .Env.VERSION }}{{ end }}`
+- `.goreleaser.yaml:20` alias:if: `{{ if isEnvSet "GITHUB_REPOSITORY" }}-X forgejo.romaine.life/ix/buildinfo.buildRepo={{ .Env.GITHUB_REPOSITORY `
+- `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ix/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
 - `app/romaine-auth/azure.go:74` alias:run: `fmt.Fprintf(os.Stderr, "Azure CLI signed in as the azure-access identity. Its access token lasts about an hour; run roma`
 - `internal/client/agent-device.go:49` alias:run: `return nil, fmt.Errorf("this account is enrolled as %s; run this as the agents' account", reg.Name)`
 
@@ -951,7 +951,7 @@ read each line before changing it.
 
 ## claude-pane@ord-23-names (6)
 
-- `.goreleaser.yaml:18` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ordos/buildinfo.version={{ .Env.VERSION }}{{ end }}`
+- `.goreleaser.yaml:18` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ix/buildinfo.version={{ .Env.VERSION }}{{ end }}`
 - `app/claudepane/codex.go:61` alias:run: `return "", fmt.Errorf("Codex is not installed; run sync-home")`
 - `app/claudepane/codex.go:76` alias:run: `return "", fmt.Errorf("Codex's native npm executable is missing; run sync-home")`
 - `app/claudepane/codex.go:237` cmd:show-options: `tmuxGuard = "# at-terminal: Codex lifecycle hooks own tmux notifications\nif ($env:TMUX_PANE) {\n    $atCodexSession = &`
@@ -960,9 +960,9 @@ read each line before changing it.
 
 ## feed@ord-23-names (7)
 
-- `.goreleaser.yaml:19` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ordos/buildinfo.version={{ .Env.VERSION }}{{ end }}`
-- `.goreleaser.yaml:20` alias:if: `{{ if isEnvSet "GITHUB_REPOSITORY" }}-X forgejo.romaine.life/ordos/buildinfo.buildRepo={{ .Env.GITHUB_REPOSITORY `
-- `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ordos/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
+- `.goreleaser.yaml:19` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ix/buildinfo.version={{ .Env.VERSION }}{{ end }}`
+- `.goreleaser.yaml:20` alias:if: `{{ if isEnvSet "GITHUB_REPOSITORY" }}-X forgejo.romaine.life/ix/buildinfo.buildRepo={{ .Env.GITHUB_REPOSITORY `
+- `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ix/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
 - `internal/activity/activity_test.go:377` cmd:new-window: `{Key: "command", Value: "new-window"}, {Key: "error", Value: "create tab failed: missing.exe"}, {Key: "socket", Value: s`
 - `internal/activity/activity_test.go:380` cmd:new-window: `if !ok || one.Subject.Name != "ordos-nelson-at" || one.Reason != "command failed command=new-window error=create tab fai`
 - `internal/activity/stream.go:52` alias:run: `return fmt.Errorf("activity sign-in is missing; run home-sync")`
@@ -974,9 +974,9 @@ read each line before changing it.
 
 ## fzt-automate@ord-23-names (11)
 
-- `.goreleaser.yaml:19` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ordos/buildinfo.version={{ .Env.VERSION }}{{ end }}`
-- `.goreleaser.yaml:20` alias:if: `{{ if isEnvSet "GITHUB_REPOSITORY" }}-X forgejo.romaine.life/ordos/buildinfo.buildRepo={{ .Env.GITHUB_REPOSITORY `
-- `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ordos/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
+- `.goreleaser.yaml:19` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ix/buildinfo.version={{ .Env.VERSION }}{{ end }}`
+- `.goreleaser.yaml:20` alias:if: `{{ if isEnvSet "GITHUB_REPOSITORY" }}-X forgejo.romaine.life/ix/buildinfo.buildRepo={{ .Env.GITHUB_REPOSITORY `
+- `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ix/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
 - `app/fzt-automate/builtin_codex.go:26` alias:run: `return "", errors.New("Codex isn't installed here; run sync-home")`
 - `app/fzt-automate/builtin_codex.go:45` alias:run: `return "", errors.New("Codex's native npm executable is missing; run sync-home")`
 - `app/fzt-automate/builtin_opencode.go:23` alias:run: `return "", errors.New("OpenCode isn't installed here (not on PATH); run sync-home")`
@@ -988,23 +988,23 @@ read each line before changing it.
 
 ## fzt-terminal@ord-23-names (5)
 
-- `.goreleaser.yaml:20` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ordos/buildinfo.version={{ .Env.VERSION }}{{ end }}`
-- `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_REPOSITORY" }}-X forgejo.romaine.life/ordos/buildinfo.buildRepo={{ .Env.GITHUB_REPOSITORY `
-- `.goreleaser.yaml:22` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ordos/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
+- `.goreleaser.yaml:20` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ix/buildinfo.version={{ .Env.VERSION }}{{ end }}`
+- `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_REPOSITORY" }}-X forgejo.romaine.life/ix/buildinfo.buildRepo={{ .Env.GITHUB_REPOSITORY `
+- `.goreleaser.yaml:22` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ix/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
 - `.goreleaser.yaml:34` alias:if: `{{ if isEnvSet "VERSION" }}-X main.version={{ .Env.VERSION }}{{ end }}`
 - `picker/picker.go:194` alias:set: `r.flags.Visit(func(f *flag.Flag) { set = append(set, f.Name) })`
 
 ## guitar-tabs@ord-23-names (3)
 
-- `.goreleaser.yaml:19` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ordos/buildinfo.version={{ .Env.VERSION }}{{ end }}`
-- `.goreleaser.yaml:20` alias:if: `{{ if isEnvSet "GITHUB_REPOSITORY" }}-X forgejo.romaine.life/ordos/buildinfo.buildRepo={{ .Env.GITHUB_REPOSITORY `
-- `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ordos/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
+- `.goreleaser.yaml:19` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ix/buildinfo.version={{ .Env.VERSION }}{{ end }}`
+- `.goreleaser.yaml:20` alias:if: `{{ if isEnvSet "GITHUB_REPOSITORY" }}-X forgejo.romaine.life/ix/buildinfo.buildRepo={{ .Env.GITHUB_REPOSITORY `
+- `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ix/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
 
 ## gvoice-tui@ord-23-names (3)
 
-- `.goreleaser.yaml:19` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ordos/buildinfo.version={{ .Env.VERSION }}{{ end }}`
-- `.goreleaser.yaml:20` alias:if: `{{ if isEnvSet "GITHUB_REPOSITORY" }}-X forgejo.romaine.life/ordos/buildinfo.buildRepo={{ .Env.GITHUB_REPOSITORY `
-- `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ordos/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
+- `.goreleaser.yaml:19` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ix/buildinfo.version={{ .Env.VERSION }}{{ end }}`
+- `.goreleaser.yaml:20` alias:if: `{{ if isEnvSet "GITHUB_REPOSITORY" }}-X forgejo.romaine.life/ix/buildinfo.buildRepo={{ .Env.GITHUB_REPOSITORY `
+- `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ix/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
 
 ## looper@ord-23-names (3)
 
@@ -1473,9 +1473,9 @@ read each line before changing it.
 
 ## recorder@ord-23-names (6)
 
-- `.goreleaser.yaml:19` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ordos/buildinfo.version={{ .Env.VERSION }}{{ end }}`
-- `.goreleaser.yaml:20` alias:if: `{{ if isEnvSet "GITHUB_REPOSITORY" }}-X forgejo.romaine.life/ordos/buildinfo.buildRepo={{ .Env.GITHUB_REPOSITORY `
-- `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ordos/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
+- `.goreleaser.yaml:19` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ix/buildinfo.version={{ .Env.VERSION }}{{ end }}`
+- `.goreleaser.yaml:20` alias:if: `{{ if isEnvSet "GITHUB_REPOSITORY" }}-X forgejo.romaine.life/ix/buildinfo.buildRepo={{ .Env.GITHUB_REPOSITORY `
+- `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ix/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
 - `app/recorder/app_test.go:192` alias:last: `if last := strings.TrimSpace(lines[len(lines)-1]); last != "/ commands" {`
 - `app/recorder/ui.go:376` alias:new: `"s       choose the song new recordings go under; new song, rename song,",`
 - `app/recorder/ui.go:386` alias:if: `"delivered it. It's a .recording file until it's finished; if recorder",`
@@ -1549,7 +1549,7 @@ read each line before changing it.
 
 ## strip-owner@ord-23-names (1)
 
-- `.goreleaser.yaml:18` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ordos/buildinfo.version={{ .Env.VERSION }}{{ end }}`
+- `.goreleaser.yaml:18` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ix/buildinfo.version={{ .Env.VERSION }}{{ end }}`
 
 ## strip-protocol@ord-23-names (1)
 
@@ -1557,29 +1557,29 @@ read each line before changing it.
 
 ## term-share@ord-23-names (3)
 
-- `.goreleaser.yaml:19` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ordos/buildinfo.version={{ .Env.VERSION }}{{ end }}`
-- `.goreleaser.yaml:20` alias:if: `{{ if isEnvSet "GITHUB_REPOSITORY" }}-X forgejo.romaine.life/ordos/buildinfo.buildRepo={{ .Env.GITHUB_REPOSITORY `
-- `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ordos/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
+- `.goreleaser.yaml:19` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ix/buildinfo.version={{ .Env.VERSION }}{{ end }}`
+- `.goreleaser.yaml:20` alias:if: `{{ if isEnvSet "GITHUB_REPOSITORY" }}-X forgejo.romaine.life/ix/buildinfo.buildRepo={{ .Env.GITHUB_REPOSITORY `
+- `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ix/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
 
 ## tmux-preview@ord-23-names (6)
 
-- `.goreleaser.yaml:19` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ordos/buildinfo.version={{ .Env.VERSION }}{{ end }}`
-- `.goreleaser.yaml:20` alias:if: `{{ if isEnvSet "GITHUB_REPOSITORY" }}-X forgejo.romaine.life/ordos/buildinfo.buildRepo={{ .Env.GITHUB_REPOSITORY `
-- `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ordos/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
+- `.goreleaser.yaml:19` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ix/buildinfo.version={{ .Env.VERSION }}{{ end }}`
+- `.goreleaser.yaml:20` alias:if: `{{ if isEnvSet "GITHUB_REPOSITORY" }}-X forgejo.romaine.life/ix/buildinfo.buildRepo={{ .Env.GITHUB_REPOSITORY `
+- `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ix/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
 - `app/tmux-preview/tmuxpreview.go:93` alias:run: `return errors.New("tab opens in the session of the pane it runs in; run it from one")`
 - `app/tmux-preview/tmuxpreview.go:101` alias:run: `return errors.New("tab opens in the session of the pane it runs in; run it from one")`
 - `app/tmux-preview/tmuxpreview_test.go:90` alias:set: `t.Skip("ATT-55: waits for ordos to run tmux-preview as a role; set ORDOS_TEST_EXE to an ordos.exe")`
 
 ## tmux-strip@ord-23-names (2)
 
-- `.goreleaser.yaml:18` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ordos/buildinfo.version={{ .Env.VERSION }}{{ end }}`
+- `.goreleaser.yaml:18` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ix/buildinfo.version={{ .Env.VERSION }}{{ end }}`
 - `app/tmuxstrip/ci.go:38` alias:last: `plain(dim(" Kept from Forgejo's events; last read whole " + clock(l.Observed, now)))`
 
 ## tmux-throwaway@ord-23-names (8)
 
-- `.goreleaser.yaml:19` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ordos/buildinfo.version={{ .Env.VERSION }}{{ end }}`
-- `.goreleaser.yaml:20` alias:if: `{{ if isEnvSet "GITHUB_REPOSITORY" }}-X forgejo.romaine.life/ordos/buildinfo.buildRepo={{ .Env.GITHUB_REPOSITORY `
-- `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ordos/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
+- `.goreleaser.yaml:19` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ix/buildinfo.version={{ .Env.VERSION }}{{ end }}`
+- `.goreleaser.yaml:20` alias:if: `{{ if isEnvSet "GITHUB_REPOSITORY" }}-X forgejo.romaine.life/ix/buildinfo.buildRepo={{ .Env.GITHUB_REPOSITORY `
+- `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ix/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
 - `app/tmux-throwaway/throwaway.go:825` alias:run: `return nil, 0, "", fmt.Errorf("%s splits the pane it runs in; run it from one", what)`
 - `app/tmux-throwaway/throwaway.go:834` alias:run: `return nil, 0, "", fmt.Errorf("%s splits the pane it runs in; run it from one", what)`
 - `app/tmux-throwaway/throwaway.go:919` alias:if: `fmt.Printf("%q is shown in %%%d, the bottom half of this pane. Ctrl+W there closes it; if it closes any other way (the w`
@@ -1592,4 +1592,4 @@ read each line before changing it.
 
 ## window-shot@ord-23-names (1)
 
-- `.goreleaser.yaml:18` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ordos/buildinfo.version={{ .Env.VERSION }}{{ end }}`
+- `.goreleaser.yaml:18` alias:if: `{{ if isEnvSet "VERSION" }}-X forgejo.romaine.life/ix/buildinfo.version={{ .Env.VERSION }}{{ end }}`

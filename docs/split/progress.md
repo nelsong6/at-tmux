@@ -1145,7 +1145,7 @@ What no piece takes stays in ordos/sessions where it is (37 files at 9ba06897, w
 
 ### What Cargo.toml and build.rs become (the stand-alone change, one commit in each repo)
 
-- **Dependencies.** Each `path = "../<piece>"` becomes `{ git = "https://forgejo.romaine.life/ordos/<piece>",
+- **Dependencies.** Each `path = "../<piece>"` becomes `{ git = "https://forgejo.romaine.life/ix/<piece>",
   tag = "v…" }`; `ordos-build` becomes the same with the platform's URL (cargo finds a crate by name in a git
   repo's workspace); `at-language` becomes ordos/language by tag. In the proof the repos sit side by side, so
   the path dependencies stand where the tags will, unchanged, and at-language names the given folder.

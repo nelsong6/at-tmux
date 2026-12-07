@@ -163,7 +163,7 @@ They wait with `regress/win32-wait.sh` (poll until a condition holds, fail after
 
 ## Where changes land
 
-GitHub (<https://forgejo.romaine.life/ordos/sessions>) and Forgejo stay in step, so a change can land on either, and the work Mac and Linux machine land theirs on GitHub. `git config core.hooksPath .githooks` makes a push on a Mac or Linux machine build and run the tests `.githooks/pre-push` lists.
+GitHub (<https://forgejo.romaine.life/ix/sessions>) and Forgejo stay in step, so a change can land on either, and the work Mac and Linux machine land theirs on GitHub. `git config core.hooksPath .githooks` makes a push on a Mac or Linux machine build and run the tests `.githooks/pre-push` lists.
 
 A push to GitHub's `master` reaches Forgejo through romaine-life/forgejo-sync, which GitHub's push webhook reaches (HOMECFG-263): a fast-forward, or GitHub's head on `github/master` with a queued pull request that merge-queue lands with a merge commit (HOMECFG-248). Forgejo's push mirror keeps GitHub equal to Forgejo on every push, the estate's one way for GitHub copies (PIPT-85). Forgejo's push runs the release.
 
