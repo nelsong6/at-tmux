@@ -14,11 +14,13 @@ pkg = ws["workspace"]["package"]
 FORGE = "https://forgejo.romaine.life/ordos/"
 REPO = {"ordos-platform": "platform", "ordos-sessions": "sessions", "ordos-roles": "roles",
         "ordos-requests": "requests", "ordos-window": "window", "ordos-flight": "flight",
-        "ordos-move": "move"}
+        "ordos-move": "move", "ordos-entry": "entry",
+        "ordos-install": "install"}
 # crate folder -> where it goes (repo, folder inside it)
 PLACE = {"platform": ("platform", ""), "sessions": ("sessions", ""), "roles": ("roles", ""),
          "requests": ("requests", ""), "window-link": ("window", "link"),
-         "flight": ("flight", ""), "move": ("move", ""), "entry": ("ordos", "entry")}
+         "flight": ("flight", ""), "move": ("move", ""), "entry": ("entry", ""),
+         "install": ("install", "")}
 
 
 def spec(name, extra_features=None):
