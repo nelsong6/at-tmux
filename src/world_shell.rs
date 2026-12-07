@@ -53,7 +53,12 @@ mod tests {
         assert_eq!(w[1], "shell");
         assert_eq!(
             line_words("echo hi; exit 3"),
-            vec![file(), "shell".into(), "-c".into(), "echo hi; exit 3".into()]
+            vec![
+                file(),
+                "shell".into(),
+                "-c".into(),
+                "echo hi; exit 3".into()
+            ]
         );
     }
 
