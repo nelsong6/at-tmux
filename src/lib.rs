@@ -42,6 +42,7 @@ pub mod server;
 pub mod tty;
 pub mod ui;
 pub mod waits;
+pub mod world_shell;
 
 pub use crate::core::Core;
 pub use ids::{ClientId, PaneId, SessionId, TabId};

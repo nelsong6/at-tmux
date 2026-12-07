@@ -377,7 +377,7 @@ pub fn job_set_pane(core: &mut Core, job: u32, pane_plus_one: u32) {
 }
 /// Moves a popup's program into a new pane beside the client's active one
 /// (popup_make_pane's window_unzoom, layout_split_pane, window_add_pane,
-/// layout_assign_pane, job_transfer, the screen and title moved, default-shell,
+/// layout_assign_pane, job_transfer, the screen and title moved, the world's shell,
 /// window_set_active_pane): Err gives the screen back when it can't.
 pub fn popup_to_pane(
     core: &mut Core,
@@ -416,10 +416,6 @@ pub fn popup_to_pane(
     if let Some(pty) = pty.as_mut() {
         pty.retag(crate::ids::Source::Pane(new_wp).encode());
     }
-    let mut shell = opts::session_string(core, Some(s), "default-shell");
-    if !needs::checkshell(&shell) {
-        shell = needs::default_shell().to_string();
-    }
     let Some(p) = core.panes.get_mut(&new_wp) else {
         return Err(screen);
     };
@@ -432,7 +428,7 @@ pub fn popup_to_pane(
     let (sx, sy) = (p.sx, p.sy);
     p.base = screen;
     p.base.resize(sx, sy, true);
-    p.shell = Some(shell);
+    p.shell = Some(crate::world_shell::ROLE.to_string());
     tab::set_active_pane(core, t, new_wp, true);
     if let Some(p) = core.panes.get_mut(&new_wp) {
         p.flags |= pane::PANE_CHANGED;

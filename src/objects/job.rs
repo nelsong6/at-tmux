@@ -1,8 +1,9 @@
 //! Jobs (job.c): programs the server runs outside panes, each in a job of its own, their
 //! output gathered and their end told to whoever started them. A popup's program runs on a
 //! console of its own (JOB_PTY); a resident's menu is a job with no process of its own.
-//! run-shell and if-shell are not ported (no caller), so no job runs text through a shell
-//! unless its starter asks for the default shell.
+//! run-shell and if-shell are not ported (no caller). A job given a command line (a popup's,
+//! pipe-pane's elsewhere than Windows) runs it in the world's shell (crate::world_shell,
+//! ORD-109), never a shell of the PC's.
 
 use super::{log_debug, needs, opts, state, state_mut};
 use crate::core::Core;
@@ -12,6 +13,7 @@ use std::collections::BTreeMap;
 pub const JOB_NOWAIT: u32 = 0x1;
 pub const JOB_KEEPWRITE: u32 = 0x2;
 pub const JOB_PTY: u32 = 0x4;
+/// A popup's job: its programs are given the world's shell as SHELL.
 pub const JOB_DEFAULTSHELL: u32 = 0x8;
 pub const JOB_SHOWSTDERR: u32 = 0x10;
 pub const JOB_HOLDSQUEUE: u32 = 0x20;
@@ -147,22 +149,12 @@ pub fn run(
         env.unset("ORDOS_QUEUE_JOB");
     }
 
-    let shell = if r.flags & JOB_DEFAULTSHELL == 0 {
-        needs::default_shell().to_string()
-    } else {
-        let s = opts::session_string(core, r.session, "default-shell");
-        if needs::checkshell(&s) {
-            s
-        } else {
-            needs::default_shell().to_string()
-        }
-    };
     let text = match &r.cmd {
         Some(c) => c.clone(),
         None => needs::stringify_argv(&r.argv),
     };
     log_debug(&format!(
-        "job_run: cmd={text}, cwd={}, shell={shell}",
+        "job_run: cmd={text}, cwd={}",
         r.cwd.as_deref().unwrap_or("")
     ));
 
@@ -171,10 +163,10 @@ pub fn run(
             env.set("PWD", 0, f);
         }
     }
-    if r.cmd.is_some() && r.flags & JOB_DEFAULTSHELL != 0 {
-        env.set("SHELL", 0, &shell);
+    if r.flags & JOB_DEFAULTSHELL != 0 {
+        env.set("SHELL", 0, &crate::world_shell::link());
     }
-    let mut spawn = needs::job_spawn(&r.cmd, &r.argv, &shell, r.cwd.clone(), env.for_program());
+    let mut spawn = needs::job_spawn(&r.cmd, &r.argv, r.cwd.clone(), env.for_program());
     if cfg!(windows) && r.flags & JOB_NOSHELL != 0 {
         if let Some(c) = &r.cmd {
             spawn.command_line = Some(c.clone());

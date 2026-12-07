@@ -852,9 +852,6 @@ pub fn option_value_check(
     use crate::options::{seams as oseams, OptionType};
     match entry.kind {
         OptionType::String => {
-            if entry.name == "default-shell" && !oseams::check_shell(value) {
-                return Err(format!("not a suitable shell: {value}"));
-            }
             if let Some(pattern) = entry.pattern {
                 if !crate::objects::fnmatch(pattern, value, false) {
                     return Err(format!("value is invalid: {value}"));

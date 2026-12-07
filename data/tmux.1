@@ -111,17 +111,9 @@ disables echo.
 .It Fl c Ar shell-command
 Execute
 .Ar shell-command
-using the default shell.
-If necessary, the
-.Nm
-server will be started to retrieve the
-.Ic default-shell
-option.
-This option is for compatibility with
-.Xr sh 1
-when
-.Nm
-is used as a login shell.
+in the world's shell, the
+.Ic shell
+role.
 .It Fl D
 Do not start the
 .Nm
@@ -5190,30 +5182,13 @@ The values are the same as those for
 Set the command used for new windows (if not specified when the window is
 created) to
 .Ar shell-command ,
-which may be any
-.Xr sh 1
-command.
-The default is an empty string, which instructs
-.Nm
-to create a login shell using the value of the
-.Ic default-shell
-option.
-.It Ic default-shell Ar path
-Specify the default shell.
-This is used as the login shell for new windows when the
-.Ic default-command
-option is set to empty, and must be the full path of the executable.
-When started
-.Nm
-tries to set a default value from the first suitable of the
+which the world's shell runs.
+The default is an empty string, which starts the world's shell, the
+.Ic shell
+role.
+No option names another shell, and the
 .Ev SHELL
-environment variable, the shell returned by
-.Xr getpwuid 3 ,
-or
-.Pa /bin/sh .
-This option should be configured when
-.Nm
-is used as a login shell.
+environment variable is not read.
 .It Ic default-size Ar XxY
 Set the default size of new windows when the
 .Ic window-size
@@ -9029,10 +9004,9 @@ directory, the variable is ignored and the result of
 .Xr getcwd 3
 is used instead.
 .It Ev SHELL
-The absolute path to the default shell for new windows.
-See the
-.Ic default-shell
-option for details.
+Not read: new windows run the world's shell.
+Their programs are given the world's shell as
+.Ev SHELL .
 .It Ev VISUAL
 If the command specified in this variable contains the string
 .Ql vi ,

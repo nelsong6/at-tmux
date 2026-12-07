@@ -418,8 +418,8 @@ fn own_endpoint(core: &mut Core, path: &mut String) {
 const PASS_INPUTS: usize = 256;
 
 /// The global options at their defaults and the hand-over's record of them, then what
-/// tmux_main set from the environment: the default shell, and the editor's keys
-/// (tmux_options_init, tmux_main).
+/// tmux_main set from the environment: the editor's keys (tmux_options_init, tmux_main). No
+/// shell is read from it: the world's is the only one (crate::world_shell, ORD-109).
 fn server_init(core: &mut Core) {
     use crate::options::{self, Place};
     // The global environment is the server's own (tmux.c main's environ loop), less the
@@ -435,13 +435,6 @@ fn server_init(core: &mut Core) {
         core.environment.set("PWD", 0, &cwd.display().to_string());
     }
     options::fill_globals(core);
-    options::set_string(
-        core,
-        Place::GlobalSession,
-        "default-shell",
-        false,
-        &start::get_shell(),
-    );
     let editor = std::env::var("VISUAL").or_else(|_| std::env::var("EDITOR"));
     if let Ok(s) = editor {
         options::set_string(core, Place::Server, "editor", false, &s);

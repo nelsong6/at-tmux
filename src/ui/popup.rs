@@ -159,7 +159,7 @@ pub struct Spec {
 /// The program a popup runs (popup_display's shellcmd, argv, env and cwd).
 #[derive(Clone, Debug, Default)]
 pub struct Run {
-    /// A command for the default shell, or the program's words.
+    /// A command line for the world's shell, or the program's words.
     pub shell: Option<String>,
     pub argv: Vec<String>,
     pub environment: Vec<(String, String)>,

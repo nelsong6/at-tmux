@@ -197,12 +197,10 @@ fn wakeup(core: &mut Core, c: ClientId) {
     }
 }
 
-/// -c's shell: the default shell is sent and the client goes (server_client_dispatch_shell).
+/// -c's shell: the client is told to run its command in the world's shell, and goes
+/// (server_client_dispatch_shell; ORD-109). The world's file goes with it for the log.
 fn shell(core: &mut Core, c: ClientId) -> bool {
-    let mut shell = seams::global_session_option_string(core, "default-shell");
-    if !super::start::check_shell(&shell) {
-        shell = super::start::PATH_BSHELL.to_string();
-    }
+    let shell = crate::world_shell::file();
     if let Some(cl) = core.clients.get_mut(&c) {
         cl.send(MSG_SHELL, &to_c_string(&shell));
         if let Some(p) = cl.peer.as_mut() {

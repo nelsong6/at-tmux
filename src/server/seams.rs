@@ -929,6 +929,3 @@ pub fn hangup_parent() {
         let _ = ordos_platform::process::kill(parent, ordos_platform::signal::SIGHUP);
     }
 }
-pub fn shell_command_flag(shell: &str) -> String {
-    ordos_platform::process::shell_command_flag(shell).to_string()
-}

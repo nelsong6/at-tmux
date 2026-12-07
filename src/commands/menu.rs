@@ -563,13 +563,7 @@ fn popup_exec(core: &mut Core, item: &mut Item) -> CmdResult {
         };
         let argv = if count <= 1 && shell_command.as_deref().is_none_or(str::is_empty) {
             shell_command = None;
-            let shell = crate::options::get_string(core, Place::Session(s), "default-shell");
-            let shell = if seams::check_shell(core, shell) {
-                shell.to_string()
-            } else {
-                seams::default_shell().to_string()
-            };
-            vec![shell]
+            crate::world_shell::words()
         } else {
             program.argv.clone()
         };
