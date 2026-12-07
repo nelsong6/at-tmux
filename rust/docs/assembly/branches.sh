@@ -49,6 +49,8 @@ for repo in platform sessions roles requests flight move window; do
     git -C "$wt" cherry-pick 2ce849aa 6c4a2960 2b69ec83 >/dev/null
     git -C "$wt" checkout -q "$base" -- Cargo.lock
     git -C "$wt" commit -q -m "Cargo.lock stays main's" || true
+    # Rio's C API crates go (no C in the world); its lock follows the branch's graph.
+    git -C "$wt" cherry-pick -X theirs 4deb8679 >/dev/null
   fi
   echo "$repo: $(git -C "$wt" log --oneline -1 | cut -c1-9) on $base"
   if [ "$push" = --push ]; then
