@@ -7,7 +7,7 @@ use crate::command::{queue::Item, CmdResult};
 use crate::events::Event;
 use crate::ids::*;
 use crate::Core;
-use ordos_platform::keys::*;
+use ix_platform::keys::*;
 use std::time::{Duration, Instant};
 
 /// A key or mouse event from a client (server_client_handle_key): taken now by a message,

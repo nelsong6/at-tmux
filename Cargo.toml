@@ -1,7 +1,7 @@
 [package]
-name = "ordos-sessions"
+name = "ix-sessions"
 version = "0.2.0"
-description = "ordos's sessions piece: tmux's core in Rust (sessions, tabs, panes, clients, the screen, commands, options, formats, restore), with the world's built-ins as compiled handlers"
+description = "ix's sessions piece: tmux's core in Rust (sessions, tabs, panes, clients, the screen, commands, options, formats, restore), with the world's built-ins as compiled handlers"
 edition = "2021"
 license = "ISC"
 publish = false
@@ -13,7 +13,7 @@ test = false
 doctest = false
 
 [dependencies]
-ordos-platform = { git = "https://forgejo.romaine.life/ix/platform" }
+ix-platform = { git = "https://forgejo.romaine.life/ix/platform" }
 at-language = { git = "https://forgejo.romaine.life/ix/language" }
 uniseg = { git = "https://forgejo.romaine.life/ix/uniseg" }
 logline = { git = "https://forgejo.romaine.life/ix/logline" }

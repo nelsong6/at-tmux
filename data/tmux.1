@@ -233,9 +233,9 @@ version.
 .It Fl v
 Request verbose logging.
 Log messages will be saved into
-.Pa ordos-client-PID.log
+.Pa ix-client-PID.log
 and
-.Pa ordos-server-PID.log
+.Pa ix-server-PID.log
 files in the current directory, where
 .Em PID
 is the PID of the server or client process.
@@ -1679,7 +1679,7 @@ Every tmux process writes the same file, which moves to
 .Pa tmux.log.old
 past 1 MiB.
 The
-.Ev ORDOS_LOG
+.Ev IX_LOG
 environment variable names another file.
 Failed pane exits are recorded even when the pane closes.
 Lines that record what the server did but are not failures, such as
@@ -4959,7 +4959,7 @@ The recording is
 in
 .Pa ~/.tmux/output
 (or the directory named by
-.Ev ORDOS_OUTPUT_DIR ) ,
+.Ev IX_OUTPUT_DIR ) ,
 a series of frames, each a header line
 .Ql W <unix milliseconds> <client> <width>x<height> <length>
 followed by that many bytes and a newline, or
@@ -7783,7 +7783,7 @@ is a role of the world's own executable: the file this server runs is started wi
 .Ar program
 as its first argument, so
 .Ql start-program -R window --world at
-starts ordos's window as a copy of itself, never a program found by name.
+starts ix's window as a copy of itself, never a program found by name.
 .Fl c
 starts it in
 .Ar start-directory

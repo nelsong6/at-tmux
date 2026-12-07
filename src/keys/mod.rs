@@ -4,9 +4,9 @@ pub mod bindings;
 pub mod code;
 pub mod handlers;
 
-pub use ordos_platform::keys::KeyCode;
+pub use ix_platform::keys::KeyCode;
 
-use ordos_platform::keys::*;
+use ix_platform::keys::*;
 
 /// A key or mouse event as the client delivered it (struct key_event, struct mouse_event).
 #[derive(Clone, Debug)]

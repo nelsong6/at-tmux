@@ -7,7 +7,7 @@ here = os.path.dirname(os.path.abspath(__file__))
 old = set(open(os.path.join(here, 'oldnames.txt')).read().split())
 NOUNS = {'pane', 'tab', 'session', 'client', 'option', 'hook', 'key', 'buffer', 'message',
          'shell', 'command', 'channel', 'layout', 'environment', 'config', 'menu', 'popup',
-         'palette', 'picker', 'sound', 'role', 'ordos', 'window', 'bar', 'flight', 'program',
+         'palette', 'picker', 'sound', 'role', 'ix', 'window', 'bar', 'flight', 'program',
          'replicant', 'strip', 'prompt', 'history'}
 short = {w for w in old if '-' not in w}
 WORD = re.compile(r"[A-Za-z][\w-]*")

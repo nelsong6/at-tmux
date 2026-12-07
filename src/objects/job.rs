@@ -42,9 +42,9 @@ pub struct Job {
     /// The pane a popup showing it is over, plus one; 0 for none.
     pub over_pane: u32,
     pub tty: String,
-    pub status: Option<ordos_platform::process::ExitStatus>,
-    pub pty: Option<ordos_platform::pty::Pty>,
-    pub process: Option<ordos_platform::process::Started>,
+    pub status: Option<ix_platform::process::ExitStatus>,
+    pub pty: Option<ix_platform::pty::Pty>,
+    pub process: Option<ix_platform::process::Started>,
     /// What it wrote and its owner has not taken yet (the event's input buffer).
     pub input: Vec<u8>,
     /// A resident's menu standing in for a process (resident.c), and what the popup wrote
@@ -78,7 +78,7 @@ pub struct Run {
     pub sx: u32,
     pub sy: u32,
     /// Standard handles in place of the terminal's (a palette's piped rows and pick).
-    pub stdio: Option<ordos_platform::pty::PtyStdio>,
+    pub stdio: Option<ix_platform::pty::PtyStdio>,
 }
 
 fn jobs(core: &Core) -> &Jobs {
@@ -139,12 +139,12 @@ pub fn run(
         }
         queue_id = j.last_queue_id;
         env.set(
-            "ORDOS_QUEUE_JOB",
+            "IX_QUEUE_JOB",
             0,
             &format!("{}-{queue_id}", std::process::id()),
         );
     } else {
-        env.unset("ORDOS_QUEUE_JOB");
+        env.unset("IX_QUEUE_JOB");
     }
 
     let shell = if r.flags & JOB_DEFAULTSHELL == 0 {
@@ -194,7 +194,7 @@ pub fn run(
             r.sy.min(u16::MAX as u32) as u16,
         );
         let opened = match r.stdio.take() {
-            Some(stdio) => ordos_platform::pty::Pty::open_with(
+            Some(stdio) => ix_platform::pty::Pty::open_with(
                 source,
                 &spawn,
                 cols,
@@ -203,7 +203,7 @@ pub fn run(
                 core.reactor.sender(),
             ),
             None => {
-                ordos_platform::pty::Pty::open(source, &spawn, cols, rows, core.reactor.sender())
+                ix_platform::pty::Pty::open(source, &spawn, cols, rows, core.reactor.sender())
             }
         };
         match opened {
@@ -214,7 +214,7 @@ pub fn run(
             }
         }
     } else {
-        match ordos_platform::process::start(source, &spawn, core.reactor.sender()) {
+        match ix_platform::process::start(source, &spawn, core.reactor.sender()) {
             Ok(st) => (st.pid, None, Some(st)),
             Err(e) => {
                 log_debug(&format!("job_run: {e}"));
@@ -355,7 +355,7 @@ pub fn resident_exited(core: &mut Core, id: u32, status: i32) {
         return;
     };
     log_debug(&format!("job died {id}: {}", job.cmd));
-    job.status = Some(ordos_platform::process::ExitStatus::Exited(status));
+    job.status = Some(ix_platform::process::ExitStatus::Exited(status));
     call(core, id, false);
     free(core, id);
 }
@@ -390,7 +390,7 @@ pub fn is_resident(core: &Core, id: u32) -> bool {
 pub fn transfer(
     core: &mut Core,
     id: u32,
-) -> Option<(Option<u32>, String, Option<ordos_platform::pty::Pty>)> {
+) -> Option<(Option<u32>, String, Option<ix_platform::pty::Pty>)> {
     let j = jobs_mut(core);
     let job = j.jobs.remove(&id)?;
     j.order.retain(|&x| x != id);
@@ -551,7 +551,7 @@ pub fn take_input(core: &mut Core, id: u32) -> Vec<u8> {
 }
 
 /// job_check_died: the loop saw a process exit; a job's completes once its output has ended.
-pub fn died(core: &mut Core, pid: u32, status: ordos_platform::process::ExitStatus) -> bool {
+pub fn died(core: &mut Core, pid: u32, status: ix_platform::process::ExitStatus) -> bool {
     let id = jobs(core)
         .order
         .iter()
@@ -608,7 +608,7 @@ pub fn has_pid(core: &Core, pids: &[u32]) -> Option<u32> {
 pub fn pid(core: &Core, id: u32) -> Option<u32> {
     jobs(core).jobs.get(&id).and_then(|j| j.pid)
 }
-pub fn status(core: &Core, id: u32) -> Option<ordos_platform::process::ExitStatus> {
+pub fn status(core: &Core, id: u32) -> Option<ix_platform::process::ExitStatus> {
     jobs(core).jobs.get(&id).and_then(|j| j.status)
 }
 
@@ -629,11 +629,11 @@ pub fn still_running(core: &Core) -> bool {
         .any(|j| j.flags & JOB_NOWAIT == 0 && j.state == JobState::Running)
 }
 
-/// job_holds_queue: whether a client's ORDOS_QUEUE_JOB names a job of this server's that is
+/// job_holds_queue: whether a client's IX_QUEUE_JOB names a job of this server's that is
 /// still there (the global queue waits for it, so the client must never).
 pub fn holds_queue(core: &Core, client_environment: Option<&super::Environment>) -> bool {
     let Some(v) = client_environment
-        .and_then(|e| e.find("ORDOS_QUEUE_JOB"))
+        .and_then(|e| e.find("IX_QUEUE_JOB"))
         .and_then(|e| e.value.clone())
     else {
         return false;
@@ -662,8 +662,8 @@ pub fn summary(core: &Core, blank: bool) -> Vec<String> {
         let j = &jobs(core).jobs[id];
         let status = match j.status {
             None => 0,
-            Some(ordos_platform::process::ExitStatus::Exited(c)) => c << 8,
-            Some(ordos_platform::process::ExitStatus::Signalled(s)) => s,
+            Some(ix_platform::process::ExitStatus::Exited(c)) => c << 8,
+            Some(ix_platform::process::ExitStatus::Signalled(s)) => s,
         };
         let fd = if j.pty.is_some() || j.process.is_some() {
             0

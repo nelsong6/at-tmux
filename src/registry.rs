@@ -49,7 +49,7 @@ const SHARED: &str = "(shared)";
 #[derive(Default)]
 pub struct Registry {
     pub commands: Vec<&'static CommandEntry>,
-    /// Who owns each noun (kb ordos-command-names: one piece, or shared like `ordos`).
+    /// Who owns each noun (kb ordos-command-names: one piece, or shared like `ix`).
     pub nouns: Vec<(String, String)>,
     pub listeners: Vec<Listener>,
     pub options: Vec<&'static OptionEntry>,
@@ -99,7 +99,7 @@ pub struct Registry {
     pub timers: Vec<(u8, fn(&mut crate::Core, u32))>,
     /// Asked before the core handles a child's exit (EVENT_CHILD_EXITING): true means the
     /// piece took it and the core does nothing more.
-    pub child_exiting: Vec<fn(&mut crate::Core, u32, ordos_platform::process::ExitStatus) -> bool>,
+    pub child_exiting: Vec<fn(&mut crate::Core, u32, ix_platform::process::ExitStatus) -> bool>,
     /// Nouns another piece may add a verb under (registry.c's registry_noun_also): `session`
     /// takes roles' `session system`.
     pub noun_also: Vec<(String, String)>,
@@ -114,7 +114,7 @@ pub struct Registry {
 
 impl Registry {
     /// A noun belongs to the first piece registering it; another piece's verb under it is
-    /// refused (ordos's build checks the same before linking).
+    /// refused (ix's build checks the same before linking).
     pub fn command(&mut self, piece: &str, entry: &'static CommandEntry) -> Result<(), String> {
         if let Some((_, owner)) = self.nouns.iter().find(|(noun, _)| noun == entry.noun) {
             let allowed = self
@@ -141,7 +141,7 @@ impl Registry {
         Ok(())
     }
 
-    /// Makes a noun one several pieces add verbs to (command_noun_share): `ordos`.
+    /// Makes a noun one several pieces add verbs to (command_noun_share): `ix`.
     pub fn share_noun(&mut self, noun: &str) {
         match self.nouns.iter_mut().find(|(n, _)| n == noun) {
             Some(entry) => entry.1 = SHARED.to_string(),
@@ -215,7 +215,7 @@ mod tests {
     };
     static MOVE: CommandEntry = CommandEntry {
         piece: "move",
-        noun: "ordos",
+        noun: "ix",
         verb: "move",
         old_name: None,
         alias: None,
@@ -237,7 +237,7 @@ mod tests {
     #[test]
     fn a_shared_noun_takes_any_piece() {
         let mut r = Registry::default();
-        r.share_noun("ordos");
+        r.share_noun("ix");
         r.command("move", &MOVE).unwrap();
     }
 
@@ -245,7 +245,7 @@ mod tests {
     fn listeners_run_in_order_and_one_added_meanwhile_runs_next_time() {
         use std::sync::{Arc, Mutex};
         let seen = Arc::new(Mutex::new(Vec::new()));
-        let mut core = crate::Core::new(ordos_platform::reactor::Reactor::new());
+        let mut core = crate::Core::new(ix_platform::reactor::Reactor::new());
         for n in 0..2 {
             let seen = seen.clone();
             core.registry.listen(Box::new(move |core, _| {

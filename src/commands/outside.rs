@@ -1,4 +1,4 @@
-//! What S7c's commands (key, option, hook, environment, config, channel, command, ordos,
+//! What S7c's commands (key, option, hook, environment, config, channel, command, ix,
 //! sound) call in other areas, in one place, as S3's objects/needs.rs and S4's options/seams.rs
 //! do: each function says whose it is and what the C called. Where the owner's function isn't
 //! there yet the body is a todo naming it; when it lands, the body becomes that call and
@@ -131,7 +131,7 @@ pub fn expand_with(core: &Core, run: &dyn Run, extra: &[(&str, String)], templat
 
 /// key_string_lookup_string as bind and unbind take it: None for KEYC_NONE or KEYC_UNKNOWN.
 pub fn key_from_name(name: &str) -> Option<KeyCode> {
-    crate::keys::key_from_name(name).filter(|k| k.0 != ordos_platform::keys::KEYC_NONE)
+    crate::keys::key_from_name(name).filter(|k| k.0 != ix_platform::keys::KEYC_NONE)
 }
 
 /// key_string_lookup_string as list takes it: None only for KEYC_UNKNOWN.
@@ -422,7 +422,7 @@ pub fn composes_over(core: &Core, path: &str) -> bool {
 
 /// A user the server may admit (getpwnam): its uid and name.
 pub fn user_lookup(name: &str) -> Option<(u32, String)> {
-    ordos_platform::system::user_by_name(name)
+    ix_platform::system::user_by_name(name)
 }
 
 /// The server's own user (getuid).
@@ -604,7 +604,7 @@ pub fn prompt_type_name(kind: u32) -> &'static str {
 /// waiting; false if Windows can't (a path that isn't UTF-8 included).
 #[cfg(windows)]
 pub fn play_sound_file(path: &str) -> bool {
-    ordos_platform::system::play_sound(std::path::Path::new(path)).is_ok()
+    ix_platform::system::play_sound(std::path::Path::new(path)).is_ok()
 }
 
 // --- S3: jobs (a sound player on Linux) ---
@@ -681,7 +681,7 @@ pub mod testing {
     /// that is S5's parser, which these tests don't need.
     pub fn core() -> Core {
         use crate::options::{OptionType, Place, Scope};
-        let mut core = Core::new(ordos_platform::reactor::Reactor::new());
+        let mut core = Core::new(ix_platform::reactor::Reactor::new());
         let entries: Vec<_> = crate::options::table(&core)
             .filter(|e| {
                 !(e.kind == OptionType::Command

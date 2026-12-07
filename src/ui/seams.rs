@@ -316,7 +316,7 @@ pub fn job_run_popup(
     holds_queue: bool,
     sx: u32,
     sy: u32,
-    stdio: Option<ordos_platform::pty::PtyStdio>,
+    stdio: Option<ix_platform::pty::PtyStdio>,
 ) -> Option<u32> {
     use crate::objects::job::{
         self, JOB_DEFAULTSHELL, JOB_HOLDSQUEUE, JOB_KEEPWRITE, JOB_NOWAIT, JOB_PTY,
@@ -351,8 +351,8 @@ pub fn job_run_popup(
     });
     let complete: job::JobCallback = Box::new(move |core, id| {
         let status = match job::status(core, id) {
-            Some(ordos_platform::process::ExitStatus::Exited(c)) => c,
-            Some(ordos_platform::process::ExitStatus::Signalled(s)) => s,
+            Some(ix_platform::process::ExitStatus::Exited(c)) => c,
+            Some(ix_platform::process::ExitStatus::Signalled(s)) => s,
             None => 0,
         };
         super::popup::program_ended(core, popup, status, &[]);
@@ -717,7 +717,7 @@ impl crate::input::Target for PopupTarget<'_> {
     fn client_query_palette(&mut self, _client: ClientId, _index: i32) {}
     fn client_query_clipboard(&mut self, _client: ClientId) {}
     fn now_ms(&self) -> u64 {
-        ordos_platform::timer_ms()
+        ix_platform::timer_ms()
     }
 }
 
@@ -739,7 +739,7 @@ pub fn input_key(core: &Core, mode: u32, key: u64) -> Option<Vec<u8>> {
         mode,
         &PopupKeys(core),
         &mut out,
-        ordos_platform::keys::KeyCode(key),
+        ix_platform::keys::KeyCode(key),
     )
     .ok()?;
     Some(out)

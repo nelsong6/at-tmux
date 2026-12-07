@@ -22,7 +22,7 @@ read each line before changing it.
 | gvoice-tui@ord-23-names | 3 |
 | looper@ord-23-names | 3 |
 | music-core@ord-23-names | 1 |
-| ordos@ord-23-names | 6 |
+| ix@ord-23-names | 6 |
 | owner-guard@ord-23-names | 66 |
 | pr@ord-23-names | 7 |
 | profile-5 | 1 |
@@ -309,7 +309,7 @@ read each line before changing it.
 - `options-table.c:341` option/hook:after-list-sessions: `{ "after-list-sessions", "after-session-list" },`
 - `options-table.c:342` option/hook:after-list-windows: `{ "after-list-windows", "after-tab-list" },`
 - `options-table.c:343` option/hook:after-load-buffer: `{ "after-load-buffer", "after-buffer-load" },`
-- `options-table.c:344` option/hook:after-lock-server: `{ "after-lock-server", "after-ordos-lock" },`
+- `options-table.c:344` option/hook:after-lock-server: `{ "after-lock-server", "after-ix-lock" },`
 - `options-table.c:345` option/hook:after-new-session: `{ "after-new-session", "after-session-new" },`
 - `options-table.c:346` option/hook:after-new-window: `{ "after-new-window", "after-tab-new" },`
 - `options-table.c:347` option/hook:after-paste-buffer: `{ "after-paste-buffer", "after-buffer-paste" },`
@@ -350,8 +350,8 @@ read each line before changing it.
 - `docs/split/extract.py:93` cmd:key-trace: `("key-trace.c", "key-trace.c"),`
 - `docs/split/measure.py:22` cmd:key-trace: `'flight': ['flight.c', 'key-trace.c', 'tty-record.c', 'cmd-key-trace.c'],`
 - `flight/cmd-key-trace.c:41` cmd:key-trace: `.name = "key-trace",`
-- `include/ordos/command.h:80` cmd:start-program: `const char		*name;	/* today's name, "start-program" */`
-- `include/ordos/events.h:64` cmd:wait-for: `EVENT_CHANNEL_SIGNALLED, /* name: a wait-for channel */`
+- `include/ix/command.h:80` cmd:start-program: `const char		*name;	/* today's name, "start-program" */`
+- `include/ix/events.h:64` cmd:wait-for: `EVENT_CHANNEL_SIGNALLED, /* name: a wait-for channel */`
 - `move/conductor.c:587` alias:setenv: `setenv("TMUX_UPGRADE", env, 1);`
 - `move/server-move.c:112` cmd:move-world: `.name = "move-world",`
 - `move/server-move.c:358` cmd:move-world: `int			 in_exec;	/* move-world has not returned yet */`
@@ -372,7 +372,7 @@ read each line before changing it.
 - `regress/at-protocol.sh:44` option/hook:window-size: `set -g window-size manual`
 - `regress/at-protocol.sh:67` alias:attach: `$OUTER -f outer.conf session new -d -x60 -y20 "$TMUX attach" </dev/null || exit 1`
 - `regress/at-protocol.sh:73` alias:ls: `log() { ls -t tmux-out-*.log 2>/dev/null | head -1; }`
-- `regress/at-protocol.sh:75` alias:ls: `srv() { ls -t ordos-server-*.log 2>/dev/null | head -1; }`
+- `regress/at-protocol.sh:75` alias:ls: `srv() { ls -t ix-server-*.log 2>/dev/null | head -1; }`
 - `regress/at-protocol.sh:102` cmd:respawn-pane: `$TMUX pane respawn -k "sh $OUT/image.sh" || fail "respawn-pane"`
 - `regress/border-arrows.sh:22` alias:new: `$TMUX_OUTER -f/dev/null session new -d -x80 -y24 "$TMUX -f/dev/null new -x78 -y22" || exit 1`
 - `regress/claude-attention.sh:68` alias:attach: `$TMUX_OUTER -f/dev/null session new -d -x100 -y30 "$TMUX attach -t a" </dev/null ||`
@@ -445,7 +445,7 @@ read each line before changing it.
 - `regress/tty-keys.sh:20` alias:attach: `$TMUX -f/dev/null option set -s extended-keys off \; session new -d "$TMUX2 attach" || exit 1`
 - `regress/upgrade.sh:88` alias:attach: `$OUTER pane send-keys -tout "unset TMUX; $EXE -Lupgtest attach -tup" Enter`
 - `regress/upgrade.sh:159` cmd:copy-mode: `[ "$($TMUX message show -p -tup:0.0 '#{pane_mode}')" = copy-mode ] || fail "copy mode wasn't carried"`
-- `regress/win32-at-defaults.sh:26` cmd:kill-server: `trap "$TMUX ordos end 2>/dev/null; $OUTER ordos end 2>/dev/null; $PROGRAMS kill-server 2>/dev/null; rm -rf $HOMEDIR" 0 1`
+- `regress/win32-at-defaults.sh:26` cmd:kill-server: `trap "$TMUX ix end 2>/dev/null; $OUTER ix end 2>/dev/null; $PROGRAMS kill-server 2>/dev/null; rm -rf $HOMEDIR" 0 1`
 - `regress/win32-at-defaults.sh:102` cmd:new-window: `$TMUX tab new -d -t defaults: -n tomove </dev/null || fail "new-window"`
 - `regress/win32-at-defaults.sh:103` cmd:new-session: `$TMUX session new -d -s other </dev/null || fail "new-session other"`
 - `regress/win32-at-defaults.sh:155` alias:attach: `$OUTER pane send-keys "set TMUX=" Enter "set TERM=xterm-256color" Enter "\"$(cygpath -w "$TEST_TMUX")\" -L$TEST_SOCKET a`
@@ -616,7 +616,7 @@ read each line before changing it.
 - `regress/win32-late-terminal.sh:54` alias:attach: `"& '$ABS' -L$TEST_SOCKET attach" </dev/null || exit 1`
 - `regress/win32-linesize.sh:43` alias:attach: `$OUTER -f "$CFG" session new -d -x40 -y10 "& '$(cygpath -ma "$TEST_TMUX")' -L$TEST_SOCKET attach" \`
 - `regress/win32-linesize.sh:57` cmd:capture-pane: `$1 capture-pane -p 2>/dev/null | tr -d '\r' | head -5`
-- `regress/win32-low-trust.sh:54` cmd:kill-server: `trap 'low_on $LOWSOCK kill-server >/dev/null 2>&1; $TMUX ordos end 2>/dev/null; rm -rf "$OUT"' 0 1 15`
+- `regress/win32-low-trust.sh:54` cmd:kill-server: `trap 'low_on $LOWSOCK kill-server >/dev/null 2>&1; $TMUX ix end 2>/dev/null; rm -rf "$OUT"' 0 1 15`
 - `regress/win32-low-trust.sh:84` cmd:new-session: `$TMUX -fNUL session new -d -s a -n a1 </dev/null || fail "new-session"`
 - `regress/win32-low-trust.sh:92` cmd:display-message: `allowed 'display-message -p -t a: "#{session_name}"' a`
 - `regress/win32-low-trust.sh:93` cmd:list-panes: `allowed 'list-panes -t a: -F "#{pane_id}"' "$PANE"`
@@ -1016,7 +1016,7 @@ read each line before changing it.
 
 - `.forgejo/workflows/build.yml:104` alias:if: `shell: pwsh -NoLogo -NoProfile -NonInteractive -Command "$ErrorActionPreference = 'Stop'; . ([scriptblock]::Create([IO.F`
 
-## ordos@ord-23-names (6)
+## ix@ord-23-names (6)
 
 - `build/checks.rs:301` alias:movep, alias:movew, alias:neww, alias:prevl, cmd:attach-session, cmd:kill-server, cmd:move-pane, cmd:new-session, cmd:new-window, cmd:previous-layout, cmd:previous-window, cmd:show-options: `command_names("attach-session:attach,kill-server,start-server:start,show-options:show,new-session:new,new-window:neww,pr`
 - `build/checks.rs:315` cmd:kill-server: `name: "kill-server".into(),`
@@ -1037,18 +1037,18 @@ read each line before changing it.
 - `examples/corpus.rs:706` alias:new: `"tmux -L \u{0130}t new",`
 - `examples/corpus.rs:707` alias:new: `"tmux -c -L x new",`
 - `examples/corpus.rs:709` alias:new: `"tmux -Tx -Lx new",`
-- `examples/corpus.rs:888` alias:new: `r#"ordos -L probe new -d"#,`
-- `examples/corpus.rs:889` cmd:new-session: `r#"ordos -L probe new-session -d -s s"#,`
-- `examples/corpus.rs:890` alias:new: `r#"ordos -Lprobe new -d"#,`
-- `examples/corpus.rs:891` alias:new: `r#"ordos -f NUL -L probe new -d"#,`
-- `examples/corpus.rs:893` alias:new: `r#"ordos -S ordos-Nelson-probe new -d"#,`
-- `examples/corpus.rs:894` cmd:new-session: `r#"ordos -T sixel -L probe new-session -A -s view"#,`
+- `examples/corpus.rs:888` alias:new: `r#"ix -L probe new -d"#,`
+- `examples/corpus.rs:889` cmd:new-session: `r#"ix -L probe new-session -d -s s"#,`
+- `examples/corpus.rs:890` alias:new: `r#"ix -Lprobe new -d"#,`
+- `examples/corpus.rs:891` alias:new: `r#"ix -f NUL -L probe new -d"#,`
+- `examples/corpus.rs:893` alias:new: `r#"ix -S ix-Nelson-probe new -d"#,`
+- `examples/corpus.rs:894` cmd:new-session: `r#"ix -T sixel -L probe new-session -A -s view"#,`
 - `examples/corpus.rs:898` cmd:new-session: `r#"new-session -L probe -d"#,`
 - `examples/corpus.rs:899` cmd:new-session: `r#"new-session -d -s s -L probe"#,`
 - `examples/corpus.rs:900` cmd:new-session: `r#"new-session.exe -Lprobe -d"#,`
 - `examples/corpus.rs:903` cmd:new-session: `r#"new-session -c D:/x -L probe"#,`
-- `examples/corpus.rs:908` cmd:new-session: `r#"ordos -L z6-at new-session -d -s s"#,`
-- `examples/corpus.rs:909` alias:new: `r#"ordos -L Nelson-at new -d"#,`
+- `examples/corpus.rs:908` cmd:new-session: `r#"ix -L z6-at new-session -d -s s"#,`
+- `examples/corpus.rs:909` alias:new: `r#"ix -L Nelson-at new -d"#,`
 - `examples/corpus.rs:940` cmd:new-session: `r#"new-session -d -s here"#,`
 - `src/driveroot.rs:450` alias:ls: `r#""C:/Program Files/at-home/tmux/current/tmux.exe" -L at ls"#,`
 - `src/guard.rs:249` cmd:kill-server: `"kill-server",`
@@ -1082,12 +1082,12 @@ read each line before changing it.
 - `src/world.rs:42` cmd:kill-server: `server with tmux -L SOCKET kill-server, by PID, or by its executable path";`
 - `src/world.rs:71` cmd:new-session: `|| (a.len() >= 5 && "new-session".starts_with(a))`
 - `src/world.rs:135` cmd:new-session: `"session" | "new-session" | "new" => Some(NEW_SESSION),`
-- `src/world.rs:406` alias:new: `"ordos -L probe new -d",`
-- `src/world.rs:407` cmd:new-session: `"ordos -L probe new-session -d -s s",`
-- `src/world.rs:408` alias:new: `"ordos -Lprobe new -d",`
-- `src/world.rs:409` alias:new: `"ordos -f NUL -L probe new -d",`
-- `src/world.rs:411` alias:new: `"ordos -S ordos-Nelson-probe new -d",`
-- `src/world.rs:412` cmd:new-session: `"ordos -T sixel -L probe new-session -A -s view",`
+- `src/world.rs:406` alias:new: `"ix -L probe new -d",`
+- `src/world.rs:407` cmd:new-session: `"ix -L probe new-session -d -s s",`
+- `src/world.rs:408` alias:new: `"ix -Lprobe new -d",`
+- `src/world.rs:409` alias:new: `"ix -f NUL -L probe new -d",`
+- `src/world.rs:411` alias:new: `"ix -S ix-Nelson-probe new -d",`
+- `src/world.rs:412` cmd:new-session: `"ix -T sixel -L probe new-session -A -s view",`
 - `src/world.rs:422` cmd:new-session: `"new-session -L probe -d",`
 - `src/world.rs:423` cmd:new-session: `"new-session -d -s s -L probe",`
 - `src/world.rs:424` cmd:new-session: `"new-session.exe -Lprobe -d",`
@@ -1206,7 +1206,7 @@ read each line before changing it.
 - `p2-programs.ps1:41` cmd:capture-pane: `function Screen { (Outer capture-pane -p -t outer) -join "n" }`
 - `p2-programs.ps1:52` alias:attach: `Set-Content -Encoding ascii "$Root\attach.cmd" "@set TMUX=rn@"$Exe" -L $W attach -t primaryrn"`
 - `p2-programs.ps1:70` cmd:new-session: `& $Exe -L $W -f ($conf -replace '\\', '/') new-session -d -s primary -x 150 -y 45`
-- `p2-programs.ps1:75` cmd:start-program: `Check 'the starts are the table''s background programs, roles of ordos.exe' (($starts -match "start-program -R( -[rw])? `
+- `p2-programs.ps1:75` cmd:start-program: `Check 'the starts are the table''s background programs, roles of ix.exe' (($starts -match "start-program -R( -[rw])? `
 - `p2-programs.ps1:77` cmd:new-session, cmd:new-window: `Check 'system-session is composed from the table: spotify, mail, alerts in order' ($alias -match 'new-session -d -s syst`
 - `p2-programs.ps1:82` cmd:new-window: `Ord new-window -d -t 'system:' -n activity ($Exe + ' feed activity view') | Out-Null`
 - `p2-programs.ps1:85` cmd:list-windows, format:window_name: `$wins = Ord list-windows -t system -F '#{window_name}|#{pane_pid}|#{pane_dead}'`
@@ -1324,7 +1324,7 @@ read each line before changing it.
 - `p5-moves.ps1:320` cmd:list-clients: `$clientName = "$((Ord list-clients -F '#{client_name}') | Select-Object -First 1)".Trim()`
 - `p5-moves.ps1:324` cmd:send-keys: `Ord send-keys -t 'system:mail' Escape | Out-Null`
 - `p5-moves.ps1:338` cmd:send-keys: `Outer send-keys -t outer Escape | Out-Null`
-- `p5-moves.ps1:352` cmd:send-keys: `& (Join-Path $builds['B'] 'ordos.exe') -L $W send-keys -t 'system:mail' -H 1b 5b 4f 2>&1 | Out-Null`
+- `p5-moves.ps1:352` cmd:send-keys: `& (Join-Path $builds['B'] 'ix.exe') -L $W send-keys -t 'system:mail' -H 1b 5b 4f 2>&1 | Out-Null`
 - `p5-moves.ps1:363` cmd:send-keys: `Outer send-keys -t outer Escape | Out-Null`
 - `p5-moves.ps1:374` cmd:send-keys: `Outer send-keys -t outer Escape | Out-Null`
 - `p5-moves.ps1:392` alias:if: `Write-Output "    $($samples.Count) samples, the changes:"; $prev = ''; foreach ($s in $samples) { $k = "$($s.Old)/$($s.`
@@ -1337,14 +1337,14 @@ read each line before changing it.
 - `p5-moves.ps1:510` cmd:send-keys: `Outer send-keys -t outer C-b | Out-Null`
 - `p5-moves.ps1:515` cmd:send-keys: `Outer send-keys -t outer Escape | Out-Null`
 - `p5-moves.ps1:523` cmd:send-keys: `Ord send-keys -t 'system:mail' Escape | Out-Null`
-- `p5-moves.ps1:527` cmd:send-keys: `& (Join-Path $builds['B'] 'ordos.exe') -L $W send-keys -t 'system:mail' -H 1b 5b 4f 2>&1 | Out-Null`
+- `p5-moves.ps1:527` cmd:send-keys: `& (Join-Path $builds['B'] 'ix.exe') -L $W send-keys -t 'system:mail' -H 1b 5b 4f 2>&1 | Out-Null`
 - `p5-moves.ps1:545` alias:if: `Check "$role is started once after the hand-over, not again" ($late.Count -le 1) "($($late.Count): $(($late | ForEach-Ob`
 - `p5-moves.ps1:572` cmd:send-keys: `Ord send-keys -t 'system:mail' Escape | Out-Null`
-- `p5-moves.ps1:577` cmd:send-keys: `& (Join-Path $builds['C'] 'ordos.exe') -L $W send-keys -t 'system:mail' -H 1b 5b 4f 2>&1 | Out-Null`
+- `p5-moves.ps1:577` cmd:send-keys: `& (Join-Path $builds['C'] 'ix.exe') -L $W send-keys -t 'system:mail' -H 1b 5b 4f 2>&1 | Out-Null`
 - `p5-moves.ps1:587` cmd:wait-move: `Check 'the sessions role is answered moved (after wait-move)' ((Outcome 'sessions') -eq 'moved') ($script:lastMove['sess`
 - `p5-moves.ps1:632` cmd:capture-pane: `Ord capture-pane -p -t 'system:alerts' | Where-Object { $_.Trim() } | Select-Object -First 4 | ForEach-Object { "      $`
 - `p5-moves.ps1:639` cmd:capture-pane: `Ord capture-pane -p -t 'system:alerts' | Where-Object { $_.Trim() } | Select-Object -First 6 | ForEach-Object { "      $`
-- `p5-moves.ps1:649` alias:if, cmd:kill-server: `foreach ($e in 'C', 'B', 'A') { $x = Join-Path $builds[$e] 'ordos.exe'; if (Test-Path $x) { & $x -L p5inner kill-server `
+- `p5-moves.ps1:649` alias:if, cmd:kill-server: `foreach ($e in 'C', 'B', 'A') { $x = Join-Path $builds[$e] 'ix.exe'; if (Test-Path $x) { & $x -L p5inner kill-server `
 - `p5-moves.ps1:655` alias:if: `if ($ntfy -and -not $ntfy.HasExited) { Start-Sleep -Seconds 1; if (-not $ntfy.HasExited) { Stop-Process -Id $ntfy.Id -Fo`
 - `p6-rehearse.ps1:62` alias:if: `function ExeOf($procId) { if ($procId) { (Get-CimInstance Win32_Process -Filter "ProcessId=$procId").ExecutablePath } }`
 - `p6-rehearse.ps1:68` cmd:new-session: `& $BuildA -L $w2 -f "$dir\empty.conf" new-session -d -s view 'ping -n 900 127.0.0.1'`
@@ -1371,10 +1371,10 @@ read each line before changing it.
 - `p6r-retire.ps1:64` cmd:new-session: `& $T -L $w -f "$dir\empty.conf" new-session -d -s main 'ping -n 900 127.0.0.1'`
 - `p6r-retire.ps1:65` cmd:new-window: `& $T -L $w new-window -d -t main 'ping -n 900 127.0.0.1'`
 - `p6r-retire.ps1:66` cmd:list-panes: `$before = & $T -L $w list-panes -a -F '#{pane_id} #{pane_pid}' | Sort-Object`
-- `p6r-retire.ps1:76` cmd:list-panes: `$after = & $Ordos -L $w list-panes -a -F '#{pane_id} #{pane_pid}' 2>&1 | Sort-Object`
-- `p6r-retire.ps1:78` cmd:display-message: `$spid = & $Ordos -L $w display-message -p '#{pid}' 2>$null`
-- `p6r-retire.ps1:88` cmd:list-panes, cmd:respawn-pane: `foreach ($p in (& $Ordos -L $w list-panes -a -F '#{pane_id}')) { & $Ordos -L $w respawn-pane -k -t $p 'ping -n 900 127.0`
-- `p6r-retire.ps1:104` cmd:kill-server: `& $Ordos -L $w kill-server 2>$null`
+- `p6r-retire.ps1:76` cmd:list-panes: `$after = & $Ix -L $w list-panes -a -F '#{pane_id} #{pane_pid}' 2>&1 | Sort-Object`
+- `p6r-retire.ps1:78` cmd:display-message: `$spid = & $Ix -L $w display-message -p '#{pid}' 2>$null`
+- `p6r-retire.ps1:88` cmd:list-panes, cmd:respawn-pane: `foreach ($p in (& $Ix -L $w list-panes -a -F '#{pane_id}')) { & $Ix -L $w respawn-pane -k -t $p 'ping -n 900 127.0`
+- `p6r-retire.ps1:104` cmd:kill-server: `& $Ix -L $w kill-server 2>$null`
 - `p6r-retire.ps1:105` cmd:kill-server: `if (Test-Path $T) { & $T -L $w kill-server 2>$null }`
 - `p7-desktop.ps1:68` alias:if: `foreach (var m in Monitors()) { RECT d; RECT mm = m; if (IntersectRect(out d, ref w, ref mm)) return true; }`
 - `p7-desktop.ps1:86` alias:if: `while ((Get-Date) -lt $end) { if (& $cond) { return $true }; Start-Sleep -Milliseconds 200 }`
@@ -1568,7 +1568,7 @@ read each line before changing it.
 - `.goreleaser.yaml:21` alias:if: `{{ if isEnvSet "GITHUB_SERVER_URL" }}-X forgejo.romaine.life/ix/buildinfo.buildServer={{ .Env.GITHUB_SERVER_UR`
 - `app/tmux-preview/tmuxpreview.go:93` alias:run: `return errors.New("tab opens in the session of the pane it runs in; run it from one")`
 - `app/tmux-preview/tmuxpreview.go:101` alias:run: `return errors.New("tab opens in the session of the pane it runs in; run it from one")`
-- `app/tmux-preview/tmuxpreview_test.go:90` alias:set: `t.Skip("ATT-55: waits for ordos to run tmux-preview as a role; set ORDOS_TEST_EXE to an ordos.exe")`
+- `app/tmux-preview/tmuxpreview_test.go:90` alias:set: `t.Skip("ATT-55: waits for ix to run tmux-preview as a role; set IX_TEST_EXE to an ix.exe")`
 
 ## tmux-strip@ord-23-names (2)
 
@@ -1584,7 +1584,7 @@ read each line before changing it.
 - `app/tmux-throwaway/throwaway.go:834` alias:run: `return nil, 0, "", fmt.Errorf("%s splits the pane it runs in; run it from one", what)`
 - `app/tmux-throwaway/throwaway.go:919` alias:if: `fmt.Printf("%q is shown in %%%d, the bottom half of this pane. Ctrl+W there closes it; if it closes any other way (the w`
 - `app/tmux-throwaway/throwaway.go:983` alias:if: `fmt.Printf("%s of %q is shown in %%%d, the bottom half of this pane. Ctrl+W there closes it; if it closes any other way `
-- `app/tmux-throwaway/throwaway_test.go:463` alias:set: `t.Skip("ATT-55: waits for ordos to run tmux-throwaway as a role; set ORDOS_TEST_EXE to an ordos.exe")`
+- `app/tmux-throwaway/throwaway_test.go:463` alias:set: `t.Skip("ATT-55: waits for ix to run tmux-throwaway as a role; set IX_TEST_EXE to an ix.exe")`
 
 ## tuimail@ord-23-names (1)
 

@@ -51,7 +51,7 @@ fn tab_stops_as_bit_alloc_bits() {
 
 #[test]
 fn wait_statuses_as_the_c() {
-    use ordos_platform::process::ExitStatus as E;
+    use ix_platform::process::ExitStatus as E;
     assert_eq!(status_raw(E::Exited(75)), 75 << 8);
     assert_eq!(status_raw(E::Signalled(9)), 9);
     assert_eq!(status_from_raw(75 << 8), E::Exited(75));
@@ -384,19 +384,19 @@ fn connected_client(
     core: &mut crate::Core,
     name: &str,
 ) -> (
-    ordos_platform::ipc::Listener,
-    ordos_platform::ipc::Stream,
+    ix_platform::ipc::Listener,
+    ix_platform::ipc::Stream,
     ClientId,
 ) {
-    use ordos_platform::reactor::Input;
-    let label = format!("ordos-s10-{name}-{}", std::process::id());
+    use ix_platform::reactor::Input;
+    let label = format!("ix-s10-{name}-{}", std::process::id());
     let label = if cfg!(windows) {
         label
     } else {
         std::env::temp_dir().join(label).display().to_string()
     };
-    let listener = ordos_platform::ipc::Listener::listen(&label, core.reactor.sender()).unwrap();
-    let far = ordos_platform::ipc::connect(&label).unwrap();
+    let listener = ix_platform::ipc::Listener::listen(&label, core.reactor.sender()).unwrap();
+    let far = ix_platform::ipc::connect(&label).unwrap();
     let conn = loop {
         if let Input::Connected(c) = core.reactor.next() {
             break c;
@@ -413,7 +413,7 @@ fn connected_client(
 #[test]
 fn a_client_is_recorded_and_made_again_on_its_connection() {
     use crate::server::client::flags::*;
-    use ordos_platform::reactor::Input;
+    use ix_platform::reactor::Input;
     use std::io::{Read, Write};
 
     let mut core = testing::core();

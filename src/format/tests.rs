@@ -6,7 +6,7 @@ use crate::objects::Session;
 use crate::options::{set_string, Place};
 
 pub(crate) fn core() -> crate::Core {
-    crate::Core::new(ordos_platform::reactor::Reactor::new())
+    crate::Core::new(ix_platform::reactor::Reactor::new())
 }
 
 pub(crate) fn add_session(core: &mut crate::Core, id: u32, name: &str) -> SessionId {

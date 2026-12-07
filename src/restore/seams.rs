@@ -94,7 +94,7 @@ pub fn pane_commands(core: &crate::Core, panes: &[PaneId]) -> Vec<Option<String>
             .iter()
             .map(|p| core.pane(*p).and_then(|wp| wp.pid).unwrap_or(0))
             .collect();
-        ordos_platform::jobs::pane_commands(&pids)
+        ix_platform::jobs::pane_commands(&pids)
     }
     #[cfg(not(windows))]
     {
@@ -115,12 +115,12 @@ pub fn pane_folder(core: &crate::Core, pane: PaneId) -> Option<String> {
     if let Some(f) = wp.pty.as_ref().and_then(|t| t.current_folder()) {
         return Some(f.to_string_lossy().into_owned());
     }
-    ordos_platform::process_folder(wp.pid?).map(|p| p.to_string_lossy().into_owned())
+    ix_platform::process_folder(wp.pid?).map(|p| p.to_string_lossy().into_owned())
 }
 
 /// Is Windows ending this session (GetSystemMetrics(SM_SHUTTINGDOWN), P1)? Never elsewhere.
 pub fn shutting_down() -> bool {
-    ordos_platform::system::shutting_down()
+    ix_platform::system::shutting_down()
 }
 
 /// How the server before this one ended (the flight record's answer, R4).
@@ -213,22 +213,22 @@ pub fn split(text: &str) -> Result<Vec<String>, String> {
 // ---------------------------------------------------------------------------- the move's
 
 /// The new build's process, which handles are copied into.
-fn child_process(core: &crate::Core) -> Result<ordos_platform::process::Process, String> {
+fn child_process(core: &crate::Core) -> Result<ix_platform::process::Process, String> {
     let pid = core
         .restore
         .handover
         .child
         .pid
         .ok_or("no new build to hand over to")?;
-    ordos_platform::process::Process::open(pid)
+    ix_platform::process::Process::open(pid)
         .map_err(|e| format!("can't open process {pid}: {e}"))
 }
 
 /// win32_pty_export: a stopped pane's terminal copied into the new build (P1).
 pub fn export_pty(
     core: &crate::Core,
-    pty: &ordos_platform::pty::Pty,
-) -> Result<ordos_platform::pty::Handoff, String> {
+    pty: &ix_platform::pty::Pty,
+) -> Result<ix_platform::pty::Handoff, String> {
     let child = child_process(core)?;
     pty.export(&child).map_err(|e| e.to_string())
 }
@@ -237,9 +237,9 @@ pub fn export_pty(
 pub fn import_pty(
     core: &crate::Core,
     pane: PaneId,
-    h: &ordos_platform::pty::Handoff,
-) -> std::io::Result<ordos_platform::pty::Pty> {
-    ordos_platform::pty::Pty::import(Source::Pane(pane).encode(), h, core.reactor.sender())
+    h: &ix_platform::pty::Handoff,
+) -> std::io::Result<ix_platform::pty::Pty> {
+    ix_platform::pty::Pty::import(Source::Pane(pane).encode(), h, core.reactor.sender())
 }
 
 /// input_upgrade_save: a pane's parser as one object, None if it has none (S2:
@@ -502,9 +502,9 @@ pub fn client_from_record(
 ) -> Result<ClientId, String> {
     let low = rec.flags & CLIENT_LOWTRUST != 0;
     let conn = if cfg!(windows) {
-        ordos_platform::ipc::Connection::import(&rec.peer, low)
+        ix_platform::ipc::Connection::import(&rec.peer, low)
     } else {
-        ordos_platform::ipc::Connection::import(rec.peer_fd.to_string().as_bytes(), low)
+        ix_platform::ipc::Connection::import(rec.peer_fd.to_string().as_bytes(), low)
     }
     .map_err(|e| format!("can't take over client {}'s connection: {e}", rec.pid))?;
     let own_terminal = rec.tty.is_some() || rec.tty_fd.is_some() || rec.out_fd.is_some();
@@ -512,11 +512,11 @@ pub fn client_from_record(
         // Taken so it closes with the record's other copies; nothing reads it.
         #[cfg(unix)]
         for fd in [rec.tty_fd, rec.out_fd].into_iter().flatten() {
-            let _ = ordos_platform::ipc::Connection::import(fd.to_string().as_bytes(), false);
+            let _ = ix_platform::ipc::Connection::import(fd.to_string().as_bytes(), false);
         }
         #[cfg(windows)]
         if let Some(t) = &rec.tty {
-            let _ = ordos_platform::ipc::Connection::import(t, false);
+            let _ = ix_platform::ipc::Connection::import(t, false);
         }
         if rec.session != u32::MAX {
             return Err(format!(
@@ -719,7 +719,7 @@ pub fn flush_clients(core: &mut crate::Core) -> Result<(), ()> {
     // Each terminal's output into its connection, then every connection's writer given up
     // to UPGRADE_FLUSH_TIMEOUT to take what is queued (upgrade_send_all).
     crate::tty::life::write_all(core);
-    let start = ordos_platform::timer_ms();
+    let start = ix_platform::timer_ms();
     loop {
         let queued = core
             .clients
@@ -729,7 +729,7 @@ pub fn flush_clients(core: &mut crate::Core) -> Result<(), ()> {
         if !queued {
             return Ok(());
         }
-        if ordos_platform::timer_ms().saturating_sub(start) > 5000 {
+        if ix_platform::timer_ms().saturating_sub(start) > 5000 {
             return Err(());
         }
         std::thread::sleep(std::time::Duration::from_millis(1));
@@ -762,7 +762,7 @@ pub fn recalculate_sizes(core: &mut crate::Core) {
 /// win32_process_watch: the pane's program watched for its exit (P1).
 pub fn process_watch(core: &mut crate::Core, pane: PaneId) {
     if let Some(pid) = core.pane(pane).and_then(|wp| wp.pid) {
-        if let Err(e) = ordos_platform::process::watch(pid, core.reactor.sender()) {
+        if let Err(e) = ix_platform::process::watch(pid, core.reactor.sender()) {
             log_debug(&format!("upgrade: can't watch {pane}'s program {pid}: {e}"));
         }
     }
@@ -776,7 +776,7 @@ pub fn destroy_pane(core: &mut crate::Core, pane: PaneId) {
 /// win32_pane_job_keep: hold a pane's job before the old build exits (P1).
 pub fn pane_job_keep(core: &mut crate::Core, pid: u32) {
     #[cfg(windows)]
-    ordos_platform::jobs::keep(pid);
+    ix_platform::jobs::keep(pid);
 }
 
 /// win32_pane_job_hand: the pane's job given to process `to`: its name and the handle there.
@@ -784,8 +784,8 @@ pub fn pane_job_hand(core: &mut crate::Core, pane: PaneId, to: u32) -> Result<(S
     #[cfg(windows)]
     {
         let pid = core.pane(pane).and_then(|wp| wp.pid).ok_or(())?;
-        let child = ordos_platform::process::Process::open(to).map_err(|_| ())?;
-        ordos_platform::jobs::hand(pid, &child).ok_or(())
+        let child = ix_platform::process::Process::open(to).map_err(|_| ())?;
+        ix_platform::jobs::hand(pid, &child).ok_or(())
     }
     #[cfg(not(windows))]
     Err(())
@@ -796,10 +796,10 @@ pub fn pane_job_take_back(core: &mut crate::Core, pane: PaneId, to: u32, job: &(
     #[cfg(windows)]
     {
         if let Some(pid) = core.pane(pane).and_then(|wp| wp.pid) {
-            ordos_platform::jobs::keep_named(pid, &job.0);
+            ix_platform::jobs::keep_named(pid, &job.0);
         }
-        if let Ok(child) = ordos_platform::process::Process::open(to) {
-            ordos_platform::jobs::close_given(&child, job.1);
+        if let Ok(child) = ix_platform::process::Process::open(to) {
+            ix_platform::jobs::close_given(&child, job.1);
         }
     }
     #[cfg(not(windows))]
@@ -809,7 +809,7 @@ pub fn pane_job_take_back(core: &mut crate::Core, pane: PaneId, to: u32, job: &(
 /// win32_pane_job_take: hold the job handed with a moved pane.
 pub fn pane_job_take(core: &mut crate::Core, pid: u32, job: &str, handle: u64) {
     #[cfg(windows)]
-    ordos_platform::jobs::take(pid, job, handle);
+    ix_platform::jobs::take(pid, job, handle);
 }
 
 /// win32_pane_names_export: the names port copied into the new build, with the jobs' records,
@@ -820,10 +820,10 @@ pub fn pane_names_export(core: &mut crate::Core) {
         let Some(to) = core.restore.handover.child.pid else {
             return;
         };
-        let Ok(child) = ordos_platform::process::Process::open(to) else {
+        let Ok(child) = ix_platform::process::Process::open(to) else {
             return;
         };
-        ordos_platform::jobs::names_export(&child, &mut core.restore.handover);
+        ix_platform::jobs::names_export(&child, &mut core.restore.handover);
     }
     #[cfg(not(windows))]
     let _ = core;
@@ -833,11 +833,11 @@ pub fn pane_names_export(core: &mut crate::Core) {
 /// platform records (P1).
 pub fn pane_names_import(core: &mut crate::Core) {
     #[cfg(windows)]
-    ordos_platform::jobs::names_import(&mut core.restore.handover);
+    ix_platform::jobs::names_import(&mut core.restore.handover);
 }
 
 /// The listener's hand-off as the record carries it (P1: ipc::ListenerHandoff).
-pub type Pipes = ordos_platform::ipc::ListenerHandoff;
+pub type Pipes = ix_platform::ipc::ListenerHandoff;
 
 /// The pipes' record: on Windows the discovery pipe, the port, the nonces, the low pipe (not
 /// in a v5 stream, whose old build carried it as an option) and the socket; on Unix the
@@ -912,7 +912,7 @@ pub fn set_low_pipe(core: &mut crate::Core, low: u64) {
 /// listener).
 pub fn import_pipes(core: &mut crate::Core, p: Pipes) -> Result<(), String> {
     let label = socket_path(core);
-    let l = ordos_platform::ipc::Listener::import(&label, &p, core.reactor.sender())
+    let l = ix_platform::ipc::Listener::import(&label, &p, core.reactor.sender())
         .map_err(|e| e.to_string())?;
     core.server.listener = Some(l);
     Ok(())

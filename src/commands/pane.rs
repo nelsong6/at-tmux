@@ -1733,7 +1733,7 @@ fn exec_clear_history(core: &mut Core, item: &mut Item) -> CmdResult {
 
 // ------------------------------------------------------------------------- pane send-keys
 
-use ordos_platform::keys::{KEYC_LITERAL, KEYC_MASK_FLAGS, KEYC_NONE, KEYC_SENT, KEYC_UNKNOWN};
+use ix_platform::keys::{KEYC_LITERAL, KEYC_MASK_FLAGS, KEYC_NONE, KEYC_SENT, KEYC_UNKNOWN};
 
 /// send-keys' arguments.
 #[derive(Default)]

@@ -291,7 +291,7 @@ pub fn for_session(core: &Core, session: Option<SessionId>, no_term: bool) -> En
     if !no_term {
         let term = crate::objects::opts::server_string(core, "default-terminal");
         env.set("TERM", 0, &term);
-        env.set("TERM_PROGRAM", 0, "ordos");
+        env.set("TERM_PROGRAM", 0, "ix");
         env.set("TERM_PROGRAM_VERSION", 0, &crate::objects::needs::version());
         env.set("COLORTERM", 0, "truecolor");
     }

@@ -290,14 +290,14 @@ pub fn keyc_is_mouse(key: KeyCode) -> bool {
 
 /// KEYC_IS_PASTE.
 pub fn keyc_is_paste(key: KeyCode) -> bool {
-    use ordos_platform::keys::{KEYC_MASK_KEY, KEYC_PASTE_END, KEYC_PASTE_START};
+    use ix_platform::keys::{KEYC_MASK_KEY, KEYC_PASTE_END, KEYC_PASTE_START};
     let k = key.0 & KEYC_MASK_KEY;
     k == KEYC_PASTE_START || k == KEYC_PASTE_END
 }
 
 /// key & ~KEYC_MASK_FLAGS.
 pub fn keyc_strip_flags(key: KeyCode) -> KeyCode {
-    KeyCode(key.0 & !ordos_platform::keys::KEYC_MASK_FLAGS)
+    KeyCode(key.0 & !ix_platform::keys::KEYC_MASK_FLAGS)
 }
 
 // ------------------------------------------------------------------ modes (S8)
@@ -887,7 +887,7 @@ pub fn start_error(program: &str, e: &std::io::Error) -> String {
 }
 
 /// The pane's terminal's name ("conpty" on Windows, the pty's path elsewhere).
-pub fn pty_name(pty: &ordos_platform::pty::Pty) -> String {
+pub fn pty_name(pty: &ix_platform::pty::Pty) -> String {
     if cfg!(windows) {
         "conpty".into()
     } else {
@@ -896,7 +896,7 @@ pub fn pty_name(pty: &ordos_platform::pty::Pty) -> String {
 }
 
 /// argv[0] for a Unix exec (a login shell's `-name`).
-pub fn spawn_set_argv0(spawn: &mut ordos_platform::process::Spawn, argv0: &str) {
+pub fn spawn_set_argv0(spawn: &mut ix_platform::process::Spawn, argv0: &str) {
     spawn.argv0 = Some(argv0.to_string());
 }
 
@@ -907,7 +907,7 @@ pub fn job_spawn(
     shell: &str,
     cwd: Option<String>,
     env: std::collections::BTreeMap<String, String>,
-) -> ordos_platform::process::Spawn {
+) -> ix_platform::process::Spawn {
     let (program, args, command_line) = match cmd {
         Some(c) if cfg!(windows) => (
             shell.to_string(),
@@ -926,7 +926,7 @@ pub fn job_spawn(
             None,
         ),
     };
-    ordos_platform::process::Spawn {
+    ix_platform::process::Spawn {
         program: program.into(),
         args,
         cwd: cwd.map(Into::into),
@@ -941,38 +941,38 @@ pub fn job_spawn(
 }
 
 /// kill(pid, SIGTERM) / ending the job's process.
-pub fn terminate(p: &ordos_platform::process::Started) {
+pub fn terminate(p: &ix_platform::process::Started) {
     p.job.kill();
 }
 /// win32_pty_hangup: the console's reading ends with the process. Its program has exited, so
 /// the console is let go and its output ends once what it left is read; until then the job
 /// stays dead and never completes (a palette's or popup's program exited and its popup stayed
 /// open, its pick never run).
-pub fn pty_hangup(pty: &mut ordos_platform::pty::Pty) {
+pub fn pty_hangup(pty: &mut ix_platform::pty::Pty) {
     pty.hangup();
 }
 /// bufferevent_write on a job's stdin; without JOB_KEEPWRITE its stdin is closed once what was
 /// written has gone (job_write_callback's shutdown).
-pub fn process_write_stdin(p: &ordos_platform::process::Started, data: &[u8], keep_open: bool) {
+pub fn process_write_stdin(p: &ix_platform::process::Started, data: &[u8], keep_open: bool) {
     let Some(input) = &p.input else { return };
     input.write(data);
     if !keep_open {
         input.close();
     }
 }
-pub fn process_stdin_pending(p: &ordos_platform::process::Started) -> bool {
+pub fn process_stdin_pending(p: &ix_platform::process::Started) -> bool {
     let _ = p;
     false
 }
 /// win32_pty_succeed: a successor on the pane's console; its pid.
 pub fn pty_succeed(
-    pty: &mut ordos_platform::pty::Pty,
+    pty: &mut ix_platform::pty::Pty,
     argv: &[String],
     cwd: Option<&str>,
     env: std::collections::BTreeMap<String, String>,
 ) -> Result<u32, String> {
     let program = argv.first().cloned().unwrap_or_default();
-    let spawn = ordos_platform::process::Spawn {
+    let spawn = ix_platform::process::Spawn {
         program: program.into(),
         args: argv.get(1..).unwrap_or(&[]).to_vec(),
         cwd: cwd.map(Into::into),
@@ -987,7 +987,7 @@ pub fn pty_succeed(
     pty.succeed(&spawn).map_err(|e| e.to_string())
 }
 /// win32_pty_restore.
-pub fn pty_restore(pty: &mut ordos_platform::pty::Pty, pid: u32) {
+pub fn pty_restore(pty: &mut ix_platform::pty::Pty, pid: u32) {
     pty.restore(pid);
 }
 

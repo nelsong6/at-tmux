@@ -14,7 +14,7 @@ use crate::screen::{
     mode, SCREEN_CURSOR_BAR, SCREEN_CURSOR_BLOCK, SCREEN_CURSOR_DEFAULT, SCREEN_CURSOR_UNDERLINE,
     SIXEL_COLOUR_REGISTERS,
 };
-use ordos_platform::keys::*;
+use ix_platform::keys::*;
 
 /// A target that records what the parser asks of it, with just enough screen to answer.
 struct Rec {
@@ -545,7 +545,7 @@ fn modes() {
 #[test]
 fn replies_to_queries() {
     let (_, mut t) = run(b"\x1b[c\x1b[>c\x1b[5n\x1b[6n\x1b[>q\x1b[18t\x1b[14t\x1b[16t\x1b[?2004$p");
-    let mut want = b"\x1b[?1;2;4c\x1b[>84;0;0c\x1b[0n\x1b[1;1R\x1bP>|ordos 3.6a\x1b\\".to_vec();
+    let mut want = b"\x1b[?1;2;4c\x1b[>84;0;0c\x1b[0n\x1b[1;1R\x1bP>|ix 3.6a\x1b\\".to_vec();
     want.extend_from_slice(b"\x1b[8;24;80t\x1b[4;480;800t\x1b[6;20;10t\x1b[?2004;2$y");
     assert_eq!(
         String::from_utf8_lossy(&t.replies),

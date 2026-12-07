@@ -167,7 +167,7 @@ fn wake(core: &mut Core) {
     let _ = core
         .reactor
         .sender()
-        .send(ordos_platform::reactor::Input::Wake);
+        .send(ix_platform::reactor::Input::Wake);
 }
 
 /// Runs the done callbacks fired this pass (file_fire_done_cb).
@@ -528,7 +528,7 @@ mod tests {
     use super::*;
 
     fn core() -> Core {
-        Core::new(ordos_platform::reactor::Reactor::new())
+        Core::new(ix_platform::reactor::Reactor::new())
     }
 
     #[test]
@@ -608,7 +608,7 @@ mod tests {
         );
         assert!(matches!(
             core.reactor.try_next(),
-            Some(ordos_platform::reactor::Input::Wake)
+            Some(ix_platform::reactor::Input::Wake)
         ));
         run_done(&mut core);
     }

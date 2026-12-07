@@ -50,7 +50,7 @@ pub fn progname() -> String {
         .next()
         .map(PathBuf::from)
         .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
-        .unwrap_or_else(|| "ordos".to_string())
+        .unwrap_or_else(|| "ix".to_string())
 }
 
 /// Parses the options getopt("2c:CDdf:hlL:NqS:T:uUvV") takes; an error is the usage.
@@ -192,7 +192,7 @@ pub fn make_label(label: Option<&str>) -> Result<String, String> {
         let appdata = std::env::var_os("LOCALAPPDATA")
             .or_else(|| std::env::var_os("APPDATA"))
             .ok_or_else(|| "no suitable socket path".to_string())?;
-        let _ = std::fs::create_dir(PathBuf::from(appdata).join("ordos"));
+        let _ = std::fs::create_dir(PathBuf::from(appdata).join("ix"));
         return Ok(format!("ordos-{}-{label}", user_name()));
     }
     let base = socket_dir();
@@ -417,20 +417,20 @@ pub fn find_home() -> Option<PathBuf> {
     var("HOME")
 }
 
-/// The world's own folder (ordos_dir), made if missing: `%LOCALAPPDATA%\ordos` on Windows,
-/// `~/Library/Caches/ordos` on macOS, the cache folder's `ordos` elsewhere; `sub` inside it.
-pub fn ordos_dir(sub: Option<&str>) -> Option<PathBuf> {
+/// The world's own folder (ix_dir), made if missing: `%LOCALAPPDATA%\ix` on Windows,
+/// `~/Library/Caches/ix` on macOS, the cache folder's `ix` elsewhere; `sub` inside it.
+pub fn ix_dir(sub: Option<&str>) -> Option<PathBuf> {
     let dir = if cfg!(windows) {
-        PathBuf::from(std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty())?).join("ordos")
+        PathBuf::from(std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty())?).join("ix")
     } else if cfg!(target_os = "macos") {
-        find_home()?.join("Library/Caches/ordos")
+        find_home()?.join("Library/Caches/ix")
     } else {
         match std::env::var("XDG_CACHE_HOME") {
-            Ok(x) if x.starts_with('/') => PathBuf::from(x).join("ordos"),
+            Ok(x) if x.starts_with('/') => PathBuf::from(x).join("ix"),
             _ => {
                 let cache = find_home()?.join(".cache");
                 let _ = std::fs::create_dir(&cache);
-                cache.join("ordos")
+                cache.join("ix")
             }
         }
     };
@@ -565,7 +565,7 @@ mod tests {
 
     #[test]
     fn a_label_from_a_socket_path() {
-        assert_eq!(socket_label("/run/user/1/ordos/t1"), "t1");
+        assert_eq!(socket_label("/run/user/1/ix/t1"), "t1");
         if cfg!(windows) {
             let p = format!("ordos-{}-t9", user_name());
             assert_eq!(socket_label(&p), "t9");

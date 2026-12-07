@@ -726,7 +726,7 @@ pub fn popup_program(
         // input, and what it prints on standard output is the pick, kept until it ends.
         let (in_read, mut in_write) = std::io::pipe().map_err(|_| ())?;
         let (out_read, out_write) = std::io::pipe().map_err(|_| ())?;
-        let stdio = ordos_platform::pty::PtyStdio {
+        let stdio = ix_platform::pty::PtyStdio {
             stdin: Some(pipe_file(in_read)),
             stdout: Some(pipe_file(out_write)),
         };
@@ -984,7 +984,7 @@ pub fn program_for_capability(
     args: &[String],
 ) -> Option<Vec<String>> {
     // A program named by its path (a test's stand-in) runs as it is; a bare name is a role of
-    // the world, run as this build's own file with the role first (ordos.md 2.1), never a
+    // the world, run as this build's own file with the role first (ix.md 2.1), never a
     // name looked up on PATH. (The C took a program and expanded #{@fzt-automate} into it.)
     // The program may name options, as #{@fzt-automate} (cmd-display-picker.c expanded it).
     let expanded;
@@ -1001,7 +1001,7 @@ pub fn program_for_capability(
         vec![capability.to_string()]
     } else {
         vec![
-            ordos_platform::world_file().display().to_string(),
+            ix_platform::world_file().display().to_string(),
             capability.to_string(),
         ]
     };
@@ -1096,7 +1096,7 @@ fn popup_spec(spec: PopupSpec) -> (crate::ui::popup::Spec, crate::ui::popup::Run
 /// against the item's target and one expanding to nothing left out, an entry with no action
 /// shown disabled.
 fn menu_of(core: &Core, item: &Item, spec: &MenuSpec) -> crate::ui::menu::Menu {
-    use ordos_platform::keys::KEYC_NONE;
+    use ix_platform::keys::KEYC_NONE;
     let sx = core.clients.get(&spec.client).map_or(0, |cl| cl.tty.sx);
     let mut m = crate::ui::menu::Menu::new(&spec.title);
     for e in &spec.entries {

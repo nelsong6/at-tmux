@@ -975,7 +975,7 @@ fn add_message(core: &mut crate::Core, item: &Item) {
     let text = command_text(item);
     let line = match item.client.and_then(|c| core.client(c)) {
         Some(c) => match &item.event {
-            Some(e) if c.session.is_some() && e.key.0 != ordos_platform::keys::KEYC_NONE => {
+            Some(e) if c.session.is_some() && e.key.0 != ix_platform::keys::KEYC_NONE => {
                 format!("{} key {}: {}", c.name, crate::keys::key_name(e.key), text)
             }
             _ => format!("{} command: {}", c.name, text),

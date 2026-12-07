@@ -1,4 +1,4 @@
-//! client: list, detach, suspend, switch, refresh, lock; and ordos lock, which shares
+//! client: list, detach, suspend, switch, refresh, lock; and ix lock, which shares
 //! lock's file (cmd-list-clients.c, cmd-detach-client.c, cmd-switch-client.c,
 //! cmd-refresh-client.c, cmd-lock-server.c).
 //!
@@ -16,7 +16,7 @@ use crate::core::Core;
 use crate::ids::*;
 use crate::options::Place;
 use at_language::ListKind;
-use ordos_platform::keys::{KEYC_CTRL, KEYC_META, KEYC_SHIFT};
+use ix_platform::keys::{KEYC_CTRL, KEYC_META, KEYC_SHIFT};
 
 const PIECE: &str = "sessions";
 
@@ -93,8 +93,8 @@ entry!(
     lock_exec
 );
 entry!(
-    ORDOS_LOCK,
-    "ordos",
+    IX_LOCK,
+    "ix",
     "lock",
     Some("lock-server"),
     Some("lock"),
@@ -112,12 +112,12 @@ pub static ENTRIES: &[&CommandEntry] = &[
     &SWITCH,
     &REFRESH,
     &LOCK,
-    &ORDOS_LOCK,
+    &IX_LOCK,
 ];
 
-/// `ordos` is a noun several pieces add verbs to.
+/// `ix` is a noun several pieces add verbs to.
 pub fn register(registry: &mut crate::registry::Registry) -> Result<(), String> {
-    registry.share_noun("ordos");
+    registry.share_noun("ix");
     for e in ENTRIES {
         registry.command(PIECE, e)?;
     }
@@ -508,7 +508,7 @@ fn refresh_exec(core: &mut Core, item: &mut Item) -> CmdResult {
 
 fn lock_exec(core: &mut Core, item: &mut Item) -> CmdResult {
     match seams::request(item) {
-        Some(Request::OrdosLock(_)) => seams::lock_all(core),
+        Some(Request::IxLock(_)) => seams::lock_all(core),
         Some(Request::ClientLock(r)) => {
             let Ok(Some(tc)) = seams::target_client(core, item, r.target.as_ref(), false) else {
                 return CmdResult::Error;

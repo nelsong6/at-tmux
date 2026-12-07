@@ -5,7 +5,7 @@
 //! pane's terminal and each client's connection copied into the new build's process. The new
 //! build rebuilds all of it without touching any of them; only once the old build has gone
 //! does it start reading ([`SessionsPart::start`]). If anything fails before that, the old
-//! build carries on as it was ([`SessionsPart::resume`]). The conductor (R5's `ordos move`)
+//! build carries on as it was ([`SessionsPart::resume`]). The conductor (R5's `ix move`)
 //! orders the parts and frames the stream.
 //!
 //! The record is byte for byte the C's: version 1 of the part is laid out as the whole of a
@@ -55,15 +55,15 @@ fn layout_number(kind: LayoutType) -> u32 {
 }
 
 /// A wait status as the C kept it (WEXITSTATUS in the second byte, a signal in the first).
-pub fn status_raw(s: ordos_platform::process::ExitStatus) -> u32 {
-    use ordos_platform::process::ExitStatus as E;
+pub fn status_raw(s: ix_platform::process::ExitStatus) -> u32 {
+    use ix_platform::process::ExitStatus as E;
     match s {
         E::Exited(c) => ((c as u32) & 0xff) << 8,
         E::Signalled(sig) => (sig as u32) & 0x7f,
     }
 }
-pub fn status_from_raw(raw: u32) -> ordos_platform::process::ExitStatus {
-    use ordos_platform::process::ExitStatus as E;
+pub fn status_from_raw(raw: u32) -> ix_platform::process::ExitStatus {
+    use ix_platform::process::ExitStatus as E;
     if raw & 0x7f == 0 {
         E::Exited(((raw >> 8) & 0xff) as i32)
     } else {
@@ -134,7 +134,7 @@ const KEY_BINDING_REPEAT: u32 = 0x1;
 
 /// upw_key: a key by its name and its flags.
 fn put_key(w: &mut Writer, key: KeyCode) {
-    use ordos_platform::keys::{KEYC_MASK_KEY, KEYC_MASK_MODIFIERS};
+    use ix_platform::keys::{KEYC_MASK_KEY, KEYC_MASK_MODIFIERS};
     w.str(Some(&crate::keys::key_name(key)));
     w.u64(key.0 & !(KEYC_MASK_KEY | KEYC_MASK_MODIFIERS));
 }
@@ -838,7 +838,7 @@ impl SessionsPart {
 
         if o.u32()? != 0 {
             let h = if cfg!(windows) {
-                ordos_platform::pty::Handoff {
+                ix_platform::pty::Handoff {
                     signal: o.u64()?,
                     reference: o.u64()?,
                     conhost: o.u64()?,
@@ -849,7 +849,7 @@ impl SessionsPart {
                 }
             } else {
                 // Inherited at the same number; not read until the old server goes.
-                ordos_platform::pty::Handoff {
+                ix_platform::pty::Handoff {
                     input: o.u32()? as u64,
                     pid,
                     ..Default::default()
@@ -1602,7 +1602,7 @@ pub fn busy(core: &crate::Core) -> Option<String> {
     if super::set::restoring(core) {
         return Some("a restore is running".into());
     }
-    if !ordos_platform::pty::Pty::can_export() {
+    if !ix_platform::pty::Pty::can_export() {
         return Some("panes use Windows' own console, not conpty.dll".into());
     }
     if seams::jobs_running(core) {
@@ -1983,7 +1983,7 @@ pub fn export_pane(core: &mut crate::Core, p: PaneId, pid: u32, path: &str) -> R
     if !cfg!(windows) {
         return Err("moving a pane is only on Windows".into());
     }
-    if !ordos_platform::pty::Pty::can_export() {
+    if !ix_platform::pty::Pty::can_export() {
         return Err("this build's consoles can't be handed on".into());
     }
     let running = core
@@ -2038,7 +2038,7 @@ pub fn export_pane(core: &mut crate::Core, p: PaneId, pid: u32, path: &str) -> R
         pty.forget();
     }
     wp.pid = None;
-    wp.status = ordos_platform::process::ExitStatus::Exited(0);
+    wp.status = ix_platform::process::ExitStatus::Exited(0);
     wp.flags |= crate::objects::pane::PANE_EXITED | crate::objects::pane::PANE_STATUSREADY;
     options::set_number(core, Place::Pane(p), "remain-on-exit", 1);
     options::set_string(

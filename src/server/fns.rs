@@ -7,7 +7,7 @@ use crate::ids::*;
 use crate::objects::pane::*;
 use crate::objects::session::{SESSION_CLOSING, WINLINK_ALERTFLAGS};
 use crate::Core;
-use ordos_platform::process::ExitStatus;
+use ix_platform::process::ExitStatus;
 
 pub fn redraw_client(core: &mut Core, c: ClientId) {
     if let Some(cl) = core.clients.get_mut(&c) {

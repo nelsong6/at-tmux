@@ -37,7 +37,7 @@ OPT = sorted(set(OPT), key=len, reverse=True)
 W = r'(?<![\w@/.$-])'
 P_FULL = re.compile(W + '(' + '|'.join(map(re.escape, FULL)) + r')(?![\w-])')
 P_DIST = re.compile(W + '(' + '|'.join(map(re.escape, DISTINCT)) + r')(?![\w-])')
-P_GEN = re.compile(r'(?:\btmux(?:\.exe)?|\$\{?TMUX\w*\}?|\bordos(?:\.exe)?|-L\s*\S+|-S\s*\S+|\\;|[{;])\s+(?:-\S+\s+)*('
+P_GEN = re.compile(r'(?:\btmux(?:\.exe)?|\$\{?TMUX\w*\}?|\bix(?:\.exe)?|-L\s*\S+|-S\s*\S+|\\;|[{;])\s+(?:-\S+\s+)*('
                    + '|'.join(map(re.escape, GEN)) + r')(?=\s|$|["\'])')
 P_FMT = re.compile(r'#\{[^}]*?(?<![-@\w])((?:\w+_)?windows?(?:_\w+)?)(?![-\w])')
 P_OPT = re.compile(W + '(' + '|'.join(map(re.escape, OPT)) + r')(?![\w-])')

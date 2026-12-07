@@ -48,7 +48,7 @@ pub fn init(core: &mut Core) {
     allow(core, me);
 }
 
-/// The users allowed, as `ordos access` lists them (server_acl_display): name and (R) or (W).
+/// The users allowed, as `ix access` lists them (server_acl_display): name and (R) or (W).
 pub fn display(core: &Core) -> Vec<String> {
     core.server
         .acl
@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn the_servers_own_user_joins_and_read_only_follows_the_user() {
-        let mut core = Core::new(ordos_platform::reactor::Reactor::new());
+        let mut core = Core::new(ix_platform::reactor::Reactor::new());
         init(&mut core);
         let c = super::super::client::create(&mut core, None);
         assert!(join(&mut core, c));

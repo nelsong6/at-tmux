@@ -8,7 +8,7 @@ use super::client::{flags::*, KeyEvent, MouseEvent};
 use super::seams;
 use crate::ids::*;
 use crate::Core;
-use ordos_platform::keys::*;
+use ix_platform::keys::*;
 use std::time::Duration;
 
 pub const MOUSE_MASK_BUTTONS: u32 = 195;

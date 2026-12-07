@@ -1,6 +1,6 @@
-# proofnames.py DIR: p11-replicant.ps1 and replicant.ps1 spoken to ordos by noun and verb
+# proofnames.py DIR: p11-replicant.ps1 and replicant.ps1 spoken to ix by noun and verb
 # (names-5, TMUX-298). Each rename is a substring with the count it must have; the replicant
-# tool's own commands (replicant start, run, show, end, list) and `ordos move` stay.
+# tool's own commands (replicant start, run, show, end, list) and `ix move` stay.
 import os, re, sys
 
 d = sys.argv[1]
@@ -27,14 +27,14 @@ def apply(name, edits, regexes=()):
 
 
 apply('replicant.ps1', [
-    ('-L $HostName kill-server', '-L $HostName ordos end', 1),
-    ('& $Rep -L $HostName kill-server', '& $Rep -L $HostName ordos end', 0),
+    ('-L $HostName kill-server', '-L $HostName ix end', 1),
+    ('& $Rep -L $HostName kill-server', '& $Rep -L $HostName ix end', 0),
     ("new-session -d -s host -c $Root cmd.exe", "session new -d -s host -c $Root cmd.exe", 1),
     ("# new-session words>", "# session new words>", 1),
     ("Rep run $name run-shell -C '#{E:@at-programs-start}'", "Rep run $name shell run -C '#{E:@at-programs-start}'", 1),
 ])
 # the second kill-server (Stop-Host) is the same text as End-Leftovers' after the first pass
-apply('replicant.ps1', [('-L $HostName kill-server', '-L $HostName ordos end', 1)])
+apply('replicant.ps1', [('-L $HostName kill-server', '-L $HostName ix end', 1)])
 
 apply('p11-replicant.ps1', [
     ("`replicant run t1 list-sessions` answers", "`replicant run t1 session list` answers", 1),
@@ -60,11 +60,11 @@ apply('p11-replicant.ps1', [
     ("HostCmd wait-for shown", "HostCmd channel wait shown", 1),
     ("-L $HostName wait-for -S shown", "-L $HostName channel signal shown", 1),
     ("#{window_id}", "#{tab_id}", 2),
-    ("@('ordos -L t1 list-sessions', 2)", "@('ordos -L t1 session list', 2)", 1),
-    ("-L t1 kill-server\", 2)", "-L t1 ordos end\", 2)", 1),
+    ("@('ix -L t1 list-sessions', 2)", "@('ix -L t1 session list', 2)", 1),
+    ("-L t1 kill-server\", 2)", "-L t1 ix end\", 2)", 1),
     ("@('replicant run t1 list-sessions', 0)", "@('replicant run t1 session list', 0)", 1),
-    ("@('ordos -L at list-sessions', 0)", "@('ordos -L at session list', 0)", 1),
-    ("-L $HostName kill-server", "-L $HostName ordos end", 1),
+    ("@('ix -L at list-sessions', 0)", "@('ix -L at session list', 0)", 1),
+    ("-L $HostName kill-server", "-L $HostName ix end", 1),
     ("Remove-Item Env:TMUX -ErrorAction SilentlyContinue",
      "Remove-Item Env:TMUX, Env:ORDOS, Env:ORDOS_PANE -ErrorAction SilentlyContinue", 1),
 ])

@@ -441,7 +441,7 @@ impl InputParser {
             }
             Csi::Xda => {
                 if self.get(0, 0, 0) == 0 {
-                    let text = format!("\x1bP>|ordos {}\x1b\\", t.version());
+                    let text = format!("\x1bP>|ix {}\x1b\\", t.version());
                     self.reply(t, true, text.as_bytes());
                 }
             }

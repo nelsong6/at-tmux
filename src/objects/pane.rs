@@ -69,11 +69,11 @@ pub struct Pane {
     /// Its terminal's name ("conpty" on Windows, the pty's path on Unix).
     pub tty: String,
     /// How its program ended, once it has (valid with PANE_STATUSREADY).
-    pub status: ordos_platform::process::ExitStatus,
+    pub status: ix_platform::process::ExitStatus,
     pub dead_time: Option<SystemTime>,
 
     /// Its terminal while its program's output can be read (tmux's fd != -1).
-    pub pty: Option<ordos_platform::pty::Pty>,
+    pub pty: Option<ix_platform::pty::Pty>,
     pub resize_queue: Vec<PaneResize>,
     /// The parser of what its program writes (ictx); None after a respawn freed it.
     pub input: Option<crate::input::InputParser>,
@@ -175,7 +175,7 @@ pub fn create(core: &mut Core, t: TabId, sx: u32, sy: u32, hlimit: u32) -> PaneI
             session_set_command: None,
             pid: None,
             tty: String::new(),
-            status: ordos_platform::process::ExitStatus::Exited(0),
+            status: ix_platform::process::ExitStatus::Exited(0),
             dead_time: None,
             pty: None,
             resize_queue: Vec::new(),
@@ -621,7 +621,7 @@ pub fn asks_relaunch(core: &Core, p: PaneId) -> bool {
     if wp.flags & PANE_CLOSING != 0 || wp.flags & PANE_STATUSREADY == 0 {
         return false;
     }
-    if wp.status != ordos_platform::process::ExitStatus::Exited(REMAIN_ON_EXIT_AGAIN) {
+    if wp.status != ix_platform::process::ExitStatus::Exited(REMAIN_ON_EXIT_AGAIN) {
         return false;
     }
     opts::pane_number(core, p, "remain-on-exit") == REMAIN_ON_EXIT_RELAUNCH

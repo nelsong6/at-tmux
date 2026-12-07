@@ -1,5 +1,5 @@
 //! The format variables the core has (format.c's format_cb_* and its table, listed by
-//! ordos/format-fields.h): each a function of the tree giving a typed value, sorted by name.
+//! ix/format-fields.h): each a function of the tree giving a typed value, sorted by name.
 //! The language's Field list is the view of these a tool gets.
 
 use super::seams::{self, *};
@@ -549,14 +549,14 @@ fn pane_dead(ft: &Tree<'_>) -> Value {
 fn pane_dead_signal(ft: &Tree<'_>) -> Value {
     let Some(p) = pane(ft) else { return NO_TEXT };
     match (p.flags & PANE_STATUSREADY != 0, &p.status) {
-        (true, ordos_platform::process::ExitStatus::Signalled(sig)) => text(signal_name(*sig)),
+        (true, ix_platform::process::ExitStatus::Signalled(sig)) => text(signal_name(*sig)),
         _ => NO_TEXT,
     }
 }
 fn pane_dead_status(ft: &Tree<'_>) -> Value {
     let Some(p) = pane(ft) else { return NO_NUMBER };
     match (p.flags & PANE_STATUSREADY != 0, &p.status) {
-        (true, ordos_platform::process::ExitStatus::Exited(code)) => number(*code),
+        (true, ix_platform::process::ExitStatus::Exited(code)) => number(*code),
         _ => NO_NUMBER,
     }
 }
@@ -1132,7 +1132,7 @@ fn version(_: &Tree<'_>) -> Value {
 fn world_file(_: &Tree<'_>) -> Value {
     // The file every role of the world runs as; on Windows with / for \, which survives a
     // command's double quotes.
-    let path = ordos_platform::world_file().to_string_lossy().into_owned();
+    let path = ix_platform::world_file().to_string_lossy().into_owned();
     text(if cfg!(windows) {
         path.replace('\\', "/")
     } else {

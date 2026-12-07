@@ -17,7 +17,7 @@ use crate::server::client::flags as cf;
 use crate::Core;
 
 fn log_debug(text: &str) {
-    ordos_platform::debug(text);
+    ix_platform::debug(text);
 }
 
 /// Where the screen a command draws comes from: a pane's (the core has it), or one its writer

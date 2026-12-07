@@ -7,7 +7,7 @@ use crate::command::queue::{Item, Origin, Queue};
 use crate::command::Found;
 use crate::ids::ClientId;
 use crate::Core;
-use ordos_platform::keys::KEYC_MASK_FLAGS;
+use ix_platform::keys::KEYC_MASK_FLAGS;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug)]
@@ -294,7 +294,7 @@ pub fn global(core: &mut Core, key: super::KeyCode) {
     };
     let client = &core.clients[&c];
     #[cfg(windows)]
-    let foreground = ordos_platform::windows::terminal_foreground();
+    let foreground = ix_platform::windows::terminal_foreground();
     #[cfg(not(windows))]
     let foreground = client.flags & crate::server::client::flags::CLIENT_FOCUSED != 0;
     let server_queue = client.overlay.is_some();
@@ -415,7 +415,7 @@ mod tests {
         assert!(get(
             &core,
             "mine",
-            KeyCode(k("a").0 | ordos_platform::keys::KEYC_LITERAL)
+            KeyCode(k("a").0 | ix_platform::keys::KEYC_LITERAL)
         )
         .is_some());
         remove(&mut core, "mine", k("a"));

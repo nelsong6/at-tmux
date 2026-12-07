@@ -572,7 +572,7 @@ pub fn hold_timer(core: &mut Core, c: ClientId) {
     let Some(modifiers) = core.clients.get(&c).map(|cl| cl.hold_modifiers) else {
         return;
     };
-    if ordos_platform_held(modifiers) {
+    if ix_platform_held(modifiers) {
         poll_hold(core, c);
         return;
     }
@@ -584,7 +584,7 @@ pub fn hold_timer(core: &mut Core, c: ClientId) {
     }
 }
 
-fn ordos_platform_held(modifiers: u64) -> bool {
+fn ix_platform_held(modifiers: u64) -> bool {
     seams::desktop_modifiers_held(modifiers)
 }
 
@@ -926,7 +926,7 @@ pub fn click_timer(core: &mut Core, c: ClientId) {
     cl.flags &= !(CLIENT_DOUBLECLICK | CLIENT_TRIPLECLICK);
     if triple {
         let event = KeyEvent {
-            key: ordos_platform::keys::KEYC_DOUBLECLICK,
+            key: ix_platform::keys::KEYC_DOUBLECLICK,
             m,
             buf: Vec::new(),
         };
@@ -1388,7 +1388,7 @@ pub fn mouse(core: &mut Core, c: ClientId, cm: &WindowMouse) {
     cl.mouse.last_y = m.y;
     cl.mouse.last_b = m.b;
     let event = KeyEvent {
-        key: ordos_platform::keys::KEYC_MOUSE,
+        key: ix_platform::keys::KEYC_MOUSE,
         m,
         buf: Vec::new(),
     };
@@ -1397,7 +1397,7 @@ pub fn mouse(core: &mut Core, c: ClientId, cm: &WindowMouse) {
 
 /// A window's paste, bracketed into its current pane (client_paste).
 pub fn paste(core: &mut Core, c: ClientId, data: &[u8]) {
-    use ordos_platform::keys::*;
+    use ix_platform::keys::*;
     let Some(cl) = core.clients.get(&c) else {
         return;
     };
@@ -1416,7 +1416,7 @@ pub fn paste(core: &mut Core, c: ClientId, data: &[u8]) {
 
 /// A window gained or lost the focus (client_focus).
 pub fn focus(core: &mut Core, c: ClientId, focused: bool) {
-    use ordos_platform::keys::*;
+    use ix_platform::keys::*;
     let Some(s) = core.clients.get(&c).and_then(|cl| cl.session) else {
         return;
     };

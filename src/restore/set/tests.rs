@@ -124,7 +124,7 @@ fn agents_resume_by_their_ids() {
         &p.argv[1..],
         &s(&["fzt-automate", "resume-claude", "abc"])[..]
     );
-    assert_eq!(p.argv[0], ordos_platform::world_file().to_string_lossy());
+    assert_eq!(p.argv[0], ix_platform::world_file().to_string_lossy());
     let p = resume_program("codex:xyz").unwrap();
     assert_eq!(&p.argv[1..], &s(&["--no-daemon", "resume", "xyz"])[..]);
     assert!(p.argv[0].starts_with("codex"));

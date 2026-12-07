@@ -165,7 +165,7 @@ mod tests {
 
     #[test]
     fn a_missing_file_is_quiet_unless_named() {
-        let mut core = Core::new(ordos_platform::reactor::Reactor::new());
+        let mut core = Core::new(ix_platform::reactor::Reactor::new());
         let none = std::env::temp_dir()
             .join("s6-cfg-none.conf")
             .display()

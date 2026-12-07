@@ -15,7 +15,7 @@ use crate::keys::KeyCode;
 use crate::screen::utf8;
 use crate::Core;
 use at_language::request::Request;
-use ordos_platform::keys::{KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_NONE};
+use ix_platform::keys::{KEYC_MASK_KEY, KEYC_MASK_MODIFIERS, KEYC_NONE};
 
 /// A typed action from the language as a binding holds it: a request, or a handler the
 /// registry knows (its name is the registry's). None for an action naming nothing.

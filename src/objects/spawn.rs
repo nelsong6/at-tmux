@@ -114,7 +114,7 @@ fn respawn_failed(core: &mut Core, p: PaneId, cause: &str) {
     super::pane::release(core, p);
     needs::screen_write_puts_bottom(core, p, cause);
     let wp = core.panes.get_mut(&p).expect("checked above");
-    wp.status = ordos_platform::process::ExitStatus::Exited(1);
+    wp.status = ix_platform::process::ExitStatus::Exited(1);
     wp.flags |= PANE_STATUSREADY | PANE_EXITED;
     super::arm(
         core,
@@ -492,7 +492,7 @@ pub fn pane(core: &mut Core, sc: &mut Context) -> Result<PaneId, String> {
         let spawn = build_spawn(core, &words, &shell, folder.clone(), &child);
         let source = Source::Pane(new_wp).encode();
         let started =
-            ordos_platform::pty::Pty::open(source, &spawn, cols, rows, core.reactor.sender());
+            ix_platform::pty::Pty::open(source, &spawn, cols, rows, core.reactor.sender());
         match started {
             Ok((pty, st)) => {
                 let wp = core.panes.get_mut(&new_wp).expect("present");
@@ -542,12 +542,12 @@ fn build_spawn(
     shell: &str,
     folder: Option<String>,
     child: &Environment,
-) -> ordos_platform::process::Spawn {
+) -> ix_platform::process::Spawn {
     let env = child.for_program();
     #[cfg(windows)]
     {
         let _ = core;
-        ordos_platform::process::Spawn {
+        ix_platform::process::Spawn {
             program: shell.into(),
             args: Vec::new(),
             cwd: folder.map(Into::into),
@@ -563,7 +563,7 @@ fn build_spawn(
     #[cfg(not(windows))]
     {
         let (program, argv0, args) = unix_exec(core, words, shell);
-        let mut spawn = ordos_platform::process::Spawn {
+        let mut spawn = ix_platform::process::Spawn {
             program: program.into(),
             args,
             cwd: folder.map(Into::into),
@@ -661,7 +661,7 @@ mod tests {
     #[cfg(not(windows))]
     #[test]
     fn unix_words_exec_as_tmux_did() {
-        let core = crate::Core::new(ordos_platform::reactor::Reactor::new());
+        let core = crate::Core::new(ix_platform::reactor::Reactor::new());
         let (p, a0, args) = unix_exec(&core, &[], "/bin/bash");
         assert_eq!(
             (p.as_str(), a0.as_str(), args.len()),

@@ -64,7 +64,7 @@ impl Scope {
     }
 }
 
-/// An option as the table has it (struct options_table_entry; ordos/options.h's option_entry
+/// An option as the table has it (struct options_table_entry; ix/options.h's option_entry
 /// for a piece's). Fields left out of a C entry are zero, `None` or empty here.
 pub struct OptionEntry {
     pub name: &'static str,

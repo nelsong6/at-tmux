@@ -30,8 +30,8 @@ use crate::events::Event;
 use crate::ids::*;
 use crate::Core;
 use client::flags::*;
-use ordos_platform::process::ExitStatus;
-use ordos_platform::reactor::{Input, SourceId};
+use ix_platform::process::ExitStatus;
+use ix_platform::reactor::{Input, SourceId};
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, SystemTime};
 
@@ -99,7 +99,7 @@ pub struct State {
     pub dead: std::collections::BTreeMap<ClientId, client::Client>,
     /// The piece that knows a client's caller's pane (client_caller_register).
     pub caller: Option<fn(&Core, ClientId) -> Option<PaneId>>,
-    pub listener: Option<ordos_platform::ipc::Listener>,
+    pub listener: Option<ix_platform::ipc::Listener>,
     /// Socket permissions last set from whether a session is attached (-1: none yet).
     pub socket_attached: Option<bool>,
     /// A redraw put off because a client's output was full.
@@ -168,7 +168,7 @@ pub fn run(args: Vec<std::ffi::OsString>) -> i32 {
 /// lines go to this process's log, its debug lines to the -v log, the -v count it passes on
 /// to a server it launches, and fatal and a crash end as sessions' own.
 fn platform_upcalls() {
-    ordos_platform::set_upcalls(ordos_platform::Upcalls {
+    ix_platform::set_upcalls(ix_platform::Upcalls {
         log: log::platform_line,
         log_fields: log::platform_fields,
         debug: log::debug,
@@ -177,12 +177,12 @@ fn platform_upcalls() {
         crashed: |facts| seams::server_crashing(&facts.what),
     });
     // The crash handlers, in every role (tmux.c main's win32_crash_init): the panic hook, the
-    // exception filter, and ordos-wer.dll registered for a fail-fast.
-    ordos_platform::crash::install();
+    // exception filter, and ix-wer.dll registered for a fail-fast.
+    ix_platform::crash::install();
     // Out of Windows' power throttling (win32_full_speed), and the console in UTF-8
     // (win32_tty_init_utf8), as tmux.c main set both for every role.
-    ordos_platform::process::full_speed();
-    ordos_platform::tty::init_utf8();
+    ix_platform::process::full_speed();
+    ix_platform::tty::init_utf8();
 }
 
 /// The command role: a person's command line sent typed and its answer printed, or an
@@ -244,17 +244,17 @@ fn socket_path(o: &start::Options) -> Result<String, String> {
 fn server_start(o: start::Options, path: String) -> i32 {
     log::set_socket(&path);
     log::set_crash_hook(seams::server_crashing);
-    let reactor = ordos_platform::reactor::Reactor::new();
+    let reactor = ix_platform::reactor::Reactor::new();
     let mut core = Core::new(reactor);
     core.server.socket_path = path.clone();
     core.server.client_flags = o.flags;
     core.server.keep_empty = o.keep_empty;
     core.server.cfg.files = o.config_files.clone();
     core.server.cfg.quiet = !o.config_named;
-    // Launched by a client: its starter's pipe (ORDOS_LISTENING, which roles takes out of the
+    // Launched by a client: its starter's pipe (IX_LISTENING, which roles takes out of the
     // environment as it registers) or the older stdout mark.
     let launched = std::env::var_os(cli::LAUNCHED_ENV).is_some()
-        || std::env::var_os("ORDOS_LISTENING").is_some();
+        || std::env::var_os("IX_LISTENING").is_some();
     seams::register_all(&mut core);
     core.registry.gate = Some(low::gate);
     core.queue.outlet = Some(outlet());
@@ -290,7 +290,7 @@ fn server_start(o: start::Options, path: String) -> i32 {
             Err(e) => cause = Some(e),
         }
     } else {
-        match ordos_platform::ipc::Listener::listen(&path, core.reactor.sender()) {
+        match ix_platform::ipc::Listener::listen(&path, core.reactor.sender()) {
             Ok(l) => core.server.listener = Some(l),
             Err(e) => cause = Some(format!("error creating server socket for {path} ({e})")),
         }
@@ -316,7 +316,7 @@ fn server_start(o: start::Options, path: String) -> i32 {
         handed_over: handed,
     });
     core.raise(Event::Listening);
-    // A starter that reads stdout (ORDOS_LAUNCHED); the pipe's is roles' to tell.
+    // A starter that reads stdout (IX_LAUNCHED); the pipe's is roles' to tell.
     if std::env::var_os(cli::LAUNCHED_ENV).is_some() {
         cli::say_listening();
     }
@@ -398,7 +398,7 @@ fn own_endpoint(core: &mut Core, path: &mut String) {
     }
     #[cfg(unix)]
     {
-        match ordos_platform::ipc::Listener::listen(&own, core.reactor.sender()) {
+        match ix_platform::ipc::Listener::listen(&own, core.reactor.sender()) {
             Ok(l) => {
                 core.server.listener = Some(l);
                 let _ = std::fs::remove_file(&old);
@@ -719,7 +719,7 @@ pub fn update_socket(core: &mut Core) {
 
 /// A connection came: a client, refused while the server ends or when its user isn't
 /// allowed (server_accept).
-pub fn accept(core: &mut Core, mut conn: ordos_platform::ipc::Connection) {
+pub fn accept(core: &mut Core, mut conn: ix_platform::ipc::Connection) {
     if core.server.exit {
         conn.close();
         return;
@@ -936,7 +936,7 @@ mod tests {
     use super::*;
 
     fn core() -> Core {
-        Core::new(ordos_platform::reactor::Reactor::new())
+        Core::new(ix_platform::reactor::Reactor::new())
     }
 
     #[test]

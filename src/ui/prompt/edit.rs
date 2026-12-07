@@ -6,7 +6,7 @@
 //! the order status.c makes those calls.
 
 use crate::screen::utf8::{self, Utf8Data, Utf8State};
-use ordos_platform::keys::*;
+use ix_platform::keys::*;
 
 /// The prompt's flags (tmux.h's PROMPT_*), the same numbers.
 pub mod flags {

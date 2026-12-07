@@ -1,5 +1,5 @@
-start-server	`(folds into starting ordos)`
-upgrade-server	`(retires into ordos move)`
+start-server	`(folds into starting ix)`
+upgrade-server	`(retires into ix move)`
 toggle-status-bars	`bar toggle`
 choose-buffer	`buffer choose`
 delete-buffer	`buffer delete`
@@ -42,10 +42,10 @@ set-option	`option set`
 set-window-option	`option set (merged)`
 show-options	`option show`
 show-window-options	`option show (merged)`
-server-access	`ordos access`
-kill-server	`ordos end`
-move-world	`ordos move`
-wait-move	`ordos wait-move`
+server-access	`ix access`
+kill-server	`ix end`
+move-world	`ix move`
+wait-move	`ix wait-move`
 hand-outside	`outside open`
 display-palette	`palette open`
 adopt-pane	`pane adopt`

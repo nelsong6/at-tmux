@@ -7,7 +7,7 @@ use crate::screen::{
     mode, SCREEN_CURSOR_BAR, SCREEN_CURSOR_BLOCK, SCREEN_CURSOR_DEFAULT, SCREEN_CURSOR_UNDERLINE,
     SIXEL_COLOUR_REGISTERS,
 };
-use ordos_platform::keys::*;
+use ix_platform::keys::*;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 

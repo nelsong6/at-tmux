@@ -2,7 +2,7 @@
 
 Run with python -I. Nothing is pushed and nothing is created on Forgejo: the repos are folders
 side by side under OUT, named as the organization's repos will be (platform, sessions, flight,
-roles, requests, window, move, ordos), so each one's path dependencies on its neighbours
+roles, requests, window, move, ix), so each one's path dependencies on its neighbours
 (`../platform`) stand where its git dependencies by tag will (docs/split/progress.md, "The split's
 last step").
 
@@ -13,7 +13,7 @@ Without --history each repo is the head's files (git archive), for proving that 
 apart. With --history each piece's repo is a clone of at-tmux run through git filter-repo with
 the piece's paths, today's and those its files had before the split moved them, renamed to where
 they land, so `git log` and blame carry on across the split; sessions is at-tmux itself, unfiltered
-(the hub's ruling: transferred and renamed ordos/sessions), with one commit per piece removing what
+(the hub's ruling: transferred and renamed ix/sessions), with one commit per piece removing what
 that piece took; then the stand-alone change is one commit in each. --build runs `cargo build -j 4` in each, in the extraction order, at below-normal priority on
 Windows, with one target folder for all.
 """
@@ -28,7 +28,7 @@ import tarfile
 import io
 
 # The order the extraction runs in: each repo depends only on those before it.
-ORDER = ["platform", "sessions", "flight", "roles", "requests", "window", "move", "ordos"]
+ORDER = ["platform", "sessions", "flight", "roles", "requests", "window", "move", "ix"]
 
 # Per repo: the head's paths it takes (a trailing / is a folder), each with where it lands ("" is
 # the repo's root), and the paths its files had before the split moved them (history only),
@@ -117,7 +117,7 @@ SPEC = {
         "leave": [],
         "before": [("server-tool.c", "server-tool.c")],
     },
-    # The window link, which joins at-terminal's workspace (ordos/window) as a crate of its own;
+    # The window link, which joins at-terminal's workspace (ix/window) as a crate of its own;
     # here a folder of its own stands in for that place.
     "window": {
         "take": [
@@ -140,9 +140,9 @@ SPEC = {
             ("cmd-upgrade-server.c", "cmd-upgrade-server.c"),
         ],
     },
-    # The entry, which joins ordos/ordos: the register list and the commands' union (the root
-    # crate), the built-in defaults, and the tests that start a real ordos (tests/, regress/).
-    "ordos": {
+    # The entry, which joins ix/ix: the register list and the commands' union (the root
+    # crate), the built-in defaults, and the tests that start a real ix (tests/, regress/).
+    "ix": {
         "take": [
             ("Cargo.toml", ""),
             ("build.rs", ""),
@@ -164,7 +164,7 @@ SPEC = {
 # CMake release links it), which a dependency's .cargo/config.toml can't give a repo's own tests.
 EVERY = ["COPYING", ".cargo/config.toml"]
 
-# CMakeLists.txt's lists the crates read (ordos-build's cmake_files).
+# CMakeLists.txt's lists the crates read (ix-build's cmake_files).
 LISTS = ["TMUX_SOURCES", "TMUX_OSDEP_SOURCES", "TMUX_COMPAT_SOURCES", "TMUX_WIN32_SOURCES"]
 
 # The language's path as every Cargo.toml in at-tmux names it (LOCAL ONLY).
@@ -227,17 +227,17 @@ def cmake_lists(text):
 
 def sources_cmake(name, lists):
     """The repo's own sources.cmake: CMakeLists.txt's lists cut to the files it takes, by
-    where they land (the ordos repo keeps defaults/ as a folder)."""
+    where they land (the ix repo keeps defaults/ as a folder)."""
     rules = SPEC[name]["take"]
     leave = set(SPEC[name]["leave"])
     out = [
         f"# The {name} piece's C files, as at-tmux's CMakeLists.txt listed them (ORD-23): the",
-        "# lists ordos-build reads, each holding this repo's files only.",
+        "# lists ix-build reads, each holding this repo's files only.",
     ]
     for list_name, files in lists.items():
         mine = [lands(f, rules) for f in files if f not in leave and lands(f, rules) is not None]
         out.append(f"set({list_name}")
-        # ordos-build's reader ends a list at a line starting ")" after its first line.
+        # ix-build's reader ends a list at a line starting ")" after its first line.
         out.extend(f"\t{f}" for f in mine or ["# none in this repo"])
         out.append(")")
     return "\n".join(out) + "\n"
@@ -342,8 +342,8 @@ def standalone(name, dest, lists, language):
             return r(t, """    let prefix = format!("{folder}/");
     cmake_files(root, |file| file.starts_with(&prefix))""", """    let _ = folder;
     cmake_files(root, |_| true)""")
-        sub("ordos-build/src/lib.rs", helper)
-        sub("Cargo.toml", lambda t: '[workspace]\nmembers = [".", "ordos-build", "wer"]\n\n' + t)
+        sub("ix-build/src/lib.rs", helper)
+        sub("Cargo.toml", lambda t: '[workspace]\nmembers = [".", "ix-build", "wer"]\n\n' + t)
         sub("build.rs", lambda t: r(r(t, 'root.join("platform")', "root.clone()"),
                                     '"platform/', '"'))
         sub("wer/build.rs", lambda t: r(t, '.join("platform")', ""))
@@ -353,9 +353,9 @@ def standalone(name, dest, lists, language):
         sub("build.rs", lambda t: r(r(t, f'root.join("{name}")', "root.clone()"),
                                     f'"{name}/', '"') if f'"{name}/' in t
             else r(t, f'root.join("{name}")', "root.clone()"))
-    elif name == "ordos":
+    elif name == "ix":
         def entry(t):
-            t = r(t, 'path = "platform/ordos-build"', 'path = "../platform/ordos-build"')
+            t = r(t, 'path = "platform/ix-build"', 'path = "../platform/ix-build"')
             for piece in ORDER[:-1]:
                 t = r(t, f'path = "{piece}"', f'path = "../{piece}"')
             t2 = re.sub(r"\[workspace\]\n(#[^\n]*\n)*members = \[[^\]]*\]\n", "", t)
@@ -394,7 +394,7 @@ SHARED = {"dep/vendor.sh", "dep/fetch.sh"}
 
 
 def sessions(repo, head, dest, files, owner, src, history):
-    """ordos/sessions is at-tmux itself (the hub's ruling: transferred and renamed, so its
+    """ix/sessions is at-tmux itself (the hub's ruling: transferred and renamed, so its
     history and its merge base with upstream tmux stay as they are, and nothing is filtered):
     the other pieces leave it, one removal commit each in the extraction order, and what is no
     piece's stays. The stand-alone change then puts sessions' crate at the root."""
@@ -412,7 +412,7 @@ def sessions(repo, head, dest, files, owner, src, history):
                 f.write("\n".join(leaving) + "\n")
             run(["git", "rm", "-q", "--pathspec-from-file", listed], cwd=dest)
             run(["git", "-c", "user.name=split", "-c", "user.email=split@localhost", "commit", "-q",
-                 "-m", f"The {piece} piece leaves for ordos/{piece}, with its history (ORD-23)"],
+                 "-m", f"The {piece} piece leaves for ix/{piece}, with its history (ORD-23)"],
                 cwd=dest)
         # Sessions' crate to the root, and the utf8proc adapter only it compiles.
         for f in files:
@@ -460,7 +460,7 @@ def main():
     with open(os.path.join(a.out, "stays-in-sessions.txt"), "w", newline="\n") as f:
         f.write("\n".join(stays) + "\n")
     print(f"{len(files)} files at {a.head}: {len(owner)} are a piece's, {len(stays)} are none's "
-          f"and stay in at-tmux, which becomes ordos/sessions (stays-in-sessions.txt)", flush=True)
+          f"and stay in at-tmux, which becomes ix/sessions (stays-in-sessions.txt)", flush=True)
 
     repos = os.path.join(a.out, "repos")
     os.makedirs(repos, exist_ok=True)

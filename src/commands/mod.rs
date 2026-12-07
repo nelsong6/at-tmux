@@ -14,7 +14,7 @@ pub mod layout;
 pub mod menu;
 pub mod message;
 pub mod option;
-pub mod ordos;
+pub mod ix;
 pub mod outside;
 pub mod palette;
 pub mod pane;
@@ -39,7 +39,7 @@ pub struct State {
     pub sound: sound::State,
 }
 
-/// S7c's commands: key, option, hook, environment, config, channel, command, ordos, sound.
+/// S7c's commands: key, option, hook, environment, config, channel, command, ix, sound.
 pub fn register_s7c(registry: &mut crate::registry::Registry) -> Result<(), String> {
     key::register(registry)?;
     option::register(registry)?;
@@ -48,13 +48,13 @@ pub fn register_s7c(registry: &mut crate::registry::Registry) -> Result<(), Stri
     config::register(registry)?;
     channel::register(registry)?;
     command::register(registry)?;
-    ordos::register(registry)?;
+    ix::register(registry)?;
     sound::register(registry)
 }
 
 pub fn register(registry: &mut crate::registry::Registry) {
-    // `ordos` takes verbs from several pieces (kb ordos-command-names).
-    registry.share_noun("ordos");
+    // `ix` takes verbs from several pieces (kb ordos-command-names).
+    registry.share_noun("ix");
     // roles adds `session system` (make-system-session) under sessions' noun (ORD-23).
     registry.allow_noun("session", "roles");
     let all: [(

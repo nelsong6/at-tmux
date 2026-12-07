@@ -1,4 +1,4 @@
-# names.py: rename tmux command words to ordos's noun and verb in tmux command text.
+# names.py: rename tmux command words to ix's noun and verb in tmux command text.
 # Import with ROOT set (the at-tmux tree, after step 2: every entry has .noun and .verb).
 import glob, os, re
 
@@ -60,7 +60,7 @@ OPTIONS = {
 for name, alias, noun, verb in entries():
     if name and noun and verb:
         OPTIONS['after-' + name] = f'after-{noun}-{verb}'
-OPTIONS['after-lock-server'] = 'after-ordos-lock'
+OPTIONS['after-lock-server'] = 'after-ix-lock'
 
 FIELDS = []
 lc = os.environ.get('LANGC')

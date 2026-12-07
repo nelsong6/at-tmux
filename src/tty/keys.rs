@@ -11,7 +11,7 @@ use crate::keys::Mouse;
 use crate::screen::utf8::{self, Utf8Data, Utf8State};
 use crate::server::client::{flags as cf, KeyEvent};
 use crate::Core;
-use ordos_platform::keys::*;
+use ix_platform::keys::*;
 
 /// How long the rest of a reply that came in pieces is waited for, in ms.
 pub const REPLY_WAIT: u32 = 1000;
@@ -31,7 +31,7 @@ fn mouse_wheel(b: u32) -> bool {
 }
 
 fn log_debug(text: &str) {
-    ordos_platform::debug(text);
+    ix_platform::debug(text);
 }
 
 fn shown(buf: &[u8]) -> String {
@@ -1334,7 +1334,7 @@ fn extended_key(tty: &Tty, name: &str, buf: &[u8]) -> (P, u64) {
         nkey &= !KEYC_SHIFT;
     }
 
-    if ordos_platform::log_level() != 0 {
+    if ix_platform::log_level() != 0 {
         log_debug(&format!(
             "{}: extended key {} is {:x} ({})",
             name,
@@ -1852,8 +1852,8 @@ fn extended_device_attributes(core: &mut Core, c: ClientId, buf: &[u8]) -> P {
         super::features::defaults(f, "iTerm2", 0);
     } else if tmp.starts_with(b"tmux ") {
         super::features::defaults(f, "tmux", 0);
-    } else if tmp.starts_with(b"ordos ") {
-        super::features::defaults(f, "ordos", 0);
+    } else if tmp.starts_with(b"ix ") {
+        super::features::defaults(f, "ix", 0);
     } else if tmp.starts_with(b"XTerm(") {
         super::features::defaults(f, "XTerm", 0);
     } else if tmp.starts_with(b"mintty ") {

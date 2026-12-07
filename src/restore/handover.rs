@@ -219,7 +219,7 @@ pub struct State {
     pub platform: BTreeMap<String, String>,
     /// In the bridge, the pipes a v5 stream carried in sessions' part, which the platform's
     /// part takes over at adopt.
-    pub bridge_pipes: Option<ordos_platform::ipc::ListenerHandoff>,
+    pub bridge_pipes: Option<ix_platform::ipc::ListenerHandoff>,
 }
 
 impl State {
@@ -306,7 +306,7 @@ pub trait HandoverPart {
 }
 
 /// The platform reads and writes its records through the hand-over's state.
-impl ordos_platform::State for State {
+impl ix_platform::State for State {
     fn get(&self, name: &str) -> Option<String> {
         self.platform.get(name).cloned()
     }

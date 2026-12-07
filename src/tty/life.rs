@@ -17,7 +17,7 @@ use std::time::Duration;
 pub const REQUEST_LIMIT: i64 = 30;
 
 fn log_debug(text: &str) {
-    ordos_platform::debug(text);
+    ix_platform::debug(text);
 }
 
 fn now_secs() -> i64 {

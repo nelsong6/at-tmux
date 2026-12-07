@@ -4,14 +4,14 @@
 use super::proto::{self, Decoder, Frame};
 
 pub struct Peer {
-    pub conn: ordos_platform::ipc::Connection,
+    pub conn: ix_platform::ipc::Connection,
     decoder: Decoder,
     /// PEER_BAD: it is ending; nothing more is sent, and it goes once flushed.
     pub bad: bool,
 }
 
 impl Peer {
-    pub fn new(conn: ordos_platform::ipc::Connection) -> Peer {
+    pub fn new(conn: ix_platform::ipc::Connection) -> Peer {
         crate::log_debug!("add peer {}", conn.id);
         Peer {
             conn,

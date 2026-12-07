@@ -8,7 +8,7 @@
 
 use super::features;
 use crate::draw::TermCode;
-use ordos_platform::terminfo::{self, Param};
+use ix_platform::terminfo::{self, Param};
 
 /// TERM_* flags.
 pub mod flags {
@@ -282,7 +282,7 @@ pub fn code_name(code: TermCode) -> &'static str {
 }
 
 fn log_debug(text: &str) {
-    ordos_platform::debug(text);
+    ix_platform::debug(text);
 }
 
 /// A terminal's description (struct tty_term).
@@ -936,14 +936,14 @@ mod tests {
     }
 
     fn builtin(overrides: &[String], features: &[String]) -> (Term, i32) {
-        let caps = read_list("ordos-256color").unwrap();
+        let caps = read_list("ix-256color").unwrap();
         let mut feat = 0;
         let opts = TermOptions {
             features,
             overrides,
             colorterm: None,
         };
-        let term = Term::create("ordos-256color", &caps, &mut feat, &opts, "client-1").unwrap();
+        let term = Term::create("ix-256color", &caps, &mut feat, &opts, "client-1").unwrap();
         (term, feat)
     }
 
@@ -979,9 +979,9 @@ mod tests {
 
     #[test]
     fn overrides_and_features_apply_by_pattern() {
-        let overrides = vec![r"ordos*:Ms=\E]52;%p1%s;%p2%s\a:am@:Bidi=x".to_string()];
+        let overrides = vec![r"ix*:Ms=\E]52;%p1%s;%p2%s\a:am@:Bidi=x".to_string()];
         // Windows matches terminal-features by part of the name, elsewhere by fnmatch.
-        let pattern = if cfg!(windows) { "ordos" } else { "ordos*" };
+        let pattern = if cfg!(windows) { "ix" } else { "ix*" };
         let features = vec![format!("{pattern}:sixel:margins")];
         let (term, _) = builtin(&overrides, &features);
         assert_eq!(

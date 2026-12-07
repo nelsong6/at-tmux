@@ -1090,7 +1090,7 @@ pub fn pipe_close(core: &mut Core, p: PaneId, id: u32) {
 /// What pidfd_getfd gave: the terminal (read on its own thread like a spawned pane's), its
 /// name, and its size.
 pub struct AdoptedTerminal {
-    pub pty: ordos_platform::pty::Pty,
+    pub pty: ix_platform::pty::Pty,
     pub tty: String,
     pub size: Option<(u32, u32)>,
 }
@@ -1106,7 +1106,7 @@ pub fn adopt_terminal(
     #[cfg(target_os = "linux")]
     {
         let source = crate::ids::Source::Pane(p).encode();
-        let a = ordos_platform::pty::Pty::adopt(source, server_pid, fd, core.reactor.sender())?;
+        let a = ix_platform::pty::Pty::adopt(source, server_pid, fd, core.reactor.sender())?;
         Ok(AdoptedTerminal {
             pty: a.pty,
             tty: a.tty,

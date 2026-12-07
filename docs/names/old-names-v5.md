@@ -40,7 +40,7 @@ Not built here (compile-only audit).
 ## Built (names-4, TMUX-297)
 
 The v5 reader passes `old` (`upgrade_bridge`) and everything below happens only then; a
-move between two ordos builds reads as before.
+move between two ix builds reads as before.
 
 - `CMD_PARSE_OLDNAMES` (tmux.h): cmd_parse takes a command by its old name or short alias
   exactly (`cmd_find_exact`) when noun and verb find nothing. Under it, each argument the

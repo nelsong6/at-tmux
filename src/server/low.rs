@@ -278,7 +278,7 @@ mod tests {
     use at_language::{OptionScope, OptionSet, Value};
 
     fn core() -> crate::Core {
-        crate::Core::new(ordos_platform::reactor::Reactor::new())
+        crate::Core::new(ix_platform::reactor::Reactor::new())
     }
 
     fn req(r: R) -> crate::command::Request {

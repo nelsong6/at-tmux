@@ -1,8 +1,8 @@
 //! Unicode keys: a character's key code is packed as tmux's `utf8_char` (utf8.c's
 //! utf8_from_data and utf8_to_data), so the keyboard, the bindings and what a key sends into a
-//! pane agree. The key codes themselves are `ordos_platform::keys`'.
+//! pane agree. The key codes themselves are `ix_platform::keys`'.
 
-use ordos_platform::keys::KEYC_MASK_KEY;
+use ix_platform::keys::KEYC_MASK_KEY;
 
 /// A character's key: its UTF-8 size in bits 24-28 and width plus one in bits 29-31. Up to
 /// three bytes the low bits are the bytes themselves, exactly as tmux packs them; a four-byte
@@ -44,7 +44,7 @@ pub fn unicode_char(key: u64) -> Option<char> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ordos_platform::keys::{KeyCode, KEYC_F1};
+    use ix_platform::keys::{KeyCode, KEYC_F1};
 
     #[test]
     fn unicode_packs_as_tmux_does() {

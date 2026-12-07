@@ -33,7 +33,7 @@ for line in open(mapfile, encoding='utf-8'):
     w = re.fullmatch(r'`([a-z-]+) ([a-z-]+)`', becomes)
     if w:
         spoken[today] = f'{w.group(1)}-{w.group(2)}'
-spoken['lock-server'] = 'ordos-lock'
+spoken['lock-server'] = 'ix-lock'
 
 def read(p):
     raw = open(p, encoding='utf-8', newline='').read()

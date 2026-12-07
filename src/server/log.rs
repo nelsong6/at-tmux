@@ -1,6 +1,6 @@
-//! The logs (log.c): `-v`'s debug log, `ordos-<role>-<pid>.log` in the folder the role
+//! The logs (log.c): `-v`'s debug log, `ix-<role>-<pid>.log` in the folder the role
 //! started in, and the sessions log every server and client writes through logline
-//! (ORDOS_LOG's file, else `sessions.log` in the world's folder; AHT-204).
+//! (IX_LOG's file, else `sessions.log` in the world's folder; AHT-204).
 //!
 //! The debug log is process-wide, as in the C: [`debug`] is cheap when it's off. An error
 //! line is told to the core's listeners (ErrorLogged) at the end of the loop pass that
@@ -71,12 +71,12 @@ fn is_flight_log(name: &str) -> bool {
     digits != 0 && matches!(&rest[digits..], ".log" | ".log.1")
 }
 
-/// The sessions log: ORDOS_LOG's file, else sessions.log in the world's folder.
+/// The sessions log: IX_LOG's file, else sessions.log in the world's folder.
 fn record_open() -> Option<logline::Logger> {
-    if let Some(file) = std::env::var_os("ORDOS_LOG").filter(|f| !f.is_empty()) {
+    if let Some(file) = std::env::var_os("IX_LOG").filter(|f| !f.is_empty()) {
         return Some(logline::Logger::open_file(file));
     }
-    let dir = super::start::ordos_dir(None)?;
+    let dir = super::start::ix_dir(None)?;
     Some(logline::Logger::open_file(dir.join("sessions.log")))
 }
 
@@ -159,13 +159,13 @@ pub fn level() -> i32 {
     LEVEL.load(Ordering::Relaxed)
 }
 
-/// Opens `ordos-<name>-<pid>.log` in the current folder, if -v asked (log_open).
+/// Opens `ix-<name>-<pid>.log` in the current folder, if -v asked (log_open).
 pub fn open(name: &str) {
     if level() == 0 {
         return;
     }
     close();
-    let path = format!("ordos-{name}-{}.log", std::process::id());
+    let path = format!("ix-{name}-{}.log", std::process::id());
     if let Ok(f) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)

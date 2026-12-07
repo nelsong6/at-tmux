@@ -1,5 +1,5 @@
-# twelve.py DIR: the twelve proofs' lines that came from ord-23-replicant-docs, spoken to ordos
-# by noun and verb, and their panes' variables ordos's (names-5, TMUX-298). Every replacement
+# twelve.py DIR: the twelve proofs' lines that came from ord-23-replicant-docs, spoken to ix
+# by noun and verb, and their panes' variables ix's (names-5, TMUX-298). Every replacement
 # is exact text; the count each file has is printed for reading.
 import os, sys
 
@@ -15,7 +15,7 @@ EVERY = [
     ('TMUX cleared so attach is allowed', 'ORDOS cleared so attach is allowed'),
     ('Ord list-clients ', 'Ord client list '),
     ('Ord select-window ', 'Ord tab select '),
-    ('Ord kill-server', 'Ord ordos end'),
+    ('Ord kill-server', 'Ord ix end'),
     ('Ord send-keys ', 'Ord pane send-keys '),
     ('Ord display -p ', 'Ord message show -p '),
     ('Ord new-window ', 'Ord tab new '),

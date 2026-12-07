@@ -11,7 +11,7 @@ use crate::screen::grid::{flag, line_flag, Cell, DEFAULT_CELL};
 use crate::screen::Hyperlinks;
 
 fn log_debug(text: &str) {
-    ordos_platform::debug(text);
+    ix_platform::debug(text);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -312,7 +312,7 @@ impl<'a> T<'a> {
                     State::New1
                 };
             }
-            if ordos_platform::log_level() != 0 {
+            if ix_platform::log_level() != 0 {
                 log_debug(&format!(
                     "tty_draw_line: cell {} empty {}, bg {}; state: current {:?}, next {:?}",
                     px + i,

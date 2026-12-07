@@ -48,7 +48,7 @@ mod tests {
 
     #[test]
     fn a_piece_reaches_its_own_state() {
-        let mut core = crate::Core::new(ordos_platform::reactor::Reactor::new());
+        let mut core = crate::Core::new(ix_platform::reactor::Reactor::new());
         assert!(core.piece::<Roles>().is_none());
         core.piece_or_default::<Roles>().0 += 2;
         core.piece_mut::<Roles>().unwrap().0 += 1;

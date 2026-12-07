@@ -23,7 +23,7 @@ use crate::server::mouse::{
     MOUSE_MASK_MODIFIERS,
 };
 use crate::Core;
-use ordos_platform::keys::*;
+use ix_platform::keys::*;
 
 /// Popup flags (POPUP_*).
 pub const CLOSEEXIT: u32 = 0x1;
@@ -897,7 +897,7 @@ pub fn display_with_stdio(
     c: ClientId,
     spec: Spec,
     run: Run,
-    stdio: Option<ordos_platform::pty::PtyStdio>,
+    stdio: Option<ix_platform::pty::PtyStdio>,
     cb: Option<Closed>,
 ) -> Result<u64, ()> {
     let session = spec.session;

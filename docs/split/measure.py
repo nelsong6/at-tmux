@@ -2,7 +2,7 @@
 # python -I docs/split/measure.py [root] [out.json]
 #
 # For each piece: the core's calls into it by name (must reach 0), its calls into
-# the core outside the public headers (include/ordos/, must reach 0), the
+# the core outside the public headers (include/ix/, must reach 0), the
 # private struct fields it touches (must reach 0) and whether it includes tmux.h.
 # A function is a column-0 definition (tmux's style); a call is a name followed
 # by "(", or a reference to a defined function without one (a callback).
@@ -84,12 +84,12 @@ for f in files:
         (static[f].add if 'static' in prev.split() else
          (lambda n: defs.setdefault(n, f)))(m.group(1))
 
-# The public interface: every name declared in include/ordos/.
+# The public interface: every name declared in include/ix/.
 public = set()
-pubdir = os.path.join(root, 'include', 'ordos')
+pubdir = os.path.join(root, 'include', 'ix')
 if os.path.isdir(pubdir):
     for h in os.listdir(pubdir):
-        public |= set(re.findall(r'\b([A-Za-z_]\w*)\s*\(', read('include/ordos/' + h)))
+        public |= set(re.findall(r'\b([A-Za-z_]\w*)\s*\(', read('include/ix/' + h)))
 
 # The core's private struct fields: those of structs tmux.h defines.
 hdr = read('tmux.h')
@@ -103,7 +103,7 @@ for body in re.findall(r'^struct\s+\w+\s*\{(.*?)^\};', hdr, flags=re.S | re.M):
 pubfields = set()
 if os.path.isdir(pubdir):
     for h in os.listdir(pubdir):
-        for body in re.findall(r'struct\s+\w+\s*\{(.*?)\};', read('include/ordos/' + h), flags=re.S):
+        for body in re.findall(r'struct\s+\w+\s*\{(.*?)\};', read('include/ix/' + h), flags=re.S):
             pubfields |= set(re.findall(r'([A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\s*;', body))
 private_fields = fields - pubfields
 

@@ -10,7 +10,7 @@ use crate::ids::*;
 /// default text needs S5's parser (not landed yet); S3 reads none of them.
 fn core() -> Core {
     use crate::options::{OptionType, Place, Scope};
-    let mut c = Core::new(ordos_platform::reactor::Reactor::new());
+    let mut c = Core::new(ix_platform::reactor::Reactor::new());
     let entries: Vec<_> = crate::options::table(&c).collect();
     for entry in entries {
         if entry.kind == OptionType::Command && entry.default_str.is_some_and(|d| !d.is_empty()) {
@@ -420,7 +420,7 @@ fn loose_pane(core: &mut Core, t: TabId) -> PaneId {
             session_set_command: None,
             pid: None,
             tty: String::new(),
-            status: ordos_platform::process::ExitStatus::Exited(0),
+            status: ix_platform::process::ExitStatus::Exited(0),
             dead_time: None,
             pty: None,
             resize_queue: Vec::new(),

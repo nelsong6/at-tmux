@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 /// Set in a server's environment by the client that starts it: it says on its stdout when
 /// it listens, and ends with its last session.
-pub const LAUNCHED_ENV: &str = "ORDOS_LAUNCHED";
+pub const LAUNCHED_ENV: &str = "IX_LAUNCHED";
 /// What a launched server writes when it listens.
 const LISTENING: &str = "listening";
 /// Seconds a client waits to hear from the server before saying so (CLIENT_ANSWER_WAIT).
@@ -327,7 +327,7 @@ fn spawn_reader(mut r: Box<dyn Read + Send>, tx: Sender<Ev>) {
 type Halves = (Box<dyn Read + Send>, Box<dyn Write + Send>);
 
 fn open(path: &str) -> std::io::Result<Halves> {
-    let f = ordos_platform::ipc::connect(path)?;
+    let f = ix_platform::ipc::connect(path)?;
     let w = f.try_clone()?;
     Ok((Box::new(f), Box::new(w)))
 }
@@ -358,11 +358,11 @@ fn connect(path: &str, flags: u64, o: &Options) -> std::io::Result<Halves> {
 
 /// Starts a server detached and waits for it to say it listens, or end: the platform's launch
 /// (win32_launch_server), whose server inherits nothing of this process's but the pipe it says
-/// so on (ORDOS_LISTENING, which roles' listening answers). A plain spawn handed the server
+/// so on (IX_LISTENING, which roles' listening answers). A plain spawn handed the server
 /// every inheritable handle, the client's own stdout and stderr among them, so a shell reading
 /// the client's output waited on the server's end too.
 fn launch_server(path: &str, o: &Options) -> bool {
-    match ordos_platform::process::launch_server(path, &o.config_files, !o.config_named) {
+    match ix_platform::process::launch_server(path, &o.config_files, !o.config_named) {
         Ok(()) => true,
         Err(e) => {
             crate::log_debug!("launching the server: {e}");
@@ -415,7 +415,7 @@ fn send_identify(c: &Client, o: &Options) {
     out.send(MSG_IDENTIFY_TTYNAME, &to_c_string(&tty_name()));
     out.send(MSG_IDENTIFY_CWD, &to_c_string(&cwd));
     if terminal && !term.is_empty() {
-        if let Some(caps) = ordos_platform::terminfo::capabilities(&term) {
+        if let Some(caps) = ix_platform::terminfo::capabilities(&term) {
             for (name, value) in caps {
                 out.send(
                     MSG_IDENTIFY_TERMINFO,
@@ -955,7 +955,7 @@ impl Relay {
         std::thread::spawn(move || {
             let mut buf = [0u8; 8192];
             while r2.load(std::sync::atomic::Ordering::Relaxed) {
-                match ordos_platform::tty::read_stdin(&mut buf) {
+                match ix_platform::tty::read_stdin(&mut buf) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
                         if !out.send(MSG_TTY_INPUT, &buf[..n]) {

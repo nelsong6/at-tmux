@@ -21,7 +21,7 @@ use crate::Core;
 pub const UNKNOWN: u32 = u32::MAX;
 
 fn log_debug(text: &str) {
-    ordos_platform::debug(text);
+    ix_platform::debug(text);
 }
 
 /// Every byte sent to any client's terminal, when the server runs at -vv (tty_log_fd):
@@ -502,7 +502,7 @@ impl<'a> T<'a> {
         }
 
         let changed = m ^ self.tty_ref().mode;
-        if ordos_platform::log_level() != 0 && changed != 0 {
+        if ix_platform::log_level() != 0 && changed != 0 {
             let name = self.name();
             log_debug(&format!(
                 "{}: current mode {:#x}",

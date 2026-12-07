@@ -8,7 +8,7 @@ for body in re.findall(r'enum\s+\w*\s*\{([^}]*)\}',hdr,re.S): names|=set(re.find
 names|=set(re.findall(r'enum\s+(\w+)\s*\{',hdr))|set(re.findall(r'typedef[^;]*?\b(\w+)\s*;',hdr))
 pub=''
 import glob
-for h in glob.glob('include/ordos/*.h')+glob.glob('platform/include/ordos/*.h')+['platform/include/compat.h']: pub+=open(h,encoding='utf-8').read()
+for h in glob.glob('include/ix/*.h')+glob.glob('platform/include/ix/*.h')+['platform/include/compat.h']: pub+=open(h,encoding='utf-8').read()
 pubn=set(re.findall(r'\b([A-Za-z_]\w*)\b',pub))
 for f in sys.argv[1:]:
     s=open(f,encoding='utf-8',errors='replace').read()

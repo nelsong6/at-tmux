@@ -10,7 +10,7 @@ use crate::Core;
 use std::time::{Duration, SystemTime};
 
 pub fn core() -> Core {
-    let core = Core::new(ordos_platform::reactor::Reactor::new());
+    let core = Core::new(ix_platform::reactor::Reactor::new());
     // The options tables are not filled: their command defaults need the parser (L1).
     core
 }
@@ -142,7 +142,7 @@ fn pane(id: PaneId, tab: TabId, xoff: u32) -> Pane {
         session_set_command: None,
         pid: None,
         tty: String::new(),
-        status: ordos_platform::process::ExitStatus::Exited(0),
+        status: ix_platform::process::ExitStatus::Exited(0),
         dead_time: None,
         pty: None,
         resize_queue: Vec::new(),

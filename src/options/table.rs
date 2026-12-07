@@ -19,7 +19,7 @@ const PATH_VI: &str = "notepad.exe";
 const PATH_VI: &str = "/usr/bin/vi";
 
 /// The terminal a pane's TERM names, and the lock command (tmux.h).
-pub const TMUX_TERM: &str = "ordos-256color";
+pub const TMUX_TERM: &str = "ix-256color";
 const TMUX_LOCK_CMD: &str = "lock -np";
 /// The smallest input buffer a pane takes (input.c).
 pub const INPUT_BUF_DEFAULT_SIZE: i64 = 1_048_576;
@@ -274,7 +274,7 @@ pub const OLD_NAMES: &[(&str, &str)] = &[
     ("after-list-sessions", "after-session-list"),
     ("after-list-windows", "after-tab-list"),
     ("after-load-buffer", "after-buffer-load"),
-    ("after-lock-server", "after-ordos-lock"),
+    ("after-lock-server", "after-ix-lock"),
     ("after-new-session", "after-session-new"),
     ("after-new-window", "after-tab-new"),
     ("after-paste-buffer", "after-buffer-paste"),
@@ -1518,7 +1518,7 @@ pub static BUILTIN: &[OptionEntry] = &[
     hook("after-session-list", SESSION),
     hook("after-tab-list", SESSION),
     hook("after-buffer-load", SESSION),
-    hook("after-ordos-lock", SESSION),
+    hook("after-ix-lock", SESSION),
     hook("after-session-new", SESSION),
     hook("after-tab-new", SESSION),
     hook("after-buffer-paste", SESSION),

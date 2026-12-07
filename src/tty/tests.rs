@@ -18,7 +18,7 @@ fn opened() -> (Core, ClientId) {
     let s = testing::session(&mut core, 0, "s", 0);
     testing::tab(&mut core, s, 0, 0, "w", 0, 1);
     let c = testing::client(&mut core, 1, "client-1", Some(s));
-    core.clients.get_mut(&c).unwrap().term_name = "ordos-256color".to_string();
+    core.clients.get_mut(&c).unwrap().term_name = "ix-256color".to_string();
     super::open(&mut core, c).unwrap();
     (core, c)
 }

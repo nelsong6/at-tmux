@@ -31,7 +31,7 @@
 //!
 //! What a pane comes back as is decided when it is saved. A pane with a Claude Code or Codex
 //! session (the pane options @claude-session and @claude-cwd, or the @codex- pair) resumes it,
-//! built here in code (`ordos fzt-automate resume-claude <id>`, `codex --no-daemon resume
+//! built here in code (`ix fzt-automate resume-claude <id>`, `codex --no-daemon resume
 //! <id>`; the world's @session-set-resume options are gone). Any other pane started with a
 //! command saves it and reruns it, unless [`pane_rerun`] says not to. The rest are shells in
 //! their folders, as is a pane whose program can't start (`tab new -R`), which
@@ -83,7 +83,7 @@ pub const AMBIENCE_EFFECT_OPTION: &str = "@ambience-effect";
 
 /// The wait-for channel signalled while the restore has ended (home-sync waits on it at
 /// sign-in); latched, so a wait after it returns at once, until a restore runs again.
-pub const RESTORED_CHANNEL: &str = "ordos-restored";
+pub const RESTORED_CHANNEL: &str = "ix-restored";
 
 /// How often the hold looks at its ready file.
 pub const READY_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
@@ -585,7 +585,7 @@ pub fn line_program(line: &str) -> String {
 /// words).
 fn resume_programs() -> [String; 2] {
     [
-        program_name(&ordos_platform::world_file().to_string_lossy()),
+        program_name(&ix_platform::world_file().to_string_lossy()),
         "codex".to_string(),
     ]
 }
@@ -1123,7 +1123,7 @@ pub fn resume_program(id: &str) -> Option<l::Program> {
             ]
         }
         None => vec![
-            ordos_platform::world_file().to_string_lossy().into_owned(),
+            ix_platform::world_file().to_string_lossy().into_owned(),
             "fzt-automate".into(),
             "resume-claude".into(),
             id.to_string(),

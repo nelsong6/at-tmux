@@ -9,7 +9,7 @@ use crate::ids::*;
 use crate::keys::bindings::Action;
 use crate::options::{self, Place};
 use crate::Core;
-use ordos_platform::process::ExitStatus;
+use ix_platform::process::ExitStatus;
 
 // Options (S4).
 
@@ -796,7 +796,7 @@ pub fn status_message_set(core: &mut Core, c: ClientId, text: &str) {
 pub fn session_set_offer_soon(core: &mut Core) {
     crate::restore::set::offer_soon(core)
 }
-pub fn handover_restore_run(core: &mut Core) -> Result<ordos_platform::ipc::Listener, String> {
+pub fn handover_restore_run(core: &mut Core) -> Result<ix_platform::ipc::Listener, String> {
     if let Some(restore) = core.registry.restore {
         restore(core);
     }
@@ -847,7 +847,7 @@ pub fn recreate_socket(core: &mut Core) {
     }
     core.server.listener = None;
     let path = core.server.socket_path.clone();
-    match ordos_platform::ipc::Listener::listen(&path, core.reactor.sender()) {
+    match ix_platform::ipc::Listener::listen(&path, core.reactor.sender()) {
         Ok(l) => {
             core.server.listener = Some(l);
             super::update_socket(core);
@@ -858,17 +858,17 @@ pub fn recreate_socket(core: &mut Core) {
 pub fn pane_job_end(core: &mut Core, pid: u32) {
     let _ = core;
     #[cfg(windows)]
-    ordos_platform::jobs::end(pid);
+    ix_platform::jobs::end(pid);
     #[cfg(not(windows))]
     let _ = pid;
 }
 pub fn pane_jobs_end_all(core: &mut Core) {
     let _ = core;
     #[cfg(windows)]
-    ordos_platform::jobs::end_all();
+    ix_platform::jobs::end_all();
 }
 pub fn desktop_modifiers_held(modifiers: u64) -> bool {
-    ordos_platform::desktop::modifiers_held(modifiers)
+    ix_platform::desktop::modifiers_held(modifiers)
 }
 pub fn caller_world() -> Option<String> {
     // The world that claims this process (its ORDOS, else the innermost listening world whose
@@ -881,7 +881,7 @@ pub fn caller_world() -> Option<String> {
 /// Unix SIGINT, SIGQUIT, SIGPIPE, SIGTSTP, SIGTTIN and SIGTTOU are ignored, as the C's
 /// proc_set_signals did ([`suspend_self`] puts SIGTSTP back first).
 pub fn client_signals(handler: Box<dyn Fn(i32) + Send>) {
-    use ordos_platform::signal::*;
+    use ix_platform::signal::*;
     for sig in [SIGINT, SIGQUIT, SIGPIPE, SIGTSTP, SIGTTIN, SIGTTOU] {
         ignore(sig);
     }
@@ -895,40 +895,40 @@ pub fn client_signals(handler: Box<dyn Fn(i32) + Send>) {
     start_callback(handler, &[SIGTERM, SIGHUP, SIGCONT, SIGWINCH]);
 }
 pub fn terminal_size() -> Option<(u32, u32)> {
-    ordos_platform::tty::size().map(|(cols, rows, _, _)| (cols as u32, rows as u32))
+    ix_platform::tty::size().map(|(cols, rows, _, _)| (cols as u32, rows as u32))
 }
 pub fn terminal_raw(on: bool) {
     // What the terminal was before raw mode, for its restore.
-    static SAVED: std::sync::Mutex<Option<ordos_platform::tty::Saved>> =
+    static SAVED: std::sync::Mutex<Option<ix_platform::tty::Saved>> =
         std::sync::Mutex::new(None);
     let mut saved = SAVED.lock().unwrap_or_else(|e| e.into_inner());
     if on {
         if saved.is_none() {
-            if let Ok(s) = ordos_platform::tty::raw_mode() {
+            if let Ok(s) = ix_platform::tty::raw_mode() {
                 *saved = Some(s);
             }
         }
     } else if let Some(s) = saved.take() {
-        ordos_platform::tty::restore(&s);
+        ix_platform::tty::restore(&s);
     }
 }
 pub fn cancel_stdin_read() {
-    ordos_platform::tty::cancel_stdin_read();
+    ix_platform::tty::cancel_stdin_read();
 }
 pub fn suspend_self() {
     // client_suspend: SIGTSTP's default back (the client ignores it), then stopped by it.
     #[cfg(unix)]
     {
-        ordos_platform::signal::reset(ordos_platform::signal::SIGTSTP);
-        let _ = ordos_platform::process::kill(std::process::id(), ordos_platform::signal::SIGTSTP);
+        ix_platform::signal::reset(ix_platform::signal::SIGTSTP);
+        let _ = ix_platform::process::kill(std::process::id(), ix_platform::signal::SIGTSTP);
     }
 }
 pub fn hangup_parent() {
-    let parent = ordos_platform::process::pid_parent(std::process::id());
+    let parent = ix_platform::process::pid_parent(std::process::id());
     if parent > 1 {
-        let _ = ordos_platform::process::kill(parent, ordos_platform::signal::SIGHUP);
+        let _ = ix_platform::process::kill(parent, ix_platform::signal::SIGHUP);
     }
 }
 pub fn shell_command_flag(shell: &str) -> String {
-    ordos_platform::process::shell_command_flag(shell).to_string()
+    ix_platform::process::shell_command_flag(shell).to_string()
 }

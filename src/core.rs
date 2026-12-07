@@ -25,7 +25,7 @@ pub struct Core {
     pub hooks: crate::objects::Hooks,
     pub queue: crate::command::queue::Queue,
     pub registry: crate::registry::Registry,
-    pub reactor: ordos_platform::reactor::Reactor,
+    pub reactor: ix_platform::reactor::Reactor,
     /// server.c, server-client.c, cfg.c and file.c's globals (S6): the exit flag, the marked
     /// pane, the numbered and timed message log, config causes, file streams, the ACL.
     pub server: crate::server::State,
@@ -52,7 +52,7 @@ pub struct Core {
 impl Core {
     /// An empty world: no sessions, the global options and environment as their tables'
     /// defaults (S4 fills `Options::defaults`), no bindings until the built-ins are added.
-    pub fn new(reactor: ordos_platform::reactor::Reactor) -> Self {
+    pub fn new(reactor: ix_platform::reactor::Reactor) -> Self {
         Core {
             sessions: BTreeMap::new(),
             tabs: BTreeMap::new(),

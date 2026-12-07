@@ -167,14 +167,14 @@ pub fn pane_search(core: &crate::Core, wp: PaneId, s: &str, regex: bool, ignore:
 
 /// The machine's name (P1: gethostname).
 pub fn hostname() -> Option<String> {
-    Some(ordos_platform::system::hostname())
+    Some(ix_platform::system::hostname())
 }
 
 /// The local time zone at a time: its offset from UTC in seconds, whether it is daylight
 /// time, and its name (P1: localtime_r's tm_gmtoff, tm_isdst, tm_zone).
 pub fn local_offset(t: i64) -> (i64, bool, String) {
     (
-        ordos_platform::system::utc_offset(t) as i64,
+        ix_platform::system::utc_offset(t) as i64,
         false,
         String::new(),
     )
@@ -182,10 +182,10 @@ pub fn local_offset(t: i64) -> (i64, bool, String) {
 
 /// The user the server runs as, by number and name (P1: getuid, getpwuid).
 pub fn uid() -> Option<u32> {
-    Some(ordos_platform::system::uid())
+    Some(ix_platform::system::uid())
 }
 pub fn user() -> Option<String> {
-    ordos_platform::system::user_name(ordos_platform::system::uid())
+    ix_platform::system::user_name(ix_platform::system::uid())
 }
 
 /// A client's peer's user (P1/S6: proc_get_peer_uid, getpwuid).
@@ -193,12 +193,12 @@ pub fn client_uid(core: &crate::Core, c: ClientId) -> Option<u32> {
     crate::server::acl::peer_uid(core, c)
 }
 pub fn client_user(core: &crate::Core, c: ClientId) -> Option<String> {
-    client_uid(core, c).and_then(ordos_platform::system::user_name)
+    client_uid(core, c).and_then(ix_platform::system::user_name)
 }
 
 /// A signal's name (compat sig2name).
 pub fn signal_name(sig: i32) -> String {
-    ordos_platform::signal::name(sig).to_string()
+    ix_platform::signal::name(sig).to_string()
 }
 
 /// What a pane's program is called now (S3/P1: win32_pane_command_kept on Windows,
@@ -222,7 +222,7 @@ pub fn parse_window_name(cmd: &str) -> String {
 /// The folder a pane's program is in (P1: osdep_get_cwd), or None.
 pub fn pane_folder(core: &crate::Core, wp: PaneId) -> Option<String> {
     let pid = core.panes.get(&wp)?.pid?;
-    ordos_platform::process_folder(pid).map(|p| p.to_string_lossy().into_owned())
+    ix_platform::process_folder(pid).map(|p| p.to_string_lossy().into_owned())
 }
 
 /// A layout as text (S3: layout_dump).

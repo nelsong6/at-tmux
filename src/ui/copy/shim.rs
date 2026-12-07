@@ -134,7 +134,7 @@ impl crate::input::Target for ViewTarget<'_> {
     fn client_query_palette(&mut self, _client: ClientId, _index: i32) {}
     fn client_query_clipboard(&mut self, _client: ClientId) {}
     fn now_ms(&self) -> u64 {
-        ordos_platform::timer_ms()
+        ix_platform::timer_ms()
     }
 }
 

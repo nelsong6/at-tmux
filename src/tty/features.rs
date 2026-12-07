@@ -151,7 +151,7 @@ pub static FEATURES: [Feature; 20] = [
 ];
 
 fn log_debug(text: &str) {
-    ordos_platform::debug(text);
+    ix_platform::debug(text);
 }
 
 /// Adds the features named in `s`, split at any of `separators`, to `feat`; an unknown name
@@ -215,7 +215,7 @@ const BASE_MODERN_XTERM: &str = "256,RGB,bpaste,clipboard,mouse,strikethrough,ti
 
 /// The features a terminal named `name` (its XTVERSION or DA2 name) has (tty_default_features).
 pub fn defaults(feat: &mut i32, name: &str, version: u32) {
-    let ordos_like =
+    let ix_like =
         format!("{BASE_MODERN_XTERM},ccolour,cstyle,focus,overline,usstyle,hyperlinks");
     let table: [(&str, u32, String); 8] = [
         (
@@ -223,10 +223,10 @@ pub fn defaults(feat: &mut i32, name: &str, version: u32) {
             0,
             format!("{BASE_MODERN_XTERM},ccolour,cstyle,extkeys,margins,overline,usstyle"),
         ),
-        ("tmux", 0, ordos_like.clone()),
-        // A pane of another ordos (the laptop mirror's client runs in one of nelsonpc's): its
+        ("tmux", 0, ix_like.clone()),
+        // A pane of another ix (the laptop mirror's client runs in one of nelsonpc's): its
         // emulator is tmux's, so the same features.
-        ("ordos", 0, ordos_like),
+        ("ix", 0, ix_like),
         (
             "rxvt-unicode",
             0,
@@ -283,13 +283,13 @@ mod tests {
     #[test]
     fn a_known_terminal_gets_its_features() {
         let mut feat = 0;
-        defaults(&mut feat, "ordos", 0);
+        defaults(&mut feat, "ix", 0);
         assert_eq!(
             names(feat),
             "256,bpaste,ccolour,clipboard,hyperlinks,cstyle,focus,mouse,overline,RGB,strikethrough,title,usstyle"
         );
         let mut none = 0;
-        defaults(&mut none, "ordos-256color", 0);
+        defaults(&mut none, "ix-256color", 0);
         assert_eq!(none, 0);
     }
 }

@@ -23,7 +23,7 @@ pub enum Event {
     LoopDone,
     ChildExited {
         pid: u32,
-        status: ordos_platform::process::ExitStatus,
+        status: ix_platform::process::ExitStatus,
     },
     PaneSpawned {
         pane: PaneId,
@@ -107,11 +107,11 @@ pub enum Event {
     },
     KeyRead {
         client: ClientId,
-        key: ordos_platform::keys::KeyCode,
+        key: ix_platform::keys::KeyCode,
     },
     KeyTaken {
         client: ClientId,
-        key: ordos_platform::keys::KeyCode,
+        key: ix_platform::keys::KeyCode,
         reason: String,
     },
     /// A key was written to a pane, and its program answered (key trace).

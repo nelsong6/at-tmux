@@ -1,4 +1,4 @@
-//! ordos's sessions piece in Rust (ORD-45): tmux's core as the world runs it.
+//! ix's sessions piece in Rust (ORD-45): tmux's core as the world runs it.
 //!
 //! Shape (docs/PLAN.md has the areas, their C files and their tests):
 //! - All state is one [`Core`], owned by the server loop and passed as `&mut Core`. Sessions,

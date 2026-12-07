@@ -18,7 +18,7 @@ use crate::screen::{grid::DEFAULT_CELL, Cell, Screen};
 use crate::server::client::{overlay_range, KeyEvent, Overlay, VisibleRanges};
 use crate::server::mouse::{mouse_buttons, mouse_drag, mouse_release, mouse_wheel, MOUSE_BUTTON_1};
 use crate::Core;
-use ordos_platform::keys::*;
+use ix_platform::keys::*;
 
 /// The menu's flags (MENU_*).
 pub const NOMOUSE: u32 = 0x1;

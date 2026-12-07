@@ -5,7 +5,7 @@
 //! margins, pen, modes, the terminal's description ([`term::Term`]) and what it answered. The
 //! screen-write layer (S1) draws through [`write`], which works out each client's moves; a
 //! client with a [`DrawBackend`] (the window's cells, R3) is handed those moves, and one
-//! without is the escape-code terminal, the laptop mirror's `ordos -T sixel ... session new
+//! without is the escape-code terminal, the laptop mirror's `ix -T sixel ... session new
 //! -A` over SSH, written here as bytes. Keys and replies the terminal sends are read by the
 //! key reader (tty-keys.c).
 
@@ -371,14 +371,14 @@ pub fn timer(core: &mut crate::Core, kind: u8, n: u32) {
 /// Windows PC a second copy of a reply can follow the first, in pieces or with its start lost
 /// (TMUX-258), which the key reader watches for while the terminal is answering.
 pub fn exchanged(tty: &mut Tty) {
-    tty.last_exchange = ordos_platform::timer_ms().max(1);
+    tty.last_exchange = ix_platform::timer_ms().max(1);
 }
 
 /// Whether a query or a reply went either way in the last QUERY_TIMEOUT seconds
 /// (tty_exchange_recent).
 pub fn exchange_recent(tty: &Tty) -> bool {
     tty.last_exchange != 0
-        && ordos_platform::timer_ms().saturating_sub(tty.last_exchange) < QUERY_TIMEOUT * 1000
+        && ix_platform::timer_ms().saturating_sub(tty.last_exchange) < QUERY_TIMEOUT * 1000
 }
 
 /// Whether left and right margins are used: the terminal has DECSLRM and no row is double
@@ -527,7 +527,7 @@ pub fn read_waiting(core: &mut crate::Core, c: ClientId) {
         return;
     }
     if let Some(cl) = core.clients.get_mut(&c) {
-        ordos_platform::debug(&format!(
+        ix_platform::debug(&format!(
             "{}: read {} bytes waiting at the key timer",
             cl.name,
             bytes.len()

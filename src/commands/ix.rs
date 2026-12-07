@@ -1,5 +1,5 @@
-//! ordos: end, access (cmd-kill-server.c, cmd-server-access.c); the noun is shared (other
-//! pieces add verbs: `ordos move`). start-server (cmd_start_server_entry) does nothing on the
+//! ix: end, access (cmd-kill-server.c, cmd-server-access.c); the noun is shared (other
+//! pieces add verbs: `ix move`). start-server (cmd_start_server_entry) does nothing on the
 //! server: the command role starts a server for it when it finds none, and it answers once
 //! there is one (`-N start-server` asks whether a server is up).
 
@@ -15,7 +15,7 @@ pub fn end(core: &mut Core) -> CmdResult {
 }
 
 /// cmd_server_access_exec: list, add, deny, or give or take write access from a user.
-pub fn access(core: &mut Core, run: &mut dyn Run, r: &at_language::OrdosAccess) -> CmdResult {
+pub fn access(core: &mut Core, run: &mut dyn Run, r: &at_language::IxAccess) -> CmdResult {
     if r.list {
         outside::acl_display(core, run);
         return CmdResult::Normal;
@@ -83,7 +83,7 @@ fn exec_end(core: &mut Core, item: &mut crate::command::queue::Item) -> CmdResul
 }
 
 fn exec_access(core: &mut Core, item: &mut crate::command::queue::Item) -> CmdResult {
-    let Some(Request::OrdosAccess(r)) = outside::request(item).cloned() else {
+    let Some(Request::IxAccess(r)) = outside::request(item).cloned() else {
         return CmdResult::Error;
     };
     access(core, item, &r)
@@ -91,7 +91,7 @@ fn exec_access(core: &mut Core, item: &mut crate::command::queue::Item) -> CmdRe
 
 pub static END: CommandEntry = CommandEntry {
     piece: "sessions",
-    noun: "ordos",
+    noun: "ix",
     verb: "end",
     old_name: Some("kill-server"),
     alias: None,
@@ -103,7 +103,7 @@ pub static END: CommandEntry = CommandEntry {
 
 pub static ACCESS: CommandEntry = CommandEntry {
     piece: "sessions",
-    noun: "ordos",
+    noun: "ix",
     verb: "access",
     old_name: Some("server-access"),
     alias: None,
@@ -131,7 +131,7 @@ pub static START: CommandEntry = CommandEntry {
 };
 
 pub fn register(registry: &mut crate::registry::Registry) -> Result<(), String> {
-    registry.share_noun("ordos");
+    registry.share_noun("ix");
     registry.command("sessions", &END)?;
     registry.command("sessions", &START)?;
     registry.command("sessions", &ACCESS)
@@ -147,19 +147,19 @@ mod tests {
         let mut core = core();
         let mut run = Collect::default();
         assert_eq!(
-            access(&mut core, &mut run, &at_language::OrdosAccess::default()),
+            access(&mut core, &mut run, &at_language::IxAccess::default()),
             CmdResult::Error
         );
         assert_eq!(run.errors, ["missing user argument"]);
     }
 
     #[test]
-    fn ordos_is_a_shared_noun() {
+    fn ix_is_a_shared_noun() {
         let mut registry = crate::registry::Registry::default();
         register(&mut registry).unwrap();
         static MOVE: CommandEntry = CommandEntry {
             piece: "move",
-            noun: "ordos",
+            noun: "ix",
             verb: "move",
             old_name: None,
             alias: None,

@@ -94,8 +94,8 @@ pub fn pane_exit(core: &Core, id: PaneId) -> Option<(i32, Option<String>)> {
         return None;
     }
     Some(match wp.status {
-        ordos_platform::process::ExitStatus::Exited(c) => (c, None),
-        ordos_platform::process::ExitStatus::Signalled(s) => (0, Some(needs::sig2name(s))),
+        ix_platform::process::ExitStatus::Exited(c) => (c, None),
+        ix_platform::process::ExitStatus::Signalled(s) => (0, Some(needs::sig2name(s))),
     })
 }
 

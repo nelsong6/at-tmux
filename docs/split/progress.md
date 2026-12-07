@@ -1,21 +1,21 @@
-# Splitting at-tmux into the ordos pieces, in place: progress (ORD-23, TMUX-281, TMUX-284)
+# Splitting at-tmux into the ix pieces, in place: progress (ORD-23, TMUX-281, TMUX-284)
 
-Branch `ord-23-split`, off `att-55-ordos-names` at e668792a. The design is
-`docs/split/interfaces.md` on ordos branch `ord-23-split-design` (5289ee1); this file is what
+Branch `ord-23-split`, off `att-55-ix-names` at e668792a. The design is
+`docs/split/interfaces.md` on ix branch `ord-23-split-design` (5289ee1); this file is what
 is built of it, step by step, and what the next window needs. Behaviour does not change in this
 phase; command names do not change (the names phase renames by editing the entries).
 
 ## Layout
 
 - The repo's root is the **sessions** piece (tmux's core and our sessions files), so moving
-  the other folders out leaves ordos/sessions. `tmux.h` is its private header.
-- `include/ordos/` holds the core's public headers (section 2): `base.h`, `command.h`,
+  the other folders out leaves ix/sessions. `tmux.h` is its private header.
+- `include/ix/` holds the core's public headers (section 2): `base.h`, `command.h`,
   `objects.h`, `options.h`, `format.h`, `events.h`, `connection.h`, `draw.h`, `answer.h`,
   `handover.h`, and `popup.h` (the popup program provider, 3.8, which the design left
   unplaced). tmux.h includes them; a piece includes only them.
 - One folder per other piece: `platform/`, `roles/`, `move/`, `requests/`, `window/` (the
   link half), `flight/`. A piece's files move into its folder in its step. A piece other
-  pieces call has a public header of its own under `<piece>/include/ordos/` (roles today).
+  pieces call has a public header of its own under `<piece>/include/ix/` (roles today).
 - Every build is the crate's (build.rs, which reads `CMakeLists.txt`'s lists). Undeclared
   calls are errors (`/we4013`, `-Werror=implicit-function-declaration`), so a piece that calls
   past the public headers fails to build.
@@ -30,13 +30,13 @@ without tmux.h cannot reach a private struct and still build).
 
 ## Step 1: the frame (done)
 
-- Public headers declared, tmux.h carved: allocation, the log, fatal, `ordos_dir`,
+- Public headers declared, tmux.h carved: allocation, the log, fatal, `ix_dir`,
   `getversion`, `socket_label` moved into `base.h`.
 - Registration points in the core (`registry.c`), nothing registered yet:
   - commands (3.1): `command_register` turns a public `command_entry` (piece, noun, verb,
     today's name and alias) into one of the core's; `cmd_table` is now the built-in table plus
     registered entries. A noun belongs to the first piece registering it unless
-    `command_noun_share` makes it shared (so question 1, who owns `ordos`, is one call either
+    `command_noun_share` makes it shared (so question 1, who owns `ix`, is one call either
     way).
   - events (3.2): `event_listen`, `event_raise`; the core raises nothing yet: each piece's step
     replaces its by-name calls with raises.
@@ -57,7 +57,7 @@ without tmux.h cannot reach a private struct and still build).
   registry's): core calls by name: platform 98, roles 22, move 24, requests 28, window 29,
   flight 19.
 
-Run on upstairspc (join-ordos-2, `D:\agents\split`, at 2f5b71e4): Windows fmt, build, clippy
+Run on upstairspc (join-ix-2, `D:\agents\split`, at 2f5b71e4): Windows fmt, build, clippy
 clean, tests events 12, requests 30 + 12 ignored, window 21; Linux fmt, build, clippy clean
 (no implicit declaration under the new flag), tests events 12, requests 13 + 5 ignored,
 window 21. Regress: see below.
@@ -68,8 +68,8 @@ window 21. Regress: see below.
   `platform/`, `compat.h` and `xmalloc.h` to `platform/include/`, and `xmalloc.c` to
   `platform/` (allocation is the bottom layer: the platform allocates, and moving it there is
   what lets the platform name nothing above it; base.h still declares it for the pieces).
-- New: `platform/include/ordos/platform.h` (the platform's interface) and
-  `platform/include/ordos/keys.h` (the key codes, carved out of tmux.h: the keyboard makes
+- New: `platform/include/ix/platform.h` (the platform's interface) and
+  `platform/include/ix/keys.h` (the key codes, carved out of tmux.h: the keyboard makes
   them). `platform/platform.c` holds the table of calls upward and what moved down into the
   platform: `get_timer`, `setblocking` (from tmux.c), and the world's own file
   (`platform_self_path`, `platform_world_file`, `platform_set_world_file`, from
@@ -143,7 +143,7 @@ in 84c320d5).
   as a known reach, not folded into the counts. It ends when the glue's generator targets the
   public command interface, in the names phase (when the language's requests are
   regenerated for noun-then-verb commands). What the generator would need from the public
-  interface, in ordos's words (today's tmux names in brackets):
+  interface, in ix's words (today's tmux names in brackets):
   1. reading a command's arguments: `command_args_has` (args_has, 506 calls),
      `command_args_get` (args_get, 209), `command_args_string` (args_string),
      `command_args_count` (args_count), `command_args_first_value` and
@@ -208,7 +208,7 @@ depends on roles (the window is started as a role: raise-window calls roles' sta
   facts were uninitialised for a client that is not a tool): **never run 3ea53c06 alone; run
   7938c497 or later.**
 - Measured: core calls into roles by name 1, the C `main` of the CMake build (tmux.c, not built
-  by the crate) setting the program table from `ORDOS_PROGRAMS_TABLE`, which is an entry's
+  by the crate) setting the program table from `IX_PROGRAMS_TABLE`, which is an entry's
   call (src/main.rs does it for the crate).
 
 ### R2: roles' files move and use only the public headers (done, 498750e6)
@@ -216,7 +216,7 @@ depends on roles (the window is started as a role: raise-window calls roles' sta
 - Moved into `roles/`: started.c, at-programs.c, at-defaults.c, resident.c, listening.c,
   cmd-start-program.c, cmd-open-outside.c, cmd-role.c, cmd-processes.c. `roles/roles.h` is
   roles' own header (compat, xmalloc, the platform's and the public headers, roles' public
-  header); `roles/include/ordos/roles.h` is what the pieces that depend on roles call (the
+  header); `roles/include/ix/roles.h` is what the pieces that depend on roles call (the
   move, the window): starting a role, watching an instance, the record's questions, the
   residents, and which role a pane's program is. `roles/register.c` holds `roles_register`.
 - roles' seven commands are registered, not in cmd.c's table: start-program (role start),
@@ -263,7 +263,7 @@ depends on roles (the window is started as a role: raise-window calls roles' sta
   queue.h) and `menu` (a word in roles' names). The core calls roles by name once: tmux.c's
   C `main` (not built by the crate) setting the program table, an entry's call.
 
-### Merged in: att-55-ordos-names 3fa364bd (831f8993)
+### Merged in: att-55-ix-names 3fa364bd (831f8993)
 
 The fixes from 8247cb0a to 3fa364bd (a mover with no successor answered failed, a
 successor's job surviving the sessions role's move, a resident sending what can't be read
@@ -401,7 +401,7 @@ Measured after the merge: unchanged (roles 0 private, core to roles 1, core to w
   including only `window/window.h` (compat, xmalloc, the platform's and the public headers,
   roles' public header, the link's own) and the language's messages. No window file includes
   tmux.h.
-- `window/include/ordos/window.h`, what other pieces call: `window_register` (the entry), and
+- `window/include/ix/window.h`, what other pieces call: `window_register` (the entry), and
   for the move until step 4 `tty_cells_upgrade_save`, `_restore`, `server_window_tty`,
   `raise_window_settled`. server-upgrade.c and server-move.c include it.
 - The contract's constants moved from tmux.h into draw.h whole: `enum tty_code_code` (TTYC_*),
@@ -419,7 +419,7 @@ Measured after the merge: unchanged (roles 0 private, core to roles 1, core to w
   `server_upgrade_request` (tty-at.c hands the world to the installed build when a terminal
   speaks another at-protocol; interfaces.md 4.9 drops it, a change of behaviour of its own,
   the link's step 5). The move calls the link 4 times (the hand-over pair, the carried
-  window's cells, `raise_window_settled`) through ordos/window.h, until step 4.
+  window's cells, `raise_window_settled`) through ix/window.h, until step 4.
 
 ### Next, for the window that carries on
 
@@ -663,7 +663,7 @@ cc's `warnings(false)` adds GCC's `-w`, which drops a warning before
 and failed only at link (`nitems`, 71a74086's run). Checked here with gcc 9 in WSL: `-w` with
 the flag exits 0 on an undeclared call; `-Wall -Wno-all` with it exits 1. build.rs now gives
 `-Wall`, `-Wno-all` and the flag (84c320d5). The 71a74086 link failure itself was stale
-objects (build.rs's rerun-if-changed named the .c files, not the headers: join-ordos-2);
+objects (build.rs's rerun-if-changed named the .c files, not the headers: join-ix-2);
 build.rs now reruns when tmux.h, tmux-protocol.h, upgrade-v1-keys.h or a piece's folder
 changes (498750e6).
 
@@ -683,7 +683,7 @@ What each piece hands over today, by where it is written and read:
 | --- | --- | --- | --- | --- |
 | platform | `upgrade_save` 1946-1967: `win32_ipc_export` (discovery pipe, port, nonces, the low pipe as `@ordos-low-pipe`), `win32_socket_export` of the listening socket (Unix: the fd number, kept open); 1979 `win32_pane_names_export` (the jobs' completion port); hidden options `@ordos-names-port`, `@ordos-processes`, `@ordos-untold-jobs` (osdep-windows.c) ride in the global options (1983) | 2674-2690 the socket; 2703 `win32_pane_names_import`; 2705 the low pipe; 2764 `win32_ipc_import` | handles the new process takes | nothing |
 | sessions | 1969-1974 start time, next session, tab and pane numbers; 1983, 1990-1991 global server, session and tab options; 1992 global environment (`upgrade_save_environ` 382); 1993 key tables (`upgrade_save_keys` 468); 1994 paste buffers; 2001 each tab (`upgrade_save_window` 1142: options, layout 851, each pane `upgrade_save_pane` 940: console handle, screen 734, palette 913, copy mode, `@ordos-readiness` among its options); 2012 each session (`upgrade_save_session` 1267); 2019 each client (`upgrade_save_client` 1419: connection, terminal, size, theme, session $N, control state, reported colours) | 2700, 2714-2715 options (`upgrade_old_keys` for v1); 2724 environment; 2726 keys (`upgrade_restore_keys` 636, defaults merged 591-635); 2727 paste; 2735 tabs (`upgrade_restore_window` 1191, panes 1011-1141); 2742 sessions (1309); 2754 clients (1538); then 2781 each pane's job held, 2811 consoles resumed and watched, 2821 sizes, 2826 terminals asked again, 2835 `session_set_changed` | the core's objects | its own numbers; a client's session by $N |
-| requests | 1982 `server_tool_errors_export` puts the kept errors in `@ordos-errors` (global options), 1984 `_exported`; inside each tool client's record, 1489 `server_tool_upgrade_save` (subscriptions); busy: 1699 `server_tool_busy(ORDOS_NONE)` and per tool client 1728 | 2701 `server_tool_errors_import`; inside the client's record 1644 `server_tool_upgrade_restore`; 2836 `server_tool_moved` (Moved to subscribers) | kept errors and their next number; each tool's subscriptions | client number |
+| requests | 1982 `server_tool_errors_export` puts the kept errors in `@ordos-errors` (global options), 1984 `_exported`; inside each tool client's record, 1489 `server_tool_upgrade_save` (subscriptions); busy: 1699 `server_tool_busy(IX_NONE)` and per tool client 1728 | 2701 `server_tool_errors_import`; inside the client's record 1644 `server_tool_upgrade_restore`; 2836 `server_tool_moved` (Moved to subscribers) | kept errors and their next number; each tool's subscriptions | client number |
 | window | inside each window client's record, 1490-1492: no side panel (0), then `tty_cells_upgrade_save` (tty-cells.c 1097: palette, at-images sent, spare space, background, effect names, Draw numbering); terminal clients' at-protocol state is not carried (they are asked again, 2826) | 1649-1651 `upgrade_skip_panel`, `tty_cells_upgrade_restore` (1123); 1629 a window client's cells made at its size (`server_window_tty`), `TTY_INHERITED` | the window's drawing state | client number; image at-ids |
 | roles | `started_save` writes the started record to `@ordos-started` on every change (pid, id, readiness, ready, job name, pane + 1, role, held, words), carried in the global options (1983) | 2777 `started_adopt` (each still running back in the record, its job held by name, its end watched); 2834 EVENT_DEFAULTS_LATE (at-defaults.c queues programs.conf and the session set's start) | the record of what the world started | pane %N, pid, job name |
 | move | `@ordos-move-answer`, `@ordos-move-id`, `@ordos-move-window` (server-move.c) in the global options | 2837 `server_move_restored` (answers the asker, starts the window again) | the move's own answer and the window to start | role instance ids, move id |
@@ -694,7 +694,7 @@ Pane export and import (`server_upgrade_export_pane` 2863, `server_upgrade_impor
 become sessions' own commands over the sessions part's pane record (interfaces.md 4.5).
 
 **The parts, versions and order (v6).** Each part starts at version 1 in stream v6
-(`"ordos-move"`, 6, the client protocol version, then name, version, length and bytes per
+(`"ix-move"`, 6, the client protocol version, then name, version, length and bytes per
 part, interfaces.md 4.5). The order is interfaces.md 4.3's table, which keeps today's:
 
 | Phase | Order | Today |
@@ -743,7 +743,7 @@ cutover build, as interfaces.md says.
   Linux and macOS prepare, quiesce, save (the parts list the descriptors to keep with
   `handover_keep_fd`), spawn, write, wait. A failure after quiesce resumes each part in reverse
   save order; then each part's `failed`.
-- Stream v6: `"ordos-move"`, 6, the client protocol version, the number of parts, then per part
+- Stream v6: `"ix-move"`, 6, the client protocol version, the number of parts, then per part
   its name, version and bytes (`handover_put_data`). The new build refuses a part it has no
   piece for, a part outside its `oldest`..`version`, and the absence of a part that may not start
   empty.
@@ -845,14 +845,14 @@ line and the program table, carried with the pane's options).
    has that crosses the bridge: a person's terminal attached in a pane of an outer server, a
    window (at-terminal) attached, a tool subscribed with a Wait, a role started outside panes
    with a successor, a pane program's successor, kept errors, a menu resident. Then the release's
-   `upgrade-server <ordos build>`. Check: the new build is the server; every pane, program and
+   `upgrade-server <ix build>`. Check: the new build is the server; every pane, program and
    job survives the release's exit; the window keeps drawing (its cells, pictures, background);
    the tool gets Moved and its Wait answers; the started record lists the role and its
    successor (`list-roles`); kept errors replay; `list-processes` shows the ended records; the
    world's log has `upgrade: reading tmux's stream version 5` in the new build's -vv log and no
-   hidden `@ordos-*` option left (`show -s`). Then a second move, ordos to ordos, from that world.
-2. **A move between two ordos builds that differ in the sessions role, in a world.** Two builds
-   of this branch whose `roles.json` differ only in the sessions role; `ordos move` from the first
+   hidden `@ix-*` option left (`show -s`). Then a second move, ix to ix, from that world.
+2. **A move between two ix builds that differ in the sessions role, in a world.** Two builds
+   of this branch whose `roles.json` differ only in the sessions role; `ix move` from the first
    to the second with the same set attached as above. Check the per-role answers (`moved` for
    sessions, `unchanged` for the rest), that the stream's parts are platform, sessions, requests,
    window, roles, move (the old build's -vv log lists each with its size), that every pane and
@@ -893,7 +893,7 @@ findings change interfaces.md 5.1 or need a ruling.
    `pane_respawn` by number and the client hold/release that exist). The conductor also reads
    `socket_path` (`world_socket_path`) and `PROTOCOL_VERSION` (connection.h should publish it)
    and uses libevent's timer directly (a public deferred call, or libevent's header, which
-   pieces then share). `upgrade-server` registers as the move's command (`ordos move`'s
+   pieces then share). `upgrade-server` registers as the move's command (`ix move`'s
    in-place half) off cmd.c's table. The move's calls into roles, requests and the window are
    allowed (the move depends on every piece).
 2. **The window's two calls into the move** (5.2: nothing depends on the move):
@@ -901,7 +901,7 @@ findings change interfaces.md 5.1 or need a ruling.
    conductor telling the link (`window_coming_set`, the window's public call the move makes);
    `server_upgrade_request` in tty-at.c (a terminal speaking another at-protocol version asks
    for a move) is dropped, interfaces.md 4.9: a change of behaviour, its own commit.
-3. **at-defaults.c to ordos/ordos** (kb `ordos-command-names`): in this repo it becomes the entry
+3. **at-defaults.c to ix/ix** (kb `ordos-command-names`): in this repo it becomes the entry
    crate's C (a `defaults/` folder the root crate compiles), with its own registration of
    EVENT_DEFAULTS, EVENT_DEFAULTS_LATE and EVENT_OPTION_DEFAULT, taken out of roles/register.c.
    It uses only the public headers (roles.h brings them; it calls nothing of roles'). Only
@@ -917,7 +917,7 @@ move's cut (1) is next, then the crates.
 
 - **libevent goes with the platform, not sessions.** osdep-windows.c and win32-pty.c use
   evbuffers, and the platform depends on nothing above it, so libevent (and compat's imsg) is
-  compiled by ordos-platform (or a crate below it), not ordos-sessions as 5.1's table has it.
+  compiled by ix-platform (or a crate below it), not ix-sessions as 5.1's table has it.
   utf8proc and logline stay with sessions.
 - **The language's C is compiled once, by the language.** roles, requests, window and move each
   compile against at/wire.pb-c.h; today at-tmux's build.rs compiles the language's C
@@ -930,14 +930,14 @@ move's cut (1) is next, then the crates.
   to requests (it serves typed answers), or sessions takes the language's include folder only.
 - **requests' glue.c** (the known reach) includes tmux.h until the names phase regenerates the
   glue for the public command interface. Until then requests' build.rs needs sessions' private
-  include folder for that one file: ordos-sessions publishes it under a name of its own
+  include folder for that one file: ix-sessions publishes it under a name of its own
   (`cargo:private_include`) and requests' build.rs uses it only for glue.c, an exception named
   in both build.rs files that ends with the names phase.
 
 ### The shape in this repo, then the repos
 
 - First as one Cargo workspace here, a member per piece folder (platform, root sessions,
-  roles, flight, requests, window, move), each with its Cargo.toml, `links = "ordos-<piece>"`,
+  roles, flight, requests, window, move), each with its Cargo.toml, `links = "ix-<piece>"`,
   a build.rs compiling its folder's C with cc into a static library and printing
   `cargo:include=` for its public headers and `cargo:commands=` for its nouns and verbs. The
   root crate becomes the entry stand-in (the `tmux` bin, src/lib.rs's register of every piece,
@@ -957,18 +957,18 @@ move's cut (1) is next, then the crates.
 
 | Commit | What |
 | --- | --- |
-| dd7f2246 | **The move's cut.** server-move.c and cmd-upgrade-server.c are in move/ with conductor.c, each including only move/move.h. Measured: the move calls nothing private, no move file includes tmux.h, the core calls it by no name; it calls roles 15, requests 1 (`requests_tell_moving`, requests' new public header `requests/include/ordos/requests.h`), window 1 (`window_move_coming`), platform 16. The running roles are roles' (`roles/running.c`, `roles_running()`, by pane and client number), and list-roles is roles' (noun role, verb list). The move registers move-world (ordos move), wait-move (ordos wait-move) and upgrade-server (no noun yet); the entry shares the noun `ordos` (src/lib.rs, `command_noun_share`). New public calls: `pane_running`, `pane_is_exited`, `pane_respawn`, `pane_destroy`, `client_is_focused`, `client_replace`, `client_menu`, `client_clear_overlay`, `option_pane_get`, `option_pane_number`, `option_pane_set_number`, `connection_protocol_version`; the platform's `platform_process_alive`, `platform_process_file`. Changes of behaviour: those four commands take their name-order places in list-commands; a pane gone before its respawn fails "its pane has gone". |
+| dd7f2246 | **The move's cut.** server-move.c and cmd-upgrade-server.c are in move/ with conductor.c, each including only move/move.h. Measured: the move calls nothing private, no move file includes tmux.h, the core calls it by no name; it calls roles 15, requests 1 (`requests_tell_moving`, requests' new public header `requests/include/ix/requests.h`), window 1 (`window_move_coming`), platform 16. The running roles are roles' (`roles/running.c`, `roles_running()`, by pane and client number), and list-roles is roles' (noun role, verb list). The move registers move-world (ix move), wait-move (ix wait-move) and upgrade-server (no noun yet); the entry shares the noun `ix` (src/lib.rs, `command_noun_share`). New public calls: `pane_running`, `pane_is_exited`, `pane_respawn`, `pane_destroy`, `client_is_focused`, `client_replace`, `client_menu`, `client_clear_overlay`, `option_pane_get`, `option_pane_number`, `option_pane_set_number`, `connection_protocol_version`; the platform's `platform_process_alive`, `platform_process_file`. Changes of behaviour: those four commands take their name-order places in list-commands; a pane gone before its respawn fails "its pane has gone". |
 | ab838923 | The bridge test `a_v5_stream_from_tmuxs_release_restores` waits on the release's server process (its process object) instead of asking this build's display-message every 100 ms: runner-3 at 2b54f1a1 found the release "waiting: a client is connecting" for all 30 s, the flight folder logging a lost client about 8 times a second; each poll was a client connecting to the release. |
-| 5bc5c674 | The hub's ruling 2: the language's C comes compiled from at-language (at-protocol `ord-23-split` 1ebf960, off `att-55-ordos-names` dc06671: gen/rust's build compiles at/*.pb-c.c and protobuf-c.c into `at_language_c` and publishes gen/c as `DEP_AT_LANGUAGE_INCLUDE`). build.rs drops those files and compiles only at-glue.c (requests' exception). Cargo.toml's local path is now at-protocol's `ord-23-split` worktree, so a runner needs that worktree at the same relative place. |
+| 5bc5c674 | The hub's ruling 2: the language's C comes compiled from at-language (at-protocol `ord-23-split` 1ebf960, off `att-55-ix-names` dc06671: gen/rust's build compiles at/*.pb-c.c and protobuf-c.c into `at_language_c` and publishes gen/c as `DEP_AT_LANGUAGE_INCLUDE`). build.rs drops those files and compiles only at-glue.c (requests' exception). Cargo.toml's local path is now at-protocol's `ord-23-split` worktree, so a runner needs that worktree at the same relative place. |
 | 11d7789b | window-picture (the join's att-128-picture) in the link, by client number, registered by `window_register` (noun window, verb picture), ahead of the merge. |
 | 7b12b4e3 | role-ready from a running pane's own program (the join's f738b234) by public calls (`pane_of_pid`, `pane_running`), ahead of the merge. |
-| 5732837e | The hub's ruling 3 as amended: sessions owns `include/ordos/format-fields.h` (192 fields) and format.c builds its table from it; `requests/fields.c` checks the language's AT_FIELDS against it at compile time (a `_Static_assert` per field on `FORMAT_FIELD_TYPE_<name>`, and the counts). Fail-first: gcc refuses a changed type, a missing variable and an extra one; MSVC refuses a changed type (C2338). |
+| 5732837e | The hub's ruling 3 as amended: sessions owns `include/ix/format-fields.h` (192 fields) and format.c builds its table from it; `requests/fields.c` checks the language's AT_FIELDS against it at compile time (a `_Static_assert` per field on `FORMAT_FIELD_TYPE_<name>`, and the counts). Fail-first: gcc refuses a changed type, a missing variable and an extra one; MSVC refuses a changed type (C2338). |
 
-interfaces.md (ordos `ord-23-split-design`, pushed): 4902616 the rulings 1, 2 and 4 as section 5.1a;
-cb12b33 ruling 3 as amended. Ruling 4's name is `ORDOS_EXCEPTION_REQUESTS_GLUE` (used in both
+interfaces.md (ix `ord-23-split-design`, pushed): 4902616 the rulings 1, 2 and 4 as section 5.1a;
+cb12b33 ruling 3 as amended. Ruling 4's name is `IX_EXCEPTION_REQUESTS_GLUE` (used in both
 build.rs files once the requests crate exists).
 
-### The merge of att-55-ordos-names (not done: next; 2b54f1a1's cycle is green but for the bridge test, so it may go now)
+### The merge of att-55-ix-names (not done: next; 2b54f1a1's cycle is green but for the bridge test, so it may go now)
 
 Merge **fa91a16f** (the hub's latest: b61a5372, ea91d6c3's rewritten successor test, and resident.c's
 debug line, `--debug-log` under -v, and 'R' only when a menu's size changed). A trial merge of
@@ -993,7 +993,7 @@ How each goes:
 - **environ.c, cmd-set-environment.c, cmd-parse.y, cmd.c** (the environment-changed set, ba9a01f9):
   `environ_change` calls `server_tool_environment_changed(s, name, value)` and the new pane's
   environment `server_tool_environment_number()`, both requests' by name. The first becomes an event
-  (`EVENT_ENVIRONMENT_CHANGED`, facts: session number or ORDOS_NONE, the name, the value as `text`,
+  (`EVENT_ENVIRONMENT_CHANGED`, facts: session number or IX_NONE, the name, the value as `text`,
   NULL for none) requests hears; the second a registration (options.h:
   `environment_number_register(uint64_t (*)(void))`, requests' counter; 0 with none registered).
 - **requests/server-tool.c**: the join generalised the kept errors into `struct kept_events` with two
@@ -1023,23 +1023,23 @@ regress, the bridge test with --ignored) on the merged head, asked of runner-3, 
 
 ### Then the crates (interfaces.md 5.1, 5.1a)
 
-In order: platform (with libevent, ruling 1), sessions (publishes include/ordos and, for glue.c
-only, its private folder under `ORDOS_EXCEPTION_REQUESTS_GLUE`), flight, roles, requests (with
+In order: platform (with libevent, ruling 1), sessions (publishes include/ix and, for glue.c
+only, its private folder under `IX_EXCEPTION_REQUESTS_GLUE`), flight, roles, requests (with
 fields.c and glue.c), window, move; then at-defaults.c to the entry's defaults (roles/register.c's
 EVENT_DEFAULTS, EVENT_DEFAULTS_LATE, EVENT_OPTION_DEFAULT listeners move with it) and the entry.
 One full cycle at the end.
 
 ## Step 5, as built (split-8, TMUX-295)
 
-### The merge of att-55-ordos-names fa91a16f (3d72e734), then edce1af3
+### The merge of att-55-ix-names fa91a16f (3d72e734), then edce1af3
 
-Resolved as planned above, with interfaces.md 5.1a rule 5 (ordos `ord-23-split-design` 3e81216, split-8's
+Resolved as planned above, with interfaces.md 5.1a rule 5 (ix `ord-23-split-design` 3e81216, split-8's
 amendment) for the three registrations the join's by-name calls became:
 
 - **The role line** (6e07c81e): roles' `roles_role_line` beside `roles_pane_words`; the core's spawn.c asks
   `pane_line_words`, which roles fills with `pane_line_register` (objects.h). A shell line naming a role is
   read as the shell's words through a new public `pane_shell_words` (the pane's shell and `/c` or `-c`).
-- **Environment changes**: `environ_change` raises `EVENT_ENVIRONMENT_CHANGED` (session or ORDOS_NONE, name,
+- **Environment changes**: `environ_change` raises `EVENT_ENVIRONMENT_CHANGED` (session or IX_NONE, name,
   text the new value or NULL); requests hears it, numbers, keeps and tells it. `ORDOS_ENVIRONMENT` is
   `environment_number()`, filled by requests with `environment_number_register` (options.h).
 - **requests' part** version 1: kept errors, then kept environment changes (each its next number and ring),
@@ -1060,22 +1060,22 @@ amendment) for the three registrations the join's by-name calls became:
 
 | Crate (links) | Folder | Compiles | Depends on | Publishes |
 | --- | --- | --- | --- | --- |
-| ordos-build | platform/ordos-build | (build helper) the core's defines and flags per OS, deps' include folders, CMakeLists.txt's lists by folder, the command scan | cc | |
-| ordos-platform | platform/ | its files (CMake lists; Linux osdep and compat), then libevent, logline (5.1a rule 1; logline too, since win32-crash.c writes a log line) | | include (its headers, libevent's, logline's); config (config/linux.h) |
-| ordos-sessions | sessions/ (C at the root) | the root's files, Linux's compat/utf8proc.c, then utf8proc; palette-descriptions.h | platform | include (include/), private_include (the root, ORDOS_EXCEPTION_REQUESTS_GLUE), commands |
-| ordos-flight | flight/ | its files | platform, sessions | commands |
-| ordos-roles | roles/ | its files | platform, sessions, at-language | include, commands |
-| ordos-requests | requests/ | its files, server-tool.c, fields.c; glue.c and at-glue.c with sessions' private folder (the exception), archived in the same library | platform, sessions, at-language | include, commands |
-| ordos-window | window/ | its files, tty-cells.c, server-window.c, then the at-protocol library | platform, sessions, roles, at-language | include, commands |
-| ordos-move | move/ | its files, server-move.c | every piece, at-language | commands |
+| ix-build | platform/ix-build | (build helper) the core's defines and flags per OS, deps' include folders, CMakeLists.txt's lists by folder, the command scan | cc | |
+| ix-platform | platform/ | its files (CMake lists; Linux osdep and compat), then libevent, logline (5.1a rule 1; logline too, since win32-crash.c writes a log line) | | include (its headers, libevent's, logline's); config (config/linux.h) |
+| ix-sessions | sessions/ (C at the root) | the root's files, Linux's compat/utf8proc.c, then utf8proc; palette-descriptions.h | platform | include (include/), private_include (the root, IX_EXCEPTION_REQUESTS_GLUE), commands |
+| ix-flight | flight/ | its files | platform, sessions | commands |
+| ix-roles | roles/ | its files | platform, sessions, at-language | include, commands |
+| ix-requests | requests/ | its files, server-tool.c, fields.c; glue.c and at-glue.c with sessions' private folder (the exception), archived in the same library | platform, sessions, at-language | include, commands |
+| ix-window | window/ | its files, tty-cells.c, server-window.c, then the at-protocol library | platform, sessions, roles, at-language | include, commands |
+| ix-move | move/ | its files, server-move.c | every piece, at-language | commands |
 | at-tmux (tmux) | root | defaults/ (at-defaults.c and register.c: the three listeners, `defaults_register`) | every piece | commands (every piece's, a name two define refused) |
 
-- Each library is named `ordos_<piece>`; within a crate, what it calls comes after it (platform then libevent
+- Each library is named `ix_<piece>`; within a crate, what it calls comes after it (platform then libevent
   then logline; sessions then utf8proc; window then at_protocol), and cargo orders crates dependents first,
   so GNU ld reads each once. Not linked on Linux here: the cycle proves it.
-- A crate nothing names isn't linked: the entry names each (`use ordos_<piece> as _`), and each piece's lib.rs
+- A crate nothing names isn't linked: the entry names each (`use ix_<piece> as _`), and each piece's lib.rs
   names its dependencies.
-- The language's path in every Cargo.toml names at-protocol's `att-55-ordos-names` worktree folder (the hub's
+- The language's path in every Cargo.toml names at-protocol's `att-55-ix-names` worktree folder (the hub's
   rule); this branch needs at-protocol `ord-23-split` 1ebf960 there. On nelsonpc, where that folder holds the
   join branch, compile in a throwaway tree with both repos at those relative places.
 - CMakeLists.txt lists defaults/at-defaults.c and defaults/register.c in place of roles/at-defaults.c. The
@@ -1103,14 +1103,14 @@ this build's name" with both paths (server.c, when it renames), and "listening" 
 EVENT_SERVER_LISTENING, for a handed-over server). runner-4 ran it once on Windows: 1 passed, 1.89 s, nothing
 left running.
 
-interfaces.md 5.1a's logline ruling (item 3 of split-9's brief) was already written by split-8 (ordos
+interfaces.md 5.1a's logline ruling (item 3 of split-9's brief) was already written by split-8 (ix
 `ord-23-split-design` 35ee28b).
 
 ## The split's last step: each piece in a repo of its own (split-9, planned; nothing created)
 
-Read against ordos `ord-23-org-plan` docs/org/plan.md (3207fff): step 8 creates the seven repos with
-`forgejo-management create ordos/<piece>` once this branch is proven in place; its 1.2 item 1 the hub has
-settled: `ordos/sessions` itself becomes ordos/sessions (interfaces.md 5.4 as amended, ordos
+Read against ix `ord-23-org-plan` docs/org/plan.md (3207fff): step 8 creates the seven repos with
+`forgejo-management create ix/<piece>` once this branch is proven in place; its 1.2 item 1 the hub has
+settled: `ix/sessions` itself becomes ix/sessions (interfaces.md 5.4 as amended, ix
 `ord-23-split-design` 11e71f0), so six repos are new. Nothing here creates a repo, pushes or changes
 Forgejo.
 
@@ -1127,31 +1127,31 @@ history and blame carry on: after the renames each lands on the same name it had
 
 | Repo | Takes (lands at) | Before the split (lands at) |
 | --- | --- | --- |
-| ordos/platform | `platform/` (root, `ordos-build/` a second crate of its workspace), `wer/`, `config/`, `dep/libevent/`, `dep/logline/`, `dep/vcpkg-overlay-ports/logline/`, `dep/vendor.sh`, `dep/fetch.sh`; not `platform/compat/utf8proc.c` | `win32/`, `compat/`, `osdep-*.c`, `xmalloc.c` (same names), `compat.h` and `xmalloc.h` (`include/`) |
-| ordos/sessions: at-tmux itself, transferred and renamed (the hub's ruling) | everything no other repo takes, in place; at the stand-alone change `sessions/` moves to the root and `platform/compat/utf8proc.c` to `compat/utf8proc.c` (only sessions compiles it, with utf8proc) | not filtered: its whole history, tmux's and the fork's, with one removal commit per other piece in the order below |
-| ordos/flight | `flight/` (root), docs `flight-record.md`, `key-trace.md`, `typing-latency.md` | `flight.c`, `key-trace.c`, `tty-record.c`, `cmd-key-trace.c` |
-| ordos/roles | `roles/` (root) | `started.c`, `at-programs.c`, `resident.c`, `listening.c`, `cmd-start-program.c`, `cmd-open-outside.c`, `cmd-role.c`, `cmd-processes.c` |
-| ordos/requests | `requests/` (root) | `server-tool.c` |
-| ordos/window (the link, a crate of its own in at-terminal's workspace; the proof gives it a folder of its own) | `window/`, `dep/at-protocol/`, `dep/vcpkg-overlay-ports/at-protocol/`, docs `at-protocol.md` | `tty-at.c`, `tty-cells.c`, `server-window.c`, `cmd-raise-window.c` |
-| ordos/move | `move/` (root) | `server-move.c`, `cmd-upgrade-server.c` |
-| ordos/ordos (the entry, merged into ordos's own crate) | the root crate (`Cargo.toml`, `build.rs`, `src/`), `defaults/`, `tests/`, `regress/`, docs `built-in-settings.md` | `at-defaults.c` and `roles/at-defaults.c` (`defaults/at-defaults.c`) |
+| ix/platform | `platform/` (root, `ix-build/` a second crate of its workspace), `wer/`, `config/`, `dep/libevent/`, `dep/logline/`, `dep/vcpkg-overlay-ports/logline/`, `dep/vendor.sh`, `dep/fetch.sh`; not `platform/compat/utf8proc.c` | `win32/`, `compat/`, `osdep-*.c`, `xmalloc.c` (same names), `compat.h` and `xmalloc.h` (`include/`) |
+| ix/sessions: at-tmux itself, transferred and renamed (the hub's ruling) | everything no other repo takes, in place; at the stand-alone change `sessions/` moves to the root and `platform/compat/utf8proc.c` to `compat/utf8proc.c` (only sessions compiles it, with utf8proc) | not filtered: its whole history, tmux's and the fork's, with one removal commit per other piece in the order below |
+| ix/flight | `flight/` (root), docs `flight-record.md`, `key-trace.md`, `typing-latency.md` | `flight.c`, `key-trace.c`, `tty-record.c`, `cmd-key-trace.c` |
+| ix/roles | `roles/` (root) | `started.c`, `at-programs.c`, `resident.c`, `listening.c`, `cmd-start-program.c`, `cmd-open-outside.c`, `cmd-role.c`, `cmd-processes.c` |
+| ix/requests | `requests/` (root) | `server-tool.c` |
+| ix/window (the link, a crate of its own in at-terminal's workspace; the proof gives it a folder of its own) | `window/`, `dep/at-protocol/`, `dep/vcpkg-overlay-ports/at-protocol/`, docs `at-protocol.md` | `tty-at.c`, `tty-cells.c`, `server-window.c`, `cmd-raise-window.c` |
+| ix/move | `move/` (root) | `server-move.c`, `cmd-upgrade-server.c` |
+| ix/ix (the entry, merged into ix's own crate) | the root crate (`Cargo.toml`, `build.rs`, `src/`), `defaults/`, `tests/`, `regress/`, docs `built-in-settings.md` | `at-defaults.c` and `roles/at-defaults.c` (`defaults/at-defaults.c`) |
 
 Every repo also takes COPYING (tmux's ISC licence) and `.cargo/config.toml` (the static C runtime, `/MT`, as
 the CMake release links it: a dependency's cargo config doesn't reach a repo's own tests).
 
-What no piece takes stays in ordos/sessions where it is (37 files at 9ba06897, which the script writes out as stays-in-sessions.txt): the CMake build and its packaging (CMakeLists.txt, CMakePresets.json, vcpkg.json), the autotools build (Makefile.am, configure.ac, autogen.sh, mdoc2man.awk), at-app.json, `.github/`, `.travis.yml`, `.githooks/`, AGENTS.md, CLAUDE.md, TESTING.md, TODO.md, README.ja, README_WIN32.MD, example_tmux.conf, presentations/, docs/split/, Cargo.lock. The CMake build, its packaging and at-app.json build and install the live tmux release until the cutover; after the removals they describe a program that is no longer in the repo, so they go with the cutover that retires that release (not part of this step).
+What no piece takes stays in ix/sessions where it is (37 files at 9ba06897, which the script writes out as stays-in-sessions.txt): the CMake build and its packaging (CMakeLists.txt, CMakePresets.json, vcpkg.json), the autotools build (Makefile.am, configure.ac, autogen.sh, mdoc2man.awk), at-app.json, `.github/`, `.travis.yml`, `.githooks/`, AGENTS.md, CLAUDE.md, TESTING.md, TODO.md, README.ja, README_WIN32.MD, example_tmux.conf, presentations/, docs/split/, Cargo.lock. The CMake build, its packaging and at-app.json build and install the live tmux release until the cutover; after the removals they describe a program that is no longer in the repo, so they go with the cutover that retires that release (not part of this step).
 
 **With history, every piece.** sessions is at-tmux (the hub's ruling, interfaces.md 5.4 as amended): transferred and renamed, so its history and its merge base with upstream tmux (SYNCING) stay as they are and nothing is filtered; each other piece leaves it by one removal commit, in the order below. Each other piece is extracted with its history by `git filter-repo`: its files are tmux's and the fork's, their commit messages carry why each line is there (the TMUX-, ATT-, ORD- work packages), and because each file lands on the name it had before the split, `git log` and blame read straight through. filter-repo keeps only commits touching a piece's paths, so a small piece's history is small. The window link and the entry join existing repos: each is filtered as above, its paths renamed under its folder there, and merged (`--allow-unrelated-histories`).
 
 ### What Cargo.toml and build.rs become (the stand-alone change, one commit in each repo)
 
 - **Dependencies.** Each `path = "../<piece>"` becomes `{ git = "https://forgejo.romaine.life/ix/<piece>",
-  tag = "v…" }`; `ordos-build` becomes the same with the platform's URL (cargo finds a crate by name in a git
-  repo's workspace); `at-language` becomes ordos/language by tag. In the proof the repos sit side by side, so
+  tag = "v…" }`; `ix-build` becomes the same with the platform's URL (cargo finds a crate by name in a git
+  repo's workspace); `at-language` becomes ix/language by tag. In the proof the repos sit side by side, so
   the path dependencies stand where the tags will, unchanged, and at-language names the given folder.
-- **Workspaces.** platform's Cargo.toml gains `[workspace] members = [".", "ordos-build", "wer"]`; the entry
+- **Workspaces.** platform's Cargo.toml gains `[workspace] members = [".", "ix-build", "wer"]`; the entry
   loses at-tmux's workspace (its members are other repos now). Each other piece is a single crate.
-- **ordos-build** (the one helper, in platform): `root()` is the crate's own folder (each piece's C is at its
+- **ix-build** (the one helper, in platform): `root()` is the crate's own folder (each piece's C is at its
   repo's root), the lists are read from the repo's `sources.cmake`, and `piece_files` returns the whole list.
   `sources.cmake` is CMakeLists.txt's four lists (TMUX_SOURCES and the Windows osdep, compat and win32 lists)
   cut to the repo's files, by where they land, in the same syntax, so the reader is unchanged; an empty list
@@ -1159,8 +1159,8 @@ What no piece takes stays in ordos/sessions where it is (37 files at 9ba06897, w
 - **Each build.rs**: `root.join("<piece>")` is the root and `"<piece>/x.c"` drops its folder (platform's Linux
   compat list, requests' glue.c, server-tool.c and fields.c, window's tty-cells.c and server-window.c, the
   move's server-move.c); sessions compiles `compat/utf8proc.c` from its own repo; wer reads `win32/` beside it.
-  Nothing else changes: the include folders still come from `DEP_ORDOS_<PIECE>_INCLUDE`, and
-  `ORDOS_EXCEPTION_REQUESTS_GLUE` still reaches sessions' root as `DEP_ORDOS_SESSIONS_PRIVATE_INCLUDE`, which
+  Nothing else changes: the include folders still come from `DEP_IX_<PIECE>_INCLUDE`, and
+  `IX_EXCEPTION_REQUESTS_GLUE` still reaches sessions' root as `DEP_IX_SESSIONS_PRIVATE_INCLUDE`, which
   is sessions' checkout in cargo's git folder.
 
 ### CI topics
@@ -1169,20 +1169,20 @@ Each piece repo (platform, sessions, flight, roles, requests, move): `anvil-carg
 bumps their users' `tag = "…"`), `anvil-sets` (a change to a public header spans pieces: its PRs land as one
 set), `ci-release`, `ci-rust`, `release-module` (a library: a merge takes the next tag and publishes its
 source; no PC installs it, so no `app`), `rust-test-linux`, `rust-test-windows`. The window link rides
-at-terminal's topics, which gains `anvil-cargo` and `anvil-sets`; the entry rides ordos/ordos's.
+at-terminal's topics, which gains `anvil-cargo` and `anvil-sets`; the entry rides ix/ix's.
 
 ### Tests
 
 - **With each piece**: its build and clippy, in its own CI (each piece compiles on its own against the tags it names, so a reach past a public header fails there). A piece's repo keeps only tests that build and run against that piece alone: none exist today (no `#[test]` in any piece's crate, and every regress script and Rust test runs the whole binary).
-- **With the whole (the entry, ordos/ordos)**: every Rust test (tests/events.rs, requests.rs, window.rs and
+- **With the whole (the entry, ix/ix)**: every Rust test (tests/events.rs, requests.rs, window.rs and
   tests/common) and every regress script. Each starts a real world from the `tmux` binary only the entry
   links (its register list and the defaults); the move can't build that binary, which is why the entry,
-  not ordos/move, of interfaces.md 5.4's two places.
-- **The regress runner of the entry** (the hub's ruling, interfaces.md 5.4 as amended: every test needing the whole binary goes with the whole, with a runner of its own and no CTest). Today CTest runs the scripts: CMakeLists.txt registers each (`tmux_test(name script kind [TIMEOUT s] [LOCK resource])`), regress/win32-stage.cmake gives each a folder of its own (`t/<name>`: its copy of tmux.exe and PDB, and by its kind conpty.dll and OpenConsole.exe, the crash package, or the test PowerShell), a short TEMP of its own, and runs it through Git Bash and `regress/win32-run.sh` with TEST_TMUX, TEST_BUILD, TEMP, TMP, TMPDIR, TEST_POWERSHELL and TEST_TIMEOUT, four at a time, the global-key tests taking turns by their lock. The smallest thing doing the same with no CTest, and the one ordos/ordos's CI already runs (the rust suite's `cargo test`): one Rust test file, `tests/regress.rs` (`harness = false`), holding that list as a table and doing those steps itself: stage each folder from the entry's built binary, set the same environment, run `bash regress/win32-run.sh <script>` four at a time with the locks, and fail with each failing script's name; on Linux it runs the portable scripts directly with TEST_TMUX (as TESTING.md says). The helpers the scripts need (regress/alt-tab.c, regress/win32-noprofile.c) are compiled by the entry's build.rs, and conpty.dll and OpenConsole.exe come as the Rust tests' do today. **Built** (split-9, the hub's ask): `tests/regress.rs` in the root crate, the entry's stand-in. Windows: the 74 of CMakeLists.txt's `tmux_test` list as a table (name, script, kind, TEST_TIMEOUT, global keys), each staged as win32-stage.cmake stages it (tmux.exe; `ordos_wer.dll` as ordos-wer.dll but for conpty; alt-tab-test.exe; the PDB; conpty.dll and OpenConsole.exe from beside the build's tmux.exe; `shell/powershell.exe`) under `<target>/regress-t/<name>`, TEMP under a short `%TEMP%/tmux-tests-<hash>`, four workers, a global-key test waiting on a condition variable for the one holding the keys; the package's PDB moved from the path the exe names (read from its CodeView record) after staging and back at the end. Linux and macOS: every `regress/*.sh` but `win32-*`, status-bars.sh and palette-pick.sh (which other scripts use), one at a time from regress/ with TEST_TMUX, stdin closed and a runtime folder of the run's own, `-Ltest kill-server` after each. Each result prints as it ends; a failure ends the run naming each failing script with its output; `cargo test --test regress -- <text>` filters by name. The entry's build.rs builds alt-tab-test.exe and the test powershell.exe (REGRESS_ALT_TAB, REGRESS_POWERSHELL). No clock: win32-run.sh's TEST_TIMEOUT stops a Windows test; runner-4's Linux runs put 180 s on each script, which the runner doesn't. CTest stays until the runner has matched it once on each system.
+  not ix/move, of interfaces.md 5.4's two places.
+- **The regress runner of the entry** (the hub's ruling, interfaces.md 5.4 as amended: every test needing the whole binary goes with the whole, with a runner of its own and no CTest). Today CTest runs the scripts: CMakeLists.txt registers each (`tmux_test(name script kind [TIMEOUT s] [LOCK resource])`), regress/win32-stage.cmake gives each a folder of its own (`t/<name>`: its copy of tmux.exe and PDB, and by its kind conpty.dll and OpenConsole.exe, the crash package, or the test PowerShell), a short TEMP of its own, and runs it through Git Bash and `regress/win32-run.sh` with TEST_TMUX, TEST_BUILD, TEMP, TMP, TMPDIR, TEST_POWERSHELL and TEST_TIMEOUT, four at a time, the global-key tests taking turns by their lock. The smallest thing doing the same with no CTest, and the one ix/ix's CI already runs (the rust suite's `cargo test`): one Rust test file, `tests/regress.rs` (`harness = false`), holding that list as a table and doing those steps itself: stage each folder from the entry's built binary, set the same environment, run `bash regress/win32-run.sh <script>` four at a time with the locks, and fail with each failing script's name; on Linux it runs the portable scripts directly with TEST_TMUX (as TESTING.md says). The helpers the scripts need (regress/alt-tab.c, regress/win32-noprofile.c) are compiled by the entry's build.rs, and conpty.dll and OpenConsole.exe come as the Rust tests' do today. **Built** (split-9, the hub's ask): `tests/regress.rs` in the root crate, the entry's stand-in. Windows: the 74 of CMakeLists.txt's `tmux_test` list as a table (name, script, kind, TEST_TIMEOUT, global keys), each staged as win32-stage.cmake stages it (tmux.exe; `ix_wer.dll` as ix-wer.dll but for conpty; alt-tab-test.exe; the PDB; conpty.dll and OpenConsole.exe from beside the build's tmux.exe; `shell/powershell.exe`) under `<target>/regress-t/<name>`, TEMP under a short `%TEMP%/tmux-tests-<hash>`, four workers, a global-key test waiting on a condition variable for the one holding the keys; the package's PDB moved from the path the exe names (read from its CodeView record) after staging and back at the end. Linux and macOS: every `regress/*.sh` but `win32-*`, status-bars.sh and palette-pick.sh (which other scripts use), one at a time from regress/ with TEST_TMUX, stdin closed and a runtime folder of the run's own, `-Ltest kill-server` after each. Each result prints as it ends; a failure ends the run naming each failing script with its output; `cargo test --test regress -- <text>` filters by name. The entry's build.rs builds alt-tab-test.exe and the test powershell.exe (REGRESS_ALT_TAB, REGRESS_POWERSHELL). No clock: win32-run.sh's TEST_TIMEOUT stops a Windows test; runner-4's Linux runs put 180 s on each script, which the runner doesn't. CTest stays until the runner has matched it once on each system.
 
 ### The order (each state builds)
 
-1. **platform** (names nothing of ours). 2. **flight**, **roles**, **requests**, in any order (platform, sessions; roles and requests the language). 3. **the window link** (roles). 4. **move** (every piece). 5. **the entry** into ordos/ordos (every piece). Each step: the repo from filter-repo, its stand-alone commit, its first release tag (`release-module`), then the next names it by that tag; and in at-tmux one removal commit, after which what remains names the new repo by its tag. What remains after the last is ordos/sessions, whose stand-alone commit puts its crate at the root; the transfer and rename are the organization plan's step 6. at-tmux's master and its live release don't change until then: the extraction reads the `ord-23-split` branch.
+1. **platform** (names nothing of ours). 2. **flight**, **roles**, **requests**, in any order (platform, sessions; roles and requests the language). 3. **the window link** (roles). 4. **move** (every piece). 5. **the entry** into ix/ix (every piece). Each step: the repo from filter-repo, its stand-alone commit, its first release tag (`release-module`), then the next names it by that tag; and in at-tmux one removal commit, after which what remains names the new repo by its tag. What remains after the last is ix/sessions, whose stand-alone commit puts its crate at the root; the transfer and rename are the organization plan's step 6. at-tmux's master and its live release don't change until then: the extraction reads the `ord-23-split` branch.
 
 ## What has run where
 
@@ -1191,14 +1191,14 @@ at-terminal's topics, which gains `anvil-cargo` and `anvil-sets`; the entry ride
 | 2f5b71e4 | 1 frame | built | Windows and Linux: fmt, build, clippy, Rust tests (events 12, requests 30 + 12 ignored, window 21; Linux 12, 13 + 5, 21) |
 | be9a400c | 2 platform | built | Windows: fmt, build, clippy, tests as above; Linux build failed to link (`nitems`, stale objects) |
 | 71a74086 | nitems fix | built | Windows regress invalid (Defender quarantined the build's tmux.exe, 10 of 74 ran); its requests suite failed processes_are_recorded_per_pane_and_role (list-processes refused at Low), which passed on 007fc0f3 |
-| 007fc0f3 | 3a flight | built | Windows: fmt, clippy 0; build 101 only from a stale ordos-wer build script naming the area's old folder (not the branch: `cargo clean -p ordos-wer`), so regress staged be9a400c's crash helper; tests events 12, requests 30 + 12 ignored, window 21; regress 74 of 74. Linux: fmt, build, clippy 0; tests events 12, requests 13 + 5 ignored, window 21; regress 42 of 42 |
+| 007fc0f3 | 3a flight | built | Windows: fmt, clippy 0; build 101 only from a stale ix-wer build script naming the area's old folder (not the branch: `cargo clean -p ix-wer`), so regress staged be9a400c's crash helper; tests events 12, requests 30 + 12 ignored, window 21; regress 74 of 74. Linux: fmt, build, clippy 0; tests events 12, requests 13 + 5 ignored, window 21; regress 42 of 42 |
 | 3ea53c06 | 3b requests | built, Rust tests compiled, not run | nothing (never run it alone: its client-lost raise is fixed in 7938c497) |
 | 7938c497 | 3c roles R1 | built | nothing |
 | 84c320d5 | Linux flag | (Linux only) | nothing |
 | 498750e6 | 3c roles R2 | built and linked, Rust tests linked (`cargo build --tests`); changed files syntax-checked with gcc 9 in WSL | nothing |
 | 132e4cf6 | 3d window W1 | built and linked, Rust tests linked (`cargo test --no-run`); changed files syntax-checked with gcc 9 in WSL | nothing |
 | 457b0c04 | 3d window W2.1a | built and linked, Rust tests linked; changed files syntax-checked with gcc 9 in WSL | nothing |
-| 831f8993 | merge of att-55-ordos-names 3fa364bd | built and linked, Rust tests linked; cargo fmt clean; changed files syntax-checked with gcc 9 in WSL | nothing |
+| 831f8993 | merge of att-55-ix-names 3fa364bd | built and linked, Rust tests linked; cargo fmt clean; changed files syntax-checked with gcc 9 in WSL | nothing |
 | 718a7b85 | 3d window W2.1b | built and linked (cargo build -j 4); changed files syntax-checked with gcc 9 in WSL | nothing |
 | d40404ca | 3d window W2.2 | built and linked (cargo build -j 4); changed files syntax-checked with gcc 9 in WSL | nothing |
 | 3292a4e7 | 3d window W2.3a | built and linked (cargo build -j 4); changed files syntax-checked with gcc 9 in WSL (the Linux build fails here: client.c, fixed in 6e8c1512) | nothing |
@@ -1209,7 +1209,7 @@ at-terminal's topics, which gains `anvil-cargo` and `anvil-sets`; the entry ride
 | eb133d84 | 3d window W2.5 | built and linked (cargo build -j 4); every C file syntax-checked in WSL | nothing |
 | d723e8b4 | review fix (check_exit) | built and linked (cargo build -j 4) | nothing |
 | c37edf79 | review fix (ClientDetached's name) | built and linked (cargo build -j 4); every C file syntax-checked in WSL (177: only strlcpy, strlcat, closefrom and SYS_pidfd_getfd) | nothing |
-| 9897ebde | merge of att-55-ordos-names b99aab0d | built (cargo build -j 4) | runner-2: Windows fmt, build, clippy 0; events 12, requests 35 + 12 ignored, window 25; regress 74 of 74. Linux the same: events 12, requests 14 + 5 ignored, window 25; regress 42 of 42 |
+| 9897ebde | merge of att-55-ix-names b99aab0d | built (cargo build -j 4) | runner-2: Windows fmt, build, clippy 0; events 12, requests 35 + 12 ignored, window 25; regress 74 of 74. Linux the same: events 12, requests 14 + 5 ignored, window 25; regress 42 of 42 |
 | 204cd6d9 | 4 item 1 conductor | built; every C file syntax-checked in WSL | runner-2: the 12 move tests named then, Windows, 12 passed |
 | d0e9f04c | 4 requests | built; WSL check | runner-2: move tests, Windows: 8 of 12 failed (client numbers) |
 | 38b15c8e | 4 window | built; WSL check | runner-2: 30 move tests, Windows: 19 passed, 9 failed (client numbers; cells) |
@@ -1223,11 +1223,11 @@ at-terminal's topics, which gains `anvil-cargo` and `anvil-sets`; the entry ride
 | 2b54f1a1 | 4 item 3 | (split-6) | runner-3: Windows fmt, build, clippy 0; events 12, requests 35 + 13 ignored, window 25; the bridge test FAILED ("this build never took the world over", the release "waiting: a client is connecting": the test's own poll, fixed in ab838923); Windows regress 74 of 74; Linux fmt, build, clippy 0, events 12, requests 14 + 5 ignored, window 25, regress 42 of 42 |
 | dd7f2246, ab838923, 5bc5c674, 11d7789b, 7b12b4e3, 5732837e | the move's cut; bridge wait; language C; picture; role-ready; format fields | built (cargo build -j 4; requests test built, clippy clean); WSL check on changed files | runner-3 asked for the bridge test alone on ab838923 |
 | ab838923 | bridge wait | (split-7) | build-3 for runner-4: the bridge test FAILED after the hand-over ("this build doesn't serve the world after the release's server exited: \"\"", 1.49 s; no log to read) |
-| 3d72e734, edce1af3 | merge of att-55-ordos-names fa91a16f; bridge test's report | cargo build --tests -j 4; WSL check over 182 files | full cycle asked of runner-4 on edce1af3 |
+| 3d72e734, edce1af3 | merge of att-55-ix-names fa91a16f; bridge test's report | cargo build --tests -j 4; WSL check over 182 files | full cycle asked of runner-4 on edce1af3 |
 | edce1af3 | merge; bridge report | (above) | runner-4, Windows: fmt 0, build 0, clippy 0; events 17 passed 1 ignored, requests 37 passed 13 ignored, window 27 passed; the bridge test FAILED in 1.77 s: the client got "no server running on tmux-upstairspc-att55-v5-3840" (exit 1); the flight folder held only this build's record (pid 27692); the world's log ends at this build's "holds everything; told the old build, starting the parts" (reading, restoring, holds everything all logged, nothing after): the test asking the release's old pipe name (split-9, above). Windows regress 74 of 74. Linux: fmt 0, build 0, clippy 0; events 17 passed 1 ignored, requests 14 passed 5 ignored, window 27 passed; regress 42 of 42 |
-| 0e7c0b60, 6c758fe5, 4a79e4f4, e3009cc0 | the crates, the defaults to the entry | throwaway tree (at-protocol 1ebf960 at the att-55-ordos-names place): cargo build --tests -j 4, no warnings; clippy --workspace --all-targets -D warnings; fmt; WSL check over 183 files | full cycle asked of runner-4 on e3009cc0 |
+| 0e7c0b60, 6c758fe5, 4a79e4f4, e3009cc0 | the crates, the defaults to the entry | throwaway tree (at-protocol 1ebf960 at the att-55-ix-names place): cargo build --tests -j 4, no warnings; clippy --workspace --all-targets -D warnings; fmt; WSL check over 183 files | full cycle asked of runner-4 on e3009cc0 |
 | aa8948a2 | bridge test by the label; the new build's last steps logged | throwaway tree: cargo build --tests -j 4, clippy --workspace --all-targets -D warnings, fmt; WSL check on server.c and move/conductor.c (only glibc 2.31's strlcpy) | runner-4: the bridge test, Windows, once: passed (1 passed, 1.89 s, nothing left running). Full cycle (647fd64a's never started): Windows fmt 0, build 0, clippy 0; events 17 passed 1 ignored, requests 37 passed 13 ignored, window 27 passed; regress running. Linux: fmt 0, clippy 0, build FAILED: the tmux bin didn't link, undefined `__b64_pton` and `__b64_ntop` (sessions' image-kitty.c, input.c, tty-keys.c, tty.c), no `-lresolv` on the line: the crates dropped the single crate's `resolv` and `m` |
-| 9ba06897 | ordos-platform links resolv and m on Linux (config/linux.h's HAVE_B64_NTOP) | clippy --workspace --all-targets -D warnings, fmt (Windows; the change is under `!windows`, so Windows' results on aa8948a2 stand) | the Linux half asked of runner-4 |
+| 9ba06897 | ix-platform links resolv and m on Linux (config/linux.h's HAVE_B64_NTOP) | clippy --workspace --all-targets -D warnings, fmt (Windows; the change is under `!windows`, so Windows' results on aa8948a2 stand) | the Linux half asked of runner-4 |
 | 9ba06897 | the split's last step as the hub ruled it (sessions is at-tmux), proved here | `docs/split/extract.py --history --build` (git filter-repo 2.47.0): sessions is a clone of at-tmux with seven removal commits (platform, flight, roles, requests, window, move, the entry) and its stand-alone commit, 11,429 commits (at-tmux's 11,421 and those 8); the six others filtered with their history (platform 470, flight 27, roles 76, requests 44, window 132, move 60, the entry 458 commits), a file's history matching at-tmux's across the split (roles' started.c 29, window's tty-at.c 18, move's server-move.c 43, the entry's defaults/at-defaults.c 38; platform's include/compat.h back to 2009). Every repo built on Windows against the others, cargo build -j 4 at below-normal priority, the entry linking the `tmux` binary. Earlier the same without history (aa8948a2) and with a filtered sessions (9ba06897), both built. Not done: a Linux build of the separate repos; anything on Forgejo | nothing |
 | (next head) | the regress runner, tests/regress.rs | Windows: clippy --workspace --all-targets -D warnings (the helpers built by build.rs), fmt; Linux: the runner alone compiled with rustc -D warnings in WSL (this WSL's glibc 2.31 can't build the C) | one run on each system asked of runner-4, to match CTest's 74 and the Linux 42 script for script |
 | 9ba06897 (Linux), aa8948a2 (Windows) | the crates' cycle | (above) | runner-4: GREEN. Windows fmt 0, build 0, clippy 0; events 17 passed 1 ignored, requests 37 passed 13 ignored, window 27 passed; regress 74 of 74; the bridge passed. Linux: fmt 0, build 0, clippy 0; events 17 passed 1 ignored, requests 14 passed 5 ignored, window 27 passed; regress 42 of 42 |
@@ -1247,7 +1247,7 @@ split-9: the merged head edce1af3 is green on both systems (all but the bridge t
 fixed in aa8948a2). The crates head aa8948a2's full cycle is runner-4's, running; once green it goes to the
 hub for names-3 and replicant-2. Then `RoleStart.mover` in the move's code once the renamed language
 reaches this branch (the hub sends it). The repos: "The split's last step" above, waiting on Nelson's
-answers to ordos `ord-23-org-plan` plan.md 1.2 (item 1 above all) and on the organization; the hub's for
+answers to ix `ord-23-org-plan` plan.md 1.2 (item 1 above all) and on the organization; the hub's for
 the regress runner of the entry and the difference from interfaces.md 5.4.
 
 Earlier: the window link is cut (W2.5). Left: run the stack (oldest first from 7938c497; no Linux head
