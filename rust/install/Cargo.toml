@@ -1,0 +1,35 @@
+[package]
+name = "ordos-install"
+version = "0.2.0"
+description = "ordos install: the world's registrations (logon task, shortcuts, plugin folders, Start layout) once at-update has installed a release, then its move"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ordos-move.workspace = true
+ordos-roles.workspace = true
+serde_json = "1"
+toml_edit = "0.25"
+# A setting whose text is an OpenBao secret, read with this PC's device login.
+auth-client = { git = "https://forgejo.romaine.life/ordos/auth-client" }
+
+# The shortcut (IShellLinkW and its property store) and Explorer's Start layout policy.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_EnhancedStorage",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Environment",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_PropertiesSystem",
+] }
+
+[lints]
+workspace = true

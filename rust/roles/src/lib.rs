@@ -15,6 +15,10 @@
 //! A role is named by the build's generated role table (from each repo's ordos.toml), never
 //! by a string a terminal would type (kb ordos-builtins-compiled-not-scripted).
 
+#[macro_use]
+mod say;
+pub mod processes;
+pub mod world;
 pub mod commands;
 pub mod listening;
 pub mod names;

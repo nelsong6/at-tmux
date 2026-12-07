@@ -7,6 +7,8 @@
 //! records, ordos's src/moving.rs); its OS half (the new build's pipes) is
 //! `ordos_platform::handover`.
 
+/// `ordos move`'s command side (from ordos's launcher, kb world-root-holds-no-code).
+pub mod command;
 pub mod conductor;
 mod core_host;
 pub mod host;
