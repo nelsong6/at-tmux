@@ -379,3 +379,62 @@ fn prune_keeps_the_newest() {
     assert!(!left.contains(&"a-000.set".to_string()));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// ORD-114: a server that took over a running one lost nothing, so it offers the previous set
+/// to no client; the offer the old build was showing comes back on the client it was on, and
+/// holds no later hand-over while it is open.
+#[test]
+fn an_upgraded_server_offers_only_the_offer_it_carried() {
+    use crate::command::testing;
+    let folder = std::env::temp_dir().join(format!("ss-carried-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let mut core = testing::core();
+    core.server.socket_path = "carried".into();
+    options::set_string(
+        &mut core,
+        Place::GlobalSession,
+        "@session-set-dir",
+        false,
+        &folder.to_string_lossy(),
+    );
+    options::set_string(
+        &mut core,
+        Place::GlobalSession,
+        "@session-set-signin",
+        false,
+        "9999999999",
+    );
+    let s = testing::session(&mut core, 1, "main", 0);
+    let a = testing::client(&mut core, 1, "client-1", Some(s));
+    let b = testing::client(&mut core, 2, "client-2", Some(s));
+    let dir = dir(&core).unwrap();
+    let previous = snapshot_path(&core, &dir, "-previous");
+    std::fs::write(&previous, V2).unwrap();
+
+    // Handed over with no offer open: a client attaching is offered nothing.
+    upgraded(&mut core, None);
+    offer_try(&mut core);
+    assert_eq!(state(&core).offer_client, None);
+    assert!(core.clients.values().all(|c| c.overlay.is_none()));
+
+    // Handed over while the offer was open on client-2: it comes back there, and only there.
+    upgraded(&mut core, Some("client-2".into()));
+    offer_try(&mut core);
+    assert_eq!(state(&core).offer_client, Some(b));
+    assert!(state(&core).offer_carried.is_none());
+    assert!(core.client(a).unwrap().overlay.is_none());
+    assert!(core.client(b).unwrap().overlay.is_some());
+
+    // It is carried again by the next hand-over, so it holds none.
+    assert_eq!(offer_carry(&core).as_deref(), Some("client-2"));
+    assert_eq!(seams::client_facts(&core, b).overlay, None);
+    assert!(previous.exists());
+
+    // A carried offer whose client has gone is dropped.
+    state_mut(&mut core).offer_client = None;
+    upgraded(&mut core, Some("client-9".into()));
+    offer_try(&mut core);
+    assert!(state(&core).offer_carried.is_none());
+    assert_eq!(state(&core).offer_client, None);
+    let _ = std::fs::remove_dir_all(&folder);
+}
