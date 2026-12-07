@@ -870,14 +870,9 @@ pub fn exec(core: &mut Core, c: ClientId, cmd: &str) {
     if cmd.is_empty() {
         return;
     }
-    let session = core.clients.get(&c).and_then(|cl| cl.session);
-    let mut shell = match session {
-        Some(s) => seams::session_option_string(core, s, "default-shell"),
-        None => seams::global_session_option_string(core, "default-shell"),
-    };
-    if !super::start::check_shell(&shell) {
-        shell = super::start::PATH_BSHELL.to_string();
-    }
+    // The client runs `cmd` in the world's shell (ORD-109); the world's file goes with it for
+    // the log.
+    let shell = crate::world_shell::file();
     let mut msg = super::proto::to_c_string(cmd);
     msg.extend(super::proto::to_c_string(&shell));
     if let Some(cl) = client_mut(core, c) {

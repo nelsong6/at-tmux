@@ -1,16 +1,7 @@
 //! tmux.c: the command line every role starts from, the world's label and folder, the
-//! person's shell and home. `run` and `command` (mod.rs) start here.
+//! person's home. The shell is the world's (crate::world_shell): the caller's SHELL is not read. `run` and `command` (mod.rs) start here.
 
 use std::path::{Path, PathBuf};
-
-/// The at system's shell, used when whoever started the server names none.
-#[cfg(windows)]
-const AT_DEFAULT_SHELL: &str = "C:/Program Files/PowerShell/7/pwsh.exe";
-/// _PATH_BSHELL.
-#[cfg(windows)]
-pub const PATH_BSHELL: &str = "C:\\Windows\\System32\\cmd.exe";
-#[cfg(not(windows))]
-pub const PATH_BSHELL: &str = "/bin/sh";
 
 /// The version a role prints for -V (TMUX_VERSION).
 pub const VERSION: &str = "3.6a";
@@ -295,97 +286,6 @@ pub fn socket_label(path: &str) -> String {
     }
 }
 
-/// The shell for a server whose starter names none (getshell).
-pub fn get_shell() -> String {
-    if let Ok(shell) = std::env::var("SHELL") {
-        if cfg!(windows) && !shell.is_empty() {
-            return shell;
-        }
-        if check_shell(&shell) {
-            return shell;
-        }
-    }
-    #[cfg(windows)]
-    {
-        if Path::new(AT_DEFAULT_SHELL).is_file() {
-            return AT_DEFAULT_SHELL.to_string();
-        }
-        if let Ok(c) = std::env::var("COMSPEC") {
-            if !c.is_empty() {
-                return c;
-            }
-        }
-    }
-    PATH_BSHELL.to_string()
-}
-
-/// Whether `shell` can be a pane's shell (checkshell): a full path to a program that
-/// isn't this one.
-pub fn check_shell(shell: &str) -> bool {
-    if shell.is_empty() {
-        return false;
-    }
-    if cfg!(windows) {
-        if shell.starts_with('/') {
-            crate::log_debug!("ignoring Unix shell path \"{shell}\" on Windows");
-            return false;
-        }
-    } else if !shell.starts_with('/') {
-        return false;
-    }
-    if are_shell(shell) {
-        return false;
-    }
-    executable(Path::new(shell))
-}
-
-#[cfg(unix)]
-fn executable(p: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-}
-
-#[cfg(windows)]
-fn executable(p: &Path) -> bool {
-    p.is_file()
-}
-
-/// Whether `shell` is this program (areshell).
-fn are_shell(shell: &str) -> bool {
-    let name = shell_name(shell);
-    let mut prog = progname();
-    if let Some(p) = prog.strip_prefix('-') {
-        prog = p.to_string();
-    }
-    name == prog
-        || Path::new(name)
-            .file_stem()
-            .is_some_and(|s| s.to_string_lossy() == prog)
-}
-
-/// The last part of a shell's path, either separator on Windows.
-fn shell_name(shell: &str) -> &str {
-    let at = if cfg!(windows) {
-        shell.rfind(['/', '\\'])
-    } else {
-        shell.rfind('/')
-    };
-    match at {
-        Some(at) if at + 1 < shell.len() => &shell[at + 1..],
-        _ => shell,
-    }
-}
-
-/// A shell's argv[0], `-` before it for a login shell (shell_argv0).
-pub fn shell_argv0(shell: &str, login: bool) -> String {
-    let name = shell_name(shell);
-    if login {
-        format!("-{name}")
-    } else {
-        name.to_string()
-    }
-}
-
 /// The folder the client runs in (find_cwd): PWD when it names the same folder, so
 /// symbolic links are kept.
 pub fn find_cwd() -> Option<PathBuf> {
@@ -551,16 +451,6 @@ mod tests {
         assert_eq!(expand_path("~/a", None, &env), None);
         let v = expand_paths("/a:/b:/a", true, &env);
         assert_eq!(v, vec!["/a", "/b"]);
-    }
-
-    #[test]
-    fn a_shell_name_and_argv0() {
-        assert_eq!(shell_argv0("/bin/bash", true), "-bash");
-        assert_eq!(shell_argv0("/bin/bash", false), "bash");
-        if cfg!(windows) {
-            assert_eq!(shell_argv0("C:\\x\\pwsh.exe", false), "pwsh.exe");
-        }
-        assert!(!check_shell(""));
     }
 
     #[test]

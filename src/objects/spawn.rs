@@ -2,10 +2,10 @@
 //!
 //! A pane's environment is the session's (global then session), its start environment (what
 //! -e gave it), ORDOS_PANE, a PATH (the command-line client's when it has no session, unless
-//! -e gave one) and SHELL. Its program: none is the default shell as a login shell; one word
-//! is a file to run, a role of the world's (its own words), or a command line for the shell;
-//! several words are a command line's pieces, joined as given on Windows and run directly on
-//! Unix. A folder that's gone starts in home.
+//! -e gave one) and SHELL. Its program: none is the world's shell (crate::world_shell, ORD-109);
+//! one word is a file to run, a role of the world's (its own words), or a command line for the
+//! world's shell; several words are a command line's pieces, joined as given on Windows and run
+//! directly on Unix. A folder that's gone starts in home.
 
 use super::environment::Environment;
 use super::layout::CellId;
@@ -253,56 +253,42 @@ pub fn window(core: &mut Core, sc: &mut Context) -> Result<u32, String> {
     Ok(wl)
 }
 
-/// The command line a Windows pane starts with (spawn_pane's `start:` block).
-#[cfg(windows)]
-fn windows_command_line(core: &Core, words: &[String], shell: &str) -> String {
-    if words.len() == 1 {
-        let lone = &words[0];
-        if std::path::Path::new(lone).is_file() {
-            return needs::argv_to_cmdline(&[lone.clone()]);
+/// The words a pane's program starts from: a command's own words; for one word, a file to run,
+/// a role's words, or the line in the world's shell; for none, the world's shell
+/// (crate::world_shell, ORD-109: never a shell of the PC's).
+fn program_words(core: &Core, words: &[String]) -> Vec<String> {
+    match words {
+        [] => crate::world_shell::words(),
+        [lone] => {
+            if std::path::Path::new(lone).is_file() {
+                return vec![lone.clone()];
+            }
+            if let Some(role) = core.registry.pane_line.and_then(|f| f(core, lone)) {
+                // A role of the world's with no shell syntax is its own process (TMUX-292).
+                return role;
+            }
+            crate::world_shell::line_words(lone)
         }
-        if let Some(role) = core.registry.pane_line.and_then(|f| f(core, lone)) {
-            // A role of the world's with no shell syntax is its own process (TMUX-292).
-            return needs::argv_to_cmdline(&role);
-        }
-        return format!("\"{shell}\" {} {lone}", needs::shell_command_flag(shell));
-    }
-    if words.len() > 1 {
-        return words.join(" ");
-    }
-    // A login shell; pwsh and Windows PowerShell print a banner unless told not to.
-    let base = shell.rsplit(['\\', '/']).next().unwrap_or(shell);
-    if base.eq_ignore_ascii_case("pwsh.exe") || base.eq_ignore_ascii_case("powershell.exe") {
-        format!("\"{shell}\" -NoLogo")
-    } else {
-        format!("\"{shell}\"")
+        _ => words.to_vec(),
     }
 }
 
-/// What a Unix pane execs: a command's own words, a role's words, `shell -c line` with the
-/// shell's name as argv[0], or a login shell (`-name`). (program, argv[0], args)
-#[cfg(not(windows))]
-fn unix_exec(core: &Core, words: &[String], shell: &str) -> (String, String, Vec<String>) {
+/// The command line a Windows pane starts with (spawn_pane's `start:` block): several words
+/// joined as given, else [`program_words`] quoted.
+#[cfg(windows)]
+fn windows_command_line(core: &Core, words: &[String]) -> String {
     if words.len() > 1 {
-        return (words[0].clone(), words[0].clone(), words[1..].to_vec());
+        return words.join(" ");
     }
-    if words.len() == 1 {
-        if let Some(role) = core.registry.pane_line.and_then(|f| f(core, &words[0])) {
-            if let Some((first, rest)) = role.split_first() {
-                return (first.clone(), first.clone(), rest.to_vec());
-            }
-        }
-        let name = match shell.rfind('/') {
-            Some(i) if i + 1 < shell.len() => shell[i + 1..].to_string(),
-            _ => shell.to_string(),
-        };
-        return (shell.to_string(), name, vec!["-c".into(), words[0].clone()]);
-    }
-    let argv0 = match shell.rfind('/') {
-        Some(i) if i + 1 < shell.len() => format!("-{}", &shell[i + 1..]),
-        _ => format!("-{shell}"),
-    };
-    (shell.to_string(), argv0, Vec::new())
+    needs::argv_to_cmdline(&program_words(core, words))
+}
+
+/// What a Unix pane execs: (program, argv[0], args) from [`program_words`].
+#[cfg(not(windows))]
+fn unix_exec(core: &Core, words: &[String]) -> (String, String, Vec<String>) {
+    let mut all = program_words(core, words);
+    let first = all.remove(0);
+    (first.clone(), first, all)
 }
 
 /// The folder a program starts in: its own, else home, else the root (as Unix's chdir
@@ -444,23 +430,15 @@ pub fn pane(core: &mut Core, sc: &mut Context) -> Result<PaneId, String> {
         child.set("PATH", 0, needs::PATH_DEFPATH);
     }
 
-    // The shell: default-shell (if usable) for a new pane, the old one for a respawn.
-    if sc.flags & SPAWN_RESPAWN == 0 {
-        let mut shell = opts::session_string(core, Some(s), "default-shell");
-        if !needs::checkshell(&shell) {
-            shell = needs::default_shell().to_string();
-        }
-        core.panes.get_mut(&new_wp).expect("present").shell = Some(shell);
-    }
-    let shell = core.panes[&new_wp]
-        .shell
-        .clone()
-        .unwrap_or_else(|| needs::default_shell().to_string());
-    child.set("SHELL", 0, &shell);
+    // The shell: the world's, for a new pane and a respawn alike (ORD-109), whatever an older
+    // build's pane carried. Its programs' SHELL is the world's shell too.
+    core.panes.get_mut(&new_wp).expect("present").shell =
+        Some(crate::world_shell::ROLE.to_string());
+    child.set("SHELL", 0, &crate::world_shell::link());
 
     {
         let wp = &core.panes[&new_wp];
-        log_debug(&format!("spawn_pane: shell={shell}"));
+        log_debug(&format!("spawn_pane: shell={}", crate::world_shell::ROLE));
         if !wp.words.is_empty() {
             log_debug(&format!(
                 "spawn_pane: cmd={}",
@@ -489,7 +467,7 @@ pub fn pane(core: &mut Core, sc: &mut Context) -> Result<PaneId, String> {
         if let Some(f) = &folder {
             child.set("PWD", 0, f);
         }
-        let spawn = build_spawn(core, &words, &shell, folder.clone(), &child);
+        let spawn = build_spawn(core, &words, folder.clone(), &child);
         let source = Source::Pane(new_wp).encode();
         let started =
             ordos_platform::pty::Pty::open(source, &spawn, cols, rows, core.reactor.sender());
@@ -502,11 +480,10 @@ pub fn pane(core: &mut Core, sc: &mut Context) -> Result<PaneId, String> {
                 return complete(core, sc, t, new_wp, Some(st.pid));
             }
             Err(e) => {
-                let program = if words.len() > 1 {
-                    words[0].clone()
-                } else {
-                    shell.clone()
-                };
+                let program = program_words(core, &words)
+                    .first()
+                    .cloned()
+                    .unwrap_or_default();
                 let cause = needs::start_error(&program, &e);
                 // A set's program that can't start falls back to the shell, once.
                 if !words.is_empty() && sc.flags & SPAWN_SHELLFALLBACK != 0 {
@@ -539,21 +516,19 @@ fn wp_size(core: &Core, p: PaneId) -> (u16, u16) {
 fn build_spawn(
     core: &Core,
     words: &[String],
-    shell: &str,
     folder: Option<String>,
     child: &Environment,
 ) -> ordos_platform::process::Spawn {
     let env = child.for_program();
     #[cfg(windows)]
     {
-        let _ = core;
         ordos_platform::process::Spawn {
-            program: shell.into(),
+            program: program_words(core, words).swap_remove(0).into(),
             args: Vec::new(),
             cwd: folder.map(Into::into),
             env,
             hidden: false,
-            command_line: Some(windows_command_line(core, words, shell)),
+            command_line: Some(windows_command_line(core, words)),
             log: None,
             successor_of: None,
             front: false,
@@ -562,7 +537,7 @@ fn build_spawn(
     }
     #[cfg(not(windows))]
     {
-        let (program, argv0, args) = unix_exec(core, words, shell);
+        let (program, argv0, args) = unix_exec(core, words);
         let mut spawn = ordos_platform::process::Spawn {
             program: program.into(),
             args,
@@ -658,19 +633,32 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_pane_with_no_program_runs_the_worlds_shell() {
+        let core = crate::Core::new(ordos_platform::reactor::Reactor::new());
+        assert_eq!(program_words(&core, &[]), crate::world_shell::words());
+        assert_eq!(
+            program_words(&core, &["ls -l; echo done".into()]),
+            crate::world_shell::line_words("ls -l; echo done")
+        );
+        let here = std::env::current_exe().unwrap().display().to_string();
+        assert_eq!(program_words(&core, &[here.clone()]), vec![here]);
+        let several: Vec<String> = vec!["ping".into(), "-t".into(), "localhost".into()];
+        assert_eq!(program_words(&core, &several), several);
+    }
+
     #[cfg(not(windows))]
     #[test]
-    fn unix_words_exec_as_tmux_did() {
+    fn unix_words_exec_from_the_worlds_shell() {
         let core = crate::Core::new(ordos_platform::reactor::Reactor::new());
-        let (p, a0, args) = unix_exec(&core, &[], "/bin/bash");
-        assert_eq!(
-            (p.as_str(), a0.as_str(), args.len()),
-            ("/bin/bash", "-bash", 0)
-        );
-        let (p, a0, args) = unix_exec(&core, &["ls -l".into()], "/bin/sh");
-        assert_eq!((p.as_str(), a0.as_str()), ("/bin/sh", "sh"));
-        assert_eq!(args, vec!["-c".to_string(), "ls -l".to_string()]);
-        let (p, _, args) = unix_exec(&core, &["ls".into(), "-l".into()], "/bin/sh");
+        let file = crate::world_shell::file();
+        let (p, a0, args) = unix_exec(&core, &[]);
+        assert_eq!((p.as_str(), a0.as_str()), (file.as_str(), file.as_str()));
+        assert_eq!(args, vec!["shell".to_string()]);
+        let (p, _, args) = unix_exec(&core, &["ls -l".into()]);
+        assert_eq!(p, file);
+        assert_eq!(args, vec!["shell".to_string(), "-c".into(), "ls -l".into()]);
+        let (p, _, args) = unix_exec(&core, &["ls".into(), "-l".into()]);
         assert_eq!((p.as_str(), args), ("ls", vec!["-l".to_string()]));
     }
 }

@@ -8,11 +8,8 @@ use super::{OptionEntry, OptionType, Scope, IS_ARRAY, IS_HOOK, IS_STYLE};
 const KEYC_CTRL: i64 = 0x0020_0000_0000_00;
 const KEYC_NONE: i64 = 0x000f_f000_0000_00;
 
-/// The shell and editor a new server defaults to (compat.h, win32-platform.h).
-#[cfg(windows)]
-const PATH_BSHELL: &str = "cmd.exe";
-#[cfg(not(windows))]
-const PATH_BSHELL: &str = "/bin/sh";
+/// The editor a new server defaults to (compat.h, win32-platform.h). The shell is the world's
+/// (crate::world_shell): no option names one.
 #[cfg(windows)]
 const PATH_VI: &str = "notepad.exe";
 #[cfg(not(windows))]
@@ -706,13 +703,7 @@ pub static BUILTIN: &[OptionEntry] = &[
         "default-command",
         SESSION,
         "",
-        "Default command to run in new panes. If empty, a shell is started.",
-    ),
-    string(
-        "default-shell",
-        SESSION,
-        PATH_BSHELL,
-        "Location of default shell.",
+        "Default command to run in new panes, in the world's shell. If empty, the world's shell is started.",
     ),
     OptionEntry {
         name: "default-size",

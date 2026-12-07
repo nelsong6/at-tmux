@@ -651,29 +651,25 @@ fn run_system(cmd: &str) {
 
 /// Runs -c's command in the shell instead of exiting (client_exec).
 fn client_exec(shell: &str, cmd: &str, login: bool) -> ! {
+    // The world's shell runs it (ORD-109), whatever the server named: an older server names
+    // the PC's shell, which the world no longer starts.
+    let _ = login;
     crate::log_debug!("shell {shell}, command {cmd}");
-    let flag = super::seams::shell_command_flag(shell);
+    let words = crate::world_shell::line_words(cmd);
+    let mut command = std::process::Command::new(&words[0]);
+    command
+        .args(&words[1..])
+        .env("SHELL", crate::world_shell::link());
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        let argv0 = super::start::shell_argv0(shell, login);
-        let err = std::process::Command::new(shell)
-            .arg0(argv0)
-            .args([flag.as_str(), cmd])
-            .env("SHELL", shell)
-            .exec();
+        let err = command.exec();
         super::log::fatal(&format!("execl failed: {err}"));
     }
     #[cfg(windows)]
     {
-        let _ = login;
-        use std::os::windows::process::CommandExt;
-        let line = format!("\"{shell}\" {flag} {cmd}");
-        let _ = std::process::Command::new(shell)
-            .raw_arg(format!("{flag} {cmd}"))
-            .status();
-        let _ = line;
-        std::process::exit(0);
+        let code = command.status().map_or(1, |s| s.code().unwrap_or(1));
+        std::process::exit(code);
     }
 }
 

@@ -769,20 +769,6 @@ pub fn resident_menu_over(core: &Core, job: u32) -> u32 {
 /// _PATH_DEFPATH.
 pub const PATH_DEFPATH: &str = if cfg!(windows) { "" } else { "/usr/bin:/bin" };
 
-/// _PATH_BSHELL.
-pub fn default_shell() -> &'static str {
-    if cfg!(windows) {
-        "cmd.exe"
-    } else {
-        "/bin/sh"
-    }
-}
-
-/// checkshell (tmux.c): a usable default-shell.
-pub fn checkshell(shell: &str) -> bool {
-    crate::server::start::check_shell(shell)
-}
-
 /// find_home (tmux.c).
 pub fn find_home() -> Option<String> {
     let get = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
@@ -862,16 +848,6 @@ pub fn argv_to_cmdline(argv: &[String]) -> String {
     out
 }
 
-/// win32_shell_command_flag: cmd takes /c, the rest -c.
-pub fn shell_command_flag(shell: &str) -> &'static str {
-    let name = shell.rsplit(['\\', '/']).next().unwrap_or(shell);
-    if name.eq_ignore_ascii_case("cmd") || name.eq_ignore_ascii_case("cmd.exe") {
-        "/c"
-    } else {
-        "-c"
-    }
-}
-
 /// spawn_win32_error / fork failed: why a program couldn't start.
 pub fn start_error(program: &str, e: &std::io::Error) -> String {
     if cfg!(windows) {
@@ -904,31 +880,16 @@ pub fn spawn_set_argv0(spawn: &mut ordos_platform::process::Spawn, argv0: &str) 
 pub fn job_spawn(
     cmd: &Option<String>,
     argv: &[String],
-    shell: &str,
     cwd: Option<String>,
     env: std::collections::BTreeMap<String, String>,
 ) -> ordos_platform::process::Spawn {
-    let (program, args, command_line) = match cmd {
-        Some(c) if cfg!(windows) => (
-            shell.to_string(),
-            Vec::new(),
-            Some(format!("\"{shell}\" {} {c}", shell_command_flag(shell))),
-        ),
-        Some(c) => (shell.to_string(), vec!["-c".to_string(), c.clone()], None),
-        None if cfg!(windows) => (
-            argv.first().cloned().unwrap_or_default(),
-            argv.get(1..).unwrap_or(&[]).to_vec(),
-            Some(argv_to_cmdline(argv)),
-        ),
-        None => (
-            argv.first().cloned().unwrap_or_default(),
-            argv.get(1..).unwrap_or(&[]).to_vec(),
-            None,
-        ),
-    };
+    // A command line runs in the world's shell (ORD-109).
+    let line = cmd.as_deref().map(crate::world_shell::line_words);
+    let argv = line.as_deref().unwrap_or(argv);
+    let command_line = cfg!(windows).then(|| argv_to_cmdline(argv));
     ordos_platform::process::Spawn {
-        program: program.into(),
-        args,
+        program: argv.first().cloned().unwrap_or_default().into(),
+        args: argv.get(1..).unwrap_or(&[]).to_vec(),
         cwd: cwd.map(Into::into),
         env,
         hidden: true,
@@ -1004,13 +965,6 @@ mod tests {
         assert_eq!(w(&["a\"b"]), "\"a\\\"b\"");
         assert_eq!(w(&["c:\\x y\\"]), "\"c:\\x y\\\\\"");
         assert_eq!(w(&["c:\\x\\y"]), "c:\\x\\y");
-    }
-
-    #[test]
-    fn shell_flags() {
-        assert_eq!(shell_command_flag("C:\\Windows\\System32\\cmd.exe"), "/c");
-        assert_eq!(shell_command_flag("CMD"), "/c");
-        assert_eq!(shell_command_flag("pwsh.exe"), "-c");
     }
 
     #[test]

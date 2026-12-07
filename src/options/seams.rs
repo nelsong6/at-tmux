@@ -41,11 +41,6 @@ pub fn style_parses(text: &str) -> bool {
     crate::screen::style::style_parses(text)
 }
 
-/// Is a shell usable as default-shell (S6: tmux.c checkshell)?
-pub fn check_shell(shell: &str) -> bool {
-    crate::server::start::check_shell(shell)
-}
-
 /// Commands from text a person or config file gave (S5: cmd_parse_from_string, now words to
 /// typed requests). Empty text is no commands, without asking the parser.
 pub fn parse_commands(text: &str) -> Result<Commands, String> {

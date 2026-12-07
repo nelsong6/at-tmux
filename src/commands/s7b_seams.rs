@@ -569,17 +569,6 @@ pub fn print_data(item: &mut Item, data: &[u8]) {
     item.print(&String::from_utf8_lossy(data));
 }
 
-/// checkshell.
-pub fn check_shell(core: &Core, shell: &str) -> bool {
-    let _ = core;
-    crate::server::start::check_shell(shell)
-}
-
-/// _PATH_BSHELL, the shell used when default-shell is unusable.
-pub fn default_shell() -> &'static str {
-    crate::server::start::PATH_BSHELL
-}
-
 // ------------------------------------------------------------------ S8b: status, menus, popups
 
 /// status_message_set.

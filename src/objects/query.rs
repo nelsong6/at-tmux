@@ -129,13 +129,8 @@ pub fn pane_shell_words(core: &Core, id: PaneId) -> Option<Vec<String>> {
     if wp.words.len() != 1 {
         return None;
     }
-    let shell = wp.shell.clone()?;
-    let flag = if cfg!(windows) {
-        needs::shell_command_flag(&shell).to_string()
-    } else {
-        "-c".to_string()
-    };
-    Some(vec![shell, flag, wp.words[0].clone()])
+    wp.shell.as_ref()?;
+    Some(crate::world_shell::line_words(&wp.words[0]))
 }
 
 /// pane_line_register: the registry's hook (S0's `registry.pane_line`).

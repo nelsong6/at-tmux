@@ -987,9 +987,6 @@ fn from_string_check(entry: Option<&OptionEntry>, value: &str) -> Result<(), Str
     let Some(entry) = entry else {
         return Ok(());
     };
-    if entry.name == "default-shell" && !seams::check_shell(value) {
-        return Err(format!("not a suitable shell: {value}"));
-    }
     if let Some(pattern) = entry.pattern {
         if !crate::objects::fnmatch(pattern, value, false) {
             return Err(format!("value is invalid: {value}"));
