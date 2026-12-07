@@ -1,23 +1,24 @@
-# The sessions piece (ORD-23, docs/split/interfaces.md 5.1): tmux's core and the
-# sessions files, whose C sits at the repository's root (the folder that stays
-# ordos/sessions when the others move out); this folder holds only its crate. It
-# publishes the core's public headers (include/ordos) and, for requests' glue.c only,
-# its private folder (ORDOS_EXCEPTION_REQUESTS_GLUE, 5.1a rule 4).
 [package]
 name = "ordos-sessions"
-version = "0.1.6"
+version = "0.2.0"
+description = "ordos's sessions piece: tmux's core in Rust (sessions, tabs, panes, clients, the screen, commands, options, formats, restore), with the world's built-ins as compiled handlers"
 edition = "2021"
 license = "ISC"
-description = "ordos's sessions piece: tmux's core, compiled from C, with utf8proc"
 publish = false
-links = "ordos-sessions"
-build = "build.rs"
+autotests = false
+autobenches = false
 
 [lib]
-path = "lib.rs"
+test = false
+doctest = false
 
 [dependencies]
 ordos-platform = { git = "https://forgejo.romaine.life/ordos/platform" }
+at-language = { git = "https://forgejo.romaine.life/ordos/language" }
+uniseg = { git = "https://forgejo.romaine.life/ordos/uniseg" }
+logline = { git = "https://forgejo.romaine.life/ordos/logline" }
+prost = { version = "0.14" }
+regex = { version = "1" }
 
-[build-dependencies]
-ordos-build = { git = "https://forgejo.romaine.life/ordos/platform" }
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
