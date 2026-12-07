@@ -109,7 +109,7 @@ fn parse(
 /// A folder's record, which lives only inside that build's ordos.exe (ordos.md 6.1, kb
 /// ordos-no-generated-json-files), asked with `version --record`; `own` is this build's, for its
 /// own folder. A folder whose ordos.exe gives none has no record, so its roles count as changed.
-pub(crate) fn record_of(folder: &Path, own: &str) -> Option<Value> {
+pub fn record_of(folder: &Path, own: &str) -> Option<Value> {
     let me = std::env::current_exe().ok();
     let text = if me.as_deref().and_then(Path::parent) == Some(folder) {
         own.to_string()

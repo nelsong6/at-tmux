@@ -2,7 +2,7 @@
 //! ordos a command acts on when it names none, and printing a command's answer.
 
 /// The world a person's own window shows.
-const HOME_WORLD: &str = "at";
+pub const HOME_WORLD: &str = "at";
 
 /// The ordos a command acts on when it names none (`move`, `version`, `processes`): the one
 /// it runs in, which the environment names (`ORDOS`, which every ordos gives what it starts),
@@ -36,4 +36,27 @@ pub fn reader_gone(e: std::io::Error) -> ! {
     }
     eprintln!("ordos: writing the answer: {e}");
     std::process::exit(1)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_command_acts_on_the_ordos_it_runs_in() {
+        use at_language::transport::ordos_address;
+        let listening = || vec!["at".to_string(), "t1".to_string()];
+        // ORDOS as a replicant's world writes it (on Windows the pipe's bare name, as in
+        // proofs-5's ordos-upstairspc-t1,32096,-1)
+        let inside = format!("{},32096,-1", ordos_address("t1"));
+        assert_eq!(
+            super::own_world_from(&inside, listening),
+            Ok("t1".to_string())
+        );
+        assert_eq!(super::own_world_from("", listening), Ok("at".to_string()));
+        assert_eq!(
+            super::own_world_from("tmux-someone-at,1,0", listening),
+            Ok("at".to_string())
+        );
+        let gone = format!("{},1,0", ordos_address("gone"));
+        assert!(super::own_world_from(&gone, listening).is_err());
+    }
 }
