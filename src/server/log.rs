@@ -1,6 +1,7 @@
 //! The logs (log.c): `-v`'s debug log, `ordos-<role>-<pid>.log` in the folder the role
 //! started in, and the sessions log every server and client writes through logline
-//! (ORDOS_LOG's file, else `sessions.log` in the world's folder; AHT-204).
+//! (ORDOS_LOG's file, else the log the world hands the sessions role, `logs\sessions\` in
+//! the world's folder; kb world-owns-every-log, AHT-204).
 //!
 //! The debug log is process-wide, as in the C: [`debug`] is cheap when it's off. An error
 //! line is told to the core's listeners (ErrorLogged) at the end of the loop pass that
@@ -71,9 +72,14 @@ fn is_flight_log(name: &str) -> bool {
     digits != 0 && matches!(&rest[digits..], ".log" | ".log.1")
 }
 
-/// The sessions log: ORDOS_LOG's file, else sessions.log in the world's folder.
+/// The sessions log: ORDOS_LOG's file (a replicant's records, a test's), else the log ordos.exe
+/// handed this process (kb world-owns-every-log), else, run without the launcher, sessions.log
+/// in the world's folder.
 fn record_open() -> Option<logline::Logger> {
     if let Some(file) = std::env::var_os("ORDOS_LOG").filter(|f| !f.is_empty()) {
+        return Some(logline::Logger::open_file(file));
+    }
+    if let Some(file) = logline::handed() {
         return Some(logline::Logger::open_file(file));
     }
     let dir = super::start::ordos_dir(None)?;
