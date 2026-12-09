@@ -65,47 +65,6 @@ void sessions_needs_window_status_seen(struct sessions_core *core) {
     (void)core;
 }
 
-// --- Chunk 13: copy mode -------------------------------------------------------------------------
-
-bool sessions_copy_current_offset(const struct sessions_core *core, uint32_t pane, uint32_t *offset, uint32_t *size) {
-    (void)core;
-    (void)pane;
-    (void)offset;
-    (void)size;
-    fault("sessions_copy_current_offset: unported (chunk 13)");
-}
-
-void sessions_copy_drag_timer(struct sessions_core *core, uint32_t pane) {
-    (void)core;
-    (void)pane;
-    fault("sessions_copy_drag_timer: unported (chunk 13)");
-}
-
-void sessions_view_mode_enter(struct sessions_core *core, uint32_t pane) {
-    (void)core;
-    (void)pane;
-    fault("sessions_view_mode_enter: unported (chunk 13)");
-}
-
-void sessions_view_mode_add(struct sessions_core *core, uint32_t pane, bool parse, str line) {
-    (void)core;
-    (void)pane;
-    (void)parse;
-    (void)line;
-    fault("sessions_view_mode_add: unported (chunk 13)");
-}
-
-bool sessions_copy_text_at(const struct sessions_core *core, uint32_t pane, uint32_t x, uint32_t y,
-                           enum sessions_copy_text what, struct buf *out) {
-    (void)core;
-    (void)pane;
-    (void)x;
-    (void)y;
-    (void)what;
-    (void)out;
-    fault("sessions_copy_text_at: unported (chunk 13)");
-}
-
 // --- Chunk 14: pipe-pane -------------------------------------------------------------------------
 
 void sessions_channel_flush(struct sessions_core *core) {

@@ -605,12 +605,7 @@ static bool input_pane_kitty(void *self, str data, struct buf *reply) {
                                 reply);
 }
 
-// A pane's OSC 52: screen_write_setselection in a write of its own on the pane's current screen
-// (wp->screen: its base, or a mode's), then pane-set-clipboard.
-static bool input_pane_set_selection(void *self, str flags, str data) {
-    struct input_pane_target *pt = self;
-    struct sessions_core *core = pt->pw.core;
-    uint32_t pane = pt->pw.pane;
+void sessions_input_pane_set_clipboard(struct sessions_core *core, uint32_t pane, str flags, str data) {
     struct sessions_pane *wp = input_pane_wp(core, pane);
     struct input_pane_write pw = {.core = core, .pane = pane};
     bool mode_shows = wp->nmodes != 0;
@@ -630,7 +625,13 @@ static bool input_pane_set_selection(void *self, str flags, str data) {
     if (mode_shows) {
         sessions_screen_drop(&other);
     }
-    sessions_notify_pane(core, "pane-set-clipboard", pane);
+}
+
+// A pane's OSC 52: sessions_input_pane_set_clipboard, then pane-set-clipboard.
+static bool input_pane_set_selection(void *self, str flags, str data) {
+    struct input_pane_target *pt = self;
+    sessions_input_pane_set_clipboard(pt->pw.core, pt->pw.pane, flags, data);
+    sessions_notify_pane(pt->pw.core, "pane-set-clipboard", pt->pw.pane);
     return true;
 }
 

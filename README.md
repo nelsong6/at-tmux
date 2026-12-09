@@ -151,6 +151,17 @@ Chunk 12, the screen interface:
 
 A window client sends no environment.
 
+Chunk 13, copy mode:
+
+- copy and view mode: the mode's data, entering and leaving it, its formats and the move's hand-over
+  of it (`copy`)
+- its drawing: the view, the search marks, the mark and the position indicator (`copy_draw`)
+- moving the cursor by character, word, line, page, paragraph, jump and prompt (`copy_cursor`)
+- the selection, copied to a paste buffer and the clipboard (`copy_select`)
+- searching as text or a regular expression through ix/pcre2-world, and marking every match
+  (`copy_search`)
+- the commands `send-keys -X` runs in it (`copy_commands`)
+
 What the ported chunks call of later ones is a stub in `src/unported.c`, which names the chunk that
 ports it. Most fault. Those in its empty world section answer as a world with no clients, no hooks,
 no log and nothing marked, so the objects run on their own until the chunks that fill it land.

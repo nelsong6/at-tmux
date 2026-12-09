@@ -14,6 +14,8 @@
 struct sessions_client_key;
 struct sessions_core;
 struct sessions_format_tree;
+struct sessions_grid;
+struct sessions_hyperlinks;
 struct sessions_mouse;
 struct sessions_screen;
 struct sessions_style_range;
@@ -34,7 +36,7 @@ enum sessions_copy_text : uint8_t {
 // Copy mode's drag timer's kind (window_copy's drag timer).
 #define SESSIONS_TIMER_COPY_DRAG 25
 
-// --- Unported (chunk 13) ------------------------------------------------------------------------
+// --- Copy and view mode (chunk 13; the rest in sessions/copy.h) --------------------------------
 
 // Copy mode's drag timer fired for a pane (window_copy_drag_timer).
 void sessions_copy_drag_timer(struct sessions_core *core, uint32_t pane);
@@ -46,6 +48,11 @@ bool sessions_copy_current_offset(const struct sessions_core *core, uint32_t pan
 // _hyperlink), appended to out; false for none, or a pane in no such mode.
 bool sessions_copy_text_at(const struct sessions_core *core, uint32_t pane, uint32_t x, uint32_t y,
                            enum sessions_copy_text what, struct buf *out);
+// The word, line or link at a cell of a grid, y counting the history (format_grid_word, _line,
+// _hyperlink), appended to out; false for none. A link is looked up in hl.
+bool sessions_format_grid_text(const struct sessions_core *core, const struct sessions_grid *gd, uint32_t x,
+                               uint32_t y, enum sessions_copy_text what, const struct sessions_hyperlinks *hl,
+                               struct buf *out);
 // A pane put in view mode (window_copy_init_view), and a line added to it (window_copy_add):
 // parse reads its escape sequences.
 void sessions_view_mode_enter(struct sessions_core *core, uint32_t pane);
@@ -73,8 +80,17 @@ enum sessions_mode_action : uint8_t {
     SESSIONS_MODE_NOT_IN_MODE,
 };
 
-// A command sent to a pane's mode (send-keys -X); copy mode's own.
-struct sessions_mode_command;
+// A command sent to a pane's mode (send-keys -X): its words (the command's name first), the count
+// given with -N, and the client, session and mouse event it came with (each nullptr for none).
+struct sessions_mode_command {
+    const str *words;
+    size_t nwords;
+    bool has_count;
+    uint32_t count;
+    const uint32_t *client;
+    const uint32_t *session;
+    const struct sessions_mouse *mouse;
+};
 
 // A mode's functions (struct window_mode). name, key, resize, screen and free are always there;
 // the rest may be nullptr for a mode without them. A mode whose key or command resets it
