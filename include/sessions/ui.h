@@ -48,7 +48,94 @@ bool sessions_copy_text_at(const struct sessions_core *core, uint32_t pane, uint
 void sessions_view_mode_enter(struct sessions_core *core, uint32_t pane);
 void sessions_view_mode_add(struct sessions_core *core, uint32_t pane, bool parse, str line);
 
-// --- Unported (chunk 12) ------------------------------------------------------------------------
+// --- Modes over a pane (struct window_mode) ------------------------------------------------------
+
+// A key sent to a pane's mode (window_mode's key callback): the key without its flags, the mouse
+// event if it is a mouse key, and the client, session and winlink it came from.
+struct sessions_mode_key {
+    platform_key_code key;
+    const struct sessions_mouse *mouse;
+    uint32_t client;
+    const uint32_t *session;
+    const uint32_t *winlink;
+};
+
+// What the caller does after a mode's command.
+enum sessions_mode_action : uint8_t {
+    // The mode stays.
+    SESSIONS_MODE_STAY,
+    // The mode is over: the caller resets it (window_pane_reset_mode).
+    SESSIONS_MODE_LEAVE,
+    // The mode takes no commands ("not in a mode").
+    SESSIONS_MODE_NOT_IN_MODE,
+};
+
+// A command sent to a pane's mode (send-keys -X); copy mode's own.
+struct sessions_mode_command;
+
+// A mode's functions (struct window_mode). name, key, resize, screen and free are always there;
+// the rest may be nullptr for a mode without them. A mode whose key or command resets it
+// (window_pane_reset_mode) is freed by that, so it touches nothing of itself after.
+struct sessions_mode_ops {
+    str name;
+    void (*key)(struct sessions_core *core, struct sessions_mode *mode, const struct sessions_mode_key *key);
+    void (*resize)(struct sessions_mode *mode, uint32_t sx, uint32_t sy);
+    // What the mode draws in place of the pane's screen.
+    const struct sessions_screen *(*screen)(const struct sessions_mode *mode);
+    // Frees the mode's data.
+    void (*free)(struct sessions_mode *mode);
+    // Its timer fired (the clock's second).
+    void (*timer)(struct sessions_core *core, struct sessions_mode *mode);
+    // The key table its keys are looked up in, or false to send them to key.
+    bool (*key_table)(const struct sessions_core *core, const struct sessions_mode *mode, str *out);
+    enum sessions_mode_action (*command)(struct sessions_core *core, struct sessions_mode *mode,
+                                         const struct sessions_mode_command *cmd);
+    // The fields it adds to a format of its pane.
+    void (*formats)(const struct sessions_mode *mode, const struct sessions_core *core,
+                    struct sessions_format_tree *ft);
+    // Its pane's styles changed.
+    void (*style_changed)(struct sessions_core *core, struct sessions_mode *mode);
+    // Draws what a change it couldn't draw at once left (a resize, which has no core).
+    void (*draw)(struct sessions_core *core, struct sessions_mode *mode);
+};
+
+// A pane's mode (struct window_mode_entry): its functions, its data, and the allocator the entry is
+// from.
+struct sessions_mode {
+    const struct sessions_mode_ops *ops;
+    struct allocator *a;
+    void *data;
+};
+
+// A mode entry for ops and data (taken: ops->free frees it), from a.
+struct sessions_mode *sessions_mode_new(struct allocator *a, const struct sessions_mode_ops *ops, void *data);
+
+// Puts a pane in clock mode (window_clock_init); false for no such pane.
+bool sessions_clock_mode_start(struct sessions_core *core, uint32_t pane);
+// The time as the clock shows it for clock-mode-style (0 and 2 twelve-hour, 2 and 3 with seconds),
+// appended to out.
+struct sessions_tm;
+void sessions_clock_text(const struct sessions_tm *tm, int64_t style, struct buf *out);
+// How the clock draws on a screen sx by sy: true with the cells to fill for the large digits
+// (cells from a, ncells long; dropped with ALLOC_DROP(a, *cells, *cap)), or false with where the
+// small text goes (has_small false if it doesn't fit either).
+struct sessions_clock_cell {
+    uint32_t x;
+    uint32_t y;
+};
+struct sessions_clock_layout {
+    bool large;
+    struct sessions_clock_cell *cells;
+    size_t ncells;
+    size_t cap;
+    bool has_small;
+    uint32_t x;
+    uint32_t y;
+};
+void sessions_clock_layout(struct allocator *a, uint32_t sx, uint32_t sy, str tim, struct sessions_clock_layout *out);
+void sessions_clock_layout_drop(struct allocator *a, struct sessions_clock_layout *l);
+
+// --- Chunk 12 -----------------------------------------------------------------------------------
 
 // A status line's timer fired, by its kind (16 to 19).
 void sessions_ui_timer(struct sessions_core *core, uint8_t kind, uint32_t n);

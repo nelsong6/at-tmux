@@ -14,6 +14,7 @@
 #include "sessions/pieces.h"
 #include "sessions/registry.h"
 #include "sessions/server.h"
+#include "sessions/status.h"
 
 #include "platform.h"
 
@@ -53,6 +54,7 @@ struct sessions_core *sessions_core_new(struct allocator *a) {
     core->environment = sessions_environment_new(a);
     core->buffers = sessions_paste_buffers_new(a);
     core->queue = sessions_queue_new(a);
+    core->ui = sessions_ui_state_new(a);
     core->config_finished = false;
     core->start_time = platform_unix_ns();
     return core;
@@ -94,6 +96,8 @@ void sessions_core_drop(struct sessions_core *core) {
         sessions_map_remove_at(&core->server->dead, 0);
         sessions_client_free(core, e.client);
     }
+    // The screen interface's state after the clients, whose end frees their status lines.
+    sessions_ui_state_free(core);
     sessions_objects_state_drop(a, core->objects);
     sessions_server_state_free(core->server);
     sessions_environment_free(a, core->environment);
