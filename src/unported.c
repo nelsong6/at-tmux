@@ -110,6 +110,37 @@ STATUS enum status sessions_needs_pane_read_client_stdin(struct sessions_core *c
 
 // --- Chunk 10: clients and the server's functions --------------------------------------------------
 
+void sessions_client_lost(struct sessions_core *core, uint32_t client) {
+    (void)core;
+    (void)client;
+    fault("sessions_client_lost: unported (chunk 10)");
+}
+
+void sessions_client_set_session(struct sessions_core *core, uint32_t client, const uint32_t *session) {
+    (void)core;
+    (void)client;
+    (void)session;
+    fault("sessions_client_set_session: unported (chunk 10)");
+}
+
+void sessions_client_update_latest(struct sessions_core *core, uint32_t client) {
+    (void)core;
+    (void)client;
+    fault("sessions_client_update_latest: unported (chunk 10)");
+}
+
+void sessions_client_after_resize(struct sessions_core *core, uint32_t client) {
+    (void)core;
+    (void)client;
+    fault("sessions_client_after_resize: unported (chunk 10)");
+}
+
+void sessions_client_set_name(struct sessions_core *core, uint32_t client) {
+    (void)core;
+    (void)client;
+    fault("sessions_client_set_name: unported (chunk 10)");
+}
+
 void sessions_client_unref(struct sessions_core *core, uint32_t client) {
     (void)core;
     (void)client;
@@ -215,6 +246,74 @@ bool sessions_client_tty_started(const struct sessions_client *c) {
 }
 
 // --- Chunk 11: the terminal ------------------------------------------------------------------------
+
+enum status sessions_tty_init(struct sessions_core *core, uint32_t client, struct error *err) {
+    (void)core;
+    (void)client;
+    (void)err;
+    fault("sessions_tty_init: unported (chunk 11)");
+}
+
+void sessions_tty_input(struct sessions_core *core, uint32_t client, str bytes) {
+    (void)core;
+    (void)client;
+    (void)bytes;
+    fault("sessions_tty_input: unported (chunk 11)");
+}
+
+void sessions_tty_resize(struct sessions_core *core, uint32_t client) {
+    (void)core;
+    (void)client;
+    fault("sessions_tty_resize: unported (chunk 11)");
+}
+
+void sessions_tty_set_size(struct sessions_core *core, uint32_t client, uint32_t sx, uint32_t sy, uint32_t xpixel,
+                            uint32_t ypixel) {
+    (void)core;
+    (void)client;
+    (void)sx;
+    (void)sy;
+    (void)xpixel;
+    (void)ypixel;
+    fault("sessions_tty_set_size: unported (chunk 11)");
+}
+
+void sessions_tty_invalidate(struct sessions_core *core, uint32_t client) {
+    (void)core;
+    (void)client;
+    fault("sessions_tty_invalidate: unported (chunk 11)");
+}
+
+void sessions_tty_query_cell_size(struct sessions_core *core, uint32_t client) {
+    (void)core;
+    (void)client;
+    fault("sessions_tty_query_cell_size: unported (chunk 11)");
+}
+
+void sessions_tty_repeat_requests(struct sessions_core *core, uint32_t client, bool force) {
+    (void)core;
+    (void)client;
+    (void)force;
+    fault("sessions_tty_repeat_requests: unported (chunk 11)");
+}
+
+void sessions_tty_start_tty(struct sessions_core *core, uint32_t client) {
+    (void)core;
+    (void)client;
+    fault("sessions_tty_start_tty: unported (chunk 11)");
+}
+
+void sessions_tty_close(struct sessions_core *core, uint32_t client) {
+    (void)core;
+    (void)client;
+    fault("sessions_tty_close: unported (chunk 11)");
+}
+
+void sessions_tty_send_requests(struct sessions_core *core, uint32_t client) {
+    (void)core;
+    (void)client;
+    fault("sessions_tty_send_requests: unported (chunk 11)");
+}
 
 void sessions_tty_update_term(struct sessions_core *core, uint32_t client) {
     (void)core;

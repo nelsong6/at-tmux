@@ -171,6 +171,17 @@ STATUS enum status sessions_needs_pane_read_client_stdin(struct sessions_core *c
 
 // --- Unported (chunk 10) ------------------------------------------------------------------------
 
+// A client gone: its connection closed or bad (server_client_lost).
+void sessions_client_lost(struct sessions_core *core, uint32_t client);
+// A client's session set, nullptr for none (server_client_set_session).
+void sessions_client_set_session(struct sessions_core *core, uint32_t client, const uint32_t *session);
+// A client the latest of its tabs' (server_client_update_latest).
+void sessions_client_update_latest(struct sessions_core *core, uint32_t client);
+// What follows a client's resize: sizes worked out, redrawn.
+void sessions_client_after_resize(struct sessions_core *core, uint32_t client);
+// A client's name from its tty or pid (server_client_set_name).
+void sessions_client_set_name(struct sessions_core *core, uint32_t client);
+
 // Drops a reference to a client; the last frees it (server_client_unref).
 void sessions_client_unref(struct sessions_core *core, uint32_t client);
 
