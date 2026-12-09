@@ -602,7 +602,8 @@ static void cli_write_open(struct cli_client *c, str data) {
     }
     sessions_log_debug("open write file %d %.*s", m.stream, (int)m.path.len, m.path.ptr);
     int32_t error = 0;
-    if (cli_file_find(c, m.stream, nullptr) != nullptr) {
+    // A stream already open, or a descriptor other than a path, stdout or stderr.
+    if (cli_file_find(c, m.stream, nullptr) != nullptr || (m.fd != -1 && m.fd != 1 && m.fd != 2)) {
         error = SESSIONS_EBADF;
     } else if (m.fd == -1) {
         bool append = m.has_flags && (m.flags & SESSIONS_PROTO_O_APPEND) != 0;
@@ -614,10 +615,8 @@ static void cli_write_open(struct cli_client *c, str data) {
         } else {
             error = cli_open_errno(buf_str(&m.path));
         }
-    } else if (m.fd == 1 || m.fd == 2) {
-        cli_file_add(c, (struct cli_file){.stream = m.stream, .kind = m.fd == 1 ? CLI_FILE_STDOUT : CLI_FILE_STDERR});
     } else {
-        error = SESSIONS_EBADF;
+        cli_file_add(c, (struct cli_file){.stream = m.stream, .kind = m.fd == 1 ? CLI_FILE_STDOUT : CLI_FILE_STDERR});
     }
     (void)cli_send_stream_error(SESSIONS_MSG_WRITE_READY, m.stream, error);
     buf_drop(&m.path);
@@ -718,7 +717,8 @@ static void cli_read_open(struct cli_client *c, str data) {
         sessions_log_fatalx(STR("bad MSG_READ_OPEN size"));
     }
     sessions_log_debug("open read file %d %.*s", m.stream, (int)m.path.len, m.path.ptr);
-    if (cli_file_find(c, m.stream, nullptr) != nullptr) {
+    // A stream already open, or a descriptor other than a path or stdin.
+    if (cli_file_find(c, m.stream, nullptr) != nullptr || (m.fd != -1 && m.fd != 0)) {
         (void)cli_send_stream_error(SESSIONS_MSG_READ_DONE, m.stream, SESSIONS_EBADF);
     } else if (m.fd == -1) {
         struct buf bytes;
@@ -734,7 +734,7 @@ static void cli_read_open(struct cli_client *c, str data) {
             (void)cli_send_stream_error(SESSIONS_MSG_READ_DONE, m.stream, cli_open_errno(buf_str(&m.path)));
         }
         buf_drop(&bytes);
-    } else if (m.fd == 0) {
+    } else {
         struct cli_reader *r = ALLOC_ZEROED(alloc_heap(), struct cli_reader, 1);
         r->stream = m.stream;
         cli_file_add(c, (struct cli_file){.reader = r, .stream = m.stream, .kind = CLI_FILE_READING});
@@ -747,8 +747,6 @@ static void cli_read_open(struct cli_client *c, str data) {
             r->thread_done = true;
             (void)cli_send_stream_error(SESSIONS_MSG_READ_DONE, m.stream, SESSIONS_EIO);
         }
-    } else {
-        (void)cli_send_stream_error(SESSIONS_MSG_READ_DONE, m.stream, SESSIONS_EBADF);
     }
     buf_drop(&m.path);
 }

@@ -678,11 +678,11 @@ static void server_signal(struct sessions_core *core, int32_t sig) {
 #endif
         return;
     }
-    case PLATFORM_SIGUSR2:
 #ifndef _WIN32
+    case PLATFORM_SIGUSR2:
         sessions_log_toggle(STR("server"));
-#endif
         return;
+#endif
     default:
         return;
     }
