@@ -125,7 +125,16 @@ Chunk 10:
   pane's end and a session's (`server_fn`)
 - the terminal codes and dialects a window's backend draws with (`draw`)
 
-A client's terminal (chunk 11), its status line, menus and screen redraw (chunk 12) are stubs.
+Chunk 11, the escape-code terminal client (the laptop mirror):
+
+- the built-in terminfo, xterm-256color's capabilities and tparm, compiled in so no machine needs a
+  terminfo database (`terminfo`)
+- a terminal's description from its capabilities, features and overrides (`term`)
+- the named terminal features (`features`)
+- line drawing: the VT100 alternate character set and the border sets (`acs`)
+
+The rest of a client's terminal (chunk 11), its status line, menus and screen redraw (chunk 12)
+are stubs.
 A window client sends no environment.
 
 What the ported chunks call of later ones is a stub in `src/unported.c`, which names the chunk that

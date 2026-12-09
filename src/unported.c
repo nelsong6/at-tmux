@@ -19,13 +19,6 @@
 // hooks, no log and nothing to tell (ORD-253's amendment to rule 3). Each names the chunk
 // that ports it.
 
-// Chunk 11: no terminal is known, so a client sends the server no capabilities.
-bool sessions_tty_term_capabilities(str term, struct platform_buf_list *out) {
-    (void)term;
-    (void)out;
-    return false;
-}
-
 // Chunk 11: no client views the tab.
 void sessions_tty_update_window_offset(struct sessions_core *core, uint32_t tab) {
     (void)core;
@@ -105,11 +98,6 @@ void sessions_tty_timer(struct sessions_core *core, uint8_t kind, uint32_t n) {
 
 void sessions_tty_out_create_log(void) {
     fault("sessions_tty_out_create_log: unported (chunk 11)");
-}
-
-int32_t sessions_tty_features_from_names(const struct platform_buf_list *names) {
-    (void)names;
-    fault("sessions_tty_features_from_names: unported (chunk 11)");
 }
 
 enum status sessions_tty_init(struct sessions_core *core, uint32_t client, struct error *err) {

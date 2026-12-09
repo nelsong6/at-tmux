@@ -143,9 +143,6 @@ void sessions_tty_timer(struct sessions_core *core, uint8_t kind, uint32_t n);
 void sessions_tty_out_create_log(void);
 // The features -T names, as a feature bit set (tty_add_features over the names).
 int32_t sessions_tty_features_from_names(const struct platform_buf_list *names);
-// A terminal's terminfo capabilities as NAME=VALUE strings, for the server that has no terminfo
-// of its own (MSG_IDENTIFY_TERMINFO); false when the terminal is unknown.
-bool sessions_tty_term_capabilities(str term, struct platform_buf_list *out);
 
 // A client's terminal reads terminal-features and terminal-overrides again (tty_update_term).
 void sessions_tty_update_term(struct sessions_core *core, uint32_t client);

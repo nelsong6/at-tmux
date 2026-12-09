@@ -20,6 +20,7 @@
 #include "sessions/proto.h"
 #include "sessions/server.h"
 #include "sessions/start.h"
+#include "sessions/term.h"
 #include "sessions/tty.h"
 #include "sessions/world_shell.h"
 
@@ -1119,10 +1120,9 @@ static void cli_send_identify(const struct cli_client *c, const struct sessions_
     if (terminal && term.len > 0) {
         struct platform_buf_list caps;
         platform_buf_list_init(&caps, alloc_heap());
-        if (sessions_tty_term_capabilities(buf_str(&term), &caps)) {
-            for (size_t i = 0; i < caps.len; i++) {
-                cli_send_c_string(SESSIONS_MSG_IDENTIFY_TERMINFO, buf_str(&caps.items[i]));
-            }
+        sessions_term_read_list(buf_str(&term), &caps);
+        for (size_t i = 0; i < caps.len; i++) {
+            cli_send_c_string(SESSIONS_MSG_IDENTIFY_TERMINFO, buf_str(&caps.items[i]));
         }
         platform_buf_list_drop(&caps);
     }
