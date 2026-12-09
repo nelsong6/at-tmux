@@ -89,6 +89,12 @@ void sessions_client_free(struct sessions_core *core, struct sessions_client *c)
     buf_drop(&c->path);
     sessions_map_drop(&c->tab_sizes);
     sessions_pieces_drop(a, &c->parts);
+    for (size_t i = 0; i < c->keys_len; i++) {
+        buf_drop(&c->keys[i].buf);
+    }
+    if (c->keys != nullptr) {
+        ALLOC_DROP(a, c->keys, c->keys_cap);
+    }
     ALLOC_DROP(a, c, 1);
 }
 

@@ -1,6 +1,7 @@
 // What the ported chunks call of the ones not ported yet: each stub has its real signature and
 // names its chunk. Most fault; those in the empty world answer as a world with nothing in it. A
 // chunk that ports one deletes its stub here.
+#include "sessions/client.h"
 #include "sessions/command.h"
 #include "sessions/format.h"
 #include "sessions/input.h"
@@ -109,6 +110,32 @@ STATUS enum status sessions_needs_pane_read_client_stdin(struct sessions_core *c
 }
 
 // --- Chunk 10: clients and the server's functions --------------------------------------------------
+
+void sessions_client_report_theme(struct sessions_core *core, uint32_t client, enum sessions_theme theme) {
+    (void)core;
+    (void)client;
+    (void)theme;
+    fault("sessions_client_report_theme: unported (chunk 10)");
+}
+
+void sessions_client_clear_overlay(struct sessions_core *core, uint32_t client) {
+    (void)core;
+    (void)client;
+    fault("sessions_client_clear_overlay: unported (chunk 10)");
+}
+
+void sessions_server_status_client(struct sessions_core *core, uint32_t client) {
+    (void)core;
+    (void)client;
+    fault("sessions_server_status_client: unported (chunk 10)");
+}
+
+platform_key_code sessions_client_check_mouse(struct sessions_core *core, uint32_t client, struct sessions_client_key *event) {
+    (void)core;
+    (void)client;
+    (void)event;
+    fault("sessions_client_check_mouse: unported (chunk 10)");
+}
 
 void sessions_client_lost(struct sessions_core *core, uint32_t client) {
     (void)core;
@@ -402,6 +429,51 @@ void sessions_tty_query_clipboard(struct sessions_core *core, uint32_t client) {
 }
 
 // --- Chunk 12: the status line ---------------------------------------------------------------------
+
+bool sessions_status_message_active(const struct sessions_core *core, uint32_t client) {
+    (void)core;
+    (void)client;
+    fault("sessions_status_message_active: unported (chunk 12)");
+}
+
+bool sessions_status_message_ignore_keys(const struct sessions_core *core, uint32_t client) {
+    (void)core;
+    (void)client;
+    fault("sessions_status_message_ignore_keys: unported (chunk 12)");
+}
+
+void sessions_status_message_clear(struct sessions_core *core, uint32_t client) {
+    (void)core;
+    (void)client;
+    fault("sessions_status_message_clear: unported (chunk 12)");
+}
+
+bool sessions_status_prompt_active(const struct sessions_core *core, uint32_t client) {
+    (void)core;
+    (void)client;
+    fault("sessions_status_prompt_active: unported (chunk 12)");
+}
+
+int sessions_status_prompt_key(struct sessions_core *core, uint32_t client, platform_key_code key) {
+    (void)core;
+    (void)client;
+    (void)key;
+    fault("sessions_status_prompt_key: unported (chunk 12)");
+}
+
+int sessions_overlay_key(struct sessions_core *core, uint32_t client, const struct sessions_client_key *event) {
+    (void)core;
+    (void)client;
+    (void)event;
+    fault("sessions_overlay_key: unported (chunk 12)");
+}
+
+bool sessions_pane_mode_key_table(const struct sessions_core *core, uint32_t pane, struct buf *out) {
+    (void)core;
+    (void)pane;
+    (void)out;
+    fault("sessions_pane_mode_key_table: unported (chunk 12)");
+}
 
 void sessions_status_prompt_load_history(struct sessions_core *core) {
     (void)core;

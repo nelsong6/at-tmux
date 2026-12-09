@@ -57,6 +57,23 @@ struct sessions_client_tab_size {
     uint32_t sy;
 };
 
+// A key or mouse event from a client's terminal (the Rust's KeyEvent): a paste's bytes with it.
+struct sessions_client_key {
+    platform_key_code key;
+    struct sessions_mouse m;
+    struct buf buf;
+};
+
+// The client's timers (SESSIONS_SOURCE_TIMER's timer_kind).
+#define SESSIONS_TIMER_CLIENT_REPEAT 0x60
+#define SESSIONS_TIMER_CLIENT_CLICK 0x61
+#define SESSIONS_TIMER_CLIENT_HOLD 0x62
+#define SESSIONS_TIMER_CLIENT_OVERLAY 0x63
+#define SESSIONS_TIMER_CLIENT_TIDY 0x64
+#define SESSIONS_TIMER_CLIENT_PANE_RESIZE 0x65
+#define SESSIONS_TIMER_CLIENT_REDRAW 0x66
+#define SESSIONS_TIMER_CLIENT_ACCEPT 0x67
+
 struct sessions_client {
     uint32_t id;
     struct buf name;
@@ -134,6 +151,10 @@ struct sessions_client {
     struct sessions_map tab_sizes;
     // Each piece's own state for this client, by type.
     struct sessions_pieces parts;
+    // The events its queued key callbacks take, in order (server.key_events).
+    struct sessions_client_key *keys;
+    size_t keys_len;
+    size_t keys_cap;
 };
 
 // A new client (server_client_create): in the core's map, in the root key table, with the

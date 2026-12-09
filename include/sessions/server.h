@@ -12,7 +12,9 @@
 #include "sessions/map.h"
 
 #include "platform/file.h"
+#include "platform/keys.h"
 
+struct sessions_client_key;
 struct sessions_core;
 struct sessions_client;
 struct sessions_item;
@@ -170,6 +172,15 @@ STATUS enum status sessions_needs_pane_read_client_stdin(struct sessions_core *c
                                                          struct error *err);
 
 // --- Unported (chunk 10) ------------------------------------------------------------------------
+
+// A theme the client's terminal reported (server_client_report_theme).
+void sessions_client_report_theme(struct sessions_core *core, uint32_t client, enum sessions_theme theme);
+// A client's overlay gone (server_client_clear_overlay).
+void sessions_client_clear_overlay(struct sessions_core *core, uint32_t client);
+// A client's status line drawn again (server_status_client).
+void sessions_server_status_client(struct sessions_core *core, uint32_t client);
+// The mouse key a mouse event is (server_client_check_mouse): PLATFORM_KEYC_UNKNOWN for none.
+platform_key_code sessions_client_check_mouse(struct sessions_core *core, uint32_t client, struct sessions_client_key *event);
 
 // A client gone: its connection closed or bad (server_client_lost).
 void sessions_client_lost(struct sessions_core *core, uint32_t client);
