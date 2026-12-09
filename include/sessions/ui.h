@@ -131,6 +131,9 @@ struct sessions_mode *sessions_mode_new(struct allocator *a, const struct sessio
 
 // Puts a pane in clock mode (window_clock_init); false for no such pane.
 bool sessions_clock_mode_start(struct sessions_core *core, uint32_t pane);
+// Whether a big digit's cell (row and column, 0 to 4) is filled, as the clock draws it
+// (window_clock_table); false past 9.
+bool sessions_clock_digit(uint32_t digit, uint32_t row, uint32_t col);
 // The time as the clock shows it for clock-mode-style (0 and 2 twelve-hour, 2 and 3 with seconds),
 // appended to out.
 struct sessions_tm;

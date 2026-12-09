@@ -1,10 +1,15 @@
-// The pane, tab, layout and bar commands (commands/s7a_run_tests.rs and the unit tests of
-// commands/tab.rs, layout.rs and pane.rs): each command run by its entry, as the queue runs it, on
-// a test world with no programs, its output and the core's state checked against the C's.
+// The pane, tab, layout and bar commands (commands/s7a_run_tests.rs, mod.rs's registration test and
+// the unit tests of commands/tab.rs, layout.rs and pane.rs): each command run by its entry, as the
+// queue runs it, on a test world with no programs, its output and the core's state checked against
+// the C's.
 #include <ammon_test.h>
 
 #include "command_world.h"
 #include "sessions/commands.h"
+#include "sessions/grid.h"
+#include "sessions/paste.h"
+#include "sessions/registry.h"
+#include "sessions/screen.h"
 #include "sessions/server.h"
 
 // One session "one" ($1) with tab @1 at index 1 (%1 %2 %3, 26 wide at 0, 27 and 54) and tab @2
@@ -414,4 +419,318 @@ TEST(a_program_keep_is_remain_on_exit) {
     CHECK_STR_EQ(p.options[0].value, STR("relaunch"));
     sessions_command_program_drop(a, &p);
     lang_free(a, &lang_program_desc, program);
+}
+
+// --- The pane commands ---------------------------------------------------------------------------------
+
+static struct lang_target *pane_target(uint32_t p) {
+    struct allocator *a = alloc_heap();
+    struct lang_target *target = lang_new(a, &lang_target_desc);
+    struct lang_pane_id *id = lang_new(a, &lang_pane_id_desc);
+    id->id = p;
+    lang_target_set_pane(target, id);
+    return target;
+}
+
+TEST(pane_swap_down_trades_with_the_next_pane) {
+    struct sessions_core *core = s7a_world();
+    struct lang_request *r = new_request();
+    struct lang_pane_swap *m = lang_new(alloc_heap(), &lang_pane_swap_desc);
+    m->detached = true;
+    m->down = true;
+    m->target = pane_target(1);
+    lang_request_set_pane_swap(r, m);
+    CHECK(run_only(core, &sessions_cmd_pane_swap, r) == SESSIONS_CMD_NORMAL);
+    CHECK(panes_are(core, 1, 2, 1, 3));
+    CHECK_EQ(sessions_core_pane(core, 1)->xoff, 27);
+    CHECK_EQ(sessions_core_pane(core, 2)->xoff, 0);
+    // -d: the active pane's place is taken by the other, which becomes active.
+    const struct sessions_tab *w = sessions_core_tab(core, 1);
+    CHECK(w->has_active);
+    CHECK_EQ(w->active, 2);
+    sessions_core_drop(core);
+}
+
+TEST(pane_capture_puts_the_screen_in_a_buffer) {
+    struct sessions_core *core = s7a_world();
+    struct allocator *a = alloc_heap();
+    struct sessions_pane *wp = sessions_core_pane(core, 1);
+    sessions_screen_drop(&wp->base);
+    sessions_screen_init(&wp->base, wp->a, 10, 2, 0);
+    sessions_grid_set_cells(&wp->base.grid, 0, 0, &sessions_grid_default_cell, STR("hello   "));
+
+    struct lang_request *r = new_request();
+    struct lang_pane_capture *m = lang_new(a, &lang_pane_capture_desc);
+    m->target = pane_target(1);
+    m->has_buffer = true;
+    m->buffer = lang_str_copy(a, STR("cap"));
+    lang_request_set_pane_capture(r, m);
+    CHECK(run_only(core, &sessions_cmd_pane_capture, r) == SESSIONS_CMD_NORMAL);
+    // Each line trimmed, ending in a newline.
+    const struct sessions_paste_buffer *pb = sessions_paste_get(core->buffers, STR("cap"));
+    CHECK(pb != nullptr);
+    if (pb != nullptr) {
+        CHECK_STR_EQ(buf_str(&pb->data), STR("hello\n\n"));
+    }
+
+    r = new_request();
+    m = lang_new(a, &lang_pane_capture_desc);
+    m->target = pane_target(1);
+    m->alternate = true;
+    lang_request_set_pane_capture(r, m);
+    enum sessions_cmd_result result;
+    struct sessions_item *item = run(core, &sessions_cmd_pane_capture, r, &result);
+    CHECK(result == SESSIONS_CMD_ERROR);
+    const char *const want[] = {"error: no alternate screen"};
+    CHECK(out_is(item, want, 1));
+    sessions_item_free(item);
+    sessions_core_drop(core);
+}
+
+TEST(pane_join_refuses_the_same_pane) {
+    struct sessions_core *core = s7a_world();
+    struct lang_request *r = new_request();
+    struct lang_pane_join *m = lang_new(alloc_heap(), &lang_pane_join_desc);
+    m->source = pane_target(1);
+    m->target = pane_target(1);
+    lang_request_set_pane_join(r, m);
+    enum sessions_cmd_result result;
+    struct sessions_item *item = run(core, &sessions_cmd_pane_join, r, &result);
+    CHECK(result == SESSIONS_CMD_ERROR);
+    const char *const want[] = {"error: source and target panes must be different"};
+    CHECK(out_is(item, want, 1));
+    sessions_item_free(item);
+    sessions_core_drop(core);
+}
+
+TEST(pane_select_marks_and_clears_the_mark) {
+    struct sessions_core *core = s7a_world();
+    sessions_server_set_marked(core, 1, 1, 1);
+    uint32_t marked;
+    CHECK(sessions_server_marked_pane(core, &marked));
+    struct lang_request *r = new_request();
+    struct lang_pane_select *m = lang_new(alloc_heap(), &lang_pane_select_desc);
+    m->target = pane_target(1);
+    m->clear_mark = true;
+    lang_request_set_pane_select(r, m);
+    CHECK(run_only(core, &sessions_cmd_pane_select, r) == SESSIONS_CMD_NORMAL);
+    CHECK(!sessions_server_marked_pane(core, &marked));
+    sessions_core_drop(core);
+}
+
+static struct lang_request *input_request(uint32_t p, bool disable) {
+    struct lang_request *r = new_request();
+    struct lang_pane_select *m = lang_new(alloc_heap(), &lang_pane_select_desc);
+    m->target = pane_target(p);
+    m->disable_input = disable;
+    m->enable_input = !disable;
+    lang_request_set_pane_select(r, m);
+    return r;
+}
+
+TEST(pane_select_disables_and_enables_input) {
+    struct sessions_core *core = s7a_world();
+    (void)run_only(core, &sessions_cmd_pane_select, input_request(2, true));
+    CHECK((sessions_core_pane(core, 2)->flags & SESSIONS_PANE_INPUTOFF) != 0);
+    (void)run_only(core, &sessions_cmd_pane_select, input_request(2, false));
+    CHECK((sessions_core_pane(core, 2)->flags & SESSIONS_PANE_INPUTOFF) == 0);
+    sessions_core_drop(core);
+}
+
+static struct lang_request *last_request(uint32_t t) {
+    struct lang_request *r = new_request();
+    struct lang_pane_last *m = lang_new(alloc_heap(), &lang_pane_last_desc);
+    m->target = tab_target(t);
+    lang_request_set_pane_last(r, m);
+    return r;
+}
+
+TEST(pane_last_with_two_panes_and_no_history_takes_the_other) {
+    struct sessions_core *core = s7a_world();
+    world_tab(core, 1, 3, 3, "pair", 7, 2);
+    CHECK(run_only(core, &sessions_cmd_pane_last, last_request(3)) == SESSIONS_CMD_NORMAL);
+    const struct sessions_tab *w = sessions_core_tab(core, 3);
+    CHECK(w->has_active);
+    CHECK_EQ(w->active, 8);
+    // With three and no history there is none.
+    enum sessions_cmd_result result;
+    struct sessions_item *item = run(core, &sessions_cmd_pane_last, last_request(1), &result);
+    const char *const want[] = {"error: no last pane"};
+    CHECK(out_is(item, want, 1));
+    sessions_item_free(item);
+    sessions_core_drop(core);
+}
+
+static void range_is(const struct sessions_capture_lines *l, uint32_t top, uint32_t bottom) {
+    uint32_t t;
+    uint32_t b;
+    sessions_capture_range(l, 100, 24, &t, &b);
+    CHECK_EQ(t, top);
+    CHECK_EQ(b, bottom);
+}
+
+TEST(capture_range_is_capture_panes) {
+    // No -S/-E: the visible screen.
+    range_is(&(struct sessions_capture_lines){0}, 100, 123);
+    range_is(&(struct sessions_capture_lines){.has_start = true, .start = -10, .has_end = true, .end = 5}, 90, 105);
+    // Further back than the history is its start; past the screen its end.
+    range_is(&(struct sessions_capture_lines){.has_start = true, .start = -1000, .has_end = true, .end = 1000}, 0,
+             123);
+    // -S - and -E -, and a range given backwards.
+    range_is(&(struct sessions_capture_lines){.start_all = true, .end_all = true}, 0, 123);
+    range_is(&(struct sessions_capture_lines){.has_start = true, .start = 5, .has_end = true, .end = -5}, 95, 105);
+}
+
+static void pending_is(str in, bool escape, str want) {
+    struct buf out;
+    buf_init(&out, alloc_heap());
+    sessions_capture_pending(in, escape, &out);
+    CHECK_STR_EQ(buf_str(&out), want);
+    buf_drop(&out);
+}
+
+TEST(pending_bytes_escape_as_octal) {
+    pending_is(STR(""), true, STR(""));
+    pending_is(STR("a\x1b[1m\\"), false, STR("a\x1b[1m\\"));
+    pending_is(STR("a\x1b[\\\xe9"), true, STR("a\\033[\\134\\351"));
+}
+
+TEST(display_keys_pick_digits_and_letters) {
+    uint32_t index;
+    CHECK(sessions_display_key_index('0', &index));
+    CHECK_EQ(index, 0);
+    CHECK(sessions_display_key_index('9', &index));
+    CHECK_EQ(index, 9);
+    CHECK(sessions_display_key_index('a', &index));
+    CHECK_EQ(index, 10);
+    CHECK(sessions_display_key_index('z', &index));
+    CHECK_EQ(index, 35);
+    CHECK(!sessions_display_key_index('A', &index));
+    // A modifier (Meta, the platform's bit) takes the key away.
+    CHECK(!sessions_display_key_index(PLATFORM_KEYC_META | 'a', &index));
+}
+
+static bool pane_numbers_eight(uint32_t digit, uint32_t row, uint32_t col) {
+    (void)digit;
+    (void)row;
+    (void)col;
+    return true;
+}
+
+static bool number_is(const struct sessions_pane_number *n, bool block, uint32_t x, uint32_t y, const char *text) {
+    return n->block == block && n->x == x && n->y == y && str_eq((str){n->text, n->len}, str_from(text));
+}
+
+TEST(pane_numbers_lay_out_as_the_c_draws_them) {
+    struct allocator *a = alloc_heap();
+    struct sessions_pane_view view = {.sx = 80, .sy = 24, .statuslines = 1};
+    struct sessions_pane_numbers ops = {0};
+    // A small pane: the number and its letter in text at the middle.
+    sessions_pane_number_cells(a, 12, 0, 0, 8, 4, &view, pane_numbers_eight, &ops);
+    CHECK(ops.len == 1 && number_is(&ops.items[0], false, 4 - 4 / 2, 2, "12 c"));
+    sessions_pane_numbers_drop(a, &ops);
+    // Too narrow even for the number.
+    sessions_pane_number_cells(a, 123, 0, 0, 2, 4, &view, pane_numbers_eight, &ops);
+    CHECK_EQ(ops.len, 0);
+    sessions_pane_numbers_drop(a, &ops);
+    // A big pane: 5x5 blocks per digit, the size top right, no letter for pane 3.
+    sessions_pane_number_cells(a, 3, 0, 0, 40, 12, &view, pane_numbers_eight, &ops);
+    size_t blocks = 0;
+    for (size_t i = 0; i < ops.len; i++) {
+        blocks += ops.items[i].block ? 1 : 0;
+    }
+    CHECK_EQ(blocks, 25);
+    CHECK(ops.len != 0 && number_is(&ops.items[ops.len - 1], false, 40 - 5, 0, "40x12"));
+    sessions_pane_numbers_drop(a, &ops);
+    // A status line on top moves it down; a pane out of view draws nothing. The C counts the space
+    // before a letter even with none: "1 " starts a cell left.
+    struct sessions_pane_view top = view;
+    top.statustop = true;
+    sessions_pane_number_cells(a, 1, 0, 0, 8, 4, &top, pane_numbers_eight, &ops);
+    CHECK(ops.len == 1 && number_is(&ops.items[0], false, 3, 3, "1 "));
+    sessions_pane_numbers_drop(a, &ops);
+    sessions_pane_number_cells(a, 1, 100, 0, 8, 4, &view, pane_numbers_eight, &ops);
+    CHECK_EQ(ops.len, 0);
+    sessions_pane_numbers_drop(a, &ops);
+}
+
+static void part_is(uint32_t off, uint32_t size, uint32_t view_off, uint32_t view_size, uint32_t want_o,
+                    uint32_t want_n) {
+    uint32_t o = 0;
+    uint32_t n = 0;
+    CHECK(sessions_visible_part(off, size, view_off, view_size, &o, &n));
+    CHECK_EQ(o, want_o);
+    CHECK_EQ(n, want_n);
+}
+
+TEST(visible_parts_clip_to_the_view) {
+    part_is(10, 5, 0, 80, 10, 5);
+    part_is(0, 100, 10, 80, 0, 80);
+    part_is(5, 20, 10, 80, 0, 15);
+    part_is(85, 20, 10, 80, 75, 5);
+    uint32_t o;
+    uint32_t n;
+    CHECK(!sessions_visible_part(90, 5, 10, 80, &o, &n));
+}
+
+TEST(adopted_screens_end_lines_in_cr_lf) {
+    struct buf out;
+    buf_init(&out, alloc_heap());
+    sessions_adopt_screen_bytes(STR("a\nb\n"), &out);
+    CHECK_STR_EQ(buf_str(&out), STR("a\r\nb\r\n"));
+    buf_drop(&out);
+}
+
+TEST(templates_name_select_or_a_handler) {
+    str name;
+    CHECK(!sessions_display_handler(STR(""), &name));
+    CHECK(!sessions_display_handler(STR("pane select -t %%"), &name));
+    CHECK(sessions_display_handler(STR("handler swap-with"), &name));
+    CHECK_STR_EQ(name, STR("swap-with"));
+}
+
+// Whether s7a registers a language command: every pane, tab, layout and bar command but `tab find`
+// and `tab set-status`, and session close and copy-name.
+static bool s7a_wants(str name) {
+    if (str_eq(name, STR("tab find")) || str_eq(name, STR("tab set-status"))) {
+        return false;
+    }
+    if (str_eq(name, STR("session close")) || str_eq(name, STR("session copy-name"))) {
+        return true;
+    }
+    return str_starts_with(name, STR("pane ")) || str_starts_with(name, STR("tab ")) ||
+           str_starts_with(name, STR("layout ")) || str_starts_with(name, STR("bar "));
+}
+
+TEST(s7a_registers_the_languages_pane_tab_layout_and_bar_commands) {
+    struct allocator *a = alloc_heap();
+    struct sessions_registry r;
+    sessions_registry_init(&r, a);
+    struct error err;
+    CHECK(sessions_commands_register_s7a(&r, &err) == status_ok);
+    size_t wanted = 0;
+    struct buf have;
+    buf_init(&have, a);
+    for (size_t i = 0; i < lang_command_count; i++) {
+        str name = str_from(lang_commands[i].name);
+        if (!s7a_wants(name)) {
+            continue;
+        }
+        wanted++;
+        bool found = false;
+        for (size_t k = 0; k < r.commands.len && !found; k++) {
+            const struct sessions_command_entry *e = r.commands.items[k];
+            buf_clear(&have);
+            buf_format(&have, "%s %s", e->noun, e->verb);
+            if (str_eq(buf_str(&have), name)) {
+                found = true;
+                // Each with the language's usage.
+                CHECK_STR_EQ(str_from(e->usage), str_from(lang_commands[i].usage));
+            }
+        }
+        CHECK(found);
+    }
+    buf_drop(&have);
+    CHECK_EQ(r.commands.len, wanted);
+    sessions_registry_drop(&r);
 }

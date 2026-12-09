@@ -171,6 +171,13 @@ Chunk 14, part 1, the tab, layout and bar commands:
   copy-name), toggle-single and list, and pane list (`commands_tab`)
 - layout select, next and previous, and the bar toggles (`commands_layout`)
 
+Chunk 14, part 2, the pane commands:
+
+- pane split, kill, close (and tab close and session close), select, last, swap, join, move,
+  break, resize and respawn (`commands_pane`)
+- pane capture, clear-history, send-keys, send-prefix, copy-mode, clock, display, adopt (Linux)
+  and export (Windows); pane pipe fails, saying it isn't ported (`commands_pane_io`)
+
 What the ported chunks call of later ones is a stub in `src/unported.c`, which names the chunk that
 ports it. Most fault. Those in its empty world section answer as a world with no clients, no hooks,
 no log and nothing marked, so the objects run on their own until the chunks that fill it land.

@@ -159,6 +159,9 @@ uint32_t sessions_pane_tab_id(const struct sessions_pane *p);
 void sessions_pane_add_flags(struct sessions_pane *p, uint32_t flags);
 bool sessions_pane_has_modes(const struct sessions_pane *p);
 struct sessions_colour_palette *sessions_pane_palette(struct sessions_pane *p);
+// Its palette rebuilt from its pane-colours (colour_palette_init and colour_palette_from_option), as
+// when it is made or moves to another tab.
+void sessions_pane_palette_init(struct sessions_core *core, uint32_t pane);
 struct sessions_screen *sessions_pane_base(struct sessions_pane *p);
 
 // `%N`; false when there is no such pane.
