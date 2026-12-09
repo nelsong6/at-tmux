@@ -43,6 +43,7 @@ struct sessions_core *sessions_core_new(struct allocator *a) {
     platform_reactor_init(core->reactor);
     core->pieces = ALLOC(a, struct sessions_pieces, 1);
     sessions_pieces_init(core->pieces);
+    core->objects = sessions_objects_state_new(a);
     core->config_finished = false;
     core->start_time = platform_unix_ns();
     return core;
@@ -50,7 +51,8 @@ struct sessions_core *sessions_core_new(struct allocator *a) {
 
 void sessions_core_drop(struct sessions_core *core) {
     struct allocator *a = core->a;
-    // The objects are their areas' to free (chunks 4 and 10); an empty map calls none.
+    // The objects are their areas' to free (chunk 4's, and chunk 10's clients); an empty map calls
+    // none.
     while (sessions_map_count(&core->sessions) != 0) {
         struct sessions_core_session_entry e;
         e = *(struct sessions_core_session_entry *)sessions_map_at(&core->sessions, 0);
@@ -73,6 +75,7 @@ void sessions_core_drop(struct sessions_core *core) {
         sessions_map_remove_at(&core->clients, 0);
         sessions_client_free(core, e.client);
     }
+    sessions_objects_state_drop(a, core->objects);
     sessions_map_drop(&core->sessions);
     sessions_map_drop(&core->tabs);
     sessions_map_drop(&core->panes);

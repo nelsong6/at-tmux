@@ -8,15 +8,31 @@
 
 #include "base.h"
 
+#include "sessions/colour.h"
+
 struct sessions_core;
 struct sessions_client;
 struct sessions_item;
 
 // A client's flags (CLIENT_*).
+#define SESSIONS_CLIENT_EXIT 0x4ull
 #define SESSIONS_CLIENT_REDRAWSTATUS 0x10ull
+#define SESSIONS_CLIENT_SUSPENDED 0x40ull
+#define SESSIONS_CLIENT_ATTACHED 0x80ull
+#define SESSIONS_CLIENT_DEAD 0x200ull
 #define SESSIONS_CLIENT_REDRAWBORDERS 0x400ull
 #define SESSIONS_CLIENT_READONLY 0x800ull
+#define SESSIONS_CLIENT_CONTROL 0x2000ull
 #define SESSIONS_CLIENT_FOCUSED 0x8000ull
+#define SESSIONS_CLIENT_IGNORESIZE 0x20000ull
+#define SESSIONS_CLIENT_IDENTIFIED 0x40000ull
+#define SESSIONS_CLIENT_SIZECHANGED 0x400000ull
+#define SESSIONS_CLIENT_STATUSOFF 0x800000ull
+#define SESSIONS_CLIENT_WINDOWSIZECHANGED 0x400000000ull
+// A client no longer shown anything (CLIENT_UNATTACHEDFLAGS), or not counted for sizes
+// (CLIENT_NOSIZEFLAGS).
+#define SESSIONS_CLIENT_UNATTACHEDFLAGS (SESSIONS_CLIENT_DEAD | SESSIONS_CLIENT_SUSPENDED | SESSIONS_CLIENT_EXIT)
+#define SESSIONS_CLIENT_NOSIZEFLAGS (SESSIONS_CLIENT_DEAD | SESSIONS_CLIENT_SUSPENDED | SESSIONS_CLIENT_EXIT)
 
 // What the low-trust gate says of an item from a client below the server's integrity level
 // (server-low.c): fine, or why not into err.
@@ -33,6 +49,13 @@ typedef bool sessions_connection_handler(struct sessions_core *core, uint32_t cl
 [[noreturn]] void sessions_log_fatalx(str text);
 // A line in the log at debug level.
 [[gnu::format(printf, 1, 2)]] void sessions_log_debug(const char *format, ...);
+// The marked pane (server_check_marked, marked_pane): its session and winlink, and its pane; false
+// for none. Set to another winlink of the same pane, and cleared.
+bool sessions_server_check_marked(const struct sessions_core *core);
+bool sessions_server_marked_winlink(const struct sessions_core *core, uint32_t *session, uint32_t *idx);
+bool sessions_server_marked_pane(const struct sessions_core *core, uint32_t *pane);
+void sessions_server_set_marked_winlink(struct sessions_core *core, uint32_t session, uint32_t idx);
+void sessions_server_clear_marked(struct sessions_core *core);
 
 // --- Unported (chunk 10) ------------------------------------------------------------------------
 
@@ -55,5 +78,37 @@ bool sessions_client_tty_opened(const struct sessions_client *c);
 void sessions_client_set_key_table(struct sessions_core *core, uint32_t client, const str *name);
 // Redraws a client whole (server_redraw_client).
 void sessions_server_redraw_client(struct sessions_core *core, uint32_t client);
+// A client's terminal's colours as it answered them (tty.bg, tty.fg), -1 when unknown, and its
+// theme.
+int32_t sessions_client_tty_bg(const struct sessions_client *c);
+int32_t sessions_client_tty_fg(const struct sessions_client *c);
+enum sessions_theme sessions_client_theme(const struct sessions_client *c);
+// Waiting for its terminal's cell size (TTY_CELLWAIT).
+bool sessions_client_cell_wait(const struct sessions_client *c);
+// Its terminal's size and cell size (tty.sx, tty.sy, tty.xpixel, tty.ypixel).
+void sessions_client_tty_size(const struct sessions_client *c, uint32_t *sx, uint32_t *sy, uint32_t *xpixel,
+                              uint32_t *ypixel);
+// Its own size for a tab (server_client_get_client_window); false for none.
+bool sessions_client_tab_size(const struct sessions_client *c, uint32_t tab, uint32_t *sx, uint32_t *sy);
+// CLIENT_STATUSOFF set or cleared.
+void sessions_client_set_status_off(struct sessions_client *c, bool off);
+// What sort.c compares a client by: its name (a view of the client's), terminal size, and when it
+// was made and last active (nanoseconds since the epoch).
+struct sessions_client_sort_key {
+    str name;
+    uint32_t sx;
+    uint32_t sy;
+    int64_t created;
+    int64_t activity;
+};
+struct sessions_client_sort_key sessions_client_sort_key(const struct sessions_client *c);
+// server-fn.c: a session's clients locked; a tab's clients redrawn, their borders, or status lines;
+// a session's status lines; a pane gone, its tab with it when it was the last (notify: hooks).
+void sessions_server_lock_session(struct sessions_core *core, uint32_t session);
+void sessions_server_redraw_window(struct sessions_core *core, uint32_t tab);
+void sessions_server_redraw_window_borders(struct sessions_core *core, uint32_t tab);
+void sessions_server_status_window(struct sessions_core *core, uint32_t tab);
+void sessions_server_status_session(struct sessions_core *core, uint32_t session);
+void sessions_server_destroy_pane(struct sessions_core *core, uint32_t pane, bool notify);
 
 #endif

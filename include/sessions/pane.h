@@ -1,0 +1,248 @@
+// A pane (struct window_pane, window.c): its program, terminal, screens, modes and options.
+#ifndef SESSIONS_PANE_H
+#define SESSIONS_PANE_H
+
+#include "base.h"
+#include "platform.h"
+
+#include "sessions/colour.h"
+#include "sessions/grid.h"
+#include "sessions/image_kitty.h"
+#include "sessions/keys.h"
+#include "sessions/layout.h"
+#include "sessions/options.h"
+#include "sessions/screen.h"
+#include "sessions/style.h"
+
+struct sessions_core;
+struct sessions_item;
+struct sessions_mode;
+struct sessions_environment;
+struct sessions_input_parser;
+
+// A pane's flags (PANE_*).
+#define SESSIONS_PANE_REDRAW 0x1u
+#define SESSIONS_PANE_DROP 0x2u
+#define SESSIONS_PANE_FOCUSED 0x4u
+// On its tab's last-pane stack.
+#define SESSIONS_PANE_VISITED 0x8u
+#define SESSIONS_PANE_CLOSING 0x10u
+#define SESSIONS_PANE_INPUTOFF 0x40u
+#define SESSIONS_PANE_CHANGED 0x80u
+#define SESSIONS_PANE_EXITED 0x100u
+#define SESSIONS_PANE_STATUSREADY 0x200u
+#define SESSIONS_PANE_STATUSDRAWN 0x400u
+#define SESSIONS_PANE_EMPTY 0x800u
+#define SESSIONS_PANE_STYLECHANGED 0x1000u
+#define SESSIONS_PANE_THEMECHANGED 0x2000u
+#define SESSIONS_PANE_UNSEENCHANGES 0x4000u
+#define SESSIONS_PANE_REDRAWSCROLLBAR 0x8000u
+// This run has put something on its screen.
+#define SESSIONS_PANE_DREW 0x10000u
+
+// remain-on-exit's relaunch, and the exit code that asks for one at once (EX_TEMPFAIL).
+#define SESSIONS_REMAIN_ON_EXIT_RELAUNCH 3
+#define SESSIONS_REMAIN_ON_EXIT_AGAIN 75
+
+// A resize waiting to reach the program (struct window_pane_resize).
+struct sessions_pane_resize {
+    uint32_t sx;
+    uint32_t sy;
+    uint32_t osx;
+    uint32_t osy;
+};
+
+struct sessions_pane {
+    // Its fields run from the widest to the narrowest, so the struct packs; a has_ flag, with the
+    // flags at the end, says its field holds something.
+    struct allocator *a;
+    struct sessions_options options;
+    sessions_cell_id layout_cell;
+    sessions_cell_id saved_layout_cell;
+
+    // What it runs: none for the default shell, one for a command line, several words.
+    struct buf *words;
+    size_t nwords;
+    size_t words_cap;
+    struct buf shell;
+    struct buf cwd;
+    // What -e gave its program, or nullptr; the move's respawn gives it to the next copy.
+    struct sessions_environment *start_environment;
+    // session-set.c's command for it.
+    struct buf session_set_command;
+
+    // Its terminal's name ("conpty" on Windows, the pty's path on Unix).
+    struct buf tty;
+    int64_t dead_time;
+
+    // Its terminal while its program's output can be read (tmux's fd != -1), or nullptr.
+    struct platform_pty *pty;
+    struct sessions_pane_resize *resize_queue;
+    size_t nresize_queue;
+    size_t resize_queue_cap;
+    // The parser of what its program writes (ictx); nullptr after a respawn freed it.
+    struct sessions_input_parser *input;
+    // A kitty graphics transmission still arriving in chunks (wp->kitty_data, kitty_keys).
+    struct sessions_kitty_state kitty;
+
+    struct sessions_screen base;
+    // What a respawned pane showed before, drawn until its new program first changes the screen
+    // (TMUX-193), or nullptr.
+    struct sessions_screen *held;
+    struct sessions_screen status_screen;
+    size_t status_size;
+    // Its modes, the current one first.
+    struct sessions_mode **modes;
+    size_t nmodes;
+    size_t modes_cap;
+
+    struct buf searchstr;
+    // Its colours (colour_palette).
+    struct sessions_colour_palette palette;
+
+    uint32_t id;
+    uint32_t tab;
+    // Higher is more recently active.
+    uint32_t active_point;
+    uint32_t sx;
+    uint32_t sy;
+    uint32_t xoff;
+    uint32_t yoff;
+    uint32_t flags;
+    uint32_t sb_slider_y;
+    uint32_t sb_slider_h;
+    // Its program's process; none when it has none (an empty pane, a failed respawn).
+    uint32_t pid;
+    // The row of this pane its program asked the terminal's spare pixels to go above (at-protocol
+    // spare-space, ATT-37), UINT32_MAX for none.
+    uint32_t at_spare_row;
+    int32_t control_bg;
+    int32_t control_fg;
+    // pipe-pane's job, given what the program writes.
+    uint32_t pipe;
+    // How its program ended, once it has (valid with PANE_STATUSREADY).
+    struct platform_exit_status status;
+    struct sessions_grid_cell cached_cell;
+    struct sessions_grid_cell cached_active_cell;
+    struct sessions_grid_cell border_cell;
+    // pane-scrollbars-style as read (its width and padding).
+    struct sessions_style scrollbar_style;
+    enum sessions_theme last_theme;
+
+    bool has_shell;
+    bool has_cwd;
+    bool has_session_set_command;
+    bool has_pid;
+    bool has_dead_time;
+    bool has_searchstr;
+    bool searchregex;
+    bool has_border_cell;
+    bool has_pipe;
+    // The pipe's job is given what the program writes (`pane pipe -O`, or neither -I nor -O);
+    // with -I alone it gets none, where the C gave it /dev/null for its input.
+    bool pipe_output;
+};
+
+// What window_pane_create's struct holds before anything reads its options: in no map yet.
+struct sessions_pane *sessions_pane_new(struct sessions_core *core, uint32_t id, uint32_t tab, uint32_t sx,
+                                        uint32_t sy, uint32_t hlimit);
+// Frees a pane the core's map held, and what it owns.
+void sessions_pane_free(struct sessions_core *core, struct sessions_pane *p);
+
+// tmux's `wp->fd != -1`: it has a terminal whose output is read.
+bool sessions_pane_has_terminal(const struct sessions_pane *p);
+// The screen it shows when no mode is over it: what a respawn held, else its own.
+const struct sessions_screen *sessions_pane_shown_screen(const struct sessions_pane *p);
+// Its options, the tab it is in, its flags, palette and screen, and whether a mode is over it.
+struct sessions_options *sessions_pane_options(struct sessions_pane *p);
+uint32_t sessions_pane_tab_id(const struct sessions_pane *p);
+void sessions_pane_add_flags(struct sessions_pane *p, uint32_t flags);
+bool sessions_pane_has_modes(const struct sessions_pane *p);
+struct sessions_colour_palette *sessions_pane_palette(struct sessions_pane *p);
+struct sessions_screen *sessions_pane_base(struct sessions_pane *p);
+
+// `%N`; false when there is no such pane.
+bool sessions_pane_find_by_id_str(const struct sessions_core *core, str s, uint32_t *pane);
+// A pane with no program, its options under its tab's, titled with the host's name.
+uint32_t sessions_pane_create(struct sessions_core *core, uint32_t tab, uint32_t sx, uint32_t sy, uint32_t hlimit);
+// Told as PaneGone, its modes, terminal, parser, screens and pipe freed, and out of the world.
+void sessions_pane_destroy(struct sessions_core *core, uint32_t pane);
+// Its program has gone and nothing is left to pipe out.
+bool sessions_pane_destroy_ready(const struct sessions_core *core, uint32_t pane);
+// Writes to its program.
+void sessions_pane_write(struct sessions_core *core, uint32_t pane, str bytes);
+// What its program wrote, to its pipe's job when the pipe takes the pane's output.
+void sessions_pane_pipe_output(struct sessions_core *core, uint32_t pane, str data);
+// What its program wrote, or its end when data is nullptr (window_pane_read_callback,
+// window_pane_error_callback).
+void sessions_pane_output(struct sessions_core *core, uint32_t pane, const str *data);
+// The program's terminal takes the size.
+void sessions_pane_send_resize(struct sessions_core *core, uint32_t pane, uint32_t sx, uint32_t sy);
+// A new size for its screen (and its mode's), the program told later from the resize queue.
+void sessions_pane_resize(struct sessions_core *core, uint32_t pane, uint32_t sx, uint32_t sy);
+// Keep drawing what it shows while its program is replaced (TMUX-193); its own screen again.
+void sessions_pane_hold(struct sessions_core *core, uint32_t pane);
+void sessions_pane_release(struct sessions_core *core, uint32_t pane);
+// Once its program has put something on its screen, the run has drawn and a held pane is released.
+void sessions_pane_release_drawn(struct sessions_core *core, uint32_t pane);
+// A mode over the pane (or brought to the front if it has one of that kind; the new one is then
+// freed). False if it is already the current one (and mode is freed).
+bool sessions_pane_set_mode(struct sessions_core *core, uint32_t pane, struct sessions_mode *mode);
+// The current mode ends; the next (if any) shows at the pane's size. And every mode.
+void sessions_pane_reset_mode(struct sessions_core *core, uint32_t pane);
+void sessions_pane_reset_mode_all(struct sessions_core *core, uint32_t pane);
+// Pasted text to its program, and to the panes it is synchronized with.
+void sessions_pane_paste(struct sessions_core *core, uint32_t pane, platform_key_code key, str buf);
+// A key (or mouse event) for the pane; failed when not sent. client, session and winlink are
+// nullptr for none.
+STATUS enum status sessions_pane_key(struct sessions_core *core, uint32_t pane, const uint32_t *client,
+                                     const uint32_t *session, const uint32_t *winlink, platform_key_code key,
+                                     const struct sessions_mouse *mouse);
+// Not hidden by its tab being zoomed to another.
+bool sessions_pane_visible(const struct sessions_core *core, uint32_t pane);
+bool sessions_pane_exited(const struct sessions_core *core, uint32_t pane);
+// A dead pane with remain-on-exit relaunch showing its relaunch line.
+bool sessions_pane_relaunches(const struct sessions_core *core, uint32_t pane);
+// Its ended program exited 75 with remain-on-exit relaunch.
+bool sessions_pane_asks_relaunch(const struct sessions_core *core, uint32_t pane);
+// The first visible line (1-based) holding term (a glob, or a PCRE2 regex), 0 for none.
+uint32_t sessions_pane_search(const struct sessions_core *core, uint32_t pane, str term, bool regex, bool ignore);
+// Its place and size with its scrollbar (if shown), without its borders.
+void sessions_pane_full_size_offset(const struct sessions_core *core, uint32_t pane, uint32_t *xoff, uint32_t *yoff,
+                                    uint32_t *sx, uint32_t *sy);
+// cursor-style and cursor-colour from its options.
+void sessions_pane_default_cursor(struct sessions_core *core, uint32_t pane);
+
+enum sessions_pane_mode : uint8_t {
+    SESSIONS_PANE_MODE_NONE,
+    SESSIONS_PANE_MODE_COPY,
+    SESSIONS_PANE_MODE_VIEW,
+};
+// Copy mode, view mode or none.
+enum sessions_pane_mode sessions_pane_mode(const struct sessions_core *core, uint32_t pane);
+// Never on the alternate screen; always, or while in a mode.
+bool sessions_pane_show_scrollbar(const struct sessions_core *core, uint32_t pane, int64_t sb_option);
+// A control client's, else its style's, else an attached client's.
+int32_t sessions_pane_get_bg(const struct sessions_core *core, uint32_t pane);
+int32_t sessions_pane_get_bg_client(const struct sessions_core *core, uint32_t pane);
+int32_t sessions_pane_get_bg_control_client(const struct sessions_core *core, uint32_t pane);
+int32_t sessions_pane_get_fg(const struct sessions_core *core, uint32_t pane);
+int32_t sessions_pane_get_fg_control_client(const struct sessions_core *core, uint32_t pane);
+// From its background if that isn't the default, else the clients' if they agree; pane nullptr is
+// none.
+enum sessions_theme sessions_pane_get_theme(const struct sessions_core *core, const uint32_t *pane);
+// A program that asked (mode 2031) is told a new theme.
+void sessions_pane_send_theme_update(struct sessions_core *core, const uint32_t *pane);
+// Focus in or out told to a program that asked (and as hooks), once it changes.
+void sessions_pane_update_focus(struct sessions_core *core, uint32_t pane);
+// Output taken from its console by a move, read as though it had arrived.
+void sessions_pane_upgrade_feed(struct sessions_core *core, uint32_t pane, str bytes);
+// Kept across a move.
+void sessions_pane_next_ids(const struct sessions_core *core, uint32_t *tab, uint32_t *pane);
+void sessions_pane_set_next_ids(struct sessions_core *core, uint32_t tab, uint32_t pane);
+// A client's standard input read into an empty pane (split -I): *reading true when it is read (the
+// item waits), false when there is nothing to read.
+STATUS enum status sessions_pane_start_input(struct sessions_core *core, uint32_t pane, struct sessions_item *item,
+                                             bool *reading, struct error *err);
+
+#endif

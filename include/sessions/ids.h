@@ -40,4 +40,25 @@ uint64_t sessions_source_encode(struct sessions_source s);
 // False for an id no kind has.
 bool sessions_source_decode(uint64_t id, struct sessions_source *out);
 
+// Numbers in order (the Rust's Vec of ids): a tab's panes, a session's last-tab stack.
+struct sessions_id_list {
+    uint32_t *items;
+    size_t len;
+    size_t cap;
+};
+
+void sessions_id_list_push(struct allocator *a, struct sessions_id_list *l, uint32_t id);
+void sessions_id_list_insert(struct allocator *a, struct sessions_id_list *l, size_t at, uint32_t id);
+void sessions_id_list_remove_at(struct sessions_id_list *l, size_t at);
+// Takes out every one equal to id (retain).
+void sessions_id_list_remove(struct sessions_id_list *l, uint32_t id);
+// Where the first equal to id is; false for none.
+bool sessions_id_list_position(const struct sessions_id_list *l, uint32_t id, size_t *at);
+bool sessions_id_list_contains(const struct sessions_id_list *l, uint32_t id);
+// A copy of src, from a (free with sessions_id_list_drop).
+struct sessions_id_list sessions_id_list_copy(struct allocator *a, const struct sessions_id_list *src);
+// Empty again, keeping its memory.
+void sessions_id_list_clear(struct sessions_id_list *l);
+void sessions_id_list_drop(struct allocator *a, struct sessions_id_list *l);
+
 #endif

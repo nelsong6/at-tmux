@@ -5,3 +5,5 @@ ix/platform
 ix/logline
 ix/uniseg
 ix/language
+ix/pcre2-world
+pcre2

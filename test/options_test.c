@@ -1,6 +1,6 @@
 // Options (options/tests.rs): names and indexes, the table's types read from text with their
 // errors, inheritance through places, arrays, unset returning to the default, change reports and
-// what the move carries. What needs a session, a tab or a format is chunk 4's and chunk 7's.
+// what the move carries. What needs a format is chunk 7's.
 #include <ammon_test.h>
 
 #include <string.h>
@@ -12,6 +12,7 @@
 #include "sessions/format.h"
 #include "sessions/options.h"
 #include "sessions/registry.h"
+#include "sessions/session.h"
 #include "sessions/wire.h"
 
 static const struct sessions_place G = {.kind = SESSIONS_PLACE_GLOBAL_SESSION};
@@ -38,6 +39,12 @@ static struct sessions_core *filled(void) {
         }
     }
     return c;
+}
+
+// A session with no options of its own.
+static uint32_t add_session(struct sessions_core *c, const char *name) {
+    str n = str_from(name);
+    return sessions_session_create(c, nullptr, &n, STR(""), nullptr, nullptr, nullptr);
 }
 
 // An option set from text, as option set does; its error's text into why (empty when set).
@@ -274,15 +281,27 @@ TEST(appending) {
     sessions_core_drop(c);
 }
 
-// The globals' part: a session's own options are chunk 4's.
 TEST(places_inherit) {
     struct sessions_core *c = filled();
     struct error err;
+    uint32_t s = add_session(c, "one");
+    struct sessions_place at = {.kind = SESSIONS_PLACE_SESSION, .id = s};
+    CHECK_EQ(number(c, at, "history-limit"), 2000);
+    struct sessions_place found;
+    CHECK(sessions_options_get_item(c, at, STR("history-limit"), &found) != nullptr);
+    CHECK(sessions_place_eq(found, G));
+    sessions_options_set_number(c, at, STR("history-limit"), 10);
+    CHECK_EQ(number(c, at, "history-limit"), 10);
+    CHECK_EQ(number(c, G, "history-limit"), 2000);
+    CHECK(sessions_options_get_only(sessions_options_at(c, at), STR("history-limit")) != nullptr);
+    // Unset at an object removes its own; at a global returns to the default.
+    CHECK_EQ(sessions_options_remove_or_default(c, at, STR("history-limit"), nullptr, &err), status_ok);
+    CHECK(sessions_options_get_only(sessions_options_at(c, at), STR("history-limit")) == nullptr);
     sessions_options_set_number(c, G, STR("history-limit"), 7);
     CHECK_EQ(sessions_options_remove_or_default(c, G, STR("history-limit"), nullptr, &err), status_ok);
     CHECK_EQ(number(c, G, "history-limit"), 2000);
     struct sessions_place parent;
-    CHECK(sessions_options_parent(c, (struct sessions_place){.kind = SESSIONS_PLACE_SESSION, .id = 1}, &parent));
+    CHECK(sessions_options_parent(c, at, &parent));
     CHECK(sessions_place_eq(parent, G));
     CHECK(sessions_options_parent(c, (struct sessions_place){.kind = SESSIONS_PLACE_TAB, .id = 3}, &parent));
     CHECK(sessions_place_eq(parent, GW));
@@ -477,7 +496,6 @@ TEST(the_move_carries_what_changed) {
     sessions_core_drop(c);
 }
 
-// The globals' part: a session's own options are chunk 4's.
 TEST(typed_values) {
     struct sessions_core *c = filled();
     struct sessions_format_value v;
@@ -499,5 +517,9 @@ TEST(typed_values) {
     CHECK_EQ(v.kind, SESSIONS_FORMAT_TEXT);
     CHECK_STR_EQ(buf_str(&v.text), STR("y"));
     buf_drop(&v.text);
+    // Only its own.
+    uint32_t s = add_session(c, "one");
+    CHECK(!sessions_options_typed(alloc_heap(), c, (struct sessions_place){.kind = SESSIONS_PLACE_SESSION, .id = s},
+                                  STR("history-limit"), &v));
     sessions_core_drop(c);
 }
