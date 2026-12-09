@@ -186,6 +186,14 @@ Chunk 15, part 1, the session, client, buffer and message commands:
 - buffer list, set, delete, load, save, show and paste (`commands_buffer`)
 - message show (and a tool's query) and list (`commands_message`)
 
+Chunk 15, part 2, the menu, popup, picker and palette commands:
+
+- menu open, popup open and picker open, placed as `cmd_display_menu_get_pos` places them; a
+  picker needs a resident, which the C world has none of yet (`commands_menu`)
+- palette open: every command, the listed handlers and the root and prefix bindings as the
+  picker's rows, with the manual's first sentences (`data/tmux.1`, built in). Its pipes to the
+  picker are fzt-automate's C port's, a stub that opens none until then (`commands_palette`)
+
 What the ported chunks call of later ones is a stub in `src/unported.c`, which names the chunk that
 ports it. Most fault. Those in its empty world section answer as a world with no clients, no hooks,
 no log and nothing marked, so the objects run on their own until the chunks that fill it land.
@@ -218,7 +226,7 @@ Kept: the escape-code terminal client and sixel (the laptop mirror).
 | `uses` | the components it builds against |
 | `prefix` | `sessions_`, which every non-static name carries |
 | `rust/` | the frozen Rust still to port |
-| `data/tmux.1` | tmux's manual |
+| `data/tmux.1` | tmux's manual, built into the palette for its descriptions |
 
 `src/wire.c` reads the stream a replaced server wrote, so it is counter code: its first line says so (`// house: counter`).
 

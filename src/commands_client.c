@@ -163,28 +163,14 @@ void sessions_commands_switch_kind(const str *tflag, enum sessions_target_kind *
 // has no request or names no handler.
 static bool client_cmd_release(const struct sessions_core *core, struct sessions_item *item,
                                const struct lang_action *action, struct sessions_action *out) {
-    switch (action->action_case) {
-    case lang_action_action_none:
-        sessions_item_error(item, STR("-R: an empty action"));
-        return false;
-    case lang_action_is_request: {
-        const struct lang_request *request = lang_action_get_request(action);
-        if (request == nullptr || request->request_case == lang_request_request_none) {
-            sessions_item_error(item, STR("-R: an action with no request"));
-            return false;
-        }
-        break;
+    struct buf why;
+    buf_init(&why, item->a);
+    bool ok = sessions_commands_action(core, action, out, &why);
+    if (!ok && why.len != 0) {
+        sessions_item_errorf(item, "-R: %.*s", (int)why.len, why.ptr);
     }
-    case lang_action_is_handler: {
-        str name = *lang_action_get_handler(action);
-        if (sessions_registry_find_handler(core->registry, name) == nullptr) {
-            sessions_item_errorf(item, "-R: no handler: %.*s", (int)name.len, name.ptr);
-            return false;
-        }
-        break;
-    }
-    }
-    return sessions_key_bindings_from_language(core, action, out);
+    buf_drop(&why);
+    return ok;
 }
 
 // switch -T: the client goes to a key table, held while the key's modifiers are down with -H.

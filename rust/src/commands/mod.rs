@@ -8,12 +8,8 @@ pub mod config;
 pub mod environment;
 pub mod hook;
 pub mod key;
-pub mod menu;
 pub mod option;
 pub mod ordos;
-pub mod outside;
-pub mod palette;
-pub mod s7b_seams;
 pub mod sound;
 
 /// The commands' own state (S7c defines its fields; S7a and S7b add theirs).

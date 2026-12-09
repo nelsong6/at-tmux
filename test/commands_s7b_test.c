@@ -369,14 +369,15 @@ static bool s7b_wants(str name) {
         str_eq(name, STR("session copy-name")) || str_eq(name, STR("session system"))) {
         return false;
     }
-    if (str_eq(name, STR("tab set-status")) || str_eq(name, STR("ix lock"))) {
+    if (str_eq(name, STR("tab set-status")) || str_eq(name, STR("ix lock")) || str_eq(name, STR("menu open")) ||
+        str_eq(name, STR("popup open")) || str_eq(name, STR("picker open")) || str_eq(name, STR("palette open"))) {
         return true;
     }
     return str_starts_with(name, STR("session ")) || str_starts_with(name, STR("client ")) ||
            str_starts_with(name, STR("buffer ")) || str_starts_with(name, STR("message "));
 }
 
-TEST(s7b_registers_the_languages_session_client_buffer_and_message_commands) {
+TEST(s7b_registers_the_languages_chunk_15_commands) {
     struct allocator *a = alloc_heap();
     struct sessions_registry r;
     sessions_registry_init(&r, a);

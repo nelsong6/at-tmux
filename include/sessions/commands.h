@@ -12,6 +12,10 @@
 #include "language.h"
 
 #include "sessions/command.h"
+#include "sessions/format.h"
+#include "sessions/key_bindings.h"
+#include "sessions/popup.h"
+#include "sessions/world_shell.h"
 
 struct sessions_core;
 struct sessions_registry;
@@ -135,6 +139,11 @@ bool sessions_commands_target_client(const struct sessions_core *core, struct se
                                      const struct lang_target *spec, bool canfail, bool *has, uint32_t *client);
 // The item told its request isn't this command's (s7b_seams.rs's wrong): an error.
 enum sessions_cmd_result sessions_commands_wrong(struct sessions_item *item);
+// The language's action (a menu item's, a switch's release) as the core's, into out
+// (action_from_language): a request, or a handler the registry knows; false with why appended for
+// an empty action, one with no request or a handler nobody registered.
+bool sessions_commands_action(const struct sessions_core *core, const struct lang_action *action,
+                              struct sessions_action *out, struct buf *why);
 // Whether the item's run of commands repeats a key (CMDQ_STATE_REPEAT).
 bool sessions_commands_repeating(const struct sessions_item *item);
 // A typed target's text as tmux reads it (nullptr for none: *has false), appended to out; false
@@ -457,5 +466,181 @@ extern const struct sessions_command_entry sessions_cmd_message_show;
 extern const struct sessions_command_entry sessions_cmd_message_list;
 extern const struct sessions_command_entry *const sessions_cmd_message_entries[];
 extern const size_t sessions_cmd_message_entries_count;
+
+// --- menu, popup and picker (commands_menu.c) ------------------------------------------------------
+
+// What a menu or popup's place is worked out from (cmd_display_menu_get_pos's inputs).
+struct sessions_menu_pos_facts {
+    // The client's terminal size.
+    uint32_t tty_sx;
+    uint32_t tty_sy;
+    // The mouse event that ran the command, if any.
+    bool has_mouse;
+    uint32_t mouse_x;
+    uint32_t mouse_y;
+    // status_at_line: -1 for no status bar.
+    int32_t status_at;
+    // status_line_size.
+    uint32_t status_lines;
+    // status-position: 0 top.
+    int64_t status_position;
+    // The target tab's range on the status bar: its line and start column.
+    bool has_tab_range;
+    uint32_t tab_range_line;
+    uint32_t tab_range_start;
+    // tty_window_offset's ox and oy.
+    uint32_t ox;
+    uint32_t oy;
+    // The target pane's offset and size.
+    uint32_t pane_xoff;
+    uint32_t pane_yoff;
+    uint32_t pane_sx;
+    uint32_t pane_sy;
+};
+
+// The popup_* format variables, their values kept beside them (so not to be copied).
+#define SESSIONS_MENU_POS_VARS 20
+struct sessions_menu_pos_vars {
+    size_t n;
+    struct sessions_format_extra v[SESSIONS_MENU_POS_VARS];
+    char text[SESSIONS_MENU_POS_VARS][24];
+};
+
+// The popup_* format variables for a box of w by h (cmd_display_menu_get_pos), with the C's
+// unsigned arithmetic where it had it.
+void sessions_menu_cmd_pos_vars(const struct sessions_menu_pos_facts *f, uint32_t w, uint32_t h,
+                                struct sessions_menu_pos_vars *v);
+// strtol(p, NULL, 10): leading space, a sign and digits; 0 for none.
+int64_t sessions_menu_cmd_strtol(str s);
+// -x's letter (C, R, P, M, W) or -y's (C, P, M, S, W) as the variable it names, or the text as
+// given; nullptr is C.
+str sessions_menu_cmd_x_template(const str *x);
+str sessions_menu_cmd_y_template(const str *y);
+// A position's text expanded into out: one variable is read from v (empty when unset), a number
+// is itself, anything else a format (left as it is with core nullptr).
+void sessions_menu_cmd_expand_pos(const struct sessions_core *core, const struct sessions_format_context *ctx,
+                                  const struct sessions_menu_pos_vars *v, str template, struct buf *out);
+// The box's top left from -x and -y once expanded: x kept inside the terminal, y given as the box's
+// bottom.
+void sessions_menu_cmd_place(str x, str y, uint32_t sx, uint32_t sy, uint32_t w, uint32_t h, uint32_t *px,
+                             uint32_t *py);
+// A popup's close flags from -E, -EE, -k and -N; -1 keeps a popup being changed as it is.
+int32_t sessions_popup_cmd_close_flags(enum lang_popup_close close, bool any_key, bool clear, bool modify);
+// The words of the program a capability names: a path as it is, else the world's file with the
+// role first; then args. False for a capability that expands to nothing.
+bool sessions_commands_program_for_capability(const struct sessions_core *core, str capability,
+                                              const struct lang_strs *args, struct sessions_words *out);
+// A border's lines from -b by the option's choices, the default with no -b; false (the item told
+// why) for a bad one.
+bool sessions_menu_cmd_border_lines(const struct sessions_core *core, struct sessions_item *item, const char *option,
+                                    bool has, str value, enum sessions_box_lines *out);
+// A size from -w or -h (args_string_percentage) within min and the terminal's size; false (the
+// item told "<what> <why>") for a bad one.
+bool sessions_menu_cmd_size(struct sessions_item *item, const char *what, str value, int64_t min, uint32_t total,
+                            uint32_t *out);
+
+extern const struct sessions_command_entry sessions_cmd_menu_open;
+extern const struct sessions_command_entry sessions_cmd_popup_open;
+extern const struct sessions_command_entry sessions_cmd_picker_open;
+extern const struct sessions_command_entry *const sessions_cmd_menu_entries[];
+extern const size_t sessions_cmd_menu_entries_count;
+
+// --- palette open (commands_palette.c) -----------------------------------------------------------
+
+// One command's description in the manual: its first sentence and its section's tags.
+struct sessions_palette_description {
+    struct buf name;
+    struct buf text;
+    struct buf tags;
+};
+
+struct sessions_palette_descriptions {
+    struct allocator *a;
+    struct sessions_palette_description *items;
+    size_t len;
+    size_t cap;
+};
+
+// The manual the palette's descriptions come from (data/tmux.1, built in).
+str sessions_palette_manual(void);
+// Every command's description in a manual (palette-descriptions.c's main), into out (from a).
+void sessions_palette_descriptions_of(struct allocator *a, str manual, struct sessions_palette_descriptions *out);
+void sessions_palette_descriptions_drop(struct sessions_palette_descriptions *d);
+
+// What a row runs.
+enum sessions_palette_pick_kind {
+    // Nothing: a folder.
+    SESSIONS_PALETTE_PICK_NOTHING,
+    // A typed action.
+    SESSIONS_PALETTE_PICK_ACTION,
+    // Words a person would type, parsed when the pick runs.
+    SESSIONS_PALETTE_PICK_TEXT,
+    // A template the typed text completes (%%), parsed when the pick runs.
+    SESSIONS_PALETTE_PICK_TEMPLATE,
+};
+
+struct sessions_palette_pick {
+    enum sessions_palette_pick_kind kind;
+    struct sessions_action action; // SESSIONS_PALETTE_PICK_ACTION
+    struct buf text;               // SESSIONS_PALETTE_PICK_TEXT, SESSIONS_PALETTE_PICK_TEMPLATE
+};
+
+// The palette being built and, once the popup closes, what its rows run.
+struct sessions_palette {
+    struct allocator *a;
+    // The item that waits for the popup, whose state a pick runs with.
+    uint64_t item;
+    uint32_t tc;
+    struct sessions_found target;
+    struct buf rows;
+    struct sessions_palette_pick *picks;
+    size_t count;
+    size_t cap;
+    // The tags of the top-level rows being added.
+    struct buf tags;
+    struct sessions_palette_descriptions descriptions;
+};
+
+// An empty palette, and freed.
+void sessions_palette_init(struct sessions_palette *p, struct allocator *a);
+void sessions_palette_drop(struct sessions_palette *p);
+// Adds a row (hint nullptr for none) running pick: its action and text taken.
+void sessions_palette_add(struct sessions_palette *p, uint32_t depth, str name, str desc, const str *hint,
+                          struct sessions_palette_pick pick);
+// A pick of a kind with text (copied); one of nothing or an action has none.
+struct sessions_palette_pick sessions_palette_pick_text(struct allocator *a, enum sessions_palette_pick_kind kind,
+                                                        str text);
+// Adds the words of s, split at any of seps, to a space-separated tag list, each once.
+void sessions_palette_add_tags(struct buf *tags, str s, const char *seps);
+// The palette's own substitution: %1 and the first %% take the text as typed, and %%% escapes
+// the characters a double-quoted string acts on (escaped inside double quotes too).
+void sessions_palette_template(str template, str text, struct buf *out);
+// The required arguments in a usage, space separated: what is left once the bracketed (optional)
+// parts are gone. False for none.
+bool sessions_palette_required(str usage, struct buf *out);
+// Removes the #[...] style directives from a name.
+void sessions_palette_strip_styles(str s, struct buf *out);
+// A name in a foreground colour as SGR codes around it; the name alone for the default.
+void sessions_palette_sgr_fg(int32_t fg, str name, struct buf *out);
+// A bound action's name cut for the name column (…), at a character's start.
+void sessions_palette_cut_name(str command, struct buf *out);
+// The pick a picker printed: the row's id below count and the text typed; false for no valid row.
+bool sessions_palette_read_pick(str out, size_t count, size_t *id, struct buf *typed);
+
+// The palette's answer as its popup closes: the picker's status and what it printed.
+typedef void sessions_palette_closed(struct sessions_core *core, int32_t status, str out, void *data);
+struct sessions_palette_callback {
+    sessions_palette_closed *closed;
+    void (*drop)(struct allocator *a, void *data);
+    void *data;
+};
+// A popup running the picker with the rows piped to its standard input and its standard output
+// read back (popup_display's stdio): the stub of fzt-automate's C port (src/unported.c), which
+// opens none. cb is taken either way.
+bool sessions_palette_pipes(struct sessions_core *core, uint32_t client, const struct sessions_popup_spec *spec,
+                            const str *argv, size_t argc, const str *cwd, str rows,
+                            const struct sessions_palette_callback *cb, uint64_t *id);
+
+extern const struct sessions_command_entry sessions_cmd_palette_open;
 
 #endif
