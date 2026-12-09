@@ -56,8 +56,26 @@ bool sessions_server_marked_winlink(const struct sessions_core *core, uint32_t *
 bool sessions_server_marked_pane(const struct sessions_core *core, uint32_t *pane);
 void sessions_server_set_marked_winlink(struct sessions_core *core, uint32_t session, uint32_t idx);
 void sessions_server_clear_marked(struct sessions_core *core);
+// The server's socket path (socket_path, tmux.c's global), a view of the server's.
+str sessions_socket_path(const struct sessions_core *core);
+// The build's version (getversion).
+str sessions_version(void);
+// A client's standard input read into an empty pane (split -I, window_pane_start_input's
+// file_read): whether it is being read (the item waits).
+STATUS enum status sessions_needs_pane_read_client_stdin(struct sessions_core *core, uint32_t pane,
+                                                         struct sessions_item *item, bool *reading,
+                                                         struct error *err);
 
 // --- Unported (chunk 10) ------------------------------------------------------------------------
+
+// The folder programs a client starts start in (server_client_get_cwd), for a client and session,
+// each nullptr for none; appended to out.
+void sessions_client_cwd(const struct sessions_core *core, const uint32_t *client, const uint32_t *session,
+                         struct buf *out);
+// A client's name, appended to out; false for a client that has none (or is gone).
+bool sessions_client_name(const struct sessions_core *core, uint32_t client, struct buf *out);
+// A pane's going told to the clients (server_client_remove_pane).
+void sessions_server_client_remove_pane(struct sessions_core *core, uint32_t pane);
 
 // Frees a client the core's map held.
 void sessions_client_free(struct sessions_core *core, struct sessions_client *c);

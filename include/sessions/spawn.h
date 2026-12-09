@@ -1,0 +1,81 @@
+// Making tabs and panes and starting their programs (spawn.c).
+//
+// A pane's environment is the session's (global then session), its start environment (what -e gave
+// it), a PATH and SHELL. Its program is always a role call (kb c-world-strangers-enforced): none is
+// the world's shell; one word is a role of the world's (its own words) or a command line for the
+// world's shell; several words are the world's own (its file first) or a command line's pieces,
+// joined for the world's shell. A folder that's gone starts in home.
+#ifndef SESSIONS_SPAWN_H
+#define SESSIONS_SPAWN_H
+
+#include "base.h"
+
+#include "sessions/layout.h"
+#include "sessions/world_shell.h"
+
+struct sessions_core;
+struct sessions_environment;
+struct sessions_item;
+
+// What to make (struct spawn_context). Every pointer is borrowed, nullptr for none.
+struct sessions_spawn_context {
+    // The client of the command asking (cmdq_get_client), and its target's session
+    // (cmdq_get_target(item)->s); none for the server itself.
+    const uint32_t *client;
+    const uint32_t *target_session;
+    // The command's name, for the log.
+    const char *command;
+    uint32_t session;
+    // The winlink (index) made or respawned.
+    bool has_wl;
+    uint32_t wl;
+    // The client a new tab is sized for.
+    const uint32_t *tc;
+    bool has_wp0;
+    uint32_t wp0;
+    bool has_lc;
+    sessions_cell_id lc;
+    const str *name;
+    const str *argv;
+    size_t argc;
+    const struct sessions_environment *environment;
+    int32_t idx;
+    const str *cwd;
+    // SESSIONS_SPAWN_*.
+    uint32_t flags;
+};
+
+// A context for the session, from the server, every other field none (idx -1).
+struct sessions_spawn_context sessions_spawn_context(uint32_t session);
+
+// spawn_window: a new tab in the session (or with SESSIONS_SPAWN_RESPAWN the winlink's tab reduced
+// to its first pane and started again); its winlink's index into *wl. Failed with why.
+STATUS enum status sessions_spawn_window(struct sessions_core *core, struct sessions_spawn_context *sc, uint32_t *wl,
+                                         struct error *err);
+// spawn_pane: a new pane in the context's tab (beside wp0 in cell lc, or the tab's first), or with
+// SESSIONS_SPAWN_RESPAWN its program replaced, and its program started; the pane into *pane.
+STATUS enum status sessions_spawn_pane(struct sessions_core *core, struct sessions_spawn_context *sc, uint32_t *pane,
+                                       struct error *err);
+// A pane whose respawn couldn't start closes as a real exit would, unless remain-on-exit keeps it
+// (spawn_pane_died).
+void sessions_spawn_pane_died(struct sessions_core *core, uint32_t pane);
+// spawn_relaunch: a dead pane's own program again, in its folder (remain-on-exit relaunch), for an
+// item or none. One that can't start leaves the pane dead with why.
+STATUS enum status sessions_spawn_relaunch(struct sessions_core *core, struct sessions_item *item, uint32_t session,
+                                           uint32_t idx, uint32_t pane, struct error *err);
+// keep-alive-window's replacement tab in an emptied session (spawn_window with its name): its index
+// into *idx; failed if it couldn't start.
+STATUS enum status sessions_spawn_keep_alive_window(struct sessions_core *core, uint32_t session, str name,
+                                                    uint32_t *idx, struct error *err);
+
+// The words a program starts from, as a role call: the world's file, the role, its arguments. None
+// is the world's shell; one word a role's words (the registry's pane_line) or the line in the
+// world's shell; several the world's own when its file is first, else their line in the world's
+// shell.
+void sessions_spawn_program_words(const struct sessions_core *core, const str *words, size_t count,
+                                  struct sessions_words *out);
+// The folder a program starts in, appended to out: its own (nullptr: "."), else home, else the root
+// on Unix (as Unix's chdir fallbacks, and Windows' GetFileAttributes check).
+void sessions_spawn_start_folder(const str *cwd, struct buf *out);
+
+#endif

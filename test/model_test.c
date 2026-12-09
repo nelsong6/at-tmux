@@ -1,12 +1,16 @@
-// The model (objects/tests_model.rs): sessions, winlinks, groups, tabs and layouts on a real core
-// with the option table's defaults, no clients. The paste buffers', the environment's and a pane
-// pipe's tests are chunk 5's, with them.
+// The model (objects/tests_model.rs): sessions, winlinks, groups, tabs, layouts, paste buffers, the
+// environment's changes and a pane's pipe on a real core with the option table's defaults, no
+// clients.
 #include <ammon_test.h>
 
 #include "sessions/core.h"
+#include "sessions/environment.h"
+#include "sessions/job.h"
 #include "sessions/layout.h"
 #include "sessions/options.h"
 #include "sessions/pane.h"
+#include "sessions/paste.h"
+#include "sessions/registry.h"
 #include "sessions/session.h"
 #include "sessions/sort.h"
 #include "sessions/tab.h"
@@ -451,5 +455,141 @@ TEST(a_layout_string_round_trips_and_spreads_evenly) {
     // Already even.
     CHECK(!sessions_layout_spread_cell(c, t, root));
     buf_drop(&b);
+    sessions_core_drop(c);
+}
+
+// The buffers' names newest first, space-separated, into b.
+static str buffer_names(struct buf *b, const struct sessions_core *c) {
+    buf_clear(b);
+    size_t n;
+    const struct sessions_paste_buffer **l = sessions_paste_walk(c->buffers, &n);
+    for (size_t i = 0; i < n; i++) {
+        if (i != 0) {
+            buf_put_byte(b, ' ');
+        }
+        buf_put(b, buf_str(&l[i]->name));
+    }
+    if (l != nullptr) {
+        ALLOC_DROP(c->buffers->a, l, n);
+    }
+    return buf_str(b);
+}
+
+TEST(paste_buffers_name_limit_and_rename) {
+    struct sessions_core *c = core_filled();
+    struct buf b;
+    buf_init(&b, alloc_heap());
+    sessions_options_set_number(c, (struct sessions_place){.kind = SESSIONS_PLACE_SERVER}, STR("buffer-limit"), 2);
+    sessions_paste_add(c, nullptr, STR("one"));
+    sessions_paste_add(c, nullptr, STR("two"));
+    sessions_paste_add(c, nullptr, STR(""));
+    sessions_paste_add(c, nullptr, STR("three"));
+    // The oldest automatic went.
+    CHECK_STR_EQ(buffer_names(&b, c), STR("buffer2 buffer1"));
+
+    struct error err;
+    str b9 = STR("buffer9");
+    str x = STR("x");
+    CHECK(sessions_paste_rename(c, &b9, &x, &err) == status_failed);
+    CHECK_STR_EQ(error_text(&err), STR("no buffer buffer9"));
+    str b1 = STR("buffer1");
+    str none = STR("");
+    CHECK(sessions_paste_rename(c, &b1, &none, &err) == status_failed);
+    CHECK_STR_EQ(error_text(&err), STR("new name is empty"));
+    str kept = STR("kept");
+    CHECK(sessions_paste_rename(c, &b1, &kept, &err) == status_ok);
+    CHECK(!sessions_paste_get(c->buffers, kept)->automatic);
+    CHECK_STR_EQ(buf_str(&sessions_paste_top(c->buffers)->name), STR("buffer2"));
+    CHECK(sessions_paste_set(c, STR("v"), &none, &err) == status_failed);
+    CHECK_STR_EQ(error_text(&err), STR("empty buffer name"));
+    CHECK(sessions_paste_set(c, STR("v"), &kept, &err) == status_ok);
+    CHECK_STR_EQ(buf_str(&sessions_paste_get(c->buffers, kept)->data), STR("v"));
+    // Newest first.
+    CHECK_STR_EQ(buffer_names(&b, c), STR("kept buffer2"));
+
+    // The move carries them as they are.
+    struct buf w;
+    buf_init(&w, alloc_heap());
+    sessions_paste_upgrade_save(c, &w);
+    struct sessions_core *other = core_filled();
+    struct sessions_wire_reader r = sessions_wire_reader_init(buf_str(&w));
+    CHECK(sessions_paste_upgrade_restore(other, &r, &err) == status_ok);
+    size_t n;
+    size_t on;
+    const struct sessions_paste_buffer **l = sessions_paste_walk(c->buffers, &n);
+    const struct sessions_paste_buffer **ol = sessions_paste_walk(other->buffers, &on);
+    CHECK_EQ(on, n);
+    for (size_t i = 0; i < n && i < on; i++) {
+        CHECK_STR_EQ(buf_str(&ol[i]->name), buf_str(&l[i]->name));
+        CHECK_STR_EQ(buf_str(&ol[i]->data), buf_str(&l[i]->data));
+        CHECK_EQ(ol[i]->created, l[i]->created);
+        CHECK_EQ(ol[i]->automatic, l[i]->automatic);
+        CHECK_EQ(ol[i]->order, l[i]->order);
+    }
+    ALLOC_DROP(c->buffers->a, l, n);
+    ALLOC_DROP(other->buffers->a, ol, on);
+    CHECK_EQ(other->buffers->next_index, c->buffers->next_index);
+    CHECK_EQ(other->buffers->num_automatic, 1u);
+    buf_drop(&w);
+    buf_drop(&b);
+    sessions_core_drop(other);
+    sessions_core_drop(c);
+}
+
+// Each environment change told, as `name=value` (or `name` for one removed), space-separated.
+static void environment_heard(struct sessions_core *core, const struct sessions_event *e, void *data) {
+    (void)core;
+    struct buf *seen = data;
+    if (e->kind != SESSIONS_EVENT_ENVIRONMENT_CHANGED) {
+        return;
+    }
+    if (seen->len != 0) {
+        buf_put_byte(seen, ' ');
+    }
+    buf_put(seen, e->environment_changed.name);
+    if (e->environment_changed.has_value) {
+        buf_put_byte(seen, '=');
+        buf_put(seen, e->environment_changed.value);
+    }
+}
+
+TEST(environment_changes_are_told_once_config_has_finished) {
+    struct sessions_core *c = core_filled();
+    struct buf seen;
+    buf_init(&seen, alloc_heap());
+    sessions_registry_listen(c->registry, (struct sessions_listener){.fn = environment_heard, .data = &seen});
+    struct sessions_environment_which global = {0};
+    sessions_environment_change(c, global, STR("A"), SESSIONS_ENVIRONMENT_SET, 0, STR("1"));
+    // The startup config's are the start.
+    CHECK_EQ(seen.len, 0u);
+    c->config_finished = true;
+    sessions_environment_change(c, global, STR("A"), SESSIONS_ENVIRONMENT_SET, 0, STR("1"));
+    sessions_environment_change(c, global, STR("A"), SESSIONS_ENVIRONMENT_SET, 0, STR("2"));
+    sessions_environment_change(c, global, STR("H"), SESSIONS_ENVIRONMENT_SET, SESSIONS_ENVIRON_HIDDEN, STR("x"));
+    sessions_environment_change(c, global, STR("A"), SESSIONS_ENVIRONMENT_REMOVE, 0, STR(""));
+    CHECK_STR_EQ(buf_str(&seen), STR("A=2 A"));
+    buf_drop(&seen);
+    sessions_core_drop(c);
+}
+
+// `pane pipe -I` alone: the pipe's job gets nothing of what the pane's program writes (the C gave
+// it /dev/null for its input); with -O it gets every byte.
+TEST(a_pipe_gets_the_panes_output_only_with_its_flag) {
+    struct sessions_core *c = core_filled();
+    new_session(c, "s");
+    uint32_t t = new_tab(c);
+    uint32_t p = loose_pane(c, t);
+    uint32_t job = sessions_job_insert_recording(c);
+    struct sessions_pane *wp = sessions_core_pane(c, p);
+    wp->has_pipe = true;
+    wp->pipe = job;
+
+    wp->pipe_output = false;
+    sessions_pane_pipe_output(c, p, STR("not for the pipe"));
+    CHECK_STR_EQ(sessions_job_recorded(c, job), STR(""));
+
+    sessions_core_pane(c, p)->pipe_output = true;
+    sessions_pane_pipe_output(c, p, STR("for the pipe"));
+    CHECK_STR_EQ(sessions_job_recorded(c, job), STR("for the pipe"));
     sessions_core_drop(c);
 }

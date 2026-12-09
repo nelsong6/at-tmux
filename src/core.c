@@ -4,10 +4,12 @@
 // Copyright (c) 2007 Nicholas Marriott <nicholas.marriott@gmail.com>
 // ISC licence: see COPYING.
 #include "sessions/core.h"
+#include "sessions/environment.h"
 
 #include "sessions/key_bindings.h"
 #include "sessions/objects.h"
 #include "sessions/options.h"
+#include "sessions/paste.h"
 #include "sessions/pieces.h"
 #include "sessions/registry.h"
 #include "sessions/server.h"
@@ -44,6 +46,10 @@ struct sessions_core *sessions_core_new(struct allocator *a) {
     core->pieces = ALLOC(a, struct sessions_pieces, 1);
     sessions_pieces_init(core->pieces);
     core->objects = sessions_objects_state_new(a);
+    // The server's global environment starts empty: the platform gives no snapshot of the server's
+    // own yet, and the server (chunk 9) is what fills it.
+    core->environment = sessions_environment_new(a);
+    core->buffers = sessions_paste_buffers_new(a);
     core->config_finished = false;
     core->start_time = platform_unix_ns();
     return core;
@@ -76,6 +82,8 @@ void sessions_core_drop(struct sessions_core *core) {
         sessions_client_free(core, e.client);
     }
     sessions_objects_state_drop(a, core->objects);
+    sessions_environment_free(a, core->environment);
+    sessions_paste_buffers_free(core->buffers);
     sessions_map_drop(&core->sessions);
     sessions_map_drop(&core->tabs);
     sessions_map_drop(&core->panes);

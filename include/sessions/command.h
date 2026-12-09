@@ -111,6 +111,32 @@ bool sessions_find_best_client(const struct sessions_core *core, const uint32_t 
 // the array from a and the caller's (the array dropped with ALLOC_DROP(a, *out, *count)).
 STATUS enum status sessions_parse_config_to_requests(struct allocator *a, str text, struct lang_request ***out,
                                                      size_t *count, struct error *err);
+// What an item's target found (cmdq_get_target), into out.
+void sessions_item_target(const struct sessions_item *item, struct sessions_found *out);
+// An item's client (cmdq_get_client); false for none.
+bool sessions_item_client(const struct sessions_item *item, uint32_t *client);
+// Actions (taken) put right after an item in its queue (cmdq_insert_after of a hook's commands).
+void sessions_queue_insert_actions_after(struct sessions_core *core, const struct sessions_item *item,
+                                         struct sessions_actions *actions);
+// cmd_find_from_client: the client's session, its current tab and that tab's active pane.
+void sessions_find_from_client(const struct sessions_core *core, uint32_t client, struct sessions_found *out);
+// Words as one command line, each quoted as the command line would (cmd_stringify_argv), appended to
+// out.
+void sessions_stringify_argv(const str *argv, size_t argc, struct buf *out);
+
+// The empty world until chunk 6 (src/unported.c): these answer as a world with no queue and no
+// hooks, and find nothing.
+
+// cmd_find_from_nothing, cmd_find_from_window, cmd_find_from_pane: the found target into out,
+// cleared when there is none.
+void sessions_find_from_nothing(const struct sessions_core *core, struct sessions_found *out);
+void sessions_find_from_tab(const struct sessions_core *core, uint32_t tab, struct sessions_found *out);
+void sessions_find_from_pane(const struct sessions_core *core, uint32_t pane, struct sessions_found *out);
+// The command running asked for no hooks (cmdq_running's CMDQ_STATE_NOHOOKS).
+bool sessions_queue_running_without_hooks(const struct sessions_core *core);
+// notify_add's cmdq_append of notify_callback: the hook name queued with this target, to run as a
+// global queue item with no hooks of its own (the queue calls sessions_notify_run_hook).
+void sessions_queue_hook(struct sessions_core *core, str name, const struct sessions_found *target);
 
 // --- Unported (chunk 14) ------------------------------------------------------------------------
 

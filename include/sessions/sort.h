@@ -1,6 +1,6 @@
 // Sorting the lists commands print and pickers show (sort.c): clients, sessions, panes and
 // winlinks by activity, creation, index, name, order or size, reversed or not. Order keeps the
-// list's own order (reversed if asked). The paste buffers' sort is chunk 5's, with them.
+// list's own order (reversed if asked).
 #ifndef SESSIONS_SORT_H
 #define SESSIONS_SORT_H
 
@@ -10,6 +10,7 @@
 #include "sessions/tab.h"
 
 struct sessions_core;
+struct sessions_paste_buffer;
 
 enum sessions_sort_order : uint8_t {
     SESSIONS_SORT_ACTIVITY,
@@ -66,5 +67,10 @@ struct sessions_winlink_ref *sessions_sort_winlinks_session(const struct session
 // Clients that have identified themselves (one not yet named is left out: comparing its name ended
 // the server, TMUX-233).
 struct sessions_id_list sessions_sort_clients(const struct sessions_core *core, const struct sessions_sort_criteria *crit);
+// The paste buffers (newest first before sorting; size is their length, creation their order):
+// *count of them, an array from core->a (nullptr for none) of pointers that hold until the buffers
+// next change.
+const struct sessions_paste_buffer **sessions_sort_buffers(const struct sessions_core *core,
+                                                           const struct sessions_sort_criteria *crit, size_t *count);
 
 #endif

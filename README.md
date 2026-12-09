@@ -57,9 +57,26 @@ Chunk 4:
 - a tab's size from its clients and options (`resize`)
 - the orders lists and pickers sort by (`sort`)
 
+Chunk 5:
+
+- environments, and what a program started is given (`environment`)
+- jobs: programs run outside panes (`job`)
+- making tabs and panes and starting their programs as role calls (`spawn`)
+- paste buffers (`paste`)
+- a tab's automatic name (`names`)
+- bell, activity and silence (`alerts`)
+- notifications and their hooks (`notify`)
+- what the other pieces ask of panes by number (`query`)
+- regular expression substitution, through ix/pcre2-world (`regsub`)
+
+A job whose output is captured (run-shell, if-shell, `#()` in a format, pipe-pane) starts through a
+stub of pipe-pane's chunk: a role's output goes to its log, and how one reaches its asker is the
+world's to say (ORD-157). A job on a terminal of its own (a popup's) starts as it did.
+
 What the ported chunks call of later ones is a stub in `src/unported.c`, which names the chunk that
 ports it. Most fault. Those in its empty world section answer as a world with no clients, no hooks,
-no log and nothing marked, so the objects run on their own until the chunks that fill it land.
+no queue, no log and nothing marked, so the objects run on their own until the chunks that fill it
+land.
 
 ## Not ported
 

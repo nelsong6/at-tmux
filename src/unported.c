@@ -4,6 +4,7 @@
 #include "sessions/command.h"
 #include "sessions/format.h"
 #include "sessions/input.h"
+#include "sessions/job.h"
 #include "sessions/objects.h"
 #include "sessions/restore.h"
 #include "sessions/server.h"
@@ -12,49 +13,43 @@
 
 // --- The empty world ----------------------------------------------------------------------------
 //
-// What the objects (chunk 4) reach of later chunks answers as a world with no clients, no hooks,
-// no log and nothing to tell (ORD-253's amendment to rule 3). Each names the chunk that ports it.
+// What the objects (chunks 4 and 5) reach of later chunks answers as a world with no clients, no
+// hooks, no queue, no log and nothing to tell (ORD-253's amendment to rule 3). Each names the chunk
+// that ports it.
 
-// Chunk 5: no client sees a window bar.
-void sessions_needs_window_status_seen(struct sessions_core *core) {
+// Chunk 6: no target is found from nothing.
+void sessions_find_from_nothing(const struct sessions_core *core, struct sessions_found *out) {
     (void)core;
+    *out = (struct sessions_found){0};
 }
 
-// Chunk 5: no alerts are checked (the tab keeps no queued flag).
-void sessions_alerts_queue(struct sessions_core *core, uint32_t tab, uint32_t flags) {
+// Chunk 6: no target is found for a tab.
+void sessions_find_from_tab(const struct sessions_core *core, uint32_t tab, struct sessions_found *out) {
     (void)core;
     (void)tab;
-    (void)flags;
+    *out = (struct sessions_found){0};
 }
 
-// Chunk 5: no control client or hook is told.
-void sessions_notify_session(struct sessions_core *core, const char *name, uint32_t session) {
+// Chunk 6: no target is found for a pane.
+void sessions_find_from_pane(const struct sessions_core *core, uint32_t pane, struct sessions_found *out) {
     (void)core;
-    (void)name;
-    (void)session;
-}
-
-// Chunk 5: no control client or hook is told.
-void sessions_notify_session_tab(struct sessions_core *core, const char *name, uint32_t session, uint32_t tab) {
-    (void)core;
-    (void)name;
-    (void)session;
-    (void)tab;
-}
-
-// Chunk 5: no control client or hook is told.
-void sessions_notify_tab(struct sessions_core *core, const char *name, uint32_t tab) {
-    (void)core;
-    (void)name;
-    (void)tab;
-}
-
-// Chunk 5: no control client or hook is told.
-void sessions_notify_pane(struct sessions_core *core, const char *name, uint32_t pane) {
-    (void)core;
-    (void)name;
     (void)pane;
+    *out = (struct sessions_found){0};
 }
+
+// Chunk 6: no command is running.
+bool sessions_queue_running_without_hooks(const struct sessions_core *core) {
+    (void)core;
+    return false;
+}
+
+// Chunk 6: no queue runs hooks.
+void sessions_queue_hook(struct sessions_core *core, str name, const struct sessions_found *target) {
+    (void)core;
+    (void)name;
+    (void)target;
+}
+
 
 // Chunk 9: no log is open.
 void sessions_log_debug(const char *format, ...) {
@@ -136,103 +131,14 @@ bool sessions_restore_handing_over(const struct sessions_core *core) {
     return false;
 }
 
-// --- Chunk 5: needs, alerts, environments, jobs and spawn ----------------------------------------
-
-void sessions_alerts_reset_all(struct sessions_core *core) {
+// Chunk 17: no session set is kept.
+void sessions_restore_set_changed(struct sessions_core *core) {
     (void)core;
-    fault("sessions_alerts_reset_all: unported (chunk 5)");
 }
 
-void sessions_alerts_silence_timer(struct sessions_core *core, uint32_t tab) {
+// Chunk 15: no client sees a window bar.
+void sessions_needs_window_status_seen(struct sessions_core *core) {
     (void)core;
-    (void)tab;
-    fault("sessions_alerts_silence_timer: unported (chunk 5)");
-}
-
-void sessions_alerts_callback(struct sessions_core *core) {
-    (void)core;
-    fault("sessions_alerts_callback: unported (chunk 5)");
-}
-
-void sessions_environment_free(struct allocator *a, struct sessions_environment *env) {
-    (void)a;
-    (void)env;
-    fault("sessions_environment_free: unported (chunk 5)");
-}
-
-void sessions_job_free(struct sessions_core *core, uint32_t job) {
-    (void)core;
-    (void)job;
-    fault("sessions_job_free: unported (chunk 5)");
-}
-
-void sessions_job_write(struct sessions_core *core, uint32_t job, str data) {
-    (void)core;
-    (void)job;
-    (void)data;
-    fault("sessions_job_write: unported (chunk 5)");
-}
-
-bool sessions_job_output_pending(const struct sessions_core *core, uint32_t job) {
-    (void)core;
-    (void)job;
-    fault("sessions_job_output_pending: unported (chunk 5)");
-}
-
-void sessions_job_resident_flush(struct sessions_core *core, uint32_t job) {
-    (void)core;
-    (void)job;
-    fault("sessions_job_resident_flush: unported (chunk 5)");
-}
-
-void sessions_spawn_pane_died(struct sessions_core *core, uint32_t pane) {
-    (void)core;
-    (void)pane;
-    fault("sessions_spawn_pane_died: unported (chunk 5)");
-}
-
-STATUS enum status sessions_spawn_relaunch(struct sessions_core *core, struct sessions_item *item, uint32_t session,
-                                           uint32_t idx, uint32_t pane, struct error *err) {
-    (void)core;
-    (void)item;
-    (void)session;
-    (void)idx;
-    (void)pane;
-    (void)err;
-    fault("sessions_spawn_relaunch: unported (chunk 5)");
-}
-
-STATUS enum status sessions_spawn_keep_alive_window(struct sessions_core *core, uint32_t session, str name,
-                                                    uint32_t *idx, struct error *err) {
-    (void)core;
-    (void)session;
-    (void)name;
-    (void)idx;
-    (void)err;
-    fault("sessions_spawn_keep_alive_window: unported (chunk 5)");
-}
-
-void sessions_needs_mode_key(struct sessions_core *core, uint32_t pane, uint32_t client, const uint32_t *session,
-                             const uint32_t *winlink, platform_key_code key, const struct sessions_mouse *mouse) {
-    (void)core;
-    (void)pane;
-    (void)client;
-    (void)session;
-    (void)winlink;
-    (void)key;
-    (void)mouse;
-    fault("sessions_needs_mode_key: unported (chunk 5)");
-}
-
-STATUS enum status sessions_needs_pane_read_client_stdin(struct sessions_core *core, uint32_t pane,
-                                                         struct sessions_item *item, bool *reading,
-                                                         struct error *err) {
-    (void)core;
-    (void)pane;
-    (void)item;
-    (void)reading;
-    (void)err;
-    fault("sessions_needs_pane_read_client_stdin: unported (chunk 5)");
 }
 
 // --- Chunk 6: commands, the queue, targets and the parser ------------------------------------------
@@ -299,6 +205,40 @@ STATUS enum status sessions_parse_config_to_requests(struct allocator *a, str te
     fault("sessions_parse_config_to_requests: unported (chunk 6)");
 }
 
+void sessions_item_target(const struct sessions_item *item, struct sessions_found *out) {
+    (void)item;
+    (void)out;
+    fault("sessions_item_target: unported (chunk 6)");
+}
+
+bool sessions_item_client(const struct sessions_item *item, uint32_t *client) {
+    (void)item;
+    (void)client;
+    fault("sessions_item_client: unported (chunk 6)");
+}
+
+void sessions_queue_insert_actions_after(struct sessions_core *core, const struct sessions_item *item,
+                                         struct sessions_actions *actions) {
+    (void)core;
+    (void)item;
+    (void)actions;
+    fault("sessions_queue_insert_actions_after: unported (chunk 6)");
+}
+
+void sessions_find_from_client(const struct sessions_core *core, uint32_t client, struct sessions_found *out) {
+    (void)core;
+    (void)client;
+    (void)out;
+    fault("sessions_find_from_client: unported (chunk 6)");
+}
+
+void sessions_stringify_argv(const str *argv, size_t argc, struct buf *out) {
+    (void)argv;
+    (void)argc;
+    (void)out;
+    fault("sessions_stringify_argv: unported (chunk 6)");
+}
+
 // --- Chunk 7: formats ------------------------------------------------------------------------------
 
 void sessions_format_tree_expand(const struct sessions_format_tree *ft, str fmt, struct buf *out) {
@@ -306,6 +246,18 @@ void sessions_format_tree_expand(const struct sessions_format_tree *ft, str fmt,
     (void)fmt;
     (void)out;
     fault("sessions_format_tree_expand: unported (chunk 7)");
+}
+
+void sessions_format_expand_context(struct sessions_core *core, const uint32_t *client, const uint32_t *session,
+                                    const uint32_t *tab, const uint32_t *pane, str fmt, struct buf *out) {
+    (void)core;
+    (void)client;
+    (void)session;
+    (void)tab;
+    (void)pane;
+    (void)fmt;
+    (void)out;
+    fault("sessions_format_expand_context: unported (chunk 7)");
 }
 
 // --- Chunk 8: input ---------------------------------------------------------------------------------
@@ -332,6 +284,19 @@ STATUS enum status sessions_input_key_pane(struct sessions_core *core, uint32_t 
     fault("sessions_input_key_pane: unported (chunk 8)");
 }
 
+struct sessions_input_parser *sessions_input_parser_new(struct sessions_core *core, uint32_t pane) {
+    (void)core;
+    (void)pane;
+    fault("sessions_input_parser_new: unported (chunk 8)");
+}
+
+void sessions_input_pane_puts_bottom(struct sessions_core *core, uint32_t pane, str text) {
+    (void)core;
+    (void)pane;
+    (void)text;
+    fault("sessions_input_pane_puts_bottom: unported (chunk 8)");
+}
+
 // --- Chunk 9: the log ------------------------------------------------------------------------------
 
 void sessions_log_fatalx(str text) {
@@ -341,6 +306,26 @@ void sessions_log_fatalx(str text) {
 void sessions_server_clear_marked(struct sessions_core *core) {
     (void)core;
     fault("sessions_server_clear_marked: unported (chunk 9)");
+}
+
+str sessions_socket_path(const struct sessions_core *core) {
+    (void)core;
+    fault("sessions_socket_path: unported (chunk 9)");
+}
+
+str sessions_version(void) {
+    fault("sessions_version: unported (chunk 9)");
+}
+
+STATUS enum status sessions_needs_pane_read_client_stdin(struct sessions_core *core, uint32_t pane,
+                                                         struct sessions_item *item, bool *reading,
+                                                         struct error *err) {
+    (void)core;
+    (void)pane;
+    (void)item;
+    (void)reading;
+    (void)err;
+    fault("sessions_needs_pane_read_client_stdin: unported (chunk 9)");
 }
 
 // --- Chunk 10: clients and the server's functions --------------------------------------------------
@@ -481,6 +466,28 @@ void sessions_server_destroy_pane(struct sessions_core *core, uint32_t pane, boo
     fault("sessions_server_destroy_pane: unported (chunk 10)");
 }
 
+void sessions_client_cwd(const struct sessions_core *core, const uint32_t *client, const uint32_t *session,
+                         struct buf *out) {
+    (void)core;
+    (void)client;
+    (void)session;
+    (void)out;
+    fault("sessions_client_cwd: unported (chunk 10)");
+}
+
+bool sessions_client_name(const struct sessions_core *core, uint32_t client, struct buf *out) {
+    (void)core;
+    (void)client;
+    (void)out;
+    fault("sessions_client_name: unported (chunk 10)");
+}
+
+void sessions_server_client_remove_pane(struct sessions_core *core, uint32_t pane) {
+    (void)core;
+    (void)pane;
+    fault("sessions_server_client_remove_pane: unported (chunk 10)");
+}
+
 // --- Chunk 11: the terminal ------------------------------------------------------------------------
 
 void sessions_tty_update_term(struct sessions_core *core, uint32_t client) {
@@ -517,6 +524,12 @@ void sessions_tty_pane_styles(const struct sessions_core *core, uint32_t pane, s
     fault("sessions_tty_pane_styles: unported (chunk 11)");
 }
 
+void sessions_client_bell(struct sessions_core *core, uint32_t client) {
+    (void)core;
+    (void)client;
+    fault("sessions_client_bell: unported (chunk 11)");
+}
+
 // --- Chunk 12: the status line ---------------------------------------------------------------------
 
 void sessions_status_timer_start_all(struct sessions_core *core) {
@@ -547,6 +560,38 @@ void sessions_mode_free(struct sessions_mode *mode) {
     fault("sessions_mode_free: unported (chunk 12)");
 }
 
+void sessions_status_message_set(struct sessions_core *core, uint32_t client, str text) {
+    (void)core;
+    (void)client;
+    (void)text;
+    fault("sessions_status_message_set: unported (chunk 12)");
+}
+
+void sessions_needs_mode_key(struct sessions_core *core, uint32_t pane, uint32_t client, const uint32_t *session,
+                             const uint32_t *winlink, platform_key_code key, const struct sessions_mouse *mouse) {
+    (void)core;
+    (void)pane;
+    (void)client;
+    (void)session;
+    (void)winlink;
+    (void)key;
+    (void)mouse;
+    fault("sessions_needs_mode_key: unported (chunk 12)");
+}
+
+// --- Chunk 14: pipe-pane -------------------------------------------------------------------------
+
+STATUS enum status sessions_job_start_captured(platform_source_id id, const struct platform_spawn *spawn,
+                                               struct platform_queue *to_loop, struct platform_started *started,
+                                               struct error *err) {
+    (void)id;
+    (void)spawn;
+    (void)to_loop;
+    (void)started;
+    (void)err;
+    fault("sessions_job_start_captured: unported (chunk 14)");
+}
+
 // --- Chunk 15: arguments -------------------------------------------------------------------------
 
 STATUS enum status sessions_string_percentage(str s, int64_t min, int64_t max, int64_t curval, int64_t *out,
@@ -565,4 +610,10 @@ STATUS enum status sessions_string_percentage(str s, int64_t min, int64_t max, i
 void sessions_restore_set_output(struct sessions_core *core) {
     (void)core;
     fault("sessions_restore_set_output: unported (chunk 17)");
+}
+
+void sessions_restore_set_start_failed(struct sessions_core *core, str cause) {
+    (void)core;
+    (void)cause;
+    fault("sessions_restore_set_start_failed: unported (chunk 17)");
 }

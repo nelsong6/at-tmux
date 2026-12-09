@@ -7,6 +7,7 @@
 #include "sessions/resize.h"
 
 #include "sessions/core.h"
+#include "sessions/notify.h"
 #include "sessions/objects.h"
 #include "sessions/server.h"
 #include "sessions/tty.h"
