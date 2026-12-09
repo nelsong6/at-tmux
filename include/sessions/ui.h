@@ -29,7 +29,13 @@ enum sessions_copy_text : uint8_t {
     SESSIONS_COPY_TEXT_HYPERLINK,
 };
 
+// Copy mode's drag timer's kind (window_copy's drag timer).
+#define SESSIONS_TIMER_COPY_DRAG 25
+
 // --- Unported (chunk 13) ------------------------------------------------------------------------
+
+// Copy mode's drag timer fired for a pane (window_copy_drag_timer).
+void sessions_copy_drag_timer(struct sessions_core *core, uint32_t pane);
 
 // The word, line or link at a cell of a pane in copy or view mode (window_copy_get_word, _line,
 // _hyperlink), appended to out; false for none, or a pane in no such mode.
@@ -41,6 +47,11 @@ void sessions_view_mode_enter(struct sessions_core *core, uint32_t pane);
 void sessions_view_mode_add(struct sessions_core *core, uint32_t pane, bool parse, str line);
 
 // --- Unported (chunk 12) ------------------------------------------------------------------------
+
+// A status line's timer fired, by its kind (16 to 19).
+void sessions_ui_timer(struct sessions_core *core, uint8_t kind, uint32_t n);
+// The prompt history saved to its file (status_prompt_save_history).
+void sessions_status_prompt_save_history(struct sessions_core *core);
 
 // A client shows a message (c->message_string != NULL).
 bool sessions_status_message_active(const struct sessions_core *core, uint32_t client);

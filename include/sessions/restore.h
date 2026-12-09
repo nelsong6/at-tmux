@@ -9,8 +9,17 @@
 // One part of what the move carries to the new build, a piece's (handover.rs's HandoverPart).
 struct sessions_handover_part;
 struct sessions_core;
+struct sessions_item;
 
 // --- Unported (chunk 17) ------------------------------------------------------------------------
+
+// The set's timers fired, by kind (20 to 24); the restore stopped as the server ends
+// (session_set_stop); whether a command waiting for a restore runs now (session_set_hold: the
+// queue outlet's restore_hold).
+void sessions_restore_set_timer(struct sessions_core *core, uint8_t kind, uint32_t n);
+void sessions_restore_set_stop(struct sessions_core *core);
+STATUS enum status sessions_restore_set_hold(struct sessions_core *core, const struct sessions_item *item,
+                                             uint32_t client, bool *wait, struct error *err);
 
 // What the move registers as its state (the server_restore field), appended to out; nothing with
 // none.

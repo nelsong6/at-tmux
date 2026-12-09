@@ -542,6 +542,9 @@ void sessions_stringify_argv(const str *argv, size_t argc, struct buf *out);
 
 // --- Unported (chunk 14) ------------------------------------------------------------------------
 
+// Every wait-for channel woken and its waiters let go, as the server ends (wait_for_flush).
+void sessions_channel_flush(struct sessions_core *core);
+
 // new-window -W's waits for a pane's first drawing given up, saying why (new_tab_draw_end).
 void sessions_new_tab_draw_end(struct sessions_core *core, uint32_t pane, const char *why);
 // A pane that drew lets a new-window -W waiting for it go on (new_tab_draw_check).
