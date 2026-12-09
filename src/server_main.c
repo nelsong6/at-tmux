@@ -11,6 +11,7 @@
 #include "sessions/cfg.h"
 #include "sessions/client.h"
 #include "sessions/command.h"
+#include "sessions/commands.h"
 #include "sessions/core.h"
 #include "sessions/dispatch.h"
 #include "sessions/draw.h"

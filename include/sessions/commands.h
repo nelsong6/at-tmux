@@ -14,6 +14,8 @@
 #include "sessions/command.h"
 #include "sessions/format.h"
 #include "sessions/key_bindings.h"
+#include "sessions/map.h"
+#include "sessions/options.h"
 #include "sessions/popup.h"
 #include "sessions/world_shell.h"
 
@@ -33,12 +35,56 @@ struct sessions_new_tab_draw {
     uint32_t session;
 };
 
+// Who waits on a channel (struct wait_item): a command's queue item, continued when woken; a
+// tool's callback, with the token it is cancelled by; or a command client a move carried, waiting
+// again on the new build (cmd_wait_for_carried_done's waiter).
+enum sessions_channel_waiter_kind {
+    SESSIONS_CHANNEL_WAITER_ITEM,
+    SESSIONS_CHANNEL_WAITER_CALLBACK,
+    SESSIONS_CHANNEL_WAITER_CARRIED,
+};
+// A callback waiter is woken with done true when signalled (or the lock taken), false when the
+// server ends; data is the caller's, never freed here.
+typedef void sessions_channel_wake(struct sessions_core *core, uint64_t token, void *data, bool done);
+struct sessions_channel_waiter {
+    enum sessions_channel_waiter_kind kind;
+    uint64_t id;                 // ITEM
+    bool has_client;             // ITEM
+    uint32_t client;             // ITEM, CARRIED
+    uint64_t token;              // CALLBACK
+    sessions_channel_wake *wake; // CALLBACK
+    void *data;                  // CALLBACK
+};
+// Waiters in the order they came.
+struct sessions_channel_waiters {
+    struct sessions_channel_waiter *items;
+    size_t len;
+    size_t cap;
+};
+// One channel (struct wait_channel).
+struct sessions_channel {
+    struct buf name;
+    bool locked;
+    bool woken;
+    // Woken for every wait while the server holds it (cmd_wait_for_latch).
+    bool latched;
+    struct sessions_channel_waiters waiters;
+    struct sessions_channel_waiters lockers;
+};
+
 // The commands' own state (core->commands).
 struct sessions_commands_state {
     struct allocator *a;
     struct sessions_new_tab_draw *draws;
     size_t ndraws;
     size_t draws_cap;
+    // channel wait's channels by name, as strcmp sorts them (cmd-wait-for.c's wait_channels).
+    struct sessions_map channels;
+    // config load's nesting with no client (cmd_source_file_depth).
+    uint32_t config_depth;
+    // sound play's player still playing (cmd_play_sound_job).
+    bool has_sound_job;
+    uint32_t sound_job;
 };
 
 struct sessions_commands_state *sessions_commands_state_new(struct allocator *a);
@@ -122,6 +168,10 @@ void sessions_commands_insert_hook(struct sessions_core *core, const struct sess
 // registered as the sessions piece's (the ix noun shared, as several pieces add verbs to it);
 // false with why if one is refused.
 STATUS enum status sessions_commands_register_s7b(struct sessions_registry *r, struct error *err);
+// The key, option, hook, environment, channel, ix and sound commands, each registered as the
+// sessions piece's (the ix noun shared), and the channels' waiter; false with why if one is
+// refused.
+STATUS enum status sessions_commands_register_s7c(struct sessions_registry *r, struct error *err);
 
 // The command's target found with find flags and kept as the item's (cmdq_get_target); false (the
 // item told why) when finding failed. With SESSIONS_FIND_CANFAIL nothing found is no failure.
@@ -642,5 +692,184 @@ bool sessions_palette_pipes(struct sessions_core *core, uint32_t client, const s
                             const struct sessions_palette_callback *cb, uint64_t *id);
 
 extern const struct sessions_command_entry sessions_cmd_palette_open;
+
+// --- key (commands_key.c) ------------------------------------------------------------------------
+
+// The language's action as the core's, into out (*has false for an empty one, which is no
+// action): a request (cloned), or a handler the registry knows; false with why ("no command",
+// "unknown handler: X") for one with no request or an unknown handler.
+STATUS enum status sessions_commands_action_from(const struct sessions_core *core, const struct lang_action *a,
+                                                 bool *has, struct sessions_action *out, struct error *err);
+// An action as a person would type it, appended to out: a request's words, a handler's
+// "handler name", a sequence's parts joined by ` \; `.
+void sessions_commands_action_text(struct allocator *a, const struct sessions_action *action, struct buf *out);
+enum sessions_cmd_result sessions_commands_key_bind(struct sessions_core *core, struct sessions_item *item,
+                                                   const struct lang_key_bind *r);
+enum sessions_cmd_result sessions_commands_key_unbind(struct sessions_core *core, struct sessions_item *item,
+                                                     const struct lang_key_unbind *r);
+enum sessions_cmd_result sessions_commands_key_list(struct sessions_core *core, struct sessions_item *item,
+                                                   const struct lang_key_list *r);
+
+extern const struct sessions_command_entry sessions_cmd_key_bind;
+extern const struct sessions_command_entry sessions_cmd_key_unbind;
+extern const struct sessions_command_entry sessions_cmd_key_list;
+
+// --- option, hook (commands_option.c) ------------------------------------------------------------
+
+// Which the shared set and show run over: options, or hooks (set-hook and show-hooks shared
+// cmd-set-option.c's and cmd-show-options.c's execs).
+enum sessions_options_of {
+    SESSIONS_OF_OPTIONS,
+    SESSIONS_OF_HOOKS,
+};
+
+// What option set and hook set were asked: the C's arguments by name. value and action are owned
+// (sessions_option_set_args_init and _drop); name and target are the request's.
+struct sessions_option_set_args {
+    str name;
+    bool has_value;
+    struct buf value;
+    bool has_action;
+    struct sessions_action action;
+    struct sessions_scope_flags flags;
+    const struct lang_target *target;
+    bool append;
+    bool expand;
+    bool only_if_unset;
+    bool quiet;
+    bool unset;
+    bool unset_in_panes;
+    bool run_now;
+};
+void sessions_option_set_args_init(struct allocator *a, struct sessions_option_set_args *args);
+void sessions_option_set_args_drop(struct allocator *a, struct sessions_option_set_args *args);
+
+// What option show and hook show were asked; name and target are the request's.
+struct sessions_option_show_args {
+    bool has_name;
+    str name;
+    struct sessions_scope_flags flags;
+    const struct lang_target *target;
+    bool inherited;
+    bool hooks;
+    bool quiet;
+    bool value_only;
+};
+
+// A typed value as option set's text, appended to out; false for none (unset).
+bool sessions_commands_value_text(const struct lang_value *v, struct buf *out);
+void sessions_commands_option_read_set(const struct lang_option_set *r, struct sessions_option_set_args *out);
+STATUS enum status sessions_commands_hook_read_set(const struct sessions_core *core, const struct lang_hook_set *r,
+                                                   struct sessions_option_set_args *out, struct error *err);
+void sessions_commands_option_read_show(const struct lang_option_show *r, struct sessions_option_show_args *out);
+void sessions_commands_hook_read_show(const struct lang_hook_show *r, struct sessions_option_show_args *out);
+// cmd_set_option_exec and cmd_show_options_exec, over options or hooks.
+enum sessions_cmd_result sessions_commands_option_set(struct sessions_core *core, struct sessions_item *item,
+                                                      enum sessions_options_of of,
+                                                      const struct sessions_option_set_args *args);
+enum sessions_cmd_result sessions_commands_option_show(const struct sessions_core *core, struct sessions_item *item,
+                                                       enum sessions_options_of of,
+                                                       const struct sessions_option_show_args *args);
+
+extern const struct sessions_command_entry sessions_cmd_option_set;
+extern const struct sessions_command_entry sessions_cmd_option_show;
+extern const struct sessions_command_entry sessions_cmd_hook_set;
+extern const struct sessions_command_entry sessions_cmd_hook_show;
+
+// --- environment (commands_environment.c) --------------------------------------------------------
+
+// cmd_set_environment_exec and cmd_show_environment_exec: the session's or the global table only,
+// never the process's.
+enum sessions_cmd_result sessions_commands_environment_set(struct sessions_core *core, struct sessions_item *item,
+                                                           const struct lang_environment_set *r);
+enum sessions_cmd_result sessions_commands_environment_show(const struct sessions_core *core,
+                                                            struct sessions_item *item,
+                                                            const struct lang_environment_show *r);
+// cmd_show_environment_escape: $ ` " and backslash escaped, as POSIX reads them in double quotes;
+// appended to out.
+void sessions_commands_shell_escape(str value, struct buf *out);
+
+extern const struct sessions_command_entry sessions_cmd_environment_set;
+extern const struct sessions_command_entry sessions_cmd_environment_show;
+
+// --- channel (commands_channel.c) ----------------------------------------------------------------
+
+// The state's channels made empty, and freed with every waiter list.
+void sessions_channels_init(struct sessions_commands_state *st);
+void sessions_channels_drop(struct sessions_commands_state *st);
+// A channel by name, nullptr for none; and how many there are.
+const struct sessions_channel *sessions_channel_find(const struct sessions_core *core, str name);
+size_t sessions_channel_count(const struct sessions_core *core);
+// cmd_wait_for_signal.
+enum sessions_cmd_result sessions_channel_signal(struct sessions_core *core, str name);
+// cmd_wait_for_wait: normal at once if the channel was signalled already, else wait.
+enum sessions_cmd_result sessions_channel_wait(struct sessions_core *core, struct sessions_item *item, str name);
+// cmd_wait_for_lock: normal with the lock taken, wait for it.
+enum sessions_cmd_result sessions_channel_lock(struct sessions_core *core, struct sessions_item *item, str name);
+// cmd_wait_for_unlock: the next locker gets the lock, or the channel is unlocked.
+enum sessions_cmd_result sessions_channel_unlock(struct sessions_core *core, struct sessions_item *item, str name);
+// Every wait-for channel woken and its waiters let go, as the server ends (wait_for_flush).
+void sessions_channel_flush(struct sessions_core *core);
+// cmd_wait_for_tool: a tool waits on a channel (lock false) or for its lock (true) without holding
+// its queue. True if that is so already (wake is not called), false when it is to be called.
+bool sessions_channel_tool(struct sessions_core *core, str name, bool lock, uint64_t token,
+                           sessions_channel_wake *wake, void *data);
+// cmd_wait_for_latch: a channel the server holds signalled while a state lasts: on, every waiter
+// is woken and every later wait returns at once until it is turned off; off, waits wait again.
+void sessions_channel_latch(struct sessions_core *core, str name, bool on);
+// cmd_wait_for_cancel: a tool's waiters are no longer wanted: how many were waiting.
+size_t sessions_channel_cancel(struct sessions_core *core, uint64_t token);
+// The wait-for waits a move carried for a client given up (cmd_wait_for's cancel of a client):
+// how many there were.
+size_t sessions_channel_cancel_client(struct sessions_core *core, uint32_t client);
+// cmd_wait_for_client_channel: the channel a client waits on, if that wait is all it has left to
+// run (a wait typed or carried), into out (the channel's own text); such a client holds no move.
+bool sessions_channel_client_channel(const struct sessions_core *core, uint32_t client, str *out);
+// cmd_wait_for_woken: the channels signalled with nobody waiting, whose signal the next wait takes
+// (a move carries them), by number in name order. One the server latches is its owner's.
+size_t sessions_channel_woken_count(const struct sessions_core *core);
+str sessions_channel_woken_at(const struct sessions_core *core, size_t i);
+// cmd_wait_for_carry: on the new build, a carried client waits on name again.
+void sessions_channel_carry(struct sessions_core *core, str name, uint32_t client);
+// cmd_wait_for_carry_woken: on the new build, name was signalled with nobody waiting.
+void sessions_channel_carry_woken(struct sessions_core *core, str name);
+// The channels' waiter for a tool's held Wait or LockChannel, added to r.
+void sessions_channel_register_waiter(struct sessions_registry *r);
+
+extern const struct sessions_command_entry sessions_cmd_channel_wait;
+
+// --- ix (commands_ix.c) --------------------------------------------------------------------------
+
+// cmd_kill_server_exec: the server ends as on SIGTERM.
+enum sessions_cmd_result sessions_commands_ix_end(struct sessions_core *core);
+// cmd_server_access_exec: list, add, deny, or give or take write access from a user.
+enum sessions_cmd_result sessions_commands_ix_access(struct sessions_core *core, struct sessions_item *item,
+                                                     const struct lang_ix_access *r);
+
+extern const struct sessions_command_entry sessions_cmd_ix_end;
+extern const struct sessions_command_entry sessions_cmd_ix_access;
+extern const struct sessions_command_entry sessions_cmd_start_server;
+
+// --- sound (commands_sound.c) --------------------------------------------------------------------
+
+// The server user option that holds every sound back while it is set.
+#define SESSIONS_SOUND_MUTED_OPTION "@agent-sounds-muted"
+// Whether agent sounds are muted: the server option is set.
+bool sessions_sound_muted(const struct sessions_core *core);
+// Whether a sound plays, before the file is looked at: -s's reason (expanded), the mute, a tab
+// being looked at (seen). False with why appended when it is held back.
+bool sessions_sound_decide(const struct sessions_core *core, const struct sessions_item *item, const str *reason,
+                           bool has_tab, uint32_t tab, bool (*seen)(const struct sessions_core *, uint32_t),
+                           struct buf *why);
+// cmd_play_sound_find_player: the first player (pw-play, paplay, aplay; afplay on macOS) found in
+// a PATH by executable, into out.
+bool sessions_sound_find_player(str path, bool (*executable)(str), str *out);
+// A player that ended is forgotten (cmd_play_sound_complete).
+void sessions_sound_job_ended(struct sessions_core *core, uint32_t job);
+// cmd_play_sound_exec.
+enum sessions_cmd_result sessions_commands_sound_play(struct sessions_core *core, struct sessions_item *item,
+                                                      const struct lang_sound_play *r);
+
+extern const struct sessions_command_entry sessions_cmd_sound_play;
 
 #endif

@@ -540,12 +540,4 @@ void sessions_args_escape(str s, struct buf *out);
 // out.
 void sessions_stringify_argv(const str *argv, size_t argc, struct buf *out);
 
-// --- Unported (chunk 16) ------------------------------------------------------------------------
-
-// Every wait-for channel woken and its waiters let go, as the server ends (wait_for_flush).
-void sessions_channel_flush(struct sessions_core *core);
-// The wait-for waits a move carried for a client given up (cmd_wait_for's cancel of a client):
-// how many there were.
-size_t sessions_channel_cancel_client(struct sessions_core *core, uint32_t client);
-
 #endif

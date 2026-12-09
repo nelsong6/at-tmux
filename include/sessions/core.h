@@ -76,8 +76,8 @@ struct sessions_core {
     struct sessions_objects_state *objects;
     // handover.c's and session-set.c's process globals.
     struct sessions_restore_state *restore;
-    // The commands' own globals: tab new -W's waits (and to come, wait-for's channels, config
-    // load's client-less depth, sound play's player job).
+    // The commands' own globals: tab new -W's waits, wait-for's channels, config load's
+    // client-less depth, sound play's player job.
     struct sessions_commands_state *commands;
     // status.c's globals: the prompt history every client shares, the sessions row's pending
     // relayout.
