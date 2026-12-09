@@ -90,15 +90,15 @@ STATUS enum status sessions_registry_command(struct sessions_registry *r, str pi
                                              const struct sessions_command_entry *entry, struct error *err) {
     str noun = str_from(entry->noun);
     str verb = str_from(entry->verb);
-    const struct sessions_registry_noun *owned = nullptr;
+    size_t owned = r->nouns.len;
     for (size_t i = 0; i < r->nouns.len; i++) {
         if (str_eq(buf_str(&r->nouns.items[i].noun), noun)) {
-            owned = &r->nouns.items[i];
+            owned = i;
             break;
         }
     }
-    if (owned != nullptr) {
-        str owner = buf_str(&owned->piece);
+    if (owned < r->nouns.len) {
+        str owner = buf_str(&r->nouns.items[owned].piece);
         bool allowed = false;
         for (size_t i = 0; i < r->noun_also.len; i++) {
             if (str_eq(buf_str(&r->noun_also.items[i].noun), noun) &&
