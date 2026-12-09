@@ -1,64 +1,24 @@
-# Working on at-tmux
+# Working on ix/sessions
 
-Read [CLAUDE.md](CLAUDE.md) for build commands, regression tests, Windows shell
-quirks, process cleanup, and release publishing.
+This is tmux's core, ported to C for the ix world (README.md, ORD-253).
 
-Read [TESTING.md](TESTING.md) for isolated normal-entry-point checks and signed
-release verification in the existing terminal.
-
-## Make changes ready in the existing terminal
-
-For changes to interactive behavior, completing the task includes making the
-tested build available in the user's existing at-terminal session. A successful
-checkout build and regression run alone are not a complete handoff.
-
-- Identify the actual live server and its executable. The home terminal normally
-  uses `tmux -L at`; query `display-message -p '#{pid}|#{socket_path}|#{server_upgrade}'`
-  and inspect that process's executable path. Inherited `TMUX` and `TMUX_PANE` can
-  be stale after an earlier upgrade or when work runs through the Codex app.
-- Build and run the relevant regressions. Windows upgrade tests require
-  `conpty.dll` and `OpenConsole.exe` beside the test executable; use the same
-  packaged dependencies as the live release, not Windows' built-in console.
-- Stage the tested executable and those dependencies in a fresh local runtime
-  directory, outside the build output. Keep the previous executable path for
-  rollback, and record pane IDs/process IDs and attached clients before upgrading.
-  Running directly from build output locks the executable against later rebuilds.
-- Use `tmux -L at upgrade-server <absolute-staged-tmux.exe>` to move the live
-  server in place. This preserves existing windows and pane processes. Never kill
-  or restart the live server, and never end `tmux.exe` processes by name.
-- Wait for the new server PID, confirm that its executable is the staged build
-  and `#{server_upgrade}` is clear, and check that the existing panes and clients
-  survived. A requested or pending upgrade is not evidence that it finished.
-  If it waits for a popup, prompt, copy mode, or job, inspect the reported reason;
-  do not discard the user's interaction to force it through.
-- Verify the changed behavior on that live server. For palette changes, inspect
-  the rows produced there as well as running the isolated palette regressions.
-  Exercise the actual configured `fzt-automate` picker too: a test picker that
-  only records rows does not verify the UI the user sees. It can be exercised
-  safely with an attached client inside a separate tmux server, capturing the
-  outer pane and sending keys to the inner client (`send-keys -K`).
-  Check the live binding (`list-keys`) rather than guessing a shortcut. The home
-  config currently opens the tmux palette with **Ctrl+B**.
-- Home-sync reconciles the live server to the installed tmux release and can
-  replace a staged development build. Other development sessions also share the
-  live `at` server. Recheck its PID and executable immediately before the handoff;
-  if they changed, inspect the new executable and verify the feature again.
-  If reconciliation keeps replacing the development build, take the fix through
-  the normal reviewed release and installation workflow. Repeatedly requesting
-  another temporary upgrade does not resolve that handoff failure.
-- What needs real desktop input (a global key, focus, the mouse) is checked by the
-  agent on a home PC nobody is at, as the home config's `terminal.md` says; never
-  on the PC the user is at, and never handed to the user as steps to try.
-- In the final response, say which existing terminal/server is ready and what was
-  verified there. Do not tell the user to open a new window or restart their
-  terminal to load the change. If preparation failed, report that explicitly
-  instead of calling the change ready.
-
-For the status picker, the check is: in an at-terminal window, press **Ctrl+B**, find `set-session-status`, open it, and confirm that `working`,
-`waiting`, and `done` are selectable rows. Enter should apply the selected status;
-Escape should leave it unchanged. `set-window-status` offers the same choices for
-only the current window. Choosing a session status affects every window in that
-session, so simply opening the choices and cancelling is enough to inspect the UI.
-
-Local preparation is separate from publishing a release. Follow the publishing
-workflow in `CLAUDE.md` when merging/releasing is part of the task.
+- **Port, don't redesign** (kb conversion-port-only-onboarding-later):
+  - The frozen Rust under `rust/` is the specification.
+  - tmux's C (`git show 08956053^:<file>.c`) is a reference for idioms only.
+  - A ported file's Rust is deleted in the change that ports it.
+  - Differences are listed on the chunk's work package, not chased.
+- **Copyright:** each C file opens with the copyright lines of the tmux files it descends from, then `ISC licence: see COPYING.`
+- **No stranger gets in** (kb c-world-strangers-enforced). The OS is reached only through ix/platform. The world's shell is started by its role call (`SESSIONS_SHELL_ROLE`, ORD-109). A new way to reach outside is a decision, brought to Nelson through the hub.
+- **The house rules** (kb c-world-zones-and-rules, c-world-errors-and-faults, c-world-memory-model):
+  - every allocation goes through ix/base's allocator
+  - a failing call returns `STATUS enum status` with a `struct error`
+  - every non-static name starts `sessions_`, and macros and enumerators start `SESSIONS_`
+  - static names are unique across `src/`, since the files share one unit
+  - a switch over an enum lists every case, with no default
+  - no pointer arithmetic: index instead
+  - a file that reads bytes from outside (`src/wire.c`) is marked `// house: counter` and checks its size arithmetic with `ckd_*`
+- **Headers under `include/sessions/`:** the suite's header check reaches only `include/*.h`. Check these by hand with c-checker, passing src's flags, before a push.
+- **Building:**
+  - Build with Ammon at 4 jobs on a PC in use.
+  - Every test leaves nothing allocated. Process-wide tables live on `alloc_process()`, which the leak report lists as kept.
+- **Never end a process by image name on any PC:** end only what you started, by the PID you recorded.

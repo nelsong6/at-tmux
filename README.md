@@ -1,0 +1,73 @@
+# sessions (ix/sessions)
+
+The C port of tmux under ISC: the ix world's terminal multiplexer core (ORD-253). The frozen Rust under `rust/` is the specification, ported a chunk at a time; each ported file leaves `rust/` in the change that ports it. tmux's own C (`git show 08956053^:<file>.c`) shows the idioms, and each C file opens with the copyright lines of the tmux files it descends from.
+
+It sits on [ix/base](https://forgejo.romaine.life/ix/base) (status, str, struct error, struct buf and the allocator), [ix/platform](https://forgejo.romaine.life/ix/platform) (the OS), [ix/logline](https://forgejo.romaine.life/ix/logline) and [ix/uniseg](https://forgejo.romaine.life/ix/uniseg) (character widths and graphemes, where tmux's Windows build used utf8proc). They are named in `uses`.
+
+## What is here
+
+Chunk 1:
+
+- the numbers everything is named by (`ids`)
+- the world's shell, started by its role call (`world_shell`)
+- the ordered map that stands in for the Rust's BTreeMap (`map`)
+- the screen's cells:
+  - UTF-8 characters (`utf8`)
+  - colours and attributes (`colour`)
+  - styles (`style`)
+  - OSC 8 hyperlinks (`hyperlinks`)
+  - the grid, by absolute and visible position (`grid`, `grid_view`)
+  - copy mode's cursor over it (`grid_reader`)
+  - the move's encoding of what they own (`wire`)
+  - kitty's Unicode image placeholders (`image_placeholder`)
+
+## Not ported
+
+As CONVERSION.md §1.7 decided:
+
+- compat/ and the other OSes' osdep files
+- imsg (sessions has its own framing)
+- win32-regex
+- utf8proc and its adapter (ix/uniseg replaces them)
+- the generated cmd-parse.c
+- control mode (nothing calls it)
+- the choose and customize screens (the world's prefix is none, so their keys are unreachable)
+- `if-shell` and `run-shell`
+- the prefix and vi copy-mode default tables
+- the language's C glue
+- config scripting: `%if`, `%hidden` and `{ }`
+
+Kept: the escape-code terminal client and sixel (the laptop mirror).
+
+## The layout
+
+| Path | What it is |
+|---|---|
+| `include/sessions/*.h` | the interface, one header per file |
+| `src/*.c` | the component, compiled as one unit |
+| `test/*.c` | the Rust's tests, ported; each a program |
+| `uses` | the components it builds against |
+| `prefix` | `sessions_`, which every non-static name carries |
+| `rust/` | the frozen Rust still to port |
+| `data/tmux.1` | tmux's manual |
+
+`src/wire.c` reads the stream a replaced server wrote, so it is counter code: its first line says so (`// house: counter`).
+
+## Building and testing
+
+With [Ammon](https://forgejo.romaine.life/romaine-life/ammon) and its pinned toolchain, and checkouts of its uses beside this one:
+
+    ammon . --name sessions --with base=../base --with platform=../platform --with logline=../logline --with uniseg=../uniseg
+
+That builds the tests under ASan and UBSan and runs them, with ix/base's leak report failing a test that leaves anything allocated. The process-wide tables (the width overrides, the long characters, the hyperlinks list) are kept for the process's life on `alloc_process()`, which the report lists as kept.
+
+Every pull request runs the C suite (pipeline-templates `suites/c`) on Windows and Linux:
+
+- the build
+- the tests under the sanitizers
+- clang-tidy
+- the house checker
+
+## Licence
+
+ISC, as tmux's: [COPYING](COPYING).

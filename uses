@@ -1,0 +1,6 @@
+# What ix/sessions builds against (pipeline-templates suites/c/uses.mjs): a world component as
+# <owner/repo>, an outside library by its name on the world's list (ix/ix release/outside.pin).
+ix/base
+ix/platform
+ix/logline
+ix/uniseg
