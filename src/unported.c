@@ -113,3 +113,21 @@ enum status sessions_restore_set_reopen(struct sessions_core *core, bool show, s
     (void)err;
     fault("sessions_restore_set_reopen: unported (chunk 17)");
 }
+
+enum status sessions_restore_import_pane(struct sessions_core *core, uint32_t pane, str file, struct error *err) {
+    (void)core;
+    (void)pane;
+    (void)file;
+    (void)err;
+    fault("sessions_restore_import_pane: unported (chunk 17)");
+}
+
+enum status sessions_restore_export_pane(struct sessions_core *core, uint32_t pane, uint32_t server_pid, str file,
+                                         struct error *err) {
+    (void)core;
+    (void)pane;
+    (void)server_pid;
+    (void)file;
+    (void)err;
+    fault("sessions_restore_export_pane: unported (chunk 17)");
+}

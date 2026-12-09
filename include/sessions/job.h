@@ -4,9 +4,9 @@
 //
 // Every program is a role call (kb c-world-strangers-enforced): a command line runs in the world's
 // shell, words as spawn's (sessions_spawn_program_words). A job without SESSIONS_JOB_PTY has its
-// output captured, which a role's start refuses (a role's output goes to its log), so that start is
-// a stub of chunk 14's (pipe-pane) until the world says how a role's output reaches its asker
-// (ORD-157). JOB_NOSHELL's direct start of a whole Windows command line is gone with it.
+// output captured, which a role's start refuses (a role's output goes to its log), so that start
+// fails, saying so: nothing ported asks for one, since pipe-pane, run-shell and if-shell aren't
+// ported (ORD-157). JOB_NOSHELL's direct start of a whole Windows command line is gone with it.
 #ifndef SESSIONS_JOB_H
 #define SESSIONS_JOB_H
 

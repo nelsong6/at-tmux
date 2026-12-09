@@ -166,7 +166,7 @@ void sessions_needs_pane_style_from_options(struct sessions_core *core, uint32_t
 
 // colour_palette_init and colour_palette_from_option(pane-colours): a string item is a colour's
 // name, a number the colour; one naming none is left out.
-static void pane_palette_init(struct sessions_core *core, uint32_t pane) {
+void sessions_pane_palette_init(struct sessions_core *core, uint32_t pane) {
     const struct sessions_option_item *o = sessions_options_get_item(
         core, (struct sessions_place){.kind = SESSIONS_PLACE_PANE, .id = pane}, STR("pane-colours"), nullptr);
     size_t n = o != nullptr && o->value.kind == SESSIONS_VALUE_ARRAY ? sessions_map_count(&o->value.array) : 0;
@@ -216,7 +216,7 @@ uint32_t sessions_pane_create(struct sessions_core *core, uint32_t tab, uint32_t
 
     // The scrollbar's style, palette, hidden text and cursor come from its options.
     sessions_needs_pane_style_from_options(core, id);
-    pane_palette_init(core, id);
+    sessions_pane_palette_init(core, id);
     sessions_options_pane_hidden_text(core, id);
     sessions_pane_default_cursor(core, id);
     return id;

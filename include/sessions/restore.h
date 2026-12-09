@@ -48,4 +48,14 @@ void sessions_restore_set_offer_soon(struct sessions_core *core);
 STATUS enum status sessions_restore_set_reopen(struct sessions_core *core, bool show, struct sessions_actions *out,
                                                struct error *err);
 
+
+// The pane takes the program and screen another server handed on in the pane file
+// (server_upgrade_import_pane, split -M); why not.
+STATUS enum status sessions_restore_import_pane(struct sessions_core *core, uint32_t pane, str file,
+                                                struct error *err);
+// The pane's program and screen handed to the server server_pid through the pane file
+// (server_upgrade_export_pane, pane export); why not.
+STATUS enum status sessions_restore_export_pane(struct sessions_core *core, uint32_t pane, uint32_t server_pid,
+                                                str file, struct error *err);
+
 #endif

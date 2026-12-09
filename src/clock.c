@@ -66,6 +66,13 @@ static bool clock_table_index(char ch, size_t *idx) {
     return true;
 }
 
+bool sessions_clock_digit(uint32_t digit, uint32_t row, uint32_t col) {
+    if (digit > 9 || row > 4 || col > 4) {
+        return false;
+    }
+    return clock_table[digit][row][col] != 0;
+}
+
 static void clock_cells_push(struct allocator *a, struct sessions_clock_layout *l, uint32_t x, uint32_t y) {
     if (l->ncells == l->cap) {
         size_t cap = l->cap == 0 ? 64 : l->cap * 2;

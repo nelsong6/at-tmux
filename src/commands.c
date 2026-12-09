@@ -46,6 +46,9 @@ STATUS static enum status commands_register_list(struct sessions_registry *r,
 }
 
 enum status sessions_commands_register_s7a(struct sessions_registry *r, struct error *err) {
+    if (commands_register_list(r, sessions_cmd_pane_entries, sessions_cmd_pane_entries_count, err) != status_ok) {
+        return status_failed;
+    }
     if (commands_register_list(r, sessions_cmd_tab_entries, sessions_cmd_tab_entries_count, err) != status_ok) {
         return status_failed;
     }
