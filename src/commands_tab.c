@@ -276,6 +276,8 @@ static str tab_cmd_after_last(str path, char c) {
     return path;
 }
 
+#ifdef _WIN32
+// Windows names programs without regard to case.
 static bool tab_cmd_eq_ignore_case(str a, str b) {
     if (a.len != b.len) {
         return false;
@@ -295,6 +297,7 @@ static bool tab_cmd_eq_ignore_case(str a, str b) {
     }
     return true;
 }
+#endif
 
 str sessions_tab_program_name(str path) {
     path = tab_cmd_after_last(path, '/');
