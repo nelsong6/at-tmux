@@ -122,4 +122,24 @@ struct sessions_tty_ctx {
     uint32_t wsy;
 };
 
+struct sessions_core;
+struct sessions_client;
+
+// One of user-keys' items: its index (User<idx>) and the sequence it reads.
+struct sessions_tty_user_key {
+    uint32_t idx;
+    str key;
+};
+
+// --- Unported (chunk 11) ------------------------------------------------------------------------
+
+// A client's terminal reads terminal-features and terminal-overrides again (tty_update_term).
+void sessions_tty_update_term(struct sessions_core *core, uint32_t client);
+// A client's terminal asks for extended keys as extended-keys says (tty_update_extended_keys).
+void sessions_tty_update_extended_keys(struct sessions_core *core, uint32_t client);
+// A client's terminal's key table built again with user-keys (tty_keys_build).
+void sessions_tty_keys_build(struct sessions_client *c, const struct sessions_tty_user_key *keys, size_t count);
+// Whether a pane's styles changed since it was last drawn (tty_window_pane_styles_changed).
+bool sessions_tty_window_pane_styles_changed(struct sessions_core *core, uint32_t pane);
+
 #endif

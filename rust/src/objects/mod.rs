@@ -129,85 +129,7 @@ pub fn timer(core: &mut Core, kind: u8, n: u32) {
     }
 }
 
-/// fnmatch(3) with no flags (or FNM_CASEFOLD): `*`, `?`, `[...]` and `\` escapes.
-pub fn fnmatch(pattern: &str, text: &str, casefold: bool) -> bool {
-    fn fold(c: char, casefold: bool) -> char {
-        if casefold {
-            c.to_ascii_lowercase()
-        } else {
-            c
-        }
-    }
-    fn class(p: &[char], c: char, casefold: bool) -> Option<(bool, usize)> {
-        // p starts after '['; returns whether c matched and the length consumed incl. ']'.
-        let mut i = 0;
-        let negate = matches!(p.first(), Some('!') | Some('^'));
-        if negate {
-            i += 1;
-        }
-        let mut matched = false;
-        let mut first = true;
-        while i < p.len() {
-            if p[i] == ']' && !first {
-                return Some((matched != negate, i + 1));
-            }
-            first = false;
-            let mut lo = p[i];
-            if lo == '\\' && i + 1 < p.len() {
-                i += 1;
-                lo = p[i];
-            }
-            if i + 2 < p.len() && p[i + 1] == '-' && p[i + 2] != ']' {
-                let hi = p[i + 2];
-                if fold(lo, casefold) <= fold(c, casefold)
-                    && fold(c, casefold) <= fold(hi, casefold)
-                {
-                    matched = true;
-                }
-                i += 3;
-            } else {
-                if fold(lo, casefold) == fold(c, casefold) {
-                    matched = true;
-                }
-                i += 1;
-            }
-        }
-        None
-    }
-    fn go(p: &[char], t: &[char], casefold: bool) -> bool {
-        if p.is_empty() {
-            return t.is_empty();
-        }
-        match p[0] {
-            '*' => (0..=t.len()).any(|i| go(&p[1..], &t[i..], casefold)),
-            '?' => !t.is_empty() && go(&p[1..], &t[1..], casefold),
-            '[' => {
-                if t.is_empty() {
-                    return false;
-                }
-                match class(&p[1..], t[0], casefold) {
-                    Some((true, n)) => go(&p[1 + n..], &t[1..], casefold),
-                    Some((false, _)) => false,
-                    // An unclosed bracket is an ordinary character.
-                    None => t[0] == '[' && go(&p[1..], &t[1..], casefold),
-                }
-            }
-            '\\' if p.len() > 1 => {
-                !t.is_empty()
-                    && fold(p[1], casefold) == fold(t[0], casefold)
-                    && go(&p[2..], &t[1..], casefold)
-            }
-            c => {
-                !t.is_empty()
-                    && fold(c, casefold) == fold(t[0], casefold)
-                    && go(&p[1..], &t[1..], casefold)
-            }
-        }
-    }
-    let p: Vec<char> = pattern.chars().collect();
-    let t: Vec<char> = text.chars().collect();
-    go(&p, &t, casefold)
-}
+// fnmatch is ported: src/fnmatch.c (ix/sessions chunk 3, ORD-289).
 
 /// strtonum of the number after an id's sigil (`$3`, `@4`, `%5`).
 pub fn parse_id(s: &str, sigil: char) -> Option<u32> {
@@ -221,20 +143,6 @@ pub fn parse_id(s: &str, sigil: char) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn fnmatch_matches_as_libc() {
-        assert!(fnmatch("*", "", false));
-        assert!(fnmatch("DISPLAY", "DISPLAY", false));
-        assert!(fnmatch("SSH_*", "SSH_AUTH_SOCK", false));
-        assert!(!fnmatch("SSH_*", "XSSH_A", false));
-        assert!(fnmatch("a?c", "abc", false));
-        assert!(fnmatch("[a-c]x", "bx", false));
-        assert!(!fnmatch("[!a-c]x", "bx", false));
-        assert!(fnmatch("*ABC*", "xxabcxx", true));
-        assert!(!fnmatch("*ABC*", "xxabcxx", false));
-        assert!(fnmatch("a\\*", "a*", false));
-    }
 
     #[test]
     fn ids_parse() {

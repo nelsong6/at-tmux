@@ -31,6 +31,23 @@ Chunk 2:
   - the images a screen keeps (`image`)
   - the kitty graphics protocol (`image_kitty`)
 
+Chunk 3:
+
+- the core that holds the world, and its events (`core`, `events`)
+- what the pieces register, and each piece's own state (`registry`, `pieces`)
+- the pieces' waits (`waits`)
+- key names and codes (`keys`)
+- key tables and their bindings (`key_bindings`)
+- options:
+  - the table of every built-in (`options_table`)
+  - values, places, arrays and changes (`options`)
+  - what a changed option sets off (`options_seams`)
+  - what the move carries (`options_upgrade`)
+- fnmatch(3), which options and the objects match names with (`fnmatch`)
+
+What the ported chunks call of later ones is a stub in `src/unported.c`, which faults naming the
+chunk that ports it.
+
 ## Not ported
 
 As CONVERSION.md §1.7 decided:
