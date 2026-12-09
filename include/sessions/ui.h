@@ -38,6 +38,9 @@ enum sessions_copy_text : uint8_t {
 
 // Copy mode's drag timer fired for a pane (window_copy_drag_timer).
 void sessions_copy_drag_timer(struct sessions_core *core, uint32_t pane);
+// Copy mode's place in its history and the history's size (window_copy_get_current_offset); false
+// for a pane in no such mode.
+bool sessions_copy_current_offset(const struct sessions_core *core, uint32_t pane, uint32_t *offset, uint32_t *size);
 
 // The word, line or link at a cell of a pane in copy or view mode (window_copy_get_word, _line,
 // _hyperlink), appended to out; false for none, or a pane in no such mode.

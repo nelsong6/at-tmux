@@ -403,6 +403,17 @@ bool sessions_client_overlay_mode(struct sessions_core *core, uint32_t client, u
     return has;
 }
 
+void sessions_client_overlay_draw(struct sessions_core *core, uint32_t client) {
+    struct sessions_client *c = sessions_core_client(core, client);
+    if (c == nullptr || c->overlay == nullptr) {
+        return;
+    }
+    struct sessions_overlay *o = c->overlay;
+    c->overlay = nullptr;
+    o->ops->draw(core, client, o->data);
+    client_overlay_restore(core, client, o);
+}
+
 // --- Clients ------------------------------------------------------------------------------------
 
 uint32_t sessions_client_how_many(const struct sessions_core *core) {
