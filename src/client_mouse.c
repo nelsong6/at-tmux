@@ -110,25 +110,25 @@ bool sessions_mouse_key(enum sessions_mouse_name name, uint32_t button, enum ses
         *key = start + slot;
         return true;
     case SESSIONS_MOUSE_NAME_DOWN:
-        return mouse_per_button(start + 1 * 9, button, slot, key);
+        return mouse_per_button(start + (uint64_t)1 * 9, button, slot, key);
     case SESSIONS_MOUSE_NAME_UP:
-        return mouse_per_button(start + 10 * 9, button, slot, key);
+        return mouse_per_button(start + (uint64_t)10 * 9, button, slot, key);
     case SESSIONS_MOUSE_NAME_DRAG:
-        return mouse_per_button(start + 19 * 9, button, slot, key);
+        return mouse_per_button(start + (uint64_t)19 * 9, button, slot, key);
     case SESSIONS_MOUSE_NAME_DRAG_END:
-        return mouse_per_button(start + 28 * 9, button, slot, key);
+        return mouse_per_button(start + (uint64_t)28 * 9, button, slot, key);
     case SESSIONS_MOUSE_NAME_WHEEL_UP:
-        *key = start + 37 * 9 + slot;
+        *key = start + (uint64_t)37 * 9 + slot;
         return true;
     case SESSIONS_MOUSE_NAME_WHEEL_DOWN:
-        *key = start + 38 * 9 + slot;
+        *key = start + (uint64_t)38 * 9 + slot;
         return true;
     case SESSIONS_MOUSE_NAME_SECOND:
-        return mouse_per_button(start + 39 * 9, button, slot, key);
+        return mouse_per_button(start + (uint64_t)39 * 9, button, slot, key);
     case SESSIONS_MOUSE_NAME_DOUBLE:
-        return mouse_per_button(start + 48 * 9, button, slot, key);
+        return mouse_per_button(start + (uint64_t)48 * 9, button, slot, key);
     case SESSIONS_MOUSE_NAME_TRIPLE:
-        return mouse_per_button(start + 57 * 9, button, slot, key);
+        return mouse_per_button(start + (uint64_t)57 * 9, button, slot, key);
     }
     return false;
 }
