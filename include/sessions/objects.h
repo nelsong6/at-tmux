@@ -87,6 +87,9 @@ uint64_t sessions_objects_environment_number(const struct sessions_core *core);
 #define SESSIONS_TIMER_PANE_DIED 5
 // A resident menu's input sent at the end of the turn (job_resident_flush): n is the job.
 #define SESSIONS_TIMER_JOB_FLUSH 6
+// A tab's view offset worked out again once its cursor stopped moving (screen_write_offset_timer):
+// n is the tab. The reactor's own number for it, which the UI's timers share.
+#define SESSIONS_TIMER_TAB_OFFSET 26
 
 // Arms one of the objects' timers, after_ms from now; and cancels it.
 void sessions_objects_arm(struct sessions_core *core, uint8_t kind, uint32_t n, uint64_t after_ms);

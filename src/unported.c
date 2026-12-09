@@ -91,6 +91,12 @@ void sessions_new_tab_draw_end(struct sessions_core *core, uint32_t pane, const 
     (void)why;
 }
 
+// Chunk 14: no new-window -W waits, so a pane's drawing ends none.
+void sessions_new_tab_draw_check(struct sessions_core *core, uint32_t pane) {
+    (void)core;
+    (void)pane;
+}
+
 // Chunk 17: no session set is kept.
 void sessions_restore_set_closed(struct sessions_core *core) {
     (void)core;
@@ -122,43 +128,6 @@ void sessions_restore_set_changed(struct sessions_core *core) {
 // Chunk 15: no client sees a window bar.
 void sessions_needs_window_status_seen(struct sessions_core *core) {
     (void)core;
-}
-
-// --- Chunk 8: input ---------------------------------------------------------------------------------
-
-void sessions_input_parser_free(struct allocator *a, struct sessions_input_parser *parser) {
-    (void)a;
-    (void)parser;
-    fault("sessions_input_parser_free: unported (chunk 8)");
-}
-
-void sessions_input_parse(struct sessions_core *core, uint32_t pane, str data) {
-    (void)core;
-    (void)pane;
-    (void)data;
-    fault("sessions_input_parse: unported (chunk 8)");
-}
-
-STATUS enum status sessions_input_key_pane(struct sessions_core *core, uint32_t pane, platform_key_code key,
-                                           const struct sessions_mouse *mouse) {
-    (void)core;
-    (void)pane;
-    (void)key;
-    (void)mouse;
-    fault("sessions_input_key_pane: unported (chunk 8)");
-}
-
-struct sessions_input_parser *sessions_input_parser_new(struct sessions_core *core, uint32_t pane) {
-    (void)core;
-    (void)pane;
-    fault("sessions_input_parser_new: unported (chunk 8)");
-}
-
-void sessions_input_pane_puts_bottom(struct sessions_core *core, uint32_t pane, str text) {
-    (void)core;
-    (void)pane;
-    (void)text;
-    fault("sessions_input_pane_puts_bottom: unported (chunk 8)");
 }
 
 // --- Chunk 9: the log ------------------------------------------------------------------------------
@@ -377,6 +346,11 @@ void sessions_client_format_facts(const struct sessions_core *core, uint32_t cli
     fault("sessions_client_format_facts: unported (chunk 10)");
 }
 
+bool sessions_client_tty_started(const struct sessions_client *c) {
+    (void)c;
+    fault("sessions_client_tty_started: unported (chunk 10)");
+}
+
 // --- Chunk 11: the terminal ------------------------------------------------------------------------
 
 void sessions_tty_update_term(struct sessions_core *core, uint32_t client) {
@@ -419,11 +393,14 @@ void sessions_client_bell(struct sessions_core *core, uint32_t client) {
     fault("sessions_client_bell: unported (chunk 11)");
 }
 
-bool sessions_tty_window_offset(const struct sessions_core *core, uint32_t client, uint32_t *ox, uint32_t *oy) {
+bool sessions_tty_window_offset(const struct sessions_core *core, uint32_t client, uint32_t *ox, uint32_t *oy,
+                                uint32_t *sx, uint32_t *sy) {
     (void)core;
     (void)client;
     (void)ox;
     (void)oy;
+    (void)sx;
+    (void)sy;
     fault("sessions_tty_window_offset: unported (chunk 11)");
 }
 
@@ -433,6 +410,33 @@ void sessions_tty_default_colours_now(const struct sessions_core *core, uint32_t
     (void)pane;
     (void)gc;
     fault("sessions_tty_default_colours_now: unported (chunk 11)");
+}
+
+void sessions_tty_write(struct sessions_core *core, enum sessions_tty_cmd cmd, struct sessions_tty_ctx *ctx) {
+    (void)core;
+    (void)cmd;
+    (void)ctx;
+    fault("sessions_tty_write: unported (chunk 11)");
+}
+
+void sessions_tty_default_colours(struct sessions_core *core, uint32_t pane, struct sessions_grid_cell *gc) {
+    (void)core;
+    (void)pane;
+    (void)gc;
+    fault("sessions_tty_default_colours: unported (chunk 11)");
+}
+
+void sessions_tty_query_palette(struct sessions_core *core, uint32_t client, int32_t index) {
+    (void)core;
+    (void)client;
+    (void)index;
+    fault("sessions_tty_query_palette: unported (chunk 11)");
+}
+
+void sessions_tty_query_clipboard(struct sessions_core *core, uint32_t client) {
+    (void)core;
+    (void)client;
+    fault("sessions_tty_query_clipboard: unported (chunk 11)");
 }
 
 // --- Chunk 12: the status line ---------------------------------------------------------------------
@@ -505,6 +509,12 @@ bool sessions_status_get_range(const struct sessions_core *core, uint32_t client
     (void)y;
     (void)out;
     fault("sessions_status_get_range: unported (chunk 12)");
+}
+
+int32_t sessions_status_at_line(const struct sessions_core *core, uint32_t client) {
+    (void)core;
+    (void)client;
+    fault("sessions_status_at_line: unported (chunk 12)");
 }
 
 // --- Chunk 13: copy mode -------------------------------------------------------------------------

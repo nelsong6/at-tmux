@@ -45,6 +45,8 @@ void sessions_status_update_cache(struct sessions_core *core, uint32_t session);
 void sessions_status_sessions_changed(struct sessions_core *core);
 // The status lines a client shows (status_line_size).
 uint32_t sessions_status_line_size(const struct sessions_core *core, uint32_t client);
+// The line a client's status starts at: 0 at the top, -1 for none (status_at_line).
+int32_t sessions_status_at_line(const struct sessions_core *core, uint32_t client);
 // A pane's mode (struct window_mode_entry): its name, a new size, and freed.
 str sessions_mode_name(const struct sessions_mode *mode);
 void sessions_mode_resize(struct sessions_mode *mode, uint32_t sx, uint32_t sy);

@@ -544,6 +544,8 @@ void sessions_stringify_argv(const str *argv, size_t argc, struct buf *out);
 
 // new-window -W's waits for a pane's first drawing given up, saying why (new_tab_draw_end).
 void sessions_new_tab_draw_end(struct sessions_core *core, uint32_t pane, const char *why);
+// A pane that drew lets a new-window -W waiting for it go on (new_tab_draw_check).
+void sessions_new_tab_draw_check(struct sessions_core *core, uint32_t pane);
 
 // --- Unported (chunk 15) ------------------------------------------------------------------------
 
