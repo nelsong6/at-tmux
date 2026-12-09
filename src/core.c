@@ -47,6 +47,7 @@ struct sessions_core *sessions_core_new(struct allocator *a) {
     core->pieces = ALLOC(a, struct sessions_pieces, 1);
     sessions_pieces_init(core->pieces);
     core->objects = sessions_objects_state_new(a);
+    core->server = sessions_server_state_new(a);
     // The server's global environment starts empty: the platform gives no snapshot of the server's
     // own yet, and the server (chunk 9) is what fills it.
     core->environment = sessions_environment_new(a);
@@ -87,6 +88,7 @@ void sessions_core_drop(struct sessions_core *core) {
         sessions_client_free(core, e.client);
     }
     sessions_objects_state_drop(a, core->objects);
+    sessions_server_state_free(core->server);
     sessions_environment_free(a, core->environment);
     sessions_paste_buffers_free(core->buffers);
     sessions_map_drop(&core->sessions);

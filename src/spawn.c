@@ -16,6 +16,7 @@
 #include "sessions/registry.h"
 #include "sessions/restore.h"
 #include "sessions/server.h"
+#include "sessions/start.h"
 
 #include "platform.h"
 
@@ -149,28 +150,6 @@ void sessions_spawn_program_words(const struct sessions_core *core, const str *l
     }
 }
 
-// find_home: USERPROFILE, then HOME, then C:\ on Windows; HOME elsewhere. False for none.
-static bool spawn_find_home(struct buf *out) {
-#ifdef _WIN32
-    if (platform_env(platform_env_userprofile, out) && out->len != 0) {
-        return true;
-    }
-    buf_clear(out);
-    if (platform_env(platform_env_home, out) && out->len != 0) {
-        return true;
-    }
-    buf_clear(out);
-    buf_put(out, STR("C:\\"));
-    return true;
-#else
-    if (platform_env(platform_env_home, out) && out->len != 0) {
-        return true;
-    }
-    buf_clear(out);
-    return false;
-#endif
-}
-
 void sessions_spawn_start_folder(const str *cwd, struct buf *out) {
     str dir = cwd == nullptr ? STR(".") : *cwd;
     if (platform_is_dir(dir)) {
@@ -179,7 +158,7 @@ void sessions_spawn_start_folder(const str *cwd, struct buf *out) {
     }
     struct buf home;
     buf_init(&home, out->a);
-    bool found = spawn_find_home(&home);
+    bool found = sessions_find_home(&home);
 #ifdef _WIN32
     if (found) {
         buf_put(out, buf_str(&home));

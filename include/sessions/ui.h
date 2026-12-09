@@ -9,6 +9,7 @@
 #include "base.h"
 #include "platform.h"
 
+struct sessions_client_key;
 struct sessions_core;
 struct sessions_format_tree;
 struct sessions_mouse;
@@ -34,9 +35,30 @@ enum sessions_copy_text : uint8_t {
 // _hyperlink), appended to out; false for none, or a pane in no such mode.
 bool sessions_copy_text_at(const struct sessions_core *core, uint32_t pane, uint32_t x, uint32_t y,
                            enum sessions_copy_text what, struct buf *out);
+// A pane put in view mode (window_copy_init_view), and a line added to it (window_copy_add):
+// parse reads its escape sequences.
+void sessions_view_mode_enter(struct sessions_core *core, uint32_t pane);
+void sessions_view_mode_add(struct sessions_core *core, uint32_t pane, bool parse, str line);
 
 // --- Unported (chunk 12) ------------------------------------------------------------------------
 
+// A client shows a message (c->message_string != NULL).
+bool sessions_status_message_active(const struct sessions_core *core, uint32_t client);
+// Its message takes keys (MESSAGE_IGNORE_KEYS).
+bool sessions_status_message_ignore_keys(const struct sessions_core *core, uint32_t client);
+// Its message cleared (status_message_clear).
+void sessions_status_message_clear(struct sessions_core *core, uint32_t client);
+// A client shows the command prompt (c->prompt_string != NULL).
+bool sessions_status_prompt_active(const struct sessions_core *core, uint32_t client);
+// A key to the prompt (status_prompt_key): 0 when it took it.
+int sessions_status_prompt_key(struct sessions_core *core, uint32_t client, platform_key_code key);
+// A key to a client's overlay (overlay_key_cb): 0 taken, 1 taken and the overlay goes, else not taken.
+int sessions_overlay_key(struct sessions_core *core, uint32_t client, const struct sessions_client_key *event);
+// The key table a pane's mode reads its keys in (wme->mode->key_table), appended to out; false for none.
+bool sessions_pane_mode_key_table(const struct sessions_core *core, uint32_t pane, struct buf *out);
+
+// The prompt's history read from history-file (status_prompt_load_history).
+void sessions_status_prompt_load_history(struct sessions_core *core);
 // Every client's status timer started again (status_timer_start_all).
 void sessions_status_timer_start_all(struct sessions_core *core);
 // A session's status line cache worked out again (status_update_cache).

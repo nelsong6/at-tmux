@@ -167,4 +167,26 @@ void sessions_tty_query_clipboard(struct sessions_core *core, uint32_t client);
 // A bell to a client's terminal (tty_putcode(TTYC_BEL)).
 void sessions_client_bell(struct sessions_core *core, uint32_t client);
 
+// A client's terminal made ready to draw on (tty_init); fails when it can't be.
+STATUS enum status sessions_tty_init(struct sessions_core *core, uint32_t client, struct error *err);
+// Bytes from a client's terminal, into its tty input (tty_read_callback).
+void sessions_tty_input(struct sessions_core *core, uint32_t client, str bytes);
+// A client's terminal size asked again (tty_resize).
+void sessions_tty_resize(struct sessions_core *core, uint32_t client);
+// A client's terminal size set (tty_set_size).
+void sessions_tty_set_size(struct sessions_core *core, uint32_t client, uint32_t sx, uint32_t sy, uint32_t xpixel,
+                            uint32_t ypixel);
+// What a client's terminal shows is unknown (tty_invalidate).
+void sessions_tty_invalidate(struct sessions_core *core, uint32_t client);
+// A client's terminal asked its cell size (CSI 14 t).
+void sessions_tty_query_cell_size(struct sessions_core *core, uint32_t client);
+// A client's terminal asked its colours again (tty_repeat_requests).
+void sessions_tty_repeat_requests(struct sessions_core *core, uint32_t client, bool force);
+// A client's terminal started (tty_start_tty).
+void sessions_tty_start_tty(struct sessions_core *core, uint32_t client);
+// A client's terminal closed (tty_close).
+void sessions_tty_close(struct sessions_core *core, uint32_t client);
+// A client's terminal sent its first queries (tty_send_requests).
+void sessions_tty_send_requests(struct sessions_core *core, uint32_t client);
+
 #endif
