@@ -49,19 +49,6 @@ void sessions_restore_set_changed(struct sessions_core *core) {
     (void)core;
 }
 
-// --- Chunk 16: channel ---------------------------------------------------------------------------
-
-void sessions_channel_flush(struct sessions_core *core) {
-    (void)core;
-    fault("sessions_channel_flush: unported (chunk 16)");
-}
-
-size_t sessions_channel_cancel_client(struct sessions_core *core, uint32_t client) {
-    (void)core;
-    (void)client;
-    fault("sessions_channel_cancel_client: unported (chunk 16)");
-}
-
 // --- Chunk 17: restore ---------------------------------------------------------------------------
 
 void sessions_restore_set_timer(struct sessions_core *core, uint8_t kind, uint32_t n) {

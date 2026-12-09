@@ -24,6 +24,7 @@
 struct sessions_commands_state *sessions_commands_state_new(struct allocator *a) {
     struct sessions_commands_state *st = ALLOC_ZEROED(a, struct sessions_commands_state, 1);
     st->a = a;
+    sessions_channels_init(st);
     return st;
 }
 
@@ -32,6 +33,7 @@ void sessions_commands_state_free(struct sessions_commands_state *st) {
         return;
     }
     struct allocator *a = st->a;
+    sessions_channels_drop(st);
     if (st->draws != nullptr) {
         ALLOC_DROP(a, st->draws, st->draws_cap);
     }
@@ -80,6 +82,22 @@ enum status sessions_commands_register_s7b(struct sessions_registry *r, struct e
         return status_failed;
     }
     return sessions_registry_command(r, str_from(sessions_cmd_palette_open.piece), &sessions_cmd_palette_open, err);
+}
+
+static const struct sessions_command_entry *const commands_s7c_entries[] = {
+    &sessions_cmd_key_bind,         &sessions_cmd_key_unbind,        &sessions_cmd_key_list,
+    &sessions_cmd_option_set,       &sessions_cmd_option_show,       &sessions_cmd_hook_set,
+    &sessions_cmd_hook_show,        &sessions_cmd_environment_set,   &sessions_cmd_environment_show,
+    &sessions_cmd_channel_wait,     &sessions_cmd_ix_end,            &sessions_cmd_start_server,
+    &sessions_cmd_ix_access,        &sessions_cmd_sound_play,
+};
+
+enum status sessions_commands_register_s7c(struct sessions_registry *r, struct error *err) {
+    // ix is a noun several pieces add verbs to.
+    sessions_registry_share_noun(r, STR("ix"));
+    sessions_channel_register_waiter(r);
+    return commands_register_list(r, commands_s7c_entries, sizeof commands_s7c_entries / sizeof commands_s7c_entries[0],
+                                  err);
 }
 
 // --- Targets -----------------------------------------------------------------------------------------
