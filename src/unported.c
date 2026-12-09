@@ -17,40 +17,6 @@
 // hooks, no log and nothing to tell (ORD-253's amendment to rule 3). Each names the chunk
 // that ports it.
 
-// Chunk 9: no config file has been loaded.
-void sessions_config_files(const struct sessions_core *core, struct buf *out) {
-    (void)core;
-    (void)out;
-}
-
-// Chunk 9: no pane is marked.
-bool sessions_server_check_marked(const struct sessions_core *core) {
-    (void)core;
-    return false;
-}
-
-// Chunk 9: no pane is marked.
-bool sessions_server_marked_winlink(const struct sessions_core *core, uint32_t *session, uint32_t *idx) {
-    (void)core;
-    (void)session;
-    (void)idx;
-    return false;
-}
-
-// Chunk 9: no pane is marked.
-bool sessions_server_marked_pane(const struct sessions_core *core, uint32_t *pane) {
-    (void)core;
-    (void)pane;
-    return false;
-}
-
-// Chunk 9: no pane is marked, so none moves.
-void sessions_server_set_marked_winlink(struct sessions_core *core, uint32_t session, uint32_t idx) {
-    (void)core;
-    (void)session;
-    (void)idx;
-}
-
 // Chunk 10: no client shows a status line.
 void sessions_server_status_session(struct sessions_core *core, uint32_t session) {
     (void)core;
@@ -122,11 +88,6 @@ void sessions_needs_window_status_seen(struct sessions_core *core) {
 
 // --- Chunk 9: the log ------------------------------------------------------------------------------
 
-void sessions_server_clear_marked(struct sessions_core *core) {
-    (void)core;
-    fault("sessions_server_clear_marked: unported (chunk 9)");
-}
-
 str sessions_socket_path(const struct sessions_core *core) {
     (void)core;
     fault("sessions_socket_path: unported (chunk 9)");
@@ -134,13 +95,6 @@ str sessions_socket_path(const struct sessions_core *core) {
 
 str sessions_version(void) {
     fault("sessions_version: unported (chunk 9)");
-}
-
-bool sessions_server_peer_uid(const struct sessions_core *core, uint32_t client, uint32_t *uid) {
-    (void)core;
-    (void)client;
-    (void)uid;
-    fault("sessions_server_peer_uid: unported (chunk 9)");
 }
 
 STATUS enum status sessions_needs_pane_read_client_stdin(struct sessions_core *core, uint32_t pane,
@@ -155,54 +109,6 @@ STATUS enum status sessions_needs_pane_read_client_stdin(struct sessions_core *c
 }
 
 // --- Chunk 10: clients and the server's functions --------------------------------------------------
-
-void sessions_client_free(struct sessions_core *core, struct sessions_client *c) {
-    (void)core;
-    (void)c;
-    fault("sessions_client_free: unported (chunk 10)");
-}
-
-uint64_t sessions_client_flags(const struct sessions_client *c) {
-    (void)c;
-    fault("sessions_client_flags: unported (chunk 10)");
-}
-
-uint32_t sessions_client_pid(const struct sessions_client *c) {
-    (void)c;
-    fault("sessions_client_pid: unported (chunk 10)");
-}
-
-void sessions_client_add_flags(struct sessions_client *c, uint64_t flags) {
-    (void)c;
-    (void)flags;
-    fault("sessions_client_add_flags: unported (chunk 10)");
-}
-
-str sessions_client_key_table(const struct sessions_client *c) {
-    (void)c;
-    fault("sessions_client_key_table: unported (chunk 10)");
-}
-
-bool sessions_client_has_overlay(const struct sessions_client *c) {
-    (void)c;
-    fault("sessions_client_has_overlay: unported (chunk 10)");
-}
-
-bool sessions_client_session(const struct sessions_client *c, uint32_t *session) {
-    (void)c;
-    (void)session;
-    fault("sessions_client_session: unported (chunk 10)");
-}
-
-str sessions_client_ttyname(const struct sessions_client *c) {
-    (void)c;
-    fault("sessions_client_ttyname: unported (chunk 10)");
-}
-
-bool sessions_client_low_trust(const struct sessions_client *c) {
-    (void)c;
-    fault("sessions_client_low_trust: unported (chunk 10)");
-}
 
 bool sessions_client_tty_opened(const struct sessions_client *c) {
     (void)c;
@@ -232,11 +138,6 @@ int32_t sessions_client_tty_fg(const struct sessions_client *c) {
     fault("sessions_client_tty_fg: unported (chunk 10)");
 }
 
-enum sessions_theme sessions_client_theme(const struct sessions_client *c) {
-    (void)c;
-    fault("sessions_client_theme: unported (chunk 10)");
-}
-
 bool sessions_client_cell_wait(const struct sessions_client *c) {
     (void)c;
     fault("sessions_client_cell_wait: unported (chunk 10)");
@@ -250,20 +151,6 @@ void sessions_client_tty_size(const struct sessions_client *c, uint32_t *sx, uin
     (void)xpixel;
     (void)ypixel;
     fault("sessions_client_tty_size: unported (chunk 10)");
-}
-
-bool sessions_client_tab_size(const struct sessions_client *c, uint32_t tab, uint32_t *sx, uint32_t *sy) {
-    (void)c;
-    (void)tab;
-    (void)sx;
-    (void)sy;
-    fault("sessions_client_tab_size: unported (chunk 10)");
-}
-
-void sessions_client_set_status_off(struct sessions_client *c, bool off) {
-    (void)c;
-    (void)off;
-    fault("sessions_client_set_status_off: unported (chunk 10)");
 }
 
 struct sessions_client_sort_key sessions_client_sort_key(const struct sessions_client *c) {
@@ -309,13 +196,6 @@ void sessions_client_cwd(const struct sessions_core *core, const uint32_t *clien
     (void)session;
     (void)out;
     fault("sessions_client_cwd: unported (chunk 10)");
-}
-
-bool sessions_client_name(const struct sessions_core *core, uint32_t client, struct buf *out) {
-    (void)core;
-    (void)client;
-    (void)out;
-    fault("sessions_client_name: unported (chunk 10)");
 }
 
 void sessions_server_client_remove_pane(struct sessions_core *core, uint32_t pane) {
@@ -427,6 +307,11 @@ void sessions_tty_query_clipboard(struct sessions_core *core, uint32_t client) {
 
 // --- Chunk 12: the status line ---------------------------------------------------------------------
 
+void sessions_status_prompt_load_history(struct sessions_core *core) {
+    (void)core;
+    fault("sessions_status_prompt_load_history: unported (chunk 12)");
+}
+
 void sessions_status_timer_start_all(struct sessions_core *core) {
     (void)core;
     fault("sessions_status_timer_start_all: unported (chunk 12)");
@@ -504,6 +389,20 @@ int32_t sessions_status_at_line(const struct sessions_core *core, uint32_t clien
 }
 
 // --- Chunk 13: copy mode -------------------------------------------------------------------------
+
+void sessions_view_mode_enter(struct sessions_core *core, uint32_t pane) {
+    (void)core;
+    (void)pane;
+    fault("sessions_view_mode_enter: unported (chunk 13)");
+}
+
+void sessions_view_mode_add(struct sessions_core *core, uint32_t pane, bool parse, str line) {
+    (void)core;
+    (void)pane;
+    (void)parse;
+    (void)line;
+    fault("sessions_view_mode_add: unported (chunk 13)");
+}
 
 bool sessions_copy_text_at(const struct sessions_core *core, uint32_t pane, uint32_t x, uint32_t y,
                            enum sessions_copy_text what, struct buf *out) {

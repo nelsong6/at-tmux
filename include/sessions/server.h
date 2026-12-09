@@ -9,6 +9,9 @@
 #include "base.h"
 
 #include "sessions/colour.h"
+#include "sessions/map.h"
+
+#include "platform/file.h"
 
 struct sessions_core;
 struct sessions_client;
@@ -62,6 +65,72 @@ struct sessions_item;
 // A client that can't be detached (CLIENT_NODETACHFLAGS).
 #define SESSIONS_CLIENT_NODETACHFLAGS (SESSIONS_CLIENT_DEAD | SESSIONS_CLIENT_EXIT)
 
+// One line of the message log (struct message_entry): when, in nanoseconds since the epoch.
+struct sessions_server_message {
+    uint32_t num;
+    int64_t time;
+    struct buf text;
+};
+
+// The marked pane (marked_pane): a session's winlink and its pane.
+struct sessions_server_marked {
+    uint32_t session;
+    uint32_t index;
+    uint32_t tab;
+    uint32_t pane;
+};
+
+// A user the access list allows, by number (server-acl.c's server_acl_user).
+struct sessions_acl_user {
+    uint32_t uid;
+    uint32_t flags;
+};
+
+// What server.c, server-client.c, cfg.c and file.c kept as globals.
+struct sessions_server_state {
+    struct allocator *a;
+    // Told to exit (server_exit).
+    bool exit;
+    // The flags the server started with (server_client_flags).
+    uint64_t client_flags;
+    // A world started in the foreground by name keeps serving with no session.
+    bool keep_empty;
+    // The socket's path or, on Windows, the pipe's label (socket_path).
+    struct buf socket_path;
+    bool has_marked;
+    struct sessions_server_marked marked;
+    // The message log, oldest first.
+    struct sessions_server_message *messages;
+    size_t messages_len;
+    size_t messages_cap;
+    uint32_t message_next;
+    // The config (cfg.c): the first client, whose command waits for it (cfg_client), the item
+    // holding it back (cfg_item), errors not yet shown (cfg_causes), whether a missing file is no
+    // error (cfg_quiet: no -f named one), and the files.
+    bool has_cfg_client;
+    uint32_t cfg_client;
+    bool has_cfg_item;
+    uint64_t cfg_item;
+    struct platform_buf_list cfg_causes;
+    bool cfg_quiet;
+    struct platform_buf_list cfg_files;
+    // The next file stream (file_next_stream), from 3.
+    int32_t next_stream;
+    // The users allowed (entries struct sessions_acl_user, by uid).
+    struct sessions_map acl;
+};
+
+struct sessions_server_state *sessions_server_state_new(struct allocator *a);
+void sessions_server_state_free(struct sessions_server_state *s);
+// The next file stream (file_next_stream): 3 first.
+int32_t sessions_server_next_stream(struct sessions_server_state *s);
+// A line in the message log (server_add_message), kept to message-limit lines.
+void sessions_server_add_message(struct sessions_core *core, str text);
+// Marks a pane (server_set_marked): none when the session has no such winlink.
+void sessions_server_set_marked(struct sessions_core *core, uint32_t session, uint32_t index, uint32_t pane);
+// Whether this is the marked pane, and the mark still holds (server_is_marked).
+bool sessions_server_is_marked(const struct sessions_core *core, uint32_t session, uint32_t index, uint32_t pane);
+
 // What the low-trust gate says of an item from a client below the server's integrity level
 // (server-low.c): fine, or why not into err.
 typedef enum status sessions_gate(const struct sessions_core *core, const struct sessions_item *item,
@@ -71,11 +140,9 @@ typedef enum status sessions_gate(const struct sessions_core *core, const struct
 // client, the message type and its bytes; true if it took it.
 typedef bool sessions_connection_handler(struct sessions_core *core, uint32_t client, uint32_t type, str bytes);
 
-// --- Unported (chunk 9) -------------------------------------------------------------------------
-
-// fatalx: says why in the log and ends the server.
+// fatalx: says why in the log and ends the server (log.c).
 [[noreturn]] void sessions_log_fatalx(str text);
-// A line in the log at debug level.
+// A line in the log at debug level (log.c).
 [[gnu::format(printf, 1, 2)]] void sessions_log_debug(const char *format, ...);
 // The marked pane (server_check_marked, marked_pane): its session and winlink, and its pane; false
 // for none. Set to another winlink of the same pane, and cleared.

@@ -34,9 +34,15 @@ enum sessions_copy_text : uint8_t {
 // _hyperlink), appended to out; false for none, or a pane in no such mode.
 bool sessions_copy_text_at(const struct sessions_core *core, uint32_t pane, uint32_t x, uint32_t y,
                            enum sessions_copy_text what, struct buf *out);
+// A pane put in view mode (window_copy_init_view), and a line added to it (window_copy_add):
+// parse reads its escape sequences.
+void sessions_view_mode_enter(struct sessions_core *core, uint32_t pane);
+void sessions_view_mode_add(struct sessions_core *core, uint32_t pane, bool parse, str line);
 
 // --- Unported (chunk 12) ------------------------------------------------------------------------
 
+// The prompt's history read from history-file (status_prompt_load_history).
+void sessions_status_prompt_load_history(struct sessions_core *core);
 // Every client's status timer started again (status_timer_start_all).
 void sessions_status_timer_start_all(struct sessions_core *core);
 // A session's status line cache worked out again (status_update_cache).
