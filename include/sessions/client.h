@@ -3,8 +3,8 @@
 // terminal or window, a person's command line, or a tool's connection (the client half of
 // objects.c, through which the window link and other pieces act on one).
 //
-// What a later chunk owns it holds by pointer until that chunk lands: its terminal (chunk 11's
-// tty). The overlay it shows is a menu's or popup's (chunk 12's), through the calls here.
+// Its terminal (tty.h) it holds by pointer. The overlay it shows is a menu's or popup's (chunk
+// 12's), through the calls here.
 #ifndef SESSIONS_CLIENT_H
 #define SESSIONS_CLIENT_H
 
@@ -81,7 +81,7 @@ struct sessions_client {
     uint64_t flags;
     // When its key table last changed (platform_timer_ms).
     uint64_t key_table_time;
-    // Its terminal model (chunk 11's tty.c); nullptr until chunk 11 lands.
+    // Its terminal model (tty.c), made with the client.
     struct sessions_tty *tty;
     struct sessions_environment *environment;
     // Wall times in nanoseconds since the epoch; the others platform_timer_ms.

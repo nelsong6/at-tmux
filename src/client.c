@@ -82,6 +82,7 @@ uint32_t sessions_client_create(struct sessions_core *core, struct platform_conn
     sessions_map_init(&c->tab_sizes, a, sizeof(struct sessions_client_tab_size),
                       alignof(struct sessions_client_tab_size), client_compare_tab);
     sessions_pieces_init(&c->parts);
+    c->tty = sessions_tty_create(a, id);
     bool added;
     struct sessions_core_client_entry *e = sessions_map_put(&core->clients, &id, &added);
     *e = (struct sessions_core_client_entry){.id = id, .client = c};
@@ -113,6 +114,7 @@ void sessions_client_free(struct sessions_core *core, struct sessions_client *c)
     buf_drop(&c->path);
     sessions_map_drop(&c->tab_sizes);
     sessions_pieces_drop(a, &c->parts);
+    sessions_tty_destroy(c->tty);
     if (c->overlay != nullptr) {
         if (c->overlay->ops->drop != nullptr) {
             c->overlay->ops->drop(a, c->overlay->data);

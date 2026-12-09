@@ -199,7 +199,7 @@ static void seams_pane_flags(struct sessions_core *core, uint32_t pane, uint32_t
 //   options (layout_fix_panes), history-limit, recalculate_sizes.
 // - the screen: cursor-colour and cursor-style (each pane's default cursor), pane-colours
 //   (palettes), codepoint-widths (the width cache), input-buffer-size.
-// - the terminal (chunk 11): key-table, terminal-features/overrides, extended-keys, user-keys
+// - the terminal (tty.h): key-table, terminal-features/overrides, extended-keys, user-keys
 //   (each opened terminal).
 // - the pieces: SESSIONS_EVENT_OPTION_APPLIED.
 void sessions_options_seams_push_changes(struct sessions_core *core, str name, bool outside_panes_only) {

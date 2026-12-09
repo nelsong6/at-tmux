@@ -1,8 +1,7 @@
 // The server: its log, the low-trust gate, the client protocol (chunk 9), and its clients and
 // redraw (server-client.c, server-fn.c; chunk 10).
 //
-// What a client's terminal holds is chunk 11's: those accessors are stubs in src/unported.c until
-// it lands.
+// What a client's terminal holds is read through the accessors below (tty.c).
 #ifndef SESSIONS_SERVER_H
 #define SESSIONS_SERVER_H
 
@@ -372,7 +371,7 @@ struct sessions_client_facts {
 void sessions_client_format_facts(const struct sessions_core *core, uint32_t client,
                                   struct sessions_client_facts *out);
 
-// --- Unported (chunk 11): a client's terminal's fields --------------------------------------------
+// --- A client's terminal's fields (tty.c) ---------------------------------------------------------
 
 // Whether a client's terminal is open (TTY_OPENED), and has started (TTY_STARTED).
 bool sessions_client_tty_opened(const struct sessions_client *c);
