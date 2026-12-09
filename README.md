@@ -105,6 +105,12 @@ Chunk 9:
 - the clients' and server's state (`client`, `server`) and the startup config (`cfg`)
 - files read and written through a client, and what a command prints to it (`file`)
 - a client's frames and commands (`dispatch`) and its keys (`client_input`)
+- the server's start, its socket's name from the world's address, and its loop over the
+  platform's reactor (`server_main`), with what tells a client the server went (`client_hooks`)
+- the command client (`cli`): it sends the command line as typed requests, never the words, and
+  sends no environment; once attached it relays its terminal, holding the server's output to the
+  end of each escape sequence; `-c` and the lock command run on the person's terminal in the
+  world's shell (`<world file> shell -c <line>`, platform_run_role_attached)
 
 What the ported chunks call of later ones is a stub in `src/unported.c`, which names the chunk that
 ports it. Most fault. Those in its empty world section answer as a world with no clients, no hooks,

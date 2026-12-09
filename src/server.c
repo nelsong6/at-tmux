@@ -25,6 +25,7 @@ static int server_compare_uid(const void *key, const void *entry) {
 struct sessions_server_state *sessions_server_state_new(struct allocator *a) {
     struct sessions_server_state *s = ALLOC_ZEROED(a, struct sessions_server_state, 1);
     s->a = a;
+    s->socket_attached = -1;
     buf_init(&s->socket_path, a);
     platform_buf_list_init(&s->cfg_causes, a);
     platform_buf_list_init(&s->cfg_files, a);
@@ -36,6 +37,9 @@ struct sessions_server_state *sessions_server_state_new(struct allocator *a) {
 
 void sessions_server_state_free(struct sessions_server_state *s) {
     struct allocator *a = s->a;
+    if (s->listener != nullptr) {
+        platform_listener_free(s->listener);
+    }
     buf_drop(&s->socket_path);
     for (size_t i = 0; i < s->messages_len; i++) {
         buf_drop(&s->messages[i].text);

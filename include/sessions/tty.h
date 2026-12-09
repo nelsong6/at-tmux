@@ -7,6 +7,7 @@
 #include "base.h"
 
 #include "sessions/grid.h"
+#include "platform/text.h"
 
 // What screen-write asks every client's terminal to do (the tty_cmd_* functions).
 enum sessions_tty_cmd : uint8_t {
@@ -132,6 +133,18 @@ struct sessions_tty_user_key {
 };
 
 // --- Unported (chunk 11) ------------------------------------------------------------------------
+
+// What was drawn written to each client's terminal, once a pass (tty_write_all).
+void sessions_tty_write_all(struct sessions_core *core);
+// A terminal's timer fired, by its kind (0x70 to 0x7f).
+void sessions_tty_timer(struct sessions_core *core, uint8_t kind, uint32_t n);
+// At -vv, every byte a terminal is sent goes to tmux-out-<pid>.log too (tty_create_log).
+void sessions_tty_out_create_log(void);
+// The features -T names, as a feature bit set (tty_add_features over the names).
+int32_t sessions_tty_features_from_names(const struct platform_buf_list *names);
+// A terminal's terminfo capabilities as NAME=VALUE strings, for the server that has no terminfo
+// of its own (MSG_IDENTIFY_TERMINFO); false when the terminal is unknown.
+bool sessions_tty_term_capabilities(str term, struct platform_buf_list *out);
 
 // A client's terminal reads terminal-features and terminal-overrides again (tty_update_term).
 void sessions_tty_update_term(struct sessions_core *core, uint32_t client);

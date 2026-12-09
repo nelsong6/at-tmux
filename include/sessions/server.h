@@ -12,12 +12,15 @@
 #include "sessions/map.h"
 
 #include "platform/file.h"
+#include "platform/ipc.h"
 #include "platform/keys.h"
+#include "platform/reactor.h"
 
 struct sessions_client_key;
 struct sessions_core;
 struct sessions_client;
 struct sessions_item;
+struct sessions_start_options;
 
 // A client's flags (CLIENT_*).
 #define SESSIONS_CLIENT_TERMINAL 0x1ull
@@ -102,6 +105,9 @@ struct sessions_server_state {
     uint64_t cfg_item;
     // Files through clients (file.c).
     struct sessions_files *files;
+    // The listener clients connect on (server_fd); nullptr once the server ends or before it
+    // listens.
+    struct platform_listener *listener;
     // The socket's path or, on Windows, the pipe's label (socket_path).
     struct buf socket_path;
     // The config's errors not yet shown (cfg_causes), and its files.
@@ -115,8 +121,12 @@ struct sessions_server_state {
     // The next file stream (file_next_stream), from 3.
     int32_t next_stream;
     struct sessions_server_marked marked;
+    // Whether the socket was last marked attached: -1 for not yet (update_socket).
+    int8_t socket_attached;
     // Told to exit (server_exit).
     bool exit;
+    // A redraw waits for its timer (server_client_loop's deferred redraw).
+    bool redraw_deferred;
     // A world started in the foreground by name keeps serving with no session.
     bool keep_empty;
     bool has_marked;
@@ -173,8 +183,53 @@ STATUS enum status sessions_needs_pane_read_client_stdin(struct sessions_core *c
                                                          struct sessions_item *item, bool *reading,
                                                          struct error *err);
 
+// The two roles (tmux.c main): the server's, started in the foreground or by a client, and the
+// command client's (client.c client_main), from the command line without the program's name. log_path
+// is the log's record (empty for none). Each returns the process's exit status.
+int32_t sessions_run(const str *args, size_t count, str log_path);
+int32_t sessions_command(const str *args, size_t count, str log_path);
+// What the entry registers (every piece, then the world's built-ins), run as the server starts:
+// sessions can't name the entry.
+void sessions_set_register(void (*f)(struct sessions_core *core));
+// The command client (client.c client_main) at the socket path: its exit status.
+int32_t sessions_cli_main(struct sessions_start_options *o, str path);
+
+// What the client half tells pieces registered there before it runs (client_hooks): flight's
+// moment a client lost its server, and why a server is crashing. Each is set once by the entry.
+void sessions_client_hooks_set_lost_server(void (*f)(str socket_path));
+void sessions_client_hooks_set_crashed(void (*f)(str why));
+void sessions_client_hooks_lost_server(str socket_path);
+void sessions_client_hooks_crashed(str why);
+
+// The loop's parts (server.c): one input to its owner (the input is freed), one pass after the
+// inputs (server_loop: true when the server ends), the end told to every client and session
+// (server_send_exit), a connection accepted (server_accept), a child's exit (server_child_exited),
+// the socket's mode kept with whether a session is attached (server_update_socket), and the
+// hourly tidy (server_tidy_event).
+void sessions_server_handle(struct sessions_core *core, struct platform_input *in);
+bool sessions_server_loop(struct sessions_core *core);
+void sessions_server_send_exit(struct sessions_core *core);
+void sessions_server_accept(struct sessions_core *core, struct platform_connection *conn);
+void sessions_server_child_exited(struct sessions_core *core, uint32_t pid, struct platform_exit_status status);
+void sessions_server_update_socket(struct sessions_core *core);
+void sessions_server_tidy(struct sessions_core *core);
+
 // --- Unported (chunk 10) ------------------------------------------------------------------------
 
+// Prints to a client (server_client_print): a command client's stdout, a control client's stream,
+// or an attached client's view mode; parse text is shown as lines, else made visible. client
+// nullptr for none.
+void sessions_client_print(struct sessions_core *core, const uint32_t *client, bool parse, str text);
+// Every client checked and drawn, once a pass (server_client_loop).
+void sessions_server_client_loop(struct sessions_core *core);
+// A pane's resize timer fired (server_client_check_pane_resize's timer).
+void sessions_server_resize_timer(struct sessions_core *core, uint32_t pane);
+// A client's repeat, click and hold timers fired (server_client_repeat_timer, _click_timer).
+void sessions_client_repeat_timer(struct sessions_core *core, uint32_t client);
+void sessions_client_click_timer(struct sessions_core *core, uint32_t client);
+void sessions_client_hold_timer(struct sessions_core *core, uint32_t client);
+// Clients no reference holds any more freed (server_client_free's deferred free).
+void sessions_client_free_unreferenced(struct sessions_core *core);
 // A theme the client's terminal reported (server_client_report_theme).
 void sessions_client_report_theme(struct sessions_core *core, uint32_t client, enum sessions_theme theme);
 // A client's overlay gone (server_client_clear_overlay).
