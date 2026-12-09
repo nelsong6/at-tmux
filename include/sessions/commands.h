@@ -10,6 +10,7 @@
 
 #include "base.h"
 #include "language.h"
+#include "platform/text.h"
 
 #include "sessions/command.h"
 #include "sessions/format.h"
@@ -168,10 +169,13 @@ void sessions_commands_insert_hook(struct sessions_core *core, const struct sess
 // registered as the sessions piece's (the ix noun shared, as several pieces add verbs to it);
 // false with why if one is refused.
 STATUS enum status sessions_commands_register_s7b(struct sessions_registry *r, struct error *err);
-// The key, option, hook, environment, channel, ix and sound commands, each registered as the
-// sessions piece's (the ix noun shared), and the channels' waiter; false with why if one is
-// refused.
+// The key, option, hook, environment, config, channel, command, ix and sound commands, each
+// registered as the sessions piece's (the ix noun shared), and the channels' waiter; false with why
+// if one is refused.
 STATUS enum status sessions_commands_register_s7c(struct sessions_registry *r, struct error *err);
+// Every command the sessions piece has (mod.rs's register): the ix noun shared, roles allowed to
+// add to session's, then S7a's, S7c's and the rest; false with why if one is refused.
+STATUS enum status sessions_commands_register(struct sessions_registry *r, struct error *err);
 
 // The command's target found with find flags and kept as the item's (cmdq_get_target); false (the
 // item told why) when finding failed. With SESSIONS_FIND_CANFAIL nothing found is no failure.
@@ -871,5 +875,92 @@ enum sessions_cmd_result sessions_commands_sound_play(struct sessions_core *core
                                                       const struct lang_sound_play *r);
 
 extern const struct sessions_command_entry sessions_cmd_sound_play;
+
+// --- config (commands_config.c) ------------------------------------------------------------------
+
+// How deep config loads nest (CMD_SOURCE_FILE_DEPTH_LIMIT): past it, "too many nested files".
+#define SESSIONS_CONFIG_DEPTH_LIMIT 50u
+// A load's flags (the C's CMD_PARSE_*): -q, -n, -v.
+#define SESSIONS_CONFIG_QUIET 0x1u
+#define SESSIONS_CONFIG_PARSEONLY 0x2u
+#define SESSIONS_CONFIG_VERBOSE 0x4u
+// Whether a path is absolute: `/`, or on Windows a drive (`C:`, or MSYS2's escaped `C\:`).
+bool sessions_config_is_absolute(str path);
+// The file a path names from the client's folder cwd, appended to out; on Windows MSYS2's
+// `C\:/foo` is `C:/foo`.
+void sessions_config_pattern(str cwd, str path, struct buf *out);
+#ifndef _WIN32
+// glob(pattern, 0) over the part a person typed (from prefix unless absolute): the files
+// matching, sorted, appended to out; a part with no pattern characters is itself. False with
+// *error ENOENT when none exists.
+STATUS enum status sessions_config_glob(str prefix, str typed, struct platform_buf_list *out, int32_t *error);
+#endif
+// cmd_source_file_exec: each file read and its commands queued after the item, which waits.
+enum sessions_cmd_result sessions_commands_config_load(struct sessions_core *core, struct sessions_item *item,
+                                                       const struct lang_config_load *r);
+
+extern const struct sessions_command_entry sessions_cmd_config_load;
+
+// --- command (commands_command.c) ----------------------------------------------------------------
+
+// The command a template runs, as the world names it (args_make_commands_get_command): its first
+// words' command, else its first word; appended to out.
+void sessions_commands_template_command(struct allocator *a, str template, struct buf *out);
+// The prompts -p and -I give, with their inputs in step: split at commas, each prompt followed by
+// a space unless it is the default `:`; with -l one prompt and one input, as given.
+void sessions_commands_prompts(struct allocator *a, const struct lang_command_prompt *r,
+                               struct platform_buf_list *prompts, struct platform_buf_list *inputs);
+// args_make_commands: the template (nullptr: `%1`) with each answer put in, read as a command
+// line, its requests appended to out as actions.
+STATUS enum status sessions_commands_make_commands(struct allocator *a, const str *template, const str *answers,
+                                                   size_t count, struct sessions_actions *out, struct error *err);
+// The prompt's flags (SESSIONS_PROMPT_*) from -1, -N, -i, -k and -e, the first given winning.
+uint32_t sessions_commands_prompt_flags(const struct lang_command_prompt *r);
+// cmd_command_prompt_exec on client: waits for the answers unless -b or -i.
+enum sessions_cmd_result sessions_commands_command_prompt(struct sessions_core *core, struct sessions_item *item,
+                                                          uint32_t client, const struct lang_command_prompt *r);
+// The name confirm's default prompt gives an action, appended to out.
+void sessions_commands_action_name(const struct sessions_action *action, struct buf *out);
+// confirm's key: -c's one printable character (given nullptr: `y`); false for any other.
+bool sessions_commands_confirm_key(const str *given, char *out);
+// Whether an answer confirms (cmd_confirm_before_callback): the key, or Enter with -y.
+bool sessions_commands_confirms(str answer, char key, bool default_yes);
+// cmd_confirm_before_exec on client: waits for the answer unless -b.
+enum sessions_cmd_result sessions_commands_command_confirm(struct sessions_core *core, struct sessions_item *item,
+                                                           uint32_t client, const struct lang_command_confirm *r);
+// One command's line as `command list` prints it: the fields -F reads.
+struct sessions_commands_listed {
+    struct buf name;
+    struct buf noun;
+    struct buf verb;
+    struct buf alias;
+    struct buf old_names;
+    struct buf usage;
+};
+void sessions_commands_listed_init(struct sessions_commands_listed *l, struct allocator *a);
+void sessions_commands_listed_drop(struct sessions_commands_listed *l);
+// cmd_list_single_command's fields: by the name it is spoken by, with the names it is still found
+// by (its old tmux name and alias, which the registry keeps).
+void sessions_commands_listed(const struct sessions_core *core, const struct lang_command *command, str spoken,
+                              struct sessions_commands_listed *out);
+// The default line (`name (old names) usage`, or `name usage` with none), appended to out.
+void sessions_commands_listed_line(const struct sessions_commands_listed *l, struct buf *out);
+// cmd_list_keys_commands: every command (and each other spelling of it), or the one the words
+// name.
+enum sessions_cmd_result sessions_commands_command_list(const struct sessions_core *core, struct sessions_item *item,
+                                                        const struct lang_command_list *r);
+// cmd_show_prompt_history_exec: each type's history (or -T's), numbered; and clearing it.
+enum sessions_cmd_result sessions_commands_command_history(const struct sessions_core *core,
+                                                           struct sessions_item *item,
+                                                           const struct lang_command_history *r);
+enum sessions_cmd_result sessions_commands_command_clear_history(struct sessions_core *core,
+                                                                 struct sessions_item *item,
+                                                                 const struct lang_command_clear_history *r);
+
+extern const struct sessions_command_entry sessions_cmd_command_prompt;
+extern const struct sessions_command_entry sessions_cmd_command_confirm;
+extern const struct sessions_command_entry sessions_cmd_command_list;
+extern const struct sessions_command_entry sessions_cmd_command_history;
+extern const struct sessions_command_entry sessions_cmd_command_clear_history;
 
 #endif
