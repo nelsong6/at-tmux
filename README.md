@@ -69,9 +69,9 @@ Chunk 5:
 - what the other pieces ask of panes by number (`query`)
 - regular expression substitution, through ix/pcre2-world (`regsub`)
 
-A job whose output is captured (run-shell, if-shell, `#()` in a format, pipe-pane) starts through a
-stub of pipe-pane's chunk: a role's output goes to its log, and how one reaches its asker is the
-world's to say (ORD-157). A job on a terminal of its own (a popup's) starts as it did.
+A job whose output would be captured (run-shell, if-shell, pipe-pane) fails, saying so: none of
+those is ported, and the world gives a role no stdin a job could write. A job on a terminal of its
+own (a popup's) starts as it did.
 
 Chunk 6:
 
@@ -162,6 +162,15 @@ Chunk 13, copy mode:
   (`copy_search`)
 - the commands `send-keys -X` runs in it (`copy_commands`)
 
+Chunk 14, part 1, the tab, layout and bar commands:
+
+- what the pane, tab, layout and bar commands share: targets, a typed program as the C's
+  arguments, `args_string_percentage`, printing and hooks (`commands`)
+- tab new (with -M's apps and -W's wait for the pane to draw), kill, unlink, select, next,
+  previous, last, move, link, swap, rename, rotate, resize, respawn, reopen, copy-name (and session
+  copy-name), toggle-single and list, and pane list (`commands_tab`)
+- layout select, next and previous, and the bar toggles (`commands_layout`)
+
 What the ported chunks call of later ones is a stub in `src/unported.c`, which names the chunk that
 ports it. Most fault. Those in its empty world section answer as a world with no clients, no hooks,
 no log and nothing marked, so the objects run on their own until the chunks that fill it land.
@@ -177,7 +186,7 @@ As CONVERSION.md §1.7 decided:
 - the generated cmd-parse.c
 - control mode (nothing calls it)
 - the choose and customize screens (the world's prefix is none, so their keys are unreachable)
-- `if-shell` and `run-shell`
+- `if-shell`, `run-shell` and `pipe-pane`
 - the prefix and vi copy-mode default tables
 - the language's C glue
 - config scripting: `%if`, `%hidden` and `{ }`

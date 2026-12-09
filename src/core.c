@@ -5,6 +5,7 @@
 // ISC licence: see COPYING.
 #include "sessions/core.h"
 #include "sessions/command.h"
+#include "sessions/commands.h"
 #include "sessions/environment.h"
 
 #include "sessions/key_bindings.h"
@@ -55,6 +56,7 @@ struct sessions_core *sessions_core_new(struct allocator *a) {
     core->buffers = sessions_paste_buffers_new(a);
     core->queue = sessions_queue_new(a);
     core->ui = sessions_ui_state_new(a);
+    core->commands = sessions_commands_state_new(a);
     core->config_finished = false;
     core->start_time = platform_unix_ns();
     return core;
@@ -98,6 +100,7 @@ void sessions_core_drop(struct sessions_core *core) {
     }
     // The screen interface's state after the clients, whose end frees their status lines.
     sessions_ui_state_free(core);
+    sessions_commands_state_free(core->commands);
     sessions_objects_state_drop(a, core->objects);
     sessions_server_state_free(core->server);
     sessions_environment_free(a, core->environment);

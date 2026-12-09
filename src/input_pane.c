@@ -12,6 +12,7 @@
 #include "sessions/input.h"
 
 #include "sessions/command.h"
+#include "sessions/commands.h"
 #include "sessions/core.h"
 #include "sessions/format_draw.h"
 #include "sessions/grid.h"

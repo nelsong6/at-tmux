@@ -8,6 +8,7 @@
 #include "sessions/layout.h"
 
 #include "sessions/command.h"
+#include "sessions/commands.h"
 #include "sessions/core.h"
 #include "sessions/notify.h"
 #include "sessions/objects.h"

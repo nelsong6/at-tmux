@@ -190,14 +190,4 @@ void sessions_job_summary(const struct sessions_core *core, bool blank, struct b
 uint32_t sessions_job_insert_recording(struct sessions_core *core);
 str sessions_job_recorded(const struct sessions_core *core, uint32_t id);
 
-// --- Unported (chunk 14) ------------------------------------------------------------------------
-
-// A job's program started with its output read into the loop as id and its stdin a child input
-// (job_run without JOB_PTY: run-shell, if-shell, #() in formats, pipe-pane). platform_process_start
-// refuses a role with no log, so this faults until the world says how a role's output reaches
-// its asker (ORD-157); pipe-pane's chunk owns it.
-STATUS enum status sessions_job_start_captured(platform_source_id id, const struct platform_spawn *spawn,
-                                               struct platform_queue *to_loop, struct platform_started *started,
-                                               struct error *err);
-
 #endif

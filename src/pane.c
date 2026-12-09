@@ -8,6 +8,7 @@
 #include "pcre2_world.h"
 
 #include "sessions/command.h"
+#include "sessions/commands.h"
 #include "sessions/core.h"
 #include "sessions/environment.h"
 #include "sessions/fnmatch.h"
