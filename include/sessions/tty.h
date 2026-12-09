@@ -148,5 +148,7 @@ void sessions_tty_update_window_offset(struct sessions_core *core, uint32_t tab)
 // window_pane's cached cells).
 void sessions_tty_pane_styles(const struct sessions_core *core, uint32_t pane, struct sessions_grid_cell *normal,
                               struct sessions_grid_cell *active);
+// A bell to a client's terminal (tty_putcode(TTYC_BEL)).
+void sessions_client_bell(struct sessions_core *core, uint32_t client);
 
 #endif

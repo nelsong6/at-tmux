@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "sessions/core.h"
+#include "sessions/notify.h"
 #include "sessions/objects.h"
 #include "sessions/pane.h"
 #include "sessions/restore.h"

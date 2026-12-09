@@ -8,6 +8,8 @@
 #include "sessions/objects.h"
 
 #include "sessions/core.h"
+#include "sessions/job.h"
+#include "sessions/spawn.h"
 
 #include "platform.h"
 
@@ -15,6 +17,7 @@ struct sessions_objects_state *sessions_objects_state_new(struct allocator *a) {
     struct sessions_objects_state *st = ALLOC_ZEROED(a, struct sessions_objects_state, 1);
     st->a = a;
     SESSIONS_MAP_INIT(&st->groups, a, struct sessions_session_group, sessions_map_compare_str);
+    st->jobs = sessions_jobs_new(a);
     return st;
 }
 
@@ -26,6 +29,7 @@ void sessions_objects_state_drop(struct allocator *a, struct sessions_objects_st
     }
     sessions_map_drop(&st->groups);
     sessions_id_list_drop(a, &st->alerts);
+    sessions_jobs_drop(st->jobs);
     if (st->process_owners_cap != 0) {
         ALLOC_DROP(a, st->process_owners, st->process_owners_cap);
     }

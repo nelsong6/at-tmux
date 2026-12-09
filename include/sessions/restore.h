@@ -19,5 +19,10 @@ void sessions_restore_set_tab_destroyed(struct sessions_core *core, uint32_t tab
 void sessions_restore_set_output(struct sessions_core *core);
 // A move to a new build is under way (handover's in progress).
 bool sessions_restore_handing_over(const struct sessions_core *core);
+// The set's snapshot told something changed (session_set_changed).
+void sessions_restore_set_changed(struct sessions_core *core);
+// A set's program that couldn't start, its cause kept for the restore's report
+// (session_set_start_failed).
+void sessions_restore_set_start_failed(struct sessions_core *core, str cause);
 
 #endif

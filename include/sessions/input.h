@@ -23,5 +23,10 @@ void sessions_input_parse(struct sessions_core *core, uint32_t pane, str data);
 // A key (or mouse event) for a pane's program (input_key_pane); failed when it has no way to send it.
 STATUS enum status sessions_input_key_pane(struct sessions_core *core, uint32_t pane, platform_key_code key,
                                            const struct sessions_mouse *mouse);
+// A new parser for a pane (input_init).
+struct sessions_input_parser *sessions_input_parser_new(struct sessions_core *core, uint32_t pane);
+// Text put at the bottom of a pane's screen, as its program's output would be (a respawn's cause;
+// screen_write_puts at the bottom row).
+void sessions_input_pane_puts_bottom(struct sessions_core *core, uint32_t pane, str text);
 
 #endif

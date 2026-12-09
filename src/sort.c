@@ -9,6 +9,7 @@
 
 #include "sessions/core.h"
 #include "sessions/objects.h"
+#include "sessions/paste.h"
 #include "sessions/server.h"
 
 struct sessions_sort_criteria sessions_sort_criteria(enum sessions_sort_order order, bool reversed) {
@@ -455,5 +456,37 @@ struct sessions_id_list sessions_sort_clients(const struct sessions_core *core, 
     }
     struct sort_context ctx = {.core = core, .crit = crit};
     sessions_sort_by(l.items, l.len, sizeof *l.items, crit, sort_client_cmp, &ctx);
+    return l;
+}
+
+static int sort_buffer_cmp(const void *a, const void *b, void *context) {
+    const struct sort_context *ctx = context;
+    const struct sessions_paste_buffer *pa = *(const struct sessions_paste_buffer *const *)a;
+    const struct sessions_paste_buffer *pb = *(const struct sessions_paste_buffer *const *)b;
+    int r = 0;
+    switch (ctx->crit->order) {
+    case SESSIONS_SORT_NAME:
+        r = sort_bytes_cmp(buf_str(&pa->name), buf_str(&pb->name));
+        break;
+    case SESSIONS_SORT_CREATION:
+        r = sort_diff_sign(pa->order, pb->order);
+        break;
+    case SESSIONS_SORT_SIZE:
+        r = sort_diff_sign((uint32_t)pa->data.len, (uint32_t)pb->data.len);
+        break;
+    case SESSIONS_SORT_ACTIVITY:
+    case SESSIONS_SORT_INDEX:
+    case SESSIONS_SORT_ORDER:
+    case SESSIONS_SORT_END:
+        break;
+    }
+    return r != 0 ? r : sort_bytes_cmp(buf_str(&pa->name), buf_str(&pb->name));
+}
+
+const struct sessions_paste_buffer **sessions_sort_buffers(const struct sessions_core *core,
+                                                           const struct sessions_sort_criteria *crit, size_t *count) {
+    const struct sessions_paste_buffer **l = sessions_paste_walk(core->buffers, count);
+    struct sort_context ctx = {.core = core, .crit = crit};
+    sessions_sort_by((void *)l, *count, sizeof *l, crit, sort_buffer_cmp, &ctx);
     return l;
 }

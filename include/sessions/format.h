@@ -43,5 +43,9 @@ struct sessions_format_value {
 
 // A format expanded with the tree, appended to out (format_expand).
 void sessions_format_tree_expand(const struct sessions_format_tree *ft, str fmt, struct buf *out);
+// format_single (format_create_defaults with format_defaults): fmt expanded for a client, session,
+// tab and pane (each nullptr for none), appended to out.
+void sessions_format_expand_context(struct sessions_core *core, const uint32_t *client, const uint32_t *session,
+                                    const uint32_t *tab, const uint32_t *pane, str fmt, struct buf *out);
 
 #endif

@@ -7,8 +7,10 @@
 #define SESSIONS_UI_H
 
 #include "base.h"
+#include "platform.h"
 
 struct sessions_core;
+struct sessions_mouse;
 // A pane's mode: copy, view, a chooser (struct window_mode_entry).
 struct sessions_mode;
 // A menu: its title and entries (struct menu).
@@ -30,5 +32,11 @@ uint32_t sessions_status_line_size(const struct sessions_core *core, uint32_t cl
 str sessions_mode_name(const struct sessions_mode *mode);
 void sessions_mode_resize(struct sessions_mode *mode, uint32_t sx, uint32_t sy);
 void sessions_mode_free(struct sessions_mode *mode);
+// A message on a client's status line (status_message_set(c, -1, 1, 0, 0, text)).
+void sessions_status_message_set(struct sessions_core *core, uint32_t client, str text);
+// A key for a pane's mode (the mode's key function, through the seams).
+void sessions_needs_mode_key(struct sessions_core *core, uint32_t pane, uint32_t client,
+                             const uint32_t *session, const uint32_t *winlink, platform_key_code key,
+                             const struct sessions_mouse *mouse);
 
 #endif
