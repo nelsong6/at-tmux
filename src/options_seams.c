@@ -10,6 +10,7 @@
 #include "sessions/core.h"
 #include "sessions/events.h"
 #include "sessions/objects.h"
+#include "sessions/parse.h"
 #include "sessions/screen.h"
 #include "sessions/server.h"
 #include "sessions/tty.h"

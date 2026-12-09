@@ -14,42 +14,8 @@
 // --- The empty world ----------------------------------------------------------------------------
 //
 // What the objects (chunks 4 and 5) reach of later chunks answers as a world with no clients, no
-// hooks, no queue, no log and nothing to tell (ORD-253's amendment to rule 3). Each names the chunk
+// hooks, no log and nothing to tell (ORD-253's amendment to rule 3). Each names the chunk
 // that ports it.
-
-// Chunk 6: no target is found from nothing.
-void sessions_find_from_nothing(const struct sessions_core *core, struct sessions_found *out) {
-    (void)core;
-    *out = (struct sessions_found){0};
-}
-
-// Chunk 6: no target is found for a tab.
-void sessions_find_from_tab(const struct sessions_core *core, uint32_t tab, struct sessions_found *out) {
-    (void)core;
-    (void)tab;
-    *out = (struct sessions_found){0};
-}
-
-// Chunk 6: no target is found for a pane.
-void sessions_find_from_pane(const struct sessions_core *core, uint32_t pane, struct sessions_found *out) {
-    (void)core;
-    (void)pane;
-    *out = (struct sessions_found){0};
-}
-
-// Chunk 6: no command is running.
-bool sessions_queue_running_without_hooks(const struct sessions_core *core) {
-    (void)core;
-    return false;
-}
-
-// Chunk 6: no queue runs hooks.
-void sessions_queue_hook(struct sessions_core *core, str name, const struct sessions_found *target) {
-    (void)core;
-    (void)name;
-    (void)target;
-}
-
 
 // Chunk 9: no log is open.
 void sessions_log_debug(const char *format, ...) {
@@ -139,104 +105,6 @@ void sessions_restore_set_changed(struct sessions_core *core) {
 // Chunk 15: no client sees a window bar.
 void sessions_needs_window_status_seen(struct sessions_core *core) {
     (void)core;
-}
-
-// --- Chunk 6: commands, the queue, targets and the parser ------------------------------------------
-
-struct sessions_item *sessions_item_error_item(struct sessions_core *core, str error) {
-    (void)core;
-    (void)error;
-    fault("sessions_item_error_item: unported (chunk 6)");
-}
-
-void sessions_queue_insert_items_after(struct sessions_core *core, const struct sessions_item *after,
-                                       struct sessions_item **items, size_t count) {
-    (void)core;
-    (void)after;
-    (void)items;
-    (void)count;
-    fault("sessions_queue_insert_items_after: unported (chunk 6)");
-}
-
-void sessions_queue_append_with(struct sessions_core *core, const uint32_t *queue, const uint32_t *client,
-                                struct sessions_origin *origin, struct sessions_item **items, size_t count) {
-    (void)core;
-    (void)queue;
-    (void)client;
-    (void)origin;
-    (void)items;
-    (void)count;
-    fault("sessions_queue_append_with: unported (chunk 6)");
-}
-
-void sessions_queue_insert_after_with(struct sessions_core *core, const struct sessions_item *after,
-                                      struct sessions_origin *origin, struct sessions_actions *actions) {
-    (void)core;
-    (void)after;
-    (void)origin;
-    (void)actions;
-    fault("sessions_queue_insert_after_with: unported (chunk 6)");
-}
-
-void sessions_queue_run_actions_on(struct sessions_core *core, const uint32_t *queue, const uint32_t *client,
-                                   struct sessions_origin *origin, struct sessions_actions *actions) {
-    (void)core;
-    (void)queue;
-    (void)client;
-    (void)origin;
-    (void)actions;
-    fault("sessions_queue_run_actions_on: unported (chunk 6)");
-}
-
-bool sessions_find_best_client(const struct sessions_core *core, const uint32_t *session, uint32_t *client) {
-    (void)core;
-    (void)session;
-    (void)client;
-    fault("sessions_find_best_client: unported (chunk 6)");
-}
-
-STATUS enum status sessions_parse_config_to_requests(struct allocator *a, str text, struct lang_request ***out,
-                                                     size_t *count, struct error *err) {
-    (void)a;
-    (void)text;
-    (void)out;
-    (void)count;
-    (void)err;
-    fault("sessions_parse_config_to_requests: unported (chunk 6)");
-}
-
-void sessions_item_target(const struct sessions_item *item, struct sessions_found *out) {
-    (void)item;
-    (void)out;
-    fault("sessions_item_target: unported (chunk 6)");
-}
-
-bool sessions_item_client(const struct sessions_item *item, uint32_t *client) {
-    (void)item;
-    (void)client;
-    fault("sessions_item_client: unported (chunk 6)");
-}
-
-void sessions_queue_insert_actions_after(struct sessions_core *core, const struct sessions_item *item,
-                                         struct sessions_actions *actions) {
-    (void)core;
-    (void)item;
-    (void)actions;
-    fault("sessions_queue_insert_actions_after: unported (chunk 6)");
-}
-
-void sessions_find_from_client(const struct sessions_core *core, uint32_t client, struct sessions_found *out) {
-    (void)core;
-    (void)client;
-    (void)out;
-    fault("sessions_find_from_client: unported (chunk 6)");
-}
-
-void sessions_stringify_argv(const str *argv, size_t argc, struct buf *out) {
-    (void)argv;
-    (void)argc;
-    (void)out;
-    fault("sessions_stringify_argv: unported (chunk 6)");
 }
 
 // --- Chunk 7: formats ------------------------------------------------------------------------------
@@ -366,6 +234,16 @@ bool sessions_client_session(const struct sessions_client *c, uint32_t *session)
     (void)c;
     (void)session;
     fault("sessions_client_session: unported (chunk 10)");
+}
+
+str sessions_client_ttyname(const struct sessions_client *c) {
+    (void)c;
+    fault("sessions_client_ttyname: unported (chunk 10)");
+}
+
+bool sessions_client_low_trust(const struct sessions_client *c) {
+    (void)c;
+    fault("sessions_client_low_trust: unported (chunk 10)");
 }
 
 bool sessions_client_tty_opened(const struct sessions_client *c) {

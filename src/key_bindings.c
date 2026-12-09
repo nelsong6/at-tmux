@@ -30,8 +30,7 @@ struct sessions_action sessions_action_sequence(void) {
     return a;
 }
 
-// A copy of a request, from a: through its encoding, which the language keeps whole.
-static struct lang_request *kb_request_clone(struct allocator *a, const struct lang_request *from) {
+struct lang_request *sessions_request_clone(struct allocator *a, const struct lang_request *from) {
     struct buf bytes;
     buf_init(&bytes, a);
     lang_encode(&lang_request_desc, from, &bytes);
@@ -48,7 +47,7 @@ static struct lang_request *kb_request_clone(struct allocator *a, const struct l
 void sessions_action_clone(struct allocator *a, struct sessions_action *to, const struct sessions_action *from) {
     switch (from->kind) {
     case SESSIONS_ACTION_REQUEST:
-        *to = sessions_action_request(kb_request_clone(a, from->request));
+        *to = sessions_action_request(sessions_request_clone(a, from->request));
         return;
     case SESSIONS_ACTION_HANDLER:
         *to = sessions_action_handler(from->handler);
@@ -522,7 +521,7 @@ bool sessions_key_bindings_from_language(const struct sessions_core *core, const
         if (r == nullptr || r->request_case == lang_request_request_none) {
             return false;
         }
-        *out = sessions_action_request(kb_request_clone(core->a, r));
+        *out = sessions_action_request(sessions_request_clone(core->a, r));
         return true;
     }
     case lang_action_is_handler: {

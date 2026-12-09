@@ -73,10 +73,21 @@ A job whose output is captured (run-shell, if-shell, `#()` in a format, pipe-pan
 stub of pipe-pane's chunk: a role's output goes to its log, and how one reaches its asker is the
 world's to say (ORD-157). A job on a terminal of its own (a popup's) starts as it did.
 
+Chunk 6:
+
+- the commands' shared pieces: typed sizes, prompt templates and words quoted as command text
+  (`command`)
+- finding a command's target: a session, tab, pane or client from its text or the language's
+  typed targets (`find`)
+- the command line and config parser: words, quotes, escapes, `$VAR` from the server's global
+  environment, `~` its HOME, aliases, and requests through the language (`parse`)
+- the queue: items, their state, hooks before and after a command, waits, and a tool's answer
+  (`queue`)
+- the typed answers a command gives a tool (`answer`)
+
 What the ported chunks call of later ones is a stub in `src/unported.c`, which names the chunk that
 ports it. Most fault. Those in its empty world section answer as a world with no clients, no hooks,
-no queue, no log and nothing marked, so the objects run on their own until the chunks that fill it
-land.
+no log and nothing marked, so the objects run on their own until the chunks that fill it land.
 
 ## Not ported
 

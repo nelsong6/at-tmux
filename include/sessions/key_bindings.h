@@ -45,6 +45,8 @@ struct sessions_action {
 struct sessions_action sessions_action_request(struct lang_request *request);
 struct sessions_action sessions_action_handler(const char *name);
 struct sessions_action sessions_action_sequence(void);
+// A copy of a request, from a: through its encoding, which the language keeps whole.
+struct lang_request *sessions_request_clone(struct allocator *a, const struct lang_request *from);
 // A deep copy, from a.
 void sessions_action_clone(struct allocator *a, struct sessions_action *to, const struct sessions_action *from);
 // Frees what it owns, from a.

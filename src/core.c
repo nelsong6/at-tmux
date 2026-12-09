@@ -4,6 +4,7 @@
 // Copyright (c) 2007 Nicholas Marriott <nicholas.marriott@gmail.com>
 // ISC licence: see COPYING.
 #include "sessions/core.h"
+#include "sessions/command.h"
 #include "sessions/environment.h"
 
 #include "sessions/key_bindings.h"
@@ -50,6 +51,7 @@ struct sessions_core *sessions_core_new(struct allocator *a) {
     // own yet, and the server (chunk 9) is what fills it.
     core->environment = sessions_environment_new(a);
     core->buffers = sessions_paste_buffers_new(a);
+    core->queue = sessions_queue_new(a);
     core->config_finished = false;
     core->start_time = platform_unix_ns();
     return core;
@@ -57,6 +59,9 @@ struct sessions_core *sessions_core_new(struct allocator *a) {
 
 void sessions_core_drop(struct sessions_core *core) {
     struct allocator *a = core->a;
+    // The queue's items go first: a callback's data may name the objects.
+    sessions_queue_free(core, core->queue);
+    core->queue = nullptr;
     // The objects are their areas' to free (chunk 4's, and chunk 10's clients); an empty map calls
     // none.
     while (sessions_map_count(&core->sessions) != 0) {

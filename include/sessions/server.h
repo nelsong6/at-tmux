@@ -87,6 +87,10 @@ void sessions_client_add_flags(struct sessions_client *c, uint64_t flags);
 str sessions_client_key_table(const struct sessions_client *c);
 // Whether a client shows a menu or popup (its overlay).
 bool sessions_client_has_overlay(const struct sessions_client *c);
+// The path of a client's terminal (client->ttyname); empty for none.
+str sessions_client_ttyname(const struct sessions_client *c);
+// Whether a client runs below the server's integrity level (server-low.c's CLIENT_LOWTRUST).
+bool sessions_client_low_trust(const struct sessions_client *c);
 // The session a client is on; false for none.
 bool sessions_client_session(const struct sessions_client *c, uint32_t *session);
 // Whether a client's terminal is open (TTY_OPENED).
