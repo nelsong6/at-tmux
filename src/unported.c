@@ -225,6 +225,11 @@ uint64_t sessions_client_flags(const struct sessions_client *c) {
     fault("sessions_client_flags: unported (chunk 10)");
 }
 
+uint32_t sessions_client_pid(const struct sessions_client *c) {
+    (void)c;
+    fault("sessions_client_pid: unported (chunk 10)");
+}
+
 void sessions_client_add_flags(struct sessions_client *c, uint64_t flags) {
     (void)c;
     (void)flags;

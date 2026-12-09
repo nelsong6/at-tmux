@@ -39,6 +39,8 @@ typedef bool sessions_connection_handler(struct sessions_core *core, uint32_t cl
 // Frees a client the core's map held.
 void sessions_client_free(struct sessions_core *core, struct sessions_client *c);
 uint64_t sessions_client_flags(const struct sessions_client *c);
+// The client's process.
+uint32_t sessions_client_pid(const struct sessions_client *c);
 void sessions_client_add_flags(struct sessions_client *c, uint64_t flags);
 // The key table a client is in.
 str sessions_client_key_table(const struct sessions_client *c);

@@ -453,7 +453,8 @@ void sessions_key_bindings_dispatch(struct sessions_core *core, const struct ses
     }
 }
 
-void sessions_key_bindings_global(struct sessions_core *core, platform_key_code key) {
+void sessions_key_bindings_global(struct sessions_core *core, platform_key_code key, bool has_foreground,
+                                  uint32_t foreground) {
     const struct sessions_binding *b = sessions_key_bindings_get(core, STR("global"), key);
     if (b == nullptr) {
         return;
@@ -469,11 +470,11 @@ void sessions_key_bindings_global(struct sessions_core *core, platform_key_code 
     }
     struct sessions_client *client = sessions_core_client(core, c);
 #ifdef _WIN32
-    // The Windows terminal's foreground isn't asked here (the platform's call is the window
-    // link's now).
-    bool foreground = false;
+    bool in_front = has_foreground && platform_terminal_foreground_for(sessions_client_pid(client), foreground);
 #else
-    bool foreground = (sessions_client_flags(client) & SESSIONS_CLIENT_FOCUSED) != 0;
+    (void)has_foreground;
+    (void)foreground;
+    bool in_front = (sessions_client_flags(client) & SESSIONS_CLIENT_FOCUSED) != 0;
 #endif
     bool server_queue = sessions_client_has_overlay(client);
     struct sessions_origin origin = {0};
@@ -481,7 +482,7 @@ void sessions_key_bindings_global(struct sessions_core *core, platform_key_code 
     origin.event = sessions_key_event_of_key(key);
     origin.flags = b->repeat ? SESSIONS_STATE_REPEAT : 0;
     origin.has_terminal_foreground = true;
-    origin.terminal_foreground = foreground;
+    origin.terminal_foreground = in_front;
     struct sessions_actions actions;
     sessions_actions_init(&actions);
     struct sessions_action copy;

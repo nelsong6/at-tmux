@@ -144,9 +144,12 @@ void sessions_key_bindings_dispatch(struct sessions_core *core, const struct ses
 bool sessions_key_bindings_all_read_only(const struct sessions_core *core, const struct sessions_action *action);
 // A key from the global table, pressed anywhere on the desktop, run for the most recently active
 // client; with none, from global-no-client (key_bindings_global). The event says whether that
-// client's terminal had the focus (global_key_terminal_foreground, as the platform tells). While
-// the client shows a menu or popup the binding runs from the server's queue (TMUX-223).
-void sessions_key_bindings_global(struct sessions_core *core, platform_key_code key);
+// client's terminal had the focus (global_key_terminal_foreground): on Windows as the platform
+// tells from the process in front when the key went down (foreground, if has_foreground), elsewhere
+// as the terminal last reported. While the client shows a menu or popup the binding runs from the
+// server's queue (TMUX-223).
+void sessions_key_bindings_global(struct sessions_core *core, platform_key_code key, bool has_foreground,
+                                  uint32_t foreground);
 // A terminal started with a key to deliver has attached: its root binding runs once
 // (key_bindings_client_attached; the `@start-program-key` session option, then unset).
 void sessions_key_bindings_client_attached(struct sessions_core *core, uint32_t client);
