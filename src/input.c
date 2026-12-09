@@ -1016,19 +1016,19 @@ enum input_esc : uint8_t {
 };
 
 struct input_esc_entry {
-    char ch;
     const char *interm;
+    char ch;
     enum input_esc type;
 };
 
 static const struct input_esc_entry input_esc_table[] = {
-    {'0', "(", INPUT_ESC_SCSG0_ON},   {'0', ")", INPUT_ESC_SCSG1_ON},    {'3', "#", INPUT_ESC_DECDHL_TOP},
-    {'4', "#", INPUT_ESC_DECDHL_BOTTOM}, {'5', "#", INPUT_ESC_DECSWL},   {'6', "#", INPUT_ESC_DECDWL},
-    {'7', "", INPUT_ESC_DECSC},       {'8', "", INPUT_ESC_DECRC},        {'8', "#", INPUT_ESC_DECALN},
-    {'=', "", INPUT_ESC_DECKPAM},     {'>', "", INPUT_ESC_DECKPNM},      {'B', "(", INPUT_ESC_SCSG0_OFF},
-    {'B', ")", INPUT_ESC_SCSG1_OFF},  {'D', "", INPUT_ESC_IND},          {'E', "", INPUT_ESC_NEL},
-    {'H', "", INPUT_ESC_HTS},         {'M', "", INPUT_ESC_RI},           {'\\', "", INPUT_ESC_ST},
-    {'c', "", INPUT_ESC_RIS},
+    {"(", '0', INPUT_ESC_SCSG0_ON},   {")", '0', INPUT_ESC_SCSG1_ON},    {"#", '3', INPUT_ESC_DECDHL_TOP},
+    {"#", '4', INPUT_ESC_DECDHL_BOTTOM}, {"#", '5', INPUT_ESC_DECSWL},   {"#", '6', INPUT_ESC_DECDWL},
+    {"", '7', INPUT_ESC_DECSC},       {"", '8', INPUT_ESC_DECRC},        {"#", '8', INPUT_ESC_DECALN},
+    {"", '=', INPUT_ESC_DECKPAM},     {"", '>', INPUT_ESC_DECKPNM},      {"(", 'B', INPUT_ESC_SCSG0_OFF},
+    {")", 'B', INPUT_ESC_SCSG1_OFF},  {"", 'D', INPUT_ESC_IND},          {"", 'E', INPUT_ESC_NEL},
+    {"", 'H', INPUT_ESC_HTS},         {"", 'M', INPUT_ESC_RI},           {"", '\\', INPUT_ESC_ST},
+    {"", 'c', INPUT_ESC_RIS},
 };
 
 static str input_interm_text(const struct sessions_input_parser *p) {
@@ -1165,26 +1165,26 @@ enum input_csi : uint8_t {
 };
 
 struct input_csi_entry {
-    char ch;
     const char *interm;
+    char ch;
     enum input_csi type;
 };
 
 static const struct input_csi_entry input_csi_table[] = {
-    {'@', "", INPUT_CSI_ICH},          {'A', "", INPUT_CSI_CUU},        {'B', "", INPUT_CSI_CUD},
-    {'C', "", INPUT_CSI_CUF},          {'D', "", INPUT_CSI_CUB},        {'E', "", INPUT_CSI_CNL},
-    {'F', "", INPUT_CSI_CPL},          {'G', "", INPUT_CSI_HPA},        {'H', "", INPUT_CSI_CUP},
-    {'J', "", INPUT_CSI_ED},           {'K', "", INPUT_CSI_EL},         {'L', "", INPUT_CSI_IL},
-    {'M', "", INPUT_CSI_DL},           {'P', "", INPUT_CSI_DCH},        {'S', "", INPUT_CSI_SU},
-    {'S', "?", INPUT_CSI_SM_GRAPHICS}, {'T', "", INPUT_CSI_SD},         {'X', "", INPUT_CSI_ECH},
-    {'Z', "", INPUT_CSI_CBT},          {'`', "", INPUT_CSI_HPA},        {'b', "", INPUT_CSI_REP},
-    {'c', "", INPUT_CSI_DA},           {'c', ">", INPUT_CSI_DA_TWO},    {'d', "", INPUT_CSI_VPA},
-    {'f', "", INPUT_CSI_CUP},          {'g', "", INPUT_CSI_TBC},        {'h', "", INPUT_CSI_SM},
-    {'h', "?", INPUT_CSI_SM_PRIVATE},  {'l', "", INPUT_CSI_RM},         {'l', "?", INPUT_CSI_RM_PRIVATE},
-    {'m', "", INPUT_CSI_SGR},          {'m', ">", INPUT_CSI_MODSET},    {'n', "", INPUT_CSI_DSR},
-    {'n', ">", INPUT_CSI_MODOFF},      {'n', "?", INPUT_CSI_DSR_PRIVATE}, {'p', "?$", INPUT_CSI_QUERY_PRIVATE},
-    {'q', " ", INPUT_CSI_DECSCUSR},    {'q', ">", INPUT_CSI_XDA},       {'r', "", INPUT_CSI_DECSTBM},
-    {'s', "", INPUT_CSI_SCP},          {'t', "", INPUT_CSI_WINOPS},     {'u', "", INPUT_CSI_RCP},
+    {"", '@', INPUT_CSI_ICH},          {"", 'A', INPUT_CSI_CUU},        {"", 'B', INPUT_CSI_CUD},
+    {"", 'C', INPUT_CSI_CUF},          {"", 'D', INPUT_CSI_CUB},        {"", 'E', INPUT_CSI_CNL},
+    {"", 'F', INPUT_CSI_CPL},          {"", 'G', INPUT_CSI_HPA},        {"", 'H', INPUT_CSI_CUP},
+    {"", 'J', INPUT_CSI_ED},           {"", 'K', INPUT_CSI_EL},         {"", 'L', INPUT_CSI_IL},
+    {"", 'M', INPUT_CSI_DL},           {"", 'P', INPUT_CSI_DCH},        {"", 'S', INPUT_CSI_SU},
+    {"?", 'S', INPUT_CSI_SM_GRAPHICS}, {"", 'T', INPUT_CSI_SD},         {"", 'X', INPUT_CSI_ECH},
+    {"", 'Z', INPUT_CSI_CBT},          {"", '`', INPUT_CSI_HPA},        {"", 'b', INPUT_CSI_REP},
+    {"", 'c', INPUT_CSI_DA},           {">", 'c', INPUT_CSI_DA_TWO},    {"", 'd', INPUT_CSI_VPA},
+    {"", 'f', INPUT_CSI_CUP},          {"", 'g', INPUT_CSI_TBC},        {"", 'h', INPUT_CSI_SM},
+    {"?", 'h', INPUT_CSI_SM_PRIVATE},  {"", 'l', INPUT_CSI_RM},         {"?", 'l', INPUT_CSI_RM_PRIVATE},
+    {"", 'm', INPUT_CSI_SGR},          {">", 'm', INPUT_CSI_MODSET},    {"", 'n', INPUT_CSI_DSR},
+    {">", 'n', INPUT_CSI_MODOFF},      {"?", 'n', INPUT_CSI_DSR_PRIVATE}, {"?$", 'p', INPUT_CSI_QUERY_PRIVATE},
+    {" ", 'q', INPUT_CSI_DECSCUSR},    {">", 'q', INPUT_CSI_XDA},       {"", 'r', INPUT_CSI_DECSTBM},
+    {"", 's', INPUT_CSI_SCP},          {"", 't', INPUT_CSI_WINOPS},     {"", 'u', INPUT_CSI_RCP},
 };
 
 // The count most CSI sequences take: the first parameter, 1 when missing, at least 1; false (and
