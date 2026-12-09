@@ -138,6 +138,10 @@ static bool colour_is_digit(char c) {
 }
 
 STATUS enum status sessions_strtonum(str s, int64_t min, int64_t max, int64_t *out, struct error *err) {
+    if (min > max) {
+        error_set(err, "invalid");
+        return status_failed;
+    }
     size_t i = 0;
     while (i < s.len && colour_is_space(s.ptr[i])) {
         i++;

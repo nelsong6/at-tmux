@@ -1,0 +1,162 @@
+// Key tables (key-bindings.c): root, copy-mode, global, ... Each binding's action is a typed
+// request or a compiled handler, with its note; the world's own bindings come from the registry
+// (E1's default_bindings), bound at start and kept as each table's defaults so the move and
+// `key reset` tell them from what a person set.
+#ifndef SESSIONS_KEY_BINDINGS_H
+#define SESSIONS_KEY_BINDINGS_H
+
+#include "base.h"
+#include "language.h"
+#include "platform.h"
+
+#include "sessions/keys.h"
+#include "sessions/map.h"
+
+struct sessions_core;
+struct sessions_item;
+struct sessions_found;
+struct sessions_action;
+
+// Actions in order: a command option's value (a hook's), a sequence's members.
+struct sessions_actions {
+    struct sessions_action *items;
+    size_t len;
+    size_t cap;
+};
+
+enum sessions_action_kind {
+    SESSIONS_ACTION_REQUEST,
+    SESSIONS_ACTION_HANDLER,
+    // Several, in order, as one (a menu entry that leaves copy mode and types a word).
+    SESSIONS_ACTION_SEQUENCE,
+};
+
+struct sessions_action {
+    enum sessions_action_kind kind;
+    // SESSIONS_ACTION_REQUEST: owned, from the allocator the action was made with.
+    struct lang_request *request;
+    // SESSIONS_ACTION_HANDLER: the handler's static name.
+    const char *handler;
+    // SESSIONS_ACTION_SEQUENCE.
+    struct sessions_actions sequence;
+};
+
+// An action running a request (taken: the action owns it), a handler, or an empty sequence.
+struct sessions_action sessions_action_request(struct lang_request *request);
+struct sessions_action sessions_action_handler(const char *name);
+struct sessions_action sessions_action_sequence(void);
+// A deep copy, from a.
+void sessions_action_clone(struct allocator *a, struct sessions_action *to, const struct sessions_action *from);
+// Frees what it owns, from a.
+void sessions_action_drop(struct allocator *a, struct sessions_action *action);
+
+void sessions_actions_init(struct sessions_actions *l);
+// Appends an action, taken.
+void sessions_actions_push(struct allocator *a, struct sessions_actions *l, struct sessions_action action);
+void sessions_actions_clone(struct allocator *a, struct sessions_actions *to, const struct sessions_actions *from);
+// Drops every action and the list's memory, leaving it empty.
+void sessions_actions_drop(struct allocator *a, struct sessions_actions *l);
+
+// A binding: a table's map entry, keyed by its key (no flags).
+struct sessions_binding {
+    platform_key_code key;
+    struct sessions_action action;
+    bool has_note;
+    struct buf note;
+    bool repeat;
+};
+
+struct sessions_key_table {
+    struct buf name;
+    // struct sessions_binding by key.
+    struct sessions_map bindings;
+    // This build's defaults, from which the move tells what a person set.
+    struct sessions_map defaults;
+};
+
+// Every table, by name: entries { str name; struct sessions_key_table *table; }, the name the
+// table's own.
+struct sessions_key_tables {
+    struct allocator *a;
+    struct sessions_map tables;
+};
+
+struct sessions_key_table_entry {
+    str name;
+    struct sessions_key_table *table;
+};
+
+void sessions_key_tables_init(struct sessions_key_tables *kt, struct allocator *a);
+void sessions_key_tables_drop(struct sessions_key_tables *kt);
+
+// A built-in binding the world starts with (key_bindings_init's table, at-defaults' key binds),
+// by key name; each is added as a default when the server starts, so the move tells them from what
+// a person set. The registry owns its action.
+struct sessions_default_binding {
+    const char *table;
+    const char *key;
+    const char *note; // nullptr for none
+    bool repeat;
+    struct sessions_action action;
+};
+
+// A queue state flag: the commands run from a repeating binding (CMDQ_STATE_REPEAT).
+#define SESSIONS_STATE_REPEAT 0x1u
+
+// A table, made if create (key_bindings_get_table); nullptr when there is none.
+struct sessions_key_table *sessions_key_bindings_table(struct sessions_core *core, str name, bool create);
+// A table's binding for a key (key_bindings_get), or nullptr. Good until the table next changes.
+const struct sessions_binding *sessions_key_bindings_get(const struct sessions_core *core, str table,
+                                                         platform_key_code key);
+// A table's default for a key (key_bindings_get_default), or nullptr.
+const struct sessions_binding *sessions_key_bindings_get_default(const struct sessions_core *core, str table,
+                                                                 platform_key_code key);
+// Binds a key (key_bindings_add): with no action (nullptr) only the note (nullptr for none) and
+// repeat of an existing binding change. The action is taken. A key bound in the global table is
+// registered with the desktop.
+void sessions_key_bindings_add(struct sessions_core *core, str table, platform_key_code key, const str *note,
+                               bool repeat, struct sessions_action *action);
+// Unbinds a key (key_bindings_remove); a table left with no bindings and no defaults goes.
+void sessions_key_bindings_remove(struct sessions_core *core, str table, platform_key_code key);
+// A key back to its default, or unbound if it has none (key_bindings_reset).
+void sessions_key_bindings_reset(struct sessions_core *core, str table, platform_key_code key);
+// Removes a table; a client in it goes back to its default table (key_bindings_remove_table).
+void sessions_key_bindings_remove_table(struct sessions_core *core, str table);
+// Every binding of a table back to its default; a table with no defaults goes
+// (key_bindings_reset_table).
+void sessions_key_bindings_reset_table(struct sessions_core *core, str table);
+// Binds the world's built-ins (the registry's default_bindings) and keeps every binding as its
+// table's default (key_bindings_init and key_bindings_init_done). A built-in whose key doesn't
+// read is a fault naming it. handed_over says this server took over from another by a move (the
+// server reads it from platform_handover_take_pipes): it raises DefaultsLate itself once it has
+// read the old build's state, so the starts see the options saying what already ran.
+void sessions_key_bindings_init(struct sessions_core *core, bool handed_over);
+// Runs a binding for a client (key_bindings_dispatch): its action after `after` if a command runs
+// it, else on the client's queue (or the server's while the client shows a menu or popup), with
+// the key event and target. A read-only client runs only read-only commands; anything else fails
+// with "client is read-only". after, client, event and current may be nullptr.
+void sessions_key_bindings_dispatch(struct sessions_core *core, const struct sessions_binding *binding,
+                                    const struct sessions_item *after, const uint32_t *client,
+                                    const struct sessions_key_event *event, const struct sessions_found *current,
+                                    bool server_queue);
+// Whether every command an action runs is read-only (cmd_list_all_have CMD_READONLY); a handler
+// is the world's own and allowed.
+bool sessions_key_bindings_all_read_only(const struct sessions_core *core, const struct sessions_action *action);
+// A key from the global table, pressed anywhere on the desktop, run for the most recently active
+// client; with none, from global-no-client (key_bindings_global). The event says whether that
+// client's terminal had the focus (global_key_terminal_foreground): on Windows as the platform
+// tells from the process in front when the key went down (foreground, if has_foreground), elsewhere
+// as the terminal last reported. While the client shows a menu or popup the binding runs from the
+// server's queue (TMUX-223).
+void sessions_key_bindings_global(struct sessions_core *core, platform_key_code key, bool has_foreground,
+                                  uint32_t foreground);
+// A terminal started with a key to deliver has attached: its root binding runs once
+// (key_bindings_client_attached; the `@start-program-key` session option, then unset).
+void sessions_key_bindings_client_attached(struct sessions_core *core, uint32_t client);
+// A language action (a tool's or a person's key bind, hook set, menu item, confirm, release) as
+// the core's, into out: a request as it is (copied), a handler by the name the registry knows it
+// by. False for a handler nobody registered or an empty action.
+bool sessions_key_bindings_from_language(const struct sessions_core *core, const struct lang_action *action,
+                                         struct sessions_action *out);
+
+#endif

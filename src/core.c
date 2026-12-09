@@ -1,0 +1,133 @@
+// The one state: what tmux keeps in globals, as one struct the loop owns.
+//
+// From tmux's tmux.c:
+// Copyright (c) 2007 Nicholas Marriott <nicholas.marriott@gmail.com>
+// ISC licence: see COPYING.
+#include "sessions/core.h"
+
+#include "sessions/key_bindings.h"
+#include "sessions/objects.h"
+#include "sessions/options.h"
+#include "sessions/pieces.h"
+#include "sessions/registry.h"
+#include "sessions/server.h"
+
+#include "platform.h"
+
+static struct sessions_options *core_new_options(struct allocator *a) {
+    struct sessions_options *oo = ALLOC(a, struct sessions_options, 1);
+    sessions_options_init(oo, a);
+    return oo;
+}
+
+static void core_drop_options(struct allocator *a, struct sessions_options *oo) {
+    sessions_options_drop(oo);
+    ALLOC_DROP(a, oo, 1);
+}
+
+struct sessions_core *sessions_core_new(struct allocator *a) {
+    struct sessions_core *core = ALLOC_ZEROED(a, struct sessions_core, 1);
+    core->a = a;
+    SESSIONS_MAP_INIT(&core->sessions, a, struct sessions_core_session_entry, sessions_map_compare_u32);
+    SESSIONS_MAP_INIT(&core->tabs, a, struct sessions_core_tab_entry, sessions_map_compare_u32);
+    SESSIONS_MAP_INIT(&core->panes, a, struct sessions_core_pane_entry, sessions_map_compare_u32);
+    SESSIONS_MAP_INIT(&core->clients, a, struct sessions_core_client_entry, sessions_map_compare_u32);
+    core->global_options = core_new_options(a);
+    core->global_session_options = core_new_options(a);
+    core->global_tab_options = core_new_options(a);
+    core->bindings = ALLOC(a, struct sessions_key_tables, 1);
+    sessions_key_tables_init(core->bindings, a);
+    core->registry = ALLOC(a, struct sessions_registry, 1);
+    sessions_registry_init(core->registry, a);
+    core->reactor = ALLOC(a, struct platform_reactor, 1);
+    platform_reactor_init(core->reactor);
+    core->pieces = ALLOC(a, struct sessions_pieces, 1);
+    sessions_pieces_init(core->pieces);
+    core->config_finished = false;
+    core->start_time = platform_unix_ns();
+    return core;
+}
+
+void sessions_core_drop(struct sessions_core *core) {
+    struct allocator *a = core->a;
+    // The objects are their areas' to free (chunks 4 and 10); an empty map calls none.
+    while (sessions_map_count(&core->sessions) != 0) {
+        struct sessions_core_session_entry e;
+        e = *(struct sessions_core_session_entry *)sessions_map_at(&core->sessions, 0);
+        sessions_map_remove_at(&core->sessions, 0);
+        sessions_session_free(core, e.session);
+    }
+    while (sessions_map_count(&core->tabs) != 0) {
+        struct sessions_core_tab_entry e = *(struct sessions_core_tab_entry *)sessions_map_at(&core->tabs, 0);
+        sessions_map_remove_at(&core->tabs, 0);
+        sessions_tab_free(core, e.tab);
+    }
+    while (sessions_map_count(&core->panes) != 0) {
+        struct sessions_core_pane_entry e = *(struct sessions_core_pane_entry *)sessions_map_at(&core->panes, 0);
+        sessions_map_remove_at(&core->panes, 0);
+        sessions_pane_free(core, e.pane);
+    }
+    while (sessions_map_count(&core->clients) != 0) {
+        struct sessions_core_client_entry e =
+            *(struct sessions_core_client_entry *)sessions_map_at(&core->clients, 0);
+        sessions_map_remove_at(&core->clients, 0);
+        sessions_client_free(core, e.client);
+    }
+    sessions_map_drop(&core->sessions);
+    sessions_map_drop(&core->tabs);
+    sessions_map_drop(&core->panes);
+    sessions_map_drop(&core->clients);
+    core_drop_options(a, core->global_options);
+    core_drop_options(a, core->global_session_options);
+    core_drop_options(a, core->global_tab_options);
+    sessions_key_tables_drop(core->bindings);
+    ALLOC_DROP(a, core->bindings, 1);
+    sessions_registry_drop(core->registry);
+    ALLOC_DROP(a, core->registry, 1);
+    platform_reactor_finish(core->reactor);
+    ALLOC_DROP(a, core->reactor, 1);
+    sessions_pieces_drop(a, core->pieces);
+    ALLOC_DROP(a, core->pieces, 1);
+    ALLOC_DROP(a, core, 1);
+}
+
+struct sessions_session *sessions_core_session(const struct sessions_core *core, uint32_t id) {
+    const struct sessions_core_session_entry *e = sessions_map_find(&core->sessions, &id);
+    return e == nullptr ? nullptr : e->session;
+}
+
+struct sessions_tab *sessions_core_tab(const struct sessions_core *core, uint32_t id) {
+    const struct sessions_core_tab_entry *e = sessions_map_find(&core->tabs, &id);
+    return e == nullptr ? nullptr : e->tab;
+}
+
+struct sessions_pane *sessions_core_pane(const struct sessions_core *core, uint32_t id) {
+    const struct sessions_core_pane_entry *e = sessions_map_find(&core->panes, &id);
+    return e == nullptr ? nullptr : e->pane;
+}
+
+struct sessions_client *sessions_core_client(const struct sessions_core *core, uint32_t id) {
+    const struct sessions_core_client_entry *e = sessions_map_find(&core->clients, &id);
+    return e == nullptr ? nullptr : e->client;
+}
+
+void sessions_core_raise(struct sessions_core *core, const struct sessions_event *event) {
+    struct sessions_registry *r = core->registry;
+    // The listeners are taken out while they run, so each gets the whole core; one a listener
+    // registers meanwhile goes after them, as registry.c appends.
+    typeof(r->listeners) listeners = r->listeners;
+    r->listeners.items = nullptr;
+    r->listeners.len = 0;
+    r->listeners.cap = 0;
+    for (size_t i = 0; i < listeners.len; i++) {
+        listeners.items[i].fn(core, event, listeners.items[i].data);
+    }
+    typeof(r->listeners) added = r->listeners;
+    r->listeners = listeners;
+    for (size_t i = 0; i < added.len; i++) {
+        sessions_registry_listen(r, added.items[i]);
+    }
+    if (added.cap != 0) {
+        ALLOC_DROP(r->a, added.items, added.cap);
+    }
+}
