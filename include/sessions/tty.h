@@ -148,6 +148,12 @@ void sessions_tty_update_window_offset(struct sessions_core *core, uint32_t tab)
 // window_pane's cached cells).
 void sessions_tty_pane_styles(const struct sessions_core *core, uint32_t pane, struct sessions_grid_cell *normal,
                               struct sessions_grid_cell *active);
+// The tab's offset in a client smaller than it (tty_window_offset): true with the offset when the
+// tab is bigger, false when it fits.
+bool sessions_tty_window_offset(const struct sessions_core *core, uint32_t client, uint32_t *ox, uint32_t *oy);
+// A pane's terminal's default colours now (tty_default_colours).
+void sessions_tty_default_colours_now(const struct sessions_core *core, uint32_t pane,
+                                      struct sessions_grid_cell *gc);
 // A bell to a client's terminal (tty_putcode(TTYC_BEL)).
 void sessions_client_bell(struct sessions_core *core, uint32_t client);
 

@@ -1,6 +1,6 @@
 // Options (options/tests.rs): names and indexes, the table's types read from text with their
 // errors, inheritance through places, arrays, unset returning to the default, change reports and
-// what the move carries. What needs a format is chunk 7's.
+// what the move carries.
 #include <ammon_test.h>
 
 #include <string.h>
@@ -451,7 +451,6 @@ TEST(outside_panes_names) {
     CHECK(!sessions_options_outside_panes(STR("tab-style")));
 }
 
-// With no format tree: one that expands a format is chunk 7's.
 TEST(styles_from_options) {
     struct sessions_core *c = filled();
     sessions_options_set_string(c, G, STR("status-style"), false, STR("fg=red"));
@@ -459,6 +458,14 @@ TEST(styles_from_options) {
     CHECK(sessions_options_string_to_style(c, G, STR("status-style"), nullptr, &sy));
     CHECK_EQ(sy.gc.fg, 1);
     CHECK(!sessions_options_string_to_style(c, G, STR("history-limit"), nullptr, &sy));
+    // With a format tree, the style is expanded first.
+    sessions_options_set_string(c, G, STR("@c"), false, STR("blue"));
+    sessions_options_set_string(c, G, STR("status-style"), false, STR("fg=#{@c}"));
+    struct sessions_format_tree ft;
+    sessions_format_tree_init(&ft, c, nullptr, nullptr, SESSIONS_FORMAT_TAG_NONE, 0);
+    CHECK(sessions_options_string_to_style(c, G, STR("status-style"), &ft, &sy));
+    CHECK_EQ(sy.gc.fg, 4);
+    sessions_format_tree_drop(&ft);
     sessions_core_drop(c);
 }
 
