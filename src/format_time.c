@@ -455,12 +455,12 @@ static void format_time_strftime(str fmt, const struct sessions_tm *tm, struct b
             case '0':
                 p = '0';
                 break;
-            case '#':
 #ifdef _WIN32
+            case '#':
                 // The C runtime's # takes away leading zeros.
                 w = 0;
-#endif
                 break;
+#endif
             default:
                 break;
             }
