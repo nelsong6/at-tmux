@@ -444,6 +444,10 @@ extern const struct sessions_input_screen_ops sessions_input_writer_ops;
 // The parser lives in the pane (wp->input); while it runs it is taken out, so a pane gone
 // meanwhile frees it.
 
+// screen_write_setselection in a write of its own on a pane's current screen (wp->screen: its base,
+// or a mode's): the clipboards of the terminals showing it get data.
+void sessions_input_pane_set_clipboard(struct sessions_core *core, uint32_t pane, str flags, str data);
+
 // A new parser for a pane (input_init).
 struct sessions_input_parser *sessions_input_parser_new(struct sessions_core *core, uint32_t pane);
 // Frees a pane's parser (input_free).

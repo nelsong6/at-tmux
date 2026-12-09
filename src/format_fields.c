@@ -387,6 +387,20 @@ static bool fields_grid_hyperlink(struct allocator *a, const struct sessions_gri
     return found;
 }
 
+bool sessions_format_grid_text(const struct sessions_core *core, const struct sessions_grid *gd, uint32_t x,
+                               uint32_t y, enum sessions_copy_text what, const struct sessions_hyperlinks *hl,
+                               struct buf *out) {
+    switch (what) {
+    case SESSIONS_COPY_TEXT_WORD:
+        return fields_grid_word(core, gd, x, y, out);
+    case SESSIONS_COPY_TEXT_LINE:
+        return fields_grid_line(core->a, gd, y, out);
+    case SESSIONS_COPY_TEXT_HYPERLINK:
+        return fields_grid_hyperlink(core->a, gd, x, y, hl, out);
+    }
+    return false;
+}
+
 // The word, line or link at a cell of a pane, in copy mode from its copy, else from its grid;
 // appended to out, false for none.
 static bool fields_text_at(const struct sessions_core *core, uint32_t wp, uint32_t x, uint32_t y,
@@ -399,16 +413,7 @@ static bool fields_text_at(const struct sessions_core *core, uint32_t wp, uint32
         return sessions_copy_text_at(core, wp, x, y, what, out);
     }
     const struct sessions_grid *gd = &p->base.grid;
-    y += gd->hsize;
-    switch (what) {
-    case SESSIONS_COPY_TEXT_WORD:
-        return fields_grid_word(core, gd, x, y, out);
-    case SESSIONS_COPY_TEXT_LINE:
-        return fields_grid_line(core->a, gd, y, out);
-    case SESSIONS_COPY_TEXT_HYPERLINK:
-        return fields_grid_hyperlink(core->a, gd, x, y, p->base.hyperlinks, out);
-    }
-    return false;
+    return sessions_format_grid_text(core, gd, x, gd->hsize + y, what, p->base.hyperlinks, out);
 }
 
 // --- The fields --------------------------------------------------------------------------------------
