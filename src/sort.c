@@ -487,6 +487,6 @@ const struct sessions_paste_buffer **sessions_sort_buffers(const struct sessions
                                                            const struct sessions_sort_criteria *crit, size_t *count) {
     const struct sessions_paste_buffer **l = sessions_paste_walk(core->buffers, count);
     struct sort_context ctx = {.core = core, .crit = crit};
-    sessions_sort_by(l, *count, sizeof *l, crit, sort_buffer_cmp, &ctx);
+    sessions_sort_by((void *)l, *count, sizeof *l, crit, sort_buffer_cmp, &ctx);
     return l;
 }

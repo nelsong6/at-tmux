@@ -13,8 +13,8 @@ static bool regsub_group(str text, const PCRE2_SIZE *ov, uint32_t ngroups, uint3
     if (i >= ngroups) {
         return false;
     }
-    PCRE2_SIZE so = ov[2 * i];
-    PCRE2_SIZE eo = ov[2 * i + 1];
+    PCRE2_SIZE so = ov[(size_t)2 * i];
+    PCRE2_SIZE eo = ov[(size_t)2 * i + 1];
     if (so == PCRE2_UNSET || eo == PCRE2_UNSET || eo <= so) {
         return false;
     }
