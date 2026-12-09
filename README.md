@@ -132,9 +132,12 @@ Chunk 11, the escape-code terminal client (the laptop mirror):
 - a terminal's description from its capabilities, features and overrides (`term`)
 - the named terminal features (`features`)
 - line drawing: the VT100 alternate character set and the border sets (`acs`)
+- a client's terminal: its size, cursor, region, margins, pen and modes (`tty`), the codes,
+  characters and attributes it is sent (`tty_out`), a pane's line drawn in runs (`tty_draw`), the
+  screen writer's commands drawn on it (`tty_cmd`), its life from open to close with what it is
+  asked and its timers (`tty_life`), and the keys and replies it sends (`tty_keys`)
 
-The rest of a client's terminal (chunk 11), its status line, menus and screen redraw (chunk 12)
-are stubs.
+A client's status line, menus and screen redraw (chunk 12) are stubs.
 A window client sends no environment.
 
 What the ported chunks call of later ones is a stub in `src/unported.c`, which names the chunk that

@@ -1,6 +1,6 @@
 // How a client's screen is drawn (draw.rs, interfaces.md 3.5).
 //
-// The core composes every client's screen through its terminal model (chunk 11's tty): cursor,
+// The core composes every client's screen through its terminal model (tty.h): cursor,
 // scroll region, margins, pen and modes are worked out there for every client, the window's
 // included. Where the model would write escape codes, a client given a draw backend (the window
 // link's cells) is handed the same operation instead, with the model (struct
