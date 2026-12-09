@@ -71,7 +71,7 @@ void sessions_start_usage(struct buf *out) {
                      "            [-S socket-path] [-T features] [command [flags]]\n"));
 }
 
-static enum status start_usage_error(struct error *err) {
+STATUS static enum status start_usage_error(struct error *err) {
     struct buf u;
     buf_init(&u, alloc_heap());
     sessions_start_usage(&u);

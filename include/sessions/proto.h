@@ -10,7 +10,7 @@
 
 #include "base.h"
 
-struct platform_connection;
+#include "platform/ipc.h"
 
 // Protocol version (PROTOCOL_VERSION). No role checks another's: they are one build.
 #define SESSIONS_PROTOCOL_VERSION 8u
@@ -79,7 +79,7 @@ enum sessions_msg : uint32_t {
 // The header's size (IMSG_HEADER_SIZE).
 #define SESSIONS_PROTO_HEADER 16u
 // The largest frame either side sends, header included (the language's MAX_FRAME).
-#define SESSIONS_PROTO_MAX_FRAME ((size_t)64 << 20)
+#define SESSIONS_PROTO_MAX_FRAME ((size_t)64u << 20u)
 // The largest payload (PROC_MAX_MESSAGE).
 #define SESSIONS_PROTO_MAX_PAYLOAD (SESSIONS_PROTO_MAX_FRAME - SESSIONS_PROTO_HEADER)
 // The largest payload a file's data is cut to (MAX_IMSGSIZE - IMSG_HEADER_SIZE): imsg's own

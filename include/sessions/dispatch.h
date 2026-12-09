@@ -4,10 +4,10 @@
 #define SESSIONS_DISPATCH_H
 
 #include "base.h"
+#include "language.h"
 
 #include "sessions/command.h"
 
-struct lang_request;
 struct sessions_core;
 
 // The name a command client's done callback is known by (cmdq_waits_last finds it by it).

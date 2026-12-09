@@ -4,8 +4,8 @@
 #define SESSIONS_LOW_H
 
 #include "base.h"
+#include "language.h"
 
-struct lang_request;
 struct sessions_core;
 struct sessions_item;
 

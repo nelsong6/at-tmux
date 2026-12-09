@@ -7,6 +7,8 @@
 // ISC licence: see COPYING.
 #include "sessions/proto.h"
 
+#include "platform/core.h"
+
 #include "sessions/server.h"
 
 #include "platform/ipc.h"
@@ -15,13 +17,18 @@
 #include <stdckdint.h>
 #include <string.h>
 
-// imsg's mark for a frame carrying a descriptor, in the length's top bit.
-#define PROTO_FD_MARK 0x80000000u
+// imsg's mark for a frame carrying a descriptor is the length's top bit; the rest is the length.
+#define PROTO_LEN_MASK 0x7fffffffu
 
 static uint32_t proto_le32(str s, size_t at) {
+    // Callers check the four bytes are there.
     uint32_t v = 0;
     for (size_t i = 0; i < 4; i++) {
-        v |= (uint32_t)(uint8_t)s.ptr[at + i] << (8 * i);
+        size_t idx = 0;
+        if (ckd_add(&idx, at, 3) || ckd_sub(&idx, idx, i)) {
+            return 0;
+        }
+        v = (v << 8u) | (uint32_t)(uint8_t)s.ptr[idx];
     }
     return v;
 }
@@ -62,7 +69,10 @@ void sessions_proto_decoder_drop(struct sessions_proto_decoder *d) {
 void sessions_proto_decoder_push(struct sessions_proto_decoder *d, str bytes) {
     // What earlier frames took goes first.
     if (d->taken > 0) {
-        size_t left = d->held.len - d->taken;
+        size_t left = 0;
+        if (ckd_sub(&left, d->held.len, d->taken)) {
+            left = 0;
+        }
         if (left > 0) {
             memmove(d->held.ptr, &d->held.ptr[d->taken], left);
         }
@@ -78,12 +88,16 @@ bool sessions_proto_decoder_pending(const struct sessions_proto_decoder *d) {
 
 enum sessions_proto_next sessions_proto_decoder_next(struct sessions_proto_decoder *d, uint32_t *kind, str *payload,
                                                      struct error *err) {
-    str rest = str_slice(buf_str(&d->held), d->taken, d->held.len - d->taken);
+    size_t held = 0;
+    if (ckd_sub(&held, d->held.len, d->taken)) {
+        return sessions_proto_partial;
+    }
+    str rest = str_slice(buf_str(&d->held), d->taken, held);
     if (rest.len < SESSIONS_PROTO_HEADER) {
         return sessions_proto_partial;
     }
     uint32_t k = proto_le32(rest, 0);
-    size_t len = proto_le32(rest, 4) & ~PROTO_FD_MARK;
+    size_t len = proto_le32(rest, 4) & PROTO_LEN_MASK;
     if (len < SESSIONS_PROTO_HEADER || len > SESSIONS_PROTO_MAX_FRAME) {
         error_set(err, "a frame of %zu bytes", len);
         return sessions_proto_bad;
@@ -91,17 +105,24 @@ enum sessions_proto_next sessions_proto_decoder_next(struct sessions_proto_decod
     if (rest.len < len) {
         return sessions_proto_partial;
     }
+    size_t body = 0;
+    size_t taken = 0;
+    if (ckd_sub(&body, len, SESSIONS_PROTO_HEADER) || ckd_add(&taken, d->taken, len)) {
+        error_set(err, "a frame of %zu bytes", len);
+        return sessions_proto_bad;
+    }
     *kind = k;
-    *payload = str_slice(rest, SESSIONS_PROTO_HEADER, len - SESSIONS_PROTO_HEADER);
-    d->taken += len;
+    *payload = str_slice(rest, SESSIONS_PROTO_HEADER, body);
+    d->taken = taken;
     return sessions_proto_frame;
 }
 
 bool sessions_proto_c_string(str data, str *out) {
-    if (data.len == 0 || data.ptr[data.len - 1] != '\0') {
+    size_t last = 0;
+    if (ckd_sub(&last, data.len, 1) || data.ptr[last] != '\0') {
         return false;
     }
-    *out = str_slice(data, 0, data.len - 1);
+    *out = str_slice(data, 0, last);
     return true;
 }
 
@@ -122,7 +143,7 @@ bool sessions_proto_get_u64(str data, uint64_t *out) {
     if (data.len < 8) {
         return false;
     }
-    *out = (uint64_t)proto_le32(data, 0) | (uint64_t)proto_le32(data, 4) << 32;
+    *out = (uint64_t)proto_le32(data, 0) | (uint64_t)proto_le32(data, 4) << 32u;
     return true;
 }
 
@@ -165,7 +186,11 @@ bool sessions_proto_file_open_decode(str data, bool write, struct sessions_proto
     if (data.len == head) {
         buf_put(&f->path, STR("-"));
     } else {
-        str rest = str_slice(data, head, data.len - head);
+        size_t after = 0;
+        if (ckd_sub(&after, data.len, head)) {
+            return false;
+        }
+        str rest = str_slice(data, head, after);
         size_t end = 0;
         while (end < rest.len && rest.ptr[end] != '\0') {
             end++;

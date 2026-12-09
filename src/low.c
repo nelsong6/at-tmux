@@ -1,3 +1,4 @@
+// house: counter
 // What a client below the server's integrity level may run (server-low.c), as the gate.
 //
 // On Windows an agent runs under the user's own account at Low integrity, so Windows refuses its
@@ -22,6 +23,7 @@
 #include <language.h>
 
 #include <inttypes.h>
+#include <stdckdint.h>
 
 // What an option a low client may set holds.
 enum low_value : uint8_t {
@@ -77,9 +79,9 @@ static const char *const low_real_options[] = {
 };
 
 // A refusal: what a client at Low integrity can't do (server_low_refuse).
-static enum status low_refuse(struct error *err, str command, const char *why) {
-    error_set(err, "%.*s: %s (a client at Low integrity, such as an agent, can't)", (int)command.len, command.ptr,
-              why);
+STATUS static enum status low_refuse(struct error *err, str command, str why) {
+    error_set(err, "%.*s: %.*s (a client at Low integrity, such as an agent, can't)", (int)command.len,
+              command.ptr, (int)why.len, why.ptr);
     return status_failed;
 }
 
@@ -88,16 +90,16 @@ static bool low_has_job(str s) {
 }
 
 // No argument may hold a job: a format would run it as the user.
-static enum status low_no_job(struct error *err, const char *command, const str *strings, size_t count) {
+STATUS static enum status low_no_job(struct error *err, str command, const str *strings, size_t count) {
     for (size_t i = 0; i < count; i++) {
         if (low_has_job(strings[i])) {
-            return low_refuse(err, str_from(command), "a format with #() runs a command");
+            return low_refuse(err, command, STR("a format with #() runs a command"));
         }
     }
     return status_ok;
 }
 
-static enum status low_no_job1(struct error *err, const char *command, str s) {
+STATUS static enum status low_no_job1(struct error *err, str command, str s) {
     return low_no_job(err, command, &s, 1);
 }
 
@@ -111,25 +113,25 @@ static bool low_value_text(const struct lang_value *v, struct buf *out) {
     case lang_value_is_unset:
         return false;
     case lang_value_is_text:
-        buf_put(out, v->value.text);
+        buf_put(out, *lang_value_get_text(v));
         return true;
     case lang_value_is_number:
-        buf_format(out, "%" PRId64, v->value.number);
+        buf_format(out, "%" PRId64, *lang_value_get_number(v));
         return true;
     case lang_value_is_flag:
-        buf_put(out, v->value.flag ? STR("on") : STR("off"));
+        buf_put(out, *lang_value_get_flag(v) ? STR("on") : STR("off"));
         return true;
     case lang_value_is_time:
-        buf_format(out, "%" PRId64, v->value.time);
+        buf_format(out, "%" PRId64, *lang_value_get_time(v));
         return true;
     case lang_value_is_pane:
-        buf_format(out, "%%%u", v->value.pane->id);
+        buf_format(out, "%%%u", lang_value_get_pane(v)->id);
         return true;
     case lang_value_is_tab:
-        buf_format(out, "@%u", v->value.tab->id);
+        buf_format(out, "@%u", lang_value_get_tab(v)->id);
         return true;
     case lang_value_is_session:
-        buf_format(out, "$%u", v->value.session->id);
+        buf_format(out, "$%u", lang_value_get_session(v)->id);
         return true;
     }
     return false;
@@ -139,10 +141,15 @@ static bool low_value_text(const struct lang_value *v, struct buf *out) {
 static str low_split_index(str name, bool *has_idx, uint32_t *idx) {
     *has_idx = false;
     size_t open = str_find(name, STR("["));
-    if (open == name.len || name.len < open + 3 || name.ptr[name.len - 1] != ']') {
+    size_t least = 0;
+    size_t start = 0;
+    size_t count = 0;
+    size_t last = 0;
+    if (open == name.len || ckd_add(&least, open, 3) || name.len < least || ckd_add(&start, open, 1) || ckd_sub(&count, name.len, start) ||
+        ckd_sub(&count, count, 1) || ckd_sub(&last, name.len, 1) || name.ptr[last] != ']') {
         return name;
     }
-    str digits = str_slice(name, open + 1, name.len - open - 2);
+    str digits = str_slice(name, start, count);
     uint32_t n = 0;
     for (size_t i = 0; i < digits.len; i++) {
         char c = digits.ptr[i];
@@ -198,7 +205,7 @@ static const char *low_bad_value(enum low_value what, str value) {
 STATUS enum status sessions_low_option(str name, bool has_idx, const str *value, struct error *err) {
     str command = STR("option set");
     if (has_idx) {
-        return low_refuse(err, command, "an array option's index can't be set");
+        return low_refuse(err, command, STR("an array option's index can't be set"));
     }
     for (size_t i = 0; i < sizeof low_real_options / sizeof low_real_options[0]; i++) {
         if (str_eq(name, str_from(low_real_options[i]))) {
@@ -233,21 +240,21 @@ STATUS enum status sessions_low_option(str name, bool has_idx, const str *value,
 
 // An option set's checks (server_low_set_option, server_low_set_pane_option) and its option's
 // (server_low_option).
-static enum status low_option_set(const struct lang_option_set *o, struct error *err) {
-    const char *name = "option set";
+STATUS static enum status low_option_set(const struct lang_option_set *o, struct error *err) {
+    str name = STR("option set");
     struct buf value;
     buf_init(&value, alloc_heap());
     bool has_value = low_value_text(o->value, &value);
     str both[2] = {o->name, buf_str(&value)};
     enum status st = low_no_job(err, name, both, 2);
     if (st == status_ok && (o->global || o->scope == lang_option_scope_server)) {
-        st = low_refuse(err, str_from(name), "-g and -s set what every pane reads");
+        st = low_refuse(err, name, STR("-g and -s set what every pane reads"));
     }
     if (st == status_ok && o->append) {
-        st = low_refuse(err, str_from(name), "-a appends");
+        st = low_refuse(err, name, STR("-a appends"));
     }
     if (st == status_ok && o->scope != lang_option_scope_pane && o->scope != lang_option_scope_tab) {
-        st = low_refuse(err, str_from(name), "only a window's (-w) or pane's (-p) option is allowed");
+        st = low_refuse(err, name, STR("only a window's (-w) or pane's (-p) option is allowed"));
     }
     if (st == status_ok) {
         bool has_idx;
@@ -269,19 +276,19 @@ STATUS enum status sessions_low_request(const struct sessions_core *core, const 
     // Reading.
     if (lang_request_get_message_show(r) != nullptr) {
         const struct lang_message_show *m = lang_request_get_message_show(r);
-        if (low_no_job1(err, "message show", m->text) != status_ok) {
+        if (low_no_job1(err, STR("message show"), m->text) != status_ok) {
             return status_failed;
         }
         if (m->input.len != 0) {
-            return low_refuse(err, STR("message show"), "-I sends input to a pane");
+            return low_refuse(err, STR("message show"), STR("-I sends input to a pane"));
         }
         return status_ok;
     }
     if (lang_request_get_option_show(r) != nullptr) {
-        return low_no_job1(err, "option show", lang_request_get_option_show(r)->name);
+        return low_no_job1(err, STR("option show"), lang_request_get_option_show(r)->name);
     }
     if (lang_request_get_list(r) != nullptr) {
-        return low_no_job1(err, "list", lang_request_get_list(r)->order);
+        return low_no_job1(err, STR("list"), lang_request_get_list(r)->order);
     }
     // Whether a session is there: server-low.c's "session has", a read like the lists.
     if (lang_request_get_query(r) != nullptr || lang_request_get_session_has(r) != nullptr) {
@@ -298,21 +305,21 @@ STATUS enum status sessions_low_request(const struct sessions_core *core, const 
             buf_put(&joined, l->command.items[i]);
         }
         str both[2] = {l->format, buf_str(&joined)};
-        enum status st = low_no_job(err, "command list", both, 2);
+        enum status st = low_no_job(err, STR("command list"), both, 2);
         buf_drop(&joined);
         return st;
     }
     if (lang_request_get_key_list(r) != nullptr) {
         const struct lang_key_list *k = lang_request_get_key_list(r);
         str three[3] = {k->table, k->key, k->prefix};
-        return low_no_job(err, "key list", three, 3);
+        return low_no_job(err, STR("key list"), three, 3);
     }
     if (lang_request_get_pane_capture(r) != nullptr) {
         // Only -p (server_low_capture_pane): without it the capture is a paste buffer.
         const struct lang_pane_capture *p = lang_request_get_pane_capture(r);
         if (!p->print || p->has_buffer) {
             return low_refuse(err, STR("pane capture"),
-                              "only -p, printing it, is allowed; a buffer is pasted into panes");
+                              STR("only -p, printing it, is allowed; a buffer is pasted into panes"));
         }
         return status_ok;
     }
@@ -335,25 +342,25 @@ STATUS enum status sessions_low_request(const struct sessions_core *core, const 
     if (lang_request_get_sound_play(r) != nullptr) {
         const struct lang_sound_play *s = lang_request_get_sound_play(r);
         str both[2] = {s->sound, s->reason};
-        return low_no_job(err, "sound play", both, 2);
+        return low_no_job(err, STR("sound play"), both, 2);
     }
     // The C's "channel wait" was every channel verb (-S, -L, -U), typed apart here.
     if (lang_request_get_channel_wait(r) != nullptr) {
-        return low_no_job1(err, "channel wait", lang_request_get_channel_wait(r)->channel);
+        return low_no_job1(err, STR("channel wait"), lang_request_get_channel_wait(r)->channel);
     }
     if (lang_request_get_channel_signal(r) != nullptr) {
-        return low_no_job1(err, "channel signal", lang_request_get_channel_signal(r)->channel);
+        return low_no_job1(err, STR("channel signal"), lang_request_get_channel_signal(r)->channel);
     }
     if (lang_request_get_channel_lock(r) != nullptr) {
-        return low_no_job1(err, "channel lock", lang_request_get_channel_lock(r)->channel);
+        return low_no_job1(err, STR("channel lock"), lang_request_get_channel_lock(r)->channel);
     }
     if (lang_request_get_channel_unlock(r) != nullptr) {
-        return low_no_job1(err, "channel unlock", lang_request_get_channel_unlock(r)->channel);
+        return low_no_job1(err, STR("channel unlock"), lang_request_get_channel_unlock(r)->channel);
     }
     // Running others of these, which are checked in turn.
     if (lang_request_get_config_load(r) != nullptr) {
         const struct lang_config_load *c = lang_request_get_config_load(r);
-        return low_no_job(err, "config load", c->paths.items, c->paths.len);
+        return low_no_job(err, STR("config load"), c->paths.items, c->paths.len);
     }
     if (lang_request_get_batch(r) != nullptr) {
         const struct lang_batch *b = lang_request_get_batch(r);
@@ -365,7 +372,7 @@ STATUS enum status sessions_low_request(const struct sessions_core *core, const 
         }
         return status_ok;
     }
-    return low_refuse(err, sessions_parse_request_command(r), "it isn't one of the commands allowed");
+    return low_refuse(err, sessions_parse_request_command(r), STR("it isn't one of the commands allowed"));
 }
 
 STATUS enum status sessions_low_gate(const struct sessions_core *core, const struct sessions_item *item,
