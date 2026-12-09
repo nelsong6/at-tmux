@@ -112,6 +112,22 @@ Chunk 9:
   end of each escape sequence; `-c` and the lock command run on the person's terminal in the
   world's shell (`<world file> shell -c <line>`, platform_run_role_attached)
 
+Chunk 10:
+
+- a client: its overlay, key tables and holds, session, flags, printing to it, its loss and its
+  freeing once nothing holds it, and what the window link and other pieces ask of one by number
+  (`client`)
+- the mouse: a terminal's mouse event as a key, where it fell, clicks, drags and the scrollbar
+  (`client_mouse`)
+- each pass's work over the clients and panes: tab and pane resizes, clients exiting, redraws, the
+  cursor and modes put back, and what was drawn flushed (`client_loop`)
+- the server's functions: redrawing, locking, killing and closing, linking and renumbering tabs, a
+  pane's end and a session's (`server_fn`)
+- the terminal codes and dialects a window's backend draws with (`draw`)
+
+A client's terminal (chunk 11), its status line, menus and screen redraw (chunk 12) are stubs.
+A window client sends no environment.
+
 What the ported chunks call of later ones is a stub in `src/unported.c`, which names the chunk that
 ports it. Most fault. Those in its empty world section answer as a world with no clients, no hooks,
 no log and nothing marked, so the objects run on their own until the chunks that fill it land.

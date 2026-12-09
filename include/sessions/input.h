@@ -470,5 +470,8 @@ STATUS enum status sessions_input_key_pane(struct sessions_core *core, uint32_t 
 // Text put at the bottom of a pane's screen, as its program's output would be (a respawn's cause;
 // screen_write_puts at the bottom row).
 void sessions_input_pane_puts_bottom(struct sessions_core *core, uint32_t pane, str text);
+// A dead pane's message below the last row its program wrote, then a second line if any, as
+// remain-on-exit draws it (server_destroy_pane's dead message).
+void sessions_input_pane_draw_dead(struct sessions_core *core, uint32_t pane, str text, const str *then);
 
 #endif

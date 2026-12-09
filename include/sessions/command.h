@@ -549,11 +549,17 @@ void sessions_channel_flush(struct sessions_core *core);
 void sessions_new_tab_draw_end(struct sessions_core *core, uint32_t pane, const char *why);
 // A pane that drew lets a new-window -W waiting for it go on (new_tab_draw_check).
 void sessions_new_tab_draw_check(struct sessions_core *core, uint32_t pane);
+// A client has gone: a new-window -W it was waiting in is given up (new_tab_draw_client_lost).
+void sessions_new_tab_draw_client_lost(struct sessions_core *core, uint32_t client);
 
 // --- Unported (chunk 15) ------------------------------------------------------------------------
 
 // args_string_percentage: a number, or a percentage of curval, between min and max.
 STATUS enum status sessions_string_percentage(str s, int64_t min, int64_t max, int64_t curval, int64_t *out,
                                               struct error *err);
+
+// The wait-for waits a move carried for a client given up (cmd_wait_for's cancel of a client):
+// how many there were.
+size_t sessions_channel_cancel_client(struct sessions_core *core, uint32_t client);
 
 #endif

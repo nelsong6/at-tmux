@@ -125,6 +125,7 @@ struct sessions_tty_ctx {
 
 struct sessions_core;
 struct sessions_client;
+struct sessions_draw_leaving;
 
 // One of user-keys' items: its index (User<idx>) and the sequence it reads.
 struct sessions_tty_user_key {
@@ -201,5 +202,45 @@ void sessions_tty_start_tty(struct sessions_core *core, uint32_t client);
 void sessions_tty_close(struct sessions_core *core, uint32_t client);
 // A client's terminal sent its first queries (tty_send_requests).
 void sessions_tty_send_requests(struct sessions_core *core, uint32_t client);
+
+// What chunk 10's clients and redraw ask of a client's terminal (tty.c): it opened
+// (tty_open), freed (tty_free), stopped (tty_stop_tty), cleared for a lock (tty_lock_screen), its
+// view's offset worked out again (tty_update_client_offset), the bytes it has not taken
+// (tty output left), its scroll region and margins off, its cursor moved, its modes set from the
+// screen the cursor is on (tty_update_mode), reset (tty_reset), a synchronized update ended,
+// TTY_BLOCK taken off for the reset and given back, its redraw's flags (frozen, no cursor) set
+// and put back, its title and path, a clipboard answer, a window's backend told why it leaves,
+// what was drawn for a window flushed to its backend, and a window's terminal made blank: 80 by
+// 24, no cell size, its colours unknown (client_window_tty).
+enum sessions_tty_cursor_screen : uint8_t {
+    SESSIONS_TTY_CURSOR_NONE,
+    SESSIONS_TTY_CURSOR_OVERLAY,
+    SESSIONS_TTY_CURSOR_PANE,
+    SESSIONS_TTY_CURSOR_PROMPT,
+};
+STATUS enum status sessions_tty_open(struct sessions_core *core, uint32_t client, struct error *err);
+void sessions_tty_free(struct sessions_core *core, uint32_t client);
+void sessions_tty_stop_tty(struct sessions_core *core, uint32_t client);
+void sessions_tty_lock_screen(struct sessions_core *core, uint32_t client);
+void sessions_tty_update_client_offset(struct sessions_core *core, uint32_t client);
+size_t sessions_tty_output_left(const struct sessions_core *core, uint32_t client);
+void sessions_tty_region_off(struct sessions_core *core, uint32_t client);
+void sessions_tty_margin_off(struct sessions_core *core, uint32_t client);
+void sessions_tty_cursor(struct sessions_core *core, uint32_t client, uint32_t cx, uint32_t cy);
+void sessions_tty_update_mode(struct sessions_core *core, uint32_t client, uint32_t mode,
+                              enum sessions_tty_cursor_screen screen, uint32_t pane);
+void sessions_tty_reset(struct sessions_core *core, uint32_t client);
+void sessions_tty_sync_end(struct sessions_core *core, uint32_t client);
+bool sessions_tty_take_block(struct sessions_core *core, uint32_t client);
+void sessions_tty_restore_block(struct sessions_core *core, uint32_t client, bool block);
+uint32_t sessions_tty_begin_redraw(struct sessions_core *core, uint32_t client);
+void sessions_tty_end_redraw(struct sessions_core *core, uint32_t client, uint32_t saved);
+void sessions_tty_set_title(struct sessions_core *core, uint32_t client, str title);
+void sessions_tty_set_path(struct sessions_core *core, uint32_t client, str path);
+void sessions_tty_clipboard_answered(struct sessions_core *core, uint32_t client, str data);
+void sessions_tty_backend_exit(struct sessions_core *core, uint32_t client,
+                               const struct sessions_draw_leaving *leaving);
+void sessions_tty_flush(struct sessions_core *core, uint32_t client);
+void sessions_tty_window_blank(struct sessions_core *core, uint32_t client);
 
 #endif

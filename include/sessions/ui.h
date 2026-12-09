@@ -9,6 +9,8 @@
 #include "base.h"
 #include "platform.h"
 
+#include "sessions/client.h"
+
 struct sessions_client_key;
 struct sessions_core;
 struct sessions_format_tree;
@@ -98,5 +100,26 @@ void sessions_status_message_set(struct sessions_core *core, uint32_t client, st
 void sessions_needs_mode_key(struct sessions_core *core, uint32_t pane, uint32_t client,
                              const uint32_t *session, const uint32_t *winlink, platform_key_code key,
                              const struct sessions_mouse *mouse);
+
+// What chunk 10's clients and redraw ask of the status line, menus, modes and the screen redraw: a
+// client's status line freed (status_free) and its timer started (status_timer_start); its prompt
+// cleared, the line it is on, its cursor and its screen's mode (status_prompt_*); a message as
+// status_message_set takes it; a pane's mode told its styles changed (mode style_changed); a
+// client's screen drawn whole or one pane of it (screen_redraw_screen, screen_redraw_pane); and a
+// menu centred on a client, false when it is too small (menu_centred).
+void sessions_status_free(struct sessions_core *core, uint32_t client);
+void sessions_status_timer_start(struct sessions_core *core, uint32_t client);
+void sessions_status_prompt_clear(struct sessions_core *core, uint32_t client);
+uint32_t sessions_status_prompt_line_at(const struct sessions_core *core, uint32_t client);
+uint32_t sessions_status_prompt_cursor(const struct sessions_core *core, uint32_t client);
+uint32_t sessions_status_prompt_mode(const struct sessions_core *core, uint32_t client);
+void sessions_status_message_set_with(struct sessions_core *core, uint32_t client, int32_t delay, bool ignore_styles,
+                                      bool ignore_keys, bool no_freeze, str text);
+void sessions_mode_style_changed(struct sessions_core *core, uint32_t pane);
+void sessions_screen_redraw_screen(struct sessions_core *core, uint32_t client);
+void sessions_screen_redraw_pane(struct sessions_core *core, uint32_t client, uint32_t pane, bool scrollbar_only);
+bool sessions_menu_centred(struct sessions_core *core, uint32_t client, str title,
+                           const struct sessions_client_menu_line *lines, size_t count,
+                           sessions_client_menu_choice *choice, void *data);
 
 #endif

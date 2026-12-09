@@ -75,3 +75,37 @@ void sessions_core_set_piece(struct sessions_core *core, const struct sessions_p
     }
     memcpy(e->state, state, type->size);
 }
+
+void *sessions_pieces_get(const struct sessions_pieces *p, const struct sessions_piece_type *type) {
+    struct sessions_piece_entry *e = pieces_find(p, type);
+    return e == nullptr ? nullptr : e->state;
+}
+
+void *sessions_pieces_entry(struct allocator *a, struct sessions_pieces *p, const struct sessions_piece_type *type) {
+    struct sessions_piece_entry *e = pieces_find(p, type);
+    if (e == nullptr) {
+        e = pieces_add(a, p, type);
+        if (type->init != nullptr) {
+            type->init(e->state);
+        }
+    }
+    return e->state;
+}
+
+bool sessions_pieces_remove(struct allocator *a, struct sessions_pieces *p, const struct sessions_piece_type *type,
+                            void *out) {
+    for (size_t i = 0; i < p->len; i++) {
+        if (p->items[i].type != type) {
+            continue;
+        }
+        void *state = p->items[i].state;
+        memcpy(out, state, type->size);
+        alloc_drop(a, state, 1, type->size, type->align, ALLOC_SITE);
+        for (size_t j = i + 1; j < p->len; j++) {
+            p->items[j - 1] = p->items[j];
+        }
+        p->len--;
+        return true;
+    }
+    return false;
+}

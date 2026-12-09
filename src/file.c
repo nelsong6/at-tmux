@@ -325,6 +325,30 @@ void sessions_file_fail(struct sessions_core *core, uint32_t client, int32_t str
     }
 }
 
+void sessions_file_fail_client(struct sessions_core *core, uint32_t client, int32_t error) {
+    const struct sessions_map *map = &core->server->files->map;
+    size_t n = 0;
+    for (size_t i = 0; i < sessions_map_count(map); i++) {
+        const struct file_entry *f = ((const struct file_slot *)sessions_map_at(map, i))->file;
+        n += f->key.has_client && f->key.client == client ? 1 : 0;
+    }
+    if (n == 0) {
+        return;
+    }
+    int32_t *streams = ALLOC(core->a, int32_t, n);
+    size_t at = 0;
+    for (size_t i = 0; i < sessions_map_count(map); i++) {
+        const struct file_entry *f = ((const struct file_slot *)sessions_map_at(map, i))->file;
+        if (f->key.has_client && f->key.client == client) {
+            streams[at++] = f->key.stream;
+        }
+    }
+    for (size_t i = 0; i < n; i++) {
+        sessions_file_fail(core, client, streams[i], error);
+    }
+    ALLOC_DROP(core->a, streams, n);
+}
+
 bool sessions_file_unsent(const struct sessions_core *core, uint32_t client) {
     const struct sessions_map *map = &core->server->files->map;
     for (size_t i = 0; i < sessions_map_count(map); i++) {

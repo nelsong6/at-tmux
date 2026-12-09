@@ -36,6 +36,13 @@ struct sessions_pieces {
 void sessions_pieces_init(struct sessions_pieces *p);
 // Drops every state, from a.
 void sessions_pieces_drop(struct allocator *a, struct sessions_pieces *p);
+// A list's state of this type (a client's parts, client.rs's Parts), or nullptr if unset; made
+// from its default the first time (entry); taken out into *out, the caller owning what it holds,
+// false when unset (remove).
+void *sessions_pieces_get(const struct sessions_pieces *p, const struct sessions_piece_type *type);
+void *sessions_pieces_entry(struct allocator *a, struct sessions_pieces *p, const struct sessions_piece_type *type);
+bool sessions_pieces_remove(struct allocator *a, struct sessions_pieces *p, const struct sessions_piece_type *type,
+                            void *out);
 
 // The piece state of this type, or nullptr if unset.
 void *sessions_core_piece(const struct sessions_core *core, const struct sessions_piece_type *type);
