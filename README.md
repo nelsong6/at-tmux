@@ -137,7 +137,14 @@ Chunk 11, the escape-code terminal client (the laptop mirror):
   screen writer's commands drawn on it (`tty_cmd`), its life from open to close with what it is
   asked and its timers (`tty_life`), and the keys and replies it sends (`tty_keys`)
 
-A client's status line, menus and screen redraw (chunk 12) are stubs.
+Chunk 12, the screen interface:
+
+- a pane's modes and the interface's timers (`ui`), and clock mode (`clock`)
+- a client's status lines, the message over them and the prompt, with the prompt's history
+  (`status`), its line editor (`prompt_edit`) and Tab completion (`prompt_complete`)
+- menus drawn over a client, and display-menu's placing of one (`menu`)
+
+The screen redraw and popups (chunk 12, part 2) are stubs.
 A window client sends no environment.
 
 What the ported chunks call of later ones is a stub in `src/unported.c`, which names the chunk that

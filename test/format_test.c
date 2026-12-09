@@ -34,6 +34,11 @@ static void set_global(struct sessions_core *c, const char *name, const char *va
 // @inmode stands in for pane_in_mode, which needs a pane in copy mode.
 static struct sessions_core *summer(uint32_t *s) {
     struct sessions_core *c = sessions_core_new(alloc_heap());
+    // A new session works out its status lines from these (status_update_cache).
+    static const char *const status_options[] = {"status", "status-position", "status-tab-bar", "status-session-bar"};
+    for (size_t i = 0; i < sizeof status_options / sizeof status_options[0]; i++) {
+        sessions_options_default(c, G, sessions_options_table_find(c, str_from(status_options[i])));
+    }
     *s = add_session(c, "Summer");
     set_global(c, "@true", "1");
     set_global(c, "@false", "0");
