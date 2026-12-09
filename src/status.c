@@ -22,6 +22,7 @@
 #include "sessions/session.h"
 #include "sessions/style.h"
 #include "sessions/tab.h"
+#include "sessions/popup.h"
 #include "sessions/tty.h"
 #include "sessions/ui.h"
 
@@ -75,6 +76,7 @@ void sessions_ui_state_free(struct sessions_core *core) {
         status_client_free(core->a, e.status);
     }
     sessions_map_drop(&ui->clients);
+    sessions_popups_free_all(core);
     sessions_map_drop(&ui->popups);
     sessions_prompt_history_drop(&ui->history);
     ALLOC_DROP(core->a, ui, 1);

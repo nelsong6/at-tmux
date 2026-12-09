@@ -145,8 +145,10 @@ Chunk 12, the screen interface:
 - menus drawn over a client, and display-menu's placing of one (`menu`)
 - a client's screen drawn: the borders between panes, the panes, their status lines and
   scrollbars, the status line and the overlay (`redraw`)
+- popups: a program run in a box over a client, its job's output drawn there and the client's
+  keys sent to it, dragged, resized, given a menu or turned into a pane; and the editor, run in
+  the world's shell as the `editor` option's line, its file in the temporary folder (`popup`)
 
-Popups (chunk 12, part 3) are not ported yet.
 A window client sends no environment.
 
 What the ported chunks call of later ones is a stub in `src/unported.c`, which names the chunk that

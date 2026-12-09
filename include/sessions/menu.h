@@ -16,6 +16,7 @@
 #include "sessions/screen_write.h"
 
 struct sessions_core;
+struct sessions_visible_ranges;
 
 // The menu's flags (MENU_*): no mouse, so the cursor starts on a line; Tab moves down and leaves
 // at the bottom and Backspace leaves (a completion menu); it stays open while the mouse button is
@@ -150,6 +151,16 @@ enum sessions_menu_key_result sessions_menu_data_key(struct sessions_menu_data *
                                                      const struct sessions_mouse *m);
 // Follows the client's new size (menu_resize_cb): moved back onto it if it now hangs off.
 void sessions_menu_data_follow_resize(struct sessions_menu_data *md, uint32_t sx, uint32_t sy);
+// An open menu on a client at px,py with its screen (menu_prepare): lines default takes the
+// client's menu-border-lines. False if it doesn't fit; the menu is taken either way.
+bool sessions_menu_prepare(struct sessions_core *core, uint32_t client, struct sessions_menu_data *md,
+                           struct sessions_menu *menu, uint32_t flags, int32_t starting_choice, uint32_t px,
+                           uint32_t py, enum sessions_box_lines lines);
+// The parts of a row it leaves visible (menu_check_cb).
+void sessions_menu_data_check(const struct sessions_menu_data *md, uint32_t px, uint32_t py, uint32_t nx,
+                              struct sessions_visible_ranges *out);
+// Draws it on its client (menu_draw_cb).
+void sessions_menu_data_draw(struct sessions_core *core, uint32_t client, struct sessions_menu_data *md);
 
 // Shows a menu (taken) on a client at px,py (menu_display): its pick runs the line's action with
 // origin (taken; nullptr for none), or cb is told it (cb nullptr for none; its data taken, freed
