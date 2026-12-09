@@ -13,6 +13,7 @@
 
 #include "platform.h"
 
+#include <stdckdint.h>
 #include <string.h>
 
 const struct sessions_grid_cell sessions_grid_default_cell = {
@@ -196,7 +197,13 @@ static void grid_compact_line(struct allocator *a, struct sessions_grid_line *gl
             count++;
         }
     }
-    struct sessions_grid_extd_entry *new = count == 0 ? nullptr : ALLOC(a, struct sessions_grid_extd_entry, count);
+    if (count == 0) {
+        ALLOC_DROP(a, gl->extddata, gl->extdsize);
+        gl->extddata = nullptr;
+        gl->extdsize = 0;
+        return;
+    }
+    struct sessions_grid_extd_entry *new = ALLOC(a, struct sessions_grid_extd_entry, count);
     uint32_t at = 0;
     for (uint32_t px = 0; px < gl->cellsize; px++) {
         struct sessions_grid_cell_entry *gce = &gl->celldata[px];
@@ -1037,6 +1044,9 @@ static void grid_reflow_split(struct sessions_grid *gd, struct sessions_grid *ta
 }
 
 void sessions_grid_reflow(struct sessions_grid *gd, uint32_t sx) {
+    if (sx == 0) {
+        fault("grid: reflow to width 0");
+    }
     // The destination: only a container for the line data.
     struct sessions_grid target;
     sessions_grid_init(&target, gd->a, gd->sx, 0, 0);
@@ -1069,11 +1079,9 @@ void sessions_grid_reflow(struct sessions_grid *gd, uint32_t sx) {
                 width += gc.data.width;
             }
         }
-        if (width == sx) {
-            grid_reflow_move(&target, gl);
-        } else if (width > sx) {
+        if (width > sx) {
             grid_reflow_split(gd, &target, sx, yy, at);
-        } else if (gl->flags & SESSIONS_GRID_LINE_WRAPPED) {
+        } else if (width < sx && (gl->flags & SESSIONS_GRID_LINE_WRAPPED)) {
             grid_reflow_join(gd, &target, sx, yy, width, false);
         } else {
             grid_reflow_move(&target, gl);
@@ -1260,17 +1268,25 @@ void sessions_grid_upgrade_save(const struct sessions_grid *gd, const struct ses
     buf_drop(&lo);
 }
 
-// Appends entries' bytes (a whole number of them) to a line's cells.
-static void grid_append_entries(struct allocator *a, struct sessions_grid_line *gl, str data) {
-    uint32_t n = (uint32_t)(data.len / GRID_ENTRY_BYTES);
+// Appends entries' bytes (a whole number of them) to a line's cells; false if the line would hold
+// more than a uint32_t counts.
+static bool grid_append_entries(struct allocator *a, struct sessions_grid_line *gl, str data) {
     uint32_t from = gl->cellsize;
-    grid_line_resize_cells(a, gl, from + n);
-    for (uint32_t i = 0; i < n; i++) {
-        size_t at = (size_t)i * GRID_ENTRY_BYTES;
-        struct sessions_grid_cell_entry *gce = &gl->celldata[from + i];
-        memcpy(gce->data, &data.ptr[at], 4);
+    size_t n = data.len / GRID_ENTRY_BYTES;
+    uint32_t total;
+    if (n > UINT32_MAX || ckd_add(&total, from, (uint32_t)n)) {
+        return false;
+    }
+    grid_line_resize_cells(a, gl, total);
+    for (uint32_t x = from; x < total; x++) {
+        size_t at = (size_t)(x - from) * GRID_ENTRY_BYTES;
+        struct sessions_grid_cell_entry *gce = &gl->celldata[x];
+        for (size_t k = 0; k < sizeof gce->data; k++) {
+            gce->data[k] = (uint8_t)data.ptr[at + k];
+        }
         gce->flags = (uint8_t)data.ptr[at + 4];
     }
+    return true;
 }
 
 bool sessions_grid_upgrade_restore(struct sessions_wire_reader *o, struct sessions_hyperlinks *hl,
@@ -1301,8 +1317,8 @@ bool sessions_grid_upgrade_restore(struct sessions_wire_reader *o, struct sessio
         if (data.len != (size_t)gl->cellused * GRID_ENTRY_BYTES) {
             lo.error = true;
             gl->cellused = 0;
-        } else {
-            grid_append_entries(a, gl, data);
+        } else if (!grid_append_entries(a, gl, data)) {
+            lo.error = true;
         }
         uint32_t extdsize = sessions_wire_get_u32(&lo);
         if (extdsize > sessions_wire_left(&lo)) {
@@ -1332,10 +1348,8 @@ bool sessions_grid_upgrade_restore(struct sessions_wire_reader *o, struct sessio
         // Older senders have no cells after the text.
         if (!lo.error && sessions_wire_left(&lo) != 0) {
             data = sessions_wire_get_data(&lo);
-            if (data.len % GRID_ENTRY_BYTES != 0) {
+            if (data.len % GRID_ENTRY_BYTES != 0 || !grid_append_entries(a, gl, data)) {
                 lo.error = true;
-            } else if (!lo.error && data.len != 0) {
-                grid_append_entries(a, gl, data);
             }
         }
         if (!lo.error) {

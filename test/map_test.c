@@ -32,7 +32,7 @@ TEST(ids_append_and_stay_in_order) {
     for (uint32_t id = 0; id < 100; id++) {
         struct by_id *e = sessions_map_find(&m, &id);
         CHECK(e != nullptr);
-        CHECK_EQ(e->value, (int)id * 10);
+        CHECK_EQ(e->value, (int)(id * 10));
     }
     uint32_t missing = 100;
     CHECK(sessions_map_find(&m, &missing) == nullptr);
