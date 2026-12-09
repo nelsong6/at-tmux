@@ -9,6 +9,8 @@
 #include "base.h"
 
 struct sessions_core;
+// A pane's mode: copy, view, a chooser (struct window_mode_entry).
+struct sessions_mode;
 // A menu: its title and entries (struct menu).
 struct sessions_menu;
 // What runs the world's popup programs (popup.rs's PopupProvider).
@@ -20,5 +22,13 @@ struct sessions_popup_provider;
 void sessions_status_timer_start_all(struct sessions_core *core);
 // A session's status line cache worked out again (status_update_cache).
 void sessions_status_update_cache(struct sessions_core *core, uint32_t session);
+// The sessions row drawn again after a session came or went (status_sessions_changed).
+void sessions_status_sessions_changed(struct sessions_core *core);
+// The status lines a client shows (status_line_size).
+uint32_t sessions_status_line_size(const struct sessions_core *core, uint32_t client);
+// A pane's mode (struct window_mode_entry): its name, a new size, and freed.
+str sessions_mode_name(const struct sessions_mode *mode);
+void sessions_mode_resize(struct sessions_mode *mode, uint32_t sx, uint32_t sy);
+void sessions_mode_free(struct sessions_mode *mode);
 
 #endif

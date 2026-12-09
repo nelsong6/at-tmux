@@ -141,5 +141,12 @@ void sessions_tty_update_extended_keys(struct sessions_core *core, uint32_t clie
 void sessions_tty_keys_build(struct sessions_client *c, const struct sessions_tty_user_key *keys, size_t count);
 // Whether a pane's styles changed since it was last drawn (tty_window_pane_styles_changed).
 bool sessions_tty_window_pane_styles_changed(struct sessions_core *core, uint32_t pane);
+// Every client on a tab's sessions has its view's offset worked out again
+// (tty_update_window_offset).
+void sessions_tty_update_window_offset(struct sessions_core *core, uint32_t tab);
+// A pane's default cells, normal and active, worked out again from its options (tty_default_colours'
+// window_pane's cached cells).
+void sessions_tty_pane_styles(const struct sessions_core *core, uint32_t pane, struct sessions_grid_cell *normal,
+                              struct sessions_grid_cell *active);
 
 #endif

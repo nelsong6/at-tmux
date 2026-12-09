@@ -112,4 +112,15 @@ bool sessions_find_best_client(const struct sessions_core *core, const uint32_t 
 STATUS enum status sessions_parse_config_to_requests(struct allocator *a, str text, struct lang_request ***out,
                                                      size_t *count, struct error *err);
 
+// --- Unported (chunk 14) ------------------------------------------------------------------------
+
+// new-window -W's waits for a pane's first drawing given up, saying why (new_tab_draw_end).
+void sessions_new_tab_draw_end(struct sessions_core *core, uint32_t pane, const char *why);
+
+// --- Unported (chunk 15) ------------------------------------------------------------------------
+
+// args_string_percentage: a number, or a percentage of curval, between min and max.
+STATUS enum status sessions_string_percentage(str s, int64_t min, int64_t max, int64_t curval, int64_t *out,
+                                              struct error *err);
+
 #endif

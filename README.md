@@ -2,7 +2,7 @@
 
 The C port of tmux under ISC: the ix world's terminal multiplexer core (ORD-253). The frozen Rust under `rust/` is the specification, ported a chunk at a time; each ported file leaves `rust/` in the change that ports it. tmux's own C (`git show 08956053^:<file>.c`) shows the idioms, and each C file opens with the copyright lines of the tmux files it descends from.
 
-It sits on [ix/base](https://forgejo.romaine.life/ix/base) (status, str, struct error, struct buf and the allocator), [ix/platform](https://forgejo.romaine.life/ix/platform) (the OS), [ix/logline](https://forgejo.romaine.life/ix/logline) and [ix/uniseg](https://forgejo.romaine.life/ix/uniseg) (character widths and graphemes, where tmux's Windows build used utf8proc). They are named in `uses`.
+It sits on [ix/base](https://forgejo.romaine.life/ix/base) (status, str, struct error, struct buf and the allocator), [ix/platform](https://forgejo.romaine.life/ix/platform) (the OS), [ix/logline](https://forgejo.romaine.life/ix/logline), [ix/uniseg](https://forgejo.romaine.life/ix/uniseg) (character widths and graphemes, where tmux's Windows build used utf8proc) and [ix/pcre2-world](https://forgejo.romaine.life/ix/pcre2-world) (PCRE2, for a pane's regular expression search). They are named in `uses`.
 
 ## What is here
 
@@ -45,8 +45,21 @@ Chunk 3:
   - what the move carries (`options_upgrade`)
 - fnmatch(3), which options and the objects match names with (`fnmatch`)
 
-What the ported chunks call of later ones is a stub in `src/unported.c`, which faults naming the
-chunk that ports it.
+Chunk 4:
+
+- the objects' state, their timers and ids as text (`objects`)
+- sessions, their groups and their tabs by index (`session`, `winlink`)
+- tabs and their panes (`tab`, `pane`)
+- layouts:
+  - the cell tree, splits, resizes and closes (`layout`)
+  - layout strings (`layout_custom`)
+  - the preset arrangements (`layout_set`)
+- a tab's size from its clients and options (`resize`)
+- the orders lists and pickers sort by (`sort`)
+
+What the ported chunks call of later ones is a stub in `src/unported.c`, which names the chunk that
+ports it. Most fault. Those in its empty world section answer as a world with no clients, no hooks,
+no log and nothing marked, so the objects run on their own until the chunks that fill it land.
 
 ## Not ported
 
