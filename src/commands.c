@@ -11,11 +11,15 @@
 
 #include <stdlib.h>
 
+#include "sessions/answer.h"
 #include "sessions/colour.h"
 #include "sessions/core.h"
 #include "sessions/format.h"
+#include "sessions/key_bindings.h"
 #include "sessions/registry.h"
 #include "sessions/server.h"
+#include "sessions/session.h"
+#include "sessions/tab.h"
 
 struct sessions_commands_state *sessions_commands_state_new(struct allocator *a) {
     struct sessions_commands_state *st = ALLOC_ZEROED(a, struct sessions_commands_state, 1);
@@ -53,6 +57,22 @@ enum status sessions_commands_register_s7a(struct sessions_registry *r, struct e
         return status_failed;
     }
     return commands_register_list(r, sessions_cmd_layout_entries, sessions_cmd_layout_entries_count, err);
+}
+
+enum status sessions_commands_register_s7b(struct sessions_registry *r, struct error *err) {
+    if (commands_register_list(r, sessions_cmd_session_entries, sessions_cmd_session_entries_count, err) !=
+        status_ok) {
+        return status_failed;
+    }
+    // ix is a noun several pieces add verbs to.
+    sessions_registry_share_noun(r, STR("ix"));
+    if (commands_register_list(r, sessions_cmd_client_entries, sessions_cmd_client_entries_count, err) != status_ok) {
+        return status_failed;
+    }
+    if (commands_register_list(r, sessions_cmd_buffer_entries, sessions_cmd_buffer_entries_count, err) != status_ok) {
+        return status_failed;
+    }
+    return commands_register_list(r, sessions_cmd_message_entries, sessions_cmd_message_entries_count, err);
 }
 
 // --- Targets -----------------------------------------------------------------------------------------
@@ -214,4 +234,161 @@ void sessions_commands_insert_hook(struct sessions_core *core, const struct sess
                                    const uint32_t *session, const struct sessions_found *found, const char *name) {
     struct sessions_hook_facts *facts = sessions_hook_facts_new(core->a, str_from(name));
     sessions_queue_insert_hook(core, item, session, found, facts);
+}
+
+// --- What chunk 15's commands share --------------------------------------------------------------------
+
+bool sessions_commands_find(const struct sessions_core *core, struct sessions_item *item,
+                            const struct lang_target *spec, enum sessions_target_kind kind, uint32_t flags,
+                            struct sessions_found *out) {
+    if (!sessions_commands_resolve(core, item, spec, kind, flags, out)) {
+        return false;
+    }
+    item->target = *out;
+    return true;
+}
+
+bool sessions_commands_find_source(const struct sessions_core *core, struct sessions_item *item,
+                                   const struct lang_target *spec, enum sessions_target_kind kind, uint32_t flags,
+                                   struct sessions_found *out) {
+    if (!sessions_commands_resolve(core, item, spec, kind, flags, out)) {
+        return false;
+    }
+    item->source = *out;
+    return true;
+}
+
+bool sessions_commands_target_client(const struct sessions_core *core, struct sessions_item *item,
+                                     const struct lang_target *spec, bool canfail, bool *has, uint32_t *client) {
+    *has = sessions_find_client(core, item, spec, canfail, client);
+    item->has_target_client = *has;
+    item->target_client = *has ? *client : 0;
+    return *has || canfail;
+}
+
+bool sessions_commands_repeating(const struct sessions_item *item) {
+    struct sessions_origin origin;
+    sessions_item_origin(item, &origin);
+    bool repeat = (origin.flags & SESSIONS_STATE_REPEAT) != 0;
+    sessions_origin_drop(item->a, &origin);
+    return repeat;
+}
+
+bool sessions_commands_target_text(struct sessions_item *item, const struct lang_target *spec, bool *has,
+                                   struct buf *out) {
+    *has = spec != nullptr;
+    if (spec == nullptr) {
+        return true;
+    }
+    if (!sessions_find_target_text(spec, out)) {
+        sessions_item_error(item, STR("a target names nothing"));
+        return false;
+    }
+    return true;
+}
+
+void sessions_commands_format_tree(struct sessions_format_tree *ft, const struct sessions_core *core,
+                                   const struct sessions_format_context *ctx, const struct sessions_format_extra *extra,
+                                   size_t nextra, bool verbose) {
+    struct sessions_winlink_ref wl = {.session = ctx->session};
+    bool has_wl = false;
+    if (ctx->has_session && ctx->has_tab) {
+        const struct sessions_session *s = sessions_core_session(core, ctx->session);
+        has_wl = s != nullptr && sessions_winlink_find_by_tab(s, ctx->tab, &wl.idx);
+    }
+    sessions_format_tree_init_defaults(ft, core, nullptr, ctx->has_client ? &ctx->client : nullptr,
+                                       ctx->has_session ? &ctx->session : nullptr, has_wl ? &wl : nullptr,
+                                       ctx->has_pane ? &ctx->pane : nullptr);
+    if (verbose) {
+        ft->flags |= SESSIONS_FORMAT_TREE_VERBOSE;
+    }
+    for (size_t i = 0; i < nextra; i++) {
+        sessions_format_add(ft, extra[i].key, extra[i].value);
+    }
+}
+
+void sessions_commands_expand(const struct sessions_core *core, const struct sessions_format_context *ctx,
+                              const struct sessions_format_extra *extra, size_t nextra, str template, bool time,
+                              bool verbose, struct buf *out) {
+    if (nextra == 0 && !time && !verbose) {
+        sessions_format_expand(core, ctx, template, out);
+        return;
+    }
+    struct sessions_format_tree ft;
+    sessions_commands_format_tree(&ft, core, ctx, extra, nextra, verbose);
+    if (time) {
+        sessions_format_tree_expand_time(&ft, template, out);
+    } else {
+        sessions_format_tree_expand(&ft, template, out);
+    }
+    sessions_format_tree_drop(&ft);
+}
+
+struct lang_record *sessions_commands_record(const struct sessions_core *core,
+                                             const struct sessions_format_context *ctx,
+                                             const struct lang_field_ref_list *fields) {
+    struct sessions_format_tree ft;
+    sessions_commands_format_tree(&ft, core, ctx, nullptr, 0, false);
+    struct sessions_answer_fields af;
+    sessions_format_answer_fields(&ft, &af);
+    struct lang_record *record = sessions_answer_record_of(core->a, &af, fields->items, fields->len);
+    sessions_format_tree_drop(&ft);
+    return record;
+}
+
+void sessions_commands_expand_from_target(const struct sessions_core *core, const struct sessions_item *item,
+                                          str template, struct buf *out) {
+    const struct sessions_found *t = &item->target;
+    struct sessions_format_context ctx = {.has_client = item->has_target_client,
+                                          .client = item->target_client,
+                                          .has_session = t->has_session,
+                                          .session = t->session,
+                                          .has_tab = t->has_tab,
+                                          .tab = t->tab,
+                                          .has_pane = t->has_pane,
+                                          .pane = t->pane};
+    sessions_format_expand(core, &ctx, template, out);
+}
+
+void sessions_commands_list_start(const struct sessions_core *core, const struct sessions_item *item,
+                                  const struct lang_list *r, const char *template, struct sessions_commands_list *l) {
+    *l = (struct sessions_commands_list){.r = r, .template = r->has_format ? r->format : str_from(template)};
+    if (sessions_item_answer_wanted(item)) {
+        l->records = sessions_answer_records(core->a);
+    }
+}
+
+void sessions_commands_list_one(const struct sessions_core *core, struct sessions_item *item,
+                                struct sessions_commands_list *l, const struct sessions_format_context *ctx,
+                                const struct sessions_format_extra *extra, size_t nextra) {
+    struct buf text;
+    buf_init(&text, core->a);
+    if (l->r->has_filter) {
+        sessions_commands_expand(core, ctx, extra, nextra, l->r->filter, false, false, &text);
+        bool keep = sessions_format_is_true(buf_str(&text));
+        buf_clear(&text);
+        if (!keep) {
+            buf_drop(&text);
+            return;
+        }
+    }
+    if (l->records != nullptr) {
+        sessions_answer_add_record(core->a, l->records, sessions_commands_record(core, ctx, &l->r->fields));
+    } else {
+        sessions_commands_expand(core, ctx, extra, nextra, l->template, false, false, &text);
+        sessions_item_print(item, buf_str(&text));
+    }
+    buf_drop(&text);
+}
+
+void sessions_commands_list_end(struct sessions_item *item, struct sessions_commands_list *l) {
+    if (l->records != nullptr) {
+        sessions_item_answer(item, l->records);
+        l->records = nullptr;
+    }
+}
+
+enum sessions_cmd_result sessions_commands_wrong(struct sessions_item *item) {
+    sessions_item_error(item, STR("the wrong request for this command"));
+    return SESSIONS_CMD_ERROR;
 }

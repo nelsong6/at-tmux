@@ -112,6 +112,74 @@ void sessions_commands_print_format(const struct sessions_core *core, struct ses
 void sessions_commands_insert_hook(struct sessions_core *core, const struct sessions_item *item,
                                    const uint32_t *session, const struct sessions_found *found, const char *name);
 
+// --- What chunk 15's commands share (the Rust's s7b_seams.rs) --------------------------------------
+
+// The session, client, buffer, message, menu, popup, picker, palette and outside commands, each
+// registered as the sessions piece's (the ix noun shared, as several pieces add verbs to it);
+// false with why if one is refused.
+STATUS enum status sessions_commands_register_s7b(struct sessions_registry *r, struct error *err);
+
+// The command's target found with find flags and kept as the item's (cmdq_get_target); false (the
+// item told why) when finding failed. With SESSIONS_FIND_CANFAIL nothing found is no failure.
+bool sessions_commands_find(const struct sessions_core *core, struct sessions_item *item,
+                            const struct lang_target *spec, enum sessions_target_kind kind, uint32_t flags,
+                            struct sessions_found *out);
+// The same for -s, kept as the item's source (cmdq_get_source).
+bool sessions_commands_find_source(const struct sessions_core *core, struct sessions_item *item,
+                                   const struct lang_target *spec, enum sessions_target_kind kind, uint32_t flags,
+                                   struct sessions_found *out);
+// The client a command's -c or -t names, or the current one (CMD_CLIENT_CFLAG, CMD_CLIENT_TFLAG),
+// kept as the item's target client; *has says whether there is one. False (the item told) when
+// there is none and canfail (CMD_CLIENT_CANFAIL) isn't set.
+bool sessions_commands_target_client(const struct sessions_core *core, struct sessions_item *item,
+                                     const struct lang_target *spec, bool canfail, bool *has, uint32_t *client);
+// The item told its request isn't this command's (s7b_seams.rs's wrong): an error.
+enum sessions_cmd_result sessions_commands_wrong(struct sessions_item *item);
+// Whether the item's run of commands repeats a key (CMDQ_STATE_REPEAT).
+bool sessions_commands_repeating(const struct sessions_item *item);
+// A typed target's text as tmux reads it (nullptr for none: *has false), appended to out; false
+// (the item told "a target names nothing") for a target naming nothing.
+bool sessions_commands_target_text(struct sessions_item *item, const struct lang_target *spec, bool *has,
+                                   struct buf *out);
+
+// A format tree for a context with the caller's variables added (format_create, format_defaults,
+// format_add), FORMAT_VERBOSE when verbose; dropped with sessions_format_tree_drop.
+struct sessions_format_tree;
+struct sessions_format_context;
+struct sessions_format_extra;
+void sessions_commands_format_tree(struct sessions_format_tree *ft, const struct sessions_core *core,
+                                   const struct sessions_format_context *ctx, const struct sessions_format_extra *extra,
+                                   size_t nextra, bool verbose);
+// A format expanded for a context with variables, through strftime first with time
+// (format_expand_time), FORMAT_VERBOSE when verbose; appended to out.
+void sessions_commands_expand(const struct sessions_core *core, const struct sessions_format_context *ctx,
+                              const struct sessions_format_extra *extra, size_t nextra, str template, bool time,
+                              bool verbose, struct buf *out);
+// A tool's record of an object: the asked fields' values (answer_add_record, answer_query).
+struct lang_record *sessions_commands_record(const struct sessions_core *core,
+                                             const struct sessions_format_context *ctx,
+                                             const struct lang_field_ref_list *fields);
+// The template expanded for the item's target client and target (format_single_from_target),
+// appended to out.
+void sessions_commands_expand_from_target(const struct sessions_core *core, const struct sessions_item *item,
+                                          str template, struct buf *out);
+
+// A list command's run (session, client and buffer list): its request, the template a row prints
+// with (the request's -F, else the default), and a tool's records when one asked (answer_list).
+struct sessions_commands_list {
+    const struct lang_list *r;
+    str template;
+    struct lang_answer *records;
+};
+void sessions_commands_list_start(const struct sessions_core *core, const struct sessions_item *item,
+                                  const struct lang_list *r, const char *template, struct sessions_commands_list *l);
+// One object: skipped when the filter is false, else printed with the template or a tool's record.
+void sessions_commands_list_one(const struct sessions_core *core, struct sessions_item *item,
+                                struct sessions_commands_list *l, const struct sessions_format_context *ctx,
+                                const struct sessions_format_extra *extra, size_t nextra);
+// The end: a tool's records as its answer.
+void sessions_commands_list_end(struct sessions_item *item, struct sessions_commands_list *l);
+
 // --- tab new -W's waits -----------------------------------------------------------------------------
 
 // Whether a pane has a -W wait on it (wp->draw_wait != NULL).
@@ -296,5 +364,98 @@ extern const struct sessions_command_entry *const sessions_cmd_tab_entries[];
 extern const size_t sessions_cmd_tab_entries_count;
 extern const struct sessions_command_entry *const sessions_cmd_layout_entries[];
 extern const size_t sessions_cmd_layout_entries_count;
+
+// --- session (commands_session.c) ----------------------------------------------------------------
+
+// A -x or -y value: "-" for the client's size (dflt with no client), else 1 to 65535, the error
+// naming what ("width too small"); false with why.
+STATUS enum status sessions_session_size_flag(str value, bool has_client, uint32_t client, uint32_t dflt,
+                                              const char *what, uint32_t *out, struct error *err);
+// A size as "%ux%u" reads it ("80x24"); false when it doesn't.
+bool sessions_session_parse_size(str text, uint32_t *x, uint32_t *y);
+
+// Where reorder puts a session: a place's name, or before (after) another session.
+enum sessions_session_place {
+    SESSIONS_SESSION_PLACE_FRONT,
+    SESSIONS_SESSION_PLACE_BACK,
+    SESSIONS_SESSION_PLACE_FORWARD,
+    SESSIONS_SESSION_PLACE_BACKWARD,
+    SESSIONS_SESSION_PLACE_AT,
+};
+// A place's name (front, back, forward, backward); false for any other.
+bool sessions_session_place_from_name(str name, enum sessions_session_place *out);
+// The sessions row of n with s (which it holds) moved to place, in place; other and after are
+// SESSIONS_SESSION_PLACE_AT's.
+void sessions_session_reorder_row(uint32_t *row, size_t n, uint32_t s, enum sessions_session_place place,
+                                  uint32_t other, bool after);
+// A typed target naming session s by its number (a's, for lang_free).
+struct lang_target *sessions_session_target(struct allocator *a, uint32_t s);
+// The menu of places for a session (or, with nullptr, the one the pick runs in), a typed menu open
+// (a's, for lang_free): what reorder with no place opens (cmd_reorder_session_menu).
+struct lang_menu_open *sessions_session_reorder_menu(struct allocator *a, const struct lang_target *source);
+// A Claude state's option value: *value nullptr for done, which removes it; false for none.
+bool sessions_session_status_value(enum lang_work_status status, const char **value);
+// Whether a client with focus is looking at tab t (window_seen_by).
+bool sessions_session_tab_seen(const struct sessions_core *core, uint32_t t);
+
+extern const struct sessions_command_entry sessions_cmd_session_new;
+extern const struct sessions_command_entry sessions_cmd_session_has;
+extern const struct sessions_command_entry sessions_cmd_session_attach;
+extern const struct sessions_command_entry sessions_cmd_session_kill;
+extern const struct sessions_command_entry sessions_cmd_session_rename;
+extern const struct sessions_command_entry sessions_cmd_session_list;
+extern const struct sessions_command_entry sessions_cmd_session_restore;
+extern const struct sessions_command_entry sessions_cmd_session_reorder;
+extern const struct sessions_command_entry sessions_cmd_session_set_status;
+extern const struct sessions_command_entry sessions_cmd_tab_set_status;
+extern const struct sessions_command_entry sessions_cmd_session_lock;
+extern const struct sessions_command_entry *const sessions_cmd_session_entries[];
+extern const size_t sessions_cmd_session_entries_count;
+
+// --- client (commands_client.c) ------------------------------------------------------------------
+
+// How switch's -t text is found: a pane if it names one (`:`, `.`, `%` or the mouse's `=`), else a
+// session, one with no client preferred.
+void sessions_commands_switch_kind(const str *tflag, enum sessions_target_kind *kind, uint32_t *flags);
+// A pane report's pane and report (`%N:report`), as cmd_refresh_report reads it; false when it
+// isn't one. report points into value.
+bool sessions_commands_pane_report(str value, uint32_t *pane, str *report);
+// The pan after a move by adjust in dir (L, R, U or D), stopping at the tab's edges (pan_ox and
+// pan_oy, unsigned as the C's).
+void sessions_commands_pan_move(uint32_t *ox, uint32_t *oy, uint32_t sx, uint32_t sy, uint32_t osx, uint32_t osy,
+                                char dir, uint32_t adjust);
+
+extern const struct sessions_command_entry sessions_cmd_client_list;
+extern const struct sessions_command_entry sessions_cmd_client_detach;
+extern const struct sessions_command_entry sessions_cmd_client_suspend;
+extern const struct sessions_command_entry sessions_cmd_client_switch;
+extern const struct sessions_command_entry sessions_cmd_client_refresh;
+extern const struct sessions_command_entry sessions_cmd_client_lock;
+extern const struct sessions_command_entry sessions_cmd_ix_lock;
+extern const struct sessions_command_entry *const sessions_cmd_client_entries[];
+extern const size_t sessions_cmd_client_entries_count;
+
+// --- buffer (commands_buffer.c) ------------------------------------------------------------------
+
+// What a paste writes to a pane: data with each newline the separator, inside the bracketed
+// paste's marks when bracket, appended to out.
+void sessions_commands_paste_bytes(str data, str separator, bool bracket, struct buf *out);
+
+extern const struct sessions_command_entry sessions_cmd_buffer_list;
+extern const struct sessions_command_entry sessions_cmd_buffer_set;
+extern const struct sessions_command_entry sessions_cmd_buffer_delete;
+extern const struct sessions_command_entry sessions_cmd_buffer_load;
+extern const struct sessions_command_entry sessions_cmd_buffer_save;
+extern const struct sessions_command_entry sessions_cmd_buffer_show;
+extern const struct sessions_command_entry sessions_cmd_buffer_paste;
+extern const struct sessions_command_entry *const sessions_cmd_buffer_entries[];
+extern const size_t sessions_cmd_buffer_entries_count;
+
+// --- message (commands_message.c) ----------------------------------------------------------------
+
+extern const struct sessions_command_entry sessions_cmd_message_show;
+extern const struct sessions_command_entry sessions_cmd_message_list;
+extern const struct sessions_command_entry *const sessions_cmd_message_entries[];
+extern const size_t sessions_cmd_message_entries_count;
 
 #endif

@@ -47,11 +47,6 @@ void sessions_restore_set_changed(struct sessions_core *core) {
     (void)core;
 }
 
-// Chunk 15: no client sees a window bar.
-void sessions_needs_window_status_seen(struct sessions_core *core) {
-    (void)core;
-}
-
 // --- Chunk 16: channel ---------------------------------------------------------------------------
 
 void sessions_channel_flush(struct sessions_core *core) {
@@ -103,6 +98,25 @@ void sessions_restore_set_start_failed(struct sessions_core *core, str cause) {
 void sessions_restore_set_offer_soon(struct sessions_core *core) {
     (void)core;
     fault("sessions_restore_set_offer_soon: unported (chunk 17)");
+}
+
+bool sessions_restore_set_last(const struct sessions_core *core, str *out) {
+    (void)core;
+    (void)out;
+    fault("sessions_restore_set_last: unported (chunk 17)");
+}
+
+enum status sessions_restore_set_restore(struct sessions_core *core, const str *paths, size_t n,
+                                         const uint32_t *client, const uint64_t *item, const uint32_t *item_client,
+                                         struct error *err) {
+    (void)core;
+    (void)paths;
+    (void)n;
+    (void)client;
+    (void)item;
+    (void)item_client;
+    (void)err;
+    fault("sessions_restore_set_restore: unported (chunk 17)");
 }
 
 enum status sessions_restore_set_reopen(struct sessions_core *core, bool show, struct sessions_actions *out,
