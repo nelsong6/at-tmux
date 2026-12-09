@@ -13,6 +13,8 @@
 
 #include "sessions/command.h"
 #include "sessions/core.h"
+#include "sessions/format_draw.h"
+#include "sessions/grid.h"
 #include "sessions/image_kitty.h"
 #include "sessions/image_sixel.h"
 #include "sessions/layout.h"
@@ -1156,5 +1158,45 @@ void sessions_input_pane_puts_bottom(struct sessions_core *core, uint32_t pane, 
     sessions_screen_write_start(&sw, &h);
     sessions_screen_write_cursor_move(&sw, &h, 0, (int32_t)sy - 1, false);
     sessions_screen_write_puts(&sw, &h, &sessions_grid_default_cell, text);
+    sessions_screen_write_stop(&sw, &h);
+}
+
+// Row y for the dead message, or the last row scrolled up one when y is past it.
+static void input_pane_dead_row(struct sessions_screen_write *sw, struct sessions_write_target *h, uint32_t y,
+                                uint32_t sy) {
+    if (y < sy) {
+        sessions_screen_write_cursor_move(sw, h, 0, (int32_t)y, false);
+    } else {
+        sessions_screen_write_cursor_move(sw, h, 0, (int32_t)sy - 1, false);
+        sessions_screen_write_linefeed(sw, h, true, 8);
+    }
+}
+
+void sessions_input_pane_draw_dead(struct sessions_core *core, uint32_t pane, str text, const str *then) {
+    struct sessions_pane *wp = sessions_core_pane(core, pane);
+    if (wp == nullptr) {
+        return;
+    }
+    uint32_t sx = wp->base.grid.sx;
+    uint32_t sy = wp->base.grid.sy;
+    uint32_t hsize = wp->base.grid.hsize;
+    uint32_t *lengths = ALLOC_ZEROED(core->a, uint32_t, sy == 0 ? 1 : sy);
+    for (uint32_t i = 0; i < sy; i++) {
+        lengths[i] = sessions_grid_line_length(&wp->base.grid, hsize + i);
+    }
+    uint32_t y = sessions_server_dead_line(lengths, sy);
+    ALLOC_DROP(core->a, lengths, sy == 0 ? 1 : sy);
+    bool to_tty = wp->nmodes == 0 && wp->held == nullptr;
+    struct input_pane_write pw = {.core = core, .pane = pane};
+    struct sessions_write_target h = input_pane_write_target(&pw, &wp->base, to_tty);
+    struct sessions_screen_write sw;
+    sessions_screen_write_start(&sw, &h);
+    sessions_screen_write_scroll_region(&sw, &h, 0, sy - 1);
+    input_pane_dead_row(&sw, &h, y, sy);
+    sessions_format_draw_text(core->a, &sw, &h, &sessions_grid_default_cell, sx, text, nullptr);
+    if (then != nullptr) {
+        input_pane_dead_row(&sw, &h, y + 1, sy);
+        sessions_format_draw_text(core->a, &sw, &h, &sessions_grid_default_cell, sx, *then, nullptr);
+    }
     sessions_screen_write_stop(&sw, &h);
 }

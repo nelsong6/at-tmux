@@ -1,14 +1,15 @@
 // The server: its log, the low-trust gate, the client protocol (chunk 9), and its clients and
 // redraw (server-client.c, server-fn.c; chunk 10).
 //
-// Chunk 3 declared what the options, the bindings, the registry and the core use. Its functions
-// here are stubs in src/unported.c until those chunks land.
+// What a client's terminal holds is chunk 11's: those accessors are stubs in src/unported.c until
+// it lands.
 #ifndef SESSIONS_SERVER_H
 #define SESSIONS_SERVER_H
 
 #include "base.h"
 
 #include "sessions/colour.h"
+#include "sessions/ids.h"
 #include "sessions/map.h"
 
 #include "platform/file.h"
@@ -16,6 +17,7 @@
 #include "platform/keys.h"
 #include "platform/reactor.h"
 
+struct sessions_actions;
 struct sessions_client_key;
 struct sessions_core;
 struct sessions_client;
@@ -49,16 +51,20 @@ struct sessions_start_options;
 #define SESSIONS_CLIENT_STATUSOFF 0x800000ull
 #define SESSIONS_CLIENT_REDRAWSTATUSALWAYS 0x1000000ull
 #define SESSIONS_CLIENT_REDRAWOVERLAY 0x2000000ull
+#define SESSIONS_CLIENT_CONTROL_NOOUTPUT 0x4000000ull
 #define SESSIONS_CLIENT_DEFAULTSOCKET 0x8000000ull
 #define SESSIONS_CLIENT_STARTSERVER 0x10000000ull
 #define SESSIONS_CLIENT_REDRAWPANES 0x20000000ull
 #define SESSIONS_CLIENT_NOFORK 0x40000000ull
 #define SESSIONS_CLIENT_ACTIVEPANE 0x80000000ull
+#define SESSIONS_CLIENT_CONTROL_PAUSEAFTER 0x100000000ull
+#define SESSIONS_CLIENT_CONTROL_WAITEXIT 0x200000000ull
 #define SESSIONS_CLIENT_WINDOWSIZECHANGED 0x400000000ull
 #define SESSIONS_CLIENT_LOWTRUST 0x800000000ull
 #define SESSIONS_CLIENT_BRACKETPASTING 0x1000000000ull
 #define SESSIONS_CLIENT_ASSUMEPASTING 0x2000000000ull
 #define SESSIONS_CLIENT_REDRAWSCROLLBARS 0x4000000000ull
+#define SESSIONS_CLIENT_NO_DETACH_ON_DESTROY 0x8000000000ull
 #define SESSIONS_CLIENT_CELLS 0x10000000000ull
 #define SESSIONS_CLIENT_TOOL 0x20000000000ull
 // Every redraw a client can be waiting for (CLIENT_ALLREDRAWFLAGS).
@@ -115,6 +121,14 @@ struct sessions_server_state {
     struct platform_buf_list cfg_files;
     // The users allowed (entries struct sessions_acl_user, by uid).
     struct sessions_map acl;
+    // Clients gone but held by a reference (entries struct sessions_core_client_entry, by
+    // number), and those whose last reference went, freed after the pass (server_client_free).
+    struct sessions_map dead;
+    struct sessions_id_list freed;
+    // Panes whose resize waits for its timer (server_client_check_pane_resize's pending).
+    struct sessions_id_list resize_pending;
+    // The piece that knows a client's caller's pane (client_caller_register); nullptr for none.
+    bool (*caller)(const struct sessions_core *core, uint32_t client, uint32_t *pane);
     uint32_t message_next;
     // The config's first client, whose command waits for it (cfg_client).
     uint32_t cfg_client;
@@ -214,12 +228,17 @@ void sessions_server_child_exited(struct sessions_core *core, uint32_t pid, stru
 void sessions_server_update_socket(struct sessions_core *core);
 void sessions_server_tidy(struct sessions_core *core);
 
-// --- Unported (chunk 10) ------------------------------------------------------------------------
+// --- Clients (server-client.c, chunk 10) ---------------------------------------------------------
 
 // Prints to a client (server_client_print): a command client's stdout, a control client's stream,
 // or an attached client's view mode; parse text is shown as lines, else made visible. client
 // nullptr for none.
 void sessions_client_print(struct sessions_core *core, const uint32_t *client, bool parse, str text);
+// Text made visible as server_client_print shows it unparsed (utf8_stravisx with VIS_OCTAL,
+// VIS_CSTYLE and VIS_NOSLASH, and as the Rust did, VIS_TAB and VIS_NL): UTF-8 kept, a backslash
+// alone, a tab, a newline and other controls as C escapes or octal, and a byte that isn't UTF-8 in
+// octal; appended to out.
+void sessions_client_stravis_noslash(str text, struct buf *out);
 // Every client checked and drawn, once a pass (server_client_loop).
 void sessions_server_client_loop(struct sessions_core *core);
 // A pane's resize timer fired (server_client_check_pane_resize's timer).
@@ -232,12 +251,15 @@ void sessions_client_hold_timer(struct sessions_core *core, uint32_t client);
 void sessions_client_free_unreferenced(struct sessions_core *core);
 // A theme the client's terminal reported (server_client_report_theme).
 void sessions_client_report_theme(struct sessions_core *core, uint32_t client, enum sessions_theme theme);
-// A client's overlay gone (server_client_clear_overlay).
+// A client's overlay gone (server_client_clear_overlay), and following a resize or closed if it
+// can't.
 void sessions_client_clear_overlay(struct sessions_core *core, uint32_t client);
+void sessions_client_resize_overlay(struct sessions_core *core, uint32_t client);
 // A client's status line drawn again (server_status_client).
 void sessions_server_status_client(struct sessions_core *core, uint32_t client);
 // The mouse key a mouse event is (server_client_check_mouse): PLATFORM_KEYC_UNKNOWN for none.
-platform_key_code sessions_client_check_mouse(struct sessions_core *core, uint32_t client, struct sessions_client_key *event);
+platform_key_code sessions_client_check_mouse(struct sessions_core *core, uint32_t client,
+                                              struct sessions_client_key *event);
 
 // A client gone: its connection closed or bad (server_client_lost).
 void sessions_client_lost(struct sessions_core *core, uint32_t client);
@@ -245,12 +267,44 @@ void sessions_client_lost(struct sessions_core *core, uint32_t client);
 void sessions_client_set_session(struct sessions_core *core, uint32_t client, const uint32_t *session);
 // A client the latest of its tabs' (server_client_update_latest).
 void sessions_client_update_latest(struct sessions_core *core, uint32_t client);
-// What follows a client's resize: sizes worked out, redrawn.
+// What follows a client's resize: sizes worked out, its overlay, redrawn, the hook.
 void sessions_client_after_resize(struct sessions_core *core, uint32_t client);
 // A client's name from its tty or pid (server_client_set_name).
 void sessions_client_set_name(struct sessions_core *core, uint32_t client);
+// The number of attached clients (server_client_how_many).
+uint32_t sessions_client_how_many(const struct sessions_core *core);
+// Whether a client runs inside this server, in one of its panes (server_client_check_nested).
+bool sessions_client_check_nested(const struct sessions_core *core, uint32_t client);
+// The key table a client returns to (server_client_get_key_table): its session's key-table
+// option, root if none; appended to out.
+void sessions_client_default_key_table(const struct sessions_core *core, uint32_t client, struct buf *out);
+// Keeps a client's key table until the modifiers are released, checked every 10 ms, then runs
+// release (taken; nullptr for nothing) (server_client_hold_key_table); and ends a hold without
+// running it (server_client_cancel_hold).
+void sessions_client_hold_key_table(struct sessions_core *core, uint32_t client, uint64_t modifiers,
+                                    struct sessions_actions *release);
+void sessions_client_cancel_hold(struct sessions_core *core, uint32_t client);
+// The next client number, a number a move carried, and the next one raised (server_client_*_id).
+uint32_t sessions_client_next_id(const struct sessions_core *core);
+void sessions_client_set_id(struct sessions_core *core, uint32_t client, uint32_t id);
+void sessions_client_set_next_id(struct sessions_core *core, uint32_t id);
+// Opens a client's terminal (server_client_open).
+STATUS enum status sessions_client_open(struct sessions_core *core, uint32_t client, struct error *err);
+// Suspends a client (server_client_suspend); detaches one, telling it msgtype
+// (server_client_detach); replaces one with a command its shell runs (server_client_exec).
+void sessions_client_suspend(struct sessions_core *core, uint32_t client);
+void sessions_client_detach(struct sessions_core *core, uint32_t client, uint32_t msgtype);
+void sessions_client_exec(struct sessions_core *core, uint32_t client, str cmd);
+// Sets or clears (!name) a client's flags by name, comma-separated (server_client_set_flags); the
+// flags worth showing a person, appended to out (server_client_get_flags).
+void sessions_client_set_flags(struct sessions_core *core, uint32_t client, str names);
+void sessions_client_get_flags(const struct sessions_core *core, uint32_t client, struct buf *out);
+// The pane a client is in: its own for the tab with active-pane, else the tab's
+// (server_client_get_pane); false for none. Its own set in its current tab (server_client_set_pane).
+bool sessions_client_get_pane(const struct sessions_core *core, uint32_t client, uint32_t *pane);
+void sessions_client_set_pane(struct sessions_core *core, uint32_t client, uint32_t pane);
 
-// Drops a reference to a client; the last frees it (server_client_unref).
+// Drops a reference to a client; the last frees it after the pass (server_client_unref).
 void sessions_client_unref(struct sessions_core *core, uint32_t client);
 
 // The folder programs a client starts start in (server_client_get_cwd), for a client and session,
@@ -278,25 +332,10 @@ str sessions_client_ttyname(const struct sessions_client *c);
 bool sessions_client_low_trust(const struct sessions_client *c);
 // The session a client is on; false for none.
 bool sessions_client_session(const struct sessions_client *c, uint32_t *session);
-// Whether a client's terminal is open (TTY_OPENED).
-bool sessions_client_tty_opened(const struct sessions_client *c);
-// Whether a client's terminal has started (TTY_STARTED).
-bool sessions_client_tty_started(const struct sessions_client *c);
 // Puts a client in a key table, or its default table when name is nullptr
 // (server_client_set_key_table).
 void sessions_client_set_key_table(struct sessions_core *core, uint32_t client, const str *name);
-// Redraws a client whole (server_redraw_client).
-void sessions_server_redraw_client(struct sessions_core *core, uint32_t client);
-// A client's terminal's colours as it answered them (tty.bg, tty.fg), -1 when unknown, and its
-// theme.
-int32_t sessions_client_tty_bg(const struct sessions_client *c);
-int32_t sessions_client_tty_fg(const struct sessions_client *c);
 enum sessions_theme sessions_client_theme(const struct sessions_client *c);
-// Waiting for its terminal's cell size (TTY_CELLWAIT).
-bool sessions_client_cell_wait(const struct sessions_client *c);
-// Its terminal's size and cell size (tty.sx, tty.sy, tty.xpixel, tty.ypixel).
-void sessions_client_tty_size(const struct sessions_client *c, uint32_t *sx, uint32_t *sy, uint32_t *xpixel,
-                              uint32_t *ypixel);
 // Its own size for a tab (server_client_get_client_window); false for none.
 bool sessions_client_tab_size(const struct sessions_client *c, uint32_t tab, uint32_t *sx, uint32_t *sy);
 // CLIENT_STATUSOFF set or cleared.
@@ -332,13 +371,76 @@ struct sessions_client_facts {
 };
 void sessions_client_format_facts(const struct sessions_core *core, uint32_t client,
                                   struct sessions_client_facts *out);
-// server-fn.c: a session's clients locked; a tab's clients redrawn, their borders, or status lines;
-// a session's status lines; a pane gone, its tab with it when it was the last (notify: hooks).
-void sessions_server_lock_session(struct sessions_core *core, uint32_t session);
+
+// --- Unported (chunk 11): a client's terminal's fields --------------------------------------------
+
+// Whether a client's terminal is open (TTY_OPENED), and has started (TTY_STARTED).
+bool sessions_client_tty_opened(const struct sessions_client *c);
+bool sessions_client_tty_started(const struct sessions_client *c);
+// A client's terminal's colours as it answered them (tty.bg, tty.fg), -1 when unknown.
+int32_t sessions_client_tty_bg(const struct sessions_client *c);
+int32_t sessions_client_tty_fg(const struct sessions_client *c);
+// Waiting for its terminal's cell size (TTY_CELLWAIT).
+bool sessions_client_cell_wait(const struct sessions_client *c);
+// Its terminal's size and cell size (tty.sx, tty.sy, tty.xpixel, tty.ypixel).
+void sessions_client_tty_size(const struct sessions_client *c, uint32_t *sx, uint32_t *sy, uint32_t *xpixel,
+                              uint32_t *ypixel);
+// The terminal half of sessions_client_format_facts: started, discarded, written, its type
+// (has_term_type) and features.
+void sessions_client_tty_facts(const struct sessions_client *c, struct sessions_client_facts *out);
+
+// --- The server's functions (server-fn.c, chunk 10) -----------------------------------------------
+
+// A client redrawn whole, or its status line (server_redraw_client, server_status_client); a
+// session's clients, or its group's (server_redraw_session, _group); their status lines
+// (server_status_session, _group); a tab's clients, their borders, the status lines of every
+// session with it (server_redraw_window, _borders, server_status_window).
+void sessions_server_redraw_client(struct sessions_core *core, uint32_t client);
+void sessions_server_redraw_session(struct sessions_core *core, uint32_t session);
+void sessions_server_redraw_session_group(struct sessions_core *core, uint32_t session);
+void sessions_server_status_session(struct sessions_core *core, uint32_t session);
+void sessions_server_status_session_group(struct sessions_core *core, uint32_t session);
 void sessions_server_redraw_window(struct sessions_core *core, uint32_t tab);
 void sessions_server_redraw_window_borders(struct sessions_core *core, uint32_t tab);
 void sessions_server_status_window(struct sessions_core *core, uint32_t tab);
-void sessions_server_status_session(struct sessions_core *core, uint32_t session);
+// Every client on a session locked, a session's, one: its terminal cleared and its lock-command
+// run (server_lock, server_lock_session, server_lock_client).
+void sessions_server_lock(struct sessions_core *core);
+void sessions_server_lock_session(struct sessions_core *core, uint32_t session);
+void sessions_server_lock_client(struct sessions_core *core, uint32_t client);
+// Kills a pane, its tab with it if it was the last (server_kill_pane); a tab in every session
+// that has it, renumbering them if renumber (server_kill_window).
+void sessions_server_kill_pane(struct sessions_core *core, uint32_t pane);
+void sessions_server_kill_window(struct sessions_core *core, uint32_t tab, bool renumber);
+// Asks a pane's programs to close; the pane goes when they have exited, whatever remain-on-exit
+// says (server_close_pane); every pane of a tab (server_close_window); a session's tabs, a tab
+// linked elsewhere only unlinked, a grouped session ending as kill-session ends it
+// (server_close_session).
+void sessions_server_close_pane(struct sessions_core *core, uint32_t pane);
+void sessions_server_close_window(struct sessions_core *core, uint32_t tab);
+void sessions_server_close_session(struct sessions_core *core, uint32_t session);
+// Renumbers a session's tabs, its group's, if renumber-tabs says (server_renumber_session), and
+// every session's (server_renumber_all).
+void sessions_server_renumber_session(struct sessions_core *core, uint32_t session);
+void sessions_server_renumber_all(struct sessions_core *core);
+// Links a session's tab into another session at an index, -1 for the next free; kill replaces
+// what is there (server_link_window).
+STATUS enum status sessions_server_link_window(struct sessions_core *core, uint32_t src, uint32_t src_idx, uint32_t dst,
+                                               int32_t dst_idx, bool kill, bool select, struct error *err);
+// Unlinks a tab from a session, which may end it (server_unlink_window).
+void sessions_server_unlink_window(struct sessions_core *core, uint32_t session, uint32_t idx);
+// The row for a dead pane's message, from its rows' lengths: below the last row with anything on
+// it, the screen's height when it is full (server_dead_line).
+uint32_t sessions_server_dead_line(const uint32_t *lengths, size_t count);
+// A pane's program has ended: with remain-on-exit it stays, dead, saying so; else it goes, its
+// tab with it when it was the last (server_destroy_pane; notify: hooks).
 void sessions_server_destroy_pane(struct sessions_core *core, uint32_t pane, bool notify);
+// Another session for each client of a session that ends, as detach-on-destroy says; clients with
+// none exit (server_destroy_session).
+void sessions_server_destroy_session(struct sessions_core *core, uint32_t session);
+// Sessions no longer attached go, as destroy-unattached says (server_check_unattached).
+void sessions_server_check_unattached(struct sessions_core *core);
+// A zoomed tab unzoomed and redrawn (server_unzoom_window).
+void sessions_server_unzoom_window(struct sessions_core *core, uint32_t tab);
 
 #endif

@@ -38,4 +38,8 @@ void sessions_restore_set_changed(struct sessions_core *core);
 // (session_set_start_failed).
 void sessions_restore_set_start_failed(struct sessions_core *core, str cause);
 
+// A client attached or resized: the set is offered soon, once the client is sized
+// (session_set_offer_soon).
+void sessions_restore_set_offer_soon(struct sessions_core *core);
+
 #endif

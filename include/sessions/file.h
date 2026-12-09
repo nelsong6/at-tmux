@@ -57,6 +57,8 @@ void sessions_file_get_path(const struct sessions_core *core, const uint32_t *cl
 void sessions_file_run_done(struct sessions_core *core);
 // Fails a client's file with error (its client went: server_client_lost).
 void sessions_file_fail(struct sessions_core *core, uint32_t client, int32_t stream, int32_t error);
+// Fails every file of a client with error (server_client_lost's loop over its files).
+void sessions_file_fail_client(struct sessions_core *core, uint32_t client, int32_t error);
 // Whether a client's files have bytes still to send it.
 bool sessions_file_unsent(const struct sessions_core *core, uint32_t client);
 // Whether a client can be printed to: a command client, not attached, a control client or a

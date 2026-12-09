@@ -87,6 +87,13 @@ void sessions_core_drop(struct sessions_core *core) {
         sessions_map_remove_at(&core->clients, 0);
         sessions_client_free(core, e.client);
     }
+    // Clients held past their end (chunk 10's dead clients).
+    while (sessions_map_count(&core->server->dead) != 0) {
+        struct sessions_core_client_entry e =
+            *(struct sessions_core_client_entry *)sessions_map_at(&core->server->dead, 0);
+        sessions_map_remove_at(&core->server->dead, 0);
+        sessions_client_free(core, e.client);
+    }
     sessions_objects_state_drop(a, core->objects);
     sessions_server_state_free(core->server);
     sessions_environment_free(a, core->environment);

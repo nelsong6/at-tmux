@@ -32,6 +32,7 @@ struct sessions_server_state *sessions_server_state_new(struct allocator *a) {
     s->files = sessions_files_new(a);
     sessions_map_init(&s->acl, a, sizeof(struct sessions_acl_user), alignof(struct sessions_acl_user),
                       server_compare_uid);
+    SESSIONS_MAP_INIT(&s->dead, a, struct sessions_core_client_entry, sessions_map_compare_u32);
     return s;
 }
 
@@ -50,6 +51,9 @@ void sessions_server_state_free(struct sessions_server_state *s) {
     platform_buf_list_drop(&s->cfg_causes);
     platform_buf_list_drop(&s->cfg_files);
     sessions_map_drop(&s->acl);
+    sessions_map_drop(&s->dead);
+    sessions_id_list_drop(a, &s->freed);
+    sessions_id_list_drop(a, &s->resize_pending);
     sessions_files_free(s->files);
     ALLOC_DROP(a, s, 1);
 }
