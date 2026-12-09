@@ -143,8 +143,10 @@ Chunk 12, the screen interface:
 - a client's status lines, the message over them and the prompt, with the prompt's history
   (`status`), its line editor (`prompt_edit`) and Tab completion (`prompt_complete`)
 - menus drawn over a client, and display-menu's placing of one (`menu`)
+- a client's screen drawn: the borders between panes, the panes, their status lines and
+  scrollbars, the status line and the overlay (`redraw`)
 
-The screen redraw and popups (chunk 12, part 2) are stubs.
+Popups (chunk 12, part 3) are not ported yet.
 A window client sends no environment.
 
 What the ported chunks call of later ones is a stub in `src/unported.c`, which names the chunk that

@@ -221,6 +221,8 @@ struct sessions_overlay {
 // false with no overlay, or one that has none.
 bool sessions_client_overlay_mode(struct sessions_core *core, uint32_t client, uint32_t *mode, uint32_t *cx,
                                   uint32_t *cy);
+// The overlay draws itself (its draw callback), for the redraw.
+void sessions_client_overlay_draw(struct sessions_core *core, uint32_t client);
 void sessions_client_set_overlay(struct sessions_core *core, uint32_t client, uint32_t delay,
                                  const struct sessions_overlay *overlay);
 

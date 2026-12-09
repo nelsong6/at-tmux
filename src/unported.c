@@ -65,23 +65,15 @@ void sessions_needs_window_status_seen(struct sessions_core *core) {
     (void)core;
 }
 
-// --- Chunk 12: the status line ---------------------------------------------------------------------
-
-void sessions_screen_redraw_screen(struct sessions_core *core, uint32_t client) {
-    (void)core;
-    (void)client;
-    fault("sessions_screen_redraw_screen: unported (chunk 12)");
-}
-
-void sessions_screen_redraw_pane(struct sessions_core *core, uint32_t client, uint32_t pane, bool scrollbar_only) {
-    (void)core;
-    (void)client;
-    (void)pane;
-    (void)scrollbar_only;
-    fault("sessions_screen_redraw_pane: unported (chunk 12)");
-}
-
 // --- Chunk 13: copy mode -------------------------------------------------------------------------
+
+bool sessions_copy_current_offset(const struct sessions_core *core, uint32_t pane, uint32_t *offset, uint32_t *size) {
+    (void)core;
+    (void)pane;
+    (void)offset;
+    (void)size;
+    fault("sessions_copy_current_offset: unported (chunk 13)");
+}
 
 void sessions_copy_drag_timer(struct sessions_core *core, uint32_t pane) {
     (void)core;
