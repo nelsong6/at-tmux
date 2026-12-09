@@ -72,7 +72,14 @@ enum status sessions_commands_register_s7b(struct sessions_registry *r, struct e
     if (commands_register_list(r, sessions_cmd_buffer_entries, sessions_cmd_buffer_entries_count, err) != status_ok) {
         return status_failed;
     }
-    return commands_register_list(r, sessions_cmd_message_entries, sessions_cmd_message_entries_count, err);
+    if (commands_register_list(r, sessions_cmd_message_entries, sessions_cmd_message_entries_count, err) !=
+        status_ok) {
+        return status_failed;
+    }
+    if (commands_register_list(r, sessions_cmd_menu_entries, sessions_cmd_menu_entries_count, err) != status_ok) {
+        return status_failed;
+    }
+    return sessions_registry_command(r, str_from(sessions_cmd_palette_open.piece), &sessions_cmd_palette_open, err);
 }
 
 // --- Targets -----------------------------------------------------------------------------------------
@@ -391,4 +398,30 @@ void sessions_commands_list_end(struct sessions_item *item, struct sessions_comm
 enum sessions_cmd_result sessions_commands_wrong(struct sessions_item *item) {
     sessions_item_error(item, STR("the wrong request for this command"));
     return SESSIONS_CMD_ERROR;
+}
+
+bool sessions_commands_action(const struct sessions_core *core, const struct lang_action *action,
+                              struct sessions_action *out, struct buf *why) {
+    switch (action->action_case) {
+    case lang_action_action_none:
+        buf_put(why, STR("an empty action"));
+        return false;
+    case lang_action_is_request: {
+        const struct lang_request *request = lang_action_get_request(action);
+        if (request == nullptr || request->request_case == lang_request_request_none) {
+            buf_put(why, STR("an action with no request"));
+            return false;
+        }
+        break;
+    }
+    case lang_action_is_handler: {
+        str name = *lang_action_get_handler(action);
+        if (sessions_registry_find_handler(core->registry, name) == nullptr) {
+            buf_format(why, "no handler: %.*s", (int)name.len, name.ptr);
+            return false;
+        }
+        break;
+    }
+    }
+    return sessions_key_bindings_from_language(core, action, out);
 }
