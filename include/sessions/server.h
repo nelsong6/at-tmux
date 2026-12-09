@@ -56,6 +56,12 @@ bool sessions_server_marked_winlink(const struct sessions_core *core, uint32_t *
 bool sessions_server_marked_pane(const struct sessions_core *core, uint32_t *pane);
 void sessions_server_set_marked_winlink(struct sessions_core *core, uint32_t session, uint32_t idx);
 void sessions_server_clear_marked(struct sessions_core *core);
+// Whether debug logging is on (log_get_level).
+bool sessions_log_enabled(void);
+// The config files loaded, joined by commas (cfg_files), appended to out.
+void sessions_config_files(const struct sessions_core *core, struct buf *out);
+// The user a client's peer runs as (proc_get_peer_uid); false when it isn't known.
+bool sessions_server_peer_uid(const struct sessions_core *core, uint32_t client, uint32_t *uid);
 // The server's socket path (socket_path, tmux.c's global), a view of the server's.
 str sessions_socket_path(const struct sessions_core *core);
 // The build's version (getversion).
@@ -124,6 +130,27 @@ struct sessions_client_sort_key {
     int64_t activity;
 };
 struct sessions_client_sort_key sessions_client_sort_key(const struct sessions_client *c);
+// What formats show of a client that its other accessors don't (struct client, struct tty): its
+// terminal started (TTY_STARTED), UTF-8 (CLIENT_UTF8), bytes discarded and written, its last
+// session, its flags as text (server_client_get_flags), its terminal's name, type (has_term_type)
+// and features (tty_get_features), and the key table it is in with no key pressed
+// (server_client_get_key_table). The caller initialises the bufs.
+struct sessions_client_facts {
+    bool started;
+    bool utf8;
+    bool has_last_session;
+    bool has_term_type;
+    uint32_t last_session;
+    uint64_t discarded;
+    uint64_t written;
+    struct buf flags;
+    struct buf term_name;
+    struct buf term_type;
+    struct buf term_features;
+    struct buf default_key_table;
+};
+void sessions_client_format_facts(const struct sessions_core *core, uint32_t client,
+                                  struct sessions_client_facts *out);
 // server-fn.c: a session's clients locked; a tab's clients redrawn, their borders, or status lines;
 // a session's status lines; a pane gone, its tab with it when it was the last (notify: hooks).
 void sessions_server_lock_session(struct sessions_core *core, uint32_t session);

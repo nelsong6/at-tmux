@@ -10,13 +10,30 @@
 #include "platform.h"
 
 struct sessions_core;
+struct sessions_format_tree;
 struct sessions_mouse;
+struct sessions_screen;
+struct sessions_style_range;
 // A pane's mode: copy, view, a chooser (struct window_mode_entry).
 struct sessions_mode;
 // A menu: its title and entries (struct menu).
 struct sessions_menu;
 // What runs the world's popup programs (popup.rs's PopupProvider).
 struct sessions_popup_provider;
+
+// What copy mode is asked for at a cell (window_copy_get_word, _line, _hyperlink).
+enum sessions_copy_text : uint8_t {
+    SESSIONS_COPY_TEXT_WORD,
+    SESSIONS_COPY_TEXT_LINE,
+    SESSIONS_COPY_TEXT_HYPERLINK,
+};
+
+// --- Unported (chunk 13) ------------------------------------------------------------------------
+
+// The word, line or link at a cell of a pane in copy or view mode (window_copy_get_word, _line,
+// _hyperlink), appended to out; false for none, or a pane in no such mode.
+bool sessions_copy_text_at(const struct sessions_core *core, uint32_t pane, uint32_t x, uint32_t y,
+                           enum sessions_copy_text what, struct buf *out);
 
 // --- Unported (chunk 12) ------------------------------------------------------------------------
 
@@ -32,6 +49,14 @@ uint32_t sessions_status_line_size(const struct sessions_core *core, uint32_t cl
 str sessions_mode_name(const struct sessions_mode *mode);
 void sessions_mode_resize(struct sessions_mode *mode, uint32_t sx, uint32_t sy);
 void sessions_mode_free(struct sessions_mode *mode);
+// A mode's own variables added to a tree (wme->mode->formats), and the screen it shows
+// (wme->screen).
+void sessions_mode_formats(const struct sessions_mode *mode, const struct sessions_core *core,
+                           struct sessions_format_tree *ft);
+const struct sessions_screen *sessions_mode_screen(const struct sessions_mode *mode);
+// The status line range at a cell of a client's status lines (status_get_range); false for none.
+bool sessions_status_get_range(const struct sessions_core *core, uint32_t client, uint32_t x, uint32_t y,
+                               struct sessions_style_range *out);
 // A message on a client's status line (status_message_set(c, -1, 1, 0, 0, text)).
 void sessions_status_message_set(struct sessions_core *core, uint32_t client, str text);
 // A key for a pane's mode (the mode's key function, through the seams).

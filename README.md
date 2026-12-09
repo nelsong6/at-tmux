@@ -85,6 +85,17 @@ Chunk 6:
   (`queue`)
 - the typed answers a command gives a tool (`answer`)
 
+Chunk 7:
+
+- formats: `#{...}` expansion over the world's state, its modifiers, loops and conditionals, and
+  the variables each a function of the tree (`format`, `format_fields`)
+- strftime and the lists' times, printing what each platform's C library printed (`format_time`)
+- drawing a format's styled text into a screen with its ranges, and measuring and trimming it
+  (`format_draw`)
+
+`#(command)` runs nothing and expands to nothing. `m/r` and `s/` match with PCRE2 through
+ix/pcre2-world.
+
 What the ported chunks call of later ones is a stub in `src/unported.c`, which names the chunk that
 ports it. Most fault. Those in its empty world section answer as a world with no clients, no hooks,
 no log and nothing marked, so the objects run on their own until the chunks that fill it land.

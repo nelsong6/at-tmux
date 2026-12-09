@@ -12,6 +12,10 @@ struct sessions_core;
 
 // --- Unported (chunk 17) ------------------------------------------------------------------------
 
+// What the move registers as its state (the server_restore field), appended to out; nothing with
+// none.
+void sessions_restore_set_status(const struct sessions_core *core, struct buf *out);
+
 // The set's snapshot told: the last session closed, a tab gone, a pane's program wrote
 // (session-set.c's triggers).
 void sessions_restore_set_closed(struct sessions_core *core);
