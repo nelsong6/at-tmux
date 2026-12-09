@@ -8,6 +8,7 @@
 
 #include "sessions/client.h"
 #include "sessions/command.h"
+#include "sessions/commands.h"
 #include "sessions/core.h"
 #include "sessions/events.h"
 #include "sessions/format.h"

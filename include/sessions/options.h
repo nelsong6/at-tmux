@@ -379,6 +379,11 @@ bool sessions_options_typed(struct allocator *a, const struct sessions_core *cor
 
 // --- options_seams.c: what options need of the other areas -----------------------------------
 
+// options_from_string's checks on a value alone, nothing set (the C set it on options it then
+// threw away): why the value doesn't suit the option. Command values are parsed with a.
+STATUS enum status sessions_options_value_check(struct allocator *a, const struct sessions_option_entry *entry, str v,
+                                               struct error *err);
+
 // Commands from text a person or config file gave (cmd_parse_from_string, now words to typed
 // requests), into out (initialised). Empty text is no commands, without asking the parser.
 STATUS enum status sessions_options_parse_commands(struct allocator *a, str text, struct sessions_actions *out,

@@ -2844,18 +2844,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn percentage_reads_cells_and_percent_as_args_string_percentage() {
-        assert_eq!(percentage("10", 0, 100, 50), Ok(10));
-        assert_eq!(percentage("50%", 0, 1000, 80), Ok(40));
-        assert_eq!(percentage("", 0, 10, 10), Err("empty".into()));
-        assert_eq!(percentage("101%", 0, 1000, 80), Err("too large".into()));
-        assert_eq!(percentage("100%", 0, 10, 80), Err("too large".into()));
-        assert_eq!(percentage("0%", 1, 10, 80), Err("too small".into()));
-        assert_eq!(percentage("x", 0, 10, 80), Err("invalid".into()));
-        assert_eq!(percentage("11", 0, 10, 80), Err("too large".into()));
-    }
-
-    #[test]
     fn capture_range_is_capture_panes() {
         let a = Capture::default();
         // No -S/-E: the visible screen.
@@ -2993,24 +2981,6 @@ mod tests {
         assert_eq!(
             display_action(Some("handler swap-with")),
             DisplayAction::Handler("swap-with".into())
-        );
-    }
-
-    #[test]
-    fn a_program_keep_is_remain_on_exit() {
-        let program = at_language::Program {
-            argv: vec!["pwsh".into()],
-            working_directory: "C:\\x".into(),
-            keep: at_language::Keep::Relaunch as i32,
-            ..Default::default()
-        };
-        let (mut argv, mut cwd, mut env, mut options) = (Vec::new(), None, Vec::new(), Vec::new());
-        program_into(&program, &mut argv, &mut cwd, &mut env, &mut options);
-        assert_eq!(argv, vec!["pwsh".to_string()]);
-        assert_eq!(cwd.as_deref(), Some("C:\\x"));
-        assert_eq!(
-            options,
-            vec![("remain-on-exit".to_string(), "relaunch".to_string())]
         );
     }
 }

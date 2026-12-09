@@ -1436,6 +1436,59 @@ STATUS enum status sessions_options_from_string(struct sessions_core *core, stru
     return status_ok;
 }
 
+enum status sessions_options_value_check(struct allocator *a, const struct sessions_option_entry *entry, str v,
+                                        struct error *err) {
+    switch (entry->kind) {
+    case SESSIONS_OPTION_STRING:
+        return opt_from_string_check(entry, v, err);
+    case SESSIONS_OPTION_NUMBER: {
+        int64_t n;
+        struct error cause;
+        if (sessions_strtonum(v, entry->minimum, entry->maximum, &n, &cause) != status_ok) {
+            str why = error_text(&cause);
+            error_set(err, "value is %.*s: %.*s", (int)why.len, why.ptr, (int)v.len, v.ptr);
+            return status_failed;
+        }
+        return status_ok;
+    }
+    case SESSIONS_OPTION_KEY: {
+        platform_key_code key;
+        if (!sessions_key_from_name(v, &key)) {
+            error_set(err, "bad key: %.*s", (int)v.len, v.ptr);
+            return status_failed;
+        }
+        return status_ok;
+    }
+    case SESSIONS_OPTION_COLOUR:
+        if (sessions_colour_fromstring(v) == -1) {
+            error_set(err, "bad colour: %.*s", (int)v.len, v.ptr);
+            return status_failed;
+        }
+        return status_ok;
+    case SESSIONS_OPTION_FLAG:
+        if (v.len == 0 || str_eq(v, STR("1")) || str_eq(v, STR("0")) || opt_eq_ignore_case(v, "on") ||
+            opt_eq_ignore_case(v, "yes") || opt_eq_ignore_case(v, "off") || opt_eq_ignore_case(v, "no")) {
+            return status_ok;
+        }
+        error_set(err, "bad value: %.*s", (int)v.len, v.ptr);
+        return status_failed;
+    case SESSIONS_OPTION_CHOICE: {
+        int64_t choice;
+        return v.len == 0 ? status_ok : sessions_options_find_choice(entry, v, &choice, err);
+    }
+    case SESSIONS_OPTION_COMMAND: {
+        struct sessions_actions commands;
+        sessions_actions_init(&commands);
+        if (sessions_options_parse_commands(a, v, &commands, err) != status_ok) {
+            return status_failed;
+        }
+        sessions_actions_drop(a, &commands);
+        return status_ok;
+    }
+    }
+    return status_ok;
+}
+
 bool sessions_options_is_format(const struct sessions_core *core, struct sessions_place place, str name) {
     str s = sessions_options_get_string(core, place, name);
     return str_find(s, STR("#{")) != s.len;

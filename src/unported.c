@@ -19,19 +19,6 @@
 // hooks, no log and nothing to tell (ORD-253's amendment to rule 3). Each names the chunk
 // that ports it.
 
-// Chunk 14: no new-window -W waits.
-void sessions_new_tab_draw_end(struct sessions_core *core, uint32_t pane, const char *why) {
-    (void)core;
-    (void)pane;
-    (void)why;
-}
-
-// Chunk 14: no new-window -W waits, so a pane's drawing ends none.
-void sessions_new_tab_draw_check(struct sessions_core *core, uint32_t pane) {
-    (void)core;
-    (void)pane;
-}
-
 // Chunk 17: no session set is kept.
 void sessions_restore_set_closed(struct sessions_core *core) {
     (void)core;
@@ -65,47 +52,17 @@ void sessions_needs_window_status_seen(struct sessions_core *core) {
     (void)core;
 }
 
-// --- Chunk 14: pipe-pane -------------------------------------------------------------------------
+// --- Chunk 16: channel ---------------------------------------------------------------------------
 
 void sessions_channel_flush(struct sessions_core *core) {
     (void)core;
-    fault("sessions_channel_flush: unported (chunk 14)");
-}
-
-STATUS enum status sessions_job_start_captured(platform_source_id id, const struct platform_spawn *spawn,
-                                               struct platform_queue *to_loop, struct platform_started *started,
-                                               struct error *err) {
-    (void)id;
-    (void)spawn;
-    (void)to_loop;
-    (void)started;
-    (void)err;
-    fault("sessions_job_start_captured: unported (chunk 14)");
+    fault("sessions_channel_flush: unported (chunk 16)");
 }
 
 size_t sessions_channel_cancel_client(struct sessions_core *core, uint32_t client) {
     (void)core;
     (void)client;
-    fault("sessions_channel_cancel_client: unported (chunk 14)");
-}
-
-void sessions_new_tab_draw_client_lost(struct sessions_core *core, uint32_t client) {
-    (void)core;
-    (void)client;
-    fault("sessions_new_tab_draw_client_lost: unported (chunk 14)");
-}
-
-// --- Chunk 15: arguments -------------------------------------------------------------------------
-
-STATUS enum status sessions_string_percentage(str s, int64_t min, int64_t max, int64_t curval, int64_t *out,
-                                              struct error *err) {
-    (void)s;
-    (void)min;
-    (void)max;
-    (void)curval;
-    (void)out;
-    (void)err;
-    fault("sessions_string_percentage: unported (chunk 15)");
+    fault("sessions_channel_cancel_client: unported (chunk 16)");
 }
 
 // --- Chunk 17: restore ---------------------------------------------------------------------------
@@ -146,4 +103,13 @@ void sessions_restore_set_start_failed(struct sessions_core *core, str cause) {
 void sessions_restore_set_offer_soon(struct sessions_core *core) {
     (void)core;
     fault("sessions_restore_set_offer_soon: unported (chunk 17)");
+}
+
+enum status sessions_restore_set_reopen(struct sessions_core *core, bool show, struct sessions_actions *out,
+                                        struct error *err) {
+    (void)core;
+    (void)show;
+    (void)out;
+    (void)err;
+    fault("sessions_restore_set_reopen: unported (chunk 17)");
 }

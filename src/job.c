@@ -239,7 +239,10 @@ bool sessions_job_run(struct sessions_core *core, const struct sessions_job_run 
         ok = platform_pty_open(source, &spawn, job_u16(r->sx), job_u16(r->sy), r->stdio, core->reactor->queue, &pty,
                                &started, &err) == status_ok;
     } else {
-        ok = sessions_job_start_captured(source, &spawn, core->reactor->queue, &started, &err) == status_ok;
+        // A job whose output is read into the loop: nothing ported asks for one (pipe-pane, run-shell
+        // and if-shell aren't ported), and the world gives a role no stdin a job could write.
+        error_set(&err, "a job's output isn't captured (pipe-pane isn't ported)");
+        ok = false;
     }
     if (vars != nullptr) {
         ALLOC_DROP(a, vars, nvars);

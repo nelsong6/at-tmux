@@ -10,6 +10,7 @@
 struct sessions_handover_part;
 struct sessions_core;
 struct sessions_item;
+struct sessions_actions;
 
 // --- Unported (chunk 17) ------------------------------------------------------------------------
 
@@ -41,5 +42,10 @@ void sessions_restore_set_start_failed(struct sessions_core *core, str cause);
 // A client attached or resized: the set is offered soon, once the client is sized
 // (session_set_offer_soon).
 void sessions_restore_set_offer_soon(struct sessions_core *core);
+
+// The actions that bring back the tab closed last (and on each call the one before it), shown on
+// the client if show (session_set_reopen), into out (taken by the caller); why not.
+STATUS enum status sessions_restore_set_reopen(struct sessions_core *core, bool show, struct sessions_actions *out,
+                                               struct error *err);
 
 #endif
