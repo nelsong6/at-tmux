@@ -96,6 +96,16 @@ Chunk 7:
 `#(command)` runs nothing and expands to nothing. `m/r` and `s/` match with PCRE2 through
 ix/pcre2-world.
 
+Chunk 9:
+
+- the frames on a client's connection and its peer (`proto`)
+- the server's log, its path handed in as a value (`log`)
+- the server's start options, from the command line alone (`start`)
+- who may connect (`acl`) and what a client at Low integrity may run (`low`)
+- the clients' and server's state (`client`, `server`) and the startup config (`cfg`)
+- files read and written through a client, and what a command prints to it (`file`)
+- a client's frames and commands (`dispatch`) and its keys (`client_input`)
+
 What the ported chunks call of later ones is a stub in `src/unported.c`, which names the chunk that
 ports it. Most fault. Those in its empty world section answer as a world with no clients, no hooks,
 no log and nothing marked, so the objects run on their own until the chunks that fill it land.
