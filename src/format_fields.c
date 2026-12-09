@@ -2126,7 +2126,9 @@ static bool fields_client_offset(const struct sessions_format_tree *ft, bool *bi
     if (fields_client(ft) == nullptr) {
         return false;
     }
-    *bigger = sessions_tty_window_offset(ft->core, ft->c, ox, oy);
+    uint32_t sx;
+    uint32_t sy;
+    *bigger = sessions_tty_window_offset(ft->core, ft->c, ox, oy, &sx, &sy);
     return true;
 }
 

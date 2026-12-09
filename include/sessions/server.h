@@ -28,6 +28,7 @@ struct sessions_item;
 #define SESSIONS_CLIENT_IDENTIFIED 0x40000ull
 #define SESSIONS_CLIENT_SIZECHANGED 0x400000ull
 #define SESSIONS_CLIENT_STATUSOFF 0x800000ull
+#define SESSIONS_CLIENT_REDRAWPANES 0x20000000ull
 #define SESSIONS_CLIENT_WINDOWSIZECHANGED 0x400000000ull
 // A client no longer shown anything (CLIENT_UNATTACHEDFLAGS), or not counted for sizes
 // (CLIENT_NOSIZEFLAGS).
@@ -101,6 +102,8 @@ bool sessions_client_low_trust(const struct sessions_client *c);
 bool sessions_client_session(const struct sessions_client *c, uint32_t *session);
 // Whether a client's terminal is open (TTY_OPENED).
 bool sessions_client_tty_opened(const struct sessions_client *c);
+// Whether a client's terminal has started (TTY_STARTED).
+bool sessions_client_tty_started(const struct sessions_client *c);
 // Puts a client in a key table, or its default table when name is nullptr
 // (server_client_set_key_table).
 void sessions_client_set_key_table(struct sessions_core *core, uint32_t client, const str *name);

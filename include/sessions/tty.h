@@ -148,12 +148,22 @@ void sessions_tty_update_window_offset(struct sessions_core *core, uint32_t tab)
 // window_pane's cached cells).
 void sessions_tty_pane_styles(const struct sessions_core *core, uint32_t pane, struct sessions_grid_cell *normal,
                               struct sessions_grid_cell *active);
-// The tab's offset in a client smaller than it (tty_window_offset): true with the offset when the
-// tab is bigger, false when it fits.
-bool sessions_tty_window_offset(const struct sessions_core *core, uint32_t client, uint32_t *ox, uint32_t *oy);
+// The tab's offset in a client smaller than it (tty_window_offset): true with the offset and the
+// size shown when the tab is bigger, false when it fits.
+bool sessions_tty_window_offset(const struct sessions_core *core, uint32_t client, uint32_t *ox, uint32_t *oy,
+                                uint32_t *sx, uint32_t *sy);
 // A pane's terminal's default colours now (tty_default_colours).
 void sessions_tty_default_colours_now(const struct sessions_core *core, uint32_t pane,
                                       struct sessions_grid_cell *gc);
+// A command for the clients drawing its target (tty_write): each client ctx->set_client takes.
+void sessions_tty_write(struct sessions_core *core, enum sessions_tty_cmd cmd, struct sessions_tty_ctx *ctx);
+// A pane's terminal's default colours, its cached cells worked out again if its styles changed
+// (tty_default_colours).
+void sessions_tty_default_colours(struct sessions_core *core, uint32_t pane, struct sessions_grid_cell *gc);
+// A client's terminal asked a palette colour (OSC 4 ?) and the clipboard (OSC 52 ?) for a pane's
+// request (tty_query_palette, tty_query_clipboard).
+void sessions_tty_query_palette(struct sessions_core *core, uint32_t client, int32_t index);
+void sessions_tty_query_clipboard(struct sessions_core *core, uint32_t client);
 // A bell to a client's terminal (tty_putcode(TTYC_BEL)).
 void sessions_client_bell(struct sessions_core *core, uint32_t client);
 
