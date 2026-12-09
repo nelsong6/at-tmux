@@ -114,6 +114,8 @@ struct sessions_server_state {
     struct platform_buf_list cfg_causes;
     bool cfg_quiet;
     struct platform_buf_list cfg_files;
+    // Files through clients (file.c).
+    struct sessions_files *files;
     // The next file stream (file_next_stream), from 3.
     int32_t next_stream;
     // The users allowed (entries struct sessions_acl_user, by uid).
@@ -168,6 +170,9 @@ STATUS enum status sessions_needs_pane_read_client_stdin(struct sessions_core *c
                                                          struct error *err);
 
 // --- Unported (chunk 10) ------------------------------------------------------------------------
+
+// Drops a reference to a client; the last frees it (server_client_unref).
+void sessions_client_unref(struct sessions_core *core, uint32_t client);
 
 // The folder programs a client starts start in (server_client_get_cwd), for a client and session,
 // each nullptr for none; appended to out.

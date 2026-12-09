@@ -157,7 +157,8 @@ static void log_record_line(enum logline_level level, str message, const struct 
     if (level == logline_level_error) {
         if (log_errors_len == log_errors_cap) {
             size_t cap = log_errors_cap == 0 ? 4 : log_errors_cap * 2;
-            log_errors = ALLOC_RESIZE(alloc_heap(), log_errors, log_errors_cap, cap);
+            log_errors = log_errors == nullptr ? ALLOC(alloc_heap(), struct log_error, cap)
+                                               : ALLOC_RESIZE(alloc_heap(), log_errors, log_errors_cap, cap);
             log_errors_cap = cap;
         }
         struct log_error *e = &log_errors[log_errors_len++];

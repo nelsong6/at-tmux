@@ -110,6 +110,12 @@ STATUS enum status sessions_needs_pane_read_client_stdin(struct sessions_core *c
 
 // --- Chunk 10: clients and the server's functions --------------------------------------------------
 
+void sessions_client_unref(struct sessions_core *core, uint32_t client) {
+    (void)core;
+    (void)client;
+    fault("sessions_client_unref: unported (chunk 10)");
+}
+
 bool sessions_client_tty_opened(const struct sessions_client *c) {
     (void)c;
     fault("sessions_client_tty_opened: unported (chunk 10)");
@@ -187,15 +193,6 @@ void sessions_server_destroy_pane(struct sessions_core *core, uint32_t pane, boo
     (void)pane;
     (void)notify;
     fault("sessions_server_destroy_pane: unported (chunk 10)");
-}
-
-void sessions_client_cwd(const struct sessions_core *core, const uint32_t *client, const uint32_t *session,
-                         struct buf *out) {
-    (void)core;
-    (void)client;
-    (void)session;
-    (void)out;
-    fault("sessions_client_cwd: unported (chunk 10)");
 }
 
 void sessions_server_client_remove_pane(struct sessions_core *core, uint32_t pane) {

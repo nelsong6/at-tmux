@@ -10,6 +10,8 @@
 #include "sessions/environment.h"
 #include "sessions/key_bindings.h"
 #include "sessions/server.h"
+#include "sessions/session.h"
+#include "sessions/start.h"
 
 #include "platform/core.h"
 
@@ -156,4 +158,32 @@ bool sessions_client_name(const struct sessions_core *core, uint32_t client, str
     }
     buf_put(out, buf_str(&c->name));
     return true;
+}
+
+void sessions_client_cwd(const struct sessions_core *core, const uint32_t *client, const uint32_t *session,
+                         struct buf *out) {
+    const struct sessions_server_state *s = core->server;
+    if (!core->config_finished && s->has_cfg_client) {
+        const struct sessions_client *cfg = sessions_core_client(core, s->cfg_client);
+        if (cfg != nullptr && cfg->has_cwd) {
+            buf_put(out, buf_str(&cfg->cwd));
+            return;
+        }
+    }
+    const struct sessions_client *c = client == nullptr ? nullptr : sessions_core_client(core, *client);
+    if (c != nullptr && !c->has_session && c->has_cwd) {
+        buf_put(out, buf_str(&c->cwd));
+        return;
+    }
+    const struct sessions_session *ss = session == nullptr ? nullptr : sessions_core_session(core, *session);
+    if (ss == nullptr && c != nullptr && c->has_session) {
+        ss = sessions_core_session(core, c->session);
+    }
+    if (ss != nullptr) {
+        buf_put(out, buf_str(&ss->cwd));
+        return;
+    }
+    if (!sessions_find_home(out)) {
+        buf_put_byte(out, '/');
+    }
 }

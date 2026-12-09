@@ -6,6 +6,7 @@
 #include "sessions/server.h"
 
 #include "sessions/core.h"
+#include "sessions/file.h"
 #include "sessions/ids.h"
 #include "sessions/options.h"
 #include "sessions/session.h"
@@ -27,6 +28,7 @@ struct sessions_server_state *sessions_server_state_new(struct allocator *a) {
     buf_init(&s->socket_path, a);
     platform_buf_list_init(&s->cfg_causes, a);
     platform_buf_list_init(&s->cfg_files, a);
+    s->files = sessions_files_new(a);
     sessions_map_init(&s->acl, a, sizeof(struct sessions_acl_user), alignof(struct sessions_acl_user),
                       server_compare_uid);
     return s;
@@ -44,6 +46,7 @@ void sessions_server_state_free(struct sessions_server_state *s) {
     platform_buf_list_drop(&s->cfg_causes);
     platform_buf_list_drop(&s->cfg_files);
     sessions_map_drop(&s->acl);
+    sessions_files_free(s->files);
     ALLOC_DROP(a, s, 1);
 }
 
@@ -60,7 +63,8 @@ void sessions_server_add_message(struct sessions_core *core, str text) {
     uint32_t num = s->message_next++;
     if (s->messages_len == s->messages_cap) {
         size_t cap = s->messages_cap == 0 ? 16 : s->messages_cap * 2;
-        s->messages = ALLOC_RESIZE(s->a, s->messages, s->messages_cap, cap);
+        s->messages = s->messages == nullptr ? ALLOC(s->a, struct sessions_server_message, cap)
+                                             : ALLOC_RESIZE(s->a, s->messages, s->messages_cap, cap);
         s->messages_cap = cap;
     }
     struct sessions_server_message *m = &s->messages[s->messages_len++];
