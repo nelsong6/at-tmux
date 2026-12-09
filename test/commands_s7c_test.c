@@ -1,12 +1,20 @@
-// The key, option, hook, environment, channel, ix and sound commands (the unit tests of
-// commands/key.rs, option.rs, hook.rs, environment.rs, channel.rs, ix.rs and sound.rs): each
-// command's body run on a test world with no programs, as the Rust's tests ran it with a
-// collecting runner, and a tool's typed answers through the queue.
+// The key, option, hook, environment, config, channel, command, ix and sound commands, and their
+// registration (the unit tests of commands/key.rs, option.rs, hook.rs, environment.rs, config.rs,
+// channel.rs, command.rs, ix.rs, sound.rs and mod.rs): each command's body run on a test world
+// with no programs, as the Rust's tests ran it with a collecting runner, and a tool's typed
+// answers through the queue.
 #include <ammon_test.h>
 
+#include <errno.h>
+#include <string.h>
+
 #include "command_world.h"
+#include "platform/core.h"
+#include "platform/file.h"
+#include "platform/text.h"
 #include "sessions/commands.h"
 #include "sessions/keys.h"
+#include "sessions/prompt.h"
 #include "sessions/registry.h"
 
 // --- What an item gave ----------------------------------------------------------------------------
@@ -809,3 +817,251 @@ TEST(the_first_player_on_the_path_plays) {
     CHECK(!sessions_sound_find_player(STR("/a"), sound_test_have, &player));
 }
 #endif
+
+// --- config (config.rs) ---------------------------------------------------------------------------
+
+static bool config_pattern_is(const char *cwd, const char *path, const char *want) {
+    struct buf out;
+    buf_init(&out, alloc_heap());
+    sessions_config_pattern(str_from(cwd), str_from(path), &out);
+    bool ok = str_eq(buf_str(&out), str_from(want));
+    buf_drop(&out);
+    return ok;
+}
+
+TEST(a_relative_path_is_from_the_client_folder) {
+    CHECK(config_pattern_is("/home/n", "a.conf", "/home/n/a.conf"));
+    CHECK(config_pattern_is("/home/n", "/etc/a.conf", "/etc/a.conf"));
+}
+
+#ifdef _WIN32
+TEST(a_drive_path_is_absolute_and_msys_escapes_go) {
+    CHECK(sessions_config_is_absolute(STR("C:/x")));
+    CHECK(sessions_config_is_absolute(STR("C\\:/x")));
+    CHECK(config_pattern_is("D:/w", "C\\:/foo", "C:/foo"));
+    CHECK(config_pattern_is("D:/w", "x.conf", "D:/w/x.conf"));
+}
+#else
+// Whether glob gives exactly these files (each base/name), or ENOENT for want nullptr.
+static bool config_glob_is(str base, const char *typed, const char *const *want, size_t n) {
+    struct platform_buf_list found;
+    platform_buf_list_init(&found, alloc_heap());
+    int32_t error = 0;
+    bool ok;
+    if (sessions_config_glob(base, str_from(typed), &found, &error) != status_ok) {
+        ok = want == nullptr && error == ENOENT;
+    } else {
+        ok = want != nullptr && found.len == n;
+        struct buf path;
+        buf_init(&path, alloc_heap());
+        for (size_t i = 0; ok && i < n; i++) {
+            buf_clear(&path);
+            buf_format(&path, "%.*s/%s", (int)base.len, base.ptr, want[i]);
+            ok = str_eq(buf_str(&found.items[i]), buf_str(&path));
+        }
+        buf_drop(&path);
+    }
+    platform_buf_list_drop(&found);
+    return ok;
+}
+
+TEST(glob_matches_files_in_order_and_none_is_enoent) {
+    struct buf dir;
+    buf_init(&dir, alloc_heap());
+    platform_temp_dir(&dir);
+    buf_format(&dir, "/s7c-glob-%u", platform_process_id());
+    struct buf sub;
+    buf_init(&sub, alloc_heap());
+    buf_format(&sub, "%.*s/conf.d", (int)dir.len, buf_str(&dir).ptr);
+    struct error err;
+    CHECK(platform_dir_create_all(buf_str(&sub), &err) == status_ok);
+    struct buf file;
+    buf_init(&file, alloc_heap());
+    const char *const files[] = {"b.conf", "a.conf", "c.txt", ".hidden.conf"};
+    for (size_t i = 0; i < 4; i++) {
+        buf_clear(&file);
+        buf_format(&file, "%.*s/%s", (int)sub.len, buf_str(&sub).ptr, files[i]);
+        CHECK(platform_file_write(buf_str(&file), STR(""), &err) == status_ok);
+    }
+    str base = buf_str(&dir);
+    CHECK(config_glob_is(base, "conf.d/*.conf", (const char *const[]){"conf.d/a.conf", "conf.d/b.conf"}, 2));
+    CHECK(config_glob_is(base, "conf.d/none*.conf", nullptr, 0));
+    CHECK(config_glob_is(base, "missing.conf", nullptr, 0));
+    CHECK(config_glob_is(base, "conf.d/c.txt", (const char *const[]){"conf.d/c.txt"}, 1));
+    CHECK(platform_dir_remove_all(base, &err) == status_ok);
+    buf_drop(&file);
+    buf_drop(&sub);
+    buf_drop(&dir);
+}
+#endif
+
+// --- command (command.rs) -------------------------------------------------------------------------
+
+// Whether the prompts (and their inputs) are these, in order.
+static bool prompts_are(const struct lang_command_prompt *r, const char *const *prompts, const char *const *inputs,
+                        size_t n) {
+    struct platform_buf_list p;
+    struct platform_buf_list in;
+    platform_buf_list_init(&p, alloc_heap());
+    platform_buf_list_init(&in, alloc_heap());
+    sessions_commands_prompts(alloc_heap(), r, &p, &in);
+    bool ok = p.len == n && in.len == n;
+    for (size_t i = 0; ok && i < n; i++) {
+        ok = str_eq(buf_str(&p.items[i]), str_from(prompts[i])) && str_eq(buf_str(&in.items[i]), str_from(inputs[i]));
+    }
+    platform_buf_list_drop(&in);
+    platform_buf_list_drop(&p);
+    return ok;
+}
+
+TEST(prompts_split_with_their_inputs) {
+    struct lang_command_prompt r = {
+        .prompts = STR("Name,Index"), .has_prompts = true, .inputs = STR("a"), .has_inputs = true};
+    CHECK(prompts_are(&r, (const char *const[]){"Name ", "Index "}, (const char *const[]){"a", ""}, 2));
+    struct lang_command_prompt none = {0};
+    CHECK(prompts_are(&none, (const char *const[]){":"}, (const char *const[]){""}, 1));
+    struct lang_command_prompt literal = {.prompts = STR("a,b"),
+                                          .has_prompts = true,
+                                          .inputs = STR("x,y"),
+                                          .has_inputs = true,
+                                          .literal_inputs = true};
+    CHECK(prompts_are(&literal, (const char *const[]){"a,b"}, (const char *const[]){"x,y"}, 1));
+}
+
+TEST(a_template_prompts_with_its_command_name) {
+    struct lang_command_prompt r = {.template = STR("tab rename '%%'")};
+    CHECK(prompts_are(&r, (const char *const[]){"(tab rename) "}, (const char *const[]){""}, 1));
+}
+
+TEST(the_first_flag_given_is_the_prompts_kind) {
+    struct lang_command_prompt r = {.one_key = true, .numeric = true};
+    CHECK_EQ(sessions_commands_prompt_flags(&r), SESSIONS_PROMPT_SINGLE);
+    struct lang_command_prompt k = {.key_name = true, .on_change = true};
+    CHECK_EQ(sessions_commands_prompt_flags(&k), SESSIONS_PROMPT_KEY);
+}
+
+TEST(confirm_keys_and_answers) {
+    char key = 0;
+    CHECK(sessions_commands_confirm_key(nullptr, &key) && key == 'y');
+    str q = STR("q");
+    CHECK(sessions_commands_confirm_key(&q, &key) && key == 'q');
+    str qq = STR("qq");
+    CHECK(!sessions_commands_confirm_key(&qq, &key));
+    str tab = STR("\t");
+    CHECK(!sessions_commands_confirm_key(&tab, &key));
+    CHECK(sessions_commands_confirms(STR("y"), 'y', false));
+    CHECK(!sessions_commands_confirms(STR("n"), 'y', true));
+    CHECK(sessions_commands_confirms(STR("\r"), 'y', true));
+    CHECK(!sessions_commands_confirms(STR("\r"), 'y', false));
+    CHECK(!sessions_commands_confirms(STR(""), 'y', true));
+}
+
+TEST(a_confirm_of_an_unknown_handler_is_refused) {
+    struct sessions_core *core = world_core();
+    struct sessions_item *item = world_item(core);
+    struct lang_action *action = lang_new(alloc_heap(), &lang_action_desc);
+    lang_action_set_handler(action, lang_str_copy(alloc_heap(), STR("nope")));
+    struct lang_command_confirm r = {.action = action};
+    CHECK_EQ(sessions_commands_command_confirm(core, item, 1, &r), SESSIONS_CMD_ERROR);
+    CHECK(one_error(item, "unknown handler: nope"));
+    lang_free(alloc_heap(), &lang_action_desc, action);
+    sessions_item_free(item);
+    sessions_core_drop(core);
+}
+
+// The command entries registered as command.rs's register did.
+static void command_register(struct sessions_core *core) {
+    const struct sessions_command_entry *const entries[] = {
+        &sessions_cmd_command_prompt, &sessions_cmd_command_confirm, &sessions_cmd_command_list,
+        &sessions_cmd_command_history, &sessions_cmd_command_clear_history};
+    struct error err;
+    for (size_t i = 0; i < sizeof entries / sizeof entries[0]; i++) {
+        CHECK(sessions_registry_command(core->registry, STR("sessions"), entries[i], &err) == status_ok);
+    }
+}
+
+// A list request of these words (the caller's).
+static struct lang_command_list command_list_of(str *words, size_t n) {
+    return (struct lang_command_list){.command = {.items = words, .len = n}};
+}
+
+TEST(list_names_each_command_with_its_old_names_and_usage) {
+    struct sessions_core *core = world_core();
+    command_register(core);
+    struct sessions_item *item = world_item(core);
+    str words[] = {STR("command"), STR("list")};
+    struct lang_command_list r = command_list_of(words, 2);
+    CHECK_EQ(sessions_commands_command_list(core, item, &r), SESSIONS_CMD_NORMAL);
+    const struct lang_command *list = lang_command_named(STR("command list"));
+    CHECK(list != nullptr);
+    struct buf want;
+    buf_init(&want, alloc_heap());
+    buf_format(&want, "command list (list-commands, lscm) %s", list->usage);
+    str line = buf_str(&want);
+    CHECK(gave_strs(item, SESSIONS_OUT_PRINT, &line, 1));
+    buf_drop(&want);
+    sessions_item_free(item);
+
+    item = world_item(core);
+    struct lang_command_list all = {0};
+    CHECK_EQ(sessions_commands_command_list(core, item, &all), SESSIONS_CMD_NORMAL);
+    size_t printed = 0;
+    bool spelling = false;
+    for (size_t i = 0; i < item->nout; i++) {
+        if (item->out[i].kind != SESSIONS_OUT_PRINT) {
+            continue;
+        }
+        printed++;
+        str text = buf_str(&item->out[i].text);
+        spelling = spelling || (text.len >= 15 && memcmp(text.ptr, "channel signal ", 15) == 0);
+    }
+    CHECK(printed >= lang_command_count);
+    // Spellings are listed.
+    CHECK(spelling);
+    sessions_item_free(item);
+    sessions_core_drop(core);
+}
+
+TEST(list_of_unknown_or_extra_words_is_an_error) {
+    struct sessions_core *core = world_core();
+    struct sessions_item *item = world_item(core);
+    str nosuch[] = {STR("nosuch")};
+    struct lang_command_list r = command_list_of(nosuch, 1);
+    CHECK_EQ(sessions_commands_command_list(core, item, &r), SESSIONS_CMD_ERROR);
+    CHECK(one_error(item, "unknown command: nosuch"));
+    sessions_item_free(item);
+    item = world_item(core);
+    str extra[] = {STR("command"), STR("list"), STR("extra")};
+    r = command_list_of(extra, 3);
+    CHECK_EQ(sessions_commands_command_list(core, item, &r), SESSIONS_CMD_ERROR);
+    CHECK(one_error(item, "unknown command: command"));
+    sessions_item_free(item);
+    sessions_core_drop(core);
+}
+
+TEST(an_unknown_history_type_is_invalid) {
+    struct sessions_core *core = world_core();
+    struct sessions_item *item = world_item(core);
+    struct lang_command_history h = {.prompt_type = STR("nope"), .has_prompt_type = true};
+    CHECK_EQ(sessions_commands_command_history(core, item, &h), SESSIONS_CMD_ERROR);
+    struct lang_command_clear_history c = {.prompt_type = STR("nope"), .has_prompt_type = true};
+    CHECK_EQ(sessions_commands_command_clear_history(core, item, &c), SESSIONS_CMD_ERROR);
+    CHECK(errors_are(item, (const char *const[]){"invalid type: nope", "invalid type: nope"}, 2));
+    sessions_item_free(item);
+    sessions_core_drop(core);
+}
+
+// --- Registration (mod.rs) ------------------------------------------------------------------------
+
+// Every area's commands register together with no noun or verb twice.
+TEST(every_command_registers_once) {
+    struct sessions_registry r;
+    sessions_registry_init(&r, alloc_heap());
+    struct error err;
+    CHECK(sessions_commands_register(&r, &err) == status_ok);
+    CHECK(sessions_registry_find(&r, STR("pane"), STR("split")) != nullptr);
+    CHECK(sessions_registry_find(&r, STR("session"), STR("close")) != nullptr);
+    CHECK(sessions_registry_find(&r, STR("config"), STR("load")) == &sessions_cmd_config_load);
+    CHECK(sessions_registry_find(&r, STR("command"), STR("prompt")) == &sessions_cmd_command_prompt);
+    sessions_registry_drop(&r);
+}

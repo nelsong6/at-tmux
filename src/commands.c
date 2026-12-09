@@ -1,6 +1,6 @@
 // What the pane, tab, layout and bar commands share (the Rust's commands/pane.rs helpers and
-// mod.rs's register_s7a): their state, registration, targets, a typed program as the C's
-// arguments, and args_string_percentage.
+// mod.rs's register_s7a and register): their state, registration, targets, a typed program as the
+// C's arguments, and args_string_percentage.
 //
 // From tmux's cmd.c and cmd-new-window.c:
 // Copyright (c) 2007 Nicholas Marriott <nicholas.marriott@gmail.com>
@@ -89,7 +89,9 @@ static const struct sessions_command_entry *const commands_s7c_entries[] = {
     &sessions_cmd_option_set,       &sessions_cmd_option_show,       &sessions_cmd_hook_set,
     &sessions_cmd_hook_show,        &sessions_cmd_environment_set,   &sessions_cmd_environment_show,
     &sessions_cmd_channel_wait,     &sessions_cmd_ix_end,            &sessions_cmd_start_server,
-    &sessions_cmd_ix_access,        &sessions_cmd_sound_play,
+    &sessions_cmd_ix_access,        &sessions_cmd_sound_play,        &sessions_cmd_config_load,
+    &sessions_cmd_command_prompt,   &sessions_cmd_command_confirm,   &sessions_cmd_command_list,
+    &sessions_cmd_command_history,  &sessions_cmd_command_clear_history,
 };
 
 enum status sessions_commands_register_s7c(struct sessions_registry *r, struct error *err) {
@@ -98,6 +100,20 @@ enum status sessions_commands_register_s7c(struct sessions_registry *r, struct e
     sessions_channel_register_waiter(r);
     return commands_register_list(r, commands_s7c_entries, sizeof commands_s7c_entries / sizeof commands_s7c_entries[0],
                                   err);
+}
+
+enum status sessions_commands_register(struct sessions_registry *r, struct error *err) {
+    // ix takes verbs from several pieces (kb ordos-command-names).
+    sessions_registry_share_noun(r, STR("ix"));
+    // roles adds `session system` (make-system-session) under sessions' noun (ORD-23).
+    sessions_registry_allow_noun(r, STR("session"), STR("roles"));
+    if (sessions_commands_register_s7a(r, err) != status_ok) {
+        return status_failed;
+    }
+    if (sessions_commands_register_s7c(r, err) != status_ok) {
+        return status_failed;
+    }
+    return sessions_commands_register_s7b(r, err);
 }
 
 // --- Targets -----------------------------------------------------------------------------------------
