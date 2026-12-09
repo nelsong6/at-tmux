@@ -1,0 +1,125 @@
+// What screen-write asks every client's terminal to do (tty.c's tty_cmd_* and struct tty_ctx):
+// the command, whose screen it applies to, what it carries, and its context. The rest of the
+// terminal model comes with the terminal itself.
+#ifndef SESSIONS_TTY_H
+#define SESSIONS_TTY_H
+
+#include "base.h"
+
+#include "sessions/grid.h"
+
+// What screen-write asks every client's terminal to do (the tty_cmd_* functions).
+enum sessions_tty_cmd : uint8_t {
+    SESSIONS_TTY_ALIGNMENT_TEST,
+    SESSIONS_TTY_CELL,
+    SESSIONS_TTY_CELLS,
+    SESSIONS_TTY_CLEAR_END_OF_LINE,
+    SESSIONS_TTY_CLEAR_END_OF_SCREEN,
+    SESSIONS_TTY_CLEAR_LINE,
+    SESSIONS_TTY_CLEAR_SCREEN,
+    SESSIONS_TTY_CLEAR_START_OF_LINE,
+    SESSIONS_TTY_CLEAR_START_OF_SCREEN,
+    SESSIONS_TTY_DELETE_CHARACTER,
+    SESSIONS_TTY_CLEAR_CHARACTER,
+    SESSIONS_TTY_DELETE_LINE,
+    SESSIONS_TTY_INSERT_CHARACTER,
+    SESSIONS_TTY_INSERT_LINE,
+    SESSIONS_TTY_LINEFEED,
+    SESSIONS_TTY_SCROLL_UP,
+    SESSIONS_TTY_SCROLL_DOWN,
+    SESSIONS_TTY_REVERSE_INDEX,
+    SESSIONS_TTY_SET_SELECTION,
+    SESSIONS_TTY_RAW_STRING,
+    SESSIONS_TTY_SIXEL_IMAGE,
+    SESSIONS_TTY_SYNC_START,
+};
+
+// Whose screen a command applies to (tty_ctx's s and arg): a pane's, or a client's overlay (a
+// popup).
+enum sessions_ctx_target_kind : uint8_t {
+    SESSIONS_CTX_TARGET_NONE,
+    SESSIONS_CTX_TARGET_PANE,
+    SESSIONS_CTX_TARGET_OVERLAY,
+};
+
+struct sessions_ctx_target {
+    enum sessions_ctx_target_kind kind;
+    // The pane's id for SESSIONS_CTX_TARGET_PANE, the client's for SESSIONS_CTX_TARGET_OVERLAY.
+    uint32_t id;
+};
+
+// What a command carries beside its cell (tty_ctx's ptr, ptr2 and num): the bytes of
+// SESSIONS_TTY_CELLS and SESSIONS_TTY_RAW_STRING, a selection's flags and data, a sixel image.
+enum sessions_ctx_data_kind : uint8_t {
+    SESSIONS_CTX_DATA_NONE,
+    SESSIONS_CTX_DATA_BYTES,
+    SESSIONS_CTX_DATA_SELECTION,
+    SESSIONS_CTX_DATA_IMAGE,
+};
+
+// The bytes are views of what the writer holds, valid for the call that is given them.
+struct sessions_ctx_data {
+    enum sessions_ctx_data_kind kind;
+    // SESSIONS_CTX_DATA_BYTES.
+    str bytes;
+    // SESSIONS_CTX_DATA_SELECTION.
+    str flags;
+    str data;
+    // SESSIONS_CTX_DATA_IMAGE: the image's serial (ImageId).
+    uint32_t image;
+};
+
+struct sessions_core;
+struct sessions_tty_ctx;
+
+// For each client: draw for it (1), not for it (0), or stop and redraw instead (-1)
+// (tty_ctx_set_client_cb). It fills the offsets of ctx for that client.
+typedef int (*sessions_tty_set_client_fn)(struct sessions_core *core, struct sessions_tty_ctx *ctx, uint32_t client);
+// Redraw what the command was for instead (tty_ctx_redraw_cb).
+typedef void (*sessions_tty_redraw_fn)(struct sessions_core *core, const struct sessions_tty_ctx *ctx);
+
+// A command's context (struct tty_ctx), built by screen-write.
+struct sessions_tty_ctx {
+    struct sessions_ctx_target target;
+    sessions_tty_redraw_fn redraw;
+    sessions_tty_set_client_fn set_client;
+
+    struct sessions_grid_cell cell;
+    bool wrapped;
+
+    uint32_t num;
+    struct sessions_ctx_data data;
+
+    // Sent even when the pane is not visible (a passthrough with allow-passthrough "all").
+    bool allow_invisible_panes;
+
+    // Cursor and region before the screen was updated: where the command applies.
+    uint32_t ocx;
+    uint32_t ocy;
+    uint32_t orupper;
+    uint32_t orlower;
+
+    // The target region's (usually the pane's) offset and size.
+    uint32_t xoff;
+    uint32_t yoff;
+    uint32_t rxoff;
+    uint32_t ryoff;
+    uint32_t sx;
+    uint32_t sy;
+
+    // The background colour clearing uses.
+    uint32_t bg;
+
+    // The default colours, and the palette (the target's).
+    struct sessions_grid_cell defaults;
+
+    // The containing region (usually the tab) is bigger than the terminal, and its offset and
+    // size.
+    bool bigger;
+    uint32_t wox;
+    uint32_t woy;
+    uint32_t wsx;
+    uint32_t wsy;
+};
+
+#endif

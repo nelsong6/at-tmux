@@ -16,8 +16,7 @@ This is tmux's core, ported to C for the ix world (README.md, ORD-253).
   - static names are unique across `src/`, since the files share one unit
   - a switch over an enum lists every case, with no default
   - no pointer arithmetic: index instead
-  - a file that reads bytes from outside (`src/wire.c`) is marked `// house: counter` and checks its size arithmetic with `ckd_*`
-- **Headers under `include/sessions/`:** the suite's header check reaches only `include/*.h`. Check these by hand with c-checker, passing src's flags, before a push.
+  - a file that reads bytes from outside (`src/wire.c`, `src/image_sixel.c`, `src/image_kitty.c`) is marked `// house: counter` and checks its size arithmetic with `ckd_*`
 - **Building:**
   - Build with Ammon at 4 jobs on a PC in use.
   - Every test leaves nothing allocated. Process-wide tables live on `alloc_process()`, which the leak report lists as kept.

@@ -21,6 +21,16 @@ Chunk 1:
   - the move's encoding of what they own (`wire`)
   - kitty's Unicode image placeholders (`image_placeholder`)
 
+Chunk 2:
+
+- what the screen asks a terminal to draw (`tty`)
+- the screen: its grid, cursor, modes, titles, selection and alternate screen (`screen`)
+- the writer every change to a screen goes through (`screen_write`)
+- images:
+  - sixel, read and made from pixels (`image_sixel`)
+  - the images a screen keeps (`image`)
+  - the kitty graphics protocol (`image_kitty`)
+
 ## Not ported
 
 As CONVERSION.md §1.7 decided:
