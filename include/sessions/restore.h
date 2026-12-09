@@ -43,6 +43,15 @@ void sessions_restore_set_start_failed(struct sessions_core *core, str cause);
 // (session_set_offer_soon).
 void sessions_restore_set_offer_soon(struct sessions_core *core);
 
+// What the last restore this server ran did (session_set_restore_last); false for none.
+bool sessions_restore_set_last(const struct sessions_core *core, str *out);
+// Rebuilds the n saved servers paths name (snapshot files, relative to @session-set-dir) beside
+// this server's sessions, shown on client (nullptr: none), and returns; item (nullptr: none),
+// whose client is item_client, waits until the restore has ended (session_set_restore). Why not.
+STATUS enum status sessions_restore_set_restore(struct sessions_core *core, const str *paths, size_t n,
+                                                const uint32_t *client, const uint64_t *item,
+                                                const uint32_t *item_client, struct error *err);
+
 // The actions that bring back the tab closed last (and on each call the one before it), shown on
 // the client if show (session_set_reopen), into out (taken by the caller); why not.
 STATUS enum status sessions_restore_set_reopen(struct sessions_core *core, bool show, struct sessions_actions *out,

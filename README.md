@@ -178,6 +178,14 @@ Chunk 14, part 2, the pane commands:
 - pane capture, clear-history, send-keys, send-prefix, copy-mode, clock, display, adopt (Linux)
   and export (Windows); pane pipe fails, saying it isn't ported (`commands_pane_io`)
 
+Chunk 15, part 1, the session, client, buffer and message commands:
+
+- session new, has, attach, kill, rename, list, restore, reorder, set-status (and tab set-status)
+  and lock, and the window bar's attention cleared where a client looks (`commands_session`)
+- client list, detach, suspend, switch, refresh and lock, and ix lock (`commands_client`)
+- buffer list, set, delete, load, save, show and paste (`commands_buffer`)
+- message show (and a tool's query) and list (`commands_message`)
+
 What the ported chunks call of later ones is a stub in `src/unported.c`, which names the chunk that
 ports it. Most fault. Those in its empty world section answer as a world with no clients, no hooks,
 no log and nothing marked, so the objects run on their own until the chunks that fill it land.
