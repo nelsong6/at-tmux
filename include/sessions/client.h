@@ -75,86 +75,83 @@ struct sessions_client_key {
 #define SESSIONS_TIMER_CLIENT_ACCEPT 0x67
 
 struct sessions_client {
-    uint32_t id;
-    struct buf name;
-    bool has_session;
-    uint32_t session;
-    bool has_last_session;
-    uint32_t last_session;
+    // Its fields grouped by size, the widest first (clang-tidy's padding check).
     uint64_t flags;
-    bool has_pid;
-    uint32_t pid;
-    bool has_cwd;
-    struct buf cwd;
-    // The key table it is in (c->keytable), and when it last changed (platform_timer_ms).
-    struct buf key_table;
+    // When its key table last changed (platform_timer_ms).
     uint64_t key_table_time;
     // Its terminal model (chunk 11's tty.c); nullptr until chunk 11 lands.
     struct sessions_tty *tty;
-    // Below the server's integrity level (CLIENT_LOWTRUST kept as a field too).
-    bool low_trust;
-
-    bool has_peer;
-    struct sessions_peer peer;
-    uint32_t references;
     struct sessions_environment *environment;
-    struct buf ttyname;
-    struct buf term_name;
-    struct platform_buf_list term_caps;
-    int32_t term_features;
-    // It said its stdin is a terminal (MSG_IDENTIFY_STDIN): its bytes ride the connection.
-    bool has_terminal;
     // Wall times in nanoseconds since the epoch; the others platform_timer_ms.
     int64_t creation_time;
     uint64_t activity_time;
     uint64_t last_activity_time;
     int64_t activity_wall;
-
-    enum sessions_client_exit_type exit_type;
-    uint32_t exit_msgtype;
-    bool has_exit_session;
-    struct buf exit_session;
-    bool has_exit_message;
-    struct buf exit_message;
-    int32_t retval;
-
-    // How deep config load runs inside config load for it (source_file_depth).
-    uint32_t source_file_depth;
-    // Its own active pane in each tab (entries struct sessions_client_tab_pane, by tab).
-    struct sessions_map tab_panes;
-
-    uint32_t click_button;
-    int32_t click_where;
-    bool has_click_wp;
-    uint32_t click_wp;
-    struct sessions_mouse click_event;
-    struct sessions_client_mouse mouse;
     uint64_t last_key;
     // A key table held until modifiers are released, and what then runs (nullptr for none).
     uint64_t hold_modifiers;
     struct sessions_actions *hold_release;
-
-    bool has_title;
-    struct buf title;
-    bool has_path;
-    struct buf path;
     uint64_t redraw_panes;
     uint64_t redraw_scrollbars;
     size_t redraw;
-    enum sessions_theme theme;
     // The overlay it shows (chunk 12's); nullptr for none.
     struct sessions_overlay *overlay;
-    // A drawn overlay's freeze and cursor (TTY_FREEZE, TTY_NOCURSOR from an overlay).
-    bool overlay_freezes;
-    bool overlay_hides_cursor;
-    // Per-tab sizes the layout reads (entries struct sessions_client_tab_size, by tab).
-    struct sessions_map tab_sizes;
-    // Each piece's own state for this client, by type.
-    struct sessions_pieces parts;
     // The events its queued key callbacks take, in order (server.key_events).
     struct sessions_client_key *keys;
     size_t keys_len;
     size_t keys_cap;
+    // Each piece's own state for this client, by type.
+    struct sessions_pieces parts;
+    struct buf name;
+    struct buf cwd;
+    // The key table it is in (c->keytable).
+    struct buf key_table;
+    struct buf ttyname;
+    struct buf term_name;
+    struct platform_buf_list term_caps;
+    struct buf exit_session;
+    struct buf exit_message;
+    struct buf title;
+    struct buf path;
+    struct sessions_client_mouse mouse;
+    struct sessions_peer peer;
+    // Its own active pane in each tab (entries struct sessions_client_tab_pane, by tab).
+    struct sessions_map tab_panes;
+    // Per-tab sizes the layout reads (entries struct sessions_client_tab_size, by tab).
+    struct sessions_map tab_sizes;
+    uint32_t id;
+    uint32_t session;
+    uint32_t last_session;
+    uint32_t pid;
+    uint32_t references;
+    int32_t term_features;
+    uint32_t exit_msgtype;
+    int32_t retval;
+    // How deep config load runs inside config load for it (source_file_depth).
+    uint32_t source_file_depth;
+    uint32_t click_button;
+    int32_t click_where;
+    uint32_t click_wp;
+    struct sessions_mouse click_event;
+    bool has_session;
+    bool has_last_session;
+    bool has_pid;
+    bool has_cwd;
+    // Below the server's integrity level (CLIENT_LOWTRUST kept as a field too).
+    bool low_trust;
+    bool has_peer;
+    // It said its stdin is a terminal (MSG_IDENTIFY_STDIN): its bytes ride the connection.
+    bool has_terminal;
+    enum sessions_client_exit_type exit_type;
+    bool has_exit_session;
+    bool has_exit_message;
+    bool has_click_wp;
+    bool has_title;
+    bool has_path;
+    enum sessions_theme theme;
+    // A drawn overlay's freeze and cursor (TTY_FREEZE, TTY_NOCURSOR from an overlay).
+    bool overlay_freezes;
+    bool overlay_hides_cursor;
 };
 
 // A new client (server_client_create): in the core's map, in the root key table, with the

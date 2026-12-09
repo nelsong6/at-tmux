@@ -90,38 +90,40 @@ struct sessions_acl_user {
 
 // What server.c, server-client.c, cfg.c and file.c kept as globals.
 struct sessions_server_state {
+    // Its fields grouped by size, the widest first (clang-tidy's padding check).
     struct allocator *a;
-    // Told to exit (server_exit).
-    bool exit;
     // The flags the server started with (server_client_flags).
     uint64_t client_flags;
-    // A world started in the foreground by name keeps serving with no session.
-    bool keep_empty;
-    // The socket's path or, on Windows, the pipe's label (socket_path).
-    struct buf socket_path;
-    bool has_marked;
-    struct sessions_server_marked marked;
     // The message log, oldest first.
     struct sessions_server_message *messages;
     size_t messages_len;
     size_t messages_cap;
-    uint32_t message_next;
-    // The config (cfg.c): the first client, whose command waits for it (cfg_client), the item
-    // holding it back (cfg_item), errors not yet shown (cfg_causes), whether a missing file is no
-    // error (cfg_quiet: no -f named one), and the files.
-    bool has_cfg_client;
-    uint32_t cfg_client;
-    bool has_cfg_item;
+    // The config (cfg.c): the item holding the first client's command back (cfg_item).
     uint64_t cfg_item;
-    struct platform_buf_list cfg_causes;
-    bool cfg_quiet;
-    struct platform_buf_list cfg_files;
     // Files through clients (file.c).
     struct sessions_files *files;
-    // The next file stream (file_next_stream), from 3.
-    int32_t next_stream;
+    // The socket's path or, on Windows, the pipe's label (socket_path).
+    struct buf socket_path;
+    // The config's errors not yet shown (cfg_causes), and its files.
+    struct platform_buf_list cfg_causes;
+    struct platform_buf_list cfg_files;
     // The users allowed (entries struct sessions_acl_user, by uid).
     struct sessions_map acl;
+    uint32_t message_next;
+    // The config's first client, whose command waits for it (cfg_client).
+    uint32_t cfg_client;
+    // The next file stream (file_next_stream), from 3.
+    int32_t next_stream;
+    struct sessions_server_marked marked;
+    // Told to exit (server_exit).
+    bool exit;
+    // A world started in the foreground by name keeps serving with no session.
+    bool keep_empty;
+    bool has_marked;
+    bool has_cfg_client;
+    bool has_cfg_item;
+    // A missing config file is no error (cfg_quiet: no -f named one).
+    bool cfg_quiet;
 };
 
 struct sessions_server_state *sessions_server_state_new(struct allocator *a);

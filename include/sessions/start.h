@@ -17,33 +17,34 @@
 
 // What tmux_main's options said.
 struct sessions_start_options {
+    // Its fields grouped by size, the widest first (clang-tidy's padding check).
     uint64_t flags;
+    // --listening: the pipe's write end the launching client waits on (a handle's value on
+    // Windows, a descriptor elsewhere).
+    uint64_t listening;
     struct platform_buf_list feature_names;
-    bool has_shell_command;
     struct buf shell_command;
     struct platform_buf_list config_files;
-    // -f was given: the config's errors are shown (cfg_quiet = 0).
-    bool config_named;
-    bool has_label;
     struct buf label;
-    bool has_path;
     struct buf path;
-    int32_t verbose;
     // The command's words, after the options.
     struct platform_buf_list words;
     // -h or -V: what to print and the exit status.
-    bool has_exit;
     struct buf exit_text;
+    // --upgrade: the move's two pipes, "<state>,<ack>".
+    struct buf upgrade;
+    int32_t verbose;
     int32_t exit_status;
+    bool has_shell_command;
+    // -f was given: the config's errors are shown (cfg_quiet = 0).
+    bool config_named;
+    bool has_label;
+    bool has_path;
+    bool has_exit;
     // A world started in the foreground by name keeps serving with no session.
     bool keep_empty;
-    // --listening: the pipe's write end the launching client waits on (a handle's value on
-    // Windows, a descriptor elsewhere).
     bool has_listening;
-    uint64_t listening;
-    // --upgrade: the move's two pipes, "<state>,<ack>".
     bool has_upgrade;
-    struct buf upgrade;
     // --launched: a starter reads "listening" from stdout.
     bool launched;
 };
