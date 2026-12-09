@@ -17,16 +17,6 @@
 // hooks, no log and nothing to tell (ORD-253's amendment to rule 3). Each names the chunk
 // that ports it.
 
-// Chunk 9: no log is open.
-void sessions_log_debug(const char *format, ...) {
-    (void)format;
-}
-
-// Chunk 9: no log is open.
-bool sessions_log_enabled(void) {
-    return false;
-}
-
 // Chunk 9: no config file has been loaded.
 void sessions_config_files(const struct sessions_core *core, struct buf *out) {
     (void)core;
@@ -131,10 +121,6 @@ void sessions_needs_window_status_seen(struct sessions_core *core) {
 }
 
 // --- Chunk 9: the log ------------------------------------------------------------------------------
-
-void sessions_log_fatalx(str text) {
-    fault("sessions_log_fatalx: unported (chunk 9): %.*s", (int)text.len, text.ptr);
-}
 
 void sessions_server_clear_marked(struct sessions_core *core) {
     (void)core;
