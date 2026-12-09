@@ -519,7 +519,11 @@ static void menu_check(const struct sessions_core *core, uint32_t client, const 
                        uint32_t nx, struct sessions_visible_ranges *out) {
     (void)core;
     (void)client;
-    const struct sessions_menu_data *md = data;
+    sessions_menu_data_check(data, px, py, nx, out);
+}
+
+void sessions_menu_data_check(const struct sessions_menu_data *md, uint32_t px, uint32_t py, uint32_t nx,
+                              struct sessions_visible_ranges *out) {
     sessions_overlay_range(md->px, md->py, md->menu.width + 4, (uint32_t)md->menu.count + 2, px, py, nx, out);
 }
 
@@ -541,7 +545,10 @@ static void menu_format_draw(void *arg, struct sessions_screen_write *w, struct 
 
 // Draws it (menu_draw_cb).
 static void menu_draw(struct sessions_core *core, uint32_t client, void *data) {
-    struct sessions_menu_data *md = data;
+    sessions_menu_data_draw(core, client, data);
+}
+
+void sessions_menu_data_draw(struct sessions_core *core, uint32_t client, struct sessions_menu_data *md) {
     menu_reapply_styles(core, client, md);
     if (!md->has_screen) {
         return;
@@ -674,17 +681,34 @@ static enum sessions_box_lines menu_border_lines(const struct sessions_core *cor
     }
 }
 
+bool sessions_menu_prepare(struct sessions_core *core, uint32_t client, struct sessions_menu_data *md,
+                           struct sessions_menu *menu, uint32_t flags, int32_t starting_choice, uint32_t px,
+                           uint32_t py, enum sessions_box_lines lines) {
+    const struct sessions_client *c = sessions_core_client(core, client);
+    uint32_t sx = c == nullptr ? 0 : c->tty->sx;
+    uint32_t sy = c == nullptr ? 0 : c->tty->sy;
+    lines = menu_border_lines(core, client, lines);
+    if (!sessions_menu_data_init(md, menu, flags, starting_choice, px, py, sx, sy, lines)) {
+        return false;
+    }
+    uint32_t w = md->menu.width + 4;
+    uint32_t h = (uint32_t)md->menu.count + 2;
+    sessions_screen_init(&md->screen, core->a, w, h, 0);
+    if ((flags & SESSIONS_MENU_NOMOUSE) == 0) {
+        md->screen.mode |= SESSIONS_MODE_MOUSE_ALL | SESSIONS_MODE_MOUSE_BUTTON;
+    }
+    md->screen.mode &= ~SESSIONS_MODE_CURSOR;
+    md->has_screen = true;
+    return true;
+}
+
 bool sessions_menu_display(struct sessions_core *core, uint32_t client, struct sessions_menu *menu, uint32_t flags,
                            int32_t starting_choice, const uint64_t *item, uint32_t px, uint32_t py,
                            enum sessions_box_lines lines, struct sessions_menu_styles *styles,
                            struct sessions_origin *origin, sessions_menu_choice *cb, void *cb_data,
                            sessions_menu_choice_drop *cb_drop) {
-    const struct sessions_client *c = sessions_core_client(core, client);
-    uint32_t sx = c == nullptr ? 0 : c->tty->sx;
-    uint32_t sy = c == nullptr ? 0 : c->tty->sy;
-    lines = menu_border_lines(core, client, lines);
     struct sessions_menu_data *md = ALLOC(core->a, struct sessions_menu_data, 1);
-    if (!sessions_menu_data_init(md, menu, flags, starting_choice, px, py, sx, sy, lines)) {
+    if (!sessions_menu_prepare(core, client, md, menu, flags, starting_choice, px, py, lines)) {
         ALLOC_DROP(core->a, md, 1);
         if (styles != nullptr) {
             sessions_menu_styles_drop(styles);
@@ -697,14 +721,6 @@ bool sessions_menu_display(struct sessions_core *core, uint32_t client, struct s
         }
         return false;
     }
-    uint32_t w = md->menu.width + 4;
-    uint32_t h = (uint32_t)md->menu.count + 2;
-    sessions_screen_init(&md->screen, core->a, w, h, 0);
-    if ((flags & SESSIONS_MENU_NOMOUSE) == 0) {
-        md->screen.mode |= SESSIONS_MODE_MOUSE_ALL | SESSIONS_MODE_MOUSE_BUTTON;
-    }
-    md->screen.mode &= ~SESSIONS_MODE_CURSOR;
-    md->has_screen = true;
     if (item != nullptr) {
         md->has_item = true;
         md->item = *item;
