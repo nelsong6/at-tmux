@@ -28,6 +28,7 @@
 struct sessions_core;
 struct sessions_item;
 struct sessions_actions;
+struct sessions_pane;
 struct sessions_registry;
 
 // --- The hand-over ----------------------------------------------------------------------------------
@@ -486,6 +487,11 @@ struct sessions_client_record {
 void sessions_client_record_init(struct sessions_client_record *rec, struct allocator *a);
 void sessions_client_record_drop(struct sessions_client_record *rec);
 void sessions_client_record_write(const struct sessions_client_record *rec, struct buf *w);
+// A native pane's part of its record (native.h, ORD-490): its flags, its connection's client and
+// each stored picture. Read into pane, a record from before has none and leaves it not native; a
+// picture that can't be kept again is passed over, as a store would be. False if it is short.
+void sessions_upgrade_save_native(struct buf *o, const struct sessions_pane *wp);
+bool sessions_upgrade_restore_native(struct sessions_core *core, struct sessions_wire_reader *o, uint32_t pane);
 // False with the reader's error set if it doesn't read, or holds a control client's record.
 bool sessions_client_record_read(struct sessions_wire_reader *r, struct sessions_client_record *rec);
 // A client's record, its connection copied into the new build (upgrade_save_client); the client

@@ -14,10 +14,12 @@
 #include "sessions/objects.h"
 #include "sessions/proto.h"
 #include "sessions/registry.h"
+#include "sessions/restore.h"
 #include "sessions/screen.h"
 #include "sessions/server.h"
 #include "sessions/spawn.h"
 #include "sessions/utf8.h"
+#include "sessions/wire.h"
 
 #include <platform/ipc.h>
 #include <platform/reactor.h>
@@ -454,6 +456,61 @@ TEST(a_native_program_places_its_pictures_on_its_pane) {
     sessions_native_stop(f.core, sessions_core_pane(f.core, 0), false);
     EXPECT_EQ(sessions_core_pane(f.core, 0)->native_images.len, 0);
     fake_drop(&f);
+}
+
+TEST(a_native_panes_state_and_pictures_are_carried_by_the_move) {
+    struct sessions_core *core = native_world();
+    struct allocator *a = core->a;
+    struct sessions_pane *p = sessions_core_pane(core, 0);
+    p->has_native_client = true;
+    p->native_client = 5;
+    p->native_title_set = true;
+    struct lang_image_store *store = red_picture(a, 7, 4, 2, 2, 1);
+    str why = STR("");
+    CHECK(sessions_native_image_store(a, &p->native_images, store, &why));
+    lang_free(a, &lang_image_store_desc, store);
+    struct buf w;
+    buf_init(&w, a);
+    sessions_upgrade_save_native(&w, p);
+
+    // The new build's pane, before its record is read.
+    sessions_native_images_drop(a, &p->native_images);
+    p->native = false;
+    p->native_running = false;
+    p->has_native_client = false;
+    p->native_client = 0;
+    p->native_title_set = false;
+    struct sessions_wire_reader r = sessions_wire_reader_init(buf_str(&w));
+    CHECK(sessions_upgrade_restore_native(core, &r, 0));
+    CHECK_EQ(sessions_wire_left(&r), 0);
+    p = sessions_core_pane(core, 0);
+    EXPECT(p->native && p->native_running && p->has_native_client && p->native_title_set);
+    EXPECT_EQ(p->native_client, 5);
+    CHECK_EQ(p->native_images.len, 1);
+    const struct sessions_native_image *im = &p->native_images.items[0];
+    EXPECT_EQ(im->id, 7);
+    EXPECT_EQ(im->width, 4);
+    EXPECT_EQ(im->height, 2);
+    EXPECT_EQ(im->cols, 2);
+    EXPECT_EQ(im->bpp, 4);
+    EXPECT_EQ(im->pixels.len, 32);
+
+    // A record from a build before native panes has none: the pane stays as it was.
+    sessions_native_images_drop(a, &p->native_images);
+    p->native = false;
+    r = sessions_wire_reader_init(STR(""));
+    CHECK(sessions_upgrade_restore_native(core, &r, 0));
+    EXPECT(!sessions_core_pane(core, 0)->native);
+    // One cut short is refused.
+    buf_clear(&w);
+    sessions_wire_put_u32(&w, 1);
+    sessions_wire_put_u32(&w, 0);
+    sessions_wire_put_u32(&w, 2);
+    r = sessions_wire_reader_init(buf_str(&w));
+    EXPECT(!sessions_upgrade_restore_native(core, &r, 0));
+
+    buf_drop(&w);
+    sessions_core_drop(core);
 }
 
 TEST(a_connection_that_isnt_a_running_native_panes_is_refused) {
