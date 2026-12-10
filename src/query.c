@@ -179,6 +179,7 @@ STATUS enum status sessions_query_pane_succeed(struct sessions_core *core, uint3
     struct platform_spawn spawn = {
         .run = platform_run_role,
         .role = words.count > 1 ? buf_str(&words.words[1]) : STR(""),
+        .build = sessions_words_build(&words),
         .args = args,
         .arg_count = nargs,
         .cwd = folder,

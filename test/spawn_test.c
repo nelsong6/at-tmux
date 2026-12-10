@@ -99,7 +99,28 @@ TEST(a_pane_with_no_program_runs_the_worlds_shell) {
     str own[] = {buf_str(&file), STR("shell"), STR("-c"), STR("x")};
     sessions_spawn_program_words(c, own, 4, &got);
     CHECK(words_are(&got, own, 4));
+    CHECK_STR_EQ(sessions_words_build(&got), platform_path_parent(buf_str(&file)));
     sessions_words_drop(&got);
+
+    // Another build's file first (an update's new build) is a role call too, started from that
+    // build's folder, never a line for the world's shell (kb c-world-move-not-through-sessions).
+    struct buf next;
+    buf_init(&next, a);
+    struct buf folder;
+    buf_init(&folder, a);
+    platform_temp_dir(&folder);
+    platform_path_join(&next, buf_str(&folder), platform_path_file_name(buf_str(&file)));
+    str other[] = {buf_str(&next), STR("zoxide"), STR("--serve")};
+    sessions_spawn_program_words(c, other, 3, &got);
+    CHECK(words_are(&got, other, 3));
+    CHECK_STR_EQ(sessions_words_build(&got), buf_str(&folder));
+    sessions_words_drop(&got);
+    // A person's line runs in this build's shell.
+    sessions_spawn_program_words(c, several, 3, &got);
+    CHECK_STR_EQ(sessions_words_build(&got), platform_path_parent(buf_str(&file)));
+    sessions_words_drop(&got);
+    buf_drop(&folder);
+    buf_drop(&next);
     buf_drop(&file);
     sessions_core_drop(c);
 }

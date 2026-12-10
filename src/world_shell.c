@@ -13,6 +13,10 @@ void sessions_words_drop(struct sessions_words *w) {
     *w = (struct sessions_words){0};
 }
 
+str sessions_words_build(const struct sessions_words *w) {
+    return w->count == 0 ? STR("") : platform_role_build(buf_str(&w->words[0]));
+}
+
 void sessions_shell_file(struct buf *out) {
     platform_world_file(out);
 }

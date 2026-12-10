@@ -25,6 +25,10 @@ struct sessions_words {
 };
 
 void sessions_words_drop(struct sessions_words *w);
+// The build a role call's words start from (struct platform_spawn's build): the folder of the
+// world's file first, of any build (an update's new one: kb c-world-move-not-through-sessions);
+// empty, the world's current build.
+str sessions_words_build(const struct sessions_words *w);
 
 // The world's file, every role's executable, appended to out.
 void sessions_shell_file(struct buf *out);

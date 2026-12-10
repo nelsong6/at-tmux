@@ -110,13 +110,14 @@ static void spawn_join(const str *words, size_t count, struct buf *out) {
     }
 }
 
-// Several words as a role call: as they are when the world's file is first, else their line in the
-// world's shell.
+// Several words as a role call: as they are when the world's file is first, this build's or
+// another's by its path (started straight from that build, never through a shell: kb
+// c-world-move-not-through-sessions), else their line in the world's shell.
 static void spawn_role_words(struct allocator *a, const str *words, size_t count, struct sessions_words *out) {
     struct buf file;
     buf_init(&file, a);
     sessions_shell_file(&file);
-    if (count >= 2 && str_eq(words[0], buf_str(&file))) {
+    if (count >= 2 && (str_eq(words[0], buf_str(&file)) || platform_role_build(words[0]).len != 0)) {
         spawn_words_from(a, words, count, out);
     } else {
         struct buf line;
@@ -302,6 +303,7 @@ static bool spawn_start(struct sessions_core *core, uint32_t new_wp, struct sess
     struct platform_spawn spawn = {
         .run = platform_run_role,
         .role = words.count > 1 ? buf_str(&words.words[1]) : STR(""),
+        .build = sessions_words_build(&words),
         .args = args,
         .arg_count = nargs,
         .cwd = buf_str(&folder),

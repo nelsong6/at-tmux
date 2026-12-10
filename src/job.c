@@ -273,6 +273,7 @@ bool sessions_job_run(struct sessions_core *core, const struct sessions_job_run 
     struct platform_spawn spawn = {
         .run = platform_run_role,
         .role = words.count > 1 ? buf_str(&words.words[1]) : STR(""),
+        .build = sessions_words_build(&words),
         .args = args,
         .arg_count = nargs,
         .cwd = cwd,

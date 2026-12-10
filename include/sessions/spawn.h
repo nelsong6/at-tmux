@@ -70,8 +70,8 @@ STATUS enum status sessions_spawn_keep_alive_window(struct sessions_core *core, 
 
 // The words a program starts from, as a role call: the world's file, the role, its arguments. None
 // is the world's shell; one word a role's words (the registry's pane_line) or the line in the
-// world's shell; several the world's own when its file is first, else their line in the world's
-// shell.
+// world's shell; several the world's own when its file is first (this build's, or another's by its
+// path, which starts from that build: sessions_words_build), else their line in the world's shell.
 void sessions_spawn_program_words(const struct sessions_core *core, const str *words, size_t count,
                                   struct sessions_words *out);
 // The folder a program starts in, appended to out: its own (nullptr: "."), else home, else the root
