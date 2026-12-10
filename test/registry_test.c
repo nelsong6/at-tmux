@@ -33,7 +33,7 @@ static const struct sessions_command_entry FOREIGN = {
 
 static const struct sessions_command_entry MOVE = {
     .piece = "move",
-    .noun = "ordos",
+    .noun = "ix",
     .verb = "move",
     .usage = "",
     .target = SESSIONS_TARGET_NONE,
@@ -58,7 +58,7 @@ TEST(a_shared_noun_takes_any_piece) {
     struct sessions_registry r;
     sessions_registry_init(&r, alloc_heap());
     struct error err;
-    sessions_registry_share_noun(&r, STR("ordos"));
+    sessions_registry_share_noun(&r, STR("ix"));
     CHECK_EQ(sessions_registry_command(&r, STR("move"), &MOVE, &err), status_ok);
     sessions_registry_drop(&r);
 }

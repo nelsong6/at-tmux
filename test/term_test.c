@@ -66,7 +66,7 @@ static int32_t term_builtin(struct sessions_term *term, const char *const *overr
                             const char *const *features, size_t nf) {
     struct platform_buf_list caps;
     platform_buf_list_init(&caps, alloc_heap());
-    sessions_term_read_list(STR("ordos-256color"), &caps);
+    sessions_term_read_list(STR("ix-256color"), &caps);
     struct platform_buf_list o;
     platform_buf_list_init(&o, alloc_heap());
     for (size_t i = 0; i < no; i++) {
@@ -81,7 +81,7 @@ static int32_t term_builtin(struct sessions_term *term, const char *const *overr
     int32_t feat = 0;
     struct error err;
     enum status st =
-        sessions_term_create(term, alloc_heap(), STR("ordos-256color"), &caps, &feat, &opts, STR("client-1"), &err);
+        sessions_term_create(term, alloc_heap(), STR("ix-256color"), &caps, &feat, &opts, STR("client-1"), &err);
     platform_buf_list_drop(&f);
     platform_buf_list_drop(&o);
     platform_buf_list_drop(&caps);
@@ -156,13 +156,13 @@ TEST(the_builtin_terminal_is_described) {
 }
 
 TEST(overrides_and_features_apply_by_pattern) {
-    const char *const overrides[] = {"ordos*:Ms=\\E]52;%p1%s;%p2%s\\a:am@:Bidi=x"};
+    const char *const overrides[] = {"ix*:Ms=\\E]52;%p1%s;%p2%s\\a:am@:Bidi=x"};
     // Windows matches terminal-features by part of the name, elsewhere by fnmatch.
 #ifdef _WIN32
-    const char *const features[] = {"ordos:sixel:margins"};
+    const char *const features[] = {"ix:sixel:margins"};
     bool windows = true;
 #else
-    const char *const features[] = {"ordos*:sixel:margins"};
+    const char *const features[] = {"ix*:sixel:margins"};
     bool windows = false;
 #endif
     struct sessions_term term;

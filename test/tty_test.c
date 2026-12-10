@@ -18,7 +18,7 @@
 #include "vt/utf8.h"
 
 // A core with one session s, its tab w with pane 0, and client-1 attached to it, its terminal
-// opened as ordos-256color.
+// opened as ix-256color.
 static struct sessions_core *opened(uint32_t *client) {
     struct sessions_core *core = world_core();
     uint32_t s = world_session(core, 0, "s", 0);
@@ -31,7 +31,7 @@ static struct sessions_core *opened(uint32_t *client) {
     c->tty->sx = 80;
     c->tty->sy = 24;
     sessions_core_session(core, s)->attached++;
-    buf_put(&c->term_name, STR("ordos-256color"));
+    buf_put(&c->term_name, STR("ix-256color"));
     struct error err;
     if (sessions_tty_open(core, id, &err) != status_ok) {
         fault("open: %.*s", (int)error_text(&err).len, error_text(&err).ptr);

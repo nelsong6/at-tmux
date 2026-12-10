@@ -553,7 +553,7 @@ static bool connected_client(struct sessions_core *core, const char *name, struc
                              struct platform_stream *far, uint32_t *client) {
     struct buf label;
     buf_init(&label, core->a);
-    buf_format(&label, "ordos-s10-%s-%u", name, platform_process_id());
+    buf_format(&label, "ix-s10-%s-%u", name, platform_process_id());
     struct error err;
     struct platform_queue *q = platform_reactor_sender(core->reactor);
     enum status st = platform_listener_listen(buf_str(&label), q, listener, &err);

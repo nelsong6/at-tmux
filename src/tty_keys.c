@@ -1168,7 +1168,7 @@ static enum sessions_tty_parse tty_keys_extended_device_attributes(struct sessio
         const char *start;
         const char *name;
     } known[] = {
-        {"iTerm2 ", "iTerm2"}, {"tmux ", "tmux"},   {"ordos ", "ordos"}, {"XTerm(", "XTerm"},
+        {"iTerm2 ", "iTerm2"}, {"tmux ", "tmux"},   {"ix ", "ix"},       {"XTerm(", "XTerm"},
         {"mintty ", "mintty"}, {"foot(", "foot"},   {"Rio ", "Rio"},     {"at-terminal ", "Rio"},
     };
     for (size_t j = 0; j < sizeof known / sizeof known[0]; j++) {

@@ -144,7 +144,7 @@ void sessions_handover_platform_clear(struct sessions_handover_state *h);
 #define SESSIONS_SET_AMBIENCE_EFFECT_OPTION "@ambience-effect"
 // The wait-for channel signalled while the restore has ended (home-sync waits on it at sign-in);
 // latched, so a wait after it returns at once, until a restore runs again.
-#define SESSIONS_SET_RESTORED_CHANNEL "ordos-restored"
+#define SESSIONS_SET_RESTORED_CHANNEL "ix-restored"
 // How often the hold looks at its ready file, in milliseconds.
 #define SESSIONS_SET_READY_EVERY_MS 2000u
 

@@ -433,7 +433,7 @@ bool sessions_client_check_nested(const struct sessions_core *core, uint32_t cli
     if (c == nullptr) {
         return false;
     }
-    const struct sessions_environment_entry *e = sessions_environment_find(c->environment, STR("ORDOS"));
+    const struct sessions_environment_entry *e = sessions_environment_find(c->environment, STR("IX"));
     if (e == nullptr || !e->has_value || e->value.len == 0 || c->ttyname.len == 0) {
         return false;
     }
