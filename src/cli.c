@@ -597,7 +597,8 @@ static int32_t cli_open_errno(str path) {
 // The server writes a file through this client (file_write_open): stdout, stderr or a path,
 // told back as ready or why not.
 static void cli_write_open(struct cli_client *c, str data) {
-    struct sessions_proto_file_open m;
+    struct sessions_proto_file_open m = {0};
+    buf_init(&m.path, alloc_heap());
     if (!sessions_proto_file_open_decode(data, true, &m)) {
         sessions_log_fatalx(STR("bad MSG_WRITE_OPEN size"));
     }
@@ -713,7 +714,8 @@ static void cli_read_stdin(void *arg) {
 // The server reads a file or stdin through this client (file_read_open): a file is sent whole,
 // then done; stdin as it comes, on a thread, since it may never end.
 static void cli_read_open(struct cli_client *c, str data) {
-    struct sessions_proto_file_open m;
+    struct sessions_proto_file_open m = {0};
+    buf_init(&m.path, alloc_heap());
     if (!sessions_proto_file_open_decode(data, false, &m)) {
         sessions_log_fatalx(STR("bad MSG_READ_OPEN size"));
     }
