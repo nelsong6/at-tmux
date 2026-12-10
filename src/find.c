@@ -1160,7 +1160,7 @@ enum status sessions_find_target(const struct sessions_core *core, struct sessio
         if (item->has_client && sessions_find_inside_pane(core, item->client, &p) && find_from_pane(core, p, out)) {
             return status_ok;
         }
-        return find_fail(item, flags, false, out, err, "no caller pane");
+        return find_fail(item, flags, true, out, err, "no caller pane");
     }
     if (str_eq(t, STR("=")) || str_eq(t, STR("{mouse}"))) {
         struct sessions_mouse m =
@@ -1359,6 +1359,13 @@ enum status sessions_find_resolve(const struct sessions_core *core, struct sessi
                 has_text = true;
                 break;
             case SESSIONS_CALLER_NO_PANE:
+                // What may find nothing (a query) finds nothing: the record of a caller in no
+                // pane has no pane, not the current one's.
+                if ((flags & SESSIONS_FIND_CANFAIL) != 0) {
+                    buf_drop(&text);
+                    *out = (struct sessions_found){0};
+                    return status_ok;
+                }
                 break;
             case SESSIONS_CALLER_NOT_HERE:
                 buf_put(&text, STR("{caller}"));
