@@ -17,6 +17,7 @@
 #include "sessions/format.h"
 #include "sessions/key_bindings.h"
 #include "sessions/registry.h"
+#include "sessions/restore.h"
 #include "sessions/server.h"
 #include "sessions/session.h"
 #include "sessions/tab.h"
@@ -98,6 +99,8 @@ enum status sessions_commands_register_s7c(struct sessions_registry *r, struct e
     // ix is a noun several pieces add verbs to.
     sessions_registry_share_noun(r, STR("ix"));
     sessions_channel_register_waiter(r);
+    // The session set's menus and steps end in handlers of its own.
+    sessions_restore_register(r);
     return commands_register_list(r, commands_s7c_entries, sizeof commands_s7c_entries / sizeof commands_s7c_entries[0],
                                   err);
 }

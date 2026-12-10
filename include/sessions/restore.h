@@ -1,18 +1,394 @@
 // Restore: the session set and the hand-over (session-set.c, handover.c).
 //
-// Chunk 17 ports this area; chunk 3 declared what the registry holds.
+// The session set (session_set.c): a server whose global option @session-set-dir names a folder
+// keeps live/<socket>.set there, everything needed to rebuild its sessions, tabs and panes after a
+// reboot or a crash, written whenever something it holds changes. The snapshot an earlier server
+// of the same name left is the previous set, offered to the first client to attach; a restore is a
+// job of steps, one a tab, each typed requests run off the global queue. closed-windows keeps the
+// tabs destroyed, for `tab reopen`.
+//
+// The hand-over (handover.c): the part each piece writes into the move to a new build, the
+// process state the move keeps beside the parts' bytes, and the time the encoding carries (the
+// rest of the encoding is wire.h's).
 #ifndef SESSIONS_RESTORE_H
 #define SESSIONS_RESTORE_H
 
 #include "base.h"
+#include "language.h"
+#include "platform.h"
 
-// One part of what the move carries to the new build, a piece's (handover.rs's HandoverPart).
-struct sessions_handover_part;
+#include "sessions/command.h"
+#include "sessions/key_bindings.h"
+#include "sessions/registry.h"
+#include "sessions/wire.h"
+
 struct sessions_core;
 struct sessions_item;
 struct sessions_actions;
+struct sessions_registry;
 
-// --- Unported (chunk 17) ------------------------------------------------------------------------
+// --- The hand-over ----------------------------------------------------------------------------------
+
+// One piece's part of the move (struct handover_part). The old build's calls come first (busy,
+// prepare, quiesce, save, then resume or failed if the move doesn't happen); the new build's after
+// (restore, adopt, start once the old build has gone, moved once everything is up). Every call is
+// optional but save and restore; each gets the part's self.
+struct sessions_handover_part {
+    // "sessions", "roles".
+    const char *name;
+    // The version this build writes, and the oldest it reads.
+    uint32_t version;
+    uint32_t oldest;
+    // Restoring from nothing is allowed.
+    bool may_start_empty;
+    void *self;
+    // What would be lost if the move happened now, appended to why: true if anything.
+    bool (*busy)(const struct sessions_core *core, void *self, struct buf *why);
+    // Before the new build starts.
+    STATUS enum status (*prepare)(struct sessions_core *core, void *self, struct error *err);
+    // Stop taking input.
+    STATUS enum status (*quiesce)(struct sessions_core *core, void *self, struct error *err);
+    STATUS enum status (*save)(struct sessions_core *core, void *self, struct buf *w, struct error *err);
+    // The move failed: tell whoever waits.
+    void (*failed)(struct sessions_core *core, void *self, str cause);
+    STATUS enum status (*restore)(struct sessions_core *core, void *self, struct sessions_wire_reader *r,
+                                  uint32_t version, struct error *err);
+    // Hold what must outlive the old build.
+    STATUS enum status (*adopt)(struct sessions_core *core, void *self, struct error *err);
+    // The old build has gone.
+    void (*start)(struct sessions_core *core, void *self);
+    // Everything is up.
+    void (*moved)(struct sessions_core *core, void *self);
+    // The move failed: carry on.
+    void (*resume)(struct sessions_core *core, void *self);
+};
+
+// What a short or malformed read says.
+#define SESSIONS_HANDOVER_SHORT "the hand-over is short or malformed"
+
+// A time as seconds and microseconds since the epoch (upw_time), from nanoseconds since the epoch;
+// none (has false, or before the epoch) as zero, tmux's unset timeval.
+void sessions_wire_put_time(struct buf *w, bool has, int64_t ns);
+// The same read back (upr_time): false for zero.
+bool sessions_wire_get_time(struct sessions_wire_reader *r, int64_t *ns);
+
+// The new build's process, which the platform copies handles into (struct handover_child). On Linux
+// and macOS the new build is started from this one after the parts are saved and inherits every
+// descriptor at the same number: a part lists each it hands over with sessions_handover_keep_fd.
+struct sessions_handover_child {
+    bool has_pid;
+    uint32_t pid;
+    // Its process handle on Windows, as the platform gives it.
+    bool has_process;
+    uint64_t process;
+};
+
+// handover.c's process state: what one build hands the next beside the parts' bytes.
+struct sessions_handover_state {
+    // The new build being handed to, while a move saves.
+    struct sessions_handover_child child;
+    // The descriptors the new build inherits at the same number (Unix).
+    int32_t *kept_fds;
+    size_t kept_len;
+    size_t kept_cap;
+    // The records the platform keeps across a move (the names port, the jobs not yet told, the
+    // ended processes): names[i]'s value is values[i].
+    struct platform_buf_list platform_names;
+    struct platform_buf_list platform_values;
+};
+
+void sessions_handover_state_init(struct sessions_handover_state *h, struct allocator *a);
+void sessions_handover_state_drop(struct allocator *a, struct sessions_handover_state *h);
+void sessions_handover_keep_fd(struct allocator *a, struct sessions_handover_state *h, int32_t fd);
+void sessions_handover_kept_reset(struct sessions_handover_state *h);
+// A platform record by name; false for none.
+bool sessions_handover_platform_get(const struct sessions_handover_state *h, str name, str *value);
+void sessions_handover_platform_set(struct sessions_handover_state *h, str name, str value);
+void sessions_handover_platform_remove(struct sessions_handover_state *h, str name);
+
+// --- The session set's snapshot ---------------------------------------------------------------------
+
+#define SESSIONS_SET_CLOSED_MAX 25
+#define SESSIONS_SET_ARCHIVE_MAX 50
+#define SESSIONS_SET_VERSION "tmux-session-set 3"
+#define SESSIONS_SET_VERSION_2 "tmux-session-set 2"
+#define SESSIONS_SET_VERSION_1 "tmux-session-set 1"
+
+// Where a snapshot's marks, effect and panes are in a window line, and in a closed-windows line;
+// each pane is a folder, session, program and start command. Version 2 had no effect field;
+// version 1 no marks or effect before the panes, and no start command.
+#define SESSIONS_SET_WINDOW_MARKS 11u
+#define SESSIONS_SET_WINDOW_EFFECT 12u
+#define SESSIONS_SET_WINDOW_PANES 13u
+#define SESSIONS_SET_CLOSED_MARKS 8u
+#define SESSIONS_SET_CLOSED_EFFECT 9u
+#define SESSIONS_SET_CLOSED_PANES 10u
+#define SESSIONS_SET_PANE_FIELDS 4u
+
+// A tab's place in its session, and its flags in the reopen line.
+#define SESSIONS_SET_CURRENT 0x1u
+#define SESSIONS_SET_LAST 0x2u
+#define SESSIONS_SET_AUTONAME 0x1u
+#define SESSIONS_SET_ZOOMED 0x2u
+
+// The ambience effect's tab option (ATT-43), saved in a field of its own.
+#define SESSIONS_SET_AMBIENCE_EFFECT_OPTION "@ambience-effect"
+// The wait-for channel signalled while the restore has ended (home-sync waits on it at sign-in);
+// latched, so a wait after it returns at once, until a restore runs again.
+#define SESSIONS_SET_RESTORED_CHANNEL "ordos-restored"
+// How often the hold looks at its ready file, in milliseconds.
+#define SESSIONS_SET_READY_EVERY_MS 2000u
+
+// The set's timers (SESSIONS_SOURCE_TIMER kinds): write the snapshot, look up what each pane
+// runs, the restore's next step, look at the ready file, offer the previous set.
+#define SESSIONS_TIMER_SET_FLUSH 20
+#define SESSIONS_TIMER_SET_PROGRAMS 21
+#define SESSIONS_TIMER_SET_STEP 22
+#define SESSIONS_TIMER_SET_READY 23
+#define SESSIONS_TIMER_SET_OFFER 24
+
+// The handlers a reopen's actions end with, and the wait's and the offer's menus run.
+#define SESSIONS_SET_REOPEN_SELECT "session-set-reopen-select"
+#define SESSIONS_SET_WAIT_RESTORE_NOW "session-set-restore-now"
+#define SESSIONS_SET_WAIT_KEEP "session-set-keep-waiting"
+#define SESSIONS_SET_OFFER_RESTORE "session-set-restore"
+#define SESSIONS_SET_OFFER_FRESH "session-set-start-fresh"
+
+// A snapshot read back (struct ss_snap): its header and its window lines, split into fields.
+struct sessions_set_snap {
+    int64_t start;
+    int64_t pid;
+    int64_t seen;
+    int64_t closed;
+    int64_t stopped;
+    int64_t restoring;
+    struct buf attached;
+    struct buf socket;
+    struct platform_buf_list *windows;
+    size_t nwindows;
+    size_t windows_cap;
+};
+
+void sessions_set_snap_init(struct sessions_set_snap *snap, struct allocator *a);
+void sessions_set_snap_drop(struct sessions_set_snap *snap);
+// ss_snap_read's parse into snap (initialised): false if the text is not a snapshot. A version 2
+// snapshot reads as one whose tabs have no effect, a version 1 one as one whose panes come back as
+// agents or shells.
+bool sessions_set_parse_snap(str data, struct sessions_set_snap *snap);
+
+// strtoll(s, NULL, 10): leading spaces, a sign, then digits; 0 when none.
+int64_t sessions_set_strtoll(str s);
+// ss_field: a field appended to out after a tab, with tabs, newlines, returns and backslashes
+// escaped; none is empty.
+void sessions_set_field(struct buf *out, const str *s);
+// ss_unfield: field's escapes undone, appended to out.
+void sessions_set_unfield(str s, struct buf *out);
+// ss_split: a line's fields, appended to out.
+void sessions_set_split(str line, struct platform_buf_list *out);
+// ss_fields_ok: is n a good field count for a window line (marks at marks) of a version?
+bool sessions_set_fields_ok(size_t n, size_t marks, int32_t version);
+// ss_closed_read's parse: closed-windows' lines, newest first, without its version line, appended
+// to out. One with no version line is version 1's.
+void sessions_set_parse_closed(str data, struct buf *out);
+// The closed-windows body old with line (a reopen line, its fields after a tab) on top, at time,
+// keeping SESSIONS_SET_CLOSED_MAX lines in all, appended to out.
+void sessions_set_closed_push(str old, int64_t time, str line, struct buf *out);
+// ss_prune: keeps the newest SESSIONS_SET_ARCHIVE_MAX snapshots in archive (newest by modification
+// time, then by name, last first).
+void sessions_set_prune(str archive);
+
+// ss_program_name: a program's name from its path: the file name without ".exe", appended to out.
+void sessions_set_program_name(str path, struct buf *out);
+// ss_line_program: the program a command line starts: its first word, without quotes or path.
+void sessions_set_line_program(str line, struct buf *out);
+// What resumes an agent's session by its saved ID (Claude's through the world's own fzt-automate
+// role, Codex's as codex:<id> through codex), as a new program from a; nullptr for no ID.
+struct lang_program *sessions_set_resume_program(struct allocator *a, str id);
+// ss_add_program: a pane's program in folder, as a new program from a: its agent resumed, else its
+// start command rerun (one word goes to the shell), else the shell. *rerun says whether it reruns
+// a start command.
+struct lang_program *sessions_set_pane_program(struct allocator *a, str folder, str id, str start, bool *rerun);
+// ss_add_marks and ss_add_effect: a tab's saved marks (name=value lines) and effect as options.
+void sessions_set_tab_options(struct allocator *a, str marks, str effect, struct lang_pairs *out);
+// ss_marks_relaunch: do a tab's saved marks say remain-on-exit relaunch?
+bool sessions_set_marks_relaunch(str marks);
+
+// The tab a restore's step makes: its session, name, index and how many panes.
+struct sessions_set_step_window {
+    struct buf session;
+    struct buf name;
+    uint32_t idx;
+    uint32_t panes;
+};
+
+// The pane a step or a reopen makes active, by its place in its tab (`pane select`, then
+// `pane resize -Z` if it was zoomed); no idx is the session's current tab.
+struct sessions_set_select {
+    struct buf session;
+    bool has_idx;
+    uint32_t idx;
+    uint32_t pane;
+    bool zoomed;
+};
+
+// One step of a restore (struct ss_step): its requests (request actions), the tab it makes if it
+// makes one, and the pane to make active once they have run.
+struct sessions_set_step {
+    struct sessions_actions requests;
+    bool has_window;
+    struct sessions_set_step_window window;
+    bool has_select;
+    struct sessions_set_select select;
+};
+
+struct sessions_set_steps {
+    struct sessions_set_step *items;
+    size_t len;
+    size_t cap;
+};
+
+void sessions_set_steps_drop(struct allocator *a, struct sessions_set_steps *steps);
+
+// What a restore makes: its steps, the sessions it makes and the session to show.
+struct sessions_set_plan {
+    struct sessions_set_steps steps;
+    struct platform_buf_list made;
+    bool has_show;
+    struct buf show;
+};
+
+void sessions_set_plan_drop(struct allocator *a, struct sessions_set_plan *plan);
+// The sessions a snapshot saved, in the order of their tabs, primary first, appended to out.
+void sessions_set_snap_sessions(const struct sessions_set_snap *snap, struct platform_buf_list *out);
+// Whether a session name is taken, for sessions_set_plan_make.
+typedef bool sessions_set_taken(const void *arg, str name);
+// ss_restore: the steps that rebuild the n saved servers in snaps beside this server's sessions,
+// shown on client (nullptr: none), into plan (zeroed). A name taken gets "-2" and up; each
+// snapshot's primary session is made first. replace (nullptr: none) is a session (a lone shell)
+// that goes once the set is made: it steps aside first as aside so the set's sessions keep their
+// names, and a replace named primary stays as that if the set has no primary.
+void sessions_set_plan_make(struct allocator *a, const struct sessions_set_snap *snaps, size_t n,
+                            sessions_set_taken *taken, const void *arg, const str *replace, str aside,
+                            const str *client, uint32_t base, struct sessions_set_plan *plan);
+// The actions that bring back a closed-windows line's tab (its fields f), into out: indexes are its
+// session's tab indexes (nullptr if the session has gone).
+void sessions_set_reopen_requests(struct allocator *a, const struct platform_buf_list *f, const uint32_t *indexes,
+                                  size_t nindexes, bool has_session, uint32_t base, bool show,
+                                  struct sessions_actions *out);
+
+// How the server that saved a set ended, as the offer says it (struct ss_ended).
+struct sessions_set_ended {
+    const char *title;
+    const char *logged;
+    bool has_line;
+    struct buf line;
+    bool has_report;
+    struct buf report;
+};
+
+void sessions_set_ended_drop(struct sessions_set_ended *e);
+// ss_ended: how the server that saved a set lost while the PC stayed up ended, into e.
+void sessions_set_ended_make(struct allocator *a, enum sessions_ending_how how, const str *report, const str *crash,
+                             int64_t stopped, struct sessions_set_ended *e);
+// The offer's lines before Restore and Start fresh: how the server ended, when the set was saved
+// (when as "%I:%M %p", day as today, yesterday or "%A %b %d"), and its sessions with their tabs and
+// Claude panes, appended to out. "" is a separator.
+void sessions_set_offer_lines(const struct sessions_set_snap *snap, const struct sessions_set_ended *ended, str when,
+                              str day, struct platform_buf_list *out);
+
+// --- The session set's state ------------------------------------------------------------------------
+
+// A restore in progress (struct ss_job).
+struct sessions_set_job {
+    struct sessions_set_steps steps;
+    size_t next;
+    uint32_t total;
+    uint32_t done;
+    uint32_t failed;
+    struct buf failures;
+    // Programs that came back as shells.
+    struct buf shells;
+    struct platform_buf_list files;
+    struct sessions_set_snap *snaps;
+    size_t nsnaps;
+    // The command that started it, which waits for its end, and its client.
+    bool has_item;
+    uint64_t item;
+    bool has_item_client;
+    uint32_t item_client;
+    // Commands held while it runs (session_set_hold).
+    uint64_t *held;
+    size_t held_len;
+    size_t held_cap;
+    // Restoring the set offered.
+    bool previous;
+    // The session a restore with no offer replaces.
+    bool has_fresh;
+    struct buf fresh;
+};
+
+// session-set.c's globals, the wider fields first. Each has_X says whether X holds anything.
+struct sessions_set_state {
+    struct sessions_set_job *job;
+    int64_t held_since;
+    // What the server runs as it starts, held with the restore.
+    struct sessions_actions held_start;
+    struct buf attached;
+    struct buf show;
+    struct buf last_sessions;
+    struct buf job_last;
+    struct buf ready_path;
+    // The client that closed the wait, by name.
+    struct buf wait_dismissed;
+    // The client the old build was showing the offer on, by name, until it is shown here.
+    struct buf offer_carried;
+    // A reopen's active pane, for the reopen's own handler.
+    struct sessions_set_select reopen_select;
+    uint32_t wait_client;
+    uint32_t offer_client;
+    bool stopped;
+    bool pending;
+    bool written;
+    bool programs_pending;
+    bool set_aside;
+    bool new_server;
+    // The hold (AHT-206), and released with the restore not yet tried.
+    bool holding;
+    bool after_hold;
+    // The server's start commands ran.
+    bool started_seen;
+    bool has_attached;
+    bool has_show;
+    bool has_last_sessions;
+    bool has_job_last;
+    bool has_held_start;
+    bool has_ready_path;
+    bool has_wait_client;
+    bool has_wait_dismissed;
+    bool has_offer_client;
+    bool offer_pending;
+    // This server took over a running one (upgrade-server): the world wasn't lost, so it offers the
+    // previous set only where the old one was showing the offer.
+    bool upgraded;
+    bool has_offer_carried;
+    bool has_reopen_select;
+};
+
+// The restore and hand-over state: handover.c's process records and session-set.c's.
+struct sessions_restore_state {
+    struct sessions_handover_state handover;
+    struct sessions_set_state set;
+    // This build is taking a server over and hasn't started reading yet (server_upgrading).
+    bool upgrading;
+};
+
+struct sessions_restore_state *sessions_restore_state_new(struct allocator *a);
+// Frees the state (core.c, after the queue whose items may wait on a restore).
+void sessions_restore_state_free(struct allocator *a, struct sessions_restore_state *st);
+// The set's handlers (the offer's, the wait's and a reopen's), registered as the core's own.
+void sessions_restore_register(struct sessions_registry *r);
+
+// --- What the rest of the core calls ----------------------------------------------------------------
 
 // The set's timers fired, by kind (20 to 24); the restore stopped as the server ends
 // (session_set_stop); whether a command waiting for a restore runs now (session_set_hold: the
@@ -22,8 +398,7 @@ void sessions_restore_set_stop(struct sessions_core *core);
 STATUS enum status sessions_restore_set_hold(struct sessions_core *core, const struct sessions_item *item,
                                              uint32_t client, bool *wait, struct error *err);
 
-// What the move registers as its state (the server_restore field), appended to out; nothing with
-// none.
+// What the restore has done so far (#{server_restore}), appended to out; nothing with none.
 void sessions_restore_set_status(const struct sessions_core *core, struct buf *out);
 
 // The set's snapshot told: the last session closed, a tab gone, a pane's program wrote
@@ -31,12 +406,12 @@ void sessions_restore_set_status(const struct sessions_core *core, struct buf *o
 void sessions_restore_set_closed(struct sessions_core *core);
 void sessions_restore_set_tab_destroyed(struct sessions_core *core, uint32_t tab);
 void sessions_restore_set_output(struct sessions_core *core);
-// A move to a new build is under way (handover's in progress).
+// A move to a new build is under way (world_handing_over).
 bool sessions_restore_handing_over(const struct sessions_core *core);
 // The set's snapshot told something changed (session_set_changed).
 void sessions_restore_set_changed(struct sessions_core *core);
-// A set's program that couldn't start, its cause kept for the restore's report
-// (session_set_start_failed).
+// A pane's program couldn't start, so it is a shell (`tab new -R`): the restore says so at its end,
+// and a reopen now (session_set_start_failed).
 void sessions_restore_set_start_failed(struct sessions_core *core, str cause);
 
 // A client attached or resized: the set is offered soon, once the client is sized
@@ -45,6 +420,8 @@ void sessions_restore_set_offer_soon(struct sessions_core *core);
 
 // What the last restore this server ran did (session_set_restore_last); false for none.
 bool sessions_restore_set_last(const struct sessions_core *core, str *out);
+// Whether a restore is running (session_set_restoring).
+bool sessions_restore_set_restoring(const struct sessions_core *core);
 // Rebuilds the n saved servers paths name (snapshot files, relative to @session-set-dir) beside
 // this server's sessions, shown on client (nullptr: none), and returns; item (nullptr: none),
 // whose client is item_client, waits until the restore has ended (session_set_restore). Why not.
@@ -57,6 +434,26 @@ STATUS enum status sessions_restore_set_restore(struct sessions_core *core, cons
 STATUS enum status sessions_restore_set_reopen(struct sessions_core *core, bool show, struct sessions_actions *out,
                                                struct error *err);
 
+// session_set_started: run as the server starts, after programs.conf, with what it runs then
+// (start, taken): run after item, or held with the restore until @session-set-ready-file reads.
+void sessions_restore_set_started(struct sessions_core *core, const struct sessions_item *item,
+                                  struct sessions_actions *start);
+// session_set_queue_started: sessions_restore_set_started queued on the global queue, after
+// programs.conf, with what the server runs as it starts (taken).
+void sessions_restore_set_queue_started(struct sessions_core *core, struct sessions_actions *start);
+
+// ss_offer_try: rebuild the previous set after a reboot, or offer it on the first client that can
+// show it; while the hold lasts, show the wait instead.
+void sessions_restore_set_offer_try(struct sessions_core *core);
+// Whether client shows the offer: the hand-over carries it rather than wait on it.
+bool sessions_restore_set_offer_shown_on(const struct sessions_core *core, uint32_t client);
+// The name of the client showing the offer, for the hand-over to carry; false for none.
+bool sessions_restore_set_offer_carry(const struct sessions_core *core, str *name);
+// This server took over a running one; offer (nullptr or empty: none) names the client the old one
+// was showing the offer on, shown it again once the hand-over is done.
+void sessions_restore_set_upgraded(struct sessions_core *core, const str *offer);
+// The hand-over is done: the offer the old build was showing, shown again.
+void sessions_restore_set_moved(struct sessions_core *core);
 
 // The pane takes the program and screen another server handed on in the pane file
 // (server_upgrade_import_pane, split -M); why not.

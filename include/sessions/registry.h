@@ -14,13 +14,14 @@
 #include "sessions/key_bindings.h"
 #include "sessions/keys.h"
 #include "sessions/options.h"
-#include "sessions/restore.h"
 #include "sessions/server.h"
 #include "sessions/ui.h"
 #include "sessions/waits.h"
 
 struct sessions_core;
 struct sessions_item;
+// A piece's part of the move (restore.h, which includes this file): the registry holds pointers.
+struct sessions_handover_part;
 
 // A tap on what a client is sent (interfaces.md 3.5).
 struct sessions_draw_tap {

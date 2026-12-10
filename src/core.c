@@ -14,6 +14,7 @@
 #include "sessions/paste.h"
 #include "sessions/pieces.h"
 #include "sessions/registry.h"
+#include "sessions/restore.h"
 #include "sessions/server.h"
 #include "sessions/status.h"
 
@@ -57,6 +58,7 @@ struct sessions_core *sessions_core_new(struct allocator *a) {
     core->queue = sessions_queue_new(a);
     core->ui = sessions_ui_state_new(a);
     core->commands = sessions_commands_state_new(a);
+    core->restore = sessions_restore_state_new(a);
     core->config_finished = false;
     core->start_time = platform_unix_ns();
     return core;
@@ -67,6 +69,9 @@ void sessions_core_drop(struct sessions_core *core) {
     // The queue's items go first: a callback's data may name the objects.
     sessions_queue_free(core, core->queue);
     core->queue = nullptr;
+    // The session set's job holds snapshots and steps, none of them the objects.
+    sessions_restore_state_free(a, core->restore);
+    core->restore = nullptr;
     // The objects are their areas' to free (chunk 4's, and chunk 10's clients); an empty map calls
     // none.
     while (sessions_map_count(&core->sessions) != 0) {

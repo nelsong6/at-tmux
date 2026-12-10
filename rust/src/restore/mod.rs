@@ -1,9 +1,8 @@
 //! Saving and restoring (S10): the session set (session-set.c) and sessions' part of the move
 //! (server-upgrade.c), with the hand-over encoding every part writes (handover.c).
 
-pub mod handover;
+// handover and set are C now (src/handover.c, src/session_set.c).
 pub mod seams;
-pub mod set;
 pub mod upgrade;
 
 /// The restore and hand-over state: handover.c's process records, which every part reaches,
