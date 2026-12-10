@@ -30,6 +30,7 @@
 #include "sessions/options.h"
 #include "sessions/pane.h"
 #include "sessions/proto.h"
+#include "sessions/door.h"
 #include "sessions/registry.h"
 #include "sessions/restore.h"
 #include "sessions/session.h"
@@ -779,6 +780,8 @@ static void server_take_report(void *arg, str text) {
 bool sessions_server_loop(struct sessions_core *core) {
     struct sessions_event pass = {.kind = SESSIONS_EVENT_LOOP_PASS};
     sessions_core_raise(core, &pass);
+    // What the apps in process sent since the last pass (door.h).
+    sessions_door_run(core);
     sessions_file_run_done(core);
     sessions_queue_run(core);
     sessions_server_client_loop(core);

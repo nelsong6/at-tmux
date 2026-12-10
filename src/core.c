@@ -6,6 +6,7 @@
 #include "sessions/core.h"
 #include "sessions/command.h"
 #include "sessions/commands.h"
+#include "sessions/door.h"
 #include "sessions/environment.h"
 #include "sessions/native.h"
 
@@ -69,6 +70,8 @@ struct sessions_core *sessions_core_new(struct allocator *a) {
 
 void sessions_core_drop(struct sessions_core *core) {
     struct allocator *a = core->a;
+    // The door closes first: every app's waiting call ends, and no envelope comes after.
+    sessions_door_finish(core);
     // The queue's items go first: a callback's data may name the objects.
     sessions_queue_free(core, core->queue);
     core->queue = nullptr;

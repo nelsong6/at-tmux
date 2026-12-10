@@ -30,6 +30,7 @@ struct sessions_restore_state;
 struct sessions_commands_state;
 struct sessions_ui_state;
 struct sessions_pieces;
+struct sessions_door_state;
 
 // The objects' maps' entries, by number.
 struct sessions_core_session_entry {
@@ -84,6 +85,8 @@ struct sessions_core {
     struct sessions_ui_state *ui;
     // Each piece's own world-wide state, by type (pieces.h).
     struct sessions_pieces *pieces;
+    // The door the apps' Worlds in process post through (door.h), or nullptr until asked for.
+    struct sessions_door_state *door;
     // The config has been read (cfg_finished), set by the server.
     bool config_finished;
     // When the core was made, in nanoseconds since the epoch.
