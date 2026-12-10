@@ -359,6 +359,59 @@ TEST(a_format_and_text_together_are_refused) {
     sessions_core_drop(core);
 }
 
+// A tool's caller as requests' caller facts would name it.
+static enum sessions_caller_pane_kind caller_kind;
+static struct sessions_caller_pane caller_is(const struct sessions_core *core, uint32_t client) {
+    (void)core;
+    (void)client;
+    return (struct sessions_caller_pane){.kind = caller_kind};
+}
+
+// The answer a tool, client 7, gets to a query of {caller}'s pane id (taken by the queue).
+static const struct lang_answer *caller_query(struct sessions_core *core) {
+    struct allocator *a = alloc_heap();
+    struct lang_caller caller = {0};
+    struct lang_target target = {0};
+    lang_target_set_caller(&target, &caller);
+    struct lang_field_ref field = {.field.known = lang_field_pane_id, .field_case = lang_field_ref_is_known};
+    struct lang_query q = {.target = &target, .fields = {.items = &field, .len = 1}};
+    struct lang_request *r = new_request();
+    lang_request_set_query(r, lang_copy(a, &lang_query_desc, &q));
+    struct sessions_item *item = sessions_item_with_entry(core, &sessions_cmd_message_show, r);
+    uint32_t client = 7;
+    struct sessions_origin o = {.has_answer = true, .answer = 1};
+    sessions_queue_append_with(core, nullptr, &client, &o, &item, 1);
+    sessions_queue_run(core);
+    return core->queue->nanswered == 1 ? core->queue->answered[0].answer : nullptr;
+}
+
+// A tool in this world but in no pane (a program a role start ran) is answered a record with no
+// pane, not the current pane's; one not in this world is told its caller isn't found.
+TEST(a_caller_in_no_pane_has_no_pane_and_one_not_here_is_not_found) {
+    struct sessions_core *core = world_core();
+    uint32_t s = world_session(core, 0, "a", 1);
+    world_tab(core, s, 1, 1, "w", 1, 1);
+    core->registry->caller_pane = caller_is;
+
+    caller_kind = SESSIONS_CALLER_NO_PANE;
+    const struct lang_answer *answer = caller_query(core);
+    CHECK(answer != nullptr && answer->answer_case == lang_answer_is_record);
+    bool has_pane = false;
+    const struct lang_record *got = answer == nullptr ? nullptr : lang_answer_get_record(answer);
+    for (size_t i = 0; got != nullptr && i < got->values.len; i++) {
+        const struct lang_value *v = got->values.items[i].value;
+        has_pane = has_pane || (v != nullptr && lang_value_get_pane(v) != nullptr);
+    }
+    CHECK(!has_pane);
+
+    caller_kind = SESSIONS_CALLER_NOT_HERE;
+    sessions_queue_clear_undelivered(core->queue);
+    answer = caller_query(core);
+    CHECK(answer != nullptr && answer->answer_case == lang_answer_is_error);
+    CHECK(answer != nullptr && lang_answer_get_error(answer)->kind == lang_error_not_found);
+    sessions_core_drop(core);
+}
+
 // --- Registration (mod.rs) ----------------------------------------------------------------------
 
 // Whether s7b registers a language command: every session, client, buffer and message command but
