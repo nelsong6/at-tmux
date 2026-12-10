@@ -28,13 +28,13 @@
 #include "sessions/style.h"
 #include "sessions/tab.h"
 #include "sessions/tty.h"
-#include "sessions/utf8.h"
+#include "vt/utf8.h"
 #include "sessions/world_shell.h"
 
 // --- The popups by number -----------------------------------------------------------------------
 
 static struct sessions_popup *popup_find(const struct sessions_core *core, uint64_t id) {
-    const struct sessions_ui_popup_entry *e = sessions_map_find(&core->ui->popups, &id);
+    const struct sessions_ui_popup_entry *e = vt_map_find(&core->ui->popups, &id);
     return e == nullptr ? nullptr : e->popup;
 }
 
@@ -51,12 +51,12 @@ static void popup_destroy(struct sessions_popup *pd) {
     buf_drop(&pd->title);
     buf_drop(&pd->style);
     buf_drop(&pd->border_style);
-    sessions_screen_drop(&pd->screen);
+    vt_screen_drop(&pd->screen);
     if (pd->ictx != nullptr) {
-        sessions_input_parser_drop(pd->ictx);
+        vt_input_parser_drop(pd->ictx);
         ALLOC_DROP(a, pd->ictx, 1);
     }
-    sessions_colour_palette_drop(&pd->palette);
+    vt_colour_palette_drop(&pd->palette);
     buf_drop(&pd->paste);
     buf_drop(&pd->output);
     lang_free(a, &lang_picker_answer_desc, pd->pick);
@@ -68,10 +68,10 @@ static void popup_destroy(struct sessions_popup *pd) {
 }
 
 void sessions_popups_free_all(struct sessions_core *core) {
-    struct sessions_map *popups = &core->ui->popups;
-    while (sessions_map_count(popups) != 0) {
-        struct sessions_ui_popup_entry e = *(struct sessions_ui_popup_entry *)sessions_map_at(popups, 0);
-        sessions_map_remove_at(popups, 0);
+    struct vt_map *popups = &core->ui->popups;
+    while (vt_map_count(popups) != 0) {
+        struct sessions_ui_popup_entry e = *(struct sessions_ui_popup_entry *)vt_map_at(popups, 0);
+        vt_map_remove_at(popups, 0);
         popup_destroy(e.popup);
     }
 }
@@ -79,8 +79,8 @@ void sessions_popups_free_all(struct sessions_core *core) {
 // --- Its styles ---------------------------------------------------------------------------------
 
 // A colour style's colours over gc (style_set then style_parse): unchanged if it doesn't parse.
-static void popup_apply_colours(struct sessions_grid_cell *gc, str style) {
-    struct sessions_style sy = sessions_style_from_cell(&sessions_grid_default_cell);
+static void popup_apply_colours(struct vt_grid_cell *gc, str style) {
+    struct sessions_style sy = sessions_style_from_cell(&vt_grid_default_cell);
     struct error err;
     if (sessions_style_parse(&sy, gc, style, &err) == status_ok) {
         gc->fg = sy.gc.fg;
@@ -92,8 +92,8 @@ static void popup_apply_colours(struct sessions_grid_cell *gc, str style) {
 // attributes.
 static void popup_style(const struct sessions_core *core, struct sessions_place place, str name,
                         const struct sessions_format_tree *ft, bool has_custom, const struct buf *custom,
-                        struct sessions_grid_cell *gc) {
-    *gc = sessions_grid_default_cell;
+                        struct vt_grid_cell *gc) {
+    *gc = vt_grid_default_cell;
     struct sessions_style sy;
     if (sessions_options_string_to_style(core, place, name, ft, &sy)) {
         gc->fg = sy.gc.fg;
@@ -152,24 +152,24 @@ static void popup_reapply_styles(const struct sessions_core *core, struct sessio
 }
 
 // The menu-border-lines / popup-border-lines choice as box lines (the table's order).
-static enum sessions_box_lines popup_box_lines(int64_t n) {
+static enum vt_box_lines popup_box_lines(int64_t n) {
     switch (n) {
     case 0:
-        return SESSIONS_BOX_LINES_SINGLE;
+        return VT_BOX_LINES_SINGLE;
     case 1:
-        return SESSIONS_BOX_LINES_DOUBLE;
+        return VT_BOX_LINES_DOUBLE;
     case 2:
-        return SESSIONS_BOX_LINES_HEAVY;
+        return VT_BOX_LINES_HEAVY;
     case 3:
-        return SESSIONS_BOX_LINES_SIMPLE;
+        return VT_BOX_LINES_SIMPLE;
     case 4:
-        return SESSIONS_BOX_LINES_ROUNDED;
+        return VT_BOX_LINES_ROUNDED;
     case 5:
-        return SESSIONS_BOX_LINES_PADDED;
+        return VT_BOX_LINES_PADDED;
     case 6:
-        return SESSIONS_BOX_LINES_NONE;
+        return VT_BOX_LINES_NONE;
     default:
-        return SESSIONS_BOX_LINES_DEFAULT;
+        return VT_BOX_LINES_DEFAULT;
     }
 }
 
@@ -177,7 +177,7 @@ static enum sessions_box_lines popup_box_lines(int64_t n) {
 
 // The size of the program's screen inside the border.
 static void popup_inner(const struct sessions_popup *pd, uint32_t *sx, uint32_t *sy) {
-    if (pd->border_lines == SESSIONS_BOX_LINES_NONE) {
+    if (pd->border_lines == VT_BOX_LINES_NONE) {
         *sx = pd->sx;
         *sy = pd->sy;
         return;
@@ -227,13 +227,13 @@ static void popup_resize_program(struct sessions_core *core, const struct sessio
 // Resizes the program's screen to the popup's inside, and tells the program; a size with no inside
 // (a bordered popup under 3 by 3) is left as it was.
 static void popup_fit_screen(struct sessions_core *core, struct sessions_popup *pd, bool reflow) {
-    if (pd->border_lines != SESSIONS_BOX_LINES_NONE && (pd->sx <= 2 || pd->sy <= 2)) {
+    if (pd->border_lines != VT_BOX_LINES_NONE && (pd->sx <= 2 || pd->sy <= 2)) {
         return;
     }
     uint32_t jx;
     uint32_t jy;
     popup_inner(pd, &jx, &jy);
-    sessions_screen_resize(&pd->screen, jx, jy, reflow);
+    vt_screen_resize(&pd->screen, jx, jy, reflow);
     popup_resize_program(core, pd, jx, jy);
 }
 
@@ -308,7 +308,7 @@ static void popup_handle_drag(struct sessions_core *core, struct sessions_popup 
         return;
     }
     case SESSIONS_POPUP_DRAG_SIZE: {
-        uint32_t least = pd->border_lines == SESSIONS_BOX_LINES_NONE ? 1 : 3;
+        uint32_t least = pd->border_lines == VT_BOX_LINES_NONE ? 1 : 3;
         if (m->x < pd->px + least || m->y < pd->py + least) {
             return;
         }
@@ -319,7 +319,7 @@ static void popup_handle_drag(struct sessions_core *core, struct sessions_popup 
         uint32_t jx;
         uint32_t jy;
         popup_inner(pd, &jx, &jy);
-        sessions_screen_resize(&pd->screen, jx, jy, false);
+        vt_screen_resize(&pd->screen, jx, jy, false);
         popup_resize_program(core, pd, jx, jy);
         sessions_server_redraw_client(core, pd->client);
         return;
@@ -363,7 +363,7 @@ static void popup_open_menu(struct sessions_core *core, struct sessions_popup *p
     uint32_t half = (menu.width + 4) / 2;
     uint32_t x = m->x >= half ? m->x - half : 0;
     popup_close_menu(pd);
-    pd->has_md = sessions_menu_prepare(core, pd->client, &pd->md, &menu, 0, 0, x, m->y, SESSIONS_BOX_LINES_DEFAULT);
+    pd->has_md = sessions_menu_prepare(core, pd->client, &pd->md, &menu, 0, 0, x, m->y, VT_BOX_LINES_DEFAULT);
 }
 
 // Moves the popup's program into a new pane beside the client's active one (popup_make_pane's
@@ -425,11 +425,11 @@ static bool popup_to_pane(struct sessions_core *core, struct sessions_popup *pd,
     p->pty = pty;
     // The popup's screen, under the new pane's title, at the pane's size; the popup keeps an empty
     // one.
-    sessions_screen_set_title(&pd->screen, buf_str(&p->base.title));
-    sessions_screen_drop(&p->base);
+    vt_screen_set_title(&pd->screen, buf_str(&p->base.title));
+    vt_screen_drop(&p->base);
     p->base = pd->screen;
-    sessions_screen_init(&pd->screen, pd->a, 1, 1, 0);
-    sessions_screen_resize(&p->base, p->sx, p->sy, true);
+    vt_screen_init(&pd->screen, pd->a, 1, 1, 0);
+    vt_screen_resize(&p->base, p->sx, p->sy, true);
     buf_clear(&p->shell);
     buf_put(&p->shell, STR(SESSIONS_SHELL_ROLE));
     p->has_shell = true;
@@ -509,8 +509,8 @@ static int64_t popup_key_global_option(void *self, str name) {
 
 static void popup_key_unicode_bytes(void *self, uint32_t uc, struct buf *out) {
     (void)self;
-    struct sessions_utf8_data ud = sessions_utf8_to_data(uc);
-    buf_put(out, sessions_utf8_bytes(&ud));
+    struct vt_utf8_data ud = vt_utf8_to_data(uc);
+    buf_put(out, vt_utf8_bytes(&ud));
 }
 
 // What edge of the popup a click is on.
@@ -579,19 +579,19 @@ static void popup_resident_key(struct sessions_core *core, struct sessions_popup
         return;
     }
     if (pd->pasting && !is_mouse) {
-        struct sessions_utf8_data ud;
+        struct vt_utf8_data ud;
         if (bare < 0x80) {
             buf_put_byte(&pd->paste, (char)bare);
         } else if (platform_key_is_unicode(key) && bare <= 0x10ffff &&
-                   sessions_utf8_from_codepoint((uint32_t)bare, &ud)) {
-            buf_put(&pd->paste, sessions_utf8_bytes(&ud));
+                   vt_utf8_from_codepoint((uint32_t)bare, &ud)) {
+            buf_put(&pd->paste, vt_utf8_bytes(&ud));
         }
         return;
     }
     struct lang_menu_input *input = nullptr;
     if (is_mouse) {
         // Inside, checked already.
-        uint32_t d = pd->border_lines == SESSIONS_BOX_LINES_NONE ? 0 : 1;
+        uint32_t d = pd->border_lines == VT_BOX_LINES_NONE ? 0 : 1;
         input = lang_new(a, &lang_menu_input_desc);
         lang_menu_input_set_mouse(input, sessions_typed_mouse(a, m, m->x - pd->px - d, m->y - pd->py - d));
     } else {
@@ -628,7 +628,7 @@ static int popup_key_event(struct sessions_core *core, struct sessions_popup *pd
             return 0;
         }
         enum popup_edge border = POPUP_EDGE_NONE;
-        if (pd->border_lines != SESSIONS_BOX_LINES_NONE) {
+        if (pd->border_lines != VT_BOX_LINES_NONE) {
             if (m->x == pd->px) {
                 border = POPUP_EDGE_LEFT;
             } else if (m->x == pd->px + pd->sx - 1) {
@@ -681,7 +681,7 @@ static int popup_key_event(struct sessions_core *core, struct sessions_popup *pd
     buf_init(&out, core->a);
     if (is_mouse) {
         // Inside, checked already.
-        uint32_t d = pd->border_lines == SESSIONS_BOX_LINES_NONE ? 0 : 1;
+        uint32_t d = pd->border_lines == VT_BOX_LINES_NONE ? 0 : 1;
         if (sessions_input_key_get_mouse(pd->screen.mode, m, m->x - pd->px - d, m->y - pd->py - d, &out)) {
             popup_send(core, pd, buf_str(&out));
         }
@@ -746,7 +746,7 @@ static bool popup_mode(struct sessions_core *core, uint32_t client, void *data, 
         sessions_menu_data_cursor(&pd->md, mode, cx, cy);
         return true;
     }
-    uint32_t d = pd->border_lines == SESSIONS_BOX_LINES_NONE ? 0 : 1;
+    uint32_t d = pd->border_lines == VT_BOX_LINES_NONE ? 0 : 1;
     *mode = pd->screen.mode;
     *cx = pd->px + d + pd->screen.cx;
     *cy = pd->py + d + pd->screen.cy;
@@ -754,8 +754,8 @@ static bool popup_mode(struct sessions_core *core, uint32_t client, void *data, 
 }
 
 // The format_draw the box's title calls.
-static void popup_format_draw(void *arg, struct sessions_screen_write *w, struct sessions_write_target *h,
-                              const struct sessions_grid_cell *gc, uint32_t width, str text) {
+static void popup_format_draw(void *arg, struct vt_screen_write *w, struct vt_write_target *h,
+                              const struct vt_grid_cell *gc, uint32_t width, str text) {
     struct allocator *a = arg;
     sessions_format_draw_text(a, w, h, gc, width, text, nullptr);
 }
@@ -769,26 +769,26 @@ static void popup_draw(struct sessions_core *core, uint32_t client, void *data) 
     }
     popup_reapply_styles(core, pd);
 
-    struct sessions_screen s;
-    sessions_screen_init(&s, core->a, pd->sx, pd->sy, 0);
-    struct sessions_write_target t = {.screen = &s, .ops = nullptr, .self = nullptr};
-    struct sessions_screen_write w;
-    sessions_screen_write_start(&w, &t);
-    sessions_screen_write_clear_screen(&w, &t, 8);
-    if (pd->border_lines == SESSIONS_BOX_LINES_NONE) {
-        sessions_screen_write_cursor_move(&w, &t, 0, 0, false);
-        sessions_screen_write_fast_copy(&w, &t, &pd->screen, 0, 0, pd->sx, pd->sy);
+    struct vt_screen s;
+    vt_screen_init(&s, core->a, pd->sx, pd->sy, 0);
+    struct vt_write_target t = {.screen = &s, .ops = nullptr, .self = nullptr};
+    struct vt_screen_write w;
+    vt_screen_write_start(&w, &t);
+    vt_screen_write_clear_screen(&w, &t, 8);
+    if (pd->border_lines == VT_BOX_LINES_NONE) {
+        vt_screen_write_cursor_move(&w, &t, 0, 0, false);
+        vt_screen_write_fast_copy(&w, &t, &pd->screen, 0, 0, pd->sx, pd->sy);
     } else if (pd->sx > 2 && pd->sy > 2) {
         str title = buf_str(&pd->title);
-        struct sessions_format_draw draw = {.draw = popup_format_draw, .arg = core->a};
-        sessions_screen_write_box(&w, &t, pd->sx, pd->sy, pd->border_lines, &pd->border_cell,
+        struct vt_format_draw draw = {.draw = popup_format_draw, .arg = core->a};
+        vt_screen_write_box(&w, &t, pd->sx, pd->sy, pd->border_lines, &pd->border_cell,
                                   pd->has_title ? &title : nullptr, &draw);
-        sessions_screen_write_cursor_move(&w, &t, 1, 1, false);
-        sessions_screen_write_fast_copy(&w, &t, &pd->screen, 0, 0, pd->sx - 2, pd->sy - 2);
+        vt_screen_write_cursor_move(&w, &t, 1, 1, false);
+        vt_screen_write_fast_copy(&w, &t, &pd->screen, 0, 0, pd->sx - 2, pd->sy - 2);
     }
-    sessions_screen_write_stop(&w, &t);
+    vt_screen_write_stop(&w, &t);
 
-    struct sessions_grid_cell defaults = pd->defaults;
+    struct vt_grid_cell defaults = pd->defaults;
     if (defaults.fg == 8) {
         defaults.fg = pd->palette.fg;
     }
@@ -802,7 +802,7 @@ static void popup_draw(struct sessions_core *core, uint32_t client, void *data) 
             sessions_ttyw_draw_line(&tw, src, 0, i, pd->sx, pd->px, pd->py + i, &defaults, &pd->palette);
         }
     }
-    sessions_screen_drop(&s);
+    vt_screen_drop(&s);
     if (pd->has_md) {
         sessions_menu_data_draw(core, client, &pd->md);
     }
@@ -852,7 +852,7 @@ static void popup_free(struct sessions_core *core, uint32_t client, void *data) 
     (void)client;
     const uint64_t *id = data;
     struct sessions_ui_popup_entry e;
-    if (!sessions_map_remove(&core->ui->popups, id, &e)) {
+    if (!vt_map_remove(&core->ui->popups, id, &e)) {
         return;
     }
     struct sessions_popup *pd = e.popup;
@@ -899,9 +899,9 @@ static bool popup_client_has_overlay(const struct sessions_core *core, uint32_t 
 
 // The first popup on a client, whatever its overlay; nullptr for none.
 static struct sessions_popup *popup_on_client(const struct sessions_core *core, uint32_t client) {
-    size_t n = sessions_map_count(&core->ui->popups);
+    size_t n = vt_map_count(&core->ui->popups);
     for (size_t i = 0; i < n; i++) {
-        const struct sessions_ui_popup_entry *e = sessions_map_at(&core->ui->popups, i);
+        const struct sessions_ui_popup_entry *e = vt_map_at(&core->ui->popups, i);
         if (e->popup->client == client) {
             return e->popup;
         }
@@ -940,8 +940,8 @@ bool sessions_popup_take_item(struct sessions_core *core, uint32_t client, uint6
 }
 
 // A style's colours over a cell, parsed over the cell itself (popup_modify's style_parse).
-static void popup_modify_colours(struct sessions_grid_cell *gc, str style) {
-    struct sessions_grid_cell base = *gc;
+static void popup_modify_colours(struct vt_grid_cell *gc, str style) {
+    struct vt_grid_cell base = *gc;
     struct sessions_style sy = sessions_style_from_cell(&base);
     struct error err;
     if (sessions_style_parse(&sy, &base, style, &err) == status_ok) {
@@ -957,7 +957,7 @@ static void popup_set_buf(struct buf *b, bool *has, str value) {
 }
 
 bool sessions_popup_modify(struct sessions_core *core, uint32_t client, const str *title, const str *style,
-                           const str *border_style, enum sessions_box_lines lines, const uint32_t *flags) {
+                           const str *border_style, enum vt_box_lines lines, const uint32_t *flags) {
     uint64_t id;
     if (!sessions_popup_of_client(core, client, &id)) {
         return false;
@@ -977,14 +977,14 @@ bool sessions_popup_modify(struct sessions_core *core, uint32_t client, const st
         popup_set_buf(&pd->style, &pd->has_style, *style);
         popup_modify_colours(&pd->defaults, *style);
     }
-    if (lines != SESSIONS_BOX_LINES_DEFAULT) {
-        if (lines == SESSIONS_BOX_LINES_NONE && pd->border_lines != lines) {
-            sessions_screen_resize(&pd->screen, pd->sx, pd->sy, true);
+    if (lines != VT_BOX_LINES_DEFAULT) {
+        if (lines == VT_BOX_LINES_NONE && pd->border_lines != lines) {
+            vt_screen_resize(&pd->screen, pd->sx, pd->sy, true);
             popup_resize_program(core, pd, pd->sx, pd->sy);
-        } else if (pd->border_lines == SESSIONS_BOX_LINES_NONE && pd->border_lines != lines) {
+        } else if (pd->border_lines == VT_BOX_LINES_NONE && pd->border_lines != lines) {
             uint32_t jx = pd->sx > 2 ? pd->sx - 2 : 0;
             uint32_t jy = pd->sy > 2 ? pd->sy - 2 : 0;
-            sessions_screen_resize(&pd->screen, jx, jy, true);
+            vt_screen_resize(&pd->screen, jx, jy, true);
             popup_resize_program(core, pd, jx, jy);
         }
         pd->border_lines = lines;
@@ -1000,26 +1000,26 @@ bool sessions_popup_modify(struct sessions_core *core, uint32_t client, const st
 // --- Making one ---------------------------------------------------------------------------------
 
 // A palette from the global tab options' pane-colours (colour_palette_from_option).
-static void popup_palette_from_options(const struct sessions_core *core, struct sessions_colour_palette *p) {
+static void popup_palette_from_options(const struct sessions_core *core, struct vt_colour_palette *p) {
     struct sessions_place place = {SESSIONS_PLACE_GLOBAL_TAB, 0};
     const struct sessions_option_item *o = sessions_options_get_item(core, place, STR("pane-colours"), nullptr);
-    struct sessions_colour_item *items = nullptr;
+    struct vt_colour_item *items = nullptr;
     size_t count = 0;
     size_t n = 0;
     if (o != nullptr && o->value.kind == SESSIONS_VALUE_ARRAY) {
-        n = sessions_map_count(&o->value.array);
+        n = vt_map_count(&o->value.array);
     }
     if (n != 0) {
-        items = ALLOC(core->a, struct sessions_colour_item, n);
+        items = ALLOC(core->a, struct vt_colour_item, n);
         for (size_t i = 0; i < n; i++) {
-            const struct sessions_option_array_item *item = sessions_map_at(&o->value.array, i);
+            const struct sessions_option_array_item *item = vt_map_at(&o->value.array, i);
             if (item->value.kind == SESSIONS_VALUE_NUMBER) {
-                items[count] = (struct sessions_colour_item){.n = item->idx, .c = (int32_t)item->value.number};
+                items[count] = (struct vt_colour_item){.n = item->idx, .c = (int32_t)item->value.number};
                 count++;
             }
         }
     }
-    sessions_colour_palette_from_option(p, items, count);
+    vt_colour_palette_from_option(p, items, count);
     if (items != nullptr) {
         ALLOC_DROP(core->a, items, n);
     }
@@ -1035,8 +1035,8 @@ static struct sessions_popup *popup_new(struct sessions_core *core, uint32_t cli
         popup_callback_drop(core->a, &own);
         return nullptr;
     }
-    enum sessions_box_lines lines = spec->lines;
-    if (lines == SESSIONS_BOX_LINES_DEFAULT) {
+    enum vt_box_lines lines = spec->lines;
+    if (lines == VT_BOX_LINES_DEFAULT) {
         lines = popup_box_lines(sessions_options_get_number(core, place, STR("popup-border-lines")));
     }
     uint32_t sx = spec->sx;
@@ -1044,7 +1044,7 @@ static struct sessions_popup *popup_new(struct sessions_core *core, uint32_t cli
     uint32_t jx = sx;
     uint32_t jy = sy;
     bool fits;
-    if (lines == SESSIONS_BOX_LINES_NONE) {
+    if (lines == VT_BOX_LINES_NONE) {
         fits = sx >= 1 && sy >= 1;
     } else {
         fits = sx >= 3 && sy >= 3;
@@ -1086,12 +1086,12 @@ static struct sessions_popup *popup_new(struct sessions_core *core, uint32_t cli
     popup_style(core, place, STR("popup-style"), nullptr, pd->has_style, &pd->style, &pd->defaults);
     pd->border_lines = lines;
 
-    sessions_screen_init(&pd->screen, core->a, jx, jy, 0);
+    vt_screen_init(&pd->screen, core->a, jx, jy, 0);
     struct sessions_place global = {SESSIONS_PLACE_GLOBAL_TAB, 0};
     int32_t colour = (int32_t)sessions_options_get_number(core, global, STR("cursor-colour"));
     uint32_t style = (uint32_t)sessions_options_get_number(core, global, STR("cursor-style"));
-    sessions_screen_set_default_cursor(&pd->screen, colour, style);
-    sessions_colour_palette_init(&pd->palette, core->a);
+    vt_screen_set_default_cursor(&pd->screen, colour, style);
+    vt_colour_palette_init(&pd->palette, core->a);
     popup_palette_from_options(core, &pd->palette);
 
     core->ui->next_popup++;
@@ -1122,10 +1122,10 @@ static uint32_t popup_over_pane(const struct sessions_core *core, uint32_t clien
 static uint64_t popup_show(struct sessions_core *core, struct sessions_popup *pd) {
     uint64_t id = pd->id;
     uint32_t client = pd->client;
-    pd->ictx = ALLOC(core->a, struct sessions_input_parser, 1);
-    sessions_input_parser_init(pd->ictx, core->a);
+    pd->ictx = ALLOC(core->a, struct vt_input_parser, 1);
+    vt_input_parser_init(pd->ictx, core->a);
     bool added;
-    struct sessions_ui_popup_entry *e = sessions_map_put(&core->ui->popups, &id, &added);
+    struct sessions_ui_popup_entry *e = vt_map_put(&core->ui->popups, &id, &added);
     e->id = id;
     e->popup = pd;
     uint64_t *handle = ALLOC(core->a, uint64_t, 1);
@@ -1307,22 +1307,24 @@ static const struct sessions_overlay_ops popup_parsing_ops = {
 // What a popup's parser writes and asks: the popup's screen, with each terminal command drawn for
 // the popup's client (screen_write_start_callback with popup_init_ctx_cb), and the popup.
 struct popup_target {
-    struct sessions_input_writer wr;
+    struct vt_input_writer wr;
     struct sessions_core *core;
     struct sessions_popup *pd;
 };
 
 // popup_redraw_cb: the popup is drawn again whole.
-static void popup_redraw_cb(struct sessions_core *core, const struct sessions_tty_ctx *ctx) {
-    if (ctx->target.kind == SESSIONS_CTX_TARGET_OVERLAY) {
+static void popup_redraw_cb(void *owner, const struct vt_tty_ctx *ctx) {
+    struct sessions_core *core = owner;
+    if (ctx->target.kind == VT_CTX_TARGET_OVERLAY) {
         popup_redraw_overlay(core, ctx->target.id);
     }
 }
 
 // popup_set_client_cb: only the popup's client, unless it redraws the overlay anyway, at the
 // popup's place inside its border.
-static int popup_set_client_cb(struct sessions_core *core, struct sessions_tty_ctx *ctx, uint32_t client) {
-    if (ctx->target.kind != SESSIONS_CTX_TARGET_OVERLAY || client != ctx->target.id) {
+static int popup_set_client_cb(void *owner, struct vt_tty_ctx *ctx, uint32_t client) {
+    struct sessions_core *core = owner;
+    if (ctx->target.kind != VT_CTX_TARGET_OVERLAY || client != ctx->target.id) {
         return 0;
     }
     const struct sessions_client *c = sessions_core_client(core, client);
@@ -1342,7 +1344,7 @@ static int popup_set_client_cb(struct sessions_core *core, struct sessions_tty_c
     ctx->woy = 0;
     ctx->wsx = c->tty->sx;
     ctx->wsy = c->tty->sy;
-    uint32_t d = pd->border_lines == SESSIONS_BOX_LINES_NONE ? 0 : 1;
+    uint32_t d = pd->border_lines == VT_BOX_LINES_NONE ? 0 : 1;
     ctx->xoff = pd->px + d;
     ctx->rxoff = pd->px + d;
     ctx->yoff = pd->py + d;
@@ -1351,16 +1353,16 @@ static int popup_set_client_cb(struct sessions_core *core, struct sessions_tty_c
 }
 
 // popup_init_ctx_cb, then tty_write with the popup's screen and palette.
-static void popup_write_tty(void *self, enum sessions_tty_cmd cmd, struct sessions_tty_ctx *ctx) {
+static void popup_write_tty(void *self, enum vt_tty_cmd cmd, struct vt_tty_ctx *ctx) {
     struct popup_target *pt = self;
     ctx->defaults = pt->pd->defaults;
     ctx->redraw = popup_redraw_cb;
     ctx->set_client = popup_set_client_cb;
-    ctx->target = (struct sessions_ctx_target){.kind = SESSIONS_CTX_TARGET_OVERLAY, .id = pt->pd->client};
+    ctx->target = (struct vt_ctx_target){.kind = VT_CTX_TARGET_OVERLAY, .id = pt->pd->client};
     sessions_tty_write_screen(pt->core, cmd, ctx, &pt->pd->screen, &pt->pd->palette);
 }
 
-static const struct sessions_write_target_ops popup_write_ops = {
+static const struct vt_write_target_ops popup_write_ops = {
     .tty = popup_write_tty,
 };
 
@@ -1441,17 +1443,17 @@ static bool popup_has_palette(void *self) {
 
 static int32_t popup_palette_get(void *self, int32_t n) {
     struct popup_target *pt = self;
-    return sessions_colour_palette_get(&pt->pd->palette, n);
+    return vt_colour_palette_get(&pt->pd->palette, n);
 }
 
 static bool popup_palette_set(void *self, int32_t n, int32_t colour) {
     struct popup_target *pt = self;
-    return sessions_colour_palette_set(&pt->pd->palette, n, colour);
+    return vt_colour_palette_set(&pt->pd->palette, n, colour);
 }
 
 static void popup_palette_clear(void *self) {
     struct popup_target *pt = self;
-    sessions_colour_palette_clear(&pt->pd->palette);
+    vt_colour_palette_clear(&pt->pd->palette);
 }
 
 static void popup_palette_set_fg(void *self, int32_t colour) {
@@ -1469,12 +1471,12 @@ static void popup_pane_flags(void *self, uint32_t flags) {
     (void)flags;
 }
 
-static enum sessions_theme popup_theme(void *self) {
+static enum vt_theme popup_theme(void *self) {
     struct popup_target *pt = self;
     return sessions_pane_get_theme(pt->core, nullptr);
 }
 
-static void popup_set_last_theme(void *self, enum sessions_theme theme) {
+static void popup_set_last_theme(void *self, enum vt_theme theme) {
     (void)self;
     (void)theme;
 }
@@ -1551,7 +1553,7 @@ static uint64_t popup_now_ms(void *self) {
     return platform_timer_ms();
 }
 
-static const struct sessions_input_target_ops popup_target_ops = {
+static const struct vt_input_target_ops popup_target_ops = {
     .sixel = popup_sixel,
     .kitty = popup_kitty,
     .set_selection = popup_set_selection,
@@ -1607,10 +1609,10 @@ static void popup_write(struct sessions_core *core, struct sessions_popup *pd,
     }
 
     struct popup_target pt = {.core = core, .pd = pd};
-    pt.wr.h = (struct sessions_write_target){.screen = &pd->screen, .ops = &popup_write_ops, .self = &pt};
-    sessions_screen_write_start(&pt.wr.sw, &pt.wr.h);
+    pt.wr.h = (struct vt_write_target){.screen = &pd->screen, .ops = &popup_write_ops, .self = &pt};
+    vt_screen_write_start(&pt.wr.sw, &pt.wr.h);
     apply(&pt, arg);
-    sessions_screen_write_stop(&pt.wr.sw, &pt.wr.h);
+    vt_screen_write_stop(&pt.wr.sw, &pt.wr.h);
 
     if (parsing != nullptr) {
         c = sessions_core_client(core, client);
@@ -1628,19 +1630,19 @@ static void popup_write(struct sessions_core *core, struct sessions_popup *pd,
 }
 
 struct popup_parse_arg {
-    struct sessions_input_parser *ictx;
+    struct vt_input_parser *ictx;
     str bytes;
 };
 
 static void popup_parse_apply(struct popup_target *pt, const void *arg) {
     const struct popup_parse_arg *pa = arg;
-    struct sessions_input_target t = {
-        .screen_ops = &sessions_input_writer_ops,
+    struct vt_input_target t = {
+        .screen_ops = &vt_input_writer_ops,
         .screen = &pt->wr,
         .ops = &popup_target_ops,
         .self = pt,
     };
-    sessions_input_parse_into(pa->ictx, &t, pa->bytes);
+    vt_input_parse_into(pa->ictx, &t, pa->bytes);
 }
 
 // Parses a popup's program output into its screen (input_parse_screen with the popup's target).
@@ -1648,7 +1650,7 @@ static void popup_parse(struct sessions_core *core, struct sessions_popup *pd, s
     if (pd->ictx == nullptr) {
         return;
     }
-    struct sessions_input_parser *ictx = pd->ictx;
+    struct vt_input_parser *ictx = pd->ictx;
     pd->ictx = nullptr;
     uint64_t id = pd->id;
     struct popup_parse_arg pa = {.ictx = ictx, .bytes = bytes};
@@ -1657,7 +1659,7 @@ static void popup_parse(struct sessions_core *core, struct sessions_popup *pd, s
     if (pd != nullptr) {
         pd->ictx = ictx;
     } else {
-        sessions_input_parser_drop(ictx);
+        vt_input_parser_drop(ictx);
         ALLOC_DROP(core->a, ictx, 1);
     }
 }
@@ -1803,7 +1805,7 @@ bool sessions_popup_editor(struct sessions_core *core, uint32_t client, str text
     uint32_t sy = tsy * 9 / 10;
     struct sessions_popup_spec spec = {
         .flags = SESSIONS_POPUP_INTERNAL | SESSIONS_POPUP_CLOSEEXIT,
-        .lines = SESSIONS_BOX_LINES_DEFAULT,
+        .lines = VT_BOX_LINES_DEFAULT,
         .px = tsx / 2 - sx / 2,
         .py = tsy / 2 - sy / 2,
         .sx = sx,

@@ -4,6 +4,7 @@ ix/base
 ix/platform
 ix/logline
 ix/uniseg
+ix/vt
 ix/language
 ix/pcre2-world
 pcre2

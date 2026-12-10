@@ -6,6 +6,12 @@ It sits on [ix/base](https://forgejo.romaine.life/ix/base) (status, str, struct 
 
 ## What is here
 
+The terminal-reading code ported here (the ordered map, the screen's cells, the grid, the move's
+encoding, the screen and its writer, the pictures, the parser and base64) now lives in
+[ix/vt](https://forgejo.romaine.life/ix/vt), named `vt_`, so ix/shell reads its programs' output
+through the same code (ORD-537). The chunks below still list it where it was ported; its history
+is here.
+
 Chunk 1:
 
 - the numbers everything is named by (`ids`)
@@ -223,7 +229,7 @@ Kept: the escape-code terminal client and sixel (the laptop mirror).
 | `prefix` | `sessions_`, which every non-static name carries |
 | `data/tmux.1` | tmux's manual, built into the palette for its descriptions |
 
-`src/wire.c` reads the stream a replaced server wrote, so it is counter code: its first line says so (`// house: counter`).
+The files that read the stream a replaced server wrote (`src/server_upgrade.c` and the like) are counter code: their first line says so (`// house: counter`). ix/vt's `wire.c` is too.
 
 ## Building and testing
 

@@ -24,13 +24,12 @@
 #include "base.h"
 #include "language.h"
 #include "platform.h"
-#include "sessions/image_sixel.h"
+#include "vt/image_sixel.h"
+#include "vt/screen_write.h"
 
 struct sessions_core;
 struct sessions_mouse;
 struct sessions_pane;
-struct sessions_screen_write;
-struct sessions_write_target;
 
 // A picture a native pane's program stored: its pixels, width by height of bpp bytes, rows top
 // down, and the cells the whole of it fills.
@@ -68,7 +67,7 @@ struct sessions_native_cut {
     uint32_t width;
     uint32_t height;
     uint32_t bpp;
-    struct sessions_sixel_image sixel;
+    struct vt_sixel_image sixel;
 };
 // Cuts the cells place shows (src_col, src_row, and cols by rows of them, 0 to the picture's edge)
 // from the picture it names, into out, whose pixels are then the caller's to drop and its sixel to
@@ -79,7 +78,7 @@ bool sessions_native_image_cut(struct allocator *a, const struct sessions_native
 // typed.h's place for a native pane's Draw (input_pane.c), data its pane: shows the cells at the
 // pane's cells, leaving the cursor where it was; a placement of a picture not stored, or at a cell
 // outside the pane, is passed over.
-void sessions_native_place(struct sessions_screen_write *w, struct sessions_write_target *h,
+void sessions_native_place(struct vt_screen_write *w, struct vt_write_target *h,
                            const struct lang_image_place *place, void *data);
 
 // Takes pane.proto's frames on the world's connections (core.c, once).

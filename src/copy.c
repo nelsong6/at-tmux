@@ -11,17 +11,17 @@
 #include "sessions/command.h"
 #include "sessions/core.h"
 #include "sessions/format.h"
-#include "sessions/hyperlinks.h"
+#include "vt/hyperlinks.h"
 #include "sessions/input.h"
 #include "sessions/objects.h"
 #include "sessions/options.h"
 #include "sessions/pane.h"
-#include "sessions/screen_write.h"
+#include "vt/screen_write.h"
 #include "sessions/server.h"
 #include "sessions/session.h"
 #include "sessions/status.h"
 #include "sessions/tab.h"
-#include "sessions/wire.h"
+#include "vt/wire.h"
 
 static const struct sessions_mode_ops copy_mode_ops;
 static const struct sessions_mode_ops copy_view_mode_ops;
@@ -68,11 +68,11 @@ uint32_t sessions_copy_cursor_line(const struct sessions_copy_mode *c) {
 }
 
 uint32_t sessions_copy_find_length(const struct sessions_copy_mode *c, uint32_t py) {
-    return sessions_grid_line_length(&c->backing.grid, py);
+    return vt_grid_line_length(&c->backing.grid, py);
 }
 
 bool sessions_copy_in_set(const struct sessions_copy_mode *c, uint32_t px, uint32_t py, str set) {
-    return sessions_grid_in_set(&c->backing.grid, px, py, set) != 0;
+    return vt_grid_in_set(&c->backing.grid, px, py, set) != 0;
 }
 
 void sessions_copy_set_searchstr(struct sessions_copy_mode *c, str s) {
@@ -85,14 +85,14 @@ void sessions_copy_set_searchstr(struct sessions_copy_mode *c, str s) {
 // sized to hint_sx by hint_sy with its cursor's place kept through the reflow. With trim, empty
 // lines at the bottom are left out. With cursor, *cx and *cy are where the source's cursor is in
 // the copy (absolute).
-static void copy_clone_screen(struct allocator *a, const struct sessions_screen *src, uint32_t hint_sx,
-                              uint32_t hint_sy, bool cursor, bool trim, struct sessions_screen *dst, uint32_t *cx,
+static void copy_clone_screen(struct allocator *a, const struct vt_screen *src, uint32_t hint_sx,
+                              uint32_t hint_sy, bool cursor, bool trim, struct vt_screen *dst, uint32_t *cx,
                               uint32_t *cy) {
     uint32_t hsize = src->grid.hsize;
     uint32_t sy = hsize + src->grid.sy;
     if (trim) {
         while (sy > hsize) {
-            const struct sessions_grid_line *gl = sessions_grid_peek_line(&src->grid, sy - 1);
+            const struct vt_grid_line *gl = vt_grid_peek_line(&src->grid, sy - 1);
             if (gl == nullptr || gl->cellused != 0) {
                 break;
             }
@@ -101,11 +101,11 @@ static void copy_clone_screen(struct allocator *a, const struct sessions_screen 
     }
     sessions_log_debug("window_copy_clone_screen: target screen is %ux%u, source %ux%u", src->grid.sx, sy, hint_sx,
                        hsize + src->grid.sy);
-    sessions_screen_init(dst, a, src->grid.sx, sy, src->grid.hlimit);
+    vt_screen_init(dst, a, src->grid.sx, sy, src->grid.hlimit);
     // History on, so resizing deletes no lines.
-    dst->grid.flags |= SESSIONS_GRID_HISTORY;
-    sessions_grid_adjust_lines(&dst->grid, sy);
-    sessions_grid_duplicate_lines(&dst->grid, 0, &src->grid, 0, sy);
+    dst->grid.flags |= VT_GRID_HISTORY;
+    vt_grid_adjust_lines(&dst->grid, sy);
+    vt_grid_duplicate_lines(&dst->grid, 0, &src->grid, 0, sy);
     dst->grid.sy = sy - hsize;
     dst->grid.hsize = hsize;
     dst->grid.hscrolled = src->grid.hscrolled;
@@ -126,29 +126,29 @@ static void copy_clone_screen(struct allocator *a, const struct sessions_screen 
     uint32_t wx = 0;
     uint32_t wy = 0;
     if (reflow) {
-        sessions_grid_wrap_position(&dst->grid, *cx, *cy, &wx, &wy);
+        vt_grid_wrap_position(&dst->grid, *cx, *cy, &wx, &wy);
     }
-    sessions_screen_resize_cursor(dst, hint_sx, hint_sy, true, false, false);
+    vt_screen_resize_cursor(dst, hint_sx, hint_sy, true, false, false);
     if (reflow) {
-        sessions_grid_unwrap_position(&dst->grid, cx, cy, wx, wy);
+        vt_grid_unwrap_position(&dst->grid, cx, cy, wx, wy);
     }
 }
 
 // The fields every start shares (window_copy_common_init); takes backing.
 static struct sessions_copy_mode *copy_common(const struct sessions_core *core, enum sessions_copy_kind kind,
-                                              uint32_t pane, uint32_t source, const struct sessions_screen *backing) {
+                                              uint32_t pane, uint32_t source, const struct vt_screen *backing) {
     struct allocator *a = core->a;
     struct sessions_copy_mode *c = ALLOC_ZEROED(a, struct sessions_copy_mode, 1);
     c->a = a;
     const struct sessions_pane *p = sessions_core_pane(core, pane);
     uint32_t sx = p != nullptr ? p->base.grid.sx : backing->grid.sx;
     uint32_t sy = p != nullptr ? p->base.grid.sy : backing->grid.sy;
-    sessions_screen_init(&c->screen, a, sx, sy, 0);
+    vt_screen_init(&c->screen, a, sx, sy, 0);
     // screen_set_default_cursor(s, global_w_options).
     struct sessions_place gt = {.kind = SESSIONS_PLACE_GLOBAL_TAB};
     int64_t colour = sessions_options_get_number(core, gt, STR("cursor-colour"));
     int64_t style = sessions_options_get_number(core, gt, STR("cursor-style"));
-    sessions_screen_set_default_cursor(&c->screen, (int32_t)colour, (uint32_t)style);
+    vt_screen_set_default_cursor(&c->screen, (int32_t)colour, (uint32_t)style);
     c->backing = *backing;
     buf_init(&c->separators, a);
     buf_init(&c->searchstr, a);
@@ -189,13 +189,13 @@ struct sessions_copy_mode *sessions_copy_init_copy(const struct sessions_core *c
     uint32_t base_sx = p != nullptr ? p->base.grid.sx : 80;
     uint32_t base_sy = p != nullptr ? p->base.grid.sy : 24;
     const struct sessions_pane *swp = sessions_core_pane(core, source);
-    struct sessions_screen backing;
+    struct vt_screen backing;
     uint32_t cx = 0;
     uint32_t cy = 0;
     if (swp != nullptr) {
         copy_clone_screen(core->a, &swp->base, base_sx, base_sy, true, source != pane, &backing, &cx, &cy);
     } else {
-        sessions_screen_init(&backing, core->a, base_sx, base_sy, 0);
+        vt_screen_init(&backing, core->a, base_sx, base_sy, 0);
     }
     struct sessions_copy_mode *c = copy_common(core, SESSIONS_COPY_KIND_COPY, pane, source, &backing);
     c->cx = cx;
@@ -211,9 +211,9 @@ struct sessions_copy_mode *sessions_copy_init_copy(const struct sessions_core *c
     c->hide_position = hide_position;
     if (swp != nullptr && swp->base.hyperlinks != nullptr) {
         if (c->screen.hyperlinks != nullptr) {
-            sessions_hyperlinks_drop(c->screen.hyperlinks);
+            vt_hyperlinks_drop(c->screen.hyperlinks);
         }
-        c->screen.hyperlinks = sessions_hyperlinks_share(swp->base.hyperlinks);
+        c->screen.hyperlinks = vt_hyperlinks_share(swp->base.hyperlinks);
     }
     c->mx = c->cx;
     c->my = hsize + c->cy - c->oy;
@@ -227,8 +227,8 @@ struct sessions_copy_mode *sessions_copy_init_view(const struct sessions_core *c
     const struct sessions_pane *p = sessions_core_pane(core, pane);
     uint32_t sx = p != nullptr ? p->base.grid.sx : 80;
     uint32_t sy = p != nullptr ? p->base.grid.sy : 24;
-    struct sessions_screen backing;
-    sessions_screen_init(&backing, core->a, sx, sy, UINT32_MAX);
+    struct vt_screen backing;
+    vt_screen_init(&backing, core->a, sx, sy, UINT32_MAX);
     struct sessions_copy_mode *c = copy_common(core, SESSIONS_COPY_KIND_VIEW, pane, pane, &backing);
     c->mx = c->cx;
     c->my = sessions_copy_hsize(c) + c->cy - c->oy;
@@ -240,8 +240,8 @@ struct sessions_copy_mode *sessions_copy_init_view(const struct sessions_core *c
 
 void sessions_copy_free(struct sessions_copy_mode *c) {
     struct allocator *a = c->a;
-    sessions_screen_drop(&c->screen);
-    sessions_screen_drop(&c->backing);
+    vt_screen_drop(&c->screen);
+    vt_screen_drop(&c->backing);
     buf_drop(&c->separators);
     buf_drop(&c->searchstr);
     buf_drop(&c->pane_search);
@@ -292,18 +292,18 @@ void sessions_copy_size_changed(struct sessions_copy_mode *c) {
 // The pane changed size (window_copy_resize): the view takes the new size, the backing reflows to
 // its width, the cursor keeps its place in the text.
 static void copy_resize_to(struct sessions_copy_mode *c, uint32_t sx, uint32_t sy) {
-    sessions_screen_resize(&c->screen, sx, sy, false);
+    vt_screen_resize(&c->screen, sx, sy, false);
     uint32_t cx = c->cx;
     uint32_t cy = c->backing.grid.hsize + c->cy - c->oy;
     bool reflow = c->backing.grid.sx != sx;
     uint32_t wx = 0;
     uint32_t wy = 0;
     if (reflow) {
-        sessions_grid_wrap_position(&c->backing.grid, cx, cy, &wx, &wy);
+        vt_grid_wrap_position(&c->backing.grid, cx, cy, &wx, &wy);
     }
-    sessions_screen_resize_cursor(&c->backing, sx, sy, true, false, false);
+    vt_screen_resize_cursor(&c->backing, sx, sy, true, false, false);
     if (reflow) {
-        sessions_grid_unwrap_position(&c->backing.grid, &cx, &cy, wx, wy);
+        vt_grid_unwrap_position(&c->backing.grid, &cx, &cy, wx, wy);
     }
     c->cx = cx;
     uint32_t hsize = c->backing.grid.hsize;
@@ -323,12 +323,12 @@ void sessions_copy_refresh_from(struct sessions_copy_mode *c, const struct sessi
     if (swp == nullptr) {
         return;
     }
-    struct sessions_screen backing;
+    struct vt_screen backing;
     uint32_t cx;
     uint32_t cy;
     copy_clone_screen(c->a, &swp->base, sessions_copy_sx(c), sessions_copy_sy(c), false, c->source != c->pane,
                       &backing, &cx, &cy);
-    sessions_screen_drop(&c->backing);
+    vt_screen_drop(&c->backing);
     c->backing = backing;
     if (c->oy > sessions_copy_hsize(c)) {
         c->cy = 0;
@@ -427,12 +427,12 @@ static void copy_view_flags(void *self, uint32_t flags) {
     (void)flags;
 }
 
-static enum sessions_theme copy_view_theme(void *self) {
+static enum vt_theme copy_view_theme(void *self) {
     (void)self;
-    return SESSIONS_THEME_UNKNOWN;
+    return VT_THEME_UNKNOWN;
 }
 
-static void copy_view_set_last_theme(void *self, enum sessions_theme theme) {
+static void copy_view_set_last_theme(void *self, enum vt_theme theme) {
     (void)self;
     (void)theme;
 }
@@ -505,7 +505,7 @@ static uint64_t copy_view_now_ms(void *self) {
     return platform_timer_ms();
 }
 
-static const struct sessions_input_target_ops copy_view_target_ops = {
+static const struct vt_input_target_ops copy_view_target_ops = {
     .sixel = copy_view_sixel,
     .kitty = copy_view_kitty,
     .set_selection = copy_view_set_selection,
@@ -545,47 +545,47 @@ static const struct sessions_input_target_ops copy_view_target_ops = {
 
 // View mode's text as a terminal shows it (input_parse_screen): a parser of its own over the
 // backing, with no pane, palette or client (input_init(NULL, NULL, NULL, NULL)).
-static void copy_input_parse_screen(struct sessions_screen *s, str bytes) {
+static void copy_input_parse_screen(struct vt_screen *s, str bytes) {
     if (bytes.len == 0) {
         return;
     }
-    struct sessions_input_writer wr;
-    wr.h = (struct sessions_write_target){.screen = s, .ops = nullptr, .self = nullptr};
-    sessions_screen_write_start(&wr.sw, &wr.h);
-    struct sessions_input_target t = {
-        .screen_ops = &sessions_input_writer_ops,
+    struct vt_input_writer wr;
+    wr.h = (struct vt_write_target){.screen = s, .ops = nullptr, .self = nullptr};
+    vt_screen_write_start(&wr.sw, &wr.h);
+    struct vt_input_target t = {
+        .screen_ops = &vt_input_writer_ops,
         .screen = &wr,
         .ops = &copy_view_target_ops,
         .self = nullptr,
     };
-    struct sessions_input_parser p;
-    sessions_input_parser_init(&p, s->a);
-    sessions_input_parse_into(&p, &t, bytes);
-    sessions_input_parser_drop(&p);
-    sessions_screen_write_stop(&wr.sw, &wr.h);
+    struct vt_input_parser p;
+    vt_input_parser_init(&p, s->a);
+    vt_input_parse_into(&p, &t, bytes);
+    vt_input_parser_drop(&p);
+    vt_screen_write_stop(&wr.sw, &wr.h);
 }
 
 // Writes a line of a command's output into view mode (window_copy_vadd): as text, or with parse as
 // a terminal would show it (escape sequences and all).
 static void copy_add_line(struct sessions_copy_mode *c, str text, bool parse) {
     uint32_t old_hsize = sessions_copy_hsize(c);
-    struct sessions_write_target h = {.screen = &c->backing, .ops = nullptr, .self = nullptr};
-    struct sessions_screen_write w;
+    struct vt_write_target h = {.screen = &c->backing, .ops = nullptr, .self = nullptr};
+    struct vt_screen_write w;
     if (c->backing_written) {
         // A later line starts on a line of its own (screen_write_carriagereturn and _linefeed).
-        sessions_screen_write_start(&w, &h);
-        sessions_screen_write_carriage_return(&w, &h);
-        sessions_screen_write_linefeed(&w, &h, false, 8);
-        sessions_screen_write_stop(&w, &h);
+        vt_screen_write_start(&w, &h);
+        vt_screen_write_carriage_return(&w, &h);
+        vt_screen_write_linefeed(&w, &h, false, 8);
+        vt_screen_write_stop(&w, &h);
     } else {
         c->backing_written = true;
     }
     if (parse) {
         copy_input_parse_screen(&c->backing, text);
     } else {
-        sessions_screen_write_start(&w, &h);
-        sessions_screen_write_nputs(&w, &h, 0, &sessions_grid_default_cell, text);
-        sessions_screen_write_stop(&w, &h);
+        vt_screen_write_start(&w, &h);
+        vt_screen_write_nputs(&w, &h, 0, &vt_grid_default_cell, text);
+        vt_screen_write_stop(&w, &h);
     }
     c->oy += sessions_copy_hsize(c) - old_hsize;
     c->dirty = true;
@@ -735,7 +735,7 @@ void sessions_copy_formats_each(const struct sessions_copy_mode *c, const struct
     struct buf v;
     buf_init(&v, core->a);
     uint32_t hsize = sessions_copy_hsize(c);
-    const struct sessions_grid_line *gl = sessions_grid_peek_line(&c->backing.grid, hsize - c->oy);
+    const struct vt_grid_line *gl = vt_grid_peek_line(&c->backing.grid, hsize - c->oy);
     copy_format_field(&v, add, arg, STR("top_line_time"), "%lld", (long long)(gl != nullptr ? gl->time : 0));
     copy_format_field(&v, add, arg, STR("scroll_position"), "%u", c->oy);
     copy_format_field(&v, add, arg, STR("rectangle_toggle"), "%d", c->rectflag ? 1 : 0);
@@ -975,7 +975,7 @@ static void copy_resize(struct sessions_mode *mode, uint32_t sx, uint32_t sy) {
     copy_resize_to(mode->data, sx, sy);
 }
 
-static const struct sessions_screen *copy_screen(const struct sessions_mode *mode) {
+static const struct vt_screen *copy_screen(const struct sessions_mode *mode) {
     const struct sessions_copy_mode *c = mode->data;
     return &c->screen;
 }
@@ -1092,7 +1092,7 @@ struct sessions_copy_pending {
     uint32_t endsely;
     uint32_t mx;
     uint32_t my;
-    struct sessions_screen backing;
+    struct vt_screen backing;
 };
 
 bool sessions_copy_upgrade_carries(const struct sessions_core *core, uint32_t pane) {
@@ -1172,83 +1172,83 @@ static enum sessions_copy_sel_mode copy_selflag_from(uint32_t n) {
 
 void sessions_copy_upgrade_save(const struct sessions_core *core, struct buf *w, uint32_t pane) {
     const struct sessions_copy_mode *c = sessions_copy_of(core, pane);
-    sessions_wire_put_u32(w, c != nullptr);
+    vt_wire_put_u32(w, c != nullptr);
     if (c == nullptr) {
         return;
     }
-    sessions_wire_put_u32(w, c->viewmode);
-    sessions_wire_put_u32(w, c->screen.has_sel);
-    sessions_wire_put_u32(w, c->rectflag);
-    sessions_wire_put_u32(w, c->scroll_exit);
-    sessions_wire_put_u32(w, c->hide_position);
-    sessions_wire_put_u32(w, c->showmark);
-    sessions_wire_put_u32(w, copy_cursordrag_number(c->cursordrag));
-    sessions_wire_put_u32(w, copy_lineflag_number(c->lineflag));
-    sessions_wire_put_u32(w, copy_selflag_number(c->selflag));
-    sessions_wire_put_u32(w, c->cx);
-    sessions_wire_put_u32(w, c->cy);
-    sessions_wire_put_u32(w, c->oy);
-    sessions_wire_put_u32(w, c->selx);
-    sessions_wire_put_u32(w, c->sely);
-    sessions_wire_put_u32(w, c->endselx);
-    sessions_wire_put_u32(w, c->endsely);
-    sessions_wire_put_u32(w, c->mx);
-    sessions_wire_put_u32(w, c->my);
-    sessions_wire_put_u32(w, c->backing.cx);
-    sessions_wire_put_u32(w, c->backing.cy);
+    vt_wire_put_u32(w, c->viewmode);
+    vt_wire_put_u32(w, c->screen.has_sel);
+    vt_wire_put_u32(w, c->rectflag);
+    vt_wire_put_u32(w, c->scroll_exit);
+    vt_wire_put_u32(w, c->hide_position);
+    vt_wire_put_u32(w, c->showmark);
+    vt_wire_put_u32(w, copy_cursordrag_number(c->cursordrag));
+    vt_wire_put_u32(w, copy_lineflag_number(c->lineflag));
+    vt_wire_put_u32(w, copy_selflag_number(c->selflag));
+    vt_wire_put_u32(w, c->cx);
+    vt_wire_put_u32(w, c->cy);
+    vt_wire_put_u32(w, c->oy);
+    vt_wire_put_u32(w, c->selx);
+    vt_wire_put_u32(w, c->sely);
+    vt_wire_put_u32(w, c->endselx);
+    vt_wire_put_u32(w, c->endsely);
+    vt_wire_put_u32(w, c->mx);
+    vt_wire_put_u32(w, c->my);
+    vt_wire_put_u32(w, c->backing.cx);
+    vt_wire_put_u32(w, c->backing.cy);
     const struct sessions_pane *p = sessions_core_pane(core, pane);
     struct buf g;
     buf_init(&g, core->a);
-    sessions_grid_upgrade_save(&c->backing.grid, p->base.hyperlinks, &g);
-    sessions_wire_put_data(w, buf_str(&g));
+    vt_grid_upgrade_save(&c->backing.grid, p->base.hyperlinks, &g);
+    vt_wire_put_data(w, buf_str(&g));
     buf_drop(&g);
 }
 
-bool sessions_copy_upgrade_read(const struct sessions_core *core, struct sessions_wire_reader *r, uint32_t pane,
+bool sessions_copy_upgrade_read(const struct sessions_core *core, struct vt_wire_reader *r, uint32_t pane,
                                 struct sessions_copy_pending **out) {
     *out = nullptr;
-    if (sessions_wire_get_u32(r) == 0) {
+    if (vt_wire_get_u32(r) == 0) {
         return !r->error;
     }
     struct sessions_copy_pending u;
-    u.view = sessions_wire_get_u32(r) != 0;
-    u.selection = sessions_wire_get_u32(r) != 0;
-    u.rectflag = sessions_wire_get_u32(r) != 0;
-    u.scroll_exit = sessions_wire_get_u32(r) != 0;
-    u.hide_position = sessions_wire_get_u32(r) != 0;
-    u.showmark = sessions_wire_get_u32(r) != 0;
-    u.cursordrag = sessions_wire_get_u32(r);
-    u.lineflag = sessions_wire_get_u32(r);
-    u.selflag = sessions_wire_get_u32(r);
-    u.cx = sessions_wire_get_u32(r);
-    u.cy = sessions_wire_get_u32(r);
-    u.oy = sessions_wire_get_u32(r);
-    u.selx = sessions_wire_get_u32(r);
-    u.sely = sessions_wire_get_u32(r);
-    u.endselx = sessions_wire_get_u32(r);
-    u.endsely = sessions_wire_get_u32(r);
-    u.mx = sessions_wire_get_u32(r);
-    u.my = sessions_wire_get_u32(r);
-    uint32_t bcx = sessions_wire_get_u32(r);
-    uint32_t bcy = sessions_wire_get_u32(r);
-    str bytes = sessions_wire_get_data(r);
+    u.view = vt_wire_get_u32(r) != 0;
+    u.selection = vt_wire_get_u32(r) != 0;
+    u.rectflag = vt_wire_get_u32(r) != 0;
+    u.scroll_exit = vt_wire_get_u32(r) != 0;
+    u.hide_position = vt_wire_get_u32(r) != 0;
+    u.showmark = vt_wire_get_u32(r) != 0;
+    u.cursordrag = vt_wire_get_u32(r);
+    u.lineflag = vt_wire_get_u32(r);
+    u.selflag = vt_wire_get_u32(r);
+    u.cx = vt_wire_get_u32(r);
+    u.cy = vt_wire_get_u32(r);
+    u.oy = vt_wire_get_u32(r);
+    u.selx = vt_wire_get_u32(r);
+    u.sely = vt_wire_get_u32(r);
+    u.endselx = vt_wire_get_u32(r);
+    u.endsely = vt_wire_get_u32(r);
+    u.mx = vt_wire_get_u32(r);
+    u.my = vt_wire_get_u32(r);
+    uint32_t bcx = vt_wire_get_u32(r);
+    uint32_t bcy = vt_wire_get_u32(r);
+    str bytes = vt_wire_get_data(r);
     if (r->error) {
         return false;
     }
     const struct sessions_pane *p = sessions_core_pane(core, pane);
     uint32_t sx = p != nullptr ? p->base.grid.sx : 80;
     uint32_t sy = p != nullptr ? p->base.grid.sy : 24;
-    struct sessions_hyperlinks *hl = p != nullptr ? p->base.hyperlinks : nullptr;
-    struct sessions_wire_reader o = sessions_wire_reader_init(bytes);
-    struct sessions_grid gd;
-    if (!sessions_grid_upgrade_restore(&o, hl, core->a, &gd)) {
+    struct vt_hyperlinks *hl = p != nullptr ? p->base.hyperlinks : nullptr;
+    struct vt_wire_reader o = vt_wire_reader_init(bytes);
+    struct vt_grid gd;
+    if (!vt_grid_upgrade_restore(&o, hl, core->a, &gd)) {
         r->error = true;
         return false;
     }
-    sessions_screen_init(&u.backing, core->a, sx, sy, 0);
+    vt_screen_init(&u.backing, core->a, sx, sy, 0);
     u.backing.cx = bcx;
     u.backing.cy = bcy;
-    sessions_grid_drop(&u.backing.grid);
+    vt_grid_drop(&u.backing.grid);
     u.backing.grid = gd;
     u.backing.rlower = gd.sy - 1;
     struct sessions_copy_pending *pu = ALLOC(core->a, struct sessions_copy_pending, 1);
@@ -1258,14 +1258,14 @@ bool sessions_copy_upgrade_read(const struct sessions_core *core, struct session
 }
 
 void sessions_copy_pending_free(struct allocator *a, struct sessions_copy_pending *u) {
-    sessions_screen_drop(&u->backing);
+    vt_screen_drop(&u->backing);
     ALLOC_DROP(a, u, 1);
 }
 
 void sessions_copy_upgrade_apply(struct sessions_core *core, uint32_t pane, struct sessions_copy_pending *u) {
     struct sessions_copy_mode *c = u->view ? sessions_copy_init_view(core, pane)
                                            : sessions_copy_init_copy(core, pane, pane, false, false);
-    sessions_screen_drop(&c->backing);
+    vt_screen_drop(&c->backing);
     c->backing = u->backing;
     c->rectflag = u->rectflag;
     c->scroll_exit = u->scroll_exit;

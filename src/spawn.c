@@ -309,7 +309,7 @@ static bool spawn_start(struct sessions_core *core, uint32_t new_wp, struct sess
         .env_count = env_count,
     };
 
-    const struct sessions_grid *g = &wp->base.grid;
+    const struct vt_grid *g = &wp->base.grid;
     uint64_t source = sessions_source_encode((struct sessions_source){.kind = SESSIONS_SOURCE_PANE, .n = new_wp});
     struct platform_pty *pty;
     struct platform_started started;
@@ -407,7 +407,7 @@ enum status sessions_spawn_pane(struct sessions_core *core, struct sessions_spaw
         sessions_pane_reset_mode_all(core, wp0);
         sessions_pane_hold(core, wp0);
         wp = sessions_core_pane(core, wp0);
-        sessions_screen_reinit(&wp->base);
+        vt_screen_reinit(&wp->base);
         if (wp->input != nullptr) {
             sessions_input_parser_free(wp->a, wp->input);
             wp->input = nullptr;
@@ -491,8 +491,8 @@ enum status sessions_spawn_pane(struct sessions_core *core, struct sessions_spaw
     // An empty pane runs nothing.
     if ((sc->flags & SESSIONS_SPAWN_EMPTY) != 0) {
         wp->flags |= SESSIONS_PANE_EMPTY;
-        wp->base.mode &= ~SESSIONS_MODE_CURSOR;
-        wp->base.mode |= SESSIONS_MODE_CRLF;
+        wp->base.mode &= ~VT_MODE_CURSOR;
+        wp->base.mode |= VT_MODE_CRLF;
         sessions_environment_free(a, child);
         spawn_complete(core, sc, t, new_wp, 0);
         *pane = new_wp;

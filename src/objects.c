@@ -16,18 +16,18 @@
 struct sessions_objects_state *sessions_objects_state_new(struct allocator *a) {
     struct sessions_objects_state *st = ALLOC_ZEROED(a, struct sessions_objects_state, 1);
     st->a = a;
-    SESSIONS_MAP_INIT(&st->groups, a, struct sessions_session_group, sessions_map_compare_str);
+    VT_MAP_INIT(&st->groups, a, struct sessions_session_group, vt_map_compare_str);
     st->jobs = sessions_jobs_new(a);
     return st;
 }
 
 void sessions_objects_state_drop(struct allocator *a, struct sessions_objects_state *st) {
-    for (size_t i = 0; i < sessions_map_count(&st->groups); i++) {
-        struct sessions_session_group *g = sessions_map_at(&st->groups, i);
+    for (size_t i = 0; i < vt_map_count(&st->groups); i++) {
+        struct sessions_session_group *g = vt_map_at(&st->groups, i);
         buf_drop(&g->owned);
         sessions_id_list_drop(a, &g->members);
     }
-    sessions_map_drop(&st->groups);
+    vt_map_drop(&st->groups);
     sessions_id_list_drop(a, &st->alerts);
     sessions_jobs_drop(st->jobs);
     if (st->process_owners_cap != 0) {
@@ -149,10 +149,10 @@ void sessions_opts_session_array(const struct sessions_core *core, const uint32_
     if (item == nullptr || item->value.kind != SESSIONS_VALUE_ARRAY) {
         return;
     }
-    const struct sessions_map *array = &item->value.array;
+    const struct vt_map *array = &item->value.array;
     size_t n = 0;
-    for (size_t i = 0; i < sessions_map_count(array); i++) {
-        const struct sessions_option_array_item *ai = sessions_map_at(array, i);
+    for (size_t i = 0; i < vt_map_count(array); i++) {
+        const struct sessions_option_array_item *ai = vt_map_at(array, i);
         if (ai->value.kind == SESSIONS_VALUE_STRING) {
             n++;
         }
@@ -162,8 +162,8 @@ void sessions_opts_session_array(const struct sessions_core *core, const uint32_
     }
     str *v = ALLOC(core->a, str, n);
     size_t j = 0;
-    for (size_t i = 0; i < sessions_map_count(array); i++) {
-        const struct sessions_option_array_item *ai = sessions_map_at(array, i);
+    for (size_t i = 0; i < vt_map_count(array); i++) {
+        const struct sessions_option_array_item *ai = vt_map_at(array, i);
         if (ai->value.kind == SESSIONS_VALUE_STRING) {
             v[j] = buf_str(&ai->value.string);
             j++;

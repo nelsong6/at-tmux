@@ -5,7 +5,7 @@
 // ISC licence: see COPYING.
 #include "sessions/term.h"
 
-#include "sessions/colour.h"
+#include "vt/colour.h"
 #include "sessions/fnmatch.h"
 #include "sessions/server.h"
 #include "sessions/terminfo.h"
@@ -499,7 +499,7 @@ void sessions_term_free(struct sessions_term *term) {
 // A whole number between 0 and INT32_MAX (strtonum), or the error's words.
 static bool term_number(str value, int32_t *n, struct error *err) {
     int64_t v = 0;
-    if (sessions_strtonum(value, 0, INT32_MAX, &v, err) != status_ok) {
+    if (vt_strtonum(value, 0, INT32_MAX, &v, err) != status_ok) {
         return false;
     }
     *n = (int32_t)v;
@@ -925,8 +925,8 @@ void sessions_term_describe(const struct sessions_term *term, enum sessions_term
     case SESSIONS_TERM_CODE_STRING: {
         buf_format(out, "%4zu: %.*s: (string) ", n, (int)name.len, name.ptr);
         size_t at = out->len;
-        sessions_utf8_strvis(out, buf_str(&v->text),
-                             SESSIONS_VIS_OCTAL | SESSIONS_VIS_CSTYLE | SESSIONS_VIS_TAB | SESSIONS_VIS_NL);
+        vt_utf8_strvis(out, buf_str(&v->text),
+                             VT_VIS_OCTAL | VT_VIS_CSTYLE | VT_VIS_TAB | VT_VIS_NL);
         term_truncate(out, at, 127);
         break;
     }

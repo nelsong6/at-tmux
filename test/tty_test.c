@@ -6,16 +6,16 @@
 #include "command_world.h"
 
 #include "sessions/client.h"
-#include "sessions/colour.h"
+#include "vt/colour.h"
 #include "sessions/core.h"
-#include "sessions/grid.h"
+#include "vt/grid.h"
 #include "sessions/input.h"
 #include "sessions/pane.h"
-#include "sessions/screen.h"
+#include "vt/screen.h"
 #include "sessions/session.h"
 #include "sessions/term.h"
 #include "sessions/tty.h"
-#include "sessions/utf8.h"
+#include "vt/utf8.h"
 
 // A core with one session s, its tab w with pane 0, and client-1 attached to it, its terminal
 // opened as ordos-256color.
@@ -117,17 +117,17 @@ TEST(attributes_and_colours_change_only_what_changed) {
     take(core, c, &out);
     struct sessions_ttyw w;
     CHECK(sessions_ttyw_get(core, c, &w));
-    const struct sessions_grid_cell *dflt = &sessions_grid_default_cell;
-    struct sessions_grid_cell gc = sessions_grid_default_cell;
+    const struct vt_grid_cell *dflt = &vt_grid_default_cell;
+    struct vt_grid_cell gc = vt_grid_default_cell;
     gc.fg = 1;
-    gc.attr = SESSIONS_ATTR_BRIGHT;
+    gc.attr = VT_ATTR_BRIGHT;
     sessions_ttyw_attributes(&w, &gc, dflt, nullptr, nullptr);
     sessions_ttyw_attributes(&w, &gc, dflt, nullptr, nullptr);
-    struct sessions_grid_cell gc2 = gc;
-    gc2.bg = 200 | SESSIONS_COLOUR_FLAG_256;
+    struct vt_grid_cell gc2 = gc;
+    gc2.bg = 200 | VT_COLOUR_FLAG_256;
     sessions_ttyw_attributes(&w, &gc2, dflt, nullptr, nullptr);
     // Dropping bold resets everything, then sets the colours again.
-    struct sessions_grid_cell gc3 = gc2;
+    struct vt_grid_cell gc3 = gc2;
     gc3.attr = 0;
     sessions_ttyw_attributes(&w, &gc3, dflt, nullptr, nullptr);
     take(core, c, &out);
@@ -189,25 +189,25 @@ TEST(a_pane_line_is_drawn_in_runs) {
     uint32_t c;
     struct sessions_core *core = opened(&c);
     struct sessions_pane *p = sessions_core_pane(core, 0);
-    sessions_screen_resize(&p->base, 80, 24, false);
-    struct sessions_grid_cell gc = sessions_grid_default_cell;
+    vt_screen_resize(&p->base, 80, 24, false);
+    struct vt_grid_cell gc = vt_grid_default_cell;
     const char *hello = "hello";
     for (uint32_t x = 0; x < 5; x++) {
-        gc.data = sessions_utf8_one((uint8_t)hello[x]);
-        sessions_grid_set_cell(&p->base.grid, x, 0, &gc);
+        gc.data = vt_utf8_one((uint8_t)hello[x]);
+        vt_grid_set_cell(&p->base.grid, x, 0, &gc);
     }
     gc.fg = 2;
     const char *go = "go";
     for (uint32_t x = 0; x < 2; x++) {
-        gc.data = sessions_utf8_one((uint8_t)go[x]);
-        sessions_grid_set_cell(&p->base.grid, 6 + x, 0, &gc);
+        gc.data = vt_utf8_one((uint8_t)go[x]);
+        vt_grid_set_cell(&p->base.grid, 6 + x, 0, &gc);
     }
     struct buf out;
     buf_init(&out, alloc_heap());
     take(core, c, &out);
     struct sessions_ttyw w;
     CHECK(sessions_ttyw_get(core, c, &w));
-    sessions_ttyw_draw_line(&w, (struct sessions_tty_src){.pane = 0}, 0, 0, 80, 0, 3, &sessions_grid_default_cell,
+    sessions_ttyw_draw_line(&w, (struct sessions_tty_src){.pane = 0}, 0, 0, 80, 0, 3, &vt_grid_default_cell,
                             nullptr);
     take(core, c, &out);
     CHECK(contains(&out, STR("hello")));
@@ -402,7 +402,7 @@ TEST(colours_and_bodies) {
 // The clipboard reply's base64, b64_pton into (len / 4) * 3 bytes as tty_keys_clipboard asks.
 static bool clipboard_decode(str s, struct buf *out) {
     buf_clear(out);
-    return sessions_base64_decode(s, (s.len / 4) * 3, out);
+    return vt_base64_decode(s, (s.len / 4) * 3, out);
 }
 
 TEST(base64_as_b64_pton) {

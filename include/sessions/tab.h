@@ -6,7 +6,7 @@
 #include "base.h"
 
 #include "sessions/ids.h"
-#include "sessions/image_kitty.h"
+#include "vt/image_kitty.h"
 #include "sessions/layout.h"
 #include "sessions/options.h"
 

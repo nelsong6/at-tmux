@@ -390,7 +390,7 @@ static void option_cmd_print(struct option_cmd_shown *out, const struct sessions
                              const uint32_t *idx, bool parent) {
     struct allocator *a = out->item->a;
     if (idx == nullptr && o->value.kind == SESSIONS_VALUE_ARRAY && sessions_option_item_is_array(o)) {
-        size_t n = sessions_map_count(&o->value.array);
+        size_t n = vt_map_count(&o->value.array);
         if (n == 0) {
             if (!out->args->value_only && out->typed == nullptr) {
                 struct buf line;
@@ -405,7 +405,7 @@ static void option_cmd_print(struct option_cmd_shown *out, const struct sessions
             return;
         }
         for (size_t i = 0; i < n; i++) {
-            const struct sessions_option_array_item *it = sessions_map_at(&o->value.array, i);
+            const struct sessions_option_array_item *it = vt_map_at(&o->value.array, i);
             option_cmd_print(out, o, &it->idx, parent);
         }
         return;

@@ -252,8 +252,8 @@ static void sort_session_panes(const struct sessions_core *core, uint32_t sessio
     if (s == nullptr) {
         return;
     }
-    for (size_t i = 0; i < sessions_map_count(&s->tabs); i++) {
-        const struct sessions_winlink *wl = sessions_map_at(&s->tabs, i);
+    for (size_t i = 0; i < vt_map_count(&s->tabs); i++) {
+        const struct sessions_winlink *wl = vt_map_at(&s->tabs, i);
         const struct sessions_tab *w = sessions_core_tab(core, wl->tab);
         if (w == nullptr) {
             continue;
@@ -374,8 +374,8 @@ static void sort_session_winlinks(const struct sessions_core *core, uint32_t ses
     if (s == nullptr) {
         return;
     }
-    for (size_t i = 0; i < sessions_map_count(&s->tabs); i++) {
-        const struct sessions_winlink *wl = sessions_map_at(&s->tabs, i);
+    for (size_t i = 0; i < vt_map_count(&s->tabs); i++) {
+        const struct sessions_winlink *wl = vt_map_at(&s->tabs, i);
         sort_refs_push(core->a, l, (struct sessions_winlink_ref){.session = session, .idx = wl->idx});
     }
 }
@@ -448,8 +448,8 @@ static int sort_client_cmp(const void *a, const void *b, void *context) {
 
 struct sessions_id_list sessions_sort_clients(const struct sessions_core *core, const struct sessions_sort_criteria *crit) {
     struct sessions_id_list l = {0};
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         if ((sessions_client_flags(e->client) & SESSIONS_CLIENT_IDENTIFIED) != 0) {
             sessions_id_list_push(core->a, &l, e->id);
         }

@@ -109,7 +109,7 @@ static uint32_t job_resident_menu_over(const struct sessions_core *core, uint32_
 struct sessions_jobs *sessions_jobs_new(struct allocator *a) {
     struct sessions_jobs *j = ALLOC_ZEROED(a, struct sessions_jobs, 1);
     j->a = a;
-    SESSIONS_MAP_INIT(&j->jobs, a, struct sessions_jobs_entry, sessions_map_compare_u32);
+    VT_MAP_INIT(&j->jobs, a, struct sessions_jobs_entry, vt_map_compare_u32);
     return j;
 }
 
@@ -135,17 +135,17 @@ static void job_destroy(struct sessions_job *job) {
 
 void sessions_jobs_drop(struct sessions_jobs *jobs) {
     struct allocator *a = jobs->a;
-    for (size_t i = 0; i < sessions_map_count(&jobs->jobs); i++) {
-        const struct sessions_jobs_entry *e = sessions_map_at(&jobs->jobs, i);
+    for (size_t i = 0; i < vt_map_count(&jobs->jobs); i++) {
+        const struct sessions_jobs_entry *e = vt_map_at(&jobs->jobs, i);
         job_destroy(e->job);
     }
-    sessions_map_drop(&jobs->jobs);
+    vt_map_drop(&jobs->jobs);
     sessions_id_list_drop(a, &jobs->order);
     ALLOC_DROP(a, jobs, 1);
 }
 
 struct sessions_job *sessions_job_get(const struct sessions_core *core, uint32_t id) {
-    const struct sessions_jobs_entry *e = sessions_map_find(&core->objects->jobs->jobs, &id);
+    const struct sessions_jobs_entry *e = vt_map_find(&core->objects->jobs->jobs, &id);
     return e == nullptr ? nullptr : e->job;
 }
 
@@ -173,7 +173,7 @@ static struct sessions_job *job_insert(struct sessions_core *core, uint32_t id, 
         job->cb = *cb;
     }
     bool added;
-    struct sessions_jobs_entry *e = sessions_map_put(&j->jobs, &id, &added);
+    struct sessions_jobs_entry *e = vt_map_put(&j->jobs, &id, &added);
     e->id = id;
     e->job = job;
     sessions_id_list_insert(core->a, &j->order, 0, id);
@@ -444,7 +444,7 @@ bool sessions_job_is_resident(const struct sessions_core *core, uint32_t id) {
 static struct sessions_job *job_take(struct sessions_core *core, uint32_t id) {
     struct sessions_jobs *j = core->objects->jobs;
     struct sessions_jobs_entry e;
-    if (!sessions_map_remove(&j->jobs, &id, &e)) {
+    if (!vt_map_remove(&j->jobs, &id, &e)) {
         return nullptr;
     }
     sessions_id_list_remove(&j->order, id);
@@ -657,8 +657,8 @@ bool sessions_job_status(const struct sessions_core *core, uint32_t id, struct p
 
 void sessions_job_kill_all(struct sessions_core *core) {
     const struct sessions_jobs *j = core->objects->jobs;
-    for (size_t i = 0; i < sessions_map_count(&j->jobs); i++) {
-        const struct sessions_jobs_entry *e = sessions_map_at(&j->jobs, i);
+    for (size_t i = 0; i < vt_map_count(&j->jobs); i++) {
+        const struct sessions_jobs_entry *e = vt_map_at(&j->jobs, i);
         if (e->job->has_pid && e->job->has_process) {
             platform_job_kill(e->job->process.job);
         }
@@ -667,8 +667,8 @@ void sessions_job_kill_all(struct sessions_core *core) {
 
 bool sessions_job_still_running(const struct sessions_core *core) {
     const struct sessions_jobs *j = core->objects->jobs;
-    for (size_t i = 0; i < sessions_map_count(&j->jobs); i++) {
-        const struct sessions_jobs_entry *e = sessions_map_at(&j->jobs, i);
+    for (size_t i = 0; i < vt_map_count(&j->jobs); i++) {
+        const struct sessions_jobs_entry *e = vt_map_at(&j->jobs, i);
         if ((e->job->flags & SESSIONS_JOB_NOWAIT) == 0 && e->job->state == SESSIONS_JOB_RUNNING) {
             return true;
         }
@@ -732,8 +732,8 @@ bool sessions_job_holds_queue(const struct sessions_core *core, str value) {
         return false;
     }
     const struct sessions_jobs *j = core->objects->jobs;
-    for (size_t i = 0; i < sessions_map_count(&j->jobs); i++) {
-        const struct sessions_jobs_entry *e = sessions_map_at(&j->jobs, i);
+    for (size_t i = 0; i < vt_map_count(&j->jobs); i++) {
+        const struct sessions_jobs_entry *e = vt_map_at(&j->jobs, i);
         if (e->job->queue_id == id) {
             return true;
         }

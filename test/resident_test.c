@@ -9,7 +9,7 @@
 #include "sessions/mouse.h"
 #include "sessions/popup.h"
 #include "sessions/resident.h"
-#include "sessions/screen.h"
+#include "vt/screen.h"
 #include "sessions/server.h"
 #include "sessions/tty.h"
 #include "sessions/typed.h"
@@ -151,21 +151,21 @@ static struct lang_run *run_of(struct allocator *a, struct lang_draw *d, uint32_
 }
 
 // Row y of the screen as text.
-static void row_text(const struct sessions_screen *s, uint32_t y, struct buf *out) {
+static void row_text(const struct vt_screen *s, uint32_t y, struct buf *out) {
     buf_clear(out);
     for (uint32_t x = 0; x < s->grid.sx; x++) {
-        struct sessions_grid_cell gc;
-        sessions_grid_get_cell(&s->grid, x, y, &gc);
-        buf_put(out, sessions_utf8_bytes(&gc.data));
+        struct vt_grid_cell gc;
+        vt_grid_get_cell(&s->grid, x, y, &gc);
+        buf_put(out, vt_utf8_bytes(&gc.data));
     }
 }
 
 TEST(a_menus_cells_are_drawn_where_it_put_them) {
     struct allocator *a = alloc_heap();
-    struct sessions_screen s;
-    sessions_screen_init(&s, a, 6, 3, 0);
-    struct sessions_write_target h = {.screen = &s};
-    struct sessions_screen_write w;
+    struct vt_screen s;
+    vt_screen_init(&s, a, 6, 3, 0);
+    struct vt_write_target h = {.screen = &s};
+    struct vt_screen_write w;
 
     struct lang_draw *d = lang_new(a, &lang_draw_desc);
     struct lang_run *run = run_of(a, d, 1, 0, "abc");
@@ -180,9 +180,9 @@ TEST(a_menus_cells_are_drawn_where_it_put_them) {
     cursor->row = 1;
     cursor->visible = true;
     lang_draw_op_set_cursor(lang_list_push(a, &lang_draw_op_desc, &d->ops), cursor);
-    sessions_screen_write_start(&w, &h);
+    vt_screen_write_start(&w, &h);
     sessions_typed_draw(&w, &h, d, nullptr, nullptr);
-    sessions_screen_write_stop(&w, &h);
+    vt_screen_write_stop(&w, &h);
     lang_free(a, &lang_draw_desc, d);
 
     struct buf row;
@@ -191,15 +191,15 @@ TEST(a_menus_cells_are_drawn_where_it_put_them) {
     CHECK_STR_EQ(buf_str(&row), STR(" abc  "));
     row_text(&s, 2, &row);
     CHECK_STR_EQ(buf_str(&row), STR("xyz   "));
-    struct sessions_grid_cell gc;
-    sessions_grid_get_cell(&s.grid, 1, 0, &gc);
-    CHECK_EQ(gc.fg, 3 | SESSIONS_COLOUR_FLAG_256);
-    CHECK_EQ(gc.bg, 0x102030 | SESSIONS_COLOUR_FLAG_RGB);
-    CHECK((gc.attr & SESSIONS_ATTR_BRIGHT) != 0);
-    CHECK((gc.attr & SESSIONS_ATTR_UNDERSCORE_3) != 0);
+    struct vt_grid_cell gc;
+    vt_grid_get_cell(&s.grid, 1, 0, &gc);
+    CHECK_EQ(gc.fg, 3 | VT_COLOUR_FLAG_256);
+    CHECK_EQ(gc.bg, 0x102030 | VT_COLOUR_FLAG_RGB);
+    CHECK((gc.attr & VT_ATTR_BRIGHT) != 0);
+    CHECK((gc.attr & VT_ATTR_UNDERSCORE_3) != 0);
     CHECK_EQ(s.cx, 2);
     CHECK_EQ(s.cy, 1);
-    CHECK((s.mode & SESSIONS_MODE_CURSOR) != 0);
+    CHECK((s.mode & VT_MODE_CURSOR) != 0);
 
     // A clear blanks its box, a width of 0 nothing; a hidden cursor is hidden.
     d = lang_new(a, &lang_draw_desc);
@@ -211,18 +211,18 @@ TEST(a_menus_cells_are_drawn_where_it_put_them) {
     lang_draw_op_set_clear(lang_list_push(a, &lang_draw_op_desc, &d->ops), clear);
     cursor = lang_new(a, &lang_cursor_desc);
     lang_draw_op_set_cursor(lang_list_push(a, &lang_draw_op_desc, &d->ops), cursor);
-    sessions_screen_write_start(&w, &h);
+    vt_screen_write_start(&w, &h);
     sessions_typed_draw(&w, &h, d, nullptr, nullptr);
-    sessions_screen_write_stop(&w, &h);
+    vt_screen_write_stop(&w, &h);
     lang_free(a, &lang_draw_desc, d);
     row_text(&s, 0, &row);
     CHECK_STR_EQ(buf_str(&row), STR(" a c  "));
     row_text(&s, 2, &row);
     CHECK_STR_EQ(buf_str(&row), STR("xy    "));
-    CHECK((s.mode & SESSIONS_MODE_CURSOR) == 0);
+    CHECK((s.mode & VT_MODE_CURSOR) == 0);
 
     buf_drop(&row);
-    sessions_screen_drop(&s);
+    vt_screen_drop(&s);
 }
 
 // --- Rows ----------------------------------------------------------------------------------------
@@ -516,7 +516,7 @@ TEST(a_popup_sends_a_resident_typed_keys_and_shows_its_cells) {
     buf_init(&cw.output, a);
     struct sessions_popup_callback cb = {.closed = popup_closed_with, .data = &cw};
     struct sessions_popup_spec spec = {
-        .flags = SESSIONS_POPUP_CLOSEEXITCANCEL, .lines = SESSIONS_BOX_LINES_NONE, .px = 0, .py = 0, .sx = 20, .sy = 5};
+        .flags = SESSIONS_POPUP_CLOSEEXITCANCEL, .lines = VT_BOX_LINES_NONE, .px = 0, .py = 0, .sx = 20, .sy = 5};
     str argv[] = {STR("fzt-automate"), STR("pick")};
     uint64_t id;
     CHECK(sessions_popup_display_resident(core, client, &spec, argv, 2, nullptr, nullptr, 0, &cb, &id));

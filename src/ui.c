@@ -37,7 +37,7 @@ void sessions_mode_formats(const struct sessions_mode *mode, const struct sessio
     }
 }
 
-const struct sessions_screen *sessions_mode_screen(const struct sessions_mode *mode) {
+const struct vt_screen *sessions_mode_screen(const struct sessions_mode *mode) {
     return mode->ops->screen(mode);
 }
 

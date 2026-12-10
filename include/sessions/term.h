@@ -12,7 +12,7 @@
 #include "base.h"
 
 #include "sessions/draw.h"
-#include "sessions/utf8.h"
+#include "vt/utf8.h"
 #include "platform/text.h"
 
 // TERM_* flags.
@@ -142,9 +142,9 @@ void sessions_term_features_defaults(int32_t *feat, str name, uint32_t version);
 
 // A border cell in the double, heavy or rounded style, by cell type (CELL_*: none, then the 12
 // kinds a border cell can be; tty_acs_double_borders and the others).
-struct sessions_utf8_data sessions_acs_double_borders(size_t cell_type);
-struct sessions_utf8_data sessions_acs_heavy_borders(size_t cell_type);
-struct sessions_utf8_data sessions_acs_rounded_borders(size_t cell_type);
+struct vt_utf8_data sessions_acs_double_borders(size_t cell_type);
+struct vt_utf8_data sessions_acs_heavy_borders(size_t cell_type);
+struct vt_utf8_data sessions_acs_rounded_borders(size_t cell_type);
 // Whether this terminal draws lines with ACS rather than UTF-8 (tty_acs_needed): when U8 is present
 // and zero, or the client isn't UTF-8. False with no terminal.
 bool sessions_acs_needed(const struct sessions_term *term, bool client_utf8);

@@ -365,8 +365,8 @@ static enum sessions_cmd_result pane_cmd_kill(struct sessions_core *core, struct
 static void pane_cmd_close_other_tabs(struct sessions_core *core, uint32_t s, uint32_t keep) {
     struct sessions_id_list list = {0};
     const struct sessions_session *ss = sessions_core_session(core, s);
-    for (size_t i = 0; ss != nullptr && i < sessions_map_count(&ss->tabs); i++) {
-        const struct sessions_winlink *wl = sessions_map_at(&ss->tabs, i);
+    for (size_t i = 0; ss != nullptr && i < vt_map_count(&ss->tabs); i++) {
+        const struct sessions_winlink *wl = vt_map_at(&ss->tabs, i);
         if (wl->tab != keep && !sessions_id_list_contains(&list, wl->tab)) {
             sessions_id_list_push(core->a, &list, wl->tab);
         }
@@ -439,8 +439,8 @@ static enum sessions_cmd_result pane_cmd_close_session(struct sessions_core *cor
         return SESSIONS_CMD_NORMAL;
     }
     struct sessions_id_list others = {0};
-    for (size_t i = 0; i < sessions_map_count(&core->sessions); i++) {
-        const struct sessions_core_session_entry *se = sessions_map_at(&core->sessions, i);
+    for (size_t i = 0; i < vt_map_count(&core->sessions); i++) {
+        const struct sessions_core_session_entry *se = vt_map_at(&core->sessions, i);
         if (se->id != s) {
             sessions_id_list_push(core->a, &others, se->id);
         }
@@ -668,7 +668,7 @@ static enum sessions_cmd_result pane_cmd_select_with(struct sessions_core *core,
 
     if (a->has_title) {
         struct sessions_pane *pane = sessions_core_pane(core, wp);
-        if (pane != nullptr && sessions_screen_set_title(&pane->base, a->title)) {
+        if (pane != nullptr && vt_screen_set_title(&pane->base, a->title)) {
             sessions_notify_pane(core, "pane-title-changed", wp);
             sessions_commands_pane_changed(core, wp);
         }
@@ -1285,12 +1285,12 @@ static void pane_cmd_trim_below(struct sessions_core *core, uint32_t wp) {
     if (pane == nullptr || pane->nmodes != 0) {
         return;
     }
-    struct sessions_grid *gd = &pane->base.grid;
+    struct vt_grid *gd = &pane->base.grid;
     uint32_t adjust = gd->sy - 1 - pane->base.cy;
     if (adjust > gd->hsize) {
         adjust = gd->hsize;
     }
-    sessions_grid_remove_history(gd, adjust);
+    vt_grid_remove_history(gd, adjust);
     pane->base.cy += adjust;
     pane->flags |= SESSIONS_PANE_REDRAW;
 }
@@ -1381,7 +1381,7 @@ static enum sessions_cmd_result pane_cmd_resize(struct sessions_core *core, stru
 
     int64_t adjust = 1;
     struct error err;
-    if (r->has_adjustment && sessions_strtonum(r->adjustment, 1, INT32_MAX, &adjust, &err) != status_ok) {
+    if (r->has_adjustment && vt_strtonum(r->adjustment, 1, INT32_MAX, &adjust, &err) != status_ok) {
         str why = error_text(&err);
         sessions_item_errorf(item, "adjustment %.*s", (int)why.len, why.ptr);
         return SESSIONS_CMD_ERROR;

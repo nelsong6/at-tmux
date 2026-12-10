@@ -35,10 +35,10 @@ static void core_drop_options(struct allocator *a, struct sessions_options *oo) 
 struct sessions_core *sessions_core_new(struct allocator *a) {
     struct sessions_core *core = ALLOC_ZEROED(a, struct sessions_core, 1);
     core->a = a;
-    SESSIONS_MAP_INIT(&core->sessions, a, struct sessions_core_session_entry, sessions_map_compare_u32);
-    SESSIONS_MAP_INIT(&core->tabs, a, struct sessions_core_tab_entry, sessions_map_compare_u32);
-    SESSIONS_MAP_INIT(&core->panes, a, struct sessions_core_pane_entry, sessions_map_compare_u32);
-    SESSIONS_MAP_INIT(&core->clients, a, struct sessions_core_client_entry, sessions_map_compare_u32);
+    VT_MAP_INIT(&core->sessions, a, struct sessions_core_session_entry, vt_map_compare_u32);
+    VT_MAP_INIT(&core->tabs, a, struct sessions_core_tab_entry, vt_map_compare_u32);
+    VT_MAP_INIT(&core->panes, a, struct sessions_core_pane_entry, vt_map_compare_u32);
+    VT_MAP_INIT(&core->clients, a, struct sessions_core_client_entry, vt_map_compare_u32);
     core->global_options = core_new_options(a);
     core->global_session_options = core_new_options(a);
     core->global_tab_options = core_new_options(a);
@@ -77,33 +77,33 @@ void sessions_core_drop(struct sessions_core *core) {
     core->restore = nullptr;
     // The objects are their areas' to free (chunk 4's, and chunk 10's clients); an empty map calls
     // none.
-    while (sessions_map_count(&core->sessions) != 0) {
+    while (vt_map_count(&core->sessions) != 0) {
         struct sessions_core_session_entry e;
-        e = *(struct sessions_core_session_entry *)sessions_map_at(&core->sessions, 0);
-        sessions_map_remove_at(&core->sessions, 0);
+        e = *(struct sessions_core_session_entry *)vt_map_at(&core->sessions, 0);
+        vt_map_remove_at(&core->sessions, 0);
         sessions_session_free(core, e.session);
     }
-    while (sessions_map_count(&core->tabs) != 0) {
-        struct sessions_core_tab_entry e = *(struct sessions_core_tab_entry *)sessions_map_at(&core->tabs, 0);
-        sessions_map_remove_at(&core->tabs, 0);
+    while (vt_map_count(&core->tabs) != 0) {
+        struct sessions_core_tab_entry e = *(struct sessions_core_tab_entry *)vt_map_at(&core->tabs, 0);
+        vt_map_remove_at(&core->tabs, 0);
         sessions_tab_free(core, e.tab);
     }
-    while (sessions_map_count(&core->panes) != 0) {
-        struct sessions_core_pane_entry e = *(struct sessions_core_pane_entry *)sessions_map_at(&core->panes, 0);
-        sessions_map_remove_at(&core->panes, 0);
+    while (vt_map_count(&core->panes) != 0) {
+        struct sessions_core_pane_entry e = *(struct sessions_core_pane_entry *)vt_map_at(&core->panes, 0);
+        vt_map_remove_at(&core->panes, 0);
         sessions_pane_free(core, e.pane);
     }
-    while (sessions_map_count(&core->clients) != 0) {
+    while (vt_map_count(&core->clients) != 0) {
         struct sessions_core_client_entry e =
-            *(struct sessions_core_client_entry *)sessions_map_at(&core->clients, 0);
-        sessions_map_remove_at(&core->clients, 0);
+            *(struct sessions_core_client_entry *)vt_map_at(&core->clients, 0);
+        vt_map_remove_at(&core->clients, 0);
         sessions_client_free(core, e.client);
     }
     // Clients held past their end (chunk 10's dead clients).
-    while (sessions_map_count(&core->server->dead) != 0) {
+    while (vt_map_count(&core->server->dead) != 0) {
         struct sessions_core_client_entry e =
-            *(struct sessions_core_client_entry *)sessions_map_at(&core->server->dead, 0);
-        sessions_map_remove_at(&core->server->dead, 0);
+            *(struct sessions_core_client_entry *)vt_map_at(&core->server->dead, 0);
+        vt_map_remove_at(&core->server->dead, 0);
         sessions_client_free(core, e.client);
     }
     // The screen interface's state after the clients, whose end frees their status lines.
@@ -113,10 +113,10 @@ void sessions_core_drop(struct sessions_core *core) {
     sessions_server_state_free(core->server);
     sessions_environment_free(a, core->environment);
     sessions_paste_buffers_free(core->buffers);
-    sessions_map_drop(&core->sessions);
-    sessions_map_drop(&core->tabs);
-    sessions_map_drop(&core->panes);
-    sessions_map_drop(&core->clients);
+    vt_map_drop(&core->sessions);
+    vt_map_drop(&core->tabs);
+    vt_map_drop(&core->panes);
+    vt_map_drop(&core->clients);
     core_drop_options(a, core->global_options);
     core_drop_options(a, core->global_session_options);
     core_drop_options(a, core->global_tab_options);
@@ -132,22 +132,22 @@ void sessions_core_drop(struct sessions_core *core) {
 }
 
 struct sessions_session *sessions_core_session(const struct sessions_core *core, uint32_t id) {
-    const struct sessions_core_session_entry *e = sessions_map_find(&core->sessions, &id);
+    const struct sessions_core_session_entry *e = vt_map_find(&core->sessions, &id);
     return e == nullptr ? nullptr : e->session;
 }
 
 struct sessions_tab *sessions_core_tab(const struct sessions_core *core, uint32_t id) {
-    const struct sessions_core_tab_entry *e = sessions_map_find(&core->tabs, &id);
+    const struct sessions_core_tab_entry *e = vt_map_find(&core->tabs, &id);
     return e == nullptr ? nullptr : e->tab;
 }
 
 struct sessions_pane *sessions_core_pane(const struct sessions_core *core, uint32_t id) {
-    const struct sessions_core_pane_entry *e = sessions_map_find(&core->panes, &id);
+    const struct sessions_core_pane_entry *e = vt_map_find(&core->panes, &id);
     return e == nullptr ? nullptr : e->pane;
 }
 
 struct sessions_client *sessions_core_client(const struct sessions_core *core, uint32_t id) {
-    const struct sessions_core_client_entry *e = sessions_map_find(&core->clients, &id);
+    const struct sessions_core_client_entry *e = vt_map_find(&core->clients, &id);
     return e == nullptr ? nullptr : e->client;
 }
 

@@ -22,7 +22,7 @@
 #include "sessions/pane.h"
 #include "sessions/proto.h"
 #include "sessions/resize.h"
-#include "sessions/screen.h"
+#include "vt/screen.h"
 #include "sessions/session.h"
 #include "sessions/sort.h"
 #include "sessions/spawn.h"
@@ -33,13 +33,13 @@
 #include "platform/pty.h"
 
 static struct sessions_client *fn_client_at(const struct sessions_core *core, size_t i) {
-    const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
     return e->client;
 }
 
 // The clients on a session, appended to out.
 static void fn_clients_on(const struct sessions_core *core, uint32_t s, struct sessions_id_list *out) {
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
         const struct sessions_client *c = fn_client_at(core, i);
         if (c->has_session && c->session == s) {
             sessions_id_list_push(core->a, out, c->id);
@@ -49,8 +49,8 @@ static void fn_clients_on(const struct sessions_core *core, uint32_t s, struct s
 
 // The sessions of a session's group, or itself (session_group_contains), appended to out.
 static void fn_group_of(const struct sessions_core *core, uint32_t s, struct sessions_id_list *out) {
-    for (size_t i = 0; i < sessions_map_count(&core->objects->groups); i++) {
-        const struct sessions_session_group *g = sessions_map_at(&core->objects->groups, i);
+    for (size_t i = 0; i < vt_map_count(&core->objects->groups); i++) {
+        const struct sessions_session_group *g = vt_map_at(&core->objects->groups, i);
         if (sessions_id_list_contains(&g->members, s)) {
             for (size_t j = 0; j < g->members.len; j++) {
                 sessions_id_list_push(core->a, out, g->members.items[j]);
@@ -63,8 +63,8 @@ static void fn_group_of(const struct sessions_core *core, uint32_t s, struct ses
 
 // Whether a session is in a group.
 static bool fn_grouped(const struct sessions_core *core, uint32_t s) {
-    for (size_t i = 0; i < sessions_map_count(&core->objects->groups); i++) {
-        const struct sessions_session_group *g = sessions_map_at(&core->objects->groups, i);
+    for (size_t i = 0; i < vt_map_count(&core->objects->groups); i++) {
+        const struct sessions_session_group *g = vt_map_at(&core->objects->groups, i);
         if (sessions_id_list_contains(&g->members, s)) {
             return true;
         }
@@ -74,8 +74,8 @@ static bool fn_grouped(const struct sessions_core *core, uint32_t s) {
 
 // The sessions there are now, appended to out.
 static void fn_sessions(const struct sessions_core *core, struct sessions_id_list *out) {
-    for (size_t i = 0; i < sessions_map_count(&core->sessions); i++) {
-        const struct sessions_core_session_entry *e = sessions_map_at(&core->sessions, i);
+    for (size_t i = 0; i < vt_map_count(&core->sessions); i++) {
+        const struct sessions_core_session_entry *e = vt_map_at(&core->sessions, i);
         sessions_id_list_push(core->a, out, e->id);
     }
 }
@@ -95,7 +95,7 @@ void sessions_server_status_client(struct sessions_core *core, uint32_t client) 
 }
 
 void sessions_server_redraw_session(struct sessions_core *core, uint32_t session) {
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
         struct sessions_client *c = fn_client_at(core, i);
         if (c->has_session && c->session == session) {
             c->flags |= SESSIONS_CLIENT_ALLREDRAWFLAGS;
@@ -113,7 +113,7 @@ void sessions_server_redraw_session_group(struct sessions_core *core, uint32_t s
 }
 
 void sessions_server_status_session(struct sessions_core *core, uint32_t session) {
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
         struct sessions_client *c = fn_client_at(core, i);
         if (c->has_session && c->session == session) {
             c->flags |= SESSIONS_CLIENT_REDRAWSTATUS;
@@ -141,7 +141,7 @@ static bool fn_shows(const struct sessions_core *core, const struct sessions_cli
 }
 
 void sessions_server_redraw_window(struct sessions_core *core, uint32_t tab) {
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
         struct sessions_client *c = fn_client_at(core, i);
         if (fn_shows(core, c, tab)) {
             c->flags |= SESSIONS_CLIENT_ALLREDRAWFLAGS;
@@ -150,7 +150,7 @@ void sessions_server_redraw_window(struct sessions_core *core, uint32_t tab) {
 }
 
 void sessions_server_redraw_window_borders(struct sessions_core *core, uint32_t tab) {
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
         struct sessions_client *c = fn_client_at(core, i);
         if (fn_shows(core, c, tab)) {
             c->flags |= SESSIONS_CLIENT_REDRAWBORDERS;
@@ -159,8 +159,8 @@ void sessions_server_redraw_window_borders(struct sessions_core *core, uint32_t 
 }
 
 void sessions_server_status_window(struct sessions_core *core, uint32_t tab) {
-    for (size_t i = 0; i < sessions_map_count(&core->sessions); i++) {
-        const struct sessions_core_session_entry *e = sessions_map_at(&core->sessions, i);
+    for (size_t i = 0; i < vt_map_count(&core->sessions); i++) {
+        const struct sessions_core_session_entry *e = vt_map_at(&core->sessions, i);
         if (sessions_session_has(core, e->id, tab)) {
             sessions_server_status_session(core, e->id);
         }
@@ -169,7 +169,7 @@ void sessions_server_status_window(struct sessions_core *core, uint32_t tab) {
 
 void sessions_server_lock(struct sessions_core *core) {
     struct sessions_id_list cs = {0};
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
         const struct sessions_client *c = fn_client_at(core, i);
         if (c->has_session) {
             sessions_id_list_push(core->a, &cs, c->id);
@@ -245,8 +245,8 @@ static bool fn_index_of(const struct sessions_core *core, uint32_t s, uint32_t t
     if (ss == nullptr) {
         return false;
     }
-    for (size_t i = 0; i < sessions_map_count(&ss->tabs); i++) {
-        const struct sessions_winlink *wl = sessions_map_at(&ss->tabs, i);
+    for (size_t i = 0; i < vt_map_count(&ss->tabs); i++) {
+        const struct sessions_winlink *wl = vt_map_at(&ss->tabs, i);
         if (wl->tab == tab) {
             *idx = wl->idx;
             return true;
@@ -336,10 +336,10 @@ void sessions_server_close_session(struct sessions_core *core, uint32_t session)
         return;
     }
     ss->flags |= SESSIONS_SESSION_CLOSING;
-    size_t count = sessions_map_count(&ss->tabs);
+    size_t count = vt_map_count(&ss->tabs);
     struct sessions_winlink *links = ALLOC_ZEROED(core->a, struct sessions_winlink, count == 0 ? 1 : count);
     for (size_t i = 0; i < count; i++) {
-        links[i] = *(const struct sessions_winlink *)sessions_map_at(&ss->tabs, i);
+        links[i] = *(const struct sessions_winlink *)vt_map_at(&ss->tabs, i);
     }
     for (size_t i = 0; i < count; i++) {
         ss = sessions_core_session(core, session);
@@ -539,7 +539,7 @@ static void fn_pane_stays(struct sessions_core *core, uint32_t pane, bool notify
     }
     p = sessions_core_pane(core, pane);
     if (p != nullptr) {
-        p->base.mode &= ~SESSIONS_MODE_CURSOR;
+        p->base.mode &= ~VT_MODE_CURSOR;
         p->flags |= SESSIONS_PANE_REDRAW;
     }
     // An empty remain-on-exit-format may leave nothing drawn.
@@ -606,8 +606,8 @@ void sessions_server_destroy_pane(struct sessions_core *core, uint32_t pane, boo
 // The most recently active session but s, only unattached ones if detached_only; false for none.
 static bool fn_newest(const struct sessions_core *core, uint32_t s, bool detached_only, uint32_t *out) {
     const struct sessions_session *best = nullptr;
-    for (size_t i = 0; i < sessions_map_count(&core->sessions); i++) {
-        const struct sessions_core_session_entry *e = sessions_map_at(&core->sessions, i);
+    for (size_t i = 0; i < vt_map_count(&core->sessions); i++) {
+        const struct sessions_core_session_entry *e = vt_map_at(&core->sessions, i);
         const struct sessions_session *l = e->session;
         if (l->id == s || (detached_only && l->attached != 0)) {
             continue;

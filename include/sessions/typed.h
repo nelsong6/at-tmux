@@ -12,7 +12,7 @@
 #include "platform.h"
 
 #include "sessions/keys.h"
-#include "sessions/screen_write.h"
+#include "vt/screen_write.h"
 
 struct sessions_mouse;
 
@@ -39,9 +39,9 @@ int32_t sessions_typed_colour(const struct lang_colour *c);
 // - Sync: a synchronized update's start or end, as the terminals see it.
 // ImagePlace is the caller's (a native pane's pictures, typed_images): it is passed to place, or
 // passed over when place is nullptr. Without a Cursor the cursor goes back where it was.
-typedef void sessions_typed_place_fn(struct sessions_screen_write *w, struct sessions_write_target *h,
+typedef void sessions_typed_place_fn(struct vt_screen_write *w, struct vt_write_target *h,
                                      const struct lang_image_place *place, void *data);
-void sessions_typed_draw(struct sessions_screen_write *w, struct sessions_write_target *h, const struct lang_draw *draw,
+void sessions_typed_draw(struct vt_screen_write *w, struct vt_write_target *h, const struct lang_draw *draw,
                          sessions_typed_place_fn *place, void *data);
 
 #endif

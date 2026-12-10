@@ -11,12 +11,12 @@
 #include "sessions/tty.h"
 
 #include "sessions/core.h"
-#include "sessions/image.h"
-#include "sessions/image_placeholder.h"
-#include "sessions/image_sixel.h"
+#include "vt/image.h"
+#include "vt/image_placeholder.h"
+#include "vt/image_sixel.h"
 #include "sessions/pane.h"
 #include "sessions/registry.h"
-#include "sessions/screen.h"
+#include "vt/screen.h"
 #include "sessions/server.h"
 #include "sessions/session.h"
 #include "sessions/ui.h"
@@ -24,21 +24,21 @@
 // The pieces of a command's context every handler reads, besides the context itself.
 struct tty_cmd_env {
     struct sessions_tty_src src;
-    const struct sessions_colour_palette *palette;
-    const struct sessions_hyperlinks *hl;
+    const struct vt_colour_palette *palette;
+    const struct vt_hyperlinks *hl;
 };
 
-static void tty_cmd_sixelimage(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx,
+static void tty_cmd_sixelimage(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
                                const struct tty_cmd_env *e);
 
-static void tty_cmd_redraw(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx) {
+static void tty_cmd_redraw(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx) {
     if (ctx->redraw != nullptr) {
         ctx->redraw(w->core, ctx);
     }
 }
 
 // The pane covers the terminal's width (tty_full_width).
-static bool tty_cmd_full_width(const struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx) {
+static bool tty_cmd_full_width(const struct sessions_ttyw *w, const struct vt_tty_ctx *ctx) {
     return ctx->xoff == 0 && ctx->sx >= w->tty->sx;
 }
 
@@ -48,12 +48,12 @@ static bool tty_cmd_cells_margin(const struct sessions_ttyw *w) {
 }
 
 // The region is more than half the pane: redraw once later (tty_large_region).
-static bool tty_cmd_large_region(const struct sessions_tty_ctx *ctx) {
+static bool tty_cmd_large_region(const struct vt_tty_ctx *ctx) {
     return ctx->orlower - ctx->orupper >= ctx->sy / 2;
 }
 
 // Any row of the region not known to be normal size (tty_region_line_sizes).
-static bool tty_cmd_region_line_sizes(const struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx) {
+static bool tty_cmd_region_line_sizes(const struct sessions_ttyw *w, const struct vt_tty_ctx *ctx) {
     if (w->tty->line_sizes == nullptr) {
         return false;
     }
@@ -66,23 +66,23 @@ static bool tty_cmd_region_line_sizes(const struct sessions_ttyw *w, const struc
 }
 
 // The pane's line is drawn at another size than the row has (tty_line_size_differs).
-static bool tty_cmd_line_size_differs(const struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx,
+static bool tty_cmd_line_size_differs(const struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
                                       const struct tty_cmd_env *e, uint32_t py) {
     if (ctx->bigger || !tty_cmd_full_width(w, ctx) || sessions_ttyw_has_overlay_check(w)) {
         return false;
     }
-    const struct sessions_screen *s = sessions_tty_src_get(w->core, e->src);
+    const struct vt_screen *s = sessions_tty_src_get(w->core, e->src);
     if (s == nullptr) {
         return false;
     }
-    int32_t size = sessions_tty_src_line_flags(s, py) & SESSIONS_GRID_LINE_SIZE;
+    int32_t size = sessions_tty_src_line_flags(s, py) & VT_GRID_LINE_SIZE;
     return sessions_tty_get_line_size(w->tty, ctx->yoff + py) != size;
 }
 
 // A change to a line with hidden text, or that had some, redraws the line (tty_hidden_text_line).
 static bool tty_cmd_hidden_text_line(struct sessions_ttyw *w, const struct tty_cmd_env *e, uint32_t py) {
-    const struct sessions_screen *s = sessions_tty_src_get(w->core, e->src);
-    if (s == nullptr || !sessions_screen_hides_text(s)) {
+    const struct vt_screen *s = sessions_tty_src_get(w->core, e->src);
+    if (s == nullptr || !vt_screen_hides_text(s)) {
         return false;
     }
     uint32_t start;
@@ -91,11 +91,11 @@ static bool tty_cmd_hidden_text_line(struct sessions_ttyw *w, const struct tty_c
         return true;
     }
     s = sessions_tty_src_get(w->core, e->src);
-    return s != nullptr && (sessions_tty_src_line_flags(s, py) & SESSIONS_GRID_LINE_HIDDEN_TEXT) != 0;
+    return s != nullptr && (sessions_tty_src_line_flags(s, py) & VT_GRID_LINE_HIDDEN_TEXT) != 0;
 }
 
 // Rows a pane clears go back to normal size (tty_clear_line_sizes).
-static void tty_cmd_clear_line_sizes(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx, uint32_t py,
+static void tty_cmd_clear_line_sizes(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx, uint32_t py,
                                      uint32_t ny) {
     if (w->tty->line_sizes == nullptr || ctx->bigger || !tty_cmd_full_width(w, ctx)) {
         return;
@@ -106,7 +106,7 @@ static void tty_cmd_clear_line_sizes(struct sessions_ttyw *w, const struct sessi
 }
 
 // Whether part of the pane is visible (tty_is_visible).
-static bool tty_cmd_is_visible(const struct sessions_tty_ctx *ctx, uint32_t px, uint32_t py, uint32_t nx,
+static bool tty_cmd_is_visible(const struct vt_tty_ctx *ctx, uint32_t px, uint32_t py, uint32_t nx,
                                uint32_t ny) {
     if (!ctx->bigger) {
         return true;
@@ -119,7 +119,7 @@ static bool tty_cmd_is_visible(const struct sessions_tty_ctx *ctx, uint32_t px, 
 
 // The visible columns of nx cells at px: the first cell's index (i), where it goes (x) and how many
 // (rx).
-static void tty_cmd_clamp_x(const struct sessions_tty_ctx *ctx, uint32_t px, uint32_t nx, uint32_t xoff, uint32_t *i,
+static void tty_cmd_clamp_x(const struct vt_tty_ctx *ctx, uint32_t px, uint32_t nx, uint32_t xoff, uint32_t *i,
                             uint32_t *x, uint32_t *rx) {
     if (xoff >= ctx->wox && xoff + nx <= ctx->wox + ctx->wsx) {
         // All visible.
@@ -145,7 +145,7 @@ static void tty_cmd_clamp_x(const struct sessions_tty_ctx *ctx, uint32_t px, uin
 }
 
 // The visible part of a pane line (tty_clamp_line); false for none.
-static bool tty_cmd_clamp_line(const struct sessions_tty_ctx *ctx, uint32_t px, uint32_t py, uint32_t nx,
+static bool tty_cmd_clamp_line(const struct vt_tty_ctx *ctx, uint32_t px, uint32_t py, uint32_t nx,
                                uint32_t *i, uint32_t *x, uint32_t *rx, uint32_t *ry) {
     if (!tty_cmd_is_visible(ctx, px, py, nx, 1)) {
         return false;
@@ -169,7 +169,7 @@ struct tty_cmd_area {
     uint32_t ry;
 };
 
-static bool tty_cmd_clamp_area(const struct sessions_tty_ctx *ctx, uint32_t px, uint32_t py, uint32_t nx,
+static bool tty_cmd_clamp_area(const struct vt_tty_ctx *ctx, uint32_t px, uint32_t py, uint32_t nx,
                                uint32_t ny, struct tty_cmd_area *out) {
     if (!tty_cmd_is_visible(ctx, px, py, nx, ny)) {
         return false;
@@ -203,7 +203,7 @@ static bool tty_cmd_clamp_area(const struct sessions_tty_ctx *ctx, uint32_t px, 
 }
 
 // Clears part of a terminal row (tty_clear_line).
-static void tty_cmd_clear_line(struct sessions_ttyw *w, const struct sessions_grid_cell *defaults, uint32_t py,
+static void tty_cmd_clear_line(struct sessions_ttyw *w, const struct vt_grid_cell *defaults, uint32_t py,
                                uint32_t px, uint32_t nx, uint32_t bg) {
     sessions_log_debug("tty_clear_line: %.*s, %u at %u,%u", (int)w->c->name.len, w->c->name.ptr, nx, px, py);
 
@@ -250,7 +250,7 @@ static void tty_cmd_clear_line(struct sessions_ttyw *w, const struct sessions_gr
     }
 }
 
-static void tty_cmd_clear_pane_line(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx, uint32_t py,
+static void tty_cmd_clear_pane_line(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx, uint32_t py,
                                     uint32_t px, uint32_t nx, uint32_t bg) {
     sessions_log_debug("tty_clear_pane_line: %.*s, %u at %u,%u", (int)w->c->name.len, w->c->name.ptr, nx, px, py);
     uint32_t i;
@@ -263,7 +263,7 @@ static void tty_cmd_clear_pane_line(struct sessions_ttyw *w, const struct sessio
 }
 
 // Clears an area (tty_clear_area): ED, DECFRA, scrolling it away, or line by line.
-static void tty_cmd_clear_area(struct sessions_ttyw *w, const struct sessions_grid_cell *defaults, uint32_t py,
+static void tty_cmd_clear_area(struct sessions_ttyw *w, const struct vt_grid_cell *defaults, uint32_t py,
                                uint32_t ny, uint32_t px, uint32_t nx, uint32_t bg) {
     sessions_log_debug("tty_clear_area: %.*s, %u,%u at %u,%u", (int)w->c->name.len, w->c->name.ptr, nx, ny, px, py);
     if (nx == 0 || ny == 0) {
@@ -288,7 +288,7 @@ static void tty_cmd_clear_area(struct sessions_ttyw *w, const struct sessions_gr
         }
         // DECFRA on VT420s, if the background isn't default (it fails after SGR 0).
         if (w->tty->has_term && (w->tty->term.flags & SESSIONS_TERM_DECFRA) != 0 &&
-            !SESSIONS_COLOUR_DEFAULT((int32_t)bg)) {
+            !VT_COLOUR_DEFAULT((int32_t)bg)) {
             struct buf s;
             buf_init(&s, w->tty->a);
             buf_format(&s, "\x1b[32;%u;%u;%u;%u$x", py + 1, px + 1, py + ny, px + nx);
@@ -319,7 +319,7 @@ static void tty_cmd_clear_area(struct sessions_ttyw *w, const struct sessions_gr
     }
 }
 
-static void tty_cmd_clear_pane_area(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx, uint32_t py,
+static void tty_cmd_clear_pane_area(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx, uint32_t py,
                                     uint32_t ny, uint32_t px, uint32_t nx, uint32_t bg) {
     struct tty_cmd_area a;
     if (tty_cmd_clamp_area(ctx, px, py, nx, ny, &a)) {
@@ -329,9 +329,9 @@ static void tty_cmd_clear_pane_area(struct sessions_ttyw *w, const struct sessio
 
 // A line drawn again took the terminal's copy of its placed images: draw them again
 // (tty_draw_placed).
-static void tty_cmd_draw_placed(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx,
+static void tty_cmd_draw_placed(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
                                 const struct tty_cmd_env *e, uint32_t py) {
-    const struct sessions_screen *s = sessions_tty_src_get(w->core, e->src);
+    const struct vt_screen *s = sessions_tty_src_get(w->core, e->src);
     if (s == nullptr) {
         return;
     }
@@ -344,7 +344,7 @@ static void tty_cmd_draw_placed(struct sessions_ttyw *w, const struct sessions_t
     uint32_t *found = ALLOC(a, uint32_t, n * 3);
     size_t count = 0;
     for (size_t k = 0; k < n; k++) {
-        const struct sessions_image *im = &s->images.images.items[k];
+        const struct vt_image *im = &s->images.images.items[k];
         if (im->placed && py >= im->py && py < im->py + im->sy) {
             found[count * 3] = im->px;
             found[(count * 3) + 1] = im->py;
@@ -353,17 +353,17 @@ static void tty_cmd_draw_placed(struct sessions_ttyw *w, const struct sessions_t
         }
     }
     for (size_t k = 0; k < count; k++) {
-        struct sessions_tty_ctx ictx = *ctx;
+        struct vt_tty_ctx ictx = *ctx;
         ictx.ocx = found[k * 3];
         ictx.ocy = found[(k * 3) + 1];
-        ictx.data = (struct sessions_ctx_data){.kind = SESSIONS_CTX_DATA_IMAGE, .image = found[(k * 3) + 2]};
+        ictx.data = (struct vt_ctx_data){.kind = VT_CTX_DATA_IMAGE, .image = found[(k * 3) + 2]};
         tty_cmd_sixelimage(w, &ictx, e);
     }
     ALLOC_DROP(a, found, n * 3);
 }
 
 // Draws a pane line again from its screen (tty_draw_pane), and what images it has.
-static void tty_cmd_draw_pane(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx,
+static void tty_cmd_draw_pane(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
                               const struct tty_cmd_env *e, uint32_t py) {
     sessions_log_debug("tty_draw_pane: %.*s %u %d", (int)w->c->name.len, w->c->name.ptr, py, ctx->bigger ? 1 : 0);
     uint32_t nx = ctx->sx;
@@ -389,7 +389,7 @@ static void tty_cmd_draw_pane(struct sessions_ttyw *w, const struct sessions_tty
 }
 
 // Draws the region again from the screen, or later whole if it is large (tty_redraw_region).
-static void tty_cmd_redraw_region(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx,
+static void tty_cmd_redraw_region(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
                                   const struct tty_cmd_env *e) {
     if (tty_cmd_large_region(ctx)) {
         sessions_log_debug("tty_redraw_region: %.*s large redraw", (int)w->c->name.len, w->c->name.ptr);
@@ -401,22 +401,22 @@ static void tty_cmd_redraw_region(struct sessions_ttyw *w, const struct sessions
     }
 }
 
-static void tty_cmd_region_pane(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx, uint32_t rupper,
+static void tty_cmd_region_pane(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx, uint32_t rupper,
                                 uint32_t rlower) {
     sessions_ttyw_region(w, ctx->yoff + rupper - ctx->woy, ctx->yoff + rlower - ctx->woy);
 }
 
-static void tty_cmd_margin_pane(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx) {
+static void tty_cmd_margin_pane(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx) {
     sessions_ttyw_margin(w, ctx->xoff - ctx->wox, ctx->xoff + ctx->sx - 1 - ctx->wox);
 }
 
-static void tty_cmd_cursor_pane(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx, uint32_t cx,
+static void tty_cmd_cursor_pane(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx, uint32_t cx,
                                 uint32_t cy) {
     sessions_ttyw_cursor(w, ctx->xoff + cx - ctx->wox, ctx->yoff + cy - ctx->woy);
 }
 
 // Whether the next character wraps the cursor to cx,cy itself.
-static bool tty_cmd_will_wrap(const struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx, uint32_t cx,
+static bool tty_cmd_will_wrap(const struct sessions_ttyw *w, const struct vt_tty_ctx *ctx, uint32_t cx,
                               uint32_t cy) {
     const struct sessions_tty *t = w->tty;
     bool noam = t->has_term && (t->term.flags & SESSIONS_TERM_NOAM) != 0;
@@ -425,7 +425,7 @@ static bool tty_cmd_will_wrap(const struct sessions_ttyw *w, const struct sessio
 }
 
 // Moves the cursor unless the next character wraps it there itself (tty_cursor_pane_unless_wrap).
-static void tty_cmd_cursor_pane_unless_wrap(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx,
+static void tty_cmd_cursor_pane_unless_wrap(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
                                             uint32_t cx, uint32_t cy) {
     if (!tty_cmd_will_wrap(w, ctx, cx, cy)) {
         tty_cmd_cursor_pane(w, ctx, cx, cy);
@@ -434,7 +434,7 @@ static void tty_cmd_cursor_pane_unless_wrap(struct sessions_ttyw *w, const struc
     }
 }
 
-static void tty_cmd_default_attrs(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx,
+static void tty_cmd_default_attrs(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
                                   const struct tty_cmd_env *e) {
     sessions_ttyw_default_attributes(w, &ctx->defaults, e->palette, ctx->bg, e->hl);
 }
@@ -442,7 +442,7 @@ static void tty_cmd_default_attrs(struct sessions_ttyw *w, const struct sessions
 // --- The commands --------------------------------------------------------------------------------
 
 // Insert or delete characters (tty_cmd_insertcharacter, tty_cmd_deletecharacter).
-static void tty_cmd_character(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx,
+static void tty_cmd_character(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
                               const struct tty_cmd_env *e, bool insert) {
     enum sessions_term_code code = insert ? SESSIONS_TTYC_ICH : SESSIONS_TTYC_DCH;
     enum sessions_term_code code1 = insert ? SESSIONS_TTYC_ICH1 : SESSIONS_TTYC_DCH1;
@@ -461,7 +461,7 @@ static void tty_cmd_character(struct sessions_ttyw *w, const struct sessions_tty
     sessions_ttyw_emulate_repeat(w, code, code1, ctx->num);
 }
 
-static void tty_cmd_clearcharacter(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx,
+static void tty_cmd_clearcharacter(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
                                    const struct tty_cmd_env *e) {
     if (tty_cmd_hidden_text_line(w, e, ctx->ocy)) {
         tty_cmd_draw_pane(w, ctx, e, ctx->ocy);
@@ -472,7 +472,7 @@ static void tty_cmd_clearcharacter(struct sessions_ttyw *w, const struct session
 }
 
 // Insert or delete lines (tty_cmd_insertline, tty_cmd_deleteline).
-static void tty_cmd_line(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx, const struct tty_cmd_env *e,
+static void tty_cmd_line(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx, const struct tty_cmd_env *e,
                          bool insert) {
     enum sessions_term_code code = insert ? SESSIONS_TTYC_IL : SESSIONS_TTYC_DL;
     enum sessions_term_code code1 = insert ? SESSIONS_TTYC_IL1 : SESSIONS_TTYC_DL1;
@@ -497,7 +497,7 @@ static void tty_cmd_line(struct sessions_ttyw *w, const struct sessions_tty_ctx 
 }
 
 // Clears part of the cursor's line: px for nx cells (clearline, clearendofline, clearstartofline).
-static void tty_cmd_clear_part(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx,
+static void tty_cmd_clear_part(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
                                const struct tty_cmd_env *e, uint32_t px, uint32_t nx) {
     if (tty_cmd_hidden_text_line(w, e, ctx->ocy)) {
         tty_cmd_draw_pane(w, ctx, e, ctx->ocy);
@@ -509,7 +509,7 @@ static void tty_cmd_clear_part(struct sessions_ttyw *w, const struct sessions_tt
 
 // Whether a scroll must be drawn as lines instead (the shared test of linefeed, scrollup,
 // scrolldown and reverseindex).
-static bool tty_cmd_scroll_by_redraw(const struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx,
+static bool tty_cmd_scroll_by_redraw(const struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
                                      bool needs_ri) {
     return ctx->bigger || (!tty_cmd_full_width(w, ctx) && !sessions_tty_use_margin(w->tty)) ||
            sessions_ttyw_fake_bce(w, &ctx->defaults, 8) || !sessions_ttyw_has(w, SESSIONS_TTYC_CSR) ||
@@ -517,7 +517,7 @@ static bool tty_cmd_scroll_by_redraw(const struct sessions_ttyw *w, const struct
            ctx->sx == 1 || ctx->sy == 1 || sessions_ttyw_has_overlay_check(w) || tty_cmd_region_line_sizes(w, ctx);
 }
 
-static void tty_cmd_reverseindex(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx,
+static void tty_cmd_reverseindex(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
                                  const struct tty_cmd_env *e) {
     if (ctx->ocy != ctx->orupper) {
         return;
@@ -537,7 +537,7 @@ static void tty_cmd_reverseindex(struct sessions_ttyw *w, const struct sessions_
     }
 }
 
-static void tty_cmd_linefeed(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx,
+static void tty_cmd_linefeed(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
                              const struct tty_cmd_env *e) {
     if (ctx->ocy != ctx->orlower) {
         return;
@@ -565,7 +565,7 @@ static void tty_cmd_linefeed(struct sessions_ttyw *w, const struct sessions_tty_
     sessions_ttyw_putc(w, '\n');
 }
 
-static void tty_cmd_scrollup(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx,
+static void tty_cmd_scrollup(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
                              const struct tty_cmd_env *e) {
     if (tty_cmd_scroll_by_redraw(w, ctx, false)) {
         tty_cmd_redraw_region(w, ctx, e);
@@ -589,7 +589,7 @@ static void tty_cmd_scrollup(struct sessions_ttyw *w, const struct sessions_tty_
     }
 }
 
-static void tty_cmd_scrolldown(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx,
+static void tty_cmd_scrolldown(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
                                const struct tty_cmd_env *e) {
     if (tty_cmd_scroll_by_redraw(w, ctx, true)) {
         tty_cmd_redraw_region(w, ctx, e);
@@ -608,7 +608,7 @@ static void tty_cmd_scrolldown(struct sessions_ttyw *w, const struct sessions_tt
     }
 }
 
-static void tty_cmd_clearendofscreen(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx,
+static void tty_cmd_clearendofscreen(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
                                      const struct tty_cmd_env *e) {
     tty_cmd_default_attrs(w, ctx, e);
     tty_cmd_region_pane(w, ctx, 0, ctx->sy - 1);
@@ -622,7 +622,7 @@ static void tty_cmd_clearendofscreen(struct sessions_ttyw *w, const struct sessi
     tty_cmd_clear_pane_line(w, ctx, ctx->ocy, ctx->ocx, ctx->sx - ctx->ocx, ctx->bg);
 }
 
-static void tty_cmd_clearstartofscreen(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx,
+static void tty_cmd_clearstartofscreen(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
                                        const struct tty_cmd_env *e) {
     tty_cmd_default_attrs(w, ctx, e);
     tty_cmd_region_pane(w, ctx, 0, ctx->sy - 1);
@@ -634,7 +634,7 @@ static void tty_cmd_clearstartofscreen(struct sessions_ttyw *w, const struct ses
     tty_cmd_clear_pane_line(w, ctx, ctx->ocy, 0, ctx->ocx + 1, ctx->bg);
 }
 
-static void tty_cmd_clearscreen(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx,
+static void tty_cmd_clearscreen(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
                                 const struct tty_cmd_env *e) {
     tty_cmd_default_attrs(w, ctx, e);
     tty_cmd_region_pane(w, ctx, 0, ctx->sy - 1);
@@ -643,13 +643,13 @@ static void tty_cmd_clearscreen(struct sessions_ttyw *w, const struct sessions_t
     tty_cmd_clear_pane_area(w, ctx, 0, ctx->sy, 0, ctx->sx, ctx->bg);
 }
 
-static void tty_cmd_alignmenttest(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx,
+static void tty_cmd_alignmenttest(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
                                   const struct tty_cmd_env *e) {
     if (ctx->bigger) {
         tty_cmd_redraw(w, ctx);
         return;
     }
-    sessions_ttyw_attributes(w, &sessions_grid_default_cell, &ctx->defaults, e->palette, e->hl);
+    sessions_ttyw_attributes(w, &vt_grid_default_cell, &ctx->defaults, e->palette, e->hl);
     tty_cmd_region_pane(w, ctx, 0, ctx->sy - 1);
     sessions_ttyw_margin_off(w);
     tty_cmd_clear_line_sizes(w, ctx, 0, ctx->sy);
@@ -661,8 +661,8 @@ static void tty_cmd_alignmenttest(struct sessions_ttyw *w, const struct sessions
     }
 }
 
-static void tty_cmd_cell(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx, const struct tty_cmd_env *e) {
-    const struct sessions_grid_cell *gcp = &ctx->cell;
+static void tty_cmd_cell(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx, const struct tty_cmd_env *e) {
+    const struct vt_grid_cell *gcp = &ctx->cell;
     uint32_t px = ctx->xoff + ctx->ocx - ctx->wox;
     uint32_t py = ctx->yoff + ctx->ocy - ctx->woy;
     if (!tty_cmd_is_visible(ctx, ctx->ocx, ctx->ocy, 1, 1) ||
@@ -704,8 +704,8 @@ static void tty_cmd_cell(struct sessions_ttyw *w, const struct sessions_tty_ctx 
     sessions_ttyw_cell(w, &ctx->cell, &ctx->defaults, e->palette, e->hl);
 
     // A placeholder written is its image cell, drawn over the blank.
-    struct sessions_image_placeholder ph;
-    if (sessions_image_placeholder_cell(gcp, &ph) && ph.complete) {
+    struct vt_image_placeholder ph;
+    if (vt_image_placeholder_cell(gcp, &ph) && ph.complete) {
         sessions_ttyw_draw_placeholders(w, e->src, ctx->ocx, ctx->ocy, 1, px, py);
     }
 
@@ -714,8 +714,8 @@ static void tty_cmd_cell(struct sessions_ttyw *w, const struct sessions_tty_ctx 
     }
 }
 
-static void tty_cmd_cells(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx, const struct tty_cmd_env *e) {
-    if (ctx->data.kind != SESSIONS_CTX_DATA_BYTES) {
+static void tty_cmd_cells(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx, const struct tty_cmd_env *e) {
+    if (ctx->data.kind != VT_CTX_DATA_BYTES) {
         return;
     }
     str cp = ctx->data.bytes;
@@ -762,9 +762,9 @@ static void tty_cmd_cells(struct sessions_ttyw *w, const struct sessions_tty_ctx
     }
 }
 
-static void tty_cmd_rawstring(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx) {
+static void tty_cmd_rawstring(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx) {
     // Passthrough is bytes for a parser; a window has none.
-    if (sessions_ttyw_cells(w) || ctx->data.kind != SESSIONS_CTX_DATA_BYTES) {
+    if (sessions_ttyw_cells(w) || ctx->data.kind != VT_CTX_DATA_BYTES) {
         return;
     }
     str b = ctx->data.bytes;
@@ -773,7 +773,7 @@ static void tty_cmd_rawstring(struct sessions_ttyw *w, const struct sessions_tty
     sessions_ttyw_invalidate(w);
 }
 
-static void tty_cmd_syncstart(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx) {
+static void tty_cmd_syncstart(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx) {
     if (ctx->num == 0x11) {
         // An overlay, and a command that moves the cursor.
         sessions_ttyw_sync_start(w);
@@ -788,9 +788,9 @@ static void tty_cmd_syncstart(struct sessions_ttyw *w, const struct sessions_tty
 // --- Images --------------------------------------------------------------------------------------
 
 // The image a command names, from its screen (ctx->ptr).
-static const struct sessions_image *tty_cmd_image_of(const struct sessions_ttyw *w, const struct tty_cmd_env *e,
+static const struct vt_image *tty_cmd_image_of(const struct sessions_ttyw *w, const struct tty_cmd_env *e,
                                                      uint32_t serial) {
-    const struct sessions_screen *s = sessions_tty_src_get(w->core, e->src);
+    const struct vt_screen *s = sessions_tty_src_get(w->core, e->src);
     if (s == nullptr) {
         return nullptr;
     }
@@ -813,7 +813,7 @@ static bool tty_cmd_dialect_speaks(const struct sessions_ttyw *w) {
 }
 
 // Places cells of a picture through the dialect (draw_dialect_place).
-static void tty_cmd_dialect_place(struct sessions_ttyw *w, const struct sessions_image *im, uint32_t x, uint32_t y,
+static void tty_cmd_dialect_place(struct sessions_ttyw *w, const struct vt_image *im, uint32_t x, uint32_t y,
                                   uint32_t sc, uint32_t sr, uint32_t nx, uint32_t ny) {
     const struct sessions_terminal_dialect *d = w->core->registry->dialect;
     if (d == nullptr) {
@@ -844,29 +844,29 @@ static void tty_cmd_put_image(struct sessions_ttyw *w, str data, uint32_t x, uin
 }
 
 // Cells ox,oy of sx by sy of an image as sixel at x,y (tty_draw_sixel_part).
-static void tty_cmd_draw_sixel_part(struct sessions_ttyw *w, const struct sessions_sixel_image *si, uint32_t ox,
+static void tty_cmd_draw_sixel_part(struct sessions_ttyw *w, const struct vt_sixel_image *si, uint32_t ox,
                                     uint32_t oy, uint32_t sx, uint32_t sy, uint32_t x, uint32_t y) {
-    struct sessions_sixel_image scaled;
-    if (!sessions_sixel_scale(si, w->tty->xpixel, w->tty->ypixel, ox, oy, sx, sy, false, &scaled)) {
+    struct vt_sixel_image scaled;
+    if (!vt_sixel_scale(si, w->tty->xpixel, w->tty->ypixel, ox, oy, sx, sy, false, &scaled)) {
         return;
     }
     struct buf data;
     buf_init(&data, w->tty->a);
-    if (sessions_sixel_print(&scaled, si, &data)) {
+    if (vt_sixel_print(&scaled, si, &data)) {
         tty_cmd_put_image(w, buf_str(&data), x, y);
     }
     buf_drop(&data);
-    sessions_sixel_drop(&scaled);
+    vt_sixel_drop(&scaled);
 }
 
 // An image (tty_cmd_sixelimage): to a window as a picture by ID, once; to a terminal as sixel, or
 // its text stand-in where it takes none or its cell size isn't known.
-static void tty_cmd_sixelimage(struct sessions_ttyw *w, const struct sessions_tty_ctx *ctx,
+static void tty_cmd_sixelimage(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
                                const struct tty_cmd_env *e) {
-    if (ctx->data.kind != SESSIONS_CTX_DATA_IMAGE) {
+    if (ctx->data.kind != VT_CTX_DATA_IMAGE) {
         return;
     }
-    const struct sessions_image *im = tty_cmd_image_of(w, e, ctx->data.image);
+    const struct vt_image *im = tty_cmd_image_of(w, e, ctx->data.image);
     if (im == nullptr) {
         return;
     }
@@ -889,7 +889,7 @@ static void tty_cmd_sixelimage(struct sessions_ttyw *w, const struct sessions_tt
 
     uint32_t sx;
     uint32_t sy;
-    sessions_sixel_size_in_cells(&im->data, &sx, &sy);
+    vt_sixel_size_in_cells(&im->data, &sx, &sy);
     sessions_log_debug("tty_cmd_sixelimage: image is %ux%u", sx, sy);
     if (!tty_cmd_clamp_area(ctx, cx, cy, sx, sy, &a)) {
         return;
@@ -906,7 +906,7 @@ static void tty_cmd_sixelimage(struct sessions_ttyw *w, const struct sessions_tt
 // The placeholders on part of a line, each run as its image's cells (tty_draw_placeholders).
 void sessions_ttyw_draw_placeholders(struct sessions_ttyw *w, struct sessions_tty_src src, uint32_t px, uint32_t py,
                                      uint32_t nx, uint32_t atx, uint32_t aty) {
-    const struct sessions_screen *s = sessions_tty_src_get(w->core, src);
+    const struct vt_screen *s = sessions_tty_src_get(w->core, src);
     if (s == nullptr || s->images.virtual_images.len == 0) {
         return;
     }
@@ -920,12 +920,12 @@ void sessions_ttyw_draw_placeholders(struct sessions_ttyw *w, struct sessions_tt
         return;
     }
     struct allocator *a = w->tty->a;
-    struct sessions_placeholder_run *runs = nullptr;
-    size_t n = sessions_placeholder_runs(a, s, px, py, nx, &runs);
+    struct vt_placeholder_run *runs = nullptr;
+    size_t n = vt_placeholder_runs(a, s, px, py, nx, &runs);
     for (size_t k = 0; k < n; k++) {
-        const struct sessions_placeholder_run *r = &runs[k];
+        const struct vt_placeholder_run *r = &runs[k];
         s = sessions_tty_src_get(w->core, src);
-        const struct sessions_image *im = s == nullptr ? nullptr : sessions_images_virtual_find(&s->images, r->id);
+        const struct vt_image *im = s == nullptr ? nullptr : vt_images_virtual_find(&s->images, r->id);
         if (im == nullptr) {
             continue;
         }
@@ -948,85 +948,85 @@ void sessions_ttyw_draw_placeholders(struct sessions_ttyw *w, struct sessions_tt
 // --- Running a command -----------------------------------------------------------------------------
 
 // One command for this client (the cmdfn tty_write calls).
-static void tty_cmd_run(struct sessions_ttyw *w, enum sessions_tty_cmd cmd, const struct sessions_tty_ctx *ctx,
-                        struct sessions_tty_src src, const struct sessions_colour_palette *palette) {
-    const struct sessions_screen *s = sessions_tty_src_get(w->core, src);
+static void tty_cmd_run(struct sessions_ttyw *w, enum vt_tty_cmd cmd, const struct vt_tty_ctx *ctx,
+                        struct sessions_tty_src src, const struct vt_colour_palette *palette) {
+    const struct vt_screen *s = sessions_tty_src_get(w->core, src);
     struct tty_cmd_env e = {.src = src, .palette = palette, .hl = s == nullptr ? nullptr : s->hyperlinks};
     switch (cmd) {
-    case SESSIONS_TTY_ALIGNMENT_TEST:
+    case VT_TTY_ALIGNMENT_TEST:
         tty_cmd_alignmenttest(w, ctx, &e);
         break;
-    case SESSIONS_TTY_CELL:
+    case VT_TTY_CELL:
         tty_cmd_cell(w, ctx, &e);
         break;
-    case SESSIONS_TTY_CELLS:
+    case VT_TTY_CELLS:
         tty_cmd_cells(w, ctx, &e);
         break;
-    case SESSIONS_TTY_CLEAR_END_OF_LINE:
+    case VT_TTY_CLEAR_END_OF_LINE:
         tty_cmd_clear_part(w, ctx, &e, ctx->ocx, ctx->sx - ctx->ocx);
         break;
-    case SESSIONS_TTY_CLEAR_END_OF_SCREEN:
+    case VT_TTY_CLEAR_END_OF_SCREEN:
         tty_cmd_clearendofscreen(w, ctx, &e);
         break;
-    case SESSIONS_TTY_CLEAR_LINE:
+    case VT_TTY_CLEAR_LINE:
         tty_cmd_clear_part(w, ctx, &e, 0, ctx->sx);
         break;
-    case SESSIONS_TTY_CLEAR_SCREEN:
+    case VT_TTY_CLEAR_SCREEN:
         tty_cmd_clearscreen(w, ctx, &e);
         break;
-    case SESSIONS_TTY_CLEAR_START_OF_LINE:
+    case VT_TTY_CLEAR_START_OF_LINE:
         tty_cmd_clear_part(w, ctx, &e, 0, ctx->ocx + 1);
         break;
-    case SESSIONS_TTY_CLEAR_START_OF_SCREEN:
+    case VT_TTY_CLEAR_START_OF_SCREEN:
         tty_cmd_clearstartofscreen(w, ctx, &e);
         break;
-    case SESSIONS_TTY_DELETE_CHARACTER:
+    case VT_TTY_DELETE_CHARACTER:
         tty_cmd_character(w, ctx, &e, false);
         break;
-    case SESSIONS_TTY_CLEAR_CHARACTER:
+    case VT_TTY_CLEAR_CHARACTER:
         tty_cmd_clearcharacter(w, ctx, &e);
         break;
-    case SESSIONS_TTY_DELETE_LINE:
+    case VT_TTY_DELETE_LINE:
         tty_cmd_line(w, ctx, &e, false);
         break;
-    case SESSIONS_TTY_INSERT_CHARACTER:
+    case VT_TTY_INSERT_CHARACTER:
         tty_cmd_character(w, ctx, &e, true);
         break;
-    case SESSIONS_TTY_INSERT_LINE:
+    case VT_TTY_INSERT_LINE:
         tty_cmd_line(w, ctx, &e, true);
         break;
-    case SESSIONS_TTY_LINEFEED:
+    case VT_TTY_LINEFEED:
         tty_cmd_linefeed(w, ctx, &e);
         break;
-    case SESSIONS_TTY_SCROLL_UP:
+    case VT_TTY_SCROLL_UP:
         tty_cmd_scrollup(w, ctx, &e);
         break;
-    case SESSIONS_TTY_SCROLL_DOWN:
+    case VT_TTY_SCROLL_DOWN:
         tty_cmd_scrolldown(w, ctx, &e);
         break;
-    case SESSIONS_TTY_REVERSE_INDEX:
+    case VT_TTY_REVERSE_INDEX:
         tty_cmd_reverseindex(w, ctx, &e);
         break;
-    case SESSIONS_TTY_SET_SELECTION:
-        if (ctx->data.kind == SESSIONS_CTX_DATA_SELECTION) {
+    case VT_TTY_SET_SELECTION:
+        if (ctx->data.kind == VT_CTX_DATA_SELECTION) {
             str data = ctx->data.data;
             sessions_ttyw_set_selection(w, ctx->data.flags, str_slice(data, 0, ctx->num < data.len ? ctx->num : data.len));
         }
         break;
-    case SESSIONS_TTY_RAW_STRING:
+    case VT_TTY_RAW_STRING:
         tty_cmd_rawstring(w, ctx);
         break;
-    case SESSIONS_TTY_SIXEL_IMAGE:
+    case VT_TTY_SIXEL_IMAGE:
         tty_cmd_sixelimage(w, ctx, &e);
         break;
-    case SESSIONS_TTY_SYNC_START:
+    case VT_TTY_SYNC_START:
         tty_cmd_syncstart(w, ctx);
         break;
     }
 }
 
 // Whether a client can be drawn on now (tty_client_ready).
-static bool tty_cmd_client_ready(const struct sessions_client *c, const struct sessions_tty_ctx *ctx) {
+static bool tty_cmd_client_ready(const struct sessions_client *c, const struct vt_tty_ctx *ctx) {
     if (!c->has_session || c->tty == nullptr || !c->tty->has_term) {
         return false;
     }
@@ -1043,8 +1043,8 @@ static bool tty_cmd_client_ready(const struct sessions_client *c, const struct s
     return (c->tty->flags & SESSIONS_TTYF_FREEZE) == 0;
 }
 
-static void tty_cmd_write_with(struct sessions_core *core, enum sessions_tty_cmd cmd, struct sessions_tty_ctx *ctx,
-                               struct sessions_tty_src src, const struct sessions_colour_palette *palette) {
+static void tty_cmd_write_with(struct sessions_core *core, enum vt_tty_cmd cmd, struct vt_tty_ctx *ctx,
+                               struct sessions_tty_src src, const struct vt_colour_palette *palette) {
     if (ctx->set_client == nullptr) {
         return;
     }
@@ -1055,7 +1055,7 @@ static void tty_cmd_write_with(struct sessions_core *core, enum sessions_tty_cmd
     }
     uint32_t *ids = ALLOC(core->a, uint32_t, n);
     for (size_t k = 0; k < n; k++) {
-        ids[k] = ((const struct sessions_core_client_entry *)sessions_map_at(&core->clients, k))->id;
+        ids[k] = ((const struct sessions_core_client_entry *)vt_map_at(&core->clients, k))->id;
     }
     for (size_t k = 0; k < n; k++) {
         const struct sessions_client *c = sessions_core_client(core, ids[k]);
@@ -1079,8 +1079,8 @@ static void tty_cmd_write_with(struct sessions_core *core, enum sessions_tty_cmd
 
 // Runs a command on every client its context draws for (tty_write); the screen is the target
 // pane's.
-void sessions_tty_write(struct sessions_core *core, enum sessions_tty_cmd cmd, struct sessions_tty_ctx *ctx) {
-    if (ctx->target.kind != SESSIONS_CTX_TARGET_PANE) {
+void sessions_tty_write(struct sessions_core *core, enum vt_tty_cmd cmd, struct vt_tty_ctx *ctx) {
+    if (ctx->target.kind != VT_CTX_TARGET_PANE) {
         sessions_log_debug("tty_write: an overlay's command needs its screen (write_screen)");
         return;
     }
@@ -1089,14 +1089,15 @@ void sessions_tty_write(struct sessions_core *core, enum sessions_tty_cmd cmd, s
                        p == nullptr ? nullptr : &p->palette);
 }
 
-void sessions_tty_write_screen(struct sessions_core *core, enum sessions_tty_cmd cmd, struct sessions_tty_ctx *ctx,
-                               struct sessions_screen *s, const struct sessions_colour_palette *palette) {
+void sessions_tty_write_screen(struct sessions_core *core, enum vt_tty_cmd cmd, struct vt_tty_ctx *ctx,
+                               struct vt_screen *s, const struct vt_colour_palette *palette) {
     tty_cmd_write_with(core, cmd, ctx, (struct sessions_tty_src){.given = s}, palette);
 }
 
 // tty_set_client_cb: the pane in the client's current tab, its offsets for that client.
-static int tty_cmd_images_set_client(struct sessions_core *core, struct sessions_tty_ctx *ctx, uint32_t client) {
-    if (ctx->target.kind != SESSIONS_CTX_TARGET_PANE) {
+static int tty_cmd_images_set_client(void *owner, struct vt_tty_ctx *ctx, uint32_t client) {
+    struct sessions_core *core = owner;
+    if (ctx->target.kind != VT_CTX_TARGET_PANE) {
         return 0;
     }
     const struct sessions_pane *p = sessions_core_pane(core, ctx->target.id);
@@ -1129,7 +1130,7 @@ void sessions_tty_draw_images(struct sessions_core *core, uint32_t client, uint3
         return;
     }
     struct sessions_tty_src src = {.pane = pane};
-    const struct sessions_screen *s = sessions_tty_src_get(core, src);
+    const struct vt_screen *s = sessions_tty_src_get(core, src);
     if (s == nullptr || s->images.images.len == 0) {
         return;
     }
@@ -1147,11 +1148,11 @@ void sessions_tty_draw_images(struct sessions_core *core, uint32_t client, uint3
         if (p == nullptr) {
             break;
         }
-        struct sessions_tty_ctx ctx = {
-            .target = {SESSIONS_CTX_TARGET_PANE, pane},
+        struct vt_tty_ctx ctx = {
+            .target = {VT_CTX_TARGET_PANE, pane},
             .set_client = tty_cmd_images_set_client,
-            .cell = sessions_grid_default_cell,
-            .data = {.kind = SESSIONS_CTX_DATA_IMAGE, .image = found[(k * 3) + 2]},
+            .cell = vt_grid_default_cell,
+            .data = {.kind = VT_CTX_DATA_IMAGE, .image = found[(k * 3) + 2]},
             .allow_invisible_panes = true,
             .ocx = found[k * 3],
             .ocy = found[(k * 3) + 1],
@@ -1161,12 +1162,12 @@ void sessions_tty_draw_images(struct sessions_core *core, uint32_t client, uint3
             .rxoff = p->xoff,
             .sx = p->sx,
             .sy = p->sy,
-            .defaults = sessions_grid_default_cell,
+            .defaults = vt_grid_default_cell,
         };
         // tty_write_one: this client only.
         struct sessions_ttyw w;
         if (tty_cmd_images_set_client(core, &ctx, client) == 1 && sessions_ttyw_get(core, client, &w)) {
-            tty_cmd_run(&w, SESSIONS_TTY_SIXEL_IMAGE, &ctx, src, &p->palette);
+            tty_cmd_run(&w, VT_TTY_SIXEL_IMAGE, &ctx, src, &p->palette);
         }
     }
     ALLOC_DROP(core->a, found, n * 3);

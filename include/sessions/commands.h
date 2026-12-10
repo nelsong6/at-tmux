@@ -15,7 +15,7 @@
 #include "sessions/command.h"
 #include "sessions/format.h"
 #include "sessions/key_bindings.h"
-#include "sessions/map.h"
+#include "vt/map.h"
 #include "sessions/options.h"
 #include "sessions/popup.h"
 #include "sessions/world_shell.h"
@@ -80,7 +80,7 @@ struct sessions_commands_state {
     size_t ndraws;
     size_t draws_cap;
     // channel wait's channels by name, as strcmp sorts them (cmd-wait-for.c's wait_channels).
-    struct sessions_map channels;
+    struct vt_map channels;
     // config load's nesting with no client (cmd_source_file_depth).
     uint32_t config_depth;
     // sound play's player still playing (cmd_play_sound_job).
@@ -587,7 +587,7 @@ bool sessions_commands_program_for_capability(const struct sessions_core *core, 
 // A border's lines from -b by the option's choices, the default with no -b; false (the item told
 // why) for a bad one.
 bool sessions_menu_cmd_border_lines(const struct sessions_core *core, struct sessions_item *item, const char *option,
-                                    bool has, str value, enum sessions_box_lines *out);
+                                    bool has, str value, enum vt_box_lines *out);
 // A size from -w or -h (args_string_percentage) within min and the terminal's size; false (the
 // item told "<what> <why>") for a bad one.
 bool sessions_menu_cmd_size(struct sessions_item *item, const char *what, str value, int64_t min, uint32_t total,

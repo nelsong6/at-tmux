@@ -16,7 +16,7 @@
 #include "sessions/server.h"
 #include "sessions/session.h"
 #include "sessions/tty.h"
-#include "sessions/utf8.h"
+#include "vt/utf8.h"
 
 #include "platform.h"
 
@@ -137,8 +137,8 @@ void sessions_tab_update_activity(struct sessions_core *core, uint32_t tab) {
 
 uint32_t sessions_tab_create(struct sessions_core *core, uint32_t sx, uint32_t sy, uint32_t xpixel, uint32_t ypixel) {
     struct allocator *a = core->a;
-    xpixel = xpixel == 0 ? SESSIONS_DEFAULT_XPIXEL : xpixel;
-    ypixel = ypixel == 0 ? SESSIONS_DEFAULT_YPIXEL : ypixel;
+    xpixel = xpixel == 0 ? VT_DEFAULT_XPIXEL : xpixel;
+    ypixel = ypixel == 0 ? VT_DEFAULT_YPIXEL : ypixel;
     uint32_t id = core->next.tab;
     core->next.tab = id + 1;
     int64_t now = platform_unix_ns();
@@ -161,7 +161,7 @@ uint32_t sessions_tab_create(struct sessions_core *core, uint32_t sx, uint32_t s
     buf_init(&t->fill_character, a);
     sessions_options_init(&t->options, a);
     bool added;
-    struct sessions_core_tab_entry *e = sessions_map_put(&core->tabs, &id, &added);
+    struct sessions_core_tab_entry *e = vt_map_put(&core->tabs, &id, &added);
     *e = (struct sessions_core_tab_entry){.id = id, .tab = t};
 
     sessions_tab_set_fill_character(core, id);
@@ -181,7 +181,7 @@ static void tab_destroy(struct sessions_core *core, uint32_t tab) {
 
     sessions_tab_unzoom(core, tab, false);
     struct sessions_core_tab_entry e;
-    if (!sessions_map_remove(&core->tabs, &tab, &e)) {
+    if (!vt_map_remove(&core->tabs, &tab, &e)) {
         return;
     }
     struct sessions_tab *t = e.tab;
@@ -217,7 +217,7 @@ void sessions_tab_set_name(struct sessions_core *core, uint32_t tab, str name) {
     }
     struct buf printable;
     buf_init(&printable, core->a);
-    sessions_utf8_strvis(&printable, name, SESSIONS_OBJECTS_VIS);
+    vt_utf8_strvis(&printable, name, SESSIONS_OBJECTS_VIS);
     buf_drop(&t->name);
     t->name = printable;
     sessions_notify_tab(core, "window-renamed", tab);
@@ -229,8 +229,8 @@ void sessions_tab_resize(struct sessions_core *core, uint32_t tab, uint32_t sx, 
     if (t == nullptr) {
         return;
     }
-    xpixel = xpixel == 0 ? (int32_t)SESSIONS_DEFAULT_XPIXEL : xpixel;
-    ypixel = ypixel == 0 ? (int32_t)SESSIONS_DEFAULT_YPIXEL : ypixel;
+    xpixel = xpixel == 0 ? (int32_t)VT_DEFAULT_XPIXEL : xpixel;
+    ypixel = ypixel == 0 ? (int32_t)VT_DEFAULT_YPIXEL : ypixel;
     sessions_log_debug("window_resize: @%u resize %ux%u (%ux%u)", tab, sx, sy,
                        xpixel == -1 ? t->xpixel : (uint32_t)xpixel, ypixel == -1 ? t->ypixel : (uint32_t)ypixel);
     t->sx = sx;
@@ -306,16 +306,16 @@ void sessions_tab_redraw_active_switch(struct sessions_core *core, uint32_t tab,
         if (p == nullptr) {
             continue;
         }
-        const struct sessions_grid_cell *gc1 = &p->cached_cell;
-        const struct sessions_grid_cell *gc2 = &p->cached_active_cell;
+        const struct vt_grid_cell *gc1 = &p->cached_cell;
+        const struct vt_grid_cell *gc2 = &p->cached_active_cell;
         bool redraw;
-        if (!sessions_grid_cells_look_equal(gc1, gc2)) {
+        if (!vt_grid_cells_look_equal(gc1, gc2)) {
             redraw = true;
         } else {
-            redraw = sessions_colour_palette_get(&p->palette, gc1->fg) !=
-                         sessions_colour_palette_get(&p->palette, gc2->fg) ||
-                     sessions_colour_palette_get(&p->palette, gc1->bg) !=
-                         sessions_colour_palette_get(&p->palette, gc2->bg);
+            redraw = vt_colour_palette_get(&p->palette, gc1->fg) !=
+                         vt_colour_palette_get(&p->palette, gc2->fg) ||
+                     vt_colour_palette_get(&p->palette, gc1->bg) !=
+                         vt_colour_palette_get(&p->palette, gc2->bg);
         }
         if (redraw) {
             p->flags |= SESSIONS_PANE_REDRAW;
@@ -872,7 +872,7 @@ void sessions_tab_pane_stack_remove(struct sessions_core *core, uint32_t tab, ui
 
 void sessions_tab_set_fill_character(struct sessions_core *core, uint32_t tab) {
     str value = sessions_opts_tab_string(core, tab, STR("fill-character"));
-    bool fill = value.len != 0 && sessions_utf8_isvalid(value) && sessions_utf8_cstrwidth(value) == 1;
+    bool fill = value.len != 0 && vt_utf8_isvalid(value) && vt_utf8_cstrwidth(value) == 1;
     struct sessions_tab *t = sessions_core_tab(core, tab);
     if (t == nullptr) {
         return;

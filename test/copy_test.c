@@ -8,36 +8,36 @@
 
 // A grid of sx columns with lines written from line 0, the last sy showing and the rest history;
 // wrapped marks lines that run on into the next.
-static void t_grid(struct sessions_grid *gd, uint32_t sx, uint32_t sy, const char *const *lines, uint32_t n,
+static void t_grid(struct vt_grid *gd, uint32_t sx, uint32_t sy, const char *const *lines, uint32_t n,
                    const uint32_t *wrapped, size_t nwrapped) {
     uint32_t hsize = n > sy ? n - sy : 0;
     struct allocator *a = alloc_heap();
-    sessions_grid_init(gd, a, sx, sy, 1000);
-    sessions_grid_adjust_lines(gd, hsize + sy);
+    vt_grid_init(gd, a, sx, sy, 1000);
+    vt_grid_adjust_lines(gd, hsize + sy);
     gd->hsize = hsize;
     for (uint32_t y = 0; y < n; y++) {
-        struct sessions_utf8_list list;
-        sessions_utf8_list_init(&list, a);
-        sessions_utf8_fromcstr(str_from(lines[y]), &list);
+        struct vt_utf8_list list;
+        vt_utf8_list_init(&list, a);
+        vt_utf8_fromcstr(str_from(lines[y]), &list);
         uint32_t x = 0;
         for (size_t i = 0; i < list.len; i++) {
-            struct sessions_grid_cell gc = sessions_grid_default_cell;
+            struct vt_grid_cell gc = vt_grid_default_cell;
             gc.data = list.items[i];
-            sessions_grid_set_cell(gd, x, y, &gc);
+            vt_grid_set_cell(gd, x, y, &gc);
             for (uint32_t j = 1; j < list.items[i].width; j++) {
-                sessions_grid_set_padding(gd, x + j, y);
+                vt_grid_set_padding(gd, x + j, y);
             }
             x += list.items[i].width;
         }
-        sessions_utf8_list_drop(&list);
+        vt_utf8_list_drop(&list);
     }
     for (size_t i = 0; i < nwrapped; i++) {
-        sessions_grid_get_line(gd, wrapped[i])->flags |= SESSIONS_GRID_LINE_WRAPPED;
+        vt_grid_get_line(gd, wrapped[i])->flags |= VT_GRID_LINE_WRAPPED;
     }
 }
 
 // Copy mode over a backing of gd (taken), its view the grid's size, the cursor at the top left.
-static struct sessions_copy_mode *t_mode(struct sessions_grid *gd, enum sessions_mode_keys keys) {
+static struct sessions_copy_mode *t_mode(struct vt_grid *gd, enum sessions_mode_keys keys) {
     struct allocator *a = alloc_heap();
     struct sessions_copy_mode *c = ALLOC_ZEROED(a, struct sessions_copy_mode, 1);
     c->a = a;
@@ -45,10 +45,10 @@ static struct sessions_copy_mode *t_mode(struct sessions_grid *gd, enum sessions
     c->pane = 1;
     c->source = 1;
     c->prefix = 1;
-    sessions_screen_init(&c->backing, a, gd->sx, gd->sy, 0);
-    sessions_grid_drop(&c->backing.grid);
+    vt_screen_init(&c->backing, a, gd->sx, gd->sy, 0);
+    vt_grid_drop(&c->backing.grid);
     c->backing.grid = *gd;
-    sessions_screen_init(&c->screen, a, gd->sx, gd->sy, 0);
+    vt_screen_init(&c->screen, a, gd->sx, gd->sy, 0);
     c->cursordrag = SESSIONS_COPY_DRAG_NONE;
     c->modekeys = keys;
     c->lineflag = SESSIONS_COPY_LINE_NONE;
@@ -70,7 +70,7 @@ static struct sessions_copy_mode *t_mode(struct sessions_grid *gd, enum sessions
 
 static struct sessions_copy_mode *t_mode_of(uint32_t sx, uint32_t sy, const char *const *lines, uint32_t n,
                                             const uint32_t *wrapped, size_t nwrapped, enum sessions_mode_keys keys) {
-    struct sessions_grid gd;
+    struct vt_grid gd;
     t_grid(&gd, sx, sy, lines, n, wrapped, nwrapped);
     return t_mode(&gd, keys);
 }
@@ -230,7 +230,7 @@ TEST(jump_to_character) {
     static const char *const lines[] = {"abc,def,ghi", ""};
     struct sessions_copy_mode *d = t_mode_of(30, 2, lines, 2, nullptr, 0, SESSIONS_MODE_KEYS_EMACS);
     d->has_jumpchar = true;
-    d->jumpchar = sessions_utf8_one(',');
+    d->jumpchar = vt_utf8_one(',');
     sessions_copy_cursor_jump(d);
     CHECK(d->cx == 3);
     sessions_copy_cursor_jump(d);
@@ -354,18 +354,18 @@ TEST(wide_characters_search_and_copy) {
 }
 
 TEST(search_string_cells) {
-    struct sessions_grid g;
+    struct vt_grid g;
     CHECK(sessions_copy_search_grid(alloc_heap(), STR("a\xe6\x97\xa5\tb"), &g));
     CHECK(g.sx == 5);
-    struct sessions_grid_cell gc;
-    sessions_grid_get_cell(&g, 1, 0, &gc);
+    struct vt_grid_cell gc;
+    vt_grid_get_cell(&g, 1, 0, &gc);
     CHECK(gc.data.width == 2);
-    sessions_grid_get_cell(&g, 2, 0, &gc);
-    CHECK((gc.flags & SESSIONS_GRID_FLAG_PADDING) != 0);
-    sessions_grid_get_cell(&g, 3, 0, &gc);
+    vt_grid_get_cell(&g, 2, 0, &gc);
+    CHECK((gc.flags & VT_GRID_FLAG_PADDING) != 0);
+    vt_grid_get_cell(&g, 3, 0, &gc);
     CHECK(gc.data.data[0] == '\t');
-    sessions_grid_drop(&g);
-    struct sessions_grid none;
+    vt_grid_drop(&g);
+    struct vt_grid none;
     CHECK(!sessions_copy_search_grid(alloc_heap(), STR("\x01\x02"), &none));
 }
 
@@ -427,10 +427,10 @@ TEST(prompts_by_line_flags) {
     char storage[10][8];
     const char *lines[10];
     t_numbered(storage, lines, STR("l"), 6);
-    struct sessions_grid gd;
+    struct vt_grid gd;
     t_grid(&gd, 10, 3, lines, 6, nullptr, 0);
-    sessions_grid_get_line(&gd, 1)->flags |= SESSIONS_GRID_LINE_START_PROMPT;
-    sessions_grid_get_line(&gd, 4)->flags |= SESSIONS_GRID_LINE_START_PROMPT;
+    vt_grid_get_line(&gd, 1)->flags |= VT_GRID_LINE_START_PROMPT;
+    vt_grid_get_line(&gd, 4)->flags |= VT_GRID_LINE_START_PROMPT;
     struct sessions_copy_mode *d = t_mode(&gd, SESSIONS_MODE_KEYS_EMACS);
     d->cy = 2;
     sessions_copy_cursor_prompt(d, false, false);
@@ -476,19 +476,19 @@ static void t_run_script(const char *file, int line, enum sessions_mode_keys key
     static const char *const lines[] = {
         "A line of words", "", "Another line...", "... @nd then $ym_bols[]{}", " ?? 500xyz",
     };
-    struct sessions_grid gd;
+    struct vt_grid gd;
     t_grid(&gd, 40, 10, lines, 5, nullptr, 0);
-    struct sessions_grid_cell tab = sessions_grid_default_cell;
-    sessions_grid_set_tab(&tab, 8);
-    sessions_grid_set_cell(&gd, 0, 1, &tab);
+    struct vt_grid_cell tab = vt_grid_default_cell;
+    vt_grid_set_tab(&tab, 8);
+    vt_grid_set_cell(&gd, 0, 1, &tab);
     for (uint32_t x = 1; x < 8; x++) {
-        sessions_grid_set_padding(&gd, x, 1);
+        vt_grid_set_padding(&gd, x, 1);
     }
     str indented = STR("Indented line");
     for (size_t i = 0; i < indented.len; i++) {
-        struct sessions_grid_cell gc = sessions_grid_default_cell;
-        gc.data = sessions_utf8_one((uint8_t)indented.ptr[i]);
-        sessions_grid_set_cell(&gd, 8 + (uint32_t)i, 1, &gc);
+        struct vt_grid_cell gc = vt_grid_default_cell;
+        gc.data = vt_utf8_one((uint8_t)indented.ptr[i]);
+        vt_grid_set_cell(&gd, 8 + (uint32_t)i, 1, &gc);
     }
 
     // word-separators as the table makes it, or as the script sets it.
@@ -732,21 +732,21 @@ TEST(render_draws_matches_and_the_end_marker) {
     CHECK(d->cx == 7 && d->cy == 0);
     sessions_copy_render(d, core);
 
-    const struct sessions_grid *g = &d->screen.grid;
+    const struct vt_grid *g = &d->screen.grid;
     char text[11];
     for (uint32_t x = 0; x < 10; x++) {
-        struct sessions_grid_cell gc;
-        sessions_grid_get_cell(g, x, 0, &gc);
+        struct vt_grid_cell gc;
+        vt_grid_get_cell(g, x, 0, &gc);
         text[x] = (char)gc.data.data[0];
     }
     text[10] = '\0';
     CHECK_STR_EQ(str_from(text), STR("ab foo foo"));
-    struct sessions_grid_cell plain;
-    struct sessions_grid_cell other;
-    struct sessions_grid_cell current;
-    sessions_grid_get_cell(g, 0, 0, &plain);
-    sessions_grid_get_cell(g, 3, 0, &other);
-    sessions_grid_get_cell(g, 7, 0, &current);
+    struct vt_grid_cell plain;
+    struct vt_grid_cell other;
+    struct vt_grid_cell current;
+    vt_grid_get_cell(g, 0, 0, &plain);
+    vt_grid_get_cell(g, 3, 0, &other);
+    vt_grid_get_cell(g, 7, 0, &current);
     struct sessions_copy_styles styles;
     sessions_copy_styles_read(core, d->pane, &styles);
     CHECK(plain.fg == 8 && plain.bg == 8);
@@ -760,8 +760,8 @@ TEST(render_draws_matches_and_the_end_marker) {
     d->cx = 10;
     d->cy = 1;
     sessions_copy_render(d, core);
-    struct sessions_grid_cell end;
-    sessions_grid_get_cell(&d->screen.grid, 9, 1, &end);
+    struct vt_grid_cell end;
+    vt_grid_get_cell(&d->screen.grid, 9, 1, &end);
     CHECK(end.data.data[0] == '$');
     sessions_copy_free(d);
     sessions_core_drop(core);

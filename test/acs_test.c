@@ -45,12 +45,12 @@ TEST(line_drawing_reverses_to_its_key) {
 }
 
 TEST(borders_are_one_cell) {
-    struct sessions_utf8_data ud = sessions_acs_heavy_borders(2);
-    CHECK(str_eq(sessions_utf8_bytes(&ud), STR("━")));
+    struct vt_utf8_data ud = sessions_acs_heavy_borders(2);
+    CHECK(str_eq(vt_utf8_bytes(&ud), STR("━")));
     CHECK_EQ(ud.size, 3);
     CHECK_EQ(ud.width, 1);
-    struct sessions_utf8_data r = sessions_acs_rounded_borders(3);
-    CHECK(str_eq(sessions_utf8_bytes(&r), STR("╭")));
+    struct vt_utf8_data r = sessions_acs_rounded_borders(3);
+    CHECK(str_eq(vt_utf8_bytes(&r), STR("╭")));
     CHECK_EQ(sessions_acs_double_borders(12).size, 2);
     CHECK_EQ(sessions_acs_double_borders(0).size, 0);
 }

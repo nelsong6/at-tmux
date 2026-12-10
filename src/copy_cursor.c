@@ -7,9 +7,9 @@
 // ISC licence: see COPYING.
 #include "sessions/copy.h"
 
-#include "sessions/colour.h"
+#include "vt/colour.h"
 #include "sessions/core.h"
-#include "sessions/grid_reader.h"
+#include "vt/grid_reader.h"
 #include "sessions/pane.h"
 
 // Marks found again after the view moved, if a search shows them.
@@ -225,7 +225,7 @@ void sessions_copy_scroll_to(struct sessions_copy_mode *c, uint32_t px, uint32_t
 void sessions_copy_goto_line(struct sessions_copy_mode *c, str linestr) {
     int64_t lineno;
     struct error err;
-    if (sessions_strtonum(linestr, -1, INT32_MAX, &lineno, &err) != status_ok) {
+    if (vt_strtonum(linestr, -1, INT32_MAX, &lineno, &err) != status_ok) {
         return;
     }
     if (lineno < 0 || (uint32_t)lineno > sessions_copy_hsize(c)) {
@@ -277,45 +277,45 @@ static void copy_acquire_cursor_down(struct sessions_copy_mode *c, uint32_t hsiz
 }
 
 // A reader over the backing at the cursor, x moved by dx.
-static void copy_reader(const struct sessions_copy_mode *c, uint32_t dx, struct sessions_grid_reader *gr) {
-    sessions_grid_reader_start(gr, &c->backing.grid, c->cx + dx, sessions_copy_hsize(c) + c->cy - c->oy);
+static void copy_reader(const struct sessions_copy_mode *c, uint32_t dx, struct vt_grid_reader *gr) {
+    vt_grid_reader_start(gr, &c->backing.grid, c->cx + dx, sessions_copy_hsize(c) + c->cy - c->oy);
 }
 
 // Where the reader ended up, the cursor taken there going up.
-static void copy_reader_up(struct sessions_copy_mode *c, const struct sessions_grid_reader *gr) {
+static void copy_reader_up(struct sessions_copy_mode *c, const struct vt_grid_reader *gr) {
     uint32_t px;
     uint32_t py;
-    sessions_grid_reader_get_cursor(gr, &px, &py);
+    vt_grid_reader_get_cursor(gr, &px, &py);
     copy_acquire_cursor_up(c, sessions_copy_hsize(c), c->oy, px, py);
 }
 
 // The same going down.
-static void copy_reader_down(struct sessions_copy_mode *c, const struct sessions_grid_reader *gr, bool no_reset) {
+static void copy_reader_down(struct sessions_copy_mode *c, const struct vt_grid_reader *gr, bool no_reset) {
     uint32_t px;
     uint32_t py;
-    sessions_grid_reader_get_cursor(gr, &px, &py);
+    vt_grid_reader_get_cursor(gr, &px, &py);
     copy_acquire_cursor_down(c, sessions_copy_hsize(c), c->backing.grid.sy, c->oy, px, py, no_reset);
 }
 
 void sessions_copy_cursor_start_of_line(struct sessions_copy_mode *c) {
-    struct sessions_grid_reader gr;
+    struct vt_grid_reader gr;
     copy_reader(c, 0, &gr);
-    sessions_grid_reader_cursor_start_of_line(&gr, true);
+    vt_grid_reader_cursor_start_of_line(&gr, true);
     copy_reader_up(c, &gr);
 }
 
 void sessions_copy_cursor_back_to_indentation(struct sessions_copy_mode *c) {
-    struct sessions_grid_reader gr;
+    struct vt_grid_reader gr;
     copy_reader(c, 0, &gr);
-    sessions_grid_reader_cursor_back_to_indentation(&gr);
+    vt_grid_reader_cursor_back_to_indentation(&gr);
     copy_reader_up(c, &gr);
 }
 
 void sessions_copy_cursor_end_of_line(struct sessions_copy_mode *c) {
     bool all = c->screen.has_sel && c->rectflag;
-    struct sessions_grid_reader gr;
+    struct vt_grid_reader gr;
     copy_reader(c, 0, &gr);
-    sessions_grid_reader_cursor_end_of_line(&gr, true, all);
+    vt_grid_reader_cursor_end_of_line(&gr, true, all);
     copy_reader_down(c, &gr, false);
 }
 
@@ -367,16 +367,16 @@ void sessions_copy_other_end(struct sessions_copy_mode *c) {
 }
 
 void sessions_copy_cursor_left(struct sessions_copy_mode *c) {
-    struct sessions_grid_reader gr;
+    struct vt_grid_reader gr;
     copy_reader(c, 0, &gr);
-    sessions_grid_reader_cursor_left(&gr, true);
+    vt_grid_reader_cursor_left(&gr, true);
     copy_reader_up(c, &gr);
 }
 
 void sessions_copy_cursor_right(struct sessions_copy_mode *c, bool all) {
-    struct sessions_grid_reader gr;
+    struct vt_grid_reader gr;
     copy_reader(c, 0, &gr);
-    sessions_grid_reader_cursor_right(&gr, true, all);
+    vt_grid_reader_cursor_right(&gr, true, all);
     copy_reader_down(c, &gr, false);
 }
 
@@ -461,9 +461,9 @@ void sessions_copy_cursor_jump(struct sessions_copy_mode *c) {
     if (!c->has_jumpchar) {
         return;
     }
-    struct sessions_grid_reader gr;
+    struct vt_grid_reader gr;
     copy_reader(c, 1, &gr);
-    if (sessions_grid_reader_cursor_jump(&gr, &c->jumpchar)) {
+    if (vt_grid_reader_cursor_jump(&gr, &c->jumpchar)) {
         copy_reader_down(c, &gr, false);
     }
 }
@@ -472,10 +472,10 @@ void sessions_copy_cursor_jump_back(struct sessions_copy_mode *c) {
     if (!c->has_jumpchar) {
         return;
     }
-    struct sessions_grid_reader gr;
+    struct vt_grid_reader gr;
     copy_reader(c, 0, &gr);
-    sessions_grid_reader_cursor_left(&gr, false);
-    if (sessions_grid_reader_cursor_jump_back(&gr, &c->jumpchar)) {
+    vt_grid_reader_cursor_left(&gr, false);
+    if (vt_grid_reader_cursor_jump_back(&gr, &c->jumpchar)) {
         copy_reader_up(c, &gr);
     }
 }
@@ -484,10 +484,10 @@ void sessions_copy_cursor_jump_to(struct sessions_copy_mode *c) {
     if (!c->has_jumpchar) {
         return;
     }
-    struct sessions_grid_reader gr;
+    struct vt_grid_reader gr;
     copy_reader(c, 2, &gr);
-    if (sessions_grid_reader_cursor_jump(&gr, &c->jumpchar)) {
-        sessions_grid_reader_cursor_left(&gr, true);
+    if (vt_grid_reader_cursor_jump(&gr, &c->jumpchar)) {
+        vt_grid_reader_cursor_left(&gr, true);
         copy_reader_down(c, &gr, false);
     }
 }
@@ -496,36 +496,36 @@ void sessions_copy_cursor_jump_to_back(struct sessions_copy_mode *c) {
     if (!c->has_jumpchar) {
         return;
     }
-    struct sessions_grid_reader gr;
+    struct vt_grid_reader gr;
     copy_reader(c, 0, &gr);
-    sessions_grid_reader_cursor_left(&gr, false);
-    sessions_grid_reader_cursor_left(&gr, false);
-    if (sessions_grid_reader_cursor_jump_back(&gr, &c->jumpchar)) {
-        sessions_grid_reader_cursor_right(&gr, true, false);
+    vt_grid_reader_cursor_left(&gr, false);
+    vt_grid_reader_cursor_left(&gr, false);
+    if (vt_grid_reader_cursor_jump_back(&gr, &c->jumpchar)) {
+        vt_grid_reader_cursor_right(&gr, true, false);
         copy_reader_up(c, &gr);
     }
 }
 
 void sessions_copy_cursor_next_word(struct sessions_copy_mode *c, str separators) {
-    struct sessions_grid_reader gr;
+    struct vt_grid_reader gr;
     copy_reader(c, 0, &gr);
-    sessions_grid_reader_cursor_next_word(&gr, separators);
+    vt_grid_reader_cursor_next_word(&gr, separators);
     copy_reader_down(c, &gr, false);
 }
 
 void sessions_copy_next_word_end_pos(const struct sessions_copy_mode *c, str separators, uint32_t *px, uint32_t *py) {
-    struct sessions_grid_reader gr;
+    struct vt_grid_reader gr;
     copy_reader(c, 0, &gr);
     if (c->keys == SESSIONS_MODE_KEYS_VI) {
-        if (sessions_grid_reader_in_set(&gr, SESSIONS_WHITESPACE) == 0) {
-            sessions_grid_reader_cursor_right(&gr, false, false);
+        if (vt_grid_reader_in_set(&gr, VT_WHITESPACE) == 0) {
+            vt_grid_reader_cursor_right(&gr, false, false);
         }
-        sessions_grid_reader_cursor_next_word_end(&gr, separators);
-        sessions_grid_reader_cursor_left(&gr, true);
+        vt_grid_reader_cursor_next_word_end(&gr, separators);
+        vt_grid_reader_cursor_left(&gr, true);
     } else {
-        sessions_grid_reader_cursor_next_word_end(&gr, separators);
+        vt_grid_reader_cursor_next_word_end(&gr, separators);
     }
-    sessions_grid_reader_get_cursor(&gr, px, py);
+    vt_grid_reader_get_cursor(&gr, px, py);
 }
 
 void sessions_copy_cursor_next_word_end(struct sessions_copy_mode *c, str separators, bool no_reset) {
@@ -536,24 +536,24 @@ void sessions_copy_cursor_next_word_end(struct sessions_copy_mode *c, str separa
 }
 
 void sessions_copy_previous_word_pos(const struct sessions_copy_mode *c, str separators, uint32_t *px, uint32_t *py) {
-    struct sessions_grid_reader gr;
+    struct vt_grid_reader gr;
     copy_reader(c, 0, &gr);
-    sessions_grid_reader_cursor_previous_word(&gr, separators, false, true);
-    sessions_grid_reader_get_cursor(&gr, px, py);
+    vt_grid_reader_cursor_previous_word(&gr, separators, false, true);
+    vt_grid_reader_get_cursor(&gr, px, py);
 }
 
 void sessions_copy_cursor_previous_word(struct sessions_copy_mode *c, str separators, bool already) {
     bool stop_at_eol = c->keys == SESSIONS_MODE_KEYS_EMACS;
-    struct sessions_grid_reader gr;
+    struct vt_grid_reader gr;
     copy_reader(c, 0, &gr);
-    sessions_grid_reader_cursor_previous_word(&gr, separators, already, stop_at_eol);
+    vt_grid_reader_cursor_previous_word(&gr, separators, already, stop_at_eol);
     copy_reader_up(c, &gr);
 }
 
 void sessions_copy_cursor_prompt(struct sessions_copy_mode *c, bool down, bool start_output) {
-    const struct sessions_grid *gd = &c->backing.grid;
+    const struct vt_grid *gd = &c->backing.grid;
     uint32_t line = gd->hsize - c->oy + c->cy;
-    int32_t flag = start_output ? SESSIONS_GRID_LINE_START_OUTPUT : SESSIONS_GRID_LINE_START_PROMPT;
+    int32_t flag = start_output ? VT_GRID_LINE_START_OUTPUT : VT_GRID_LINE_START_PROMPT;
     uint32_t end_line = down ? gd->hsize + gd->sy - 1 : 0;
     for (;;) {
         if (line == end_line) {
@@ -564,7 +564,7 @@ void sessions_copy_cursor_prompt(struct sessions_copy_mode *c, bool down, bool s
         } else {
             line--;
         }
-        const struct sessions_grid_line *gl = sessions_grid_peek_line(gd, line);
+        const struct vt_grid_line *gl = vt_grid_peek_line(gd, line);
         if (gl != nullptr && (gl->flags & flag) != 0) {
             break;
         }

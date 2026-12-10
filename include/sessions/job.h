@@ -15,7 +15,7 @@
 #include "base.h"
 
 #include "sessions/ids.h"
-#include "sessions/map.h"
+#include "vt/map.h"
 
 #include "language.h"
 #include "platform.h"
@@ -106,7 +106,7 @@ struct sessions_jobs_entry {
 // All jobs (all_jobs): by number, and newest first as LIST_INSERT_HEAD kept them.
 struct sessions_jobs {
     struct allocator *a;
-    struct sessions_map jobs;
+    struct vt_map jobs;
     uint32_t next;
     uint32_t last_queue_id;
     struct sessions_id_list order;

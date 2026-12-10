@@ -58,11 +58,11 @@ static uint32_t attach(struct sessions_core *c, uint32_t s, uint32_t t, int32_t 
 // The session's tab indexes are want.
 static bool indexes_are(const struct sessions_core *c, uint32_t s, const uint32_t *want, size_t n) {
     const struct sessions_session *ss = sessions_core_session(c, s);
-    if (sessions_map_count(&ss->tabs) != n) {
+    if (vt_map_count(&ss->tabs) != n) {
         return false;
     }
     for (size_t i = 0; i < n; i++) {
-        const struct sessions_winlink *wl = sessions_map_at(&ss->tabs, i);
+        const struct sessions_winlink *wl = vt_map_at(&ss->tabs, i);
         if (wl->idx != want[i]) {
             return false;
         }
@@ -246,7 +246,7 @@ TEST(a_group_shares_its_tabs) {
     CHECK_EQ(sessions_session_group_count(c, g), 1);
     CHECK_EQ(sessions_core_tab(c, t1)->references, 1);
     sessions_session_destroy(c, b, false, "test");
-    CHECK_EQ(sessions_map_count(&c->tabs), 0);
+    CHECK_EQ(vt_map_count(&c->tabs), 0);
     // An emptied group goes.
     CHECK(!sessions_session_group_find(c, g));
     sessions_core_drop(c);
@@ -353,7 +353,7 @@ static uint32_t loose_pane(struct sessions_core *c, uint32_t t) {
     c->next.pane = id + 1;
     struct sessions_pane *p = sessions_pane_new(c, id, t, 80, 24, 0);
     bool added;
-    struct sessions_core_pane_entry *e = sessions_map_put(&c->panes, &id, &added);
+    struct sessions_core_pane_entry *e = vt_map_put(&c->panes, &id, &added);
     *e = (struct sessions_core_pane_entry){.id = id, .pane = p};
     return id;
 }
@@ -512,7 +512,7 @@ TEST(paste_buffers_name_limit_and_rename) {
     buf_init(&w, alloc_heap());
     sessions_paste_upgrade_save(c, &w);
     struct sessions_core *other = core_filled();
-    struct sessions_wire_reader r = sessions_wire_reader_init(buf_str(&w));
+    struct vt_wire_reader r = vt_wire_reader_init(buf_str(&w));
     CHECK(sessions_paste_upgrade_restore(other, &r, &err) == status_ok);
     size_t n;
     size_t on;

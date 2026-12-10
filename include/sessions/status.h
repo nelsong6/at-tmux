@@ -8,11 +8,11 @@
 
 #include "sessions/command.h"
 #include "sessions/format_draw.h"
-#include "sessions/grid.h"
+#include "vt/grid.h"
 #include "sessions/key_bindings.h"
-#include "sessions/map.h"
+#include "vt/map.h"
 #include "sessions/prompt.h"
-#include "sessions/screen.h"
+#include "vt/screen.h"
 
 struct sessions_core;
 
@@ -83,15 +83,15 @@ struct sessions_client_status {
     struct buf message;
     struct sessions_status_entry entries[SESSIONS_STATUS_LINES_LIMIT];
     // The lines as the status formats draw them (sl->screen), while has_screen.
-    struct sessions_screen screen;
+    struct vt_screen screen;
     // The screen a message or prompt draws on while it shows (sl->active when it isn't
     // sl->screen), while has_active, and how many hold it.
-    struct sessions_screen active;
+    struct vt_screen active;
     uint32_t references;
     // The prompt's cursor column, set as it draws (c->prompt_cursor).
     uint32_t prompt_cursor;
     // The style the lines were last drawn with (sl->style).
-    struct sessions_grid_cell style;
+    struct vt_grid_cell style;
     bool has_screen;
     bool has_active;
     bool has_message;
@@ -121,13 +121,13 @@ struct sessions_ui_state {
     struct sessions_prompt_history history;
     // Each client's status line (struct sessions_ui_client_entry by client), made the first time
     // it is asked for, gone at status_free.
-    struct sessions_map clients;
+    struct vt_map clients;
     // A relayout for the sessions row waits for the loop (status_sessions_changed).
     bool sessions_relayout;
     // The number the next prompt is known by.
     uint64_t next_prompt;
     // Open popups (struct sessions_ui_popup_entry by number); each is on its client's overlay.
-    struct sessions_map popups;
+    struct vt_map popups;
     uint64_t next_popup;
 };
 

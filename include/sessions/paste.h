@@ -6,8 +6,8 @@
 
 #include "base.h"
 
-#include "sessions/map.h"
-#include "sessions/wire.h"
+#include "vt/map.h"
+#include "vt/wire.h"
 
 struct sessions_core;
 
@@ -24,7 +24,7 @@ struct sessions_paste_buffer {
 // The buffers by name (struct sessions_paste_buffer), and paste.c's counters.
 struct sessions_paste_buffers {
     struct allocator *a;
-    struct sessions_map buffers;
+    struct vt_map buffers;
     uint32_t next_index;
     uint32_t next_order;
     uint32_t num_automatic;
@@ -64,7 +64,7 @@ void sessions_paste_replace(struct sessions_core *core, str name, str data);
 void sessions_paste_upgrade_save(const struct sessions_core *core, struct buf *w);
 // paste_upgrade_restore: the buffers sessions_paste_upgrade_save wrote. A buffer whose name is none
 // or taken is skipped; failed if the object didn't read whole.
-STATUS enum status sessions_paste_upgrade_restore(struct sessions_core *core, struct sessions_wire_reader *r,
+STATUS enum status sessions_paste_upgrade_restore(struct sessions_core *core, struct vt_wire_reader *r,
                                                   struct error *err);
 
 #endif

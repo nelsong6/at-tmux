@@ -7,7 +7,7 @@
 
 #include "sessions/client.h"
 #include "sessions/core.h"
-#include "sessions/map.h"
+#include "vt/map.h"
 #include "sessions/proto.h"
 #include "sessions/server.h"
 #include "sessions/start.h"
@@ -46,7 +46,7 @@ struct file_keys {
 
 struct sessions_files {
     struct allocator *a;
-    struct sessions_map map;
+    struct vt_map map;
     // Fired this pass (file_fire_done), and waiting to be pushed again.
     struct file_keys done;
     struct file_keys push;
@@ -91,29 +91,29 @@ static void file_entry_free(struct allocator *a, struct file_entry *f) {
 struct sessions_files *sessions_files_new(struct allocator *a) {
     struct sessions_files *files = ALLOC_ZEROED(a, struct sessions_files, 1);
     files->a = a;
-    sessions_map_init(&files->map, a, sizeof(struct file_slot), alignof(struct file_slot), file_compare);
+    vt_map_init(&files->map, a, sizeof(struct file_slot), alignof(struct file_slot), file_compare);
     return files;
 }
 
 void sessions_files_free(struct sessions_files *files) {
     struct allocator *a = files->a;
-    for (size_t i = 0; i < sessions_map_count(&files->map); i++) {
-        file_entry_free(a, ((struct file_slot *)sessions_map_at(&files->map, i))->file);
+    for (size_t i = 0; i < vt_map_count(&files->map); i++) {
+        file_entry_free(a, ((struct file_slot *)vt_map_at(&files->map, i))->file);
     }
-    sessions_map_drop(&files->map);
+    vt_map_drop(&files->map);
     file_keys_drop(a, &files->done);
     file_keys_drop(a, &files->push);
     ALLOC_DROP(a, files, 1);
 }
 
 size_t sessions_files_count(const struct sessions_files *files) {
-    return sessions_map_count(&files->map);
+    return vt_map_count(&files->map);
 }
 
 bool sessions_file_open_for(const struct sessions_core *core, uint32_t client) {
-    const struct sessions_map *m = &core->server->files->map;
-    for (size_t i = 0; i < sessions_map_count(m); i++) {
-        const struct file_slot *slot = sessions_map_at(m, i);
+    const struct vt_map *m = &core->server->files->map;
+    for (size_t i = 0; i < vt_map_count(m); i++) {
+        const struct file_slot *slot = vt_map_at(m, i);
         if (slot->file->key.has_client && slot->file->key.client == client) {
             return true;
         }
@@ -123,7 +123,7 @@ bool sessions_file_open_for(const struct sessions_core *core, uint32_t client) {
 
 static struct file_entry *file_find(struct sessions_core *core, struct sessions_file_key key) {
     uint64_t order = file_order(key);
-    struct file_slot *slot = sessions_map_find(&core->server->files->map, &order);
+    struct file_slot *slot = vt_map_find(&core->server->files->map, &order);
     return slot == nullptr ? nullptr : slot->file;
 }
 
@@ -235,7 +235,7 @@ static struct sessions_file_key file_create(struct sessions_core *core, const ui
     f->drop = drop;
     uint64_t order = file_order(key);
     bool added;
-    struct file_slot *slot = sessions_map_put(&files->map, &order, &added);
+    struct file_slot *slot = vt_map_put(&files->map, &order, &added);
     if (!added) {
         file_entry_free(files->a, slot->file);
     }
@@ -255,7 +255,7 @@ static void file_free(struct sessions_core *core, struct sessions_file_key key) 
         return;
     }
     uint64_t order = file_order(key);
-    sessions_map_remove(&files->map, &order, nullptr);
+    vt_map_remove(&files->map, &order, nullptr);
     file_entry_free(files->a, f);
     if (key.has_client) {
         sessions_client_unref(core, key.client);
@@ -337,10 +337,10 @@ void sessions_file_fail(struct sessions_core *core, uint32_t client, int32_t str
 }
 
 void sessions_file_fail_client(struct sessions_core *core, uint32_t client, int32_t error) {
-    const struct sessions_map *map = &core->server->files->map;
+    const struct vt_map *map = &core->server->files->map;
     size_t n = 0;
-    for (size_t i = 0; i < sessions_map_count(map); i++) {
-        const struct file_entry *f = ((const struct file_slot *)sessions_map_at(map, i))->file;
+    for (size_t i = 0; i < vt_map_count(map); i++) {
+        const struct file_entry *f = ((const struct file_slot *)vt_map_at(map, i))->file;
         n += f->key.has_client && f->key.client == client ? 1 : 0;
     }
     if (n == 0) {
@@ -348,8 +348,8 @@ void sessions_file_fail_client(struct sessions_core *core, uint32_t client, int3
     }
     int32_t *streams = ALLOC(core->a, int32_t, n);
     size_t at = 0;
-    for (size_t i = 0; i < sessions_map_count(map); i++) {
-        const struct file_entry *f = ((const struct file_slot *)sessions_map_at(map, i))->file;
+    for (size_t i = 0; i < vt_map_count(map); i++) {
+        const struct file_entry *f = ((const struct file_slot *)vt_map_at(map, i))->file;
         if (f->key.has_client && f->key.client == client) {
             streams[at++] = f->key.stream;
         }
@@ -361,9 +361,9 @@ void sessions_file_fail_client(struct sessions_core *core, uint32_t client, int3
 }
 
 bool sessions_file_unsent(const struct sessions_core *core, uint32_t client) {
-    const struct sessions_map *map = &core->server->files->map;
-    for (size_t i = 0; i < sessions_map_count(map); i++) {
-        const struct file_entry *f = ((const struct file_slot *)sessions_map_at(map, i))->file;
+    const struct vt_map *map = &core->server->files->map;
+    for (size_t i = 0; i < vt_map_count(map); i++) {
+        const struct file_entry *f = ((const struct file_slot *)vt_map_at(map, i))->file;
         if (f->key.has_client && f->key.client == client && f->buffer.len != 0) {
             return true;
         }

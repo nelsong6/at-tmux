@@ -5,21 +5,21 @@
 #include "base.h"
 #include "platform.h"
 
-#include "sessions/colour.h"
-#include "sessions/grid.h"
-#include "sessions/image_kitty.h"
+#include "vt/colour.h"
+#include "vt/grid.h"
+#include "vt/image_kitty.h"
 #include "sessions/keys.h"
 #include "sessions/layout.h"
 #include "sessions/native.h"
 #include "sessions/options.h"
-#include "sessions/screen.h"
+#include "vt/screen.h"
 #include "sessions/style.h"
+#include "vt/input.h"
 
 struct sessions_core;
 struct sessions_item;
 struct sessions_mode;
 struct sessions_environment;
-struct sessions_input_parser;
 
 // A pane's flags (PANE_*).
 #define SESSIONS_PANE_REDRAW 0x1u
@@ -93,15 +93,15 @@ struct sessions_pane {
     size_t nresize_queue;
     size_t resize_queue_cap;
     // The parser of what its program writes (ictx); nullptr after a respawn freed it.
-    struct sessions_input_parser *input;
+    struct vt_input_parser *input;
     // A kitty graphics transmission still arriving in chunks (wp->kitty_data, kitty_keys).
-    struct sessions_kitty_state kitty;
+    struct vt_kitty_state kitty;
 
-    struct sessions_screen base;
+    struct vt_screen base;
     // What a respawned pane showed before, drawn until its new program first changes the screen
     // (TMUX-193), or nullptr.
-    struct sessions_screen *held;
-    struct sessions_screen status_screen;
+    struct vt_screen *held;
+    struct vt_screen status_screen;
     size_t status_size;
     // Its modes, the current one first.
     struct sessions_mode **modes;
@@ -110,7 +110,7 @@ struct sessions_pane {
 
     struct buf searchstr;
     // Its colours (colour_palette).
-    struct sessions_colour_palette palette;
+    struct vt_colour_palette palette;
 
     uint32_t id;
     uint32_t tab;
@@ -134,12 +134,12 @@ struct sessions_pane {
     uint32_t pipe;
     // How its program ended, once it has (valid with PANE_STATUSREADY).
     struct platform_exit_status status;
-    struct sessions_grid_cell cached_cell;
-    struct sessions_grid_cell cached_active_cell;
-    struct sessions_grid_cell border_cell;
+    struct vt_grid_cell cached_cell;
+    struct vt_grid_cell cached_active_cell;
+    struct vt_grid_cell border_cell;
     // pane-scrollbars-style as read (its width and padding).
     struct sessions_style scrollbar_style;
-    enum sessions_theme last_theme;
+    enum vt_theme last_theme;
 
     bool has_shell;
     bool has_cwd;
@@ -164,17 +164,17 @@ void sessions_pane_free(struct sessions_core *core, struct sessions_pane *p);
 // tmux's `wp->fd != -1`: it has a terminal whose output is read.
 bool sessions_pane_has_terminal(const struct sessions_pane *p);
 // The screen it shows when no mode is over it: what a respawn held, else its own.
-const struct sessions_screen *sessions_pane_shown_screen(const struct sessions_pane *p);
+const struct vt_screen *sessions_pane_shown_screen(const struct sessions_pane *p);
 // Its options, the tab it is in, its flags, palette and screen, and whether a mode is over it.
 struct sessions_options *sessions_pane_options(struct sessions_pane *p);
 uint32_t sessions_pane_tab_id(const struct sessions_pane *p);
 void sessions_pane_add_flags(struct sessions_pane *p, uint32_t flags);
 bool sessions_pane_has_modes(const struct sessions_pane *p);
-struct sessions_colour_palette *sessions_pane_palette(struct sessions_pane *p);
+struct vt_colour_palette *sessions_pane_palette(struct sessions_pane *p);
 // Its palette rebuilt from its pane-colours (colour_palette_init and colour_palette_from_option), as
 // when it is made or moves to another tab.
 void sessions_pane_palette_init(struct sessions_core *core, uint32_t pane);
-struct sessions_screen *sessions_pane_base(struct sessions_pane *p);
+struct vt_screen *sessions_pane_base(struct sessions_pane *p);
 
 // `%N`; false when there is no such pane.
 bool sessions_pane_find_by_id_str(const struct sessions_core *core, str s, uint32_t *pane);
@@ -245,7 +245,7 @@ int32_t sessions_pane_get_fg(const struct sessions_core *core, uint32_t pane);
 int32_t sessions_pane_get_fg_control_client(const struct sessions_core *core, uint32_t pane);
 // From its background if that isn't the default, else the clients' if they agree; pane nullptr is
 // none.
-enum sessions_theme sessions_pane_get_theme(const struct sessions_core *core, const uint32_t *pane);
+enum vt_theme sessions_pane_get_theme(const struct sessions_core *core, const uint32_t *pane);
 // A program that asked (mode 2031) is told a new theme.
 void sessions_pane_send_theme_update(struct sessions_core *core, const uint32_t *pane);
 // Focus in or out told to a program that asked (and as hooks), once it changes.

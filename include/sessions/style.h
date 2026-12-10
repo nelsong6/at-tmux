@@ -9,7 +9,7 @@
 
 #include "base.h"
 
-#include "sessions/grid.h"
+#include "vt/grid.h"
 
 enum sessions_style_align : uint8_t {
     SESSIONS_STYLE_ALIGN_DEFAULT,
@@ -69,7 +69,7 @@ struct sessions_style_range {
 
 // A style (struct style). range_string holds range_string_len bytes.
 struct sessions_style {
-    struct sessions_grid_cell gc;
+    struct vt_grid_cell gc;
     bool ignore;
     int32_t fill;
     enum sessions_style_align align;
@@ -86,10 +86,10 @@ struct sessions_style {
 // The default style (style_default): note its cell's underscore colour is 0, as in tmux.
 struct sessions_style sessions_style_default(void);
 // A style from a cell (style_set).
-struct sessions_style sessions_style_from_cell(const struct sessions_grid_cell *gc);
+struct sessions_style sessions_style_from_cell(const struct vt_grid_cell *gc);
 // Adds a style's text onto sy, base giving what default means (style_parse). On error the style is
 // left as it was and the error says which word failed.
-STATUS enum status sessions_style_parse(struct sessions_style *sy, const struct sessions_grid_cell *base, str in,
+STATUS enum status sessions_style_parse(struct sessions_style *sy, const struct vt_grid_cell *base, str in,
                                         struct error *err);
 // Whether a style's text parses over the default cell.
 bool sessions_style_parses(str in);
@@ -97,9 +97,9 @@ bool sessions_style_parses(str in);
 void sessions_style_tostring(const struct sessions_style *sy, struct buf *out);
 // Puts an option's style on a cell: its colours where not the default, its attributes added
 // (style_add, the option already read; nullptr takes the default style).
-void sessions_style_add(struct sessions_grid_cell *gc, const struct sessions_style *sy);
+void sessions_style_add(struct vt_grid_cell *gc, const struct sessions_style *sy);
 // The same over the default cell (style_apply).
-void sessions_style_apply(struct sessions_grid_cell *gc, const struct sessions_style *sy);
+void sessions_style_apply(struct vt_grid_cell *gc, const struct sessions_style *sy);
 // The scrollbar's style from pane-scrollbars-style as read (style_set_scrollbar_style_from_option).
 struct sessions_style sessions_style_scrollbar(const struct sessions_style *sy);
 

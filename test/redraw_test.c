@@ -2,9 +2,9 @@
 // border characters and the scrollbar's slider.
 #include <ammon_test.h>
 
-#include "sessions/colour.h"
+#include "vt/colour.h"
 #include "sessions/redraw.h"
-#include "sessions/screen_write.h"
+#include "vt/screen_write.h"
 
 static struct sessions_redraw_pane t_pane(uint32_t id, uint32_t xoff, uint32_t yoff, uint32_t sx, uint32_t sy) {
     return (struct sessions_redraw_pane){.id = id, .xoff = xoff, .yoff = yoff, .sx = sx, .sy = sy, .visible = true};
@@ -44,24 +44,24 @@ TEST(borders_of_two_panes_side_by_side) {
     CHECK(!sessions_redraw_cell_border(&g, 39, 0));
     CHECK(sessions_redraw_cell_border(&g, 80, 3));
     CHECK(!sessions_redraw_cell_border(&g, 81, 3));
-    CHECK(t_cell(&g, 40, 10, SESSIONS_CELL_TOPBOTTOM, 0));
-    CHECK(t_cell(&g, 10, 10, SESSIONS_CELL_INSIDE, 0));
-    CHECK(t_cell(&g, 50, 10, SESSIONS_CELL_INSIDE, 1));
-    CHECK(t_cell(&g, 90, 10, SESSIONS_CELL_OUTSIDE, -1));
+    CHECK(t_cell(&g, 40, 10, VT_CELL_TOPBOTTOM, 0));
+    CHECK(t_cell(&g, 10, 10, VT_CELL_INSIDE, 0));
+    CHECK(t_cell(&g, 50, 10, VT_CELL_INSIDE, 1));
+    CHECK(t_cell(&g, 90, 10, VT_CELL_OUTSIDE, -1));
 }
 
 TEST(joins) {
     struct sessions_redraw_pane panes[3];
     struct sessions_redraw_geometry g = t_three(panes);
     // The horizontal border is row 12; the vertical one column 40 below it.
-    CHECK(sessions_redraw_type_of_cell(&g, 10, 12) == SESSIONS_CELL_LEFTRIGHT);
-    CHECK(sessions_redraw_type_of_cell(&g, 40, 12) == SESSIONS_CELL_TOPJOIN);
-    CHECK(sessions_redraw_type_of_cell(&g, 40, 18) == SESSIONS_CELL_TOPBOTTOM);
-    CHECK(sessions_redraw_type_of_cell(&g, 40, 24) == SESSIONS_CELL_BOTTOMJOIN);
+    CHECK(sessions_redraw_type_of_cell(&g, 10, 12) == VT_CELL_LEFTRIGHT);
+    CHECK(sessions_redraw_type_of_cell(&g, 40, 12) == VT_CELL_TOPJOIN);
+    CHECK(sessions_redraw_type_of_cell(&g, 40, 18) == VT_CELL_TOPBOTTOM);
+    CHECK(sessions_redraw_type_of_cell(&g, 40, 24) == VT_CELL_BOTTOMJOIN);
     bool has;
     size_t p;
-    CHECK(sessions_redraw_check_cell(&g, 40, 12, &has, &p) == SESSIONS_CELL_TOPJOIN);
-    CHECK(sessions_redraw_check_cell(&g, 20, 5, &has, &p) == SESSIONS_CELL_INSIDE);
+    CHECK(sessions_redraw_check_cell(&g, 40, 12, &has, &p) == VT_CELL_TOPJOIN);
+    CHECK(sessions_redraw_check_cell(&g, 20, 5, &has, &p) == VT_CELL_INSIDE);
 }
 
 TEST(colour_indicators_split_the_border_between_two_panes) {
@@ -82,7 +82,7 @@ TEST(a_zoomed_tab_shows_only_its_active_pane) {
     struct sessions_redraw_geometry g = t_side_by_side(panes);
     panes[1].visible = false;
     panes[0].sx = 80;
-    CHECK(t_cell(&g, 50, 3, SESSIONS_CELL_INSIDE, 0));
+    CHECK(t_cell(&g, 50, 3, VT_CELL_INSIDE, 0));
 }
 
 TEST(scrollbars_are_their_own_cells) {
@@ -92,7 +92,7 @@ TEST(scrollbars_are_their_own_cells) {
     panes[0].sx = 39;
     panes[0].scrollbar = true;
     panes[0].sb_width = 1;
-    CHECK(t_cell(&g, 39, 5, SESSIONS_CELL_SCROLLBAR, 0));
+    CHECK(t_cell(&g, 39, 5, VT_CELL_SCROLLBAR, 0));
     CHECK(sessions_redraw_pane_border(&g, &panes[0], 40, 5) == SESSIONS_BORDER_RIGHT);
 }
 
@@ -102,32 +102,32 @@ TEST(pane_status_lines_are_inside) {
     g.pane_status = SESSIONS_PANE_STATUS_TOP;
     panes[1].status_size = 20;
     // Pane 1's status line is row 12, from column 2 to 21.
-    CHECK(t_cell(&g, 5, 12, SESSIONS_CELL_INSIDE, -1));
+    CHECK(t_cell(&g, 5, 12, VT_CELL_INSIDE, -1));
     bool has;
     size_t p;
-    CHECK(sessions_redraw_check_cell(&g, 30, 12, &has, &p) == SESSIONS_CELL_LEFTRIGHT);
+    CHECK(sessions_redraw_check_cell(&g, 30, 12, &has, &p) == VT_CELL_LEFTRIGHT);
 }
 
 // The cell's one byte, and whether it is drawn from the line-drawing set.
-static bool t_is(const struct sessions_grid_cell *gc, char ch, bool charset) {
+static bool t_is(const struct vt_grid_cell *gc, char ch, bool charset) {
     return gc->data.size == 1 && gc->data.data[0] == (uint8_t)ch &&
-           ((gc->attr & SESSIONS_ATTR_CHARSET) != 0) == charset;
+           ((gc->attr & VT_ATTR_CHARSET) != 0) == charset;
 }
 
 TEST(border_characters) {
-    struct sessions_grid_cell gc = sessions_grid_default_cell;
-    sessions_redraw_border_set(nullptr, false, 0, SESSIONS_PANE_LINES_SINGLE, SESSIONS_CELL_TOPBOTTOM, &gc);
+    struct vt_grid_cell gc = vt_grid_default_cell;
+    sessions_redraw_border_set(nullptr, false, 0, SESSIONS_PANE_LINES_SINGLE, VT_CELL_TOPBOTTOM, &gc);
     CHECK(t_is(&gc, 'x', true));
-    sessions_redraw_border_set(nullptr, true, 13, SESSIONS_PANE_LINES_NUMBER, SESSIONS_CELL_TOPBOTTOM, &gc);
+    sessions_redraw_border_set(nullptr, true, 13, SESSIONS_PANE_LINES_NUMBER, VT_CELL_TOPBOTTOM, &gc);
     CHECK(t_is(&gc, '3', false));
-    sessions_redraw_border_set(nullptr, false, 0, SESSIONS_PANE_LINES_NUMBER, SESSIONS_CELL_TOPBOTTOM, &gc);
+    sessions_redraw_border_set(nullptr, false, 0, SESSIONS_PANE_LINES_NUMBER, VT_CELL_TOPBOTTOM, &gc);
     CHECK(t_is(&gc, '*', false));
-    sessions_redraw_border_set(nullptr, false, 0, SESSIONS_PANE_LINES_SIMPLE, SESSIONS_CELL_LEFTRIGHT, &gc);
+    sessions_redraw_border_set(nullptr, false, 0, SESSIONS_PANE_LINES_SIMPLE, VT_CELL_LEFTRIGHT, &gc);
     CHECK(t_is(&gc, '-', false));
-    sessions_redraw_border_set(nullptr, false, 0, SESSIONS_PANE_LINES_SPACES, SESSIONS_CELL_LEFTRIGHT, &gc);
+    sessions_redraw_border_set(nullptr, false, 0, SESSIONS_PANE_LINES_SPACES, VT_CELL_LEFTRIGHT, &gc);
     CHECK(t_is(&gc, ' ', false));
-    struct sessions_utf8_data fill = sessions_utf8_one('.');
-    sessions_redraw_border_set(&fill, false, 0, SESSIONS_PANE_LINES_SINGLE, SESSIONS_CELL_OUTSIDE, &gc);
+    struct vt_utf8_data fill = vt_utf8_one('.');
+    sessions_redraw_border_set(&fill, false, 0, SESSIONS_PANE_LINES_SINGLE, VT_CELL_OUTSIDE, &gc);
     CHECK(gc.data.size == 1 && gc.data.data[0] == '.');
 }
 

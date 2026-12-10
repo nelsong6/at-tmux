@@ -1,7 +1,7 @@
 // Sizes (objects/resize.rs): default-size read as sscanf reads it, and when a cell size changed.
 #include <ammon_test.h>
 
-#include "sessions/image_kitty.h"
+#include "vt/image_kitty.h"
 #include "sessions/resize.h"
 
 TEST(default_size_parses_as_sscanf) {
@@ -19,6 +19,6 @@ TEST(default_size_parses_as_sscanf) {
 
 TEST(cell_change_needs_a_known_size) {
     CHECK(!sessions_resize_cell_changed(10, 20, 0, 0));
-    CHECK(!sessions_resize_cell_changed(0, 0, SESSIONS_DEFAULT_XPIXEL, SESSIONS_DEFAULT_YPIXEL));
+    CHECK(!sessions_resize_cell_changed(0, 0, VT_DEFAULT_XPIXEL, VT_DEFAULT_YPIXEL));
     CHECK(sessions_resize_cell_changed(10, 20, 9, 18));
 }

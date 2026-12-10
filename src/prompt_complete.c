@@ -15,8 +15,9 @@
 #include "sessions/server.h"
 #include "sessions/session.h"
 #include "sessions/tab.h"
+#include "sessions/tty.h"
 #include "sessions/ui.h"
-#include "sessions/utf8.h"
+#include "vt/utf8.h"
 
 static const char *const complete_layouts[] = {
     "even-horizontal",
@@ -120,8 +121,8 @@ static void complete_candidates(const struct sessions_core *core, str s, bool at
     const struct sessions_option_item *o = oo == nullptr ? nullptr : sessions_options_get_only(oo, STR("command-alias"));
     if (o != nullptr && o->value.kind == SESSIONS_VALUE_ARRAY) {
         // The names command-alias defines (each item name=value), in index order.
-        for (size_t i = 0; i < sessions_map_count(&o->value.array); i++) {
-            const struct sessions_option_array_item *item = sessions_map_at(&o->value.array, i);
+        for (size_t i = 0; i < vt_map_count(&o->value.array); i++) {
+            const struct sessions_option_array_item *item = vt_map_at(&o->value.array, i);
             if (item->value.kind != SESSIONS_VALUE_STRING) {
                 continue;
             }
@@ -198,12 +199,12 @@ static bool complete_prefix_flag(const struct complete_list *list, char flag, st
 // colon, and the start they share (after -<flag> if there is one).
 static bool complete_sessions(const struct sessions_core *core, str s, char flag, struct complete_list *list,
                               struct buf *out) {
-    size_t count = sessions_map_count(&core->sessions);
+    size_t count = vt_map_count(&core->sessions);
     const struct sessions_session **sorted =
         count == 0 ? nullptr : ALLOC(list->a, const struct sessions_session *, count);
     for (size_t i = 0; i < count; i++) {
         const struct sessions_session *x =
-            ((const struct sessions_core_session_entry *)sessions_map_at(&core->sessions, i))->session;
+            ((const struct sessions_core_session_entry *)vt_map_at(&core->sessions, i))->session;
         size_t j = i;
         while (j > 0 && str_compare(buf_str(&sorted[j - 1]->name), buf_str(&x->name)) > 0) {
             sorted[j] = sorted[j - 1];
@@ -250,7 +251,7 @@ static void complete_menu_place(const struct sessions_core *core, uint32_t clien
     } else {
         *py = sy > 3 + height ? sy - (3 + height) : 0;
     }
-    uint32_t x = (uint32_t)offset + sessions_utf8_cstrwidth(prompt);
+    uint32_t x = (uint32_t)offset + vt_utf8_cstrwidth(prompt);
     *px = x > 2 ? x - 2 : 0;
 }
 
@@ -382,7 +383,7 @@ static bool complete_list_menu(struct sessions_core *core, uint32_t client, str 
     *p = (struct complete_pick){.list = *list, .start = start, .flag = flag};
     *list = (struct complete_list){0};
     return sessions_menu_display(core, client, &m, SESSIONS_MENU_NOMOUSE | SESSIONS_MENU_TAB, 0, nullptr, px, py,
-                                 SESSIONS_BOX_LINES_DEFAULT, nullptr, nullptr, complete_menu_choice, p,
+                                 VT_BOX_LINES_DEFAULT, nullptr, nullptr, complete_menu_choice, p,
                                  complete_pick_drop);
 }
 
@@ -416,8 +417,8 @@ static bool complete_window_menu(struct sessions_core *core, uint32_t client, st
     buf_init(&idx, core->a);
     struct buf label;
     buf_init(&label, core->a);
-    for (size_t i = 0; i < sessions_map_count(&s->tabs); i++) {
-        const struct sessions_winlink *wl = sessions_map_at(&s->tabs, i);
+    for (size_t i = 0; i < vt_map_count(&s->tabs); i++) {
+        const struct sessions_winlink *wl = vt_map_at(&s->tabs, i);
         buf_clear(&idx);
         buf_format(&idx, "%u", wl->idx);
         if (word.len != 0 && !str_starts_with(buf_str(&idx), word)) {
@@ -466,7 +467,7 @@ static bool complete_window_menu(struct sessions_core *core, uint32_t client, st
     uint32_t py;
     complete_menu_place(core, client, prompt, offset, height, &px, &py);
     (void)sessions_menu_display(core, client, &m, SESSIONS_MENU_NOMOUSE | SESSIONS_MENU_TAB, 0, nullptr, px, py,
-                                SESSIONS_BOX_LINES_DEFAULT, nullptr, nullptr, complete_menu_choice, p,
+                                VT_BOX_LINES_DEFAULT, nullptr, nullptr, complete_menu_choice, p,
                                 complete_pick_drop);
     return false;
 }
@@ -483,8 +484,8 @@ static bool complete_target_session(const struct sessions_core *core, uint32_t c
         return true;
     }
     str name = str_slice(s, 0, colon);
-    for (size_t i = 0; i < sessions_map_count(&core->sessions); i++) {
-        const struct sessions_core_session_entry *e = sessions_map_at(&core->sessions, i);
+    for (size_t i = 0; i < vt_map_count(&core->sessions); i++) {
+        const struct sessions_core_session_entry *e = vt_map_at(&core->sessions, i);
         if (str_eq(buf_str(&e->session->name), name)) {
             *session = e->id;
             return true;

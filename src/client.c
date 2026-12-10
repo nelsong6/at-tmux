@@ -33,7 +33,7 @@
 #include "sessions/tab.h"
 #include "sessions/tty.h"
 #include "sessions/ui.h"
-#include "sessions/utf8.h"
+#include "vt/utf8.h"
 #include "sessions/world_shell.h"
 
 #include "platform/core.h"
@@ -75,17 +75,17 @@ uint32_t sessions_client_create(struct sessions_core *core, struct platform_conn
     c->exit_type = SESSIONS_CLIENT_EXIT_RETURN;
     buf_init(&c->exit_session, a);
     buf_init(&c->exit_message, a);
-    sessions_map_init(&c->tab_panes, a, sizeof(struct sessions_client_tab_pane),
+    vt_map_init(&c->tab_panes, a, sizeof(struct sessions_client_tab_pane),
                       alignof(struct sessions_client_tab_pane), client_compare_tab);
     buf_init(&c->title, a);
     buf_init(&c->path, a);
-    c->theme = SESSIONS_THEME_UNKNOWN;
-    sessions_map_init(&c->tab_sizes, a, sizeof(struct sessions_client_tab_size),
+    c->theme = VT_THEME_UNKNOWN;
+    vt_map_init(&c->tab_sizes, a, sizeof(struct sessions_client_tab_size),
                       alignof(struct sessions_client_tab_size), client_compare_tab);
     sessions_pieces_init(&c->parts);
     c->tty = sessions_tty_create(a, id);
     bool added;
-    struct sessions_core_client_entry *e = sessions_map_put(&core->clients, &id, &added);
+    struct sessions_core_client_entry *e = vt_map_put(&core->clients, &id, &added);
     *e = (struct sessions_core_client_entry){.id = id, .client = c};
     (void)sessions_key_bindings_table(core, STR("root"), true);
     sessions_log_debug("new client %u", id);
@@ -106,14 +106,14 @@ void sessions_client_free(struct sessions_core *core, struct sessions_client *c)
     platform_buf_list_drop(&c->term_caps);
     buf_drop(&c->exit_session);
     buf_drop(&c->exit_message);
-    sessions_map_drop(&c->tab_panes);
+    vt_map_drop(&c->tab_panes);
     if (c->hold_release != nullptr) {
         sessions_actions_drop(a, c->hold_release);
         ALLOC_DROP(a, c->hold_release, 1);
     }
     buf_drop(&c->title);
     buf_drop(&c->path);
-    sessions_map_drop(&c->tab_sizes);
+    vt_map_drop(&c->tab_sizes);
     sessions_pieces_drop(a, &c->parts);
     sessions_tty_destroy(c->tty);
     if (c->overlay != nullptr) {
@@ -168,12 +168,12 @@ bool sessions_client_low_trust(const struct sessions_client *c) {
     return c->low_trust;
 }
 
-enum sessions_theme sessions_client_theme(const struct sessions_client *c) {
+enum vt_theme sessions_client_theme(const struct sessions_client *c) {
     return c->theme;
 }
 
 bool sessions_client_tab_size(const struct sessions_client *c, uint32_t tab, uint32_t *sx, uint32_t *sy) {
-    const struct sessions_client_tab_size *e = sessions_map_find(&c->tab_sizes, &tab);
+    const struct sessions_client_tab_size *e = vt_map_find(&c->tab_sizes, &tab);
     if (e == nullptr) {
         return false;
     }
@@ -419,8 +419,8 @@ void sessions_client_overlay_draw(struct sessions_core *core, uint32_t client) {
 
 uint32_t sessions_client_how_many(const struct sessions_core *core) {
     uint32_t n = 0;
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         if (e->client->has_session && (e->client->flags & SESSIONS_CLIENT_UNATTACHEDFLAGS) == 0) {
             n++;
         }
@@ -437,8 +437,8 @@ bool sessions_client_check_nested(const struct sessions_core *core, uint32_t cli
     if (e == nullptr || !e->has_value || e->value.len == 0 || c->ttyname.len == 0) {
         return false;
     }
-    for (size_t i = 0; i < sessions_map_count(&core->panes); i++) {
-        const struct sessions_core_pane_entry *p = sessions_map_at(&core->panes, i);
+    for (size_t i = 0; i < vt_map_count(&core->panes); i++) {
+        const struct sessions_core_pane_entry *p = vt_map_at(&core->panes, i);
         if (str_eq(buf_str(&p->pane->tty), buf_str(&c->ttyname))) {
             return true;
         }
@@ -528,11 +528,11 @@ uint32_t sessions_client_next_id(const struct sessions_core *core) {
 
 void sessions_client_set_id(struct sessions_core *core, uint32_t client, uint32_t id) {
     struct sessions_core_client_entry e;
-    if (sessions_map_remove(&core->clients, &client, &e)) {
+    if (vt_map_remove(&core->clients, &client, &e)) {
         e.id = id;
         e.client->id = id;
         bool added;
-        struct sessions_core_client_entry *n = sessions_map_put(&core->clients, &id, &added);
+        struct sessions_core_client_entry *n = vt_map_put(&core->clients, &id, &added);
         if (!added) {
             sessions_client_free(core, n->client);
         }
@@ -595,16 +595,16 @@ STATUS enum status sessions_client_open(struct sessions_core *core, uint32_t cli
 static void client_attached_lost(struct sessions_core *core, uint32_t client) {
     sessions_log_debug("lost attached client %u", client);
     struct sessions_id_list tabs = {0};
-    for (size_t i = 0; i < sessions_map_count(&core->tabs); i++) {
-        const struct sessions_core_tab_entry *e = sessions_map_at(&core->tabs, i);
+    for (size_t i = 0; i < vt_map_count(&core->tabs); i++) {
+        const struct sessions_core_tab_entry *e = vt_map_at(&core->tabs, i);
         if (e->tab->has_latest && e->tab->latest == client) {
             sessions_id_list_push(core->a, &tabs, e->id);
         }
     }
     for (size_t i = 0; i < tabs.len; i++) {
         const struct sessions_client *found = nullptr;
-        for (size_t j = 0; j < sessions_map_count(&core->clients); j++) {
-            const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, j);
+        for (size_t j = 0; j < vt_map_count(&core->clients); j++) {
+            const struct sessions_core_client_entry *e = vt_map_at(&core->clients, j);
             uint32_t w;
             if (e->id == client || !client_current_tab(core, e->client, &w) || w != tabs.items[i]) {
                 continue;
@@ -699,7 +699,7 @@ static struct sessions_client *client_any(const struct sessions_core *core, uint
     if (c != nullptr) {
         return c;
     }
-    const struct sessions_core_client_entry *e = sessions_map_find(&core->server->dead, &client);
+    const struct sessions_core_client_entry *e = vt_map_find(&core->server->dead, &client);
     return e != nullptr ? e->client : nullptr;
 }
 
@@ -722,7 +722,7 @@ void sessions_client_lost(struct sessions_core *core, uint32_t client) {
     if (c == nullptr) {
         return;
     }
-    sessions_map_clear(&c->tab_panes);
+    vt_map_clear(&c->tab_panes);
     uint64_t flags = c->flags;
     sessions_log_debug("lost client %u", client);
     if ((flags & SESSIONS_CLIENT_ATTACHED) != 0) {
@@ -745,9 +745,9 @@ void sessions_client_lost(struct sessions_core *core, uint32_t client) {
     }
     // Out of the list; held until its last reference goes.
     struct sessions_core_client_entry e;
-    if (sessions_map_remove(&core->clients, &client, &e)) {
+    if (vt_map_remove(&core->clients, &client, &e)) {
         bool added;
-        struct sessions_core_client_entry *d = sessions_map_put(&core->server->dead, &client, &added);
+        struct sessions_core_client_entry *d = vt_map_put(&core->server->dead, &client, &added);
         if (!added) {
             sessions_client_free(core, d->client);
         }
@@ -779,11 +779,11 @@ void sessions_client_free_unreferenced(struct sessions_core *core) {
     for (size_t i = 0; i < freed.len; i++) {
         uint32_t client = freed.items[i];
         sessions_queue_free_client(core, client);
-        const struct sessions_core_client_entry *d = sessions_map_find(&core->server->dead, &client);
+        const struct sessions_core_client_entry *d = vt_map_find(&core->server->dead, &client);
         if (d != nullptr && d->client->references == 0) {
             sessions_log_debug("free client %u", client);
             struct sessions_core_client_entry e;
-            (void)sessions_map_remove(&core->server->dead, &client, &e);
+            (void)vt_map_remove(&core->server->dead, &client, &e);
             sessions_client_free(core, e.client);
         }
     }
@@ -1019,7 +1019,7 @@ bool sessions_client_get_pane(const struct sessions_core *core, uint32_t client,
     uint32_t active;
     bool has_active = t != nullptr && sessions_tab_active_pane(t, &active);
     if ((c->flags & SESSIONS_CLIENT_ACTIVEPANE) != 0) {
-        const struct sessions_client_tab_pane *tp = sessions_map_find(&c->tab_panes, &w);
+        const struct sessions_client_tab_pane *tp = vt_map_find(&c->tab_panes, &w);
         if (tp != nullptr) {
             *pane = tp->pane;
             return true;
@@ -1038,7 +1038,7 @@ void sessions_client_set_pane(struct sessions_core *core, uint32_t client, uint3
         return;
     }
     bool added;
-    struct sessions_client_tab_pane *tp = sessions_map_put(&c->tab_panes, &w, &added);
+    struct sessions_client_tab_pane *tp = vt_map_put(&c->tab_panes, &w, &added);
     *tp = (struct sessions_client_tab_pane){.tab = w, .pane = pane};
     sessions_log_debug("%.*s pane now %%%u", (int)c->name.len, (const char *)c->name.ptr, pane);
 }
@@ -1049,18 +1049,18 @@ void sessions_server_client_remove_pane(struct sessions_core *core, uint32_t pan
         return;
     }
     uint32_t w = p->tab;
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
-        const struct sessions_client_tab_pane *tp = sessions_map_find(&e->client->tab_panes, &w);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
+        const struct sessions_client_tab_pane *tp = vt_map_find(&e->client->tab_panes, &w);
         if (tp != nullptr && tp->pane == pane) {
-            (void)sessions_map_remove(&e->client->tab_panes, &w, nullptr);
+            (void)vt_map_remove(&e->client->tab_panes, &w, nullptr);
         }
     }
 }
 
 void sessions_client_stravis_noslash(str text, struct buf *out) {
-    int flags = SESSIONS_VIS_OCTAL | SESSIONS_VIS_CSTYLE | SESSIONS_VIS_TAB | SESSIONS_VIS_NL | SESSIONS_VIS_NOSLASH;
-    sessions_utf8_strvis(out, text, flags);
+    int flags = VT_VIS_OCTAL | VT_VIS_CSTYLE | VT_VIS_TAB | VT_VIS_NL | VT_VIS_NOSLASH;
+    vt_utf8_strvis(out, text, flags);
 }
 
 // Parsed text, to its first NUL, as lines into a pane's view mode.
@@ -1100,7 +1100,7 @@ void sessions_client_print(struct sessions_core *core, const uint32_t *client, b
         struct buf line;
         buf_init(&line, core->a);
         if ((c->flags & SESSIONS_CLIENT_UTF8) == 0) {
-            sessions_utf8_sanitize(&line, buf_str(&msg));
+            vt_utf8_sanitize(&line, buf_str(&msg));
         } else {
             buf_put(&line, buf_str(&msg));
         }
@@ -1122,16 +1122,16 @@ void sessions_client_print(struct sessions_core *core, const uint32_t *client, b
     buf_drop(&msg);
 }
 
-void sessions_client_report_theme(struct sessions_core *core, uint32_t client, enum sessions_theme theme) {
+void sessions_client_report_theme(struct sessions_core *core, uint32_t client, enum vt_theme theme) {
     struct sessions_client *c = sessions_core_client(core, client);
     if (c == nullptr) {
         return;
     }
-    if (theme == SESSIONS_THEME_LIGHT) {
-        c->theme = SESSIONS_THEME_LIGHT;
+    if (theme == VT_THEME_LIGHT) {
+        c->theme = VT_THEME_LIGHT;
         sessions_notify_client(core, "client-light-theme", client);
     } else {
-        c->theme = SESSIONS_THEME_DARK;
+        c->theme = VT_THEME_DARK;
         sessions_notify_client(core, "client-dark-theme", client);
     }
     // Ask for the colours again; 2031 waits for the answer.
@@ -1238,16 +1238,16 @@ void sessions_client_identify_window(struct sessions_core *core, uint32_t client
 }
 
 void sessions_client_start_config(struct sessions_core *core, uint32_t client) {
-    if (core->config_finished || sessions_map_count(&core->clients) == 0) {
+    if (core->config_finished || vt_map_count(&core->clients) == 0) {
         return;
     }
-    const struct sessions_core_client_entry *first = sessions_map_at(&core->clients, 0);
+    const struct sessions_core_client_entry *first = vt_map_at(&core->clients, 0);
     if (first->id == client) {
         sessions_cfg_start(core);
     }
 }
 
-void sessions_client_set_theme(struct sessions_core *core, uint32_t client, enum sessions_theme theme) {
+void sessions_client_set_theme(struct sessions_core *core, uint32_t client, enum vt_theme theme) {
     struct sessions_client *c = sessions_core_client(core, client);
     if (c == nullptr) {
         return;
@@ -1266,13 +1266,13 @@ void sessions_client_set_theme(struct sessions_core *core, uint32_t client, enum
         return;
     }
     switch (theme) {
-    case SESSIONS_THEME_LIGHT:
+    case VT_THEME_LIGHT:
         sessions_notify_client(core, "client-light-theme", client);
         break;
-    case SESSIONS_THEME_DARK:
+    case VT_THEME_DARK:
         sessions_notify_client(core, "client-dark-theme", client);
         break;
-    case SESSIONS_THEME_UNKNOWN:
+    case VT_THEME_UNKNOWN:
         break;
     }
 }
@@ -1413,7 +1413,7 @@ void sessions_client_clipboard_answer(struct sessions_core *core, uint32_t clien
     if (sessions_core_client(core, client) == nullptr) {
         return;
     }
-    struct sessions_input_reply reply = {.kind = SESSIONS_INPUT_REQUEST_CLIPBOARD, .data = bytes};
+    struct vt_input_reply reply = {.kind = VT_INPUT_REQUEST_CLIPBOARD, .data = bytes};
     sessions_input_pane_request_reply(core, client, &reply);
     sessions_tty_clipboard_answered(core, client, bytes);
 }
@@ -1454,8 +1454,8 @@ struct sessions_client *sessions_client_by_id(const struct sessions_core *core, 
 }
 
 bool sessions_client_find(const struct sessions_core *core, str name, uint32_t *client) {
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         if (str_eq(buf_str(&e->client->name), name)) {
             *client = e->id;
             return true;
@@ -1592,8 +1592,8 @@ void sessions_client_set_cwd(struct sessions_core *core, uint32_t client, str cw
 }
 
 bool sessions_client_of_process(const struct sessions_core *core, uint32_t pid, bool window, uint32_t *client) {
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         const struct sessions_client *c = e->client;
         if ((!window || (c->flags & SESSIONS_CLIENT_CELLS) != 0) && (c->flags & SESSIONS_CLIENT_DEAD) == 0 &&
             c->has_pid && c->pid == pid) {
@@ -1641,8 +1641,8 @@ bool sessions_client_caller_pane(const struct sessions_core *core, uint32_t clie
 }
 
 void sessions_client_list(const struct sessions_core *core, struct allocator *a, struct sessions_id_list *out) {
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         sessions_id_list_push(a, out, e->id);
     }
 }

@@ -63,7 +63,7 @@ void sessions_resize_window(struct sessions_core *core, uint32_t tab, uint32_t s
 }
 
 static const struct sessions_core_client_entry *resize_client_at(const struct sessions_core *core, size_t i) {
-    return sessions_map_at(&core->clients, i);
+    return vt_map_at(&core->clients, i);
 }
 
 // ignore_client_size: a client whose size counts for nothing: no session, a size-less kind, still
@@ -79,7 +79,7 @@ static bool resize_ignore_client_size(const struct sessions_core *core, const st
         return true;
     }
     if ((flags & SESSIONS_CLIENT_IGNORESIZE) != 0) {
-        for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
+        for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
             const struct sessions_client *lc = resize_client_at(core, i)->client;
             if (!sessions_client_session(lc, &s)) {
                 continue;
@@ -106,7 +106,7 @@ static bool resize_client_shows(const struct sessions_core *core, const struct s
 // clients_with_window: 0, 1 or 2 (more than one).
 static uint32_t resize_clients_with_window(const struct sessions_core *core, uint32_t tab) {
     uint32_t n = 0;
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
         const struct sessions_client *c = resize_client_at(core, i)->client;
         if (resize_ignore_client_size(core, c) || !resize_client_shows(core, c, tab)) {
             continue;
@@ -175,7 +175,7 @@ static struct resize_calc resize_calculate_size(const struct sessions_core *core
     uint32_t n = kind == SESSIONS_SIZE_LATEST && tab != nullptr ? resize_clients_with_window(core, *tab) : 0;
 
     if (kind != SESSIONS_SIZE_MANUAL) {
-        for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
+        for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
             const struct sessions_core_client_entry *e = resize_client_at(core, i);
             bool is_c = client != nullptr && *client == e->id;
             if (!is_c && resize_ignore_client_size(core, e->client)) {
@@ -214,7 +214,7 @@ static struct resize_calc resize_calculate_size(const struct sessions_core *core
 
     // No size larger than a client's own size for this tab.
     if (w != nullptr) {
-        for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
+        for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
             const struct sessions_core_client_entry *e = resize_client_at(core, i);
             bool is_c = client != nullptr && *client == e->id;
             if (!is_c && resize_ignore_client_size(core, e->client)) {
@@ -392,10 +392,10 @@ bool sessions_resize_cell_changed(uint32_t wx, uint32_t wy, uint32_t x, uint32_t
         return false;
     }
     if (wx == 0) {
-        wx = SESSIONS_DEFAULT_XPIXEL;
+        wx = VT_DEFAULT_XPIXEL;
     }
     if (wy == 0) {
-        wy = SESSIONS_DEFAULT_YPIXEL;
+        wy = VT_DEFAULT_YPIXEL;
     }
     return wx != x || wy != y;
 }
@@ -453,7 +453,7 @@ void sessions_resize_recalculate_sizes_now(struct sessions_core *core, bool now)
         sessions_status_update_cache(core, sessions.items[i]);
     }
     sessions_id_list_drop(core->a, &sessions);
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
         const struct sessions_core_client_entry *e = resize_client_at(core, i);
         uint32_t sid;
         bool has = sessions_client_session(e->client, &sid);
@@ -476,13 +476,13 @@ void sessions_resize_recalculate_sizes_now(struct sessions_core *core, bool now)
         bool off = tsy <= statuslines || (sessions_client_flags(e->client) & SESSIONS_CLIENT_CONTROL) != 0;
         sessions_client_set_status_off(e->client, off);
     }
-    size_t ntabs = sessions_map_count(&core->tabs);
+    size_t ntabs = vt_map_count(&core->tabs);
     if (ntabs == 0) {
         return;
     }
     uint32_t *tabs = ALLOC(core->a, uint32_t, ntabs);
     for (size_t i = 0; i < ntabs; i++) {
-        tabs[i] = ((const struct sessions_core_tab_entry *)sessions_map_at(&core->tabs, i))->id;
+        tabs[i] = ((const struct sessions_core_tab_entry *)vt_map_at(&core->tabs, i))->id;
     }
     for (size_t i = 0; i < ntabs; i++) {
         sessions_resize_recalculate_size(core, tabs[i], now);

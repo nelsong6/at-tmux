@@ -7,19 +7,19 @@
 #include "command_world.h"
 #include "sessions/client.h"
 #include "sessions/environment.h"
-#include "sessions/grid.h"
-#include "sessions/image.h"
-#include "sessions/image_sixel.h"
+#include "vt/grid.h"
+#include "vt/image.h"
+#include "vt/image_sixel.h"
 #include "sessions/native.h"
 #include "sessions/objects.h"
 #include "sessions/proto.h"
 #include "sessions/registry.h"
 #include "sessions/restore.h"
-#include "sessions/screen.h"
+#include "vt/screen.h"
 #include "sessions/server.h"
 #include "sessions/spawn.h"
-#include "sessions/utf8.h"
-#include "sessions/wire.h"
+#include "vt/utf8.h"
+#include "vt/wire.h"
 
 #include <platform/ipc.h>
 #include <platform/reactor.h>
@@ -76,7 +76,7 @@ static bool fake_connect(struct fake *f, const char *name) {
             sessions_server_accept(core, platform_input_take_connection(&in));
             platform_listener_connection_handled(f->listener);
             platform_reactor_cancel_timer(core->reactor, NATIVE_DEADLINE);
-            const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, 0);
+            const struct sessions_core_client_entry *e = vt_map_at(&core->clients, 0);
             f->client = e->id;
             return true;
         }
@@ -186,12 +186,12 @@ static void run_of(struct allocator *a, struct lang_draw *d, uint32_t col, uint3
     lang_draw_op_set_run(lang_list_push(a, &lang_draw_op_desc, &d->ops), run);
 }
 
-static void row_text(const struct sessions_screen *s, uint32_t y, struct buf *out) {
+static void row_text(const struct vt_screen *s, uint32_t y, struct buf *out) {
     buf_clear(out);
     for (uint32_t x = 0; x < s->grid.sx; x++) {
-        struct sessions_grid_cell gc;
-        sessions_grid_get_cell(&s->grid, x, y, &gc);
-        buf_put(out, sessions_utf8_bytes(&gc.data));
+        struct vt_grid_cell gc;
+        vt_grid_get_cell(&s->grid, x, y, &gc);
+        buf_put(out, vt_utf8_bytes(&gc.data));
     }
 }
 
@@ -252,7 +252,7 @@ TEST(a_native_program_draws_its_pane_and_is_sent_input_typed) {
     from = lang_new(a, &lang_from_pane_desc);
     lang_from_pane_set_mode(from, mode);
     fake_say(&f, me, from);
-    EXPECT((sessions_core_pane(f.core, 0)->base.mode & SESSIONS_MODE_MOUSE_ALL) != 0);
+    EXPECT((sessions_core_pane(f.core, 0)->base.mode & VT_MODE_MOUSE_ALL) != 0);
 
     // A key, a paste, a size and the focus go to it typed.
     sessions_native_key(f.core, 0, 'a');
@@ -369,14 +369,14 @@ TEST(a_stored_picture_is_checked_and_a_placement_cut_from_it) {
     // 3 by 4 pixels of 4 bytes.
     EXPECT_EQ(cut.pixels.len, 48);
     buf_drop(&cut.pixels);
-    sessions_sixel_drop(&cut.sixel);
+    vt_sixel_drop(&cut.sixel);
     // Two cells from the second: 4 pixels; past the picture or a picture not stored, nothing.
     pl->src_col = 1;
     pl->cols = 2;
     CHECK(sessions_native_image_cut(a, &s, pl, &cut));
     EXPECT_EQ(cut.width, 4);
     buf_drop(&cut.pixels);
-    sessions_sixel_drop(&cut.sixel);
+    vt_sixel_drop(&cut.sixel);
     pl->src_col = 4;
     EXPECT(!sessions_native_image_cut(a, &s, pl, &cut));
     pl->src_col = 0;
@@ -413,13 +413,13 @@ TEST(a_native_program_places_its_pictures_on_its_pane) {
     CHECK_EQ(sessions_core_pane(f.core, 0)->native_images.len, 1);
 
     // Two of its cells at (3, 2): on the screen there, the cursor where it was.
-    const struct sessions_screen *s = &sessions_core_pane(f.core, 0)->base;
+    const struct vt_screen *s = &sessions_core_pane(f.core, 0)->base;
     uint32_t cx = s->cx;
     uint32_t cy = s->cy;
     say_place(&f, me, placement(a, 7, 3, 2, 1, 2));
     s = &sessions_core_pane(f.core, 0)->base;
     CHECK_EQ(s->images.images.len, 1);
-    const struct sessions_image *im = &s->images.images.items[0];
+    const struct vt_image *im = &s->images.images.items[0];
     EXPECT_EQ(im->px, 3);
     EXPECT_EQ(im->py, 2);
     EXPECT_EQ(im->sx, 2);
@@ -480,9 +480,9 @@ TEST(a_native_panes_state_and_pictures_are_carried_by_the_move) {
     p->has_native_client = false;
     p->native_client = 0;
     p->native_title_set = false;
-    struct sessions_wire_reader r = sessions_wire_reader_init(buf_str(&w));
+    struct vt_wire_reader r = vt_wire_reader_init(buf_str(&w));
     CHECK(sessions_upgrade_restore_native(core, &r, 0));
-    CHECK_EQ(sessions_wire_left(&r), 0);
+    CHECK_EQ(vt_wire_left(&r), 0);
     p = sessions_core_pane(core, 0);
     EXPECT(p->native && p->native_running && p->has_native_client && p->native_title_set);
     EXPECT_EQ(p->native_client, 5);
@@ -498,15 +498,15 @@ TEST(a_native_panes_state_and_pictures_are_carried_by_the_move) {
     // A record from a build before native panes has none: the pane stays as it was.
     sessions_native_images_drop(a, &p->native_images);
     p->native = false;
-    r = sessions_wire_reader_init(STR(""));
+    r = vt_wire_reader_init(STR(""));
     CHECK(sessions_upgrade_restore_native(core, &r, 0));
     EXPECT(!sessions_core_pane(core, 0)->native);
     // One cut short is refused.
     buf_clear(&w);
-    sessions_wire_put_u32(&w, 1);
-    sessions_wire_put_u32(&w, 0);
-    sessions_wire_put_u32(&w, 2);
-    r = sessions_wire_reader_init(buf_str(&w));
+    vt_wire_put_u32(&w, 1);
+    vt_wire_put_u32(&w, 0);
+    vt_wire_put_u32(&w, 2);
+    r = vt_wire_reader_init(buf_str(&w));
     EXPECT(!sessions_upgrade_restore_native(core, &r, 0));
 
     buf_drop(&w);
@@ -607,7 +607,7 @@ TEST(a_native_panes_program_runs_with_no_terminal_and_its_end_is_the_panes) {
     uint32_t wl = 0;
     struct error err;
     CHECK(sessions_spawn_window(core, &sc, &wl, &err) == status_ok);
-    const struct sessions_core_pane_entry *e = sessions_map_at(&core->panes, 0);
+    const struct sessions_core_pane_entry *e = vt_map_at(&core->panes, 0);
     uint32_t pane = e->id;
     struct sessions_pane *p = e->pane;
     CHECK(p->native && p->native_running && p->has_pid && p->pty == nullptr);

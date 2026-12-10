@@ -14,12 +14,12 @@
 #include "language.h"
 #include "platform.h"
 
-#include "sessions/colour.h"
-#include "sessions/grid.h"
+#include "vt/colour.h"
+#include "vt/grid.h"
 #include "sessions/input.h"
 #include "sessions/menu.h"
-#include "sessions/screen.h"
-#include "sessions/screen_write.h"
+#include "vt/screen.h"
+#include "vt/screen_write.h"
 
 struct sessions_core;
 struct sessions_environment;
@@ -50,7 +50,7 @@ struct sessions_popup_callback {
 // borrowed, nullptr for none.
 struct sessions_popup_spec {
     uint32_t flags;
-    enum sessions_box_lines lines;
+    enum vt_box_lines lines;
     // The item that waits for it to close.
     const uint64_t *item;
     uint32_t px;
@@ -87,14 +87,14 @@ struct sessions_popup {
     // The item that waits for it to close (has_item).
     uint64_t item;
     // The program's parser (pd->ictx).
-    struct sessions_input_parser *ictx;
+    struct vt_input_parser *ictx;
     struct sessions_popup_callback cb;
     struct buf title;
     struct buf style;
     struct buf border_style;
-    struct sessions_colour_palette palette;
+    struct vt_colour_palette palette;
     // The program's screen.
-    struct sessions_screen screen;
+    struct vt_screen screen;
     // Its menu, while open (has_md).
     struct sessions_menu_data md;
     uint32_t client;
@@ -116,13 +116,13 @@ struct sessions_popup {
     uint32_t lx;
     uint32_t ly;
     uint32_t lb;
-    struct sessions_grid_cell border_cell;
-    struct sessions_grid_cell defaults;
+    struct vt_grid_cell border_cell;
+    struct vt_grid_cell defaults;
     bool has_item;
     bool has_title;
     bool has_style;
     bool has_border_style;
-    enum sessions_box_lines border_lines;
+    enum vt_box_lines border_lines;
     bool has_job;
     bool has_md;
     bool close;
@@ -144,9 +144,9 @@ bool sessions_popup_of_client(const struct sessions_core *core, uint32_t client,
 // (popup_take_item); false for none.
 bool sessions_popup_take_item(struct sessions_core *core, uint32_t client, uint64_t *item);
 // Changes the client's popup: its title, styles, lines and flags (popup_modify), each nullptr (or
-// lines SESSIONS_BOX_LINES_DEFAULT) to leave it. False if the client shows no popup.
+// lines VT_BOX_LINES_DEFAULT) to leave it. False if the client shows no popup.
 bool sessions_popup_modify(struct sessions_core *core, uint32_t client, const str *title, const str *style,
-                           const str *border_style, enum sessions_box_lines lines, const uint32_t *flags);
+                           const str *border_style, enum vt_box_lines lines, const uint32_t *flags);
 
 // Runs a program in a popup on a client (popup_display): its number into *id, or false if it
 // doesn't fit or the program can't start. stdio (nullptr for the terminal) pipes its standard

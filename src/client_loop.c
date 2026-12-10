@@ -17,7 +17,7 @@
 #include "sessions/pane.h"
 #include "sessions/proto.h"
 #include "sessions/resize.h"
-#include "sessions/screen.h"
+#include "vt/screen.h"
 #include "sessions/server.h"
 #include "sessions/session.h"
 #include "sessions/tab.h"
@@ -34,7 +34,7 @@ static bool loop_client_tab(const struct sessions_core *core, const struct sessi
 }
 
 // The screen a pane's cursor and modes come from: its mode's, else the one it shows.
-static const struct sessions_screen *loop_pane_screen(const struct sessions_core *core, uint32_t pane) {
+static const struct vt_screen *loop_pane_screen(const struct sessions_core *core, uint32_t pane) {
     const struct sessions_pane *p = sessions_core_pane(core, pane);
     if (p == nullptr) {
         return nullptr;
@@ -46,7 +46,7 @@ static const struct sessions_screen *loop_pane_screen(const struct sessions_core
 }
 
 static uint32_t loop_pane_mode(const struct sessions_core *core, uint32_t pane) {
-    const struct sessions_screen *s = loop_pane_screen(core, pane);
+    const struct vt_screen *s = loop_pane_screen(core, pane);
     return s != nullptr ? s->mode : 0;
 }
 
@@ -161,7 +161,7 @@ static void loop_reset_state(struct sessions_core *core, uint32_t client) {
     if (sessions_log_enabled()) {
         struct buf text;
         buf_init(&text, core->a);
-        sessions_screen_mode_to_string(mode, &text);
+        vt_screen_mode_to_string(mode, &text);
         sessions_log_debug("server_client_reset_state: client %u mode %.*s", client, (int)text.len, text.ptr);
         buf_drop(&text);
     }
@@ -189,7 +189,7 @@ static void loop_reset_state(struct sessions_core *core, uint32_t client) {
         cx = sessions_status_prompt_cursor(core, client);
     } else if (!has_overlay) {
         bool cursor = false;
-        const struct sessions_screen *ps = has_wp ? loop_pane_screen(core, wp) : nullptr;
+        const struct vt_screen *ps = has_wp ? loop_pane_screen(core, wp) : nullptr;
         const struct sessions_pane *p = has_wp ? sessions_core_pane(core, wp) : nullptr;
         if (ps != nullptr && p != nullptr) {
             uint32_t ox;
@@ -209,7 +209,7 @@ static void loop_reset_state(struct sessions_core *core, uint32_t client) {
             }
         }
         if (!cursor) {
-            mode &= ~SESSIONS_MODE_CURSOR;
+            mode &= ~VT_MODE_CURSOR;
         }
     }
     sessions_log_debug("server_client_reset_state: cursor to %u,%u", cx, cy);
@@ -218,23 +218,23 @@ static void loop_reset_state(struct sessions_core *core, uint32_t client) {
     // The mouse: button mode for dragging, all-motion for focus-follows-mouse.
     if (sessions_opts_session_number(core, &s, STR("mouse")) != 0) {
         if (!has_overlay) {
-            mode &= ~SESSIONS_ALL_MOUSE_MODES;
+            mode &= ~VT_ALL_MOUSE_MODES;
             const struct sessions_tab *t = sessions_core_tab(core, w);
             for (size_t i = 0; t != nullptr && i < t->panes.len; i++) {
-                if ((loop_pane_mode(core, t->panes.items[i]) & SESSIONS_MODE_MOUSE_ALL) != 0) {
-                    mode |= SESSIONS_MODE_MOUSE_ALL;
+                if ((loop_pane_mode(core, t->panes.items[i]) & VT_MODE_MOUSE_ALL) != 0) {
+                    mode |= VT_MODE_MOUSE_ALL;
                 }
             }
         }
         if (sessions_opts_session_number(core, &s, STR("focus-follows-mouse")) != 0) {
-            mode |= SESSIONS_MODE_MOUSE_ALL;
-        } else if ((mode & SESSIONS_MODE_MOUSE_ALL) == 0) {
-            mode |= SESSIONS_MODE_MOUSE_BUTTON;
+            mode |= VT_MODE_MOUSE_ALL;
+        } else if ((mode & VT_MODE_MOUSE_ALL) == 0) {
+            mode |= VT_MODE_MOUSE_BUTTON;
         }
     }
     // No bracketed paste at the prompt.
     if (!has_overlay && prompt) {
-        mode &= ~SESSIONS_MODE_BRACKETPASTE;
+        mode &= ~VT_MODE_BRACKETPASTE;
     }
     sessions_tty_update_mode(core, client, mode, screen, screen == SESSIONS_TTY_CURSOR_PANE ? wp : 0);
     sessions_tty_reset(core, client);
@@ -522,9 +522,9 @@ static void loop_check_redraw(struct sessions_core *core, uint32_t client) {
 }
 
 // A map's ids, in order.
-static void loop_ids(struct sessions_core *core, const struct sessions_map *m, struct sessions_id_list *out) {
-    for (size_t i = 0; i < sessions_map_count(m); i++) {
-        sessions_id_list_push(core->a, out, *(const uint32_t *)sessions_map_at(m, i));
+static void loop_ids(struct sessions_core *core, const struct vt_map *m, struct sessions_id_list *out) {
+    for (size_t i = 0; i < vt_map_count(m); i++) {
+        sessions_id_list_push(core->a, out, *(const uint32_t *)vt_map_at(m, i));
     }
 }
 

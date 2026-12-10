@@ -17,7 +17,7 @@
 #include "sessions/format.h"
 #include "sessions/pane.h"
 #include "sessions/paste.h"
-#include "sessions/screen.h"
+#include "vt/screen.h"
 #include "sessions/server.h"
 #include "sessions/sort.h"
 #include "sessions/tty.h"
@@ -394,7 +394,7 @@ static enum sessions_cmd_result buffer_cmd_paste(struct sessions_core *core, str
         str separator = r->has_separator ? r->separator : r->keep_newlines ? STR("\n") : STR("\r");
         // The screen it shows: a mode's, or the program's own.
         uint32_t mode = wp->nmodes != 0 ? sessions_mode_screen(wp->modes[0])->mode : wp->base.mode;
-        bool bracket = r->bracketed && (mode & SESSIONS_MODE_BRACKETPASTE) != 0;
+        bool bracket = r->bracketed && (mode & VT_MODE_BRACKETPASTE) != 0;
         struct buf bytes;
         buf_init(&bytes, core->a);
         sessions_commands_paste_bytes(buf_str(&pb->data), separator, bracket, &bytes);

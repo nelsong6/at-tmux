@@ -8,7 +8,7 @@
 #include "sessions/input.h"
 
 #include "sessions/keys.h"
-#include "sessions/screen.h"
+#include "vt/screen.h"
 
 // The keys with fixed sequences (input_key_defaults). A key with KEYC_BUILD_MODIFIERS stands for
 // its seven modified forms, `_` replaced by the modifier's number.
@@ -384,7 +384,7 @@ STATUS enum status sessions_input_key(uint32_t mode, const struct sessions_input
 
     // Backtab: Shift+Tab in xterm's extended mode, else no modifiers.
     if ((key & PLATFORM_KEYC_MASK_KEY) == PLATFORM_KEYC_BTAB) {
-        if ((mode & SESSIONS_MODE_KEYS_EXTENDED_2) != 0) {
+        if ((mode & VT_MODE_KEYS_EXTENDED_2) != 0) {
             key = 0x09 | (key & ~PLATFORM_KEYC_MASK_KEY) | PLATFORM_KEYC_SHIFT;
         } else {
             key &= ~PLATFORM_KEYC_MASK_MODIFIERS;
@@ -405,10 +405,10 @@ STATUS enum status sessions_input_key(uint32_t mode, const struct sessions_input
     }
 
     // The VT10x keys, in application keypad or cursor mode only when the pane is.
-    if ((mode & SESSIONS_MODE_KKEYPAD) == 0) {
+    if ((mode & VT_MODE_KKEYPAD) == 0) {
         key &= ~PLATFORM_KEYC_KEYPAD;
     }
-    if ((mode & SESSIONS_MODE_KCURSOR) == 0) {
+    if ((mode & VT_MODE_KCURSOR) == 0) {
         key &= ~PLATFORM_KEYC_CURSOR;
     }
     const char *data = nullptr;
@@ -424,7 +424,7 @@ STATUS enum status sessions_input_key(uint32_t mode, const struct sessions_input
         found = input_keys_lookup(key & ~PLATFORM_KEYC_KEYPAD, &data, &digit);
     }
     if (found) {
-        if (platform_key_is_paste(key) && (mode & SESSIONS_MODE_BRACKETPASTE) == 0) {
+        if (platform_key_is_paste(key) && (mode & VT_MODE_BRACKETPASTE) == 0) {
             return status_ok;
         }
         if ((key & PLATFORM_KEYC_META) != 0 && (key & PLATFORM_KEYC_IMPLIED_META) == 0) {
@@ -442,11 +442,11 @@ STATUS enum status sessions_input_key(uint32_t mode, const struct sessions_input
 
     // No fixed sequence: an extended key as the pane's mode asks. Something that can't be typed
     // (Ctrl+Shift+2 rather than Ctrl+Shift+@) may come out wrong.
-    switch (mode & SESSIONS_EXTENDED_KEY_MODES) {
-    case SESSIONS_MODE_KEYS_EXTENDED_2:
+    switch (mode & VT_EXTENDED_KEY_MODES) {
+    case VT_MODE_KEYS_EXTENDED_2:
         // Every modified key in the extended form.
         return input_keys_extended(env, out, key);
-    case SESSIONS_MODE_KEYS_EXTENDED:
+    case VT_MODE_KEYS_EXTENDED:
         // Some still in the standard form, for programs that don't know extended keys.
         if (input_keys_mode1(env, out, key) != status_ok) {
             return input_keys_extended(env, out, key);
@@ -490,10 +490,10 @@ static uint8_t input_keys_x10_position(uint32_t v) {
 bool sessions_input_key_get_mouse(uint32_t mode, const struct sessions_mouse *m, uint32_t x, uint32_t y,
                                   struct buf *out) {
     // Motion only in button or all mode, and nothing without a mouse mode.
-    if (input_keys_mouse_drag(m->b) && (mode & SESSIONS_MOTION_MOUSE_MODES) == 0) {
+    if (input_keys_mouse_drag(m->b) && (mode & VT_MOTION_MOUSE_MODES) == 0) {
         return false;
     }
-    if ((mode & SESSIONS_ALL_MOUSE_MODES) == 0) {
+    if ((mode & VT_ALL_MOUSE_MODES) == 0) {
         return false;
     }
 
@@ -501,27 +501,27 @@ bool sessions_input_key_get_mouse(uint32_t mode, const struct sessions_mouse *m,
     // a release too.
     if (m->sgr_type != ' ') {
         if (input_keys_mouse_drag(m->sgr_b) && input_keys_mouse_release(m->sgr_b) &&
-            (mode & SESSIONS_MODE_MOUSE_ALL) == 0) {
+            (mode & VT_MODE_MOUSE_ALL) == 0) {
             return false;
         }
     } else if (input_keys_mouse_drag(m->b) && input_keys_mouse_release(m->b) && input_keys_mouse_release(m->lb) &&
-               (mode & SESSIONS_MODE_MOUSE_ALL) == 0) {
+               (mode & VT_MODE_MOUSE_ALL) == 0) {
         return false;
     }
 
     // SGR (1006) only when the program asked and the terminal sent it (an old release can't say
     // which button); else UTF-8 (1005) if asked, else X10.
-    if (m->sgr_type != ' ' && (mode & SESSIONS_MODE_MOUSE_SGR) != 0) {
+    if (m->sgr_type != ' ' && (mode & VT_MODE_MOUSE_SGR) != 0) {
         uint32_t type = m->sgr_type;
-        struct sessions_utf8_data ud;
+        struct vt_utf8_data ud;
         str t;
-        if (type > 0x10ffff || (type >= 0xd800 && type <= 0xdfff) || !sessions_utf8_from_codepoint(type, &ud)) {
+        if (type > 0x10ffff || (type >= 0xd800 && type <= 0xdfff) || !vt_utf8_from_codepoint(type, &ud)) {
             t = STR(" ");
         } else {
-            t = sessions_utf8_bytes(&ud);
+            t = vt_utf8_bytes(&ud);
         }
         buf_format(out, "\x1b[<%u;%u;%u%.*s", m->sgr_b, x + 1, y + 1, (int)t.len, t.ptr);
-    } else if ((mode & SESSIONS_MODE_MOUSE_UTF8) != 0) {
+    } else if ((mode & VT_MODE_MOUSE_UTF8) != 0) {
         if (m->b > INPUT_KEYS_MOUSE_UTF8_MAX - INPUT_KEYS_MOUSE_BTN_OFF ||
             x > INPUT_KEYS_MOUSE_UTF8_MAX - INPUT_KEYS_MOUSE_POS_OFF ||
             y > INPUT_KEYS_MOUSE_UTF8_MAX - INPUT_KEYS_MOUSE_POS_OFF) {
@@ -545,7 +545,7 @@ bool sessions_input_key_get_mouse(uint32_t mode, const struct sessions_mouse *m,
 
 bool sessions_input_key_mouse(uint32_t mode, const struct sessions_mouse *m, bool at, uint32_t x, uint32_t y,
                               bool visible, struct buf *out) {
-    if (m->ignore || (mode & SESSIONS_ALL_MOUSE_MODES) == 0) {
+    if (m->ignore || (mode & VT_ALL_MOUSE_MODES) == 0) {
         return false;
     }
     if (!at) {

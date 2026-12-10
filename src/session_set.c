@@ -1084,11 +1084,11 @@ struct set_tab_line {
 // each tab's reopen line kept on it (a closing tab keeps the one it had when asked to close).
 static void set_sessions_text(struct sessions_core *core, struct buf *out) {
     struct allocator *a = core->a;
-    size_t nsessions = sessions_map_count(&core->sessions);
+    size_t nsessions = vt_map_count(&core->sessions);
     uint32_t *order = nsessions == 0 ? nullptr : ALLOC(a, uint32_t, nsessions);
     size_t n = 0;
     for (size_t i = 0; i < nsessions; i++) {
-        const struct sessions_core_session_entry *e = sessions_map_at(&core->sessions, i);
+        const struct sessions_core_session_entry *e = vt_map_at(&core->sessions, i);
         if (sessions_session_hidden(e->session)) {
             continue;
         }
@@ -1110,11 +1110,11 @@ static void set_sessions_text(struct sessions_core *core, struct buf *out) {
     size_t lines_cap = 0;
     for (size_t i = 0; i < n; i++) {
         const struct sessions_session *s = sessions_core_session(core, order[i]);
-        size_t ntabs = sessions_map_count(&s->tabs);
+        size_t ntabs = vt_map_count(&s->tabs);
         uint32_t *idxs = ntabs == 0 ? nullptr : ALLOC(a, uint32_t, ntabs);
         uint32_t *tabs = ntabs == 0 ? nullptr : ALLOC(a, uint32_t, ntabs);
         for (size_t k = 0; k < ntabs; k++) {
-            const struct sessions_winlink *wl = sessions_map_at(&s->tabs, k);
+            const struct sessions_winlink *wl = vt_map_at(&s->tabs, k);
             idxs[k] = wl->idx;
             tabs[k] = wl->tab;
         }
@@ -1137,8 +1137,8 @@ static void set_sessions_text(struct sessions_core *core, struct buf *out) {
         }
     }
     // Hidden sessions' tabs and the stand-in's lose theirs too, as ss_window cleared first.
-    for (size_t i = 0; i < sessions_map_count(&core->tabs); i++) {
-        const struct sessions_core_tab_entry *e = sessions_map_at(&core->tabs, i);
+    for (size_t i = 0; i < vt_map_count(&core->tabs); i++) {
+        const struct sessions_core_tab_entry *e = vt_map_at(&core->tabs, i);
         if (sessions_tab_closing(core, e->id)) {
             continue;
         }
@@ -1299,7 +1299,7 @@ static void set_flush(struct sessions_core *core) {
     uint64_t started = platform_timer_ms();
     struct sessions_set_state *st = set_state(core);
     st->pending = false;
-    if (st->stopped || platform_shutting_down() || sessions_map_count(&core->sessions) == 0) {
+    if (st->stopped || platform_shutting_down() || vt_map_count(&core->sessions) == 0) {
         return;
     }
     struct buf dir;
@@ -1309,8 +1309,8 @@ static void set_flush(struct sessions_core *core) {
         return;
     }
     // The session the window shows; a closing window's is kept.
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         if (!set_client_shows_session(e->client)) {
             continue;
         }
@@ -1383,8 +1383,8 @@ static void set_programs(struct sessions_core *core) {
     bool changed = false;
     struct buf name;
     buf_init(&name, core->a);
-    for (size_t i = 0; i < sessions_map_count(&core->tabs); i++) {
-        const struct sessions_core_tab_entry *e = sessions_map_at(&core->tabs, i);
+    for (size_t i = 0; i < vt_map_count(&core->tabs); i++) {
+        const struct sessions_core_tab_entry *e = vt_map_at(&core->tabs, i);
         for (size_t k = 0; k < e->tab->panes.len; k++) {
             struct sessions_pane *p = sessions_core_pane(core, e->tab->panes.items[k]);
             if (p == nullptr || !set_pane_command_now(core, e->tab->panes.items[k], &name)) {
@@ -2049,10 +2049,10 @@ enum status sessions_restore_set_reopen(struct sessions_core *core, bool show, s
         size_t nindexes = 0;
         if (has_session) {
             const struct sessions_session *session = sessions_core_session(core, s);
-            nindexes = sessions_map_count(&session->tabs);
+            nindexes = vt_map_count(&session->tabs);
             indexes = nindexes == 0 ? nullptr : ALLOC(a, uint32_t, nindexes);
             for (size_t i = 0; i < nindexes; i++) {
-                indexes[i] = ((const struct sessions_winlink *)sessions_map_at(&session->tabs, i))->idx;
+                indexes[i] = ((const struct sessions_winlink *)vt_map_at(&session->tabs, i))->idx;
             }
         }
         int64_t base =
@@ -2144,10 +2144,10 @@ static enum sessions_cmd_result set_reopen_select(struct sessions_core *core, st
 // ss_lone_pane: the pane of a session that is one tab with one pane.
 static bool set_lone_pane(const struct sessions_core *core, uint32_t s, uint32_t *pane) {
     const struct sessions_session *session = sessions_core_session(core, s);
-    if (session == nullptr || sessions_map_count(&session->tabs) != 1) {
+    if (session == nullptr || vt_map_count(&session->tabs) != 1) {
         return false;
     }
-    const struct sessions_winlink *wl = sessions_map_at(&session->tabs, 0);
+    const struct sessions_winlink *wl = vt_map_at(&session->tabs, 0);
     const struct sessions_tab *w = sessions_core_tab(core, wl->tab);
     if (w == nullptr || w->panes.len != 1) {
         return false;
@@ -2179,8 +2179,8 @@ static bool set_lone_shell(const struct sessions_core *core, uint32_t s) {
 
 // ss_job_show: the restore's progress on every attached client.
 static void set_job_show(struct sessions_core *core, str status, int64_t delay) {
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         if (set_client_shows_session(e->client)) {
             uint32_t c = e->id;
             sessions_status_message_set_for(core, &c, delay, false, true, false, status);
@@ -2421,11 +2421,11 @@ static void set_job_undo(struct sessions_core *core) {
     struct buf aside;
     buf_init(&aside, a);
     set_aside_name(&aside);
-    size_t nsessions = sessions_map_count(&core->sessions);
+    size_t nsessions = vt_map_count(&core->sessions);
     struct sessions_item **items = ALLOC(a, struct sessions_item *, set_plus(nsessions, 1));
     size_t n = 0;
     for (size_t i = 0; i < nsessions; i++) {
-        const struct sessions_core_session_entry *e = sessions_map_at(&core->sessions, i);
+        const struct sessions_core_session_entry *e = vt_map_at(&core->sessions, i);
         if (str_eq(buf_str(&e->session->name), buf_str(&aside))) {
             continue;
         }
@@ -3240,10 +3240,10 @@ static int64_t set_signed_in(const struct sessions_core *core) {
 
 // ss_fresh_session: a new server's only session, if nothing is running in its shell now.
 static bool set_fresh_session(const struct sessions_core *core, uint32_t *out) {
-    if (sessions_map_count(&core->sessions) != 1) {
+    if (vt_map_count(&core->sessions) != 1) {
         return false;
     }
-    uint32_t s = ((const struct sessions_core_session_entry *)sessions_map_at(&core->sessions, 0))->id;
+    uint32_t s = ((const struct sessions_core_session_entry *)vt_map_at(&core->sessions, 0))->id;
     uint32_t p;
     if (!set_lone_shell(core, s) || !set_lone_pane(core, s, &p)) {
         return false;
@@ -3286,8 +3286,8 @@ static bool set_restore_silent(struct sessions_core *core, str dir, struct sessi
 
 // The first client that can show the offer or the wait (with a name other than skip, if given).
 static bool set_offer_target(const struct sessions_core *core, const str *skip, uint32_t *out) {
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         if (!set_client_can_show(e->client)) {
             continue;
         }
@@ -3302,8 +3302,8 @@ static bool set_offer_target(const struct sessions_core *core, const str *skip, 
 
 // The client named name; false for none.
 static bool set_client_named(const struct sessions_core *core, str name, uint32_t *out) {
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         if (str_eq(buf_str(&e->client->name), name)) {
             *out = e->id;
             return true;
@@ -3382,7 +3382,7 @@ void sessions_restore_set_offer_try(struct sessions_core *core) {
         st->after_hold = false;
         return;
     }
-    if (sessions_map_count(&core->sessions) == 0) {
+    if (vt_map_count(&core->sessions) == 0) {
         buf_drop(&dir);
         return;
     }

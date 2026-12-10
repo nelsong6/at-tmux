@@ -10,8 +10,8 @@
 #include "sessions/objects.h"
 #include "sessions/pane.h"
 #include "sessions/registry.h"
-#include "sessions/screen.h"
-#include "sessions/screen_write.h"
+#include "vt/screen.h"
+#include "vt/screen_write.h"
 #include "sessions/server.h"
 #include "sessions/tab.h"
 #include "sessions/typed.h"
@@ -27,8 +27,8 @@
 
 // The native pane whose connection client is, plus one, 0 for none.
 static uint32_t native_of_client(const struct sessions_core *core, uint32_t client) {
-    for (size_t i = 0; i < sessions_map_count(&core->panes); i++) {
-        const struct sessions_core_pane_entry *e = sessions_map_at(&core->panes, i);
+    for (size_t i = 0; i < vt_map_count(&core->panes); i++) {
+        const struct sessions_core_pane_entry *e = vt_map_at(&core->panes, i);
         if (e->pane->native && e->pane->has_native_client && e->pane->native_client == client) {
             return e->id + 1;
         }
@@ -99,8 +99,8 @@ uint32_t sessions_native_identify(const struct sessions_core *core, const struct
     // Its own process first, then one its process started (a world's shell running it): in the
     // pane's job, which is the world's and holds whatever the program started.
     for (int pass = 0; pass < 2; pass++) {
-        for (size_t i = 0; i < sessions_map_count(&core->panes); i++) {
-            const struct sessions_core_pane_entry *e = sessions_map_at(&core->panes, i);
+        for (size_t i = 0; i < vt_map_count(&core->panes); i++) {
+            const struct sessions_core_pane_entry *e = vt_map_at(&core->panes, i);
             const struct sessions_pane *p = e->pane;
             if (!p->native || !p->native_running || !p->has_pid) {
                 continue;
@@ -144,18 +144,18 @@ static void native_mode(struct sessions_core *core, uint32_t pane, const struct 
     uint32_t bits = 0;
     switch (mode->mouse) {
     case lang_mouse_mode_any:
-        bits = SESSIONS_MODE_MOUSE_ALL;
+        bits = VT_MODE_MOUSE_ALL;
         break;
     case lang_mouse_mode_button:
-        bits = SESSIONS_MODE_MOUSE_BUTTON;
+        bits = VT_MODE_MOUSE_BUTTON;
         break;
     case lang_mouse_mode_standard:
-        bits = SESSIONS_MODE_MOUSE_STANDARD;
+        bits = VT_MODE_MOUSE_STANDARD;
         break;
     case lang_mouse_mode_none:
         break;
     }
-    p->base.mode = (p->base.mode & ~SESSIONS_ALL_MOUSE_MODES) | bits;
+    p->base.mode = (p->base.mode & ~VT_ALL_MOUSE_MODES) | bits;
 }
 
 // A program's title for its pane: the pane's own is put aside at the first, and an empty one puts
@@ -165,7 +165,7 @@ static void native_title(struct sessions_core *core, uint32_t pane, str text) {
     if (text.len == 0) {
         if (p->native_title_set) {
             p->native_title_set = false;
-            sessions_screen_pop_title(&p->base);
+            vt_screen_pop_title(&p->base);
             struct buf back;
             buf_init(&back, core->a);
             buf_put(&back, buf_str(&p->base.title));
@@ -177,7 +177,7 @@ static void native_title(struct sessions_core *core, uint32_t pane, str text) {
     }
     if (!p->native_title_set) {
         p->native_title_set = true;
-        sessions_screen_push_title(&p->base);
+        vt_screen_push_title(&p->base);
     }
     sessions_input_pane_title(core, pane, text);
 }
@@ -191,19 +191,19 @@ static void native_store(struct sessions_core *core, uint32_t pane, const struct
     }
 }
 
-void sessions_native_place(struct sessions_screen_write *w, struct sessions_write_target *h,
+void sessions_native_place(struct vt_screen_write *w, struct vt_write_target *h,
                            const struct lang_image_place *place, void *data) {
     const struct sessions_pane *p = data;
-    struct sessions_screen *s = h->screen;
+    struct vt_screen *s = h->screen;
     struct sessions_native_cut cut;
     if (place->col >= s->grid.sx || place->row >= s->grid.sy ||
         !sessions_native_image_cut(s->a, &p->native_images, place, &cut)) {
         sessions_log_debug("native: %%%u placed picture %u, which it hasn't, or outside the pane", p->id, place->id);
         return;
     }
-    sessions_screen_write_cursor_move(w, h, (int32_t)place->col, (int32_t)place->row, false);
+    vt_screen_write_cursor_move(w, h, (int32_t)place->col, (int32_t)place->row, false);
     const uint8_t *px = (const uint8_t *)cut.pixels.ptr;
-    sessions_screen_write_place_image(w, h, cut.sixel, place->id, 0, true, px, cut.pixels.len, cut.width, cut.height,
+    vt_screen_write_place_image(w, h, cut.sixel, place->id, 0, true, px, cut.pixels.len, cut.width, cut.height,
                                       cut.bpp);
     buf_drop(&cut.pixels);
 }
@@ -332,7 +332,7 @@ enum status sessions_native_start(struct sessions_core *core, uint32_t pane, con
     p->has_native_client = false;
     buf_clear(&p->tty);
     // A native pane shows no cursor until its program draws one.
-    p->base.mode &= ~SESSIONS_MODE_CURSOR;
+    p->base.mode &= ~VT_MODE_CURSOR;
     return status_ok;
 }
 

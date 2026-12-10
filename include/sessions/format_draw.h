@@ -2,7 +2,7 @@
 // ranges (where a click on the status bar lands), and measuring and trimming expanded text with its
 // #[...] styles and ## escapes taken into account.
 //
-// sessions_format_draw writes cells through the screen writer and parses styles with style.c: it
+// vt_format_draw writes cells through the screen writer and parses styles with style.c: it
 // builds a screen for each part (left, centre, right, the absolute centre, the list, its markers,
 // what follows the list), then copies them into place, trimming to fit and keeping a list's focus
 // in view. Measuring and trimming need only each character's width.
@@ -11,8 +11,8 @@
 
 #include "base.h"
 
-#include "sessions/grid.h"
-#include "sessions/screen_write.h"
+#include "vt/grid.h"
+#include "vt/screen_write.h"
 #include "sessions/style.h"
 
 // The width of expanded text, #[...] taken out and ## counted as one (format_width).
@@ -45,8 +45,8 @@ void sessions_style_ranges_drop(struct sessions_style_ranges *r);
 // (format_draw). Text with a style missing its ] draws nothing. Its screens are from a.
 //
 // format_draw's default_colours is left out: every caller passed 0.
-void sessions_format_draw_text(struct allocator *a, struct sessions_screen_write *w, struct sessions_write_target *h,
-                               const struct sessions_grid_cell *base, uint32_t available, str expanded,
+void sessions_format_draw_text(struct allocator *a, struct vt_screen_write *w, struct vt_write_target *h,
+                               const struct vt_grid_cell *base, uint32_t available, str expanded,
                                struct sessions_style_ranges *ranges);
 
 #endif

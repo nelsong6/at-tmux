@@ -7,14 +7,14 @@
 #include "platform.h"
 
 #include "sessions/client.h"
+#include "vt/grid.h"
+#include "vt/hyperlinks.h"
+#include "vt/screen.h"
 
 struct sessions_client_key;
 struct sessions_core;
 struct sessions_format_tree;
-struct sessions_grid;
-struct sessions_hyperlinks;
 struct sessions_mouse;
-struct sessions_screen;
 struct sessions_style_range;
 // A pane's mode: copy, view, a chooser (struct window_mode_entry).
 struct sessions_mode;
@@ -47,8 +47,8 @@ bool sessions_copy_text_at(const struct sessions_core *core, uint32_t pane, uint
                            enum sessions_copy_text what, struct buf *out);
 // The word, line or link at a cell of a grid, y counting the history (format_grid_word, _line,
 // _hyperlink), appended to out; false for none. A link is looked up in hl.
-bool sessions_format_grid_text(const struct sessions_core *core, const struct sessions_grid *gd, uint32_t x,
-                               uint32_t y, enum sessions_copy_text what, const struct sessions_hyperlinks *hl,
+bool sessions_format_grid_text(const struct sessions_core *core, const struct vt_grid *gd, uint32_t x,
+                               uint32_t y, enum sessions_copy_text what, const struct vt_hyperlinks *hl,
                                struct buf *out);
 // A pane put in view mode (window_copy_init_view), and a line added to it (window_copy_add):
 // parse reads its escape sequences.
@@ -97,7 +97,7 @@ struct sessions_mode_ops {
     void (*key)(struct sessions_core *core, struct sessions_mode *mode, const struct sessions_mode_key *key);
     void (*resize)(struct sessions_mode *mode, uint32_t sx, uint32_t sy);
     // What the mode draws in place of the pane's screen.
-    const struct sessions_screen *(*screen)(const struct sessions_mode *mode);
+    const struct vt_screen *(*screen)(const struct sessions_mode *mode);
     // Frees the mode's data.
     void (*free)(struct sessions_mode *mode);
     // Its timer fired (the clock's second).
@@ -196,7 +196,7 @@ void sessions_mode_free(struct sessions_mode *mode);
 // (wme->screen).
 void sessions_mode_formats(const struct sessions_mode *mode, const struct sessions_core *core,
                            struct sessions_format_tree *ft);
-const struct sessions_screen *sessions_mode_screen(const struct sessions_mode *mode);
+const struct vt_screen *sessions_mode_screen(const struct sessions_mode *mode);
 // The status line range at a cell of a client's status lines (status_get_range); false for none.
 bool sessions_status_get_range(const struct sessions_core *core, uint32_t client, uint32_t x, uint32_t y,
                                struct sessions_style_range *out);

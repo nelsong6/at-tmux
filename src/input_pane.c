@@ -15,11 +15,11 @@
 #include "sessions/commands.h"
 #include "sessions/core.h"
 #include "sessions/format_draw.h"
-#include "sessions/grid.h"
-#include "sessions/image_kitty.h"
-#include "sessions/image_sixel.h"
+#include "vt/grid.h"
+#include "vt/image_kitty.h"
+#include "vt/image_sixel.h"
 #include "sessions/layout.h"
-#include "sessions/map.h"
+#include "vt/map.h"
 #include "sessions/native.h"
 #include "sessions/notify.h"
 #include "sessions/objects.h"
@@ -28,7 +28,7 @@
 #include "sessions/paste.h"
 #include "sessions/registry.h"
 #include "sessions/restore.h"
-#include "sessions/screen.h"
+#include "vt/screen.h"
 #include "sessions/server.h"
 #include "sessions/session.h"
 #include "sessions/tab.h"
@@ -36,377 +36,10 @@
 #include "sessions/typed.h"
 #include "sessions/ui.h"
 
-// --- The screen half through the writer ---------------------------------------------------------
-
-static struct sessions_screen *input_writer_screen(void *screen) {
-    struct sessions_input_writer *wr = screen;
-    return wr->h.screen;
-}
-
-static void input_writer_collect_add(void *screen, const struct sessions_grid_cell *gc) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_collect_add(&wr->sw, &wr->h, gc);
-}
-
-static void input_writer_collect_end(void *screen) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_collect_end(&wr->sw, &wr->h);
-}
-
-static void input_writer_backspace(void *screen) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_backspace(&wr->sw, &wr->h);
-}
-
-static void input_writer_linefeed(void *screen, bool wrapped, int32_t bg) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_linefeed(&wr->sw, &wr->h, wrapped, bg);
-}
-
-static void input_writer_carriage_return(void *screen) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_carriage_return(&wr->sw, &wr->h);
-}
-
-static void input_writer_reverse_index(void *screen, int32_t bg) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_reverse_index(&wr->sw, &wr->h, bg);
-}
-
-static void input_writer_mode_set(void *screen, uint32_t mode) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_mode_set(&wr->sw, &wr->h, mode);
-}
-
-static void input_writer_mode_clear(void *screen, uint32_t mode) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_mode_clear(&wr->sw, &wr->h, mode);
-}
-
-static void input_writer_cursor_move(void *screen, int32_t x, int32_t y, bool origin) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_cursor_move(&wr->sw, &wr->h, x, y, origin);
-}
-
-static void input_writer_cursor_left(void *screen, uint32_t n) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_cursor_left(&wr->sw, &wr->h, n);
-}
-
-static void input_writer_cursor_right(void *screen, uint32_t n) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_cursor_right(&wr->sw, &wr->h, n);
-}
-
-static void input_writer_cursor_up(void *screen, uint32_t n) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_cursor_up(&wr->sw, &wr->h, n);
-}
-
-static void input_writer_cursor_down(void *screen, uint32_t n) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_cursor_down(&wr->sw, &wr->h, n);
-}
-
-static void input_writer_reset(void *screen) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_reset(&wr->sw, &wr->h);
-}
-
-static void input_writer_full_redraw(void *screen) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_full_redraw(&wr->sw, &wr->h);
-}
-
-static void input_writer_alignment_test(void *screen) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_alignment_test(&wr->sw, &wr->h);
-}
-
-static void input_writer_line_size(void *screen, uint32_t size) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_line_size(&wr->sw, &wr->h, size);
-}
-
-static void input_writer_clear_character(void *screen, uint32_t n, int32_t bg) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_clear_character(&wr->sw, &wr->h, n, bg);
-}
-
-static void input_writer_delete_character(void *screen, uint32_t n, int32_t bg) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_delete_character(&wr->sw, &wr->h, n, bg);
-}
-
-static void input_writer_insert_character(void *screen, uint32_t n, int32_t bg) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_insert_character(&wr->sw, &wr->h, n, bg);
-}
-
-static void input_writer_delete_line(void *screen, uint32_t n, int32_t bg) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_delete_line(&wr->sw, &wr->h, n, bg);
-}
-
-static void input_writer_insert_line(void *screen, uint32_t n, int32_t bg) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_insert_line(&wr->sw, &wr->h, n, bg);
-}
-
-static void input_writer_scroll_region(void *screen, uint32_t upper, uint32_t lower) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_scroll_region(&wr->sw, &wr->h, upper, lower);
-}
-
-static void input_writer_scroll_up(void *screen, uint32_t n, int32_t bg) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_scroll_up(&wr->sw, &wr->h, n, bg);
-}
-
-static void input_writer_scroll_down(void *screen, uint32_t n, int32_t bg) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_scroll_down(&wr->sw, &wr->h, n, bg);
-}
-
-static void input_writer_clear_end_of_screen(void *screen, int32_t bg) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_clear_end_of_screen(&wr->sw, &wr->h, bg);
-}
-
-static void input_writer_clear_start_of_screen(void *screen, int32_t bg) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_clear_start_of_screen(&wr->sw, &wr->h, bg);
-}
-
-static void input_writer_clear_screen(void *screen, int32_t bg) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_clear_screen(&wr->sw, &wr->h, bg);
-}
-
-static void input_writer_clear_history(void *screen) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_clear_history(&wr->sw, &wr->h);
-}
-
-static void input_writer_clear_end_of_line(void *screen, int32_t bg) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_clear_end_of_line(&wr->sw, &wr->h, bg);
-}
-
-static void input_writer_clear_start_of_line(void *screen, int32_t bg) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_clear_start_of_line(&wr->sw, &wr->h, bg);
-}
-
-static void input_writer_clear_line(void *screen, int32_t bg) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_clear_line(&wr->sw, &wr->h, bg);
-}
-
-static void input_writer_alternate_on(void *screen, const struct sessions_grid_cell *gc, bool cursor) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_alternate_on(&wr->sw, &wr->h, gc, cursor);
-}
-
-static void input_writer_alternate_off(void *screen, struct sessions_grid_cell *gc, bool cursor) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_alternate_off(&wr->sw, &wr->h, gc, cursor);
-}
-
-static void input_writer_start_sync(void *screen) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_start_sync(&wr->sw, &wr->h);
-}
-
-static void input_writer_stop_sync(void *screen) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_stop_sync(&wr->sw, &wr->h);
-}
-
-static void input_writer_raw_string(void *screen, str data, bool allow_invisible_panes) {
-    struct sessions_input_writer *wr = screen;
-    sessions_screen_write_raw_string(&wr->sw, &wr->h, data, allow_invisible_panes);
-}
-
-static uint32_t input_writer_cx(void *screen) {
-    return input_writer_screen(screen)->cx;
-}
-
-static uint32_t input_writer_cy(void *screen) {
-    return input_writer_screen(screen)->cy;
-}
-
-static void input_writer_set_cx(void *screen, uint32_t x) {
-    input_writer_screen(screen)->cx = x;
-}
-
-static uint32_t input_writer_size_x(void *screen) {
-    return input_writer_screen(screen)->grid.sx;
-}
-
-static uint32_t input_writer_size_y(void *screen) {
-    return input_writer_screen(screen)->grid.sy;
-}
-
-static uint32_t input_writer_mode(void *screen) {
-    return input_writer_screen(screen)->mode;
-}
-
-static bool input_writer_tab_is_set(void *screen, uint32_t x) {
-    const struct sessions_screen *s = input_writer_screen(screen);
-    return x < s->ntabs && s->tabs[x];
-}
-
-static void input_writer_tab_set(void *screen, uint32_t x) {
-    struct sessions_screen *s = input_writer_screen(screen);
-    if (x < s->ntabs) {
-        s->tabs[x] = true;
-    }
-}
-
-static void input_writer_tab_clear(void *screen, uint32_t x) {
-    struct sessions_screen *s = input_writer_screen(screen);
-    if (x < s->ntabs) {
-        s->tabs[x] = false;
-    }
-}
-
-static void input_writer_tab_clear_all(void *screen) {
-    struct sessions_screen *s = input_writer_screen(screen);
-    for (size_t i = 0; i < s->ntabs && i < s->grid.sx; i++) {
-        s->tabs[i] = false;
-    }
-}
-
-static int32_t input_writer_cursor_style(void *screen) {
-    return input_writer_screen(screen)->cstyle;
-}
-
-static void input_writer_set_cursor_style(void *screen, int32_t n) {
-    struct sessions_screen *s = input_writer_screen(screen);
-    sessions_screen_set_cursor_style((uint32_t)n, &s->cstyle, &s->mode);
-}
-
-static uint32_t input_writer_hsize(void *screen) {
-    return input_writer_screen(screen)->grid.hsize;
-}
-
-static void input_writer_cell_at(void *screen, uint32_t x, uint32_t line, struct sessions_grid_cell *gc) {
-    sessions_grid_get_cell(&input_writer_screen(screen)->grid, x, line, gc);
-}
-
-static void input_writer_line_flags_add(void *screen, uint32_t line, int32_t flags) {
-    sessions_grid_get_line(&input_writer_screen(screen)->grid, line)->flags |= flags;
-}
-
-static void input_writer_push_title(void *screen) {
-    sessions_screen_push_title(input_writer_screen(screen));
-}
-
-static void input_writer_pop_title(void *screen) {
-    sessions_screen_pop_title(input_writer_screen(screen));
-}
-
-static bool input_writer_set_title(void *screen, str title) {
-    return sessions_screen_set_title(input_writer_screen(screen), title);
-}
-
-static bool input_writer_path(void *screen, str *out) {
-    const struct sessions_screen *s = input_writer_screen(screen);
-    if (!s->has_path) {
-        return false;
-    }
-    *out = buf_str(&s->path);
-    return true;
-}
-
-static void input_writer_set_path(void *screen, str path) {
-    sessions_screen_set_path(input_writer_screen(screen), path);
-}
-
-static int32_t input_writer_cursor_colour(void *screen) {
-    return input_writer_screen(screen)->ccolour;
-}
-
-static int32_t input_writer_default_cursor_colour(void *screen) {
-    return input_writer_screen(screen)->default_ccolour;
-}
-
-static void input_writer_set_cursor_colour(void *screen, int32_t colour) {
-    sessions_screen_set_cursor_colour(input_writer_screen(screen), colour);
-}
-
-static uint32_t input_writer_hyperlink(void *screen, str uri, const str *id) {
-    struct sessions_screen *s = input_writer_screen(screen);
-    if (s->hyperlinks == nullptr) {
-        s->hyperlinks = sessions_hyperlinks_new(s->a);
-    }
-    return sessions_hyperlinks_put(s->hyperlinks, uri, id == nullptr ? STR("") : *id);
-}
-
-const struct sessions_input_screen_ops sessions_input_writer_ops = {
-    .collect_add = input_writer_collect_add,
-    .collect_end = input_writer_collect_end,
-    .backspace = input_writer_backspace,
-    .linefeed = input_writer_linefeed,
-    .carriage_return = input_writer_carriage_return,
-    .reverse_index = input_writer_reverse_index,
-    .mode_set = input_writer_mode_set,
-    .mode_clear = input_writer_mode_clear,
-    .cursor_move = input_writer_cursor_move,
-    .cursor_left = input_writer_cursor_left,
-    .cursor_right = input_writer_cursor_right,
-    .cursor_up = input_writer_cursor_up,
-    .cursor_down = input_writer_cursor_down,
-    .reset = input_writer_reset,
-    .full_redraw = input_writer_full_redraw,
-    .alignment_test = input_writer_alignment_test,
-    .line_size = input_writer_line_size,
-    .clear_character = input_writer_clear_character,
-    .delete_character = input_writer_delete_character,
-    .insert_character = input_writer_insert_character,
-    .delete_line = input_writer_delete_line,
-    .insert_line = input_writer_insert_line,
-    .scroll_region = input_writer_scroll_region,
-    .scroll_up = input_writer_scroll_up,
-    .scroll_down = input_writer_scroll_down,
-    .clear_end_of_screen = input_writer_clear_end_of_screen,
-    .clear_start_of_screen = input_writer_clear_start_of_screen,
-    .clear_screen = input_writer_clear_screen,
-    .clear_history = input_writer_clear_history,
-    .clear_end_of_line = input_writer_clear_end_of_line,
-    .clear_start_of_line = input_writer_clear_start_of_line,
-    .clear_line = input_writer_clear_line,
-    .alternate_on = input_writer_alternate_on,
-    .alternate_off = input_writer_alternate_off,
-    .start_sync = input_writer_start_sync,
-    .stop_sync = input_writer_stop_sync,
-    .raw_string = input_writer_raw_string,
-    .cx = input_writer_cx,
-    .cy = input_writer_cy,
-    .set_cx = input_writer_set_cx,
-    .size_x = input_writer_size_x,
-    .size_y = input_writer_size_y,
-    .mode = input_writer_mode,
-    .tab_is_set = input_writer_tab_is_set,
-    .tab_set = input_writer_tab_set,
-    .tab_clear = input_writer_tab_clear,
-    .tab_clear_all = input_writer_tab_clear_all,
-    .cursor_style = input_writer_cursor_style,
-    .set_cursor_style = input_writer_set_cursor_style,
-    .hsize = input_writer_hsize,
-    .cell_at = input_writer_cell_at,
-    .line_flags_add = input_writer_line_flags_add,
-    .push_title = input_writer_push_title,
-    .pop_title = input_writer_pop_title,
-    .set_title = input_writer_set_title,
-    .path = input_writer_path,
-    .set_path = input_writer_set_path,
-    .cursor_colour = input_writer_cursor_colour,
-    .default_cursor_colour = input_writer_default_cursor_colour,
-    .set_cursor_colour = input_writer_set_cursor_colour,
-    .hyperlink = input_writer_hyperlink,
-};
+// The parser's pane flags are the pane's.
+static_assert(VT_INPUT_PANE_REDRAW == SESSIONS_PANE_REDRAW);
+static_assert(VT_INPUT_PANE_STYLECHANGED == SESSIONS_PANE_STYLECHANGED);
+static_assert(VT_INPUT_PANE_THEMECHANGED == SESSIONS_PANE_THEMECHANGED);
 
 // --- The pane's write target --------------------------------------------------------------------
 
@@ -438,8 +71,9 @@ static bool input_pane_write_is_active_pane(void *self) {
 }
 
 // screen_write_redraw_cb: the pane is drawn whole instead.
-static void input_pane_redraw_cb(struct sessions_core *core, const struct sessions_tty_ctx *ctx) {
-    if (ctx->target.kind != SESSIONS_CTX_TARGET_PANE) {
+static void input_pane_redraw_cb(void *owner, const struct vt_tty_ctx *ctx) {
+    struct sessions_core *core = owner;
+    if (ctx->target.kind != VT_CTX_TARGET_PANE) {
         return;
     }
     struct sessions_pane *wp = sessions_core_pane(core, ctx->target.id);
@@ -449,8 +83,9 @@ static void input_pane_redraw_cb(struct sessions_core *core, const struct sessio
 }
 
 // screen_write_set_client_cb: whether a client draws this command for the pane, and where.
-static int input_pane_set_client_cb(struct sessions_core *core, struct sessions_tty_ctx *ctx, uint32_t client) {
-    if (ctx->target.kind != SESSIONS_CTX_TARGET_PANE) {
+static int input_pane_set_client_cb(void *owner, struct vt_tty_ctx *ctx, uint32_t client) {
+    struct sessions_core *core = owner;
+    if (ctx->target.kind != VT_CTX_TARGET_PANE) {
         return 0;
     }
     uint32_t p = ctx->target.id;
@@ -503,11 +138,11 @@ static int input_pane_set_client_cb(struct sessions_core *core, struct sessions_
 }
 
 // screen_write_initctx's pane half, then tty_write.
-static void input_pane_write_tty(void *self, enum sessions_tty_cmd cmd, struct sessions_tty_ctx *ctx) {
+static void input_pane_write_tty(void *self, enum vt_tty_cmd cmd, struct vt_tty_ctx *ctx) {
     struct input_pane_write *pw = self;
     ctx->redraw = input_pane_redraw_cb;
     sessions_tty_default_colours(pw->core, pw->pane, &ctx->defaults);
-    ctx->target = (struct sessions_ctx_target){.kind = SESSIONS_CTX_TARGET_PANE, .id = pw->pane};
+    ctx->target = (struct vt_ctx_target){.kind = VT_CTX_TARGET_PANE, .id = pw->pane};
     ctx->set_client = input_pane_set_client_cb;
     sessions_tty_write(pw->core, cmd, ctx);
 }
@@ -546,7 +181,7 @@ static void input_pane_write_alternate_changed(void *self) {
 }
 
 // A pane's write target's ops, when its writes reach the terminals.
-static const struct sessions_write_target_ops input_pane_write_ops = {
+static const struct vt_write_target_ops input_pane_write_ops = {
     .is_pane = input_pane_write_is_pane,
     .is_active_pane = input_pane_write_is_active_pane,
     .tty = input_pane_write_tty,
@@ -559,9 +194,9 @@ static const struct sessions_write_target_ops input_pane_write_ops = {
 };
 
 // A write target on a screen of the pane's: its own ops when to_tty, none otherwise.
-static struct sessions_write_target input_pane_write_target(struct input_pane_write *pw, struct sessions_screen *s,
+static struct vt_write_target input_pane_write_target(struct input_pane_write *pw, struct vt_screen *s,
                                                             bool to_tty) {
-    return (struct sessions_write_target){
+    return (struct vt_write_target){
         .screen = s,
         .ops = to_tty ? &input_pane_write_ops : nullptr,
         .self = pw,
@@ -572,7 +207,7 @@ static struct sessions_write_target input_pane_write_target(struct input_pane_wr
 
 // The parser's target for a pane: the writer on the pane's base screen, and the pane.
 struct input_pane_target {
-    struct sessions_input_writer wr;
+    struct vt_input_writer wr;
     struct input_pane_write pw;
 };
 
@@ -593,9 +228,9 @@ static void input_pane_sixel(void *self, str data, uint32_t p2, int32_t bg) {
     uint32_t xpixel;
     uint32_t ypixel;
     input_pane_pixel_size(self, &xpixel, &ypixel);
-    struct sessions_sixel_image si;
-    if (sessions_sixel_parse(input_pane_target_wp(self)->a, data, p2, xpixel, ypixel, &si)) {
-        sessions_screen_write_sixel_image(&pt->wr.sw, &pt->wr.h, si, bg);
+    struct vt_sixel_image si;
+    if (vt_sixel_parse(input_pane_target_wp(self)->a, data, p2, xpixel, ypixel, &si)) {
+        vt_screen_write_sixel_image(&pt->wr.sw, &pt->wr.h, si, bg);
     }
 }
 
@@ -604,7 +239,7 @@ static bool input_pane_kitty(void *self, str data, struct buf *reply) {
     uint32_t xpixel;
     uint32_t ypixel;
     input_pane_pixel_size(self, &xpixel, &ypixel);
-    return sessions_image_kitty(&input_pane_target_wp(self)->kitty, &pt->wr.sw, &pt->wr.h, xpixel, ypixel, data,
+    return vt_image_kitty(&input_pane_target_wp(self)->kitty, &pt->wr.sw, &pt->wr.h, xpixel, ypixel, data,
                                 reply);
 }
 
@@ -612,21 +247,21 @@ void sessions_input_pane_set_clipboard(struct sessions_core *core, uint32_t pane
     struct sessions_pane *wp = input_pane_wp(core, pane);
     struct input_pane_write pw = {.core = core, .pane = pane};
     bool mode_shows = wp->nmodes != 0;
-    struct sessions_screen other;
-    struct sessions_screen *s = &wp->base;
+    struct vt_screen other;
+    struct vt_screen *s = &wp->base;
     if (mode_shows) {
         // A mode's screen holds nothing this write collected; only its size is read.
-        const struct sessions_screen *ms = sessions_mode_screen(wp->modes[0]);
-        sessions_screen_init(&other, wp->a, ms->grid.sx, ms->grid.sy, 0);
+        const struct vt_screen *ms = sessions_mode_screen(wp->modes[0]);
+        vt_screen_init(&other, wp->a, ms->grid.sx, ms->grid.sy, 0);
         s = &other;
     }
-    struct sessions_write_target h = input_pane_write_target(&pw, s, true);
-    struct sessions_screen_write sw;
-    sessions_screen_write_start(&sw, &h);
-    sessions_screen_write_set_selection(&sw, &h, flags, data);
-    sessions_screen_write_stop(&sw, &h);
+    struct vt_write_target h = input_pane_write_target(&pw, s, true);
+    struct vt_screen_write sw;
+    vt_screen_write_start(&sw, &h);
+    vt_screen_write_set_selection(&sw, &h, flags, data);
+    vt_screen_write_stop(&sw, &h);
     if (mode_shows) {
-        sessions_screen_drop(&other);
+        vt_screen_drop(&other);
     }
 }
 
@@ -715,15 +350,15 @@ static bool input_pane_has_palette(void *self) {
 }
 
 static int32_t input_pane_palette_get(void *self, int32_t n) {
-    return sessions_colour_palette_get(&input_pane_target_wp(self)->palette, n);
+    return vt_colour_palette_get(&input_pane_target_wp(self)->palette, n);
 }
 
 static bool input_pane_palette_set(void *self, int32_t n, int32_t colour) {
-    return sessions_colour_palette_set(&input_pane_target_wp(self)->palette, n, colour);
+    return vt_colour_palette_set(&input_pane_target_wp(self)->palette, n, colour);
 }
 
 static void input_pane_palette_clear(void *self) {
-    sessions_colour_palette_clear(&input_pane_target_wp(self)->palette);
+    vt_colour_palette_clear(&input_pane_target_wp(self)->palette);
 }
 
 static void input_pane_palette_set_fg(void *self, int32_t colour) {
@@ -742,12 +377,12 @@ static void input_pane_flags_clear(void *self, uint32_t flags) {
     input_pane_target_wp(self)->flags &= ~flags;
 }
 
-static enum sessions_theme input_pane_theme(void *self) {
+static enum vt_theme input_pane_theme(void *self) {
     struct input_pane_target *pt = self;
     return sessions_pane_get_theme(pt->pw.core, &pt->pw.pane);
 }
 
-static void input_pane_set_last_theme(void *self, enum sessions_theme theme) {
+static void input_pane_set_last_theme(void *self, enum vt_theme theme) {
     input_pane_target_wp(self)->last_theme = theme;
 }
 
@@ -758,7 +393,7 @@ static int32_t input_pane_fg_control_client(void *self) {
 
 static int32_t input_pane_default_fg(void *self) {
     struct input_pane_target *pt = self;
-    struct sessions_grid_cell gc;
+    struct vt_grid_cell gc;
     sessions_tty_default_colours_now(pt->pw.core, pt->pw.pane, &gc);
     return gc.fg;
 }
@@ -813,8 +448,8 @@ static bool input_pane_request_client(void *self, uint32_t *client) {
     uint32_t t = input_pane_target_wp(self)->tab;
     bool found = false;
     int64_t best = 0;
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         const struct sessions_client *c = e->client;
         if ((sessions_client_flags(c) & SESSIONS_CLIENT_UNATTACHEDFLAGS) != 0) {
             continue;
@@ -864,7 +499,7 @@ static uint64_t input_pane_now_ms(void *self) {
     return platform_timer_ms();
 }
 
-static const struct sessions_input_target_ops input_pane_target_ops = {
+static const struct vt_input_target_ops input_pane_target_ops = {
     .sixel = input_pane_sixel,
     .kitty = input_pane_kitty,
     .set_selection = input_pane_set_selection,
@@ -917,7 +552,7 @@ struct input_pane_args {
     str data;
     bool clear;
     uint64_t seq;
-    const struct sessions_input_reply *reply;
+    const struct vt_input_reply *reply;
 };
 
 // Runs a job with the pane's parser and its target, the parser put back after (unless the pane
@@ -928,15 +563,15 @@ static void input_pane_with(struct sessions_core *core, uint32_t pane, bool to_t
     if (wp == nullptr || wp->input == nullptr) {
         return;
     }
-    struct sessions_input_parser *ictx = wp->input;
+    struct vt_input_parser *ictx = wp->input;
     struct allocator *a = wp->a;
     wp->input = nullptr;
 
     struct input_pane_target pt = {.pw = {.core = core, .pane = pane}};
     pt.wr.h = input_pane_write_target(&pt.pw, &wp->base, to_tty);
-    sessions_screen_write_start(&pt.wr.sw, &pt.wr.h);
-    struct sessions_input_target t = {
-        .screen_ops = &sessions_input_writer_ops,
+    vt_screen_write_start(&pt.wr.sw, &pt.wr.h);
+    struct vt_input_target t = {
+        .screen_ops = &vt_input_writer_ops,
         .screen = &pt.wr,
         .ops = &input_pane_target_ops,
         .self = &pt,
@@ -944,20 +579,20 @@ static void input_pane_with(struct sessions_core *core, uint32_t pane, bool to_t
 
     switch (args->job) {
     case INPUT_PANE_JOB_PARSE:
-        sessions_input_parse_into(ictx, &t, args->data);
+        vt_input_parse_into(ictx, &t, args->data);
         break;
     case INPUT_PANE_JOB_RESET:
-        sessions_input_reset(ictx, &t, args->clear);
+        vt_input_reset(ictx, &t, args->clear);
         break;
     case INPUT_PANE_JOB_TIMER:
-        sessions_input_timer(ictx, &t);
+        vt_input_timer(ictx, &t);
         break;
     case INPUT_PANE_JOB_ANSWER:
-        sessions_input_answer(ictx, &t, args->seq, args->reply);
+        vt_input_answer(ictx, &t, args->seq, args->reply);
         break;
     }
 
-    sessions_screen_write_stop(&pt.wr.sw, &pt.wr.h);
+    vt_screen_write_stop(&pt.wr.sw, &pt.wr.h);
     wp = sessions_core_pane(core, pane);
     if (wp != nullptr) {
         wp->input = ictx;
@@ -972,19 +607,19 @@ static bool input_pane_shows_base(const struct sessions_core *core, uint32_t pan
     return wp != nullptr && wp->nmodes == 0 && wp->held == nullptr;
 }
 
-struct sessions_input_parser *sessions_input_parser_new(struct sessions_core *core, uint32_t pane) {
+struct vt_input_parser *sessions_input_parser_new(struct sessions_core *core, uint32_t pane) {
     const struct sessions_pane *wp = sessions_core_pane(core, pane);
     struct allocator *a = wp != nullptr ? wp->a : core->a;
-    struct sessions_input_parser *p = ALLOC(a, struct sessions_input_parser, 1);
-    sessions_input_parser_init(p, a);
+    struct vt_input_parser *p = ALLOC(a, struct vt_input_parser, 1);
+    vt_input_parser_init(p, a);
     return p;
 }
 
-void sessions_input_parser_free(struct allocator *a, struct sessions_input_parser *parser) {
+void sessions_input_parser_free(struct allocator *a, struct vt_input_parser *parser) {
     if (parser == nullptr) {
         return;
     }
-    sessions_input_parser_drop(parser);
+    vt_input_parser_drop(parser);
     ALLOC_DROP(a, parser, 1);
 }
 
@@ -1029,11 +664,11 @@ void sessions_input_pane_draw(struct sessions_core *core, uint32_t pane, const s
     }
     bool to_tty = input_pane_shows_base(core, pane);
     struct input_pane_write pw = {.core = core, .pane = pane};
-    struct sessions_write_target h = input_pane_write_target(&pw, &wp->base, to_tty);
-    struct sessions_screen_write sw;
-    sessions_screen_write_start(&sw, &h);
+    struct vt_write_target h = input_pane_write_target(&pw, &wp->base, to_tty);
+    struct vt_screen_write sw;
+    vt_screen_write_start(&sw, &h);
     sessions_typed_draw(&sw, &h, draw, sessions_native_place, wp);
-    sessions_screen_write_stop(&sw, &h);
+    vt_screen_write_stop(&sw, &h);
     sessions_pane_release_drawn(core, pane);
     sessions_new_tab_draw_check(core, pane);
 }
@@ -1045,16 +680,16 @@ void sessions_input_pane_drop_image(struct sessions_core *core, uint32_t pane, u
     }
     bool to_tty = input_pane_shows_base(core, pane);
     struct input_pane_write pw = {.core = core, .pane = pane};
-    struct sessions_write_target h = input_pane_write_target(&pw, &wp->base, to_tty);
-    struct sessions_screen_write sw;
-    sessions_screen_write_start(&sw, &h);
-    sessions_screen_write_delete_images(&sw, &h, false, id);
-    sessions_screen_write_stop(&sw, &h);
+    struct vt_write_target h = input_pane_write_target(&pw, &wp->base, to_tty);
+    struct vt_screen_write sw;
+    vt_screen_write_start(&sw, &h);
+    vt_screen_write_delete_images(&sw, &h, false, id);
+    vt_screen_write_stop(&sw, &h);
 }
 
 void sessions_input_pane_title(struct sessions_core *core, uint32_t pane, str title) {
     struct sessions_pane *wp = sessions_core_pane(core, pane);
-    if (wp == nullptr || !sessions_screen_set_title(&wp->base, title)) {
+    if (wp == nullptr || !vt_screen_set_title(&wp->base, title)) {
         return;
     }
     uint32_t t = wp->tab;
@@ -1074,9 +709,9 @@ void sessions_input_timer_pane(struct sessions_core *core, uint32_t pane) {
 }
 
 bool sessions_input_client_has_requests(const struct sessions_core *core, uint32_t client) {
-    for (size_t i = 0; i < sessions_map_count(&core->panes); i++) {
-        const struct sessions_core_pane_entry *e = sessions_map_at(&core->panes, i);
-        if (e->pane->input != nullptr && sessions_input_has_client_requests(e->pane->input, client)) {
+    for (size_t i = 0; i < vt_map_count(&core->panes); i++) {
+        const struct sessions_core_pane_entry *e = vt_map_at(&core->panes, i);
+        if (e->pane->input != nullptr && vt_input_has_client_requests(e->pane->input, client)) {
             return true;
         }
     }
@@ -1086,11 +721,11 @@ bool sessions_input_client_has_requests(const struct sessions_core *core, uint32
 // The panes with parsers, in the panes' order, and their parsers (into arrays from core->a, n
 // long).
 static size_t input_pane_parsers(const struct sessions_core *core, uint32_t **panes,
-                                 struct sessions_input_parser ***parsers) {
-    size_t total = sessions_map_count(&core->panes);
+                                 struct vt_input_parser ***parsers) {
+    size_t total = vt_map_count(&core->panes);
     size_t n = 0;
     for (size_t i = 0; i < total; i++) {
-        const struct sessions_core_pane_entry *e = sessions_map_at(&core->panes, i);
+        const struct sessions_core_pane_entry *e = vt_map_at(&core->panes, i);
         if (e->pane->input != nullptr) {
             n++;
         }
@@ -1101,10 +736,10 @@ static size_t input_pane_parsers(const struct sessions_core *core, uint32_t **pa
         return 0;
     }
     *panes = ALLOC(core->a, uint32_t, n);
-    *parsers = ALLOC(core->a, struct sessions_input_parser *, n);
+    *parsers = ALLOC(core->a, struct vt_input_parser *, n);
     size_t k = 0;
     for (size_t i = 0; i < total; i++) {
-        const struct sessions_core_pane_entry *e = sessions_map_at(&core->panes, i);
+        const struct sessions_core_pane_entry *e = vt_map_at(&core->panes, i);
         if (e->pane->input != nullptr) {
             (*panes)[k] = e->id;
             (*parsers)[k] = e->pane->input;
@@ -1116,27 +751,27 @@ static size_t input_pane_parsers(const struct sessions_core *core, uint32_t **pa
 
 void sessions_input_cancel_requests(struct sessions_core *core, uint32_t client) {
     uint32_t *panes;
-    struct sessions_input_parser **parsers;
+    struct vt_input_parser **parsers;
     size_t n = input_pane_parsers(core, &panes, &parsers);
     if (n == 0) {
         return;
     }
-    sessions_input_request_cancel(parsers, n, client);
+    vt_input_request_cancel(parsers, n, client);
     ALLOC_DROP(core->a, panes, n);
     ALLOC_DROP(core->a, parsers, n);
 }
 
 void sessions_input_pane_request_reply(struct sessions_core *core, uint32_t client,
-                                       const struct sessions_input_reply *reply) {
+                                       const struct vt_input_reply *reply) {
     uint32_t *panes;
-    struct sessions_input_parser **parsers;
+    struct vt_input_parser **parsers;
     size_t n = input_pane_parsers(core, &panes, &parsers);
     if (n == 0) {
         return;
     }
     size_t i;
     uint64_t seq;
-    bool found = sessions_input_request_reply(parsers, n, client, reply, &i, &seq);
+    bool found = vt_input_request_reply(parsers, n, client, reply, &i, &seq);
     uint32_t pane = found ? panes[i] : 0;
     ALLOC_DROP(core->a, panes, n);
     ALLOC_DROP(core->a, parsers, n);
@@ -1155,8 +790,8 @@ static int64_t input_pane_key_global_option(void *self, str name) {
 
 static void input_pane_key_unicode_bytes(void *self, uint32_t uc, struct buf *out) {
     (void)self;
-    struct sessions_utf8_data ud = sessions_utf8_to_data(uc);
-    buf_put(out, sessions_utf8_bytes(&ud));
+    struct vt_utf8_data ud = vt_utf8_to_data(uc);
+    buf_put(out, vt_utf8_bytes(&ud));
 }
 
 STATUS enum status sessions_input_key_pane(struct sessions_core *core, uint32_t pane, platform_key_code key,
@@ -1215,22 +850,22 @@ void sessions_input_pane_puts_bottom(struct sessions_core *core, uint32_t pane, 
     // Its terminals see it only while nothing (a mode, a held picture) is over it.
     bool to_tty = wp->nmodes == 0 && wp->held == nullptr;
     struct input_pane_write pw = {.core = core, .pane = pane};
-    struct sessions_write_target h = input_pane_write_target(&pw, &wp->base, to_tty);
-    struct sessions_screen_write sw;
-    sessions_screen_write_start(&sw, &h);
-    sessions_screen_write_cursor_move(&sw, &h, 0, (int32_t)sy - 1, false);
-    sessions_screen_write_puts(&sw, &h, &sessions_grid_default_cell, text);
-    sessions_screen_write_stop(&sw, &h);
+    struct vt_write_target h = input_pane_write_target(&pw, &wp->base, to_tty);
+    struct vt_screen_write sw;
+    vt_screen_write_start(&sw, &h);
+    vt_screen_write_cursor_move(&sw, &h, 0, (int32_t)sy - 1, false);
+    vt_screen_write_puts(&sw, &h, &vt_grid_default_cell, text);
+    vt_screen_write_stop(&sw, &h);
 }
 
 // Row y for the dead message, or the last row scrolled up one when y is past it.
-static void input_pane_dead_row(struct sessions_screen_write *sw, struct sessions_write_target *h, uint32_t y,
+static void input_pane_dead_row(struct vt_screen_write *sw, struct vt_write_target *h, uint32_t y,
                                 uint32_t sy) {
     if (y < sy) {
-        sessions_screen_write_cursor_move(sw, h, 0, (int32_t)y, false);
+        vt_screen_write_cursor_move(sw, h, 0, (int32_t)y, false);
     } else {
-        sessions_screen_write_cursor_move(sw, h, 0, (int32_t)sy - 1, false);
-        sessions_screen_write_linefeed(sw, h, true, 8);
+        vt_screen_write_cursor_move(sw, h, 0, (int32_t)sy - 1, false);
+        vt_screen_write_linefeed(sw, h, true, 8);
     }
 }
 
@@ -1244,21 +879,21 @@ void sessions_input_pane_draw_dead(struct sessions_core *core, uint32_t pane, st
     uint32_t hsize = wp->base.grid.hsize;
     uint32_t *lengths = ALLOC_ZEROED(core->a, uint32_t, sy == 0 ? 1 : sy);
     for (uint32_t i = 0; i < sy; i++) {
-        lengths[i] = sessions_grid_line_length(&wp->base.grid, hsize + i);
+        lengths[i] = vt_grid_line_length(&wp->base.grid, hsize + i);
     }
     uint32_t y = sessions_server_dead_line(lengths, sy);
     ALLOC_DROP(core->a, lengths, sy == 0 ? 1 : sy);
     bool to_tty = wp->nmodes == 0 && wp->held == nullptr;
     struct input_pane_write pw = {.core = core, .pane = pane};
-    struct sessions_write_target h = input_pane_write_target(&pw, &wp->base, to_tty);
-    struct sessions_screen_write sw;
-    sessions_screen_write_start(&sw, &h);
-    sessions_screen_write_scroll_region(&sw, &h, 0, sy - 1);
+    struct vt_write_target h = input_pane_write_target(&pw, &wp->base, to_tty);
+    struct vt_screen_write sw;
+    vt_screen_write_start(&sw, &h);
+    vt_screen_write_scroll_region(&sw, &h, 0, sy - 1);
     input_pane_dead_row(&sw, &h, y, sy);
-    sessions_format_draw_text(core->a, &sw, &h, &sessions_grid_default_cell, sx, text, nullptr);
+    sessions_format_draw_text(core->a, &sw, &h, &vt_grid_default_cell, sx, text, nullptr);
     if (then != nullptr) {
         input_pane_dead_row(&sw, &h, y + 1, sy);
-        sessions_format_draw_text(core->a, &sw, &h, &sessions_grid_default_cell, sx, *then, nullptr);
+        sessions_format_draw_text(core->a, &sw, &h, &vt_grid_default_cell, sx, *then, nullptr);
     }
-    sessions_screen_write_stop(&sw, &h);
+    vt_screen_write_stop(&sw, &h);
 }

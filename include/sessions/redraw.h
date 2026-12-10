@@ -7,9 +7,9 @@
 
 #include "base.h"
 
-#include "sessions/grid.h"
+#include "vt/grid.h"
 #include "sessions/tab.h"
-#include "sessions/utf8.h"
+#include "vt/utf8.h"
 
 // pane-border-status and pane-scrollbars are tab.h's SESSIONS_PANE_STATUS_* and
 // SESSIONS_PANE_SCROLLBARS_*.
@@ -90,8 +90,8 @@ bool sessions_redraw_check_is(const struct sessions_redraw_geometry *g, uint32_t
 // A border cell's character (screen_redraw_border_set): the tab's fill character outside the panes
 // (fill nullptr for none), else as pane-border-lines says (number shows the pane's index, has_index
 // false for none).
-void sessions_redraw_border_set(const struct sessions_utf8_data *fill, bool has_index, uint32_t index,
-                                uint32_t pane_lines, size_t cell_type, struct sessions_grid_cell *gc);
+void sessions_redraw_border_set(const struct vt_utf8_data *fill, bool has_index, uint32_t index,
+                                uint32_t pane_lines, size_t cell_type, struct vt_grid_cell *gc);
 
 // What a scrollbar's slider follows: a screen's height and history, or copy mode's place in its
 // history and the history's size.

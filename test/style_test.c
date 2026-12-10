@@ -1,13 +1,13 @@
 // Styles (style.rs's tests).
 #include <ammon_test.h>
 
-#include "sessions/colour.h"
+#include "vt/colour.h"
 #include "sessions/style.h"
 
 static bool parse(str s, struct sessions_style *out) {
-    *out = sessions_style_from_cell(&sessions_grid_default_cell);
+    *out = sessions_style_from_cell(&vt_grid_default_cell);
     struct error err;
-    return sessions_style_parse(out, &sessions_grid_default_cell, s, &err) == status_ok;
+    return sessions_style_parse(out, &vt_grid_default_cell, s, &err) == status_ok;
 }
 
 static void check_tostring(const char *file, int line, const struct sessions_style *sy, str want) {
@@ -25,14 +25,14 @@ TEST(colours_and_attributes) {
     struct sessions_style sy;
     CHECK(parse(STR("fg=red,bg=colour3 bright,underscore"), &sy));
     CHECK_EQ(sy.gc.fg, 1);
-    CHECK_EQ(sy.gc.bg, 3 | SESSIONS_COLOUR_FLAG_256);
-    CHECK_EQ(sy.gc.attr, SESSIONS_ATTR_BRIGHT | SESSIONS_ATTR_UNDERSCORE);
+    CHECK_EQ(sy.gc.bg, 3 | VT_COLOUR_FLAG_256);
+    CHECK_EQ(sy.gc.attr, VT_ATTR_BRIGHT | VT_ATTR_UNDERSCORE);
     check_tostring(__FILE__, __LINE__, &sy, STR("fg=red,bg=colour3,bright,underscore"));
     CHECK(parse(STR("bold,nobold"), &sy));
     CHECK_EQ(sy.gc.attr, 0);
     CHECK(parse(STR("us=#010203,noattr"), &sy));
-    CHECK_EQ(sy.gc.us & SESSIONS_COLOUR_FLAG_RGB, SESSIONS_COLOUR_FLAG_RGB);
-    CHECK_EQ(sy.gc.attr, SESSIONS_ATTR_NOATTR);
+    CHECK_EQ(sy.gc.us & VT_COLOUR_FLAG_RGB, VT_COLOUR_FLAG_RGB);
+    CHECK_EQ(sy.gc.attr, VT_ATTR_NOATTR);
 }
 
 TEST(status_extras) {
@@ -55,10 +55,10 @@ TEST(status_extras) {
 }
 
 TEST(errors_leave_the_style_alone) {
-    struct sessions_style sy = sessions_style_from_cell(&sessions_grid_default_cell);
+    struct sessions_style sy = sessions_style_from_cell(&vt_grid_default_cell);
     struct error err;
-    CHECK(sessions_style_parse(&sy, &sessions_grid_default_cell, STR("fg=red"), &err) == status_ok);
-    CHECK(sessions_style_parse(&sy, &sessions_grid_default_cell, STR("bg=blue,wrong"), &err) != status_ok);
+    CHECK(sessions_style_parse(&sy, &vt_grid_default_cell, STR("fg=red"), &err) == status_ok);
+    CHECK(sessions_style_parse(&sy, &vt_grid_default_cell, STR("bg=blue,wrong"), &err) != status_ok);
     CHECK_EQ(sy.gc.bg, 8);
     CHECK_EQ(sy.gc.fg, 1);
     CHECK(!sessions_style_parses(STR("fg=nosuch")));
@@ -68,13 +68,13 @@ TEST(errors_leave_the_style_alone) {
 }
 
 TEST(default_means_the_base) {
-    struct sessions_grid_cell base = sessions_grid_default_cell;
+    struct vt_grid_cell base = vt_grid_default_cell;
     base.fg = 4;
-    struct sessions_style sy = sessions_style_from_cell(&sessions_grid_default_cell);
+    struct sessions_style sy = sessions_style_from_cell(&vt_grid_default_cell);
     struct error err;
     CHECK(sessions_style_parse(&sy, &base, STR("fg=default"), &err) == status_ok);
     CHECK_EQ(sy.gc.fg, 4);
-    struct sessions_style plain = sessions_style_from_cell(&sessions_grid_default_cell);
+    struct sessions_style plain = sessions_style_from_cell(&vt_grid_default_cell);
     check_tostring(__FILE__, __LINE__, &plain, STR("default"));
     // tmux's default style has underscore colour 0.
     struct sessions_style def = sessions_style_default();
@@ -84,12 +84,12 @@ TEST(default_means_the_base) {
 TEST(add_and_apply) {
     struct sessions_style sy;
     CHECK(parse(STR("fg=red,bold"), &sy));
-    struct sessions_grid_cell gc = sessions_grid_default_cell;
+    struct vt_grid_cell gc = vt_grid_default_cell;
     gc.bg = 5;
     sessions_style_add(&gc, &sy);
     CHECK_EQ(gc.fg, 1);
     CHECK_EQ(gc.bg, 5);
-    CHECK_EQ(gc.attr, SESSIONS_ATTR_BRIGHT);
+    CHECK_EQ(gc.attr, VT_ATTR_BRIGHT);
     sessions_style_apply(&gc, &sy);
     CHECK_EQ(gc.bg, 8);
     struct sessions_style sb = sessions_style_scrollbar(nullptr);

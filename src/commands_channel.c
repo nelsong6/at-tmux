@@ -28,12 +28,12 @@ struct channel_entry {
     struct sessions_channel *channel;
 };
 
-static struct sessions_map *channel_map(const struct sessions_core *core) {
+static struct vt_map *channel_map(const struct sessions_core *core) {
     return &core->commands->channels;
 }
 
 void sessions_channels_init(struct sessions_commands_state *st) {
-    SESSIONS_MAP_INIT(&st->channels, st->a, struct channel_entry, sessions_map_compare_str);
+    VT_MAP_INIT(&st->channels, st->a, struct channel_entry, vt_map_compare_str);
 }
 
 static void channel_list_drop(struct allocator *a, struct sessions_channel_waiters *l) {
@@ -51,11 +51,11 @@ static void channel_free(struct allocator *a, struct sessions_channel *ch) {
 }
 
 void sessions_channels_drop(struct sessions_commands_state *st) {
-    for (size_t i = 0; i < sessions_map_count(&st->channels); i++) {
-        const struct channel_entry *e = sessions_map_at(&st->channels, i);
+    for (size_t i = 0; i < vt_map_count(&st->channels); i++) {
+        const struct channel_entry *e = vt_map_at(&st->channels, i);
         channel_free(st->a, e->channel);
     }
-    sessions_map_drop(&st->channels);
+    vt_map_drop(&st->channels);
 }
 
 static void channel_push(struct allocator *a, struct sessions_channel_waiters *l, struct sessions_channel_waiter w) {
@@ -82,16 +82,16 @@ static struct sessions_channel_waiters channel_take(struct sessions_channel_wait
 }
 
 const struct sessions_channel *sessions_channel_find(const struct sessions_core *core, str name) {
-    const struct channel_entry *e = sessions_map_find(channel_map(core), &name);
+    const struct channel_entry *e = vt_map_find(channel_map(core), &name);
     return e == nullptr ? nullptr : e->channel;
 }
 
 size_t sessions_channel_count(const struct sessions_core *core) {
-    return sessions_map_count(channel_map(core));
+    return vt_map_count(channel_map(core));
 }
 
 static struct sessions_channel *channel_get(const struct sessions_core *core, str name) {
-    struct channel_entry *e = sessions_map_find(channel_map(core), &name);
+    struct channel_entry *e = vt_map_find(channel_map(core), &name);
     return e == nullptr ? nullptr : e->channel;
 }
 
@@ -107,7 +107,7 @@ static struct sessions_channel *channel_add(struct sessions_core *core, str name
     buf_init(&ch->name, a);
     buf_put(&ch->name, name);
     bool added;
-    struct channel_entry *e = sessions_map_put(channel_map(core), &name, &added);
+    struct channel_entry *e = vt_map_put(channel_map(core), &name, &added);
     e->name = buf_str(&ch->name);
     e->channel = ch;
     return ch;
@@ -120,7 +120,7 @@ static void channel_remove(struct sessions_core *core, str name) {
         return;
     }
     sessions_log_debug("remove wait channel %.*s", (int)name.len, name.ptr);
-    sessions_map_remove(channel_map(core), &name, nullptr);
+    vt_map_remove(channel_map(core), &name, nullptr);
     channel_free(core->commands->a, ch);
 }
 
@@ -236,10 +236,10 @@ enum sessions_cmd_result sessions_channel_unlock(struct sessions_core *core, str
 
 void sessions_channel_flush(struct sessions_core *core) {
     struct allocator *a = core->commands->a;
-    size_t n = sessions_map_count(channel_map(core));
+    size_t n = vt_map_count(channel_map(core));
     struct buf *names = n == 0 ? nullptr : ALLOC(a, struct buf, n);
     for (size_t i = 0; i < n; i++) {
-        const struct channel_entry *e = sessions_map_at(channel_map(core), i);
+        const struct channel_entry *e = vt_map_at(channel_map(core), i);
         buf_init(&names[i], a);
         buf_put(&names[i], e->name);
     }
@@ -321,8 +321,8 @@ static size_t channel_retain(struct sessions_channel_waiters *l, enum sessions_c
 static size_t channel_cancel_kind(struct sessions_core *core, enum sessions_channel_waiter_kind kind,
                                   uint64_t token, uint32_t client) {
     size_t n = 0;
-    for (size_t i = 0; i < sessions_map_count(channel_map(core)); i++) {
-        const struct channel_entry *e = sessions_map_at(channel_map(core), i);
+    for (size_t i = 0; i < vt_map_count(channel_map(core)); i++) {
+        const struct channel_entry *e = vt_map_at(channel_map(core), i);
         n += channel_retain(&e->channel->waiters, kind, token, client);
         n += channel_retain(&e->channel->lockers, kind, token, client);
     }
@@ -338,8 +338,8 @@ size_t sessions_channel_cancel_client(struct sessions_core *core, uint32_t clien
 }
 
 bool sessions_channel_client_channel(const struct sessions_core *core, uint32_t client, str *out) {
-    for (size_t i = 0; i < sessions_map_count(channel_map(core)); i++) {
-        const struct channel_entry *e = sessions_map_at(channel_map(core), i);
+    for (size_t i = 0; i < vt_map_count(channel_map(core)); i++) {
+        const struct channel_entry *e = vt_map_at(channel_map(core), i);
         const struct sessions_channel_waiters *l = &e->channel->waiters;
         for (size_t j = 0; j < l->len; j++) {
             const struct sessions_channel_waiter *w = &l->items[j];
@@ -357,16 +357,16 @@ bool sessions_channel_client_channel(const struct sessions_core *core, uint32_t 
 
 size_t sessions_channel_woken_count(const struct sessions_core *core) {
     size_t n = 0;
-    for (size_t i = 0; i < sessions_map_count(channel_map(core)); i++) {
-        const struct channel_entry *e = sessions_map_at(channel_map(core), i);
+    for (size_t i = 0; i < vt_map_count(channel_map(core)); i++) {
+        const struct channel_entry *e = vt_map_at(channel_map(core), i);
         n += e->channel->woken && !e->channel->latched && e->channel->waiters.len == 0;
     }
     return n;
 }
 
 str sessions_channel_woken_at(const struct sessions_core *core, size_t i) {
-    for (size_t k = 0; k < sessions_map_count(channel_map(core)); k++) {
-        const struct channel_entry *e = sessions_map_at(channel_map(core), k);
+    for (size_t k = 0; k < vt_map_count(channel_map(core)); k++) {
+        const struct channel_entry *e = vt_map_at(channel_map(core), k);
         if (e->channel->woken && !e->channel->latched && e->channel->waiters.len == 0) {
             if (i == 0) {
                 return e->name;

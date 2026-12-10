@@ -7,7 +7,7 @@
 #include "base.h"
 
 #include "sessions/ids.h"
-#include "sessions/map.h"
+#include "vt/map.h"
 #include "sessions/options.h"
 #include "sessions/sort.h"
 
@@ -47,7 +47,7 @@ struct sessions_session {
     int64_t activity;
     int64_t last_activity;
     // Index to winlink (struct sessions_winlink): tmux's winlinks tree.
-    struct sessions_map tabs;
+    struct vt_map tabs;
     // The current winlink's index (curw); none only while it is being made or destroyed.
     bool has_current;
     uint32_t current;

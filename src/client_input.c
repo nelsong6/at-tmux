@@ -98,8 +98,8 @@ bool sessions_input_handle_key(struct sessions_core *core, uint32_t client, stru
     // Theme reports work even with a popup open.
     if (key == PLATFORM_KEYC_REPORT_LIGHT_THEME || key == PLATFORM_KEYC_REPORT_DARK_THEME) {
         sessions_client_report_theme(core, client,
-                                     key == PLATFORM_KEYC_REPORT_LIGHT_THEME ? SESSIONS_THEME_LIGHT
-                                                                              : SESSIONS_THEME_DARK);
+                                     key == PLATFORM_KEYC_REPORT_LIGHT_THEME ? VT_THEME_LIGHT
+                                                                              : VT_THEME_DARK);
         buf_drop(&event->buf);
         return false;
     }

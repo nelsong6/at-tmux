@@ -6,13 +6,13 @@
 // ISC licence: see COPYING.
 #include "sessions/options.h"
 
-#include "sessions/colour.h"
+#include "vt/colour.h"
 #include "sessions/command.h"
 #include "sessions/core.h"
 #include "sessions/events.h"
 #include "sessions/fnmatch.h"
 #include "sessions/format.h"
-#include "sessions/grid.h"
+#include "vt/grid.h"
 #include "sessions/keys.h"
 #include "sessions/objects.h"
 #include "sessions/registry.h"
@@ -66,7 +66,7 @@ static struct sessions_option_value opt_value_commands(struct sessions_actions *
 
 static struct sessions_option_value opt_value_array(struct allocator *a) {
     struct sessions_option_value v = {.kind = SESSIONS_VALUE_ARRAY};
-    SESSIONS_MAP_INIT(&v.array, a, struct sessions_option_array_item, sessions_map_compare_u32);
+    VT_MAP_INIT(&v.array, a, struct sessions_option_array_item, vt_map_compare_u32);
     return v;
 }
 
@@ -81,11 +81,11 @@ static void opt_value_drop(struct allocator *a, struct sessions_option_value *v)
         sessions_actions_drop(a, &v->commands);
         break;
     case SESSIONS_VALUE_ARRAY:
-        for (size_t i = 0; i < sessions_map_count(&v->array); i++) {
-            struct sessions_option_array_item *item = sessions_map_at(&v->array, i);
+        for (size_t i = 0; i < vt_map_count(&v->array); i++) {
+            struct sessions_option_array_item *item = vt_map_at(&v->array, i);
             opt_value_drop(a, &item->value);
         }
-        sessions_map_drop(&v->array);
+        vt_map_drop(&v->array);
         break;
     }
     *v = opt_value_number(0);
@@ -280,15 +280,15 @@ const struct sessions_option_entry *sessions_options_table_find(const struct ses
 
 void sessions_options_init(struct sessions_options *oo, struct allocator *a) {
     *oo = (struct sessions_options){.a = a};
-    SESSIONS_MAP_INIT(&oo->items, a, struct sessions_option_slot, sessions_map_compare_str);
+    VT_MAP_INIT(&oo->items, a, struct sessions_option_slot, vt_map_compare_str);
 }
 
 void sessions_options_drop(struct sessions_options *oo) {
-    for (size_t i = 0; i < sessions_map_count(&oo->items); i++) {
-        struct sessions_option_slot *slot = sessions_map_at(&oo->items, i);
+    for (size_t i = 0; i < vt_map_count(&oo->items); i++) {
+        struct sessions_option_slot *slot = vt_map_at(&oo->items, i);
         opt_item_free(oo->a, slot->item);
     }
-    sessions_map_drop(&oo->items);
+    vt_map_drop(&oo->items);
     struct sessions_option_state *state = &oo->state;
     for (size_t i = 0; i < state->changes_len; i++) {
         buf_drop(&state->changes[i].name);
@@ -301,19 +301,19 @@ void sessions_options_drop(struct sessions_options *oo) {
 }
 
 size_t sessions_options_count(const struct sessions_options *oo) {
-    return sessions_map_count(&oo->items);
+    return vt_map_count(&oo->items);
 }
 
 const struct sessions_option_item *sessions_options_item_at(const struct sessions_options *oo, size_t i) {
-    const struct sessions_option_slot *slot = sessions_map_at(&oo->items, i);
+    const struct sessions_option_slot *slot = vt_map_at(&oo->items, i);
     return slot->item;
 }
 
 struct sessions_option_item *sessions_options_get_only_mut(struct sessions_options *oo, str name) {
-    struct sessions_option_slot *slot = sessions_map_find(&oo->items, &name);
+    struct sessions_option_slot *slot = vt_map_find(&oo->items, &name);
     if (slot == nullptr) {
         str other = sessions_options_map_name(name);
-        slot = sessions_map_find(&oo->items, &other);
+        slot = vt_map_find(&oo->items, &other);
     }
     return slot == nullptr ? nullptr : slot->item;
 }
@@ -329,7 +329,7 @@ static void opt_remove(struct sessions_options *oo, str name) {
         return;
     }
     str key = buf_str(&o->name);
-    (void)sessions_map_remove(&oo->items, &key, nullptr);
+    (void)vt_map_remove(&oo->items, &key, nullptr);
     opt_item_free(oo->a, o);
 }
 
@@ -345,7 +345,7 @@ static struct sessions_option_item *opt_add(struct sessions_options *oo, str nam
     str key = buf_str(&o->name);
     opt_remove(oo, key);
     bool added;
-    struct sessions_option_slot *slot = sessions_map_put(&oo->items, &key, &added);
+    struct sessions_option_slot *slot = vt_map_put(&oo->items, &key, &added);
     slot->name = key;
     slot->item = o;
     return o;
@@ -518,7 +518,7 @@ static void opt_value_to_string(struct buf *out, const struct sessions_option_it
             sessions_key_name(out, (platform_key_code)n);
             return;
         case SESSIONS_OPTION_COLOUR:
-            sessions_colour_tostring(out, (int32_t)n);
+            vt_colour_tostring(out, (int32_t)n);
             return;
         case SESSIONS_OPTION_FLAG:
             if (numeric) {
@@ -546,10 +546,10 @@ static void opt_value_to_string(struct buf *out, const struct sessions_option_it
 void sessions_options_to_string(struct buf *out, const struct sessions_option_item *o, const uint32_t *idx,
                                 bool numeric) {
     if (o->value.kind == SESSIONS_VALUE_ARRAY && sessions_option_item_is_array(o)) {
-        const struct sessions_map *items = &o->value.array;
+        const struct vt_map *items = &o->value.array;
         if (idx == nullptr) {
-            for (size_t i = 0; i < sessions_map_count(items); i++) {
-                const struct sessions_option_array_item *item = sessions_map_at(items, i);
+            for (size_t i = 0; i < vt_map_count(items); i++) {
+                const struct sessions_option_array_item *item = vt_map_at(items, i);
                 if (i > 0) {
                     buf_put_byte(out, ' ');
                 }
@@ -557,7 +557,7 @@ void sessions_options_to_string(struct buf *out, const struct sessions_option_it
             }
             return;
         }
-        const struct sessions_option_array_item *item = sessions_map_find(items, idx);
+        const struct sessions_option_array_item *item = vt_map_find(items, idx);
         if (item != nullptr) {
             opt_value_to_string(out, o, &item->value, numeric);
         }
@@ -583,7 +583,7 @@ void sessions_options_default_to_string(struct buf *out, const struct sessions_o
         sessions_key_name(out, (platform_key_code)entry->default_num);
         return;
     case SESSIONS_OPTION_COLOUR:
-        sessions_colour_tostring(out, (int32_t)entry->default_num);
+        vt_colour_tostring(out, (int32_t)entry->default_num);
         return;
     case SESSIONS_OPTION_FLAG:
         buf_put(out, entry->default_num != 0 ? STR("on") : STR("off"));
@@ -751,7 +751,7 @@ void sessions_options_fill_globals(struct sessions_core *core) {
 // --- Arrays ---------------------------------------------------------------------------------------
 
 // The array an option at a place holds, its options and its table entry; nullptr if it isn't one.
-static struct sessions_map *opt_array_of(struct sessions_core *core, struct sessions_place place, str name,
+static struct vt_map *opt_array_of(struct sessions_core *core, struct sessions_place place, str name,
                                          struct sessions_options **oo_out,
                                          const struct sessions_option_entry **entry) {
     struct sessions_options *oo = sessions_options_at_mut(core, place);
@@ -768,15 +768,15 @@ static struct sessions_map *opt_array_of(struct sessions_core *core, struct sess
 void sessions_options_array_clear(struct sessions_core *core, struct sessions_place place, str name) {
     struct sessions_options *oo;
     const struct sessions_option_entry *entry;
-    struct sessions_map *items = opt_array_of(core, place, name, &oo, &entry);
+    struct vt_map *items = opt_array_of(core, place, name, &oo, &entry);
     if (items == nullptr) {
         return;
     }
-    for (size_t i = 0; i < sessions_map_count(items); i++) {
-        struct sessions_option_array_item *item = sessions_map_at(items, i);
+    for (size_t i = 0; i < vt_map_count(items); i++) {
+        struct sessions_option_array_item *item = vt_map_at(items, i);
         opt_value_drop(oo->a, &item->value);
     }
-    sessions_map_clear(items);
+    vt_map_clear(items);
     opt_changed(core, place, name);
 }
 
@@ -784,15 +784,15 @@ const struct sessions_option_value *sessions_options_array_get(const struct sess
     if (o->value.kind != SESSIONS_VALUE_ARRAY || !sessions_option_item_is_array(o)) {
         return nullptr;
     }
-    const struct sessions_option_array_item *item = sessions_map_find(&o->value.array, &idx);
+    const struct sessions_option_array_item *item = vt_map_find(&o->value.array, &idx);
     return item == nullptr ? nullptr : &item->value;
 }
 
 // Puts a value (taken) at an index, replacing any there.
-static void opt_array_put(struct allocator *a, struct sessions_map *items, uint32_t idx,
+static void opt_array_put(struct allocator *a, struct vt_map *items, uint32_t idx,
                           struct sessions_option_value value) {
     bool added;
-    struct sessions_option_array_item *item = sessions_map_put(items, &idx, &added);
+    struct sessions_option_array_item *item = vt_map_put(items, &idx, &added);
     if (!added) {
         opt_value_drop(a, &item->value);
     }
@@ -804,14 +804,14 @@ STATUS enum status sessions_options_array_set(struct sessions_core *core, struct
                                               uint32_t idx, const str *value, bool append, struct error *err) {
     struct sessions_options *oo;
     const struct sessions_option_entry *entry;
-    struct sessions_map *items = opt_array_of(core, place, name, &oo, &entry);
+    struct vt_map *items = opt_array_of(core, place, name, &oo, &entry);
     if (items == nullptr) {
         error_set(err, "not an array");
         return status_failed;
     }
     if (value == nullptr) {
         struct sessions_option_array_item old;
-        if (sessions_map_remove(items, &idx, &old)) {
+        if (vt_map_remove(items, &idx, &old)) {
             opt_value_drop(oo->a, &old.value);
         }
         opt_changed(core, place, name);
@@ -829,7 +829,7 @@ STATUS enum status sessions_options_array_set(struct sessions_core *core, struct
         break;
     }
     case SESSIONS_OPTION_STRING: {
-        const struct sessions_option_array_item *old = sessions_map_find(items, &idx);
+        const struct sessions_option_array_item *old = vt_map_find(items, &idx);
         nv = opt_value_string(oo->a, STR(""));
         if (old != nullptr && old->value.kind == SESSIONS_VALUE_STRING && append) {
             buf_put(&nv.string, buf_str(&old->value.string));
@@ -838,7 +838,7 @@ STATUS enum status sessions_options_array_set(struct sessions_core *core, struct
         break;
     }
     case SESSIONS_OPTION_COLOUR: {
-        int32_t c = sessions_colour_fromstring(*value);
+        int32_t c = vt_colour_fromstring(*value);
         if (c == -1) {
             error_set(err, "bad colour: %.*s", (int)value->len, value->ptr);
             return status_failed;
@@ -859,10 +859,10 @@ STATUS enum status sessions_options_array_set(struct sessions_core *core, struct
 }
 
 // The first index an array doesn't use.
-static uint32_t opt_first_free(const struct sessions_map *items) {
+static uint32_t opt_first_free(const struct vt_map *items) {
     uint32_t i = 0;
-    for (size_t k = 0; k < sessions_map_count(items); k++) {
-        const struct sessions_option_array_item *item = sessions_map_at(items, k);
+    for (size_t k = 0; k < vt_map_count(items); k++) {
+        const struct sessions_option_array_item *item = vt_map_at(items, k);
         if (item->idx != i) {
             break;
         }
@@ -879,7 +879,7 @@ STATUS enum status sessions_options_array_add_commands(struct sessions_core *cor
                                                        struct sessions_actions *commands, struct error *err) {
     struct sessions_options *oo;
     const struct sessions_option_entry *entry;
-    struct sessions_map *items = opt_array_of(core, place, name, &oo, &entry);
+    struct vt_map *items = opt_array_of(core, place, name, &oo, &entry);
     if (items == nullptr || entry->kind != SESSIONS_OPTION_COMMAND) {
         sessions_actions_drop(core->a, commands);
         error_set(err, "not a list of commands");
@@ -895,7 +895,7 @@ STATUS enum status sessions_options_array_assign(struct sessions_core *core, str
                                                  str s, struct error *err) {
     struct sessions_options *oo;
     const struct sessions_option_entry *entry;
-    struct sessions_map *items = opt_array_of(core, place, name, &oo, &entry);
+    struct vt_map *items = opt_array_of(core, place, name, &oo, &entry);
     if (items == nullptr) {
         error_set(err, "not an array");
         return status_failed;
@@ -1393,7 +1393,7 @@ STATUS enum status sessions_options_from_string(struct sessions_core *core, stru
     case SESSIONS_OPTION_NUMBER: {
         int64_t n;
         struct error cause;
-        if (sessions_strtonum(v, entry->minimum, entry->maximum, &n, &cause) != status_ok) {
+        if (vt_strtonum(v, entry->minimum, entry->maximum, &n, &cause) != status_ok) {
             str why = error_text(&cause);
             error_set(err, "value is %.*s: %.*s", (int)why.len, why.ptr, (int)v.len, v.ptr);
             return status_failed;
@@ -1411,7 +1411,7 @@ STATUS enum status sessions_options_from_string(struct sessions_core *core, stru
         return status_ok;
     }
     case SESSIONS_OPTION_COLOUR: {
-        int32_t c = sessions_colour_fromstring(v);
+        int32_t c = vt_colour_fromstring(v);
         if (c == -1) {
             error_set(err, "bad colour: %.*s", (int)v.len, v.ptr);
             return status_failed;
@@ -1444,7 +1444,7 @@ enum status sessions_options_value_check(struct allocator *a, const struct sessi
     case SESSIONS_OPTION_NUMBER: {
         int64_t n;
         struct error cause;
-        if (sessions_strtonum(v, entry->minimum, entry->maximum, &n, &cause) != status_ok) {
+        if (vt_strtonum(v, entry->minimum, entry->maximum, &n, &cause) != status_ok) {
             str why = error_text(&cause);
             error_set(err, "value is %.*s: %.*s", (int)why.len, why.ptr, (int)v.len, v.ptr);
             return status_failed;
@@ -1460,7 +1460,7 @@ enum status sessions_options_value_check(struct allocator *a, const struct sessi
         return status_ok;
     }
     case SESSIONS_OPTION_COLOUR:
-        if (sessions_colour_fromstring(v) == -1) {
+        if (vt_colour_fromstring(v) == -1) {
             error_set(err, "bad colour: %.*s", (int)v.len, v.ptr);
             return status_failed;
         }
@@ -1634,7 +1634,7 @@ bool sessions_options_string_to_style(const struct sessions_core *core, struct s
     if (o == nullptr || o->value.kind != SESSIONS_VALUE_STRING || !opt_item_is_string(o)) {
         return false;
     }
-    struct sessions_style style = sessions_style_from_cell(&sessions_grid_default_cell);
+    struct sessions_style style = sessions_style_from_cell(&vt_grid_default_cell);
     str s = buf_str(&o->value.string);
     struct buf expanded;
     buf_init(&expanded, core->a);
@@ -1644,7 +1644,7 @@ bool sessions_options_string_to_style(const struct sessions_core *core, struct s
         text = buf_str(&expanded);
     }
     struct error err;
-    bool ok = sessions_style_parse(&style, &sessions_grid_default_cell, text, &err) == status_ok;
+    bool ok = sessions_style_parse(&style, &vt_grid_default_cell, text, &err) == status_ok;
     buf_drop(&expanded);
     if (ok) {
         *out = style;

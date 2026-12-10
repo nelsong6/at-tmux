@@ -15,7 +15,7 @@
 #include "base.h"
 
 #include "sessions/keys.h"
-#include "sessions/map.h"
+#include "vt/map.h"
 
 struct sessions_answer_fields;
 struct sessions_core;
@@ -149,7 +149,7 @@ struct sessions_format_tree {
     uint32_t tag;
     struct sessions_format_mouse m;
     // struct sessions_format_entry by key.
-    struct sessions_map entries;
+    struct vt_map entries;
 };
 
 // A new tree (format_create): for a client (nullptr for none), run by a command item or not

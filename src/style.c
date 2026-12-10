@@ -6,13 +6,13 @@
 // ISC licence: see COPYING.
 #include "sessions/style.h"
 
-#include "sessions/colour.h"
+#include "vt/colour.h"
 
 #include <string.h>
 
 struct sessions_style sessions_style_default(void) {
     struct sessions_style sy = {
-        .gc = sessions_grid_default_cell,
+        .gc = vt_grid_default_cell,
         .fill = 8,
         .width = SESSIONS_STYLE_WIDTH_DEFAULT,
         .pad = SESSIONS_STYLE_PAD_DEFAULT,
@@ -21,7 +21,7 @@ struct sessions_style sessions_style_default(void) {
     return sy;
 }
 
-struct sessions_style sessions_style_from_cell(const struct sessions_grid_cell *gc) {
+struct sessions_style sessions_style_from_cell(const struct vt_grid_cell *gc) {
     struct sessions_style sy = sessions_style_default();
     sy.gc = *gc;
     return sy;
@@ -56,7 +56,7 @@ static bool style_prefix_ci(str s, str prefix, str *rest) {
 static bool style_number(str s, uint32_t *out) {
     int64_t n;
     struct error err;
-    if (sessions_strtonum(s, 0, UINT32_MAX, &n, &err) != status_ok) {
+    if (vt_strtonum(s, 0, UINT32_MAX, &n, &err) != status_ok) {
         return false;
     }
     *out = (uint32_t)n;
@@ -128,7 +128,7 @@ static bool style_parse_range(struct sessions_style *sy, str v) {
 
 // A colour word's value; false for none.
 static bool style_colour(str s, int32_t *out) {
-    int32_t value = sessions_colour_fromstring(s);
+    int32_t value = vt_colour_fromstring(s);
     if (value == -1) {
         return false;
     }
@@ -137,7 +137,7 @@ static bool style_colour(str s, int32_t *out) {
 }
 
 // One word of a style; false for an error.
-static bool style_parse_word(struct sessions_style *sy, const struct sessions_grid_cell *base, str tmp) {
+static bool style_parse_word(struct sessions_style *sy, const struct vt_grid_cell *base, str tmp) {
     size_t end = tmp.len;
     str v;
     int32_t value;
@@ -220,9 +220,9 @@ static bool style_parse_word(struct sessions_style *sy, const struct sessions_gr
         sy->gc.attr = 0;
     } else if (end > 2 && style_prefix_ci(tmp, STR("no"), &v)) {
         if (str_eq(v, STR("attr"))) {
-            sy->gc.attr |= SESSIONS_ATTR_NOATTR;
+            sy->gc.attr |= VT_ATTR_NOATTR;
         } else {
-            if (!sessions_attributes_fromstring(v, &attr)) {
+            if (!vt_attributes_fromstring(v, &attr)) {
                 return false;
             }
             sy->gc.attr &= (uint16_t)~attr;
@@ -240,7 +240,7 @@ static bool style_parse_word(struct sessions_style *sy, const struct sessions_gr
         }
         sy->pad = (int32_t)n;
     } else {
-        if (!sessions_attributes_fromstring(tmp, &attr)) {
+        if (!vt_attributes_fromstring(tmp, &attr)) {
             return false;
         }
         sy->gc.attr |= attr;
@@ -252,7 +252,7 @@ static bool style_is_delimiter(char c) {
     return c == ' ' || c == ',' || c == '\n';
 }
 
-STATUS enum status sessions_style_parse(struct sessions_style *sy, const struct sessions_grid_cell *base, str in,
+STATUS enum status sessions_style_parse(struct sessions_style *sy, const struct vt_grid_cell *base, str in,
                                         struct error *err) {
     if (in.len == 0) {
         return status_ok;
@@ -284,9 +284,9 @@ STATUS enum status sessions_style_parse(struct sessions_style *sy, const struct 
 }
 
 bool sessions_style_parses(str in) {
-    struct sessions_style sy = sessions_style_from_cell(&sessions_grid_default_cell);
+    struct sessions_style sy = sessions_style_from_cell(&vt_grid_default_cell);
     struct error err;
-    return sessions_style_parse(&sy, &sessions_grid_default_cell, in, &err) == status_ok;
+    return sessions_style_parse(&sy, &vt_grid_default_cell, in, &err) == status_ok;
 }
 
 // Starts the next part: a comma after the first.
@@ -393,26 +393,26 @@ void sessions_style_tostring(const struct sessions_style *sy, struct buf *out) {
     if (sy->fill != 8) {
         style_part(out, &first);
         buf_put(out, STR("fill="));
-        sessions_colour_tostring(out, sy->fill);
+        vt_colour_tostring(out, sy->fill);
     }
     if (sy->gc.fg != 8) {
         style_part(out, &first);
         buf_put(out, STR("fg="));
-        sessions_colour_tostring(out, sy->gc.fg);
+        vt_colour_tostring(out, sy->gc.fg);
     }
     if (sy->gc.bg != 8) {
         style_part(out, &first);
         buf_put(out, STR("bg="));
-        sessions_colour_tostring(out, sy->gc.bg);
+        vt_colour_tostring(out, sy->gc.bg);
     }
     if (sy->gc.us != 8) {
         style_part(out, &first);
         buf_put(out, STR("us="));
-        sessions_colour_tostring(out, sy->gc.us);
+        vt_colour_tostring(out, sy->gc.us);
     }
     if (sy->gc.attr != 0) {
         style_part(out, &first);
-        sessions_attributes_tostring(out, sy->gc.attr);
+        vt_attributes_tostring(out, sy->gc.attr);
     }
     if (sy->width >= 0) {
         style_part(out, &first);
@@ -427,7 +427,7 @@ void sessions_style_tostring(const struct sessions_style *sy, struct buf *out) {
     }
 }
 
-void sessions_style_add(struct sessions_grid_cell *gc, const struct sessions_style *sy) {
+void sessions_style_add(struct vt_grid_cell *gc, const struct sessions_style *sy) {
     struct sessions_style def;
     if (sy == nullptr) {
         def = sessions_style_default();
@@ -445,15 +445,15 @@ void sessions_style_add(struct sessions_grid_cell *gc, const struct sessions_sty
     gc->attr |= sy->gc.attr;
 }
 
-void sessions_style_apply(struct sessions_grid_cell *gc, const struct sessions_style *sy) {
-    *gc = sessions_grid_default_cell;
+void sessions_style_apply(struct vt_grid_cell *gc, const struct sessions_style *sy) {
+    *gc = vt_grid_default_cell;
     sessions_style_add(gc, sy);
 }
 
 struct sessions_style sessions_style_scrollbar(const struct sessions_style *sy) {
     struct sessions_style sb;
     if (sy == nullptr) {
-        sb = sessions_style_from_cell(&sessions_grid_default_cell);
+        sb = sessions_style_from_cell(&vt_grid_default_cell);
         sb.width = SESSIONS_PANE_SCROLLBARS_DEFAULT_WIDTH;
         sb.pad = SESSIONS_PANE_SCROLLBARS_DEFAULT_PADDING;
     } else {
@@ -465,6 +465,6 @@ struct sessions_style sessions_style_scrollbar(const struct sessions_style *sy) 
             sb.pad = SESSIONS_PANE_SCROLLBARS_DEFAULT_PADDING;
         }
     }
-    sb.gc.data = sessions_utf8_one(SESSIONS_PANE_SCROLLBARS_CHARACTER);
+    sb.gc.data = vt_utf8_one(SESSIONS_PANE_SCROLLBARS_CHARACTER);
     return sb;
 }
