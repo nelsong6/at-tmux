@@ -1572,6 +1572,10 @@ uint32_t sessions_queue_next(struct sessions_core *core, const uint32_t *client)
                 break;
             }
             items++;
+        } else {
+            // What it was told while it waited (an answer, its lines), as tmux's cmdq_print reaches
+            // the client when it is printed.
+            sessions_queue_deliver(core, item);
         }
         queue_remove(core, item);
     }
