@@ -24,11 +24,11 @@ TEST(names_and_bits_follow_the_table) {
 
 TEST(a_known_terminal_gets_its_features) {
     int32_t feat = 0;
-    sessions_term_features_defaults(&feat, STR("ordos"), 0);
+    sessions_term_features_defaults(&feat, STR("ix"), 0);
     CHECK(names_are(
         feat,
         STR("256,bpaste,ccolour,clipboard,hyperlinks,cstyle,focus,mouse,overline,RGB,strikethrough,title,usstyle")));
     int32_t none = 0;
-    sessions_term_features_defaults(&none, STR("ordos-256color"), 0);
+    sessions_term_features_defaults(&none, STR("ix-256color"), 0);
     CHECK_EQ(none, 0);
 }

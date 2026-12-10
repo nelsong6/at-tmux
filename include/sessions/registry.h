@@ -71,7 +71,7 @@ struct sessions_caller_pane {
     uint32_t pane; // SESSIONS_CALLER_PANE
 };
 
-// Who owns a noun (kb ordos-command-names: one piece, or shared like `ordos`), and a noun another
+// Who owns a noun (kb ordos-command-names: one piece, or shared like `ix`), and a noun another
 // piece may add a verb under.
 struct sessions_registry_noun {
     struct buf noun;
@@ -231,10 +231,10 @@ void sessions_registry_init(struct sessions_registry *r, struct allocator *a);
 void sessions_registry_drop(struct sessions_registry *r);
 
 // A noun belongs to the first piece registering it; another piece's verb under it is refused
-// (ordos's build checks the same before linking), as is a command registered twice.
+// (ix's build checks the same before linking), as is a command registered twice.
 STATUS enum status sessions_registry_command(struct sessions_registry *r, str piece,
                                              const struct sessions_command_entry *entry, struct error *err);
-// Makes a noun one several pieces add verbs to (command_noun_share): `ordos`.
+// Makes a noun one several pieces add verbs to (command_noun_share): `ix`.
 void sessions_registry_share_noun(struct sessions_registry *r, str noun);
 // Lets piece add verbs under another piece's noun.
 void sessions_registry_allow_noun(struct sessions_registry *r, str noun, str piece);

@@ -63,7 +63,7 @@ static bool fake_connect(struct fake *f, const char *name) {
     f->far = (struct platform_stream){-1};
     struct buf label;
     buf_init(&label, core->a);
-    buf_format(&label, "ordos-native-%s-%u", name, platform_process_id());
+    buf_format(&label, "ix-native-%s-%u", name, platform_process_id());
     struct error err;
     struct platform_queue *q = platform_reactor_sender(core->reactor);
     enum status st = platform_listener_listen(buf_str(&label), q, &f->listener, &err);

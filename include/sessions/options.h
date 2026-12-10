@@ -48,7 +48,7 @@ struct sessions_format_value;
 // input-buffer-size's default (INPUT_BUF_DEFAULT_SIZE).
 #define SESSIONS_INPUT_BUF_DEFAULT_SIZE 1048576
 // default-terminal's default.
-#define SESSIONS_TMUX_TERM "ordos-256color"
+#define SESSIONS_TMUX_TERM "ix-256color"
 
 // An option's kind (enum options_table_type). Key, colour, flag and choice are numbers.
 enum sessions_option_type {

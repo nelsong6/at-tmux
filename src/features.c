@@ -202,7 +202,7 @@ bool sessions_term_features_apply(struct sessions_term *term, int32_t feat) {
 }
 
 #define FEATURES_BASE_MODERN_XTERM "256,RGB,bpaste,clipboard,mouse,strikethrough,title"
-#define FEATURES_ORDOS_LIKE FEATURES_BASE_MODERN_XTERM ",ccolour,cstyle,focus,overline,usstyle,hyperlinks"
+#define FEATURES_IX_LIKE FEATURES_BASE_MODERN_XTERM ",ccolour,cstyle,focus,overline,usstyle,hyperlinks"
 
 // A terminal's name, from what version on, and its features (tty_default_features' table).
 struct features_default {
@@ -213,10 +213,10 @@ struct features_default {
 
 static const struct features_default features_defaults[] = {
     {STR("mintty"), 0, STR(FEATURES_BASE_MODERN_XTERM ",ccolour,cstyle,extkeys,margins,overline,usstyle")},
-    {STR("tmux"), 0, STR(FEATURES_ORDOS_LIKE)},
+    {STR("tmux"), 0, STR(FEATURES_IX_LIKE)},
     // A pane of another ix (the laptop mirror's client runs in one of nelsonpc's): its emulator is
     // tmux's, so the same features.
-    {STR("ordos"), 0, STR(FEATURES_ORDOS_LIKE)},
+    {STR("ix"), 0, STR(FEATURES_IX_LIKE)},
     {STR("rxvt-unicode"), 0, STR("256,bpaste,ccolour,cstyle,mouse,title,ignorefkeys")},
     {STR("iTerm2"), 0, STR(FEATURES_BASE_MODERN_XTERM ",cstyle,extkeys,margins,usstyle,sync,osc7,hyperlinks")},
     {STR("foot"), 0, STR(FEATURES_BASE_MODERN_XTERM ",cstyle,extkeys")},

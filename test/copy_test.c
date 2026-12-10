@@ -466,7 +466,7 @@ static str t_trim(str s) {
     return s;
 }
 
-// Runs a copy-mode regress script (ordos's entry/regress/copy-mode-test-*.sh) on the grid its pane
+// Runs a copy-mode regress script (entry's regress/copy-mode-test-*.sh) on the grid its pane
 // holds: copy-mode-test.txt printed into a 40x10 pane with tab-size manual (a tab one cell of its
 // width), the cursor left at row 9 column 15. buffer show is the text the last copy-selection that
 // copied anything copied, read where the paste buffer would take it. Its checks compare as the
