@@ -1,6 +1,6 @@
 # sessions (ix/sessions)
 
-The C port of tmux under ISC: the ix world's terminal multiplexer core (ORD-253). The frozen Rust under `rust/` is the specification, ported a chunk at a time; each ported file leaves `rust/` in the change that ports it. tmux's own C (`git show 08956053^:<file>.c`) shows the idioms, and each C file opens with the copyright lines of the tmux files it descends from.
+The C port of tmux under ISC: the ix world's terminal multiplexer core (ORD-253). It was ported a chunk at a time from the frozen Rust, its specification, which went with the last chunk (`git show abdfaab0:src/<file>.rs` shows it, from before the C took its place). tmux's own C (`git show 08956053^:<file>.c`) shows the idioms, and each C file opens with the copyright lines of the tmux files it descends from.
 
 It sits on [ix/base](https://forgejo.romaine.life/ix/base) (status, str, struct error, struct buf and the allocator), [ix/platform](https://forgejo.romaine.life/ix/platform) (the OS), [ix/logline](https://forgejo.romaine.life/ix/logline), [ix/uniseg](https://forgejo.romaine.life/ix/uniseg) (character widths and graphemes, where tmux's Windows build used utf8proc) and [ix/pcre2-world](https://forgejo.romaine.life/ix/pcre2-world) (PCRE2, for a pane's regular expression search). They are named in `uses`.
 
@@ -194,10 +194,6 @@ Chunk 15, part 2, the menu, popup, picker and palette commands:
   picker's rows, with the manual's first sentences (`data/tmux.1`, built in). Its pipes to the
   picker are fzt-automate's C port's, a stub that opens none until then (`commands_palette`)
 
-What the ported chunks call of later ones is a stub in `src/unported.c`, which names the chunk that
-ports it. Most fault. Those in its empty world section answer as a world with no clients, no hooks,
-no log and nothing marked, so the objects run on their own until the chunks that fill it land.
-
 ## Not ported
 
 As CONVERSION.md §1.7 decided:
@@ -225,7 +221,6 @@ Kept: the escape-code terminal client and sixel (the laptop mirror).
 | `test/*.c` | the Rust's tests, ported; each a program |
 | `uses` | the components it builds against |
 | `prefix` | `sessions_`, which every non-static name carries |
-| `rust/` | the frozen Rust still to port |
 | `data/tmux.1` | tmux's manual, built into the palette for its descriptions |
 
 `src/wire.c` reads the stream a replaced server wrote, so it is counter code: its first line says so (`// house: counter`).

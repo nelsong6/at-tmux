@@ -3,9 +3,8 @@
 This is tmux's core, ported to C for the ix world (README.md, ORD-253).
 
 - **Port, don't redesign** (kb conversion-port-only-onboarding-later):
-  - The frozen Rust under `rust/` is the specification.
+  - The frozen Rust was the specification; the port is whole and `rust/` is gone (`git show abdfaab0:src/<file>.rs` shows it, from before the C took its place).
   - tmux's C (`git show 08956053^:<file>.c`) is a reference for idioms only.
-  - A ported file's Rust is deleted in the change that ports it.
   - Differences are listed on the chunk's work package, not chased.
 - **Copyright:** each C file opens with the copyright lines of the tmux files it descends from, then `ISC licence: see COPYING.`
 - **No stranger gets in** (kb c-world-strangers-enforced). The OS is reached only through ix/platform. The world's shell is started by its role call (`SESSIONS_SHELL_ROLE`, ORD-109). A new way to reach outside is a decision, brought to Nelson through the hub.

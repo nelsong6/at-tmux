@@ -17,9 +17,12 @@
 #include "language.h"
 #include "platform.h"
 
+#include "sessions/colour.h"
 #include "sessions/command.h"
 #include "sessions/key_bindings.h"
+#include "sessions/layout.h"
 #include "sessions/registry.h"
+#include "sessions/screen.h"
 #include "sessions/wire.h"
 
 struct sessions_core;
@@ -105,6 +108,8 @@ void sessions_handover_kept_reset(struct sessions_handover_state *h);
 bool sessions_handover_platform_get(const struct sessions_handover_state *h, str name, str *value);
 void sessions_handover_platform_set(struct sessions_handover_state *h, str name, str value);
 void sessions_handover_platform_remove(struct sessions_handover_state *h, str name);
+// Every platform record gone.
+void sessions_handover_platform_clear(struct sessions_handover_state *h);
 
 // --- The session set's snapshot ---------------------------------------------------------------------
 
@@ -374,10 +379,187 @@ struct sessions_set_state {
     bool has_reopen_select;
 };
 
+// --- The move's own parts (server_upgrade.c) ------------------------------------------------------
+
+struct sessions_copy_pending;
+struct sessions_environment;
+
+// Bytes kept for a pane across the move: what its program hadn't taken when its terminal stopped,
+// or what the old build kept for it.
+struct sessions_upgrade_bytes {
+    struct buf data;
+    uint32_t pane;
+};
+
+// A copy mode read, applied once its tab is whole.
+struct sessions_upgrade_copy {
+    struct sessions_copy_pending *pending;
+    uint32_t pane;
+};
+
+// A restored client, attached once every part has restored (struct upgrade_attach).
+struct sessions_upgrade_attach {
+    uint64_t flags;
+    uint32_t client;
+    uint32_t session;
+    uint32_t last;
+};
+
+// Sessions' and the platform's parts' state across the move (server-upgrade.c's statics).
+struct sessions_upgrade_state {
+    struct allocator *a;
+    struct sessions_upgrade_attach *attaches;
+    size_t nattaches;
+    size_t attaches_cap;
+    // Input the old build kept for a pane's program, given first once this build reads its terminal.
+    struct sessions_upgrade_bytes *inputs;
+    size_t ninputs;
+    size_t inputs_cap;
+    // What the old build's terminals hadn't taken when stopped, kept for the record.
+    struct sessions_upgrade_bytes *unsent;
+    size_t nunsent;
+    size_t unsent_cap;
+    struct sessions_upgrade_copy *copies;
+    size_t ncopies;
+    size_t copies_cap;
+    // The platform part's restore read these, for its adopt.
+    struct platform_listener_handoff pipes;
+    struct sessions_handover_part platform_part;
+    struct sessions_handover_part sessions_part;
+    bool has_pipes;
+};
+
+void sessions_upgrade_state_init(struct sessions_upgrade_state *st, struct allocator *a);
+void sessions_upgrade_state_drop(struct sessions_upgrade_state *st);
+// server_upgrade_register: the core's own parts, the platform's then sessions', into the registry.
+void sessions_upgrade_register(struct sessions_core *core);
+
+// A client's record (upgrade_save_client's fields); the connections are the new build's own copies.
+// On Windows peer (and tty) carry the connection; on Unix the descriptors are at the same numbers.
+struct sessions_client_record {
+    struct buf peer;
+    struct buf tty;
+    struct buf term_name;
+    struct buf term_type;
+    struct buf ttyname;
+    struct buf cwd;
+    struct platform_buf_list term_caps;
+    // A name with no value clears it.
+    struct sessions_environment *environment;
+    uint64_t flags;
+    int64_t created;
+    int64_t activity;
+    uint32_t peer_fd;
+    uint32_t tty_fd;
+    uint32_t out_fd;
+    uint32_t pid;
+    uint32_t term_features;
+    uint32_t sx;
+    uint32_t sy;
+    uint32_t xpixel;
+    uint32_t ypixel;
+    uint32_t theme;
+    // UINT32_MAX for none.
+    uint32_t session;
+    uint32_t last_session;
+    uint32_t pause_age;
+    uint32_t id;
+    // The terminal's reported colours, -1 unknown.
+    int32_t fg;
+    int32_t bg;
+    bool has_tty;
+    bool has_tty_fd;
+    bool has_out_fd;
+    bool has_term_name;
+    bool has_term_type;
+    bool has_ttyname;
+    bool has_cwd;
+    bool has_created;
+    bool has_activity;
+    // Control mode's own record: never in the world, and refused when read.
+    bool has_control;
+};
+
+void sessions_client_record_init(struct sessions_client_record *rec, struct allocator *a);
+void sessions_client_record_drop(struct sessions_client_record *rec);
+void sessions_client_record_write(const struct sessions_client_record *rec, struct buf *w);
+// False with the reader's error set if it doesn't read, or holds a control client's record.
+bool sessions_client_record_read(struct sessions_wire_reader *r, struct sessions_client_record *rec);
+// A client's record, its connection copied into the new build (upgrade_save_client); the client
+// stops being read first.
+STATUS enum status sessions_upgrade_client_record(struct sessions_core *core, uint32_t client,
+                                                  struct sessions_client_record *rec, struct error *err);
+// A client made from its record on its connection, named, at the size it had
+// (upgrade_restore_client): its number in *client.
+STATUS enum status sessions_upgrade_client_from_record(struct sessions_core *core,
+                                                       const struct sessions_client_record *rec, uint32_t *client,
+                                                       struct error *err);
+
+// What upgrade_busy asks of a client.
+struct sessions_upgrade_client_facts {
+    str name;
+    str key_table;
+    // "popup" or "menu" over it, or nullptr.
+    const char *overlay;
+    // Dead, exiting or suspended.
+    bool closing;
+    bool tool;
+    // A window asked for its clipboard (OSC 52 query or input requests waiting).
+    bool clipboard_asked;
+    bool attached;
+    // It waits on a channel, and only that.
+    bool waits_on_channel;
+    bool connecting;
+    bool prompt;
+    bool reading_file;
+    bool sending_keys;
+};
+
+// upgrade_busy's client half, in the C's order: why appended to why, and true if busy.
+bool sessions_upgrade_client_busy(const struct sessions_upgrade_client_facts *f, struct buf *why);
+// upgrade_busy: what would be lost or cut off if the server changed hands now, appended to why.
+bool sessions_upgrade_busy(const struct sessions_core *core, struct buf *why);
+
+// The records, each as the C wrote it.
+void sessions_upgrade_save_environ(struct buf *w, const struct sessions_environment *env);
+STATUS enum status sessions_upgrade_restore_environ(struct sessions_wire_reader *r, struct sessions_environment *env,
+                                                    struct error *err);
+// The tab stops as bit_alloc's bits (column x is bit x%8 of byte x/8), appended to out, and back
+// into out's sx columns.
+void sessions_upgrade_tabs_bits(const bool *tabs, size_t ntabs, uint32_t sx, struct buf *out);
+void sessions_upgrade_tabs_from_bits(str bits, uint32_t sx, bool *out);
+// A wait status as the C kept it (WEXITSTATUS in the second byte, a signal in the first).
+uint32_t sessions_upgrade_status_raw(struct platform_exit_status s);
+struct platform_exit_status sessions_upgrade_status_from_raw(uint32_t raw);
+void sessions_upgrade_save_palette(struct buf *w, const struct sessions_colour_palette *p);
+// A palette of 256 colours or none.
+STATUS enum status sessions_upgrade_restore_palette(struct sessions_wire_reader *r, struct sessions_colour_palette *p,
+                                                    struct error *err);
+void sessions_upgrade_save_screen(struct buf *w, const struct sessions_screen *s);
+// Into a screen made at the pane's size; a cursor or region outside it fails the reader.
+STATUS enum status sessions_upgrade_restore_screen(struct sessions_wire_reader *r, struct sessions_screen *s,
+                                                   struct error *err);
+void sessions_upgrade_save_layout(struct buf *w, const struct sessions_layout *l, sessions_cell_id lc);
+// A tree of at most 100 levels whose leaves are this tab's panes with no cell, each once.
+STATUS enum status sessions_upgrade_restore_layout(struct sessions_core *core, struct sessions_wire_reader *r,
+                                                   uint32_t tab, sessions_cell_id parent, uint32_t depth,
+                                                   sessions_cell_id *out, struct error *err);
+// The side panel an older build kept for a client, read past (AGT-49): false if it doesn't read.
+bool sessions_upgrade_skip_panel(struct sessions_wire_reader *r);
+// Every table's bindings, then this build's defaults (upgrade_save_keys).
+void sessions_upgrade_save_keys(const struct sessions_core *core, struct buf *w);
+// This build's bindings replaced by the old server's; one still a default stays this build's
+// default, and a default new in this build is added (upgrade_restore_keys).
+STATUS enum status sessions_upgrade_restore_keys(struct sessions_core *core, struct sessions_wire_reader *r,
+                                                 struct error *err);
+// An action as the record carries it: a request's line, a handler's name, a sequence joined by " ; ".
+void sessions_upgrade_action_text(struct allocator *a, const struct sessions_action *action, struct buf *out);
+
 // The restore and hand-over state: handover.c's process records and session-set.c's.
 struct sessions_restore_state {
     struct sessions_handover_state handover;
     struct sessions_set_state set;
+    struct sessions_upgrade_state upgrade;
     // This build is taking a server over and hasn't started reading yet (server_upgrading).
     bool upgrading;
 };

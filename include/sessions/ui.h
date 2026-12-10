@@ -1,8 +1,5 @@
 // What the server draws over panes: the status line, menus and popups (status.c, menu.c,
 // popup.c).
-//
-// Chunk 12 ports this area; chunk 3 declared what the options and the registry use. Its functions
-// here are stubs in src/unported.c until then.
 #ifndef SESSIONS_UI_H
 #define SESSIONS_UI_H
 

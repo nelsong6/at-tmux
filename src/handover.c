@@ -127,6 +127,14 @@ static void handover_list_remove(struct platform_buf_list *l, size_t at) {
     l->len--;
 }
 
+void sessions_handover_platform_clear(struct sessions_handover_state *h) {
+    struct allocator *a = h->platform_names.a;
+    platform_buf_list_drop(&h->platform_names);
+    platform_buf_list_drop(&h->platform_values);
+    platform_buf_list_init(&h->platform_names, a);
+    platform_buf_list_init(&h->platform_values, a);
+}
+
 void sessions_handover_platform_remove(struct sessions_handover_state *h, str name) {
     size_t at;
     if (!handover_platform_find(h, name, &at)) {

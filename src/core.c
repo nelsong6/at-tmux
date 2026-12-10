@@ -59,6 +59,7 @@ struct sessions_core *sessions_core_new(struct allocator *a) {
     core->ui = sessions_ui_state_new(a);
     core->commands = sessions_commands_state_new(a);
     core->restore = sessions_restore_state_new(a);
+    sessions_upgrade_register(core);
     core->config_finished = false;
     core->start_time = platform_unix_ns();
     return core;

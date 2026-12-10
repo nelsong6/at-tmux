@@ -689,7 +689,7 @@ struct sessions_palette_callback {
     void *data;
 };
 // A popup running the picker with the rows piped to its standard input and its standard output
-// read back (popup_display's stdio): the stub of fzt-automate's C port (src/unported.c), which
+// read back (popup_display's stdio): the stub of fzt-automate's C port (commands_palette.c), which
 // opens none. cb is taken either way.
 bool sessions_palette_pipes(struct sessions_core *core, uint32_t client, const struct sessions_popup_spec *spec,
                             const str *argv, size_t argc, const str *cwd, str rows,

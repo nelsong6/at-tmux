@@ -110,6 +110,17 @@ size_t sessions_files_count(const struct sessions_files *files) {
     return sessions_map_count(&files->map);
 }
 
+bool sessions_file_open_for(const struct sessions_core *core, uint32_t client) {
+    const struct sessions_map *m = &core->server->files->map;
+    for (size_t i = 0; i < sessions_map_count(m); i++) {
+        const struct file_slot *slot = sessions_map_at(m, i);
+        if (slot->file->key.has_client && slot->file->key.client == client) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static struct file_entry *file_find(struct sessions_core *core, struct sessions_file_key key) {
     uint64_t order = file_order(key);
     struct file_slot *slot = sessions_map_find(&core->server->files->map, &order);

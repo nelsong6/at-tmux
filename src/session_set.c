@@ -3491,6 +3491,7 @@ bool sessions_restore_handing_over(const struct sessions_core *core) {
 struct sessions_restore_state *sessions_restore_state_new(struct allocator *a) {
     struct sessions_restore_state *st = ALLOC_ZEROED(a, struct sessions_restore_state, 1);
     sessions_handover_state_init(&st->handover, a);
+    sessions_upgrade_state_init(&st->upgrade, a);
     struct sessions_set_state *s = &st->set;
     buf_init(&s->attached, a);
     buf_init(&s->show, a);
@@ -3521,6 +3522,7 @@ void sessions_restore_state_free(struct allocator *a, struct sessions_restore_st
     buf_drop(&s->wait_dismissed);
     buf_drop(&s->offer_carried);
     buf_drop(&s->reopen_select.session);
+    sessions_upgrade_state_drop(&st->upgrade);
     sessions_handover_state_drop(a, &st->handover);
     ALLOC_DROP(a, st, 1);
 }

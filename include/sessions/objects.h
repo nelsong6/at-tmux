@@ -134,10 +134,6 @@ void sessions_alerts_silence_timer(struct sessions_core *core, uint32_t tab);
 void sessions_alerts_callback(struct sessions_core *core);
 void sessions_alerts_check_session(struct sessions_core *core, uint32_t session);
 
-// --- Unported (chunk 15) ------------------------------------------------------------------------
-
-// The empty world until chunk 15 (src/unported.c): no client sees a window bar.
-
 // The window bar's Claude state seen again (window_status_seen).
 void sessions_needs_window_status_seen(struct sessions_core *core);
 

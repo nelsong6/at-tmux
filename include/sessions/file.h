@@ -49,6 +49,8 @@ struct sessions_files *sessions_files_new(struct allocator *a);
 void sessions_files_free(struct sessions_files *files);
 // How many files are open.
 size_t sessions_files_count(const struct sessions_files *files);
+// Whether a client has a file open (a read or write the move would cut off).
+bool sessions_file_open_for(const struct sessions_core *core, uint32_t client);
 
 // A path as given, or from the client's folder (file_get_path): `~/` from home, and on Windows a
 // drive path, MSYS2's escaped `C\:` included, kept as it is. Appended to out.
