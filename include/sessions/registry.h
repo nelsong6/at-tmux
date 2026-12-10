@@ -148,8 +148,9 @@ struct sessions_registry {
     // answer is taken.
     void (*answer_sink)(struct sessions_core *core, uint64_t request, struct lang_answer *answer);
     // The move's restore at start (handover_restore_set): the server's start calls it when it was
-    // started as a move's new build, and listens on the socket it gives (false for none).
-    bool (*restore)(struct sessions_core *core, int64_t *socket);
+    // started as a move's new build, with the --upgrade value (the move's two pipes, "<state>,<ack>"),
+    // and listens on the socket a part took over (true when one did).
+    bool (*restore)(struct sessions_core *core, str upgrade);
     // The pieces' waits (channels, the move, roles, the window; waits.h).
     SESSIONS_REGISTRY_LIST(struct sessions_waiter) waiters;
     // requests' answer to a held wait that ended (sessions_waits_waited); the result is taken.

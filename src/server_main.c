@@ -385,9 +385,8 @@ static int32_t server_start(struct sessions_start_options *o, str path) {
     struct buf cause;
     buf_init(&cause, core->a);
     if (handed) {
-        int64_t socket = -1;
         if (core->registry->restore != nullptr) {
-            (void)core->registry->restore(core, &socket);
+            (void)core->registry->restore(core, buf_str(&o->upgrade));
         }
         if (s->listener != nullptr) {
             server_own_endpoint(core);
