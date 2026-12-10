@@ -96,15 +96,15 @@ struct upgr_was {
      status_failed)
 
 // The reader's failure as a status: its error set, err saying why.
-STATUS static enum status upgr_fail(struct sessions_wire_reader *r, struct error *err, str why) {
+STATUS static enum status upgr_fail(struct vt_wire_reader *r, struct error *err, str why) {
     r->error = true;
     error_set(err, "%.*s", (int)why.len, why.ptr);
     return status_failed;
 }
 
 // A count the reader can't hold that many of (each at least four bytes) fails it.
-static bool upgr_count_ok(struct sessions_wire_reader *r, uint32_t n) {
-    if ((size_t)n > sessions_wire_left(r)) {
+static bool upgr_count_ok(struct vt_wire_reader *r, uint32_t n) {
+    if ((size_t)n > vt_wire_left(r)) {
         r->error = true;
         return false;
     }
@@ -113,33 +113,33 @@ static bool upgr_count_ok(struct sessions_wire_reader *r, uint32_t n) {
 
 static void upgr_put_buf(struct buf *w, const struct buf *b, bool has) {
     str s = buf_str(b);
-    sessions_wire_put_str(w, has ? &s : nullptr);
+    vt_wire_put_str(w, has ? &s : nullptr);
 }
 
 // --- environments ---------------------------------------------------------------------------------
 
 static void upgr_put_entries(struct buf *o, const struct sessions_environment *env) {
     size_t n = env == nullptr ? 0 : sessions_environment_count(env);
-    sessions_wire_put_u32(o, (uint32_t)n);
+    vt_wire_put_u32(o, (uint32_t)n);
     for (size_t i = 0; i < n; i++) {
         const struct sessions_environment_entry *e = sessions_environment_at(env, i);
         upgr_put_buf(o, &e->name, true);
         upgr_put_buf(o, &e->value, e->has_value);
-        sessions_wire_put_u32(o, e->flags);
+        vt_wire_put_u32(o, e->flags);
     }
 }
 
 // n entries into env, each a name, a value or none (cleared), flags.
-static bool upgr_read_entries(struct sessions_wire_reader *o, uint32_t n, struct sessions_environment *env) {
+static bool upgr_read_entries(struct vt_wire_reader *o, uint32_t n, struct sessions_environment *env) {
     if (!upgr_count_ok(o, n)) {
         return false;
     }
     for (uint32_t i = 0; i < n && !o->error; i++) {
         str name;
         str value;
-        bool has_name = sessions_wire_get_str(o, &name);
-        bool has_value = sessions_wire_get_str(o, &value);
-        uint32_t flags = sessions_wire_get_u32(o);
+        bool has_name = vt_wire_get_str(o, &name);
+        bool has_value = vt_wire_get_str(o, &value);
+        uint32_t flags = vt_wire_get_u32(o);
         if (o->error || !has_name) {
             continue;
         }
@@ -156,14 +156,14 @@ void sessions_upgrade_save_environ(struct buf *w, const struct sessions_environm
     struct buf o;
     buf_init(&o, w->a);
     upgr_put_entries(&o, env);
-    sessions_wire_put_obj(w, &o);
+    vt_wire_put_obj(w, &o);
     buf_drop(&o);
 }
 
-enum status sessions_upgrade_restore_environ(struct sessions_wire_reader *r, struct sessions_environment *env,
+enum status sessions_upgrade_restore_environ(struct vt_wire_reader *r, struct sessions_environment *env,
                                              struct error *err) {
-    struct sessions_wire_reader o = sessions_wire_get_obj(r);
-    uint32_t n = sessions_wire_get_u32(&o);
+    struct vt_wire_reader o = vt_wire_get_obj(r);
+    uint32_t n = vt_wire_get_u32(&o);
     if (!upgr_read_entries(&o, n, env)) {
         return upgr_fail(r, err, STR("its environment doesn't read"));
     }
@@ -178,17 +178,17 @@ static void upgr_put_key(struct buf *w, platform_key_code key) {
     buf_init(&name, w->a);
     sessions_key_name(&name, key);
     str s = buf_str(&name);
-    sessions_wire_put_str(w, &s);
+    vt_wire_put_str(w, &s);
     buf_drop(&name);
-    sessions_wire_put_u64(w, key & ~(PLATFORM_KEYC_MASK_KEY | PLATFORM_KEYC_MASK_MODIFIERS));
+    vt_wire_put_u64(w, key & ~(PLATFORM_KEYC_MASK_KEY | PLATFORM_KEYC_MASK_MODIFIERS));
 }
 
 // upr_key: false for a key this build has none of (a key gone from this build is no reason to
 // fail the move); a key with no name fails the reader.
-static bool upgr_get_key(struct sessions_wire_reader *r, platform_key_code *key) {
+static bool upgr_get_key(struct vt_wire_reader *r, platform_key_code *key) {
     str name;
-    bool has = sessions_wire_get_str(r, &name);
-    uint64_t flags = sessions_wire_get_u64(r);
+    bool has = vt_wire_get_str(r, &name);
+    uint64_t flags = vt_wire_get_u64(r);
     if (r->error || !has) {
         r->error = true;
         return false;
@@ -251,22 +251,22 @@ STATUS static enum status upgr_action_from_text(const struct sessions_core *core
 
 // upgrade_save_key_tables: every table's bindings, or with defaults this build's defaults.
 static void upgr_save_key_tables(const struct sessions_core *core, struct buf *o, bool defaults) {
-    const struct sessions_map *tables = &core->bindings->tables;
-    size_t ntables = sessions_map_count(tables);
-    sessions_wire_put_u32(o, (uint32_t)ntables);
+    const struct vt_map *tables = &core->bindings->tables;
+    size_t ntables = vt_map_count(tables);
+    vt_wire_put_u32(o, (uint32_t)ntables);
     struct buf text;
     buf_init(&text, core->a);
     for (size_t i = 0; i < ntables; i++) {
-        const struct sessions_key_table_entry *te = sessions_map_at(tables, i);
-        sessions_wire_put_str(o, &te->name);
-        const struct sessions_map *list = defaults ? &te->table->defaults : &te->table->bindings;
-        size_t n = sessions_map_count(list);
-        sessions_wire_put_u32(o, (uint32_t)n);
+        const struct sessions_key_table_entry *te = vt_map_at(tables, i);
+        vt_wire_put_str(o, &te->name);
+        const struct vt_map *list = defaults ? &te->table->defaults : &te->table->bindings;
+        size_t n = vt_map_count(list);
+        vt_wire_put_u32(o, (uint32_t)n);
         for (size_t j = 0; j < n; j++) {
-            const struct sessions_binding *b = sessions_map_at(list, j);
+            const struct sessions_binding *b = vt_map_at(list, j);
             upgr_put_key(o, b->key);
             upgr_put_buf(o, &b->note, b->has_note);
-            sessions_wire_put_u32(o, b->repeat ? UPGR_KEY_REPEAT : 0u);
+            vt_wire_put_u32(o, b->repeat ? UPGR_KEY_REPEAT : 0u);
             buf_clear(&text);
             sessions_upgrade_action_text(core->a, &b->action, &text);
             upgr_put_buf(o, &text, true);
@@ -280,7 +280,7 @@ void sessions_upgrade_save_keys(const struct sessions_core *core, struct buf *w)
     buf_init(&o, core->a);
     upgr_save_key_tables(core, &o, false);
     upgr_save_key_tables(core, &o, true);
-    sessions_wire_put_obj(w, &o);
+    vt_wire_put_obj(w, &o);
     buf_drop(&o);
 }
 
@@ -322,24 +322,24 @@ static void upgr_keys_drop(struct upgr_keys *l) {
 }
 
 // upgrade_read_key_tables.
-static void upgr_read_key_tables(struct sessions_wire_reader *o, struct upgr_keys *list) {
-    uint32_t ntables = sessions_wire_get_u32(o);
+static void upgr_read_key_tables(struct vt_wire_reader *o, struct upgr_keys *list) {
+    uint32_t ntables = vt_wire_get_u32(o);
     if (!upgr_count_ok(o, ntables)) {
         return;
     }
     for (uint32_t i = 0; i < ntables && !o->error; i++) {
         str name = STR("");
-        bool has_name = sessions_wire_get_str(o, &name);
-        uint32_t n = sessions_wire_get_u32(o);
+        bool has_name = vt_wire_get_str(o, &name);
+        uint32_t n = vt_wire_get_u32(o);
         if (!upgr_count_ok(o, n)) {
             return;
         }
         for (uint32_t j = 0; j < n && !o->error; j++) {
             struct upgr_key k = {0};
             bool known = upgr_get_key(o, &k.key);
-            k.has_note = sessions_wire_get_str(o, &k.note);
-            k.flags = sessions_wire_get_u32(o);
-            k.has_cmd = sessions_wire_get_str(o, &k.cmd);
+            k.has_note = vt_wire_get_str(o, &k.note);
+            k.flags = vt_wire_get_u32(o);
+            k.has_cmd = vt_wire_get_str(o, &k.cmd);
             k.has_table = known && has_name;
             k.table = name;
             upgr_keys_push(list, k);
@@ -419,11 +419,11 @@ static void upgr_remove_own_keys(struct sessions_core *core) {
     platform_key_code *keys = nullptr;
     size_t nkeys = 0;
     size_t cap = 0;
-    const struct sessions_map *tables = &core->bindings->tables;
-    for (size_t i = 0; i < sessions_map_count(tables); i++) {
-        const struct sessions_key_table_entry *te = sessions_map_at(tables, i);
-        for (size_t j = 0; j < sessions_map_count(&te->table->bindings); j++) {
-            const struct sessions_binding *b = sessions_map_at(&te->table->bindings, j);
+    const struct vt_map *tables = &core->bindings->tables;
+    for (size_t i = 0; i < vt_map_count(tables); i++) {
+        const struct sessions_key_table_entry *te = vt_map_at(tables, i);
+        for (size_t j = 0; j < vt_map_count(&te->table->bindings); j++) {
+            const struct sessions_binding *b = vt_map_at(&te->table->bindings, j);
             if (nkeys == cap) {
                 size_t next = cap == 0 ? 64 : upgr_times(cap, 2);
                 keys = keys == nullptr ? ALLOC(core->a, platform_key_code, next)
@@ -469,14 +469,14 @@ static void upgr_restore_key(struct sessions_core *core, const struct upgr_key *
     }
 }
 
-enum status sessions_upgrade_restore_keys(struct sessions_core *core, struct sessions_wire_reader *r,
+enum status sessions_upgrade_restore_keys(struct sessions_core *core, struct vt_wire_reader *r,
                                           struct error *err) {
     upgr_remove_own_keys(core);
-    struct sessions_wire_reader o = sessions_wire_get_obj(r);
+    struct vt_wire_reader o = vt_wire_get_obj(r);
     struct upgr_keys keys = {.a = core->a};
     struct upgr_keys old = {.a = core->a};
     upgr_read_key_tables(&o, &keys);
-    bool defaults = sessions_wire_left(&o) != 0;
+    bool defaults = vt_wire_left(&o) != 0;
     if (defaults) {
         upgr_read_key_tables(&o, &old);
     }
@@ -495,11 +495,11 @@ enum status sessions_upgrade_restore_keys(struct sessions_core *core, struct ses
     }
     if (defaults) {
         // A default new in this build is added unless the old server had it and it was unbound.
-        const struct sessions_map *tables = &core->bindings->tables;
-        for (size_t i = 0; i < sessions_map_count(tables); i++) {
-            const struct sessions_key_table_entry *te = sessions_map_at(tables, i);
-            for (size_t j = 0; j < sessions_map_count(&te->table->defaults); j++) {
-                const struct sessions_binding *d = sessions_map_at(&te->table->defaults, j);
+        const struct vt_map *tables = &core->bindings->tables;
+        for (size_t i = 0; i < vt_map_count(tables); i++) {
+            const struct sessions_key_table_entry *te = vt_map_at(tables, i);
+            for (size_t j = 0; j < vt_map_count(&te->table->defaults); j++) {
+                const struct sessions_binding *d = vt_map_at(&te->table->defaults, j);
                 if (upgr_find_key(&keys, te->name, d->key) == nullptr &&
                     upgr_find_key(&old, te->name, d->key) == nullptr) {
                     upgr_add_default(core, te->name, d);
@@ -552,9 +552,9 @@ struct platform_exit_status sessions_upgrade_status_from_raw(uint32_t raw) {
     return (struct platform_exit_status){platform_exit_signal, (int32_t)(raw & 0x7fu)};
 }
 
-void sessions_upgrade_save_palette(struct buf *w, const struct sessions_colour_palette *p) {
-    sessions_wire_put_u32(w, (uint32_t)p->fg);
-    sessions_wire_put_u32(w, (uint32_t)p->bg);
+void sessions_upgrade_save_palette(struct buf *w, const struct vt_colour_palette *p) {
+    vt_wire_put_u32(w, (uint32_t)p->fg);
+    vt_wire_put_u32(w, (uint32_t)p->bg);
     struct buf bytes;
     buf_init(&bytes, w->a);
     if (p->palette != nullptr) {
@@ -566,15 +566,15 @@ void sessions_upgrade_save_palette(struct buf *w, const struct sessions_colour_p
             buf_put_byte(&bytes, (char)((c >> 24U) & 0xffU));
         }
     }
-    sessions_wire_put_data(w, buf_str(&bytes));
+    vt_wire_put_data(w, buf_str(&bytes));
     buf_drop(&bytes);
 }
 
-enum status sessions_upgrade_restore_palette(struct sessions_wire_reader *r, struct sessions_colour_palette *p,
+enum status sessions_upgrade_restore_palette(struct vt_wire_reader *r, struct vt_colour_palette *p,
                                              struct error *err) {
-    int32_t fg = (int32_t)sessions_wire_get_u32(r);
-    int32_t bg = (int32_t)sessions_wire_get_u32(r);
-    str data = sessions_wire_get_data(r);
+    int32_t fg = (int32_t)vt_wire_get_u32(r);
+    int32_t bg = (int32_t)vt_wire_get_u32(r);
+    str data = vt_wire_get_data(r);
     if (r->error) {
         return upgr_fail(r, err, STR("its palette doesn't read"));
     }
@@ -595,42 +595,42 @@ enum status sessions_upgrade_restore_palette(struct sessions_wire_reader *r, str
     return status_ok;
 }
 
-static void upgr_put_grid(struct buf *o, const struct sessions_grid *gd, const struct sessions_hyperlinks *hl) {
+static void upgr_put_grid(struct buf *o, const struct vt_grid *gd, const struct vt_hyperlinks *hl) {
     struct buf g;
     buf_init(&g, o->a);
-    sessions_grid_upgrade_save(gd, hl, &g);
-    sessions_wire_put_obj(o, &g);
+    vt_grid_upgrade_save(gd, hl, &g);
+    vt_wire_put_obj(o, &g);
     buf_drop(&g);
 }
 
-void sessions_upgrade_save_screen(struct buf *w, const struct sessions_screen *s) {
+void sessions_upgrade_save_screen(struct buf *w, const struct vt_screen *s) {
     struct buf o;
     buf_init(&o, w->a);
     upgr_put_buf(&o, &s->title, true);
     upgr_put_buf(&o, &s->path, s->has_path);
     upgr_put_grid(&o, &s->grid, s->hyperlinks);
-    sessions_wire_put_u32(&o, s->saved_grid != nullptr ? 1u : 0u);
+    vt_wire_put_u32(&o, s->saved_grid != nullptr ? 1u : 0u);
     if (s->saved_grid != nullptr) {
         upgr_put_grid(&o, s->saved_grid, s->hyperlinks);
     }
-    sessions_wire_put_u32(&o, s->cx);
-    sessions_wire_put_u32(&o, s->cy);
-    sessions_wire_put_u32(&o, (uint32_t)s->cstyle);
-    sessions_wire_put_u32(&o, (uint32_t)s->default_cstyle);
-    sessions_wire_put_u32(&o, (uint32_t)s->ccolour);
-    sessions_wire_put_u32(&o, (uint32_t)s->default_ccolour);
-    sessions_wire_put_u32(&o, s->rupper);
-    sessions_wire_put_u32(&o, s->rlower);
-    sessions_wire_put_u32(&o, s->mode);
-    sessions_wire_put_u32(&o, s->default_mode);
-    sessions_wire_put_u32(&o, s->saved_cx);
-    sessions_wire_put_u32(&o, s->saved_cy);
-    sessions_wire_put_cell(&o, s->hyperlinks, &s->saved_cell);
-    sessions_wire_put_u32(&o, (uint32_t)s->saved_flags);
+    vt_wire_put_u32(&o, s->cx);
+    vt_wire_put_u32(&o, s->cy);
+    vt_wire_put_u32(&o, (uint32_t)s->cstyle);
+    vt_wire_put_u32(&o, (uint32_t)s->default_cstyle);
+    vt_wire_put_u32(&o, (uint32_t)s->ccolour);
+    vt_wire_put_u32(&o, (uint32_t)s->default_ccolour);
+    vt_wire_put_u32(&o, s->rupper);
+    vt_wire_put_u32(&o, s->rlower);
+    vt_wire_put_u32(&o, s->mode);
+    vt_wire_put_u32(&o, s->default_mode);
+    vt_wire_put_u32(&o, s->saved_cx);
+    vt_wire_put_u32(&o, s->saved_cy);
+    vt_wire_put_cell(&o, s->hyperlinks, &s->saved_cell);
+    vt_wire_put_u32(&o, (uint32_t)s->saved_flags);
     struct buf bits;
     buf_init(&bits, w->a);
     sessions_upgrade_tabs_bits(s->tabs, s->ntabs, s->grid.sx, &bits);
-    sessions_wire_put_data(&o, buf_str(&bits));
+    vt_wire_put_data(&o, buf_str(&bits));
     buf_drop(&bits);
     struct buf ids;
     struct buf images;
@@ -638,81 +638,81 @@ void sessions_upgrade_save_screen(struct buf *w, const struct sessions_screen *s
     buf_init(&ids, w->a);
     buf_init(&images, w->a);
     buf_init(&pixels, w->a);
-    sessions_images_upgrade_save(&s->images, &ids, &images);
-    sessions_images_upgrade_save_pixels(&s->images, &pixels);
-    sessions_wire_put_obj(&o, &images);
-    sessions_wire_put_obj(&o, &pixels);
-    sessions_wire_put_obj(&o, &ids);
+    vt_images_upgrade_save(&s->images, &ids, &images);
+    vt_images_upgrade_save_pixels(&s->images, &pixels);
+    vt_wire_put_obj(&o, &images);
+    vt_wire_put_obj(&o, &pixels);
+    vt_wire_put_obj(&o, &ids);
     buf_drop(&ids);
     buf_drop(&images);
     buf_drop(&pixels);
-    sessions_wire_put_obj(w, &o);
+    vt_wire_put_obj(w, &o);
     buf_drop(&o);
 }
 
 // A grid from its object into gd; false fails o.
-static bool upgr_get_grid(struct sessions_wire_reader *o, struct sessions_screen *s, struct sessions_grid *gd) {
-    str data = sessions_wire_get_data(o);
+static bool upgr_get_grid(struct vt_wire_reader *o, struct vt_screen *s, struct vt_grid *gd) {
+    str data = vt_wire_get_data(o);
     if (o->error) {
         return false;
     }
-    struct sessions_wire_reader g = sessions_wire_reader_init(data);
-    if (!sessions_grid_upgrade_restore(&g, s->hyperlinks, s->a, gd)) {
+    struct vt_wire_reader g = vt_wire_reader_init(data);
+    if (!vt_grid_upgrade_restore(&g, s->hyperlinks, s->a, gd)) {
         o->error = true;
         return false;
     }
     return true;
 }
 
-enum status sessions_upgrade_restore_screen(struct sessions_wire_reader *r, struct sessions_screen *s,
+enum status sessions_upgrade_restore_screen(struct vt_wire_reader *r, struct vt_screen *s,
                                             struct error *err) {
-    struct sessions_wire_reader o = sessions_wire_get_obj(r);
+    struct vt_wire_reader o = vt_wire_get_obj(r);
     str title;
     str path;
-    bool has_title = sessions_wire_get_str(&o, &title);
-    bool has_path = sessions_wire_get_str(&o, &path);
-    struct sessions_grid grid;
+    bool has_title = vt_wire_get_str(&o, &title);
+    bool has_path = vt_wire_get_str(&o, &path);
+    struct vt_grid grid;
     if (!upgr_get_grid(&o, s, &grid)) {
         return upgr_fail(r, err, STR("its grid doesn't read"));
     }
-    sessions_grid_drop(&s->grid);
+    vt_grid_drop(&s->grid);
     s->grid = grid;
-    if (sessions_wire_get_u32(&o) != 0) {
-        struct sessions_grid *saved = ALLOC(s->a, struct sessions_grid, 1);
+    if (vt_wire_get_u32(&o) != 0) {
+        struct vt_grid *saved = ALLOC(s->a, struct vt_grid, 1);
         if (!upgr_get_grid(&o, s, saved)) {
             ALLOC_DROP(s->a, saved, 1);
             return upgr_fail(r, err, STR("its alternate screen's grid doesn't read"));
         }
         if (s->saved_grid != nullptr) {
-            sessions_grid_drop(s->saved_grid);
+            vt_grid_drop(s->saved_grid);
             ALLOC_DROP(s->a, s->saved_grid, 1);
         }
         s->saved_grid = saved;
     }
     if (has_title) {
-        (void)sessions_screen_set_title(s, title);
+        (void)vt_screen_set_title(s, title);
     }
     if (has_path) {
-        sessions_screen_set_path(s, path);
+        vt_screen_set_path(s, path);
     }
-    s->cx = sessions_wire_get_u32(&o);
-    s->cy = sessions_wire_get_u32(&o);
-    s->cstyle = (int32_t)sessions_wire_get_u32(&o);
-    s->default_cstyle = (int32_t)sessions_wire_get_u32(&o);
-    s->ccolour = (int32_t)sessions_wire_get_u32(&o);
-    s->default_ccolour = (int32_t)sessions_wire_get_u32(&o);
-    s->rupper = sessions_wire_get_u32(&o);
-    s->rlower = sessions_wire_get_u32(&o);
-    s->mode = sessions_wire_get_u32(&o);
-    s->default_mode = sessions_wire_get_u32(&o);
-    s->saved_cx = sessions_wire_get_u32(&o);
-    s->saved_cy = sessions_wire_get_u32(&o);
-    sessions_wire_get_cell(&o, s->hyperlinks, &s->saved_cell);
+    s->cx = vt_wire_get_u32(&o);
+    s->cy = vt_wire_get_u32(&o);
+    s->cstyle = (int32_t)vt_wire_get_u32(&o);
+    s->default_cstyle = (int32_t)vt_wire_get_u32(&o);
+    s->ccolour = (int32_t)vt_wire_get_u32(&o);
+    s->default_ccolour = (int32_t)vt_wire_get_u32(&o);
+    s->rupper = vt_wire_get_u32(&o);
+    s->rlower = vt_wire_get_u32(&o);
+    s->mode = vt_wire_get_u32(&o);
+    s->default_mode = vt_wire_get_u32(&o);
+    s->saved_cx = vt_wire_get_u32(&o);
+    s->saved_cy = vt_wire_get_u32(&o);
+    vt_wire_get_cell(&o, s->hyperlinks, &s->saved_cell);
     if (o.error) {
         return upgr_fail(r, err, STR("its saved cell doesn't read"));
     }
-    s->saved_flags = (int32_t)sessions_wire_get_u32(&o);
-    str bits = sessions_wire_get_data(&o);
+    s->saved_flags = (int32_t)vt_wire_get_u32(&o);
+    str bits = vt_wire_get_data(&o);
     if (s->tabs != nullptr) {
         ALLOC_DROP(s->a, s->tabs, s->ntabs);
     }
@@ -723,16 +723,16 @@ enum status sessions_upgrade_restore_screen(struct sessions_wire_reader *r, stru
     }
     // A build before images were carried sent none, and one before the virtual images' pixels no
     // pixels.
-    struct sessions_image_slot *slots = nullptr;
+    struct vt_image_slot *slots = nullptr;
     size_t nslots = 0;
-    if (sessions_wire_left(&o) != 0) {
-        nslots = sessions_images_upgrade_restore(&s->images, &o, &slots);
+    if (vt_wire_left(&o) != 0) {
+        nslots = vt_images_upgrade_restore(&s->images, &o, &slots);
     }
-    if (sessions_wire_left(&o) != 0) {
-        sessions_images_upgrade_restore_pixels(&s->images, &o);
+    if (vt_wire_left(&o) != 0) {
+        vt_images_upgrade_restore_pixels(&s->images, &o);
     }
-    if (sessions_wire_left(&o) != 0) {
-        sessions_images_upgrade_restore_ids(&s->images, &o, slots, nslots);
+    if (vt_wire_left(&o) != 0) {
+        vt_images_upgrade_restore_ids(&s->images, &o, slots, nslots);
     }
     if (slots != nullptr) {
         ALLOC_DROP(s->a, slots, nslots);
@@ -753,28 +753,28 @@ enum status sessions_upgrade_restore_screen(struct sessions_wire_reader *r, stru
 
 void sessions_upgrade_save_layout(struct buf *w, const struct sessions_layout *l, sessions_cell_id lc) {
     const struct sessions_layout_cell *c = sessions_layout_get(l, lc);
-    sessions_wire_put_u32(w, (uint32_t)c->kind);
-    sessions_wire_put_u32(w, c->sx);
-    sessions_wire_put_u32(w, c->sy);
-    sessions_wire_put_u32(w, c->xoff);
-    sessions_wire_put_u32(w, c->yoff);
-    sessions_wire_put_u32(w, c->has_pane ? c->pane : UINT32_MAX);
-    sessions_wire_put_u32(w, (uint32_t)c->ncells);
+    vt_wire_put_u32(w, (uint32_t)c->kind);
+    vt_wire_put_u32(w, c->sx);
+    vt_wire_put_u32(w, c->sy);
+    vt_wire_put_u32(w, c->xoff);
+    vt_wire_put_u32(w, c->yoff);
+    vt_wire_put_u32(w, c->has_pane ? c->pane : UINT32_MAX);
+    vt_wire_put_u32(w, (uint32_t)c->ncells);
     for (size_t i = 0; i < c->ncells; i++) {
         sessions_upgrade_save_layout(w, l, c->cells[i]);
     }
 }
 
-enum status sessions_upgrade_restore_layout(struct sessions_core *core, struct sessions_wire_reader *r,
+enum status sessions_upgrade_restore_layout(struct sessions_core *core, struct vt_wire_reader *r,
                                             uint32_t tab, sessions_cell_id parent, uint32_t depth,
                                             sessions_cell_id *out, struct error *err) {
-    uint32_t kind = sessions_wire_get_u32(r);
-    uint32_t sx = sessions_wire_get_u32(r);
-    uint32_t sy = sessions_wire_get_u32(r);
-    uint32_t xoff = sessions_wire_get_u32(r);
-    uint32_t yoff = sessions_wire_get_u32(r);
-    uint32_t id = sessions_wire_get_u32(r);
-    uint32_t n = sessions_wire_get_u32(r);
+    uint32_t kind = vt_wire_get_u32(r);
+    uint32_t sx = vt_wire_get_u32(r);
+    uint32_t sy = vt_wire_get_u32(r);
+    uint32_t xoff = vt_wire_get_u32(r);
+    uint32_t yoff = vt_wire_get_u32(r);
+    uint32_t id = vt_wire_get_u32(r);
+    uint32_t n = vt_wire_get_u32(r);
     struct sessions_tab *t = sessions_core_tab(core, tab);
     if (r->error || depth > 100 || kind > (uint32_t)SESSIONS_LAYOUT_PANE || t == nullptr) {
         return upgr_fail(r, err, STR("a cell doesn't read"));
@@ -836,28 +836,28 @@ void sessions_client_record_drop(struct sessions_client_record *rec) {
 
 void sessions_client_record_write(const struct sessions_client_record *rec, struct buf *o) {
 #ifdef _WIN32
-    sessions_wire_put_data(o, buf_str(&rec->peer));
-    sessions_wire_put_u32(o, rec->has_tty ? 1u : 0u);
+    vt_wire_put_data(o, buf_str(&rec->peer));
+    vt_wire_put_u32(o, rec->has_tty ? 1u : 0u);
     if (rec->has_tty) {
-        sessions_wire_put_data(o, buf_str(&rec->tty));
+        vt_wire_put_data(o, buf_str(&rec->tty));
     }
 #else
-    sessions_wire_put_u32(o, rec->peer_fd);
-    sessions_wire_put_u32(o, rec->has_tty_fd ? 1u : 0u);
+    vt_wire_put_u32(o, rec->peer_fd);
+    vt_wire_put_u32(o, rec->has_tty_fd ? 1u : 0u);
     if (rec->has_tty_fd) {
-        sessions_wire_put_u32(o, rec->tty_fd);
+        vt_wire_put_u32(o, rec->tty_fd);
     }
-    sessions_wire_put_u32(o, rec->has_out_fd ? 1u : 0u);
+    vt_wire_put_u32(o, rec->has_out_fd ? 1u : 0u);
     if (rec->has_out_fd) {
-        sessions_wire_put_u32(o, rec->out_fd);
+        vt_wire_put_u32(o, rec->out_fd);
     }
 #endif
-    sessions_wire_put_u64(o, rec->flags);
-    sessions_wire_put_u32(o, rec->pid);
+    vt_wire_put_u64(o, rec->flags);
+    vt_wire_put_u32(o, rec->pid);
     upgr_put_buf(o, &rec->term_name, rec->has_term_name);
-    sessions_wire_put_u32(o, rec->term_features);
+    vt_wire_put_u32(o, rec->term_features);
     upgr_put_buf(o, &rec->term_type, rec->has_term_type);
-    sessions_wire_put_u32(o, (uint32_t)rec->term_caps.len);
+    vt_wire_put_u32(o, (uint32_t)rec->term_caps.len);
     for (size_t i = 0; i < rec->term_caps.len; i++) {
         upgr_put_buf(o, &rec->term_caps.items[i], true);
     }
@@ -866,141 +866,141 @@ void sessions_client_record_write(const struct sessions_client_record *rec, stru
     sessions_upgrade_save_environ(o, rec->environment);
     sessions_wire_put_time(o, rec->has_created, rec->created);
     sessions_wire_put_time(o, rec->has_activity, rec->activity);
-    sessions_wire_put_u32(o, rec->sx);
-    sessions_wire_put_u32(o, rec->sy);
-    sessions_wire_put_u32(o, rec->xpixel);
-    sessions_wire_put_u32(o, rec->ypixel);
-    sessions_wire_put_u32(o, rec->theme);
-    sessions_wire_put_u32(o, rec->session);
-    sessions_wire_put_u32(o, rec->last_session);
-    sessions_wire_put_u32(o, rec->pause_age);
+    vt_wire_put_u32(o, rec->sx);
+    vt_wire_put_u32(o, rec->sy);
+    vt_wire_put_u32(o, rec->xpixel);
+    vt_wire_put_u32(o, rec->ypixel);
+    vt_wire_put_u32(o, rec->theme);
+    vt_wire_put_u32(o, rec->session);
+    vt_wire_put_u32(o, rec->last_session);
+    vt_wire_put_u32(o, rec->pause_age);
     // Control mode's own record would follow: no control clients in the world.
-    sessions_wire_put_u32(o, rec->has_control ? 1u : 0u);
+    vt_wire_put_u32(o, rec->has_control ? 1u : 0u);
     // Written one up so an older writer's zero reads as unknown.
-    sessions_wire_put_u32(o, (uint32_t)rec->fg + 1u);
-    sessions_wire_put_u32(o, (uint32_t)rec->bg + 1u);
-    sessions_wire_put_u32(o, rec->id);
+    vt_wire_put_u32(o, (uint32_t)rec->fg + 1u);
+    vt_wire_put_u32(o, (uint32_t)rec->bg + 1u);
+    vt_wire_put_u32(o, rec->id);
 }
 
-static void upgr_get_buf(struct sessions_wire_reader *r, struct buf *b, bool *has) {
+static void upgr_get_buf(struct vt_wire_reader *r, struct buf *b, bool *has) {
     str s;
-    *has = sessions_wire_get_str(r, &s);
+    *has = vt_wire_get_str(r, &s);
     buf_clear(b);
     if (*has) {
         buf_put(b, s);
     }
 }
 
-bool sessions_client_record_read(struct sessions_wire_reader *o, struct sessions_client_record *rec) {
+bool sessions_client_record_read(struct vt_wire_reader *o, struct sessions_client_record *rec) {
 #ifdef _WIN32
-    buf_put(&rec->peer, sessions_wire_get_data(o));
-    rec->has_tty = sessions_wire_get_u32(o) != 0;
+    buf_put(&rec->peer, vt_wire_get_data(o));
+    rec->has_tty = vt_wire_get_u32(o) != 0;
     if (rec->has_tty) {
-        buf_put(&rec->tty, sessions_wire_get_data(o));
+        buf_put(&rec->tty, vt_wire_get_data(o));
     }
 #else
-    rec->peer_fd = sessions_wire_get_u32(o);
-    rec->has_tty_fd = sessions_wire_get_u32(o) != 0;
+    rec->peer_fd = vt_wire_get_u32(o);
+    rec->has_tty_fd = vt_wire_get_u32(o) != 0;
     if (rec->has_tty_fd) {
-        rec->tty_fd = sessions_wire_get_u32(o);
+        rec->tty_fd = vt_wire_get_u32(o);
     }
-    rec->has_out_fd = sessions_wire_get_u32(o) != 0;
+    rec->has_out_fd = vt_wire_get_u32(o) != 0;
     if (rec->has_out_fd) {
-        rec->out_fd = sessions_wire_get_u32(o);
+        rec->out_fd = vt_wire_get_u32(o);
     }
 #endif
-    rec->flags = sessions_wire_get_u64(o);
-    rec->pid = sessions_wire_get_u32(o);
+    rec->flags = vt_wire_get_u64(o);
+    rec->pid = vt_wire_get_u32(o);
     upgr_get_buf(o, &rec->term_name, &rec->has_term_name);
-    rec->term_features = sessions_wire_get_u32(o);
+    rec->term_features = vt_wire_get_u32(o);
     upgr_get_buf(o, &rec->term_type, &rec->has_term_type);
-    uint32_t ncaps = sessions_wire_get_u32(o);
+    uint32_t ncaps = vt_wire_get_u32(o);
     if (!upgr_count_ok(o, ncaps)) {
         return false;
     }
     for (uint32_t i = 0; i < ncaps && !o->error; i++) {
         str cap = STR("");
-        (void)sessions_wire_get_str(o, &cap);
+        (void)vt_wire_get_str(o, &cap);
         platform_buf_list_push(&rec->term_caps, cap);
     }
     upgr_get_buf(o, &rec->ttyname, &rec->has_ttyname);
     upgr_get_buf(o, &rec->cwd, &rec->has_cwd);
-    struct sessions_wire_reader env = sessions_wire_get_obj(o);
-    uint32_t n = sessions_wire_get_u32(&env);
+    struct vt_wire_reader env = vt_wire_get_obj(o);
+    uint32_t n = vt_wire_get_u32(&env);
     if (!upgr_read_entries(&env, n, rec->environment)) {
         o->error = true;
         return false;
     }
     rec->has_created = sessions_wire_get_time(o, &rec->created);
     rec->has_activity = sessions_wire_get_time(o, &rec->activity);
-    rec->sx = sessions_wire_get_u32(o);
-    rec->sy = sessions_wire_get_u32(o);
-    rec->xpixel = sessions_wire_get_u32(o);
-    rec->ypixel = sessions_wire_get_u32(o);
-    rec->theme = sessions_wire_get_u32(o);
-    rec->session = sessions_wire_get_u32(o);
-    rec->last_session = sessions_wire_get_u32(o);
-    rec->pause_age = sessions_wire_get_u32(o);
-    if (sessions_wire_get_u32(o) != 0) {
+    rec->sx = vt_wire_get_u32(o);
+    rec->sy = vt_wire_get_u32(o);
+    rec->xpixel = vt_wire_get_u32(o);
+    rec->ypixel = vt_wire_get_u32(o);
+    rec->theme = vt_wire_get_u32(o);
+    rec->session = vt_wire_get_u32(o);
+    rec->last_session = vt_wire_get_u32(o);
+    rec->pause_age = vt_wire_get_u32(o);
+    if (vt_wire_get_u32(o) != 0) {
         // Control mode is not in the world: a control client's record can't be read past, so the
         // move fails rather than misread what follows.
         o->error = true;
         return false;
     }
-    rec->fg = (int32_t)(sessions_wire_get_u32(o) - 1u);
-    rec->bg = (int32_t)(sessions_wire_get_u32(o) - 1u);
-    rec->id = sessions_wire_get_u32(o);
+    rec->fg = (int32_t)(vt_wire_get_u32(o) - 1u);
+    rec->bg = (int32_t)(vt_wire_get_u32(o) - 1u);
+    rec->id = vt_wire_get_u32(o);
     return !o->error;
 }
 
-bool sessions_upgrade_skip_panel(struct sessions_wire_reader *o) {
-    if (sessions_wire_left(o) == 0 || sessions_wire_get_u32(o) == 0) {
+bool sessions_upgrade_skip_panel(struct vt_wire_reader *o) {
+    if (vt_wire_left(o) == 0 || vt_wire_get_u32(o) == 0) {
         return !o->error;
     }
     // Source pane, tabs, top, choice, focused; the generation and the title.
     for (size_t i = 0; i < 5; i++) {
-        (void)sessions_wire_get_u32(o);
+        (void)vt_wire_get_u32(o);
     }
     str s;
-    (void)sessions_wire_get_str(o, &s);
-    (void)sessions_wire_get_str(o, &s);
-    uint32_t count = sessions_wire_get_u32(o);
+    (void)vt_wire_get_str(o, &s);
+    (void)vt_wire_get_str(o, &s);
+    uint32_t count = vt_wire_get_u32(o);
     if (!upgr_count_ok(o, count)) {
         return false;
     }
     for (uint32_t i = 0; i < count && !o->error; i++) {
-        (void)sessions_wire_get_str(o, &s);
-        if (sessions_wire_get_u32(o) != 0) {
+        (void)vt_wire_get_str(o, &s);
+        if (vt_wire_get_u32(o) != 0) {
             platform_key_code key;
             (void)upgr_get_key(o, &key);
         }
-        (void)sessions_wire_get_str(o, &s);
-        (void)sessions_wire_get_str(o, &s);
+        (void)vt_wire_get_str(o, &s);
+        (void)vt_wire_get_str(o, &s);
     }
     return !o->error;
 }
 
 // enum client_theme's numbers as the record carries them.
-static uint32_t upgr_theme_number(enum sessions_theme t) {
+static uint32_t upgr_theme_number(enum vt_theme t) {
     switch (t) {
-    case SESSIONS_THEME_UNKNOWN:
+    case VT_THEME_UNKNOWN:
         return 0;
-    case SESSIONS_THEME_LIGHT:
+    case VT_THEME_LIGHT:
         return 1;
-    case SESSIONS_THEME_DARK:
+    case VT_THEME_DARK:
         return 2;
     }
     return 0;
 }
 
-static enum sessions_theme upgr_theme_from_number(uint32_t n) {
+static enum vt_theme upgr_theme_from_number(uint32_t n) {
     if (n == 1) {
-        return SESSIONS_THEME_LIGHT;
+        return VT_THEME_LIGHT;
     }
     if (n == 2) {
-        return SESSIONS_THEME_DARK;
+        return VT_THEME_DARK;
     }
-    return SESSIONS_THEME_UNKNOWN;
+    return VT_THEME_UNKNOWN;
 }
 
 // The new build's process, opened to copy handles into.
@@ -1374,14 +1374,14 @@ bool sessions_upgrade_busy(const struct sessions_core *core, struct buf *why) {
     }
     // Panes first: a client running a command is often the one asking for the status, and would
     // hide what holds the move.
-    for (size_t i = 0; i < sessions_map_count(&core->panes); i++) {
-        const struct sessions_core_pane_entry *e = sessions_map_at(&core->panes, i);
+    for (size_t i = 0; i < vt_map_count(&core->panes); i++) {
+        const struct sessions_core_pane_entry *e = vt_map_at(&core->panes, i);
         if (upgr_pane_busy(core, e->pane, why)) {
             return true;
         }
     }
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         struct sessions_upgrade_client_facts f = upgr_client_facts(core, e->id);
         if (sessions_upgrade_client_busy(&f, why)) {
             return true;
@@ -1567,15 +1567,15 @@ STATUS static enum status upgr_export_pty(struct sessions_core *core, const stru
         return status_failed;
     }
 #ifdef _WIN32
-    sessions_wire_put_u64(o, h.signal);
-    sessions_wire_put_u64(o, h.reference);
-    sessions_wire_put_u64(o, h.conhost);
-    sessions_wire_put_u64(o, h.input);
-    sessions_wire_put_u64(o, h.output);
-    sessions_wire_put_u64(o, h.process);
-    sessions_wire_put_u32(o, h.pid);
+    vt_wire_put_u64(o, h.signal);
+    vt_wire_put_u64(o, h.reference);
+    vt_wire_put_u64(o, h.conhost);
+    vt_wire_put_u64(o, h.input);
+    vt_wire_put_u64(o, h.output);
+    vt_wire_put_u64(o, h.process);
+    vt_wire_put_u32(o, h.pid);
 #else
-    sessions_wire_put_u32(o, (uint32_t)h.input);
+    vt_wire_put_u32(o, (uint32_t)h.input);
     sessions_handover_keep_fd(core->a, &core->restore->handover, (int32_t)h.input);
 #endif
     return status_ok;
@@ -1590,46 +1590,46 @@ STATUS static enum status upgr_export_pty(struct sessions_core *core, const stru
 void sessions_upgrade_save_native(struct buf *o, const struct sessions_pane *wp) {
     uint32_t flags = (wp->native ? UPGR_NATIVE : 0) | (wp->native_running ? UPGR_NATIVE_RUNNING : 0) |
                      (wp->has_native_client ? UPGR_NATIVE_CLIENT : 0) | (wp->native_title_set ? UPGR_NATIVE_TITLE : 0);
-    sessions_wire_put_u32(o, flags);
-    sessions_wire_put_u32(o, wp->native_client);
+    vt_wire_put_u32(o, flags);
+    vt_wire_put_u32(o, wp->native_client);
     const struct sessions_native_images *ims = &wp->native_images;
-    sessions_wire_put_u32(o, (uint32_t)ims->len);
+    vt_wire_put_u32(o, (uint32_t)ims->len);
     for (size_t i = 0; i < ims->len; i++) {
         const struct sessions_native_image *im = &ims->items[i];
-        sessions_wire_put_u32(o, im->id);
-        sessions_wire_put_u32(o, im->width);
-        sessions_wire_put_u32(o, im->height);
-        sessions_wire_put_u32(o, im->cols);
-        sessions_wire_put_u32(o, im->rows);
-        sessions_wire_put_u32(o, im->bpp);
-        sessions_wire_put_data(o, buf_str(&im->pixels));
+        vt_wire_put_u32(o, im->id);
+        vt_wire_put_u32(o, im->width);
+        vt_wire_put_u32(o, im->height);
+        vt_wire_put_u32(o, im->cols);
+        vt_wire_put_u32(o, im->rows);
+        vt_wire_put_u32(o, im->bpp);
+        vt_wire_put_data(o, buf_str(&im->pixels));
     }
 }
 
-bool sessions_upgrade_restore_native(struct sessions_core *core, struct sessions_wire_reader *o, uint32_t pane) {
-    if (sessions_wire_left(o) < 4) {
+bool sessions_upgrade_restore_native(struct sessions_core *core, struct vt_wire_reader *o, uint32_t pane) {
+    if (vt_wire_left(o) < 4) {
         return true;
     }
     struct sessions_pane *wp = sessions_core_pane(core, pane);
-    uint32_t flags = sessions_wire_get_u32(o);
+    uint32_t flags = vt_wire_get_u32(o);
     wp->native = (flags & UPGR_NATIVE) != 0;
     wp->native_running = (flags & UPGR_NATIVE_RUNNING) != 0;
     wp->has_native_client = (flags & UPGR_NATIVE_CLIENT) != 0;
     wp->native_title_set = (flags & UPGR_NATIVE_TITLE) != 0;
-    wp->native_client = sessions_wire_get_u32(o);
-    uint32_t n = sessions_wire_get_u32(o);
+    wp->native_client = vt_wire_get_u32(o);
+    uint32_t n = vt_wire_get_u32(o);
     if (!upgr_count_ok(o, n)) {
         return false;
     }
     for (uint32_t i = 0; i < n && !o->error; i++) {
         struct lang_image_store store = {0};
-        store.id = sessions_wire_get_u32(o);
-        store.width = sessions_wire_get_u32(o);
-        store.height = sessions_wire_get_u32(o);
-        store.cols = sessions_wire_get_u32(o);
-        store.rows = sessions_wire_get_u32(o);
-        store.format = sessions_wire_get_u32(o) == 3 ? lang_pixel_format_rgb : lang_pixel_format_rgba;
-        store.pixels = sessions_wire_get_data(o);
+        store.id = vt_wire_get_u32(o);
+        store.width = vt_wire_get_u32(o);
+        store.height = vt_wire_get_u32(o);
+        store.cols = vt_wire_get_u32(o);
+        store.rows = vt_wire_get_u32(o);
+        store.format = vt_wire_get_u32(o) == 3 ? lang_pixel_format_rgb : lang_pixel_format_rgba;
+        store.pixels = vt_wire_get_data(o);
         str why = STR("");
         if (!o->error && !sessions_native_image_store(core->a, &wp->native_images, &store, &why)) {
             sessions_log_debug("upgrade: %%%u's picture %u isn't kept: %.*s", pane, store.id, (int)why.len, why.ptr);
@@ -1650,48 +1650,48 @@ STATUS static enum status upgr_save_pane(struct sessions_core *core, struct sess
     }
     struct buf o;
     buf_init(&o, core->a);
-    sessions_wire_put_u32(&o, pane);
-    sessions_wire_put_u32(&o, wp->sx);
-    sessions_wire_put_u32(&o, wp->sy);
-    sessions_wire_put_u32(&o, wp->xoff);
-    sessions_wire_put_u32(&o, wp->yoff);
-    sessions_wire_put_u32(&o, wp->flags);
-    sessions_wire_put_u32(&o, (uint32_t)wp->nwords);
+    vt_wire_put_u32(&o, pane);
+    vt_wire_put_u32(&o, wp->sx);
+    vt_wire_put_u32(&o, wp->sy);
+    vt_wire_put_u32(&o, wp->xoff);
+    vt_wire_put_u32(&o, wp->yoff);
+    vt_wire_put_u32(&o, wp->flags);
+    vt_wire_put_u32(&o, (uint32_t)wp->nwords);
     for (size_t i = 0; i < wp->nwords; i++) {
         upgr_put_buf(&o, &wp->words[i], true);
     }
     upgr_put_buf(&o, &wp->shell, wp->has_shell);
     upgr_put_buf(&o, &wp->cwd, wp->has_cwd);
-    sessions_wire_put_u32(&o, wp->has_pid ? wp->pid : 0);
+    vt_wire_put_u32(&o, wp->has_pid ? wp->pid : 0);
     upgr_put_buf(&o, &wp->tty, true);
-    sessions_wire_put_u32(&o, sessions_upgrade_status_raw(wp->status));
+    vt_wire_put_u32(&o, sessions_upgrade_status_raw(wp->status));
     sessions_wire_put_time(&o, wp->has_dead_time, wp->dead_time);
     sessions_options_upgrade_save(core, (struct sessions_place){SESSIONS_PLACE_PANE, pane}, &o);
     sessions_upgrade_save_palette(&o, &wp->palette);
     sessions_upgrade_save_screen(&o, &wp->base);
 
-    sessions_wire_put_u32(&o, wp->pty != nullptr ? 1u : 0u);
+    vt_wire_put_u32(&o, wp->pty != nullptr ? 1u : 0u);
     if (wp->pty != nullptr && upgr_export_pty(core, wp, &o, err) != status_ok) {
         buf_drop(&o);
         return status_failed;
     }
     if (wp->input != nullptr) {
-        sessions_wire_put_u32(&o, 1);
-        sessions_input_handover_save(wp->input, &o, wp->base.hyperlinks);
+        vt_wire_put_u32(&o, 1);
+        vt_input_handover_save(wp->input, &o, wp->base.hyperlinks);
     } else {
-        sessions_wire_put_u32(&o, 0);
+        vt_wire_put_u32(&o, 0);
     }
     sessions_copy_upgrade_save(core, &o, pane);
     // Last, so a build that doesn't know it ignores it (ATT-37).
-    sessions_wire_put_u32(&o, wp->at_spare_row);
+    vt_wire_put_u32(&o, wp->at_spare_row);
     // What the program hasn't been given yet, for the build that reads the terminal next to give
     // it first (TMUX-292).
-    sessions_wire_put_data(&o, upgr_bytes_view(st->unsent, st->nunsent, pane));
+    vt_wire_put_data(&o, upgr_bytes_view(st->unsent, st->nunsent, pane));
     // Its program's start environment (what -e gave it), for the move's respawn.
     upgr_put_entries(&o, wp->start_environment);
     // A native pane's state and its program's pictures (ORD-490); its connection is a client's.
     sessions_upgrade_save_native(&o, wp);
-    sessions_wire_put_obj(w, &o);
+    vt_wire_put_obj(w, &o);
     buf_drop(&o);
     return status_ok;
 }
@@ -1724,14 +1724,14 @@ static void upgr_set_text(struct buf *b, bool *has, bool present, str value) {
 }
 
 // The first fields of a pane's record after its number: its size, place, flags, program and status.
-static bool upgr_read_pane_head(struct sessions_core *core, struct sessions_wire_reader *o, uint32_t pane,
+static bool upgr_read_pane_head(struct sessions_core *core, struct vt_wire_reader *o, uint32_t pane,
                                 bool moved) {
-    uint32_t sx = sessions_wire_get_u32(o);
-    uint32_t sy = sessions_wire_get_u32(o);
-    uint32_t xoff = sessions_wire_get_u32(o);
-    uint32_t yoff = sessions_wire_get_u32(o);
-    uint32_t flags = sessions_wire_get_u32(o);
-    uint32_t argc = sessions_wire_get_u32(o);
+    uint32_t sx = vt_wire_get_u32(o);
+    uint32_t sy = vt_wire_get_u32(o);
+    uint32_t xoff = vt_wire_get_u32(o);
+    uint32_t yoff = vt_wire_get_u32(o);
+    uint32_t flags = vt_wire_get_u32(o);
+    uint32_t argc = vt_wire_get_u32(o);
     if (!upgr_count_ok(o, argc)) {
         return false;
     }
@@ -1751,17 +1751,17 @@ static bool upgr_read_pane_head(struct sessions_core *core, struct sessions_wire
     platform_buf_list_init(&words, core->a);
     for (uint32_t i = 0; i < argc && !o->error; i++) {
         str word = STR("");
-        (void)sessions_wire_get_str(o, &word);
+        (void)vt_wire_get_str(o, &word);
         platform_buf_list_push(&words, word);
     }
     str shell;
     str cwd;
     str tty;
-    bool has_shell = sessions_wire_get_str(o, &shell);
-    bool has_cwd = sessions_wire_get_str(o, &cwd);
-    uint32_t pid = sessions_wire_get_u32(o);
-    bool has_tty = sessions_wire_get_str(o, &tty);
-    uint32_t status = sessions_wire_get_u32(o);
+    bool has_shell = vt_wire_get_str(o, &shell);
+    bool has_cwd = vt_wire_get_str(o, &cwd);
+    uint32_t pid = vt_wire_get_u32(o);
+    bool has_tty = vt_wire_get_str(o, &tty);
+    uint32_t status = vt_wire_get_u32(o);
     int64_t dead_time = 0;
     bool has_dead_time = sessions_wire_get_time(o, &dead_time);
     if (o->error) {
@@ -1785,7 +1785,7 @@ static bool upgr_read_pane_head(struct sessions_core *core, struct sessions_wire
 }
 
 // The pane's screen from the record, made at its size.
-STATUS static enum status upgr_read_pane_screen(struct sessions_core *core, struct sessions_wire_reader *o, uint32_t pane,
+STATUS static enum status upgr_read_pane_screen(struct sessions_core *core, struct vt_wire_reader *o, uint32_t pane,
                                          struct error *err) {
     struct sessions_pane *wp = sessions_core_pane(core, pane);
     if (sessions_upgrade_restore_palette(o, &wp->palette, err) != status_ok) {
@@ -1793,47 +1793,47 @@ STATUS static enum status upgr_read_pane_screen(struct sessions_core *core, stru
     }
     // The screen was made at the tab's size; make it the pane's. The grid restored into it brings
     // its own history limit.
-    struct sessions_screen base;
-    sessions_screen_init(&base, wp->a, wp->sx, wp->sy, 0);
+    struct vt_screen base;
+    vt_screen_init(&base, wp->a, wp->sx, wp->sy, 0);
     base.hidden_text = wp->base.hidden_text;
     base.nhidden_text = wp->base.nhidden_text;
     wp->base.hidden_text = nullptr;
     wp->base.nhidden_text = 0;
     if (sessions_upgrade_restore_screen(o, &base, err) != status_ok) {
-        sessions_screen_drop(&base);
+        vt_screen_drop(&base);
         return UPGR_PREFIX(err, "pane %%%u's screen", pane);
     }
     // A build before exit 75's relaunch didn't keep whether it drew.
-    if (!sessions_screen_is_blank(&base)) {
+    if (!vt_screen_is_blank(&base)) {
         wp->flags |= SESSIONS_PANE_DREW;
     }
     if (base.grid.sx != wp->sx || base.grid.sy != wp->sy) {
         o->error = true;
         error_set(err, "pane %%%u's screen is %ux%u, not its %ux%u", pane, base.grid.sx, base.grid.sy, wp->sx,
                   wp->sy);
-        sessions_screen_drop(&base);
+        vt_screen_drop(&base);
         return status_failed;
     }
-    sessions_screen_drop(&wp->base);
+    vt_screen_drop(&wp->base);
     wp->base = base;
     return status_ok;
 }
 
 // The pane's terminal the old build handed over, not read until resumed.
-STATUS static enum status upgr_read_pane_pty(struct sessions_core *core, struct sessions_wire_reader *o, uint32_t pane,
+STATUS static enum status upgr_read_pane_pty(struct sessions_core *core, struct vt_wire_reader *o, uint32_t pane,
                                       struct error *err) {
     struct platform_pty_handoff h = {0};
 #ifdef _WIN32
-    h.signal = sessions_wire_get_u64(o);
-    h.reference = sessions_wire_get_u64(o);
-    h.conhost = sessions_wire_get_u64(o);
-    h.input = sessions_wire_get_u64(o);
-    h.output = sessions_wire_get_u64(o);
-    h.process = sessions_wire_get_u64(o);
-    h.pid = sessions_wire_get_u32(o);
+    h.signal = vt_wire_get_u64(o);
+    h.reference = vt_wire_get_u64(o);
+    h.conhost = vt_wire_get_u64(o);
+    h.input = vt_wire_get_u64(o);
+    h.output = vt_wire_get_u64(o);
+    h.process = vt_wire_get_u64(o);
+    h.pid = vt_wire_get_u32(o);
 #else
     // Inherited at the same number; not read until the old server goes.
-    h.input = sessions_wire_get_u32(o);
+    h.input = vt_wire_get_u32(o);
     h.pid = sessions_core_pane(core, pane)->pid;
 #endif
     if (o->error) {
@@ -1854,11 +1854,11 @@ STATUS static enum status upgr_read_pane_pty(struct sessions_core *core, struct 
 }
 
 // The pane's parser from its object.
-STATUS static enum status upgr_read_pane_input(struct sessions_core *core, struct sessions_wire_reader *o, uint32_t pane,
+STATUS static enum status upgr_read_pane_input(struct sessions_core *core, struct vt_wire_reader *o, uint32_t pane,
                                         struct error *err) {
     struct sessions_pane *wp = sessions_core_pane(core, pane);
-    struct sessions_input_parser *parser = sessions_input_parser_new(core, pane);
-    sessions_input_handover_restore(parser, o, wp->base.hyperlinks);
+    struct vt_input_parser *parser = sessions_input_parser_new(core, pane);
+    vt_input_handover_restore(parser, o, wp->base.hyperlinks);
     if (o->error) {
         sessions_input_parser_free(core->a, parser);
         error_set(err, "pane %%%u's parser: " SESSIONS_HANDOVER_SHORT, pane);
@@ -1874,7 +1874,7 @@ STATUS static enum status upgr_read_pane_input(struct sessions_core *core, struc
 // What follows the parser: copy mode, the spare-space row, what the program wasn't given, its start
 // environment; each but copy mode missing from an older build's record.
 STATUS static enum status upgr_read_pane_tail(struct sessions_core *core, struct sessions_upgrade_state *st,
-                                       struct sessions_wire_reader *o, uint32_t pane, struct error *err) {
+                                       struct vt_wire_reader *o, uint32_t pane, struct error *err) {
     struct sessions_copy_pending *pending = nullptr;
     if (!sessions_copy_upgrade_read(core, o, pane, &pending)) {
         error_set(err, "pane %%%u's copy mode: " SESSIONS_HANDOVER_SHORT, pane);
@@ -1884,19 +1884,19 @@ STATUS static enum status upgr_read_pane_tail(struct sessions_core *core, struct
         upgr_copy_put(st, pane, pending);
     }
     // A spare-space request, which a build before ATT-37 didn't write.
-    uint32_t spare = sessions_wire_left(o) >= 4 ? sessions_wire_get_u32(o) : UINT32_MAX;
+    uint32_t spare = vt_wire_left(o) >= 4 ? vt_wire_get_u32(o) : UINT32_MAX;
     sessions_core_pane(core, pane)->at_spare_row = spare;
     // What the program hasn't been given yet; none before TMUX-292.
-    if (sessions_wire_left(o) >= 4) {
-        str data = sessions_wire_get_data(o);
+    if (vt_wire_left(o) >= 4) {
+        str data = vt_wire_get_data(o);
         if (!o->error && data.len != 0) {
             upgr_bytes_put(st->a, &st->inputs, &st->ninputs, &st->inputs_cap, pane, data);
         }
     }
     // Its program's start environment; none before TMUX-299.
     struct sessions_environment *env = sessions_environment_new(core->a);
-    if (sessions_wire_left(o) >= 4) {
-        uint32_t n = sessions_wire_get_u32(o);
+    if (vt_wire_left(o) >= 4) {
+        uint32_t n = vt_wire_get_u32(o);
         if (!upgr_read_entries(o, n, env)) {
             sessions_environment_free(core->a, env);
             error_set(err, "pane %%%u's start environment: " SESSIONS_HANDOVER_SHORT, pane);
@@ -1923,13 +1923,13 @@ STATUS static enum status upgr_read_pane_tail(struct sessions_core *core, struct
 // from another server keeps the place it was given here and none of that server's options or pane
 // flags; its screen and size are the old server's until it is resized.
 STATUS static enum status upgr_read_pane(struct sessions_core *core, struct sessions_upgrade_state *st,
-                                  struct sessions_wire_reader *o, uint32_t pane, bool moved, struct error *err) {
+                                  struct vt_wire_reader *o, uint32_t pane, bool moved, struct error *err) {
     if (!upgr_read_pane_head(core, o, pane, moved)) {
         error_set(err, "pane %%%u: " SESSIONS_HANDOVER_SHORT, pane);
         return status_failed;
     }
     if (moved) {
-        (void)sessions_wire_get_obj(o);
+        (void)vt_wire_get_obj(o);
     } else if (sessions_options_upgrade_restore(core, (struct sessions_place){SESSIONS_PLACE_PANE, pane}, o, err) !=
                status_ok) {
         return UPGR_PREFIX(err, "pane %%%u's options", pane);
@@ -1937,10 +1937,10 @@ STATUS static enum status upgr_read_pane(struct sessions_core *core, struct sess
     if (upgr_read_pane_screen(core, o, pane, err) != status_ok) {
         return status_failed;
     }
-    if (sessions_wire_get_u32(o) != 0 && upgr_read_pane_pty(core, o, pane, err) != status_ok) {
+    if (vt_wire_get_u32(o) != 0 && upgr_read_pane_pty(core, o, pane, err) != status_ok) {
         return status_failed;
     }
-    if (sessions_wire_get_u32(o) != 0 && upgr_read_pane_input(core, o, pane, err) != status_ok) {
+    if (vt_wire_get_u32(o) != 0 && upgr_read_pane_input(core, o, pane, err) != status_ok) {
         return status_failed;
     }
     return upgr_read_pane_tail(core, st, o, pane, err);
@@ -1948,9 +1948,9 @@ STATUS static enum status upgr_read_pane(struct sessions_core *core, struct sess
 
 // upgrade_restore_pane: a pane with the number it had, in tab.
 STATUS static enum status upgr_restore_pane(struct sessions_core *core, struct sessions_upgrade_state *st,
-                                     struct sessions_wire_reader *r, uint32_t tab, struct error *err) {
-    struct sessions_wire_reader o = sessions_wire_get_obj(r);
-    uint32_t id = sessions_wire_get_u32(&o);
+                                     struct vt_wire_reader *r, uint32_t tab, struct error *err) {
+    struct vt_wire_reader o = vt_wire_get_obj(r);
+    uint32_t id = vt_wire_get_u32(&o);
     if (o.error || sessions_core_pane(core, id) != nullptr) {
         return upgr_fail(r, err, STR("a pane doesn't read, or its number is taken"));
     }
@@ -1975,22 +1975,22 @@ STATUS static enum status upgr_save_window(struct sessions_core *core, struct se
     const struct sessions_tab *t = sessions_core_tab(core, tab);
     struct buf o;
     buf_init(&o, core->a);
-    sessions_wire_put_u32(&o, tab);
+    vt_wire_put_u32(&o, tab);
     upgr_put_buf(&o, &t->name, true);
-    sessions_wire_put_u32(&o, t->flags & ~(SESSIONS_TAB_ZOOMED | SESSIONS_TAB_WASZOOMED | SESSIONS_TAB_RESIZE));
-    sessions_wire_put_u32(&o, sessions_tab_zoomed(t) ? 1u : 0u);
-    sessions_wire_put_u32(&o, t->sx);
-    sessions_wire_put_u32(&o, t->sy);
-    sessions_wire_put_u32(&o, t->manual_sx);
-    sessions_wire_put_u32(&o, t->manual_sy);
-    sessions_wire_put_u32(&o, t->xpixel);
-    sessions_wire_put_u32(&o, t->ypixel);
+    vt_wire_put_u32(&o, t->flags & ~(SESSIONS_TAB_ZOOMED | SESSIONS_TAB_WASZOOMED | SESSIONS_TAB_RESIZE));
+    vt_wire_put_u32(&o, sessions_tab_zoomed(t) ? 1u : 0u);
+    vt_wire_put_u32(&o, t->sx);
+    vt_wire_put_u32(&o, t->sy);
+    vt_wire_put_u32(&o, t->manual_sx);
+    vt_wire_put_u32(&o, t->manual_sy);
+    vt_wire_put_u32(&o, t->xpixel);
+    vt_wire_put_u32(&o, t->ypixel);
     sessions_wire_put_time(&o, true, t->activity);
     sessions_wire_put_time(&o, true, t->created);
     sessions_wire_put_time(&o, t->has_name_time, t->has_name_time ? upgr_wall_from_timer(t->name_time) : 0);
     sessions_options_upgrade_save(core, (struct sessions_place){SESSIONS_PLACE_TAB, tab}, &o);
     struct sessions_id_list panes = sessions_id_list_copy(core->a, &t->panes);
-    sessions_wire_put_u32(&o, (uint32_t)panes.len);
+    vt_wire_put_u32(&o, (uint32_t)panes.len);
     for (size_t i = 0; i < panes.len; i++) {
         if (upgr_save_pane(core, st, &o, panes.items[i], err) != status_ok) {
             sessions_id_list_drop(core->a, &panes);
@@ -2004,23 +2004,23 @@ STATUS static enum status upgr_save_window(struct sessions_core *core, struct se
     if (root != SESSIONS_NO_CELL) {
         sessions_upgrade_save_layout(&o, &t->layout, root);
     }
-    sessions_wire_put_u32(&o, t->has_active ? t->active : UINT32_MAX);
-    sessions_wire_put_u32(&o, (uint32_t)t->last_panes.len);
+    vt_wire_put_u32(&o, t->has_active ? t->active : UINT32_MAX);
+    vt_wire_put_u32(&o, (uint32_t)t->last_panes.len);
     for (size_t i = 0; i < t->last_panes.len; i++) {
-        sessions_wire_put_u32(&o, t->last_panes.items[i]);
+        vt_wire_put_u32(&o, t->last_panes.items[i]);
     }
-    sessions_wire_put_obj(w, &o);
+    vt_wire_put_obj(w, &o);
     buf_drop(&o);
     return status_ok;
 }
 
 // A restored tab's fields after its size.
-static void upgr_read_tab_fields(struct sessions_core *core, struct sessions_wire_reader *o, uint32_t tab, str name,
+static void upgr_read_tab_fields(struct sessions_core *core, struct vt_wire_reader *o, uint32_t tab, str name,
                                  uint32_t flags) {
-    uint32_t manual_sx = sessions_wire_get_u32(o);
-    uint32_t manual_sy = sessions_wire_get_u32(o);
-    uint32_t xpixel = sessions_wire_get_u32(o);
-    uint32_t ypixel = sessions_wire_get_u32(o);
+    uint32_t manual_sx = vt_wire_get_u32(o);
+    uint32_t manual_sy = vt_wire_get_u32(o);
+    uint32_t xpixel = vt_wire_get_u32(o);
+    uint32_t ypixel = vt_wire_get_u32(o);
     int64_t activity = 0;
     int64_t created = 0;
     int64_t name_time = 0;
@@ -2047,9 +2047,9 @@ static void upgr_read_tab_fields(struct sessions_core *core, struct sessions_wir
 }
 
 // A restored tab's active pane, last-pane stack and zoom.
-static void upgr_read_tab_panes(struct sessions_core *core, struct sessions_wire_reader *o, uint32_t tab,
+static void upgr_read_tab_panes(struct sessions_core *core, struct vt_wire_reader *o, uint32_t tab,
                                 uint32_t zoomed) {
-    uint32_t want = sessions_wire_get_u32(o);
+    uint32_t want = vt_wire_get_u32(o);
     struct sessions_tab *t = sessions_core_tab(core, tab);
     const struct sessions_pane *wa = sessions_core_pane(core, want);
     if (wa != nullptr && wa->tab == tab) {
@@ -2059,12 +2059,12 @@ static void upgr_read_tab_panes(struct sessions_core *core, struct sessions_wire
         t->has_active = t->panes.len != 0;
         t->active = t->panes.len != 0 ? t->panes.items[0] : 0;
     }
-    uint32_t n = sessions_wire_get_u32(o);
+    uint32_t n = vt_wire_get_u32(o);
     if (!upgr_count_ok(o, n)) {
         return;
     }
     for (uint32_t i = 0; i < n && !o->error; i++) {
-        uint32_t p = sessions_wire_get_u32(o);
+        uint32_t p = vt_wire_get_u32(o);
         struct sessions_pane *wp = sessions_core_pane(core, p);
         bool ok = !(t->has_active && p == t->active) && wp != nullptr && wp->tab == tab &&
                   (wp->flags & SESSIONS_PANE_VISITED) == 0;
@@ -2081,15 +2081,15 @@ static void upgr_read_tab_panes(struct sessions_core *core, struct sessions_wire
 // upgrade_restore_window: a tab with the number it had, its panes, layout, active pane and last-pane
 // stack.
 STATUS static enum status upgr_restore_window(struct sessions_core *core, struct sessions_upgrade_state *st,
-                                       struct sessions_wire_reader *r, struct error *err) {
-    struct sessions_wire_reader o = sessions_wire_get_obj(r);
-    uint32_t id = sessions_wire_get_u32(&o);
+                                       struct vt_wire_reader *r, struct error *err) {
+    struct vt_wire_reader o = vt_wire_get_obj(r);
+    uint32_t id = vt_wire_get_u32(&o);
     str name = STR("");
-    (void)sessions_wire_get_str(&o, &name);
-    uint32_t flags = sessions_wire_get_u32(&o);
-    uint32_t zoomed = sessions_wire_get_u32(&o);
-    uint32_t sx = sessions_wire_get_u32(&o);
-    uint32_t sy = sessions_wire_get_u32(&o);
+    (void)vt_wire_get_str(&o, &name);
+    uint32_t flags = vt_wire_get_u32(&o);
+    uint32_t zoomed = vt_wire_get_u32(&o);
+    uint32_t sx = vt_wire_get_u32(&o);
+    uint32_t sy = vt_wire_get_u32(&o);
     if (o.error || sx == 0 || sy == 0 || sessions_core_tab(core, id) != nullptr) {
         return upgr_fail(r, err, STR("a tab doesn't read, or its number is taken"));
     }
@@ -2107,7 +2107,7 @@ STATUS static enum status upgr_restore_window(struct sessions_core *core, struct
     }
     sessions_tab_set_fill_character(core, tab);
 
-    uint32_t n = sessions_wire_get_u32(&o);
+    uint32_t n = vt_wire_get_u32(&o);
     if (!upgr_count_ok(&o, n)) {
         return upgr_fail(r, err, STR("a tab's panes don't read"));
     }
@@ -2144,54 +2144,54 @@ STATUS static enum status upgr_restore_window(struct sessions_core *core, struct
 static void upgr_save_session(const struct sessions_core *core, struct buf *w, const struct sessions_session *s) {
     struct buf o;
     buf_init(&o, core->a);
-    sessions_wire_put_u32(&o, s->id);
+    vt_wire_put_u32(&o, s->id);
     upgr_put_buf(&o, &s->name, true);
     upgr_put_buf(&o, &s->cwd, true);
     sessions_wire_put_time(&o, true, s->created);
     sessions_wire_put_time(&o, true, s->last_attached);
     sessions_wire_put_time(&o, true, s->activity);
     sessions_wire_put_time(&o, true, s->last_activity);
-    sessions_wire_put_u32(&o, s->flags);
+    vt_wire_put_u32(&o, s->flags);
     sessions_options_upgrade_save(core, (struct sessions_place){SESSIONS_PLACE_SESSION, s->id}, &o);
     sessions_upgrade_save_environ(&o, s->environment);
     str group;
     bool grouped = sessions_session_group_contains(core, s->id, &group);
-    sessions_wire_put_str(&o, grouped ? &group : nullptr);
-    size_t n = sessions_map_count(&s->tabs);
-    sessions_wire_put_u32(&o, (uint32_t)n);
+    vt_wire_put_str(&o, grouped ? &group : nullptr);
+    size_t n = vt_map_count(&s->tabs);
+    vt_wire_put_u32(&o, (uint32_t)n);
     for (size_t i = 0; i < n; i++) {
-        const struct sessions_winlink *wl = sessions_map_at(&s->tabs, i);
-        sessions_wire_put_u32(&o, wl->idx);
-        sessions_wire_put_u32(&o, wl->tab);
-        sessions_wire_put_u32(&o, wl->flags);
+        const struct sessions_winlink *wl = vt_map_at(&s->tabs, i);
+        vt_wire_put_u32(&o, wl->idx);
+        vt_wire_put_u32(&o, wl->tab);
+        vt_wire_put_u32(&o, wl->flags);
     }
-    sessions_wire_put_u32(&o, s->has_current ? s->current : UINT32_MAX);
-    sessions_wire_put_u32(&o, (uint32_t)s->last.len);
+    vt_wire_put_u32(&o, s->has_current ? s->current : UINT32_MAX);
+    vt_wire_put_u32(&o, (uint32_t)s->last.len);
     for (size_t i = 0; i < s->last.len; i++) {
-        sessions_wire_put_u32(&o, s->last.items[i]);
+        vt_wire_put_u32(&o, s->last.items[i]);
     }
-    sessions_wire_put_u32(&o, s->order);
-    sessions_wire_put_obj(w, &o);
+    vt_wire_put_u32(&o, s->order);
+    vt_wire_put_obj(w, &o);
     buf_drop(&o);
 }
 
 // A restored session's tabs, linked at their indexes, and its current and last tabs.
-static bool upgr_read_session_tabs(struct sessions_core *core, struct sessions_wire_reader *o, uint32_t session) {
+static bool upgr_read_session_tabs(struct sessions_core *core, struct vt_wire_reader *o, uint32_t session) {
     struct sessions_session *s = sessions_core_session(core, session);
-    uint32_t n = sessions_wire_get_u32(o);
+    uint32_t n = vt_wire_get_u32(o);
     if (!upgr_count_ok(o, n)) {
         return false;
     }
     for (uint32_t i = 0; i < n; i++) {
-        uint32_t idx = sessions_wire_get_u32(o);
-        uint32_t tab = sessions_wire_get_u32(o);
-        uint32_t flags = sessions_wire_get_u32(o);
+        uint32_t idx = vt_wire_get_u32(o);
+        uint32_t tab = vt_wire_get_u32(o);
+        uint32_t flags = vt_wire_get_u32(o);
         if (o->error || sessions_core_tab(core, tab) == nullptr) {
             o->error = true;
             return false;
         }
         bool added = false;
-        struct sessions_winlink *wl = sessions_map_put(&s->tabs, &idx, &added);
+        struct sessions_winlink *wl = vt_map_put(&s->tabs, &idx, &added);
         if (!added) {
             o->error = true;
             return false;
@@ -2199,20 +2199,20 @@ static bool upgr_read_session_tabs(struct sessions_core *core, struct sessions_w
         *wl = (struct sessions_winlink){.idx = idx, .tab = tab, .flags = flags & ~SESSIONS_WINLINK_VISITED};
         sessions_tab_link(core, tab, session, idx);
     }
-    uint32_t current = sessions_wire_get_u32(o);
+    uint32_t current = vt_wire_get_u32(o);
     if (sessions_session_winlink(s, current) != nullptr) {
         s->has_current = true;
         s->current = current;
-    } else if (sessions_map_count(&s->tabs) != 0) {
+    } else if (vt_map_count(&s->tabs) != 0) {
         s->has_current = true;
-        s->current = ((const struct sessions_winlink *)sessions_map_at(&s->tabs, 0))->idx;
+        s->current = ((const struct sessions_winlink *)vt_map_at(&s->tabs, 0))->idx;
     }
-    n = sessions_wire_get_u32(o);
+    n = vt_wire_get_u32(o);
     if (!upgr_count_ok(o, n)) {
         return false;
     }
     for (uint32_t i = 0; i < n && !o->error; i++) {
-        uint32_t idx = sessions_wire_get_u32(o);
+        uint32_t idx = vt_wire_get_u32(o);
         struct sessions_winlink *wl = sessions_session_winlink(s, idx);
         if ((!s->has_current || idx != s->current) && wl != nullptr && (wl->flags & SESSIONS_WINLINK_VISITED) == 0) {
             wl->flags |= SESSIONS_WINLINK_VISITED;
@@ -2224,23 +2224,23 @@ static bool upgr_read_session_tabs(struct sessions_core *core, struct sessions_w
 
 // upgrade_restore_session: a session with the number and name it had, its tabs linked at their
 // indexes, its current and last tabs, its place in the sessions row.
-STATUS static enum status upgr_restore_session(struct sessions_core *core, struct sessions_wire_reader *r,
+STATUS static enum status upgr_restore_session(struct sessions_core *core, struct vt_wire_reader *r,
                                         struct error *err) {
-    struct sessions_wire_reader o = sessions_wire_get_obj(r);
-    uint32_t id = sessions_wire_get_u32(&o);
+    struct vt_wire_reader o = vt_wire_get_obj(r);
+    uint32_t id = vt_wire_get_u32(&o);
     str name;
     str cwd = STR("");
-    bool has_name = sessions_wire_get_str(&o, &name);
-    (void)sessions_wire_get_str(&o, &cwd);
+    bool has_name = vt_wire_get_str(&o, &name);
+    (void)vt_wire_get_str(&o, &cwd);
     int64_t times[4] = {0};
     bool has_times[4];
     for (size_t i = 0; i < 4; i++) {
         has_times[i] = sessions_wire_get_time(&o, &times[i]);
     }
-    uint32_t flags = sessions_wire_get_u32(&o);
+    uint32_t flags = vt_wire_get_u32(&o);
     // The options are read into the session once it is made.
-    struct sessions_wire_reader opts = o;
-    (void)sessions_wire_get_obj(&o);
+    struct vt_wire_reader opts = o;
+    (void)vt_wire_get_obj(&o);
     struct sessions_environment *env = sessions_environment_new(core->a);
     str group;
     if (sessions_upgrade_restore_environ(&o, env, err) != status_ok) {
@@ -2248,7 +2248,7 @@ STATUS static enum status upgr_restore_session(struct sessions_core *core, struc
         r->error = true;
         return status_failed;
     }
-    bool has_group = sessions_wire_get_str(&o, &group);
+    bool has_group = vt_wire_get_str(&o, &group);
     uint32_t found;
     if (o.error || !has_name || sessions_session_find(core, name, &found) || sessions_core_session(core, id) != nullptr) {
         sessions_environment_free(core->a, env);
@@ -2283,7 +2283,7 @@ STATUS static enum status upgr_restore_session(struct sessions_core *core, struc
     }
     // The session's place in the sessions row comes last; a build without it kept sessions in
     // number order.
-    uint32_t order = sessions_wire_left(&o) >= 4 ? sessions_wire_get_u32(&o) : id;
+    uint32_t order = vt_wire_left(&o) >= 4 ? vt_wire_get_u32(&o) : id;
     s = sessions_core_session(core, session);
     s->order = order;
     if (order >= core->objects->next_session_order) {
@@ -2300,8 +2300,8 @@ STATUS static enum status upgr_restore_session(struct sessions_core *core, struc
 // upgrade_restore_client: a client keeps its connection, so it only sees its screen drawn again;
 // attached once every part has restored.
 STATUS static enum status upgr_restore_client(struct sessions_core *core, struct sessions_upgrade_state *st,
-                                       struct sessions_wire_reader *r, struct error *err) {
-    struct sessions_wire_reader o = sessions_wire_get_obj(r);
+                                       struct vt_wire_reader *r, struct error *err) {
+    struct vt_wire_reader o = vt_wire_get_obj(r);
     struct sessions_client_record rec;
     sessions_client_record_init(&rec, core->a);
     if (!sessions_client_record_read(&o, &rec)) {
@@ -2412,8 +2412,8 @@ static void upgr_stop_pane(struct sessions_core *core, struct sessions_upgrade_s
 // A copy of the panes' numbers, which a step may change.
 static struct sessions_id_list upgr_pane_ids(const struct sessions_core *core) {
     struct sessions_id_list l = {0};
-    for (size_t i = 0; i < sessions_map_count(&core->panes); i++) {
-        const struct sessions_core_pane_entry *e = sessions_map_at(&core->panes, i);
+    for (size_t i = 0; i < vt_map_count(&core->panes); i++) {
+        const struct sessions_core_pane_entry *e = vt_map_at(&core->panes, i);
         sessions_id_list_push(core->a, &l, e->id);
     }
     return l;
@@ -2421,8 +2421,8 @@ static struct sessions_id_list upgr_pane_ids(const struct sessions_core *core) {
 
 static struct sessions_id_list upgr_client_ids(const struct sessions_core *core) {
     struct sessions_id_list l = {0};
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         sessions_id_list_push(core->a, &l, e->id);
     }
     return l;
@@ -2515,14 +2515,14 @@ static bool upgr_native_watch(struct sessions_core *core, uint32_t pane) {
 // UPGR_FLUSH_MS to take what is queued.
 static bool upgr_flush_clients(struct sessions_core *core) {
     sessions_tty_write_all(core);
-    size_t n = sessions_map_count(&core->clients);
+    size_t n = vt_map_count(&core->clients);
     if (n == 0) {
         return true;
     }
     struct platform_connection **conns = ALLOC(core->a, struct platform_connection *, n);
     size_t count = 0;
     for (size_t i = 0; i < n; i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         if (e->client->has_peer) {
             conns[count] = e->client->peer.conn;
             count++;
@@ -2542,16 +2542,16 @@ STATUS static enum status upgr_save_all(struct sessions_core *core, struct sessi
     uint32_t next_pane;
     sessions_pane_next_ids(core, &next_tab, &next_pane);
     sessions_wire_put_time(&o, true, core->start_time);
-    sessions_wire_put_u32(&o, core->next.session);
-    sessions_wire_put_u32(&o, next_tab);
-    sessions_wire_put_u32(&o, next_pane);
+    vt_wire_put_u32(&o, core->next.session);
+    vt_wire_put_u32(&o, next_tab);
+    vt_wire_put_u32(&o, next_pane);
     // Client numbers, carried from stream v6.
-    sessions_wire_put_u32(&o, sessions_client_next_id(core));
+    vt_wire_put_u32(&o, sessions_client_next_id(core));
     // The client showing the session set's offer, which the new build shows it again (ORD-114).
     str offer;
     bool has_offer = sessions_restore_set_offer_carry(core, &offer);
-    sessions_wire_put_str(&o, has_offer ? &offer : nullptr);
-    sessions_wire_put_obj(w, &o);
+    vt_wire_put_str(&o, has_offer ? &offer : nullptr);
+    vt_wire_put_obj(w, &o);
     buf_drop(&o);
 
     sessions_options_upgrade_save(core, (struct sessions_place){SESSIONS_PLACE_SERVER, 0}, w);
@@ -2561,13 +2561,13 @@ STATUS static enum status upgr_save_all(struct sessions_core *core, struct sessi
     sessions_upgrade_save_keys(core, w);
     sessions_paste_upgrade_save(core, w);
 
-    size_t ntabs = sessions_map_count(&core->tabs);
+    size_t ntabs = vt_map_count(&core->tabs);
     struct sessions_id_list tabs = {0};
     for (size_t i = 0; i < ntabs; i++) {
-        const struct sessions_core_tab_entry *e = sessions_map_at(&core->tabs, i);
+        const struct sessions_core_tab_entry *e = vt_map_at(&core->tabs, i);
         sessions_id_list_push(core->a, &tabs, e->id);
     }
-    sessions_wire_put_u32(w, (uint32_t)tabs.len);
+    vt_wire_put_u32(w, (uint32_t)tabs.len);
     for (size_t i = 0; i < tabs.len; i++) {
         if (upgr_save_window(core, st, w, tabs.items[i], err) != status_ok) {
             str why = error_text(err);
@@ -2578,14 +2578,14 @@ STATUS static enum status upgr_save_all(struct sessions_core *core, struct sessi
         }
     }
     sessions_id_list_drop(core->a, &tabs);
-    size_t nsessions = sessions_map_count(&core->sessions);
-    sessions_wire_put_u32(w, (uint32_t)nsessions);
+    size_t nsessions = vt_map_count(&core->sessions);
+    vt_wire_put_u32(w, (uint32_t)nsessions);
     for (size_t i = 0; i < nsessions; i++) {
-        const struct sessions_core_session_entry *e = sessions_map_at(&core->sessions, i);
+        const struct sessions_core_session_entry *e = vt_map_at(&core->sessions, i);
         upgr_save_session(core, w, e->session);
     }
     struct sessions_id_list clients = upgr_client_ids(core);
-    sessions_wire_put_u32(w, (uint32_t)clients.len);
+    vt_wire_put_u32(w, (uint32_t)clients.len);
     for (size_t i = 0; i < clients.len; i++) {
         struct sessions_client_record rec;
         sessions_client_record_init(&rec, core->a);
@@ -2597,7 +2597,7 @@ STATUS static enum status upgr_save_all(struct sessions_core *core, struct sessi
         }
         buf_init(&o, core->a);
         sessions_client_record_write(&rec, &o);
-        sessions_wire_put_obj(w, &o);
+        vt_wire_put_obj(w, &o);
         buf_drop(&o);
         sessions_client_record_drop(&rec);
     }
@@ -2611,50 +2611,50 @@ STATUS static enum status upgr_save_all(struct sessions_core *core, struct sessi
             nwaiting++;
         }
     }
-    sessions_wire_put_u32(w, nwaiting);
+    vt_wire_put_u32(w, nwaiting);
     for (size_t i = 0; i < clients.len; i++) {
         if (sessions_channel_client_channel(core, clients.items[i], &channel)) {
-            sessions_wire_put_u32(w, clients.items[i]);
-            sessions_wire_put_str(w, &channel);
+            vt_wire_put_u32(w, clients.items[i]);
+            vt_wire_put_str(w, &channel);
         }
     }
     sessions_id_list_drop(core->a, &clients);
     size_t nwoken = sessions_channel_woken_count(core);
-    sessions_wire_put_u32(w, (uint32_t)nwoken);
+    vt_wire_put_u32(w, (uint32_t)nwoken);
     for (size_t i = 0; i < nwoken; i++) {
         str name = sessions_channel_woken_at(core, i);
-        sessions_wire_put_str(w, &name);
+        vt_wire_put_str(w, &name);
     }
     return status_ok;
 }
 
 // upgrade_restore_waits: the command clients the old build carried waiting on a channel, each
 // waiting there again, and the channels signalled with nobody waiting.
-STATUS static enum status upgr_restore_waits(struct sessions_core *core, struct sessions_wire_reader *r, struct error *err) {
-    if (sessions_wire_left(r) == 0) {
+STATUS static enum status upgr_restore_waits(struct sessions_core *core, struct vt_wire_reader *r, struct error *err) {
+    if (vt_wire_left(r) == 0) {
         return status_ok;
     }
-    uint32_t n = sessions_wire_get_u32(r);
+    uint32_t n = vt_wire_get_u32(r);
     if (!upgr_count_ok(r, n)) {
         return upgr_fail(r, err, STR("can't take over the waits on channels"));
     }
     for (uint32_t i = 0; i < n; i++) {
-        uint32_t client = sessions_wire_get_u32(r);
+        uint32_t client = vt_wire_get_u32(r);
         str name;
-        if (!sessions_wire_get_str(r, &name) || r->error) {
+        if (!vt_wire_get_str(r, &name) || r->error) {
             return upgr_fail(r, err, STR("can't take over the waits on channels"));
         }
         if (sessions_core_client(core, client) != nullptr) {
             sessions_channel_carry(core, name, client);
         }
     }
-    n = sessions_wire_get_u32(r);
+    n = vt_wire_get_u32(r);
     if (!upgr_count_ok(r, n)) {
         return upgr_fail(r, err, STR("can't take over the waits on channels"));
     }
     for (uint32_t i = 0; i < n; i++) {
         str name;
-        if (!sessions_wire_get_str(r, &name) || r->error) {
+        if (!vt_wire_get_str(r, &name) || r->error) {
             return upgr_fail(r, err, STR("can't take over the waits on channels"));
         }
         sessions_channel_carry_woken(core, name);
@@ -2720,7 +2720,7 @@ static void upgr_sessions_resume(struct sessions_core *core, void *self) {
 }
 
 // The global options, environment, key bindings and buffers.
-STATUS static enum status upgr_restore_globals(struct sessions_core *core, struct sessions_wire_reader *r,
+STATUS static enum status upgr_restore_globals(struct sessions_core *core, struct vt_wire_reader *r,
                                         struct error *err) {
     enum sessions_place_kind places[3] = {SESSIONS_PLACE_SERVER, SESSIONS_PLACE_GLOBAL_SESSION,
                                           SESSIONS_PLACE_GLOBAL_TAB};
@@ -2746,8 +2746,8 @@ STATUS static enum status upgr_restore_globals(struct sessions_core *core, struc
 
 // The tabs, then the sessions linking them.
 STATUS static enum status upgr_restore_objects(struct sessions_core *core, struct sessions_upgrade_state *st,
-                                        struct sessions_wire_reader *r, struct error *err) {
-    uint32_t n = sessions_wire_get_u32(r);
+                                        struct vt_wire_reader *r, struct error *err) {
+    uint32_t n = vt_wire_get_u32(r);
     if (!upgr_count_ok(r, n)) {
         return upgr_fail(r, err, STR("can't rebuild the windows: " SESSIONS_HANDOVER_SHORT));
     }
@@ -2756,7 +2756,7 @@ STATUS static enum status upgr_restore_objects(struct sessions_core *core, struc
             return UPGR_PREFIX(err, "can't rebuild the windows");
         }
     }
-    n = sessions_wire_get_u32(r);
+    n = vt_wire_get_u32(r);
     if (!upgr_count_ok(r, n)) {
         return upgr_fail(r, err, STR("can't rebuild the sessions: " SESSIONS_HANDOVER_SHORT));
     }
@@ -2769,7 +2769,7 @@ STATUS static enum status upgr_restore_objects(struct sessions_core *core, struc
 }
 
 // sessions_restore: version 1 of the part.
-STATUS static enum status upgr_sessions_restore(struct sessions_core *core, void *self, struct sessions_wire_reader *r,
+STATUS static enum status upgr_sessions_restore(struct sessions_core *core, void *self, struct vt_wire_reader *r,
                                          uint32_t version, struct error *err) {
     (void)version;
     struct sessions_upgrade_state *st = self;
@@ -2778,17 +2778,17 @@ STATUS static enum status upgr_sessions_restore(struct sessions_core *core, void
     while (sessions_queue_next(core, nullptr) != 0) {
     }
 
-    struct sessions_wire_reader o = sessions_wire_get_obj(r);
+    struct vt_wire_reader o = vt_wire_get_obj(r);
     int64_t start = 0;
     if (sessions_wire_get_time(&o, &start)) {
         core->start_time = start;
     }
-    uint32_t next_session = sessions_wire_get_u32(&o);
-    uint32_t next_tab = sessions_wire_get_u32(&o);
-    uint32_t next_pane = sessions_wire_get_u32(&o);
-    uint32_t next_client = sessions_wire_get_u32(&o);
+    uint32_t next_session = vt_wire_get_u32(&o);
+    uint32_t next_tab = vt_wire_get_u32(&o);
+    uint32_t next_pane = vt_wire_get_u32(&o);
+    uint32_t next_client = vt_wire_get_u32(&o);
     str offer = STR("");
-    bool has_offer = sessions_wire_get_str(&o, &offer);
+    bool has_offer = vt_wire_get_str(&o, &offer);
     if (o.error) {
         return upgr_fail(r, err, STR(SESSIONS_HANDOVER_SHORT));
     }
@@ -2810,7 +2810,7 @@ STATUS static enum status upgr_sessions_restore(struct sessions_core *core, void
     core->next.session = next_session;
     upgr_copies_apply(core, st);
 
-    uint32_t n = sessions_wire_get_u32(r);
+    uint32_t n = vt_wire_get_u32(r);
     if (!upgr_count_ok(r, n)) {
         return upgr_fail(r, err, STR("can't take over the clients: " SESSIONS_HANDOVER_SHORT));
     }
@@ -2834,8 +2834,8 @@ STATUS static enum status upgr_sessions_adopt(struct sessions_core *core, void *
         return status_failed;
     }
 #ifdef _WIN32
-    for (size_t i = 0; i < sessions_map_count(&core->panes); i++) {
-        const struct sessions_core_pane_entry *e = sessions_map_at(&core->panes, i);
+    for (size_t i = 0; i < vt_map_count(&core->panes); i++) {
+        const struct sessions_core_pane_entry *e = vt_map_at(&core->panes, i);
         if ((e->pane->pty != nullptr || e->pane->native_running) && e->pane->has_pid) {
             platform_jobs_keep(e->pane->pid);
         }
@@ -2876,8 +2876,8 @@ static void upgr_sessions_moved(struct sessions_core *core, void *self) {
     sessions_restore_set_changed(core);
     sessions_restore_set_moved(core);
     struct sessions_id_list tabs = {0};
-    for (size_t i = 0; i < sessions_map_count(&core->tabs); i++) {
-        const struct sessions_core_tab_entry *e = sessions_map_at(&core->tabs, i);
+    for (size_t i = 0; i < vt_map_count(&core->tabs); i++) {
+        const struct sessions_core_tab_entry *e = vt_map_at(&core->tabs, i);
         sessions_id_list_push(core->a, &tabs, e->id);
     }
     for (size_t i = 0; i < tabs.len; i++) {
@@ -2936,34 +2936,34 @@ static void upgr_part_nothing(struct sessions_core *core, void *self) {
 // socket; on Unix the socket's descriptor number.
 static void upgr_write_pipes(struct buf *w, const struct platform_listener_handoff *p) {
 #ifdef _WIN32
-    sessions_wire_put_u64(w, p->pipe);
-    sessions_wire_put_u32(w, p->port);
+    vt_wire_put_u64(w, p->pipe);
+    vt_wire_put_u32(w, p->port);
     upgr_put_buf(w, &p->nonces, true);
-    sessions_wire_put_u64(w, p->low);
-    sessions_wire_put_data(w, buf_str(&p->listen));
+    vt_wire_put_u64(w, p->low);
+    vt_wire_put_data(w, buf_str(&p->listen));
 #else
     uint32_t fd = UINT32_MAX;
     if (!upgr_fd_number(buf_str(&p->listen), &fd)) {
         fd = UINT32_MAX;
     }
-    sessions_wire_put_u32(w, fd);
+    vt_wire_put_u32(w, fd);
 #endif
 }
 
-static bool upgr_read_pipes(struct sessions_wire_reader *r, struct platform_listener_handoff *p) {
+static bool upgr_read_pipes(struct vt_wire_reader *r, struct platform_listener_handoff *p) {
 #ifdef _WIN32
-    p->pipe = sessions_wire_get_u64(r);
-    p->port = (uint16_t)sessions_wire_get_u32(r);
+    p->pipe = vt_wire_get_u64(r);
+    p->port = (uint16_t)vt_wire_get_u32(r);
     str nonces = STR("");
-    (void)sessions_wire_get_str(r, &nonces);
+    (void)vt_wire_get_str(r, &nonces);
     buf_put(&p->nonces, nonces);
-    p->low = sessions_wire_get_u64(r);
-    buf_put(&p->listen, sessions_wire_get_data(r));
+    p->low = vt_wire_get_u64(r);
+    buf_put(&p->listen, vt_wire_get_data(r));
     if (p->listen.len == 0) {
         r->error = true;
     }
 #else
-    uint32_t fd = sessions_wire_get_u32(r);
+    uint32_t fd = vt_wire_get_u32(r);
     buf_format(&p->listen, "%u", fd);
 #endif
     return !r->error;
@@ -3001,7 +3001,7 @@ STATUS static enum status upgr_platform_save(struct sessions_core *core, void *s
 #endif
     platform_process_close(&child);
     platform_listener_handoff_drop(&pipes);
-    sessions_wire_put_u32(w, (uint32_t)h->platform_names.len);
+    vt_wire_put_u32(w, (uint32_t)h->platform_names.len);
     for (size_t i = 0; i < h->platform_names.len; i++) {
         upgr_put_buf(w, &h->platform_names.items[i], true);
         upgr_put_buf(w, &h->platform_values.items[i], true);
@@ -3018,7 +3018,7 @@ static void upgr_platform_resume(struct sessions_core *core, void *self) {
 }
 
 // platform_part_restore.
-STATUS static enum status upgr_platform_restore(struct sessions_core *core, void *self, struct sessions_wire_reader *r,
+STATUS static enum status upgr_platform_restore(struct sessions_core *core, void *self, struct vt_wire_reader *r,
                                          uint32_t version, struct error *err) {
     (void)version;
     struct sessions_upgrade_state *st = self;
@@ -3027,15 +3027,15 @@ STATUS static enum status upgr_platform_restore(struct sessions_core *core, void
         return upgr_fail(r, err, STR("can't take over the server's socket"));
     }
     st->has_pipes = true;
-    uint32_t n = sessions_wire_get_u32(r);
+    uint32_t n = vt_wire_get_u32(r);
     if (!upgr_count_ok(r, n)) {
         return upgr_fail(r, err, STR("can't read the platform's records"));
     }
     for (uint32_t i = 0; i < n; i++) {
         str name;
         str value;
-        bool has_name = sessions_wire_get_str(r, &name);
-        bool has_value = sessions_wire_get_str(r, &value);
+        bool has_name = vt_wire_get_str(r, &name);
+        bool has_value = vt_wire_get_str(r, &value);
         if (r->error) {
             return upgr_fail(r, err, STR("can't read the platform's records"));
         }
@@ -3144,8 +3144,8 @@ enum status sessions_restore_export_pane(struct sessions_core *core, uint32_t pa
     struct buf w;
     buf_init(&w, core->a);
     str magic = STR(UPGR_PANE_MAGIC);
-    sessions_wire_put_str(&w, &magic);
-    sessions_wire_put_u32(&w, UPGR_PANE_VERSION);
+    vt_wire_put_str(&w, &magic);
+    vt_wire_put_u32(&w, UPGR_PANE_VERSION);
     struct error e;
     bool saved = upgr_save_pane(core, &st, &w, pane, &e) == status_ok;
     core->restore->handover.child = saved_child;
@@ -3162,8 +3162,8 @@ enum status sessions_restore_export_pane(struct sessions_core *core, uint32_t pa
     }
     if (saved) {
         str name = buf_str(&job);
-        sessions_wire_put_str(&w, &name);
-        sessions_wire_put_u64(&w, has_job ? job_handle : 0);
+        vt_wire_put_str(&w, &name);
+        vt_wire_put_u64(&w, has_job ? job_handle : 0);
     }
     bool written = saved && platform_file_write(file, buf_str(&w), &e) == status_ok;
     if (saved && !written) {
@@ -3237,10 +3237,10 @@ enum status sessions_restore_import_pane(struct sessions_core *core, uint32_t pa
         error_set(err, "%.*s is empty", (int)file.len, file.ptr);
         return status_failed;
     }
-    struct sessions_wire_reader r = sessions_wire_reader_init(buf_str(&data));
+    struct vt_wire_reader r = vt_wire_reader_init(buf_str(&data));
     str magic = STR("");
-    bool has_magic = sessions_wire_get_str(&r, &magic);
-    uint32_t version = sessions_wire_get_u32(&r);
+    bool has_magic = vt_wire_get_str(&r, &magic);
+    uint32_t version = vt_wire_get_u32(&r);
     if (r.error || !has_magic || !str_eq(magic, STR(UPGR_PANE_MAGIC)) || version != UPGR_PANE_VERSION) {
         buf_drop(&data);
         error_set(err, "%.*s is not a pane this build can take", (int)file.len, file.ptr);
@@ -3248,14 +3248,14 @@ enum status sessions_restore_import_pane(struct sessions_core *core, uint32_t pa
     }
     struct sessions_upgrade_state st;
     sessions_upgrade_state_init(&st, core->a);
-    struct sessions_wire_reader o = sessions_wire_get_obj(&r);
-    (void)sessions_wire_get_u32(&o);
+    struct vt_wire_reader o = vt_wire_get_obj(&r);
+    (void)vt_wire_get_u32(&o);
     struct error e;
     bool ok = !o.error && upgr_read_pane(core, &st, &o, pane, true, &e) == status_ok;
     // The pane's job, handed with it: hold it before anything else.
     str job = STR("");
-    (void)sessions_wire_get_str(&r, &job);
-    uint64_t job_handle = sessions_wire_get_u64(&r);
+    (void)vt_wire_get_str(&r, &job);
+    uint64_t job_handle = vt_wire_get_u64(&r);
     wp = sessions_core_pane(core, pane);
     if (ok && !r.error && wp->has_pid) {
         platform_jobs_take(wp->pid, job, job_handle);

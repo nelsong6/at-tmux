@@ -9,7 +9,7 @@
 #include "sessions/format.h"
 
 #include "sessions/answer.h"
-#include "sessions/colour.h"
+#include "vt/colour.h"
 #include "sessions/command.h"
 #include "sessions/core.h"
 #include "sessions/environment.h"
@@ -147,7 +147,7 @@ static thread_local struct error format_error;
 
 // strtonum, true with the number if it is one.
 static bool format_strtonum(str s, int64_t min, int64_t max, int64_t *out) {
-    return sessions_strtonum(s, min, max, out, &format_error) == status_ok;
+    return vt_strtonum(s, min, max, out, &format_error) == status_ok;
 }
 
 // Single-character aliases (format_upper, format_lower).
@@ -662,7 +662,7 @@ static void format_tree_bare(struct sessions_format_tree *ft, const struct sessi
         ft->client = *client;
     }
     buf_init(&ft->pb, core->a);
-    SESSIONS_MAP_INIT(&ft->entries, core->a, struct sessions_format_entry, sessions_map_compare_str);
+    VT_MAP_INIT(&ft->entries, core->a, struct sessions_format_entry, vt_map_compare_str);
 }
 
 // The mouse event a command ran with, as a tree keeps it (format_create_add_item's copy): its place
@@ -714,17 +714,17 @@ static void format_entry_drop(struct sessions_format_entry *e) {
 }
 
 void sessions_format_tree_drop(struct sessions_format_tree *ft) {
-    for (size_t i = 0; i < sessions_map_count(&ft->entries); i++) {
-        format_entry_drop(sessions_map_at(&ft->entries, i));
+    for (size_t i = 0; i < vt_map_count(&ft->entries); i++) {
+        format_entry_drop(vt_map_at(&ft->entries, i));
     }
-    sessions_map_drop(&ft->entries);
+    vt_map_drop(&ft->entries);
     buf_drop(&ft->pb);
 }
 
 // key's entry, made if new (its text empty either way).
 static struct sessions_format_entry *format_entry_put(struct sessions_format_tree *ft, str key) {
     bool added;
-    struct sessions_format_entry *e = sessions_map_put(&ft->entries, &key, &added);
+    struct sessions_format_entry *e = vt_map_put(&ft->entries, &key, &added);
     if (added) {
         buf_init(&e->owned, ft->core->a);
         buf_put(&e->owned, key);
@@ -757,8 +757,8 @@ void sessions_format_add_callback(struct sessions_format_tree *ft, str key, sess
 }
 
 void sessions_format_merge(struct sessions_format_tree *ft, const struct sessions_format_tree *from) {
-    for (size_t i = 0; i < sessions_map_count(&from->entries); i++) {
-        const struct sessions_format_entry *e = sessions_map_at(&from->entries, i);
+    for (size_t i = 0; i < vt_map_count(&from->entries); i++) {
+        const struct sessions_format_entry *e = vt_map_at(&from->entries, i);
         switch (e->kind) {
         case SESSIONS_FORMAT_ENTRY_TEXT:
             sessions_format_add(ft, e->key, buf_str(&e->text));
@@ -772,8 +772,8 @@ void sessions_format_merge(struct sessions_format_tree *ft, const struct session
 
 // Every entry of from copied into ft (a loop's child tree takes the command item's own).
 static void format_copy_entries(struct sessions_format_tree *ft, const struct sessions_format_tree *from) {
-    for (size_t i = 0; i < sessions_map_count(&from->entries); i++) {
-        const struct sessions_format_entry *e = sessions_map_at(&from->entries, i);
+    for (size_t i = 0; i < vt_map_count(&from->entries); i++) {
+        const struct sessions_format_entry *e = vt_map_at(&from->entries, i);
         switch (e->kind) {
         case SESSIONS_FORMAT_ENTRY_TEXT:
             sessions_format_add(ft, e->key, buf_str(&e->text));
@@ -937,8 +937,8 @@ void sessions_format_each(const struct sessions_format_tree *ft, void (*cb)(void
         }
         buf_drop(&v.text);
     }
-    for (size_t i = 0; i < sessions_map_count(&ft->entries); i++) {
-        const struct sessions_format_entry *e = sessions_map_at(&ft->entries, i);
+    for (size_t i = 0; i < vt_map_count(&ft->entries); i++) {
+        const struct sessions_format_entry *e = vt_map_at(&ft->entries, i);
         buf_clear(&text);
         format_entry_text(ft, e, &text);
         cb(arg, e->key, buf_str(&text));
@@ -1072,7 +1072,7 @@ static bool format_find(const struct sessions_format_tree *ft, str key, uint32_t
         }
     }
     if (!have) {
-        const struct sessions_format_entry *e = sessions_map_find(&ft->entries, &key);
+        const struct sessions_format_entry *e = vt_map_find(&ft->entries, &key);
         if (e != nullptr) {
             switch (e->kind) {
             case SESSIONS_FORMAT_ENTRY_TIME:
@@ -1558,10 +1558,10 @@ static void format_sort_reverse(struct format_sort_item *items, size_t n) {
 // Sessions sorted (sort_get_sessions): by the sessions row's order, name or activity.
 static struct format_sort_item *format_sorted_sessions(const struct sessions_core *core, struct format_sort sc,
                                                        size_t *n) {
-    *n = sessions_map_count(&core->sessions);
+    *n = vt_map_count(&core->sessions);
     struct format_sort_item *items = ALLOC(core->a, struct format_sort_item, *n == 0 ? 1 : *n);
     for (size_t i = 0; i < *n; i++) {
-        const struct sessions_core_session_entry *e = sessions_map_at(&core->sessions, i);
+        const struct sessions_core_session_entry *e = vt_map_at(&core->sessions, i);
         const struct sessions_session *s = e->session;
         items[i] = (struct format_sort_item){.id = s->id, .name = buf_str(&s->name), .order = s->order};
         items[i].has_time = true;
@@ -1593,10 +1593,10 @@ static struct format_sort_item *format_sorted_sessions(const struct sessions_cor
 static struct format_sort_item *format_sorted_winlinks(const struct sessions_core *core,
                                                        const struct sessions_session *s, struct format_sort sc,
                                                        size_t *n) {
-    *n = sessions_map_count(&s->tabs);
+    *n = vt_map_count(&s->tabs);
     struct format_sort_item *items = ALLOC(core->a, struct format_sort_item, *n == 0 ? 1 : *n);
     for (size_t i = 0; i < *n; i++) {
-        const struct sessions_winlink *wl = sessions_map_at(&s->tabs, i);
+        const struct sessions_winlink *wl = vt_map_at(&s->tabs, i);
         const struct sessions_tab *t = sessions_core_tab(core, wl->tab);
         items[i] = (struct format_sort_item){
             .id = wl->idx,
@@ -1644,11 +1644,11 @@ static struct format_sort_item *format_sorted_panes(const struct sessions_core *
 // (one buf each, dropped by the caller).
 static struct format_sort_item *format_sorted_clients(const struct sessions_core *core, struct format_sort sc,
                                                       struct buf **names, size_t *n) {
-    *n = sessions_map_count(&core->clients);
+    *n = vt_map_count(&core->clients);
     struct format_sort_item *items = ALLOC(core->a, struct format_sort_item, *n == 0 ? 1 : *n);
     *names = ALLOC(core->a, struct buf, *n == 0 ? 1 : *n);
     for (size_t i = 0; i < *n; i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         buf_init(&(*names)[i], core->a);
         sessions_client_name(core, e->id, &(*names)[i]);
         items[i] = (struct format_sort_item){.id = e->id, .name = buf_str(&(*names)[i])};
@@ -1744,8 +1744,8 @@ static bool format_session_shown(const struct sessions_core *core, bool has_sess
     if (!sessions_session_hidden(s)) {
         return true;
     }
-    for (size_t i = 0; i < sessions_map_count(&core->objects->groups); i++) {
-        const struct sessions_session_group *g = sessions_map_at(&core->objects->groups, i);
+    for (size_t i = 0; i < vt_map_count(&core->objects->groups); i++) {
+        const struct sessions_session_group *g = vt_map_at(&core->objects->groups, i);
         if (!sessions_id_list_contains(&g->members, session)) {
             continue;
         }
@@ -1890,8 +1890,8 @@ static bool format_window_name(const struct sessions_format_tree *ft, struct for
     struct buf name;
     format_expand_new(ft, es, fmt, &name);
     bool found = false;
-    for (size_t i = 0; i < sessions_map_count(&s->tabs) && !found; i++) {
-        const struct sessions_winlink *wl = sessions_map_at(&s->tabs, i);
+    for (size_t i = 0; i < vt_map_count(&s->tabs) && !found; i++) {
+        const struct sessions_winlink *wl = vt_map_at(&s->tabs, i);
         const struct sessions_tab *t = sessions_core_tab(core, wl->tab);
         found = t != nullptr && str_eq(buf_str(&t->name), buf_str(&name));
     }
@@ -2037,7 +2037,7 @@ static bool format_expression(const struct sessions_format_tree *ft, struct form
     }
     if (mexp->argc >= 3) {
         str p = buf_str(&mexp->argv[2]);
-        if (sessions_strtonum(p, INT32_MIN, INT32_MAX, &prec, &format_error) != status_ok) {
+        if (vt_strtonum(p, INT32_MIN, INT32_MAX, &prec, &format_error) != status_ok) {
             format_log(ft, es, "expression precision %.*s: %.*s", FORMAT_S(error_text(&format_error)), FORMAT_S(p));
             return false;
         }
@@ -2309,9 +2309,9 @@ static bool format_replace_value(const struct sessions_format_tree *ft, struct f
     if ((modifiers & FORMAT_M_COLOUR) != 0) {
         struct buf next;
         format_expand_new(ft, es, copy, &next);
-        int32_t c = sessions_colour_fromstring(buf_str(&next));
+        int32_t c = vt_colour_fromstring(buf_str(&next));
         if (c != -1) {
-            int32_t rgb = sessions_colour_force_rgb(c);
+            int32_t rgb = vt_colour_force_rgb(c);
             if (rgb != -1) {
                 buf_format(value, "%06x", (unsigned)rgb & 0xffffffu);
             }
@@ -2341,8 +2341,8 @@ static bool format_replace_value(const struct sessions_format_tree *ft, struct f
         struct buf name;
         format_expand_new(ft, es, copy, &name);
         bool found = false;
-        for (size_t i = 0; i < sessions_map_count(&core->sessions) && !found; i++) {
-            const struct sessions_core_session_entry *e = sessions_map_at(&core->sessions, i);
+        for (size_t i = 0; i < vt_map_count(&core->sessions) && !found; i++) {
+            const struct sessions_core_session_entry *e = vt_map_at(&core->sessions, i);
             found = str_eq(buf_str(&e->session->name), buf_str(&name));
         }
         buf_drop(&name);
@@ -2616,8 +2616,8 @@ static bool format_winlink_of(const struct sessions_core *core, const struct ses
     if (s == nullptr) {
         return false;
     }
-    for (size_t i = 0; i < sessions_map_count(&s->tabs); i++) {
-        const struct sessions_winlink *wl = sessions_map_at(&s->tabs, i);
+    for (size_t i = 0; i < vt_map_count(&s->tabs); i++) {
+        const struct sessions_winlink *wl = vt_map_at(&s->tabs, i);
         if (wl->tab == ctx->tab) {
             *out = (struct sessions_winlink_ref){.session = ctx->session, .idx = wl->idx};
             return true;

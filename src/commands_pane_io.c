@@ -28,11 +28,11 @@
 #include "sessions/answer.h"
 #include "sessions/client.h"
 #include "sessions/client_input.h"
-#include "sessions/colour.h"
+#include "vt/colour.h"
 #include "sessions/copy.h"
 #include "sessions/core.h"
 #include "sessions/file.h"
-#include "sessions/grid.h"
+#include "vt/grid.h"
 #include "sessions/ids.h"
 #include "sessions/input.h"
 #include "sessions/key_bindings.h"
@@ -43,13 +43,13 @@
 #include "sessions/paste.h"
 #include "sessions/registry.h"
 #include "sessions/restore.h"
-#include "sessions/screen.h"
+#include "vt/screen.h"
 #include "sessions/server.h"
 #include "sessions/session.h"
 #include "sessions/tab.h"
 #include "sessions/tty.h"
 #include "sessions/ui.h"
-#include "sessions/utf8.h"
+#include "vt/utf8.h"
 
 #include "platform/file.h"
 #include "platform/pty.h"
@@ -138,8 +138,8 @@ static bool pane_io_capture_history(const struct sessions_core *core, struct ses
         return false;
     }
     uint32_t sx = pane->base.grid.sx;
-    const struct sessions_screen *s = &pane->base;
-    const struct sessions_grid *gd = &pane->base.grid;
+    const struct vt_screen *s = &pane->base;
+    const struct vt_grid *gd = &pane->base.grid;
     if (a->alternate) {
         if (pane->base.saved_grid == nullptr) {
             if (!a->quiet) {
@@ -150,7 +150,7 @@ static bool pane_io_capture_history(const struct sessions_core *core, struct ses
         }
         gd = pane->base.saved_grid;
     } else if (a->mode_screen && pane->nmodes != 0) {
-        const struct sessions_screen *ms = sessions_mode_screen(pane->modes[0]);
+        const struct vt_screen *ms = sessions_mode_screen(pane->modes[0]);
         if (ms != nullptr) {
             s = ms;
             gd = &ms->grid;
@@ -163,23 +163,23 @@ static bool pane_io_capture_history(const struct sessions_core *core, struct ses
 
     int flags = 0;
     if (a->sequences) {
-        flags |= SESSIONS_GRID_STRING_WITH_SEQUENCES;
+        flags |= VT_GRID_STRING_WITH_SEQUENCES;
     }
     if (a->escape) {
-        flags |= SESSIONS_GRID_STRING_ESCAPE_SEQUENCES;
+        flags |= VT_GRID_STRING_ESCAPE_SEQUENCES;
     }
     if (!a->join && !a->trim_trailing) {
-        flags |= SESSIONS_GRID_STRING_EMPTY_CELLS;
+        flags |= VT_GRID_STRING_EMPTY_CELLS;
     }
     if (!a->join && !a->keep_spaces) {
-        flags |= SESSIONS_GRID_STRING_TRIM_SPACES;
+        flags |= VT_GRID_STRING_TRIM_SPACES;
     }
 
-    struct sessions_grid_last_cell last = {0};
+    struct vt_grid_last_cell last = {0};
     for (uint32_t i = top; i <= bottom; i++) {
-        sessions_grid_string_cells(gd, 0, i, sx, &last, flags, s->hyperlinks, out);
-        const struct sessions_grid_line *gl = sessions_grid_peek_line(gd, i);
-        bool wrapped = gl != nullptr && (gl->flags & SESSIONS_GRID_LINE_WRAPPED) != 0;
+        vt_grid_string_cells(gd, 0, i, sx, &last, flags, s->hyperlinks, out);
+        const struct vt_grid_line *gl = vt_grid_peek_line(gd, i);
+        bool wrapped = gl != nullptr && (gl->flags & VT_GRID_LINE_WRAPPED) != 0;
         if (!a->join || !wrapped) {
             buf_put_byte(out, '\n');
         }
@@ -251,7 +251,7 @@ static enum sessions_cmd_result pane_io_capture(struct sessions_core *core, stru
     if (a.pending) {
         const struct sessions_pane *pane = sessions_core_pane(core, at.p);
         if (pane != nullptr && pane->input != nullptr) {
-            sessions_capture_pending(sessions_input_pending(pane->input), a.escape, &buf);
+            sessions_capture_pending(vt_input_pending(pane->input), a.escape, &buf);
         }
     } else if (!pane_io_capture_history(core, item, &a, at.p, &buf)) {
         buf_drop(&buf);
@@ -275,9 +275,9 @@ static enum sessions_cmd_result pane_io_clear_history(struct sessions_core *core
     sessions_pane_reset_mode_all(core, at.p);
     struct sessions_pane *pane = sessions_core_pane(core, at.p);
     if (pane != nullptr) {
-        sessions_grid_clear_history(&pane->base.grid);
+        vt_grid_clear_history(&pane->base.grid);
         if (r->hyperlinks) {
-            sessions_screen_reset_hyperlinks(&pane->base);
+            vt_screen_reset_hyperlinks(&pane->base);
         }
     }
     return SESSIONS_CMD_NORMAL;
@@ -411,25 +411,25 @@ static void pane_io_inject_string(struct sessions_core *core, struct pane_io_bou
             return;
         }
     }
-    struct sessions_utf8_data ud;
+    struct vt_utf8_data ud;
     bool more = false;
     for (size_t i = 0; i < s.len; i++) {
         uint8_t b = (uint8_t)s.ptr[i];
         if (more) {
-            enum sessions_utf8_state st = sessions_utf8_append(&ud, b);
-            if (st == SESSIONS_UTF8_MORE) {
+            enum vt_utf8_state st = vt_utf8_append(&ud, b);
+            if (st == VT_UTF8_MORE) {
                 continue;
             }
             more = false;
             uint32_t cp;
-            if (st == SESSIONS_UTF8_DONE && sessions_utf8_codepoint(&ud, &cp)) {
+            if (st == VT_UTF8_DONE && vt_utf8_codepoint(&ud, &cp)) {
                 (void)pane_io_inject_key(core, bound, a, at, tc, sessions_key_unicode(cp));
             }
             continue;
         }
         if (b <= 0x7f) {
             (void)pane_io_inject_key(core, bound, a, at, tc, b);
-        } else if (sessions_utf8_open(&ud, b) == SESSIONS_UTF8_MORE) {
+        } else if (vt_utf8_open(&ud, b) == VT_UTF8_MORE) {
             more = true;
         }
     }
@@ -498,7 +498,7 @@ static enum pane_io_send_step pane_io_send_special(struct sessions_core *core, s
     if (r->reset) {
         struct sessions_pane *p = sessions_core_pane(core, at->p);
         if (p != nullptr) {
-            sessions_colour_palette_clear(&p->palette);
+            vt_colour_palette_clear(&p->palette);
         }
         sessions_input_reset_pane(core, at->p, true);
         sessions_commands_pane_flags(
@@ -889,13 +889,13 @@ static void pane_io_draw(struct sessions_core *core, uint32_t c, const struct se
     if (!sessions_ttyw_get(core, c, &w)) {
         return;
     }
-    struct sessions_grid_cell gc = sessions_grid_default_cell;
+    struct vt_grid_cell gc = vt_grid_default_cell;
     if (n->block) {
         gc.bg = colour;
     } else {
         gc.fg = colour;
     }
-    sessions_ttyw_attributes(&w, &gc, &sessions_grid_default_cell, nullptr, nullptr);
+    sessions_ttyw_attributes(&w, &gc, &vt_grid_default_cell, nullptr, nullptr);
     sessions_ttyw_cursor(&w, n->x, n->y);
     if (n->block) {
         sessions_ttyw_putc(&w, ' ');
@@ -1126,7 +1126,7 @@ static void pane_io_take_terminal(struct sessions_core *core, uint32_t wp, struc
     buf_clear(&p->tty);
     buf_put(&p->tty, buf_str(&term->tty));
     p->flags &= ~(SESSIONS_PANE_EXITED | SESSIONS_PANE_STATUSREADY | SESSIONS_PANE_STATUSDRAWN | SESSIONS_PANE_DREW);
-    sessions_screen_reinit(&p->base);
+    vt_screen_reinit(&p->base);
     p->input = sessions_input_parser_new(core, wp);
 }
 

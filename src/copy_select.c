@@ -7,9 +7,9 @@
 // ISC licence: see COPYING.
 #include "sessions/copy.h"
 
-#include "sessions/colour.h"
+#include "vt/colour.h"
 #include "sessions/core.h"
-#include "sessions/grid_reader.h"
+#include "vt/grid_reader.h"
 #include "sessions/input.h"
 #include "sessions/notify.h"
 #include "sessions/objects.h"
@@ -41,7 +41,7 @@ static void copy_synchronize_cursor_end(struct sessions_copy_mode *c, bool begin
                 c->endsely = c->endselry;
             } else {
                 // Left to right; the start goes back.
-                if (xx >= sessions_copy_find_length(c, yy) || !sessions_copy_in_set(c, xx + 1, yy, SESSIONS_WHITESPACE)) {
+                if (xx >= sessions_copy_find_length(c, yy) || !sessions_copy_in_set(c, xx + 1, yy, VT_WHITESPACE)) {
                     sessions_copy_next_word_end_pos(c, separators, &xx, &yy);
                 }
                 c->selx = c->selrx;
@@ -151,14 +151,14 @@ bool sessions_copy_set_selection(struct sessions_copy_mode *c, bool may_redraw, 
 
     // Off the view altogether.
     if (startrelpos == endrelpos && startrelpos != COPY_REL_ON_SCREEN) {
-        sessions_screen_hide_selection(&c->screen);
+        vt_screen_hide_selection(&c->screen);
         return false;
     }
 
     // Its cell is copy-mode-selection-style, set when the view draws.
-    struct sessions_grid_cell cell = c->screen.has_sel ? c->screen.sel.cell : sessions_grid_default_cell;
+    struct vt_grid_cell cell = c->screen.has_sel ? c->screen.sel.cell : vt_grid_default_cell;
     int32_t modekeys = c->modekeys == SESSIONS_MODE_KEYS_VI ? 1 : 0;
-    sessions_screen_set_selection(&c->screen, sx, sy, endsx, endsy, c->rectflag, modekeys, &cell);
+    vt_screen_set_selection(&c->screen, sx, sy, endsx, endsy, c->rectflag, modekeys, &cell);
     if (c->rectflag && may_redraw) {
         c->dirty = true;
     }
@@ -166,7 +166,7 @@ bool sessions_copy_set_selection(struct sessions_copy_mode *c, bool may_redraw, 
 }
 
 void sessions_copy_clear_selection(struct sessions_copy_mode *c) {
-    sessions_screen_clear_selection(&c->screen);
+    vt_screen_clear_selection(&c->screen);
     c->cursordrag = SESSIONS_COPY_DRAG_NONE;
     c->lineflag = SESSIONS_COPY_LINE_NONE;
     c->selflag = SESSIONS_COPY_SEL_CHAR;
@@ -188,11 +188,11 @@ static void copy_copy_line(const struct sessions_copy_mode *c, struct buf *out, 
     if (sx > ex) {
         return;
     }
-    const struct sessions_grid *gd = &c->backing.grid;
+    const struct vt_grid *gd = &c->backing.grid;
     // Wrapped at the edge, and all of it on screen.
-    const struct sessions_grid_line *gl = sessions_grid_peek_line(gd, sy);
+    const struct vt_grid_line *gl = vt_grid_peek_line(gd, sy);
     uint32_t cellsize = gl != nullptr ? gl->cellsize : 0;
-    bool wrapped = gl != nullptr && (gl->flags & SESSIONS_GRID_LINE_WRAPPED) != 0 && cellsize <= gd->sx;
+    bool wrapped = gl != nullptr && (gl->flags & VT_GRID_LINE_WRAPPED) != 0 && cellsize <= gd->sx;
 
     // A wrapped line keeps its spaces (its whole length).
     uint32_t xx = wrapped ? cellsize : sessions_copy_find_length(c, sy);
@@ -204,16 +204,16 @@ static void copy_copy_line(const struct sessions_copy_mode *c, struct buf *out, 
     }
 
     for (uint32_t i = sx; i < ex; i++) {
-        struct sessions_grid_cell gc;
-        sessions_grid_get_cell(gd, i, sy, &gc);
-        if ((gc.flags & SESSIONS_GRID_FLAG_PADDING) != 0) {
+        struct vt_grid_cell gc;
+        vt_grid_get_cell(gd, i, sy, &gc);
+        if ((gc.flags & VT_GRID_FLAG_PADDING) != 0) {
             continue;
         }
-        struct sessions_utf8_data ud = (gc.flags & SESSIONS_GRID_FLAG_TAB) != 0 ? sessions_utf8_one('\t') : gc.data;
-        if (ud.size == 1 && (gc.attr & SESSIONS_ATTR_CHARSET) != 0) {
+        struct vt_utf8_data ud = (gc.flags & VT_GRID_FLAG_TAB) != 0 ? vt_utf8_one('\t') : gc.data;
+        if (ud.size == 1 && (gc.attr & VT_ATTR_CHARSET) != 0) {
             str s;
             if (sessions_acs_get(nullptr, true, ud.data[0], &s) && s.len <= sizeof ud.data) {
-                struct sessions_utf8_data u = {0};
+                struct vt_utf8_data u = {0};
                 for (size_t j = 0; j < s.len; j++) {
                     u.data[j] = (uint8_t)s.ptr[j];
                 }
@@ -308,8 +308,8 @@ bool sessions_copy_get_selection(const struct sessions_copy_mode *c, struct buf 
         return false;
     }
     // The last newline goes (unless vi at the end of its line).
-    const struct sessions_grid_line *gl = sessions_grid_peek_line(&c->backing.grid, ey);
-    bool ey_wrapped = gl != nullptr && (gl->flags & SESSIONS_GRID_LINE_WRAPPED) != 0;
+    const struct vt_grid_line *gl = vt_grid_peek_line(&c->backing.grid, ey);
+    bool ey_wrapped = gl != nullptr && (gl->flags & VT_GRID_LINE_WRAPPED) != 0;
     if ((keys == SESSIONS_MODE_KEYS_EMACS || lastex <= ey_last) && (!ey_wrapped || lastex != ey_last)) {
         out->len--;
     }

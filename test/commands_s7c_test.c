@@ -470,7 +470,7 @@ TEST(a_global_hook_with_a_request_is_held_typed) {
     CHECK(o != nullptr && o->value.kind == SESSIONS_VALUE_ARRAY);
     if (o != nullptr && o->value.kind == SESSIONS_VALUE_ARRAY) {
         uint32_t zero = 0;
-        const struct sessions_option_array_item *it = sessions_map_find(&o->value.array, &zero);
+        const struct sessions_option_array_item *it = vt_map_find(&o->value.array, &zero);
         CHECK(it != nullptr && it->value.kind == SESSIONS_VALUE_COMMANDS && it->value.commands.len == 1);
         if (it != nullptr && it->value.commands.len == 1) {
             const struct sessions_action *held = &it->value.commands.items[0];

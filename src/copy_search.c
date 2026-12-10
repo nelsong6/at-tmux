@@ -13,67 +13,67 @@
 
 // The characters screen_write_nputs would write for s: a character of each UTF-8 sequence, tabs
 // and printable ASCII as themselves, other control characters left out.
-static void copy_string_cells(str s, struct sessions_utf8_list *out) {
+static void copy_string_cells(str s, struct vt_utf8_list *out) {
     size_t i = 0;
     while (i < s.len) {
         uint8_t ch = (uint8_t)s.ptr[i];
-        struct sessions_utf8_data ud = {0};
-        if (ch > 0x7f && sessions_utf8_open(&ud, ch) == SESSIONS_UTF8_MORE) {
+        struct vt_utf8_data ud = {0};
+        if (ch > 0x7f && vt_utf8_open(&ud, ch) == VT_UTF8_MORE) {
             i++;
             size_t left = s.len - i;
             if (left < (size_t)ud.size - 1) {
                 break;
             }
-            enum sessions_utf8_state more;
+            enum vt_utf8_state more;
             for (;;) {
-                more = sessions_utf8_append(&ud, (uint8_t)s.ptr[i]);
-                if (more != SESSIONS_UTF8_MORE) {
+                more = vt_utf8_append(&ud, (uint8_t)s.ptr[i]);
+                if (more != VT_UTF8_MORE) {
                     break;
                 }
                 i++;
             }
             i++;
-            if (more == SESSIONS_UTF8_DONE) {
-                sessions_utf8_list_push(out, &ud);
+            if (more == VT_UTF8_DONE) {
+                vt_utf8_list_push(out, &ud);
             }
         } else {
             if (ch == '\t' || (ch > 0x1f && ch < 0x7f)) {
-                struct sessions_utf8_data one = sessions_utf8_one(ch);
-                sessions_utf8_list_push(out, &one);
+                struct vt_utf8_data one = vt_utf8_one(ch);
+                vt_utf8_list_push(out, &one);
             }
             i++;
         }
     }
 }
 
-bool sessions_copy_search_grid(struct allocator *a, str s, struct sessions_grid *gd) {
-    struct sessions_utf8_list chars;
-    sessions_utf8_list_init(&chars, a);
+bool sessions_copy_search_grid(struct allocator *a, str s, struct vt_grid *gd) {
+    struct vt_utf8_list chars;
+    vt_utf8_list_init(&chars, a);
     copy_string_cells(s, &chars);
     uint32_t width = 0;
     for (size_t i = 0; i < chars.len; i++) {
         width += chars.items[i].width;
     }
     if (width == 0) {
-        sessions_utf8_list_drop(&chars);
+        vt_utf8_list_drop(&chars);
         return false;
     }
-    sessions_grid_init(gd, a, width, 1, 0);
+    vt_grid_init(gd, a, width, 1, 0);
     uint32_t x = 0;
     for (size_t i = 0; i < chars.len; i++) {
-        const struct sessions_utf8_data *ud = &chars.items[i];
+        const struct vt_utf8_data *ud = &chars.items[i];
         if (ud->width == 0) {
             continue;
         }
-        struct sessions_grid_cell gc = sessions_grid_default_cell;
+        struct vt_grid_cell gc = vt_grid_default_cell;
         gc.data = *ud;
-        sessions_grid_set_cell(gd, x, 0, &gc);
+        vt_grid_set_cell(gd, x, 0, &gc);
         for (uint32_t j = 1; j < ud->width; j++) {
-            sessions_grid_set_padding(gd, x + j, 0);
+            vt_grid_set_padding(gd, x + j, 0);
         }
         x += ud->width;
     }
-    sessions_utf8_list_drop(&chars);
+    vt_utf8_list_drop(&chars);
     return true;
 }
 
@@ -137,7 +137,7 @@ static bool copy_regex_exec(const struct copy_regex *re, str hay, bool notbol, s
 }
 
 // The search grid's text compiled (with stringify).
-static bool copy_regex_of(struct allocator *a, const struct sessions_grid *sgd, bool cis, struct copy_regex *re) {
+static bool copy_regex_of(struct allocator *a, const struct vt_grid *sgd, bool cis, struct copy_regex *re) {
     struct buf sbuf;
     buf_init(&sbuf, a);
     sessions_copy_stringify(sgd, 0, 0, sgd->sx, &sbuf);
@@ -148,9 +148,9 @@ static bool copy_regex_of(struct allocator *a, const struct sessions_grid *sgd, 
 
 // --- Matching text -------------------------------------------------------------------------------
 
-static bool copy_line_wrapped(const struct sessions_grid *gd, uint32_t py) {
-    const struct sessions_grid_line *gl = sessions_grid_peek_line(gd, py);
-    return gl != nullptr && (gl->flags & SESSIONS_GRID_LINE_WRAPPED) != 0;
+static bool copy_line_wrapped(const struct vt_grid *gd, uint32_t py) {
+    const struct vt_grid_line *gl = vt_grid_peek_line(gd, py);
+    return gl != nullptr && (gl->flags & VT_GRID_LINE_WRAPPED) != 0;
 }
 
 static uint8_t copy_ascii_lower(uint8_t b) {
@@ -159,15 +159,15 @@ static uint8_t copy_ascii_lower(uint8_t b) {
 
 // Whether a cell of gd is the search string's cell spx (window_copy_search_compare): a tab in the
 // string matches a tab cell; case is ignored for ASCII with cis.
-static bool copy_search_compare(const struct sessions_grid *gd, uint32_t px, uint32_t py,
-                                const struct sessions_grid *sgd, uint32_t spx, bool cis) {
-    struct sessions_grid_cell gc;
-    struct sessions_grid_cell sgc;
-    sessions_grid_get_cell(gd, px, py, &gc);
-    sessions_grid_get_cell(sgd, spx, 0, &sgc);
-    const struct sessions_utf8_data *ud = &gc.data;
-    const struct sessions_utf8_data *sud = &sgc.data;
-    if (sud->data[0] == '\t' && sud->size == 1 && (gc.flags & SESSIONS_GRID_FLAG_TAB) != 0) {
+static bool copy_search_compare(const struct vt_grid *gd, uint32_t px, uint32_t py,
+                                const struct vt_grid *sgd, uint32_t spx, bool cis) {
+    struct vt_grid_cell gc;
+    struct vt_grid_cell sgc;
+    vt_grid_get_cell(gd, px, py, &gc);
+    vt_grid_get_cell(sgd, spx, 0, &sgc);
+    const struct vt_utf8_data *ud = &gc.data;
+    const struct vt_utf8_data *sud = &sgc.data;
+    if (sud->data[0] == '\t' && sud->size == 1 && (gc.flags & VT_GRID_FLAG_TAB) != 0) {
         return true;
     }
     if (ud->size != sud->size || ud->width != sud->width) {
@@ -185,7 +185,7 @@ static bool copy_search_compare(const struct sessions_grid *gd, uint32_t px, uin
 }
 
 // Whether sgd matches line py starting at column ax, reading on into the lines it wraps into.
-static bool copy_search_at(const struct sessions_grid *gd, const struct sessions_grid *sgd, uint32_t py, uint32_t ax,
+static bool copy_search_at(const struct vt_grid *gd, const struct vt_grid *sgd, uint32_t py, uint32_t ax,
                            bool cis) {
     uint32_t endline = gd->hsize + gd->sy - 1;
     uint32_t padding = 0;
@@ -205,9 +205,9 @@ static bool copy_search_at(const struct sessions_grid *gd, const struct sessions
         if (px - padding >= gd->sx) {
             break;
         }
-        struct sessions_grid_cell gc;
-        sessions_grid_get_cell(gd, px, pywrap, &gc);
-        if ((gc.flags & SESSIONS_GRID_FLAG_TAB) != 0) {
+        struct vt_grid_cell gc;
+        vt_grid_get_cell(gd, px, pywrap, &gc);
+        if ((gc.flags & VT_GRID_FLAG_TAB) != 0) {
             padding += gc.data.width - 1u;
         }
         if (!copy_search_compare(gd, px, pywrap, sgd, bx, cis)) {
@@ -219,7 +219,7 @@ static bool copy_search_at(const struct sessions_grid *gd, const struct sessions
 }
 
 // The first match of sgd on line py starting from a column in first..last (window_copy_search_lr).
-static bool copy_search_lr(const struct sessions_grid *gd, const struct sessions_grid *sgd, uint32_t py,
+static bool copy_search_lr(const struct vt_grid *gd, const struct vt_grid *sgd, uint32_t py,
                            uint32_t first, uint32_t last, bool cis, uint32_t *ppx) {
     for (uint32_t ax = first; ax < last; ax++) {
         if (copy_search_at(gd, sgd, py, ax, cis)) {
@@ -231,7 +231,7 @@ static bool copy_search_lr(const struct sessions_grid *gd, const struct sessions
 }
 
 // The last match starting from a column in first..last (window_copy_search_rl).
-static bool copy_search_rl(const struct sessions_grid *gd, const struct sessions_grid *sgd, uint32_t py,
+static bool copy_search_rl(const struct vt_grid *gd, const struct vt_grid *sgd, uint32_t py,
                            uint32_t first, uint32_t last, bool cis, uint32_t *ppx) {
     for (uint32_t ax = last; ax > first; ax--) {
         if (copy_search_at(gd, sgd, py, ax - 1, cis)) {
@@ -245,23 +245,23 @@ static bool copy_search_rl(const struct sessions_grid *gd, const struct sessions
 // A cell's text for matching (window_copy_cellstring): a space past the line's cells, nothing for
 // padding, a tab for a tab.
 struct copy_cellstr {
-    uint8_t data[SESSIONS_UTF8_SIZE];
+    uint8_t data[VT_UTF8_SIZE];
     size_t len;
 };
 
-static struct copy_cellstr copy_cellstring(const struct sessions_grid_line *gl, uint32_t px) {
+static struct copy_cellstr copy_cellstring(const struct vt_grid_line *gl, uint32_t px) {
     struct copy_cellstr out = {0};
     if (px >= gl->cellsize) {
         out.data[0] = ' ';
         out.len = 1;
         return out;
     }
-    struct sessions_grid_cell gc;
-    sessions_grid_line_get_cell(gl, px, &gc);
-    if ((gc.flags & SESSIONS_GRID_FLAG_PADDING) != 0) {
+    struct vt_grid_cell gc;
+    vt_grid_line_get_cell(gl, px, &gc);
+    if ((gc.flags & VT_GRID_FLAG_PADDING) != 0) {
         return out;
     }
-    if ((gc.flags & SESSIONS_GRID_FLAG_TAB) != 0) {
+    if ((gc.flags & VT_GRID_FLAG_TAB) != 0) {
         out.data[0] = '\t';
         out.len = 1;
         return out;
@@ -273,9 +273,9 @@ static struct copy_cellstr copy_cellstring(const struct sessions_grid_line *gl, 
     return out;
 }
 
-void sessions_copy_stringify(const struct sessions_grid *gd, uint32_t py, uint32_t first, uint32_t last,
+void sessions_copy_stringify(const struct vt_grid *gd, uint32_t py, uint32_t first, uint32_t last,
                              struct buf *out) {
-    const struct sessions_grid_line *gl = sessions_grid_peek_line(gd, py);
+    const struct vt_grid_line *gl = vt_grid_peek_line(gd, py);
     if (gl == nullptr) {
         return;
     }
@@ -288,11 +288,11 @@ void sessions_copy_stringify(const struct sessions_grid *gd, uint32_t py, uint32
 // The cell where s starts, counting ncells cells from (px, py) on through the lines they wrap into:
 // the first from which the cells' text runs on as s does; one past the end if none
 // (window_copy_cstrtocellpos).
-static void copy_cstrtocellpos(struct allocator *a, const struct sessions_grid *gd, uint32_t ncells, uint32_t *px,
+static void copy_cstrtocellpos(struct allocator *a, const struct vt_grid *gd, uint32_t ncells, uint32_t *px,
                                uint32_t *py, str s) {
     uint32_t x = *px;
     uint32_t pywrap = *py;
-    const struct sessions_grid_line *gl = sessions_grid_peek_line(gd, pywrap);
+    const struct vt_grid_line *gl = vt_grid_peek_line(gd, pywrap);
     if (gl == nullptr) {
         return;
     }
@@ -304,7 +304,7 @@ static void copy_cstrtocellpos(struct allocator *a, const struct sessions_grid *
         if (x == gd->sx) {
             x = 0;
             pywrap++;
-            gl = sessions_grid_peek_line(gd, pywrap);
+            gl = vt_grid_peek_line(gd, pywrap);
             if (gl == nullptr) {
                 break;
             }
@@ -364,7 +364,7 @@ static void copy_cstrtocellpos(struct allocator *a, const struct sessions_grid *
 }
 
 // Line py from first and the lines it wraps into, as text, and how many cells that is.
-static uint32_t copy_wrapped_text(const struct sessions_grid *gd, uint32_t py, uint32_t first, struct buf *out) {
+static uint32_t copy_wrapped_text(const struct vt_grid *gd, uint32_t py, uint32_t first, struct buf *out) {
     sessions_copy_stringify(gd, py, first, gd->sx, out);
     uint32_t len = gd->sx - first;
     uint32_t endline = gd->hsize + gd->sy - 1;
@@ -386,7 +386,7 @@ static str copy_str_from(str s, size_t at) {
 
 // The first match of re on line py starting in first..last: its column and width in cells
 // (window_copy_search_lr_regex).
-static bool copy_search_lr_regex(struct allocator *a, const struct sessions_grid *gd, uint32_t py, uint32_t first,
+static bool copy_search_lr_regex(struct allocator *a, const struct vt_grid *gd, uint32_t py, uint32_t first,
                                  uint32_t last, const struct copy_regex *re, uint32_t *ppx, uint32_t *psx) {
     // The last match may have ended a line.
     if (first >= last) {
@@ -422,7 +422,7 @@ static bool copy_search_lr_regex(struct allocator *a, const struct sessions_grid
 
 // The last match in a range (window_copy_last_regex): each match in turn until one starts past
 // last or on a later line.
-static bool copy_last_regex(struct allocator *a, const struct sessions_grid *gd, uint32_t py, uint32_t first,
+static bool copy_last_regex(struct allocator *a, const struct vt_grid *gd, uint32_t py, uint32_t first,
                             uint32_t last, uint32_t len, str text, const struct copy_regex *re, bool notbol,
                             uint32_t *ppx, uint32_t *psx) {
     uint32_t foundx = first;
@@ -468,7 +468,7 @@ static bool copy_last_regex(struct allocator *a, const struct sessions_grid *gd,
 }
 
 // The last match of re on line py starting in first..last (window_copy_search_rl_regex).
-static bool copy_search_rl_regex(struct allocator *a, const struct sessions_grid *gd, uint32_t py, uint32_t first,
+static bool copy_search_rl_regex(struct allocator *a, const struct vt_grid *gd, uint32_t py, uint32_t first,
                                  uint32_t last, const struct copy_regex *re, uint32_t *ppx, uint32_t *psx) {
     struct buf b;
     buf_init(&b, a);
@@ -480,7 +480,7 @@ static bool copy_search_rl_regex(struct allocator *a, const struct sessions_grid
 
 // A backward match at the start of a line that a wrapped line above runs into: the longest match
 // ending at the same place, from the lines above (window_copy_search_back_overlap).
-static void copy_search_back_overlap(struct allocator *a, const struct sessions_grid *gd, const struct copy_regex *re,
+static void copy_search_back_overlap(struct allocator *a, const struct vt_grid *gd, const struct copy_regex *re,
                                      uint32_t *ppx, const uint32_t *psx, uint32_t *ppy, uint32_t endline) {
     uint32_t oldendx = *ppx + *psx;
     uint32_t oldendy = *ppy - 1;
@@ -518,9 +518,9 @@ static void copy_search_back_overlap(struct allocator *a, const struct sessions_
 
 // Searches for sgd (or its text as a regular expression) from (fx, fy) to endline, down if down,
 // wrapping round once with wrap; jumps to the match (window_copy_search_jump).
-static bool copy_search_jump(struct sessions_copy_mode *c, const struct sessions_grid *sgd, uint32_t fx, uint32_t fy,
+static bool copy_search_jump(struct sessions_copy_mode *c, const struct vt_grid *sgd, uint32_t fx, uint32_t fy,
                              uint32_t endline, bool cis, bool wrap, bool down, bool regex) {
-    const struct sessions_grid *gd = &c->backing.grid;
+    const struct vt_grid *gd = &c->backing.grid;
     struct copy_regex re;
     if (regex && !copy_regex_of(c->a, sgd, cis, &re)) {
         return false;
@@ -581,7 +581,7 @@ static bool copy_search_jump(struct sessions_copy_mode *c, const struct sessions
 // One position left of (fx, fy) in the backing, back to the end of the grid at its start with
 // wrapflag (window_copy_move_left).
 static void copy_move_left(const struct sessions_copy_mode *c, uint32_t *fx, uint32_t *fy, bool wrapflag) {
-    const struct sessions_grid *s = &c->backing.grid;
+    const struct vt_grid *s = &c->backing.grid;
     if (*fx == 0) {
         if (*fy == 0) {
             if (wrapflag) {
@@ -599,7 +599,7 @@ static void copy_move_left(const struct sessions_copy_mode *c, uint32_t *fx, uin
 
 // One position right (window_copy_move_right).
 static void copy_move_right(const struct sessions_copy_mode *c, uint32_t *fx, uint32_t *fy, bool wrapflag) {
-    const struct sessions_grid *s = &c->backing.grid;
+    const struct vt_grid *s = &c->backing.grid;
     if (*fx == s->sx - 1) {
         if (*fy == s->hsize + s->sy - 1) {
             if (wrapflag) {
@@ -621,7 +621,7 @@ static void copy_move_after_search_mark(const struct sessions_copy_mode *c, uint
     if (c->searchmark == nullptr) {
         return;
     }
-    const struct sessions_grid *s = &c->backing.grid;
+    const struct vt_grid *s = &c->backing.grid;
     size_t start;
     if (!sessions_copy_search_mark_at(c, *fx, *fy, &start) || c->searchmark[start] == 0) {
         return;
@@ -684,7 +684,7 @@ static bool copy_search(struct sessions_copy_mode *c, bool down, bool regex) {
     uint32_t fx = c->cx;
     uint32_t fy = sessions_copy_hsize(c) - c->oy + c->cy;
 
-    struct sessions_grid ss;
+    struct vt_grid ss;
     if (!sessions_copy_search_grid(c->a, s, &ss)) {
         return false;
     }
@@ -750,7 +750,7 @@ static bool copy_search(struct sessions_copy_mode *c, bool down, bool regex) {
             }
         }
     }
-    sessions_grid_drop(&ss);
+    vt_grid_drop(&ss);
     c->dirty = true;
     return found;
 }
@@ -768,7 +768,7 @@ bool sessions_copy_search_down(struct sessions_copy_mode *c, bool regex) {
 // The lines the view shows, from the start of the wrapped line at its top
 // (window_copy_visible_lines).
 static void copy_visible_lines(const struct sessions_copy_mode *c, uint32_t *start, uint32_t *end) {
-    const struct sessions_grid *gd = &c->backing.grid;
+    const struct vt_grid *gd = &c->backing.grid;
     uint32_t s = gd->hsize - c->oy;
     while (s > 0 && copy_line_wrapped(gd, s - 1)) {
         s--;
@@ -778,7 +778,7 @@ static void copy_visible_lines(const struct sessions_copy_mode *c, uint32_t *sta
 }
 
 bool sessions_copy_search_mark_at(const struct sessions_copy_mode *c, uint32_t px, uint32_t py, size_t *at) {
-    const struct sessions_grid *gd = &c->backing.grid;
+    const struct vt_grid *gd = &c->backing.grid;
     uint32_t top = gd->hsize - c->oy;
     if (py < top || py > top + gd->sy - 1) {
         return false;
@@ -806,9 +806,9 @@ static uint32_t copy_search_mark_match(struct sessions_copy_mode *c, uint32_t px
     w = copy_clip(c, width, b);
     for (uint32_t i = b; i < b + w; i++) {
         if (!regex) {
-            struct sessions_grid_cell gc;
-            sessions_grid_get_cell(&c->backing.grid, px + (i - b), py, &gc);
-            if ((gc.flags & SESSIONS_GRID_FLAG_TAB) != 0) {
+            struct vt_grid_cell gc;
+            vt_grid_get_cell(&c->backing.grid, px + (i - b), py, &gc);
+            if ((gc.flags & VT_GRID_FLAG_TAB) != 0) {
                 w += gc.data.width - 1u;
             }
             w = copy_clip(c, w, b);
@@ -833,17 +833,17 @@ static void copy_new_marks(struct sessions_copy_mode *c) {
     }
 }
 
-bool sessions_copy_search_marks(struct sessions_copy_mode *c, const struct sessions_grid *ssp, bool regex,
+bool sessions_copy_search_marks(struct sessions_copy_mode *c, const struct vt_grid *ssp, bool regex,
                                 bool visible_only) {
     if (!c->has_searchstr) {
         return false;
     }
     str searchstr = buf_str(&c->searchstr);
-    struct sessions_grid owned;
+    struct vt_grid owned;
     bool has_owned = false;
     if (ssp == nullptr) {
         if (!sessions_copy_search_grid(c->a, searchstr, &owned)) {
-            sessions_grid_init(&owned, c->a, 0, 1, 0);
+            vt_grid_init(&owned, c->a, 0, 1, 0);
         }
         has_owned = true;
         ssp = &owned;
@@ -854,7 +854,7 @@ bool sessions_copy_search_marks(struct sessions_copy_mode *c, const struct sessi
     struct copy_regex re;
     if (regex && !copy_regex_of(c->a, ssp, cis, &re)) {
         if (has_owned) {
-            sessions_grid_drop(&owned);
+            vt_grid_drop(&owned);
         }
         return false;
     }
@@ -873,7 +873,7 @@ bool sessions_copy_search_marks(struct sessions_copy_mode *c, const struct sessi
         stop = platform_timer_ms() + SESSIONS_COPY_SEARCH_ALL_TIMEOUT_MS;
     }
 
-    const struct sessions_grid *gd = &c->backing.grid;
+    const struct vt_grid *gd = &c->backing.grid;
     uint32_t sx = gd->sx;
     uint32_t nfound = 0;
     bool stopped;
@@ -893,8 +893,8 @@ bool sessions_copy_search_marks(struct sessions_copy_mode *c, const struct sessi
                     }
                     px = x;
                     width = w;
-                    struct sessions_grid_cell gc;
-                    sessions_grid_get_cell(gd, px + width - 1, py, &gc);
+                    struct vt_grid_cell gc;
+                    vt_grid_get_cell(gd, px + width - 1, py, &gc);
                     if (gc.data.width > 2) {
                         width += gc.data.width - 1u;
                     }
@@ -930,7 +930,7 @@ bool sessions_copy_search_marks(struct sessions_copy_mode *c, const struct sessi
         copy_regex_free(&re);
     }
     if (has_owned) {
-        sessions_grid_drop(&owned);
+        vt_grid_drop(&owned);
     }
     if (c->timeout) {
         sessions_copy_clear_marks(c);
@@ -968,7 +968,7 @@ void sessions_copy_clear_marks(struct sessions_copy_mode *c) {
 }
 
 void sessions_copy_match_start_end(const struct sessions_copy_mode *c, size_t at, size_t *start, size_t *end) {
-    const struct sessions_grid *gd = &c->backing.grid;
+    const struct vt_grid *gd = &c->backing.grid;
     size_t last = ((size_t)gd->sy * gd->sx) - 1;
     const uint8_t *marks = c->searchmark;
     uint8_t mark = marks[at];
@@ -1014,17 +1014,17 @@ bool sessions_copy_match_at_cursor(const struct sessions_copy_mode *c, struct bu
     sessions_copy_match_start_end(c, at, &start, &end);
 
     // Only valid text is marked and wrapping is done, so the cells copy as they are.
-    const struct sessions_grid *gd = &c->backing.grid;
+    const struct vt_grid *gd = &c->backing.grid;
     size_t sx = gd->sx;
     size_t before = out->len;
     for (size_t i = start; i <= end; i++) {
         uint32_t py = (uint32_t)(i / sx);
         uint32_t px = (uint32_t)(i - (py * sx));
-        struct sessions_grid_cell gc;
-        sessions_grid_get_cell(gd, px, gd->hsize + py - c->oy, &gc);
-        if ((gc.flags & SESSIONS_GRID_FLAG_TAB) != 0) {
+        struct vt_grid_cell gc;
+        vt_grid_get_cell(gd, px, gd->hsize + py - c->oy, &gc);
+        if ((gc.flags & VT_GRID_FLAG_TAB) != 0) {
             buf_put_byte(out, '\t');
-        } else if ((gc.flags & SESSIONS_GRID_FLAG_PADDING) == 0) {
+        } else if ((gc.flags & VT_GRID_FLAG_PADDING) == 0) {
             buf_put(out, (str){.ptr = (const char *)gc.data.data, .len = gc.data.size});
         }
     }

@@ -18,7 +18,7 @@
 #include "sessions/tab.h"
 #include "sessions/tty.h"
 #include "sessions/ui.h"
-#include "sessions/utf8.h"
+#include "vt/utf8.h"
 
 #include "platform.h"
 
@@ -30,14 +30,14 @@ struct session_link {
 };
 
 static struct session_link *session_links(struct allocator *a, const struct sessions_session *s, size_t *count) {
-    size_t n = sessions_map_count(&s->tabs);
+    size_t n = vt_map_count(&s->tabs);
     *count = n;
     if (n == 0) {
         return nullptr;
     }
     struct session_link *v = ALLOC(a, struct session_link, n);
     for (size_t i = 0; i < n; i++) {
-        const struct sessions_winlink *wl = sessions_map_at(&s->tabs, i);
+        const struct sessions_winlink *wl = vt_map_at(&s->tabs, i);
         v[i] = (struct session_link){.idx = wl->idx, .tab = wl->tab, .flags = wl->flags};
     }
     return v;
@@ -52,13 +52,13 @@ static void session_links_drop(struct allocator *a, struct session_link *v, size
 // Puts a winlink into a session's map.
 static struct sessions_winlink *session_put(struct sessions_session *s, uint32_t idx, uint32_t tab, uint32_t flags) {
     bool added;
-    struct sessions_winlink *wl = sessions_map_put(&s->tabs, &idx, &added);
+    struct sessions_winlink *wl = vt_map_put(&s->tabs, &idx, &added);
     *wl = (struct sessions_winlink){.idx = idx, .tab = tab, .flags = flags};
     return wl;
 }
 
 struct sessions_winlink *sessions_session_winlink(const struct sessions_session *s, uint32_t idx) {
-    return sessions_map_find(&s->tabs, &idx);
+    return vt_map_find(&s->tabs, &idx);
 }
 
 bool sessions_session_current_tab(const struct sessions_session *s, uint32_t *tab) {
@@ -85,7 +85,7 @@ void sessions_session_free(struct sessions_core *core, struct sessions_session *
     buf_drop(&s->name);
     buf_drop(&s->cwd);
     buf_drop(&s->tio);
-    sessions_map_drop(&s->tabs);
+    vt_map_drop(&s->tabs);
     sessions_id_list_drop(core->a, &s->last);
     sessions_options_drop(&s->options);
     if (s->environment != nullptr) {
@@ -101,8 +101,8 @@ bool sessions_session_alive(const struct sessions_core *core, uint32_t session) 
 }
 
 bool sessions_session_find(const struct sessions_core *core, str name, uint32_t *session) {
-    for (size_t i = 0; i < sessions_map_count(&core->sessions); i++) {
-        const struct sessions_core_session_entry *e = sessions_map_at(&core->sessions, i);
+    for (size_t i = 0; i < vt_map_count(&core->sessions); i++) {
+        const struct sessions_core_session_entry *e = vt_map_at(&core->sessions, i);
         if (str_eq(buf_str(&e->session->name), name)) {
             *session = e->id;
             return true;
@@ -129,8 +129,8 @@ static int session_by_name_cmp(const void *a, const void *b, void *context) {
 
 struct sessions_id_list sessions_session_by_name(const struct sessions_core *core) {
     struct sessions_id_list l = {0};
-    for (size_t i = 0; i < sessions_map_count(&core->sessions); i++) {
-        const struct sessions_core_session_entry *e = sessions_map_at(&core->sessions, i);
+    for (size_t i = 0; i < vt_map_count(&core->sessions); i++) {
+        const struct sessions_core_session_entry *e = vt_map_at(&core->sessions, i);
         sessions_id_list_push(core->a, &l, e->id);
     }
     struct sessions_sort_criteria crit = sessions_sort_criteria(SESSIONS_SORT_NAME, false);
@@ -179,7 +179,7 @@ uint32_t sessions_session_create(struct sessions_core *core, const str *prefix, 
     s->last_attached = now;
     s->activity = now;
     s->last_activity = now;
-    SESSIONS_MAP_INIT(&s->tabs, a, struct sessions_winlink, sessions_map_compare_u32);
+    VT_MAP_INIT(&s->tabs, a, struct sessions_winlink, vt_map_compare_u32);
     if (options != nullptr) {
         s->options = *options;
         *options = (struct sessions_options){0};
@@ -194,7 +194,7 @@ uint32_t sessions_session_create(struct sessions_core *core, const str *prefix, 
     s->environment = environment;
 
     bool added;
-    struct sessions_core_session_entry *e = sessions_map_put(&core->sessions, &id, &added);
+    struct sessions_core_session_entry *e = vt_map_put(&core->sessions, &id, &added);
     *e = (struct sessions_core_session_entry){.id = id, .session = s};
 
     sessions_status_update_cache(core, id);
@@ -218,8 +218,8 @@ void sessions_session_destroy(struct sessions_core *core, uint32_t session, bool
     bool hidden = sessions_session_hidden(s);
 
     // Out of the sessions now; what follows works on what it had.
-    sessions_map_remove(&core->sessions, &session, nullptr);
-    if (sessions_map_count(&core->sessions) == 0) {
+    vt_map_remove(&core->sessions, &session, nullptr);
+    if (vt_map_count(&core->sessions) == 0) {
         sessions_restore_set_closed(core);
     }
     if (!hidden) {
@@ -235,7 +235,7 @@ void sessions_session_destroy(struct sessions_core *core, uint32_t session, bool
     sessions_id_list_clear(&s->last);
     size_t n;
     struct session_link *links = session_links(core->a, s, &n);
-    sessions_map_clear(&s->tabs);
+    vt_map_clear(&s->tabs);
     for (size_t i = 0; i < n; i++) {
         sessions_notify_session_tab(core, "tab-unlinked", session, links[i].tab);
         sessions_tab_unlink(core, links[i].tab, session, links[i].idx);
@@ -254,7 +254,7 @@ bool sessions_session_check_name(str name, struct buf *out) {
         char c = name.ptr[i];
         buf_put_byte(&copy, c == ':' || c == '.' ? '_' : c);
     }
-    sessions_utf8_strvis(out, buf_str(&copy), SESSIONS_OBJECTS_VIS);
+    vt_utf8_strvis(out, buf_str(&copy), SESSIONS_OBJECTS_VIS);
     buf_drop(&copy);
     return true;
 }
@@ -287,9 +287,9 @@ void sessions_session_update_activity(struct sessions_core *core, uint32_t sessi
 
 static const struct sessions_session_group *session_group_of(const struct sessions_core *core, uint32_t session,
                                                               size_t *at) {
-    const struct sessions_map *groups = &core->objects->groups;
-    for (size_t i = 0; i < sessions_map_count(groups); i++) {
-        const struct sessions_session_group *g = sessions_map_at(groups, i);
+    const struct vt_map *groups = &core->objects->groups;
+    for (size_t i = 0; i < vt_map_count(groups); i++) {
+        const struct sessions_session_group *g = vt_map_at(groups, i);
         if (sessions_id_list_contains(&g->members, session)) {
             if (at != nullptr) {
                 *at = i;
@@ -328,7 +328,7 @@ bool sessions_session_shown(const struct sessions_core *core, const uint32_t *se
 
 bool sessions_session_next_session(const struct sessions_core *core, uint32_t session,
                                    const struct sessions_sort_criteria *crit, uint32_t *out) {
-    if (sessions_map_count(&core->sessions) == 0 || !sessions_session_alive(core, session)) {
+    if (vt_map_count(&core->sessions) == 0 || !sessions_session_alive(core, session)) {
         return false;
     }
     struct sessions_id_list l = sessions_sort_sessions(core, crit);
@@ -353,7 +353,7 @@ bool sessions_session_next_session(const struct sessions_core *core, uint32_t se
 
 bool sessions_session_previous_session(const struct sessions_core *core, uint32_t session,
                                        const struct sessions_sort_criteria *crit, uint32_t *out) {
-    if (sessions_map_count(&core->sessions) == 0 || !sessions_session_alive(core, session)) {
+    if (vt_map_count(&core->sessions) == 0 || !sessions_session_alive(core, session)) {
         return false;
     }
     struct sessions_id_list l = sessions_sort_sessions(core, crit);
@@ -466,7 +466,7 @@ bool sessions_session_detach(struct sessions_core *core, uint32_t session, uint3
         gone_created = t->created;
     }
     s = sessions_core_session(core, session);
-    bool empty = s != nullptr && sessions_map_count(&s->tabs) == 0 &&
+    bool empty = s != nullptr && vt_map_count(&s->tabs) == 0 &&
                  !session_keep_alive(core, session, gone_flags, gone_empty, gone_created);
     sessions_tab_remove_ref(core, tab, "session_detach");
 
@@ -532,9 +532,9 @@ int32_t sessions_session_next(struct sessions_core *core, uint32_t session, bool
         has = session_next_alert(s, has, wl, &wl);
     }
     if (!has) {
-        has = sessions_map_count(&s->tabs) != 0;
+        has = vt_map_count(&s->tabs) != 0;
         if (has) {
-            wl = ((const struct sessions_winlink *)sessions_map_at(&s->tabs, 0))->idx;
+            wl = ((const struct sessions_winlink *)vt_map_at(&s->tabs, 0))->idx;
         }
         if (alert) {
             has = session_next_alert(s, has, wl, &wl);
@@ -557,10 +557,10 @@ int32_t sessions_session_previous(struct sessions_core *core, uint32_t session, 
         has = session_previous_alert(s, has, wl, &wl);
     }
     if (!has) {
-        size_t n = sessions_map_count(&s->tabs);
+        size_t n = vt_map_count(&s->tabs);
         has = n != 0;
         if (has) {
-            wl = ((const struct sessions_winlink *)sessions_map_at(&s->tabs, n - 1))->idx;
+            wl = ((const struct sessions_winlink *)vt_map_at(&s->tabs, n - 1))->idx;
         }
         if (alert) {
             has = session_previous_alert(s, has, wl, &wl);
@@ -637,12 +637,12 @@ bool sessions_session_group_contains(const struct sessions_core *core, uint32_t 
 }
 
 bool sessions_session_group_find(const struct sessions_core *core, str name) {
-    return sessions_map_find(&core->objects->groups, &name) != nullptr;
+    return vt_map_find(&core->objects->groups, &name) != nullptr;
 }
 
 static struct sessions_session_group *session_group_get(struct sessions_core *core, str name) {
     bool added;
-    struct sessions_session_group *g = sessions_map_put(&core->objects->groups, &name, &added);
+    struct sessions_session_group *g = vt_map_put(&core->objects->groups, &name, &added);
     if (added) {
         buf_init(&g->owned, core->a);
         buf_put(&g->owned, name);
@@ -669,22 +669,22 @@ static void session_group_remove(struct sessions_core *core, uint32_t session) {
     if (session_group_of(core, session, &at) == nullptr) {
         return;
     }
-    struct sessions_session_group *g = sessions_map_at(&core->objects->groups, at);
+    struct sessions_session_group *g = vt_map_at(&core->objects->groups, at);
     sessions_id_list_remove(&g->members, session);
     if (g->members.len == 0) {
         buf_drop(&g->owned);
         sessions_id_list_drop(core->a, &g->members);
-        sessions_map_remove_at(&core->objects->groups, at);
+        vt_map_remove_at(&core->objects->groups, at);
     }
 }
 
 uint32_t sessions_session_group_count(const struct sessions_core *core, str group) {
-    const struct sessions_session_group *g = sessions_map_find(&core->objects->groups, &group);
+    const struct sessions_session_group *g = vt_map_find(&core->objects->groups, &group);
     return g == nullptr ? 0 : (uint32_t)g->members.len;
 }
 
 uint32_t sessions_session_group_attached_count(const struct sessions_core *core, str group) {
-    const struct sessions_session_group *g = sessions_map_find(&core->objects->groups, &group);
+    const struct sessions_session_group *g = vt_map_find(&core->objects->groups, &group);
     if (g == nullptr) {
         return 0;
     }
@@ -739,7 +739,7 @@ static void session_synchronize1(struct sessions_core *core, uint32_t target, ui
         return;
     }
     // An empty session is on its way out.
-    if (sessions_map_count(&ts->tabs) == 0) {
+    if (vt_map_count(&ts->tabs) == 0) {
         return;
     }
     size_t ntarget;
@@ -765,8 +765,8 @@ static void session_synchronize1(struct sessions_core *core, uint32_t target, ui
         session_links_drop(a, target_links, ntarget);
         return;
     }
-    struct sessions_map old_windows = s->tabs;
-    SESSIONS_MAP_INIT(&s->tabs, a, struct sessions_winlink, sessions_map_compare_u32);
+    struct vt_map old_windows = s->tabs;
+    VT_MAP_INIT(&s->tabs, a, struct sessions_winlink, vt_map_compare_u32);
     struct sessions_id_list old_last = s->last;
     s->last = (struct sessions_id_list){0};
     bool has_cur = s->has_current;
@@ -800,18 +800,18 @@ static void session_synchronize1(struct sessions_core *core, uint32_t target, ui
     }
 
     // Then the old winlinks go.
-    for (size_t i = 0; i < sessions_map_count(&old_windows); i++) {
-        const struct sessions_winlink *old = sessions_map_at(&old_windows, i);
+    for (size_t i = 0; i < vt_map_count(&old_windows); i++) {
+        const struct sessions_winlink *old = vt_map_at(&old_windows, i);
         bool still = false;
-        for (size_t j = 0; j < sessions_map_count(&s->tabs); j++) {
-            still = still || ((const struct sessions_winlink *)sessions_map_at(&s->tabs, j))->tab == old->tab;
+        for (size_t j = 0; j < vt_map_count(&s->tabs); j++) {
+            still = still || ((const struct sessions_winlink *)vt_map_at(&s->tabs, j))->tab == old->tab;
         }
         if (!still) {
             sessions_notify_session_tab(core, "tab-unlinked", session, old->tab);
         }
         sessions_tab_unlink(core, old->tab, session, old->idx);
     }
-    sessions_map_drop(&old_windows);
+    vt_map_drop(&old_windows);
     sessions_id_list_drop(a, &old_last);
     session_links_drop(a, target_links, ntarget);
 }
@@ -827,8 +827,8 @@ void sessions_session_renumber_windows(struct sessions_core *core, uint32_t sess
     if (s == nullptr) {
         return;
     }
-    struct sessions_map old_wins = s->tabs;
-    SESSIONS_MAP_INIT(&s->tabs, a, struct sessions_winlink, sessions_map_compare_u32);
+    struct vt_map old_wins = s->tabs;
+    VT_MAP_INIT(&s->tabs, a, struct sessions_winlink, vt_map_compare_u32);
     struct sessions_id_list old_last = s->last;
     s->last = (struct sessions_id_list){0};
     bool has_old_cur = s->has_current;
@@ -838,8 +838,8 @@ void sessions_session_renumber_windows(struct sessions_core *core, uint32_t sess
     uint32_t new_cur = 0;
     bool has_new_marked = false;
     uint32_t new_marked = 0;
-    for (size_t i = 0; i < sessions_map_count(&old_wins); i++) {
-        const struct sessions_winlink *wl = sessions_map_at(&old_wins, i);
+    for (size_t i = 0; i < vt_map_count(&old_wins); i++) {
+        const struct sessions_winlink *wl = vt_map_at(&old_wins, i);
         session_put(s, new_idx, wl->tab, wl->flags & SESSIONS_WINLINK_ALERTFLAGS);
         sessions_tab_link(core, wl->tab, session, new_idx);
         if (marked && marked_session == session && marked_idx == wl->idx) {
@@ -854,12 +854,12 @@ void sessions_session_renumber_windows(struct sessions_core *core, uint32_t sess
 
     // The last stack, by tab: its first winlink in the new numbering.
     for (size_t i = 0; i < old_last.len; i++) {
-        const struct sessions_winlink *old = sessions_map_find(&old_wins, &old_last.items[i]);
+        const struct sessions_winlink *old = vt_map_find(&old_wins, &old_last.items[i]);
         if (old == nullptr) {
             continue;
         }
-        for (size_t j = 0; j < sessions_map_count(&s->tabs); j++) {
-            struct sessions_winlink *wl = sessions_map_at(&s->tabs, j);
+        for (size_t j = 0; j < vt_map_count(&s->tabs); j++) {
+            struct sessions_winlink *wl = vt_map_at(&s->tabs, j);
             if (wl->tab == old->tab) {
                 wl->flags |= SESSIONS_WINLINK_VISITED;
                 sessions_id_list_push(a, &s->last, wl->idx);
@@ -875,11 +875,11 @@ void sessions_session_renumber_windows(struct sessions_core *core, uint32_t sess
     }
 
     // The old winlinks go (their tabs' references with them).
-    for (size_t i = 0; i < sessions_map_count(&old_wins); i++) {
-        const struct sessions_winlink *wl = sessions_map_at(&old_wins, i);
+    for (size_t i = 0; i < vt_map_count(&old_wins); i++) {
+        const struct sessions_winlink *wl = vt_map_at(&old_wins, i);
         sessions_tab_unlink(core, wl->tab, session, wl->idx);
     }
-    sessions_map_drop(&old_wins);
+    vt_map_drop(&old_wins);
     sessions_id_list_drop(a, &old_last);
 }
 
@@ -888,8 +888,8 @@ void sessions_session_theme_changed(struct sessions_core *core, const uint32_t *
     if (s == nullptr) {
         return;
     }
-    for (size_t i = 0; i < sessions_map_count(&s->tabs); i++) {
-        const struct sessions_winlink *wl = sessions_map_at(&s->tabs, i);
+    for (size_t i = 0; i < vt_map_count(&s->tabs); i++) {
+        const struct sessions_winlink *wl = vt_map_at(&s->tabs, i);
         const struct sessions_tab *t = sessions_core_tab(core, wl->tab);
         if (t == nullptr) {
             continue;
@@ -910,8 +910,8 @@ void sessions_session_update_history(struct sessions_core *core, uint32_t sessio
     if (s == nullptr) {
         return;
     }
-    for (size_t i = 0; i < sessions_map_count(&s->tabs); i++) {
-        const struct sessions_winlink *wl = sessions_map_at(&s->tabs, i);
+    for (size_t i = 0; i < vt_map_count(&s->tabs); i++) {
+        const struct sessions_winlink *wl = vt_map_at(&s->tabs, i);
         const struct sessions_tab *t = sessions_core_tab(core, wl->tab);
         if (t == nullptr) {
             continue;
@@ -923,7 +923,7 @@ void sessions_session_update_history(struct sessions_core *core, uint32_t sessio
             }
             uint32_t osize = p->base.grid.hsize;
             p->base.grid.hlimit = limit;
-            sessions_grid_collect_history(&p->base.grid, true);
+            vt_grid_collect_history(&p->base.grid, true);
             if (p->base.grid.hsize != osize) {
                 sessions_log_debug("session_update_history: %%%u %u -> %u", p->id, osize, p->base.grid.hsize);
             }

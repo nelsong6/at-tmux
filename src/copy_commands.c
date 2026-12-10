@@ -9,7 +9,7 @@
 
 #include "sessions/command.h"
 #include "sessions/core.h"
-#include "sessions/grid_reader.h"
+#include "vt/grid_reader.h"
 #include "sessions/keys.h"
 #include "sessions/pane.h"
 #include "sessions/server.h"
@@ -646,14 +646,14 @@ static enum sessions_copy_outcome copy_cmd_jump(struct sessions_copy_mode *c, co
         return SESSIONS_COPY_NOTHING;
     }
     c->jumptype = kind;
-    struct sessions_utf8_list ud;
-    sessions_utf8_list_init(&ud, c->a);
-    sessions_utf8_fromcstr(a, &ud);
+    struct vt_utf8_list ud;
+    vt_utf8_list_init(&ud, c->a);
+    vt_utf8_fromcstr(a, &ud);
     c->has_jumpchar = ud.len != 0;
     if (ud.len != 0) {
         c->jumpchar = ud.items[0];
     }
-    sessions_utf8_list_drop(&ud);
+    vt_utf8_list_drop(&ud);
     for (uint32_t i = 0; i < c->prefix; i++) {
         copy_cmd_jump_once(c, kind, false);
     }
@@ -723,9 +723,9 @@ static const char copy_cmd_close[] = "}])";
 
 // The single ASCII byte of a cell, if it is one and not padding.
 static bool copy_cmd_bracket_byte(const struct sessions_copy_mode *c, uint32_t px, uint32_t py, char *out) {
-    struct sessions_grid_cell gc;
-    sessions_grid_get_cell(&c->backing.grid, px, py, &gc);
-    if (gc.data.size != 1 || (gc.flags & SESSIONS_GRID_FLAG_PADDING) != 0) {
+    struct vt_grid_cell gc;
+    vt_grid_get_cell(&c->backing.grid, px, py, &gc);
+    if (gc.data.size != 1 || (gc.flags & VT_GRID_FLAG_PADDING) != 0) {
         return false;
     }
     *out = (char)gc.data.data[0];
@@ -887,8 +887,8 @@ static enum sessions_copy_outcome copy_cmd_next_matching_bracket(struct sessions
                 if (py == yy) {
                     break;
                 }
-                const struct sessions_grid_line *gl = sessions_grid_peek_line(&c->backing.grid, py);
-                if (gl == nullptr || (gl->flags & SESSIONS_GRID_LINE_WRAPPED) == 0) {
+                const struct vt_grid_line *gl = vt_grid_peek_line(&c->backing.grid, py);
+                if (gl == nullptr || (gl->flags & VT_GRID_LINE_WRAPPED) == 0) {
                     break;
                 }
                 if (gl->cellsize > c->backing.grid.sx) {
@@ -1179,12 +1179,12 @@ static enum sessions_copy_outcome copy_cmd_select_word(struct sessions_copy_mode
     // A word of one character.
     uint32_t nextx = px + 1;
     uint32_t nexty = py;
-    const struct sessions_grid_line *gl = sessions_grid_peek_line(&c->backing.grid, nexty);
-    if (gl != nullptr && (gl->flags & SESSIONS_GRID_LINE_WRAPPED) != 0 && nextx > c->backing.grid.sx - 1) {
+    const struct vt_grid_line *gl = vt_grid_peek_line(&c->backing.grid, nexty);
+    if (gl != nullptr && (gl->flags & VT_GRID_LINE_WRAPPED) != 0 && nextx > c->backing.grid.sx - 1) {
         nextx = 0;
         nexty++;
     }
-    if (px >= sessions_copy_find_length(c, py) || !sessions_copy_in_set(c, nextx, nexty, SESSIONS_WHITESPACE)) {
+    if (px >= sessions_copy_find_length(c, py) || !sessions_copy_in_set(c, nextx, nexty, VT_WHITESPACE)) {
         sessions_copy_cursor_next_word_end(c, separators, true);
     } else {
         sessions_copy_update_cursor(c, px, c->cy);

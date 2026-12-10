@@ -9,7 +9,7 @@
 #include "base.h"
 #include "platform.h"
 
-#include "sessions/utf8.h"
+#include "vt/utf8.h"
 
 struct sessions_core;
 
@@ -153,14 +153,14 @@ struct sessions_prompt_env {
 // client's prompt_* fields).
 struct sessions_prompt_editor {
     struct allocator *a;
-    struct sessions_utf8_list buffer;
+    struct vt_utf8_list buffer;
     size_t index;
     uint32_t flags;
     enum sessions_prompt_kind kind;
     enum sessions_prompt_mode mode;
     // What C-w cut, which C-y puts back before the paste buffer (prompt_saved).
     bool has_saved;
-    struct sessions_utf8_list saved;
+    struct vt_utf8_list saved;
     // An incremental prompt's starting text, which C-r and C-s on an empty line bring back.
     bool has_last;
     struct buf last;
@@ -201,6 +201,6 @@ void sessions_prompt_editor_key(struct sessions_prompt_editor *e, platform_key_c
                                 const struct sessions_prompt_env *env, struct sessions_prompt_outcome *out);
 // A paste buffer's characters, up to the first control character, DEL or byte that starts no
 // character (status_prompt_paste's loop), appended to out.
-void sessions_prompt_paste_characters(str data, struct sessions_utf8_list *out);
+void sessions_prompt_paste_characters(str data, struct vt_utf8_list *out);
 
 #endif

@@ -258,8 +258,8 @@ static bool dispatch_identify(struct sessions_core *core, uint32_t client, uint3
     // from inside it.
     c = sessions_core_client(core, client);
     bool exiting = c != nullptr && sessions_client_has(c, SESSIONS_CLIENT_EXIT);
-    if (!exiting && !core->config_finished && sessions_map_count(&core->clients) != 0 &&
-        ((const struct sessions_core_client_entry *)sessions_map_at(&core->clients, 0))->id == client) {
+    if (!exiting && !core->config_finished && vt_map_count(&core->clients) != 0 &&
+        ((const struct sessions_core_client_entry *)vt_map_at(&core->clients, 0))->id == client) {
         sessions_cfg_start(core);
     }
     return true;

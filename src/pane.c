@@ -23,7 +23,7 @@
 #include "sessions/tab.h"
 #include "sessions/tty.h"
 #include "sessions/ui.h"
-#include "sessions/utf8.h"
+#include "vt/utf8.h"
 
 // --- The pane as the core holds it --------------------------------------------------------------
 
@@ -44,19 +44,19 @@ struct sessions_pane *sessions_pane_new(struct sessions_core *core, uint32_t id,
     buf_init(&p->session_set_command, a);
     buf_init(&p->tty, a);
     p->status = (struct platform_exit_status){.kind = platform_exit_code, .code = 0};
-    sessions_kitty_state_init(&p->kitty, a);
+    vt_kitty_state_init(&p->kitty, a);
     p->at_spare_row = UINT32_MAX;
-    sessions_screen_init(&p->base, a, sx, sy, hlimit);
-    sessions_screen_init(&p->status_screen, a, 1, 1, 0);
-    p->cached_cell = sessions_grid_default_cell;
-    p->cached_active_cell = sessions_grid_default_cell;
-    p->last_theme = SESSIONS_THEME_UNKNOWN;
+    vt_screen_init(&p->base, a, sx, sy, hlimit);
+    vt_screen_init(&p->status_screen, a, 1, 1, 0);
+    p->cached_cell = vt_grid_default_cell;
+    p->cached_active_cell = vt_grid_default_cell;
+    p->last_theme = VT_THEME_UNKNOWN;
     buf_init(&p->searchstr, a);
-    p->border_cell = sessions_grid_default_cell;
+    p->border_cell = vt_grid_default_cell;
     p->control_bg = -1;
     p->control_fg = -1;
     p->scrollbar_style = sessions_style_scrollbar(nullptr);
-    sessions_colour_palette_init(&p->palette, a);
+    vt_colour_palette_init(&p->palette, a);
     return p;
 }
 
@@ -86,14 +86,14 @@ void sessions_pane_free(struct sessions_core *core, struct sessions_pane *p) {
     if (p->input != nullptr) {
         sessions_input_parser_free(p->a, p->input);
     }
-    sessions_kitty_state_drop(&p->kitty);
+    vt_kitty_state_drop(&p->kitty);
     sessions_native_images_drop(a, &p->native_images);
-    sessions_screen_drop(&p->base);
+    vt_screen_drop(&p->base);
     if (p->held != nullptr) {
-        sessions_screen_drop(p->held);
+        vt_screen_drop(p->held);
         ALLOC_DROP(a, p->held, 1);
     }
-    sessions_screen_drop(&p->status_screen);
+    vt_screen_drop(&p->status_screen);
     for (size_t i = 0; i < p->nmodes; i++) {
         sessions_mode_free(p->modes[i]);
     }
@@ -101,7 +101,7 @@ void sessions_pane_free(struct sessions_core *core, struct sessions_pane *p) {
         ALLOC_DROP(a, p->modes, p->modes_cap);
     }
     buf_drop(&p->searchstr);
-    sessions_colour_palette_drop(&p->palette);
+    vt_colour_palette_drop(&p->palette);
     ALLOC_DROP(a, p, 1);
 }
 
@@ -114,7 +114,7 @@ static bool pane_exited(const struct sessions_pane *p) {
     return !sessions_pane_has_terminal(p) || (p->flags & SESSIONS_PANE_EXITED) != 0;
 }
 
-const struct sessions_screen *sessions_pane_shown_screen(const struct sessions_pane *p) {
+const struct vt_screen *sessions_pane_shown_screen(const struct sessions_pane *p) {
     return p->held != nullptr ? p->held : &p->base;
 }
 
@@ -134,11 +134,11 @@ bool sessions_pane_has_modes(const struct sessions_pane *p) {
     return p->nmodes != 0;
 }
 
-struct sessions_colour_palette *sessions_pane_palette(struct sessions_pane *p) {
+struct vt_colour_palette *sessions_pane_palette(struct sessions_pane *p) {
     return &p->palette;
 }
 
-struct sessions_screen *sessions_pane_base(struct sessions_pane *p) {
+struct vt_screen *sessions_pane_base(struct sessions_pane *p) {
     return &p->base;
 }
 
@@ -158,7 +158,7 @@ void sessions_needs_pane_style_from_options(struct sessions_core *core, uint32_t
     str text = sessions_opts_pane_string(core, pane, STR("pane-scrollbars-style"));
     struct sessions_style sy = sessions_style_default();
     struct error err;
-    bool parsed = sessions_style_parse(&sy, &sessions_grid_default_cell, text, &err) == status_ok;
+    bool parsed = sessions_style_parse(&sy, &vt_grid_default_cell, text, &err) == status_ok;
     struct sessions_style style = sessions_style_scrollbar(parsed ? &sy : nullptr);
     struct sessions_pane *p = sessions_core_pane(core, pane);
     if (p != nullptr) {
@@ -171,29 +171,29 @@ void sessions_needs_pane_style_from_options(struct sessions_core *core, uint32_t
 void sessions_pane_palette_init(struct sessions_core *core, uint32_t pane) {
     const struct sessions_option_item *o = sessions_options_get_item(
         core, (struct sessions_place){.kind = SESSIONS_PLACE_PANE, .id = pane}, STR("pane-colours"), nullptr);
-    size_t n = o != nullptr && o->value.kind == SESSIONS_VALUE_ARRAY ? sessions_map_count(&o->value.array) : 0;
-    struct sessions_colour_item *items = n == 0 ? nullptr : ALLOC(core->a, struct sessions_colour_item, n);
+    size_t n = o != nullptr && o->value.kind == SESSIONS_VALUE_ARRAY ? vt_map_count(&o->value.array) : 0;
+    struct vt_colour_item *items = n == 0 ? nullptr : ALLOC(core->a, struct vt_colour_item, n);
     size_t count = 0;
     for (size_t i = 0; i < n; i++) {
-        const struct sessions_option_array_item *item = sessions_map_at(&o->value.array, i);
+        const struct sessions_option_array_item *item = vt_map_at(&o->value.array, i);
         int32_t c;
         if (item->value.kind == SESSIONS_VALUE_STRING) {
-            c = sessions_colour_fromstring(buf_str(&item->value.string));
+            c = vt_colour_fromstring(buf_str(&item->value.string));
         } else if (item->value.kind == SESSIONS_VALUE_NUMBER) {
             c = (int32_t)item->value.number;
         } else {
             continue;
         }
         if (c != -1) {
-            items[count] = (struct sessions_colour_item){.n = item->idx, .c = c};
+            items[count] = (struct vt_colour_item){.n = item->idx, .c = c};
             count++;
         }
     }
     struct sessions_pane *p = sessions_core_pane(core, pane);
     if (p != nullptr) {
-        sessions_colour_palette_drop(&p->palette);
-        sessions_colour_palette_init(&p->palette, p->a);
-        sessions_colour_palette_from_option(&p->palette, items, count);
+        vt_colour_palette_drop(&p->palette);
+        vt_colour_palette_init(&p->palette, p->a);
+        vt_colour_palette_from_option(&p->palette, items, count);
     }
     if (n != 0) {
         ALLOC_DROP(core->a, items, n);
@@ -209,11 +209,11 @@ uint32_t sessions_pane_create(struct sessions_core *core, uint32_t tab, uint32_t
     buf_init(&host, core->a);
     platform_hostname(&host);
     if (host.len != 0) {
-        sessions_screen_set_title(&p->base, buf_str(&host));
+        vt_screen_set_title(&p->base, buf_str(&host));
     }
     buf_drop(&host);
     bool added;
-    struct sessions_core_pane_entry *e = sessions_map_put(&core->panes, &id, &added);
+    struct sessions_core_pane_entry *e = vt_map_put(&core->panes, &id, &added);
     *e = (struct sessions_core_pane_entry){.id = id, .pane = p};
 
     // The scrollbar's style, palette, hidden text and cursor come from its options.
@@ -236,7 +236,7 @@ void sessions_pane_destroy(struct sessions_core *core, uint32_t pane) {
     sessions_new_tab_draw_end(core, pane, "closed before drawing");
 
     struct sessions_core_pane_entry e;
-    if (!sessions_map_remove(&core->panes, &pane, &e)) {
+    if (!vt_map_remove(&core->panes, &pane, &e)) {
         return;
     }
     struct sessions_pane *p = e.pane;
@@ -356,7 +356,7 @@ void sessions_pane_resize(struct sessions_core *core, uint32_t pane, uint32_t sx
         return;
     }
     // screen_write_stop_sync: the base screen leaves sync mode; its 1 s timer is the pane's.
-    if (sessions_screen_sync_expired(&p->base)) {
+    if (vt_screen_sync_expired(&p->base)) {
         sessions_log_debug("screen_write_stop_sync: %%%u stopped sync mode", pane);
     }
     if (p->nresize_queue == p->resize_queue_cap) {
@@ -373,7 +373,7 @@ void sessions_pane_resize(struct sessions_core *core, uint32_t pane, uint32_t sx
     sessions_log_debug("window_pane_resize: %%%u resize %ux%u", pane, sx, sy);
     sessions_pane_release(core, pane);
     bool reflow = p->base.saved_grid == nullptr;
-    sessions_screen_resize(&p->base, sx, sy, reflow);
+    vt_screen_resize(&p->base, sx, sy, reflow);
     if (p->nmodes != 0) {
         sessions_mode_resize(p->modes[0], sx, sy);
     }
@@ -381,16 +381,16 @@ void sessions_pane_resize(struct sessions_core *core, uint32_t pane, uint32_t sx
 
 void sessions_pane_hold(struct sessions_core *core, uint32_t pane) {
     struct sessions_pane *p = sessions_core_pane(core, pane);
-    if (p == nullptr || p->held != nullptr || sessions_screen_is_blank(&p->base)) {
+    if (p == nullptr || p->held != nullptr || vt_screen_is_blank(&p->base)) {
         return;
     }
     // What the screen shows, no history, no cursor.
     uint32_t sx = p->base.grid.sx;
     uint32_t sy = p->base.grid.sy;
-    struct sessions_screen *held = ALLOC(p->a, struct sessions_screen, 1);
-    sessions_screen_init(held, p->a, sx, sy, 0);
-    sessions_grid_duplicate_lines(&held->grid, 0, &p->base.grid, p->base.grid.hsize, sy);
-    held->mode &= ~SESSIONS_MODE_CURSOR;
+    struct vt_screen *held = ALLOC(p->a, struct vt_screen, 1);
+    vt_screen_init(held, p->a, sx, sy, 0);
+    vt_grid_duplicate_lines(&held->grid, 0, &p->base.grid, p->base.grid.hsize, sy);
+    held->mode &= ~VT_MODE_CURSOR;
     p->held = held;
 }
 
@@ -399,7 +399,7 @@ void sessions_pane_release(struct sessions_core *core, uint32_t pane) {
     if (p == nullptr || p->held == nullptr) {
         return;
     }
-    sessions_screen_drop(p->held);
+    vt_screen_drop(p->held);
     ALLOC_DROP(p->a, p->held, 1);
     p->held = nullptr;
     p->flags |= SESSIONS_PANE_REDRAW | SESSIONS_PANE_CHANGED;
@@ -413,7 +413,7 @@ void sessions_pane_release_drawn(struct sessions_core *core, uint32_t pane) {
     if ((p->flags & SESSIONS_PANE_DREW) != 0 && p->held == nullptr) {
         return;
     }
-    if (sessions_screen_is_blank(&p->base)) {
+    if (vt_screen_is_blank(&p->base)) {
         return;
     }
     p->flags |= SESSIONS_PANE_DREW;
@@ -539,7 +539,7 @@ void sessions_pane_paste(struct sessions_core *core, uint32_t pane, platform_key
     if (p == nullptr || p->nmodes != 0 || !sessions_pane_has_terminal(p) || (p->flags & SESSIONS_PANE_INPUTOFF) != 0) {
         return;
     }
-    if (platform_key_is_paste(key) && (p->base.mode & SESSIONS_MODE_BRACKETPASTE) == 0) {
+    if (platform_key_is_paste(key) && (p->base.mode & VT_MODE_BRACKETPASTE) == 0) {
         return;
     }
     sessions_log_debug("window_pane_paste: %.*s", (int)buf.len, buf.ptr);
@@ -715,13 +715,13 @@ uint32_t sessions_pane_search(const struct sessions_core *core, uint32_t pane, s
     buf_put_byte(&glob, '*');
     buf_put(&glob, term);
     buf_put_byte(&glob, '*');
-    const struct sessions_grid *gd = &p->base.grid;
+    const struct vt_grid *gd = &p->base.grid;
     struct buf line;
     buf_init(&line, core->a);
     uint32_t found = 0;
     for (uint32_t i = 0; i < gd->sy && found == 0; i++) {
         buf_clear(&line);
-        sessions_grid_view_string_cells(gd, 0, i, gd->sx, &line);
+        vt_grid_view_string_cells(gd, 0, i, gd->sx, &line);
         str s = buf_str(&line);
         while (s.len != 0) {
             char c = s.ptr[s.len - 1];
@@ -777,7 +777,7 @@ void sessions_pane_default_cursor(struct sessions_core *core, uint32_t pane) {
     uint32_t style = (uint32_t)sessions_opts_pane_number(core, pane, STR("cursor-style"));
     struct sessions_pane *p = sessions_core_pane(core, pane);
     if (p != nullptr) {
-        sessions_screen_set_default_cursor(&p->base, colour, style);
+        vt_screen_set_default_cursor(&p->base, colour, style);
     }
 }
 
@@ -813,8 +813,8 @@ static int32_t pane_tty_default_bg(const struct sessions_core *core, uint32_t pa
     }
     const struct sessions_tab *t = sessions_core_tab(core, p->tab);
     bool active = t != nullptr && t->has_active && t->active == pane;
-    struct sessions_grid_cell normal = p->cached_cell;
-    struct sessions_grid_cell act = p->cached_active_cell;
+    struct vt_grid_cell normal = p->cached_cell;
+    struct vt_grid_cell act = p->cached_active_cell;
     if ((p->flags & SESSIONS_PANE_STYLECHANGED) != 0) {
         sessions_tty_pane_styles(core, pane, &normal, &act);
     }
@@ -824,8 +824,8 @@ static int32_t pane_tty_default_bg(const struct sessions_core *core, uint32_t pa
 // Attached clients on a session showing the tab (window_get_bg_client's loop), new from core->a.
 static struct sessions_id_list pane_clients_showing(const struct sessions_core *core, uint32_t tab) {
     struct sessions_id_list out = {0};
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         if ((sessions_client_flags(e->client) & SESSIONS_CLIENT_UNATTACHEDFLAGS) != 0) {
             continue;
         }
@@ -838,8 +838,8 @@ static struct sessions_id_list pane_clients_showing(const struct sessions_core *
 }
 
 static bool pane_any_control_client(const struct sessions_core *core) {
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         if ((sessions_client_flags(e->client) & SESSIONS_CLIENT_CONTROL) != 0) {
             return true;
         }
@@ -853,7 +853,7 @@ int32_t sessions_pane_get_bg(const struct sessions_core *core, uint32_t pane) {
         return c;
     }
     int32_t bg = pane_tty_default_bg(core, pane);
-    if (SESSIONS_COLOUR_DEFAULT(bg)) {
+    if (VT_COLOUR_DEFAULT(bg)) {
         return sessions_pane_get_bg_client(core, pane);
     }
     return bg;
@@ -899,12 +899,12 @@ int32_t sessions_pane_get_fg_control_client(const struct sessions_core *core, ui
     return p->control_fg;
 }
 
-enum sessions_theme sessions_pane_get_theme(const struct sessions_core *core, const uint32_t *pane) {
+enum vt_theme sessions_pane_get_theme(const struct sessions_core *core, const uint32_t *pane) {
     if (pane == nullptr || sessions_core_pane(core, *pane) == nullptr) {
-        return SESSIONS_THEME_UNKNOWN;
+        return VT_THEME_UNKNOWN;
     }
-    enum sessions_theme theme = sessions_colour_totheme(sessions_pane_get_bg(core, *pane));
-    if (theme != SESSIONS_THEME_UNKNOWN) {
+    enum vt_theme theme = vt_colour_totheme(sessions_pane_get_bg(core, *pane));
+    if (theme != VT_THEME_UNKNOWN) {
         return theme;
     }
     struct sessions_id_list clients = pane_clients_showing(core, sessions_core_pane(core, *pane)->tab);
@@ -912,24 +912,24 @@ enum sessions_theme sessions_pane_get_theme(const struct sessions_core *core, co
     bool dark = false;
     for (size_t i = 0; i < clients.len; i++) {
         switch (sessions_client_theme(sessions_core_client(core, clients.items[i]))) {
-        case SESSIONS_THEME_LIGHT:
+        case VT_THEME_LIGHT:
             light = true;
             break;
-        case SESSIONS_THEME_DARK:
+        case VT_THEME_DARK:
             dark = true;
             break;
-        case SESSIONS_THEME_UNKNOWN:
+        case VT_THEME_UNKNOWN:
             break;
         }
     }
     sessions_id_list_drop(core->a, &clients);
     if (dark && !light) {
-        return SESSIONS_THEME_DARK;
+        return VT_THEME_DARK;
     }
     if (light && !dark) {
-        return SESSIONS_THEME_LIGHT;
+        return VT_THEME_LIGHT;
     }
-    return SESSIONS_THEME_UNKNOWN;
+    return VT_THEME_UNKNOWN;
 }
 
 void sessions_pane_send_theme_update(struct sessions_core *core, const uint32_t *pane) {
@@ -938,25 +938,25 @@ void sessions_pane_send_theme_update(struct sessions_core *core, const uint32_t 
     }
     uint32_t id = *pane;
     struct sessions_pane *p = sessions_core_pane(core, id);
-    if ((p->flags & SESSIONS_PANE_THEMECHANGED) == 0 || (p->base.mode & SESSIONS_MODE_THEME_UPDATES) == 0) {
+    if ((p->flags & SESSIONS_PANE_THEMECHANGED) == 0 || (p->base.mode & VT_MODE_THEME_UPDATES) == 0) {
         return;
     }
-    enum sessions_theme theme = sessions_pane_get_theme(core, &id);
+    enum vt_theme theme = sessions_pane_get_theme(core, &id);
     if (theme == p->last_theme) {
         return;
     }
     p->last_theme = theme;
     p->flags &= ~SESSIONS_PANE_THEMECHANGED;
     switch (theme) {
-    case SESSIONS_THEME_LIGHT:
+    case VT_THEME_LIGHT:
         sessions_log_debug("window_pane_send_theme_update: %%%u light theme", id);
         sessions_pane_write(core, id, STR("\x1b[?997;2n"));
         break;
-    case SESSIONS_THEME_DARK:
+    case VT_THEME_DARK:
         sessions_log_debug("window_pane_send_theme_update: %%%u dark theme", id);
         sessions_pane_write(core, id, STR("\x1b[?997;1n"));
         break;
-    case SESSIONS_THEME_UNKNOWN:
+    case VT_THEME_UNKNOWN:
         sessions_log_debug("window_pane_send_theme_update: %%%u unknown theme", id);
         break;
     }
@@ -964,8 +964,8 @@ void sessions_pane_send_theme_update(struct sessions_core *core, const uint32_t 
 
 // Some attached, focused client with no overlay shows the tab as its session's current.
 static bool pane_focused_client_shows(const struct sessions_core *core, uint32_t tab) {
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         uint32_t sid;
         if (!sessions_client_session(e->client, &sid)) {
             continue;
@@ -992,7 +992,7 @@ void sessions_pane_update_focus(struct sessions_core *core, uint32_t pane) {
     const struct sessions_tab *t = sessions_core_tab(core, tab);
     bool is_active = t != nullptr && t->has_active && t->active == pane;
     bool focused = is_active && pane_focused_client_shows(core, tab);
-    bool focuson = (p->base.mode & SESSIONS_MODE_FOCUSON) != 0;
+    bool focuson = (p->base.mode & VT_MODE_FOCUSON) != 0;
     if (!focused && (p->flags & SESSIONS_PANE_FOCUSED) != 0) {
         sessions_log_debug("window_pane_update_focus: %%%u focus out", pane);
         if (p->native) {

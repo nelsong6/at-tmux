@@ -7,11 +7,11 @@
 // ISC licence: see COPYING.
 #include "sessions/format.h"
 
-#include "sessions/colour.h"
+#include "vt/colour.h"
 #include "sessions/command.h"
 #include "sessions/core.h"
 #include "sessions/format_time.h"
-#include "sessions/hyperlinks.h"
+#include "vt/hyperlinks.h"
 #include "sessions/layout.h"
 #include "sessions/names.h"
 #include "sessions/objects.h"
@@ -20,13 +20,13 @@
 #include "sessions/paste.h"
 #include "sessions/registry.h"
 #include "sessions/restore.h"
-#include "sessions/screen.h"
+#include "vt/screen.h"
 #include "sessions/server.h"
 #include "sessions/session.h"
 #include "sessions/tab.h"
 #include "sessions/tty.h"
 #include "sessions/ui.h"
-#include "sessions/utf8.h"
+#include "vt/utf8.h"
 
 #include "platform.h"
 
@@ -132,7 +132,7 @@ static const struct sessions_tab *fields_wl_tab(const struct sessions_format_tre
 }
 
 // The screen a pane shows (wp->screen): its mode's, else its own.
-static const struct sessions_screen *fields_shown(const struct sessions_pane *p) {
+static const struct vt_screen *fields_shown(const struct sessions_pane *p) {
     return p->nmodes != 0 ? sessions_mode_screen(p->modes[0]) : &p->base;
 }
 
@@ -156,7 +156,7 @@ static void fields_shown_mode(const struct sessions_format_tree *ft, uint32_t bi
 
 // The screen whose facts a field reads, base or shown, for a tree with a pane; nullptr when the
 // pane is gone (the facts are then a blank screen's).
-static const struct sessions_screen *fields_facts_screen(const struct sessions_format_tree *ft, bool shown) {
+static const struct vt_screen *fields_facts_screen(const struct sessions_format_tree *ft, bool shown) {
     const struct sessions_pane *p = sessions_core_pane(ft->core, ft->wp);
     if (p == nullptr) {
         return nullptr;
@@ -182,8 +182,8 @@ static bool fields_registered(const struct sessions_core *core, const struct ses
 
 // The session group a session is in (session_group_contains), or nullptr.
 static const struct sessions_session_group *fields_group(const struct sessions_core *core, uint32_t s) {
-    for (size_t i = 0; i < sessions_map_count(&core->objects->groups); i++) {
-        const struct sessions_session_group *g = sessions_map_at(&core->objects->groups, i);
+    for (size_t i = 0; i < vt_map_count(&core->objects->groups); i++) {
+        const struct sessions_session_group *g = vt_map_at(&core->objects->groups, i);
         if (sessions_id_list_contains(&g->members, s)) {
             return g;
         }
@@ -268,27 +268,27 @@ static void fields_words(struct allocator *a, const struct sessions_pane *p, str
 // --- Grid text (format_grid_word, format_grid_line, format_grid_hyperlink) --------------------------
 
 // format_is_word_separator.
-static bool fields_is_separator(str ws, const struct sessions_grid_cell *gc) {
-    return sessions_utf8_cstrhas(ws, &gc->data) || (gc->flags & SESSIONS_GRID_FLAG_TAB) != 0 ||
-           str_eq(sessions_utf8_bytes(&gc->data), STR(" "));
+static bool fields_is_separator(str ws, const struct vt_grid_cell *gc) {
+    return vt_utf8_cstrhas(ws, &gc->data) || (gc->flags & VT_GRID_FLAG_TAB) != 0 ||
+           str_eq(vt_utf8_bytes(&gc->data), STR(" "));
 }
 
-static bool fields_wrapped(const struct sessions_grid *gd, uint32_t y) {
-    const struct sessions_grid_line *gl = sessions_grid_peek_line(gd, y);
-    return gl != nullptr && (gl->flags & SESSIONS_GRID_LINE_WRAPPED) != 0;
+static bool fields_wrapped(const struct vt_grid *gd, uint32_t y) {
+    const struct vt_grid_line *gl = vt_grid_peek_line(gd, y);
+    return gl != nullptr && (gl->flags & VT_GRID_LINE_WRAPPED) != 0;
 }
 
 // The word at a cell (absolute row), by the global word-separators, following wrapped lines either
 // way, appended to out; false for none.
-static bool fields_grid_word(const struct sessions_core *core, const struct sessions_grid *gd, uint32_t x,
+static bool fields_grid_word(const struct sessions_core *core, const struct vt_grid *gd, uint32_t x,
                              uint32_t y, struct buf *out) {
     str ws = sessions_options_get_string(core, (struct sessions_place){.kind = SESSIONS_PLACE_GLOBAL_SESSION},
                                          STR("word-separators"));
-    struct sessions_grid_cell gc;
+    struct vt_grid_cell gc;
     bool found = false;
     for (;;) {
-        sessions_grid_get_cell(gd, x, y, &gc);
-        if ((gc.flags & SESSIONS_GRID_FLAG_PADDING) == 0 && fields_is_separator(ws, &gc)) {
+        vt_grid_get_cell(gd, x, y, &gc);
+        if ((gc.flags & VT_GRID_FLAG_PADDING) == 0 && fields_is_separator(ws, &gc)) {
             found = true;
             break;
         }
@@ -297,18 +297,18 @@ static bool fields_grid_word(const struct sessions_core *core, const struct sess
                 break;
             }
             y--;
-            x = sessions_grid_line_length(gd, y);
+            x = vt_grid_line_length(gd, y);
             if (x == 0) {
                 break;
             }
         }
         x--;
     }
-    struct sessions_utf8_list ud;
-    sessions_utf8_list_init(&ud, core->a);
+    struct vt_utf8_list ud;
+    vt_utf8_list_init(&ud, core->a);
     for (;;) {
         if (found) {
-            uint32_t end = sessions_grid_line_length(gd, y);
+            uint32_t end = vt_grid_line_length(gd, y);
             if (end == 0 || x == end - 1) {
                 if (y == gd->hsize + gd->sy - 1 || !fields_wrapped(gd, y)) {
                     break;
@@ -320,53 +320,53 @@ static bool fields_grid_word(const struct sessions_core *core, const struct sess
             }
         }
         found = true;
-        sessions_grid_get_cell(gd, x, y, &gc);
-        if ((gc.flags & SESSIONS_GRID_FLAG_PADDING) != 0) {
+        vt_grid_get_cell(gd, x, y, &gc);
+        if ((gc.flags & VT_GRID_FLAG_PADDING) != 0) {
             continue;
         }
         if (fields_is_separator(ws, &gc)) {
             break;
         }
-        sessions_utf8_list_push(&ud, &gc.data);
+        vt_utf8_list_push(&ud, &gc.data);
     }
     bool any = ud.len != 0;
-    sessions_utf8_tocstr(out, ud.items, ud.len);
-    sessions_utf8_list_drop(&ud);
+    vt_utf8_tocstr(out, ud.items, ud.len);
+    vt_utf8_list_drop(&ud);
     return any;
 }
 
 // A line's text (absolute row), a tab as a tab, appended to out; false for none.
-static bool fields_grid_line(struct allocator *a, const struct sessions_grid *gd, uint32_t y, struct buf *out) {
-    struct sessions_utf8_list ud;
-    sessions_utf8_list_init(&ud, a);
-    uint32_t len = sessions_grid_line_length(gd, y);
+static bool fields_grid_line(struct allocator *a, const struct vt_grid *gd, uint32_t y, struct buf *out) {
+    struct vt_utf8_list ud;
+    vt_utf8_list_init(&ud, a);
+    uint32_t len = vt_grid_line_length(gd, y);
     for (uint32_t x = 0; x < len; x++) {
-        struct sessions_grid_cell gc;
-        sessions_grid_get_cell(gd, x, y, &gc);
-        if ((gc.flags & SESSIONS_GRID_FLAG_PADDING) != 0) {
+        struct vt_grid_cell gc;
+        vt_grid_get_cell(gd, x, y, &gc);
+        if ((gc.flags & VT_GRID_FLAG_PADDING) != 0) {
             continue;
         }
-        if ((gc.flags & SESSIONS_GRID_FLAG_TAB) != 0) {
-            struct sessions_utf8_data tab = sessions_utf8_one('\t');
-            sessions_utf8_list_push(&ud, &tab);
+        if ((gc.flags & VT_GRID_FLAG_TAB) != 0) {
+            struct vt_utf8_data tab = vt_utf8_one('\t');
+            vt_utf8_list_push(&ud, &tab);
         } else {
-            sessions_utf8_list_push(&ud, &gc.data);
+            vt_utf8_list_push(&ud, &gc.data);
         }
     }
     bool any = ud.len != 0;
-    sessions_utf8_tocstr(out, ud.items, ud.len);
-    sessions_utf8_list_drop(&ud);
+    vt_utf8_tocstr(out, ud.items, ud.len);
+    vt_utf8_list_drop(&ud);
     return any;
 }
 
 // The URI of the link at a cell (absolute row), the wide character's own cell if it is padding,
 // appended to out; false for none.
-static bool fields_grid_hyperlink(struct allocator *a, const struct sessions_grid *gd, uint32_t x, uint32_t y,
-                                  const struct sessions_hyperlinks *hl, struct buf *out) {
-    struct sessions_grid_cell gc;
+static bool fields_grid_hyperlink(struct allocator *a, const struct vt_grid *gd, uint32_t x, uint32_t y,
+                                  const struct vt_hyperlinks *hl, struct buf *out) {
+    struct vt_grid_cell gc;
     for (;;) {
-        sessions_grid_get_cell(gd, x, y, &gc);
-        if ((gc.flags & SESSIONS_GRID_FLAG_PADDING) == 0) {
+        vt_grid_get_cell(gd, x, y, &gc);
+        if ((gc.flags & VT_GRID_FLAG_PADDING) == 0) {
             break;
         }
         if (x == 0) {
@@ -377,18 +377,18 @@ static bool fields_grid_hyperlink(struct allocator *a, const struct sessions_gri
     if (gc.link == 0 || hl == nullptr) {
         return false;
     }
-    struct sessions_hyperlink h;
-    sessions_hyperlink_init(&h, a);
-    bool found = sessions_hyperlinks_get(hl, gc.link, &h);
+    struct vt_hyperlink h;
+    vt_hyperlink_init(&h, a);
+    bool found = vt_hyperlinks_get(hl, gc.link, &h);
     if (found) {
         buf_put(out, buf_str(&h.uri));
     }
-    sessions_hyperlink_drop(&h);
+    vt_hyperlink_drop(&h);
     return found;
 }
 
-bool sessions_format_grid_text(const struct sessions_core *core, const struct sessions_grid *gd, uint32_t x,
-                               uint32_t y, enum sessions_copy_text what, const struct sessions_hyperlinks *hl,
+bool sessions_format_grid_text(const struct sessions_core *core, const struct vt_grid *gd, uint32_t x,
+                               uint32_t y, enum sessions_copy_text what, const struct vt_hyperlinks *hl,
                                struct buf *out) {
     switch (what) {
     case SESSIONS_COPY_TEXT_WORD:
@@ -412,7 +412,7 @@ static bool fields_text_at(const struct sessions_core *core, uint32_t wp, uint32
     if (p->nmodes != 0) {
         return sessions_copy_text_at(core, wp, x, y, what, out);
     }
-    const struct sessions_grid *gd = &p->base.grid;
+    const struct vt_grid *gd = &p->base.grid;
     return sessions_format_grid_text(core, gd, x, gd->hsize + y, what, p->base.hyperlinks, out);
 }
 
@@ -441,7 +441,7 @@ static void fields_alternate_saved_x(const struct sessions_format_tree *ft, stru
         fields_none(v, SESSIONS_FORMAT_NUMBER);
         return;
     }
-    const struct sessions_screen *s = fields_facts_screen(ft, false);
+    const struct vt_screen *s = fields_facts_screen(ft, false);
     fields_number(v, s == nullptr ? 0 : s->saved_cx);
 }
 
@@ -450,7 +450,7 @@ static void fields_alternate_saved_y(const struct sessions_format_tree *ft, stru
         fields_none(v, SESSIONS_FORMAT_NUMBER);
         return;
     }
-    const struct sessions_screen *s = fields_facts_screen(ft, false);
+    const struct vt_screen *s = fields_facts_screen(ft, false);
     fields_number(v, s == nullptr ? 0 : s->saved_cy);
 }
 
@@ -744,13 +744,13 @@ static void fields_client_theme(const struct sessions_format_tree *ft, struct se
         return;
     }
     switch (sessions_client_theme(c)) {
-    case SESSIONS_THEME_DARK:
+    case VT_THEME_DARK:
         fields_text(v, STR("dark"));
         break;
-    case SESSIONS_THEME_LIGHT:
+    case VT_THEME_LIGHT:
         fields_text(v, STR("light"));
         break;
-    case SESSIONS_THEME_UNKNOWN:
+    case VT_THEME_UNKNOWN:
         fields_none(v, SESSIONS_FORMAT_TEXT);
         break;
     }
@@ -799,23 +799,23 @@ static void fields_config_files(const struct sessions_format_tree *ft, struct se
 }
 
 static void fields_cursor_blinking(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    fields_shown_mode(ft, SESSIONS_MODE_CURSOR_BLINKING, v);
+    fields_shown_mode(ft, VT_MODE_CURSOR_BLINKING, v);
 }
 
 static void fields_cursor_character(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    const struct sessions_screen *s = ft->has_wp ? fields_facts_screen(ft, false) : nullptr;
+    const struct vt_screen *s = ft->has_wp ? fields_facts_screen(ft, false) : nullptr;
     if (s == nullptr) {
         fields_none(v, SESSIONS_FORMAT_TEXT);
         return;
     }
     // The cell under the cursor unless it is a wide one's padding.
-    struct sessions_grid_cell gc;
-    sessions_grid_get_cell(&s->grid, s->cx, s->grid.hsize + s->cy, &gc);
-    if ((gc.flags & SESSIONS_GRID_FLAG_PADDING) != 0) {
+    struct vt_grid_cell gc;
+    vt_grid_get_cell(&s->grid, s->cx, s->grid.hsize + s->cy, &gc);
+    if ((gc.flags & VT_GRID_FLAG_PADDING) != 0) {
         fields_none(v, SESSIONS_FORMAT_TEXT);
         return;
     }
-    fields_text(v, sessions_utf8_bytes(&gc.data));
+    fields_text(v, vt_utf8_bytes(&gc.data));
 }
 
 static void fields_cursor_colour(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
@@ -823,17 +823,17 @@ static void fields_cursor_colour(const struct sessions_format_tree *ft, struct s
         fields_none(v, SESSIONS_FORMAT_TEXT);
         return;
     }
-    const struct sessions_screen *s = fields_facts_screen(ft, true);
+    const struct vt_screen *s = fields_facts_screen(ft, true);
     int32_t c = -1;
     if (s != nullptr) {
         c = s->ccolour != -1 ? s->ccolour : s->default_ccolour;
     }
     fields_text(v, STR(""));
-    sessions_colour_tostring(&v->text, c);
+    vt_colour_tostring(&v->text, c);
 }
 
 static void fields_cursor_flag(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    fields_base_mode(ft, SESSIONS_MODE_CURSOR, v);
+    fields_base_mode(ft, VT_MODE_CURSOR, v);
 }
 
 static void fields_cursor_shape(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
@@ -841,7 +841,7 @@ static void fields_cursor_shape(const struct sessions_format_tree *ft, struct se
         fields_none(v, SESSIONS_FORMAT_TEXT);
         return;
     }
-    const struct sessions_screen *s = fields_facts_screen(ft, true);
+    const struct vt_screen *s = fields_facts_screen(ft, true);
     switch (s == nullptr ? 0 : s->cstyle) {
     case 1:
         fields_text(v, STR("block"));
@@ -859,7 +859,7 @@ static void fields_cursor_shape(const struct sessions_format_tree *ft, struct se
 }
 
 static void fields_cursor_very_visible(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    fields_shown_mode(ft, SESSIONS_MODE_CURSOR_VERY_VISIBLE, v);
+    fields_shown_mode(ft, VT_MODE_CURSOR_VERY_VISIBLE, v);
 }
 
 static void fields_cursor_x(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
@@ -881,7 +881,7 @@ static void fields_cursor_y(const struct sessions_format_tree *ft, struct sessio
 }
 
 // A grid's lines, cells and extended cells (format_cb_history_bytes' counts).
-static void fields_history_counts(const struct sessions_screen *s, uint64_t *lines, uint64_t *cells,
+static void fields_history_counts(const struct vt_screen *s, uint64_t *lines, uint64_t *cells,
                                   uint64_t *extended) {
     *lines = 0;
     *cells = 0;
@@ -889,11 +889,11 @@ static void fields_history_counts(const struct sessions_screen *s, uint64_t *lin
     if (s == nullptr) {
         return;
     }
-    const struct sessions_grid *gd = &s->grid;
+    const struct vt_grid *gd = &s->grid;
     uint32_t n = gd->hsize + gd->sy;
     *lines = n;
     for (uint32_t i = 0; i < n; i++) {
-        const struct sessions_grid_line *gl = sessions_grid_peek_line(gd, i);
+        const struct vt_grid_line *gl = vt_grid_peek_line(gd, i);
         if (gl != nullptr) {
             *cells += gl->cellsize;
             *extended += gl->extdsize;
@@ -906,7 +906,7 @@ static void fields_history_all_bytes(const struct sessions_format_tree *ft, stru
         fields_none(v, SESSIONS_FORMAT_TEXT);
         return;
     }
-    const struct sessions_screen *s = fields_facts_screen(ft, false);
+    const struct vt_screen *s = fields_facts_screen(ft, false);
     fields_text(v, STR(""));
     if (s == nullptr) {
         return;
@@ -965,25 +965,25 @@ static void fields_host_short(const struct sessions_format_tree *ft, struct sess
 }
 
 static void fields_insert_flag(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    fields_base_mode(ft, SESSIONS_MODE_INSERT, v);
+    fields_base_mode(ft, VT_MODE_INSERT, v);
 }
 
 static void fields_keypad_cursor_flag(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    fields_base_mode(ft, SESSIONS_MODE_KCURSOR, v);
+    fields_base_mode(ft, VT_MODE_KCURSOR, v);
 }
 
 static void fields_keypad_flag(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    fields_base_mode(ft, SESSIONS_MODE_KKEYPAD, v);
+    fields_base_mode(ft, VT_MODE_KKEYPAD, v);
 }
 
 static void fields_last_tab_index(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
     const struct sessions_session *s = fields_session(ft);
-    size_t n = s == nullptr ? 0 : sessions_map_count(&s->tabs);
+    size_t n = s == nullptr ? 0 : vt_map_count(&s->tabs);
     if (n == 0) {
         fields_none(v, SESSIONS_FORMAT_NUMBER);
         return;
     }
-    const struct sessions_winlink *wl = sessions_map_at(&s->tabs, n - 1);
+    const struct sessions_winlink *wl = vt_map_at(&s->tabs, n - 1);
     fields_number(v, wl->idx);
 }
 
@@ -992,15 +992,15 @@ static void fields_loop_last_flag(const struct sessions_format_tree *ft, struct 
 }
 
 static void fields_mouse_all_flag(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    fields_base_mode(ft, SESSIONS_MODE_MOUSE_ALL, v);
+    fields_base_mode(ft, VT_MODE_MOUSE_ALL, v);
 }
 
 static void fields_mouse_any_flag(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    fields_base_mode(ft, SESSIONS_ALL_MOUSE_MODES, v);
+    fields_base_mode(ft, VT_ALL_MOUSE_MODES, v);
 }
 
 static void fields_mouse_button_flag(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    fields_base_mode(ft, SESSIONS_MODE_MOUSE_BUTTON, v);
+    fields_base_mode(ft, VT_MODE_MOUSE_BUTTON, v);
 }
 
 // The pane a tree's mouse event is over and, if it is in it, the cell (cmd_mouse_pane,
@@ -1047,11 +1047,11 @@ static void fields_mouse_pane(const struct sessions_format_tree *ft, struct sess
 }
 
 static void fields_mouse_sgr_flag(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    fields_base_mode(ft, SESSIONS_MODE_MOUSE_SGR, v);
+    fields_base_mode(ft, VT_MODE_MOUSE_SGR, v);
 }
 
 static void fields_mouse_standard_flag(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    fields_base_mode(ft, SESSIONS_MODE_MOUSE_STANDARD, v);
+    fields_base_mode(ft, VT_MODE_MOUSE_STANDARD, v);
 }
 
 // The row of the client's status lines a mouse event is on, if it is on one.
@@ -1114,7 +1114,7 @@ static void fields_mouse_status_range(const struct sessions_format_tree *ft, str
 }
 
 static void fields_mouse_utf8_flag(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    fields_base_mode(ft, SESSIONS_MODE_MOUSE_UTF8, v);
+    fields_base_mode(ft, VT_MODE_MOUSE_UTF8, v);
 }
 
 static void fields_mouse_word(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
@@ -1162,7 +1162,7 @@ static void fields_next_session_id(const struct sessions_format_tree *ft, struct
 }
 
 static void fields_origin_flag(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    fields_base_mode(ft, SESSIONS_MODE_ORIGIN, v);
+    fields_base_mode(ft, VT_MODE_ORIGIN, v);
 }
 
 static void fields_pane_active(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
@@ -1233,10 +1233,10 @@ static void fields_pane_colour(const struct sessions_format_tree *ft, bool bg, s
         fields_none(v, SESSIONS_FORMAT_TEXT);
         return;
     }
-    struct sessions_grid_cell gc;
+    struct vt_grid_cell gc;
     sessions_tty_default_colours_now(ft->core, ft->wp, &gc);
     fields_text(v, STR(""));
-    sessions_colour_tostring(&v->text, bg ? gc.bg : gc.fg);
+    vt_colour_tostring(&v->text, bg ? gc.bg : gc.fg);
 }
 
 static void fields_pane_bg(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
@@ -1414,10 +1414,10 @@ static void fields_pane_key_mode(const struct sessions_format_tree *ft, struct s
         fields_none(v, SESSIONS_FORMAT_TEXT);
         return;
     }
-    uint32_t mode = fields_shown(p)->mode & SESSIONS_EXTENDED_KEY_MODES;
-    if (mode == SESSIONS_MODE_KEYS_EXTENDED) {
+    uint32_t mode = fields_shown(p)->mode & VT_EXTENDED_KEY_MODES;
+    if (mode == VT_MODE_KEYS_EXTENDED) {
         fields_text(v, STR("Ext 1"));
-    } else if (mode == SESSIONS_MODE_KEYS_EXTENDED_2) {
+    } else if (mode == VT_MODE_KEYS_EXTENDED_2) {
         fields_text(v, STR("Ext 2"));
     } else {
         fields_text(v, STR("VT10x"));
@@ -1556,7 +1556,7 @@ static void fields_pane_tabs(const struct sessions_format_tree *ft, struct sessi
         return;
     }
     // format_cb_pane_tabs: the stops within the grid's width.
-    const struct sessions_screen *s = fields_facts_screen(ft, false);
+    const struct vt_screen *s = fields_facts_screen(ft, false);
     bool first = true;
     if (s != nullptr) {
         for (uint32_t i = 0; i < s->grid.sx; i++) {
@@ -1646,7 +1646,7 @@ static void fields_server_restore(const struct sessions_format_tree *ft, struct 
 }
 
 static void fields_server_sessions(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    fields_number(v, (int64_t)sessions_map_count(&ft->core->sessions));
+    fields_number(v, (int64_t)vt_map_count(&ft->core->sessions));
 }
 
 static void fields_server_upgrade(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
@@ -1682,13 +1682,13 @@ static void fields_session_activity(const struct sessions_format_tree *ft, struc
 static void fields_session_wl_flag(const struct sessions_format_tree *ft, uint32_t bit, bool first,
                                    struct sessions_format_value *v) {
     const struct sessions_session *s = fields_session(ft);
-    if (s == nullptr || sessions_map_count(&s->tabs) == 0) {
+    if (s == nullptr || vt_map_count(&s->tabs) == 0) {
         fields_none(v, SESSIONS_FORMAT_FLAG);
         return;
     }
     uint32_t flags = 0;
     if (first) {
-        const struct sessions_winlink *wl = sessions_map_at(&s->tabs, 0);
+        const struct sessions_winlink *wl = vt_map_at(&s->tabs, 0);
         flags = wl->flags;
     } else {
         const struct sessions_session *ws;
@@ -1712,8 +1712,8 @@ static void fields_session_alert(const struct sessions_format_tree *ft, struct s
     static const uint32_t bits[3] = {SESSIONS_WINLINK_ACTIVITY, SESSIONS_WINLINK_BELL, SESSIONS_WINLINK_SILENCE};
     static const char marks[3] = {'#', '!', '~'};
     uint32_t alerted = 0;
-    for (size_t i = 0; i < sessions_map_count(&s->tabs); i++) {
-        const struct sessions_winlink *wl = sessions_map_at(&s->tabs, i);
+    for (size_t i = 0; i < vt_map_count(&s->tabs); i++) {
+        const struct sessions_winlink *wl = vt_map_at(&s->tabs, i);
         if ((wl->flags & SESSIONS_WINLINK_ALERTFLAGS) == 0) {
             continue;
         }
@@ -1733,8 +1733,8 @@ static void fields_session_alerts(const struct sessions_format_tree *ft, struct 
         return;
     }
     fields_text(v, STR(""));
-    for (size_t i = 0; i < sessions_map_count(&s->tabs); i++) {
-        const struct sessions_winlink *wl = sessions_map_at(&s->tabs, i);
+    for (size_t i = 0; i < vt_map_count(&s->tabs); i++) {
+        const struct sessions_winlink *wl = vt_map_at(&s->tabs, i);
         if ((wl->flags & SESSIONS_WINLINK_ALERTFLAGS) == 0) {
             continue;
         }
@@ -1771,8 +1771,8 @@ static void fields_clients_on(const struct sessions_format_tree *ft, uint32_t se
     struct buf name;
     buf_init(&name, core->a);
     bool first = true;
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         uint32_t s;
         if (!sessions_client_session(e->client, &s)) {
             continue;
@@ -1987,7 +1987,7 @@ static void fields_session_tabs(const struct sessions_format_tree *ft, struct se
         fields_none(v, SESSIONS_FORMAT_NUMBER);
         return;
     }
-    fields_number(v, (int64_t)sessions_map_count(&s->tabs));
+    fields_number(v, (int64_t)vt_map_count(&s->tabs));
 }
 
 static void fields_sixel_support(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
@@ -2005,7 +2005,7 @@ static void fields_start_time(const struct sessions_format_tree *ft, struct sess
 }
 
 static void fields_synchronized_output_flag(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    fields_base_mode(ft, SESSIONS_MODE_SYNC, v);
+    fields_base_mode(ft, VT_MODE_SYNC, v);
 }
 
 static void fields_tab_active(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
@@ -2025,8 +2025,8 @@ static size_t fields_clients_showing(const struct sessions_format_tree *ft, uint
     bool first = true;
     struct buf name;
     buf_init(&name, core->a);
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         uint32_t t;
         if (!fields_client_tab(core, e->client, &t) || t != tab) {
             continue;
@@ -2181,8 +2181,8 @@ static void fields_tab_end_flag(const struct sessions_format_tree *ft, struct se
         fields_none(v, SESSIONS_FORMAT_FLAG);
         return;
     }
-    size_t n = sessions_map_count(&s->tabs);
-    const struct sessions_winlink *last = sessions_map_at(&s->tabs, n - 1);
+    size_t n = vt_map_count(&s->tabs);
+    const struct sessions_winlink *last = vt_map_at(&s->tabs, n - 1);
     fields_flag(v, last->idx == ft->wl_idx);
 }
 
@@ -2262,8 +2262,8 @@ static void fields_tab_layout(const struct sessions_format_tree *ft, struct sess
 static size_t fields_shows(const struct sessions_core *core, uint32_t session, uint32_t tab) {
     const struct sessions_session *s = sessions_core_session(core, session);
     size_t n = 0;
-    for (size_t i = 0; s != nullptr && i < sessions_map_count(&s->tabs); i++) {
-        const struct sessions_winlink *wl = sessions_map_at(&s->tabs, i);
+    for (size_t i = 0; s != nullptr && i < vt_map_count(&s->tabs); i++) {
+        const struct sessions_winlink *wl = vt_map_at(&s->tabs, i);
         if (wl->tab == tab) {
             n++;
         }
@@ -2279,8 +2279,8 @@ static void fields_tab_linked(const struct sessions_format_tree *ft, struct sess
         return;
     }
     size_t n = 0;
-    for (size_t i = 0; i < sessions_map_count(&ft->core->sessions); i++) {
-        const struct sessions_core_session_entry *e = sessions_map_at(&ft->core->sessions, i);
+    for (size_t i = 0; i < vt_map_count(&ft->core->sessions); i++) {
+        const struct sessions_core_session_entry *e = vt_map_at(&ft->core->sessions, i);
         n += fields_shows(ft->core, e->id, w->id);
     }
     fields_flag(v, n > 1);
@@ -2295,14 +2295,14 @@ static void fields_tab_linked_sessions(const struct sessions_format_tree *ft, st
     }
     const struct sessions_core *core = ft->core;
     size_t n = 0;
-    for (size_t i = 0; i < sessions_map_count(&core->objects->groups); i++) {
-        const struct sessions_session_group *g = sessions_map_at(&core->objects->groups, i);
+    for (size_t i = 0; i < vt_map_count(&core->objects->groups); i++) {
+        const struct sessions_session_group *g = vt_map_at(&core->objects->groups, i);
         if (g->members.len != 0 && fields_shows(core, g->members.items[0], w->id) != 0) {
             n++;
         }
     }
-    for (size_t i = 0; i < sessions_map_count(&core->sessions); i++) {
-        const struct sessions_core_session_entry *e = sessions_map_at(&core->sessions, i);
+    for (size_t i = 0; i < vt_map_count(&core->sessions); i++) {
+        const struct sessions_core_session_entry *e = vt_map_at(&core->sessions, i);
         if (fields_group(core, e->id) == nullptr && fields_shows(core, e->id, w->id) != 0) {
             n++;
         }
@@ -2397,7 +2397,7 @@ static void fields_tab_start_flag(const struct sessions_format_tree *ft, struct 
         fields_none(v, SESSIONS_FORMAT_FLAG);
         return;
     }
-    const struct sessions_winlink *first = sessions_map_at(&s->tabs, 0);
+    const struct sessions_winlink *first = vt_map_at(&s->tabs, 0);
     fields_flag(v, first->idx == ft->wl_idx);
 }
 
@@ -2476,7 +2476,7 @@ static void fields_world_file(const struct sessions_format_tree *ft, struct sess
 }
 
 static void fields_wrap_flag(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    fields_base_mode(ft, SESSIONS_MODE_WRAP, v);
+    fields_base_mode(ft, VT_MODE_WRAP, v);
 }
 
 // --- The table ---------------------------------------------------------------------------------------

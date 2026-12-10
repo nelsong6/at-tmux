@@ -31,7 +31,7 @@
 #include "sessions/core.h"
 #include "sessions/environment.h"
 #include "sessions/format.h"
-#include "sessions/grid.h"
+#include "vt/grid.h"
 #include "sessions/key_bindings.h"
 #include "sessions/layout.h"
 #include "sessions/objects.h"
@@ -62,16 +62,16 @@ static bool tab_cmd_drawn(const struct sessions_core *core, uint32_t pane) {
     if (wp == nullptr) {
         return false;
     }
-    const struct sessions_grid *gd = &wp->base.grid;
+    const struct vt_grid *gd = &wp->base.grid;
     for (uint32_t y = gd->hsize; y < gd->hsize + gd->sy; y++) {
-        const struct sessions_grid_line *gl = sessions_grid_peek_line(gd, y);
+        const struct vt_grid_line *gl = vt_grid_peek_line(gd, y);
         if (gl == nullptr) {
             continue;
         }
         for (uint32_t x = 0; x < gl->cellused; x++) {
-            struct sessions_grid_cell gc;
-            sessions_grid_get_cell(gd, x, y, &gc);
-            if ((gc.flags & SESSIONS_GRID_FLAG_PADDING) != 0) {
+            struct vt_grid_cell gc;
+            vt_grid_get_cell(gd, x, y, &gc);
+            if ((gc.flags & VT_GRID_FLAG_PADDING) != 0) {
                 continue;
             }
             if (gc.data.size != 1 || gc.data.data[0] != ' ') {
@@ -355,11 +355,11 @@ static bool tab_cmd_runs(const struct sessions_core *core, uint32_t t, const str
 static bool tab_cmd_find_app(const struct sessions_core *core, str mark, const str *argv, size_t argc, uint32_t *out_s,
                              uint32_t *out_idx) {
     bool by_program = false;
-    for (size_t i = 0; i < sessions_map_count(&core->sessions); i++) {
-        const struct sessions_core_session_entry *se = sessions_map_at(&core->sessions, i);
+    for (size_t i = 0; i < vt_map_count(&core->sessions); i++) {
+        const struct sessions_core_session_entry *se = vt_map_at(&core->sessions, i);
         const struct sessions_session *s = se->session;
-        for (size_t k = 0; k < sessions_map_count(&s->tabs); k++) {
-            const struct sessions_winlink *wl = sessions_map_at(&s->tabs, k);
+        for (size_t k = 0; k < vt_map_count(&s->tabs); k++) {
+            const struct sessions_winlink *wl = vt_map_at(&s->tabs, k);
             const struct sessions_tab *w = sessions_core_tab(core, wl->tab);
             bool marked = w != nullptr && sessions_options_get_only(&w->options, mark) != nullptr &&
                           sessions_format_is_true(
@@ -531,8 +531,8 @@ static bool tab_cmd_select_existing(struct sessions_core *core, struct sessions_
     bool found = false;
     uint32_t idx = 0;
     uint32_t w = 0;
-    for (size_t k = 0; ss != nullptr && k < sessions_map_count(&ss->tabs); k++) {
-        const struct sessions_winlink *wl = sessions_map_at(&ss->tabs, k);
+    for (size_t k = 0; ss != nullptr && k < vt_map_count(&ss->tabs); k++) {
+        const struct sessions_winlink *wl = vt_map_at(&ss->tabs, k);
         const struct sessions_tab *tab = sessions_core_tab(core, wl->tab);
         if (tab == nullptr || !str_eq(buf_str(&tab->name), r->name)) {
             continue;
@@ -803,7 +803,7 @@ static enum sessions_cmd_result tab_cmd_kill(struct sessions_core *core, struct 
         return SESSIONS_CMD_NORMAL;
     }
     const struct sessions_session *ss = sessions_core_session(core, s);
-    if (ss != nullptr && sessions_map_count(&ss->tabs) == 1) {
+    if (ss != nullptr && vt_map_count(&ss->tabs) == 1) {
         return SESSIONS_CMD_NORMAL;
     }
     // Kill all tabs except the current one.
@@ -811,8 +811,8 @@ static enum sessions_cmd_result tab_cmd_kill(struct sessions_core *core, struct 
         ss = sessions_core_session(core, s);
         bool has_other = false;
         uint32_t other = 0;
-        for (size_t k = 0; ss != nullptr && k < sessions_map_count(&ss->tabs); k++) {
-            const struct sessions_winlink *wl = sessions_map_at(&ss->tabs, k);
+        for (size_t k = 0; ss != nullptr && k < vt_map_count(&ss->tabs); k++) {
+            const struct sessions_winlink *wl = vt_map_at(&ss->tabs, k);
             if (wl->tab != w) {
                 has_other = true;
                 other = wl->tab;
@@ -827,8 +827,8 @@ static enum sessions_cmd_result tab_cmd_kill(struct sessions_core *core, struct 
     // If the current tab appears in the session more than once, kill it as well.
     ss = sessions_core_session(core, s);
     size_t found = 0;
-    for (size_t k = 0; ss != nullptr && k < sessions_map_count(&ss->tabs); k++) {
-        const struct sessions_winlink *wl = sessions_map_at(&ss->tabs, k);
+    for (size_t k = 0; ss != nullptr && k < vt_map_count(&ss->tabs); k++) {
+        const struct sessions_winlink *wl = vt_map_at(&ss->tabs, k);
         if (wl->tab == w) {
             found++;
         }
@@ -1288,7 +1288,7 @@ static bool tab_cmd_number(struct sessions_item *item, const char *what, str tex
                            uint32_t *out) {
     int64_t n;
     struct error err;
-    if (sessions_strtonum(text, min, max, &n, &err) != status_ok) {
+    if (vt_strtonum(text, min, max, &n, &err) != status_ok) {
         str why = error_text(&err);
         sessions_item_errorf(item, "%s %.*s", what, (int)why.len, why.ptr);
         return false;
@@ -1627,17 +1627,17 @@ static enum sessions_cmd_result tab_cmd_list(struct sessions_core *core, struct 
 
     if (panes) {
         if (all) {
-            for (size_t i = 0; i < sessions_map_count(&core->sessions); i++) {
-                const struct sessions_core_session_entry *se = sessions_map_at(&core->sessions, i);
-                for (size_t k = 0; k < sessions_map_count(&se->session->tabs); k++) {
-                    const struct sessions_winlink *wl = sessions_map_at(&se->session->tabs, k);
+            for (size_t i = 0; i < vt_map_count(&core->sessions); i++) {
+                const struct sessions_core_session_entry *se = vt_map_at(&core->sessions, i);
+                for (size_t k = 0; k < vt_map_count(&se->session->tabs); k++) {
+                    const struct sessions_winlink *wl = vt_map_at(&se->session->tabs, k);
                     tab_cmd_list_panes_of(core, item, &l, &crit, se->id, wl->idx, 2);
                 }
             }
         } else if (r->scope == lang_list_scope_session) {
             const struct sessions_session *ss = sessions_core_session(core, found.session);
-            for (size_t k = 0; ss != nullptr && k < sessions_map_count(&ss->tabs); k++) {
-                const struct sessions_winlink *wl = sessions_map_at(&ss->tabs, k);
+            for (size_t k = 0; ss != nullptr && k < vt_map_count(&ss->tabs); k++) {
+                const struct sessions_winlink *wl = vt_map_at(&ss->tabs, k);
                 tab_cmd_list_panes_of(core, item, &l, &crit, found.session, wl->idx, 1);
             }
         } else if (found.has_tab_index) {

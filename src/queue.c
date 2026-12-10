@@ -815,8 +815,8 @@ static void queue_hook_actions(const struct sessions_core *core, const uint32_t 
     }
     switch (o->value.kind) {
     case SESSIONS_VALUE_ARRAY:
-        for (size_t i = 0; i < sessions_map_count(&o->value.array); i++) {
-            const struct sessions_option_array_item *ai = sessions_map_at(&o->value.array, i);
+        for (size_t i = 0; i < vt_map_count(&o->value.array); i++) {
+            const struct sessions_option_array_item *ai = vt_map_at(&o->value.array, i);
             if (ai->value.kind != SESSIONS_VALUE_COMMANDS) {
                 continue;
             }

@@ -34,7 +34,7 @@
 #include "sessions/client.h"
 #include "sessions/core.h"
 #include "sessions/format.h"
-#include "sessions/grid.h"
+#include "vt/grid.h"
 #include "sessions/key_bindings.h"
 #include "sessions/keys.h"
 #include "sessions/menu.h"
@@ -450,10 +450,10 @@ void sessions_palette_strip_styles(str s, struct buf *out) {
 
 void sessions_palette_sgr_fg(int32_t fg, str name, struct buf *out) {
     int len = (int)name.len;
-    if ((fg & SESSIONS_COLOUR_FLAG_RGB) != 0) {
+    if ((fg & VT_COLOUR_FLAG_RGB) != 0) {
         buf_format(out, "\x1b[38;2;%d;%d;%dm%.*s\x1b[39m", (fg >> 16) & 0xff, (fg >> 8) & 0xff, fg & 0xff, len,
                    name.ptr);
-    } else if ((fg & SESSIONS_COLOUR_FLAG_256) != 0) {
+    } else if ((fg & VT_COLOUR_FLAG_256) != 0) {
         buf_format(out, "\x1b[38;5;%dm%.*s\x1b[39m", fg & 0xff, len, name.ptr);
     } else if (fg >= 0 && fg <= 7) {
         buf_format(out, "\x1b[%dm%.*s\x1b[39m", 30 + fg, len, name.ptr);
@@ -614,7 +614,7 @@ static void palette_tab_colour(const struct sessions_core *core, uint32_t s, uin
     struct buf expanded;
     buf_init(&expanded, core->a);
     sessions_format_expand(core, &ctx, str_from(sessions_options_claude_style), &expanded);
-    struct sessions_style sy = sessions_style_from_cell(&sessions_grid_default_cell);
+    struct sessions_style sy = sessions_style_from_cell(&vt_grid_default_cell);
     str rest = buf_str(&expanded);
     for (;;) {
         size_t start = str_find(rest, STR("#["));
@@ -628,7 +628,7 @@ static void palette_tab_colour(const struct sessions_core *core, uint32_t s, uin
         }
         // A word that doesn't parse leaves the style as it was.
         struct error err;
-        (void)sessions_style_parse(&sy, &sessions_grid_default_cell, str_slice(from, 2, end - 2), &err);
+        (void)sessions_style_parse(&sy, &vt_grid_default_cell, str_slice(from, 2, end - 2), &err);
         rest = str_slice(from, end + 1, from.len - end - 1);
     }
     sessions_palette_sgr_fg(sy.gc.fg, name, out);
@@ -655,8 +655,8 @@ static void palette_add_tabs(const struct sessions_core *core, struct sessions_p
     buf_init(&name, core->a);
     buf_init(&desc, core->a);
     buf_init(&text, core->a);
-    for (size_t i = 0; i < sessions_map_count(&session->tabs); i++) {
-        const struct sessions_winlink *wl = sessions_map_at(&session->tabs, i);
+    for (size_t i = 0; i < vt_map_count(&session->tabs); i++) {
+        const struct sessions_winlink *wl = vt_map_at(&session->tabs, i);
         const struct sessions_tab *w = sessions_core_tab(core, wl->tab);
         if (w == nullptr) {
             continue;
@@ -770,12 +770,12 @@ static void palette_session_choose(struct sessions_core *core, struct sessions_p
                                    str desc, const struct lang_session_choose *r) {
     str tmpl = r->has_template ? r->template : STR("client switch -Zt '%%'");
     sessions_palette_add(p, depth, name, desc, nullptr, palette_pick_nothing());
-    size_t all = sessions_map_count(&core->sessions);
+    size_t all = vt_map_count(&core->sessions);
     const struct sessions_session **sessions =
         all == 0 ? nullptr : ALLOC(core->a, const struct sessions_session *, all);
     size_t n = 0;
     for (size_t i = 0; i < all; i++) {
-        const struct sessions_core_session_entry *e = sessions_map_at(&core->sessions, i);
+        const struct sessions_core_session_entry *e = vt_map_at(&core->sessions, i);
         if (!sessions_session_hidden(e->session)) {
             sessions[n++] = e->session;
         }
@@ -792,7 +792,7 @@ static void palette_session_choose(struct sessions_core *core, struct sessions_p
     for (size_t i = 0; i < n; i++) {
         const struct sessions_session *s = sessions[i];
         buf_clear(&sdesc);
-        buf_format(&sdesc, "%zu windows%s", sessions_map_count(&s->tabs), s->attached != 0 ? " (attached)" : "");
+        buf_format(&sdesc, "%zu windows%s", vt_map_count(&s->tabs), s->attached != 0 ? " (attached)" : "");
         if (r->sessions_collapsed) {
             buf_clear(&id);
             buf_clear(&text);
@@ -1276,8 +1276,8 @@ static void palette_add_bindings(struct sessions_core *core, struct sessions_pal
         if (t == nullptr) {
             continue;
         }
-        for (size_t k = 0; k < sessions_map_count(&t->bindings); k++) {
-            const struct sessions_binding *bd = sessions_map_at(&t->bindings, k);
+        for (size_t k = 0; k < vt_map_count(&t->bindings); k++) {
+            const struct sessions_binding *bd = vt_map_at(&t->bindings, k);
             palette_set_tags(core, p, &bd->action);
             buf_clear(&command);
             bool first = true;
@@ -1434,7 +1434,7 @@ static enum sessions_cmd_result palette_cmd_open(struct sessions_core *core, str
     if (r->has_width && !sessions_menu_cmd_size(item, "width", r->width, 3, tty_sx, &w)) {
         return SESSIONS_CMD_ERROR;
     }
-    enum sessions_box_lines lines;
+    enum vt_box_lines lines;
     if (!sessions_menu_cmd_border_lines(core, item, "popup-border-lines", r->has_border_lines, r->border_lines,
                                         &lines)) {
         return SESSIONS_CMD_ERROR;

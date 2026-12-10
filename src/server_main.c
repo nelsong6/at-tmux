@@ -20,7 +20,7 @@
 #include "sessions/file.h"
 #include "sessions/format_time.h"
 #include "sessions/ids.h"
-#include "sessions/image.h"
+#include "vt/image.h"
 #include "sessions/input.h"
 #include "sessions/job.h"
 #include "sessions/key_bindings.h"
@@ -158,8 +158,8 @@ void sessions_server_update_socket(struct sessions_core *core) {
     (void)core;
 #else
     bool n = false;
-    for (size_t i = 0; i < sessions_map_count(&core->sessions); i++) {
-        const struct sessions_core_session_entry *e = sessions_map_at(&core->sessions, i);
+    for (size_t i = 0; i < vt_map_count(&core->sessions); i++) {
+        const struct sessions_core_session_entry *e = vt_map_at(&core->sessions, i);
         if (e->session->attached != 0) {
             n = true;
         }
@@ -255,10 +255,10 @@ static void server_option_applied(struct sessions_core *core, const struct sessi
     if (event->kind != SESSIONS_EVENT_OPTION_APPLIED || !str_eq(event->option_applied.name, STR("key-table"))) {
         return;
     }
-    size_t n = sessions_map_count(&core->clients);
+    size_t n = vt_map_count(&core->clients);
     uint32_t *ids = n > 0 ? ALLOC(core->a, uint32_t, n) : nullptr;
     for (size_t i = 0; i < n; i++) {
-        ids[i] = ((const struct sessions_core_client_entry *)sessions_map_at(&core->clients, i))->id;
+        ids[i] = ((const struct sessions_core_client_entry *)vt_map_at(&core->clients, i))->id;
     }
     for (size_t i = 0; i < n; i++) {
         sessions_client_set_key_table(core, ids[i], nullptr);
@@ -661,10 +661,10 @@ static void server_signal(struct sessions_core *core, int32_t sig) {
     case PLATFORM_SIGUSR1: {
 #ifdef _WIN32
         // What a pane runs changed (its job told the naming thread).
-        size_t n = sessions_map_count(&core->sessions);
+        size_t n = vt_map_count(&core->sessions);
         uint32_t *ids = n > 0 ? ALLOC(core->a, uint32_t, n) : nullptr;
         for (size_t i = 0; i < n; i++) {
-            ids[i] = ((const struct sessions_core_session_entry *)sessions_map_at(&core->sessions, i))->id;
+            ids[i] = ((const struct sessions_core_session_entry *)vt_map_at(&core->sessions, i))->id;
         }
         for (size_t i = 0; i < n; i++) {
             sessions_server_status_session(core, ids[i]);
@@ -754,14 +754,14 @@ void sessions_server_handle(struct sessions_core *core, struct platform_input *i
 // Clients whose peer was marked bad go once marked (proc_event_cb's PEER_BAD): what they were sent
 // is already written.
 static void server_reap_peers(struct sessions_core *core) {
-    size_t n = sessions_map_count(&core->clients);
+    size_t n = vt_map_count(&core->clients);
     if (n == 0) {
         return;
     }
     uint32_t *bad = ALLOC(core->a, uint32_t, n);
     size_t count = 0;
     for (size_t i = 0; i < n; i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         if (e->client->has_peer && e->client->peer.bad) {
             bad[count++] = e->id;
         }
@@ -785,7 +785,7 @@ bool sessions_server_loop(struct sessions_core *core) {
     // Pictures gone since the last pass: the dialect tells each terminal holding one to drop it
     // (draw_dialect_drop, which the C called as each went).
     uint32_t *dropped = nullptr;
-    size_t ndropped = sessions_take_dropped_pictures(core->a, &dropped);
+    size_t ndropped = vt_take_dropped_pictures(core->a, &dropped);
     if (core->registry->dialect != nullptr) {
         for (size_t i = 0; i < ndropped; i++) {
             sessions_draw_dialect_drop(core, dropped[i]);
@@ -810,18 +810,18 @@ bool sessions_server_loop(struct sessions_core *core) {
     if (exit_empty == 0 && !core->server->exit) {
         return false;
     }
-    if (exit_unattached == 0 && sessions_map_count(&core->sessions) != 0) {
+    if (exit_unattached == 0 && vt_map_count(&core->sessions) != 0) {
         return false;
     }
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         if (e->client->has_session) {
             return false;
         }
     }
     // No attached clients, so the server ends once the waiting ones have gone.
     sessions_channel_flush(core);
-    if (sessions_map_count(&core->clients) != 0) {
+    if (vt_map_count(&core->clients) != 0) {
         return false;
     }
     if (sessions_job_still_running(core)) {
@@ -829,7 +829,7 @@ bool sessions_server_loop(struct sessions_core *core) {
     }
     sessions_log_debug("server_loop: exiting (exit-empty=%lld exit-unatt=%lld sessions=%d server_exit=%d)",
                        (long long)exit_empty, (long long)exit_unattached,
-                       sessions_map_count(&core->sessions) != 0 ? 1 : 0, core->server->exit ? 1 : 0);
+                       vt_map_count(&core->sessions) != 0 ? 1 : 0, core->server->exit ? 1 : 0);
     return true;
 }
 
@@ -842,10 +842,10 @@ void sessions_server_send_exit(struct sessions_core *core) {
     }
     sessions_restore_set_stop(core);
     sessions_channel_flush(core);
-    size_t n = sessions_map_count(&core->clients);
+    size_t n = vt_map_count(&core->clients);
     uint32_t *ids = n > 0 ? ALLOC(core->a, uint32_t, n) : nullptr;
     for (size_t i = 0; i < n; i++) {
-        ids[i] = ((const struct sessions_core_client_entry *)sessions_map_at(&core->clients, i))->id;
+        ids[i] = ((const struct sessions_core_client_entry *)vt_map_at(&core->clients, i))->id;
     }
     for (size_t i = 0; i < n; i++) {
         struct sessions_client *c = sessions_core_client(core, ids[i]);
@@ -868,10 +868,10 @@ void sessions_server_send_exit(struct sessions_core *core) {
     if (ids != nullptr) {
         ALLOC_DROP(core->a, ids, n);
     }
-    size_t ns = sessions_map_count(&core->sessions);
+    size_t ns = vt_map_count(&core->sessions);
     uint32_t *sessions = ns > 0 ? ALLOC(core->a, uint32_t, ns) : nullptr;
     for (size_t i = 0; i < ns; i++) {
-        sessions[i] = ((const struct sessions_core_session_entry *)sessions_map_at(&core->sessions, i))->id;
+        sessions[i] = ((const struct sessions_core_session_entry *)vt_map_at(&core->sessions, i))->id;
     }
     for (size_t i = 0; i < ns; i++) {
         sessions_session_destroy(core, sessions[i], true, "server_send_exit");
@@ -991,8 +991,8 @@ void sessions_server_child_exited(struct sessions_core *core, uint32_t pid, stru
     }
     bool found = false;
     uint32_t wp = 0;
-    for (size_t i = 0; i < sessions_map_count(&core->panes); i++) {
-        const struct sessions_core_pane_entry *e = sessions_map_at(&core->panes, i);
+    for (size_t i = 0; i < vt_map_count(&core->panes); i++) {
+        const struct sessions_core_pane_entry *e = vt_map_at(&core->panes, i);
         if (e->pane->has_pid && e->pane->pid == pid) {
             found = true;
             wp = e->id;

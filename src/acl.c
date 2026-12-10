@@ -26,7 +26,7 @@ bool sessions_server_peer_uid(const struct sessions_core *core, uint32_t client,
 }
 
 void sessions_acl_init(struct sessions_core *core) {
-    sessions_map_clear(&core->server->acl);
+    vt_map_clear(&core->server->acl);
     uint32_t me = platform_uid();
     if (me != 0) {
         sessions_acl_allow(core, 0);
@@ -35,11 +35,11 @@ void sessions_acl_init(struct sessions_core *core) {
 }
 
 void sessions_acl_display(const struct sessions_core *core, struct platform_buf_list *out) {
-    const struct sessions_map *acl = &core->server->acl;
+    const struct vt_map *acl = &core->server->acl;
     struct buf line;
     buf_init(&line, alloc_heap());
-    for (size_t i = 0; i < sessions_map_count(acl); i++) {
-        const struct sessions_acl_user *u = sessions_map_at(acl, i);
+    for (size_t i = 0; i < vt_map_count(acl); i++) {
+        const struct sessions_acl_user *u = vt_map_at(acl, i);
         if (u->uid == 0) {
             continue;
         }
@@ -56,20 +56,20 @@ void sessions_acl_display(const struct sessions_core *core, struct platform_buf_
 
 void sessions_acl_allow(struct sessions_core *core, uint32_t uid) {
     bool added;
-    struct sessions_acl_user *u = sessions_map_put(&core->server->acl, &uid, &added);
+    struct sessions_acl_user *u = vt_map_put(&core->server->acl, &uid, &added);
     if (added) {
         *u = (struct sessions_acl_user){uid, 0};
     }
 }
 
 void sessions_acl_deny(struct sessions_core *core, uint32_t uid) {
-    (void)sessions_map_remove(&core->server->acl, &uid, nullptr);
+    (void)vt_map_remove(&core->server->acl, &uid, nullptr);
 }
 
 // Each client of a user's made read-only or not.
 static void acl_set_clients(struct sessions_core *core, uint32_t uid, bool read_only) {
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         uint32_t peer = 0;
         if (!sessions_server_peer_uid(core, e->id, &peer) || peer != uid) {
             continue;
@@ -83,7 +83,7 @@ static void acl_set_clients(struct sessions_core *core, uint32_t uid, bool read_
 }
 
 void sessions_acl_allow_write(struct sessions_core *core, uint32_t uid) {
-    struct sessions_acl_user *u = sessions_map_find(&core->server->acl, &uid);
+    struct sessions_acl_user *u = vt_map_find(&core->server->acl, &uid);
     if (u == nullptr) {
         return;
     }
@@ -92,7 +92,7 @@ void sessions_acl_allow_write(struct sessions_core *core, uint32_t uid) {
 }
 
 void sessions_acl_deny_write(struct sessions_core *core, uint32_t uid) {
-    struct sessions_acl_user *u = sessions_map_find(&core->server->acl, &uid);
+    struct sessions_acl_user *u = vt_map_find(&core->server->acl, &uid);
     if (u == nullptr) {
         return;
     }
@@ -105,7 +105,7 @@ bool sessions_acl_join(struct sessions_core *core, uint32_t client) {
     if (!sessions_server_peer_uid(core, client, &uid)) {
         return false;
     }
-    const struct sessions_acl_user *u = sessions_map_find(&core->server->acl, &uid);
+    const struct sessions_acl_user *u = vt_map_find(&core->server->acl, &uid);
     if (u == nullptr) {
         return false;
     }

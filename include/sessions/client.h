@@ -10,11 +10,11 @@
 
 #include "base.h"
 
-#include "sessions/colour.h"
+#include "vt/colour.h"
 #include "sessions/draw.h"
 #include "sessions/ids.h"
 #include "sessions/keys.h"
-#include "sessions/map.h"
+#include "vt/map.h"
 #include "sessions/pieces.h"
 #include "sessions/proto.h"
 
@@ -118,9 +118,9 @@ struct sessions_client {
     struct sessions_client_mouse mouse;
     struct sessions_peer peer;
     // Its own active pane in each tab (entries struct sessions_client_tab_pane, by tab).
-    struct sessions_map tab_panes;
+    struct vt_map tab_panes;
     // Per-tab sizes the layout reads (entries struct sessions_client_tab_size, by tab).
-    struct sessions_map tab_sizes;
+    struct vt_map tab_sizes;
     uint32_t id;
     uint32_t session;
     uint32_t last_session;
@@ -150,7 +150,7 @@ struct sessions_client {
     bool has_click_wp;
     bool has_title;
     bool has_path;
-    enum sessions_theme theme;
+    enum vt_theme theme;
     // A drawn overlay's freeze and cursor (TTY_FREEZE, TTY_NOCURSOR from an overlay).
     bool overlay_freezes;
     bool overlay_hides_cursor;
@@ -307,7 +307,7 @@ void sessions_client_usable_cwd(str cwd, struct buf *out);
 // The first client to come loads the configuration (client_start_config).
 void sessions_client_start_config(struct sessions_core *core, uint32_t client);
 // Its terminal's theme; its session's panes are told of a change (client_set_theme).
-void sessions_client_set_theme(struct sessions_core *core, uint32_t client, enum sessions_theme theme);
+void sessions_client_set_theme(struct sessions_core *core, uint32_t client, enum vt_theme theme);
 // A key for a client, as if its terminal sent it (client_fire, client_key), with a paste's bytes.
 void sessions_client_fire_key(struct sessions_core *core, uint32_t client, platform_key_code key, str bytes);
 // A window's mouse event, as its terminal would have sent it in SGR form (client_mouse).

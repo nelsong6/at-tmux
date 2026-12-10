@@ -22,14 +22,14 @@
 
 #include "base.h"
 
-#include "sessions/grid.h"
-#include "sessions/screen.h"
+#include "vt/grid.h"
+#include "vt/screen.h"
 #include "sessions/ui.h"
-#include "sessions/utf8.h"
+#include "vt/utf8.h"
+#include "vt/wire.h"
 
 struct sessions_core;
 struct sessions_mouse;
-struct sessions_wire_reader;
 
 // How long a search may look for its marks before giving up (WINDOW_COPY_SEARCH_TIMEOUT), and how
 // long it marks the whole history before marking only what shows (WINDOW_COPY_SEARCH_ALL_TIMEOUT),
@@ -112,9 +112,9 @@ struct sessions_copy_mode {
     uint32_t prefix;
 
     // What the pane shows while the mode is on, with the selection on it for the drawers.
-    struct sessions_screen screen;
+    struct vt_screen screen;
     // What the mode shows from.
-    struct sessions_screen backing;
+    struct vt_screen backing;
     // View mode: a line has been written, so the next starts on a new one.
     bool backing_written;
 
@@ -178,7 +178,7 @@ struct sessions_copy_mode {
 
     enum sessions_copy_jump jumptype;
     bool has_jumpchar;
-    struct sessions_utf8_data jumpchar;
+    struct vt_utf8_data jumpchar;
 
     // The options the commands read, as they are when a command starts.
     enum sessions_mode_keys keys;
@@ -247,7 +247,7 @@ bool sessions_copy_upgrade_carries(const struct sessions_core *core, uint32_t pa
 void sessions_copy_upgrade_save(const struct sessions_core *core, struct buf *w, uint32_t pane);
 // Reads what sessions_copy_upgrade_save wrote (window_copy_upgrade_read): *out nullptr if it had
 // no mode. False leaves the reader's error set.
-bool sessions_copy_upgrade_read(const struct sessions_core *core, struct sessions_wire_reader *r, uint32_t pane,
+bool sessions_copy_upgrade_read(const struct sessions_core *core, struct vt_wire_reader *r, uint32_t pane,
                                 struct sessions_copy_pending **out);
 // Puts the pane back in its mode where it was, once its tab is whole (window_copy_upgrade_apply);
 // takes u.
@@ -281,11 +281,11 @@ void sessions_copy_render(struct sessions_copy_mode *c, const struct sessions_co
 void sessions_copy_flush(struct sessions_copy_mode *c, struct sessions_core *core);
 // The cells copy mode draws with (style_apply of its styles, with NOPALETTE).
 struct sessions_copy_styles {
-    struct sessions_grid_cell position;
-    struct sessions_grid_cell matched;
-    struct sessions_grid_cell current;
-    struct sessions_grid_cell mark;
-    struct sessions_grid_cell selection;
+    struct vt_grid_cell position;
+    struct vt_grid_cell matched;
+    struct vt_grid_cell current;
+    struct vt_grid_cell mark;
+    struct vt_grid_cell selection;
 };
 void sessions_copy_styles_read(const struct sessions_core *core, uint32_t pane, struct sessions_copy_styles *out);
 // The fields copy mode adds to a format (window_copy_formats), each given to add.
@@ -340,7 +340,7 @@ void sessions_copy_append_selection(const struct sessions_copy_mode *c, struct s
 // Searching (window-copy.c's search functions).
 bool sessions_copy_search_up(struct sessions_copy_mode *c, bool regex);
 bool sessions_copy_search_down(struct sessions_copy_mode *c, bool regex);
-bool sessions_copy_search_marks(struct sessions_copy_mode *c, const struct sessions_grid *ssp, bool regex,
+bool sessions_copy_search_marks(struct sessions_copy_mode *c, const struct vt_grid *ssp, bool regex,
                                 bool visible_only);
 void sessions_copy_clear_marks(struct sessions_copy_mode *c);
 // The index in searchmark of a position of backing, if it is on the view.
@@ -349,8 +349,8 @@ void sessions_copy_match_start_end(const struct sessions_copy_mode *c, size_t at
 // The text of the match at the cursor, or just before it, appended to out; false for none.
 bool sessions_copy_match_at_cursor(const struct sessions_copy_mode *c, struct buf *out);
 // The search string as cells, laid out as tmux writes it into a one-line screen; false if it is no
-// cells wide. gd is from a; drop it with sessions_grid_drop.
-bool sessions_copy_search_grid(struct allocator *a, str s, struct sessions_grid *gd);
+// cells wide. gd is from a; drop it with vt_grid_drop.
+bool sessions_copy_search_grid(struct allocator *a, str s, struct vt_grid *gd);
 
 // Shared between copy mode's files.
 // A number option of the pane's tab (the global tab's for a pane that's gone).
@@ -380,7 +380,7 @@ void sessions_copy_redraw_selection(struct sessions_copy_mode *c, uint32_t old_y
 void sessions_copy_copy_buffer(const struct sessions_copy_mode *c, struct sessions_core *core, const str *prefix,
                                str data, bool set_paste, bool set_clip);
 // Cells first to last of line py as text, appended to out (window_copy_stringify).
-void sessions_copy_stringify(const struct sessions_grid *gd, uint32_t py, uint32_t first, uint32_t last,
+void sessions_copy_stringify(const struct vt_grid *gd, uint32_t py, uint32_t first, uint32_t last,
                              struct buf *out);
 
 #endif

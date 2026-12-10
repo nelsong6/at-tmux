@@ -7,7 +7,7 @@
 #include "sessions/redraw.h"
 
 #include "sessions/client.h"
-#include "sessions/colour.h"
+#include "vt/colour.h"
 #include "sessions/core.h"
 #include "sessions/draw.h"
 #include "sessions/format.h"
@@ -15,8 +15,8 @@
 #include "sessions/log.h"
 #include "sessions/options.h"
 #include "sessions/pane.h"
-#include "sessions/screen.h"
-#include "sessions/screen_write.h"
+#include "vt/screen.h"
+#include "vt/screen_write.h"
 #include "sessions/server.h"
 #include "sessions/session.h"
 #include "sessions/status.h"
@@ -173,7 +173,7 @@ size_t sessions_redraw_type_of_cell(const struct sessions_redraw_geometry *g, ui
         sy--;
     }
     if (px > sx || py > sy) {
-        return SESSIONS_CELL_OUTSIDE;
+        return VT_CELL_OUTSIDE;
     }
 
     // Left (8), right (4), top (2) and bottom (1) neighbours that are borders.
@@ -210,29 +210,29 @@ size_t sessions_redraw_type_of_cell(const struct sessions_redraw_geometry *g, ui
     // One bit alone makes no border.
     switch (borders) {
     case 15:
-        return SESSIONS_CELL_JOIN;
+        return VT_CELL_JOIN;
     case 14:
-        return SESSIONS_CELL_BOTTOMJOIN;
+        return VT_CELL_BOTTOMJOIN;
     case 13:
-        return SESSIONS_CELL_TOPJOIN;
+        return VT_CELL_TOPJOIN;
     case 12:
-        return SESSIONS_CELL_LEFTRIGHT;
+        return VT_CELL_LEFTRIGHT;
     case 11:
-        return SESSIONS_CELL_RIGHTJOIN;
+        return VT_CELL_RIGHTJOIN;
     case 10:
-        return SESSIONS_CELL_BOTTOMRIGHT;
+        return VT_CELL_BOTTOMRIGHT;
     case 9:
-        return SESSIONS_CELL_TOPRIGHT;
+        return VT_CELL_TOPRIGHT;
     case 7:
-        return SESSIONS_CELL_LEFTJOIN;
+        return VT_CELL_LEFTJOIN;
     case 6:
-        return SESSIONS_CELL_BOTTOMLEFT;
+        return VT_CELL_BOTTOMLEFT;
     case 5:
-        return SESSIONS_CELL_TOPLEFT;
+        return VT_CELL_TOPLEFT;
     case 3:
-        return SESSIONS_CELL_TOPBOTTOM;
+        return VT_CELL_TOPBOTTOM;
     default:
-        return SESSIONS_CELL_OUTSIDE;
+        return VT_CELL_OUTSIDE;
     }
 }
 
@@ -246,7 +246,7 @@ size_t sessions_redraw_check_cell(const struct sessions_redraw_geometry *g, uint
     *pane = 0;
 
     if (px > sx || py > sy) {
-        return SESSIONS_CELL_OUTSIDE;
+        return VT_CELL_OUTSIDE;
     }
     if (px == sx || py == sy) {
         return sessions_redraw_type_of_cell(g, px, py);
@@ -263,7 +263,7 @@ size_t sessions_redraw_check_cell(const struct sessions_redraw_geometry *g, uint
             uint32_t line = pane_status == SESSIONS_PANE_STATUS_TOP ? wp->yoff - 1 : wp->yoff + sy;
             uint32_t right = wp->xoff + 2 + wp->status_size - 1;
             if (py == line && px >= wp->xoff + 2 && px <= right) {
-                return SESSIONS_CELL_INSIDE;
+                return VT_CELL_INSIDE;
             }
         }
     }
@@ -288,14 +288,14 @@ size_t sessions_redraw_check_cell(const struct sessions_redraw_geometry *g, uint
                 bool left = g->pane_scrollbars_pos == SESSIONS_PANE_SCROLLBARS_LEFT && px >= wp->xoff - sb_w &&
                             px < wp->xoff;
                 if (right || left) {
-                    return SESSIONS_CELL_SCROLLBAR;
+                    return VT_CELL_SCROLLBAR;
                 }
             }
         }
 
         switch (sessions_redraw_pane_border(g, wp, px, py)) {
         case SESSIONS_BORDER_INSIDE:
-            return SESSIONS_CELL_INSIDE;
+            return VT_CELL_INSIDE;
         case SESSIONS_BORDER_OUTSIDE:
             break;
         case SESSIONS_BORDER_LEFT:
@@ -305,7 +305,7 @@ size_t sessions_redraw_check_cell(const struct sessions_redraw_geometry *g, uint
             return sessions_redraw_type_of_cell(g, px, py);
         }
     }
-    return SESSIONS_CELL_OUTSIDE;
+    return VT_CELL_OUTSIDE;
 }
 
 bool sessions_redraw_check_is(const struct sessions_redraw_geometry *g, uint32_t px, uint32_t py,
@@ -323,41 +323,41 @@ bool sessions_redraw_check_is(const struct sessions_redraw_geometry *g, uint32_t
     return false;
 }
 
-void sessions_redraw_border_set(const struct sessions_utf8_data *fill, bool has_index, uint32_t index,
-                                uint32_t pane_lines, size_t cell_type, struct sessions_grid_cell *gc) {
-    if (cell_type == SESSIONS_CELL_OUTSIDE && fill != nullptr) {
+void sessions_redraw_border_set(const struct vt_utf8_data *fill, bool has_index, uint32_t index,
+                                uint32_t pane_lines, size_t cell_type, struct vt_grid_cell *gc) {
+    if (cell_type == VT_CELL_OUTSIDE && fill != nullptr) {
         gc->data = *fill;
         return;
     }
     switch (pane_lines) {
     case SESSIONS_PANE_LINES_NUMBER:
-        if (cell_type == SESSIONS_CELL_OUTSIDE) {
-            gc->attr |= SESSIONS_ATTR_CHARSET;
-            gc->data = sessions_utf8_one((uint8_t)sessions_cell_borders[SESSIONS_CELL_OUTSIDE]);
+        if (cell_type == VT_CELL_OUTSIDE) {
+            gc->attr |= VT_ATTR_CHARSET;
+            gc->data = vt_utf8_one((uint8_t)vt_cell_borders[VT_CELL_OUTSIDE]);
             return;
         }
-        gc->attr &= (uint16_t)~SESSIONS_ATTR_CHARSET;
-        gc->data = has_index ? sessions_utf8_one((uint8_t)('0' + (index % 10))) : sessions_utf8_one('*');
+        gc->attr &= (uint16_t)~VT_ATTR_CHARSET;
+        gc->data = has_index ? vt_utf8_one((uint8_t)('0' + (index % 10))) : vt_utf8_one('*');
         break;
     case SESSIONS_PANE_LINES_DOUBLE:
-        gc->attr &= (uint16_t)~SESSIONS_ATTR_CHARSET;
+        gc->attr &= (uint16_t)~VT_ATTR_CHARSET;
         gc->data = sessions_acs_double_borders(cell_type);
         break;
     case SESSIONS_PANE_LINES_HEAVY:
-        gc->attr &= (uint16_t)~SESSIONS_ATTR_CHARSET;
+        gc->attr &= (uint16_t)~VT_ATTR_CHARSET;
         gc->data = sessions_acs_heavy_borders(cell_type);
         break;
     case SESSIONS_PANE_LINES_SIMPLE:
-        gc->attr &= (uint16_t)~SESSIONS_ATTR_CHARSET;
-        gc->data = sessions_utf8_one((uint8_t)sessions_simple_borders[cell_type]);
+        gc->attr &= (uint16_t)~VT_ATTR_CHARSET;
+        gc->data = vt_utf8_one((uint8_t)vt_simple_borders[cell_type]);
         break;
     case SESSIONS_PANE_LINES_SPACES:
-        gc->attr &= (uint16_t)~SESSIONS_ATTR_CHARSET;
-        gc->data = sessions_utf8_one(' ');
+        gc->attr &= (uint16_t)~VT_ATTR_CHARSET;
+        gc->data = vt_utf8_one(' ');
         break;
     default:
-        gc->attr |= SESSIONS_ATTR_CHARSET;
-        gc->data = sessions_utf8_one((uint8_t)sessions_cell_borders[cell_type]);
+        gc->attr |= VT_ATTR_CHARSET;
+        gc->data = vt_utf8_one((uint8_t)vt_cell_borders[cell_type]);
         break;
     }
 }
@@ -403,7 +403,7 @@ void sessions_redraw_slider(uint32_t sb_h, const struct sessions_redraw_history 
 // What a redraw works with (struct screen_redraw_ctx); the geometry's panes are from core->a.
 struct redraw_ctx {
     struct sessions_redraw_geometry geometry;
-    struct sessions_grid_cell no_pane_gc;
+    struct vt_grid_cell no_pane_gc;
     // How many panes geometry.panes was allocated for.
     size_t panes_cap;
     uint32_t c;
@@ -452,7 +452,7 @@ static bool redraw_in_copy_mode(const struct sessions_core *core, uint32_t pane)
 // window_pane_show_scrollbar.
 static bool redraw_show_scrollbar(const struct sessions_core *core, uint32_t pane, uint32_t sb_option) {
     const struct sessions_pane *p = sessions_core_pane(core, pane);
-    if (p == nullptr || sessions_screen_is_alternate(&p->base)) {
+    if (p == nullptr || vt_screen_is_alternate(&p->base)) {
         return false;
     }
     return sb_option == SESSIONS_PANE_SCROLLBARS_ALWAYS ||
@@ -551,9 +551,9 @@ static bool redraw_set_context(const struct sessions_core *core, uint32_t client
 
 // The cell an option's style makes (style_apply with an options tree): the default cell with the
 // style's colours and attributes, a format in it expanded with ft.
-static struct sessions_grid_cell redraw_option_style(const struct sessions_core *core, struct sessions_place place,
+static struct vt_grid_cell redraw_option_style(const struct sessions_core *core, struct sessions_place place,
                                                      str name, const struct sessions_format_tree *ft) {
-    struct sessions_grid_cell gc = sessions_grid_default_cell;
+    struct vt_grid_cell gc = vt_grid_default_cell;
     struct sessions_style sy;
     if (sessions_options_string_to_style(core, place, name, ft, &sy)) {
         gc.fg = sy.gc.fg;
@@ -565,19 +565,19 @@ static struct sessions_grid_cell redraw_option_style(const struct sessions_core 
 }
 
 // The tab's fill-character, as a character; false for none.
-static bool redraw_fill_character(const struct sessions_core *core, uint32_t tab, struct sessions_utf8_data *out) {
+static bool redraw_fill_character(const struct sessions_core *core, uint32_t tab, struct vt_utf8_data *out) {
     const struct sessions_tab *w = sessions_core_tab(core, tab);
     if (w == nullptr || !w->has_fill_character) {
         return false;
     }
-    struct sessions_utf8_list l;
-    sessions_utf8_list_init(&l, core->a);
-    sessions_utf8_fromcstr(buf_str(&w->fill_character), &l);
+    struct vt_utf8_list l;
+    vt_utf8_list_init(&l, core->a);
+    vt_utf8_fromcstr(buf_str(&w->fill_character), &l);
     bool has = l.len != 0;
     if (has) {
         *out = l.items[0];
     }
-    sessions_utf8_list_drop(&l);
+    vt_utf8_list_drop(&l);
     return has;
 }
 
@@ -613,7 +613,7 @@ static bool redraw_make_pane_status(struct sessions_core *core, const struct red
     sessions_format_defaults(&ft, &client, &s, &wl, &wp);
     uint32_t active;
     bool is_active = sessions_client_get_pane(core, client, &active) && active == wp;
-    struct sessions_grid_cell gc =
+    struct vt_grid_cell gc =
         redraw_option_style(core, (struct sessions_place){SESSIONS_PLACE_TAB, tab},
                             is_active ? STR("pane-active-border-style") : STR("pane-border-style"), &ft);
     struct buf expanded;
@@ -622,7 +622,7 @@ static bool redraw_make_pane_status(struct sessions_core *core, const struct red
         &ft, sessions_options_get_string(core, (struct sessions_place){SESSIONS_PLACE_PANE, wp}, STR("pane-border-format")),
         &expanded);
     sessions_format_tree_drop(&ft);
-    struct sessions_utf8_data fill;
+    struct vt_utf8_data fill;
     bool has_fill = redraw_fill_character(core, tab, &fill);
     uint32_t index;
     bool has_index = sessions_tab_pane_index(core, wp, &index);
@@ -633,31 +633,31 @@ static bool redraw_make_pane_status(struct sessions_core *core, const struct red
         return false;
     }
     p->status_size = width;
-    struct sessions_screen old = p->status_screen;
-    sessions_screen_init(&p->status_screen, core->a, width, 1, 0);
+    struct vt_screen old = p->status_screen;
+    vt_screen_init(&p->status_screen, core->a, width, 1, 0);
     p->status_screen.mode = 0;
 
-    struct sessions_screen_write w;
-    struct sessions_write_target h = {.screen = &p->status_screen, .ops = nullptr, .self = nullptr};
-    sessions_screen_write_start(&w, &h);
+    struct vt_screen_write w;
+    struct vt_write_target h = {.screen = &p->status_screen, .ops = nullptr, .self = nullptr};
+    vt_screen_write_start(&w, &h);
     for (uint32_t i = 0; i < width; i++) {
         size_t cell_type = sessions_redraw_type_of_cell(geo, wpg->xoff + 2 + i, redraw_status_row(ctx, wpg));
         sessions_redraw_border_set(has_fill ? &fill : nullptr, has_index, index, ctx->pane_lines, cell_type, &gc);
-        sessions_screen_write_cell(&w, &h, &gc);
+        vt_screen_write_cell(&w, &h, &gc);
     }
-    gc.attr &= (uint16_t)~SESSIONS_ATTR_CHARSET;
-    sessions_screen_write_cursor_move(&w, &h, 0, 0, false);
+    gc.attr &= (uint16_t)~VT_ATTR_CHARSET;
+    vt_screen_write_cursor_move(&w, &h, 0, 0, false);
     sessions_format_draw_text(core->a, &w, &h, &gc, width, buf_str(&expanded), nullptr);
-    sessions_screen_write_stop(&w, &h);
+    vt_screen_write_stop(&w, &h);
     buf_drop(&expanded);
 
-    bool changed = sessions_grid_differs(&p->status_screen.grid, &old.grid);
-    sessions_screen_drop(&old);
+    bool changed = vt_grid_differs(&p->status_screen.grid, &old.grid);
+    vt_screen_drop(&old);
     return changed;
 }
 
 // Draws one row of a pane's chrome, clipped to the client's view (screen_redraw_draw_pane_row).
-static void redraw_draw_pane_row(struct sessions_core *core, const struct redraw_ctx *ctx, struct sessions_screen *s,
+static void redraw_draw_pane_row(struct sessions_core *core, const struct redraw_ctx *ctx, struct vt_screen *s,
                                  uint32_t size, uint32_t xoff, uint32_t yoff) {
     if (xoff + size <= ctx->ox || xoff >= ctx->ox + ctx->sx || yoff < ctx->oy || yoff >= ctx->oy + ctx->sy) {
         return;
@@ -692,7 +692,7 @@ static void redraw_draw_pane_row(struct sessions_core *core, const struct redraw
     struct sessions_ttyw w;
     if (redraw_tty(core, ctx->c, &w)) {
         sessions_ttyw_draw_line(&w, (struct sessions_tty_src){.given = s}, i, 0, width, x, yoff - ctx->oy,
-                                &sessions_grid_default_cell, nullptr);
+                                &vt_grid_default_cell, nullptr);
     }
 }
 
@@ -756,7 +756,7 @@ static uint64_t redraw_update(struct sessions_core *core, struct redraw_ctx *ctx
 }
 
 // The style of a pane's borders, made once a redraw (screen_redraw_draw_borders_style).
-static struct sessions_grid_cell redraw_borders_style(struct sessions_core *core, const struct redraw_ctx *ctx,
+static struct vt_grid_cell redraw_borders_style(struct sessions_core *core, const struct redraw_ctx *ctx,
                                                       uint32_t x, uint32_t y, size_t gi) {
     const struct sessions_redraw_pane *wpg = &ctx->geometry.panes[gi];
     struct sessions_pane *p = sessions_core_pane(core, wpg->id);
@@ -767,7 +767,7 @@ static struct sessions_grid_cell redraw_borders_style(struct sessions_core *core
     uint32_t idx;
     uint32_t tab;
     if (!redraw_client_tab(core, ctx->c, &s, &idx, &tab)) {
-        return sessions_grid_default_cell;
+        return vt_grid_default_cell;
     }
     const struct sessions_redraw_pane *active = &ctx->geometry.panes[ctx->geometry.active];
     str name = sessions_redraw_check_is(&ctx->geometry, x, y, active) ? STR("pane-active-border-style")
@@ -777,7 +777,7 @@ static struct sessions_grid_cell redraw_borders_style(struct sessions_core *core
     uint32_t client = ctx->c;
     uint32_t pane = wpg->id;
     sessions_format_tree_init_defaults(&ft, core, nullptr, &client, &s, &wl, &pane);
-    struct sessions_grid_cell gc = redraw_option_style(core, (struct sessions_place){SESSIONS_PLACE_TAB, tab}, name, &ft);
+    struct vt_grid_cell gc = redraw_option_style(core, (struct sessions_place){SESSIONS_PLACE_TAB, tab}, name, &ft);
     sessions_format_tree_drop(&ft);
     p = sessions_core_pane(core, wpg->id);
     if (p != nullptr) {
@@ -790,7 +790,7 @@ static struct sessions_grid_cell redraw_borders_style(struct sessions_core *core
 // The arrow a border shows beside the active pane, if pane-border-indicators asks
 // (screen_redraw_draw_border_arrows).
 static void redraw_border_arrows(const struct redraw_ctx *ctx, uint32_t i, uint32_t j, size_t cell_type, bool has_gi,
-                                 size_t gi, struct sessions_grid_cell *gc) {
+                                 size_t gi, struct vt_grid_cell *gc) {
     const struct sessions_redraw_geometry *geo = &ctx->geometry;
     if (!has_gi) {
         return;
@@ -817,9 +817,9 @@ static void redraw_border_arrows(const struct redraw_ctx *ctx, uint32_t i, uint3
                 border = first ? SESSIONS_BORDER_BOTTOM : SESSIONS_BORDER_TOP;
                 arrows = true;
             }
-        } else if (cell_type == SESSIONS_CELL_LEFTRIGHT ||
-                   (cell_type == SESSIONS_CELL_TOPJOIN && border == SESSIONS_BORDER_BOTTOM) ||
-                   (cell_type == SESSIONS_CELL_BOTTOMJOIN && border == SESSIONS_BORDER_TOP)) {
+        } else if (cell_type == VT_CELL_LEFTRIGHT ||
+                   (cell_type == VT_CELL_TOPJOIN && border == SESSIONS_BORDER_BOTTOM) ||
+                   (cell_type == VT_CELL_BOTTOMJOIN && border == SESSIONS_BORDER_TOP)) {
             arrows = true;
         }
     }
@@ -829,27 +829,27 @@ static void redraw_border_arrows(const struct redraw_ctx *ctx, uint32_t i, uint3
                 border = first ? SESSIONS_BORDER_RIGHT : SESSIONS_BORDER_LEFT;
                 arrows = true;
             }
-        } else if (cell_type == SESSIONS_CELL_TOPBOTTOM ||
-                   (cell_type == SESSIONS_CELL_LEFTJOIN && border == SESSIONS_BORDER_RIGHT) ||
-                   (cell_type == SESSIONS_CELL_RIGHTJOIN && border == SESSIONS_BORDER_LEFT)) {
+        } else if (cell_type == VT_CELL_TOPBOTTOM ||
+                   (cell_type == VT_CELL_LEFTJOIN && border == SESSIONS_BORDER_RIGHT) ||
+                   (cell_type == VT_CELL_RIGHTJOIN && border == SESSIONS_BORDER_LEFT)) {
             arrows = true;
         }
     }
     if (arrows) {
-        gc->attr |= SESSIONS_ATTR_CHARSET;
-        gc->data = sessions_utf8_one((uint8_t)redraw_border_markers[border]);
+        gc->attr |= VT_ATTR_CHARSET;
+        gc->data = vt_utf8_one((uint8_t)redraw_border_markers[border]);
     }
 }
 
 // The style of a border cell beside no pane, made once a redraw.
-static struct sessions_grid_cell redraw_no_pane_style(struct sessions_core *core, struct redraw_ctx *ctx, uint32_t s,
+static struct vt_grid_cell redraw_no_pane_style(struct sessions_core *core, struct redraw_ctx *ctx, uint32_t s,
                                                       uint32_t idx, uint32_t tab) {
     if (!ctx->has_no_pane_gc) {
         struct sessions_format_tree ft;
         struct sessions_winlink_ref wl = {s, idx};
         uint32_t client = ctx->c;
         sessions_format_tree_init_defaults(&ft, core, nullptr, &client, &s, &wl, nullptr);
-        struct sessions_grid_cell gc = sessions_grid_default_cell;
+        struct vt_grid_cell gc = vt_grid_default_cell;
         struct sessions_style sy;
         if (sessions_options_string_to_style(core, (struct sessions_place){SESSIONS_PLACE_TAB, tab},
                                              STR("pane-border-style"), &ft, &sy)) {
@@ -882,7 +882,7 @@ static void redraw_draw_borders_cell(struct sessions_core *core, struct redraw_c
     bool has_gi;
     size_t gi;
     size_t cell_type = sessions_redraw_check_cell(&ctx->geometry, x, y, &has_gi, &gi);
-    if (cell_type == SESSIONS_CELL_INSIDE || cell_type == SESSIONS_CELL_SCROLLBAR) {
+    if (cell_type == VT_CELL_INSIDE || cell_type == VT_CELL_SCROLLBAR) {
         return;
     }
     uint32_t s;
@@ -892,7 +892,7 @@ static void redraw_draw_borders_cell(struct sessions_core *core, struct redraw_c
         return;
     }
 
-    struct sessions_grid_cell gc;
+    struct vt_grid_cell gc;
     if (!has_gi) {
         gc = redraw_no_pane_style(core, ctx, s, idx, tab);
     } else {
@@ -903,7 +903,7 @@ static void redraw_draw_borders_cell(struct sessions_core *core, struct redraw_c
                 const struct sessions_redraw_pane *mg = &ctx->geometry.panes[k];
                 if (mg->id == server->marked.pane) {
                     if (sessions_redraw_check_is(&ctx->geometry, x, y, mg)) {
-                        gc.attr ^= SESSIONS_ATTR_REVERSE;
+                        gc.attr ^= VT_ATTR_REVERSE;
                     }
                     break;
                 }
@@ -912,14 +912,14 @@ static void redraw_draw_borders_cell(struct sessions_core *core, struct redraw_c
     }
     uint32_t index = 0;
     bool has_index = has_gi && sessions_tab_pane_index(core, ctx->geometry.panes[gi].id, &index);
-    struct sessions_utf8_data fill;
+    struct vt_utf8_data fill;
     bool has_fill = redraw_fill_character(core, tab, &fill);
     sessions_redraw_border_set(has_fill ? &fill : nullptr, has_index, index, ctx->pane_lines, cell_type, &gc);
 
     if (!redraw_tty(core, c, &w)) {
         return;
     }
-    bool isolates = cell_type == SESSIONS_CELL_TOPBOTTOM && (w.c->flags & SESSIONS_CLIENT_UTF8) != 0 &&
+    bool isolates = cell_type == VT_CELL_TOPBOTTOM && (w.c->flags & SESSIONS_CLIENT_UTF8) != 0 &&
                     sessions_ttyw_has(&w, SESSIONS_TTYC_BIDI);
     uint32_t row = ctx->statustop ? ctx->statuslines + j : j;
     sessions_ttyw_set_line_size(&w, row, 0);
@@ -931,7 +931,7 @@ static void redraw_draw_borders_cell(struct sessions_core *core, struct redraw_c
         sessions_ttyw_puts(&w, (str){redraw_end_isolate, sizeof redraw_end_isolate});
     }
     redraw_border_arrows(ctx, i, j, cell_type, has_gi, gi, &gc);
-    sessions_ttyw_cell(&w, &gc, &sessions_grid_default_cell, nullptr, nullptr);
+    sessions_ttyw_cell(&w, &gc, &vt_grid_default_cell, nullptr, nullptr);
     if (isolates) {
         sessions_ttyw_puts(&w, (str){redraw_start_isolate, sizeof redraw_start_isolate});
     }
@@ -968,7 +968,7 @@ static void redraw_draw_pane(struct sessions_core *core, const struct redraw_ctx
     if (p == nullptr) {
         return;
     }
-    if (sessions_screen_sync_expired(&p->base)) {
+    if (vt_screen_sync_expired(&p->base)) {
         sessions_log_debug("screen_write_stop_sync: %%%u stopped sync mode", wp);
     }
     if (wpg->xoff + wpg->sx <= ctx->ox || wpg->xoff >= ctx->ox + ctx->sx) {
@@ -996,7 +996,7 @@ static void redraw_draw_pane(struct sessions_core *core, const struct redraw_ctx
             width = ctx->sx - x;
         }
 
-        struct sessions_grid_cell defaults;
+        struct vt_grid_cell defaults;
         sessions_tty_default_colours(core, wp, &defaults);
         struct sessions_ttyw w;
         if (!redraw_tty(core, c, &w)) {
@@ -1062,8 +1062,8 @@ static void redraw_draw_scrollbar(struct sessions_core *core, const struct redra
     struct sessions_style style;
     bool has_style = sessions_options_string_to_style(core, (struct sessions_place){SESSIONS_PLACE_PANE, wpg->id},
                                                       STR("pane-scrollbars-style"), nullptr, &style);
-    struct sessions_grid_cell gc = sessions_style_scrollbar(has_style ? &style : nullptr).gc;
-    struct sessions_grid_cell slgc = gc;
+    struct vt_grid_cell gc = sessions_style_scrollbar(has_style ? &style : nullptr).gc;
+    struct vt_grid_cell slgc = gc;
     slgc.fg = gc.bg;
     slgc.bg = gc.fg;
 
@@ -1095,13 +1095,13 @@ static void redraw_draw_scrollbar(struct sessions_core *core, const struct redra
             bool pad = ctx->geometry.pane_scrollbars_pos == SESSIONS_PANE_SCROLLBARS_LEFT
                            ? i >= sb_w && i < sb_w + sb_pad
                            : i < sb_pad;
-            const struct sessions_grid_cell *cell = &gc;
+            const struct vt_grid_cell *cell = &gc;
             if (pad) {
-                cell = &sessions_grid_default_cell;
+                cell = &vt_grid_default_cell;
             } else if ((uint32_t)j >= sb->slider_y && (uint32_t)j < sb->slider_y + sb->slider_h) {
                 cell = &slgc;
             }
-            sessions_ttyw_cell(&w, cell, &sessions_grid_default_cell, nullptr, nullptr);
+            sessions_ttyw_cell(&w, cell, &vt_grid_default_cell, nullptr, nullptr);
         }
     }
 }
@@ -1122,7 +1122,7 @@ static void redraw_draw_pane_scrollbar(struct sessions_core *core, const struct 
         if (p == nullptr) {
             return;
         }
-        const struct sessions_screen *s = sessions_pane_shown_screen(p);
+        const struct vt_screen *s = sessions_pane_shown_screen(p);
         history = (struct sessions_redraw_history){s->grid.sy, s->grid.hsize};
     } else {
         uint32_t offset;
@@ -1170,7 +1170,7 @@ static void redraw_draw_status(struct sessions_core *core, const struct redraw_c
     uint32_t y = ctx->statustop ? 0 : cl->tty->sy - ctx->statuslines;
     struct sessions_client_status *st = sessions_status_of(core, c);
     // The active screen: the message's or prompt's while one shows.
-    struct sessions_screen *screen;
+    struct vt_screen *screen;
     if (st->has_active) {
         screen = &st->active;
     } else if (st->has_screen) {
@@ -1184,7 +1184,7 @@ static void redraw_draw_status(struct sessions_core *core, const struct redraw_c
             return;
         }
         sessions_ttyw_draw_line(&w, (struct sessions_tty_src){.given = screen}, 0, i, UINT32_MAX, 0, y + i,
-                                &sessions_grid_default_cell, nullptr);
+                                &vt_grid_default_cell, nullptr);
     }
 }
 

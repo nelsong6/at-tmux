@@ -9,7 +9,7 @@
 #include "sessions/status.h"
 
 #include "sessions/client.h"
-#include "sessions/colour.h"
+#include "vt/colour.h"
 #include "sessions/core.h"
 #include "sessions/format.h"
 #include "sessions/ids.h"
@@ -17,7 +17,7 @@
 #include "sessions/options.h"
 #include "sessions/paste.h"
 #include "sessions/resize.h"
-#include "sessions/screen_write.h"
+#include "vt/screen_write.h"
 #include "sessions/server.h"
 #include "sessions/session.h"
 #include "sessions/style.h"
@@ -33,8 +33,8 @@
 struct sessions_ui_state *sessions_ui_state_new(struct allocator *a) {
     struct sessions_ui_state *ui = ALLOC_ZEROED(a, struct sessions_ui_state, 1);
     sessions_prompt_history_init(&ui->history, a);
-    SESSIONS_MAP_INIT(&ui->clients, a, struct sessions_ui_client_entry, sessions_map_compare_u32);
-    SESSIONS_MAP_INIT(&ui->popups, a, struct sessions_ui_popup_entry, sessions_map_compare_u64);
+    VT_MAP_INIT(&ui->clients, a, struct sessions_ui_client_entry, vt_map_compare_u32);
+    VT_MAP_INIT(&ui->popups, a, struct sessions_ui_popup_entry, vt_map_compare_u64);
     return ui;
 }
 
@@ -49,10 +49,10 @@ static void status_prompt_free(struct allocator *a, struct sessions_status_promp
 
 static void status_client_free(struct allocator *a, struct sessions_client_status *st) {
     if (st->has_screen) {
-        sessions_screen_drop(&st->screen);
+        vt_screen_drop(&st->screen);
     }
     if (st->has_active) {
-        sessions_screen_drop(&st->active);
+        vt_screen_drop(&st->active);
     }
     for (size_t i = 0; i < SESSIONS_STATUS_LINES_LIMIT; i++) {
         buf_drop(&st->entries[i].expanded);
@@ -70,14 +70,14 @@ void sessions_ui_state_free(struct sessions_core *core) {
     if (ui == nullptr) {
         return;
     }
-    while (sessions_map_count(&ui->clients) != 0) {
-        struct sessions_ui_client_entry e = *(struct sessions_ui_client_entry *)sessions_map_at(&ui->clients, 0);
-        sessions_map_remove_at(&ui->clients, 0);
+    while (vt_map_count(&ui->clients) != 0) {
+        struct sessions_ui_client_entry e = *(struct sessions_ui_client_entry *)vt_map_at(&ui->clients, 0);
+        vt_map_remove_at(&ui->clients, 0);
         status_client_free(core->a, e.status);
     }
-    sessions_map_drop(&ui->clients);
+    vt_map_drop(&ui->clients);
     sessions_popups_free_all(core);
-    sessions_map_drop(&ui->popups);
+    vt_map_drop(&ui->popups);
     sessions_prompt_history_drop(&ui->history);
     ALLOC_DROP(core->a, ui, 1);
     core->ui = nullptr;
@@ -85,7 +85,7 @@ void sessions_ui_state_free(struct sessions_core *core) {
 
 struct sessions_client_status *sessions_status_of(struct sessions_core *core, uint32_t client) {
     bool added;
-    struct sessions_ui_client_entry *e = sessions_map_put(&core->ui->clients, &client, &added);
+    struct sessions_ui_client_entry *e = vt_map_put(&core->ui->clients, &client, &added);
     if (added) {
         e->client = client;
         e->status = ALLOC_ZEROED(core->a, struct sessions_client_status, 1);
@@ -94,7 +94,7 @@ struct sessions_client_status *sessions_status_of(struct sessions_core *core, ui
             sessions_style_ranges_init(&e->status->entries[i].ranges, core->a);
         }
         buf_init(&e->status->message, core->a);
-        e->status->style = sessions_grid_default_cell;
+        e->status->style = vt_grid_default_cell;
     }
     return e->status;
 }
@@ -103,7 +103,7 @@ const struct sessions_client_status *sessions_status_get(const struct sessions_c
     if (core->ui == nullptr) {
         return nullptr;
     }
-    const struct sessions_ui_client_entry *e = sessions_map_find(&core->ui->clients, &client);
+    const struct sessions_ui_client_entry *e = vt_map_find(&core->ui->clients, &client);
     return e == nullptr ? nullptr : e->status;
 }
 
@@ -150,7 +150,7 @@ void sessions_status_free(struct sessions_core *core, uint32_t client) {
     sessions_ui_disarm(core, SESSIONS_TIMER_STATUS, client);
     sessions_ui_disarm(core, SESSIONS_TIMER_MESSAGE, client);
     struct sessions_ui_client_entry e;
-    if (sessions_map_remove(&core->ui->clients, &client, &e)) {
+    if (vt_map_remove(&core->ui->clients, &client, &e)) {
         status_client_free(core->a, e.status);
     }
 }
@@ -184,10 +184,10 @@ void sessions_status_timer_start(struct sessions_core *core, uint32_t client) {
 }
 
 void sessions_status_timer_start_all(struct sessions_core *core) {
-    size_t n = sessions_map_count(&core->clients);
+    size_t n = vt_map_count(&core->clients);
     uint32_t *ids = ALLOC(core->a, uint32_t, n == 0 ? 1 : n);
     for (size_t i = 0; i < n; i++) {
-        ids[i] = ((const struct sessions_core_client_entry *)sessions_map_at(&core->clients, i))->id;
+        ids[i] = ((const struct sessions_core_client_entry *)vt_map_at(&core->clients, i))->id;
     }
     for (size_t i = 0; i < n; i++) {
         sessions_status_timer_start(core, ids[i]);
@@ -201,8 +201,8 @@ bool sessions_status_sessions_row(const struct sessions_core *core, uint32_t ses
         return false;
     }
     size_t visible = 0;
-    for (size_t i = 0; i < sessions_map_count(&core->sessions); i++) {
-        const struct sessions_core_session_entry *e = sessions_map_at(&core->sessions, i);
+    for (size_t i = 0; i < vt_map_count(&core->sessions); i++) {
+        const struct sessions_core_session_entry *e = vt_map_at(&core->sessions, i);
         if (!sessions_session_hidden(e->session)) {
             visible++;
         }
@@ -220,11 +220,11 @@ void sessions_status_sessions_changed(struct sessions_core *core) {
 void sessions_status_sessions_relayout(struct sessions_core *core) {
     core->ui->sessions_relayout = false;
     sessions_resize_recalculate_sizes(core);
-    size_t n = sessions_map_count(&core->clients);
+    size_t n = vt_map_count(&core->clients);
     uint32_t *ids = ALLOC(core->a, uint32_t, n == 0 ? 1 : n);
     size_t count = 0;
     for (size_t i = 0; i < n; i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         if (e->client->has_session) {
             ids[count++] = e->id;
         }
@@ -318,7 +318,7 @@ void sessions_status_push_screen(struct sessions_core *core, uint32_t client) {
     uint32_t lines = sessions_status_line_size(core, client);
     struct sessions_client_status *st = sessions_status_of(core, client);
     if (!st->has_active) {
-        sessions_screen_init(&st->active, core->a, sx, lines, 0);
+        vt_screen_init(&st->active, core->a, sx, lines, 0);
         st->has_active = true;
     }
     st->references++;
@@ -330,7 +330,7 @@ void sessions_status_pop_screen(struct sessions_core *core, uint32_t client) {
         st->references--;
     }
     if (st->references == 0 && st->has_active) {
-        sessions_screen_drop(&st->active);
+        vt_screen_drop(&st->active);
         st->has_active = false;
     }
 }
@@ -397,7 +397,7 @@ void sessions_status_message_clear(struct sessions_core *core, uint32_t client) 
     if (core->ui == nullptr) {
         return;
     }
-    struct sessions_ui_client_entry *e = sessions_map_find(&core->ui->clients, &client);
+    struct sessions_ui_client_entry *e = vt_map_find(&core->ui->clients, &client);
     if (e == nullptr || !e->status->has_message) {
         return;
     }
@@ -437,9 +437,9 @@ bool sessions_status_message_text(const struct sessions_core *core, uint32_t cli
 
 // The cell an option's style makes (style_apply with an options tree): the default cell with the
 // style's colours and attributes, a format in it expanded with ft.
-static struct sessions_grid_cell status_option_style(const struct sessions_core *core, struct sessions_place place,
+static struct vt_grid_cell status_option_style(const struct sessions_core *core, struct sessions_place place,
                                                      str name, const struct sessions_format_tree *ft) {
-    struct sessions_grid_cell gc = sessions_grid_default_cell;
+    struct vt_grid_cell gc = vt_grid_default_cell;
     struct sessions_style sy;
     if (sessions_options_string_to_style(core, place, name, ft, &sy)) {
         gc.fg = sy.gc.fg;
@@ -450,10 +450,10 @@ static struct sessions_grid_cell status_option_style(const struct sessions_core 
     return gc;
 }
 
-static void status_put_spaces(struct sessions_screen_write *w, struct sessions_write_target *h,
-                              const struct sessions_grid_cell *gc, uint32_t n) {
+static void status_put_spaces(struct vt_screen_write *w, struct vt_write_target *h,
+                              const struct vt_grid_cell *gc, uint32_t n) {
     for (uint32_t i = 0; i < n; i++) {
-        sessions_screen_write_putc(w, h, gc, ' ');
+        vt_screen_write_putc(w, h, gc, ' ');
     }
 }
 
@@ -482,13 +482,13 @@ bool sessions_status_redraw(struct sessions_core *core, uint32_t client) {
     sessions_format_tree_init(&ft, core, &client, nullptr, SESSIONS_FORMAT_TAG_NONE, tree_flags);
     sessions_format_defaults(&ft, &client, nullptr, nullptr, nullptr);
     struct sessions_place place = {SESSIONS_PLACE_SESSION, s};
-    struct sessions_grid_cell gc = status_option_style(core, place, STR("status-style"), &ft);
+    struct vt_grid_cell gc = status_option_style(core, place, STR("status-style"), &ft);
     int32_t fg = (int32_t)status_number(core, s, STR("status-fg"));
-    if (!SESSIONS_COLOUR_DEFAULT(fg)) {
+    if (!VT_COLOUR_DEFAULT(fg)) {
         gc.fg = fg;
     }
     int32_t bg = (int32_t)status_number(core, s, STR("status-bg"));
-    if (!SESSIONS_COLOUR_DEFAULT(bg)) {
+    if (!VT_COLOUR_DEFAULT(bg)) {
         gc.bg = bg;
     }
     const struct sessions_option_item *o = sessions_options_get_item(core, place, STR("status-format"), nullptr);
@@ -518,28 +518,28 @@ bool sessions_status_redraw(struct sessions_core *core, uint32_t client) {
     struct sessions_client_status *st = sessions_status_of(core, client);
     bool force = false;
     bool changed = false;
-    if (!sessions_grid_cells_equal(&gc, &st->style)) {
+    if (!vt_grid_cells_equal(&gc, &st->style)) {
         force = true;
         st->style = gc;
     }
     if (!st->has_screen) {
-        sessions_screen_init(&st->screen, core->a, width, lines, 0);
+        vt_screen_init(&st->screen, core->a, width, lines, 0);
         st->has_screen = true;
     }
     if (st->screen.grid.sx != width || st->screen.grid.sy != lines) {
-        sessions_screen_resize(&st->screen, width, lines, false);
+        vt_screen_resize(&st->screen, width, lines, false);
         changed = true;
         force = true;
     }
 
-    struct sessions_screen_write w;
-    struct sessions_write_target h = {.screen = &st->screen, .ops = nullptr, .self = nullptr};
-    sessions_screen_write_start(&w, &h);
+    struct vt_screen_write w;
+    struct vt_write_target h = {.screen = &st->screen, .ops = nullptr, .self = nullptr};
+    vt_screen_write_start(&w, &h);
     if (!has_formats) {
         status_put_spaces(&w, &h, &gc, width * lines);
     } else {
         for (uint32_t i = 0; i < lines; i++) {
-            sessions_screen_write_cursor_move(&w, &h, 0, (int32_t)i, false);
+            vt_screen_write_cursor_move(&w, &h, 0, (int32_t)i, false);
             if (!has_format[i]) {
                 status_put_spaces(&w, &h, &gc, width);
                 continue;
@@ -551,7 +551,7 @@ bool sessions_status_redraw(struct sessions_core *core, uint32_t client) {
             }
             changed = true;
             status_put_spaces(&w, &h, &gc, width);
-            sessions_screen_write_cursor_move(&w, &h, 0, (int32_t)i, false);
+            vt_screen_write_cursor_move(&w, &h, 0, (int32_t)i, false);
             sle->ranges.len = 0;
             sessions_format_draw_text(core->a, &w, &h, &gc, width, expanded, &sle->ranges);
             buf_clear(&sle->expanded);
@@ -559,7 +559,7 @@ bool sessions_status_redraw(struct sessions_core *core, uint32_t client) {
             sle->has_expanded = true;
         }
     }
-    sessions_screen_write_stop(&w, &h);
+    vt_screen_write_stop(&w, &h);
     for (uint32_t i = 0; i < lines; i++) {
         buf_drop(&formats[i]);
     }
@@ -568,10 +568,10 @@ bool sessions_status_redraw(struct sessions_core *core, uint32_t client) {
 }
 
 // The new active screen in place of the old: whether they differ (none before counts as a change).
-static bool status_replace_active(struct sessions_client_status *st, struct sessions_screen *screen) {
-    bool changed = !st->has_active || sessions_grid_differs(&screen->grid, &st->active.grid);
+static bool status_replace_active(struct sessions_client_status *st, struct vt_screen *screen) {
+    bool changed = !st->has_active || vt_grid_differs(&screen->grid, &st->active.grid);
     if (st->has_active) {
-        sessions_screen_drop(&st->active);
+        vt_screen_drop(&st->active);
     }
     st->active = *screen;
     st->has_active = true;
@@ -601,11 +601,11 @@ bool sessions_status_message_redraw(struct sessions_core *core, uint32_t client)
     buf_init(&text, core->a);
     buf_put(&text, buf_str(&cst->message));
     bool ignore_styles = cst->message_ignore_styles;
-    uint32_t len = sessions_screen_write_strlen(buf_str(&text));
+    uint32_t len = vt_screen_write_strlen(buf_str(&text));
     if (len > sx) {
         len = sx;
     }
-    struct sessions_grid_cell gc = sessions_grid_default_cell;
+    struct vt_grid_cell gc = vt_grid_default_cell;
     uint32_t s;
     if (status_session(core, client, &s)) {
         struct sessions_format_tree ft;
@@ -615,23 +615,23 @@ bool sessions_status_message_redraw(struct sessions_core *core, uint32_t client)
     }
 
     struct sessions_client_status *st = sessions_status_of(core, client);
-    struct sessions_screen screen;
-    sessions_screen_init(&screen, core->a, sx, lines, 0);
-    struct sessions_screen_write w;
-    struct sessions_write_target h = {.screen = &screen, .ops = nullptr, .self = nullptr};
-    sessions_screen_write_start(&w, &h);
+    struct vt_screen screen;
+    vt_screen_init(&screen, core->a, sx, lines, 0);
+    struct vt_screen_write w;
+    struct vt_write_target h = {.screen = &screen, .ops = nullptr, .self = nullptr};
+    vt_screen_write_start(&w, &h);
     if (st->has_screen) {
-        sessions_screen_write_fast_copy(&w, &h, &st->screen, 0, 0, sx, lines);
+        vt_screen_write_fast_copy(&w, &h, &st->screen, 0, 0, sx, lines);
     }
-    sessions_screen_write_cursor_move(&w, &h, 0, (int32_t)messageline, false);
+    vt_screen_write_cursor_move(&w, &h, 0, (int32_t)messageline, false);
     status_put_spaces(&w, &h, &gc, sx);
-    sessions_screen_write_cursor_move(&w, &h, 0, (int32_t)messageline, false);
+    vt_screen_write_cursor_move(&w, &h, 0, (int32_t)messageline, false);
     if (ignore_styles) {
-        sessions_screen_write_nputs(&w, &h, len, &gc, buf_str(&text));
+        vt_screen_write_nputs(&w, &h, len, &gc, buf_str(&text));
     } else {
         sessions_format_draw_text(core->a, &w, &h, &gc, sx, buf_str(&text), nullptr);
     }
-    sessions_screen_write_stop(&w, &h);
+    vt_screen_write_stop(&w, &h);
     buf_drop(&text);
     return status_replace_active(st, &screen);
 }
@@ -647,7 +647,7 @@ static struct sessions_status_prompt *status_prompt_mut(struct sessions_core *co
     if (core->ui == nullptr) {
         return nullptr;
     }
-    struct sessions_ui_client_entry *e = sessions_map_find(&core->ui->clients, &client);
+    struct sessions_ui_client_entry *e = vt_map_find(&core->ui->clients, &client);
     return e == nullptr ? nullptr : e->status->prompt;
 }
 
@@ -695,7 +695,7 @@ void sessions_status_prompt_clear(struct sessions_core *core, uint32_t client) {
     if (core->ui == nullptr) {
         return;
     }
-    struct sessions_ui_client_entry *e = sessions_map_find(&core->ui->clients, &client);
+    struct sessions_ui_client_entry *e = vt_map_find(&core->ui->clients, &client);
     if (e == nullptr || e->status->prompt == nullptr) {
         return;
     }
@@ -1164,13 +1164,13 @@ struct status_prompt_draw {
     uint32_t offset;
     uint32_t pwidth;
     uint32_t width;
-    struct sessions_grid_cell gc;
+    struct vt_grid_cell gc;
 };
 
 // Draws one character of the line, if it is in the part shown
 // (status_prompt_redraw_character): false once past it. A control character shows as ^X.
-static bool status_prompt_draw_character(struct sessions_screen_write *w, struct sessions_write_target *h,
-                                         struct status_prompt_draw *d, const struct sessions_utf8_data *ud) {
+static bool status_prompt_draw_character(struct vt_screen_write *w, struct vt_write_target *h,
+                                         struct status_prompt_draw *d, const struct vt_utf8_data *ud) {
     if (d->width < d->offset) {
         d->width += ud->width;
         return true;
@@ -1184,16 +1184,16 @@ static bool status_prompt_draw_character(struct sessions_screen_write *w, struct
     }
     uint8_t ch = ud->data[0];
     if (ud->size == 1 && (ch <= 0x1f || ch == 0x7f)) {
-        struct sessions_utf8_data c = sessions_utf8_one('^');
+        struct vt_utf8_data c = vt_utf8_one('^');
         c.data[1] = ch == 0x7f ? '?' : (uint8_t)(ch | 0x40);
         c.size = 2;
         c.have = 2;
         c.width = 2;
         d->gc.data = c;
     } else {
-        sessions_utf8_copy(&d->gc.data, ud);
+        vt_utf8_copy(&d->gc.data, ud);
     }
-    sessions_screen_write_cell(w, h, &d->gc);
+    vt_screen_write_cell(w, h, &d->gc);
     return true;
 }
 
@@ -1239,7 +1239,7 @@ bool sessions_status_prompt_redraw(struct sessions_core *core, uint32_t client) 
     }
     sessions_format_tree_init_defaults(&ft, core, nullptr, &client, target->has_session ? &target->session : nullptr,
                                        has_wl ? &wl : nullptr, target->has_pane ? &target->pane : nullptr);
-    struct sessions_grid_cell gc =
+    struct vt_grid_cell gc =
         status_option_style(core, place, command ? STR("message-command-style") : STR("message-style"), &ft);
     sessions_format_add(&ft, STR("prompt-input"), buf_str(&input));
     struct buf prompt;
@@ -1253,22 +1253,22 @@ bool sessions_status_prompt_redraw(struct sessions_core *core, uint32_t client) 
     }
 
     struct sessions_client_status *st = sessions_status_of(core, client);
-    struct sessions_screen screen;
-    sessions_screen_init(&screen, core->a, sx, lines, 0);
-    sessions_screen_set_default_cursor(&screen, ccolour, cstyle);
+    struct vt_screen screen;
+    vt_screen_init(&screen, core->a, sx, lines, 0);
+    vt_screen_set_default_cursor(&screen, ccolour, cstyle);
     uint32_t prompt_cursor = st->prompt_cursor;
 
-    struct sessions_screen_write w;
-    struct sessions_write_target h = {.screen = &screen, .ops = nullptr, .self = nullptr};
-    sessions_screen_write_start(&w, &h);
+    struct vt_screen_write w;
+    struct vt_write_target h = {.screen = &screen, .ops = nullptr, .self = nullptr};
+    vt_screen_write_start(&w, &h);
     if (st->has_screen) {
-        sessions_screen_write_fast_copy(&w, &h, &st->screen, 0, 0, sx, lines);
+        vt_screen_write_fast_copy(&w, &h, &st->screen, 0, 0, sx, lines);
     }
-    sessions_screen_write_cursor_move(&w, &h, 0, (int32_t)promptline, false);
+    vt_screen_write_cursor_move(&w, &h, 0, (int32_t)promptline, false);
     status_put_spaces(&w, &h, &gc, sx);
-    sessions_screen_write_cursor_move(&w, &h, 0, (int32_t)promptline, false);
+    vt_screen_write_cursor_move(&w, &h, 0, (int32_t)promptline, false);
     sessions_format_draw_text(core->a, &w, &h, &gc, start, buf_str(&prompt), nullptr);
-    sessions_screen_write_cursor_move(&w, &h, (int32_t)start, (int32_t)promptline, false);
+    vt_screen_write_cursor_move(&w, &h, (int32_t)start, (int32_t)promptline, false);
 
     uint32_t left = sx - start;
     if (left != 0) {
@@ -1293,7 +1293,7 @@ bool sessions_status_prompt_redraw(struct sessions_core *core, uint32_t client) 
 
         struct status_prompt_draw d = {.offset = offset, .pwidth = pwidth, .width = 0, .gc = gc};
         // The ^ that marks C-v waiting for its key, where the cursor is.
-        struct sessions_utf8_data caret = sessions_utf8_one('^');
+        struct vt_utf8_data caret = vt_utf8_one('^');
         for (size_t i = 0; i < e->buffer.len; i++) {
             if (quote && screen.cx == pcursor + 1 && !status_prompt_draw_character(&w, &h, &d, &caret)) {
                 break;
@@ -1306,7 +1306,7 @@ bool sessions_status_prompt_redraw(struct sessions_core *core, uint32_t client) 
             (void)status_prompt_draw_character(&w, &h, &d, &caret);
         }
     }
-    sessions_screen_write_stop(&w, &h);
+    vt_screen_write_stop(&w, &h);
     buf_drop(&prompt);
 
     bool changed = status_replace_active(st, &screen);

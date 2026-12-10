@@ -208,11 +208,11 @@ static void prompt_answer(struct allocator *a, struct sessions_prompt_outcome *o
 
 // --- The editor ---------------------------------------------------------------------------------
 
-static bool prompt_ud_is_space(const struct sessions_utf8_data *ud) {
+static bool prompt_ud_is_space(const struct vt_utf8_data *ud) {
     return ud->size == 1 && ud->width == 1 && ud->data[0] == ' ';
 }
 
-static bool prompt_ud_in_list(str separators, const struct sessions_utf8_data *ud) {
+static bool prompt_ud_in_list(str separators, const struct vt_utf8_data *ud) {
     if (ud->size != 1 || ud->width != 1) {
         return false;
     }
@@ -232,20 +232,20 @@ static bool prompt_sep(const struct sessions_prompt_editor *e, str separators, s
     return i < e->buffer.len && prompt_ud_in_list(separators, &e->buffer.items[i]);
 }
 
-static void prompt_list_set(struct sessions_utf8_list *l, str text) {
+static void prompt_list_set(struct vt_utf8_list *l, str text) {
     l->len = 0;
-    sessions_utf8_fromcstr(text, l);
+    vt_utf8_fromcstr(text, l);
 }
 
-static void prompt_list_insert(struct sessions_utf8_list *l, size_t at, const struct sessions_utf8_data *ud) {
-    sessions_utf8_list_push(l, ud);
+static void prompt_list_insert(struct vt_utf8_list *l, size_t at, const struct vt_utf8_data *ud) {
+    vt_utf8_list_push(l, ud);
     for (size_t i = l->len - 1; i > at; i--) {
         l->items[i] = l->items[i - 1];
     }
     l->items[at] = *ud;
 }
 
-static void prompt_list_remove_range(struct sessions_utf8_list *l, size_t from, size_t to) {
+static void prompt_list_remove_range(struct vt_utf8_list *l, size_t from, size_t to) {
     size_t n = to - from;
     for (size_t i = to; i < l->len; i++) {
         l->items[i - n] = l->items[i];
@@ -254,8 +254,8 @@ static void prompt_list_remove_range(struct sessions_utf8_list *l, size_t from, 
 }
 
 // src's items put in place of l's from..to.
-static void prompt_list_splice(struct sessions_utf8_list *l, size_t from, size_t to,
-                               const struct sessions_utf8_list *src) {
+static void prompt_list_splice(struct vt_utf8_list *l, size_t from, size_t to,
+                               const struct vt_utf8_list *src) {
     prompt_list_remove_range(l, from, to);
     for (size_t i = 0; i < src->len; i++) {
         prompt_list_insert(l, from + i, &src->items[i]);
@@ -265,26 +265,26 @@ static void prompt_list_splice(struct sessions_utf8_list *l, size_t from, size_t
 void sessions_prompt_editor_init(struct sessions_prompt_editor *e, struct allocator *a, str text, uint32_t flags,
                                  enum sessions_prompt_kind kind) {
     *e = (struct sessions_prompt_editor){.a = a, .flags = flags, .kind = kind};
-    sessions_utf8_list_init(&e->buffer, a);
-    sessions_utf8_list_init(&e->saved, a);
+    vt_utf8_list_init(&e->buffer, a);
+    vt_utf8_list_init(&e->saved, a);
     buf_init(&e->last, a);
     if ((flags & SESSIONS_PROMPT_INCREMENTAL) != 0) {
         e->has_last = true;
         buf_put(&e->last, text);
     } else {
-        sessions_utf8_fromcstr(text, &e->buffer);
+        vt_utf8_fromcstr(text, &e->buffer);
     }
     e->index = e->buffer.len;
 }
 
 void sessions_prompt_editor_drop(struct sessions_prompt_editor *e) {
-    sessions_utf8_list_drop(&e->buffer);
-    sessions_utf8_list_drop(&e->saved);
+    vt_utf8_list_drop(&e->buffer);
+    vt_utf8_list_drop(&e->saved);
     buf_drop(&e->last);
 }
 
 void sessions_prompt_editor_text(const struct sessions_prompt_editor *e, struct buf *out) {
-    sessions_utf8_tocstr(out, e->buffer.items, e->buffer.len);
+    vt_utf8_tocstr(out, e->buffer.items, e->buffer.len);
 }
 
 void sessions_prompt_editor_set_text(struct sessions_prompt_editor *e, str text) {
@@ -296,8 +296,8 @@ void sessions_prompt_editor_set_text(struct sessions_prompt_editor *e, str text)
 }
 
 void sessions_prompt_editor_cursor_width(const struct sessions_prompt_editor *e, uint32_t *cursor, uint32_t *width) {
-    *cursor = sessions_utf8_strwidth(e->buffer.items, e->index);
-    *width = sessions_utf8_strwidth(e->buffer.items, e->buffer.len);
+    *cursor = vt_utf8_strwidth(e->buffer.items, e->index);
+    *width = vt_utf8_strwidth(e->buffer.items, e->buffer.len);
 }
 
 void sessions_prompt_editor_forward_word(struct sessions_prompt_editor *e, bool vi, str separators) {
@@ -389,29 +389,29 @@ static void prompt_cut_word(struct sessions_prompt_editor *e, str separators) {
     size_t idx = prompt_word_start(e, separators);
     e->saved.len = 0;
     for (size_t i = idx; i < e->index; i++) {
-        sessions_utf8_list_push(&e->saved, &e->buffer.items[i]);
+        vt_utf8_list_push(&e->saved, &e->buffer.items[i]);
     }
     e->has_saved = true;
     prompt_list_remove_range(&e->buffer, idx, e->index);
     e->index = idx;
 }
 
-void sessions_prompt_paste_characters(str data, struct sessions_utf8_list *out) {
+void sessions_prompt_paste_characters(str data, struct vt_utf8_list *out) {
     const uint8_t *b = (const uint8_t *)data.ptr;
     size_t i = 0;
     while (i != data.len) {
-        struct sessions_utf8_data ud = {0};
-        enum sessions_utf8_state more = sessions_utf8_open(&ud, b[i]);
-        if (more == SESSIONS_UTF8_MORE) {
+        struct vt_utf8_data ud = {0};
+        enum vt_utf8_state more = vt_utf8_open(&ud, b[i]);
+        if (more == VT_UTF8_MORE) {
             for (;;) {
                 i++;
-                if (i == data.len || more != SESSIONS_UTF8_MORE) {
+                if (i == data.len || more != VT_UTF8_MORE) {
                     break;
                 }
-                more = sessions_utf8_append(&ud, b[i]);
+                more = vt_utf8_append(&ud, b[i]);
             }
-            if (more == SESSIONS_UTF8_DONE) {
-                sessions_utf8_list_push(out, &ud);
+            if (more == VT_UTF8_DONE) {
+                vt_utf8_list_push(out, &ud);
                 continue;
             }
             i -= ud.have;
@@ -419,8 +419,8 @@ void sessions_prompt_paste_characters(str data, struct sessions_utf8_list *out) 
         if (b[i] <= 31 || b[i] >= 127) {
             break;
         }
-        struct sessions_utf8_data one = sessions_utf8_one(b[i]);
-        sessions_utf8_list_push(out, &one);
+        struct vt_utf8_data one = vt_utf8_one(b[i]);
+        vt_utf8_list_push(out, &one);
         i++;
     }
 }
@@ -428,11 +428,11 @@ void sessions_prompt_paste_characters(str data, struct sessions_utf8_list *out) 
 // Puts what C-w cut back, or else the newest paste buffer (status_prompt_paste). False with nothing
 // to paste.
 static bool prompt_paste(struct sessions_prompt_editor *e, const struct sessions_prompt_host *host) {
-    struct sessions_utf8_list ud;
-    sessions_utf8_list_init(&ud, e->a);
+    struct vt_utf8_list ud;
+    vt_utf8_list_init(&ud, e->a);
     if (e->has_saved) {
         for (size_t i = 0; i < e->saved.len; i++) {
-            sessions_utf8_list_push(&ud, &e->saved.items[i]);
+            vt_utf8_list_push(&ud, &e->saved.items[i]);
         }
     } else {
         struct buf data;
@@ -443,13 +443,13 @@ static bool prompt_paste(struct sessions_prompt_editor *e, const struct sessions
         }
         buf_drop(&data);
         if (!have) {
-            sessions_utf8_list_drop(&ud);
+            vt_utf8_list_drop(&ud);
             return false;
         }
     }
     prompt_list_splice(&e->buffer, e->index, e->index, &ud);
     e->index += ud.len;
-    sessions_utf8_list_drop(&ud);
+    vt_utf8_list_drop(&ud);
     return true;
 }
 
@@ -489,13 +489,13 @@ bool sessions_prompt_editor_replace_word(struct sessions_prompt_editor *e, const
         struct buf word;
         buf_init(&word, e->a);
         for (size_t i = first; i < last; i++) {
-            const struct sessions_utf8_data *ud = &e->buffer.items[i];
+            const struct vt_utf8_data *ud = &e->buffer.items[i];
             if (word.len + ud->size >= 64) {
                 buf_drop(&word);
                 buf_drop(&completed);
                 return false;
             }
-            buf_put(&word, sessions_utf8_bytes(ud));
+            buf_put(&word, vt_utf8_bytes(ud));
         }
         bool got = host->complete(host->self, e, buf_str(&word), first, &completed);
         buf_drop(&word);
@@ -506,12 +506,12 @@ bool sessions_prompt_editor_replace_word(struct sessions_prompt_editor *e, const
         with = buf_str(&completed);
     }
 
-    struct sessions_utf8_list new;
-    sessions_utf8_list_init(&new, e->a);
-    sessions_utf8_fromcstr(with, &new);
+    struct vt_utf8_list new;
+    vt_utf8_list_init(&new, e->a);
+    vt_utf8_fromcstr(with, &new);
     prompt_list_splice(&e->buffer, first, last, &new);
     e->index = first + new.len;
-    sessions_utf8_list_drop(&new);
+    vt_utf8_list_drop(&new);
     buf_drop(&completed);
     return true;
 }
@@ -536,7 +536,7 @@ bool sessions_prompt_editor_noun_before(const struct sessions_prompt_editor *e, 
     }
     struct buf word;
     buf_init(&word, e->a);
-    sessions_utf8_tocstr(&word, &e->buffer.items[start], end - start);
+    vt_utf8_tocstr(&word, &e->buffer.items[start], end - start);
     bool noun = is_noun(arg, buf_str(&word));
     if (noun) {
         buf_put(out, buf_str(&word));
@@ -653,16 +653,16 @@ static enum prompt_translated prompt_translate_vi(struct sessions_prompt_editor 
 
 // The character a typed key is (append_key's conversion): a C0 control two columns, as it draws as
 // ^X; false for a key that types nothing.
-static bool prompt_typed(platform_key_code key, struct sessions_utf8_data *ud) {
+static bool prompt_typed(platform_key_code key, struct vt_utf8_data *ud) {
     if (key <= 0x7f) {
-        *ud = sessions_utf8_one((uint8_t)key);
+        *ud = vt_utf8_one((uint8_t)key);
         if (key <= 0x1f || key == 0x7f) {
             ud->width = 2;
         }
         return true;
     }
     if (platform_key_is_unicode(key)) {
-        *ud = sessions_utf8_to_data((sessions_utf8_char)(key & PLATFORM_KEYC_MASK_KEY));
+        *ud = vt_utf8_to_data((vt_utf8_char)(key & PLATFORM_KEYC_MASK_KEY));
         return true;
     }
     return false;
@@ -690,7 +690,7 @@ static void prompt_changed(const struct sessions_prompt_editor *e, char prefix, 
 // Types key at the cursor (append_key), then prompt_changed.
 static void prompt_append(struct sessions_prompt_editor *e, platform_key_code key, char prefix,
                           struct sessions_prompt_outcome *out) {
-    struct sessions_utf8_data ud;
+    struct vt_utf8_data ud;
     if (!prompt_typed(key, &ud)) {
         return;
     }
@@ -871,7 +871,7 @@ void sessions_prompt_editor_key(struct sessions_prompt_editor *e, platform_key_c
         }
         changed = idx >= 2;
         if (changed) {
-            struct sessions_utf8_data t = e->buffer.items[idx - 2];
+            struct vt_utf8_data t = e->buffer.items[idx - 2];
             e->buffer.items[idx - 2] = e->buffer.items[idx - 1];
             e->buffer.items[idx - 1] = t;
             e->index = idx;

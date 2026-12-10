@@ -7,6 +7,7 @@
 #include "sessions/client.h"
 #include "sessions/restore.h"
 #include "sessions/server.h"
+#include "sessions/tty.h"
 
 static str at(const struct platform_buf_list *l, size_t i) {
     return buf_str(&l->items[i]);

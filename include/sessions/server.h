@@ -7,9 +7,9 @@
 
 #include "base.h"
 
-#include "sessions/colour.h"
+#include "vt/colour.h"
 #include "sessions/ids.h"
-#include "sessions/map.h"
+#include "vt/map.h"
 
 #include "platform/file.h"
 #include "platform/ipc.h"
@@ -119,10 +119,10 @@ struct sessions_server_state {
     struct platform_buf_list cfg_causes;
     struct platform_buf_list cfg_files;
     // The users allowed (entries struct sessions_acl_user, by uid).
-    struct sessions_map acl;
+    struct vt_map acl;
     // Clients gone but held by a reference (entries struct sessions_core_client_entry, by
     // number), and those whose last reference went, freed after the pass (server_client_free).
-    struct sessions_map dead;
+    struct vt_map dead;
     struct sessions_id_list freed;
     // Panes whose resize waits for its timer (server_client_check_pane_resize's pending).
     struct sessions_id_list resize_pending;
@@ -249,7 +249,7 @@ void sessions_client_hold_timer(struct sessions_core *core, uint32_t client);
 // Clients no reference holds any more freed (server_client_free's deferred free).
 void sessions_client_free_unreferenced(struct sessions_core *core);
 // A theme the client's terminal reported (server_client_report_theme).
-void sessions_client_report_theme(struct sessions_core *core, uint32_t client, enum sessions_theme theme);
+void sessions_client_report_theme(struct sessions_core *core, uint32_t client, enum vt_theme theme);
 // A client's overlay gone (server_client_clear_overlay), and following a resize or closed if it
 // can't.
 void sessions_client_clear_overlay(struct sessions_core *core, uint32_t client);
@@ -334,7 +334,7 @@ bool sessions_client_session(const struct sessions_client *c, uint32_t *session)
 // Puts a client in a key table, or its default table when name is nullptr
 // (server_client_set_key_table).
 void sessions_client_set_key_table(struct sessions_core *core, uint32_t client, const str *name);
-enum sessions_theme sessions_client_theme(const struct sessions_client *c);
+enum vt_theme sessions_client_theme(const struct sessions_client *c);
 // Its own size for a tab (server_client_get_client_window); false for none.
 bool sessions_client_tab_size(const struct sessions_client *c, uint32_t tab, uint32_t *sx, uint32_t *sy);
 // CLIENT_STATUSOFF set or cleared.

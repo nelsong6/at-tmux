@@ -9,11 +9,11 @@
 
 #include "platform/keys.h"
 #include "sessions/command.h"
-#include "sessions/grid.h"
+#include "vt/grid.h"
 #include "sessions/key_bindings.h"
 #include "sessions/keys.h"
-#include "sessions/screen.h"
-#include "sessions/screen_write.h"
+#include "vt/screen.h"
+#include "vt/screen_write.h"
 
 struct sessions_core;
 struct sessions_visible_ranges;
@@ -119,15 +119,15 @@ struct sessions_menu_data {
     uint64_t item;
     uint32_t flags;
     struct sessions_menu_styles styles;
-    struct sessions_grid_cell style_gc;
-    struct sessions_grid_cell border_style_gc;
-    struct sessions_grid_cell selected_style_gc;
-    enum sessions_box_lines border_lines;
+    struct vt_grid_cell style_gc;
+    struct vt_grid_cell border_style_gc;
+    struct vt_grid_cell selected_style_gc;
+    enum vt_box_lines border_lines;
     // The state its action runs with (fs and the item's event).
     bool has_origin;
     struct sessions_origin origin;
     bool has_screen;
-    struct sessions_screen screen;
+    struct vt_screen screen;
     uint32_t px;
     uint32_t py;
     struct sessions_menu menu;
@@ -142,7 +142,7 @@ struct sessions_menu_data {
 // doesn't fit. Takes the menu either way.
 bool sessions_menu_data_init(struct sessions_menu_data *md, struct sessions_menu *menu, uint32_t flags,
                              int32_t starting_choice, uint32_t px, uint32_t py, uint32_t sx, uint32_t sy,
-                             enum sessions_box_lines lines);
+                             enum vt_box_lines lines);
 void sessions_menu_data_drop(struct sessions_menu_data *md);
 // Its screen's mode and the cursor, on the chosen line (menu_mode_cb).
 void sessions_menu_data_cursor(const struct sessions_menu_data *md, uint32_t *mode, uint32_t *cx, uint32_t *cy);
@@ -155,7 +155,7 @@ void sessions_menu_data_follow_resize(struct sessions_menu_data *md, uint32_t sx
 // client's menu-border-lines. False if it doesn't fit; the menu is taken either way.
 bool sessions_menu_prepare(struct sessions_core *core, uint32_t client, struct sessions_menu_data *md,
                            struct sessions_menu *menu, uint32_t flags, int32_t starting_choice, uint32_t px,
-                           uint32_t py, enum sessions_box_lines lines);
+                           uint32_t py, enum vt_box_lines lines);
 // The parts of a row it leaves visible (menu_check_cb).
 void sessions_menu_data_check(const struct sessions_menu_data *md, uint32_t px, uint32_t py, uint32_t nx,
                               struct sessions_visible_ranges *out);
@@ -168,7 +168,7 @@ void sessions_menu_data_draw(struct sessions_core *core, uint32_t client, struct
 // False if it doesn't fit; everything taken is freed then.
 bool sessions_menu_display(struct sessions_core *core, uint32_t client, struct sessions_menu *menu, uint32_t flags,
                            int32_t starting_choice, const uint64_t *item, uint32_t px, uint32_t py,
-                           enum sessions_box_lines lines, struct sessions_menu_styles *styles,
+                           enum vt_box_lines lines, struct sessions_menu_styles *styles,
                            struct sessions_origin *origin, sessions_menu_choice *cb, void *cb_data,
                            sessions_menu_choice_drop *cb_drop);
 

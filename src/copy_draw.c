@@ -13,12 +13,12 @@
 #include "sessions/format_draw.h"
 #include "sessions/options.h"
 #include "sessions/pane.h"
-#include "sessions/screen_write.h"
+#include "vt/screen_write.h"
 #include "sessions/style.h"
 
 // A style option of the pane's tab as a cell (style_apply(gc, oo, name, ft)): its text expanded as
 // a format when it holds one, parsed over the default cell.
-static struct sessions_grid_cell copy_style_option(const struct sessions_core *core, uint32_t pane, str name) {
+static struct vt_grid_cell copy_style_option(const struct sessions_core *core, uint32_t pane, str name) {
     const struct sessions_pane *p = sessions_core_pane(core, pane);
     struct sessions_place place = {.kind = SESSIONS_PLACE_GLOBAL_TAB};
     if (p != nullptr) {
@@ -36,10 +36,10 @@ static struct sessions_grid_cell copy_style_option(const struct sessions_core *c
         sessions_format_expand(core, &ctx, text, &expanded);
         text = buf_str(&expanded);
     }
-    struct sessions_style sy = sessions_style_from_cell(&sessions_grid_default_cell);
-    struct sessions_grid_cell gc = sessions_grid_default_cell;
+    struct sessions_style sy = sessions_style_from_cell(&vt_grid_default_cell);
+    struct vt_grid_cell gc = vt_grid_default_cell;
     struct error err;
-    if (sessions_style_parse(&sy, &sessions_grid_default_cell, text, &err) == status_ok) {
+    if (sessions_style_parse(&sy, &vt_grid_default_cell, text, &err) == status_ok) {
         sessions_style_apply(&gc, &sy);
     } else {
         sessions_style_apply(&gc, nullptr);
@@ -48,9 +48,9 @@ static struct sessions_grid_cell copy_style_option(const struct sessions_core *c
     return gc;
 }
 
-static struct sessions_grid_cell copy_style_cell(const struct sessions_core *core, uint32_t pane, str name) {
-    struct sessions_grid_cell gc = copy_style_option(core, pane, name);
-    gc.flags |= SESSIONS_GRID_FLAG_NOPALETTE;
+static struct vt_grid_cell copy_style_cell(const struct sessions_core *core, uint32_t pane, str name) {
+    struct vt_grid_cell gc = copy_style_option(core, pane, name);
+    gc.flags |= VT_GRID_FLAG_NOPALETTE;
     return gc;
 }
 
@@ -63,7 +63,7 @@ void sessions_copy_styles_read(const struct sessions_core *core, uint32_t pane, 
 }
 
 // A cell's colours from a style's, swapped when inv.
-static void copy_take_style(struct sessions_grid_cell *gc, const struct sessions_grid_cell *from, bool inv) {
+static void copy_take_style(struct vt_grid_cell *gc, const struct vt_grid_cell *from, bool inv) {
     gc->attr = from->attr;
     if (inv) {
         gc->fg = from->bg;
@@ -78,7 +78,7 @@ static void copy_take_style(struct sessions_grid_cell *gc, const struct sessions
 // the mark style (its cell reversed), a match in the match style, the match at the cursor in the
 // current match style.
 static void copy_update_style(const struct sessions_copy_mode *c, uint32_t fx, uint32_t fy,
-                              struct sessions_grid_cell *gc, const struct sessions_copy_styles *styles) {
+                              struct vt_grid_cell *gc, const struct sessions_copy_styles *styles) {
     bool inv = false;
     if (c->showmark && fy == c->my) {
         if (fx == c->mx) {
@@ -210,33 +210,33 @@ void sessions_copy_render(struct sessions_copy_mode *c, const struct sessions_co
     uint32_t sx = sessions_copy_sx(c);
     uint32_t sy = sessions_copy_sy(c);
     uint32_t top = sessions_copy_hsize(c) - c->oy;
-    struct sessions_write_target h = {.screen = &c->screen, .ops = nullptr, .self = nullptr};
-    struct sessions_screen_write w;
-    sessions_screen_write_start(&w, &h);
+    struct vt_write_target h = {.screen = &c->screen, .ops = nullptr, .self = nullptr};
+    struct vt_screen_write w;
+    vt_screen_write_start(&w, &h);
     for (uint32_t py = 0; py < sy; py++) {
         // Row py of the view from line top + py of the backing (window_copy_write_one): a
         // character that would run past the edge is left out.
         uint32_t fy = top + py;
-        sessions_screen_write_cursor_move(&w, &h, 0, (int32_t)py, false);
+        vt_screen_write_cursor_move(&w, &h, 0, (int32_t)py, false);
         for (uint32_t fx = 0; fx < sx; fx++) {
-            struct sessions_grid_cell gc;
-            sessions_grid_get_cell(&c->backing.grid, fx, fy, &gc);
+            struct vt_grid_cell gc;
+            vt_grid_get_cell(&c->backing.grid, fx, fy, &gc);
             if (fx + gc.data.width <= sx) {
                 copy_update_style(c, fx, fy, &gc, &styles);
-                sessions_screen_write_cell(&w, &h, &gc);
+                vt_screen_write_cell(&w, &h, &gc);
             }
         }
     }
     if (c->screen.rupper < c->screen.rlower && has_position) {
         // format_draw from the top left of the view.
-        sessions_screen_write_cursor_move(&w, &h, 0, 0, false);
+        vt_screen_write_cursor_move(&w, &h, 0, 0, false);
         sessions_format_draw_text(c->a, &w, &h, &styles.position, sx, buf_str(&position), nullptr);
     }
     if (c->cx == sx) {
-        sessions_screen_write_cursor_move(&w, &h, (int32_t)sx - 1, (int32_t)c->cy, false);
-        sessions_screen_write_putc(&w, &h, &sessions_grid_default_cell, '$');
+        vt_screen_write_cursor_move(&w, &h, (int32_t)sx - 1, (int32_t)c->cy, false);
+        vt_screen_write_putc(&w, &h, &vt_grid_default_cell, '$');
     }
-    sessions_screen_write_cursor_move(&w, &h, (int32_t)c->cx, (int32_t)c->cy, false);
-    sessions_screen_write_stop(&w, &h);
+    vt_screen_write_cursor_move(&w, &h, (int32_t)c->cx, (int32_t)c->cy, false);
+    vt_screen_write_stop(&w, &h);
     buf_drop(&position);
 }

@@ -7,39 +7,39 @@
 #include <string.h>
 
 #include "sessions/format_draw.h"
-#include "sessions/screen.h"
-#include "sessions/screen_write.h"
+#include "vt/screen.h"
+#include "vt/screen_write.h"
 
 // A one-row screen width+at wide with text drawn over the default cell from column at, and its
 // ranges.
 struct drawn {
-    struct sessions_screen s;
+    struct vt_screen s;
     struct sessions_style_ranges ranges;
     struct buf row;
 };
 
 static void drawn_at(struct drawn *d, uint32_t width, uint32_t at, const char *text) {
-    sessions_screen_init(&d->s, alloc_heap(), width + at, 1, 0);
+    vt_screen_init(&d->s, alloc_heap(), width + at, 1, 0);
     sessions_style_ranges_init(&d->ranges, alloc_heap());
     buf_init(&d->row, alloc_heap());
-    struct sessions_write_target h = {.screen = &d->s, .ops = nullptr, .self = nullptr};
-    struct sessions_screen_write w;
-    sessions_screen_write_start(&w, &h);
-    sessions_screen_write_cursor_move(&w, &h, (int32_t)at, 0, false);
-    sessions_format_draw_text(alloc_heap(), &w, &h, &sessions_grid_default_cell, width, str_from(text), &d->ranges);
-    sessions_screen_write_stop(&w, &h);
+    struct vt_write_target h = {.screen = &d->s, .ops = nullptr, .self = nullptr};
+    struct vt_screen_write w;
+    vt_screen_write_start(&w, &h);
+    vt_screen_write_cursor_move(&w, &h, (int32_t)at, 0, false);
+    sessions_format_draw_text(alloc_heap(), &w, &h, &vt_grid_default_cell, width, str_from(text), &d->ranges);
+    vt_screen_write_stop(&w, &h);
 }
 
 static void drawn_drop(struct drawn *d) {
     buf_drop(&d->row);
     sessions_style_ranges_drop(&d->ranges);
-    sessions_screen_drop(&d->s);
+    vt_screen_drop(&d->s);
 }
 
 // The row as text, trailing spaces left out.
 static str row(struct drawn *d) {
     buf_clear(&d->row);
-    sessions_grid_view_string_cells(&d->s.grid, 0, 0, d->s.grid.sx, &d->row);
+    vt_grid_view_string_cells(&d->s.grid, 0, 0, d->s.grid.sx, &d->row);
     str r = buf_str(&d->row);
     while (r.len > 0 && r.ptr[r.len - 1] == ' ') {
         r.len--;
@@ -47,13 +47,13 @@ static str row(struct drawn *d) {
     return r;
 }
 
-static struct sessions_grid_cell cell(const struct drawn *d, uint32_t x) {
-    struct sessions_grid_cell gc;
-    sessions_grid_view_get_cell(&d->s.grid, x, 0, &gc);
+static struct vt_grid_cell cell(const struct drawn *d, uint32_t x) {
+    struct vt_grid_cell gc;
+    vt_grid_view_get_cell(&d->s.grid, x, 0, &gc);
     return gc;
 }
 
-static str cell_bytes(const struct sessions_grid_cell *gc) {
+static str cell_bytes(const struct vt_grid_cell *gc) {
     return (str){(const char *)gc->data.data, gc->data.size};
 }
 
@@ -88,7 +88,7 @@ TEST(escapes_and_characters) {
     struct drawn d;
     const char *text = "a\x01\xc3\xa9\xe6\xbc\xa2" "b";
     drawn_at(&d, 10, 0, text);
-    struct sessions_grid_cell gc = cell(&d, 0);
+    struct vt_grid_cell gc = cell(&d, 0);
     CHECK_STR_EQ(cell_bytes(&gc), STR("a"));
     gc = cell(&d, 1);
     CHECK_STR_EQ(cell_bytes(&gc), STR("\xc3\xa9"));
@@ -201,20 +201,20 @@ TEST(ranges) {
     drawn_drop(&d);
 
     // Without asking for ranges, none are kept.
-    struct sessions_screen s;
-    sessions_screen_init(&s, alloc_heap(), 10, 1, 0);
-    struct sessions_write_target h = {.screen = &s, .ops = nullptr, .self = nullptr};
-    struct sessions_screen_write w;
-    sessions_screen_write_start(&w, &h);
-    sessions_format_draw_text(alloc_heap(), &w, &h, &sessions_grid_default_cell, 10, STR("#[range=left]L#[norange]"),
+    struct vt_screen s;
+    vt_screen_init(&s, alloc_heap(), 10, 1, 0);
+    struct vt_write_target h = {.screen = &s, .ops = nullptr, .self = nullptr};
+    struct vt_screen_write w;
+    vt_screen_write_start(&w, &h);
+    sessions_format_draw_text(alloc_heap(), &w, &h, &vt_grid_default_cell, 10, STR("#[range=left]L#[norange]"),
                               nullptr);
-    sessions_screen_write_stop(&w, &h);
+    vt_screen_write_stop(&w, &h);
     struct buf b;
     buf_init(&b, alloc_heap());
-    sessions_grid_view_string_cells(&s.grid, 0, 0, 1, &b);
+    vt_grid_view_string_cells(&s.grid, 0, 0, 1, &b);
     CHECK_STR_EQ(buf_str(&b), STR("L"));
     buf_drop(&b);
-    sessions_screen_drop(&s);
+    vt_screen_drop(&s);
 }
 
 TEST(a_list_that_fits_is_drawn_whole) {

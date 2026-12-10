@@ -17,7 +17,7 @@
 #include "sessions/options.h"
 #include "sessions/registry.h"
 #include "sessions/status.h"
-#include "sessions/utf8.h"
+#include "vt/utf8.h"
 
 // --- Actions --------------------------------------------------------------------------------------
 
@@ -125,7 +125,7 @@ static enum sessions_cmd_result key_cmd_unbind_fail(struct sessions_item *item, 
 }
 
 static bool key_cmd_table_exists(const struct sessions_core *core, str table) {
-    return sessions_map_find(&core->bindings->tables, &table) != nullptr;
+    return vt_map_find(&core->bindings->tables, &table) != nullptr;
 }
 
 enum sessions_cmd_result sessions_commands_key_unbind(struct sessions_core *core, struct sessions_item *item,
@@ -182,7 +182,7 @@ static void key_cmd_line(struct key_cmd_say *say, str text) {
 }
 
 static const struct sessions_key_table *key_cmd_find_table(const struct sessions_core *core, str name) {
-    const struct sessions_key_table_entry *e = sessions_map_find(&core->bindings->tables, &name);
+    const struct sessions_key_table_entry *e = vt_map_find(&core->bindings->tables, &name);
     return e == nullptr ? nullptr : e->table;
 }
 
@@ -205,14 +205,14 @@ static uint32_t key_cmd_notes_width(const struct sessions_core *core, str table,
     uint32_t width = 0;
     struct buf name;
     buf_init(&name, core->a);
-    for (size_t i = 0; i < sessions_map_count(&t->bindings); i++) {
-        const struct sessions_binding *b = sessions_map_at(&t->bindings, i);
+    for (size_t i = 0; i < vt_map_count(&t->bindings); i++) {
+        const struct sessions_binding *b = vt_map_at(&t->bindings, i);
         if (!key_cmd_wanted(b, has_only, only) || platform_key_is_mouse(b->key) || !key_cmd_has_note(b)) {
             continue;
         }
         buf_clear(&name);
         sessions_key_name(&name, b->key);
-        uint32_t w = sessions_utf8_cstrwidth(buf_str(&name));
+        uint32_t w = vt_utf8_cstrwidth(buf_str(&name));
         if (w > width) {
             width = w;
         }
@@ -235,8 +235,8 @@ static bool key_cmd_print_notes(struct key_cmd_say *say, const struct lang_key_l
     struct buf line;
     buf_init(&name, a);
     buf_init(&line, a);
-    for (size_t i = 0; i < sessions_map_count(&t->bindings); i++) {
-        const struct sessions_binding *b = sessions_map_at(&t->bindings, i);
+    for (size_t i = 0; i < vt_map_count(&t->bindings); i++) {
+        const struct sessions_binding *b = vt_map_at(&t->bindings, i);
         if (!key_cmd_wanted(b, has_only, only) || platform_key_is_mouse(b->key) ||
             (!key_cmd_has_note(b) && !r->include_unnoted)) {
             continue;
@@ -246,7 +246,7 @@ static bool key_cmd_print_notes(struct key_cmd_say *say, const struct lang_key_l
         sessions_key_name(&name, b->key);
         buf_clear(&line);
         buf_put(&line, prefix);
-        sessions_utf8_padcstr(&line, buf_str(&name), width + 1);
+        vt_utf8_padcstr(&line, buf_str(&name), width + 1);
         if (key_cmd_has_note(b)) {
             buf_put(&line, buf_str(&b->note));
         } else {
@@ -289,7 +289,7 @@ static bool key_cmd_list_notes(struct key_cmd_say *say, const struct lang_key_li
     }
     struct buf empty;
     buf_init(&empty, a);
-    sessions_utf8_padcstr(&empty, STR(""), sessions_utf8_cstrwidth(buf_str(&start)));
+    vt_utf8_padcstr(&empty, STR(""), vt_utf8_cstrwidth(buf_str(&start)));
     bool found = key_cmd_print_notes(say, r, STR("root"), width, has_only, only, buf_str(&empty));
     if (prefix && key_cmd_print_notes(say, r, STR("prefix"), width, has_only, only, buf_str(&start))) {
         found = true;
@@ -305,7 +305,7 @@ static bool key_cmd_list_bindings(struct key_cmd_say *say, const struct lang_key
                                   platform_key_code only) {
     const struct sessions_core *core = say->core;
     struct allocator *a = core->a;
-    const struct sessions_map *tables = &core->bindings->tables;
+    const struct vt_map *tables = &core->bindings->tables;
     bool repeat = false;
     uint32_t table_width = 0;
     uint32_t key_width = 0;
@@ -314,14 +314,14 @@ static bool key_cmd_list_bindings(struct key_cmd_say *say, const struct lang_key
     buf_init(&name, a);
     buf_init(&key, a);
     for (int pass = 0; pass < 2; pass++) {
-        for (size_t i = 0; i < sessions_map_count(tables); i++) {
-            const struct sessions_key_table_entry *e = sessions_map_at(tables, i);
+        for (size_t i = 0; i < vt_map_count(tables); i++) {
+            const struct sessions_key_table_entry *e = vt_map_at(tables, i);
             if (r->has_table && !str_eq(r->table, e->name)) {
                 continue;
             }
-            const struct sessions_map *bindings = &e->table->bindings;
-            for (size_t j = 0; j < sessions_map_count(bindings); j++) {
-                const struct sessions_binding *b = sessions_map_at(bindings, j);
+            const struct vt_map *bindings = &e->table->bindings;
+            for (size_t j = 0; j < vt_map_count(bindings); j++) {
+                const struct sessions_binding *b = vt_map_at(bindings, j);
                 if (!key_cmd_wanted(b, has_only, only)) {
                     continue;
                 }
@@ -331,8 +331,8 @@ static bool key_cmd_list_bindings(struct key_cmd_say *say, const struct lang_key
                 lang_words_join((const str[]){buf_str(&name)}, 1, &key);
                 if (pass == 0) {
                     repeat |= b->repeat;
-                    uint32_t tw = sessions_utf8_cstrwidth(e->name);
-                    uint32_t kw = sessions_utf8_cstrwidth(buf_str(&key));
+                    uint32_t tw = vt_utf8_cstrwidth(e->name);
+                    uint32_t kw = vt_utf8_cstrwidth(buf_str(&key));
                     table_width = tw > table_width ? tw : table_width;
                     key_width = kw > key_width ? kw : key_width;
                     continue;
@@ -344,9 +344,9 @@ static bool key_cmd_list_bindings(struct key_cmd_say *say, const struct lang_key
                     buf_put(&line, b->repeat ? STR("-r ") : STR("   "));
                 }
                 buf_put(&line, STR("-T "));
-                sessions_utf8_padcstr(&line, e->name, table_width);
+                vt_utf8_padcstr(&line, e->name, table_width);
                 buf_put_byte(&line, ' ');
-                sessions_utf8_padcstr(&line, buf_str(&key), key_width);
+                vt_utf8_padcstr(&line, buf_str(&key), key_width);
                 buf_put_byte(&line, ' ');
                 sessions_commands_action_text(a, &b->action, &line);
                 key_cmd_line(say, buf_str(&line));

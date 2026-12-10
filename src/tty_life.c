@@ -19,7 +19,7 @@
 #include "sessions/paste.h"
 #include "sessions/proto.h"
 #include "sessions/registry.h"
-#include "sessions/screen.h"
+#include "vt/screen.h"
 #include "sessions/server.h"
 #include "sessions/session.h"
 #include "sessions/style.h"
@@ -49,9 +49,9 @@ static void tty_life_global_strings(const struct sessions_core *core, str name, 
         return;
     }
     if (item->value.kind == SESSIONS_VALUE_ARRAY) {
-        size_t n = sessions_map_count(&item->value.array);
+        size_t n = vt_map_count(&item->value.array);
         for (size_t i = 0; i < n; i++) {
-            const struct sessions_option_array_item *ai = sessions_map_at(&item->value.array, i);
+            const struct sessions_option_array_item *ai = vt_map_at(&item->value.array, i);
             if (ai->value.kind == SESSIONS_VALUE_STRING) {
                 platform_buf_list_push(out, buf_str(&ai->value.string));
             }
@@ -66,12 +66,12 @@ static void tty_life_build_keys(struct sessions_core *core, struct sessions_clie
     const struct sessions_option_item *item = sessions_options_get_only(core->global_options, STR("user-keys"));
     size_t n = 0;
     if (item != nullptr && item->value.kind == SESSIONS_VALUE_ARRAY) {
-        n = sessions_map_count(&item->value.array);
+        n = vt_map_count(&item->value.array);
     }
     struct sessions_tty_user_key *keys = n == 0 ? nullptr : ALLOC(core->a, struct sessions_tty_user_key, n);
     size_t count = 0;
     for (size_t i = 0; i < n; i++) {
-        const struct sessions_option_array_item *ai = sessions_map_at(&item->value.array, i);
+        const struct sessions_option_array_item *ai = vt_map_at(&item->value.array, i);
         if (ai->value.kind == SESSIONS_VALUE_STRING) {
             keys[count] = (struct sessions_tty_user_key){.idx = ai->idx, .key = buf_str(&ai->value.string)};
             count++;
@@ -436,7 +436,7 @@ void sessions_tty_stop_tty(struct sessions_core *core, uint32_t client) {
     tty_life_put(term, SESSIONS_TTYC_SGR0, &s);
     tty_life_put(term, SESSIONS_TTYC_RMKX, &s);
     tty_life_put(term, SESSIONS_TTYC_CLEAR, &s);
-    if (t->cstyle != SESSIONS_SCREEN_CURSOR_DEFAULT) {
+    if (t->cstyle != VT_SCREEN_CURSOR_DEFAULT) {
         if (sessions_term_has(term, SESSIONS_TTYC_SE)) {
             tty_life_put(term, SESSIONS_TTYC_SE, &s);
         } else if (sessions_term_has(term, SESSIONS_TTYC_SS)) {
@@ -705,7 +705,7 @@ static uint32_t *tty_life_client_ids(const struct sessions_core *core, size_t *n
     }
     uint32_t *ids = ALLOC(core->a, uint32_t, *n);
     for (size_t k = 0; k < *n; k++) {
-        ids[k] = ((const struct sessions_core_client_entry *)sessions_map_at(&core->clients, k))->id;
+        ids[k] = ((const struct sessions_core_client_entry *)vt_map_at(&core->clients, k))->id;
     }
     return ids;
 }
@@ -866,9 +866,9 @@ static bool tty_life_offset1(struct sessions_core *core, uint32_t client, struct
 
     *out = (struct tty_life_offset){.oflag = true, .sx = vx, .sy = vy};
     const struct sessions_pane *p = has_wp ? sessions_core_pane(core, wp) : nullptr;
-    const struct sessions_screen *s =
+    const struct vt_screen *s =
         p == nullptr ? nullptr : sessions_tty_src_get(core, (struct sessions_tty_src){.pane = wp});
-    if (s != nullptr && (s->mode & SESSIONS_MODE_CURSOR) != 0) {
+    if (s != nullptr && (s->mode & VT_MODE_CURSOR) != 0) {
         out->ox = tty_life_around(p->xoff + s->cx, vx, wsx);
         out->oy = tty_life_around(p->yoff + s->cy, vy, wsy);
     }
@@ -920,10 +920,10 @@ void sessions_tty_update_window_offset(struct sessions_core *core, uint32_t tab)
 
 // A pane's tab-style and tab-active-style as cells, expanded as formats of the pane
 // (tty_window_pane_styles: style_add of each over its palette's colours).
-void sessions_tty_pane_styles(const struct sessions_core *core, uint32_t pane, struct sessions_grid_cell *normal,
-                              struct sessions_grid_cell *active) {
-    *normal = sessions_grid_default_cell;
-    *active = sessions_grid_default_cell;
+void sessions_tty_pane_styles(const struct sessions_core *core, uint32_t pane, struct vt_grid_cell *normal,
+                              struct vt_grid_cell *active) {
+    *normal = vt_grid_default_cell;
+    *active = vt_grid_default_cell;
     const struct sessions_pane *p = sessions_core_pane(core, pane);
     if (p == nullptr) {
         return;
@@ -933,7 +933,7 @@ void sessions_tty_pane_styles(const struct sessions_core *core, uint32_t pane, s
                               SESSIONS_FORMAT_TREE_NOJOBS);
     sessions_format_defaults(&ft, nullptr, nullptr, nullptr, &pane);
     // tty_window_default_style: the default cell in the pane's palette's colours.
-    struct sessions_grid_cell base = sessions_grid_default_cell;
+    struct vt_grid_cell base = vt_grid_default_cell;
     base.fg = p->palette.fg;
     base.bg = p->palette.bg;
     struct sessions_place place = {SESSIONS_PLACE_PANE, pane};
@@ -954,8 +954,8 @@ static bool tty_life_pane_active(const struct sessions_core *core, const struct 
     return t != nullptr && t->has_active && t->active == pane;
 }
 
-static void tty_life_pick_colours(struct sessions_grid_cell *gc, bool active, const struct sessions_grid_cell *normal,
-                                  const struct sessions_grid_cell *act) {
+static void tty_life_pick_colours(struct vt_grid_cell *gc, bool active, const struct vt_grid_cell *normal,
+                                  const struct vt_grid_cell *act) {
     if (gc->fg == 8) {
         gc->fg = active && act->fg != 8 ? act->fg : normal->fg;
     }
@@ -966,16 +966,16 @@ static void tty_life_pick_colours(struct sessions_grid_cell *gc, bool active, co
 
 // A pane's default colours (tty_default_colours): its tab-style, or tab-active-style while it is
 // its tab's active pane, worked out again after a style change.
-void sessions_tty_default_colours(struct sessions_core *core, uint32_t pane, struct sessions_grid_cell *gc) {
-    *gc = sessions_grid_default_cell;
+void sessions_tty_default_colours(struct sessions_core *core, uint32_t pane, struct vt_grid_cell *gc) {
+    *gc = vt_grid_default_cell;
     struct sessions_pane *p = sessions_core_pane(core, pane);
     if (p == nullptr) {
         return;
     }
     if ((p->flags & SESSIONS_PANE_STYLECHANGED) != 0) {
         sessions_log_debug("%%%u: style changed", pane);
-        struct sessions_grid_cell normal;
-        struct sessions_grid_cell active;
+        struct vt_grid_cell normal;
+        struct vt_grid_cell active;
         sessions_tty_pane_styles(core, pane, &normal, &active);
         p->flags &= ~SESSIONS_PANE_STYLECHANGED;
         p->cached_cell = normal;
@@ -986,14 +986,14 @@ void sessions_tty_default_colours(struct sessions_core *core, uint32_t pane, str
 
 // default_colours read without keeping the worked-out styles.
 void sessions_tty_default_colours_now(const struct sessions_core *core, uint32_t pane,
-                                      struct sessions_grid_cell *gc) {
-    *gc = sessions_grid_default_cell;
+                                      struct vt_grid_cell *gc) {
+    *gc = vt_grid_default_cell;
     const struct sessions_pane *p = sessions_core_pane(core, pane);
     if (p == nullptr) {
         return;
     }
-    struct sessions_grid_cell normal = p->cached_cell;
-    struct sessions_grid_cell active = p->cached_active_cell;
+    struct vt_grid_cell normal = p->cached_cell;
+    struct vt_grid_cell active = p->cached_active_cell;
     if ((p->flags & SESSIONS_PANE_STYLECHANGED) != 0) {
         sessions_tty_pane_styles(core, pane, &normal, &active);
     }
@@ -1015,10 +1015,10 @@ bool sessions_tty_window_pane_styles_changed(struct sessions_core *core, uint32_
     if ((p->flags & SESSIONS_PANE_STYLECHANGED) != 0) {
         return true;
     }
-    struct sessions_grid_cell normal;
-    struct sessions_grid_cell active;
+    struct vt_grid_cell normal;
+    struct vt_grid_cell active;
     sessions_tty_pane_styles(core, pane, &normal, &active);
-    if (sessions_grid_cells_equal(&normal, &p->cached_cell) && sessions_grid_cells_equal(&active, &p->cached_active_cell)) {
+    if (vt_grid_cells_equal(&normal, &p->cached_cell) && vt_grid_cells_equal(&active, &p->cached_active_cell)) {
         return false;
     }
     p->cached_cell = normal;
@@ -1037,7 +1037,7 @@ void sessions_tty_update_mode(struct sessions_core *core, uint32_t client, uint3
     bool has_cursor = false;
     switch (screen) {
     case SESSIONS_TTY_CURSOR_PANE: {
-        const struct sessions_screen *s = sessions_tty_src_get(core, (struct sessions_tty_src){.pane = pane});
+        const struct vt_screen *s = sessions_tty_src_get(core, (struct sessions_tty_src){.pane = pane});
         if (s != nullptr) {
             cursor = sessions_tty_screen_cursor(s);
             has_cursor = true;

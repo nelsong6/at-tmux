@@ -163,8 +163,8 @@ static bool message_cmd_terminals(struct sessions_core *core, struct sessions_it
     size_t n = 0;
     struct buf line;
     buf_init(&line, core->a);
-    for (size_t i = sessions_map_count(&core->clients); i-- > 0;) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = vt_map_count(&core->clients); i-- > 0;) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         const struct sessions_tty *tty = e->client->tty;
         if ((has_only && e->id != only) || tty == nullptr || !tty->has_term) {
             continue;

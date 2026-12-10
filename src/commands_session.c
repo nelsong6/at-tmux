@@ -44,6 +44,7 @@
 #include "sessions/spawn.h"
 #include "sessions/status.h"
 #include "sessions/tab.h"
+#include "sessions/tty.h"
 #include "sessions/ui.h"
 
 #define SESSION_CMD_NEW_TEMPLATE "#{session_name}:"
@@ -93,7 +94,7 @@ enum status sessions_session_size_flag(str value, bool has_client, uint32_t clie
     }
     int64_t n;
     struct error why;
-    if (sessions_strtonum(value, 1, UINT16_MAX, &n, &why) != status_ok) {
+    if (vt_strtonum(value, 1, UINT16_MAX, &n, &why) != status_ok) {
         error_set(err, "%s %.*s", what, (int)error_text(&why).len, error_text(&why).ptr);
         return status_failed;
     }
@@ -145,7 +146,7 @@ struct session_cmd_attach {
 // Attaches the item's client to the session (or pane) target text names (cmd_attach_session).
 static enum sessions_cmd_result session_cmd_attach_to(struct sessions_core *core, struct sessions_item *item,
                                                       const str *tflag, const struct session_cmd_attach *how) {
-    if (sessions_map_count(&core->sessions) == 0) {
+    if (vt_map_count(&core->sessions) == 0) {
         sessions_item_error(item, STR("no sessions"));
         return SESSIONS_CMD_ERROR;
     }
@@ -223,8 +224,8 @@ static enum sessions_cmd_result session_cmd_attach_to(struct sessions_core *core
     }
     if (how->detach_others || how->hangup_others) {
         struct sessions_id_list others = {0};
-        for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-            const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+        for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+            const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
             if (e->id != c && e->client->has_session && e->client->session == s) {
                 sessions_id_list_push(core->a, &others, e->id);
             }
@@ -407,8 +408,8 @@ static void session_cmd_new_join(struct sessions_core *core, const struct sessio
     buf_drop(&name);
     sessions_session_group_synchronize_to(core, s);
     const struct sessions_session *ss = sessions_core_session(core, s);
-    if (ss != nullptr && sessions_map_count(&ss->tabs) != 0) {
-        const struct sessions_winlink *first = sessions_map_at(&ss->tabs, 0);
+    if (ss != nullptr && vt_map_count(&ss->tabs) != 0) {
+        const struct sessions_winlink *first = vt_map_at(&ss->tabs, 0);
         sessions_session_select(core, s, first->idx);
     }
 }
@@ -669,8 +670,8 @@ static enum sessions_cmd_result session_cmd_kill(struct sessions_core *core, str
     uint32_t s = target.session;
     if (r->clear_alerts) {
         struct sessions_session *ss = sessions_core_session(core, s);
-        for (size_t i = 0; i < sessions_map_count(&ss->tabs); i++) {
-            struct sessions_winlink *wl = sessions_map_at(&ss->tabs, i);
+        for (size_t i = 0; i < vt_map_count(&ss->tabs); i++) {
+            struct sessions_winlink *wl = vt_map_at(&ss->tabs, i);
             wl->flags &= ~SESSIONS_WINLINK_ALERTFLAGS;
             struct sessions_tab *t = sessions_core_tab(core, wl->tab);
             if (t != nullptr) {
@@ -680,8 +681,8 @@ static enum sessions_cmd_result session_cmd_kill(struct sessions_core *core, str
         sessions_server_redraw_session(core, s);
     } else if (r->all_others) {
         struct sessions_id_list others = {0};
-        for (size_t i = 0; i < sessions_map_count(&core->sessions); i++) {
-            const struct sessions_core_session_entry *e = sessions_map_at(&core->sessions, i);
+        for (size_t i = 0; i < vt_map_count(&core->sessions); i++) {
+            const struct sessions_core_session_entry *e = vt_map_at(&core->sessions, i);
             if (e->id != s) {
                 sessions_id_list_push(core->a, &others, e->id);
             }
@@ -1002,8 +1003,8 @@ static enum sessions_cmd_result session_cmd_reorder(struct sessions_core *core, 
     core->objects->next_session_order = (uint32_t)row.len;
     sessions_id_list_drop(core->a, &row);
     struct sessions_id_list attached = {0};
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         if (e->client->has_session) {
             sessions_id_list_push(core->a, &attached, e->id);
         }
@@ -1100,8 +1101,8 @@ static enum sessions_cmd_result session_cmd_set_status(struct sessions_core *cor
     } else {
         const struct sessions_session *ss = target.has_session ? sessions_core_session(core, target.session) : nullptr;
         struct sessions_id_list tabs = {0};
-        for (size_t i = 0; ss != nullptr && i < sessions_map_count(&ss->tabs); i++) {
-            const struct sessions_winlink *wl = sessions_map_at(&ss->tabs, i);
+        for (size_t i = 0; ss != nullptr && i < vt_map_count(&ss->tabs); i++) {
+            const struct sessions_winlink *wl = vt_map_at(&ss->tabs, i);
             sessions_id_list_push(core->a, &tabs, wl->tab);
         }
         for (size_t i = 0; i < tabs.len; i++) {
@@ -1129,8 +1130,8 @@ static bool session_cmd_tab_seen_by(const struct sessions_core *core, const stru
 }
 
 bool sessions_session_tab_seen(const struct sessions_core *core, uint32_t t) {
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         uint32_t seen;
         if (session_cmd_tab_seen_by(core, e->client, &seen) && seen == t) {
             return true;
@@ -1141,8 +1142,8 @@ bool sessions_session_tab_seen(const struct sessions_core *core, uint32_t t) {
 
 void sessions_needs_window_status_seen(struct sessions_core *core) {
     struct sessions_id_list seen = {0};
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         uint32_t t;
         if (session_cmd_tab_seen_by(core, e->client, &t)) {
             sessions_id_list_push(core->a, &seen, t);

@@ -12,7 +12,7 @@
 #include <stdlib.h>
 
 #include "sessions/answer.h"
-#include "sessions/colour.h"
+#include "vt/colour.h"
 #include "sessions/core.h"
 #include "sessions/format.h"
 #include "sessions/key_bindings.h"
@@ -244,10 +244,10 @@ enum status sessions_string_percentage(str s, int64_t min, int64_t max, int64_t 
         return status_failed;
     }
     if (s.ptr[s.len - 1] != '%') {
-        return sessions_strtonum(s, min, max, out, err);
+        return vt_strtonum(s, min, max, out, err);
     }
     int64_t n;
-    if (sessions_strtonum(str_slice(s, 0, s.len - 1), 0, 100, &n, err) != status_ok) {
+    if (vt_strtonum(str_slice(s, 0, s.len - 1), 0, 100, &n, err) != status_ok) {
         return status_failed;
     }
     n = curval * n / 100;

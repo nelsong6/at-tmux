@@ -47,7 +47,7 @@ static int environment_compare(const void *key, const void *entry) {
 struct sessions_environment *sessions_environment_new(struct allocator *a) {
     struct sessions_environment *env = ALLOC(a, struct sessions_environment, 1);
     env->a = a;
-    SESSIONS_MAP_INIT(&env->vars, a, struct sessions_environment_entry, environment_compare);
+    VT_MAP_INIT(&env->vars, a, struct sessions_environment_entry, environment_compare);
     return env;
 }
 
@@ -57,29 +57,29 @@ static void environment_entry_drop(struct sessions_environment_entry *e) {
 }
 
 void sessions_environment_free(struct allocator *a, struct sessions_environment *env) {
-    for (size_t i = 0; i < sessions_map_count(&env->vars); i++) {
-        environment_entry_drop(sessions_map_at(&env->vars, i));
+    for (size_t i = 0; i < vt_map_count(&env->vars); i++) {
+        environment_entry_drop(vt_map_at(&env->vars, i));
     }
-    sessions_map_drop(&env->vars);
+    vt_map_drop(&env->vars);
     ALLOC_DROP(a, env, 1);
 }
 
 size_t sessions_environment_count(const struct sessions_environment *env) {
-    return sessions_map_count(&env->vars);
+    return vt_map_count(&env->vars);
 }
 
 const struct sessions_environment_entry *sessions_environment_at(const struct sessions_environment *env, size_t i) {
-    return sessions_map_at(&env->vars, i);
+    return vt_map_at(&env->vars, i);
 }
 
 const struct sessions_environment_entry *sessions_environment_find(const struct sessions_environment *env, str name) {
-    return sessions_map_find(&env->vars, &name);
+    return vt_map_find(&env->vars, &name);
 }
 
 // The entry for name, made with no value and no flags if new.
 static struct sessions_environment_entry *environment_entry(struct sessions_environment *env, str name) {
     bool added;
-    struct sessions_environment_entry *e = sessions_map_put(&env->vars, &name, &added);
+    struct sessions_environment_entry *e = vt_map_put(&env->vars, &name, &added);
     if (added) {
         *e = (struct sessions_environment_entry){0};
         buf_init(&e->name, env->a);
@@ -113,14 +113,14 @@ void sessions_environment_put(struct sessions_environment *env, str var, uint32_
 
 void sessions_environment_unset(struct sessions_environment *env, str name) {
     struct sessions_environment_entry e;
-    if (sessions_map_remove(&env->vars, &name, &e)) {
+    if (vt_map_remove(&env->vars, &name, &e)) {
         environment_entry_drop(&e);
     }
 }
 
 void sessions_environment_copy_into(const struct sessions_environment *src, struct sessions_environment *dst) {
-    for (size_t i = 0; i < sessions_map_count(&src->vars); i++) {
-        const struct sessions_environment_entry *e = sessions_map_at(&src->vars, i);
+    for (size_t i = 0; i < vt_map_count(&src->vars); i++) {
+        const struct sessions_environment_entry *e = vt_map_at(&src->vars, i);
         if (e->has_value) {
             sessions_environment_set(dst, buf_str(&e->name), e->flags, buf_str(&e->value));
         } else {
@@ -146,8 +146,8 @@ static bool environment_given(const struct sessions_environment_entry *e) {
 void sessions_environment_for_program(const struct sessions_environment *env, struct allocator *a,
                                       struct platform_env_var **vars, size_t *count) {
     size_t n = 0;
-    for (size_t i = 0; i < sessions_map_count(&env->vars); i++) {
-        if (environment_given(sessions_map_at(&env->vars, i))) {
+    for (size_t i = 0; i < vt_map_count(&env->vars); i++) {
+        if (environment_given(vt_map_at(&env->vars, i))) {
             n++;
         }
     }
@@ -158,8 +158,8 @@ void sessions_environment_for_program(const struct sessions_environment *env, st
     }
     struct platform_env_var *out = ALLOC(a, struct platform_env_var, n);
     size_t j = 0;
-    for (size_t i = 0; i < sessions_map_count(&env->vars); i++) {
-        const struct sessions_environment_entry *e = sessions_map_at(&env->vars, i);
+    for (size_t i = 0; i < vt_map_count(&env->vars); i++) {
+        const struct sessions_environment_entry *e = vt_map_at(&env->vars, i);
         if (environment_given(e)) {
             out[j] = (struct platform_env_var){buf_str(&e->name), buf_str(&e->value)};
             j++;
@@ -169,8 +169,8 @@ void sessions_environment_for_program(const struct sessions_environment *env, st
 }
 
 void sessions_environment_log(const struct sessions_environment *env, const char *prefix) {
-    for (size_t i = 0; i < sessions_map_count(&env->vars); i++) {
-        const struct sessions_environment_entry *e = sessions_map_at(&env->vars, i);
+    for (size_t i = 0; i < vt_map_count(&env->vars); i++) {
+        const struct sessions_environment_entry *e = vt_map_at(&env->vars, i);
         if (e->has_value && e->name.len != 0) {
             sessions_log_debug("%s%.*s=%.*s", prefix, (int)e->name.len, e->name.ptr, (int)e->value.len,
                                e->value.ptr);

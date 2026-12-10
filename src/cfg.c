@@ -48,9 +48,9 @@ static enum sessions_cmd_result cfg_done(struct sessions_core *core, struct sess
 
 void sessions_cfg_start(struct sessions_core *core) {
     struct sessions_server_state *s = core->server;
-    s->has_cfg_client = sessions_map_count(&core->clients) != 0;
+    s->has_cfg_client = vt_map_count(&core->clients) != 0;
     if (s->has_cfg_client) {
-        s->cfg_client = ((const struct sessions_core_client_entry *)sessions_map_at(&core->clients, 0))->id;
+        s->cfg_client = ((const struct sessions_core_client_entry *)vt_map_at(&core->clients, 0))->id;
         struct sessions_item *item = sessions_item_callback_new(core, "server", cfg_client_done, nullptr, nullptr);
         sessions_queue_append(core, &s->cfg_client, item);
         // Numbered as it is queued.
@@ -168,12 +168,12 @@ void sessions_cfg_show_causes(struct sessions_core *core, const uint32_t *sessio
         s = *session;
         found = true;
     } else {
-        if (sessions_map_count(&core->clients) != 0) {
-            const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, 0);
+        if (vt_map_count(&core->clients) != 0) {
+            const struct sessions_core_client_entry *e = vt_map_at(&core->clients, 0);
             found = sessions_client_session(e->client, &s);
         }
-        if (!found && sessions_map_count(&core->sessions) != 0) {
-            s = ((const struct sessions_core_session_entry *)sessions_map_at(&core->sessions, 0))->id;
+        if (!found && vt_map_count(&core->sessions) != 0) {
+            s = ((const struct sessions_core_session_entry *)vt_map_at(&core->sessions, 0))->id;
             found = true;
         }
     }

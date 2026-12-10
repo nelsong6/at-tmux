@@ -5,7 +5,7 @@
 
 #include <string.h>
 
-#include "sessions/colour.h"
+#include "vt/colour.h"
 #include "sessions/command.h"
 #include "sessions/core.h"
 #include "sessions/events.h"
@@ -13,7 +13,7 @@
 #include "sessions/options.h"
 #include "sessions/registry.h"
 #include "sessions/session.h"
-#include "sessions/wire.h"
+#include "vt/wire.h"
 
 static const struct sessions_place G = {.kind = SESSIONS_PLACE_GLOBAL_SESSION};
 static const struct sessions_place GW = {.kind = SESSIONS_PLACE_GLOBAL_TAB};
@@ -118,7 +118,7 @@ static str strtonum_of(struct buf *b, const char *s, int64_t min, int64_t max) {
     int64_t n;
     struct error err;
     buf_clear(b);
-    if (sessions_strtonum(str_from(s), min, max, &n, &err) != status_ok) {
+    if (vt_strtonum(str_from(s), min, max, &n, &err) != status_ok) {
         buf_put(b, error_text(&err));
     } else {
         buf_format(b, "%lld", (long long)n);
@@ -486,7 +486,7 @@ TEST(the_move_carries_what_changed) {
 
     // The next build: its own defaults, then what the stream carries.
     struct sessions_core *next = filled();
-    struct sessions_wire_reader r = sessions_wire_reader_init(buf_str(&w));
+    struct vt_wire_reader r = vt_wire_reader_init(buf_str(&w));
     CHECK_EQ(sessions_options_upgrade_restore(next, G, &r, &err), status_ok);
     CHECK_EQ(number(next, G, "history-limit"), 9000);
     CHECK_STR_EQ(string(next, G, "status-left"), STR("#{window_index} left"));
@@ -494,9 +494,9 @@ TEST(the_move_carries_what_changed) {
     CHECK_STR_EQ(string(next, G, "@other"), STR("also"));
     CHECK(str_ends_with(text_of(&b, next, G, "update-environment", nullptr), STR(" EXTRA")));
     // One left at its start isn't carried: the count is only what changed.
-    r = sessions_wire_reader_init(buf_str(&w));
-    struct sessions_wire_reader o = sessions_wire_get_obj(&r);
-    CHECK_EQ(sessions_wire_get_u32(&o), 5u);
+    r = vt_wire_reader_init(buf_str(&w));
+    struct vt_wire_reader o = vt_wire_get_obj(&r);
+    CHECK_EQ(vt_wire_get_u32(&o), 5u);
     buf_drop(&w);
     buf_drop(&b);
     sessions_core_drop(next);

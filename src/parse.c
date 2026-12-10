@@ -93,8 +93,8 @@ static bool parse_core_alias(const void *context, str name, struct buf *out) {
     if (o == nullptr || o->value.kind != SESSIONS_VALUE_ARRAY) {
         return false;
     }
-    for (size_t i = 0; i < sessions_map_count(&o->value.array); i++) {
-        const struct sessions_option_array_item *ai = sessions_map_at(&o->value.array, i);
+    for (size_t i = 0; i < vt_map_count(&o->value.array); i++) {
+        const struct sessions_option_array_item *ai = vt_map_at(&o->value.array, i);
         if (ai->value.kind != SESSIONS_VALUE_STRING) {
             continue;
         }

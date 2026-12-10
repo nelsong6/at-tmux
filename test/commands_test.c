@@ -6,10 +6,10 @@
 
 #include "command_world.h"
 #include "sessions/commands.h"
-#include "sessions/grid.h"
+#include "vt/grid.h"
 #include "sessions/paste.h"
 #include "sessions/registry.h"
-#include "sessions/screen.h"
+#include "vt/screen.h"
 #include "sessions/server.h"
 
 // One session "one" ($1) with tab @1 at index 1 (%1 %2 %3, 26 wide at 0, 27 and 54) and tab @2
@@ -455,9 +455,9 @@ TEST(pane_capture_puts_the_screen_in_a_buffer) {
     struct sessions_core *core = s7a_world();
     struct allocator *a = alloc_heap();
     struct sessions_pane *wp = sessions_core_pane(core, 1);
-    sessions_screen_drop(&wp->base);
-    sessions_screen_init(&wp->base, wp->a, 10, 2, 0);
-    sessions_grid_set_cells(&wp->base.grid, 0, 0, &sessions_grid_default_cell, STR("hello   "));
+    vt_screen_drop(&wp->base);
+    vt_screen_init(&wp->base, wp->a, 10, 2, 0);
+    vt_grid_set_cells(&wp->base.grid, 0, 0, &vt_grid_default_cell, STR("hello   "));
 
     struct lang_request *r = new_request();
     struct lang_pane_capture *m = lang_new(a, &lang_pane_capture_desc);

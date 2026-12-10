@@ -12,7 +12,7 @@
 
 #include <inttypes.h>
 
-#include "sessions/colour.h"
+#include "vt/colour.h"
 #include "sessions/core.h"
 #include "sessions/fnmatch.h"
 #include "sessions/objects.h"
@@ -209,8 +209,8 @@ bool sessions_find_best_client(const struct sessions_core *core, const uint32_t 
     bool found = false;
     int64_t best_activity = 0;
     uint32_t best = 0;
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         uint32_t cs;
         if (!sessions_client_session(e->client, &cs) || (has_s && cs != s)) {
             continue;
@@ -257,14 +257,14 @@ static bool find_session_better(const struct sessions_core *core, uint32_t a, bo
 // Every session in name order, as tmux's sessions tree holds them, into *out (count of the core's
 // sessions, from core->a).
 static uint32_t *find_sessions_by_name(const struct sessions_core *core, size_t *count) {
-    size_t n = sessions_map_count(&core->sessions);
+    size_t n = vt_map_count(&core->sessions);
     *count = n;
     if (n == 0) {
         return nullptr;
     }
     uint32_t *ids = ALLOC(core->a, uint32_t, n);
     for (size_t i = 0; i < n; i++) {
-        const struct sessions_core_session_entry *e = sessions_map_at(&core->sessions, i);
+        const struct sessions_core_session_entry *e = vt_map_at(&core->sessions, i);
         // Insertion sort by name: few sessions.
         str name = buf_str(&e->session->name);
         size_t at = i;
@@ -481,8 +481,8 @@ bool sessions_find_inside_pane(const struct sessions_core *core, uint32_t client
     }
     str ttyname = sessions_client_ttyname(c);
     if (ttyname.len != 0) {
-        for (size_t i = 0; i < sessions_map_count(&core->panes); i++) {
-            const struct sessions_core_pane_entry *e = sessions_map_at(&core->panes, i);
+        for (size_t i = 0; i < vt_map_count(&core->panes); i++) {
+            const struct sessions_core_pane_entry *e = vt_map_at(&core->panes, i);
             if (sessions_pane_has_terminal(e->pane) && str_eq(buf_str(&e->pane->tty), ttyname)) {
                 *pane = e->id;
                 return true;
@@ -540,7 +540,7 @@ void sessions_find_from_client(const struct sessions_core *core, uint32_t client
 // strtonum: a whole decimal number in range, nothing after it.
 static bool find_strtonum(str s, int64_t min, int64_t max, int64_t *out) {
     struct error err;
-    return sessions_strtonum(s, min, max, out, &err) == status_ok;
+    return vt_strtonum(s, min, max, out, &err) == status_ok;
 }
 
 // The client a name names: its name or its tty's path (with or without /dev/), attached only.
@@ -548,8 +548,8 @@ bool sessions_find_client_by_name(const struct sessions_core *core, str name, ui
     if (str_ends_with(name, STR(":"))) {
         name.len--;
     }
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         uint32_t s;
         if (!sessions_client_session(e->client, &s)) {
             continue;
@@ -581,8 +581,8 @@ static bool find_get_session(const struct sessions_core *core, struct find_state
         fs->s = id;
         return true;
     }
-    for (size_t i = 0; i < sessions_map_count(&core->sessions); i++) {
-        const struct sessions_core_session_entry *e = sessions_map_at(&core->sessions, i);
+    for (size_t i = 0; i < vt_map_count(&core->sessions); i++) {
+        const struct sessions_core_session_entry *e = vt_map_at(&core->sessions, i);
         if (str_eq(buf_str(&e->session->name), session)) {
             fs->has_s = true;
             fs->s = e->id;
@@ -644,16 +644,16 @@ static void find_set_winlink(const struct sessions_session *session, struct find
 
 // The winlink n after (or before) idx, wrapping (winlink_next_by_number).
 static bool find_winlink_step(const struct sessions_session *s, uint32_t idx, int64_t n, bool forward, uint32_t *out) {
-    size_t count = sessions_map_count(&s->tabs);
+    size_t count = vt_map_count(&s->tabs);
     bool found;
-    size_t at = sessions_map_position(&s->tabs, &idx, &found);
+    size_t at = vt_map_position(&s->tabs, &idx, &found);
     if (!found) {
         return false;
     }
     for (int64_t i = 0; i < n; i++) {
         at = forward ? (at + 1) % count : (at == 0 ? count - 1 : at - 1);
     }
-    *out = ((const struct sessions_winlink *)sessions_map_at(&s->tabs, at))->idx;
+    *out = ((const struct sessions_winlink *)vt_map_at(&s->tabs, at))->idx;
     return true;
 }
 
@@ -727,7 +727,7 @@ static bool find_get_window_with_session(const struct sessions_core *core, struc
 
     // Special characters.
     if (!exact && window.len == 1 && (first == '!' || first == '^' || first == '$')) {
-        size_t count = sessions_map_count(&session->tabs);
+        size_t count = vt_map_count(&session->tabs);
         uint32_t idx;
         if (first == '!') {
             if (session->last.len == 0) {
@@ -738,7 +738,7 @@ static bool find_get_window_with_session(const struct sessions_core *core, struc
             if (count == 0) {
                 return false;
             }
-            idx = ((const struct sessions_winlink *)sessions_map_at(&session->tabs, first == '^' ? 0 : count - 1))->idx;
+            idx = ((const struct sessions_winlink *)vt_map_at(&session->tabs, first == '^' ? 0 : count - 1))->idx;
         }
         find_set_winlink(session, fs, idx);
         return true;
@@ -766,8 +766,8 @@ static bool find_get_window_with_session(const struct sessions_core *core, struc
         }
         bool found = false;
         uint32_t idx = 0;
-        for (size_t i = 0; i < sessions_map_count(&session->tabs); i++) {
-            const struct sessions_winlink *wl = sessions_map_at(&session->tabs, i);
+        for (size_t i = 0; i < vt_map_count(&session->tabs); i++) {
+            const struct sessions_winlink *wl = vt_map_at(&session->tabs, i);
             str name = find_tab_name(core, wl);
             bool match = test == 0   ? str_eq(name, window)
                          : test == 1 ? str_starts_with(name, window)

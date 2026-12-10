@@ -29,7 +29,7 @@ static void t_menu(struct sessions_menu *m, const char *const *names, size_t n) 
 static void t_data(struct sessions_menu_data *md, const char *const *names, size_t n, uint32_t flags, int32_t start) {
     struct sessions_menu m;
     t_menu(&m, names, n);
-    CHECK(sessions_menu_data_init(md, &m, flags, start, 0, 0, 80, 24, SESSIONS_BOX_LINES_SINGLE));
+    CHECK(sessions_menu_data_init(md, &m, flags, start, 0, 0, 80, 24, VT_BOX_LINES_SINGLE));
 }
 
 static const struct sessions_mouse t_no_mouse = {0};
@@ -43,15 +43,15 @@ TEST(placement) {
     struct sessions_menu m;
     struct sessions_menu_data md;
     t_menu(&m, names, 2);
-    CHECK(!sessions_menu_data_init(&md, &m, 0, 0, 0, 0, 13, 24, SESSIONS_BOX_LINES_SINGLE));
+    CHECK(!sessions_menu_data_init(&md, &m, 0, 0, 0, 0, 13, 24, VT_BOX_LINES_SINGLE));
     t_menu(&m, names, 2);
-    CHECK(!sessions_menu_data_init(&md, &m, 0, 0, 0, 0, 80, 3, SESSIONS_BOX_LINES_SINGLE));
+    CHECK(!sessions_menu_data_init(&md, &m, 0, 0, 0, 0, 80, 3, VT_BOX_LINES_SINGLE));
     t_menu(&m, names, 2);
-    CHECK(sessions_menu_data_init(&md, &m, 0, 0, 75, 23, 80, 24, SESSIONS_BOX_LINES_SINGLE));
+    CHECK(sessions_menu_data_init(&md, &m, 0, 0, 75, 23, 80, 24, VT_BOX_LINES_SINGLE));
     CHECK(md.px == 66 && md.py == 20);
     sessions_menu_data_drop(&md);
     t_menu(&m, names, 2);
-    CHECK(sessions_menu_data_init(&md, &m, 0, 0, 66, 20, 80, 24, SESSIONS_BOX_LINES_SINGLE));
+    CHECK(sessions_menu_data_init(&md, &m, 0, 0, 66, 20, 80, 24, VT_BOX_LINES_SINGLE));
     sessions_menu_data_follow_resize(&md, 40, 10);
     CHECK(md.px == 26 && md.py == 6);
     sessions_menu_data_follow_resize(&md, 5, 2);
@@ -113,7 +113,7 @@ TEST(the_mouse) {
     struct sessions_menu m;
     struct sessions_menu_data md;
     t_menu(&m, names, 3);
-    CHECK(sessions_menu_data_init(&md, &m, 0, 0, 10, 5, 80, 24, SESSIONS_BOX_LINES_SINGLE));
+    CHECK(sessions_menu_data_init(&md, &m, 0, 0, 10, 5, 80, 24, VT_BOX_LINES_SINGLE));
     // Moving over a line with a button held selects it.
     struct sessions_mouse at = t_at(12, 7, 32);
     CHECK(sessions_menu_data_key(&md, PLATFORM_KEYC_MOUSEDRAG1_PANE, &at) == SESSIONS_MENU_KEEP_REDRAW);

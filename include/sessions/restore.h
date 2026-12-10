@@ -17,13 +17,13 @@
 #include "language.h"
 #include "platform.h"
 
-#include "sessions/colour.h"
+#include "vt/colour.h"
 #include "sessions/command.h"
 #include "sessions/key_bindings.h"
 #include "sessions/layout.h"
 #include "sessions/registry.h"
-#include "sessions/screen.h"
-#include "sessions/wire.h"
+#include "vt/screen.h"
+#include "vt/wire.h"
 
 struct sessions_core;
 struct sessions_item;
@@ -55,7 +55,7 @@ struct sessions_handover_part {
     STATUS enum status (*save)(struct sessions_core *core, void *self, struct buf *w, struct error *err);
     // The move failed: tell whoever waits.
     void (*failed)(struct sessions_core *core, void *self, str cause);
-    STATUS enum status (*restore)(struct sessions_core *core, void *self, struct sessions_wire_reader *r,
+    STATUS enum status (*restore)(struct sessions_core *core, void *self, struct vt_wire_reader *r,
                                   uint32_t version, struct error *err);
     // Hold what must outlive the old build.
     STATUS enum status (*adopt)(struct sessions_core *core, void *self, struct error *err);
@@ -74,7 +74,7 @@ struct sessions_handover_part {
 // none (has false, or before the epoch) as zero, tmux's unset timeval.
 void sessions_wire_put_time(struct buf *w, bool has, int64_t ns);
 // The same read back (upr_time): false for zero.
-bool sessions_wire_get_time(struct sessions_wire_reader *r, int64_t *ns);
+bool sessions_wire_get_time(struct vt_wire_reader *r, int64_t *ns);
 
 // The new build's process, which the platform copies handles into (struct handover_child). On Linux
 // and macOS the new build is started from this one after the parts are saved and inherits every
@@ -491,9 +491,9 @@ void sessions_client_record_write(const struct sessions_client_record *rec, stru
 // each stored picture. Read into pane, a record from before has none and leaves it not native; a
 // picture that can't be kept again is passed over, as a store would be. False if it is short.
 void sessions_upgrade_save_native(struct buf *o, const struct sessions_pane *wp);
-bool sessions_upgrade_restore_native(struct sessions_core *core, struct sessions_wire_reader *o, uint32_t pane);
+bool sessions_upgrade_restore_native(struct sessions_core *core, struct vt_wire_reader *o, uint32_t pane);
 // False with the reader's error set if it doesn't read, or holds a control client's record.
-bool sessions_client_record_read(struct sessions_wire_reader *r, struct sessions_client_record *rec);
+bool sessions_client_record_read(struct vt_wire_reader *r, struct sessions_client_record *rec);
 // A client's record, its connection copied into the new build (upgrade_save_client); the client
 // stops being read first.
 STATUS enum status sessions_upgrade_client_record(struct sessions_core *core, uint32_t client,
@@ -531,7 +531,7 @@ bool sessions_upgrade_busy(const struct sessions_core *core, struct buf *why);
 
 // The records, each as the C wrote it.
 void sessions_upgrade_save_environ(struct buf *w, const struct sessions_environment *env);
-STATUS enum status sessions_upgrade_restore_environ(struct sessions_wire_reader *r, struct sessions_environment *env,
+STATUS enum status sessions_upgrade_restore_environ(struct vt_wire_reader *r, struct sessions_environment *env,
                                                     struct error *err);
 // The tab stops as bit_alloc's bits (column x is bit x%8 of byte x/8), appended to out, and back
 // into out's sx columns.
@@ -540,26 +540,26 @@ void sessions_upgrade_tabs_from_bits(str bits, uint32_t sx, bool *out);
 // A wait status as the C kept it (WEXITSTATUS in the second byte, a signal in the first).
 uint32_t sessions_upgrade_status_raw(struct platform_exit_status s);
 struct platform_exit_status sessions_upgrade_status_from_raw(uint32_t raw);
-void sessions_upgrade_save_palette(struct buf *w, const struct sessions_colour_palette *p);
+void sessions_upgrade_save_palette(struct buf *w, const struct vt_colour_palette *p);
 // A palette of 256 colours or none.
-STATUS enum status sessions_upgrade_restore_palette(struct sessions_wire_reader *r, struct sessions_colour_palette *p,
+STATUS enum status sessions_upgrade_restore_palette(struct vt_wire_reader *r, struct vt_colour_palette *p,
                                                     struct error *err);
-void sessions_upgrade_save_screen(struct buf *w, const struct sessions_screen *s);
+void sessions_upgrade_save_screen(struct buf *w, const struct vt_screen *s);
 // Into a screen made at the pane's size; a cursor or region outside it fails the reader.
-STATUS enum status sessions_upgrade_restore_screen(struct sessions_wire_reader *r, struct sessions_screen *s,
+STATUS enum status sessions_upgrade_restore_screen(struct vt_wire_reader *r, struct vt_screen *s,
                                                    struct error *err);
 void sessions_upgrade_save_layout(struct buf *w, const struct sessions_layout *l, sessions_cell_id lc);
 // A tree of at most 100 levels whose leaves are this tab's panes with no cell, each once.
-STATUS enum status sessions_upgrade_restore_layout(struct sessions_core *core, struct sessions_wire_reader *r,
+STATUS enum status sessions_upgrade_restore_layout(struct sessions_core *core, struct vt_wire_reader *r,
                                                    uint32_t tab, sessions_cell_id parent, uint32_t depth,
                                                    sessions_cell_id *out, struct error *err);
 // The side panel an older build kept for a client, read past (AGT-49): false if it doesn't read.
-bool sessions_upgrade_skip_panel(struct sessions_wire_reader *r);
+bool sessions_upgrade_skip_panel(struct vt_wire_reader *r);
 // Every table's bindings, then this build's defaults (upgrade_save_keys).
 void sessions_upgrade_save_keys(const struct sessions_core *core, struct buf *w);
 // This build's bindings replaced by the old server's; one still a default stays this build's
 // default, and a default new in this build is added (upgrade_restore_keys).
-STATUS enum status sessions_upgrade_restore_keys(struct sessions_core *core, struct sessions_wire_reader *r,
+STATUS enum status sessions_upgrade_restore_keys(struct sessions_core *core, struct vt_wire_reader *r,
                                                  struct error *err);
 // An action as the record carries it: a request's line, a handler's name, a sequence joined by " ; ".
 void sessions_upgrade_action_text(struct allocator *a, const struct sessions_action *action, struct buf *out);

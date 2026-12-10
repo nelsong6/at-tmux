@@ -10,7 +10,7 @@
 #include "platform.h"
 
 #include "sessions/keys.h"
-#include "sessions/map.h"
+#include "vt/map.h"
 
 struct sessions_core;
 struct sessions_item;
@@ -71,16 +71,16 @@ struct sessions_binding {
 struct sessions_key_table {
     struct buf name;
     // struct sessions_binding by key.
-    struct sessions_map bindings;
+    struct vt_map bindings;
     // This build's defaults, from which the move tells what a person set.
-    struct sessions_map defaults;
+    struct vt_map defaults;
 };
 
 // Every table, by name: entries { str name; struct sessions_key_table *table; }, the name the
 // table's own.
 struct sessions_key_tables {
     struct allocator *a;
-    struct sessions_map tables;
+    struct vt_map tables;
 };
 
 struct sessions_key_table_entry {

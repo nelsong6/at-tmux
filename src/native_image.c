@@ -6,7 +6,7 @@
 
 #include <stdckdint.h>
 
-#include "sessions/image_sixel.h"
+#include "vt/image_sixel.h"
 
 // Most a stored picture may be: a 4096-pixel square of RGBA, as a kitty transmission.
 #define NATIVE_IMAGE_LIMIT (4096ULL * 4096ULL * 4ULL)
@@ -176,7 +176,7 @@ bool sessions_native_image_cut(struct allocator *a, const struct sessions_native
     out->height = ph;
     out->bpp = im->bpp;
     const uint8_t *px = (const uint8_t *)out->pixels.ptr;
-    if (!sessions_sixel_from_pixels(a, px, out->pixels.len, pw, ph, im->bpp, cw, ch, &out->sixel)) {
+    if (!vt_sixel_from_pixels(a, px, out->pixels.len, pw, ph, im->bpp, cw, ch, &out->sixel)) {
         buf_drop(&out->pixels);
         return false;
     }

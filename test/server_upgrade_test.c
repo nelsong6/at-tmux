@@ -6,7 +6,7 @@
 #include "command_world.h"
 #include "sessions/client.h"
 #include "sessions/environment.h"
-#include "sessions/screen.h"
+#include "vt/screen.h"
 #include "sessions/key_bindings.h"
 #include "sessions/keys.h"
 #include "sessions/parse.h"
@@ -17,8 +17,8 @@
 #include <platform/ipc.h>
 #include <platform/reactor.h>
 
-static struct sessions_wire_reader reader_of(const struct buf *b) {
-    return sessions_wire_reader_init(buf_str(b));
+static struct vt_wire_reader reader_of(const struct buf *b) {
+    return vt_wire_reader_init(buf_str(b));
 }
 
 TEST(environments_round_trip_and_clear) {
@@ -34,16 +34,16 @@ TEST(environments_round_trip_and_clear) {
     // A name with no value clears it.
     struct buf o;
     buf_init(&o, a);
-    sessions_wire_put_u32(&o, 1);
+    vt_wire_put_u32(&o, 1);
     str c = STR("C");
-    sessions_wire_put_str(&o, &c);
-    sessions_wire_put_str(&o, nullptr);
-    sessions_wire_put_u32(&o, 0);
+    vt_wire_put_str(&o, &c);
+    vt_wire_put_str(&o, nullptr);
+    vt_wire_put_u32(&o, 0);
     struct buf w2;
     buf_init(&w2, a);
-    sessions_wire_put_obj(&w2, &o);
+    vt_wire_put_obj(&w2, &o);
     struct error err;
-    struct sessions_wire_reader r = reader_of(&w2);
+    struct vt_wire_reader r = reader_of(&w2);
     CHECK(sessions_upgrade_restore_environ(&r, back, &err) == status_ok);
     const struct sessions_environment_entry *e = sessions_environment_find(back, STR("C"));
     CHECK(e == nullptr || !e->has_value);
@@ -103,17 +103,17 @@ TEST(wait_statuses_as_the_c) {
 
 TEST(palettes_round_trip) {
     struct allocator *a = alloc_heap();
-    struct sessions_colour_palette p;
-    sessions_colour_palette_init(&p, a);
+    struct vt_colour_palette p;
+    vt_colour_palette_init(&p, a);
     p.fg = 3;
     p.bg = -1;
     struct buf w;
     buf_init(&w, a);
     sessions_upgrade_save_palette(&w, &p);
-    struct sessions_colour_palette q;
-    sessions_colour_palette_init(&q, a);
+    struct vt_colour_palette q;
+    vt_colour_palette_init(&q, a);
     struct error err;
-    struct sessions_wire_reader r = reader_of(&w);
+    struct vt_wire_reader r = reader_of(&w);
     CHECK(sessions_upgrade_restore_palette(&r, &q, &err) == status_ok);
     CHECK_EQ(q.fg, 3);
     CHECK_EQ(q.bg, -1);
@@ -133,8 +133,8 @@ TEST(palettes_round_trip) {
         CHECK_EQ(q.palette[255], 0x01000000 | 0x123456);
     }
     buf_drop(&w);
-    sessions_colour_palette_drop(&q);
-    sessions_colour_palette_drop(&p);
+    vt_colour_palette_drop(&q);
+    vt_colour_palette_drop(&p);
 }
 
 // upgrade/tests.rs's record().
@@ -181,9 +181,9 @@ TEST(client_records_round_trip) {
     sessions_client_record_write(&rec, &w);
     struct sessions_client_record back;
     sessions_client_record_init(&back, alloc_heap());
-    struct sessions_wire_reader r = reader_of(&w);
+    struct vt_wire_reader r = reader_of(&w);
     CHECK(sessions_client_record_read(&r, &back));
-    CHECK_EQ(sessions_wire_left(&r), 0);
+    CHECK_EQ(vt_wire_left(&r), 0);
     // Only one platform's connection fields are written.
 #ifdef _WIN32
     CHECK_STR_EQ(buf_str(&back.peer), buf_str(&rec.peer));
@@ -238,7 +238,7 @@ TEST(a_control_clients_record_is_refused) {
     sessions_client_record_write(&rec, &w);
     struct sessions_client_record back;
     sessions_client_record_init(&back, alloc_heap());
-    struct sessions_wire_reader r = reader_of(&w);
+    struct vt_wire_reader r = reader_of(&w);
     CHECK(!sessions_client_record_read(&r, &back));
     sessions_client_record_drop(&back);
     sessions_client_record_drop(&rec);
@@ -248,35 +248,35 @@ TEST(a_control_clients_record_is_refused) {
 TEST(an_old_side_panel_is_read_past) {
     struct buf w;
     buf_init(&w, alloc_heap());
-    sessions_wire_put_u32(&w, 1);
+    vt_wire_put_u32(&w, 1);
     for (uint32_t v = 1; v <= 5; v++) {
-        sessions_wire_put_u32(&w, v);
+        vt_wire_put_u32(&w, v);
     }
     str gen = STR("gen");
     str item = STR("item");
     str enter = STR("Enter");
     str cmd = STR("cmd");
     str name = STR("name");
-    sessions_wire_put_str(&w, &gen);
-    sessions_wire_put_str(&w, nullptr);
-    sessions_wire_put_u32(&w, 2);
+    vt_wire_put_str(&w, &gen);
+    vt_wire_put_str(&w, nullptr);
+    vt_wire_put_u32(&w, 2);
     for (size_t i = 0; i < 2; i++) {
         bool has_key = i == 0;
-        sessions_wire_put_str(&w, &item);
-        sessions_wire_put_u32(&w, has_key ? 1u : 0u);
+        vt_wire_put_str(&w, &item);
+        vt_wire_put_u32(&w, has_key ? 1u : 0u);
         if (has_key) {
-            sessions_wire_put_str(&w, &enter);
-            sessions_wire_put_u64(&w, 0);
+            vt_wire_put_str(&w, &enter);
+            vt_wire_put_u64(&w, 0);
         }
-        sessions_wire_put_str(&w, &cmd);
-        sessions_wire_put_str(&w, &name);
+        vt_wire_put_str(&w, &cmd);
+        vt_wire_put_str(&w, &name);
     }
-    sessions_wire_put_u32(&w, 0xabcd);
-    struct sessions_wire_reader r = reader_of(&w);
+    vt_wire_put_u32(&w, 0xabcd);
+    struct vt_wire_reader r = reader_of(&w);
     CHECK(sessions_upgrade_skip_panel(&r));
-    CHECK_EQ(sessions_wire_get_u32(&r), 0xabcd);
+    CHECK_EQ(vt_wire_get_u32(&r), 0xabcd);
     // None written: nothing read.
-    r = sessions_wire_reader_init(STR(""));
+    r = vt_wire_reader_init(STR(""));
     CHECK(sessions_upgrade_skip_panel(&r));
     buf_drop(&w);
 }
@@ -324,10 +324,10 @@ TEST(busy_clients_in_the_cs_order) {
 
 TEST(screens_round_trip) {
     struct allocator *a = alloc_heap();
-    struct sessions_screen s;
-    sessions_screen_init(&s, a, 10, 3, 100);
-    (void)sessions_screen_set_title(&s, STR("a title"));
-    sessions_screen_set_path(&s, STR("/p"));
+    struct vt_screen s;
+    vt_screen_init(&s, a, 10, 3, 100);
+    (void)vt_screen_set_title(&s, STR("a title"));
+    vt_screen_set_path(&s, STR("/p"));
     s.cx = 4;
     s.cy = 2;
     s.saved_cx = 1;
@@ -338,10 +338,10 @@ TEST(screens_round_trip) {
     struct buf w;
     buf_init(&w, a);
     sessions_upgrade_save_screen(&w, &s);
-    struct sessions_screen back;
-    sessions_screen_init(&back, a, 10, 3, 0);
+    struct vt_screen back;
+    vt_screen_init(&back, a, 10, 3, 0);
     struct error err;
-    struct sessions_wire_reader r = reader_of(&w);
+    struct vt_wire_reader r = reader_of(&w);
     CHECK(sessions_upgrade_restore_screen(&r, &back, &err) == status_ok);
     CHECK_STR_EQ(buf_str(&back.title), STR("a title"));
     CHECK(back.has_path);
@@ -356,14 +356,14 @@ TEST(screens_round_trip) {
     s.cy = 3;
     buf_clear(&w);
     sessions_upgrade_save_screen(&w, &s);
-    struct sessions_screen past;
-    sessions_screen_init(&past, a, 10, 3, 0);
+    struct vt_screen past;
+    vt_screen_init(&past, a, 10, 3, 0);
     r = reader_of(&w);
     CHECK(sessions_upgrade_restore_screen(&r, &past, &err) != status_ok);
     CHECK(r.error);
-    sessions_screen_drop(&past);
-    sessions_screen_drop(&back);
-    sessions_screen_drop(&s);
+    vt_screen_drop(&past);
+    vt_screen_drop(&back);
+    vt_screen_drop(&s);
     buf_drop(&w);
 }
 
@@ -400,7 +400,7 @@ TEST(layouts_round_trip_and_refuse_a_stranger) {
         sessions_core_pane(core, panes[i])->layout_cell = SESSIONS_NO_CELL;
     }
     struct error err;
-    struct sessions_wire_reader r = reader_of(&w);
+    struct vt_wire_reader r = reader_of(&w);
     sessions_cell_id back = SESSIONS_NO_CELL;
     CHECK(sessions_upgrade_restore_layout(core, &r, t, SESSIONS_NO_CELL, 0, &back, &err) == status_ok);
     const struct sessions_layout_cell *b = sessions_layout_get(&tab->layout, back);
@@ -418,7 +418,7 @@ TEST(layouts_round_trip_and_refuse_a_stranger) {
     buf_clear(&w);
     uint32_t stranger[7] = {2, 10, 10, 0, 0, 99, 0};
     for (size_t i = 0; i < 7; i++) {
-        sessions_wire_put_u32(&w, stranger[i]);
+        vt_wire_put_u32(&w, stranger[i]);
     }
     r = reader_of(&w);
     CHECK(sessions_upgrade_restore_layout(core, &r, t, SESSIONS_NO_CELL, 0, &back, &err) != status_ok);
@@ -461,7 +461,7 @@ static void bind_default(struct sessions_core *core, platform_key_code key, uint
     struct sessions_key_table *t = sessions_key_bindings_table(core, STR("root"), false);
     const struct sessions_binding *b = sessions_key_bindings_get(core, STR("root"), key);
     bool added = false;
-    struct sessions_binding *d = sessions_map_put(&t->defaults, &key, &added);
+    struct sessions_binding *d = vt_map_put(&t->defaults, &key, &added);
     if (!added) {
         sessions_action_drop(core->a, &d->action);
         buf_drop(&d->note);
@@ -497,7 +497,7 @@ TEST(bindings_carry_and_defaults_stay_defaults) {
     bind_default(next, k1, 1);
     bind_default(next, k3, 3);
     struct error err;
-    struct sessions_wire_reader r = reader_of(&w);
+    struct vt_wire_reader r = reader_of(&w);
     CHECK(sessions_upgrade_restore_keys(next, &r, &err) == status_ok);
     struct buf got;
     struct buf want;
@@ -571,7 +571,7 @@ static bool connected_client(struct sessions_core *core, const char *name, struc
             sessions_server_accept(core, platform_input_take_connection(&in));
             platform_listener_connection_handled(*listener);
             platform_reactor_cancel_timer(core->reactor, TEST_DEADLINE);
-            const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, 0);
+            const struct sessions_core_client_entry *e = vt_map_at(&core->clients, 0);
             *client = e->id;
             return true;
         }
@@ -583,7 +583,7 @@ static bool connected_client(struct sessions_core *core, const char *name, struc
 // The old build's client gone (the record's connection is a copy of its own).
 static void client_gone(struct sessions_core *core, uint32_t client) {
     struct sessions_core_client_entry e;
-    if (sessions_map_remove(&core->clients, &client, &e)) {
+    if (vt_map_remove(&core->clients, &client, &e)) {
         sessions_client_free(core, e.client);
     }
 }
@@ -624,7 +624,7 @@ TEST(a_client_is_recorded_and_made_again_on_its_connection) {
     cl->tty->ypixel = 20;
     cl->tty->fg = -1;
     cl->tty->bg = 0x101010;
-    cl->theme = SESSIONS_THEME_DARK;
+    cl->theme = VT_THEME_DARK;
     core->restore->handover.child = (struct sessions_handover_child){.has_pid = true, .pid = platform_process_id()};
     struct sessions_client_record rec;
     sessions_client_record_init(&rec, core->a);
@@ -647,7 +647,7 @@ TEST(a_client_is_recorded_and_made_again_on_its_connection) {
 
     struct sessions_client_record back;
     sessions_client_record_init(&back, core->a);
-    struct sessions_wire_reader r = reader_of(&w);
+    struct vt_wire_reader r = reader_of(&w);
     CHECK(sessions_client_record_read(&r, &back));
     uint32_t c = 0;
     CHECK(sessions_upgrade_client_from_record(core, &back, &c, &err) == status_ok);
@@ -669,7 +669,7 @@ TEST(a_client_is_recorded_and_made_again_on_its_connection) {
             CHECK(((uint32_t)cl->tty->flags & (uint32_t)SESSIONS_TTYF_INHERITED) != 0);
             CHECK(cl->tty->fg == -1 && cl->tty->bg == 0x101010);
         }
-        CHECK(cl->theme == SESSIONS_THEME_DARK);
+        CHECK(cl->theme == VT_THEME_DARK);
     }
 
     // It reads its connection again, under its number.
@@ -739,11 +739,11 @@ TEST(a_client_with_its_own_terminal_descriptor_fails_the_move) {
     sessions_client_record_drop(&rec);
     struct sessions_client_record back;
     sessions_client_record_init(&back, core->a);
-    struct sessions_wire_reader r = reader_of(&w);
+    struct vt_wire_reader r = reader_of(&w);
     CHECK(sessions_client_record_read(&r, &back));
     uint32_t c = 0;
     CHECK(sessions_upgrade_client_from_record(core, &back, &c, &err) != status_ok);
-    CHECK_EQ(sessions_map_count(&core->clients), 0);
+    CHECK_EQ(vt_map_count(&core->clients), 0);
     sessions_client_record_drop(&back);
     buf_drop(&w);
     platform_stream_close(&far);

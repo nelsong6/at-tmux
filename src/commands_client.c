@@ -89,8 +89,8 @@ static void client_cmd_detach_or_exec(struct sessions_core *core, uint32_t c, co
 static struct sessions_id_list client_cmd_on(const struct sessions_core *core, bool has_s, uint32_t s,
                                              uint32_t all_but) {
     struct sessions_id_list out = {0};
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         bool take = has_s ? e->client->has_session && e->client->session == s
                           : e->client->has_session && e->id != all_but;
         if (take) {
@@ -391,7 +391,7 @@ static enum sessions_cmd_result client_cmd_refresh_pan(struct sessions_core *cor
     if (r->has_adjustment) {
         int64_t n;
         struct error err;
-        if (sessions_strtonum(r->adjustment, 1, INT32_MAX, &n, &err) != status_ok) {
+        if (vt_strtonum(r->adjustment, 1, INT32_MAX, &n, &err) != status_ok) {
             sessions_item_errorf(item, "adjustment %.*s", (int)error_text(&err).len, error_text(&err).ptr);
             return SESSIONS_CMD_ERROR;
         }

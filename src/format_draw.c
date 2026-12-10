@@ -10,8 +10,8 @@
 #include "sessions/format_draw.h"
 
 #include "sessions/format.h"
-#include "sessions/screen.h"
-#include "sessions/utf8.h"
+#include "vt/screen.h"
+#include "vt/utf8.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -103,7 +103,7 @@ static uint32_t format_draw_width_of(struct format_draw_char c) {
     if (!c.valid) {
         return 0;
     }
-    return sessions_utf8_codepoint_width(c.cp);
+    return vt_utf8_codepoint_width(c.cp);
 }
 
 // Past a #[...] style starting at i: false for one with no closing ].
@@ -276,7 +276,7 @@ static uint32_t format_draw_cstr_width(str s) {
         if (c.ascii) {
             w += c.cp > 0x1f && c.cp != 0x7f ? 1 : 0;
         } else if (c.valid) {
-            w += sessions_utf8_codepoint_width(c.cp);
+            w += vt_utf8_codepoint_width(c.cp);
         }
         i += c.len;
     }
@@ -434,8 +434,8 @@ static void format_draw_update_ranges(struct format_draw_frs *frs, uint32_t s, u
 
 // The screen drawn on and where format_draw started on it (octx, ocx, ocy).
 struct format_draw_out {
-    struct sessions_screen_write *w;
-    struct sessions_write_target *h;
+    struct vt_screen_write *w;
+    struct vt_write_target *h;
     uint32_t ocx;
     uint32_t ocy;
 };
@@ -444,21 +444,21 @@ struct format_draw_out {
 // wrapped below zero is a huge one, which the move clamps, as the C's int does.
 static void format_draw_move_to(struct format_draw_out *o, uint32_t offset) {
     uint32_t px = o->ocx + offset;
-    sessions_screen_write_cursor_move(o->w, o->h, (int32_t)px, (int32_t)o->ocy, false);
+    vt_screen_write_cursor_move(o->w, o->h, (int32_t)px, (int32_t)o->ocy, false);
 }
 
 // Draws part of a screen (format_draw_put): offset is how far from where drawing started, start
 // and width how much of the screen to copy.
-static void format_draw_put(struct format_draw_out *o, const struct sessions_screen *scr, uint32_t s,
+static void format_draw_put(struct format_draw_out *o, const struct vt_screen *scr, uint32_t s,
                             struct format_draw_frs *frs, uint32_t offset, uint32_t start, uint32_t width) {
     format_draw_move_to(o, offset);
-    sessions_screen_write_fast_copy(o->w, o->h, &scr[s], start, 0, width, 1);
+    vt_screen_write_fast_copy(o->w, o->h, &scr[s], start, 0, width, 1);
     format_draw_update_ranges(frs, s, offset, start, width);
 }
 
 // Draws the list (format_draw_put_list): all of it if it fits, otherwise the part around its focus,
 // with a marker on each side where it is cut.
-static void format_draw_put_list(struct format_draw_out *o, const struct sessions_screen *scr, uint32_t list,
+static void format_draw_put_list(struct format_draw_out *o, const struct vt_screen *scr, uint32_t list,
                                  struct format_draw_frs *frs, uint32_t offset, uint32_t width, int32_t focus_start,
                                  int32_t focus_end) {
     uint32_t list_cx = scr[list].cx;
@@ -481,14 +481,14 @@ static void format_draw_put_list(struct format_draw_out *o, const struct session
     uint32_t right_cx = scr[FORMAT_DRAW_LIST_RIGHT].cx;
     if (start != 0 && width > left_cx) {
         format_draw_move_to(o, offset);
-        sessions_screen_write_fast_copy(o->w, o->h, &scr[FORMAT_DRAW_LIST_LEFT], 0, 0, left_cx, 1);
+        vt_screen_write_fast_copy(o->w, o->h, &scr[FORMAT_DRAW_LIST_LEFT], 0, 0, left_cx, 1);
         offset += left_cx;
         start += left_cx;
         width -= left_cx;
     }
     if (start + width < list_cx && width > right_cx) {
         format_draw_move_to(o, offset + width - right_cx);
-        sessions_screen_write_fast_copy(o->w, o->h, &scr[FORMAT_DRAW_LIST_RIGHT], 0, 0, right_cx, 1);
+        vt_screen_write_fast_copy(o->w, o->h, &scr[FORMAT_DRAW_LIST_RIGHT], 0, 0, right_cx, 1);
         width -= right_cx;
     }
 
@@ -498,12 +498,12 @@ static void format_draw_put_list(struct format_draw_out *o, const struct session
 // Copies the first width columns of screen src to screen dst's cursor, as a write of its own
 // (screen_write_start, screen_write_fast_copy, screen_write_stop). The copy leaves the cursor where
 // it was, so what it adds is past the screen's width as later read: the C's behaviour, kept.
-static void format_draw_copy_into(struct sessions_screen *scr, uint32_t dst, uint32_t src, uint32_t width) {
-    struct sessions_write_target h = {.screen = &scr[dst], .ops = nullptr, .self = nullptr};
-    struct sessions_screen_write w;
-    sessions_screen_write_start(&w, &h);
-    sessions_screen_write_fast_copy(&w, &h, &scr[src], 0, 0, width, 1);
-    sessions_screen_write_stop(&w, &h);
+static void format_draw_copy_into(struct vt_screen *scr, uint32_t dst, uint32_t src, uint32_t width) {
+    struct vt_write_target h = {.screen = &scr[dst], .ops = nullptr, .self = nullptr};
+    struct vt_screen_write w;
+    vt_screen_write_start(&w, &h);
+    vt_screen_write_fast_copy(&w, &h, &scr[src], 0, 0, width, 1);
+    vt_screen_write_stop(&w, &h);
 }
 
 // The parts' widths, trimmed to fit.
@@ -516,7 +516,7 @@ struct format_draw_widths {
     uint32_t after;
 };
 
-static struct format_draw_widths format_draw_widths_of(const struct sessions_screen *scr, uint32_t list) {
+static struct format_draw_widths format_draw_widths_of(const struct vt_screen *scr, uint32_t list) {
     return (struct format_draw_widths){
         .left = scr[FORMAT_DRAW_LEFT].cx,
         .centre = scr[FORMAT_DRAW_CENTRE].cx,
@@ -533,7 +533,7 @@ static uint32_t format_draw_widths_total(const struct format_draw_widths *w) {
 
 // Draws with no list (format_draw_none), keeping as much of the left and right as possible at the
 // expense of the centre.
-static void format_draw_none(struct format_draw_out *o, const struct sessions_screen *scr, uint32_t available,
+static void format_draw_none(struct format_draw_out *o, const struct vt_screen *scr, uint32_t available,
                              struct format_draw_frs *frs) {
     uint32_t wl = scr[FORMAT_DRAW_LEFT].cx;
     uint32_t wc = scr[FORMAT_DRAW_CENTRE].cx;
@@ -566,7 +566,7 @@ static void format_draw_none(struct format_draw_out *o, const struct sessions_sc
 }
 
 // Draws with the list on the left (format_draw_left).
-static void format_draw_left(struct format_draw_out *o, struct sessions_screen *scr, uint32_t available,
+static void format_draw_left(struct format_draw_out *o, struct vt_screen *scr, uint32_t available,
                              uint32_t list, int32_t focus_start, int32_t focus_end, struct format_draw_frs *frs) {
     struct format_draw_widths w = format_draw_widths_of(scr, list);
 
@@ -616,7 +616,7 @@ static void format_draw_left(struct format_draw_out *o, struct sessions_screen *
 }
 
 // Draws with the list in the centre (format_draw_centre).
-static void format_draw_centre(struct format_draw_out *o, struct sessions_screen *scr, uint32_t available,
+static void format_draw_centre(struct format_draw_out *o, struct vt_screen *scr, uint32_t available,
                                uint32_t list, int32_t focus_start, int32_t focus_end, struct format_draw_frs *frs) {
     struct format_draw_widths w = format_draw_widths_of(scr, list);
 
@@ -665,7 +665,7 @@ static void format_draw_centre(struct format_draw_out *o, struct sessions_screen
 }
 
 // Draws with the list on the right (format_draw_right).
-static void format_draw_right(struct format_draw_out *o, struct sessions_screen *scr, uint32_t available,
+static void format_draw_right(struct format_draw_out *o, struct vt_screen *scr, uint32_t available,
                               uint32_t list, int32_t focus_start, int32_t focus_end, struct format_draw_frs *frs) {
     struct format_draw_widths w = format_draw_widths_of(scr, list);
 
@@ -714,7 +714,7 @@ static void format_draw_right(struct format_draw_out *o, struct sessions_screen 
 }
 
 // Draws with the list in the centre of all the space (format_draw_absolute_centre).
-static void format_draw_absolute_centre(struct format_draw_out *o, struct sessions_screen *scr, uint32_t available,
+static void format_draw_absolute_centre(struct format_draw_out *o, struct vt_screen *scr, uint32_t available,
                                         uint32_t list, int32_t focus_start, int32_t focus_end,
                                         struct format_draw_frs *frs) {
     struct format_draw_widths w = format_draw_widths_of(scr, list);
@@ -823,7 +823,7 @@ static uint32_t format_draw_digits(uint32_t n) {
 // How wide a kept part of a list is with its markers (format_draw_focus_width): the left marker if
 // the list has entries before it, the right if it has entries after, each with the number of
 // windows on its side.
-static uint32_t format_draw_focus_width(const struct sessions_screen *scr, uint32_t start, uint32_t end,
+static uint32_t format_draw_focus_width(const struct vt_screen *scr, uint32_t start, uint32_t end,
                                         uint32_t before, uint32_t after) {
     uint32_t width = end - start;
     if (start != 0 && scr[FORMAT_DRAW_LIST_LEFT].cx != 0) {
@@ -846,43 +846,43 @@ static uint32_t format_draw_focus_width(const struct sessions_screen *scr, uint3
 // number after and the right marker, each number in its marker's style. The markers are then part
 // of the focus screen, so they are emptied and drawn no second time. Returns where the kept part
 // starts.
-static uint32_t format_draw_focus_into(struct sessions_screen *scr, uint32_t start, uint32_t end, uint32_t before,
+static uint32_t format_draw_focus_into(struct vt_screen *scr, uint32_t start, uint32_t end, uint32_t before,
                                        uint32_t after, struct format_draw_frs *frs) {
     uint32_t width = end - start;
     uint32_t offset = 0;
     uint32_t left_cx = scr[FORMAT_DRAW_LIST_LEFT].cx;
     uint32_t right_cx = scr[FORMAT_DRAW_LIST_RIGHT].cx;
     uint32_t list_cx = scr[FORMAT_DRAW_LIST].cx;
-    struct sessions_grid_cell left_gc;
-    struct sessions_grid_cell right_gc;
-    sessions_grid_get_cell(&scr[FORMAT_DRAW_LIST_LEFT].grid, 0, 0, &left_gc);
-    sessions_grid_get_cell(&scr[FORMAT_DRAW_LIST_RIGHT].grid, 0, 0, &right_gc);
+    struct vt_grid_cell left_gc;
+    struct vt_grid_cell right_gc;
+    vt_grid_get_cell(&scr[FORMAT_DRAW_LIST_LEFT].grid, 0, 0, &left_gc);
+    vt_grid_get_cell(&scr[FORMAT_DRAW_LIST_RIGHT].grid, 0, 0, &right_gc);
 
-    struct sessions_screen *focus = &scr[FORMAT_DRAW_FOCUS];
-    struct sessions_write_target h = {.screen = focus, .ops = nullptr, .self = nullptr};
-    struct sessions_screen_write w;
+    struct vt_screen *focus = &scr[FORMAT_DRAW_FOCUS];
+    struct vt_write_target h = {.screen = focus, .ops = nullptr, .self = nullptr};
+    struct vt_screen_write w;
     char number[16];
-    sessions_screen_write_start(&w, &h);
+    vt_screen_write_start(&w, &h);
     if (start != 0 && left_cx != 0) {
-        sessions_screen_write_fast_copy(&w, &h, &scr[FORMAT_DRAW_LIST_LEFT], 0, 0, left_cx, 1);
-        sessions_screen_write_cursor_move(&w, &h, (int32_t)left_cx, 0, false);
+        vt_screen_write_fast_copy(&w, &h, &scr[FORMAT_DRAW_LIST_LEFT], 0, 0, left_cx, 1);
+        vt_screen_write_cursor_move(&w, &h, (int32_t)left_cx, 0, false);
         if (before != 0) {
             int n = snprintf(number, sizeof number, "%" PRIu32 " ", before);
-            sessions_screen_write_nputs(&w, &h, -1, &left_gc, str_slice(str_from(number), 0, (size_t)n));
+            vt_screen_write_nputs(&w, &h, -1, &left_gc, str_slice(str_from(number), 0, (size_t)n));
         }
         offset = focus->cx;
     }
-    sessions_screen_write_fast_copy(&w, &h, &scr[FORMAT_DRAW_LIST], start, 0, width, 1);
-    sessions_screen_write_cursor_move(&w, &h, (int32_t)(offset + width), 0, false);
+    vt_screen_write_fast_copy(&w, &h, &scr[FORMAT_DRAW_LIST], start, 0, width, 1);
+    vt_screen_write_cursor_move(&w, &h, (int32_t)(offset + width), 0, false);
     if (end < list_cx && right_cx != 0) {
         if (after != 0) {
             int n = snprintf(number, sizeof number, " %" PRIu32, after);
-            sessions_screen_write_nputs(&w, &h, -1, &right_gc, str_slice(str_from(number), 0, (size_t)n));
+            vt_screen_write_nputs(&w, &h, -1, &right_gc, str_slice(str_from(number), 0, (size_t)n));
         }
-        sessions_screen_write_fast_copy(&w, &h, &scr[FORMAT_DRAW_LIST_RIGHT], 0, 0, right_cx, 1);
-        sessions_screen_write_cursor_move(&w, &h, (int32_t)(focus->cx + right_cx), 0, false);
+        vt_screen_write_fast_copy(&w, &h, &scr[FORMAT_DRAW_LIST_RIGHT], 0, 0, right_cx, 1);
+        vt_screen_write_cursor_move(&w, &h, (int32_t)(focus->cx + right_cx), 0, false);
     }
-    sessions_screen_write_stop(&w, &h);
+    vt_screen_write_stop(&w, &h);
     scr[FORMAT_DRAW_LIST_LEFT].cx = 0;
     scr[FORMAT_DRAW_LIST_RIGHT].cx = 0;
 
@@ -898,7 +898,7 @@ static uint32_t format_draw_focus_into(struct sessions_screen *scr, uint32_t sta
 // What walking the text built: the screens, the ranges, the list's place, kind and focus, and the
 // fill colour.
 struct format_draw_walked {
-    struct sessions_screen scr[FORMAT_DRAW_TOTAL];
+    struct vt_screen scr[FORMAT_DRAW_TOTAL];
     struct format_draw_frs frs;
     enum sessions_style_align list_align;
     enum sessions_style_list list_kind;
@@ -908,43 +908,43 @@ struct format_draw_walked {
 };
 
 // Draws n of one character in a style (format_draw_many).
-static void format_draw_many(struct sessions_screen_write *w, struct sessions_write_target *h,
+static void format_draw_many(struct vt_screen_write *w, struct vt_write_target *h,
                              const struct sessions_style *sy, uint8_t ch, size_t n) {
-    struct sessions_grid_cell gc = sy->gc;
-    gc.data = sessions_utf8_one(ch);
+    struct vt_grid_cell gc = sy->gc;
+    gc.data = vt_utf8_one(ch);
     for (size_t k = 0; k < n; k++) {
-        sessions_screen_write_cell(w, h, &gc);
+        vt_screen_write_cell(w, h, &gc);
     }
 }
 
 static void format_draw_walked_drop(struct format_draw_walked *wk) {
     for (uint32_t i = 0; i < FORMAT_DRAW_TOTAL; i++) {
-        sessions_screen_drop(&wk->scr[i]);
+        vt_screen_drop(&wk->scr[i]);
     }
     format_draw_frs_drop(&wk->frs);
 }
 
 // Walks the text, writing each part to its screen and parsing styles as it goes; false (and nothing
 // kept) when a style has no closing ].
-static bool format_draw_walk(struct allocator *a, const struct sessions_grid_cell *base, str expanded,
+static bool format_draw_walk(struct allocator *a, const struct vt_grid_cell *base, str expanded,
                              bool want_ranges, struct format_draw_walked *wk) {
     // At least one column, so empty text still has its screens.
     uint32_t size = expanded.len > 1 ? (uint32_t)expanded.len : 1;
 
-    struct sessions_grid_cell base_default = *base;
-    struct sessions_grid_cell current_default = *base;
+    struct vt_grid_cell base_default = *base;
+    struct vt_grid_cell current_default = *base;
     struct sessions_style sy = sessions_style_from_cell(&current_default);
     wk->frs = (struct format_draw_frs){.a = a};
     bool has_fr = false;
     struct format_draw_range fr = {0};
 
-    struct sessions_write_target targets[FORMAT_DRAW_TOTAL];
-    struct sessions_screen_write ctx[FORMAT_DRAW_TOTAL];
+    struct vt_write_target targets[FORMAT_DRAW_TOTAL];
+    struct vt_screen_write ctx[FORMAT_DRAW_TOTAL];
     for (uint32_t i = 0; i < FORMAT_DRAW_TOTAL; i++) {
-        sessions_screen_init(&wk->scr[i], a, size, 1, 0);
-        targets[i] = (struct sessions_write_target){.screen = &wk->scr[i], .ops = nullptr, .self = nullptr};
-        sessions_screen_write_start(&ctx[i], &targets[i]);
-        sessions_screen_write_clear_end_of_line(&ctx[i], &targets[i], current_default.bg);
+        vt_screen_init(&wk->scr[i], a, size, 1, 0);
+        targets[i] = (struct vt_write_target){.screen = &wk->scr[i], .ops = nullptr, .self = nullptr};
+        vt_screen_write_start(&ctx[i], &targets[i]);
+        vt_screen_write_clear_end_of_line(&ctx[i], &targets[i], current_default.bg);
     }
 
     uint32_t current = FORMAT_DRAW_LEFT;
@@ -990,32 +990,32 @@ static bool format_draw_walk(struct allocator *a, const struct sessions_grid_cel
 
         // Not a style: a character.
         if (format_draw_at(expanded, cp) != '#' || format_draw_at(expanded, cp + 1) != '[' || sy.ignore) {
-            struct sessions_utf8_data ud = {0};
-            enum sessions_utf8_state more = sessions_utf8_open(&ud, format_draw_at(expanded, cp));
-            if (more == SESSIONS_UTF8_MORE) {
+            struct vt_utf8_data ud = {0};
+            enum vt_utf8_state more = vt_utf8_open(&ud, format_draw_at(expanded, cp));
+            if (more == VT_UTF8_MORE) {
                 for (;;) {
                     cp++;
-                    if (format_draw_at(expanded, cp) == 0 || more != SESSIONS_UTF8_MORE) {
+                    if (format_draw_at(expanded, cp) == 0 || more != VT_UTF8_MORE) {
                         break;
                     }
-                    more = sessions_utf8_append(&ud, format_draw_at(expanded, cp));
+                    more = vt_utf8_append(&ud, format_draw_at(expanded, cp));
                 }
-                if (more != SESSIONS_UTF8_DONE) {
+                if (more != VT_UTF8_DONE) {
                     cp -= ud.have;
                 }
             }
-            if (more != SESSIONS_UTF8_DONE) {
+            if (more != VT_UTF8_DONE) {
                 // ASCII or not valid; nonprintable characters are left out.
                 uint8_t c = format_draw_at(expanded, cp);
                 cp++;
                 if (c < 0x20 || c > 0x7e) {
                     continue;
                 }
-                ud = sessions_utf8_one(c);
+                ud = vt_utf8_one(c);
             }
-            struct sessions_grid_cell gc = sy.gc;
+            struct vt_grid_cell gc = sy.gc;
             gc.data = ud;
-            sessions_screen_write_cell(&ctx[current], &targets[current], &gc);
+            vt_screen_write_cell(&ctx[current], &targets[current], &gc);
             continue;
         }
 
@@ -1138,7 +1138,7 @@ static bool format_draw_walk(struct allocator *a, const struct sessions_grid_cel
     }
 
     for (uint32_t i = 0; i < FORMAT_DRAW_TOTAL; i++) {
-        sessions_screen_write_stop(&ctx[i], &targets[i]);
+        vt_screen_write_stop(&ctx[i], &targets[i]);
     }
     if (!closed) {
         format_draw_walked_drop(wk);
@@ -1155,15 +1155,15 @@ static bool format_draw_walk(struct allocator *a, const struct sessions_grid_cel
 // Fills, keeps the part of a list that keeps only part of itself, and draws the screens in place;
 // the ranges are left where they landed.
 static void format_draw_arrange(struct format_draw_out *o, uint32_t available, struct format_draw_walked *wk) {
-    struct sessions_screen *scr = wk->scr;
+    struct vt_screen *scr = wk->scr;
     struct format_draw_frs *frs = &wk->frs;
 
     // Clear the available area.
     if (wk->fill != -1) {
-        struct sessions_grid_cell gc = sessions_grid_default_cell;
+        struct vt_grid_cell gc = vt_grid_default_cell;
         gc.bg = wk->fill;
         for (uint32_t k = 0; k < available; k++) {
-            sessions_screen_write_putc(o->w, o->h, &gc, ' ');
+            vt_screen_write_putc(o->w, o->h, &gc, ' ');
         }
     }
 
@@ -1216,8 +1216,8 @@ static void format_draw_arrange(struct format_draw_out *o, uint32_t available, s
     }
 }
 
-void sessions_format_draw_text(struct allocator *a, struct sessions_screen_write *w, struct sessions_write_target *h,
-                               const struct sessions_grid_cell *base, uint32_t available, str expanded,
+void sessions_format_draw_text(struct allocator *a, struct vt_screen_write *w, struct vt_write_target *h,
+                               const struct vt_grid_cell *base, uint32_t available, str expanded,
                                struct sessions_style_ranges *ranges) {
     struct format_draw_out o = {.w = w, .h = h, .ocx = h->screen->cx, .ocy = h->screen->cy};
     struct format_draw_walked *wk = ALLOC(a, struct format_draw_walked, 1);
@@ -1242,5 +1242,5 @@ void sessions_format_draw_text(struct allocator *a, struct sessions_screen_write
     ALLOC_DROP(a, wk, 1);
 
     // Back to where the cursor was.
-    sessions_screen_write_cursor_move(w, h, (int32_t)o.ocx, (int32_t)o.ocy, false);
+    vt_screen_write_cursor_move(w, h, (int32_t)o.ocx, (int32_t)o.ocy, false);
 }

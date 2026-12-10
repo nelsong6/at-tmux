@@ -10,7 +10,7 @@
 #include "sessions/core.h"
 #include "sessions/ids.h"
 #include "sessions/resize.h"
-#include "sessions/screen.h"
+#include "vt/screen.h"
 #include "sessions/server.h"
 #include "platform/core.h"
 
@@ -21,12 +21,12 @@ static void tty_fresh(struct sessions_tty *t, struct allocator *a, uint32_t clie
     *t = (struct sessions_tty){
         .a = a,
         .client = client,
-        .cstyle = SESSIONS_SCREEN_CURSOR_DEFAULT,
+        .cstyle = VT_SCREEN_CURSOR_DEFAULT,
         .ccolour = -1,
         .fg = -1,
         .bg = -1,
-        .cell = sessions_grid_default_cell,
-        .last_cell = sessions_grid_default_cell,
+        .cell = vt_grid_default_cell,
+        .last_cell = vt_grid_default_cell,
         .verase = 0x7f,
     };
     buf_init(&t->input, a);

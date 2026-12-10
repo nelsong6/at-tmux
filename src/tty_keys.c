@@ -11,7 +11,7 @@
 
 #include "sessions/client.h"
 #include "sessions/client_input.h"
-#include "sessions/colour.h"
+#include "vt/colour.h"
 #include "sessions/core.h"
 #include "sessions/input.h"
 #include "sessions/keys.h"
@@ -26,7 +26,7 @@
 #include "sessions/session.h"
 #include "sessions/tab.h"
 #include "sessions/term.h"
-#include "sessions/utf8.h"
+#include "vt/utf8.h"
 
 #include <inttypes.h>
 #include <string.h>
@@ -682,21 +682,21 @@ int32_t sessions_tty_keys_next1(const struct sessions_tty *tty, str name, str bu
     }
 
     // Is this valid UTF-8?
-    struct sessions_utf8_data ud = {};
-    if (sessions_utf8_open(&ud, tty_keys_at(buf, 0)) == SESSIONS_UTF8_MORE) {
+    struct vt_utf8_data ud = {};
+    if (vt_utf8_open(&ud, tty_keys_at(buf, 0)) == VT_UTF8_MORE) {
         *size = ud.size;
         if (buf.len < ud.size) {
             return expired ? -1 : 1;
         }
-        enum sessions_utf8_state more = SESSIONS_UTF8_MORE;
+        enum vt_utf8_state more = VT_UTF8_MORE;
         for (size_t i = 1; i < ud.size; i++) {
-            more = sessions_utf8_append(&ud, tty_keys_at(buf, i));
+            more = vt_utf8_append(&ud, tty_keys_at(buf, i));
         }
-        if (more != SESSIONS_UTF8_DONE) {
+        if (more != VT_UTF8_DONE) {
             return -1;
         }
-        sessions_utf8_char uc;
-        if (!sessions_utf8_from_data(&ud, &uc)) {
+        vt_utf8_char uc;
+        if (!vt_utf8_from_data(&ud, &uc)) {
             return -1;
         }
         sessions_log_debug("%.*s: UTF-8 key %.*s %#x", (int)name.len, name.ptr, (int)ud.size, (const char *)ud.data,
@@ -966,7 +966,7 @@ static enum sessions_tty_parse tty_keys_clipboard(struct sessions_core *core, ui
     }
     struct buf out;
     buf_init(&out, core->a);
-    if (!sessions_base64_decode(copy, outlen, &out)) {
+    if (!vt_base64_decode(copy, outlen, &out)) {
         buf_drop(&out);
         return SESSIONS_TTY_PARSE_YES;
     }
@@ -974,7 +974,7 @@ static enum sessions_tty_parse tty_keys_clipboard(struct sessions_core *core, ui
 
     // The reply to a pane that asked, if any.
     sessions_input_pane_request_reply(
-        core, client, &(struct sessions_input_reply){.kind = SESSIONS_INPUT_REQUEST_CLIPBOARD, .data = buf_str(&out)});
+        core, client, &(struct vt_input_reply){.kind = VT_INPUT_REQUEST_CLIPBOARD, .data = buf_str(&out)});
 
     // A buffer, if tmux asked.
     struct sessions_tty *t = tty_keys_tty(core, client);
@@ -1253,14 +1253,14 @@ enum sessions_tty_parse sessions_tty_keys_colours(struct sessions_tty *tty, str 
     if (tmp.len == 0 && *size == 6) {
         return SESSIONS_TTY_PARSE_YES;
     }
-    int32_t n = sessions_colour_parse_x11(tmp);
+    int32_t n = vt_colour_parse_x11(tmp);
     if (n == -1) {
         return SESSIONS_TTY_PARSE_YES;
     }
     struct buf shown;
     buf_init(&shown, tty == nullptr ? nullptr : tty->a);
     if (tty != nullptr && sessions_log_level() != 0) {
-        sessions_colour_tostring(&shown, n);
+        vt_colour_tostring(&shown, n);
     }
     const char *space = name.len == 0 ? "" : " ";
     if (which == '0') {
@@ -1299,13 +1299,13 @@ static enum sessions_tty_parse tty_keys_palette(struct sessions_core *core, uint
     if (idx > 255) {
         return SESSIONS_TTY_PARSE_NO;
     }
-    int32_t colour = sessions_colour_parse_x11(str_slice(tmp, used + 1, tmp.len - used - 1));
+    int32_t colour = vt_colour_parse_x11(str_slice(tmp, used + 1, tmp.len - used - 1));
     if (colour == -1) {
         return SESSIONS_TTY_PARSE_YES;
     }
     sessions_input_pane_request_reply(core, client,
-                                      &(struct sessions_input_reply){
-                                          .kind = SESSIONS_INPUT_REQUEST_PALETTE,
+                                      &(struct vt_input_reply){
+                                          .kind = VT_INPUT_REQUEST_PALETTE,
                                           .idx = (int32_t)idx,
                                           .colour = colour,
                                       });
@@ -1377,9 +1377,9 @@ enum sessions_tty_parse sessions_tty_keys_extended_key(const struct sessions_tty
         }
     } else if ((number & ~0x7fu) != 0) {
         // A UTF-32 codepoint into the internal form.
-        struct sessions_utf8_data ud = {};
-        sessions_utf8_char uc;
-        if (!sessions_utf8_from_codepoint(number, &ud) || !sessions_utf8_from_data(&ud, &uc)) {
+        struct vt_utf8_data ud = {};
+        vt_utf8_char uc;
+        if (!vt_utf8_from_codepoint(number, &ud) || !vt_utf8_from_data(&ud, &uc)) {
             return SESSIONS_TTY_PARSE_NO;
         }
         nkey = uc;

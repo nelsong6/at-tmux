@@ -10,8 +10,8 @@
 #include "sessions/format_time.h"
 #include "sessions/options.h"
 #include "sessions/pane.h"
-#include "sessions/screen.h"
-#include "sessions/screen_write.h"
+#include "vt/screen.h"
+#include "vt/screen_write.h"
 #include "sessions/status.h"
 
 // The large characters, five by five (window_clock_table): 0-9, :, A, P, M.
@@ -121,7 +121,7 @@ void sessions_clock_layout_drop(struct allocator *a, struct sessions_clock_layou
 // A pane's clock (struct window_clock_mode_data).
 struct clock_mode {
     uint32_t pane;
-    struct sessions_screen screen;
+    struct vt_screen screen;
     // The time last drawn.
     int64_t tim;
     // clock-mode-colour and clock-mode-style as last read.
@@ -163,27 +163,27 @@ static void clock_draw(struct clock_mode *c) {
     sessions_clock_text(&tm, c->style, &tim);
     uint32_t sx = c->screen.grid.sx;
     uint32_t sy = c->screen.grid.sy;
-    struct sessions_grid_cell gc = sessions_grid_default_cell;
-    gc.flags |= SESSIONS_GRID_FLAG_NOPALETTE;
+    struct vt_grid_cell gc = vt_grid_default_cell;
+    gc.flags |= VT_GRID_FLAG_NOPALETTE;
 
     struct sessions_clock_layout l;
     sessions_clock_layout(a, sx, sy, buf_str(&tim), &l);
-    struct sessions_screen_write w;
-    struct sessions_write_target h = {.screen = &c->screen, .ops = nullptr, .self = nullptr};
-    sessions_screen_write_start(&w, &h);
-    sessions_screen_write_clear_screen(&w, &h, 8);
+    struct vt_screen_write w;
+    struct vt_write_target h = {.screen = &c->screen, .ops = nullptr, .self = nullptr};
+    vt_screen_write_start(&w, &h);
+    vt_screen_write_clear_screen(&w, &h, 8);
     if (l.large) {
         gc.bg = c->colour;
         for (size_t i = 0; i < l.ncells; i++) {
-            sessions_screen_write_cursor_move(&w, &h, (int32_t)l.cells[i].x, (int32_t)l.cells[i].y, false);
-            sessions_screen_write_putc(&w, &h, &gc, ' ');
+            vt_screen_write_cursor_move(&w, &h, (int32_t)l.cells[i].x, (int32_t)l.cells[i].y, false);
+            vt_screen_write_putc(&w, &h, &gc, ' ');
         }
     } else if (l.has_small) {
-        sessions_screen_write_cursor_move(&w, &h, (int32_t)l.x, (int32_t)l.y, false);
+        vt_screen_write_cursor_move(&w, &h, (int32_t)l.x, (int32_t)l.y, false);
         gc.fg = c->colour;
-        sessions_screen_write_puts(&w, &h, &gc, buf_str(&tim));
+        vt_screen_write_puts(&w, &h, &gc, buf_str(&tim));
     }
-    sessions_screen_write_stop(&w, &h);
+    vt_screen_write_stop(&w, &h);
     sessions_clock_layout_drop(a, &l);
     buf_drop(&tim);
 }
@@ -197,18 +197,18 @@ static void clock_key(struct sessions_core *core, struct sessions_mode *mode, co
 
 static void clock_resize(struct sessions_mode *mode, uint32_t sx, uint32_t sy) {
     struct clock_mode *c = mode->data;
-    sessions_screen_resize(&c->screen, sx, sy, false);
+    vt_screen_resize(&c->screen, sx, sy, false);
     clock_draw(c);
 }
 
-static const struct sessions_screen *clock_screen(const struct sessions_mode *mode) {
+static const struct vt_screen *clock_screen(const struct sessions_mode *mode) {
     const struct clock_mode *c = mode->data;
     return &c->screen;
 }
 
 static void clock_free(struct sessions_mode *mode) {
     struct clock_mode *c = mode->data;
-    sessions_screen_drop(&c->screen);
+    vt_screen_drop(&c->screen);
     ALLOC_DROP(mode->a, c, 1);
 }
 
@@ -244,8 +244,8 @@ bool sessions_clock_mode_start(struct sessions_core *core, uint32_t pane) {
     }
     struct clock_mode *c = ALLOC_ZEROED(core->a, struct clock_mode, 1);
     c->pane = pane;
-    sessions_screen_init(&c->screen, core->a, p->base.grid.sx, p->base.grid.sy, 0);
-    c->screen.mode &= ~SESSIONS_MODE_CURSOR;
+    vt_screen_init(&c->screen, core->a, p->base.grid.sx, p->base.grid.sy, 0);
+    c->screen.mode &= ~VT_MODE_CURSOR;
     c->tim = sessions_time_now();
     clock_start_timer(core, pane);
     clock_read_options(core, c);

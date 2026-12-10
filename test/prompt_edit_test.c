@@ -504,12 +504,12 @@ TEST(vi_keys) {
 
 // The paste characters of data, as text in b.
 static str pasted(struct buf *b, str data) {
-    struct sessions_utf8_list l;
-    sessions_utf8_list_init(&l, alloc_heap());
+    struct vt_utf8_list l;
+    vt_utf8_list_init(&l, alloc_heap());
     sessions_prompt_paste_characters(data, &l);
     buf_clear(b);
-    sessions_utf8_tocstr(b, l.items, l.len);
-    sessions_utf8_list_drop(&l);
+    vt_utf8_tocstr(b, l.items, l.len);
+    vt_utf8_list_drop(&l);
     return buf_str(b);
 }
 

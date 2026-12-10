@@ -2,7 +2,7 @@
 // names and colours, rows, picks and the manual's descriptions.
 #include <ammon_test.h>
 
-#include "sessions/colour.h"
+#include "vt/colour.h"
 #include "sessions/commands.h"
 
 static bool templated(const char *template, const char *text, const char *want) {
@@ -78,8 +78,8 @@ TEST(styles_are_stripped_and_colours_are_sgr) {
     CHECK(stripped("#[unclosed", "#[unclosed"));
     CHECK(sgr(1, "\x1b[31mw\x1b[39m"));
     CHECK(sgr(92, "\x1b[92mw\x1b[39m"));
-    CHECK(sgr(208 | SESSIONS_COLOUR_FLAG_256, "\x1b[38;5;208mw\x1b[39m"));
-    CHECK(sgr(0x102030 | SESSIONS_COLOUR_FLAG_RGB, "\x1b[38;2;16;32;48mw\x1b[39m"));
+    CHECK(sgr(208 | VT_COLOUR_FLAG_256, "\x1b[38;5;208mw\x1b[39m"));
+    CHECK(sgr(0x102030 | VT_COLOUR_FLAG_RGB, "\x1b[38;2;16;32;48mw\x1b[39m"));
     CHECK(sgr(8, "w"));
 }
 

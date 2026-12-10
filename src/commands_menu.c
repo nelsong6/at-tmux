@@ -316,9 +316,9 @@ static bool menu_cmd_get_pos(const struct sessions_core *core, const struct sess
 
 // A border's lines from -b, by the option's choices; false (the item told why) for a bad one.
 bool sessions_menu_cmd_border_lines(const struct sessions_core *core, struct sessions_item *item, const char *option,
-                                  bool has, str value, enum sessions_box_lines *out) {
+                                  bool has, str value, enum vt_box_lines *out) {
     if (!has) {
-        *out = SESSIONS_BOX_LINES_DEFAULT;
+        *out = VT_BOX_LINES_DEFAULT;
         return true;
     }
     const struct sessions_option_entry *entry = sessions_options_table_find(core, str_from(option));
@@ -334,7 +334,7 @@ bool sessions_menu_cmd_border_lines(const struct sessions_core *core, struct ses
         return false;
     }
     // The choices in the table's order follow the default.
-    *out = (enum sessions_box_lines)(SESSIONS_BOX_LINES_SINGLE + n);
+    *out = (enum vt_box_lines)(VT_BOX_LINES_SINGLE + n);
     return true;
 }
 
@@ -411,7 +411,7 @@ static enum sessions_cmd_result menu_cmd_open(struct sessions_core *core, struct
         } else {
             int64_t n;
             struct error err;
-            if (sessions_strtonum(r->starting_choice, 0, UINT32_MAX, &n, &err) != status_ok) {
+            if (vt_strtonum(r->starting_choice, 0, UINT32_MAX, &n, &err) != status_ok) {
                 str why = error_text(&err);
                 sessions_item_errorf(item, "starting choice %.*s", (int)why.len, why.ptr);
                 return SESSIONS_CMD_ERROR;
@@ -443,7 +443,7 @@ static enum sessions_cmd_result menu_cmd_open(struct sessions_core *core, struct
         }
     }
     buf_drop(&why);
-    enum sessions_box_lines lines = SESSIONS_BOX_LINES_DEFAULT;
+    enum vt_box_lines lines = VT_BOX_LINES_DEFAULT;
     ok = ok && sessions_menu_cmd_border_lines(core, item, "menu-border-lines", r->has_border_lines, r->border_lines, &lines);
     if (!ok) {
         for (size_t i = 0; i < count; i++) {
@@ -540,7 +540,7 @@ int32_t sessions_popup_cmd_close_flags(enum lang_popup_close close, bool any_key
 
 static enum sessions_cmd_result menu_cmd_popup_modify(struct sessions_core *core, struct sessions_item *item,
                                                       const struct lang_popup_open *r, uint32_t tc,
-                                                      enum sessions_box_lines lines, str title, int32_t flags) {
+                                                      enum vt_box_lines lines, str title, int32_t flags) {
     (void)item;
     uint32_t f = (uint32_t)flags;
     (void)sessions_popup_modify(core, tc, &title, r->has_style ? &r->style : nullptr,
@@ -599,7 +599,7 @@ static enum sessions_cmd_result menu_cmd_popup(struct sessions_core *core, struc
         }
     }
 
-    enum sessions_box_lines lines = SESSIONS_BOX_LINES_NONE;
+    enum vt_box_lines lines = VT_BOX_LINES_NONE;
     if (!r->no_border &&
         !sessions_menu_cmd_border_lines(core, item, "popup-border-lines", r->has_border_lines, r->border_lines, &lines)) {
         return SESSIONS_CMD_ERROR;
@@ -752,7 +752,7 @@ struct menu_cmd_picker {
     uint32_t c;
     uint32_t tc;
     uint32_t s;
-    enum sessions_box_lines lines;
+    enum vt_box_lines lines;
     uint32_t px;
     uint32_t py;
     uint32_t sx;
@@ -925,7 +925,7 @@ static enum sessions_cmd_result menu_cmd_picker(struct sessions_core *core, stru
     if (r->has_width && !sessions_menu_cmd_size(item, "width", r->width, 3, tty_sx, &w)) {
         return SESSIONS_CMD_ERROR;
     }
-    enum sessions_box_lines lines;
+    enum vt_box_lines lines;
     if (!sessions_menu_cmd_border_lines(core, item, "popup-border-lines", r->has_border_lines, r->border_lines, &lines)) {
         return SESSIONS_CMD_ERROR;
     }

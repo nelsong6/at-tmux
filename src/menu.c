@@ -196,7 +196,7 @@ static void menu_start_at(struct sessions_menu_data *md, int32_t starting_choice
 
 bool sessions_menu_data_init(struct sessions_menu_data *md, struct sessions_menu *menu, uint32_t flags,
                              int32_t starting_choice, uint32_t px, uint32_t py, uint32_t sx, uint32_t sy,
-                             enum sessions_box_lines lines) {
+                             enum vt_box_lines lines) {
     uint32_t w = menu->width + 4;
     uint32_t h = (uint32_t)menu->count + 2;
     if (sx < w || sy < h) {
@@ -212,9 +212,9 @@ bool sessions_menu_data_init(struct sessions_menu_data *md, struct sessions_menu
     *md = (struct sessions_menu_data){
         .a = menu->a,
         .flags = flags,
-        .style_gc = sessions_grid_default_cell,
-        .border_style_gc = sessions_grid_default_cell,
-        .selected_style_gc = sessions_grid_default_cell,
+        .style_gc = vt_grid_default_cell,
+        .border_style_gc = vt_grid_default_cell,
+        .selected_style_gc = vt_grid_default_cell,
         .border_lines = lines,
         .px = px,
         .py = py,
@@ -232,7 +232,7 @@ void sessions_menu_data_drop(struct sessions_menu_data *md) {
         sessions_origin_drop(md->a, &md->origin);
     }
     if (md->has_screen) {
-        sessions_screen_drop(&md->screen);
+        vt_screen_drop(&md->screen);
     }
     sessions_menu_drop(&md->menu);
     if (md->cb_drop != nullptr) {
@@ -428,8 +428,8 @@ void sessions_menu_data_follow_resize(struct sessions_menu_data *md, uint32_t sx
 // style).
 static void menu_style(const struct sessions_core *core, struct sessions_place place, str name,
                        const struct sessions_format_tree *ft, bool has_custom, const struct buf *custom,
-                       struct sessions_grid_cell *gc) {
-    *gc = sessions_grid_default_cell;
+                       struct vt_grid_cell *gc) {
+    *gc = vt_grid_default_cell;
     struct sessions_style sy;
     if (sessions_options_string_to_style(core, place, name, ft, &sy)) {
         gc->fg = sy.gc.fg;
@@ -438,7 +438,7 @@ static void menu_style(const struct sessions_core *core, struct sessions_place p
         gc->attr |= sy.gc.attr;
     }
     if (has_custom) {
-        struct sessions_style own = sessions_style_from_cell(&sessions_grid_default_cell);
+        struct sessions_style own = sessions_style_from_cell(&vt_grid_default_cell);
         struct error err;
         if (sessions_style_parse(&own, gc, buf_str(custom), &err) == status_ok) {
             gc->fg = own.gc.fg;
@@ -537,8 +537,8 @@ static bool menu_mode(struct sessions_core *core, uint32_t client, void *data, u
 }
 
 // The format_draw the writer's box and menu titles call.
-static void menu_format_draw(void *arg, struct sessions_screen_write *w, struct sessions_write_target *h,
-                             const struct sessions_grid_cell *gc, uint32_t width, str text) {
+static void menu_format_draw(void *arg, struct vt_screen_write *w, struct vt_write_target *h,
+                             const struct vt_grid_cell *gc, uint32_t width, str text) {
     struct allocator *a = arg;
     sessions_format_draw_text(a, w, h, gc, width, text, nullptr);
 }
@@ -561,18 +561,18 @@ void sessions_menu_data_draw(struct sessions_core *core, uint32_t client, struct
     }
     str title = buf_str(&md->menu.title);
     const str *titlep = title.len != 0 ? &title : nullptr;
-    struct sessions_format_draw draw = {.draw = menu_format_draw, .arg = md->a};
+    struct vt_format_draw draw = {.draw = menu_format_draw, .arg = md->a};
 
-    struct sessions_screen_write wr;
-    struct sessions_write_target t = {.screen = &md->screen, .ops = nullptr, .self = nullptr};
-    sessions_screen_write_start(&wr, &t);
-    sessions_screen_write_clear_screen(&wr, &t, 8);
-    if (md->border_lines != SESSIONS_BOX_LINES_NONE) {
-        sessions_screen_write_box(&wr, &t, w, h, md->border_lines, &md->border_style_gc, titlep, &draw);
+    struct vt_screen_write wr;
+    struct vt_write_target t = {.screen = &md->screen, .ops = nullptr, .self = nullptr};
+    vt_screen_write_start(&wr, &t);
+    vt_screen_write_clear_screen(&wr, &t, 8);
+    if (md->border_lines != VT_BOX_LINES_NONE) {
+        vt_screen_write_box(&wr, &t, w, h, md->border_lines, &md->border_style_gc, titlep, &draw);
     }
-    sessions_screen_write_menu(&wr, &t, items, md->menu.count, md->menu.width, titlep, md->choice, md->border_lines,
+    vt_screen_write_menu(&wr, &t, items, md->menu.count, md->menu.width, titlep, md->choice, md->border_lines,
                                &md->style_gc, &md->border_style_gc, &md->selected_style_gc, &draw);
-    sessions_screen_write_stop(&wr, &t);
+    vt_screen_write_stop(&wr, &t);
     if (items != nullptr) {
         ALLOC_DROP(md->a, items, md->menu.count);
     }
@@ -583,7 +583,7 @@ void sessions_menu_data_draw(struct sessions_core *core, uint32_t client, struct
     }
     struct sessions_tty_src src = {.given = &md->screen};
     for (uint32_t i = 0; i < h; i++) {
-        sessions_ttyw_draw_line(&tw, src, 0, i, w, md->px, md->py + i, &sessions_grid_default_cell, nullptr);
+        sessions_ttyw_draw_line(&tw, src, 0, i, w, md->px, md->py + i, &vt_grid_default_cell, nullptr);
     }
 }
 
@@ -646,9 +646,9 @@ static const struct sessions_overlay_ops menu_overlay_ops = {
 };
 
 // The border lines a menu on the client takes: menu-border-lines of its current tab, for default.
-static enum sessions_box_lines menu_border_lines(const struct sessions_core *core, uint32_t client,
-                                                 enum sessions_box_lines lines) {
-    if (lines != SESSIONS_BOX_LINES_DEFAULT) {
+static enum vt_box_lines menu_border_lines(const struct sessions_core *core, uint32_t client,
+                                                 enum vt_box_lines lines) {
+    if (lines != VT_BOX_LINES_DEFAULT) {
         return lines;
     }
     const struct sessions_client *c = sessions_core_client(core, client);
@@ -663,27 +663,27 @@ static enum sessions_box_lines menu_border_lines(const struct sessions_core *cor
     struct sessions_place place = {SESSIONS_PLACE_TAB, tab};
     switch (sessions_options_get_number(core, place, STR("menu-border-lines"))) {
     case 0:
-        return SESSIONS_BOX_LINES_SINGLE;
+        return VT_BOX_LINES_SINGLE;
     case 1:
-        return SESSIONS_BOX_LINES_DOUBLE;
+        return VT_BOX_LINES_DOUBLE;
     case 2:
-        return SESSIONS_BOX_LINES_HEAVY;
+        return VT_BOX_LINES_HEAVY;
     case 3:
-        return SESSIONS_BOX_LINES_SIMPLE;
+        return VT_BOX_LINES_SIMPLE;
     case 4:
-        return SESSIONS_BOX_LINES_ROUNDED;
+        return VT_BOX_LINES_ROUNDED;
     case 5:
-        return SESSIONS_BOX_LINES_PADDED;
+        return VT_BOX_LINES_PADDED;
     case 6:
-        return SESSIONS_BOX_LINES_NONE;
+        return VT_BOX_LINES_NONE;
     default:
-        return SESSIONS_BOX_LINES_DEFAULT;
+        return VT_BOX_LINES_DEFAULT;
     }
 }
 
 bool sessions_menu_prepare(struct sessions_core *core, uint32_t client, struct sessions_menu_data *md,
                            struct sessions_menu *menu, uint32_t flags, int32_t starting_choice, uint32_t px,
-                           uint32_t py, enum sessions_box_lines lines) {
+                           uint32_t py, enum vt_box_lines lines) {
     const struct sessions_client *c = sessions_core_client(core, client);
     uint32_t sx = c == nullptr ? 0 : c->tty->sx;
     uint32_t sy = c == nullptr ? 0 : c->tty->sy;
@@ -693,18 +693,18 @@ bool sessions_menu_prepare(struct sessions_core *core, uint32_t client, struct s
     }
     uint32_t w = md->menu.width + 4;
     uint32_t h = (uint32_t)md->menu.count + 2;
-    sessions_screen_init(&md->screen, core->a, w, h, 0);
+    vt_screen_init(&md->screen, core->a, w, h, 0);
     if ((flags & SESSIONS_MENU_NOMOUSE) == 0) {
-        md->screen.mode |= SESSIONS_MODE_MOUSE_ALL | SESSIONS_MODE_MOUSE_BUTTON;
+        md->screen.mode |= VT_MODE_MOUSE_ALL | VT_MODE_MOUSE_BUTTON;
     }
-    md->screen.mode &= ~SESSIONS_MODE_CURSOR;
+    md->screen.mode &= ~VT_MODE_CURSOR;
     md->has_screen = true;
     return true;
 }
 
 bool sessions_menu_display(struct sessions_core *core, uint32_t client, struct sessions_menu *menu, uint32_t flags,
                            int32_t starting_choice, const uint64_t *item, uint32_t px, uint32_t py,
-                           enum sessions_box_lines lines, struct sessions_menu_styles *styles,
+                           enum vt_box_lines lines, struct sessions_menu_styles *styles,
                            struct sessions_origin *origin, sessions_menu_choice *cb, void *cb_data,
                            sessions_menu_choice_drop *cb_drop) {
     struct sessions_menu_data *md = ALLOC(core->a, struct sessions_menu_data, 1);
@@ -998,7 +998,7 @@ enum sessions_cmd_result sessions_menu_open(struct sessions_core *core, const st
         origin.current = *target;
     }
     uint64_t id = item->id;
-    if (sessions_menu_display(core, client, &menu, flags, 0, &id, px, py, SESSIONS_BOX_LINES_DEFAULT, nullptr,
+    if (sessions_menu_display(core, client, &menu, flags, 0, &id, px, py, VT_BOX_LINES_DEFAULT, nullptr,
                               &origin, nullptr, nullptr, nullptr)) {
         return SESSIONS_CMD_WAIT;
     }
@@ -1015,7 +1015,7 @@ static bool menu_centred_with(struct sessions_core *core, uint32_t client, struc
     uint32_t h = (uint32_t)m->count + 2;
     uint32_t px = sx > w ? (sx - w) / 2 : 0;
     uint32_t py = sy > h ? (sy - h) / 2 : 0;
-    return sessions_menu_display(core, client, m, 0, 0, nullptr, px, py, SESSIONS_BOX_LINES_DEFAULT, nullptr, nullptr,
+    return sessions_menu_display(core, client, m, 0, 0, nullptr, px, py, VT_BOX_LINES_DEFAULT, nullptr, nullptr,
                                  cb, data, drop);
 }
 

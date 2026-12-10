@@ -21,9 +21,9 @@
 #include "base.h"
 
 #include "sessions/key_bindings.h"
-#include "sessions/map.h"
+#include "vt/map.h"
 #include "sessions/style.h"
-#include "sessions/wire.h"
+#include "vt/wire.h"
 
 struct sessions_core;
 struct sessions_found;
@@ -115,7 +115,7 @@ struct sessions_option_value {
     struct buf string;
     int64_t number;
     struct sessions_actions commands;
-    struct sessions_map array;
+    struct vt_map array;
 };
 
 struct sessions_option_array_item {
@@ -174,7 +174,7 @@ struct sessions_option_state {
 // { str name; struct sessions_option_item *item; }, the name the item's own.
 struct sessions_options {
     struct allocator *a;
-    struct sessions_map items;
+    struct vt_map items;
     // Only the server's own options keep this: what tmux kept in options.c's globals.
     struct sessions_option_state state;
 };
@@ -411,6 +411,6 @@ void sessions_options_upgrade_save(const struct sessions_core *core, struct sess
 // Restore options saved by sessions_options_upgrade_save at a place (options_upgrade_restore). One
 // the new build no longer has, or no longer of the same kind, is left out.
 STATUS enum status sessions_options_upgrade_restore(struct sessions_core *core, struct sessions_place place,
-                                                    struct sessions_wire_reader *r, struct error *err);
+                                                    struct vt_wire_reader *r, struct error *err);
 
 #endif

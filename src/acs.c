@@ -78,9 +78,9 @@ static const str acs_rounded[13] = {
     STR("┳"), STR("┻"), STR("├"), STR("┤"), STR("╋"), STR("·"),
 };
 
-static struct sessions_utf8_data acs_border(const str *set, size_t cell_type) {
+static struct vt_utf8_data acs_border(const str *set, size_t cell_type) {
     str s = set[cell_type];
-    struct sessions_utf8_data ud = {0};
+    struct vt_utf8_data ud = {0};
     for (size_t i = 0; i < s.len; i++) {
         ud.data[i] = (uint8_t)s.ptr[i];
     }
@@ -90,15 +90,15 @@ static struct sessions_utf8_data acs_border(const str *set, size_t cell_type) {
     return ud;
 }
 
-struct sessions_utf8_data sessions_acs_double_borders(size_t cell_type) {
+struct vt_utf8_data sessions_acs_double_borders(size_t cell_type) {
     return acs_border(acs_double, cell_type);
 }
 
-struct sessions_utf8_data sessions_acs_heavy_borders(size_t cell_type) {
+struct vt_utf8_data sessions_acs_heavy_borders(size_t cell_type) {
     return acs_border(acs_heavy, cell_type);
 }
 
-struct sessions_utf8_data sessions_acs_rounded_borders(size_t cell_type) {
+struct vt_utf8_data sessions_acs_rounded_borders(size_t cell_type) {
     return acs_border(acs_rounded, cell_type);
 }
 

@@ -21,8 +21,8 @@ static void notify_actions_of(struct allocator *a, const struct sessions_option_
         sessions_actions_clone(a, out, &v->commands);
         break;
     case SESSIONS_VALUE_ARRAY:
-        for (size_t i = 0; i < sessions_map_count(&v->array); i++) {
-            const struct sessions_option_array_item *item = sessions_map_at(&v->array, i);
+        for (size_t i = 0; i < vt_map_count(&v->array); i++) {
+            const struct sessions_option_array_item *item = vt_map_at(&v->array, i);
             notify_actions_of(a, &item->value, out);
         }
         break;

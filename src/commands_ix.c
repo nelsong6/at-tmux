@@ -25,13 +25,13 @@ enum sessions_cmd_result sessions_commands_ix_end(struct sessions_core *core) {
 }
 
 static bool ix_acl_has(const struct sessions_core *core, uint32_t uid) {
-    return sessions_map_find(&core->server->acl, &uid) != nullptr;
+    return vt_map_find(&core->server->acl, &uid) != nullptr;
 }
 
 // Every client whose peer is this user exits with the message (cmd_server_access_deny's loop).
 static void ix_exit_clients_of(struct sessions_core *core, uint32_t uid, str message) {
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         uint32_t peer = 0;
         if (!sessions_server_peer_uid(core, e->id, &peer) || peer != uid) {
             continue;

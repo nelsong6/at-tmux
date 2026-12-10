@@ -11,8 +11,8 @@
 #include "sessions/tab.h"
 
 bool sessions_winlink_find_by_tab(const struct sessions_session *s, uint32_t tab, uint32_t *idx) {
-    for (size_t i = 0; i < sessions_map_count(&s->tabs); i++) {
-        const struct sessions_winlink *wl = sessions_map_at(&s->tabs, i);
+    for (size_t i = 0; i < vt_map_count(&s->tabs); i++) {
+        const struct sessions_winlink *wl = vt_map_at(&s->tabs, i);
         if (wl->tab == tab) {
             *idx = wl->idx;
             return true;
@@ -48,7 +48,7 @@ bool sessions_winlink_free_index(const struct sessions_session *s, int32_t idx, 
 }
 
 uint32_t sessions_winlink_count(const struct sessions_session *s) {
-    return (uint32_t)sessions_map_count(&s->tabs);
+    return (uint32_t)vt_map_count(&s->tabs);
 }
 
 bool sessions_winlink_add(struct sessions_core *core, uint32_t session, int32_t idx, uint32_t tab, uint32_t *out) {
@@ -58,7 +58,7 @@ bool sessions_winlink_add(struct sessions_core *core, uint32_t session, int32_t 
         return false;
     }
     bool added;
-    struct sessions_winlink *wl = sessions_map_put(&s->tabs, &i, &added);
+    struct sessions_winlink *wl = vt_map_put(&s->tabs, &i, &added);
     *wl = (struct sessions_winlink){.idx = i, .tab = tab, .flags = 0};
     sessions_tab_link(core, tab, session, i);
     *out = i;
@@ -80,7 +80,7 @@ void sessions_winlink_set_tab(struct sessions_core *core, uint32_t session, uint
 void sessions_winlink_remove(struct sessions_core *core, uint32_t session, uint32_t idx) {
     struct sessions_session *s = sessions_core_session(core, session);
     struct sessions_winlink wl;
-    if (s == nullptr || !sessions_map_remove(&s->tabs, &idx, &wl)) {
+    if (s == nullptr || !vt_map_remove(&s->tabs, &idx, &wl)) {
         return;
     }
     sessions_id_list_remove(&s->last, idx);
@@ -93,21 +93,21 @@ bool sessions_winlink_next_index_of(const struct sessions_session *s, uint32_t i
     }
     uint32_t from = idx + 1;
     bool found;
-    size_t at = sessions_map_position(&s->tabs, &from, &found);
-    if (at == sessions_map_count(&s->tabs)) {
+    size_t at = vt_map_position(&s->tabs, &from, &found);
+    if (at == vt_map_count(&s->tabs)) {
         return false;
     }
-    *out = ((const struct sessions_winlink *)sessions_map_at(&s->tabs, at))->idx;
+    *out = ((const struct sessions_winlink *)vt_map_at(&s->tabs, at))->idx;
     return true;
 }
 
 bool sessions_winlink_previous_index_of(const struct sessions_session *s, uint32_t idx, uint32_t *out) {
     bool found;
-    size_t at = sessions_map_position(&s->tabs, &idx, &found);
+    size_t at = vt_map_position(&s->tabs, &idx, &found);
     if (at == 0) {
         return false;
     }
-    *out = ((const struct sessions_winlink *)sessions_map_at(&s->tabs, at - 1))->idx;
+    *out = ((const struct sessions_winlink *)vt_map_at(&s->tabs, at - 1))->idx;
     return true;
 }
 
@@ -116,8 +116,8 @@ uint32_t sessions_winlink_next_by_number(const struct sessions_session *s, uint3
         uint32_t next;
         if (sessions_winlink_next_index_of(s, idx, &next)) {
             idx = next;
-        } else if (sessions_map_count(&s->tabs) != 0) {
-            idx = ((const struct sessions_winlink *)sessions_map_at(&s->tabs, 0))->idx;
+        } else if (vt_map_count(&s->tabs) != 0) {
+            idx = ((const struct sessions_winlink *)vt_map_at(&s->tabs, 0))->idx;
         }
     }
     return idx;
@@ -126,11 +126,11 @@ uint32_t sessions_winlink_next_by_number(const struct sessions_session *s, uint3
 uint32_t sessions_winlink_previous_by_number(const struct sessions_session *s, uint32_t idx, uint32_t n) {
     for (uint32_t k = 0; k < n; k++) {
         uint32_t prev;
-        size_t count = sessions_map_count(&s->tabs);
+        size_t count = vt_map_count(&s->tabs);
         if (sessions_winlink_previous_index_of(s, idx, &prev)) {
             idx = prev;
         } else if (count != 0) {
-            idx = ((const struct sessions_winlink *)sessions_map_at(&s->tabs, count - 1))->idx;
+            idx = ((const struct sessions_winlink *)vt_map_at(&s->tabs, count - 1))->idx;
         }
     }
     return idx;
@@ -211,13 +211,13 @@ bool sessions_winlink_shuffle_up(struct sessions_core *core, uint32_t session, c
         uint32_t from = last - 1;
         s = sessions_core_session(core, session);
         struct sessions_winlink wl;
-        if (s == nullptr || !sessions_map_remove(&s->tabs, &from, &wl)) {
+        if (s == nullptr || !vt_map_remove(&s->tabs, &from, &wl)) {
             return false;
         }
         uint32_t tab = wl.tab;
         wl.idx = last;
         bool added;
-        *(struct sessions_winlink *)sessions_map_put(&s->tabs, &last, &added) = wl;
+        *(struct sessions_winlink *)vt_map_put(&s->tabs, &last, &added) = wl;
         for (size_t i = 0; i < s->last.len; i++) {
             if (s->last.items[i] == from) {
                 s->last.items[i] = last;

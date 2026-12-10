@@ -8,14 +8,14 @@
 
 #include "sessions/ids.h"
 #include "sessions/layout.h"
-#include "sessions/map.h"
+#include "vt/map.h"
 #include "sessions/options.h"
 #include "sessions/pane.h"
 #include "sessions/resize.h"
 #include "sessions/session.h"
 #include "sessions/sort.h"
 #include "sessions/tab.h"
-#include "sessions/utf8.h"
+#include "vt/utf8.h"
 
 struct sessions_core;
 struct sessions_item;
@@ -31,7 +31,7 @@ struct sessions_session_group {
 };
 
 // Names made printable (needs' VIS_SAMPLE: utf8_stravis with VIS_OCTAL|VIS_CSTYLE|VIS_TAB|VIS_NL).
-#define SESSIONS_OBJECTS_VIS (SESSIONS_VIS_OCTAL | SESSIONS_VIS_CSTYLE | SESSIONS_VIS_TAB | SESSIONS_VIS_NL)
+#define SESSIONS_OBJECTS_VIS (VT_VIS_OCTAL | VT_VIS_CSTYLE | VT_VIS_TAB | VT_VIS_NL)
 
 // How spawn makes a tab or pane (SPAWN_*); the layout and tabs read two of them.
 #define SESSIONS_SPAWN_KILL 0x1u
@@ -58,7 +58,7 @@ typedef uint64_t sessions_environment_number_fn(const struct sessions_core *core
 struct sessions_objects_state {
     struct allocator *a;
     // Session groups by name (struct sessions_session_group).
-    struct sessions_map groups;
+    struct vt_map groups;
     uint32_t next_session_order;
     uint32_t next_active_point;
     // Tabs whose alerts are to be checked, in the order queued, and whether the check is.

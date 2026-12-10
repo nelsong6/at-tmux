@@ -29,8 +29,8 @@ bool sessions_query_pane_input_state(const struct sessions_core *core, uint32_t 
 
 bool sessions_query_pane_of_process(const struct sessions_core *core, uint32_t pid, const uint32_t *parents,
                                     size_t nparents, const str *tty, uint32_t *pane) {
-    for (size_t i = 0; i < sessions_map_count(&core->tabs); i++) {
-        const struct sessions_core_tab_entry *e = sessions_map_at(&core->tabs, i);
+    for (size_t i = 0; i < vt_map_count(&core->tabs); i++) {
+        const struct sessions_core_tab_entry *e = vt_map_at(&core->tabs, i);
         const struct sessions_tab *w = e->tab;
         for (size_t k = 0; k < w->panes.len; k++) {
             uint32_t p = w->panes.items[k];
@@ -104,8 +104,8 @@ bool sessions_query_pane_exit(const struct sessions_core *core, uint32_t pane, i
 }
 
 bool sessions_query_pane_of_pid(const struct sessions_core *core, uint32_t pid, bool live, uint32_t *pane) {
-    for (size_t i = 0; i < sessions_map_count(&core->panes); i++) {
-        const struct sessions_core_pane_entry *e = sessions_map_at(&core->panes, i);
+    for (size_t i = 0; i < vt_map_count(&core->panes); i++) {
+        const struct sessions_core_pane_entry *e = vt_map_at(&core->panes, i);
         const struct sessions_pane *wp = e->pane;
         if (wp->has_pid && wp->pid == pid && !(live && (wp->flags & SESSIONS_PANE_EXITED) != 0)) {
             *pane = e->id;
@@ -130,7 +130,7 @@ void sessions_query_pane_text(const struct sessions_core *core, uint32_t pane, s
     if (wp == nullptr) {
         return;
     }
-    const struct sessions_grid *g = &wp->base.grid;
+    const struct vt_grid *g = &wp->base.grid;
     struct buf text;
     buf_init(&text, core->a);
     struct buf line;
@@ -138,7 +138,7 @@ void sessions_query_pane_text(const struct sessions_core *core, uint32_t pane, s
     size_t keep = 0;
     for (uint32_t y = 0; y < g->sy; y++) {
         buf_clear(&line);
-        sessions_grid_view_string_cells(g, 0, y, g->sx, &line);
+        vt_grid_view_string_cells(g, 0, y, g->sx, &line);
         size_t len = line.len;
         while (len != 0 && line.ptr[len - 1] == ' ') {
             len--;

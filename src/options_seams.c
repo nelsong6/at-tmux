@@ -11,11 +11,11 @@
 #include "sessions/events.h"
 #include "sessions/objects.h"
 #include "sessions/parse.h"
-#include "sessions/screen.h"
+#include "vt/screen.h"
 #include "sessions/server.h"
 #include "sessions/tty.h"
 #include "sessions/ui.h"
-#include "sessions/utf8.h"
+#include "vt/utf8.h"
 
 STATUS enum status sessions_options_parse_commands(struct allocator *a, str text, struct sessions_actions *out,
                                                    struct error *err) {
@@ -68,13 +68,13 @@ void sessions_options_commands_to_text(struct buf *out, const struct sessions_ac
 // An array option's string items, as views into it (count into *count; free with ALLOC_DROP).
 static str *seams_array_strings(struct allocator *a, const struct sessions_option_item *o, size_t *count) {
     *count = 0;
-    if (o == nullptr || o->value.kind != SESSIONS_VALUE_ARRAY || sessions_map_count(&o->value.array) == 0) {
+    if (o == nullptr || o->value.kind != SESSIONS_VALUE_ARRAY || vt_map_count(&o->value.array) == 0) {
         return nullptr;
     }
-    size_t n = sessions_map_count(&o->value.array);
+    size_t n = vt_map_count(&o->value.array);
     str *items = ALLOC(a, str, n);
     for (size_t i = 0; i < n; i++) {
-        const struct sessions_option_array_item *item = sessions_map_at(&o->value.array, i);
+        const struct sessions_option_array_item *item = vt_map_at(&o->value.array, i);
         if (item->value.kind == SESSIONS_VALUE_STRING) {
             items[*count] = buf_str(&item->value.string);
             (*count)++;
@@ -85,7 +85,7 @@ static str *seams_array_strings(struct allocator *a, const struct sessions_optio
 
 static void seams_strings_drop(struct allocator *a, const struct sessions_option_item *o, str *items) {
     if (items != nullptr) {
-        ALLOC_DROP(a, items, sessions_map_count(&o->value.array));
+        ALLOC_DROP(a, items, vt_map_count(&o->value.array));
     }
 }
 
@@ -96,20 +96,20 @@ void sessions_options_pane_hidden_text(struct sessions_core *core, uint32_t pane
     str *items = seams_array_strings(core->a, o, &count);
     struct sessions_pane *wp = sessions_core_pane(core, pane);
     if (wp != nullptr) {
-        sessions_screen_set_hidden_text(sessions_pane_base(wp), items, count);
+        vt_screen_set_hidden_text(sessions_pane_base(wp), items, count);
     }
     seams_strings_drop(core->a, o, items);
 }
 
 // The ids of a map's entries, in order (free with ALLOC_DROP and the count).
-static uint32_t *seams_ids(struct allocator *a, const struct sessions_map *m, size_t *count) {
-    *count = sessions_map_count(m);
+static uint32_t *seams_ids(struct allocator *a, const struct vt_map *m, size_t *count) {
+    *count = vt_map_count(m);
     if (*count == 0) {
         return nullptr;
     }
     uint32_t *ids = ALLOC(a, uint32_t, *count);
     for (size_t i = 0; i < *count; i++) {
-        const uint32_t *id = sessions_map_at(m, i);
+        const uint32_t *id = vt_map_at(m, i);
         ids[i] = *id;
     }
     return ids;
@@ -133,12 +133,12 @@ static void seams_tty_keys_build(struct sessions_core *core, uint32_t client) {
     size_t count = 0;
     size_t n = 0;
     if (o != nullptr && o->value.kind == SESSIONS_VALUE_ARRAY) {
-        n = sessions_map_count(&o->value.array);
+        n = vt_map_count(&o->value.array);
     }
     if (n != 0) {
         keys = ALLOC(core->a, struct sessions_tty_user_key, n);
         for (size_t i = 0; i < n; i++) {
-            const struct sessions_option_array_item *item = sessions_map_at(&o->value.array, i);
+            const struct sessions_option_array_item *item = vt_map_at(&o->value.array, i);
             if (item->value.kind == SESSIONS_VALUE_STRING) {
                 keys[count] = (struct sessions_tty_user_key){.idx = item->idx, .key = buf_str(&item->value.string)};
                 count++;
@@ -157,25 +157,25 @@ static void seams_tty_keys_build(struct sessions_core *core, uint32_t client) {
 static void seams_pane_colours(struct sessions_core *core, uint32_t pane) {
     const struct sessions_option_item *o = sessions_options_get_item(core, seams_place(SESSIONS_PLACE_PANE, pane),
                                                                      STR("pane-colours"), nullptr);
-    struct sessions_colour_item *items = nullptr;
+    struct vt_colour_item *items = nullptr;
     size_t count = 0;
     size_t n = 0;
     if (o != nullptr && o->value.kind == SESSIONS_VALUE_ARRAY) {
-        n = sessions_map_count(&o->value.array);
+        n = vt_map_count(&o->value.array);
     }
     if (n != 0) {
-        items = ALLOC(core->a, struct sessions_colour_item, n);
+        items = ALLOC(core->a, struct vt_colour_item, n);
         for (size_t i = 0; i < n; i++) {
-            const struct sessions_option_array_item *item = sessions_map_at(&o->value.array, i);
+            const struct sessions_option_array_item *item = vt_map_at(&o->value.array, i);
             if (item->value.kind == SESSIONS_VALUE_NUMBER) {
-                items[count] = (struct sessions_colour_item){.n = item->idx, .c = (int32_t)item->value.number};
+                items[count] = (struct vt_colour_item){.n = item->idx, .c = (int32_t)item->value.number};
                 count++;
             }
         }
     }
     struct sessions_pane *wp = sessions_core_pane(core, pane);
     if (wp != nullptr) {
-        sessions_colour_palette_from_option(sessions_pane_palette(wp), items, count);
+        vt_colour_palette_from_option(sessions_pane_palette(wp), items, count);
     }
     if (items != nullptr) {
         ALLOC_DROP(core->a, items, n);
@@ -313,7 +313,7 @@ void sessions_options_seams_push_changes(struct sessions_core *core, str name, b
             sessions_options_get_item(core, seams_place(SESSIONS_PLACE_SERVER, 0), name, nullptr);
         size_t count;
         str *items = seams_array_strings(a, o, &count);
-        sessions_utf8_update_width_cache(items, count);
+        vt_utf8_update_width_cache(items, count);
         seams_strings_drop(a, o, items);
     }
     if (str_eq(name, STR("input-buffer-size"))) {

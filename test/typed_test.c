@@ -2,47 +2,47 @@
 // show it. The keys and clicks, and Run, Clear and Cursor's place, are resident_test's.
 #include <ammon_test.h>
 
-#include "sessions/colour.h"
-#include "sessions/grid.h"
-#include "sessions/hyperlinks.h"
-#include "sessions/screen.h"
+#include "vt/colour.h"
+#include "vt/grid.h"
+#include "vt/hyperlinks.h"
+#include "vt/screen.h"
 #include "sessions/typed.h"
 
 struct typed_case {
     struct allocator *a;
-    struct sessions_screen s;
-    struct sessions_write_target h;
+    struct vt_screen s;
+    struct vt_write_target h;
     struct buf row;
 };
 
 // A screen of rows, each its letter repeated ("aaaaaa", "bbbbbb", ...).
 static void typed_case_init(struct typed_case *t, uint32_t sx, uint32_t sy) {
     t->a = alloc_heap();
-    sessions_screen_init(&t->s, t->a, sx, sy, 0);
-    t->h = (struct sessions_write_target){.screen = &t->s};
+    vt_screen_init(&t->s, t->a, sx, sy, 0);
+    t->h = (struct vt_write_target){.screen = &t->s};
     buf_init(&t->row, t->a);
-    struct sessions_grid_cell gc = sessions_grid_default_cell;
+    struct vt_grid_cell gc = vt_grid_default_cell;
     for (uint32_t y = 0; y < sy; y++) {
         for (uint32_t x = 0; x < sx; x++) {
-            gc.data = sessions_utf8_one((unsigned char)('a' + y));
-            sessions_grid_view_set_cell(&t->s.grid, x, y, &gc);
+            gc.data = vt_utf8_one((unsigned char)('a' + y));
+            vt_grid_view_set_cell(&t->s.grid, x, y, &gc);
         }
     }
 }
 
 static void typed_case_drop(struct typed_case *t) {
     buf_drop(&t->row);
-    sessions_screen_drop(&t->s);
+    vt_screen_drop(&t->s);
 }
 
 // Row y as text.
 static str typed_row(struct typed_case *t, uint32_t y) {
     buf_clear(&t->row);
     for (uint32_t x = 0; x < t->s.grid.sx; x++) {
-        struct sessions_grid_cell gc;
-        sessions_grid_view_get_cell(&t->s.grid, x, y, &gc);
-        if ((gc.flags & SESSIONS_GRID_FLAG_PADDING) == 0) {
-            buf_put(&t->row, sessions_utf8_bytes(&gc.data));
+        struct vt_grid_cell gc;
+        vt_grid_view_get_cell(&t->s.grid, x, y, &gc);
+        if ((gc.flags & VT_GRID_FLAG_PADDING) == 0) {
+            buf_put(&t->row, vt_utf8_bytes(&gc.data));
         }
     }
     return buf_str(&t->row);
@@ -54,10 +54,10 @@ static struct lang_draw_op *typed_op(struct typed_case *t, struct lang_draw *d) 
 
 // Writes the draw onto the screen and frees it.
 static void typed_apply(struct typed_case *t, struct lang_draw *d, sessions_typed_place_fn *place, void *data) {
-    struct sessions_screen_write w;
-    sessions_screen_write_start(&w, &t->h);
+    struct vt_screen_write w;
+    vt_screen_write_start(&w, &t->h);
     sessions_typed_draw(&w, &t->h, d, place, data);
-    sessions_screen_write_stop(&w, &t->h);
+    vt_screen_write_stop(&w, &t->h);
     lang_free(t->a, &lang_draw_desc, d);
 }
 
@@ -94,22 +94,22 @@ TEST(a_run_keeps_its_link_and_says_whether_its_row_wraps) {
 
     CHECK_STR_EQ(typed_row(&t, 0), STR("linkaa"));
     CHECK_STR_EQ(typed_row(&t, 1), STR("bbbbzb"));
-    CHECK((sessions_grid_get_line(&t.s.grid, t.s.grid.hsize)->flags & SESSIONS_GRID_LINE_WRAPPED) != 0);
-    struct sessions_grid_cell gc;
-    sessions_grid_view_get_cell(&t.s.grid, 1, 0, &gc);
+    CHECK((vt_grid_get_line(&t.s.grid, t.s.grid.hsize)->flags & VT_GRID_LINE_WRAPPED) != 0);
+    struct vt_grid_cell gc;
+    vt_grid_view_get_cell(&t.s.grid, 1, 0, &gc);
     CHECK(gc.link != 0);
-    struct sessions_hyperlink hl;
-    sessions_hyperlink_init(&hl, t.a);
-    CHECK(sessions_hyperlinks_get(t.s.hyperlinks, gc.link, &hl));
+    struct vt_hyperlink hl;
+    vt_hyperlink_init(&hl, t.a);
+    CHECK(vt_hyperlinks_get(t.s.hyperlinks, gc.link, &hl));
     CHECK_STR_EQ(buf_str(&hl.uri), STR("https://example.org"));
     CHECK_STR_EQ(buf_str(&hl.internal_id), STR("x"));
-    sessions_hyperlink_drop(&hl);
+    vt_hyperlink_drop(&hl);
 
     // A run to the row's end without wraps says the row doesn't go on.
     d = lang_new(t.a, &lang_draw_desc);
     typed_run_of(&t, d, 0, 0, "abcdef");
     typed_apply(&t, d, nullptr, nullptr);
-    CHECK((sessions_grid_get_line(&t.s.grid, t.s.grid.hsize)->flags & SESSIONS_GRID_LINE_WRAPPED) == 0);
+    CHECK((vt_grid_get_line(&t.s.grid, t.s.grid.hsize)->flags & VT_GRID_LINE_WRAPPED) == 0);
     typed_case_drop(&t);
 }
 
@@ -208,17 +208,17 @@ TEST(a_rows_size_is_set_and_set_back) {
     size->size = lang_line_size_double_top;
     lang_draw_op_set_line_size(typed_op(&t, d), size);
     typed_apply(&t, d, nullptr, nullptr);
-    uint32_t flags = sessions_grid_get_line(&t.s.grid, t.s.grid.hsize + 1)->flags;
-    CHECK((flags & SESSIONS_GRID_LINE_SIZE) == SESSIONS_GRID_LINE_DOUBLE_TOP);
-    CHECK_EQ(sessions_screen_line_size_x(&t.s, 1), 3);
-    CHECK((sessions_grid_get_line(&t.s.grid, t.s.grid.hsize)->flags & SESSIONS_GRID_LINE_SIZE) == 0);
+    uint32_t flags = vt_grid_get_line(&t.s.grid, t.s.grid.hsize + 1)->flags;
+    CHECK((flags & VT_GRID_LINE_SIZE) == VT_GRID_LINE_DOUBLE_TOP);
+    CHECK_EQ(vt_screen_line_size_x(&t.s, 1), 3);
+    CHECK((vt_grid_get_line(&t.s.grid, t.s.grid.hsize)->flags & VT_GRID_LINE_SIZE) == 0);
 
     d = lang_new(t.a, &lang_draw_desc);
     size = lang_new(t.a, &lang_row_size_desc);
     size->row = 1;
     lang_draw_op_set_line_size(typed_op(&t, d), size);
     typed_apply(&t, d, nullptr, nullptr);
-    CHECK((sessions_grid_get_line(&t.s.grid, t.s.grid.hsize + 1)->flags & SESSIONS_GRID_LINE_SIZE) == 0);
+    CHECK((vt_grid_get_line(&t.s.grid, t.s.grid.hsize + 1)->flags & VT_GRID_LINE_SIZE) == 0);
     typed_case_drop(&t);
 }
 
@@ -241,10 +241,10 @@ TEST(the_cursor_takes_its_shape_blinking_and_colour) {
     typed_apply(&t, d, nullptr, nullptr);
     CHECK_EQ(t.s.cx, 4);
     CHECK_EQ(t.s.cy, 2);
-    CHECK_EQ(t.s.cstyle, SESSIONS_SCREEN_CURSOR_BAR);
-    CHECK((t.s.mode & SESSIONS_MODE_CURSOR_BLINKING) != 0);
-    CHECK((t.s.mode & SESSIONS_MODE_CURSOR) != 0);
-    CHECK_EQ(t.s.ccolour, 0xff8000 | SESSIONS_COLOUR_FLAG_RGB);
+    CHECK_EQ(t.s.cstyle, VT_SCREEN_CURSOR_BAR);
+    CHECK((t.s.mode & VT_MODE_CURSOR_BLINKING) != 0);
+    CHECK((t.s.mode & VT_MODE_CURSOR) != 0);
+    CHECK_EQ(t.s.ccolour, 0xff8000 | VT_COLOUR_FLAG_RGB);
 
     // The default shape, steady and of no colour; a draw with no cursor leaves it where it was.
     d = lang_new(t.a, &lang_draw_desc);
@@ -253,8 +253,8 @@ TEST(the_cursor_takes_its_shape_blinking_and_colour) {
     cursor->visible = true;
     lang_draw_op_set_cursor(typed_op(&t, d), cursor);
     typed_apply(&t, d, nullptr, nullptr);
-    CHECK_EQ(t.s.cstyle, SESSIONS_SCREEN_CURSOR_DEFAULT);
-    CHECK((t.s.mode & SESSIONS_MODE_CURSOR_BLINKING) == 0);
+    CHECK_EQ(t.s.cstyle, VT_SCREEN_CURSOR_DEFAULT);
+    CHECK((t.s.mode & VT_MODE_CURSOR_BLINKING) == 0);
     CHECK_EQ(t.s.ccolour, -1);
     d = lang_new(t.a, &lang_draw_desc);
     typed_run_of(&t, d, 2, 2, "yy");
@@ -272,15 +272,15 @@ TEST(sync_begins_and_ends_a_synchronized_update) {
     sync->begin = true;
     lang_draw_op_set_sync(typed_op(&t, d), sync);
     typed_apply(&t, d, nullptr, nullptr);
-    CHECK((t.s.mode & SESSIONS_MODE_SYNC) != 0);
+    CHECK((t.s.mode & VT_MODE_SYNC) != 0);
     d = lang_new(t.a, &lang_draw_desc);
     lang_draw_op_set_sync(typed_op(&t, d), lang_new(t.a, &lang_sync_desc));
     typed_apply(&t, d, nullptr, nullptr);
-    CHECK((t.s.mode & SESSIONS_MODE_SYNC) == 0);
+    CHECK((t.s.mode & VT_MODE_SYNC) == 0);
     typed_case_drop(&t);
 }
 
-static void typed_count_place(struct sessions_screen_write *w, struct sessions_write_target *h,
+static void typed_count_place(struct vt_screen_write *w, struct vt_write_target *h,
                               const struct lang_image_place *place, void *data) {
     (void)w;
     (void)h;

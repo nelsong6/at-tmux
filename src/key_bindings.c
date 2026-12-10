@@ -127,37 +127,37 @@ static void kb_binding_copy(struct allocator *a, struct sessions_binding *to, co
     to->repeat = from->repeat;
 }
 
-static void kb_bindings_clear(struct allocator *a, struct sessions_map *m) {
-    for (size_t i = 0; i < sessions_map_count(m); i++) {
-        kb_binding_drop(a, sessions_map_at(m, i));
+static void kb_bindings_clear(struct allocator *a, struct vt_map *m) {
+    for (size_t i = 0; i < vt_map_count(m); i++) {
+        kb_binding_drop(a, vt_map_at(m, i));
     }
-    sessions_map_clear(m);
+    vt_map_clear(m);
 }
 
 static void kb_table_free(struct allocator *a, struct sessions_key_table *t) {
     kb_bindings_clear(a, &t->bindings);
     kb_bindings_clear(a, &t->defaults);
-    sessions_map_drop(&t->bindings);
-    sessions_map_drop(&t->defaults);
+    vt_map_drop(&t->bindings);
+    vt_map_drop(&t->defaults);
     buf_drop(&t->name);
     ALLOC_DROP(a, t, 1);
 }
 
 void sessions_key_tables_init(struct sessions_key_tables *kt, struct allocator *a) {
     kt->a = a;
-    SESSIONS_MAP_INIT(&kt->tables, a, struct sessions_key_table_entry, sessions_map_compare_str);
+    VT_MAP_INIT(&kt->tables, a, struct sessions_key_table_entry, vt_map_compare_str);
 }
 
 void sessions_key_tables_drop(struct sessions_key_tables *kt) {
-    for (size_t i = 0; i < sessions_map_count(&kt->tables); i++) {
-        struct sessions_key_table_entry *e = sessions_map_at(&kt->tables, i);
+    for (size_t i = 0; i < vt_map_count(&kt->tables); i++) {
+        struct sessions_key_table_entry *e = vt_map_at(&kt->tables, i);
         kb_table_free(kt->a, e->table);
     }
-    sessions_map_drop(&kt->tables);
+    vt_map_drop(&kt->tables);
 }
 
 static struct sessions_key_table *kb_find(const struct sessions_core *core, str name) {
-    const struct sessions_key_table_entry *e = sessions_map_find(&core->bindings->tables, &name);
+    const struct sessions_key_table_entry *e = vt_map_find(&core->bindings->tables, &name);
     return e == nullptr ? nullptr : e->table;
 }
 
@@ -170,11 +170,11 @@ struct sessions_key_table *sessions_key_bindings_table(struct sessions_core *cor
     t = ALLOC(a, struct sessions_key_table, 1);
     buf_init(&t->name, a);
     buf_put(&t->name, name);
-    SESSIONS_MAP_INIT(&t->bindings, a, struct sessions_binding, sessions_map_compare_u64);
-    SESSIONS_MAP_INIT(&t->defaults, a, struct sessions_binding, sessions_map_compare_u64);
+    VT_MAP_INIT(&t->bindings, a, struct sessions_binding, vt_map_compare_u64);
+    VT_MAP_INIT(&t->defaults, a, struct sessions_binding, vt_map_compare_u64);
     str key = buf_str(&t->name);
     bool added;
-    struct sessions_key_table_entry *e = sessions_map_put(&core->bindings->tables, &key, &added);
+    struct sessions_key_table_entry *e = vt_map_put(&core->bindings->tables, &key, &added);
     e->name = key;
     e->table = t;
     return t;
@@ -184,14 +184,14 @@ const struct sessions_binding *sessions_key_bindings_get(const struct sessions_c
                                                          platform_key_code key) {
     const struct sessions_key_table *t = kb_find(core, table);
     platform_key_code bare = kb_bare(key);
-    return t == nullptr ? nullptr : sessions_map_find(&t->bindings, &bare);
+    return t == nullptr ? nullptr : vt_map_find(&t->bindings, &bare);
 }
 
 const struct sessions_binding *sessions_key_bindings_get_default(const struct sessions_core *core, str table,
                                                                  platform_key_code key) {
     const struct sessions_key_table *t = kb_find(core, table);
     platform_key_code bare = kb_bare(key);
-    return t == nullptr ? nullptr : sessions_map_find(&t->defaults, &bare);
+    return t == nullptr ? nullptr : vt_map_find(&t->defaults, &bare);
 }
 
 // Registers or unregisters a global key with the desktop (desktop_global_key_add): the platform's
@@ -212,7 +212,7 @@ void sessions_key_bindings_add(struct sessions_core *core, str table, platform_k
     }
     struct sessions_key_table *t = sessions_key_bindings_table(core, table, true);
     if (action == nullptr) {
-        struct sessions_binding *b = sessions_map_find(&t->bindings, &key);
+        struct sessions_binding *b = vt_map_find(&t->bindings, &key);
         if (b != nullptr) {
             if (note != nullptr) {
                 buf_clear(&b->note);
@@ -226,7 +226,7 @@ void sessions_key_bindings_add(struct sessions_core *core, str table, platform_k
         return;
     }
     bool added;
-    struct sessions_binding *b = sessions_map_put(&t->bindings, &key, &added);
+    struct sessions_binding *b = vt_map_put(&t->bindings, &key, &added);
     if (!added) {
         kb_binding_drop(a, b);
     }
@@ -249,11 +249,11 @@ void sessions_key_bindings_remove(struct sessions_core *core, str table, platfor
         return;
     }
     struct sessions_binding old;
-    if (!sessions_map_remove(&t->bindings, &key, &old)) {
+    if (!vt_map_remove(&t->bindings, &key, &old)) {
         return;
     }
     kb_binding_drop(a, &old);
-    bool empty = sessions_map_count(&t->bindings) == 0 && sessions_map_count(&t->defaults) == 0;
+    bool empty = vt_map_count(&t->bindings) == 0 && vt_map_count(&t->defaults) == 0;
     if (str_eq(table, STR("global"))) {
         kb_desktop_key(core, key, false);
     }
@@ -269,11 +269,11 @@ void sessions_key_bindings_reset(struct sessions_core *core, str table, platform
     if (t == nullptr) {
         return;
     }
-    struct sessions_binding *b = sessions_map_find(&t->bindings, &key);
+    struct sessions_binding *b = vt_map_find(&t->bindings, &key);
     if (b == nullptr) {
         return;
     }
-    const struct sessions_binding *d = sessions_map_find(&t->defaults, &key);
+    const struct sessions_binding *d = vt_map_find(&t->defaults, &key);
     if (d == nullptr) {
         sessions_key_bindings_remove(core, table, key);
         return;
@@ -290,16 +290,16 @@ void sessions_key_bindings_remove_table(struct sessions_core *core, str table) {
     buf_put(&name, table);
     str n = buf_str(&name);
     struct sessions_key_table_entry e;
-    if (!sessions_map_remove(&core->bindings->tables, &n, &e)) {
+    if (!vt_map_remove(&core->bindings->tables, &n, &e)) {
         buf_drop(&name);
         return;
     }
     kb_table_free(a, e.table);
-    size_t count = sessions_map_count(&core->clients);
+    size_t count = vt_map_count(&core->clients);
     uint32_t *in_it = count == 0 ? nullptr : ALLOC(a, uint32_t, count);
     size_t len = 0;
     for (size_t i = 0; i < count; i++) {
-        const struct sessions_core_client_entry *c = sessions_map_at(&core->clients, i);
+        const struct sessions_core_client_entry *c = vt_map_at(&core->clients, i);
         if (str_eq(sessions_client_key_table(c->client), n)) {
             in_it[len] = c->id;
             len++;
@@ -320,17 +320,17 @@ void sessions_key_bindings_reset_table(struct sessions_core *core, str table) {
     if (t == nullptr) {
         return;
     }
-    if (sessions_map_count(&t->defaults) == 0) {
+    if (vt_map_count(&t->defaults) == 0) {
         sessions_key_bindings_remove_table(core, table);
         return;
     }
     struct buf name;
     buf_init(&name, a);
     buf_put(&name, table);
-    size_t count = sessions_map_count(&t->bindings);
+    size_t count = vt_map_count(&t->bindings);
     platform_key_code *keys = count == 0 ? nullptr : ALLOC(a, platform_key_code, count);
     for (size_t i = 0; i < count; i++) {
-        const struct sessions_binding *b = sessions_map_at(&t->bindings, i);
+        const struct sessions_binding *b = vt_map_at(&t->bindings, i);
         keys[i] = b->key;
     }
     for (size_t i = 0; i < count; i++) {
@@ -366,14 +366,14 @@ void sessions_key_bindings_init(struct sessions_core *core, bool handed_over) {
         ALLOC_DROP(a, keys, count);
     }
     sessions_core_raise(core, &(struct sessions_event){.kind = SESSIONS_EVENT_DEFAULTS});
-    struct sessions_map *tables = &core->bindings->tables;
-    for (size_t i = 0; i < sessions_map_count(tables); i++) {
-        struct sessions_key_table *t = ((struct sessions_key_table_entry *)sessions_map_at(tables, i))->table;
+    struct vt_map *tables = &core->bindings->tables;
+    for (size_t i = 0; i < vt_map_count(tables); i++) {
+        struct sessions_key_table *t = ((struct sessions_key_table_entry *)vt_map_at(tables, i))->table;
         kb_bindings_clear(a, &t->defaults);
-        for (size_t k = 0; k < sessions_map_count(&t->bindings); k++) {
-            const struct sessions_binding *b = sessions_map_at(&t->bindings, k);
+        for (size_t k = 0; k < vt_map_count(&t->bindings); k++) {
+            const struct sessions_binding *b = vt_map_at(&t->bindings, k);
             bool added;
-            struct sessions_binding *d = sessions_map_put(&t->defaults, &b->key, &added);
+            struct sessions_binding *d = vt_map_put(&t->defaults, &b->key, &added);
             kb_binding_copy(a, d, b);
         }
     }

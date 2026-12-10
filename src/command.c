@@ -12,7 +12,7 @@
 #include "sessions/pane.h"
 #include "sessions/session.h"
 #include "sessions/tab.h"
-#include "sessions/utf8.h"
+#include "vt/utf8.h"
 
 bool sessions_mouse_at(const struct sessions_core *core, uint32_t pane, const struct sessions_mouse *m, bool last,
                        uint32_t *x, uint32_t *y) {
@@ -185,13 +185,13 @@ void sessions_args_escape(str s, struct buf *out) {
         buf_put_byte(out, s.ptr[0]);
         return;
     }
-    int flags = SESSIONS_VIS_OCTAL | SESSIONS_VIS_CSTYLE | SESSIONS_VIS_TAB | SESSIONS_VIS_NL;
+    int flags = VT_VIS_OCTAL | VT_VIS_CSTYLE | VT_VIS_TAB | VT_VIS_NL;
     if (quotes == '"') {
-        flags |= SESSIONS_VIS_DQ;
+        flags |= VT_VIS_DQ;
     }
     struct buf escaped;
     buf_init(&escaped, out->a);
-    sessions_utf8_strvis(&escaped, s, flags);
+    vt_utf8_strvis(&escaped, s, flags);
     bool tilde = escaped.len != 0 && escaped.ptr[0] == '~';
     if (quotes != '\0') {
         buf_put_byte(out, quotes);

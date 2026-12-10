@@ -7,126 +7,16 @@
 #include "base.h"
 
 #include "sessions/client.h"
-#include "sessions/colour.h"
+#include "vt/colour.h"
 #include "sessions/draw.h"
-#include "sessions/grid.h"
-#include "sessions/hyperlinks.h"
+#include "vt/grid.h"
+#include "vt/hyperlinks.h"
 #include "sessions/term.h"
 #include "platform/text.h"
 
-// What screen-write asks every client's terminal to do (the tty_cmd_* functions).
-enum sessions_tty_cmd : uint8_t {
-    SESSIONS_TTY_ALIGNMENT_TEST,
-    SESSIONS_TTY_CELL,
-    SESSIONS_TTY_CELLS,
-    SESSIONS_TTY_CLEAR_END_OF_LINE,
-    SESSIONS_TTY_CLEAR_END_OF_SCREEN,
-    SESSIONS_TTY_CLEAR_LINE,
-    SESSIONS_TTY_CLEAR_SCREEN,
-    SESSIONS_TTY_CLEAR_START_OF_LINE,
-    SESSIONS_TTY_CLEAR_START_OF_SCREEN,
-    SESSIONS_TTY_DELETE_CHARACTER,
-    SESSIONS_TTY_CLEAR_CHARACTER,
-    SESSIONS_TTY_DELETE_LINE,
-    SESSIONS_TTY_INSERT_CHARACTER,
-    SESSIONS_TTY_INSERT_LINE,
-    SESSIONS_TTY_LINEFEED,
-    SESSIONS_TTY_SCROLL_UP,
-    SESSIONS_TTY_SCROLL_DOWN,
-    SESSIONS_TTY_REVERSE_INDEX,
-    SESSIONS_TTY_SET_SELECTION,
-    SESSIONS_TTY_RAW_STRING,
-    SESSIONS_TTY_SIXEL_IMAGE,
-    SESSIONS_TTY_SYNC_START,
-};
+#include "vt/ctx.h"
+#include "vt/screen.h"
 
-// Whose screen a command applies to (tty_ctx's s and arg): a pane's, or a client's overlay (a
-// popup).
-enum sessions_ctx_target_kind : uint8_t {
-    SESSIONS_CTX_TARGET_NONE,
-    SESSIONS_CTX_TARGET_PANE,
-    SESSIONS_CTX_TARGET_OVERLAY,
-};
-
-struct sessions_ctx_target {
-    enum sessions_ctx_target_kind kind;
-    // The pane's id for SESSIONS_CTX_TARGET_PANE, the client's for SESSIONS_CTX_TARGET_OVERLAY.
-    uint32_t id;
-};
-
-// What a command carries beside its cell (tty_ctx's ptr, ptr2 and num): the bytes of
-// SESSIONS_TTY_CELLS and SESSIONS_TTY_RAW_STRING, a selection's flags and data, a sixel image.
-enum sessions_ctx_data_kind : uint8_t {
-    SESSIONS_CTX_DATA_NONE,
-    SESSIONS_CTX_DATA_BYTES,
-    SESSIONS_CTX_DATA_SELECTION,
-    SESSIONS_CTX_DATA_IMAGE,
-};
-
-// The bytes are views of what the writer holds, valid for the call that is given them.
-struct sessions_ctx_data {
-    enum sessions_ctx_data_kind kind;
-    // SESSIONS_CTX_DATA_BYTES.
-    str bytes;
-    // SESSIONS_CTX_DATA_SELECTION.
-    str flags;
-    str data;
-    // SESSIONS_CTX_DATA_IMAGE: the image's serial (ImageId).
-    uint32_t image;
-};
-
-struct sessions_core;
-struct sessions_tty_ctx;
-
-// For each client: draw for it (1), not for it (0), or stop and redraw instead (-1)
-// (tty_ctx_set_client_cb). It fills the offsets of ctx for that client.
-typedef int (*sessions_tty_set_client_fn)(struct sessions_core *core, struct sessions_tty_ctx *ctx, uint32_t client);
-// Redraw what the command was for instead (tty_ctx_redraw_cb).
-typedef void (*sessions_tty_redraw_fn)(struct sessions_core *core, const struct sessions_tty_ctx *ctx);
-
-// A command's context (struct tty_ctx), built by screen-write.
-struct sessions_tty_ctx {
-    struct sessions_ctx_target target;
-    sessions_tty_redraw_fn redraw;
-    sessions_tty_set_client_fn set_client;
-
-    struct sessions_grid_cell cell;
-    bool wrapped;
-
-    uint32_t num;
-    struct sessions_ctx_data data;
-
-    // Sent even when the pane is not visible (a passthrough with allow-passthrough "all").
-    bool allow_invisible_panes;
-
-    // Cursor and region before the screen was updated: where the command applies.
-    uint32_t ocx;
-    uint32_t ocy;
-    uint32_t orupper;
-    uint32_t orlower;
-
-    // The target region's (usually the pane's) offset and size.
-    uint32_t xoff;
-    uint32_t yoff;
-    uint32_t rxoff;
-    uint32_t ryoff;
-    uint32_t sx;
-    uint32_t sy;
-
-    // The background colour clearing uses.
-    uint32_t bg;
-
-    // The default colours, and the palette (the target's).
-    struct sessions_grid_cell defaults;
-
-    // The containing region (usually the tab) is bigger than the terminal, and its offset and
-    // size.
-    bool bigger;
-    uint32_t wox;
-    uint32_t woy;
-    uint32_t wsx;
-    uint32_t wsy;
-};
 
 struct sessions_core;
 struct sessions_client;
@@ -240,8 +130,8 @@ struct sessions_tty {
     // The ms the key timer was started with.
     uint32_t key_delay;
     // The pen the terminal has, and the last one asked for.
-    struct sessions_grid_cell cell;
-    struct sessions_grid_cell last_cell;
+    struct vt_grid_cell cell;
+    struct vt_grid_cell last_cell;
     // The drawing area is bigger than the terminal (oox, ooy, osx, osy).
     bool oflag;
     // term holds a description.
@@ -281,8 +171,7 @@ struct sessions_tty_screen_cursor {
     int32_t default_cstyle;
     uint32_t default_mode;
 };
-struct sessions_screen;
-struct sessions_tty_screen_cursor sessions_tty_screen_cursor(const struct sessions_screen *s);
+struct sessions_tty_screen_cursor sessions_tty_screen_cursor(const struct vt_screen *s);
 
 // Drawing through the client's backend with the terminal model filled and read back (draw.h's
 // draw_terminal_* calls): begin fills dt, end reads it back, sends the backend's frames as
@@ -331,7 +220,7 @@ void sessions_ttyw_update_mode(struct sessions_ttyw *w, uint32_t mode, const str
 void sessions_ttyw_emulate_repeat(struct sessions_ttyw *w, enum sessions_term_code code,
                                   enum sessions_term_code code1, uint32_t n);
 void sessions_ttyw_repeat_space(struct sessions_ttyw *w, uint32_t n);
-bool sessions_ttyw_fake_bce(const struct sessions_ttyw *w, const struct sessions_grid_cell *gc, uint32_t bg);
+bool sessions_ttyw_fake_bce(const struct sessions_ttyw *w, const struct vt_grid_cell *gc, uint32_t bg);
 void sessions_ttyw_sync_start(struct sessions_ttyw *w);
 void sessions_ttyw_sync_end(struct sessions_ttyw *w);
 void sessions_ttyw_set_line_size(struct sessions_ttyw *w, uint32_t py, int32_t size);
@@ -342,21 +231,21 @@ void sessions_ttyw_margin(struct sessions_ttyw *w, uint32_t rleft, uint32_t rrig
 void sessions_ttyw_cursor(struct sessions_ttyw *w, uint32_t cx, uint32_t cy);
 void sessions_ttyw_reset(struct sessions_ttyw *w);
 // A cell's attributes and colours after its defaults and the palette (either may be nullptr).
-void sessions_ttyw_attributes(struct sessions_ttyw *w, const struct sessions_grid_cell *gc,
-                              const struct sessions_grid_cell *defaults, const struct sessions_colour_palette *palette,
-                              const struct sessions_hyperlinks *hl);
-void sessions_ttyw_default_attributes(struct sessions_ttyw *w, const struct sessions_grid_cell *defaults,
-                                      const struct sessions_colour_palette *palette, uint32_t bg,
-                                      const struct sessions_hyperlinks *hl);
-struct sessions_grid_cell sessions_ttyw_check_codeset(const struct sessions_ttyw *w,
-                                                      const struct sessions_grid_cell *gc);
+void sessions_ttyw_attributes(struct sessions_ttyw *w, const struct vt_grid_cell *gc,
+                              const struct vt_grid_cell *defaults, const struct vt_colour_palette *palette,
+                              const struct vt_hyperlinks *hl);
+void sessions_ttyw_default_attributes(struct sessions_ttyw *w, const struct vt_grid_cell *defaults,
+                                      const struct vt_colour_palette *palette, uint32_t bg,
+                                      const struct vt_hyperlinks *hl);
+struct vt_grid_cell sessions_ttyw_check_codeset(const struct sessions_ttyw *w,
+                                                      const struct vt_grid_cell *gc);
 void sessions_ttyw_check_overlay_range(struct sessions_ttyw *w, uint32_t px, uint32_t py, uint32_t nx,
                                        struct sessions_visible_ranges *out);
 bool sessions_ttyw_check_overlay(struct sessions_ttyw *w, uint32_t px, uint32_t py);
 bool sessions_ttyw_has_overlay_check(const struct sessions_ttyw *w);
-void sessions_ttyw_cell(struct sessions_ttyw *w, const struct sessions_grid_cell *gc,
-                        const struct sessions_grid_cell *defaults, const struct sessions_colour_palette *palette,
-                        const struct sessions_hyperlinks *hl);
+void sessions_ttyw_cell(struct sessions_ttyw *w, const struct vt_grid_cell *gc,
+                        const struct vt_grid_cell *defaults, const struct vt_colour_palette *palette,
+                        const struct vt_hyperlinks *hl);
 void sessions_ttyw_invalidate(struct sessions_ttyw *w);
 void sessions_ttyw_set_selection(struct sessions_ttyw *w, str flags, str bytes);
 // The output log (tmux-out-<pid>.log) closed.
@@ -365,25 +254,25 @@ void sessions_tty_out_close_log(void);
 // The screen a command draws from: one given (an overlay's), or a pane's current one (the Rust's
 // Src).
 struct sessions_tty_src {
-    struct sessions_screen *given;
+    struct vt_screen *given;
     uint32_t pane;
 };
-const struct sessions_screen *sessions_tty_src_get(const struct sessions_core *core, struct sessions_tty_src src);
+const struct vt_screen *sessions_tty_src_get(const struct sessions_core *core, struct sessions_tty_src src);
 // Where line py hides text, as screen_hidden_text answers for the source's screen.
 bool sessions_tty_src_hidden_text(struct sessions_core *core, struct sessions_tty_src src, uint32_t py,
                                   uint32_t *start, uint32_t *end);
 // Line py's flags, 0 for a line the grid doesn't have.
-int32_t sessions_tty_src_line_flags(const struct sessions_screen *s, uint32_t py);
+int32_t sessions_tty_src_line_flags(const struct vt_screen *s, uint32_t py);
 // Cells px to px+nx of line py drawn at atx,aty (tty_draw_line).
 void sessions_ttyw_draw_line(struct sessions_ttyw *w, struct sessions_tty_src src, uint32_t px, uint32_t py,
-                             uint32_t nx, uint32_t atx, uint32_t aty, const struct sessions_grid_cell *defaults,
-                             const struct sessions_colour_palette *palette);
+                             uint32_t nx, uint32_t atx, uint32_t aty, const struct vt_grid_cell *defaults,
+                             const struct vt_colour_palette *palette);
 // The image placeholders on cells px to px+nx of line py, drawn at atx,aty (tty_draw_placeholders).
 void sessions_ttyw_draw_placeholders(struct sessions_ttyw *w, struct sessions_tty_src src, uint32_t px, uint32_t py,
                                      uint32_t nx, uint32_t atx, uint32_t aty);
 // A command drawn from a screen that is no pane's, an overlay's (tty_write with its ctx->ptr).
-void sessions_tty_write_screen(struct sessions_core *core, enum sessions_tty_cmd cmd, struct sessions_tty_ctx *ctx,
-                               struct sessions_screen *s, const struct sessions_colour_palette *palette);
+void sessions_tty_write_screen(struct sessions_core *core, enum vt_tty_cmd cmd, struct vt_tty_ctx *ctx,
+                               struct vt_screen *s, const struct vt_colour_palette *palette);
 // The theme asked (CSI ? 996 n), alone and once the other answers are in, or with force once the
 // start timer has given up on them: over SSH to a Windows PC its answer was lost with the bytes after
 // it in the same burst (TMUX-258).
@@ -433,7 +322,7 @@ size_t sessions_tty_keys_reply_tail(const struct sessions_tty *tty, str buf);
 enum sessions_tty_parse sessions_tty_keys_colours(struct sessions_tty *tty, str name, str buf, int32_t *fg,
                                                   int32_t *bg, size_t *size);
 // A command for the clients drawing its target (tty_write): each client ctx->set_client takes.
-void sessions_tty_write(struct sessions_core *core, enum sessions_tty_cmd cmd, struct sessions_tty_ctx *ctx);
+void sessions_tty_write(struct sessions_core *core, enum vt_tty_cmd cmd, struct vt_tty_ctx *ctx);
 // Every image of a pane's screen drawn for one client (tty_draw_images).
 void sessions_tty_draw_images(struct sessions_core *core, uint32_t client, uint32_t pane);
 
@@ -461,18 +350,18 @@ bool sessions_tty_window_pane_styles_changed(struct sessions_core *core, uint32_
 void sessions_tty_update_window_offset(struct sessions_core *core, uint32_t tab);
 // A pane's default cells, normal and active, worked out again from its options (tty_default_colours'
 // window_pane's cached cells).
-void sessions_tty_pane_styles(const struct sessions_core *core, uint32_t pane, struct sessions_grid_cell *normal,
-                              struct sessions_grid_cell *active);
+void sessions_tty_pane_styles(const struct sessions_core *core, uint32_t pane, struct vt_grid_cell *normal,
+                              struct vt_grid_cell *active);
 // The tab's offset in a client smaller than it (tty_window_offset): true with the offset and the
 // size shown when the tab is bigger, false when it fits.
 bool sessions_tty_window_offset(const struct sessions_core *core, uint32_t client, uint32_t *ox, uint32_t *oy,
                                 uint32_t *sx, uint32_t *sy);
 // A pane's terminal's default colours now (tty_default_colours).
 void sessions_tty_default_colours_now(const struct sessions_core *core, uint32_t pane,
-                                      struct sessions_grid_cell *gc);
+                                      struct vt_grid_cell *gc);
 // A pane's terminal's default colours, its cached cells worked out again if its styles changed
 // (tty_default_colours).
-void sessions_tty_default_colours(struct sessions_core *core, uint32_t pane, struct sessions_grid_cell *gc);
+void sessions_tty_default_colours(struct sessions_core *core, uint32_t pane, struct vt_grid_cell *gc);
 // A client's terminal asked a palette colour (OSC 4 ?) and the clipboard (OSC 52 ?) for a pane's
 // request (tty_query_palette, tty_query_clipboard).
 void sessions_tty_query_palette(struct sessions_core *core, uint32_t client, int32_t index);

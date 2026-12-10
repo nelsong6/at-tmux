@@ -48,7 +48,7 @@ static uint32_t world_tab(struct sessions_core *core, uint32_t s, uint32_t idx, 
         struct sessions_pane *p = sessions_pane_new(core, pid, t, 40, 24, 0);
         p->xoff = n * 40;
         bool added;
-        struct sessions_core_pane_entry *e = sessions_map_put(&core->panes, &pid, &added);
+        struct sessions_core_pane_entry *e = vt_map_put(&core->panes, &pid, &added);
         *e = (struct sessions_core_pane_entry){.id = pid, .pane = p};
         sessions_id_list_push(core->a, &tab->panes, pid);
     }

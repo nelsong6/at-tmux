@@ -32,13 +32,13 @@ void sessions_wire_put_time(struct buf *w, bool has, int64_t ns) {
     if (!has || ns < 0) {
         ns = 0;
     }
-    sessions_wire_put_u64(w, (uint64_t)(ns / HANDOVER_NS_PER_SEC));
-    sessions_wire_put_u64(w, (uint64_t)(ns % HANDOVER_NS_PER_SEC / HANDOVER_NS_PER_USEC));
+    vt_wire_put_u64(w, (uint64_t)(ns / HANDOVER_NS_PER_SEC));
+    vt_wire_put_u64(w, (uint64_t)(ns % HANDOVER_NS_PER_SEC / HANDOVER_NS_PER_USEC));
 }
 
-bool sessions_wire_get_time(struct sessions_wire_reader *r, int64_t *ns) {
-    uint64_t sec = sessions_wire_get_u64(r);
-    uint64_t usec = sessions_wire_get_u64(r);
+bool sessions_wire_get_time(struct vt_wire_reader *r, int64_t *ns) {
+    uint64_t sec = vt_wire_get_u64(r);
+    uint64_t usec = vt_wire_get_u64(r);
     if (sec == 0 && usec == 0) {
         return false;
     }

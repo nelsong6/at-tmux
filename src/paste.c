@@ -20,7 +20,7 @@ static int paste_compare(const void *key, const void *entry) {
 struct sessions_paste_buffers *sessions_paste_buffers_new(struct allocator *a) {
     struct sessions_paste_buffers *pbs = ALLOC_ZEROED(a, struct sessions_paste_buffers, 1);
     pbs->a = a;
-    SESSIONS_MAP_INIT(&pbs->buffers, a, struct sessions_paste_buffer, paste_compare);
+    VT_MAP_INIT(&pbs->buffers, a, struct sessions_paste_buffer, paste_compare);
     return pbs;
 }
 
@@ -30,15 +30,15 @@ static void paste_buffer_drop(struct sessions_paste_buffer *pb) {
 }
 
 void sessions_paste_buffers_free(struct sessions_paste_buffers *pbs) {
-    for (size_t i = 0; i < sessions_map_count(&pbs->buffers); i++) {
-        paste_buffer_drop(sessions_map_at(&pbs->buffers, i));
+    for (size_t i = 0; i < vt_map_count(&pbs->buffers); i++) {
+        paste_buffer_drop(vt_map_at(&pbs->buffers, i));
     }
-    sessions_map_drop(&pbs->buffers);
+    vt_map_drop(&pbs->buffers);
     ALLOC_DROP(pbs->a, pbs, 1);
 }
 
 size_t sessions_paste_count(const struct sessions_paste_buffers *pbs) {
-    return sessions_map_count(&pbs->buffers);
+    return vt_map_count(&pbs->buffers);
 }
 
 static uint64_t paste_now(void) {
@@ -47,7 +47,7 @@ static uint64_t paste_now(void) {
 }
 
 const struct sessions_paste_buffer **sessions_paste_walk(const struct sessions_paste_buffers *pbs, size_t *count) {
-    size_t n = sessions_map_count(&pbs->buffers);
+    size_t n = vt_map_count(&pbs->buffers);
     *count = n;
     if (n == 0) {
         return nullptr;
@@ -55,7 +55,7 @@ const struct sessions_paste_buffer **sessions_paste_walk(const struct sessions_p
     const struct sessions_paste_buffer **v = ALLOC(pbs->a, const struct sessions_paste_buffer *, n);
     // Insertion by order, newest first: orders are unique, so the sort is total.
     for (size_t i = 0; i < n; i++) {
-        const struct sessions_paste_buffer *pb = sessions_map_at(&pbs->buffers, i);
+        const struct sessions_paste_buffer *pb = vt_map_at(&pbs->buffers, i);
         size_t j = i;
         while (j > 0 && v[j - 1]->order < pb->order) {
             v[j] = v[j - 1];
@@ -68,8 +68,8 @@ const struct sessions_paste_buffer **sessions_paste_walk(const struct sessions_p
 
 const struct sessions_paste_buffer *sessions_paste_top(const struct sessions_paste_buffers *pbs) {
     const struct sessions_paste_buffer *top = nullptr;
-    for (size_t i = 0; i < sessions_map_count(&pbs->buffers); i++) {
-        const struct sessions_paste_buffer *pb = sessions_map_at(&pbs->buffers, i);
+    for (size_t i = 0; i < vt_map_count(&pbs->buffers); i++) {
+        const struct sessions_paste_buffer *pb = vt_map_at(&pbs->buffers, i);
         if (pb->automatic && (top == nullptr || pb->order > top->order)) {
             top = pb;
         }
@@ -81,7 +81,7 @@ const struct sessions_paste_buffer *sessions_paste_get(const struct sessions_pas
     if (name.len == 0) {
         return nullptr;
     }
-    return sessions_map_find(&pbs->buffers, &name);
+    return vt_map_find(&pbs->buffers, &name);
 }
 
 void sessions_paste_sample(const struct sessions_paste_buffer *pb, struct buf *out) {
@@ -89,7 +89,7 @@ void sessions_paste_sample(const struct sessions_paste_buffer *pb, struct buf *o
     size_t len = pb->data.len < paste_sample_width ? pb->data.len : paste_sample_width;
     struct buf vis;
     buf_init(&vis, out->a);
-    sessions_utf8_strvis(&vis, str_slice(buf_str(&pb->data), 0, len), SESSIONS_OBJECTS_VIS);
+    vt_utf8_strvis(&vis, str_slice(buf_str(&pb->data), 0, len), SESSIONS_OBJECTS_VIS);
     str text = buf_str(&vis);
     if (pb->data.len > paste_sample_width || text.len > paste_sample_width) {
         // strlcpy at buf + width: the visible text is cut there, on a character's start.
@@ -107,7 +107,7 @@ void sessions_paste_sample(const struct sessions_paste_buffer *pb, struct buf *o
 
 // Takes a buffer out of the map, counting it off if automatic; false if none.
 static bool paste_remove(struct sessions_paste_buffers *pbs, str name, struct sessions_paste_buffer *out) {
-    if (!sessions_map_remove(&pbs->buffers, &name, out)) {
+    if (!vt_map_remove(&pbs->buffers, &name, out)) {
         return false;
     }
     if (out->automatic) {
@@ -133,7 +133,7 @@ void sessions_paste_free(struct sessions_core *core, str name) {
 static void paste_insert(struct sessions_paste_buffers *pbs, struct sessions_paste_buffer *pb) {
     str name = buf_str(&pb->name);
     bool added;
-    struct sessions_paste_buffer *slot = sessions_map_put(&pbs->buffers, &name, &added);
+    struct sessions_paste_buffer *slot = vt_map_put(&pbs->buffers, &name, &added);
     if (!added) {
         fault("paste_insert: %.*s is taken", (int)name.len, name.ptr);
     }
@@ -194,7 +194,7 @@ void sessions_paste_add(struct sessions_core *core, const str *prefix, str data)
         buf_clear(&name);
         buf_format(&name, "%.*s%u", (int)pre.len, pre.ptr, pbs->next_index);
         pbs->next_index++;
-        if (sessions_map_find(&pbs->buffers, &(str){name.ptr, name.len}) == nullptr) {
+        if (vt_map_find(&pbs->buffers, &(str){name.ptr, name.len}) == nullptr) {
             break;
         }
     }
@@ -279,7 +279,7 @@ enum status sessions_paste_set(struct sessions_core *core, str data, const str *
 }
 
 void sessions_paste_replace(struct sessions_core *core, str name, str data) {
-    struct sessions_paste_buffer *pb = sessions_map_find(&core->buffers->buffers, &name);
+    struct sessions_paste_buffer *pb = vt_map_find(&core->buffers->buffers, &name);
     if (pb == nullptr) {
         return;
     }
@@ -298,32 +298,32 @@ void sessions_paste_upgrade_save(const struct sessions_core *core, struct buf *w
     buf_init(&o, core->a);
     size_t n;
     const struct sessions_paste_buffer **all = sessions_paste_walk(pbs, &n);
-    sessions_wire_put_u32(&o, pbs->next_index);
-    sessions_wire_put_u32(&o, pbs->next_order);
-    sessions_wire_put_u32(&o, (uint32_t)n);
+    vt_wire_put_u32(&o, pbs->next_index);
+    vt_wire_put_u32(&o, pbs->next_order);
+    vt_wire_put_u32(&o, (uint32_t)n);
     for (size_t i = 0; i < n; i++) {
         const struct sessions_paste_buffer *pb = all[i];
         str name = buf_str(&pb->name);
-        sessions_wire_put_str(&o, &name);
-        sessions_wire_put_data(&o, buf_str(&pb->data));
-        sessions_wire_put_u64(&o, pb->created);
-        sessions_wire_put_u32(&o, pb->automatic ? 1 : 0);
-        sessions_wire_put_u32(&o, pb->order);
+        vt_wire_put_str(&o, &name);
+        vt_wire_put_data(&o, buf_str(&pb->data));
+        vt_wire_put_u64(&o, pb->created);
+        vt_wire_put_u32(&o, pb->automatic ? 1 : 0);
+        vt_wire_put_u32(&o, pb->order);
     }
     if (all != nullptr) {
         ALLOC_DROP(pbs->a, all, n);
     }
-    sessions_wire_put_obj(w, &o);
+    vt_wire_put_obj(w, &o);
     buf_drop(&o);
 }
 
-enum status sessions_paste_upgrade_restore(struct sessions_core *core, struct sessions_wire_reader *r,
+enum status sessions_paste_upgrade_restore(struct sessions_core *core, struct vt_wire_reader *r,
                                            struct error *err) {
     struct sessions_paste_buffers *pbs = core->buffers;
-    struct sessions_wire_reader o = sessions_wire_get_obj(r);
-    uint32_t next_index = sessions_wire_get_u32(&o);
-    uint32_t next_order = sessions_wire_get_u32(&o);
-    uint32_t n = sessions_wire_get_u32(&o);
+    struct vt_wire_reader o = vt_wire_get_obj(r);
+    uint32_t next_index = vt_wire_get_u32(&o);
+    uint32_t next_order = vt_wire_get_u32(&o);
+    uint32_t n = vt_wire_get_u32(&o);
     if (o.error) {
         error_set(err, "paste buffers: short read");
         return status_failed;
@@ -332,16 +332,16 @@ enum status sessions_paste_upgrade_restore(struct sessions_core *core, struct se
     pbs->next_order = next_order;
     for (uint32_t i = 0; i < n; i++) {
         str name;
-        bool has_name = sessions_wire_get_str(&o, &name);
-        str data = sessions_wire_get_data(&o);
-        uint64_t created = sessions_wire_get_u64(&o);
-        bool automatic = sessions_wire_get_u32(&o) != 0;
-        uint32_t order = sessions_wire_get_u32(&o);
+        bool has_name = vt_wire_get_str(&o, &name);
+        str data = vt_wire_get_data(&o);
+        uint64_t created = vt_wire_get_u64(&o);
+        bool automatic = vt_wire_get_u32(&o) != 0;
+        uint32_t order = vt_wire_get_u32(&o);
         if (o.error) {
             error_set(err, "paste buffers: short read");
             return status_failed;
         }
-        if (!has_name || sessions_map_find(&pbs->buffers, &name) != nullptr) {
+        if (!has_name || vt_map_find(&pbs->buffers, &name) != nullptr) {
             continue;
         }
         if (automatic) {

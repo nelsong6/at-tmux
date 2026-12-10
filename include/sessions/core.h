@@ -11,7 +11,7 @@
 
 #include "sessions/events.h"
 #include "sessions/ids.h"
-#include "sessions/map.h"
+#include "vt/map.h"
 
 struct sessions_session;
 struct sessions_tab;
@@ -51,10 +51,10 @@ struct sessions_core_client_entry {
 
 struct sessions_core {
     struct allocator *a;
-    struct sessions_map sessions;
-    struct sessions_map tabs;
-    struct sessions_map panes;
-    struct sessions_map clients;
+    struct vt_map sessions;
+    struct vt_map tabs;
+    struct vt_map panes;
+    struct vt_map clients;
     struct sessions_next_ids next;
 
     // Server (-s), session (-g) and tab/pane (-gw) global options; objects hold their own.

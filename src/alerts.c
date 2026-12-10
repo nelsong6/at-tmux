@@ -10,6 +10,7 @@
 #include "sessions/core.h"
 #include "sessions/notify.h"
 #include "sessions/server.h"
+#include "sessions/tty.h"
 #include "sessions/ui.h"
 
 // bell-action and friends' values.
@@ -92,9 +93,9 @@ static void alerts_reset(struct sessions_core *core, uint32_t tab) {
 
 void sessions_alerts_reset_all(struct sessions_core *core) {
     // The tabs as they are now: a reset changes none of the map.
-    size_t n = sessions_map_count(&core->tabs);
+    size_t n = vt_map_count(&core->tabs);
     for (size_t i = 0; i < n; i++) {
-        const struct sessions_core_tab_entry *e = sessions_map_at(&core->tabs, i);
+        const struct sessions_core_tab_entry *e = vt_map_at(&core->tabs, i);
         alerts_reset(core, e->id);
     }
 }
@@ -144,8 +145,8 @@ static void alerts_set_message(struct sessions_core *core, uint32_t session, uin
     const struct sessions_session *s = sessions_core_session(core, session);
     bool current = s != nullptr && s->has_current && s->current == idx;
     struct sessions_id_list clients = {0};
-    for (size_t i = 0; i < sessions_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, i);
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         uint32_t cs;
         if (sessions_client_session(e->client, &cs) && cs == session) {
             sessions_id_list_push(core->a, &clients, e->id);
@@ -273,8 +274,8 @@ void sessions_alerts_check_session(struct sessions_core *core, uint32_t session)
         return;
     }
     struct sessions_id_list tabs = {0};
-    for (size_t i = 0; i < sessions_map_count(&s->tabs); i++) {
-        const struct sessions_winlink *wl = sessions_map_at(&s->tabs, i);
+    for (size_t i = 0; i < vt_map_count(&s->tabs); i++) {
+        const struct sessions_winlink *wl = vt_map_at(&s->tabs, i);
         sessions_id_list_push(core->a, &tabs, wl->tab);
     }
     for (size_t i = 0; i < tabs.len; i++) {

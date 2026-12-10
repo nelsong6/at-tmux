@@ -8,13 +8,13 @@
 #include "sessions/tty.h"
 
 #include "sessions/core.h"
-#include "sessions/image_placeholder.h"
+#include "vt/image_placeholder.h"
 #include "sessions/pane.h"
-#include "sessions/screen.h"
+#include "vt/screen.h"
 #include "sessions/server.h"
 #include "sessions/ui.h"
 
-const struct sessions_screen *sessions_tty_src_get(const struct sessions_core *core, struct sessions_tty_src src) {
+const struct vt_screen *sessions_tty_src_get(const struct sessions_core *core, struct sessions_tty_src src) {
     if (src.given != nullptr) {
         return src.given;
     }
@@ -31,15 +31,15 @@ const struct sessions_screen *sessions_tty_src_get(const struct sessions_core *c
 bool sessions_tty_src_hidden_text(struct sessions_core *core, struct sessions_tty_src src, uint32_t py,
                                   uint32_t *start, uint32_t *end) {
     if (src.given != nullptr) {
-        struct sessions_screen *s = src.given;
-        if (!sessions_screen_hides_text(s)) {
+        struct vt_screen *s = src.given;
+        if (!vt_screen_hides_text(s)) {
             return false;
         }
         // Asked as of a copy: the line's mark is put back as it was.
-        struct sessions_grid_line *gl = sessions_grid_get_line(&s->grid, s->grid.hsize + py);
+        struct vt_grid_line *gl = vt_grid_get_line(&s->grid, s->grid.hsize + py);
         int32_t flags = gl->flags;
-        bool found = sessions_screen_hidden_text(s, py, start, end);
-        gl = sessions_grid_get_line(&s->grid, s->grid.hsize + py);
+        bool found = vt_screen_hidden_text(s, py, start, end);
+        gl = vt_grid_get_line(&s->grid, s->grid.hsize + py);
         gl->flags = flags;
         return found;
     }
@@ -47,18 +47,18 @@ bool sessions_tty_src_hidden_text(struct sessions_core *core, struct sessions_tt
     if (p == nullptr || p->nmodes != 0 || p->held != nullptr) {
         return false;
     }
-    return sessions_screen_hidden_text(&p->base, py, start, end);
+    return vt_screen_hidden_text(&p->base, py, start, end);
 }
 
 // A visible line's flags, 0 for one the grid hasn't.
-int32_t sessions_tty_src_line_flags(const struct sessions_screen *s, uint32_t py) {
-    const struct sessions_grid_line *gl = sessions_grid_peek_line(&s->grid, s->grid.hsize + py);
+int32_t sessions_tty_src_line_flags(const struct vt_screen *s, uint32_t py) {
+    const struct vt_grid_line *gl = vt_grid_peek_line(&s->grid, s->grid.hsize + py);
     return gl == nullptr ? 0 : gl->flags;
 }
 
 // Clears part of a line while drawing it (tty_draw_line_clear).
 static void tty_draw_line_clear(struct sessions_ttyw *w, uint32_t px, uint32_t py, uint32_t nx,
-                                const struct sessions_grid_cell *defaults, uint32_t bg, bool wrapped) {
+                                const struct vt_grid_cell *defaults, uint32_t bg, bool wrapped) {
     if (nx == 0) {
         return;
     }
@@ -110,17 +110,17 @@ static void tty_draw_line_clear(struct sessions_ttyw *w, uint32_t px, uint32_t p
 }
 
 // How many cells from here are empty (tty_draw_line_get_empty).
-static uint32_t tty_draw_get_empty(const struct sessions_grid_cell *gc, uint32_t nx) {
+static uint32_t tty_draw_get_empty(const struct vt_grid_cell *gc, uint32_t nx) {
     if (gc->data.width != 1 && gc->data.width > nx) {
         return nx;
     }
     if (gc->attr != 0 || gc->link != 0) {
         return 0;
     }
-    if ((gc->flags & SESSIONS_GRID_FLAG_CLEARED) != 0) {
+    if ((gc->flags & VT_GRID_FLAG_CLEARED) != 0) {
         return 1;
     }
-    if ((gc->flags & SESSIONS_GRID_FLAG_TAB) != 0) {
+    if ((gc->flags & VT_GRID_FLAG_TAB) != 0) {
         return gc->data.width;
     }
     if (gc->data.size == 1 && gc->data.data[0] == ' ') {
@@ -153,8 +153,8 @@ struct tty_draw_run {
     uint32_t width;
 };
 
-static void tty_draw_run_push(struct tty_draw_run *r, struct allocator *a, const struct sessions_grid_cell *gc) {
-    buf_put(&r->bytes, sessions_utf8_bytes(&gc->data));
+static void tty_draw_run_push(struct tty_draw_run *r, struct allocator *a, const struct vt_grid_cell *gc) {
+    buf_put(&r->bytes, vt_utf8_bytes(&gc->data));
     if (r->count == r->cap) {
         size_t cap = r->cap == 0 ? 64 : r->cap * 2;
         r->ends = r->ends == nullptr ? ALLOC(a, size_t, cap) : ALLOC_RESIZE(a, r->ends, r->cap, cap);
@@ -168,14 +168,14 @@ static void tty_draw_run_push(struct tty_draw_run *r, struct allocator *a, const
 }
 
 // Writes what a run collected, as last looks (the flush of tty_draw_line).
-static void tty_draw_run_flush(struct sessions_ttyw *w, struct tty_draw_run *r, const struct sessions_grid_cell *last) {
+static void tty_draw_run_flush(struct sessions_ttyw *w, struct tty_draw_run *r, const struct vt_grid_cell *last) {
     if (sessions_ttyw_cells(w)) {
         size_t start = 0;
         for (size_t k = 0; k < r->count; k++) {
             sessions_ttyw_putn(w, str_slice(buf_str(&r->bytes), start, r->ends[k] - start), r->widths[k]);
             start = r->ends[k];
         }
-    } else if ((last->attr & SESSIONS_ATTR_CHARSET) == 0) {
+    } else if ((last->attr & VT_ATTR_CHARSET) == 0) {
         sessions_ttyw_putn(w, buf_str(&r->bytes), r->width);
     } else {
         for (size_t k = 0; k < r->bytes.len; k++) {
@@ -210,22 +210,22 @@ static const char *tty_draw_state_name(enum tty_draw_state s) {
 }
 
 // The cell at x of the line, as the screen has it (the default where it hasn't the screen).
-static struct sessions_grid_cell tty_draw_cell_at(const struct sessions_core *core, struct sessions_tty_src src,
+static struct vt_grid_cell tty_draw_cell_at(const struct sessions_core *core, struct sessions_tty_src src,
                                                   uint32_t x, uint32_t py) {
-    const struct sessions_screen *s = sessions_tty_src_get(core, src);
-    struct sessions_grid_cell gc = sessions_grid_default_cell;
+    const struct vt_screen *s = sessions_tty_src_get(core, src);
+    struct vt_grid_cell gc = vt_grid_default_cell;
     if (s != nullptr) {
-        sessions_grid_view_get_cell(&s->grid, x, py, &gc);
+        vt_grid_view_get_cell(&s->grid, x, py, &gc);
     }
     return gc;
 }
 
 // A selected cell as the selection draws it, else itself.
-static struct sessions_grid_cell tty_draw_select(const struct sessions_core *core, struct sessions_tty_src src,
-                                                 const struct sessions_grid_cell *gc) {
-    const struct sessions_screen *s = sessions_tty_src_get(core, src);
-    struct sessions_grid_cell out;
-    if (s != nullptr && sessions_screen_select_cell(s, gc, &out)) {
+static struct vt_grid_cell tty_draw_select(const struct sessions_core *core, struct sessions_tty_src src,
+                                                 const struct vt_grid_cell *gc) {
+    const struct vt_screen *s = sessions_tty_src_get(core, src);
+    struct vt_grid_cell out;
+    if (s != nullptr && vt_screen_select_cell(s, gc, &out)) {
         return out;
     }
     return *gc;
@@ -233,8 +233,8 @@ static struct sessions_grid_cell tty_draw_select(const struct sessions_core *cor
 
 // Draws cells px..px+nx of screen line py at atx,aty on the terminal (tty_draw_line).
 void sessions_ttyw_draw_line(struct sessions_ttyw *w, struct sessions_tty_src src, uint32_t px, uint32_t py,
-                             uint32_t nx, uint32_t atx, uint32_t aty, const struct sessions_grid_cell *defaults,
-                             const struct sessions_colour_palette *palette) {
+                             uint32_t nx, uint32_t atx, uint32_t aty, const struct vt_grid_cell *defaults,
+                             const struct vt_colour_palette *palette) {
     sessions_log_debug("tty_draw_line: px=%u py=%u nx=%u atx=%u aty=%u", px, py, nx, atx, aty);
 
     // Nothing past the end of the terminal (TMUX-250: a whole line passes UINT_MAX).
@@ -249,16 +249,16 @@ void sessions_ttyw_draw_line(struct sessions_ttyw *w, struct sessions_tty_src sr
         return;
     }
 
-    const struct sessions_screen *sc = sessions_tty_src_get(w->core, src);
+    const struct vt_screen *sc = sessions_tty_src_get(w->core, src);
     if (sc == nullptr) {
         return;
     }
     uint32_t ssx = sc->grid.sx;
-    const struct sessions_grid_line *gl = sessions_grid_peek_line(&sc->grid, sc->grid.hsize + py);
-    int32_t line_size = gl == nullptr ? 0 : gl->flags & SESSIONS_GRID_LINE_SIZE;
+    const struct vt_grid_line *gl = vt_grid_peek_line(&sc->grid, sc->grid.hsize + py);
+    int32_t line_size = gl == nullptr ? 0 : gl->flags & VT_GRID_LINE_SIZE;
     uint32_t cellsize = gl == nullptr ? 0 : gl->cellsize;
-    bool prev_wrapped = py != 0 && (sessions_tty_src_line_flags(sc, py - 1) & SESSIONS_GRID_LINE_WRAPPED) != 0;
-    const struct sessions_hyperlinks *hl = sc->hyperlinks;
+    bool prev_wrapped = py != 0 && (sessions_tty_src_line_flags(sc, py - 1) & VT_GRID_LINE_WRAPPED) != 0;
+    const struct vt_hyperlinks *hl = sc->hyperlinks;
     struct sessions_tty_screen_cursor cursor = sessions_tty_screen_cursor(sc);
 
     // A line across the whole row gives the row its size; anything else needs it normal.
@@ -301,7 +301,7 @@ void sessions_ttyw_draw_line(struct sessions_ttyw *w, struct sessions_tty_src sr
     // Padding at the start: a wide character was cut. Clear it.
     uint32_t cx = 0;
     for (uint32_t i = px; i < px + nx; i++) {
-        if ((tty_draw_cell_at(w->core, src, i, py).flags & SESSIONS_GRID_FLAG_PADDING) == 0) {
+        if ((tty_draw_cell_at(w->core, src, i, py).flags & VT_GRID_FLAG_PADDING) == 0) {
             break;
         }
         cx++;
@@ -309,10 +309,10 @@ void sessions_ttyw_draw_line(struct sessions_ttyw *w, struct sessions_tty_src sr
     if (cx != 0) {
         // The previous cell's background.
         uint32_t i = px + 1;
-        struct sessions_grid_cell gc = sessions_grid_default_cell;
+        struct vt_grid_cell gc = vt_grid_default_cell;
         while (i > 0) {
             gc = tty_draw_cell_at(w->core, src, i - 1, py);
-            if ((gc.flags & SESSIONS_GRID_FLAG_PADDING) == 0) {
+            if ((gc.flags & VT_GRID_FLAG_PADDING) == 0) {
                 break;
             }
             i--;
@@ -320,11 +320,11 @@ void sessions_ttyw_draw_line(struct sessions_ttyw *w, struct sessions_tty_src sr
         int32_t bg = gc.bg;
         if (i == 0) {
             bg = defaults->bg;
-        } else if ((gc.flags & SESSIONS_GRID_FLAG_SELECTED) != 0) {
+        } else if ((gc.flags & VT_GRID_FLAG_SELECTED) != 0) {
             bg = tty_draw_select(w->core, src, &gc).bg;
         }
         // The C sets the attributes from its last cell, not yet set here: the default.
-        sessions_ttyw_attributes(w, &sessions_grid_default_cell, defaults, palette, hl);
+        sessions_ttyw_attributes(w, &vt_grid_default_cell, defaults, palette, hl);
         sessions_log_debug("tty_draw_line: clearing %u padding cells", cx);
         tty_draw_line_clear(w, atx, aty, cx, defaults, (uint32_t)bg, false);
         if (cx == nx) {
@@ -355,7 +355,7 @@ void sessions_ttyw_draw_line(struct sessions_ttyw *w, struct sessions_tty_src sr
     sessions_ttyw_region_off(w);
     sessions_ttyw_margin_off(w);
 
-    struct sessions_grid_cell last = sessions_grid_default_cell;
+    struct vt_grid_cell last = vt_grid_default_cell;
     last.bg = defaults->bg;
     sessions_ttyw_default_attributes(w, defaults, palette, 8, hl);
 
@@ -372,20 +372,20 @@ void sessions_ttyw_draw_line(struct sessions_ttyw *w, struct sessions_tty_src sr
     for (;;) {
         uint32_t empty = 0;
         enum tty_draw_state next;
-        struct sessions_grid_cell gcp = sessions_grid_default_cell;
+        struct vt_grid_cell gcp = vt_grid_default_cell;
         if (i == nx) {
             next = TTY_DRAW_DONE;
         } else {
-            struct sessions_grid_cell gc = tty_draw_cell_at(w->core, src, px + i, py);
+            struct vt_grid_cell gc = tty_draw_cell_at(w->core, src, px + i, py);
             if (hidden && px + i >= hsx && px + i < hex) {
-                gc = sessions_grid_default_cell;
+                gc = vt_grid_default_cell;
             }
             // A placeholder is blank; its image cell goes over it.
-            if (sessions_image_placeholder_cell(&gc, nullptr)) {
-                gc = sessions_image_placeholder_blank(&gc);
+            if (vt_image_placeholder_cell(&gc, nullptr)) {
+                gc = vt_image_placeholder_blank(&gc);
             }
             gcp = sessions_ttyw_check_codeset(w, &gc);
-            if ((gcp.flags & SESSIONS_GRID_FLAG_SELECTED) != 0) {
+            if ((gcp.flags & VT_GRID_FLAG_SELECTED) != 0) {
                 gcp = tty_draw_select(w->core, src, &gcp);
             }
 
@@ -404,9 +404,9 @@ void sessions_ttyw_draw_line(struct sessions_ttyw *w, struct sessions_tty_src sr
                 next = TTY_DRAW_EMPTY;
             } else if (current == TTY_DRAW_FIRST) {
                 next = TTY_DRAW_SAME;
-            } else if ((gcp.flags & SESSIONS_GRID_FLAG_PADDING) != 0) {
+            } else if ((gcp.flags & VT_GRID_FLAG_PADDING) != 0) {
                 next = TTY_DRAW_PAD;
-            } else if (sessions_grid_cells_look_equal(&gcp, &last)) {
+            } else if (vt_grid_cells_look_equal(&gcp, &last)) {
                 next = gcp.data.size > TTY_DRAW_BUF_SIZE - run.bytes.len ? TTY_DRAW_FLUSH : TTY_DRAW_SAME;
             } else if (current == TTY_DRAW_NEW1) {
                 next = TTY_DRAW_NEW2;

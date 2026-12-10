@@ -8,7 +8,7 @@
 
 #include "base.h"
 
-#include "sessions/map.h"
+#include "vt/map.h"
 
 #include "platform.h"
 
@@ -29,7 +29,7 @@ struct sessions_environment_entry {
 // The variables in environ_cmp's order (struct sessions_environment_entry).
 struct sessions_environment {
     struct allocator *a;
-    struct sessions_map vars;
+    struct vt_map vars;
 };
 
 // How environ_change changes a variable.
