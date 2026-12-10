@@ -153,6 +153,9 @@ struct sessions_registry {
     bool (*restore)(struct sessions_core *core, str upgrade);
     // The pieces' waits (channels, the move, roles, the window; waits.h).
     SESSIONS_REGISTRY_LIST(struct sessions_waiter) waiters;
+    // What an app's World in process sends through the core's door (door.h): requests' handler,
+    // on the loop, the envelope taken; nullptr frees each unanswered.
+    void (*envelope)(struct sessions_core *core, struct lang_envelope *e);
     // requests' answer to a held wait that ended (sessions_waits_waited); the result is taken.
     void (*wait_answered)(struct sessions_core *core, uint64_t ticket, struct sessions_wait_result *result);
     // requests holding an item's answer until a window shows (window wait-shown): true if it held
