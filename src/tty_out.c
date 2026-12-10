@@ -135,21 +135,6 @@ void sessions_ttyw_draw_end(struct sessions_ttyw *w, struct sessions_draw_termin
     if (!dt->inherited) {
         t->flags &= ~SESSIONS_TTYF_INHERITED;
     }
-    struct platform_buf_list frames;
-    platform_buf_list_init(&frames, t->a);
-    t->backend.ops->outgoing(t->backend.data, &frames);
-    for (size_t i = 0; i < frames.len; i++) {
-        (void)sessions_client_send(w->c, SESSIONS_MSG_WINDOW, buf_str(&frames.items[i]));
-    }
-    const struct sessions_registry *r = w->core->registry;
-    for (size_t i = 0; i < frames.len; i++) {
-        for (size_t j = 0; j < r->draw_taps.len; j++) {
-            if (r->draw_taps.items[j].sent_window != nullptr) {
-                r->draw_taps.items[j].sent_window(w->core, w->id, buf_str(&frames.items[i]));
-            }
-        }
-    }
-    platform_buf_list_drop(&frames);
     if (dt->started && !was_started) {
         // draw_terminal_begin: started, and nothing known of what it shows.
         t->flags |= SESSIONS_TTYF_STARTED;

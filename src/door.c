@@ -1,6 +1,7 @@
 // The core's door (ORD-565): what each app's World in the one process posts its requests
-// through. Posting runs on the app's thread and touches only the inbox and the loop's queue, both
-// made for any thread; everything else happens on the loop.
+// through, its requests and its channels' records alike. Posting runs on the app's thread and
+// touches only the inbox and the loop's queue, both made for any thread; everything else happens
+// on the loop.
 #include "sessions/door.h"
 
 #include "sessions/core.h"
@@ -38,6 +39,24 @@ struct lang_door *sessions_door(struct sessions_core *core) {
     return core->door->door;
 }
 
+// A channel's envelope, to its kind's handler. With none, a channel opened is ended at once, so the
+// app's recv ends instead of waiting on a core that will never send.
+static void door_channel(struct sessions_core *core, struct lang_envelope *e) {
+    const struct sessions_registry *r = core->registry;
+    for (size_t i = 0; i < r->channels.len; i++) {
+        if ((uint32_t)r->channels.items[i].kind == lang_envelope_channel(e)) {
+            r->channels.items[i].envelope(core, e);
+            return;
+        }
+    }
+    if (lang_envelope_step(e) == lang_channel_opened) {
+        struct lang_outlet *o = lang_envelope_outlet(e);
+        lang_outlet_end(o);
+        lang_outlet_free(o);
+    }
+    lang_envelope_free(e);
+}
+
 void sessions_door_run(struct sessions_core *core) {
     struct sessions_door_state *d = core->door;
     if (d == nullptr) {
@@ -51,7 +70,9 @@ void sessions_door_run(struct sessions_core *core) {
         if (!platform_queue_try_recv(d->inbox, (void *)&e)) {
             break;
         }
-        if (core->registry->envelope != nullptr) {
+        if (lang_envelope_channel(e) != 0) {
+            door_channel(core, e);
+        } else if (core->registry->envelope != nullptr) {
             core->registry->envelope(core, e);
         } else {
             lang_envelope_free(e);

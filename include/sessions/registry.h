@@ -27,7 +27,8 @@ struct sessions_handover_part;
 struct sessions_draw_tap {
     bool (*wanted)(const struct sessions_core *core, uint32_t client);
     void (*sent)(struct sessions_core *core, uint32_t client, str bytes);
-    void (*sent_window)(struct sessions_core *core, uint32_t client, str bytes);
+    // What a window's draw backend sent it (sessions_draw_sent_window): a record, borrowed.
+    void (*sent_window)(struct sessions_core *core, uint32_t client, const struct lang_to_window *m);
     void (*discarded)(struct sessions_core *core, uint32_t client, size_t count);
 };
 
@@ -93,6 +94,13 @@ struct sessions_registry_connection {
     sessions_connection_handler *handler;
 };
 
+// What handles a kind of channel an app opens on its World in process (door.h): the window
+// link's window, native.c's pane. The envelope is taken.
+struct sessions_registry_channel {
+    enum lang_channel_kind kind;
+    void (*envelope)(struct sessions_core *core, struct lang_envelope *e);
+};
+
 struct sessions_registry_timer {
     uint8_t kind;
     void (*fire)(struct sessions_core *core, uint32_t n);
@@ -154,8 +162,10 @@ struct sessions_registry {
     // The pieces' waits (channels, the move, roles, the window; waits.h).
     SESSIONS_REGISTRY_LIST(struct sessions_waiter) waiters;
     // What an app's World in process sends through the core's door (door.h): requests' handler,
-    // on the loop, the envelope taken; nullptr frees each unanswered.
+    // on the loop, the envelope taken; nullptr frees each unanswered. A channel's envelope goes to
+    // its kind's handler instead (channels).
     void (*envelope)(struct sessions_core *core, struct lang_envelope *e);
+    SESSIONS_REGISTRY_LIST(struct sessions_registry_channel) channels;
     // requests' answer to a held wait that ended (sessions_waits_waited); the result is taken.
     void (*wait_answered)(struct sessions_core *core, uint64_t ticket, struct sessions_wait_result *result);
     // requests holding an item's answer until a window shows (window wait-shown): true if it held
@@ -209,6 +219,8 @@ const struct sessions_command_entry *sessions_registry_find(const struct session
 void sessions_registry_listen(struct sessions_registry *r, struct sessions_listener listener);
 // A handler for a range of message types on the world's connections (dispatch_registered).
 void sessions_registry_connection(struct sessions_registry *r, struct sessions_registry_connection connection);
+// The handler of a kind of channel in process; one a kind.
+void sessions_registry_channel(struct sessions_registry *r, struct sessions_registry_channel channel);
 // A piece's options join the table before any config is read (option_table_register).
 void sessions_registry_options(struct sessions_registry *r, const struct sessions_option_entry *entries,
                                size_t count);

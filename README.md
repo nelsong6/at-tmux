@@ -41,7 +41,7 @@ Chunk 3:
 
 - the core that holds the world, and its events (`core`, `events`)
 - what the pieces register, and each piece's own state (`registry`, `pieces`)
-- the door each app's World in process posts through: its inbox, which each loop pass hands to the registry's envelope handler, and its close at the core's end (`door`)
+- the door each app's World in process posts through: its inbox, which each loop pass hands to the registry's envelope handler (a channel's envelope to its kind's handler: the window link's, a native pane's), and its close at the core's end (`door`)
 - the pieces' waits (`waits`)
 - key names and codes (`keys`)
 - key tables and their bindings (`key_bindings`)

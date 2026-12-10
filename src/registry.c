@@ -66,6 +66,7 @@ void sessions_registry_drop(struct sessions_registry *r) {
     REGISTRY_FREE(a, r->handlers);
     REGISTRY_FREE(a, r->parts);
     REGISTRY_FREE(a, r->connections);
+    REGISTRY_FREE(a, r->channels);
     for (size_t i = 0; i < r->waiters.len; i++) {
         const struct sessions_waiter *w = &r->waiters.items[i];
         if (w->ops->drop != nullptr) {
@@ -153,6 +154,15 @@ void sessions_registry_listen(struct sessions_registry *r, struct sessions_liste
 
 void sessions_registry_connection(struct sessions_registry *r, struct sessions_registry_connection connection) {
     REGISTRY_PUSH(r->a, r->connections, connection);
+}
+
+void sessions_registry_channel(struct sessions_registry *r, struct sessions_registry_channel channel) {
+    for (size_t i = 0; i < r->channels.len; i++) {
+        if (r->channels.items[i].kind == channel.kind) {
+            fault("sessions: channel kind %u registered twice", (unsigned)channel.kind);
+        }
+    }
+    REGISTRY_PUSH(r->a, r->channels, channel);
 }
 
 void sessions_registry_options(struct sessions_registry *r, const struct sessions_option_entry *entries,

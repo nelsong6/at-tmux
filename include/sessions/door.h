@@ -12,7 +12,8 @@ struct sessions_core;
 // is asked for; the core's until sessions_core_drop closes it.
 struct lang_door *sessions_door(struct sessions_core *core);
 // Hands each envelope that came since the last pass to the registry's envelope handler, in the
-// order they came; with none registered, each is freed unanswered. The server's loop calls it
+// order they came, and a channel's to its kind's handler (sessions_registry_channel); with none
+// registered, each is freed unanswered, and a channel opened is ended. The server's loop calls it
 // every pass.
 void sessions_door_run(struct sessions_core *core);
 // The core's end: the door closes (every app's waiting call ends, and nothing more is posted), and
