@@ -1,12 +1,14 @@
 // Jobs (job.c): programs the server runs outside panes, each in a job of its own, their output
 // gathered and their end told to whoever started them. A popup's program runs on a terminal of its
-// own (SESSIONS_JOB_PTY); a resident's menu is a job with no process of its own.
+// own (SESSIONS_JOB_PTY); a resident's menu is a job with no process of its own; a resident itself
+// is a kept job (SESSIONS_JOB_KEPT), no terminal and its output going nowhere.
 //
 // Every program is a role call (kb c-world-strangers-enforced): a command line runs in the world's
-// shell, words as spawn's (sessions_spawn_program_words). A job without SESSIONS_JOB_PTY has its
-// output captured, which a role's start refuses (a role's output goes to its log), so that start
-// fails, saying so: nothing ported asks for one, since pipe-pane, run-shell and if-shell aren't
-// ported (ORD-157). JOB_NOSHELL's direct start of a whole Windows command line is gone with it.
+// shell, words as spawn's (sessions_spawn_program_words). A job without SESSIONS_JOB_PTY or
+// SESSIONS_JOB_KEPT has its output captured, which a role's start refuses (a role's output goes to
+// its log), so that start fails, saying so: nothing ported asks for one, since pipe-pane,
+// run-shell and if-shell aren't ported (ORD-157). JOB_NOSHELL's direct start of a whole Windows
+// command line is gone with it.
 #ifndef SESSIONS_JOB_H
 #define SESSIONS_JOB_H
 
@@ -31,6 +33,9 @@ struct sessions_environment;
 // The command is a whole command line (pipe-pane's on Windows); it runs in the world's shell as
 // any other.
 #define SESSIONS_JOB_NOSHELL 0x40u
+// Kept for its owner (sessions_job_start_kept): no terminal, its output going nowhere and its
+// stdin the null device; its process's end is its end.
+#define SESSIONS_JOB_KEPT 0x80u
 
 enum sessions_job_state : uint8_t {
     SESSIONS_JOB_RUNNING,
@@ -137,10 +142,11 @@ bool sessions_job_start(struct sessions_core *core, const str *argv, size_t argc
 // job_run: starts a job, its number into *id; false if it can't start (cb's data then freed).
 bool sessions_job_run(struct sessions_core *core, const struct sessions_job_run *r,
                       const struct sessions_job_callbacks *cb, uint32_t *id);
-// A job kept open for its owner (roles' residents): its words started with the world's
-// environment plus env, waited for by nothing (JOB_NOWAIT), its standard input kept open
-// (JOB_KEEPWRITE). on_output gets what it writes as it comes (cb's update; take it with
-// sessions_job_take_input), on_exit its end.
+// A job kept for its owner (roles' residents, which talk over resident.proto, not their output):
+// its words started with the world's environment plus env, waited for by nothing (JOB_NOWAIT),
+// with no terminal, its output going nowhere and its stdin the null device (JOB_KEPT). cb's update
+// is never called; complete is its process's end (status and pid in the job), after which the job
+// is freed.
 bool sessions_job_start_kept(struct sessions_core *core, const str *argv, size_t argc,
                              const struct sessions_environment *env, const struct sessions_job_callbacks *cb,
                              uint32_t *id);
