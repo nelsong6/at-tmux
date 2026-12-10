@@ -202,6 +202,13 @@ bool sessions_job_start(struct sessions_core *core, const str *argv, size_t argc
     return sessions_job_run(core, &r, cb, id);
 }
 
+// Where a kept job's output goes: nowhere.
+#ifdef _WIN32
+#define JOB_NOWHERE "NUL"
+#else
+#define JOB_NOWHERE "/dev/null"
+#endif
+
 static uint16_t job_u16(uint32_t v) {
     return v > UINT16_MAX ? UINT16_MAX : (uint16_t)v;
 }
@@ -283,6 +290,16 @@ bool sessions_job_run(struct sessions_core *core, const struct sessions_job_run 
     if ((r->flags & SESSIONS_JOB_PTY) != 0) {
         ok = platform_pty_open(source, &spawn, job_u16(r->sx), job_u16(r->sy), r->stdio, core->reactor->queue, &pty,
                                &started, &err) == status_ok;
+    } else if ((r->flags & SESSIONS_JOB_KEPT) != 0) {
+        // A kept job talks over the world's connection, not its output: its stdout and stderr go
+        // nowhere, its stdin is the null device, and nothing is read (a role's output never is).
+        struct platform_file nowhere;
+        ok = platform_file_open(STR(JOB_NOWHERE), platform_open_write, &nowhere, &err) == status_ok;
+        if (ok) {
+            spawn.log = &nowhere;
+            ok = platform_process_start(source, &spawn, core->reactor->queue, &started, &err) == status_ok;
+            platform_file_close(&nowhere);
+        }
     } else {
         // A job whose output is read into the loop: nothing ported asks for one (pipe-pane, run-shell
         // and if-shell aren't ported), and the world gives a role no stdin a job could write.
@@ -330,7 +347,7 @@ bool sessions_job_start_kept(struct sessions_core *core, const str *argv, size_t
                              const struct sessions_environment *env, const struct sessions_job_callbacks *cb,
                              uint32_t *id) {
     struct sessions_job_run r = {
-        .argv = argv, .argc = argc, .environment = env, .flags = SESSIONS_JOB_NOWAIT | SESSIONS_JOB_KEEPWRITE};
+        .argv = argv, .argc = argc, .environment = env, .flags = SESSIONS_JOB_NOWAIT | SESSIONS_JOB_KEPT};
     return sessions_job_run(core, &r, cb, id);
 }
 
@@ -572,7 +589,8 @@ bool sessions_job_died(struct sessions_core *core, uint32_t pid, struct platform
     if (job->pty != nullptr) {
         platform_pty_hangup(job->pty);
     }
-    if (job->state == SESSIONS_JOB_CLOSED) {
+    // A kept job has no output to end: its process's end is its end.
+    if (job->state == SESSIONS_JOB_CLOSED || (job->flags & SESSIONS_JOB_KEPT) != 0) {
         job_call(core, id, false);
         sessions_job_free(core, id);
     } else {
