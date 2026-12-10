@@ -61,7 +61,9 @@ void sessions_query_process_owner_register(struct sessions_core *core, sessions_
     struct sessions_objects_state *st = core->objects;
     if (st->nprocess_owners == st->process_owners_cap) {
         size_t cap = st->process_owners_cap == 0 ? 4 : st->process_owners_cap * 2;
-        st->process_owners = ALLOC_RESIZE(st->a, st->process_owners, st->process_owners_cap, cap);
+        st->process_owners = st->process_owners_cap == 0
+                                 ? ALLOC(st->a, sessions_process_owner *, cap)
+                                 : ALLOC_RESIZE(st->a, st->process_owners, st->process_owners_cap, cap);
         st->process_owners_cap = cap;
     }
     st->process_owners[st->nprocess_owners] = f;
