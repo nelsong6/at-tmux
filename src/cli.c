@@ -1374,6 +1374,8 @@ int32_t sessions_cli_main(struct sessions_start_options *o, str path) {
         case platform_input_connected:
         case platform_input_global_key:
         case platform_input_wake:
+        // Only the world's shell's programs are stopped (platform_shell_start), and the client starts none.
+        case platform_input_stopped:
             break;
         }
         platform_input_free(&in);

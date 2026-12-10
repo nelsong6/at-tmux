@@ -92,13 +92,20 @@ void sessions_native_place(struct vt_screen_write *w, struct vt_write_target *h,
 void sessions_native_register(struct sessions_core *core);
 
 // Starts a native pane's program (spawn.c's spawn_start, in place of the pseudo-console): spawn's
-// words with no terminal, its output nowhere. The pane's pid is set, and it runs.
+// words with no terminal, its output nowhere. The pane's pid is set, and it runs. When the
+// registry's app starter knows the words' role as an app the world runs in process, the app is
+// started on a thread instead, in the pane, which then has no pid (native_app).
 STATUS enum status sessions_native_start(struct sessions_core *core, uint32_t pane, const struct platform_spawn *spawn,
                                          struct error *err);
 // A native pane's program has ended, or is ended with its pane (kill: its job too): its connection,
 // if it has one, is hung up once what was sent has gone, and the pane no longer runs. Nothing for a
 // pane that isn't native; p may be out of the core's map already (a pane being freed).
 void sessions_native_stop(struct sessions_core *core, struct sessions_pane *p, bool kill);
+// A native pane's app in the one process has ended, posted to the loop by its starter: the pane's
+// program has ended with status, as a process's exit would say (remain-on-exit and all). Nothing
+// when the pane has gone, or runs another instance now (a respawn's).
+void sessions_native_app_ended(struct sessions_core *core, uint32_t pane, uint64_t instance,
+                               struct platform_exit_status status);
 
 // The native pane whose program a connection's caller is, plus one, 0 for none: a running pane
 // whose process is the caller (its pid). The one place a program is known as its pane's, so a

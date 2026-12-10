@@ -747,6 +747,9 @@ void sessions_server_handle(struct sessions_core *core, struct platform_input *i
         server_signal(core, platform_input_signal_number(in));
         break;
     case platform_input_wake:
+    // Only the world's shell's programs are stopped (platform_shell_start); the core starts none
+    // through it yet.
+    case platform_input_stopped:
         break;
     }
     platform_input_free(in);
@@ -982,6 +985,10 @@ static void server_pane_exited(struct sessions_core *core, uint32_t wp, struct p
     if (sessions_pane_destroy_ready(core, wp)) {
         sessions_server_destroy_pane(core, wp, true);
     }
+}
+
+void sessions_server_pane_ended(struct sessions_core *core, uint32_t pane, struct platform_exit_status status) {
+    server_pane_exited(core, pane, status);
 }
 
 void sessions_server_child_exited(struct sessions_core *core, uint32_t pid, struct platform_exit_status status) {
