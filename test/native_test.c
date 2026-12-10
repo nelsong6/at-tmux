@@ -881,6 +881,17 @@ TEST(a_native_pane_runs_a_world_app_in_process) {
     CHECK(p->native && p->native_running && p->native_app && !p->has_pid && p->pty == nullptr);
     EXPECT(p->native_instance == 1);
 
+    // A take-over's start leaves an app in process running: the world's entry started it again in
+    // its pane as the new build took over (ORD-817), and it has no process to watch.
+    const struct sessions_registry *reg = core->registry;
+    for (size_t i = 0; i < reg->parts.len; i++) {
+        if (str_eq(str_from(reg->parts.items[i]->name), STR("sessions"))) {
+            reg->parts.items[i]->start(core, reg->parts.items[i]->self);
+        }
+    }
+    p = sessions_core_pane(core, pane);
+    EXPECT(p->native_running && p->native_app && p->native_instance == 1);
+
     // Its end, from its thread, is the pane's, and remain-on-exit keeps it with its message.
     app_ends(core, line, pane, 1, 0);
     p = sessions_core_pane(core, pane);

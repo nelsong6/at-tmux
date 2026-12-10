@@ -2502,6 +2502,11 @@ static bool upgr_native_watch(struct sessions_core *core, uint32_t pane) {
     if (wp == nullptr || !wp->native_running) {
         return false;
     }
+    // An app in process, which the world's entry started again in its pane as this build took over
+    // (ORD-817): it has no process to watch.
+    if (wp->native_app) {
+        return true;
+    }
     struct error e;
     if (!wp->has_pid || platform_watch_adopted(wp->pid, platform_reactor_sender(core->reactor), &e) != status_ok) {
         sessions_log_debug("upgrade: can't watch native %%%u's program %u", pane, wp->pid);
