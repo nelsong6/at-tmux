@@ -399,10 +399,12 @@ enum status sessions_spawn_pane(struct sessions_core *core, struct sessions_spaw
             platform_pty_free(wp->pty);
             wp->pty = nullptr;
         }
-        // A native pane's old program and its connection go; the pane stays native, or becomes
-        // so with -N.
+        // A native pane's old program and its connection go. The pane is native exactly when the
+        // respawn says -N: new words bring their own kind (preview's native placeholder becomes
+        // the person's program in a terminal); a relaunch and the world's role-call respawn pass
+        // the pane's own kind.
         sessions_native_stop(core, wp, true);
-        wp->native = wp->native || (sc->flags & SESSIONS_SPAWN_NATIVE) != 0;
+        wp->native = (sc->flags & SESSIONS_SPAWN_NATIVE) != 0;
         wp->native_title_set = false;
         sessions_pane_reset_mode_all(core, wp0);
         sessions_pane_hold(core, wp0);
@@ -698,6 +700,11 @@ enum status sessions_spawn_relaunch(struct sessions_core *core, struct sessions_
     sc.wp0 = pane;
     sc.idx = -1;
     sc.flags = SESSIONS_SPAWN_RESPAWN;
+    // The same words again, so the pane keeps its kind.
+    const struct sessions_pane *was = sessions_core_pane(core, pane);
+    if (was != nullptr && was->native) {
+        sc.flags |= SESSIONS_SPAWN_NATIVE;
+    }
     uint32_t made;
     enum status r = sessions_spawn_pane(core, &sc, &made, err);
     struct sessions_pane *wp = sessions_core_pane(core, pane);
