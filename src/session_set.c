@@ -13,7 +13,8 @@
 // that brings the tab back. That last line is kept on the tab too: when a tab is destroyed (killed,
 // or its last pane exited, but not moved) it goes on top of closed-windows in the same folder, and
 // `tab reopen` takes it off again. Nothing is recorded while the server itself shuts down, or
-// while Windows ends the session. The files are byte for byte tmux's session-set.c's.
+// while Windows ends the session. The files are byte for byte tmux's session-set.c's, but for
+// version 4's field marking a native pane (ORD-490); versions 1 to 3 are read as version 4.
 //
 // The snapshot an earlier server of the same name left is the previous set: the first write sets
 // it aside as live/<socket>-previous.set, and the first client to attach is offered it in a menu.
@@ -452,11 +453,11 @@ void sessions_set_split(str line, struct platform_buf_list *out) {
     buf_drop(&f);
 }
 
-// ss_upgrade_fields: an older line's fields as today's, into out, marks being where its marks
-// field is now. Version 2 had no effect after the marks; version 1 had neither and no start
-// commands, its panes at marks with three fields each.
-static void set_upgrade_fields(const struct platform_buf_list *f, size_t marks, int32_t version,
-                               struct platform_buf_list *out) {
+// ss_upgrade_fields to version 3: an older line's fields as version 3's, into out, marks being
+// where its marks field is now. Version 2 had no effect after the marks; version 1 had neither and
+// no start commands, its panes at marks with three fields each.
+static void set_upgrade_to_3(const struct platform_buf_list *f, size_t marks, int32_t version,
+                             struct platform_buf_list *out) {
     if (version == 2) {
         for (size_t i = 0; i < f->len; i++) {
             platform_buf_list_push(out, set_at(f, i));
@@ -482,19 +483,47 @@ static void set_upgrade_fields(const struct platform_buf_list *f, size_t marks, 
     }
 }
 
+// An older line's fields as today's, into out: version 3's, then each pane's native field (none).
+static void set_upgrade_fields(const struct platform_buf_list *f, size_t marks, int32_t version,
+                               struct platform_buf_list *out) {
+    struct platform_buf_list three;
+    platform_buf_list_init(&three, out->a);
+    const struct platform_buf_list *v3 = f;
+    if (version != 3) {
+        set_upgrade_to_3(f, marks, version, &three);
+        v3 = &three;
+    }
+    size_t panes = set_plus(marks, 2);
+    for (size_t i = 0; i < v3->len && i < panes; i++) {
+        platform_buf_list_push(out, set_at(v3, i));
+    }
+    for (size_t i = panes; i < v3->len; i++) {
+        platform_buf_list_push(out, set_at(v3, i));
+        if (set_minus(i, panes) % SESSIONS_SET_PANE_FIELDS_3 == SESSIONS_SET_PANE_FIELDS_3 - 1) {
+            platform_buf_list_push(out, STR(""));
+        }
+    }
+    platform_buf_list_drop(&three);
+}
+
 bool sessions_set_fields_ok(size_t n, size_t marks, int32_t version) {
     size_t panes;
+    size_t each = SESSIONS_SET_PANE_FIELDS_3;
     switch (version) {
     case 1:
         return n >= set_plus(marks, 3) && set_minus(n, marks) % 3 == 0;
     case 2:
         panes = set_plus(marks, 1);
         break;
-    default:
+    case 3:
         panes = set_plus(marks, 2);
         break;
+    default:
+        panes = set_plus(marks, 2);
+        each = SESSIONS_SET_PANE_FIELDS;
+        break;
     }
-    return n >= set_plus(panes, SESSIONS_SET_PANE_FIELDS) && set_minus(n, panes) % SESSIONS_SET_PANE_FIELDS == 0;
+    return n >= set_plus(panes, each) && set_minus(n, panes) % each == 0;
 }
 
 void sessions_set_snap_init(struct sessions_set_snap *snap, struct allocator *a) {
@@ -552,7 +581,7 @@ static bool set_next_line(str data, size_t *at, bool *done, str *line) {
 bool sessions_set_parse_snap(str data, struct sessions_set_snap *snap) {
     struct allocator *a = snap->attached.a;
     bool first = true;
-    int32_t version = 3;
+    int32_t version = 4;
     size_t at = 0;
     bool done = false;
     str line;
@@ -568,8 +597,10 @@ bool sessions_set_parse_snap(str data, struct sessions_set_snap *snap) {
                 version = 1;
             } else if (str_eq(line, STR(SESSIONS_SET_VERSION_2))) {
                 version = 2;
-            } else if (str_eq(line, STR(SESSIONS_SET_VERSION))) {
+            } else if (str_eq(line, STR(SESSIONS_SET_VERSION_3))) {
                 version = 3;
+            } else if (str_eq(line, STR(SESSIONS_SET_VERSION))) {
+                version = 4;
             } else {
                 ok = false;
             }
@@ -588,7 +619,7 @@ bool sessions_set_parse_snap(str data, struct sessions_set_snap *snap) {
                 continue;
             }
             struct platform_buf_list *w = set_snap_window_push(snap);
-            if (version != 3) {
+            if (version != 4) {
                 set_upgrade_fields(&f, SESSIONS_SET_WINDOW_MARKS, version, w);
             } else {
                 for (size_t i = 0; i < f.len; i++) {
@@ -674,6 +705,11 @@ void sessions_set_parse_closed(str data, struct buf *out) {
     if (str_starts_with(data, STR(SESSIONS_SET_VERSION "\n"))) {
         size_t n = sizeof SESSIONS_SET_VERSION;
         buf_put(out, str_slice(data, n, set_minus(data.len, n)));
+        return;
+    }
+    if (str_starts_with(data, STR(SESSIONS_SET_VERSION_3 "\n"))) {
+        size_t n = sizeof SESSIONS_SET_VERSION_3;
+        set_closed_upgrade(str_slice(data, n, set_minus(data.len, n)), 3, out);
         return;
     }
     if (str_starts_with(data, STR(SESSIONS_SET_VERSION_2 "\n"))) {
@@ -1016,6 +1052,12 @@ static bool set_window_line(struct sessions_core *core, uint32_t s, uint32_t idx
             buf_clear(&v);
             set_stringify(a, sessions_core_pane(core, p), &v);
             set_field_str(line, buf_str(&v));
+        } else {
+            sessions_set_field(line, nullptr);
+        }
+        const struct sessions_pane *sp = sessions_core_pane(core, p);
+        if (sp != nullptr && sp->native) {
+            set_field_str(line, STR("1"));
         } else {
             sessions_set_field(line, nullptr);
         }
@@ -1632,6 +1674,11 @@ static struct lang_request *set_client_switch(struct allocator *a, const str *cl
     return r;
 }
 
+// Whether the pane whose fields start at at was native.
+static bool set_pane_native(const struct platform_buf_list *f, size_t at) {
+    return str_eq(set_at(f, set_plus(at, 4)), STR("1"));
+}
+
 // A tab's panes after its first, its layout and name: the requests that finish a tab made at
 // where, from its fields f (a window line's or a closed-windows line's), panes at panes_at.
 static void set_finish_tab(struct allocator *a, struct sessions_actions *out, struct set_where where,
@@ -1644,6 +1691,7 @@ static void set_finish_tab(struct allocator *a, struct sessions_actions *out, st
         sp->target = set_where_target(a, where);
         sp->keep_shell_on_failure = true;
         sp->program = sessions_set_pane_program(a, set_at(f, at), set_at(f, set_plus(at, 1)), set_at(f, set_plus(at, 3)), &rerun);
+        sp->native = set_pane_native(f, at);
         struct lang_request *r = lang_new(a, &lang_request_desc);
         lang_request_set_pane_split(r, sp);
         set_push(a, out, r);
@@ -1758,6 +1806,7 @@ static void set_restore_session(struct allocator *a, struct sessions_set_steps *
         tn->program = sessions_set_pane_program(a, set_at(w, SESSIONS_SET_WINDOW_PANES),
                                                 set_at(w, SESSIONS_SET_WINDOW_PANES + 1),
                                                 set_at(w, SESSIONS_SET_WINDOW_PANES + 3), &rerun);
+        tn->native = set_pane_native(w, SESSIONS_SET_WINDOW_PANES);
         struct lang_request *r = lang_new(a, &lang_request_desc);
         lang_request_set_tab_new(r, tn);
         set_push(a, &step->requests, r);
@@ -1930,6 +1979,7 @@ void sessions_set_reopen_requests(struct allocator *a, const struct platform_buf
     tn->program =
         sessions_set_pane_program(a, set_at(f, SESSIONS_SET_CLOSED_PANES), set_at(f, SESSIONS_SET_CLOSED_PANES + 1),
                                   set_at(f, SESSIONS_SET_CLOSED_PANES + 3), &rerun);
+    tn->native = set_pane_native(f, SESSIONS_SET_CLOSED_PANES);
     struct lang_request *r = lang_new(a, &lang_request_desc);
     lang_request_set_tab_new(r, tn);
     set_push(a, out, r);

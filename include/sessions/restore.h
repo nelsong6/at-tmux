@@ -115,20 +115,23 @@ void sessions_handover_platform_clear(struct sessions_handover_state *h);
 
 #define SESSIONS_SET_CLOSED_MAX 25
 #define SESSIONS_SET_ARCHIVE_MAX 50
-#define SESSIONS_SET_VERSION "tmux-session-set 3"
+#define SESSIONS_SET_VERSION "tmux-session-set 4"
+#define SESSIONS_SET_VERSION_3 "tmux-session-set 3"
 #define SESSIONS_SET_VERSION_2 "tmux-session-set 2"
 #define SESSIONS_SET_VERSION_1 "tmux-session-set 1"
 
 // Where a snapshot's marks, effect and panes are in a window line, and in a closed-windows line;
-// each pane is a folder, session, program and start command. Version 2 had no effect field;
-// version 1 no marks or effect before the panes, and no start command.
+// each pane is a folder, session, program, start command, and "1" for a native pane (ORD-490).
+// Version 3 had no native field; version 2 no effect field either; version 1 no marks or effect
+// before the panes, and no start command.
 #define SESSIONS_SET_WINDOW_MARKS 11u
 #define SESSIONS_SET_WINDOW_EFFECT 12u
 #define SESSIONS_SET_WINDOW_PANES 13u
 #define SESSIONS_SET_CLOSED_MARKS 8u
 #define SESSIONS_SET_CLOSED_EFFECT 9u
 #define SESSIONS_SET_CLOSED_PANES 10u
-#define SESSIONS_SET_PANE_FIELDS 4u
+#define SESSIONS_SET_PANE_FIELDS 5u
+#define SESSIONS_SET_PANE_FIELDS_3 4u
 
 // A tab's place in its session, and its flags in the reopen line.
 #define SESSIONS_SET_CURRENT 0x1u

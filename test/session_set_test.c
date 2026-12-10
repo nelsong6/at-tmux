@@ -74,12 +74,38 @@ TEST(reads_a_version_1_snapshot_with_three_fields_a_pane) {
     CHECK_EQ(w->len, SESSIONS_SET_WINDOW_PANES + 2 * SESSIONS_SET_PANE_FIELDS);
     CHECK_STR_EQ(at(w, SESSIONS_SET_WINDOW_MARKS), STR(""));
     CHECK_STR_EQ(at(w, SESSIONS_SET_WINDOW_EFFECT), STR(""));
-    const char *want[] = {"/a", "id1", "claude", "", "/b", "", "bash", ""};
-    for (size_t i = 0; i < 8; i++) {
+    const char *want[] = {"/a", "id1", "claude", "", "", "/b", "", "bash", "", ""};
+    for (size_t i = 0; i < 10; i++) {
         CHECK_STR_EQ(at(w, SESSIONS_SET_WINDOW_PANES + i), str_from(want[i]));
     }
     CHECK_EQ(snap.attached.len, 0);
     sessions_set_snap_drop(&snap);
+}
+
+TEST(reads_a_version_3_snapshot_as_panes_that_arent_native) {
+    struct sessions_set_snap snap;
+    sessions_set_snap_init(&snap, alloc_heap());
+    CHECK(sessions_set_parse_snap(STR("tmux-session-set 3\nstart\t5\nwindow\t0\t80\t24\tmain\t/h\t1\t1\tsh\tL\t0\t\t\t/"
+                                      "a\tid1\tclaude\tc a\t/b\t\tbash\t\n"),
+                                  &snap));
+    const struct platform_buf_list *w = &snap.windows[0];
+    CHECK_EQ(w->len, SESSIONS_SET_WINDOW_PANES + 2 * SESSIONS_SET_PANE_FIELDS);
+    const char *want[] = {"/a", "id1", "claude", "c a", "", "/b", "", "bash", "", ""};
+    for (size_t i = 0; i < 10; i++) {
+        CHECK_STR_EQ(at(w, SESSIONS_SET_WINDOW_PANES + i), str_from(want[i]));
+    }
+    sessions_set_snap_drop(&snap);
+    // Today's keeps a native pane's mark.
+    sessions_set_snap_init(&snap, alloc_heap());
+    CHECK(sessions_set_parse_snap(STR("tmux-session-set 4\nstart\t5\nwindow\t0\t80\t24\tmain\t/h\t1\t1\tsh\tL\t0\t\t\t/"
+                                      "a\t\tfisch\tfisch\t1\n"),
+                                  &snap));
+    w = &snap.windows[0];
+    CHECK_EQ(w->len, SESSIONS_SET_WINDOW_PANES + SESSIONS_SET_PANE_FIELDS);
+    CHECK_STR_EQ(at(w, SESSIONS_SET_WINDOW_PANES + 4), STR("1"));
+    sessions_set_snap_drop(&snap);
+    // A version 3 line with today's field count is refused.
+    CHECK(!sessions_set_fields_ok(SESSIONS_SET_WINDOW_PANES + SESSIONS_SET_PANE_FIELDS, SESSIONS_SET_WINDOW_MARKS, 3));
 }
 
 static bool parses(const char *text) {
@@ -441,8 +467,8 @@ TEST(a_reopen_brings_a_tab_back_in_its_place) {
     struct allocator *a = alloc_heap();
     struct platform_buf_list f;
     platform_buf_list_init(&f, a);
-    sessions_set_split(STR("7\twork\t/w\t2\t2\tname\tLAY\t1\t@m-window=1\t\t/a\t\tvim\tvim a\t/b\tcodex:q\tcodex\t"), &f);
-    CHECK(sessions_set_fields_ok(f.len, SESSIONS_SET_CLOSED_MARKS, 3));
+    sessions_set_split(STR("7\twork\t/w\t2\t2\tname\tLAY\t1\t@m-window=1\t\t/a\t\tvim\tvim a\t\t/b\tcodex:q\tcodex\t\t1"), &f);
+    CHECK(sessions_set_fields_ok(f.len, SESSIONS_SET_CLOSED_MARKS, 4));
     // The session is there, its tabs at 1 and 4: the tab goes after 1.
     const uint32_t indexes[] = {1, 4};
     struct sessions_actions l;
@@ -452,10 +478,13 @@ TEST(a_reopen_brings_a_tab_back_in_its_place) {
     const struct lang_tab_new *t = lang_request_get_tab_new(req(&l, 0));
     CHECK(t != nullptr);
     CHECK(t->after && !t->detached && t->keep_shell_on_failure);
+    // The first pane wasn't native; the second was, and comes back so.
+    CHECK(!t->native);
     CHECK(is_tab_in(t->target, "work", 1));
     CHECK(lang_request_get_option_set(req(&l, 1)) != nullptr);
     const struct lang_pane_split *sp = lang_request_get_pane_split(req(&l, 2));
     CHECK(sp != nullptr);
+    CHECK(sp->native);
     const char *const codex[] = {"--no-daemon", "resume", "q"};
     argv_tail_is(sp->program, 1, codex, 3);
     CHECK(lang_request_get_layout_select(req(&l, 3)) != nullptr);
