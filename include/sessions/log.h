@@ -56,6 +56,10 @@ void sessions_log_open(str name);
 // Turns the debug log on or off (log_toggle: SIGUSR2).
 void sessions_log_toggle(str name);
 void sessions_log_close(void);
+// A run of the role is over (sessions_run's and sessions_command's return): the debug log closes,
+// and the record, the socket, the errors not yet raised and the -v level are let go, so a program
+// that runs the role in process and goes on (ix/entry's test world) holds none of them after.
+void sessions_log_end(void);
 // stravis(VIS_OCTAL|VIS_CSTYLE|VIS_TAB|VIS_NL), appended to out: printable ASCII as it is, a
 // backslash doubled, C's escapes where it has one, anything else as three octal digits.
 void sessions_log_vis(str s, struct buf *out);
