@@ -303,6 +303,10 @@ STATUS enum status sessions_query_pane_respawn(struct sessions_core *core, uint3
     sc.environment = empty;
     sc.idx = -1;
     sc.flags = SESSIONS_SPAWN_RESPAWN | SESSIONS_SPAWN_KILL;
+    // A role call into the pane it was asked for: the pane keeps its kind.
+    if (wp->native) {
+        sc.flags |= SESSIONS_SPAWN_NATIVE;
+    }
     uint32_t made;
     enum status r = sessions_spawn_pane(core, &sc, &made, err);
     sessions_environment_free(core->a, empty);
