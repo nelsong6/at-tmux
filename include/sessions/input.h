@@ -360,6 +360,9 @@ void sessions_input_parse_into(struct sessions_input_parser *p, const struct ses
 void sessions_input_reset(struct sessions_input_parser *p, const struct sessions_input_target *t, bool clear);
 // input_free's part beyond freeing: the pane's synchronized output ends.
 void sessions_input_end_sync(struct sessions_input_parser *p, const struct sessions_input_target *t);
+// Whether bytes are a synchronized update's end alone (mode 2026 reset, ESC [ ? 2026 l), which draws
+// nothing: roles' residents leave a menu's frame of only this undrawn.
+bool sessions_input_is_sync_end(str bytes);
 // input_pending: what was read since the parser was last in ground.
 str sessions_input_pending(const struct sessions_input_parser *p);
 // The state the parser is in.

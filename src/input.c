@@ -2779,6 +2779,10 @@ void sessions_input_end_sync(struct sessions_input_parser *p, const struct sessi
     INPUT_S(t, stop_sync);
 }
 
+bool sessions_input_is_sync_end(str bytes) {
+    return str_eq(bytes, STR("[?2026l"));
+}
+
 str sessions_input_pending(const struct sessions_input_parser *p) {
     return buf_str(&p->since_ground);
 }
