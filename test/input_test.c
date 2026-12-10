@@ -1599,3 +1599,10 @@ TEST(mouse_encodings) {
     CHECK_MOUSE_SOME(SESSIONS_MODE_MOUSE_ALL, &up, 0, 0);
     buf_drop(&out);
 }
+
+TEST(a_synchronized_updates_end_alone_draws_nothing) {
+    CHECK(sessions_input_is_sync_end(STR("\x1b[?2026l")));
+    CHECK(!sessions_input_is_sync_end(STR("\x1b[?2026h")));
+    CHECK(!sessions_input_is_sync_end(STR("\x1b[?2026lx")));
+    CHECK(!sessions_input_is_sync_end(STR("")));
+}
