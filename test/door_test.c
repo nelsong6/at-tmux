@@ -1,6 +1,7 @@
 // The core's door (ORD-565): an app's World in process posts through it from its own thread, the
 // post wakes the loop, and the loop hands the envelope to the registry's handler; with no handler
-// the envelope is freed unanswered, and the core's end ends a call still waiting.
+// the envelope is freed unanswered, and the core's end ends a call still waiting. A channel's
+// envelopes go to its kind's handler, and one no piece handles is ended as it opens.
 #include <ammon_test.h>
 
 #include "sessions/core.h"
@@ -129,4 +130,88 @@ TEST(the_cores_end_ends_a_waiting_call) {
     struct lang_new_pane_answer *answer = nullptr;
     CHECK(lang_world_pane_split(w, &split, &answer, &werr) != status_ok && werr.kind == lang_world_error_closed);
     lang_world_free(w);
+}
+
+// ------------------------------------------------------------ channels
+
+// What the test's window handler kept: the outlet, and the steps it saw.
+static struct lang_outlet *window_outlet;
+static uint32_t window_records;
+static bool window_closed;
+
+static void window_channel(struct sessions_core *core, struct lang_envelope *e) {
+    (void)core;
+    switch (lang_envelope_step(e)) {
+    case lang_channel_opened:
+        window_outlet = lang_envelope_outlet(e);
+        break;
+    case lang_channel_record:
+        EXPECT(lang_from_window_get_focus(lang_envelope_record(e)) != nullptr);
+        window_records++;
+        break;
+    case lang_channel_closed:
+        window_closed = true;
+        break;
+    }
+    lang_envelope_free(e);
+}
+
+// A channel's envelopes go to its kind's handler, never to requests'; the core's records reach the
+// app without the loop waiting.
+TEST(a_channel_through_the_door) {
+    struct allocator *a = alloc_heap();
+    struct sessions_core *core = sessions_core_new(a);
+    core->registry->envelope = answer_split;
+    sessions_registry_channel(core->registry,
+                              (struct sessions_registry_channel){.kind = lang_channel_window, .envelope = window_channel});
+    handled = 0;
+    window_outlet = nullptr;
+    window_records = 0;
+    window_closed = false;
+    struct lang_world *w;
+    struct lang_world_error werr;
+    CHECK(lang_world_in_process(a, sessions_door(core), nullptr, &w, &werr) == status_ok);
+    struct lang_channel *ch = nullptr;
+    CHECK(lang_world_channel(w, lang_channel_window, &ch, &werr) == status_ok);
+    struct lang_focus focus = {.focused = true};
+    struct lang_from_window m = {0};
+    lang_from_window_set_focus(&m, &focus);
+    CHECK(lang_channel_send(ch, &m));
+    loop_woken(core);
+    sessions_door_run(core);
+    CHECK(window_outlet != nullptr && window_records == 1 && handled == 0);
+
+    struct lang_to_window *bell = lang_new(lang_outlet_allocator(window_outlet), &lang_to_window_desc);
+    lang_to_window_set_bell(bell, lang_new(lang_outlet_allocator(window_outlet), &lang_bell_desc));
+    CHECK(lang_outlet_send(window_outlet, bell));
+    void *got = nullptr;
+    CHECK(lang_channel_recv(ch, &got));
+    CHECK(lang_to_window_get_bell(got) != nullptr);
+    lang_free(a, &lang_to_window_desc, got);
+
+    lang_channel_free(ch);
+    loop_woken(core);
+    sessions_door_run(core);
+    CHECK(window_closed && handled == 0);
+    lang_outlet_free(window_outlet);
+    lang_world_free(w);
+    sessions_core_drop(core);
+}
+
+// A kind no piece handles is ended as it opens: the app's recv ends instead of waiting.
+TEST(a_channel_no_piece_handles) {
+    struct allocator *a = alloc_heap();
+    struct sessions_core *core = sessions_core_new(a);
+    struct lang_world *w;
+    struct lang_world_error werr;
+    CHECK(lang_world_in_process(a, sessions_door(core), nullptr, &w, &werr) == status_ok);
+    struct lang_channel *ch = nullptr;
+    CHECK(lang_world_channel(w, lang_channel_pane, &ch, &werr) == status_ok);
+    loop_woken(core);
+    sessions_door_run(core);
+    void *got = nullptr;
+    CHECK(!lang_channel_recv(ch, &got));
+    lang_channel_free(ch);
+    lang_world_free(w);
+    sessions_core_drop(core);
 }

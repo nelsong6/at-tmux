@@ -12,6 +12,7 @@
 #define SESSIONS_DRAW_H
 
 #include "base.h"
+#include "language.h"
 
 #include "platform/text.h"
 
@@ -19,7 +20,7 @@ struct sessions_core;
 
 // The core's terminal model of one client, as a backend may read it (struct draw_terminal).
 struct sessions_draw_terminal {
-    // Bytes still unsent on the connection.
+    // Bytes still unsent on the connection (0 for a window in process: its backend asks its outlet).
     size_t queued;
     // A block asked for (has_block): cells, microseconds.
     size_t block_cells;
@@ -325,7 +326,9 @@ enum sessions_term_code : uint16_t {
 #define SESSIONS_TTYC_COUNT 232u
 
 // A client's drawing other than escape codes (struct draw_backend): each call is draw.h's, given
-// the backend's own data. The text a call is given is a view for the call.
+// the backend's own data. The text a call is given is a view for the call. The backend sends what
+// it makes itself, as records to its window in process (ORD-565), and tells the taps
+// (sessions_draw_sent_window).
 struct sessions_draw_backend_ops {
     const char *name;
     void (*start)(void *data, struct sessions_draw_terminal *dt);
@@ -356,9 +359,6 @@ struct sessions_draw_backend_ops {
     // A palette entry as the client knows it, -1 if it doesn't.
     int32_t (*palette)(void *data, struct sessions_draw_terminal *dt, uint32_t idx);
     void (*exit)(void *data, struct sessions_draw_terminal *dt, const struct sessions_draw_leaving *leaving);
-    // Frames for the client's connection, in order, appended to out, which the core sends and
-    // hands to the output taps after every call.
-    void (*outgoing)(void *data, struct platform_buf_list *out);
     // Frees the backend's data (the Rust's Drop).
     void (*free)(void *data);
 };
@@ -407,5 +407,8 @@ struct sessions_terminal_dialect {
 // A picture gone, told to each terminal that may hold it by the registry's dialect
 // (draw_dialect_drop); nothing with no dialect.
 void sessions_draw_dialect_drop(struct sessions_core *core, uint32_t picture);
+
+// What a backend sent its window, told to the registry's taps (m borrowed).
+void sessions_draw_sent_window(struct sessions_core *core, uint32_t client, const struct lang_to_window *m);
 
 #endif
