@@ -1581,6 +1581,63 @@ STATUS static enum status upgr_export_pty(struct sessions_core *core, const stru
     return status_ok;
 }
 
+// The flags a native pane's record carries.
+#define UPGR_NATIVE 1u
+#define UPGR_NATIVE_RUNNING 2u
+#define UPGR_NATIVE_CLIENT 4u
+#define UPGR_NATIVE_TITLE 8u
+
+void sessions_upgrade_save_native(struct buf *o, const struct sessions_pane *wp) {
+    uint32_t flags = (wp->native ? UPGR_NATIVE : 0) | (wp->native_running ? UPGR_NATIVE_RUNNING : 0) |
+                     (wp->has_native_client ? UPGR_NATIVE_CLIENT : 0) | (wp->native_title_set ? UPGR_NATIVE_TITLE : 0);
+    sessions_wire_put_u32(o, flags);
+    sessions_wire_put_u32(o, wp->native_client);
+    const struct sessions_native_images *ims = &wp->native_images;
+    sessions_wire_put_u32(o, (uint32_t)ims->len);
+    for (size_t i = 0; i < ims->len; i++) {
+        const struct sessions_native_image *im = &ims->items[i];
+        sessions_wire_put_u32(o, im->id);
+        sessions_wire_put_u32(o, im->width);
+        sessions_wire_put_u32(o, im->height);
+        sessions_wire_put_u32(o, im->cols);
+        sessions_wire_put_u32(o, im->rows);
+        sessions_wire_put_u32(o, im->bpp);
+        sessions_wire_put_data(o, buf_str(&im->pixels));
+    }
+}
+
+bool sessions_upgrade_restore_native(struct sessions_core *core, struct sessions_wire_reader *o, uint32_t pane) {
+    if (sessions_wire_left(o) < 4) {
+        return true;
+    }
+    struct sessions_pane *wp = sessions_core_pane(core, pane);
+    uint32_t flags = sessions_wire_get_u32(o);
+    wp->native = (flags & UPGR_NATIVE) != 0;
+    wp->native_running = (flags & UPGR_NATIVE_RUNNING) != 0;
+    wp->has_native_client = (flags & UPGR_NATIVE_CLIENT) != 0;
+    wp->native_title_set = (flags & UPGR_NATIVE_TITLE) != 0;
+    wp->native_client = sessions_wire_get_u32(o);
+    uint32_t n = sessions_wire_get_u32(o);
+    if (!upgr_count_ok(o, n)) {
+        return false;
+    }
+    for (uint32_t i = 0; i < n && !o->error; i++) {
+        struct lang_image_store store = {0};
+        store.id = sessions_wire_get_u32(o);
+        store.width = sessions_wire_get_u32(o);
+        store.height = sessions_wire_get_u32(o);
+        store.cols = sessions_wire_get_u32(o);
+        store.rows = sessions_wire_get_u32(o);
+        store.format = sessions_wire_get_u32(o) == 3 ? lang_pixel_format_rgb : lang_pixel_format_rgba;
+        store.pixels = sessions_wire_get_data(o);
+        str why = STR("");
+        if (!o->error && !sessions_native_image_store(core->a, &wp->native_images, &store, &why)) {
+            sessions_log_debug("upgrade: %%%u's picture %u isn't kept: %.*s", pane, store.id, (int)why.len, why.ptr);
+        }
+    }
+    return !o->error;
+}
+
 // upgrade_save_pane: one pane's record, its terminal copied into the new build's process.
 STATUS static enum status upgr_save_pane(struct sessions_core *core, struct sessions_upgrade_state *st, struct buf *w,
                                   uint32_t pane, struct error *err) {
@@ -1632,6 +1689,8 @@ STATUS static enum status upgr_save_pane(struct sessions_core *core, struct sess
     sessions_wire_put_data(&o, upgr_bytes_view(st->unsent, st->nunsent, pane));
     // Its program's start environment (what -e gave it), for the move's respawn.
     upgr_put_entries(&o, wp->start_environment);
+    // A native pane's state and its program's pictures (ORD-490); its connection is a client's.
+    sessions_upgrade_save_native(&o, wp);
     sessions_wire_put_obj(w, &o);
     buf_drop(&o);
     return status_ok;
@@ -1849,6 +1908,10 @@ STATUS static enum status upgr_read_pane_tail(struct sessions_core *core, struct
         sessions_environment_free(core->a, wp->start_environment);
     }
     wp->start_environment = env;
+    if (!sessions_upgrade_restore_native(core, o, pane)) {
+        error_set(err, "pane %%%u's native state: " SESSIONS_HANDOVER_SHORT, pane);
+        return status_failed;
+    }
     if (o->error) {
         error_set(err, "pane %%%u: " SESSIONS_HANDOVER_SHORT, pane);
         return status_failed;
@@ -2431,6 +2494,23 @@ static void upgr_process_watch(struct sessions_core *core, uint32_t pane) {
     platform_queue_unref(q);
 }
 
+// A native pane's program watched for its exit, the old build having started it (so on Linux it is
+// no child of this one); whether the pane is a running native one. One that can't be watched has
+// ended or will be missed, and is taken as ended.
+static bool upgr_native_watch(struct sessions_core *core, uint32_t pane) {
+    struct sessions_pane *wp = sessions_core_pane(core, pane);
+    if (wp == nullptr || !wp->native_running) {
+        return false;
+    }
+    struct error e;
+    if (!wp->has_pid || platform_watch_adopted(wp->pid, platform_reactor_sender(core->reactor), &e) != status_ok) {
+        sessions_log_debug("upgrade: can't watch native %%%u's program %u", pane, wp->pid);
+        sessions_native_stop(core, wp, false);
+        wp->flags |= SESSIONS_PANE_EXITED;
+    }
+    return true;
+}
+
 // upgrade_send_all: each terminal's output into its connection, then every connection given up to
 // UPGR_FLUSH_MS to take what is queued.
 static bool upgr_flush_clients(struct sessions_core *core) {
@@ -2756,7 +2836,7 @@ STATUS static enum status upgr_sessions_adopt(struct sessions_core *core, void *
 #ifdef _WIN32
     for (size_t i = 0; i < sessions_map_count(&core->panes); i++) {
         const struct sessions_core_pane_entry *e = sessions_map_at(&core->panes, i);
-        if (e->pane->pty != nullptr && e->pane->has_pid) {
+        if ((e->pane->pty != nullptr || e->pane->native_running) && e->pane->has_pid) {
             platform_jobs_keep(e->pane->pid);
         }
     }
@@ -2770,7 +2850,7 @@ static void upgr_sessions_start(struct sessions_core *core, void *self) {
     struct sessions_upgrade_state *st = self;
     struct sessions_id_list panes = upgr_pane_ids(core);
     for (size_t i = 0; i < panes.len; i++) {
-        if (!upgr_resume_pty(core, panes.items[i])) {
+        if (upgr_native_watch(core, panes.items[i]) || !upgr_resume_pty(core, panes.items[i])) {
             continue;
         }
         upgr_give_input(core, st, panes.items[i]);
@@ -3047,6 +3127,10 @@ enum status sessions_restore_export_pane(struct sessions_core *core, uint32_t pa
         return status_failed;
     }
     const struct sessions_pane *wp = sessions_core_pane(core, pane);
+    if (wp != nullptr && wp->native) {
+        error_set(err, "a native pane's program draws over this server's connection, so it can't move to another");
+        return status_failed;
+    }
     if (wp == nullptr || wp->pty == nullptr || (wp->flags & SESSIONS_PANE_EXITED) != 0) {
         error_set(err, "the pane's program isn't running");
         return status_failed;
