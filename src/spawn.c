@@ -11,6 +11,7 @@
 #include "sessions/format.h"
 #include "sessions/input.h"
 #include "sessions/names.h"
+#include "sessions/native.h"
 #include "sessions/notify.h"
 #include "sessions/objects.h"
 #include "sessions/registry.h"
@@ -313,8 +314,25 @@ static bool spawn_start(struct sessions_core *core, uint32_t new_wp, struct sess
     struct platform_pty *pty;
     struct platform_started started;
     struct error err;
-    bool ok = platform_pty_open(source, &spawn, spawn_u16(g->sx), spawn_u16(g->sy), nullptr, core->reactor->queue,
-                                &pty, &started, &err) == status_ok;
+    bool ok;
+    if (wp->native) {
+        // No terminal: its program draws on the world's connection (native.h).
+        ok = sessions_native_start(core, new_wp, &spawn, &err) == status_ok;
+        if (!ok) {
+            spawn_start_error(words.count != 0 ? buf_str(&words.words[0]) : STR(""), &err, cause);
+        }
+        if (env != nullptr) {
+            ALLOC_DROP(a, env, env_count);
+        }
+        if (args != nullptr) {
+            ALLOC_DROP(a, args, nargs);
+        }
+        sessions_words_drop(&words);
+        buf_drop(&folder);
+        return ok;
+    }
+    ok = platform_pty_open(source, &spawn, spawn_u16(g->sx), spawn_u16(g->sy), nullptr, core->reactor->queue, &pty,
+                           &started, &err) == status_ok;
     if (ok) {
         wp->has_pid = true;
         wp->pid = started.pid;
@@ -381,6 +399,11 @@ enum status sessions_spawn_pane(struct sessions_core *core, struct sessions_spaw
             platform_pty_free(wp->pty);
             wp->pty = nullptr;
         }
+        // A native pane's old program and its connection go; the pane stays native, or becomes
+        // so with -N.
+        sessions_native_stop(core, wp, true);
+        wp->native = wp->native || (sc->flags & SESSIONS_SPAWN_NATIVE) != 0;
+        wp->native_title_set = false;
         sessions_pane_reset_mode_all(core, wp0);
         sessions_pane_hold(core, wp0);
         wp = sessions_core_pane(core, wp0);
@@ -397,9 +420,11 @@ enum status sessions_spawn_pane(struct sessions_core *core, struct sessions_spaw
     } else if (!sc->has_lc) {
         new_wp = sessions_tab_add_pane(core, t, nullptr, hlimit, sc->flags);
         sessions_layout_init_pane(core, t, new_wp);
+        sessions_core_pane(core, new_wp)->native = (sc->flags & SESSIONS_SPAWN_NATIVE) != 0;
     } else {
         new_wp = sessions_tab_add_pane(core, t, sc->has_wp0 ? &sc->wp0 : nullptr, hlimit, sc->flags);
         sessions_layout_assign_pane(core, t, sc->lc, new_wp, (sc->flags & SESSIONS_SPAWN_ZOOM) != 0);
+        sessions_core_pane(core, new_wp)->native = (sc->flags & SESSIONS_SPAWN_NATIVE) != 0;
     }
 
     // The words: as given, or default-command for a new pane, or (respawn) what it had.
@@ -478,12 +503,6 @@ enum status sessions_spawn_pane(struct sessions_core *core, struct sessions_spaw
     buf_init(&cause, a);
     for (;;) {
         buf_clear(&cause);
-        // A native pane's program is started once sessions carries its words (ORD-490); until
-        // then, the spawn fails as a program that can't start does.
-        if ((sc->flags & SESSIONS_SPAWN_NATIVE) != 0) {
-            buf_put(&cause, STR("native panes aren't here yet (ORD-490)"));
-            break;
-        }
         if (spawn_start(core, new_wp, child, &cause)) {
             uint32_t pid = sessions_core_pane(core, new_wp)->pid;
             sessions_environment_free(a, child);

@@ -14,6 +14,7 @@
 #include "sessions/fnmatch.h"
 #include "sessions/input.h"
 #include "sessions/job.h"
+#include "sessions/native.h"
 #include "sessions/notify.h"
 #include "sessions/objects.h"
 #include "sessions/restore.h"
@@ -104,12 +105,12 @@ void sessions_pane_free(struct sessions_core *core, struct sessions_pane *p) {
 }
 
 bool sessions_pane_has_terminal(const struct sessions_pane *p) {
-    return p->pty != nullptr;
+    return p->pty != nullptr || p->native_running;
 }
 
 // window_pane_exited.
 static bool pane_exited(const struct sessions_pane *p) {
-    return p->pty == nullptr || (p->flags & SESSIONS_PANE_EXITED) != 0;
+    return !sessions_pane_has_terminal(p) || (p->flags & SESSIONS_PANE_EXITED) != 0;
 }
 
 const struct sessions_screen *sessions_pane_shown_screen(const struct sessions_pane *p) {
@@ -238,6 +239,7 @@ void sessions_pane_destroy(struct sessions_core *core, uint32_t pane) {
         return;
     }
     struct sessions_pane *p = e.pane;
+    sessions_native_stop(core, p, true);
     if (p->pty != nullptr) {
         platform_pty_close(p->pty);
         platform_pty_free(p->pty);
@@ -324,6 +326,10 @@ void sessions_pane_send_resize(struct sessions_core *core, uint32_t pane, uint32
     const struct sessions_tab *t = sessions_core_tab(core, p->tab);
     uint32_t xp = t == nullptr ? 0 : t->xpixel;
     uint32_t yp = t == nullptr ? 0 : t->ypixel;
+    if (p->native && p->native_running) {
+        sessions_native_resize(core, pane, sx, sy, xp, yp);
+        return;
+    }
     if (p->pty == nullptr) {
         return;
     }
@@ -536,6 +542,14 @@ void sessions_pane_paste(struct sessions_core *core, uint32_t pane, platform_key
         return;
     }
     sessions_log_debug("window_pane_paste: %.*s", (int)buf.len, buf.ptr);
+    if (p->native) {
+        // A native pane's program takes the paste whole, its keys aside.
+        if (platform_key_is_paste(key)) {
+            return;
+        }
+        sessions_native_paste(core, pane, buf);
+        return;
+    }
     sessions_pane_write(core, pane, buf);
     if (sessions_opts_pane_number(core, pane, STR("synchronize-panes")) != 0) {
         struct sessions_id_list targets = pane_sync_targets(core, pane);
@@ -980,7 +994,9 @@ void sessions_pane_update_focus(struct sessions_core *core, uint32_t pane) {
     bool focuson = (p->base.mode & SESSIONS_MODE_FOCUSON) != 0;
     if (!focused && (p->flags & SESSIONS_PANE_FOCUSED) != 0) {
         sessions_log_debug("window_pane_update_focus: %%%u focus out", pane);
-        if (focuson) {
+        if (p->native) {
+            sessions_native_focus(core, pane, false);
+        } else if (focuson) {
             sessions_pane_write(core, pane, STR("\x1b[O"));
         }
         sessions_notify_pane(core, "pane-focus-out", pane);
@@ -990,7 +1006,9 @@ void sessions_pane_update_focus(struct sessions_core *core, uint32_t pane) {
         }
     } else if (focused && (p->flags & SESSIONS_PANE_FOCUSED) == 0) {
         sessions_log_debug("window_pane_update_focus: %%%u focus in", pane);
-        if (focuson) {
+        if (p->native) {
+            sessions_native_focus(core, pane, true);
+        } else if (focuson) {
             sessions_pane_write(core, pane, STR("\x1b[I"));
         }
         sessions_notify_pane(core, "pane-focus-in", pane);

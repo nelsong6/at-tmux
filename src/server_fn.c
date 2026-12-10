@@ -16,6 +16,7 @@
 #include "sessions/input.h"
 #include "sessions/layout.h"
 #include "sessions/log.h"
+#include "sessions/native.h"
 #include "sessions/notify.h"
 #include "sessions/objects.h"
 #include "sessions/pane.h"
@@ -568,6 +569,7 @@ void sessions_server_destroy_pane(struct sessions_core *core, uint32_t pane, boo
         platform_pty_free(p->pty);
         p->pty = nullptr;
     }
+    sessions_native_stop(core, sessions_core_pane(core, pane), false);
     // Its program's spare-space request ends with it (ATT-37).
     sessions_core_raise(core, &(struct sessions_event){.kind = SESSIONS_EVENT_PANE_RESET, .pane = pane});
     p = sessions_core_pane(core, pane);

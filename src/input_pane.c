@@ -20,6 +20,7 @@
 #include "sessions/image_sixel.h"
 #include "sessions/layout.h"
 #include "sessions/map.h"
+#include "sessions/native.h"
 #include "sessions/notify.h"
 #include "sessions/objects.h"
 #include "sessions/options.h"
@@ -32,6 +33,7 @@
 #include "sessions/session.h"
 #include "sessions/tab.h"
 #include "sessions/tty.h"
+#include "sessions/typed.h"
 #include "sessions/ui.h"
 
 // --- The screen half through the writer ---------------------------------------------------------
@@ -1011,6 +1013,43 @@ void sessions_input_parse(struct sessions_core *core, uint32_t pane, str data) {
     sessions_new_tab_draw_check(core, pane);
 }
 
+void sessions_input_pane_draw(struct sessions_core *core, uint32_t pane, const struct lang_draw *draw) {
+    struct sessions_pane *wp = sessions_core_pane(core, pane);
+    if (wp == nullptr) {
+        return;
+    }
+    sessions_tab_update_activity(core, wp->tab);
+    wp = sessions_core_pane(core, pane);
+    if (wp == nullptr) {
+        return;
+    }
+    wp->flags |= SESSIONS_PANE_CHANGED;
+    if (wp->nmodes != 0) {
+        wp->flags |= SESSIONS_PANE_UNSEENCHANGES;
+    }
+    bool to_tty = input_pane_shows_base(core, pane);
+    struct input_pane_write pw = {.core = core, .pane = pane};
+    struct sessions_write_target h = input_pane_write_target(&pw, &wp->base, to_tty);
+    struct sessions_screen_write sw;
+    sessions_screen_write_start(&sw, &h);
+    // Pictures come with ORD-490's next part: until then a placement is passed over.
+    sessions_typed_draw(&sw, &h, draw, nullptr, nullptr);
+    sessions_screen_write_stop(&sw, &h);
+    sessions_pane_release_drawn(core, pane);
+    sessions_new_tab_draw_check(core, pane);
+}
+
+void sessions_input_pane_title(struct sessions_core *core, uint32_t pane, str title) {
+    struct sessions_pane *wp = sessions_core_pane(core, pane);
+    if (wp == nullptr || !sessions_screen_set_title(&wp->base, title)) {
+        return;
+    }
+    uint32_t t = wp->tab;
+    sessions_notify_pane(core, "pane-title-changed", pane);
+    sessions_server_redraw_window_borders(core, t);
+    sessions_server_status_window(core, t);
+}
+
 void sessions_input_reset_pane(struct sessions_core *core, uint32_t pane, bool clear) {
     bool to_tty = input_pane_shows_base(core, pane);
     input_pane_with(core, pane, to_tty, &(struct input_pane_args){.job = INPUT_PANE_JOB_RESET, .clear = clear});
@@ -1131,6 +1170,14 @@ STATUS enum status sessions_input_key_pane(struct sessions_core *core, uint32_t 
             buf_drop(&out);
             return status_ok;
         }
+        // A native pane's program gets the click its mouse mode asked for typed, not the bytes.
+        if (wp->native) {
+            buf_drop(&out);
+            sessions_native_mouse(core, pane, mouse, x, y);
+            return status_ok;
+        }
+    } else if (wp->native) {
+        sessions_native_key(core, pane, key);
     } else {
         struct sessions_input_key_env env = {
             .global_option = input_pane_key_global_option,

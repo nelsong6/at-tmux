@@ -77,6 +77,15 @@ struct sessions_pane {
 
     // Its terminal while its program's output can be read (tmux's fd != -1), or nullptr.
     struct platform_pty *pty;
+    // A native pane (spawn -N, native.h): its program draws cells over the world's connection and
+    // has no terminal; kept for a respawn or relaunch. native_running stands for pty while its
+    // program runs; the connection is its program's once its PaneUp was taken.
+    bool native;
+    bool native_running;
+    bool has_native_client;
+    uint32_t native_client;
+    // Its program has set a title, and the pane's own is on the title stack.
+    bool native_title_set;
     struct sessions_pane_resize *resize_queue;
     size_t nresize_queue;
     size_t resize_queue_cap;

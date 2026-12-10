@@ -151,6 +151,10 @@ void sessions_registry_listen(struct sessions_registry *r, struct sessions_liste
     REGISTRY_PUSH(r->a, r->listeners, listener);
 }
 
+void sessions_registry_connection(struct sessions_registry *r, struct sessions_registry_connection connection) {
+    REGISTRY_PUSH(r->a, r->connections, connection);
+}
+
 void sessions_registry_options(struct sessions_registry *r, const struct sessions_option_entry *entries,
                                size_t count) {
     for (size_t i = 0; i < count; i++) {

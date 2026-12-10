@@ -204,6 +204,8 @@ void sessions_registry_allow_noun(struct sessions_registry *r, str noun, str pie
 // The command a noun and verb name, or nullptr.
 const struct sessions_command_entry *sessions_registry_find(const struct sessions_registry *r, str noun, str verb);
 void sessions_registry_listen(struct sessions_registry *r, struct sessions_listener listener);
+// A handler for a range of message types on the world's connections (dispatch_registered).
+void sessions_registry_connection(struct sessions_registry *r, struct sessions_registry_connection connection);
 // A piece's options join the table before any config is read (option_table_register).
 void sessions_registry_options(struct sessions_registry *r, const struct sessions_option_entry *entries,
                                size_t count);
