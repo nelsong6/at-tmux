@@ -213,12 +213,13 @@ void sessions_file_get_path(const struct sessions_core *core, const uint32_t *cl
 }
 
 // A file through a client, or the server's own when the client is attached or none
-// (file_create_with_client).
+// (file_create_with_client), or is an app's World in process (ORD-748): it has no connection to
+// read or write a file through, so the server does it for it, as for none.
 static struct sessions_file_key file_create(struct sessions_core *core, const uint32_t *client, int32_t stream,
                                             sessions_file_cb *cb, void *data, sessions_file_data_drop *drop) {
     struct sessions_files *files = core->server->files;
     struct sessions_client *c = client == nullptr ? nullptr : sessions_core_client(core, *client);
-    if (c != nullptr && sessions_client_has(c, SESSIONS_CLIENT_ATTACHED)) {
+    if (c != nullptr && (sessions_client_has(c, SESSIONS_CLIENT_ATTACHED) || !c->has_peer)) {
         c = nullptr;
     }
     if (c != nullptr) {
@@ -449,10 +450,11 @@ static bool file_open_on_client(struct sessions_core *core, struct sessions_file
     return ok;
 }
 
-// Whether `-` (stdin or stdout) can be the client's: a command client, not attached or control.
+// Whether `-` (stdin or stdout) can be the client's: a command client, not attached or control,
+// with a connection to carry it (an app's World in process has no stdin or stdout of its own).
 static bool file_dash_ok(struct sessions_core *core, const uint32_t *client) {
     const struct sessions_client *c = client == nullptr ? nullptr : sessions_core_client(core, *client);
-    return c != nullptr && !sessions_client_has(c, SESSIONS_CLIENT_ATTACHED | SESSIONS_CLIENT_CONTROL);
+    return c != nullptr && c->has_peer && !sessions_client_has(c, SESSIONS_CLIENT_ATTACHED | SESSIONS_CLIENT_CONTROL);
 }
 
 void sessions_file_write(struct sessions_core *core, const uint32_t *client, str path, bool append, str data,

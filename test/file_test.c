@@ -1,6 +1,7 @@
 // Files through a client (file.rs's tests).
 #include <ammon_test.h>
 
+#include "sessions/client.h"
 #include "sessions/core.h"
 #include "sessions/file.h"
 #include "sessions/server.h"
@@ -92,6 +93,47 @@ TEST(a_server_side_read_and_write_finish_at_the_end_of_the_pass) {
     (void)platform_file_remove(buf_str(&path), &err);
     (void)platform_dir_remove(buf_str(&dir), &err);
     buf_drop(&none);
+    buf_drop(&path);
+    buf_drop(&dir);
+    sessions_core_drop(core);
+}
+
+// An app's World in process is a client with no connection (requests' app client): its file reads
+// and writes are the server's own, as an attached client's are, so a `config load` it sends reads
+// the file (ORD-748); `-` is no stdin or stdout of its, and fails.
+TEST(an_apps_files_are_the_servers_own) {
+    struct sessions_core *core = sessions_core_new(alloc_heap());
+    uint32_t app = sessions_client_create(core, nullptr);
+    CHECK(!sessions_core_client(core, app)->has_peer);
+    struct buf dir;
+    buf_init(&dir, alloc_heap());
+    platform_temp_dir(&dir);
+    buf_format(&dir, "/s6-file-app-%u", platform_process_id());
+    struct error err;
+    CHECK(platform_private_dir(buf_str(&dir), &err) == status_ok);
+    struct buf path;
+    buf_init(&path, alloc_heap());
+    buf_format(&path, "%.*s/f.txt", (int)dir.len, dir.ptr);
+    struct file_seen seen = {0};
+    sessions_file_write(core, &app, buf_str(&path), false, STR("app\n"), nullptr, nullptr, nullptr);
+    sessions_file_run_done(core);
+    struct sessions_file_key key;
+    CHECK(!sessions_file_read(core, &app, buf_str(&path), file_test_cb, &seen, nullptr, &key));
+    sessions_file_run_done(core);
+    CHECK_EQ(seen.len, 1);
+    CHECK_EQ(seen.error[0], 0);
+    CHECK(seen.closed[0]);
+    CHECK_STR_EQ(buf_str(&seen.bytes[0]), STR("app\n"));
+    (void)sessions_file_read(core, &app, STR("-"), file_test_cb, &seen, nullptr, &key);
+    sessions_file_run_done(core);
+    CHECK_EQ(seen.len, 2);
+    CHECK_EQ(seen.error[1], SESSIONS_EBADF);
+    CHECK_EQ(sessions_files_count(core->server->files), 0);
+    for (size_t i = 0; i < seen.len; i++) {
+        buf_drop(&seen.bytes[i]);
+    }
+    (void)platform_file_remove(buf_str(&path), &err);
+    (void)platform_dir_remove(buf_str(&dir), &err);
     buf_drop(&path);
     buf_drop(&dir);
     sessions_core_drop(core);
