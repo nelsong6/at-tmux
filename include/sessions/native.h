@@ -12,16 +12,75 @@
 // clicks, pastes, the pane's size and focus go to it typed. Its process's end is the pane's end, as
 // any pane's (remain-on-exit and all). A connection that drops leaves the pane as it was drawn,
 // and the program may dial again.
+//
+// Its pictures: ImageStore keeps one on the pane by the program's id (a second store of an id
+// replaces its pixels), and a Draw's ImagePlace shows cells of it at the pane's cells as a kitty
+// kept image (image_kitty.h): one placement an id, so placing it again moves it, and text written
+// over it draws it again. ImageDrop forgets it and takes it off the screen; the program's end
+// forgets them all and leaves what was placed until the screen is cleared.
 #ifndef SESSIONS_NATIVE_H
 #define SESSIONS_NATIVE_H
 
 #include "base.h"
 #include "language.h"
 #include "platform.h"
+#include "sessions/image_sixel.h"
 
 struct sessions_core;
 struct sessions_mouse;
 struct sessions_pane;
+struct sessions_screen_write;
+struct sessions_write_target;
+
+// A picture a native pane's program stored: its pixels, width by height of bpp bytes, rows top
+// down, and the cells the whole of it fills.
+struct sessions_native_image {
+    uint32_t id;
+    struct buf pixels;
+    uint32_t width;
+    uint32_t height;
+    uint32_t bpp;
+    uint32_t cols;
+    uint32_t rows;
+};
+
+// A pane's stored pictures (pane.h's native_images), in no order; all zero is none.
+struct sessions_native_images {
+    struct sessions_native_image *items;
+    size_t len;
+    size_t cap;
+};
+
+// Keeps a stored picture (native_image.c, counter code: the pixels are the program's), replacing
+// one with its id; false, with why, if it is in no format known, empty, past 4096 pixels square, its
+// pixels aren't width by height, or it fills more cells than it has pixels.
+bool sessions_native_image_store(struct allocator *a, struct sessions_native_images *s,
+                                 const struct lang_image_store *store, str *why);
+// Forgets a stored picture; nothing if there is none with id.
+void sessions_native_image_drop(struct sessions_native_images *s, uint32_t id);
+// Forgets them all.
+void sessions_native_images_drop(struct allocator *a, struct sessions_native_images *s);
+
+// The part of a stored picture a placement shows: its pixels (pw by ph, bpp bytes each) and their
+// sixel at the picture's own cell size.
+struct sessions_native_cut {
+    struct buf pixels;
+    uint32_t width;
+    uint32_t height;
+    uint32_t bpp;
+    struct sessions_sixel_image sixel;
+};
+// Cuts the cells place shows (src_col, src_row, and cols by rows of them, 0 to the picture's edge)
+// from the picture it names, into out, whose pixels are then the caller's to drop and its sixel to
+// give away; false (out untouched) if there is no such picture or the cells are outside it.
+bool sessions_native_image_cut(struct allocator *a, const struct sessions_native_images *s,
+                               const struct lang_image_place *place, struct sessions_native_cut *out);
+
+// typed.h's place for a native pane's Draw (input_pane.c), data its pane: shows the cells at the
+// pane's cells, leaving the cursor where it was; a placement of a picture not stored, or at a cell
+// outside the pane, is passed over.
+void sessions_native_place(struct sessions_screen_write *w, struct sessions_write_target *h,
+                           const struct lang_image_place *place, void *data);
 
 // Takes pane.proto's frames on the world's connections (core.c, once).
 void sessions_native_register(struct sessions_core *core);

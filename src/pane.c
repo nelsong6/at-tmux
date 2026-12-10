@@ -87,6 +87,7 @@ void sessions_pane_free(struct sessions_core *core, struct sessions_pane *p) {
         sessions_input_parser_free(p->a, p->input);
     }
     sessions_kitty_state_drop(&p->kitty);
+    sessions_native_images_drop(a, &p->native_images);
     sessions_screen_drop(&p->base);
     if (p->held != nullptr) {
         sessions_screen_drop(p->held);

@@ -10,6 +10,7 @@
 #include "sessions/image_kitty.h"
 #include "sessions/keys.h"
 #include "sessions/layout.h"
+#include "sessions/native.h"
 #include "sessions/options.h"
 #include "sessions/screen.h"
 #include "sessions/style.h"
@@ -86,6 +87,8 @@ struct sessions_pane {
     uint32_t native_client;
     // Its program has set a title, and the pane's own is on the title stack.
     bool native_title_set;
+    // The pictures its program stored, until it ends.
+    struct sessions_native_images native_images;
     struct sessions_pane_resize *resize_queue;
     size_t nresize_queue;
     size_t resize_queue_cap;
