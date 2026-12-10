@@ -19,6 +19,7 @@
 #define SESSIONS_INPUT_H
 
 #include "base.h"
+#include "language.h"
 #include "platform.h"
 
 #include "sessions/colour.h"
@@ -450,6 +451,11 @@ extern const struct sessions_input_screen_ops sessions_input_writer_ops;
 // screen_write_setselection in a write of its own on a pane's current screen (wp->screen: its base,
 // or a mode's): the clipboards of the terminals showing it get data.
 void sessions_input_pane_set_clipboard(struct sessions_core *core, uint32_t pane, str flags, str data);
+// A native pane's program's Draw (native.h) onto its base screen, as its output would be parsed
+// there: the terminals see it when nothing is over the pane.
+void sessions_input_pane_draw(struct sessions_core *core, uint32_t pane, const struct lang_draw *draw);
+// A native pane's program's title for its pane, as OSC 2 sets it.
+void sessions_input_pane_title(struct sessions_core *core, uint32_t pane, str title);
 
 // A new parser for a pane (input_init).
 struct sessions_input_parser *sessions_input_parser_new(struct sessions_core *core, uint32_t pane);

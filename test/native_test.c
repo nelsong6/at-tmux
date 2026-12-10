@@ -1,0 +1,430 @@
+// Native panes (native.h): a program faked on a real connection, this test's process standing for
+// the pane's, says PaneUp, draws, and is sent the person's input typed; a stranger is refused; and a
+// native pane started for real (this test program as the world's file) runs with no terminal, and
+// its end is its pane's, with remain-on-exit's message.
+#include <ammon_test.h>
+
+#include "command_world.h"
+#include "sessions/client.h"
+#include "sessions/environment.h"
+#include "sessions/grid.h"
+#include "sessions/native.h"
+#include "sessions/objects.h"
+#include "sessions/proto.h"
+#include "sessions/registry.h"
+#include "sessions/screen.h"
+#include "sessions/server.h"
+#include "sessions/spawn.h"
+#include "sessions/utf8.h"
+
+#include <platform/ipc.h>
+#include <platform/reactor.h>
+
+#define NATIVE_DEADLINE ((platform_source_id)0x7e58u)
+#define NATIVE_WAIT_MS 10000U
+
+// The native pane's program started for real: it ends at once (its body returning, so its leak
+// check runs as it ends).
+CHILD(native_ends_at_once) {}
+
+// --- The fake program ----------------------------------------------------------------------------
+
+struct fake {
+    struct sessions_core *core;
+    struct platform_listener *listener;
+    struct platform_stream far;
+    uint32_t client;
+    struct sessions_proto_decoder in;
+};
+
+// The next input, or false once the deadline passes; the caller frees it.
+static bool next_input(struct sessions_core *core, struct platform_input *in) {
+    *in = platform_reactor_next(core->reactor);
+    if (in->kind == platform_input_timer) {
+        platform_input_free(in);
+        return false;
+    }
+    return true;
+}
+
+// A client accepted on a real connection, its far end the fake program's.
+static bool fake_connect(struct fake *f, const char *name) {
+    struct sessions_core *core = f->core;
+    sessions_proto_decoder_init(&f->in, core->a);
+    f->far = (struct platform_stream){-1};
+    struct buf label;
+    buf_init(&label, core->a);
+    buf_format(&label, "ordos-native-%s-%u", name, platform_process_id());
+    struct error err;
+    struct platform_queue *q = platform_reactor_sender(core->reactor);
+    enum status st = platform_listener_listen(buf_str(&label), q, &f->listener, &err);
+    platform_queue_unref(q);
+    enum platform_connect_failure why;
+    bool ok = st == status_ok && platform_ipc_connect(buf_str(&label), &f->far, &why, &err) == status_ok;
+    buf_drop(&label);
+    if (!ok) {
+        return false;
+    }
+    platform_reactor_timer(core->reactor, NATIVE_DEADLINE, NATIVE_WAIT_MS);
+    struct platform_input in;
+    while (next_input(core, &in)) {
+        if (in.kind == platform_input_connected) {
+            sessions_server_accept(core, platform_input_take_connection(&in));
+            platform_listener_connection_handled(f->listener);
+            platform_reactor_cancel_timer(core->reactor, NATIVE_DEADLINE);
+            const struct sessions_core_client_entry *e = sessions_map_at(&core->clients, 0);
+            f->client = e->id;
+            return true;
+        }
+        platform_input_free(&in);
+    }
+    return false;
+}
+
+static void fake_drop(struct fake *f) {
+    sessions_proto_decoder_drop(&f->in);
+    if (f->far.socket != -1) {
+        platform_stream_close(&f->far);
+    }
+    sessions_core_drop(f->core);
+    if (f->listener != nullptr) {
+        platform_listener_free(f->listener);
+    }
+}
+
+// The fake program sends sessions a FromPane (taken), as the world's dispatch hands it over: to the
+// handler registered for LANG_MSG_PANE, with the caller's pid.
+static void fake_say(struct fake *f, uint32_t pid, struct lang_from_pane *from) {
+    struct allocator *a = f->core->a;
+    struct lang_to_sessions ts = {0};
+    ts.caller = lang_new(a, &lang_caller_facts_desc);
+    ts.caller->pid = pid;
+    lang_to_sessions_set_pane(&ts, from);
+    struct buf bytes;
+    buf_init(&bytes, a);
+    lang_encode(&lang_to_sessions_desc, &ts, &bytes);
+    lang_clear(a, &lang_to_sessions_desc, &ts);
+    const struct sessions_registry *r = f->core->registry;
+    bool taken = false;
+    for (size_t i = 0; i < r->connections.len && !taken; i++) {
+        const struct sessions_registry_connection *h = &r->connections.items[i];
+        if (h->first <= LANG_MSG_PANE && LANG_MSG_PANE <= h->last) {
+            taken = h->handler(f->core, f->client, LANG_MSG_PANE, buf_str(&bytes));
+        }
+    }
+    CHECK(taken);
+    buf_drop(&bytes);
+}
+
+static struct lang_from_pane *up(struct allocator *a) {
+    struct lang_from_pane *from = lang_new(a, &lang_from_pane_desc);
+    lang_from_pane_set_up(from, lang_new(a, &lang_pane_up_desc));
+    return from;
+}
+
+// The next ToPane sessions sent the fake program (the caller frees it), or nullptr after 10 s.
+static struct lang_to_pane *fake_hear(struct fake *f) {
+    struct allocator *a = f->core->a;
+    for (;;) {
+        uint32_t kind = 0;
+        str payload = {0};
+        struct error err;
+        enum sessions_proto_next next = sessions_proto_decoder_next(&f->in, &kind, &payload, &err);
+        if (next == sessions_proto_frame) {
+            EXPECT_EQ(kind, (uint32_t)LANG_MSG_PANE);
+            struct lang_from_sessions fs = {0};
+            if (lang_decode(a, &lang_from_sessions_desc, payload, &fs, &err) != status_ok) {
+                return nullptr;
+            }
+            struct lang_to_pane *to = lang_take(&lang_from_sessions_desc, &fs, lang_from_sessions_is_pane);
+            lang_clear(a, &lang_from_sessions_desc, &fs);
+            return to;
+        }
+        if (next == sessions_proto_bad) {
+            return nullptr;
+        }
+        char chunk[4096];
+        size_t got = 0;
+        enum platform_stream_failure sf;
+        if (platform_stream_read_within(f->far, chunk, sizeof chunk, NATIVE_WAIT_MS, &got, &sf, &err) != status_ok ||
+            got == 0) {
+            return nullptr;
+        }
+        sessions_proto_decoder_push(&f->in, (str){chunk, got});
+    }
+}
+
+// A core with session s, its tab w and pane 0 (40x24), native and running as this process.
+static struct sessions_core *native_world(void) {
+    struct sessions_core *core = world_core();
+    uint32_t s = world_session(core, 0, "s", 0);
+    world_tab(core, s, 0, 0, "w", 0, 1);
+    struct sessions_pane *p = sessions_core_pane(core, 0);
+    p->native = true;
+    p->native_running = true;
+    p->has_pid = true;
+    p->pid = platform_process_id();
+    return core;
+}
+
+// --- Cells ---------------------------------------------------------------------------------------
+
+static void run_of(struct allocator *a, struct lang_draw *d, uint32_t col, uint32_t row, const char *text) {
+    struct lang_run *run = lang_new(a, &lang_run_desc);
+    run->col = col;
+    run->row = row;
+    str t = str_from(text);
+    for (size_t i = 0; i < t.len; i++) {
+        struct lang_cell *c = lang_list_push(a, &lang_cell_desc, &run->cells);
+        c->text = lang_str_copy(a, str_slice(t, i, 1));
+        c->width = 1;
+    }
+    lang_draw_op_set_run(lang_list_push(a, &lang_draw_op_desc, &d->ops), run);
+}
+
+static void row_text(const struct sessions_screen *s, uint32_t y, struct buf *out) {
+    buf_clear(out);
+    for (uint32_t x = 0; x < s->grid.sx; x++) {
+        struct sessions_grid_cell gc;
+        sessions_grid_get_cell(&s->grid, x, y, &gc);
+        buf_put(out, sessions_utf8_bytes(&gc.data));
+    }
+}
+
+// --- Tests ---------------------------------------------------------------------------------------
+
+TEST(a_native_program_draws_its_pane_and_is_sent_input_typed) {
+    struct fake f = {.core = native_world()};
+    struct allocator *a = f.core->a;
+    CHECK(fake_connect(&f, "draws"));
+    uint32_t me = platform_process_id();
+
+    // PaneUp from the pane's own process: its pane and size come back.
+    fake_say(&f, me, up(a));
+    struct lang_to_pane *to = fake_hear(&f);
+    const struct lang_pane_started *started = to == nullptr ? nullptr : lang_to_pane_get_started(to);
+    CHECK(started != nullptr);
+    if (started != nullptr) {
+        EXPECT_EQ(started->pane, 0U);
+        EXPECT_EQ(started->size->cols, 40U);
+        EXPECT_EQ(started->size->rows, 24U);
+    }
+    lang_free(a, &lang_to_pane_desc, to);
+    struct sessions_pane *p = sessions_core_pane(f.core, 0);
+    EXPECT(p->has_native_client && p->native_client == f.client);
+    EXPECT(sessions_pane_has_terminal(p));
+
+    // What it draws is on the pane's screen.
+    struct lang_draw *d = lang_new(a, &lang_draw_desc);
+    run_of(a, d, 2, 1, "hello");
+    struct lang_from_pane *from = lang_new(a, &lang_from_pane_desc);
+    lang_from_pane_set_draw(from, d);
+    fake_say(&f, me, from);
+    struct buf row;
+    buf_init(&row, a);
+    row_text(&sessions_core_pane(f.core, 0)->base, 1, &row);
+    EXPECT(str_starts_with(buf_str(&row), STR("  hello")));
+
+    // Its title, and an empty one puts the pane's own back.
+    p = sessions_core_pane(f.core, 0);
+    struct buf own;
+    buf_init(&own, a);
+    buf_put(&own, buf_str(&p->base.title));
+    struct lang_title *title = lang_new(a, &lang_title_desc);
+    title->text = lang_str_copy(a, STR("building"));
+    from = lang_new(a, &lang_from_pane_desc);
+    lang_from_pane_set_title(from, title);
+    fake_say(&f, me, from);
+    CHECK_STR_EQ(buf_str(&sessions_core_pane(f.core, 0)->base.title), STR("building"));
+    title = lang_new(a, &lang_title_desc);
+    from = lang_new(a, &lang_from_pane_desc);
+    lang_from_pane_set_title(from, title);
+    fake_say(&f, me, from);
+    CHECK_STR_EQ(buf_str(&sessions_core_pane(f.core, 0)->base.title), buf_str(&own));
+
+    // The mouse it asks for is the pane's mode.
+    struct lang_mode *mode = lang_new(a, &lang_mode_desc);
+    mode->mouse = lang_mouse_mode_any;
+    from = lang_new(a, &lang_from_pane_desc);
+    lang_from_pane_set_mode(from, mode);
+    fake_say(&f, me, from);
+    EXPECT((sessions_core_pane(f.core, 0)->base.mode & SESSIONS_MODE_MOUSE_ALL) != 0);
+
+    // A key, a paste, a size and the focus go to it typed.
+    sessions_native_key(f.core, 0, 'a');
+    to = fake_hear(&f);
+    const struct lang_key *key = to == nullptr ? nullptr : lang_to_pane_get_key(to);
+    const str *text = key == nullptr ? nullptr : lang_key_get_text(key);
+    CHECK(text != nullptr);
+    if (text != nullptr) {
+        CHECK_STR_EQ(*text, STR("a"));
+    }
+    lang_free(a, &lang_to_pane_desc, to);
+    sessions_native_paste(f.core, 0, STR("pasted"));
+    to = fake_hear(&f);
+    const struct lang_paste *paste = to == nullptr ? nullptr : lang_to_pane_get_paste(to);
+    CHECK(paste != nullptr);
+    if (paste != nullptr) {
+        CHECK_STR_EQ(paste->text, STR("pasted"));
+    }
+    lang_free(a, &lang_to_pane_desc, to);
+    sessions_native_resize(f.core, 0, 30, 10, 8, 16);
+    to = fake_hear(&f);
+    const struct lang_resize *size = to == nullptr ? nullptr : lang_to_pane_get_resize(to);
+    CHECK(size != nullptr);
+    if (size != nullptr) {
+        EXPECT_EQ(size->cols, 30U);
+        EXPECT_EQ(size->rows, 10U);
+        EXPECT_EQ(size->cell_width, 8U);
+        EXPECT_EQ(size->cell_height, 16U);
+    }
+    lang_free(a, &lang_to_pane_desc, to);
+    sessions_native_focus(f.core, 0, true);
+    to = fake_hear(&f);
+    const struct lang_focus *focus = to == nullptr ? nullptr : lang_to_pane_get_focus(to);
+    CHECK(focus != nullptr);
+    if (focus != nullptr) {
+        EXPECT(focus->focused);
+    }
+    lang_free(a, &lang_to_pane_desc, to);
+
+    // Its end hangs up its connection, and the pane no longer runs.
+    p = sessions_core_pane(f.core, 0);
+    sessions_native_stop(f.core, p, false);
+    EXPECT(!p->native_running && !p->has_native_client);
+    EXPECT(!sessions_pane_has_terminal(p));
+    EXPECT(sessions_core_client(f.core, f.client)->peer.bad);
+
+    buf_drop(&own);
+    buf_drop(&row);
+    fake_drop(&f);
+}
+
+TEST(a_connection_that_isnt_a_running_native_panes_is_refused) {
+    struct fake f = {.core = native_world()};
+    struct allocator *a = f.core->a;
+    CHECK(fake_connect(&f, "refused"));
+    uint32_t me = platform_process_id();
+
+    // Its first word must be PaneUp.
+    struct lang_from_pane *from = lang_new(a, &lang_from_pane_desc);
+    lang_from_pane_set_bell(from, lang_new(a, &lang_bell_desc));
+    fake_say(&f, me, from);
+    struct lang_to_pane *to = fake_hear(&f);
+    CHECK(to != nullptr && to->message_case == lang_to_pane_is_refused);
+    lang_free(a, &lang_to_pane_desc, to);
+
+    // And its connection is ended once that has gone.
+    EXPECT(sessions_core_client(f.core, f.client)->peer.bad);
+
+    // A pane whose program isn't running has no program to be.
+    sessions_core_pane(f.core, 0)->native_running = false;
+    EXPECT(!sessions_core_pane(f.core, 0)->has_native_client);
+    EXPECT(sessions_native_identify(f.core, &(struct lang_caller_facts){.pid = me}) == 0);
+
+    // Nor does a pane that isn't native.
+    struct sessions_pane *p = sessions_core_pane(f.core, 0);
+    p->native = false;
+    p->native_running = true;
+    EXPECT(sessions_native_identify(f.core, &(struct lang_caller_facts){.pid = me}) == 0);
+    p->native = true;
+    EXPECT(sessions_native_identify(f.core, &(struct lang_caller_facts){.pid = me}) == 1);
+    fake_drop(&f);
+}
+
+// The process pid has ended and the server was told, as its loop tells it; false after a minute.
+static bool native_ended(struct sessions_core *core, uint32_t pid) {
+    platform_reactor_timer(core->reactor, NATIVE_DEADLINE, 60000);
+    bool ended = false;
+    bool late = false;
+    while (!ended && !late) {
+        // Another timer (a respawn's hold) is passed over: only the deadline ends the wait.
+        struct platform_input in = platform_reactor_next(core->reactor);
+        if (in.kind == platform_input_exited && platform_input_exited_pid(&in) == pid) {
+            sessions_server_child_exited(core, pid, platform_input_exit_status(&in));
+            ended = true;
+        } else if (in.kind == platform_input_timer && platform_input_timer_id(&in) == NATIVE_DEADLINE) {
+            late = true;
+        }
+        platform_input_free(&in);
+    }
+    if (!late) {
+        platform_reactor_cancel_timer(core->reactor, NATIVE_DEADLINE);
+    }
+    return ended;
+}
+
+// Whether the pane's screen shows remain-on-exit's message for a program that exited with 0.
+static bool native_shows_dead(struct sessions_core *core, uint32_t pane) {
+    const struct sessions_pane *p = sessions_core_pane(core, pane);
+    struct buf all;
+    buf_init(&all, core->a);
+    struct buf row;
+    buf_init(&row, core->a);
+    for (uint32_t y = 0; p != nullptr && y < p->base.grid.sy; y++) {
+        row_text(&p->base, y, &row);
+        buf_put(&all, buf_str(&row));
+    }
+    bool dead = str_find(buf_str(&all), STR("Pane is dead (status 0,")) != all.len;
+    buf_drop(&row);
+    buf_drop(&all);
+    return dead;
+}
+
+TEST(a_native_panes_program_runs_with_no_terminal_and_its_end_is_the_panes) {
+    struct sessions_core *core = world_core();
+    // The global environment is this process's, as a server's is (server_init).
+    struct platform_env_snapshot env;
+    platform_env_snapshot(core->a, &env);
+    for (size_t i = 0; i < env.len; i++) {
+        sessions_environment_set(core->environment, env.vars[i].name, 0, env.vars[i].value);
+    }
+    platform_env_snapshot_drop(&env);
+    uint32_t s = world_session(core, 0, "s", 0);
+    sessions_options_set_number(core, (struct sessions_place){.kind = SESSIONS_PLACE_GLOBAL_TAB},
+                                STR("remain-on-exit"), 1);
+    struct buf world;
+    buf_init(&world, core->a);
+    platform_world_file(&world);
+    str words[] = {buf_str(&world), STR("--child"), STR("native_ends_at_once")};
+    struct sessions_spawn_context sc = sessions_spawn_context(s);
+    sc.argv = words;
+    sc.argc = 3;
+    sc.flags = SESSIONS_SPAWN_NATIVE;
+    uint32_t wl = 0;
+    struct error err;
+    CHECK(sessions_spawn_window(core, &sc, &wl, &err) == status_ok);
+    const struct sessions_core_pane_entry *e = sessions_map_at(&core->panes, 0);
+    uint32_t pane = e->id;
+    struct sessions_pane *p = e->pane;
+    CHECK(p->native && p->native_running && p->has_pid && p->pty == nullptr);
+
+    // Its end is the pane's, and remain-on-exit keeps it with its message.
+    CHECK(native_ended(core, p->pid));
+    p = sessions_core_pane(core, pane);
+    CHECK(p != nullptr);
+    EXPECT(!p->native_running && !sessions_pane_has_terminal(p) && p->native);
+    EXPECT(native_shows_dead(core, pane));
+
+    // A respawn without -N keeps it native, and starts its program again with no terminal.
+    struct sessions_spawn_context again = sessions_spawn_context(s);
+    again.has_wl = true;
+    again.wl = wl;
+    again.has_wp0 = true;
+    again.wp0 = pane;
+    again.idx = -1;
+    again.flags = SESSIONS_SPAWN_RESPAWN;
+    uint32_t respawned = 0;
+    CHECK(sessions_spawn_pane(core, &again, &respawned, &err) == status_ok);
+    EXPECT_EQ(respawned, pane);
+    p = sessions_core_pane(core, pane);
+    CHECK(p->native && p->native_running && p->pty == nullptr);
+    CHECK(native_ended(core, p->pid));
+    EXPECT(native_shows_dead(core, pane));
+
+    buf_drop(&world);
+    sessions_core_drop(core);
+#ifdef _WIN32
+    platform_jobs_finish();
+#endif
+}

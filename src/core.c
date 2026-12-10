@@ -7,6 +7,7 @@
 #include "sessions/command.h"
 #include "sessions/commands.h"
 #include "sessions/environment.h"
+#include "sessions/native.h"
 
 #include "sessions/key_bindings.h"
 #include "sessions/objects.h"
@@ -60,6 +61,7 @@ struct sessions_core *sessions_core_new(struct allocator *a) {
     core->commands = sessions_commands_state_new(a);
     core->restore = sessions_restore_state_new(a);
     sessions_upgrade_register(core);
+    sessions_native_register(core);
     core->config_finished = false;
     core->start_time = platform_unix_ns();
     return core;
