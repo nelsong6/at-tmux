@@ -172,6 +172,10 @@ struct sessions_registry {
     // How the last server of this world ended, for the session set's offer (flight's record).
     bool has_flight;
     struct sessions_flight_query flight;
+    // The flight record's look at each format before it is expanded (EVENT_FORMAT_EXPANDING; the
+    // Rust's set_expanding_hook): a format's text can be what brings a server down. A hook, not an
+    // event, since expanding holds the core only to read it; nullptr for none.
+    void (*format_expanding)(str format);
     // Timers of pieces outside sessions, by kind (flight's is 32): the server's loop calls the one
     // whose kind fired.
     SESSIONS_REGISTRY_LIST(struct sessions_registry_timer) timers;

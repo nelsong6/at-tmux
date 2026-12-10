@@ -11,6 +11,7 @@
 #include "sessions/format_draw.h"
 #include "sessions/format_time.h"
 #include "sessions/options.h"
+#include "sessions/registry.h"
 #include "sessions/session.h"
 
 static const struct sessions_place G = {.kind = SESSIONS_PLACE_GLOBAL_SESSION};
@@ -154,6 +155,39 @@ TEST(escapes_in_conditionals) {
     check_mode("#{?pane_in_mode,(abc#,xyz),bonus}", "(abc,xyz)", "bonus");
     check_mode("#{?pane_in_mode,[abc,xyz],bonus}", "[abc", "");
     check_mode("#{?pane_in_mode,[abc#,xyz],bonus}", "[abc,xyz]", "bonus");
+}
+
+// What the registry's expanding hook was shown, and how many times.
+static char expanding_seen[64];
+static int expanding_calls;
+
+static void expanding_hook(str format) {
+    expanding_calls++;
+    size_t n = format.len < sizeof expanding_seen - 1 ? format.len : sizeof expanding_seen - 1;
+    if (n != 0) {
+        memcpy(expanding_seen, format.ptr, n);
+    }
+    expanding_seen[n] = '\0';
+}
+
+TEST(the_expanding_hook_sees_each_format_once_before_it_expands) {
+    uint32_t s;
+    struct sessions_core *c = summer(&s);
+    struct buf out;
+    buf_init(&out, alloc_heap());
+    // None registered: nothing is called.
+    CHECK_STR_EQ(expand_in(&out, c, s, false, "#{session_name}"), STR("Summer"));
+    c->registry->format_expanding = expanding_hook;
+    expanding_calls = 0;
+    // The outer format only, not the inner ones it expands on the way.
+    CHECK_STR_EQ(expand_in(&out, c, s, false, "#{?#{==:#{session_name},Summer},a,b}"), STR("a"));
+    CHECK_EQ(expanding_calls, 1);
+    CHECK_STR_EQ(str_from(expanding_seen), STR("#{?#{==:#{session_name},Summer},a,b}"));
+    // An empty format is shown too, as the Rust's hook was.
+    CHECK_STR_EQ(expand_in(&out, c, s, false, ""), STR(""));
+    CHECK_EQ(expanding_calls, 2);
+    buf_drop(&out);
+    sessions_core_drop(c);
 }
 
 TEST(jobs_run_nothing) {

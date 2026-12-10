@@ -54,8 +54,6 @@ enum sessions_event_kind {
     SESSIONS_EVENT_CLIENT_REDRAWN,
     // A fatal on the loop (a real fault has no core: the platform's upcall tells flight).
     SESSIONS_EVENT_CRASHING,
-    // A format being expanded (flight's last expansions).
-    SESSIONS_EVENT_FORMAT_EXPANDING,
     // A client was put on a session (EVENT_CLIENT_SESSION), the first time or again.
     SESSIONS_EVENT_CLIENT_SESSION,
     // A global key with no binding (KEYC_NONE: the key trace's press), when it went down and what
@@ -148,9 +146,6 @@ struct sessions_event {
         struct {
             str why;
         } crashing;
-        struct {
-            str format;
-        } format_expanding;
         struct {
             uint32_t client;
             uint32_t session;
