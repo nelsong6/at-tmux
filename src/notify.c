@@ -180,10 +180,22 @@ void sessions_notify_run_hook(struct sessions_core *core, const struct sessions_
     }
     struct sessions_actions actions;
     sessions_actions_init(&actions);
-    if (notify_hook_actions(core, name, &target, &actions) && actions.len != 0) {
-        sessions_queue_insert_actions_after(core, item, &actions);
+    if (!notify_hook_actions(core, name, &target, &actions) || actions.len == 0) {
+        sessions_actions_drop(core->a, &actions);
+        return;
     }
-    sessions_actions_drop(core->a, &actions);
+    // The actions get a state of their own with the change's target and its subject as the hook's
+    // facts (notify_insert_hook's cmdq_new_state and cmdq_add_formats), so a program's from_event
+    // arguments fill from it: pane-died's names the dead pane.
+    struct sessions_hook_facts *facts = sessions_hook_facts_new(core->a, name);
+    facts->has_pane = fs->has_pane;
+    facts->pane = fs->pane;
+    facts->has_tab = fs->has_tab;
+    facts->tab = fs->tab;
+    facts->has_session = fs->has_session;
+    facts->session = fs->session;
+    struct sessions_origin origin = {.current = target, .flags = SESSIONS_STATE_NO_HOOKS, .hook = facts};
+    sessions_queue_insert_after_with(core, item, &origin, &actions);
 }
 
 void sessions_notify_hook(struct sessions_core *core, const struct sessions_item *item, str name) {

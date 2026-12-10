@@ -1,10 +1,11 @@
 // The command queue (command/queue.rs's tests): order, groups, waits, the current target, handlers,
-// sequences, tools' answers, after- hooks and batches. The tests with clients wait for clients
+// sequences, tools' answers, after- and notified hooks and batches. The tests with clients wait for clients
 // (chunk 10).
 #include <ammon_test.h>
 
 #include "command_world.h"
 #include "sessions/keys.h"
+#include "sessions/notify.h"
 #include "sessions/options.h"
 #include "sessions/registry.h"
 
@@ -330,6 +331,55 @@ TEST(an_after_hook_runs_its_option_s_actions_with_the_event_filled) {
     CHECK(ran_is("tool,%3"));
     sessions_item_free(hook);
     // A hook's own commands run no hooks.
+    CHECK_EQ(sessions_queue_count(core, nullptr), 0);
+    sessions_core_drop(core);
+}
+
+TEST(a_notified_hook_s_actions_have_the_event_filled) {
+    struct sessions_core *core = world_core();
+    struct allocator *a = core->a;
+    uint32_t s = world_session(core, 1, "main", 0);
+    world_tab(core, s, 1, 1, "edit", 3, 1);
+    for (struct sessions_item *told; (told = sessions_queue_pop_front(core, nullptr)) != nullptr;) {
+        sessions_item_free(told);
+    }
+
+    struct lang_request *split = lang_new(a, &lang_request_desc);
+    struct lang_pane_split *ps = lang_new(a, &lang_pane_split_desc);
+    ps->program = lang_new(a, &lang_program_desc);
+    lang_strs_push(a, &ps->program->argv, STR("tool"));
+    lang_strs_push(a, &ps->program->argv, STR(""));
+    struct lang_arg_from_event *arg = lang_list_push(a, &lang_arg_from_event_desc, &ps->program->from_event);
+    arg->index = 1;
+    arg->field = lang_field_pane_id;
+    lang_request_set_pane_split(split, ps);
+    struct sessions_actions actions;
+    sessions_actions_init(&actions);
+    sessions_actions_push(a, &actions, sessions_action_request(split));
+    // pane-died is a tab's and pane's hook.
+    struct sessions_place global = {.kind = SESSIONS_PLACE_GLOBAL_TAB};
+    struct error err;
+    CHECK(sessions_options_array_add_commands(core, global, STR("pane-died"), nullptr, &actions, &err) ==
+          status_ok);
+
+    // What notify queued for the pane's change, as the queue reaches it.
+    struct sessions_found pane;
+    sessions_find_from_pane(core, 3, &pane);
+    struct sessions_item *notified = sessions_item_with_entry(core, &CMD, req("notified"));
+    struct sessions_origin o = {.flags = SESSIONS_STATE_NO_HOOKS};
+    sessions_queue_append_with(core, nullptr, nullptr, &o, &notified, 1);
+    struct sessions_item *first = sessions_queue_pop_front(core, nullptr);
+    sessions_notify_run_hook(core, first, STR("pane-died"), &pane);
+    sessions_item_free(first);
+    struct sessions_item *hook = sessions_queue_pop_front(core, nullptr);
+    CHECK(hook != nullptr);
+    CHECK(hook->hook != nullptr);
+    CHECK_STR_EQ(buf_str(&hook->hook->hook), STR("pane-died"));
+    CHECK(hook->hook->has_pane && hook->hook->pane == 3);
+    hook->entry = &SPLIT;
+    sessions_queue_fire_command(core, hook);
+    CHECK(ran_is("tool,%3"));
+    sessions_item_free(hook);
     CHECK_EQ(sessions_queue_count(core, nullptr), 0);
     sessions_core_drop(core);
 }
