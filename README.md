@@ -42,6 +42,7 @@ Chunk 3:
 - the core that holds the world, and its events (`core`, `events`)
 - what the pieces register, and each piece's own state (`registry`, `pieces`)
 - the door each app's World in process posts through: its inbox, which each loop pass hands to the registry's envelope handler (a channel's envelope to its kind's handler: the window link's, and native panes', where an app in a native pane is its program: its records taken as a connection's frames, the latest frame it published drawn, and its keys and sizes sent on the channel), its lines, on which any thread posts a call the loop runs (an app's end, ORD-658), and its close at the core's end (`door`); a native pane whose words name an app the registry's app starter knows runs it on a thread in the pane rather than as a process, its end posted back on a line as the pane's end (`native`)
+- menu channels, the core's own popup provider (ORD-817): a popup whose program is resident has its menu sent to the app that opened a menu channel for that program (the app named for it, its file's name without folder or `.exe`, in any case), its start, input, sizes and close as ToResident and its cells and end back as FromResident, a menu still open when its channel closes lost with code 1, and the pane its last menu was over kept for what the app's World answers as (`menu_channel`); roles' resident provider replaces it where roles registers
 - the pieces' waits (`waits`)
 - key names and codes (`keys`)
 - key tables and their bindings (`key_bindings`)
@@ -196,7 +197,8 @@ Chunk 15, part 1, the session, client, buffer and message commands:
 Chunk 15, part 2, the menu, popup, picker and palette commands:
 
 - menu open, popup open and picker open, placed as `cmd_display_menu_get_pos` places them; a
-  picker needs a resident, which the C world has none of yet (`commands_menu`)
+  picker needs a resident: in the one process, the app serving its program on a menu channel
+  (`commands_menu`)
 - palette open: every command, the listed handlers and the root and prefix bindings as the
   picker's rows, with the manual's first sentences (`data/tmux.1`, built in). Its pipes to the
   picker are fzt-automate's C port's, a stub that opens none until then (`commands_palette`)
