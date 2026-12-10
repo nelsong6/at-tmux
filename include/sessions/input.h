@@ -455,6 +455,8 @@ void sessions_input_pane_set_clipboard(struct sessions_core *core, uint32_t pane
 // there: the terminals see it when nothing is over the pane.
 void sessions_input_pane_draw(struct sessions_core *core, uint32_t pane, const struct lang_draw *draw);
 // A native pane's program's title for its pane, as OSC 2 sets it.
+// Takes a native pane's picture off its screen (ImageDrop, native.h).
+void sessions_input_pane_drop_image(struct sessions_core *core, uint32_t pane, uint32_t id);
 void sessions_input_pane_title(struct sessions_core *core, uint32_t pane, str title);
 
 // A new parser for a pane (input_init).

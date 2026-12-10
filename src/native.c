@@ -11,6 +11,7 @@
 #include "sessions/pane.h"
 #include "sessions/registry.h"
 #include "sessions/screen.h"
+#include "sessions/screen_write.h"
 #include "sessions/server.h"
 #include "sessions/tab.h"
 #include "sessions/typed.h"
@@ -181,6 +182,32 @@ static void native_title(struct sessions_core *core, uint32_t pane, str text) {
     sessions_input_pane_title(core, pane, text);
 }
 
+// A picture a native pane's program stores, kept on the pane; one that can't be is logged.
+static void native_store(struct sessions_core *core, uint32_t pane, const struct lang_image_store *store) {
+    struct sessions_pane *p = sessions_core_pane(core, pane);
+    str why = STR("");
+    if (!sessions_native_image_store(core->a, &p->native_images, store, &why)) {
+        sessions_log_debug("native: %%%u's picture %u isn't kept: %.*s", pane, store->id, (int)why.len, why.ptr);
+    }
+}
+
+void sessions_native_place(struct sessions_screen_write *w, struct sessions_write_target *h,
+                           const struct lang_image_place *place, void *data) {
+    const struct sessions_pane *p = data;
+    struct sessions_screen *s = h->screen;
+    struct sessions_native_cut cut;
+    if (place->col >= s->grid.sx || place->row >= s->grid.sy ||
+        !sessions_native_image_cut(s->a, &p->native_images, place, &cut)) {
+        sessions_log_debug("native: %%%u placed picture %u, which it hasn't, or outside the pane", p->id, place->id);
+        return;
+    }
+    sessions_screen_write_cursor_move(w, h, (int32_t)place->col, (int32_t)place->row, false);
+    const uint8_t *px = (const uint8_t *)cut.pixels.ptr;
+    sessions_screen_write_place_image(w, h, cut.sixel, place->id, 0, true, px, cut.pixels.len, cut.width, cut.height,
+                                      cut.bpp);
+    buf_drop(&cut.pixels);
+}
+
 // What a native pane's program sent, onto its pane.
 static void native_take(struct sessions_core *core, uint32_t pane, const struct lang_from_pane *from) {
     const struct sessions_pane *p = sessions_core_pane(core, pane);
@@ -192,6 +219,8 @@ static void native_take(struct sessions_core *core, uint32_t pane, const struct 
     const struct lang_mode *mode = lang_from_pane_get_mode(from);
     const struct lang_clipboard_set *clip = lang_from_pane_get_clipboard_set(from);
     const struct lang_notification *note = lang_from_pane_get_notification(from);
+    const struct lang_image_store *store = lang_from_pane_get_image_store(from);
+    const struct lang_image_drop *drop = lang_from_pane_get_image_drop(from);
     if (draw != nullptr) {
         sessions_input_pane_draw(core, pane, draw);
     } else if (title != nullptr) {
@@ -215,9 +244,13 @@ static void native_take(struct sessions_core *core, uint32_t pane, const struct 
         struct lang_to_pane *to = lang_new(core->a, &lang_to_pane_desc);
         lang_to_pane_set_clipboard(to, answer);
         native_send(core, pane, to);
+    } else if (store != nullptr) {
+        native_store(core, pane, store);
+    } else if (drop != nullptr) {
+        sessions_native_image_drop(&sessions_core_pane(core, pane)->native_images, drop->id);
+        sessions_input_pane_drop_image(core, pane, drop->id);
     } else {
-        // Pictures (ImageStore, ImageDrop) come with ORD-490's next part; a word this build doesn't
-        // know is passed over.
+        // A word this build doesn't know is passed over.
         sessions_log_debug("native: %%%u sent a word not taken (%d)", pane, (int)from->message_case);
     }
 }
@@ -311,6 +344,8 @@ void sessions_native_stop(struct sessions_core *core, struct sessions_pane *p, b
         platform_job_kill(platform_job_of(p->pid));
     }
     p->native_running = false;
+    // Its ids meant nothing past it: what it placed stays until the screen is cleared.
+    sessions_native_images_drop(core->a, &p->native_images);
     if (p->has_native_client) {
         p->has_native_client = false;
         native_hang_up(core, p->native_client);

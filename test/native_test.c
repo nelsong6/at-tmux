@@ -8,6 +8,8 @@
 #include "sessions/client.h"
 #include "sessions/environment.h"
 #include "sessions/grid.h"
+#include "sessions/image.h"
+#include "sessions/image_sixel.h"
 #include "sessions/native.h"
 #include "sessions/objects.h"
 #include "sessions/proto.h"
@@ -297,6 +299,160 @@ TEST(a_native_program_draws_its_pane_and_is_sent_input_typed) {
 
     buf_drop(&own);
     buf_drop(&row);
+    fake_drop(&f);
+}
+
+// A width by height picture of opaque red, filling cols by rows cells, stored as id.
+static struct lang_image_store *red_picture(struct allocator *a, uint32_t id, uint32_t width, uint32_t height,
+                                            uint32_t cols, uint32_t rows) {
+    struct buf px;
+    buf_init(&px, a);
+    for (uint32_t i = 0; i < width * height; i++) {
+        buf_put(&px, STR("\xff\x00\x00\xff"));
+    }
+    struct lang_image_store *store = lang_new(a, &lang_image_store_desc);
+    store->id = id;
+    store->width = width;
+    store->height = height;
+    store->cols = cols;
+    store->rows = rows;
+    store->format = lang_pixel_format_rgba;
+    store->pixels = lang_str_copy(a, buf_str(&px));
+    buf_drop(&px);
+    return store;
+}
+
+static struct lang_image_place *placement(struct allocator *a, uint32_t id, uint32_t col, uint32_t row,
+                                          uint32_t src_col, uint32_t cols) {
+    struct lang_image_place *pl = lang_new(a, &lang_image_place_desc);
+    pl->id = id;
+    pl->col = col;
+    pl->row = row;
+    pl->src_col = src_col;
+    pl->cols = cols;
+    return pl;
+}
+
+TEST(a_stored_picture_is_checked_and_a_placement_cut_from_it) {
+    struct allocator *a = alloc_heap();
+    struct sessions_native_images s = {0};
+    str why = STR("");
+    // 9 by 4 pixels in 4 by 2 cells: each cell 2 by 2, the last column's 3 wide.
+    struct lang_image_store *store = red_picture(a, 7, 9, 4, 4, 2);
+    CHECK(sessions_native_image_store(a, &s, store, &why));
+    CHECK_EQ(s.len, 1);
+    // A second store of the id replaces it.
+    CHECK(sessions_native_image_store(a, &s, store, &why));
+    CHECK_EQ(s.len, 1);
+    lang_free(a, &lang_image_store_desc, store);
+
+    // Pixels that aren't width by height, none, and more cells than pixels are refused.
+    store = red_picture(a, 8, 9, 4, 4, 2);
+    store->height = 5;
+    EXPECT(!sessions_native_image_store(a, &s, store, &why));
+    store->height = 4;
+    store->cols = 10;
+    EXPECT(!sessions_native_image_store(a, &s, store, &why));
+    store->cols = 0;
+    EXPECT(!sessions_native_image_store(a, &s, store, &why));
+    lang_free(a, &lang_image_store_desc, store);
+    EXPECT_EQ(s.len, 1);
+
+    // The last column's cells, to the edge: 3 pixels wide, the whole height.
+    struct lang_image_place *pl = placement(a, 7, 0, 0, 3, 0);
+    struct sessions_native_cut cut;
+    CHECK(sessions_native_image_cut(a, &s, pl, &cut));
+    EXPECT_EQ(cut.width, 3);
+    EXPECT_EQ(cut.height, 4);
+    // 3 by 4 pixels of 4 bytes.
+    EXPECT_EQ(cut.pixels.len, 48);
+    buf_drop(&cut.pixels);
+    sessions_sixel_drop(&cut.sixel);
+    // Two cells from the second: 4 pixels; past the picture or a picture not stored, nothing.
+    pl->src_col = 1;
+    pl->cols = 2;
+    CHECK(sessions_native_image_cut(a, &s, pl, &cut));
+    EXPECT_EQ(cut.width, 4);
+    buf_drop(&cut.pixels);
+    sessions_sixel_drop(&cut.sixel);
+    pl->src_col = 4;
+    EXPECT(!sessions_native_image_cut(a, &s, pl, &cut));
+    pl->src_col = 0;
+    pl->id = 9;
+    EXPECT(!sessions_native_image_cut(a, &s, pl, &cut));
+    lang_free(a, &lang_image_place_desc, pl);
+
+    sessions_native_image_drop(&s, 7);
+    EXPECT_EQ(s.len, 0);
+    sessions_native_images_drop(a, &s);
+}
+
+static void say_place(struct fake *f, uint32_t me, struct lang_image_place *pl) {
+    struct allocator *a = f->core->a;
+    struct lang_draw *d = lang_new(a, &lang_draw_desc);
+    lang_draw_op_set_image_place(lang_list_push(a, &lang_draw_op_desc, &d->ops), pl);
+    struct lang_from_pane *from = lang_new(a, &lang_from_pane_desc);
+    lang_from_pane_set_draw(from, d);
+    fake_say(f, me, from);
+}
+
+TEST(a_native_program_places_its_pictures_on_its_pane) {
+    struct fake f = {.core = native_world()};
+    struct allocator *a = f.core->a;
+    CHECK(fake_connect(&f, "pictures"));
+    uint32_t me = platform_process_id();
+    fake_say(&f, me, up(a));
+    lang_free(a, &lang_to_pane_desc, fake_hear(&f));
+
+    // Stored: 8 by 4 pixels in 4 by 2 cells.
+    struct lang_from_pane *from = lang_new(a, &lang_from_pane_desc);
+    lang_from_pane_set_image_store(from, red_picture(a, 7, 8, 4, 4, 2));
+    fake_say(&f, me, from);
+    CHECK_EQ(sessions_core_pane(f.core, 0)->native_images.len, 1);
+
+    // Two of its cells at (3, 2): on the screen there, the cursor where it was.
+    const struct sessions_screen *s = &sessions_core_pane(f.core, 0)->base;
+    uint32_t cx = s->cx;
+    uint32_t cy = s->cy;
+    say_place(&f, me, placement(a, 7, 3, 2, 1, 2));
+    s = &sessions_core_pane(f.core, 0)->base;
+    CHECK_EQ(s->images.images.len, 1);
+    const struct sessions_image *im = &s->images.images.items[0];
+    EXPECT_EQ(im->px, 3);
+    EXPECT_EQ(im->py, 2);
+    EXPECT_EQ(im->sx, 2);
+    EXPECT_EQ(im->sy, 2);
+    EXPECT_EQ(im->id, 7);
+    EXPECT_EQ(s->cx, cx);
+    EXPECT_EQ(s->cy, cy);
+
+    // Placed again, whole, it moves; one not stored, or outside the pane, places nothing.
+    say_place(&f, me, placement(a, 7, 10, 5, 0, 0));
+    say_place(&f, me, placement(a, 9, 0, 0, 0, 0));
+    say_place(&f, me, placement(a, 7, 40, 0, 0, 0));
+    s = &sessions_core_pane(f.core, 0)->base;
+    CHECK_EQ(s->images.images.len, 1);
+    im = &s->images.images.items[0];
+    EXPECT_EQ(im->px, 10);
+    EXPECT_EQ(im->py, 5);
+    EXPECT_EQ(im->sx, 4);
+
+    // Dropped, it is forgotten and off the screen.
+    struct lang_image_drop *drop = lang_new(a, &lang_image_drop_desc);
+    drop->id = 7;
+    from = lang_new(a, &lang_from_pane_desc);
+    lang_from_pane_set_image_drop(from, drop);
+    fake_say(&f, me, from);
+    EXPECT_EQ(sessions_core_pane(f.core, 0)->native_images.len, 0);
+    EXPECT_EQ(sessions_core_pane(f.core, 0)->base.images.images.len, 0);
+
+    // Its end forgets what it stored.
+    from = lang_new(a, &lang_from_pane_desc);
+    lang_from_pane_set_image_store(from, red_picture(a, 3, 2, 2, 1, 1));
+    fake_say(&f, me, from);
+    EXPECT_EQ(sessions_core_pane(f.core, 0)->native_images.len, 1);
+    sessions_native_stop(f.core, sessions_core_pane(f.core, 0), false);
+    EXPECT_EQ(sessions_core_pane(f.core, 0)->native_images.len, 0);
     fake_drop(&f);
 }
 

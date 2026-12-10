@@ -1032,11 +1032,24 @@ void sessions_input_pane_draw(struct sessions_core *core, uint32_t pane, const s
     struct sessions_write_target h = input_pane_write_target(&pw, &wp->base, to_tty);
     struct sessions_screen_write sw;
     sessions_screen_write_start(&sw, &h);
-    // Pictures come with ORD-490's next part: until then a placement is passed over.
-    sessions_typed_draw(&sw, &h, draw, nullptr, nullptr);
+    sessions_typed_draw(&sw, &h, draw, sessions_native_place, wp);
     sessions_screen_write_stop(&sw, &h);
     sessions_pane_release_drawn(core, pane);
     sessions_new_tab_draw_check(core, pane);
+}
+
+void sessions_input_pane_drop_image(struct sessions_core *core, uint32_t pane, uint32_t id) {
+    struct sessions_pane *wp = sessions_core_pane(core, pane);
+    if (wp == nullptr) {
+        return;
+    }
+    bool to_tty = input_pane_shows_base(core, pane);
+    struct input_pane_write pw = {.core = core, .pane = pane};
+    struct sessions_write_target h = input_pane_write_target(&pw, &wp->base, to_tty);
+    struct sessions_screen_write sw;
+    sessions_screen_write_start(&sw, &h);
+    sessions_screen_write_delete_images(&sw, &h, false, id);
+    sessions_screen_write_stop(&sw, &h);
 }
 
 void sessions_input_pane_title(struct sessions_core *core, uint32_t pane, str title) {
