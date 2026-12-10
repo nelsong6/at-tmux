@@ -92,6 +92,8 @@ TEST(a_kept_job_starts_with_no_terminal_and_its_end_is_its_end) {
     EXPECT(sessions_job_get(core, id) == nullptr);
     buf_drop(&world);
     sessions_core_drop(core);
-    // The thread that names the jobs' processes stops, and gives its records back.
+    // Windows: the thread that names the jobs' processes stops, and gives its records back.
+#ifdef _WIN32
     platform_jobs_finish();
+#endif
 }
