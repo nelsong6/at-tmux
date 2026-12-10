@@ -164,7 +164,9 @@ static int expanding_calls;
 static void expanding_hook(str format) {
     expanding_calls++;
     size_t n = format.len < sizeof expanding_seen - 1 ? format.len : sizeof expanding_seen - 1;
-    memcpy(expanding_seen, format.ptr, n);
+    if (n != 0) {
+        memcpy(expanding_seen, format.ptr, n);
+    }
     expanding_seen[n] = '\0';
 }
 
