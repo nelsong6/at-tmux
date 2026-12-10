@@ -1,0 +1,416 @@
+// What the world's processes are and use, and outside open (ORD-817 PR 6, from roles' commands.c;
+// kb ordos-records-processes-per-role, c-world-outside-doors). The record is ix/platform's: the
+// world's jobs (every process started under a pane or by a program the world started) and what
+// each job uses, and every outsider started through its one door (platform_run_outsider). The
+// world's apps run as threads of the world's own process, with no process of their own, so they
+// aren't listed here.
+//
+// - `role processes`: every process recorded (-r a holder's name, -p a pid, -t a pane, -R only
+//   the running), a line each: its holder and pane, pid and parent, when it started and ended
+//   (with its exit) or that it runs, and what it ran.
+// - `role usage`: a line a job: its CPU time, memory now and at its peak, and how many processes it
+//   runs now and has ever run.
+// - `outside open`: hands a file, folder or link to the OS (platform_open_outside), never the
+//   world's own file, which a role is started from by the role call.
+//
+// A job's holder is named by its program: the outsider it is (that program's name), else the pane
+// it runs in (the role the world's file runs there, or the pane's program's name), else none.
+#include "sessions/commands.h"
+
+#include <inttypes.h>
+
+#include "sessions/command.h"
+#include "sessions/core.h"
+#include "sessions/format_time.h"
+#include "sessions/pane.h"
+#include "sessions/query.h"
+#include "sessions/registry.h"
+
+#include "platform.h"
+
+// ---- names
+
+void sessions_outside_program_name(str program, struct buf *out) {
+    size_t base = 0;
+    for (size_t i = 0; i < program.len; i++) {
+        if (program.ptr[i] == '/' || program.ptr[i] == '\\') {
+            base = i + 1;
+        }
+    }
+    str name = str_slice(program, base, program.len - base);
+    if (name.len > 4 && name.ptr[name.len - 4] == '.') {
+        bool exe = true;
+        for (size_t i = 0; i < 3 && exe; i++) {
+            char c = name.ptr[name.len - 3 + i];
+            c = c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
+            exe = c == "exe"[i];
+        }
+        if (exe) {
+            name.len -= 4;
+        }
+    }
+    buf_put(out, name);
+}
+
+bool sessions_outside_role_of_words(const str *words, size_t count, struct buf *role) {
+    if (count == 0 || words[0].len == 0) {
+        return false;
+    }
+    struct buf name;
+    buf_init(&name, role->a);
+    sessions_outside_program_name(words[0], &name);
+    bool named = false;
+    if (!platform_is_world_name(buf_str(&name))) {
+        buf_put(role, buf_str(&name));
+        named = true;
+    } else if (count > 1 && words[1].len > 0 && words[1].ptr[0] != '-') {
+        // The world's file runs the role its first argument names.
+        buf_put(role, words[1]);
+        named = true;
+    }
+    buf_drop(&name);
+    return named;
+}
+
+bool sessions_outside_is_link(str target) {
+    size_t i = str_find(target, STR(":"));
+    if (i == target.len || i <= 1) {
+        return false;
+    }
+    for (size_t k = 0; k < i; k++) {
+        char c = target.ptr[k];
+        bool alnum = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+        if (!alnum && c != '+' && c != '-' && c != '.') {
+            return false;
+        }
+    }
+    return true;
+}
+
+// ---- holders
+
+#ifdef _WIN32
+// The role a pane's program is, appended to role.
+static void outside_pane_role(const struct sessions_core *core, uint32_t pane, struct buf *role) {
+    const struct sessions_pane *p = sessions_core_pane(core, pane);
+    if (p == nullptr || p->nwords == 0) {
+        return;
+    }
+    struct allocator *a = role->a;
+    if (p->nwords == 1) {
+        // One command line, its program its first word.
+        str first = platform_first_word(buf_str(&p->words[0]));
+        (void)sessions_outside_role_of_words(&first, 1, role);
+        return;
+    }
+    str *words = ALLOC(a, str, p->nwords);
+    for (size_t i = 0; i < p->nwords; i++) {
+        words[i] = buf_str(&p->words[i]);
+    }
+    (void)sessions_outside_role_of_words(words, p->nwords, role);
+    ALLOC_DROP(a, words, p->nwords);
+}
+
+// The holder (appended to role) and pane + 1 of a job's program (owner).
+static void outside_holder(const struct sessions_core *core, const struct platform_outsider_starts *starts,
+                           uint32_t owner, struct buf *role, uint32_t *pane) {
+    *pane = 0;
+    if (owner == 0) {
+        return;
+    }
+    uint32_t p;
+    bool in_pane = sessions_query_pane_of_pid(core, owner, false, &p);
+    if (in_pane) {
+        *pane = p + 1;
+    }
+    for (size_t i = starts->len; i > 0; i--) {
+        if (starts->items[i - 1].pid == owner) {
+            sessions_outside_program_name(buf_str(&starts->items[i - 1].program), role);
+            return;
+        }
+    }
+    if (in_pane) {
+        outside_pane_role(core, p, role);
+    }
+}
+
+// A time of day, `%H:%M:%S` in local time, or "?" for none.
+static void outside_clock(int64_t ms, struct buf *out) {
+    if (ms == 0) {
+        buf_put(out, STR("?"));
+        return;
+    }
+    int64_t s = ms / 1000 - (ms % 1000 < 0 ? 1 : 0);
+    struct sessions_tm tm = sessions_localtime(s);
+    sessions_strftime(STR("%H:%M:%S"), &tm, out);
+}
+#endif
+
+// ---- role processes, role usage
+
+static enum sessions_cmd_result outside_processes(struct sessions_core *core, struct sessions_item *item) {
+#ifdef _WIN32
+    const struct lang_role_processes *req = lang_request_get_role_processes(item->request);
+    if (req == nullptr) {
+        return SESSIONS_CMD_ERROR;
+    }
+    struct allocator *a = core->a;
+    struct lang_processes *m = lang_new(a, &lang_processes_desc);
+    struct platform_world_processes list;
+    platform_jobs_processes(a, &list);
+    struct platform_outsider_starts starts;
+    platform_outsider_starts(a, &starts);
+    struct buf role;
+    struct buf line;
+    buf_init(&role, a);
+    buf_init(&line, a);
+    for (size_t i = 0; i < list.len; i++) {
+        const struct platform_world_process *wp = &list.items[i];
+        if ((req->has_pid && req->pid != wp->pid) || (req->running && wp->ended)) {
+            continue;
+        }
+        buf_clear(&role);
+        uint32_t pane;
+        outside_holder(core, &starts, wp->owner, &role, &pane);
+        if ((req->role.len > 0 && !str_eq(buf_str(&role), req->role)) || (req->has_pane && pane != req->pane + 1)) {
+            continue;
+        }
+        buf_clear(&line);
+        buf_put(&line, role.len == 0 ? STR("-") : buf_str(&role));
+        if (pane != 0) {
+            buf_format(&line, " %%%" PRIu32, pane - 1);
+        }
+        buf_format(&line, " pid %" PRIu32 " parent %" PRIu32 " ", wp->pid, wp->parent);
+        outside_clock(wp->started, &line);
+        buf_put_byte(&line, '-');
+        if (wp->ended) {
+            outside_clock(wp->ended_at, &line);
+            buf_format(&line, " exit %" PRId64, wp->exit);
+        } else {
+            buf_put(&line, STR(" running"));
+        }
+        buf_put(&line, STR(": "));
+        buf_put(&line, wp->line.len == 0 ? buf_str(&wp->image) : buf_str(&wp->line));
+        sessions_item_print(item, buf_str(&line));
+
+        struct lang_process_record *r = lang_list_push(a, &lang_process_record_desc, &m->processes);
+        r->pid = wp->pid;
+        r->parent = wp->parent;
+        r->image = lang_str_copy(a, buf_str(&wp->image));
+        r->command_line = lang_str_copy(a, buf_str(&wp->line));
+        r->started = wp->started;
+        r->ended = wp->ended_at;
+        r->has_exit = wp->ended;
+        r->exit = wp->ended ? wp->exit : 0;
+        r->role = lang_str_copy(a, buf_str(&role));
+        r->has_pane = pane != 0;
+        r->pane = pane != 0 ? pane - 1 : 0;
+        r->owner = wp->owner;
+    }
+    buf_drop(&line);
+    buf_drop(&role);
+    platform_outsider_starts_drop(&starts);
+    platform_world_processes_drop(&list);
+    struct lang_answer *answer = lang_new(a, &lang_answer_desc);
+    lang_answer_set_processes(answer, m);
+    sessions_item_answer(item, answer);
+    return SESSIONS_CMD_NORMAL;
+#else
+    (void)core;
+    sessions_item_error(item, STR("the world reads its processes from its jobs, which are only on Windows so far"));
+    return SESSIONS_CMD_ERROR;
+#endif
+}
+
+static enum sessions_cmd_result outside_usage(struct sessions_core *core, struct sessions_item *item) {
+#ifdef _WIN32
+    struct allocator *a = core->a;
+    struct lang_usages *m = lang_new(a, &lang_usages_desc);
+    struct platform_world_usage *list = nullptr;
+    size_t count = 0;
+    platform_jobs_usages(a, &list, &count);
+    struct platform_outsider_starts starts;
+    platform_outsider_starts(a, &starts);
+    struct buf role;
+    struct buf line;
+    buf_init(&role, a);
+    buf_init(&line, a);
+    for (size_t i = 0; i < count; i++) {
+        const struct platform_world_usage *wu = &list[i];
+        buf_clear(&role);
+        uint32_t pane;
+        outside_holder(core, &starts, wu->owner, &role, &pane);
+        str shown = role.len == 0 ? STR("-") : buf_str(&role);
+        buf_clear(&line);
+        buf_format(&line,
+                   "%.*s pid %" PRIu32 ": cpu %" PRId64 " ms, memory %" PRIu64 " KB (peak %" PRIu64 " KB), %" PRIu32
+                   " running of %" PRIu32 " started",
+                   (int)shown.len, shown.ptr, wu->owner, wu->cpu_ms, wu->memory / 1024, wu->peak / 1024, wu->running,
+                   wu->started);
+        sessions_item_print(item, buf_str(&line));
+
+        struct lang_usage *u = lang_list_push(a, &lang_usage_desc, &m->usages);
+        u->role = lang_str_copy(a, buf_str(&role));
+        u->has_pane = pane != 0;
+        u->pane = pane != 0 ? pane - 1 : 0;
+        u->pid = wu->owner;
+        u->cpu_ms = wu->cpu_ms;
+        u->memory = wu->memory;
+        u->peak_memory = wu->peak;
+        u->running = wu->running;
+        u->started = wu->started;
+    }
+    buf_drop(&line);
+    buf_drop(&role);
+    platform_outsider_starts_drop(&starts);
+    if (list != nullptr) {
+        // platform_jobs_usages gives one even for none.
+        ALLOC_DROP(a, list, count > 0 ? count : 1);
+    }
+    struct lang_answer *answer = lang_new(a, &lang_answer_desc);
+    lang_answer_set_usages(answer, m);
+    sessions_item_answer(item, answer);
+    return SESSIONS_CMD_NORMAL;
+#else
+    (void)core;
+    sessions_item_error(item,
+                        STR("the world reads what its roles use from their jobs, which are only on Windows so far"));
+    return SESSIONS_CMD_ERROR;
+#endif
+}
+
+// ---- outside open
+
+// Whether target, from dir, is the world's own file.
+static bool outside_is_world(str target, str dir) {
+    struct allocator *a = alloc_heap();
+    struct buf me;
+    buf_init(&me, a);
+    if (!platform_self_path(&me)) {
+        buf_drop(&me);
+        return false;
+    }
+    struct platform_buf_list candidates;
+    platform_buf_list_init(&candidates, a);
+    struct buf path;
+    buf_init(&path, a);
+    if (dir.len > 0 && !platform_path_is_absolute(target)) {
+        platform_path_join(&path, dir, target);
+        platform_buf_list_push(&candidates, buf_str(&path));
+    }
+    platform_buf_list_push(&candidates, target);
+#ifdef _WIN32
+    buf_clear(&path);
+    if (platform_child_application(target, nullptr, 0, nullptr, 0, &path) == platform_found_path) {
+        platform_buf_list_push(&candidates, buf_str(&path));
+    }
+#endif
+    bool is = false;
+    for (size_t i = 0; i < candidates.len; i++) {
+        str c = buf_str(&candidates.items[i]);
+        if (platform_file_exists(c)) {
+            is = platform_same_file(c, buf_str(&me));
+            break;
+        }
+    }
+    buf_drop(&path);
+    platform_buf_list_drop(&candidates);
+    buf_drop(&me);
+    return is;
+}
+
+static enum sessions_cmd_result outside_open(struct sessions_core *core, struct sessions_item *item) {
+    (void)core;
+    const struct lang_outside_open *req = lang_request_get_outside_open(item->request);
+    if (req == nullptr) {
+        return SESSIONS_CMD_ERROR;
+    }
+    const struct lang_strs empty = {0};
+    const struct lang_strs *argv = req->program != nullptr ? &req->program->argv : &empty;
+    str target = argv->len > 0 ? argv->items[0] : (str){0};
+    str dir = req->program != nullptr ? req->program->working_directory : (str){0};
+    if (target.len == 0) {
+        sessions_item_error(item, STR("nothing to open"));
+        return SESSIONS_CMD_ERROR;
+    }
+    if (!sessions_outside_is_link(target) && outside_is_world(target, dir)) {
+        sessions_item_errorf(
+            item, "%.*s is the world's own file: a role is started with role start -R, never handed outside",
+            (int)target.len, target.ptr);
+        return SESSIONS_CMD_ERROR;
+    }
+    struct buf parameters;
+    buf_init(&parameters, alloc_heap());
+    const str *rest = &argv->items[1];
+    size_t nrest = argv->len - 1;
+#ifdef _WIN32
+    if (nrest > 0) {
+        platform_quote_args(rest, nrest, &parameters);
+    }
+#else
+    for (size_t i = 0; i < nrest; i++) {
+        if (i > 0) {
+            buf_put_byte(&parameters, ' ');
+        }
+        buf_put(&parameters, rest[i]);
+    }
+#endif
+    struct error err;
+    bool ok = platform_open_outside(target, buf_str(&parameters), dir, &err) == status_ok;
+    buf_drop(&parameters);
+    if (!ok) {
+        sessions_item_errorf(item, "can't open %.*s", (int)target.len, target.ptr);
+        return SESSIONS_CMD_ERROR;
+    }
+    return SESSIONS_CMD_NORMAL;
+}
+
+// ---- the entries
+
+const struct sessions_command_entry sessions_cmd_role_processes = {
+    .piece = "sessions",
+    .noun = "role",
+    .verb = "processes",
+    .old_name = "list-processes",
+    .usage = "[-R] [-p pid] [-r role] [-t pane]",
+    .target = SESSIONS_TARGET_NONE,
+    .exec = outside_processes,
+};
+
+const struct sessions_command_entry sessions_cmd_role_usage = {
+    .piece = "sessions",
+    .noun = "role",
+    .verb = "usage",
+    .old_name = "role-usage",
+    .usage = "",
+    .target = SESSIONS_TARGET_NONE,
+    .exec = outside_usage,
+};
+
+const struct sessions_command_entry sessions_cmd_outside_open = {
+    .piece = "sessions",
+    .noun = "outside",
+    .verb = "open",
+    .old_name = "hand-outside",
+    .usage = "[-c start-directory] target [argument ...]",
+    .target = SESSIONS_TARGET_NONE,
+    .exec = outside_open,
+};
+
+const struct sessions_command_entry *const sessions_cmd_outside_entries[] = {
+    &sessions_cmd_role_processes,
+    &sessions_cmd_role_usage,
+    &sessions_cmd_outside_open,
+};
+const size_t sessions_cmd_outside_entries_count =
+    sizeof sessions_cmd_outside_entries / sizeof sessions_cmd_outside_entries[0];
+
+enum status sessions_commands_register_outside(struct sessions_registry *r, struct error *err) {
+    for (size_t i = 0; i < sessions_cmd_outside_entries_count; i++) {
+        const struct sessions_command_entry *e = sessions_cmd_outside_entries[i];
+        if (sessions_registry_command(r, str_from(e->piece), e, err) != status_ok) {
+            return status_failed;
+        }
+    }
+    return status_ok;
+}

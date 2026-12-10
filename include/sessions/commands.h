@@ -599,6 +599,29 @@ extern const struct sessions_command_entry sessions_cmd_picker_open;
 extern const struct sessions_command_entry *const sessions_cmd_menu_entries[];
 extern const size_t sessions_cmd_menu_entries_count;
 
+// --- role processes, role usage, outside open (commands_outside.c) ---------------------------------
+
+// The world's processes and what its jobs use, from ix/platform's records, and outside open
+// (ORD-817 PR 6, from roles). The role noun is entry's, so ix registers these after entry's role
+// verbs, entry letting sessions add two (sessions_registry_allow_noun).
+STATUS enum status sessions_commands_register_outside(struct sessions_registry *r, struct error *err);
+
+// A program file's name: no folder, no .exe (any case), appended to out.
+void sessions_outside_program_name(str program, struct buf *out);
+// The role a program's words name (as roles_role_of read them), appended to role: the world's
+// file runs the role its first argument names, any other program is its file's name. False for
+// none: no words, or the world's file with no role after it.
+bool sessions_outside_role_of_words(const str *words, size_t count, struct buf *role);
+// Whether target is a link (a scheme of two or more letters, digits, +, - or . before a colon),
+// not a file: a drive letter's one isn't.
+bool sessions_outside_is_link(str target);
+
+extern const struct sessions_command_entry sessions_cmd_role_processes;
+extern const struct sessions_command_entry sessions_cmd_role_usage;
+extern const struct sessions_command_entry sessions_cmd_outside_open;
+extern const struct sessions_command_entry *const sessions_cmd_outside_entries[];
+extern const size_t sessions_cmd_outside_entries_count;
+
 // --- palette open (commands_palette.c) -----------------------------------------------------------
 
 // One command's description in the manual: its first sentence and its section's tags.

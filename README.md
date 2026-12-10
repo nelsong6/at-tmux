@@ -203,6 +203,14 @@ Chunk 15, part 2, the menu, popup, picker and palette commands:
   picker's rows, with the manual's first sentences (`data/tmux.1`, built in). Its pipes to the
   picker are fzt-automate's C port's, a stub that opens none until then (`commands_palette`)
 
+From roles (ORD-817 PR 6), on ix/platform's records:
+
+- role processes and role usage: every process the world's jobs started and what each job uses,
+  a line each, its holder named by the outsider it is or the pane it runs in; entry owns the role
+  noun, so ix registers them after entry's verbs (`sessions_commands_register_outside`)
+- outside open: a file, folder or link handed to the OS, never the world's own file
+  (`commands_outside`)
+
 ## Not ported
 
 As CONVERSION.md §1.7 decided:
