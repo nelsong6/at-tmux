@@ -716,6 +716,9 @@ static enum sessions_cmd_result tab_cmd_new_with(struct sessions_core *core, str
     if (r->keep_shell_on_failure) {
         sc.flags |= SESSIONS_SPAWN_SHELLFALLBACK;
     }
+    if (r->native) {
+        sc.flags |= SESSIONS_SPAWN_NATIVE;
+    }
     uint32_t new_wl;
     if (tab_cmd_spawn(core, item, &sc, prog, &new_wl, &err) != status_ok) {
         str why = error_text(&err);
@@ -1371,6 +1374,9 @@ static enum sessions_cmd_result tab_cmd_respawn(struct sessions_core *core, stru
     if (r->kill) {
         sc.flags |= SESSIONS_SPAWN_KILL;
     }
+    if (r->native) {
+        sc.flags |= SESSIONS_SPAWN_NATIVE;
+    }
     uint32_t wl;
     struct error err;
     enum status ok = tab_cmd_spawn(core, item, &sc, &prog, &wl, &err);
@@ -1668,7 +1674,7 @@ const struct sessions_command_entry sessions_cmd_tab_new = {
     .verb = "new",
     .old_name = "new-window",
     .alias = "neww",
-    .usage = "[-abdkPRS] [-c start-directory] [-e environment] [-F format] [-M app-name] [-n window-name] [-o "
+    .usage = "[-abdkNPRS] [-c start-directory] [-e environment] [-F format] [-M app-name] [-n window-name] [-o "
              "option=value] [-t target-window] [-W target-client] [shell-command [argument ...]]",
     .target = SESSIONS_TARGET_TAB_INDEX,
     .flags = SESSIONS_COMMAND_WAITS_RESTORE,
@@ -1815,7 +1821,7 @@ const struct sessions_command_entry sessions_cmd_tab_respawn = {
     .verb = "respawn",
     .old_name = "respawn-window",
     .alias = "respawnw",
-    .usage = "[-k] [-c start-directory] [-e environment] [-t target-window] [shell-command [argument ...]]",
+    .usage = "[-kN] [-c start-directory] [-e environment] [-t target-window] [shell-command [argument ...]]",
     .target = SESSIONS_TARGET_TAB,
     .exec = tab_cmd_respawn,
 };

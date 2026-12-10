@@ -254,6 +254,9 @@ static enum sessions_cmd_result pane_cmd_split_with(struct sessions_core *core, 
     if (r->zoom) {
         sc.flags |= SESSIONS_SPAWN_ZOOM;
     }
+    if (r->native) {
+        sc.flags |= SESSIONS_SPAWN_NATIVE;
+    }
     if (r->keep_shell_on_failure) {
         sc.flags |= SESSIONS_SPAWN_SHELLFALLBACK;
     }
@@ -1423,6 +1426,9 @@ static enum sessions_cmd_result pane_cmd_respawn(struct sessions_core *core, str
     if (r->kill) {
         sc.flags |= SESSIONS_SPAWN_KILL;
     }
+    if (r->native) {
+        sc.flags |= SESSIONS_SPAWN_NATIVE;
+    }
     // The program's keep is no option here: only its words, folder and environment.
     struct sessions_command_program prog;
     sessions_command_program_from(core->a, r->program, nullptr, &prog);
@@ -1448,7 +1454,7 @@ const struct sessions_command_entry sessions_cmd_pane_split = {
     .verb = "split",
     .old_name = "split-window",
     .alias = "splitw",
-    .usage = "[-bdefhIPRvZ] [-c start-directory] [-e environment] [-F format] [-l size] [-M pane-file] [-o "
+    .usage = "[-bdefhINPRvZ] [-c start-directory] [-e environment] [-F format] [-l size] [-M pane-file] [-o "
              "option=value] [-t target-pane] [shell-command [argument ...]]",
     .target = SESSIONS_TARGET_PANE,
     .flags = 0,
@@ -1592,7 +1598,7 @@ const struct sessions_command_entry sessions_cmd_pane_respawn = {
     .verb = "respawn",
     .old_name = "respawn-pane",
     .alias = "respawnp",
-    .usage = "[-k] [-c start-directory] [-e environment] [-t target-pane] [shell-command [argument ...]]",
+    .usage = "[-kN] [-c start-directory] [-e environment] [-t target-pane] [shell-command [argument ...]]",
     .target = SESSIONS_TARGET_PANE,
     .flags = 0,
     .exec = pane_cmd_respawn,

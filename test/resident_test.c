@@ -12,6 +12,7 @@
 #include "sessions/screen.h"
 #include "sessions/server.h"
 #include "sessions/tty.h"
+#include "sessions/typed.h"
 
 #include "command_world.h"
 
@@ -30,7 +31,7 @@ static enum lang_named_key key_named(const struct lang_key *k) {
 
 static struct lang_key *key_of(platform_key_code key) {
     struct lang_key *k = nullptr;
-    if (!sessions_resident_key(alloc_heap(), key, &k)) {
+    if (!sessions_typed_key(alloc_heap(), key, &k)) {
         fault("no key for %llx", (unsigned long long)key);
     }
     return k;
@@ -82,8 +83,8 @@ TEST(keys_go_as_text_or_named_with_their_modifiers) {
 
     // A paste's marks and a click are not keys.
     struct lang_key *none = nullptr;
-    CHECK(!sessions_resident_key(a, PLATFORM_KEYC_PASTE_START, &none));
-    CHECK(!sessions_resident_key(a, PLATFORM_KEYC_MOUSE, &none));
+    CHECK(!sessions_typed_key(a, PLATFORM_KEYC_PASTE_START, &none));
+    CHECK(!sessions_typed_key(a, PLATFORM_KEYC_MOUSE, &none));
     CHECK(none == nullptr);
 }
 
@@ -91,7 +92,7 @@ TEST(clicks_say_their_button_action_and_place) {
     struct allocator *a = alloc_heap();
     // A press of the left button, the old way.
     struct sessions_mouse m = {.b = SESSIONS_MOUSE_BUTTON_1, .sgr_type = ' '};
-    struct lang_mouse *out = sessions_resident_mouse(a, &m, 3, 4);
+    struct lang_mouse *out = sessions_typed_mouse(a, &m, 3, 4);
     CHECK_EQ(out->col, 3);
     CHECK_EQ(out->row, 4);
     CHECK(out->button == lang_mouse_button_left);
@@ -100,14 +101,14 @@ TEST(clicks_say_their_button_action_and_place) {
 
     // An old release names no button: the last event's was let go.
     m = (struct sessions_mouse){.b = 3, .lb = SESSIONS_MOUSE_BUTTON_3, .sgr_type = ' '};
-    out = sessions_resident_mouse(a, &m, 0, 0);
+    out = sessions_typed_mouse(a, &m, 0, 0);
     CHECK(out->button == lang_mouse_button_right);
     CHECK(out->action == lang_mouse_release);
     lang_free(a, &lang_mouse_desc, out);
 
     // SGR says a release in its final byte and keeps the button.
     m = (struct sessions_mouse){.sgr_type = 'm', .sgr_b = SESSIONS_MOUSE_BUTTON_2 | SESSIONS_MOUSE_MASK_CTRL};
-    out = sessions_resident_mouse(a, &m, 1, 1);
+    out = sessions_typed_mouse(a, &m, 1, 1);
     CHECK(out->button == lang_mouse_button_middle);
     CHECK(out->action == lang_mouse_release);
     CHECK(out->ctrl);
@@ -115,11 +116,11 @@ TEST(clicks_say_their_button_action_and_place) {
 
     // A drag is motion; the wheel is a button.
     m = (struct sessions_mouse){.sgr_type = 'M', .sgr_b = SESSIONS_MOUSE_BUTTON_1 | SESSIONS_MOUSE_MASK_DRAG};
-    out = sessions_resident_mouse(a, &m, 0, 0);
+    out = sessions_typed_mouse(a, &m, 0, 0);
     CHECK(out->action == lang_mouse_motion);
     lang_free(a, &lang_mouse_desc, out);
     m = (struct sessions_mouse){.sgr_type = 'M', .sgr_b = SESSIONS_MOUSE_WHEEL_DOWN};
-    out = sessions_resident_mouse(a, &m, 0, 0);
+    out = sessions_typed_mouse(a, &m, 0, 0);
     CHECK(out->button == lang_mouse_button_wheel_down);
     CHECK(out->action == lang_mouse_press);
     lang_free(a, &lang_mouse_desc, out);
@@ -180,7 +181,7 @@ TEST(a_menus_cells_are_drawn_where_it_put_them) {
     cursor->visible = true;
     lang_draw_op_set_cursor(lang_list_push(a, &lang_draw_op_desc, &d->ops), cursor);
     sessions_screen_write_start(&w, &h);
-    sessions_resident_draw(&w, &h, d);
+    sessions_typed_draw(&w, &h, d, nullptr, nullptr);
     sessions_screen_write_stop(&w, &h);
     lang_free(a, &lang_draw_desc, d);
 
@@ -211,7 +212,7 @@ TEST(a_menus_cells_are_drawn_where_it_put_them) {
     cursor = lang_new(a, &lang_cursor_desc);
     lang_draw_op_set_cursor(lang_list_push(a, &lang_draw_op_desc, &d->ops), cursor);
     sessions_screen_write_start(&w, &h);
-    sessions_resident_draw(&w, &h, d);
+    sessions_typed_draw(&w, &h, d, nullptr, nullptr);
     sessions_screen_write_stop(&w, &h);
     lang_free(a, &lang_draw_desc, d);
     row_text(&s, 0, &row);
