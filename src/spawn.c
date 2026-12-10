@@ -478,6 +478,12 @@ enum status sessions_spawn_pane(struct sessions_core *core, struct sessions_spaw
     buf_init(&cause, a);
     for (;;) {
         buf_clear(&cause);
+        // A native pane's program is started once sessions carries its words (ORD-490); until
+        // then, the spawn fails as a program that can't start does.
+        if ((sc->flags & SESSIONS_SPAWN_NATIVE) != 0) {
+            buf_put(&cause, STR("native panes aren't here yet (ORD-490)"));
+            break;
+        }
         if (spawn_start(core, new_wp, child, &cause)) {
             uint32_t pid = sessions_core_pane(core, new_wp)->pid;
             sessions_environment_free(a, child);

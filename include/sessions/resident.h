@@ -6,7 +6,8 @@
 // The popup provider is the piece that keeps residents running and carries their messages (roles'
 // resident.c, for any program's resident); it registers here. This side numbers each menu by its
 // popup's job (MenuStart.menu), sends the popup's keys, clicks and pastes typed, draws a menu's
-// cells into its popup, and gives its end, pick and output to whoever opened the popup.
+// cells into its popup, and gives its end, pick and output to whoever opened the popup. The keys,
+// clicks and cells cross as any typed program's do (typed.h).
 #ifndef SESSIONS_RESIDENT_H
 #define SESSIONS_RESIDENT_H
 
@@ -14,8 +15,6 @@
 #include "language.h"
 #include "platform.h"
 
-#include "sessions/keys.h"
-#include "sessions/screen_write.h"
 
 struct sessions_core;
 
@@ -48,16 +47,5 @@ void sessions_resident_answer(struct sessions_core *core, struct lang_from_resid
 // A menu whose resident ended or was lost: text is drawn in its popup, a line a row from the top,
 // and the menu ends with code 1.
 void sessions_resident_lost(struct sessions_core *core, uint32_t menu, str text);
-
-// A key as a resident reads it (a new Key from a), false for one it is given none of: focus, a
-// paste's start and end, the mouse, a key of the user's.
-bool sessions_resident_key(struct allocator *a, platform_key_code key, struct lang_key **out);
-// A click, drag, release or wheel at (x, y) in the menu as a resident reads it (a new Mouse from
-// a).
-struct lang_mouse *sessions_resident_mouse(struct allocator *a, const struct sessions_mouse *m, uint32_t x, uint32_t y);
-// Draws a menu's cells onto the target's screen: Clear, Run and Cursor. The rest, which a menu
-// doesn't send, are passed over.
-void sessions_resident_draw(struct sessions_screen_write *w, struct sessions_write_target *h,
-                            const struct lang_draw *draw);
 
 #endif

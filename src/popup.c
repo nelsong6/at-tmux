@@ -21,6 +21,7 @@
 #include "sessions/pane.h"
 #include "sessions/paste.h"
 #include "sessions/resident.h"
+#include "sessions/typed.h"
 #include "sessions/server.h"
 #include "sessions/session.h"
 #include "sessions/status.h"
@@ -592,10 +593,10 @@ static void popup_resident_key(struct sessions_core *core, struct sessions_popup
         // Inside, checked already.
         uint32_t d = pd->border_lines == SESSIONS_BOX_LINES_NONE ? 0 : 1;
         input = lang_new(a, &lang_menu_input_desc);
-        lang_menu_input_set_mouse(input, sessions_resident_mouse(a, m, m->x - pd->px - d, m->y - pd->py - d));
+        lang_menu_input_set_mouse(input, sessions_typed_mouse(a, m, m->x - pd->px - d, m->y - pd->py - d));
     } else {
         struct lang_key *k;
-        if (!sessions_resident_key(a, key, &k)) {
+        if (!sessions_typed_key(a, key, &k)) {
             return;
         }
         input = lang_new(a, &lang_menu_input_desc);
@@ -1662,7 +1663,7 @@ static void popup_parse(struct sessions_core *core, struct sessions_popup *pd, s
 }
 
 static void popup_draw_apply(struct popup_target *pt, const void *arg) {
-    sessions_resident_draw(&pt->wr.sw, &pt->wr.h, arg);
+    sessions_typed_draw(&pt->wr.sw, &pt->wr.h, arg, nullptr, nullptr);
 }
 
 // Draws a resident's menu's cells into its popup's screen.

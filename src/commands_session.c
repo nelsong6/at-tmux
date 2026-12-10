@@ -460,6 +460,9 @@ static bool session_cmd_new_make(struct sessions_core *core, struct sessions_ite
         sc.argc = r->program->argv.len;
     }
     sc.idx = -1;
+    if (r->native) {
+        sc.flags |= SESSIONS_SPAWN_NATIVE;
+    }
     sc.cwd = r->program != nullptr && r->program->working_directory.len != 0 ? &r->program->working_directory
                                                                             : nullptr;
     uint32_t wl;
@@ -1188,7 +1191,7 @@ const struct sessions_command_entry sessions_cmd_session_new = {
     .verb = "new",
     .old_name = "new-session",
     .alias = "new",
-    .usage = "[-AdDEHPX] [-c start-directory] [-e environment] [-F format] [-f flags] [-n window-name] [-s "
+    .usage = "[-AdDEHNPX] [-c start-directory] [-e environment] [-F format] [-f flags] [-n window-name] [-s "
              "session-name] [-t target-session] [-x width] [-y height] [shell-command [argument ...]]",
     .target = SESSIONS_TARGET_SESSION,
     .flags = SESSIONS_COMMAND_START_SERVER | SESSIONS_COMMAND_WAITS_RESTORE,

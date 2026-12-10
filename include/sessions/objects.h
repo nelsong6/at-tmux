@@ -43,6 +43,9 @@ struct sessions_session_group {
 #define SESSIONS_SPAWN_EMPTY 0x40u
 #define SESSIONS_SPAWN_ZOOM 0x80u
 #define SESSIONS_SPAWN_SHELLFALLBACK 0x100u
+// A native pane: its program draws cells over the world's connection, with no pseudo-console
+// (pane.proto, ORD-490).
+#define SESSIONS_SPAWN_NATIVE 0x200u
 
 // Who else owns processes the world started (roles' started record): whether one of the pids is
 // theirs, and the pane a popup showing it is over, plus one (0 for none), into *over.
