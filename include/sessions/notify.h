@@ -22,7 +22,8 @@ struct sessions_found sessions_notify_found_from_session_tab(const struct sessio
                                                              uint32_t tab);
 
 // notify_callback's work, when the queue reaches a queued hook: its actions run after item with
-// the change's target (cmdq_insert_after). The queue calls this for what sessions_queue_hook queued.
+// the change's target and its subject as the hook's facts (notify_insert_hook). The queue calls
+// this for what sessions_queue_hook queued.
 void sessions_notify_run_hook(struct sessions_core *core, const struct sessions_item *item, str name,
                               const struct sessions_found *fs);
 // notify_hook: a command's own hook (after-...), run right after it with its target.
