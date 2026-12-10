@@ -956,13 +956,40 @@ static struct lang_program *program_of(const str *words, size_t count) {
     return prog;
 }
 
-// Runs a request (taken) by its entry, as the queue does; its result.
-static enum sessions_cmd_result run_request(struct sessions_core *core, const struct sessions_command_entry *entry,
-                                            struct lang_request *request) {
+// Runs a request (taken) by its entry, as the queue does, from client (nullptr: the server); its
+// result.
+static enum sessions_cmd_result run_request_from(struct sessions_core *core, const struct sessions_command_entry *entry,
+                                                 struct lang_request *request, const uint32_t *client) {
     struct sessions_item *item = sessions_item_with_entry(core, entry, request);
+    if (client != nullptr) {
+        item->has_client = true;
+        item->client = *client;
+    }
     enum sessions_cmd_result result = entry->exec(core, item);
     sessions_item_free(item);
     return result;
+}
+
+static enum sessions_cmd_result run_request(struct sessions_core *core, const struct sessions_command_entry *entry,
+                                            struct lang_request *request) {
+    return run_request_from(core, entry, request, nullptr);
+}
+
+// PaneRespawn -k on pane with words, native when -N, from client (nullptr: the server).
+static enum sessions_cmd_result pane_respawn_from(struct sessions_core *core, uint32_t pane, const str *words,
+                                                  size_t count, bool native, const uint32_t *client) {
+    struct allocator *a = alloc_heap();
+    struct lang_request *r = lang_new(a, &lang_request_desc);
+    struct lang_pane_respawn *m = lang_new(a, &lang_pane_respawn_desc);
+    m->target = lang_new(a, &lang_target_desc);
+    struct lang_pane_id *id = lang_new(a, &lang_pane_id_desc);
+    id->id = pane;
+    lang_target_set_pane(m->target, id);
+    m->kill = true;
+    m->native = native;
+    m->program = program_of(words, count);
+    lang_request_set_pane_respawn(r, m);
+    return run_request_from(core, &sessions_cmd_pane_respawn, r, client);
 }
 
 // PaneRespawn -k on pane with words, native when -N.
@@ -1072,6 +1099,101 @@ TEST(a_respawn_with_new_words_takes_its_kind_from_dash_n_and_a_relaunch_keeps_it
     p = sessions_core_pane(core, pane);
     CHECK(!p->native && p->pty != nullptr);
     EXPECT(f.starts == 6);
+
+    buf_drop(&world);
+    buf_drop(&f.arg);
+    sessions_core_drop(core);
+    sessions_door_line_free(line);
+#ifdef _WIN32
+    platform_jobs_finish();
+#endif
+}
+
+// --- exec in the world's shell (ORD-827) ---------------------------------------------------------
+
+// The fake caller facts: the one client that is the pane's app is in its pane; any other is in
+// none.
+static uint32_t own_app_client;
+static uint32_t own_app_pane;
+
+static struct sessions_caller_pane own_app_caller(const struct sessions_core *core, uint32_t client) {
+    (void)core;
+    if (client == own_app_client) {
+        return (struct sessions_caller_pane){.kind = SESSIONS_CALLER_PANE, .pane = own_app_pane};
+    }
+    return (struct sessions_caller_pane){.kind = SESSIONS_CALLER_NO_PANE};
+}
+
+// `exec spt` in the world's shell: the shell's app asks for its own pane's respawn into the world
+// app. It is let go, not asked to end, so its World is open for the answer, and its end once
+// answered changes nothing; a respawn anyone else asks for still ends the app running.
+TEST(a_respawn_a_panes_own_app_asks_for_lets_that_app_go) {
+    struct sessions_core *core = world_core();
+    struct fake_starter f = {0};
+    buf_init(&f.arg, core->a);
+    core->registry->app_starter = (struct sessions_app_starter){.start = fake_start, .stop = fake_stop, .ctx = &f};
+    core->registry->caller_pane = own_app_caller;
+    struct sessions_door_line *line = sessions_door_line(core, core->a);
+    uint32_t s = world_session(core, 0, "s", 0);
+    sessions_options_set_number(core, (struct sessions_place){.kind = SESSIONS_PLACE_GLOBAL_TAB},
+                                STR("remain-on-exit"), 1);
+    struct buf world;
+    buf_init(&world, core->a);
+    platform_world_file(&world);
+    str shell[] = {buf_str(&world), STR("app")};
+    str app[] = {buf_str(&world), STR("app"), STR("--flag")};
+    struct sessions_spawn_context sc = sessions_spawn_context(s);
+    sc.argv = shell;
+    sc.argc = 2;
+    sc.flags = SESSIONS_SPAWN_NATIVE;
+    uint32_t wl = 0;
+    struct error err;
+    CHECK(sessions_spawn_window(core, &sc, &wl, &err) == status_ok);
+    uint32_t pane = ((const struct sessions_core_pane_entry *)vt_map_at(&core->panes, 0))->id;
+    CHECK(f.starts == 1);
+    own_app_client = sessions_client_create(core, nullptr);
+    own_app_pane = pane;
+    uint32_t other = sessions_client_create(core, nullptr);
+
+    // The pane's own app asks: the world app runs in its pane, a new instance with its words, and
+    // the app that asked is never asked to end.
+    CHECK(pane_respawn_from(core, pane, app, 3, true, &own_app_client) == SESSIONS_CMD_NORMAL);
+    struct sessions_pane *p = sessions_core_pane(core, pane);
+    CHECK(p->native && p->native_running && p->native_app && p->native_instance == 2);
+    EXPECT(f.starts == 2 && f.stopped == 0 && f.pane == pane);
+    CHECK_STR_EQ(buf_str(&f.arg), STR("--flag"));
+    // Its run returns once answered: the pane runs the new instance still.
+    app_ends(core, line, pane, 1, 0);
+    p = sessions_core_pane(core, pane);
+    CHECK(p != nullptr && p->native_running && p->native_instance == 2);
+    EXPECT(!native_shows_dead(core, pane));
+
+    // Another caller's respawn asks the running app to end, as before.
+    CHECK(pane_respawn_from(core, pane, app, 3, true, &other) == SESSIONS_CMD_NORMAL);
+    EXPECT(f.stopped == 2 && f.starts == 3);
+
+    // A world role that writes escape codes (no -N): the pane becomes a terminal, the app that
+    // asked is let go, and its end leaves the terminal's program running.
+    str child[] = {buf_str(&world), STR("--child"), STR("native_ends_at_once")};
+    CHECK(pane_respawn_from(core, pane, child, 3, false, &own_app_client) == SESSIONS_CMD_NORMAL);
+    p = sessions_core_pane(core, pane);
+    CHECK(!p->native && !p->native_app && p->pty != nullptr);
+    EXPECT(f.stopped == 2 && f.starts == 3);
+    app_ends(core, line, pane, 3, 0);
+    p = sessions_core_pane(core, pane);
+    CHECK(p != nullptr && p->pty != nullptr);
+    EXPECT((p->flags & SESSIONS_PANE_EXITED) == 0);
+
+    // Back to an app, then one that can't start: the respawn fails, saying why in the pane as a
+    // failed respawn does, and the app that asked was still let go.
+    CHECK(pane_respawn_from(core, pane, shell, 2, true, nullptr) == SESSIONS_CMD_NORMAL);
+    CHECK(f.starts == 4 && sessions_core_pane(core, pane)->native_instance == 4);
+    str broken[] = {buf_str(&world), STR("broken")};
+    CHECK(pane_respawn_from(core, pane, broken, 2, true, &own_app_client) == SESSIONS_CMD_ERROR);
+    EXPECT(f.stopped == 2);
+    p = sessions_core_pane(core, pane);
+    CHECK(p != nullptr && !p->native_running);
+    EXPECT((p->flags & SESSIONS_PANE_EXITED) != 0 && p->status.kind == platform_exit_code && p->status.code == 1);
 
     buf_drop(&world);
     buf_drop(&f.arg);

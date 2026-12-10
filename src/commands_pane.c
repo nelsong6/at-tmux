@@ -1406,6 +1406,17 @@ static enum sessions_cmd_result pane_cmd_resize(struct sessions_core *core, stru
 
 // --- pane respawn ------------------------------------------------------------------------------------------
 
+// Whether the item's caller is the app pane runs in process: the world's shell giving its pane to
+// the world app `exec` names (ORD-827). Stopping that app would close its World before the answer
+// reaches it, so it can't tell a replacement from a failure; it is let go instead.
+static bool pane_cmd_asked_by_own_app(const struct sessions_core *core, const struct sessions_item *item,
+                                      uint32_t pane) {
+    const struct sessions_pane *p = sessions_core_pane(core, pane);
+    uint32_t caller;
+    return p != nullptr && p->native_running && p->native_app && item->has_client &&
+           sessions_client_caller_pane(core, item->client, &caller) && caller == pane;
+}
+
 static enum sessions_cmd_result pane_cmd_respawn(struct sessions_core *core, struct sessions_item *item) {
     const struct lang_pane_respawn *r = lang_request_get_pane_respawn(item->request);
     if (r == nullptr) {
@@ -1428,6 +1439,9 @@ static enum sessions_cmd_result pane_cmd_respawn(struct sessions_core *core, str
     }
     if (r->native) {
         sc.flags |= SESSIONS_SPAWN_NATIVE;
+    }
+    if (pane_cmd_asked_by_own_app(core, item, at.p)) {
+        sc.flags |= SESSIONS_SPAWN_LET_GO;
     }
     // The program's keep is no option here: only its words, folder and environment.
     struct sessions_command_program prog;

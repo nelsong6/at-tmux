@@ -402,8 +402,9 @@ enum status sessions_spawn_pane(struct sessions_core *core, struct sessions_spaw
         // A native pane's old program and its connection go. The pane is native exactly when the
         // respawn says -N: new words bring their own kind (preview's native placeholder becomes
         // the person's program in a terminal); a relaunch and the world's role-call respawn pass
-        // the pane's own kind.
-        sessions_native_stop(core, wp, true);
+        // the pane's own kind. An app that asked for its own pane's respawn is let go: it ends
+        // by itself once answered, and its end then finds the pane running another instance.
+        sessions_native_stop(core, wp, (sc->flags & SESSIONS_SPAWN_LET_GO) == 0);
         wp->native = (sc->flags & SESSIONS_SPAWN_NATIVE) != 0;
         wp->native_title_set = false;
         sessions_pane_reset_mode_all(core, wp0);
