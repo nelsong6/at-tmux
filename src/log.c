@@ -283,6 +283,39 @@ void sessions_log_close(void) {
     platform_mutex_unlock(&log_lock);
 }
 
+// The errors logged and not yet raised, freed.
+static void log_errors_drop(void) {
+    for (size_t i = 0; i < log_errors_len; i++) {
+        struct log_error *e = &log_errors[i];
+        buf_drop(&e->message);
+        for (size_t f = 0; f < e->count; f++) {
+            buf_drop(&e->keys[f]);
+            buf_drop(&e->values[f]);
+        }
+    }
+    if (log_errors != nullptr) {
+        ALLOC_DROP(alloc_heap(), log_errors, log_errors_cap);
+    }
+    log_errors = nullptr;
+    log_errors_len = log_errors_cap = 0;
+}
+
+void sessions_log_end(void) {
+    platform_mutex_lock(&log_lock);
+    log_close_file();
+    if (log_record_open) {
+        logline_close(&log_record);
+        log_record_open = false;
+    }
+    if (log_socket_path.a != nullptr) {
+        buf_drop(&log_socket_path);
+        log_socket_path = (struct buf){0};
+    }
+    log_errors_drop();
+    log_level_now = 0;
+    platform_mutex_unlock(&log_lock);
+}
+
 bool sessions_log_enabled(void) {
     platform_mutex_lock(&log_lock);
     bool open = log_file_open;

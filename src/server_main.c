@@ -539,6 +539,7 @@ int32_t sessions_run(const str *args, size_t count, str log_path) {
         buf_drop(&path);
     }
     sessions_start_options_drop(&o);
+    sessions_log_end();
     return status;
 }
 
@@ -572,6 +573,7 @@ int32_t sessions_command(const str *args, size_t count, str log_path) {
         buf_drop(&path);
     }
     sessions_start_options_drop(&o);
+    sessions_log_end();
     return status;
 }
 

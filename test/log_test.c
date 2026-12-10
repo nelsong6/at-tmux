@@ -3,6 +3,9 @@
 
 #include "sessions/log.h"
 
+#include "platform/core.h"
+#include "platform/file.h"
+
 static bool vis_is(str in, str want) {
     struct buf out;
     buf_init(&out, alloc_heap());
@@ -43,4 +46,30 @@ TEST(a_long_value_is_cut_to_64k_with_its_mark) {
     CHECK_STR_EQ(buf_str(&v), STR("short"));
     buf_drop(&v);
     buf_drop(&x);
+}
+
+// A run's end lets go of what the log kept for it: the record, the socket, an error not yet raised
+// and the -v level. The leak report is the check for the rest.
+TEST(a_runs_end_lets_the_log_go) {
+    struct buf dir, path;
+    buf_init(&dir, alloc_heap());
+    buf_init(&path, alloc_heap());
+    platform_temp_dir(&dir);
+    buf_format(&path, "%.*s/sessions-log-end-%u.log", (int)dir.len, dir.ptr, platform_process_id());
+    sessions_log_open_record(buf_str(&path));
+    sessions_log_set_socket(STR("sessions-log-end"));
+    sessions_log_add_level();
+    struct sessions_log_field field = {STR("why"), STR("a test"), false};
+    sessions_log_message(STR("a test's error"), &field, 1);
+    sessions_log_end();
+    CHECK_EQ(sessions_log_level(), 0);
+    struct buf socket;
+    buf_init(&socket, alloc_heap());
+    sessions_log_socket(&socket);
+    CHECK_EQ(socket.len, 0);
+    buf_drop(&socket);
+    struct error err;
+    (void)platform_file_remove(buf_str(&path), &err);
+    buf_drop(&path);
+    buf_drop(&dir);
 }
