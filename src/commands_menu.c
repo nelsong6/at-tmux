@@ -5,9 +5,10 @@
 // - A picker's program is named by the capability the build's role table gives it, not a format
 //   naming an option (`#{@fzt-automate}`); a tool's picker rows and pick are read here, typed.
 // - The positions' arithmetic is the C's on Linux (`long` 64 bits).
-// - A picker runs in a resident (popup_display_resident), which the C world has none of yet, so a
-//   picker can't open; and a resident's standard output isn't carried by the jobs (chunk 12), so
-//   a picker's answer would read no pick.
+// - A picker runs in a resident (popup_display_resident), given its rows typed (resident.proto's
+//   MenuStart): rows a command-line client pipes in are read as the picker's text rows (depth,
+//   name, description, hint, id, tags, tab separated), a line that isn't one read as best it can
+//   be. Its pick is the menu's typed one, else what it gave as its output is read as before.
 //
 // From tmux's cmd-display-menu.c:
 // Copyright (c) 2019 Nicholas Marriott <nicholas.marriott@gmail.com>
@@ -779,17 +780,25 @@ static void menu_cmd_picked_drop(struct allocator *a, void *data) {
     ALLOC_DROP(a, p, 1);
 }
 
-// The picker's popup closed: a tool's picker is answered with the pick, typed, and a command-line
-// client is printed it. A resident's output isn't carried by the jobs, so there is none here.
-static void menu_cmd_picker_closed(struct sessions_core *core, int32_t status, void *data) {
+// The picker's popup closed: a tool's picker is answered with the pick, typed (the menu's own, else
+// read from its output), and a command-line client is printed its output.
+static void menu_cmd_picker_closed(struct sessions_core *core, int32_t status, const struct lang_picker_answer *pick,
+                                   str out, void *data) {
     struct menu_cmd_picked *p = data;
-    str out = STR("");
     struct sessions_item *item = sessions_queue_find(core, p->item);
     if (item != nullptr) {
-        uint32_t row;
+        uint32_t row = 0;
         struct buf text;
         buf_init(&text, core->a);
-        bool picked = sessions_answer_picker_output(status, out, &row, &text);
+        bool picked;
+        if (pick != nullptr) {
+            const uint32_t *r = lang_picker_answer_get_row(pick);
+            picked = status == 0 && r != nullptr;
+            row = r != nullptr ? *r : 0;
+            buf_put(&text, pick->text);
+        } else {
+            picked = sessions_answer_picker_output(status, out, &row, &text);
+        }
         sessions_item_answer(item, sessions_answer_picked(core->a, picked ? &row : nullptr, buf_str(&text)));
         buf_drop(&text);
     }
@@ -803,8 +812,8 @@ static void menu_cmd_picker_closed(struct sessions_core *core, int32_t status, v
 }
 
 // Opens the popup with the rows; the item waits until it closes. False with why on failure.
-static bool menu_cmd_picker_open(struct sessions_core *core, const struct menu_cmd_picker *pk, str rows,
-                                 struct buf *why) {
+static bool menu_cmd_picker_open(struct sessions_core *core, const struct menu_cmd_picker *pk,
+                                 const struct lang_row *rows, size_t row_count, struct buf *why) {
     const struct sessions_client *tcl = sessions_core_client(core, pk->tc);
     if (tcl == nullptr || (tcl->flags & SESSIONS_CLIENT_DEAD) != 0) {
         buf_put(why, STR("the client to show the picker on has gone"));
@@ -841,7 +850,8 @@ static bool menu_cmd_picker_open(struct sessions_core *core, const struct menu_c
     *p = (struct menu_cmd_picked){.item = pk->item, .has_c = pk->has_c, .c = pk->c};
     struct sessions_popup_callback cb = {.closed = menu_cmd_picker_closed, .drop = menu_cmd_picked_drop, .data = p};
     uint64_t popup;
-    bool shown = sessions_popup_display_resident(core, pk->tc, &spec, argv, argc, &cwd, rows, &cb, &popup);
+    bool shown =
+        sessions_popup_display_resident(core, pk->tc, &spec, argv, argc, &cwd, rows, row_count, &cb, &popup);
     ALLOC_DROP(core->a, argv, argc == 0 ? 1 : argc);
     if (!shown) {
         buf_format(why, "can't open a %" PRIu32 "x%" PRIu32 " popup running %.*s", pk->sx, pk->sy, (int)first.len,
@@ -867,7 +877,10 @@ static void menu_cmd_picker_rows(struct sessions_core *core, const struct sessio
                    cause.ptr);
         buf_drop(&cause);
     } else {
-        (void)menu_cmd_picker_open(core, pk, buf_str(done->buffer), &why);
+        struct lang_picker_open *rows = lang_new(core->a, &lang_picker_open_desc);
+        sessions_answer_picker_parse_rows(core->a, buf_str(done->buffer), rows);
+        (void)menu_cmd_picker_open(core, pk, rows->rows.items, rows->rows.len, &why);
+        lang_free(core->a, &lang_picker_open_desc, rows);
     }
     if (why.len != 0) {
         struct sessions_item *item = sessions_queue_find(core, pk->item);
@@ -939,14 +952,10 @@ static enum sessions_cmd_result menu_cmd_picker(struct sessions_core *core, stru
     const struct sessions_client *c = item->has_client ? sessions_core_client(core, item->client) : nullptr;
     if (r->rows.len != 0) {
         // A tool's picker gives its rows typed.
-        struct buf rows;
-        buf_init(&rows, core->a);
-        sessions_answer_picker_rows(r->rows.items, r->rows.len, &rows);
-        if (!menu_cmd_picker_open(core, pk, buf_str(&rows), &why)) {
+        if (!menu_cmd_picker_open(core, pk, r->rows.items, r->rows.len, &why)) {
             sessions_item_error(item, buf_str(&why));
             result = SESSIONS_CMD_ERROR;
         }
-        buf_drop(&rows);
         menu_cmd_picker_drop(core->a, pk);
     } else if (c != nullptr && !c->has_session && (c->flags & SESSIONS_CLIENT_CONTROL) == 0) {
         // A command-line client's standard input is the rows; a client showing a session (a key
@@ -956,7 +965,7 @@ static enum sessions_cmd_result menu_cmd_picker(struct sessions_core *core, stru
         struct sessions_file_key key;
         (void)sessions_file_read(core, &item->client, STR("-"), menu_cmd_picker_rows, pk, menu_cmd_picker_drop, &key);
     } else {
-        if (!menu_cmd_picker_open(core, pk, STR(""), &why)) {
+        if (!menu_cmd_picker_open(core, pk, nullptr, 0, &why)) {
             sessions_item_error(item, buf_str(&why));
             result = SESSIONS_CMD_ERROR;
         }

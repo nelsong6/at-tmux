@@ -20,7 +20,7 @@ struct sessions_style_range;
 struct sessions_mode;
 // A menu: its title and entries (struct menu).
 struct sessions_menu;
-// What runs the world's popup programs (popup.rs's PopupProvider).
+// What runs the world's popup programs (popup.rs's PopupProvider; resident.h).
 struct sessions_popup_provider;
 
 // What copy mode is asked for at a cell (window_copy_get_word, _line, _hyperlink).

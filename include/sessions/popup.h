@@ -1,6 +1,7 @@
 // Popups (popup.c): a program run in a box over a client, its output drawn there and the client's
 // keys sent to it. The program is a job of the core's: one on a terminal of its own, or a
-// resident's menu (sessions_job_run_resident, for `popup open -S` and the palette's -S). A popup
+// resident's menu (sessions_job_run_resident, for `popup open -S`, the palette and the picker),
+// which is sent the keys typed and draws cells (resident.h). A popup
 // can be dragged, resized, given a menu (right-click on its border), turned into a pane, and closes
 // as its flags say.
 //
@@ -10,6 +11,7 @@
 #define SESSIONS_POPUP_H
 
 #include "base.h"
+#include "language.h"
 #include "platform.h"
 
 #include "sessions/colour.h"
@@ -31,9 +33,12 @@ struct sessions_environment;
 // Closes when the program succeeds or is cancelled (130, Escape in fzt).
 #define SESSIONS_POPUP_CLOSEEXITCANCEL 0x10u
 
-// A popup's answer when it closes (popup_close_cb): its program's status. Called at most once;
-// drop (nullptr for none) frees data either way.
-typedef void sessions_popup_closed(struct sessions_core *core, int32_t status, void *data);
+// A popup's answer when it closes (popup_close_cb): its program's status, and for a resident's
+// menu the pick it ended with (nullptr for none) and what it gave as its output (empty for any
+// other program). Both are borrowed for the call. Called at most once; drop (nullptr for none)
+// frees data either way.
+typedef void sessions_popup_closed(struct sessions_core *core, int32_t status, const struct lang_picker_answer *pick,
+                                   str output, void *data);
 typedef void sessions_popup_closed_drop(struct allocator *a, void *data);
 struct sessions_popup_callback {
     sessions_popup_closed *closed;
@@ -122,6 +127,13 @@ struct sessions_popup {
     bool has_md;
     bool close;
     enum sessions_popup_drag dragging;
+    // Its program is a resident's menu: what it was given while a paste goes on, and what its end
+    // gave (its output, and its pick or nullptr).
+    bool resident;
+    bool pasting;
+    struct buf paste;
+    struct buf output;
+    struct lang_picker_answer *pick;
 };
 
 // Whether a client shows a popup (popup_present).
@@ -145,11 +157,11 @@ bool sessions_popup_display(struct sessions_core *core, uint32_t client, const s
                             const struct sessions_popup_callback *cb, uint64_t *id);
 // A popup whose program, argv[0], stays running and draws its menus (popup_display_resident,
 // FZTA-25): the menu is argv[1..], run by the copy already running, in cwd (nullptr for none), with
-// stdin_bytes as its standard input. The spec's title and styles are not used. cb is taken.
+// rows (copied) as its rows. The spec's title and styles are not used. cb is taken.
 bool sessions_popup_display_resident(struct sessions_core *core, uint32_t client,
                                      const struct sessions_popup_spec *spec, const str *argv, size_t argc,
-                                     const str *cwd, str stdin_bytes, const struct sessions_popup_callback *cb,
-                                     uint64_t *id);
+                                     const str *cwd, const struct lang_row *rows, size_t row_count,
+                                     const struct sessions_popup_callback *cb, uint64_t *id);
 
 // What a popup's program wrote: parsed into its screen (popup_job_update_cb).
 void sessions_popup_program_output(struct sessions_core *core, uint64_t popup, str bytes);

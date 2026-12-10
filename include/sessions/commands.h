@@ -681,20 +681,6 @@ void sessions_palette_cut_name(str command, struct buf *out);
 // The pick a picker printed: the row's id below count and the text typed; false for no valid row.
 bool sessions_palette_read_pick(str out, size_t count, size_t *id, struct buf *typed);
 
-// The palette's answer as its popup closes: the picker's status and what it printed.
-typedef void sessions_palette_closed(struct sessions_core *core, int32_t status, str out, void *data);
-struct sessions_palette_callback {
-    sessions_palette_closed *closed;
-    void (*drop)(struct allocator *a, void *data);
-    void *data;
-};
-// A popup running the picker with the rows piped to its standard input and its standard output
-// read back (popup_display's stdio): the stub of fzt-automate's C port (commands_palette.c), which
-// opens none. cb is taken either way.
-bool sessions_palette_pipes(struct sessions_core *core, uint32_t client, const struct sessions_popup_spec *spec,
-                            const str *argv, size_t argc, const str *cwd, str rows,
-                            const struct sessions_palette_callback *cb, uint64_t *id);
-
 extern const struct sessions_command_entry sessions_cmd_palette_open;
 
 // --- key (commands_key.c) ------------------------------------------------------------------------

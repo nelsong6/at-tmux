@@ -15,6 +15,7 @@
 #include "sessions/ids.h"
 #include "sessions/map.h"
 
+#include "language.h"
 #include "platform.h"
 
 struct sessions_core;
@@ -43,42 +44,53 @@ enum sessions_job_state : uint8_t {
 // (job_free_cb), called as the job goes.
 typedef void sessions_job_callback(struct sessions_core *core, uint32_t job, void *data);
 typedef void sessions_job_free_callback(struct allocator *a, void *data);
+// A resident's menu drew cells.
+typedef void sessions_job_draw_callback(struct sessions_core *core, uint32_t job, const struct lang_draw *draw,
+                                        void *data);
 
 struct sessions_job_callbacks {
     // Each nullptr for none.
     sessions_job_callback *update;
     sessions_job_callback *complete;
+    sessions_job_draw_callback *draw;
     sessions_job_free_callback *free;
     void *data;
 };
 
 struct sessions_job {
     struct allocator *a;
+    // nullptr for none.
+    struct platform_pty *pty;
+    // The pick a resident's menu's end gave (nullptr for none) until its owner takes it.
+    struct lang_picker_answer *pick;
+    struct platform_started process;
+    struct buf cmd;
+    struct buf tty;
+    // What it wrote and its owner has not taken yet (the event's input buffer).
+    struct buf input;
+    // What a job standing in for a process (recording, for tests) was written.
+    struct buf recorded;
+    struct sessions_job_callbacks cb;
     uint32_t id;
-    enum sessions_job_state state;
     uint32_t flags;
     // SESSIONS_JOB_HOLDSQUEUE's number, or 0.
     uint32_t queue_id;
-    struct buf cmd;
-    bool has_pid;
     uint32_t pid;
     // The pane a popup showing it is over, plus one; 0 for none.
     uint32_t over_pane;
-    struct buf tty;
-    bool has_status;
+    // A resident's menu's size as it was last told.
+    uint32_t menu_sx;
+    uint32_t menu_sy;
     struct platform_exit_status status;
-    // nullptr for none.
-    struct platform_pty *pty;
+    enum sessions_job_state state;
+    bool has_pid;
+    bool has_status;
     bool has_process;
-    struct platform_started process;
-    // What it wrote and its owner has not taken yet (the event's input buffer).
-    struct buf input;
-    // A resident's menu standing in for a process (resident.c), and what the popup wrote to it this
-    // turn.
+    // A resident's menu standing in for a process (resident.h), numbered by the job, and whether it
+    // has ended.
     bool has_menu;
-    uint64_t menu;
-    struct buf menu_output;
-    struct sessions_job_callbacks cb;
+    bool menu_ended;
+    bool recording;
 };
 
 struct sessions_jobs_entry {
@@ -132,18 +144,21 @@ bool sessions_job_run(struct sessions_core *core, const struct sessions_job_run 
 bool sessions_job_start_kept(struct sessions_core *core, const str *argv, size_t argc,
                              const struct sessions_environment *env, const struct sessions_job_callbacks *cb,
                              uint32_t *id);
-// job_run_resident: a menu in a program's resident as a popup's job, no process; what the popup
-// writes goes to the menu at the end of the turn, what it draws comes back as output. False if
-// the resident started none.
+// job_run_resident: a menu in a program's resident as a popup's job, no process, through the
+// provider (resident.h): MenuStart with the job's number, its size, argv as its arguments, the rows
+// (copied) and cwd (nullptr for none). False if there is no provider or it opened none.
 bool sessions_job_run_resident(struct sessions_core *core, str program, const str *argv, size_t argc,
                                const str *cwd, const struct sessions_job_callbacks *cb, uint32_t sx, uint32_t sy,
-                               str stdin_bytes, uint32_t *id);
-// job_resident_flush: what the popup wrote this turn, to the menu.
-void sessions_job_resident_flush(struct sessions_core *core, uint32_t id);
-// popup_program_output: what a resident's menu drew, for its popup.
-void sessions_job_resident_output(struct sessions_core *core, uint32_t id, str data);
-// popup_program_exited: a resident's menu ended; the job completes and is freed.
-void sessions_job_resident_exited(struct sessions_core *core, uint32_t id, int32_t status);
+                               const struct lang_row *rows, size_t row_count, uint32_t *id);
+// What the popup was given (input taken, its menu number set here), to the resident's menu.
+void sessions_job_resident_input(struct sessions_core *core, uint32_t id, struct lang_menu_input *input);
+// What a resident's menu drew, for its popup (cb's draw).
+void sessions_job_resident_draw(struct sessions_core *core, uint32_t id, const struct lang_draw *draw);
+// A resident's menu ended (exit taken): its code is the job's status, its output the job's input
+// and its pick kept, then the job completes and is freed.
+void sessions_job_resident_exited(struct sessions_core *core, uint32_t id, struct lang_menu_exit *exit);
+// Takes the pick a resident's menu ended with; nullptr for none (lang_free it).
+struct lang_picker_answer *sessions_job_resident_take_pick(struct sessions_core *core, uint32_t id);
 // job_is_resident.
 bool sessions_job_is_resident(const struct sessions_core *core, uint32_t id);
 // job_transfer: the job's terminal (and process) for a pane; the job is gone. False for no job.
@@ -156,7 +171,8 @@ void sessions_job_resize(struct sessions_core *core, uint32_t id, uint32_t sx, u
 // What a job wrote (data not nullptr), or its output's end (job_read_callback, job_error_callback):
 // the loop calls this for SESSIONS_SOURCE_JOB.
 void sessions_job_output(struct sessions_core *core, uint32_t id, const str *data);
-// Writes to the job: its terminal, its standard input, or a resident menu this turn.
+// Writes to the job: its terminal or its standard input. A resident's menu takes typed input only
+// (sessions_job_resident_input), so bytes for one are dropped.
 void sessions_job_write(struct sessions_core *core, uint32_t id, str data);
 // Whether what was written to it is still on its way (a pipe-pane's backlog).
 bool sessions_job_output_pending(const struct sessions_core *core, uint32_t id);
@@ -185,8 +201,8 @@ bool sessions_job_holds_queue(const struct sessions_core *core, str value);
 // from core->a; buf_drop each and the array).
 void sessions_job_summary(const struct sessions_core *core, bool blank, struct buf **lines, size_t *count);
 
-// A job standing in for a process that keeps what it is given (a resident's menu's), for tests that
-// watch what reaches a job; and what it has been given.
+// A job standing in for a process that keeps what it is given, for tests that watch
+// what reaches a job; and what it has been given.
 uint32_t sessions_job_insert_recording(struct sessions_core *core);
 str sessions_job_recorded(const struct sessions_core *core, uint32_t id);
 

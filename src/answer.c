@@ -331,6 +331,60 @@ void sessions_answer_picker_rows(const struct lang_row *rows, size_t count, stru
     }
 }
 
+// The next field of line, up to a tab, taken from it.
+static str answer_field(str *line) {
+    size_t tab = str_find(*line, STR("\t"));
+    str field = str_slice(*line, 0, tab);
+    *line = tab < line->len ? str_slice(*line, tab + 1, line->len - tab - 1) : STR("");
+    return field;
+}
+
+// A field's number, 0 for one that isn't (or is past a uint32).
+static uint32_t answer_field_number(str field) {
+    if (field.len == 0) {
+        return 0;
+    }
+    uint64_t n = 0;
+    for (size_t i = 0; i < field.len; i++) {
+        if (field.ptr[i] < '0' || field.ptr[i] > '9') {
+            return 0;
+        }
+        n = n * 10 + (uint64_t)(field.ptr[i] - '0');
+        if (n > UINT32_MAX) {
+            return 0;
+        }
+    }
+    return (uint32_t)n;
+}
+
+void sessions_answer_picker_parse_rows(struct allocator *a, str text, struct lang_picker_open *into) {
+    while (text.len > 0) {
+        size_t nl = str_find(text, STR("\n"));
+        str line = str_slice(text, 0, nl);
+        text = nl < text.len ? str_slice(text, nl + 1, text.len - nl - 1) : STR("");
+        if (line.len > 0 && line.ptr[line.len - 1] == '\r') {
+            line.len--;
+        }
+        if (line.len == 0) {
+            continue;
+        }
+        struct lang_row *r = lang_list_push(a, &lang_row_desc, &into->rows);
+        r->depth = answer_field_number(answer_field(&line));
+        r->name = lang_str_copy(a, answer_field(&line));
+        r->description = lang_str_copy(a, answer_field(&line));
+        r->hint = lang_str_copy(a, answer_field(&line));
+        r->id = answer_field_number(answer_field(&line));
+        str tags = answer_field(&line);
+        while (tags.len > 0) {
+            size_t sp = str_find(tags, STR(" "));
+            if (sp != 0) {
+                lang_strs_push(a, &r->tags, str_slice(tags, 0, sp));
+            }
+            tags = sp < tags.len ? str_slice(tags, sp + 1, tags.len - sp - 1) : STR("");
+        }
+    }
+}
+
 bool sessions_answer_picker_output(int status, str out, uint32_t *row, struct buf *text) {
     size_t end = 0;
     while (end < out.len && out.ptr[end] != '\r' && out.ptr[end] != '\n') {
