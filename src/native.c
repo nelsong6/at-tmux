@@ -424,8 +424,44 @@ void sessions_native_register(struct sessions_core *core) {
 
 // --- Its program ---------------------------------------------------------------------------------
 
+// The pane runs its program now, with no terminal and no connection yet.
+static void native_running(struct sessions_pane *p) {
+    p->native_running = true;
+    p->has_native_client = false;
+    buf_clear(&p->tty);
+    // A native pane shows no cursor until its program draws one.
+    p->base.mode &= ~VT_MODE_CURSOR;
+}
+
+// The app the registry's starter knows the words' role as, started in pane: not_one when it knows
+// none.
+static enum sessions_app_start native_app_start(struct sessions_core *core, uint32_t pane,
+                                                const struct platform_spawn *spawn, struct error *err) {
+    const struct sessions_app_starter *starter = &core->registry->app_starter;
+    if (starter->start == nullptr || spawn->run != platform_run_role || spawn->role.len == 0) {
+        return sessions_app_not_one;
+    }
+    uint64_t instance = 0;
+    enum sessions_app_start r =
+        starter->start(core, starter->ctx, spawn->role, spawn->arg_count, spawn->args, pane, &instance, err);
+    if (r == sessions_app_started) {
+        struct sessions_pane *p = sessions_core_pane(core, pane);
+        p->has_pid = false;
+        p->pid = 0;
+        p->native_app = true;
+        p->native_instance = instance;
+        native_running(p);
+        sessions_log_debug("native: %%%u runs app instance %llu", pane, (unsigned long long)instance);
+    }
+    return r;
+}
+
 enum status sessions_native_start(struct sessions_core *core, uint32_t pane, const struct platform_spawn *spawn,
                                   struct error *err) {
+    enum sessions_app_start app = native_app_start(core, pane, spawn, err);
+    if (app != sessions_app_not_one) {
+        return app == sessions_app_started ? status_ok : status_failed;
+    }
     struct platform_file nowhere;
     if (platform_file_open(STR(NATIVE_NOWHERE), platform_open_write, &nowhere, err) != status_ok) {
         return status_failed;
@@ -443,11 +479,8 @@ enum status sessions_native_start(struct sessions_core *core, uint32_t pane, con
     struct sessions_pane *p = sessions_core_pane(core, pane);
     p->has_pid = true;
     p->pid = started.pid;
-    p->native_running = true;
-    p->has_native_client = false;
-    buf_clear(&p->tty);
-    // A native pane shows no cursor until its program draws one.
-    p->base.mode &= ~VT_MODE_CURSOR;
+    p->native_app = false;
+    native_running(p);
     return status_ok;
 }
 
@@ -455,10 +488,17 @@ void sessions_native_stop(struct sessions_core *core, struct sessions_pane *p, b
     if (p == nullptr || !p->native) {
         return;
     }
-    if (kill && p->native_running && p->has_pid) {
+    if (kill && p->native_running && p->native_app) {
+        // An app is asked to end; its end, posted later, finds the pane gone or not running it.
+        const struct sessions_app_starter *starter = &core->registry->app_starter;
+        if (starter->stop != nullptr) {
+            starter->stop(core, starter->ctx, p->native_instance);
+        }
+    } else if (kill && p->native_running && p->has_pid) {
         platform_job_kill(platform_job_of(p->pid));
     }
     p->native_running = false;
+    p->native_app = false;
     // Its ids meant nothing past it: what it placed stays until the screen is cleared.
     sessions_native_images_drop(core->a, &p->native_images);
     if (p->has_native_client) {
@@ -466,6 +506,16 @@ void sessions_native_stop(struct sessions_core *core, struct sessions_pane *p, b
         native_hang_up(core, p->native_client);
     }
     native_end_channel(p);
+}
+
+void sessions_native_app_ended(struct sessions_core *core, uint32_t pane, uint64_t instance,
+                               struct platform_exit_status status) {
+    const struct sessions_pane *p = sessions_core_pane(core, pane);
+    if (p == nullptr || !p->native_running || !p->native_app || p->native_instance != instance) {
+        return;
+    }
+    sessions_log_debug("native: %%%u's app instance %llu ended", pane, (unsigned long long)instance);
+    sessions_server_pane_ended(core, pane, status);
 }
 
 // --- What the person does ------------------------------------------------------------------------

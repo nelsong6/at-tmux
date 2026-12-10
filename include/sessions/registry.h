@@ -129,6 +129,28 @@ typedef bool sessions_registry_child_exiting(struct sessions_core *core, uint32_
         size_t cap;                                                                                                \
     }
 
+// How a native pane's program is started as an app on a thread of the one process rather than as a
+// process (ix.exe's entry fills it in from its app table; ORD-658). Everything here runs on the
+// core's thread.
+enum sessions_app_start {
+    // No app of that name runs in process here: the pane's program is started as a process.
+    sessions_app_not_one,
+    sessions_app_started,
+    // err says why.
+    sessions_app_failed,
+};
+struct sessions_app_starter {
+    // Starts the app named, with its arguments, in pane (its World's caller); its instance goes in
+    // *instance. Its end comes back as sessions_native_app_ended, posted to the loop. nullptr for
+    // none: every pane's program is a process.
+    enum sessions_app_start (*start)(struct sessions_core *core, void *ctx, str app, size_t count, const str *args,
+                                     uint32_t pane, uint64_t *instance, struct error *err);
+    // Asks a running instance to end (its pane killed); it ends when its run returns. nullptr for
+    // never asked.
+    void (*stop)(struct sessions_core *core, void *ctx, uint64_t instance);
+    void *ctx;
+};
+
 struct sessions_registry {
     struct allocator *a;
     SESSIONS_REGISTRY_LIST(const struct sessions_command_entry *) commands;
@@ -166,6 +188,8 @@ struct sessions_registry {
     // its kind's handler instead (channels).
     void (*envelope)(struct sessions_core *core, struct lang_envelope *e);
     SESSIONS_REGISTRY_LIST(struct sessions_registry_channel) channels;
+    // How a native pane starts a world app in the one process (ix.exe's entry; native.h).
+    struct sessions_app_starter app_starter;
     // requests' answer to a held wait that ended (sessions_waits_waited); the result is taken.
     void (*wait_answered)(struct sessions_core *core, uint64_t ticket, struct sessions_wait_result *result);
     // requests holding an item's answer until a window shows (window wait-shown): true if it held

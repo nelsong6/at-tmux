@@ -1,7 +1,9 @@
 // Native panes (native.h): a program faked on a real connection, this test's process standing for
 // the pane's, says PaneUp, draws, and is sent the person's input typed; a stranger is refused; and a
 // native pane started for real (this test program as the world's file) runs with no terminal, and
-// its end is its pane's, with remain-on-exit's message.
+// its end is its pane's, with remain-on-exit's message. In the one process, a pane whose words name
+// an app the registry's starter knows runs it on a thread instead: no pid, its end posted to the
+// loop, a respawn's new instance apart from the old, and a killed pane's app asked to end.
 #include <ammon_test.h>
 
 #include "command_world.h"
@@ -769,4 +771,162 @@ TEST(an_app_whose_pane_isnt_native_is_refused_on_its_channel) {
         lang_world_free(w);
     }
     sessions_core_drop(core);
+}
+
+// --- An app started in its pane, in the one process ------------------------------------------------
+
+// The fake starter: "app" is an app here, "broken" one that won't start, and anything else none.
+struct fake_starter {
+    uint32_t starts;
+    uint64_t next;
+    uint32_t pane;
+    size_t count;
+    struct buf arg;
+    uint64_t stopped;
+};
+
+static enum sessions_app_start fake_start(struct sessions_core *core, void *ctx, str app, size_t count,
+                                          const str *args, uint32_t pane, uint64_t *instance, struct error *err) {
+    (void)core;
+    struct fake_starter *f = ctx;
+    if (str_eq(app, STR("broken"))) {
+        error_set(err, "broken won't start");
+        return sessions_app_failed;
+    }
+    if (!str_eq(app, STR("app"))) {
+        return sessions_app_not_one;
+    }
+    f->starts++;
+    f->pane = pane;
+    f->count = count;
+    buf_clear(&f->arg);
+    if (count > 0) {
+        buf_put(&f->arg, args[0]);
+    }
+    *instance = ++f->next;
+    return sessions_app_started;
+}
+
+static void fake_stop(struct sessions_core *core, void *ctx, uint64_t instance) {
+    (void)core;
+    ((struct fake_starter *)ctx)->stopped = instance;
+}
+
+// What the app's thread posts when its run returns.
+struct app_end {
+    uint32_t pane;
+    uint64_t instance;
+    int code;
+    struct allocator *a;
+};
+
+static void app_end_run(struct sessions_core *core, void *data) {
+    struct app_end *e = data;
+    sessions_native_app_ended(core, e->pane, e->instance,
+                              (struct platform_exit_status){.kind = platform_exit_code, .code = e->code});
+    ALLOC_DROP(e->a, e, 1);
+}
+
+struct app_thread {
+    struct sessions_door_line *line;
+    struct app_end *end;
+};
+
+static void app_thread_ends(void *arg) {
+    struct app_thread *t = arg;
+    EXPECT(sessions_door_line_call(t->line, app_end_run, t->end));
+}
+
+// The app's run returns on a thread of its own, and its end reaches the loop through the line.
+static void app_ends(struct sessions_core *core, struct sessions_door_line *line, uint32_t pane, uint64_t instance,
+                     int code) {
+    struct app_end *end = ALLOC(core->a, struct app_end, 1);
+    *end = (struct app_end){.pane = pane, .instance = instance, .code = code, .a = core->a};
+    struct app_thread at = {.line = line, .end = end};
+    struct platform_thread *t = nullptr;
+    struct error err;
+    CHECK(platform_thread_start(app_thread_ends, &at, 0, "app", &t, &err) == status_ok);
+    platform_thread_join(t);
+    sessions_door_run(core);
+}
+
+TEST(a_native_pane_runs_a_world_app_in_process) {
+    struct sessions_core *core = world_core();
+    struct fake_starter f = {0};
+    buf_init(&f.arg, core->a);
+    core->registry->app_starter = (struct sessions_app_starter){.start = fake_start, .stop = fake_stop, .ctx = &f};
+    struct sessions_door_line *line = sessions_door_line(core, core->a);
+    uint32_t s = world_session(core, 0, "s", 0);
+    sessions_options_set_number(core, (struct sessions_place){.kind = SESSIONS_PLACE_GLOBAL_TAB},
+                                STR("remain-on-exit"), 1);
+    struct buf world;
+    buf_init(&world, core->a);
+    platform_world_file(&world);
+    str words[] = {buf_str(&world), STR("app"), STR("--flag")};
+    struct sessions_spawn_context sc = sessions_spawn_context(s);
+    sc.argv = words;
+    sc.argc = 3;
+    sc.flags = SESSIONS_SPAWN_NATIVE;
+    uint32_t wl = 0;
+    struct error err;
+    CHECK(sessions_spawn_window(core, &sc, &wl, &err) == status_ok);
+    const struct sessions_core_pane_entry *e = vt_map_at(&core->panes, 0);
+    uint32_t pane = e->id;
+    struct sessions_pane *p = e->pane;
+    // Started on a thread, in its pane, with its arguments: no process, no pid, no terminal.
+    CHECK(f.starts == 1 && f.pane == pane && f.count == 1);
+    CHECK_STR_EQ(buf_str(&f.arg), STR("--flag"));
+    CHECK(p->native && p->native_running && p->native_app && !p->has_pid && p->pty == nullptr);
+    EXPECT(p->native_instance == 1);
+
+    // Its end, from its thread, is the pane's, and remain-on-exit keeps it with its message.
+    app_ends(core, line, pane, 1, 0);
+    p = sessions_core_pane(core, pane);
+    CHECK(p != nullptr);
+    EXPECT(!p->native_running && !p->native_app && p->native);
+    EXPECT(native_shows_dead(core, pane));
+
+    // A respawn starts it again, a new instance; the old instance's end, late, changes nothing.
+    struct sessions_spawn_context again = sessions_spawn_context(s);
+    again.has_wl = true;
+    again.wl = wl;
+    again.has_wp0 = true;
+    again.wp0 = pane;
+    again.idx = -1;
+    again.flags = SESSIONS_SPAWN_RESPAWN;
+    uint32_t respawned = 0;
+    CHECK(sessions_spawn_pane(core, &again, &respawned, &err) == status_ok);
+    p = sessions_core_pane(core, pane);
+    CHECK(f.starts == 2 && p->native_running && p->native_instance == 2);
+    app_ends(core, line, pane, 1, 1);
+    p = sessions_core_pane(core, pane);
+    CHECK(p != nullptr && p->native_running && p->native_instance == 2);
+
+    // Respawned with -k while it runs: the running instance is asked to end, and a third starts.
+    again.flags = SESSIONS_SPAWN_RESPAWN | SESSIONS_SPAWN_KILL;
+    CHECK(sessions_spawn_pane(core, &again, &respawned, &err) == status_ok);
+    EXPECT(f.stopped == 2);
+    p = sessions_core_pane(core, pane);
+    CHECK(f.starts == 3 && p->native_running && p->native_instance == 3);
+    app_ends(core, line, pane, 2, 0);
+    CHECK(sessions_core_pane(core, pane)->native_running);
+
+    // One that won't start fails the spawn, saying why; a role it doesn't know starts as a process
+    // as before (not tried here: the test's starter only counts).
+    str broken[] = {buf_str(&world), STR("broken")};
+    struct sessions_spawn_context bad = sessions_spawn_context(s);
+    bad.argv = broken;
+    bad.argc = 2;
+    bad.flags = SESSIONS_SPAWN_NATIVE;
+    uint32_t wl2 = 0;
+    struct buf cause;
+    buf_init(&cause, core->a);
+    EXPECT(sessions_spawn_window(core, &bad, &wl2, &err) != status_ok);
+    EXPECT(str_find(error_text(&err), STR("broken won't start")) != error_text(&err).len);
+    buf_drop(&cause);
+
+    buf_drop(&world);
+    buf_drop(&f.arg);
+    sessions_core_drop(core);
+    sessions_door_line_free(line);
 }

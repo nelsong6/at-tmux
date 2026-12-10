@@ -91,6 +91,10 @@ struct sessions_pane {
     struct lang_outlet *native_outlet;
     uint64_t native_world;
     uint32_t native_channel;
+    // Its program is an app on a thread of the one process (the registry's app starter), with no
+    // pid: its instance, while native_running.
+    bool native_app;
+    uint64_t native_instance;
     // Its program has set a title, and the pane's own is on the title stack.
     bool native_title_set;
     // The pictures its program stored, until it ends.

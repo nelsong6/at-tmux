@@ -1,7 +1,7 @@
 // The core's door (ORD-565): what each app's World in the one process posts its requests
-// through, its requests and its channels' records alike. Posting runs on the app's thread and
-// touches only the inbox and the loop's queue, both made for any thread; everything else happens
-// on the loop.
+// through, its requests and its channels' records alike, and the calls an app's thread posts on its
+// line. Posting runs on the app's thread and touches only the inbox and the loop's queue, both made
+// for any thread and counted; everything else happens on the loop.
 #include "sessions/door.h"
 
 #include "sessions/core.h"
@@ -9,18 +9,33 @@
 
 #include "platform.h"
 
+// What the inbox holds: an envelope, or a call a line posted.
+struct door_item {
+    struct lang_envelope *envelope;
+    void (*call)(struct sessions_core *core, void *data);
+    void *data;
+};
+
 struct sessions_door_state {
     struct lang_door *door;
-    // Envelopes posted and not yet run, each a struct lang_envelope *.
+    // What was posted and not yet run (struct door_item).
     struct platform_queue *inbox;
     // The loop's queue, to wake it.
+    struct platform_queue *to_loop;
+};
+
+struct sessions_door_line {
+    struct allocator *a;
+    // Its own references to the door's two queues.
+    struct platform_queue *inbox;
     struct platform_queue *to_loop;
 };
 
 // On the app's thread: the envelope goes on the inbox and the loop wakes. Never waits.
 static void door_post(void *ctx, struct lang_envelope *e) {
     struct sessions_door_state *d = ctx;
-    if (!platform_queue_send(d->inbox, (const void *)&e)) {
+    struct door_item item = {.envelope = e};
+    if (!platform_queue_send(d->inbox, &item)) {
         // The inbox closes only after the door has (sessions_door_finish), so nothing is posted to
         // a closed one.
         fault("sessions: an envelope posted after the door closed");
@@ -28,10 +43,38 @@ static void door_post(void *ctx, struct lang_envelope *e) {
     (void)platform_send(d->to_loop, platform_input_of_wake());
 }
 
+struct sessions_door_line *sessions_door_line(struct sessions_core *core, struct allocator *a) {
+    (void)sessions_door(core);
+    struct sessions_door_line *line = ALLOC(a, struct sessions_door_line, 1);
+    line->a = a;
+    line->inbox = platform_queue_ref(core->door->inbox);
+    line->to_loop = platform_queue_ref(core->door->to_loop);
+    return line;
+}
+
+bool sessions_door_line_call(struct sessions_door_line *line, void (*call)(struct sessions_core *core, void *data),
+                             void *data) {
+    struct door_item item = {.call = call, .data = data};
+    if (!platform_queue_send(line->inbox, &item)) {
+        return false;
+    }
+    (void)platform_send(line->to_loop, platform_input_of_wake());
+    return true;
+}
+
+void sessions_door_line_free(struct sessions_door_line *line) {
+    if (line == nullptr) {
+        return;
+    }
+    platform_queue_unref(line->inbox);
+    platform_queue_unref(line->to_loop);
+    ALLOC_DROP(line->a, line, 1);
+}
+
 struct lang_door *sessions_door(struct sessions_core *core) {
     if (core->door == nullptr) {
         struct sessions_door_state *d = ALLOC(core->a, struct sessions_door_state, 1);
-        d->inbox = platform_queue_new(core->a, sizeof(struct lang_envelope *));
+        d->inbox = platform_queue_new(core->a, sizeof(struct door_item));
         d->to_loop = platform_reactor_sender(core->reactor);
         d->door = lang_door_new(core->a, door_post, d);
         core->door = d;
@@ -66,10 +109,15 @@ void sessions_door_run(struct sessions_core *core) {
     // that keeps posting never holds the loop.
     size_t n = platform_queue_len(d->inbox);
     for (size_t i = 0; i < n; i++) {
-        struct lang_envelope *e = nullptr;
-        if (!platform_queue_try_recv(d->inbox, (void *)&e)) {
+        struct door_item item;
+        if (!platform_queue_try_recv(d->inbox, &item)) {
             break;
         }
+        if (item.call != nullptr) {
+            item.call(core, item.data);
+            continue;
+        }
+        struct lang_envelope *e = item.envelope;
         if (lang_envelope_channel(e) != 0) {
             door_channel(core, e);
         } else if (core->registry->envelope != nullptr) {
@@ -86,10 +134,14 @@ void sessions_door_finish(struct sessions_core *core) {
         return;
     }
     lang_door_free(d->door); // closed: no post comes after
-    platform_queue_close(d->inbox);
-    struct lang_envelope *e = nullptr;
-    while (platform_queue_try_recv(d->inbox, (void *)&e)) {
-        lang_envelope_free(e);
+    platform_queue_close(d->inbox); // nor a line's call
+    struct door_item item;
+    while (platform_queue_try_recv(d->inbox, &item)) {
+        if (item.call != nullptr) {
+            item.call(core, item.data); // its data is freed by it
+        } else {
+            lang_envelope_free(item.envelope);
+        }
     }
     platform_queue_unref(d->inbox);
     platform_queue_unref(d->to_loop);

@@ -984,6 +984,10 @@ static void server_pane_exited(struct sessions_core *core, uint32_t wp, struct p
     }
 }
 
+void sessions_server_pane_ended(struct sessions_core *core, uint32_t pane, struct platform_exit_status status) {
+    server_pane_exited(core, pane, status);
+}
+
 void sessions_server_child_exited(struct sessions_core *core, uint32_t pid, struct platform_exit_status status) {
     // A piece may take the exit first (EVENT_CHILD_EXITING's answer): roles keeps a successor's
     // asker running when the successor died before it was up, and the pane isn't dead.

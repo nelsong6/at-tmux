@@ -224,6 +224,9 @@ bool sessions_server_loop(struct sessions_core *core);
 void sessions_server_send_exit(struct sessions_core *core);
 void sessions_server_accept(struct sessions_core *core, struct platform_connection *conn);
 void sessions_server_child_exited(struct sessions_core *core, uint32_t pid, struct platform_exit_status status);
+// A pane's program has ended with status, found by its pane rather than its pid (a native pane's
+// app in the one process): what a process's exit does to its pane.
+void sessions_server_pane_ended(struct sessions_core *core, uint32_t pane, struct platform_exit_status status);
 void sessions_server_update_socket(struct sessions_core *core);
 void sessions_server_tidy(struct sessions_core *core);
 

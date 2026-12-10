@@ -1,7 +1,8 @@
 // The core's door (ORD-565): an app's World in process posts through it from its own thread, the
 // post wakes the loop, and the loop hands the envelope to the registry's handler; with no handler
 // the envelope is freed unanswered, and the core's end ends a call still waiting. A channel's
-// envelopes go to its kind's handler, and one no piece handles is ended as it opens.
+// envelopes go to its kind's handler, and one no piece handles is ended as it opens. A line posts a
+// call from any thread, run on the loop, and posts nothing once the core has ended.
 #include <ammon_test.h>
 
 #include "sessions/core.h"
@@ -130,6 +131,58 @@ TEST(the_cores_end_ends_a_waiting_call) {
     struct lang_new_pane_answer *answer = nullptr;
     CHECK(lang_world_pane_split(w, &split, &answer, &werr) != status_ok && werr.kind == lang_world_error_closed);
     lang_world_free(w);
+}
+
+// ------------------------------------------------------------ a line's calls
+
+static uint32_t calls_run;
+static uint32_t calls_sum;
+
+static void count_call(struct sessions_core *core, void *data) {
+    (void)core;
+    calls_run++;
+    calls_sum += *(uint32_t *)data;
+}
+
+struct line_post {
+    struct sessions_door_line *line;
+    uint32_t *values;
+    bool posted;
+};
+
+static void post_from_thread(void *arg) {
+    struct line_post *p = arg;
+    p->posted = sessions_door_line_call(p->line, count_call, &p->values[0]) &&
+                sessions_door_line_call(p->line, count_call, &p->values[1]);
+}
+
+// A call posted on another thread wakes the loop and runs on it, in the order posted; one left at
+// the core's end is run then; after it, a post says no and the line is still freed safely.
+TEST(a_line_posts_calls_from_another_thread) {
+    struct allocator *a = alloc_heap();
+    struct sessions_core *core = sessions_core_new(a);
+    calls_run = 0;
+    calls_sum = 0;
+    struct sessions_door_line *line = sessions_door_line(core, a);
+    uint32_t values[] = {3, 4};
+    struct line_post post = {.line = line, .values = values};
+    struct platform_thread *t = nullptr;
+    struct error err;
+    CHECK(platform_thread_start(post_from_thread, &post, 0, "app", &t, &err) == status_ok);
+    platform_thread_join(t);
+    CHECK(post.posted);
+    EXPECT(calls_run == 0); // nothing runs off the loop
+    loop_woken(core);
+    sessions_door_run(core);
+    CHECK(calls_run == 2 && calls_sum == 7);
+
+    uint32_t last = 10;
+    CHECK(sessions_door_line_call(line, count_call, &last));
+    sessions_core_drop(core); // run at the door's close
+    CHECK(calls_run == 3 && calls_sum == 17);
+    CHECK(!sessions_door_line_call(line, count_call, &last));
+    CHECK(calls_run == 3);
+    sessions_door_line_free(line);
 }
 
 // ------------------------------------------------------------ channels

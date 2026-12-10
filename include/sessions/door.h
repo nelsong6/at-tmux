@@ -16,8 +16,21 @@ struct lang_door *sessions_door(struct sessions_core *core);
 // registered, each is freed unanswered, and a channel opened is ended. The server's loop calls it
 // every pass.
 void sessions_door_run(struct sessions_core *core);
+// A line to the loop that any thread may hold (ORD-658): an app's thread posts a call through it,
+// to run on the loop at a later pass, as an envelope would. It is counted apart from the core, so a
+// thread that outlives the core posts into nothing rather than into freed memory. Made on the
+// loop's thread, from a (which frees it), once the door is.
+struct sessions_door_line;
+struct sessions_door_line *sessions_door_line(struct sessions_core *core, struct allocator *a);
+// On any thread: call(core, data) is run on the loop, after what was posted before it, and never
+// waited for. False once the core's door has closed: then call isn't run and data stays the
+// caller's. A call still in the inbox at the door's close is run then, the core still whole.
+bool sessions_door_line_call(struct sessions_door_line *line, void (*call)(struct sessions_core *core, void *data),
+                             void *data);
+// On any thread.
+void sessions_door_line_free(struct sessions_door_line *line);
 // The core's end: the door closes (every app's waiting call ends, and nothing more is posted), and
-// what is still in the inbox is freed. sessions_core_drop calls it first.
+// what is still in the inbox is freed (a call is run). sessions_core_drop calls it first.
 void sessions_door_finish(struct sessions_core *core);
 
 #endif
