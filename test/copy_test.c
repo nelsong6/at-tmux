@@ -767,6 +767,26 @@ TEST(render_draws_matches_and_the_end_marker) {
     sessions_core_drop(core);
 }
 
+// The position indicator, copy-mode-position-format with copy mode's own fields added (ORD-778:
+// the first field faulted), drawn at the right of the view's top row: [line/pane history].
+TEST(render_draws_the_position_at_the_top_right) {
+    struct sessions_core *core = world_core();
+    world_tab(core, world_session(core, 0, "a", 1), 1, 1, "w", 1, 1);
+    static const char *const lines[] = {"one", "two", "three"};
+    struct sessions_copy_mode *d = t_mode_of(12, 2, lines, 3, nullptr, 0, SESSIONS_MODE_KEYS_VI);
+    sessions_copy_render(d, core);
+    char text[13];
+    for (uint32_t x = 0; x < 12; x++) {
+        struct vt_grid_cell gc;
+        vt_grid_get_cell(&d->screen.grid, x, 0, &gc);
+        text[x] = (char)gc.data.data[0];
+    }
+    text[12] = '\0';
+    CHECK_STR_EQ(str_from(text), STR("two    [0/0]"));
+    sessions_copy_free(d);
+    sessions_core_drop(core);
+}
+
 // --- The commands' arguments (commands.rs's parse tests) ---------------------------------------
 
 // Parses words with a template, min and max.

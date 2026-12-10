@@ -147,7 +147,8 @@ static void copy_extras_add(void *arg, str key, str value) {
     struct copy_extras *e = arg;
     if (e->len == e->cap) {
         size_t cap = e->cap == 0 ? 32 : e->cap * 2;
-        e->items = ALLOC_RESIZE(e->a, e->items, e->cap, cap);
+        e->items = e->cap == 0 ? ALLOC(e->a, struct sessions_format_extra, cap)
+                               : ALLOC_RESIZE(e->a, e->items, e->cap, cap);
         e->cap = cap;
     }
     char *k = ALLOC(e->a, char, key.len + value.len + 1);
