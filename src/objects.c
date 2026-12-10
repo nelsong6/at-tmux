@@ -71,9 +71,6 @@ void sessions_objects_timer(struct sessions_core *core, uint8_t kind, uint32_t n
     case SESSIONS_TIMER_PANE_DIED:
         sessions_spawn_pane_died(core, n);
         break;
-    case SESSIONS_TIMER_JOB_FLUSH:
-        sessions_job_resident_flush(core, n);
-        break;
     default:
         break;
     }

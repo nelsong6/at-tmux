@@ -6,9 +6,9 @@
 //
 // A row is depth, name, description, the hint of a row that asks for text (empty for the rest),
 // id and tags, separated by tabs. A top-level row's tags are the words of its commands' names and
-// the manual sections they are in, and a handler's own tags; deeper rows have none. With -S the
-// picker is a program that stays running (a resident): the copy already running draws the palette,
-// and the rows and pick go with the menu rather than through pipes.
+// the manual sections they are in, and a handler's own tags; deeper rows have none. The picker is a
+// program that stays running (a resident): the copy already running draws the palette, and the
+// rows go with the menu, typed, and the pick comes back as the menu's output.
 //
 // Stated differences from the C (nothing reads them):
 // - The world's aliases are its listed handlers (command-alias, -note and -tags are gone): a
@@ -20,9 +20,8 @@
 //   parsed when the pick runs.
 // - The manual's descriptions are read from data/tmux.1, built in, as each palette opens (the C
 //   generated a table at build time).
-// - The pipes to the picker are fzt-automate's C port's (sessions_palette_pipes, a stub until
-//   then), so without -S no palette opens. With -S a resident draws it, which the C world has none
-//   of yet; and a resident's standard output isn't carried by the jobs, so its pick reads nothing.
+// - A palette always opens in the picker's resident: -S is still taken and changes nothing (the
+//   picker run with pipes is gone; a world program doesn't capture another's output).
 //
 // From tmux's cmd-display-palette.c and tools/palette-descriptions.c (no copyright line).
 // ISC licence: see COPYING.
@@ -31,6 +30,7 @@
 #include <inttypes.h>
 #include <stdlib.h>
 
+#include "sessions/answer.h"
 #include "sessions/client.h"
 #include "sessions/core.h"
 #include "sessions/format.h"
@@ -1318,8 +1318,11 @@ static void palette_run_text(struct sessions_core *core, uint64_t after, str tex
     sessions_actions_drop(core->a, &actions);
 }
 
-// Runs the pick, if there is one, once the popup has closed.
-static void palette_closed(struct sessions_core *core, int32_t status, str out, void *data) {
+// Runs the pick, if there is one, once the popup has closed: the menu's output is what the picker
+// printed.
+static void palette_closed(struct sessions_core *core, int32_t status, const struct lang_picker_answer *answer,
+                           str out, void *data) {
+    (void)answer;
     const struct sessions_palette *p = data;
     if (status != 0) {
         return;
@@ -1360,11 +1363,6 @@ static void palette_closed(struct sessions_core *core, int32_t status, str out, 
     buf_drop(&typed);
 }
 
-// A resident's popup closed: its standard output isn't carried, so there is no pick to read.
-static void palette_resident_closed(struct sessions_core *core, int32_t status, void *data) {
-    palette_closed(core, status, STR(""), data);
-}
-
 static void palette_free(struct allocator *a, void *data) {
     struct sessions_palette *p = data;
     sessions_palette_drop(p);
@@ -1386,27 +1384,21 @@ static struct sessions_palette *palette_build(struct sessions_core *core, const 
     return p;
 }
 
-// Opens the popup running the picker on the palette (taken): through a resident with -S, else
-// through pipes. False if none opened.
+// Opens the popup running the picker's resident on the palette (taken). False if none opened.
 static bool palette_show(struct sessions_core *core, const struct lang_palette_open *r, uint32_t tc, uint32_t s,
                          const struct sessions_popup_spec *spec, struct sessions_palette *p) {
     struct buf cwd;
     buf_init(&cwd, core->a);
     sessions_client_cwd(core, &tc, &s, &cwd);
     str cwds = buf_str(&cwd);
-    struct buf rows = p->rows;
-    buf_init(&p->rows, core->a);
+    struct lang_picker_open *rows = lang_new(core->a, &lang_picker_open_desc);
+    sessions_answer_picker_parse_rows(core->a, buf_str(&p->rows), rows);
+    buf_clear(&p->rows);
     uint64_t id;
-    bool shown;
-    if (r->resident) {
-        struct sessions_popup_callback cb = {.closed = palette_resident_closed, .drop = palette_free, .data = p};
-        shown = sessions_popup_display_resident(core, tc, spec, r->argv.items, r->argv.len, &cwds, buf_str(&rows), &cb,
-                                                &id);
-    } else {
-        struct sessions_palette_callback cb = {.closed = palette_closed, .drop = palette_free, .data = p};
-        shown = sessions_palette_pipes(core, tc, spec, r->argv.items, r->argv.len, &cwds, buf_str(&rows), &cb, &id);
-    }
-    buf_drop(&rows);
+    struct sessions_popup_callback cb = {.closed = palette_closed, .drop = palette_free, .data = p};
+    bool shown = sessions_popup_display_resident(core, tc, spec, r->argv.items, r->argv.len, &cwds, rows->rows.items,
+                                                 rows->rows.len, &cb, &id);
+    lang_free(core->a, &lang_picker_open_desc, rows);
     buf_drop(&cwd);
     return shown;
 }
@@ -1499,23 +1491,3 @@ const struct sessions_command_entry sessions_cmd_palette_open = {
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .exec = palette_cmd_open,
 };
-
-// fzt-automate's C port: the palette's pipes. Piping the palette's rows to the picker and reading
-// its pick back is one world program capturing another's output; the palette goes through the
-// world's menu service, the resident, once fzt-automate is ported (ORD-395, ORD-157). Until then it
-// opens no popup, and palette open says it can't.
-bool sessions_palette_pipes(struct sessions_core *core, uint32_t client, const struct sessions_popup_spec *spec,
-                            const str *argv, size_t argc, const str *cwd, str rows,
-                            const struct sessions_palette_callback *cb, uint64_t *id) {
-    (void)client;
-    (void)spec;
-    (void)argv;
-    (void)argc;
-    (void)cwd;
-    (void)rows;
-    (void)id;
-    if (cb != nullptr && cb->drop != nullptr) {
-        cb->drop(core->a, cb->data);
-    }
-    return false;
-}

@@ -20,6 +20,7 @@
 #include "sessions/options.h"
 #include "sessions/pane.h"
 #include "sessions/paste.h"
+#include "sessions/resident.h"
 #include "sessions/server.h"
 #include "sessions/session.h"
 #include "sessions/status.h"
@@ -55,6 +56,9 @@ static void popup_destroy(struct sessions_popup *pd) {
         ALLOC_DROP(a, pd->ictx, 1);
     }
     sessions_colour_palette_drop(&pd->palette);
+    buf_drop(&pd->paste);
+    buf_drop(&pd->output);
+    lang_free(a, &lang_picker_answer_desc, pd->pick);
     if (pd->has_md) {
         sessions_menu_data_drop(&pd->md);
     }
@@ -186,6 +190,29 @@ static void popup_send(struct sessions_core *core, const struct sessions_popup *
     if (pd->has_job) {
         sessions_job_write(core, pd->job, bytes);
     }
+}
+
+// Sends a resident's menu what it was given (taken).
+static void popup_send_input(struct sessions_core *core, const struct sessions_popup *pd,
+                             struct lang_menu_input *input) {
+    if (pd->has_job) {
+        sessions_job_resident_input(core, pd->job, input);
+    } else {
+        lang_free(core->a, &lang_menu_input_desc, input);
+    }
+}
+
+// Sends the program pasted text: a resident's menu as a paste, any other as bytes.
+static void popup_send_paste(struct sessions_core *core, const struct sessions_popup *pd, str text) {
+    if (!pd->resident) {
+        popup_send(core, pd, text);
+        return;
+    }
+    struct lang_paste *paste = lang_new(core->a, &lang_paste_desc);
+    paste->text = lang_str_copy(core->a, text);
+    struct lang_menu_input *input = lang_new(core->a, &lang_menu_input_desc);
+    lang_menu_input_set_paste(input, paste);
+    popup_send_input(core, pd, input);
 }
 
 // Tells the program its screen's new size.
@@ -416,7 +443,7 @@ static bool popup_to_pane(struct sessions_core *core, struct sessions_popup *pd,
 // Moves the program into a pane (popup_make_pane): its terminal, screen and title go with it and
 // the popup closes. A resident's menu has no terminal to move.
 static void popup_make_pane(struct sessions_core *core, struct sessions_popup *pd, bool left_right) {
-    if (!pd->has_job || sessions_job_is_resident(core, pd->job)) {
+    if (!pd->has_job || pd->resident) {
         return;
     }
     if (popup_to_pane(core, pd, left_right)) {
@@ -436,7 +463,7 @@ static void popup_menu_done(struct sessions_core *core, struct sessions_popup *p
     case 'p': {
         const struct sessions_paste_buffer *pb = sessions_paste_top(core->buffers);
         if (pb != nullptr) {
-            popup_send(core, pd, buf_str(&pb->data));
+            popup_send_paste(core, pd, buf_str(&pb->data));
         }
         break;
     }
@@ -531,6 +558,52 @@ static int popup_menu_key(struct sessions_core *core, struct sessions_popup *pd,
     return 0;
 }
 
+// A key, click or paste given a resident's menu, typed (resident.h): a paste's keys are gathered
+// until it ends and go as one Paste; a click is told where in the menu it was.
+static void popup_resident_key(struct sessions_core *core, struct sessions_popup *pd, platform_key_code key,
+                               const struct sessions_mouse *m, bool is_mouse) {
+    struct allocator *a = core->a;
+    platform_key_code bare = platform_key_key(key);
+    if (bare == PLATFORM_KEYC_PASTE_START) {
+        pd->pasting = true;
+        buf_clear(&pd->paste);
+        return;
+    }
+    if (bare == PLATFORM_KEYC_PASTE_END) {
+        if (pd->pasting) {
+            pd->pasting = false;
+            popup_send_paste(core, pd, buf_str(&pd->paste));
+            buf_clear(&pd->paste);
+        }
+        return;
+    }
+    if (pd->pasting && !is_mouse) {
+        struct sessions_utf8_data ud;
+        if (bare < 0x80) {
+            buf_put_byte(&pd->paste, (char)bare);
+        } else if (platform_key_is_unicode(key) && bare <= 0x10ffff &&
+                   sessions_utf8_from_codepoint((uint32_t)bare, &ud)) {
+            buf_put(&pd->paste, sessions_utf8_bytes(&ud));
+        }
+        return;
+    }
+    struct lang_menu_input *input = nullptr;
+    if (is_mouse) {
+        // Inside, checked already.
+        uint32_t d = pd->border_lines == SESSIONS_BOX_LINES_NONE ? 0 : 1;
+        input = lang_new(a, &lang_menu_input_desc);
+        lang_menu_input_set_mouse(input, sessions_resident_mouse(a, m, m->x - pd->px - d, m->y - pd->py - d));
+    } else {
+        struct lang_key *k;
+        if (!sessions_resident_key(a, key, &k)) {
+            return;
+        }
+        input = lang_new(a, &lang_menu_input_desc);
+        lang_menu_input_set_key(input, k);
+    }
+    popup_send_input(core, pd, input);
+}
+
 // A key or mouse event (popup_key_cb): 1 closes the popup.
 static int popup_key_event(struct sessions_core *core, struct sessions_popup *pd,
                            const struct sessions_client_key *event) {
@@ -599,6 +672,10 @@ static int popup_key_event(struct sessions_core *core, struct sessions_popup *pd
     if (!pd->has_job) {
         return 0;
     }
+    if (pd->resident) {
+        popup_resident_key(core, pd, event->key, m, is_mouse);
+        return 0;
+    }
     struct buf out;
     buf_init(&out, core->a);
     if (is_mouse) {
@@ -607,13 +684,6 @@ static int popup_key_event(struct sessions_core *core, struct sessions_popup *pd
         if (sessions_input_key_get_mouse(pd->screen.mode, m, m->x - pd->px - d, m->y - pd->py - d, &out)) {
             popup_send(core, pd, buf_str(&out));
         }
-        buf_drop(&out);
-        return 0;
-    }
-    // A resident's menu reads keys as sent, with no wait to see whether a lone Escape starts a
-    // sequence: Escape goes as the kitty keyboard protocol's.
-    if (event->key == 0x1b && sessions_job_is_resident(core, pd->job)) {
-        popup_send(core, pd, STR("\x1b[27u"));
         buf_drop(&out);
         return 0;
     }
@@ -759,15 +829,15 @@ static void popup_resize(struct sessions_core *core, uint32_t client, void *data
     popup_follow_resize(core, pd, tsx, tsy);
 }
 
-// A tool's popup is answered as it closes, with its program's exit, and a command-line client
-// without a session exits with its status (answer_popup_closed, the client's retval). What a
-// resident wrote to its standard output isn't carried by the jobs, so the answer's output is empty.
-static void popup_answer_closed(struct sessions_core *core, uint64_t item, int32_t status) {
+// A tool's popup is answered as it closes, with its program's exit and what a resident's menu gave
+// as its output, and a command-line client without a session exits with its status
+// (answer_popup_closed, the client's retval).
+static void popup_answer_closed(struct sessions_core *core, uint64_t item, int32_t status, str output) {
     struct sessions_item *it = sessions_queue_find(core, item);
     if (it == nullptr) {
         return;
     }
-    sessions_item_answer(it, sessions_answer_popup(core->a, status, STR("")));
+    sessions_item_answer(it, sessions_answer_popup(core->a, status, output));
     if (it->has_client) {
         struct sessions_client *c = sessions_core_client(core, it->client);
         if (c != nullptr && !c->has_session) {
@@ -788,13 +858,13 @@ static void popup_free(struct sessions_core *core, uint32_t client, void *data) 
     if (pd->cb.closed != nullptr) {
         sessions_popup_closed *closed = pd->cb.closed;
         pd->cb.closed = nullptr;
-        closed(core, pd->status, pd->cb.data);
+        closed(core, pd->status, pd->pick, buf_str(&pd->output), pd->cb.data);
     }
     popup_callback_drop(pd->a, &pd->cb);
     if (pd->has_item) {
         pd->has_item = false;
         // A tool's popup is answered as it closes, with its status.
-        popup_answer_closed(core, pd->item, pd->status);
+        popup_answer_closed(core, pd->item, pd->status, buf_str(&pd->output));
         sessions_queue_continue(core, pd->item);
     }
     if (pd->has_job) {
@@ -995,6 +1065,8 @@ static struct sessions_popup *popup_new(struct sessions_core *core, uint32_t cli
     buf_init(&pd->title, core->a);
     buf_init(&pd->style, core->a);
     buf_init(&pd->border_style, core->a);
+    buf_init(&pd->paste, core->a);
+    buf_init(&pd->output, core->a);
     if (spec->title != nullptr) {
         popup_set_buf(&pd->title, &pd->has_title, *spec->title);
     }
@@ -1072,12 +1144,30 @@ static void popup_job_update(struct sessions_core *core, uint32_t job, void *dat
     buf_drop(&bytes);
 }
 
+static void popup_draw_cells(struct sessions_core *core, struct sessions_popup *pd, const struct lang_draw *draw);
+
+static void popup_job_draw(struct sessions_core *core, uint32_t job, const struct lang_draw *draw, void *data) {
+    (void)job;
+    const uint64_t *id = data;
+    struct sessions_popup *pd = popup_find(core, *id);
+    if (pd != nullptr) {
+        popup_draw_cells(core, pd, draw);
+    }
+}
+
 static void popup_job_complete(struct sessions_core *core, uint32_t job, void *data) {
     const uint64_t *id = data;
     struct platform_exit_status st;
     int32_t status = 0;
     if (sessions_job_status(core, job, &st)) {
         status = st.code;
+    }
+    // A resident's menu's output and pick are its end's: the popup keeps them for its answer.
+    struct sessions_popup *pd = popup_find(core, *id);
+    if (pd != nullptr && pd->resident) {
+        sessions_job_take_input(core, job, &pd->output);
+        lang_free(core->a, &lang_picker_answer_desc, pd->pick);
+        pd->pick = sessions_job_resident_take_pick(core, job);
     }
     sessions_popup_program_ended(core, *id, status);
 }
@@ -1093,6 +1183,7 @@ static struct sessions_job_callbacks popup_job_callbacks(struct sessions_core *c
     return (struct sessions_job_callbacks){
         .update = popup_job_update,
         .complete = popup_job_complete,
+        .draw = popup_job_draw,
         .free = popup_job_data_free,
         .data = data,
     };
@@ -1149,8 +1240,8 @@ bool sessions_popup_display(struct sessions_core *core, uint32_t client, const s
 
 bool sessions_popup_display_resident(struct sessions_core *core, uint32_t client,
                                      const struct sessions_popup_spec *spec, const str *argv, size_t argc,
-                                     const str *cwd, str stdin_bytes, const struct sessions_popup_callback *cb,
-                                     uint64_t *id) {
+                                     const str *cwd, const struct lang_row *rows, size_t row_count,
+                                     const struct sessions_popup_callback *cb, uint64_t *id) {
     if (argc == 0) {
         struct sessions_popup_callback own = cb == nullptr ? (struct sessions_popup_callback){0} : *cb;
         popup_callback_drop(core->a, &own);
@@ -1169,10 +1260,11 @@ bool sessions_popup_display_resident(struct sessions_core *core, uint32_t client
     popup_inner(pd, &jx, &jy);
     struct sessions_job_callbacks jcb = popup_job_callbacks(core, pd->id);
     uint32_t job;
-    if (!sessions_job_run_resident(core, argv[0], &argv[1], argc - 1, cwd, &jcb, jx, jy, stdin_bytes, &job)) {
+    if (!sessions_job_run_resident(core, argv[0], &argv[1], argc - 1, cwd, &jcb, jx, jy, rows, row_count, &job)) {
         popup_destroy(pd);
         return false;
     }
+    pd->resident = true;
     pd->has_job = true;
     pd->job = job;
     uint32_t over = popup_over_pane(core, client);
@@ -1496,18 +1588,13 @@ static const struct sessions_input_target_ops popup_target_ops = {
     .now_ms = popup_now_ms,
 };
 
-// Parses a popup's program output into its screen (input_parse_screen with the popup's target:
-// its client, palette and defaults). While it parses, the client's overlay hides only the popup's
-// menu, so the program's own cells reach the terminal (popup_job_update_cb).
-static void popup_parse(struct sessions_core *core, struct sessions_popup *pd, str bytes) {
-    if (pd->ictx == nullptr) {
-        return;
-    }
-    struct sessions_input_parser *ictx = pd->ictx;
-    pd->ictx = nullptr;
-    uint64_t id = pd->id;
+// Writes into a popup's screen as its client's terminal shows it: apply gets the writer with the
+// popup's target (its client, palette and defaults). While it writes, the client's overlay hides
+// only the popup's menu, so the program's own cells reach the terminal (popup_job_update_cb).
+// The popup may be gone after.
+static void popup_write(struct sessions_core *core, struct sessions_popup *pd,
+                        void (*apply)(struct popup_target *pt, const void *arg), const void *arg) {
     uint32_t client = pd->client;
-
     struct sessions_client *c = sessions_core_client(core, client);
     struct sessions_overlay *saved = nullptr;
     struct sessions_overlay *parsing = nullptr;
@@ -1521,13 +1608,7 @@ static void popup_parse(struct sessions_core *core, struct sessions_popup *pd, s
     struct popup_target pt = {.core = core, .pd = pd};
     pt.wr.h = (struct sessions_write_target){.screen = &pd->screen, .ops = &popup_write_ops, .self = &pt};
     sessions_screen_write_start(&pt.wr.sw, &pt.wr.h);
-    struct sessions_input_target t = {
-        .screen_ops = &sessions_input_writer_ops,
-        .screen = &pt.wr,
-        .ops = &popup_target_ops,
-        .self = &pt,
-    };
-    sessions_input_parse_into(ictx, &t, bytes);
+    apply(&pt, arg);
     sessions_screen_write_stop(&pt.wr.sw, &pt.wr.h);
 
     if (parsing != nullptr) {
@@ -1543,6 +1624,34 @@ static void popup_parse(struct sessions_core *core, struct sessions_popup *pd, s
             ALLOC_DROP(core->a, saved, 1);
         }
     }
+}
+
+struct popup_parse_arg {
+    struct sessions_input_parser *ictx;
+    str bytes;
+};
+
+static void popup_parse_apply(struct popup_target *pt, const void *arg) {
+    const struct popup_parse_arg *pa = arg;
+    struct sessions_input_target t = {
+        .screen_ops = &sessions_input_writer_ops,
+        .screen = &pt->wr,
+        .ops = &popup_target_ops,
+        .self = pt,
+    };
+    sessions_input_parse_into(pa->ictx, &t, pa->bytes);
+}
+
+// Parses a popup's program output into its screen (input_parse_screen with the popup's target).
+static void popup_parse(struct sessions_core *core, struct sessions_popup *pd, str bytes) {
+    if (pd->ictx == nullptr) {
+        return;
+    }
+    struct sessions_input_parser *ictx = pd->ictx;
+    pd->ictx = nullptr;
+    uint64_t id = pd->id;
+    struct popup_parse_arg pa = {.ictx = ictx, .bytes = bytes};
+    popup_write(core, pd, popup_parse_apply, &pa);
     pd = popup_find(core, id);
     if (pd != nullptr) {
         pd->ictx = ictx;
@@ -1550,6 +1659,15 @@ static void popup_parse(struct sessions_core *core, struct sessions_popup *pd, s
         sessions_input_parser_drop(ictx);
         ALLOC_DROP(core->a, ictx, 1);
     }
+}
+
+static void popup_draw_apply(struct popup_target *pt, const void *arg) {
+    sessions_resident_draw(&pt->wr.sw, &pt->wr.h, arg);
+}
+
+// Draws a resident's menu's cells into its popup's screen.
+static void popup_draw_cells(struct sessions_core *core, struct sessions_popup *pd, const struct lang_draw *draw) {
+    popup_write(core, pd, popup_draw_apply, draw);
 }
 
 void sessions_popup_program_output(struct sessions_core *core, uint64_t popup, str bytes) {
@@ -1579,7 +1697,7 @@ void sessions_popup_program_ended(struct sessions_core *core, uint64_t popup, in
     pd->status = status;
     // A resident's menu that ended is gone with its job (resident_close): the popup holds no
     // program now.
-    if (pd->has_job && sessions_job_is_resident(core, pd->job)) {
+    if (pd->has_job && pd->resident) {
         pd->has_job = false;
     }
     bool close = (pd->flags & SESSIONS_POPUP_CLOSEEXIT) != 0 ||
@@ -1601,7 +1719,10 @@ struct popup_editor {
 };
 
 // A failed editor, or a file empty or unreadable, gives nothing.
-static void popup_editor_closed(struct sessions_core *core, int32_t status, void *data) {
+static void popup_editor_closed(struct sessions_core *core, int32_t status, const struct lang_picker_answer *pick,
+                                str output, void *data) {
+    (void)pick;
+    (void)output;
     struct popup_editor *pe = data;
     struct buf saved;
     buf_init(&saved, core->a);

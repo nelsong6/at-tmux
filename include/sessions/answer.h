@@ -75,6 +75,10 @@ struct lang_record *sessions_answer_record_of(struct allocator *a, const struct 
 // A Picker's rows as the picker program reads them: depth, name, description, hint, id and tags
 // (space separated), tab separated, a row a line (server_tool_picker_rows); appended to out.
 void sessions_answer_picker_rows(const struct lang_row *rows, size_t count, struct buf *out);
+// Rows in that text, appended to into's rows (a PickerOpen's, as a tool would have given them): a
+// line a row, its fields as above. A field missing is empty, a depth or id that isn't a number is
+// 0, and an empty line is no row.
+void sessions_answer_picker_parse_rows(struct allocator *a, str text, struct lang_picker_open *into);
 // What the picker program printed, as a pick (server_tool_picked): the picked row's id, then a tab
 // and the text for a row that asks for text, on its first line; nothing, a failure, or a first word
 // that isn't a number is a cancel (false). The text is appended to text.

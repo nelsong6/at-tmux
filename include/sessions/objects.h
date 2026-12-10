@@ -85,8 +85,7 @@ uint64_t sessions_objects_environment_number(const struct sessions_core *core);
 #define SESSIONS_TIMER_SESSION_LOCK 4
 // A pane whose respawn couldn't start closes as a real exit would (spawn_pane_died).
 #define SESSIONS_TIMER_PANE_DIED 5
-// A resident menu's input sent at the end of the turn (job_resident_flush): n is the job.
-#define SESSIONS_TIMER_JOB_FLUSH 6
+// 6 was a resident menu's input sent at the end of the turn: a menu's input now goes typed, at once.
 // A tab's view offset worked out again once its cursor stopped moving (screen_write_offset_timer):
 // n is the tab. The reactor's own number for it, which the UI's timers share.
 #define SESSIONS_TIMER_TAB_OFFSET 26

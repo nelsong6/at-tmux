@@ -10,56 +10,100 @@
 #include "sessions/core.h"
 #include "sessions/environment.h"
 #include "sessions/objects.h"
+#include "sessions/registry.h"
+#include "sessions/resident.h"
 #include "sessions/server.h"
 #include "sessions/spawn.h"
 #include "sessions/world_shell.h"
 
-// A resident's menus (resident.c): roles' popup provider, which never routes through a job, so
-// these start none and the rest are never reached (the Rust's needs answered so).
+// A resident's menus go through the provider that runs them (resident.h), nullptr for none.
+static struct sessions_popup_provider *job_provider(const struct sessions_core *core) {
+    return core->registry->popup_provider;
+}
+
+// A message (taken) for a menu the provider opened.
+static void job_resident_send(struct sessions_core *core, struct lang_to_resident *message) {
+    struct sessions_popup_provider *p = job_provider(core);
+    if (p == nullptr) {
+        lang_free(core->a, &lang_to_resident_desc, message);
+        return;
+    }
+    p->send(core, p->self, message);
+}
+
+// A menu's start: its number the job's, the rows copied.
 static bool job_resident_menu_start(struct sessions_core *core, str program, const str *argv, size_t argc,
-                                    const str *cwd, uint32_t sx, uint32_t sy, str stdin_bytes, uint32_t job,
-                                    uint64_t *menu) {
-    (void)core;
-    (void)program;
-    (void)argv;
-    (void)argc;
-    (void)cwd;
-    (void)sx;
-    (void)sy;
-    (void)stdin_bytes;
-    (void)job;
-    (void)menu;
-    return false;
+                                    const str *cwd, uint32_t sx, uint32_t sy, const struct lang_row *rows,
+                                    size_t row_count, uint32_t job) {
+    struct sessions_popup_provider *p = job_provider(core);
+    if (p == nullptr) {
+        return false;
+    }
+    struct allocator *a = core->a;
+    struct lang_menu_start *start = lang_new(a, &lang_menu_start_desc);
+    start->menu = job;
+    start->cols = sx;
+    start->rows = sy;
+    for (size_t i = 0; i < argc; i++) {
+        lang_strs_push(a, &start->args, argv[i]);
+    }
+    for (size_t i = 0; i < row_count; i++) {
+        const struct lang_row *from = &rows[i];
+        struct lang_row *to = lang_list_push(a, &lang_row_desc, &start->items);
+        to->depth = from->depth;
+        to->id = from->id;
+        to->name = lang_str_copy(a, from->name);
+        to->description = lang_str_copy(a, from->description);
+        to->hint = lang_str_copy(a, from->hint);
+        for (size_t t = 0; t < from->tags.len; t++) {
+            lang_strs_push(a, &to->tags, from->tags.items[t]);
+        }
+    }
+    if (cwd != nullptr) {
+        start->working_directory = lang_str_copy(a, *cwd);
+    }
+    return p->start(core, p->self, program, start);
 }
 
-static void job_resident_menu_input(struct sessions_core *core, uint64_t menu, str data) {
-    (void)core;
-    (void)menu;
-    (void)data;
+static void job_resident_menu_resize(struct sessions_core *core, struct sessions_job *job, uint32_t sx, uint32_t sy) {
+    // Told only when it differs from the size last sent (resident_resize).
+    if (job->menu_ended || (job->menu_sx == sx && job->menu_sy == sy)) {
+        return;
+    }
+    job->menu_sx = sx;
+    job->menu_sy = sy;
+    struct lang_menu_resize *r = lang_new(core->a, &lang_menu_resize_desc);
+    r->menu = job->id;
+    r->size = lang_new(core->a, &lang_resize_desc);
+    r->size->cols = sx;
+    r->size->rows = sy;
+    struct lang_to_resident *m = lang_new(core->a, &lang_to_resident_desc);
+    lang_to_resident_set_resize(m, r);
+    job_resident_send(core, m);
 }
 
-static void job_resident_menu_resize(struct sessions_core *core, uint64_t menu, uint32_t sx, uint32_t sy) {
-    (void)core;
-    (void)menu;
-    (void)sx;
-    (void)sy;
+// The popup is going: the menu is closed unless it has ended (resident_close).
+static void job_resident_menu_stop(struct sessions_core *core, const struct sessions_job *job) {
+    if (job->menu_ended) {
+        return;
+    }
+    struct lang_menu_close *c = lang_new(core->a, &lang_menu_close_desc);
+    c->menu = job->id;
+    struct lang_to_resident *m = lang_new(core->a, &lang_to_resident_desc);
+    lang_to_resident_set_close(m, c);
+    job_resident_send(core, m);
 }
 
-static void job_resident_menu_stop(struct sessions_core *core, uint64_t menu) {
-    (void)core;
-    (void)menu;
-}
-
-static void job_resident_menu_set_pane(struct sessions_core *core, uint64_t menu, uint32_t id_plus_one) {
-    (void)core;
-    (void)menu;
-    (void)id_plus_one;
+static void job_resident_menu_set_pane(struct sessions_core *core, uint32_t job, uint32_t id_plus_one) {
+    struct sessions_popup_provider *p = job_provider(core);
+    if (p != nullptr) {
+        p->set_pane(core, p->self, job, id_plus_one);
+    }
 }
 
 static uint32_t job_resident_menu_over(const struct sessions_core *core, uint32_t job) {
-    (void)core;
-    (void)job;
-    return 0;
+    struct sessions_popup_provider *p = job_provider(core);
+    return p == nullptr ? 0 : p->over(core, p->self, job);
 }
 
 struct sessions_jobs *sessions_jobs_new(struct allocator *a) {
@@ -84,7 +128,8 @@ static void job_destroy(struct sessions_job *job) {
     buf_drop(&job->cmd);
     buf_drop(&job->tty);
     buf_drop(&job->input);
-    buf_drop(&job->menu_output);
+    buf_drop(&job->recorded);
+    lang_free(job->a, &lang_picker_answer_desc, job->pick);
     ALLOC_DROP(a, job, 1);
 }
 
@@ -123,7 +168,7 @@ static struct sessions_job *job_insert(struct sessions_core *core, uint32_t id, 
     buf_init(&job->cmd, core->a);
     buf_init(&job->tty, core->a);
     buf_init(&job->input, core->a);
-    buf_init(&job->menu_output, core->a);
+    buf_init(&job->recorded, core->a);
     if (cb != nullptr) {
         job->cb = *cb;
     }
@@ -291,34 +336,33 @@ bool sessions_job_start_kept(struct sessions_core *core, const str *argv, size_t
 
 bool sessions_job_run_resident(struct sessions_core *core, str program, const str *argv, size_t argc,
                                const str *cwd, const struct sessions_job_callbacks *cb, uint32_t sx, uint32_t sy,
-                               str stdin_bytes, uint32_t *id_out) {
+                               const struct lang_row *rows, size_t row_count, uint32_t *id_out) {
     uint32_t id = job_next_id(core);
-    uint64_t menu;
-    if (!job_resident_menu_start(core, program, argv, argc, cwd, sx, sy, stdin_bytes, id, &menu)) {
+    if (!job_resident_menu_start(core, program, argv, argc, cwd, sx, sy, rows, row_count, id)) {
         job_free_data(core, cb);
         return false;
     }
     struct sessions_job *job = job_insert(core, id, SESSIONS_JOB_NOWAIT, cb);
     sessions_stringify_argv(argv, argc, &job->cmd);
     job->has_menu = true;
-    job->menu = menu;
+    job->menu_sx = sx;
+    job->menu_sy = sy;
     sessions_log_debug("run job %u: %.*s, menu in %.*s", id, (int)job->cmd.len, job->cmd.ptr, (int)program.len,
                        program.ptr);
     *id_out = id;
     return true;
 }
 
-void sessions_job_resident_flush(struct sessions_core *core, uint32_t id) {
-    struct sessions_job *job = sessions_job_get(core, id);
-    if (job == nullptr) {
+void sessions_job_resident_input(struct sessions_core *core, uint32_t id, struct lang_menu_input *input) {
+    const struct sessions_job *job = sessions_job_get(core, id);
+    if (job == nullptr || !job->has_menu || job->menu_ended) {
+        lang_free(core->a, &lang_menu_input_desc, input);
         return;
     }
-    struct buf data = job->menu_output;
-    buf_init(&job->menu_output, core->a);
-    if (job->has_menu) {
-        job_resident_menu_input(core, job->menu, buf_str(&data));
-    }
-    buf_drop(&data);
+    input->menu = id;
+    struct lang_to_resident *m = lang_new(core->a, &lang_to_resident_desc);
+    lang_to_resident_set_input(m, input);
+    job_resident_send(core, m);
 }
 
 // Runs a job's update (true) or complete callback.
@@ -333,25 +377,45 @@ static void job_call(struct sessions_core *core, uint32_t id, bool update) {
     }
 }
 
-void sessions_job_resident_output(struct sessions_core *core, uint32_t id, str data) {
-    struct sessions_job *job = sessions_job_get(core, id);
-    if (job == nullptr) {
+void sessions_job_resident_draw(struct sessions_core *core, uint32_t id, const struct lang_draw *draw) {
+    const struct sessions_job *job = sessions_job_get(core, id);
+    if (job == nullptr || !job->has_menu || job->menu_ended) {
+        sessions_log_debug("resident drew for menu %u, not open", id);
         return;
     }
-    buf_put(&job->input, data);
-    job_call(core, id, true);
+    if (job->cb.draw != nullptr) {
+        job->cb.draw(core, id, draw, job->cb.data);
+    }
 }
 
-void sessions_job_resident_exited(struct sessions_core *core, uint32_t id, int32_t status) {
+void sessions_job_resident_exited(struct sessions_core *core, uint32_t id, struct lang_menu_exit *exit) {
     struct sessions_job *job = sessions_job_get(core, id);
-    if (job == nullptr) {
+    if (job == nullptr || !job->has_menu || job->menu_ended) {
+        lang_free(core->a, &lang_menu_exit_desc, exit);
         return;
     }
-    sessions_log_debug("job died %u: %.*s", id, (int)job->cmd.len, job->cmd.ptr);
+    sessions_log_debug("job died %u: %.*s, menu exit %d", id, (int)job->cmd.len, job->cmd.ptr, exit->code);
+    // Ended: nothing more goes to it, its close neither.
+    job->menu_ended = true;
     job->has_status = true;
-    job->status = (struct platform_exit_status){.kind = platform_exit_code, .code = status};
+    job->status = (struct platform_exit_status){.kind = platform_exit_code, .code = exit->code};
+    buf_put(&job->input, exit->output);
+    lang_free(core->a, &lang_picker_answer_desc, job->pick);
+    job->pick = exit->pick;
+    exit->pick = nullptr;
+    lang_free(core->a, &lang_menu_exit_desc, exit);
     job_call(core, id, false);
     sessions_job_free(core, id);
+}
+
+struct lang_picker_answer *sessions_job_resident_take_pick(struct sessions_core *core, uint32_t id) {
+    struct sessions_job *job = sessions_job_get(core, id);
+    if (job == nullptr) {
+        return nullptr;
+    }
+    struct lang_picker_answer *pick = job->pick;
+    job->pick = nullptr;
+    return pick;
 }
 
 bool sessions_job_is_resident(const struct sessions_core *core, uint32_t id) {
@@ -393,9 +457,8 @@ void sessions_job_free(struct sessions_core *core, uint32_t id) {
     }
     sessions_log_debug("free job %u: %.*s", id, (int)job->cmd.len, job->cmd.ptr);
     if (job->has_menu) {
-        job_resident_menu_stop(core, job->menu);
+        job_resident_menu_stop(core, job);
     }
-    sessions_objects_disarm(core, SESSIONS_TIMER_JOB_FLUSH, id);
     if (job->has_process && job->has_pid) {
         platform_job_kill(job->process.job);
     }
@@ -411,7 +474,7 @@ void sessions_job_resize(struct sessions_core *core, uint32_t id, uint32_t sx, u
         return;
     }
     if (job->has_menu) {
-        job_resident_menu_resize(core, job->menu, sx, sy);
+        job_resident_menu_resize(core, job, sx, sy);
         return;
     }
     if ((job->flags & SESSIONS_JOB_PTY) == 0) {
@@ -451,12 +514,12 @@ void sessions_job_write(struct sessions_core *core, uint32_t id, str data) {
     if (job == nullptr) {
         return;
     }
+    if (job->recording) {
+        buf_put(&job->recorded, data);
+        return;
+    }
     if (job->has_menu) {
-        bool first = job->menu_output.len == 0;
-        buf_put(&job->menu_output, data);
-        if (first && data.len != 0) {
-            sessions_objects_arm(core, SESSIONS_TIMER_JOB_FLUSH, id, 0);
-        }
+        sessions_log_debug("job %u: %zu bytes for a resident's menu, which takes typed input", id, data.len);
         return;
     }
     if (job->pty != nullptr) {
@@ -525,8 +588,8 @@ void sessions_job_set_pane(struct sessions_core *core, uint32_t id, uint32_t id_
         return;
     }
     job->over_pane = id_plus_one;
-    if (job->has_menu) {
-        job_resident_menu_set_pane(core, job->menu, id_plus_one);
+    if (job->has_menu && !job->menu_ended) {
+        job_resident_menu_set_pane(core, id, id_plus_one);
     }
 }
 
@@ -696,12 +759,11 @@ void sessions_job_summary(const struct sessions_core *core, bool blank, struct b
 uint32_t sessions_job_insert_recording(struct sessions_core *core) {
     uint32_t id = job_next_id(core);
     struct sessions_job *job = job_insert(core, id, SESSIONS_JOB_NOWAIT, nullptr);
-    job->has_menu = true;
-    job->menu = 0;
+    job->recording = true;
     return id;
 }
 
 str sessions_job_recorded(const struct sessions_core *core, uint32_t id) {
     const struct sessions_job *job = sessions_job_get(core, id);
-    return job == nullptr ? STR("") : buf_str(&job->menu_output);
+    return job == nullptr ? STR("") : buf_str(&job->recorded);
 }
