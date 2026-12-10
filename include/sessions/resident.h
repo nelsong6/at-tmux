@@ -3,8 +3,11 @@
 // resident.proto: ToResident to the program (a menu's start, its input, a new size, its close),
 // FromResident back (the cells a menu drew, its end). No terminal bytes cross either way.
 //
-// The popup provider is the piece that keeps residents running and carries their messages (roles'
-// resident.c, for any program's resident); it registers here. This side numbers each menu by its
+// The popup provider is the piece that runs residents' menus and carries their messages; it
+// registers here. The core's own (menu_channel.c), registered as the core is made, sends a popup's
+// menu to the app in the one process that opened a menu channel (lang_channel_menu) for that
+// program: the app named for it. roles' resident.c, a resident program for any program, replaces
+// it where it registers. This side numbers each menu by its
 // popup's job (MenuStart.menu), sends the popup's keys, clicks and pastes typed, draws a menu's
 // cells into its popup, and gives its end, pick and output to whoever opened the popup. The keys,
 // clicks and cells cross as any typed program's do (typed.h).
@@ -47,5 +50,12 @@ void sessions_resident_answer(struct sessions_core *core, struct lang_from_resid
 // A menu whose resident ended or was lost: text is drawn in its popup, a line a row from the top,
 // and the menu ends with code 1.
 void sessions_resident_lost(struct sessions_core *core, uint32_t menu, str text);
+
+// The core's own provider and the handler of menu channels (menu_channel.c), as the core is made.
+void sessions_menu_channels_register(struct sessions_core *core);
+// The pane the last menu of a menu channel on World world (lang_envelope_world's number) was over,
+// into *pane: what a program the menu's app starts for a pick answers as, once the menu has
+// closed. False for none.
+bool sessions_menu_over(const struct sessions_core *core, uint64_t world, uint32_t *pane);
 
 #endif
