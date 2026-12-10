@@ -747,6 +747,9 @@ void sessions_server_handle(struct sessions_core *core, struct platform_input *i
         server_signal(core, platform_input_signal_number(in));
         break;
     case platform_input_wake:
+    // Only the world's shell's programs are stopped (platform_shell_start); the core starts none
+    // through it yet.
+    case platform_input_stopped:
         break;
     }
     platform_input_free(in);
