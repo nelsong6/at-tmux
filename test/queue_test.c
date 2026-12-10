@@ -202,6 +202,46 @@ TEST(a_waiting_item_holds_its_queue_until_continued) {
     sessions_core_drop(core);
 }
 
+// What a waiting item is told before it is continued reaches whoever asked: a tool its answer, a
+// person its lines.
+TEST(a_waiting_item_s_answer_and_lines_are_delivered_once_continued) {
+    struct sessions_core *core = world_core();
+    struct sessions_origin tool = {.has_answer = true, .answer = 1};
+    append(core, &tool, (const char *const[]){"wait"}, 1);
+    sessions_queue_run(core);
+    (void)ran_is("");
+    uint64_t id = sessions_queue_id_at(core, nullptr, 0);
+    struct sessions_item *waiting = sessions_queue_find(core, id);
+    CHECK(waiting != nullptr);
+    struct lang_answer *told = lang_new(core->a, &lang_answer_desc);
+    struct lang_output *o = lang_new(core->a, &lang_output_desc);
+    lang_strs_push(core->a, &o->lines, STR("told"));
+    lang_answer_set_output(told, o);
+    sessions_item_answer(waiting, told);
+    sessions_queue_continue(core, id);
+    sessions_queue_run(core);
+    const struct sessions_queue *q = core->queue;
+    CHECK_EQ(q->nanswered, 1);
+    CHECK(q->answered[0].answer->answer_case == lang_answer_is_output);
+    CHECK_STR_EQ(lang_answer_get_output(q->answered[0].answer)->lines.items[0], STR("told"));
+
+    struct sessions_origin person = {0};
+    append(core, &person, (const char *const[]){"wait"}, 1);
+    sessions_queue_run(core);
+    (void)ran_is("");
+    id = sessions_queue_id_at(core, nullptr, 0);
+    waiting = sessions_queue_find(core, id);
+    CHECK(waiting != nullptr);
+    sessions_item_print(waiting, STR("ended"));
+    sessions_queue_continue(core, id);
+    sessions_queue_run(core);
+    // No outlet: a person's line waits for one.
+    CHECK_EQ(q->nundelivered, 1);
+    CHECK_STR_EQ(buf_str(&q->undelivered[0].text), STR("ended"));
+    CHECK(sessions_queue_is_empty(core, nullptr));
+    sessions_core_drop(core);
+}
+
 TEST(a_command_moves_the_current_target_for_those_after_it) {
     struct sessions_core *core = world_core();
     struct sessions_origin o = {0};
