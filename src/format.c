@@ -1183,6 +1183,9 @@ void sessions_format_tree_expand_time(const struct sessions_format_tree *ft, str
 // (the Rust made the result valid UTF-8, a bad byte becoming U+FFFD).
 static void format_expand1(const struct sessions_format_tree *ft, struct format_state *es, str fmt,
                            struct buf *out) {
+    if (es->loop == 0 && ft->core->registry != nullptr && ft->core->registry->format_expanding != nullptr) {
+        ft->core->registry->format_expanding(fmt);
+    }
     if (fmt.len == 0) {
         return;
     }
