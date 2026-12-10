@@ -85,6 +85,12 @@ struct sessions_pane {
     bool native_running;
     bool has_native_client;
     uint32_t native_client;
+    // Or its program is an app in the one process, on a channel (lang_channel_pane): the core's
+    // outlet to it, and the channel's World and id, or nullptr. A pane has a connection or a
+    // channel, never both.
+    struct lang_outlet *native_outlet;
+    uint64_t native_world;
+    uint32_t native_channel;
     // Its program has set a title, and the pane's own is on the title stack.
     bool native_title_set;
     // The pictures its program stored, until it ends.

@@ -88,6 +88,7 @@ void sessions_pane_free(struct sessions_core *core, struct sessions_pane *p) {
     }
     vt_kitty_state_drop(&p->kitty);
     sessions_native_images_drop(a, &p->native_images);
+    lang_outlet_free(p->native_outlet);
     vt_screen_drop(&p->base);
     if (p->held != nullptr) {
         vt_screen_drop(p->held);
@@ -327,7 +328,7 @@ void sessions_pane_send_resize(struct sessions_core *core, uint32_t pane, uint32
     const struct sessions_tab *t = sessions_core_tab(core, p->tab);
     uint32_t xp = t == nullptr ? 0 : t->xpixel;
     uint32_t yp = t == nullptr ? 0 : t->ypixel;
-    if (p->native && p->native_running) {
+    if (p->native && (p->native_running || p->native_outlet != nullptr)) {
         sessions_native_resize(core, pane, sx, sy, xp, yp);
         return;
     }

@@ -6,6 +6,7 @@
 
 #include "command_world.h"
 #include "sessions/client.h"
+#include "sessions/door.h"
 #include "sessions/environment.h"
 #include "vt/grid.h"
 #include "vt/image.h"
@@ -640,4 +641,132 @@ TEST(a_native_panes_program_runs_with_no_terminal_and_its_end_is_the_panes) {
 #ifdef _WIN32
     platform_jobs_finish();
 #endif
+}
+
+// --- An app in the one process, on its channel ---------------------------------------------------
+
+// The app's next record from the core, already sent (none waits): nullptr once the channel ended.
+static struct lang_to_pane *app_hears(struct lang_channel *ch) {
+    void *got = nullptr;
+    return lang_channel_recv(ch, &got) ? got : nullptr;
+}
+
+// The app's channel, opened and run through the door: the core's first answer is taken.
+static struct lang_channel *app_opens(struct sessions_core *core, struct lang_world *w, struct lang_to_pane **answer) {
+    struct lang_channel *ch = nullptr;
+    struct lang_world_error werr;
+    EXPECT(lang_world_channel(w, lang_channel_pane, &ch, &werr) == status_ok);
+    sessions_door_run(core);
+    *answer = app_hears(ch);
+    return ch;
+}
+
+static const struct lang_app_caller in_pane_0 = {.has_pane = true, .pane = 0};
+
+TEST(a_native_app_in_process_draws_its_pane_and_is_sent_input_on_its_channel) {
+    struct sessions_core *core = native_world();
+    struct allocator *a = core->a;
+    struct lang_world *w;
+    struct lang_world_error werr;
+    CHECK(lang_world_in_process(a, sessions_door(core), &in_pane_0, &w, &werr) == status_ok);
+
+    // Its channel opened: its pane and size come back, and it is the pane's program.
+    struct lang_to_pane *to = nullptr;
+    struct lang_channel *ch = app_opens(core, w, &to);
+    const struct lang_pane_started *started = to == nullptr ? nullptr : lang_to_pane_get_started(to);
+    CHECK(started != nullptr);
+    if (started != nullptr) {
+        EXPECT_EQ(started->pane, 0U);
+        EXPECT_EQ(started->size->cols, 40U);
+        EXPECT_EQ(started->size->rows, 24U);
+    }
+    lang_free(a, &lang_to_pane_desc, to);
+    CHECK(sessions_core_pane(core, 0)->native_outlet != nullptr);
+
+    // A record: its title.
+    struct lang_title title = {.text = STR("building")};
+    struct lang_from_pane m = {0};
+    lang_from_pane_set_title(&m, &title);
+    CHECK(lang_channel_send(ch, &m));
+    // Frames published one over another: the core draws the latest.
+    struct lang_from_pane *frame = lang_new(a, &lang_from_pane_desc);
+    struct lang_draw *d = lang_new(a, &lang_draw_desc);
+    run_of(a, d, 2, 1, "first");
+    lang_from_pane_set_draw(frame, d);
+    CHECK(lang_channel_publish(ch, frame));
+    frame = lang_new(a, &lang_from_pane_desc);
+    d = lang_new(a, &lang_draw_desc);
+    run_of(a, d, 2, 1, "hello");
+    lang_from_pane_set_draw(frame, d);
+    CHECK(lang_channel_publish(ch, frame));
+    sessions_door_run(core);
+    CHECK_STR_EQ(buf_str(&sessions_core_pane(core, 0)->base.title), STR("building"));
+    struct buf row;
+    buf_init(&row, a);
+    row_text(&sessions_core_pane(core, 0)->base, 1, &row);
+    EXPECT(str_starts_with(buf_str(&row), STR("  hello")));
+
+    // A key and a size go to it on its channel.
+    sessions_native_key(core, 0, 'a');
+    to = app_hears(ch);
+    const struct lang_key *key = to == nullptr ? nullptr : lang_to_pane_get_key(to);
+    const str *text = key == nullptr ? nullptr : lang_key_get_text(key);
+    CHECK(text != nullptr);
+    if (text != nullptr) {
+        CHECK_STR_EQ(*text, STR("a"));
+    }
+    lang_free(a, &lang_to_pane_desc, to);
+    sessions_native_resize(core, 0, 30, 10, 8, 16);
+    to = app_hears(ch);
+    const struct lang_resize *size = to == nullptr ? nullptr : lang_to_pane_get_resize(to);
+    CHECK(size != nullptr);
+    if (size != nullptr) {
+        EXPECT_EQ(size->cols, 30U);
+        EXPECT_EQ(size->rows, 10U);
+    }
+    lang_free(a, &lang_to_pane_desc, to);
+
+    // It closes its channel: the pane stays as it was drawn.
+    lang_channel_free(ch);
+    sessions_door_run(core);
+    CHECK(sessions_core_pane(core, 0)->native_outlet == nullptr);
+    row_text(&sessions_core_pane(core, 0)->base, 1, &row);
+    EXPECT(str_starts_with(buf_str(&row), STR("  hello")));
+
+    // Opened again, its pane's end ends it: the app's recv ends.
+    ch = app_opens(core, w, &to);
+    CHECK(to != nullptr && lang_to_pane_get_started(to) != nullptr);
+    lang_free(a, &lang_to_pane_desc, to);
+    sessions_native_stop(core, sessions_core_pane(core, 0), false);
+    CHECK(sessions_core_pane(core, 0)->native_outlet == nullptr);
+    CHECK(app_hears(ch) == nullptr);
+    lang_channel_free(ch);
+    sessions_door_run(core);
+
+    buf_drop(&row);
+    lang_world_free(w);
+    sessions_core_drop(core);
+}
+
+// An app in no pane, or in a pane that isn't native, is refused, and its channel ended.
+TEST(an_app_whose_pane_isnt_native_is_refused_on_its_channel) {
+    struct sessions_core *core = native_world();
+    struct allocator *a = core->a;
+    sessions_core_pane(core, 0)->native = false;
+    for (int i = 0; i < 2; i++) {
+        struct lang_world *w;
+        struct lang_world_error werr;
+        CHECK(lang_world_in_process(a, sessions_door(core), i == 0 ? &in_pane_0 : nullptr, &w, &werr) == status_ok);
+        struct lang_to_pane *to = nullptr;
+        struct lang_channel *ch = app_opens(core, w, &to);
+        const struct lang_pane_refused *refused = to == nullptr ? nullptr : lang_to_pane_get_refused(to);
+        CHECK(refused != nullptr && refused->message.len != 0);
+        lang_free(a, &lang_to_pane_desc, to);
+        CHECK(app_hears(ch) == nullptr);
+        CHECK(sessions_core_pane(core, 0)->native_outlet == nullptr);
+        lang_channel_free(ch);
+        sessions_door_run(core);
+        lang_world_free(w);
+    }
+    sessions_core_drop(core);
 }

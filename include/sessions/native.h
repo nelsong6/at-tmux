@@ -7,6 +7,13 @@
 // pane's process (sessions_native_identify) and answers with PaneStarted, else PaneRefused (the
 // program then draws with escape codes, as it would in any pane).
 //
+// In the one process (ORD-565), the program is an app whose World opens a channel of kind
+// lang_channel_pane through the core's door: the channel is its pane's when the app's pane (the
+// World's caller) is a native pane, and is answered with PaneStarted, else PaneRefused and ended.
+// Its records are taken as a connection's frames are, its Draws are frames it publishes (the core
+// draws the latest), and keys, clicks, pastes, sizes and the focus go to it on the channel, copied
+// into the app's heap.
+//
 // What it draws (roles.proto's Draw, written by typed.h as a resident's menu is), its title, mouse
 // mode, clipboard and bell land on the pane as a program's escape codes would; the person's keys,
 // clicks, pastes, the pane's size and focus go to it typed. Its process's end is the pane's end, as

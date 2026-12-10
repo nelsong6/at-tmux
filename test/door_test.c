@@ -152,6 +152,8 @@ static void window_channel(struct sessions_core *core, struct lang_envelope *e) 
     case lang_channel_closed:
         window_closed = true;
         break;
+    case lang_channel_frame:
+        break;
     }
     lang_envelope_free(e);
 }
@@ -206,7 +208,8 @@ TEST(a_channel_no_piece_handles) {
     struct lang_world_error werr;
     CHECK(lang_world_in_process(a, sessions_door(core), nullptr, &w, &werr) == status_ok);
     struct lang_channel *ch = nullptr;
-    CHECK(lang_world_channel(w, lang_channel_pane, &ch, &werr) == status_ok);
+    // The window's: its handler is ix/window's, and native panes handle the pane's.
+    CHECK(lang_world_channel(w, lang_channel_window, &ch, &werr) == status_ok);
     loop_woken(core);
     sessions_door_run(core);
     void *got = nullptr;

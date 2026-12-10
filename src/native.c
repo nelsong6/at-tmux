@@ -52,14 +52,35 @@ static void native_send_to(struct sessions_core *core, uint32_t client, struct l
     buf_drop(&payload);
 }
 
-// Sends a native pane's program a ToPane (taken): nothing while it has no connection.
+// Sends an app's channel a ToPane (taken, from the core's heap): a copy goes into the app's.
+static void native_send_out(struct sessions_core *core, struct lang_outlet *o, struct lang_to_pane *to) {
+    (void)lang_outlet_send(o, lang_copy(lang_outlet_allocator(o), &lang_to_pane_desc, to));
+    lang_free(core->a, &lang_to_pane_desc, to);
+}
+
+// Sends a native pane's program a ToPane (taken): nothing while it has no connection or channel.
 static void native_send(struct sessions_core *core, uint32_t pane, struct lang_to_pane *to) {
     const struct sessions_pane *p = sessions_core_pane(core, pane);
+    if (p != nullptr && p->native && p->native_outlet != nullptr) {
+        native_send_out(core, p->native_outlet, to);
+        return;
+    }
     if (p == nullptr || !p->native || !p->has_native_client) {
         lang_free(core->a, &lang_to_pane_desc, to);
         return;
     }
     native_send_to(core, p->native_client, to);
+}
+
+// The pane lets go of its app's channel, ending it: the app's recv ends once it has read what was
+// sent. Nothing when it has none.
+static void native_end_channel(struct sessions_pane *p) {
+    if (p->native_outlet == nullptr) {
+        return;
+    }
+    lang_outlet_end(p->native_outlet);
+    lang_outlet_free(p->native_outlet);
+    p->native_outlet = nullptr;
 }
 
 // Ends a connection once what was sent has gone.
@@ -127,6 +148,7 @@ static void native_up(struct sessions_core *core, uint32_t client, const struct 
     if (p->has_native_client && p->native_client != client) {
         native_hang_up(core, p->native_client);
     }
+    native_end_channel(p);
     p->has_native_client = true;
     p->native_client = client;
     sessions_log_debug("native: %%%u's program (pid %u) is connection %u", pane, pid, client);
@@ -285,6 +307,95 @@ static bool native_connection(struct sessions_core *core, uint32_t client, uint3
     return true;
 }
 
+// --- Its channel, in the one process ------------------------------------------------------------
+
+// The native pane whose channel e's is, or nullptr: the app's own pane, holding that channel.
+static struct sessions_pane *native_of_channel(struct sessions_core *core, const struct lang_envelope *e) {
+    const struct lang_app_caller *caller = lang_envelope_caller(e);
+    struct sessions_pane *p = caller->has_pane ? sessions_core_pane(core, caller->pane) : nullptr;
+    if (p == nullptr || p->native_outlet == nullptr || p->native_world != lang_envelope_world(e) ||
+        p->native_channel != lang_envelope_id(e)) {
+        return nullptr;
+    }
+    return p;
+}
+
+// An app opened a pane channel: its pane takes it if it is a native pane (a connection or channel
+// it had before is let go) and tells it its pane and size; else it is refused and ended.
+static void native_opened(struct sessions_core *core, struct lang_envelope *e) {
+    struct lang_outlet *o = lang_envelope_outlet(e);
+    const struct lang_app_caller *caller = lang_envelope_caller(e);
+    struct sessions_pane *p = caller->has_pane ? sessions_core_pane(core, caller->pane) : nullptr;
+    if (p == nullptr || !p->native) {
+        str why = caller->has_pane ? STR("the app's pane isn't a native pane") : STR("the app is in no pane");
+        sessions_log_debug("native: channel %u of world %llu refused: %.*s", lang_envelope_id(e),
+                           (unsigned long long)lang_envelope_world(e), (int)why.len, why.ptr);
+        struct lang_pane_refused *refused = lang_new(core->a, &lang_pane_refused_desc);
+        refused->message = lang_str_copy(core->a, why);
+        struct lang_to_pane *to = lang_new(core->a, &lang_to_pane_desc);
+        lang_to_pane_set_refused(to, refused);
+        native_send_out(core, o, to);
+        lang_outlet_end(o);
+        lang_outlet_free(o);
+        return;
+    }
+    if (p->has_native_client) {
+        p->has_native_client = false;
+        native_hang_up(core, p->native_client);
+    }
+    native_end_channel(p);
+    p->native_outlet = o;
+    p->native_world = lang_envelope_world(e);
+    p->native_channel = lang_envelope_id(e);
+    sessions_log_debug("native: %%%u's program is channel %u of world %llu", p->id, p->native_channel,
+                       (unsigned long long)p->native_world);
+    struct lang_pane_started *started = lang_new(core->a, &lang_pane_started_desc);
+    started->pane = p->id;
+    started->size = native_size(core, p);
+    struct lang_to_pane *to = lang_new(core->a, &lang_to_pane_desc);
+    lang_to_pane_set_started(to, started);
+    native_send_out(core, o, to);
+}
+
+// A pane channel's envelope (the registry's channel handler, on the loop).
+static void native_channel(struct sessions_core *core, struct lang_envelope *e) {
+    switch (lang_envelope_step(e)) {
+    case lang_channel_opened:
+        native_opened(core, e);
+        break;
+    case lang_channel_record: {
+        const struct sessions_pane *p = native_of_channel(core, e);
+        const struct lang_from_pane *from = lang_envelope_record(e);
+        // Its PaneUp was its opening, answered then.
+        if (p != nullptr && from != nullptr && lang_from_pane_get_up(from) == nullptr) {
+            native_take(core, p->id, from);
+        }
+        break;
+    }
+    case lang_channel_frame: {
+        // The latest frame it published, drawn whole; one not taken yet comes at a later envelope.
+        struct lang_from_pane *frame = lang_envelope_take_frame(e);
+        const struct sessions_pane *p = native_of_channel(core, e);
+        if (p != nullptr && frame != nullptr) {
+            native_take(core, p->id, frame);
+        }
+        lang_free(lang_envelope_allocator(e), &lang_from_pane_desc, frame);
+        break;
+    }
+    case lang_channel_closed: {
+        // As a connection gone: the pane stays as it was drawn.
+        struct sessions_pane *p = native_of_channel(core, e);
+        if (p != nullptr) {
+            sessions_log_debug("native: %%%u's channel %u closed", p->id, p->native_channel);
+            lang_outlet_free(p->native_outlet);
+            p->native_outlet = nullptr;
+        }
+        break;
+    }
+    }
+    lang_envelope_free(e);
+}
+
 // A connection gone: its pane stays as it was drawn, waiting for its program to dial again.
 static void native_listen(struct sessions_core *core, const struct sessions_event *e, void *data) {
     (void)data;
@@ -305,6 +416,10 @@ void sessions_native_register(struct sessions_core *core) {
                                                      .handler = native_connection,
                                                  });
     sessions_registry_listen(core->registry, (struct sessions_listener){native_listen, nullptr});
+    sessions_registry_channel(core->registry, (struct sessions_registry_channel){
+                                                  .kind = lang_channel_pane,
+                                                  .envelope = native_channel,
+                                              });
 }
 
 // --- Its program ---------------------------------------------------------------------------------
@@ -350,6 +465,7 @@ void sessions_native_stop(struct sessions_core *core, struct sessions_pane *p, b
         p->has_native_client = false;
         native_hang_up(core, p->native_client);
     }
+    native_end_channel(p);
 }
 
 // --- What the person does ------------------------------------------------------------------------
