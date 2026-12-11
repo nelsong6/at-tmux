@@ -203,8 +203,19 @@ static void popup_send_input(struct sessions_core *core, const struct sessions_p
     }
 }
 
-// Sends the program pasted text: a resident's menu as a paste, any other as bytes.
+// The floating pane a popup's app runs in (ORD-856); false for a program on a terminal or a
+// resident's menu.
+static bool popup_floating(const struct sessions_core *core, const struct sessions_popup *pd, uint32_t *pane) {
+    return pd->has_job && sessions_job_floating(core, pd->job, pane);
+}
+
+// Sends the program pasted text: a resident's menu or an app as a paste, any other as bytes.
 static void popup_send_paste(struct sessions_core *core, const struct sessions_popup *pd, str text) {
+    uint32_t floating;
+    if (popup_floating(core, pd, &floating)) {
+        sessions_native_paste(core, floating, text);
+        return;
+    }
     if (!pd->resident) {
         popup_send(core, pd, text);
         return;
@@ -366,6 +377,34 @@ static void popup_open_menu(struct sessions_core *core, struct sessions_popup *p
     pd->has_md = sessions_menu_prepare(core, pd->client, &pd->md, &menu, 0, 0, x, m->y, VT_BOX_LINES_DEFAULT);
 }
 
+// A popup's app made into a pane: its floating pane joins the layout beside the active pane, in
+// the cell lc of tab t, with the popup's screen, and floats no more.
+static bool popup_floating_to_pane(struct sessions_core *core, struct sessions_popup *pd, uint32_t t,
+                                   sessions_cell_id lc) {
+    uint32_t pane;
+    if (!sessions_job_floating_release(core, pd->job, &pane)) {
+        return false;
+    }
+    sessions_tab_adopt_pane(core, t, pane, nullptr, 0);
+    sessions_layout_assign_pane(core, t, lc, pane, false);
+    struct sessions_pane *p = sessions_core_pane(core, pane);
+    vt_screen_set_title(&pd->screen, buf_str(&p->base.title));
+    vt_screen_drop(&p->base);
+    p->base = pd->screen;
+    vt_screen_init(&pd->screen, pd->a, 1, 1, 0);
+    vt_screen_resize(&p->base, p->sx, p->sy, true);
+    sessions_native_resize(core, pane, p->sx, p->sy, 0, 0);
+    buf_clear(&p->shell);
+    buf_put(&p->shell, STR(SESSIONS_SHELL_ROLE));
+    p->has_shell = true;
+    sessions_tab_set_active_pane(core, t, pane, true);
+    p = sessions_core_pane(core, pane);
+    if (p != nullptr) {
+        p->flags |= SESSIONS_PANE_CHANGED;
+    }
+    return true;
+}
+
 // Moves the popup's program into a new pane beside the client's active one (popup_make_pane's
 // window_unzoom, layout_split_pane, window_add_pane, layout_assign_pane, job_transfer, the screen
 // and title moved, the world's shell, window_set_active_pane): false when it can't.
@@ -390,6 +429,10 @@ static bool popup_to_pane(struct sessions_core *core, struct sessions_popup *pd,
     sessions_cell_id lc = sessions_layout_split_pane(core, wp, kind, false, 0, 0);
     if (lc == SESSIONS_NO_CELL) {
         return false;
+    }
+    uint32_t floating;
+    if (popup_floating(core, pd, &floating)) {
+        return popup_floating_to_pane(core, pd, t, lc);
     }
     uint32_t hlimit = (uint32_t)sessions_opts_session_number(core, &s, STR("history-limit"));
     uint32_t new_wp = sessions_tab_add_pane(core, t, nullptr, hlimit, 0);
@@ -679,6 +722,21 @@ static int popup_key_event(struct sessions_core *core, struct sessions_popup *pd
     }
     struct buf out;
     buf_init(&out, core->a);
+    uint32_t floating;
+    if (popup_floating(core, pd, &floating)) {
+        // A popup's app is sent what was typed, as a native pane's is: a click only as its mouse
+        // mode asks.
+        const struct sessions_pane *fp = sessions_core_pane(core, floating);
+        uint32_t d = pd->border_lines == VT_BOX_LINES_NONE ? 0 : 1;
+        if (!is_mouse) {
+            sessions_native_key(core, floating, event->key);
+        } else if (fp != nullptr && sessions_input_key_get_mouse(fp->base.mode, m, m->x - pd->px - d,
+                                                                 m->y - pd->py - d, &out)) {
+            sessions_native_mouse(core, floating, m, m->x - pd->px - d, m->y - pd->py - d);
+        }
+        buf_drop(&out);
+        return 0;
+    }
     if (is_mouse) {
         // Inside, checked already.
         uint32_t d = pd->border_lines == VT_BOX_LINES_NONE ? 0 : 1;

@@ -488,15 +488,13 @@ bool sessions_tab_pop_zoom(struct sessions_core *core, uint32_t tab) {
     return false;
 }
 
-uint32_t sessions_tab_add_pane(struct sessions_core *core, uint32_t tab, const uint32_t *other, uint32_t hlimit,
-                               uint32_t flags) {
-    struct sessions_tab *t = sessions_core_tab(core, tab);
-    if (t == nullptr) {
-        fault("window_add_pane: no tab @%u", tab);
-    }
+// Puts pane in the tab's panes, beside other (the active pane for nullptr) as flags say
+// (window_add_pane's list half).
+static void tab_link_pane(struct sessions_core *core, struct sessions_tab *t, uint32_t pane, const uint32_t *other,
+                          uint32_t flags) {
+    uint32_t tab = t->id;
     bool has_other = other != nullptr || t->has_active;
     uint32_t o = other != nullptr ? *other : t->active;
-    uint32_t pane = sessions_pane_create(core, tab, t->sx, t->sy, hlimit);
     bool before = (flags & SESSIONS_SPAWN_BEFORE) != 0;
     bool fullsize = (flags & SESSIONS_SPAWN_FULLSIZE) != 0;
     size_t at = 0;
@@ -515,7 +513,28 @@ uint32_t sessions_tab_add_pane(struct sessions_core *core, uint32_t tab, const u
             sessions_id_list_push(core->a, &t->panes, pane);
         }
     }
+}
+
+uint32_t sessions_tab_add_pane(struct sessions_core *core, uint32_t tab, const uint32_t *other, uint32_t hlimit,
+                               uint32_t flags) {
+    struct sessions_tab *t = sessions_core_tab(core, tab);
+    if (t == nullptr) {
+        fault("window_add_pane: no tab @%u", tab);
+    }
+    uint32_t pane = sessions_pane_create(core, tab, t->sx, t->sy, hlimit);
+    tab_link_pane(core, t, pane, other, flags);
     return pane;
+}
+
+void sessions_tab_adopt_pane(struct sessions_core *core, uint32_t tab, uint32_t pane, const uint32_t *other,
+                             uint32_t flags) {
+    struct sessions_tab *t = sessions_core_tab(core, tab);
+    struct sessions_pane *p = sessions_core_pane(core, pane);
+    if (t == nullptr || p == nullptr) {
+        fault("window_adopt_pane: no tab @%u or pane %%%u", tab, pane);
+    }
+    p->tab = tab;
+    tab_link_pane(core, t, pane, other, flags);
 }
 
 void sessions_tab_lost_pane(struct sessions_core *core, uint32_t tab, uint32_t pane) {
