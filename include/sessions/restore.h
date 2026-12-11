@@ -487,8 +487,8 @@ struct sessions_client_record {
 void sessions_client_record_init(struct sessions_client_record *rec, struct allocator *a);
 void sessions_client_record_drop(struct sessions_client_record *rec);
 void sessions_client_record_write(const struct sessions_client_record *rec, struct buf *w);
-// A native pane's part of its record (native.h, ORD-490): its flags, its connection's client and
-// each stored picture. Read into pane, a record from before has none and leaves it not native; a
+// A native pane's part of its record (native.h, ORD-490): its flags, a u32 that was a connection's
+// client (0 now, passed over), and each stored picture. Read into pane, a record from before has none and leaves it not native; a
 // picture that can't be kept again is passed over, as a store would be. False if it is short.
 void sessions_upgrade_save_native(struct buf *o, const struct sessions_pane *wp);
 bool sessions_upgrade_restore_native(struct sessions_core *core, struct vt_wire_reader *o, uint32_t pane);

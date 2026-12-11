@@ -316,7 +316,7 @@ static bool spawn_start(struct sessions_core *core, uint32_t new_wp, struct sess
     struct error err;
     bool ok;
     if (wp->native) {
-        // No terminal: its program draws on the world's connection (native.h).
+        // No terminal: its app draws on its channel (native.h).
         ok = sessions_native_start(core, new_wp, &spawn, &err) == status_ok;
         if (!ok) {
             spawn_start_error(words.count != 0 ? buf_str(&words.words[0]) : STR(""), &err, cause);
@@ -399,7 +399,7 @@ enum status sessions_spawn_pane(struct sessions_core *core, struct sessions_spaw
             platform_pty_free(wp->pty);
             wp->pty = nullptr;
         }
-        // A native pane's old program and its connection go. The pane is native exactly when the
+        // A native pane's old app and its channel go. The pane is native exactly when the
         // respawn says -N: new words bring their own kind (preview's native placeholder becomes
         // the person's program in a terminal); a relaunch and the world's role-call respawn pass
         // the pane's own kind. An app that asked for its own pane's respawn is let go: it ends
