@@ -139,10 +139,27 @@ enum sessions_app_start {
     // err says why.
     sessions_app_failed,
 };
+// What an app is started in its pane with: its name and arguments, its pane, and the folder and
+// environment the pane's program is given (spawn.c's: -c's folder or the client's, the session's
+// environment with -e's, SHELL and PWD).
+struct sessions_app_starting {
+    str app;
+    size_t count;
+    const str *args;
+    uint32_t pane;
+    str cwd;
+    size_t env_count;
+    const struct platform_env_var *env;
+};
 struct sessions_app_starter {
-    // Starts the app named, with its arguments, in pane (its World's caller); its instance goes in
-    // *instance. Its end comes back as sessions_native_app_ended, posted to the loop. nullptr for
-    // none: every pane's program is a process.
+    // Starts the app how names, with its arguments, in its pane (its World's caller), in the
+    // pane's folder with its environment; its instance goes in *instance. Its end comes back as
+    // sessions_native_app_ended, posted to the loop. nullptr for none: every pane's program is a
+    // process.
+    enum sessions_app_start (*start_in)(struct sessions_core *core, void *ctx, const struct sessions_app_starting *how,
+                                        uint64_t *instance, struct error *err);
+    // start_in without the folder and environment, for a starter not moved to start_in yet (ix/entry
+    // until ORD-856's step 2; it goes in step 3). Used only when start_in is nullptr.
     enum sessions_app_start (*start)(struct sessions_core *core, void *ctx, str app, size_t count, const str *args,
                                      uint32_t pane, uint64_t *instance, struct error *err);
     // Asks a running instance to end (its pane killed); it ends when its run returns. nullptr for

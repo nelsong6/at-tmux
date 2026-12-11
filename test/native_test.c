@@ -22,6 +22,7 @@
 #include "vt/screen.h"
 #include "sessions/server.h"
 #include "sessions/spawn.h"
+#include "sessions/world_shell.h"
 #include "vt/utf8.h"
 #include "vt/wire.h"
 
@@ -667,6 +668,136 @@ static void app_ends(struct sessions_core *core, struct sessions_door_line *line
     CHECK(platform_thread_start(app_thread_ends, &at, 0, "app", &t, &err) == status_ok);
     platform_thread_join(t);
     sessions_door_run(core);
+}
+
+// The fake starter of the world's shell: "shell" is an app here, started with start_in, and what
+// it was started with is kept: its words (joined by "|"), its folder, and from its environment
+// SESS_X, SHELL and PWD.
+struct shell_starter {
+    uint32_t starts;
+    uint64_t next;
+    uint32_t pane;
+    struct buf app;
+    struct buf args;
+    struct buf cwd;
+    struct buf sess_x;
+    struct buf shell;
+    struct buf pwd;
+};
+
+static void shell_starter_init(struct shell_starter *f, struct allocator *a) {
+    *f = (struct shell_starter){0};
+    buf_init(&f->app, a);
+    buf_init(&f->args, a);
+    buf_init(&f->cwd, a);
+    buf_init(&f->sess_x, a);
+    buf_init(&f->shell, a);
+    buf_init(&f->pwd, a);
+}
+
+static void shell_starter_drop(struct shell_starter *f) {
+    buf_drop(&f->app);
+    buf_drop(&f->args);
+    buf_drop(&f->cwd);
+    buf_drop(&f->sess_x);
+    buf_drop(&f->shell);
+    buf_drop(&f->pwd);
+}
+
+static enum sessions_app_start shell_start_in(struct sessions_core *core, void *ctx,
+                                              const struct sessions_app_starting *how, uint64_t *instance,
+                                              struct error *err) {
+    (void)core;
+    (void)err;
+    struct shell_starter *f = ctx;
+    if (!str_eq(how->app, STR(SESSIONS_SHELL_ROLE))) {
+        return sessions_app_not_one;
+    }
+    f->starts++;
+    f->pane = how->pane;
+    buf_clear(&f->app);
+    buf_put(&f->app, how->app);
+    buf_clear(&f->args);
+    for (size_t i = 0; i < how->count; i++) {
+        if (i != 0) {
+            buf_put_byte(&f->args, '|');
+        }
+        buf_put(&f->args, how->args[i]);
+    }
+    buf_clear(&f->cwd);
+    buf_put(&f->cwd, how->cwd);
+    buf_clear(&f->sess_x);
+    buf_clear(&f->shell);
+    buf_clear(&f->pwd);
+    for (size_t i = 0; i < how->env_count; i++) {
+        str name = how->env[i].name;
+        struct buf *into = str_eq(name, STR("SESS_X")) ? &f->sess_x
+                           : str_eq(name, STR("SHELL")) ? &f->shell
+                           : str_eq(name, STR("PWD"))   ? &f->pwd
+                                                        : nullptr;
+        if (into != nullptr) {
+            buf_put(into, how->env[i].value);
+        }
+    }
+    *instance = ++f->next;
+    return sessions_app_started;
+}
+
+// The world's shell is an app of the world's (ORD-856): a pane with no program, and a pane's line,
+// run it in a native pane through the app starter, in the pane's folder (-c's) with the session's
+// environment, SHELL the shell's link and PWD the folder; no pseudo-console and no pid.
+TEST(the_worlds_shell_runs_in_a_native_pane) {
+    struct sessions_core *core = world_core();
+    struct shell_starter f;
+    shell_starter_init(&f, core->a);
+    core->registry->app_starter = (struct sessions_app_starter){.start_in = shell_start_in, .ctx = &f};
+    uint32_t s = world_session(core, 0, "s", 0);
+    // The session's environment (set-environment's, which it owns).
+    struct sessions_session *ss = sessions_core_session(core, s);
+    if (ss->environment == nullptr) {
+        ss->environment = sessions_environment_new(core->a);
+    }
+    sessions_environment_set(ss->environment, STR("SESS_X"), 0, STR("1"));
+    struct buf world;
+    buf_init(&world, core->a);
+    platform_world_file(&world);
+    str folder = platform_path_parent(buf_str(&world));
+    struct buf link;
+    buf_init(&link, core->a);
+    sessions_shell_link(&link);
+
+    // A new window with no program: the shell for a person to type at, in -c's folder.
+    struct sessions_spawn_context sc = sessions_spawn_context(s);
+    sc.cwd = &folder;
+    uint32_t wl = 0;
+    struct error err;
+    CHECK(sessions_spawn_window(core, &sc, &wl, &err) == status_ok);
+    CHECK(f.starts == 1);
+    CHECK_STR_EQ(buf_str(&f.app), STR(SESSIONS_SHELL_ROLE));
+    CHECK_STR_EQ(buf_str(&f.args), STR(""));
+    CHECK_STR_EQ(buf_str(&f.cwd), folder);
+    CHECK_STR_EQ(buf_str(&f.pwd), folder);
+    CHECK_STR_EQ(buf_str(&f.sess_x), STR("1"));
+    CHECK_STR_EQ(buf_str(&f.shell), buf_str(&link));
+    const struct sessions_pane *p = sessions_core_pane(core, f.pane);
+    CHECK(p != nullptr && p->native && p->native_running && p->native_app && !p->has_pid && p->pty == nullptr);
+
+    // A pane's line (one word that names no role): `-c line` in the shell, in its native pane.
+    str line[] = {STR("echo hi")};
+    struct sessions_spawn_context sc2 = sessions_spawn_context(s);
+    sc2.argv = line;
+    sc2.argc = 1;
+    sc2.cwd = &folder;
+    CHECK(sessions_spawn_window(core, &sc2, &wl, &err) == status_ok);
+    CHECK(f.starts == 2);
+    CHECK_STR_EQ(buf_str(&f.args), STR("-c|echo hi"));
+    p = sessions_core_pane(core, f.pane);
+    CHECK(p != nullptr && p->native && p->native_app && p->pty == nullptr);
+
+    buf_drop(&link);
+    buf_drop(&world);
+    shell_starter_drop(&f);
+    sessions_core_drop(core);
 }
 
 TEST(a_native_pane_runs_a_world_app_in_process) {
