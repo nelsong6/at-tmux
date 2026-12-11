@@ -513,6 +513,9 @@ struct sessions_upgrade_client_facts {
     // Dead, exiting or suspended.
     bool closing;
     bool tool;
+    // It has sent nothing and is nothing yet (sessions_client_is_silent): requests' part ends it with
+    // the tools.
+    bool silent;
     // A window asked for its clipboard (OSC 52 query or input requests waiting).
     bool clipboard_asked;
     bool attached;

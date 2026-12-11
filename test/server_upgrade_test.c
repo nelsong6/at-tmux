@@ -307,6 +307,12 @@ TEST(busy_clients_in_the_cs_order) {
     CHECK_STR_EQ(buf_str(&why), STR("a tmux command is running"));
     f.waits_on_channel = true;
     CHECK(!busy_with(f, &why));
+    // A connection that has sent nothing (an app's World typed outside the world) holds nothing back:
+    // requests' part ends it (ORD-997).
+    f = base;
+    f.attached = false;
+    f.silent = true;
+    CHECK(!busy_with(f, &why));
     f = base;
     f.overlay = "popup";
     CHECK(busy_with(f, &why));

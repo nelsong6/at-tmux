@@ -144,6 +144,9 @@ struct sessions_client {
     bool has_peer;
     // It said its stdin is a terminal (MSG_IDENTIFY_STDIN): its bytes ride the connection.
     bool has_terminal;
+    // It has sent something. A World's connection sends nothing until its first request (ORD-997):
+    // one that hasn't is neither a tool nor a tmux client yet.
+    bool heard;
     enum sessions_client_exit_type exit_type;
     bool has_exit_session;
     bool has_exit_message;
@@ -352,6 +355,10 @@ bool sessions_client_is_focused(const struct sessions_core *core, uint32_t clien
 bool sessions_client_is_attached(const struct sessions_core *core, uint32_t client);
 bool sessions_client_is_exiting(const struct sessions_core *core, uint32_t client);
 bool sessions_client_is_low_trust(const struct sessions_core *core, uint32_t client);
+// A live connection that has sent nothing and is nothing yet: no tool, window or identified client
+// (ORD-997). An app typed outside the world holds its World's connection so from its start, and one
+// that never asks the world anything holds it so to its end. It has nothing running.
+bool sessions_client_is_silent(const struct sessions_core *core, uint32_t client);
 // Tells a client to exit (client_exit).
 void sessions_client_exit(struct sessions_core *core, uint32_t client);
 // A connection is a tool's, named after its process (client_become_tool), and named again from
