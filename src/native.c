@@ -329,6 +329,19 @@ enum status sessions_native_start(struct sessions_core *core, uint32_t pane, con
     return status_failed;
 }
 
+void sessions_native_hold(struct sessions_core *core, uint32_t pane, uint64_t instance) {
+    struct sessions_pane *p = sessions_core_pane(core, pane);
+    if (p == nullptr || !p->native) {
+        return;
+    }
+    p->has_pid = false;
+    p->pid = 0;
+    p->native_app = true;
+    p->native_instance = instance;
+    native_running(p);
+    sessions_log_debug("native: %%%u is held by app instance %llu", pane, (unsigned long long)instance);
+}
+
 void sessions_native_stop(struct sessions_core *core, struct sessions_pane *p, bool kill) {
     if (p == nullptr || !p->native) {
         return;
