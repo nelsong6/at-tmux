@@ -415,6 +415,10 @@ static int32_t server_start(struct sessions_start_options *o, str path) {
 #endif
     if (keep) {
         sessions_options_set_number(core, (struct sessions_place){SESSIONS_PLACE_SERVER, 0}, STR("exit-empty"), 0);
+    } else {
+        // Its first session is its starter's command, still to come: the world's own apps wake the
+        // loop as they start, before the starter connects, and would find it empty.
+        s->awaits_starter = true;
     }
     if (cause.len > 0) {
         struct error err;
@@ -815,7 +819,7 @@ bool sessions_server_loop(struct sessions_core *core) {
     struct sessions_place server = {SESSIONS_PLACE_SERVER, 0};
     int64_t exit_empty = sessions_options_get_number(core, server, STR("exit-empty"));
     int64_t exit_unattached = sessions_options_get_number(core, server, STR("exit-unattached"));
-    if (exit_empty == 0 && !core->server->exit) {
+    if ((exit_empty == 0 || core->server->awaits_starter) && !core->server->exit) {
         return false;
     }
     if (exit_unattached == 0 && vt_map_count(&core->sessions) != 0) {
@@ -896,6 +900,7 @@ void sessions_server_accept(struct sessions_core *core, struct platform_connecti
         return;
     }
     bool low = platform_connection_low_trust(conn);
+    core->server->awaits_starter = false;
     // The connection is read into the loop under its client's number (proc_add_peer's event): the
     // client is made first, then its connection started as that source.
     uint32_t id = sessions_client_create(core, conn);
