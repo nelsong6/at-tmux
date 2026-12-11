@@ -95,6 +95,11 @@ void sessions_native_register(struct sessions_core *core);
 // shell"; one that won't start fails with the starter's error.
 STATUS enum status sessions_native_start(struct sessions_core *core, uint32_t pane, const struct platform_spawn *spawn,
                                          struct error *err);
+// A native pane runs instance, an app in process its starter took over rather than started in it
+// (a command the pane's held back app ran, carried by the move; kb c-world-shell-children-and-move):
+// keys go to it, closing the pane ends it, and sessions_native_app_ended for it ends the pane.
+// Its starter's sessions_native_start in the pane, once the command has ended, replaces it.
+void sessions_native_hold(struct sessions_core *core, uint32_t pane, uint64_t instance);
 // A native pane's program has ended, or is ended with its pane (kill: its app asked to end, or a
 // process an older build started, carried by the move, its job ended): its channel, if it has one,
 // is ended, and the pane no longer runs. Nothing for a
