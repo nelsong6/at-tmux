@@ -37,14 +37,6 @@ bool sessions_query_pane_of_pid(const struct sessions_core *core, uint32_t pid, 
 // pane_text: its screen's rows, trailing spaces off, up to its last row with anything on it, the last
 // tail bytes at most, appended to out.
 void sessions_query_pane_text(const struct sessions_core *core, uint32_t pane, size_t tail, struct buf *out);
-// pane_succeed: a program (its words, as spawn's) started on the pane's own terminal as its program
-// from then on (Windows): its pid. A respawn runs it again, and its end is the pane's. cwd nullptr or
-// empty: the pane's folder.
-STATUS enum status sessions_query_pane_succeed(struct sessions_core *core, uint32_t pane, const str *argv,
-                                               size_t argc, const str *cwd, const struct sessions_environment *env,
-                                               uint32_t *pid, struct error *err);
-// pane_take_back: the pane's program is this process again (a successor that died).
-void sessions_query_pane_take_back(struct sessions_core *core, uint32_t pane, uint32_t pid);
 // option_tab_get, option_pane_get: an object's own option as text, appended to out; false if it has
 // none of its own.
 bool sessions_query_option_tab_get(const struct sessions_core *core, uint32_t tab, str name, struct buf *out);

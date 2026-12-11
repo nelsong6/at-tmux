@@ -302,18 +302,16 @@ bool sessions_job_run(struct sessions_core *core, const struct sessions_job_run 
 
     uint32_t id = job_next_id(core);
     platform_source_id source = sessions_source_encode((struct sessions_source){.kind = SESSIONS_SOURCE_JOB, .n = id});
-    struct platform_pty *pty = nullptr;
     struct platform_started started = {0};
     struct error err;
     bool ok;
-    // The world's shell on a popup's terminal is an app of the world's, in a floating pane.
-    bool floating = (r->flags & SESSIONS_JOB_PTY) != 0 && sessions_words_are_shell(&words);
+    // A popup's program, the world's shell or a world app (its words are one or the other), is an app
+    // of the world's in a floating pane, never the world's file on a terminal (kb
+    // c-world-native-panes-now).
+    bool floating = (r->flags & SESSIONS_JOB_PTY) != 0;
     uint32_t pane = 0;
     if (floating) {
         ok = job_floating_start(core, id, &spawn, r->sx, r->sy, &pane, &err);
-    } else if ((r->flags & SESSIONS_JOB_PTY) != 0) {
-        ok = platform_pty_open(source, &spawn, job_u16(r->sx), job_u16(r->sy), nullptr, core->reactor->queue, &pty,
-                               &started, &err) == status_ok;
     } else if ((r->flags & SESSIONS_JOB_KEPT) != 0) {
         // A kept job talks over the world's connection, not its output: its stdout and stderr go
         // nowhere, its stdin is the null device, and nothing is read (a role's output never is).
@@ -361,14 +359,6 @@ bool sessions_job_run(struct sessions_core *core, const struct sessions_job_run 
     job->pid = started.pid;
     job->has_process = true;
     job->process = started;
-    job->pty = pty;
-    if (pty != nullptr) {
-#ifdef _WIN32
-        buf_put(&job->tty, STR("conpty"));
-#else
-        (void)platform_pty_path(pty, &job->tty);
-#endif
-    }
     sessions_log_debug("run job %u: %.*s, pid %u", id, (int)job->cmd.len, job->cmd.ptr, job->pid);
     *id_out = id;
     return true;

@@ -458,7 +458,8 @@ static bool native_shows_dead(struct sessions_core *core, uint32_t pane) {
 
 // A pane runs a world app, Claude Code or the world's shell, nothing else (kb
 // c-world-strangers-enforced (1)): -N with words no app has fails, naming the way in, and makes no
-// pane; the same words without -N run in a terminal.
+// pane; the same words without -N are refused too, naming the native start: the world's own file
+// never runs on a terminal (kb c-world-native-panes-now, ORD-1049).
 TEST(words_that_arent_a_world_app_get_no_native_pane) {
     struct sessions_core *core = world_core();
     uint32_t s = world_session(core, 0, "s", 0);
@@ -478,9 +479,10 @@ TEST(words_that_arent_a_world_app_get_no_native_pane) {
     EXPECT_EQ(vt_map_count(&core->panes), 0);
 
     sc.flags = 0;
-    CHECK(sessions_spawn_window(core, &sc, &wl, &err) == status_ok);
-    const struct sessions_core_pane_entry *e = vt_map_at(&core->panes, 0);
-    EXPECT(!e->pane->native && e->pane->pty != nullptr);
+    EXPECT(sessions_spawn_window(core, &sc, &wl, &err) != status_ok);
+    want = STR("--child is a world app: it starts in a native pane (-N), never on a terminal");
+    EXPECT(str_find(error_text(&err), want) != error_text(&err).len);
+    EXPECT_EQ(vt_map_count(&core->panes), 0);
 
     buf_drop(&world);
     sessions_core_drop(core);
@@ -1020,6 +1022,56 @@ TEST(a_popups_shell_runs_in_a_floating_pane) {
     sessions_door_line_free(line);
 }
 
+// A popup of a world app (the world's file with its role first) runs it as the shell's does: an app
+// of the world's in a floating pane, never the world's file on a terminal (ORD-1049); its end
+// closes the popup with its status.
+TEST(a_popups_world_app_runs_in_a_floating_pane) {
+    struct sessions_core *core = world_core();
+    struct allocator *a = core->a;
+    struct fake_starter f = {0};
+    buf_init(&f.arg, a);
+    core->registry->app_starter = (struct sessions_app_starter){.start_in = fake_start, .stop = fake_stop, .ctx = &f};
+    struct sessions_door_line *line = sessions_door_line(core, a);
+    uint32_t s = world_session(core, 0, "s", 0);
+    world_tab(core, s, 0, 0, "w", 0, 1);
+    core->next.pane = 1;
+    sessions_layout_init_pane(core, 0, 0);
+    struct buf world;
+    buf_init(&world, a);
+    platform_world_file(&world);
+
+    uint32_t client = sessions_client_create(core, nullptr);
+    struct sessions_client *c = sessions_core_client(core, client);
+    c->has_session = true;
+    c->session = s;
+    c->tty->sx = 80;
+    c->tty->sy = 24;
+
+    struct popup_closed closed = {0};
+    struct sessions_popup_callback cb = {.closed = popup_closed_with, .data = &closed};
+    struct sessions_popup_spec spec = {
+        .flags = SESSIONS_POPUP_CLOSEEXIT, .lines = VT_BOX_LINES_NONE, .px = 0, .py = 0, .sx = 20, .sy = 5,
+        .session = &s};
+    str app[] = {buf_str(&world), STR("app"), STR("--flag")};
+    struct sessions_popup_run run = {.argv = app, .argc = 3};
+    uint64_t id = 0;
+    CHECK(sessions_popup_display(core, client, &spec, &run, &cb, &id));
+    CHECK(f.starts == 1);
+    CHECK_STR_EQ(buf_str(&f.arg), STR("--flag"));
+    const struct sessions_pane *fp = sessions_core_pane(core, f.pane);
+    CHECK(fp != nullptr && fp->floating && fp->native_app && fp->pty == nullptr && !fp->has_pid);
+
+    app_ends(core, line, f.pane, 1, 4);
+    CHECK(closed.closed);
+    EXPECT_EQ(closed.status, 4);
+    CHECK(!sessions_popup_present(core, client));
+
+    buf_drop(&world);
+    buf_drop(&f.arg);
+    sessions_core_drop(core);
+    sessions_door_line_free(line);
+}
+
 TEST(a_native_pane_runs_a_world_app_in_process) {
     struct sessions_core *core = world_core();
     struct fake_starter f = {0};
@@ -1194,9 +1246,6 @@ static enum sessions_cmd_result tab_respawn(struct sessions_core *core, uint32_t
     return run_request(core, &sessions_cmd_tab_respawn, r);
 }
 
-// PaneRespawn and TabRespawn bring new words, so the pane is native exactly when they say -N (a
-// native placeholder becomes a program with a terminal); a relaunch and the world's role-call
-// respawn run the same kind of words again, so the pane keeps its kind.
 // The move carried a command the pane's shell ran (tab new -d guitar-tabs), and the world's entry
 // holds the shell back while it runs (kb c-world-shell-children-and-move): the new build's pane runs
 // no app it started, so the command's run is said to hold it, and it gets the keys and the end.
@@ -1269,6 +1318,9 @@ TEST(a_pane_held_by_a_carried_command_keeps_running_and_ends_with_it) {
     sessions_door_line_free(line);
 }
 
+// PaneRespawn and TabRespawn bring new words, so the pane is native exactly when they say -N, and
+// the world's file without -N is refused (ORD-1049); a relaunch and the world's role-call respawn
+// run the same kind of words again, so the pane keeps its kind.
 TEST(a_respawn_with_new_words_takes_its_kind_from_dash_n_and_a_relaunch_keeps_it) {
     struct sessions_core *core = world_core();
     struct fake_starter f = {0};
@@ -1318,27 +1370,23 @@ TEST(a_respawn_with_new_words_takes_its_kind_from_dash_n_and_a_relaunch_keeps_it
     CHECK(p->native && p->native_app);
     EXPECT(f.starts == 5);
 
-    // TabRespawn without -N: a terminal, its app asked to end and none started.
-    CHECK(tab_respawn(core, tab, child, 3, false) == SESSIONS_CMD_NORMAL);
+    // TabRespawn without -N: refused, since the world's file never runs on a terminal (ORD-1049);
+    // its app was asked to end and none started, and the pane is dead with no terminal.
+    CHECK(tab_respawn(core, tab, child, 3, false) == SESSIONS_CMD_ERROR);
     p = sessions_core_pane(core, pane);
-    CHECK(!p->native && !p->native_app && p->pty != nullptr);
+    CHECK(p != nullptr && !p->native_running && p->pty == nullptr);
+    EXPECT((p->flags & SESSIONS_PANE_EXITED) != 0);
     EXPECT(f.starts == 5 && f.stopped == 5);
 
-    // PaneRespawn with -N makes it native again, and without -N a terminal.
+    // PaneRespawn with -N makes it native again, and without -N is refused the same.
     CHECK(pane_respawn(core, pane, app, 2, true) == SESSIONS_CMD_NORMAL);
     p = sessions_core_pane(core, pane);
     CHECK(p->native && p->native_app && p->pty == nullptr);
     EXPECT(f.starts == 6);
-    CHECK(pane_respawn(core, pane, child, 3, false) == SESSIONS_CMD_NORMAL);
+    CHECK(pane_respawn(core, pane, child, 3, false) == SESSIONS_CMD_ERROR);
     p = sessions_core_pane(core, pane);
-    CHECK(!p->native && !p->native_app && p->pty != nullptr);
+    CHECK(p != nullptr && !p->native_running && p->pty == nullptr);
     EXPECT(f.starts == 6 && f.stopped == 6);
-
-    // The world's role-call respawn keeps a terminal pane's kind too.
-    CHECK(sessions_query_pane_respawn(core, pane, child, 3, nullptr, &err) == status_ok);
-    p = sessions_core_pane(core, pane);
-    CHECK(!p->native && p->pty != nullptr);
-    EXPECT(f.starts == 6);
 
     buf_drop(&world);
     buf_drop(&f.arg);
@@ -1412,17 +1460,15 @@ TEST(a_respawn_a_panes_own_app_asks_for_lets_that_app_go) {
     CHECK(pane_respawn_from(core, pane, app, 3, true, &other) == SESSIONS_CMD_NORMAL);
     EXPECT(f.stopped == 2 && f.starts == 3);
 
-    // A world role that writes escape codes (no -N): the pane becomes a terminal, the app that
-    // asked is let go, and its end leaves the terminal's program running.
+    // The world's file without -N: refused, since it never runs on a terminal (ORD-1049); the
+    // respawn fails as one that can't start, and the app that asked was still let go.
     str child[] = {buf_str(&world), STR("--child"), STR("native_ends_at_once")};
-    CHECK(pane_respawn_from(core, pane, child, 3, false, &own_app_client) == SESSIONS_CMD_NORMAL);
+    CHECK(pane_respawn_from(core, pane, child, 3, false, &own_app_client) == SESSIONS_CMD_ERROR);
     p = sessions_core_pane(core, pane);
-    CHECK(!p->native && !p->native_app && p->pty != nullptr);
+    CHECK(p != nullptr && !p->native_running && p->pty == nullptr);
+    EXPECT((p->flags & SESSIONS_PANE_EXITED) != 0 && p->status.kind == platform_exit_code && p->status.code == 1);
     EXPECT(f.stopped == 2 && f.starts == 3);
     app_ends(core, line, pane, 3, 0);
-    p = sessions_core_pane(core, pane);
-    CHECK(p != nullptr && p->pty != nullptr);
-    EXPECT((p->flags & SESSIONS_PANE_EXITED) == 0);
 
     // Back to an app, then one that can't start: the respawn fails, saying why in the pane as a
     // failed respawn does, and the app that asked was still let go.
