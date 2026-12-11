@@ -4,6 +4,7 @@
 #include "sessions/core.h"
 #include "sessions/ids.h"
 #include "sessions/input.h"
+#include "sessions/job.h"
 #include "sessions/notify.h"
 #include "sessions/objects.h"
 #include "sessions/pane.h"
@@ -137,8 +138,14 @@ static void native_take(struct sessions_core *core, uint32_t pane, const struct 
     const struct lang_notification *note = lang_from_pane_get_notification(from);
     const struct lang_image_store *store = lang_from_pane_get_image_store(from);
     const struct lang_image_drop *drop = lang_from_pane_get_image_drop(from);
-    if (draw != nullptr) {
+    if (draw != nullptr && p->floating) {
+        // A popup's app: its popup draws it (ORD-856).
+        sessions_job_floating_draw(core, p->floating_job, draw);
+    } else if (draw != nullptr) {
         sessions_input_pane_draw(core, pane, draw);
+    } else if (p->floating && (title != nullptr || lang_from_pane_get_bell(from) != nullptr || note != nullptr)) {
+        // A floating pane is in no tab to name or ring.
+        sessions_log_debug("native: floating %%%u's title or bell passed over", pane);
     } else if (title != nullptr) {
         native_title(core, pane, title->text);
     } else if (mode != nullptr) {
@@ -356,6 +363,11 @@ void sessions_native_app_ended(struct sessions_core *core, uint32_t pane, uint64
         return;
     }
     sessions_log_debug("native: %%%u's app instance %llu ended", pane, (unsigned long long)instance);
+    if (p->floating) {
+        // A popup's app: its job completes, and its popup is told.
+        sessions_job_floating_ended(core, p->floating_job, status);
+        return;
+    }
     sessions_server_pane_ended(core, pane, status);
 }
 

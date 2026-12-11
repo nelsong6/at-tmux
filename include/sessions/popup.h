@@ -1,7 +1,8 @@
 // Popups (popup.c): a program run in a box over a client, its output drawn there and the client's
-// keys sent to it. The program is a job of the core's: one on a terminal of its own, or a
-// resident's menu (sessions_job_run_resident, for `popup open -S`, the palette and the picker),
-// which is sent the keys typed and draws cells (resident.h). A popup
+// keys sent to it. The program is a job of the core's: one on a terminal of its own; the world's
+// shell, an app of the world's in a floating pane of the job's (pane.h, ORD-856), sent the keys
+// typed and drawing cells; or a resident's menu (sessions_job_run_resident, for `popup open -S`,
+// the palette and the picker), which is sent the keys typed and draws cells (resident.h). A popup
 // can be dragged, resized, given a menu (right-click on its border), turned into a pane, and closes
 // as its flags say.
 //

@@ -156,6 +156,9 @@ bool sessions_tab_pop_zoom(struct sessions_core *core, uint32_t tab);
 // the start or end with SPAWN_FULLSIZE.
 uint32_t sessions_tab_add_pane(struct sessions_core *core, uint32_t tab, const uint32_t *other, uint32_t hlimit,
                                uint32_t flags);
+// A pane that is in no tab (a popup's floating pane) joins the tab's panes as add_pane's would.
+void sessions_tab_adopt_pane(struct sessions_core *core, uint32_t tab, uint32_t pane, const uint32_t *other,
+                             uint32_t flags);
 // The pane leaves; another becomes active.
 void sessions_tab_lost_pane(struct sessions_core *core, uint32_t tab, uint32_t pane);
 // Lost, out of the tab's list, destroyed.

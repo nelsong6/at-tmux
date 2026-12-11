@@ -53,6 +53,9 @@ struct sessions_pane_resize {
     uint32_t osy;
 };
 
+// The tab of a pane in none (a popup's floating pane).
+#define SESSIONS_PANE_NO_TAB UINT32_MAX
+
 struct sessions_pane {
     // Its fields run from the widest to the narrowest, so the struct packs; a has_ flag, with the
     // flags at the end, says its field holds something.
@@ -96,6 +99,12 @@ struct sessions_pane {
     bool native_title_set;
     // The pictures its program stored, until it ends.
     struct sessions_native_images native_images;
+    // A floating pane (ORD-856): a popup's app runs in it, in no tab (its tab SESSIONS_PANE_NO_TAB)
+    // and no layout, and what it draws goes to the popup (its job's draw); floating_job is that job.
+    // Its title and bell are no tab's, so they are passed over. The popup made into a pane puts it
+    // in a layout, and it floats no more.
+    bool floating;
+    uint32_t floating_job;
     struct sessions_pane_resize *resize_queue;
     size_t nresize_queue;
     size_t resize_queue_cap;

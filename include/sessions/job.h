@@ -1,7 +1,9 @@
 // Jobs (job.c): programs the server runs outside panes, each in a job of its own, their output
 // gathered and their end told to whoever started them. A popup's program runs on a terminal of its
 // own (SESSIONS_JOB_PTY); a resident's menu is a job with no process of its own; a resident itself
-// is a kept job (SESSIONS_JOB_KEPT), no terminal and its output going nowhere.
+// is a kept job (SESSIONS_JOB_KEPT), no terminal and its output going nowhere. A popup's world
+// shell is an app of the world's: its job has no process, the app running in a floating pane of
+// the job's (pane.h), started through the registry's app starter (ORD-856).
 //
 // Every program is a role call (kb c-world-strangers-enforced): a command line runs in the world's
 // shell, words as spawn's (sessions_spawn_program_words). A job without SESSIONS_JOB_PTY or
@@ -86,6 +88,8 @@ struct sessions_job {
     // A resident's menu's size as it was last told.
     uint32_t menu_sx;
     uint32_t menu_sy;
+    // The floating pane its app runs in (has_floating), a native pane in no tab.
+    uint32_t floating_pane;
     struct platform_exit_status status;
     enum sessions_job_state state;
     bool has_pid;
@@ -96,6 +100,7 @@ struct sessions_job {
     bool has_menu;
     bool menu_ended;
     bool recording;
+    bool has_floating;
 };
 
 struct sessions_jobs_entry {
@@ -167,6 +172,15 @@ void sessions_job_resident_exited(struct sessions_core *core, uint32_t id, struc
 struct lang_picker_answer *sessions_job_resident_take_pick(struct sessions_core *core, uint32_t id);
 // job_is_resident.
 bool sessions_job_is_resident(const struct sessions_core *core, uint32_t id);
+// The floating pane a popup's app runs in into *pane; false for a job with none.
+bool sessions_job_floating(const struct sessions_core *core, uint32_t id, uint32_t *pane);
+// What a floating pane's app drew, for its popup (cb's draw).
+void sessions_job_floating_draw(struct sessions_core *core, uint32_t id, const struct lang_draw *draw);
+// A floating pane's app ended with status: the job completes and goes, its pane with it.
+void sessions_job_floating_ended(struct sessions_core *core, uint32_t id, struct platform_exit_status status);
+// Lets go of the floating pane, which a layout takes (a popup made into a pane), and the job goes;
+// false for a job with none.
+bool sessions_job_floating_release(struct sessions_core *core, uint32_t id, uint32_t *pane);
 // job_transfer: the job's terminal (and process) for a pane; the job is gone. False for no job.
 bool sessions_job_transfer(struct sessions_core *core, uint32_t id, bool *has_pid, uint32_t *pid, struct buf *tty,
                            struct platform_pty **pty);
@@ -197,7 +211,8 @@ bool sessions_job_pid(const struct sessions_core *core, uint32_t id, uint32_t *p
 bool sessions_job_status(const struct sessions_core *core, uint32_t id, struct platform_exit_status *status);
 // job_kill_all: every running job told to stop.
 void sessions_job_kill_all(struct sessions_core *core);
-// job_still_running: one the server waits for is running.
+// job_still_running: one the server waits for is running, or a popup's app in its floating pane,
+// which the move can't carry.
 bool sessions_job_still_running(const struct sessions_core *core);
 // job_holds_queue: whether a client's IX_QUEUE_JOB value names a job of this server's that is still
 // there (the global queue waits for it, so the client must never). The client's environment isn't

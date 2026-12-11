@@ -9,6 +9,12 @@
 #include "sessions/client.h"
 #include "sessions/commands.h"
 #include "sessions/door.h"
+#include "sessions/job.h"
+#include "sessions/layout.h"
+#include "sessions/mouse.h"
+#include "sessions/popup.h"
+#include "sessions/status.h"
+#include "sessions/tty.h"
 #include "sessions/environment.h"
 #include "vt/grid.h"
 #include "vt/image.h"
@@ -683,7 +689,13 @@ struct shell_starter {
     struct buf sess_x;
     struct buf shell;
     struct buf pwd;
+    uint64_t stopped;
 };
+
+static void shell_stop(struct sessions_core *core, void *ctx, uint64_t instance) {
+    (void)core;
+    ((struct shell_starter *)ctx)->stopped = instance;
+}
 
 static void shell_starter_init(struct shell_starter *f, struct allocator *a) {
     *f = (struct shell_starter){0};
@@ -798,6 +810,214 @@ TEST(the_worlds_shell_runs_in_a_native_pane) {
     buf_drop(&world);
     shell_starter_drop(&f);
     sessions_core_drop(core);
+}
+
+// A popup's answer as it closed.
+struct popup_closed {
+    bool closed;
+    int32_t status;
+};
+
+static void popup_closed_with(struct sessions_core *core, int32_t status, const struct lang_picker_answer *pick,
+                              str output, void *data) {
+    (void)core;
+    (void)pick;
+    (void)output;
+    struct popup_closed *c = data;
+    c->closed = true;
+    c->status = status;
+}
+
+// The app in a floating pane at its pane: its channel opened from a World whose caller is that
+// pane, and the core's PaneStarted taken (its size into *cols and *rows).
+static struct lang_channel *floating_app_opens(struct sessions_core *core, uint32_t pane, struct lang_world **w,
+                                               uint32_t *cols, uint32_t *rows) {
+    struct lang_app_caller caller = {.has_pane = true, .pane = pane};
+    struct lang_world_error werr;
+    EXPECT(lang_world_in_process(core->a, sessions_door(core), &caller, w, &werr) == status_ok);
+    struct lang_to_pane *to = nullptr;
+    struct lang_channel *ch = app_opens(core, *w, &to);
+    const struct lang_pane_started *started = to == nullptr ? nullptr : lang_to_pane_get_started(to);
+    EXPECT(started != nullptr);
+    *cols = started == nullptr ? 0 : started->size->cols;
+    *rows = started == nullptr ? 0 : started->size->rows;
+    lang_free(core->a, &lang_to_pane_desc, to);
+    return ch;
+}
+
+// A popup's line runs in the world's shell, an app of the world's (ORD-856): it starts through the
+// app starter in a floating pane of the popup's job, in the popup's folder with the session's
+// environment, and is no pane of any tab; it draws into the popup, is sent what is typed there on
+// its channel, and its end closes the popup with its status. A popup closed first asks its app to
+// end, and its floating pane goes.
+TEST(a_popups_shell_runs_in_a_floating_pane) {
+    struct sessions_core *core = world_core();
+    struct allocator *a = core->a;
+    struct shell_starter f;
+    shell_starter_init(&f, a);
+    core->registry->app_starter =
+        (struct sessions_app_starter){.start_in = shell_start_in, .stop = shell_stop, .ctx = &f};
+    struct sessions_door_line *line = sessions_door_line(core, a);
+    uint32_t s = world_session(core, 0, "s", 0);
+    world_tab(core, s, 0, 0, "w", 0, 1);
+    // world_tab numbers its pane itself: the next is past it. Its layout is that one pane.
+    core->next.pane = 1;
+    sessions_layout_init_pane(core, 0, 0);
+    struct sessions_session *ss = sessions_core_session(core, s);
+    if (ss->environment == nullptr) {
+        ss->environment = sessions_environment_new(a);
+    }
+    sessions_environment_set(ss->environment, STR("SESS_X"), 0, STR("1"));
+    struct buf world;
+    buf_init(&world, a);
+    platform_world_file(&world);
+    str folder = platform_path_parent(buf_str(&world));
+
+    uint32_t client = sessions_client_create(core, nullptr);
+    struct sessions_client *c = sessions_core_client(core, client);
+    c->has_session = true;
+    c->session = s;
+    c->tty->sx = 80;
+    c->tty->sy = 24;
+
+    struct popup_closed closed = {0};
+    struct sessions_popup_callback cb = {.closed = popup_closed_with, .data = &closed};
+    struct sessions_popup_spec spec = {
+        .flags = SESSIONS_POPUP_CLOSEEXIT, .lines = VT_BOX_LINES_NONE, .px = 0, .py = 0, .sx = 20, .sy = 5,
+        .session = &s};
+    str text = STR("echo hi");
+    struct sessions_popup_run run = {.shell = &text, .cwd = &folder};
+    uint64_t id = 0;
+    CHECK(sessions_popup_display(core, client, &spec, &run, nullptr, &cb, &id));
+    CHECK(f.starts == 1);
+    CHECK_STR_EQ(buf_str(&f.args), STR("-c|echo hi"));
+    CHECK_STR_EQ(buf_str(&f.cwd), folder);
+    CHECK_STR_EQ(buf_str(&f.pwd), folder);
+    CHECK_STR_EQ(buf_str(&f.sess_x), STR("1"));
+    uint32_t pane = f.pane;
+    const struct sessions_pane *fp = sessions_core_pane(core, pane);
+    CHECK(fp != nullptr && fp->floating && fp->native_app && fp->pty == nullptr && !fp->has_pid);
+    CHECK(fp->tab == SESSIONS_PANE_NO_TAB);
+    const struct sessions_tab *t = sessions_core_tab(core, 0);
+    size_t at = 0;
+    CHECK(!sessions_id_list_position(&t->panes, pane, &at));
+
+    // Its channel: the popup's size; it draws into the popup, and a key typed there reaches it.
+    struct lang_world *w = nullptr;
+    uint32_t cols = 0;
+    uint32_t rows = 0;
+    struct lang_channel *ch = floating_app_opens(core, pane, &w, &cols, &rows);
+    EXPECT_EQ(cols, 20U);
+    EXPECT_EQ(rows, 5U);
+    struct lang_from_pane *frame = lang_new(a, &lang_from_pane_desc);
+    struct lang_draw *d = lang_new(a, &lang_draw_desc);
+    run_of(a, d, 1, 2, "hi");
+    lang_from_pane_set_draw(frame, d);
+    CHECK(lang_channel_publish(ch, frame));
+    sessions_door_run(core);
+    uint64_t pid = 0;
+    CHECK(sessions_popup_of_client(core, client, &pid) && pid == id);
+    const struct sessions_ui_popup_entry *pe = vt_map_find(&core->ui->popups, &id);
+    CHECK(pe != nullptr);
+    const struct sessions_popup *pd = pe->popup;
+    struct buf row;
+    buf_init(&row, a);
+    row_text(&pd->screen, 2, &row);
+    EXPECT(str_starts_with(buf_str(&row), STR(" hi")));
+    // Nothing reached the floating pane's own screen.
+    row_text(&sessions_core_pane(core, pane)->base, 2, &row);
+    EXPECT(!str_starts_with(buf_str(&row), STR(" hi")));
+
+    c = sessions_core_client(core, client);
+    struct sessions_client_key ev = {.key = 'q'};
+    buf_init(&ev.buf, a);
+    CHECK_EQ(c->overlay->ops->key(core, client, c->overlay->data, &ev), 0);
+    buf_drop(&ev.buf);
+    struct lang_to_pane *to = app_hears(ch);
+    const struct lang_key *key = to == nullptr ? nullptr : lang_to_pane_get_key(to);
+    const str *typed = key == nullptr ? nullptr : lang_key_get_text(key);
+    CHECK(typed != nullptr);
+    if (typed != nullptr) {
+        CHECK_STR_EQ(*typed, STR("q"));
+    }
+    lang_free(a, &lang_to_pane_desc, to);
+
+    // The move waits for it: it can't carry a floating pane.
+    EXPECT(sessions_job_still_running(core));
+
+    // Its end (status 3) closes the popup, and the floating pane goes.
+    app_ends(core, line, pane, 1, 3);
+    CHECK(closed.closed);
+    EXPECT_EQ(closed.status, 3);
+    CHECK(!sessions_popup_present(core, client));
+    CHECK(sessions_core_pane(core, pane) == nullptr);
+    EXPECT(f.stopped == 0);
+    EXPECT(!sessions_job_still_running(core));
+    lang_channel_free(ch);
+    sessions_door_run(core);
+    lang_world_free(w);
+
+    // A second popup closed before its app ends: the app is asked to end, and its pane goes.
+    struct popup_closed closed2 = {0};
+    struct sessions_popup_callback cb2 = {.closed = popup_closed_with, .data = &closed2};
+    CHECK(sessions_popup_display(core, client, &spec, &run, nullptr, &cb2, &id));
+    CHECK(f.starts == 2);
+    pane = f.pane;
+    CHECK(sessions_core_pane(core, pane) != nullptr);
+    sessions_client_clear_overlay(core, client);
+    CHECK(!sessions_popup_present(core, client));
+    EXPECT(f.stopped == 2);
+    CHECK(sessions_core_pane(core, pane) == nullptr);
+    // Its late end changes nothing.
+    app_ends(core, line, pane, 2, 0);
+
+    // A third made into a pane from the popup's menu (a right click outside it, then To Horizontal
+    // Pane): its floating pane joins the tab's layout with what the popup showed, its app running
+    // on, and the job and popup go.
+    struct popup_closed closed3 = {0};
+    struct sessions_popup_callback cb3 = {.closed = popup_closed_with, .data = &closed3};
+    CHECK(sessions_popup_display(core, client, &spec, &run, nullptr, &cb3, &id));
+    CHECK(f.starts == 3);
+    pane = f.pane;
+    struct lang_world *w3 = nullptr;
+    struct lang_channel *ch3 = floating_app_opens(core, pane, &w3, &cols, &rows);
+    frame = lang_new(a, &lang_from_pane_desc);
+    d = lang_new(a, &lang_draw_desc);
+    run_of(a, d, 0, 0, "kept");
+    lang_from_pane_set_draw(frame, d);
+    CHECK(lang_channel_publish(ch3, frame));
+    sessions_door_run(core);
+    c = sessions_core_client(core, client);
+    struct sessions_client_key click = {.key = PLATFORM_KEYC_MOUSE};
+    buf_init(&click.buf, a);
+    click.m.x = 30;
+    click.m.y = 10;
+    click.m.b = SESSIONS_MOUSE_BUTTON_3;
+    (void)c->overlay->ops->key(core, client, c->overlay->data, &click);
+    click.key = 'h';
+    click.m = (struct sessions_mouse){0};
+    int closes = c->overlay->ops->key(core, client, c->overlay->data, &click);
+    buf_drop(&click.buf);
+    EXPECT_EQ(closes, 1);
+    sessions_client_clear_overlay(core, client);
+    const struct sessions_pane *joined = sessions_core_pane(core, pane);
+    CHECK(joined != nullptr);
+    EXPECT(!joined->floating && joined->tab == 0 && joined->native_running && joined->native_app);
+    t = sessions_core_tab(core, 0);
+    EXPECT(sessions_id_list_position(&t->panes, pane, &at));
+    row_text(&joined->base, 0, &row);
+    EXPECT(str_starts_with(buf_str(&row), STR("kept")));
+    EXPECT(f.stopped == 2);
+    EXPECT(!sessions_job_still_running(core));
+    lang_channel_free(ch3);
+    sessions_door_run(core);
+    lang_world_free(w3);
+
+    buf_drop(&row);
+    buf_drop(&world);
+    shell_starter_drop(&f);
+    sessions_core_drop(core);
+    sessions_door_line_free(line);
 }
 
 TEST(a_native_pane_runs_a_world_app_in_process) {

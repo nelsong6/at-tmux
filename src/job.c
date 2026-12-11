@@ -9,7 +9,9 @@
 #include "sessions/command.h"
 #include "sessions/core.h"
 #include "sessions/environment.h"
+#include "sessions/native.h"
 #include "sessions/objects.h"
+#include "sessions/pane.h"
 #include "sessions/registry.h"
 #include "sessions/resident.h"
 #include "sessions/server.h"
@@ -213,6 +215,23 @@ static uint16_t job_u16(uint32_t v) {
     return v > UINT16_MAX ? UINT16_MAX : (uint16_t)v;
 }
 
+// A popup's world shell, an app of the world's, in a floating pane of its own sx by sy: a native
+// pane in no tab, started through the registry's app starter (ORD-856). Its pane into *pane.
+static bool job_floating_start(struct sessions_core *core, uint32_t id, const struct platform_spawn *spawn,
+                               uint32_t sx, uint32_t sy, uint32_t *pane, struct error *err) {
+    uint32_t p = sessions_pane_create(core, SESSIONS_PANE_NO_TAB, sx, sy, 0);
+    struct sessions_pane *wp = sessions_core_pane(core, p);
+    wp->native = true;
+    wp->floating = true;
+    wp->floating_job = id;
+    if (sessions_native_start(core, p, spawn, err) != status_ok) {
+        sessions_pane_destroy(core, p);
+        return false;
+    }
+    *pane = p;
+    return true;
+}
+
 bool sessions_job_run(struct sessions_core *core, const struct sessions_job_run *r,
                       const struct sessions_job_callbacks *cb, uint32_t *id_out) {
     struct allocator *a = core->a;
@@ -287,7 +306,12 @@ bool sessions_job_run(struct sessions_core *core, const struct sessions_job_run 
     struct platform_started started = {0};
     struct error err;
     bool ok;
-    if ((r->flags & SESSIONS_JOB_PTY) != 0) {
+    // The world's shell on a popup's terminal is an app of the world's, in a floating pane.
+    bool floating = (r->flags & SESSIONS_JOB_PTY) != 0 && r->stdio == nullptr && sessions_words_are_shell(&words);
+    uint32_t pane = 0;
+    if (floating) {
+        ok = job_floating_start(core, id, &spawn, r->sx, r->sy, &pane, &err);
+    } else if ((r->flags & SESSIONS_JOB_PTY) != 0) {
         ok = platform_pty_open(source, &spawn, job_u16(r->sx), job_u16(r->sy), r->stdio, core->reactor->queue, &pty,
                                &started, &err) == status_ok;
     } else if ((r->flags & SESSIONS_JOB_KEPT) != 0) {
@@ -326,6 +350,13 @@ bool sessions_job_run(struct sessions_core *core, const struct sessions_job_run 
     job->queue_id = queue_id;
     buf_put(&job->cmd, buf_str(&text));
     buf_drop(&text);
+    if (floating) {
+        job->has_floating = true;
+        job->floating_pane = pane;
+        sessions_log_debug("run job %u: %.*s, app in floating pane %%%u", id, (int)job->cmd.len, job->cmd.ptr, pane);
+        *id_out = id;
+        return true;
+    }
     job->has_pid = true;
     job->pid = started.pid;
     job->has_process = true;
@@ -451,6 +482,61 @@ static struct sessions_job *job_take(struct sessions_core *core, uint32_t id) {
     return e.job;
 }
 
+bool sessions_job_floating(const struct sessions_core *core, uint32_t id, uint32_t *pane) {
+    const struct sessions_job *job = sessions_job_get(core, id);
+    if (job == nullptr || !job->has_floating) {
+        return false;
+    }
+    *pane = job->floating_pane;
+    return true;
+}
+
+void sessions_job_floating_draw(struct sessions_core *core, uint32_t id, const struct lang_draw *draw) {
+    const struct sessions_job *job = sessions_job_get(core, id);
+    if (job == nullptr || !job->has_floating) {
+        return;
+    }
+    if (job->cb.draw != nullptr) {
+        job->cb.draw(core, id, draw, job->cb.data);
+    }
+}
+
+void sessions_job_floating_ended(struct sessions_core *core, uint32_t id, struct platform_exit_status status) {
+    struct sessions_job *job = sessions_job_get(core, id);
+    if (job == nullptr || !job->has_floating) {
+        return;
+    }
+    sessions_log_debug("job died %u: %.*s, its app ended", id, (int)job->cmd.len, job->cmd.ptr);
+    job->has_status = true;
+    job->status = status;
+    job->state = SESSIONS_JOB_DEAD;
+    // Its app has ended: the pane goes with the job without asking it to end.
+    struct sessions_pane *wp = sessions_core_pane(core, job->floating_pane);
+    if (wp != nullptr) {
+        sessions_native_stop(core, wp, false);
+    }
+    job_call(core, id, false);
+    sessions_job_free(core, id);
+}
+
+bool sessions_job_floating_release(struct sessions_core *core, uint32_t id, uint32_t *pane) {
+    struct sessions_job *job = sessions_job_get(core, id);
+    if (job == nullptr || !job->has_floating) {
+        return false;
+    }
+    *pane = job->floating_pane;
+    job->has_floating = false;
+    struct sessions_pane *wp = sessions_core_pane(core, *pane);
+    if (wp != nullptr) {
+        wp->floating = false;
+        wp->floating_job = 0;
+    }
+    job = job_take(core, id);
+    sessions_log_debug("release job %u's floating pane %%%u", id, *pane);
+    job_destroy(job);
+    return true;
+}
+
 bool sessions_job_transfer(struct sessions_core *core, uint32_t id, bool *has_pid, uint32_t *pid, struct buf *tty,
                            struct platform_pty **pty) {
     struct sessions_job *job = job_take(core, id);
@@ -476,6 +562,10 @@ void sessions_job_free(struct sessions_core *core, uint32_t id) {
     if (job->has_menu) {
         job_resident_menu_stop(core, job);
     }
+    if (job->has_floating) {
+        // Its app is asked to end, and its pane goes.
+        sessions_pane_destroy(core, job->floating_pane);
+    }
     if (job->has_process && job->has_pid) {
         platform_job_kill(job->process.job);
     }
@@ -492,6 +582,16 @@ void sessions_job_resize(struct sessions_core *core, uint32_t id, uint32_t sx, u
     }
     if (job->has_menu) {
         job_resident_menu_resize(core, job, sx, sy);
+        return;
+    }
+    if (job->has_floating) {
+        struct sessions_pane *wp = sessions_core_pane(core, job->floating_pane);
+        if (wp != nullptr) {
+            wp->sx = sx;
+            wp->sy = sy;
+            vt_screen_resize(&wp->base, sx, sy, false);
+            sessions_native_resize(core, job->floating_pane, sx, sy, 0, 0);
+        }
         return;
     }
     if ((job->flags & SESSIONS_JOB_PTY) == 0) {
@@ -535,8 +635,8 @@ void sessions_job_write(struct sessions_core *core, uint32_t id, str data) {
         buf_put(&job->recorded, data);
         return;
     }
-    if (job->has_menu) {
-        sessions_log_debug("job %u: %zu bytes for a resident's menu, which takes typed input", id, data.len);
+    if (job->has_menu || job->has_floating) {
+        sessions_log_debug("job %u: %zu bytes for an app, which takes typed input", id, data.len);
         return;
     }
     if (job->pty != nullptr) {
@@ -669,7 +769,8 @@ bool sessions_job_still_running(const struct sessions_core *core) {
     const struct sessions_jobs *j = core->objects->jobs;
     for (size_t i = 0; i < vt_map_count(&j->jobs); i++) {
         const struct sessions_jobs_entry *e = vt_map_at(&j->jobs, i);
-        if ((e->job->flags & SESSIONS_JOB_NOWAIT) == 0 && e->job->state == SESSIONS_JOB_RUNNING) {
+        if (((e->job->flags & SESSIONS_JOB_NOWAIT) == 0 || e->job->has_floating) &&
+            e->job->state == SESSIONS_JOB_RUNNING) {
             return true;
         }
     }
