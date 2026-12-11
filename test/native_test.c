@@ -611,23 +611,23 @@ struct fake_starter {
     uint64_t stopped;
 };
 
-static enum sessions_app_start fake_start(struct sessions_core *core, void *ctx, str app, size_t count,
-                                          const str *args, uint32_t pane, uint64_t *instance, struct error *err) {
+static enum sessions_app_start fake_start(struct sessions_core *core, void *ctx, const struct sessions_app_starting *how,
+                                          uint64_t *instance, struct error *err) {
     (void)core;
     struct fake_starter *f = ctx;
-    if (str_eq(app, STR("broken"))) {
+    if (str_eq(how->app, STR("broken"))) {
         error_set(err, "broken won't start");
         return sessions_app_failed;
     }
-    if (!str_eq(app, STR("app"))) {
+    if (!str_eq(how->app, STR("app"))) {
         return sessions_app_not_one;
     }
     f->starts++;
-    f->pane = pane;
-    f->count = count;
+    f->pane = how->pane;
+    f->count = how->count;
     buf_clear(&f->arg);
-    if (count > 0) {
-        buf_put(&f->arg, args[0]);
+    if (how->count > 0) {
+        buf_put(&f->arg, how->args[0]);
     }
     *instance = ++f->next;
     return sessions_app_started;
@@ -1024,7 +1024,7 @@ TEST(a_native_pane_runs_a_world_app_in_process) {
     struct sessions_core *core = world_core();
     struct fake_starter f = {0};
     buf_init(&f.arg, core->a);
-    core->registry->app_starter = (struct sessions_app_starter){.start = fake_start, .stop = fake_stop, .ctx = &f};
+    core->registry->app_starter = (struct sessions_app_starter){.start_in = fake_start, .stop = fake_stop, .ctx = &f};
     struct sessions_door_line *line = sessions_door_line(core, core->a);
     uint32_t s = world_session(core, 0, "s", 0);
     sessions_options_set_number(core, (struct sessions_place){.kind = SESSIONS_PLACE_GLOBAL_TAB},
@@ -1201,7 +1201,7 @@ TEST(a_respawn_with_new_words_takes_its_kind_from_dash_n_and_a_relaunch_keeps_it
     struct sessions_core *core = world_core();
     struct fake_starter f = {0};
     buf_init(&f.arg, core->a);
-    core->registry->app_starter = (struct sessions_app_starter){.start = fake_start, .stop = fake_stop, .ctx = &f};
+    core->registry->app_starter = (struct sessions_app_starter){.start_in = fake_start, .stop = fake_stop, .ctx = &f};
     struct sessions_door_line *line = sessions_door_line(core, core->a);
     uint32_t s = world_session(core, 0, "s", 0);
     sessions_options_set_number(core, (struct sessions_place){.kind = SESSIONS_PLACE_GLOBAL_TAB},
@@ -1299,7 +1299,7 @@ TEST(a_respawn_a_panes_own_app_asks_for_lets_that_app_go) {
     struct sessions_core *core = world_core();
     struct fake_starter f = {0};
     buf_init(&f.arg, core->a);
-    core->registry->app_starter = (struct sessions_app_starter){.start = fake_start, .stop = fake_stop, .ctx = &f};
+    core->registry->app_starter = (struct sessions_app_starter){.start_in = fake_start, .stop = fake_stop, .ctx = &f};
     core->registry->caller_pane = own_app_caller;
     struct sessions_door_line *line = sessions_door_line(core, core->a);
     uint32_t s = world_session(core, 0, "s", 0);
