@@ -18,6 +18,7 @@
 #include "sessions/restore.h"
 #include "sessions/server.h"
 #include "sessions/start.h"
+#include "sessions/world_shell.h"
 
 #include "platform.h"
 
@@ -315,6 +316,10 @@ static bool spawn_start(struct sessions_core *core, uint32_t new_wp, struct sess
     struct platform_started started;
     struct error err;
     bool ok;
+    // The world's shell is an app of the world's: it draws in its pane, a native pane (ORD-856).
+    if (sessions_words_are_shell(&words)) {
+        wp->native = true;
+    }
     if (wp->native) {
         // No terminal: its app draws on its channel (native.h).
         ok = sessions_native_start(core, new_wp, &spawn, &err) == status_ok;

@@ -161,6 +161,17 @@ STATUS enum status sessions_query_pane_succeed(struct sessions_core *core, uint3
 
     struct sessions_words words;
     sessions_spawn_program_words(core, argv, argc, &words);
+    // The world's shell runs as an app in a native pane, never on a console (ORD-856): a line is no
+    // successor.
+    if (sessions_words_are_shell(&words)) {
+        sessions_words_drop(&words);
+        struct buf line;
+        buf_init(&line, a);
+        sessions_stringify_argv(argv, argc, &line);
+        error_set(err, "%.*s isn't a world app; run it from the shell", (int)line.len, line.ptr);
+        buf_drop(&line);
+        return status_failed;
+    }
     size_t nargs = words.count > 2 ? words.count - 2 : 0;
     str *args = nargs == 0 ? nullptr : ALLOC(a, str, nargs);
     for (size_t i = 0; i < nargs; i++) {

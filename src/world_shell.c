@@ -39,6 +39,18 @@ void sessions_shell_line_words(struct allocator *a, str line, struct sessions_wo
     buf_put(&out->words[3], line);
 }
 
+bool sessions_words_are_shell(const struct sessions_words *w) {
+    if (w->count < 2 || !str_eq(buf_str(&w->words[1]), STR(SESSIONS_SHELL_ROLE))) {
+        return false;
+    }
+    struct buf file;
+    buf_init(&file, w->words[0].a);
+    sessions_shell_file(&file);
+    bool is = str_eq(buf_str(&w->words[0]), buf_str(&file));
+    buf_drop(&file);
+    return is;
+}
+
 void sessions_shell_link(struct buf *out) {
 #ifdef _WIN32
     str link = STR(SESSIONS_SHELL_ROLE ".exe");
