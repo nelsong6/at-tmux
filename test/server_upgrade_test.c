@@ -775,3 +775,41 @@ TEST(an_apps_client_with_no_connection_is_passed_over) {
     buf_drop(&w);
     sessions_core_drop(core);
 }
+
+// The server's socket is saved in the order move's conductor saves it on each platform: on Windows
+// once the new build is started, its process the socket is copied into; on Linux and macOS before
+// it is (it inherits the descriptor, kept open across its exec), so with no new build to open
+// (ORD-921, found by entry's move tests on Linux, ORD-854).
+TEST(the_servers_socket_is_saved_in_the_order_the_move_saves_it) {
+    struct sessions_core *core = world_core();
+    struct buf label;
+    buf_init(&label, core->a);
+    buf_format(&label, "ix-s10-socket-save-%u", platform_process_id());
+    struct platform_queue *q = platform_reactor_sender(core->reactor);
+    struct error err = {0};
+    struct platform_listener *listener = nullptr;
+    enum status listening = platform_listener_listen(buf_str(&label), q, &listener, &err);
+    platform_queue_unref(q);
+    buf_drop(&label);
+    CHECK(listening == status_ok);
+    core->server->listener = listener;
+#ifdef _WIN32
+    core->restore->handover.child = (struct sessions_handover_child){.has_pid = true, .pid = platform_process_id()};
+#else
+    core->restore->handover.child = (struct sessions_handover_child){0};
+#endif
+    struct sessions_handover_part *part = &core->restore->upgrade.platform_part;
+    struct buf w;
+    buf_init(&w, core->a);
+    EXPECT(part->save(core, part->self, &w, &err) == status_ok);
+    if (err.text[0] != '\0') {
+        (void)fprintf(stderr, "save: %s\n", err.text);
+    }
+    EXPECT(w.len > 0);
+#ifndef _WIN32
+    // The descriptor the new build inherits is among those kept for it.
+    EXPECT(core->restore->handover.kept_len == 1);
+#endif
+    buf_drop(&w);
+    sessions_core_drop(core);
+}
