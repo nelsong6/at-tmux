@@ -888,7 +888,7 @@ TEST(a_popups_shell_runs_in_a_floating_pane) {
     str text = STR("echo hi");
     struct sessions_popup_run run = {.shell = &text, .cwd = &folder};
     uint64_t id = 0;
-    CHECK(sessions_popup_display(core, client, &spec, &run, nullptr, &cb, &id));
+    CHECK(sessions_popup_display(core, client, &spec, &run, &cb, &id));
     CHECK(f.starts == 1);
     CHECK_STR_EQ(buf_str(&f.args), STR("-c|echo hi"));
     CHECK_STR_EQ(buf_str(&f.cwd), folder);
@@ -960,7 +960,7 @@ TEST(a_popups_shell_runs_in_a_floating_pane) {
     // A second popup closed before its app ends: the app is asked to end, and its pane goes.
     struct popup_closed closed2 = {0};
     struct sessions_popup_callback cb2 = {.closed = popup_closed_with, .data = &closed2};
-    CHECK(sessions_popup_display(core, client, &spec, &run, nullptr, &cb2, &id));
+    CHECK(sessions_popup_display(core, client, &spec, &run, &cb2, &id));
     CHECK(f.starts == 2);
     pane = f.pane;
     CHECK(sessions_core_pane(core, pane) != nullptr);
@@ -976,7 +976,7 @@ TEST(a_popups_shell_runs_in_a_floating_pane) {
     // on, and the job and popup go.
     struct popup_closed closed3 = {0};
     struct sessions_popup_callback cb3 = {.closed = popup_closed_with, .data = &closed3};
-    CHECK(sessions_popup_display(core, client, &spec, &run, nullptr, &cb3, &id));
+    CHECK(sessions_popup_display(core, client, &spec, &run, &cb3, &id));
     CHECK(f.starts == 3);
     pane = f.pane;
     struct lang_world *w3 = nullptr;

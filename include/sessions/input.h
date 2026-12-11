@@ -12,22 +12,10 @@
 struct sessions_core;
 struct sessions_mouse;
 
-// --- Keys (input-keys.c) ------------------------------------------------------------------------
+// --- The mouse (input-keys.c) -------------------------------------------------------------------
+//
+// A key's bytes are vt's (vt_input_key, vt/input_keys.h); a mouse event's need the pane.
 
-// What encoding a key asks of the rest of the world.
-struct sessions_input_key_env {
-    // options_get_number(global_options, name): backspace, extended-keys-format.
-    int64_t (*global_option)(void *self, str name);
-    // utf8_to_data: the bytes of a Unicode key (a packed utf8_char), appended to out.
-    void (*unicode_bytes)(void *self, uint32_t uc, struct buf *out);
-    void *self;
-};
-
-// input_key: the bytes a key sends to a program whose screen has mode, appended to out; failed
-// when it has no way to send it. Bytes may be written before a failure (Meta's Escape, as input.c
-// wrote them).
-STATUS enum status sessions_input_key(uint32_t mode, const struct sessions_input_key_env *env, struct buf *out,
-                                      platform_key_code key);
 // input_key_get_mouse: a mouse event at (x, y) in the pane as the program's mouse mode encodes it,
 // appended to out; false when the mode doesn't want it.
 bool sessions_input_key_get_mouse(uint32_t mode, const struct sessions_mouse *m, uint32_t x, uint32_t y,
