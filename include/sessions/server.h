@@ -142,6 +142,10 @@ struct sessions_server_state {
     bool redraw_deferred;
     // A world started in the foreground by name keeps serving with no session.
     bool keep_empty;
+    // A server a client launched, before any client has connected: it doesn't end empty until its
+    // starter has come (tmux's starter is already its client; here it connects once told
+    // `listening`).
+    bool awaits_starter;
     bool has_marked;
     bool has_cfg_client;
     bool has_cfg_item;
