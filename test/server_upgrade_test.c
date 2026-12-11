@@ -17,6 +17,8 @@
 #include <platform/ipc.h>
 #include <platform/reactor.h>
 
+#include <stdio.h>
+
 static struct vt_wire_reader reader_of(const struct buf *b) {
     return vt_wire_reader_init(buf_str(b));
 }
@@ -751,3 +753,25 @@ TEST(a_client_with_its_own_terminal_descriptor_fails_the_move) {
     platform_listener_free(listener);
 }
 #endif
+
+// An app's World is a client with no connection (requests' app.c): the save passes over it, since
+// its app starts again in the new build and makes its own, so a world with apps can move (ORD-909,
+// found by entry's move tests, ORD-854).
+TEST(an_apps_client_with_no_connection_is_passed_over) {
+    struct sessions_core *core = world_core();
+    uint32_t app = sessions_client_create(core, nullptr);
+    CHECK(sessions_core_client(core, app) != nullptr);
+    core->restore->handover.child = (struct sessions_handover_child){.has_pid = true, .pid = platform_process_id()};
+    struct sessions_handover_part *part = &core->restore->upgrade.sessions_part;
+    struct buf w;
+    buf_init(&w, core->a);
+    struct error err = {0};
+    EXPECT(part->save(core, part->self, &w, &err) == status_ok);
+    if (err.text[0] != '\0') {
+        (void)fprintf(stderr, "save: %s\n", err.text);
+    }
+    // It stays this build's, whatever the move does.
+    EXPECT(sessions_core_client(core, app) != nullptr);
+    buf_drop(&w);
+    sessions_core_drop(core);
+}

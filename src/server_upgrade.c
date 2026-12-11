@@ -2429,6 +2429,20 @@ static struct sessions_id_list upgr_client_ids(const struct sessions_core *core)
     return l;
 }
 
+// The clients the new build takes over: each with a connection. A client with none is an app's,
+// on the core's door (a World's, requests' app.c, or a window's channel, window's channel.c): it
+// isn't handed over, since its app starts again in the new build and makes its own (ORD-909).
+static struct sessions_id_list upgr_handed_client_ids(const struct sessions_core *core) {
+    struct sessions_id_list l = {0};
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
+        if (e->client != nullptr && e->client->has_peer) {
+            sessions_id_list_push(core->a, &l, e->id);
+        }
+    }
+    return l;
+}
+
 // Reads a pane's terminal again (false if it can't, the pane then exited).
 static bool upgr_resume_pty(struct sessions_core *core, uint32_t pane) {
     struct sessions_pane *wp = sessions_core_pane(core, pane);
@@ -2590,7 +2604,7 @@ STATUS static enum status upgr_save_all(struct sessions_core *core, struct sessi
         const struct sessions_core_session_entry *e = vt_map_at(&core->sessions, i);
         upgr_save_session(core, w, e->session);
     }
-    struct sessions_id_list clients = upgr_client_ids(core);
+    struct sessions_id_list clients = upgr_handed_client_ids(core);
     vt_wire_put_u32(w, (uint32_t)clients.len);
     for (size_t i = 0; i < clients.len; i++) {
         struct sessions_client_record rec;
