@@ -158,10 +158,6 @@ struct sessions_app_starter {
     // process.
     enum sessions_app_start (*start_in)(struct sessions_core *core, void *ctx, const struct sessions_app_starting *how,
                                         uint64_t *instance, struct error *err);
-    // start_in without the folder and environment, for a starter not moved to start_in yet (ix/entry
-    // until ORD-856's step 2; it goes in step 3). Used only when start_in is nullptr.
-    enum sessions_app_start (*start)(struct sessions_core *core, void *ctx, str app, size_t count, const str *args,
-                                     uint32_t pane, uint64_t *instance, struct error *err);
     // Asks a running instance to end (its pane killed); it ends when its run returns. nullptr for
     // never asked.
     void (*stop)(struct sessions_core *core, void *ctx, uint64_t instance);

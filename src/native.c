@@ -283,26 +283,20 @@ static void native_running(struct sessions_pane *p) {
 static enum sessions_app_start native_app_start(struct sessions_core *core, uint32_t pane,
                                                 const struct platform_spawn *spawn, struct error *err) {
     const struct sessions_app_starter *starter = &core->registry->app_starter;
-    if ((starter->start_in == nullptr && starter->start == nullptr) || spawn->run != platform_run_role ||
-        spawn->role.len == 0) {
+    if (starter->start_in == nullptr || spawn->run != platform_run_role || spawn->role.len == 0) {
         return sessions_app_not_one;
     }
     uint64_t instance = 0;
-    enum sessions_app_start r;
-    if (starter->start_in != nullptr) {
-        struct sessions_app_starting how = {
-            .app = spawn->role,
-            .count = spawn->arg_count,
-            .args = spawn->args,
-            .pane = pane,
-            .cwd = spawn->cwd,
-            .env_count = spawn->env_count,
-            .env = spawn->env,
-        };
-        r = starter->start_in(core, starter->ctx, &how, &instance, err);
-    } else {
-        r = starter->start(core, starter->ctx, spawn->role, spawn->arg_count, spawn->args, pane, &instance, err);
-    }
+    struct sessions_app_starting how = {
+        .app = spawn->role,
+        .count = spawn->arg_count,
+        .args = spawn->args,
+        .pane = pane,
+        .cwd = spawn->cwd,
+        .env_count = spawn->env_count,
+        .env = spawn->env,
+    };
+    enum sessions_app_start r = starter->start_in(core, starter->ctx, &how, &instance, err);
     if (r == sessions_app_started) {
         struct sessions_pane *p = sessions_core_pane(core, pane);
         p->has_pid = false;
