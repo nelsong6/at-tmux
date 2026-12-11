@@ -1,24 +1,22 @@
 // Native panes (native.c, ORD-157 item 1): a world program that fills its pane with cells rather
 // than writing terminal bytes. Its pane is made with -N (tab new, pane split, session new, and kept
-// by a respawn or relaunch); its program is started as any pane's is, from the pane's words as a
-// role call, but with no pseudo-console: its stdin, stdout and stderr are the null device, and the
-// pane's pid is its process. It dials the world (IX) and speaks ix/language's pane.proto there, on
-// imsg type LANG_MSG_PANE: PaneUp first, which sessions takes as its pane's when the caller is the
-// pane's process (sessions_native_identify) and answers with PaneStarted, else PaneRefused (the
-// program then draws with escape codes, as it would in any pane).
+// by a respawn or relaunch); its words name a world app, which the registry's app starter runs on
+// a thread of the one process (ORD-565), in the pane, with no pseudo-console and no pid. Words that
+// name no app are refused: a pane runs a world app, Claude Code or the world's shell, nothing else
+// (kb c-world-strangers-enforced (1)).
 //
-// In the one process (ORD-565), the program is an app whose World opens a channel of kind
-// lang_channel_pane through the core's door: the channel is its pane's when the app's pane (the
-// World's caller) is a native pane, and is answered with PaneStarted, else PaneRefused and ended.
-// Its records are taken as a connection's frames are, its Draws are frames it publishes (the core
-// draws the latest), and keys, clicks, pastes, sizes and the focus go to it on the channel, copied
-// into the app's heap.
+// The app's World opens a channel of kind lang_channel_pane through the core's door, speaking
+// ix/language's pane.proto: the channel is its pane's when the app's pane (the World's caller) is a
+// native pane, and is answered with PaneStarted, else PaneRefused and ended. Its Draws are frames it
+// publishes (the core draws the latest), and keys, clicks, pastes, sizes and the focus go to it on
+// the channel, copied into the app's heap. (A program in a process of its own once dialled the
+// world with pane.proto on LANG_MSG_PANE; that went with ORD-565's cleanup.)
 //
 // What it draws (roles.proto's Draw, written by typed.h as a resident's menu is), its title, mouse
 // mode, clipboard and bell land on the pane as a program's escape codes would; the person's keys,
-// clicks, pastes, the pane's size and focus go to it typed. Its process's end is the pane's end, as
-// any pane's (remain-on-exit and all). A connection that drops leaves the pane as it was drawn,
-// and the program may dial again.
+// clicks, pastes, the pane's size and focus go to it typed. Its app's end is the pane's end, as
+// any pane's (remain-on-exit and all). A channel that closes leaves the pane as it was drawn, and
+// the app may open another.
 //
 // Its pictures: ImageStore keeps one on the pane by the program's id (a second store of an id
 // replaces its pixels), and a Draw's ImagePlace shows cells of it at the pane's cells as a kitty
@@ -88,17 +86,18 @@ bool sessions_native_image_cut(struct allocator *a, const struct sessions_native
 void sessions_native_place(struct vt_screen_write *w, struct vt_write_target *h,
                            const struct lang_image_place *place, void *data);
 
-// Takes pane.proto's frames on the world's connections (core.c, once).
+// Takes the pane channels apps open (core.c, once).
 void sessions_native_register(struct sessions_core *core);
 
-// Starts a native pane's program (spawn.c's spawn_start, in place of the pseudo-console): spawn's
-// words with no terminal, its output nowhere. The pane's pid is set, and it runs. When the
-// registry's app starter knows the words' role as an app the world runs in process, the app is
-// started on a thread instead, in the pane, which then has no pid (native_app).
+// Starts a native pane's app (spawn.c's spawn_start, in place of the pseudo-console): the app the
+// registry's app starter knows spawn's role as, on a thread in the pane, which has no pid
+// (native_app). Words it knows as no app fail, err "<words> isn't a world app; run it from the
+// shell"; one that won't start fails with the starter's error.
 STATUS enum status sessions_native_start(struct sessions_core *core, uint32_t pane, const struct platform_spawn *spawn,
                                          struct error *err);
-// A native pane's program has ended, or is ended with its pane (kill: its job too): its connection,
-// if it has one, is hung up once what was sent has gone, and the pane no longer runs. Nothing for a
+// A native pane's program has ended, or is ended with its pane (kill: its app asked to end, or a
+// process an older build started, carried by the move, its job ended): its channel, if it has one,
+// is ended, and the pane no longer runs. Nothing for a
 // pane that isn't native; p may be out of the core's map already (a pane being freed).
 void sessions_native_stop(struct sessions_core *core, struct sessions_pane *p, bool kill);
 // A native pane's app in the one process has ended, posted to the loop by its starter: the pane's
@@ -107,12 +106,7 @@ void sessions_native_stop(struct sessions_core *core, struct sessions_pane *p, b
 void sessions_native_app_ended(struct sessions_core *core, uint32_t pane, uint64_t instance,
                                struct platform_exit_status status);
 
-// The native pane whose program a connection's caller is, plus one, 0 for none: a running pane
-// whose process is the caller (its pid). The one place a program is known as its pane's, so a
-// start token (ORD-463) changes only this.
-uint32_t sessions_native_identify(const struct sessions_core *core, const struct lang_caller_facts *caller);
-
-// The person's input to a native pane, sent typed (nothing while it has no connection): a key
+// The person's input to a native pane, sent typed (nothing while it has no channel): a key
 // (input_pane.c's in place of its bytes), a click at (x, y) in the pane, a paste, its focus.
 void sessions_native_key(struct sessions_core *core, uint32_t pane, platform_key_code key);
 void sessions_native_mouse(struct sessions_core *core, uint32_t pane, const struct sessions_mouse *m, uint32_t x,

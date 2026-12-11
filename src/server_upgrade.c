@@ -1584,14 +1584,15 @@ STATUS static enum status upgr_export_pty(struct sessions_core *core, const stru
 // The flags a native pane's record carries.
 #define UPGR_NATIVE 1u
 #define UPGR_NATIVE_RUNNING 2u
-#define UPGR_NATIVE_CLIENT 4u
+// 4 was a connection's (UPGR_NATIVE_CLIENT, gone with ORD-565): never written, passed over.
 #define UPGR_NATIVE_TITLE 8u
 
 void sessions_upgrade_save_native(struct buf *o, const struct sessions_pane *wp) {
     uint32_t flags = (wp->native ? UPGR_NATIVE : 0) | (wp->native_running ? UPGR_NATIVE_RUNNING : 0) |
-                     (wp->has_native_client ? UPGR_NATIVE_CLIENT : 0) | (wp->native_title_set ? UPGR_NATIVE_TITLE : 0);
+                     (wp->native_title_set ? UPGR_NATIVE_TITLE : 0);
     vt_wire_put_u32(o, flags);
-    vt_wire_put_u32(o, wp->native_client);
+    // A connection's client once stood here: the layout keeps it, 0.
+    vt_wire_put_u32(o, 0);
     const struct sessions_native_images *ims = &wp->native_images;
     vt_wire_put_u32(o, (uint32_t)ims->len);
     for (size_t i = 0; i < ims->len; i++) {
@@ -1614,9 +1615,9 @@ bool sessions_upgrade_restore_native(struct sessions_core *core, struct vt_wire_
     uint32_t flags = vt_wire_get_u32(o);
     wp->native = (flags & UPGR_NATIVE) != 0;
     wp->native_running = (flags & UPGR_NATIVE_RUNNING) != 0;
-    wp->has_native_client = (flags & UPGR_NATIVE_CLIENT) != 0;
     wp->native_title_set = (flags & UPGR_NATIVE_TITLE) != 0;
-    wp->native_client = vt_wire_get_u32(o);
+    // A connection's client, from a build before ORD-565 took them out: passed over.
+    (void)vt_wire_get_u32(o);
     uint32_t n = vt_wire_get_u32(o);
     if (!upgr_count_ok(o, n)) {
         return false;
@@ -1689,7 +1690,7 @@ STATUS static enum status upgr_save_pane(struct sessions_core *core, struct sess
     vt_wire_put_data(&o, upgr_bytes_view(st->unsent, st->nunsent, pane));
     // Its program's start environment (what -e gave it), for the move's respawn.
     upgr_put_entries(&o, wp->start_environment);
-    // A native pane's state and its program's pictures (ORD-490); its connection is a client's.
+    // A native pane's state and its program's pictures (ORD-490).
     sessions_upgrade_save_native(&o, wp);
     vt_wire_put_obj(w, &o);
     buf_drop(&o);

@@ -1,9 +1,7 @@
-// Native panes: a program that draws its pane's cells over the world's connection (native.h).
+// Native panes: a world app that draws its pane's cells on its channel (native.h).
 #include "sessions/native.h"
 
-#include "sessions/client.h"
 #include "sessions/core.h"
-#include "sessions/events.h"
 #include "sessions/ids.h"
 #include "sessions/input.h"
 #include "sessions/notify.h"
@@ -16,41 +14,7 @@
 #include "sessions/tab.h"
 #include "sessions/typed.h"
 
-// Where a native pane's program's output goes: nowhere (it draws on its connection).
-#ifdef _WIN32
-#define NATIVE_NOWHERE "NUL"
-#else
-#define NATIVE_NOWHERE "/dev/null"
-#endif
-
-// --- Its connection ------------------------------------------------------------------------------
-
-// The native pane whose connection client is, plus one, 0 for none.
-static uint32_t native_of_client(const struct sessions_core *core, uint32_t client) {
-    for (size_t i = 0; i < vt_map_count(&core->panes); i++) {
-        const struct sessions_core_pane_entry *e = vt_map_at(&core->panes, i);
-        if (e->pane->native && e->pane->has_native_client && e->pane->native_client == client) {
-            return e->id + 1;
-        }
-    }
-    return 0;
-}
-
-// Sends a connection a ToPane (taken).
-static void native_send_to(struct sessions_core *core, uint32_t client, struct lang_to_pane *to) {
-    struct allocator *a = core->a;
-    struct lang_from_sessions from = {0};
-    lang_from_sessions_set_pane(&from, to);
-    struct buf payload;
-    buf_init(&payload, a);
-    lang_encode(&lang_from_sessions_desc, &from, &payload);
-    lang_clear(a, &lang_from_sessions_desc, &from);
-    struct sessions_client *c = sessions_client_by_id(core, client);
-    if (c == nullptr || !sessions_client_send(c, LANG_MSG_PANE, buf_str(&payload))) {
-        sessions_log_debug("native_send: connection %u took nothing", client);
-    }
-    buf_drop(&payload);
-}
+// --- Its channel ---------------------------------------------------------------------------------
 
 // Sends an app's channel a ToPane (taken, from the core's heap): a copy goes into the app's.
 static void native_send_out(struct sessions_core *core, struct lang_outlet *o, struct lang_to_pane *to) {
@@ -58,18 +22,14 @@ static void native_send_out(struct sessions_core *core, struct lang_outlet *o, s
     lang_free(core->a, &lang_to_pane_desc, to);
 }
 
-// Sends a native pane's program a ToPane (taken): nothing while it has no connection or channel.
+// Sends a native pane's app a ToPane (taken): nothing while it has no channel.
 static void native_send(struct sessions_core *core, uint32_t pane, struct lang_to_pane *to) {
     const struct sessions_pane *p = sessions_core_pane(core, pane);
     if (p != nullptr && p->native && p->native_outlet != nullptr) {
         native_send_out(core, p->native_outlet, to);
         return;
     }
-    if (p == nullptr || !p->native || !p->has_native_client) {
-        lang_free(core->a, &lang_to_pane_desc, to);
-        return;
-    }
-    native_send_to(core, p->native_client, to);
+    lang_free(core->a, &lang_to_pane_desc, to);
 }
 
 // The pane lets go of its app's channel, ending it: the app's recv ends once it has read what was
@@ -83,25 +43,6 @@ static void native_end_channel(struct sessions_pane *p) {
     p->native_outlet = nullptr;
 }
 
-// Ends a connection once what was sent has gone.
-static void native_hang_up(struct sessions_core *core, uint32_t client) {
-    struct sessions_client *c = sessions_client_by_id(core, client);
-    if (c != nullptr && c->has_peer) {
-        sessions_peer_kill(&c->peer);
-    }
-}
-
-// Tells a connection no pane is its program's, and ends it: the program draws with escape codes.
-static void native_refuse(struct sessions_core *core, uint32_t client, str why, uint32_t pid) {
-    sessions_log_debug("native: connection %u (pid %u) refused: %.*s", client, pid, (int)why.len, why.ptr);
-    struct lang_pane_refused *refused = lang_new(core->a, &lang_pane_refused_desc);
-    refused->message = lang_str_copy(core->a, why);
-    struct lang_to_pane *to = lang_new(core->a, &lang_to_pane_desc);
-    lang_to_pane_set_refused(to, refused);
-    native_send_to(core, client, to);
-    native_hang_up(core, client);
-}
-
 // The pane's size as its program reads it.
 static struct lang_resize *native_size(struct sessions_core *core, const struct sessions_pane *p) {
     const struct sessions_tab *t = sessions_core_tab(core, p->tab);
@@ -111,53 +52,6 @@ static struct lang_resize *native_size(struct sessions_core *core, const struct 
     size->cell_width = t == nullptr ? 0 : t->xpixel;
     size->cell_height = t == nullptr ? 0 : t->ypixel;
     return size;
-}
-
-uint32_t sessions_native_identify(const struct sessions_core *core, const struct lang_caller_facts *caller) {
-    if (caller == nullptr || caller->pid == 0) {
-        return 0;
-    }
-    // Its own process first, then one its process started (a world's shell running it): in the
-    // pane's job, which is the world's and holds whatever the program started.
-    for (int pass = 0; pass < 2; pass++) {
-        for (size_t i = 0; i < vt_map_count(&core->panes); i++) {
-            const struct sessions_core_pane_entry *e = vt_map_at(&core->panes, i);
-            const struct sessions_pane *p = e->pane;
-            if (!p->native || !p->native_running || !p->has_pid) {
-                continue;
-            }
-            if (pass == 0 ? p->pid == caller->pid : platform_same_job(caller->pid, p->pid)) {
-                return e->id + 1;
-            }
-        }
-    }
-    return 0;
-}
-
-// A connection's PaneUp: the pane whose program it is takes it (a connection it had before is
-// hung up) and is told its pane and size; else it is refused.
-static void native_up(struct sessions_core *core, uint32_t client, const struct lang_caller_facts *caller) {
-    uint32_t found = sessions_native_identify(core, caller);
-    uint32_t pid = caller == nullptr ? 0 : caller->pid;
-    if (found == 0) {
-        native_refuse(core, client, STR("no native pane's program is the caller"), pid);
-        return;
-    }
-    uint32_t pane = found - 1;
-    struct sessions_pane *p = sessions_core_pane(core, pane);
-    if (p->has_native_client && p->native_client != client) {
-        native_hang_up(core, p->native_client);
-    }
-    native_end_channel(p);
-    p->has_native_client = true;
-    p->native_client = client;
-    sessions_log_debug("native: %%%u's program (pid %u) is connection %u", pane, pid, client);
-    struct lang_pane_started *started = lang_new(core->a, &lang_pane_started_desc);
-    started->pane = pane;
-    started->size = native_size(core, p);
-    struct lang_to_pane *to = lang_new(core->a, &lang_to_pane_desc);
-    lang_to_pane_set_started(to, started);
-    native_send_to(core, client, to);
 }
 
 // The mouse mode a program asked for, as the pane's screen keeps it.
@@ -277,38 +171,6 @@ static void native_take(struct sessions_core *core, uint32_t pane, const struct 
     }
 }
 
-// A frame on a world connection of type LANG_MSG_PANE.
-static bool native_connection(struct sessions_core *core, uint32_t client, uint32_t type, str bytes) {
-    if (type != LANG_MSG_PANE) {
-        return false;
-    }
-    struct allocator *a = core->a;
-    struct lang_to_sessions ts = {0};
-    struct error err;
-    bool read = lang_decode(a, &lang_to_sessions_desc, bytes, &ts, &err) == status_ok;
-    struct lang_from_pane *from = read ? lang_take(&lang_to_sessions_desc, &ts, lang_to_sessions_is_pane) : nullptr;
-    uint32_t found = native_of_client(core, client);
-    if (from == nullptr) {
-        native_refuse(core, client, read ? STR("a frame holding no FromPane") : error_text(&err), 0);
-        if (found != 0) {
-            sessions_core_pane(core, found - 1)->has_native_client = false;
-        }
-    } else if (lang_from_pane_get_up(from) != nullptr) {
-        native_up(core, client, ts.caller);
-    } else if (found == 0) {
-        native_refuse(core, client, STR("its first frame isn't PaneUp"), 0);
-    } else {
-        native_take(core, found - 1, from);
-    }
-    if (from != nullptr) {
-        lang_free(a, &lang_from_pane_desc, from);
-    }
-    lang_clear(a, &lang_to_sessions_desc, &ts);
-    return true;
-}
-
-// --- Its channel, in the one process ------------------------------------------------------------
-
 // The native pane whose channel e's is, or nullptr: the app's own pane, holding that channel.
 static struct sessions_pane *native_of_channel(struct sessions_core *core, const struct lang_envelope *e) {
     const struct lang_app_caller *caller = lang_envelope_caller(e);
@@ -320,8 +182,8 @@ static struct sessions_pane *native_of_channel(struct sessions_core *core, const
     return p;
 }
 
-// An app opened a pane channel: its pane takes it if it is a native pane (a connection or channel
-// it had before is let go) and tells it its pane and size; else it is refused and ended.
+// An app opened a pane channel: its pane takes it if it is a native pane (a channel it had before
+// is let go) and tells it its pane and size; else it is refused and ended.
 static void native_opened(struct sessions_core *core, struct lang_envelope *e) {
     struct lang_outlet *o = lang_envelope_outlet(e);
     const struct lang_app_caller *caller = lang_envelope_caller(e);
@@ -338,10 +200,6 @@ static void native_opened(struct sessions_core *core, struct lang_envelope *e) {
         lang_outlet_end(o);
         lang_outlet_free(o);
         return;
-    }
-    if (p->has_native_client) {
-        p->has_native_client = false;
-        native_hang_up(core, p->native_client);
     }
     native_end_channel(p);
     p->native_outlet = o;
@@ -383,7 +241,7 @@ static void native_channel(struct sessions_core *core, struct lang_envelope *e) 
         break;
     }
     case lang_channel_closed: {
-        // As a connection gone: the pane stays as it was drawn.
+        // The pane stays as it was drawn.
         struct sessions_pane *p = native_of_channel(core, e);
         if (p != nullptr) {
             sessions_log_debug("native: %%%u's channel %u closed", p->id, p->native_channel);
@@ -396,26 +254,7 @@ static void native_channel(struct sessions_core *core, struct lang_envelope *e) 
     lang_envelope_free(e);
 }
 
-// A connection gone: its pane stays as it was drawn, waiting for its program to dial again.
-static void native_listen(struct sessions_core *core, const struct sessions_event *e, void *data) {
-    (void)data;
-    if (e->kind != SESSIONS_EVENT_CLIENT_LOST) {
-        return;
-    }
-    uint32_t found = native_of_client(core, e->client);
-    if (found != 0) {
-        sessions_log_debug("native: %%%u's connection %u went", found - 1, e->client);
-        sessions_core_pane(core, found - 1)->has_native_client = false;
-    }
-}
-
 void sessions_native_register(struct sessions_core *core) {
-    sessions_registry_connection(core->registry, (struct sessions_registry_connection){
-                                                     .first = LANG_MSG_PANE,
-                                                     .last = LANG_MSG_PANE,
-                                                     .handler = native_connection,
-                                                 });
-    sessions_registry_listen(core->registry, (struct sessions_listener){native_listen, nullptr});
     sessions_registry_channel(core->registry, (struct sessions_registry_channel){
                                                   .kind = lang_channel_pane,
                                                   .envelope = native_channel,
@@ -424,17 +263,16 @@ void sessions_native_register(struct sessions_core *core) {
 
 // --- Its program ---------------------------------------------------------------------------------
 
-// The pane runs its program now, with no terminal and no connection yet.
+// The pane runs its app now, with no terminal and no channel yet.
 static void native_running(struct sessions_pane *p) {
     p->native_running = true;
-    p->has_native_client = false;
     buf_clear(&p->tty);
     // A native pane shows no cursor until its program draws one.
     p->base.mode &= ~VT_MODE_CURSOR;
 }
 
 // The app the registry's starter knows the words' role as, started in pane: not_one when it knows
-// none.
+// none (or there is no starter, as in a test's core).
 static enum sessions_app_start native_app_start(struct sessions_core *core, uint32_t pane,
                                                 const struct platform_spawn *spawn, struct error *err) {
     const struct sessions_app_starter *starter = &core->registry->app_starter;
@@ -462,26 +300,18 @@ enum status sessions_native_start(struct sessions_core *core, uint32_t pane, con
     if (app != sessions_app_not_one) {
         return app == sessions_app_started ? status_ok : status_failed;
     }
-    struct platform_file nowhere;
-    if (platform_file_open(STR(NATIVE_NOWHERE), platform_open_write, &nowhere, err) != status_ok) {
-        return status_failed;
+    // A pane runs a world app, Claude Code or the world's shell, nothing else (kb
+    // c-world-strangers-enforced (1), ORD-827): words that aren't an app get no native pane.
+    struct buf words;
+    buf_init(&words, core->a);
+    buf_put(&words, spawn->run == platform_run_role ? spawn->role : spawn->outsider);
+    for (size_t i = 0; i < spawn->arg_count; i++) {
+        buf_put(&words, STR(" "));
+        buf_put(&words, spawn->args[i]);
     }
-    struct platform_spawn s = *spawn;
-    s.log = &nowhere;
-    s.hidden = true;
-    platform_source_id source = sessions_source_encode((struct sessions_source){.kind = SESSIONS_SOURCE_PANE, .n = pane});
-    struct platform_started started;
-    enum status r = platform_process_start(source, &s, core->reactor->queue, &started, err);
-    platform_file_close(&nowhere);
-    if (r != status_ok) {
-        return r;
-    }
-    struct sessions_pane *p = sessions_core_pane(core, pane);
-    p->has_pid = true;
-    p->pid = started.pid;
-    p->native_app = false;
-    native_running(p);
-    return status_ok;
+    error_set(err, "%.*s isn't a world app; run it from the shell", (int)words.len, words.ptr);
+    buf_drop(&words);
+    return status_failed;
 }
 
 void sessions_native_stop(struct sessions_core *core, struct sessions_pane *p, bool kill) {
@@ -495,16 +325,13 @@ void sessions_native_stop(struct sessions_core *core, struct sessions_pane *p, b
             starter->stop(core, starter->ctx, p->native_instance);
         }
     } else if (kill && p->native_running && p->has_pid) {
+        // A program an older build started for the pane, carried by the move.
         platform_job_kill(platform_job_of(p->pid));
     }
     p->native_running = false;
     p->native_app = false;
     // Its ids meant nothing past it: what it placed stays until the screen is cleared.
     sessions_native_images_drop(core->a, &p->native_images);
-    if (p->has_native_client) {
-        p->has_native_client = false;
-        native_hang_up(core, p->native_client);
-    }
     native_end_channel(p);
 }
 
