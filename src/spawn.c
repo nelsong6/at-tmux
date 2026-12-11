@@ -214,10 +214,6 @@ static void spawn_start_error(str program, const struct error *e, struct buf *ou
 #endif
 }
 
-static uint16_t spawn_u16(uint32_t v) {
-    return v > UINT16_MAX ? UINT16_MAX : (uint16_t)v;
-}
-
 // spawn_pane's `complete:`: the pane's program runs (or none, for an empty pane), told as
 // PANE_SPAWNED for a respawn, made active and the layout told for a new pane.
 static void spawn_complete(struct sessions_core *core, const struct sessions_spawn_context *sc, uint32_t t,
@@ -272,7 +268,8 @@ static bool spawn_cwd(struct sessions_core *core, const struct sessions_spawn_co
     return false;
 }
 
-// Starts the pane's program on a terminal of its own; false with why into cause.
+// Starts the pane's program, an app of the world's drawing in its native pane; false with why into
+// cause.
 static bool spawn_start(struct sessions_core *core, uint32_t new_wp, struct sessions_environment *child,
                         struct buf *cause) {
     struct allocator *a = core->a;
@@ -310,11 +307,6 @@ static bool spawn_start(struct sessions_core *core, uint32_t new_wp, struct sess
         .env_count = env_count,
     };
 
-    const struct vt_grid *g = &wp->base.grid;
-    uint64_t source = sessions_source_encode((struct sessions_source){.kind = SESSIONS_SOURCE_PANE, .n = new_wp});
-    struct platform_pty *pty;
-    struct platform_started started;
-    struct error err;
     bool ok;
     // The world's shell is an app of the world's: it draws in its pane, a native pane (ORD-856).
     if (sessions_words_are_shell(&words)) {
@@ -322,34 +314,18 @@ static bool spawn_start(struct sessions_core *core, uint32_t new_wp, struct sess
     }
     if (wp->native) {
         // No terminal: its app draws on its channel (native.h).
+        struct error err;
         ok = sessions_native_start(core, new_wp, &spawn, &err) == status_ok;
         if (!ok) {
             spawn_start_error(words.count != 0 ? buf_str(&words.words[0]) : STR(""), &err, cause);
         }
-        if (env != nullptr) {
-            ALLOC_DROP(a, env, env_count);
-        }
-        if (args != nullptr) {
-            ALLOC_DROP(a, args, nargs);
-        }
-        sessions_words_drop(&words);
-        buf_drop(&folder);
-        return ok;
-    }
-    ok = platform_pty_open(source, &spawn, spawn_u16(g->sx), spawn_u16(g->sy), nullptr, core->reactor->queue, &pty,
-                           &started, &err) == status_ok;
-    if (ok) {
-        wp->has_pid = true;
-        wp->pid = started.pid;
-        buf_clear(&wp->tty);
-#ifdef _WIN32
-        buf_put(&wp->tty, STR("conpty"));
-#else
-        (void)platform_pty_path(pty, &wp->tty);
-#endif
-        wp->pty = pty;
     } else {
-        spawn_start_error(words.count != 0 ? buf_str(&words.words[0]) : STR(""), &err, cause);
+        // Any other words are a world app's, the world's own file with its role first: it starts in a
+        // native pane (-N), never as the world's file on a terminal (kb c-world-native-panes-now). An
+        // outsider runs from the world's shell, in its pane.
+        ok = false;
+        buf_format(cause, "%.*s is a world app: it starts in a native pane (-N), never on a terminal",
+                   (int)spawn.role.len, spawn.role.ptr);
     }
     if (env != nullptr) {
         ALLOC_DROP(a, env, env_count);
