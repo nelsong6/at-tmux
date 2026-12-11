@@ -690,7 +690,7 @@ static enum sessions_cmd_result menu_cmd_popup(struct sessions_core *core, struc
         .cwd = &cwd_text,
     };
     uint64_t popup;
-    bool shown = sessions_popup_display(core, tc, &spec, &run, nullptr, nullptr, &popup);
+    bool shown = sessions_popup_display(core, tc, &spec, &run, nullptr, &popup);
     if (env != nullptr) {
         sessions_environment_free(core->a, env);
     }

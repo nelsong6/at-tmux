@@ -133,8 +133,6 @@ struct sessions_job_run {
     uint32_t flags;
     uint32_t sx;
     uint32_t sy;
-    // Standard handles in place of the terminal's (a palette's piped rows and pick).
-    const struct platform_pty_stdio *stdio;
 };
 
 // The job, nullptr for none.

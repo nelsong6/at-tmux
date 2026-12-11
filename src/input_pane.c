@@ -15,6 +15,7 @@
 #include "sessions/commands.h"
 #include "sessions/core.h"
 #include "sessions/format_draw.h"
+#include "vt/input_keys.h"
 #include "vt/grid.h"
 #include "vt/image_kitty.h"
 #include "vt/image_sixel.h"
@@ -827,12 +828,12 @@ STATUS enum status sessions_input_key_pane(struct sessions_core *core, uint32_t 
     } else if (wp->native) {
         sessions_native_key(core, pane, key);
     } else {
-        struct sessions_input_key_env env = {
+        struct vt_input_key_env env = {
             .global_option = input_pane_key_global_option,
             .unicode_bytes = input_pane_key_unicode_bytes,
             .self = core,
         };
-        r = sessions_input_key(mode, &env, &out, key);
+        r = vt_input_key(mode, &env, &out, key);
     }
     if (out.len != 0) {
         sessions_pane_write(core, pane, buf_str(&out));

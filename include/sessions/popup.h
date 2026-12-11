@@ -150,12 +150,10 @@ bool sessions_popup_modify(struct sessions_core *core, uint32_t client, const st
                            const str *border_style, enum vt_box_lines lines, const uint32_t *flags);
 
 // Runs a program in a popup on a client (popup_display): its number into *id, or false if it
-// doesn't fit or the program can't start. stdio (nullptr for the terminal) pipes its standard
-// input and output instead (the palette's rows and pick). cb is taken either way (nullptr for
-// none).
+// doesn't fit or the program can't start. cb is taken either way (nullptr for none).
 bool sessions_popup_display(struct sessions_core *core, uint32_t client, const struct sessions_popup_spec *spec,
-                            const struct sessions_popup_run *run, const struct platform_pty_stdio *stdio,
-                            const struct sessions_popup_callback *cb, uint64_t *id);
+                            const struct sessions_popup_run *run, const struct sessions_popup_callback *cb,
+                            uint64_t *id);
 // A popup whose program, argv[0], stays running and draws its menus (popup_display_resident,
 // FZTA-25): the menu is argv[1..], run by the copy already running, in cwd (nullptr for none), with
 // rows (copied) as its rows. The spec's title and styles are not used. cb is taken.

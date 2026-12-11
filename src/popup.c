@@ -28,6 +28,7 @@
 #include "sessions/style.h"
 #include "sessions/tab.h"
 #include "sessions/tty.h"
+#include "vt/input_keys.h"
 #include "vt/utf8.h"
 #include "sessions/world_shell.h"
 
@@ -746,12 +747,12 @@ static int popup_key_event(struct sessions_core *core, struct sessions_popup *pd
         buf_drop(&out);
         return 0;
     }
-    struct sessions_input_key_env env = {
+    struct vt_input_key_env env = {
         .global_option = popup_key_global_option,
         .unicode_bytes = popup_key_unicode_bytes,
         .self = core,
     };
-    if (sessions_input_key(pd->screen.mode, &env, &out, event->key) == status_ok) {
+    if (vt_input_key(pd->screen.mode, &env, &out, event->key) == status_ok) {
         popup_send(core, pd, buf_str(&out));
     }
     buf_drop(&out);
@@ -1255,8 +1256,8 @@ static bool popup_item_has_no_client(struct sessions_core *core, uint64_t item) 
 }
 
 bool sessions_popup_display(struct sessions_core *core, uint32_t client, const struct sessions_popup_spec *spec,
-                            const struct sessions_popup_run *run, const struct platform_pty_stdio *stdio,
-                            const struct sessions_popup_callback *cb, uint64_t *id) {
+                            const struct sessions_popup_run *run, const struct sessions_popup_callback *cb,
+                            uint64_t *id) {
     struct sessions_popup *pd = popup_new(core, client, spec, cb);
     if (pd == nullptr) {
         return false;
@@ -1279,7 +1280,6 @@ bool sessions_popup_display(struct sessions_core *core, uint32_t client, const s
         .flags = flags,
         .sx = jx,
         .sy = jy,
-        .stdio = stdio,
     };
     struct sessions_job_callbacks jcb = popup_job_callbacks(core, pd->id);
     uint32_t job;
@@ -1881,7 +1881,7 @@ bool sessions_popup_editor(struct sessions_core *core, uint32_t client, str text
     buf_put(&path, buf_str(&pe->path));
     struct sessions_popup_callback cb = {.closed = popup_editor_closed, .drop = popup_editor_drop, .data = pe};
     uint64_t id;
-    bool ok = sessions_popup_display(core, client, &spec, &run, nullptr, &cb, &id);
+    bool ok = sessions_popup_display(core, client, &spec, &run, &cb, &id);
     if (!ok) {
         struct error err;
         (void)platform_file_remove(buf_str(&path), &err);

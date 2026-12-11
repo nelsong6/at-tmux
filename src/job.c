@@ -307,12 +307,12 @@ bool sessions_job_run(struct sessions_core *core, const struct sessions_job_run 
     struct error err;
     bool ok;
     // The world's shell on a popup's terminal is an app of the world's, in a floating pane.
-    bool floating = (r->flags & SESSIONS_JOB_PTY) != 0 && r->stdio == nullptr && sessions_words_are_shell(&words);
+    bool floating = (r->flags & SESSIONS_JOB_PTY) != 0 && sessions_words_are_shell(&words);
     uint32_t pane = 0;
     if (floating) {
         ok = job_floating_start(core, id, &spawn, r->sx, r->sy, &pane, &err);
     } else if ((r->flags & SESSIONS_JOB_PTY) != 0) {
-        ok = platform_pty_open(source, &spawn, job_u16(r->sx), job_u16(r->sy), r->stdio, core->reactor->queue, &pty,
+        ok = platform_pty_open(source, &spawn, job_u16(r->sx), job_u16(r->sy), nullptr, core->reactor->queue, &pty,
                                &started, &err) == status_ok;
     } else if ((r->flags & SESSIONS_JOB_KEPT) != 0) {
         // A kept job talks over the world's connection, not its output: its stdout and stderr go
