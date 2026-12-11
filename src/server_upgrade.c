@@ -1279,8 +1279,9 @@ bool sessions_upgrade_client_busy(const struct sessions_upgrade_client_facts *f,
         buf_format(why, "client %.*s is closing", nl, n);
         return true;
     }
-    if (f->tool) {
-        // A tool's request: requests' part says.
+    if (f->tool || f->silent) {
+        // A tool's request: requests' part says. A connection that has sent nothing runs nothing, and
+        // requests' part ends it with the tools (ORD-997).
         return false;
     }
     if (f->clipboard_asked) {
@@ -1330,6 +1331,7 @@ static struct sessions_upgrade_client_facts upgr_client_facts(const struct sessi
         .overlay = !overlay ? nullptr : sessions_popup_present(core, client) ? "popup" : "menu",
         .closing = sessions_client_has(c, SESSIONS_CLIENT_DEAD | SESSIONS_CLIENT_EXIT | SESSIONS_CLIENT_SUSPENDED),
         .tool = sessions_client_has(c, SESSIONS_CLIENT_TOOL),
+        .silent = sessions_client_is_silent(core, client),
         .clipboard_asked = cells && (osc52 || sessions_input_client_has_requests(core, client)),
         .attached = sessions_client_has(c, SESSIONS_CLIENT_ATTACHED),
         .waits_on_channel = sessions_channel_client_channel(core, client, &channel),

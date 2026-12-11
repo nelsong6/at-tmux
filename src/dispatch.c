@@ -541,6 +541,9 @@ void sessions_dispatch_read(struct sessions_core *core, uint32_t client, const s
     if (!c->has_peer) {
         return;
     }
+    if (bytes->len != 0) {
+        c->heard = true;
+    }
     sessions_proto_decoder_push(&c->peer.decoder, *bytes);
     for (;;) {
         c = sessions_core_client(core, client);

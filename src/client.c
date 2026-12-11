@@ -1548,6 +1548,13 @@ bool sessions_client_is_exiting(const struct sessions_core *core, uint32_t clien
     return client_by_id_has(core, client, SESSIONS_CLIENT_EXIT);
 }
 
+bool sessions_client_is_silent(const struct sessions_core *core, uint32_t client) {
+    const struct sessions_client *c = client_any(core, client);
+    uint64_t something = SESSIONS_CLIENT_TOOL | SESSIONS_CLIENT_CELLS | SESSIONS_CLIENT_IDENTIFIED |
+                         SESSIONS_CLIENT_ATTACHED | SESSIONS_CLIENT_DEAD | SESSIONS_CLIENT_EXIT;
+    return c != nullptr && c->has_peer && !c->heard && (c->flags & something) == 0;
+}
+
 bool sessions_client_is_low_trust(const struct sessions_core *core, uint32_t client) {
     return client_by_id_has(core, client, SESSIONS_CLIENT_LOWTRUST);
 }
