@@ -1,7 +1,9 @@
-// The world's shell: the role call that starts it, and its link beside the world's file.
+// The world's shell: the role call that starts it, its link beside the world's file, and a line run
+// by it in this process.
 #include "sessions/world_shell.h"
 
 #include "platform.h"
+#include "shell/run.h"
 
 void sessions_words_drop(struct sessions_words *w) {
     for (size_t i = 0; i < w->count; i++) {
@@ -53,4 +55,45 @@ void sessions_shell_link(struct buf *out) {
         platform_path_join(out, folder, link);
     }
     buf_drop(&file);
+}
+
+int32_t sessions_shell_run_line(str line) {
+    struct allocator *a = alloc_heap();
+    // This process's environment with SHELL the world's shell's link.
+    struct platform_env_snapshot env;
+    platform_env_snapshot(a, &env);
+    struct buf link;
+    buf_init(&link, a);
+    sessions_shell_link(&link);
+    struct platform_env_var *vars = ALLOC(a, struct platform_env_var, env.len + 1);
+    size_t nvars = 0;
+    for (size_t i = 0; i < env.len; i++) {
+        if (!str_eq(env.vars[i].name, STR("SHELL"))) {
+            vars[nvars++] = env.vars[i];
+        }
+    }
+    vars[nvars++] = (struct platform_env_var){STR("SHELL"), buf_str(&link)};
+    struct buf file;
+    buf_init(&file, a);
+    platform_world_file(&file);
+    struct buf cwd;
+    buf_init(&cwd, a);
+    struct error err;
+    if (platform_current_dir(&cwd, &err) != status_ok) {
+        buf_clear(&cwd);
+    }
+    struct shell_world world = {
+        .working_dir = buf_str(&cwd),
+        .env = vars,
+        .env_len = nvars,
+        .folder = platform_path_parent(buf_str(&file)),
+    };
+    str args[] = {STR("-c"), line};
+    int32_t code = shell_run(sizeof args / sizeof args[0], args, &world);
+    buf_drop(&cwd);
+    buf_drop(&file);
+    ALLOC_DROP(a, vars, env.len + 1);
+    buf_drop(&link);
+    platform_env_snapshot_drop(&env);
+    return code;
 }

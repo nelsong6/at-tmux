@@ -117,8 +117,9 @@ Chunk 9:
   platform's reactor (`server_main`), with what tells a client the server went (`client_hooks`)
 - the command client (`cli`): it sends the command line as typed requests, never the words, and
   sends no environment; once attached it relays its terminal, holding the server's output to the
-  end of each escape sequence; `-c` and the lock command run on the person's terminal in the
-  world's shell (`<world file> shell -c <line>`, platform_run_role_attached)
+  end of each escape sequence; `-c`, detach-client -E's command and the lock command run on the
+  person's terminal in the world's shell, which runs in the client's process (ix/shell's
+  shell_run with `-c <line>`; no shell is started, ORD-856)
 
 Chunk 10:
 

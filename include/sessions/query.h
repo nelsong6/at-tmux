@@ -1,5 +1,5 @@
 // What the other pieces ask about panes by number (objects.c's object half; its client half is the
-// server's): processes to panes and their owners, a pane's text and shell words, its exit, its
+// server's): processes to panes and their owners, a pane's text, its exit, its
 // successor and respawn. The Rust's plain lookups (a session's name, a tab's panes, a pane's place
 // and folder) are the core's maps and the objects' fields here, read where they are needed.
 #ifndef SESSIONS_QUERY_H
@@ -8,7 +8,6 @@
 #include "base.h"
 
 #include "sessions/objects.h"
-#include "sessions/world_shell.h"
 
 struct sessions_core;
 struct sessions_environment;
@@ -35,9 +34,6 @@ bool sessions_query_pane_exit(const struct sessions_core *core, uint32_t pane, i
 // pane_of_pid: the first pane (by number) whose program is the process; with live, only one not yet
 // exited.
 bool sessions_query_pane_of_pid(const struct sessions_core *core, uint32_t pid, bool live, uint32_t *pane);
-// pane_shell_words: the words its shell runs its one command line with.
-bool sessions_query_pane_shell_words(const struct sessions_core *core, uint32_t pane, struct allocator *a,
-                                     struct sessions_words *out);
 // pane_text: its screen's rows, trailing spaces off, up to its last row with anything on it, the last
 // tail bytes at most, appended to out.
 void sessions_query_pane_text(const struct sessions_core *core, uint32_t pane, size_t tail, struct buf *out);

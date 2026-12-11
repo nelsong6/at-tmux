@@ -468,55 +468,10 @@ static void cli_relay_stop(struct cli_client *c) {
 // ---- running the world's shell on this terminal
 
 // A command line run by the world's shell on this terminal, waited for (system(3) for MSG_LOCK,
-// client_exec for -c): <world file> shell -c <line>, its SHELL the role's link. Its exit status,
-// 1 when it couldn't start.
+// client_exec for -c and detach-client -E): the shell runs in this process
+// (sessions_shell_run_line), no shell started. Its exit status, 1 when the shell fails.
 static int32_t cli_run_shell(str line) {
-    struct sessions_words words;
-    sessions_shell_line_words(alloc_heap(), line, &words);
-    size_t nargs = words.count > 2 ? words.count - 2 : 0;
-    str *args = nargs == 0 ? nullptr : ALLOC(alloc_heap(), str, nargs);
-    for (size_t i = 0; i < nargs; i++) {
-        args[i] = buf_str(&words.words[i + 2]);
-    }
-    // This process's environment with SHELL the world's shell's link.
-    struct platform_env_snapshot env;
-    platform_env_snapshot(alloc_heap(), &env);
-    struct buf link;
-    buf_init(&link, alloc_heap());
-    sessions_shell_link(&link);
-    struct platform_env_var *vars = ALLOC(alloc_heap(), struct platform_env_var, env.len + 1);
-    size_t nvars = 0;
-    for (size_t i = 0; i < env.len; i++) {
-        if (!str_eq(env.vars[i].name, STR("SHELL"))) {
-            vars[nvars++] = env.vars[i];
-        }
-    }
-    vars[nvars++] = (struct platform_env_var){STR("SHELL"), buf_str(&link)};
-    struct platform_spawn spawn = {
-        .run = platform_run_role,
-        .role = words.count > 1 ? buf_str(&words.words[1]) : STR(""),
-        .args = args,
-        .arg_count = nargs,
-        .env = vars,
-        .env_count = nvars,
-    };
-    struct platform_exit_status status = {0};
-    struct error err;
-    int32_t code = 1;
-    if (platform_run_role_attached(&spawn, &status, &err) == status_ok) {
-        code = status.kind == platform_exit_code ? status.code : 1;
-    } else {
-        str why = error_text(&err);
-        sessions_log_debug("the world's shell didn't start: %.*s", (int)why.len, why.ptr);
-    }
-    ALLOC_DROP(alloc_heap(), vars, env.len + 1);
-    buf_drop(&link);
-    platform_env_snapshot_drop(&env);
-    if (args != nullptr) {
-        ALLOC_DROP(alloc_heap(), args, nargs);
-    }
-    sessions_words_drop(&words);
-    return code;
+    return sessions_shell_run_line(line);
 }
 
 // Runs -c's command in the world's shell instead of exiting (client_exec): the world's shell runs

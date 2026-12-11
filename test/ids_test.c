@@ -72,3 +72,47 @@ TEST(the_link_sits_beside_the_worlds_file) {
     buf_drop(&link);
     buf_drop(&file);
 }
+
+// A client's lines (-c, detach-client -E's command, lock-command) run by the world's shell in this
+// process (ORD-856): no shell process is started, so the line sees this process's id as $$.
+
+TEST(a_clients_line_runs_in_this_process_and_gives_its_status) {
+    struct buf line;
+    buf_init(&line, alloc_heap());
+    buf_format(&line, "[ \"$$\" = \"%u\" ]", platform_process_id());
+    CHECK_EQ(sessions_shell_run_line(buf_str(&line)), 0);
+    buf_drop(&line);
+    // exit ends the line's run, not this process: the next line runs.
+    CHECK_EQ(sessions_shell_run_line(STR("exit 3")), 3);
+    CHECK_EQ(sessions_shell_run_line(STR("false")), 1);
+    CHECK_EQ(sessions_shell_run_line(STR("true")), 0);
+}
+
+TEST(a_clients_line_has_the_worlds_shell_as_its_shell) {
+    struct buf link;
+    buf_init(&link, alloc_heap());
+    sessions_shell_link(&link);
+    struct buf line;
+    buf_init(&line, alloc_heap());
+    buf_format(&line, "[ \"$SHELL\" = '%.*s' ]", (int)link.len, link.ptr);
+    CHECK_EQ(sessions_shell_run_line(buf_str(&line)), 0);
+    buf_drop(&line);
+    buf_drop(&link);
+}
+
+TEST(a_clients_line_starts_in_its_folder_and_writes_where_it_says) {
+    str name = STR("ids-test-shell-line.txt");
+    struct error err;
+    (void)platform_file_remove(name, &err);
+    CHECK_EQ(sessions_shell_run_line(STR("printf '%s' \"ran $((6 * 7))\" > ids-test-shell-line.txt")), 0);
+    struct buf got;
+    buf_init(&got, alloc_heap());
+    CHECK(platform_file_read(name, &got, &err) == status_ok);
+    CHECK_STR_EQ(buf_str(&got), STR("ran 42"));
+    buf_drop(&got);
+    (void)platform_file_remove(name, &err);
+}
+
+TEST(a_clients_line_that_doesnt_parse_fails) {
+    CHECK(sessions_shell_run_line(STR("if then fi")) != 0);
+}

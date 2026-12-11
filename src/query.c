@@ -14,6 +14,7 @@
 #include "sessions/objects.h"
 #include "sessions/server.h"
 #include "sessions/spawn.h"
+#include "sessions/world_shell.h"
 
 #include "platform.h"
 
@@ -115,16 +116,6 @@ bool sessions_query_pane_of_pid(const struct sessions_core *core, uint32_t pid, 
         }
     }
     return false;
-}
-
-bool sessions_query_pane_shell_words(const struct sessions_core *core, uint32_t pane, struct allocator *a,
-                                     struct sessions_words *out) {
-    const struct sessions_pane *wp = sessions_core_pane(core, pane);
-    if (wp == nullptr || wp->nwords != 1 || !wp->has_shell) {
-        return false;
-    }
-    sessions_shell_line_words(a, buf_str(&wp->words[0]), out);
-    return true;
 }
 
 void sessions_query_pane_text(const struct sessions_core *core, uint32_t pane, size_t tail, struct buf *out) {

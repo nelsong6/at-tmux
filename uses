@@ -7,4 +7,7 @@ ix/uniseg
 ix/vt
 ix/language
 ix/pcre2-world
+ix/shell
+ix/atuin
+ix/tui
 pcre2
