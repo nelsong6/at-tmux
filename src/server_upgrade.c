@@ -2990,20 +2990,27 @@ static bool upgr_read_pipes(struct vt_wire_reader *r, struct platform_listener_h
 }
 
 // platform_part_save: the socket and pipes copied into the new build, then the platform's records,
-// which this build carries on keeping its own of.
+// which this build carries on keeping its own of. On Windows they are copied into its process,
+// started before the parts save; on Linux and macOS it inherits the socket's descriptor, and is
+// started only after they have saved (move's conductor.c), so there is no process to open yet
+// (ORD-921).
 STATUS static enum status upgr_platform_save(struct sessions_core *core, void *self, struct buf *w, struct error *err) {
     (void)self;
-    struct platform_process child;
-    if (core->server->listener == nullptr || upgr_child(core, &child, err) != status_ok) {
-        error_set(err, "can't hand over the server's socket");
+    if (core->server->listener == nullptr) {
+        error_set(err, "can't hand over the server's socket: it has none");
         return status_failed;
     }
+    struct platform_process child = {.pid = 0, .handle = -1};
+#ifdef _WIN32
+    if (upgr_child(core, &child, err) != status_ok) {
+        return UPGR_PREFIX(err, "can't hand over the server's socket");
+    }
+#endif
     struct platform_listener_handoff pipes = {0};
     enum status st = platform_listener_export(core->server->listener, &child, &pipes, err);
     if (st != status_ok) {
         platform_process_close(&child);
-        error_set(err, "can't hand over the server's socket");
-        return status_failed;
+        return UPGR_PREFIX(err, "can't hand over the server's socket");
     }
     upgr_write_pipes(w, &pipes);
     struct sessions_handover_state *h = &core->restore->handover;
