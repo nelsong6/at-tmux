@@ -1027,9 +1027,8 @@ struct menu_centred_answer {
 
 static void menu_centred_choice(struct sessions_core *core, uint32_t client, void *data, bool picked, uint32_t line,
                                 platform_key_code key) {
-    (void)client;
     const struct menu_centred_answer *ans = data;
-    ans->choice(core, ans->data, picked, line, picked ? key : PLATFORM_KEYC_NONE);
+    ans->choice(core, client, ans->data, picked, line, picked ? key : PLATFORM_KEYC_NONE);
 }
 
 static void menu_centred_answer_drop(struct allocator *a, void *data) {
