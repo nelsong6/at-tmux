@@ -238,10 +238,10 @@ struct sessions_client_menu_line {
     bool has_key;
 };
 
-// What a menu a piece showed tells it once it closes: the line chosen (has_line false for none)
-// and its key.
-typedef void sessions_client_menu_choice(struct sessions_core *core, void *data, bool has_line, uint32_t line,
-                                         platform_key_code key);
+// What a menu a piece showed tells it once it closes: the client it was shown on, the line chosen
+// (has_line false for none) and its key.
+typedef void sessions_client_menu_choice(struct sessions_core *core, uint32_t client, void *data, bool has_line,
+                                         uint32_t line, platform_key_code key);
 
 // What a window tells as it attaches (struct client_window_facts): its cwd is a view, empty for
 // none (home). It sends no environment (kb c-world-env-snapshot-for-panes).
