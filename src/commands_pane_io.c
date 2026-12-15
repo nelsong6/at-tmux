@@ -199,6 +199,10 @@ static enum sessions_cmd_result pane_io_capture_out(struct sessions_core *core, 
         if (buf->len != 0 && buf->ptr[buf->len - 1] == '\n') {
             buf->len--;
         }
+        if (sessions_item_printed_wanted(item)) {
+            sessions_item_print(item, buf_str(buf));
+            return SESSIONS_CMD_NORMAL;
+        }
         buf_put_byte(buf, '\n');
         const uint32_t *c = item->has_client ? &item->client : nullptr;
         if (!sessions_file_can_print(core, c)) {

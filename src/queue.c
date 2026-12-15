@@ -37,6 +37,7 @@ struct sessions_queue_state {
     bool terminal_foreground;
     // A tool request's answer as its commands build it (server-tool.c's tool_answer).
     bool has_answer;
+    bool printed; // what they print is the answer (sessions_origin's)
     uint64_t request;
     struct lang_answer *answer;
     struct lang_strs output;
@@ -252,7 +253,11 @@ void sessions_item_answer(struct sessions_item *item, struct lang_answer *answer
 }
 
 bool sessions_item_answer_wanted(const struct sessions_item *item) {
-    return item->state != nullptr && item->state->has_answer;
+    return item->state != nullptr && item->state->has_answer && !item->state->printed;
+}
+
+bool sessions_item_printed_wanted(const struct sessions_item *item) {
+    return item->state != nullptr && item->state->has_answer && item->state->printed;
 }
 
 bool sessions_item_answer_request(const struct sessions_item *item, uint64_t *request) {
@@ -350,6 +355,7 @@ static struct sessions_queue_state *state_new(struct sessions_core *core, struct
     s->has_terminal_foreground = origin->has_terminal_foreground;
     s->terminal_foreground = origin->terminal_foreground;
     s->has_answer = origin->has_answer;
+    s->printed = origin->printed;
     s->request = origin->answer;
     // Taken.
     *origin = (struct sessions_origin){0};
@@ -403,7 +409,7 @@ static struct lang_answer *state_finish(struct allocator *a, struct sessions_que
         return answer;
     }
     answer = lang_new(a, &lang_answer_desc);
-    if (s->output.len != 0) {
+    if (s->output.len != 0 || s->printed) {
         struct lang_output *o = lang_new(a, &lang_output_desc);
         o->lines = s->output;
         s->output = (struct lang_strs){0};
@@ -1449,8 +1455,11 @@ void sessions_queue_deliver(struct sessions_core *core, struct sessions_item *it
                 }
                 break;
             case SESSIONS_OUT_ANSWER:
-                state_put(a, s, o->answer);
-                o->answer = nullptr;
+                // A command that answers whoever asks: its text, if it has any, is what was asked for.
+                if (!s->printed) {
+                    state_put(a, s, o->answer);
+                    o->answer = nullptr;
+                }
                 break;
             }
             continue;

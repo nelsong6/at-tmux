@@ -118,6 +118,8 @@ struct sessions_origin {
     // The tool request the commands answer (server-tool.c's sink), by its number.
     bool has_answer;
     uint64_t answer;
+    // The answer is what the commands print (the language's Typed): no command answers with a message.
+    bool printed;
     struct sessions_hook_facts *hook;
     // The config file and line the commands were read from.
     bool has_file;
@@ -251,6 +253,8 @@ void sessions_item_not_found(struct sessions_item *item);
 void sessions_item_answer(struct sessions_item *item, struct lang_answer *answer);
 // Whether a tool takes this item's answer (answer_wanted).
 bool sessions_item_answer_wanted(const struct sessions_item *item);
+// Whether a tool takes what this item prints in place of a typed answer (the language's Typed).
+bool sessions_item_printed_wanted(const struct sessions_item *item);
 // The tool request this item's commands answer, by its number; false for none.
 bool sessions_item_answer_request(const struct sessions_item *item, uint64_t *request);
 // What a menu, prompt or delayed action keeps to run later as this item's commands would: its
