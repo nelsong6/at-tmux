@@ -699,7 +699,7 @@ part, interfaces.md 4.5). The order is interfaces.md 4.3's table, which keeps to
 
 | Phase | Order | Today |
 | --- | --- | --- |
-| busy | platform, sessions, requests | `upgrade_busy`: conpty, a restore, a job, a connecting client; then requests' busy before panes and clients (the one difference: only which reason shows) |
+| busy | platform, sessions, requests | `upgrade_busy`: a restore, a job, a connecting client; then requests' busy before panes and clients (the one difference: only which reason shows) |
 | prepare (old) | sessions | `upgrade_flush_clients`, prompt history |
 | spawn | conductor | `upgrade_spawn` with the state and answer pipes |
 | quiesce (old) | sessions | `upgrade_stop_panes` |

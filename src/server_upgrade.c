@@ -50,8 +50,9 @@
 
 #include <stdckdint.h>
 
-// A pane `pane export` writes: version 5, a pane record as the move writes it.
-#define UPGR_PANE_VERSION 5u
+// A pane `pane export` writes: version 6, a pane record as the move writes it (5 had the console
+// of a conhost.exe or OpenConsole.exe, a program of its own).
+#define UPGR_PANE_VERSION 6u
 #define UPGR_PANE_MAGIC "tmux-pane"
 // KEY_BINDING_REPEAT, the only flag carried.
 #define UPGR_KEY_REPEAT 0x1u
@@ -1366,10 +1367,6 @@ bool sessions_upgrade_busy(const struct sessions_core *core, struct buf *why) {
         buf_put(why, STR("a restore is running"));
         return true;
     }
-    if (!platform_pty_can_export()) {
-        buf_put(why, STR("panes use Windows' own console, not conpty.dll"));
-        return true;
-    }
     if (sessions_job_still_running(core)) {
         buf_put(why, STR("a command started by tmux is still running"));
         return true;
@@ -1569,11 +1566,10 @@ STATUS static enum status upgr_export_pty(struct sessions_core *core, const stru
         return status_failed;
     }
 #ifdef _WIN32
-    vt_wire_put_u64(o, h.signal);
+    vt_wire_put_u64(o, h.server);
     vt_wire_put_u64(o, h.reference);
-    vt_wire_put_u64(o, h.conhost);
+    vt_wire_put_u64(o, h.ready);
     vt_wire_put_u64(o, h.input);
-    vt_wire_put_u64(o, h.output);
     vt_wire_put_u64(o, h.process);
     vt_wire_put_u32(o, h.pid);
 #else
@@ -1827,11 +1823,10 @@ STATUS static enum status upgr_read_pane_pty(struct sessions_core *core, struct 
                                       struct error *err) {
     struct platform_pty_handoff h = {0};
 #ifdef _WIN32
-    h.signal = vt_wire_get_u64(o);
+    h.server = vt_wire_get_u64(o);
     h.reference = vt_wire_get_u64(o);
-    h.conhost = vt_wire_get_u64(o);
+    h.ready = vt_wire_get_u64(o);
     h.input = vt_wire_get_u64(o);
-    h.output = vt_wire_get_u64(o);
     h.process = vt_wire_get_u64(o);
     h.pid = vt_wire_get_u32(o);
 #else
@@ -3151,10 +3146,6 @@ enum status sessions_restore_export_pane(struct sessions_core *core, uint32_t pa
     error_set(err, "moving a pane is only on Windows");
     return status_failed;
 #else
-    if (!platform_pty_can_export()) {
-        error_set(err, "this build's consoles can't be handed on");
-        return status_failed;
-    }
     const struct sessions_pane *wp = sessions_core_pane(core, pane);
     if (wp != nullptr && wp->native) {
         error_set(err, "a native pane's program draws over this server's connection, so it can't move to another");
