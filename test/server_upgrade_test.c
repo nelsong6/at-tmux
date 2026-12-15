@@ -652,7 +652,12 @@ TEST(a_version_1_console_is_refused_and_its_other_panes_read) {
         struct sessions_core *old = world_core();
         sessions_upgrade_register(old);
         uint32_t s = world_session(old, 1, "s", 0);
-        world_tab(old, s, 0, 5, "t", 10, 1);
+        uint32_t t = world_tab(old, s, 0, 5, "t", 10, 1);
+        struct sessions_tab *tab = sessions_core_tab(old, t);
+        sessions_cell_id leaf = sessions_layout_create(&tab->layout, SESSIONS_NO_CELL);
+        sessions_layout_set_size(old, t, leaf, 40, 24, 0, 0);
+        sessions_layout_make_leaf(old, t, leaf, 10);
+        tab->layout.root = leaf;
         struct sessions_handover_part *part = &old->restore->upgrade.sessions_part;
         struct error err = {0};
         struct buf w;
@@ -677,6 +682,9 @@ TEST(a_version_1_console_is_refused_and_its_other_panes_read) {
         struct vt_wire_reader r = reader_of(&w);
         enum status got = part->restore(next, part->self, &r, 1, &err);
         if (console == 0) {
+            if (got != status_ok) {
+                (void)fprintf(stderr, "restore: %s\n", err.text);
+            }
             CHECK(got == status_ok);
             CHECK(sessions_core_pane(next, 10) != nullptr);
         }
