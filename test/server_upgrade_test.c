@@ -644,6 +644,57 @@ TEST(a_version_1_pipes_record_is_read_and_its_second_pipe_closed) {
     sessions_core_drop(core);
 }
 
+// The sessions part reads a version 1 build's panes, but not a console that was a program of its own
+// (Windows): it says so, and the old build carries on. That pane's record has another layout, so
+// it must never be read as this one's.
+TEST(a_version_1_console_is_refused_and_its_other_panes_read) {
+    for (uint32_t console = 0; console <= 1; console++) {
+        struct sessions_core *old = world_core();
+        sessions_upgrade_register(old);
+        uint32_t s = world_session(old, 1, "s", 0);
+        world_tab(old, s, 0, 5, "t", 10, 1);
+        struct sessions_handover_part *part = &old->restore->upgrade.sessions_part;
+        struct error err = {0};
+        struct buf w;
+        buf_init(&w, old->a);
+        CHECK(part->save(old, part->self, &w, &err) == status_ok);
+        // What says whether the pane has a terminal comes straight after its screen.
+        struct buf screen;
+        buf_init(&screen, old->a);
+        sessions_upgrade_save_screen(&screen, &sessions_core_pane(old, 10)->base);
+        size_t at = 0;
+        while (at + screen.len + 4 <= w.len && !str_eq(str_slice(buf_str(&w), at, screen.len), buf_str(&screen))) {
+            at++;
+        }
+        CHECK(at + screen.len + 4 <= w.len);
+        w.ptr[at + screen.len] = (char)console;
+
+        struct sessions_core *next = world_core();
+        sessions_upgrade_register(next);
+        part = &next->restore->upgrade.sessions_part;
+        CHECK_EQ(part->version, 2);
+        CHECK_EQ(part->oldest, 1);
+        struct vt_wire_reader r = reader_of(&w);
+        enum status got = part->restore(next, part->self, &r, 1, &err);
+        if (console == 0) {
+            CHECK(got == status_ok);
+            CHECK(sessions_core_pane(next, 10) != nullptr);
+        }
+#ifdef _WIN32
+        else {
+            CHECK(got != status_ok);
+            str why = error_text(&err);
+            CHECK(str_find(why, STR("a program of its own")) < why.len);
+        }
+#endif
+        CHECK(!next->restore->upgrade.old_consoles);
+        buf_drop(&screen);
+        buf_drop(&w);
+        sessions_core_drop(next);
+        sessions_core_drop(old);
+    }
+}
+
 TEST(a_client_is_recorded_and_made_again_on_its_connection) {
     struct sessions_core *core = world_core();
     struct platform_listener *listener = nullptr;

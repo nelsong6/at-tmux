@@ -1816,10 +1816,15 @@ STATUS static enum status upgr_read_pane_screen(struct sessions_core *core, stru
 }
 
 // The pane's terminal the old build handed over, not read until resumed.
-STATUS static enum status upgr_read_pane_pty(struct sessions_core *core, struct vt_wire_reader *o, uint32_t pane,
-                                      struct error *err) {
+STATUS static enum status upgr_read_pane_pty(struct sessions_core *core, const struct sessions_upgrade_state *st,
+                                             struct vt_wire_reader *o, uint32_t pane, struct error *err) {
     struct platform_pty_handoff h = {0};
 #ifdef _WIN32
+    if (st->old_consoles) {
+        o->error = true;
+        error_set(err, "pane %%%u's console is a program of its own, which this build can't take over", pane);
+        return status_failed;
+    }
     h.server = vt_wire_get_u64(o);
     h.reference = vt_wire_get_u64(o);
     h.ready = vt_wire_get_u64(o);
@@ -1827,6 +1832,7 @@ STATUS static enum status upgr_read_pane_pty(struct sessions_core *core, struct 
     h.process = vt_wire_get_u64(o);
     h.pid = vt_wire_get_u32(o);
 #else
+    (void)st;
     // Inherited at the same number; not read until the old server goes.
     h.input = vt_wire_get_u32(o);
     h.pid = sessions_core_pane(core, pane)->pid;
@@ -1838,9 +1844,9 @@ STATUS static enum status upgr_read_pane_pty(struct sessions_core *core, struct 
     platform_source_id source = sessions_source_encode((struct sessions_source){SESSIONS_SOURCE_PANE, 0, pane});
     struct platform_queue *q = platform_reactor_sender(core->reactor);
     struct platform_pty *pty = nullptr;
-    enum status st = platform_pty_import(source, &h, q, &pty, err);
+    enum status taken = platform_pty_import(source, &h, q, &pty, err);
     platform_queue_unref(q);
-    if (st != status_ok) {
+    if (taken != status_ok) {
         o->error = true;
         return UPGR_PREFIX(err, "pane %%%u can't take over its console", pane);
     }
@@ -1932,7 +1938,7 @@ STATUS static enum status upgr_read_pane(struct sessions_core *core, struct sess
     if (upgr_read_pane_screen(core, o, pane, err) != status_ok) {
         return status_failed;
     }
-    if (vt_wire_get_u32(o) != 0 && upgr_read_pane_pty(core, o, pane, err) != status_ok) {
+    if (vt_wire_get_u32(o) != 0 && upgr_read_pane_pty(core, st, o, pane, err) != status_ok) {
         return status_failed;
     }
     if (vt_wire_get_u32(o) != 0 && upgr_read_pane_input(core, o, pane, err) != status_ok) {
@@ -2782,10 +2788,11 @@ STATUS static enum status upgr_restore_objects(struct sessions_core *core, struc
     return status_ok;
 }
 
-// sessions_restore: version 1 of the part.
+// sessions_restore. Version 2's panes carry a console of our own on Windows; version 1's had one
+// that was a program of its own, refused here, so the old build carries on with its panes. The rest
+// of the record is the same.
 STATUS static enum status upgr_sessions_restore(struct sessions_core *core, void *self, struct vt_wire_reader *r,
                                          uint32_t version, struct error *err) {
-    (void)version;
     struct sessions_upgrade_state *st = self;
     core->restore->upgrading = true;
     // This build's default key bindings are queued; set them first.
@@ -2816,7 +2823,10 @@ STATUS static enum status upgr_sessions_restore(struct sessions_core *core, void
         error_set(err, "can't read the options");
         return status_failed;
     }
-    if (upgr_restore_objects(core, st, r, err) != status_ok) {
+    st->old_consoles = version == 1;
+    enum status objects = upgr_restore_objects(core, st, r, err);
+    st->old_consoles = false;
+    if (objects != status_ok) {
         r->error = true;
         return status_failed;
     }
@@ -3118,7 +3128,7 @@ void sessions_upgrade_register(struct sessions_core *core) {
     };
     st->sessions_part = (struct sessions_handover_part){
         .name = "sessions",
-        .version = 1,
+        .version = 2,
         .oldest = 1,
         .self = st,
         .busy = upgr_sessions_busy,

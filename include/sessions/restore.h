@@ -431,6 +431,9 @@ struct sessions_upgrade_state {
     struct sessions_handover_part platform_part;
     struct sessions_handover_part sessions_part;
     bool has_pipes;
+    // The panes being read are a version 1 sessions part's, whose Windows consoles are programs of
+    // their own (OpenConsole.exe, conhost.exe).
+    bool old_consoles;
 };
 
 void sessions_upgrade_state_init(struct sessions_upgrade_state *st, struct allocator *a);
