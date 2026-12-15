@@ -1,4 +1,4 @@
-// The server: its log, the low-trust gate, the client protocol (chunk 9), and its clients and
+// The server: its log, the client protocol (chunk 9), and its clients and
 // redraw (server-client.c, server-fn.c; chunk 10).
 //
 // What a client's terminal holds is read through the accessors below (tty.c).
@@ -59,7 +59,6 @@ struct sessions_start_options;
 #define SESSIONS_CLIENT_CONTROL_PAUSEAFTER 0x100000000ull
 #define SESSIONS_CLIENT_CONTROL_WAITEXIT 0x200000000ull
 #define SESSIONS_CLIENT_WINDOWSIZECHANGED 0x400000000ull
-#define SESSIONS_CLIENT_LOWTRUST 0x800000000ull
 #define SESSIONS_CLIENT_BRACKETPASTING 0x1000000000ull
 #define SESSIONS_CLIENT_ASSUMEPASTING 0x2000000000ull
 #define SESSIONS_CLIENT_REDRAWSCROLLBARS 0x4000000000ull
@@ -163,11 +162,6 @@ void sessions_server_add_message(struct sessions_core *core, str text);
 void sessions_server_set_marked(struct sessions_core *core, uint32_t session, uint32_t index, uint32_t pane);
 // Whether this is the marked pane, and the mark still holds (server_is_marked).
 bool sessions_server_is_marked(const struct sessions_core *core, uint32_t session, uint32_t index, uint32_t pane);
-
-// What the low-trust gate says of an item from a client below the server's integrity level
-// (server-low.c): fine, or why not into err.
-typedef enum status sessions_gate(const struct sessions_core *core, const struct sessions_item *item,
-                                  struct error *err);
 
 // A handler for one kind of message on a client's connection (the protocol's extensions): the
 // client, the message type and its bytes; true if it took it.
@@ -334,8 +328,6 @@ str sessions_client_key_table(const struct sessions_client *c);
 bool sessions_client_has_overlay(const struct sessions_client *c);
 // The path of a client's terminal (client->ttyname); empty for none.
 str sessions_client_ttyname(const struct sessions_client *c);
-// Whether a client runs below the server's integrity level (server-low.c's CLIENT_LOWTRUST).
-bool sessions_client_low_trust(const struct sessions_client *c);
 // The session a client is on; false for none.
 bool sessions_client_session(const struct sessions_client *c, uint32_t *session);
 // Puts a client in a key table, or its default table when name is nullptr

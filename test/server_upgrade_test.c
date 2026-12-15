@@ -596,6 +596,54 @@ static void client_gone(struct sessions_core *core, uint32_t client) {
     }
 }
 
+// The platform's part reads the pipes' record a version 1 build wrote, which holds a second pipe
+// between the nonces and the socket: the second is closed, and what follows it is read in its place.
+TEST(a_version_1_pipes_record_is_read_and_its_second_pipe_closed) {
+    struct sessions_core *core = world_core();
+    sessions_upgrade_register(core);
+    struct sessions_upgrade_state *st = &core->restore->upgrade;
+    struct error err;
+    for (uint32_t version = 1; version <= 2; version++) {
+        struct buf path;
+        struct buf leaf;
+        buf_init(&path, core->a);
+        buf_init(&leaf, core->a);
+        platform_temp_dir(&leaf);
+        struct buf name;
+        buf_init(&name, core->a);
+        buf_format(&name, "ix-upgrade-second-%u", platform_process_id());
+        platform_path_join(&path, buf_str(&leaf), buf_str(&name));
+        struct platform_file second;
+        CHECK(platform_file_open(buf_str(&path), platform_open_create, &second, &err) == status_ok);
+        struct buf w;
+        buf_init(&w, core->a);
+        vt_wire_put_u64(&w, 77);
+        vt_wire_put_u32(&w, 4242);
+        str nonces = STR("nonce");
+        vt_wire_put_str(&w, &nonces);
+        if (version == 1) {
+            vt_wire_put_u64(&w, (uint64_t)second.handle);
+        }
+        vt_wire_put_data(&w, STR("socket"));
+        vt_wire_put_u32(&w, 0);
+        struct vt_wire_reader r = vt_wire_reader_init(buf_str(&w));
+        CHECK(st->platform_part.restore(core, st->platform_part.self, &r, version, &err) == status_ok);
+        CHECK(st->pipes.pipe == 77 && st->pipes.port == 4242);
+        CHECK(str_eq(buf_str(&st->pipes.nonces), STR("nonce")) && str_eq(buf_str(&st->pipes.listen), STR("socket")));
+        // Closed for version 1, untouched for version 2.
+        CHECK((platform_file_write_all(second, STR("x"), &err) == status_ok) == (version == 2));
+        if (version == 2) {
+            platform_file_close(&second);
+        }
+        CHECK(platform_file_remove(buf_str(&path), &err) == status_ok);
+        buf_drop(&w);
+        buf_drop(&name);
+        buf_drop(&leaf);
+        buf_drop(&path);
+    }
+    sessions_core_drop(core);
+}
+
 TEST(a_client_is_recorded_and_made_again_on_its_connection) {
     struct sessions_core *core = world_core();
     struct platform_listener *listener = nullptr;

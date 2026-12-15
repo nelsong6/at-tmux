@@ -164,10 +164,6 @@ str sessions_client_ttyname(const struct sessions_client *c) {
     return buf_str(&c->ttyname);
 }
 
-bool sessions_client_low_trust(const struct sessions_client *c) {
-    return c->low_trust;
-}
-
 enum vt_theme sessions_client_theme(const struct sessions_client *c) {
     return c->theme;
 }
@@ -1553,10 +1549,6 @@ bool sessions_client_is_silent(const struct sessions_core *core, uint32_t client
     uint64_t something = SESSIONS_CLIENT_TOOL | SESSIONS_CLIENT_CELLS | SESSIONS_CLIENT_IDENTIFIED |
                          SESSIONS_CLIENT_ATTACHED | SESSIONS_CLIENT_DEAD | SESSIONS_CLIENT_EXIT;
     return c != nullptr && c->has_peer && !c->heard && (c->flags & something) == 0;
-}
-
-bool sessions_client_is_low_trust(const struct sessions_core *core, uint32_t client) {
-    return client_by_id_has(core, client, SESSIONS_CLIENT_LOWTRUST);
 }
 
 void sessions_client_exit(struct sessions_core *core, uint32_t client) {

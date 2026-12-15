@@ -66,7 +66,7 @@
      SESSIONS_CLIENT_CONTROL_NOOUTPUT | SESSIONS_CLIENT_DEFAULTSOCKET | SESSIONS_CLIENT_STARTSERVER |              \
      SESSIONS_CLIENT_NOSTARTSERVER | SESSIONS_CLIENT_NOFORK | SESSIONS_CLIENT_ACTIVEPANE |                         \
      SESSIONS_CLIENT_CONTROL_PAUSEAFTER | SESSIONS_CLIENT_CONTROL_WAITEXIT | SESSIONS_CLIENT_NO_DETACH_ON_DESTROY | \
-     SESSIONS_CLIENT_LOGIN | SESSIONS_CLIENT_LOWTRUST | SESSIONS_CLIENT_CELLS | SESSIONS_CLIENT_TOOL)
+     SESSIONS_CLIENT_LOGIN | SESSIONS_CLIENT_CELLS | SESSIONS_CLIENT_TOOL)
 
 static size_t upgr_plus(size_t a, size_t b) {
     size_t r;
@@ -1115,15 +1115,15 @@ enum status sessions_upgrade_client_record(struct sessions_core *core, uint32_t 
 }
 
 // The record's connection, the new build's own copy, taken over.
-STATUS static enum status upgr_import_connection(const struct sessions_client_record *rec, bool low,
-                                          struct platform_connection **conn, struct error *err) {
+STATUS static enum status upgr_import_connection(const struct sessions_client_record *rec,
+                                                 struct platform_connection **conn, struct error *err) {
 #ifdef _WIN32
-    return platform_connection_import(buf_str(&rec->peer), low, conn, err);
+    return platform_connection_import(buf_str(&rec->peer), conn, err);
 #else
     struct buf n;
     buf_init(&n, rec->peer.a);
     buf_format(&n, "%u", rec->peer_fd);
-    enum status st = platform_connection_import(buf_str(&n), low, conn, err);
+    enum status st = platform_connection_import(buf_str(&n), conn, err);
     buf_drop(&n);
     return st;
 #endif
@@ -1135,7 +1135,7 @@ static void upgr_close_own_terminal(const struct sessions_client_record *rec) {
     struct platform_connection *t = nullptr;
     struct error e;
 #ifdef _WIN32
-    if (rec->has_tty && platform_connection_import(buf_str(&rec->tty), false, &t, &e) == status_ok) {
+    if (rec->has_tty && platform_connection_import(buf_str(&rec->tty), &t, &e) == status_ok) {
         platform_connection_close(t);
         platform_connection_free(t);
     }
@@ -1150,7 +1150,7 @@ static void upgr_close_own_terminal(const struct sessions_client_record *rec) {
         }
         buf_clear(&n);
         buf_format(&n, "%u", fds[i]);
-        if (platform_connection_import(buf_str(&n), false, &t, &e) == status_ok) {
+        if (platform_connection_import(buf_str(&n), &t, &e) == status_ok) {
             platform_connection_close(t);
             platform_connection_free(t);
         }
@@ -1161,12 +1161,11 @@ static void upgr_close_own_terminal(const struct sessions_client_record *rec) {
 
 // The client's fields from its record.
 static void upgr_client_fields(struct sessions_core *core, struct sessions_client *c,
-                               const struct sessions_client_record *rec, bool low) {
+                               const struct sessions_client_record *rec) {
     c->flags |= rec->flags & ~SESSIONS_CLIENT_TERMINAL;
     if ((rec->flags & SESSIONS_CLIENT_TOOL) == 0) {
         c->flags |= SESSIONS_CLIENT_IDENTIFIED;
     }
-    c->low_trust = low;
     c->has_pid = rec->pid != 0;
     c->pid = rec->pid;
     buf_clear(&c->term_name);
@@ -1207,9 +1206,8 @@ static void upgr_client_fields(struct sessions_core *core, struct sessions_clien
 
 enum status sessions_upgrade_client_from_record(struct sessions_core *core, const struct sessions_client_record *rec,
                                                 uint32_t *client, struct error *err) {
-    bool low = (rec->flags & SESSIONS_CLIENT_LOWTRUST) != 0;
     struct platform_connection *conn = nullptr;
-    if (upgr_import_connection(rec, low, &conn, err) != status_ok) {
+    if (upgr_import_connection(rec, &conn, err) != status_ok) {
         return UPGR_PREFIX(err, "can't take over client %u's connection", rec->pid);
     }
     bool own_terminal = rec->has_tty || rec->has_tty_fd || rec->has_out_fd;
@@ -1231,7 +1229,7 @@ enum status sessions_upgrade_client_from_record(struct sessions_core *core, cons
         c = rec->id;
     }
     struct sessions_client *cl = sessions_core_client(core, c);
-    upgr_client_fields(core, cl, rec, low);
+    upgr_client_fields(core, cl, rec);
     sessions_client_set_name(core, c);
     if ((rec->flags & SESSIONS_CLIENT_CELLS) != 0) {
         // A window: its tty at the size it had, showing what the old build drew.
@@ -1439,7 +1437,6 @@ static void upgr_pipes_clear(struct sessions_upgrade_state *st) {
     buf_clear(&st->pipes.listen);
     st->pipes.pipe = 0;
     st->pipes.port = 0;
-    st->pipes.low = 0;
     st->has_pipes = false;
 }
 
@@ -2954,14 +2951,13 @@ static void upgr_part_nothing(struct sessions_core *core, void *self) {
     (void)self;
 }
 
-// The pipes' record: on Windows the discovery pipe, the port, the nonces, the low pipe and the
-// socket; on Unix the socket's descriptor number.
+// The pipes' record: on Windows the discovery pipe, the port, the nonces and the socket; on Unix
+// the socket's descriptor number.
 static void upgr_write_pipes(struct buf *w, const struct platform_listener_handoff *p) {
 #ifdef _WIN32
     vt_wire_put_u64(w, p->pipe);
     vt_wire_put_u32(w, p->port);
     upgr_put_buf(w, &p->nonces, true);
-    vt_wire_put_u64(w, p->low);
     vt_wire_put_data(w, buf_str(&p->listen));
 #else
     uint32_t fd = UINT32_MAX;
@@ -2972,19 +2968,26 @@ static void upgr_write_pipes(struct buf *w, const struct platform_listener_hando
 #endif
 }
 
-static bool upgr_read_pipes(struct vt_wire_reader *r, struct platform_listener_handoff *p) {
+static bool upgr_read_pipes(struct vt_wire_reader *r, uint32_t version, struct platform_listener_handoff *p) {
 #ifdef _WIN32
     p->pipe = vt_wire_get_u64(r);
     p->port = (uint16_t)vt_wire_get_u32(r);
     str nonces = STR("");
     (void)vt_wire_get_str(r, &nonces);
     buf_put(&p->nonces, nonces);
-    p->low = vt_wire_get_u64(r);
+    if (version == 1) {
+        // A build before version 2 hands over a second pipe here, its copy in this process: closed.
+        struct platform_file second = {.handle = (intptr_t)vt_wire_get_u64(r)};
+        if (!r->error && second.handle != 0) {
+            platform_file_close(&second);
+        }
+    }
     buf_put(&p->listen, vt_wire_get_data(r));
     if (p->listen.len == 0) {
         r->error = true;
     }
 #else
+    (void)version;
     uint32_t fd = vt_wire_get_u32(r);
     buf_format(&p->listen, "%u", fd);
 #endif
@@ -3049,10 +3052,9 @@ static void upgr_platform_resume(struct sessions_core *core, void *self) {
 // platform_part_restore.
 STATUS static enum status upgr_platform_restore(struct sessions_core *core, void *self, struct vt_wire_reader *r,
                                          uint32_t version, struct error *err) {
-    (void)version;
     struct sessions_upgrade_state *st = self;
     upgr_pipes_clear(st);
-    if (!upgr_read_pipes(r, &st->pipes)) {
+    if (!upgr_read_pipes(r, version, &st->pipes)) {
         return upgr_fail(r, err, STR("can't take over the server's socket"));
     }
     st->has_pipes = true;
@@ -3105,7 +3107,7 @@ void sessions_upgrade_register(struct sessions_core *core) {
     struct sessions_upgrade_state *st = &core->restore->upgrade;
     st->platform_part = (struct sessions_handover_part){
         .name = "platform",
-        .version = 1,
+        .version = 2,
         .oldest = 1,
         .self = st,
         .busy = upgr_platform_busy,

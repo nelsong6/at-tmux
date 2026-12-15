@@ -25,7 +25,6 @@
 #include "sessions/job.h"
 #include "sessions/key_bindings.h"
 #include "sessions/log.h"
-#include "sessions/low.h"
 #include "sessions/objects.h"
 #include "sessions/options.h"
 #include "sessions/pane.h"
@@ -368,7 +367,6 @@ static int32_t server_start(struct sessions_start_options *o, str path) {
     if (server_register != nullptr) {
         server_register(core);
     }
-    core->registry->gate = sessions_low_gate;
     core->queue->has_outlet = true;
     core->queue->outlet = server_outlet;
     server_init(core);
@@ -899,7 +897,6 @@ void sessions_server_accept(struct sessions_core *core, struct platform_connecti
         platform_connection_free(conn);
         return;
     }
-    bool low = platform_connection_low_trust(conn);
     core->server->awaits_starter = false;
     // The connection is read into the loop under its client's number (proc_add_peer's event): the
     // client is made first, then its connection started as that source.
@@ -916,11 +913,6 @@ void sessions_server_accept(struct sessions_core *core, struct platform_connecti
         return;
     }
     struct sessions_client *c = sessions_core_client(core, id);
-    if (low) {
-        c->flags |= SESSIONS_CLIENT_LOWTRUST;
-        c->low_trust = true;
-        sessions_log_debug("client %u is below the server's integrity level", id);
-    }
     if (!sessions_acl_join(core, id)) {
         c = sessions_core_client(core, id);
         if (c != nullptr) {

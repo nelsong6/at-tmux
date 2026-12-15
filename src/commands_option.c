@@ -19,7 +19,6 @@
 
 #include "sessions/answer.h"
 #include "sessions/core.h"
-#include "sessions/low.h"
 #include "sessions/options.h"
 #include "sessions/tab.h"
 
@@ -255,14 +254,6 @@ static enum sessions_cmd_result option_cmd_set_open(struct sessions_core *core, 
     const uint32_t *idxp = has_idx ? &idx : nullptr;
 
     struct error err;
-    if (item->low_trust) {
-        bool gated = has_value && !args->unset;
-        if (sessions_low_option(name, has_idx, gated ? &v : nullptr, &err) != status_ok) {
-            sessions_item_error(item, error_text(&err));
-            return SESSIONS_CMD_ERROR;
-        }
-    }
-
     // The scope and the options the option goes in.
     struct sessions_place place;
     uint8_t scope;

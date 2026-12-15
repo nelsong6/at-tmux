@@ -137,8 +137,6 @@ void sessions_origin_drop(struct allocator *a, struct sessions_origin *origin);
 // A state's flags (CMDQ_STATE_*); SESSIONS_STATE_REPEAT (0x1) is key_bindings.h's.
 // Hooks don't run for what this state's items do (a hook's own commands).
 #define SESSIONS_STATE_NO_HOOKS 0x4u
-// Its commands came from a client below the server's integrity level (server-low.c).
-#define SESSIONS_STATE_LOW_TRUST 0x8u
 
 // A callback item's function (cmdq_get_callback): the core and the item, for its client and so
 // it can print or fail, with its data.
@@ -215,8 +213,6 @@ struct sessions_item {
     bool has_client;
     bool has_target_client;
     bool has_event;
-    // Ran by a client below the server's integrity level (server-low.c).
-    bool low_trust;
     bool has_file;
     // A global key's: whether the client's terminal had the focus.
     bool has_terminal_foreground;

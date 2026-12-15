@@ -304,20 +304,16 @@ static bool dispatch_request_read_only(const struct sessions_core *core, const s
     return e != nullptr && (e->flags & SESSIONS_COMMAND_READ_ONLY) != 0;
 }
 
-// Queues a client's requests (taken), with its trust, unless it is read-only and one of them
-// writes (server_client_get_command, server_client_read_only).
+// Queues a client's requests (taken), unless it is read-only and one of them writes
+// (server_client_get_command, server_client_read_only).
 static void dispatch_queue_commands(struct sessions_core *core, uint32_t client, struct lang_request **requests,
                                     size_t count) {
     struct sessions_client *c = sessions_core_client(core, client);
     bool refuse = false;
-    bool low = false;
-    if (c != nullptr) {
-        low = sessions_client_has(c, SESSIONS_CLIENT_LOWTRUST);
-        if (sessions_client_has(c, SESSIONS_CLIENT_READONLY)) {
-            for (size_t i = 0; i < count; i++) {
-                if (!dispatch_request_read_only(core, requests[i])) {
-                    refuse = true;
-                }
+    if (c != nullptr && sessions_client_has(c, SESSIONS_CLIENT_READONLY)) {
+        for (size_t i = 0; i < count; i++) {
+            if (!dispatch_request_read_only(core, requests[i])) {
+                refuse = true;
             }
         }
     }
@@ -326,7 +322,7 @@ static void dispatch_queue_commands(struct sessions_core *core, uint32_t client,
             lang_free(core->a, &lang_request_desc, requests[i]);
             continue;
         }
-        struct sessions_origin origin = {.flags = low ? SESSIONS_STATE_LOW_TRUST : 0};
+        struct sessions_origin origin = {0};
         struct sessions_item *item = sessions_item_command(core, requests[i]);
         sessions_queue_append_with(core, &client, &client, &origin, &item, 1);
     }

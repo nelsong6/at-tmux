@@ -153,7 +153,7 @@ struct sessions_format_tree {
 };
 
 // A new tree (format_create): for a client (nullptr for none), run by a command item or not
-// (nullptr), with a tag and flags. A client below the server's level runs nothing (server-low.c).
+// (nullptr), with a tag and flags.
 void sessions_format_tree_init(struct sessions_format_tree *ft, const struct sessions_core *core,
                                const uint32_t *client, const struct sessions_item *item, uint32_t tag,
                                uint32_t flags);

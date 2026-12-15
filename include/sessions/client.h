@@ -139,8 +139,6 @@ struct sessions_client {
     bool has_last_session;
     bool has_pid;
     bool has_cwd;
-    // Below the server's integrity level (CLIENT_LOWTRUST kept as a field too).
-    bool low_trust;
     bool has_peer;
     // It said its stdin is a terminal (MSG_IDENTIFY_STDIN): its bytes ride the connection.
     bool has_terminal;
@@ -346,7 +344,7 @@ struct sessions_draw_leaving sessions_client_leaving(const struct sessions_core 
 void sessions_client_hold(struct sessions_core *core, uint32_t client);
 void sessions_client_release(struct sessions_core *core, uint32_t client);
 // What a client is, by number: gone or dead (true for none), a tool, identified (or a window), a
-// window, focused, attached, exiting, below the server's integrity level.
+// window, focused, attached, exiting.
 bool sessions_client_is_dead(const struct sessions_core *core, uint32_t client);
 bool sessions_client_is_tool(const struct sessions_core *core, uint32_t client);
 bool sessions_client_is_identified(const struct sessions_core *core, uint32_t client);
@@ -354,7 +352,6 @@ bool sessions_client_is_window(const struct sessions_core *core, uint32_t client
 bool sessions_client_is_focused(const struct sessions_core *core, uint32_t client);
 bool sessions_client_is_attached(const struct sessions_core *core, uint32_t client);
 bool sessions_client_is_exiting(const struct sessions_core *core, uint32_t client);
-bool sessions_client_is_low_trust(const struct sessions_core *core, uint32_t client);
 // A live connection that has sent nothing and is nothing yet: no tool, window or identified client
 // (ORD-997). An app typed outside the world holds its World's connection so from its start, and one
 // that never asks the world anything holds it so to its end. It has nothing running.

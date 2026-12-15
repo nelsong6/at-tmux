@@ -184,7 +184,6 @@ struct sessions_registry {
     SESSIONS_REGISTRY_LIST(struct sessions_handler) handlers;
     // The move's parts and the popup provider are the pieces' own: the registry borrows them.
     SESSIONS_REGISTRY_LIST(struct sessions_handover_part *) parts;
-    sessions_gate *gate;
     struct sessions_popup_provider *popup_provider;
     SESSIONS_REGISTRY_LIST(struct sessions_registry_connection) connections;
     // Where a tool's typed answer goes (requests: server-tool.c's sink), by request number; the

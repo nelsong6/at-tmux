@@ -109,7 +109,7 @@ Chunk 9:
 - the frames on a client's connection and its peer (`proto`)
 - the server's log, its path handed in as a value (`log`)
 - the server's start options, from the command line alone (`start`)
-- who may connect (`acl`) and what a client at Low integrity may run (`low`)
+- who may connect (`acl`)
 - the clients' and server's state (`client`, `server`) and the startup config (`cfg`)
 - files read and written through a client, and what a command prints to it (`file`)
 - a client's frames and commands (`dispatch`) and its keys (`client_input`)

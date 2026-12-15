@@ -685,14 +685,6 @@ void sessions_format_tree_init(struct sessions_format_tree *ft, const struct ses
                                const uint32_t *client, const struct sessions_item *item, uint32_t tag,
                                uint32_t flags) {
     format_tree_bare(ft, core, client, tag, flags);
-    bool low = item != nullptr && item->low_trust;
-    if (!low && client != nullptr) {
-        const struct sessions_client *c = sessions_core_client(core, *client);
-        low = c != nullptr && sessions_client_low_trust(c);
-    }
-    if (low) {
-        ft->flags |= SESSIONS_FORMAT_TREE_NOJOBS;
-    }
     // The event the item ran with (format_create_add_item); the item's own formats
     // (cmdq_merge_formats) are the queue's, added by its caller.
     if (item != nullptr && item->has_event && item->event.has_mouse) {

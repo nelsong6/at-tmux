@@ -524,7 +524,6 @@ static void queue_link(struct sessions_core *core, struct sessions_item *item, s
         item->line = s->line;
         item->has_terminal_foreground = s->has_terminal_foreground;
         item->terminal_foreground = s->terminal_foreground;
-        item->low_trust = (s->flags & SESSIONS_STATE_LOW_TRUST) != 0;
     }
     item->id = ++q->next_id;
     str name = buf_str(&item->name);
@@ -1293,45 +1292,28 @@ enum sessions_cmd_result sessions_queue_fire_command(struct sessions_core *core,
     }
     buf_drop(&noun_verb);
 
-    // A command from a client below the server's integrity level runs only if allowed. Its
-    // commands carry the state that says so, and anything queued for it too, but a hook's, which
-    // runs what the person set.
-    uint32_t flags = item->state == nullptr ? 0 : item->state->flags;
-    const struct sessions_client *c = saved_has ? sessions_core_client(core, saved) : nullptr;
-    if (c != nullptr && sessions_client_low_trust(c) && (flags & SESSIONS_STATE_NO_HOOKS) == 0) {
-        if (item->state != nullptr) {
-            item->state->flags |= SESSIONS_STATE_LOW_TRUST;
-        }
-        item->low_trust = true;
+    uint32_t client;
+    if (!item->has_client) {
+        item->has_client = sessions_find_current_client(core, item, &client);
+        item->client = client;
     }
-    enum sessions_cmd_result retval = SESSIONS_CMD_ERROR;
-    struct error err;
-    if (item->low_trust && core->registry->gate != nullptr && core->registry->gate(core, item, &err) != status_ok) {
-        sessions_item_error(item, error_text(&err));
-    } else {
-        uint32_t client;
-        if (!item->has_client) {
-            item->has_client = sessions_find_current_client(core, item, &client);
-            item->client = client;
-        }
-        // A command that names a client (-c or -t) finds it itself (sessions_find_client).
-        item->has_target_client = sessions_find_current_client(core, item, &client);
-        item->target_client = client;
+    // A command that names a client (-c or -t) finds it itself (sessions_find_client).
+    item->has_target_client = sessions_find_current_client(core, item, &client);
+    item->target_client = client;
 
-        retval = entry->exec(core, item);
-        struct sessions_queue *q = core->queue;
-        if (q->has_outlet && q->outlet.changed != nullptr) {
-            q->outlet.changed(core);
-        }
-        if (retval != SESSIONS_CMD_ERROR && (entry->flags & SESSIONS_COMMAND_AFTER_HOOK) != 0) {
-            struct sessions_found fs;
-            if (queue_hook_target(core, item, &fs)) {
-                struct buf hook;
-                buf_init(&hook, core->a);
-                queue_after_hook_name(core, entry, &hook);
-                queue_item_hook(core, item, true, &fs, sessions_hook_facts_new(core->a, buf_str(&hook)));
-                buf_drop(&hook);
-            }
+    enum sessions_cmd_result retval = entry->exec(core, item);
+    struct sessions_queue *q = core->queue;
+    if (q->has_outlet && q->outlet.changed != nullptr) {
+        q->outlet.changed(core);
+    }
+    if (retval != SESSIONS_CMD_ERROR && (entry->flags & SESSIONS_COMMAND_AFTER_HOOK) != 0) {
+        struct sessions_found fs;
+        if (queue_hook_target(core, item, &fs)) {
+            struct buf hook;
+            buf_init(&hook, core->a);
+            queue_after_hook_name(core, entry, &hook);
+            queue_item_hook(core, item, true, &fs, sessions_hook_facts_new(core->a, buf_str(&hook)));
+            buf_drop(&hook);
         }
     }
 
