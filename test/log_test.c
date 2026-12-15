@@ -1,5 +1,5 @@
 // The logs (log.rs's tests).
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/log.h"
 

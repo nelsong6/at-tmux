@@ -2,7 +2,7 @@
 // client.rs, buffer.rs and message.rs, and mod.rs's registration test for them): their helpers
 // checked against the C's readings, and the commands run by their entries, as the queue runs them,
 // on a test world with no programs.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "command_world.h"
 #include "sessions/client.h"

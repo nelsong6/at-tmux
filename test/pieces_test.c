@@ -1,5 +1,5 @@
 // A piece's own state on the core (pieces.rs's test).
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/core.h"
 #include "sessions/pieces.h"

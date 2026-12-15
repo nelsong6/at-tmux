@@ -1,5 +1,5 @@
 // Regular expression substitution (objects/regsub.rs's tests).
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/regsub.h"
 

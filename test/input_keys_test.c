@@ -1,5 +1,5 @@
 // The mouse sent to a pane's program (input-keys.c); a key's bytes are vt's tests (vt_input_key).
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/input.h"
 #include "sessions/keys.h"

@@ -1,5 +1,5 @@
 // A client's frames (dispatch.rs's test; its old_client tests went with the cutover bridge).
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/dispatch.h"
 

@@ -1,7 +1,7 @@
 // role processes, role usage and outside open (commands_outside.c, from roles' commands.c and its
 // tests): how a holder is named, what is a link, the role noun shared with its owner, and the
 // commands run on a test world.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "command_world.h"
 #include "platform.h"

@@ -1,5 +1,5 @@
 // tmux.c's command line and paths (start.rs's tests).
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/server.h"
 #include "sessions/start.h"

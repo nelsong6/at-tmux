@@ -1,6 +1,6 @@
 // cmd.c and arguments.c's pieces (command/mod.rs's tests): typed sizes, prompt templates, and words
 // quoted as command text.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/command.h"
 

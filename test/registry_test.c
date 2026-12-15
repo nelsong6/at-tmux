@@ -1,6 +1,6 @@
 // The registry (registry.rs's tests): a noun is its first piece's, a shared one takes any, and
 // listeners run in order, one added meanwhile from the next event on.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/command.h"
 #include "sessions/core.h"

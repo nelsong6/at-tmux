@@ -1,5 +1,5 @@
 // Who may connect (acl.rs's test).
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/acl.h"
 #include "sessions/client.h"

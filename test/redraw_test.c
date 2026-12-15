@@ -1,6 +1,6 @@
 // Drawing a client's screen (ui/redraw.rs's tests): which cell is which part of a border, the
 // border characters and the scrollbar's slider.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "vt/colour.h"
 #include "sessions/redraw.h"

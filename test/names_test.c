@@ -1,6 +1,6 @@
 // A tab's automatic name (objects/names.rs's tests): names from command lines and paths, and the
 // interval that holds a name.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/names.h"
 

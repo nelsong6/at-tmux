@@ -1,5 +1,5 @@
 // The frames on a client's connection (proto.rs's tests).
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/proto.h"
 

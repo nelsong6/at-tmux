@@ -1,5 +1,5 @@
 // Styles (style.rs's tests).
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "vt/colour.h"
 #include "sessions/style.h"
@@ -15,7 +15,7 @@ static void check_tostring(const char *file, int line, const struct sessions_sty
     buf_init(&b, alloc_heap());
     sessions_style_tostring(sy, &b);
     if (!str_eq(buf_str(&b), want)) {
-        ammon_test_fail(file, line, "tostring gave \"%.*s\", want \"%.*s\"", (int)b.len, b.ptr, (int)want.len,
+        test_harness_fail(file, line, "tostring gave \"%.*s\", want \"%.*s\"", (int)b.len, b.ptr, (int)want.len,
                         want.ptr);
     }
     buf_drop(&b);

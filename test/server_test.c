@@ -1,5 +1,5 @@
 // The server's own state (server/mod.rs's tests).
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/core.h"
 #include "sessions/options.h"

@@ -1,5 +1,5 @@
 // The built-in terminfo (terminfo.c): ix/platform's terminfo.rs tests, which moved here with it.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/terminfo.h"
 

@@ -3,7 +3,7 @@
 // channel.rs, command.rs, ix.rs, sound.rs and mod.rs): each command's body run on a test world
 // with no programs, as the Rust's tests ran it with a collecting runner, and a tool's typed
 // answers through the queue.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include <errno.h>
 #include <string.h>

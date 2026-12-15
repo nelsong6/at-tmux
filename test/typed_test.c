@@ -1,6 +1,6 @@
 // Typed programs (typed.h): each kind of op in a Draw written onto a screen as the window would
 // show it. The keys and clicks, and Run, Clear and Cursor's place, are resident_test's.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "vt/colour.h"
 #include "vt/grid.h"

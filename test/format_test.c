@@ -1,7 +1,7 @@
 // Formats (format/tests.rs): the regress scripts' cases that need no server (format-strings.sh,
 // style-trim.sh's expansions, win32-strftime.sh's texts), and the engine's own behaviour; and that
 // every field the language names is a variable here.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include <string.h>
 

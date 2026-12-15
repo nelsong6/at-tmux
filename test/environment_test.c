@@ -1,6 +1,6 @@
 // An environment (objects/environment.rs's tests): set, clear and unset, `NAME=value` text, hidden
 // variables, copies, and names without case on Windows.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/environment.h"
 

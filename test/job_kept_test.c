@@ -1,6 +1,6 @@
 // A kept job (sessions_job_start_kept, roles' residents): started for real, as the world starts a
 // role, with no terminal and its output going nowhere; its process's end is its end.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/core.h"
 #include "sessions/environment.h"

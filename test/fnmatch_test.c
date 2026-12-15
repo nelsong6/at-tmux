@@ -1,6 +1,6 @@
 #include "sessions/fnmatch.h"
 
-#include <ammon_test.h>
+#include <test_harness.h>
 
 TEST(fnmatch_matches_as_libc) {
     CHECK(sessions_fnmatch(STR("*"), STR(""), false));

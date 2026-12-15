@@ -245,9 +245,9 @@ The files that read the stream a replaced server wrote (`src/server_upgrade.c` a
 
 ## Building and testing
 
-With [Ammon](https://forgejo.romaine.life/romaine-life/ammon) and its pinned toolchain, and checkouts of its uses beside this one:
+In an ix/ix checkout (its ix.md, §8.1), naming this one's folder:
 
-    ammon . --name sessions --with base=../base --with platform=../platform --with logline=../logline --with uniseg=../uniseg
+    bootstrap test ix/sessions=<this checkout>
 
 That builds the tests under ASan and UBSan and runs them, with ix/base's leak report failing a test that leaves anything allocated. The process-wide tables (the width overrides, the long characters, the hyperlinks list) are kept for the process's life on `alloc_process()`, which the report lists as kept.
 

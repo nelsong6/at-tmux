@@ -3,7 +3,7 @@
 // window's attention seen by the person (claude-attention.sh) and pane-hidden-text drawn as blanks
 // (win32-hidden-text.sh). Each runs on a core of the test's own; a window's program is the world's
 // shell, an app the test's starter starts, so no process runs.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "command_world.h"
 #include "sessions/client.h"

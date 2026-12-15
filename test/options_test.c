@@ -1,7 +1,7 @@
 // Options (options/tests.rs): names and indexes, the table's types read from text with their
 // errors, inheritance through places, arrays, unset returning to the default, change reports and
 // what the move carries.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include <string.h>
 

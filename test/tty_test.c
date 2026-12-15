@@ -1,7 +1,7 @@
 // The escape-code terminal against a real core (tty/tests.rs): what a client is sent at start, for
 // cursor moves, attributes and colours, wrapping, selections and a pane's line, and how a reply it
 // sends is read; and the key reader's own tests (tty/keys.rs's).
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "command_world.h"
 

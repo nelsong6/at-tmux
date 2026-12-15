@@ -1,6 +1,6 @@
 // Finding a target (command/find.rs's tests) on the small world of command_world.h. The test with
 // an attached client waits for clients (chunk 10).
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "command_world.h"
 #include "sessions/fnmatch.h"

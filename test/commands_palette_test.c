@@ -1,6 +1,6 @@
 // palette open (the unit tests of commands/palette.rs): the template, the required arguments, tags,
 // names and colours, rows, picks and the manual's descriptions.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "vt/colour.h"
 #include "sessions/commands.h"

@@ -1,7 +1,7 @@
 // Copy mode's engine against grids written by hand (ui/copy/tests.rs and commands.rs's parse
 // tests): movement, selection, the copied text, search, the commands and the drawn view, each
 // checked against what tmux's C does with the same grid.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "command_world.h"
 #include "sessions/copy.h"
@@ -81,7 +81,7 @@ static void check_text(const char *file, int line, const struct sessions_copy_mo
     buf_init(&b, alloc_heap());
     (void)sessions_copy_get_selection(c, &b);
     if (!str_eq(buf_str(&b), str_from(want))) {
-        ammon_test_fail(file, line, "copied \"%.*s\", want \"%s\"", (int)b.len, buf_str(&b).ptr, want);
+        test_harness_fail(file, line, "copied \"%.*s\", want \"%s\"", (int)b.len, buf_str(&b).ptr, want);
     }
     buf_drop(&b);
 }
@@ -93,9 +93,9 @@ static void check_match(const char *file, int line, const struct sessions_copy_m
     struct buf b;
     buf_init(&b, alloc_heap());
     if (!sessions_copy_match_at_cursor(c, &b)) {
-        ammon_test_fail(file, line, "no match at the cursor, want \"%s\"", want);
+        test_harness_fail(file, line, "no match at the cursor, want \"%s\"", want);
     } else if (!str_eq(buf_str(&b), str_from(want))) {
-        ammon_test_fail(file, line, "match \"%.*s\", want \"%s\"", (int)b.len, buf_str(&b).ptr, want);
+        test_harness_fail(file, line, "match \"%.*s\", want \"%s\"", (int)b.len, buf_str(&b).ptr, want);
     }
     buf_drop(&b);
 }
@@ -527,7 +527,7 @@ static void t_run_script(const char *file, int line, enum sessions_mode_keys key
             str have = t_trim(buf_str(&buffer));
             str want = t_trim(str_from(steps[n].text));
             if (!str_eq(have, want)) {
-                ammon_test_fail(file, line, "step %zu: copied \"%.*s\", want \"%.*s\"", n, (int)have.len, have.ptr,
+                test_harness_fail(file, line, "step %zu: copied \"%.*s\", want \"%.*s\"", n, (int)have.len, have.ptr,
                                 (int)want.len, want.ptr);
             }
             break;

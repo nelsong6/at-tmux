@@ -1,5 +1,5 @@
 // The command client's relay scanner and exit messages (server/cli.rs's tests).
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/cli.h"
 

@@ -1,5 +1,5 @@
 // Menus (ui/menu.rs's tests): placement, the first choice, keys, the mouse and pages.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/menu.h"
 

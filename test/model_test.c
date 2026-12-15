@@ -1,7 +1,7 @@
 // The model (objects/tests_model.rs): sessions, winlinks, groups, tabs, layouts, paste buffers, the
 // environment's changes and a pane's pipe on a real core with the option table's defaults, no
 // clients.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/core.h"
 #include "sessions/environment.h"

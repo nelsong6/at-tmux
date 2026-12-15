@@ -1,5 +1,5 @@
 // Key names and a character's key code (keys/mod.rs's and keys/code.rs's tests).
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/keys.h"
 

@@ -1,5 +1,5 @@
 // Completion at the prompt (ui/prompt/complete.rs's tests): the start a list shares.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/status.h"
 

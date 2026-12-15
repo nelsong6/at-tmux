@@ -1,7 +1,7 @@
 // session-set.c's behaviour that doesn't need a running server (set/tests.rs): the files' format,
 // both ways and across versions, the programs a pane comes back with, and the typed requests a
 // restore and a reopen make.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "command_world.h"
 #include "sessions/client.h"

@@ -1,5 +1,5 @@
 // The config (cfg.rs's test).
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/cfg.h"
 #include "sessions/core.h"

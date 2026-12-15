@@ -1,7 +1,7 @@
 // format_draw's cases (format/draw.rs), each expectation worked through tmux's format-draw.c:
 // escapes and characters, alignment and trimming, fill, styles and the default stack, ranges, and
 // lists (whole, cut with markers, collapse, focus-only, centre and right).
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include <stdio.h>
 #include <string.h>

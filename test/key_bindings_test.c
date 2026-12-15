@@ -1,7 +1,7 @@
 // Key tables (keys/bindings.rs's tests): the built-ins are kept as defaults and a reset returns to
 // them; a note alone changes only the note, and a table goes when it empties. Dispatching a
 // binding runs the queue, chunk 6's, and moves there.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/core.h"
 #include "sessions/key_bindings.h"

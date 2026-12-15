@@ -2,7 +2,7 @@
 // the unit tests of commands/tab.rs, layout.rs and pane.rs): each command run by its entry, as the
 // queue runs it, on a test world with no programs, its output and the core's state checked against
 // the C's.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "command_world.h"
 #include "sessions/commands.h"

@@ -1,6 +1,6 @@
 // The hand-over's encoding and process state (handover.rs's tests; rest_and_skip and the old client
 // records were the bridge's, which isn't ported).
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/restore.h"
 #include "vt/wire.h"

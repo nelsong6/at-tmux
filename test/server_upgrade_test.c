@@ -1,7 +1,7 @@
 // server-upgrade.c's records that don't need a running server or another process (upgrade/tests.rs):
 // each written and read back, byte for byte where the C's layout is fixed, and a client recorded and
 // made again over a real connection in this process.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "command_world.h"
 #include "sessions/client.h"

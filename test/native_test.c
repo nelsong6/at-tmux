@@ -3,7 +3,7 @@
 // name no world app get no native pane. A pane whose words name an app the registry's starter knows
 // runs it on a thread: no pid, its end posted to the loop, a respawn's new instance apart from the
 // old, and a killed pane's app asked to end.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "command_world.h"
 #include "sessions/client.h"

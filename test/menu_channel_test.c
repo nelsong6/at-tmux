@@ -2,7 +2,7 @@
 // the one process that opened a menu channel for its program, by the app's name; the app's cells
 // and end come back to the popup's job, and a channel's close loses the menus still open on it. One
 // thread plays the app and the loop: nothing here waits but a recv the core has fed.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/core.h"
 #include "sessions/door.h"

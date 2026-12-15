@@ -1,5 +1,5 @@
 // Popups (ui/popup.rs's tests): the status a program's wait status gives.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/popup.h"
 

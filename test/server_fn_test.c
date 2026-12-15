@@ -1,5 +1,5 @@
 // Where a dead pane's message goes (server/fns.rs's test).
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/server.h"
 

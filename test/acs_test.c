@@ -1,5 +1,5 @@
 // Line drawing (acs.rs's tests).
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/term.h"
 

@@ -1,6 +1,6 @@
 // Starting a pane's program (objects/spawn.rs's and needs.rs's tests): the folder it starts in, its
 // words as a role call, and the platform's command lines and absolute paths spawn relies on.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/core.h"
 #include "sessions/spawn.h"

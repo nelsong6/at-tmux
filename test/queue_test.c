@@ -1,7 +1,7 @@
 // The command queue (command/queue.rs's tests): order, groups, waits, the current target, handlers,
 // sequences, tools' answers, after- and notified hooks and batches. The tests with clients wait for clients
 // (chunk 10).
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "command_world.h"
 #include "sessions/keys.h"

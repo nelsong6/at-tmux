@@ -1,5 +1,5 @@
 // A mouse event's key and its button byte (server/mouse.rs's tests).
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/mouse.h"
 

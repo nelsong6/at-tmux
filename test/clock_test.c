@@ -1,5 +1,5 @@
 // Clock mode (ui/clock.rs's tests): the time's text in each style, and where its large digits go.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/format_time.h"
 #include "sessions/ui.h"

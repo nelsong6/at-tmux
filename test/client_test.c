@@ -1,5 +1,5 @@
 // A client's overlay ranges, its parts and printing to it (server/client.rs's tests).
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/client.h"
 #include "sessions/pieces.h"

@@ -1,7 +1,7 @@
 // The command line and config parser (command/parse.rs's tests): words, quotes, escapes and
 // expansions, lines and continuations, errors with their lines, `;` on a command line, quoting back,
 // requests through the language, `key bind` chains, and conf-crlf.sh's cases.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/command.h"
 #include "sessions/parse.h"

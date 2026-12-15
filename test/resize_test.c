@@ -1,5 +1,5 @@
 // Sizes (objects/resize.rs): default-size read as sscanf reads it, and when a cell size changed.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "vt/image_kitty.h"
 #include "sessions/resize.h"

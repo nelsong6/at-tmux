@@ -1,6 +1,6 @@
 // The prompt's line editor (ui/prompt/edit.rs's tests): typing, moving, words, history, paste,
 // completion, single-key, numeric, key and incremental prompts, and vi keys.
-#include <ammon_test.h>
+#include <test_harness.h>
 
 #include "sessions/prompt.h"
 
