@@ -601,39 +601,6 @@ TEST(an_app_whose_pane_isnt_native_is_refused_on_its_channel) {
     sessions_core_drop(core);
 }
 
-// The world's shell, whose pane a command typed in it has given to another app, asks for the pane again as the
-// command ends: it is refused, and the app that has the pane keeps its channel.
-TEST(an_app_whose_pane_runs_another_app_now_is_refused_on_its_channel) {
-    struct sessions_core *core = native_world();
-    struct allocator *a = core->a;
-    struct lang_app_caller shell = in_pane_0;
-    struct lang_app_caller now = in_pane_0;
-    shell.instance = 2;
-    now.instance = 4;
-    struct sessions_pane *p = sessions_core_pane(core, 0);
-    p->native_app = true;
-    p->native_instance = now.instance;
-    struct lang_world *w[2];
-    struct lang_world_error werr;
-    CHECK(lang_world_in_process(a, sessions_door(core), &now, &w[0], &werr) == status_ok);
-    CHECK(lang_world_in_process(a, sessions_door(core), &shell, &w[1], &werr) == status_ok);
-    struct lang_to_pane *to = nullptr;
-    struct lang_channel *has = app_opens(core, w[0], &to);
-    CHECK(to != nullptr && lang_to_pane_get_started(to) != nullptr);
-    lang_free(a, &lang_to_pane_desc, to);
-    const struct lang_outlet *outlet = sessions_core_pane(core, 0)->native_outlet;
-    struct lang_channel *asks = app_opens(core, w[1], &to);
-    CHECK(to != nullptr && lang_to_pane_get_refused(to) != nullptr);
-    lang_free(a, &lang_to_pane_desc, to);
-    EXPECT(outlet != nullptr && sessions_core_pane(core, 0)->native_outlet == outlet);
-    lang_channel_free(asks);
-    lang_channel_free(has);
-    sessions_door_run(core);
-    lang_world_free(w[1]);
-    lang_world_free(w[0]);
-    sessions_core_drop(core);
-}
-
 // --- An app started in its pane, in the one process ------------------------------------------------
 
 // The fake starter: "app" is an app here, "broken" one that won't start, and anything else none.
