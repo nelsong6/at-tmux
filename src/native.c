@@ -189,14 +189,25 @@ static struct sessions_pane *native_of_channel(struct sessions_core *core, const
     return p;
 }
 
+// Why the app whose channel it is may not draw in p, its pane; empty when it may. A run older than the one
+// the pane runs now is of before its respawn: the world's shell, its pane given to the app typed in it, asks
+// for the pane back as that command ends, and would take it from the app.
+static str native_refusal(const struct sessions_pane *p, const struct lang_app_caller *caller) {
+    if (p == nullptr || !p->native) {
+        return caller->has_pane ? STR("the app's pane isn't a native pane") : STR("the app is in no pane");
+    }
+    bool before = p->native_app && caller->instance != 0 && caller->instance < p->native_instance;
+    return before ? STR("the pane runs another app now") : STR("");
+}
+
 // An app opened a pane channel: its pane takes it if it is a native pane (a channel it had before
 // is let go) and tells it its pane and size; else it is refused and ended.
 static void native_opened(struct sessions_core *core, struct lang_envelope *e) {
     struct lang_outlet *o = lang_envelope_outlet(e);
     const struct lang_app_caller *caller = lang_envelope_caller(e);
     struct sessions_pane *p = caller->has_pane ? sessions_core_pane(core, caller->pane) : nullptr;
-    if (p == nullptr || !p->native) {
-        str why = caller->has_pane ? STR("the app's pane isn't a native pane") : STR("the app is in no pane");
+    str why = native_refusal(p, caller);
+    if (p == nullptr || why.len > 0) {
         sessions_log_debug("native: channel %u of world %llu refused: %.*s", lang_envelope_id(e),
                            (unsigned long long)lang_envelope_world(e), (int)why.len, why.ptr);
         struct lang_pane_refused *refused = lang_new(core->a, &lang_pane_refused_desc);
