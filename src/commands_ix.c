@@ -1,4 +1,4 @@
-// ix: end, access; the noun is shared (other pieces add verbs: `ix move`). start-server
+// ix: end, access; the noun is shared (other pieces add verbs). start-server
 // (cmd_start_server_entry) does nothing on the server: the command role starts a server for it
 // when it finds none, and it answers once there is one (`-N start-server` asks whether a server is
 // up).

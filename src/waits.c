@@ -12,8 +12,6 @@ bool sessions_wait_on_eq(const struct sessions_wait_on *a, const struct sessions
     switch (a->kind) {
     case SESSIONS_WAIT_CHANNEL:
         return str_eq(a->channel, b->channel) && a->lock == b->lock;
-    case SESSIONS_WAIT_MOVE:
-        return a->move == b->move;
     case SESSIONS_WAIT_ROLE:
         return a->instance == b->instance && a->whole == b->whole;
     case SESSIONS_WAIT_SHOWN:

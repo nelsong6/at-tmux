@@ -1,6 +1,6 @@
-// Requests that wait (the C's four: channel wait, wait-move, role wait, window wait-shown) in one
+// Requests that wait (the C's four, now three: channel wait, role wait, window wait-shown) in one
 // shape, so requests answers a tool's held request without depending on the piece that knows when
-// it is done (channels, the move, roles, the window). The piece registers a waiter; when the wait
+// it is done (channels, roles, the window). The piece registers a waiter; when the wait
 // ends it calls sessions_waits_waited, which requests' registered wait_answered turns into the
 // tool's answer.
 #ifndef SESSIONS_WAITS_H
@@ -13,7 +13,6 @@ struct sessions_core;
 
 enum sessions_wait_on_kind {
     SESSIONS_WAIT_CHANNEL,
-    SESSIONS_WAIT_MOVE,
     SESSIONS_WAIT_ROLE,
     SESSIONS_WAIT_SHOWN,
 };
@@ -23,7 +22,6 @@ struct sessions_wait_on {
     enum sessions_wait_on_kind kind;
     str channel; // CHANNEL
     bool lock;   // CHANNEL
-    uint64_t move;     // MOVE
     uint64_t instance; // ROLE
     bool whole;        // ROLE
     uint32_t window;   // SHOWN
