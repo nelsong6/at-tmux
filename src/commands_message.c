@@ -23,6 +23,7 @@
 #include "sessions/input.h"
 #include "sessions/job.h"
 #include "sessions/pane.h"
+#include "sessions/registry.h"
 #include "sessions/server.h"
 #include "sessions/status.h"
 #include "sessions/term.h"
@@ -37,6 +38,14 @@
 // A tool's Query: the target's fields as a record.
 static enum sessions_cmd_result message_cmd_query(struct sessions_core *core, struct sessions_item *item,
                                                   const struct lang_query *q) {
+    // Whether this world is the caller's own is what a program outside every pane asks of each world on the
+    // PC (the language's lang_world_connect_caller). "No" is an answer, not a failed command for the log.
+    if (q->target != nullptr && q->target->target_case == lang_target_is_caller && item->has_client &&
+        core->registry->caller_pane != nullptr && sessions_item_answer_wanted(item) &&
+        core->registry->caller_pane(core, item->client).kind == SESSIONS_CALLER_NOT_HERE) {
+        sessions_item_answer(item, sessions_answer_error(core->a, lang_error_not_found, STR("no caller pane")));
+        return SESSIONS_CMD_NORMAL;
+    }
     struct sessions_found target;
     if (!sessions_commands_find(core, item, q->target, SESSIONS_TARGET_PANE, SESSIONS_FIND_CANFAIL, &target)) {
         return SESSIONS_CMD_ERROR;
