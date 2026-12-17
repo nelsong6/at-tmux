@@ -106,10 +106,11 @@ struct lang_answer *sessions_answer_popup(struct allocator *a, int32_t exit, str
     return answer;
 }
 
-struct lang_answer *sessions_answer_picked(struct allocator *a, const uint32_t *row, str text) {
+struct lang_answer *sessions_answer_picked(struct allocator *a, const uint32_t *row, str text, bool withdrawn) {
     struct lang_answer *answer = lang_new(a, &lang_answer_desc);
     struct lang_picker_answer *p = lang_new(a, &lang_picker_answer_desc);
     p->text = lang_str_copy(a, text);
+    p->withdrawn = withdrawn;
     if (row != nullptr) {
         p->result_case = lang_picker_answer_is_row;
         p->result.row = *row;

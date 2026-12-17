@@ -60,7 +60,7 @@ bool sessions_menus_target(const struct sessions_core *core, uint32_t tab, struc
 bool sessions_menus_close(struct sessions_core *core, uint32_t pane);
 // The main menu closed, if it is up (Win again).
 bool sessions_menus_close_main(struct sessions_core *core);
-// Every menu closed, for what can't go on with one up (a move).
+// Every menu closed, for what can't go on with one up (a move). Each one's pick says it was withdrawn.
 void sessions_menus_close_all(struct sessions_core *core);
 // A paste for pane's menu; false with none up.
 bool sessions_menus_paste(struct sessions_core *core, uint32_t pane, bool keys, str text);

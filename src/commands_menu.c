@@ -798,7 +798,8 @@ static void menu_cmd_picker_closed(struct sessions_core *core, int32_t status, c
         } else {
             picked = sessions_answer_picker_output(status, out, &row, &text);
         }
-        sessions_item_answer(item, sessions_answer_picked(core->a, picked ? &row : nullptr, buf_str(&text)));
+        sessions_item_answer(item, sessions_answer_picked(core->a, picked ? &row : nullptr, buf_str(&text),
+                                                          pick != nullptr && pick->withdrawn));
         buf_drop(&text);
     }
     if (p->has_c) {

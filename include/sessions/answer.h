@@ -30,7 +30,7 @@ struct lang_answer *sessions_answer_captured(struct allocator *a, str text);
 // A popup closed: its program's exit and what it wrote (answer_popup_closed).
 struct lang_answer *sessions_answer_popup(struct allocator *a, int32_t exit, str output);
 // A picker's answer (answer_picked): the row picked (row nullptr: cancelled, 130), and its text.
-struct lang_answer *sessions_answer_picked(struct allocator *a, const uint32_t *row, str text);
+struct lang_answer *sessions_answer_picked(struct allocator *a, const uint32_t *row, str text, bool withdrawn);
 
 // `option show`'s options (answer_options), each added with answer_add_option's: name, its value
 // typed (a number or flag option as such, else its text), and whether it came from a parent.

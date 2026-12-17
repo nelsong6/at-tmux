@@ -516,7 +516,13 @@ bool sessions_menus_close_main(struct sessions_core *core) {
 void sessions_menus_close_all(struct sessions_core *core) {
     struct menus_state *s = menus_of(core);
     while (s->n != 0) {
-        menus_end(core, s->items[0], true);
+        struct menus_menu *m = s->items[0];
+        // Its opener is told it wasn't the person who closed it, unless he had picked by then.
+        if (m->pick == nullptr) {
+            m->pick = lang_new(core->a, &lang_picker_answer_desc);
+            m->pick->withdrawn = true;
+        }
+        menus_end(core, m, true);
     }
     menus_tab_close(core, true);
 }
