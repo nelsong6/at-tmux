@@ -33,8 +33,6 @@ struct sessions_queue_state {
     bool has_file;
     struct buf file;
     uint32_t line;
-    bool has_terminal_foreground;
-    bool terminal_foreground;
     // A tool request's answer as its commands build it (server-tool.c's tool_answer).
     bool has_answer;
     bool printed; // what they print is the answer (sessions_origin's)
@@ -277,8 +275,6 @@ void sessions_item_origin(const struct sessions_item *item, struct sessions_orig
         .hook = sessions_hook_facts_clone(item->a, item->hook),
         .has_file = item->has_file,
         .line = item->line,
-        .has_terminal_foreground = item->has_terminal_foreground,
-        .terminal_foreground = item->terminal_foreground,
     };
     if (item->has_file) {
         buf_init(&out->file, item->a);
@@ -352,8 +348,6 @@ static struct sessions_queue_state *state_new(struct sessions_core *core, struct
         buf_init(&s->file, core->a);
     }
     s->line = origin->line;
-    s->has_terminal_foreground = origin->has_terminal_foreground;
-    s->terminal_foreground = origin->terminal_foreground;
     s->has_answer = origin->has_answer;
     s->printed = origin->printed;
     s->request = origin->answer;
@@ -528,8 +522,6 @@ static void queue_link(struct sessions_core *core, struct sessions_item *item, s
         buf_clear(&item->file);
         buf_put(&item->file, buf_str(&s->file));
         item->line = s->line;
-        item->has_terminal_foreground = s->has_terminal_foreground;
-        item->terminal_foreground = s->terminal_foreground;
     }
     item->id = ++q->next_id;
     str name = buf_str(&item->name);

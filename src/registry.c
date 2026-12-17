@@ -84,6 +84,7 @@ void sessions_registry_drop(struct sessions_registry *r) {
     }
     REGISTRY_FREE(a, r->noun_also);
     REGISTRY_FREE(a, r->handler_menus);
+    REGISTRY_FREE(a, r->desktop_keys);
     *r = (struct sessions_registry){.a = a};
 }
 
@@ -183,6 +184,10 @@ const struct sessions_handler *sessions_registry_find_handler(const struct sessi
 
 void sessions_registry_handler(struct sessions_registry *r, struct sessions_handler handler) {
     REGISTRY_PUSH(r->a, r->handlers, handler);
+}
+
+void sessions_registry_desktop_key(struct sessions_registry *r, struct sessions_desktop_key key) {
+    REGISTRY_PUSH(r->a, r->desktop_keys, key);
 }
 
 void sessions_registry_part(struct sessions_registry *r, struct sessions_handover_part *part) {

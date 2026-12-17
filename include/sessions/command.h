@@ -125,10 +125,6 @@ struct sessions_origin {
     bool has_file;
     struct buf file;
     uint32_t line;
-    // A global key's: whether the client's terminal had the focus when it was pressed
-    // (global_key_terminal_foreground).
-    bool has_terminal_foreground;
-    bool terminal_foreground;
 };
 
 // Frees what an origin holds (its hook facts and file), leaving it empty.
@@ -216,9 +212,6 @@ struct sessions_item {
     bool has_target_client;
     bool has_event;
     bool has_file;
-    // A global key's: whether the client's terminal had the focus.
-    bool has_terminal_foreground;
-    bool terminal_foreground;
     bool has_queue;
     bool fired;
     bool waiting;

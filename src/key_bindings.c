@@ -148,7 +148,6 @@ static void kb_table_free(struct allocator *a, struct sessions_key_table *t) {
 
 void sessions_key_tables_init(struct sessions_key_tables *kt, struct allocator *a) {
     kt->a = a;
-    kt->desktop = false;
     VT_MAP_INIT(&kt->tables, a, struct sessions_key_table_entry, vt_map_compare_str);
 }
 
@@ -198,37 +197,22 @@ const struct sessions_binding *sessions_key_bindings_get_default(const struct se
     return t == nullptr ? nullptr : vt_map_find(&t->defaults, &bare);
 }
 
-// The Win key's two taps. Alt+Tab from anywhere is bound as well, but stays Windows' until the menu
-// it opens has been tried (kb alt-tab-summons-at-terminal); in front, ix's window takes it itself.
+// The Win key's two taps. Alt+Tab from anywhere has its function as well, but stays Windows' until
+// the menu it opens has been tried (kb alt-tab-summons-at-terminal); in front, ix's window takes it
+// itself.
 static bool kb_desktop_takes(platform_key_code key) {
     return (key & ~(platform_key_code)PLATFORM_KEYC_CTRL) == PLATFORM_KEYC_WIN;
 }
 
-// Registers or unregisters a global key with the desktop (desktop_global_key_add), once the server
-// listens for them (sessions_key_bindings_desktop).
-static void kb_desktop_key(const struct sessions_core *core, platform_key_code key, bool add) {
-    if (!core->bindings->desktop || !kb_desktop_takes(key)) {
-        return;
-    }
-    if (add) {
-        platform_desktop_global_key_add(key);
-    } else {
-        platform_desktop_global_key_remove(key);
-    }
-}
-
 void sessions_key_bindings_desktop(struct sessions_core *core) {
-    const struct sessions_key_table *t = kb_find(core, STR("global"));
-    if (t == nullptr) {
-        return;
-    }
+    const struct sessions_registry *r = core->registry;
     struct platform_queue *q = platform_reactor_sender(core->reactor);
     platform_desktop_set_loop(q);
     platform_queue_unref(q);
-    core->bindings->desktop = true;
-    for (size_t i = 0; i < vt_map_count(&t->bindings); i++) {
-        const struct sessions_binding *b = vt_map_at(&t->bindings, i);
-        kb_desktop_key(core, b->key, true);
+    for (size_t i = 0; i < r->desktop_keys.len; i++) {
+        if (kb_desktop_takes(r->desktop_keys.items[i].key)) {
+            platform_desktop_global_key_add(r->desktop_keys.items[i].key);
+        }
     }
 }
 
@@ -236,9 +220,6 @@ void sessions_key_bindings_add(struct sessions_core *core, str table, platform_k
                                bool repeat, struct sessions_action *action) {
     struct allocator *a = core->bindings->a;
     key = kb_bare(key);
-    if (str_eq(table, STR("global"))) {
-        kb_desktop_key(core, key, true);
-    }
     struct sessions_key_table *t = sessions_key_bindings_table(core, table, true);
     if (action == nullptr) {
         struct sessions_binding *b = vt_map_find(&t->bindings, &key);
@@ -283,9 +264,6 @@ void sessions_key_bindings_remove(struct sessions_core *core, str table, platfor
     }
     kb_binding_drop(a, &old);
     bool empty = vt_map_count(&t->bindings) == 0 && vt_map_count(&t->defaults) == 0;
-    if (str_eq(table, STR("global"))) {
-        kb_desktop_key(core, key, false);
-    }
     if (empty) {
         sessions_key_bindings_remove_table(core, table);
     }
@@ -481,19 +459,21 @@ void sessions_key_bindings_dispatch(struct sessions_core *core, const struct ses
     }
 }
 
-void sessions_key_bindings_global(struct sessions_core *core, platform_key_code key, bool has_foreground,
-                                  uint32_t foreground) {
-    const struct sessions_binding *b = sessions_key_bindings_get(core, STR("global"), key);
-    if (b == nullptr) {
+void sessions_key_bindings_desktop_pressed(struct sessions_core *core, platform_key_code key, bool has_foreground,
+                                           uint32_t foreground) {
+    const struct sessions_registry *r = core->registry;
+    sessions_desktop_key_fn *pressed = nullptr;
+    for (size_t i = 0; i < r->desktop_keys.len && pressed == nullptr; i++) {
+        if (r->desktop_keys.items[i].key == key) {
+            pressed = r->desktop_keys.items[i].pressed;
+        }
+    }
+    if (pressed == nullptr) {
         return;
     }
     uint32_t c;
     if (!sessions_find_best_client(core, nullptr, &c)) {
-        const struct sessions_binding *none = sessions_key_bindings_get(core, STR("global-no-client"), key);
-        if (none != nullptr) {
-            struct sessions_key_event event = sessions_key_event_of_key(key);
-            sessions_key_bindings_dispatch(core, none, nullptr, nullptr, &event, nullptr, false);
-        }
+        pressed(core, key, nullptr, false);
         return;
     }
     struct sessions_client *client = sessions_core_client(core, c);
@@ -504,19 +484,7 @@ void sessions_key_bindings_global(struct sessions_core *core, platform_key_code 
     (void)foreground;
     bool in_front = (sessions_client_flags(client) & SESSIONS_CLIENT_FOCUSED) != 0;
 #endif
-    bool server_queue = sessions_client_has_overlay(client);
-    struct sessions_origin origin = {0};
-    origin.has_event = true;
-    origin.event = sessions_key_event_of_key(key);
-    origin.flags = b->repeat ? SESSIONS_STATE_REPEAT : 0;
-    origin.has_terminal_foreground = true;
-    origin.terminal_foreground = in_front;
-    struct sessions_actions actions;
-    sessions_actions_init(&actions);
-    struct sessions_action copy;
-    sessions_action_clone(core->a, &copy, &b->action);
-    sessions_actions_push(core->a, &actions, copy);
-    sessions_queue_run_actions_on(core, server_queue ? nullptr : &c, &c, &origin, &actions);
+    pressed(core, key, &c, in_front);
 }
 
 void sessions_key_bindings_client_attached(struct sessions_core *core, uint32_t client) {

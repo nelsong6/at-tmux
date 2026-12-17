@@ -237,6 +237,8 @@ struct sessions_registry {
     SESSIONS_REGISTRY_LIST(struct sessions_registry_noun) noun_also;
     // The menu a handler opens, by handler name.
     SESSIONS_REGISTRY_LIST(struct sessions_registry_handler_menu) handler_menus;
+    // The keys the desktop hands ix, each with the function its press calls (key_bindings.h).
+    SESSIONS_REGISTRY_LIST(struct sessions_desktop_key) desktop_keys;
 };
 
 void sessions_registry_init(struct sessions_registry *r, struct allocator *a);
@@ -268,5 +270,7 @@ void sessions_registry_part(struct sessions_registry *r, struct sessions_handove
 void sessions_registry_waiter(struct sessions_registry *r, struct sessions_waiter waiter);
 // Adds a built-in key binding (its action taken).
 void sessions_registry_default_binding(struct sessions_registry *r, struct sessions_default_binding binding);
+// A key the desktop hands ix, and the function its press calls.
+void sessions_registry_desktop_key(struct sessions_registry *r, struct sessions_desktop_key key);
 
 #endif

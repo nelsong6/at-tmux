@@ -81,8 +81,6 @@ struct sessions_key_table {
 struct sessions_key_tables {
     struct allocator *a;
     struct vt_map tables;
-    // The global table's keys are taken from the desktop (sessions_key_bindings_desktop).
-    bool desktop;
 };
 
 struct sessions_key_table_entry {
@@ -116,8 +114,7 @@ const struct sessions_binding *sessions_key_bindings_get(const struct sessions_c
 const struct sessions_binding *sessions_key_bindings_get_default(const struct sessions_core *core, str table,
                                                                  platform_key_code key);
 // Binds a key (key_bindings_add): with no action (nullptr) only the note (nullptr for none) and
-// repeat of an existing binding change. The action is taken. A key bound in the global table is
-// registered with the desktop.
+// repeat of an existing binding change. The action is taken.
 void sessions_key_bindings_add(struct sessions_core *core, str table, platform_key_code key, const str *note,
                                bool repeat, struct sessions_action *action);
 // Unbinds a key (key_bindings_remove); a table left with no bindings and no defaults goes.
@@ -146,18 +143,26 @@ void sessions_key_bindings_dispatch(struct sessions_core *core, const struct ses
 // Whether every command an action runs is read-only (cmd_list_all_have CMD_READONLY); a handler
 // is the world's own and allowed.
 bool sessions_key_bindings_all_read_only(const struct sessions_core *core, const struct sessions_action *action);
-// The global table's keys are taken from the desktop from now on, a new one as it is bound: called as
-// the server starts to serve, by a first start and a take-over alike, where
-// sessions_set_desktop_keys said so.
+// A key the desktop hands ix (the Win key's taps; kb ix-is-functions-commands-only-in-the-shell): the
+// function its press calls, on the core's thread, with no command in between. client is the
+// window most recently active, nullptr with none; in_front, whether it had the focus as the key went
+// down.
+typedef void sessions_desktop_key_fn(struct sessions_core *core, platform_key_code key, const uint32_t *client,
+                                     bool in_front);
+struct sessions_desktop_key {
+    platform_key_code key;
+    sessions_desktop_key_fn *pressed;
+};
+
+// The registry's desktop keys are taken from the desktop from now on: called as the server starts to
+// serve, by a first start and a take-over alike, where sessions_set_desktop_keys said so.
 void sessions_key_bindings_desktop(struct sessions_core *core);
-// A key from the global table, pressed anywhere on the desktop, run for the most recently active
-// client; with none, from global-no-client (key_bindings_global). The event says whether that
-// client's terminal had the focus (global_key_terminal_foreground): on Windows as the platform
-// tells from the process in front when the key went down (foreground, if has_foreground), elsewhere
-// as the terminal last reported. While the client shows a menu or popup the binding runs from the
-// server's queue (TMUX-223).
-void sessions_key_bindings_global(struct sessions_core *core, platform_key_code key, bool has_foreground,
-                                  uint32_t foreground);
+// A desktop key, pressed anywhere on the desktop (server_main's platform_input_global_key): its
+// function is called. Whether the window had the focus is, on Windows, as the platform tells from the
+// process in front when the key went down (foreground, if has_foreground), elsewhere as the window
+// last reported.
+void sessions_key_bindings_desktop_pressed(struct sessions_core *core, platform_key_code key, bool has_foreground,
+                                           uint32_t foreground);
 // A terminal started with a key to deliver has attached: its root binding runs once
 // (key_bindings_client_attached; the `@start-program-key` session option, then unset).
 void sessions_key_bindings_client_attached(struct sessions_core *core, uint32_t client);

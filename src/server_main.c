@@ -753,7 +753,7 @@ void sessions_server_handle(struct sessions_core *core, struct platform_input *i
         uint32_t foreground = 0;
         uint64_t at = 0;
         uint64_t key = platform_input_key(in, &has_foreground, &foreground, &at);
-        sessions_key_bindings_global(core, key, has_foreground, foreground);
+        sessions_key_bindings_desktop_pressed(core, key, has_foreground, foreground);
         break;
     }
     case platform_input_signal:
