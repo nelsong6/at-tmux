@@ -1544,6 +1544,13 @@ struct lang_program *sessions_set_resume_program(struct allocator *a, str id) {
         return nullptr;
     }
     struct lang_program *p = lang_new(a, &lang_program_desc);
+    if (str_starts_with(id, STR(SESSIONS_SET_SHELL_ID))) {
+        size_t tag = STR(SESSIONS_SET_SHELL_ID).len;
+        lang_strs_push(a, &p->argv, STR("shell"));
+        lang_strs_push(a, &p->argv, STR("--resume"));
+        lang_strs_push(a, &p->argv, str_slice(id, tag, set_minus(id.len, tag)));
+        return p;
+    }
     if (str_starts_with(id, STR("codex:"))) {
 #ifdef _WIN32
         lang_strs_push(a, &p->argv, STR("codex.exe"));
@@ -1560,13 +1567,6 @@ struct lang_program *sessions_set_resume_program(struct allocator *a, str id) {
     platform_world_file(&world);
     lang_strs_push(a, &p->argv, buf_str(&world));
     buf_drop(&world);
-    if (str_starts_with(id, STR(SESSIONS_SET_SHELL_ID))) {
-        size_t tag = STR(SESSIONS_SET_SHELL_ID).len;
-        lang_strs_push(a, &p->argv, STR("shell"));
-        lang_strs_push(a, &p->argv, STR("--resume"));
-        lang_strs_push(a, &p->argv, str_slice(id, tag, set_minus(id.len, tag)));
-        return p;
-    }
     lang_strs_push(a, &p->argv, STR("fzt-automate"));
     lang_strs_push(a, &p->argv, STR("resume-claude"));
     lang_strs_push(a, &p->argv, id);
