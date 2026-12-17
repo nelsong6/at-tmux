@@ -1443,15 +1443,12 @@ static enum sessions_cmd_result pane_cmd_respawn(struct sessions_core *core, str
     if (pane_cmd_asked_by_own_app(core, item, at.p)) {
         sc.flags |= SESSIONS_SPAWN_LET_GO;
     }
+    // The program's keep is no option here: only its words, folder and environment.
     struct sessions_command_program prog;
     sessions_command_program_from(core->a, r->program, nullptr, &prog);
     struct error err;
     uint32_t p;
     enum status ok = sessions_commands_spawn_pane(core, item, &sc, &prog, &p, &err);
-    if (ok == status_ok && prog.noptions != 0) {
-        // Its keep, the pane's from now on.
-        (void)sessions_commands_pane_options(core, &prog, &at.p, &err);
-    }
     sessions_command_program_drop(core->a, &prog);
     if (ok != status_ok) {
         str why = error_text(&err);

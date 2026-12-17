@@ -41,8 +41,7 @@ struct sessions_environment;
 // This run has put something on its screen.
 #define SESSIONS_PANE_DREW 0x10000u
 
-// remain-on-exit's on, where Enter closes the pane, its relaunch, and the exit code that asks for one at once (EX_TEMPFAIL).
-#define SESSIONS_REMAIN_ON_EXIT_ON 1
+// remain-on-exit's relaunch, and the exit code that asks for one at once (EX_TEMPFAIL).
 #define SESSIONS_REMAIN_ON_EXIT_RELAUNCH 3
 #define SESSIONS_REMAIN_ON_EXIT_AGAIN 75
 

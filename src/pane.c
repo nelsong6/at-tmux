@@ -612,14 +612,6 @@ STATUS enum status sessions_pane_key(struct sessions_core *core, uint32_t pane, 
     }
 
     p = sessions_core_pane(core, pane);
-    if (stripped == '\r' && (p->flags & SESSIONS_PANE_STATUSDRAWN) != 0 && !sessions_pane_has_terminal(p) &&
-        sessions_opts_pane_number(core, pane, STR("remain-on-exit")) == SESSIONS_REMAIN_ON_EXIT_ON) {
-        if (client != nullptr) {
-            pane_key_taken(core, *client, key, STR("closing a dead pane"));
-        }
-        sessions_server_kill_pane(core, pane);
-        return status_ok;
-    }
     if (!sessions_pane_has_terminal(p) || (p->flags & SESSIONS_PANE_INPUTOFF) != 0) {
         if (client != nullptr) {
             pane_key_taken(core, *client, key, STR("a pane with input off"));
