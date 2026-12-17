@@ -17,6 +17,7 @@
 #include "sessions/layout.h"
 #include "sessions/log.h"
 #include "sessions/native.h"
+#include "sessions/status.h"
 #include "sessions/notify.h"
 #include "sessions/objects.h"
 #include "sessions/pane.h"
@@ -302,7 +303,27 @@ void sessions_server_close_pane(struct sessions_core *core, uint32_t pane) {
         return;
     }
 #endif
+    if (sessions_native_close(core, pane)) {
+        return;
+    }
     sessions_server_kill_pane(core, pane);
+}
+
+// How long a message to a tab stays, unless a key comes first.
+#define FN_TELL_MS 6000
+
+void sessions_server_tell_window(struct sessions_core *core, uint32_t tab, str text) {
+    struct sessions_id_list clients = {0};
+    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
+        const struct sessions_client *c = fn_client_at(core, i);
+        if (fn_shows(core, c, tab)) {
+            sessions_id_list_push(core->a, &clients, c->id);
+        }
+    }
+    for (size_t i = 0; i < clients.len; i++) {
+        sessions_status_message_set_for(core, &clients.items[i], FN_TELL_MS, true, false, false, text);
+    }
+    sessions_id_list_drop(core->a, &clients);
 }
 
 void sessions_server_close_window(struct sessions_core *core, uint32_t tab) {

@@ -111,6 +111,15 @@ void sessions_native_stop(struct sessions_core *core, struct sessions_pane *p, b
 void sessions_native_app_ended(struct sessions_core *core, uint32_t pane, uint64_t instance,
                                struct platform_exit_status status);
 
+// The person closes a native pane (Ctrl+W, the tab's or session's Close): its app is asked, and does what its quit key
+// does; its end closes the pane (kb ctrl-w-asks-the-app-to-close). Nothing is ended by time. An app that hasn't got
+// round to it within a second is said not to answer, and only then does asking again let the pane go without it.
+// Until then asking again asks again: the app may have closed only a list it had up, or be showing its own ending.
+// False for a pane with no app to ask, or one he closes without it: it is the caller's to end.
+bool sessions_native_close(struct sessions_core *core, uint32_t pane);
+// A second has passed since it was asked.
+void sessions_native_close_late(struct sessions_core *core, uint32_t pane);
+
 // Asks a native pane's app for the lines it keeps, which the pane hasn't: it is the one owner of its
 // scrollback. They come to copy mode (sessions_copy_take_lines). False for a pane with none to ask.
 bool sessions_native_ask_lines(struct sessions_core *core, uint32_t pane);

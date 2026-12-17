@@ -416,6 +416,8 @@ void sessions_server_kill_window(struct sessions_core *core, uint32_t tab, bool 
 // (server_close_session).
 void sessions_server_close_pane(struct sessions_core *core, uint32_t pane);
 void sessions_server_close_window(struct sessions_core *core, uint32_t tab);
+// A message on the status line of every client that shows the tab.
+void sessions_server_tell_window(struct sessions_core *core, uint32_t tab, str text);
 void sessions_server_close_session(struct sessions_core *core, uint32_t session);
 // Renumbers a session's tabs, its group's, if renumber-tabs says (server_renumber_session), and
 // every session's (server_renumber_all).

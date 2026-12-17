@@ -95,6 +95,11 @@ struct sessions_pane {
     // pid: its instance, while native_running.
     bool native_app;
     uint64_t native_instance;
+    // The person has asked its app to close (sessions_native_close): how often the app had rested by then, whether
+    // it hasn't been seen to rest since (asked), whether that was said to him (late), and whether he has typed to it
+    // since he asked (used). wanted stays: an app that ends well goes, whatever remain-on-exit says.
+    bool close_asked, close_late, close_wanted, close_used;
+    size_t close_rests;
     // Its program has set a title, and the pane's own is on the title stack.
     bool native_title_set;
     // The pictures its program stored, until it ends.

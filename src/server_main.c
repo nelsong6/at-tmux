@@ -620,9 +620,9 @@ static void server_timer(struct sessions_core *core, platform_source_id id) {
     default:
         break;
     }
-    // Each area's kinds: the objects 1-6, the queue's delay 16, the UI 16-19, restore 20-24, copy
+    // Each area's kinds: the objects 1-7, the queue's delay 16, the UI 16-19, restore 20-24, copy
     // mode's drag 25, flight 32 and other pieces' through the registry, the terminal 0x70-0x7f.
-    if (kind >= 1 && kind <= 6) {
+    if (kind >= 1 && kind <= 7) {
         sessions_objects_timer(core, kind, n);
     } else if (kind == SESSIONS_TIMER_QUEUE_DELAY && sessions_queue_timer(core, n)) {
         return;

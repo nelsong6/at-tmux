@@ -5,6 +5,7 @@
 // Copyright (c) 2007 Nicholas Marriott <nicholas.marriott@gmail.com>
 // Copyright (c) 2015 Nicholas Marriott <nicholas.marriott@gmail.com>
 // ISC licence: see COPYING.
+#include "sessions/native.h"
 #include "sessions/objects.h"
 
 #include "sessions/core.h"
@@ -70,6 +71,9 @@ void sessions_objects_timer(struct sessions_core *core, uint8_t kind, uint32_t n
         break;
     case SESSIONS_TIMER_PANE_DIED:
         sessions_spawn_pane_died(core, n);
+        break;
+    case SESSIONS_TIMER_PANE_CLOSE:
+        sessions_native_close_late(core, n);
         break;
     default:
         break;

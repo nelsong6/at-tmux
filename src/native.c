@@ -6,6 +6,7 @@
 #include "sessions/ids.h"
 #include "sessions/input.h"
 #include "sessions/job.h"
+#include "sessions/log.h"
 #include "sessions/notify.h"
 #include "sessions/objects.h"
 #include "sessions/pane.h"
@@ -223,6 +224,8 @@ static void native_opened(struct sessions_core *core, struct lang_envelope *e) {
         return;
     }
     native_end_channel(p);
+    // Another app's now, which nobody has asked. What ends next ends the pane as he wanted, until he types.
+    p->close_asked = p->close_late = false;
     p->native_outlet = o;
     p->native_world = lang_envelope_world(e);
     p->native_channel = lang_envelope_id(e);
@@ -389,7 +392,72 @@ void sessions_native_app_ended(struct sessions_core *core, uint32_t pane, uint64
         sessions_job_floating_ended(core, p->floating_job, status);
         return;
     }
+    // Closed by the person, it goes whatever its status and remain-on-exit; once he has typed to it since, only when
+    // it ends well.
+    if (p->close_wanted && (!p->close_used || (status.kind == platform_exit_code && status.code == 0))) {
+        sessions_core_pane(core, pane)->flags |= SESSIONS_PANE_CLOSING;
+    }
     sessions_server_pane_ended(core, pane, status);
+}
+
+// --- Closing it ----------------------------------------------------------------------------------
+
+#define NATIVE_CLOSE_LATE_MS 1000U
+
+// Whether the app has got round to what it was asked since it was asked.
+static bool native_rested(const struct sessions_pane *p) {
+    return p->native_outlet != nullptr && lang_outlet_rests(p->native_outlet) != p->close_rests;
+}
+
+bool sessions_native_close(struct sessions_core *core, uint32_t pane) {
+    struct sessions_pane *p = sessions_core_pane(core, pane);
+    if (p == nullptr || !p->native || !p->native_running || p->native_outlet == nullptr) {
+        return false;
+    }
+    if (p->close_late && !native_rested(p)) {
+        const struct sessions_tab *t = sessions_core_tab(core, p->tab);
+        str name = t == nullptr ? STR("") : buf_str(&t->name);
+        struct buf n;
+        buf_init(&n, core->a);
+        buf_format(&n, "%%%u", pane);
+        struct sessions_log_field fields[] = {{STR("pane"), buf_str(&n), false}, {STR("tab"), name, false}};
+        sessions_log_message(STR("pane closed without its app, which didn't answer: the app's thread stays until it "
+                                 "ends or ix does"),
+                             fields, 2);
+        buf_drop(&n);
+        return false;
+    }
+    // Pressed again before the app has got round to the first, the second it is given is still the first's.
+    bool still = p->close_asked && !native_rested(p);
+    p->close_asked = p->close_wanted = true;
+    p->close_late = p->close_used = false;
+    if (!still) {
+        p->close_rests = lang_outlet_rests(p->native_outlet);
+        sessions_objects_arm(core, SESSIONS_TIMER_PANE_CLOSE, pane, NATIVE_CLOSE_LATE_MS);
+    }
+    struct lang_to_pane *to = lang_new(core->a, &lang_to_pane_desc);
+    lang_to_pane_set_close_asked(to, lang_new(core->a, &lang_close_asked_desc));
+    native_send(core, pane, to);
+    return true;
+}
+
+void sessions_native_close_late(struct sessions_core *core, uint32_t pane) {
+    struct sessions_pane *p = sessions_core_pane(core, pane);
+    if (p == nullptr || !p->close_asked || p->native_outlet == nullptr) {
+        return;
+    }
+    p->close_asked = false;
+    if (native_rested(p)) {
+        return;
+    }
+    p->close_late = true;
+    const struct sessions_tab *t = sessions_core_tab(core, p->tab);
+    struct buf text;
+    buf_init(&text, core->a);
+    buf_format(&text, "%.*s isn't answering. Ctrl+W again closes its tab without it.", t == nullptr ? 0 : (int)t->name.len,
+               t == nullptr ? "" : t->name.ptr);
+    sessions_server_tell_window(core, p->tab, buf_str(&text));
+    buf_drop(&text);
 }
 
 // --- What the person does ------------------------------------------------------------------------
@@ -398,6 +466,10 @@ void sessions_native_key(struct sessions_core *core, uint32_t pane, platform_key
     struct lang_key *k = nullptr;
     if (!sessions_typed_key(core->a, key, &k)) {
         return;
+    }
+    struct sessions_pane *p = sessions_core_pane(core, pane);
+    if (p != nullptr) {
+        p->close_used = p->close_wanted;
     }
     struct lang_to_pane *to = lang_new(core->a, &lang_to_pane_desc);
     lang_to_pane_set_key(to, k);
