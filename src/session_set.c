@@ -2062,7 +2062,7 @@ enum status sessions_restore_set_reopen(struct sessions_core *core, bool show, s
         } else {
             // closedAt session path position flags name layout active marks effect panes...
             sessions_set_split(first, &f);
-            if (!sessions_set_fields_ok(f.len, SESSIONS_SET_CLOSED_MARKS, 3)) {
+            if (!sessions_set_fields_ok(f.len, SESSIONS_SET_CLOSED_MARKS, 4)) {
                 error_set(err, "a closed-windows line is malformed");
                 st = status_failed;
             }
