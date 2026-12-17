@@ -26,6 +26,7 @@
 #include "sessions/tab.h"
 #include "sessions/tty.h"
 #include "sessions/ui.h"
+#include "sessions/world_shell.h"
 #include "vt/utf8.h"
 
 #include "platform.h"
@@ -1279,7 +1280,16 @@ static void fields_pane_current_command(const struct sessions_format_tree *ft, s
         buf_clear(&cmd);
     }
     if (cmd.len == 0) {
-        fields_words(ft->core->a, p, &cmd);
+        struct buf world;
+        buf_init(&world, ft->core->a);
+        sessions_shell_file(&world);
+        if (p->nwords > 1 && str_eq(buf_str(&p->words[0]), buf_str(&world))) {
+            // An app of the world's: its name, not the file they all run from.
+            buf_put(&cmd, buf_str(&p->words[1]));
+        } else {
+            fields_words(ft->core->a, p, &cmd);
+        }
+        buf_drop(&world);
         if (cmd.len == 0) {
             buf_put(&cmd, buf_str(&p->shell));
         }
