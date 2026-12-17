@@ -34,7 +34,8 @@
 //
 // What a pane comes back as is decided when it is saved. A pane with a Claude Code or Codex
 // session (the pane options @claude-session and @claude-cwd, or the @codex- pair) resumes it
-// (`ix fzt-automate resume-claude <id>`, `codex --no-daemon resume <id>`). Any other pane started
+// (`ix fzt-automate resume-claude <id>`, `codex --no-daemon resume <id>`). The world's shell comes back
+// as it was, from the save its pane option @shell-session names (`shell --resume <id>`, ix/shell). Any other pane started
 // with a command saves it and reruns it, unless set_pane_rerun says not to. The rest are shells in
 // their folders, as is a pane whose program can't start (`tab new -R`), which
 // sessions_restore_set_start_failed reports.
@@ -1054,6 +1055,10 @@ static bool set_window_line(struct sessions_core *core, uint32_t s, uint32_t idx
             set_field_str(line, buf_str(&v));
         } else if (set_pane_option(core, p, STR("@claude-session"), &id)) {
             set_field_str(line, buf_str(&id));
+        } else if (set_pane_option(core, p, STR("@shell-session"), &id)) {
+            buf_put(&v, STR(SESSIONS_SET_SHELL_ID));
+            buf_put(&v, buf_str(&id));
+            set_field_str(line, buf_str(&v));
         } else {
             sessions_set_field(line, nullptr);
         }
@@ -1555,6 +1560,13 @@ struct lang_program *sessions_set_resume_program(struct allocator *a, str id) {
     platform_world_file(&world);
     lang_strs_push(a, &p->argv, buf_str(&world));
     buf_drop(&world);
+    if (str_starts_with(id, STR(SESSIONS_SET_SHELL_ID))) {
+        size_t tag = STR(SESSIONS_SET_SHELL_ID).len;
+        lang_strs_push(a, &p->argv, STR("shell"));
+        lang_strs_push(a, &p->argv, STR("--resume"));
+        lang_strs_push(a, &p->argv, str_slice(id, tag, set_minus(id.len, tag)));
+        return p;
+    }
     lang_strs_push(a, &p->argv, STR("fzt-automate"));
     lang_strs_push(a, &p->argv, STR("resume-claude"));
     lang_strs_push(a, &p->argv, id);
@@ -3109,7 +3121,8 @@ void sessions_set_offer_lines(const struct sessions_set_snap *snap, const struct
             }
             windows++;
             for (size_t f = SESSIONS_SET_WINDOW_PANES + 1; f < x->len; f = set_plus(f, SESSIONS_SET_PANE_FIELDS)) {
-                if (x->items[f].len != 0) {
+                str id = buf_str(&x->items[f]);
+                if (id.len != 0 && !str_starts_with(id, STR(SESSIONS_SET_SHELL_ID))) {
                     claude++;
                 }
             }

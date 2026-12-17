@@ -131,6 +131,8 @@ void sessions_handover_platform_clear(struct sessions_handover_state *h);
 #define SESSIONS_SET_CLOSED_MARKS 8u
 #define SESSIONS_SET_CLOSED_EFFECT 9u
 #define SESSIONS_SET_CLOSED_PANES 10u
+// A pane's session that is the world's shell's save: this, then its id.
+#define SESSIONS_SET_SHELL_ID "shell:"
 #define SESSIONS_SET_PANE_FIELDS 5u
 #define SESSIONS_SET_PANE_FIELDS_3 4u
 
