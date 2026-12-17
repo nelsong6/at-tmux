@@ -820,11 +820,8 @@ struct popup_closed {
     int32_t status;
 };
 
-static void popup_closed_with(struct sessions_core *core, int32_t status, const struct lang_picker_answer *pick,
-                              str output, void *data) {
+static void popup_closed_with(struct sessions_core *core, int32_t status, void *data) {
     (void)core;
-    (void)pick;
-    (void)output;
     struct popup_closed *c = data;
     c->closed = true;
     c->status = status;

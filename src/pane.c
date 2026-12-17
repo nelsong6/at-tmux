@@ -14,6 +14,7 @@
 #include "sessions/fnmatch.h"
 #include "sessions/input.h"
 #include "sessions/job.h"
+#include "sessions/menus.h"
 #include "sessions/native.h"
 #include "sessions/notify.h"
 #include "sessions/objects.h"
@@ -536,6 +537,9 @@ static struct sessions_id_list pane_sync_targets(const struct sessions_core *cor
 }
 
 void sessions_pane_paste(struct sessions_core *core, uint32_t pane, platform_key_code key, str buf) {
+    if (sessions_menus_paste(core, pane, platform_key_is_paste(key), buf)) {
+        return;
+    }
     const struct sessions_pane *p = sessions_core_pane(core, pane);
     if (p == nullptr || p->nmodes != 0 || !sessions_pane_has_terminal(p) || (p->flags & SESSIONS_PANE_INPUTOFF) != 0) {
         return;

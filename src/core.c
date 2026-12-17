@@ -12,6 +12,7 @@
 #include "sessions/resident.h"
 
 #include "sessions/key_bindings.h"
+#include "sessions/menus.h"
 #include "sessions/objects.h"
 #include "sessions/options.h"
 #include "sessions/paste.h"
@@ -65,6 +66,7 @@ struct sessions_core *sessions_core_new(struct allocator *a) {
     sessions_upgrade_register(core);
     sessions_native_register(core);
     sessions_menu_channels_register(core);
+    sessions_menus_register(core);
     core->config_finished = false;
     core->start_time = platform_unix_ns();
     return core;

@@ -57,6 +57,7 @@
 #include "sessions/layout.h"
 #include "sessions/log.h"
 #include "sessions/menu.h"
+#include "sessions/menus.h"
 #include "sessions/options.h"
 #include "sessions/pane.h"
 #include "sessions/server.h"
@@ -1071,6 +1072,9 @@ static void set_sessions_text(struct sessions_core *core, struct buf *out) {
             tabs[k] = wl->tab;
         }
         for (size_t k = 0; k < ntabs; k++) {
+            if (sessions_menus_is_main(core, tabs[k])) {
+                continue; // the main menu is for now, not for after a restart
+            }
             if (nlines == lines_cap) {
                 size_t cap = lines_cap == 0 ? 16 : set_times(lines_cap, 2);
                 lines = lines == nullptr ? ALLOC(a, struct set_tab_line, cap)

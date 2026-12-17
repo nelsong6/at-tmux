@@ -665,8 +665,7 @@ struct sessions_palette_pick {
 // The palette being built and, once the popup closes, what its rows run.
 struct sessions_palette {
     struct allocator *a;
-    // The item that waits for the popup, whose state a pick runs with.
-    uint64_t item;
+    // What a pick runs for and on: the client that opened the menu and where it was.
     uint32_t tc;
     struct sessions_found target;
     struct buf rows;

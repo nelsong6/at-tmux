@@ -21,6 +21,7 @@
 #include "vt/image_sixel.h"
 #include "sessions/layout.h"
 #include "vt/map.h"
+#include "sessions/menus.h"
 #include "sessions/native.h"
 #include "sessions/notify.h"
 #include "sessions/objects.h"
@@ -670,6 +671,7 @@ void sessions_input_pane_draw(struct sessions_core *core, uint32_t pane, const s
     vt_screen_write_start(&sw, &h);
     sessions_typed_draw(&sw, &h, draw, sessions_native_place, wp);
     vt_screen_write_stop(&sw, &h);
+    sessions_menus_under(core, pane);
     sessions_pane_release_drawn(core, pane);
     sessions_new_tab_draw_check(core, pane);
 }

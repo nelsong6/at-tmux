@@ -197,12 +197,13 @@ Chunk 15, part 1, the session, client, buffer and message commands:
 
 Chunk 15, part 2, the menu, popup, picker and palette commands:
 
-- menu open, popup open and picker open, placed as `cmd_display_menu_get_pos` places them; a
-  picker needs a resident: in the one process, the app serving its program on a menu channel
-  (`commands_menu`)
+- menu open and popup open, placed as `cmd_display_menu_get_pos` places them; picker open, a box in
+  the pane of the app that asks, a mode of it, drawn by the app serving its program on a menu
+  channel (`commands_menu`, `menus`)
 - palette open: every command, the listed handlers and the root and prefix bindings as the
-  picker's rows, with the manual's first sentences (`data/tmux.1`, built in). Its pipes to the
-  picker are fzt-automate's C port's, a stub that opens none until then (`commands_palette`)
+  picker's rows, with the manual's first sentences (`data/tmux.1`, built in), in the main menu: a
+  tab named menu beside the one it was opened from, closed as he leaves it, for which its picks
+  act (`commands_palette`, `menus`)
 
 From roles (ORD-817 PR 6), on ix/platform's records:
 

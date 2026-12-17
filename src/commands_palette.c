@@ -38,10 +38,10 @@
 #include "sessions/key_bindings.h"
 #include "sessions/keys.h"
 #include "sessions/menu.h"
+#include "sessions/menus.h"
 #include "sessions/options.h"
 #include "sessions/parse.h"
 #include "sessions/paste.h"
-#include "sessions/popup.h"
 #include "sessions/registry.h"
 #include "sessions/server.h"
 #include "sessions/session.h"
@@ -1295,15 +1295,19 @@ static void palette_add_bindings(struct sessions_core *core, struct sessions_pal
 
 // --- Running the pick ----------------------------------------------------------------------------
 
-// Words parsed as requests run after the item; one that doesn't parse fails the item.
-static void palette_run_text(struct sessions_core *core, uint64_t after, str text) {
+// Actions (taken) run for the menu's client on where it was opened from.
+static void palette_run(struct sessions_core *core, const struct sessions_palette *p, struct sessions_actions *actions) {
+    struct sessions_origin origin = {.current = p->target};
+    sessions_queue_run_actions(core, &p->tc, &origin, actions);
+}
+
+// Words parsed as requests and run; those that don't parse are said on the client.
+static void palette_run_text(struct sessions_core *core, const struct sessions_palette *p, str text) {
     struct lang_request **requests = nullptr;
     size_t count = 0;
     struct error err;
-    uint64_t last;
     if (sessions_parse_config_to_requests(core->a, text, &requests, &count, &err) != status_ok) {
-        struct sessions_item *error = sessions_item_error_item(core, error_text(&err));
-        (void)sessions_queue_insert_items_after_id(core, after, &error, 1, &last);
+        sessions_queue_append(core, &p->tc, sessions_item_error_item(core, error_text(&err)));
         return;
     }
     struct sessions_actions actions;
@@ -1314,11 +1318,10 @@ static void palette_run_text(struct sessions_core *core, uint64_t after, str tex
     if (requests != nullptr) {
         ALLOC_DROP(core->a, requests, count);
     }
-    (void)sessions_queue_insert_after_id(core, after, &actions, &last);
-    sessions_actions_drop(core->a, &actions);
+    palette_run(core, p, &actions);
 }
 
-// Runs the pick, if there is one, once the popup has closed: the menu's output is what the picker
+// Runs the pick, if there is one, once the menu has closed: the menu's output is what the picker
 // printed.
 static void palette_closed(struct sessions_core *core, int32_t status, const struct lang_picker_answer *answer,
                            str out, void *data) {
@@ -1346,17 +1349,15 @@ static void palette_closed(struct sessions_core *core, int32_t status, const str
         struct sessions_action a;
         sessions_action_clone(core->a, &a, &pick->action);
         sessions_actions_push(core->a, &actions, a);
-        uint64_t last;
-        (void)sessions_queue_insert_after_id(core, p->item, &actions, &last);
-        sessions_actions_drop(core->a, &actions);
+        palette_run(core, p, &actions);
         break;
     }
     case SESSIONS_PALETTE_PICK_TEXT:
-        palette_run_text(core, p->item, buf_str(&pick->text));
+        palette_run_text(core, p, buf_str(&pick->text));
         break;
     case SESSIONS_PALETTE_PICK_TEMPLATE:
         sessions_palette_template(buf_str(&pick->text), buf_str(&typed), &text);
-        palette_run_text(core, p->item, buf_str(&text));
+        palette_run_text(core, p, buf_str(&text));
         break;
     }
     buf_drop(&text);
@@ -1369,12 +1370,11 @@ static void palette_free(struct allocator *a, void *data) {
     ALLOC_DROP(a, p, 1);
 }
 
-// The palette's rows for the item's target and client.
-static struct sessions_palette *palette_build(struct sessions_core *core, const struct sessions_item *item,
-                                              uint32_t tc, const struct sessions_found *target) {
+// The palette's rows for a target and client.
+static struct sessions_palette *palette_build(struct sessions_core *core, uint32_t tc,
+                                              const struct sessions_found *target) {
     struct sessions_palette *p = ALLOC(core->a, struct sessions_palette, 1);
     sessions_palette_init(p, core->a);
-    p->item = item->id;
     p->tc = tc;
     p->target = *target;
     sessions_palette_descriptions_of(core->a, sessions_palette_manual(), &p->descriptions);
@@ -1382,25 +1382,6 @@ static struct sessions_palette *palette_build(struct sessions_core *core, const 
     palette_add_handlers(core, p);
     palette_add_bindings(core, p);
     return p;
-}
-
-// Opens the popup running the picker's resident on the palette (taken). False if none opened.
-static bool palette_show(struct sessions_core *core, const struct lang_palette_open *r, uint32_t tc, uint32_t s,
-                         const struct sessions_popup_spec *spec, struct sessions_palette *p) {
-    struct buf cwd;
-    buf_init(&cwd, core->a);
-    sessions_client_cwd(core, &tc, &s, &cwd);
-    str cwds = buf_str(&cwd);
-    struct lang_picker_open *rows = lang_new(core->a, &lang_picker_open_desc);
-    sessions_answer_picker_parse_rows(core->a, buf_str(&p->rows), rows);
-    buf_clear(&p->rows);
-    uint64_t id;
-    struct sessions_popup_callback cb = {.closed = palette_closed, .drop = palette_free, .data = p};
-    bool shown = sessions_popup_display_resident(core, tc, spec, r->argv.items, r->argv.len, &cwds, rows->rows.items,
-                                                 rows->rows.len, &cb, &id);
-    lang_free(core->a, &lang_picker_open_desc, rows);
-    buf_drop(&cwd);
-    return shown;
 }
 
 static enum sessions_cmd_result palette_cmd_open(struct sessions_core *core, struct sessions_item *item) {
@@ -1418,66 +1399,36 @@ static enum sessions_cmd_result palette_cmd_open(struct sessions_core *core, str
         !target.has_session) {
         return SESSIONS_CMD_ERROR;
     }
-    uint32_t s = target.session;
-    const struct sessions_client *cl = sessions_core_client(core, tc);
-    bool overlay = cl != nullptr && cl->overlay != nullptr;
-    if (overlay && (!r->replace || !sessions_popup_present(core, tc))) {
-        return SESSIONS_CMD_NORMAL;
+    // From the main menu itself, it is again for the tab that one is for.
+    struct sessions_found from = target;
+    if (target.has_tab) {
+        (void)sessions_menus_target(core, target.tab, &from);
     }
-    uint32_t tty_sx = cl == nullptr ? 0 : cl->tty->sx;
-    uint32_t tty_sy = cl == nullptr ? 0 : cl->tty->sy;
-    uint32_t h = tty_sy / 2;
-    if (r->has_height && !sessions_menu_cmd_size(item, "height", r->height, 3, tty_sy, &h)) {
-        return SESSIONS_CMD_ERROR;
-    }
-    uint32_t w = tty_sx / 2;
-    if (r->has_width && !sessions_menu_cmd_size(item, "width", r->width, 3, tty_sx, &w)) {
-        return SESSIONS_CMD_ERROR;
-    }
-    enum vt_box_lines lines;
-    if (!sessions_menu_cmd_border_lines(core, item, "popup-border-lines", r->has_border_lines, r->border_lines,
-                                        &lines)) {
-        return SESSIONS_CMD_ERROR;
-    }
-    struct sessions_palette *p = palette_build(core, item, tc, &target);
-
-    // With -R, a popup already open is closed and this palette opens in its place. Whatever waited
-    // for that popup waits for this one instead, so this command holds no queue of its own.
-    bool has_waiting = false;
-    uint64_t waiting = 0;
-    if (overlay) {
-        has_waiting = sessions_popup_take_item(core, tc, &waiting);
-        sessions_client_clear_overlay(core, tc);
-        if (has_waiting) {
-            p->item = waiting;
-        }
-    }
-
-    // A picker that fails (not 0, nor 130 for a cancel) leaves the popup open on what it printed
-    // until a key, so the failure is seen, not a flash.
-    uint64_t popup_item = p->item;
-    str title = STR("");
-    struct sessions_popup_spec spec = {
-        .flags = SESSIONS_POPUP_CLOSEEXITCANCEL | SESSIONS_POPUP_CLOSEANYKEY,
-        .lines = lines,
-        .item = &popup_item,
-        .px = (uint32_t)(tty_sx - w) / 2,
-        .py = (uint32_t)(tty_sy - h) / 2,
-        .sx = w,
-        .sy = h,
-        .title = &title,
-        .session = &s,
+    struct sessions_palette *p = palette_build(core, tc, &from);
+    struct buf cwd;
+    buf_init(&cwd, core->a);
+    sessions_client_cwd(core, &tc, &target.session, &cwd);
+    str folder = buf_str(&cwd);
+    struct lang_picker_open *rows = lang_new(core->a, &lang_picker_open_desc);
+    sessions_answer_picker_parse_rows(core->a, buf_str(&p->rows), rows);
+    buf_clear(&p->rows);
+    struct sessions_menus_spec spec = {
+        .argv = r->argv.items,
+        .argc = r->argv.len,
+        .cwd = &folder,
+        .rows = rows->rows.items,
+        .row_count = rows->rows.len,
     };
-    if (!palette_show(core, r, tc, s, &spec, p)) {
-        str first = r->argv.len == 0 ? STR("") : r->argv.items[0];
-        sessions_item_errorf(item, "can't open a %" PRIu32 "x%" PRIu32 " popup running %.*s", w, h, (int)first.len,
-                             first.ptr);
-        if (has_waiting) {
-            sessions_queue_continue(core, waiting);
-        }
+    struct sessions_menus_callback cb = {.closed = palette_closed, .drop = palette_free, .data = p};
+    struct error err;
+    enum status st = sessions_menus_open_tab(core, item, &target, tc, &spec, &cb, &err);
+    lang_free(core->a, &lang_picker_open_desc, rows);
+    buf_drop(&cwd);
+    if (st != status_ok) {
+        sessions_item_error(item, error_text(&err));
         return SESSIONS_CMD_ERROR;
     }
-    return has_waiting ? SESSIONS_CMD_NORMAL : SESSIONS_CMD_WAIT;
+    return SESSIONS_CMD_NORMAL;
 }
 
 const struct sessions_command_entry sessions_cmd_palette_open = {
@@ -1485,8 +1436,7 @@ const struct sessions_command_entry sessions_cmd_palette_open = {
     .noun = "palette",
     .verb = "open",
     .old_name = "display-palette",
-    .usage = "[-RS] [-b border-lines] [-c target-client] [-h height] [-t target-pane] [-w width] program "
-             "[argument ...]",
+    .usage = "[-c target-client] [-t target-pane] program [argument ...]",
     .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .exec = palette_cmd_open,

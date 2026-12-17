@@ -16,6 +16,7 @@
 #include "sessions/input.h"
 #include "sessions/layout.h"
 #include "sessions/log.h"
+#include "sessions/menus.h"
 #include "sessions/native.h"
 #include "sessions/status.h"
 #include "sessions/notify.h"
@@ -295,6 +296,9 @@ void sessions_server_close_pane(struct sessions_core *core, uint32_t pane) {
     struct sessions_pane *p = sessions_core_pane(core, pane);
     if (p == nullptr || (p->flags & SESSIONS_PANE_CLOSING) != 0) {
         return;
+    }
+    if (sessions_menus_close(core, pane)) {
+        return; // what is up in it goes first
     }
 #ifdef _WIN32
     if ((p->flags & SESSIONS_PANE_EXITED) == 0 && p->pty != nullptr) {

@@ -30,6 +30,7 @@
 #include "sessions/menu.h"
 #include "sessions/options.h"
 #include "sessions/pane.h"
+#include "sessions/menus.h"
 #include "sessions/popup.h"
 #include "sessions/registry.h"
 #include "sessions/server.h"
@@ -750,11 +751,9 @@ struct menu_cmd_picker {
     // The client that asked, whose standard input the rows were.
     bool has_c;
     uint32_t c;
-    uint32_t tc;
-    uint32_t s;
+    // The pane it opens in, and the lines and size of its box there.
+    uint32_t pane;
     enum vt_box_lines lines;
-    uint32_t px;
-    uint32_t py;
     uint32_t sx;
     uint32_t sy;
     struct sessions_words argv;
@@ -768,7 +767,7 @@ static void menu_cmd_picker_drop(struct allocator *a, void *data) {
     ALLOC_DROP(a, pk, 1);
 }
 
-// What the picker's popup answers with as it closes: its item and the client to print to.
+// What the picker answers with as it closes: its item and the client to print to.
 struct menu_cmd_picked {
     uint64_t item;
     bool has_c;
@@ -780,7 +779,7 @@ static void menu_cmd_picked_drop(struct allocator *a, void *data) {
     ALLOC_DROP(a, p, 1);
 }
 
-// The picker's popup closed: a tool's picker is answered with the pick, typed (the menu's own, else
+// The picker closed: a tool's picker is answered with the pick, typed (the menu's own, else
 // read from its output), and a command-line client is printed its output.
 static void menu_cmd_picker_closed(struct sessions_core *core, int32_t status, const struct lang_picker_answer *pick,
                                    str out, void *data) {
@@ -809,20 +808,12 @@ static void menu_cmd_picker_closed(struct sessions_core *core, int32_t status, c
             sessions_file_print(core, &p->c, out);
         }
     }
+    sessions_queue_continue(core, p->item);
 }
 
-// Opens the popup with the rows; the item waits until it closes. False with why on failure.
+// Opens it with the rows; the item waits until it closes. False with why on failure.
 static bool menu_cmd_picker_open(struct sessions_core *core, const struct menu_cmd_picker *pk,
                                  const struct lang_row *rows, size_t row_count, struct buf *why) {
-    const struct sessions_client *tcl = sessions_core_client(core, pk->tc);
-    if (tcl == nullptr || (tcl->flags & SESSIONS_CLIENT_DEAD) != 0) {
-        buf_put(why, STR("the client to show the picker on has gone"));
-        return false;
-    }
-    if (tcl->overlay != nullptr) {
-        buf_put(why, STR("a popup or menu is already open"));
-        return false;
-    }
     str first = pk->argv.count == 0 ? STR("") : buf_str(&pk->argv.words[0]);
     size_t argc = pk->argv.count;
     str *argv = ALLOC(core->a, str, argc == 0 ? 1 : argc);
@@ -836,33 +827,24 @@ static bool menu_cmd_picker_open(struct sessions_core *core, const struct menu_c
     size_t role = argc > 1 && str_eq(first, buf_str(&file)) ? 1 : 0;
     buf_drop(&file);
     str cwd = buf_str(&pk->cwd);
-    uint64_t id = pk->item;
-    str title = STR("");
-    uint32_t s = pk->s;
-    // A picker that fails (not 0, nor 130 for a cancel) leaves the popup open on what it printed
-    // until a key, as the palette's does.
-    struct sessions_popup_spec spec = {
-        .flags = SESSIONS_POPUP_CLOSEEXITCANCEL | SESSIONS_POPUP_CLOSEANYKEY,
+    struct sessions_menus_spec spec = {
+        .argv = &argv[role],
+        .argc = argc - role,
+        .cwd = &cwd,
+        .rows = rows,
+        .row_count = row_count,
         .lines = pk->lines,
-        .item = &id,
-        .px = pk->px,
-        .py = pk->py,
         .sx = pk->sx,
         .sy = pk->sy,
-        .title = &title,
-        .session = &s,
     };
     struct menu_cmd_picked *p = ALLOC_ZEROED(core->a, struct menu_cmd_picked, 1);
     *p = (struct menu_cmd_picked){.item = pk->item, .has_c = pk->has_c, .c = pk->c};
-    struct sessions_popup_callback cb = {
-        .closed = menu_cmd_picker_closed, .drop = menu_cmd_picked_drop, .data = p, .answers = true};
-    uint64_t popup;
-    bool shown =
-        sessions_popup_display_resident(core, pk->tc, &spec, &argv[role], argc - role, &cwd, rows, row_count, &cb, &popup);
+    struct sessions_menus_callback cb = {.closed = menu_cmd_picker_closed, .drop = menu_cmd_picked_drop, .data = p};
+    struct error err;
+    bool shown = sessions_menus_open_in(core, pk->pane, &spec, &cb, &err) == status_ok;
     ALLOC_DROP(core->a, argv, argc == 0 ? 1 : argc);
     if (!shown) {
-        buf_format(why, "can't open a %" PRIu32 "x%" PRIu32 " popup running %.*s", pk->sx, pk->sy, (int)first.len,
-                   first.ptr);
+        buf_put(why, error_text(&err));
     }
     return shown;
 }
@@ -908,28 +890,23 @@ static enum sessions_cmd_result menu_cmd_picker(struct sessions_core *core, stru
     if (!sessions_commands_find(core, item, r->target, SESSIONS_TARGET_PANE, 0, &target)) {
         return SESSIONS_CMD_ERROR;
     }
-    bool has_tc;
-    uint32_t tc;
-    if (!sessions_commands_target_client(core, item, r->client, false, &has_tc, &tc) || !has_tc) {
-        return SESSIONS_CMD_ERROR;
-    }
-    if (!target.has_session) {
+    if (!target.has_session || !target.has_pane) {
         return SESSIONS_CMD_ERROR;
     }
     uint32_t s = target.session;
-    const struct sessions_client *tcl = sessions_core_client(core, tc);
-    if (tcl != nullptr && tcl->overlay != nullptr) {
-        sessions_item_error(item, STR("a popup or menu is already open"));
+    const struct sessions_pane *wp = sessions_core_pane(core, target.pane);
+    if (wp == nullptr) {
         return SESSIONS_CMD_ERROR;
     }
-    uint32_t tty_sx = tcl == nullptr ? 0 : tcl->tty->sx;
-    uint32_t tty_sy = tcl == nullptr ? 0 : tcl->tty->sy;
-    uint32_t h = tty_sy * 6 / 10;
-    if (r->has_height && !sessions_menu_cmd_size(item, "height", r->height, 3, tty_sy, &h)) {
+    // Its size is of the pane.
+    uint32_t pane_sx = wp->sx;
+    uint32_t pane_sy = wp->sy;
+    uint32_t h = pane_sy * 6 / 10;
+    if (r->has_height && !sessions_menu_cmd_size(item, "height", r->height, 3, pane_sy, &h)) {
         return SESSIONS_CMD_ERROR;
     }
-    uint32_t w = tty_sx * 8 / 10;
-    if (r->has_width && !sessions_menu_cmd_size(item, "width", r->width, 3, tty_sx, &w)) {
+    uint32_t w = pane_sx * 8 / 10;
+    if (r->has_width && !sessions_menu_cmd_size(item, "width", r->width, 3, pane_sx, &w)) {
         return SESSIONS_CMD_ERROR;
     }
     enum vt_box_lines lines;
@@ -943,15 +920,12 @@ static enum sessions_cmd_result menu_cmd_picker(struct sessions_core *core, stru
         return SESSIONS_CMD_ERROR;
     }
     pk->item = item->id;
-    pk->tc = tc;
-    pk->s = s;
+    pk->pane = target.pane;
     pk->lines = lines;
-    pk->px = (uint32_t)(tty_sx - w) / 2;
-    pk->py = (uint32_t)(tty_sy - h) / 2;
     pk->sx = w;
     pk->sy = h;
     buf_init(&pk->cwd, core->a);
-    sessions_client_cwd(core, item->has_client ? &item->client : &tc, &s, &pk->cwd);
+    sessions_client_cwd(core, item->has_client ? &item->client : nullptr, &s, &pk->cwd);
 
     struct buf why;
     buf_init(&why, core->a);
