@@ -13,8 +13,8 @@
 // that brings the tab back. That last line is kept on the tab too: when a tab is destroyed (killed,
 // or its last pane exited, but not moved) it goes on top of closed-windows in the same folder, and
 // `tab reopen` takes it off again. Nothing is recorded while the server itself shuts down, or
-// while Windows ends the session. The files are byte for byte tmux's session-set.c's, but for
-// version 4's field marking a native pane (ORD-490); versions 1 to 3 are read as version 4.
+// while Windows ends the session. The files are laid out as tmux's session-set.c's are, under a first
+// line of our own: a file with any other is not this world's, and is set aside (set_not_ours).
 //
 // The snapshot an earlier server of the same name left is the previous set: the first write sets
 // it aside as live/<socket>-previous.set, and the first client to attach is offered it in a menu.
@@ -63,6 +63,7 @@
 #include "sessions/session.h"
 #include "sessions/status.h"
 #include "sessions/tab.h"
+#include "sessions/world_shell.h"
 
 #include <stdckdint.h>
 
@@ -455,77 +456,9 @@ void sessions_set_split(str line, struct platform_buf_list *out) {
     buf_drop(&f);
 }
 
-// ss_upgrade_fields to version 3: an older line's fields as version 3's, into out, marks being
-// where its marks field is now. Version 2 had no effect after the marks; version 1 had neither and
-// no start commands, its panes at marks with three fields each.
-static void set_upgrade_to_3(const struct platform_buf_list *f, size_t marks, int32_t version,
-                             struct platform_buf_list *out) {
-    if (version == 2) {
-        for (size_t i = 0; i < f->len; i++) {
-            platform_buf_list_push(out, set_at(f, i));
-            if (i == marks) {
-                platform_buf_list_push(out, STR(""));
-            }
-        }
-        return;
-    }
-    size_t panes = set_minus(f->len, marks) / 3;
-    for (size_t i = 0; i < marks; i++) {
-        platform_buf_list_push(out, set_at(f, i));
-    }
-    platform_buf_list_push(out, STR(""));
-    platform_buf_list_push(out, STR(""));
-    size_t at = marks;
-    for (size_t p = 0; p < panes; p++) {
-        for (size_t k = 0; k < 3; k++) {
-            platform_buf_list_push(out, at < f->len ? set_at(f, at) : STR(""));
-            at++;
-        }
-        platform_buf_list_push(out, STR(""));
-    }
-}
-
-// An older line's fields as today's, into out: version 3's, then each pane's native field (none).
-static void set_upgrade_fields(const struct platform_buf_list *f, size_t marks, int32_t version,
-                               struct platform_buf_list *out) {
-    struct platform_buf_list three;
-    platform_buf_list_init(&three, out->a);
-    const struct platform_buf_list *v3 = f;
-    if (version != 3) {
-        set_upgrade_to_3(f, marks, version, &three);
-        v3 = &three;
-    }
+bool sessions_set_fields_ok(size_t n, size_t marks) {
     size_t panes = set_plus(marks, 2);
-    for (size_t i = 0; i < v3->len && i < panes; i++) {
-        platform_buf_list_push(out, set_at(v3, i));
-    }
-    for (size_t i = panes; i < v3->len; i++) {
-        platform_buf_list_push(out, set_at(v3, i));
-        if (set_minus(i, panes) % SESSIONS_SET_PANE_FIELDS_3 == SESSIONS_SET_PANE_FIELDS_3 - 1) {
-            platform_buf_list_push(out, STR(""));
-        }
-    }
-    platform_buf_list_drop(&three);
-}
-
-bool sessions_set_fields_ok(size_t n, size_t marks, int32_t version) {
-    size_t panes;
-    size_t each = SESSIONS_SET_PANE_FIELDS_3;
-    switch (version) {
-    case 1:
-        return n >= set_plus(marks, 3) && set_minus(n, marks) % 3 == 0;
-    case 2:
-        panes = set_plus(marks, 1);
-        break;
-    case 3:
-        panes = set_plus(marks, 2);
-        break;
-    default:
-        panes = set_plus(marks, 2);
-        each = SESSIONS_SET_PANE_FIELDS;
-        break;
-    }
-    return n >= set_plus(panes, each) && set_minus(n, panes) % each == 0;
+    return n >= set_plus(panes, SESSIONS_SET_PANE_FIELDS) && set_minus(n, panes) % SESSIONS_SET_PANE_FIELDS == 0;
 }
 
 void sessions_set_snap_init(struct sessions_set_snap *snap, struct allocator *a) {
@@ -583,7 +516,6 @@ static bool set_next_line(str data, size_t *at, bool *done, str *line) {
 bool sessions_set_parse_snap(str data, struct sessions_set_snap *snap) {
     struct allocator *a = snap->attached.a;
     bool first = true;
-    int32_t version = 4;
     size_t at = 0;
     bool done = false;
     str line;
@@ -595,17 +527,7 @@ bool sessions_set_parse_snap(str data, struct sessions_set_snap *snap) {
             line = str_slice(line, 0, set_minus(line.len, 1));
         }
         if (first) {
-            if (str_eq(line, STR(SESSIONS_SET_VERSION_1))) {
-                version = 1;
-            } else if (str_eq(line, STR(SESSIONS_SET_VERSION_2))) {
-                version = 2;
-            } else if (str_eq(line, STR(SESSIONS_SET_VERSION_3))) {
-                version = 3;
-            } else if (str_eq(line, STR(SESSIONS_SET_VERSION))) {
-                version = 4;
-            } else {
-                ok = false;
-            }
+            ok = str_eq(line, STR(SESSIONS_SET_VERSION));
             first = false;
             continue;
         }
@@ -616,17 +538,13 @@ bool sessions_set_parse_snap(str data, struct sessions_set_snap *snap) {
         platform_buf_list_init(&f, a);
         sessions_set_split(line, &f);
         if (str_eq(set_at(&f, 0), STR("window"))) {
-            if (!sessions_set_fields_ok(f.len, SESSIONS_SET_WINDOW_MARKS, version)) {
+            if (!sessions_set_fields_ok(f.len, SESSIONS_SET_WINDOW_MARKS)) {
                 ok = false;
                 continue;
             }
             struct platform_buf_list *w = set_snap_window_push(snap);
-            if (version != 4) {
-                set_upgrade_fields(&f, SESSIONS_SET_WINDOW_MARKS, version, w);
-            } else {
-                for (size_t i = 0; i < f.len; i++) {
-                    platform_buf_list_push(w, set_at(&f, i));
-                }
+            for (size_t i = 0; i < f.len; i++) {
+                platform_buf_list_push(w, set_at(&f, i));
             }
             continue;
         }
@@ -671,55 +589,11 @@ static bool set_read_snap(struct allocator *a, str path, struct sessions_set_sna
     return ok;
 }
 
-// ss_closed_upgrade: older closed-windows lines as today's, dropping any that aren't of their
-// version, appended to out.
-static void set_closed_upgrade(str data, int32_t version, struct buf *out) {
-    struct allocator *a = out->a;
-    size_t at = 0;
-    bool done = false;
-    str line;
-    while (set_next_line(data, &at, &done, &line)) {
-        if (line.len == 0) {
-            break;
-        }
-        struct platform_buf_list f;
-        platform_buf_list_init(&f, a);
-        sessions_set_split(line, &f);
-        if (!sessions_set_fields_ok(f.len, SESSIONS_SET_CLOSED_MARKS, version)) {
-            sessions_log_debug("session-set: closed-windows line dropped");
-            platform_buf_list_drop(&f);
-            continue;
-        }
-        struct platform_buf_list u;
-        platform_buf_list_init(&u, a);
-        set_upgrade_fields(&f, SESSIONS_SET_CLOSED_MARKS, version, &u);
-        buf_put(out, set_at(&u, 0));
-        for (size_t i = 1; i < u.len; i++) {
-            set_field_str(out, set_at(&u, i));
-        }
-        buf_put_byte(out, '\n');
-        platform_buf_list_drop(&u);
-        platform_buf_list_drop(&f);
-    }
-}
-
 void sessions_set_parse_closed(str data, struct buf *out) {
     if (str_starts_with(data, STR(SESSIONS_SET_VERSION "\n"))) {
         size_t n = sizeof SESSIONS_SET_VERSION;
         buf_put(out, str_slice(data, n, set_minus(data.len, n)));
-        return;
     }
-    if (str_starts_with(data, STR(SESSIONS_SET_VERSION_3 "\n"))) {
-        size_t n = sizeof SESSIONS_SET_VERSION_3;
-        set_closed_upgrade(str_slice(data, n, set_minus(data.len, n)), 3, out);
-        return;
-    }
-    if (str_starts_with(data, STR(SESSIONS_SET_VERSION_2 "\n"))) {
-        size_t n = sizeof SESSIONS_SET_VERSION_2;
-        set_closed_upgrade(str_slice(data, n, set_minus(data.len, n)), 2, out);
-        return;
-    }
-    set_closed_upgrade(data, 1, out);
 }
 
 // ss_closed_path.
@@ -792,8 +666,8 @@ void sessions_set_line_program(str line, struct buf *out) {
     sessions_set_program_name(str_slice(line, 0, end), out);
 }
 
-// Is a pane's program the world's own file (or codex, where codex_too)?
-static bool set_pane_runs_world(const struct sessions_core *core, const struct sessions_pane *p, bool codex_too) {
+// Is a pane's program the world's own file?
+static bool set_pane_runs_world(const struct sessions_core *core, const struct sessions_pane *p) {
     if (p->nwords == 0) {
         return false;
     }
@@ -806,18 +680,62 @@ static bool set_pane_runs_world(const struct sessions_core *core, const struct s
     struct buf name;
     buf_init(&name, core->a);
     sessions_set_program_name(buf_str(&world), &name);
-    bool is = set_eq_ignore_case(buf_str(&name), buf_str(&program)) ||
-              (codex_too && set_eq_ignore_case(STR("codex"), buf_str(&program)));
+    bool is = set_eq_ignore_case(buf_str(&name), buf_str(&program));
     buf_drop(&name);
     buf_drop(&world);
     buf_drop(&program);
     return is;
 }
 
-// ss_pane_resumable: is a pane's program one a resume starts (the world's own file, whose
-// fzt-automate role resumes Claude, or codex)?
-static bool set_pane_resumable(const struct sessions_core *core, const struct sessions_pane *p) {
-    return set_pane_runs_world(core, p, true);
+// A pane's words as the program it runs and its arguments, onto out: without the world's file before one of
+// its apps, and the line's own words where the world's shell was given a line to run or the pane one word.
+static void set_pane_line(const struct sessions_core *core, const struct sessions_pane *p, struct platform_buf_list *out) {
+    size_t at = p->nwords > 1 && set_pane_runs_world(core, p) ? 1 : 0;
+    if (p->nwords == set_plus(at, 3) && str_eq(buf_str(&p->words[at]), STR(SESSIONS_SHELL_ROLE)) &&
+        str_eq(buf_str(&p->words[set_plus(at, 1)]), STR("-c"))) {
+        at = set_plus(at, 2);
+    }
+    struct lang_strs words = {0};
+    struct error err;
+    if (p->nwords == set_plus(at, 1) && lang_words_split(core->a, buf_str(&p->words[at]), &words, &err) == status_ok) {
+        for (size_t i = 0; i < words.len; i++) {
+            platform_buf_list_push(out, words.items[i]);
+        }
+    } else {
+        for (size_t i = at; i < p->nwords; i++) {
+            platform_buf_list_push(out, buf_str(&p->words[i]));
+        }
+    }
+    lang_strs_drop(core->a, &words);
+}
+
+// Whether a line starts an agent, which a resume brings back and its own command mustn't (it can be the
+// brief it was opened on): codex, claude-harness, or one of fzt-automate's. Any other app of the world's is
+// run again as any program is.
+static bool set_line_agent(const struct platform_buf_list *line) {
+    static const char *const agents[] = {"codex",        "claude-harness", "launch-claude", "launch-codex",
+                                         "resume-claude", "resume-codex",  "work-on-app"};
+    struct buf name;
+    buf_init(&name, line->a);
+    sessions_set_program_name(set_at(line, 0), &name);
+    size_t word = set_eq_ignore_case(buf_str(&name), STR("fzt-automate")) ? 1 : 0;
+    str given = word == 0 ? buf_str(&name) : set_at(line, word);
+    bool agent = false;
+    for (size_t i = 0; i < sizeof agents / sizeof agents[0] && !agent; i++) {
+        agent = set_eq_ignore_case(given, str_from(agents[i]));
+    }
+    buf_drop(&name);
+    return agent;
+}
+
+// Whether a pane runs the world's shell for a person to type at: no words, or the shell's alone.
+static bool set_pane_is_shell(const struct sessions_core *core, const struct sessions_pane *p) {
+    struct platform_buf_list line;
+    platform_buf_list_init(&line, core->a);
+    set_pane_line(core, p, &line);
+    bool shell = line.len == 0 || (line.len == 1 && str_eq(set_at(&line, 0), STR(SESSIONS_SHELL_ROLE)));
+    platform_buf_list_drop(&line);
+    return shell;
 }
 
 // ss_pane_rerun: is a pane's start command what should bring it back? Not a dead pane's (a one-shot
@@ -827,7 +745,7 @@ static bool set_pane_resumable(const struct sessions_core *core, const struct se
 // on its repo list).
 static bool set_pane_rerun(const struct sessions_core *core, uint32_t pane) {
     const struct sessions_pane *p = sessions_core_pane(core, pane);
-    if (p == nullptr || p->nwords == 0) {
+    if (p == nullptr || set_pane_is_shell(core, p)) {
         return false;
     }
     struct sessions_place place = {SESSIONS_PLACE_PANE, pane};
@@ -846,8 +764,12 @@ static bool set_pane_rerun(const struct sessions_core *core, uint32_t pane) {
     if (sessions_options_get_item(core, place, STR("@session-set-shell"), nullptr) != nullptr) {
         return false;
     }
-    return sessions_options_get_item(core, place, STR("@session-set-rerun"), nullptr) != nullptr ||
-           !set_pane_resumable(core, p);
+    struct platform_buf_list line;
+    platform_buf_list_init(&line, core->a);
+    set_pane_line(core, p, &line);
+    bool by_itself = !set_line_agent(&line);
+    platform_buf_list_drop(&line);
+    return by_itself || sessions_options_get_item(core, place, STR("@session-set-rerun"), nullptr) != nullptr;
 }
 
 // ss_pane_command: what a pane runs: what its last look at the process table found, or before that
@@ -956,16 +878,18 @@ static void set_window_marks(const struct sessions_core *core, uint32_t tab, str
     }
 }
 
-// cmd_stringify_argv: a pane's words as one line, each quoted where it needs to be. An app of the
-// world's is named alone, without the file of the build that ran it, which the next one isn't.
+// cmd_stringify_argv: a pane's words as one line, each quoted where it needs to be. The world's own file
+// is written SESSIONS_SET_WORLD, since the build that runs the line again isn't the one that ran it.
 static void set_stringify(const struct sessions_core *core, const struct sessions_pane *p, struct buf *out) {
     struct allocator *a = core->a;
-    size_t skip = p->nwords > 1 && set_pane_runs_world(core, p, false) ? 1 : 0;
     str *words = ALLOC(a, str, p->nwords);
-    for (size_t i = skip; i < p->nwords; i++) {
-        words[set_minus(i, skip)] = buf_str(&p->words[i]);
+    for (size_t i = 0; i < p->nwords; i++) {
+        words[i] = buf_str(&p->words[i]);
     }
-    lang_words_join(words, set_minus(p->nwords, skip), out);
+    if (set_pane_runs_world(core, p)) {
+        words[0] = STR(SESSIONS_SET_WORLD);
+    }
+    lang_words_join(words, p->nwords, out);
     ALLOC_DROP(a, words, p->nwords);
 }
 
@@ -1063,15 +987,27 @@ static bool set_window_line(struct sessions_core *core, uint32_t s, uint32_t idx
             sessions_set_field(line, nullptr);
         }
         buf_drop(&id);
-        set_field_buf(line, has_command, &command);
+        const struct sessions_pane *sp = sessions_core_pane(core, p);
         if (set_pane_rerun(core, p)) {
+            set_field_buf(line, has_command, &command);
             buf_clear(&v);
-            set_stringify(core, sessions_core_pane(core, p), &v);
+            set_stringify(core, sp, &v);
             set_field_str(line, buf_str(&v));
         } else {
+            // What can't be run again is named, for the restore to say it came back as a shell.
+            buf_clear(&v);
+            if (sp != nullptr && !set_pane_is_shell(core, sp)) {
+                struct platform_buf_list ran;
+                platform_buf_list_init(&ran, a);
+                set_pane_line(core, sp, &ran);
+                sessions_set_program_name(set_at(&ran, 0), &v);
+                platform_buf_list_drop(&ran);
+            } else if (has_command) {
+                buf_put(&v, buf_str(&command));
+            }
+            set_field_str(line, buf_str(&v));
             sessions_set_field(line, nullptr);
         }
-        const struct sessions_pane *sp = sessions_core_pane(core, p);
         if (sp != nullptr && sp->native) {
             set_field_str(line, STR("1"));
         } else {
@@ -1202,6 +1138,29 @@ static void set_snapshot_text(const struct sessions_core *core, str sessions, in
     buf_put(out, sessions);
 }
 
+// A file here that this world can't have written (its first line isn't today's) is set aside: renamed
+// beside itself, and said in the log. The Rust ix's are, whose tabs name programs that are gone.
+static void set_not_ours(struct allocator *a, str path) {
+    struct buf data;
+    buf_init(&data, a);
+    if (set_read_file(path, &data) && !str_starts_with(buf_str(&data), STR(SESSIONS_SET_VERSION "\n"))) {
+        struct buf to;
+        buf_init(&to, a);
+        buf_format(&to, "%.*s.not-ours-%lld", (int)path.len, path.ptr, (long long)set_now());
+        struct error err;
+        bool moved = platform_file_rename(path, buf_str(&to), &err) == status_ok;
+        struct sessions_log_field fields[] = {{STR("file"), path, false},
+                                              {moved ? STR("to") : STR("error"), moved ? buf_str(&to) : error_text(&err), false}};
+        if (moved) {
+            sessions_log_event(STR("a saved set of tabs that this ix didn't write is set aside"), fields, 2);
+        } else {
+            sessions_log_message(STR("a saved set of tabs that this ix didn't write can't be set aside"), fields, 2);
+        }
+        buf_drop(&to);
+    }
+    buf_drop(&data);
+}
+
 // ss_take_earlier: before the first write, the snapshot an earlier server of this name left
 // becomes the previous set. One that ended with its last session, that no client ever showed, or
 // left by a server that died in a silent restore, is archived instead, and so is any while a
@@ -1215,6 +1174,12 @@ static void set_take_earlier(struct sessions_core *core, str dir) {
     st->new_server = true;
     struct buf path;
     buf_init(&path, a);
+    set_closed_path(dir, &path);
+    set_not_ours(a, buf_str(&path));
+    set_snapshot_path(core, dir, STR("-previous"), &path);
+    set_not_ours(a, buf_str(&path));
+    set_snapshot_path(core, dir, STR(""), &path);
+    set_not_ours(a, buf_str(&path));
     set_snapshot_path(core, dir, STR(""), &path);
     struct sessions_set_snap snap;
     struct buf data;
@@ -1582,11 +1547,21 @@ struct lang_program *sessions_set_pane_program(struct allocator *a, str folder, 
     }
     p = lang_new(a, &lang_program_desc);
     if (start.len != 0) {
+        struct lang_strs words = {0};
         struct error err;
-        if (lang_words_split(a, start, &p->argv, &err) != status_ok) {
-            lang_strs_drop(a, &p->argv);
-            lang_strs_push(a, &p->argv, start);
+        if (lang_words_split(a, start, &words, &err) != status_ok) {
+            lang_strs_drop(a, &words);
+            lang_strs_push(a, &words, start);
         }
+        struct buf world;
+        buf_init(&world, a);
+        platform_world_file(&world);
+        for (size_t i = 0; i < words.len; i++) {
+            bool file = i == 0 && str_eq(words.items[i], STR(SESSIONS_SET_WORLD));
+            lang_strs_push(a, &p->argv, file ? buf_str(&world) : words.items[i]);
+        }
+        buf_drop(&world);
+        lang_strs_drop(a, &words);
     }
     *rerun = p->argv.len != 0;
     p->working_directory = lang_str_copy(a, folder);
@@ -1777,6 +1752,7 @@ void sessions_set_steps_drop(struct allocator *a, struct sessions_set_steps *ste
         if (s->has_window) {
             buf_drop(&s->window.session);
             buf_drop(&s->window.name);
+            buf_drop(&s->window.lost);
         }
         if (s->has_select) {
             set_select_drop(&s->select);
@@ -1786,6 +1762,80 @@ void sessions_set_steps_drop(struct allocator *a, struct sessions_set_steps *ste
         ALLOC_DROP(a, steps->items, steps->cap);
     }
     *steps = (struct sessions_set_steps){0};
+}
+
+// The tab a step makes from window line w, in session name: what its panes ran that isn't run again (an
+// agent with no session to resume, a one-shot that had ended) is named, for the result to say.
+static void set_step_window(struct allocator *a, struct sessions_set_step *step, const struct platform_buf_list *w,
+                            str name) {
+    step->has_window = true;
+    struct sessions_set_step_window *made = &step->window;
+    buf_init(&made->session, a);
+    buf_put(&made->session, name);
+    buf_init(&made->name, a);
+    buf_put(&made->name, set_at(w, 8));
+    buf_init(&made->lost, a);
+    made->panes = (uint32_t)(set_minus(w->len, SESSIONS_SET_WINDOW_PANES) / SESSIONS_SET_PANE_FIELDS);
+    for (size_t at = SESSIONS_SET_WINDOW_PANES; at < w->len; at = set_plus(at, SESSIONS_SET_PANE_FIELDS)) {
+        str ran = set_at(w, set_plus(at, 2));
+        if (set_at(w, set_plus(at, 1)).len != 0 || set_at(w, set_plus(at, 3)).len != 0 || ran.len == 0 ||
+            str_eq(ran, STR(SESSIONS_SHELL_ROLE))) {
+            continue;
+        }
+        buf_format(&made->lost, "%s%.*s", made->lost.len == 0 ? "" : ", ", (int)ran.len, ran.ptr);
+    }
+}
+
+// The app a tab's marks name (@<app>-window=1); none is "".
+static str set_marks_app(str marks) {
+    size_t at = 0;
+    bool done = false;
+    str line;
+    while (set_next_line(marks, &at, &done, &line)) {
+        str name = str_slice(line, 0, str_find(line, STR("=")));
+        if (str_starts_with(name, STR("@")) && str_ends_with(name, STR("-window")) && name.len > 8) {
+            return str_slice(name, 1, set_minus(name.len, 8));
+        }
+    }
+    return STR("");
+}
+
+// The steps that put a saved session's tabs in name, a session that is there (the system one, which the
+// world makes by itself too): an app's tab only when it isn't open, any other as one more.
+static void set_join_session(struct allocator *a, struct sessions_set_steps *steps,
+                             const struct sessions_set_snap *snap, str from, str name) {
+    for (size_t i = 0; i < snap->nwindows; i++) {
+        const struct platform_buf_list *w = &snap->windows[i];
+        if (!str_eq(set_at(w, 4), from)) {
+            continue;
+        }
+        struct sessions_set_step *step = set_step_push(a, steps);
+        struct set_where current = {name, false, 0};
+        str app = set_marks_app(set_at(w, SESSIONS_SET_WINDOW_MARKS));
+        bool rerun;
+        struct lang_tab_new *tn = lang_new(a, &lang_tab_new_desc);
+        tn->target = set_where_target(a, current);
+        tn->has_app = app.len != 0;
+        tn->app = lang_str_copy(a, app);
+        tn->keep_shell_on_failure = true;
+        sessions_set_tab_options(a, set_at(w, SESSIONS_SET_WINDOW_MARKS), set_at(w, SESSIONS_SET_WINDOW_EFFECT),
+                                 &tn->options);
+        tn->program = sessions_set_pane_program(a, set_at(w, SESSIONS_SET_WINDOW_PANES),
+                                                set_at(w, SESSIONS_SET_WINDOW_PANES + 1),
+                                                set_at(w, SESSIONS_SET_WINDOW_PANES + 3), &rerun);
+        tn->native = set_pane_native(w, SESSIONS_SET_WINDOW_PANES);
+        struct lang_request *r = lang_new(a, &lang_request_desc);
+        lang_request_set_tab_new(r, tn);
+        set_push(a, &step->requests, r);
+        if (app.len == 0) {
+            if (rerun && !sessions_set_marks_relaunch(set_at(w, SESSIONS_SET_WINDOW_MARKS))) {
+                set_push(a, &step->requests, set_keep_failure(a, set_where_target(a, current)));
+            }
+            set_finish_tab(a, &step->requests, current, w, SESSIONS_SET_WINDOW_PANES, set_at(w, 9), set_at(w, 8),
+                           (uint64_t)sessions_set_strtoll(set_at(w, 7)));
+        }
+        set_step_window(a, step, w, name);
+    }
 }
 
 // ss_restore_session: the steps that build one saved session's tabs as session name, one step a
@@ -1821,7 +1871,6 @@ static void set_restore_session(struct allocator *a, struct sessions_set_steps *
         }
         uint32_t idx = base + k;
         struct set_where where = {name, true, idx};
-        size_t panes = set_minus(w->len, SESSIONS_SET_WINDOW_PANES) / SESSIONS_SET_PANE_FIELDS;
         bool rerun;
         struct lang_tab_new *tn = lang_new(a, &lang_tab_new_desc);
         tn->target = set_where_target(a, where);
@@ -1841,13 +1890,9 @@ static void set_restore_session(struct allocator *a, struct sessions_set_steps *
         }
         uint64_t flags = (uint64_t)sessions_set_strtoll(set_at(w, 7));
         set_finish_tab(a, &step->requests, where, w, SESSIONS_SET_WINDOW_PANES, set_at(w, 9), set_at(w, 8), flags);
-        step->has_window = true;
-        buf_init(&step->window.session, a);
-        buf_put(&step->window.session, name);
-        buf_init(&step->window.name, a);
-        buf_put(&step->window.name, set_at(w, 8));
+        set_step_window(a, step, w, name);
+        step->window.has_idx = true;
         step->window.idx = idx;
-        step->window.panes = (uint32_t)panes;
         int64_t pane = sessions_set_strtoll(set_at(w, 10));
         step->has_select = true;
         buf_init(&step->select.session, a);
@@ -1924,9 +1969,11 @@ void sessions_set_plan_make(struct allocator *a, const struct sessions_set_snap 
         for (size_t k = 0; k < from.len; k++) {
             str f = set_at(&from, k);
             set_copy(&name, f);
+            bool join = str_eq(f, STR(SESSIONS_SET_SYSTEM)) && taken(arg, f) &&
+                        (replace == nullptr || !str_eq(f, *replace));
             uint32_t j = 2;
-            while ((taken(arg, buf_str(&name)) && (replace == nullptr || !str_eq(buf_str(&name), *replace))) ||
-                   set_list_contains(&plan->made, buf_str(&name))) {
+            while (!join && ((taken(arg, buf_str(&name)) && (replace == nullptr || !str_eq(buf_str(&name), *replace))) ||
+                             set_list_contains(&plan->made, buf_str(&name)))) {
                 buf_clear(&name);
                 buf_format(&name, "%.*s-%u", (int)f.len, f.ptr, j);
                 j++;
@@ -1936,7 +1983,11 @@ void sessions_set_plan_make(struct allocator *a, const struct sessions_set_snap 
                 plan->has_show = true;
                 set_copy(&plan->show, buf_str(&name));
             }
-            set_restore_session(a, &plan->steps, &snaps[i], f, buf_str(&name), base);
+            if (join) {
+                set_join_session(a, &plan->steps, &snaps[i], f, buf_str(&name));
+            } else {
+                set_restore_session(a, &plan->steps, &snaps[i], f, buf_str(&name), base);
+            }
         }
         platform_buf_list_drop(&from);
     }
@@ -2032,6 +2083,9 @@ enum status sessions_restore_set_reopen(struct sessions_core *core, bool show, s
         error_set(err, "@session-set-dir is not set");
         return status_failed;
     }
+    if (!set_state(core)->set_aside) {
+        set_take_earlier(core, buf_str(&dir));
+    }
     struct buf path;
     buf_init(&path, a);
     set_closed_path(buf_str(&dir), &path);
@@ -2062,7 +2116,7 @@ enum status sessions_restore_set_reopen(struct sessions_core *core, bool show, s
         } else {
             // closedAt session path position flags name layout active marks effect panes...
             sessions_set_split(first, &f);
-            if (!sessions_set_fields_ok(f.len, SESSIONS_SET_CLOSED_MARKS, 4)) {
+            if (!sessions_set_fields_ok(f.len, SESSIONS_SET_CLOSED_MARKS)) {
                 error_set(err, "a closed-windows line is malformed");
                 st = status_failed;
             }
@@ -2382,7 +2436,11 @@ static bool set_step_made(const struct sessions_core *core, const struct session
     if (!sessions_session_find(core, buf_str(&w->session), &s)) {
         return false;
     }
-    const struct sessions_winlink *wl = sessions_session_winlink(sessions_core_session(core, s), w->idx);
+    const struct sessions_session *session = sessions_core_session(core, s);
+    if (session == nullptr || (!w->has_idx && !session->has_current)) {
+        return false;
+    }
+    const struct sessions_winlink *wl = sessions_session_winlink(session, w->has_idx ? w->idx : session->current);
     if (wl == nullptr) {
         return false;
     }
@@ -2412,6 +2470,10 @@ static enum sessions_cmd_result set_job_stepped(struct sessions_core *core, stru
             }
             buf_format(&job->failures, "%.*s:%u (%.*s)", (int)w->session.len, w->session.ptr, w->idx,
                        (int)w->name.len, w->name.ptr);
+        }
+        if (made && w->lost.len != 0) {
+            buf_format(&job->shells, "%s%.*s in %.*s", job->shells.len == 0 ? "" : "; ", (int)w->lost.len, w->lost.ptr,
+                       (int)w->session.len, w->session.ptr);
         }
         bool undo = job->has_fresh && job->failed != 0;
         struct buf status;

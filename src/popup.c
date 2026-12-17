@@ -920,11 +920,14 @@ static void popup_free(struct sessions_core *core, uint32_t client, void *data) 
         pd->cb.closed = nullptr;
         closed(core, pd->status, pd->pick, buf_str(&pd->output), pd->cb.data);
     }
+    bool answered = pd->cb.answers;
     popup_callback_drop(pd->a, &pd->cb);
     if (pd->has_item) {
         pd->has_item = false;
         // A tool's popup is answered as it closes, with its status.
-        popup_answer_closed(core, pd->item, pd->status, buf_str(&pd->output));
+        if (!answered) {
+            popup_answer_closed(core, pd->item, pd->status, buf_str(&pd->output));
+        }
         sessions_queue_continue(core, pd->item);
     }
     if (pd->has_job) {

@@ -116,15 +116,14 @@ void sessions_handover_platform_clear(struct sessions_handover_state *h);
 
 #define SESSIONS_SET_CLOSED_MAX 25
 #define SESSIONS_SET_ARCHIVE_MAX 50
-#define SESSIONS_SET_VERSION "tmux-session-set 4"
-#define SESSIONS_SET_VERSION_3 "tmux-session-set 3"
-#define SESSIONS_SET_VERSION_2 "tmux-session-set 2"
-#define SESSIONS_SET_VERSION_1 "tmux-session-set 1"
+#define SESSIONS_SET_VERSION "ix-session-set 1"
+// The world's own file, first in a saved start command: whichever build runs it again.
+#define SESSIONS_SET_WORLD "ix"
+// The session the world makes for the apps it keeps (entry's `session system`).
+#define SESSIONS_SET_SYSTEM "system"
 
 // Where a snapshot's marks, effect and panes are in a window line, and in a closed-windows line;
 // each pane is a folder, session, program, start command, and "1" for a native pane (ORD-490).
-// Version 3 had no native field; version 2 no effect field either; version 1 no marks or effect
-// before the panes, and no start command.
 #define SESSIONS_SET_WINDOW_MARKS 11u
 #define SESSIONS_SET_WINDOW_EFFECT 12u
 #define SESSIONS_SET_WINDOW_PANES 13u
@@ -134,7 +133,6 @@ void sessions_handover_platform_clear(struct sessions_handover_state *h);
 // A pane's session that is the world's shell's save: this, then its id.
 #define SESSIONS_SET_SHELL_ID "shell:"
 #define SESSIONS_SET_PANE_FIELDS 5u
-#define SESSIONS_SET_PANE_FIELDS_3 4u
 
 // A tab's place in its session, and its flags in the reopen line.
 #define SESSIONS_SET_CURRENT 0x1u
@@ -182,9 +180,7 @@ struct sessions_set_snap {
 
 void sessions_set_snap_init(struct sessions_set_snap *snap, struct allocator *a);
 void sessions_set_snap_drop(struct sessions_set_snap *snap);
-// ss_snap_read's parse into snap (initialised): false if the text is not a snapshot. A version 2
-// snapshot reads as one whose tabs have no effect, a version 1 one as one whose panes come back as
-// agents or shells.
+// ss_snap_read's parse into snap (initialised): false if the text is not a snapshot.
 bool sessions_set_parse_snap(str data, struct sessions_set_snap *snap);
 
 // strtoll(s, NULL, 10): leading spaces, a sign, then digits; 0 when none.
@@ -196,10 +192,10 @@ void sessions_set_field(struct buf *out, const str *s);
 void sessions_set_unfield(str s, struct buf *out);
 // ss_split: a line's fields, appended to out.
 void sessions_set_split(str line, struct platform_buf_list *out);
-// ss_fields_ok: is n a good field count for a window line (marks at marks) of a version?
-bool sessions_set_fields_ok(size_t n, size_t marks, int32_t version);
+// ss_fields_ok: is n a good field count for a window line (marks at marks)?
+bool sessions_set_fields_ok(size_t n, size_t marks);
 // ss_closed_read's parse: closed-windows' lines, newest first, without its version line, appended
-// to out. One with no version line is version 1's.
+// to out; nothing for a file that isn't this world's.
 void sessions_set_parse_closed(str data, struct buf *out);
 // The closed-windows body old with line (a reopen line, its fields after a tab) on top, at time,
 // keeping SESSIONS_SET_CLOSED_MAX lines in all, appended to out.
@@ -224,10 +220,13 @@ void sessions_set_tab_options(struct allocator *a, str marks, str effect, struct
 // ss_marks_relaunch: do a tab's saved marks say remain-on-exit relaunch?
 bool sessions_set_marks_relaunch(str marks);
 
-// The tab a restore's step makes: its session, name, index and how many panes.
+// The tab a restore's step makes: its session, name, index (none: the session's current tab, for one
+// put in a session that was there) and how many panes; and what its panes ran that came back as shells.
 struct sessions_set_step_window {
     struct buf session;
     struct buf name;
+    struct buf lost;
+    bool has_idx;
     uint32_t idx;
     uint32_t panes;
 };
@@ -275,7 +274,8 @@ void sessions_set_snap_sessions(const struct sessions_set_snap *snap, struct pla
 typedef bool sessions_set_taken(const void *arg, str name);
 // ss_restore: the steps that rebuild the n saved servers in snaps beside this server's sessions,
 // shown on client (nullptr: none), into plan (zeroed). A name taken gets "-2" and up; each
-// snapshot's primary session is made first. replace (nullptr: none) is a session (a lone shell)
+// snapshot's primary session is made first. The system session isn't made twice: with one there, each
+// of its apps' tabs (marked @<app>-window) is made only when it isn't open, and the rest are added to it. replace (nullptr: none) is a session (a lone shell)
 // that goes once the set is made: it steps aside first as aside so the set's sessions keep their
 // names, and a replace named primary stays as that if the set has no primary.
 void sessions_set_plan_make(struct allocator *a, const struct sessions_set_snap *snaps, size_t n,

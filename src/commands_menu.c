@@ -829,6 +829,12 @@ static bool menu_cmd_picker_open(struct sessions_core *core, const struct menu_c
     for (size_t i = 0; i < argc; i++) {
         argv[i] = buf_str(&pk->argv.words[i]);
     }
+    // A role of the world is called by this build's file and its name: the menu is its name's.
+    struct buf file;
+    buf_init(&file, core->a);
+    sessions_shell_file(&file);
+    size_t role = argc > 1 && str_eq(first, buf_str(&file)) ? 1 : 0;
+    buf_drop(&file);
     str cwd = buf_str(&pk->cwd);
     uint64_t id = pk->item;
     str title = STR("");
@@ -848,10 +854,11 @@ static bool menu_cmd_picker_open(struct sessions_core *core, const struct menu_c
     };
     struct menu_cmd_picked *p = ALLOC_ZEROED(core->a, struct menu_cmd_picked, 1);
     *p = (struct menu_cmd_picked){.item = pk->item, .has_c = pk->has_c, .c = pk->c};
-    struct sessions_popup_callback cb = {.closed = menu_cmd_picker_closed, .drop = menu_cmd_picked_drop, .data = p};
+    struct sessions_popup_callback cb = {
+        .closed = menu_cmd_picker_closed, .drop = menu_cmd_picked_drop, .data = p, .answers = true};
     uint64_t popup;
     bool shown =
-        sessions_popup_display_resident(core, pk->tc, &spec, argv, argc, &cwd, rows, row_count, &cb, &popup);
+        sessions_popup_display_resident(core, pk->tc, &spec, &argv[role], argc - role, &cwd, rows, row_count, &cb, &popup);
     ALLOC_DROP(core->a, argv, argc == 0 ? 1 : argc);
     if (!shown) {
         buf_format(why, "can't open a %" PRIu32 "x%" PRIu32 " popup running %.*s", pk->sx, pk->sy, (int)first.len,

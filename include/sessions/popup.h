@@ -45,6 +45,8 @@ struct sessions_popup_callback {
     sessions_popup_closed *closed;
     sessions_popup_closed_drop *drop;
     void *data;
+    // closed gives the item that waits its own answer (a picker's pick), so it gets no popup's.
+    bool answers;
 };
 
 // How a popup looks and where it goes (popup_display's arguments but the program's). Every pointer

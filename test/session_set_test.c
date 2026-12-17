@@ -44,71 +44,6 @@ TEST(strtoll_reads_leading_digits) {
     CHECK_EQ(sessions_set_strtoll(STR("")), 0);
 }
 
-// win32-background-restore.sh's version 2 snapshot.
-#define SET_V2                                                                                                         \
-    "tmux-session-set 2\nstart\t1\npid\t1\nseen\t1\nclosed\t0\nrestoring\t0\nattached\tv2\nsocket\tv2\nwindow\t1\t60\t" \
-    "20\tv2\tC:/\t1\t0\tone\tLAYOUT\t0\t@x-window=1\tC:/\t\t\t\n"
-
-TEST(reads_a_version_2_snapshot_as_today) {
-    struct sessions_set_snap snap;
-    sessions_set_snap_init(&snap, alloc_heap());
-    CHECK(sessions_set_parse_snap(STR(SET_V2), &snap));
-    CHECK_EQ(snap.start, 1);
-    CHECK_STR_EQ(buf_str(&snap.attached), STR("v2"));
-    CHECK_STR_EQ(buf_str(&snap.socket), STR("v2"));
-    CHECK_EQ(snap.nwindows, 1);
-    const struct platform_buf_list *w = &snap.windows[0];
-    CHECK_EQ(w->len, SESSIONS_SET_WINDOW_PANES + SESSIONS_SET_PANE_FIELDS);
-    CHECK_STR_EQ(at(w, SESSIONS_SET_WINDOW_MARKS), STR("@x-window=1"));
-    CHECK_STR_EQ(at(w, SESSIONS_SET_WINDOW_EFFECT), STR(""));
-    CHECK_STR_EQ(at(w, SESSIONS_SET_WINDOW_PANES), STR("C:/"));
-    sessions_set_snap_drop(&snap);
-}
-
-TEST(reads_a_version_1_snapshot_with_three_fields_a_pane) {
-    struct sessions_set_snap snap;
-    sessions_set_snap_init(&snap, alloc_heap());
-    CHECK(sessions_set_parse_snap(STR("tmux-session-set 1\r\nstart\t5\r\nwindow\t0\t80\t24\tmain\t/h\t1\t1\tsh\tL\t0\t/"
-                                      "a\tid1\tclaude\t/b\t\tbash\r\n"),
-                                  &snap));
-    const struct platform_buf_list *w = &snap.windows[0];
-    CHECK_EQ(w->len, SESSIONS_SET_WINDOW_PANES + 2 * SESSIONS_SET_PANE_FIELDS);
-    CHECK_STR_EQ(at(w, SESSIONS_SET_WINDOW_MARKS), STR(""));
-    CHECK_STR_EQ(at(w, SESSIONS_SET_WINDOW_EFFECT), STR(""));
-    const char *want[] = {"/a", "id1", "claude", "", "", "/b", "", "bash", "", ""};
-    for (size_t i = 0; i < 10; i++) {
-        CHECK_STR_EQ(at(w, SESSIONS_SET_WINDOW_PANES + i), str_from(want[i]));
-    }
-    CHECK_EQ(snap.attached.len, 0);
-    sessions_set_snap_drop(&snap);
-}
-
-TEST(reads_a_version_3_snapshot_as_panes_that_arent_native) {
-    struct sessions_set_snap snap;
-    sessions_set_snap_init(&snap, alloc_heap());
-    CHECK(sessions_set_parse_snap(STR("tmux-session-set 3\nstart\t5\nwindow\t0\t80\t24\tmain\t/h\t1\t1\tsh\tL\t0\t\t\t/"
-                                      "a\tid1\tclaude\tc a\t/b\t\tbash\t\n"),
-                                  &snap));
-    const struct platform_buf_list *w = &snap.windows[0];
-    CHECK_EQ(w->len, SESSIONS_SET_WINDOW_PANES + 2 * SESSIONS_SET_PANE_FIELDS);
-    const char *want[] = {"/a", "id1", "claude", "c a", "", "/b", "", "bash", "", ""};
-    for (size_t i = 0; i < 10; i++) {
-        CHECK_STR_EQ(at(w, SESSIONS_SET_WINDOW_PANES + i), str_from(want[i]));
-    }
-    sessions_set_snap_drop(&snap);
-    // Today's keeps a native pane's mark.
-    sessions_set_snap_init(&snap, alloc_heap());
-    CHECK(sessions_set_parse_snap(STR("tmux-session-set 4\nstart\t5\nwindow\t0\t80\t24\tmain\t/h\t1\t1\tsh\tL\t0\t\t\t/"
-                                      "a\t\tfisch\tfisch\t1\n"),
-                                  &snap));
-    w = &snap.windows[0];
-    CHECK_EQ(w->len, SESSIONS_SET_WINDOW_PANES + SESSIONS_SET_PANE_FIELDS);
-    CHECK_STR_EQ(at(w, SESSIONS_SET_WINDOW_PANES + 4), STR("1"));
-    sessions_set_snap_drop(&snap);
-    // A version 3 line with today's field count is refused.
-    CHECK(!sessions_set_fields_ok(SESSIONS_SET_WINDOW_PANES + SESSIONS_SET_PANE_FIELDS, SESSIONS_SET_WINDOW_MARKS, 3));
-}
-
 static bool parses(const char *text) {
     struct sessions_set_snap snap;
     sessions_set_snap_init(&snap, alloc_heap());
@@ -119,20 +54,11 @@ static bool parses(const char *text) {
 
 TEST(refuses_what_is_not_a_snapshot) {
     CHECK(!parses(""));
-    CHECK(!parses("tmux-session-set 9\nstart\t1\n"));
+    CHECK(!parses("tmux-session-set 4\nstart\t1\n"));
     // No start time.
-    CHECK(!parses("tmux-session-set 3\npid\t4\n"));
+    CHECK(!parses(SESSIONS_SET_VERSION "\npid\t4\n"));
     // A window line with a bad field count.
-    CHECK(!parses("tmux-session-set 3\nstart\t1\nwindow\t1\t2\n"));
-}
-
-TEST(field_counts) {
-    CHECK(sessions_set_fields_ok(17, SESSIONS_SET_WINDOW_MARKS, 3));
-    CHECK(sessions_set_fields_ok(21, SESSIONS_SET_WINDOW_MARKS, 3));
-    CHECK(!sessions_set_fields_ok(18, SESSIONS_SET_WINDOW_MARKS, 3));
-    CHECK(sessions_set_fields_ok(16, SESSIONS_SET_WINDOW_MARKS, 2));
-    CHECK(sessions_set_fields_ok(14, SESSIONS_SET_WINDOW_MARKS, 1));
-    CHECK(!sessions_set_fields_ok(15, SESSIONS_SET_WINDOW_MARKS, 1));
+    CHECK(!parses(SESSIONS_SET_VERSION "\nstart\t1\nwindow\t1\t2\n"));
 }
 
 // The lines of text, without their newlines.
@@ -149,22 +75,15 @@ static void lines_of(str text, struct platform_buf_list *out) {
     }
 }
 
-TEST(closed_windows_upgrade_and_push) {
+TEST(closed_windows_read_and_push) {
     struct allocator *a = alloc_heap();
-    // A version 1 closed-windows (no version line): marks at 8, three fields a pane.
     struct buf body;
     buf_init(&body, a);
-    sessions_set_parse_closed(STR("100\tmain\t/h\t2\t1\tsh\tL\t0\t/a\t\tbash\nbad line\n"), &body);
     struct platform_buf_list lines;
     platform_buf_list_init(&lines, a);
-    lines_of(buf_str(&body), &lines);
-    CHECK_EQ(lines.len, 1);
-    struct platform_buf_list f;
-    platform_buf_list_init(&f, a);
-    sessions_set_split(at(&lines, 0), &f);
-    CHECK_EQ(f.len, SESSIONS_SET_CLOSED_PANES + SESSIONS_SET_PANE_FIELDS);
-    CHECK_STR_EQ(at(&f, 0), STR("100"));
-    CHECK_STR_EQ(at(&f, SESSIONS_SET_CLOSED_PANES), STR("/a"));
+    // One the Rust wrote holds nothing for this world.
+    sessions_set_parse_closed(STR("tmux-session-set 4\nX\n"), &body);
+    CHECK_EQ(body.len, 0);
     // Today's reads as is.
     buf_clear(&body);
     sessions_set_parse_closed(STR(SESSIONS_SET_VERSION "\nX\n"), &body);
@@ -191,7 +110,6 @@ TEST(closed_windows_upgrade_and_push) {
     CHECK_STR_EQ(at(&lines, SESSIONS_SET_CLOSED_MAX - 1), STR("5\tline5"));
     buf_drop(&line);
     buf_drop(&next);
-    platform_buf_list_drop(&f);
     platform_buf_list_drop(&lines);
     buf_drop(&body);
 }
@@ -275,16 +193,16 @@ TEST(marks_become_options) {
     CHECK(!sessions_set_marks_relaunch(STR("remain-on-exit=relaunch2")));
 }
 
-// A version 3 snapshot of two sessions: work (two tabs, the second current, its first pane a rerun
+// A snapshot of two sessions: work (two tabs, the second current, its first pane a rerun
 // program, a split resuming Claude) and primary (one tab, zoomed).
 static void two_sessions(struct sessions_set_snap *snap) {
     sessions_set_snap_init(snap, alloc_heap());
     bool ok = sessions_set_parse_snap(
-        STR("tmux-session-set 3\nstart\t9\npid\t2\nseen\t3\nclosed\t0\nstopped\t0\nrestoring\t0\nattached\twork\nsocket\t/"
+        STR(SESSIONS_SET_VERSION "\nstart\t9\npid\t2\nseen\t3\nclosed\t0\nstopped\t0\nrestoring\t0\nattached\twork\nsocket\t/"
             "tmp/x/at\n"
-            "window\t2\t100\t30\twork\t/w\t1\t1\tone\tL1\t0\t\t\t/w\t\tbash\t\n"
-            "window\t1\t100\t30\twork\t/w\t2\t0\ttwo\tL2\t1\t@m-window=1\tfx\t/a\t\tvim\tvim x\t/b\tid9\tnode\t\n"
-            "window\t1\t80\t20\tprimary\t/p\t1\t3\tz\tL3\t0\t\t\t/p\t\tsh\t\n"),
+            "window\t2\t100\t30\twork\t/w\t1\t1\tone\tL1\t0\t\t\t/w\t\tbash\t\t\n"
+            "window\t1\t100\t30\twork\t/w\t2\t0\ttwo\tL2\t1\t@m-window=1\tfx\t/a\t\tvim\tvim x\t\t/b\tid9\tnode\t\t\n"
+            "window\t1\t80\t20\tprimary\t/p\t1\t3\tz\tL3\t0\t\t\t/p\t\tsh\t\t\n"),
         snap);
     if (!ok) {
         fault("two_sessions: not a snapshot");
@@ -469,7 +387,7 @@ TEST(a_reopen_brings_a_tab_back_in_its_place) {
     struct platform_buf_list f;
     platform_buf_list_init(&f, a);
     sessions_set_split(STR("7\twork\t/w\t2\t2\tname\tLAY\t1\t@m-window=1\t\t/a\t\tvim\tvim a\t\t/b\tcodex:q\tcodex\t\t1"), &f);
-    CHECK(sessions_set_fields_ok(f.len, SESSIONS_SET_CLOSED_MARKS, 4));
+    CHECK(sessions_set_fields_ok(f.len, SESSIONS_SET_CLOSED_MARKS));
     // The session is there, its tabs at 1 and 4: the tab goes after 1.
     const uint32_t indexes[] = {1, 4};
     struct sessions_actions l;

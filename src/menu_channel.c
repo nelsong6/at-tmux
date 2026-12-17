@@ -1,6 +1,6 @@
 // Menu channels: the built-in popup provider (resident.h). In the one process the app that draws a
 // program's menus (fzt-automate's menu) opens a menu channel (lang_channel_menu) on its World, and
-// a popup whose program is that app's name has its menu sent there: the menu's start, input, size
+// a popup whose program that app serves has its menu sent there: the menu's start, input, size
 // and close go to the app as ToResident, and its cells and end come back as FromResident, as a
 // resident's frames did over the wire (ORD-817). Nothing is started: an app that serves menus runs
 // with the world, and a popup whose program no channel serves opens no menu.
@@ -12,7 +12,7 @@
 #include "sessions/server.h"
 
 // A menu channel an app opened: its World's number and its id there, the core's outlet to it, the
-// program it serves (its app's name), and the pane its last menu was over, plus one.
+// program it serves (menu_app_program), and the pane its last menu was over, plus one.
 struct menu_channel {
     uint64_t world;
     uint32_t id;
@@ -233,8 +233,14 @@ static struct sessions_popup_provider menu_provider = {
 
 // --- The channel ---------------------------------------------------------------------------------
 
-// An app opened a menu channel: it serves the program its app is named for. One with no app is
-// ended at once.
+// The program an app serves the menus of: the one it is named for, or <program>-menu's (fzt-automate's
+// are served by the app fzt-automate-menu, which starts with the world).
+static str menu_app_program(str app) {
+    str tail = STR("-menu");
+    return app.len > tail.len && str_ends_with(app, tail) ? str_slice(app, 0, app.len - tail.len) : app;
+}
+
+// An app opened a menu channel. One with no app is ended at once.
 static void menu_opened(struct sessions_core *core, struct lang_envelope *e) {
     struct lang_outlet *o = lang_envelope_outlet(e);
     const struct lang_app_caller *caller = lang_envelope_caller(e);
@@ -255,7 +261,7 @@ static void menu_opened(struct sessions_core *core, struct lang_envelope *e) {
     struct menu_channel *c = &s->channels[s->nchannels++];
     *c = (struct menu_channel){.world = lang_envelope_world(e), .id = lang_envelope_id(e), .outlet = o};
     buf_init(&c->program, core->a);
-    buf_put(&c->program, str_from(platform_app_name(caller->app)));
+    buf_put(&c->program, menu_app_program(str_from(platform_app_name(caller->app))));
     sessions_log_debug("menu: %.*s's menus go to channel %u of world %llu", (int)c->program.len, c->program.ptr, c->id,
                        (unsigned long long)c->world);
 }
