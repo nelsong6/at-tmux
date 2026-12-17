@@ -21,6 +21,7 @@
 #include "sessions/session.h"
 #include "sessions/status.h"
 #include "sessions/tab.h"
+#include "sessions/typed.h"
 #include "vt/wire.h"
 
 static const struct sessions_mode_ops copy_mode_ops;
@@ -667,9 +668,68 @@ void sessions_copy_scroll(struct sessions_core *core, uint32_t pane, int32_t sl_
     copy_end(core, c, leave);
 }
 
+void sessions_copy_ask_lines(struct sessions_core *core, uint32_t pane) {
+    struct sessions_copy_mode *c = copy_begin(core, pane);
+    if (c != nullptr) {
+        c->awaits_lines = sessions_native_ask_lines(core, pane);
+    }
+}
+
+void sessions_copy_take_lines(struct sessions_core *core, uint32_t pane, const struct lang_lines *lines) {
+    struct sessions_copy_mode *c = copy_begin(core, pane);
+    const struct sessions_pane *p = sessions_core_pane(core, pane);
+    if (c == nullptr || c->kind != SESSIONS_COPY_KIND_COPY || c->source != pane || lines->draw == nullptr) {
+        return;
+    }
+    uint32_t sy = p->base.grid.sy;
+    struct vt_screen backing;
+    vt_screen_init(&backing, c->a, p->base.grid.sx, lines->above + sy, lines->above);
+    struct vt_write_target h = {.screen = &backing};
+    struct vt_screen_write w;
+    vt_screen_write_start(&w, &h);
+    sessions_typed_draw(&w, &h, lines->draw, nullptr, nullptr);
+    vt_screen_write_stop(&w, &h);
+    // The same rows, those above what the pane shows its history.
+    backing.grid.flags |= VT_GRID_HISTORY;
+    backing.grid.sy = sy;
+    backing.grid.hsize = lines->above;
+    backing.cx = p->base.cx;
+    backing.cy = p->base.cy;
+    backing.rupper = 0;
+    backing.rlower = sy - 1;
+    vt_screen_drop(&c->backing);
+    c->backing = backing;
+    if (c->awaits_lines) {
+        // Until now the mode had the rows the pane shows alone: what it marked among them is below the rest.
+        c->sely += lines->above;
+        c->endsely += lines->above;
+        c->selry += lines->above;
+        c->endselry += lines->above;
+        c->dy += lines->above;
+        c->my += lines->above;
+        if (c->screen.has_sel) {
+            sessions_copy_set_selection(c, false, true);
+        }
+    }
+    c->awaits_lines = false;
+    if (c->oy > lines->above) {
+        c->oy = lines->above;
+    }
+    if (c->awaits_page_up) {
+        c->awaits_page_up = false;
+        sessions_copy_pageup1(c, false);
+    }
+    c->dirty = true;
+    copy_end(core, c, false);
+}
+
 void sessions_copy_pageup(struct sessions_core *core, uint32_t pane, bool half_page) {
     struct sessions_copy_mode *c = copy_begin(core, pane);
     if (c == nullptr) {
+        return;
+    }
+    if (c->awaits_lines && !half_page) {
+        c->awaits_page_up = true;
         return;
     }
     sessions_copy_pageup1(c, half_page);

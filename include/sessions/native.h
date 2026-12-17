@@ -111,6 +111,10 @@ void sessions_native_stop(struct sessions_core *core, struct sessions_pane *p, b
 void sessions_native_app_ended(struct sessions_core *core, uint32_t pane, uint64_t instance,
                                struct platform_exit_status status);
 
+// Asks a native pane's app for the lines it keeps, which the pane hasn't: it is the one owner of its
+// scrollback. They come to copy mode (sessions_copy_take_lines). False for a pane with none to ask.
+bool sessions_native_ask_lines(struct sessions_core *core, uint32_t pane);
+
 // The person's input to a native pane, sent typed (nothing while it has no channel): a key
 // (input_pane.c's in place of its bytes), a click at (x, y) in the pane, a paste, its focus.
 void sessions_native_key(struct sessions_core *core, uint32_t pane, platform_key_code key);

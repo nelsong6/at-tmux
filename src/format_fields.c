@@ -947,7 +947,13 @@ static void fields_history_size(const struct sessions_format_tree *ft, struct se
         fields_none(v, SESSIONS_FORMAT_NUMBER);
         return;
     }
-    fields_number(v, p->base.grid.hsize);
+    // A native pane's lines are its app's: copy mode has them.
+    uint32_t offset = 0;
+    uint32_t size = p->base.grid.hsize;
+    if (p->native) {
+        (void)sessions_copy_current_offset(ft->core, p->id, &offset, &size);
+    }
+    fields_number(v, size);
 }
 
 static void fields_host(const struct sessions_format_tree *ft, struct sessions_format_value *v) {

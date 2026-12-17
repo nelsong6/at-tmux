@@ -1424,6 +1424,9 @@ static enum sessions_copy_outcome copy_cmd_refresh_from_pane(struct sessions_cop
     if (c->viewmode) {
         return SESSIONS_COPY_NOTHING;
     }
+    if (c->source == c->pane && sessions_native_ask_lines(core, c->pane)) {
+        return SESSIONS_COPY_NOTHING; // they are taken when they come
+    }
     sessions_copy_refresh_from(c, core);
     return SESSIONS_COPY_REDRAW;
 }

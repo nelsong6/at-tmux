@@ -1,6 +1,7 @@
 // Native panes: a world app that draws its pane's cells on its channel (native.h).
 #include "sessions/native.h"
 
+#include "sessions/copy.h"
 #include "sessions/core.h"
 #include "sessions/ids.h"
 #include "sessions/input.h"
@@ -167,6 +168,8 @@ static void native_take(struct sessions_core *core, uint32_t pane, const struct 
         struct lang_to_pane *to = lang_new(core->a, &lang_to_pane_desc);
         lang_to_pane_set_clipboard(to, answer);
         native_send(core, pane, to);
+    } else if (lang_from_pane_get_lines(from) != nullptr) {
+        sessions_copy_take_lines(core, pane, lang_from_pane_get_lines(from));
     } else if (store != nullptr) {
         native_store(core, pane, store);
     } else if (drop != nullptr) {
@@ -399,6 +402,17 @@ void sessions_native_key(struct sessions_core *core, uint32_t pane, platform_key
     struct lang_to_pane *to = lang_new(core->a, &lang_to_pane_desc);
     lang_to_pane_set_key(to, k);
     native_send(core, pane, to);
+}
+
+bool sessions_native_ask_lines(struct sessions_core *core, uint32_t pane) {
+    const struct sessions_pane *p = sessions_core_pane(core, pane);
+    if (p == nullptr || !p->native || p->native_outlet == nullptr) {
+        return false;
+    }
+    struct lang_to_pane *to = lang_new(core->a, &lang_to_pane_desc);
+    lang_to_pane_set_lines_get(to, lang_new(core->a, &lang_lines_get_desc));
+    native_send(core, pane, to);
+    return true;
 }
 
 void sessions_native_mouse(struct sessions_core *core, uint32_t pane, const struct sessions_mouse *m, uint32_t x,

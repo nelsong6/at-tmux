@@ -677,7 +677,11 @@ static enum sessions_cmd_result pane_io_copy_mode(struct sessions_core *core, st
     }
     struct sessions_mode *mode = sessions_copy_mode_new(core, wp, swp, r->exit_at_bottom, r->hide_position);
     // set_mode is true when the mode was set (window_pane_set_mode's 0).
-    if (sessions_pane_set_mode(core, wp, mode) && r->mouse_drag && mouse != nullptr) {
+    bool set = sessions_pane_set_mode(core, wp, mode);
+    if (set && swp == wp) {
+        sessions_copy_ask_lines(core, wp);
+    }
+    if (set && r->mouse_drag && mouse != nullptr) {
         sessions_copy_start_drag(core, c, mouse);
     }
     if (r->page_up) {

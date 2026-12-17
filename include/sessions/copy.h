@@ -119,6 +119,10 @@ struct sessions_copy_mode {
     bool backing_written;
 
     bool viewmode;
+    // The lines its pane's app keeps were asked for as the mode started, and haven't come; and a page up
+    // was, which waits for them.
+    bool awaits_lines;
+    bool awaits_page_up;
     uint32_t oy;
 
     uint32_t selx;
@@ -370,6 +374,11 @@ void sessions_copy_set_searchstr(struct sessions_copy_mode *c, str s);
 void sessions_copy_size_changed(struct sessions_copy_mode *c);
 // backing taken again from the source pane (refresh-from-pane).
 void sessions_copy_refresh_from(struct sessions_copy_mode *c, const struct sessions_core *core);
+// Copy mode has started over pane: a native pane's app is asked for the lines it keeps.
+void sessions_copy_ask_lines(struct sessions_core *core, uint32_t pane);
+// The lines pane's app keeps came (sessions_native_ask_lines): copy mode over it shows from them, where it was
+// among them, and then does the page up it was asked for before they came.
+void sessions_copy_take_lines(struct sessions_core *core, uint32_t pane, const struct lang_lines *lines);
 void sessions_copy_arm_drag_timer(struct sessions_copy_mode *c, struct sessions_core *core);
 void sessions_copy_disarm_drag_timer(struct sessions_copy_mode *c, struct sessions_core *core);
 // A drag started in this mode's own pane.
