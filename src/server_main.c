@@ -58,6 +58,12 @@
 // The entry's registration (every piece and the built-ins), run as the server starts.
 static void (*server_register)(struct sessions_core *core);
 
+static bool server_desktop_keys;
+
+void sessions_set_desktop_keys(bool takes) {
+    server_desktop_keys = takes;
+}
+
 void sessions_set_register(void (*f)(struct sessions_core *core)) {
     server_register = f;
 }
@@ -455,6 +461,9 @@ static int32_t server_start(struct sessions_start_options *o, str path) {
             {STR("at"), buf_str(&s->socket_path), false},
         };
         sessions_log_event(STR("upgrade-server takes over"), fields, 2);
+    }
+    if (server_desktop_keys) {
+        sessions_key_bindings_desktop(core);
     }
     sessions_log_debug("server loop enter");
     for (;;) {

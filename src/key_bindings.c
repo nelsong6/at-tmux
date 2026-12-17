@@ -14,6 +14,9 @@
 #include "sessions/registry.h"
 #include "sessions/server.h"
 
+#include "platform/desktop.h"
+#include "platform/reactor.h"
+
 // --- Actions --------------------------------------------------------------------------------------
 
 struct sessions_action sessions_action_request(struct lang_request *request) {
@@ -145,6 +148,7 @@ static void kb_table_free(struct allocator *a, struct sessions_key_table *t) {
 
 void sessions_key_tables_init(struct sessions_key_tables *kt, struct allocator *a) {
     kt->a = a;
+    kt->desktop = false;
     VT_MAP_INIT(&kt->tables, a, struct sessions_key_table_entry, vt_map_compare_str);
 }
 
@@ -194,13 +198,38 @@ const struct sessions_binding *sessions_key_bindings_get_default(const struct se
     return t == nullptr ? nullptr : vt_map_find(&t->defaults, &bare);
 }
 
-// Registers or unregisters a global key with the desktop (desktop_global_key_add): the platform's
-// keyboard hook watches every key and the loop asks the global table, so nothing is registered
-// per key.
-static void kb_desktop_key(struct sessions_core *core, platform_key_code key, bool add) {
-    (void)core;
-    (void)key;
-    (void)add;
+// The Win key's two taps. Alt+Tab from anywhere is bound as well, but stays Windows' until the menu
+// it opens has been tried (kb alt-tab-summons-at-terminal); in front, ix's window takes it itself.
+static bool kb_desktop_takes(platform_key_code key) {
+    return (key & ~(platform_key_code)PLATFORM_KEYC_CTRL) == PLATFORM_KEYC_WIN;
+}
+
+// Registers or unregisters a global key with the desktop (desktop_global_key_add), once the server
+// listens for them (sessions_key_bindings_desktop).
+static void kb_desktop_key(const struct sessions_core *core, platform_key_code key, bool add) {
+    if (!core->bindings->desktop || !kb_desktop_takes(key)) {
+        return;
+    }
+    if (add) {
+        platform_desktop_global_key_add(key);
+    } else {
+        platform_desktop_global_key_remove(key);
+    }
+}
+
+void sessions_key_bindings_desktop(struct sessions_core *core) {
+    const struct sessions_key_table *t = kb_find(core, STR("global"));
+    if (t == nullptr) {
+        return;
+    }
+    struct platform_queue *q = platform_reactor_sender(core->reactor);
+    platform_desktop_set_loop(q);
+    platform_queue_unref(q);
+    core->bindings->desktop = true;
+    for (size_t i = 0; i < vt_map_count(&t->bindings); i++) {
+        const struct sessions_binding *b = vt_map_at(&t->bindings, i);
+        kb_desktop_key(core, b->key, true);
+    }
 }
 
 void sessions_key_bindings_add(struct sessions_core *core, str table, platform_key_code key, const str *note,

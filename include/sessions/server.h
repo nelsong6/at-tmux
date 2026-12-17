@@ -202,6 +202,9 @@ int32_t sessions_command(const str *args, size_t count, str log_path);
 // What the entry registers (every piece, then the world's built-ins), run as the server starts:
 // sessions can't name the entry.
 void sessions_set_register(void (*f)(struct sessions_core *core));
+// Whether the server this process runs takes the global table's keys from the desktop: the PC's own
+// ix alone, never a test world beside it.
+void sessions_set_desktop_keys(bool takes);
 // The command client (client.c client_main) at the socket path: its exit status.
 int32_t sessions_cli_main(struct sessions_start_options *o, str path);
 

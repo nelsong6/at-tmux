@@ -81,6 +81,8 @@ struct sessions_key_table {
 struct sessions_key_tables {
     struct allocator *a;
     struct vt_map tables;
+    // The global table's keys are taken from the desktop (sessions_key_bindings_desktop).
+    bool desktop;
 };
 
 struct sessions_key_table_entry {
@@ -144,6 +146,10 @@ void sessions_key_bindings_dispatch(struct sessions_core *core, const struct ses
 // Whether every command an action runs is read-only (cmd_list_all_have CMD_READONLY); a handler
 // is the world's own and allowed.
 bool sessions_key_bindings_all_read_only(const struct sessions_core *core, const struct sessions_action *action);
+// The global table's keys are taken from the desktop from now on, a new one as it is bound: called as
+// the server starts to serve, by a first start and a take-over alike, where
+// sessions_set_desktop_keys said so.
+void sessions_key_bindings_desktop(struct sessions_core *core);
 // A key from the global table, pressed anywhere on the desktop, run for the most recently active
 // client; with none, from global-no-client (key_bindings_global). The event says whether that
 // client's terminal had the focus (global_key_terminal_foreground): on Windows as the platform
