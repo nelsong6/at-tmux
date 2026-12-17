@@ -19,10 +19,11 @@
 // The snapshot an earlier server of the same name left is the previous set: the first write sets
 // it aside as live/<socket>-previous.set, and the first client to attach is offered it in a menu.
 // Restore rebuilds it in place of the fresh session the client opened in; Start fresh archives
-// it. `session restore` rebuilds any snapshot the same way, beside the server's own sessions.
+// it; until one or the other, it stays the offer, whatever later servers leave. `session restore`
+// rebuilds any snapshot the same way, beside the server's own sessions.
 // archive/ keeps the last SESSIONS_SET_ARCHIVE_MAX. A server that took over a running one
-// (upgrade-server) lost nothing, so it offers nothing: an offer the old build was showing is
-// carried instead, shown again on the same client, and holds no hand-over (ORD-114).
+// (upgrade-server) lost nothing, so its own snapshot is never an offer; one the old build had open
+// holds no hand-over, and is shown again (ORD-114).
 //
 // A restore is a job of steps, one a tab, run off the global queue with a turn of the server's
 // loop between them, so clients are answered while it runs. Each step is typed requests (`session
@@ -790,9 +791,8 @@ void sessions_set_line_program(str line, struct buf *out) {
     sessions_set_program_name(str_slice(line, 0, end), out);
 }
 
-// ss_pane_resumable: is a pane's program one a resume starts (the world's own file, whose
-// fzt-automate role resumes Claude, or codex)?
-static bool set_pane_resumable(const struct sessions_core *core, const struct sessions_pane *p) {
+// Is a pane's program the world's own file (or codex, where codex_too)?
+static bool set_pane_runs_world(const struct sessions_core *core, const struct sessions_pane *p, bool codex_too) {
     if (p->nwords == 0) {
         return false;
     }
@@ -805,18 +805,25 @@ static bool set_pane_resumable(const struct sessions_core *core, const struct se
     struct buf name;
     buf_init(&name, core->a);
     sessions_set_program_name(buf_str(&world), &name);
-    bool resumable =
-        set_eq_ignore_case(buf_str(&name), buf_str(&program)) || set_eq_ignore_case(STR("codex"), buf_str(&program));
+    bool is = set_eq_ignore_case(buf_str(&name), buf_str(&program)) ||
+              (codex_too && set_eq_ignore_case(STR("codex"), buf_str(&program)));
     buf_drop(&name);
     buf_drop(&world);
     buf_drop(&program);
-    return resumable;
+    return is;
+}
+
+// ss_pane_resumable: is a pane's program one a resume starts (the world's own file, whose
+// fzt-automate role resumes Claude, or codex)?
+static bool set_pane_resumable(const struct sessions_core *core, const struct sessions_pane *p) {
+    return set_pane_runs_world(core, p, true);
 }
 
 // ss_pane_rerun: is a pane's start command what should bring it back? Not a dead pane's (a one-shot
 // that already ended), not one a launcher marked @session-set-shell on the pane or its tab (its
 // rerun would repeat what it did), and not an agent's that has no session to resume (its command
-// can be the brief it was opened on).
+// can be the brief it was opened on), unless it marked @session-set-rerun on the pane (claude-harness
+// on its repo list).
 static bool set_pane_rerun(const struct sessions_core *core, uint32_t pane) {
     const struct sessions_pane *p = sessions_core_pane(core, pane);
     if (p == nullptr || p->nwords == 0) {
@@ -838,7 +845,8 @@ static bool set_pane_rerun(const struct sessions_core *core, uint32_t pane) {
     if (sessions_options_get_item(core, place, STR("@session-set-shell"), nullptr) != nullptr) {
         return false;
     }
-    return !set_pane_resumable(core, p);
+    return sessions_options_get_item(core, place, STR("@session-set-rerun"), nullptr) != nullptr ||
+           !set_pane_resumable(core, p);
 }
 
 // ss_pane_command: what a pane runs: what its last look at the process table found, or before that
@@ -947,13 +955,16 @@ static void set_window_marks(const struct sessions_core *core, uint32_t tab, str
     }
 }
 
-// cmd_stringify_argv: a pane's words as one line, each quoted where it needs to be.
-static void set_stringify(struct allocator *a, const struct sessions_pane *p, struct buf *out) {
+// cmd_stringify_argv: a pane's words as one line, each quoted where it needs to be. An app of the
+// world's is named alone, without the file of the build that ran it, which the next one isn't.
+static void set_stringify(const struct sessions_core *core, const struct sessions_pane *p, struct buf *out) {
+    struct allocator *a = core->a;
+    size_t skip = p->nwords > 1 && set_pane_runs_world(core, p, false) ? 1 : 0;
     str *words = ALLOC(a, str, p->nwords);
-    for (size_t i = 0; i < p->nwords; i++) {
-        words[i] = buf_str(&p->words[i]);
+    for (size_t i = skip; i < p->nwords; i++) {
+        words[set_minus(i, skip)] = buf_str(&p->words[i]);
     }
-    lang_words_join(words, p->nwords, out);
+    lang_words_join(words, set_minus(p->nwords, skip), out);
     ALLOC_DROP(a, words, p->nwords);
 }
 
@@ -1050,7 +1061,7 @@ static bool set_window_line(struct sessions_core *core, uint32_t s, uint32_t idx
         set_field_buf(line, has_command, &command);
         if (set_pane_rerun(core, p)) {
             buf_clear(&v);
-            set_stringify(a, sessions_core_pane(core, p), &v);
+            set_stringify(core, sessions_core_pane(core, p), &v);
             set_field_str(line, buf_str(&v));
         } else {
             sessions_set_field(line, nullptr);
@@ -1187,10 +1198,11 @@ static void set_snapshot_text(const struct sessions_core *core, str sessions, in
 }
 
 // ss_take_earlier: before the first write, the snapshot an earlier server of this name left
-// becomes the previous set, archiving the one there. One that ended with its last session, that no
-// client ever showed, or left by a server that died in a silent restore, is archived instead, so
-// the set before it stays offered. An upgraded server keeps its start time, so its own snapshot
-// stays and the session its client showed carries over.
+// becomes the previous set. One that ended with its last session, that no client ever showed, or
+// left by a server that died in a silent restore, is archived instead, and so is any while a
+// previous set is there that nobody has taken or turned down (a second crash): that one stays offered.
+// An upgraded server keeps its start time, so its own snapshot stays and the session its client
+// showed carries over.
 static void set_take_earlier(struct sessions_core *core, str dir) {
     struct allocator *a = core->a;
     struct sessions_set_state *st = set_state(core);
@@ -1218,17 +1230,19 @@ static void set_take_earlier(struct sessions_core *core, str dir) {
         struct buf previous;
         buf_init(&previous, a);
         set_snapshot_path(core, dir, STR("-previous"), &previous);
-        if (set_read_file(buf_str(&previous), &data)) {
-            struct sessions_set_snap old;
-            bool has_old = set_read_snap(a, buf_str(&previous), &old);
-            set_archive(core, dir, buf_str(&previous), has_old ? &old : nullptr);
-            if (has_old) {
-                sessions_set_snap_drop(&old);
+        struct sessions_set_snap old;
+        if (set_read_snap(a, buf_str(&previous), &old)) {
+            // Neither taken nor turned down yet: it stays the offer.
+            set_archive(core, dir, buf_str(&path), &snap);
+            sessions_set_snap_drop(&old);
+        } else {
+            if (set_read_file(buf_str(&previous), &data)) {
+                set_archive(core, dir, buf_str(&previous), nullptr);
             }
-        }
-        struct error err;
-        if (platform_file_rename(buf_str(&path), buf_str(&previous), &err) != status_ok) {
-            sessions_log_debug("session-set: can't set aside %.*s", (int)path.len, path.ptr);
+            struct error err;
+            if (platform_file_rename(buf_str(&path), buf_str(&previous), &err) != status_ok) {
+                sessions_log_debug("session-set: can't set aside %.*s", (int)path.len, path.ptr);
+            }
         }
         buf_drop(&previous);
     }
@@ -3409,25 +3423,12 @@ void sessions_restore_set_offer_try(struct sessions_core *core) {
         buf_clear(&st->show);
     }
 
-    // A server that took over a running one offers nothing new: only the offer the old one was
-    // showing, on the same client.
-    if (st->upgraded) {
-        if (!st->has_offer_carried) {
-            buf_drop(&dir);
-            return;
-        }
-        if (!set_client_named(core, buf_str(&st->offer_carried), &c)) {
-            st->has_offer_carried = false;
-            buf_clear(&st->offer_carried);
-            buf_drop(&dir);
-            return;
-        }
-        const struct sessions_client *cl = sessions_core_client(core, c);
-        if (!set_client_can_show(cl)) {
-            buf_drop(&dir);
-            return;
-        }
-        has_c = true;
+    // The offer the old build was showing goes back to the same client, if that client came across;
+    // the world's window opens anew with each build, so then it is the first that can show it.
+    uint32_t carried;
+    if (st->has_offer_carried && set_client_named(core, buf_str(&st->offer_carried), &carried)) {
+        c = carried;
+        has_c = set_client_can_show(sessions_core_client(core, c));
     }
 
     struct buf previous;

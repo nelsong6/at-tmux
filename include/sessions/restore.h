@@ -376,8 +376,8 @@ struct sessions_set_state {
     bool has_wait_dismissed;
     bool has_offer_client;
     bool offer_pending;
-    // This server took over a running one (upgrade-server): the world wasn't lost, so it offers the
-    // previous set only where the old one was showing the offer.
+    // This server took over a running one (upgrade-server): the world wasn't lost, so it rebuilds
+    // nothing unasked.
     bool upgraded;
     bool has_offer_carried;
     bool has_reopen_select;

@@ -3666,7 +3666,9 @@ Any other pane started with a command runs that command again, unless the pane
 is dead, it or its window has the option
 .Ic @session-set-shell
 (set by a launcher whose command should not repeat), or its program is one of
-those resume options with no session to resume.
+those resume options with no session to resume, unless the pane has the option
+.Ic @session-set-rerun
+(set by a program whose command is safe to run again).
 The rest are shells, as is a pane whose program can't start, which the message
 log and attached clients are told.
 If a rerun program in a window's first pane fails, the pane stays, showing why
