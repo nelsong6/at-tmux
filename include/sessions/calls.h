@@ -134,7 +134,7 @@ struct sessions_call_tab {
 };
 STATUS enum status sessions_call_tab_new(struct sessions_door_line *line, const struct sessions_call_tab *how,
                                          uint32_t *tab, uint32_t *pane, struct sessions_call_error *err);
-// The system session made whole (session system's work): failed with why, and when the world has none.
+// The system session made whole (the registry's system_session): failed with why, and when the world has none.
 STATUS enum status sessions_call_system_session(struct sessions_door_line *line, struct sessions_call_error *err);
 // text on the status line of client ("": the best one) for delay ms (0: until a key, -1: display-time), as the
 // world says things; with no client, in the message log.

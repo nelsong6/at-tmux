@@ -1,5 +1,5 @@
 // Copy mode's commands (window-copy.c's window_copy_cmd_table and window_copy_command; the Rust's
-// ui/copy/commands.rs): what send-keys -X runs in copy or view mode, each with its flags and
+// ui/copy/commands.rs): what send-keys -X runs in copy mode, each with its flags and
 // argument count, and whether it clears the search marks.
 //
 // From tmux's window-copy.c:
@@ -1421,9 +1421,6 @@ static enum sessions_copy_outcome copy_cmd_search_forward_incremental(struct ses
 static enum sessions_copy_outcome copy_cmd_refresh_from_pane(struct sessions_copy_mode *c, struct sessions_core *core,
                                                              const struct copy_cmd_state *cs) {
     (void)cs;
-    if (c->viewmode) {
-        return SESSIONS_COPY_NOTHING;
-    }
     if (c->source == c->pane && sessions_native_ask_lines(core, c->pane)) {
         return SESSIONS_COPY_NOTHING; // they are taken when they come
     }

@@ -70,7 +70,6 @@ static enum sessions_cmd_result client_cmd_list(struct sessions_core *core, stru
         sessions_commands_list_one(core, item, &l, &ctx, &line, 1);
     }
     sessions_id_list_drop(core->a, &clients);
-    sessions_commands_list_end(item, &l);
     return SESSIONS_CMD_NORMAL;
 }
 

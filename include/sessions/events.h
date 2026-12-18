@@ -38,9 +38,6 @@ enum sessions_event_kind {
     // options_push_changes: the core's areas react to their options (options_seams.c).
     SESSIONS_EVENT_OPTION_APPLIED,
     SESSIONS_EVENT_ENVIRONMENT_CHANGED,
-    // config load is about to read a file (EVENT_CONFIG_SOURCING), and has read it.
-    SESSIONS_EVENT_CONFIG_SOURCING,
-    SESSIONS_EVENT_CONFIG_SOURCED,
     SESSIONS_EVENT_DEFAULTS,
     // What the server reads and runs once the defaults are set (EVENT_DEFAULTS_LATE): at start,
     // or for a build that took over a running one, once it has the old build's state.
@@ -118,10 +115,6 @@ struct sessions_event {
             bool has_value;
             str value;
         } environment_changed;
-        // CONFIG_SOURCING and CONFIG_SOURCED.
-        struct {
-            str path;
-        } config;
         struct {
             str name;
             bool has_client;

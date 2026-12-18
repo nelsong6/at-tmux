@@ -822,15 +822,10 @@ static void popup_resize(struct sessions_core *core, uint32_t client, void *data
     popup_follow_resize(core, pd, tsx, tsy);
 }
 
-// A tool's popup is answered as it closes, with its program's exit, and a command-line client without a session exits with its status
-// (answer_popup_closed, the client's retval).
+// A command-line client without a session exits with its popup's status (the client's retval).
 static void popup_answer_closed(struct sessions_core *core, uint64_t item, int32_t status) {
     struct sessions_item *it = sessions_queue_find(core, item);
-    if (it == nullptr) {
-        return;
-    }
-    sessions_item_answer(it, sessions_answer_popup(core->a, status, STR("")));
-    if (it->has_client) {
+    if (it != nullptr && it->has_client) {
         struct sessions_client *c = sessions_core_client(core, it->client);
         if (c != nullptr && !c->has_session) {
             c->retval = status;
@@ -855,7 +850,6 @@ static void popup_free(struct sessions_core *core, uint32_t client, void *data) 
     popup_callback_drop(pd->a, &pd->cb);
     if (pd->has_item) {
         pd->has_item = false;
-        // A tool's popup is answered as it closes, with its status.
         popup_answer_closed(core, pd->item, pd->status);
         sessions_queue_continue(core, pd->item);
     }

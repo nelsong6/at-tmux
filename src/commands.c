@@ -82,7 +82,7 @@ enum status sessions_commands_register_s7b(struct sessions_registry *r, struct e
     if (commands_register_list(r, sessions_cmd_menu_entries, sessions_cmd_menu_entries_count, err) != status_ok) {
         return status_failed;
     }
-    return sessions_registry_command(r, str_from(sessions_cmd_palette_open.piece), &sessions_cmd_palette_open, err);
+    return status_ok;
 }
 
 static const struct sessions_command_entry *const commands_s7c_entries[] = {
@@ -107,8 +107,6 @@ enum status sessions_commands_register_s7c(struct sessions_registry *r, struct e
 enum status sessions_commands_register(struct sessions_registry *r, struct error *err) {
     // ix takes verbs from several pieces (kb ordos-command-names).
     sessions_registry_share_noun(r, STR("ix"));
-    // roles adds `session system` (make-system-session) under sessions' noun (ORD-23).
-    sessions_registry_allow_noun(r, STR("session"), STR("roles"));
     if (sessions_commands_register_s7a(r, err) != status_ok) {
         return status_failed;
     }
@@ -395,10 +393,8 @@ void sessions_commands_expand_from_target(const struct sessions_core *core, cons
 
 void sessions_commands_list_start(const struct sessions_core *core, const struct sessions_item *item,
                                   const struct lang_list *r, const char *template, struct sessions_commands_list *l) {
+    (void)core, (void)item;
     *l = (struct sessions_commands_list){.r = r, .template = r->has_format ? r->format : str_from(template)};
-    if (sessions_item_answer_wanted(item)) {
-        l->records = sessions_answer_records(core->a);
-    }
 }
 
 void sessions_commands_list_one(const struct sessions_core *core, struct sessions_item *item,
@@ -415,20 +411,9 @@ void sessions_commands_list_one(const struct sessions_core *core, struct session
             return;
         }
     }
-    if (l->records != nullptr) {
-        sessions_answer_add_record(core->a, l->records, sessions_commands_record(core, ctx, &l->r->fields));
-    } else {
-        sessions_commands_expand(core, ctx, extra, nextra, l->template, false, false, &text);
-        sessions_item_print(item, buf_str(&text));
-    }
+    sessions_commands_expand(core, ctx, extra, nextra, l->template, false, false, &text);
+    sessions_item_print(item, buf_str(&text));
     buf_drop(&text);
-}
-
-void sessions_commands_list_end(struct sessions_item *item, struct sessions_commands_list *l) {
-    if (l->records != nullptr) {
-        sessions_item_answer(item, l->records);
-        l->records = nullptr;
-    }
 }
 
 enum sessions_cmd_result sessions_commands_wrong(struct sessions_item *item) {

@@ -365,11 +365,10 @@ enum sessions_cmd_result sessions_commands_option_set(struct sessions_core *core
 
 // --- option show, hook show -----------------------------------------------------------------------
 
-// Where the shown options go: printed for a person, or typed for a tool's answer.
+// Where the shown options go: printed.
 struct option_cmd_shown {
     struct sessions_item *item;
     const struct sessions_option_show_args *args;
-    struct lang_answer *typed;
 };
 
 static bool option_cmd_is_string(const struct sessions_option_item *o) {
@@ -383,7 +382,7 @@ static void option_cmd_print(struct option_cmd_shown *out, const struct sessions
     if (idx == nullptr && o->value.kind == SESSIONS_VALUE_ARRAY && sessions_option_item_is_array(o)) {
         size_t n = vt_map_count(&o->value.array);
         if (n == 0) {
-            if (!out->args->value_only && out->typed == nullptr) {
+            if (!out->args->value_only) {
                 struct buf line;
                 buf_init(&line, a);
                 buf_put(&line, buf_str(&o->name));
@@ -408,24 +407,6 @@ static void option_cmd_print(struct option_cmd_shown *out, const struct sessions
         buf_format(&name, "[%" PRIu32 "]", *idx);
     }
 
-    // A tool's answer is each option, typed (answer_add_option's typing).
-    if (out->typed != nullptr) {
-        enum sessions_option_type kind = o->table == nullptr ? SESSIONS_OPTION_STRING : o->table->kind;
-        bool plain = o->value.kind == SESSIONS_VALUE_NUMBER && !sessions_option_item_is_array(o);
-        if (plain && kind == SESSIONS_OPTION_NUMBER) {
-            sessions_answer_add_option_number(a, out->typed, buf_str(&name), o->value.number, parent);
-        } else if (plain && kind == SESSIONS_OPTION_FLAG) {
-            sessions_answer_add_option_flag(a, out->typed, buf_str(&name), o->value.number != 0, parent);
-        } else {
-            struct buf text;
-            buf_init(&text, a);
-            sessions_options_to_string(&text, o, idx, true);
-            sessions_answer_add_option_text(a, out->typed, buf_str(&name), buf_str(&text), parent);
-            buf_drop(&text);
-        }
-        buf_drop(&name);
-        return;
-    }
     struct buf value;
     struct buf line;
     buf_init(&value, a);
@@ -562,14 +543,7 @@ enum sessions_cmd_result sessions_commands_option_show(const struct sessions_cor
                                                        enum sessions_options_of of,
                                                        const struct sessions_option_show_args *args) {
     struct option_cmd_shown out = {.item = item, .args = args};
-    if (sessions_item_answer_wanted(item)) {
-        out.typed = sessions_answer_options(core->a);
-    }
-    enum sessions_cmd_result result = option_cmd_show_into(core, &out, of);
-    if (out.typed != nullptr) {
-        sessions_item_answer(item, out.typed);
-    }
-    return result;
+    return option_cmd_show_into(core, &out, of);
 }
 
 // --- The entries ------------------------------------------------------------------------------------

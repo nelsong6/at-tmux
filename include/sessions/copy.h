@@ -1,9 +1,9 @@
-// Copy mode and view mode (window-copy.c; the Rust's ui/copy): a pane's history shown as text the
-// person moves through, searches and selects, and the output a command prints into a pane (view
-// mode).
+// Copy mode (window-copy.c; the Rust's ui/copy): a pane's history shown as text the person moves
+// through, searches and selects. tmux's view mode, a command's output printed over a pane, is gone:
+// nothing is printed over a tab (kb ix-is-functions-commands-only-in-the-shell).
 //
 // The mode keeps its own copy of what it shows (backing): the pane's screen as it was when the mode
-// started (copy mode), or the lines written into it (view mode). screen is what the pane shows
+// started. screen is what the pane shows
 // meanwhile: the visible part of backing with the search matches, the mark and the position
 // indicator drawn in, the selection on it for the drawers to paint.
 //
@@ -41,12 +41,6 @@ struct sessions_mouse;
 #define SESSIONS_COPY_SEARCH_MAX_LINE 2000
 // How often a drag held at the top or bottom edge scrolls (WINDOW_COPY_DRAG_REPEAT_TIME), in ms.
 #define SESSIONS_COPY_DRAG_REPEAT_MS 50
-
-// The two modes sharing this code (window_copy_mode, window_view_mode).
-enum sessions_copy_kind : uint8_t {
-    SESSIONS_COPY_KIND_COPY,
-    SESSIONS_COPY_KIND_VIEW,
-};
 
 // mode-keys (MODEKEY_EMACS, MODEKEY_VI), by the option's number.
 enum sessions_mode_keys : uint8_t {
@@ -100,11 +94,10 @@ enum sessions_copy_outcome : uint8_t {
     SESSIONS_COPY_CANCEL,
 };
 
-// Copy or view mode over a pane (struct window_copy_mode_data with its window_mode_entry).
+// Copy mode over a pane (struct window_copy_mode_data with its window_mode_entry).
 // Everything it holds is from a.
 struct sessions_copy_mode {
     struct allocator *a;
-    enum sessions_copy_kind kind;
     // The pane it is over (wme->wp) and the pane whose screen it copied (wme->swp).
     uint32_t pane;
     uint32_t source;
@@ -115,10 +108,7 @@ struct sessions_copy_mode {
     struct vt_screen screen;
     // What the mode shows from.
     struct vt_screen backing;
-    // View mode: a line has been written, so the next starts on a new one.
-    bool backing_written;
 
-    bool viewmode;
     // The lines its pane's app keeps were asked for as the mode started, and haven't come; and a page up
     // was, which waits for them.
     bool awaits_lines;
@@ -206,8 +196,6 @@ struct sessions_copy_mode {
 // indicator. A source other than the pane itself is trimmed of its empty last lines. From core->a.
 struct sessions_copy_mode *sessions_copy_init_copy(const struct sessions_core *core, uint32_t pane, uint32_t source,
                                                    bool scroll_exit, bool hide_position);
-// View mode over pane (window_copy_view_init): empty, unlimited history.
-struct sessions_copy_mode *sessions_copy_init_view(const struct sessions_core *core, uint32_t pane);
 // A mode's data freed.
 void sessions_copy_free(struct sessions_copy_mode *c);
 // A pane's mode entry for the data (taken).
@@ -215,7 +203,7 @@ struct sessions_mode *sessions_copy_mode_entry(struct allocator *a, struct sessi
 // window_copy_mode over pane, its text from source, as a mode entry for sessions_pane_set_mode.
 struct sessions_mode *sessions_copy_mode_new(const struct sessions_core *core, uint32_t pane, uint32_t source,
                                              bool scroll_exit, bool hide_position);
-// The pane's current mode if it is copy or view mode, else nullptr.
+// The pane's current mode if it is copy mode, else nullptr.
 const struct sessions_copy_mode *sessions_copy_of(const struct sessions_core *core, uint32_t pane);
 
 // --- What other areas call -----------------------------------------------------------------------
@@ -233,7 +221,7 @@ void sessions_copy_start_drag(struct sessions_core *core, const uint32_t *client
 void sessions_copy_drag_update(struct sessions_core *core, uint32_t client, const struct sessions_mouse *m);
 void sessions_copy_drag_release(struct sessions_core *core, uint32_t client, const struct sessions_mouse *m);
 // A count for the mode's next command (wme->prefix, send-keys -N with no keys): false if the pane
-// isn't in copy or view mode.
+// isn't in copy mode.
 bool sessions_copy_set_prefix(struct sessions_core *core, uint32_t pane, uint32_t n);
 // Every command copy mode takes, for completion and checks.
 size_t sessions_copy_command_count(void);
@@ -241,13 +229,14 @@ str sessions_copy_command_name(size_t i);
 
 // --- The hand-over (window-copy.c's HAVE_SERVER_UPGRADE part) ------------------------------------
 
-// A copy or view mode on its way across (struct window_copy_upgrade).
+// A copy mode on its way across (struct window_copy_upgrade).
 struct sessions_copy_pending;
 // Whether the hand-over can carry the pane as it is (window_copy_upgrade_carries): no mode, or copy
-// or view mode alone over its own pane.
+// mode alone over its own pane.
 bool sessions_copy_upgrade_carries(const struct sessions_core *core, uint32_t pane);
 // Writes the pane's mode (window_copy_upgrade_save): a u32 saying whether there is one, then its
-// fields and its backing grid as one object.
+// fields and its backing grid as one object. The first field was view mode's flag: written 0, and
+// read and passed over, so a move from a build that had view mode reads the same format.
 void sessions_copy_upgrade_save(const struct sessions_core *core, struct buf *w, uint32_t pane);
 // Reads what sessions_copy_upgrade_save wrote (window_copy_upgrade_read): *out nullptr if it had
 // no mode. False leaves the reader's error set.
@@ -277,7 +266,7 @@ const struct sessions_copy_command *sessions_copy_command_find(str name);
 enum sessions_copy_outcome sessions_copy_run_command(struct sessions_copy_mode *c, struct sessions_core *core,
                                                      const struct sessions_copy_command *command,
                                                      const struct sessions_mode_command *cmd);
-// A key in copy or view mode (kb ix-is-functions-commands-only-in-the-shell): the command run in
+// A key in copy mode (kb ix-is-functions-commands-only-in-the-shell): the command run in
 // the pane's mode, drawn after, the mode left if it cancels. False when the pane is in neither.
 bool sessions_copy_call(struct sessions_core *core, uint32_t pane, const struct sessions_copy_command *command,
                         const struct sessions_mode_command *cmd);

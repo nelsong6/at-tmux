@@ -1,5 +1,5 @@
-// Typed answers (the fork's answer.c and server-tool.c's builders): what a command gives a tool that
-// asked, and the picker program's rows and pick.
+// What calls give back (the fork's answer.c and server-tool.c's builders): a pane's captured lines, a value and a
+// record of the format's fields, and the picker program's rows and pick.
 #include "sessions/answer.h"
 
 #include <inttypes.h>
@@ -7,12 +7,6 @@
 #include "sessions/core.h"
 #include "sessions/session.h"
 #include "sessions/tab.h"
-
-struct lang_answer *sessions_answer_done(struct allocator *a) {
-    struct lang_answer *answer = lang_new(a, &lang_answer_desc);
-    lang_answer_set_done(answer, lang_new(a, &lang_done_desc));
-    return answer;
-}
 
 static struct lang_pane_id *answer_pane_id(struct allocator *a, uint32_t id) {
     struct lang_pane_id *p = lang_new(a, &lang_pane_id_desc);
@@ -32,51 +26,6 @@ static struct lang_session_id *answer_session_id(struct allocator *a, uint32_t i
     return s;
 }
 
-struct lang_answer *sessions_answer_new_pane(struct allocator *a, uint32_t pane) {
-    struct lang_answer *answer = lang_new(a, &lang_answer_desc);
-    struct lang_new_pane_answer *n = lang_new(a, &lang_new_pane_answer_desc);
-    n->pane = answer_pane_id(a, pane);
-    lang_answer_set_new_pane(answer, n);
-    return answer;
-}
-
-struct lang_answer *sessions_answer_tab_new(struct allocator *a, const struct sessions_core *core, uint32_t tab,
-                                            uint32_t index, const uint32_t *pane) {
-    struct lang_answer *answer = lang_new(a, &lang_answer_desc);
-    struct lang_tab_new_answer *n = lang_new(a, &lang_tab_new_answer_desc);
-    n->tab = answer_tab_id(a, tab);
-    n->index = index;
-    if (pane != nullptr) {
-        n->pane = answer_pane_id(a, *pane);
-    } else {
-        const struct sessions_tab *t = sessions_core_tab(core, tab);
-        if (t != nullptr && t->has_active) {
-            n->pane = answer_pane_id(a, t->active);
-        }
-    }
-    lang_answer_set_tab_new(answer, n);
-    return answer;
-}
-
-struct lang_answer *sessions_answer_session_new(struct allocator *a, const struct sessions_core *core,
-                                                uint32_t session) {
-    struct lang_answer *answer = lang_new(a, &lang_answer_desc);
-    struct lang_session_new_answer *n = lang_new(a, &lang_session_new_answer_desc);
-    n->session = answer_session_id(a, session);
-    const struct sessions_session *s = sessions_core_session(core, session);
-    const struct sessions_winlink *wl =
-        s != nullptr && s->has_current ? sessions_session_winlink(s, s->current) : nullptr;
-    if (wl != nullptr) {
-        n->tab = answer_tab_id(a, wl->tab);
-        const struct sessions_tab *t = sessions_core_tab(core, wl->tab);
-        if (t != nullptr && t->has_active) {
-            n->pane = answer_pane_id(a, t->active);
-        }
-    }
-    lang_answer_set_session_new(answer, n);
-    return answer;
-}
-
 struct lang_answer *sessions_answer_captured(struct allocator *a, str text) {
     struct lang_answer *answer = lang_new(a, &lang_answer_desc);
     struct lang_captured *c = lang_new(a, &lang_captured_desc);
@@ -94,97 +43,6 @@ struct lang_answer *sessions_answer_captured(struct allocator *a, str text) {
         }
     }
     lang_answer_set_captured(answer, c);
-    return answer;
-}
-
-struct lang_answer *sessions_answer_popup(struct allocator *a, int32_t exit, str output) {
-    struct lang_answer *answer = lang_new(a, &lang_answer_desc);
-    struct lang_popup_answer *p = lang_new(a, &lang_popup_answer_desc);
-    p->exit = exit;
-    p->output = lang_str_copy(a, output);
-    lang_answer_set_popup(answer, p);
-    return answer;
-}
-
-struct lang_answer *sessions_answer_picked(struct allocator *a, const uint32_t *row, str text, bool withdrawn) {
-    struct lang_answer *answer = lang_new(a, &lang_answer_desc);
-    struct lang_picker_answer *p = lang_new(a, &lang_picker_answer_desc);
-    p->text = lang_str_copy(a, text);
-    p->withdrawn = withdrawn;
-    if (row != nullptr) {
-        p->result_case = lang_picker_answer_is_row;
-        p->result.row = *row;
-    } else {
-        p->result_case = lang_picker_answer_is_cancelled;
-        p->result.cancelled = lang_new(a, &lang_done_desc);
-    }
-    lang_answer_set_picker(answer, p);
-    return answer;
-}
-
-struct lang_answer *sessions_answer_options(struct allocator *a) {
-    struct lang_answer *answer = lang_new(a, &lang_answer_desc);
-    lang_answer_set_options(answer, lang_new(a, &lang_options_desc));
-    return answer;
-}
-
-static struct lang_value *answer_option_add(struct allocator *a, struct lang_answer *answer, str name, bool inherited) {
-    struct lang_option_value *o = lang_list_push(a, &lang_option_value_desc, &lang_answer_get_options(answer)->options);
-    o->name = lang_str_copy(a, name);
-    o->inherited = inherited;
-    o->value = lang_new(a, &lang_value_desc);
-    return o->value;
-}
-
-void sessions_answer_add_option_number(struct allocator *a, struct lang_answer *answer, str name, int64_t number,
-                                       bool inherited) {
-    lang_value_set_number(answer_option_add(a, answer, name, inherited), number);
-}
-
-void sessions_answer_add_option_flag(struct allocator *a, struct lang_answer *answer, str name, bool flag,
-                                     bool inherited) {
-    lang_value_set_flag(answer_option_add(a, answer, name, inherited), flag);
-}
-
-void sessions_answer_add_option_text(struct allocator *a, struct lang_answer *answer, str name, str text,
-                                     bool inherited) {
-    lang_value_set_text(answer_option_add(a, answer, name, inherited), lang_str_copy(a, text));
-}
-
-struct lang_answer *sessions_answer_environment(struct allocator *a) {
-    struct lang_answer *answer = lang_new(a, &lang_answer_desc);
-    lang_answer_set_environment(answer, lang_new(a, &lang_environment_desc));
-    return answer;
-}
-
-void sessions_answer_add_variable(struct allocator *a, struct lang_answer *answer, str name, const str *value,
-                                  bool hidden) {
-    struct lang_environment_variable *v =
-        lang_list_push(a, &lang_environment_variable_desc, &lang_answer_get_environment(answer)->variables);
-    v->name = lang_str_copy(a, name);
-    v->has_value = value != nullptr;
-    if (value != nullptr) {
-        v->value = lang_str_copy(a, *value);
-    }
-    v->hidden = hidden;
-}
-
-struct lang_answer *sessions_answer_records(struct allocator *a) {
-    struct lang_answer *answer = lang_new(a, &lang_answer_desc);
-    lang_answer_set_records(answer, lang_new(a, &lang_records_desc));
-    return answer;
-}
-
-void sessions_answer_add_record(struct allocator *a, struct lang_answer *answer, struct lang_record *record) {
-    struct lang_record *r = lang_list_push(a, &lang_record_desc, &lang_answer_get_records(answer)->records);
-    *r = *record;
-    *record = (struct lang_record){0};
-    lang_free(a, &lang_record_desc, record);
-}
-
-struct lang_answer *sessions_answer_record(struct allocator *a, struct lang_record *record) {
-    struct lang_answer *answer = lang_new(a, &lang_answer_desc);
-    lang_answer_set_record(answer, record);
     return answer;
 }
 

@@ -1,6 +1,6 @@
-// palette open: the main menu's `tmux` folder (fzt-automate grafts it in), its rows for a picker (fzt -tiered) in a
-// menu drawn in a tab of its own (menus.h): the world's own functions, which the aliases were, and the root and
-// prefix tables' bindings that call one. A row's pick calls its function as the menu closes, for the tab the menu was
+// The main menu's `tmux` folder (fzt-automate grafts it in), opened by a call (sessions_palette_open), never a
+// command: its rows for a picker (fzt -tiered) in a menu drawn in a tab of its own (menus.h): the world's own
+// functions, which the aliases were, and the root and prefix tables' bindings that call one. A row's pick calls its function as the menu closes, for the tab the menu was
 // opened from, with nothing queued or printed (kb ix-is-functions-commands-only-in-the-shell). A function that opens a
 // menu (reorder's places, the sessions to send a tab to) is a folder of that menu's entries.
 //
@@ -526,37 +526,3 @@ STATUS enum status sessions_palette_open(struct sessions_core *core, uint32_t cl
     buf_drop(&cwd);
     return st;
 }
-
-static enum sessions_cmd_result palette_cmd_open(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_palette_open *r = lang_request_get_palette_open(item->request);
-    if (r == nullptr) {
-        return sessions_commands_wrong(item);
-    }
-    struct sessions_found target;
-    if (!sessions_commands_find(core, item, r->target, SESSIONS_TARGET_PANE, 0, &target)) {
-        return SESSIONS_CMD_ERROR;
-    }
-    bool has_tc;
-    uint32_t tc;
-    if (!sessions_commands_target_client(core, item, r->client, false, &has_tc, &tc) || !has_tc ||
-        !target.has_session) {
-        return SESSIONS_CMD_ERROR;
-    }
-    struct error err;
-    if (sessions_palette_open(core, tc, &target, r->argv.items, r->argv.len, &err) != status_ok) {
-        sessions_item_error(item, error_text(&err));
-        return SESSIONS_CMD_ERROR;
-    }
-    return SESSIONS_CMD_NORMAL;
-}
-
-const struct sessions_command_entry sessions_cmd_palette_open = {
-    .piece = "sessions",
-    .noun = "palette",
-    .verb = "open",
-    .old_name = "display-palette",
-    .usage = "[-c target-client] [-t target-pane] program [argument ...]",
-    .target = SESSIONS_TARGET_PANE,
-    .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = palette_cmd_open,
-};

@@ -795,9 +795,6 @@ enum sessions_pane_mode sessions_pane_mode(const struct sessions_core *core, uin
     if (str_eq(name, STR("copy-mode"))) {
         return SESSIONS_PANE_MODE_COPY;
     }
-    if (str_eq(name, STR("view-mode"))) {
-        return SESSIONS_PANE_MODE_VIEW;
-    }
     return SESSIONS_PANE_MODE_NONE;
 }
 

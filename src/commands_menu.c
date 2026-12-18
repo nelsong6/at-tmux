@@ -779,29 +779,11 @@ static void menu_cmd_picked_drop(struct allocator *a, void *data) {
     ALLOC_DROP(a, p, 1);
 }
 
-// The picker closed: a tool's picker is answered with the pick, typed (the menu's own, else
-// read from its output), and a command-line client is printed its output.
+// The picker closed: a command-line client is printed its output.
 static void menu_cmd_picker_closed(struct sessions_core *core, int32_t status, const struct lang_picker_answer *pick,
                                    str out, void *data) {
+    (void)pick;
     struct menu_cmd_picked *p = data;
-    struct sessions_item *item = sessions_queue_find(core, p->item);
-    if (item != nullptr) {
-        uint32_t row = 0;
-        struct buf text;
-        buf_init(&text, core->a);
-        bool picked;
-        if (pick != nullptr) {
-            const uint32_t *r = lang_picker_answer_get_row(pick);
-            picked = status == 0 && r != nullptr;
-            row = r != nullptr ? *r : 0;
-            buf_put(&text, pick->text);
-        } else {
-            picked = sessions_answer_picker_output(status, out, &row, &text);
-        }
-        sessions_item_answer(item, sessions_answer_picked(core->a, picked ? &row : nullptr, buf_str(&text),
-                                                          pick != nullptr && pick->withdrawn));
-        buf_drop(&text);
-    }
     if (p->has_c) {
         const struct sessions_client *c = sessions_core_client(core, p->c);
         bool alive = c != nullptr && (c->flags & SESSIONS_CLIENT_DEAD) == 0;

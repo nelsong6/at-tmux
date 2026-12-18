@@ -106,8 +106,6 @@ struct sessions_registry_handler_menu {
     struct sessions_menu *(*build)(const struct sessions_core *core);
 };
 
-// Whether a piece composes over a file config load reads.
-typedef bool sessions_registry_composes_over(const struct sessions_core *core, str path);
 // A pane program's APC message: true if the piece took it.
 typedef bool sessions_registry_pane_message(struct sessions_core *core, uint32_t pane, str message);
 // A child's exit, before the core handles it: true if the piece took it.
@@ -196,9 +194,6 @@ struct sessions_registry {
     // The world's built-in key bindings (bound at start, as defaults). Their actions are the
     // registry's.
     SESSIONS_REGISTRY_LIST(struct sessions_default_binding) default_bindings;
-    // Whether a piece composes over a file config load reads (roles' program table over
-    // programs.conf): asked before ConfigSourcing.
-    SESSIONS_REGISTRY_LIST(sessions_registry_composes_over *) composes_over;
     SESSIONS_REGISTRY_LIST(struct sessions_registry_format) formats;
     SESSIONS_REGISTRY_LIST(struct sessions_handler) handlers;
     // The move's parts and the popup provider are the pieces' own: the registry borrows them.
@@ -245,8 +240,7 @@ struct sessions_registry {
     // Asked before the core handles a child's exit (EVENT_CHILD_EXITING): true means the piece
     // took it and the core does nothing more.
     SESSIONS_REGISTRY_LIST(sessions_registry_child_exiting *) child_exiting;
-    // Nouns another piece may add a verb under (registry_noun_also): `session` takes roles'
-    // `session system`.
+    // Nouns another piece may add a verb under (registry_noun_also): `role` takes sessions' verbs.
     SESSIONS_REGISTRY_LIST(struct sessions_registry_noun) noun_also;
     // The menu a handler opens, by handler name.
     SESSIONS_REGISTRY_LIST(struct sessions_registry_handler_menu) handler_menus;

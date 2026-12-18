@@ -226,9 +226,7 @@ static enum sessions_cmd_result outside_processes(struct sessions_core *core, st
         sessions_item_print(item, buf_str(&line));
     }
     buf_drop(&line);
-    struct lang_answer *answer = lang_new(a, &lang_answer_desc);
-    lang_answer_set_processes(answer, m);
-    sessions_item_answer(item, answer);
+    lang_free(a, &lang_processes_desc, m);
     return SESSIONS_CMD_NORMAL;
 #else
     (void)core;
@@ -240,7 +238,6 @@ static enum sessions_cmd_result outside_processes(struct sessions_core *core, st
 static enum sessions_cmd_result outside_usage(struct sessions_core *core, struct sessions_item *item) {
 #ifdef _WIN32
     struct allocator *a = core->a;
-    struct lang_usages *m = lang_new(a, &lang_usages_desc);
     struct platform_world_usage *list = nullptr;
     size_t count = 0;
     platform_jobs_usages(a, &list, &count);
@@ -263,17 +260,6 @@ static enum sessions_cmd_result outside_usage(struct sessions_core *core, struct
                    (int)shown.len, shown.ptr, wu->owner, wu->cpu_ms, wu->memory / 1024, wu->peak / 1024, wu->running,
                    wu->started);
         sessions_item_print(item, buf_str(&line));
-
-        struct lang_usage *u = lang_list_push(a, &lang_usage_desc, &m->usages);
-        u->role = lang_str_copy(a, buf_str(&role));
-        u->has_pane = pane != 0;
-        u->pane = pane != 0 ? pane - 1 : 0;
-        u->pid = wu->owner;
-        u->cpu_ms = wu->cpu_ms;
-        u->memory = wu->memory;
-        u->peak_memory = wu->peak;
-        u->running = wu->running;
-        u->started = wu->started;
     }
     buf_drop(&line);
     buf_drop(&role);
@@ -282,9 +268,6 @@ static enum sessions_cmd_result outside_usage(struct sessions_core *core, struct
         // platform_jobs_usages gives one even for none.
         ALLOC_DROP(a, list, count > 0 ? count : 1);
     }
-    struct lang_answer *answer = lang_new(a, &lang_answer_desc);
-    lang_answer_set_usages(answer, m);
-    sessions_item_answer(item, answer);
     return SESSIONS_CMD_NORMAL;
 #else
     (void)core;

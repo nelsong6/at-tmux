@@ -78,16 +78,6 @@ static enum sessions_cmd_result session_cmd_has(struct sessions_core *core, stru
                                                                                          : SESSIONS_CMD_ERROR;
 }
 
-// A tool's answer to a session new: the session, its current tab and pane (answer_new_session);
-// false if no tool asked.
-static bool session_cmd_answer_new(const struct sessions_core *core, struct sessions_item *item, uint32_t s) {
-    if (!sessions_item_answer_wanted(item)) {
-        return false;
-    }
-    sessions_item_answer(item, sessions_answer_session_new(core->a, core, s));
-    return true;
-}
-
 enum status sessions_session_size_flag(str value, bool has_client, uint32_t client, uint32_t dflt, const char *what,
                                        uint32_t *out, struct error *err) {
     if (str_eq(value, STR("-"))) {
@@ -529,8 +519,8 @@ static enum sessions_cmd_result session_cmd_new_with(struct sessions_core *core,
         session_cmd_new_take(core, sessions_commands_repeating(item), n, already_attached, s);
     }
 
-    // Print if asked; a tool's answer is the session.
-    if (!session_cmd_answer_new(core, item, s) && r->print) {
+    // Print if asked.
+    if (r->print) {
         str template = r->has_print_format ? r->print_format : STR(SESSION_CMD_NEW_TEMPLATE);
         struct sessions_found fs;
         sessions_find_from_session(core, s, &fs);
@@ -604,7 +594,6 @@ static enum sessions_cmd_result session_cmd_new(struct sessions_core *core, stru
         if (has_existing) {
             // A tool has no screen to attach: the session is its answer.
             if (n.has_c && session_cmd_is_tool(core, n.c)) {
-                session_cmd_answer_new(core, item, existing);
                 result = SESSIONS_CMD_NORMAL;
                 goto done;
             }
@@ -854,7 +843,6 @@ static enum sessions_cmd_result session_cmd_list(struct sessions_core *core, str
         sessions_commands_list_one(core, item, &l, &ctx, &line, 1);
     }
     sessions_id_list_drop(core->a, &sessions);
-    sessions_commands_list_end(item, &l);
     return SESSIONS_CMD_NORMAL;
 }
 

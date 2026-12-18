@@ -232,16 +232,13 @@ void sessions_commands_expand_from_target(const struct sessions_core *core, cons
 struct sessions_commands_list {
     const struct lang_list *r;
     str template;
-    struct lang_answer *records;
 };
 void sessions_commands_list_start(const struct sessions_core *core, const struct sessions_item *item,
                                   const struct lang_list *r, const char *template, struct sessions_commands_list *l);
-// One object: skipped when the filter is false, else printed with the template or a tool's record.
+// One object: skipped when the filter is false, else printed with the template.
 void sessions_commands_list_one(const struct sessions_core *core, struct sessions_item *item,
                                 struct sessions_commands_list *l, const struct sessions_format_context *ctx,
                                 const struct sessions_format_extra *extra, size_t nextra);
-// The end: a tool's records as its answer.
-void sessions_commands_list_end(struct sessions_item *item, struct sessions_commands_list *l);
 
 // --- tab new -W's waits -----------------------------------------------------------------------------
 
@@ -630,7 +627,7 @@ extern const struct sessions_command_entry sessions_cmd_outside_open;
 extern const struct sessions_command_entry *const sessions_cmd_outside_entries[];
 extern const size_t sessions_cmd_outside_entries_count;
 
-// --- palette open (commands_palette.c) -----------------------------------------------------------
+// --- The main menu's palette (commands_palette.c) ------------------------------------------------
 
 // What a row runs.
 enum sessions_palette_pick_kind {
@@ -677,8 +674,6 @@ bool sessions_palette_read_pick(str out, size_t count, size_t *id, struct buf *t
 // on client, with the palette's rows as its tmux folder; a pick calls its function for target's tab. Failed with why.
 STATUS enum status sessions_palette_open(struct sessions_core *core, uint32_t client, const struct sessions_found *target,
                                          const str *argv, size_t argc, struct error *err);
-
-extern const struct sessions_command_entry sessions_cmd_palette_open;
 
 // --- key (commands_key.c) ------------------------------------------------------------------------
 

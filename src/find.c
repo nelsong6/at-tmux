@@ -1064,11 +1064,10 @@ static bool find_marked_pane(const struct sessions_core *core, struct sessions_f
     return sessions_find_valid(core, out);
 }
 
-// A failure: given to the item unless quiet, the tool told when nothing was found; with CANFAIL
-// nothing found and no failure.
-STATUS [[gnu::format(printf, 6, 7)]] static enum status find_fail(struct sessions_item *item, uint32_t flags,
-                                                                  bool not_found, struct sessions_found *out,
-                                                                  struct error *err, const char *format, ...) {
+// A failure: given to the item unless quiet; with CANFAIL nothing found and no failure.
+STATUS [[gnu::format(printf, 5, 6)]] static enum status find_fail(struct sessions_item *item, uint32_t flags,
+                                                                  struct sessions_found *out, struct error *err,
+                                                                  const char *format, ...) {
     struct error why;
     va_list args;
     va_start(args, format);
@@ -1081,9 +1080,6 @@ STATUS [[gnu::format(printf, 6, 7)]] static enum status find_fail(struct session
         sessions_item_error(item, buf_str(&text));
     }
     buf_drop(&text);
-    if (not_found && sessions_item_answer_wanted(item)) {
-        sessions_item_not_found(item);
-    }
     if ((flags & SESSIONS_FIND_CANFAIL) != 0) {
         *out = (struct sessions_found){0};
         return status_ok;
@@ -1096,14 +1092,9 @@ enum status sessions_find_target(const struct sessions_core *core, struct sessio
                                  enum sessions_target_kind kind, uint32_t flags, struct sessions_found *out,
                                  struct error *err) {
     bool has_target = target != nullptr && target->len != 0;
-    // Can-fail implies quiet; but a target a tool names must exist: the tool is told it doesn't,
-    // by kind, not given the command's quiet fallback.
+    // Can-fail implies quiet.
     if ((flags & SESSIONS_FIND_CANFAIL) != 0) {
-        if (has_target && sessions_item_answer_wanted(item)) {
-            flags &= ~SESSIONS_FIND_CANFAIL;
-        } else {
-            flags |= SESSIONS_FIND_QUIET;
-        }
+        flags |= SESSIONS_FIND_QUIET;
     }
 
     struct find_state fs = find_clear(flags);
@@ -1123,7 +1114,7 @@ enum status sessions_find_target(const struct sessions_core *core, struct sessio
     } else if (find_from_nothing(core, flags, &from)) {
         current = find_of(&from, flags);
     } else {
-        return find_fail(item, flags, false, out, err, "no current target");
+        return find_fail(item, flags, out, err, "no current target");
     }
 
     if (!has_target) {
@@ -1160,7 +1151,7 @@ enum status sessions_find_target(const struct sessions_core *core, struct sessio
         if (item->has_client && sessions_find_inside_pane(core, item->client, &p) && find_from_pane(core, p, out)) {
             return status_ok;
         }
-        return find_fail(item, flags, true, out, err, "no caller pane");
+        return find_fail(item, flags, out, err, "no caller pane");
     }
     if (str_eq(t, STR("=")) || str_eq(t, STR("{mouse}"))) {
         struct sessions_mouse m =
@@ -1180,14 +1171,14 @@ enum status sessions_find_target(const struct sessions_core *core, struct sessio
             *out = found;
             return status_ok;
         }
-        return find_fail(item, flags, false, out, err, "no mouse target");
+        return find_fail(item, flags, out, err, "no mouse target");
     }
     if (str_eq(t, STR("~")) || str_eq(t, STR("{marked}"))) {
         if (has_marked) {
             *out = marked;
             return status_ok;
         }
-        return find_fail(item, flags, false, out, err, "no marked target");
+        return find_fail(item, flags, out, err, "no marked target");
     }
 
     // The parts: session:window.pane.
@@ -1272,7 +1263,7 @@ enum status sessions_find_target(const struct sessions_core *core, struct sessio
     }
 
     if (has_pane && (flags & SESSIONS_FIND_WINDOW_INDEX) != 0) {
-        return find_fail(item, flags, false, out, err, "can't specify pane here");
+        return find_fail(item, flags, out, err, "can't specify pane here");
     }
 
     if (has_session) {
@@ -1335,11 +1326,11 @@ enum status sessions_find_target(const struct sessions_core *core, struct sessio
     return status_ok;
 
 no_session:
-    return find_fail(item, flags, true, out, err, "can't find session: %.*s", (int)session.len, session.ptr);
+    return find_fail(item, flags, out, err, "can't find session: %.*s", (int)session.len, session.ptr);
 no_window:
-    return find_fail(item, flags, true, out, err, "can't find window: %.*s", (int)window.len, window.ptr);
+    return find_fail(item, flags, out, err, "can't find window: %.*s", (int)window.len, window.ptr);
 no_pane:
-    return find_fail(item, flags, true, out, err, "can't find pane: %.*s", (int)pane.len, pane.ptr);
+    return find_fail(item, flags, out, err, "can't find pane: %.*s", (int)pane.len, pane.ptr);
 }
 
 enum status sessions_find_resolve(const struct sessions_core *core, struct sessions_item *item,

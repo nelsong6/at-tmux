@@ -187,14 +187,9 @@ static bool pane_io_capture_history(const struct sessions_core *core, struct ses
     return true;
 }
 
-// Where the captured lines go: a tool's answer (unless they go to a buffer), the client's output,
-// or a paste buffer.
+// Where the captured lines go: the typed answer or the client's output, or a paste buffer.
 static enum sessions_cmd_result pane_io_capture_out(struct sessions_core *core, struct sessions_item *item,
                                                     const struct pane_io_capture *a, struct buf *buf) {
-    if (!a->has_buffer && sessions_item_answer_wanted(item)) {
-        sessions_item_answer(item, sessions_answer_captured(core->a, buf_str(buf)));
-        return SESSIONS_CMD_NORMAL;
-    }
     if (!a->has_buffer && a->print) {
         if (buf->len != 0 && buf->ptr[buf->len - 1] == '\n') {
             buf->len--;

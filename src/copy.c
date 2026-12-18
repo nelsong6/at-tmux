@@ -1,4 +1,4 @@
-// Copy mode and view mode (window-copy.c; the Rust's ui/copy/mod.rs, shim.rs and upgrade.rs): the
+// Copy mode (window-copy.c; the Rust's ui/copy/mod.rs, shim.rs and upgrade.rs): the
 // mode's data, starting and ending it, what other areas call, and the hand-over.
 //
 // From tmux's window-copy.c:
@@ -25,7 +25,6 @@
 #include "vt/wire.h"
 
 static const struct sessions_mode_ops copy_mode_ops;
-static const struct sessions_mode_ops copy_view_mode_ops;
 
 // --- Options -------------------------------------------------------------------------------------
 
@@ -136,7 +135,7 @@ static void copy_clone_screen(struct allocator *a, const struct vt_screen *src, 
 }
 
 // The fields every start shares (window_copy_common_init); takes backing.
-static struct sessions_copy_mode *copy_common(const struct sessions_core *core, enum sessions_copy_kind kind,
+static struct sessions_copy_mode *copy_common(const struct sessions_core *core,
                                               uint32_t pane, uint32_t source, const struct vt_screen *backing) {
     struct allocator *a = core->a;
     struct sessions_copy_mode *c = ALLOC_ZEROED(a, struct sessions_copy_mode, 1);
@@ -155,11 +154,9 @@ static struct sessions_copy_mode *copy_common(const struct sessions_core *core, 
     buf_init(&c->searchstr, a);
     buf_init(&c->pane_search, a);
 
-    c->kind = kind;
     c->pane = pane;
     c->source = source;
     c->prefix = 1;
-    c->viewmode = kind == SESSIONS_COPY_KIND_VIEW;
     c->cursordrag = SESSIONS_COPY_DRAG_NONE;
     c->modekeys = sessions_copy_mode_keys(core, pane);
     c->lineflag = SESSIONS_COPY_LINE_NONE;
@@ -198,7 +195,7 @@ struct sessions_copy_mode *sessions_copy_init_copy(const struct sessions_core *c
     } else {
         vt_screen_init(&backing, core->a, base_sx, base_sy, 0);
     }
-    struct sessions_copy_mode *c = copy_common(core, SESSIONS_COPY_KIND_COPY, pane, source, &backing);
+    struct sessions_copy_mode *c = copy_common(core, pane, source, &backing);
     c->cx = cx;
     uint32_t hsize = sessions_copy_hsize(c);
     if (cy < hsize) {
@@ -221,21 +218,6 @@ struct sessions_copy_mode *sessions_copy_init_copy(const struct sessions_core *c
     c->showmark = false;
     // The view drawn now, as window_copy_init writes it.
     sessions_copy_render(c, core);
-    return c;
-}
-
-struct sessions_copy_mode *sessions_copy_init_view(const struct sessions_core *core, uint32_t pane) {
-    const struct sessions_pane *p = sessions_core_pane(core, pane);
-    uint32_t sx = p != nullptr ? p->base.grid.sx : 80;
-    uint32_t sy = p != nullptr ? p->base.grid.sy : 24;
-    struct vt_screen backing;
-    vt_screen_init(&backing, core->a, sx, sy, UINT32_MAX);
-    struct sessions_copy_mode *c = copy_common(core, SESSIONS_COPY_KIND_VIEW, pane, pane, &backing);
-    c->mx = c->cx;
-    c->my = sessions_copy_hsize(c) + c->cy - c->oy;
-    c->showmark = false;
-    // tmux wrote nothing until the first line came: an empty view.
-    c->dirty = false;
     return c;
 }
 
@@ -341,7 +323,7 @@ void sessions_copy_refresh_from(struct sessions_copy_mode *c, const struct sessi
 // --- The pane's mode -----------------------------------------------------------------------------
 
 static bool copy_is_ours(const struct sessions_mode *m) {
-    return m->ops == &copy_mode_ops || m->ops == &copy_view_mode_ops;
+    return m->ops == &copy_mode_ops;
 }
 
 const struct sessions_copy_mode *sessions_copy_of(const struct sessions_core *core, uint32_t pane) {
@@ -360,7 +342,7 @@ static struct sessions_copy_mode *copy_of_mut(struct sessions_core *core, uint32
     return p->modes[0]->data;
 }
 
-// Before a pane-level call: the pane's copy or view mode with its options read, or nullptr.
+// Before a pane-level call: the pane's copy mode with its options read, or nullptr.
 static struct sessions_copy_mode *copy_begin(struct sessions_core *core, uint32_t pane) {
     struct sessions_copy_mode *c = copy_of_mut(core, pane);
     if (c != nullptr) {
@@ -435,7 +417,7 @@ void sessions_copy_ask_lines(struct sessions_core *core, uint32_t pane) {
 void sessions_copy_take_lines(struct sessions_core *core, uint32_t pane, const struct lang_lines *lines) {
     struct sessions_copy_mode *c = copy_begin(core, pane);
     const struct sessions_pane *p = sessions_core_pane(core, pane);
-    if (c == nullptr || c->kind != SESSIONS_COPY_KIND_COPY || c->source != pane || lines->draw == nullptr) {
+    if (c == nullptr || c->source != pane || lines->draw == nullptr) {
         return;
     }
     uint32_t sy = p->base.grid.sy;
@@ -779,7 +761,7 @@ bool sessions_copy_set_prefix(struct sessions_core *core, uint32_t pane, uint32_
     return true;
 }
 
-// --- The mode's functions (window_copy_mode, window_view_mode) -----------------------------------
+// --- The mode's functions (window_copy_mode) --------------------------------------------------------
 
 // Copy mode takes keys through its table's bindings (send-keys -X), never directly.
 static void copy_key(struct sessions_core *core, struct sessions_mode *mode, const struct sessions_mode_key *key) {
@@ -857,30 +839,8 @@ static const struct sessions_mode_ops copy_mode_ops = {
     .draw = copy_draw,
 };
 
-static const struct sessions_mode_ops copy_view_mode_ops = {
-    .name = STR("view-mode"),
-    .key = copy_key,
-    .resize = copy_resize,
-    .screen = copy_screen,
-    .free = copy_free,
-    .key_table = copy_key_table,
-    .command = copy_command,
-    .formats = copy_formats,
-    .style_changed = copy_style_changed,
-    .draw = copy_draw,
-};
-
 struct sessions_mode *sessions_copy_mode_entry(struct allocator *a, struct sessions_copy_mode *c) {
-    const struct sessions_mode_ops *ops = nullptr;
-    switch (c->kind) {
-    case SESSIONS_COPY_KIND_COPY:
-        ops = &copy_mode_ops;
-        break;
-    case SESSIONS_COPY_KIND_VIEW:
-        ops = &copy_view_mode_ops;
-        break;
-    }
-    return sessions_mode_new(a, ops, c);
+    return sessions_mode_new(a, &copy_mode_ops, c);
 }
 
 struct sessions_mode *sessions_copy_mode_new(const struct sessions_core *core, uint32_t pane, uint32_t source,
@@ -891,7 +851,6 @@ struct sessions_mode *sessions_copy_mode_new(const struct sessions_core *core, u
 // --- The hand-over -------------------------------------------------------------------------------
 
 struct sessions_copy_pending {
-    bool view;
     bool selection;
     bool rectflag;
     bool scroll_exit;
@@ -993,7 +952,7 @@ void sessions_copy_upgrade_save(const struct sessions_core *core, struct buf *w,
     if (c == nullptr) {
         return;
     }
-    vt_wire_put_u32(w, c->viewmode);
+    vt_wire_put_u32(w, 0); // view mode's flag, which nothing sets
     vt_wire_put_u32(w, c->screen.has_sel);
     vt_wire_put_u32(w, c->rectflag);
     vt_wire_put_u32(w, c->scroll_exit);
@@ -1028,7 +987,7 @@ bool sessions_copy_upgrade_read(const struct sessions_core *core, struct vt_wire
         return !r->error;
     }
     struct sessions_copy_pending u;
-    u.view = vt_wire_get_u32(r) != 0;
+    (void)vt_wire_get_u32(r); // view mode's flag: a pane a build before this one had in view mode comes back in copy mode
     u.selection = vt_wire_get_u32(r) != 0;
     u.rectflag = vt_wire_get_u32(r) != 0;
     u.scroll_exit = vt_wire_get_u32(r) != 0;
@@ -1080,8 +1039,7 @@ void sessions_copy_pending_free(struct allocator *a, struct sessions_copy_pendin
 }
 
 void sessions_copy_upgrade_apply(struct sessions_core *core, uint32_t pane, struct sessions_copy_pending *u) {
-    struct sessions_copy_mode *c = u->view ? sessions_copy_init_view(core, pane)
-                                           : sessions_copy_init_copy(core, pane, pane, false, false);
+    struct sessions_copy_mode *c = sessions_copy_init_copy(core, pane, pane, false, false);
     vt_screen_drop(&c->backing);
     c->backing = u->backing;
     c->rectflag = u->rectflag;

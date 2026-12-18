@@ -146,20 +146,6 @@ static enum sessions_cmd_result env_cmd_show_with(const struct sessions_core *co
     }
     size_t n = one != nullptr ? 1 : sessions_environment_count(environment);
 
-    if (sessions_item_answer_wanted(item)) {
-        struct lang_answer *answer = sessions_answer_environment(item->a);
-        for (size_t i = 0; i < n; i++) {
-            const struct sessions_environment_entry *e = one != nullptr ? one : sessions_environment_at(environment, i);
-            bool hidden = (e->flags & SESSIONS_ENVIRON_HIDDEN) != 0;
-            if (r->hidden != hidden) {
-                continue;
-            }
-            str value = buf_str(&e->value);
-            sessions_answer_add_variable(item->a, answer, buf_str(&e->name), e->has_value ? &value : nullptr, hidden);
-        }
-        sessions_item_answer(item, answer);
-        return SESSIONS_CMD_NORMAL;
-    }
     struct buf line;
     buf_init(&line, item->a);
     for (size_t i = 0; i < n; i++) {

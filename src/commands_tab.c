@@ -411,17 +411,6 @@ static void tab_cmd_print_new(const struct sessions_core *core, struct sessions_
                                    has_p ? &p : nullptr);
 }
 
-// answer_new_window with no pane: the tab's active one; true when a tool asked.
-static bool tab_cmd_answer(const struct sessions_core *core, struct sessions_item *item, uint32_t idx, uint32_t w) {
-    const struct sessions_tab *tab = sessions_core_tab(core, w);
-    uint32_t p;
-    if (tab == nullptr || !sessions_tab_active_pane(tab, &p) || !sessions_item_answer_wanted(item)) {
-        return false;
-    }
-    sessions_item_answer(item, sessions_answer_tab_new(core->a, core, w, idx, &p));
-    return true;
-}
-
 // The tab a session's winlink shows.
 static bool tab_cmd_winlink_tab(const struct sessions_core *core, uint32_t s, uint32_t idx, uint32_t *tab) {
     const struct sessions_session *ss = sessions_core_session(core, s);
@@ -551,7 +540,7 @@ static enum sessions_cmd_result tab_cmd_new_app(struct sessions_core *core, stru
         sessions_item_error(item, error_text(&err));
         return SESSIONS_CMD_ERROR;
     }
-    if (!tab_cmd_answer(core, item, at, w) && r->print) {
+    if (r->print) {
         tab_cmd_print_new(core, item, r, show, s, w);
     }
     if (wait) {
@@ -568,7 +557,6 @@ static bool tab_cmd_select_existing(struct sessions_core *core, struct sessions_
     const struct sessions_session *ss = sessions_core_session(core, s);
     bool found = false;
     uint32_t idx = 0;
-    uint32_t w = 0;
     for (size_t k = 0; ss != nullptr && k < vt_map_count(&ss->tabs); k++) {
         const struct sessions_winlink *wl = vt_map_at(&ss->tabs, k);
         const struct sessions_tab *tab = sessions_core_tab(core, wl->tab);
@@ -578,7 +566,6 @@ static bool tab_cmd_select_existing(struct sessions_core *core, struct sessions_
         if (!found) {
             found = true;
             idx = wl->idx;
-            w = wl->tab;
             continue;
         }
         sessions_item_errorf(item, "multiple windows named %.*s", (int)r->name.len, r->name.ptr);
@@ -589,7 +576,6 @@ static bool tab_cmd_select_existing(struct sessions_core *core, struct sessions_
         return false;
     }
     *result = SESSIONS_CMD_NORMAL;
-    (void)tab_cmd_answer(core, item, idx, w);
     if (show->has_wc) {
         tab_cmd_switch(core, show->wc, s, idx);
         return true;
@@ -943,7 +929,7 @@ static enum sessions_cmd_result tab_cmd_new_with(struct sessions_core *core, str
         }
     }
 
-    if (!tab_cmd_answer(core, item, new_wl, w) && r->print) {
+    if (r->print) {
         tab_cmd_print_new(core, item, r, &show, s, w);
     }
 
@@ -1876,8 +1862,6 @@ struct tab_cmd_list {
     const struct lang_list *r;
     bool has_c;
     uint32_t c;
-    // A tool's records, nullptr to print.
-    struct lang_answer *records;
     str template;
     // The objects listed (#{line}).
     size_t count;
@@ -1913,23 +1897,8 @@ static void tab_cmd_list_one(const struct sessions_core *core, struct sessions_i
             return;
         }
     }
-    if (l->records != nullptr) {
-        // A tool's List.
-        const struct sessions_session *ss = sessions_core_session(core, s);
-        struct sessions_winlink_ref wl = {.session = s};
-        bool has_wl = ss != nullptr && sessions_winlink_find_by_tab(ss, w, &wl.idx);
-        struct sessions_format_tree ft;
-        sessions_format_tree_init_defaults(&ft, core, nullptr, l->has_c ? &l->c : nullptr, &s,
-                                           has_wl ? &wl : nullptr, p);
-        struct sessions_answer_fields fields;
-        sessions_format_answer_fields(&ft, &fields);
-        struct lang_record *record = sessions_answer_record_of(core->a, &fields, l->r->fields.items, l->r->fields.len);
-        sessions_answer_add_record(core->a, l->records, record);
-        sessions_format_tree_drop(&ft);
-    } else {
-        tab_cmd_expand_line(core, &ctx, l->count, l->template, &text);
-        sessions_item_print(item, buf_str(&text));
-    }
+    tab_cmd_expand_line(core, &ctx, l->count, l->template, &text);
+    sessions_item_print(item, buf_str(&text));
     buf_drop(&text);
 }
 
@@ -1964,9 +1933,6 @@ static enum sessions_cmd_result tab_cmd_list(struct sessions_core *core, struct 
         return SESSIONS_CMD_ERROR;
     }
     struct tab_cmd_list l = {.r = r, .has_c = item->has_client, .c = item->client};
-    if (sessions_item_answer_wanted(item)) {
-        l.records = sessions_answer_records(core->a);
-    }
     struct sessions_sort_criteria crit =
         sessions_sort_criteria(sessions_sort_order_from_string(r->order.len == 0 ? nullptr : &r->order), r->reverse);
     bool all = r->scope == lang_list_scope_all;
@@ -2005,9 +1971,6 @@ static enum sessions_cmd_result tab_cmd_list(struct sessions_core *core, struct 
         if (wls != nullptr) {
             ALLOC_DROP(core->a, wls, count);
         }
-    }
-    if (l.records != nullptr) {
-        sessions_item_answer(item, l.records);
     }
     return SESSIONS_CMD_NORMAL;
 }

@@ -1,8 +1,6 @@
-// Typed answers (answer.c, interfaces.md 3.6): what a command gives a tool that asked. A command
-// builds its answer here and hands it to sessions_item_answer, only when sessions_item_answer_wanted;
-// the queue keeps the request's answer (an error stays) and gives it to the requests piece's sink
-// (the registry's answer_sink) once the request's commands are done. Every answer is new, from a,
-// for lang_free.
+// What calls give back (answer.c): a pane's captured lines, the format's values and records, and the picker
+// program's rows and pick. A typed command answers only with what it prints (the queue's Typed). Every answer is
+// new, from a, for lang_free.
 #ifndef SESSIONS_ANSWER_H
 #define SESSIONS_ANSWER_H
 
@@ -13,44 +11,8 @@
 
 struct sessions_core;
 
-// Done, with nothing to give back.
-struct lang_answer *sessions_answer_done(struct allocator *a);
-// The pane a command made (answer_new_pane).
-struct lang_answer *sessions_answer_new_pane(struct allocator *a, uint32_t pane);
-// The tab `tab new` or `pane break` made or found, its index and pane (answer_new_window): the
-// tab's active pane when pane is nullptr.
-struct lang_answer *sessions_answer_tab_new(struct allocator *a, const struct sessions_core *core, uint32_t tab,
-                                            uint32_t index, const uint32_t *pane);
-// The session `session new` made, or found with -A, its current tab and that tab's active pane
-// (answer_new_session).
-struct lang_answer *sessions_answer_session_new(struct allocator *a, const struct sessions_core *core,
-                                                uint32_t session);
 // `pane capture`'s text as its lines, a last line end dropped (server_tool_captured).
 struct lang_answer *sessions_answer_captured(struct allocator *a, str text);
-// A popup closed: its program's exit and what it wrote (answer_popup_closed).
-struct lang_answer *sessions_answer_popup(struct allocator *a, int32_t exit, str output);
-// A picker's answer (answer_picked): the row picked (row nullptr: cancelled, 130), and its text.
-struct lang_answer *sessions_answer_picked(struct allocator *a, const uint32_t *row, str text, bool withdrawn);
-
-// `option show`'s options (answer_options), each added with answer_add_option's: name, its value
-// typed (a number or flag option as such, else its text), and whether it came from a parent.
-struct lang_answer *sessions_answer_options(struct allocator *a);
-void sessions_answer_add_option_number(struct allocator *a, struct lang_answer *answer, str name, int64_t number,
-                                       bool inherited);
-void sessions_answer_add_option_flag(struct allocator *a, struct lang_answer *answer, str name, bool flag,
-                                     bool inherited);
-void sessions_answer_add_option_text(struct allocator *a, struct lang_answer *answer, str name, str text,
-                                     bool inherited);
-// `environment show`'s variables (answer_environment, answer_add_variable): a removed one has no
-// value (value nullptr).
-struct lang_answer *sessions_answer_environment(struct allocator *a);
-void sessions_answer_add_variable(struct allocator *a, struct lang_answer *answer, str name, const str *value,
-                                  bool hidden);
-// Records for a Query or List (answer_query, answer_list, answer_add_record), each record taken.
-struct lang_answer *sessions_answer_records(struct allocator *a);
-void sessions_answer_add_record(struct allocator *a, struct lang_answer *answer, struct lang_record *record);
-// One record (taken): a Query's answer.
-struct lang_answer *sessions_answer_record(struct allocator *a, struct lang_record *record);
 
 // A field's value as its format callback types it (server_tool_value): one with no value here is
 // unset. New, from a.

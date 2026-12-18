@@ -35,7 +35,7 @@ enum sessions_copy_text : uint8_t {
 // A click's copy once its selection has shown (sessions_copy_copy_after): n is the pane.
 #define SESSIONS_TIMER_COPY_PAUSE 27
 
-// --- Copy and view mode (chunk 13; the rest in sessions/copy.h) --------------------------------
+// --- Copy mode (chunk 13; the rest in sessions/copy.h) --------------------------------
 
 // Copy mode's drag timer fired for a pane (window_copy_drag_timer).
 void sessions_copy_drag_timer(struct sessions_core *core, uint32_t pane);
@@ -45,7 +45,7 @@ void sessions_copy_pause_timer(struct sessions_core *core, uint32_t pane);
 // for a pane in no such mode.
 bool sessions_copy_current_offset(const struct sessions_core *core, uint32_t pane, uint32_t *offset, uint32_t *size);
 
-// The word, line or link at a cell of a pane in copy or view mode (window_copy_get_word, _line,
+// The word, line or link at a cell of a pane in copy mode (window_copy_get_word, _line,
 // _hyperlink), appended to out; false for none, or a pane in no such mode.
 bool sessions_copy_text_at(const struct sessions_core *core, uint32_t pane, uint32_t x, uint32_t y,
                            enum sessions_copy_text what, struct buf *out);

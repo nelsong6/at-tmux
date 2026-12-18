@@ -61,7 +61,6 @@ void sessions_registry_drop(struct sessions_registry *r) {
         sessions_action_drop(a, &r->default_bindings.items[i].action);
     }
     REGISTRY_FREE(a, r->default_bindings);
-    REGISTRY_FREE(a, r->composes_over);
     REGISTRY_FREE(a, r->formats);
     REGISTRY_FREE(a, r->handlers);
     REGISTRY_FREE(a, r->parts);

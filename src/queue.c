@@ -34,9 +34,8 @@ struct sessions_queue_state {
     bool has_file;
     struct buf file;
     uint32_t line;
-    // A tool request's answer as its commands build it (server-tool.c's tool_answer).
+    // A typed request's answer as its commands build it: what they print, or the failure.
     bool has_answer;
-    bool printed; // what they print is the answer (sessions_origin's)
     uint64_t request;
     struct lang_answer *answer;
     struct lang_strs output;
@@ -188,8 +187,8 @@ struct sessions_item *sessions_item_error_item(struct sessions_core *core, str e
 }
 
 static void out_drop(struct allocator *a, struct sessions_out *o) {
+    (void)a;
     buf_drop(&o->text);
-    lang_free(a, &lang_answer_desc, o->answer);
 }
 
 static void item_clear_out(struct sessions_item *item) {
@@ -249,28 +248,8 @@ void sessions_item_errorf(struct sessions_item *item, const char *format, ...) {
     va_end(args);
 }
 
-void sessions_item_not_found(struct sessions_item *item) {
-    item_push_out(item, SESSIONS_OUT_NOT_FOUND);
-}
-
-void sessions_item_answer(struct sessions_item *item, struct lang_answer *answer) {
-    item_push_out(item, SESSIONS_OUT_ANSWER)->answer = answer;
-}
-
-bool sessions_item_answer_wanted(const struct sessions_item *item) {
-    return item->state != nullptr && item->state->has_answer && !item->state->printed;
-}
-
 bool sessions_item_printed_wanted(const struct sessions_item *item) {
-    return item->state != nullptr && item->state->has_answer && item->state->printed;
-}
-
-bool sessions_item_answer_request(const struct sessions_item *item, uint64_t *request) {
-    if (!sessions_item_answer_wanted(item)) {
-        return false;
-    }
-    *request = item->state->request;
-    return true;
+    return item->state != nullptr && item->state->has_answer;
 }
 
 void sessions_item_origin(const struct sessions_item *item, struct sessions_origin *out) {
@@ -394,7 +373,6 @@ static struct sessions_queue_state *state_new(struct sessions_core *core, struct
     }
     s->line = origin->line;
     s->has_answer = origin->has_answer;
-    s->printed = origin->printed;
     s->request = origin->answer;
     s->answered = origin->answered;
     s->answered_ctx = origin->answered_ctx;
@@ -445,8 +423,7 @@ static void state_put(struct allocator *a, struct sessions_queue_state *s, struc
     s->answer = answer;
 }
 
-// The request's answer once its commands are done: what they answered, else their output, else
-// Done.
+// The request's answer once its commands are done: their failure, else what they printed.
 static struct lang_answer *state_finish(struct allocator *a, struct sessions_queue_state *s) {
     struct lang_answer *answer = s->answer;
     s->answer = nullptr;
@@ -454,14 +431,10 @@ static struct lang_answer *state_finish(struct allocator *a, struct sessions_que
         return answer;
     }
     answer = lang_new(a, &lang_answer_desc);
-    if (s->output.len != 0 || s->printed) {
-        struct lang_output *o = lang_new(a, &lang_output_desc);
-        o->lines = s->output;
-        s->output = (struct lang_strs){0};
-        lang_answer_set_output(answer, o);
-    } else {
-        lang_answer_set_done(answer, lang_new(a, &lang_done_desc));
-    }
+    struct lang_output *o = lang_new(a, &lang_output_desc);
+    o->lines = s->output;
+    s->output = (struct lang_strs){0};
+    lang_answer_set_output(answer, o);
     return answer;
 }
 
@@ -1413,7 +1386,6 @@ enum sessions_cmd_result sessions_queue_fire_command(struct sessions_core *core,
     if (entry == nullptr) {
         str name = sessions_parse_request_command(item->request);
         sessions_item_errorf(item, "unknown command: %.*s", (int)name.len, name.ptr);
-        sessions_item_answer(item, sessions_answer_error(core->a, lang_error_unknown_request, STR("unknown command")));
         return SESSIONS_CMD_ERROR;
     }
 
@@ -1591,18 +1563,6 @@ void sessions_queue_deliver(struct sessions_core *core, struct sessions_item *it
                 state_put(a, s, sessions_answer_error(a, lang_error_failed, text));
                 queue_log_failed(core, item, text);
                 break;
-            case SESSIONS_OUT_NOT_FOUND:
-                if (answer_is_error(s->answer)) {
-                    lang_answer_get_error(s->answer)->kind = lang_error_not_found;
-                }
-                break;
-            case SESSIONS_OUT_ANSWER:
-                // A command that answers whoever asks: its text, if it has any, is what was asked for.
-                if (!s->printed) {
-                    state_put(a, s, o->answer);
-                    o->answer = nullptr;
-                }
-                break;
             }
             continue;
         }
@@ -1617,9 +1577,6 @@ void sessions_queue_deliver(struct sessions_core *core, struct sessions_item *it
         case SESSIONS_OUT_ERROR:
             queue_log_failed(core, item, text);
             queue_error_to(core, item, text);
-            break;
-        case SESSIONS_OUT_NOT_FOUND:
-        case SESSIONS_OUT_ANSWER:
             break;
         }
     }

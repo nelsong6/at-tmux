@@ -35,36 +35,6 @@
 
 // --- message show -----------------------------------------------------------------------------------
 
-// A tool's Query: the target's fields as a record.
-static enum sessions_cmd_result message_cmd_query(struct sessions_core *core, struct sessions_item *item,
-                                                  const struct lang_query *q) {
-    // Whether this world is the caller's own is what a program outside every pane asks of each world on the
-    // PC. "No" is an answer, not a failed command for the log.
-    if (q->target != nullptr && q->target->target_case == lang_target_is_caller && item->has_client &&
-        core->registry->caller_pane != nullptr && sessions_item_answer_wanted(item) &&
-        core->registry->caller_pane(core, item->client).kind == SESSIONS_CALLER_NOT_HERE) {
-        sessions_item_answer(item, sessions_answer_error(core->a, lang_error_not_found, STR("no caller pane")));
-        return SESSIONS_CMD_NORMAL;
-    }
-    struct sessions_found target;
-    if (!sessions_commands_find(core, item, q->target, SESSIONS_TARGET_PANE, SESSIONS_FIND_CANFAIL, &target)) {
-        return SESSIONS_CMD_ERROR;
-    }
-    uint32_t c = 0;
-    bool has_c = target.has_session && sessions_find_best_client(core, &target.session, &c);
-    struct sessions_format_context ctx = {.has_client = has_c,
-                                          .client = c,
-                                          .has_session = target.has_session,
-                                          .session = target.session,
-                                          .has_tab = target.has_tab,
-                                          .tab = target.tab,
-                                          .has_pane = target.has_pane,
-                                          .pane = target.pane};
-    struct lang_record *record = sessions_commands_record(core, &ctx, &q->fields);
-    sessions_item_answer(item, sessions_answer_record(core->a, record));
-    return SESSIONS_CMD_NORMAL;
-}
-
 // -I: the input drawn in an empty pane (window_pane_start_input and its callback).
 static enum sessions_cmd_result message_cmd_input(struct sessions_core *core, struct sessions_item *item,
                                                   const struct lang_message_show *r, const struct sessions_found *t) {
@@ -90,10 +60,6 @@ static void message_cmd_each(void *arg, str key, str value) {
 }
 
 static enum sessions_cmd_result message_cmd_show(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_query *q = lang_request_get_query(item->request);
-    if (q != nullptr) {
-        return message_cmd_query(core, item, q);
-    }
     const struct lang_message_show *r = lang_request_get_message_show(item->request);
     if (r == nullptr) {
         return sessions_commands_wrong(item);

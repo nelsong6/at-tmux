@@ -439,14 +439,14 @@ static bool redraw_client_tab(const struct sessions_core *core, uint32_t client,
     return true;
 }
 
-// window_pane_mode != WINDOW_PANE_NO_MODE: copy mode or view mode is on the pane.
+// window_pane_mode != WINDOW_PANE_NO_MODE: copy mode is on the pane.
 static bool redraw_in_copy_mode(const struct sessions_core *core, uint32_t pane) {
     const struct sessions_pane *p = sessions_core_pane(core, pane);
     if (p == nullptr || p->nmodes == 0) {
         return false;
     }
     str name = sessions_mode_name(p->modes[0]);
-    return str_eq(name, STR("copy-mode")) || str_eq(name, STR("view-mode"));
+    return str_eq(name, STR("copy-mode"));
 }
 
 // window_pane_show_scrollbar.

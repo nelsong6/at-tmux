@@ -1,7 +1,7 @@
 // Menus in panes (menus.c): a menu an app of the world draws (resident.h), shown where it belongs, in a pane, never
 // over the window (kb ix-menu-is-a-tab-beside). There are two:
 //
-// - The main menu (palette open): a tab named menu, of its own beside the one it was opened from, its pane the
+// - The main menu (sessions_palette_open): a tab named menu, of its own beside the one it was opened from, its pane the
 //   menu's alone. There is never more than one. Leaving the tab closes it, and closing it goes back to the tab it
 //   was opened from. What it runs acts on that tab.
 // - A pane's own (picker open, an app's `/`): a box in the pane of the app that asked, over what the app shows. It

@@ -230,7 +230,7 @@ void sessions_server_tidy(struct sessions_core *core);
 // --- Clients (server-client.c, chunk 10) ---------------------------------------------------------
 
 // Prints to a client (server_client_print): a command client's stdout, a control client's stream,
-// or an attached client's view mode; parse text is shown as lines, else made visible. client
+// or for an attached client the message log; parse text is shown as lines, else made visible. client
 // nullptr for none.
 void sessions_client_print(struct sessions_core *core, const uint32_t *client, bool parse, str text);
 // Text made visible as server_client_print shows it unparsed (utf8_stravisx with VIS_OCTAL,

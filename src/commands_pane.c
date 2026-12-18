@@ -307,9 +307,7 @@ static enum sessions_cmd_result pane_cmd_split_with(struct sessions_core *core, 
     sessions_server_redraw_window(core, t);
     sessions_server_status_session(core, s);
 
-    if (sessions_item_answer_wanted(item)) {
-        sessions_item_answer(item, sessions_answer_new_pane(core->a, new_wp));
-    } else if (r->print) {
+    if (r->print) {
         str template = r->has_print_format ? r->print_format : STR(PANE_CMD_SPLIT_TEMPLATE);
         sessions_commands_print_format(core, item, template, item->has_target_client ? &item->target_client : nullptr,
                                        s, t, &new_wp);
@@ -1332,9 +1330,7 @@ static enum sessions_cmd_result pane_cmd_break(struct sessions_core *core, struc
         }
     }
 
-    if (sessions_item_answer_wanted(item)) {
-        sessions_item_answer(item, sessions_answer_tab_new(core->a, core, w, wl, &wp));
-    } else if (r->print) {
+    if (r->print) {
         str template = r->has_print_format ? r->print_format : STR(PANE_CMD_BREAK_TEMPLATE);
         sessions_commands_print_format(core, item, template, item->has_target_client ? &item->target_client : nullptr,
                                        dst_s, w, &wp);

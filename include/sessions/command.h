@@ -127,11 +127,9 @@ struct sessions_origin {
     bool has_event;
     struct sessions_key_event event;
     uint32_t flags;
-    // The tool request the commands answer (server-tool.c's sink), by its number.
+    // The typed request the commands answer with what they print (the language's Typed), by its number.
     bool has_answer;
     uint64_t answer;
-    // The answer is what the commands print (the language's Typed): no command answers with a message.
-    bool printed;
     // Who hears the answer in place of the registry's sink (a line typed in ix's own shell: calls_typed.c): told it
     // once, taken (freed from a), or nullptr when the commands go unanswered, as the core ends before they have run.
     void (*answered)(struct allocator *a, void *ctx, struct lang_answer *answer);
@@ -168,19 +166,15 @@ enum sessions_work_kind {
     SESSIONS_WORK_CALLBACK,
 };
 
-// One thing a command gave: printed, failed with, or its typed answer.
+// One thing a command gave: printed, or failed with.
 enum sessions_out_kind {
     SESSIONS_OUT_PRINT,
     SESSIONS_OUT_ERROR,
-    // The error just given was a target that doesn't exist.
-    SESSIONS_OUT_NOT_FOUND,
-    SESSIONS_OUT_ANSWER,
 };
 
 struct sessions_out {
     enum sessions_out_kind kind;
     struct buf text;
-    struct lang_answer *answer; // SESSIONS_OUT_ANSWER, owned
 };
 
 struct sessions_queue_state;
@@ -256,18 +250,10 @@ void sessions_item_print(struct sessions_item *item, str text);
 // Shows the command's error (cmdq_error).
 void sessions_item_error(struct sessions_item *item, str text);
 [[gnu::format(printf, 2, 3)]] void sessions_item_errorf(struct sessions_item *item, const char *format, ...);
-// The error just given was a target not found (a tool's answer says so).
-void sessions_item_not_found(struct sessions_item *item);
-// The command's typed answer (taken), for a tool that asked (answer.c).
-void sessions_item_answer(struct sessions_item *item, struct lang_answer *answer);
-// Whether a tool takes this item's answer (answer_wanted).
-bool sessions_item_answer_wanted(const struct sessions_item *item);
-// Whether a tool takes what this item prints in place of a typed answer (the language's Typed).
+// Whether what this item prints answers whoever typed it (the language's Typed), not a client.
 bool sessions_item_printed_wanted(const struct sessions_item *item);
-// The tool request this item's commands answer, by its number; false for none.
-bool sessions_item_answer_request(const struct sessions_item *item, uint64_t *request);
 // What a menu, prompt or delayed action keeps to run later as this item's commands would: its
-// current target, event and flags (never its tool's answer), into out (the caller's to drop).
+// current target, event and flags (never whom it answers), into out (the caller's to drop).
 void sessions_item_origin(const struct sessions_item *item, struct sessions_origin *out);
 // What an item's target found (cmdq_get_target), into out.
 void sessions_item_target(const struct sessions_item *item, struct sessions_found *out);

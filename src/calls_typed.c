@@ -77,7 +77,6 @@ static void typed_work(struct sessions_core *core, void *data) {
     }
     // The answer's own reference to the queue, let go once told.
     struct sessions_origin origin = {.has_answer = true,
-                                     .printed = true,
                                      .answered = typed_answered,
                                      .answered_ctx = platform_queue_ref(c->told)};
     if (c->has_caller) {

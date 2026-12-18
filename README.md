@@ -91,7 +91,8 @@ Chunk 6:
   environment, `~` its HOME, aliases, and requests through the language (`parse`)
 - the queue: items, their state, hooks before and after a command, waits, and a tool's answer
   (`queue`)
-- the typed answers a command gives a tool (`answer`)
+- what calls give back: captured lines, the format's records, the picker's rows (`answer`); a typed
+  command answers only with what it prints
 
 Chunk 7:
 
@@ -162,7 +163,7 @@ A window client sends no environment.
 
 Chunk 13, copy mode:
 
-- copy and view mode: the mode's data, entering and leaving it, its formats and the move's hand-over
+- copy mode: the mode's data, entering and leaving it, its formats and the move's hand-over
   of it (`copy`)
 - its drawing: the view, the search marks, the mark and the position indicator (`copy_draw`)
 - moving the cursor by character, word, line, page, paragraph, jump and prompt (`copy_cursor`)
@@ -200,7 +201,7 @@ Chunk 15, part 2, the menu, popup, picker and palette commands:
 - menu open and popup open, placed as `cmd_display_menu_get_pos` places them; picker open, a box in
   the pane of the app that asks, a mode of it, drawn by the app serving its program on a menu
   channel (`commands_menu`, `menus`)
-- palette open: the world's own functions (the listed handlers) and the root and prefix bindings
+- the main menu's palette (a call, sessions_palette_open): the world's own functions (the listed handlers) and the root and prefix bindings
   that call one, as the picker's rows, in the main menu: a tab named menu beside the one it was
   opened from, closed as he leaves it, for which its picks are called. The commands aren't rows:
   they are for typing in the shell (kb ix-is-functions-commands-only-in-the-shell). The menu opens

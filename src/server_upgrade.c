@@ -2907,7 +2907,7 @@ static void upgr_sessions_start(struct sessions_core *core, void *self) {
     core->restore->upgrading = false;
 }
 
-// sessions_moved: programs.conf and the starts queued only now, with the options the old build
+// sessions_moved: the starts queued only now, with the options the old build
 // carried; the set written; each tab's focus told.
 static void upgr_sessions_moved(struct sessions_core *core, void *self) {
     (void)self;

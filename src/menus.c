@@ -424,7 +424,7 @@ STATUS static enum status menus_tab_new(struct sessions_core *core, const struct
     sc.client = &client;
     sc.target_session = &target->session;
     sc.tc = &client;
-    sc.command = "palette open";
+    sc.command = "the main menu";
     sc.name = &name;
     sc.idx = (int32_t)idx;
     sc.flags = SESSIONS_SPAWN_EMPTY;

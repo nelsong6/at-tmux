@@ -1,8 +1,6 @@
 // config: load. Reads each file for the client (or the server), queues its commands after the item
-// that loads it, one file after another, and waits until the last is queued. A file a piece
-// composes over (roles' program table over programs.conf) is told once the files have run
-// (SESSIONS_EVENT_CONFIG_SOURCED). The parser keeps the cut: no %if, no { }, no formats in command
-// text.
+// that loads it, one file after another, and waits until the last is queued. The parser keeps the
+// cut: no %if, no { }, no formats in command text.
 //
 // Stated differences from the C (nothing reads them):
 // - A nested load inherits no verbosity from the file it is in (cmd_get_parse_flags): a typed
@@ -24,7 +22,6 @@
 #include "sessions/cfg.h"
 #include "sessions/client.h"
 #include "sessions/core.h"
-#include "sessions/events.h"
 #include "sessions/file.h"
 #include "sessions/fnmatch.h"
 #include "sessions/log.h"
@@ -44,14 +41,10 @@ struct config_load {
     enum sessions_cmd_result retval;
     struct platform_buf_list files;
     size_t current;
-    // The file a piece composes over, once one is among them.
-    bool has_programs;
-    struct buf programs;
 };
 
 static void config_load_free(struct allocator *a, struct config_load *load) {
     platform_buf_list_drop(&load->files);
-    buf_drop(&load->programs);
     ALLOC_DROP(a, load, 1);
 }
 
@@ -244,21 +237,6 @@ static bool config_load_buffer(struct sessions_core *core, str text, str path, c
     return ok;
 }
 
-static enum sessions_cmd_result config_composed(struct sessions_core *core, struct sessions_item *item, void *data) {
-    (void)item;
-    struct buf *path = data;
-    struct sessions_event ev = {.kind = SESSIONS_EVENT_CONFIG_SOURCED};
-    ev.config.path = buf_str(path);
-    sessions_core_raise(core, &ev);
-    return SESSIONS_CMD_NORMAL;
-}
-
-static void config_composed_drop(struct allocator *a, void *data) {
-    struct buf *path = data;
-    buf_drop(path);
-    ALLOC_DROP(a, path, 1);
-}
-
 static enum sessions_cmd_result config_load_done(struct sessions_core *core, struct sessions_item *item, void *data) {
     (void)data;
     uint32_t *d = config_depth(core, item->has_client, item->client);
@@ -282,16 +260,9 @@ static uint64_t config_insert_callback(struct sessions_core *core, uint64_t afte
     return last;
 }
 
-// cmd_source_file_complete: tell a composing piece once its files have run, and once the startup
-// config is done, count the depth back and say the errors. The load is freed.
+// cmd_source_file_complete: once the startup config is done, count the depth back and say the
+// errors. The load is freed.
 static void config_complete(struct sessions_core *core, struct config_load *load) {
-    if (load->has_programs) {
-        struct buf *path = ALLOC(core->a, struct buf, 1);
-        buf_init(path, core->a);
-        buf_put(path, buf_str(&load->programs));
-        load->after = config_insert_callback(core, load->after, "config composed", config_composed, path,
-                                             config_composed_drop);
-    }
     if (core->config_finished) {
         if (load->retval == SESSIONS_CMD_ERROR && load->has_client) {
             struct sessions_client *c = sessions_core_client(core, load->client);
@@ -370,16 +341,6 @@ static void config_read_next(struct sessions_core *core, struct config_load *loa
                        config_file_read, reading, config_reading_drop, &key);
 }
 
-static bool config_composes_over(const struct sessions_core *core, str path) {
-    const struct sessions_registry *r = core->registry;
-    for (size_t i = 0; r != nullptr && i < r->composes_over.len; i++) {
-        if (r->composes_over.items[i](core, path)) {
-            return true;
-        }
-    }
-    return false;
-}
-
 // Each path given, as the files to read, into load; retval Error for a pattern that matched none.
 static void config_find_files(struct sessions_core *core, struct sessions_item *item, const struct lang_config_load *r,
                               struct config_load *load) {
@@ -401,16 +362,6 @@ static void config_find_files(struct sessions_core *core, struct sessions_item *
         if (str_eq(p, STR("-"))) {
             platform_buf_list_push(&load->files, p);
             continue;
-        }
-        // What the last programs.conf set goes before this one.
-        if (!load->has_programs && (load->flags & SESSIONS_CONFIG_PARSEONLY) == 0) {
-            if (config_composes_over(core, p)) {
-                load->has_programs = true;
-                buf_put(&load->programs, p);
-            }
-            struct sessions_event ev = {.kind = SESSIONS_EVENT_CONFIG_SOURCING};
-            ev.config.path = p;
-            sessions_core_raise(core, &ev);
         }
         buf_clear(&pattern);
         sessions_config_pattern(buf_str(&cwd), p, &pattern);
@@ -457,7 +408,6 @@ enum sessions_cmd_result sessions_commands_config_load(struct sessions_core *cor
     load->flags = (r->quiet ? SESSIONS_CONFIG_QUIET : 0) | (r->parse_only ? SESSIONS_CONFIG_PARSEONLY : 0) |
                   (r->verbose ? SESSIONS_CONFIG_VERBOSE : 0);
     platform_buf_list_init(&load->files, core->a);
-    buf_init(&load->programs, core->a);
     config_find_files(core, item, r, load);
 
     if (load->files.len == 0) {

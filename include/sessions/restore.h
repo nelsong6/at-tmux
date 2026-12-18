@@ -119,7 +119,7 @@ void sessions_handover_platform_clear(struct sessions_handover_state *h);
 #define SESSIONS_SET_VERSION "ix-session-set 1"
 // The world's own file, first in a saved start command: whichever build runs it again.
 #define SESSIONS_SET_WORLD "ix"
-// The session the world makes for the apps it keeps (entry's `session system`).
+// The session the world makes for the apps it keeps (entry's entry_programs_system_session).
 #define SESSIONS_SET_SYSTEM "system"
 
 // Where a snapshot's marks, effect and panes are in a window line, and in a closed-windows line;
@@ -687,7 +687,7 @@ STATUS enum status sessions_restore_set_restore(struct sessions_core *core, cons
 STATUS enum status sessions_restore_set_reopen(struct sessions_core *core, const uint32_t *client, bool show,
                                                struct error *err);
 
-// session_set_queue_started: the session set's start queued on the global queue, after programs.conf's commands,
+// session_set_queue_started: the session set's start queued on the global queue, after what is queued before it,
 // with what the server calls as it starts (start, nullptr for nothing): called then, or held with the restore until
 // @session-set-ready-file reads.
 void sessions_restore_set_queue_started(struct sessions_core *core, void (*start)(struct sessions_core *core));

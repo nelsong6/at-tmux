@@ -68,7 +68,6 @@ static enum sessions_cmd_result buffer_cmd_list(struct sessions_core *core, stru
     if (names != nullptr) {
         ALLOC_DROP(core->a, names, count);
     }
-    sessions_commands_list_end(item, &l);
     return SESSIONS_CMD_NORMAL;
 }
 

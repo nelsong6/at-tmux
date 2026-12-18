@@ -253,9 +253,8 @@ void sessions_pane_default_cursor(struct sessions_core *core, uint32_t pane);
 enum sessions_pane_mode : uint8_t {
     SESSIONS_PANE_MODE_NONE,
     SESSIONS_PANE_MODE_COPY,
-    SESSIONS_PANE_MODE_VIEW,
 };
-// Copy mode, view mode or none.
+// Copy mode or none.
 enum sessions_pane_mode sessions_pane_mode(const struct sessions_core *core, uint32_t pane);
 // Never on the alternate screen; always, or while in a mode.
 bool sessions_pane_show_scrollbar(const struct sessions_core *core, uint32_t pane, int64_t sb_option);
