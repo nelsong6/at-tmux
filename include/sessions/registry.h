@@ -151,6 +151,15 @@ struct sessions_app_starting {
     size_t env_count;
     const struct platform_env_var *env;
 };
+// What a watch on an app run is told (sessions_app_starter's watch): borrowed for the call.
+struct sessions_app_told {
+    bool up;
+    bool ended;
+    bool gone; // the core ended first
+    int64_t exit;
+    str how;
+};
+struct sessions_call_app_start;
 struct sessions_app_starter {
     // Starts the app how names, with its arguments, in its pane (its World's caller), in the
     // pane's folder with its environment; its instance goes in *instance. Its end comes back as
@@ -161,6 +170,20 @@ struct sessions_app_starter {
     // Asks a running instance to end (its pane killed); it ends when its run returns. nullptr for
     // never asked.
     void (*stop)(struct sessions_core *core, void *ctx, uint64_t instance);
+    // What an app's call asks of the app table (calls.h; kb ix-is-functions-commands-only-in-the-shell), each nullptr
+    // where the world has no table. An app started by name, not in a pane (role start's work), as
+    // sessions_call_app_start says; failed with why.
+    STATUS enum status (*start)(struct sessions_core *core, void *ctx, const struct sessions_call_app_start *how,
+                                uint64_t *instance, struct error *err);
+    // The run says it is up; false for no run of that number still running.
+    bool (*up)(struct sessions_core *core, void *ctx, uint64_t instance);
+    // told(data, state) once the run is up, or with whole once it has ended: at once (before this returns) if it is
+    // already; on the core's thread, never waiting. With the core's end before that, told with gone true. False, and
+    // told never, for no run of that number.
+    bool (*watch)(struct sessions_core *core, void *ctx, uint64_t instance, bool whole,
+                  void (*told)(void *data, const struct sessions_app_told *state), void *data);
+    // The apps running, each with its pane, if one, pushed to out from a.
+    void (*list)(struct sessions_core *core, void *ctx, struct allocator *a, struct lang_running_roles *out);
     void *ctx;
 };
 

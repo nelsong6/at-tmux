@@ -357,7 +357,8 @@ STATUS enum status sessions_pane_split_with(struct sessions_core *core, const st
     uint32_t t = at.tab;
     enum sessions_layout_type kind = how->right ? SESSIONS_LAYOUT_LEFTRIGHT : SESSIONS_LAYOUT_TOPBOTTOM;
     (void)sessions_tab_push_zoom(core, t, true, false);
-    sessions_cell_id lc = sessions_layout_split_pane(core, pane, kind, false, -1, 0);
+    sessions_cell_id lc = sessions_layout_split_pane(core, pane, kind, how->has_size,
+                                                     how->has_size ? (int32_t)how->cells : -1, 0);
     if (lc == SESSIONS_NO_CELL) {
         (void)sessions_tab_pop_zoom(core, t);
         error_set(err, "no space for new pane");
@@ -378,6 +379,9 @@ STATUS enum status sessions_pane_split_with(struct sessions_core *core, const st
     }
     if (how->keep_shell_on_failure) {
         sc.flags |= SESSIONS_SPAWN_SHELLFALLBACK;
+    }
+    if (how->detached) {
+        sc.flags |= SESSIONS_SPAWN_DETACHED;
     }
     struct sessions_command_program prog;
     sessions_command_program_from(core->a, how->program, nullptr, &prog);

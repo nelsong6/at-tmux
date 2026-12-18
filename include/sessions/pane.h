@@ -342,6 +342,10 @@ struct sessions_pane_split_how {
     const struct lang_program *program;
     bool native;
     bool keep_shell_on_failure;
+    // cells wide (or high) when has_size, else half; detached: the pane split stays the active one.
+    bool has_size;
+    uint32_t cells;
+    bool detached;
 };
 STATUS enum status sessions_pane_split_with(struct sessions_core *core, const struct sessions_pane_split_how *how,
                                            uint32_t *made, struct error *err);
