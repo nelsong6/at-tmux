@@ -3,6 +3,7 @@
 #define SESSIONS_PANE_H
 
 #include "base.h"
+#include "language.h"
 #include "platform.h"
 
 #include "vt/colour.h"
@@ -289,5 +290,33 @@ void sessions_pane_select(struct sessions_core *core, const uint32_t *client, ui
 // resize -M).
 struct sessions_mouse;
 void sessions_pane_resize_by_mouse(struct sessions_core *core, uint32_t client, const struct sessions_mouse *m);
+
+// --- What a menu pick calls, and the command for it too
+
+// The marked pane becomes this one, or none when it was this one (pane select -m's work).
+void sessions_pane_mark(struct sessions_core *core, uint32_t pane);
+// Which pane a pane trades places with (pane swap's work).
+enum sessions_pane_swap_with {
+    SESSIONS_PANE_SWAP_UP,
+    SESSIONS_PANE_SWAP_DOWN,
+    SESSIONS_PANE_SWAP_MARKED,
+};
+void sessions_pane_swap_near(struct sessions_core *core, uint32_t pane, enum sessions_pane_swap_with with);
+// A new pane beside it, right or below, running the default program (pane split's work); client is who asks
+// (nullptr for none). Failed with why.
+STATUS enum status sessions_pane_split(struct sessions_core *core, const uint32_t *client, uint32_t pane, bool right,
+                                      struct error *err);
+// Its tab zoomed to it, or unzoomed when it is (pane resize -Z's work).
+void sessions_pane_zoom_toggle(struct sessions_core *core, uint32_t pane);
+// Copy mode over the pane, showing source's text (the pane itself, mostly) (pane copy-mode's work): whether it was
+// set.
+bool sessions_pane_copy_mode_enter(struct sessions_core *core, uint32_t pane, uint32_t source, bool exit_at_bottom,
+                                   bool hide_position);
+// Text typed into the pane, as it is (pane send-keys -l's work), for client (nullptr for none).
+void sessions_pane_type(struct sessions_core *core, const uint32_t *client, uint32_t pane, str text);
+// Its program ended and started again (pane respawn -k's work): program nullptr runs its own words again, else
+// those, natively or on a terminal. Failed with why.
+STATUS enum status sessions_pane_respawn(struct sessions_core *core, const uint32_t *client, uint32_t pane,
+                                         const struct lang_program *program, bool native, struct error *err);
 
 #endif

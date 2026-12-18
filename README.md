@@ -200,10 +200,11 @@ Chunk 15, part 2, the menu, popup, picker and palette commands:
 - menu open and popup open, placed as `cmd_display_menu_get_pos` places them; picker open, a box in
   the pane of the app that asks, a mode of it, drawn by the app serving its program on a menu
   channel (`commands_menu`, `menus`)
-- palette open: every command, the listed handlers and the root and prefix bindings as the
-  picker's rows, with the manual's first sentences (`data/tmux.1`, built in), in the main menu: a
-  tab named menu beside the one it was opened from, closed as he leaves it, for which its picks
-  act (`commands_palette`, `menus`)
+- palette open: the world's own functions (the listed handlers) and the root and prefix bindings
+  that call one, as the picker's rows, in the main menu: a tab named menu beside the one it was
+  opened from, closed as he leaves it, for which its picks are called. The commands aren't rows:
+  they are for typing in the shell (kb ix-is-functions-commands-only-in-the-shell). The menu opens
+  by a call too, `sessions_palette_open` (`commands_palette`, `menus`)
 
 From roles (ORD-817 PR 6), on ix/platform's records:
 
@@ -240,7 +241,6 @@ Kept: the escape-code terminal client and sixel (the laptop mirror).
 | `test/*.c` | the Rust's tests, ported; each a program |
 | `uses` | the components it builds against |
 | `prefix` | `sessions_`, which every non-static name carries |
-| `data/tmux.1` | tmux's manual, built into the palette for its descriptions |
 
 The files that read the stream a replaced server wrote (`src/server_upgrade.c` and the like) are counter code: their first line says so (`// house: counter`). ix/vt's `wire.c` is too.
 

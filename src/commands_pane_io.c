@@ -569,6 +569,28 @@ static enum sessions_cmd_result pane_io_send_keys_with(struct sessions_core *cor
     return SESSIONS_CMD_NORMAL;
 }
 
+void sessions_pane_type(struct sessions_core *core, const uint32_t *client, uint32_t pane, str text) {
+    struct sessions_found f;
+    sessions_find_from_pane(core, pane, &f);
+    if (!f.has_session || !f.has_tab_index || !f.has_tab) {
+        return;
+    }
+    struct sessions_at at = {.s = f.session, .idx = f.tab_index, .t = f.tab, .p = pane};
+    struct pane_io_send a = {.literal = true};
+    struct pane_io_bound bound = {0};
+    pane_io_inject_string(core, &bound, &a, &at, client, text);
+    // A mode's keys bound to something: run for the pane, as the keys were.
+    for (size_t i = bound.len; i > 0; i--) {
+        sessions_key_bindings_dispatch(core, &bound.items[i - 1], nullptr, client, nullptr, &f, false);
+    }
+    for (size_t i = 0; i < bound.len; i++) {
+        sessions_action_drop(core->a, &bound.items[i].action);
+    }
+    if (bound.cap != 0) {
+        ALLOC_DROP(core->a, bound.items, bound.cap);
+    }
+}
+
 static enum sessions_cmd_result pane_io_send_prefix(struct sessions_core *core, struct sessions_item *item,
                                                     const struct lang_pane_send_prefix *r) {
     struct sessions_at at;
@@ -632,6 +654,20 @@ static enum sessions_cmd_result pane_io_clock(struct sessions_core *core, struct
     return SESSIONS_CMD_NORMAL;
 }
 
+bool sessions_pane_copy_mode_enter(struct sessions_core *core, uint32_t pane, uint32_t source, bool exit_at_bottom,
+                                   bool hide_position) {
+    if (sessions_core_pane(core, pane) == nullptr) {
+        return false;
+    }
+    struct sessions_mode *mode = sessions_copy_mode_new(core, pane, source, exit_at_bottom, hide_position);
+    // set_mode is true when the mode was set (window_pane_set_mode's 0).
+    bool set = sessions_pane_set_mode(core, pane, mode);
+    if (set && source == pane) {
+        sessions_copy_ask_lines(core, pane);
+    }
+    return set;
+}
+
 static enum sessions_cmd_result pane_io_copy_mode(struct sessions_core *core, struct sessions_item *item) {
     const struct lang_pane_clock *clock = lang_request_get_pane_clock(item->request);
     if (clock != nullptr) {
@@ -675,12 +711,7 @@ static enum sessions_cmd_result pane_io_copy_mode(struct sessions_core *core, st
         }
         swp = src.p;
     }
-    struct sessions_mode *mode = sessions_copy_mode_new(core, wp, swp, r->exit_at_bottom, r->hide_position);
-    // set_mode is true when the mode was set (window_pane_set_mode's 0).
-    bool set = sessions_pane_set_mode(core, wp, mode);
-    if (set && swp == wp) {
-        sessions_copy_ask_lines(core, wp);
-    }
+    bool set = sessions_pane_copy_mode_enter(core, wp, swp, r->exit_at_bottom, r->hide_position);
     if (set && r->mouse_drag && mouse != nullptr) {
         sessions_copy_start_drag(core, c, mouse);
     }
@@ -973,7 +1004,13 @@ static void pane_io_display_draw(struct sessions_core *core, uint32_t c, void *d
     sessions_id_list_drop(core->a, &panes);
 }
 
-// The pick's action: pane select of the pane, or the handler named; false (an error item on the
+// A pane picked by its number: it becomes active (pane select's work); data is the pane.
+static void pane_io_display_picked(struct sessions_core *core, const struct sessions_key_press *press,
+                                   const void *data) {
+    sessions_pane_select(core, press->has_client ? &press->client : nullptr, *(const uint32_t *)data);
+}
+
+// The pick's action: the pane selected, or the handler named; false (an error item on the
 // client's queue) for a handler there is none of.
 static bool pane_io_display_action(struct sessions_core *core, uint32_t c, const struct pane_io_display *d,
                                    uint32_t wp, struct sessions_actions *out) {
@@ -991,15 +1028,8 @@ static bool pane_io_display_action(struct sessions_core *core, uint32_t c, const
         sessions_actions_push(core->a, out, sessions_action_handler(h->name));
         return true;
     }
-    struct lang_pane_id *id = lang_new(core->a, &lang_pane_id_desc);
-    id->id = wp;
-    struct lang_target *target = lang_new(core->a, &lang_target_desc);
-    lang_target_set_pane(target, id);
-    struct lang_pane_select *select = lang_new(core->a, &lang_pane_select_desc);
-    select->target = target;
-    struct lang_request *request = lang_new(core->a, &lang_request_desc);
-    lang_request_set_pane_select(request, select);
-    sessions_actions_push(core->a, out, sessions_action_request(request));
+    sessions_actions_push(core->a, out, sessions_action_call(core->a, "pane-select", pane_io_display_picked, &wp,
+                                                             sizeof wp));
     return true;
 }
 

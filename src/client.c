@@ -512,8 +512,11 @@ void sessions_client_hold_timer(struct sessions_core *core, uint32_t client) {
     sessions_client_set_key_table(core, client, nullptr);
     sessions_server_status_client(core, client);
     if (release != nullptr) {
-        struct sessions_origin origin = {0};
-        sessions_queue_run_actions(core, &client, &origin, release);
+        // A function is called now; a person's typed release runs on the client's queue.
+        for (size_t i = 0; i < release->len; i++) {
+            sessions_action_run_now(core, &client, nullptr, nullptr, &release->items[i]);
+        }
+        sessions_actions_drop(core->a, release);
         ALLOC_DROP(core->a, release, 1);
     }
 }

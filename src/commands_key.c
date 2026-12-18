@@ -64,6 +64,9 @@ void sessions_commands_action_text(struct allocator *a, const struct sessions_ac
     case SESSIONS_ACTION_HANDLER:
         buf_format(out, "%s %s", LANG_HANDLER, action->handler);
         return;
+    case SESSIONS_ACTION_CALL:
+        buf_format(out, "%s %s", LANG_HANDLER, action->call_name);
+        return;
     case SESSIONS_ACTION_SEQUENCE:
         for (size_t i = 0; i < action->sequence.len; i++) {
             if (i != 0) {

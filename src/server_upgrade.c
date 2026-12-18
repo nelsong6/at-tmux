@@ -211,6 +211,9 @@ void sessions_upgrade_action_text(struct allocator *a, const struct sessions_act
     case SESSIONS_ACTION_HANDLER:
         buf_put(out, str_from(action->handler));
         return;
+    case SESSIONS_ACTION_CALL:
+        buf_put(out, str_from(action->call_name));
+        return;
     case SESSIONS_ACTION_SEQUENCE:
         for (size_t i = 0; i < action->sequence.len; i++) {
             if (i != 0) {

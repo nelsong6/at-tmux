@@ -45,10 +45,10 @@ struct sessions_menus_callback {
 STATUS enum status sessions_menus_open_in(struct sessions_core *core, uint32_t pane,
                                           const struct sessions_menus_spec *spec,
                                           const struct sessions_menus_callback *cb, struct error *err);
-// Opens the main menu beside target's tab, for the item asking and shown on client; one that is up is closed first,
-// and asked for from the main menu it takes that one's place, for the same tab. cb is taken either way.
-STATUS enum status sessions_menus_open_tab(struct sessions_core *core, const struct sessions_item *item,
-                                           const struct sessions_found *target, uint32_t client,
+// Opens the main menu beside target's tab, shown on client; one that is up is closed first, and asked for from the
+// main menu it takes that one's place, for the same tab. cb is taken either way.
+STATUS enum status sessions_menus_open_tab(struct sessions_core *core, const struct sessions_found *target,
+                                           uint32_t client,
                                            const struct sessions_menus_spec *spec,
                                            const struct sessions_menus_callback *cb, struct error *err);
 // Whether tab is the main menu's, and the target it is for: the pane it was opened from, or where its session is now

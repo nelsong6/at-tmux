@@ -3,7 +3,7 @@
 //
 // Stated differences from the C (nothing reads them):
 // - Control mode is gone, so no session command treats a client as a control client.
-// - reorder's menu is a typed `menu open` request, not command text parsed.
+// - reorder's menu is a built-in menu whose entries call the reorder (kb ix-is-functions-commands-only-in-the-shell).
 // - A new session's environment is its -e variables alone: the world keeps no client environment
 //   (ORD-253 decision 1), so update-environment copies nothing from the client, and attach and
 //   switch update none.
@@ -32,6 +32,7 @@
 #include "sessions/format.h"
 #include "sessions/job.h"
 #include "sessions/key_bindings.h"
+#include "sessions/menu.h"
 #include "sessions/notify.h"
 #include "sessions/objects.h"
 #include "sessions/options.h"
@@ -324,9 +325,9 @@ static bool session_cmd_new_group(struct sessions_core *core, struct sessions_it
 }
 
 // The new session's size, from the client's terminal or default-size and -x/-y.
-static bool session_cmd_new_size(struct sessions_core *core, struct sessions_item *item,
-                                 const struct session_cmd_new *n, bool detached, uint32_t *sx, uint32_t *sy,
-                                 bool *has_default, uint32_t *dsx_out, uint32_t *dsy_out) {
+static bool session_cmd_new_size(struct sessions_core *core, const struct session_cmd_new *n, bool detached,
+                                 uint32_t *sx, uint32_t *sy, bool *has_default, uint32_t *dsx_out, uint32_t *dsy_out,
+                                 struct error *err) {
     const struct lang_session_new *r = n->r;
     const struct sessions_client *cl = session_cmd_client(core, n->has_c, n->c);
     bool has_size = cl != nullptr && cl->tty != nullptr;
@@ -334,13 +335,10 @@ static bool session_cmd_new_size(struct sessions_core *core, struct sessions_ite
     uint32_t csy = has_size ? cl->tty->sy : 0;
     uint32_t dsx = 80;
     uint32_t dsy = 24;
-    struct error err;
-    if (r->has_width && sessions_session_size_flag(r->width, has_size, csx, 80, "width", &dsx, &err) != status_ok) {
-        sessions_item_error(item, error_text(&err));
+    if (r->has_width && sessions_session_size_flag(r->width, has_size, csx, 80, "width", &dsx, err) != status_ok) {
         return false;
     }
-    if (r->has_height && sessions_session_size_flag(r->height, has_size, csy, 24, "height", &dsy, &err) != status_ok) {
-        sessions_item_error(item, error_text(&err));
+    if (r->has_height && sessions_session_size_flag(r->height, has_size, csy, 24, "height", &dsy, err) != status_ok) {
         return false;
     }
     if (!detached) {
@@ -371,8 +369,8 @@ static bool session_cmd_new_size(struct sessions_core *core, struct sessions_ite
 }
 
 // The client takes the new session; a command client that does is told MSG_READY and stays.
-static void session_cmd_new_take(struct sessions_core *core, struct sessions_item *item,
-                                 const struct session_cmd_new *n, bool already_attached, uint32_t s) {
+static void session_cmd_new_take(struct sessions_core *core, bool repeating, const struct session_cmd_new *n,
+                                 bool already_attached, uint32_t s) {
     uint32_t c = n->c;
     if (n->r->has_client_flags) {
         sessions_client_set_flags(core, c, n->r->client_flags);
@@ -387,7 +385,7 @@ static void session_cmd_new_take(struct sessions_core *core, struct sessions_ite
         cl->last_session = cl->session;
     }
     sessions_client_set_session(core, c, &s);
-    if (!sessions_commands_repeating(item)) {
+    if (!repeating) {
         sessions_client_set_key_table(core, c, nullptr);
     }
 }
@@ -414,16 +412,17 @@ static void session_cmd_new_join(struct sessions_core *core, const struct sessio
     }
 }
 
-// Makes the session, its first tab and its group; false (the item told) on failure.
-static bool session_cmd_new_make(struct sessions_core *core, struct sessions_item *item,
-                                 const struct session_cmd_new *n, bool detached, uint32_t *out) {
+// Makes the session, its first tab and its group, for who asks (nullptr for none) and the session they are on;
+// false, with why, on failure.
+static bool session_cmd_new_make(struct sessions_core *core, const uint32_t *asking, const uint32_t *target_session,
+                                 const struct session_cmd_new *n, bool detached, uint32_t *out, struct error *err) {
     const struct lang_session_new *r = n->r;
     uint32_t sx;
     uint32_t sy;
     uint32_t dsx;
     uint32_t dsy;
     bool has_default;
-    if (!session_cmd_new_size(core, item, n, detached, &sx, &sy, &has_default, &dsx, &dsy)) {
+    if (!session_cmd_new_size(core, n, detached, &sx, &sy, &has_default, &dsx, &dsy, err)) {
         return false;
     }
     struct sessions_environment *env = sessions_environment_new(core->a);
@@ -451,8 +450,8 @@ static bool session_cmd_new_make(struct sessions_core *core, struct sessions_ite
 
     // Spawn the initial window.
     struct sessions_spawn_context sc = sessions_spawn_context(s);
-    sc.client = item->has_client ? &item->client : nullptr;
-    sc.target_session = item->target.has_session ? &item->target.session : nullptr;
+    sc.client = asking;
+    sc.target_session = target_session;
     sc.command = "session new";
     sc.tc = detached ? nullptr : &n->c;
     sc.name = r->has_tab_name ? &r->tab_name : nullptr;
@@ -467,10 +466,10 @@ static bool session_cmd_new_make(struct sessions_core *core, struct sessions_ite
     sc.cwd = r->program != nullptr && r->program->working_directory.len != 0 ? &r->program->working_directory
                                                                             : nullptr;
     uint32_t wl;
-    struct error err;
-    if (sessions_spawn_window(core, &sc, &wl, &err) != status_ok) {
+    struct error why;
+    if (sessions_spawn_window(core, &sc, &wl, &why) != status_ok) {
         sessions_session_destroy(core, s, false, "cmd_new_session_exec");
-        sessions_item_errorf(item, "create window failed: %.*s", (int)error_text(&err).len, error_text(&err).ptr);
+        error_set(err, "create window failed: %.*s", (int)error_text(&why).len, error_text(&why).ptr);
         return false;
     }
     if (n->has_group) {
@@ -522,11 +521,14 @@ static enum sessions_cmd_result session_cmd_new_with(struct sessions_core *core,
     }
 
     uint32_t s;
-    if (!session_cmd_new_make(core, item, n, detached, &s)) {
+    struct error err;
+    if (!session_cmd_new_make(core, item->has_client ? &item->client : nullptr,
+                              item->target.has_session ? &item->target.session : nullptr, n, detached, &s, &err)) {
+        sessions_item_error(item, error_text(&err));
         return SESSIONS_CMD_ERROR;
     }
     if (!detached) {
-        session_cmd_new_take(core, item, n, already_attached, s);
+        session_cmd_new_take(core, sessions_commands_repeating(item), n, already_attached, s);
     }
 
     // Print if asked; a tool's answer is the session.
@@ -628,6 +630,56 @@ static enum sessions_cmd_result session_cmd_new(struct sessions_core *core, stru
 done:
     session_cmd_new_drop(&n);
     return result;
+}
+
+STATUS enum status sessions_session_new(struct sessions_core *core, const struct sessions_session_new_how *how,
+                                        uint32_t *session, struct error *err) {
+    struct lang_session_new r = {
+        .has_name = true,
+        .name = how->name,
+        .has_tab_name = how->tab_name != nullptr,
+        .tab_name = how->tab_name != nullptr ? *how->tab_name : STR(""),
+        .detached = how->detached,
+        .native = how->native,
+        .program = (struct lang_program *)how->program,
+    };
+    struct session_cmd_new n = {.r = &r, .has_c = how->client != nullptr, .c = how->client != nullptr ? *how->client : 0};
+    buf_init(&n.newname, core->a);
+    buf_init(&n.group, core->a);
+    buf_init(&n.sg, core->a);
+    buf_init(&n.prefix, core->a);
+    buf_init(&n.cwd, core->a);
+    enum status st = status_failed;
+    const struct sessions_client *cl = session_cmd_client(core, n.has_c, n.c);
+    bool detached = how->detached || cl == nullptr || !cl->has_session;
+    n.has_newname = sessions_session_check_name(how->name, &n.newname);
+    if (!n.has_newname) {
+        error_set(err, "invalid session: %.*s", (int)how->name.len, how->name.ptr);
+    } else if (sessions_session_find(core, buf_str(&n.newname), &(uint32_t){0})) {
+        error_set(err, "duplicate session: %.*s", (int)n.newname.len, n.newname.ptr);
+    } else {
+        if (how->program == nullptr || how->program->working_directory.len == 0) {
+            sessions_client_cwd(core, n.has_c ? &n.c : nullptr, nullptr, &n.cwd);
+        } else {
+            buf_put(&n.cwd, how->program->working_directory);
+        }
+        uint32_t current = cl != nullptr && cl->has_session ? cl->session : 0;
+        uint32_t s;
+        if (session_cmd_new_make(core, how->client, cl != nullptr && cl->has_session ? &current : nullptr, &n,
+                                 detached, &s, err)) {
+            if (!detached) {
+                session_cmd_new_take(core, false, &n, true, s);
+                struct sessions_client *client = sessions_core_client(core, n.c);
+                if (client != nullptr) {
+                    client->flags |= SESSIONS_CLIENT_ATTACHED;
+                }
+            }
+            *session = s;
+            st = status_ok;
+        }
+    }
+    session_cmd_new_drop(&n);
+    return st;
 }
 
 // --- session attach -----------------------------------------------------------------------------------
@@ -869,47 +921,6 @@ void sessions_session_reorder_row(uint32_t *row, size_t n, uint32_t s, enum sess
     row[to] = s;
 }
 
-// A menu item running a typed reorder of source (nullptr: the pick's own) to place.
-static void session_cmd_reorder_item(struct allocator *a, struct lang_menu_open *m, const char *name,
-                                     const char *key, const char *place, const struct lang_target *source) {
-    struct lang_menu_item *mi = lang_list_push(a, &lang_menu_item_desc, &m->items);
-    mi->name = lang_str_copy(a, str_from(name));
-    mi->key = lang_str_copy(a, str_from(key));
-    struct lang_session_reorder *ro = lang_new(a, &lang_session_reorder_desc);
-    if (source != nullptr) {
-        struct buf bytes;
-        buf_init(&bytes, a);
-        lang_encode(&lang_target_desc, source, &bytes);
-        ro->source = lang_new(a, &lang_target_desc);
-        struct error err;
-        if (lang_decode(a, &lang_target_desc, buf_str(&bytes), ro->source, &err) != status_ok) {
-            fault("a target's copy: %.*s", (int)error_text(&err).len, error_text(&err).ptr);
-        }
-        buf_drop(&bytes);
-    }
-    ro->has_place = true;
-    ro->place = lang_str_copy(a, str_from(place));
-    struct lang_request *request = lang_new(a, &lang_request_desc);
-    lang_request_set_session_reorder(request, ro);
-    mi->action = lang_new(a, &lang_action_desc);
-    lang_action_set_request(mi->action, request);
-}
-
-struct lang_menu_open *sessions_session_reorder_menu(struct allocator *a, const struct lang_target *source) {
-    struct lang_menu_open *m = lang_new(a, &lang_menu_open_desc);
-    m->has_title = true;
-    m->title = lang_str_copy(a, STR(" reorder session "));
-    m->has_x = true;
-    m->x = lang_str_copy(a, STR("C"));
-    m->has_y = true;
-    m->y = lang_str_copy(a, STR("C"));
-    session_cmd_reorder_item(a, m, "Front", "f", "front", source);
-    session_cmd_reorder_item(a, m, "Forward", "w", "forward", source);
-    session_cmd_reorder_item(a, m, "Backward", "s", "backward", source);
-    session_cmd_reorder_item(a, m, "Back", "b", "back", source);
-    return m;
-}
-
 struct lang_target *sessions_session_target(struct allocator *a, uint32_t s) {
     struct lang_target *t = lang_new(a, &lang_target_desc);
     struct lang_session_id *id = lang_new(a, &lang_session_id_desc);
@@ -918,17 +929,47 @@ struct lang_target *sessions_session_target(struct allocator *a, uint32_t s) {
     return t;
 }
 
-// Reorder with no place and no -t: the menu of places opens after it.
+// What a reorder menu's entry calls with: the session and its place.
+struct session_cmd_reorder_pick {
+    uint32_t session;
+    enum sessions_session_place place;
+};
+
+// A reorder menu's entry: the session to its place.
+static void session_cmd_reorder_picked(struct sessions_core *core, const struct sessions_key_press *press,
+                                       const void *data) {
+    (void)press;
+    const struct session_cmd_reorder_pick *pick = data;
+    sessions_session_reorder(core, pick->session, pick->place, 0, false);
+}
+
+// Reorder with no place and no -t: the menu of places opens, each a call.
 static void session_cmd_reorder_menu_after(struct sessions_core *core, struct sessions_item *item, uint32_t s) {
-    struct lang_target *source = sessions_session_target(core->a, s);
-    struct lang_menu_open *m = sessions_session_reorder_menu(core->a, source);
-    lang_free(core->a, &lang_target_desc, source);
-    struct lang_request *request = lang_new(core->a, &lang_request_desc);
-    lang_request_set_menu_open(request, m);
-    struct sessions_actions actions;
-    sessions_actions_init(&actions);
-    sessions_actions_push(core->a, &actions, sessions_action_request(request));
-    sessions_queue_insert_actions_after(core, item, &actions);
+    static const struct {
+        const char *label;
+        const char *key;
+        enum sessions_session_place place;
+    } places[] = {
+        {"Front", "f", SESSIONS_SESSION_PLACE_FRONT},
+        {"Forward", "w", SESSIONS_SESSION_PLACE_FORWARD},
+        {"Backward", "s", SESSIONS_SESSION_PLACE_BACKWARD},
+        {"Back", "b", SESSIONS_SESSION_PLACE_BACK},
+    };
+    struct sessions_menu_entry entries[4];
+    for (size_t i = 0; i < 4; i++) {
+        struct session_cmd_reorder_pick pick = {.session = s, .place = places[i].place};
+        entries[i] = (struct sessions_menu_entry){
+            .label = str_from(places[i].label),
+            .has_key = true,
+            .key = str_from(places[i].key),
+            .has_action = true,
+            .action = sessions_action_call(core->a, "reorder-session", session_cmd_reorder_picked, &pick, sizeof pick),
+        };
+    }
+    struct sessions_key_press press = {.has_client = item->has_client, .client = item->client};
+    sessions_find_from_session(core, s, &press.current);
+    struct sessions_menu_place centre = {.kind = SESSIONS_MENU_PLACE_CENTRE};
+    (void)sessions_menu_open(core, &press, STR(" reorder session "), centre, centre, entries, 4);
 }
 
 // Where reorder puts the session: -t's session, or a place's name; false (the item told, or
@@ -990,10 +1031,19 @@ static enum sessions_cmd_result session_cmd_reorder(struct sessions_core *core, 
         return done ? SESSIONS_CMD_NORMAL : SESSIONS_CMD_ERROR;
     }
 
+    sessions_session_reorder(core, s, place, other, r->after);
+    return SESSIONS_CMD_NORMAL;
+}
+
+void sessions_session_reorder(struct sessions_core *core, uint32_t session, enum sessions_session_place place,
+                              uint32_t other, bool after) {
+    if (sessions_core_session(core, session) == nullptr) {
+        return;
+    }
     str index = STR("index");
     struct sessions_sort_criteria crit = sessions_sort_criteria(sessions_sort_order_from_string(&index), false);
     struct sessions_id_list row = sessions_sort_sessions(core, &crit);
-    sessions_session_reorder_row(row.items, row.len, s, place, other, r->after);
+    sessions_session_reorder_row(row.items, row.len, session, place, other, after);
     for (size_t i = 0; i < row.len; i++) {
         struct sessions_session *ss = sessions_core_session(core, row.items[i]);
         if (ss != nullptr) {
@@ -1013,7 +1063,6 @@ static enum sessions_cmd_result session_cmd_reorder(struct sessions_core *core, 
         sessions_server_status_client(core, attached.items[i]);
     }
     sessions_id_list_drop(core->a, &attached);
-    return SESSIONS_CMD_NORMAL;
 }
 
 // --- set-status -----------------------------------------------------------------------------------------------

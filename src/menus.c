@@ -412,9 +412,8 @@ STATUS enum status sessions_menus_open_in(struct sessions_core *core, uint32_t p
 }
 
 // A tab named menu right after target's, with nothing running in it, and the client on it.
-STATUS static enum status menus_tab_new(struct sessions_core *core, const struct sessions_item *item,
-                                        const struct sessions_found *target, uint32_t client, uint32_t *pane,
-                                        struct error *err) {
+STATUS static enum status menus_tab_new(struct sessions_core *core, const struct sessions_found *target,
+                                        uint32_t client, uint32_t *pane, struct error *err) {
     uint32_t idx;
     if (!target->has_tab_index || !sessions_winlink_shuffle_up(core, target->session, &target->tab_index, false, &idx)) {
         error_set(err, "there is no place for the menu's tab");
@@ -422,7 +421,7 @@ STATUS static enum status menus_tab_new(struct sessions_core *core, const struct
     }
     str name = STR("menu");
     struct sessions_spawn_context sc = sessions_spawn_context(target->session);
-    sc.client = item->has_client ? &item->client : nullptr;
+    sc.client = &client;
     sc.target_session = &target->session;
     sc.tc = &client;
     sc.command = "palette open";
@@ -452,8 +451,8 @@ STATUS static enum status menus_tab_new(struct sessions_core *core, const struct
     return status_ok;
 }
 
-STATUS enum status sessions_menus_open_tab(struct sessions_core *core, const struct sessions_item *item,
-                                           const struct sessions_found *target, uint32_t client,
+STATUS enum status sessions_menus_open_tab(struct sessions_core *core, const struct sessions_found *target,
+                                           uint32_t client,
                                            const struct sessions_menus_spec *spec,
                                            const struct sessions_menus_callback *cb, struct error *err) {
     struct menus_state *s = menus_of(core);
@@ -476,7 +475,7 @@ STATUS enum status sessions_menus_open_tab(struct sessions_core *core, const str
     } else {
         sessions_menus_close_main(core);
     }
-    enum status st = here ? status_ok : menus_tab_new(core, item, &from, client, &pane, err);
+    enum status st = here ? status_ok : menus_tab_new(core, &from, client, &pane, err);
     if (st == status_ok) {
         st = menus_start(core, pane, from.pane, true, spec, cb, err);
     }

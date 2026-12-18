@@ -193,17 +193,17 @@ struct sessions_prompt_ask {
     bool incremental;
 };
 
-// What a prompt's answer runs: compiled code given the answer, adding the actions to run with the
-// item's state to out. A built-in never builds command text from an answer.
-typedef void sessions_prompt_answered(struct sessions_core *core, const struct sessions_item *item, str text,
-                                      struct sessions_actions *out);
+// What a prompt's answer calls: compiled code given the answer and who asked, which does the work
+// itself. A built-in never builds command text from an answer.
+struct sessions_key_press;
+typedef void sessions_prompt_answered(struct sessions_core *core, const struct sessions_key_press *press, str text);
 
-// Asks prompt on the item's client, starting with initial, of kind (its history's name); each
-// answer (each change, if incremental) runs answered (cmd-command-prompt.c with compiled answer
-// code). The item does not wait.
-enum sessions_cmd_result sessions_status_ask(struct sessions_core *core, const struct sessions_item *item, str prompt,
-                                             str initial, str kind, struct sessions_prompt_ask how,
-                                             sessions_prompt_answered *answered);
+// Asks prompt by a call, on the client of press, starting with initial, of kind (its history's name);
+// each answer (each change, if incremental) calls answered then and there, for where it was asked
+// (kb ix-is-functions-commands-only-in-the-shell). False, with nothing asked, with no client or a
+// prompt already up.
+bool sessions_status_ask(struct sessions_core *core, const struct sessions_key_press *press, str prompt, str initial,
+                         str kind, struct sessions_prompt_ask how, sessions_prompt_answered *answered);
 
 // --- Completion (prompt_complete.c) ---------------------------------------------------------------
 
