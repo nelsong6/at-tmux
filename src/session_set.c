@@ -26,9 +26,11 @@
 // holds no hand-over, and is shown again (ORD-114).
 //
 // A restore is a job of steps, one a tab, run off the global queue with a turn of the server's
-// loop between them, so clients are answered while it runs. Each step is typed requests (`session
-// new`, `tab new`, `pane split`, `layout select`, ...) and compiled code that picks the tab's
-// active pane by its place; nothing is command text. A set last saved before this sign-in is
+// loop between them, so clients are answered while it runs. Each step is what it does as plain data
+// (a session made, a tab opened, its panes split, its layout and name, its active pane by its place),
+// done by calling the functions that do the work as the step runs: nothing is queued, no request is
+// built and nothing is printed (kb ix-is-functions-commands-only-in-the-shell). A reopen is the same,
+// done at once. A set last saved before this sign-in is
 // rebuilt with no offer (a silent restore), and a marker, live/<socket>-previous.tried, keeps one
 // that failed from running again unasked.
 //
@@ -1474,38 +1476,224 @@ void sessions_restore_set_tab_destroyed(struct sessions_core *core, uint32_t tab
     buf_clear(&w->session_set_line);
 }
 
-// --- The requests --------------------------------------------------------------------------------------
+// --- What a restore does --------------------------------------------------------------------------------
 
-// `=name`: a session by its exact name.
-static struct lang_target *set_session_named(struct allocator *a, str name) {
-    struct lang_target *t = lang_new(a, &lang_target_desc);
-    lang_target_set_session_named(t, lang_str_copy(a, name));
-    return t;
-}
-
-// `=name:idx`: a tab in a session by its index.
-static struct lang_target *set_tab_in(struct allocator *a, str name, uint32_t idx) {
-    struct lang_tab_in *ti = lang_new(a, &lang_tab_in_desc);
-    lang_tab_in_set_session_name(ti, lang_str_copy(a, name));
-    lang_tab_in_set_index(ti, idx);
-    struct lang_target *t = lang_new(a, &lang_target_desc);
-    lang_target_set_tab_in(t, ti);
-    return t;
-}
-
-// Where a request goes: a session's current tab, or a tab by its index.
+// Where a do goes: a session's current tab, or a tab by its index.
 struct set_where {
     str session;
     bool has_idx;
     uint32_t idx;
 };
 
-static struct lang_target *set_where_target(struct allocator *a, struct set_where w) {
-    return w.has_idx ? set_tab_in(a, w.session, w.idx) : set_session_named(a, w.session);
+// A new do at the end of out, of kind, for where, the rest empty.
+static struct sessions_set_do *set_do_push(struct allocator *a, struct sessions_set_dos *out,
+                                           enum sessions_set_do_kind kind, struct set_where where) {
+    if (out->len == out->cap) {
+        size_t cap = out->cap == 0 ? 8 : set_times(out->cap, 2);
+        out->items = out->items == nullptr ? ALLOC(a, struct sessions_set_do, cap)
+                                           : ALLOC_RESIZE(a, out->items, out->cap, cap);
+        out->cap = cap;
+    }
+    struct sessions_set_do *d = &out->items[out->len];
+    out->len++;
+    *d = (struct sessions_set_do){.kind = kind, .has_idx = where.has_idx, .idx = where.idx};
+    buf_init(&d->session, a);
+    buf_put(&d->session, where.session);
+    buf_init(&d->text, a);
+    buf_init(&d->width, a);
+    buf_init(&d->height, a);
+    return d;
 }
 
-static void set_push(struct allocator *a, struct sessions_actions *out, struct lang_request *r) {
-    sessions_actions_push(a, out, sessions_action_request(r));
+void sessions_set_dos_drop(struct allocator *a, struct sessions_set_dos *dos) {
+    for (size_t i = 0; i < dos->len; i++) {
+        struct sessions_set_do *d = &dos->items[i];
+        buf_drop(&d->session);
+        buf_drop(&d->text);
+        buf_drop(&d->width);
+        buf_drop(&d->height);
+        lang_free(a, &lang_program_desc, d->program);
+        while (d->options.len != 0) {
+            lang_pairs_remove(a, &d->options, d->options.items[0].key);
+        }
+    }
+    if (dos->items != nullptr) {
+        ALLOC_DROP(a, dos->items, dos->cap);
+    }
+    *dos = (struct sessions_set_dos){0};
+}
+
+// The tab a do names in session s: idx's, or the session's current one; its winlink index too.
+STATUS static enum status set_do_tab(const struct sessions_core *core, const struct sessions_set_do *d, uint32_t s,
+                                     uint32_t *tab, uint32_t *idx, struct error *err) {
+    const struct sessions_session *session = sessions_core_session(core, s);
+    const struct sessions_winlink *wl = nullptr;
+    if (session != nullptr) {
+        wl = d->has_idx ? sessions_session_winlink(session, d->idx)
+                        : session->has_current ? sessions_session_winlink(session, session->current) : nullptr;
+    }
+    if (wl == nullptr) {
+        if (d->has_idx) {
+            error_set(err, "no tab %.*s:%u", (int)d->session.len, d->session.ptr, d->idx);
+        } else {
+            error_set(err, "session %.*s has no tab", (int)d->session.len, d->session.ptr);
+        }
+        return status_failed;
+    }
+    *tab = wl->tab;
+    *idx = wl->idx;
+    return status_ok;
+}
+
+// The active pane of the tab a do names.
+STATUS static enum status set_do_pane(const struct sessions_core *core, const struct sessions_set_do *d, uint32_t s,
+                                      uint32_t *pane, struct error *err) {
+    uint32_t tab;
+    uint32_t idx;
+    if (set_do_tab(core, d, s, &tab, &idx, err) != status_ok) {
+        return status_failed;
+    }
+    const struct sessions_tab *t = sessions_core_tab(core, tab);
+    if (t == nullptr || !sessions_tab_active_pane(t, pane)) {
+        error_set(err, "tab %.*s:%u has no pane", (int)d->session.len, d->session.ptr, idx);
+        return status_failed;
+    }
+    return status_ok;
+}
+
+static bool set_client_named(const struct sessions_core *core, str name, uint32_t *out);
+
+enum status sessions_set_do_run(struct sessions_core *core, const struct sessions_set_do *d, const uint32_t *client,
+                                struct error *err) {
+    str session = buf_str(&d->session);
+    uint32_t s = 0;
+    if (d->kind != SESSIONS_SET_DO_SESSION_NEW && !sessions_session_find(core, session, &s)) {
+        error_set(err, "no session %.*s", (int)session.len, session.ptr);
+        return status_failed;
+    }
+    uint32_t tab;
+    uint32_t idx;
+    uint32_t pane;
+    switch (d->kind) {
+    case SESSIONS_SET_DO_SESSION_NEW: {
+        // A shell in the session's folder stands in until the tabs are made.
+        struct lang_program folder = {.working_directory = buf_str(&d->text)};
+        str width = buf_str(&d->width);
+        str height = buf_str(&d->height);
+        struct sessions_session_new_how how = {.name = session,
+                                               .program = &folder,
+                                               .detached = true,
+                                               .width = width.len != 0 ? &width : nullptr,
+                                               .height = height.len != 0 ? &height : nullptr};
+        return sessions_session_new(core, &how, &s, err);
+    }
+    case SESSIONS_SET_DO_TAB_OPEN: {
+        struct sessions_tab_open_how how = {.session = s,
+                                            .at = d->has_idx ? &d->idx : nullptr,
+                                            .after = d->after,
+                                            .before = d->before,
+                                            .app = buf_str(&d->text),
+                                            .program = d->program,
+                                            .options = &d->options,
+                                            .detached = d->detached,
+                                            .native = d->native,
+                                            .keep_shell_on_failure = true,
+                                            .client = client};
+        return sessions_tab_open(core, &how, &tab, nullptr, err);
+    }
+    case SESSIONS_SET_DO_KEEP_FAILURE: {
+        if (set_do_pane(core, d, s, &pane, err) != status_ok) {
+            return status_failed;
+        }
+        str value = STR("failed");
+        return sessions_options_from_string(core, (struct sessions_place){SESSIONS_PLACE_PANE, pane},
+                                            sessions_options_table_find(core, STR("remain-on-exit")),
+                                            STR("remain-on-exit"), &value, false, err);
+    }
+    case SESSIONS_SET_DO_PANE_SPLIT: {
+        if (set_do_pane(core, d, s, &pane, err) != status_ok) {
+            return status_failed;
+        }
+        struct sessions_pane_split_how how = {.client = client,
+                                              .pane = pane,
+                                              .program = d->program,
+                                              .native = d->native,
+                                              .keep_shell_on_failure = true};
+        return sessions_pane_split_with(core, &how, nullptr, err);
+    }
+    case SESSIONS_SET_DO_LAYOUT:
+        if (set_do_tab(core, d, s, &tab, &idx, err) != status_ok) {
+            return status_failed;
+        }
+        return sessions_layout_select_named(core, tab, buf_str(&d->text), err);
+    case SESSIONS_SET_DO_TAB_RENAME:
+        if (set_do_tab(core, d, s, &tab, &idx, err) != status_ok) {
+            return status_failed;
+        }
+        sessions_tab_rename(core, tab, buf_str(&d->text));
+        return status_ok;
+    case SESSIONS_SET_DO_TAB_SELECT:
+        if (set_do_tab(core, d, s, &tab, &idx, err) != status_ok) {
+            return status_failed;
+        }
+        return sessions_tab_go(core, s, SESSIONS_TAB_GO_INDEX, idx, false, client, err);
+    case SESSIONS_SET_DO_TAB_KILL:
+        if (set_do_tab(core, d, s, &tab, &idx, err) != status_ok) {
+            return status_failed;
+        }
+        sessions_server_kill_window(core, tab, true);
+        return status_ok;
+    case SESSIONS_SET_DO_SESSION_KILL:
+        sessions_session_kill(core, s);
+        return status_ok;
+    case SESSIONS_SET_DO_SESSION_RENAME:
+        return sessions_session_rename(core, s, buf_str(&d->text), err);
+    case SESSIONS_SET_DO_CLIENT_SWITCH: {
+        uint32_t c;
+        if (d->text.len != 0) {
+            if (!set_client_named(core, buf_str(&d->text), &c)) {
+                error_set(err, "can't find client %.*s", (int)d->text.len, d->text.ptr);
+                return status_failed;
+            }
+        } else if (client != nullptr) {
+            c = *client;
+        } else {
+            return status_ok;
+        }
+        struct sessions_found found;
+        sessions_find_from_session(core, s, &found);
+        sessions_client_show_tab(core, c, &found);
+        return status_ok;
+    }
+    case SESSIONS_SET_DO_SELECT: {
+        // The pane by its place now; a tab that came back with fewer panes keeps the one it has.
+        if (set_do_tab(core, d, s, &tab, &idx, err) != status_ok) {
+            return status_ok;
+        }
+        const struct sessions_tab *t = sessions_core_tab(core, tab);
+        if (t == nullptr || d->pane >= t->panes.len) {
+            return status_ok;
+        }
+        pane = t->panes.items[d->pane];
+        sessions_pane_select(core, client, pane);
+        if (d->zoomed) {
+            sessions_pane_zoom_toggle(core, pane);
+        }
+        return status_ok;
+    }
+    }
+    return status_ok;
+}
+
+// Runs dos in order, for client; the first that fails ends the rest, with why.
+STATUS static enum status set_dos_run(struct sessions_core *core, const struct sessions_set_dos *dos,
+                                      const uint32_t *client, struct error *err) {
+    for (size_t i = 0; i < dos->len; i++) {
+        if (sessions_set_do_run(core, &dos->items[i], client, err) != status_ok) {
+            return status_failed;
+        }
+    }
+    return status_ok;
 }
 
 struct lang_program *sessions_set_resume_program(struct allocator *a, str id) {
@@ -1606,77 +1794,46 @@ bool sessions_set_marks_relaunch(str marks) {
 
 // ss_add_keep_failure: a tab's first pane keeps a rerun program's failure on screen, or the tab
 // would go with no word of why.
-static struct lang_request *set_keep_failure(struct allocator *a, struct lang_target *t) {
-    struct lang_option_set *o = lang_new(a, &lang_option_set_desc);
-    o->scope = lang_option_scope_pane;
-    o->target = t;
-    o->name = lang_str_copy(a, STR("remain-on-exit"));
-    o->value = lang_new(a, &lang_value_desc);
-    lang_value_set_text(o->value, lang_str_copy(a, STR("failed")));
-    struct lang_request *r = lang_new(a, &lang_request_desc);
-    lang_request_set_option_set(r, o);
-    return r;
+static void set_keep_failure(struct allocator *a, struct sessions_set_dos *out, struct set_where where) {
+    (void)set_do_push(a, out, SESSIONS_SET_DO_KEEP_FAILURE, where);
 }
 
-static struct lang_request *set_kill(struct allocator *a, enum lang_kill_kind kind, struct lang_target *t) {
-    struct lang_kill *k = lang_new(a, &lang_kill_desc);
-    k->kind = kind;
-    k->target = t;
-    struct lang_request *r = lang_new(a, &lang_request_desc);
-    lang_request_set_kill(r, k);
-    return r;
+static void set_kill_tab(struct allocator *a, struct sessions_set_dos *out, str name, uint32_t idx) {
+    (void)set_do_push(a, out, SESSIONS_SET_DO_TAB_KILL, (struct set_where){name, true, idx});
 }
 
-static struct lang_request *set_session_rename(struct allocator *a, str name, struct lang_target *t) {
-    struct lang_session_rename *s = lang_new(a, &lang_session_rename_desc);
-    s->name = lang_str_copy(a, name);
-    s->target = t;
-    struct lang_request *r = lang_new(a, &lang_request_desc);
-    lang_request_set_session_rename(r, s);
-    return r;
+static void set_kill_session(struct allocator *a, struct sessions_set_dos *out, str name) {
+    (void)set_do_push(a, out, SESSIONS_SET_DO_SESSION_KILL, (struct set_where){name, false, 0});
 }
 
-static struct lang_request *set_session_new(struct allocator *a, str name, const str *width, const str *height,
-                                            str folder) {
-    struct lang_session_new *n = lang_new(a, &lang_session_new_desc);
-    n->has_name = true;
-    n->name = lang_str_copy(a, name);
-    n->detached = true;
+// Session from named to from now on.
+static void set_session_rename(struct allocator *a, struct sessions_set_dos *out, str to, str from) {
+    struct sessions_set_do *d = set_do_push(a, out, SESSIONS_SET_DO_SESSION_RENAME, (struct set_where){from, false, 0});
+    buf_put(&d->text, to);
+}
+
+static void set_session_new(struct allocator *a, struct sessions_set_dos *out, str name, const str *width,
+                            const str *height, str folder) {
+    struct sessions_set_do *d = set_do_push(a, out, SESSIONS_SET_DO_SESSION_NEW, (struct set_where){name, false, 0});
     if (width != nullptr) {
-        n->has_width = true;
-        n->width = lang_str_copy(a, *width);
+        buf_put(&d->width, *width);
     }
     if (height != nullptr) {
-        n->has_height = true;
-        n->height = lang_str_copy(a, *height);
+        buf_put(&d->height, *height);
     }
-    n->program = lang_new(a, &lang_program_desc);
-    n->program->working_directory = lang_str_copy(a, folder);
-    struct lang_request *r = lang_new(a, &lang_request_desc);
-    lang_request_set_session_new(r, n);
-    return r;
+    buf_put(&d->text, folder);
 }
 
-static struct lang_request *set_tab_select(struct allocator *a, struct lang_target *t) {
-    struct lang_tab_select *s = lang_new(a, &lang_tab_select_desc);
-    s->target = t;
-    struct lang_request *r = lang_new(a, &lang_request_desc);
-    lang_request_set_tab_select(r, s);
-    return r;
+static void set_tab_select(struct allocator *a, struct sessions_set_dos *out, str name, uint32_t idx) {
+    (void)set_do_push(a, out, SESSIONS_SET_DO_TAB_SELECT, (struct set_where){name, true, idx});
 }
 
-static struct lang_request *set_client_switch(struct allocator *a, const str *client, str session) {
-    struct lang_client_switch *c = lang_new(a, &lang_client_switch_desc);
+// client nullptr: the one the reopen is for.
+static void set_client_switch(struct allocator *a, struct sessions_set_dos *out, const str *client, str session) {
+    struct sessions_set_do *d = set_do_push(a, out, SESSIONS_SET_DO_CLIENT_SWITCH, (struct set_where){session, false, 0});
     if (client != nullptr) {
-        struct lang_client_id *id = lang_new(a, &lang_client_id_desc);
-        id->name = lang_str_copy(a, *client);
-        c->client = lang_new(a, &lang_target_desc);
-        lang_target_set_client(c->client, id);
+        buf_put(&d->text, *client);
     }
-    c->target = set_session_named(a, session);
-    struct lang_request *r = lang_new(a, &lang_request_desc);
-    lang_request_set_client_switch(r, c);
-    return r;
 }
 
 // Whether the pane whose fields start at at was native.
@@ -1684,41 +1841,42 @@ static bool set_pane_native(const struct platform_buf_list *f, size_t at) {
     return str_eq(set_at(f, set_plus(at, 4)), STR("1"));
 }
 
-// A tab's panes after its first, its layout and name: the requests that finish a tab made at
-// where, from its fields f (a window line's or a closed-windows line's), panes at panes_at.
-static void set_finish_tab(struct allocator *a, struct sessions_actions *out, struct set_where where,
+// A tab opened at where, its first pane's program from the fields of f at panes_at, its marks and effect as
+// options; app ("" none) an app with one place.
+static void set_tab_open(struct allocator *a, struct sessions_set_dos *out, struct set_where where,
+                         const struct platform_buf_list *f, size_t panes_at, size_t marks_at, size_t effect_at,
+                         str app, bool detached, bool *rerun) {
+    struct sessions_set_do *d = set_do_push(a, out, SESSIONS_SET_DO_TAB_OPEN, where);
+    d->detached = detached;
+    buf_put(&d->text, app);
+    sessions_set_tab_options(a, set_at(f, marks_at), set_at(f, effect_at), &d->options);
+    d->program = sessions_set_pane_program(a, set_at(f, panes_at), set_at(f, set_plus(panes_at, 1)),
+                                           set_at(f, set_plus(panes_at, 3)), rerun);
+    d->native = set_pane_native(f, panes_at);
+}
+
+// A tab's panes after its first, its layout and name: what finishes a tab made at where, from its
+// fields f (a window line's or a closed-windows line's), panes at panes_at.
+static void set_finish_tab(struct allocator *a, struct sessions_set_dos *out, struct set_where where,
                            const struct platform_buf_list *f, size_t panes_at, str layout, str name, uint64_t flags) {
     size_t panes = set_minus(f->len, panes_at) / SESSIONS_SET_PANE_FIELDS;
     for (size_t p = 1; p < panes; p++) {
         size_t at = set_plus(panes_at, set_times(p, SESSIONS_SET_PANE_FIELDS));
         bool rerun;
-        struct lang_pane_split *sp = lang_new(a, &lang_pane_split_desc);
-        sp->target = set_where_target(a, where);
-        sp->keep_shell_on_failure = true;
-        sp->program = sessions_set_pane_program(a, set_at(f, at), set_at(f, set_plus(at, 1)), set_at(f, set_plus(at, 3)), &rerun);
-        sp->native = set_pane_native(f, at);
-        struct lang_request *r = lang_new(a, &lang_request_desc);
-        lang_request_set_pane_split(r, sp);
-        set_push(a, out, r);
+        struct sessions_set_do *d = set_do_push(a, out, SESSIONS_SET_DO_PANE_SPLIT, where);
+        d->program = sessions_set_pane_program(a, set_at(f, at), set_at(f, set_plus(at, 1)), set_at(f, set_plus(at, 3)),
+                                               &rerun);
+        d->native = set_pane_native(f, at);
     }
-    struct lang_layout_select *ls = lang_new(a, &lang_layout_select_desc);
-    ls->target = set_where_target(a, where);
-    ls->has_layout = true;
-    ls->layout = lang_str_copy(a, layout);
-    struct lang_request *r = lang_new(a, &lang_request_desc);
-    lang_request_set_layout_select(r, ls);
-    set_push(a, out, r);
+    struct sessions_set_do *d = set_do_push(a, out, SESSIONS_SET_DO_LAYOUT, where);
+    buf_put(&d->text, layout);
     if ((flags & SESSIONS_SET_AUTONAME) == 0) {
-        struct lang_tab_rename *tr = lang_new(a, &lang_tab_rename_desc);
-        tr->target = set_where_target(a, where);
-        tr->name = lang_str_copy(a, name);
-        r = lang_new(a, &lang_request_desc);
-        lang_request_set_tab_rename(r, tr);
-        set_push(a, out, r);
+        d = set_do_push(a, out, SESSIONS_SET_DO_TAB_RENAME, where);
+        buf_put(&d->text, name);
     }
 }
 
-// A new step at the end, its requests empty.
+// A new step at the end, doing nothing yet.
 static struct sessions_set_step *set_step_push(struct allocator *a, struct sessions_set_steps *steps) {
     if (steps->len == steps->cap) {
         size_t cap = steps->cap == 0 ? 8 : set_times(steps->cap, 2);
@@ -1729,30 +1887,17 @@ static struct sessions_set_step *set_step_push(struct allocator *a, struct sessi
     struct sessions_set_step *s = &steps->items[steps->len];
     steps->len++;
     *s = (struct sessions_set_step){0};
-    sessions_actions_init(&s->requests);
     return s;
-}
-
-// A step of one request.
-static void set_step_one(struct allocator *a, struct sessions_set_steps *steps, struct lang_request *r) {
-    struct sessions_set_step *s = set_step_push(a, steps);
-    set_push(a, &s->requests, r);
 }
 
 static void set_select_drop(struct sessions_set_select *sel) {
     buf_drop(&sel->session);
 }
 
-static void set_select_copy(struct allocator *a, struct sessions_set_select *to, const struct sessions_set_select *from) {
-    *to = *from;
-    buf_init(&to->session, a);
-    buf_put(&to->session, buf_str(&from->session));
-}
-
 void sessions_set_steps_drop(struct allocator *a, struct sessions_set_steps *steps) {
     for (size_t i = 0; i < steps->len; i++) {
         struct sessions_set_step *s = &steps->items[i];
-        sessions_actions_drop(a, &s->requests);
+        sessions_set_dos_drop(a, &s->dos);
         if (s->has_window) {
             buf_drop(&s->window.session);
             buf_drop(&s->window.name);
@@ -1817,25 +1962,13 @@ static void set_join_session(struct allocator *a, struct sessions_set_steps *ste
         struct set_where current = {name, false, 0};
         str app = set_marks_app(set_at(w, SESSIONS_SET_WINDOW_MARKS));
         bool rerun;
-        struct lang_tab_new *tn = lang_new(a, &lang_tab_new_desc);
-        tn->target = set_where_target(a, current);
-        tn->has_app = app.len != 0;
-        tn->app = lang_str_copy(a, app);
-        tn->keep_shell_on_failure = true;
-        sessions_set_tab_options(a, set_at(w, SESSIONS_SET_WINDOW_MARKS), set_at(w, SESSIONS_SET_WINDOW_EFFECT),
-                                 &tn->options);
-        tn->program = sessions_set_pane_program(a, set_at(w, SESSIONS_SET_WINDOW_PANES),
-                                                set_at(w, SESSIONS_SET_WINDOW_PANES + 1),
-                                                set_at(w, SESSIONS_SET_WINDOW_PANES + 3), &rerun);
-        tn->native = set_pane_native(w, SESSIONS_SET_WINDOW_PANES);
-        struct lang_request *r = lang_new(a, &lang_request_desc);
-        lang_request_set_tab_new(r, tn);
-        set_push(a, &step->requests, r);
+        set_tab_open(a, &step->dos, current, w, SESSIONS_SET_WINDOW_PANES, SESSIONS_SET_WINDOW_MARKS,
+                     SESSIONS_SET_WINDOW_EFFECT, app, false, &rerun);
         if (app.len == 0) {
             if (rerun && !sessions_set_marks_relaunch(set_at(w, SESSIONS_SET_WINDOW_MARKS))) {
-                set_push(a, &step->requests, set_keep_failure(a, set_where_target(a, current)));
+                set_keep_failure(a, &step->dos, current);
             }
-            set_finish_tab(a, &step->requests, current, w, SESSIONS_SET_WINDOW_PANES, set_at(w, 9), set_at(w, 8),
+            set_finish_tab(a, &step->dos, current, w, SESSIONS_SET_WINDOW_PANES, set_at(w, 9), set_at(w, 8),
                            (uint64_t)sessions_set_strtoll(set_at(w, 7)));
         }
         set_step_window(a, step, w, name);
@@ -1863,7 +1996,7 @@ static void set_restore_session(struct allocator *a, struct sessions_set_steps *
             // The session's folder and size, and a tab to stand in.
             str width = set_at(w, 2);
             str height = set_at(w, 3);
-            set_push(a, &step->requests, set_session_new(a, name, &width, &height, set_at(w, 5)));
+            set_session_new(a, &step->dos, name, &width, &height, set_at(w, 5));
             first = false;
         }
         k++;
@@ -1876,24 +2009,13 @@ static void set_restore_session(struct allocator *a, struct sessions_set_steps *
         uint32_t idx = base + k;
         struct set_where where = {name, true, idx};
         bool rerun;
-        struct lang_tab_new *tn = lang_new(a, &lang_tab_new_desc);
-        tn->target = set_where_target(a, where);
-        tn->detached = true;
-        tn->keep_shell_on_failure = true;
-        sessions_set_tab_options(a, set_at(w, SESSIONS_SET_WINDOW_MARKS), set_at(w, SESSIONS_SET_WINDOW_EFFECT),
-                                 &tn->options);
-        tn->program = sessions_set_pane_program(a, set_at(w, SESSIONS_SET_WINDOW_PANES),
-                                                set_at(w, SESSIONS_SET_WINDOW_PANES + 1),
-                                                set_at(w, SESSIONS_SET_WINDOW_PANES + 3), &rerun);
-        tn->native = set_pane_native(w, SESSIONS_SET_WINDOW_PANES);
-        struct lang_request *r = lang_new(a, &lang_request_desc);
-        lang_request_set_tab_new(r, tn);
-        set_push(a, &step->requests, r);
+        set_tab_open(a, &step->dos, where, w, SESSIONS_SET_WINDOW_PANES, SESSIONS_SET_WINDOW_MARKS,
+                     SESSIONS_SET_WINDOW_EFFECT, STR(""), true, &rerun);
         if (rerun && !sessions_set_marks_relaunch(set_at(w, SESSIONS_SET_WINDOW_MARKS))) {
-            set_push(a, &step->requests, set_keep_failure(a, set_where_target(a, where)));
+            set_keep_failure(a, &step->dos, where);
         }
         uint64_t flags = (uint64_t)sessions_set_strtoll(set_at(w, 7));
-        set_finish_tab(a, &step->requests, where, w, SESSIONS_SET_WINDOW_PANES, set_at(w, 9), set_at(w, 8), flags);
+        set_finish_tab(a, &step->dos, where, w, SESSIONS_SET_WINDOW_PANES, set_at(w, 9), set_at(w, 8), flags);
         set_step_window(a, step, w, name);
         step->window.has_idx = true;
         step->window.idx = idx;
@@ -1907,12 +2029,12 @@ static void set_restore_session(struct allocator *a, struct sessions_set_steps *
         step->select.zoomed = (flags & SESSIONS_SET_ZOOMED) != 0;
     }
     if (last != 0) {
-        set_step_one(a, steps, set_tab_select(a, set_tab_in(a, name, base + last)));
+        set_tab_select(a, &set_step_push(a, steps)->dos, name, base + last);
     }
     if (active != 0) {
-        set_step_one(a, steps, set_tab_select(a, set_tab_in(a, name, base + active)));
+        set_tab_select(a, &set_step_push(a, steps)->dos, name, base + active);
     }
-    set_step_one(a, steps, set_kill(a, lang_kill_tab, set_tab_in(a, name, base)));
+    set_kill_tab(a, &set_step_push(a, steps)->dos, name, base);
 }
 
 // Does any saved server in snaps have a primary session (ss_set_has_primary)?
@@ -1962,7 +2084,7 @@ void sessions_set_plan_make(struct allocator *a, const struct sessions_set_snap 
     buf_init(&plan->show, a);
     bool keep_primary = replace != nullptr && str_eq(*replace, STR("primary")) && !set_has_primary(snaps, n);
     if (replace != nullptr) {
-        set_step_one(a, &plan->steps, set_session_rename(a, aside, set_session_named(a, *replace)));
+        set_session_rename(a, &set_step_push(a, &plan->steps)->dos, aside, *replace);
     }
     struct buf name;
     buf_init(&name, a);
@@ -1999,22 +2121,21 @@ void sessions_set_plan_make(struct allocator *a, const struct sessions_set_snap 
     bool has_shown = plan->has_show || plan->made.len != 0;
     str shown = plan->has_show ? buf_str(&plan->show) : plan->made.len != 0 ? set_at(&plan->made, 0) : STR("");
     if (client != nullptr && has_shown) {
-        set_step_one(a, &plan->steps, set_client_switch(a, client, shown));
+        set_client_switch(a, &set_step_push(a, &plan->steps)->dos, client, shown);
     }
     if (replace != nullptr) {
         if (keep_primary) {
-            set_step_one(a, &plan->steps, set_session_rename(a, STR("primary"), set_session_named(a, aside)));
+            set_session_rename(a, &set_step_push(a, &plan->steps)->dos, STR("primary"), aside);
         } else {
-            set_step_one(a, &plan->steps, set_kill(a, lang_kill_session, set_session_named(a, aside)));
+            set_kill_session(a, &set_step_push(a, &plan->steps)->dos, aside);
         }
     }
 }
 
 // --- Reopen --------------------------------------------------------------------------------------------
 
-void sessions_set_reopen_requests(struct allocator *a, const struct platform_buf_list *f, const uint32_t *indexes,
-                                  size_t nindexes, bool has_session, uint32_t base, bool show,
-                                  struct sessions_actions *out) {
+void sessions_set_reopen_dos(struct allocator *a, const struct platform_buf_list *f, const uint32_t *indexes,
+                             size_t nindexes, bool has_session, uint32_t base, bool show, struct sessions_set_dos *out) {
     str name = set_at(f, 1);
     int64_t pos = sessions_set_strtoll(set_at(f, 3));
     size_t position = pos < 0 ? 0 : (size_t)pos;
@@ -2025,7 +2146,7 @@ void sessions_set_reopen_requests(struct allocator *a, const struct platform_buf
     bool has_before = false;
     uint32_t before = 0;
     if (!has_session) {
-        set_push(a, out, set_session_new(a, name, nullptr, nullptr, set_at(f, 2)));
+        set_session_new(a, out, name, nullptr, nullptr, set_at(f, 2));
         has_placeholder = true;
     } else {
         if (nindexes != 0) {
@@ -2050,34 +2171,28 @@ void sessions_set_reopen_requests(struct allocator *a, const struct platform_buf
         after = true;
     }
     bool rerun;
-    struct lang_tab_new *tn = lang_new(a, &lang_tab_new_desc);
-    tn->target = set_where_target(a, t);
-    tn->after = after;
-    tn->before = before_flag;
-    tn->keep_shell_on_failure = true;
-    sessions_set_tab_options(a, set_at(f, SESSIONS_SET_CLOSED_MARKS), set_at(f, SESSIONS_SET_CLOSED_EFFECT),
-                             &tn->options);
-    tn->program =
-        sessions_set_pane_program(a, set_at(f, SESSIONS_SET_CLOSED_PANES), set_at(f, SESSIONS_SET_CLOSED_PANES + 1),
-                                  set_at(f, SESSIONS_SET_CLOSED_PANES + 3), &rerun);
-    tn->native = set_pane_native(f, SESSIONS_SET_CLOSED_PANES);
-    struct lang_request *r = lang_new(a, &lang_request_desc);
-    lang_request_set_tab_new(r, tn);
-    set_push(a, out, r);
+    set_tab_open(a, out, t, f, SESSIONS_SET_CLOSED_PANES, SESSIONS_SET_CLOSED_MARKS, SESSIONS_SET_CLOSED_EFFECT,
+                 STR(""), false, &rerun);
+    out->items[set_minus(out->len, 1)].after = after;
+    out->items[set_minus(out->len, 1)].before = before_flag;
     if (rerun && !sessions_set_marks_relaunch(set_at(f, SESSIONS_SET_CLOSED_MARKS))) {
-        set_push(a, out, set_keep_failure(a, set_where_target(a, current)));
+        set_keep_failure(a, out, current);
     }
     set_finish_tab(a, out, current, f, SESSIONS_SET_CLOSED_PANES, set_at(f, 6), set_at(f, 5), flags);
-    sessions_actions_push(a, out, sessions_action_handler(SESSIONS_SET_REOPEN_SELECT));
+    // Its active pane, by its place among the panes (the C added pane-base-index to make a target), and its zoom.
+    struct sessions_set_do *d = set_do_push(a, out, SESSIONS_SET_DO_SELECT, current);
+    int64_t pane = sessions_set_strtoll(set_at(f, 7));
+    d->pane = pane < 0 ? 0 : (uint32_t)pane;
+    d->zoomed = (flags & SESSIONS_SET_ZOOMED) != 0;
     if (has_placeholder) {
-        set_push(a, out, set_kill(a, lang_kill_tab, set_tab_in(a, name, base)));
+        set_kill_tab(a, out, name, base);
     }
     if (show) {
-        set_push(a, out, set_client_switch(a, nullptr, name));
+        set_client_switch(a, out, nullptr, name);
     }
 }
 
-enum status sessions_restore_set_reopen(struct sessions_core *core, bool show, struct sessions_actions *out,
+enum status sessions_restore_set_reopen(struct sessions_core *core, const uint32_t *client, bool show,
                                         struct error *err) {
     struct allocator *a = core->a;
     struct buf dir;
@@ -2141,86 +2256,18 @@ enum status sessions_restore_set_reopen(struct sessions_core *core, bool show, s
         }
         int64_t base =
             sessions_options_get_number(core, (struct sessions_place){SESSIONS_PLACE_GLOBAL_SESSION, 0}, STR("base-index"));
-        sessions_set_reopen_requests(a, &f, indexes, nindexes, has_session, (uint32_t)base, show, out);
+        struct sessions_set_dos dos = {0};
+        sessions_set_reopen_dos(a, &f, indexes, nindexes, has_session, (uint32_t)base, show, &dos);
         if (indexes != nullptr) {
             ALLOC_DROP(a, indexes, nindexes);
         }
-        // Its place among the panes (the C added pane-base-index to make a target).
-        int64_t pane = sessions_set_strtoll(set_at(&f, 7));
-        struct sessions_set_state *ss = set_state(core);
-        if (ss->has_reopen_select) {
-            buf_clear(&ss->reopen_select.session);
-        }
-        ss->has_reopen_select = true;
-        set_copy(&ss->reopen_select.session, set_at(&f, 1));
-        ss->reopen_select.has_idx = false;
-        ss->reopen_select.idx = 0;
-        ss->reopen_select.pane = pane < 0 ? 0 : (uint32_t)pane;
-        ss->reopen_select.zoomed = ((uint64_t)sessions_set_strtoll(set_at(&f, 4)) & SESSIONS_SET_ZOOMED) != 0;
+        st = set_dos_run(core, &dos, client, err);
+        sessions_set_dos_drop(a, &dos);
     }
     platform_buf_list_drop(&f);
     buf_drop(&data);
     buf_drop(&path);
     return st;
-}
-
-// `pane select` (and `pane resize -Z`) of the pane a select names, by its number now, into out.
-static void set_select_actions(struct sessions_core *core, const struct sessions_set_select *sel,
-                               struct sessions_actions *out) {
-    struct allocator *a = core->a;
-    uint32_t s;
-    if (!sessions_session_find(core, buf_str(&sel->session), &s)) {
-        return;
-    }
-    const struct sessions_session *session = sessions_core_session(core, s);
-    uint32_t tab;
-    if (sel->has_idx) {
-        const struct sessions_winlink *wl = sessions_session_winlink(session, sel->idx);
-        if (wl == nullptr) {
-            return;
-        }
-        tab = wl->tab;
-    } else if (!sessions_session_current_tab(session, &tab)) {
-        return;
-    }
-    const struct sessions_tab *w = sessions_core_tab(core, tab);
-    if (w == nullptr || sel->pane >= w->panes.len) {
-        return;
-    }
-    uint32_t pane = w->panes.items[sel->pane];
-    struct lang_pane_select *ps = lang_new(a, &lang_pane_select_desc);
-    struct lang_pane_id *id = lang_new(a, &lang_pane_id_desc);
-    id->id = pane;
-    ps->target = lang_new(a, &lang_target_desc);
-    lang_target_set_pane(ps->target, id);
-    struct lang_request *r = lang_new(a, &lang_request_desc);
-    lang_request_set_pane_select(r, ps);
-    set_push(a, out, r);
-    if (sel->zoomed) {
-        struct lang_pane_resize *pr = lang_new(a, &lang_pane_resize_desc);
-        pr->zoom = true;
-        id = lang_new(a, &lang_pane_id_desc);
-        id->id = pane;
-        pr->target = lang_new(a, &lang_target_desc);
-        lang_target_set_pane(pr->target, id);
-        r = lang_new(a, &lang_request_desc);
-        lang_request_set_pane_resize(r, pr);
-        set_push(a, out, r);
-    }
-}
-
-// The handler a reopen's actions end with: its tab's active pane, by place, and its zoom.
-static enum sessions_cmd_result set_reopen_select(struct sessions_core *core, struct sessions_item *item) {
-    struct sessions_set_state *st = set_state(core);
-    if (!st->has_reopen_select) {
-        return SESSIONS_CMD_NORMAL;
-    }
-    st->has_reopen_select = false;
-    struct sessions_actions actions;
-    sessions_actions_init(&actions);
-    set_select_actions(core, &st->reopen_select, &actions);
-    sessions_queue_insert_actions_after(core, item, &actions);
-    return SESSIONS_CMD_NORMAL;
 }
 
 // --- The job -------------------------------------------------------------------------------------------
@@ -2386,26 +2433,24 @@ static void set_job_start(struct sessions_core *core, struct sessions_set_snap *
     set_arm(core, SESSIONS_TIMER_SET_STEP, 0);
 }
 
-static void set_select_data_drop(struct allocator *a, void *data) {
-    struct sessions_set_select *sel = data;
-    set_select_drop(sel);
-    ALLOC_DROP(a, sel, 1);
-}
-
-// A step's active pane, picked once its requests have run.
-static enum sessions_cmd_result set_step_select(struct sessions_core *core, struct sessions_item *item, void *data) {
-    struct sessions_actions actions;
-    sessions_actions_init(&actions);
-    set_select_actions(core, data, &actions);
-    sessions_queue_insert_actions_after(core, item, &actions);
-    return SESSIONS_CMD_NORMAL;
-}
-
-static enum sessions_cmd_result set_job_stepped(struct sessions_core *core, struct sessions_item *item, void *data);
-
-// ss_job_step: run the job's next step, or end it.
-static void set_job_step(struct sessions_core *core) {
+// A step's active pane, picked once what it does is done: the pane by its place now, and its zoom.
+static void set_step_select(struct sessions_core *core, const struct sessions_set_select *sel) {
     struct allocator *a = core->a;
+    struct sessions_set_dos dos = {0};
+    struct sessions_set_do *d =
+        set_do_push(a, &dos, SESSIONS_SET_DO_SELECT, (struct set_where){buf_str(&sel->session), sel->has_idx, sel->idx});
+    d->pane = sel->pane;
+    d->zoomed = sel->zoomed;
+    struct error ignored;
+    (void)set_dos_run(core, &dos, nullptr, &ignored);
+    sessions_set_dos_drop(a, &dos);
+}
+
+static void set_job_stepped(struct sessions_core *core);
+
+// ss_job_step: run the job's next step, or end it. A step is done by calls, here and now; the first that fails ends
+// the rest of it, a line in ix's log says why, and the tab it was making is counted as failed when it isn't whole.
+static void set_job_step(struct sessions_core *core) {
     struct sessions_set_job *job = set_state(core)->job;
     if (job == nullptr) {
         return;
@@ -2416,22 +2461,14 @@ static void set_job_step(struct sessions_core *core) {
     }
     const struct sessions_set_step *step = &job->steps.items[job->next];
     job->next++;
-    size_t count = set_plus(step->requests.len, step->has_select ? 1 : 0);
-    struct sessions_item **items = ALLOC(a, struct sessions_item *, count);
-    for (size_t i = 0; i < step->requests.len; i++) {
-        items[i] = sessions_item_command(core, sessions_request_clone(a, step->requests.items[i].request));
+    struct error err;
+    if (set_dos_run(core, &step->dos, nullptr, &err) != status_ok) {
+        struct sessions_log_field fields[] = {{STR("why"), error_text(&err), false}};
+        sessions_log_message(STR("a step of the session restore failed"), fields, 1);
+    } else if (step->has_select) {
+        set_step_select(core, &step->select);
     }
-    if (step->has_select) {
-        struct sessions_set_select *sel = ALLOC(a, struct sessions_set_select, 1);
-        set_select_copy(a, sel, &step->select);
-        items[step->requests.len] =
-            sessions_item_callback_new(core, "session-set-select", set_step_select, sel, set_select_data_drop);
-    }
-    struct sessions_origin origin = {0};
-    sessions_queue_append_with(core, nullptr, nullptr, &origin, items, count);
-    ALLOC_DROP(a, items, count);
-    sessions_queue_append(core, nullptr,
-                          sessions_item_callback_new(core, "session-set-stepped", set_job_stepped, nullptr, nullptr));
+    set_job_stepped(core);
 }
 
 // ss_step_made: is a step's tab there, with all its panes?
@@ -2454,13 +2491,11 @@ static bool set_step_made(const struct sessions_core *core, const struct session
 
 static void set_job_undo(struct sessions_core *core);
 
-// ss_job_stepped: a step's requests have run: count it, and let the server go round.
-static enum sessions_cmd_result set_job_stepped(struct sessions_core *core, struct sessions_item *item, void *data) {
-    (void)item;
-    (void)data;
+// ss_job_stepped: a step is done: count it, and let the server go round.
+static void set_job_stepped(struct sessions_core *core) {
     struct sessions_set_job *job = set_state(core)->job;
     if (job == nullptr || job->next == 0) {
-        return SESSIONS_CMD_NORMAL;
+        return;
     }
     const struct sessions_set_step *step = &job->steps.items[set_minus(job->next, 1)];
     if (step->has_window) {
@@ -2487,18 +2522,10 @@ static enum sessions_cmd_result set_job_stepped(struct sessions_core *core, stru
         buf_drop(&status);
         if (undo) {
             set_job_undo(core);
-            return SESSIONS_CMD_NORMAL;
+            return;
         }
     }
     set_arm(core, SESSIONS_TIMER_SET_STEP, 0);
-    return SESSIONS_CMD_NORMAL;
-}
-
-static enum sessions_cmd_result set_job_undone(struct sessions_core *core, struct sessions_item *item, void *data) {
-    (void)item;
-    (void)data;
-    set_job_end(core, true);
-    return SESSIONS_CMD_NORMAL;
 }
 
 // ss_job_undo: a restore with no offer lost a tab, so it stops: the fresh session comes back, what
@@ -2513,27 +2540,26 @@ static void set_job_undo(struct sessions_core *core) {
     struct buf aside;
     buf_init(&aside, a);
     set_aside_name(&aside);
-    size_t nsessions = vt_map_count(&core->sessions);
-    struct sessions_item **items = ALLOC(a, struct sessions_item *, set_plus(nsessions, 1));
-    size_t n = 0;
-    for (size_t i = 0; i < nsessions; i++) {
+    // Every session but the one aside goes, by name, since each going changes the list; then the fresh one comes back.
+    struct sessions_set_dos dos = {0};
+    for (size_t i = 0; i < vt_map_count(&core->sessions); i++) {
         const struct sessions_core_session_entry *e = vt_map_at(&core->sessions, i);
-        if (str_eq(buf_str(&e->session->name), buf_str(&aside))) {
-            continue;
+        if (!str_eq(buf_str(&e->session->name), buf_str(&aside))) {
+            set_kill_session(a, &dos, buf_str(&e->session->name));
         }
-        items[n] = sessions_item_command(
-            core, set_kill(a, lang_kill_session, set_session_named(a, buf_str(&e->session->name))));
-        n++;
     }
     str fresh = st->job != nullptr && st->job->has_fresh ? buf_str(&st->job->fresh) : STR("");
-    items[n] = sessions_item_command(core, set_session_rename(a, fresh, set_session_named(a, buf_str(&aside))));
-    n++;
+    set_session_rename(a, &dos, fresh, buf_str(&aside));
     buf_drop(&aside);
-    struct sessions_origin origin = {0};
-    sessions_queue_append_with(core, nullptr, nullptr, &origin, items, n);
-    ALLOC_DROP(a, items, set_plus(nsessions, 1));
-    sessions_queue_append(core, nullptr,
-                          sessions_item_callback_new(core, "session-set-undone", set_job_undone, nullptr, nullptr));
+    for (size_t i = 0; i < dos.len; i++) {
+        struct error err;
+        if (sessions_set_do_run(core, &dos.items[i], nullptr, &err) != status_ok) {
+            struct sessions_log_field fields[] = {{STR("why"), error_text(&err), false}};
+            sessions_log_message(STR("the failed session restore wasn't undone whole"), fields, 1);
+        }
+    }
+    sessions_set_dos_drop(a, &dos);
+    set_job_end(core, true);
 }
 
 // The job's result line: how many tabs came back, which failed, which programs are shells.
@@ -3631,7 +3657,6 @@ struct sessions_restore_state *sessions_restore_state_new(struct allocator *a) {
     buf_init(&s->ready_path, a);
     buf_init(&s->wait_dismissed, a);
     buf_init(&s->offer_carried, a);
-    buf_init(&s->reopen_select.session, a);
     return st;
 }
 
@@ -3651,7 +3676,6 @@ void sessions_restore_state_free(struct allocator *a, struct sessions_restore_st
     buf_drop(&s->ready_path);
     buf_drop(&s->wait_dismissed);
     buf_drop(&s->offer_carried);
-    buf_drop(&s->reopen_select.session);
     sessions_upgrade_state_drop(&st->upgrade);
     sessions_handover_state_drop(a, &st->handover);
     ALLOC_DROP(a, st, 1);
@@ -3663,7 +3687,6 @@ void sessions_restore_register(struct sessions_registry *r) {
         const char *note;
         enum sessions_cmd_result (*run)(struct sessions_core *core, struct sessions_item *item);
     } handlers[] = {
-        {SESSIONS_SET_REOPEN_SELECT, "a reopened tab's active pane", set_reopen_select},
         {SESSIONS_SET_WAIT_RESTORE_NOW, "end the hold: restore now", set_wait_restore_now},
         {SESSIONS_SET_WAIT_KEEP, "keep the hold", set_wait_keep},
         {SESSIONS_SET_OFFER_RESTORE, "restore the previous session set", set_offer_restore},

@@ -306,6 +306,19 @@ void sessions_pane_swap_near(struct sessions_core *core, uint32_t pane, enum ses
 // (nullptr for none). Failed with why.
 STATUS enum status sessions_pane_split(struct sessions_core *core, const uint32_t *client, uint32_t pane, bool right,
                                       struct error *err);
+// A pane split off another, running a program of its own (pane split's work with a program): below pane, or right of
+// it; program nullptr runs the default, natively or on a terminal, with the shell in its place when it can't start if
+// keep_shell_on_failure. The new pane into *made (nullptr: not wanted); failed with why.
+struct sessions_pane_split_how {
+    const uint32_t *client;
+    uint32_t pane;
+    bool right;
+    const struct lang_program *program;
+    bool native;
+    bool keep_shell_on_failure;
+};
+STATUS enum status sessions_pane_split_with(struct sessions_core *core, const struct sessions_pane_split_how *how,
+                                           uint32_t *made, struct error *err);
 // Its tab zoomed to it, or unzoomed when it is (pane resize -Z's work).
 void sessions_pane_zoom_toggle(struct sessions_core *core, uint32_t pane);
 // Copy mode over the pane, showing source's text (the pane itself, mostly) (pane copy-mode's work): whether it was

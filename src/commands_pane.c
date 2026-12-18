@@ -340,6 +340,14 @@ static enum sessions_cmd_result pane_cmd_split(struct sessions_core *core, struc
 
 STATUS enum status sessions_pane_split(struct sessions_core *core, const uint32_t *client, uint32_t pane, bool right,
                                       struct error *err) {
+    struct sessions_pane_split_how how = {.client = client, .pane = pane, .right = right};
+    return sessions_pane_split_with(core, &how, nullptr, err);
+}
+
+STATUS enum status sessions_pane_split_with(struct sessions_core *core, const struct sessions_pane_split_how *how,
+                                           uint32_t *made, struct error *err) {
+    const uint32_t *client = how->client;
+    uint32_t pane = how->pane;
     struct sessions_found at;
     sessions_find_from_pane(core, pane, &at);
     if (!at.has_session || !at.has_tab_index || !at.has_tab) {
@@ -347,7 +355,7 @@ STATUS enum status sessions_pane_split(struct sessions_core *core, const uint32_
         return status_failed;
     }
     uint32_t t = at.tab;
-    enum sessions_layout_type kind = right ? SESSIONS_LAYOUT_LEFTRIGHT : SESSIONS_LAYOUT_TOPBOTTOM;
+    enum sessions_layout_type kind = how->right ? SESSIONS_LAYOUT_LEFTRIGHT : SESSIONS_LAYOUT_TOPBOTTOM;
     (void)sessions_tab_push_zoom(core, t, true, false);
     sessions_cell_id lc = sessions_layout_split_pane(core, pane, kind, false, -1, 0);
     if (lc == SESSIONS_NO_CELL) {
@@ -365,14 +373,26 @@ STATUS enum status sessions_pane_split(struct sessions_core *core, const uint32_
     sc.has_lc = true;
     sc.lc = lc;
     sc.idx = -1;
-    struct sessions_command_program prog = {0};
+    if (how->native) {
+        sc.flags |= SESSIONS_SPAWN_NATIVE;
+    }
+    if (how->keep_shell_on_failure) {
+        sc.flags |= SESSIONS_SPAWN_SHELLFALLBACK;
+    }
+    struct sessions_command_program prog;
+    sessions_command_program_from(core->a, how->program, nullptr, &prog);
     uint32_t new_wp;
     struct error why;
-    if (pane_cmd_spawn_as(core, "pane split", &sc, &prog, &new_wp, &why) != status_ok) {
+    enum status spawned = pane_cmd_spawn_as(core, "pane split", &sc, &prog, &new_wp, &why);
+    sessions_command_program_drop(core->a, &prog);
+    if (spawned != status_ok) {
         (void)sessions_tab_pop_zoom(core, t);
         str w = error_text(&why);
         error_set(err, "create pane failed: %.*s", (int)w.len, w.ptr);
         return status_failed;
+    }
+    if (made != nullptr) {
+        *made = new_wp;
     }
     (void)sessions_tab_pop_zoom(core, t);
     sessions_server_redraw_window(core, t);

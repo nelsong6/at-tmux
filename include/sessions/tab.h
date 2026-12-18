@@ -238,6 +238,22 @@ struct sessions_tab_new_how {
 // Its tab into *tab; failed with why.
 STATUS enum status sessions_tab_new(struct sessions_core *core, const struct sessions_tab_new_how *how, uint32_t *tab,
                                     struct error *err);
+// A tab opened by a call (tab new's work, as the world asks for it; kb ix-is-functions-commands-only-in-the-shell).
+struct sessions_tab_open_how {
+    uint32_t session;           // the session it opens in
+    const uint32_t *at;         // a winlink index there: where it goes, or what it goes beside; nullptr: the next free
+    bool after, before;         // beside at, the others moved up (tab new -a/-b)
+    const str *name;            // nullptr: named by its program (or by app)
+    str app;                    // "" or an app with one place (-M): its tab, open in any session, moves here instead
+    const struct lang_program *program;
+    const struct lang_pairs *options; // tab options (-o), nullptr for none
+    bool detached, native, keep_shell_on_failure;
+    const uint32_t *client;     // who asks, nullptr for none
+    const uint32_t *show_to;    // -W: this client is switched to the tab once its pane has drawn; nullptr for none
+};
+// Its tab into *tab (and *idx, its winlink index, when idx isn't nullptr). Failed with why.
+STATUS enum status sessions_tab_open(struct sessions_core *core, const struct sessions_tab_open_how *how, uint32_t *tab,
+                                     uint32_t *idx, struct error *err);
 // The tab at session's idx reduced to its first pane and started again (tab respawn's work): program nullptr runs its
 // own words again; kill ends what runs there first. client is who asks (nullptr for none).
 STATUS enum status sessions_tab_respawn(struct sessions_core *core, const uint32_t *client, uint32_t session,

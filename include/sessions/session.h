@@ -177,8 +177,8 @@ bool sessions_winlink_shuffle_up(struct sessions_core *core, uint32_t session, c
 
 // A new session (session new's work, by a call): named name, its first tab named tab_name (nullptr: by its program)
 // running program (nullptr: the default) natively or on a terminal; the client who asks (nullptr for none) goes to it
-// unless detached or it isn't on a session. Its id into *session; failed with why for a name that isn't valid or is
-// taken.
+// unless detached or it isn't on a session. width and height (nullptr: the default size) are a detached one's size,
+// as -x and -y give it. Its id into *session; failed with why for a name that isn't valid or is taken.
 struct sessions_session_new_how {
     const uint32_t *client;
     str name;
@@ -186,8 +186,15 @@ struct sessions_session_new_how {
     const struct lang_program *program;
     bool detached;
     bool native;
+    const str *width;
+    const str *height;
 };
 STATUS enum status sessions_session_new(struct sessions_core *core, const struct sessions_session_new_how *how,
                                         uint32_t *session, struct error *err);
+// The session named name from now on (session rename's work); failed with why for a name that isn't valid or is
+// another session's.
+STATUS enum status sessions_session_rename(struct sessions_core *core, uint32_t session, str name, struct error *err);
+// The session and its tabs gone (session kill's work).
+void sessions_session_kill(struct sessions_core *core, uint32_t session);
 
 #endif

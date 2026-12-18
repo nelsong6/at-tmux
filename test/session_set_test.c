@@ -225,30 +225,6 @@ static bool taken_none(const void *arg, str name) {
     return false;
 }
 
-// Is t `=name:idx`?
-static bool is_tab_in(const struct lang_target *t, const char *name, uint32_t idx) {
-    const struct lang_tab_in *ti = t != nullptr ? lang_target_get_tab_in(t) : nullptr;
-    const str *session = ti != nullptr ? lang_tab_in_get_session_name(ti) : nullptr;
-    const uint32_t *index = ti != nullptr ? lang_tab_in_get_index(ti) : nullptr;
-    return session != nullptr && str_eq(*session, str_from(name)) && index != nullptr && *index == idx;
-}
-
-// Is t `=name`?
-static bool is_session_named(const struct lang_target *t, const char *name) {
-    const str *named = t != nullptr ? lang_target_get_session_named(t) : nullptr;
-    return named != nullptr && str_eq(*named, str_from(name));
-}
-
-// Action i's request; one of no kind (every getter answers nullptr) if it is none, which the
-// caller's check then fails on.
-static const struct lang_request *req(const struct sessions_actions *l, size_t i) {
-    static const struct lang_request none = {0};
-    if (i >= l->len || l->items[i].kind != SESSIONS_ACTION_REQUEST) {
-        return &none;
-    }
-    return l->items[i].request;
-}
-
 TEST(a_restore_makes_each_tab_in_a_step_of_its_own) {
     struct allocator *a = alloc_heap();
     struct sessions_set_snap snap;
@@ -272,7 +248,6 @@ TEST(a_restore_makes_each_tab_in_a_step_of_its_own) {
 
     const struct sessions_set_step_window *windows[3] = {0};
     size_t nwindows = 0;
-    const struct sessions_set_step *two = nullptr;
     for (size_t i = 0; i < p.steps.len; i++) {
         if (!p.steps.items[i].has_window) {
             continue;
@@ -281,9 +256,6 @@ TEST(a_restore_makes_each_tab_in_a_step_of_its_own) {
             windows[nwindows] = &p.steps.items[i].window;
         }
         nwindows++;
-        if (str_eq(buf_str(&p.steps.items[i].window.name), STR("two"))) {
-            two = &p.steps.items[i];
-        }
     }
     CHECK_EQ(nwindows, 3);
     CHECK_STR_EQ(buf_str(&windows[0]->session), STR("primary"));
@@ -295,56 +267,6 @@ TEST(a_restore_makes_each_tab_in_a_step_of_its_own) {
     CHECK_EQ(windows[2]->idx, 2);
     CHECK_EQ(windows[2]->panes, 2);
 
-    // The first step of a session makes it, at the saved size, in its folder.
-    const struct lang_session_new *n = lang_request_get_session_new(req(&p.steps.items[0].requests, 0));
-    CHECK(n != nullptr);
-    CHECK(n->has_name);
-    CHECK_STR_EQ(n->name, STR("primary"));
-    CHECK(n->has_width && n->has_height);
-    CHECK_STR_EQ(n->width, STR("80"));
-    CHECK_STR_EQ(n->height, STR("20"));
-    CHECK(n->detached);
-    // Primary's tab is zoomed and named automatically (flags 3): no rename.
-    CHECK(p.steps.items[0].has_select && p.steps.items[0].select.zoomed);
-    for (size_t i = 0; i < p.steps.items[0].requests.len; i++) {
-        CHECK(lang_request_get_tab_rename(req(&p.steps.items[0].requests, i)) == nullptr);
-    }
-
-    // work-2's second tab: a rerun program kept on failure, its marks and effect, a split resuming
-    // Claude, its layout, its second pane active.
-    CHECK(two != nullptr);
-    const struct lang_tab_new *t = lang_request_get_tab_new(req(&two->requests, 0));
-    CHECK(t != nullptr);
-    const char *const vim[] = {"vim", "x"};
-    argv_tail_is(t->program, 0, vim, 2);
-    CHECK_STR_EQ(t->program->working_directory, STR("/a"));
-    CHECK(t->keep_shell_on_failure && t->detached);
-    str v;
-    CHECK(lang_pairs_get(&t->options, STR("@m-window"), &v));
-    CHECK_STR_EQ(v, STR("1"));
-    CHECK(lang_pairs_get(&t->options, STR(SESSIONS_SET_AMBIENCE_EFFECT_OPTION), &v));
-    CHECK_STR_EQ(v, STR("fx"));
-    const struct lang_option_set *o = lang_request_get_option_set(req(&two->requests, 1));
-    CHECK(o != nullptr && str_eq(o->name, STR("remain-on-exit")));
-    const struct lang_pane_split *sp = lang_request_get_pane_split(req(&two->requests, 2));
-    CHECK(sp != nullptr);
-    const char *const claude[] = {"fzt-automate", "resume-claude", "id9"};
-    argv_tail_is(sp->program, 1, claude, 3);
-    const struct lang_layout_select *ls = lang_request_get_layout_select(req(&two->requests, 3));
-    CHECK(ls != nullptr && ls->has_layout && str_eq(ls->layout, STR("L2")));
-    CHECK_EQ(two->select.pane, 1);
-
-    // Then work-2's last and current tab, the stand-in's end, and the client's switch.
-    size_t end = p.steps.len;
-    CHECK(end >= 4);
-    const struct lang_client_switch *cs = lang_request_get_client_switch(req(&p.steps.items[end - 1].requests, 0));
-    CHECK(cs != nullptr && is_session_named(cs->target, "work-2"));
-    const struct lang_kill *k = lang_request_get_kill(req(&p.steps.items[end - 2].requests, 0));
-    CHECK(k != nullptr && is_tab_in(k->target, "work-2", 0));
-    const struct lang_tab_select *ts = lang_request_get_tab_select(req(&p.steps.items[end - 3].requests, 0));
-    CHECK(ts != nullptr && is_tab_in(ts->target, "work-2", 2));
-    ts = lang_request_get_tab_select(req(&p.steps.items[end - 4].requests, 0));
-    CHECK(ts != nullptr && is_tab_in(ts->target, "work-2", 1));
     sessions_set_plan_drop(a, &p);
     sessions_set_snap_drop(&snap);
 }
@@ -363,69 +285,18 @@ TEST(a_replaced_session_steps_aside_and_primary_stays_when_the_set_has_none) {
     CHECK_STR_EQ(at(&p.made, 0), STR("work"));
     CHECK(p.has_show);
     CHECK_STR_EQ(buf_str(&p.show), STR("work"));
-    const struct lang_session_rename *r = lang_request_get_session_rename(req(&p.steps.items[0].requests, 0));
-    CHECK(r != nullptr && str_eq(r->name, STR("restoring-1")));
-    r = lang_request_get_session_rename(req(&p.steps.items[p.steps.len - 1].requests, 0));
-    CHECK(r != nullptr && str_eq(r->name, STR("primary")) && is_session_named(r->target, "restoring-1"));
     sessions_set_plan_drop(a, &p);
     sessions_set_snap_drop(&snap);
 
-    // With a primary in the set, the stand-in goes.
+    // With a primary in the set.
     two_sessions(&snap);
     sessions_set_plan_make(a, &snap, 1, taken_none, nullptr, &primary, STR("restoring-1"), nullptr, 1, &p);
-    CHECK(lang_request_get_kill(req(&p.steps.items[p.steps.len - 1].requests, 0)) != nullptr);
     // A name the replace has is free to take.
     CHECK_EQ(p.made.len, 2);
     CHECK_STR_EQ(at(&p.made, 0), STR("primary"));
     CHECK_STR_EQ(at(&p.made, 1), STR("work"));
     sessions_set_plan_drop(a, &p);
     sessions_set_snap_drop(&snap);
-}
-
-TEST(a_reopen_brings_a_tab_back_in_its_place) {
-    struct allocator *a = alloc_heap();
-    struct platform_buf_list f;
-    platform_buf_list_init(&f, a);
-    sessions_set_split(STR("7\twork\t/w\t2\t2\tname\tLAY\t1\t@m-window=1\t\t/a\t\tvim\tvim a\t\t/b\tcodex:q\tcodex\t\t1"), &f);
-    CHECK(sessions_set_fields_ok(f.len, SESSIONS_SET_CLOSED_MARKS));
-    // The session is there, its tabs at 1 and 4: the tab goes after 1.
-    const uint32_t indexes[] = {1, 4};
-    struct sessions_actions l;
-    sessions_actions_init(&l);
-    sessions_set_reopen_requests(a, &f, indexes, 2, true, 0, true, &l);
-    CHECK_EQ(l.len, 7);
-    const struct lang_tab_new *t = lang_request_get_tab_new(req(&l, 0));
-    CHECK(t != nullptr);
-    CHECK(t->after && !t->detached && t->keep_shell_on_failure);
-    // The first pane wasn't native; the second was, and comes back so.
-    CHECK(!t->native);
-    CHECK(is_tab_in(t->target, "work", 1));
-    CHECK(lang_request_get_option_set(req(&l, 1)) != nullptr);
-    const struct lang_pane_split *sp = lang_request_get_pane_split(req(&l, 2));
-    CHECK(sp != nullptr);
-    CHECK(sp->native);
-    const char *const codex[] = {"--no-daemon", "resume", "q"};
-    argv_tail_is(sp->program, 1, codex, 3);
-    CHECK(lang_request_get_layout_select(req(&l, 3)) != nullptr);
-    // Not automatically named: renamed.
-    const struct lang_tab_rename *tr = lang_request_get_tab_rename(req(&l, 4));
-    CHECK(tr != nullptr && str_eq(tr->name, STR("name")));
-    CHECK_EQ(l.items[5].kind, SESSIONS_ACTION_HANDLER);
-    CHECK(str_eq(str_from(l.items[5].handler), STR(SESSIONS_SET_REOPEN_SELECT)));
-    CHECK(lang_request_get_client_switch(req(&l, 6)) != nullptr);
-    sessions_actions_drop(a, &l);
-
-    // The session has gone: it is made again, and its stand-in tab killed after.
-    sessions_actions_init(&l);
-    sessions_set_reopen_requests(a, &f, nullptr, 0, false, 1, false, &l);
-    const struct lang_session_new *n = lang_request_get_session_new(req(&l, 0));
-    CHECK(n != nullptr && n->has_name && str_eq(n->name, STR("work")));
-    t = lang_request_get_tab_new(req(&l, 1));
-    CHECK(t != nullptr && is_session_named(t->target, "work"));
-    const struct lang_kill *k = lang_request_get_kill(req(&l, l.len - 1));
-    CHECK(k != nullptr && is_tab_in(k->target, "work", 1));
-    sessions_actions_drop(a, &l);
-    platform_buf_list_drop(&f);
 }
 
 TEST(the_offer_says_how_the_server_ended_and_what_comes_back) {

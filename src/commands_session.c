@@ -642,6 +642,10 @@ STATUS enum status sessions_session_new(struct sessions_core *core, const struct
         .detached = how->detached,
         .native = how->native,
         .program = (struct lang_program *)how->program,
+        .has_width = how->width != nullptr,
+        .width = how->width != nullptr ? *how->width : STR(""),
+        .has_height = how->height != nullptr,
+        .height = how->height != nullptr ? *how->height : STR(""),
     };
     struct session_cmd_new n = {.r = &r, .has_c = how->client != nullptr, .c = how->client != nullptr ? *how->client : 0};
     buf_init(&n.newname, core->a);
@@ -747,10 +751,14 @@ static enum sessions_cmd_result session_cmd_kill(struct sessions_core *core, str
         }
         sessions_id_list_drop(core->a, &others);
     } else {
-        sessions_server_destroy_session(core, s);
-        sessions_session_destroy(core, s, true, "cmd_kill_session_exec");
+        sessions_session_kill(core, s);
     }
     return SESSIONS_CMD_NORMAL;
+}
+
+void sessions_session_kill(struct sessions_core *core, uint32_t session) {
+    sessions_server_destroy_session(core, session);
+    sessions_session_destroy(core, session, true, "cmd_kill_session_exec");
 }
 
 // --- session rename -------------------------------------------------------------------------------------
@@ -764,30 +772,43 @@ static enum sessions_cmd_result session_cmd_rename(struct sessions_core *core, s
     if (!sessions_commands_find(core, item, r->target, SESSIONS_TARGET_SESSION, 0, &target) || !target.has_session) {
         return SESSIONS_CMD_ERROR;
     }
-    uint32_t s = target.session;
     struct buf tmp;
-    struct buf newname;
     buf_init(&tmp, core->a);
-    buf_init(&newname, core->a);
-    enum sessions_cmd_result result = SESSIONS_CMD_ERROR;
     sessions_commands_expand_from_target(core, item, r->name, &tmp);
-    struct sessions_session *ss = sessions_core_session(core, s);
-    if (!sessions_session_check_name(buf_str(&tmp), &newname)) {
-        sessions_item_errorf(item, "invalid session: %.*s", (int)tmp.len, tmp.ptr);
+    struct error err;
+    enum status st = sessions_session_rename(core, target.session, buf_str(&tmp), &err);
+    buf_drop(&tmp);
+    if (st != status_ok) {
+        sessions_item_error(item, error_text(&err));
+        return SESSIONS_CMD_ERROR;
+    }
+    return SESSIONS_CMD_NORMAL;
+}
+
+enum status sessions_session_rename(struct sessions_core *core, uint32_t session, str name, struct error *err) {
+    struct sessions_session *ss = sessions_core_session(core, session);
+    if (ss == nullptr) {
+        error_set(err, "no session to rename");
+        return status_failed;
+    }
+    struct buf newname;
+    buf_init(&newname, core->a);
+    enum status st = status_failed;
+    if (!sessions_session_check_name(name, &newname)) {
+        error_set(err, "invalid session: %.*s", (int)name.len, name.ptr);
     } else if (str_eq(buf_str(&newname), buf_str(&ss->name))) {
-        result = SESSIONS_CMD_NORMAL;
+        st = status_ok;
     } else if (sessions_session_find(core, buf_str(&newname), &(uint32_t){0})) {
-        sessions_item_errorf(item, "duplicate session: %.*s", (int)newname.len, newname.ptr);
+        error_set(err, "duplicate session: %.*s", (int)newname.len, newname.ptr);
     } else {
         buf_clear(&ss->name);
         buf_put(&ss->name, buf_str(&newname));
-        sessions_server_status_session(core, s);
-        sessions_notify_session(core, "session-renamed", s);
-        result = SESSIONS_CMD_NORMAL;
+        sessions_server_status_session(core, session);
+        sessions_notify_session(core, "session-renamed", session);
+        st = status_ok;
     }
-    buf_drop(&tmp);
     buf_drop(&newname);
-    return result;
+    return st;
 }
 
 // --- session list -----------------------------------------------------------------------------------------

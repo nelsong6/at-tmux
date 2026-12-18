@@ -193,7 +193,8 @@ void sessions_new_tab_draw_client_lost(struct sessions_core *core, uint32_t clie
     }
 }
 
-// cmd_new_window_wait: the client waits for the pane to draw, then switches to it.
+// cmd_new_window_wait: the client waits for the pane to draw, then switches to it. item is the command
+// that waits with it, or nullptr for a call, which waits for nothing (item 0 is none: queue ids start at 1).
 static void tab_cmd_wait(struct sessions_core *core, const struct sessions_item *item, uint32_t pane, uint32_t wc,
                          uint32_t s) {
     struct sessions_client *c = sessions_core_client(core, wc);
@@ -207,9 +208,9 @@ static void tab_cmd_wait(struct sessions_core *core, const struct sessions_item 
                                          : ALLOC_RESIZE(st->a, st->draws, st->draws_cap, cap);
         st->draws_cap = cap;
     }
-    st->draws[st->ndraws++] = (struct sessions_new_tab_draw){.item = item->id,
-                                                             .has_item_client = item->has_client,
-                                                             .item_client = item->client,
+    st->draws[st->ndraws++] = (struct sessions_new_tab_draw){.item = item != nullptr ? item->id : 0,
+                                                             .has_item_client = item != nullptr && item->has_client,
+                                                             .item_client = item != nullptr ? item->client : 0,
                                                              .pane = pane,
                                                              .client = wc,
                                                              .session = s};
@@ -433,29 +434,35 @@ static bool tab_cmd_winlink_tab(const struct sessions_core *core, uint32_t s, ui
 }
 
 // cmd_new_window_app: the app's tab found in app_s comes into s, gets its mark and the -o options,
-// has its dead panes' programs started again, and shows as a new tab would.
-static enum sessions_cmd_result tab_cmd_new_app(struct sessions_core *core, struct sessions_item *item,
-                                                const struct lang_tab_new *r,
-                                                const struct sessions_command_program *prog, uint32_t app_s,
-                                                uint32_t wl, uint32_t s, int32_t idx, str mark,
-                                                const struct tab_cmd_show *show) {
+// has its dead panes' programs started again, and shows as a new tab would: switched to on show->wc
+// once its pane has drawn (*wait, when item, the command or nullptr for a call, waits with it), else
+// made current unless detached. Its tab and winlink index; failed with why when it couldn't come. A
+// pane whose program couldn't start again is said in relaunch (the first; the item is told of each),
+// and the rest are done all the same.
+STATUS static enum status tab_cmd_open_app(struct sessions_core *core, struct sessions_item *item, bool detached,
+                                           const struct sessions_command_program *prog, uint32_t app_s, uint32_t wl,
+                                           uint32_t s, int32_t idx, str mark, const struct tab_cmd_show *show,
+                                           bool *wait, uint32_t *tab_out, uint32_t *idx_out, struct error *relaunch,
+                                           struct error *err) {
+    *wait = false;
+    relaunch->text[0] = 0;
     uint32_t w;
     if (!tab_cmd_winlink_tab(core, app_s, wl, &w)) {
-        return SESSIONS_CMD_ERROR;
+        error_set(err, "the app's tab has gone");
+        return status_failed;
     }
     if (app_s != s) {
         sessions_tab_add_ref(core, w, "new_tab_app");
-        struct error err;
-        if (sessions_server_link_window(core, app_s, wl, s, idx, false, false, &err) != status_ok) {
+        if (sessions_server_link_window(core, app_s, wl, s, idx, false, false, err) != status_ok) {
             sessions_tab_remove_ref(core, w, "new_tab_app");
-            sessions_item_error(item, error_text(&err));
-            return SESSIONS_CMD_ERROR;
+            return status_failed;
         }
         sessions_server_unlink_window(core, app_s, wl);
         const struct sessions_session *ss = sessions_core_session(core, s);
         if (ss == nullptr || !sessions_winlink_find_by_tab(ss, w, &wl)) {
             sessions_tab_remove_ref(core, w, "new_tab_app");
-            return SESSIONS_CMD_ERROR;
+            error_set(err, "the app's tab didn't come into its session");
+            return status_failed;
         }
         sessions_tab_remove_ref(core, w, "new_tab_app");
         if (sessions_core_session(core, app_s) != nullptr &&
@@ -465,10 +472,12 @@ static enum sessions_cmd_result tab_cmd_new_app(struct sessions_core *core, stru
         }
         sessions_resize_recalculate_sizes(core);
     }
+    *tab_out = w;
+    *idx_out = wl;
 
     // Checked before the tab was looked for, so this can't fail.
-    struct error err;
-    (void)tab_cmd_options(core, prog, &w, &err);
+    struct error why;
+    (void)tab_cmd_options(core, prog, &w, &why);
     tab_cmd_clear_pane_options(core, prog, w);
     sessions_options_set_string(core, tab_cmd_place(SESSIONS_PLACE_TAB, w), mark, false, STR("1"));
 
@@ -486,9 +495,14 @@ static enum sessions_cmd_result tab_cmd_new_app(struct sessions_core *core, stru
         if (wp != nullptr && sessions_pane_has_terminal(wp)) {
             continue;
         }
-        if (sessions_spawn_relaunch(core, item, s, wl, p, &err) != status_ok) {
-            str why = error_text(&err);
-            sessions_item_errorf(item, "relaunch failed: %.*s", (int)why.len, why.ptr);
+        if (sessions_spawn_relaunch(core, item, s, wl, p, &why) != status_ok) {
+            str text = error_text(&why);
+            if (!failed) {
+                error_set(relaunch, "relaunch failed: %.*s", (int)text.len, text.ptr);
+            }
+            if (item != nullptr) {
+                sessions_item_errorf(item, "relaunch failed: %.*s", (int)text.len, text.ptr);
+            }
             failed = true;
             continue;
         }
@@ -501,16 +515,14 @@ static enum sessions_cmd_result tab_cmd_new_app(struct sessions_core *core, stru
     }
     sessions_id_list_drop(core->a, &panes);
 
-    if (!tab_cmd_answer(core, item, wl, w) && r->print) {
-        tab_cmd_print_new(core, item, r, show, s, w);
-    }
     if (show->has_wc) {
         if (has_relaunched && !sessions_new_tab_draw_waiting(core, relaunched)) {
             tab_cmd_wait(core, item, relaunched, show->wc, s);
-            return SESSIONS_CMD_WAIT;
+            *wait = true;
+        } else {
+            tab_cmd_switch(core, show->wc, s, wl);
         }
-        tab_cmd_switch(core, show->wc, s, wl);
-    } else if (!r->detached) {
+    } else if (!detached) {
         if (sessions_session_set_current(core, s, &wl) == 0) {
             sessions_server_redraw_session(core, s);
         }
@@ -519,7 +531,33 @@ static enum sessions_cmd_result tab_cmd_new_app(struct sessions_core *core, stru
     } else {
         sessions_server_status_session_group(core, s);
     }
-    return failed ? SESSIONS_CMD_ERROR : SESSIONS_CMD_NORMAL;
+    return status_ok;
+}
+
+// tab new -M for a command: the app's tab comes (tab_cmd_open_app), and the command is answered or
+// prints it.
+static enum sessions_cmd_result tab_cmd_new_app(struct sessions_core *core, struct sessions_item *item,
+                                                const struct lang_tab_new *r,
+                                                const struct sessions_command_program *prog, uint32_t app_s,
+                                                uint32_t wl, uint32_t s, int32_t idx, str mark,
+                                                const struct tab_cmd_show *show) {
+    bool wait;
+    uint32_t w;
+    uint32_t at;
+    struct error relaunch;
+    struct error err;
+    if (tab_cmd_open_app(core, item, r->detached, prog, app_s, wl, s, idx, mark, show, &wait, &w, &at, &relaunch,
+                         &err) != status_ok) {
+        sessions_item_error(item, error_text(&err));
+        return SESSIONS_CMD_ERROR;
+    }
+    if (!tab_cmd_answer(core, item, at, w) && r->print) {
+        tab_cmd_print_new(core, item, r, show, s, w);
+    }
+    if (wait) {
+        return SESSIONS_CMD_WAIT;
+    }
+    return error_text(&relaunch).len != 0 ? SESSIONS_CMD_ERROR : SESSIONS_CMD_NORMAL;
 }
 
 // -S with -n and no -t index: the session's one tab of that name selected. Done with *result
@@ -683,6 +721,112 @@ STATUS enum status sessions_tab_new(struct sessions_core *core, const struct ses
     return st;
 }
 
+// An app's name for -M: anything but a separator a target or a mark would read.
+static bool tab_cmd_app_name_ok(str app) {
+    bool bad = app.len == 0;
+    for (size_t i = 0; i < app.len && !bad; i++) {
+        char ch = app.ptr[i];
+        bad = ch == '=' || ch == ':' || ch == '.' || ch == ' ' || ch == '\t';
+    }
+    return !bad;
+}
+
+STATUS enum status sessions_tab_open(struct sessions_core *core, const struct sessions_tab_open_how *how, uint32_t *tab,
+                                     uint32_t *idx, struct error *err) {
+    uint32_t s = how->session;
+    if (sessions_core_session(core, s) == nullptr) {
+        error_set(err, "no session for the new tab");
+        return status_failed;
+    }
+    struct tab_cmd_show show = {.has_c = how->client != nullptr, .c = how->client != nullptr ? *how->client : 0};
+    if (how->show_to != nullptr) {
+        const struct sessions_client *cl = sessions_core_client(core, *how->show_to);
+        if (cl == nullptr || !cl->has_session) {
+            str name = tab_cmd_client_name(core, *how->show_to);
+            error_set(err, "client %.*s is not attached", (int)name.len, name.ptr);
+            return status_failed;
+        }
+        show.has_wc = true;
+        show.wc = *how->show_to;
+    }
+    bool detached = how->detached || show.has_wc;
+    struct sessions_command_program prog;
+    sessions_command_program_from(core->a, how->program, how->options, &prog);
+    enum status st = status_failed;
+    struct buf mark;
+    buf_init(&mark, core->a);
+    int32_t at = -1;
+    uint32_t w = 0;
+    uint32_t wl = 0;
+    if (prog.noptions != 0 && tab_cmd_options(core, &prog, nullptr, err) != status_ok) {
+        goto done;
+    }
+    if (how->app.len != 0) {
+        if (!tab_cmd_app_name_ok(how->app)) {
+            error_set(err, "bad app name: %.*s", (int)how->app.len, how->app.ptr);
+            goto done;
+        }
+        buf_format(&mark, "@%.*s-window", (int)how->app.len, how->app.ptr);
+        uint32_t app_s;
+        uint32_t app_wl;
+        if (tab_cmd_find_app(core, buf_str(&mark), prog.argv, prog.argc, &app_s, &app_wl)) {
+            // Moved in, it takes its place as a new tab would.
+            if (app_s != s && (how->after || how->before)) {
+                at = tab_cmd_shuffle_up(core, s, how->at, how->before);
+                if (at == -1 && how->at != nullptr) {
+                    at = (int32_t)*how->at;
+                }
+            }
+            bool wait;
+            struct error relaunch;
+            st = tab_cmd_open_app(core, nullptr, detached, &prog, app_s, app_wl, s, at, buf_str(&mark), &show, &wait,
+                                  &w, &wl, &relaunch, err);
+            if (st == status_ok && error_text(&relaunch).len != 0) {
+                *err = relaunch;
+                st = status_failed;
+            }
+            goto done;
+        }
+    }
+    if (how->after || how->before) {
+        at = tab_cmd_shuffle_up(core, s, how->at, how->before);
+    }
+    if (at == -1 && how->at != nullptr) {
+        at = (int32_t)*how->at;
+    }
+    struct sessions_tab_new_how make = {
+        .client = how->client,
+        .command = "tab new",
+        .session = s,
+        .name = how->name != nullptr ? how->name : how->app.len != 0 ? &how->app : nullptr,
+        .detached = detached,
+        .native = how->native,
+        .shell_fallback = how->keep_shell_on_failure,
+    };
+    st = tab_cmd_make(core, &make, &prog, at, &wl, &w, err);
+    if (st != status_ok) {
+        goto done;
+    }
+    if (how->app.len != 0) {
+        sessions_options_set_string(core, tab_cmd_place(SESSIONS_PLACE_TAB, w), buf_str(&mark), false, STR("1"));
+    }
+    const struct sessions_tab *t = sessions_core_tab(core, w);
+    uint32_t p;
+    if (show.has_wc && t != nullptr && sessions_tab_active_pane(t, &p)) {
+        tab_cmd_wait(core, nullptr, p, show.wc, s);
+    }
+done:
+    if (st == status_ok) {
+        *tab = w;
+        if (idx != nullptr) {
+            *idx = wl;
+        }
+    }
+    buf_drop(&mark);
+    sessions_command_program_drop(core->a, &prog);
+    return st;
+}
+
 // What's left of tab new once its arguments are read and the target found.
 static enum sessions_cmd_result tab_cmd_new_with(struct sessions_core *core, struct sessions_item *item,
                                                  const struct lang_tab_new *r,
@@ -725,12 +869,7 @@ static enum sessions_cmd_result tab_cmd_new_with(struct sessions_core *core, str
     buf_init(&mark, core->a);
     if (r->has_app) {
         str app = r->app;
-        bool bad = app.len == 0;
-        for (size_t i = 0; i < app.len && !bad; i++) {
-            char ch = app.ptr[i];
-            bad = ch == '=' || ch == ':' || ch == '.' || ch == ' ' || ch == '\t';
-        }
-        if (bad) {
+        if (!tab_cmd_app_name_ok(app)) {
             sessions_item_errorf(item, "bad app name: %.*s", (int)app.len, app.ptr);
             buf_drop(&mark);
             return SESSIONS_CMD_ERROR;
@@ -1611,15 +1750,12 @@ static enum sessions_cmd_result tab_cmd_reopen(struct sessions_core *core, struc
     const struct sessions_client *tc =
         item->has_target_client ? sessions_core_client(core, item->target_client) : nullptr;
     bool show = !r->detached && tc != nullptr && tc->has_session;
-    struct sessions_actions actions;
-    sessions_actions_init(&actions);
     struct error err;
-    if (sessions_restore_set_reopen(core, show, &actions, &err) != status_ok) {
-        sessions_actions_drop(core->a, &actions);
+    if (sessions_restore_set_reopen(core, item->has_target_client ? &item->target_client : nullptr, show, &err) !=
+        status_ok) {
         sessions_item_error(item, error_text(&err));
         return SESSIONS_CMD_ERROR;
     }
-    sessions_queue_insert_actions_after(core, item, &actions);
     return SESSIONS_CMD_NORMAL;
 }
 

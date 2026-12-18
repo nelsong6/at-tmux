@@ -154,6 +154,9 @@ STATUS enum status sessions_layout_parse(struct sessions_core *core, uint32_t ta
 
 // A preset by an exact name, else an unambiguous prefix; false for none.
 bool sessions_layout_set_lookup(str name, uint32_t *out);
+// The tab arranged as layout name says, a preset's name or a layout's own text (layout select's work); failed with
+// why when it didn't parse, the tab as it was.
+STATUS enum status sessions_layout_select_named(struct sessions_core *core, uint32_t tab, str name, struct error *err);
 // A preset by number (past the last is the last), the next and the previous: the one arranged.
 uint32_t sessions_layout_set_select(struct sessions_core *core, uint32_t tab, uint32_t layout);
 uint32_t sessions_layout_set_next(struct sessions_core *core, uint32_t tab);

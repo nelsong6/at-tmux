@@ -156,8 +156,7 @@ void sessions_handover_platform_clear(struct sessions_handover_state *h);
 #define SESSIONS_TIMER_SET_READY 23
 #define SESSIONS_TIMER_SET_OFFER 24
 
-// The handlers a reopen's actions end with, and the wait's and the offer's menus run.
-#define SESSIONS_SET_REOPEN_SELECT "session-set-reopen-select"
+// The handlers the wait's and the offer's menus run.
 #define SESSIONS_SET_WAIT_RESTORE_NOW "session-set-restore-now"
 #define SESSIONS_SET_WAIT_KEEP "session-set-keep-waiting"
 #define SESSIONS_SET_OFFER_RESTORE "session-set-restore"
@@ -241,10 +240,70 @@ struct sessions_set_select {
     bool zoomed;
 };
 
-// One step of a restore (struct ss_step): its requests (request actions), the tab it makes if it
-// makes one, and the pane to make active once they have run.
+// One thing a restore or a reopen does, as plain data: each is a call of the function that does the work when it
+// runs, its session found by name and its tab by index then (kb ix-is-functions-commands-only-in-the-shell). Where
+// is session (and idx, when has_idx; else the session's current tab).
+enum sessions_set_do_kind {
+    // A detached session named session, of width x height (each "" for the default), in folder text.
+    SESSIONS_SET_DO_SESSION_NEW,
+    // A tab opened in session, at idx (or after or before it), running program, with options, natively or not; app
+    // (text) an app with one place, whose tab is moved in when it is open.
+    SESSIONS_SET_DO_TAB_OPEN,
+    // Where's active pane keeps its program's failure on screen (remain-on-exit failed).
+    SESSIONS_SET_DO_KEEP_FAILURE,
+    // Where's active pane split, the new one below it running program, natively or not.
+    SESSIONS_SET_DO_PANE_SPLIT,
+    // Where's layout set from text.
+    SESSIONS_SET_DO_LAYOUT,
+    // Where named text.
+    SESSIONS_SET_DO_TAB_RENAME,
+    // Where made its session's current tab.
+    SESSIONS_SET_DO_TAB_SELECT,
+    // Where's tab killed.
+    SESSIONS_SET_DO_TAB_KILL,
+    SESSIONS_SET_DO_SESSION_KILL,
+    // Session named text from now on.
+    SESSIONS_SET_DO_SESSION_RENAME,
+    // The client named text (none: the one the reopen is for) shown session's current tab.
+    SESSIONS_SET_DO_CLIENT_SWITCH,
+    // The pane select names made active, and zoomed if it was.
+    SESSIONS_SET_DO_SELECT,
+};
+
+struct sessions_set_do {
+    enum sessions_set_do_kind kind;
+    struct buf session;
+    bool has_idx;
+    uint32_t idx;
+    bool after;
+    bool before;
+    bool detached;
+    bool native;
+    struct buf text;
+    struct buf width;
+    struct buf height;
+    struct lang_program *program;
+    struct lang_pairs options;
+    // SESSIONS_SET_DO_SELECT: which pane, by its place in where's tab.
+    uint32_t pane;
+    bool zoomed;
+};
+
+struct sessions_set_dos {
+    struct sessions_set_do *items;
+    size_t len;
+    size_t cap;
+};
+
+void sessions_set_dos_drop(struct allocator *a, struct sessions_set_dos *dos);
+// What a do does, done by calls (client: who it is for, nullptr for none); failed with why. Nothing is queued.
+STATUS enum status sessions_set_do_run(struct sessions_core *core, const struct sessions_set_do *d, const uint32_t *client,
+                                       struct error *err);
+
+// One step of a restore (struct ss_step): what it does, the tab it makes if it makes one, and the pane to make
+// active once that is done.
 struct sessions_set_step {
-    struct sessions_actions requests;
+    struct sessions_set_dos dos;
     bool has_window;
     struct sessions_set_step_window window;
     bool has_select;
@@ -281,11 +340,10 @@ typedef bool sessions_set_taken(const void *arg, str name);
 void sessions_set_plan_make(struct allocator *a, const struct sessions_set_snap *snaps, size_t n,
                             sessions_set_taken *taken, const void *arg, const str *replace, str aside,
                             const str *client, uint32_t base, struct sessions_set_plan *plan);
-// The actions that bring back a closed-windows line's tab (its fields f), into out: indexes are its
-// session's tab indexes (nullptr if the session has gone).
-void sessions_set_reopen_requests(struct allocator *a, const struct platform_buf_list *f, const uint32_t *indexes,
-                                  size_t nindexes, bool has_session, uint32_t base, bool show,
-                                  struct sessions_actions *out);
+// What brings back a closed-windows line's tab (its fields f), into out: indexes are its session's tab indexes
+// (nullptr if the session has gone).
+void sessions_set_reopen_dos(struct allocator *a, const struct platform_buf_list *f, const uint32_t *indexes,
+                             size_t nindexes, bool has_session, uint32_t base, bool show, struct sessions_set_dos *out);
 
 // How the server that saved a set ended, as the offer says it (struct ss_ended).
 struct sessions_set_ended {
@@ -353,8 +411,6 @@ struct sessions_set_state {
     struct buf wait_dismissed;
     // The client the old build was showing the offer on, by name, until it is shown here.
     struct buf offer_carried;
-    // A reopen's active pane, for the reopen's own handler.
-    struct sessions_set_select reopen_select;
     uint32_t wait_client;
     uint32_t offer_client;
     bool stopped;
@@ -382,7 +438,6 @@ struct sessions_set_state {
     // nothing unasked.
     bool upgraded;
     bool has_offer_carried;
-    bool has_reopen_select;
 };
 
 // --- The move's own parts (server_upgrade.c) ------------------------------------------------------
@@ -628,9 +683,9 @@ STATUS enum status sessions_restore_set_restore(struct sessions_core *core, cons
                                                 const uint32_t *client, const uint64_t *item,
                                                 const uint32_t *item_client, struct error *err);
 
-// The actions that bring back the tab closed last (and on each call the one before it), shown on
-// the client if show (session_set_reopen), into out (taken by the caller); why not.
-STATUS enum status sessions_restore_set_reopen(struct sessions_core *core, bool show, struct sessions_actions *out,
+// The tab closed last (and on each call the one before it) brought back, for client (nullptr for none), shown on it if
+// show (session_set_reopen): done by calls, nothing queued or printed. Why not.
+STATUS enum status sessions_restore_set_reopen(struct sessions_core *core, const uint32_t *client, bool show,
                                                struct error *err);
 
 // session_set_started: run as the server starts, after programs.conf, with what it runs then

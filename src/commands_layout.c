@@ -37,9 +37,9 @@ static bool layout_cmd_dump(const struct sessions_core *core, uint32_t tab, stru
 }
 
 // The arrangement asked for: true if the layout changed. False with *failed when a custom layout
-// didn't parse (the item told why).
-static bool layout_cmd_apply(struct sessions_core *core, struct sessions_item *item, const struct layout_select_args *a,
-                             uint32_t w, uint32_t wp, bool has_old, str old, bool *failed) {
+// didn't parse (err says why).
+static bool layout_cmd_apply(struct sessions_core *core, const struct layout_select_args *a, uint32_t w, uint32_t wp,
+                             bool has_old, str old, bool *failed, struct error *err) {
     *failed = false;
     if (a->next || a->previous) {
         if (a->next) {
@@ -73,15 +73,18 @@ static bool layout_cmd_apply(struct sessions_core *core, struct sessions_item *i
     if (!has_name) {
         return false;
     }
-    struct error err;
-    if (sessions_layout_parse(core, w, name, &err) != status_ok) {
-        str why = error_text(&err);
-        sessions_item_errorf(item, "%.*s: %.*s", (int)why.len, why.ptr, (int)name.len, name.ptr);
+    struct error why;
+    if (sessions_layout_parse(core, w, name, &why) != status_ok) {
+        str text = error_text(&why);
+        error_set(err, "%.*s: %.*s", (int)text.len, text.ptr, (int)name.len, name.ptr);
         *failed = true;
         return false;
     }
     return true;
 }
+
+STATUS static enum status layout_cmd_select_in(struct sessions_core *core, const struct layout_select_args *a,
+                                               uint32_t w, uint32_t wp, struct error *err);
 
 static enum sessions_cmd_result layout_cmd_select(struct sessions_core *core, struct sessions_item *item) {
     struct layout_select_args a = {0};
@@ -113,8 +116,29 @@ static enum sessions_cmd_result layout_cmd_select(struct sessions_core *core, st
     if (!sessions_commands_target(core, item, spec, kind, &at)) {
         return SESSIONS_CMD_ERROR;
     }
-    uint32_t w = at.t;
+    struct error err;
+    if (layout_cmd_select_in(core, &a, at.t, at.p, &err) != status_ok) {
+        sessions_item_error(item, error_text(&err));
+        return SESSIONS_CMD_ERROR;
+    }
+    return SESSIONS_CMD_NORMAL;
+}
 
+enum status sessions_layout_select_named(struct sessions_core *core, uint32_t tab, str name, struct error *err) {
+    const struct sessions_tab *t = sessions_core_tab(core, tab);
+    uint32_t p;
+    if (t == nullptr || !sessions_tab_active_pane(t, &p)) {
+        error_set(err, "no tab for the layout");
+        return status_failed;
+    }
+    struct layout_select_args a = {.has_name = true, .name = name};
+    return layout_cmd_select_in(core, &a, tab, p, err);
+}
+
+// layout select's work in tab w, its pane wp: failed with why when a custom layout didn't parse, the tab keeping
+// what it had.
+STATUS static enum status layout_cmd_select_in(struct sessions_core *core, const struct layout_select_args *a,
+                                               uint32_t w, uint32_t wp, struct error *err) {
     sessions_server_unzoom_window(core, w);
 
     // The tab's old layout becomes the one it has now; the one it had is kept for -o.
@@ -125,14 +149,14 @@ static enum sessions_cmd_result layout_cmd_select(struct sessions_core *core, st
     tab->has_old_layout = layout_cmd_dump(core, w, &tab->old_layout);
 
     bool failed;
-    bool changed = layout_cmd_apply(core, item, &a, w, at.p, has_old, buf_str(&old), &failed);
+    bool changed = layout_cmd_apply(core, a, w, wp, has_old, buf_str(&old), &failed, err);
     if (failed) {
         // The tab keeps the old layout it had.
         tab = sessions_core_tab(core, w);
         buf_drop(&tab->old_layout);
         tab->old_layout = old;
         tab->has_old_layout = has_old;
-        return SESSIONS_CMD_ERROR;
+        return status_failed;
     }
     buf_drop(&old);
     if (changed) {
@@ -140,7 +164,7 @@ static enum sessions_cmd_result layout_cmd_select(struct sessions_core *core, st
         sessions_server_redraw_window(core, w);
         sessions_notify_tab(core, "window-layout-changed", w);
     }
-    return SESSIONS_CMD_NORMAL;
+    return status_ok;
 }
 
 const struct sessions_command_entry sessions_cmd_layout_select = {
