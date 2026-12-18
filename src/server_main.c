@@ -49,6 +49,7 @@
 #include "platform/tty.h"
 
 #include "language.h"
+#include "sessions_doors.h"
 
 // Inputs handled in one pass of the loop before the queue, redraws and output run.
 #define SERVER_PASS_INPUTS 256
@@ -194,7 +195,7 @@ static void server_own_endpoint(struct sessions_core *core) {
 #else
         struct platform_queue *q = platform_reactor_sender(core->reactor);
         struct platform_listener *l = nullptr;
-        if (platform_listener_listen(buf_str(&own), q, &l, &err) == status_ok) {
+        if (sessions_door_pipes(buf_str(&own), q, &l, &err) == status_ok) {
             platform_listener_free(s->listener);
             s->listener = l;
             (void)platform_file_remove(buf_str(&old), &err);
@@ -225,7 +226,7 @@ static void server_recreate_socket(struct sessions_core *core) {
     s->listener = nullptr;
     struct platform_queue *q = platform_reactor_sender(core->reactor);
     struct error err;
-    if (platform_listener_listen(buf_str(&s->socket_path), q, &s->listener, &err) == status_ok) {
+    if (sessions_door_pipes(buf_str(&s->socket_path), q, &s->listener, &err) == status_ok) {
         sessions_server_update_socket(core);
     } else {
         sessions_log_debug("error creating server socket for %.*s (%s)", (int)s->socket_path.len,
@@ -383,7 +384,7 @@ static int32_t server_start(struct sessions_start_options *o, str path) {
     } else {
         struct platform_queue *q = platform_reactor_sender(core->reactor);
         struct error err;
-        if (platform_listener_listen(path, q, &s->listener, &err) != status_ok) {
+        if (sessions_door_pipes(path, q, &s->listener, &err) != status_ok) {
             buf_format(&cause, "error creating server socket for %.*s (%s)", (int)path.len, path.ptr, err.text);
         }
         platform_queue_unref(q);
