@@ -1,6 +1,7 @@
-// key: bind, unbind, list. A binding's action is a typed request or a compiled handler, never
-// command text: the language reads a person's words to it (`key bind C-x pane kill`, or
-// `key bind C-x handler close-pane`).
+// key: bind, unbind, list. A binding's action is a function, called directly as the key is pressed, or a compiled
+// handler, never command text (kb ix-is-functions-commands-only-in-the-shell): the language reads a person's words to
+// it once, as it is bound. `key bind C-x pane kill` names the function `pane kill` of the generated table, with the
+// arguments after its name; `key bind C-x handler close-pane` a handler.
 //
 // Stated differences from the C (nothing reads them):
 // - A binding's action as `key list` prints it is the language's words for the request, a handler
@@ -33,7 +34,9 @@ enum status sessions_commands_action_from(const struct sessions_core *core, cons
             error_set(err, "no command");
             return status_failed;
         }
-        *out = sessions_action_request(sessions_request_clone(core->a, r));
+        if (sessions_action_function(core->a, sessions_request_clone(core->a, r), out, err) != status_ok) {
+            return status_failed;
+        }
         *has = true;
         return status_ok;
     }
@@ -56,6 +59,7 @@ enum status sessions_commands_action_from(const struct sessions_core *core, cons
 void sessions_commands_action_text(struct allocator *a, const struct sessions_action *action, struct buf *out) {
     switch (action->kind) {
     case SESSIONS_ACTION_REQUEST:
+    case SESSIONS_ACTION_FUNCTION:
         if (!lang_words_print_text(a, action->request, out)) {
             const char *name = lang_command_name(action->request);
             buf_put(out, str_from(name == nullptr ? "" : name));

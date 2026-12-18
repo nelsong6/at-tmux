@@ -206,6 +206,7 @@ static bool upgr_get_key(struct vt_wire_reader *r, platform_key_code *key) {
 void sessions_upgrade_action_text(struct allocator *a, const struct sessions_action *action, struct buf *out) {
     switch (action->kind) {
     case SESSIONS_ACTION_REQUEST:
+    case SESSIONS_ACTION_FUNCTION:
         sessions_parse_request_line(a, action->request, out);
         return;
     case SESSIONS_ACTION_HANDLER:
@@ -225,8 +226,8 @@ void sessions_upgrade_action_text(struct allocator *a, const struct sessions_act
     }
 }
 
-// An action from the record's text: a handler this build has by its name, else the requests the
-// words are.
+// An action from the record's text: a handler this build has by its name, else the functions the words name (a
+// binding's is the function's name and its arguments, as it is written).
 STATUS static enum status upgr_action_from_text(const struct sessions_core *core, str text, struct sessions_action *out,
                                          struct error *err) {
     const struct sessions_handler *h = sessions_registry_find_handler(core->registry, text);
@@ -239,18 +240,29 @@ STATUS static enum status upgr_action_from_text(const struct sessions_core *core
     if (sessions_parse_config_to_requests(core->a, text, &requests, &count, err) != status_ok) {
         return status_failed;
     }
+    enum status st = status_ok;
     if (count == 1) {
-        *out = sessions_action_request(requests[0]);
+        st = sessions_action_function(core->a, requests[0], out, err);
     } else {
         *out = sessions_action_sequence();
         for (size_t i = 0; i < count; i++) {
-            sessions_actions_push(core->a, &out->sequence, sessions_action_request(requests[i]));
+            struct sessions_action one;
+            if (st != status_ok) {
+                lang_free(core->a, &lang_request_desc, requests[i]);
+            } else if (sessions_action_function(core->a, requests[i], &one, err) != status_ok) {
+                st = status_failed;
+            } else {
+                sessions_actions_push(core->a, &out->sequence, one);
+            }
+        }
+        if (st != status_ok) {
+            sessions_action_drop(core->a, out);
         }
     }
     if (requests != nullptr) {
         ALLOC_DROP(core->a, requests, count);
     }
-    return status_ok;
+    return st;
 }
 
 // upgrade_save_key_tables: every table's bindings, or with defaults this build's defaults.

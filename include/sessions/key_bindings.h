@@ -1,5 +1,6 @@
-// Key tables (key-bindings.c): root, copy-mode, global, ... Each binding's action is a typed
-// request or a compiled handler, with its note; the world's own bindings come from the registry
+// Key tables (key-bindings.c): root, copy-mode, global, ... Each binding's action is a function of
+// the table the build generates (named as its command is, with the arguments the binding gives it)
+// or a compiled handler, with its note; the world's own bindings come from the registry
 // (E1's default_bindings), bound at start and kept as each table's defaults so the move and
 // `key reset` tell them from what a person set.
 #ifndef SESSIONS_KEY_BINDINGS_H
@@ -18,6 +19,7 @@ struct sessions_found;
 struct sessions_action;
 struct sessions_key_press;
 struct sessions_key_event;
+struct sessions_hook_facts;
 
 // A function the world calls to do something (kb ix-is-functions-commands-only-in-the-shell): a key's,
 // a menu pick's, a prompt's answer. press says who it is for (the client, the key, where); data is
@@ -32,18 +34,28 @@ struct sessions_actions {
 };
 
 enum sessions_action_kind {
+    // Typed text's requests, run on the queue as the commands they are: a config file's, a prompt's answer, what a
+    // client sends. Never a binding's, a hook's or a menu item's.
     SESSIONS_ACTION_REQUEST,
     SESSIONS_ACTION_HANDLER,
     // Several, in order, as one (a menu entry that leaves copy mode and types a word).
     SESSIONS_ACTION_SEQUENCE,
     // A function with what it was given, called directly: a built-in menu's entry.
     SESSIONS_ACTION_CALL,
+    // What a person binds a key, a hook or a menu item to (ix.md 4.2; kb ix-is-functions-commands-only-in-the-shell):
+    // a function of the language's generated command table, by the name its command has (`pane select`), with the
+    // arguments the binding gives it (`-L`), read once as it is bound. Called directly (sessions_function_call): no
+    // text is read, nothing is queued unless the function waits for something (a prompt's answer), nothing printed.
+    SESSIONS_ACTION_FUNCTION,
 };
 
 struct sessions_action {
     enum sessions_action_kind kind;
-    // SESSIONS_ACTION_REQUEST: owned, from the allocator the action was made with.
+    // SESSIONS_ACTION_REQUEST: owned, from the allocator the action was made with. SESSIONS_ACTION_FUNCTION: the
+    // function's arguments, as the request its command's words are.
     struct lang_request *request;
+    // SESSIONS_ACTION_FUNCTION: the function, by its index in the generated table (lang_commands).
+    size_t function;
     // SESSIONS_ACTION_HANDLER: the handler's static name.
     const char *handler;
     // SESSIONS_ACTION_SEQUENCE.
@@ -58,6 +70,15 @@ struct sessions_action {
 
 // An action running a request (taken: the action owns it), a handler, or an empty sequence.
 struct sessions_action sessions_action_request(struct lang_request *request);
+// The function a request's command names, with its arguments (request taken): a chain of them (a Batch, `\;`
+// between) a sequence of functions. Fails, with request freed, for a request no function is named by.
+STATUS enum status sessions_action_function(struct allocator *a, struct lang_request *request,
+                                            struct sessions_action *out, struct error *err);
+// Calls a function action now for press (who, where, the key): its work, with the arguments it was bound with. A
+// failure is said as a key's is (sessions_key_failed); what it prints has no reader. flags are the queue state's
+// (SESSIONS_STATE_REPEAT for a repeating key's); hook, taken (nullptr for none), the facts of the hook it runs for.
+void sessions_function_call(struct sessions_core *core, const struct sessions_key_press *press,
+                            const struct sessions_action *action, uint32_t flags, struct sessions_hook_facts *hook);
 struct sessions_action sessions_action_handler(const char *name);
 struct sessions_action sessions_action_sequence(void);
 // An action calling fn with a copy of data's size bytes (none for 0), named name in a listing.

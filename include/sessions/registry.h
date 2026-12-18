@@ -183,6 +183,9 @@ struct sessions_app_starter {
 struct sessions_registry {
     struct allocator *a;
     SESSIONS_REGISTRY_LIST(const struct sessions_command_entry *) commands;
+    // The functions a binding, a hook or a menu item calls: each command's work by its index in the language's generated
+    // command table (lang_commands), as its piece registers it; nullptr for one no piece has. lang_command_count long.
+    const struct sessions_command_entry **functions;
     // Who owns each noun.
     SESSIONS_REGISTRY_LIST(struct sessions_registry_noun) nouns;
     SESSIONS_REGISTRY_LIST(struct sessions_listener) listeners;
@@ -264,6 +267,13 @@ void sessions_registry_share_noun(struct sessions_registry *r, str noun);
 void sessions_registry_allow_noun(struct sessions_registry *r, str noun, str piece);
 // The command a noun and verb name, or nullptr.
 const struct sessions_command_entry *sessions_registry_find(const struct sessions_registry *r, str noun, str verb);
+// The function a command's name names (`pane select`): its index in the language's generated command table, false for
+// a name that table hasn't.
+bool sessions_function_named(str name, size_t *function);
+// The work of a function of the generated table, by its index (a SESSIONS_ACTION_FUNCTION's), or nullptr when no piece
+// has it.
+const struct sessions_command_entry *sessions_registry_function(const struct sessions_registry *r, size_t function);
+
 void sessions_registry_listen(struct sessions_registry *r, struct sessions_listener listener);
 // The handler of a kind of channel in process; one a kind.
 void sessions_registry_channel(struct sessions_registry *r, struct sessions_registry_channel channel);

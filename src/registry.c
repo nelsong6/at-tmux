@@ -77,6 +77,9 @@ void sessions_registry_drop(struct sessions_registry *r) {
     REGISTRY_FREE(a, r->noun_also);
     REGISTRY_FREE(a, r->handler_menus);
     REGISTRY_FREE(a, r->desktop_keys);
+    if (r->functions != nullptr) {
+        ALLOC_DROP(a, r->functions, lang_command_count);
+    }
     *r = (struct sessions_registry){.a = a};
 }
 
@@ -113,7 +116,37 @@ STATUS enum status sessions_registry_command(struct sessions_registry *r, str pi
         return status_failed;
     }
     REGISTRY_PUSH(r->a, r->commands, entry);
+    // Its place in the generated table, for the bindings that call it.
+    struct buf name;
+    buf_init(&name, r->a);
+    buf_format(&name, "%s %s", entry->noun, entry->verb);
+    size_t function = 0;
+    if (sessions_function_named(buf_str(&name), &function)) {
+        if (r->functions == nullptr) {
+            r->functions = ALLOC_ZEROED(r->a, const struct sessions_command_entry *, lang_command_count);
+        }
+        r->functions[function] = entry;
+    }
+    buf_drop(&name);
     return status_ok;
+}
+
+bool sessions_function_named(str name, size_t *function) {
+    const struct lang_command *c = lang_command_named(name);
+    for (size_t i = 0; c != nullptr && i < lang_command_count; i++) {
+        if (&lang_commands[i] == c) {
+            *function = i;
+            return true;
+        }
+    }
+    return false;
+}
+
+const struct sessions_command_entry *sessions_registry_function(const struct sessions_registry *r, size_t function) {
+    if (r->functions == nullptr || function >= lang_command_count) {
+        return nullptr;
+    }
+    return r->functions[function];
 }
 
 void sessions_registry_share_noun(struct sessions_registry *r, str noun) {

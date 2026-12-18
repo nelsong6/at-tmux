@@ -13,6 +13,7 @@
 #include "sessions/core.h"
 #include "sessions/format.h"
 #include "sessions/ids.h"
+#include "sessions/key_bindings.h"
 #include "sessions/notify.h"
 #include "sessions/options.h"
 #include "sessions/parse.h"
@@ -39,6 +40,9 @@ struct sessions_queue_state {
     uint64_t request;
     struct lang_answer *answer;
     struct lang_strs output;
+    // Told the answer in place of the sink (sessions_origin's), until it has been.
+    void (*answered)(struct allocator *a, void *ctx, struct lang_answer *answer);
+    void *answered_ctx;
 };
 
 // One queue: the global one (no client) or a client's, and the item it runs while it runs it (out
@@ -107,6 +111,9 @@ void sessions_hook_facts_free(struct allocator *a, struct sessions_hook_facts *f
 }
 
 void sessions_origin_drop(struct allocator *a, struct sessions_origin *origin) {
+    if (origin->answered != nullptr) {
+        origin->answered(a, origin->answered_ctx, nullptr);
+    }
     sessions_hook_facts_free(a, origin->hook);
     if (origin->has_file) {
         buf_drop(&origin->file);
@@ -302,7 +309,12 @@ static enum sessions_cmd_result queue_call_run(struct sessions_core *core, struc
         press.has_event = true;
         press.event = item->event;
     }
-    call->call(core, &press, call->call_data);
+    if (call->kind == SESSIONS_ACTION_FUNCTION) {
+        sessions_function_call(core, &press, call, item->state != nullptr ? item->state->flags : 0,
+                               sessions_hook_facts_clone(core->a, item->hook));
+    } else {
+        call->call(core, &press, call->call_data);
+    }
     return SESSIONS_CMD_NORMAL;
 }
 
@@ -332,6 +344,7 @@ static void items_of_action(struct sessions_core *core, struct sessions_action *
     case SESSIONS_ACTION_REQUEST:
     case SESSIONS_ACTION_HANDLER:
     case SESSIONS_ACTION_CALL:
+    case SESSIONS_ACTION_FUNCTION:
         break;
     }
     if (*count == *cap) {
@@ -342,7 +355,9 @@ static void items_of_action(struct sessions_core *core, struct sessions_action *
     if (action->kind == SESSIONS_ACTION_REQUEST) {
         (*items)[(*count)++] = sessions_item_command(core, action->request);
         action->request = nullptr;
-    } else if (action->kind == SESSIONS_ACTION_CALL) {
+    } else if (action->kind == SESSIONS_ACTION_CALL || action->kind == SESSIONS_ACTION_FUNCTION) {
+        // A function in its turn among others (a sequence with a handler that queues): called, never run as a
+        // command.
         (*items)[(*count)++] = queue_call_item(core, action);
     } else {
         (*items)[(*count)++] = sessions_item_handler(core, action->handler);
@@ -381,12 +396,18 @@ static struct sessions_queue_state *state_new(struct sessions_core *core, struct
     s->has_answer = origin->has_answer;
     s->printed = origin->printed;
     s->request = origin->answer;
+    s->answered = origin->answered;
+    s->answered_ctx = origin->answered_ctx;
     // Taken.
     *origin = (struct sessions_origin){0};
     return s;
 }
 
 static void state_free(struct allocator *a, struct sessions_queue_state *s) {
+    // Its commands went unanswered (the core is ending): whoever waits for them is told so.
+    if (s->answered != nullptr) {
+        s->answered(a, s->answered_ctx, nullptr);
+    }
     sessions_hook_facts_free(a, s->hook);
     buf_drop(&s->file);
     lang_free(a, &lang_answer_desc, s->answer);
@@ -580,7 +601,10 @@ static void queue_remove(struct sessions_core *core, struct sessions_item *item)
     if (s->has_answer) {
         struct sessions_queue *q = core->queue;
         struct lang_answer *answer = state_finish(core->a, s);
-        if (core->registry->answer_sink != nullptr) {
+        if (s->answered != nullptr) {
+            s->answered(core->a, s->answered_ctx, answer);
+            s->answered = nullptr;
+        } else if (core->registry->answer_sink != nullptr) {
             core->registry->answer_sink(core, s->request, answer);
         } else {
             if (q->nanswered == q->answered_cap) {
@@ -890,6 +914,31 @@ void sessions_queue_insert_hook(struct sessions_core *core, const struct session
         facts->has_session = current->has_session;
         facts->session = current->session;
     }
+    // A hook calls its functions now, each in turn (kb ix-is-functions-commands-only-in-the-shell); only a handler
+    // that is no function is queued, after them.
+    struct sessions_key_press press = {.current = *current};
+    if (item != nullptr && item->has_event) {
+        press.has_event = true;
+        press.event = item->event;
+    }
+    struct sessions_actions queued;
+    sessions_actions_init(&queued);
+    for (size_t i = 0; i < actions.len; i++) {
+        struct sessions_action *a = &actions.items[i];
+        if (a->kind == SESSIONS_ACTION_FUNCTION) {
+            sessions_function_call(core, &press, a, SESSIONS_STATE_NO_HOOKS, sessions_hook_facts_clone(core->a, facts));
+        } else {
+            sessions_actions_push(core->a, &queued, *a);
+            *a = sessions_action_handler("");
+        }
+    }
+    sessions_actions_drop(core->a, &actions);
+    actions = queued;
+    if (actions.len == 0) {
+        sessions_actions_drop(core->a, &actions);
+        sessions_hook_facts_free(core->a, facts);
+        return;
+    }
     struct sessions_origin origin = {
         .current = *current,
         .has_event = item != nullptr && item->has_event,
@@ -932,6 +981,65 @@ void sessions_queue_hook(struct sessions_core *core, str name, const struct sess
     struct sessions_item *item = sessions_item_callback_new(core, "notify", queue_notify_run, n, queue_notify_drop);
     struct sessions_origin origin = {.current = *target, .flags = SESSIONS_STATE_NO_HOOKS};
     sessions_queue_append_with(core, nullptr, nullptr, &origin, &item, 1);
+}
+
+// --- A function called directly -------------------------------------------------------------------------
+
+static void queue_fill_event_args(struct sessions_core *core, struct sessions_item *item);
+
+void sessions_function_call(struct sessions_core *core, const struct sessions_key_press *press,
+                            const struct sessions_action *action, uint32_t flags, struct sessions_hook_facts *hook) {
+    struct sessions_queue *q = core->queue;
+    const struct sessions_command_entry *entry = sessions_registry_function(core->registry, action->function);
+    if (entry == nullptr) {
+        struct buf why;
+        buf_init(&why, core->a);
+        buf_format(&why, "no function %s in this build", lang_commands[action->function].name);
+        sessions_key_failed(core, press, buf_str(&why));
+        buf_drop(&why);
+        sessions_hook_facts_free(core->a, hook);
+        return;
+    }
+    // The item is only what the function reads its arguments and its place from: it is on no queue.
+    struct sessions_item *item = sessions_item_with_entry(core, entry, sessions_request_clone(core->a, action->request));
+    const uint32_t *client = press->has_client ? &press->client : nullptr;
+    item_set_queue(item, client, client);
+    struct sessions_origin origin = {.current = press->current,
+                                     .has_event = press->has_event,
+                                     .event = press->event,
+                                     .flags = flags,
+                                     .hook = hook};
+    queue_link(core, item, state_new(core, &origin));
+    item->time = platform_unix_ns();
+    item->number = ++q->number;
+    queue_fill_event_args(core, item);
+    uint32_t found;
+    if (!item->has_client) {
+        item->has_client = sessions_find_current_client(core, item, &found);
+        item->client = found;
+    }
+    item->has_target_client = sessions_find_current_client(core, item, &found);
+    item->target_client = found;
+    enum sessions_cmd_result retval = entry->exec(core, item);
+    item->fired = true;
+    if (q->has_outlet && q->outlet.changed != nullptr) {
+        q->outlet.changed(core);
+    }
+    for (size_t i = 0; i < item->nout; i++) {
+        if (item->out[i].kind == SESSIONS_OUT_ERROR) {
+            sessions_key_failed(core, press, buf_str(&item->out[i].text));
+        }
+    }
+    item_clear_out(item);
+    if (retval == SESSIONS_CMD_WAIT) {
+        // It waits for something to come (a prompt's answer, a menu's pick), which goes on with it as it goes on with
+        // a typed command: it waits at the end of its client's queue.
+        item->waiting = true;
+        struct sessions_queue_list *l = list_get(q, item_queue(item));
+        list_insert(q->a, l, l->len, item);
+        return;
+    }
+    sessions_item_free(item);
 }
 
 // --- Waiting and the queues' state ------------------------------------------------------------------

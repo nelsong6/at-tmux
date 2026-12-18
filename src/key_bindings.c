@@ -27,6 +27,39 @@ struct sessions_action sessions_action_request(struct lang_request *request) {
     return (struct sessions_action){.kind = SESSIONS_ACTION_REQUEST, .request = request};
 }
 
+enum status sessions_action_function(struct allocator *a, struct lang_request *request, struct sessions_action *out,
+                                     struct error *err) {
+    const struct lang_batch *batch = request == nullptr ? nullptr : lang_request_get_batch(request);
+    if (batch != nullptr) {
+        struct sessions_action sequence = sessions_action_sequence();
+        for (size_t i = 0; i < batch->requests.len; i++) {
+            if (batch->requests.items[i].request_case == lang_request_request_none) {
+                continue;
+            }
+            struct sessions_action one;
+            if (sessions_action_function(a, sessions_request_clone(a, &batch->requests.items[i]), &one, err) !=
+                status_ok) {
+                sessions_action_drop(a, &sequence);
+                lang_free(a, &lang_request_desc, request);
+                return status_failed;
+            }
+            sessions_actions_push(a, &sequence.sequence, one);
+        }
+        lang_free(a, &lang_request_desc, request);
+        *out = sequence;
+        return status_ok;
+    }
+    const char *name = request == nullptr ? nullptr : lang_command_name(request);
+    size_t function = 0;
+    if (name == nullptr || !sessions_function_named(str_from(name), &function)) {
+        error_set(err, "%s names no function", name == nullptr ? "it" : name);
+        lang_free(a, &lang_request_desc, request);
+        return status_failed;
+    }
+    *out = (struct sessions_action){.kind = SESSIONS_ACTION_FUNCTION, .function = function, .request = request};
+    return status_ok;
+}
+
 struct sessions_action sessions_action_handler(const char *name) {
     return (struct sessions_action){.kind = SESSIONS_ACTION_HANDLER, .handler = name};
 }
@@ -66,6 +99,11 @@ void sessions_action_clone(struct allocator *a, struct sessions_action *to, cons
     case SESSIONS_ACTION_REQUEST:
         *to = sessions_action_request(sessions_request_clone(a, from->request));
         return;
+    case SESSIONS_ACTION_FUNCTION:
+        *to = (struct sessions_action){.kind = SESSIONS_ACTION_FUNCTION,
+                                       .function = from->function,
+                                       .request = sessions_request_clone(a, from->request)};
+        return;
     case SESSIONS_ACTION_HANDLER:
         *to = sessions_action_handler(from->handler);
         return;
@@ -82,6 +120,7 @@ void sessions_action_clone(struct allocator *a, struct sessions_action *to, cons
 void sessions_action_drop(struct allocator *a, struct sessions_action *action) {
     switch (action->kind) {
     case SESSIONS_ACTION_REQUEST:
+    case SESSIONS_ACTION_FUNCTION:
         lang_free(a, &lang_request_desc, action->request);
         break;
     case SESSIONS_ACTION_HANDLER:
@@ -426,6 +465,10 @@ bool sessions_key_bindings_all_read_only(const struct sessions_core *core, const
         const struct sessions_command_entry *e = sessions_registry_find(core->registry, noun, verb);
         return e != nullptr && (e->flags & SESSIONS_COMMAND_READ_ONLY) != 0;
     }
+    case SESSIONS_ACTION_FUNCTION: {
+        const struct sessions_command_entry *e = sessions_registry_function(core->registry, action->function);
+        return e != nullptr && (e->flags & SESSIONS_COMMAND_READ_ONLY) != 0;
+    }
     case SESSIONS_ACTION_HANDLER:
         return true;
     case SESSIONS_ACTION_SEQUENCE:
@@ -467,11 +510,33 @@ void sessions_key_failed(struct sessions_core *core, const struct sessions_key_p
     }
 }
 
-// Calls a call or a handler that is a function, with who it is for; false for any other action.
+// Whether an action is called as the key is pressed: a call, a handler that is a function, a function of the table,
+// or a sequence of those.
+static bool kb_callable(const struct sessions_core *core, const struct sessions_action *action) {
+    if (action->kind == SESSIONS_ACTION_FUNCTION) {
+        return true;
+    }
+    if (action->kind == SESSIONS_ACTION_SEQUENCE) {
+        for (size_t i = 0; i < action->sequence.len; i++) {
+            if (!kb_callable(core, &action->sequence.items[i])) {
+                return false;
+            }
+        }
+        return action->sequence.len != 0;
+    }
+    return kb_calls(core, action);
+}
+
+// Calls a call, a handler that is a function or a function of the table, with who it is for; false for any other
+// action.
 static bool kb_call_now(struct sessions_core *core, const struct sessions_key_press *press,
                         const struct sessions_action *action) {
     if (action->kind == SESSIONS_ACTION_CALL) {
         action->call(core, press, action->call_data);
+        return true;
+    }
+    if (action->kind == SESSIONS_ACTION_FUNCTION) {
+        sessions_function_call(core, press, action, 0, nullptr);
         return true;
     }
     if (action->kind != SESSIONS_ACTION_HANDLER) {
@@ -483,6 +548,20 @@ static bool kb_call_now(struct sessions_core *core, const struct sessions_key_pr
     }
     h->call(core, press, h->data);
     return true;
+}
+
+// Calls a callable action (kb_callable): a sequence's each in order.
+static void kb_call_all(struct sessions_core *core, const struct sessions_key_press *press,
+                        const struct sessions_action *action, uint32_t flags) {
+    if (action->kind == SESSIONS_ACTION_SEQUENCE) {
+        for (size_t i = 0; i < action->sequence.len; i++) {
+            kb_call_all(core, press, &action->sequence.items[i], flags);
+        }
+    } else if (action->kind == SESSIONS_ACTION_FUNCTION) {
+        sessions_function_call(core, press, action, flags, nullptr);
+    } else {
+        (void)kb_call_now(core, press, action);
+    }
 }
 
 void sessions_action_run_now(struct sessions_core *core, const uint32_t *client, const struct sessions_found *current,
@@ -550,7 +629,7 @@ void sessions_key_bindings_dispatch(struct sessions_core *core, const struct ses
         return;
     }
     // A function: called now, as the key is pressed.
-    if (kb_calls(core, &binding->action)) {
+    if (kb_callable(core, &binding->action)) {
         struct sessions_key_press press = {0};
         if (client != nullptr) {
             press.has_client = true;
@@ -565,7 +644,7 @@ void sessions_key_bindings_dispatch(struct sessions_core *core, const struct ses
         } else if (client != nullptr) {
             sessions_find_from_client(core, *client, &press.current);
         }
-        (void)kb_call_now(core, &press, &binding->action);
+        kb_call_all(core, &press, &binding->action, binding->repeat ? SESSIONS_STATE_REPEAT : 0);
         return;
     }
     struct sessions_origin origin = {0};
@@ -649,8 +728,8 @@ bool sessions_key_bindings_from_language(const struct sessions_core *core, const
         if (r == nullptr || r->request_case == lang_request_request_none) {
             return false;
         }
-        *out = sessions_action_request(sessions_request_clone(core->a, r));
-        return true;
+        struct error ignored;
+        return sessions_action_function(core->a, sessions_request_clone(core->a, r), out, &ignored) == status_ok;
     }
     case lang_action_is_handler: {
         const struct sessions_handler *h = sessions_registry_find_handler(core->registry, *lang_action_get_handler(action));

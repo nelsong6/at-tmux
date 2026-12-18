@@ -187,4 +187,14 @@ STATUS enum status sessions_call_app_wait(struct sessions_door_line *line, uint6
 STATUS enum status sessions_call_apps(struct sessions_door_line *line, struct allocator *a,
                                       struct lang_running_roles **out, struct sessions_call_error *err);
 
+// --- A line typed in ix's own shell
+
+// The words of a command line a person typed in ix's shell (ix.md 4.2: commands are for typing there), handed to the
+// one typed way in as text typed from outside is: parse.c reads them (`;` between commands), and they run as typed
+// commands from the caller's pane (has_caller false: from no pane). What they printed is appended to out, a line each;
+// a command's failure is the call's (sessions_call_failed, its text). It waits until they have run, so it is never
+// called on the core's thread.
+STATUS enum status sessions_call_typed(struct sessions_door_line *line, const str *words, size_t count, bool has_caller,
+                                       uint32_t caller, struct buf *out, struct sessions_call_error *err);
+
 #endif

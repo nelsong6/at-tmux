@@ -299,7 +299,8 @@ enum sessions_cmd_result sessions_commands_command_prompt(struct sessions_core *
 
 void sessions_commands_action_name(const struct sessions_action *action, struct buf *out) {
     switch (action->kind) {
-    case SESSIONS_ACTION_REQUEST: {
+    case SESSIONS_ACTION_REQUEST:
+    case SESSIONS_ACTION_FUNCTION: {
         const char *name = action->request == nullptr ? nullptr : lang_command_name(action->request);
         if (name != nullptr) {
             buf_put(out, str_from(name));

@@ -340,6 +340,7 @@ static void dispatch_default_requests(struct sessions_core *core, const struct s
         const struct sessions_action *a = &actions->items[i];
         switch (a->kind) {
         case SESSIONS_ACTION_REQUEST:
+        case SESSIONS_ACTION_FUNCTION:
             if (*len == *cap) {
                 size_t grown = *cap == 0 ? 4 : *cap * 2;
                 *out = *out == nullptr ? ALLOC(core->a, struct lang_request *, grown)

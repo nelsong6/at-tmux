@@ -272,6 +272,7 @@ static bool palette_calls(const struct sessions_action *action) {
         return false;
     case SESSIONS_ACTION_HANDLER:
     case SESSIONS_ACTION_CALL:
+    case SESSIONS_ACTION_FUNCTION:
         return true;
     case SESSIONS_ACTION_SEQUENCE:
         for (size_t i = 0; i < action->sequence.len; i++) {
@@ -302,6 +303,7 @@ static void palette_set_tags(const struct sessions_core *core, struct sessions_p
     switch (action->kind) {
     case SESSIONS_ACTION_REQUEST:
     case SESSIONS_ACTION_CALL:
+    case SESSIONS_ACTION_FUNCTION:
         break;
     case SESSIONS_ACTION_HANDLER: {
         const struct sessions_handler *h = sessions_registry_find_handler(core->registry, str_from(action->handler));
@@ -368,6 +370,7 @@ static void palette_action_text(struct allocator *a, const struct sessions_actio
     struct lang_action la = {0};
     switch (action->kind) {
     case SESSIONS_ACTION_REQUEST:
+    case SESSIONS_ACTION_FUNCTION:
         lang_action_set_request(&la, action->request);
         break;
     case SESSIONS_ACTION_HANDLER:

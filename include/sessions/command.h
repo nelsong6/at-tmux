@@ -132,6 +132,10 @@ struct sessions_origin {
     uint64_t answer;
     // The answer is what the commands print (the language's Typed): no command answers with a message.
     bool printed;
+    // Who hears the answer in place of the registry's sink (a line typed in ix's own shell: calls_typed.c): told it
+    // once, taken (freed from a), or nullptr when the commands go unanswered, as the core ends before they have run.
+    void (*answered)(struct allocator *a, void *ctx, struct lang_answer *answer);
+    void *answered_ctx;
     struct sessions_hook_facts *hook;
     // The config file and line the commands were read from.
     bool has_file;
