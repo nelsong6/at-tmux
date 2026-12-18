@@ -145,20 +145,15 @@ void sessions_handover_platform_clear(struct sessions_handover_state *h);
 // The wait-for channel signalled while the restore has ended (home-sync waits on it at sign-in);
 // latched, so a wait after it returns at once, until a restore runs again.
 #define SESSIONS_SET_RESTORED_CHANNEL "ix-restored"
-// How often the hold looks at its ready file, in milliseconds.
-#define SESSIONS_SET_READY_EVERY_MS 2000u
 
 // The set's timers (SESSIONS_SOURCE_TIMER kinds): write the snapshot, look up what each pane
-// runs, the restore's next step, look at the ready file, offer the previous set.
+// runs, the restore's next step, offer the previous set.
 #define SESSIONS_TIMER_SET_FLUSH 20
 #define SESSIONS_TIMER_SET_PROGRAMS 21
 #define SESSIONS_TIMER_SET_STEP 22
-#define SESSIONS_TIMER_SET_READY 23
 #define SESSIONS_TIMER_SET_OFFER 24
 
-// The handlers the wait's and the offer's menus run.
-#define SESSIONS_SET_WAIT_RESTORE_NOW "session-set-restore-now"
-#define SESSIONS_SET_WAIT_KEEP "session-set-keep-waiting"
+// The handlers the offer's menu runs.
 #define SESSIONS_SET_OFFER_RESTORE "session-set-restore"
 #define SESSIONS_SET_OFFER_FRESH "session-set-start-fresh"
 
@@ -399,19 +394,12 @@ struct sessions_set_job {
 // session-set.c's globals, the wider fields first. Each has_X says whether X holds anything.
 struct sessions_set_state {
     struct sessions_set_job *job;
-    int64_t held_since;
-    // What the server calls as it starts, held with the restore (nullptr: nothing).
-    void (*held_start)(struct sessions_core *core);
     struct buf attached;
     struct buf show;
     struct buf last_sessions;
     struct buf job_last;
-    struct buf ready_path;
-    // The client that closed the wait, by name.
-    struct buf wait_dismissed;
     // The client the old build was showing the offer on, by name, until it is shown here.
     struct buf offer_carried;
-    uint32_t wait_client;
     uint32_t offer_client;
     bool stopped;
     bool pending;
@@ -419,18 +407,12 @@ struct sessions_set_state {
     bool programs_pending;
     bool set_aside;
     bool new_server;
-    // The hold (AHT-206), and released with the restore not yet tried.
-    bool holding;
-    bool after_hold;
     // The server's start commands ran.
     bool started_seen;
     bool has_attached;
     bool has_show;
     bool has_last_sessions;
     bool has_job_last;
-    bool has_ready_path;
-    bool has_wait_client;
-    bool has_wait_dismissed;
     bool has_offer_client;
     bool offer_pending;
     // This server took over a running one (upgrade-server): the world wasn't lost, so it rebuilds
@@ -688,12 +670,11 @@ STATUS enum status sessions_restore_set_reopen(struct sessions_core *core, const
                                                struct error *err);
 
 // session_set_queue_started: the session set's start queued on the global queue, after what is queued before it,
-// with what the server calls as it starts (start, nullptr for nothing): called then, or held with the restore until
-// @session-set-ready-file reads.
+// with what the server calls as it starts (start, nullptr for nothing), called then.
 void sessions_restore_set_queue_started(struct sessions_core *core, void (*start)(struct sessions_core *core));
 
 // ss_offer_try: rebuild the previous set after a reboot, or offer it on the first client that can
-// show it; while the hold lasts, show the wait instead.
+// show it.
 void sessions_restore_set_offer_try(struct sessions_core *core);
 // Whether client shows the offer: the hand-over carries it rather than wait on it.
 bool sessions_restore_set_offer_shown_on(const struct sessions_core *core, uint32_t client);

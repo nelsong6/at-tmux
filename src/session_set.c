@@ -4,8 +4,8 @@
 // reboot or a crash, written by the server itself whenever something it holds changes
 // (sessions_restore_set_changed, from every command, notification and reported folder, written
 // only when the result differs from the last one). What each pane runs is looked up apart from
-// that, a second after a pane prints (sessions_restore_set_output). The snapshots, closed-windows
-// and the ready file are read from disk, so this file is counter code.
+// that, a second after a pane prints (sessions_restore_set_output). The snapshots and closed-windows
+// are read from disk, so this file is counter code.
 //
 // A snapshot is lines of tab-separated fields (set_field escapes them): a version line, then
 // start, pid, seen, closed, stopped, restoring, attached and socket, then one line per tab,
@@ -41,9 +41,6 @@
 // with a command saves it and reruns it, unless set_pane_rerun says not to. The rest are shells in
 // their folders, as is a pane whose program can't start (`tab new -R`), which
 // sessions_restore_set_start_failed reports.
-//
-// The hold (AHT-206) looks at its ready file from a reactor timer in the loop, every
-// SESSIONS_SET_READY_EVERY_MS, where the Rust watched it from a thread of its own.
 //
 // From tmux's session-set.c (this fork's own file, which names no copyright holder).
 // ISC licence: see COPYING.
@@ -2617,9 +2614,6 @@ static void set_job_end(struct sessions_core *core, bool done) {
             sessions_server_add_message(core, undone ? STR("session-set: restore after a reboot failed")
                                                      : STR("session-set: restored after a reboot"));
             set_offer_soon(core);
-        } else if (st->after_hold) {
-            // The restore the hold kept.
-            set_offer_soon(core);
         }
     }
     if (job->has_item) {
@@ -2723,10 +2717,6 @@ void sessions_restore_set_status(const struct sessions_core *core, struct buf *o
     const struct sessions_set_state *st = set_state(core);
     if (st->job != nullptr) {
         buf_format(out, "restoring %u of %u windows", st->job->done, st->job->total);
-    } else if (st->holding) {
-        buf_put(out, STR("waiting for the NAS"));
-    } else if (st->after_hold) {
-        buf_put(out, STR("starting"));
     }
 }
 
@@ -2749,7 +2739,7 @@ static void set_restore_tell(struct sessions_core *core) {
     if (!st->started_seen) {
         return;
     }
-    bool on = st->job == nullptr && !st->holding && !st->after_hold;
+    bool on = st->job == nullptr;
     sessions_channel_latch(core, STR(SESSIONS_SET_RESTORED_CHANNEL), on);
 }
 
@@ -2900,88 +2890,15 @@ enum status sessions_restore_set_hold(struct sessions_core *core, const struct s
     return status_ok;
 }
 
-// --- The hold ------------------------------------------------------------------------------------------
+// --- The start -----------------------------------------------------------------------------------------
 
-// ss_run_start: run what the server runs as it starts (taken), after item, or last.
-
-// ss_release: end the hold: run what it held, and restore or offer the previous set.
-static void set_release(struct sessions_core *core, str why) {
-    struct sessions_set_state *st = set_state(core);
-    if (!st->holding) {
-        return;
-    }
-    bool after_hold = set_has_dir(core);
-    st->holding = false;
-    st->after_hold = after_hold;
-    st->has_ready_path = false;
-    set_disarm(core, SESSIONS_TIMER_SET_READY);
-    sessions_log_debug("session-set: hold ended, %.*s", (int)why.len, why.ptr);
-    struct buf message;
-    buf_init(&message, core->a);
-    buf_format(&message, "session-set: %.*s after %lld s", (int)why.len, why.ptr, (long long)(set_now() - st->held_since));
-    sessions_server_add_message(core, buf_str(&message));
-    buf_drop(&message);
-    if (st->has_wait_client) {
-        st->has_wait_client = false;
-        sessions_client_clear_overlay(core, st->wait_client);
-    }
-    st->has_wait_dismissed = false;
-    buf_clear(&st->wait_dismissed);
-    if (st->held_start != nullptr) {
-        void (*start)(struct sessions_core *core) = st->held_start;
-        st->held_start = nullptr;
+// What the server runs as it starts (start, nullptr for nothing), then the restore told.
+static void set_started(struct sessions_core *core, void (*start)(struct sessions_core *core)) {
+    set_state(core)->started_seen = true;
+    if (start != nullptr) {
         start(core);
     }
-    set_offer_soon(core);
     set_restore_tell(core);
-}
-
-// ss_ready_check: has the ready file read yet? Looked at from the loop every
-// SESSIONS_SET_READY_EVERY_MS until it does or the hold ends.
-static void set_ready_check(struct sessions_core *core) {
-    struct sessions_set_state *st = set_state(core);
-    if (!st->holding || !st->has_ready_path) {
-        return;
-    }
-    struct platform_file file;
-    struct error err;
-    if (platform_file_open(buf_str(&st->ready_path), platform_open_read, &file, &err) == status_ok) {
-        platform_file_close(&file);
-        set_release(core, STR("ready file read"));
-        return;
-    }
-    set_arm(core, SESSIONS_TIMER_SET_READY, SESSIONS_SET_READY_EVERY_MS);
-}
-
-static void set_started(struct sessions_core *core, void (*start)(struct sessions_core *core)) {
-    struct sessions_set_state *st = set_state(core);
-    struct buf ready;
-    buf_init(&ready, core->a);
-    if (!set_own_option(core, (struct sessions_place){SESSIONS_PLACE_GLOBAL_SESSION, 0},
-                        STR("@session-set-ready-file"), &ready)) {
-        buf_clear(&ready);
-    }
-    st->started_seen = true;
-    if (core->config_finished || ready.len == 0) {
-        buf_drop(&ready);
-        if (start != nullptr) {
-            start(core);
-        }
-        set_restore_tell(core);
-        return;
-    }
-    st->holding = true;
-    st->held_since = set_now();
-    st->held_start = start;
-    st->has_ready_path = true;
-    set_copy(&st->ready_path, buf_str(&ready));
-    struct buf message;
-    buf_init(&message, core->a);
-    buf_format(&message, "session-set: holding the restore and starts until %.*s reads", (int)ready.len, ready.ptr);
-    sessions_server_add_message(core, buf_str(&message));
-    buf_drop(&message);
-    buf_drop(&ready);
-    set_arm(core, SESSIONS_TIMER_SET_READY, 0);
 }
 
 // The start, as the item that holds it runs: data is the function (in a box, as an item's data is a pointer).
@@ -3007,37 +2924,9 @@ void sessions_restore_set_queue_started(struct sessions_core *core, void (*start
                                                      set_start_box_drop));
 }
 
-// ss_wait_choice's Enter: the hold ends.
-static enum sessions_cmd_result set_wait_restore_now(struct sessions_core *core, struct sessions_item *item) {
-    (void)item;
-    set_state(core)->has_wait_client = false;
-    set_release(core, STR("released by Restore now"));
-    return SESSIONS_CMD_NORMAL;
-}
-
-// ss_wait_choice's Escape: the hold goes on, and this client isn't shown the wait again.
-static enum sessions_cmd_result set_wait_keep(struct sessions_core *core, struct sessions_item *item) {
-    struct sessions_set_state *st = set_state(core);
-    st->has_wait_client = false;
-    const struct sessions_client *c = item->has_client ? sessions_core_client(core, item->client) : nullptr;
-    if (c != nullptr) {
-        struct buf message;
-        buf_init(&message, core->a);
-        buf_format(&message, "session-set: waiting closed on %.*s, still holding", (int)c->name.len, c->name.ptr);
-        sessions_server_add_message(core, buf_str(&message));
-        buf_drop(&message);
-        st->has_wait_dismissed = true;
-        set_copy(&st->wait_dismissed, buf_str(&c->name));
-    }
-    return SESSIONS_CMD_NORMAL;
-}
-
 // A menu of the session set's closed without a choice.
 static void set_menu_closed(struct sessions_core *core, uint32_t client) {
     struct sessions_set_state *st = set_state(core);
-    if (st->has_wait_client && st->wait_client == client) {
-        st->has_wait_client = false;
-    }
     if (st->has_offer_client && st->offer_client == client) {
         st->has_offer_client = false;
         sessions_log_debug("session-set: offer closed without a choice");
@@ -3051,30 +2940,6 @@ static struct sessions_menu_entry set_label(str label) {
 
 static struct sessions_menu_entry set_choice(str label, str key, struct sessions_action action) {
     return (struct sessions_menu_entry){.label = label, .has_key = true, .key = key, .has_action = true, .action = action};
-}
-
-// ss_wait_menu: show the wait on a client.
-static void set_wait_menu(struct sessions_core *core, uint32_t client) {
-    struct sessions_menu_entry *entries = ALLOC(core->a, struct sessions_menu_entry, 4);
-    entries[0] = set_label(STR("-The saved windows come back once it can be reached"));
-    entries[1] = set_label(STR(""));
-    entries[2] = set_choice(STR("Restore now"), STR("Enter"), sessions_action_handler(SESSIONS_SET_WAIT_RESTORE_NOW));
-    entries[3] = set_choice(STR("Keep waiting"), STR("Escape"), sessions_action_handler(SESSIONS_SET_WAIT_KEEP));
-    bool shown = sessions_menu_show(core, client, STR(" Waiting for the NAS "), entries, 4, set_menu_closed);
-    ALLOC_DROP(core->a, entries, 4);
-    if (!shown) {
-        return;
-    }
-    const struct sessions_client *c = sessions_core_client(core, client);
-    struct buf message;
-    buf_init(&message, core->a);
-    buf_format(&message, "session-set: waiting shown on %.*s", c != nullptr ? (int)c->name.len : 0,
-               c != nullptr ? c->name.ptr : "");
-    sessions_server_add_message(core, buf_str(&message));
-    buf_drop(&message);
-    struct sessions_set_state *st = set_state(core);
-    st->has_wait_client = true;
-    st->wait_client = client;
 }
 
 // --- The offer -----------------------------------------------------------------------------------------
@@ -3465,22 +3330,13 @@ static void set_offer_on(struct sessions_core *core, uint32_t c, const struct se
 void sessions_restore_set_offer_try(struct sessions_core *core) {
     struct allocator *a = core->a;
     struct sessions_set_state *st = set_state(core);
-    if (st->stopped || st->has_offer_client || st->has_wait_client || st->job != nullptr) {
-        return;
-    }
-    if (st->holding) {
-        uint32_t c;
-        str dismissed = buf_str(&st->wait_dismissed);
-        if (set_offer_target(core, st->has_wait_dismissed ? &dismissed : nullptr, &c)) {
-            set_wait_menu(core, c);
-        }
+    if (st->stopped || st->has_offer_client || st->job != nullptr) {
         return;
     }
     struct buf dir;
     buf_init(&dir, a);
     if (!set_dir(core, &dir)) {
         buf_drop(&dir);
-        st->after_hold = false;
         return;
     }
     if (vt_map_count(&core->sessions) == 0) {
@@ -3492,7 +3348,6 @@ void sessions_restore_set_offer_try(struct sessions_core *core) {
     }
     bool new_server = st->new_server && !st->upgraded;
     st->new_server = false;
-    st->after_hold = false;
 
     // The session to show is kept until a client can be put on it: the pass after a restore with no
     // client (the job's end's offer) would otherwise lose it.
@@ -3582,7 +3437,7 @@ void sessions_restore_set_moved(struct sessions_core *core) {
 // session_set_offer_soon.
 static void set_offer_soon(struct sessions_core *core) {
     struct sessions_set_state *st = set_state(core);
-    if (st->stopped || st->has_offer_client || st->has_wait_client || (!st->holding && !set_has_dir(core))) {
+    if (st->stopped || st->has_offer_client || !set_has_dir(core)) {
         return;
     }
     if (!st->offer_pending) {
@@ -3606,9 +3461,6 @@ void sessions_restore_set_timer(struct sessions_core *core, uint8_t kind, uint32
         break;
     case SESSIONS_TIMER_SET_STEP:
         set_job_step(core);
-        break;
-    case SESSIONS_TIMER_SET_READY:
-        set_ready_check(core);
         break;
     case SESSIONS_TIMER_SET_OFFER:
         set_state(core)->offer_pending = false;
@@ -3635,8 +3487,6 @@ struct sessions_restore_state *sessions_restore_state_new(struct allocator *a) {
     buf_init(&s->show, a);
     buf_init(&s->last_sessions, a);
     buf_init(&s->job_last, a);
-    buf_init(&s->ready_path, a);
-    buf_init(&s->wait_dismissed, a);
     buf_init(&s->offer_carried, a);
     return st;
 }
@@ -3653,8 +3503,6 @@ void sessions_restore_state_free(struct allocator *a, struct sessions_restore_st
     buf_drop(&s->show);
     buf_drop(&s->last_sessions);
     buf_drop(&s->job_last);
-    buf_drop(&s->ready_path);
-    buf_drop(&s->wait_dismissed);
     buf_drop(&s->offer_carried);
     sessions_upgrade_state_drop(&st->upgrade);
     sessions_handover_state_drop(a, &st->handover);
@@ -3667,8 +3515,6 @@ void sessions_restore_register(struct sessions_registry *r) {
         const char *note;
         enum sessions_cmd_result (*run)(struct sessions_core *core, struct sessions_item *item);
     } handlers[] = {
-        {SESSIONS_SET_WAIT_RESTORE_NOW, "end the hold: restore now", set_wait_restore_now},
-        {SESSIONS_SET_WAIT_KEEP, "keep the hold", set_wait_keep},
         {SESSIONS_SET_OFFER_RESTORE, "restore the previous session set", set_offer_restore},
         {SESSIONS_SET_OFFER_FRESH, "archive the previous session set", set_offer_fresh},
     };
