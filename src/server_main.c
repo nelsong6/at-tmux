@@ -123,8 +123,8 @@ static void server_platform_upcalls(void) {
 
 // ---- the socket
 
-// The world's socket (mod.rs socket_path): -S, -L, the world IX names, the world that claims this
-// process, or "default".
+// The world's socket (mod.rs socket_path): -S, -L, the world IX names, or "default". A process with no IX isn't one
+// the world started, and nothing outside the world asks which world it is in (ix.md 4.2).
 STATUS static enum status server_socket_path(const struct sessions_start_options *o, struct buf *out,
                                              struct error *err) {
     if (o->has_path) {
@@ -136,27 +136,9 @@ STATUS static enum status server_socket_path(const struct sessions_start_options
     }
     struct platform_caller_facts f;
     platform_caller_facts(alloc_heap(), &f);
-    if (lang_world_in(buf_str(&f.ix), out)) {
-        platform_caller_facts_drop(&f);
-        return status_ok;
-    }
-    struct lang_caller_facts facts = {
-        .tty = buf_str(&f.tty),
-        .working_directory = buf_str(&f.working_directory),
-        .parent_pids = {f.parent_pids.items, f.parent_pids.len},
-        .pid = f.pid,
-    };
-    struct lang_mine mine = {0};
-    struct lang_world_error werr;
-    enum status st;
-    if (lang_world_connect_caller(alloc_heap(), buf_str(&f.ix), &facts, &mine, &werr) == status_ok) {
-        st = sessions_make_label(buf_str(&mine.name), out, err);
-        lang_mine_drop(&mine);
-    } else {
-        st = sessions_make_label(STR("default"), out, err);
-    }
+    bool in = lang_world_in(buf_str(&f.ix), out);
     platform_caller_facts_drop(&f);
-    return st;
+    return in ? status_ok : sessions_make_label(STR("default"), out, err);
 }
 
 void sessions_server_update_socket(struct sessions_core *core) {

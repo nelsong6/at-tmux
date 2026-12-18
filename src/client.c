@@ -1062,20 +1062,6 @@ void sessions_client_stravis_noslash(str text, struct buf *out) {
     vt_utf8_strvis(out, text, flags);
 }
 
-// Parsed text, to its first NUL, as lines into a pane's view mode.
-static void client_print_lines(struct sessions_core *core, uint32_t pane, str msg) {
-    size_t start = 0;
-    for (size_t i = 0; i <= msg.len; i++) {
-        if (i == msg.len || msg.ptr[i] == '\n') {
-            if (i == msg.len && start == msg.len) {
-                break;
-            }
-            sessions_view_mode_add(core, pane, true, str_slice(msg, start, i - start));
-            start = i + 1;
-        }
-    }
-}
-
 void sessions_client_print(struct sessions_core *core, const uint32_t *client, bool parse, str text) {
     struct buf msg;
     buf_init(&msg, core->a);
@@ -1109,15 +1095,10 @@ void sessions_client_print(struct sessions_core *core, const uint32_t *client, b
         buf_drop(&msg);
         return;
     }
-    uint32_t wp;
-    if (sessions_client_get_pane(core, *client, &wp)) {
-        sessions_view_mode_enter(core, wp);
-        if (parse) {
-            client_print_lines(core, wp, buf_str(&msg));
-        } else {
-            sessions_view_mode_add(core, wp, false, buf_str(&msg));
-        }
-    }
+    // Nothing is drawn over a tab (ix.md 4.5; kb ix-is-functions-commands-only-in-the-shell): a command's output
+    // goes to the shell that typed it. A client that shows a session typed nothing, so what it is told goes to the
+    // message log.
+    sessions_server_add_message(core, buf_str(&msg));
     buf_drop(&msg);
 }
 

@@ -820,8 +820,6 @@ str sessions_channel_woken_at(const struct sessions_core *core, size_t i);
 void sessions_channel_carry(struct sessions_core *core, str name, uint32_t client);
 // cmd_wait_for_carry_woken: on the new build, name was signalled with nobody waiting.
 void sessions_channel_carry_woken(struct sessions_core *core, str name);
-// The channels' waiter for a tool's held Wait or LockChannel, added to r.
-void sessions_channel_register_waiter(struct sessions_registry *r);
 
 extern const struct sessions_command_entry sessions_cmd_channel_wait;
 

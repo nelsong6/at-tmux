@@ -163,10 +163,6 @@ void sessions_server_set_marked(struct sessions_core *core, uint32_t session, ui
 // Whether this is the marked pane, and the mark still holds (server_is_marked).
 bool sessions_server_is_marked(const struct sessions_core *core, uint32_t session, uint32_t index, uint32_t pane);
 
-// A handler for one kind of message on a client's connection (the protocol's extensions): the
-// client, the message type and its bytes; true if it took it.
-typedef bool sessions_connection_handler(struct sessions_core *core, uint32_t client, uint32_t type, str bytes);
-
 // fatalx: says why in the log and ends the server (log.c).
 [[noreturn]] void sessions_log_fatalx(str text);
 // A line in the log at debug level (log.c).

@@ -39,7 +39,7 @@
 static enum sessions_cmd_result message_cmd_query(struct sessions_core *core, struct sessions_item *item,
                                                   const struct lang_query *q) {
     // Whether this world is the caller's own is what a program outside every pane asks of each world on the
-    // PC (the language's lang_world_connect_caller). "No" is an answer, not a failed command for the log.
+    // PC. "No" is an answer, not a failed command for the log.
     if (q->target != nullptr && q->target->target_case == lang_target_is_caller && item->has_client &&
         core->registry->caller_pane != nullptr && sessions_item_answer_wanted(item) &&
         core->registry->caller_pane(core, item->client).kind == SESSIONS_CALLER_NOT_HERE) {

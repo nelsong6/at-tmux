@@ -8,6 +8,7 @@
 // Copyright (c) 2008 Nicholas Marriott <nicholas.marriott@gmail.com>
 // ISC licence: see COPYING.
 #include "sessions/cfg.h"
+#include "sessions/log.h"
 
 #include "sessions/client.h"
 #include "sessions/command.h"
@@ -36,7 +37,7 @@ static enum sessions_cmd_result cfg_done(struct sessions_core *core, struct sess
         return SESSIONS_CMD_NORMAL;
     }
     core->config_finished = true;
-    sessions_cfg_show_causes(core, nullptr);
+    sessions_cfg_log_causes(core);
     struct sessions_server_state *s = core->server;
     if (s->has_cfg_item) {
         s->has_cfg_item = false;
@@ -157,43 +158,12 @@ void sessions_cfg_print_causes(struct sessions_core *core, struct sessions_item 
     platform_buf_list_init(causes, core->server->a);
 }
 
-void sessions_cfg_show_causes(struct sessions_core *core, const uint32_t *session) {
+void sessions_cfg_log_causes(struct sessions_core *core) {
     struct platform_buf_list *causes = &core->server->cfg_causes;
-    if (causes->len == 0) {
-        return;
-    }
-    uint32_t s = 0;
-    bool found = false;
-    if (session != nullptr) {
-        s = *session;
-        found = true;
-    } else {
-        if (vt_map_count(&core->clients) != 0) {
-            const struct sessions_core_client_entry *e = vt_map_at(&core->clients, 0);
-            found = sessions_client_session(e->client, &s);
-        }
-        if (!found && vt_map_count(&core->sessions) != 0) {
-            s = ((const struct sessions_core_session_entry *)vt_map_at(&core->sessions, 0))->id;
-            found = true;
-        }
-    }
-    const struct sessions_session *ss = found ? sessions_core_session(core, s) : nullptr;
-    // Wait for an attached session.
-    if (ss == nullptr || ss->attached == 0) {
-        return;
-    }
-    uint32_t tab = 0;
-    if (!sessions_session_current_tab(ss, &tab)) {
-        return;
-    }
-    const struct sessions_tab *t = sessions_core_tab(core, tab);
-    if (t == nullptr || !t->has_active) {
-        return;
-    }
-    uint32_t wp = t->active;
-    sessions_view_mode_enter(core, wp);
     for (size_t i = 0; i < causes->len; i++) {
-        sessions_view_mode_add(core, wp, false, buf_str(&causes->items[i]));
+        struct sessions_log_field fields[] = {{STR("why"), buf_str(&causes->items[i]), false}};
+        sessions_log_message(STR("a config line didn't run"), fields, 1);
+        sessions_server_add_message(core, buf_str(&causes->items[i]));
     }
     platform_buf_list_drop(causes);
     platform_buf_list_init(causes, core->server->a);

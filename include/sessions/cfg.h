@@ -1,5 +1,5 @@
 // The config (cfg.c): the files -f names, read when the first client comes, before its command
-// runs; their errors kept (server.h's cfg_causes) and shown once a session is attached.
+// runs; their errors kept (server.h's cfg_causes) and logged as it finishes.
 #ifndef SESSIONS_CFG_H
 #define SESSIONS_CFG_H
 
@@ -22,8 +22,8 @@ bool sessions_cfg_load_buffer(struct sessions_core *core, str bytes, str path, c
 void sessions_cfg_add_cause(struct sessions_core *core, str cause);
 // Prints the errors to a command's output, and forgets them (cfg_print_causes).
 void sessions_cfg_print_causes(struct sessions_core *core, struct sessions_item *item);
-// Shows the errors in a view over the attached session's active pane, once there is one
-// (cfg_show_causes); session nullptr: the first client's, else the first session.
-void sessions_cfg_show_causes(struct sessions_core *core, const uint32_t *session);
+// The errors as the config finishes, each a line in ix.log and the message log, and forgotten. Nothing is drawn over a
+// tab (cfg_show_causes drew them in a view over the active pane).
+void sessions_cfg_log_causes(struct sessions_core *core);
 
 #endif

@@ -54,10 +54,6 @@ bool sessions_copy_text_at(const struct sessions_core *core, uint32_t pane, uint
 bool sessions_format_grid_text(const struct sessions_core *core, const struct vt_grid *gd, uint32_t x,
                                uint32_t y, enum sessions_copy_text what, const struct vt_hyperlinks *hl,
                                struct buf *out);
-// A pane put in view mode (window_copy_init_view), and a line added to it (window_copy_add):
-// parse reads its escape sequences.
-void sessions_view_mode_enter(struct sessions_core *core, uint32_t pane);
-void sessions_view_mode_add(struct sessions_core *core, uint32_t pane, bool parse, str line);
 
 // --- Modes over a pane (struct window_mode) ------------------------------------------------------
 

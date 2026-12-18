@@ -16,7 +16,6 @@
 #include "sessions/options.h"
 #include "sessions/server.h"
 #include "sessions/ui.h"
-#include "sessions/waits.h"
 
 struct sessions_core;
 struct sessions_item;
@@ -86,12 +85,6 @@ struct sessions_registry_option_default {
 struct sessions_registry_format {
     const char *name;
     sessions_format_callback *callback;
-};
-
-struct sessions_registry_connection {
-    uint32_t first;
-    uint32_t last;
-    sessions_connection_handler *handler;
 };
 
 // What handles a kind of channel an app opens on its World in process (door.h): the window
@@ -208,9 +201,7 @@ struct sessions_registry {
     // The move's parts and the popup provider are the pieces' own: the registry borrows them.
     SESSIONS_REGISTRY_LIST(struct sessions_handover_part *) parts;
     struct sessions_popup_provider *popup_provider;
-    SESSIONS_REGISTRY_LIST(struct sessions_registry_connection) connections;
-    // Where a tool's typed answer goes (requests: server-tool.c's sink), by request number; the
-    // answer is taken.
+    // Where typed text's answer goes (requests: server-tool.c's sink), by request number; the answer is taken.
     void (*answer_sink)(struct sessions_core *core, uint64_t request, struct lang_answer *answer);
     // The move's restore at start (handover_restore_set): the server's start calls it when it was
     // started as a move's new build, with the --upgrade value (the move's two pipes, "<state>,<ack>"),
@@ -219,8 +210,6 @@ struct sessions_registry {
     // The system session made whole, by its owner's call (entry's: its windows are the app table's); nullptr: this
     // world has none (sessions_session_system).
     STATUS enum status (*system_session)(struct sessions_core *core, struct error *err);
-    // The pieces' waits (channels, the move, roles, the window; waits.h).
-    SESSIONS_REGISTRY_LIST(struct sessions_waiter) waiters;
     // What an app's World in process sends through the core's door (door.h): requests' handler,
     // on the loop, the envelope taken; nullptr frees each unanswered. A channel's envelope goes to
     // its kind's handler instead (channels).
@@ -228,12 +217,7 @@ struct sessions_registry {
     SESSIONS_REGISTRY_LIST(struct sessions_registry_channel) channels;
     // How a native pane starts a world app in the one process (ix.exe's entry; native.h).
     struct sessions_app_starter app_starter;
-    // requests' answer to a held wait that ended (sessions_waits_waited); the result is taken.
-    void (*wait_answered)(struct sessions_core *core, uint64_t ticket, struct sessions_wait_result *result);
-    // requests holding an item's answer until a window shows (window wait-shown): true if it held
-    // it (a tool's request off the queue), false if the command waits on the queue itself.
-    bool (*answer_hold)(struct sessions_core *core, const struct sessions_item *item, uint32_t window, bool shown);
-    // The pane a client's process runs in (requests' caller facts).
+    // The pane an app's client asks from (requests').
     struct sessions_caller_pane (*caller_pane)(const struct sessions_core *core, uint32_t client);
     // Whether a pane's one-string line is a role started as its own process, and its words into
     // out (roles' pane_line_register; TMUX-292); with none, every line is the shell's.
@@ -281,8 +265,6 @@ void sessions_registry_allow_noun(struct sessions_registry *r, str noun, str pie
 // The command a noun and verb name, or nullptr.
 const struct sessions_command_entry *sessions_registry_find(const struct sessions_registry *r, str noun, str verb);
 void sessions_registry_listen(struct sessions_registry *r, struct sessions_listener listener);
-// A handler for a range of message types on the world's connections (dispatch_registered).
-void sessions_registry_connection(struct sessions_registry *r, struct sessions_registry_connection connection);
 // The handler of a kind of channel in process; one a kind.
 void sessions_registry_channel(struct sessions_registry *r, struct sessions_registry_channel channel);
 // A piece's options join the table before any config is read (option_table_register).
@@ -292,8 +274,6 @@ void sessions_registry_options(struct sessions_registry *r, const struct session
 const struct sessions_handler *sessions_registry_find_handler(const struct sessions_registry *r, str name);
 void sessions_registry_handler(struct sessions_registry *r, struct sessions_handler handler);
 void sessions_registry_part(struct sessions_registry *r, struct sessions_handover_part *part);
-// Adds a waiter (its state the registry's from now on).
-void sessions_registry_waiter(struct sessions_registry *r, struct sessions_waiter waiter);
 // Adds a built-in key binding (its action taken).
 void sessions_registry_default_binding(struct sessions_registry *r, struct sessions_default_binding binding);
 // A key the desktop hands ix, and the function its press calls.

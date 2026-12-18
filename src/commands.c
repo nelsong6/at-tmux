@@ -98,7 +98,6 @@ static const struct sessions_command_entry *const commands_s7c_entries[] = {
 enum status sessions_commands_register_s7c(struct sessions_registry *r, struct error *err) {
     // ix is a noun several pieces add verbs to.
     sessions_registry_share_noun(r, STR("ix"));
-    sessions_channel_register_waiter(r);
     // The session set's menus and steps end in handlers of its own.
     sessions_restore_register(r);
     return commands_register_list(r, commands_s7c_entries, sizeof commands_s7c_entries / sizeof commands_s7c_entries[0],

@@ -257,9 +257,6 @@ static enum sessions_cmd_result session_cmd_attach_to(struct sessions_core *core
         sessions_key_bindings_client_attached(core, c);
     }
 
-    if (core->config_finished) {
-        sessions_cfg_show_causes(core, &s);
-    }
     return SESSIONS_CMD_NORMAL;
 }
 
@@ -560,9 +557,6 @@ static enum sessions_cmd_result session_cmd_new_with(struct sessions_core *core,
         item->current = fs;
     }
     sessions_commands_insert_hook(core, item, &s, &fs, "after-session-new");
-    if (core->config_finished) {
-        sessions_cfg_show_causes(core, &s);
-    }
     return SESSIONS_CMD_NORMAL;
 }
 

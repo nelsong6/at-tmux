@@ -1,6 +1,5 @@
-// channel: wait, signal, lock, unlock. A command client waits on a channel by its queue item; a
-// tool's Wait and LockChannel wait without holding its queue, as a callback woken with true when
-// the channel is signalled or its lock taken, and false when the server ends. A move carries what
+// channel: wait, signal, lock, unlock. A command typed waits on a channel by its queue item; an app's call waits as a
+// callback woken with true when the channel is signalled or its lock taken, and false when the server ends. A move carries what
 // nobody has taken yet (the signalled channels nobody waited on) and a command client whose last
 // command is a wait.
 //
@@ -20,7 +19,6 @@
 #include "sessions/events.h"
 #include "sessions/registry.h"
 #include "sessions/server.h"
-#include "sessions/waits.h"
 
 // The map's entry: the channel's name (its own text) first, as the map sorts by it.
 struct channel_entry {
@@ -393,66 +391,6 @@ void sessions_channel_carry_woken(struct sessions_core *core, str name) {
     if (ch->waiters.len == 0) {
         ch->woken = true;
     }
-}
-
-// --- The waiter for a tool's held Wait or LockChannel ---------------------------------------------
-
-// A held wait's answer: Done, or the server ending.
-static struct sessions_wait_result channel_answer(struct sessions_core *core, bool done) {
-    if (done) {
-        return (struct sessions_wait_result){.ok = true, .answer = sessions_answer_done(core->a)};
-    }
-    return sessions_wait_result_error(core->a, STR("the server is ending"));
-}
-
-static void channel_waited(struct sessions_core *core, uint64_t ticket, void *data, bool done) {
-    (void)data;
-    struct sessions_wait_result result = channel_answer(core, done);
-    sessions_waits_waited(core, ticket, &result);
-}
-
-static bool channel_waiter_handles(const void *data, const struct sessions_wait_on *on) {
-    (void)data;
-    return on->kind == SESSIONS_WAIT_CHANNEL;
-}
-
-static void channel_waiter_wait(void *data, struct sessions_core *core, uint64_t ticket,
-                                const struct sessions_wait_on *on, struct sessions_waited *out) {
-    (void)data;
-    if (on->kind != SESSIONS_WAIT_CHANNEL) {
-        *out = (struct sessions_waited){.now = true,
-                                        .result = sessions_wait_result_error(core->a, STR("not a channel"))};
-        return;
-    }
-    if (sessions_channel_tool(core, on->channel, on->lock, ticket, channel_waited, nullptr)) {
-        *out = (struct sessions_waited){.now = true, .result = channel_answer(core, true)};
-    } else {
-        *out = (struct sessions_waited){.now = false};
-    }
-}
-
-// The move carries the wait: the new build waits again, so this one lets it go.
-static void channel_waiter_carried(void *data, struct sessions_core *core, uint64_t ticket,
-                                   const struct sessions_wait_on *on) {
-    (void)data;
-    (void)on;
-    sessions_channel_cancel(core, ticket);
-}
-
-static void channel_waiter_cancel(void *data, struct sessions_core *core, uint64_t ticket) {
-    (void)data;
-    sessions_channel_cancel(core, ticket);
-}
-
-static const struct sessions_waiter_ops channel_waiter_ops = {
-    .handles = channel_waiter_handles,
-    .wait = channel_waiter_wait,
-    .carried = channel_waiter_carried,
-    .cancel = channel_waiter_cancel,
-};
-
-void sessions_channel_register_waiter(struct sessions_registry *r) {
-    sessions_registry_waiter(r, (struct sessions_waiter){.ops = &channel_waiter_ops});
 }
 
 // cmd_wait_for_exec, by the request's spelling: signal (-S), lock (-L), unlock (-U), wait.

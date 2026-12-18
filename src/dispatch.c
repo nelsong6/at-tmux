@@ -417,32 +417,12 @@ static bool dispatch_command(struct sessions_core *core, uint32_t client, str da
     return true;
 }
 
-// The window and tools speak only their own messages; a piece's registered range is the piece's.
-static bool dispatch_registered(struct sessions_core *core, uint32_t client, uint32_t kind, str data) {
-    const struct sessions_registry *r = core->registry;
-    for (size_t i = 0; i < r->connections.len; i++) {
-        const struct sessions_registry_connection *h = &r->connections.items[i];
-        if (kind >= h->first && kind <= h->last && h->handler(core, client, kind, data)) {
-            return true;
-        }
-    }
-    return false;
-}
-
 void sessions_dispatch(struct sessions_core *core, uint32_t client, uint32_t kind, str data) {
     struct sessions_client *c = sessions_core_client(core, client);
     if (c == nullptr || sessions_client_has(c, SESSIONS_CLIENT_DEAD)) {
         return;
     }
-    // A message type a piece registered (connection.h) is that piece's.
-    if (dispatch_registered(core, client, kind, data)) {
-        return;
-    }
-    c = sessions_core_client(core, client);
-    if (c == nullptr) {
-        return;
-    }
-    // The window and tools speak only their own messages, taken above.
+    // The window and an app's World send nothing on a connection.
     if (sessions_client_has(c, SESSIONS_CLIENT_CELLS | SESSIONS_CLIENT_TOOL)) {
         dispatch_bad(core, client, kind);
         return;
