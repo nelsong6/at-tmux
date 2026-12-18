@@ -15,6 +15,7 @@
 
 #include "base.h"
 #include "language.h"
+#include "platform.h"
 
 struct sessions_door_line;
 
@@ -159,6 +160,8 @@ struct sessions_call_app_start {
     bool told;
     bool has_caller;
     uint32_t caller;
+    // The streams the app is lent (platform_stdio), its starter's until the run has ended; nullptr for none.
+    const struct platform_stdio *stdio;
 };
 STATUS enum status sessions_call_app_start(struct sessions_door_line *line, const struct sessions_call_app_start *how,
                                            uint64_t *instance, struct sessions_call_error *err);
