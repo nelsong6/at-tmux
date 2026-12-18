@@ -1,4 +1,6 @@
 // Native panes: a world app that draws its pane's cells on its channel (native.h).
+#include <string.h>
+
 #include "sessions/native.h"
 
 #include "sessions/copy.h"
@@ -11,6 +13,9 @@
 #include "sessions/objects.h"
 #include "sessions/pane.h"
 #include "sessions/registry.h"
+#include "vt/image.h"
+#include "vt/image_placeholder.h"
+#include "vt/image_sixel.h"
 #include "vt/screen.h"
 #include "vt/screen_write.h"
 #include "sessions/server.h"
@@ -101,30 +106,69 @@ static void native_title(struct sessions_core *core, uint32_t pane, str text) {
     sessions_input_pane_title(core, pane, text);
 }
 
-// A picture a native pane's program stores, kept on the pane; one that can't be is logged.
+// A picture a native pane's program stores, kept on the pane; one that can't be is logged. It is also
+// the pane screen's picture by that id, which the placeholder cells its placements write show (kb
+// tmux-owns-placed-images): one picture in as many places as the program puts it.
 static void native_store(struct sessions_core *core, uint32_t pane, const struct lang_image_store *store) {
     struct sessions_pane *p = sessions_core_pane(core, pane);
     str why = STR("");
     if (!sessions_native_image_store(core->a, &p->native_images, store, &why)) {
         sessions_log_debug("native: %%%u's picture %u isn't kept: %.*s", pane, store->id, (int)why.len, why.ptr);
+        return;
     }
+    uint32_t bpp = store->format == lang_pixel_format_rgb ? 3 : 4;
+    const uint8_t *px = (const uint8_t *)store->pixels.ptr;
+    struct vt_sixel_image si;
+    if (!vt_sixel_from_pixels(p->base.images.a, px, store->pixels.len, store->width, store->height, bpp,
+                              store->width / store->cols, store->height / store->rows, &si)) {
+        sessions_log_debug("native: %%%u's picture %u has no sixel", pane, store->id);
+        return;
+    }
+    (void)vt_images_virtual_place(&p->base.images, si, store->id, px, store->pixels.len, store->width, store->height,
+                                  bpp, store->cols, store->rows);
 }
 
+// A placement a native pane's Draw holds: its cells become the picture's placeholder cells (U+10EEEE,
+// its foreground the picture's id, a diacritic for the row and one for the column), text like any
+// other. So what is written over them, a scroll or a redraw carries it as text, and one picture shows
+// in any number of places; a placement keyed by the picture's id alone kept one, and left it where it
+// was once it had moved.
 void sessions_native_place(struct vt_screen_write *w, struct vt_write_target *h,
                            const struct lang_image_place *place, void *data) {
     const struct sessions_pane *p = data;
     struct vt_screen *s = h->screen;
-    struct sessions_native_cut cut;
-    if (place->col >= s->grid.sx || place->row >= s->grid.sy ||
-        !sessions_native_image_cut(s->a, &p->native_images, place, &cut)) {
-        sessions_log_debug("native: %%%u placed picture %u, which it hasn't, or outside the pane", p->id, place->id);
+    const struct vt_image *im = vt_images_virtual_find(&s->images, place->id);
+    if (im == nullptr || place->id > 0xffffff) {
+        sessions_log_debug("native: %%%u placed picture %u, which it hasn't", p->id, place->id);
         return;
     }
-    vt_screen_write_cursor_move(w, h, (int32_t)place->col, (int32_t)place->row, false);
-    const uint8_t *px = (const uint8_t *)cut.pixels.ptr;
-    vt_screen_write_place_image(w, h, cut.sixel, place->id, 0, true, px, cut.pixels.len, cut.width, cut.height,
-                                      cut.bpp);
-    buf_drop(&cut.pixels);
+    uint32_t cols = place->cols != 0 ? place->cols : im->pcols - (place->src_col < im->pcols ? place->src_col : im->pcols);
+    uint32_t rows = place->rows != 0 ? place->rows : im->prows - (place->src_row < im->prows ? place->src_row : im->prows);
+    struct vt_grid_cell gc = vt_grid_default_cell;
+    gc.fg = (int32_t)(VT_COLOUR_FLAG_RGB | place->id);
+    for (uint32_t r = 0; r < rows && place->row + r < s->grid.sy; r++) {
+        uint32_t ir = place->src_row + r;
+        if (ir >= VT_IMAGE_DIACRITICS) {
+            break;
+        }
+        vt_screen_write_cursor_move(w, h, (int32_t)place->col, (int32_t)(place->row + r), false);
+        for (uint32_t c = 0; c < cols && place->col + c < s->grid.sx; c++) {
+            uint32_t ic = place->src_col + c;
+            struct vt_utf8_data row_mark, col_mark;
+            if (ic >= VT_IMAGE_DIACRITICS || !vt_utf8_from_codepoint(vt_image_diacritics[ir], &row_mark) ||
+                !vt_utf8_from_codepoint(vt_image_diacritics[ic], &col_mark)) {
+                break;
+            }
+            static const uint8_t placeholder[4] = {0xf4, 0x8e, 0xbb, 0xae};
+            gc.data = (struct vt_utf8_data){.width = 1};
+            memcpy(gc.data.data, placeholder, sizeof placeholder);
+            memcpy(&gc.data.data[4], row_mark.data, row_mark.size);
+            memcpy(&gc.data.data[4 + row_mark.size], col_mark.data, col_mark.size);
+            gc.data.size = gc.data.have = (uint8_t)(4 + row_mark.size + col_mark.size);
+            vt_screen_write_cell(w, h, &gc);
+        }
+        vt_screen_write_collect_end(w, h);
+    }
 }
 
 // What a native pane's program sent, onto its pane.
@@ -175,6 +219,7 @@ static void native_take(struct sessions_core *core, uint32_t pane, const struct 
         native_store(core, pane, store);
     } else if (drop != nullptr) {
         sessions_native_image_drop(&sessions_core_pane(core, pane)->native_images, drop->id);
+        (void)vt_images_virtual_delete(&sessions_core_pane(core, pane)->base.images, false, drop->id);
         sessions_input_pane_drop_image(core, pane, drop->id);
     } else {
         // A word this build doesn't know is passed over.
