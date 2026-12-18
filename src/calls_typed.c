@@ -60,6 +60,16 @@ static void typed_work(struct sessions_core *core, void *data) {
         c->refused = true;
         return;
     }
+    // A line of only `;` runs nothing, and is answered so.
+    if (parsed.len == 0) {
+        struct typed_told told = {0};
+        buf_init(&told.text, alloc_heap_runtime());
+        if (!platform_queue_send(c->told, &told)) {
+            buf_drop(&told.text);
+        }
+        sessions_parsed_requests_drop(core->a, &parsed);
+        return;
+    }
     struct sessions_item **items = ALLOC(core->a, struct sessions_item *, parsed.len + 1);
     for (size_t i = 0; i < parsed.len; i++) {
         items[i] = sessions_item_command(core, parsed.items[i].request);
