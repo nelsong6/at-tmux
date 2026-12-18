@@ -487,16 +487,11 @@ static enum pane_io_send_step pane_io_send_special(struct sessions_core *core, s
         return PANE_IO_SEND_DONE;
     }
     if (r->mouse) {
-        uint32_t s;
-        uint32_t idx;
-        uint32_t wp;
-        if (mouse == nullptr || !sessions_mouse_pane(core, mouse, &s, &idx, &wp)) {
+        platform_key_code key = item->has_event ? item->event.key : PLATFORM_KEYC_NONE;
+        if (mouse == nullptr || !sessions_pane_pass_mouse(core, tc, key, mouse)) {
             sessions_item_error(item, STR("no mouse target"));
             return PANE_IO_SEND_ERROR;
         }
-        platform_key_code key = item->has_event ? item->event.key : PLATFORM_KEYC_NONE;
-        // The C passed the target's winlink with the mouse's pane and session.
-        (void)sessions_pane_key(core, wp, tc, &s, &at->idx, key, mouse);
         return PANE_IO_SEND_DONE;
     }
     if (r->reset) {
@@ -569,6 +564,49 @@ static enum sessions_cmd_result pane_io_send_keys_with(struct sessions_core *cor
     return SESSIONS_CMD_NORMAL;
 }
 
+bool sessions_pane_pass_mouse(struct sessions_core *core, const uint32_t *client, platform_key_code key,
+                              const struct sessions_mouse *mouse) {
+    uint32_t s;
+    uint32_t idx;
+    uint32_t wp;
+    if (mouse == nullptr || !sessions_mouse_pane(core, mouse, &s, &idx, &wp)) {
+        return false;
+    }
+    (void)sessions_pane_key(core, wp, client, &s, &idx, key, mouse);
+    return true;
+}
+
+// The bindings a mode's keys ran, run for the pane f found, in the order the keys came, then dropped.
+static void pane_io_dispatch_found(struct sessions_core *core, const uint32_t *client, const struct sessions_found *f,
+                                   struct pane_io_bound *bound) {
+    for (size_t i = bound->len; i > 0; i--) {
+        sessions_key_bindings_dispatch(core, &bound->items[i - 1], nullptr, client, nullptr, f, false);
+    }
+    for (size_t i = 0; i < bound->len; i++) {
+        sessions_action_drop(core->a, &bound->items[i].action);
+    }
+    if (bound->cap != 0) {
+        ALLOC_DROP(core->a, bound->items, bound->cap);
+    }
+    *bound = (struct pane_io_bound){0};
+}
+
+void sessions_pane_press(struct sessions_core *core, const uint32_t *client, uint32_t pane, platform_key_code key,
+                         uint32_t count) {
+    struct sessions_found f;
+    sessions_find_from_pane(core, pane, &f);
+    if (!f.has_session || !f.has_tab_index || !f.has_tab) {
+        return;
+    }
+    struct sessions_at at = {.s = f.session, .idx = f.tab_index, .t = f.tab, .p = pane};
+    struct pane_io_send a = {0};
+    struct pane_io_bound bound = {0};
+    for (uint32_t i = 0; i < count; i++) {
+        (void)pane_io_inject_key(core, &bound, &a, &at, client, key);
+    }
+    pane_io_dispatch_found(core, client, &f, &bound);
+}
+
 void sessions_pane_type(struct sessions_core *core, const uint32_t *client, uint32_t pane, str text) {
     struct sessions_found f;
     sessions_find_from_pane(core, pane, &f);
@@ -580,15 +618,7 @@ void sessions_pane_type(struct sessions_core *core, const uint32_t *client, uint
     struct pane_io_bound bound = {0};
     pane_io_inject_string(core, &bound, &a, &at, client, text);
     // A mode's keys bound to something: run for the pane, as the keys were.
-    for (size_t i = bound.len; i > 0; i--) {
-        sessions_key_bindings_dispatch(core, &bound.items[i - 1], nullptr, client, nullptr, &f, false);
-    }
-    for (size_t i = 0; i < bound.len; i++) {
-        sessions_action_drop(core->a, &bound.items[i].action);
-    }
-    if (bound.cap != 0) {
-        ALLOC_DROP(core->a, bound.items, bound.cap);
-    }
+    pane_io_dispatch_found(core, client, &f, &bound);
 }
 
 static enum sessions_cmd_result pane_io_send_prefix(struct sessions_core *core, struct sessions_item *item,
@@ -682,51 +712,68 @@ static enum sessions_cmd_result pane_io_copy_mode(struct sessions_core *core, st
     if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_PANE, &at)) {
         return SESSIONS_CMD_ERROR;
     }
-    uint32_t wp = at.p;
-    const uint32_t *c = item->has_client ? &item->client : nullptr;
-    const struct sessions_mouse *mouse = item->has_event && item->event.has_mouse ? &item->event.mouse : nullptr;
-
-    if (r->cancel) {
-        sessions_pane_reset_mode_all(core, wp);
-        return SESSIONS_CMD_NORMAL;
-    }
-    if (r->mouse_drag) {
-        uint32_t s;
-        uint32_t idx;
-        uint32_t mwp;
-        if (mouse == nullptr || !sessions_mouse_pane(core, mouse, &s, &idx, &mwp)) {
-            return SESSIONS_CMD_NORMAL;
-        }
-        const struct sessions_client *cl = c != nullptr ? sessions_core_client(core, *c) : nullptr;
-        if (cl == nullptr || !cl->has_session || cl->session != s) {
-            return SESSIONS_CMD_NORMAL;
-        }
-        wp = mwp;
-    }
-    uint32_t swp = wp;
+    struct sessions_pane_copy_how how = {
+        .source = at.p,
+        .cancel = r->cancel,
+        .mouse_drag = r->mouse_drag,
+        .exit_at_bottom = r->exit_at_bottom,
+        .hide_position = r->hide_position,
+        .page_up = r->page_up,
+        .page_down = r->page_down,
+        .scroll_to_mouse = r->scroll_to_mouse,
+        .mouse = item->has_event && item->event.has_mouse ? &item->event.mouse : nullptr,
+    };
     if (r->source != nullptr) {
         struct sessions_at src;
         if (!sessions_commands_source(core, item, r->source, SESSIONS_TARGET_PANE, false, &src)) {
             return SESSIONS_CMD_ERROR;
         }
-        swp = src.p;
+        how.source = src.p;
     }
-    bool set = sessions_pane_copy_mode_enter(core, wp, swp, r->exit_at_bottom, r->hide_position);
-    if (set && r->mouse_drag && mouse != nullptr) {
-        sessions_copy_start_drag(core, c, mouse);
+    sessions_pane_copy_mode(core, item->has_client ? &item->client : nullptr, at.p, &how);
+    return SESSIONS_CMD_NORMAL;
+}
+
+void sessions_pane_copy_mode(struct sessions_core *core, const uint32_t *client, uint32_t pane,
+                             const struct sessions_pane_copy_how *how) {
+    uint32_t wp = pane;
+    uint32_t swp = how->source;
+    const struct sessions_mouse *mouse = how->mouse;
+    if (how->cancel) {
+        sessions_pane_reset_mode_all(core, wp);
+        return;
     }
-    if (r->page_up) {
+    if (how->mouse_drag) {
+        uint32_t s;
+        uint32_t idx;
+        uint32_t mwp;
+        if (mouse == nullptr || !sessions_mouse_pane(core, mouse, &s, &idx, &mwp)) {
+            return;
+        }
+        const struct sessions_client *cl = client != nullptr ? sessions_core_client(core, *client) : nullptr;
+        if (cl == nullptr || !cl->has_session || cl->session != s) {
+            return;
+        }
+        if (swp == wp) {
+            swp = mwp;
+        }
+        wp = mwp;
+    }
+    bool set = sessions_pane_copy_mode_enter(core, wp, swp, how->exit_at_bottom, how->hide_position);
+    if (set && how->mouse_drag && mouse != nullptr) {
+        sessions_copy_start_drag(core, client, mouse);
+    }
+    if (how->page_up) {
         sessions_copy_pageup(core, wp, false);
     }
-    if (r->page_down) {
-        sessions_copy_pagedown(core, wp, false, r->exit_at_bottom);
+    if (how->page_down) {
+        sessions_copy_pagedown(core, wp, false, how->exit_at_bottom);
     }
-    if (r->scroll_to_mouse && c != nullptr && mouse != nullptr) {
-        const struct sessions_client *cl = sessions_core_client(core, *c);
+    if (how->scroll_to_mouse && client != nullptr && mouse != nullptr) {
+        const struct sessions_client *cl = sessions_core_client(core, *client);
         int32_t mpos = cl != nullptr ? cl->mouse.slider_mpos : -1;
-        sessions_copy_scroll(core, wp, mpos, mouse->y, r->exit_at_bottom);
+        sessions_copy_scroll(core, wp, mpos, mouse->y, how->exit_at_bottom);
     }
-    return SESSIONS_CMD_NORMAL;
 }
 
 // --- pane display ------------------------------------------------------------------------------------------

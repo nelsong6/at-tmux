@@ -1034,6 +1034,13 @@ void sessions_pane_swap_near(struct sessions_core *core, uint32_t pane, enum ses
         }
         return;
     }
+    case SESSIONS_PANE_SWAP_ACTIVE: {
+        const struct sessions_tab *tab = sessions_core_tab(core, t);
+        if (tab != nullptr && tab->has_active) {
+            pane_cmd_swap_do(core, t, pane, t, tab->active, false, false, false, false);
+        }
+        return;
+    }
     }
 }
 

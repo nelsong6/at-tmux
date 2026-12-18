@@ -290,6 +290,30 @@ void sessions_pane_select(struct sessions_core *core, const uint32_t *client, ui
 // resize -M).
 struct sessions_mouse;
 void sessions_pane_resize_by_mouse(struct sessions_core *core, uint32_t client, const struct sessions_mouse *m);
+// The mouse event a key carries, to the pane under the mouse, as its program asked for the mouse (pane
+// send-keys -M's work); client is who clicked (nullptr for none). False when the mouse is over no pane.
+bool sessions_pane_pass_mouse(struct sessions_core *core, const uint32_t *client, platform_key_code key,
+                              const struct sessions_mouse *mouse);
+// A key for the pane, count times, as typed (pane send-keys' work for one key): in a mode, the mode's table's
+// binding for it runs. client is who presses it (nullptr for none).
+void sessions_pane_press(struct sessions_core *core, const uint32_t *client, uint32_t pane, platform_key_code key,
+                         uint32_t count);
+// How copy mode is entered (pane copy-mode's flags): the mouse a drag starts from or a scrollbar is dragged with,
+// and what it does past entering.
+struct sessions_pane_copy_how {
+    uint32_t source;  // the pane whose screen it shows: pane itself, mostly
+    bool cancel;      // every mode the pane has is left instead
+    bool mouse_drag;  // a selection starts at the mouse (the drag's pane, when it is the client's session's)
+    bool exit_at_bottom;
+    bool hide_position;
+    bool page_up;
+    bool page_down;
+    bool scroll_to_mouse; // to where the scrollbar's slider is dragged
+    const struct sessions_mouse *mouse;
+};
+// Copy mode entered in the pane as how says (pane copy-mode's work), for client (nullptr for none).
+void sessions_pane_copy_mode(struct sessions_core *core, const uint32_t *client, uint32_t pane,
+                             const struct sessions_pane_copy_how *how);
 
 // --- What a menu pick calls, and the command for it too
 
@@ -300,6 +324,8 @@ enum sessions_pane_swap_with {
     SESSIONS_PANE_SWAP_UP,
     SESSIONS_PANE_SWAP_DOWN,
     SESSIONS_PANE_SWAP_MARKED,
+    // The active pane of its tab (the mouse's Ctrl+click: pane swap -s @).
+    SESSIONS_PANE_SWAP_ACTIVE,
 };
 void sessions_pane_swap_near(struct sessions_core *core, uint32_t pane, enum sessions_pane_swap_with with);
 // A new pane beside it, right or below, running the default program (pane split's work); client is who asks
