@@ -400,8 +400,8 @@ struct sessions_set_job {
 struct sessions_set_state {
     struct sessions_set_job *job;
     int64_t held_since;
-    // What the server runs as it starts, held with the restore.
-    struct sessions_actions held_start;
+    // What the server calls as it starts, held with the restore (nullptr: nothing).
+    void (*held_start)(struct sessions_core *core);
     struct buf attached;
     struct buf show;
     struct buf last_sessions;
@@ -428,7 +428,6 @@ struct sessions_set_state {
     bool has_show;
     bool has_last_sessions;
     bool has_job_last;
-    bool has_held_start;
     bool has_ready_path;
     bool has_wait_client;
     bool has_wait_dismissed;
@@ -688,13 +687,10 @@ STATUS enum status sessions_restore_set_restore(struct sessions_core *core, cons
 STATUS enum status sessions_restore_set_reopen(struct sessions_core *core, const uint32_t *client, bool show,
                                                struct error *err);
 
-// session_set_started: run as the server starts, after programs.conf, with what it runs then
-// (start, taken): run after item, or held with the restore until @session-set-ready-file reads.
-void sessions_restore_set_started(struct sessions_core *core, const struct sessions_item *item,
-                                  struct sessions_actions *start);
-// session_set_queue_started: sessions_restore_set_started queued on the global queue, after
-// programs.conf, with what the server runs as it starts (taken).
-void sessions_restore_set_queue_started(struct sessions_core *core, struct sessions_actions *start);
+// session_set_queue_started: the session set's start queued on the global queue, after programs.conf's commands,
+// with what the server calls as it starts (start, nullptr for nothing): called then, or held with the restore until
+// @session-set-ready-file reads.
+void sessions_restore_set_queue_started(struct sessions_core *core, void (*start)(struct sessions_core *core));
 
 // ss_offer_try: rebuild the previous set after a reboot, or offer it on the first client that can
 // show it; while the hold lasts, show the wait instead.

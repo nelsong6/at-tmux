@@ -272,6 +272,10 @@ void sessions_client_set_session(struct sessions_core *core, uint32_t client, co
 // to a tab; a click on a tab in the status line).
 struct sessions_found;
 void sessions_client_show_tab(struct sessions_core *core, uint32_t client, const struct sessions_found *target);
+// The client goes to the next session in index order, or the one before, back in its root key table (Ctrl+` and
+// Ctrl+~; client switch -n/-p's work). Failed with why when there is none.
+STATUS enum status sessions_client_switch_session(struct sessions_core *core, uint32_t client, bool next,
+                                                  struct error *err);
 struct sessions_action;
 // The client goes to a key table, held while the modifiers of key are down (client switch -T -H's work); on_release
 // (taken; an empty sequence for none) is called as they come up. Failed with why for a table that isn't there or a

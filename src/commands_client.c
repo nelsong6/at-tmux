@@ -279,6 +279,23 @@ void sessions_client_show_tab(struct sessions_core *core, uint32_t client, const
     sessions_client_set_key_table(core, client, nullptr);
 }
 
+enum status sessions_client_switch_session(struct sessions_core *core, uint32_t client, bool next, struct error *err) {
+    const struct sessions_client *c = sessions_core_client(core, client);
+    str index = STR("index");
+    struct sessions_sort_criteria crit = sessions_sort_criteria(sessions_sort_order_from_string(&index), false);
+    uint32_t s;
+    bool found = c != nullptr && c->has_session &&
+                 (next ? sessions_session_next_session(core, c->session, &crit, &s)
+                       : sessions_session_previous_session(core, c->session, &crit, &s));
+    if (!found) {
+        error_set(err, "%s", next ? "can't find next session" : "can't find previous session");
+        return status_failed;
+    }
+    sessions_client_set_session(core, client, &s);
+    sessions_client_set_key_table(core, client, nullptr);
+    return status_ok;
+}
+
 // The session -n, -p or -l names; false (the item told) for none.
 static bool client_cmd_switch_other(struct sessions_core *core, struct sessions_item *item,
                                     const struct lang_client_switch *r, uint32_t tc, uint32_t *s) {

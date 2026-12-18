@@ -2903,14 +2903,6 @@ enum status sessions_restore_set_hold(struct sessions_core *core, const struct s
 // --- The hold ------------------------------------------------------------------------------------------
 
 // ss_run_start: run what the server runs as it starts (taken), after item, or last.
-static void set_run_start(struct sessions_core *core, struct sessions_actions *start, const struct sessions_item *item) {
-    if (item != nullptr) {
-        sessions_queue_insert_actions_after(core, item, start);
-        return;
-    }
-    struct sessions_origin origin = {0};
-    sessions_queue_run_actions(core, nullptr, &origin, start);
-}
 
 // ss_release: end the hold: run what it held, and restore or offer the previous set.
 static void set_release(struct sessions_core *core, str why) {
@@ -2935,11 +2927,10 @@ static void set_release(struct sessions_core *core, str why) {
     }
     st->has_wait_dismissed = false;
     buf_clear(&st->wait_dismissed);
-    if (st->has_held_start) {
-        st->has_held_start = false;
-        struct sessions_actions start = st->held_start;
-        sessions_actions_init(&st->held_start);
-        set_run_start(core, &start, nullptr);
+    if (st->held_start != nullptr) {
+        void (*start)(struct sessions_core *core) = st->held_start;
+        st->held_start = nullptr;
+        start(core);
     }
     set_offer_soon(core);
     set_restore_tell(core);
@@ -2962,8 +2953,7 @@ static void set_ready_check(struct sessions_core *core) {
     set_arm(core, SESSIONS_TIMER_SET_READY, SESSIONS_SET_READY_EVERY_MS);
 }
 
-void sessions_restore_set_started(struct sessions_core *core, const struct sessions_item *item,
-                                  struct sessions_actions *start) {
+static void set_started(struct sessions_core *core, void (*start)(struct sessions_core *core)) {
     struct sessions_set_state *st = set_state(core);
     struct buf ready;
     buf_init(&ready, core->a);
@@ -2974,26 +2964,15 @@ void sessions_restore_set_started(struct sessions_core *core, const struct sessi
     st->started_seen = true;
     if (core->config_finished || ready.len == 0) {
         buf_drop(&ready);
-        if (start->len != 0) {
-            set_run_start(core, start, item);
-        } else {
-            sessions_actions_drop(core->a, start);
+        if (start != nullptr) {
+            start(core);
         }
         set_restore_tell(core);
         return;
     }
     st->holding = true;
     st->held_since = set_now();
-    if (start->len != 0) {
-        if (st->has_held_start) {
-            sessions_actions_drop(core->a, &st->held_start);
-        }
-        st->has_held_start = true;
-        st->held_start = *start;
-        sessions_actions_init(start);
-    } else {
-        sessions_actions_drop(core->a, start);
-    }
+    st->held_start = start;
     st->has_ready_path = true;
     set_copy(&st->ready_path, buf_str(&ready));
     struct buf message;
@@ -3005,24 +2984,27 @@ void sessions_restore_set_started(struct sessions_core *core, const struct sessi
     set_arm(core, SESSIONS_TIMER_SET_READY, 0);
 }
 
-static void set_actions_data_drop(struct allocator *a, void *data) {
-    struct sessions_actions *start = data;
-    sessions_actions_drop(a, start);
-    ALLOC_DROP(a, start, 1);
-}
+// The start, as the item that holds it runs: data is the function (in a box, as an item's data is a pointer).
+struct set_start_box {
+    void (*start)(struct sessions_core *core);
+};
 
 static enum sessions_cmd_result set_started_item(struct sessions_core *core, struct sessions_item *item, void *data) {
-    sessions_restore_set_started(core, item, data);
+    (void)item;
+    set_started(core, ((struct set_start_box *)data)->start);
     return SESSIONS_CMD_NORMAL;
 }
 
-void sessions_restore_set_queue_started(struct sessions_core *core, struct sessions_actions *start) {
-    struct sessions_actions *held = ALLOC(core->a, struct sessions_actions, 1);
-    *held = *start;
-    sessions_actions_init(start);
+static void set_start_box_drop(struct allocator *a, void *data) {
+    ALLOC_DROP(a, (struct set_start_box *)data, 1);
+}
+
+void sessions_restore_set_queue_started(struct sessions_core *core, void (*start)(struct sessions_core *core)) {
+    struct set_start_box *box = ALLOC(core->a, struct set_start_box, 1);
+    box->start = start;
     sessions_queue_append(core, nullptr,
-                          sessions_item_callback_new(core, "session-set-started", set_started_item, held,
-                                                     set_actions_data_drop));
+                          sessions_item_callback_new(core, "session-set-started", set_started_item, box,
+                                                     set_start_box_drop));
 }
 
 // ss_wait_choice's Enter: the hold ends.
@@ -3653,7 +3635,6 @@ struct sessions_restore_state *sessions_restore_state_new(struct allocator *a) {
     buf_init(&s->show, a);
     buf_init(&s->last_sessions, a);
     buf_init(&s->job_last, a);
-    sessions_actions_init(&s->held_start);
     buf_init(&s->ready_path, a);
     buf_init(&s->wait_dismissed, a);
     buf_init(&s->offer_carried, a);
@@ -3672,7 +3653,6 @@ void sessions_restore_state_free(struct allocator *a, struct sessions_restore_st
     buf_drop(&s->show);
     buf_drop(&s->last_sessions);
     buf_drop(&s->job_last);
-    sessions_actions_drop(a, &s->held_start);
     buf_drop(&s->ready_path);
     buf_drop(&s->wait_dismissed);
     buf_drop(&s->offer_carried);
