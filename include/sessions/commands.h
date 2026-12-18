@@ -453,9 +453,10 @@ void sessions_session_reorder_row(uint32_t *row, size_t n, uint32_t s, enum sess
                                   uint32_t other, bool after);
 // A typed target naming session s by its number (a's, for lang_free).
 struct lang_target *sessions_session_target(struct allocator *a, uint32_t s);
-// The menu of places for a session (or, with nullptr, the one the pick runs in), a typed menu open
-// (a's, for lang_free): what reorder with no place opens (cmd_reorder_session_menu).
-struct lang_menu_open *sessions_session_reorder_menu(struct allocator *a, const struct lang_target *source);
+// The session moves to place in the sessions' order (session reorder's work); other and after are
+// SESSIONS_SESSION_PLACE_AT's.
+void sessions_session_reorder(struct sessions_core *core, uint32_t session, enum sessions_session_place place,
+                              uint32_t other, bool after);
 // A Claude state's option value: *value nullptr for done, which removes it; false for none.
 bool sessions_session_status_value(enum lang_work_status status, const char **value);
 // Whether a client with focus is looking at tab t (window_seen_by).
@@ -624,48 +625,23 @@ extern const size_t sessions_cmd_outside_entries_count;
 
 // --- palette open (commands_palette.c) -----------------------------------------------------------
 
-// One command's description in the manual: its first sentence and its section's tags.
-struct sessions_palette_description {
-    struct buf name;
-    struct buf text;
-    struct buf tags;
-};
-
-struct sessions_palette_descriptions {
-    struct allocator *a;
-    struct sessions_palette_description *items;
-    size_t len;
-    size_t cap;
-};
-
-// The manual the palette's descriptions come from (data/tmux.1, built in).
-str sessions_palette_manual(void);
-// Every command's description in a manual (palette-descriptions.c's main), into out (from a).
-void sessions_palette_descriptions_of(struct allocator *a, str manual, struct sessions_palette_descriptions *out);
-void sessions_palette_descriptions_drop(struct sessions_palette_descriptions *d);
-
 // What a row runs.
 enum sessions_palette_pick_kind {
     // Nothing: a folder.
     SESSIONS_PALETTE_PICK_NOTHING,
-    // A typed action.
+    // A function's action, called.
     SESSIONS_PALETTE_PICK_ACTION,
-    // Words a person would type, parsed when the pick runs.
-    SESSIONS_PALETTE_PICK_TEXT,
-    // A template the typed text completes (%%), parsed when the pick runs.
-    SESSIONS_PALETTE_PICK_TEMPLATE,
 };
 
 struct sessions_palette_pick {
     enum sessions_palette_pick_kind kind;
     struct sessions_action action; // SESSIONS_PALETTE_PICK_ACTION
-    struct buf text;               // SESSIONS_PALETTE_PICK_TEXT, SESSIONS_PALETTE_PICK_TEMPLATE
 };
 
-// The palette being built and, once the popup closes, what its rows run.
+// The palette being built and, once the menu closes, what its rows call.
 struct sessions_palette {
     struct allocator *a;
-    // What a pick runs for and on: the client that opened the menu and where it was.
+    // What a pick is for: the client that opened the menu and where it was.
     uint32_t tc;
     struct sessions_found target;
     struct buf rows;
@@ -674,34 +650,26 @@ struct sessions_palette {
     size_t cap;
     // The tags of the top-level rows being added.
     struct buf tags;
-    struct sessions_palette_descriptions descriptions;
 };
 
 // An empty palette, and freed.
 void sessions_palette_init(struct sessions_palette *p, struct allocator *a);
 void sessions_palette_drop(struct sessions_palette *p);
-// Adds a row (hint nullptr for none) running pick: its action and text taken.
+// Adds a row (hint nullptr for none) running pick: its action taken.
 void sessions_palette_add(struct sessions_palette *p, uint32_t depth, str name, str desc, const str *hint,
                           struct sessions_palette_pick pick);
-// A pick of a kind with text (copied); one of nothing or an action has none.
-struct sessions_palette_pick sessions_palette_pick_text(struct allocator *a, enum sessions_palette_pick_kind kind,
-                                                        str text);
 // Adds the words of s, split at any of seps, to a space-separated tag list, each once.
 void sessions_palette_add_tags(struct buf *tags, str s, const char *seps);
-// The palette's own substitution: %1 and the first %% take the text as typed, and %%% escapes
-// the characters a double-quoted string acts on (escaped inside double quotes too).
-void sessions_palette_template(str template, str text, struct buf *out);
-// The required arguments in a usage, space separated: what is left once the bracketed (optional)
-// parts are gone. False for none.
-bool sessions_palette_required(str usage, struct buf *out);
 // Removes the #[...] style directives from a name.
 void sessions_palette_strip_styles(str s, struct buf *out);
-// A name in a foreground colour as SGR codes around it; the name alone for the default.
-void sessions_palette_sgr_fg(int32_t fg, str name, struct buf *out);
 // A bound action's name cut for the name column (…), at a character's start.
 void sessions_palette_cut_name(str command, struct buf *out);
 // The pick a picker printed: the row's id below count and the text typed; false for no valid row.
 bool sessions_palette_read_pick(str out, size_t count, size_t *id, struct buf *typed);
+// The main menu, by a call: argv's program (fzt-automate --main ...) draws it in its own tab beside target's, shown
+// on client, with the palette's rows as its tmux folder; a pick calls its function for target's tab. Failed with why.
+STATUS enum status sessions_palette_open(struct sessions_core *core, uint32_t client, const struct sessions_found *target,
+                                         const str *argv, size_t argc, struct error *err);
 
 extern const struct sessions_command_entry sessions_cmd_palette_open;
 

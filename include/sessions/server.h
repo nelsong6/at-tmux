@@ -272,6 +272,13 @@ void sessions_client_set_session(struct sessions_core *core, uint32_t client, co
 // to a tab; a click on a tab in the status line).
 struct sessions_found;
 void sessions_client_show_tab(struct sessions_core *core, uint32_t client, const struct sessions_found *target);
+struct sessions_action;
+// The client goes to a key table, held while the modifiers of key are down (client switch -T -H's work); on_release
+// (taken; an empty sequence for none) is called as they come up. Failed with why for a table that isn't there or a
+// key with no modifier.
+STATUS enum status sessions_client_hold_table(struct sessions_core *core, uint32_t client, str table,
+                                              platform_key_code key, struct sessions_action *on_release,
+                                              struct error *err);
 // A client the latest of its tabs' (server_client_update_latest).
 void sessions_client_update_latest(struct sessions_core *core, uint32_t client);
 // What follows a client's resize: sizes worked out, its overlay, redrawn, the hook.

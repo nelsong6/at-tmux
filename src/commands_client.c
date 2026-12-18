@@ -173,6 +173,25 @@ static bool client_cmd_release(const struct sessions_core *core, struct sessions
     return ok;
 }
 
+// The client goes to a key table, held while modifiers (none: not held) are down, with release (taken, nullptr for
+// none) run as they come up.
+static void client_cmd_set_table(struct sessions_core *core, uint32_t client, str table, uint64_t modifiers,
+                                 struct sessions_actions *release) {
+    sessions_client_cancel_hold(core, client);
+    // -T sets the table alone (no hold cancelled, no activity time).
+    struct sessions_client *c = sessions_core_client(core, client);
+    if (c != nullptr) {
+        buf_clear(&c->key_table);
+        buf_put(&c->key_table, table);
+    }
+    if (modifiers != 0) {
+        sessions_client_hold_key_table(core, client, modifiers, release);
+    } else if (release != nullptr) {
+        sessions_actions_drop(core->a, release);
+        ALLOC_DROP(core->a, release, 1);
+    }
+}
+
 // switch -T: the client goes to a key table, held while the key's modifiers are down with -H.
 static enum sessions_cmd_result client_cmd_switch_table(struct sessions_core *core, struct sessions_item *item,
                                                         const struct lang_client_switch *r, uint32_t tc) {
@@ -184,36 +203,42 @@ static enum sessions_cmd_result client_cmd_switch_table(struct sessions_core *co
         sessions_item_error(item, STR("-R needs -H"));
         return SESSIONS_CMD_ERROR;
     }
-    uint64_t modifiers = 0;
-    struct sessions_actions *release = nullptr;
-    if (r->end_on_release) {
-        modifiers = (item->has_event ? item->event.key : 0) &
-                    (PLATFORM_KEYC_CTRL | PLATFORM_KEYC_META | PLATFORM_KEYC_SHIFT);
-        if (modifiers == 0) {
-            sessions_item_error(item, STR("-H needs a key with a modifier"));
-            return SESSIONS_CMD_ERROR;
-        }
-        if (r->on_release != nullptr) {
-            struct sessions_action a;
-            if (!client_cmd_release(core, item, r->on_release, &a)) {
-                return SESSIONS_CMD_ERROR;
-            }
-            release = ALLOC(core->a, struct sessions_actions, 1);
-            sessions_actions_init(release);
-            sessions_actions_push(core->a, release, a);
-        }
+    if (!r->end_on_release) {
+        client_cmd_set_table(core, tc, r->key_table, 0, nullptr);
+        return SESSIONS_CMD_NORMAL;
     }
-    sessions_client_cancel_hold(core, tc);
-    // -T sets the table alone (no hold cancelled, no activity time).
-    struct sessions_client *c = sessions_core_client(core, tc);
-    if (c != nullptr) {
-        buf_clear(&c->key_table);
-        buf_put(&c->key_table, r->key_table);
+    struct sessions_action release = sessions_action_sequence();
+    if (r->on_release != nullptr && !client_cmd_release(core, item, r->on_release, &release)) {
+        return SESSIONS_CMD_ERROR;
     }
-    if (r->end_on_release) {
-        sessions_client_hold_key_table(core, tc, modifiers, release);
+    struct error err;
+    if (sessions_client_hold_table(core, tc, r->key_table, item->has_event ? item->event.key : 0, &release, &err) !=
+        status_ok) {
+        sessions_item_error(item, error_text(&err));
+        return SESSIONS_CMD_ERROR;
     }
     return SESSIONS_CMD_NORMAL;
+}
+
+STATUS enum status sessions_client_hold_table(struct sessions_core *core, uint32_t client, str table,
+                                              platform_key_code key, struct sessions_action *on_release,
+                                              struct error *err) {
+    uint64_t modifiers = key & (PLATFORM_KEYC_CTRL | PLATFORM_KEYC_META | PLATFORM_KEYC_SHIFT);
+    if (sessions_key_bindings_table(core, table, false) == nullptr || modifiers == 0) {
+        sessions_action_drop(core->a, on_release);
+        error_set(err, modifiers == 0 ? "-H needs a key with a modifier" : "no such key table");
+        return status_failed;
+    }
+    struct sessions_actions *release = nullptr;
+    if (on_release->kind != SESSIONS_ACTION_SEQUENCE || on_release->sequence.len != 0) {
+        release = ALLOC(core->a, struct sessions_actions, 1);
+        sessions_actions_init(release);
+        sessions_actions_push(core->a, release, *on_release);
+        *on_release = sessions_action_sequence();
+    }
+    sessions_action_drop(core->a, on_release);
+    client_cmd_set_table(core, client, table, modifiers, release);
+    return status_ok;
 }
 
 // The target's pane made active and its tab current (switch with neither -n, -p nor -l).

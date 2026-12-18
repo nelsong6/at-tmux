@@ -355,6 +355,30 @@ void sessions_commands_paste_bytes(str data, str separator, bool bracket, struct
     }
 }
 
+// buffer paste's work, once its buffer is found: its text written to the pane, its newlines separator, bracketed when
+// asked and the pane's screen takes it; the buffer freed after with delete_after.
+static void buffer_cmd_paste_do(struct sessions_core *core, uint32_t pane, const struct sessions_paste_buffer *pb,
+                                str separator, bool bracketed, bool delete_after) {
+    struct buf name;
+    buf_init(&name, core->a);
+    buf_put(&name, buf_str(&pb->name));
+    const struct sessions_pane *wp = sessions_core_pane(core, pane);
+    if ((wp->flags & SESSIONS_PANE_INPUTOFF) == 0) {
+        // The screen it shows: a mode's, or the program's own.
+        uint32_t mode = wp->nmodes != 0 ? sessions_mode_screen(wp->modes[0])->mode : wp->base.mode;
+        bool bracket = bracketed && (mode & VT_MODE_BRACKETPASTE) != 0;
+        struct buf bytes;
+        buf_init(&bytes, core->a);
+        sessions_commands_paste_bytes(buf_str(&pb->data), separator, bracket, &bytes);
+        sessions_pane_write(core, pane, buf_str(&bytes));
+        buf_drop(&bytes);
+    }
+    if (delete_after) {
+        sessions_paste_free(core, buf_str(&name));
+    }
+    buf_drop(&name);
+}
+
 static enum sessions_cmd_result buffer_cmd_paste(struct sessions_core *core, struct sessions_item *item) {
     const struct lang_buffer_paste *r = lang_request_get_buffer_paste(item->request);
     if (r == nullptr) {
@@ -385,27 +409,25 @@ static enum sessions_cmd_result buffer_cmd_paste(struct sessions_core *core, str
     if (pb == nullptr) {
         return SESSIONS_CMD_NORMAL;
     }
-    struct buf name;
-    buf_init(&name, core->a);
-    buf_put(&name, buf_str(&pb->name));
-
-    const struct sessions_pane *wp = sessions_core_pane(core, pane);
-    if ((wp->flags & SESSIONS_PANE_INPUTOFF) == 0) {
-        str separator = r->has_separator ? r->separator : r->keep_newlines ? STR("\n") : STR("\r");
-        // The screen it shows: a mode's, or the program's own.
-        uint32_t mode = wp->nmodes != 0 ? sessions_mode_screen(wp->modes[0])->mode : wp->base.mode;
-        bool bracket = r->bracketed && (mode & VT_MODE_BRACKETPASTE) != 0;
-        struct buf bytes;
-        buf_init(&bytes, core->a);
-        sessions_commands_paste_bytes(buf_str(&pb->data), separator, bracket, &bytes);
-        sessions_pane_write(core, pane, buf_str(&bytes));
-        buf_drop(&bytes);
-    }
-    if (r->delete_after) {
-        sessions_paste_free(core, buf_str(&name));
-    }
-    buf_drop(&name);
+    str separator = r->has_separator ? r->separator : r->keep_newlines ? STR("\n") : STR("\r");
+    buffer_cmd_paste_do(core, pane, pb, separator, r->bracketed, r->delete_after);
     return SESSIONS_CMD_NORMAL;
+}
+
+STATUS enum status sessions_paste_into(struct sessions_core *core, uint32_t pane, const str *buffer, bool bracketed,
+                                       struct error *err) {
+    if (sessions_core_pane(core, pane) == nullptr || sessions_pane_exited(core, pane)) {
+        error_set(err, "the pane has exited");
+        return status_failed;
+    }
+    const struct sessions_paste_buffer *pb =
+        buffer == nullptr ? sessions_paste_top(core->buffers) : sessions_paste_get(core->buffers, *buffer);
+    if (pb == nullptr) {
+        error_set(err, buffer == nullptr ? "no buffers" : "no such buffer");
+        return status_failed;
+    }
+    buffer_cmd_paste_do(core, pane, pb, STR("\r"), bracketed, false);
+    return status_ok;
 }
 
 // --- The entries -----------------------------------------------------------------------------------------

@@ -352,6 +352,7 @@ static void dispatch_default_requests(struct sessions_core *core, const struct s
             dispatch_default_requests(core, &a->sequence, out, len, cap);
             break;
         case SESSIONS_ACTION_HANDLER:
+        case SESSIONS_ACTION_CALL:
             break;
         }
     }

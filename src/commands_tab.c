@@ -587,16 +587,13 @@ static const char *tab_cmd_command_name(const struct sessions_item *item, struct
     return b->ptr;
 }
 
-// Spawns a tab (or respawns one) with the item's client, target and name; its winlink's index.
-STATUS static enum status tab_cmd_spawn(struct sessions_core *core, const struct sessions_item *item,
-                                        struct sessions_spawn_context *sc, const struct sessions_command_program *prog,
-                                        uint32_t *wl, struct error *err) {
-    sc->client = item->has_client ? &item->client : nullptr;
-    sc->target_session = item->target.has_session ? &item->target.session : nullptr;
-    sc->tc = item->has_target_client ? &item->target_client : nullptr;
-    struct buf command;
-    buf_init(&command, core->a);
-    sc->command = tab_cmd_command_name(item, &command);
+// Spawns a tab (or respawns one) for who asks (sc's client, target session and sized-for client set, or none) under
+// command's name; its winlink's index.
+STATUS static enum status tab_cmd_spawn_as(struct sessions_core *core, const char *command,
+                                           struct sessions_spawn_context *sc,
+                                           const struct sessions_command_program *prog, uint32_t *wl,
+                                           struct error *err) {
+    sc->command = command;
     sc->argv = prog->argv;
     sc->argc = prog->argc;
     sc->cwd = prog->has_cwd ? &prog->cwd : nullptr;
@@ -612,8 +609,78 @@ STATUS static enum status tab_cmd_spawn(struct sessions_core *core, const struct
     if (env != nullptr) {
         sessions_environment_free(core->a, env);
     }
-    buf_drop(&command);
     return ok;
+}
+
+// A new tab's making, as tab new and a call share it: its options checked, the tab spawned at idx (-1: the next
+// free), its options set, and in front unless detached. Its winlink's index and tab.
+STATUS static enum status tab_cmd_make(struct sessions_core *core, const struct sessions_tab_new_how *how,
+                                       const struct sessions_command_program *prog, int32_t idx, uint32_t *wl_out,
+                                       uint32_t *tab_out, struct error *err) {
+    uint32_t s = how->session;
+    if (prog->noptions != 0 && tab_cmd_options(core, prog, nullptr, err) != status_ok) {
+        return status_failed;
+    }
+    struct sessions_spawn_context sc = sessions_spawn_context(s);
+    sc.client = how->client;
+    sc.target_session = &how->session;
+    sc.tc = how->tc;
+    sc.name = how->name;
+    sc.idx = idx;
+    if (how->detached) {
+        sc.flags |= SESSIONS_SPAWN_DETACHED;
+    }
+    if (how->kill_existing) {
+        sc.flags |= SESSIONS_SPAWN_KILL;
+    }
+    if (how->shell_fallback) {
+        sc.flags |= SESSIONS_SPAWN_SHELLFALLBACK;
+    }
+    if (how->native) {
+        sc.flags |= SESSIONS_SPAWN_NATIVE;
+    }
+    uint32_t new_wl;
+    struct error why;
+    if (tab_cmd_spawn_as(core, how->command != nullptr ? how->command : "tab new", &sc, prog, &new_wl, &why) !=
+        status_ok) {
+        str w = error_text(&why);
+        error_set(err, "create window failed: %.*s", (int)w.len, w.ptr);
+        return status_failed;
+    }
+    uint32_t w;
+    if (!tab_cmd_winlink_tab(core, s, new_wl, &w)) {
+        error_set(err, "the new tab closed as it opened");
+        return status_failed;
+    }
+    // Checked above, so this can't fail.
+    (void)tab_cmd_options(core, prog, &w, &why);
+    const struct sessions_session *ss = sessions_core_session(core, s);
+    if (!how->detached || (ss != nullptr && ss->has_current && ss->current == new_wl)) {
+        sessions_server_redraw_session_group(core, s);
+    } else {
+        sessions_server_status_session_group(core, s);
+    }
+    *wl_out = new_wl;
+    *tab_out = w;
+    return status_ok;
+}
+
+STATUS enum status sessions_tab_new(struct sessions_core *core, const struct sessions_tab_new_how *how,
+                                    uint32_t *tab, struct error *err) {
+    if (sessions_core_session(core, how->session) == nullptr) {
+        error_set(err, "no session for the new tab");
+        return status_failed;
+    }
+    int32_t idx = -1;
+    if (how->after != nullptr) {
+        idx = tab_cmd_shuffle_up(core, how->session, how->after, false);
+    }
+    struct sessions_command_program prog;
+    sessions_command_program_from(core->a, how->program, how->options, &prog);
+    uint32_t wl;
+    enum status st = tab_cmd_make(core, how, &prog, idx, &wl, tab, err);
+    sessions_command_program_drop(core->a, &prog);
+    return st;
 }
 
 // What's left of tab new once its arguments are read and the target found.
@@ -703,37 +770,28 @@ static enum sessions_cmd_result tab_cmd_new_with(struct sessions_core *core, str
         }
     }
 
-    struct sessions_spawn_context sc = sessions_spawn_context(s);
-    const str *name = r->has_name ? &r->name : r->has_app ? &r->app : nullptr;
-    sc.name = name;
-    sc.idx = idx;
-    if (detached) {
-        sc.flags |= SESSIONS_SPAWN_DETACHED;
-    }
-    if (r->kill_existing) {
-        sc.flags |= SESSIONS_SPAWN_KILL;
-    }
-    if (r->keep_shell_on_failure) {
-        sc.flags |= SESSIONS_SPAWN_SHELLFALLBACK;
-    }
-    if (r->native) {
-        sc.flags |= SESSIONS_SPAWN_NATIVE;
-    }
+    struct buf command;
+    buf_init(&command, core->a);
+    struct sessions_tab_new_how how = {
+        .client = item->has_client ? &item->client : nullptr,
+        .tc = item->has_target_client ? &item->target_client : nullptr,
+        .command = tab_cmd_command_name(item, &command),
+        .session = s,
+        .name = r->has_name ? &r->name : r->has_app ? &r->app : nullptr,
+        .detached = detached,
+        .native = r->native,
+        .kill_existing = r->kill_existing,
+        .shell_fallback = r->keep_shell_on_failure,
+    };
     uint32_t new_wl;
-    if (tab_cmd_spawn(core, item, &sc, prog, &new_wl, &err) != status_ok) {
-        str why = error_text(&err);
-        sessions_item_errorf(item, "create window failed: %.*s", (int)why.len, why.ptr);
-        buf_drop(&mark);
-        return SESSIONS_CMD_ERROR;
-    }
     uint32_t w;
-    if (!tab_cmd_winlink_tab(core, s, new_wl, &w)) {
+    enum status made = tab_cmd_make(core, &how, prog, idx, &new_wl, &w, &err);
+    buf_drop(&command);
+    if (made != status_ok) {
+        sessions_item_error(item, error_text(&err));
         buf_drop(&mark);
         return SESSIONS_CMD_ERROR;
     }
-
-    // Checked above, so this can't fail.
-    (void)tab_cmd_options(core, prog, &w, &err);
     if (r->has_app) {
         sessions_options_set_string(core, tab_cmd_place(SESSIONS_PLACE_TAB, w), buf_str(&mark), false, STR("1"));
     }
@@ -744,9 +802,6 @@ static enum sessions_cmd_result tab_cmd_new_with(struct sessions_core *core, str
         if (!sessions_find_from_winlink(core, s, new_wl, &item->current)) {
             item->current = (struct sessions_found){0};
         }
-        sessions_server_redraw_session_group(core, s);
-    } else {
-        sessions_server_status_session_group(core, s);
     }
 
     if (!tab_cmd_answer(core, item, new_wl, w) && r->print) {
@@ -995,6 +1050,27 @@ struct tab_move_args {
     const struct lang_target *target;
 };
 
+// The tab at from's idx linked into to at idx (-1: the next free), and with moving unlinked from from; from renumbered
+// when it says so and renumber_from.
+STATUS static enum status tab_cmd_link(struct sessions_core *core, uint32_t from, uint32_t from_idx, uint32_t to,
+                                       int32_t idx, bool moving, bool kill, bool detached, bool renumber_from,
+                                       struct error *err) {
+    if (sessions_server_link_window(core, from, from_idx, to, idx, kill, !detached, err) != status_ok) {
+        return status_failed;
+    }
+    if (moving) {
+        sessions_server_unlink_window(core, from, from_idx);
+    }
+    // Renumber the source session only: the destination already has the index it was given,
+    // automatically or by -s.
+    if (renumber_from && sessions_core_session(core, from) != nullptr &&
+        sessions_options_get_number(core, tab_cmd_place(SESSIONS_PLACE_SESSION, from), STR("renumber-tabs")) != 0) {
+        sessions_session_renumber_windows(core, from);
+    }
+    sessions_resize_recalculate_sizes(core);
+    return status_ok;
+}
+
 static enum sessions_cmd_result tab_cmd_move(struct sessions_core *core, struct sessions_item *item) {
     struct tab_move_args a;
     const struct lang_tab_move *mv = lang_request_get_tab_move(item->request);
@@ -1026,9 +1102,7 @@ static enum sessions_cmd_result tab_cmd_move(struct sessions_core *core, struct 
             !found.has_session) {
             return SESSIONS_CMD_ERROR;
         }
-        sessions_session_renumber_windows(core, found.session);
-        sessions_resize_recalculate_sizes(core);
-        sessions_server_status_session(core, found.session);
+        sessions_tab_renumber(core, found.session);
         return SESSIONS_CMD_NORMAL;
     }
 
@@ -1056,25 +1130,71 @@ static enum sessions_cmd_result tab_cmd_move(struct sessions_core *core, struct 
         if (idx == -1) {
             return SESSIONS_CMD_ERROR;
         }
+        // In its own session the shuffle may have moved the source up one: tmux held it by pointer.
+        const struct sessions_session *ss = sessions_core_session(core, src.s);
+        if (src.s == dst && ss != nullptr) {
+            (void)sessions_winlink_find_by_tab(ss, src.t, &src.idx);
+        }
     }
 
     struct error err;
-    if (sessions_server_link_window(core, src.s, src.idx, dst, idx, a.kill, !a.detached, &err) != status_ok) {
+    if (tab_cmd_link(core, src.s, src.idx, dst, idx, a.moving, a.kill, a.detached, a.source == nullptr, &err) !=
+        status_ok) {
         sessions_item_error(item, error_text(&err));
         return SESSIONS_CMD_ERROR;
     }
-    if (a.moving) {
-        sessions_server_unlink_window(core, src.s, src.idx);
-    }
-
-    // Renumber the source session only: the destination already has the index it was given,
-    // automatically or by -s.
-    if (a.source == nullptr && sessions_core_session(core, src.s) != nullptr &&
-        sessions_options_get_number(core, tab_cmd_place(SESSIONS_PLACE_SESSION, src.s), STR("renumber-tabs")) != 0) {
-        sessions_session_renumber_windows(core, src.s);
-    }
-    sessions_resize_recalculate_sizes(core);
     return SESSIONS_CMD_NORMAL;
+}
+
+void sessions_tab_renumber(struct sessions_core *core, uint32_t session) {
+    if (sessions_core_session(core, session) == nullptr) {
+        return;
+    }
+    sessions_session_renumber_windows(core, session);
+    sessions_resize_recalculate_sizes(core);
+    sessions_server_status_session(core, session);
+}
+
+STATUS enum status sessions_tab_move_to_session(struct sessions_core *core, uint32_t from, uint32_t idx, uint32_t to,
+                                                struct error *err) {
+    if (sessions_core_session(core, to) == nullptr) {
+        error_set(err, "no session to send the tab to");
+        return status_failed;
+    }
+    return tab_cmd_link(core, from, idx, to, -1, true, false, false, true, err);
+}
+
+STATUS enum status sessions_tab_to_end(struct sessions_core *core, uint32_t session, uint32_t idx, bool front,
+                                       struct error *err) {
+    const struct sessions_session *ss = sessions_core_session(core, session);
+    size_t count = ss == nullptr ? 0 : vt_map_count(&ss->tabs);
+    if (count == 0) {
+        error_set(err, "no tab to move");
+        return status_failed;
+    }
+    const struct sessions_winlink *end = vt_map_at(&ss->tabs, front ? 0 : count - 1);
+    uint32_t at = end->idx;
+    if (at == idx) {
+        sessions_tab_renumber(core, session);
+        return status_ok;
+    }
+    uint32_t tab;
+    if (!tab_cmd_winlink_tab(core, session, idx, &tab)) {
+        error_set(err, "no tab to move");
+        return status_failed;
+    }
+    int32_t to = tab_cmd_shuffle_up(core, session, &at, front);
+    // The shuffle may have moved the tab itself up one.
+    ss = sessions_core_session(core, session);
+    if (to == -1 || ss == nullptr || !sessions_winlink_find_by_tab(ss, tab, &idx)) {
+        error_set(err, "no place for the tab");
+        return status_failed;
+    }
+    if (tab_cmd_link(core, session, idx, session, to, true, false, false, false, err) != status_ok) {
+        return status_failed;
+    }
+    sessions_tab_renumber(core, session);
+    return status_ok;
 }
 
 // --- tab swap -------------------------------------------------------------------------------------------
@@ -1226,11 +1346,18 @@ static enum sessions_cmd_result tab_cmd_rename(struct sessions_core *core, struc
     if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_TAB, &at)) {
         return SESSIONS_CMD_ERROR;
     }
-    sessions_tab_set_name(core, at.t, r->name);
-    sessions_options_set_number(core, tab_cmd_place(SESSIONS_PLACE_TAB, at.t), STR("automatic-rename"), 0);
-    sessions_server_redraw_window_borders(core, at.t);
-    sessions_server_status_window(core, at.t);
+    sessions_tab_rename(core, at.t, r->name);
     return SESSIONS_CMD_NORMAL;
+}
+
+void sessions_tab_rename(struct sessions_core *core, uint32_t tab, str name) {
+    if (sessions_core_tab(core, tab) == nullptr) {
+        return;
+    }
+    sessions_tab_set_name(core, tab, name);
+    sessions_options_set_number(core, tab_cmd_place(SESSIONS_PLACE_TAB, tab), STR("automatic-rename"), 0);
+    sessions_server_redraw_window_borders(core, tab);
+    sessions_server_status_window(core, tab);
 }
 
 // --- tab rotate -----------------------------------------------------------------------------------------
@@ -1428,30 +1555,49 @@ static enum sessions_cmd_result tab_cmd_respawn(struct sessions_core *core, stru
     if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_TAB, &at)) {
         return SESSIONS_CMD_ERROR;
     }
+    struct error err;
+    const uint32_t *client = item->has_client ? &item->client : nullptr;
+    if (sessions_tab_respawn(core, client, at.s, at.idx, r->program, r->kill, r->native, &err) != status_ok) {
+        sessions_item_error(item, error_text(&err));
+        return SESSIONS_CMD_ERROR;
+    }
+    return SESSIONS_CMD_NORMAL;
+}
+
+STATUS enum status sessions_tab_respawn(struct sessions_core *core, const uint32_t *client, uint32_t session,
+                                        uint32_t idx, const struct lang_program *program, bool kill, bool native,
+                                        struct error *err) {
+    uint32_t t;
+    if (!tab_cmd_winlink_tab(core, session, idx, &t)) {
+        error_set(err, "no tab to respawn");
+        return status_failed;
+    }
     struct sessions_command_program prog;
-    sessions_command_program_from(core->a, r->program, nullptr, &prog);
-    struct sessions_spawn_context sc = sessions_spawn_context(at.s);
+    sessions_command_program_from(core->a, program, nullptr, &prog);
+    struct sessions_spawn_context sc = sessions_spawn_context(session);
+    sc.client = client;
+    sc.target_session = &session;
     sc.has_wl = true;
-    sc.wl = at.idx;
+    sc.wl = idx;
     sc.idx = -1;
     sc.flags = SESSIONS_SPAWN_RESPAWN;
-    if (r->kill) {
+    if (kill) {
         sc.flags |= SESSIONS_SPAWN_KILL;
     }
-    if (r->native) {
+    if (native) {
         sc.flags |= SESSIONS_SPAWN_NATIVE;
     }
     uint32_t wl;
-    struct error err;
-    enum status ok = tab_cmd_spawn(core, item, &sc, &prog, &wl, &err);
+    struct error why;
+    enum status ok = tab_cmd_spawn_as(core, "tab respawn", &sc, &prog, &wl, &why);
     sessions_command_program_drop(core->a, &prog);
     if (ok != status_ok) {
-        str why = error_text(&err);
-        sessions_item_errorf(item, "respawn window failed: %.*s", (int)why.len, why.ptr);
-        return SESSIONS_CMD_ERROR;
+        str w = error_text(&why);
+        error_set(err, "respawn window failed: %.*s", (int)w.len, w.ptr);
+        return status_failed;
     }
-    sessions_server_redraw_window(core, at.t);
-    return SESSIONS_CMD_NORMAL;
+    sessions_server_redraw_window(core, t);
+    return status_ok;
 }
 
 // --- tab reopen -----------------------------------------------------------------------------------------

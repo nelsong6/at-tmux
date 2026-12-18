@@ -180,13 +180,15 @@ bool sessions_menu_position(const struct sessions_core *core, uint32_t client, c
                             struct sessions_menu_place x, struct sessions_menu_place y, uint32_t w, uint32_t h,
                             uint32_t *px, uint32_t *py);
 
-// Opens entries (their actions taken) on the item's client, over its target pane, titled title
-// (display-menu): the item waits until the menu closes, and a pick runs its entry's action with
-// the item's state. Nothing if the client already has a menu or popup, the menu has no lines, or it
-// doesn't fit.
-enum sessions_cmd_result sessions_menu_open(struct sessions_core *core, const struct sessions_item *item, str title,
-                                            struct sessions_menu_place x, struct sessions_menu_place y,
-                                            struct sessions_menu_entry *entries, size_t count);
+// Opens a built-in menu, its entries (their actions taken), titled title, by a call: on the client of
+// press, over the pane it is for (or at its mouse), and a pick calls its entry's function then and
+// there, for where it was opened (kb ix-is-functions-commands-only-in-the-shell). False, with
+// nothing shown, if the client has a menu or popup up already, the menu has no lines, or it doesn't
+// fit.
+struct sessions_key_press;
+bool sessions_menu_open(struct sessions_core *core, const struct sessions_key_press *press, str title,
+                        struct sessions_menu_place x, struct sessions_menu_place y, struct sessions_menu_entry *entries,
+                        size_t count);
 
 // A menu's answer as compiled code: the entry picked (has false for none) and its key.
 typedef void sessions_menu_answer(struct sessions_core *core, bool has, size_t entry, platform_key_code key);

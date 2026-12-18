@@ -472,15 +472,6 @@ static void menu_reapply_styles(const struct sessions_core *core, uint32_t clien
     sessions_format_tree_drop(&ft);
 }
 
-// A copy of an origin, from a.
-static void menu_origin_clone(struct allocator *a, const struct sessions_origin *from, struct sessions_origin *to) {
-    *to = *from;
-    to->hook = sessions_hook_facts_clone(a, from->hook);
-    if (from->has_file) {
-        buf_init(&to->file, a);
-        buf_put(&to->file, buf_str(&from->file));
-    }
-}
 
 // Runs the pick (menu_key_cb's chosen): whether the menu closes.
 static bool menu_chosen(struct sessions_core *core, uint32_t client, struct sessions_menu_data *md) {
@@ -498,16 +489,13 @@ static bool menu_chosen(struct sessions_core *core, uint32_t client, struct sess
         return true;
     }
     if (item->has_action) {
-        struct sessions_origin origin = {0};
-        if (md->has_origin) {
-            menu_origin_clone(core->a, &md->origin, &origin);
-        }
-        struct sessions_actions actions;
-        sessions_actions_init(&actions);
+        // A built-in menu's entry is a call, made now; a person's menu's typed action runs on the
+        // client's queue.
         struct sessions_action action;
         sessions_action_clone(core->a, &action, &item->action);
-        sessions_actions_push(core->a, &actions, action);
-        sessions_queue_run_actions(core, &client, &origin, &actions);
+        const struct sessions_found *current = md->has_origin ? &md->origin.current : nullptr;
+        const struct sessions_key_event *event = md->has_origin && md->origin.has_event ? &md->origin.event : nullptr;
+        sessions_action_run_now(core, &client, current, event, &action);
     }
     return true;
 }
@@ -951,58 +939,38 @@ static void menu_build(struct allocator *a, str title, struct sessions_menu_entr
     }
 }
 
-enum sessions_cmd_result sessions_menu_open(struct sessions_core *core, const struct sessions_item *item, str title,
-                                            struct sessions_menu_place x, struct sessions_menu_place y,
-                                            struct sessions_menu_entry *entries, size_t count) {
-    uint32_t client;
-    if (item->has_target_client) {
-        client = item->target_client;
-    } else if (item->has_client) {
-        client = item->client;
-    } else {
+bool sessions_menu_open(struct sessions_core *core, const struct sessions_key_press *press, str title,
+                       struct sessions_menu_place x, struct sessions_menu_place y, struct sessions_menu_entry *entries,
+                       size_t count) {
+    const struct sessions_client *cl = press->has_client ? sessions_core_client(core, press->client) : nullptr;
+    if (cl == nullptr || cl->overlay != nullptr) {
         menu_entries_drop(core->a, entries, count);
-        return SESSIONS_CMD_ERROR;
+        return false;
     }
-    const struct sessions_client *cl = sessions_core_client(core, client);
-    if (cl == nullptr) {
-        menu_entries_drop(core->a, entries, count);
-        return SESSIONS_CMD_ERROR;
-    }
-    if (cl->overlay != nullptr) {
-        menu_entries_drop(core->a, entries, count);
-        return SESSIONS_CMD_NORMAL;
-    }
+    uint32_t client = press->client;
     struct sessions_menu menu;
     menu_build(core->a, title, entries, count, cl->tty->sx, &menu);
     if (menu.count == 0) {
         sessions_menu_drop(&menu);
-        return SESSIONS_CMD_NORMAL;
+        return false;
     }
 
-    const struct sessions_mouse *mouse = item->has_event && item->event.has_mouse ? &item->event.mouse : nullptr;
-    const struct sessions_found *target = &item->target;
+    const struct sessions_mouse *mouse = press->has_event && press->event.has_mouse ? &press->event.mouse : nullptr;
+    const struct sessions_found *target = &press->current;
     const uint32_t *tab_index = target->has_idx ? &target->idx : target->has_tab_index ? &target->tab_index : nullptr;
-    const uint32_t *pane = target->has_pane ? &target->pane : item->current.has_pane ? &item->current.pane : nullptr;
+    const uint32_t *pane = target->has_pane ? &target->pane : nullptr;
     uint32_t px;
     uint32_t py;
     if (!sessions_menu_position(core, client, pane, tab_index, mouse, x, y, menu.width + 4, (uint32_t)menu.count + 2,
                                 &px, &py)) {
         sessions_menu_drop(&menu);
-        return SESSIONS_CMD_NORMAL;
+        return false;
     }
 
     uint32_t flags = mouse != nullptr && mouse->valid ? 0 : SESSIONS_MENU_NOMOUSE;
-    struct sessions_origin origin;
-    sessions_item_origin(item, &origin);
-    if (target->has_session) {
-        origin.current = *target;
-    }
-    uint64_t id = item->id;
-    if (sessions_menu_display(core, client, &menu, flags, 0, &id, px, py, VT_BOX_LINES_DEFAULT, nullptr,
-                              &origin, nullptr, nullptr, nullptr)) {
-        return SESSIONS_CMD_WAIT;
-    }
-    return SESSIONS_CMD_NORMAL;
+    struct sessions_origin origin = {.current = *target, .has_event = press->has_event, .event = press->event};
+    return sessions_menu_display(core, client, &menu, flags, 0, nullptr, px, py, VT_BOX_LINES_DEFAULT, nullptr,
+                                 &origin, nullptr, nullptr, nullptr);
 }
 
 // A menu centred on a client whose answer goes to cb.
@@ -1107,13 +1075,9 @@ static void menu_show_choice(struct sessions_core *core, uint32_t client, void *
     if (line >= ans->count || !ans->lines[line].has_action) {
         return;
     }
-    struct sessions_origin origin = {0};
-    struct sessions_actions actions;
-    sessions_actions_init(&actions);
     struct sessions_action action;
     sessions_action_clone(core->a, &action, &ans->lines[line].action);
-    sessions_actions_push(core->a, &actions, action);
-    sessions_queue_run_actions(core, &client, &origin, &actions);
+    sessions_action_run_now(core, &client, nullptr, nullptr, &action);
 }
 
 static void menu_show_answer_drop(struct allocator *a, void *data) {

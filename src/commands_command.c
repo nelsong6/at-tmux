@@ -309,6 +309,9 @@ void sessions_commands_action_name(const struct sessions_action *action, struct 
     case SESSIONS_ACTION_HANDLER:
         buf_put(out, str_from(action->handler));
         break;
+    case SESSIONS_ACTION_CALL:
+        buf_put(out, str_from(action->call_name));
+        break;
     case SESSIONS_ACTION_SEQUENCE:
         if (action->sequence.len != 0) {
             sessions_commands_action_name(&action->sequence.items[0], out);

@@ -5,6 +5,7 @@
 #define SESSIONS_SESSION_H
 
 #include "base.h"
+#include "language.h"
 
 #include "sessions/ids.h"
 #include "vt/map.h"
@@ -173,5 +174,20 @@ void sessions_winlink_clear_flags(struct sessions_core *core, uint32_t session, 
 // free, or false. idx nullptr is none.
 bool sessions_winlink_shuffle_up(struct sessions_core *core, uint32_t session, const uint32_t *idx, bool before,
                                  uint32_t *out);
+
+// A new session (session new's work, by a call): named name, its first tab named tab_name (nullptr: by its program)
+// running program (nullptr: the default) natively or on a terminal; the client who asks (nullptr for none) goes to it
+// unless detached or it isn't on a session. Its id into *session; failed with why for a name that isn't valid or is
+// taken.
+struct sessions_session_new_how {
+    const uint32_t *client;
+    str name;
+    const str *tab_name;
+    const struct lang_program *program;
+    bool detached;
+    bool native;
+};
+STATUS enum status sessions_session_new(struct sessions_core *core, const struct sessions_session_new_how *how,
+                                        uint32_t *session, struct error *err);
 
 #endif

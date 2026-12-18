@@ -16,6 +16,13 @@ struct sessions_core;
 struct sessions_item;
 struct sessions_found;
 struct sessions_action;
+struct sessions_key_press;
+struct sessions_key_event;
+
+// A function the world calls to do something (kb ix-is-functions-commands-only-in-the-shell): a key's,
+// a menu pick's, a prompt's answer. press says who it is for (the client, the key, where); data is
+// what it was given.
+typedef void sessions_call_fn(struct sessions_core *core, const struct sessions_key_press *press, const void *data);
 
 // Actions in order: a command option's value (a hook's), a sequence's members.
 struct sessions_actions {
@@ -29,6 +36,8 @@ enum sessions_action_kind {
     SESSIONS_ACTION_HANDLER,
     // Several, in order, as one (a menu entry that leaves copy mode and types a word).
     SESSIONS_ACTION_SEQUENCE,
+    // A function with what it was given, called directly: a built-in menu's entry.
+    SESSIONS_ACTION_CALL,
 };
 
 struct sessions_action {
@@ -39,12 +48,26 @@ struct sessions_action {
     const char *handler;
     // SESSIONS_ACTION_SEQUENCE.
     struct sessions_actions sequence;
+    // SESSIONS_ACTION_CALL: the function, its name for a listing (static), and its data, owned bytes
+    // copied whole (so nothing in them points anywhere).
+    sessions_call_fn *call;
+    const char *call_name;
+    void *call_data;
+    size_t call_size;
 };
 
 // An action running a request (taken: the action owns it), a handler, or an empty sequence.
 struct sessions_action sessions_action_request(struct lang_request *request);
 struct sessions_action sessions_action_handler(const char *name);
 struct sessions_action sessions_action_sequence(void);
+// An action calling fn with a copy of data's size bytes (none for 0), named name in a listing.
+struct sessions_action sessions_action_call(struct allocator *a, const char *name, sessions_call_fn *fn,
+                                            const void *data, size_t size);
+// Runs an action (taken) now, for client (nullptr for none) at current with event (nullptr for none):
+// a call, and a handler that is a function, are called; a sequence's each in order; anything else (a
+// request a person bound) runs on the client's queue with that state.
+void sessions_action_run_now(struct sessions_core *core, const uint32_t *client, const struct sessions_found *current,
+                             const struct sessions_key_event *event, struct sessions_action *action);
 // A copy of a request, from a: through its encoding, which the language keeps whole.
 struct lang_request *sessions_request_clone(struct allocator *a, const struct lang_request *from);
 // A deep copy, from a.

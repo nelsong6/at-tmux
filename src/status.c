@@ -1060,85 +1060,64 @@ enum sessions_cmd_result sessions_status_confirm(struct sessions_core *core, con
     return SESSIONS_CMD_NORMAL;
 }
 
+// A prompt asked by a call: who it is for, and the function each answer calls.
 struct status_ask {
-    struct sessions_origin origin;
+    struct sessions_key_press press;
     bool incremental;
     sessions_prompt_answered *answered;
 };
 
 static void status_ask_drop(struct allocator *a, void *data) {
     struct status_ask *ask = data;
-    sessions_origin_drop(a, &ask->origin);
     ALLOC_DROP(a, ask, 1);
 }
 
-// A prompt-answer item's data: the answer and its code.
-struct status_answer {
-    struct buf text;
-    sessions_prompt_answered *answered;
-};
-
-static void status_answer_drop(struct allocator *a, void *data) {
-    struct status_answer *an = data;
-    buf_drop(&an->text);
-    ALLOC_DROP(a, an, 1);
-}
-
-static enum sessions_cmd_result status_answer_run(struct sessions_core *core, struct sessions_item *item, void *data) {
-    struct status_answer *an = data;
-    struct sessions_actions actions;
-    sessions_actions_init(&actions);
-    an->answered(core, item, buf_str(&an->text), &actions);
-    sessions_queue_insert_actions_after(core, item, &actions);
-    return SESSIONS_CMD_NORMAL;
-}
-
+// An answer calls its function now (kb ix-is-functions-commands-only-in-the-shell).
 static enum sessions_prompt_next status_ask_input(struct sessions_core *core, uint32_t client, void *data,
                                                   const str *text, bool done, struct buf *next_prompt,
                                                   struct buf *next_input) {
+    (void)client;
     (void)next_prompt;
     (void)next_input;
-    struct status_ask *ask = data;
+    const struct status_ask *ask = data;
     if (text == nullptr) {
         return SESSIONS_PROMPT_NEXT_CLOSE;
     }
     if (done && ask->incremental) {
         return SESSIONS_PROMPT_NEXT_CLOSE;
     }
-    struct status_answer *an = ALLOC_ZEROED(core->a, struct status_answer, 1);
-    buf_init(&an->text, core->a);
-    buf_put(&an->text, *text);
-    an->answered = ask->answered;
-    struct sessions_item *run =
-        sessions_item_callback_new(core, "prompt-answer", status_answer_run, an, status_answer_drop);
-    struct sessions_origin origin;
-    status_origin_clone(core->a, &ask->origin, &origin);
-    sessions_queue_append_with(core, &client, &client, &origin, &run, 1);
+    // Copied, since what the answer does may close the prompt and free ask.
+    struct sessions_key_press press = ask->press;
+    sessions_prompt_answered *answered = ask->answered;
+    struct buf answer;
+    buf_init(&answer, core->a);
+    buf_put(&answer, *text);
+    answered(core, &press, buf_str(&answer));
+    buf_drop(&answer);
     return done ? SESSIONS_PROMPT_NEXT_CLOSE : SESSIONS_PROMPT_NEXT_KEEP;
 }
 
-enum sessions_cmd_result sessions_status_ask(struct sessions_core *core, const struct sessions_item *item, str prompt,
-                                             str initial, str kind_name, struct sessions_prompt_ask how,
-                                             sessions_prompt_answered *answered) {
-    uint32_t client;
-    if (!status_asking_client(item, &client)) {
-        return SESSIONS_CMD_ERROR;
+bool sessions_status_ask(struct sessions_core *core, const struct sessions_key_press *press, str prompt, str initial,
+                         str kind_name, struct sessions_prompt_ask how, sessions_prompt_answered *answered) {
+    if (!press->has_client || sessions_core_client(core, press->client) == nullptr) {
+        return false;
     }
+    uint32_t client = press->client;
     enum sessions_prompt_kind kind;
     if (!sessions_prompt_kind_from_name(kind_name, &kind)) {
-        return SESSIONS_CMD_ERROR;
+        return false;
     }
     // A prompt already showing keeps the client (cmd_command_prompt_exec).
     if (sessions_status_prompt_active(core, client)) {
-        return SESSIONS_CMD_NORMAL;
+        return false;
     }
     struct status_ask *ask = ALLOC_ZEROED(core->a, struct status_ask, 1);
-    status_origin_of(item, &ask->origin);
+    ask->press = *press;
     ask->incremental = how.incremental;
     ask->answered = answered;
     uint32_t flags = (how.one_key ? SESSIONS_PROMPT_SINGLE : 0) | (how.numeric ? SESSIONS_PROMPT_NUMERIC : 0) |
                      (how.incremental ? SESSIONS_PROMPT_INCREMENTAL : 0);
-    struct sessions_found target = ask->origin.current;
+    struct sessions_found target = press->current;
     // command-prompt puts a space after a prompt it is given (cmd_command_prompt_exec).
     struct buf text;
     buf_init(&text, core->a);
@@ -1146,7 +1125,7 @@ enum sessions_cmd_result sessions_status_ask(struct sessions_core *core, const s
     sessions_status_prompt_set(core, client, &target, buf_str(&text), initial, flags, kind, status_ask_input, ask,
                                status_ask_drop);
     buf_drop(&text);
-    return SESSIONS_CMD_NORMAL;
+    return true;
 }
 
 uint32_t sessions_status_prompt_cursor(const struct sessions_core *core, uint32_t client) {

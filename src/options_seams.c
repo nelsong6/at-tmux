@@ -58,6 +58,9 @@ void sessions_options_commands_to_text(struct buf *out, const struct sessions_ac
         case SESSIONS_ACTION_HANDLER:
             buf_put(out, str_from(action->handler));
             break;
+        case SESSIONS_ACTION_CALL:
+            buf_put(out, str_from(action->call_name));
+            break;
         case SESSIONS_ACTION_SEQUENCE:
             sessions_options_commands_to_text(out, &action->sequence);
             break;

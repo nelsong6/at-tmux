@@ -4,6 +4,7 @@
 #define SESSIONS_TAB_H
 
 #include "base.h"
+#include "language.h"
 
 #include "sessions/ids.h"
 #include "vt/image_kitty.h"
@@ -213,5 +214,44 @@ STATUS enum status sessions_tab_swap_places(struct sessions_core *core, uint32_t
 // The session's current tab trades places with the one before or after it, wrapping, and stays
 // current (Ctrl+Shift+PgUp and PgDn).
 void sessions_tab_shift(struct sessions_core *core, uint32_t session, bool forward, const uint32_t *client);
+
+// --- What a menu pick or a prompt's answer calls, and the command for it too
+
+// A new tab (tab new's work): in session, right after the tab at index after (nullptr: at the next free index), named
+// name (nullptr: by its program), running program (nullptr: the default) natively or on a terminal, with options set
+// on it (nullptr for none: a pane's or tab's, by name), in front unless detached. client is who asks, tc the client
+// it is sized for (either nullptr for none); command names it in the log (nullptr: tab new).
+struct sessions_tab_new_how {
+    const uint32_t *client;
+    const uint32_t *tc;
+    const char *command;
+    uint32_t session;
+    const uint32_t *after;
+    const str *name;
+    const struct lang_program *program;
+    const struct lang_pairs *options;
+    bool detached;
+    bool native;
+    bool kill_existing;
+    bool shell_fallback;
+};
+// Its tab into *tab; failed with why.
+STATUS enum status sessions_tab_new(struct sessions_core *core, const struct sessions_tab_new_how *how, uint32_t *tab,
+                                    struct error *err);
+// The tab at session's idx reduced to its first pane and started again (tab respawn's work): program nullptr runs its
+// own words again; kill ends what runs there first. client is who asks (nullptr for none).
+STATUS enum status sessions_tab_respawn(struct sessions_core *core, const uint32_t *client, uint32_t session,
+                                        uint32_t idx, const struct lang_program *program, bool kill, bool native,
+                                        struct error *err);
+// A tab given a name of its own, which its program no longer changes (tab rename's work).
+void sessions_tab_rename(struct sessions_core *core, uint32_t tab, str name);
+// The session's tabs numbered again from base-index (tab move -r's work).
+void sessions_tab_renumber(struct sessions_core *core, uint32_t session);
+// The tab at from's idx goes to session to, at its next free index (tab move's work).
+STATUS enum status sessions_tab_move_to_session(struct sessions_core *core, uint32_t from, uint32_t idx, uint32_t to,
+                                                struct error *err);
+// The tab at session's idx goes to the front or the back of the session, which is numbered again.
+STATUS enum status sessions_tab_to_end(struct sessions_core *core, uint32_t session, uint32_t idx, bool front,
+                                       struct error *err);
 
 #endif

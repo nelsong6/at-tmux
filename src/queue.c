@@ -293,6 +293,33 @@ bool sessions_item_client(const struct sessions_item *item, uint32_t *client) {
     return item->has_client;
 }
 
+// A call in a list of actions run in order (a sequence a person's binding holds): called in its turn,
+// with the item's state.
+static enum sessions_cmd_result queue_call_run(struct sessions_core *core, struct sessions_item *item, void *data) {
+    const struct sessions_action *call = data;
+    struct sessions_key_press press = {.has_client = item->has_client, .client = item->client, .current = item->current};
+    if (item->has_event) {
+        press.has_event = true;
+        press.event = item->event;
+    }
+    call->call(core, &press, call->call_data);
+    return SESSIONS_CMD_NORMAL;
+}
+
+static void queue_call_drop(struct allocator *a, void *data) {
+    struct sessions_action *call = data;
+    sessions_action_drop(a, call);
+    ALLOC_DROP(a, call, 1);
+}
+
+// The call (taken) as an item.
+static struct sessions_item *queue_call_item(struct sessions_core *core, struct sessions_action *action) {
+    struct sessions_action *call = ALLOC(core->a, struct sessions_action, 1);
+    *call = *action;
+    *action = sessions_action_handler("");
+    return sessions_item_callback_new(core, "call", queue_call_run, call, queue_call_drop);
+}
+
 // The items an action runs (taken): one, or a sequence's each in order, appended to items.
 static void items_of_action(struct sessions_core *core, struct sessions_action *action, struct sessions_item ***items,
                             size_t *count, size_t *cap) {
@@ -304,6 +331,7 @@ static void items_of_action(struct sessions_core *core, struct sessions_action *
         return;
     case SESSIONS_ACTION_REQUEST:
     case SESSIONS_ACTION_HANDLER:
+    case SESSIONS_ACTION_CALL:
         break;
     }
     if (*count == *cap) {
@@ -314,6 +342,8 @@ static void items_of_action(struct sessions_core *core, struct sessions_action *
     if (action->kind == SESSIONS_ACTION_REQUEST) {
         (*items)[(*count)++] = sessions_item_command(core, action->request);
         action->request = nullptr;
+    } else if (action->kind == SESSIONS_ACTION_CALL) {
+        (*items)[(*count)++] = queue_call_item(core, action);
     } else {
         (*items)[(*count)++] = sessions_item_handler(core, action->handler);
     }
