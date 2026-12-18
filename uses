@@ -11,3 +11,5 @@ ix/shell
 ix/atuin
 ix/tui
 pcre2
+# The world's pipes are its door (doors.h), which the build makes from ix/decl's declaration.
+ix/decl
