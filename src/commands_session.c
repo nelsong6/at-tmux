@@ -655,6 +655,7 @@ STATUS enum status sessions_session_new(struct sessions_core *core, const struct
         .width = how->width != nullptr ? *how->width : STR(""),
         .has_height = how->height != nullptr,
         .height = how->height != nullptr ? *how->height : STR(""),
+        .hidden = how->hidden,
     };
     struct session_cmd_new n = {.r = &r, .has_c = how->client != nullptr, .c = how->client != nullptr ? *how->client : 0};
     buf_init(&n.newname, core->a);
@@ -666,7 +667,23 @@ STATUS enum status sessions_session_new(struct sessions_core *core, const struct
     const struct sessions_client *cl = session_cmd_client(core, n.has_c, n.c);
     bool detached = how->detached || cl == nullptr || !cl->has_session;
     n.has_newname = sessions_session_check_name(how->name, &n.newname);
-    if (!n.has_newname) {
+    // -t: the group of that session, as session_cmd_new_group finds it for a session found.
+    if (how->group_with != nullptr && sessions_core_session(core, *how->group_with) != nullptr) {
+        n.has_group = true;
+        n.has_groupwith = true;
+        n.groupwith = *how->group_with;
+        buf_put(&n.group, buf_str(&sessions_core_session(core, n.groupwith)->name));
+        str group;
+        n.has_sg = sessions_session_group_contains(core, n.groupwith, &group);
+        if (n.has_sg) {
+            buf_put(&n.sg, group);
+        }
+        n.has_prefix = true;
+        buf_put(&n.prefix, n.has_sg ? buf_str(&n.sg) : buf_str(&n.group));
+    }
+    if (how->group_with != nullptr && !n.has_group) {
+        error_set(err, "no session to group with");
+    } else if (!n.has_newname) {
         error_set(err, "invalid session: %.*s", (int)how->name.len, how->name.ptr);
     } else if (sessions_session_find(core, buf_str(&n.newname), &(uint32_t){0})) {
         error_set(err, "duplicate session: %.*s", (int)n.newname.len, n.newname.ptr);

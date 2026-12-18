@@ -856,6 +856,9 @@ void sessions_sound_job_ended(struct sessions_core *core, uint32_t job);
 // cmd_play_sound_exec.
 enum sessions_cmd_result sessions_commands_sound_play(struct sessions_core *core, struct sessions_item *item,
                                                       const struct lang_sound_play *r);
+// The same for a call (calls_pane.h), with no item: a reason is kept as it is, and the sound not played.
+STATUS enum status sessions_sound_play_for(struct sessions_core *core, bool has_tab, uint32_t tab, str path, const str *reason,
+                                           struct error *err);
 
 extern const struct sessions_command_entry sessions_cmd_sound_play;
 

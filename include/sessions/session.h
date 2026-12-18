@@ -188,6 +188,9 @@ struct sessions_session_new_how {
     bool native;
     const str *width;
     const str *height;
+    // A session it joins the group of (session new -t; nullptr: none), and whether no list shows it (-H).
+    const uint32_t *group_with;
+    bool hidden;
 };
 STATUS enum status sessions_session_new(struct sessions_core *core, const struct sessions_session_new_how *how,
                                         uint32_t *session, struct error *err);

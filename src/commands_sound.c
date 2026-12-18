@@ -205,6 +205,39 @@ enum sessions_cmd_result sessions_commands_sound_play(struct sessions_core *core
     return result;
 }
 
+enum status sessions_sound_play_for(struct sessions_core *core, bool has_tab, uint32_t tab, str path, const str *reason,
+                                   struct error *err) {
+    struct buf why;
+    buf_init(&why, core->a);
+    bool play = reason == nullptr && sessions_sound_decide(core, nullptr, nullptr, has_tab, tab,
+                                                           sessions_session_tab_seen, &why);
+    if (reason != nullptr) {
+        buf_put(&why, *reason);
+    }
+    if (!play) {
+        str w = buf_str(&why);
+        sound_record(core, has_tab, tab, path, &w);
+        buf_drop(&why);
+        return status_ok;
+    }
+    buf_drop(&why);
+    if (!sound_readable(path)) {
+        error_set(err, "can't read %.*s", (int)path.len, path.ptr);
+        return status_failed;
+    }
+    struct buf cause;
+    buf_init(&cause, core->a);
+    enum status st = status_ok;
+    if (sound_start(core, path, &cause)) {
+        sound_record(core, has_tab, tab, path, nullptr);
+    } else {
+        error_set(err, "%.*s", (int)cause.len, cause.ptr);
+        st = status_failed;
+    }
+    buf_drop(&cause);
+    return st;
+}
+
 static enum sessions_cmd_result sound_cmd_play(struct sessions_core *core, struct sessions_item *item) {
     const struct lang_sound_play *r = lang_request_get_sound_play(item->request);
     if (r == nullptr) {

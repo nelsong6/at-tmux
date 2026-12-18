@@ -55,13 +55,14 @@ struct sessions_call_option_at {
     bool global;
     const struct lang_target *target;
 };
-// The option's own value there as text (an array's items, space between), appended to out; *set says whether it has
+// The option's own value there as text (an array's items, space between; name[i] one item), appended to out; *set says whether it has
 // one of its own there (inherited: or from where it comes from). A target that names nothing is not_found.
 STATUS enum status sessions_call_option(struct sessions_door_line *line, const struct sessions_call_option_at *at,
                                         str name, bool inherited, struct buf *out, bool *set,
                                         struct sessions_call_error *err);
-// Sets it there from text, as `option set` reads it (a user option, @..., is text as it is); value nullptr unsets
-// it (a table option goes back to its default). Who follows options is told, as after `option set`.
+// Sets it there from text, as `option set` reads it (a user option, @..., is text as it is; an array's item is
+// name[i]); value nullptr unsets it (a table option goes back to its default). Who follows options is told, as after
+// `option set`.
 STATUS enum status sessions_call_option_set(struct sessions_door_line *line, const struct sessions_call_option_at *at,
                                             str name, const str *value, struct sessions_call_error *err);
 // Each of an option set's sets in turn, told as one change: options[i] as sessions_call_option_set takes them, from a

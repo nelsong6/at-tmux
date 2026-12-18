@@ -376,14 +376,24 @@ static void option_work(struct sessions_core *core, void *data) {
     if (!options_place(core, c->at, &place, &c->done)) {
         return;
     }
+    str name = c->name;
+    bool has_idx = false;
+    uint32_t idx = 0;
+    if (!sessions_options_parse(c->name, &name, &has_idx, &idx)) {
+        calls_failf(&c->done, sessions_call_failed, "invalid option: %.*s", (int)c->name.len, c->name.ptr);
+        return;
+    }
     const struct sessions_options *oo = sessions_options_at(core, place);
-    const struct sessions_option_item *o = oo == nullptr ? nullptr : sessions_options_get_only(oo, c->name);
+    const struct sessions_option_item *o = oo == nullptr ? nullptr : sessions_options_get_only(oo, name);
     if (o == nullptr && c->inherited) {
-        o = sessions_options_get_item(core, place, c->name, nullptr);
+        o = sessions_options_get_item(core, place, name, nullptr);
+    }
+    if (o != nullptr && has_idx && sessions_options_array_get(o, idx) == nullptr) {
+        o = nullptr;
     }
     if (o != nullptr) {
         c->set = true;
-        sessions_options_to_string(c->out, o, nullptr, false);
+        sessions_options_to_string(c->out, o, has_idx ? &idx : nullptr, false);
     }
 }
 
@@ -397,11 +407,19 @@ enum status sessions_call_option(struct sessions_door_line *line, const struct s
     return s;
 }
 
-// One set, or unset (value nullptr), as option set does it with no flags but -u.
+// One set, or unset (value nullptr), as option set does it with no flags but -u; name may be an array's item,
+// name[i].
 static void option_set_one(struct sessions_core *core, struct calls_done *d, const struct sessions_call_option_at *at,
-                           str name, const str *value) {
+                           str full, const str *value) {
     struct sessions_place place;
     if (!options_place(core, at, &place, d)) {
+        return;
+    }
+    str name = full;
+    bool has_idx = false;
+    uint32_t idx = 0;
+    if (!sessions_options_parse(full, &name, &has_idx, &idx)) {
+        calls_failf(d, sessions_call_failed, "invalid option: %.*s", (int)full.len, full.ptr);
         return;
     }
     bool user = str_starts_with(name, STR("@"));
@@ -410,27 +428,38 @@ static void option_set_one(struct sessions_core *core, struct calls_done *d, con
         calls_failf(d, sessions_call_failed, "invalid option: %.*s", (int)name.len, name.ptr);
         return;
     }
+    const struct sessions_option_item *parent = user ? nullptr : sessions_options_get_item(core, place, name, nullptr);
+    bool array = parent != nullptr && sessions_option_item_is_array(parent);
+    if (has_idx && !array) {
+        calls_failf(d, sessions_call_failed, "not an array: %.*s", (int)full.len, full.ptr);
+        return;
+    }
+    if (array && !has_idx && value != nullptr) {
+        calls_failf(d, sessions_call_failed, "%.*s is an array: a call sets one item of it, %.*s[i]", (int)name.len,
+                    name.ptr, (int)name.len, name.ptr);
+        return;
+    }
     const struct sessions_options *oo = sessions_options_at(core, place);
     bool held = oo != nullptr && sessions_options_get_only(oo, name) != nullptr;
     struct error why;
     if (value == nullptr) {
-        if (held && sessions_options_remove_or_default(core, place, name, nullptr, &why) != status_ok) {
+        if (held && sessions_options_remove_or_default(core, place, name, has_idx ? &idx : nullptr, &why) != status_ok) {
             calls_fail(d, sessions_call_failed, error_text(&why));
             return;
         }
     } else if (user) {
         sessions_options_set_string(core, place, name, false, *value);
-    } else {
-        const struct sessions_option_item *parent = sessions_options_get_item(core, place, name, nullptr);
-        if (parent != nullptr && sessions_option_item_is_array(parent)) {
-            calls_failf(d, sessions_call_failed, "%.*s is an array: a person sets it, by typing it", (int)name.len,
-                        name.ptr);
-            return;
+    } else if (has_idx) {
+        if (!held) {
+            sessions_options_empty(core, place, entry);
         }
-        if (sessions_options_from_string(core, place, entry, name, value, false, &why) != status_ok) {
+        if (sessions_options_array_set(core, place, name, idx, value, false, &why) != status_ok) {
             calls_fail(d, sessions_call_failed, error_text(&why));
             return;
         }
+    } else if (sessions_options_from_string(core, place, entry, name, value, false, &why) != status_ok) {
+        calls_fail(d, sessions_call_failed, error_text(&why));
+        return;
     }
     sessions_options_push_changes(core, name);
 }
