@@ -616,6 +616,13 @@ bool sessions_outside_role_of_words(const str *words, size_t count, struct buf *
 // Whether target is a link (a scheme of two or more letters, digits, +, - or . before a colon),
 // not a file: a drive letter's one isn't.
 bool sessions_outside_is_link(str target);
+// A file, folder or link handed to the OS with its arguments, started in dir (outside open's work), never the world's
+// own file; failed with why. On any thread: it asks nothing of the core.
+STATUS enum status sessions_outside_open(str target, const str *args, size_t count, str dir, struct error *err);
+// The world's processes which says (role processes' work: by pid, holder, pane, only the running), each appended to
+// out as a record made from a. On the core's thread. Only on Windows so far: elsewhere none.
+void sessions_outside_processes(struct sessions_core *core, struct allocator *a, const struct lang_role_processes *which,
+                                struct lang_processes *out);
 
 extern const struct sessions_command_entry sessions_cmd_role_processes;
 extern const struct sessions_command_entry sessions_cmd_role_usage;

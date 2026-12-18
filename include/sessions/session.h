@@ -191,6 +191,9 @@ struct sessions_session_new_how {
 };
 STATUS enum status sessions_session_new(struct sessions_core *core, const struct sessions_session_new_how *how,
                                         uint32_t *session, struct error *err);
+// The system session made whole, its windows each a tab of it (session system's work, the registry's system_session):
+// nothing when it is there. Failed with why, and when the world has none.
+STATUS enum status sessions_session_system(struct sessions_core *core, struct error *err);
 // The session named name from now on (session rename's work); failed with why for a name that isn't valid or is
 // another session's.
 STATUS enum status sessions_session_rename(struct sessions_core *core, uint32_t session, str name, struct error *err);

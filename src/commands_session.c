@@ -37,6 +37,7 @@
 #include "sessions/objects.h"
 #include "sessions/options.h"
 #include "sessions/proto.h"
+#include "sessions/registry.h"
 #include "sessions/resize.h"
 #include "sessions/restore.h"
 #include "sessions/server.h"
@@ -630,6 +631,14 @@ static enum sessions_cmd_result session_cmd_new(struct sessions_core *core, stru
 done:
     session_cmd_new_drop(&n);
     return result;
+}
+
+enum status sessions_session_system(struct sessions_core *core, struct error *err) {
+    if (core->registry->system_session == nullptr) {
+        error_set(err, "this world has no system session");
+        return status_failed;
+    }
+    return core->registry->system_session(core, err);
 }
 
 STATUS enum status sessions_session_new(struct sessions_core *core, const struct sessions_session_new_how *how,

@@ -27,8 +27,25 @@ struct sessions_door_line *sessions_door_line(struct sessions_core *core, struct
 // caller's. A call still in the inbox at the door's close is run then, the core still whole.
 bool sessions_door_line_call(struct sessions_door_line *line, void (*call)(struct sessions_core *core, void *data),
                              void *data);
+// On an app's thread, never the loop's: call(core, data) is run on the loop after what was posted before it, and this
+// returns once it has run, so what it wrote into data is the caller's to read (kb
+// ix-is-functions-commands-only-in-the-shell: an app inside ix calls the core; it doesn't ask it in a request). The
+// core never waits on an app (ix.md §9): here the app waits on the core, as it waited for a World's answer. False once
+// the core's door has closed: then call isn't run. A call still in the inbox at the door's close is run then.
+bool sessions_door_line_run(struct sessions_door_line *line, void (*call)(struct sessions_core *core, void *data),
+                            void *data);
 // On any thread.
 void sessions_door_line_free(struct sessions_door_line *line);
+
+// The line this thread calls the core through: set by ix.exe's entry as it starts an app's thread, beside its World
+// (lang_world_set_current), and by an app on a thread of its own it hands work to; nullptr clears it. The thread
+// keeps no reference: whoever sets it clears it before the line is freed.
+void sessions_core_line_set_current(struct sessions_door_line *line);
+// nullptr on a thread no app runs on.
+struct sessions_door_line *sessions_core_line_current(void);
+// call(core, data) run on the core's thread through this thread's line, waited for (sessions_door_line_run). False
+// when the thread has no line (it isn't an app's of this ix) or the core's door has closed: then call isn't run.
+bool sessions_core_run(void (*call)(struct sessions_core *core, void *data), void *data);
 // The core's end: the door closes (every app's waiting call ends, and nothing more is posted), and
 // what is still in the inbox is freed (a call is run). sessions_core_drop calls it first.
 void sessions_door_finish(struct sessions_core *core);

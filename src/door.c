@@ -62,6 +62,48 @@ bool sessions_door_line_call(struct sessions_door_line *line, void (*call)(struc
     return true;
 }
 
+// A call an app waits for: what to run, and where to say it has.
+struct door_waited {
+    void (*call)(struct sessions_core *core, void *data);
+    void *data;
+    struct platform_queue *done; // a byte once call has run
+};
+
+// On the loop: the call, then the app told.
+static void door_run_waited(struct sessions_core *core, void *data) {
+    struct door_waited *w = data;
+    w->call(core, w->data);
+    uint8_t ran = 1;
+    (void)platform_queue_send(w->done, &ran);
+}
+
+bool sessions_door_line_run(struct sessions_door_line *line, void (*call)(struct sessions_core *core, void *data),
+                            void *data) {
+    struct door_waited w = {.call = call, .data = data, .done = platform_queue_new(line->a, 1)};
+    bool posted = sessions_door_line_call(line, door_run_waited, &w);
+    if (posted) {
+        // Posted, it is run: on a pass of the loop, or as the door closes (sessions_door_finish).
+        uint8_t ran;
+        (void)platform_queue_recv(w.done, &ran);
+    }
+    platform_queue_unref(w.done);
+    return posted;
+}
+
+static thread_local struct sessions_door_line *door_current_line;
+
+void sessions_core_line_set_current(struct sessions_door_line *line) {
+    door_current_line = line;
+}
+
+struct sessions_door_line *sessions_core_line_current(void) {
+    return door_current_line;
+}
+
+bool sessions_core_run(void (*call)(struct sessions_core *core, void *data), void *data) {
+    return door_current_line != nullptr && sessions_door_line_run(door_current_line, call, data);
+}
+
 void sessions_door_line_free(struct sessions_door_line *line) {
     if (line == nullptr) {
         return;

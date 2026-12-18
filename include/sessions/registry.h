@@ -193,6 +193,9 @@ struct sessions_registry {
     // started as a move's new build, with the --upgrade value (the move's two pipes, "<state>,<ack>"),
     // and listens on the socket a part took over (true when one did).
     bool (*restore)(struct sessions_core *core, str upgrade);
+    // The system session made whole, by its owner's call (entry's: its windows are the app table's); nullptr: this
+    // world has none (sessions_session_system).
+    STATUS enum status (*system_session)(struct sessions_core *core, struct error *err);
     // The pieces' waits (channels, the move, roles, the window; waits.h).
     SESSIONS_REGISTRY_LIST(struct sessions_waiter) waiters;
     // What an app's World in process sends through the core's door (door.h): requests' handler,

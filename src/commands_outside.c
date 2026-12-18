@@ -148,52 +148,28 @@ static void outside_clock(int64_t ms, struct buf *out) {
 
 // ---- role processes, role usage
 
-static enum sessions_cmd_result outside_processes(struct sessions_core *core, struct sessions_item *item) {
+void sessions_outside_processes(struct sessions_core *core, struct allocator *a, const struct lang_role_processes *which,
+                                struct lang_processes *out) {
 #ifdef _WIN32
-    const struct lang_role_processes *req = lang_request_get_role_processes(item->request);
-    if (req == nullptr) {
-        return SESSIONS_CMD_ERROR;
-    }
-    struct allocator *a = core->a;
-    struct lang_processes *m = lang_new(a, &lang_processes_desc);
     struct platform_world_processes list;
-    platform_jobs_processes(a, &list);
+    platform_jobs_processes(core->a, &list);
     struct platform_outsider_starts starts;
-    platform_outsider_starts(a, &starts);
+    platform_outsider_starts(core->a, &starts);
     struct buf role;
-    struct buf line;
-    buf_init(&role, a);
-    buf_init(&line, a);
+    buf_init(&role, core->a);
     for (size_t i = 0; i < list.len; i++) {
         const struct platform_world_process *wp = &list.items[i];
-        if ((req->has_pid && req->pid != wp->pid) || (req->running && wp->ended)) {
+        if ((which->has_pid && which->pid != wp->pid) || (which->running && wp->ended)) {
             continue;
         }
         buf_clear(&role);
         uint32_t pane;
         outside_holder(core, &starts, wp->owner, &role, &pane);
-        if ((req->role.len > 0 && !str_eq(buf_str(&role), req->role)) || (req->has_pane && pane != req->pane + 1)) {
+        if ((which->role.len > 0 && !str_eq(buf_str(&role), which->role)) ||
+            (which->has_pane && pane != which->pane + 1)) {
             continue;
         }
-        buf_clear(&line);
-        buf_put(&line, role.len == 0 ? STR("-") : buf_str(&role));
-        if (pane != 0) {
-            buf_format(&line, " %%%" PRIu32, pane - 1);
-        }
-        buf_format(&line, " pid %" PRIu32 " parent %" PRIu32 " ", wp->pid, wp->parent);
-        outside_clock(wp->started, &line);
-        buf_put_byte(&line, '-');
-        if (wp->ended) {
-            outside_clock(wp->ended_at, &line);
-            buf_format(&line, " exit %" PRId64, wp->exit);
-        } else {
-            buf_put(&line, STR(" running"));
-        }
-        buf_put(&line, STR(": "));
-        buf_put(&line, wp->line.len == 0 ? buf_str(&wp->image) : buf_str(&wp->line));
-        sessions_item_print(item, buf_str(&line));
-
-        struct lang_process_record *r = lang_list_push(a, &lang_process_record_desc, &m->processes);
+        struct lang_process_record *r = lang_list_push(a, &lang_process_record_desc, &out->processes);
         r->pid = wp->pid;
         r->parent = wp->parent;
         r->image = lang_str_copy(a, buf_str(&wp->image));
@@ -207,10 +183,49 @@ static enum sessions_cmd_result outside_processes(struct sessions_core *core, st
         r->pane = pane != 0 ? pane - 1 : 0;
         r->owner = wp->owner;
     }
-    buf_drop(&line);
     buf_drop(&role);
     platform_outsider_starts_drop(&starts);
     platform_world_processes_drop(&list);
+#else
+    (void)core;
+    (void)a;
+    (void)which;
+    (void)out;
+#endif
+}
+
+static enum sessions_cmd_result outside_processes(struct sessions_core *core, struct sessions_item *item) {
+#ifdef _WIN32
+    const struct lang_role_processes *req = lang_request_get_role_processes(item->request);
+    if (req == nullptr) {
+        return SESSIONS_CMD_ERROR;
+    }
+    struct allocator *a = core->a;
+    struct lang_processes *m = lang_new(a, &lang_processes_desc);
+    sessions_outside_processes(core, a, req, m);
+    struct buf line;
+    buf_init(&line, a);
+    for (size_t i = 0; i < m->processes.len; i++) {
+        const struct lang_process_record *r = &m->processes.items[i];
+        buf_clear(&line);
+        buf_put(&line, r->role.len == 0 ? STR("-") : r->role);
+        if (r->has_pane) {
+            buf_format(&line, " %%%" PRIu32, r->pane);
+        }
+        buf_format(&line, " pid %" PRIu32 " parent %" PRIu32 " ", r->pid, r->parent);
+        outside_clock(r->started, &line);
+        buf_put_byte(&line, '-');
+        if (r->has_exit) {
+            outside_clock(r->ended, &line);
+            buf_format(&line, " exit %" PRId64, r->exit);
+        } else {
+            buf_put(&line, STR(" running"));
+        }
+        buf_put(&line, STR(": "));
+        buf_put(&line, r->command_line.len == 0 ? r->image : r->command_line);
+        sessions_item_print(item, buf_str(&line));
+    }
+    buf_drop(&line);
     struct lang_answer *answer = lang_new(a, &lang_answer_desc);
     lang_answer_set_processes(answer, m);
     sessions_item_answer(item, answer);
@@ -319,6 +334,40 @@ static bool outside_is_world(str target, str dir) {
     return is;
 }
 
+enum status sessions_outside_open(str target, const str *args, size_t count, str dir, struct error *err) {
+    if (target.len == 0) {
+        error_set(err, "nothing to open");
+        return status_failed;
+    }
+    if (!sessions_outside_is_link(target) && outside_is_world(target, dir)) {
+        error_set(err, "%.*s is the world's own file: a role is started with role start -R, never handed outside",
+                  (int)target.len, target.ptr);
+        return status_failed;
+    }
+    struct buf parameters;
+    buf_init(&parameters, alloc_heap());
+#ifdef _WIN32
+    if (count > 0) {
+        platform_quote_args(args, count, &parameters);
+    }
+#else
+    for (size_t i = 0; i < count; i++) {
+        if (i > 0) {
+            buf_put_byte(&parameters, ' ');
+        }
+        buf_put(&parameters, args[i]);
+    }
+#endif
+    struct error why;
+    bool ok = platform_open_outside(target, buf_str(&parameters), dir, &why) == status_ok;
+    buf_drop(&parameters);
+    if (!ok) {
+        error_set(err, "can't open %.*s", (int)target.len, target.ptr);
+        return status_failed;
+    }
+    return status_ok;
+}
+
 static enum sessions_cmd_result outside_open(struct sessions_core *core, struct sessions_item *item) {
     (void)core;
     const struct lang_outside_open *req = lang_request_get_outside_open(item->request);
@@ -329,37 +378,10 @@ static enum sessions_cmd_result outside_open(struct sessions_core *core, struct 
     const struct lang_strs *argv = req->program != nullptr ? &req->program->argv : &empty;
     str target = argv->len > 0 ? argv->items[0] : (str){0};
     str dir = req->program != nullptr ? req->program->working_directory : (str){0};
-    if (target.len == 0) {
-        sessions_item_error(item, STR("nothing to open"));
-        return SESSIONS_CMD_ERROR;
-    }
-    if (!sessions_outside_is_link(target) && outside_is_world(target, dir)) {
-        sessions_item_errorf(
-            item, "%.*s is the world's own file: a role is started with role start -R, never handed outside",
-            (int)target.len, target.ptr);
-        return SESSIONS_CMD_ERROR;
-    }
-    struct buf parameters;
-    buf_init(&parameters, alloc_heap());
-    const str *rest = &argv->items[1];
-    size_t nrest = argv->len - 1;
-#ifdef _WIN32
-    if (nrest > 0) {
-        platform_quote_args(rest, nrest, &parameters);
-    }
-#else
-    for (size_t i = 0; i < nrest; i++) {
-        if (i > 0) {
-            buf_put_byte(&parameters, ' ');
-        }
-        buf_put(&parameters, rest[i]);
-    }
-#endif
     struct error err;
-    bool ok = platform_open_outside(target, buf_str(&parameters), dir, &err) == status_ok;
-    buf_drop(&parameters);
-    if (!ok) {
-        sessions_item_errorf(item, "can't open %.*s", (int)target.len, target.ptr);
+    if (sessions_outside_open(target, argv->len > 0 ? &argv->items[1] : nullptr, argv->len > 0 ? argv->len - 1 : 0,
+                              dir, &err) != status_ok) {
+        sessions_item_error(item, error_text(&err));
         return SESSIONS_CMD_ERROR;
     }
     return SESSIONS_CMD_NORMAL;
