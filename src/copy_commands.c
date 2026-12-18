@@ -33,7 +33,7 @@ struct copy_cmd_state {
 typedef enum sessions_copy_outcome copy_cmd_fn(struct sessions_copy_mode *c, struct sessions_core *core,
                                                const struct copy_cmd_state *cs);
 
-struct copy_cmd_entry {
+struct sessions_copy_command {
     str command;
     str template;
     size_t min;
@@ -1437,7 +1437,7 @@ static enum sessions_copy_outcome copy_cmd_refresh_from_pane(struct sessions_cop
     {STR(name), STR(template), (min), (max), COPY_CLEAR_##clear, (f)}
 
 // window_copy_cmd_table, in its order.
-static const struct copy_cmd_entry copy_cmd_table[] = {
+static const struct sessions_copy_command copy_cmd_table[] = {
     COPY_CMD("append-selection", "", 0, 0, ALWAYS, copy_cmd_append_selection),
     COPY_CMD("append-selection-and-cancel", "", 0, 0, ALWAYS, copy_cmd_append_selection_and_cancel),
     COPY_CMD("back-to-indentation", "", 0, 0, ALWAYS, copy_cmd_back_to_indentation),
@@ -1618,15 +1618,22 @@ static void copy_cmd_move_mouse(struct sessions_copy_mode *c, const struct sessi
     }
 }
 
-enum sessions_copy_outcome sessions_copy_run_words(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                   const struct sessions_mode_command *cmd) {
-    if (cmd->has_count) {
-        c->prefix = cmd->count;
+const struct sessions_copy_command *sessions_copy_command_find(str name) {
+    for (size_t i = 0; i < COPY_CMD_COUNT; i++) {
+        if (str_eq(copy_cmd_table[i].command, name)) {
+            return &copy_cmd_table[i];
+        }
     }
-    if (cmd->nwords == 0) {
-        return SESSIONS_COPY_NOTHING;
-    }
-    str command = cmd->words[0];
+    return nullptr;
+}
+
+// A command by name, found (nullptr: none, which does nothing) and run with its arguments (nullptr:
+// none), and
+// what every command does after (window_copy_command's end).
+static enum sessions_copy_outcome copy_cmd_run(struct sessions_copy_mode *c, struct sessions_core *core, str name,
+                                               const struct sessions_copy_command *e,
+                                               const struct sessions_copy_args *args,
+                                               const struct sessions_mode_command *cmd) {
     const struct sessions_mouse *mouse = cmd->mouse != nullptr && cmd->mouse->valid ? cmd->mouse : nullptr;
     if (mouse != nullptr && !copy_cmd_mouse_wheel(mouse->b)) {
         copy_cmd_move_mouse(c, core, mouse);
@@ -1634,27 +1641,13 @@ enum sessions_copy_outcome sessions_copy_run_words(struct sessions_copy_mode *c,
 
     enum sessions_copy_outcome action = SESSIONS_COPY_NOTHING;
     enum copy_cmd_clear clear = COPY_CLEAR_NEVER;
-    for (size_t i = 0; i < COPY_CMD_COUNT; i++) {
-        const struct copy_cmd_entry *e = &copy_cmd_table[i];
-        if (!str_eq(e->command, command)) {
-            continue;
-        }
-        struct sessions_copy_args args;
-        struct error err;
-        const str *rest = cmd->nwords > 1 ? &cmd->words[1] : nullptr;
-        if (sessions_copy_parse_args(e->template, e->min, e->max, rest, cmd->nwords - 1, &args, &err) != status_ok) {
-            str why = error_text(&err);
-            sessions_log_debug("window_copy_command: %.*s: %.*s", (int)command.len, command.ptr, (int)why.len,
-                               why.ptr);
-            break;
-        }
-        struct copy_cmd_state cs = {.args = &args, .mouse = mouse, .client = cmd->client, .session = cmd->session};
+    if (e != nullptr && args != nullptr) {
+        struct copy_cmd_state cs = {.args = args, .mouse = mouse, .client = cmd->client, .session = cmd->session};
         clear = e->clear;
         action = e->f(c, core, &cs);
-        break;
     }
 
-    if (!str_starts_with(command, STR("search-")) && c->searchmark != nullptr) {
+    if (!str_starts_with(name, STR("search-")) && c->searchmark != nullptr) {
         if (clear == COPY_CLEAR_EMACS_ONLY && c->keys == SESSIONS_MODE_KEYS_VI) {
             clear = COPY_CLEAR_NEVER;
         }
@@ -1673,4 +1666,49 @@ enum sessions_copy_outcome sessions_copy_run_words(struct sessions_copy_mode *c,
         c->dirty = true;
     }
     return action;
+}
+
+enum sessions_copy_outcome sessions_copy_run_command(struct sessions_copy_mode *c, struct sessions_core *core,
+                                                     const struct sessions_copy_command *command,
+                                                     const struct sessions_mode_command *cmd) {
+    if (cmd->has_count) {
+        c->prefix = cmd->count;
+    }
+    struct sessions_copy_args args;
+    struct error err;
+    if (sessions_copy_parse_args(command->template, command->min, command->max, cmd->words, cmd->nwords, &args,
+                                 &err) != status_ok) {
+        str why = error_text(&err);
+        sessions_log_debug("window_copy_command: %.*s: %.*s", (int)command->command.len, command->command.ptr,
+                           (int)why.len, why.ptr);
+        return copy_cmd_run(c, core, command->command, nullptr, nullptr, cmd);
+    }
+    return copy_cmd_run(c, core, command->command, command, &args, cmd);
+}
+
+enum sessions_copy_outcome sessions_copy_run_words(struct sessions_copy_mode *c, struct sessions_core *core,
+                                                   const struct sessions_mode_command *cmd) {
+    if (cmd->has_count) {
+        c->prefix = cmd->count;
+    }
+    if (cmd->nwords == 0) {
+        return SESSIONS_COPY_NOTHING;
+    }
+    str command = cmd->words[0];
+    const struct sessions_copy_command *e = sessions_copy_command_find(command);
+    struct sessions_copy_args args;
+    bool parsed = false;
+    if (e != nullptr) {
+        struct error err;
+        const str *rest = cmd->nwords > 1 ? &cmd->words[1] : nullptr;
+        if (sessions_copy_parse_args(e->template, e->min, e->max, rest, cmd->nwords - 1, &args, &err) != status_ok) {
+            str why = error_text(&err);
+            sessions_log_debug("window_copy_command: %.*s: %.*s", (int)command.len, command.ptr, (int)why.len,
+                               why.ptr);
+        } else {
+            parsed = true;
+        }
+    }
+    // An unknown command, or one whose words don't read, does nothing but what follows every one.
+    return copy_cmd_run(c, core, command, parsed ? e : nullptr, parsed ? &args : nullptr, cmd);
 }

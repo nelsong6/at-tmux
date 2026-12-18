@@ -10,9 +10,11 @@
 #include "sessions/command.h"
 #include "sessions/core.h"
 #include "sessions/events.h"
+#include "sessions/log.h"
 #include "sessions/options.h"
 #include "sessions/registry.h"
 #include "sessions/server.h"
+#include "sessions/ui.h"
 
 #include "platform/desktop.h"
 #include "platform/reactor.h"
@@ -417,6 +419,29 @@ bool sessions_key_bindings_all_read_only(const struct sessions_core *core, const
     return false;
 }
 
+// The action is a function, which a read-only client doesn't press.
+static bool kb_calls(const struct sessions_core *core, const struct sessions_action *action) {
+    if (action->kind != SESSIONS_ACTION_HANDLER) {
+        return false;
+    }
+    const struct sessions_handler *h = sessions_registry_find_handler(core->registry, str_from(action->handler));
+    return h != nullptr && h->call != nullptr;
+}
+
+void sessions_key_failed(struct sessions_core *core, const struct sessions_key_press *press, str why) {
+    struct buf key;
+    buf_init(&key, core->a);
+    if (press->has_event) {
+        sessions_key_name(&key, press->event.key);
+    }
+    struct sessions_log_field fields[] = {{STR("key"), buf_str(&key), !press->has_event}, {STR("why"), why, false}};
+    sessions_log_message(STR("a key didn't do what it is for"), fields, 2);
+    buf_drop(&key);
+    if (press->has_client && sessions_core_client(core, press->client) != nullptr) {
+        sessions_status_message_set(core, press->client, why);
+    }
+}
+
 void sessions_key_bindings_dispatch(struct sessions_core *core, const struct sessions_binding *binding,
                                     const struct sessions_item *after, const uint32_t *client,
                                     const struct sessions_key_event *event, const struct sessions_found *current,
@@ -427,6 +452,11 @@ void sessions_key_bindings_dispatch(struct sessions_core *core, const struct ses
         struct sessions_client *c = sessions_core_client(core, *client);
         read_only = c != nullptr && (sessions_client_flags(c) & SESSIONS_CLIENT_READONLY) != 0;
     }
+    if (read_only && kb_calls(core, &binding->action)) {
+        struct sessions_key_press press = {.has_client = true, .client = *client};
+        sessions_key_failed(core, &press, STR("this window is read-only"));
+        return;
+    }
     if (read_only && !sessions_key_bindings_all_read_only(core, &binding->action)) {
         struct sessions_item *item = sessions_item_error_item(core, STR("client is read-only"));
         if (after != nullptr) {
@@ -435,6 +465,29 @@ void sessions_key_bindings_dispatch(struct sessions_core *core, const struct ses
             struct sessions_origin origin = {0};
             sessions_queue_append_with(core, server_queue ? nullptr : client, client, &origin, &item, 1);
         }
+        return;
+    }
+    // A function: called now, as the key is pressed.
+    const struct sessions_handler *h =
+        binding->action.kind == SESSIONS_ACTION_HANDLER
+            ? sessions_registry_find_handler(core->registry, str_from(binding->action.handler))
+            : nullptr;
+    if (h != nullptr && h->call != nullptr) {
+        struct sessions_key_press press = {0};
+        if (client != nullptr) {
+            press.has_client = true;
+            press.client = *client;
+        }
+        if (event != nullptr) {
+            press.has_event = true;
+            press.event = *event;
+        }
+        if (current != nullptr) {
+            press.current = *current;
+        } else if (client != nullptr) {
+            sessions_find_from_client(core, *client, &press.current);
+        }
+        h->call(core, &press, h->data);
         return;
     }
     struct sessions_origin origin = {0};

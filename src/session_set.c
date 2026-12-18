@@ -3658,16 +3658,20 @@ void sessions_restore_state_free(struct allocator *a, struct sessions_restore_st
 }
 
 void sessions_restore_register(struct sessions_registry *r) {
-    sessions_registry_handler(r, (struct sessions_handler){SESSIONS_SET_REOPEN_SELECT, "a reopened tab's active pane",
-                                                           "", false, set_reopen_select});
-    sessions_registry_handler(r, (struct sessions_handler){SESSIONS_SET_WAIT_RESTORE_NOW, "end the hold: restore now",
-                                                           "", false, set_wait_restore_now});
-    sessions_registry_handler(
-        r, (struct sessions_handler){SESSIONS_SET_WAIT_KEEP, "keep the hold", "", false, set_wait_keep});
-    sessions_registry_handler(r, (struct sessions_handler){SESSIONS_SET_OFFER_RESTORE,
-                                                           "restore the previous session set", "", false,
-                                                           set_offer_restore});
-    sessions_registry_handler(r, (struct sessions_handler){SESSIONS_SET_OFFER_FRESH,
-                                                           "archive the previous session set", "", false,
-                                                           set_offer_fresh});
+    static const struct {
+        const char *name;
+        const char *note;
+        enum sessions_cmd_result (*run)(struct sessions_core *core, struct sessions_item *item);
+    } handlers[] = {
+        {SESSIONS_SET_REOPEN_SELECT, "a reopened tab's active pane", set_reopen_select},
+        {SESSIONS_SET_WAIT_RESTORE_NOW, "end the hold: restore now", set_wait_restore_now},
+        {SESSIONS_SET_WAIT_KEEP, "keep the hold", set_wait_keep},
+        {SESSIONS_SET_OFFER_RESTORE, "restore the previous session set", set_offer_restore},
+        {SESSIONS_SET_OFFER_FRESH, "archive the previous session set", set_offer_fresh},
+    };
+    for (size_t i = 0; i < sizeof handlers / sizeof handlers[0]; i++) {
+        sessions_registry_handler(
+            r, (struct sessions_handler){.name = handlers[i].name, .note = handlers[i].note, .tags = "",
+                                         .run = handlers[i].run});
+    }
 }

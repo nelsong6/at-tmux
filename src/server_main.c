@@ -641,6 +641,8 @@ static void server_timer(struct sessions_core *core, platform_source_id id) {
         sessions_restore_set_timer(core, kind, n);
     } else if (kind == SESSIONS_TIMER_COPY_DRAG) {
         sessions_copy_drag_timer(core, n);
+    } else if (kind == SESSIONS_TIMER_COPY_PAUSE) {
+        sessions_copy_pause_timer(core, n);
     } else if (kind >= 0x70 && kind <= 0x7f) {
         sessions_tty_timer(core, kind, n);
     } else {

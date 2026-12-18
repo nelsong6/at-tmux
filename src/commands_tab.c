@@ -870,6 +870,56 @@ struct tab_select_args {
     bool toggle;
 };
 
+STATUS enum status sessions_tab_go(struct sessions_core *core, uint32_t session, enum sessions_tab_go go,
+                                   uint32_t index, bool alert, const uint32_t *client, struct error *err) {
+    const struct sessions_session *ss = sessions_core_session(core, session);
+    if (ss == nullptr) {
+        error_set(err, "no session");
+        return status_failed;
+    }
+    bool moved = false;
+    switch (go) {
+    case SESSIONS_TAB_GO_NEXT:
+        if (sessions_session_next(core, session, alert) != 0) {
+            error_set(err, "no next tab");
+            return status_failed;
+        }
+        moved = true;
+        break;
+    case SESSIONS_TAB_GO_PREVIOUS:
+        if (sessions_session_previous(core, session, alert) != 0) {
+            error_set(err, "no previous tab");
+            return status_failed;
+        }
+        moved = true;
+        break;
+    case SESSIONS_TAB_GO_LAST:
+        if (sessions_session_last(core, session) != 0) {
+            error_set(err, "no last tab");
+            return status_failed;
+        }
+        moved = true;
+        break;
+    case SESSIONS_TAB_GO_INDEX:
+        if (sessions_session_winlink(ss, index) == nullptr) {
+            error_set(err, "no tab %u", index);
+            return status_failed;
+        }
+        moved = sessions_session_select(core, session, index) == 0;
+        break;
+    }
+    if (moved) {
+        sessions_server_redraw_session(core, session);
+    }
+    ss = sessions_core_session(core, session);
+    uint32_t cur;
+    if (ss != nullptr && sessions_session_current_tab(ss, &cur)) {
+        tab_cmd_set_latest(core, cur, client != nullptr, client != nullptr ? *client : 0);
+    }
+    sessions_resize_recalculate_sizes(core);
+    return status_ok;
+}
+
 static enum sessions_cmd_result tab_cmd_select(struct sessions_core *core, struct sessions_item *item) {
     struct tab_select_args a = {0};
     const struct lang_target *spec;
@@ -896,60 +946,38 @@ static enum sessions_cmd_result tab_cmd_select(struct sessions_core *core, struc
         sessions_item_error(item, STR("not a TabSelect request"));
         return SESSIONS_CMD_ERROR;
     }
-    bool has_c = item->has_client;
-    uint32_t c = item->client;
+    const uint32_t *client = item->has_client ? &item->client : nullptr;
     struct sessions_found found;
     if (!sessions_commands_target_found(core, item, spec, kind, &found) || !found.has_session) {
         return SESSIONS_CMD_ERROR;
     }
     uint32_t s = found.session;
 
+    enum sessions_tab_go go = SESSIONS_TAB_GO_INDEX;
+    uint32_t idx = 0;
     if (a.next || a.previous || a.last) {
-        if (a.next) {
-            if (sessions_session_next(core, s, a.activity) != 0) {
-                sessions_item_error(item, STR("no next window"));
-                return SESSIONS_CMD_ERROR;
-            }
-        } else if (a.previous) {
-            if (sessions_session_previous(core, s, a.activity) != 0) {
-                sessions_item_error(item, STR("no previous window"));
-                return SESSIONS_CMD_ERROR;
-            }
-        } else if (sessions_session_last(core, s) != 0) {
-            sessions_item_error(item, STR("no last window"));
-            return SESSIONS_CMD_ERROR;
-        }
-        sessions_find_from_session(core, s, &item->current);
-        sessions_server_redraw_session(core, s);
+        go = a.next ? SESSIONS_TAB_GO_NEXT : a.previous ? SESSIONS_TAB_GO_PREVIOUS : SESSIONS_TAB_GO_LAST;
     } else {
         if (!found.has_tab_index) {
             return SESSIONS_CMD_ERROR;
         }
-        uint32_t idx = found.tab_index;
+        idx = found.tab_index;
         const struct sessions_session *ss = sessions_core_session(core, s);
         // With -T on the current tab, go to the last one.
         if (a.toggle && ss != nullptr && ss->has_current && ss->current == idx) {
-            if (sessions_session_last(core, s) != 0) {
-                sessions_item_error(item, STR("no last window"));
-                return SESSIONS_CMD_ERROR;
-            }
-            if (item->current.has_session && item->current.session == s) {
-                sessions_find_from_session(core, s, &item->current);
-            }
-            sessions_server_redraw_session(core, s);
-        } else if (sessions_session_select(core, s, idx) == 0) {
-            sessions_find_from_session(core, s, &item->current);
-            sessions_server_redraw_session(core, s);
+            go = SESSIONS_TAB_GO_LAST;
         }
+    }
+    struct error err;
+    if (sessions_tab_go(core, s, go, idx, a.activity, client, &err) != status_ok) {
+        sessions_item_error(item, error_text(&err));
+        return SESSIONS_CMD_ERROR;
+    }
+    if (go != SESSIONS_TAB_GO_LAST || !a.toggle || (item->current.has_session && item->current.session == s)) {
+        sessions_find_from_session(core, s, &item->current);
     }
     struct sessions_found current = item->current;
     sessions_commands_insert_hook(core, item, &s, &current, "after-tab-select");
-    const struct sessions_session *ss = sessions_core_session(core, s);
-    uint32_t cur;
-    if (ss != nullptr && sessions_session_current_tab(ss, &cur)) {
-        tab_cmd_set_latest(core, cur, has_c, c);
-    }
-    sessions_resize_recalculate_sizes(core);
     return SESSIONS_CMD_NORMAL;
 }
 
@@ -1106,6 +1134,64 @@ static void tab_cmd_swap_winlinks(struct sessions_core *core, const struct sessi
     }
 }
 
+STATUS enum status sessions_tab_swap_places(struct sessions_core *core, uint32_t s1, uint32_t idx1, uint32_t s2,
+                                            uint32_t idx2, bool detached, struct error *err) {
+    struct sessions_at src = {.s = s1, .idx = idx1};
+    struct sessions_at dst = {.s = s2, .idx = idx2};
+    if (!tab_cmd_winlink_tab(core, s1, idx1, &src.t) || !tab_cmd_winlink_tab(core, s2, idx2, &dst.t)) {
+        error_set(err, "no such tab");
+        return status_failed;
+    }
+    str sg_src;
+    str sg_dst;
+    bool has_sg_src = sessions_session_group_contains(core, src.s, &sg_src);
+    bool has_sg_dst = sessions_session_group_contains(core, dst.s, &sg_dst);
+    if (src.s != dst.s && has_sg_src && has_sg_dst && str_eq(sg_src, sg_dst)) {
+        error_set(err, "can't move a tab between grouped sessions");
+        return status_failed;
+    }
+    if (dst.t == src.t) {
+        return status_ok;
+    }
+    tab_cmd_swap_winlinks(core, &src, &dst);
+
+    if (detached) {
+        (void)sessions_session_select(core, dst.s, dst.idx);
+        if (src.s != dst.s) {
+            (void)sessions_session_select(core, src.s, src.idx);
+        }
+    }
+    sessions_session_group_synchronize_from(core, src.s);
+    sessions_server_redraw_session_group(core, src.s);
+    if (src.s != dst.s) {
+        sessions_session_group_synchronize_from(core, dst.s);
+        sessions_server_redraw_session_group(core, dst.s);
+    }
+    sessions_resize_recalculate_sizes(core);
+    return status_ok;
+}
+
+void sessions_tab_shift(struct sessions_core *core, uint32_t session, bool forward, const uint32_t *client) {
+    const struct sessions_session *ss = sessions_core_session(core, session);
+    if (ss == nullptr || !ss->has_current) {
+        return;
+    }
+    uint32_t cur = ss->current;
+    size_t count = vt_map_count(&ss->tabs);
+    bool found;
+    size_t at = vt_map_position(&ss->tabs, &cur, &found);
+    if (!found || count < 2) {
+        return;
+    }
+    at = forward ? (at + 1) % count : (at == 0 ? count - 1 : at - 1);
+    uint32_t to = ((const struct sessions_winlink *)vt_map_at(&ss->tabs, at))->idx;
+    struct error err;
+    if (sessions_tab_swap_places(core, session, cur, session, to, false, &err) != status_ok ||
+        sessions_tab_go(core, session, SESSIONS_TAB_GO_INDEX, to, false, client, &err) != status_ok) {
+        return; // both winlinks are there and the session is one: neither fails
+    }
+}
+
 static enum sessions_cmd_result tab_cmd_swap(struct sessions_core *core, struct sessions_item *item) {
     const struct lang_tab_swap *r = lang_request_get_tab_swap(item->request);
     if (r == nullptr) {
@@ -1120,33 +1206,11 @@ static enum sessions_cmd_result tab_cmd_swap(struct sessions_core *core, struct 
     if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_TAB, &dst)) {
         return SESSIONS_CMD_ERROR;
     }
-
-    str sg_src;
-    str sg_dst;
-    bool has_sg_src = sessions_session_group_contains(core, src.s, &sg_src);
-    bool has_sg_dst = sessions_session_group_contains(core, dst.s, &sg_dst);
-    if (src.s != dst.s && has_sg_src && has_sg_dst && str_eq(sg_src, sg_dst)) {
-        sessions_item_error(item, STR("can't move window, sessions are grouped"));
+    struct error err;
+    if (sessions_tab_swap_places(core, src.s, src.idx, dst.s, dst.idx, r->detached, &err) != status_ok) {
+        sessions_item_error(item, error_text(&err));
         return SESSIONS_CMD_ERROR;
     }
-    if (dst.t == src.t) {
-        return SESSIONS_CMD_NORMAL;
-    }
-    tab_cmd_swap_winlinks(core, &src, &dst);
-
-    if (r->detached) {
-        (void)sessions_session_select(core, dst.s, dst.idx);
-        if (src.s != dst.s) {
-            (void)sessions_session_select(core, src.s, src.idx);
-        }
-    }
-    sessions_session_group_synchronize_from(core, src.s);
-    sessions_server_redraw_session_group(core, src.s);
-    if (src.s != dst.s) {
-        sessions_session_group_synchronize_from(core, dst.s);
-        sessions_server_redraw_session_group(core, dst.s);
-    }
-    sessions_resize_recalculate_sizes(core);
     return SESSIONS_CMD_NORMAL;
 }
 

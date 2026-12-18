@@ -59,6 +59,7 @@ enum sessions_cmd_result {
 // A compiled handler (kb ordos-builtins-compiled-not-scripted): what a key, mouse event, menu pick
 // or hook runs when it is the world's own behaviour. Its name is what `key list` shows and the
 // move carries; its note says what it does.
+struct sessions_key_press;
 struct sessions_handler {
     const char *name;
     const char *note;
@@ -66,7 +67,12 @@ struct sessions_handler {
     const char *tags;
     // Listed in the at menu's palette as a command a person picks (the aliases were).
     bool listed;
+    // A handler that runs as a queue's item, building requests (a menu's opening, a prompt's)...
     enum sessions_cmd_result (*run)(struct sessions_core *core, struct sessions_item *item);
+    // ...or one that is a function, called as its key is pressed, with nothing queued or printed
+    // (kb ix-is-functions-commands-only-in-the-shell). data is its own, given to it each time.
+    void (*call)(struct sessions_core *core, const struct sessions_key_press *press, const void *data);
+    const void *data;
 };
 
 // The key a name is (key_string_lookup_string): "None" is PLATFORM_KEYC_NONE, an unknown name is

@@ -190,4 +190,28 @@ void sessions_tab_pane_stack_remove(struct sessions_core *core, uint32_t tab, ui
 // fill-character if it is valid text one cell wide (window_set_fill_character).
 void sessions_tab_set_fill_character(struct sessions_core *core, uint32_t tab);
 
+// --- What a key calls, and the command for it too (kb ix-is-functions-commands-only-in-the-shell)
+
+// Where in a session's tabs sessions_tab_go goes.
+enum sessions_tab_go {
+    SESSIONS_TAB_GO_NEXT,
+    SESSIONS_TAB_GO_PREVIOUS,
+    // The tab that was current before this one.
+    SESSIONS_TAB_GO_LAST,
+    // The tab at an index.
+    SESSIONS_TAB_GO_INDEX,
+};
+// The session's current tab moves (tab select's work): the session drawn again, the tab the
+// latest of client (nullptr for none), the sizes worked out again. alert: next or previous with
+// an alert only. False, with why, when there is none to go to.
+STATUS enum status sessions_tab_go(struct sessions_core *core, uint32_t session, enum sessions_tab_go go,
+                                   uint32_t index, bool alert, const uint32_t *client, struct error *err);
+// Two winlinks trade tabs (tab swap's work); detached leaves each session's current tab where it
+// was. False, with why, for a winlink that isn't there or sessions grouped together.
+STATUS enum status sessions_tab_swap_places(struct sessions_core *core, uint32_t s1, uint32_t idx1, uint32_t s2,
+                                            uint32_t idx2, bool detached, struct error *err);
+// The session's current tab trades places with the one before or after it, wrapping, and stays
+// current (Ctrl+Shift+PgUp and PgDn).
+void sessions_tab_shift(struct sessions_core *core, uint32_t session, bool forward, const uint32_t *client);
+
 #endif

@@ -216,13 +216,12 @@ static enum sessions_cmd_result client_cmd_switch_table(struct sessions_core *co
     return SESSIONS_CMD_NORMAL;
 }
 
-// switch with neither -n, -p nor -l: the target's pane made active and its tab current.
-static void client_cmd_switch_to(struct sessions_core *core, struct sessions_item *item,
-                                 const struct lang_client_switch *r, const struct sessions_found *target) {
+// The target's pane made active and its tab current (switch with neither -n, -p nor -l).
+static void client_cmd_make_current(struct sessions_core *core, const struct sessions_found *target, bool keep_zoom) {
     if (target->has_tab_index && target->has_pane && target->has_tab && target->has_session) {
         const struct sessions_tab *t = sessions_core_tab(core, target->tab);
         if (t != nullptr && (!t->has_active || t->active != target->pane)) {
-            if (sessions_tab_push_zoom(core, target->tab, false, r->keep_zoom)) {
+            if (sessions_tab_push_zoom(core, target->tab, false, keep_zoom)) {
                 sessions_server_redraw_window(core, target->tab);
             }
             sessions_tab_redraw_active_switch(core, target->tab, target->pane);
@@ -234,8 +233,25 @@ static void client_cmd_switch_to(struct sessions_core *core, struct sessions_ite
     }
     if (target->has_tab_index && target->has_session) {
         sessions_session_set_current(core, target->session, &target->tab_index);
+    }
+}
+
+static void client_cmd_switch_to(struct sessions_core *core, struct sessions_item *item,
+                                 const struct lang_client_switch *r, const struct sessions_found *target) {
+    client_cmd_make_current(core, target, r->keep_zoom);
+    if (target->has_tab_index && target->has_session) {
         sessions_find_from_session(core, target->session, &item->current);
     }
+}
+
+void sessions_client_show_tab(struct sessions_core *core, uint32_t client, const struct sessions_found *target) {
+    if (!target->has_session) {
+        return;
+    }
+    client_cmd_make_current(core, target, false);
+    uint32_t s = target->session;
+    sessions_client_set_session(core, client, &s);
+    sessions_client_set_key_table(core, client, nullptr);
 }
 
 // The session -n, -p or -l names; false (the item told) for none.

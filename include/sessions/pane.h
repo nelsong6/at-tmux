@@ -281,4 +281,13 @@ void sessions_pane_set_next_ids(struct sessions_core *core, uint32_t tab, uint32
 STATUS enum status sessions_pane_start_input(struct sessions_core *core, uint32_t pane, struct sessions_item *item,
                                              bool *reading, struct error *err);
 
+// --- What a key calls, and the command for it too (kb ix-is-functions-commands-only-in-the-shell)
+
+// The pane becomes active, for client (nullptr for none) when it keeps its own (pane select's work).
+void sessions_pane_select(struct sessions_core *core, const uint32_t *client, uint32_t pane);
+// A border dragged with the mouse resizes the panes beside it, for as long as the drag lasts (pane
+// resize -M).
+struct sessions_mouse;
+void sessions_pane_resize_by_mouse(struct sessions_core *core, uint32_t client, const struct sessions_mouse *m);
+
 #endif

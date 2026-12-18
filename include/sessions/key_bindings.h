@@ -140,6 +140,10 @@ void sessions_key_bindings_dispatch(struct sessions_core *core, const struct ses
                                     const struct sessions_item *after, const uint32_t *client,
                                     const struct sessions_key_event *event, const struct sessions_found *current,
                                     bool server_queue);
+// A key's function couldn't do what it is for: one short line in ix's log, and on the status line
+// of the client that pressed it. Nothing else shows.
+struct sessions_key_press;
+void sessions_key_failed(struct sessions_core *core, const struct sessions_key_press *press, str why);
 // Whether every command an action runs is read-only (cmd_list_all_have CMD_READONLY); a handler
 // is the world's own and allowed.
 bool sessions_key_bindings_all_read_only(const struct sessions_core *core, const struct sessions_action *action);

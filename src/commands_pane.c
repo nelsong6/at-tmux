@@ -620,6 +620,40 @@ static bool pane_cmd_select_direction(struct sessions_core *core, const struct p
     return found;
 }
 
+// The pane becomes the active one: the client's own when it keeps one (ACTIVEPANE), else the tab's;
+// *changed when the tab's active pane changed. False when it already was.
+static bool pane_cmd_select_plain(struct sessions_core *core, const uint32_t *client, uint32_t w, uint32_t wp,
+                                  bool keep_zoom, bool *changed) {
+    *changed = false;
+    const struct sessions_client *cl = client != nullptr ? sessions_core_client(core, *client) : nullptr;
+    bool has_c = cl != nullptr && cl->has_session && (cl->flags & SESSIONS_CLIENT_ACTIVEPANE) != 0;
+    uint32_t activewp;
+    bool has_active;
+    if (has_c) {
+        has_active = sessions_client_get_pane(core, *client, &activewp);
+    } else {
+        const struct sessions_tab *tab = sessions_core_tab(core, w);
+        has_active = tab != nullptr && sessions_tab_active_pane(tab, &activewp);
+    }
+    if (has_active && activewp == wp) {
+        return false;
+    }
+    if (sessions_tab_push_zoom(core, w, false, keep_zoom)) {
+        sessions_server_redraw_window(core, w);
+    }
+    sessions_tab_redraw_active_switch(core, w, wp);
+    if (has_c) {
+        sessions_client_set_pane(core, *client, wp);
+    } else {
+        *changed = sessions_tab_set_active_pane(core, w, wp, true);
+    }
+    pane_cmd_select_redraw(core, w);
+    if (sessions_tab_pop_zoom(core, w)) {
+        sessions_server_redraw_window(core, w);
+    }
+    return true;
+}
+
 static enum sessions_cmd_result pane_cmd_select_with(struct sessions_core *core, struct sessions_item *item,
                                                      const struct pane_cmd_select_args *a,
                                                      const struct sessions_at *at) {
@@ -675,36 +709,25 @@ static enum sessions_cmd_result pane_cmd_select_with(struct sessions_core *core,
         return SESSIONS_CMD_NORMAL;
     }
 
-    const struct sessions_client *cl = item->has_client ? sessions_core_client(core, item->client) : nullptr;
-    bool has_c = cl != nullptr && cl->has_session && (cl->flags & SESSIONS_CLIENT_ACTIVEPANE) != 0;
-    uint32_t activewp;
-    bool has_active;
-    if (has_c) {
-        has_active = sessions_client_get_pane(core, item->client, &activewp);
-    } else {
-        const struct sessions_tab *tab = sessions_core_tab(core, w);
-        has_active = tab != nullptr && sessions_tab_active_pane(tab, &activewp);
-    }
-    if (has_active && activewp == wp) {
+    bool changed = false;
+    if (!pane_cmd_select_plain(core, item->has_client ? &item->client : nullptr, w, wp, a->keep_zoom, &changed)) {
         return SESSIONS_CMD_NORMAL;
     }
-    if (sessions_tab_push_zoom(core, w, false, a->keep_zoom)) {
-        sessions_server_redraw_window(core, w);
-    }
-    sessions_tab_redraw_active_switch(core, w, wp);
-    if (has_c) {
-        sessions_client_set_pane(core, item->client, wp);
-    } else if (sessions_tab_set_active_pane(core, w, wp, true) &&
-               !sessions_find_from_winlink_pane(core, s, idx, wp, &item->current)) {
+    if (changed && !sessions_find_from_winlink_pane(core, s, idx, wp, &item->current)) {
         item->current = (struct sessions_found){0};
     }
     struct sessions_found current = item->current;
     sessions_commands_insert_hook(core, item, &s, &current, "after-pane-select");
-    pane_cmd_select_redraw(core, w);
-    if (sessions_tab_pop_zoom(core, w)) {
-        sessions_server_redraw_window(core, w);
-    }
     return SESSIONS_CMD_NORMAL;
+}
+
+void sessions_pane_select(struct sessions_core *core, const uint32_t *client, uint32_t pane) {
+    const struct sessions_pane *p = sessions_core_pane(core, pane);
+    if (p == nullptr) {
+        return;
+    }
+    bool changed;
+    (void)pane_cmd_select_plain(core, client, p->tab, pane, false, &changed);
 }
 
 static enum sessions_cmd_result pane_cmd_select(struct sessions_core *core, struct sessions_item *item) {
@@ -1295,22 +1318,25 @@ static void pane_cmd_trim_below(struct sessions_core *core, uint32_t wp) {
     pane->flags |= SESSIONS_PANE_REDRAW;
 }
 
-static void pane_cmd_resize_mouse(struct sessions_core *core, struct sessions_item *item) {
-    if (!item->has_event || !item->event.has_mouse || !item->has_client) {
-        return;
-    }
-    const struct sessions_mouse *m = &item->event.mouse;
+void sessions_pane_resize_by_mouse(struct sessions_core *core, uint32_t client, const struct sessions_mouse *m) {
     uint32_t s;
     uint32_t idx;
     if (!sessions_mouse_tab(core, m, &s, &idx)) {
         return;
     }
-    struct sessions_client *cl = sessions_core_client(core, item->client);
+    struct sessions_client *cl = sessions_core_client(core, client);
     if (cl == nullptr || !cl->has_session || cl->session != s) {
         return;
     }
     cl->mouse.drag_update = pane_cmd_resize_mouse_update;
-    pane_cmd_resize_mouse_update(core, item->client, m);
+    pane_cmd_resize_mouse_update(core, client, m);
+}
+
+static void pane_cmd_resize_mouse(struct sessions_core *core, struct sessions_item *item) {
+    if (!item->has_event || !item->event.has_mouse || !item->has_client) {
+        return;
+    }
+    sessions_pane_resize_by_mouse(core, item->client, &item->event.mouse);
 }
 
 // -x and -y: the pane resized to a width or height, a pane status line counted in the height.

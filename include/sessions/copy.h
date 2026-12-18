@@ -268,6 +268,22 @@ uint32_t sessions_copy_cursor_line(const struct sessions_copy_mode *c);
 // Runs a command sent by send-keys -X (window_copy_command).
 enum sessions_copy_outcome sessions_copy_run_words(struct sessions_copy_mode *c, struct sessions_core *core,
                                                    const struct sessions_mode_command *cmd);
+// A copy-mode command, by the name a key is bound to (cursor-up, copy-pipe-and-cancel); nullptr for
+// none. A key holds it and calls it by sessions_copy_call, with no words read at the press.
+struct sessions_copy_command;
+const struct sessions_copy_command *sessions_copy_command_find(str name);
+// Runs one: cmd's words are its arguments (after its name), and its count, client, session and
+// mouse its own. Arguments that don't read do nothing but what follows every command.
+enum sessions_copy_outcome sessions_copy_run_command(struct sessions_copy_mode *c, struct sessions_core *core,
+                                                     const struct sessions_copy_command *command,
+                                                     const struct sessions_mode_command *cmd);
+// A key in copy or view mode (kb ix-is-functions-commands-only-in-the-shell): the command run in
+// the pane's mode, drawn after, the mode left if it cancels. False when the pane is in neither.
+bool sessions_copy_call(struct sessions_core *core, uint32_t pane, const struct sessions_copy_command *command,
+                        const struct sessions_mode_command *cmd);
+// After the pause, what is selected in the pane's copy mode is copied and the mode left
+// (copy-pipe-and-cancel), as a double or triple click does once the selection has shown.
+void sessions_copy_copy_after(struct sessions_core *core, uint32_t pane, uint64_t ms);
 // A command's words after its name as args_parse reads them with its template: its flags (each
 // byte of flags, nflags of them) and where its arguments start; false with why for an unknown flag
 // or the wrong number of arguments.

@@ -82,6 +82,18 @@ struct sessions_found {
     uint32_t idx;
 };
 
+// A press of a key whose binding is a function (kb ix-is-functions-commands-only-in-the-shell): who
+// pressed it and what it is for, handed to the function on the core's thread with nothing queued.
+struct sessions_key_press {
+    bool has_client;
+    uint32_t client;
+    // The key, and the mouse with it.
+    bool has_event;
+    struct sessions_key_event event;
+    // What the key is for: the mouse's pane, or the pane in front of the client.
+    struct sessions_found current;
+};
+
 // What the event a hook runs for captured (notify.c's hook_* formats): the subject's numbers and
 // names as they were, so a pane gone by then (pane-exited) still names itself. Its texts are its
 // own, from the allocator given to sessions_hook_facts_init.

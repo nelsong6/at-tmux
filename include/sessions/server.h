@@ -268,6 +268,10 @@ platform_key_code sessions_client_check_mouse(struct sessions_core *core, uint32
 void sessions_client_lost(struct sessions_core *core, uint32_t client);
 // A client's session set, nullptr for none (server_client_set_session).
 void sessions_client_set_session(struct sessions_core *core, uint32_t client, const uint32_t *session);
+// The client shows the target's tab, its pane active, back in its root key table (client switch
+// to a tab; a click on a tab in the status line).
+struct sessions_found;
+void sessions_client_show_tab(struct sessions_core *core, uint32_t client, const struct sessions_found *target);
 // A client the latest of its tabs' (server_client_update_latest).
 void sessions_client_update_latest(struct sessions_core *core, uint32_t client);
 // What follows a client's resize: sizes worked out, its overlay, redrawn, the hook.

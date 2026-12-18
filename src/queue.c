@@ -1339,6 +1339,18 @@ static enum sessions_cmd_result queue_fire_handler(struct sessions_core *core, s
         sessions_item_errorf(item, "no handler: %s", item->handler);
         return SESSIONS_CMD_ERROR;
     }
+    if (h->call != nullptr) {
+        // A function picked from a menu or the palette, or run in a sequence: called with the
+        // item's state, as a key press calls it.
+        struct sessions_key_press press = {
+            .has_client = item->has_client, .client = item->client, .current = item->current};
+        if (item->has_event) {
+            press.has_event = true;
+            press.event = item->event;
+        }
+        h->call(core, &press, h->data);
+        return SESSIONS_CMD_NORMAL;
+    }
     return h->run(core, item);
 }
 

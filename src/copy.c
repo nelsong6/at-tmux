@@ -636,6 +636,35 @@ static void copy_end(struct sessions_core *core, struct sessions_copy_mode *c, b
     }
 }
 
+bool sessions_copy_call(struct sessions_core *core, uint32_t pane, const struct sessions_copy_command *command,
+                        const struct sessions_mode_command *cmd) {
+    struct sessions_copy_mode *c = copy_begin(core, pane);
+    if (c == nullptr) {
+        return false;
+    }
+    if (sessions_copy_run_command(c, core, command, cmd) == SESSIONS_COPY_CANCEL) {
+        sessions_pane_reset_mode(core, pane);
+        return true;
+    }
+    copy_end(core, c, false);
+    return true;
+}
+
+void sessions_copy_copy_after(struct sessions_core *core, uint32_t pane, uint64_t ms) {
+    sessions_ui_arm(core, SESSIONS_TIMER_COPY_PAUSE, pane, ms);
+}
+
+void sessions_copy_pause_timer(struct sessions_core *core, uint32_t pane) {
+    struct sessions_found at;
+    sessions_find_from_pane(core, pane, &at);
+    if (!at.has_session) {
+        return;
+    }
+    uint32_t s = at.session;
+    (void)sessions_copy_call(core, pane, sessions_copy_command_find(STR("copy-pipe-and-cancel")),
+                             &(struct sessions_mode_command){.session = &s});
+}
+
 void sessions_view_mode_enter(struct sessions_core *core, uint32_t pane) {
     struct sessions_copy_mode *c = sessions_copy_init_view(core, pane);
     sessions_pane_set_mode(core, pane, sessions_copy_mode_entry(core->a, c));
