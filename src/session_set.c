@@ -2815,7 +2815,7 @@ enum status sessions_restore_set_hold(struct sessions_core *core, const struct s
     }
     struct buf name;
     buf_init(&name, core->a);
-    enum set_named named = item->kind == SESSIONS_WORK_COMMAND && item->request != nullptr
+    enum set_named named = item->kind == SESSIONS_WORK_FUNCTION && item->request != nullptr
                                ? set_request_session(core, item->request, client, &name)
                                : SET_NAMED_NOT;
     bool hold = false;

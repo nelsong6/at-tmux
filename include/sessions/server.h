@@ -189,11 +189,8 @@ void sessions_set_register(void (*f)(struct sessions_core *core));
 // ix alone, never a test world beside it.
 void sessions_set_desktop_keys(bool takes);
 
-// Why a server is crashing, told to the piece the entry sets once (flight's record). The lost
-// server's hook was the command client's, which is gone: it does nothing, kept until ix/entry
-// stops setting it.
+// Why a server is crashing, told to the piece the entry sets once (flight's record).
 void sessions_client_hooks_set_crashed(void (*f)(str why));
-void sessions_client_hooks_set_lost_server(void (*f)(str socket_path));
 
 // The loop's parts (server.c): one input to its owner (the input is freed), one pass after the
 // inputs (server_loop: true when the server ends), the end told to every client and session

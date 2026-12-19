@@ -83,10 +83,6 @@ void sessions_client_hooks_set_crashed(void (*f)(str why)) {
     }
 }
 
-void sessions_client_hooks_set_lost_server(void (*f)(str socket_path)) {
-    (void)f;
-}
-
 static void server_crashed(str why) {
     if (server_crash_hook != nullptr) {
         server_crash_hook(why);

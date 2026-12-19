@@ -117,7 +117,10 @@ static enum sessions_cmd_result message_cmd_show(struct sessions_core *core, str
     } else {
         sessions_commands_expand(core, &ctx, nullptr, 0, template, true, r->verbose, &msg);
     }
-    if (!item->has_client) {
+    if (r->print && sessions_item_printed_wanted(item)) {
+        // Typed in ix's shell, which shows what it prints.
+        sessions_item_print(item, buf_str(&msg));
+    } else if (!item->has_client) {
         sessions_item_error(item, buf_str(&msg));
     } else if (r->print) {
         sessions_item_print(item, buf_str(&msg));

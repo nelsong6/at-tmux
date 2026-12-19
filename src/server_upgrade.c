@@ -204,7 +204,6 @@ static bool upgr_get_key(struct vt_wire_reader *r, platform_key_code *key) {
 
 void sessions_upgrade_action_text(struct allocator *a, const struct sessions_action *action, struct buf *out) {
     switch (action->kind) {
-    case SESSIONS_ACTION_REQUEST:
     case SESSIONS_ACTION_FUNCTION:
         sessions_parse_request_line(a, action->request, out);
         return;
@@ -234,34 +233,21 @@ STATUS static enum status upgr_action_from_text(const struct sessions_core *core
         *out = sessions_action_handler(h->name);
         return status_ok;
     }
-    struct lang_request **requests = nullptr;
-    size_t count = 0;
-    if (sessions_parse_config_to_requests(core->a, text, &requests, &count, err) != status_ok) {
+    struct sessions_actions read;
+    sessions_actions_init(&read);
+    if (sessions_parse_config_to_functions(core->a, text, nullptr, false, &read, nullptr, err) != status_ok) {
+        sessions_actions_drop(core->a, &read);
         return status_failed;
     }
-    enum status st = status_ok;
-    if (count == 1) {
-        st = sessions_action_function(core->a, requests[0], out, err);
+    if (read.len == 1) {
+        *out = read.items[0];
+        read.items[0] = sessions_action_handler("");
+        sessions_actions_drop(core->a, &read);
     } else {
         *out = sessions_action_sequence();
-        for (size_t i = 0; i < count; i++) {
-            struct sessions_action one;
-            if (st != status_ok) {
-                lang_free(core->a, &lang_request_desc, requests[i]);
-            } else if (sessions_action_function(core->a, requests[i], &one, err) != status_ok) {
-                st = status_failed;
-            } else {
-                sessions_actions_push(core->a, &out->sequence, one);
-            }
-        }
-        if (st != status_ok) {
-            sessions_action_drop(core->a, out);
-        }
+        out->sequence = read;
     }
-    if (requests != nullptr) {
-        ALLOC_DROP(core->a, requests, count);
-    }
-    return st;
+    return status_ok;
 }
 
 // upgrade_save_key_tables: every table's bindings, or with defaults this build's defaults.

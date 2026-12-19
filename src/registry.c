@@ -2,9 +2,6 @@
 // never names a piece.
 #include "sessions/registry.h"
 
-// The owner a shared noun records.
-#define REGISTRY_SHARED "(shared)"
-
 // Room for one more in a list of T (items, len, cap), from a.
 #define REGISTRY_GROW(a, list)                                                                                     \
     do {                                                                                                           \
@@ -37,23 +34,8 @@ void sessions_registry_init(struct sessions_registry *r, struct allocator *a) {
     *r = (struct sessions_registry){.a = a};
 }
 
-static struct sessions_registry_noun registry_noun(struct allocator *a, str noun, str piece) {
-    struct sessions_registry_noun n;
-    buf_init(&n.noun, a);
-    buf_put(&n.noun, noun);
-    buf_init(&n.piece, a);
-    buf_put(&n.piece, piece);
-    return n;
-}
-
 void sessions_registry_drop(struct sessions_registry *r) {
     struct allocator *a = r->a;
-    REGISTRY_FREE(a, r->commands);
-    for (size_t i = 0; i < r->nouns.len; i++) {
-        buf_drop(&r->nouns.items[i].noun);
-        buf_drop(&r->nouns.items[i].piece);
-    }
-    REGISTRY_FREE(a, r->nouns);
     REGISTRY_FREE(a, r->listeners);
     REGISTRY_FREE(a, r->options);
     REGISTRY_FREE(a, r->option_defaults);
@@ -69,11 +51,6 @@ void sessions_registry_drop(struct sessions_registry *r) {
     REGISTRY_FREE(a, r->draw_taps);
     REGISTRY_FREE(a, r->timers);
     REGISTRY_FREE(a, r->child_exiting);
-    for (size_t i = 0; i < r->noun_also.len; i++) {
-        buf_drop(&r->noun_also.items[i].noun);
-        buf_drop(&r->noun_also.items[i].piece);
-    }
-    REGISTRY_FREE(a, r->noun_also);
     REGISTRY_FREE(a, r->handler_menus);
     REGISTRY_FREE(a, r->desktop_keys);
     if (r->functions != nullptr) {
@@ -84,56 +61,31 @@ void sessions_registry_drop(struct sessions_registry *r) {
 
 STATUS enum status sessions_registry_command(struct sessions_registry *r, str piece,
                                              const struct sessions_command_entry *entry, struct error *err) {
-    str noun = str_from(entry->noun);
-    str verb = str_from(entry->verb);
-    size_t owned = r->nouns.len;
-    for (size_t i = 0; i < r->nouns.len; i++) {
-        if (str_eq(buf_str(&r->nouns.items[i].noun), noun)) {
-            owned = i;
-            break;
-        }
-    }
-    if (owned < r->nouns.len) {
-        str owner = buf_str(&r->nouns.items[owned].piece);
-        bool allowed = false;
-        for (size_t i = 0; i < r->noun_also.len; i++) {
-            if (str_eq(buf_str(&r->noun_also.items[i].noun), noun) &&
-                str_eq(buf_str(&r->noun_also.items[i].piece), piece)) {
-                allowed = true;
-            }
-        }
-        if (!str_eq(owner, piece) && !str_eq(owner, STR(REGISTRY_SHARED)) && !allowed) {
-            error_set(err, "%.*s registers %s %s, but the noun %s is %.*s's", (int)piece.len, piece.ptr, entry->noun,
-                      entry->verb, entry->noun, (int)owner.len, owner.ptr);
-            return status_failed;
-        }
-    } else {
-        REGISTRY_PUSH(r->a, r->nouns, registry_noun(r->a, noun, piece));
-    }
-    if (sessions_registry_find(r, noun, verb) != nullptr) {
-        error_set(err, "%s %s is registered twice", entry->noun, entry->verb);
-        return status_failed;
-    }
-    REGISTRY_PUSH(r->a, r->commands, entry);
-    // Its place in the generated table, for the bindings that call it.
     struct buf name;
     buf_init(&name, r->a);
     buf_format(&name, "%s %s", entry->noun, entry->verb);
     size_t function = 0;
-    if (sessions_function_named(buf_str(&name), &function)) {
-        if (r->functions == nullptr) {
-            r->functions = ALLOC_ZEROED(r->a, const struct sessions_command_entry *, lang_command_count);
-        }
-        r->functions[function] = entry;
-    }
+    bool declared = sessions_function_named(buf_str(&name), &function);
     buf_drop(&name);
+    if (!declared) {
+        error_set(err, "%.*s registers %s %s, which the language declares no command for", (int)piece.len, piece.ptr,
+                  entry->noun, entry->verb);
+        return status_failed;
+    }
+    if (r->functions == nullptr) {
+        r->functions = ALLOC_ZEROED(r->a, const struct sessions_command_entry *, lang_command_count);
+    }
+    if (r->functions[function] != nullptr) {
+        error_set(err, "%s %s is registered twice", entry->noun, entry->verb);
+        return status_failed;
+    }
+    r->functions[function] = entry;
     return status_ok;
 }
 
 bool sessions_function_named(str name, size_t *function) {
-    const struct lang_command *c = lang_command_named(name);
-    for (size_t i = 0; c != nullptr && i < lang_command_count; i++) {
-        if (&lang_commands[i] == c) {
+    for (size_t i = 0; i < lang_command_count; i++) {
+        if (str_eq(str_from(lang_commands[i].name), name)) {
             *function = i;
             return true;
         }
@@ -146,31 +98,6 @@ const struct sessions_command_entry *sessions_registry_function(const struct ses
         return nullptr;
     }
     return r->functions[function];
-}
-
-void sessions_registry_share_noun(struct sessions_registry *r, str noun) {
-    for (size_t i = 0; i < r->nouns.len; i++) {
-        if (str_eq(buf_str(&r->nouns.items[i].noun), noun)) {
-            buf_clear(&r->nouns.items[i].piece);
-            buf_put(&r->nouns.items[i].piece, STR(REGISTRY_SHARED));
-            return;
-        }
-    }
-    REGISTRY_PUSH(r->a, r->nouns, registry_noun(r->a, noun, STR(REGISTRY_SHARED)));
-}
-
-void sessions_registry_allow_noun(struct sessions_registry *r, str noun, str piece) {
-    REGISTRY_PUSH(r->a, r->noun_also, registry_noun(r->a, noun, piece));
-}
-
-const struct sessions_command_entry *sessions_registry_find(const struct sessions_registry *r, str noun, str verb) {
-    for (size_t i = 0; i < r->commands.len; i++) {
-        const struct sessions_command_entry *e = r->commands.items[i];
-        if (str_eq(str_from(e->noun), noun) && str_eq(str_from(e->verb), verb)) {
-            return e;
-        }
-    }
-    return nullptr;
 }
 
 void sessions_registry_listen(struct sessions_registry *r, struct sessions_listener listener) {

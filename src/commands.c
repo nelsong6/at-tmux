@@ -67,8 +67,6 @@ enum status sessions_commands_register_s7b(struct sessions_registry *r, struct e
         status_ok) {
         return status_failed;
     }
-    // ix is a noun several pieces add verbs to.
-    sessions_registry_share_noun(r, STR("ix"));
     if (commands_register_list(r, sessions_cmd_client_entries, sessions_cmd_client_entries_count, err) != status_ok) {
         return status_failed;
     }
@@ -96,8 +94,6 @@ static const struct sessions_command_entry *const commands_s7c_entries[] = {
 };
 
 enum status sessions_commands_register_s7c(struct sessions_registry *r, struct error *err) {
-    // ix is a noun several pieces add verbs to.
-    sessions_registry_share_noun(r, STR("ix"));
     // The session set's menus and steps end in handlers of its own.
     sessions_restore_register(r);
     return commands_register_list(r, commands_s7c_entries, sizeof commands_s7c_entries / sizeof commands_s7c_entries[0],
@@ -105,8 +101,6 @@ enum status sessions_commands_register_s7c(struct sessions_registry *r, struct e
 }
 
 enum status sessions_commands_register(struct sessions_registry *r, struct error *err) {
-    // ix takes verbs from several pieces (kb ordos-command-names).
-    sessions_registry_share_noun(r, STR("ix"));
     if (sessions_commands_register_s7a(r, err) != status_ok) {
         return status_failed;
     }

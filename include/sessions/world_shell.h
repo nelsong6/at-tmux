@@ -1,9 +1,9 @@
 // The world's shell (ORD-45, ORD-109; kb ordos-shells-not-trusted): what every pane the world
 // opens for a person to type at runs. A new tab or split with no program, a restored shell pane, a
 // respawn and a popup with no program run the world's shell, an app of the world's called by its
-// name, "shell" (never a shell of the PC's: the caller's SHELL, pwsh, cmd.exe, /bin/sh). A line a
-// person gave a pane to run (a typed `tab new "<line>"`, default-command, a popup's line), and words
-// that name no app of the world's, are the world's shell's too: shell -c <line>. The shell is an
+// name, "shell" (never a shell of the PC's: the caller's SHELL, pwsh, cmd.exe, /bin/sh). A line a person gave a
+// pane to run (a typed `tab new "<line>"`, a popup's line) that names no app of the world's is the world's shell's:
+// shell -c <line>, said by the typed command (SESSIONS_SPAWN_LINE); a call names its app. The shell is an
 // app of the world's: a pane runs it as a native pane, through the registry's app starter
 // (ORD-856). A client's own lines (-c, detach-client -E's, lock-command) are run by the shell in
 // the client's process (sessions_shell_run_line). A pane that runs a named app (spt, tuimail, a
@@ -35,10 +35,10 @@ void sessions_shell_words(struct allocator *a, struct sessions_words *out);
 // The words that run line in the world's shell: a pane's or popup's line a person gave (a typed
 // `tab new "<line>"`, default-command), `-c line` to the shell's app.
 void sessions_shell_line_words(struct allocator *a, str line, struct sessions_words *out);
-// Where the app starts in words a pane was given in the command-line form a build before this one
-// wrote (ix.exe's path or the session set's SESSIONS_SET_WORLD token, then the app): 1 for that, read
-// once and converted where words come in (spawn.c, the move, the set's restore); 0 for words that
-// already start with their app.
+// Where the app starts in words a pane was given in the command-line form a build before this one wrote (ix.exe's
+// path or the session set's SESSIONS_SET_WORLD token, then the app): 1 for that, read once and converted where an
+// older build's words come in (the move, the set's restore; for one release); 0 for words that already start with
+// their app.
 size_t sessions_words_app_at(const str *words, size_t count);
 // Runs line in the world's shell in this process, on its own terminal, and waits for it (a client's
 // -c, detach-client -E's command and lock-command; ORD-632 chunk 11): ix/shell's shell_run with

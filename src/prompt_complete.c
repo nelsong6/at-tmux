@@ -88,9 +88,9 @@ static void complete_sort(struct complete_list *l) {
 // Whether word is a command's noun (cmd_is_noun).
 static bool complete_is_noun(void *arg, str word) {
     const struct sessions_core *core = arg;
-    const struct sessions_registry *r = core->registry;
-    for (size_t i = 0; i < r->commands.len; i++) {
-        if (str_eq(str_from(r->commands.items[i]->noun), word)) {
+    for (size_t i = 0; i < lang_command_count; i++) {
+        const struct sessions_command_entry *e = sessions_registry_function(core->registry, i);
+        if (e != nullptr && str_eq(str_from(e->noun), word)) {
             return true;
         }
     }
@@ -103,17 +103,18 @@ static void complete_candidates(const struct sessions_core *core, str s, bool at
                                 struct complete_list *list) {
     const struct sessions_registry *r = core->registry;
     if (noun != nullptr) {
-        for (size_t i = 0; i < r->commands.len; i++) {
-            const struct sessions_command_entry *e = r->commands.items[i];
-            if (str_eq(str_from(e->noun), *noun) && str_starts_with(str_from(e->verb), s)) {
+        for (size_t i = 0; i < lang_command_count; i++) {
+            const struct sessions_command_entry *e = sessions_registry_function(r, i);
+            if (e != nullptr && str_eq(str_from(e->noun), *noun) && str_starts_with(str_from(e->verb), s)) {
                 complete_add(list, str_from(e->verb));
             }
         }
         return;
     }
-    for (size_t i = 0; i < r->commands.len; i++) {
-        str n = str_from(r->commands.items[i]->noun);
-        if (str_starts_with(n, s)) {
+    for (size_t i = 0; i < lang_command_count; i++) {
+        const struct sessions_command_entry *e = sessions_registry_function(r, i);
+        str n = e != nullptr ? str_from(e->noun) : (str){0};
+        if (e != nullptr && str_starts_with(n, s)) {
             complete_add(list, n);
         }
     }

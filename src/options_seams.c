@@ -22,27 +22,8 @@ STATUS enum status sessions_options_parse_commands(struct allocator *a, str text
     if (text.len == 0) {
         return status_ok;
     }
-    struct lang_request **requests = nullptr;
-    size_t count = 0;
-    if (sessions_parse_config_to_requests(a, text, &requests, &count, err) != status_ok) {
-        return status_failed;
-    }
     // A command option's actions (a hook's) are functions, called directly when it fires.
-    enum status st = status_ok;
-    for (size_t i = 0; i < count; i++) {
-        struct sessions_action action;
-        if (st != status_ok) {
-            lang_free(a, &lang_request_desc, requests[i]);
-        } else if (sessions_action_function(a, requests[i], &action, err) != status_ok) {
-            st = status_failed;
-        } else {
-            sessions_actions_push(a, out, action);
-        }
-    }
-    if (count != 0) {
-        ALLOC_DROP(a, requests, count);
-    }
-    return st;
+    return sessions_parse_config_to_functions(a, text, nullptr, false, out, nullptr, err);
 }
 
 void sessions_options_commands_to_text(struct buf *out, const struct sessions_actions *commands) {
@@ -52,7 +33,6 @@ void sessions_options_commands_to_text(struct buf *out, const struct sessions_ac
             buf_put(out, STR(" ; "));
         }
         switch (action->kind) {
-        case SESSIONS_ACTION_REQUEST:
         case SESSIONS_ACTION_FUNCTION: {
             struct lang_strs words = {0};
             (void)lang_words_print(out->a, action->request, &words);

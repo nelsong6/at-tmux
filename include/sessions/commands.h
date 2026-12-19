@@ -598,8 +598,7 @@ extern const size_t sessions_cmd_menu_entries_count;
 // --- role processes, role usage, outside open (commands_outside.c) ---------------------------------
 
 // The world's processes and what its jobs use, from ix/platform's records, and outside open
-// (ORD-817 PR 6, from roles). The role noun is entry's, so ix registers these after entry's role
-// verbs, entry letting sessions add two (sessions_registry_allow_noun).
+// (ORD-817 PR 6, from roles), under the role noun beside entry's role verbs.
 STATUS enum status sessions_commands_register_outside(struct sessions_registry *r, struct error *err);
 
 // A program file's name: no folder, no .exe (any case), appended to out.

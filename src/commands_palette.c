@@ -268,8 +268,6 @@ static bool palette_handler_menu(struct sessions_core *core, struct sessions_pal
 // Whether an action is a function's, called directly: a call, a handler, or a sequence of those.
 static bool palette_calls(const struct sessions_action *action) {
     switch (action->kind) {
-    case SESSIONS_ACTION_REQUEST:
-        return false;
     case SESSIONS_ACTION_HANDLER:
     case SESSIONS_ACTION_CALL:
     case SESSIONS_ACTION_FUNCTION:
@@ -301,7 +299,6 @@ static void palette_node(struct sessions_core *core, struct sessions_palette *p,
 static void palette_set_tags(const struct sessions_core *core, struct sessions_palette *p,
                              const struct sessions_action *action) {
     switch (action->kind) {
-    case SESSIONS_ACTION_REQUEST:
     case SESSIONS_ACTION_CALL:
     case SESSIONS_ACTION_FUNCTION:
         break;
@@ -369,7 +366,6 @@ static void palette_action_text(struct allocator *a, const struct sessions_actio
                                 struct buf *out) {
     struct lang_action la = {0};
     switch (action->kind) {
-    case SESSIONS_ACTION_REQUEST:
     case SESSIONS_ACTION_FUNCTION:
         lang_action_set_request(&la, action->request);
         break;

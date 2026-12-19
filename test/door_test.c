@@ -16,20 +16,23 @@ struct app_call {
     struct lang_world *w;
     enum status status;
     struct lang_world_error err;
-    struct lang_output *answer;
 };
 
-// Typed text, what a World still asks (the rest an app asks is a call): its answer is what it printed.
-static void app_typed(void *arg) {
+// A plain request a World still sends (the rest an app asks is a call): an Unsubscribe, answered Done.
+STATUS static enum status app_unsubscribe(struct lang_world *w, struct lang_world_error *err) {
+    struct lang_unsubscribe u = {.id = 1};
+    return lang_world_request(w, lang_request_is_unsubscribe, &u, lang_answer_is_done, "done", nullptr, err);
+}
+
+static void app_asks(void *arg) {
     struct app_call *c = arg;
-    struct lang_typed typed = {0};
-    c->status = lang_world_typed(c->w, &typed, &c->answer, &c->err);
+    c->status = app_unsubscribe(c->w, &c->err);
 }
 
 static struct platform_thread *app_started(struct app_call *c) {
     struct platform_thread *t = nullptr;
     struct error err;
-    EXPECT(platform_thread_start(app_typed, c, 0, "app", &t, &err) == status_ok);
+    EXPECT(platform_thread_start(app_asks, c, 0, "app", &t, &err) == status_ok);
     return t;
 }
 
@@ -44,8 +47,8 @@ static void loop_woken(struct sessions_core *core) {
 static uint32_t handled;
 static uint32_t handled_pane;
 
-// The handler requests will be: here it answers typed text with a line of output, from the app's heap.
-static void answer_typed(struct sessions_core *core, struct lang_envelope *e) {
+// The handler requests will be: here it answers an Unsubscribe with Done, from the app's heap.
+static void answer_unsubscribe(struct sessions_core *core, struct lang_envelope *e) {
     (void)core;
     handled++;
     const struct lang_request *r = lang_envelope_request(e);
@@ -54,12 +57,10 @@ static void answer_typed(struct sessions_core *core, struct lang_envelope *e) {
         return;
     }
     handled_pane = lang_envelope_caller(e)->pane;
-    EXPECT(lang_request_get_typed(r) != nullptr);
+    EXPECT(lang_request_get_unsubscribe(r) != nullptr);
     struct allocator *a = lang_envelope_allocator(e);
     struct lang_answer *answer = lang_new(a, &lang_answer_desc);
-    struct lang_output *body = lang_new(a, &lang_output_desc);
-    lang_strs_push(a, &body->lines, STR("twelve"));
-    lang_answer_set_output(answer, body);
+    lang_answer_set_done(answer, lang_new(a, &lang_done_desc));
     lang_envelope_answer(e, answer);
     lang_envelope_free(e);
 }
@@ -70,7 +71,7 @@ static const struct lang_app_caller in_pane_3 = {.has_pane = true, .pane = 3};
 TEST(a_request_through_the_door) {
     struct allocator *a = alloc_heap();
     struct sessions_core *core = sessions_core_new(a);
-    core->registry->envelope = answer_typed;
+    core->registry->envelope = answer_unsubscribe;
     handled = 0;
     struct lang_door *door = sessions_door(core);
     CHECK(sessions_door(core) == door); // made once
@@ -82,10 +83,8 @@ TEST(a_request_through_the_door) {
     loop_woken(core);
     sessions_door_run(core);
     platform_thread_join(t);
-    CHECK(call.status == status_ok && call.answer != nullptr && call.answer->lines.len == 1 &&
-          str_eq(call.answer->lines.items[0], STR("twelve")));
+    CHECK(call.status == status_ok);
     CHECK(handled == 1 && handled_pane == 3);
-    lang_free(a, &lang_output_desc, call.answer);
 
     // Its end comes the same way, as its last envelope.
     lang_world_free(w);
@@ -116,7 +115,7 @@ TEST(no_handler_frees_it) {
 TEST(the_cores_end_ends_a_waiting_call) {
     struct allocator *a = alloc_heap();
     struct sessions_core *core = sessions_core_new(a);
-    core->registry->envelope = answer_typed;
+    core->registry->envelope = answer_unsubscribe;
     struct lang_world *w;
     struct lang_world_error werr;
     CHECK(lang_world_in_process(a, sessions_door(core), &in_pane_3, &w, &werr) == status_ok);
@@ -127,9 +126,7 @@ TEST(the_cores_end_ends_a_waiting_call) {
     platform_thread_join(t);
     CHECK(call.status != status_ok && call.err.kind == lang_world_error_closed);
     CHECK_STR_EQ(error_text(&call.err.text), STR("at: the connection to the world ended: the world ended"));
-    struct lang_typed typed = {0};
-    struct lang_output *answer = nullptr;
-    CHECK(lang_world_typed(w, &typed, &answer, &werr) != status_ok && werr.kind == lang_world_error_closed);
+    CHECK(app_unsubscribe(w, &werr) != status_ok && werr.kind == lang_world_error_closed);
     lang_world_free(w);
 }
 
@@ -216,7 +213,7 @@ static void window_channel(struct sessions_core *core, struct lang_envelope *e) 
 TEST(a_channel_through_the_door) {
     struct allocator *a = alloc_heap();
     struct sessions_core *core = sessions_core_new(a);
-    core->registry->envelope = answer_typed;
+    core->registry->envelope = answer_unsubscribe;
     sessions_registry_channel(core->registry,
                               (struct sessions_registry_channel){.kind = lang_channel_window, .envelope = window_channel});
     handled = 0;

@@ -211,7 +211,9 @@ static bool job_floating_start(struct sessions_core *core, uint32_t id, const st
     wp->native = true;
     wp->floating = true;
     wp->floating_job = id;
-    if (sessions_spawn_app_start(core, p, words, count, cwd, env, env_count, err) != status_ok) {
+    // A popup's words are a line a person gave, as a pane's typed program is.
+    bool shell_line;
+    if (sessions_spawn_app_start(core, p, words, count, true, cwd, env, env_count, &shell_line, err) != status_ok) {
         sessions_pane_destroy(core, p);
         return false;
     }

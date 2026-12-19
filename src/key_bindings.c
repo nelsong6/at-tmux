@@ -1,4 +1,4 @@
-// Key tables: root, copy-mode, global, ... Each binding's action is a typed request or a compiled
+// Key tables: root, copy-mode, global, ... Each binding's action is a function with its arguments or a compiled
 // handler, with its note; the world's own bindings come from the registry, bound at start and kept
 // as each table's defaults.
 //
@@ -22,10 +22,6 @@
 #include "platform/reactor.h"
 
 // --- Actions --------------------------------------------------------------------------------------
-
-struct sessions_action sessions_action_request(struct lang_request *request) {
-    return (struct sessions_action){.kind = SESSIONS_ACTION_REQUEST, .request = request};
-}
 
 enum status sessions_action_function(struct allocator *a, struct lang_request *request, struct sessions_action *out,
                                      struct error *err) {
@@ -57,6 +53,26 @@ enum status sessions_action_function(struct allocator *a, struct lang_request *r
         return status_failed;
     }
     *out = (struct sessions_action){.kind = SESSIONS_ACTION_FUNCTION, .function = function, .request = request};
+    return status_ok;
+}
+
+// Marks every function of an action a person's command.
+static void action_mark_command(struct sessions_action *action) {
+    if (action->kind == SESSIONS_ACTION_FUNCTION) {
+        action->command = true;
+    } else if (action->kind == SESSIONS_ACTION_SEQUENCE) {
+        for (size_t i = 0; i < action->sequence.len; i++) {
+            action_mark_command(&action->sequence.items[i]);
+        }
+    }
+}
+
+enum status sessions_action_command(struct allocator *a, struct lang_request *request, struct sessions_action *out,
+                                    struct error *err) {
+    if (sessions_action_function(a, request, out, err) != status_ok) {
+        return status_failed;
+    }
+    action_mark_command(out);
     return status_ok;
 }
 
@@ -96,12 +112,10 @@ struct lang_request *sessions_request_clone(struct allocator *a, const struct la
 
 void sessions_action_clone(struct allocator *a, struct sessions_action *to, const struct sessions_action *from) {
     switch (from->kind) {
-    case SESSIONS_ACTION_REQUEST:
-        *to = sessions_action_request(sessions_request_clone(a, from->request));
-        return;
     case SESSIONS_ACTION_FUNCTION:
         *to = (struct sessions_action){.kind = SESSIONS_ACTION_FUNCTION,
                                        .function = from->function,
+                                       .command = from->command,
                                        .request = sessions_request_clone(a, from->request)};
         return;
     case SESSIONS_ACTION_HANDLER:
@@ -119,7 +133,6 @@ void sessions_action_clone(struct allocator *a, struct sessions_action *to, cons
 
 void sessions_action_drop(struct allocator *a, struct sessions_action *action) {
     switch (action->kind) {
-    case SESSIONS_ACTION_REQUEST:
     case SESSIONS_ACTION_FUNCTION:
         lang_free(a, &lang_request_desc, action->request);
         break;
@@ -456,15 +469,6 @@ void sessions_key_bindings_init(struct sessions_core *core, bool handed_over) {
 
 bool sessions_key_bindings_all_read_only(const struct sessions_core *core, const struct sessions_action *action) {
     switch (action->kind) {
-    case SESSIONS_ACTION_REQUEST: {
-        const char *name = lang_command_name(action->request);
-        str s = name == nullptr ? STR("") : str_from(name);
-        size_t space = str_find(s, STR(" "));
-        str noun = str_slice(s, 0, space);
-        str verb = space == s.len ? STR("") : str_slice(s, space + 1, s.len - space - 1);
-        const struct sessions_command_entry *e = sessions_registry_find(core->registry, noun, verb);
-        return e != nullptr && (e->flags & SESSIONS_COMMAND_READ_ONLY) != 0;
-    }
     case SESSIONS_ACTION_FUNCTION: {
         const struct sessions_command_entry *e = sessions_registry_function(core->registry, action->function);
         return e != nullptr && (e->flags & SESSIONS_COMMAND_READ_ONLY) != 0;

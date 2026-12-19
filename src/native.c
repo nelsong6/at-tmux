@@ -377,21 +377,6 @@ enum status sessions_native_start_app(struct sessions_core *core, const struct s
     return status_failed;
 }
 
-enum status sessions_native_start(struct sessions_core *core, uint32_t pane, const struct platform_spawn *spawn,
-                                  struct error *err) {
-    struct sessions_app_starting how = {
-        .app = spawn->run == platform_run_role ? spawn->role : STR(""),
-        .count = spawn->arg_count,
-        .args = spawn->args,
-        .pane = pane,
-        .cwd = spawn->cwd,
-        .env_count = spawn->env_count,
-        .env = spawn->env,
-    };
-    bool known;
-    return sessions_native_start_app(core, &how, &known, err);
-}
-
 void sessions_native_hold(struct sessions_core *core, uint32_t pane, uint64_t instance) {
     struct sessions_pane *p = sessions_core_pane(core, pane);
     if (p == nullptr || !p->native) {

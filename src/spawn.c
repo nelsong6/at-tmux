@@ -98,11 +98,9 @@ static void spawn_join(const str *words, size_t count, struct buf *out) {
 }
 
 enum status sessions_spawn_app_start(struct sessions_core *core, uint32_t pane, const str *words, size_t count,
-                                     str cwd, const struct platform_env_var *env, size_t env_count,
-                                     struct error *err) {
-    size_t at = sessions_words_app_at(words, count);
-    words = &words[at];
-    count -= at;
+                                     bool line, str cwd, const struct platform_env_var *env, size_t env_count,
+                                     bool *shell_line, struct error *err) {
+    *shell_line = false;
     struct sessions_app_starting how = {
         .app = count == 0 ? STR(SESSIONS_SHELL_ROLE) : words[0],
         .count = count == 0 ? 0 : count - 1,
@@ -116,14 +114,14 @@ enum status sessions_spawn_app_start(struct sessions_core *core, uint32_t pane, 
     if (sessions_native_start_app(core, &how, &known, err) == status_ok) {
         return status_ok;
     }
-    if (known || count == 0 || str_eq(words[0], STR(SESSIONS_SHELL_ROLE))) {
+    if (!line || known || count == 0 || str_eq(words[0], STR(SESSIONS_SHELL_ROLE))) {
         return status_failed;
     }
-    // No app of the world's: a line a person gave, which the world's shell runs in the pane.
-    struct buf line;
-    buf_init(&line, core->a);
-    spawn_join(words, count, &line);
-    str args[] = {STR("-c"), buf_str(&line)};
+    // A line a person gave that names no app: the world's shell runs it in the pane.
+    struct buf text;
+    buf_init(&text, core->a);
+    spawn_join(words, count, &text);
+    str args[] = {STR("-c"), buf_str(&text)};
     how.app = STR(SESSIONS_SHELL_ROLE);
     how.args = args;
     how.count = 2;
@@ -133,7 +131,8 @@ enum status sessions_spawn_app_start(struct sessions_core *core, uint32_t pane, 
         // No shell either (a core with no app table): the words' own refusal.
         *err = first;
     }
-    buf_drop(&line);
+    *shell_line = s == status_ok;
+    buf_drop(&text);
     return s;
 }
 
@@ -162,12 +161,8 @@ void sessions_spawn_start_folder(const str *cwd, struct buf *out) {
     buf_drop(&home);
 }
 
-// The pane's words replaced by argv's, typed: the app, then its words (ix.exe's path before the app,
-// as a caller still on today's command-line form gives it, is read once and dropped).
+// The pane's words replaced by argv's, typed: the app, then its words.
 static void spawn_set_words(struct sessions_pane *wp, const str *argv, size_t argc) {
-    size_t at = sessions_words_app_at(argv, argc);
-    argv = &argv[at];
-    argc -= at;
     for (size_t i = 0; i < wp->nwords; i++) {
         buf_drop(&wp->words[i]);
     }
@@ -259,8 +254,9 @@ static bool spawn_cwd(struct sessions_core *core, const struct sessions_spawn_co
 
 // Starts the pane's app, typed (its words: the app, then the app's words), in its native pane: a
 // pane always holds an app of the world's, drawing on its channel with no terminal (kb
-// c-world-native-panes-now); false with why into cause.
-static bool spawn_start(struct sessions_core *core, uint32_t new_wp, struct sessions_environment *child,
+// c-world-native-panes-now); false with why into cause. line: the words are a line a person gave
+// (SESSIONS_SPAWN_LINE).
+static bool spawn_start(struct sessions_core *core, uint32_t new_wp, struct sessions_environment *child, bool line,
                         struct buf *cause) {
     struct allocator *a = core->a;
     struct sessions_pane *wp = sessions_core_pane(core, new_wp);
@@ -281,10 +277,19 @@ static bool spawn_start(struct sessions_core *core, uint32_t new_wp, struct sess
 
     wp->native = true;
     struct error err;
-    bool ok = sessions_spawn_app_start(core, new_wp, words, count, buf_str(&folder), env, env_count, &err) ==
-              status_ok;
+    bool shell_line = false;
+    bool ok = sessions_spawn_app_start(core, new_wp, words, count, line, buf_str(&folder), env, env_count,
+                                       &shell_line, &err) == status_ok;
     if (!ok) {
         spawn_start_error(count != 0 ? words[0] : STR(SESSIONS_SHELL_ROLE), &err, cause);
+    } else if (shell_line) {
+        // The pane holds the app it runs: the world's shell with the person's line.
+        struct buf text;
+        buf_init(&text, a);
+        spawn_join(words, count, &text);
+        str shell[] = {STR(SESSIONS_SHELL_ROLE), STR("-c"), buf_str(&text)};
+        spawn_set_words(sessions_core_pane(core, new_wp), shell, 3);
+        buf_drop(&text);
     }
     if (env != nullptr) {
         ALLOC_DROP(a, env, env_count);
@@ -444,7 +449,8 @@ enum status sessions_spawn_pane(struct sessions_core *core, struct sessions_spaw
     buf_init(&cause, a);
     for (;;) {
         buf_clear(&cause);
-        if (spawn_start(core, new_wp, child, &cause)) {
+        if (spawn_start(core, new_wp, child, (sc->flags & (SESSIONS_SPAWN_LINE | SESSIONS_SPAWN_SHELLFALLBACK)) != 0,
+                        &cause)) {
             uint32_t pid = sessions_core_pane(core, new_wp)->pid;
             sessions_environment_free(a, child);
             buf_drop(&cause);

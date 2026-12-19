@@ -434,15 +434,17 @@ static struct sessions_action select_tab(uint32_t idx) {
     struct buf text;
     buf_init(&text, alloc_heap());
     buf_format(&text, "tab select -t :%u", idx);
-    struct lang_request **requests = nullptr;
-    size_t count = 0;
+    struct sessions_actions read;
+    sessions_actions_init(&read);
     struct error err;
-    if (sessions_parse_config_to_requests(alloc_heap(), buf_str(&text), &requests, &count, &err) != status_ok ||
-        count != 1) {
+    if (sessions_parse_config_to_functions(alloc_heap(), buf_str(&text), nullptr, false, &read, nullptr, &err) !=
+            status_ok ||
+        read.len != 1) {
         fault("select_tab: %.*s", (int)error_text(&err).len, error_text(&err).ptr);
     }
-    struct sessions_action a = sessions_action_request(requests[0]);
-    ALLOC_DROP(alloc_heap(), requests, count);
+    struct sessions_action a = read.items[0];
+    read.items[0] = sessions_action_handler("");
+    sessions_actions_drop(alloc_heap(), &read);
     buf_drop(&text);
     return a;
 }

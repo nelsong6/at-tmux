@@ -125,17 +125,7 @@ STATUS enum status sessions_commands_make_commands(struct allocator *a, const st
         line = next;
         next = swap;
     }
-    struct lang_request **requests = nullptr;
-    size_t n = 0;
-    enum status s = sessions_parse_config_to_requests(a, buf_str(&line), &requests, &n, err);
-    if (s == status_ok) {
-        for (size_t i = 0; i < n; i++) {
-            sessions_actions_push(a, out, sessions_action_request(requests[i]));
-        }
-        if (requests != nullptr) {
-            ALLOC_DROP(a, requests, n);
-        }
-    }
+    enum status s = sessions_parse_config_to_functions(a, buf_str(&line), nullptr, true, out, nullptr, err);
     buf_drop(&next);
     buf_drop(&line);
     return s;
@@ -221,7 +211,7 @@ static void command_asking_run(struct sessions_core *core, uint32_t client, stru
         sessions_queue_append(core, &client, sessions_item_error_item(core, str_from(err.text)));
     } else if (!ask->has_item) {
         struct sessions_origin origin = {0};
-        sessions_queue_run_actions(core, &client, &origin, &actions);
+        sessions_functions_run(core, &client, &client, &origin, &actions, true);
     } else {
         uint64_t last;
         sessions_queue_insert_after_id(core, ask->item, &actions, &last);
@@ -299,7 +289,6 @@ enum sessions_cmd_result sessions_commands_command_prompt(struct sessions_core *
 
 void sessions_commands_action_name(const struct sessions_action *action, struct buf *out) {
     switch (action->kind) {
-    case SESSIONS_ACTION_REQUEST:
     case SESSIONS_ACTION_FUNCTION: {
         const char *name = action->request == nullptr ? nullptr : lang_command_name(action->request);
         if (name != nullptr) {
@@ -491,8 +480,9 @@ void sessions_commands_listed(const struct sessions_core *core, const struct lan
         buf_put(&out->noun, first);
         buf_put(&out->verb, second);
     }
-    const struct sessions_command_entry *entry =
-        has_second && core->registry != nullptr ? sessions_registry_find(core->registry, first, second) : nullptr;
+    size_t function = 0;
+    bool named = has_second && core->registry != nullptr && sessions_function_named(name, &function);
+    const struct sessions_command_entry *entry = named ? sessions_registry_function(core->registry, function) : nullptr;
     if (entry != nullptr && entry->alias != nullptr) {
         buf_put(&out->alias, str_from(entry->alias));
     }

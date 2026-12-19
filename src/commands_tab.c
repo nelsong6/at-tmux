@@ -329,10 +329,6 @@ static bool tab_cmd_marked(const struct sessions_core *core, uint32_t t) {
 // cmd_new_window_runs: is the tab an app's window with no mark: one pane, started as this same
 // command (the app by its name, then the same words)?
 static bool tab_cmd_runs(const struct sessions_core *core, uint32_t t, const str *argv, size_t argc) {
-    // Words in today's command-line form (ix.exe's path first) are read as the pane holds them: typed.
-    size_t at = sessions_words_app_at(argv, argc);
-    argv = &argv[at];
-    argc -= at;
     const struct sessions_tab *w = sessions_core_tab(core, t);
     if (w == nullptr || w->panes.len != 1) {
         return false;
@@ -664,6 +660,9 @@ STATUS static enum status tab_cmd_make(struct sessions_core *core, const struct 
     if (how->shell_fallback) {
         sc.flags |= SESSIONS_SPAWN_SHELLFALLBACK;
     }
+    if (how->line) {
+        sc.flags |= SESSIONS_SPAWN_LINE;
+    }
     if (how->native) {
         sc.flags |= SESSIONS_SPAWN_NATIVE;
     }
@@ -911,6 +910,7 @@ static enum sessions_cmd_result tab_cmd_new_with(struct sessions_core *core, str
         .native = r->native,
         .kill_existing = r->kill_existing,
         .shell_fallback = r->keep_shell_on_failure,
+        .line = true,
     };
     uint32_t new_wl;
     uint32_t w;
@@ -1709,7 +1709,8 @@ STATUS enum status sessions_tab_respawn(struct sessions_core *core, const uint32
     sc.has_wl = true;
     sc.wl = idx;
     sc.idx = -1;
-    sc.flags = SESSIONS_SPAWN_RESPAWN;
+    // Only a person's tab respawn asks: its program is a line they gave.
+    sc.flags = SESSIONS_SPAWN_RESPAWN | SESSIONS_SPAWN_LINE;
     if (kill) {
         sc.flags |= SESSIONS_SPAWN_KILL;
     }

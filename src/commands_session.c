@@ -277,6 +277,8 @@ struct session_cmd_new {
     struct buf prefix;
     bool has_prefix;
     struct buf cwd;
+    // Its program is a line a person gave (SESSIONS_SPAWN_LINE): a typed session new's.
+    bool line;
 };
 
 static void session_cmd_new_drop(struct session_cmd_new *n) {
@@ -454,6 +456,9 @@ static bool session_cmd_new_make(struct sessions_core *core, const uint32_t *ask
         sc.argc = r->program->argv.len;
     }
     sc.idx = -1;
+    if (n->line) {
+        sc.flags |= SESSIONS_SPAWN_LINE;
+    }
     if (r->native) {
         sc.flags |= SESSIONS_SPAWN_NATIVE;
     }
@@ -516,6 +521,7 @@ static enum sessions_cmd_result session_cmd_new_with(struct sessions_core *core,
 
     uint32_t s;
     struct error err;
+    n->line = true;
     if (!session_cmd_new_make(core, item->has_client ? &item->client : nullptr,
                               item->target.has_session ? &item->target.session : nullptr, n, detached, &s, &err)) {
         sessions_item_error(item, error_text(&err));

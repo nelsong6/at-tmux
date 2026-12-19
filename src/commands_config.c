@@ -194,11 +194,11 @@ static bool config_load_buffer(struct sessions_core *core, str text, str path, c
                                uint64_t *last) {
     sessions_log_debug("loading %.*s", (int)path.len, path.ptr);
     struct sessions_parse_env env = sessions_parse_core_env(core);
-    struct lang_request **requests = nullptr;
-    size_t count = 0;
+    struct sessions_actions actions;
+    sessions_actions_init(&actions);
     uint32_t line = 0;
     struct error err;
-    if (sessions_parse_config_to_requests_in(core->a, text, &env, &requests, &count, &line, &err) != status_ok) {
+    if (sessions_parse_config_to_functions(core->a, text, &env, true, &actions, &line, &err) != status_ok) {
         struct buf cause;
         buf_init(&cause, core->a);
         buf_format(&cause, "%.*s:%" PRIu32 ": %s", (int)path.len, path.ptr, line, err.text);
@@ -208,31 +208,18 @@ static bool config_load_buffer(struct sessions_core *core, str text, str path, c
     }
     bool ok = true;
     if ((load->flags & SESSIONS_CONFIG_PARSEONLY) != 0) {
-        for (size_t i = 0; i < count; i++) {
-            lang_free(core->a, &lang_request_desc, requests[i]);
-        }
+        sessions_actions_drop(core->a, &actions);
     } else if (load->after == 0) {
-        for (size_t i = 0; i < count; i++) {
-            lang_free(core->a, &lang_request_desc, requests[i]);
-        }
+        sessions_actions_drop(core->a, &actions);
         ok = sessions_cfg_load_buffer(core, text, path, load->has_client ? &load->client : nullptr, nullptr, false);
-    } else if (count != 0) {
-        struct sessions_item **items = ALLOC(core->a, struct sessions_item *, count);
-        for (size_t i = 0; i < count; i++) {
-            items[i] = sessions_item_command(core, requests[i]);
-            items[i]->current = load->target;
-            items[i]->has_file = true;
-            buf_put(&items[i]->file, path);
-            items[i]->line = 0;
-        }
+    } else if (actions.len != 0) {
+        // In the load's turn, right after it, each a call in its turn.
         uint64_t got;
-        if (sessions_queue_insert_items_after_id(core, load->after, items, count, &got)) {
+        if (sessions_queue_insert_after_id(core, load->after, &actions, &got)) {
             *last = got;
         }
-        ALLOC_DROP(core->a, items, count);
-    }
-    if (requests != nullptr) {
-        ALLOC_DROP(core->a, requests, count);
+    } else {
+        sessions_actions_drop(core->a, &actions);
     }
     return ok;
 }

@@ -187,14 +187,32 @@ STATUS enum status sessions_call_app_wait(struct sessions_door_line *line, uint6
 STATUS enum status sessions_call_apps(struct sessions_door_line *line, struct allocator *a,
                                       struct lang_running_roles **out, struct sessions_call_error *err);
 
-// --- A line typed in ix's own shell
+// --- A function a person types in ix's own shell
 
-// The words of a command line a person typed in ix's shell (ix.md 4.2: commands are for typing there), handed to the
-// one typed way in as text typed from outside is: parse.c reads them (`;` between commands), and they run as typed
-// commands from the caller's pane (has_caller false: from no pane). What they printed is appended to out, a line each;
-// a command's failure is the call's (sessions_call_failed, its text). It waits until they have run, so it is never
-// called on the core's thread.
-STATUS enum status sessions_call_typed(struct sessions_door_line *line, const str *words, size_t count, bool has_caller,
-                                       uint32_t caller, struct buf *out, struct sessions_call_error *err);
+// A command a person types in ix's shell is the function it names, called (ix.md 4.2; kb ix-names-concepts-not-words,
+// ix-is-functions-commands-only-in-the-shell): `pane split -h` names `pane split` and gives it `-h`. Nothing is
+// queued, nothing looked up by name as it runs, and no line is parsed: the words are one command's, as the shell
+// gave them.
+
+// The function the first words name, by its place in the language's generated command table (lang_commands); false,
+// with err saying why (no such command, or a noun with no verb), for words that name none. Any thread.
+STATUS enum status sessions_function_find(const str *words, size_t count, size_t *function, struct error *err);
+
+// One call of a typed function: the function (sessions_function_find's), its words as typed, its name's first (its
+// arguments are what follow, read by the language: lang_words_parse), and the pane it was called from (has_caller
+// false: none).
+struct sessions_call_function {
+    size_t function;
+    const str *words;
+    size_t count;
+    bool has_caller;
+    uint32_t caller;
+};
+// Calls it on the core's thread, as a person's command (struct sessions_item's command): what it printed is appended
+// to out, a line each; its failure is the call's (sessions_call_failed, its text), as is words that are no call of
+// that function. It waits until the function has done (one that waits for something, `channel wait`, until that
+// comes), so it is never called on the core's thread.
+STATUS enum status sessions_call_function(struct sessions_door_line *line, const struct sessions_call_function *how,
+                                          struct buf *out, struct sessions_call_error *err);
 
 #endif

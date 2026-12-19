@@ -58,7 +58,6 @@ enum status sessions_commands_action_from(const struct sessions_core *core, cons
 
 void sessions_commands_action_text(struct allocator *a, const struct sessions_action *action, struct buf *out) {
     switch (action->kind) {
-    case SESSIONS_ACTION_REQUEST:
     case SESSIONS_ACTION_FUNCTION:
         if (!lang_words_print_text(a, action->request, out)) {
             const char *name = lang_command_name(action->request);

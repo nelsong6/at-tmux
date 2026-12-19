@@ -234,6 +234,8 @@ struct sessions_tab_new_how {
     bool native;
     bool kill_existing;
     bool shell_fallback;
+    // Its program is a line a person gave (SESSIONS_SPAWN_LINE).
+    bool line;
 };
 // Its tab into *tab; failed with why.
 STATUS enum status sessions_tab_new(struct sessions_core *core, const struct sessions_tab_new_how *how, uint32_t *tab,

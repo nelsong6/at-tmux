@@ -70,13 +70,6 @@ struct sessions_caller_pane {
     uint32_t pane; // SESSIONS_CALLER_PANE
 };
 
-// Who owns a noun (kb ordos-command-names: one piece, or shared like `ix`), and a noun another
-// piece may add a verb under.
-struct sessions_registry_noun {
-    struct buf noun;
-    struct buf piece;
-};
-
 struct sessions_registry_option_default {
     const char *name;
     const char *value;
@@ -180,12 +173,10 @@ struct sessions_app_starter {
 
 struct sessions_registry {
     struct allocator *a;
-    SESSIONS_REGISTRY_LIST(const struct sessions_command_entry *) commands;
-    // The functions a binding, a hook or a menu item calls: each command's work by its index in the language's generated
-    // command table (lang_commands), as its piece registers it; nullptr for one no piece has. lang_command_count long.
+    // The functions a person types, binds or sets a hook or a menu item to (kb ix-is-functions-commands-only-in-the-shell):
+    // each command's work by its index in the language's generated command table (lang_commands), as its piece
+    // registers it; nullptr for one no piece has. lang_command_count long. Nothing looks a function up by name.
     const struct sessions_command_entry **functions;
-    // Who owns each noun.
-    SESSIONS_REGISTRY_LIST(struct sessions_registry_noun) nouns;
     SESSIONS_REGISTRY_LIST(struct sessions_listener) listeners;
     SESSIONS_REGISTRY_LIST(const struct sessions_option_entry *) options;
     // The world's defaults over the table's ("name" or "name[i]", value text): at-defaults'
@@ -199,8 +190,6 @@ struct sessions_registry {
     // The move's parts and the popup provider are the pieces' own: the registry borrows them.
     SESSIONS_REGISTRY_LIST(struct sessions_handover_part *) parts;
     struct sessions_popup_provider *popup_provider;
-    // Where typed text's answer goes (requests: server-tool.c's sink), by request number; the answer is taken.
-    void (*answer_sink)(struct sessions_core *core, uint64_t request, struct lang_answer *answer);
     // The move's restore at start (handover_restore_set): the server's start calls it when it was
     // started as a move's new build, with the --upgrade value (the move's two pipes, "<state>,<ack>"),
     // and listens on the socket a part took over (true when one did).
@@ -237,8 +226,6 @@ struct sessions_registry {
     // Asked before the core handles a child's exit (EVENT_CHILD_EXITING): true means the piece
     // took it and the core does nothing more.
     SESSIONS_REGISTRY_LIST(sessions_registry_child_exiting *) child_exiting;
-    // Nouns another piece may add a verb under (registry_noun_also): `role` takes sessions' verbs.
-    SESSIONS_REGISTRY_LIST(struct sessions_registry_noun) noun_also;
     // The menu a handler opens, by handler name.
     SESSIONS_REGISTRY_LIST(struct sessions_registry_handler_menu) handler_menus;
     // The keys the desktop hands ix, each with the function its press calls (key_bindings.h).
@@ -248,16 +235,11 @@ struct sessions_registry {
 void sessions_registry_init(struct sessions_registry *r, struct allocator *a);
 void sessions_registry_drop(struct sessions_registry *r);
 
-// A noun belongs to the first piece registering it; another piece's verb under it is refused
-// (ix's build checks the same before linking), as is a command registered twice.
+// A piece's function: its work in its place in the language's generated command table, the command its noun and verb
+// name (once, as the piece registers; piece names it in an error). A command the table hasn't, or one registered
+// twice, is refused.
 STATUS enum status sessions_registry_command(struct sessions_registry *r, str piece,
                                              const struct sessions_command_entry *entry, struct error *err);
-// Makes a noun one several pieces add verbs to (command_noun_share): `ix`.
-void sessions_registry_share_noun(struct sessions_registry *r, str noun);
-// Lets piece add verbs under another piece's noun.
-void sessions_registry_allow_noun(struct sessions_registry *r, str noun, str piece);
-// The command a noun and verb name, or nullptr.
-const struct sessions_command_entry *sessions_registry_find(const struct sessions_registry *r, str noun, str verb);
 // The function a command's name names (`pane select`): its index in the language's generated command table, false for
 // a name that table hasn't.
 bool sessions_function_named(str name, size_t *function);

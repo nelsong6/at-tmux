@@ -49,6 +49,10 @@ struct sessions_session_group {
 // A respawn its pane's own app asked for (exec in the world's shell, ORD-827): that app is let go,
 // not asked to end, so the request's answer reaches it; it ends by itself once answered.
 #define SESSIONS_SPAWN_LET_GO 0x400u
+// The words are a line a person gave (a typed `tab new vim a.txt`, a binding's, a restored set's): a pane gets an
+// app, so words that name none run in the world's shell, and the pane holds [shell, -c, <line>]. Without it the
+// caller names the app itself, and words that name none are refused.
+#define SESSIONS_SPAWN_LINE 0x800u
 
 // Who else owns processes the world started (roles' started record): whether one of the pids is
 // theirs, and the pane a popup showing it is over, plus one (0 for none), into *over.

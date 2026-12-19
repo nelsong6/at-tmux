@@ -97,15 +97,10 @@ void sessions_native_register(struct sessions_core *core);
 struct sessions_app_starting;
 STATUS enum status sessions_native_start_app(struct sessions_core *core, const struct sessions_app_starting *how,
                                              bool *known, struct error *err);
-// The same from a role spawn (spawn's role and args): kept only while ix/entry's taken_start still
-// builds a platform_spawn for a moved app's pane; it goes once that passes the typed app. Words it
-// knows as no app fail, err "<words> isn't a world app; run it from the shell".
-STATUS enum status sessions_native_start(struct sessions_core *core, uint32_t pane, const struct platform_spawn *spawn,
-                                         struct error *err);
 // A native pane runs instance, an app in process its starter took over rather than started in it
 // (a command the pane's held back app ran, carried by the move; kb c-world-shell-children-and-move):
 // keys go to it, closing the pane ends it, and sessions_native_app_ended for it ends the pane.
-// Its starter's sessions_native_start in the pane, once the command has ended, replaces it.
+// Its starter's sessions_native_start_app in the pane, once the command has ended, replaces it.
 void sessions_native_hold(struct sessions_core *core, uint32_t pane, uint64_t instance);
 // A native pane's program has ended, or is ended with its pane (kill: its app asked to end, or a
 // process an older build started, carried by the move, its job ended): its channel, if it has one,

@@ -1,7 +1,7 @@
 // The config (cfg.c): the files -f names, read when the first client comes, before its command
 // runs; their errors kept and shown once a session is attached.
 //
-// A config file is the person's command syntax, parsed to typed requests; nothing in it is
+// A config file is the person's command syntax, each line read as the functions it calls; nothing in it is
 // scripted.
 //
 // From tmux's cfg.c:
@@ -106,14 +106,13 @@ bool sessions_cfg_load(struct sessions_core *core, str path, const uint32_t *cli
 
 bool sessions_cfg_load_buffer(struct sessions_core *core, str bytes, str path, const uint32_t *client,
                               const struct sessions_item *item, bool parse_only) {
-    (void)client;
     sessions_log_debug("loading %.*s", (int)path.len, path.ptr);
     struct sessions_parse_env env = sessions_parse_core_env(core);
-    struct lang_request **requests = nullptr;
-    size_t count = 0;
+    struct sessions_actions actions;
+    sessions_actions_init(&actions);
     uint32_t line = 0;
     struct error err;
-    if (sessions_parse_config_to_requests_in(core->a, bytes, &env, &requests, &count, &line, &err) != status_ok) {
+    if (sessions_parse_config_to_functions(core->a, bytes, &env, true, &actions, &line, &err) != status_ok) {
         struct buf cause;
         buf_init(&cause, alloc_heap());
         buf_format(&cause, "%.*s:%u: %s", (int)path.len, path.ptr, line, err.text);
@@ -122,25 +121,17 @@ bool sessions_cfg_load_buffer(struct sessions_core *core, str bytes, str path, c
         return false;
     }
     if (parse_only) {
-        for (size_t i = 0; i < count; i++) {
-            lang_free(core->a, &lang_request_desc, requests[i]);
-        }
+        sessions_actions_drop(core->a, &actions);
     } else if (item != nullptr) {
-        struct sessions_actions actions;
-        sessions_actions_init(&actions);
-        for (size_t i = 0; i < count; i++) {
-            sessions_actions_push(core->a, &actions, sessions_action_request(requests[i]));
-        }
+        // In the turn of the command that loads it, after it.
         sessions_queue_insert_actions_after(core, item, &actions);
     } else {
-        for (size_t i = 0; i < count; i++) {
-            struct sessions_origin origin = {0};
-            struct sessions_item *one = sessions_item_command(core, requests[i]);
-            sessions_queue_append_with(core, nullptr, nullptr, &origin, &one, 1);
-        }
-    }
-    if (requests != nullptr) {
-        ALLOC_DROP(core->a, requests, count);
+        // The file's functions, called in order now (one that fails ends none of the others); one that waits holds the rest
+        // behind it on the server's queue. What fails is said as the file's cause, by its name.
+        struct sessions_origin origin = {.has_file = true};
+        buf_init(&origin.file, core->a);
+        buf_put(&origin.file, path);
+        sessions_functions_run(core, nullptr, client, &origin, &actions, false);
     }
     return true;
 }

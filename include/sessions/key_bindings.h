@@ -20,6 +20,7 @@ struct sessions_action;
 struct sessions_key_press;
 struct sessions_key_event;
 struct sessions_hook_facts;
+struct sessions_origin;
 
 // A function the world calls to do something (kb ix-is-functions-commands-only-in-the-shell): a key's,
 // a menu pick's, a prompt's answer. press says who it is for (the client, the key, where); data is
@@ -34,28 +35,29 @@ struct sessions_actions {
 };
 
 enum sessions_action_kind {
-    // Typed text's requests, run on the queue as the commands they are: a config file's, a prompt's answer, what a
-    // client sends. Never a binding's, a hook's or a menu item's.
-    SESSIONS_ACTION_REQUEST,
     SESSIONS_ACTION_HANDLER,
     // Several, in order, as one (a menu entry that leaves copy mode and types a word).
     SESSIONS_ACTION_SEQUENCE,
     // A function with what it was given, called directly: a built-in menu's entry.
     SESSIONS_ACTION_CALL,
-    // What a person binds a key, a hook or a menu item to (ix.md 4.2; kb ix-is-functions-commands-only-in-the-shell):
-    // a function of the language's generated command table, by the name its command has (`pane select`), with the
-    // arguments the binding gives it (`-L`), read once as it is bound. Called directly (sessions_function_call): no
-    // text is read, nothing is queued unless the function waits for something (a prompt's answer), nothing printed.
+    // A function of the language's generated command table (ix.md 4.2; kb ix-is-functions-commands-only-in-the-shell),
+    // by its place in the table, with its arguments, read once as it was made: what a person binds a key, a hook or a
+    // menu item to (`pane select -L`), a line of a config file, a prompt's answer. Called directly
+    // (sessions_function_run): no text is read and no name looked up as it runs; it waits on a queue only when it
+    // waits for something (a prompt's answer), and what follows it in a sequence then waits behind it.
     SESSIONS_ACTION_FUNCTION,
 };
 
 struct sessions_action {
     enum sessions_action_kind kind;
-    // SESSIONS_ACTION_REQUEST: owned, from the allocator the action was made with. SESSIONS_ACTION_FUNCTION: the
-    // function's arguments, as the request its command's words are.
+    // SESSIONS_ACTION_FUNCTION: the function's arguments, as the request its command's words are (owned, from the
+    // allocator the action was made with).
     struct lang_request *request;
     // SESSIONS_ACTION_FUNCTION: the function, by its index in the generated table (lang_commands).
     size_t function;
+    // SESSIONS_ACTION_FUNCTION: a person's command (a config file's line, a prompt's answer), called as a command is
+    // (struct sessions_item's command); false: a binding's, a hook's or a menu item's.
+    bool command;
     // SESSIONS_ACTION_HANDLER: the handler's static name.
     const char *handler;
     // SESSIONS_ACTION_SEQUENCE.
@@ -68,25 +70,59 @@ struct sessions_action {
     size_t call_size;
 };
 
-// An action running a request (taken: the action owns it), a handler, or an empty sequence.
-struct sessions_action sessions_action_request(struct lang_request *request);
 // The function a request's command names, with its arguments (request taken): a chain of them (a Batch, `\;`
 // between) a sequence of functions. Fails, with request freed, for a request no function is named by.
 STATUS enum status sessions_action_function(struct allocator *a, struct lang_request *request,
                                             struct sessions_action *out, struct error *err);
-// Calls a function action now for press (who, where, the key): its work, with the arguments it was bound with. A
-// failure is said as a key's is (sessions_key_failed); what it prints has no reader. flags are the queue state's
-// (SESSIONS_STATE_REPEAT for a repeating key's); hook, taken (nullptr for none), the facts of the hook it runs for.
+// The same for a person's command (a config file's line, a prompt's answer): each function in it is called as a
+// command is.
+STATUS enum status sessions_action_command(struct allocator *a, struct lang_request *request,
+                                           struct sessions_action *out, struct error *err);
+// How a function is called (sessions_function_run).
+struct sessions_function_how {
+    // Who it is for (has_client), the key and mouse that called it (has_event), and where (current).
+    const struct sessions_key_press *press;
+    // A queue state's flags (SESSIONS_STATE_REPEAT for a repeating key's, SESSIONS_STATE_NO_HOOKS for a hook's).
+    uint32_t flags;
+    // The facts of the hook it runs for (taken), or nullptr.
+    struct sessions_hook_facts *hook;
+    // Called as a person's command is (struct sessions_item's command).
+    bool command;
+    // Told what it printed or why it failed, once it is done (sessions_origin's answered; taken), or nullptr.
+    void (*answered)(struct allocator *a, void *ctx, struct lang_answer *answer);
+    void *answered_ctx;
+    // The config file and line it was read from.
+    bool has_file;
+    str file;
+    uint32_t line;
+    // Where it waits if it waits: a client's queue (has_queue), else the server's.
+    bool has_queue;
+    uint32_t queue;
+};
+// Calls a function action now: its entry's work, with the arguments it was made with, nothing looked up by name.
+// What it prints and fails with goes to how's answered; else, called as a command, as a command's does (its client,
+// the message log, a config's causes); else a failure is said as a key's is (sessions_key_failed) and what it prints
+// has no reader. One that waits stays on its queue until it goes on, and is answered then. Its result.
+enum sessions_cmd_result sessions_function_run(struct sessions_core *core, const struct sessions_action *action,
+                                               struct sessions_function_how *how);
+// Calls a function action now for press, as a key's (sessions_function_run, waiting on the client's queue). flags
+// are the queue state's; hook, taken (nullptr for none), the facts of the hook it runs for.
 void sessions_function_call(struct sessions_core *core, const struct sessions_key_press *press,
                             const struct sessions_action *action, uint32_t flags, struct sessions_hook_facts *hook);
+// Calls actions (taken) in order with origin (taken), as a person's commands are: each function now, while none fails
+// (stop_on_error: a prompt's answer; a config file goes on past a line that fails); once one waits, the rest wait
+// behind it on its queue (queue nullptr: the server's) and run in their turn. A handler or call among them is queued
+// in its turn.
+void sessions_functions_run(struct sessions_core *core, const uint32_t *queue, const uint32_t *client,
+                            struct sessions_origin *origin, struct sessions_actions *actions, bool stop_on_error);
 struct sessions_action sessions_action_handler(const char *name);
 struct sessions_action sessions_action_sequence(void);
 // An action calling fn with a copy of data's size bytes (none for 0), named name in a listing.
 struct sessions_action sessions_action_call(struct allocator *a, const char *name, sessions_call_fn *fn,
                                             const void *data, size_t size);
 // Runs an action (taken) now, for client (nullptr for none) at current with event (nullptr for none):
-// a call, and a handler that is a function, are called; a sequence's each in order; anything else (a
-// request a person bound) runs on the client's queue with that state.
+// a call, a function, and a handler that is a function, are called; a sequence's each in order; anything else (a
+// handler that runs on the queue) runs on the client's queue with that state.
 void sessions_action_run_now(struct sessions_core *core, const uint32_t *client, const struct sessions_found *current,
                              const struct sessions_key_event *event, struct sessions_action *action);
 // A copy of a request, from a: through its encoding, which the language keeps whole.

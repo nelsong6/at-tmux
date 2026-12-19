@@ -1,5 +1,5 @@
-// A person's command line and plain config files (cmd-parse.y as the world keeps it): the lexer,
-// the grammar without conditions or blocks, aliases, `key bind` chains, and requests back to text.
+// A person's config files (cmd-parse.y as the world keeps it): the lexer, the grammar without conditions or blocks,
+// each command read as the function it calls, and requests back to text.
 //
 // From tmux's cmd-parse.y:
 // Copyright (c) 2019 Nicholas Marriott <nicholas.marriott@gmail.com>
@@ -39,26 +39,6 @@ static struct sessions_parsed_command *parse_commands_push(struct allocator *a, 
     return c;
 }
 
-void sessions_parsed_requests_drop(struct allocator *a, struct sessions_parsed_requests *requests) {
-    for (size_t i = 0; i < requests->len; i++) {
-        lang_free(a, &lang_request_desc, requests->items[i].request);
-    }
-    if (requests->cap != 0) {
-        ALLOC_DROP(a, requests->items, requests->cap);
-    }
-    *requests = (struct sessions_parsed_requests){0};
-}
-
-static void parse_requests_push(struct allocator *a, struct sessions_parsed_requests *out, struct lang_request *request,
-                                uint32_t line) {
-    if (out->len == out->cap) {
-        size_t cap = out->cap == 0 ? 8 : out->cap * 2;
-        out->items = SESSIONS_ARRAY_GROW(a, out->items, out->cap, cap);
-        out->cap = cap;
-    }
-    out->items[out->len++] = (struct sessions_parsed_request){.request = request, .line = line};
-}
-
 // --- The server's environment -------------------------------------------------------------------
 
 static bool parse_core_var(const void *context, str name, struct buf *out) {
@@ -86,32 +66,8 @@ static bool parse_core_home(const void *context, struct buf *out) {
     return true;
 }
 
-static bool parse_core_alias(const void *context, str name, struct buf *out) {
-    const struct sessions_core *core = context;
-    const struct sessions_option_item *o = sessions_options_get_item(
-        core, (struct sessions_place){.kind = SESSIONS_PLACE_SERVER}, STR("command-alias"), nullptr);
-    if (o == nullptr || o->value.kind != SESSIONS_VALUE_ARRAY) {
-        return false;
-    }
-    for (size_t i = 0; i < vt_map_count(&o->value.array); i++) {
-        const struct sessions_option_array_item *ai = vt_map_at(&o->value.array, i);
-        if (ai->value.kind != SESSIONS_VALUE_STRING) {
-            continue;
-        }
-        str s = buf_str(&ai->value.string);
-        size_t eq = str_find(s, STR("="));
-        if (eq == s.len || !str_eq(str_slice(s, 0, eq), name)) {
-            continue;
-        }
-        buf_put(out, str_slice(s, eq + 1, s.len - eq - 1));
-        return true;
-    }
-    return false;
-}
-
 struct sessions_parse_env sessions_parse_core_env(const struct sessions_core *core) {
-    return (struct sessions_parse_env){
-        .context = core, .var = parse_core_var, .home = parse_core_home, .alias = parse_core_alias};
+    return (struct sessions_parse_env){.context = core, .var = parse_core_var, .home = parse_core_home};
 }
 
 // --- The lexer --------------------------------------------------------------------------------------
@@ -601,23 +557,14 @@ static enum parse_tok_kind lex_next(struct parse_lexer *lx) {
 
 // --- The grammar ------------------------------------------------------------------------------------
 
-// The error as it is reported: `file:line: message`, or the message alone with no file
-// (cmd_parse_get_error).
-static void parse_located(struct error *err, const struct sessions_parse_input *input, uint32_t line, str msg) {
-    if (input != nullptr && input->has_file) {
-        error_set(err, "%.*s:%" PRIu32 ": %.*s", (int)input->file.len, input->file.ptr, line, (int)msg.len, msg.ptr);
-    } else {
-        error_set(err, "%.*s", (int)msg.len, msg.ptr);
-    }
-}
-
 // The lexer's error: its line and message (syntax error when it gave none).
 static void parse_fail(struct parse_lexer *lx, uint32_t *line, struct buf *msg) {
     *line = lx->line;
     buf_put(msg, lx->has_error ? buf_str(&lx->error) : STR("syntax error"));
 }
 
-// sessions_parse_commands, its error the line it was found on and the message alone.
+// Text as commands' words: statements a line each, commands on a line separated by `;`; on failure the line it was
+// found on and the message alone.
 STATUS static enum status parse_lines(struct allocator *a, str text, uint32_t first,
                                       const struct sessions_parse_env *env, struct sessions_parsed_commands *out,
                                       uint32_t *line, struct buf *msg) {
@@ -676,301 +623,10 @@ STATUS static enum status parse_lines(struct allocator *a, str text, uint32_t fi
     return result;
 }
 
-STATUS enum status sessions_parse_commands(struct allocator *a, str text, const struct sessions_parse_input *input,
-                                           const struct sessions_parse_env *env, struct sessions_parsed_commands *out,
-                                           struct error *err) {
-    uint32_t line = 0;
-    struct buf msg;
-    buf_init(&msg, a);
-    enum status s = parse_lines(a, text, input == nullptr ? 0 : input->line, env, out, &line, &msg);
-    if (s != status_ok) {
-        parse_located(err, input, line, buf_str(&msg));
-    }
-    buf_drop(&msg);
-    return s;
-}
-
-void sessions_parse_split_commands(struct allocator *a, const str *words, size_t count,
-                                   struct sessions_parsed_commands *out) {
-    struct lang_strs cmd = {0};
-    struct buf word;
-    buf_init(&word, a);
-    for (size_t i = 0; i < count; i++) {
-        buf_clear(&word);
-        buf_put(&word, words[i]);
-        bool end = false;
-        if (word.len != 0 && word.ptr[word.len - 1] == ';') {
-            word.len--;
-            if (word.len != 0 && word.ptr[word.len - 1] == '\\') {
-                word.ptr[word.len - 1] = ';';
-            } else {
-                end = true;
-            }
-        }
-        if (!end || word.len != 0) {
-            lang_strs_push(a, &cmd, buf_str(&word));
-        }
-        if (end) {
-            parse_commands_push(a, out, 0)->words = cmd;
-            cmd = (struct lang_strs){0};
-        }
-    }
-    if (cmd.len != 0) {
-        parse_commands_push(a, out, 0)->words = cmd;
-    } else {
-        lang_strs_drop(a, &cmd);
-    }
-    buf_drop(&word);
-}
-
-// The language's reader gives the request; an empty one is an error. Into a new request.
-STATUS static enum status parse_read(struct allocator *a, const str *words, size_t count, struct lang_request **out,
-                                     struct error *err) {
-    struct lang_request *r = lang_new(a, &lang_request_desc);
-    if (lang_words_parse(a, words, count, r, err) != status_ok) {
-        lang_free(a, &lang_request_desc, r);
-        return status_failed;
-    }
-    if (r->request_case == lang_request_request_none) {
-        lang_free(a, &lang_request_desc, r);
-        error_set(err, "an empty request");
-        return status_failed;
-    }
-    *out = r;
-    return status_ok;
-}
-
-// Whether a command's flag template gives flag a value (`T:`).
-static bool parse_flag_takes(const char *template, char flag) {
-    for (size_t i = 0; template[i] != '\0'; i++) {
-        if (template[i] == flag) {
-            return template[i + 1] == ':';
-        }
-    }
-    return false;
-}
-
-// `key bind` with its action words split at `;` words into several commands: the action is a Batch
-// of them (one command stays one request).
-STATUS static enum status parse_key_bind(struct allocator *a, const str *words, size_t count, size_t used,
-                                         const char *template, struct lang_request **out, struct error *err) {
-    // Past the flags (and their values) is the key; after it the action's words.
-    size_t i = used;
-    while (i < count) {
-        if (!str_starts_with(words[i], STR("-"))) {
-            break;
-        }
-        str rest = str_slice(words[i], 1, words[i].len - 1);
-        if (rest.len == 0) {
-            break;
-        }
-        i++;
-        if (str_eq(rest, STR("-"))) {
-            break;
-        }
-        for (size_t at = 0; at < rest.len; at++) {
-            if (parse_flag_takes(template, rest.ptr[at])) {
-                if (at + 1 == rest.len) {
-                    i++;
-                }
-                break;
-            }
-        }
-    }
-    size_t key_at = i;
-    if (key_at + 1 >= count) {
-        return parse_read(a, words, count, out, err);
-    }
-    struct sessions_parsed_commands parts = {0};
-    sessions_parse_split_commands(a, &words[key_at + 1], count - key_at - 1, &parts);
-    enum status result = status_ok;
-    // The key bind's own words: up to the key, then the first command's (or every part's, for one).
-    struct lang_strs head = {0};
-    for (size_t k = 0; k <= key_at; k++) {
-        lang_strs_push(a, &head, words[k]);
-    }
-    if (parts.len <= 1) {
-        for (size_t p = 0; p < parts.len; p++) {
-            for (size_t k = 0; k < parts.items[p].words.len; k++) {
-                lang_strs_push(a, &head, parts.items[p].words.items[k]);
-            }
-        }
-        result = parse_read(a, head.items, head.len, out, err);
-        lang_strs_drop(a, &head);
-        sessions_parsed_commands_drop(a, &parts);
-        return result;
-    }
-    struct lang_batch *batch = lang_new(a, &lang_batch_desc);
-    for (size_t p = 0; p < parts.len && result == status_ok; p++) {
-        struct lang_request *r = nullptr;
-        result = parse_read(a, parts.items[p].words.items, parts.items[p].words.len, &r, err);
-        if (result == status_ok) {
-            struct lang_request *item = lang_list_push(a, &lang_request_desc, &batch->requests);
-            *item = *r;
-            *r = (struct lang_request){0};
-            lang_free(a, &lang_request_desc, r);
-        }
-    }
-    struct lang_request *bind = nullptr;
-    if (result == status_ok) {
-        for (size_t k = 0; k < parts.items[0].words.len; k++) {
-            lang_strs_push(a, &head, parts.items[0].words.items[k]);
-        }
-        result = parse_read(a, head.items, head.len, &bind, err);
-    }
-    if (result == status_ok) {
-        struct lang_key_bind *kb = lang_request_get_key_bind(bind);
-        if (kb != nullptr) {
-            struct lang_request *wrapped = lang_new(a, &lang_request_desc);
-            lang_request_set_batch(wrapped, batch);
-            batch = nullptr;
-            lang_free(a, &lang_action_desc, kb->action);
-            kb->action = lang_new(a, &lang_action_desc);
-            lang_action_set_request(kb->action, wrapped);
-        }
-        *out = bind;
-    }
-    lang_free(a, &lang_batch_desc, batch);
-    lang_strs_drop(a, &head);
-    sessions_parsed_commands_drop(a, &parts);
-    return result;
-}
-
-STATUS static enum status parse_command_request(struct allocator *a, const str *words, size_t count,
-                                                const struct sessions_parse_env *env, bool aliases, uint32_t line,
-                                                struct sessions_parsed_requests *out, struct error *err);
-
-// An alias in place of a command's first word (cmd_parse_expand_alias): its text's commands, the
-// command's other words added to the last. An alias named as a command stands in for it only when
-// given no other words (TMUX-268). *expanded false: no alias here.
-STATUS static enum status parse_expand_alias(struct allocator *a, const str *words, size_t count,
-                                             const struct sessions_parse_env *env, uint32_t line,
-                                             struct sessions_parsed_requests *out, bool *expanded, struct error *err) {
-    *expanded = false;
-    if (count == 0 || env == nullptr || env->alias == nullptr) {
-        return status_ok;
-    }
-    struct buf text;
-    buf_init(&text, a);
-    if (!env->alias(env->context, words[0], &text)) {
-        buf_drop(&text);
-        return status_ok;
-    }
-    struct sessions_parsed_commands cmds = {0};
-    struct sessions_parse_input none = {0};
-    enum status result = sessions_parse_commands(a, buf_str(&text), &none, env, &cmds, err);
-    buf_drop(&text);
-    if (result != status_ok) {
-        sessions_parsed_commands_drop(a, &cmds);
-        return status_failed;
-    }
-    if (count > 1 && lang_command_named(words[0]) != nullptr) {
-        bool same = false;
-        if (cmds.len == 1) {
-            const struct lang_command *c = nullptr;
-            size_t used;
-            char flag;
-            struct error ignored;
-            same = lang_words_find(cmds.items[0].words.items, cmds.items[0].words.len, &c, &used, &flag, &ignored) ==
-                       status_ok &&
-                   str_eq(str_from(c->name), words[0]);
-        }
-        if (!same) {
-            sessions_parsed_commands_drop(a, &cmds);
-            return status_ok;
-        }
-    }
-    *expanded = true;
-    if (cmds.len != 0) {
-        struct lang_strs *last = &cmds.items[cmds.len - 1].words;
-        for (size_t i = 1; i < count; i++) {
-            lang_strs_push(a, last, words[i]);
-        }
-    }
-    for (size_t i = 0; i < cmds.len && result == status_ok; i++) {
-        result =
-            parse_command_request(a, cmds.items[i].words.items, cmds.items[i].words.len, env, false, line, out, err);
-    }
-    sessions_parsed_commands_drop(a, &cmds);
-    return result;
-}
-
-// One command's words as the requests it is, appended to out: an alias expanded, `key bind`'s
-// chain (`\;` in its action) made a Batch.
-STATUS static enum status parse_command_request(struct allocator *a, const str *words, size_t count,
-                                                const struct sessions_parse_env *env, bool aliases, uint32_t line,
-                                                struct sessions_parsed_requests *out, struct error *err) {
-    if (aliases) {
-        bool expanded;
-        if (parse_expand_alias(a, words, count, env, line, out, &expanded, err) != status_ok) {
-            return status_failed;
-        }
-        if (expanded) {
-            return status_ok;
-        }
-    }
-    const struct lang_command *c = nullptr;
-    size_t used = 0;
-    char flag = 0;
-    struct error ignored;
-    struct lang_request *r = nullptr;
-    enum status result;
-    if (lang_words_find(words, count, &c, &used, &flag, &ignored) == status_ok &&
-        str_eq(str_from(c->name), STR("key bind"))) {
-        result = parse_key_bind(a, words, count, used, c->template, &r, err);
-    } else {
-        result = parse_read(a, words, count, &r, err);
-    }
-    if (result == status_ok) {
-        parse_requests_push(a, out, r, line);
-    }
-    return result;
-}
-
-STATUS enum status sessions_parse_build(struct allocator *a, const struct sessions_parsed_commands *cmds,
-                                        const struct sessions_parse_input *input, const struct sessions_parse_env *env,
-                                        struct sessions_parsed_requests *out, struct error *err) {
-    for (size_t i = 0; i < cmds->len; i++) {
-        const struct sessions_parsed_command *c = &cmds->items[i];
-        struct error e;
-        if (parse_command_request(a, c->words.items, c->words.len, env, true, c->line, out, &e) != status_ok) {
-            parse_located(err, input, c->line, error_text(&e));
-            return status_failed;
-        }
-    }
-    return status_ok;
-}
-
-STATUS enum status sessions_parse_words_to_requests(struct allocator *a, const str *words, size_t count,
-                                                    struct sessions_parsed_requests *out, struct error *err) {
-    struct sessions_parsed_commands cmds = {0};
-    sessions_parse_split_commands(a, words, count, &cmds);
-    enum status result = status_ok;
-    for (size_t i = 0; i < cmds.len && result == status_ok; i++) {
-        result =
-            parse_command_request(a, cmds.items[i].words.items, cmds.items[i].words.len, nullptr, false, 0, out, err);
-    }
-    sessions_parsed_commands_drop(a, &cmds);
-    return result;
-}
-
-STATUS enum status sessions_parse_text_to_requests(struct allocator *a, str text,
-                                                   const struct sessions_parse_input *input,
-                                                   const struct sessions_parse_env *env,
-                                                   struct sessions_parsed_requests *out, struct error *err) {
-    struct sessions_parsed_commands cmds = {0};
-    enum status result = sessions_parse_commands(a, text, input, env, &cmds, err);
-    if (result == status_ok) {
-        result = sessions_parse_build(a, &cmds, input, env, out, err);
-    }
-    sessions_parsed_commands_drop(a, &cmds);
-    return result;
-}
-
-STATUS enum status sessions_parse_config_to_requests_in(struct allocator *a, str text,
-                                                        const struct sessions_parse_env *env,
-                                                        struct lang_request ***out, size_t *count, uint32_t *line,
-                                                        struct error *err) {
+STATUS enum status sessions_parse_config_to_functions(struct allocator *a, str text,
+                                                      const struct sessions_parse_env *env, bool command,
+                                                      struct sessions_actions *out, uint32_t *line,
+                                                      struct error *err) {
     struct sessions_parsed_commands cmds = {0};
     struct buf msg;
     buf_init(&msg, a);
@@ -978,40 +634,48 @@ STATUS enum status sessions_parse_config_to_requests_in(struct allocator *a, str
     enum status result = parse_lines(a, text, 1, env, &cmds, &at, &msg);
     if (result != status_ok) {
         error_set(err, "%.*s", (int)msg.len, msg.ptr);
-        *line = at;
     }
     buf_drop(&msg);
-    struct sessions_parsed_requests requests = {0};
+    // Read whole first: a file with an error calls nothing.
+    struct sessions_actions read;
+    sessions_actions_init(&read);
     for (size_t i = 0; i < cmds.len && result == status_ok; i++) {
         const struct sessions_parsed_command *c = &cmds.items[i];
-        if (parse_command_request(a, c->words.items, c->words.len, env, false, c->line, &requests, err) != status_ok) {
-            *line = c->line;
+        at = c->line;
+        struct lang_request *r = lang_new(a, &lang_request_desc);
+        if (lang_words_parse(a, c->words.items, c->words.len, r, err) != status_ok) {
+            lang_free(a, &lang_request_desc, r);
             result = status_failed;
+            break;
         }
+        if (r->request_case == lang_request_request_none) {
+            lang_free(a, &lang_request_desc, r);
+            error_set(err, "an empty request");
+            result = status_failed;
+            break;
+        }
+        struct sessions_action action;
+        if ((command ? sessions_action_command(a, r, &action, err) : sessions_action_function(a, r, &action, err)) !=
+            status_ok) {
+            result = status_failed;
+            break;
+        }
+        sessions_actions_push(a, &read, action);
     }
     sessions_parsed_commands_drop(a, &cmds);
     if (result != status_ok) {
-        sessions_parsed_requests_drop(a, &requests);
+        if (line != nullptr) {
+            *line = at;
+        }
+        sessions_actions_drop(a, &read);
         return status_failed;
     }
-    *out = nullptr;
-    *count = requests.len;
-    if (requests.len != 0) {
-        *out = ALLOC(a, struct lang_request *, requests.len);
-        for (size_t i = 0; i < requests.len; i++) {
-            (*out)[i] = requests.items[i].request;
-        }
-        ALLOC_DROP(a, requests.items, requests.cap);
-    } else if (requests.cap != 0) {
-        ALLOC_DROP(a, requests.items, requests.cap);
+    for (size_t i = 0; i < read.len; i++) {
+        sessions_actions_push(a, out, read.items[i]);
+        read.items[i] = sessions_action_handler("");
     }
+    sessions_actions_drop(a, &read);
     return status_ok;
-}
-
-STATUS enum status sessions_parse_config_to_requests(struct allocator *a, str text, struct lang_request ***out,
-                                                     size_t *count, struct error *err) {
-    uint32_t line;
-    return sessions_parse_config_to_requests_in(a, text, nullptr, out, count, &line, err);
 }
 
 // --- Requests back to text ------------------------------------------------------------------------
