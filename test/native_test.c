@@ -21,7 +21,6 @@
 #include "vt/image_sixel.h"
 #include "sessions/native.h"
 #include "sessions/objects.h"
-#include "sessions/proto.h"
 #include "sessions/query.h"
 #include "sessions/registry.h"
 #include "sessions/restore.h"

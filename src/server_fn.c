@@ -22,7 +22,6 @@
 #include "sessions/notify.h"
 #include "sessions/objects.h"
 #include "sessions/pane.h"
-#include "sessions/proto.h"
 #include "sessions/resize.h"
 #include "vt/screen.h"
 #include "sessions/session.h"
@@ -169,20 +168,6 @@ void sessions_server_status_window(struct sessions_core *core, uint32_t tab) {
     }
 }
 
-void sessions_server_lock(struct sessions_core *core) {
-    struct sessions_id_list cs = {0};
-    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
-        const struct sessions_client *c = fn_client_at(core, i);
-        if (c->has_session) {
-            sessions_id_list_push(core->a, &cs, c->id);
-        }
-    }
-    for (size_t i = 0; i < cs.len; i++) {
-        sessions_server_lock_client(core, cs.items[i]);
-    }
-    sessions_id_list_drop(core->a, &cs);
-}
-
 void sessions_server_lock_session(struct sessions_core *core, uint32_t session) {
     struct sessions_id_list cs = {0};
     fn_clients_on(core, session, &cs);
@@ -200,20 +185,16 @@ void sessions_server_lock_client(struct sessions_core *core, uint32_t client) {
     }
     uint32_t s = c->session;
     str cmd = sessions_opts_session_string(core, &s, STR("lock-command"));
-    if (cmd.len == 0 || cmd.len + 1 > SESSIONS_PROTO_MAX_IMSGSIZE - SESSIONS_PROTO_HEADER) {
+    if (cmd.len == 0) {
         return;
     }
-    struct buf payload;
-    buf_init(&payload, core->a);
-    buf_put(&payload, cmd);
-    buf_put(&payload, (str){.ptr = "", .len = 1});
+    // The lock command ran on a command client's terminal, told over its connection; none is left,
+    // so the screen is only locked.
     sessions_tty_lock_screen(core, client);
     c = sessions_core_client(core, client);
     if (c != nullptr) {
         c->flags |= SESSIONS_CLIENT_SUSPENDED;
-        (void)sessions_client_send(c, SESSIONS_MSG_LOCK, buf_str(&payload));
     }
-    buf_drop(&payload);
 }
 
 // A pane removed from its tab, its clients and layout told (server_kill_pane's and

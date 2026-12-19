@@ -17,7 +17,6 @@
 #include "sessions/options.h"
 #include "sessions/pane.h"
 #include "sessions/paste.h"
-#include "sessions/proto.h"
 #include "sessions/registry.h"
 #include "vt/screen.h"
 #include "sessions/server.h"
@@ -382,13 +381,10 @@ void sessions_tty_resize(struct sessions_core *core, uint32_t client) {
 
 // Writes straight to the terminal, past the output buffer (tty_raw): a stop, a lock.
 static void tty_life_raw(struct sessions_core *core, uint32_t client, str s) {
-    if (s.len == 0) {
-        return;
-    }
-    struct sessions_client *c = sessions_core_client(core, client);
-    if (c != nullptr) {
-        (void)sessions_client_send(c, SESSIONS_MSG_TTY_OUTPUT, s);
-    }
+    // A terminal's bytes rode a command client's connection; none has one now.
+    (void)core;
+    (void)client;
+    (void)s;
 }
 
 static void tty_life_put(const struct sessions_term *term, enum sessions_term_code code, struct buf *s) {
@@ -626,74 +622,12 @@ static void tty_life_taps_discarded(struct sessions_core *core, uint32_t client,
     }
 }
 
-static size_t tty_life_queued(const struct sessions_core *core, uint32_t client) {
-    const struct sessions_client *c = sessions_core_client(core, client);
-    return c != nullptr && c->has_peer ? platform_connection_queued(c->peer.conn) : 0;
-}
-
-// Starts a block if what hasn't gone is more than the terminal can catch up with (tty_block_maybe):
-// it is dropped, and drawn again whole after BLOCK_INTERVAL.
-static bool tty_life_block_maybe(struct sessions_core *core, uint32_t client) {
-    size_t size = tty_life_queued(core, client);
-    struct sessions_client *c = sessions_core_client(core, client);
-    if (c == nullptr || c->tty == nullptr) {
-        return false;
-    }
-    struct sessions_tty *t = c->tty;
-    if (size == 0) {
-        t->flags &= ~SESSIONS_TTYF_NOBLOCK;
-    } else if ((t->flags & SESSIONS_TTYF_NOBLOCK) != 0) {
-        return false;
-    }
-    if (size < 1 + ((size_t)t->sx * t->sy * 8)) {
-        return false;
-    }
-    if ((t->flags & SESSIONS_TTYF_BLOCK) != 0) {
-        return true;
-    }
-    t->flags |= SESSIONS_TTYF_BLOCK;
-    sessions_log_debug("%.*s: can't keep up, %zu discarded", (int)c->name.len, c->name.ptr, size);
-    tty_life_taps_discarded(core, client, size);
-    t = tty_life_of(core, client);
-    if (t != nullptr) {
-        t->client_discarded += size;
-        t->discarded = 0;
-    }
-    sessions_tty_timer_add(core, client, SESSIONS_TIMER_TTY_BLOCK, SESSIONS_TTY_BLOCK_INTERVAL / 1000);
-    return true;
-}
-
-// The bytes waiting for one client, sent (tty_write_callback): a redraw's bytes counted down, else a
-// block if the connection can't keep up.
+// The bytes waiting for one client (tty_write_callback): a terminal's rode a command client's
+// connection, and none has one now, so they are dropped. A window draws through its backend.
 void sessions_tty_write_out(struct sessions_core *core, uint32_t client) {
     struct sessions_client *c = sessions_core_client(core, client);
-    if (c == nullptr || c->tty == nullptr || c->tty->output.len == 0) {
-        return;
-    }
-    struct buf data = c->tty->output;
-    buf_init(&c->tty->output, core->a);
-    size_t size = data.len;
-    if (!sessions_client_send(c, SESSIONS_MSG_TTY_OUTPUT, buf_str(&data))) {
-        buf_drop(&data);
-        return;
-    }
-    const struct sessions_registry *r = core->registry;
-    for (size_t i = 0; i < r->draw_taps.len; i++) {
-        if (r->draw_taps.items[i].sent != nullptr) {
-            r->draw_taps.items[i].sent(core, client, buf_str(&data));
-        }
-    }
-    buf_drop(&data);
-    c = sessions_core_client(core, client);
-    if (c == nullptr) {
-        return;
-    }
-    sessions_log_debug("%.*s: wrote %zu bytes (of %zu)", (int)c->name.len, c->name.ptr, size, size);
-    if (c->redraw > 0) {
-        c->redraw = c->redraw > size ? c->redraw - size : 0;
-        sessions_log_debug("%.*s: waiting for redraw, %zu bytes left", (int)c->name.len, c->name.ptr, c->redraw);
-    } else {
-        (void)tty_life_block_maybe(core, client);
+    if (c != nullptr && c->tty != nullptr) {
+        buf_clear(&c->tty->output);
     }
 }
 
@@ -1107,7 +1041,7 @@ void sessions_tty_set_path(struct sessions_core *core, uint32_t client, str path
 // How much output hasn't gone to the terminal (EVBUFFER_LENGTH(tty->out)).
 size_t sessions_tty_output_left(const struct sessions_core *core, uint32_t client) {
     const struct sessions_tty *t = tty_life_of(core, client);
-    return (t == nullptr ? 0 : t->output.len) + tty_life_queued(core, client);
+    return t == nullptr ? 0 : t->output.len;
 }
 
 // Locks the terminal before the lock command runs (server_lock_client's tty part): stopped, then

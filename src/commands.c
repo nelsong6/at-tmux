@@ -90,7 +90,7 @@ static const struct sessions_command_entry *const commands_s7c_entries[] = {
     &sessions_cmd_option_set,       &sessions_cmd_option_show,       &sessions_cmd_hook_set,
     &sessions_cmd_hook_show,        &sessions_cmd_environment_set,   &sessions_cmd_environment_show,
     &sessions_cmd_channel_wait,     &sessions_cmd_ix_end,
-    &sessions_cmd_ix_access,        &sessions_cmd_sound_play,        &sessions_cmd_config_load,
+    &sessions_cmd_sound_play,       &sessions_cmd_config_load,
     &sessions_cmd_command_prompt,   &sessions_cmd_command_confirm,   &sessions_cmd_command_list,
     &sessions_cmd_command_history,  &sessions_cmd_command_clear_history,
 };

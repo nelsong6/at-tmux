@@ -267,9 +267,8 @@ static enum sessions_cmd_result buffer_cmd_load(struct sessions_core *core, stru
     buf_put(&f->name, r->buffer);
     f->has_clipboard = r->clipboard && has_tc;
     f->clipboard = tc;
-    struct sessions_file_key key;
-    (void)sessions_file_read(core, item->has_client ? &item->client : nullptr, buf_str(&path), buffer_cmd_load_done,
-                             f, buffer_cmd_file_drop, &key);
+    sessions_file_read(core, item->has_client ? &item->client : nullptr, buf_str(&path), buffer_cmd_load_done,
+                       f, buffer_cmd_file_drop);
     buf_drop(&path);
     return SESSIONS_CMD_WAIT;
 }

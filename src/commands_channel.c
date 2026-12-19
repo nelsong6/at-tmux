@@ -15,7 +15,6 @@
 #include "sessions/answer.h"
 #include "sessions/client.h"
 #include "sessions/core.h"
-#include "sessions/dispatch.h"
 #include "sessions/events.h"
 #include "sessions/registry.h"
 #include "sessions/server.h"
@@ -341,10 +340,8 @@ bool sessions_channel_client_channel(const struct sessions_core *core, uint32_t 
         const struct sessions_channel_waiters *l = &e->channel->waiters;
         for (size_t j = 0; j < l->len; j++) {
             const struct sessions_channel_waiter *w = &l->items[j];
-            bool item = w->kind == SESSIONS_CHANNEL_WAITER_ITEM && w->has_client && w->client == client &&
-                        sessions_queue_waits_last(core, w->id, SESSIONS_COMMAND_DONE);
-            bool carried = w->kind == SESSIONS_CHANNEL_WAITER_CARRIED && w->client == client;
-            if (item || carried) {
+            // A command client waiting here, its done callback after it, was the other; none is left.
+            if (w->kind == SESSIONS_CHANNEL_WAITER_CARRIED && w->client == client) {
                 *out = e->name;
                 return true;
             }

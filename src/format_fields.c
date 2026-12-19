@@ -766,20 +766,15 @@ static void fields_client_tty(const struct sessions_format_tree *ft, struct sess
     fields_text(v, sessions_client_ttyname(c));
 }
 
+// The user a client's connection ran as: a command client's, and none is left, so none is known.
 static void fields_client_uid(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    uint32_t uid;
-    if (fields_client(ft) == nullptr || !sessions_server_peer_uid(ft->core, ft->c, &uid)) {
-        fields_none(v, SESSIONS_FORMAT_NUMBER);
-        return;
-    }
-    fields_number(v, uid);
+    (void)ft;
+    fields_none(v, SESSIONS_FORMAT_NUMBER);
 }
 
 static void fields_client_user(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    uint32_t uid;
-    v->kind = SESSIONS_FORMAT_TEXT;
-    v->has = fields_client(ft) != nullptr && sessions_server_peer_uid(ft->core, ft->c, &uid) &&
-             platform_user_name(uid, &v->text);
+    (void)ft;
+    fields_none(v, SESSIONS_FORMAT_TEXT);
 }
 
 static void fields_client_utf8(const struct sessions_format_tree *ft, struct sessions_format_value *v) {

@@ -28,9 +28,6 @@ struct sessions_words {
 
 void sessions_words_drop(struct sessions_words *w);
 
-// The world's file, every role's executable, appended to out: what a client's own lines are logged
-// with (client.c, dispatch.c). A pane never names it: a pane holds its app, typed.
-void sessions_shell_file(struct buf *out);
 // A pane's app, typed (kb ix-names-concepts-not-words): its words are the app's name, then the
 // app's own words, as sessions_call_app_start's are, never ix.exe's path and never a command line.
 // The words of the world's shell for a person to type at: the shell's app alone.

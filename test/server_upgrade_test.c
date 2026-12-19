@@ -1,6 +1,6 @@
 // server-upgrade.c's records that don't need a running server or another process (upgrade/tests.rs):
-// each written and read back, byte for byte where the C's layout is fixed, and a client recorded and
-// made again over a real connection in this process.
+// each written and read back, byte for byte where the C's layout is fixed; a client an older build
+// carried on a real connection in this process is closed, not made again.
 #include <test_harness.h>
 
 #include "command_world.h"
@@ -307,12 +307,6 @@ TEST(busy_clients_in_the_cs_order) {
     CHECK_STR_EQ(buf_str(&why), STR("a tmux command is running"));
     f.waits_on_channel = true;
     CHECK(!busy_with(f, &why));
-    // A connection that has sent nothing (an app's World typed outside the world) holds nothing back:
-    // requests' part ends it (ORD-997).
-    f = base;
-    f.attached = false;
-    f.silent = true;
-    CHECK(!busy_with(f, &why));
     f = base;
     f.overlay = "popup";
     CHECK(busy_with(f, &why));
@@ -556,9 +550,9 @@ static bool next_input(struct sessions_core *core, struct platform_input *in) {
     return true;
 }
 
-// A client accepted on a real connection; far is the connection's far end.
-static bool connected_client(struct sessions_core *core, const char *name, struct platform_listener **listener,
-                             struct platform_stream *far, uint32_t *client) {
+// A connection accepted on a real listener and not started; far is its far end.
+static bool accepted_connection(struct sessions_core *core, const char *name, struct platform_listener **listener,
+                                struct platform_stream *far, struct platform_connection **conn) {
     struct buf label;
     buf_init(&label, core->a);
     buf_format(&label, "ix-s10-%s-%u", name, platform_process_id());
@@ -576,11 +570,9 @@ static bool connected_client(struct sessions_core *core, const char *name, struc
     struct platform_input in;
     while (next_input(core, &in)) {
         if (in.kind == platform_input_connected) {
-            sessions_server_accept(core, platform_input_take_connection(&in));
+            *conn = platform_input_take_connection(&in);
             platform_listener_connection_handled(*listener);
             platform_reactor_cancel_timer(core->reactor, TEST_DEADLINE);
-            const struct sessions_core_client_entry *e = vt_map_at(&core->clients, 0);
-            *client = e->id;
             return true;
         }
         platform_input_free(&in);
@@ -588,16 +580,26 @@ static bool connected_client(struct sessions_core *core, const char *name, struc
     return false;
 }
 
-// The old build's client gone (the record's connection is a copy of its own).
-static void client_gone(struct sessions_core *core, uint32_t client) {
-    struct sessions_core_client_entry e;
-    if (vt_map_remove(&core->clients, &client, &e)) {
-        sessions_client_free(core, e.client);
-    }
+// Whether far's other end has gone within 10 s: its end read, or the connection dropped.
+static bool far_end_gone(struct platform_stream far) {
+    char got[8];
+    size_t n = 0;
+    enum platform_stream_failure sf;
+    struct error err;
+    enum status st = platform_stream_read_within(far, got, sizeof got, 10000, &n, &sf, &err);
+    return (st == status_ok && n == 0) || (st != status_ok && sf == platform_stream_dropped);
 }
 
-// The platform's part reads the pipes' record a version 1 build wrote, which holds a second pipe
-// between the nonces and the socket: the second is closed, and what follows it is read in its place.
+// Whether far's other end is still open: nothing comes within 100 ms, and nothing ends.
+static bool far_end_open(struct platform_stream far) {
+    char got[8];
+    size_t n = 0;
+    enum platform_stream_failure sf;
+    struct error err;
+    enum status st = platform_stream_read_within(far, got, sizeof got, 100, &n, &sf, &err);
+    return st != status_ok && sf == platform_stream_timed_out;
+}
+
 TEST(a_version_1_pipes_record_is_read_and_its_second_pipe_closed) {
     struct sessions_core *core = world_core();
     sessions_upgrade_register(core);
@@ -703,169 +705,118 @@ TEST(a_version_1_console_is_refused_and_its_other_panes_read) {
     }
 }
 
-TEST(a_client_is_recorded_and_made_again_on_its_connection) {
+// The world's pipe takes no client: a command client was the only thing that spoke there, and the
+// command line's wire is gone (kb ix-is-functions-commands-only-in-the-shell). A connection to it
+// is closed at once, and no client is made.
+TEST(a_connection_to_the_pipe_is_closed_at_once) {
     struct sessions_core *core = world_core();
     struct platform_listener *listener = nullptr;
     struct platform_stream far = {-1};
-    uint32_t old = 0;
-    CHECK(connected_client(core, "made-again", &listener, &far, &old));
-    if (listener == nullptr || far.socket == -1) {
+    struct platform_connection *conn = nullptr;
+    CHECK(accepted_connection(core, "closed-at-once", &listener, &far, &conn));
+    if (conn == nullptr || far.socket == -1) {
         if (listener != nullptr) {
             platform_listener_free(listener);
         }
         sessions_core_drop(core);
         return;
     }
-    // The client as identify and its window left it.
-    struct sessions_client *cl = sessions_core_client(core, old);
-    cl->flags |= SESSIONS_CLIENT_IDENTIFIED | SESSIONS_CLIENT_UTF8 | SESSIONS_CLIENT_CELLS |
-                 SESSIONS_CLIENT_TERMINAL | SESSIONS_CLIENT_REDRAWWINDOW;
-    cl->has_pid = true;
-    cl->pid = 4242;
-    buf_clear(&cl->term_name);
-    buf_put(&cl->term_name, STR("xterm-256color"));
-    platform_buf_list_push(&cl->term_caps, STR("Tc"));
-    buf_clear(&cl->ttyname);
-    buf_put(&cl->ttyname, STR("CON"));
-    cl->has_cwd = true;
-    buf_clear(&cl->cwd);
-    buf_put(&cl->cwd, STR("C:/x y"));
-    sessions_environment_set(cl->environment, STR("TERM"), 0, STR("xterm"));
-    sessions_client_window_tty(core, old);
-    cl = sessions_core_client(core, old);
-    cl->tty->sx = 120;
-    cl->tty->sy = 40;
-    cl->tty->xpixel = 10;
-    cl->tty->ypixel = 20;
-    cl->tty->fg = -1;
-    cl->tty->bg = 0x101010;
-    cl->theme = VT_THEME_DARK;
-    core->restore->handover.child = (struct sessions_handover_child){.has_pid = true, .pid = platform_process_id()};
-    struct sessions_client_record rec;
-    sessions_client_record_init(&rec, core->a);
-    struct error err;
-    CHECK(sessions_upgrade_client_record(core, old, &rec, &err) == status_ok);
-    // Only what the C's mask carries (a new client is focused): no redraw flag, and no
-    // CLIENT_TERMINAL for a window.
-    CHECK_EQ(rec.flags, SESSIONS_CLIENT_UTF8 | SESSIONS_CLIENT_CELLS | SESSIONS_CLIENT_FOCUSED);
-    CHECK_EQ(rec.theme, 2);
-    CHECK(rec.session == UINT32_MAX && rec.last_session == UINT32_MAX);
-    CHECK_EQ(rec.id, old);
-    CHECK(!rec.has_tty && !rec.has_tty_fd);
-    struct buf w;
-    buf_init(&w, core->a);
-    sessions_client_record_write(&rec, &w);
-    sessions_client_record_drop(&rec);
-
-    client_gone(core, old);
-    core->next.client = 0;
-
-    struct sessions_client_record back;
-    sessions_client_record_init(&back, core->a);
-    struct vt_wire_reader r = reader_of(&w);
-    CHECK(sessions_client_record_read(&r, &back));
-    uint32_t c = 0;
-    CHECK(sessions_upgrade_client_from_record(core, &back, &c, &err) == status_ok);
-    sessions_client_record_drop(&back);
-    CHECK_EQ(c, old);
-    cl = sessions_core_client(core, c);
-    CHECK(cl != nullptr);
-    if (cl != nullptr) {
-        CHECK(sessions_client_has(cl, SESSIONS_CLIENT_IDENTIFIED) && sessions_client_has(cl, SESSIONS_CLIENT_CELLS) &&
-              sessions_client_has(cl, SESSIONS_CLIENT_UTF8));
-        CHECK(!sessions_client_has(cl, SESSIONS_CLIENT_REDRAWWINDOW));
-        CHECK_STR_EQ(buf_str(&cl->name), STR("client-4242"));
-        CHECK_STR_EQ(buf_str(&cl->cwd), STR("C:/x y"));
-        const struct sessions_environment_entry *e = sessions_environment_find(cl->environment, STR("TERM"));
-        CHECK(e != nullptr && e->has_value && str_eq(buf_str(&e->value), STR("xterm")));
-        CHECK(cl->tty != nullptr);
-        if (cl->tty != nullptr) {
-            CHECK(cl->tty->sx == 120 && cl->tty->sy == 40 && cl->tty->xpixel == 10 && cl->tty->ypixel == 20);
-            CHECK(((uint32_t)cl->tty->flags & (uint32_t)SESSIONS_TTYF_INHERITED) != 0);
-            CHECK(cl->tty->fg == -1 && cl->tty->bg == 0x101010);
-        }
-        CHECK(cl->theme == VT_THEME_DARK);
-    }
-
-    // It reads its connection again, under its number.
-    CHECK(platform_stream_write_all(far, STR("hi"), &err) == status_ok);
-    platform_source_id source = sessions_source_encode((struct sessions_source){SESSIONS_SOURCE_CLIENT, 0, c});
-    struct buf got;
-    buf_init(&got, core->a);
-    platform_reactor_timer(core->reactor, TEST_DEADLINE, 10000);
-    struct platform_input in;
-    while (got.len < 2 && next_input(core, &in)) {
-        if (in.kind == platform_input_client_frame && platform_input_source(&in) == source) {
-            const struct platform_bytes *b = platform_input_bytes(&in);
-            for (size_t i = 0; i < b->len; i++) {
-                buf_put_byte(&got, (char)b->ptr[i]);
-            }
-            cl = sessions_core_client(core, c);
-            platform_connection_frame_handled(cl->peer.conn);
-        }
-        platform_input_free(&in);
-    }
-    platform_reactor_cancel_timer(core->reactor, TEST_DEADLINE);
-    CHECK_STR_EQ(buf_str(&got), STR("hi"));
-    // And what it is sent reaches the far end.
-    cl = sessions_core_client(core, c);
-    CHECK(cl != nullptr && cl->has_peer && platform_connection_send(cl->peer.conn, STR("ok"), &err) == status_ok);
-    char reply[2] = {0};
-    size_t n = 0;
-    enum platform_stream_failure sf;
-    CHECK(platform_stream_read_within(far, reply, 2, 10000, &n, &sf, &err) == status_ok);
-    CHECK_STR_EQ(((str){reply, n}), STR("ok"));
-    buf_drop(&got);
-    buf_drop(&w);
+    sessions_server_accept(core, conn);
+    CHECK_EQ(vt_map_count(&core->clients), 0);
+    CHECK(far_end_gone(far));
     platform_stream_close(&far);
     sessions_core_drop(core);
     platform_listener_free(listener);
 }
 
-// A record whose terminal is on a connection of its own, attached to a session (a plainly attached
-// C client), can't be carried: the move fails, as the C's failed tty_init did.
-TEST(a_client_with_its_own_terminal_descriptor_fails_the_move) {
+// A move from a build before this one, which carried a command client on its connection: the
+// record still reads, its connection (the new build's own copy) is closed, and nothing is made of
+// it, so the client's far end sees its server go.
+TEST(an_older_builds_carried_client_is_closed_not_made_again) {
     struct sessions_core *core = world_core();
     struct platform_listener *listener = nullptr;
     struct platform_stream far = {-1};
-    uint32_t old = 0;
-    CHECK(connected_client(core, "own-terminal", &listener, &far, &old));
-    if (listener == nullptr || far.socket == -1) {
+    struct platform_connection *conn = nullptr;
+    CHECK(accepted_connection(core, "carried-closed", &listener, &far, &conn));
+    if (conn == nullptr || far.socket == -1) {
         if (listener != nullptr) {
             platform_listener_free(listener);
         }
         sessions_core_drop(core);
         return;
     }
-    core->restore->handover.child = (struct sessions_handover_child){.has_pid = true, .pid = platform_process_id()};
+    // The old build's record: its connection copied into the new build's process (this one), as
+    // the old build's upgrade_save_client did, a window's flags and size with it.
     struct sessions_client_record rec;
     sessions_client_record_init(&rec, core->a);
     struct error err;
-    CHECK(sessions_upgrade_client_record(core, old, &rec, &err) == status_ok);
-    // Attached: a command client's own terminal is closed and the client carried.
-    rec.session = 1;
-    client_gone(core, old);
-    // The C's record: its terminal on a socket of its own.
-    rec.has_tty = true;
-    buf_put(&rec.tty, buf_str(&rec.peer));
+    CHECK(platform_connection_export(conn, platform_process_id(), &rec.peer, &err) == status_ok);
+    rec.flags = SESSIONS_CLIENT_UTF8 | SESSIONS_CLIENT_CELLS | SESSIONS_CLIENT_FOCUSED;
+    rec.id = 7;
+    rec.sx = 120;
+    rec.sy = 40;
     struct buf w;
     buf_init(&w, core->a);
     sessions_client_record_write(&rec, &w);
     sessions_client_record_drop(&rec);
+    // The old build goes: its own copy is let go, and the new build's still holds the far end open.
+    platform_connection_free(conn);
+    CHECK(far_end_open(far));
+
     struct sessions_client_record back;
     sessions_client_record_init(&back, core->a);
     struct vt_wire_reader r = reader_of(&w);
     CHECK(sessions_client_record_read(&r, &back));
-    uint32_t c = 0;
-    CHECK(sessions_upgrade_client_from_record(core, &back, &c, &err) != status_ok);
-    CHECK_EQ(vt_map_count(&core->clients), 0);
+    CHECK_EQ(back.id, 7);
+    sessions_upgrade_client_record_close(&back);
     sessions_client_record_drop(&back);
+    CHECK_EQ(vt_map_count(&core->clients), 0);
+    CHECK(far_end_gone(far));
     buf_drop(&w);
     platform_stream_close(&far);
     sessions_core_drop(core);
     platform_listener_free(listener);
 }
 #endif
+
+// The move's take-over still arrives with the command line's wire gone (ix.md 7): sessions' part
+// saved by one build is restored by the next, its session, tab and pane with it. An app's client,
+// with no connection, stays the old build's, and the record carries no client.
+TEST(the_moves_take_over_still_arrives) {
+    struct sessions_core *old = world_core();
+    sessions_upgrade_register(old);
+    uint32_t s = world_session(old, 1, "s", 0);
+    uint32_t t = world_tab(old, s, 0, 5, "t", 10, 1);
+    struct sessions_tab *tab = sessions_core_tab(old, t);
+    sessions_cell_id leaf = sessions_layout_create(&tab->layout, SESSIONS_NO_CELL);
+    sessions_layout_set_size(old, t, leaf, 40, 24, 0, 0);
+    sessions_layout_make_leaf(old, t, leaf, 10);
+    tab->layout.root = leaf;
+    uint32_t app = sessions_client_create(old, nullptr);
+    struct sessions_handover_part *part = &old->restore->upgrade.sessions_part;
+    struct error err = {0};
+    struct buf w;
+    buf_init(&w, old->a);
+    CHECK(part->save(old, part->self, &w, &err) == status_ok);
+    EXPECT(sessions_core_client(old, app) != nullptr);
+
+    struct sessions_core *next = world_core();
+    sessions_upgrade_register(next);
+    part = &next->restore->upgrade.sessions_part;
+    struct vt_wire_reader r = reader_of(&w);
+    enum status got = part->restore(next, part->self, &r, part->version, &err);
+    if (got != status_ok) {
+        (void)fprintf(stderr, "restore: %s\n", err.text);
+    }
+    CHECK(got == status_ok);
+    uint32_t found = 0;
+    CHECK(sessions_session_find(next, STR("s"), &found));
+    CHECK(sessions_core_pane(next, 10) != nullptr);
+    CHECK_EQ(vt_map_count(&next->clients), 0);
+    buf_drop(&w);
+    sessions_core_drop(next);
+    sessions_core_drop(old);
+}
 
 // An app's World is a client with no connection (requests' app.c): the save passes over it, since
 // its app starts again in the new build and makes its own, so a world with apps can move (ORD-909,

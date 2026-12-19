@@ -16,7 +16,8 @@
 #include "sessions/keys.h"
 #include "vt/map.h"
 #include "sessions/pieces.h"
-#include "sessions/proto.h"
+
+#include "platform/ipc.h"
 
 struct sessions_actions;
 struct sessions_core;
@@ -116,7 +117,6 @@ struct sessions_client {
     struct buf title;
     struct buf path;
     struct sessions_client_mouse mouse;
-    struct sessions_peer peer;
     // Its own active pane in each tab (entries struct sessions_client_tab_pane, by tab).
     struct vt_map tab_panes;
     // Per-tab sizes the layout reads (entries struct sessions_client_tab_size, by tab).
@@ -127,7 +127,6 @@ struct sessions_client {
     uint32_t pid;
     uint32_t references;
     int32_t term_features;
-    uint32_t exit_msgtype;
     int32_t retval;
     // How deep config load runs inside config load for it (source_file_depth).
     uint32_t source_file_depth;
@@ -139,12 +138,6 @@ struct sessions_client {
     bool has_last_session;
     bool has_pid;
     bool has_cwd;
-    bool has_peer;
-    // It said its stdin is a terminal (MSG_IDENTIFY_STDIN): its bytes ride the connection.
-    bool has_terminal;
-    // It has sent something. A World's connection sends nothing until its first request (ORD-997):
-    // one that hasn't is neither a tool nor a tmux client yet.
-    bool heard;
     enum sessions_client_exit_type exit_type;
     bool has_exit_session;
     bool has_exit_message;
@@ -157,15 +150,14 @@ struct sessions_client {
     bool overlay_hides_cursor;
 };
 
-// A new client (server_client_create): in the core's map, in the root key table, with the
-// connection's peer when conn isn't nullptr (the client takes it). Its number.
+// A new client (server_client_create): in the core's map, in the root key table. Its number. conn
+// must be nullptr: a client on a connection was the command line's, which is gone; the parameter
+// goes once ix/requests stops passing it.
 uint32_t sessions_client_create(struct sessions_core *core, struct platform_connection *conn);
 // Whether a client has any of flags.
 static inline bool sessions_client_has(const struct sessions_client *c, uint64_t flags) {
     return (c->flags & flags) != 0;
 }
-// Sends a frame to the client (proc_send); false when it can't take one.
-bool sessions_client_send(struct sessions_client *c, uint32_t kind, str payload);
 
 // The parts of a row an overlay leaves visible (struct visible_ranges): each a start and a length.
 // There are at most four: a popup's two either side of each of its menu's two.
@@ -352,10 +344,6 @@ bool sessions_client_is_window(const struct sessions_core *core, uint32_t client
 bool sessions_client_is_focused(const struct sessions_core *core, uint32_t client);
 bool sessions_client_is_attached(const struct sessions_core *core, uint32_t client);
 bool sessions_client_is_exiting(const struct sessions_core *core, uint32_t client);
-// A live connection that has sent nothing and is nothing yet: no tool, window or identified client
-// (ORD-997). An app typed outside the world holds its World's connection so from its start, and one
-// that never asks the world anything holds it so to its end. It has nothing running.
-bool sessions_client_is_silent(const struct sessions_core *core, uint32_t client);
 // Tells a client to exit (client_exit).
 void sessions_client_exit(struct sessions_core *core, uint32_t client);
 // A connection is a tool's, named after its process (client_become_tool), and named again from

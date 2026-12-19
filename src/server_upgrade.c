@@ -25,7 +25,6 @@
 #include "sessions/core.h"
 #include "sessions/environment.h"
 #include "sessions/events.h"
-#include "sessions/file.h"
 #include "sessions/ids.h"
 #include "sessions/input.h"
 #include "sessions/job.h"
@@ -39,7 +38,6 @@
 #include "sessions/parse.h"
 #include "sessions/paste.h"
 #include "sessions/popup.h"
-#include "sessions/proto.h"
 #include "sessions/resize.h"
 #include "sessions/server.h"
 #include "sessions/session.h"
@@ -997,29 +995,6 @@ bool sessions_upgrade_skip_panel(struct vt_wire_reader *o) {
     return !o->error;
 }
 
-// enum client_theme's numbers as the record carries them.
-static uint32_t upgr_theme_number(enum vt_theme t) {
-    switch (t) {
-    case VT_THEME_UNKNOWN:
-        return 0;
-    case VT_THEME_LIGHT:
-        return 1;
-    case VT_THEME_DARK:
-        return 2;
-    }
-    return 0;
-}
-
-static enum vt_theme upgr_theme_from_number(uint32_t n) {
-    if (n == 1) {
-        return VT_THEME_LIGHT;
-    }
-    if (n == 2) {
-        return VT_THEME_DARK;
-    }
-    return VT_THEME_UNKNOWN;
-}
-
 // The new build's process, opened to copy handles into.
 STATUS static enum status upgr_child(const struct sessions_core *core, struct platform_process *child, struct error *err) {
     const struct sessions_handover_child *c = &core->restore->handover.child;
@@ -1050,86 +1025,6 @@ static bool upgr_fd_number(str s, uint32_t *fd) {
     return true;
 }
 #endif
-
-enum status sessions_upgrade_client_record(struct sessions_core *core, uint32_t client,
-                                           struct sessions_client_record *rec, struct error *err) {
-    struct sessions_client *c = sessions_core_client(core, client);
-    if (c == nullptr || !c->has_peer) {
-        error_set(err, "client %u has no connection", client);
-        return status_failed;
-    }
-    const struct sessions_handover_child *child = &core->restore->handover.child;
-    if (!child->has_pid) {
-        error_set(err, "no new build to hand over to");
-        return status_failed;
-    }
-    // This build stops reading it first: what the client sends from here is the new build's, and
-    // no read may be pending when this process ends (it would reset the connection).
-    platform_connection_stop_reading(c->peer.conn);
-    struct buf exported;
-    buf_init(&exported, core->a);
-    if (platform_connection_export(c->peer.conn, child->pid, &exported, err) != status_ok) {
-        str why = error_text(err);
-        sessions_log_debug("client %u: can't export: %.*s", client, (int)why.len, why.ptr);
-        buf_drop(&exported);
-        return status_failed;
-    }
-#ifdef _WIN32
-    buf_put(&rec->peer, buf_str(&exported));
-#else
-    if (!upgr_fd_number(buf_str(&exported), &rec->peer_fd)) {
-        buf_drop(&exported);
-        error_set(err, "client %u's connection isn't a descriptor", client);
-        return status_failed;
-    }
-#endif
-    buf_drop(&exported);
-    // The C kept a client's terminal on a descriptor of its own; here every client's terminal
-    // rides its connection, so a terminal client says so with CLIENT_TERMINAL among its flags.
-    uint64_t flags = c->flags & UPGR_CLIENT_FLAGS;
-    if (sessions_client_has(c, SESSIONS_CLIENT_TERMINAL) && !sessions_client_has(c, SESSIONS_CLIENT_CELLS)) {
-        flags |= SESSIONS_CLIENT_TERMINAL;
-    }
-    rec->flags = flags;
-    rec->pid = c->has_pid ? c->pid : 0;
-    rec->has_term_name = c->term_name.len != 0;
-    buf_put(&rec->term_name, buf_str(&c->term_name));
-    rec->term_features = (uint32_t)c->term_features;
-    if (c->tty != nullptr) {
-        rec->has_term_type = c->tty->term_type.len != 0;
-        buf_put(&rec->term_type, buf_str(&c->tty->term_type));
-        rec->sx = c->tty->sx;
-        rec->sy = c->tty->sy;
-        rec->xpixel = c->tty->xpixel;
-        rec->ypixel = c->tty->ypixel;
-        rec->fg = c->tty->fg;
-        rec->bg = c->tty->bg;
-    }
-    for (size_t i = 0; i < c->term_caps.len; i++) {
-        platform_buf_list_push(&rec->term_caps, buf_str(&c->term_caps.items[i]));
-    }
-    rec->has_ttyname = c->ttyname.len != 0;
-    buf_put(&rec->ttyname, buf_str(&c->ttyname));
-    rec->has_cwd = c->has_cwd;
-    buf_put(&rec->cwd, buf_str(&c->cwd));
-    if (c->environment != nullptr) {
-        sessions_environment_copy_into(c->environment, rec->environment);
-    }
-    rec->has_created = true;
-    rec->created = c->creation_time;
-    rec->has_activity = true;
-    rec->activity = c->activity_wall;
-    rec->theme = upgr_theme_number(c->theme);
-    rec->session = c->has_session ? c->session : UINT32_MAX;
-    rec->last_session = c->has_last_session ? c->last_session : UINT32_MAX;
-    rec->pause_age = 0;
-    rec->has_control = false;
-    rec->id = client;
-#ifndef _WIN32
-    sessions_handover_keep_fd(core->a, &core->restore->handover, (int32_t)rec->peer_fd);
-#endif
-    return status_ok;
-}
 
 // The record's connection, the new build's own copy, taken over.
 STATUS static enum status upgr_import_connection(const struct sessions_client_record *rec,
@@ -1176,113 +1071,17 @@ static void upgr_close_own_terminal(const struct sessions_client_record *rec) {
 #endif
 }
 
-// The client's fields from its record.
-static void upgr_client_fields(struct sessions_core *core, struct sessions_client *c,
-                               const struct sessions_client_record *rec) {
-    c->flags |= rec->flags & ~SESSIONS_CLIENT_TERMINAL;
-    if ((rec->flags & SESSIONS_CLIENT_TOOL) == 0) {
-        c->flags |= SESSIONS_CLIENT_IDENTIFIED;
-    }
-    c->has_pid = rec->pid != 0;
-    c->pid = rec->pid;
-    buf_clear(&c->term_name);
-    buf_put(&c->term_name, rec->has_term_name ? buf_str(&rec->term_name) : STR("unknown"));
-    c->term_features = (int32_t)rec->term_features;
-    platform_buf_list_drop(&c->term_caps);
-    platform_buf_list_init(&c->term_caps, core->a);
-    for (size_t i = 0; i < rec->term_caps.len; i++) {
-        platform_buf_list_push(&c->term_caps, buf_str(&rec->term_caps.items[i]));
-    }
-    buf_clear(&c->ttyname);
-    buf_put(&c->ttyname, buf_str(&rec->ttyname));
-    buf_clear(&c->cwd);
-    c->has_cwd = true;
-    if (rec->has_cwd) {
-        buf_put(&c->cwd, buf_str(&rec->cwd));
-    } else if (!sessions_find_home(&c->cwd)) {
-        buf_put(&c->cwd, STR("/"));
-    }
-    if (c->environment != nullptr) {
-        sessions_environment_copy_into(rec->environment, c->environment);
-    }
-    if (rec->has_created) {
-        c->creation_time = rec->created;
-    }
-    if (rec->has_activity) {
-        c->activity_wall = rec->activity;
-        int64_t now = platform_unix_ns();
-        int64_t ago = now > rec->activity ? (now - rec->activity) / UPGR_NS_PER_MS : 0;
-        uint64_t mono = platform_timer_ms();
-        if ((uint64_t)ago <= mono) {
-            c->activity_time = mono - (uint64_t)ago;
-            c->last_activity_time = c->activity_time;
-        }
-    }
-    c->theme = upgr_theme_from_number(rec->theme);
-}
-
-enum status sessions_upgrade_client_from_record(struct sessions_core *core, const struct sessions_client_record *rec,
-                                                uint32_t *client, struct error *err) {
+void sessions_upgrade_client_record_close(const struct sessions_client_record *rec) {
     struct platform_connection *conn = nullptr;
-    if (upgr_import_connection(rec, &conn, err) != status_ok) {
-        return UPGR_PREFIX(err, "can't take over client %u's connection", rec->pid);
+    struct error err;
+    if (upgr_import_connection(rec, &conn, &err) == status_ok) {
+        platform_connection_close(conn);
+        platform_connection_free(conn);
+    } else {
+        str why = error_text(&err);
+        sessions_log_debug("upgrade: client %u's connection can't be closed: %.*s", rec->id, (int)why.len, why.ptr);
     }
-    bool own_terminal = rec->has_tty || rec->has_tty_fd || rec->has_out_fd;
-    if (own_terminal) {
-        upgr_close_own_terminal(rec);
-        if (rec->session != UINT32_MAX) {
-            platform_connection_close(conn);
-            platform_connection_free(conn);
-            error_set(err,
-                      "client %u is attached with a terminal on a descriptor of its own (a plain attach), which the "
-                      "world can't carry",
-                      rec->pid);
-            return status_failed;
-        }
-    }
-    uint32_t c = sessions_client_create(core, conn);
-    if (rec->id != 0) {
-        sessions_client_set_id(core, c, rec->id);
-        c = rec->id;
-    }
-    struct sessions_client *cl = sessions_core_client(core, c);
-    upgr_client_fields(core, cl, rec);
-    sessions_client_set_name(core, c);
-    if ((rec->flags & SESSIONS_CLIENT_CELLS) != 0) {
-        // A window: its tty at the size it had, showing what the old build drew.
-        sessions_client_window_tty(core, c);
-        sessions_tty_set_size(core, c, rec->sx, rec->sy, rec->xpixel, rec->ypixel);
-    } else if ((rec->flags & SESSIONS_CLIENT_TERMINAL) != 0) {
-        if (sessions_tty_init(core, c, err) != status_ok) {
-            sessions_client_lost(core, c);
-            return status_failed;
-        }
-        sessions_tty_set_size(core, c, rec->sx, rec->sy, rec->xpixel, rec->ypixel);
-        cl = sessions_core_client(core, c);
-        cl->flags |= SESSIONS_CLIENT_TERMINAL;
-        cl->has_terminal = true;
-    }
-    cl = sessions_core_client(core, c);
-    if (cl->tty != nullptr) {
-        if ((rec->flags & (SESSIONS_CLIENT_CELLS | SESSIONS_CLIENT_TERMINAL)) != 0) {
-            cl->tty->flags = (int32_t)((uint32_t)cl->tty->flags | (uint32_t)SESSIONS_TTYF_INHERITED);
-        }
-        buf_clear(&cl->tty->term_type);
-        buf_put(&cl->tty->term_type, buf_str(&rec->term_type));
-        cl->tty->fg = rec->fg;
-        cl->tty->bg = rec->bg;
-    }
-    // Read from here on, by the number the loop knows it by.
-    platform_source_id source = sessions_source_encode((struct sessions_source){SESSIONS_SOURCE_CLIENT, 0, c});
-    struct platform_queue *q = platform_reactor_sender(core->reactor);
-    enum status st = platform_connection_start(cl->peer.conn, source, q, err);
-    platform_queue_unref(q);
-    if (st != status_ok) {
-        sessions_client_lost(core, c);
-        return UPGR_PREFIX(err, "can't read client %u", c);
-    }
-    *client = c;
-    return status_ok;
+    upgr_close_own_terminal(rec);
 }
 
 // --- busy -----------------------------------------------------------------------------------------
@@ -1294,9 +1093,8 @@ bool sessions_upgrade_client_busy(const struct sessions_upgrade_client_facts *f,
         buf_format(why, "client %.*s is closing", nl, n);
         return true;
     }
-    if (f->tool || f->silent) {
-        // A tool's request: requests' part says. A connection that has sent nothing runs nothing, and
-        // requests' part ends it with the tools (ORD-997).
+    if (f->tool) {
+        // A tool's request: requests' part says.
         return false;
     }
     if (f->clipboard_asked) {
@@ -1319,8 +1117,6 @@ bool sessions_upgrade_client_busy(const struct sessions_upgrade_client_facts *f,
         buf_format(why, "client %.*s has a prompt open", nl, n);
     } else if (!str_eq(f->key_table, STR("root"))) {
         buf_format(why, "client %.*s is in key table %.*s", nl, n, (int)f->key_table.len, f->key_table.ptr);
-    } else if (f->reading_file) {
-        buf_format(why, "client %.*s is reading a file", nl, n);
     } else if (f->sending_keys) {
         buf_format(why, "client %.*s is sending keys", nl, n);
     } else {
@@ -1346,7 +1142,6 @@ static struct sessions_upgrade_client_facts upgr_client_facts(const struct sessi
         .overlay = !overlay ? nullptr : sessions_popup_present(core, client) ? "popup" : "menu",
         .closing = sessions_client_has(c, SESSIONS_CLIENT_DEAD | SESSIONS_CLIENT_EXIT | SESSIONS_CLIENT_SUSPENDED),
         .tool = sessions_client_has(c, SESSIONS_CLIENT_TOOL),
-        .silent = sessions_client_is_silent(core, client),
         .clipboard_asked = cells && (osc52 || sessions_input_client_has_requests(core, client)),
         .attached = sessions_client_has(c, SESSIONS_CLIENT_ATTACHED),
         .waits_on_channel = sessions_channel_client_channel(core, client, &channel),
@@ -1354,8 +1149,7 @@ static struct sessions_upgrade_client_facts upgr_client_facts(const struct sessi
         // connection.
         .connecting = false,
         .prompt = sessions_status_prompt_active(core, client),
-        .reading_file = sessions_file_open_for(core, client),
-        .sending_keys = (c->has_peer && sessions_proto_decoder_pending(&c->peer.decoder)) || typed,
+        .sending_keys = typed,
     };
 }
 
@@ -1436,15 +1230,6 @@ static void upgr_copies_clear(struct sessions_upgrade_state *st) {
     st->copies_cap = 0;
 }
 
-static void upgr_attaches_clear(struct sessions_upgrade_state *st) {
-    if (st->attaches != nullptr) {
-        ALLOC_DROP(st->a, st->attaches, st->attaches_cap);
-    }
-    st->attaches = nullptr;
-    st->nattaches = 0;
-    st->attaches_cap = 0;
-}
-
 static void upgr_pipes_clear(struct sessions_upgrade_state *st) {
     buf_clear(&st->pipes.nonces);
     buf_clear(&st->pipes.listen);
@@ -1457,7 +1242,6 @@ void sessions_upgrade_state_drop(struct sessions_upgrade_state *st) {
     upgr_bytes_clear(st->a, &st->inputs, &st->ninputs, &st->inputs_cap);
     upgr_bytes_clear(st->a, &st->unsent, &st->nunsent, &st->unsent_cap);
     upgr_copies_clear(st);
-    upgr_attaches_clear(st);
     buf_drop(&st->pipes.nonces);
     buf_drop(&st->pipes.listen);
     st->has_pipes = false;
@@ -1531,17 +1315,6 @@ static void upgr_copies_apply(struct sessions_core *core, struct sessions_upgrad
         st->copies[i].pending = nullptr;
     }
     st->ncopies = 0;
-}
-
-static void upgr_attach_put(struct sessions_upgrade_state *st, struct sessions_upgrade_attach a) {
-    if (st->nattaches == st->attaches_cap) {
-        size_t next = st->attaches_cap == 0 ? 8 : upgr_times(st->attaches_cap, 2);
-        st->attaches = st->attaches == nullptr ? ALLOC(st->a, struct sessions_upgrade_attach, next)
-                                               : ALLOC_RESIZE(st->a, st->attaches, st->attaches_cap, next);
-        st->attaches_cap = next;
-    }
-    st->attaches[st->nattaches] = a;
-    st->nattaches++;
 }
 
 // --- panes ----------------------------------------------------------------------------------------
@@ -2322,10 +2095,10 @@ STATUS static enum status upgr_restore_session(struct sessions_core *core, struc
 
 // --- clients --------------------------------------------------------------------------------------
 
-// upgrade_restore_client: a client keeps its connection, so it only sees its screen drawn again;
-// attached once every part has restored.
-STATUS static enum status upgr_restore_client(struct sessions_core *core, struct sessions_upgrade_state *st,
-                                       struct vt_wire_reader *r, struct error *err) {
+// upgrade_restore_client: a client a build before this one carried on its connection, a command
+// client's. None is made now: its connection and terminals are closed, and its side panel read past.
+STATUS static enum status upgr_restore_client(struct sessions_core *core, struct vt_wire_reader *r,
+                                              struct error *err) {
     struct vt_wire_reader o = vt_wire_get_obj(r);
     struct sessions_client_record rec;
     sessions_client_record_init(&rec, core->a);
@@ -2333,67 +2106,13 @@ STATUS static enum status upgr_restore_client(struct sessions_core *core, struct
         sessions_client_record_drop(&rec);
         return upgr_fail(r, err, STR("a client's record doesn't read"));
     }
-    uint32_t client;
-    if (sessions_upgrade_client_from_record(core, &rec, &client, err) != status_ok) {
-        sessions_client_record_drop(&rec);
-        r->error = true;
-        return status_failed;
-    }
-    bool panel = sessions_upgrade_skip_panel(&o);
-    struct sessions_upgrade_attach a = {
-        .flags = rec.flags, .client = client, .session = rec.session, .last = rec.last_session};
+    sessions_upgrade_client_record_close(&rec);
+    sessions_log_debug("upgrade: client %u was a command client, and isn't carried", rec.id);
     sessions_client_record_drop(&rec);
-    if (!panel) {
+    if (!sessions_upgrade_skip_panel(&o)) {
         return upgr_fail(r, err, STR("a client's side panel doesn't read"));
     }
-    if (sessions_core_session(core, a.session) != nullptr) {
-        upgr_attach_put(st, a);
-    }
     return status_ok;
-}
-
-// upgrade_attach_clients' each: opened, its session set with no hook, focus as it was, its last
-// session, the root table, attached.
-STATUS static enum status upgr_attach_restored(struct sessions_core *core, const struct sessions_upgrade_attach *a,
-                                        struct error *err) {
-    if (sessions_client_open(core, a->client, err) != status_ok) {
-        return status_failed;
-    }
-    sessions_client_set_session(core, a->client, &a->session);
-    struct sessions_client *c = sessions_core_client(core, a->client);
-    if (c != nullptr) {
-        if ((a->flags & SESSIONS_CLIENT_FOCUSED) == 0) {
-            c->flags &= ~SESSIONS_CLIENT_FOCUSED;
-        }
-        c->has_last_session = sessions_core_session(core, a->last) != nullptr;
-        c->last_session = c->has_last_session ? a->last : 0;
-    }
-    sessions_client_set_key_table(core, a->client, nullptr);
-    c = sessions_core_client(core, a->client);
-    if (c != nullptr) {
-        c->flags |= SESSIONS_CLIENT_ATTACHED;
-    }
-    return status_ok;
-}
-
-// upgrade_attach_clients: each restored client attached to its session, as the old build had it.
-STATUS static enum status upgr_attach_clients(struct sessions_core *core, struct sessions_upgrade_state *st,
-                                       struct error *err) {
-    enum status result = status_ok;
-    for (size_t i = 0; i < st->nattaches && result == status_ok; i++) {
-        const struct sessions_upgrade_attach *a = &st->attaches[i];
-        if (sessions_core_client(core, a->client) == nullptr || sessions_core_session(core, a->session) == nullptr) {
-            continue;
-        }
-        if (upgr_attach_restored(core, a, err) != status_ok) {
-            str why = error_text(err);
-            sessions_log_debug("upgrade_attach_clients: %.*s", (int)why.len, why.ptr);
-            error_set(err, "can't take over the clients");
-            result = status_failed;
-        }
-    }
-    upgr_attaches_clear(st);
-    return result;
 }
 
 // --- the move's steps -----------------------------------------------------------------------------
@@ -2449,20 +2168,6 @@ static struct sessions_id_list upgr_client_ids(const struct sessions_core *core)
     for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
         const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         sessions_id_list_push(core->a, &l, e->id);
-    }
-    return l;
-}
-
-// The clients the new build takes over: each with a connection. A client with none is an app's,
-// on the core's door (a World's, requests' app.c, or a window's channel, window's channel.c): it
-// isn't handed over, since its app starts again in the new build and makes its own (ORD-909).
-static struct sessions_id_list upgr_handed_client_ids(const struct sessions_core *core) {
-    struct sessions_id_list l = {0};
-    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
-        if (e->client != nullptr && e->client->has_peer) {
-            sessions_id_list_push(core->a, &l, e->id);
-        }
     }
     return l;
 }
@@ -2555,28 +2260,6 @@ static bool upgr_native_watch(struct sessions_core *core, uint32_t pane) {
     return true;
 }
 
-// upgrade_send_all: each terminal's output into its connection, then every connection given up to
-// UPGR_FLUSH_MS to take what is queued.
-static bool upgr_flush_clients(struct sessions_core *core) {
-    sessions_tty_write_all(core);
-    size_t n = vt_map_count(&core->clients);
-    if (n == 0) {
-        return true;
-    }
-    struct platform_connection **conns = ALLOC(core->a, struct platform_connection *, n);
-    size_t count = 0;
-    for (size_t i = 0; i < n; i++) {
-        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
-        if (e->client->has_peer) {
-            conns[count] = e->client->peer.conn;
-            count++;
-        }
-    }
-    bool drained = platform_connection_drained_within(conns, count, UPGR_FLUSH_MS);
-    ALLOC_DROP(core->a, conns, n);
-    return drained;
-}
-
 // upgrade_save: the stream for the new build, with handles that are its own.
 STATUS static enum status upgr_save_all(struct sessions_core *core, struct sessions_upgrade_state *st, struct buf *w,
                                  struct error *err) {
@@ -2628,41 +2311,11 @@ STATUS static enum status upgr_save_all(struct sessions_core *core, struct sessi
         const struct sessions_core_session_entry *e = vt_map_at(&core->sessions, i);
         upgr_save_session(core, w, e->session);
     }
-    struct sessions_id_list clients = upgr_handed_client_ids(core);
-    vt_wire_put_u32(w, (uint32_t)clients.len);
-    for (size_t i = 0; i < clients.len; i++) {
-        struct sessions_client_record rec;
-        sessions_client_record_init(&rec, core->a);
-        if (sessions_upgrade_client_record(core, clients.items[i], &rec, err) != status_ok) {
-            sessions_client_record_drop(&rec);
-            sessions_id_list_drop(core->a, &clients);
-            error_set(err, "can't hand over a client");
-            return status_failed;
-        }
-        buf_init(&o, core->a);
-        sessions_client_record_write(&rec, &o);
-        vt_wire_put_obj(w, &o);
-        buf_drop(&o);
-        sessions_client_record_drop(&rec);
-    }
-
-    // The command clients waiting on a channel, by number, and the channels signalled with nobody
-    // waiting (cmd-wait-for.c).
-    uint32_t nwaiting = 0;
-    str channel;
-    for (size_t i = 0; i < clients.len; i++) {
-        if (sessions_channel_client_channel(core, clients.items[i], &channel)) {
-            nwaiting++;
-        }
-    }
-    vt_wire_put_u32(w, nwaiting);
-    for (size_t i = 0; i < clients.len; i++) {
-        if (sessions_channel_client_channel(core, clients.items[i], &channel)) {
-            vt_wire_put_u32(w, clients.items[i]);
-            vt_wire_put_str(w, &channel);
-        }
-    }
-    sessions_id_list_drop(core->a, &clients);
+    // No client is carried: each that was had a connection, a command client's, and none has one
+    // now; an app's or a window's starts again in the new build (ORD-909). The counts stay, so the
+    // record reads as it did: no clients, and no command client waiting on a channel.
+    vt_wire_put_u32(w, 0);
+    vt_wire_put_u32(w, 0);
     size_t nwoken = sessions_channel_woken_count(core);
     vt_wire_put_u32(w, (uint32_t)nwoken);
     for (size_t i = 0; i < nwoken; i++) {
@@ -2713,13 +2366,11 @@ static bool upgr_sessions_busy(const struct sessions_core *core, void *self, str
     return sessions_upgrade_busy(core, why);
 }
 
-// sessions_prepare: every client sent what is queued for it, the prompt history saved.
+// sessions_prepare: what is drawn sent to each client's terminal, the prompt history saved.
 STATUS static enum status upgr_sessions_prepare(struct sessions_core *core, void *self, struct error *err) {
     (void)self;
-    if (!upgr_flush_clients(core)) {
-        error_set(err, "a client is not reading");
-        return status_failed;
-    }
+    (void)err;
+    sessions_tty_write_all(core);
     sessions_status_prompt_save_history(core);
     return status_ok;
 }
@@ -2752,12 +2403,6 @@ static void upgr_sessions_resume(struct sessions_core *core, void *self) {
     upgr_resume_panes(core, self);
     struct sessions_id_list clients = upgr_client_ids(core);
     for (size_t i = 0; i < clients.len; i++) {
-        struct sessions_client *c = sessions_core_client(core, clients.items[i]);
-        // Its connection stopped being read as it was saved for the new build.
-        struct error e;
-        if (c != nullptr && c->has_peer && platform_connection_resume_reading(c->peer.conn, &e) != status_ok) {
-            sessions_log_debug("upgrade: client %u can't be read again", clients.items[i]);
-        }
         sessions_server_redraw_client(core, clients.items[i]);
     }
     sessions_id_list_drop(core->a, &clients);
@@ -2863,7 +2508,7 @@ STATUS static enum status upgr_sessions_restore(struct sessions_core *core, void
         return upgr_fail(r, err, STR("can't take over the clients: " SESSIONS_HANDOVER_SHORT));
     }
     for (uint32_t i = 0; i < n; i++) {
-        if (upgr_restore_client(core, st, r, err) != status_ok) {
+        if (upgr_restore_client(core, r, err) != status_ok) {
             return UPGR_PREFIX(err, "can't take over the clients");
         }
     }
@@ -2875,12 +2520,12 @@ STATUS static enum status upgr_sessions_restore(struct sessions_core *core, void
     return status_ok;
 }
 
-// sessions_adopt: clients attached, and on Windows every pane's job held before the old build exits
-// (a job whose last handle closes ends everything in it).
+// sessions_adopt: on Windows every pane's job held before the old build exits (a job whose last
+// handle closes ends everything in it).
 STATUS static enum status upgr_sessions_adopt(struct sessions_core *core, void *self, struct error *err) {
-    if (upgr_attach_clients(core, self, err) != status_ok) {
-        return status_failed;
-    }
+    (void)core;
+    (void)self;
+    (void)err;
 #ifdef _WIN32
     for (size_t i = 0; i < vt_map_count(&core->panes); i++) {
         const struct sessions_core_pane_entry *e = vt_map_at(&core->panes, i);

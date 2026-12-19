@@ -31,7 +31,6 @@
 #include "vt/colour.h"
 #include "sessions/copy.h"
 #include "sessions/core.h"
-#include "sessions/file.h"
 #include "vt/grid.h"
 #include "sessions/ids.h"
 #include "sessions/input.h"
@@ -187,7 +186,7 @@ static bool pane_io_capture_history(const struct sessions_core *core, struct ses
     return true;
 }
 
-// Where the captured lines go: the typed answer or the client's output, or a paste buffer.
+// Where the captured lines go: the typed answer, or a paste buffer.
 static enum sessions_cmd_result pane_io_capture_out(struct sessions_core *core, struct sessions_item *item,
                                                     const struct pane_io_capture *a, struct buf *buf) {
     if (!a->has_buffer && a->print) {
@@ -198,14 +197,9 @@ static enum sessions_cmd_result pane_io_capture_out(struct sessions_core *core, 
             sessions_item_print(item, buf_str(buf));
             return SESSIONS_CMD_NORMAL;
         }
-        buf_put_byte(buf, '\n');
-        const uint32_t *c = item->has_client ? &item->client : nullptr;
-        if (!sessions_file_can_print(core, c)) {
-            sessions_item_error(item, STR("can't write to client"));
-            return SESSIONS_CMD_ERROR;
-        }
-        sessions_file_print(core, c, buf_str(buf));
-        return SESSIONS_CMD_NORMAL;
+        // A command client's stdout took it; none is left.
+        sessions_item_error(item, STR("can't write to client"));
+        return SESSIONS_CMD_ERROR;
     }
     struct error err;
     if (sessions_paste_set(core, buf_str(buf), a->has_buffer ? &a->buffer : nullptr, &err) != status_ok) {

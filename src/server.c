@@ -1,4 +1,4 @@
-// The server's own state (server.h): the marked pane, the message log and the file streams.
+// The server's own state (server.h): the marked pane and the message log.
 //
 // From tmux's server.c:
 // Copyright (c) 2007 Nicholas Marriott <nicholas.marriott@gmail.com>
@@ -16,12 +16,6 @@
 
 #include <string.h>
 
-static int server_compare_uid(const void *key, const void *entry) {
-    uint32_t a = *(const uint32_t *)key;
-    uint32_t b = ((const struct sessions_acl_user *)entry)->uid;
-    return a < b ? -1 : a > b ? 1 : 0;
-}
-
 struct sessions_server_state *sessions_server_state_new(struct allocator *a) {
     struct sessions_server_state *s = ALLOC_ZEROED(a, struct sessions_server_state, 1);
     s->a = a;
@@ -30,8 +24,6 @@ struct sessions_server_state *sessions_server_state_new(struct allocator *a) {
     platform_buf_list_init(&s->cfg_causes, a);
     platform_buf_list_init(&s->cfg_files, a);
     s->files = sessions_files_new(a);
-    vt_map_init(&s->acl, a, sizeof(struct sessions_acl_user), alignof(struct sessions_acl_user),
-                      server_compare_uid);
     VT_MAP_INIT(&s->dead, a, struct sessions_core_client_entry, vt_map_compare_u32);
     return s;
 }
@@ -50,19 +42,11 @@ void sessions_server_state_free(struct sessions_server_state *s) {
     }
     platform_buf_list_drop(&s->cfg_causes);
     platform_buf_list_drop(&s->cfg_files);
-    vt_map_drop(&s->acl);
     vt_map_drop(&s->dead);
     sessions_id_list_drop(a, &s->freed);
     sessions_id_list_drop(a, &s->resize_pending);
     sessions_files_free(s->files);
     ALLOC_DROP(a, s, 1);
-}
-
-int32_t sessions_server_next_stream(struct sessions_server_state *s) {
-    if (s->next_stream < 3) {
-        s->next_stream = 3;
-    }
-    return s->next_stream++;
 }
 
 void sessions_server_add_message(struct sessions_core *core, str text) {

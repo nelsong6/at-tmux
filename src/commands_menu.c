@@ -19,11 +19,9 @@
 #include <inttypes.h>
 #include <stdio.h>
 
-#include "sessions/answer.h"
 #include "sessions/client.h"
 #include "sessions/core.h"
 #include "sessions/environment.h"
-#include "sessions/file.h"
 #include "sessions/format.h"
 #include "sessions/key_bindings.h"
 #include "sessions/keys.h"
@@ -741,9 +739,6 @@ bool sessions_commands_program_for_capability(const struct sessions_core *core, 
 // An open picker's facts (struct picker).
 struct menu_cmd_picker {
     uint64_t item;
-    // The client that asked, whose standard input the rows were.
-    bool has_c;
-    uint32_t c;
     // The pane it opens in, and the lines and size of its box there.
     uint32_t pane;
     enum vt_box_lines lines;
@@ -760,11 +755,9 @@ static void menu_cmd_picker_drop(struct allocator *a, void *data) {
     ALLOC_DROP(a, pk, 1);
 }
 
-// What the picker answers with as it closes: its item and the client to print to.
+// What the picker answers with as it closes: its item.
 struct menu_cmd_picked {
     uint64_t item;
-    bool has_c;
-    uint32_t c;
 };
 
 static void menu_cmd_picked_drop(struct allocator *a, void *data) {
@@ -772,18 +765,14 @@ static void menu_cmd_picked_drop(struct allocator *a, void *data) {
     ALLOC_DROP(a, p, 1);
 }
 
-// The picker closed: a command-line client is printed its output.
+// The picker closed: its item goes on. Its output was a command-line client's to print, and none
+// is left.
 static void menu_cmd_picker_closed(struct sessions_core *core, int32_t status, const struct lang_picker_answer *pick,
                                    str out, void *data) {
+    (void)status;
     (void)pick;
+    (void)out;
     struct menu_cmd_picked *p = data;
-    if (p->has_c) {
-        const struct sessions_client *c = sessions_core_client(core, p->c);
-        bool alive = c != nullptr && (c->flags & SESSIONS_CLIENT_DEAD) == 0;
-        if (status == 0 && alive && out.len != 0) {
-            sessions_file_print(core, &p->c, out);
-        }
-    }
     sessions_queue_continue(core, p->item);
 }
 
@@ -807,7 +796,7 @@ static bool menu_cmd_picker_open(struct sessions_core *core, const struct menu_c
         .sy = pk->sy,
     };
     struct menu_cmd_picked *p = ALLOC_ZEROED(core->a, struct menu_cmd_picked, 1);
-    *p = (struct menu_cmd_picked){.item = pk->item, .has_c = pk->has_c, .c = pk->c};
+    *p = (struct menu_cmd_picked){.item = pk->item};
     struct sessions_menus_callback cb = {.closed = menu_cmd_picker_closed, .drop = menu_cmd_picked_drop, .data = p};
     struct error err;
     bool shown = sessions_menus_open_in(core, pk->pane, &spec, &cb, &err) == status_ok;
@@ -816,38 +805,6 @@ static bool menu_cmd_picker_open(struct sessions_core *core, const struct menu_c
         buf_put(why, error_text(&err));
     }
     return shown;
-}
-
-// The rows read from the client's standard input: the picker opens with them, or the item is told
-// why not and goes on.
-static void menu_cmd_picker_rows(struct sessions_core *core, const struct sessions_file_done *done, void *data) {
-    const struct menu_cmd_picker *pk = data;
-    if (!done->closed) {
-        return;
-    }
-    struct buf why;
-    buf_init(&why, core->a);
-    if (done->error != 0) {
-        struct buf cause;
-        buf_init(&cause, core->a);
-        sessions_file_strerror(done->error, &cause);
-        buf_format(&why, "reading the rows: %.*s: %.*s", (int)done->path.len, done->path.ptr, (int)cause.len,
-                   cause.ptr);
-        buf_drop(&cause);
-    } else {
-        struct lang_picker_open *rows = lang_new(core->a, &lang_picker_open_desc);
-        sessions_answer_picker_parse_rows(core->a, buf_str(done->buffer), rows);
-        (void)menu_cmd_picker_open(core, pk, rows->rows.items, rows->rows.len, &why);
-        lang_free(core->a, &lang_picker_open_desc, rows);
-    }
-    if (why.len != 0) {
-        struct sessions_item *item = sessions_queue_find(core, pk->item);
-        if (item != nullptr) {
-            sessions_item_error(item, buf_str(&why));
-        }
-        sessions_queue_continue(core, pk->item);
-    }
-    buf_drop(&why);
 }
 
 static enum sessions_cmd_result menu_cmd_picker(struct sessions_core *core, struct sessions_item *item) {
@@ -899,28 +856,12 @@ static enum sessions_cmd_result menu_cmd_picker(struct sessions_core *core, stru
     struct buf why;
     buf_init(&why, core->a);
     enum sessions_cmd_result result = SESSIONS_CMD_WAIT;
-    const struct sessions_client *c = item->has_client ? sessions_core_client(core, item->client) : nullptr;
-    if (r->rows.len != 0) {
-        // A tool's picker gives its rows typed.
-        if (!menu_cmd_picker_open(core, pk, r->rows.items, r->rows.len, &why)) {
-            sessions_item_error(item, buf_str(&why));
-            result = SESSIONS_CMD_ERROR;
-        }
-        menu_cmd_picker_drop(core->a, pk);
-    } else if (c != nullptr && !c->has_session && (c->flags & SESSIONS_CLIENT_CONTROL) == 0) {
-        // A command-line client's standard input is the rows; a client showing a session (a key
-        // binding) has none, and the picker gets none.
-        pk->has_c = true;
-        pk->c = item->client;
-        struct sessions_file_key key;
-        (void)sessions_file_read(core, &item->client, STR("-"), menu_cmd_picker_rows, pk, menu_cmd_picker_drop, &key);
-    } else {
-        if (!menu_cmd_picker_open(core, pk, nullptr, 0, &why)) {
-            sessions_item_error(item, buf_str(&why));
-            result = SESSIONS_CMD_ERROR;
-        }
-        menu_cmd_picker_drop(core->a, pk);
+    // A tool's picker gives its rows typed; a key binding's has none, and the picker gets none.
+    if (!menu_cmd_picker_open(core, pk, r->rows.len != 0 ? r->rows.items : nullptr, r->rows.len, &why)) {
+        sessions_item_error(item, buf_str(&why));
+        result = SESSIONS_CMD_ERROR;
     }
+    menu_cmd_picker_drop(core->a, pk);
     buf_drop(&why);
     return result;
 }

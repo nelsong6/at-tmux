@@ -1,5 +1,5 @@
 // A line typed in ix's own shell (calls.h's sessions_call_typed; ix.md 4.2): the shell hands the words of an ix
-// command to the one typed way in, as text typed from outside comes in (cli.c): parse.c reads them to requests, and
+// command to the one typed way in, as typed text: parse.c reads them to requests, and
 // the queue runs them as typed commands, from the pane the shell is in. What they print is the answer, given to the
 // shell to show in its pane; nothing goes to a client. The core's side only queues them and returns: the asker waits
 // on a queue of its own, which the commands' answer is sent to, or "gone" as the core ends first.

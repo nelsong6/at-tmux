@@ -9,13 +9,11 @@
 
 #include "sessions/core.h"
 #include "sessions/events.h"
-#include "sessions/file.h"
 #include "sessions/format.h"
 #include "sessions/names.h"
 #include "sessions/objects.h"
 #include "sessions/options.h"
 #include "sessions/pane.h"
-#include "sessions/proto.h"
 #include "sessions/resize.h"
 #include "vt/screen.h"
 #include "sessions/server.h"
@@ -251,15 +249,12 @@ static void loop_forget_exit(struct sessions_client *c) {
     c->has_exit_message = false;
 }
 
-// A client told to exit is sent why, once its files have gone (server_client_check_exit). Control
-// mode is not ported, so a control client has nothing to discard first.
+// A client told to exit (server_client_check_exit): a window's backend is told why. A command client
+// was sent why over its connection; none is left. Control mode is not ported.
 static void loop_check_exit(struct sessions_core *core, uint32_t client) {
     struct sessions_client *c = sessions_core_client(core, client);
     if (c == nullptr || (c->flags & (SESSIONS_CLIENT_DEAD | SESSIONS_CLIENT_EXITED)) != 0 ||
         (c->flags & SESSIONS_CLIENT_EXIT) == 0) {
-        return;
-    }
-    if (sessions_file_unsent(core, client)) {
         return;
     }
     c->flags |= SESSIONS_CLIENT_EXITED;
@@ -271,38 +266,9 @@ static void loop_check_exit(struct sessions_core *core, uint32_t client) {
         sessions_resize_recalculate_sizes(core);
         sessions_tty_close(core, client);
         c = sessions_core_client(core, client);
-        if (c != nullptr) {
-            if (c->has_peer) {
-                sessions_peer_kill(&c->peer);
-            }
-            loop_forget_exit(c);
+        if (c == nullptr) {
+            return;
         }
-        return;
-    }
-    switch (c->exit_type) {
-    case SESSIONS_CLIENT_EXIT_RETURN: {
-        struct buf data;
-        buf_init(&data, core->a);
-        str message = buf_str(&c->exit_message);
-        sessions_proto_exit_data(c->retval, c->has_exit_message ? &message : nullptr, &data);
-        (void)sessions_client_send(c, SESSIONS_MSG_EXIT, buf_str(&data));
-        buf_drop(&data);
-        break;
-    }
-    case SESSIONS_CLIENT_EXIT_SHUTDOWN:
-        (void)sessions_client_send(c, SESSIONS_MSG_SHUTDOWN, STR(""));
-        break;
-    case SESSIONS_CLIENT_EXIT_DETACH: {
-        struct buf name;
-        buf_init(&name, core->a);
-        buf_put(&name, buf_str(&c->exit_session));
-        buf_put_byte(&name, '\0');
-        (void)sessions_client_send(c, c->exit_msgtype, buf_str(&name));
-        buf_drop(&name);
-        break;
-    }
-    case SESSIONS_CLIENT_EXIT_REPLACED:
-        break;
     }
     loop_forget_exit(c);
 }

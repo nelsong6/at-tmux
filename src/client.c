@@ -14,7 +14,6 @@
 #include "sessions/commands.h"
 #include "sessions/core.h"
 #include "sessions/environment.h"
-#include "sessions/file.h"
 #include "sessions/input.h"
 #include "sessions/key_bindings.h"
 #include "sessions/keys.h"
@@ -23,7 +22,6 @@
 #include "sessions/objects.h"
 #include "sessions/options.h"
 #include "sessions/pane.h"
-#include "sessions/proto.h"
 #include "sessions/registry.h"
 #include "sessions/resize.h"
 #include "sessions/restore.h"
@@ -60,8 +58,7 @@ uint32_t sessions_client_create(struct sessions_core *core, struct platform_conn
     buf_put(&c->key_table, STR("root"));
     c->key_table_time = now;
     if (conn != nullptr) {
-        c->has_peer = true;
-        sessions_peer_init(&c->peer, conn, a);
+        fault("a client on a connection was the command line's, which is gone");
     }
     c->references = 1;
     c->environment = sessions_environment_new(a);
@@ -97,9 +94,6 @@ void sessions_client_free(struct sessions_core *core, struct sessions_client *c)
     buf_drop(&c->name);
     buf_drop(&c->cwd);
     buf_drop(&c->key_table);
-    if (c->has_peer) {
-        sessions_peer_drop(&c->peer);
-    }
     sessions_environment_free(a, c->environment);
     buf_drop(&c->ttyname);
     buf_drop(&c->term_name);
@@ -129,10 +123,6 @@ void sessions_client_free(struct sessions_core *core, struct sessions_client *c)
         ALLOC_DROP(a, c->keys, c->keys_cap);
     }
     ALLOC_DROP(a, c, 1);
-}
-
-bool sessions_client_send(struct sessions_client *c, uint32_t kind, str payload) {
-    return c->has_peer && sessions_peer_send(&c->peer, kind, payload);
 }
 
 uint64_t sessions_client_flags(const struct sessions_client *c) {
@@ -704,7 +694,7 @@ static struct sessions_client *client_any(const struct sessions_core *core, uint
 
 void sessions_client_lost(struct sessions_core *core, uint32_t client) {
     struct sessions_client *c = sessions_core_client(core, client);
-    if (c == nullptr || ((c->flags & SESSIONS_CLIENT_DEAD) != 0 && !c->has_peer)) {
+    if (c == nullptr || (c->flags & SESSIONS_CLIENT_DEAD) != 0) {
         return;
     }
     c->flags |= SESSIONS_CLIENT_DEAD;
@@ -716,7 +706,6 @@ void sessions_client_lost(struct sessions_core *core, uint32_t client) {
     sessions_client_clear_overlay(core, client);
     sessions_status_prompt_clear(core, client);
     sessions_status_message_clear(core, client);
-    sessions_file_fail_client(core, client, SESSIONS_EINTR);
     c = sessions_core_client(core, client);
     if (c == nullptr) {
         return;
@@ -737,11 +726,6 @@ void sessions_client_lost(struct sessions_core *core, uint32_t client) {
     client_disarm(core, SESSIONS_TIMER_CLIENT_REPEAT, client);
     client_disarm(core, SESSIONS_TIMER_CLIENT_CLICK, client);
     sessions_client_cancel_hold(core, client);
-    c = sessions_core_client(core, client);
-    if (c != nullptr && c->has_peer) {
-        sessions_peer_drop(&c->peer);
-        c->has_peer = false;
-    }
     // Out of the list; held until its last reference goes.
     struct sessions_core_client_entry e;
     if (vt_map_remove(&core->clients, &client, &e)) {
@@ -798,11 +782,10 @@ void sessions_client_suspend(struct sessions_core *core, uint32_t client) {
     struct sessions_client *m = sessions_core_client(core, client);
     if (m != nullptr) {
         m->flags |= SESSIONS_CLIENT_SUSPENDED;
-        (void)sessions_client_send(m, SESSIONS_MSG_SUSPEND, STR(""));
     }
 }
 
-void sessions_client_detach(struct sessions_core *core, uint32_t client, uint32_t msgtype) {
+void sessions_client_detach(struct sessions_core *core, uint32_t client) {
     struct sessions_client *c = sessions_core_client(core, client);
     if (c == nullptr || !c->has_session || (c->flags & SESSIONS_CLIENT_NODETACHFLAGS) != 0) {
         return;
@@ -810,39 +793,11 @@ void sessions_client_detach(struct sessions_core *core, uint32_t client, uint32_
     const struct sessions_session *s = sessions_core_session(core, c->session);
     c->flags |= SESSIONS_CLIENT_EXIT;
     c->exit_type = SESSIONS_CLIENT_EXIT_DETACH;
-    c->exit_msgtype = msgtype;
     buf_clear(&c->exit_session);
     if (s != nullptr) {
         buf_put(&c->exit_session, buf_str(&s->name));
     }
     c->has_exit_session = true;
-}
-
-// A string and its NUL, appended (proto's to_c_string).
-static void client_put_c_string(struct buf *out, str s) {
-    buf_put(out, s);
-    buf_put(out, (str){.ptr = "", .len = 1});
-}
-
-void sessions_client_exec(struct sessions_core *core, uint32_t client, str cmd) {
-    if (cmd.len == 0) {
-        return;
-    }
-    // The client runs cmd in the world's shell (ORD-109); the world's file goes with it for the
-    // log.
-    struct buf shell;
-    buf_init(&shell, core->a);
-    sessions_shell_file(&shell);
-    struct buf msg;
-    buf_init(&msg, core->a);
-    client_put_c_string(&msg, cmd);
-    client_put_c_string(&msg, buf_str(&shell));
-    struct sessions_client *c = sessions_core_client(core, client);
-    if (c != nullptr) {
-        (void)sessions_client_send(c, SESSIONS_MSG_EXEC, buf_str(&msg));
-    }
-    buf_drop(&msg);
-    buf_drop(&shell);
 }
 
 void sessions_client_update_latest(struct sessions_core *core, uint32_t client) {
@@ -960,11 +915,6 @@ void sessions_client_set_flags(struct sessions_core *core, uint32_t client, str 
             start = i + 1;
         }
     }
-    char bytes[8];
-    for (size_t i = 0; i < 8; i++) {
-        bytes[i] = (char)(uint8_t)(c->flags >> (8 * i));
-    }
-    (void)sessions_client_send(c, SESSIONS_MSG_FLAGS, (str){.ptr = bytes, .len = sizeof bytes});
 }
 
 // A name added to a comma-separated list.
@@ -1081,17 +1031,8 @@ void sessions_client_print(struct sessions_core *core, const uint32_t *client, b
         return;
     }
     if (!c->has_session || (c->flags & SESSIONS_CLIENT_CONTROL) != 0) {
-        // Control mode is not ported: a control client is printed to as a command client.
-        struct buf line;
-        buf_init(&line, core->a);
-        if ((c->flags & SESSIONS_CLIENT_UTF8) == 0) {
-            vt_utf8_sanitize(&line, buf_str(&msg));
-        } else {
-            buf_put(&line, buf_str(&msg));
-        }
-        buf_put(&line, STR("\n"));
-        sessions_file_print(core, client, buf_str(&line));
-        buf_drop(&line);
+        // A command client was printed to; none is left, so this goes nowhere (control mode is
+        // not ported).
         buf_drop(&msg);
         return;
     }
@@ -1404,7 +1345,7 @@ void sessions_client_detach_asked(struct sessions_core *core, uint32_t client) {
         return;
     }
     if (c->has_session && (c->flags & SESSIONS_CLIENT_NODETACHFLAGS) == 0) {
-        sessions_client_detach(core, client, SESSIONS_MSG_DETACH);
+        sessions_client_detach(core, client);
     } else {
         c->flags |= SESSIONS_CLIENT_EXIT;
         c->exit_type = SESSIONS_CLIENT_EXIT_DETACH;
@@ -1526,13 +1467,6 @@ bool sessions_client_is_attached(const struct sessions_core *core, uint32_t clie
 
 bool sessions_client_is_exiting(const struct sessions_core *core, uint32_t client) {
     return client_by_id_has(core, client, SESSIONS_CLIENT_EXIT);
-}
-
-bool sessions_client_is_silent(const struct sessions_core *core, uint32_t client) {
-    const struct sessions_client *c = client_any(core, client);
-    uint64_t something = SESSIONS_CLIENT_TOOL | SESSIONS_CLIENT_CELLS | SESSIONS_CLIENT_IDENTIFIED |
-                         SESSIONS_CLIENT_ATTACHED | SESSIONS_CLIENT_DEAD | SESSIONS_CLIENT_EXIT;
-    return c != nullptr && c->has_peer && !c->heard && (c->flags & something) == 0;
 }
 
 void sessions_client_exit(struct sessions_core *core, uint32_t client) {

@@ -36,7 +36,6 @@
 #include "sessions/notify.h"
 #include "sessions/objects.h"
 #include "sessions/options.h"
-#include "sessions/proto.h"
 #include "sessions/registry.h"
 #include "sessions/resize.h"
 #include "sessions/restore.h"
@@ -239,8 +238,7 @@ static bool session_attach_found(struct sessions_core *core, uint32_t c, uint32_
             }
         }
         for (size_t i = 0; i < others.len; i++) {
-            sessions_client_detach(core, others.items[i],
-                                   how->hangup_others ? SESSIONS_MSG_DETACHKILL : SESSIONS_MSG_DETACH);
+            sessions_client_detach(core, others.items[i]);
         }
         sessions_id_list_drop(core->a, &others);
     }
@@ -251,10 +249,6 @@ static bool session_attach_found(struct sessions_core *core, uint32_t c, uint32_
         }
     } else {
         sessions_client_set_key_table(core, c, nullptr);
-        client = sessions_core_client(core, c);
-        if (client != nullptr) {
-            sessions_client_send(client, SESSIONS_MSG_READY, STR(""));
-        }
         sessions_notify_client(core, "client-attached", c);
         client = sessions_core_client(core, c);
         if (client != nullptr) {
@@ -372,7 +366,7 @@ static bool session_cmd_new_size(struct sessions_core *core, const struct sessio
     return true;
 }
 
-// The client takes the new session; a command client that does is told MSG_READY and stays.
+// The client takes the new session.
 static void session_cmd_new_take(struct sessions_core *core, bool repeating, const struct session_cmd_new *n,
                                  bool already_attached, uint32_t s) {
     uint32_t c = n->c;
@@ -380,11 +374,7 @@ static void session_cmd_new_take(struct sessions_core *core, bool repeating, con
         sessions_client_set_flags(core, c, n->r->client_flags);
     }
     struct sessions_client *cl = sessions_core_client(core, c);
-    if (!already_attached) {
-        if (cl != nullptr) {
-            sessions_client_send(cl, SESSIONS_MSG_READY, STR(""));
-        }
-    } else if (cl != nullptr && cl->has_session) {
+    if (already_attached && cl != nullptr && cl->has_session) {
         cl->has_last_session = true;
         cl->last_session = cl->session;
     }

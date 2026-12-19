@@ -439,20 +439,10 @@ struct sessions_upgrade_copy {
     uint32_t pane;
 };
 
-// A restored client, attached once every part has restored (struct upgrade_attach).
-struct sessions_upgrade_attach {
-    uint64_t flags;
-    uint32_t client;
-    uint32_t session;
-    uint32_t last;
-};
 
 // Sessions' and the platform's parts' state across the move (server-upgrade.c's statics).
 struct sessions_upgrade_state {
     struct allocator *a;
-    struct sessions_upgrade_attach *attaches;
-    size_t nattaches;
-    size_t attaches_cap;
     // Input the old build kept for a pane's program, given first once this build reads its terminal.
     struct sessions_upgrade_bytes *inputs;
     size_t ninputs;
@@ -479,7 +469,8 @@ void sessions_upgrade_state_drop(struct sessions_upgrade_state *st);
 // server_upgrade_register: the core's own parts, the platform's then sessions', into the registry.
 void sessions_upgrade_register(struct sessions_core *core);
 
-// A client's record (upgrade_save_client's fields); the connections are the new build's own copies.
+// A client's record (upgrade_save_client's fields), as a build before this one wrote it for a command
+// client it carried on its connection; this build writes none, and reads one only to close it.
 // On Windows peer (and tty) carry the connection; on Unix the descriptors are at the same numbers.
 struct sessions_client_record {
     struct buf peer;
@@ -535,15 +526,10 @@ void sessions_upgrade_save_native(struct buf *o, const struct sessions_pane *wp)
 bool sessions_upgrade_restore_native(struct sessions_core *core, struct vt_wire_reader *o, uint32_t pane);
 // False with the reader's error set if it doesn't read, or holds a control client's record.
 bool sessions_client_record_read(struct vt_wire_reader *r, struct sessions_client_record *rec);
-// A client's record, its connection copied into the new build (upgrade_save_client); the client
-// stops being read first.
-STATUS enum status sessions_upgrade_client_record(struct sessions_core *core, uint32_t client,
-                                                  struct sessions_client_record *rec, struct error *err);
-// A client made from its record on its connection, named, at the size it had
-// (upgrade_restore_client): its number in *client.
-STATUS enum status sessions_upgrade_client_from_record(struct sessions_core *core,
-                                                       const struct sessions_client_record *rec, uint32_t *client,
-                                                       struct error *err);
+// A client's record from a build before this one, which carried a command client on its
+// connection: nothing in the world is one now, so its connection and any terminal of its own are
+// closed, and nothing is made of it.
+void sessions_upgrade_client_record_close(const struct sessions_client_record *rec);
 
 // What upgrade_busy asks of a client.
 struct sessions_upgrade_client_facts {
@@ -554,9 +540,6 @@ struct sessions_upgrade_client_facts {
     // Dead, exiting or suspended.
     bool closing;
     bool tool;
-    // It has sent nothing and is nothing yet (sessions_client_is_silent): requests' part ends it with
-    // the tools.
-    bool silent;
     // A window asked for its clipboard (OSC 52 query or input requests waiting).
     bool clipboard_asked;
     bool attached;
@@ -564,7 +547,6 @@ struct sessions_upgrade_client_facts {
     bool waits_on_channel;
     bool connecting;
     bool prompt;
-    bool reading_file;
     bool sending_keys;
 };
 

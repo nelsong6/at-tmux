@@ -1,4 +1,5 @@
-// client: list, detach, suspend, switch, refresh, lock; and ix lock, which shares lock's file.
+// client: list, detach, suspend, switch, refresh, lock. ix lock (lock-server) went with the command
+// client its lock-command ran on.
 //
 // Stated differences from the C (nothing reads them):
 // - Control mode is gone, so refresh's -A, -B and -C (a control client's pane states,
@@ -24,7 +25,6 @@
 #include "sessions/format.h"
 #include "sessions/key_bindings.h"
 #include "sessions/pane.h"
-#include "sessions/proto.h"
 #include "sessions/registry.h"
 #include "sessions/resize.h"
 #include "sessions/server.h"
@@ -75,13 +75,10 @@ static enum sessions_cmd_result client_cmd_list(struct sessions_core *core, stru
 
 // --- client detach, suspend -------------------------------------------------------------------------
 
-// Detaches a client, or with a command line has it leave running that.
-static void client_cmd_detach_or_exec(struct sessions_core *core, uint32_t c, const struct lang_client_detach *r) {
-    if (r->has_exec) {
-        sessions_client_exec(core, c, r->exec);
-    } else {
-        sessions_client_detach(core, c, r->hangup ? SESSIONS_MSG_DETACHKILL : SESSIONS_MSG_DETACH);
-    }
+// Detaches a client. -E (leave running a command line) and -P (hang up) were a command client's,
+// told over its connection; none is left.
+static void client_cmd_detach_one(struct sessions_core *core, uint32_t c) {
+    sessions_client_detach(core, c);
 }
 
 // The clients on session s (all_but: every attached client but that one).
@@ -104,6 +101,10 @@ static enum sessions_cmd_result client_cmd_detach(struct sessions_core *core, st
     if (r == nullptr) {
         return sessions_commands_wrong(item);
     }
+    if (r->has_exec) {
+        sessions_item_error(item, STR("-E runs a command line on a command client, and none is left"));
+        return SESSIONS_CMD_ERROR;
+    }
     struct sessions_found source;
     if (!sessions_commands_find_source(core, item, r->session, SESSIONS_TARGET_SESSION, SESSIONS_FIND_CANFAIL,
                                        &source)) {
@@ -121,12 +122,12 @@ static enum sessions_cmd_result client_cmd_detach(struct sessions_core *core, st
         }
         struct sessions_id_list on = client_cmd_on(core, r->session != nullptr, source.session, tc);
         for (size_t i = 0; i < on.len; i++) {
-            client_cmd_detach_or_exec(core, on.items[i], r);
+            client_cmd_detach_one(core, on.items[i]);
         }
         sessions_id_list_drop(core->a, &on);
         return r->session != nullptr ? SESSIONS_CMD_STOP : SESSIONS_CMD_NORMAL;
     }
-    client_cmd_detach_or_exec(core, tc, r);
+    client_cmd_detach_one(core, tc);
     return SESSIONS_CMD_STOP;
 }
 
@@ -560,18 +561,15 @@ static enum sessions_cmd_result client_cmd_refresh(struct sessions_core *core, s
 
 static enum sessions_cmd_result client_cmd_lock(struct sessions_core *core, struct sessions_item *item) {
     const struct lang_client_lock *r = lang_request_get_client_lock(item->request);
-    if (lang_request_get_ix_lock(item->request) != nullptr) {
-        sessions_server_lock(core);
-    } else if (r != nullptr) {
-        bool has;
-        uint32_t tc;
-        if (!sessions_commands_target_client(core, item, r->target, false, &has, &tc) || !has) {
-            return SESSIONS_CMD_ERROR;
-        }
-        sessions_server_lock_client(core, tc);
-    } else {
+    if (r == nullptr) {
         return sessions_commands_wrong(item);
     }
+    bool has;
+    uint32_t tc;
+    if (!sessions_commands_target_client(core, item, r->target, false, &has, &tc) || !has) {
+        return SESSIONS_CMD_ERROR;
+    }
+    sessions_server_lock_client(core, tc);
     sessions_resize_recalculate_sizes_now(core, false);
     return SESSIONS_CMD_NORMAL;
 }
@@ -650,21 +648,9 @@ const struct sessions_command_entry sessions_cmd_client_lock = {
     .exec = client_cmd_lock,
 };
 
-const struct sessions_command_entry sessions_cmd_ix_lock = {
-    .piece = "sessions",
-    .noun = "ix",
-    .verb = "lock",
-    .old_name = "lock-server",
-    .alias = "lock",
-    .usage = "",
-    .target = SESSIONS_TARGET_NONE,
-    .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = client_cmd_lock,
-};
-
 const struct sessions_command_entry *const sessions_cmd_client_entries[] = {
     &sessions_cmd_client_list,   &sessions_cmd_client_detach,  &sessions_cmd_client_suspend, &sessions_cmd_client_switch,
-    &sessions_cmd_client_refresh, &sessions_cmd_client_lock,   &sessions_cmd_ix_lock,
+    &sessions_cmd_client_refresh, &sessions_cmd_client_lock,
 };
 const size_t sessions_cmd_client_entries_count =
     sizeof sessions_cmd_client_entries / sizeof sessions_cmd_client_entries[0];

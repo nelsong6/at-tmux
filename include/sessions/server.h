@@ -89,12 +89,6 @@ struct sessions_server_marked {
     uint32_t pane;
 };
 
-// A user the access list allows, by number (server-acl.c's server_acl_user).
-struct sessions_acl_user {
-    uint32_t uid;
-    uint32_t flags;
-};
-
 // What server.c, server-client.c, cfg.c and file.c kept as globals.
 struct sessions_server_state {
     // Its fields grouped by size, the widest first (clang-tidy's padding check).
@@ -107,18 +101,16 @@ struct sessions_server_state {
     size_t messages_cap;
     // The config (cfg.c): the item holding the first client's command back (cfg_item).
     uint64_t cfg_item;
-    // Files through clients (file.c).
+    // The server's own files done and not yet told (file.c).
     struct sessions_files *files;
-    // The listener clients connect on (server_fd); nullptr once the server ends or before it
-    // listens.
+    // The world's pipe (server_fd): its name, and what a move carries; a connection to it is closed
+    // at once. nullptr once the server ends or before it listens.
     struct platform_listener *listener;
     // The socket's path or, on Windows, the pipe's label (socket_path).
     struct buf socket_path;
     // The config's errors not yet shown (cfg_causes), and its files.
     struct platform_buf_list cfg_causes;
     struct platform_buf_list cfg_files;
-    // The users allowed (entries struct sessions_acl_user, by uid).
-    struct vt_map acl;
     // Clients gone but held by a reference (entries struct sessions_core_client_entry, by
     // number), and those whose last reference went, freed after the pass (server_client_free).
     struct vt_map dead;
@@ -130,8 +122,6 @@ struct sessions_server_state {
     uint32_t message_next;
     // The config's first client, whose command waits for it (cfg_client).
     uint32_t cfg_client;
-    // The next file stream (file_next_stream), from 3.
-    int32_t next_stream;
     struct sessions_server_marked marked;
     // Whether the socket was last marked attached: -1 for not yet (update_socket).
     int8_t socket_attached;
@@ -154,8 +144,6 @@ struct sessions_server_state {
 
 struct sessions_server_state *sessions_server_state_new(struct allocator *a);
 void sessions_server_state_free(struct sessions_server_state *s);
-// The next file stream (file_next_stream): 3 first.
-int32_t sessions_server_next_stream(struct sessions_server_state *s);
 // A line in the message log (server_add_message), kept to message-limit lines.
 void sessions_server_add_message(struct sessions_core *core, str text);
 // Marks a pane (server_set_marked): none when the session has no such winlink.
@@ -178,22 +166,16 @@ void sessions_server_clear_marked(struct sessions_core *core);
 bool sessions_log_enabled(void);
 // The config files loaded, joined by commas (cfg_files), appended to out.
 void sessions_config_files(const struct sessions_core *core, struct buf *out);
-// The user a client's peer runs as (proc_get_peer_uid); false when it isn't known.
-bool sessions_server_peer_uid(const struct sessions_core *core, uint32_t client, uint32_t *uid);
 // The server's socket path (socket_path, tmux.c's global), a view of the server's.
 str sessions_socket_path(const struct sessions_core *core);
 // The build's version (getversion).
 str sessions_version(void);
-// A client's standard input read into an empty pane (split -I, window_pane_start_input's
-// file_read): whether it is being read (the item waits).
-STATUS enum status sessions_needs_pane_read_client_stdin(struct sessions_core *core, uint32_t pane,
-                                                         struct sessions_item *item, bool *reading,
-                                                         struct error *err);
 
-// The two roles (tmux.c main): the server's, started in the foreground or by a client, and the
-// command client's (client.c client_main), from the command line without the program's name. log_path
-// is the log's record (empty for none). Each returns the process's exit status.
-int32_t sessions_run(const str *args, size_t count, str log_path);
+// The server's start, the one way a process of ix.exe becomes a world (kb
+// ix-is-functions-commands-only-in-the-shell): -D with -S <name> or -L <world>, a starter's
+// --listening, a move's --upgrade, -f and -v; without the program's name. Words that start no
+// server (no -D, or a command after the options) are refused: no command line reaches the world.
+// log_path is the log's record (empty for none). The process's exit status.
 int32_t sessions_command(const str *args, size_t count, str log_path);
 // What the entry registers (every piece, then the world's built-ins), run as the server starts:
 // sessions can't name the entry.
@@ -201,19 +183,16 @@ void sessions_set_register(void (*f)(struct sessions_core *core));
 // Whether the server this process runs takes the registry's desktop keys from the desktop: the PC's own
 // ix alone, never a test world beside it.
 void sessions_set_desktop_keys(bool takes);
-// The command client (client.c client_main) at the socket path: its exit status.
-int32_t sessions_cli_main(struct sessions_start_options *o, str path);
 
-// What the client half tells pieces registered there before it runs (client_hooks): flight's
-// moment a client lost its server, and why a server is crashing. Each is set once by the entry.
-void sessions_client_hooks_set_lost_server(void (*f)(str socket_path));
+// Why a server is crashing, told to the piece the entry sets once (flight's record). The lost
+// server's hook was the command client's, which is gone: it does nothing, kept until ix/entry
+// stops setting it.
 void sessions_client_hooks_set_crashed(void (*f)(str why));
-void sessions_client_hooks_lost_server(str socket_path);
-void sessions_client_hooks_crashed(str why);
+void sessions_client_hooks_set_lost_server(void (*f)(str socket_path));
 
 // The loop's parts (server.c): one input to its owner (the input is freed), one pass after the
 // inputs (server_loop: true when the server ends), the end told to every client and session
-// (server_send_exit), a connection accepted (server_accept), a child's exit (server_child_exited),
+// (server_send_exit), a connection to the pipe closed (server_accept), a child's exit (server_child_exited),
 // the socket's mode kept with whether a session is attached (server_update_socket), and the
 // hourly tidy (server_tidy_event).
 void sessions_server_handle(struct sessions_core *core, struct platform_input *in);
@@ -304,11 +283,11 @@ void sessions_client_set_id(struct sessions_core *core, uint32_t client, uint32_
 void sessions_client_set_next_id(struct sessions_core *core, uint32_t id);
 // Opens a client's terminal (server_client_open).
 STATUS enum status sessions_client_open(struct sessions_core *core, uint32_t client, struct error *err);
-// Suspends a client (server_client_suspend); detaches one, telling it msgtype
-// (server_client_detach); replaces one with a command its shell runs (server_client_exec).
+// Suspends a client (server_client_suspend); detaches one (server_client_detach). A command client
+// was told which over its connection, or given a command line to run in its place
+// (server_client_exec); none is left.
 void sessions_client_suspend(struct sessions_core *core, uint32_t client);
-void sessions_client_detach(struct sessions_core *core, uint32_t client, uint32_t msgtype);
-void sessions_client_exec(struct sessions_core *core, uint32_t client, str cmd);
+void sessions_client_detach(struct sessions_core *core, uint32_t client);
 // Sets or clears (!name) a client's flags by name, comma-separated (server_client_set_flags); the
 // flags worth showing a person, appended to out (server_client_get_flags).
 void sessions_client_set_flags(struct sessions_core *core, uint32_t client, str names);
@@ -415,9 +394,8 @@ void sessions_server_status_session_group(struct sessions_core *core, uint32_t s
 void sessions_server_redraw_window(struct sessions_core *core, uint32_t tab);
 void sessions_server_redraw_window_borders(struct sessions_core *core, uint32_t tab);
 void sessions_server_status_window(struct sessions_core *core, uint32_t tab);
-// Every client on a session locked, a session's, one: its terminal cleared and its lock-command
-// run (server_lock, server_lock_session, server_lock_client).
-void sessions_server_lock(struct sessions_core *core);
+// Every client on a session locked, or one: its terminal cleared (server_lock_session,
+// server_lock_client). The lock-command ran on a command client, and none is left.
 void sessions_server_lock_session(struct sessions_core *core, uint32_t session);
 void sessions_server_lock_client(struct sessions_core *core, uint32_t client);
 // Kills a pane, its tab with it if it was the last (server_kill_pane); a tab in every session

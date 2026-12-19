@@ -7,13 +7,11 @@
 // ISC licence: see COPYING.
 #include "sessions/server.h"
 
-#include "sessions/acl.h"
 #include "sessions/cfg.h"
 #include "sessions/client.h"
 #include "sessions/command.h"
 #include "sessions/commands.h"
 #include "sessions/core.h"
-#include "sessions/dispatch.h"
 #include "sessions/draw.h"
 #include "sessions/environment.h"
 #include "sessions/events.h"
@@ -28,7 +26,6 @@
 #include "sessions/objects.h"
 #include "sessions/options.h"
 #include "sessions/pane.h"
-#include "sessions/proto.h"
 #include "sessions/door.h"
 #include "sessions/registry.h"
 #include "sessions/restore.h"
@@ -77,6 +74,25 @@ str sessions_version(void) {
     return STR(SESSIONS_VERSION);
 }
 
+// Why a server is crashing, told to the piece the entry set (flight's record, the window's log).
+static void (*server_crash_hook)(str why);
+
+void sessions_client_hooks_set_crashed(void (*f)(str why)) {
+    if (server_crash_hook == nullptr) {
+        server_crash_hook = f;
+    }
+}
+
+void sessions_client_hooks_set_lost_server(void (*f)(str socket_path)) {
+    (void)f;
+}
+
+static void server_crashed(str why) {
+    if (server_crash_hook != nullptr) {
+        server_crash_hook(why);
+    }
+}
+
 // ---- the platform's upward calls
 
 static void server_upcall_fatal(str text) {
@@ -89,7 +105,7 @@ static uint32_t server_upcall_level(void) {
 }
 
 static void server_upcall_crashed(const struct platform_crash_facts *facts) {
-    sessions_client_hooks_crashed(str_from(facts->what));
+    server_crashed(str_from(facts->what));
 }
 
 static void server_upcall_fields(enum logline_level level, str message, const struct platform_log_field *fields,
@@ -304,17 +320,20 @@ static void server_outlet_print(struct sessions_core *core, uint32_t client, str
     sessions_client_print(core, &client, true, text);
 }
 
+// An error for a client: a window that isn't attached yet is told it as why it ends (file_error's
+// window); every client exits with 1.
 static void server_outlet_error(struct sessions_core *core, uint32_t client, str text) {
-    struct buf line;
-    buf_init(&line, core->a);
-    buf_put(&line, text);
-    buf_put_byte(&line, '\n');
-    sessions_file_error(core, &client, buf_str(&line));
-    buf_drop(&line);
     struct sessions_client *c = sessions_core_client(core, client);
-    if (c != nullptr) {
-        c->retval = 1;
+    if (c == nullptr) {
+        return;
     }
+    if (sessions_client_has(c, SESSIONS_CLIENT_CELLS) && !sessions_client_has(c, SESSIONS_CLIENT_ATTACHED)) {
+        c->has_exit_message = true;
+        buf_clear(&c->exit_message);
+        buf_put(&c->exit_message, text);
+        buf_put_byte(&c->exit_message, '\n');
+    }
+    c->retval = 1;
 }
 
 static void server_outlet_failed(struct sessions_core *core, const str *command, str message) {
@@ -341,7 +360,7 @@ static const struct sessions_queue_outlet server_outlet = {
 // status.
 static int32_t server_start(struct sessions_start_options *o, str path) {
     sessions_log_set_socket(path);
-    sessions_log_set_crash_hook(sessions_client_hooks_crashed);
+    sessions_log_set_crash_hook(server_crashed);
     struct sessions_core *core = sessions_core_new(alloc_heap());
     struct sessions_server_state *s = core->server;
     buf_put(&s->socket_path, path);
@@ -367,8 +386,8 @@ static int32_t server_start(struct sessions_start_options *o, str path) {
     if (sessions_log_level() > 1) {
         sessions_tty_out_create_log();
     }
-    sessions_log_debug("server started (%u): version %s, socket %.*s, protocol %u", platform_process_id(),
-                       SESSIONS_VERSION, (int)path.len, path.ptr, SESSIONS_PROTOCOL_VERSION);
+    sessions_log_debug("server started (%u): version %s, socket %.*s", platform_process_id(), SESSIONS_VERSION,
+                       (int)path.len, path.ptr);
 
     struct buf cause;
     buf_init(&cause, core->a);
@@ -420,7 +439,6 @@ static int32_t server_start(struct sessions_start_options *o, str path) {
                            sessions_source_encode((struct sessions_source){SESSIONS_SOURCE_TIMER,
                                                                            SESSIONS_TIMER_CLIENT_TIDY, 0}),
                            SERVER_TIDY_MS);
-    sessions_acl_init(core);
     struct sessions_event started = {.kind = SESSIONS_EVENT_SERVER_STARTED};
     started.server_started.handed_over = handed;
     sessions_core_raise(core, &started);
@@ -491,7 +509,7 @@ static void server_say(str text, bool to_stderr) {
     }
 }
 
-// Parses the command line both roles start from: -1 to go on, else the status to exit with.
+// Parses the server's start: -1 to go on, else the status to exit with.
 static int32_t server_parse(const str *args, size_t count, struct sessions_start_options *o) {
     struct error err;
     if (sessions_start_parse(args, count, o, &err) != status_ok) {
@@ -505,14 +523,20 @@ static int32_t server_parse(const str *args, size_t count, struct sessions_start
     return -1;
 }
 
-int32_t sessions_run(const str *args, size_t count, str log_path) {
+int32_t sessions_command(const str *args, size_t count, str log_path) {
     server_platform_upcalls();
     sessions_log_open_record(log_path);
     struct sessions_start_options o;
     sessions_start_options_init(&o, alloc_heap());
     int32_t status = server_parse(args, count, &o);
+    if (status < 0 && (o.flags & SESSIONS_CLIENT_NOFORK) == 0) {
+        // Not a server's start: no command line reaches the world from outside (kb
+        // ix-is-functions-commands-only-in-the-shell).
+        server_say(STR("ix.exe starts a world's server (-D) and nothing else: a command is typed in ix's shell\n"),
+                   true);
+        status = 1;
+    }
     if (status < 0) {
-        o.flags |= SESSIONS_CLIENT_NOFORK;
         struct buf path;
         buf_init(&path, alloc_heap());
         struct error err;
@@ -528,40 +552,6 @@ int32_t sessions_run(const str *args, size_t count, str log_path) {
                 sessions_log_add_level();
             }
             status = server_start(&o, buf_str(&path));
-        }
-        buf_drop(&path);
-    }
-    sessions_start_options_drop(&o);
-    sessions_log_end();
-    return status;
-}
-
-int32_t sessions_command(const str *args, size_t count, str log_path) {
-    server_platform_upcalls();
-    sessions_log_open_record(log_path);
-    struct sessions_start_options o;
-    sessions_start_options_init(&o, alloc_heap());
-    int32_t status = server_parse(args, count, &o);
-    if (status < 0 && (o.flags & SESSIONS_CLIENT_NOFORK) != 0) {
-        sessions_start_options_drop(&o);
-        return sessions_run(args, count, log_path);
-    }
-    if (status < 0) {
-        for (int32_t i = 0; i < o.verbose; i++) {
-            sessions_log_add_level();
-        }
-        struct buf path;
-        buf_init(&path, alloc_heap());
-        struct error err;
-        if (server_socket_path(&o, &path, &err) != status_ok) {
-            struct buf line;
-            buf_init(&line, alloc_heap());
-            buf_format(&line, "%s\n", err.text);
-            server_say(buf_str(&line), true);
-            buf_drop(&line);
-            status = 1;
-        } else {
-            status = sessions_cli_main(&o, buf_str(&path));
         }
         buf_drop(&path);
     }
@@ -695,21 +685,9 @@ void sessions_server_handle(struct sessions_core *core, struct platform_input *i
         sessions_server_accept(core, platform_input_take_connection(in));
         break;
     }
-    case platform_input_client_frame: {
-        struct sessions_source src;
-        if (sessions_source_decode(platform_input_source(in), &src) && src.kind == SESSIONS_SOURCE_CLIENT) {
-            struct sessions_client *c = sessions_core_client(core, src.n);
-            if (c != nullptr) {
-                if (c->has_peer) {
-                    platform_connection_frame_handled(c->peer.conn);
-                }
-                const struct platform_bytes *b = platform_input_bytes(in);
-                str bytes = {(const char *)b->ptr, b->len};
-                sessions_dispatch_read(core, src.n, b->end ? nullptr : &bytes);
-            }
-        }
+    case platform_input_client_frame:
+        // No client connection is read: the command line's wire is gone, and the pipe takes none.
         break;
-    }
     case platform_input_pane_output:
     case platform_input_job_output: {
         // A terminal's output: a pane's, or a job's that runs on a terminal (a popup's).
@@ -752,27 +730,6 @@ void sessions_server_handle(struct sessions_core *core, struct platform_input *i
     platform_input_free(in);
 }
 
-// Clients whose peer was marked bad go once marked (proc_event_cb's PEER_BAD): what they were sent
-// is already written.
-static void server_reap_peers(struct sessions_core *core) {
-    size_t n = vt_map_count(&core->clients);
-    if (n == 0) {
-        return;
-    }
-    uint32_t *bad = ALLOC(core->a, uint32_t, n);
-    size_t count = 0;
-    for (size_t i = 0; i < n; i++) {
-        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
-        if (e->client->has_peer && e->client->peer.bad) {
-            bad[count++] = e->id;
-        }
-    }
-    for (size_t i = 0; i < count; i++) {
-        sessions_client_lost(core, bad[i]);
-    }
-    ALLOC_DROP(core->a, bad, n);
-}
-
 static void server_take_report(void *arg, str text) {
     sessions_server_add_message(arg, text);
 }
@@ -804,7 +761,6 @@ bool sessions_server_loop(struct sessions_core *core) {
     sessions_log_raise_errors(core);
     // A time format strftime couldn't expand, said once in the messages (win32-strftime.sh).
     sessions_format_take_reports(server_take_report, core);
-    server_reap_peers(core);
     sessions_client_free_unreferenced(core);
 
     struct sessions_place server = {SESSIONS_PLACE_SERVER, 0};
@@ -885,36 +841,11 @@ void sessions_server_send_exit(struct sessions_core *core) {
 }
 
 void sessions_server_accept(struct sessions_core *core, struct platform_connection *conn) {
-    if (core->server->exit) {
-        platform_connection_close(conn);
-        platform_connection_free(conn);
-        return;
-    }
-    core->server->awaits_starter = false;
-    // The connection is read into the loop under its client's number (proc_add_peer's event): the
-    // client is made first, then its connection started as that source.
-    uint32_t id = sessions_client_create(core, conn);
-    platform_source_id source = sessions_source_encode((struct sessions_source){SESSIONS_SOURCE_CLIENT, 0, id});
-    struct platform_queue *q = platform_reactor_sender(core->reactor);
-    struct error err;
-    enum status st = platform_connection_start(conn, source, q, &err);
-    platform_queue_unref(q);
-    if (st != status_ok) {
-        sessions_log_debug("client %u can't be read (%s)", id, err.text);
-        platform_connection_close(conn);
-        sessions_client_lost(core, id);
-        return;
-    }
-    struct sessions_client *c = sessions_core_client(core, id);
-    if (!sessions_acl_join(core, id)) {
-        c = sessions_core_client(core, id);
-        if (c != nullptr) {
-            c->has_exit_message = true;
-            buf_clear(&c->exit_message);
-            buf_put(&c->exit_message, STR("access not allowed"));
-            c->flags |= SESSIONS_CLIENT_EXIT;
-        }
-    }
+    (void)core;
+    // The world's pipe is still its name and what a move carries, but nothing comes in on it: a
+    // command client was the only thing that spoke there (kb ix-is-functions-commands-only-in-the-shell).
+    platform_connection_close(conn);
+    platform_connection_free(conn);
 }
 
 // The app a pane runs, as a log line names it: its words' first, else the shell.
@@ -1011,69 +942,4 @@ void sessions_server_child_exited(struct sessions_core *core, uint32_t pid, stru
     ev.child_exited.pid = pid;
     ev.child_exited.status = status;
     sessions_core_raise(core, &ev);
-}
-
-// ---- a client's stdin into a pane
-
-// What a read of a client's stdin into a pane holds (window_pane_input_callback's data).
-struct server_stdin_read {
-    struct sessions_file_key key;
-    uint64_t item;
-    uint32_t pane;
-    uint32_t client;
-    bool reading;
-};
-
-static void server_stdin_drop(struct allocator *a, void *data) {
-    ALLOC_DROP(a, (struct server_stdin_read *)data, 1);
-}
-
-// What arrives goes through the pane's parser; the item goes on once it is closed, and the pane
-// or the client gone cancels the read (window_pane_input_callback).
-static void server_stdin_done(struct sessions_core *core, const struct sessions_file_done *done, void *data) {
-    struct server_stdin_read *r = data;
-    bool gone = sessions_core_pane(core, r->pane) == nullptr;
-    struct sessions_client *c = sessions_core_client(core, r->client);
-    bool dead = c == nullptr || (c->flags & SESSIONS_CLIENT_DEAD) != 0;
-    if (r->reading && (gone || dead)) {
-        if (gone && c != nullptr) {
-            c->retval = 1;
-            c->flags |= SESSIONS_CLIENT_EXIT;
-        }
-        r->reading = false;
-        sessions_file_cancel(core, r->key);
-    } else if (!r->reading) {
-        sessions_queue_continue(core, r->item);
-        sessions_client_unref(core, r->client);
-    } else if (done->closed || done->error != 0) {
-        r->reading = false;
-        sessions_queue_continue(core, r->item);
-        sessions_client_unref(core, r->client);
-    } else {
-        sessions_input_parse(core, r->pane, buf_str(done->buffer));
-    }
-    buf_clear(done->buffer);
-}
-
-STATUS enum status sessions_needs_pane_read_client_stdin(struct sessions_core *core, uint32_t pane,
-                                                         struct sessions_item *item, bool *reading,
-                                                         struct error *err) {
-    (void)err;
-    *reading = false;
-    if (!item->has_client) {
-        return status_ok;
-    }
-    struct sessions_client *c = sessions_core_client(core, item->client);
-    if (c == nullptr || (c->flags & (SESSIONS_CLIENT_DEAD | SESSIONS_CLIENT_EXITED)) != 0 || c->has_session) {
-        return status_ok;
-    }
-    struct server_stdin_read *r = ALLOC_ZEROED(core->a, struct server_stdin_read, 1);
-    r->item = item->id;
-    r->pane = pane;
-    r->client = item->client;
-    c->references++;
-    uint32_t client = item->client;
-    r->reading = sessions_file_read(core, &client, STR("-"), server_stdin_done, r, server_stdin_drop, &r->key);
-    *reading = true;
-    return status_ok;
 }

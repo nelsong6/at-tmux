@@ -6,7 +6,6 @@
 #include "sessions/core.h"
 #include "sessions/door.h"
 #include "sessions/ids.h"
-#include "sessions/proto.h"
 #include "sessions/server.h"
 #include "sessions/session.h"
 #include "sessions/tab.h"
@@ -97,7 +96,7 @@ static void calls_window_detach_work(struct sessions_core *core, void *data) {
         }
     }
     for (size_t i = 0; i < on.len; i++) {
-        sessions_client_detach(core, on.items[i], SESSIONS_MSG_DETACH);
+        sessions_client_detach(core, on.items[i]);
     }
     sessions_id_list_drop(core->a, &on);
 }

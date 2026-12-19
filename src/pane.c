@@ -1048,5 +1048,8 @@ STATUS enum status sessions_pane_start_input(struct sessions_core *core, uint32_
         error_set(err, "pane is not empty");
         return status_failed;
     }
-    return sessions_needs_pane_read_client_stdin(core, pane, item, reading, err);
+    // A client's standard input was a command client's; none has one now.
+    (void)item;
+    *reading = false;
+    return status_ok;
 }

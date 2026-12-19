@@ -17,10 +17,6 @@ void sessions_words_drop(struct sessions_words *w) {
     *w = (struct sessions_words){0};
 }
 
-void sessions_shell_file(struct buf *out) {
-    platform_world_file(out);
-}
-
 static void shell_words_with(struct allocator *a, size_t count, struct sessions_words *out) {
     out->words = ALLOC(a, struct buf, count);
     out->count = count;

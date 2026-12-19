@@ -1,6 +1,6 @@
-// tmux.c: the command line every role starts from, the world's socket, the folder a client runs
+// tmux.c: the command line the server starts from, the world's socket, the folder a client runs
 // in, the person's home, and a list of paths. The shell is the world's (world_shell.h): the
-// caller's SHELL is not read. sessions_run and sessions_command (server.h) start here.
+// caller's SHELL is not read. sessions_command (server.h) starts here.
 //
 // What the world's pieces tell a server they start is on its command line, never in a variable
 // (ORD-166): --listening <n> names the pipe a launching client waits on, --upgrade "<state>,<ack>"

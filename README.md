@@ -107,20 +107,20 @@ ix/pcre2-world.
 
 Chunk 9:
 
-- the frames on a client's connection and its peer (`proto`)
 - the server's log, its path handed in as a value (`log`)
-- the server's start options, from the command line alone (`start`)
-- who may connect (`acl`)
+- the server's start options, from the command line alone (`start`): `-D` with `-S` or `-L`, a
+  starter's `--listening`, a move's `--upgrade`, `-f`, `-v`
 - the clients' and server's state (`client`, `server`) and the startup config (`cfg`)
-- files read and written through a client, and what a command prints to it (`file`)
-- a client's frames and commands (`dispatch`) and its keys (`client_input`)
+- the server's own file reads and writes for `config load` and `buffer load`/`save` (`file`)
+- a client's keys (`client_input`)
 - the server's start, its socket's name from the world's address, and its loop over the
-  platform's reactor (`server_main`), with what tells a client the server went (`client_hooks`)
-- the command client (`cli`): it sends the command line as typed requests, never the words, and
-  sends no environment; once attached it relays its terminal, holding the server's output to the
-  end of each escape sequence; `-c`, detach-client -E's command and the lock command run on the
-  person's terminal in the world's shell, which runs in the client's process (ix/shell's
-  shell_run with `-c <line>`; no shell is started, ORD-856)
+  platform's reactor (`server_main`)
+- the command line's wire is gone (SES-1020; kb ix-is-functions-commands-only-in-the-shell): the
+  command client (`cli`), its frames (`proto`, `dispatch`), files through it, who may connect
+  (`acl`) and its hooks (`client_hooks`). `ix.exe` starts a world's server and nothing else; a
+  window attaches by a call (`sessions_session_attach_client`); the world's pipe stays its name
+  and what a move carries, and a connection to it is closed at once. A move from a build that
+  carried a command client closes that client's connection.
 
 Chunk 10:
 
@@ -192,7 +192,7 @@ Chunk 15, part 1, the session, client, buffer and message commands:
 
 - session new, has, attach, kill, rename, list, restore, reorder, set-status (and tab set-status)
   and lock, and the window bar's attention cleared where a client looks (`commands_session`)
-- client list, detach, suspend, switch, refresh and lock, and ix lock (`commands_client`)
+- client list, detach, suspend, switch, refresh and lock (`commands_client`)
 - buffer list, set, delete, load, save, show and paste (`commands_buffer`)
 - message show (and a tool's query) and list (`commands_message`)
 

@@ -101,7 +101,7 @@ bool sessions_ttyw_draw_begin(struct sessions_ttyw *w, struct sessions_draw_term
         return false;
     }
     *dt = (struct sessions_draw_terminal){
-        .queued = w->c->has_peer ? platform_connection_queued(w->c->peer.conn) : 0,
+        .queued = 0,
         .sx = t->sx,
         .sy = t->sy,
         .xpixel = t->xpixel,

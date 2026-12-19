@@ -336,9 +336,8 @@ static void config_reading_drop(struct allocator *a, void *data) {
 static void config_read_next(struct sessions_core *core, struct config_load *load) {
     struct config_reading *reading = ALLOC(core->a, struct config_reading, 1);
     reading->load = load;
-    struct sessions_file_key key;
     sessions_file_read(core, load->has_client ? &load->client : nullptr, buf_str(&load->files.items[load->current]),
-                       config_file_read, reading, config_reading_drop, &key);
+                       config_file_read, reading, config_reading_drop);
 }
 
 // Each path given, as the files to read, into load; retval Error for a pattern that matched none.

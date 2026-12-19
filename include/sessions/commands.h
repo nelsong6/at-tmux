@@ -491,7 +491,6 @@ extern const struct sessions_command_entry sessions_cmd_client_suspend;
 extern const struct sessions_command_entry sessions_cmd_client_switch;
 extern const struct sessions_command_entry sessions_cmd_client_refresh;
 extern const struct sessions_command_entry sessions_cmd_client_lock;
-extern const struct sessions_command_entry sessions_cmd_ix_lock;
 extern const struct sessions_command_entry *const sessions_cmd_client_entries[];
 extern const size_t sessions_cmd_client_entries_count;
 
@@ -821,12 +820,8 @@ extern const struct sessions_command_entry sessions_cmd_channel_wait;
 
 // cmd_kill_server_exec: the server ends as on SIGTERM.
 enum sessions_cmd_result sessions_commands_ix_end(struct sessions_core *core);
-// cmd_server_access_exec: list, add, deny, or give or take write access from a user.
-enum sessions_cmd_result sessions_commands_ix_access(struct sessions_core *core, struct sessions_item *item,
-                                                     const struct lang_ix_access *r);
 
 extern const struct sessions_command_entry sessions_cmd_ix_end;
-extern const struct sessions_command_entry sessions_cmd_ix_access;
 
 // --- sound (commands_sound.c) --------------------------------------------------------------------
 
