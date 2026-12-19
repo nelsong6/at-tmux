@@ -124,9 +124,6 @@ static void job_destroy(struct sessions_job *job) {
     if (job->pty != nullptr) {
         platform_pty_free(job->pty);
     }
-    if (job->has_process && job->process.input != nullptr) {
-        platform_child_input_free(job->process.input);
-    }
     buf_drop(&job->cmd);
     buf_drop(&job->tty);
     buf_drop(&job->input);
@@ -203,13 +200,6 @@ bool sessions_job_start(struct sessions_core *core, const str *argv, size_t argc
     struct sessions_job_run r = {.argv = argv, .argc = argc, .cwd = cwd, .flags = flags, .sx = sx, .sy = sy};
     return sessions_job_run(core, &r, cb, id);
 }
-
-// Where a kept job's output goes: nowhere.
-#ifdef _WIN32
-#define JOB_NOWHERE "NUL"
-#else
-#define JOB_NOWHERE "/dev/null"
-#endif
 
 static uint16_t job_u16(uint32_t v) {
     return v > UINT16_MAX ? UINT16_MAX : (uint16_t)v;
@@ -301,8 +291,6 @@ bool sessions_job_run(struct sessions_core *core, const struct sessions_job_run 
     };
 
     uint32_t id = job_next_id(core);
-    platform_source_id source = sessions_source_encode((struct sessions_source){.kind = SESSIONS_SOURCE_JOB, .n = id});
-    struct platform_started started = {0};
     struct error err;
     bool ok;
     // A popup's program, the world's shell or a world app (its words are one or the other), is an app
@@ -312,19 +300,11 @@ bool sessions_job_run(struct sessions_core *core, const struct sessions_job_run 
     uint32_t pane = 0;
     if (floating) {
         ok = job_floating_start(core, id, &spawn, r->sx, r->sy, &pane, &err);
-    } else if ((r->flags & SESSIONS_JOB_KEPT) != 0) {
-        // A kept job talks over the world's connection, not its output: its stdout and stderr go
-        // nowhere, its stdin is the null device, and nothing is read (a role's output never is).
-        struct platform_file nowhere;
-        ok = platform_file_open(STR(JOB_NOWHERE), platform_open_write, &nowhere, &err) == status_ok;
-        if (ok) {
-            spawn.log = &nowhere;
-            ok = platform_process_start(source, &spawn, core->reactor->queue, &started, &err) == status_ok;
-            platform_file_close(&nowhere);
-        }
     } else {
         // A job whose output is read into the loop: nothing ported asks for one (pipe-pane, run-shell
-        // and if-shell aren't ported), and the world gives a role no stdin a job could write.
+        // and if-shell aren't ported), and the world gives a role no stdin a job could write. Nor
+        // does a job start a role as a process of its own: an app runs in process, never as a
+        // second ix.exe (SES-1020).
         error_set(&err, "a job's output isn't captured (pipe-pane isn't ported)");
         ok = false;
     }
@@ -348,28 +328,11 @@ bool sessions_job_run(struct sessions_core *core, const struct sessions_job_run 
     job->queue_id = queue_id;
     buf_put(&job->cmd, buf_str(&text));
     buf_drop(&text);
-    if (floating) {
-        job->has_floating = true;
-        job->floating_pane = pane;
-        sessions_log_debug("run job %u: %.*s, app in floating pane %%%u", id, (int)job->cmd.len, job->cmd.ptr, pane);
-        *id_out = id;
-        return true;
-    }
-    job->has_pid = true;
-    job->pid = started.pid;
-    job->has_process = true;
-    job->process = started;
-    sessions_log_debug("run job %u: %.*s, pid %u", id, (int)job->cmd.len, job->cmd.ptr, job->pid);
+    job->has_floating = true;
+    job->floating_pane = pane;
+    sessions_log_debug("run job %u: %.*s, app in floating pane %%%u", id, (int)job->cmd.len, job->cmd.ptr, pane);
     *id_out = id;
     return true;
-}
-
-bool sessions_job_start_kept(struct sessions_core *core, const str *argv, size_t argc,
-                             const struct sessions_environment *env, const struct sessions_job_callbacks *cb,
-                             uint32_t *id) {
-    struct sessions_job_run r = {
-        .argv = argv, .argc = argc, .environment = env, .flags = SESSIONS_JOB_NOWAIT | SESSIONS_JOB_KEPT};
-    return sessions_job_run(core, &r, cb, id);
 }
 
 bool sessions_job_run_resident(struct sessions_core *core, str program, const str *argv, size_t argc,
@@ -556,9 +519,6 @@ void sessions_job_free(struct sessions_core *core, uint32_t id) {
         // Its app is asked to end, and its pane goes.
         sessions_pane_destroy(core, job->floating_pane);
     }
-    if (job->has_process && job->has_pid) {
-        platform_job_kill(job->process.job);
-    }
     if (job->pty != nullptr) {
         platform_pty_close(job->pty);
     }
@@ -635,11 +595,6 @@ void sessions_job_write(struct sessions_core *core, uint32_t id, str data) {
             str why = error_text(&err);
             sessions_log_debug("job %u: write: %.*s", id, (int)why.len, why.ptr);
         }
-    } else if (job->has_process && job->process.input != nullptr) {
-        platform_child_input_write(job->process.input, data);
-        if ((job->flags & SESSIONS_JOB_KEEPWRITE) == 0) {
-            platform_child_input_close(job->process.input);
-        }
     }
 }
 
@@ -679,8 +634,7 @@ bool sessions_job_died(struct sessions_core *core, uint32_t pid, struct platform
     if (job->pty != nullptr) {
         platform_pty_hangup(job->pty);
     }
-    // A kept job has no output to end: its process's end is its end.
-    if (job->state == SESSIONS_JOB_CLOSED || (job->flags & SESSIONS_JOB_KEPT) != 0) {
+    if (job->state == SESSIONS_JOB_CLOSED) {
         job_call(core, id, false);
         sessions_job_free(core, id);
     } else {
@@ -743,16 +697,6 @@ bool sessions_job_status(const struct sessions_core *core, uint32_t id, struct p
     }
     *status = job->status;
     return true;
-}
-
-void sessions_job_kill_all(struct sessions_core *core) {
-    const struct sessions_jobs *j = core->objects->jobs;
-    for (size_t i = 0; i < vt_map_count(&j->jobs); i++) {
-        const struct sessions_jobs_entry *e = vt_map_at(&j->jobs, i);
-        if (e->job->has_pid && e->job->has_process) {
-            platform_job_kill(e->job->process.job);
-        }
-    }
 }
 
 bool sessions_job_still_running(const struct sessions_core *core) {
@@ -856,7 +800,7 @@ void sessions_job_summary(const struct sessions_core *core, bool blank, struct b
                 break;
             }
         }
-        int fd = job->pty != nullptr || job->has_process ? 0 : -1;
+        int fd = job->pty != nullptr ? 0 : -1;
         struct buf *line = &(*lines)[at];
         at++;
         buf_init(line, core->a);
