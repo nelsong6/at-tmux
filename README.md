@@ -15,7 +15,7 @@ is here.
 Chunk 1:
 
 - the numbers everything is named by (`ids`)
-- the world's shell, started by its role call (`world_shell`)
+- the world's shell, an app of the world's called by its name (`world_shell`)
 - the ordered map that stands in for the Rust's BTreeMap (`map`)
 - the screen's cells:
   - UTF-8 characters (`utf8`)
@@ -69,7 +69,7 @@ Chunk 5:
 
 - environments, and what a program started is given (`environment`)
 - jobs: programs run outside panes (`job`)
-- making tabs and panes and starting their programs as role calls (`spawn`)
+- making tabs and panes and starting their apps, typed: the app and its words, never ix.exe's path or a command line (`spawn`)
 - paste buffers (`paste`)
 - a tab's automatic name (`names`)
 - bell, activity and silence (`alerts`)
@@ -186,7 +186,7 @@ Chunk 14, part 2, the pane commands:
 - pane split, kill, close (and tab close and session close), select, last, swap, join, move,
   break, resize and respawn (`commands_pane`)
 - pane capture, clear-history, send-keys, send-prefix, copy-mode, clock, display, adopt (Linux)
-  and export (Windows); pane pipe fails, saying it isn't ported (`commands_pane_io`)
+  and export (Windows) (`commands_pane_io`); pane pipe and start-server are gone
 
 Chunk 15, part 1, the session, client, buffer and message commands:
 

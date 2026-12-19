@@ -708,9 +708,8 @@ static enum sessions_cmd_result menu_cmd_popup(struct sessions_core *core, struc
 
 bool sessions_commands_program_for_capability(const struct sessions_core *core, str capability,
                                               const struct lang_strs *args, struct sessions_words *out) {
-    // A program named by its path (a test's stand-in) runs as it is; a bare name is a role of the
-    // world, run as this build's own file with the role first, never a name looked up on PATH. It
-    // may name options, as #{@fzt-automate} (cmd-display-picker.c expanded it).
+    // The app the capability names, typed: its name, then its words (never ix.exe's path before it).
+    // It may name options, as #{@fzt-automate} (cmd-display-picker.c expanded it).
     struct buf expanded;
     buf_init(&expanded, core->a);
     if (str_find(capability, STR("#{")) != capability.len) {
@@ -724,16 +723,10 @@ bool sessions_commands_program_for_capability(const struct sessions_core *core, 
         return false;
     }
     str cap = buf_str(&expanded);
-    bool path = str_find(cap, STR("/")) != cap.len || str_find(cap, STR("\\")) != cap.len;
-    size_t n = (path ? 1 : 2) + args->len;
+    size_t n = 1 + args->len;
     out->count = n;
     out->words = ALLOC(core->a, struct buf, n);
     size_t at = 0;
-    if (!path) {
-        buf_init(&out->words[at], core->a);
-        sessions_shell_file(&out->words[at]);
-        at++;
-    }
     buf_init(&out->words[at], core->a);
     buf_put(&out->words[at], cap);
     at++;
@@ -797,22 +790,15 @@ static void menu_cmd_picker_closed(struct sessions_core *core, int32_t status, c
 // Opens it with the rows; the item waits until it closes. False with why on failure.
 static bool menu_cmd_picker_open(struct sessions_core *core, const struct menu_cmd_picker *pk,
                                  const struct lang_row *rows, size_t row_count, struct buf *why) {
-    str first = pk->argv.count == 0 ? STR("") : buf_str(&pk->argv.words[0]);
     size_t argc = pk->argv.count;
     str *argv = ALLOC(core->a, str, argc == 0 ? 1 : argc);
     for (size_t i = 0; i < argc; i++) {
         argv[i] = buf_str(&pk->argv.words[i]);
     }
-    // A role of the world is called by this build's file and its name: the menu is its name's.
-    struct buf file;
-    buf_init(&file, core->a);
-    sessions_shell_file(&file);
-    size_t role = argc > 1 && str_eq(first, buf_str(&file)) ? 1 : 0;
-    buf_drop(&file);
     str cwd = buf_str(&pk->cwd);
     struct sessions_menus_spec spec = {
-        .argv = &argv[role],
-        .argc = argc - role,
+        .argv = argv,
+        .argc = argc,
         .cwd = &cwd,
         .rows = rows,
         .row_count = row_count,

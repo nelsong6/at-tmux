@@ -73,9 +73,6 @@ void sessions_query_process_owner_register(struct sessions_core *core, sessions_
 
 bool sessions_query_process_owner(const struct sessions_core *core, const uint32_t *pids, size_t count,
                                   uint32_t *over) {
-    if (sessions_job_has_pid(core, pids, count, over)) {
-        return true;
-    }
     const struct sessions_objects_state *st = core->objects;
     for (size_t i = 0; i < st->nprocess_owners; i++) {
         if (st->process_owners[i](core, pids, count, over)) {

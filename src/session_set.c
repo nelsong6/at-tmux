@@ -666,34 +666,13 @@ void sessions_set_line_program(str line, struct buf *out) {
     sessions_set_program_name(str_slice(line, 0, end), out);
 }
 
-// Is a pane's program the world's own file?
-static bool set_pane_runs_world(const struct sessions_core *core, const struct sessions_pane *p) {
-    if (p->nwords == 0) {
-        return false;
-    }
-    struct buf program;
-    buf_init(&program, core->a);
-    sessions_set_line_program(buf_str(&p->words[0]), &program);
-    struct buf world;
-    buf_init(&world, core->a);
-    platform_world_file(&world);
-    struct buf name;
-    buf_init(&name, core->a);
-    sessions_set_program_name(buf_str(&world), &name);
-    bool is = set_eq_ignore_case(buf_str(&name), buf_str(&program));
-    buf_drop(&name);
-    buf_drop(&world);
-    buf_drop(&program);
-    return is;
-}
-
-// A pane's words as the program it runs and its arguments, onto out: without the world's file before one of
-// its apps, and the line's own words where the world's shell was given a line to run or the pane one word.
+// A pane's words as the program it runs and its arguments, onto out: its app and the app's words,
+// and the line's own words where the world's shell was given a line to run or the pane one word.
 static void set_pane_line(const struct sessions_core *core, const struct sessions_pane *p, struct platform_buf_list *out) {
-    size_t at = p->nwords > 1 && set_pane_runs_world(core, p) ? 1 : 0;
-    if (p->nwords == set_plus(at, 3) && str_eq(buf_str(&p->words[at]), STR(SESSIONS_SHELL_ROLE)) &&
-        str_eq(buf_str(&p->words[set_plus(at, 1)]), STR("-c"))) {
-        at = set_plus(at, 2);
+    size_t at = 0;
+    if (p->nwords == 3 && str_eq(buf_str(&p->words[0]), STR(SESSIONS_SHELL_ROLE)) &&
+        str_eq(buf_str(&p->words[1]), STR("-c"))) {
+        at = 2;
     }
     struct lang_strs words = {0};
     struct error err;
@@ -878,16 +857,14 @@ static void set_window_marks(const struct sessions_core *core, uint32_t tab, str
     }
 }
 
-// cmd_stringify_argv: a pane's words as one line, each quoted where it needs to be. The world's own file
-// is written SESSIONS_SET_WORLD, since the build that runs the line again isn't the one that ran it.
+// cmd_stringify_argv: a pane's words as one line, its app then the app's words, each quoted where it
+// needs to be. (A build before this one wrote ix.exe's file first, as SESSIONS_SET_WORLD: the restore
+// reads that once and drops it.)
 static void set_stringify(const struct sessions_core *core, const struct sessions_pane *p, struct buf *out) {
     struct allocator *a = core->a;
     str *words = ALLOC(a, str, p->nwords);
     for (size_t i = 0; i < p->nwords; i++) {
         words[i] = buf_str(&p->words[i]);
-    }
-    if (set_pane_runs_world(core, p)) {
-        words[0] = STR(SESSIONS_SET_WORLD);
     }
     lang_words_join(words, p->nwords, out);
     ALLOC_DROP(a, words, p->nwords);
@@ -1716,11 +1693,6 @@ struct lang_program *sessions_set_resume_program(struct allocator *a, str id) {
         lang_strs_push(a, &p->argv, str_slice(id, 6, set_minus(id.len, 6)));
         return p;
     }
-    struct buf world;
-    buf_init(&world, a);
-    platform_world_file(&world);
-    lang_strs_push(a, &p->argv, buf_str(&world));
-    buf_drop(&world);
     lang_strs_push(a, &p->argv, STR("fzt-automate"));
     lang_strs_push(a, &p->argv, STR("resume-claude"));
     lang_strs_push(a, &p->argv, id);
@@ -1742,14 +1714,10 @@ struct lang_program *sessions_set_pane_program(struct allocator *a, str folder, 
             lang_strs_drop(a, &words);
             lang_strs_push(a, &words, start);
         }
-        struct buf world;
-        buf_init(&world, a);
-        platform_world_file(&world);
-        for (size_t i = 0; i < words.len; i++) {
-            bool file = i == 0 && str_eq(words.items[i], STR(SESSIONS_SET_WORLD));
-            lang_strs_push(a, &p->argv, file ? buf_str(&world) : words.items[i]);
+        // A build before this one wrote ix.exe's file first: read once, it goes (the app is next).
+        for (size_t i = sessions_words_app_at(words.items, words.len); i < words.len; i++) {
+            lang_strs_push(a, &p->argv, words.items[i]);
         }
-        buf_drop(&world);
         lang_strs_drop(a, &words);
     }
     *rerun = p->argv.len != 0;

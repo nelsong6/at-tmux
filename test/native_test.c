@@ -389,9 +389,9 @@ static bool native_shows_dead(struct sessions_core *core, uint32_t pane) {
 }
 
 // A pane runs a world app, Claude Code or the world's shell, nothing else (kb
-// c-world-strangers-enforced (1)): -N with words no app has fails, naming the way in, and makes no
-// pane; the same words without -N are refused too, naming the native start: the world's own file
-// never runs on a terminal (kb c-world-native-panes-now, ORD-1049).
+// c-world-strangers-enforced (1)): words no app has (here given in today's command-line form, ix.exe's
+// path first, which is read once and dropped) fail, naming the way in, and make no pane; without -N
+// too, since every pane that starts is native (kb c-world-native-panes-now, ORD-1049).
 TEST(words_that_arent_a_world_app_get_no_native_pane) {
     struct sessions_core *core = world_core();
     uint32_t s = world_session(core, 0, "s", 0);
@@ -412,7 +412,7 @@ TEST(words_that_arent_a_world_app_get_no_native_pane) {
 
     sc.flags = 0;
     EXPECT(sessions_spawn_window(core, &sc, &wl, &err) != status_ok);
-    want = STR("--child is a world app: it starts in a native pane (-N), never on a terminal");
+    want = STR("--child native_ends_at_once isn't a world app; run it from the shell");
     EXPECT(str_find(error_text(&err), want) != error_text(&err).len);
     EXPECT_EQ(vt_map_count(&core->panes), 0);
 
@@ -739,6 +739,45 @@ TEST(the_worlds_shell_runs_in_a_native_pane) {
     CHECK_STR_EQ(buf_str(&f.args), STR("-c|echo hi"));
     p = sessions_core_pane(core, f.pane);
     CHECK(p != nullptr && p->native && p->native_app && p->pty == nullptr);
+
+    // A pane today's build saved in the session set, its start line with ix.exe's token first: the
+    // restore reads it once into the app and its words, and the pane holds them typed, never the
+    // world's file.
+    bool rerun = false;
+    struct lang_program *saved =
+        sessions_set_pane_program(core->a, folder, STR(""), STR("ix shell -c 'echo old'"), &rerun);
+    CHECK(rerun);
+    struct sessions_spawn_context sc3 = sessions_spawn_context(s);
+    sc3.argv = saved->argv.items;
+    sc3.argc = saved->argv.len;
+    sc3.cwd = &folder;
+    CHECK(sessions_spawn_window(core, &sc3, &wl, &err) == status_ok);
+    CHECK(f.starts == 3);
+    CHECK_STR_EQ(buf_str(&f.app), STR(SESSIONS_SHELL_ROLE));
+    CHECK_STR_EQ(buf_str(&f.args), STR("-c|echo old"));
+    p = sessions_core_pane(core, f.pane);
+    CHECK(p != nullptr && p->nwords == 3);
+    if (p != nullptr && p->nwords == 3) {
+        CHECK_STR_EQ(buf_str(&p->words[0]), STR(SESSIONS_SHELL_ROLE));
+        CHECK_STR_EQ(buf_str(&p->words[2]), STR("echo old"));
+    }
+    lang_free(core->a, &lang_program_desc, saved);
+
+    // A caller still on today's command-line form (ix.exe's path, then the app): read once, the pane
+    // holds the app and its words.
+    str old_form[] = {buf_str(&world), STR(SESSIONS_SHELL_ROLE), STR("--resume"), STR("r1")};
+    struct sessions_spawn_context sc4 = sessions_spawn_context(s);
+    sc4.argv = old_form;
+    sc4.argc = 4;
+    sc4.cwd = &folder;
+    CHECK(sessions_spawn_window(core, &sc4, &wl, &err) == status_ok);
+    CHECK(f.starts == 4);
+    CHECK_STR_EQ(buf_str(&f.args), STR("--resume|r1"));
+    p = sessions_core_pane(core, f.pane);
+    CHECK(p != nullptr && p->nwords == 3);
+    if (p != nullptr && p->nwords == 3) {
+        CHECK_STR_EQ(buf_str(&p->words[0]), STR(SESSIONS_SHELL_ROLE));
+    }
 
     buf_drop(&link);
     buf_drop(&world);
@@ -1247,10 +1286,10 @@ TEST(a_pane_held_by_a_carried_command_keeps_running_and_ends_with_it) {
     sessions_door_line_free(line);
 }
 
-// PaneRespawn and TabRespawn bring new words, so the pane is native exactly when they say -N, and
-// the world's file without -N is refused (ORD-1049); a relaunch and the world's role-call respawn
-// run the same kind of words again, so the pane keeps its kind.
-TEST(a_respawn_with_new_words_takes_its_kind_from_dash_n_and_a_relaunch_keeps_it) {
+// A pane that starts is native, whether or not a respawn says -N: there is no terminal kind to start
+// (ORD-1049); words no app has are refused either way. A relaunch and the world's respawn run the same
+// words again, native still.
+TEST(a_respawned_pane_is_native_with_or_without_dash_n_and_a_relaunch_keeps_it) {
     struct sessions_core *core = world_core();
     struct fake_starter f = {0};
     buf_init(&f.arg, core->a);
@@ -1299,15 +1338,15 @@ TEST(a_respawn_with_new_words_takes_its_kind_from_dash_n_and_a_relaunch_keeps_it
     CHECK(p->native && p->native_app);
     EXPECT(f.starts == 5);
 
-    // TabRespawn without -N: refused, since the world's file never runs on a terminal (ORD-1049);
-    // its app was asked to end and none started, and the pane is dead with no terminal.
+    // TabRespawn with words no app has (here in today's form, ix.exe's path first): refused; its app
+    // was asked to end and none started, and the pane is dead with no terminal.
     CHECK(tab_respawn(core, tab, child, 3, false) == SESSIONS_CMD_ERROR);
     p = sessions_core_pane(core, pane);
     CHECK(p != nullptr && !p->native_running && p->pty == nullptr);
     EXPECT((p->flags & SESSIONS_PANE_EXITED) != 0);
     EXPECT(f.starts == 5 && f.stopped == 5);
 
-    // PaneRespawn with -N makes it native again, and without -N is refused the same.
+    // PaneRespawn makes it native again, and with words no app has is refused the same.
     CHECK(pane_respawn(core, pane, app, 2, true) == SESSIONS_CMD_NORMAL);
     p = sessions_core_pane(core, pane);
     CHECK(p->native && p->native_app && p->pty == nullptr);
@@ -1316,6 +1355,12 @@ TEST(a_respawn_with_new_words_takes_its_kind_from_dash_n_and_a_relaunch_keeps_it
     p = sessions_core_pane(core, pane);
     CHECK(p != nullptr && !p->native_running && p->pty == nullptr);
     EXPECT(f.starts == 6 && f.stopped == 6);
+
+    // PaneRespawn without -N and an app's words: native, as every pane that starts is.
+    CHECK(pane_respawn(core, pane, app, 2, false) == SESSIONS_CMD_NORMAL);
+    p = sessions_core_pane(core, pane);
+    CHECK(p->native && p->native_app && p->pty == nullptr);
+    EXPECT(f.starts == 7);
 
     buf_drop(&world);
     buf_drop(&f.arg);
@@ -1417,4 +1462,55 @@ TEST(a_respawn_a_panes_own_app_asks_for_lets_that_app_go) {
 #ifdef _WIN32
     platform_jobs_finish();
 #endif
+}
+
+// A client goes to a session by a call, not by a `session new` or `session attach` built as a command
+// (what a window's attach and a command client with no request did): to the one named; with create,
+// to the one named made first when there is none, its first pane the world's shell.
+TEST(a_client_attaches_to_a_session_by_a_call) {
+    struct sessions_core *core = world_core();
+    struct shell_starter f;
+    shell_starter_init(&f, core->a);
+    core->registry->app_starter = (struct sessions_app_starter){.start_in = shell_start_in, .ctx = &f};
+    uint32_t s = world_session(core, 0, "s", 0);
+    world_tab(core, s, 0, 0, "w", 0, 1);
+    uint32_t t = world_session(core, 1, "t", 0);
+    world_tab(core, t, 0, 1, "w2", 1, 1);
+    core->next.pane = 2;
+    core->next.tab = 2;
+    core->next.session = 2;
+    uint32_t client = sessions_client_create(core, nullptr);
+    struct sessions_client *c = sessions_core_client(core, client);
+    c->has_session = true;
+    c->session = s;
+    c->tty->sx = 80;
+    c->tty->sy = 24;
+
+    struct error err;
+    struct sessions_session_attach_how to_t = {.name = STR("t")};
+    CHECK(sessions_session_attach_client(core, client, &to_t, &err) == status_ok);
+    c = sessions_core_client(core, client);
+    CHECK(c != nullptr && c->has_session && c->session == t);
+
+    struct sessions_session_attach_how missing = {.name = STR("nope")};
+    CHECK(sessions_session_attach_client(core, client, &missing, &err) != status_ok);
+
+    struct sessions_session_attach_how made = {.name = STR("fresh"), .create = true};
+    CHECK(sessions_session_attach_client(core, client, &made, &err) == status_ok);
+    uint32_t fresh = 0;
+    CHECK(sessions_session_find(core, STR("fresh"), &fresh));
+    c = sessions_core_client(core, client);
+    CHECK(c != nullptr && c->has_session && c->session == fresh);
+    CHECK(f.starts == 1);
+    CHECK_STR_EQ(buf_str(&f.app), STR(SESSIONS_SHELL_ROLE));
+
+    // With create and a session of that name there, it is gone to, not made again.
+    struct sessions_session_attach_how again = {.name = STR("t"), .create = true};
+    CHECK(sessions_session_attach_client(core, client, &again, &err) == status_ok);
+    c = sessions_core_client(core, client);
+    CHECK(c != nullptr && c->session == t);
+    CHECK(f.starts == 1);
+
+    shell_starter_drop(&f);
+    sessions_core_drop(core);
 }

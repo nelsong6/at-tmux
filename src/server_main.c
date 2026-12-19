@@ -917,10 +917,9 @@ void sessions_server_accept(struct sessions_core *core, struct platform_connecti
     }
 }
 
-// The program a pane's words run, as a log line names it: the first word of several, else the
-// shell.
+// The app a pane runs, as a log line names it: its words' first, else the shell.
 static str server_pane_program(const struct sessions_pane *p) {
-    if (p->nwords > 1) {
+    if (p->nwords != 0) {
         return buf_str(&p->words[0]);
     }
     return p->has_shell ? buf_str(&p->shell) : STR("");
@@ -1012,7 +1011,6 @@ void sessions_server_child_exited(struct sessions_core *core, uint32_t pid, stru
     ev.child_exited.pid = pid;
     ev.child_exited.status = status;
     sessions_core_raise(core, &ev);
-    (void)sessions_job_died(core, pid, status);
 }
 
 // ---- a client's stdin into a pane

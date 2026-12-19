@@ -423,13 +423,10 @@ static bool popup_to_pane(struct sessions_core *core, struct sessions_popup *pd,
     sessions_layout_assign_pane(core, t, lc, new_wp, false);
 
     // job_transfer, and window_pane_set_event: the terminal's output is the new pane's now.
-    bool has_pid = false;
-    uint32_t pid = 0;
     struct buf tty;
     buf_init(&tty, core->a);
     struct platform_pty *pty = nullptr;
-    if (!sessions_job_transfer(core, pd->job, &has_pid, &pid, &tty, &pty)) {
-        has_pid = false;
+    if (!sessions_job_transfer(core, pd->job, &tty, &pty)) {
         pty = nullptr;
     }
     if (pty != nullptr) {
@@ -444,8 +441,8 @@ static bool popup_to_pane(struct sessions_core *core, struct sessions_popup *pd,
         buf_drop(&tty);
         return false;
     }
-    p->has_pid = has_pid;
-    p->pid = pid;
+    p->has_pid = false;
+    p->pid = 0;
     buf_clear(&p->tty);
     buf_put(&p->tty, buf_str(&tty));
     buf_drop(&tty);

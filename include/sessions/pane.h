@@ -65,7 +65,9 @@ struct sessions_pane {
     sessions_cell_id layout_cell;
     sessions_cell_id saved_layout_cell;
 
-    // What it runs: none for the default shell, one for a command line, several words.
+    // The app it runs, typed (kb ix-names-concepts-not-words): the app's name, then its own words, as
+    // sessions_call_app_start's; none for the world's shell. Never ix.exe's path, never a command line
+    // (a line a person gave is the shell's: shell -c <line>, or one word naming no app).
     struct buf *words;
     size_t nwords;
     size_t words_cap;

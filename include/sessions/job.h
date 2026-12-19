@@ -4,13 +4,13 @@
 // shell is an app of the world's: its job has no process, the app running in a floating pane of
 // the job's (pane.h), started through the registry's app starter (ORD-856).
 //
-// Every program is a role call (kb c-world-strangers-enforced): a command line runs in the world's
-// shell, words as spawn's (sessions_spawn_program_words). A job without SESSIONS_JOB_PTY has
-// its output captured, which a role's start refuses (a role's output goes to
-// its log), so that start fails, saying so: nothing ported asks for one, since pipe-pane,
-// run-shell and if-shell aren't ported (ORD-157). JOB_NOSHELL's direct start of a whole Windows
-// command line is gone with it, as is the kept job (JOB_KEPT) that started a role as a
-// process of its own: a job never starts a second ix.exe (SES-1020).
+// Every program is an app of the world's, typed (kb ix-names-concepts-not-words): a command line runs
+// in the world's shell, words are the app's as a pane's (sessions_spawn_app_start). A job without
+// SESSIONS_JOB_PTY has its output captured, which an app's start refuses, so that start fails, saying
+// so: nothing ported asks for one, since pipe-pane, run-shell and if-shell aren't ported (ORD-157).
+// JOB_NOSHELL's direct start of a whole Windows command line is gone with it, as is the kept job
+// (JOB_KEPT) that started a role as a process of its own: a job never starts a second ix.exe
+// (SES-1020).
 #ifndef SESSIONS_JOB_H
 #define SESSIONS_JOB_H
 
@@ -78,7 +78,6 @@ struct sessions_job {
     uint32_t flags;
     // SESSIONS_JOB_HOLDSQUEUE's number, or 0.
     uint32_t queue_id;
-    uint32_t pid;
     // The pane a popup showing it is over, plus one; 0 for none.
     uint32_t over_pane;
     // A resident's menu's size as it was last told.
@@ -88,7 +87,6 @@ struct sessions_job {
     uint32_t floating_pane;
     struct platform_exit_status status;
     enum sessions_job_state state;
-    bool has_pid;
     bool has_status;
     // A resident's menu standing in for a process (resident.h), numbered by the job, and whether it
     // has ended.
@@ -166,9 +164,8 @@ void sessions_job_floating_ended(struct sessions_core *core, uint32_t id, struct
 // Lets go of the floating pane, which a layout takes (a popup made into a pane), and the job goes;
 // false for a job with none.
 bool sessions_job_floating_release(struct sessions_core *core, uint32_t id, uint32_t *pane);
-// job_transfer: the job's terminal (and process) for a pane; the job is gone. False for no job.
-bool sessions_job_transfer(struct sessions_core *core, uint32_t id, bool *has_pid, uint32_t *pid, struct buf *tty,
-                           struct platform_pty **pty);
+// job_transfer: the job's terminal for a pane; the job is gone. False for no job.
+bool sessions_job_transfer(struct sessions_core *core, uint32_t id, struct buf *tty, struct platform_pty **pty);
 // job_free: the job ends (its process told to stop) and goes.
 void sessions_job_free(struct sessions_core *core, uint32_t id);
 // job_resize: a terminal job (or resident menu) to a new size.
@@ -183,16 +180,9 @@ void sessions_job_write(struct sessions_core *core, uint32_t id, str data);
 bool sessions_job_output_pending(const struct sessions_core *core, uint32_t id);
 // Takes what the job wrote so far into out (its owner reads its input buffer).
 void sessions_job_take_input(struct sessions_core *core, uint32_t id, struct buf *out);
-// job_check_died: the loop saw a process exit; a job's completes once its output has ended. False
-// if pid is no job's.
-bool sessions_job_died(struct sessions_core *core, uint32_t pid, struct platform_exit_status status);
 // job_set_pane: the pane a popup showing it is over, plus one (0 for none).
 void sessions_job_set_pane(struct sessions_core *core, uint32_t id, uint32_t id_plus_one);
-// job_has_pid: whether one of the pids is a running job's; the pane it is over plus one (0 for
-// none) into *over, a resident's process answering with its menu's pane.
-bool sessions_job_has_pid(const struct sessions_core *core, const uint32_t *pids, size_t count, uint32_t *over);
-// job_get_pid, job_get_status: false for none.
-bool sessions_job_pid(const struct sessions_core *core, uint32_t id, uint32_t *pid);
+// job_get_status: false for none.
 bool sessions_job_status(const struct sessions_core *core, uint32_t id, struct platform_exit_status *status);
 // job_still_running: one the server waits for is running, or a popup's app in its floating pane,
 // which the move can't carry.

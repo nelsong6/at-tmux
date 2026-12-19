@@ -516,7 +516,7 @@ static bool fn_relaunch_pane(struct sessions_core *core, uint32_t pane) {
     struct buf name;
     buf_init(&name, core->a);
     buf_format(&name, "%%%u", pane);
-    str program = p->nwords > 1 ? buf_str(&p->words[0]) : p->has_shell ? buf_str(&p->shell) : STR("");
+    str program = p->nwords != 0 ? buf_str(&p->words[0]) : p->has_shell ? buf_str(&p->shell) : STR("");
     struct sessions_log_field fields[] = {
         {.key = STR("pane"), .value = buf_str(&name)},
         {.key = STR("program"), .value = program},

@@ -87,21 +87,7 @@ static void spawn_respawn_failed(struct sessions_core *core, uint32_t pane, str 
     sessions_objects_arm(core, SESSIONS_TIMER_PANE_DIED, pane, 0);
 }
 
-// Copies list's words into out (empty).
-static void spawn_words_from(struct allocator *a, const str *list, size_t count, struct sessions_words *out) {
-    *out = (struct sessions_words){0};
-    if (count == 0) {
-        return;
-    }
-    out->words = ALLOC(a, struct buf, count);
-    out->count = count;
-    for (size_t i = 0; i < count; i++) {
-        buf_init(&out->words[i], a);
-        buf_put(&out->words[i], list[i]);
-    }
-}
-
-// The words as one line, joined by spaces as given (the Windows build's command line).
+// The words as one line, joined by spaces as given.
 static void spawn_join(const str *words, size_t count, struct buf *out) {
     for (size_t i = 0; i < count; i++) {
         if (i != 0) {
@@ -111,45 +97,44 @@ static void spawn_join(const str *words, size_t count, struct buf *out) {
     }
 }
 
-// Several words as a role call: as they are when the world's file is first, else their line in the
-// world's shell.
-static void spawn_role_words(struct allocator *a, const str *words, size_t count, struct sessions_words *out) {
-    struct buf file;
-    buf_init(&file, a);
-    sessions_shell_file(&file);
-    if (count >= 2 && str_eq(words[0], buf_str(&file))) {
-        spawn_words_from(a, words, count, out);
-    } else {
-        struct buf line;
-        buf_init(&line, a);
-        spawn_join(words, count, &line);
-        sessions_shell_line_words(a, buf_str(&line), out);
-        buf_drop(&line);
+enum status sessions_spawn_app_start(struct sessions_core *core, uint32_t pane, const str *words, size_t count,
+                                     str cwd, const struct platform_env_var *env, size_t env_count,
+                                     struct error *err) {
+    size_t at = sessions_words_app_at(words, count);
+    words = &words[at];
+    count -= at;
+    struct sessions_app_starting how = {
+        .app = count == 0 ? STR(SESSIONS_SHELL_ROLE) : words[0],
+        .count = count == 0 ? 0 : count - 1,
+        .args = count > 1 ? &words[1] : nullptr,
+        .pane = pane,
+        .cwd = cwd,
+        .env_count = env_count,
+        .env = env,
+    };
+    bool known;
+    if (sessions_native_start_app(core, &how, &known, err) == status_ok) {
+        return status_ok;
     }
-    buf_drop(&file);
-}
-
-void sessions_spawn_program_words(const struct sessions_core *core, const str *list, size_t count,
-                                  struct sessions_words *out) {
-    struct allocator *a = core->a;
-    if (count == 0) {
-        sessions_shell_words(a, out);
-        return;
+    if (known || count == 0 || str_eq(words[0], STR(SESSIONS_SHELL_ROLE))) {
+        return status_failed;
     }
-    if (count == 1) {
-        // A role of the world's with no shell syntax is its own process (TMUX-292).
-        struct lang_strs role = {0};
-        bool (*pane_line)(const struct sessions_core *, str, struct allocator *, struct lang_strs *) =
-            core->registry->pane_line;
-        if (pane_line != nullptr && pane_line(core, list[0], a, &role)) {
-            spawn_role_words(a, role.items, role.len, out);
-            lang_strs_drop(a, &role);
-        } else {
-            sessions_shell_line_words(a, list[0], out);
-        }
-    } else {
-        spawn_role_words(a, list, count, out);
+    // No app of the world's: a line a person gave, which the world's shell runs in the pane.
+    struct buf line;
+    buf_init(&line, core->a);
+    spawn_join(words, count, &line);
+    str args[] = {STR("-c"), buf_str(&line)};
+    how.app = STR(SESSIONS_SHELL_ROLE);
+    how.args = args;
+    how.count = 2;
+    struct error first = *err;
+    enum status s = sessions_native_start_app(core, &how, &known, err);
+    if (s != status_ok && !known) {
+        // No shell either (a core with no app table): the words' own refusal.
+        *err = first;
     }
+    buf_drop(&line);
+    return s;
 }
 
 void sessions_spawn_start_folder(const str *cwd, struct buf *out) {
@@ -177,8 +162,12 @@ void sessions_spawn_start_folder(const str *cwd, struct buf *out) {
     buf_drop(&home);
 }
 
-// The pane's words replaced by argv's.
+// The pane's words replaced by argv's, typed: the app, then its words (ix.exe's path before the app,
+// as a caller still on today's command-line form gives it, is read once and dropped).
 static void spawn_set_words(struct sessions_pane *wp, const str *argv, size_t argc) {
+    size_t at = sessions_words_app_at(argv, argc);
+    argv = &argv[at];
+    argc -= at;
     for (size_t i = 0; i < wp->nwords; i++) {
         buf_drop(&wp->words[i]);
     }
@@ -268,8 +257,9 @@ static bool spawn_cwd(struct sessions_core *core, const struct sessions_spawn_co
     return false;
 }
 
-// Starts the pane's program, an app of the world's drawing in its native pane; false with why into
-// cause.
+// Starts the pane's app, typed (its words: the app, then the app's words), in its native pane: a
+// pane always holds an app of the world's, drawing on its channel with no terminal (kb
+// c-world-native-panes-now); false with why into cause.
 static bool spawn_start(struct sessions_core *core, uint32_t new_wp, struct sessions_environment *child,
                         struct buf *cause) {
     struct allocator *a = core->a;
@@ -280,60 +270,28 @@ static bool spawn_start(struct sessions_core *core, uint32_t new_wp, struct sess
     sessions_spawn_start_folder(wp->has_cwd ? &pane_cwd : nullptr, &folder);
     sessions_environment_set(child, STR("PWD"), 0, buf_str(&folder));
 
-    struct sessions_words words;
-    str *list = wp->nwords == 0 ? nullptr : ALLOC(a, str, wp->nwords);
-    for (size_t i = 0; i < wp->nwords; i++) {
-        list[i] = buf_str(&wp->words[i]);
-    }
-    sessions_spawn_program_words(core, list, wp->nwords, &words);
-    if (list != nullptr) {
-        ALLOC_DROP(a, list, wp->nwords);
-    }
-    size_t nargs = words.count > 2 ? words.count - 2 : 0;
-    str *args = nargs == 0 ? nullptr : ALLOC(a, str, nargs);
-    for (size_t i = 0; i < nargs; i++) {
-        args[i] = buf_str(&words.words[i + 2]);
+    size_t count = wp->nwords;
+    str *words = count == 0 ? nullptr : ALLOC(a, str, count);
+    for (size_t i = 0; i < count; i++) {
+        words[i] = buf_str(&wp->words[i]);
     }
     struct platform_env_var *env;
     size_t env_count;
     sessions_environment_for_program(child, a, &env, &env_count);
-    struct platform_spawn spawn = {
-        .run = platform_run_role,
-        .role = words.count > 1 ? buf_str(&words.words[1]) : STR(""),
-        .args = args,
-        .arg_count = nargs,
-        .cwd = buf_str(&folder),
-        .env = env,
-        .env_count = env_count,
-    };
 
-    bool ok;
-    // The world's shell is an app of the world's: it draws in its pane, a native pane (ORD-856).
-    if (sessions_words_are_shell(&words)) {
-        wp->native = true;
-    }
-    if (wp->native) {
-        // No terminal: its app draws on its channel (native.h).
-        struct error err;
-        ok = sessions_native_start(core, new_wp, &spawn, &err) == status_ok;
-        if (!ok) {
-            spawn_start_error(words.count != 0 ? buf_str(&words.words[0]) : STR(""), &err, cause);
-        }
-    } else {
-        // Any other words are a world app's, the world's own file with its role first: it starts in a
-        // native pane (-N), never as the world's file on a terminal (kb c-world-native-panes-now). An
-        // outsider runs from the world's shell, in its pane.
-        ok = false;
-        buf_format(cause, "%.*s is a world app: it starts in a native pane (-N), never on a terminal",
-                   (int)spawn.role.len, spawn.role.ptr);
+    wp->native = true;
+    struct error err;
+    bool ok = sessions_spawn_app_start(core, new_wp, words, count, buf_str(&folder), env, env_count, &err) ==
+              status_ok;
+    if (!ok) {
+        spawn_start_error(count != 0 ? words[0] : STR(SESSIONS_SHELL_ROLE), &err, cause);
     }
     if (env != nullptr) {
         ALLOC_DROP(a, env, env_count);
     }
-    if (args != nullptr) {
-        ALLOC_DROP(a, args, nargs);
+    if (words != nullptr) {
+        ALLOC_DROP(a, words, count);
     }
-    sessions_words_drop(&words);
     buf_drop(&folder);
     return ok;
 }
@@ -380,11 +338,10 @@ enum status sessions_spawn_pane(struct sessions_core *core, struct sessions_spaw
             platform_pty_free(wp->pty);
             wp->pty = nullptr;
         }
-        // A native pane's old app and its channel go. The pane is native exactly when the
-        // respawn says -N: new words bring their own kind (preview's native placeholder becomes
-        // the person's program in a terminal); a relaunch and the world's role-call respawn pass
-        // the pane's own kind. An app that asked for its own pane's respawn is let go: it ends
-        // by itself once answered, and its end then finds the pane running another instance.
+        // A native pane's old app and its channel go; the start makes the pane native again, as every
+        // pane that runs an app is (-N is no longer needed: a pane with no terminal is the only kind
+        // that starts). An app that asked for its own pane's respawn is let go: it ends by itself
+        // once answered, and its end then finds the pane running another instance.
         sessions_native_stop(core, wp, (sc->flags & SESSIONS_SPAWN_LET_GO) == 0);
         wp->native = (sc->flags & SESSIONS_SPAWN_NATIVE) != 0;
         wp->native_title_set = false;

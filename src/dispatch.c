@@ -332,31 +332,28 @@ static void dispatch_queue_commands(struct sessions_core *core, uint32_t client,
     }
 }
 
-// default-client-command's requests (server_client_default_command): its requests in order, a
-// handler being no request a client sends.
-static void dispatch_default_requests(struct sessions_core *core, const struct sessions_actions *actions,
-                                      struct lang_request ***out, size_t *len, size_t *cap) {
-    for (size_t i = 0; actions != nullptr && i < actions->len; i++) {
-        const struct sessions_action *a = &actions->items[i];
-        switch (a->kind) {
-        case SESSIONS_ACTION_REQUEST:
-        case SESSIONS_ACTION_FUNCTION:
-            if (*len == *cap) {
-                size_t grown = *cap == 0 ? 4 : *cap * 2;
-                *out = *out == nullptr ? ALLOC(core->a, struct lang_request *, grown)
-                                       : ALLOC_RESIZE(core->a, *out, *cap, grown);
-                *cap = grown;
-            }
-            (*out)[(*len)++] = sessions_request_clone(core->a, a->request);
-            break;
-        case SESSIONS_ACTION_SEQUENCE:
-            dispatch_default_requests(core, &a->sequence, out, len, cap);
-            break;
-        case SESSIONS_ACTION_HANDLER:
-        case SESSIONS_ACTION_CALL:
-            break;
-        }
+// A command client that sent no request gets a new session, by a call (what default-client-command's
+// `session new` did, built as a command): its turn in the client's queue, so the startup config's
+// load before it has run.
+static enum sessions_cmd_result dispatch_new_session(struct sessions_core *core, struct sessions_item *item,
+                                                     void *data) {
+    (void)data;
+    uint32_t client;
+    if (!sessions_item_client(item, &client)) {
+        return SESSIONS_CMD_NORMAL;
     }
+    const struct sessions_client *c = sessions_core_client(core, client);
+    if (c != nullptr && sessions_client_has(c, SESSIONS_CLIENT_READONLY)) {
+        sessions_item_error(item, STR("client is read-only"));
+        return SESSIONS_CMD_ERROR;
+    }
+    struct sessions_session_attach_how how = {.create = true};
+    struct error err;
+    if (sessions_session_attach_client(core, client, &how, &err) != status_ok) {
+        sessions_item_error(item, error_text(&err));
+        return SESSIONS_CMD_ERROR;
+    }
+    return SESSIONS_CMD_NORMAL;
 }
 
 // The client is told the command couldn't be read, and exits.
@@ -370,7 +367,7 @@ static void dispatch_command_error(struct sessions_core *core, uint32_t client, 
 
 // A command client's requests, run in its queue, then it exits unless attached
 // (server_client_dispatch_command). The payload is one language Batch the client parsed; an
-// empty one runs default-client-command.
+// empty one gets the client a new session (dispatch_new_session).
 static bool dispatch_command(struct sessions_core *core, uint32_t client, str data) {
     struct sessions_client *c = sessions_core_client(core, client);
     if (c == nullptr || sessions_client_has(c, SESSIONS_CLIENT_EXIT)) {
@@ -387,28 +384,26 @@ static bool dispatch_command(struct sessions_core *core, uint32_t client, str da
     struct lang_request **requests = nullptr;
     size_t len = 0;
     size_t cap = 0;
-    if (batch->requests.len == 0) {
-        dispatch_default_requests(core,
-                                  sessions_options_get_commands(core, (struct sessions_place){SESSIONS_PLACE_SERVER, 0},
-                                                                STR("default-client-command")),
-                                  &requests, &len, &cap);
-    } else {
-        for (size_t i = 0; i < batch->requests.len; i++) {
-            const struct lang_request *r = &batch->requests.items[i];
-            if (r->request_case == lang_request_request_none) {
-                continue;
-            }
-            if (len == cap) {
-                size_t grown = cap == 0 ? 4 : cap * 2;
-                requests = requests == nullptr ? ALLOC(core->a, struct lang_request *, grown)
-                                               : ALLOC_RESIZE(core->a, requests, cap, grown);
-                cap = grown;
-            }
-            requests[len++] = sessions_request_clone(core->a, r);
+    bool none = batch->requests.len == 0;
+    for (size_t i = 0; i < batch->requests.len; i++) {
+        const struct lang_request *r = &batch->requests.items[i];
+        if (r->request_case == lang_request_request_none) {
+            continue;
         }
+        if (len == cap) {
+            size_t grown = cap == 0 ? 4 : cap * 2;
+            requests = requests == nullptr ? ALLOC(core->a, struct lang_request *, grown)
+                                           : ALLOC_RESIZE(core->a, requests, cap, grown);
+            cap = grown;
+        }
+        requests[len++] = sessions_request_clone(core->a, r);
     }
     lang_free(core->a, &lang_batch_desc, batch);
     dispatch_queue_commands(core, client, requests, len);
+    if (none) {
+        sessions_queue_append(core, &client,
+                              sessions_item_callback_new(core, "server", dispatch_new_session, nullptr, nullptr));
+    }
     if (requests != nullptr) {
         ALLOC_DROP(core->a, requests, cap);
     }

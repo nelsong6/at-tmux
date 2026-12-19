@@ -1803,7 +1803,7 @@ const struct sessions_command_entry *const sessions_cmd_pane_entries[] = {
     &sessions_cmd_pane_last,          &sessions_cmd_pane_swap,      &sessions_cmd_pane_join,
     &sessions_cmd_pane_move,          &sessions_cmd_pane_break,     &sessions_cmd_pane_resize,
     &sessions_cmd_pane_respawn,       &sessions_cmd_pane_capture,   &sessions_cmd_pane_clear_history,
-    &sessions_cmd_pane_send_keys,     &sessions_cmd_pane_send_prefix, &sessions_cmd_pane_pipe,
+    &sessions_cmd_pane_send_keys,     &sessions_cmd_pane_send_prefix,
     &sessions_cmd_pane_copy_mode,     &sessions_cmd_pane_clock,     &sessions_cmd_pane_display,
     &sessions_cmd_pane_adopt,         &sessions_cmd_pane_export,
 };

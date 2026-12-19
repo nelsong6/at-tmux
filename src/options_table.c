@@ -182,14 +182,13 @@ static const char *const options_table_status_format_default[] = {
 const struct sessions_option_entry sessions_options_builtin[] = {
     {.name = "backspace", .kind = SESSIONS_OPTION_KEY, .scope = SESSIONS_SCOPE_SERVER, .default_num = 0177, .text = "The key to send for backspace."},
     {.name = "buffer-limit", .kind = SESSIONS_OPTION_NUMBER, .scope = SESSIONS_SCOPE_SERVER, .minimum = 1, .maximum = INT32_MAX, .default_num = 50, .text = "The maximum number of automatic buffers. When this is reached, the oldest buffer is deleted."},
-    {.name = "command-alias", .kind = SESSIONS_OPTION_STRING, .scope = SESSIONS_SCOPE_SERVER, .flags = SESSIONS_OPTION_IS_ARRAY, .default_str = "split-pane=pane split,splitp=pane split,server-info=message list -JT,info=message list -JT,choose-window=session choose -w,choose-session=session choose -s", .separator = ",", .text = "Array of command aliases. Each entry is an alias and a command separated by '='."},
+    {.name = "command-alias", .kind = SESSIONS_OPTION_STRING, .scope = SESSIONS_SCOPE_SERVER, .flags = SESSIONS_OPTION_IS_ARRAY, .default_str = "split-pane=pane split,splitp=pane split,server-info=message list -JT,info=message list -JT", .separator = ",", .text = "Array of command aliases. Each entry is an alias and a command separated by '='."},
     {.name = "command-alias-note", .kind = SESSIONS_OPTION_STRING, .scope = SESSIONS_SCOPE_SERVER, .flags = SESSIONS_OPTION_IS_ARRAY, .default_str = "", .separator = ",", .text = "Array of descriptions for command aliases. Each entry is an alias and its description separated by '='."},
     {.name = "command-alias-tags", .kind = SESSIONS_OPTION_STRING, .scope = SESSIONS_SCOPE_SERVER, .flags = SESSIONS_OPTION_IS_ARRAY, .default_str = "", .separator = ",", .text = "Array of tags for command aliases. Each entry is an alias and its space-separated tags separated by '='."},
     {.name = "codepoint-widths", .kind = SESSIONS_OPTION_STRING, .scope = SESSIONS_SCOPE_SERVER, .flags = SESSIONS_OPTION_IS_ARRAY, .default_str = "", .separator = ",", .text = "Array of override widths for Unicode codepoints."},
     {.name = "copy-command", .kind = SESSIONS_OPTION_STRING, .scope = SESSIONS_SCOPE_SERVER, .default_str = "", .text = "Shell command run when text is copied. If empty, no command is run."},
     {.name = "cursor-colour", .kind = SESSIONS_OPTION_COLOUR, .scope = SESSIONS_SCOPE_TAB_PANE, .default_num = -1, .text = "Colour of the cursor."},
     {.name = "cursor-style", .kind = SESSIONS_OPTION_CHOICE, .scope = SESSIONS_SCOPE_TAB_PANE, .choices = options_table_cursor_style, .choice_count = 7, .default_num = 0, .text = "Style of the cursor."},
-    {.name = "default-client-command", .kind = SESSIONS_OPTION_COMMAND, .scope = SESSIONS_SCOPE_SERVER, .default_str = "session new", .text = "Default command to run when tmux is run without a command."},
     {.name = "default-terminal", .kind = SESSIONS_OPTION_STRING, .scope = SESSIONS_SCOPE_SERVER, .default_str = "ix-256color", .text = "Default for the 'TERM' environment variable."},
     {.name = "editor", .kind = SESSIONS_OPTION_STRING, .scope = SESSIONS_SCOPE_SERVER, .default_str = OPTIONS_TABLE_PATH_VI, .text = "Editor run to edit files."},
     {.name = "escape-time", .kind = SESSIONS_OPTION_NUMBER, .scope = SESSIONS_SCOPE_SERVER, .minimum = 0, .maximum = INT32_MAX, .default_num = 10, .text = "Time to wait before assuming a key is Escape.", .unit = "milliseconds"},
@@ -401,7 +400,7 @@ const struct sessions_option_entry sessions_options_builtin[] = {
     {.name = "window-resized", .kind = SESSIONS_OPTION_COMMAND, .scope = SESSIONS_SCOPE_TAB, .flags = SESSIONS_OPTION_IS_ARRAY | SESSIONS_OPTION_IS_HOOK, .default_str = "", .separator = ""},
     {.name = "tab-unlinked", .kind = SESSIONS_OPTION_COMMAND, .scope = SESSIONS_SCOPE_SESSION, .flags = SESSIONS_OPTION_IS_ARRAY | SESSIONS_OPTION_IS_HOOK, .default_str = "", .separator = ""},
 };
-const size_t sessions_options_builtin_count = 220;
+const size_t sessions_options_builtin_count = 219;
 
 const struct sessions_option_name_pair sessions_options_other_names[] = {
     {"display-panes-color", "display-panes-colour"},

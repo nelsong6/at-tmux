@@ -47,6 +47,7 @@
 #include "sessions/tab.h"
 #include "sessions/tty.h"
 #include "sessions/ui.h"
+#include "sessions/world_shell.h"
 
 #include <stdckdint.h>
 
@@ -1707,23 +1708,31 @@ STATUS static enum status upgr_save_pane(struct sessions_core *core, struct sess
     return status_ok;
 }
 
-// The pane's words from the record, replacing what it had (query.c's pattern).
+// The pane's words from the record, replacing what it had (query.c's pattern): typed, its app then
+// the app's words. A build before this one sent ix.exe's path first: read once, it is dropped.
 static void upgr_set_words(struct sessions_pane *wp, const struct platform_buf_list *words) {
     for (size_t i = 0; i < wp->nwords; i++) {
         buf_drop(&wp->words[i]);
     }
-    if (words->len > wp->words_cap) {
+    size_t at = 0;
+    if (words->len >= 2) {
+        str first[] = {buf_str(&words->items[0]), buf_str(&words->items[1])};
+        at = sessions_words_app_at(first, 2);
+    }
+    size_t count = 0;
+    (void)ckd_sub(&count, words->len, at);
+    if (count > wp->words_cap) {
         if (wp->words_cap != 0) {
             ALLOC_DROP(wp->a, wp->words, wp->words_cap);
         }
-        wp->words = ALLOC(wp->a, struct buf, words->len);
-        wp->words_cap = words->len;
+        wp->words = ALLOC(wp->a, struct buf, count);
+        wp->words_cap = count;
     }
-    for (size_t i = 0; i < words->len; i++) {
+    for (size_t i = 0, k = at; k < words->len; i++, k++) {
         buf_init(&wp->words[i], wp->a);
-        buf_put(&wp->words[i], buf_str(&words->items[i]));
+        buf_put(&wp->words[i], buf_str(&words->items[k]));
     }
-    wp->nwords = words->len;
+    wp->nwords = count;
 }
 
 static void upgr_set_text(struct buf *b, bool *has, bool present, str value) {

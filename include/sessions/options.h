@@ -7,7 +7,7 @@
 //   the core and a place (the server, the global session or tab options, or a session's, tab's or
 //   pane's own) and walks pane, tab, global tab options; session, global session options; as
 //   options_create's parents were.
-// - A command option (a hook, `default-client-command`) holds typed actions, never command text
+// - A command option (a hook) holds typed actions, never command text
 //   (kb ordos-builtins-compiled-not-scripted); text is parsed once, where a person or a config
 //   file typed it.
 // - The batching of change reports (options_change_begin/end) and the hand-over's record of the

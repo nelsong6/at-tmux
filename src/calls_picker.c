@@ -99,12 +99,6 @@ static void picker_work(struct sessions_core *core, void *data) {
     size_t argc = argv.count;
     str *words = ALLOC(core->a, str, argc == 0 ? 1 : argc);
     for (size_t i = 0; i < argc; i++) words[i] = buf_str(&argv.words[i]);
-    // A role of the world is called by this build's file and its name: the menu is its name's.
-    struct buf file;
-    buf_init(&file, core->a);
-    sessions_shell_file(&file);
-    size_t role = argc > 1 && str_eq(words[0], buf_str(&file)) ? 1 : 0;
-    buf_drop(&file);
     struct buf cwd;
     buf_init(&cwd, core->a);
     uint32_t session = 0;
@@ -115,8 +109,8 @@ static void picker_work(struct sessions_core *core, void *data) {
     str dir = buf_str(&cwd);
     // Its size is of the pane, as picker open sizes it.
     struct sessions_menus_spec spec = {
-        .argv = &words[role],
-        .argc = argc - role,
+        .argv = words,
+        .argc = argc,
         .cwd = &dir,
         .rows = how->rows,
         .row_count = how->nrows,

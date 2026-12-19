@@ -3,7 +3,7 @@
 // one function with the pane's and tab's); the rest are chunks 15 and 16's.
 //
 // Each command reads its typed request into the C's arguments by name, then runs the C's body.
-// Not ported: pipe-pane (no caller outside sessions; it fails clearly, as run-shell and if-shell
+// Not ported: pipe-pane (no caller outside sessions; gone, as run-shell and if-shell
 // were dropped), choose-tree's `tab find`.
 #ifndef SESSIONS_COMMANDS_H
 #define SESSIONS_COMMANDS_H
@@ -382,7 +382,6 @@ extern const struct sessions_command_entry sessions_cmd_pane_capture;
 extern const struct sessions_command_entry sessions_cmd_pane_clear_history;
 extern const struct sessions_command_entry sessions_cmd_pane_send_keys;
 extern const struct sessions_command_entry sessions_cmd_pane_send_prefix;
-extern const struct sessions_command_entry sessions_cmd_pane_pipe;
 extern const struct sessions_command_entry sessions_cmd_pane_copy_mode;
 extern const struct sessions_command_entry sessions_cmd_pane_clock;
 extern const struct sessions_command_entry sessions_cmd_pane_display;
@@ -578,8 +577,8 @@ void sessions_menu_cmd_place(str x, str y, uint32_t sx, uint32_t sy, uint32_t w,
                              uint32_t *py);
 // A popup's close flags from -E, -EE, -k and -N; -1 keeps a popup being changed as it is.
 int32_t sessions_popup_cmd_close_flags(enum lang_popup_close close, bool any_key, bool clear, bool modify);
-// The words of the program a capability names: a path as it is, else the world's file with the
-// role first; then args. False for a capability that expands to nothing.
+// The app a capability names, typed: its name, then args (sessions_call_app_start's shape). False for
+// a capability that expands to nothing.
 bool sessions_commands_program_for_capability(const struct sessions_core *core, str capability,
                                               const struct lang_strs *args, struct sessions_words *out);
 // A border's lines from -b by the option's choices, the default with no -b; false (the item told
@@ -828,7 +827,6 @@ enum sessions_cmd_result sessions_commands_ix_access(struct sessions_core *core,
 
 extern const struct sessions_command_entry sessions_cmd_ix_end;
 extern const struct sessions_command_entry sessions_cmd_ix_access;
-extern const struct sessions_command_entry sessions_cmd_start_server;
 
 // --- sound (commands_sound.c) --------------------------------------------------------------------
 

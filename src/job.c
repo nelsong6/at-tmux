@@ -103,11 +103,6 @@ static void job_resident_menu_set_pane(struct sessions_core *core, uint32_t job,
     }
 }
 
-static uint32_t job_resident_menu_over(const struct sessions_core *core, uint32_t job) {
-    struct sessions_popup_provider *p = job_provider(core);
-    return p == nullptr ? 0 : p->over(core, p->self, job);
-}
-
 struct sessions_jobs *sessions_jobs_new(struct allocator *a) {
     struct sessions_jobs *j = ALLOC_ZEROED(a, struct sessions_jobs, 1);
     j->a = a;
@@ -205,16 +200,18 @@ static uint16_t job_u16(uint32_t v) {
     return v > UINT16_MAX ? UINT16_MAX : (uint16_t)v;
 }
 
-// A popup's world shell, an app of the world's, in a floating pane of its own sx by sy: a native
-// pane in no tab, started through the registry's app starter (ORD-856). Its pane into *pane.
-static bool job_floating_start(struct sessions_core *core, uint32_t id, const struct platform_spawn *spawn,
-                               uint32_t sx, uint32_t sy, uint32_t *pane, struct error *err) {
+// A popup's app (the world's shell or another of the world's, typed: words as a pane's), in a
+// floating pane of its own sx by sy: a native pane in no tab, started through the registry's app
+// starter (ORD-856). Its pane into *pane.
+static bool job_floating_start(struct sessions_core *core, uint32_t id, const str *words, size_t count, str cwd,
+                               const struct platform_env_var *env, size_t env_count, uint32_t sx, uint32_t sy,
+                               uint32_t *pane, struct error *err) {
     uint32_t p = sessions_pane_create(core, SESSIONS_PANE_NO_TAB, sx, sy, 0);
     struct sessions_pane *wp = sessions_core_pane(core, p);
     wp->native = true;
     wp->floating = true;
     wp->floating_job = id;
-    if (sessions_native_start(core, p, spawn, err) != status_ok) {
+    if (sessions_spawn_app_start(core, p, words, count, cwd, env, env_count, err) != status_ok) {
         sessions_pane_destroy(core, p);
         return false;
     }
@@ -264,42 +261,30 @@ bool sessions_job_run(struct sessions_core *core, const struct sessions_job_run 
         buf_drop(&link);
     }
 
-    // A command line runs in the world's shell (ORD-109); words are a role call as a pane's.
-    struct sessions_words words;
+    // A command line runs in the world's shell (ORD-109): shell -c <line>; words are the app's, typed,
+    // as a pane's.
+    struct sessions_words words = {0};
     if (r->cmd != nullptr) {
         sessions_shell_line_words(a, *r->cmd, &words);
-    } else {
-        sessions_spawn_program_words(core, r->argv, r->argc, &words);
     }
-    size_t nargs = words.count > 2 ? words.count - 2 : 0;
-    str *args = nargs == 0 ? nullptr : ALLOC(a, str, nargs);
-    for (size_t i = 0; i < nargs; i++) {
-        args[i] = buf_str(&words.words[i + 2]);
+    size_t count = r->cmd != nullptr ? words.count : r->argc;
+    str *list = count == 0 ? nullptr : ALLOC(a, str, count);
+    for (size_t i = 0; i < count; i++) {
+        list[i] = r->cmd != nullptr ? buf_str(&words.words[i]) : r->argv[i];
     }
     struct platform_env_var *vars;
     size_t nvars;
     sessions_environment_for_program(env, a, &vars, &nvars);
-    struct platform_spawn spawn = {
-        .run = platform_run_role,
-        .role = words.count > 1 ? buf_str(&words.words[1]) : STR(""),
-        .args = args,
-        .arg_count = nargs,
-        .cwd = cwd,
-        .env = vars,
-        .env_count = nvars,
-        .hidden = true,
-    };
 
     uint32_t id = job_next_id(core);
     struct error err;
     bool ok;
-    // A popup's program, the world's shell or a world app (its words are one or the other), is an app
-    // of the world's in a floating pane, never the world's file on a terminal (kb
-    // c-world-native-panes-now).
+    // A popup's program, the world's shell or a world app, is an app of the world's in a floating
+    // pane, never the world's file on a terminal (kb c-world-native-panes-now).
     bool floating = (r->flags & SESSIONS_JOB_PTY) != 0;
     uint32_t pane = 0;
     if (floating) {
-        ok = job_floating_start(core, id, &spawn, r->sx, r->sy, &pane, &err);
+        ok = job_floating_start(core, id, list, count, cwd, vars, nvars, r->sx, r->sy, &pane, &err);
     } else {
         // A job whose output is read into the loop: nothing ported asks for one (pipe-pane, run-shell
         // and if-shell aren't ported), and the world gives a role no stdin a job could write. Nor
@@ -311,8 +296,8 @@ bool sessions_job_run(struct sessions_core *core, const struct sessions_job_run 
     if (vars != nullptr) {
         ALLOC_DROP(a, vars, nvars);
     }
-    if (args != nullptr) {
-        ALLOC_DROP(a, args, nargs);
+    if (list != nullptr) {
+        ALLOC_DROP(a, list, count);
     }
     sessions_words_drop(&words);
     sessions_environment_free(a, env);
@@ -490,15 +475,12 @@ bool sessions_job_floating_release(struct sessions_core *core, uint32_t id, uint
     return true;
 }
 
-bool sessions_job_transfer(struct sessions_core *core, uint32_t id, bool *has_pid, uint32_t *pid, struct buf *tty,
-                           struct platform_pty **pty) {
+bool sessions_job_transfer(struct sessions_core *core, uint32_t id, struct buf *tty, struct platform_pty **pty) {
     struct sessions_job *job = job_take(core, id);
     if (job == nullptr) {
         return false;
     }
     sessions_log_debug("transfer job %u: %.*s", id, (int)job->cmd.len, job->cmd.ptr);
-    *has_pid = job->has_pid;
-    *pid = job->pid;
     buf_put(tty, buf_str(&job->tty));
     *pty = job->pty;
     job->pty = nullptr;
@@ -567,7 +549,7 @@ void sessions_job_output(struct sessions_core *core, uint32_t id, const str *dat
         job_call(core, id, true);
         return;
     }
-    sessions_log_debug("job error %u: %.*s, pid %u", id, (int)job->cmd.len, job->cmd.ptr, job->pid);
+    sessions_log_debug("job error %u: %.*s", id, (int)job->cmd.len, job->cmd.ptr);
     if (job->state == SESSIONS_JOB_DEAD) {
         job_call(core, id, false);
         sessions_job_free(core, id);
@@ -614,36 +596,6 @@ void sessions_job_take_input(struct sessions_core *core, uint32_t id, struct buf
     buf_clear(&job->input);
 }
 
-bool sessions_job_died(struct sessions_core *core, uint32_t pid, struct platform_exit_status status) {
-    struct sessions_jobs *j = core->objects->jobs;
-    struct sessions_job *job = nullptr;
-    for (size_t i = 0; i < j->order.len; i++) {
-        struct sessions_job *candidate = sessions_job_get(core, j->order.items[i]);
-        if (candidate->has_pid && candidate->pid == pid) {
-            job = candidate;
-            break;
-        }
-    }
-    if (job == nullptr) {
-        return false;
-    }
-    uint32_t id = job->id;
-    sessions_log_debug("job died %u: %.*s, pid %u", id, (int)job->cmd.len, job->cmd.ptr, pid);
-    job->has_status = true;
-    job->status = status;
-    if (job->pty != nullptr) {
-        platform_pty_hangup(job->pty);
-    }
-    if (job->state == SESSIONS_JOB_CLOSED) {
-        job_call(core, id, false);
-        sessions_job_free(core, id);
-    } else {
-        job->has_pid = false;
-        job->state = SESSIONS_JOB_DEAD;
-    }
-    return true;
-}
-
 void sessions_job_set_pane(struct sessions_core *core, uint32_t id, uint32_t id_plus_one) {
     struct sessions_job *job = sessions_job_get(core, id);
     if (job == nullptr) {
@@ -653,41 +605,6 @@ void sessions_job_set_pane(struct sessions_core *core, uint32_t id, uint32_t id_
     if (job->has_menu && !job->menu_ended) {
         job_resident_menu_set_pane(core, id, id_plus_one);
     }
-}
-
-bool sessions_job_has_pid(const struct sessions_core *core, const uint32_t *pids, size_t count, uint32_t *over) {
-    const struct sessions_jobs *j = core->objects->jobs;
-    for (size_t i = 0; i < j->order.len; i++) {
-        const struct sessions_job *job = sessions_job_get(core, j->order.items[i]);
-        if (!job->has_pid || job->state != SESSIONS_JOB_RUNNING) {
-            continue;
-        }
-        bool listed = false;
-        for (size_t k = 0; k < count; k++) {
-            if (pids[k] == job->pid) {
-                listed = true;
-                break;
-            }
-        }
-        if (!listed) {
-            continue;
-        }
-        *over = job->over_pane;
-        if (*over == 0) {
-            *over = job_resident_menu_over(core, job->id);
-        }
-        return true;
-    }
-    return false;
-}
-
-bool sessions_job_pid(const struct sessions_core *core, uint32_t id, uint32_t *pid) {
-    const struct sessions_job *job = sessions_job_get(core, id);
-    if (job == nullptr || !job->has_pid) {
-        return false;
-    }
-    *pid = job->pid;
-    return true;
 }
 
 bool sessions_job_status(const struct sessions_core *core, uint32_t id, struct platform_exit_status *status) {
@@ -804,8 +721,7 @@ void sessions_job_summary(const struct sessions_core *core, bool blank, struct b
         struct buf *line = &(*lines)[at];
         at++;
         buf_init(line, core->a);
-        buf_format(line, "Job %zu: %.*s [fd=%d, pid=%lld, status=%d]", i, (int)job->cmd.len, job->cmd.ptr, fd,
-                   job->has_pid ? (long long)job->pid : -1LL, status);
+        buf_format(line, "Job %zu: %.*s [fd=%d, status=%d]", i, (int)job->cmd.len, job->cmd.ptr, fd, status);
     }
 }
 

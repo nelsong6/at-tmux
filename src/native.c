@@ -340,17 +340,47 @@ static void native_running(struct sessions_pane *p) {
     p->base.mode &= ~VT_MODE_CURSOR;
 }
 
-// The app the registry's starter knows the words' role as, started in pane: not_one when it knows
-// none (or there is no starter, as in a test's core).
-static enum sessions_app_start native_app_start(struct sessions_core *core, uint32_t pane,
-                                                const struct platform_spawn *spawn, struct error *err) {
+enum status sessions_native_start_app(struct sessions_core *core, const struct sessions_app_starting *how, bool *known,
+                                      struct error *err) {
+    *known = true;
     const struct sessions_app_starter *starter = &core->registry->app_starter;
-    if (starter->start_in == nullptr || spawn->run != platform_run_role || spawn->role.len == 0) {
-        return sessions_app_not_one;
-    }
+    enum sessions_app_start r = sessions_app_not_one;
     uint64_t instance = 0;
+    if (starter->start_in != nullptr && how->app.len != 0) {
+        r = starter->start_in(core, starter->ctx, how, &instance, err);
+    }
+    if (r == sessions_app_started) {
+        struct sessions_pane *p = sessions_core_pane(core, how->pane);
+        p->has_pid = false;
+        p->pid = 0;
+        p->native_app = true;
+        p->native_instance = instance;
+        native_running(p);
+        sessions_log_debug("native: %%%u runs app instance %llu", how->pane, (unsigned long long)instance);
+        return status_ok;
+    }
+    if (r == sessions_app_failed) {
+        return status_failed;
+    }
+    // A pane runs a world app, Claude Code or the world's shell, nothing else (kb
+    // c-world-strangers-enforced (1), ORD-827): words that aren't an app get no native pane.
+    *known = false;
+    struct buf words;
+    buf_init(&words, core->a);
+    buf_put(&words, how->app);
+    for (size_t i = 0; i < how->count; i++) {
+        buf_put(&words, STR(" "));
+        buf_put(&words, how->args[i]);
+    }
+    error_set(err, "%.*s isn't a world app; run it from the shell", (int)words.len, words.ptr);
+    buf_drop(&words);
+    return status_failed;
+}
+
+enum status sessions_native_start(struct sessions_core *core, uint32_t pane, const struct platform_spawn *spawn,
+                                  struct error *err) {
     struct sessions_app_starting how = {
-        .app = spawn->role,
+        .app = spawn->run == platform_run_role ? spawn->role : STR(""),
         .count = spawn->arg_count,
         .args = spawn->args,
         .pane = pane,
@@ -358,37 +388,8 @@ static enum sessions_app_start native_app_start(struct sessions_core *core, uint
         .env_count = spawn->env_count,
         .env = spawn->env,
     };
-    enum sessions_app_start r = starter->start_in(core, starter->ctx, &how, &instance, err);
-    if (r == sessions_app_started) {
-        struct sessions_pane *p = sessions_core_pane(core, pane);
-        p->has_pid = false;
-        p->pid = 0;
-        p->native_app = true;
-        p->native_instance = instance;
-        native_running(p);
-        sessions_log_debug("native: %%%u runs app instance %llu", pane, (unsigned long long)instance);
-    }
-    return r;
-}
-
-enum status sessions_native_start(struct sessions_core *core, uint32_t pane, const struct platform_spawn *spawn,
-                                  struct error *err) {
-    enum sessions_app_start app = native_app_start(core, pane, spawn, err);
-    if (app != sessions_app_not_one) {
-        return app == sessions_app_started ? status_ok : status_failed;
-    }
-    // A pane runs a world app, Claude Code or the world's shell, nothing else (kb
-    // c-world-strangers-enforced (1), ORD-827): words that aren't an app get no native pane.
-    struct buf words;
-    buf_init(&words, core->a);
-    buf_put(&words, spawn->run == platform_run_role ? spawn->role : spawn->outsider);
-    for (size_t i = 0; i < spawn->arg_count; i++) {
-        buf_put(&words, STR(" "));
-        buf_put(&words, spawn->args[i]);
-    }
-    error_set(err, "%.*s isn't a world app; run it from the shell", (int)words.len, words.ptr);
-    buf_drop(&words);
-    return status_failed;
+    bool known;
+    return sessions_native_start_app(core, &how, &known, err);
 }
 
 void sessions_native_hold(struct sessions_core *core, uint32_t pane, uint64_t instance) {

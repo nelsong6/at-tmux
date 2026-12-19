@@ -327,8 +327,12 @@ static bool tab_cmd_marked(const struct sessions_core *core, uint32_t t) {
 }
 
 // cmd_new_window_runs: is the tab an app's window with no mark: one pane, started as this same
-// command (the program by its name wherever it was found, then the same arguments)?
+// command (the app by its name, then the same words)?
 static bool tab_cmd_runs(const struct sessions_core *core, uint32_t t, const str *argv, size_t argc) {
+    // Words in today's command-line form (ix.exe's path first) are read as the pane holds them: typed.
+    size_t at = sessions_words_app_at(argv, argc);
+    argv = &argv[at];
+    argc -= at;
     const struct sessions_tab *w = sessions_core_tab(core, t);
     if (w == nullptr || w->panes.len != 1) {
         return false;

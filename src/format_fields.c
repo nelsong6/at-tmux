@@ -1280,16 +1280,10 @@ static void fields_pane_current_command(const struct sessions_format_tree *ft, s
         buf_clear(&cmd);
     }
     if (cmd.len == 0) {
-        struct buf world;
-        buf_init(&world, ft->core->a);
-        sessions_shell_file(&world);
-        if (p->nwords > 1 && str_eq(buf_str(&p->words[0]), buf_str(&world))) {
-            // An app of the world's: its name, not the file they all run from.
-            buf_put(&cmd, buf_str(&p->words[1]));
-        } else {
-            fields_words(ft->core->a, p, &cmd);
+        if (p->nwords != 0) {
+            // The pane's app, by its name.
+            buf_put(&cmd, buf_str(&p->words[0]));
         }
-        buf_drop(&world);
         if (cmd.len == 0) {
             buf_put(&cmd, buf_str(&p->shell));
         }

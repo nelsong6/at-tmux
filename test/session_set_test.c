@@ -142,12 +142,7 @@ TEST(agents_resume_by_their_ids) {
     struct allocator *a = alloc_heap();
     struct lang_program *p = sessions_set_resume_program(a, STR("abc"));
     const char *const claude[] = {"fzt-automate", "resume-claude", "abc"};
-    argv_tail_is(p, 1, claude, 3);
-    struct buf world;
-    buf_init(&world, a);
-    platform_world_file(&world);
-    CHECK_STR_EQ(p->argv.items[0], buf_str(&world));
-    buf_drop(&world);
+    argv_tail_is(p, 0, claude, 3);
     lang_free(a, &lang_program_desc, p);
     p = sessions_set_resume_program(a, STR("codex:xyz"));
     const char *const codex[] = {"--no-daemon", "resume", "xyz"};
@@ -165,6 +160,16 @@ TEST(agents_resume_by_their_ids) {
     const char *const vim[] = {"vim", "a b"};
     argv_tail_is(p, 0, vim, 2);
     CHECK(rerun);
+    lang_free(a, &lang_program_desc, p);
+    // A line today's build saved: ix.exe's token first, then the app; read once, the token goes.
+    p = sessions_set_pane_program(a, STR("/w"), STR(""), STR("ix work-items 'SES-1'"), &rerun);
+    const char *const typed[] = {"work-items", "SES-1"};
+    argv_tail_is(p, 0, typed, 2);
+    CHECK(rerun);
+    lang_free(a, &lang_program_desc, p);
+    p = sessions_set_pane_program(a, STR("/w"), STR(""), STR("ix shell -c 'vim a'"), &rerun);
+    const char *const line[] = {"shell", "-c", "vim a"};
+    argv_tail_is(p, 0, line, 3);
     lang_free(a, &lang_program_desc, p);
     p = sessions_set_pane_program(a, STR("/w"), STR(""), STR(""), &rerun);
     CHECK_EQ(p->argv.len, 0);

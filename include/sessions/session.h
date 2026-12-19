@@ -194,6 +194,17 @@ struct sessions_session_new_how {
 };
 STATUS enum status sessions_session_new(struct sessions_core *core, const struct sessions_session_new_how *how,
                                         uint32_t *session, struct error *err);
+// Client client attaches to a session, by a call (kb ix-is-functions-commands-only-in-the-shell): the one
+// named name, made for it first when create and there is none (empty with create: a new one, the next free
+// name); empty without create: the best one there is. What `session new [-A -s name]` and `session attach
+// [-t name]` did when a window's attach or a command client with no request built them as commands. Failed
+// with why (no such session, no sessions, its terminal won't open).
+struct sessions_session_attach_how {
+    str name;
+    bool create;
+};
+STATUS enum status sessions_session_attach_client(struct sessions_core *core, uint32_t client,
+                                                  const struct sessions_session_attach_how *how, struct error *err);
 // The system session made whole, its windows each a tab of it (the registry's system_session):
 // nothing when it is there. Failed with why, and when the world has none.
 STATUS enum status sessions_session_system(struct sessions_core *core, struct error *err);

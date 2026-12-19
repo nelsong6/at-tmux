@@ -1130,7 +1130,7 @@ static bool cli_command_payload(const struct sessions_start_options *o, uint64_t
         requests[i] = parsed.items[i].request;
         enum lang_request_request_case k = requests[i]->request_case;
         if (k == lang_request_is_session_new || k == lang_request_is_session_attach ||
-            k == lang_request_is_start_server || k == lang_request_is_key_list) {
+            k == lang_request_is_key_list) {
             *flags |= SESSIONS_CLIENT_STARTSERVER;
         }
     }
@@ -1206,7 +1206,7 @@ int32_t sessions_cli_main(struct sessions_start_options *o, str path) {
     if (o->has_shell_command || o->words.len == 0) {
         flags |= SESSIONS_CLIENT_STARTSERVER;
         if (!o->has_shell_command) {
-            // No command: the server runs default-client-command.
+            // No command: the server gives the client a new session (dispatch.c's dispatch_new_session).
             sessions_dispatch_encode_command(nullptr, 0, &payload);
             has_payload = true;
         }

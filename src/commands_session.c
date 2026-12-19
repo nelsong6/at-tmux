@@ -135,6 +135,9 @@ struct session_cmd_attach {
     str flags;
 };
 
+static bool session_attach_found(struct sessions_core *core, uint32_t c, uint32_t s, const struct sessions_found *target,
+                                 const struct session_cmd_attach *how, bool repeating, struct error *err);
+
 // Attaches the item's client to the session (or pane) target text names (cmd_attach_session).
 static enum sessions_cmd_result session_cmd_attach_to(struct sessions_core *core, struct sessions_item *item,
                                                       const str *tflag, const struct session_cmd_attach *how) {
@@ -177,15 +180,27 @@ static enum sessions_cmd_result session_cmd_attach_to(struct sessions_core *core
         }
     }
 
+    if (!session_attach_found(core, c, s, &target, how, sessions_commands_repeating(item), &err)) {
+        sessions_item_error(item, error_text(&err));
+        return SESSIONS_CMD_ERROR;
+    }
+    return SESSIONS_CMD_NORMAL;
+}
+
+// Client c attaches to session s, found as target (its tab and pane, for -c's format): its work
+// once the session is known, for a command and a call alike (cmd_attach_session's end). False with
+// why when its terminal won't open.
+static bool session_attach_found(struct sessions_core *core, uint32_t c, uint32_t s, const struct sessions_found *target,
+                                 const struct session_cmd_attach *how, bool repeating, struct error *err) {
     if (how->has_cwd) {
         struct sessions_format_context ctx = {.has_client = true,
                                               .client = c,
                                               .has_session = true,
                                               .session = s,
-                                              .has_tab = target.has_tab,
-                                              .tab = target.tab,
-                                              .has_pane = target.has_pane,
-                                              .pane = target.pane};
+                                              .has_tab = target->has_tab,
+                                              .tab = target->tab,
+                                              .has_pane = target->has_pane,
+                                              .pane = target->pane};
         struct buf cwd;
         buf_init(&cwd, core->a);
         sessions_format_expand(core, &ctx, how->cwd, &cwd);
@@ -201,7 +216,7 @@ static enum sessions_cmd_result session_cmd_attach_to(struct sessions_core *core
     }
     struct sessions_client *client = sessions_core_client(core, c);
     if (client == nullptr) {
-        return SESSIONS_CMD_NORMAL;
+        return true;
     }
     if (how->read_only) {
         client->flags |= SESSIONS_CLIENT_READONLY | SESSIONS_CLIENT_IGNORESIZE;
@@ -210,9 +225,10 @@ static enum sessions_cmd_result session_cmd_attach_to(struct sessions_core *core
     client->last_session = client->session;
     bool was_attached = client->has_session;
 
-    if (!was_attached && sessions_client_open(core, c, &err) != status_ok) {
-        sessions_item_errorf(item, "open terminal failed: %.*s", (int)error_text(&err).len, error_text(&err).ptr);
-        return SESSIONS_CMD_ERROR;
+    struct error why;
+    if (!was_attached && sessions_client_open(core, c, &why) != status_ok) {
+        error_set(err, "open terminal failed: %.*s", (int)error_text(&why).len, error_text(&why).ptr);
+        return false;
     }
     if (how->detach_others || how->hangup_others) {
         struct sessions_id_list others = {0};
@@ -230,7 +246,7 @@ static enum sessions_cmd_result session_cmd_attach_to(struct sessions_core *core
     }
     sessions_client_set_session(core, c, &s);
     if (was_attached) {
-        if (!sessions_commands_repeating(item)) {
+        if (!repeating) {
             sessions_client_set_key_table(core, c, nullptr);
         }
     } else {
@@ -247,7 +263,7 @@ static enum sessions_cmd_result session_cmd_attach_to(struct sessions_core *core
         sessions_key_bindings_client_attached(core, c);
     }
 
-    return SESSIONS_CMD_NORMAL;
+    return true;
 }
 
 // What session new decided before making the session.
@@ -693,6 +709,91 @@ STATUS enum status sessions_session_new(struct sessions_core *core, const struct
     }
     session_cmd_new_drop(&n);
     return st;
+}
+
+// A new session for client c, named name (empty: the next free name), which c goes to (session new
+// for a client with no request, by a call); its id into *out. False with why.
+static bool session_new_for_client(struct sessions_core *core, uint32_t c, str name, uint32_t *out,
+                                   struct error *err) {
+    struct lang_session_new r = {.has_name = name.len != 0, .name = name};
+    struct session_cmd_new n = {.r = &r, .has_c = true, .c = c};
+    buf_init(&n.newname, core->a);
+    buf_init(&n.group, core->a);
+    buf_init(&n.sg, core->a);
+    buf_init(&n.prefix, core->a);
+    buf_init(&n.cwd, core->a);
+    bool ok = false;
+    if (name.len != 0 && !(n.has_newname = sessions_session_check_name(name, &n.newname))) {
+        error_set(err, "invalid session: %.*s", (int)name.len, name.ptr);
+        goto done;
+    }
+    // Detached for a tool's client, which has no screen.
+    bool detached = session_cmd_is_tool(core, c);
+    const struct sessions_client *cl = sessions_core_client(core, c);
+    bool already_attached = cl != nullptr && cl->has_session;
+    sessions_client_cwd(core, &c, nullptr, &n.cwd);
+    if (!detached && !already_attached) {
+        if (sessions_client_check_nested(core, c)) {
+            error_set(err, SESSION_CMD_NESTED);
+            goto done;
+        }
+        struct error why;
+        if (sessions_client_open(core, c, &why) != status_ok) {
+            error_set(err, "open terminal failed: %.*s", (int)error_text(&why).len, error_text(&why).ptr);
+            goto done;
+        }
+    }
+    if (!session_cmd_new_make(core, &c, nullptr, &n, detached, out, err)) {
+        goto done;
+    }
+    if (!detached) {
+        session_cmd_new_take(core, false, &n, already_attached, *out);
+        struct sessions_client *client = sessions_core_client(core, c);
+        if (client != nullptr) {
+            client->flags |= SESSIONS_CLIENT_ATTACHED;
+        }
+    }
+    ok = true;
+done:
+    session_cmd_new_drop(&n);
+    return ok;
+}
+
+enum status sessions_session_attach_client(struct sessions_core *core, uint32_t client,
+                                           const struct sessions_session_attach_how *how, struct error *err) {
+    if (sessions_core_client(core, client) == nullptr) {
+        error_set(err, "no client %u", client);
+        return status_failed;
+    }
+    uint32_t s = 0;
+    bool there = how->name.len != 0 ? sessions_session_find(core, how->name, &s) : false;
+    if (how->create && !there) {
+        return session_new_for_client(core, client, how->name, &s, err) ? status_ok : status_failed;
+    }
+    if (vt_map_count(&core->sessions) == 0) {
+        error_set(err, "no sessions");
+        return status_failed;
+    }
+    struct sessions_found target = {0};
+    if (there) {
+        sessions_find_from_session(core, s, &target);
+    } else if (how->name.len != 0) {
+        error_set(err, "can't find session: %.*s", (int)how->name.len, how->name.ptr);
+        return status_failed;
+    } else {
+        sessions_find_from_nothing(core, &target);
+        if (!target.has_session) {
+            error_set(err, "no sessions");
+            return status_failed;
+        }
+        s = target.session;
+    }
+    if (sessions_client_check_nested(core, client)) {
+        error_set(err, SESSION_CMD_NESTED);
+        return status_failed;
+    }
+    struct session_cmd_attach attach = {0};
+    return session_attach_found(core, client, s, &target, &attach, false, err) ? status_ok : status_failed;
 }
 
 // --- session attach -----------------------------------------------------------------------------------

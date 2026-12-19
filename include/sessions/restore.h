@@ -202,12 +202,12 @@ void sessions_set_prune(str archive);
 void sessions_set_program_name(str path, struct buf *out);
 // ss_line_program: the program a command line starts: its first word, without quotes or path.
 void sessions_set_line_program(str line, struct buf *out);
-// What resumes an agent's session by its saved ID (Claude's through the world's own fzt-automate
-// role, Codex's as codex:<id> through codex), as a new program from a; nullptr for no ID.
+// What resumes an agent's session by its saved ID, typed: the app, then its words (Claude's through the
+// world's fzt-automate, Codex's as codex:<id> through codex), as a new program from a; nullptr for no ID.
 struct lang_program *sessions_set_resume_program(struct allocator *a, str id);
 // ss_add_program: a pane's program in folder, as a new program from a: its agent resumed, else its
-// start command rerun (one word goes to the shell), else the shell. *rerun says whether it reruns
-// a start command.
+// start command rerun (its app and words; ix.exe's token an older build wrote first is dropped), else
+// the shell. *rerun says whether it reruns a start command.
 struct lang_program *sessions_set_pane_program(struct allocator *a, str folder, str id, str start, bool *rerun);
 // ss_add_marks and ss_add_effect: a tab's saved marks (name=value lines) and effect as options.
 void sessions_set_tab_options(struct allocator *a, str marks, str effect, struct lang_pairs *out);

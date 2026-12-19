@@ -1,9 +1,9 @@
-// pane: capture, clear-history, send-keys, send-prefix, pipe, copy-mode, clock, display, adopt,
+// pane: capture, clear-history, send-keys, send-prefix, copy-mode, clock, display, adopt,
 // export. The rest of the pane commands are commands_pane.c's.
 //
 // Stated differences from the C (nothing reads them):
-// - `pane pipe` is not ported: it fails, saying so. It has no caller outside sessions, and -O
-//   has been broken in at-tmux since TMUX-13 with nobody needing it (ORD-385, ORD-253).
+// - `pane pipe` is gone: it only ever failed ('isn't ported'), had no caller, and -O had been broken
+//   in at-tmux since TMUX-13 with nobody needing it (ORD-385, ORD-253).
 // - display-panes' template is a typed action: `handler <name>` runs a compiled handler, anything
 //   else `pane select` (a built-in never sends command text).
 // - display-panes clips a pane whose end is out of view to what is left of the view (the C took
@@ -15,7 +15,7 @@
 // Copyright (c) 2009 Jonathan Alvarado <radobobo@users.sourceforge.net>
 // From tmux's cmd-send-keys.c:
 // Copyright (c) 2008 Nicholas Marriott <nicholas.marriott@gmail.com>
-// From tmux's cmd-pipe-pane.c and cmd-display-panes.c:
+// From tmux's cmd-display-panes.c:
 // Copyright (c) 2009 Nicholas Marriott <nicholas.marriott@gmail.com>
 // From tmux's cmd-copy-mode.c:
 // Copyright (c) 2007 Nicholas Marriott <nicholas.marriott@gmail.com>
@@ -649,22 +649,6 @@ static enum sessions_cmd_result pane_io_send_keys(struct sessions_core *core, st
         return SESSIONS_CMD_ERROR;
     }
     return pane_io_send_keys_with(core, item, r, &at);
-}
-
-// --- pane pipe --------------------------------------------------------------------------------------------
-
-static enum sessions_cmd_result pane_io_pipe(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_pane_pipe *r = lang_request_get_pane_pipe(item->request);
-    if (r == nullptr) {
-        sessions_item_error(item, STR("not a PanePipe request"));
-        return SESSIONS_CMD_ERROR;
-    }
-    struct sessions_at at;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_PANE, &at)) {
-        return SESSIONS_CMD_ERROR;
-    }
-    sessions_item_error(item, STR("pane pipe isn't ported"));
-    return SESSIONS_CMD_ERROR;
 }
 
 // --- pane copy-mode, clock ----------------------------------------------------------------------------
@@ -1376,18 +1360,6 @@ const struct sessions_command_entry sessions_cmd_pane_send_prefix = {
     .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .exec = pane_io_send_keys,
-};
-
-const struct sessions_command_entry sessions_cmd_pane_pipe = {
-    .piece = "sessions",
-    .noun = "pane",
-    .verb = "pipe",
-    .old_name = "pipe-pane",
-    .alias = "pipep",
-    .usage = "[-IOo] [-t target-pane] [shell-command]",
-    .target = SESSIONS_TARGET_PANE,
-    .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = pane_io_pipe,
 };
 
 const struct sessions_command_entry sessions_cmd_pane_copy_mode = {

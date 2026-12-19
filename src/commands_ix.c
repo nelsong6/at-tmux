@@ -1,7 +1,5 @@
-// ix: end, access; the noun is shared (other pieces add verbs). start-server
-// (cmd_start_server_entry) does nothing on the server: the command role starts a server for it
-// when it finds none, and it answers once there is one (`-N start-server` asks whether a server is
-// up).
+// ix: end, access; the noun is shared (other pieces add verbs). start-server, which did nothing on
+// the server, is gone.
 //
 // From tmux's cmd-kill-server.c:
 // Copyright (c) 2007 Nicholas Marriott <nicholas.marriott@gmail.com>
@@ -142,13 +140,6 @@ static enum sessions_cmd_result ix_cmd_access(struct sessions_core *core, struct
     return sessions_commands_ix_access(core, item, r);
 }
 
-// cmd_start_server_entry: the server is up; nothing more to do.
-static enum sessions_cmd_result ix_cmd_start(struct sessions_core *core, struct sessions_item *item) {
-    (void)core;
-    (void)item;
-    return SESSIONS_CMD_NORMAL;
-}
-
 const struct sessions_command_entry sessions_cmd_ix_end = {
     .piece = "sessions",
     .noun = "ix",
@@ -171,13 +162,3 @@ const struct sessions_command_entry sessions_cmd_ix_access = {
     .exec = ix_cmd_access,
 };
 
-const struct sessions_command_entry sessions_cmd_start_server = {
-    .piece = "sessions",
-    .noun = "start-server",
-    .verb = "",
-    .alias = "start",
-    .usage = "",
-    .target = SESSIONS_TARGET_NONE,
-    .flags = SESSIONS_COMMAND_START_SERVER,
-    .exec = ix_cmd_start,
-};

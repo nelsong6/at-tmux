@@ -7,7 +7,7 @@ This is tmux's core, ported to C for the ix world (README.md, ORD-253).
   - tmux's C (`git show 08956053^:<file>.c`) is a reference for idioms only.
   - Differences are listed on the chunk's work package, not chased.
 - **Copyright:** each C file opens with the copyright lines of the tmux files it descends from, then `ISC licence: see COPYING.`
-- **No stranger gets in** (kb c-world-strangers-enforced). The OS is reached only through ix/platform. The world's shell is started by its role call (`SESSIONS_SHELL_ROLE`, ORD-109). A new way to reach outside is a decision, brought to Nelson through the hub.
+- **No stranger gets in** (kb c-world-strangers-enforced). The OS is reached only through ix/platform. The world's shell is an app called by its name (`SESSIONS_SHELL_ROLE`, ORD-109); a pane holds its app typed, never ix.exe's path. A new way to reach outside is a decision, brought to Nelson through the hub.
 - **The house rules** (kb c-world-zones-and-rules, c-world-errors-and-faults, c-world-memory-model):
   - every allocation goes through ix/base's allocator
   - a failing call returns `STATUS enum status` with a `struct error`

@@ -10,6 +10,7 @@
 
 #include "base.h"
 
+#include "platform.h"
 #include "sessions/layout.h"
 #include "sessions/world_shell.h"
 
@@ -68,12 +69,15 @@ STATUS enum status sessions_spawn_relaunch(struct sessions_core *core, struct se
 STATUS enum status sessions_spawn_keep_alive_window(struct sessions_core *core, uint32_t session, str name,
                                                     uint32_t *idx, struct error *err);
 
-// The words a program starts from, as a role call: the world's file, the role, its arguments. None
-// is the world's shell; one word a role's words (the registry's pane_line) or the line in the
-// world's shell; several the world's own when its file is first, else their line in the world's
-// shell.
-void sessions_spawn_program_words(const struct sessions_core *core, const str *words, size_t count,
-                                  struct sessions_words *out);
+// Starts a pane's app in native pane pane, typed (kb ix-names-concepts-not-words): words are the
+// app's name, then its own words, as sessions_call_app_start's (a build before this one's ix.exe
+// path before the app is dropped); none is the world's shell. Words that name no app of the world's
+// are a line a person gave (a typed `tab new "<line>"`, default-command) or an outside program's, run
+// by the world's shell: shell -c <line>.
+// In folder cwd with env; failed with why.
+STATUS enum status sessions_spawn_app_start(struct sessions_core *core, uint32_t pane, const str *words, size_t count,
+                                            str cwd, const struct platform_env_var *env, size_t env_count,
+                                            struct error *err);
 // The folder a program starts in, appended to out: its own (nullptr: "."), else home, else the root
 // on Unix (as Unix's chdir fallbacks, and Windows' GetFileAttributes check).
 void sessions_spawn_start_folder(const str *cwd, struct buf *out);
