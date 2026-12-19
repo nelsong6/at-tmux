@@ -1,6 +1,6 @@
 // More of what an app asks of the core as calls (calls_pane.h): a pane's hook that calls a function, a pane's captured
-// lines, a sound for a pane, and a wait on a channel. As calls.c: arguments and results in a struct on the asking
-// thread's stack, the work on the core's thread, nothing waited for there.
+// lines, a sound for a pane, and a channel that tells a ready (and a wait on one). As calls.c: arguments and results
+// in a struct on the asking thread's stack, the work on the core's thread, nothing waited for there.
 #include "sessions/calls_pane.h"
 
 #include "sessions/answer.h"
@@ -197,70 +197,108 @@ enum status sessions_call_sound(struct sessions_door_line *line, bool has_pane, 
     return pane_run(line, sound_work, &c, err);
 }
 
-// --- A wait on a channel
+// --- A channel that tells a ready, and a wait on one
 
-// Each wait's token, apart from requests' tickets (small numbers): the top bit set.
+// Each tell's token, apart from requests' tickets (small numbers): the top bit set.
 static _Atomic uint64_t channel_next = 1;
+
+// What a tell has heard, set on the core's thread once.
+enum channel_heard : uint8_t {
+    CHANNEL_TELL_WAITING,
+    CHANNEL_TELL_SIGNALLED,
+    CHANNEL_TELL_CORE_ENDED,
+};
+
+struct sessions_channel_tell {
+    struct allocator *a;
+    struct retry_ready *ready;
+    uint64_t token;
+    _Atomic uint8_t heard;
+};
 
 struct channel_call {
     struct pane_done done;
     str channel;
-    uint64_t token;
-    struct platform_queue *woken; // a bool: signalled, or false as the core ended
-    bool now;
-    size_t cancelled;
+    struct sessions_channel_tell *tell;
 };
 
-// On the core: the wait told, and its reference on the queue let go.
-static void channel_woken(struct sessions_core *core, uint64_t token, void *data, bool done) {
+// On the core, as the channel is signalled or the core ends: heard, then the ready told. The app frees the tell only
+// after a call of its own has run on the core (sessions_call_channel_tell_end), so never while this runs.
+static void channel_told_now(struct sessions_core *core, uint64_t token, void *data, bool done) {
     (void)core;
     (void)token;
-    struct platform_queue *q = data;
-    (void)platform_queue_send(q, &done);
-    platform_queue_unref(q);
+    struct sessions_channel_tell *t = data;
+    atomic_store(&t->heard, done ? CHANNEL_TELL_SIGNALLED : CHANNEL_TELL_CORE_ENDED);
+    retry_ready_tell(t->ready);
 }
 
-static void channel_wait_work(struct sessions_core *core, void *data) {
+static void channel_tell_work(struct sessions_core *core, void *data) {
     struct channel_call *c = data;
-    struct platform_queue *q = platform_queue_ref(c->woken);
-    c->now = sessions_channel_tool(core, c->channel, false, c->token, channel_woken, q);
-    if (c->now) {
-        platform_queue_unref(q);
+    struct sessions_channel_tell *t = c->tell;
+    if (sessions_channel_tool(core, c->channel, false, t->token, channel_told_now, t)) {
+        atomic_store(&t->heard, CHANNEL_TELL_SIGNALLED); // signalled before: its signal taken now
     }
 }
 
-static void channel_cancel_work(struct sessions_core *core, void *data) {
+static void channel_untell_work(struct sessions_core *core, void *data) {
     struct channel_call *c = data;
-    c->cancelled = sessions_channel_cancel(core, c->token);
-    if (c->cancelled > 0) {
-        platform_queue_unref(c->woken); // the waiter's reference, which it never let go
+    (void)sessions_channel_cancel(core, c->tell->token);
+}
+
+enum status sessions_call_channel_tell(struct sessions_door_line *line, str channel, struct retry_ready *ready,
+                                       struct sessions_channel_tell **out, struct sessions_call_error *err) {
+    *out = nullptr;
+    struct allocator *a = alloc_heap();
+    struct sessions_channel_tell *t = ALLOC_ZEROED(a, struct sessions_channel_tell, 1);
+    t->a = a;
+    t->ready = ready;
+    t->token = atomic_fetch_add(&channel_next, 1) | (UINT64_C(1) << 63);
+    atomic_store(&t->heard, CHANNEL_TELL_WAITING);
+    struct channel_call c = {.channel = channel, .tell = t};
+    if (pane_run(line, channel_tell_work, &c, err) != status_ok) {
+        ALLOC_DROP(a, t, 1);
+        return status_failed;
     }
+    *out = t;
+    return status_ok;
+}
+
+bool sessions_channel_told(const struct sessions_channel_tell *t, bool *signalled) {
+    uint8_t heard = atomic_load(&t->heard);
+    if (signalled != nullptr) {
+        *signalled = heard == CHANNEL_TELL_SIGNALLED;
+    }
+    return heard != CHANNEL_TELL_WAITING;
+}
+
+bool sessions_call_channel_tell_end(struct sessions_door_line *line, struct sessions_channel_tell *t) {
+    // Run on the core even once told: a tell running there now has ended when this has. A line refused is a core
+    // past its door's end, whose channels tell nobody again.
+    struct channel_call c = {.tell = t};
+    struct sessions_call_error ignored;
+    (void)pane_run(line, channel_untell_work, &c, &ignored);
+    bool signalled = false;
+    (void)sessions_channel_told(t, &signalled);
+    ALLOC_DROP(t->a, t, 1);
+    return signalled;
+}
+
+static bool channel_tell_heard(void *t) {
+    return sessions_channel_told(t, nullptr);
 }
 
 enum status sessions_call_channel_wait(struct sessions_door_line *line, str channel, uint64_t until, bool *signalled,
                                        struct sessions_call_error *err) {
     *signalled = false;
-    struct channel_call c = {.channel = channel,
-                             .token = atomic_fetch_add(&channel_next, 1) | (UINT64_C(1) << 63),
-                             .woken = platform_queue_new(alloc_heap(), sizeof(bool))};
-    enum status s = pane_run(line, channel_wait_work, &c, err);
-    if (s == status_ok && c.now) {
-        *signalled = true;
-    } else if (s == status_ok) {
-        bool done = false;
-        uint64_t now = platform_timer_ms();
-        enum platform_recv got = now < until ? platform_queue_recv_ms(c.woken, &done, until - now) : platform_recv_timeout;
-        if (got == platform_recv_got) {
-            *signalled = done;
-        } else {
-            // The deadline: the core forgets the wait. Told meanwhile, the queue holds it.
-            struct sessions_call_error ignored;
-            (void)pane_run(line, channel_cancel_work, &c, &ignored);
-            if (c.cancelled == 0 && platform_queue_try_recv(c.woken, &done)) {
-                *signalled = done;
-            }
-        }
+    struct retry_ready *ready = retry_ready_new();
+    struct sessions_channel_tell *t = nullptr;
+    enum status s = sessions_call_channel_tell(line, channel, ready, &t, err);
+    if (s == status_ok) {
+        // Its time up is no failure: *signalled says it.
+        struct error waited;
+        (void)retry_ready_wait_until(ready, channel, until, nullptr, channel_tell_heard, t, &waited);
+        *signalled = sessions_call_channel_tell_end(line, t);
     }
-    platform_queue_unref(c.woken);
+    retry_ready_free(ready);
     return s;
 }
