@@ -135,17 +135,14 @@ Chunk 10:
   pane's end and a session's (`server_fn`)
 - the terminal codes and dialects a window's backend draws with (`draw`)
 
-Chunk 11, the escape-code terminal client (the laptop mirror):
+Chunk 11, the window's terminal model (the escape-code client and its terminfo, features and keys
+went with SES-1020: the window draws cells, and nothing reads a terminal's bytes):
 
-- the built-in terminfo, xterm-256color's capabilities and tparm, compiled in so no machine needs a
-  terminfo database (`terminfo`)
-- a terminal's description from its capabilities, features and overrides (`term`)
-- the named terminal features (`features`)
-- line drawing: the VT100 alternate character set and the border sets (`acs`)
+- line drawing: the VT100 line-drawing characters as UTF-8, and the border sets (`acs`)
 - a client's terminal: its size, cursor, region, margins, pen and modes (`tty`), the codes,
-  characters and attributes it is sent (`tty_out`), a pane's line drawn in runs (`tty_draw`), the
-  screen writer's commands drawn on it (`tty_cmd`), its life from open to close with what it is
-  asked and its timers (`tty_life`), and the keys and replies it sends (`tty_keys`)
+  characters and attributes handed to the window's backend (`tty_out`), a pane's line drawn in
+  runs (`tty_draw`), the screen writer's commands drawn on it (`tty_cmd`), and its life from open
+  to close with its timers (`tty_life`)
 
 Chunk 12, the screen interface:
 
@@ -231,7 +228,8 @@ As CONVERSION.md §1.7 decided:
 - the language's C glue
 - config scripting: `%if`, `%hidden` and `{ }`
 
-Kept: the escape-code terminal client and sixel (the laptop mirror).
+Gone with SES-1020: the escape-code terminal client, its built-in terminfo, features, key reader
+and sixel output (the laptop mirror, which nothing used).
 
 ## The layout
 

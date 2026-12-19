@@ -191,7 +191,6 @@ const struct sessions_option_entry sessions_options_builtin[] = {
     {.name = "cursor-style", .kind = SESSIONS_OPTION_CHOICE, .scope = SESSIONS_SCOPE_TAB_PANE, .choices = options_table_cursor_style, .choice_count = 7, .default_num = 0, .text = "Style of the cursor."},
     {.name = "default-terminal", .kind = SESSIONS_OPTION_STRING, .scope = SESSIONS_SCOPE_SERVER, .default_str = "ix-256color", .text = "Default for the 'TERM' environment variable."},
     {.name = "editor", .kind = SESSIONS_OPTION_STRING, .scope = SESSIONS_SCOPE_SERVER, .default_str = OPTIONS_TABLE_PATH_VI, .text = "Editor run to edit files."},
-    {.name = "escape-time", .kind = SESSIONS_OPTION_NUMBER, .scope = SESSIONS_SCOPE_SERVER, .minimum = 0, .maximum = INT32_MAX, .default_num = 10, .text = "Time to wait before assuming a key is Escape.", .unit = "milliseconds"},
     {.name = "exit-empty", .kind = SESSIONS_OPTION_FLAG, .scope = SESSIONS_SCOPE_SERVER, .default_num = 1, .text = "Whether the server should exit if there are no sessions."},
     {.name = "exit-unattached", .kind = SESSIONS_OPTION_FLAG, .scope = SESSIONS_SCOPE_SERVER, .default_num = 0, .text = "Whether the server should exit if there are no attached clients."},
     {.name = "extended-keys", .kind = SESSIONS_OPTION_CHOICE, .scope = SESSIONS_SCOPE_SERVER, .choices = options_table_extended_keys, .choice_count = 3, .default_num = 0, .text = "Whether to request extended key sequences from terminals that support it."},
@@ -208,9 +207,6 @@ const struct sessions_option_entry sessions_options_builtin[] = {
     {.name = "prefix-timeout", .kind = SESSIONS_OPTION_NUMBER, .scope = SESSIONS_SCOPE_SERVER, .minimum = 0, .maximum = INT32_MAX, .default_num = 0, .text = "The timeout for the prefix key if no subsequent key is pressed. Zero means disabled.", .unit = "milliseconds"},
     {.name = "prompt-history-limit", .kind = SESSIONS_OPTION_NUMBER, .scope = SESSIONS_SCOPE_SERVER, .minimum = 0, .maximum = INT32_MAX, .default_num = 100, .text = "Maximum number of commands to keep in history."},
     {.name = "set-clipboard", .kind = SESSIONS_OPTION_CHOICE, .scope = SESSIONS_SCOPE_SERVER, .choices = options_table_set_clipboard, .choice_count = 3, .default_num = 1, .text = "Whether to attempt to set the system clipboard ('on' or 'external') and whether to allow applications to create paste buffers with an escape sequence ('on' only)."},
-    {.name = "terminal-overrides", .kind = SESSIONS_OPTION_STRING, .scope = SESSIONS_SCOPE_SERVER, .flags = SESSIONS_OPTION_IS_ARRAY, .default_str = "linux*:AX@", .separator = ",", .text = "List of terminal capabilities overrides."},
-    {.name = "terminal-features", .kind = SESSIONS_OPTION_STRING, .scope = SESSIONS_SCOPE_SERVER, .flags = SESSIONS_OPTION_IS_ARRAY, .default_str = "xterm*:clipboard:ccolour:cstyle:focus:title,screen*:title,rxvt*:ignorefkeys", .separator = ",", .text = "List of terminal features, used if they cannot be automatically detected."},
-    {.name = "user-keys", .kind = SESSIONS_OPTION_STRING, .scope = SESSIONS_SCOPE_SERVER, .flags = SESSIONS_OPTION_IS_ARRAY, .default_str = "", .separator = ",", .text = "User key assignments. Each sequence in the list is translated into a key: 'User0', 'User1' and so on."},
     {.name = "variation-selector-always-wide", .kind = SESSIONS_OPTION_FLAG, .scope = SESSIONS_SCOPE_SERVER, .default_num = 1, .text = "If the Unicode VS16 codepoint should always be treated as a wide character."},
     {.name = "activity-action", .kind = SESSIONS_OPTION_CHOICE, .scope = SESSIONS_SCOPE_SESSION, .choices = options_table_bell_action, .choice_count = 4, .default_num = 3, .text = "Action to take on an activity alert."},
     {.name = "assume-paste-time", .kind = SESSIONS_OPTION_NUMBER, .scope = SESSIONS_SCOPE_SESSION, .minimum = 0, .maximum = INT32_MAX, .default_num = 1, .text = "Maximum time between input to assume it is pasting rather than typing.", .unit = "milliseconds"},
@@ -400,7 +396,7 @@ const struct sessions_option_entry sessions_options_builtin[] = {
     {.name = "window-resized", .kind = SESSIONS_OPTION_COMMAND, .scope = SESSIONS_SCOPE_TAB, .flags = SESSIONS_OPTION_IS_ARRAY | SESSIONS_OPTION_IS_HOOK, .default_str = "", .separator = ""},
     {.name = "tab-unlinked", .kind = SESSIONS_OPTION_COMMAND, .scope = SESSIONS_SCOPE_SESSION, .flags = SESSIONS_OPTION_IS_ARRAY | SESSIONS_OPTION_IS_HOOK, .default_str = "", .separator = ""},
 };
-const size_t sessions_options_builtin_count = 219;
+const size_t sessions_options_builtin_count = sizeof sessions_options_builtin / sizeof sessions_options_builtin[0];
 
 const struct sessions_option_name_pair sessions_options_other_names[] = {
     {"display-panes-color", "display-panes-colour"},

@@ -208,7 +208,7 @@ struct sessions_registry {
     struct sessions_caller_pane (*caller_pane)(const struct sessions_core *core, uint32_t client);
     // A pane program's APC message (EVENT_PANE_MESSAGE): the first that returns true took it.
     SESSIONS_REGISTRY_LIST(sessions_registry_pane_message *) pane_messages;
-    // The in-band dialect the escape-code terminal speaks (the window link's).
+    // The dialect the terminal model speaks to the window (the window link's at-protocol).
     const struct sessions_terminal_dialect *dialect;
     // Who hears what is sent to or dropped for a client (flight's output recording); the tty and
     // the window link ask wanted before copying anything.

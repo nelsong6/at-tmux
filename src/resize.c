@@ -66,8 +66,8 @@ static const struct sessions_core_client_entry *resize_client_at(const struct se
     return vt_map_at(&core->clients, i);
 }
 
-// ignore_client_size: a client whose size counts for nothing: no session, a size-less kind, still
-// waiting for its cell size, ignore-size while another doesn't, or a control client that hasn't set
+// ignore_client_size: a client whose size counts for nothing: no session, a size-less kind,
+// ignore-size while another doesn't, or a control client that hasn't set
 // one.
 static bool resize_ignore_client_size(const struct sessions_core *core, const struct sessions_client *c) {
     uint32_t s;
@@ -75,7 +75,7 @@ static bool resize_ignore_client_size(const struct sessions_core *core, const st
         return true;
     }
     uint64_t flags = sessions_client_flags(c);
-    if ((flags & SESSIONS_CLIENT_NOSIZEFLAGS) != 0 || sessions_client_cell_wait(c)) {
+    if ((flags & SESSIONS_CLIENT_NOSIZEFLAGS) != 0) {
         return true;
     }
     if ((flags & SESSIONS_CLIENT_IGNORESIZE) != 0) {

@@ -390,32 +390,6 @@ static enum sessions_cmd_result client_cmd_switch(struct sessions_core *core, st
 
 // --- client refresh -----------------------------------------------------------------------------------
 
-bool sessions_commands_pane_report(str value, uint32_t *pane, str *report) {
-    if (value.len == 0 || value.ptr[0] != '%') {
-        return false;
-    }
-    str rest = str_slice(value, 1, value.len - 1);
-    size_t colon = str_find(rest, STR(":"));
-    if (colon == rest.len) {
-        return false;
-    }
-    size_t n = 0;
-    uint64_t v = 0;
-    while (n < colon && rest.ptr[n] >= '0' && rest.ptr[n] <= '9') {
-        v = v * 10 + (uint64_t)(rest.ptr[n] - '0');
-        if (v > UINT32_MAX) {
-            return false;
-        }
-        n++;
-    }
-    if (n == 0) {
-        return false;
-    }
-    *pane = (uint32_t)v;
-    *report = str_slice(rest, colon + 1, rest.len - colon - 1);
-    return true;
-}
-
 void sessions_commands_pan_move(uint32_t *ox, uint32_t *oy, uint32_t sx, uint32_t sy, uint32_t osx, uint32_t osy,
                                 char dir, uint32_t adjust) {
     switch (dir) {
@@ -492,24 +466,6 @@ static enum sessions_cmd_result client_cmd_refresh_pan(struct sessions_core *cor
     return SESSIONS_CMD_NORMAL;
 }
 
-// refresh -r: a pane's colours from a report (the C's tty is the reporting client's, used only to
-// clear its wait for an OSC 10/11 answer, which a control client never asks: a scratch one stands
-// in).
-static void client_cmd_report_colours(struct sessions_core *core, uint32_t pane, str report) {
-    struct sessions_pane *wp = sessions_core_pane(core, pane);
-    if (wp == nullptr) {
-        return;
-    }
-    struct sessions_tty *tty = sessions_tty_create(core->a, 0);
-    int32_t fg = wp->control_fg;
-    int32_t bg = wp->control_bg;
-    size_t size;
-    (void)sessions_tty_keys_colours(tty, STR(""), report, &fg, &bg, &size);
-    sessions_tty_destroy(tty);
-    wp->control_fg = fg;
-    wp->control_bg = bg;
-}
-
 static enum sessions_cmd_result client_cmd_refresh(struct sessions_core *core, struct sessions_item *item) {
     const struct lang_client_refresh *r = lang_request_get_client_refresh(item->request);
     if (r == nullptr) {
@@ -534,11 +490,6 @@ static enum sessions_cmd_result client_cmd_refresh(struct sessions_core *core, s
     }
     if (r->has_client_flags) {
         sessions_client_set_flags(core, tc, r->client_flags);
-    }
-    uint32_t pane;
-    str report;
-    if (r->has_report && sessions_commands_pane_report(r->report, &pane, &report)) {
-        client_cmd_report_colours(core, pane, report);
     }
     if (r->has_pane_state || r->has_subscription || r->has_size) {
         // Only a control client has these, and there are none.
@@ -629,7 +580,7 @@ const struct sessions_command_entry sessions_cmd_client_refresh = {
     .verb = "refresh",
     .old_name = "refresh-client",
     .alias = "refresh",
-    .usage = "[-cDlLRSU] [-A pane:state] [-B name:what:format] [-C XxY] [-f flags] [-r pane:report] [-t "
+    .usage = "[-cDlLRSU] [-A pane:state] [-B name:what:format] [-C XxY] [-f flags] [-t "
              "target-client] [adjustment]",
     .target = SESSIONS_TARGET_CLIENT,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,

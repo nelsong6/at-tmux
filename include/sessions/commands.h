@@ -477,9 +477,6 @@ extern const size_t sessions_cmd_session_entries_count;
 // How switch's -t text is found: a pane if it names one (`:`, `.`, `%` or the mouse's `=`), else a
 // session, one with no client preferred.
 void sessions_commands_switch_kind(const str *tflag, enum sessions_target_kind *kind, uint32_t *flags);
-// A pane report's pane and report (`%N:report`), as cmd_refresh_report reads it; false when it
-// isn't one. report points into value.
-bool sessions_commands_pane_report(str value, uint32_t *pane, str *report);
 // The pan after a move by adjust in dir (L, R, U or D), stopping at the tab's edges (pan_ox and
 // pan_oy, unsigned as the C's).
 void sessions_commands_pan_move(uint32_t *ox, uint32_t *oy, uint32_t sx, uint32_t sy, uint32_t osx, uint32_t osy,

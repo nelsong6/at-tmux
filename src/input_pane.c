@@ -476,8 +476,7 @@ static bool input_pane_request_client(void *self, uint32_t *client) {
     return found;
 }
 
-// A window client's palette, -1 for unknown: stated difference until the window's backend answers,
-// so a program's OSC 4 query is asked of its terminal.
+// A window client's palette, -1 for unknown: stated difference until the window's backend answers.
 static bool input_pane_client_palette(void *self, uint32_t client, int32_t index, int32_t *colour) {
     (void)self;
     (void)client;
@@ -486,9 +485,11 @@ static bool input_pane_client_palette(void *self, uint32_t client, int32_t index
     return false;
 }
 
+// A window has no terminal to ask a palette colour of: the request waits out its time unanswered.
 static void input_pane_client_query_palette(void *self, uint32_t client, int32_t index) {
-    struct input_pane_target *pt = self;
-    sessions_tty_query_palette(pt->pw.core, client, index);
+    (void)self;
+    (void)client;
+    (void)index;
 }
 
 static void input_pane_client_query_clipboard(void *self, uint32_t client) {

@@ -2,10 +2,9 @@
 //
 // The core composes every client's screen through its terminal model (tty.h): cursor,
 // scroll region, margins, pen and modes are worked out there for every client, the window's
-// included. Where the model would write escape codes, a client given a draw backend (the window
-// link's cells) is handed the same operation instead, with the model (struct
-// sessions_draw_terminal) it may read and, where draw.h lets it, move. A client with no backend is
-// the escape-code terminal (the mirror), written by tty.c itself.
+// included. Each operation is handed to the client's draw backend (the window link's cells), with
+// the model (struct sessions_draw_terminal) it may read and, where draw.h lets it, move. A client
+// with no backend is drawn nothing.
 //
 // A screen's modes and cursor styles are screen.h's (SESSIONS_MODE_*, SESSIONS_SCREEN_CURSOR_*).
 #ifndef SESSIONS_DRAW_H
@@ -381,19 +380,10 @@ struct sessions_draw_picture {
     uint32_t bpp;
 };
 
-// How a terminal reply is taken by the in-band dialect: its first *read bytes were the
-// dialect's, it isn't the dialect's, or it is only part of one of its replies.
-enum sessions_dialect_reply : uint8_t {
-    SESSIONS_DIALECT_READ,
-    SESSIONS_DIALECT_NOT_MINE,
-    SESSIONS_DIALECT_PARTIAL,
-};
-
-// The in-band dialect a piece adds to the escape-code terminal (terminal_dialect_register: the
-// window link's at-protocol for terminal clients), which tty.c calls.
+// The dialect a piece adds to the terminal model (terminal_dialect_register: the window link's
+// at-protocol), which tty.c calls: a terminal's record reset as it closes, whether a client takes
+// pictures by ID, a picture's cells placed, and a picture dropped.
 struct sessions_terminal_dialect {
-    void (*hello)(struct sessions_core *core, uint32_t client);
-    enum sessions_dialect_reply (*reply)(struct sessions_core *core, uint32_t client, str bytes, size_t *read);
     void (*reset)(struct sessions_core *core, uint32_t client);
     bool (*speaks)(const struct sessions_core *core, uint32_t client);
     // Cells of a picture placed for a client (draw_dialect_place): at x, y on the terminal, from

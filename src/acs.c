@@ -1,10 +1,10 @@
-// Line drawing (term.h; the Rust's tty/acs.rs): the VT100 alternate character set as UTF-8, back
-// again, and the double, heavy and rounded border sets.
+// Line drawing (acs.h; the Rust's tty/acs.rs): the VT100 line-drawing characters as UTF-8, and the
+// double, heavy and rounded border sets.
 //
 // From tmux's tty-acs.c:
 // Copyright (c) 2010 Nicholas Marriott <nicholas.marriott@gmail.com>
 // ISC licence: see COPYING.
-#include "sessions/term.h"
+#include "sessions/acs.h"
 
 struct acs_entry {
     uint8_t key;
@@ -51,18 +51,6 @@ static const struct acs_entry acs_table[] = {
     {'~', STR("·")}, // bullet
 };
 
-// UTF-8 to ACS keys, two-byte and three-byte, sorted by bytes (tty_acs_reverse2, 3).
-static const struct acs_entry acs_reverse2[] = {{'~', STR("·")}};
-static const struct acs_entry acs_reverse3[] = {
-    {'q', STR("─")}, {'q', STR("━")}, {'x', STR("│")}, {'x', STR("┃")}, {'l', STR("┌")},
-    {'k', STR("┏")}, {'k', STR("┐")}, {'l', STR("┓")}, {'m', STR("└")}, {'m', STR("┗")},
-    {'j', STR("┘")}, {'j', STR("┛")}, {'t', STR("├")}, {'t', STR("┣")}, {'u', STR("┤")},
-    {'u', STR("┫")}, {'w', STR("┳")}, {'v', STR("┴")}, {'v', STR("┻")}, {'n', STR("┼")},
-    {'n', STR("╋")}, {'q', STR("═")}, {'x', STR("║")}, {'l', STR("╔")}, {'k', STR("╗")},
-    {'m', STR("╚")}, {'j', STR("╝")}, {'t', STR("╠")}, {'u', STR("╣")}, {'w', STR("╦")},
-    {'v', STR("╩")}, {'n', STR("╬")},
-};
-
 // The border sets by cell type (CELL_*): none, then the 12 kinds a border cell can be.
 static const str acs_double[13] = {
     STR(""),       STR("║"), STR("═"), STR("╔"), STR("╗"), STR("╚"), STR("╝"),
@@ -102,24 +90,7 @@ struct vt_utf8_data sessions_acs_rounded_borders(size_t cell_type) {
     return acs_border(acs_rounded, cell_type);
 }
 
-bool sessions_acs_needed(const struct sessions_term *term, bool client_utf8) {
-    if (term == nullptr) {
-        return false;
-    }
-    if (sessions_term_has(term, SESSIONS_TTYC_U8) && sessions_term_number(term, SESSIONS_TTYC_U8) == 0) {
-        return true;
-    }
-    return !client_utf8;
-}
-
-bool sessions_acs_get(const struct sessions_term *term, bool client_utf8, uint8_t ch, str *out) {
-    if (sessions_acs_needed(term, client_utf8)) {
-        if (term->acs[ch] == 0) {
-            return false;
-        }
-        *out = (str){(const char *)&term->acs[ch], 1};
-        return true;
-    }
+bool sessions_acs_get(uint8_t ch, str *out) {
     size_t lo = 0;
     size_t hi = sizeof acs_table / sizeof acs_table[0];
     while (lo < hi) {
@@ -129,36 +100,6 @@ bool sessions_acs_get(const struct sessions_term *term, bool client_utf8, uint8_
             return true;
         }
         if (acs_table[mid].key < ch) {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    return false;
-}
-
-bool sessions_acs_reverse_get(str s, uint8_t *key) {
-    const struct acs_entry *table = nullptr;
-    size_t count = 0;
-    if (s.len == 2) {
-        table = acs_reverse2;
-        count = sizeof acs_reverse2 / sizeof acs_reverse2[0];
-    } else if (s.len == 3) {
-        table = acs_reverse3;
-        count = sizeof acs_reverse3 / sizeof acs_reverse3[0];
-    } else {
-        return false;
-    }
-    size_t lo = 0;
-    size_t hi = count;
-    while (lo < hi) {
-        size_t mid = lo + (hi - lo) / 2;
-        int c = str_compare(table[mid].string, s);
-        if (c == 0) {
-            *key = table[mid].key;
-            return true;
-        }
-        if (c < 0) {
             lo = mid + 1;
         } else {
             hi = mid;

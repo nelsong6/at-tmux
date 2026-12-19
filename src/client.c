@@ -64,7 +64,6 @@ uint32_t sessions_client_create(struct sessions_core *core, struct platform_conn
     c->environment = sessions_environment_new(a);
     buf_init(&c->ttyname, a);
     buf_init(&c->term_name, a);
-    platform_buf_list_init(&c->term_caps, a);
     c->creation_time = wall;
     c->activity_time = now;
     c->last_activity_time = now;
@@ -97,7 +96,6 @@ void sessions_client_free(struct sessions_core *core, struct sessions_client *c)
     sessions_environment_free(a, c->environment);
     buf_drop(&c->ttyname);
     buf_drop(&c->term_name);
-    platform_buf_list_drop(&c->term_caps);
     buf_drop(&c->exit_session);
     buf_drop(&c->exit_message);
     vt_map_drop(&c->tab_panes);
@@ -1055,8 +1053,6 @@ void sessions_client_report_theme(struct sessions_core *core, uint32_t client, e
         c->theme = VT_THEME_DARK;
         sessions_notify_client(core, "client-dark-theme", client);
     }
-    // Ask for the colours again; 2031 waits for the answer.
-    sessions_tty_repeat_requests(core, client, true);
 }
 
 void sessions_client_after_resize(struct sessions_core *core, uint32_t client) {

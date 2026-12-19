@@ -57,55 +57,15 @@ int32_t sessions_tty_src_line_flags(const struct vt_screen *s, uint32_t py) {
 }
 
 // Clears part of a line while drawing it (tty_draw_line_clear).
-static void tty_draw_line_clear(struct sessions_ttyw *w, uint32_t px, uint32_t py, uint32_t nx,
-                                const struct vt_grid_cell *defaults, uint32_t bg, bool wrapped) {
+static void tty_draw_line_clear(struct sessions_ttyw *w, uint32_t px, uint32_t py, uint32_t nx) {
     if (nx == 0) {
         return;
     }
-    // A window clears a rectangle in the pen's background.
-    if (sessions_ttyw_cells(w)) {
-        struct sessions_draw_terminal dt;
-        if (sessions_ttyw_draw_begin(w, &dt)) {
-            w->tty->backend.ops->clear(w->tty->backend.data, &dt, px, py, nx, 1);
-            sessions_ttyw_draw_end(w, &dt);
-        }
-        return;
-    }
-
-    uint32_t lsx = w->tty->sx;
-    if (sessions_tty_get_line_size(w->tty, py) > 0) {
-        lsx /= 2;
-    }
-
-    // Genuine BCE: escape sequences.
-    if (!wrapped && nx >= 10 && !sessions_ttyw_fake_bce(w, defaults, bg)) {
-        if (px + nx >= lsx && sessions_ttyw_has(w, SESSIONS_TTYC_EL)) {
-            sessions_ttyw_cursor(w, px, py);
-            sessions_ttyw_putcode(w, SESSIONS_TTYC_EL);
-            return;
-        }
-        if (px == 0 && sessions_ttyw_has(w, SESSIONS_TTYC_EL1)) {
-            sessions_ttyw_cursor(w, px + nx - 1, py);
-            sessions_ttyw_putcode(w, SESSIONS_TTYC_EL1);
-            return;
-        }
-        if (sessions_ttyw_has(w, SESSIONS_TTYC_ECH)) {
-            sessions_ttyw_cursor(w, px, py);
-            sessions_ttyw_putcode_i(w, SESSIONS_TTYC_ECH, (int32_t)nx);
-            return;
-        }
-    }
-
-    // Spaces.
-    if (px != 0 || !wrapped) {
-        sessions_ttyw_cursor(w, px, py);
-    }
-    if (nx == 1) {
-        sessions_ttyw_putc(w, ' ');
-    } else if (nx == 2) {
-        sessions_ttyw_putn(w, STR("  "), 2);
-    } else {
-        sessions_ttyw_repeat_space(w, nx);
+    // The window clears a rectangle in the pen's background.
+    struct sessions_draw_terminal dt;
+    if (sessions_ttyw_draw_begin(w, &dt)) {
+        w->tty->backend.ops->clear(w->tty->backend.data, &dt, px, py, nx, 1);
+        sessions_ttyw_draw_end(w, &dt);
     }
 }
 
@@ -168,19 +128,11 @@ static void tty_draw_run_push(struct tty_draw_run *r, struct allocator *a, const
 }
 
 // Writes what a run collected, as last looks (the flush of tty_draw_line).
-static void tty_draw_run_flush(struct sessions_ttyw *w, struct tty_draw_run *r, const struct vt_grid_cell *last) {
-    if (sessions_ttyw_cells(w)) {
-        size_t start = 0;
-        for (size_t k = 0; k < r->count; k++) {
-            sessions_ttyw_putn(w, str_slice(buf_str(&r->bytes), start, r->ends[k] - start), r->widths[k]);
-            start = r->ends[k];
-        }
-    } else if ((last->attr & VT_ATTR_CHARSET) == 0) {
-        sessions_ttyw_putn(w, buf_str(&r->bytes), r->width);
-    } else {
-        for (size_t k = 0; k < r->bytes.len; k++) {
-            sessions_ttyw_putc(w, (uint8_t)r->bytes.ptr[k]);
-        }
+static void tty_draw_run_flush(struct sessions_ttyw *w, struct tty_draw_run *r) {
+    size_t start = 0;
+    for (size_t k = 0; k < r->count; k++) {
+        sessions_ttyw_putn(w, str_slice(buf_str(&r->bytes), start, r->ends[k] - start), r->widths[k]);
+        start = r->ends[k];
     }
     buf_clear(&r->bytes);
     r->width = 0;
@@ -307,26 +259,11 @@ void sessions_ttyw_draw_line(struct sessions_ttyw *w, struct sessions_tty_src sr
         cx++;
     }
     if (cx != 0) {
-        // The previous cell's background.
-        uint32_t i = px + 1;
-        struct vt_grid_cell gc = vt_grid_default_cell;
-        while (i > 0) {
-            gc = tty_draw_cell_at(w->core, src, i - 1, py);
-            if ((gc.flags & VT_GRID_FLAG_PADDING) == 0) {
-                break;
-            }
-            i--;
-        }
-        int32_t bg = gc.bg;
-        if (i == 0) {
-            bg = defaults->bg;
-        } else if ((gc.flags & VT_GRID_FLAG_SELECTED) != 0) {
-            bg = tty_draw_select(w->core, src, &gc).bg;
-        }
-        // The C sets the attributes from its last cell, not yet set here: the default.
+        // The window clears in the pen's background. The C sets the attributes from its last cell,
+        // not yet set here: the default.
         sessions_ttyw_attributes(w, &vt_grid_default_cell, defaults, palette, hl);
         sessions_log_debug("tty_draw_line: clearing %u padding cells", cx);
-        tty_draw_line_clear(w, atx, aty, cx, defaults, (uint32_t)bg, false);
+        tty_draw_line_clear(w, atx, aty, cx);
         if (cx == nx) {
             return;
         }
@@ -384,7 +321,7 @@ void sessions_ttyw_draw_line(struct sessions_ttyw *w, struct sessions_tty_src sr
             if (vt_image_placeholder_cell(&gc, nullptr)) {
                 gc = vt_image_placeholder_blank(&gc);
             }
-            gcp = sessions_ttyw_check_codeset(w, &gc);
+            gcp = gc;
             if ((gcp.flags & VT_GRID_FLAG_SELECTED) != 0) {
                 gcp = tty_draw_select(w->core, src, &gcp);
             }
@@ -423,14 +360,14 @@ void sessions_ttyw_draw_line(struct sessions_ttyw *w, struct sessions_tty_src sr
         if (next != current) {
             if (current == TTY_DRAW_EMPTY) {
                 sessions_ttyw_attributes(w, &last, defaults, palette, hl);
-                tty_draw_line_clear(w, atx + last_i, aty, i - last_i, defaults, (uint32_t)last.bg, wrapped);
+                tty_draw_line_clear(w, atx + last_i, aty, i - last_i);
                 wrapped = false;
             } else if (next != TTY_DRAW_SAME && run.bytes.len != 0) {
                 sessions_ttyw_attributes(w, &last, defaults, palette, hl);
                 if (atx + i - run.width != 0 || !wrapped) {
                     sessions_ttyw_cursor(w, atx + i - run.width, aty);
                 }
-                tty_draw_run_flush(w, &run, &last);
+                tty_draw_run_flush(w, &run);
                 wrapped = false;
             }
             last_i = i;

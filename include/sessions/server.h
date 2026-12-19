@@ -132,8 +132,6 @@ struct sessions_server_state {
     int8_t socket_attached;
     // Told to exit (server_exit).
     bool exit;
-    // A redraw waits for its timer (server_client_loop's deferred redraw).
-    bool redraw_deferred;
     // A world started in the foreground by name keeps serving with no session.
     bool keep_empty;
     // A server a client launched, before any client has connected: it doesn't end empty until its
@@ -344,22 +342,17 @@ struct sessions_client_sort_key {
 };
 struct sessions_client_sort_key sessions_client_sort_key(const struct sessions_client *c);
 // What formats show of a client that its other accessors don't (struct client, struct tty): its
-// terminal started (TTY_STARTED), UTF-8 (CLIENT_UTF8), bytes discarded and written, its last
-// session, its flags as text (server_client_get_flags), its terminal's name, type (has_term_type)
-// and features (tty_get_features), and the key table it is in with no key pressed
+// terminal started (TTY_STARTED), UTF-8 (CLIENT_UTF8), cells discarded, its last session, its flags
+// as text (server_client_get_flags), its terminal's name, and the key table it is in with no key pressed
 // (server_client_get_key_table). The caller initialises the bufs.
 struct sessions_client_facts {
     bool started;
     bool utf8;
     bool has_last_session;
-    bool has_term_type;
     uint32_t last_session;
     uint64_t discarded;
-    uint64_t written;
     struct buf flags;
     struct buf term_name;
-    struct buf term_type;
-    struct buf term_features;
     struct buf default_key_table;
 };
 void sessions_client_format_facts(const struct sessions_core *core, uint32_t client,
@@ -373,13 +366,10 @@ bool sessions_client_tty_started(const struct sessions_client *c);
 // A client's terminal's colours as it answered them (tty.bg, tty.fg), -1 when unknown.
 int32_t sessions_client_tty_bg(const struct sessions_client *c);
 int32_t sessions_client_tty_fg(const struct sessions_client *c);
-// Waiting for its terminal's cell size (TTY_CELLWAIT).
-bool sessions_client_cell_wait(const struct sessions_client *c);
 // Its terminal's size and cell size (tty.sx, tty.sy, tty.xpixel, tty.ypixel).
 void sessions_client_tty_size(const struct sessions_client *c, uint32_t *sx, uint32_t *sy, uint32_t *xpixel,
                               uint32_t *ypixel);
-// The terminal half of sessions_client_format_facts: started, discarded, written, its type
-// (has_term_type) and features.
+// The terminal half of sessions_client_format_facts: started and discarded.
 void sessions_client_tty_facts(const struct sessions_client *c, struct sessions_client_facts *out);
 
 // --- The server's functions (server-fn.c, chunk 10) -----------------------------------------------

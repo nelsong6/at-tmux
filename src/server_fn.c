@@ -189,8 +189,8 @@ void sessions_server_lock_client(struct sessions_core *core, uint32_t client) {
         return;
     }
     // The lock command ran on a command client's terminal, told over its connection; none is left,
-    // so the screen is only locked.
-    sessions_tty_lock_screen(core, client);
+    // so the window's drawing only stops.
+    sessions_tty_stop_tty(core, client);
     c = sessions_core_client(core, client);
     if (c != nullptr) {
         c->flags |= SESSIONS_CLIENT_SUSPENDED;

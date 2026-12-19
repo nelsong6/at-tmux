@@ -26,7 +26,6 @@
 #include "sessions/registry.h"
 #include "sessions/server.h"
 #include "sessions/status.h"
-#include "sessions/term.h"
 #include "sessions/tty.h"
 
 #define MESSAGE_CMD_SHOW_TEMPLATE                                                                                      \
@@ -134,38 +133,6 @@ static enum sessions_cmd_result message_cmd_show(struct sessions_core *core, str
 
 // --- message list -------------------------------------------------------------------------------------
 
-// The terminal descriptions' lines (cmd_show_messages_terminals), of client only when has_only:
-// whether there were any. tty_terms is newest first, so clients go by number, newest first.
-static bool message_cmd_terminals(struct sessions_core *core, struct sessions_item *item, bool has_only,
-                                  uint32_t only, bool blank) {
-    size_t n = 0;
-    struct buf line;
-    buf_init(&line, core->a);
-    for (size_t i = vt_map_count(&core->clients); i-- > 0;) {
-        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
-        const struct sessions_tty *tty = e->client->tty;
-        if ((has_only && e->id != only) || tty == nullptr || !tty->has_term) {
-            continue;
-        }
-        if (blank) {
-            sessions_item_print(item, STR(""));
-            blank = false;
-        }
-        buf_clear(&line);
-        buf_format(&line, "Terminal %zu: %.*s for %.*s, flags=0x%" PRIx32 ":", n, (int)tty->term.name.len,
-                   tty->term.name.ptr, (int)e->client->name.len, e->client->name.ptr, (uint32_t)tty->term.flags);
-        sessions_item_print(item, buf_str(&line));
-        for (uint32_t code = 0; code < SESSIONS_TTYC_COUNT; code++) {
-            buf_clear(&line);
-            sessions_term_describe(&tty->term, (enum sessions_term_code)code, &line);
-            sessions_item_print(item, buf_str(&line));
-        }
-        n++;
-    }
-    buf_drop(&line);
-    return n != 0;
-}
-
 static enum sessions_cmd_result message_cmd_list(struct sessions_core *core, struct sessions_item *item) {
     const struct lang_message_list *r = lang_request_get_message_list(item->request);
     if (r == nullptr) {
@@ -176,16 +143,10 @@ static enum sessions_cmd_result message_cmd_list(struct sessions_core *core, str
     if (!sessions_commands_target_client(core, item, r->target, true, &has_tc, &tc)) {
         return SESSIONS_CMD_ERROR;
     }
-    bool done = false;
-    bool blank = false;
-    if (r->terminals) {
-        blank = message_cmd_terminals(core, item, r->target != nullptr && has_tc, tc, blank);
-        done = true;
-    }
     if (r->jobs) {
         struct buf *lines;
         size_t count;
-        sessions_job_summary(core, blank, &lines, &count);
+        sessions_job_summary(core, false, &lines, &count);
         for (size_t i = 0; i < count; i++) {
             sessions_item_print(item, buf_str(&lines[i]));
             buf_drop(&lines[i]);
@@ -193,9 +154,6 @@ static enum sessions_cmd_result message_cmd_list(struct sessions_core *core, str
         if (lines != nullptr) {
             ALLOC_DROP(core->a, lines, count);
         }
-        done = true;
-    }
-    if (done) {
         return SESSIONS_CMD_NORMAL;
     }
 
@@ -251,7 +209,7 @@ const struct sessions_command_entry sessions_cmd_message_list = {
     .verb = "list",
     .old_name = "show-messages",
     .alias = "showmsgs",
-    .usage = "[-JT] [-t target-client]",
+    .usage = "[-J] [-t target-client]",
     .target = SESSIONS_TARGET_CLIENT,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .exec = message_cmd_list,

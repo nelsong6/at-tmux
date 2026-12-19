@@ -221,16 +221,12 @@ static void fields_facts_init(struct sessions_client_facts *f, struct allocator 
     *f = (struct sessions_client_facts){0};
     buf_init(&f->flags, a);
     buf_init(&f->term_name, a);
-    buf_init(&f->term_type, a);
-    buf_init(&f->term_features, a);
     buf_init(&f->default_key_table, a);
 }
 
 static void fields_facts_drop(struct sessions_client_facts *f) {
     buf_drop(&f->flags);
     buf_drop(&f->term_name);
-    buf_drop(&f->term_type);
-    buf_drop(&f->term_features);
     buf_drop(&f->default_key_table);
 }
 
@@ -564,16 +560,12 @@ static void fields_client_created(const struct sessions_format_tree *ft, struct 
     fields_time(v, sessions_time_seconds(sessions_client_sort_key(c).created));
 }
 
-// What a client's facts give: discarded, flags, last session, termname, termtype, termfeatures,
-// written, utf8, the prefix flag.
+// What a client's facts give: discarded, flags, last session, termname, utf8, the prefix flag.
 enum fields_fact : uint8_t {
     FIELDS_FACT_DISCARDED,
     FIELDS_FACT_FLAGS,
     FIELDS_FACT_LAST_SESSION,
     FIELDS_FACT_TERM_NAME,
-    FIELDS_FACT_TERM_TYPE,
-    FIELDS_FACT_TERM_FEATURES,
-    FIELDS_FACT_WRITTEN,
     FIELDS_FACT_UTF8,
     FIELDS_FACT_PREFIX,
 };
@@ -587,13 +579,6 @@ static void fields_client_fact(const struct sessions_format_tree *ft, enum field
     case FIELDS_FACT_DISCARDED:
         if (have) {
             fields_number(v, (int64_t)f.discarded);
-        } else {
-            fields_none(v, SESSIONS_FORMAT_NUMBER);
-        }
-        break;
-    case FIELDS_FACT_WRITTEN:
-        if (have) {
-            fields_number(v, (int64_t)f.written);
         } else {
             fields_none(v, SESSIONS_FORMAT_NUMBER);
         }
@@ -618,20 +603,6 @@ static void fields_client_fact(const struct sessions_format_tree *ft, enum field
     case FIELDS_FACT_TERM_NAME:
         if (have) {
             fields_text(v, buf_str(&f.term_name));
-        } else {
-            fields_none(v, SESSIONS_FORMAT_TEXT);
-        }
-        break;
-    case FIELDS_FACT_TERM_TYPE:
-        if (have) {
-            fields_text(v, f.has_term_type ? buf_str(&f.term_type) : STR(""));
-        } else {
-            fields_none(v, SESSIONS_FORMAT_TEXT);
-        }
-        break;
-    case FIELDS_FACT_TERM_FEATURES:
-        if (have) {
-            fields_text(v, buf_str(&f.term_features));
         } else {
             fields_none(v, SESSIONS_FORMAT_TEXT);
         }
@@ -726,16 +697,8 @@ static void fields_client_session(const struct sessions_format_tree *ft, struct 
     fields_text(v, fields_session_name(ft->core, s));
 }
 
-static void fields_client_termfeatures(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    fields_client_fact(ft, FIELDS_FACT_TERM_FEATURES, v);
-}
-
 static void fields_client_termname(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
     fields_client_fact(ft, FIELDS_FACT_TERM_NAME, v);
-}
-
-static void fields_client_termtype(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    fields_client_fact(ft, FIELDS_FACT_TERM_TYPE, v);
 }
 
 static void fields_client_theme(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
@@ -783,10 +746,6 @@ static void fields_client_utf8(const struct sessions_format_tree *ft, struct ses
 
 static void fields_client_width(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
     fields_client_size(ft, 0, false, v);
-}
-
-static void fields_client_written(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    fields_client_fact(ft, FIELDS_FACT_WRITTEN, v);
 }
 
 static void fields_config_files(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
@@ -2520,16 +2479,13 @@ static const struct fields_entry fields_table[] = {
     {"client_prefix", fields_client_prefix},
     {"client_readonly", fields_client_readonly},
     {"client_session", fields_client_session},
-    {"client_termfeatures", fields_client_termfeatures},
     {"client_termname", fields_client_termname},
-    {"client_termtype", fields_client_termtype},
     {"client_theme", fields_client_theme},
     {"client_tty", fields_client_tty},
     {"client_uid", fields_client_uid},
     {"client_user", fields_client_user},
     {"client_utf8", fields_client_utf8},
     {"client_width", fields_client_width},
-    {"client_written", fields_client_written},
     {"config_files", fields_config_files},
     {"cursor_blinking", fields_cursor_blinking},
     {"cursor_character", fields_cursor_character},

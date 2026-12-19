@@ -118,35 +118,6 @@ static struct sessions_place seams_place(enum sessions_place_kind kind, uint32_t
     return (struct sessions_place){.kind = kind, .id = id};
 }
 
-// tty_keys_build (tty-keys.c): each opened terminal's keys with user-keys.
-static void seams_tty_keys_build(struct sessions_core *core, uint32_t client) {
-    const struct sessions_option_item *o = sessions_options_get_item(
-        core, seams_place(SESSIONS_PLACE_SERVER, 0), STR("user-keys"), nullptr);
-    struct sessions_tty_user_key *keys = nullptr;
-    size_t count = 0;
-    size_t n = 0;
-    if (o != nullptr && o->value.kind == SESSIONS_VALUE_ARRAY) {
-        n = vt_map_count(&o->value.array);
-    }
-    if (n != 0) {
-        keys = ALLOC(core->a, struct sessions_tty_user_key, n);
-        for (size_t i = 0; i < n; i++) {
-            const struct sessions_option_array_item *item = vt_map_at(&o->value.array, i);
-            if (item->value.kind == SESSIONS_VALUE_STRING) {
-                keys[count] = (struct sessions_tty_user_key){.idx = item->idx, .key = buf_str(&item->value.string)};
-                count++;
-            }
-        }
-    }
-    struct sessions_client *c = sessions_core_client(core, client);
-    if (c != nullptr && sessions_client_tty_opened(c)) {
-        sessions_tty_keys_build(c, keys, count);
-    }
-    if (keys != nullptr) {
-        ALLOC_DROP(core->a, keys, n);
-    }
-}
-
 static void seams_pane_colours(struct sessions_core *core, uint32_t pane) {
     const struct sessions_option_item *o = sessions_options_get_item(core, seams_place(SESSIONS_PLACE_PANE, pane),
                                                                      STR("pane-colours"), nullptr);
@@ -192,8 +163,7 @@ static void seams_pane_flags(struct sessions_core *core, uint32_t pane, uint32_t
 //   options (layout_fix_panes), history-limit, recalculate_sizes.
 // - the screen: cursor-colour and cursor-style (each pane's default cursor), pane-colours
 //   (palettes), codepoint-widths (the width cache), input-buffer-size.
-// - the terminal (tty.h): key-table, terminal-features/overrides, extended-keys, user-keys
-//   (each opened terminal).
+// - the clients: key-table.
 // - the pieces: SESSIONS_EVENT_OPTION_APPLIED.
 void sessions_options_seams_push_changes(struct sessions_core *core, str name, bool outside_panes_only) {
     struct allocator *a = core->a;
@@ -240,27 +210,6 @@ void sessions_options_seams_push_changes(struct sessions_core *core, str name, b
     if (str_eq(name, STR("key-table"))) {
         for (size_t i = 0; i < nclients; i++) {
             sessions_client_set_key_table(core, clients[i], nullptr);
-        }
-    }
-    if (str_eq(name, STR("terminal-features")) || str_eq(name, STR("terminal-overrides"))) {
-        for (size_t i = 0; i < nclients; i++) {
-            struct sessions_client *c = sessions_core_client(core, clients[i]);
-            if (c != nullptr && sessions_client_tty_opened(c)) {
-                sessions_tty_update_term(core, clients[i]);
-            }
-        }
-    }
-    if (str_eq(name, STR("extended-keys"))) {
-        for (size_t i = 0; i < nclients; i++) {
-            struct sessions_client *c = sessions_core_client(core, clients[i]);
-            if (c != nullptr && sessions_client_tty_opened(c)) {
-                sessions_tty_update_extended_keys(core, clients[i]);
-            }
-        }
-    }
-    if (str_eq(name, STR("user-keys"))) {
-        for (size_t i = 0; i < nclients; i++) {
-            seams_tty_keys_build(core, clients[i]);
         }
     }
     if (str_eq(name, STR("status")) || str_eq(name, STR("status-interval"))) {

@@ -279,78 +279,16 @@ struct loop_pane_flags {
     uint32_t flags;
 };
 
-// What a client's redraw is put off with while its terminal has output it hasn't taken: the
-// panes it waits for, as bits, or the whole window past 64.
-static void loop_defer_redraw(struct sessions_core *core, uint32_t client, const struct loop_pane_flags *pf,
-                              size_t n, uint64_t client_flags, size_t left) {
-    struct sessions_client *c = sessions_core_client(core, client);
-    sessions_log_debug("%.*s: redraw deferred (%zu left)", (int)c->name.len, c->name.ptr, left);
-    if (!core->server->redraw_deferred) {
-        sessions_log_debug("redraw timer started");
-        core->server->redraw_deferred = true;
-        platform_reactor_timer(
-            core->reactor,
-            sessions_source_encode((struct sessions_source){SESSIONS_SOURCE_TIMER, SESSIONS_TIMER_CLIENT_REDRAW, 0}),
-            1);
-    }
-    if ((c->flags & SESSIONS_CLIENT_REDRAWWINDOW) == 0) {
-        for (size_t bit = 0; bit < n; bit++) {
-            if (bit == 64) {
-                // Past 64 panes, the whole window.
-                client_flags &= ~(SESSIONS_CLIENT_REDRAWPANES | SESSIONS_CLIENT_REDRAWSCROLLBARS);
-                client_flags |= SESSIONS_CLIENT_REDRAWWINDOW;
-                break;
-            }
-            if ((pf[bit].flags & SESSIONS_PANE_REDRAW) != 0) {
-                sessions_log_debug("%.*s: pane %%%u needs redraw", (int)c->name.len, c->name.ptr, pf[bit].pane);
-                c->redraw_panes |= 1ull << bit;
-            } else if ((pf[bit].flags & SESSIONS_PANE_REDRAWSCROLLBAR) != 0) {
-                sessions_log_debug("%.*s: pane %%%u scrollbar needs redraw", (int)c->name.len, c->name.ptr,
-                                   pf[bit].pane);
-                c->redraw_scrollbars |= 1ull << bit;
-            }
-        }
-        if (c->redraw_panes != 0) {
-            c->flags |= SESSIONS_CLIENT_REDRAWPANES;
-        }
-        if (c->redraw_scrollbars != 0) {
-            c->flags |= SESSIONS_CLIENT_REDRAWSCROLLBARS;
-        }
-    }
-    c->flags |= client_flags;
-}
-
 // Each pane of a client's tab that needs it redrawn, when not the whole window.
 static void loop_redraw_panes(struct sessions_core *core, uint32_t client, const struct loop_pane_flags *pf, size_t n) {
-    struct sessions_client *c = sessions_core_client(core, client);
-    uint64_t cflags = c->flags;
-    uint64_t rp = c->redraw_panes;
-    uint64_t rs = c->redraw_scrollbars;
     for (size_t bit = 0; bit < n; bit++) {
-        uint64_t bitm = bit < 64 ? 1ull << bit : 0;
-        bool redraw_pane = false;
-        bool scrollbar_only = false;
         if ((pf[bit].flags & SESSIONS_PANE_REDRAW) != 0) {
-            redraw_pane = true;
-        } else if ((cflags & SESSIONS_CLIENT_REDRAWPANES) != 0) {
-            redraw_pane = (rp & bitm) != 0;
-        } else if ((cflags & SESSIONS_CLIENT_REDRAWSCROLLBARS) != 0) {
-            scrollbar_only = (rs & bitm) != 0;
-        }
-        if (!redraw_pane && !scrollbar_only) {
-            continue;
-        }
-        if (scrollbar_only) {
-            sessions_log_debug("server_client_check_redraw: redrawing (scrollbar only) pane %%%u", pf[bit].pane);
-        } else {
             sessions_log_debug("server_client_check_redraw: redrawing pane %%%u", pf[bit].pane);
+            sessions_screen_redraw_pane(core, client, pf[bit].pane, false);
         }
-        sessions_screen_redraw_pane(core, client, pf[bit].pane, scrollbar_only);
     }
-    c = sessions_core_client(core, client);
+    struct sessions_client *c = sessions_core_client(core, client);
     if (c != nullptr) {
-        c->redraw_panes = 0;
-        c->redraw_scrollbars = 0;
         c->flags &= ~(SESSIONS_CLIENT_REDRAWPANES | SESSIONS_CLIENT_REDRAWSCROLLBARS);
     }
 }
@@ -403,8 +341,7 @@ static void loop_set_path(struct sessions_core *core, uint32_t client) {
     sessions_tty_set_path(core, client, buf_str(&c->path));
 }
 
-// Redraws what a client needs, unless its terminal hasn't taken the last redraw yet
-// (server_client_check_redraw).
+// Redraws what a client needs (server_client_check_redraw).
 static void loop_check_redraw(struct sessions_core *core, uint32_t client) {
     const struct sessions_client *c = sessions_core_client(core, client);
     uint32_t w;
@@ -434,29 +371,6 @@ static void loop_check_redraw(struct sessions_core *core, uint32_t client) {
         }
     }
 
-    // Put off a redraw while the terminal has output it hasn't taken.
-    bool needed = (flags & SESSIONS_CLIENT_ALLREDRAWFLAGS) != 0;
-    uint64_t client_flags = 0;
-    for (size_t i = 0; !needed && i < n; i++) {
-        if ((pf[i].flags & SESSIONS_PANE_REDRAW) != 0) {
-            needed = true;
-            client_flags |= SESSIONS_CLIENT_REDRAWPANES;
-        } else if ((pf[i].flags & SESSIONS_PANE_REDRAWSCROLLBAR) != 0) {
-            client_flags |= SESSIONS_CLIENT_REDRAWSCROLLBARS;
-        }
-    }
-    needed = needed || client_flags != 0;
-    size_t left = sessions_tty_output_left(core, client);
-    if (needed && left != 0) {
-        loop_defer_redraw(core, client, pf, n, client_flags, left);
-        ALLOC_DROP(core->a, pf, cap);
-        return;
-    }
-    if (needed) {
-        c = sessions_core_client(core, client);
-        sessions_log_debug("%.*s: redraw needed", (int)c->name.len, c->name.ptr);
-    }
-    core->server->redraw_deferred = false;
 
     uint32_t saved = sessions_tty_begin_redraw(core, client);
     c = sessions_core_client(core, client);
@@ -480,11 +394,6 @@ static void loop_check_redraw(struct sessions_core *core, uint32_t client) {
         return;
     }
     mc->flags &= ~(SESSIONS_CLIENT_ALLREDRAWFLAGS | SESSIONS_CLIENT_STATUSFORCE);
-    if (needed) {
-        // The output was empty before, so this is the redraw's size.
-        mc->redraw = sessions_tty_output_left(core, client);
-        sessions_log_debug("%.*s: redraw added %zu bytes", (int)mc->name.len, mc->name.ptr, mc->redraw);
-    }
 }
 
 // A map's ids, in order.

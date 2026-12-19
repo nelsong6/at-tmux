@@ -1103,8 +1103,6 @@ bool sessions_upgrade_client_busy(const struct sessions_upgrade_client_facts *f,
         buf_format(why, "client %.*s has a prompt open", nl, n);
     } else if (!str_eq(f->key_table, STR("root"))) {
         buf_format(why, "client %.*s is in key table %.*s", nl, n, (int)f->key_table.len, f->key_table.ptr);
-    } else if (f->sending_keys) {
-        buf_format(why, "client %.*s is sending keys", nl, n);
     } else {
         return false;
     }
@@ -1121,7 +1119,6 @@ static struct sessions_upgrade_client_facts upgr_client_facts(const struct sessi
     bool cells = sessions_client_has(c, SESSIONS_CLIENT_CELLS);
     bool osc52 = c->tty != nullptr && ((uint32_t)c->tty->flags & (uint32_t)SESSIONS_TTYF_OSC52QUERY) != 0;
     bool overlay = c->overlay != nullptr && !sessions_restore_set_offer_shown_on(core, client);
-    bool typed = sessions_client_has(c, SESSIONS_CLIENT_TERMINAL) && c->tty != nullptr && c->tty->input.len != 0;
     return (struct sessions_upgrade_client_facts){
         .name = buf_str(&c->name),
         .key_table = buf_str(&c->key_table),
@@ -1135,7 +1132,6 @@ static struct sessions_upgrade_client_facts upgr_client_facts(const struct sessi
         // connection.
         .connecting = false,
         .prompt = sessions_status_prompt_active(core, client),
-        .sending_keys = typed,
     };
 }
 
@@ -2352,11 +2348,10 @@ static bool upgr_sessions_busy(const struct sessions_core *core, void *self, str
     return sessions_upgrade_busy(core, why);
 }
 
-// sessions_prepare: what is drawn sent to each client's terminal, the prompt history saved.
+// sessions_prepare: the prompt history saved.
 STATUS static enum status upgr_sessions_prepare(struct sessions_core *core, void *self, struct error *err) {
     (void)self;
     (void)err;
-    sessions_tty_write_all(core);
     sessions_status_prompt_save_history(core);
     return status_ok;
 }
@@ -2541,7 +2536,6 @@ static void upgr_sessions_start(struct sessions_core *core, void *self) {
     struct sessions_id_list clients = upgr_client_ids(core);
     for (size_t i = 0; i < clients.len; i++) {
         sessions_server_redraw_client(core, clients.items[i]);
-        sessions_tty_send_requests(core, clients.items[i]);
     }
     sessions_id_list_drop(core->a, &clients);
     core->restore->upgrading = false;

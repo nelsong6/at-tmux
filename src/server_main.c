@@ -378,10 +378,6 @@ static int32_t server_start(struct sessions_start_options *o, str path) {
     // handover is read or a client comes).
     sessions_key_bindings_init(core, handed);
     sessions_log_open(STR("server"));
-    // At -vv every byte a terminal is sent goes to tmux-out-<pid>.log too.
-    if (sessions_log_level() > 1) {
-        sessions_tty_out_create_log();
-    }
     sessions_log_debug("server started (%u): version %s, socket %.*s", platform_process_id(), SESSIONS_VERSION,
                        (int)path.len, path.ptr);
 
@@ -585,10 +581,6 @@ static void server_timer(struct sessions_core *core, platform_source_id id) {
     case SESSIONS_TIMER_CLIENT_PANE_RESIZE:
         sessions_server_resize_timer(core, n);
         return;
-    case SESSIONS_TIMER_CLIENT_REDRAW:
-        sessions_log_debug("redraw timer fired");
-        core->server->redraw_deferred = false;
-        return;
     case SESSIONS_TIMER_CLIENT_ACCEPT:
         return;
     case SESSIONS_TIMER_TAB_OFFSET:
@@ -750,8 +742,6 @@ bool sessions_server_loop(struct sessions_core *core) {
     if (dropped != nullptr) {
         ALLOC_DROP(core->a, dropped, ndropped);
     }
-    // What was drawn goes out to each client's terminal.
-    sessions_tty_write_all(core);
     struct sessions_event done = {.kind = SESSIONS_EVENT_LOOP_DONE};
     sessions_core_raise(core, &done);
     sessions_log_raise_errors(core);

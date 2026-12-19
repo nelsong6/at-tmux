@@ -13,7 +13,6 @@
 #include "sessions/core.h"
 #include "vt/image.h"
 #include "vt/image_placeholder.h"
-#include "vt/image_sixel.h"
 #include "sessions/pane.h"
 #include "sessions/registry.h"
 #include "vt/screen.h"
@@ -44,7 +43,7 @@ static bool tty_cmd_full_width(const struct sessions_ttyw *w, const struct vt_tt
 
 // A window shifts and scrolls inside a pane's columns (tty_cells_margin).
 static bool tty_cmd_cells_margin(const struct sessions_ttyw *w) {
-    return sessions_ttyw_cells(w) && sessions_tty_use_margin(w->tty);
+    return sessions_tty_use_margin(w->tty);
 }
 
 // The region is more than half the pane: redraw once later (tty_large_region).
@@ -262,7 +261,7 @@ static void tty_cmd_clear_pane_line(struct sessions_ttyw *w, const struct vt_tty
     }
 }
 
-// Clears an area (tty_clear_area): ED, DECFRA, scrolling it away, or line by line.
+// Clears an area (tty_clear_area): the window clears it whole, or it is cleared line by line.
 static void tty_cmd_clear_area(struct sessions_ttyw *w, const struct vt_grid_cell *defaults, uint32_t py,
                                uint32_t ny, uint32_t px, uint32_t nx, uint32_t bg) {
     sessions_log_debug("tty_clear_area: %.*s, %u,%u at %u,%u", (int)w->c->name.len, w->c->name.ptr, nx, ny, px, py);
@@ -271,47 +270,12 @@ static void tty_cmd_clear_area(struct sessions_ttyw *w, const struct vt_grid_cel
     }
 
     if (!sessions_ttyw_has_overlay_check(w) && !sessions_ttyw_fake_bce(w, defaults, bg)) {
-        if (sessions_ttyw_cells(w)) {
-            struct sessions_draw_terminal dt;
-            if (sessions_ttyw_draw_begin(w, &dt)) {
-                w->tty->backend.ops->clear(w->tty->backend.data, &dt, px, py, nx, ny);
-                sessions_ttyw_draw_end(w, &dt);
-            }
-            return;
+        struct sessions_draw_terminal dt;
+        if (sessions_ttyw_draw_begin(w, &dt)) {
+            w->tty->backend.ops->clear(w->tty->backend.data, &dt, px, py, nx, ny);
+            sessions_ttyw_draw_end(w, &dt);
         }
-        uint32_t sx = w->tty->sx;
-        uint32_t sy = w->tty->sy;
-        if (px == 0 && px + nx >= sx && py + ny >= sy && sessions_ttyw_has(w, SESSIONS_TTYC_ED)) {
-            sessions_ttyw_cursor(w, 0, py);
-            sessions_ttyw_putcode(w, SESSIONS_TTYC_ED);
-            return;
-        }
-        // DECFRA on VT420s, if the background isn't default (it fails after SGR 0).
-        if (w->tty->has_term && (w->tty->term.flags & SESSIONS_TERM_DECFRA) != 0 &&
-            !VT_COLOUR_DEFAULT((int32_t)bg)) {
-            struct buf s;
-            buf_init(&s, w->tty->a);
-            buf_format(&s, "\x1b[32;%u;%u;%u;%u$x", py + 1, px + 1, py + ny, px + nx);
-            sessions_ttyw_puts(w, buf_str(&s));
-            buf_drop(&s);
-            return;
-        }
-        // Full lines scroll away.
-        if (px == 0 && px + nx >= sx && ny > 2 && sessions_ttyw_has(w, SESSIONS_TTYC_CSR) &&
-            sessions_ttyw_has(w, SESSIONS_TTYC_INDN)) {
-            sessions_ttyw_region(w, py, py + ny - 1);
-            sessions_ttyw_margin_off(w);
-            sessions_ttyw_putcode_i(w, SESSIONS_TTYC_INDN, (int32_t)ny);
-            return;
-        }
-        // With margins any area scrolls away.
-        if (nx > 2 && ny > 2 && sessions_ttyw_has(w, SESSIONS_TTYC_CSR) && sessions_tty_use_margin(w->tty) &&
-            sessions_ttyw_has(w, SESSIONS_TTYC_INDN)) {
-            sessions_ttyw_region(w, py, py + ny - 1);
-            sessions_ttyw_margin(w, px, px + nx - 1);
-            sessions_ttyw_putcode_i(w, SESSIONS_TTYC_INDN, (int32_t)ny);
-            return;
-        }
+        return;
     }
 
     for (uint32_t yy = py; yy < py + ny; yy++) {
@@ -419,8 +383,7 @@ static void tty_cmd_cursor_pane(struct sessions_ttyw *w, const struct vt_tty_ctx
 static bool tty_cmd_will_wrap(const struct sessions_ttyw *w, const struct vt_tty_ctx *ctx, uint32_t cx,
                               uint32_t cy) {
     const struct sessions_tty *t = w->tty;
-    bool noam = t->has_term && (t->term.flags & SESSIONS_TERM_NOAM) != 0;
-    return ctx->wrapped && tty_cmd_full_width(w, ctx) && !noam && ctx->xoff + cx == 0 && ctx->yoff + cy == t->cy + 1 &&
+    return ctx->wrapped && tty_cmd_full_width(w, ctx) && ctx->xoff + cx == 0 && ctx->yoff + cy == t->cy + 1 &&
            t->cx >= t->sx && t->cy != t->rlower;
 }
 
@@ -762,17 +725,6 @@ static void tty_cmd_cells(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
     }
 }
 
-static void tty_cmd_rawstring(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx) {
-    // Passthrough is bytes for a parser; a window has none.
-    if (sessions_ttyw_cells(w) || ctx->data.kind != VT_CTX_DATA_BYTES) {
-        return;
-    }
-    str b = ctx->data.bytes;
-    w->tty->flags |= SESSIONS_TTYF_NOBLOCK;
-    sessions_ttyw_add(w, str_slice(b, 0, ctx->num < b.len ? ctx->num : b.len));
-    sessions_ttyw_invalidate(w);
-}
-
 static void tty_cmd_syncstart(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx) {
     if (ctx->num == 0x11) {
         // An overlay, and a command that moves the cursor.
@@ -832,35 +784,7 @@ static void tty_cmd_dialect_place(struct sessions_ttyw *w, const struct vt_image
     d->place(w->core, w->id, &pic, x, y, sc, sr, nx, ny);
 }
 
-// An image's bytes at x,y (tty_put_image).
-static void tty_cmd_put_image(struct sessions_ttyw *w, str data, uint32_t x, uint32_t y) {
-    sessions_log_debug("tty_put_image: %zu bytes: %.*s", data.len, (int)data.len, data.ptr);
-    sessions_ttyw_region_off(w);
-    sessions_ttyw_margin_off(w);
-    sessions_ttyw_cursor(w, x, y);
-    w->tty->flags |= SESSIONS_TTYF_NOBLOCK;
-    sessions_ttyw_add(w, data);
-    sessions_ttyw_invalidate(w);
-}
-
-// Cells ox,oy of sx by sy of an image as sixel at x,y (tty_draw_sixel_part).
-static void tty_cmd_draw_sixel_part(struct sessions_ttyw *w, const struct vt_sixel_image *si, uint32_t ox,
-                                    uint32_t oy, uint32_t sx, uint32_t sy, uint32_t x, uint32_t y) {
-    struct vt_sixel_image scaled;
-    if (!vt_sixel_scale(si, w->tty->xpixel, w->tty->ypixel, ox, oy, sx, sy, false, &scaled)) {
-        return;
-    }
-    struct buf data;
-    buf_init(&data, w->tty->a);
-    if (vt_sixel_print(&scaled, si, &data)) {
-        tty_cmd_put_image(w, buf_str(&data), x, y);
-    }
-    buf_drop(&data);
-    vt_sixel_drop(&scaled);
-}
-
-// An image (tty_cmd_sixelimage): to a window as a picture by ID, once; to a terminal as sixel, or
-// its text stand-in where it takes none or its cell size isn't known.
+// An image (tty_cmd_sixelimage): to the window as a picture by ID, once.
 static void tty_cmd_sixelimage(struct sessions_ttyw *w, const struct vt_tty_ctx *ctx,
                                const struct tty_cmd_env *e) {
     if (ctx->data.kind != VT_CTX_DATA_IMAGE) {
@@ -873,34 +797,9 @@ static void tty_cmd_sixelimage(struct sessions_ttyw *w, const struct vt_tty_ctx 
     uint32_t cx = ctx->ocx;
     uint32_t cy = ctx->ocy;
     struct tty_cmd_area a;
-
-    if (sessions_ttyw_cells(w)) {
-        if (im->has_pixels && tty_cmd_clamp_area(ctx, cx, cy, im->pcols, im->prows, &a)) {
-            tty_cmd_dialect_place(w, im, a.x, a.y, a.i, a.j, a.rx, a.ry);
-        }
-        return;
+    if (im->has_pixels && tty_cmd_clamp_area(ctx, cx, cy, im->pcols, im->prows, &a)) {
+        tty_cmd_dialect_place(w, im, a.x, a.y, a.i, a.j, a.rx, a.ry);
     }
-
-    bool fallback = (w->tty->has_term ? (w->tty->term.flags & SESSIONS_TERM_SIXEL) == 0 : true) &&
-                    !sessions_ttyw_has(w, SESSIONS_TTYC_SXL);
-    if (w->tty->xpixel == 0 || w->tty->ypixel == 0) {
-        fallback = true;
-    }
-
-    uint32_t sx;
-    uint32_t sy;
-    vt_sixel_size_in_cells(&im->data, &sx, &sy);
-    sessions_log_debug("tty_cmd_sixelimage: image is %ux%u", sx, sy);
-    if (!tty_cmd_clamp_area(ctx, cx, cy, sx, sy, &a)) {
-        return;
-    }
-    sessions_log_debug("tty_cmd_sixelimage: clamping to %u,%u-%u,%u", a.i, a.j, a.rx, a.ry);
-
-    if (fallback) {
-        tty_cmd_put_image(w, im->has_fallback ? buf_str(&im->fallback) : STR(""), a.x, a.y);
-        return;
-    }
-    tty_cmd_draw_sixel_part(w, &im->data, a.i, a.j, a.rx, a.ry, a.x, a.y);
 }
 
 // The placeholders on part of a line, each run as its image's cells (tty_draw_placeholders).
@@ -913,10 +812,7 @@ void sessions_ttyw_draw_placeholders(struct sessions_ttyw *w, struct sessions_tt
     if (w->tty->xpixel == 0 || w->tty->ypixel == 0) {
         return;
     }
-    bool speaks = tty_cmd_dialect_speaks(w);
-    bool sixel = (w->tty->has_term && (w->tty->term.flags & SESSIONS_TERM_SIXEL) != 0) ||
-                 sessions_ttyw_has(w, SESSIONS_TTYC_SXL);
-    if (!speaks && !sixel) {
+    if (!tty_cmd_dialect_speaks(w)) {
         return;
     }
     struct allocator *a = w->tty->a;
@@ -931,14 +827,9 @@ void sessions_ttyw_draw_placeholders(struct sessions_ttyw *w, struct sessions_tt
         }
         sessions_log_debug("tty_draw_placeholders: id=%u row=%u cols %u-%u at %u,%u", r->id, r->row, r->col,
                            r->col + r->len, atx + r->start, aty);
-        if (speaks && im->has_pixels) {
+        if (im->has_pixels) {
             tty_cmd_dialect_place(w, im, atx + r->start, aty, r->col, r->row, r->len, 1);
-            continue;
         }
-        if (!sixel) {
-            continue;
-        }
-        tty_cmd_draw_sixel_part(w, &im->data, r->col, r->row, r->len, 1, atx + r->start, aty);
     }
     if (runs != nullptr) {
         ALLOC_DROP(a, runs, n);
@@ -1014,7 +905,7 @@ static void tty_cmd_run(struct sessions_ttyw *w, enum vt_tty_cmd cmd, const stru
         }
         break;
     case VT_TTY_RAW_STRING:
-        tty_cmd_rawstring(w, ctx);
+        // Passthrough is bytes for a terminal's parser; the window has none.
         break;
     case VT_TTY_SIXEL_IMAGE:
         tty_cmd_sixelimage(w, ctx, &e);
@@ -1027,7 +918,7 @@ static void tty_cmd_run(struct sessions_ttyw *w, enum vt_tty_cmd cmd, const stru
 
 // Whether a client can be drawn on now (tty_client_ready).
 static bool tty_cmd_client_ready(const struct sessions_client *c, const struct vt_tty_ctx *ctx) {
-    if (!c->has_session || c->tty == nullptr || !c->tty->has_term) {
+    if (!c->has_session || c->tty == nullptr || (c->tty->flags & SESSIONS_TTYF_OPENED) == 0) {
         return false;
     }
     if ((c->flags & SESSIONS_CLIENT_SUSPENDED) != 0) {

@@ -318,7 +318,7 @@ TEST(busy_clients_in_the_cs_order) {
     // The first reason wins.
     f = base;
     f.prompt = true;
-    f.sending_keys = true;
+    f.key_table = STR("copy-mode");
     CHECK(busy_with(f, &why));
     CHECK_STR_EQ(buf_str(&why), STR("client c1 has a prompt open"));
     buf_drop(&why);

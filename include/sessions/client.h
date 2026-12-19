@@ -74,7 +74,6 @@ struct sessions_client_key {
 #define SESSIONS_TIMER_CLIENT_OVERLAY 0x63
 #define SESSIONS_TIMER_CLIENT_TIDY 0x64
 #define SESSIONS_TIMER_CLIENT_PANE_RESIZE 0x65
-#define SESSIONS_TIMER_CLIENT_REDRAW 0x66
 #define SESSIONS_TIMER_CLIENT_ACCEPT 0x67
 
 struct sessions_client {
@@ -94,9 +93,6 @@ struct sessions_client {
     // A key table held until modifiers are released, and what then runs (nullptr for none).
     uint64_t hold_modifiers;
     struct sessions_actions *hold_release;
-    uint64_t redraw_panes;
-    uint64_t redraw_scrollbars;
-    size_t redraw;
     // The overlay it shows (chunk 12's); nullptr for none.
     struct sessions_overlay *overlay;
     // The events its queued key callbacks take, in order (server.key_events).
@@ -111,7 +107,6 @@ struct sessions_client {
     struct buf key_table;
     struct buf ttyname;
     struct buf term_name;
-    struct platform_buf_list term_caps;
     struct buf exit_session;
     struct buf exit_message;
     struct buf title;
@@ -126,7 +121,6 @@ struct sessions_client {
     uint32_t last_session;
     uint32_t pid;
     uint32_t references;
-    int32_t term_features;
     int32_t retval;
     // How deep config load runs inside config load for it (source_file_depth).
     uint32_t source_file_depth;

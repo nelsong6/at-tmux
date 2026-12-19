@@ -22,13 +22,10 @@
 #include "sessions/status.h"
 #include "sessions/style.h"
 #include "sessions/tab.h"
-#include "sessions/term.h"
+#include "sessions/acs.h"
 #include "sessions/tty.h"
 #include "sessions/ui.h"
 
-// U+2066 LEFT-TO-RIGHT ISOLATE and U+2069 POP DIRECTIONAL ISOLATE, in UTF-8.
-static const char redraw_start_isolate[3] = {'\xe2', '\x81', '\xa6'};
-static const char redraw_end_isolate[3] = {'\xe2', '\x81', '\xa9'};
 // The arrow a border shows by its pane (BORDER_MARKERS), by enum sessions_redraw_border.
 static const char redraw_border_markers[] = "  +,.-";
 
@@ -919,22 +916,14 @@ static void redraw_draw_borders_cell(struct sessions_core *core, struct redraw_c
     if (!redraw_tty(core, c, &w)) {
         return;
     }
-    bool isolates = cell_type == VT_CELL_TOPBOTTOM && (w.c->flags & SESSIONS_CLIENT_UTF8) != 0 &&
-                    sessions_ttyw_has(&w, SESSIONS_TTYC_BIDI);
     uint32_t row = ctx->statustop ? ctx->statuslines + j : j;
     sessions_ttyw_set_line_size(&w, row, 0);
     sessions_tty_cursor(core, c, i, row);
     if (!redraw_tty(core, c, &w)) {
         return;
     }
-    if (isolates) {
-        sessions_ttyw_puts(&w, (str){redraw_end_isolate, sizeof redraw_end_isolate});
-    }
     redraw_border_arrows(ctx, i, j, cell_type, has_gi, gi, &gc);
     sessions_ttyw_cell(&w, &gc, &vt_grid_default_cell, nullptr, nullptr);
-    if (isolates) {
-        sessions_ttyw_puts(&w, (str){redraw_start_isolate, sizeof redraw_start_isolate});
-    }
 }
 
 // Draws the borders (screen_redraw_draw_borders).

@@ -547,7 +547,6 @@ struct sessions_upgrade_client_facts {
     bool waits_on_channel;
     bool connecting;
     bool prompt;
-    bool sending_keys;
 };
 
 // upgrade_busy's client half, in the C's order: why appended to why, and true if busy.

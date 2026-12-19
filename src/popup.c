@@ -970,7 +970,6 @@ bool sessions_popup_modify(struct sessions_core *core, uint32_t client, const st
             popup_resize_program(core, pd, jx, jy);
         }
         pd->border_lines = lines;
-        sessions_tty_resize(core, client);
     }
     if (flags != nullptr) {
         pd->flags = *flags;
