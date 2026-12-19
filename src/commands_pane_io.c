@@ -428,24 +428,7 @@ static void pane_io_inject_string(struct sessions_core *core, struct pane_io_bou
     }
 }
 
-// A command run in the pane's mode (send-keys -X), the mode in place while it runs; one that
-// leaves is reset (window_pane_reset_mode). NOT_IN_MODE if the pane has no mode or its mode takes
-// none.
-static enum sessions_mode_action pane_io_mode_command(struct sessions_core *core, uint32_t pane,
-                                                      const struct sessions_mode_command *cmd) {
-    const struct sessions_pane *p = sessions_core_pane(core, pane);
-    if (p == nullptr || p->nmodes == 0 || p->modes[0]->ops->command == nullptr) {
-        return SESSIONS_MODE_NOT_IN_MODE;
-    }
-    struct sessions_mode *mode = p->modes[0];
-    enum sessions_mode_action action = mode->ops->command(core, mode, cmd);
-    if (action == SESSIONS_MODE_LEAVE) {
-        sessions_pane_reset_mode(core, pane);
-    }
-    return action;
-}
-
-// -X, -M and -R, which send no keys of their own; DONE when the command has finished, else the
+// -M and -R, which send no keys of their own; DONE when the command has finished, else the
 // keys are sent.
 enum pane_io_send_step : uint8_t {
     PANE_IO_SEND_ON,
@@ -457,24 +440,6 @@ static enum pane_io_send_step pane_io_send_special(struct sessions_core *core, s
                                                    const struct lang_pane_send_keys *r, const struct sessions_at *at,
                                                    const uint32_t *tc) {
     const struct sessions_mouse *mouse = item->has_event && item->event.has_mouse ? &item->event.mouse : nullptr;
-    const struct sessions_pane *pane = sessions_core_pane(core, at->p);
-    bool has_mode = pane != nullptr && pane->nmodes != 0;
-    if (r->copy_mode_command) {
-        struct sessions_mode_command cmd = {
-            .words = r->keys.items,
-            .nwords = r->keys.len,
-            .has_count = r->has_repeat,
-            .count = r->repeat,
-            .client = tc,
-            .session = &at->s,
-            .mouse = mouse != nullptr && mouse->valid ? mouse : nullptr,
-        };
-        if (!has_mode || pane_io_mode_command(core, at->p, &cmd) == SESSIONS_MODE_NOT_IN_MODE) {
-            sessions_item_error(item, STR("not in a mode"));
-            return PANE_IO_SEND_ERROR;
-        }
-        return PANE_IO_SEND_DONE;
-    }
     if (r->mouse) {
         platform_key_code key = item->has_event ? item->event.key : PLATFORM_KEYC_NONE;
         if (mouse == nullptr || !sessions_pane_pass_mouse(core, tc, key, mouse)) {
@@ -516,8 +481,8 @@ static enum sessions_cmd_result pane_io_send_keys_with(struct sessions_core *cor
             return SESSIONS_CMD_ERROR;
         }
         np = r->repeat;
-        // The count for the mode's next command: with -X it goes with the command.
-        if (has_mode && !r->copy_mode_command && r->keys.len == 0 && !sessions_copy_set_prefix(core, at->p, np)) {
+        // The count for the mode's next command.
+        if (has_mode && r->keys.len == 0 && !sessions_copy_set_prefix(core, at->p, np)) {
             sessions_item_error(item, STR("not in a mode"));
             return SESSIONS_CMD_ERROR;
         }

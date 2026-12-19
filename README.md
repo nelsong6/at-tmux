@@ -167,7 +167,7 @@ Chunk 13, copy mode:
 - the selection, copied to a paste buffer and the clipboard (`copy_select`)
 - searching as text or a regular expression through ix/pcre2-world, and marking every match
   (`copy_search`)
-- the commands `send-keys -X` runs in it (`copy_commands`)
+- its commands, each called directly by the key, mouse, menu entry or answer that holds it (`copy_commands`)
 
 Chunk 14, part 1, the tab, layout and bar commands:
 

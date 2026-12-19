@@ -1,5 +1,5 @@
 // Copy mode's commands (window-copy.c's window_copy_cmd_table and window_copy_command; the Rust's
-// ui/copy/commands.rs): what send-keys -X runs in copy mode, each with its flags and
+// ui/copy/commands.rs): each called directly by the key, mouse, menu entry or answer that holds it, with its
 // argument count, and whether it clears the search marks.
 //
 // From tmux's window-copy.c:
@@ -33,12 +33,21 @@ struct copy_cmd_state {
 typedef enum sessions_copy_outcome copy_cmd_fn(struct sessions_copy_mode *c, struct sessions_core *core,
                                                const struct copy_cmd_state *cs);
 
+// A command's arguments: its flags (each byte of flags, nflags of them; nothing gives any today) and its arguments.
+struct sessions_copy_args {
+    char flags[8];
+    size_t nflags;
+    const str *args;
+    size_t nargs;
+};
+
+// A command copy mode runs: how many arguments it takes, whether it clears the search marks, whether it is a
+// search, and its function.
 struct sessions_copy_command {
-    str command;
-    str template;
     size_t min;
     size_t max;
     enum copy_cmd_clear clear;
+    bool search;
     copy_cmd_fn *f;
 };
 
@@ -1428,170 +1437,105 @@ static enum sessions_copy_outcome copy_cmd_refresh_from_pane(struct sessions_cop
     return SESSIONS_COPY_REDRAW;
 }
 
-// --- The table -----------------------------------------------------------------------------------
+// --- The commands --------------------------------------------------------------------------------
 
-#define COPY_CMD(name, template, min, max, clear, f)                                                                   \
-    {STR(name), STR(template), (min), (max), COPY_CLEAR_##clear, (f)}
+// Each command is called directly by what holds it (kb ix-is-functions-commands-only-in-the-shell): a key, the
+// mouse, a menu entry or a prompt's answer holds the one it calls, with no name looked up. window_copy_cmd_table's
+// commands, in its order: how many arguments each takes, whether it clears the search marks, and whether it is a
+// search (one keeps the marks it makes).
+#define COPY_CMD(id, min, max, clear, search, f)                                                                       \
+    const struct sessions_copy_command sessions_copy_cmd_##id = {(min), (max), COPY_CLEAR_##clear, (search), (f)}
 
-// window_copy_cmd_table, in its order.
-static const struct sessions_copy_command copy_cmd_table[] = {
-    COPY_CMD("append-selection", "", 0, 0, ALWAYS, copy_cmd_append_selection),
-    COPY_CMD("append-selection-and-cancel", "", 0, 0, ALWAYS, copy_cmd_append_selection_and_cancel),
-    COPY_CMD("back-to-indentation", "", 0, 0, ALWAYS, copy_cmd_back_to_indentation),
-    COPY_CMD("begin-selection", "", 0, 0, ALWAYS, copy_cmd_begin_selection),
-    COPY_CMD("bottom-line", "", 0, 0, EMACS_ONLY, copy_cmd_bottom_line),
-    COPY_CMD("cancel", "", 0, 0, ALWAYS, copy_cmd_cancel),
-    COPY_CMD("clear-selection", "", 0, 0, ALWAYS, copy_cmd_clear_selection),
-    COPY_CMD("copy-end-of-line", "CP", 0, 1, ALWAYS, copy_cmd_copy_end_of_line),
-    COPY_CMD("copy-end-of-line-and-cancel", "CP", 0, 1, ALWAYS, copy_cmd_copy_end_of_line_and_cancel),
-    COPY_CMD("copy-pipe-end-of-line", "CP", 0, 2, ALWAYS, copy_cmd_copy_pipe_end_of_line),
-    COPY_CMD("copy-pipe-end-of-line-and-cancel", "CP", 0, 2, ALWAYS, copy_cmd_copy_pipe_end_of_line_and_cancel),
-    COPY_CMD("copy-line", "CP", 0, 1, ALWAYS, copy_cmd_copy_line),
-    COPY_CMD("copy-line-and-cancel", "CP", 0, 1, ALWAYS, copy_cmd_copy_line_and_cancel),
-    COPY_CMD("copy-pipe-line", "CP", 0, 2, ALWAYS, copy_cmd_copy_pipe_line),
-    COPY_CMD("copy-pipe-line-and-cancel", "CP", 0, 2, ALWAYS, copy_cmd_copy_pipe_line_and_cancel),
-    COPY_CMD("copy-pipe-no-clear", "CP", 0, 2, NEVER, copy_cmd_copy_pipe_no_clear),
-    COPY_CMD("copy-pipe", "CP", 0, 2, ALWAYS, copy_cmd_copy_pipe),
-    COPY_CMD("copy-pipe-and-cancel", "CP", 0, 2, ALWAYS, copy_cmd_copy_pipe_and_cancel),
-    COPY_CMD("copy-selection-no-clear", "CP", 0, 1, NEVER, copy_cmd_copy_selection_no_clear),
-    COPY_CMD("copy-selection", "CP", 0, 1, ALWAYS, copy_cmd_copy_selection),
-    COPY_CMD("copy-selection-and-cancel", "CP", 0, 1, ALWAYS, copy_cmd_copy_selection_and_cancel),
-    COPY_CMD("cursor-down", "", 0, 0, EMACS_ONLY, copy_cmd_cursor_down),
-    COPY_CMD("cursor-down-and-cancel", "", 0, 0, ALWAYS, copy_cmd_cursor_down_and_cancel),
-    COPY_CMD("cursor-left", "", 0, 0, EMACS_ONLY, copy_cmd_cursor_left),
-    COPY_CMD("cursor-right", "", 0, 0, EMACS_ONLY, copy_cmd_cursor_right),
-    COPY_CMD("cursor-up", "", 0, 0, EMACS_ONLY, copy_cmd_cursor_up),
-    COPY_CMD("cursor-centre-vertical", "", 0, 0, EMACS_ONLY, copy_cmd_centre_vertical),
-    COPY_CMD("cursor-centre-horizontal", "", 0, 0, EMACS_ONLY, copy_cmd_centre_horizontal),
-    COPY_CMD("end-of-line", "", 0, 0, EMACS_ONLY, copy_cmd_end_of_line),
-    COPY_CMD("goto-line", "", 1, 1, EMACS_ONLY, copy_cmd_goto_line),
-    COPY_CMD("halfpage-down", "", 0, 0, EMACS_ONLY, copy_cmd_halfpage_down),
-    COPY_CMD("halfpage-down-and-cancel", "", 0, 0, ALWAYS, copy_cmd_halfpage_down_and_cancel),
-    COPY_CMD("halfpage-up", "", 0, 0, EMACS_ONLY, copy_cmd_halfpage_up),
-    COPY_CMD("history-bottom", "", 0, 0, EMACS_ONLY, copy_cmd_history_bottom),
-    COPY_CMD("history-top", "", 0, 0, EMACS_ONLY, copy_cmd_history_top),
-    COPY_CMD("jump-again", "", 0, 0, EMACS_ONLY, copy_cmd_jump_again),
-    COPY_CMD("jump-backward", "", 1, 1, EMACS_ONLY, copy_cmd_jump_backward),
-    COPY_CMD("jump-forward", "", 1, 1, EMACS_ONLY, copy_cmd_jump_forward),
-    COPY_CMD("jump-reverse", "", 0, 0, EMACS_ONLY, copy_cmd_jump_reverse),
-    COPY_CMD("jump-to-backward", "", 1, 1, EMACS_ONLY, copy_cmd_jump_to_backward),
-    COPY_CMD("jump-to-forward", "", 1, 1, EMACS_ONLY, copy_cmd_jump_to_forward),
-    COPY_CMD("jump-to-mark", "", 0, 0, ALWAYS, copy_cmd_jump_to_mark),
-    COPY_CMD("next-prompt", "o", 0, 0, ALWAYS, copy_cmd_next_prompt),
-    COPY_CMD("previous-prompt", "o", 0, 0, ALWAYS, copy_cmd_previous_prompt),
-    COPY_CMD("middle-line", "", 0, 0, EMACS_ONLY, copy_cmd_middle_line),
-    COPY_CMD("next-matching-bracket", "", 0, 0, ALWAYS, copy_cmd_next_matching_bracket),
-    COPY_CMD("next-paragraph", "", 0, 0, EMACS_ONLY, copy_cmd_next_paragraph),
-    COPY_CMD("next-space", "", 0, 0, EMACS_ONLY, copy_cmd_next_space),
-    COPY_CMD("next-space-end", "", 0, 0, EMACS_ONLY, copy_cmd_next_space_end),
-    COPY_CMD("next-word", "", 0, 0, EMACS_ONLY, copy_cmd_next_word),
-    COPY_CMD("next-word-end", "", 0, 0, EMACS_ONLY, copy_cmd_next_word_end),
-    COPY_CMD("other-end", "", 0, 0, EMACS_ONLY, copy_cmd_other_end),
-    COPY_CMD("page-down", "", 0, 0, EMACS_ONLY, copy_cmd_page_down),
-    COPY_CMD("page-down-and-cancel", "", 0, 0, ALWAYS, copy_cmd_page_down_and_cancel),
-    COPY_CMD("page-up", "", 0, 0, EMACS_ONLY, copy_cmd_page_up),
-    COPY_CMD("pipe-no-clear", "", 0, 1, NEVER, copy_cmd_pipe_no_clear),
-    COPY_CMD("pipe", "", 0, 1, ALWAYS, copy_cmd_pipe),
-    COPY_CMD("pipe-and-cancel", "", 0, 1, ALWAYS, copy_cmd_pipe_and_cancel),
-    COPY_CMD("previous-matching-bracket", "", 0, 0, ALWAYS, copy_cmd_previous_matching_bracket),
-    COPY_CMD("previous-paragraph", "", 0, 0, EMACS_ONLY, copy_cmd_previous_paragraph),
-    COPY_CMD("previous-space", "", 0, 0, EMACS_ONLY, copy_cmd_previous_space),
-    COPY_CMD("previous-word", "", 0, 0, EMACS_ONLY, copy_cmd_previous_word),
-    COPY_CMD("rectangle-on", "", 0, 0, ALWAYS, copy_cmd_rectangle_on),
-    COPY_CMD("rectangle-off", "", 0, 0, ALWAYS, copy_cmd_rectangle_off),
-    COPY_CMD("rectangle-toggle", "", 0, 0, ALWAYS, copy_cmd_rectangle_toggle),
-    COPY_CMD("refresh-from-pane", "", 0, 0, ALWAYS, copy_cmd_refresh_from_pane),
-    COPY_CMD("scroll-bottom", "", 0, 0, ALWAYS, copy_cmd_scroll_bottom),
-    COPY_CMD("scroll-down", "", 0, 0, EMACS_ONLY, copy_cmd_scroll_down),
-    COPY_CMD("scroll-down-and-cancel", "", 0, 0, ALWAYS, copy_cmd_scroll_down_and_cancel),
-    COPY_CMD("scroll-middle", "", 0, 0, ALWAYS, copy_cmd_scroll_middle),
-    COPY_CMD("scroll-to-mouse", "e", 0, 0, EMACS_ONLY, copy_cmd_scroll_to_mouse),
-    COPY_CMD("scroll-top", "", 0, 0, ALWAYS, copy_cmd_scroll_top),
-    COPY_CMD("scroll-up", "", 0, 0, EMACS_ONLY, copy_cmd_scroll_up),
-    COPY_CMD("search-again", "", 0, 0, ALWAYS, copy_cmd_search_again),
-    COPY_CMD("search-backward", "", 0, 1, ALWAYS, copy_cmd_search_backward),
-    COPY_CMD("search-backward-text", "", 0, 1, ALWAYS, copy_cmd_search_backward_text),
-    COPY_CMD("search-backward-incremental", "", 1, 1, ALWAYS, copy_cmd_search_backward_incremental),
-    COPY_CMD("search-forward", "", 0, 1, ALWAYS, copy_cmd_search_forward),
-    COPY_CMD("search-forward-text", "", 0, 1, ALWAYS, copy_cmd_search_forward_text),
-    COPY_CMD("search-forward-incremental", "", 1, 1, ALWAYS, copy_cmd_search_forward_incremental),
-    COPY_CMD("search-reverse", "", 0, 0, ALWAYS, copy_cmd_search_reverse),
-    COPY_CMD("select-line", "", 0, 0, ALWAYS, copy_cmd_select_line),
-    COPY_CMD("select-word", "", 0, 0, ALWAYS, copy_cmd_select_word),
-    // tmux's entry has clear 0, which is CLEAR_ALWAYS.
-    COPY_CMD("selection-mode", "", 0, 1, ALWAYS, copy_cmd_selection_mode),
-    COPY_CMD("set-mark", "", 0, 0, ALWAYS, copy_cmd_set_mark),
-    COPY_CMD("start-of-line", "", 0, 0, EMACS_ONLY, copy_cmd_start_of_line),
-    COPY_CMD("stop-selection", "", 0, 0, ALWAYS, copy_cmd_stop_selection),
-    COPY_CMD("toggle-position", "", 0, 0, NEVER, copy_cmd_toggle_position),
-    COPY_CMD("top-line", "", 0, 0, EMACS_ONLY, copy_cmd_top_line),
-};
-
-#define COPY_CMD_COUNT (sizeof copy_cmd_table / sizeof copy_cmd_table[0])
-
-size_t sessions_copy_command_count(void) {
-    return COPY_CMD_COUNT;
-}
-
-str sessions_copy_command_name(size_t i) {
-    return copy_cmd_table[i].command;
-}
-
-static bool copy_cmd_is_alnum(char ch) {
-    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9');
-}
-
-STATUS enum status sessions_copy_parse_args(str template, size_t min, size_t max, const str *words, size_t nwords,
-                                            struct sessions_copy_args *out, struct error *err) {
-    *out = (struct sessions_copy_args){0};
-    size_t i = 0;
-    while (i < nwords) {
-        str w = words[i];
-        if (w.len < 2 || w.ptr[0] != '-') {
-            break;
-        }
-        i++;
-        if (w.len == 2 && w.ptr[1] == '-') {
-            break;
-        }
-        for (size_t j = 1; j < w.len; j++) {
-            char flag = w.ptr[j];
-            if (flag == '?') {
-                error_set(err, "%s", "");
-                return status_failed;
-            }
-            if (!copy_cmd_is_alnum(flag)) {
-                // The whole character, as the Rust's chars() named it.
-                size_t n = copy_cmd_first_char_len(str_slice(w, j, w.len - j));
-                error_set(err, "invalid flag -%.*s", (int)n, &w.ptr[j]);
-                return status_failed;
-            }
-            if (str_find(template, str_slice(w, j, 1)) == template.len) {
-                error_set(err, "unknown flag -%c", flag);
-                return status_failed;
-            }
-            bool seen = false;
-            for (size_t k = 0; k < out->nflags; k++) {
-                seen = seen || out->flags[k] == flag;
-            }
-            if (!seen && out->nflags < sizeof out->flags) {
-                out->flags[out->nflags] = flag;
-                out->nflags++;
-            }
-        }
-    }
-    out->args = i < nwords ? &words[i] : nullptr;
-    out->nargs = nwords - i;
-    if (out->nargs < min) {
-        error_set(err, "too few arguments (need at least %zu)", min);
-        return status_failed;
-    }
-    if (out->nargs > max) {
-        error_set(err, "too many arguments (need at most %zu)", max);
-        return status_failed;
-    }
-    return status_ok;
-}
+COPY_CMD(append_selection, 0, 0, ALWAYS, false, copy_cmd_append_selection);
+COPY_CMD(append_selection_and_cancel, 0, 0, ALWAYS, false, copy_cmd_append_selection_and_cancel);
+COPY_CMD(back_to_indentation, 0, 0, ALWAYS, false, copy_cmd_back_to_indentation);
+COPY_CMD(begin_selection, 0, 0, ALWAYS, false, copy_cmd_begin_selection);
+COPY_CMD(bottom_line, 0, 0, EMACS_ONLY, false, copy_cmd_bottom_line);
+COPY_CMD(cancel, 0, 0, ALWAYS, false, copy_cmd_cancel);
+COPY_CMD(clear_selection, 0, 0, ALWAYS, false, copy_cmd_clear_selection);
+COPY_CMD(copy_end_of_line, 0, 1, ALWAYS, false, copy_cmd_copy_end_of_line);
+COPY_CMD(copy_end_of_line_and_cancel, 0, 1, ALWAYS, false, copy_cmd_copy_end_of_line_and_cancel);
+COPY_CMD(copy_pipe_end_of_line, 0, 2, ALWAYS, false, copy_cmd_copy_pipe_end_of_line);
+COPY_CMD(copy_pipe_end_of_line_and_cancel, 0, 2, ALWAYS, false, copy_cmd_copy_pipe_end_of_line_and_cancel);
+COPY_CMD(copy_line, 0, 1, ALWAYS, false, copy_cmd_copy_line);
+COPY_CMD(copy_line_and_cancel, 0, 1, ALWAYS, false, copy_cmd_copy_line_and_cancel);
+COPY_CMD(copy_pipe_line, 0, 2, ALWAYS, false, copy_cmd_copy_pipe_line);
+COPY_CMD(copy_pipe_line_and_cancel, 0, 2, ALWAYS, false, copy_cmd_copy_pipe_line_and_cancel);
+COPY_CMD(copy_pipe_no_clear, 0, 2, NEVER, false, copy_cmd_copy_pipe_no_clear);
+COPY_CMD(copy_pipe, 0, 2, ALWAYS, false, copy_cmd_copy_pipe);
+COPY_CMD(copy_pipe_and_cancel, 0, 2, ALWAYS, false, copy_cmd_copy_pipe_and_cancel);
+COPY_CMD(copy_selection_no_clear, 0, 1, NEVER, false, copy_cmd_copy_selection_no_clear);
+COPY_CMD(copy_selection, 0, 1, ALWAYS, false, copy_cmd_copy_selection);
+COPY_CMD(copy_selection_and_cancel, 0, 1, ALWAYS, false, copy_cmd_copy_selection_and_cancel);
+COPY_CMD(cursor_down, 0, 0, EMACS_ONLY, false, copy_cmd_cursor_down);
+COPY_CMD(cursor_down_and_cancel, 0, 0, ALWAYS, false, copy_cmd_cursor_down_and_cancel);
+COPY_CMD(cursor_left, 0, 0, EMACS_ONLY, false, copy_cmd_cursor_left);
+COPY_CMD(cursor_right, 0, 0, EMACS_ONLY, false, copy_cmd_cursor_right);
+COPY_CMD(cursor_up, 0, 0, EMACS_ONLY, false, copy_cmd_cursor_up);
+COPY_CMD(cursor_centre_vertical, 0, 0, EMACS_ONLY, false, copy_cmd_centre_vertical);
+COPY_CMD(cursor_centre_horizontal, 0, 0, EMACS_ONLY, false, copy_cmd_centre_horizontal);
+COPY_CMD(end_of_line, 0, 0, EMACS_ONLY, false, copy_cmd_end_of_line);
+COPY_CMD(goto_line, 1, 1, EMACS_ONLY, false, copy_cmd_goto_line);
+COPY_CMD(halfpage_down, 0, 0, EMACS_ONLY, false, copy_cmd_halfpage_down);
+COPY_CMD(halfpage_down_and_cancel, 0, 0, ALWAYS, false, copy_cmd_halfpage_down_and_cancel);
+COPY_CMD(halfpage_up, 0, 0, EMACS_ONLY, false, copy_cmd_halfpage_up);
+COPY_CMD(history_bottom, 0, 0, EMACS_ONLY, false, copy_cmd_history_bottom);
+COPY_CMD(history_top, 0, 0, EMACS_ONLY, false, copy_cmd_history_top);
+COPY_CMD(jump_again, 0, 0, EMACS_ONLY, false, copy_cmd_jump_again);
+COPY_CMD(jump_backward, 1, 1, EMACS_ONLY, false, copy_cmd_jump_backward);
+COPY_CMD(jump_forward, 1, 1, EMACS_ONLY, false, copy_cmd_jump_forward);
+COPY_CMD(jump_reverse, 0, 0, EMACS_ONLY, false, copy_cmd_jump_reverse);
+COPY_CMD(jump_to_backward, 1, 1, EMACS_ONLY, false, copy_cmd_jump_to_backward);
+COPY_CMD(jump_to_forward, 1, 1, EMACS_ONLY, false, copy_cmd_jump_to_forward);
+COPY_CMD(jump_to_mark, 0, 0, ALWAYS, false, copy_cmd_jump_to_mark);
+COPY_CMD(next_prompt, 0, 0, ALWAYS, false, copy_cmd_next_prompt);
+COPY_CMD(previous_prompt, 0, 0, ALWAYS, false, copy_cmd_previous_prompt);
+COPY_CMD(middle_line, 0, 0, EMACS_ONLY, false, copy_cmd_middle_line);
+COPY_CMD(next_matching_bracket, 0, 0, ALWAYS, false, copy_cmd_next_matching_bracket);
+COPY_CMD(next_paragraph, 0, 0, EMACS_ONLY, false, copy_cmd_next_paragraph);
+COPY_CMD(next_space, 0, 0, EMACS_ONLY, false, copy_cmd_next_space);
+COPY_CMD(next_space_end, 0, 0, EMACS_ONLY, false, copy_cmd_next_space_end);
+COPY_CMD(next_word, 0, 0, EMACS_ONLY, false, copy_cmd_next_word);
+COPY_CMD(next_word_end, 0, 0, EMACS_ONLY, false, copy_cmd_next_word_end);
+COPY_CMD(other_end, 0, 0, EMACS_ONLY, false, copy_cmd_other_end);
+COPY_CMD(page_down, 0, 0, EMACS_ONLY, false, copy_cmd_page_down);
+COPY_CMD(page_down_and_cancel, 0, 0, ALWAYS, false, copy_cmd_page_down_and_cancel);
+COPY_CMD(page_up, 0, 0, EMACS_ONLY, false, copy_cmd_page_up);
+COPY_CMD(pipe_no_clear, 0, 1, NEVER, false, copy_cmd_pipe_no_clear);
+COPY_CMD(pipe, 0, 1, ALWAYS, false, copy_cmd_pipe);
+COPY_CMD(pipe_and_cancel, 0, 1, ALWAYS, false, copy_cmd_pipe_and_cancel);
+COPY_CMD(previous_matching_bracket, 0, 0, ALWAYS, false, copy_cmd_previous_matching_bracket);
+COPY_CMD(previous_paragraph, 0, 0, EMACS_ONLY, false, copy_cmd_previous_paragraph);
+COPY_CMD(previous_space, 0, 0, EMACS_ONLY, false, copy_cmd_previous_space);
+COPY_CMD(previous_word, 0, 0, EMACS_ONLY, false, copy_cmd_previous_word);
+COPY_CMD(rectangle_on, 0, 0, ALWAYS, false, copy_cmd_rectangle_on);
+COPY_CMD(rectangle_off, 0, 0, ALWAYS, false, copy_cmd_rectangle_off);
+COPY_CMD(rectangle_toggle, 0, 0, ALWAYS, false, copy_cmd_rectangle_toggle);
+COPY_CMD(refresh_from_pane, 0, 0, ALWAYS, false, copy_cmd_refresh_from_pane);
+COPY_CMD(scroll_bottom, 0, 0, ALWAYS, false, copy_cmd_scroll_bottom);
+COPY_CMD(scroll_down, 0, 0, EMACS_ONLY, false, copy_cmd_scroll_down);
+COPY_CMD(scroll_down_and_cancel, 0, 0, ALWAYS, false, copy_cmd_scroll_down_and_cancel);
+COPY_CMD(scroll_middle, 0, 0, ALWAYS, false, copy_cmd_scroll_middle);
+COPY_CMD(scroll_to_mouse, 0, 0, EMACS_ONLY, false, copy_cmd_scroll_to_mouse);
+COPY_CMD(scroll_top, 0, 0, ALWAYS, false, copy_cmd_scroll_top);
+COPY_CMD(scroll_up, 0, 0, EMACS_ONLY, false, copy_cmd_scroll_up);
+COPY_CMD(search_again, 0, 0, ALWAYS, true, copy_cmd_search_again);
+COPY_CMD(search_backward, 0, 1, ALWAYS, true, copy_cmd_search_backward);
+COPY_CMD(search_backward_text, 0, 1, ALWAYS, true, copy_cmd_search_backward_text);
+COPY_CMD(search_backward_incremental, 1, 1, ALWAYS, true, copy_cmd_search_backward_incremental);
+COPY_CMD(search_forward, 0, 1, ALWAYS, true, copy_cmd_search_forward);
+COPY_CMD(search_forward_text, 0, 1, ALWAYS, true, copy_cmd_search_forward_text);
+COPY_CMD(search_forward_incremental, 1, 1, ALWAYS, true, copy_cmd_search_forward_incremental);
+COPY_CMD(search_reverse, 0, 0, ALWAYS, true, copy_cmd_search_reverse);
+COPY_CMD(select_line, 0, 0, ALWAYS, false, copy_cmd_select_line);
+COPY_CMD(select_word, 0, 0, ALWAYS, false, copy_cmd_select_word);
+// tmux's entry has clear 0, which is CLEAR_ALWAYS.
+COPY_CMD(selection_mode, 0, 1, ALWAYS, false, copy_cmd_selection_mode);
+COPY_CMD(set_mark, 0, 0, ALWAYS, false, copy_cmd_set_mark);
+COPY_CMD(start_of_line, 0, 0, EMACS_ONLY, false, copy_cmd_start_of_line);
+COPY_CMD(stop_selection, 0, 0, ALWAYS, false, copy_cmd_stop_selection);
+COPY_CMD(toggle_position, 0, 0, NEVER, false, copy_cmd_toggle_position);
+COPY_CMD(top_line, 0, 0, EMACS_ONLY, false, copy_cmd_top_line);
 
 // MOUSE_WHEEL: a wheel event, not a press, drag or release.
 static bool copy_cmd_mouse_wheel(uint32_t b) {
@@ -1615,36 +1559,30 @@ static void copy_cmd_move_mouse(struct sessions_copy_mode *c, const struct sessi
     }
 }
 
-const struct sessions_copy_command *sessions_copy_command_find(str name) {
-    for (size_t i = 0; i < COPY_CMD_COUNT; i++) {
-        if (str_eq(copy_cmd_table[i].command, name)) {
-            return &copy_cmd_table[i];
-        }
+enum sessions_copy_outcome sessions_copy_run_command(struct sessions_copy_mode *c, struct sessions_core *core,
+                                                     const struct sessions_copy_command *e,
+                                                     const struct sessions_mode_command *cmd) {
+    if (cmd->has_count) {
+        c->prefix = cmd->count;
     }
-    return nullptr;
-}
-
-// A command by name, found (nullptr: none, which does nothing) and run with its arguments (nullptr:
-// none), and
-// what every command does after (window_copy_command's end).
-static enum sessions_copy_outcome copy_cmd_run(struct sessions_copy_mode *c, struct sessions_core *core, str name,
-                                               const struct sessions_copy_command *e,
-                                               const struct sessions_copy_args *args,
-                                               const struct sessions_mode_command *cmd) {
     const struct sessions_mouse *mouse = cmd->mouse != nullptr && cmd->mouse->valid ? cmd->mouse : nullptr;
     if (mouse != nullptr && !copy_cmd_mouse_wheel(mouse->b)) {
         copy_cmd_move_mouse(c, core, mouse);
     }
 
+    // Arguments of the wrong number do nothing but what follows every command (window_copy_command's end).
     enum sessions_copy_outcome action = SESSIONS_COPY_NOTHING;
     enum copy_cmd_clear clear = COPY_CLEAR_NEVER;
-    if (e != nullptr && args != nullptr) {
-        struct copy_cmd_state cs = {.args = args, .mouse = mouse, .client = cmd->client, .session = cmd->session};
+    if (cmd->nargs < e->min || cmd->nargs > e->max) {
+        sessions_log_debug("window_copy_command: %zu arguments, not %zu to %zu", cmd->nargs, e->min, e->max);
+    } else {
+        struct sessions_copy_args args = {.args = cmd->nargs != 0 ? cmd->args : nullptr, .nargs = cmd->nargs};
+        struct copy_cmd_state cs = {.args = &args, .mouse = mouse, .client = cmd->client, .session = cmd->session};
         clear = e->clear;
         action = e->f(c, core, &cs);
     }
 
-    if (!str_starts_with(name, STR("search-")) && c->searchmark != nullptr) {
+    if (!e->search && c->searchmark != nullptr) {
         if (clear == COPY_CLEAR_EMACS_ONLY && c->keys == SESSIONS_MODE_KEYS_VI) {
             clear = COPY_CLEAR_NEVER;
         }
@@ -1663,49 +1601,4 @@ static enum sessions_copy_outcome copy_cmd_run(struct sessions_copy_mode *c, str
         c->dirty = true;
     }
     return action;
-}
-
-enum sessions_copy_outcome sessions_copy_run_command(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                     const struct sessions_copy_command *command,
-                                                     const struct sessions_mode_command *cmd) {
-    if (cmd->has_count) {
-        c->prefix = cmd->count;
-    }
-    struct sessions_copy_args args;
-    struct error err;
-    if (sessions_copy_parse_args(command->template, command->min, command->max, cmd->words, cmd->nwords, &args,
-                                 &err) != status_ok) {
-        str why = error_text(&err);
-        sessions_log_debug("window_copy_command: %.*s: %.*s", (int)command->command.len, command->command.ptr,
-                           (int)why.len, why.ptr);
-        return copy_cmd_run(c, core, command->command, nullptr, nullptr, cmd);
-    }
-    return copy_cmd_run(c, core, command->command, command, &args, cmd);
-}
-
-enum sessions_copy_outcome sessions_copy_run_words(struct sessions_copy_mode *c, struct sessions_core *core,
-                                                   const struct sessions_mode_command *cmd) {
-    if (cmd->has_count) {
-        c->prefix = cmd->count;
-    }
-    if (cmd->nwords == 0) {
-        return SESSIONS_COPY_NOTHING;
-    }
-    str command = cmd->words[0];
-    const struct sessions_copy_command *e = sessions_copy_command_find(command);
-    struct sessions_copy_args args;
-    bool parsed = false;
-    if (e != nullptr) {
-        struct error err;
-        const str *rest = cmd->nwords > 1 ? &cmd->words[1] : nullptr;
-        if (sessions_copy_parse_args(e->template, e->min, e->max, rest, cmd->nwords - 1, &args, &err) != status_ok) {
-            str why = error_text(&err);
-            sessions_log_debug("window_copy_command: %.*s: %.*s", (int)command.len, command.ptr, (int)why.len,
-                               why.ptr);
-        } else {
-            parsed = true;
-        }
-    }
-    // An unknown command, or one whose words don't read, does nothing but what follows every one.
-    return copy_cmd_run(c, core, command, parsed ? e : nullptr, parsed ? &args : nullptr, cmd);
 }

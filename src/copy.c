@@ -389,7 +389,7 @@ void sessions_copy_pause_timer(struct sessions_core *core, uint32_t pane) {
         return;
     }
     uint32_t s = at.session;
-    (void)sessions_copy_call(core, pane, sessions_copy_command_find(STR("copy-pipe-and-cancel")),
+    (void)sessions_copy_call(core, pane, &sessions_copy_cmd_copy_pipe_and_cancel,
                              &(struct sessions_mode_command){.session = &s});
 }
 
@@ -763,7 +763,7 @@ bool sessions_copy_set_prefix(struct sessions_core *core, uint32_t pane, uint32_
 
 // --- The mode's functions (window_copy_mode) --------------------------------------------------------
 
-// Copy mode takes keys through its table's bindings (send-keys -X), never directly.
+// Copy mode takes keys through its table's bindings, each calling its command, never directly.
 static void copy_key(struct sessions_core *core, struct sessions_mode *mode, const struct sessions_mode_key *key) {
     (void)core;
     (void)mode;
@@ -788,19 +788,6 @@ static bool copy_key_table(const struct sessions_core *core, const struct sessio
     const struct sessions_copy_mode *c = mode->data;
     *out = sessions_copy_mode_keys(core, c->pane) == SESSIONS_MODE_KEYS_VI ? STR("copy-mode-vi") : STR("copy-mode");
     return true;
-}
-
-static enum sessions_mode_action copy_command(struct sessions_core *core, struct sessions_mode *mode,
-                                              const struct sessions_mode_command *cmd) {
-    struct sessions_copy_mode *c = mode->data;
-    copy_refresh_options(c, core);
-    enum sessions_copy_outcome outcome = sessions_copy_run_words(c, core, cmd);
-    if (outcome == SESSIONS_COPY_CANCEL) {
-        return SESSIONS_MODE_LEAVE;
-    }
-    sessions_copy_flush(c, core);
-    copy_write_back_search(c, core);
-    return SESSIONS_MODE_STAY;
 }
 
 static void copy_formats_add(void *arg, str key, str value) {
@@ -833,7 +820,6 @@ static const struct sessions_mode_ops copy_mode_ops = {
     .screen = copy_screen,
     .free = copy_free,
     .key_table = copy_key_table,
-    .command = copy_command,
     .formats = copy_formats,
     .style_changed = copy_style_changed,
     .draw = copy_draw,

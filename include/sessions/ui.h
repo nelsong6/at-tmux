@@ -67,21 +67,11 @@ struct sessions_mode_key {
     const uint32_t *winlink;
 };
 
-// What the caller does after a mode's command.
-enum sessions_mode_action : uint8_t {
-    // The mode stays.
-    SESSIONS_MODE_STAY,
-    // The mode is over: the caller resets it (window_pane_reset_mode).
-    SESSIONS_MODE_LEAVE,
-    // The mode takes no commands ("not in a mode").
-    SESSIONS_MODE_NOT_IN_MODE,
-};
-
-// A command sent to a pane's mode (send-keys -X): its words (the command's name first), the count
-// given with -N, and the client, session and mouse event it came with (each nullptr for none).
+// A copy-mode command called in a pane (sessions_copy_call): its arguments (nargs of them), the count it is given,
+// and the client, session and mouse event it came with (each nullptr for none).
 struct sessions_mode_command {
-    const str *words;
-    size_t nwords;
+    const str *args;
+    size_t nargs;
     bool has_count;
     uint32_t count;
     const uint32_t *client;
@@ -90,7 +80,7 @@ struct sessions_mode_command {
 };
 
 // A mode's functions (struct window_mode). name, key, resize, screen and free are always there;
-// the rest may be nullptr for a mode without them. A mode whose key or command resets it
+// the rest may be nullptr for a mode without them. A mode whose key resets it
 // (window_pane_reset_mode) is freed by that, so it touches nothing of itself after.
 struct sessions_mode_ops {
     str name;
@@ -104,8 +94,6 @@ struct sessions_mode_ops {
     void (*timer)(struct sessions_core *core, struct sessions_mode *mode);
     // The key table its keys are looked up in, or false to send them to key.
     bool (*key_table)(const struct sessions_core *core, const struct sessions_mode *mode, str *out);
-    enum sessions_mode_action (*command)(struct sessions_core *core, struct sessions_mode *mode,
-                                         const struct sessions_mode_command *cmd);
     // The fields it adds to a format of its pane.
     void (*formats)(const struct sessions_mode *mode, const struct sessions_core *core,
                     struct sessions_format_tree *ft);
