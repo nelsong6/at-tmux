@@ -54,11 +54,4 @@ bool sessions_channel_told(const struct sessions_channel_tell *t, bool *signalle
 // and t is freed: whether the channel was signalled by then. After it the core never tells ready for t.
 bool sessions_call_channel_tell_end(struct sessions_door_line *line, struct sessions_channel_tell *t);
 
-// Waits until the channel is signalled (at once if it was), until the platform_timer_ms deadline until at most: the
-// channel's tell, waited on with retry_ready_wait_until. The core tells it as the channel is signalled, or as the
-// core ends (its channels flushed). At the deadline the app stops waiting and the core forgets the wait. *signalled
-// says which ended it.
-STATUS enum status sessions_call_channel_wait(struct sessions_door_line *line, str channel, uint64_t until,
-                                              bool *signalled, struct sessions_call_error *err);
-
 #endif

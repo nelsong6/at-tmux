@@ -1,6 +1,6 @@
 // A channel that tells a ready (calls_pane.h): an app holds one ready, any number of channels tell it as each is
 // signalled, and one retry_ready_wait is over them all, with no thread a channel. A tell forgotten at its end leaves
-// a later signal for the next wait; the core's end tells too; and the channel wait is retry's wait on a tell.
+// a later signal for the next wait; and the core's end tells too.
 #include <test_harness.h>
 
 #include "sessions/calls.h"
@@ -195,30 +195,6 @@ TEST(the_cores_end_tells) {
     EXPECT(app.waited == status_ok);
     EXPECT(app.told_before_wait && !app.signalled[1]);
     EXPECT(!app.signalled[0]);
-    sessions_core_drop(core);
-    sessions_door_line_free(app.line);
-}
-
-static void channel_waits(struct app *app) {
-    struct sessions_call_error err;
-    (void)sessions_call_channel_signal(app->line, STR("ready"), &err);
-    app->told[0] = sessions_call_channel_wait(app->line, STR("ready"), platform_timer_ms() + 5000, &app->signalled[0],
-                                              &err);
-    app->told[1] = sessions_call_channel_wait(app->line, STR("ready"), platform_timer_ms() + 20, &app->signalled[1],
-                                              &err);
-}
-
-// The channel wait: at once on a signal given before it, and not signalled at its deadline after it was taken.
-TEST(the_channel_wait_is_a_tell_waited_on) {
-    struct allocator *a = alloc_heap();
-    struct sessions_core *core = sessions_core_new(a);
-    struct app app = {.line = sessions_door_line(core, a), .run = channel_waits};
-    loop_until_done(core, &app);
-    CHECK(app.told[0] == status_ok && app.told[1] == status_ok);
-    EXPECT(app.signalled[0]);
-    EXPECT(!app.signalled[1]);
-    const struct sessions_channel *ch = sessions_channel_find(core, STR("ready"));
-    EXPECT(ch == nullptr || ch->waiters.len == 0); // the core forgot the second wait
     sessions_core_drop(core);
     sessions_door_line_free(app.line);
 }

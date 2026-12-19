@@ -13,5 +13,5 @@ ix/tui
 pcre2
 # The world's pipes are its door (doors.h), which the build makes from ix/decl's declaration.
 ix/decl
-# A channel tells a ready the app holds (calls_pane.h), and the channel wait is retry's wait on it.
+# A channel tells a ready the app holds (calls_pane.h), which the app waits on with retry's wait.
 ix/retry

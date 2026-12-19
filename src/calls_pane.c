@@ -197,7 +197,7 @@ enum status sessions_call_sound(struct sessions_door_line *line, bool has_pane, 
     return pane_run(line, sound_work, &c, err);
 }
 
-// --- A channel that tells a ready, and a wait on one
+// --- A channel that tells a ready
 
 // Each tell's token, apart from requests' tickets (small numbers): the top bit set.
 static _Atomic uint64_t channel_next = 1;
@@ -281,24 +281,4 @@ bool sessions_call_channel_tell_end(struct sessions_door_line *line, struct sess
     (void)sessions_channel_told(t, &signalled);
     ALLOC_DROP(t->a, t, 1);
     return signalled;
-}
-
-static bool channel_tell_heard(void *t) {
-    return sessions_channel_told(t, nullptr);
-}
-
-enum status sessions_call_channel_wait(struct sessions_door_line *line, str channel, uint64_t until, bool *signalled,
-                                       struct sessions_call_error *err) {
-    *signalled = false;
-    struct retry_ready *ready = retry_ready_new();
-    struct sessions_channel_tell *t = nullptr;
-    enum status s = sessions_call_channel_tell(line, channel, ready, &t, err);
-    if (s == status_ok) {
-        // Its time up is no failure: *signalled says it.
-        struct error waited;
-        (void)retry_ready_wait_until(ready, channel, until, nullptr, channel_tell_heard, t, &waited);
-        *signalled = sessions_call_channel_tell_end(line, t);
-    }
-    retry_ready_free(ready);
-    return s;
 }
