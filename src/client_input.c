@@ -131,7 +131,7 @@ bool sessions_input_handle_key(struct sessions_core *core, uint32_t client, stru
         }
         sessions_client_clear_overlay(core, client);
         if (sessions_status_prompt_active(core, client)) {
-            input_taken(core, client, key, "the command prompt");
+            input_taken(core, client, key, "the answer line");
             if (sessions_status_prompt_key(core, client, key) == 0) {
                 buf_drop(&event->buf);
                 return false;

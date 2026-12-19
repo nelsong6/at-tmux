@@ -22,7 +22,6 @@ struct sessions_start_options {
     // --listening: the pipe's write end the launching client waits on (a handle's value on
     // Windows, a descriptor elsewhere).
     uint64_t listening;
-    struct platform_buf_list feature_names;
     struct buf shell_command;
     struct platform_buf_list config_files;
     struct buf label;

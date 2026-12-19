@@ -34,7 +34,6 @@ struct sessions_draw_leaving;
 #define SESSIONS_TTYF_BLOCK 0x80
 #define SESSIONS_TTYF_SYNCING 0x400
 #define SESSIONS_TTYF_LINESIZED 0x8000
-#define SESSIONS_TTYF_INHERITED 0x10000
 
 // The timers a client's terminal owns, by their kind in a timer source (0x70 to 0x7f); n is the
 // client: the clipboard query's wait, and drawing dropped while the window couldn't keep up

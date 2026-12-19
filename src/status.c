@@ -1,7 +1,6 @@
-// The status line (status.c; the Rust's ui/status.rs and ui/prompt/mod.rs): each client's lines,
-// the message shown over them, the timer that draws them again and where on the client they are;
-// and the command prompt and confirm-before (cmd-confirm-before.c), a question on a client's status
-// line whose answer runs an action. A built-in asks with a typed action, never command text.
+// The status line (status.c; the Rust's ui/status.rs): each client's lines, the message shown over
+// them, the timer that draws them again and where on the client they are; and the answer line, a
+// question a key asks on a client's status line whose answer calls a function.
 //
 // From tmux's status.c:
 // Copyright (c) 2007 Nicholas Marriott <nicholas.marriott@gmail.com>
@@ -32,18 +31,15 @@
 
 struct sessions_ui_state *sessions_ui_state_new(struct allocator *a) {
     struct sessions_ui_state *ui = ALLOC_ZEROED(a, struct sessions_ui_state, 1);
-    sessions_prompt_history_init(&ui->history, a);
     VT_MAP_INIT(&ui->clients, a, struct sessions_ui_client_entry, vt_map_compare_u32);
     VT_MAP_INIT(&ui->popups, a, struct sessions_ui_popup_entry, vt_map_compare_u64);
     return ui;
 }
 
 static void status_prompt_free(struct allocator *a, struct sessions_status_prompt *p) {
-    buf_drop(&p->text);
-    sessions_prompt_editor_drop(&p->editor);
-    if (p->drop != nullptr) {
-        p->drop(a, p->data);
-    }
+    buf_drop(&p->question);
+    vt_utf8_list_drop(&p->line);
+    buf_drop(&p->last);
     ALLOC_DROP(a, p, 1);
 }
 
@@ -78,7 +74,6 @@ void sessions_ui_state_free(struct sessions_core *core) {
     vt_map_drop(&ui->clients);
     sessions_popups_free_all(core);
     vt_map_drop(&ui->popups);
-    sessions_prompt_history_drop(&ui->history);
     ALLOC_DROP(core->a, ui, 1);
     core->ui = nullptr;
 }
@@ -636,7 +631,13 @@ bool sessions_status_message_redraw(struct sessions_core *core, uint32_t client)
     return status_replace_active(st, &screen);
 }
 
-// --- The prompt ---------------------------------------------------------------------------------
+// --- The answer line ----------------------------------------------------------------------------
+//
+// A question a key asks (copy mode's search, jump and goto line, the repeat count, a new session's
+// name, a tab's new name) and the line its answer is typed on. Each answer calls the function the
+// asker gave, then and there (kb ix-is-functions-commands-only-in-the-shell). The line's keys are
+// the emacs ones the prompt had; its history, vi keys and Tab completion of command words went with
+// the typed `command prompt`.
 
 static const struct sessions_status_prompt *status_prompt_get(const struct sessions_core *core, uint32_t client) {
     const struct sessions_client_status *st = sessions_status_get(core, client);
@@ -649,46 +650,6 @@ static struct sessions_status_prompt *status_prompt_mut(struct sessions_core *co
     }
     struct sessions_ui_client_entry *e = vt_map_find(&core->ui->clients, &client);
     return e == nullptr ? nullptr : e->status->prompt;
-}
-
-static void status_prompt_answer_now(struct sessions_core *core, uint32_t client, uint64_t serial, const str *text,
-                                     bool done, enum sessions_prompt_next *next);
-
-void sessions_status_prompt_set(struct sessions_core *core, uint32_t client, const struct sessions_found *target,
-                                str prompt, str input, uint32_t flags, enum sessions_prompt_kind kind,
-                                sessions_prompt_input *on_input, void *data, sessions_prompt_data_drop *drop) {
-    sessions_client_clear_overlay(core, client);
-    sessions_status_message_clear(core, client);
-    sessions_status_prompt_clear(core, client);
-    sessions_status_push_screen(core, client);
-
-    core->ui->next_prompt++;
-    uint64_t serial = core->ui->next_prompt;
-    struct sessions_status_prompt *p = ALLOC_ZEROED(core->a, struct sessions_status_prompt, 1);
-    buf_init(&p->text, core->a);
-    buf_put(&p->text, prompt);
-    sessions_prompt_editor_init(&p->editor, core->a, input, flags, kind);
-    p->target = *target;
-    p->on_input = on_input;
-    p->data = data;
-    p->drop = drop;
-    p->serial = serial;
-    sessions_status_of(core, client)->prompt = p;
-
-    bool incremental = (flags & SESSIONS_PROMPT_INCREMENTAL) != 0;
-    struct sessions_client *c = sessions_core_client(core, client);
-    if (c != nullptr) {
-        if (!incremental) {
-            c->tty->flags |= SESSIONS_TTYF_FREEZE;
-        }
-        c->flags |= SESSIONS_CLIENT_REDRAWSTATUS;
-    }
-
-    if (incremental) {
-        str first = STR("=");
-        enum sessions_prompt_next next;
-        status_prompt_answer_now(core, client, serial, &first, false, &next);
-    }
 }
 
 void sessions_status_prompt_clear(struct sessions_core *core, uint32_t client) {
@@ -711,189 +672,178 @@ void sessions_status_prompt_clear(struct sessions_core *core, uint32_t client) {
     sessions_status_pop_screen(core, client);
 }
 
-void sessions_status_prompt_update(struct sessions_core *core, uint32_t client, str prompt, str input) {
-    struct sessions_status_prompt *p = status_prompt_mut(core, client);
-    if (p == nullptr) {
-        return;
-    }
-    buf_clear(&p->text);
-    buf_put(&p->text, prompt);
-    sessions_prompt_editor_set_text(&p->editor, input);
-    status_set_client_flags(core, client, SESSIONS_CLIENT_REDRAWSTATUS);
-}
-
 bool sessions_status_prompt_active(const struct sessions_core *core, uint32_t client) {
     return status_prompt_get(core, client) != nullptr;
 }
 
-bool sessions_status_prompt_command_mode(const struct sessions_core *core, uint32_t client) {
-    const struct sessions_status_prompt *p = status_prompt_get(core, client);
-    return p != nullptr && p->editor.mode == SESSIONS_PROMPT_MODE_COMMAND;
-}
-
-const struct sessions_prompt_lines *sessions_status_prompt_history(const struct sessions_core *core,
-                                                                   enum sessions_prompt_kind kind) {
-    return &core->ui->history.lists[kind];
-}
-
-void sessions_status_prompt_clear_history(struct sessions_core *core, const enum sessions_prompt_kind *kind) {
-    struct sessions_prompt_history *h = &core->ui->history;
-    if (kind == nullptr) {
-        sessions_prompt_history_drop(h);
-        sessions_prompt_history_init(h, core->a);
-        return;
-    }
-    struct sessions_prompt_lines *l = &h->lists[*kind];
-    for (size_t i = 0; i < l->len; i++) {
-        buf_drop(&l->items[i]);
-    }
-    l->len = 0;
-}
-
-static size_t status_history_limit(const struct sessions_core *core) {
-    int64_t n = sessions_options_get_number(core, (struct sessions_place){SESSIONS_PLACE_SERVER, 0},
-                                            STR("prompt-history-limit"));
-    return n < 0 ? 0 : (size_t)n;
-}
-
-// The history file's path, appended to out; false for none.
-static bool status_history_file(const struct sessions_core *core, struct buf *out) {
-    str option = sessions_options_get_string(core, (struct sessions_place){SESSIONS_PLACE_SERVER, 0},
-                                             STR("history-file"));
-    struct buf home;
-    buf_init(&home, core->a);
-    str h = {0};
-    bool has_home = platform_home(&home);
-    if (has_home) {
-        h = buf_str(&home);
-    }
-    bool found = sessions_prompt_history_path(option, has_home ? &h : nullptr, out);
-    buf_drop(&home);
-    return found;
-}
-
-void sessions_status_prompt_load_history(struct sessions_core *core) {
-    struct buf path;
-    buf_init(&path, core->a);
-    if (!status_history_file(core, &path)) {
-        buf_drop(&path);
-        return;
-    }
-    sessions_log_debug("loading history from %.*s", STATUS_S(buf_str(&path)));
-    struct buf text;
-    buf_init(&text, core->a);
-    struct error err;
-    if (platform_file_read(buf_str(&path), &text, &err) == status_ok) {
-        sessions_prompt_history_load_text(&core->ui->history, buf_str(&text), status_history_limit(core));
-    } else {
-        sessions_log_debug("%.*s: %s", STATUS_S(buf_str(&path)), err.text);
-    }
-    buf_drop(&text);
-    buf_drop(&path);
-}
-
-void sessions_status_prompt_save_history(struct sessions_core *core) {
-    struct buf path;
-    buf_init(&path, core->a);
-    if (!status_history_file(core, &path)) {
-        buf_drop(&path);
-        return;
-    }
-    sessions_log_debug("saving history to %.*s", STATUS_S(buf_str(&path)));
-    struct buf text;
-    buf_init(&text, core->a);
-    sessions_prompt_history_file_text(&core->ui->history, &text);
-    struct error err;
-    if (platform_file_write(buf_str(&path), buf_str(&text), &err) != status_ok) {
-        sessions_log_debug("%.*s: %s", STATUS_S(buf_str(&path)), err.text);
-    }
-    buf_drop(&text);
-    buf_drop(&path);
-}
-
-// The client's prompt is still prompt serial.
+// The client's question is still question serial.
 static bool status_prompt_is_current(const struct sessions_core *core, uint32_t client, uint64_t serial) {
     const struct sessions_status_prompt *p = status_prompt_get(core, client);
     return p != nullptr && p->serial == serial;
 }
 
-// Gives prompt serial an answer: what it said in next, false if the prompt has gone (or went while
-// it ran, or its answer asked another question). The answer is out of the prompt while it runs.
-static bool status_prompt_answer(struct sessions_core *core, uint32_t client, uint64_t serial, const str *text,
-                                 bool done, enum sessions_prompt_next *next) {
-    if (!status_prompt_is_current(core, client, serial)) {
-        return false;
+static void status_prompt_close(struct sessions_core *core, uint32_t client, uint64_t serial) {
+    if (status_prompt_is_current(core, client, serial)) {
+        sessions_status_prompt_clear(core, client);
     }
+}
+
+// Calls question serial's function with text (done: the line is finished; else an incremental
+// question's change). A cancelled line, and an incremental question's Enter, call nothing. What the
+// function does may close the question or ask another, so nothing of it is used afterwards.
+static void status_prompt_answer(struct sessions_core *core, uint32_t client, uint64_t serial, str text, bool done) {
     struct sessions_status_prompt *p = status_prompt_mut(core, client);
-    if (p->on_input == nullptr) {
-        return false;
+    if (p == nullptr || p->serial != serial || p->answering || (done && p->how.incremental)) {
+        return;
     }
-    sessions_prompt_input *on_input = p->on_input;
-    void *data = p->data;
-    sessions_prompt_data_drop *drop = p->drop;
-    p->on_input = nullptr;
-    p->data = nullptr;
-    p->drop = nullptr;
-    struct buf next_prompt;
-    struct buf next_input;
-    buf_init(&next_prompt, core->a);
-    buf_init(&next_input, core->a);
-    *next = on_input(core, client, data, text, done, &next_prompt, &next_input);
+    struct sessions_key_press press = p->press;
+    sessions_prompt_answered *answered = p->answered;
+    struct buf answer;
+    buf_init(&answer, core->a);
+    buf_put(&answer, text);
+    p->answering = true;
+    answered(core, &press, buf_str(&answer));
     p = status_prompt_mut(core, client);
-    if (p == nullptr || p->serial != serial) {
-        // The answer asked another question, or the prompt went meanwhile: it is not ours to
-        // close.
-        if (drop != nullptr) {
-            drop(core->a, data);
+    if (p != nullptr && p->serial == serial) {
+        p->answering = false;
+    }
+    buf_drop(&answer);
+}
+
+// The line's text, appended to out.
+static void status_prompt_text(const struct sessions_status_prompt *p, struct buf *out) {
+    vt_utf8_tocstr(out, p->line.items, p->line.len);
+}
+
+// The line as finished: given to the function, then the question closes.
+static void status_prompt_finish(struct sessions_core *core, uint32_t client, uint64_t serial) {
+    struct buf text;
+    buf_init(&text, core->a);
+    status_prompt_text(status_prompt_get(core, client), &text);
+    status_prompt_answer(core, client, serial, buf_str(&text), true);
+    buf_drop(&text);
+    status_prompt_close(core, client, serial);
+}
+
+// An incremental question's change: the line given with its prefix, = for a new search, - and +
+// for the next match up and down.
+static void status_prompt_changed(struct sessions_core *core, uint32_t client, uint64_t serial, char prefix) {
+    const struct sessions_status_prompt *p = status_prompt_get(core, client);
+    if (p == nullptr || !p->how.incremental) {
+        return;
+    }
+    struct buf text;
+    buf_init(&text, core->a);
+    buf_put_byte(&text, prefix);
+    status_prompt_text(p, &text);
+    status_prompt_answer(core, client, serial, buf_str(&text), false);
+    buf_drop(&text);
+}
+
+static void status_line_insert(struct vt_utf8_list *l, size_t at, const struct vt_utf8_data *ud) {
+    vt_utf8_list_push(l, ud);
+    for (size_t i = l->len - 1; i > at; i--) {
+        l->items[i] = l->items[i - 1];
+    }
+    l->items[at] = *ud;
+}
+
+static void status_line_remove(struct vt_utf8_list *l, size_t from, size_t to) {
+    size_t n = to - from;
+    for (size_t i = to; i < l->len; i++) {
+        l->items[i - n] = l->items[i];
+    }
+    l->len -= n;
+}
+
+// The character a key types: ASCII (a control character shown as ^X), or a Unicode key; false for
+// a key that types none.
+static bool status_key_typed(platform_key_code key, struct vt_utf8_data *ud) {
+    if (key <= 0x7f) {
+        *ud = vt_utf8_one((uint8_t)key);
+        if (key <= 0x1f || key == 0x7f) {
+            ud->width = 2;
         }
-        buf_drop(&next_prompt);
-        buf_drop(&next_input);
+        return true;
+    }
+    if (platform_key_is_unicode(key)) {
+        *ud = vt_utf8_to_data((vt_utf8_char)(key & PLATFORM_KEYC_MASK_KEY));
+        return true;
+    }
+    return false;
+}
+
+static bool status_ud_is(const struct vt_utf8_data *ud, str chars) {
+    if (ud->size != 1 || ud->width != 1) {
         return false;
     }
-    p->on_input = on_input;
-    p->data = data;
-    p->drop = drop;
-    if (*next == SESSIONS_PROMPT_NEXT_UPDATE) {
-        sessions_status_prompt_update(core, client, buf_str(&next_prompt), buf_str(&next_input));
+    for (size_t i = 0; i < chars.len; i++) {
+        if ((uint8_t)chars.ptr[i] == ud->data[0]) {
+            return true;
+        }
     }
-    buf_drop(&next_prompt);
-    buf_drop(&next_input);
-    return true;
+    return false;
 }
 
-static void status_prompt_answer_now(struct sessions_core *core, uint32_t client, uint64_t serial, const str *text,
-                                     bool done, enum sessions_prompt_next *next) {
-    (void)status_prompt_answer(core, client, serial, text, done, next);
+// C-w: back over spaces, then over a word of separators or a word of the rest.
+static void status_line_cut_word(struct sessions_status_prompt *p, str separators) {
+    size_t idx = p->index;
+    while (idx != 0) {
+        idx--;
+        if (!status_ud_is(&p->line.items[idx], STR(" "))) {
+            break;
+        }
+    }
+    bool seps = idx < p->line.len && status_ud_is(&p->line.items[idx], separators);
+    while (idx != 0) {
+        idx--;
+        const struct vt_utf8_data *ud = &p->line.items[idx];
+        if (status_ud_is(ud, STR(" ")) || seps != status_ud_is(ud, separators)) {
+            idx++;
+            break;
+        }
+    }
+    status_line_remove(&p->line, idx, p->index);
+    p->index = idx;
 }
 
-// What a key at the prompt reads of the core (status_prompt_key's paste buffer, key names and
-// completion).
-struct status_prompt_host {
-    struct sessions_core *core;
-    uint32_t client;
-    str prompt;
-};
-
-static bool status_host_paste_top(void *self, struct buf *out) {
-    struct status_prompt_host *h = self;
-    const struct sessions_paste_buffer *pb = sessions_paste_top(h->core->buffers);
+// C-y: the newest paste buffer's characters, up to the first control character, at the cursor.
+static bool status_line_paste(struct sessions_core *core, struct sessions_status_prompt *p) {
+    const struct sessions_paste_buffer *pb = sessions_paste_top(core->buffers);
     if (pb == nullptr) {
         return false;
     }
-    buf_put(out, buf_str(&pb->data));
+    str data = buf_str(&pb->data);
+    const uint8_t *b = (const uint8_t *)data.ptr;
+    size_t i = 0;
+    while (i != data.len) {
+        struct vt_utf8_data ud = {0};
+        enum vt_utf8_state more = vt_utf8_open(&ud, b[i]);
+        if (more == VT_UTF8_MORE) {
+            for (;;) {
+                i++;
+                if (i == data.len || more != VT_UTF8_MORE) {
+                    break;
+                }
+                more = vt_utf8_append(&ud, b[i]);
+            }
+            if (more == VT_UTF8_DONE) {
+                status_line_insert(&p->line, p->index++, &ud);
+                continue;
+            }
+            i -= ud.have;
+        }
+        if (b[i] <= 31 || b[i] >= 127) {
+            break;
+        }
+        struct vt_utf8_data one = vt_utf8_one(b[i]);
+        status_line_insert(&p->line, p->index++, &one);
+        i++;
+    }
     return true;
 }
 
-static void status_host_key_name(void *self, platform_key_code key, struct buf *out) {
-    (void)self;
-    sessions_key_name(out, key);
-}
-
-static bool status_host_complete(void *self, const struct sessions_prompt_editor *e, str word, size_t offset,
-                                 struct buf *out) {
-    struct status_prompt_host *h = self;
-    return sessions_prompt_complete(h->core, h->client, h->prompt, e, word, offset, out);
-}
+#define STATUS_CTRL(c) ((platform_key_code)(c) | PLATFORM_KEYC_CTRL)
 
 int sessions_status_prompt_key(struct sessions_core *core, uint32_t client, platform_key_code key) {
     uint32_t s;
@@ -905,226 +855,159 @@ int sessions_status_prompt_key(struct sessions_core *core, uint32_t client, plat
         return 0;
     }
     uint64_t serial = p->serial;
+    struct vt_utf8_data ud;
 
-    struct buf separators;
-    buf_init(&separators, core->a);
-    buf_put(&separators, sessions_options_get_string(core, (struct sessions_place){SESSIONS_PLACE_SESSION, s},
-                                                     STR("word-separators")));
-    struct buf prompt_text;
-    buf_init(&prompt_text, core->a);
-    buf_put(&prompt_text, buf_str(&p->text));
-    struct status_prompt_host hs = {core, client, buf_str(&prompt_text)};
-    struct sessions_prompt_host host = {&hs, status_host_paste_top, status_host_key_name, status_host_complete};
-    struct sessions_prompt_env env = {
-        .vi = status_number(core, s, STR("status-keys")) == 1,
-        .separators = buf_str(&separators),
-        .history_limit = status_history_limit(core),
-        .history = &core->ui->history,
-        .host = &host,
-    };
-    struct sessions_prompt_outcome out;
-    // Completion only opens a menu (an overlay), so the prompt stays where it is while it runs.
-    sessions_prompt_editor_key(&p->editor, key, &env, &out);
-    buf_drop(&separators);
-    buf_drop(&prompt_text);
+    // A count: digits, and any other key answers with them and then goes on as a key.
+    if (p->how.numeric) {
+        if (key >= '0' && key <= '9' && status_key_typed(key, &ud)) {
+            status_line_insert(&p->line, p->index++, &ud);
+            status_set_client_flags(core, client, SESSIONS_CLIENT_REDRAWSTATUS);
+            return 0;
+        }
+        status_prompt_finish(core, client, serial);
+        return 1;
+    }
 
-    if (out.redraw) {
+    key &= ~PLATFORM_KEYC_MASK_FLAGS;
+
+    // One key is the answer, as the character it types.
+    if (p->how.one_key) {
+        if ((key & PLATFORM_KEYC_MASK_KEY) == PLATFORM_KEYC_BSPACE) {
+            key = 0x7f;
+        } else if ((key & PLATFORM_KEYC_MASK_KEY) > 0x7f) {
+            if (!platform_key_is_unicode(key)) {
+                return 0;
+            }
+            key &= PLATFORM_KEYC_MASK_KEY;
+        } else {
+            key &= (key & PLATFORM_KEYC_CTRL) != 0 ? 0x1f : PLATFORM_KEYC_MASK_KEY;
+        }
+        if (!status_key_typed(key, &ud)) {
+            return 0;
+        }
+        status_line_insert(&p->line, p->index++, &ud);
         status_set_client_flags(core, client, SESSIONS_CLIENT_REDRAWSTATUS);
+        status_prompt_finish(core, client, serial);
+        return 0;
     }
-    for (size_t i = 0; i < out.nsteps; i++) {
-        const struct sessions_prompt_step *step = &out.steps[i];
-        switch (step->kind) {
-        case SESSIONS_PROMPT_STEP_CLEAR:
-            if (status_prompt_is_current(core, client, serial)) {
-                sessions_status_prompt_clear(core, client);
-            }
-            break;
-        case SESSIONS_PROMPT_STEP_ANSWER: {
-            str text = buf_str(&step->text);
-            enum sessions_prompt_next next;
-            bool answered =
-                status_prompt_answer(core, client, serial, step->has_text ? &text : nullptr, step->done, &next);
-            bool closes;
-            switch (step->close) {
-            case SESSIONS_PROMPT_CLOSE_ALWAYS:
-                closes = true;
-                break;
-            case SESSIONS_PROMPT_CLOSE_UNLESS_KEPT:
-                closes = answered && next == SESSIONS_PROMPT_NEXT_CLOSE;
-                break;
-            case SESSIONS_PROMPT_CLOSE_NEVER:
-                closes = false;
-                break;
-            }
-            if (closes && status_prompt_is_current(core, client, serial)) {
-                sessions_status_prompt_clear(core, client);
-            }
-            break;
+
+    size_t size = p->line.len;
+    char prefix = '=';
+    bool changed;
+    if (key == PLATFORM_KEYC_LEFT || key == STATUS_CTRL('b')) {
+        if (p->index > 0) {
+            p->index--;
         }
+        changed = false;
+    } else if (key == PLATFORM_KEYC_RIGHT || key == STATUS_CTRL('f')) {
+        if (p->index < size) {
+            p->index++;
         }
-    }
-    bool pass_on = out.pass_on;
-    sessions_prompt_outcome_drop(&out);
-    return pass_on ? 1 : 0;
-}
-
-// A copy of an origin, from a.
-static void status_origin_clone(struct allocator *a, const struct sessions_origin *from, struct sessions_origin *to) {
-    *to = *from;
-    to->hook = sessions_hook_facts_clone(a, from->hook);
-    if (from->has_file) {
-        buf_init(&to->file, a);
-        buf_put(&to->file, buf_str(&from->file));
-    }
-}
-
-// What the prompt's answer runs with: the item's state, its target as the current target.
-static void status_origin_of(const struct sessions_item *item, struct sessions_origin *out) {
-    sessions_item_origin(item, out);
-    // The target, where the item found one: cmd-confirm-before passes its target state.
-    if (item->target.has_session) {
-        out->current = item->target;
-    }
-}
-
-// The client an item asks on: its target client, else its own; false for none.
-static bool status_asking_client(const struct sessions_item *item, uint32_t *client) {
-    if (item->has_target_client) {
-        *client = item->target_client;
-        return true;
-    }
-    if (item->has_client) {
-        *client = item->client;
-        return true;
-    }
-    return false;
-}
-
-struct status_confirm {
-    struct sessions_origin origin;
-    struct sessions_action action;
-    bool default_yes;
-};
-
-static void status_confirm_drop(struct allocator *a, void *data) {
-    struct status_confirm *cf = data;
-    sessions_origin_drop(a, &cf->origin);
-    sessions_action_drop(a, &cf->action);
-    ALLOC_DROP(a, cf, 1);
-}
-
-static enum sessions_prompt_next status_confirm_input(struct sessions_core *core, uint32_t client, void *data,
-                                                      const str *text, bool done, struct buf *next_prompt,
-                                                      struct buf *next_input) {
-    (void)done;
-    (void)next_prompt;
-    (void)next_input;
-    struct status_confirm *cf = data;
-    const struct sessions_client *c = sessions_core_client(core, client);
-    bool dead = c == nullptr || (c->flags & SESSIONS_CLIENT_DEAD) != 0;
-    if (!dead && text != nullptr && text->len != 0) {
-        char first = text->ptr[0];
-        if (first == 'y' || (first == '\r' && cf->default_yes)) {
-            struct sessions_origin origin;
-            status_origin_clone(core->a, &cf->origin, &origin);
-            struct sessions_actions actions;
-            sessions_actions_init(&actions);
-            struct sessions_action action;
-            sessions_action_clone(core->a, &action, &cf->action);
-            sessions_actions_push(core->a, &actions, action);
-            sessions_queue_run_actions(core, &client, &origin, &actions);
+        changed = false;
+    } else if (key == PLATFORM_KEYC_HOME || key == STATUS_CTRL('a')) {
+        p->index = 0;
+        changed = false;
+    } else if (key == PLATFORM_KEYC_END || key == STATUS_CTRL('e')) {
+        p->index = size;
+        changed = false;
+    } else if (key == PLATFORM_KEYC_BSPACE || key == STATUS_CTRL('h')) {
+        changed = p->index != 0;
+        if (changed) {
+            status_line_remove(&p->line, p->index - 1, p->index);
+            p->index--;
         }
+    } else if (key == PLATFORM_KEYC_DC || key == STATUS_CTRL('d')) {
+        changed = p->index != size;
+        if (changed) {
+            status_line_remove(&p->line, p->index, p->index + 1);
+        }
+    } else if (key == STATUS_CTRL('u')) {
+        p->line.len = 0;
+        p->index = 0;
+        changed = true;
+    } else if (key == STATUS_CTRL('k')) {
+        changed = p->index < size;
+        if (changed) {
+            p->line.len = p->index;
+        }
+    } else if (key == STATUS_CTRL('w')) {
+        status_line_cut_word(p, sessions_options_get_string(core, (struct sessions_place){SESSIONS_PLACE_SESSION, s},
+                                                            STR("word-separators")));
+        changed = true;
+    } else if (key == STATUS_CTRL('y')) {
+        changed = status_line_paste(core, p);
+    } else if (key == '\r' || key == '\n') {
+        status_prompt_finish(core, client, serial);
+        return 0;
+    } else if (key == 0x1b || key == STATUS_CTRL('c') || key == STATUS_CTRL('g')) {
+        status_prompt_close(core, client, serial);
+        return 0;
+    } else if (key == STATUS_CTRL('r') || key == STATUS_CTRL('s')) {
+        // The next match up or down; on an empty line, the search the question started from.
+        changed = p->how.incremental;
+        if (changed && p->line.len == 0) {
+            vt_utf8_fromcstr(buf_str(&p->last), &p->line);
+            p->index = p->line.len;
+        } else if (changed) {
+            prefix = key == STATUS_CTRL('r') ? '-' : '+';
+        }
+    } else if (key == '\t') {
+        changed = false;
+    } else if (status_key_typed(key, &ud)) {
+        status_line_insert(&p->line, p->index++, &ud);
+        changed = true;
+    } else {
+        return 0;
     }
-    return SESSIONS_PROMPT_NEXT_CLOSE;
+    status_set_client_flags(core, client, SESSIONS_CLIENT_REDRAWSTATUS);
+    if (changed) {
+        status_prompt_changed(core, client, serial, prefix);
+    }
+    return 0;
 }
 
-enum sessions_cmd_result sessions_status_confirm(struct sessions_core *core, const struct sessions_item *item,
-                                                 str prompt, bool default_yes, struct sessions_action *action) {
-    uint32_t client;
-    if (!status_asking_client(item, &client)) {
-        sessions_action_drop(core->a, action);
-        return SESSIONS_CMD_ERROR;
-    }
-    struct status_confirm *cf = ALLOC_ZEROED(core->a, struct status_confirm, 1);
-    status_origin_of(item, &cf->origin);
-    cf->action = *action;
-    *action = sessions_action_sequence();
-    cf->default_yes = default_yes;
-    struct sessions_found target = cf->origin.current;
-    struct buf text;
-    buf_init(&text, core->a);
-    buf_format(&text, "%.*s ", STATUS_S(prompt));
-    sessions_status_prompt_set(core, client, &target, buf_str(&text), STR(""), SESSIONS_PROMPT_SINGLE,
-                               SESSIONS_PROMPT_COMMAND, status_confirm_input, cf, status_confirm_drop);
-    buf_drop(&text);
-    return SESSIONS_CMD_NORMAL;
-}
-
-// A prompt asked by a call: who it is for, and the function each answer calls.
-struct status_ask {
-    struct sessions_key_press press;
-    bool incremental;
-    sessions_prompt_answered *answered;
-};
-
-static void status_ask_drop(struct allocator *a, void *data) {
-    struct status_ask *ask = data;
-    ALLOC_DROP(a, ask, 1);
-}
-
-// An answer calls its function now (kb ix-is-functions-commands-only-in-the-shell).
-static enum sessions_prompt_next status_ask_input(struct sessions_core *core, uint32_t client, void *data,
-                                                  const str *text, bool done, struct buf *next_prompt,
-                                                  struct buf *next_input) {
-    (void)client;
-    (void)next_prompt;
-    (void)next_input;
-    const struct status_ask *ask = data;
-    if (text == nullptr) {
-        return SESSIONS_PROMPT_NEXT_CLOSE;
-    }
-    if (done && ask->incremental) {
-        return SESSIONS_PROMPT_NEXT_CLOSE;
-    }
-    // Copied, since what the answer does may close the prompt and free ask.
-    struct sessions_key_press press = ask->press;
-    sessions_prompt_answered *answered = ask->answered;
-    struct buf answer;
-    buf_init(&answer, core->a);
-    buf_put(&answer, *text);
-    answered(core, &press, buf_str(&answer));
-    buf_drop(&answer);
-    return done ? SESSIONS_PROMPT_NEXT_CLOSE : SESSIONS_PROMPT_NEXT_KEEP;
-}
-
-bool sessions_status_ask(struct sessions_core *core, const struct sessions_key_press *press, str prompt, str initial,
-                         str kind_name, struct sessions_prompt_ask how, sessions_prompt_answered *answered) {
+bool sessions_status_ask(struct sessions_core *core, const struct sessions_key_press *press, str question, str initial,
+                         struct sessions_prompt_ask how, sessions_prompt_answered *answered) {
     if (!press->has_client || sessions_core_client(core, press->client) == nullptr) {
         return false;
     }
     uint32_t client = press->client;
-    enum sessions_prompt_kind kind;
-    if (!sessions_prompt_kind_from_name(kind_name, &kind)) {
-        return false;
-    }
-    // A prompt already showing keeps the client (cmd_command_prompt_exec).
+    // A question already showing keeps the client.
     if (sessions_status_prompt_active(core, client)) {
         return false;
     }
-    struct status_ask *ask = ALLOC_ZEROED(core->a, struct status_ask, 1);
-    ask->press = *press;
-    ask->incremental = how.incremental;
-    ask->answered = answered;
-    uint32_t flags = (how.one_key ? SESSIONS_PROMPT_SINGLE : 0) | (how.numeric ? SESSIONS_PROMPT_NUMERIC : 0) |
-                     (how.incremental ? SESSIONS_PROMPT_INCREMENTAL : 0);
-    struct sessions_found target = press->current;
-    // command-prompt puts a space after a prompt it is given (cmd_command_prompt_exec).
-    struct buf text;
-    buf_init(&text, core->a);
-    buf_format(&text, "%.*s ", STATUS_S(prompt));
-    sessions_status_prompt_set(core, client, &target, buf_str(&text), initial, flags, kind, status_ask_input, ask,
-                               status_ask_drop);
-    buf_drop(&text);
+    sessions_client_clear_overlay(core, client);
+    sessions_status_message_clear(core, client);
+    sessions_status_push_screen(core, client);
+
+    core->ui->next_prompt++;
+    uint64_t serial = core->ui->next_prompt;
+    struct sessions_status_prompt *p = ALLOC_ZEROED(core->a, struct sessions_status_prompt, 1);
+    buf_init(&p->question, core->a);
+    buf_format(&p->question, "%.*s ", STATUS_S(question));
+    vt_utf8_list_init(&p->line, core->a);
+    buf_init(&p->last, core->a);
+    // An incremental question starts empty, keeping its text for C-r and C-s.
+    if (how.incremental) {
+        buf_put(&p->last, initial);
+    } else {
+        vt_utf8_fromcstr(initial, &p->line);
+    }
+    p->index = p->line.len;
+    p->how = how;
+    p->press = *press;
+    p->answered = answered;
+    p->serial = serial;
+    sessions_status_of(core, client)->prompt = p;
+
+    struct sessions_client *c = sessions_core_client(core, client);
+    if (!how.incremental) {
+        c->tty->flags |= SESSIONS_TTYF_FREEZE;
+    }
+    c->flags |= SESSIONS_CLIENT_REDRAWSTATUS;
+    if (how.incremental) {
+        status_prompt_answer(core, client, serial, STR("="), false);
+    }
     return true;
 }
 
@@ -1138,27 +1021,20 @@ uint32_t sessions_status_prompt_mode(const struct sessions_core *core, uint32_t 
     return st == nullptr || !st->has_active ? 0 : st->active.mode;
 }
 
-// What draws the prompt's line: where it is cut and how wide it is.
-struct status_prompt_draw {
-    uint32_t offset;
-    uint32_t pwidth;
-    uint32_t width;
-    struct vt_grid_cell gc;
-};
-
-// Draws one character of the line, if it is in the part shown
-// (status_prompt_redraw_character): false once past it. A control character shows as ^X.
-static bool status_prompt_draw_character(struct vt_screen_write *w, struct vt_write_target *h,
-                                         struct status_prompt_draw *d, const struct vt_utf8_data *ud) {
-    if (d->width < d->offset) {
-        d->width += ud->width;
+// Draws one character of the line, if it is in the part shown: false once past it. A control
+// character shows as ^X.
+static bool status_prompt_draw_character(struct vt_screen_write *w, struct vt_write_target *h, uint32_t offset,
+                                         uint32_t pwidth, uint32_t *width, struct vt_grid_cell *gc,
+                                         const struct vt_utf8_data *ud) {
+    if (*width < offset) {
+        *width += ud->width;
         return true;
     }
-    if (d->width >= d->offset + d->pwidth) {
+    if (*width >= offset + pwidth) {
         return false;
     }
-    d->width += ud->width;
-    if (d->width > d->offset + d->pwidth) {
+    *width += ud->width;
+    if (*width > offset + pwidth) {
         return false;
     }
     uint8_t ch = ud->data[0];
@@ -1168,11 +1044,11 @@ static bool status_prompt_draw_character(struct vt_screen_write *w, struct vt_wr
         c.size = 2;
         c.have = 2;
         c.width = 2;
-        d->gc.data = c;
+        gc->data = c;
     } else {
-        vt_utf8_copy(&d->gc.data, ud);
+        vt_utf8_copy(&gc->data, ud);
     }
-    vt_screen_write_cell(w, h, &d->gc);
+    vt_screen_write_cell(w, h, gc);
     return true;
 }
 
@@ -1200,33 +1076,14 @@ bool sessions_status_prompt_redraw(struct sessions_core *core, uint32_t client) 
         promptline = lines - 1;
     }
     struct sessions_place place = {SESSIONS_PLACE_SESSION, s};
-    bool command = p->editor.mode == SESSIONS_PROMPT_MODE_COMMAND;
     int32_t ccolour = (int32_t)status_number(core, s, STR("prompt-cursor-colour"));
-    uint32_t cstyle = (uint32_t)status_number(
-        core, s, command ? STR("prompt-command-cursor-style") : STR("prompt-cursor-style"));
-
-    struct buf input;
-    buf_init(&input, core->a);
-    sessions_prompt_editor_text(&p->editor, &input);
+    uint32_t cstyle = (uint32_t)status_number(core, s, STR("prompt-cursor-style"));
     struct sessions_format_tree ft;
-    const struct sessions_found *target = &p->target;
-    struct sessions_winlink_ref wl;
-    bool has_wl = false;
-    if (target->has_session && (target->has_idx || target->has_tab_index)) {
-        wl = (struct sessions_winlink_ref){target->session, target->has_idx ? target->idx : target->tab_index};
-        has_wl = true;
-    }
-    sessions_format_tree_init_defaults(&ft, core, nullptr, &client, target->has_session ? &target->session : nullptr,
-                                       has_wl ? &wl : nullptr, target->has_pane ? &target->pane : nullptr);
-    struct vt_grid_cell gc =
-        status_option_style(core, place, command ? STR("message-command-style") : STR("message-style"), &ft);
-    sessions_format_add(&ft, STR("prompt-input"), buf_str(&input));
-    struct buf prompt;
-    buf_init(&prompt, core->a);
-    sessions_format_tree_expand_time(&ft, buf_str(&p->text), &prompt);
+    sessions_format_tree_init_defaults(&ft, core, nullptr, &client, nullptr, nullptr, nullptr);
+    struct vt_grid_cell gc = status_option_style(core, place, STR("message-style"), &ft);
     sessions_format_tree_drop(&ft);
-    buf_drop(&input);
-    uint32_t start = sessions_format_width(buf_str(&prompt));
+    str question = buf_str(&p->question);
+    uint32_t start = sessions_format_width(question);
     if (start > sx) {
         start = sx;
     }
@@ -1246,19 +1103,13 @@ bool sessions_status_prompt_redraw(struct sessions_core *core, uint32_t client) 
     vt_screen_write_cursor_move(&w, &h, 0, (int32_t)promptline, false);
     status_put_spaces(&w, &h, &gc, sx);
     vt_screen_write_cursor_move(&w, &h, 0, (int32_t)promptline, false);
-    sessions_format_draw_text(core->a, &w, &h, &gc, start, buf_str(&prompt), nullptr);
+    sessions_format_draw_text(core->a, &w, &h, &gc, start, question, nullptr);
     vt_screen_write_cursor_move(&w, &h, (int32_t)start, (int32_t)promptline, false);
 
     uint32_t left = sx - start;
     if (left != 0) {
-        const struct sessions_prompt_editor *e = &p->editor;
-        bool quote = (e->flags & SESSIONS_PROMPT_QUOTENEXT) != 0;
-        uint32_t pcursor;
-        uint32_t pwidth;
-        sessions_prompt_editor_cursor_width(e, &pcursor, &pwidth);
-        if (quote) {
-            pwidth++;
-        }
+        uint32_t pcursor = vt_utf8_strwidth(p->line.items, p->index);
+        uint32_t pwidth = vt_utf8_strwidth(p->line.items, p->line.len);
         uint32_t offset = 0;
         if (pcursor >= left) {
             // The cursor would be off the screen: draw with it at the right.
@@ -1269,24 +1120,14 @@ bool sessions_status_prompt_redraw(struct sessions_core *core, uint32_t client) 
             pwidth = left;
         }
         prompt_cursor = start + pcursor - offset;
-
-        struct status_prompt_draw d = {.offset = offset, .pwidth = pwidth, .width = 0, .gc = gc};
-        // The ^ that marks C-v waiting for its key, where the cursor is.
-        struct vt_utf8_data caret = vt_utf8_one('^');
-        for (size_t i = 0; i < e->buffer.len; i++) {
-            if (quote && screen.cx == pcursor + 1 && !status_prompt_draw_character(&w, &h, &d, &caret)) {
+        uint32_t width = 0;
+        for (size_t i = 0; i < p->line.len; i++) {
+            if (!status_prompt_draw_character(&w, &h, offset, pwidth, &width, &gc, &p->line.items[i])) {
                 break;
             }
-            if (!status_prompt_draw_character(&w, &h, &d, &e->buffer.items[i])) {
-                break;
-            }
-        }
-        if (quote && screen.cx == pcursor + 1) {
-            (void)status_prompt_draw_character(&w, &h, &d, &caret);
         }
     }
     vt_screen_write_stop(&w, &h);
-    buf_drop(&prompt);
 
     bool changed = status_replace_active(st, &screen);
     st->prompt_cursor = prompt_cursor;

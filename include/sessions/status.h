@@ -1,6 +1,6 @@
-// The status line (status.c): each client's lines, the message shown over them, the prompt, the
-// timer that draws them again, and where on the client they are; and the screen interface's own
-// state (what status.c keeps in globals).
+// The status line (status.c): each client's lines, the message shown over them, the question
+// asked there and its answer line, the timer that draws them again, and where on the client they are;
+// and the screen interface's own state (what status.c keeps in globals).
 #ifndef SESSIONS_STATUS_H
 #define SESSIONS_STATUS_H
 
@@ -11,7 +11,7 @@
 #include "vt/grid.h"
 #include "sessions/key_bindings.h"
 #include "vt/map.h"
-#include "sessions/prompt.h"
+#include "vt/utf8.h"
 #include "vt/screen.h"
 
 struct sessions_core;
@@ -41,36 +41,35 @@ struct sessions_status_entry {
     struct sessions_style_ranges ranges;
 };
 
-// What a prompt does after an answer (the input callback's return, and status_prompt_update).
-enum sessions_prompt_next : uint8_t {
-    SESSIONS_PROMPT_NEXT_CLOSE,
-    SESSIONS_PROMPT_NEXT_KEEP,
-    // Asks the next question: a new prompt and line (the callback filled next_prompt and
-    // next_input), the history from the start.
-    SESSIONS_PROMPT_NEXT_UPDATE,
+// How a question reads its answer: one key, the character it types (copy mode's jumps); digits,
+// answered at the first other key, which then goes on as a key (the repeat count); or each change
+// as it is typed, prefixed = for a new search and - or + (C-r, C-s) for the next match up or down
+// (copy mode's searches).
+struct sessions_prompt_ask {
+    bool one_key;
+    bool numeric;
+    bool incremental;
 };
 
-// A prompt's answer (prompt_input_cb): the client, the text (nullptr if cancelled) and whether it
-// is the end (false for an incremental prompt's change). For an update it fills next_prompt and
-// next_input.
-typedef enum sessions_prompt_next sessions_prompt_input(struct sessions_core *core, uint32_t client, void *data,
-                                                        const str *text, bool done, struct buf *next_prompt,
-                                                        struct buf *next_input);
-// Frees a prompt's data (prompt_free_cb).
-typedef void sessions_prompt_data_drop(struct allocator *a, void *data);
+// What an answer calls: compiled code given the answer and who asked, which does the work itself.
+struct sessions_key_press;
+typedef void sessions_prompt_answered(struct sessions_core *core, const struct sessions_key_press *press, str text);
 
-// A client's prompt (struct client's prompt_* fields).
+// A client's question and its answer line (struct client's prompt_* fields).
 struct sessions_status_prompt {
-    // The question, drawn as a format (prompt_string).
-    struct buf text;
-    struct sessions_prompt_editor editor;
-    // What the prompt was asked for (prompt_formats' state): its target.
-    struct sessions_found target;
-    // Its answer and that answer's data; on_input is nullptr while it runs.
-    sessions_prompt_input *on_input;
-    void *data;
-    sessions_prompt_data_drop *drop;
-    // Which prompt this is, so an answer that asks another can tell.
+    // The question, with a space after it.
+    struct buf question;
+    // The line's characters, and the cursor (an index into them).
+    struct vt_utf8_list line;
+    size_t index;
+    struct sessions_prompt_ask how;
+    // An incremental question's starting text, which C-r and C-s on an empty line bring back.
+    struct buf last;
+    // Who asked, and what each answer calls; answering while it runs.
+    struct sessions_key_press press;
+    sessions_prompt_answered *answered;
+    bool answering;
+    // Which question this is, so an answer that asks another can tell.
     uint64_t serial;
 };
 
@@ -117,8 +116,6 @@ struct sessions_ui_popup_entry {
 
 // The screen interface's own state (core->ui).
 struct sessions_ui_state {
-    // Every prompt's history (status_prompt_hlist), shared by all clients.
-    struct sessions_prompt_history history;
     // Each client's status line (struct sessions_ui_client_entry by client), made the first time
     // it is asked for, gone at status_free.
     struct vt_map clients;
@@ -161,59 +158,16 @@ bool sessions_status_redraw(struct sessions_core *core, uint32_t client);
 // Draws the message over the status line (status_message_redraw): whether it changed.
 bool sessions_status_message_redraw(struct sessions_core *core, uint32_t client);
 
-// --- The prompt ---------------------------------------------------------------------------------
+// --- The answer line ------------------------------------------------------------------------------
 
-// Asks prompt on a client, its line starting as input (status_prompt_set): each answer goes to
-// on_input with data (taken; drop frees it, nullptr for none). Takes any overlay, message and
-// prompt off the client first. flags are SESSIONS_PROMPT_*.
-void sessions_status_prompt_set(struct sessions_core *core, uint32_t client, const struct sessions_found *target,
-                                str prompt, str input, uint32_t flags, enum sessions_prompt_kind kind,
-                                sessions_prompt_input *on_input, void *data, sessions_prompt_data_drop *drop);
-// Asks the next question on the same prompt (status_prompt_update).
-void sessions_status_prompt_update(struct sessions_core *core, uint32_t client, str prompt, str input);
-// The prompt's vi mode is command (prompt_mode == PROMPT_COMMAND).
-bool sessions_status_prompt_command_mode(const struct sessions_core *core, uint32_t client);
-// A kind's history, oldest first.
-const struct sessions_prompt_lines *sessions_status_prompt_history(const struct sessions_core *core,
-                                                                   enum sessions_prompt_kind kind);
-// Clears a kind's history, or every kind's with kind nullptr.
-void sessions_status_prompt_clear_history(struct sessions_core *core, const enum sessions_prompt_kind *kind);
-// Draws the prompt over the status line (status_prompt_redraw): whether it changed.
+// Asks question on the client of press, its line starting as initial (an incremental question
+// starts empty, initial kept for C-r and C-s); each answer (each change, if incremental) calls
+// answered then and there, for where it was asked (kb ix-is-functions-commands-only-in-the-shell).
+// Takes any overlay and message off the client first. False, with nothing asked, with no client or
+// a question already up.
+bool sessions_status_ask(struct sessions_core *core, const struct sessions_key_press *press, str question, str initial,
+                         struct sessions_prompt_ask how, sessions_prompt_answered *answered);
+// Draws the question and its line over the status line: whether it changed.
 bool sessions_status_prompt_redraw(struct sessions_core *core, uint32_t client);
-
-// Asks prompt on the item's client; on y (or Enter with default_yes) runs action (taken) with the
-// item's state (cmd-confirm-before.c with a typed action). The item does not wait.
-enum sessions_cmd_result sessions_status_confirm(struct sessions_core *core, const struct sessions_item *item,
-                                                 str prompt, bool default_yes, struct sessions_action *action);
-
-// How a prompt reads its answer (command-prompt's -1, -N, -i).
-struct sessions_prompt_ask {
-    bool one_key;
-    bool numeric;
-    bool incremental;
-};
-
-// What a prompt's answer calls: compiled code given the answer and who asked, which does the work
-// itself. A built-in never builds command text from an answer.
-struct sessions_key_press;
-typedef void sessions_prompt_answered(struct sessions_core *core, const struct sessions_key_press *press, str text);
-
-// Asks prompt by a call, on the client of press, starting with initial, of kind (its history's name);
-// each answer (each change, if incremental) calls answered then and there, for where it was asked
-// (kb ix-is-functions-commands-only-in-the-shell). False, with nothing asked, with no client or a
-// prompt already up.
-bool sessions_status_ask(struct sessions_core *core, const struct sessions_key_press *press, str prompt, str initial,
-                         str kind, struct sessions_prompt_ask how, sessions_prompt_answered *answered);
-
-// --- Completion (prompt_complete.c) ---------------------------------------------------------------
-
-// Completes word, which starts at character offset of the prompt's line (status_prompt_complete):
-// the text to put in its place appended to out, or false (perhaps having opened a menu of
-// choices). prompt is the prompt's question.
-bool sessions_prompt_complete(struct sessions_core *core, uint32_t client, str prompt,
-                              const struct sessions_prompt_editor *editor, str word, size_t offset, struct buf *out);
-// The longest common prefix of a list, at a character boundary, appended to out
-// (status_prompt_complete_prefix); false for an empty list.
-bool sessions_prompt_complete_prefix(const struct buf *list, size_t count, struct buf *out);
 
 #endif

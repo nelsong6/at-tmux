@@ -1,5 +1,5 @@
-// What a command is (cmd.c) and the arguments' text (arguments.c): the mouse's targets, a prompt
-// template's replacement, typed sizes, and words quoted as command text.
+// What a command is (cmd.c) and the arguments' text (arguments.c): the mouse's targets, typed sizes,
+// and words quoted as command text.
 //
 // From tmux's cmd.c:
 // Copyright (c) 2007 Nicholas Marriott <nicholas.marriott@gmail.com>
@@ -84,41 +84,6 @@ bool sessions_mouse_pane(const struct sessions_core *core, const struct sessions
     *idx = i;
     *pane = p;
     return true;
-}
-
-void sessions_template_replace(str template, str s, uint32_t idx, struct buf *out) {
-    if (str_find(template, STR("%")) == template.len) {
-        buf_put(out, template);
-        return;
-    }
-    bool replaced = false;
-    size_t i = 0;
-    while (i < template.len) {
-        char ch = template.ptr[i++];
-        if (ch == '%') {
-            char next = i < template.len ? template.ptr[i] : '\0';
-            bool is_idx = next >= '1' && next <= '9' && (uint32_t)(next - '0') == idx;
-            if (is_idx || (next == '%' && !replaced)) {
-                if (!is_idx) {
-                    replaced = true;
-                }
-                i++;
-                bool quoted = i < template.len && template.ptr[i] == '%';
-                if (quoted) {
-                    i++;
-                }
-                for (size_t j = 0; j < s.len; j++) {
-                    char b = s.ptr[j];
-                    if (quoted && (b == '"' || b == '\\' || b == '$' || b == ';' || b == '~')) {
-                        buf_put_byte(out, '\\');
-                    }
-                    buf_put_byte(out, b);
-                }
-                continue;
-            }
-        }
-        buf_put_byte(out, ch);
-    }
 }
 
 // Within min and max, in strtonum's words.

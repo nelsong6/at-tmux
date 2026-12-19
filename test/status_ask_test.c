@@ -1,0 +1,165 @@
+// The answer line (status.c): a question a key asks on a client's status line, the keys that type
+// and edit its line, and the function each answer calls, for every way entry's keys ask one (copy
+// mode's search up and down, a jump to a character, goto line, the repeat count, a new session's
+// name, a tab's new name).
+#include <test_harness.h>
+
+#include "command_world.h"
+#include "sessions/client.h"
+#include "sessions/status.h"
+#include "sessions/tty.h"
+#include "sessions/ui.h"
+#include "vt/grid.h"
+#include "vt/screen.h"
+#include "vt/utf8.h"
+
+// Each answer, in order, joined by |.
+static struct buf ask_answers;
+
+static void ask_answered(struct sessions_core *core, const struct sessions_key_press *press, str text) {
+    (void)core;
+    (void)press;
+    if (ask_answers.len != 0) {
+        buf_put_byte(&ask_answers, '|');
+    }
+    buf_put(&ask_answers, text);
+}
+
+// A world with one session and tab, and a client of 80 by 24 on it.
+static struct sessions_core *ask_world(uint32_t *client) {
+    struct sessions_core *core = world_core();
+    uint32_t s = world_session(core, 1, "main", 0);
+    world_tab(core, s, 0, 1, "pond", 1, 1);
+    *client = sessions_client_create(core, nullptr);
+    struct sessions_client *c = sessions_core_client(core, *client);
+    c->has_session = true;
+    c->session = s;
+    c->tty->sx = 80;
+    c->tty->sy = 24;
+    buf_init(&ask_answers, core->a);
+    buf_clear(&ask_answers);
+    return core;
+}
+
+static void ask_done(struct sessions_core *core) {
+    buf_drop(&ask_answers);
+    sessions_core_drop(core);
+}
+
+static bool ask(struct sessions_core *core, uint32_t client, const char *question, const char *initial,
+                struct sessions_prompt_ask how) {
+    struct sessions_key_press press = {.has_client = true, .client = client};
+    return sessions_status_ask(core, &press, str_from(question), str_from(initial), how, ask_answered);
+}
+
+static int key(struct sessions_core *core, uint32_t client, platform_key_code k) {
+    return sessions_status_prompt_key(core, client, k);
+}
+
+static void type(struct sessions_core *core, uint32_t client, const char *text) {
+    for (size_t i = 0; text[i] != '\0'; i++) {
+        EXPECT_EQ(key(core, client, (platform_key_code)(uint8_t)text[i]), 0);
+    }
+}
+
+#define CTRL(c) ((platform_key_code)(c) | PLATFORM_KEYC_CTRL)
+
+TEST(a_jump_is_answered_by_one_key) {
+    uint32_t client;
+    struct sessions_core *core = ask_world(&client);
+    CHECK(ask(core, client, "(jump forward)", "", (struct sessions_prompt_ask){.one_key = true}));
+    CHECK(sessions_status_prompt_active(core, client));
+    // A second question waits for the first.
+    EXPECT(!ask(core, client, "(goto line)", "", (struct sessions_prompt_ask){0}));
+    // A key that types nothing is no answer.
+    EXPECT_EQ(key(core, client, PLATFORM_KEYC_UP), 0);
+    EXPECT(sessions_status_prompt_active(core, client));
+    EXPECT_EQ(key(core, client, 'x'), 0);
+    CHECK_STR_EQ(buf_str(&ask_answers), STR("x"));
+    EXPECT(!sessions_status_prompt_active(core, client));
+    ask_done(core);
+}
+
+TEST(a_repeat_count_is_answered_at_the_first_other_key_which_goes_on) {
+    uint32_t client;
+    struct sessions_core *core = ask_world(&client);
+    CHECK(ask(core, client, "(repeat)", "3", (struct sessions_prompt_ask){.numeric = true}));
+    EXPECT_EQ(key(core, client, '4'), 0);
+    EXPECT_EQ(ask_answers.len, 0U);
+    EXPECT_EQ(key(core, client, 'j'), 1);
+    CHECK_STR_EQ(buf_str(&ask_answers), STR("34"));
+    EXPECT(!sessions_status_prompt_active(core, client));
+    ask_done(core);
+}
+
+TEST(a_search_answers_each_change_and_steps_with_c_r_and_c_s) {
+    uint32_t client;
+    struct sessions_core *core = ask_world(&client);
+    CHECK(ask(core, client, "(search up)", "foo", (struct sessions_prompt_ask){.incremental = true}));
+    CHECK_STR_EQ(buf_str(&ask_answers), STR("="));
+    type(core, client, "ab");
+    EXPECT_EQ(key(core, client, CTRL('r')), 0);
+    EXPECT_EQ(key(core, client, CTRL('s')), 0);
+    EXPECT_EQ(key(core, client, PLATFORM_KEYC_BSPACE), 0);
+    EXPECT_EQ(key(core, client, CTRL('u')), 0);
+    // On an empty line, the last search comes back.
+    EXPECT_EQ(key(core, client, CTRL('r')), 0);
+    // Enter ends it, with no answer of its own.
+    EXPECT_EQ(key(core, client, '\r'), 0);
+    CHECK_STR_EQ(buf_str(&ask_answers), STR("=|=a|=ab|-ab|+ab|=a|=|=foo"));
+    EXPECT(!sessions_status_prompt_active(core, client));
+    ask_done(core);
+}
+
+TEST(a_name_is_typed_and_edited_and_answered_at_enter) {
+    uint32_t client;
+    struct sessions_core *core = ask_world(&client);
+    CHECK(ask(core, client, "(tab rename)", "pond", (struct sessions_prompt_ask){0}));
+    EXPECT_EQ(key(core, client, PLATFORM_KEYC_BSPACE), 0);
+    EXPECT_EQ(key(core, client, PLATFORM_KEYC_HOME), 0);
+    type(core, client, "X");
+    EXPECT_EQ(key(core, client, PLATFORM_KEYC_RIGHT), 0);
+    EXPECT_EQ(key(core, client, PLATFORM_KEYC_DC), 0);
+    EXPECT_EQ(key(core, client, CTRL('e')), 0);
+    type(core, client, " lake");
+    EXPECT_EQ(key(core, client, CTRL('w')), 0);
+    type(core, client, "river");
+    // Tab completes nothing now.
+    EXPECT_EQ(key(core, client, '\t'), 0);
+    EXPECT_EQ(ask_answers.len, 0U);
+
+    // It draws as the question and the line, on the status line.
+    EXPECT(sessions_status_prompt_redraw(core, client));
+    const struct sessions_client_status *st = sessions_status_get(core, client);
+    CHECK(st != nullptr && st->has_active);
+    struct buf row;
+    buf_init(&row, core->a);
+    uint32_t y = sessions_status_prompt_line_at(core, client);
+    for (uint32_t x = 0; x < st->active.grid.sx; x++) {
+        struct vt_grid_cell gc;
+        vt_grid_get_cell(&st->active.grid, x, y, &gc);
+        buf_put(&row, vt_utf8_bytes(&gc.data));
+    }
+    EXPECT(str_starts_with(buf_str(&row), STR("(tab rename) Xpn river ")));
+    buf_drop(&row);
+    EXPECT_EQ(sessions_status_prompt_cursor(core, client), 22U);
+
+    EXPECT_EQ(key(core, client, '\r'), 0);
+    CHECK_STR_EQ(buf_str(&ask_answers), STR("Xpn river"));
+    EXPECT(!sessions_status_prompt_active(core, client));
+    ask_done(core);
+}
+
+TEST(escape_c_c_and_c_g_cancel_with_no_answer) {
+    uint32_t client;
+    struct sessions_core *core = ask_world(&client);
+    platform_key_code cancels[] = {0x1b, CTRL('c'), CTRL('g')};
+    for (size_t i = 0; i < sizeof cancels / sizeof cancels[0]; i++) {
+        CHECK(ask(core, client, "new session name:", "", (struct sessions_prompt_ask){0}));
+        type(core, client, "work");
+        EXPECT_EQ(key(core, client, cancels[i]), 0);
+        EXPECT(!sessions_status_prompt_active(core, client));
+    }
+    EXPECT_EQ(ask_answers.len, 0U);
+    ask_done(core);
+}

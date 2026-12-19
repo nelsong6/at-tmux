@@ -75,7 +75,6 @@ bool sessions_ttyw_draw_begin(struct sessions_ttyw *w, struct sessions_draw_term
         .margins = sessions_tty_use_margin(t),
         .started = (t->flags & SESSIONS_TTYF_STARTED) != 0,
         .blocked = (t->flags & SESSIONS_TTYF_BLOCK) != 0,
-        .inherited = (t->flags & SESSIONS_TTYF_INHERITED) != 0,
     };
     return true;
 }
@@ -88,9 +87,6 @@ void sessions_ttyw_draw_end(struct sessions_ttyw *w, struct sessions_draw_termin
     t->discarded += dt->discarding;
     if (dt->blocked) {
         t->flags |= SESSIONS_TTYF_BLOCK;
-    }
-    if (!dt->inherited) {
-        t->flags &= ~SESSIONS_TTYF_INHERITED;
     }
     if (dt->started && !was_started) {
         // draw_terminal_begin: started, and nothing known of what it shows.

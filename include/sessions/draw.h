@@ -47,11 +47,9 @@ struct sessions_draw_terminal {
     // Left and right margins kept.
     bool margins;
     // Facts the core fills before each call and reads back after (draw.h's draw_terminal_*
-    // calls): started (TTY_STARTED), blocked (TTY_BLOCK, a backend may set it), inherited
-    // (TTY_INHERITED; a backend clearing it has taken it).
+    // calls): started (TTY_STARTED), blocked (TTY_BLOCK, a backend may set it).
     bool started;
     bool blocked;
-    bool inherited;
     bool has_block;
 };
 

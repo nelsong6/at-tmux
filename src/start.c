@@ -15,7 +15,6 @@
 
 void sessions_start_options_init(struct sessions_start_options *o, struct allocator *a) {
     *o = (struct sessions_start_options){0};
-    platform_buf_list_init(&o->feature_names, a);
     buf_init(&o->shell_command, a);
     platform_buf_list_init(&o->config_files, a);
     buf_init(&o->label, a);
@@ -26,7 +25,6 @@ void sessions_start_options_init(struct sessions_start_options *o, struct alloca
 }
 
 void sessions_start_options_drop(struct sessions_start_options *o) {
-    platform_buf_list_drop(&o->feature_names);
     buf_drop(&o->shell_command);
     platform_buf_list_drop(&o->config_files);
     buf_drop(&o->label);
@@ -68,7 +66,7 @@ void sessions_start_usage(struct buf *out) {
     buf_put(out, STR("usage: "));
     start_progname(out);
     buf_put(out, STR(" [-2CDhlNuVv] [-c shell-command] [-f file] [-L socket-name]\n"
-                     "            [-S socket-path] [-T features] [command [flags]]\n"));
+                     "            [-S socket-path] [command [flags]]\n"));
 }
 
 STATUS static enum status start_usage_error(struct error *err) {
@@ -178,7 +176,7 @@ enum status sessions_start_parse(const str *args, size_t count, struct sessions_
         }
         for (size_t at = 1; at < a.len; at++) {
             char ch = a.ptr[at];
-            bool takes = ch == 'c' || ch == 'f' || ch == 'L' || ch == 'S' || ch == 'T';
+            bool takes = ch == 'c' || ch == 'f' || ch == 'L' || ch == 'S';
             str value = {0};
             if (takes) {
                 if (at + 1 < a.len) {
@@ -193,7 +191,7 @@ enum status sessions_start_parse(const str *args, size_t count, struct sessions_
             }
             switch (ch) {
             case '2':
-                platform_buf_list_push(&o->feature_names, STR("256"));
+                // 256 colours: the window always has them.
                 break;
             case 'c':
                 o->has_shell_command = true;
@@ -252,9 +250,6 @@ enum status sessions_start_parse(const str *args, size_t count, struct sessions_
                 o->has_path = true;
                 buf_clear(&o->path);
                 start_socket_option(value, &o->path);
-                break;
-            case 'T':
-                platform_buf_list_push(&o->feature_names, value);
                 break;
             case 'u':
                 o->flags |= SESSIONS_CLIENT_UTF8;

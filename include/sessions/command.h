@@ -506,10 +506,6 @@ bool sessions_mouse_tab(const struct sessions_core *core, const struct sessions_
 // active one when it names none; false for a pane not in that tab.
 bool sessions_mouse_pane(const struct sessions_core *core, const struct sessions_mouse *m, uint32_t *session,
                          uint32_t *idx, uint32_t *pane);
-// The template with its first `%%` or `%idx` replaced by s (cmd_template_replace), appended to
-// out; `%%%` or `%idx%` puts s with `"`, `\`, `$`, `;` and `~` escaped by a backslash. A person's
-// prompt template is the only text this is for.
-void sessions_template_replace(str template, str s, uint32_t idx, struct buf *out);
 // A typed size in cells (args_string_percentage): cells as given, or a percentage (0 to 100) of
 // total; either must lie between min and max, with strtonum's wording.
 STATUS enum status sessions_size_cells(const struct lang_size *size, int64_t min, int64_t max, int64_t total,

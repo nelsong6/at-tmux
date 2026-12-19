@@ -301,8 +301,6 @@ static void server_init(struct sessions_core *core) {
         name = str_slice(name, start, name.len - start);
         // MODEKEY_VI or MODEKEY_EMACS.
         int64_t keys = str_find(name, STR("vi")) != name.len ? 1 : 0;
-        sessions_options_set_number(core, (struct sessions_place){SESSIONS_PLACE_GLOBAL_SESSION, 0},
-                                    STR("status-keys"), keys);
         sessions_options_set_number(core, (struct sessions_place){SESSIONS_PLACE_GLOBAL_TAB, 0}, STR("mode-keys"),
                                     keys);
     }
@@ -475,7 +473,6 @@ static int32_t server_start(struct sessions_start_options *o, str path) {
         }
     }
     sessions_log_debug("server loop exit");
-    sessions_status_prompt_save_history(core);
     if (s->listener != nullptr) {
         platform_listener_free(s->listener);
         s->listener = nullptr;

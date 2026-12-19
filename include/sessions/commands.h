@@ -871,31 +871,6 @@ extern const struct sessions_command_entry sessions_cmd_config_load;
 
 // --- command (commands_command.c) ----------------------------------------------------------------
 
-// The command a template runs, as the world names it (args_make_commands_get_command): its first
-// words' command, else its first word; appended to out.
-void sessions_commands_template_command(struct allocator *a, str template, struct buf *out);
-// The prompts -p and -I give, with their inputs in step: split at commas, each prompt followed by
-// a space unless it is the default `:`; with -l one prompt and one input, as given.
-void sessions_commands_prompts(struct allocator *a, const struct lang_command_prompt *r,
-                               struct platform_buf_list *prompts, struct platform_buf_list *inputs);
-// args_make_commands: the template (nullptr: `%1`) with each answer put in, read as a command
-// line, its requests appended to out as actions.
-STATUS enum status sessions_commands_make_commands(struct allocator *a, const str *template, const str *answers,
-                                                   size_t count, struct sessions_actions *out, struct error *err);
-// The prompt's flags (SESSIONS_PROMPT_*) from -1, -N, -i, -k and -e, the first given winning.
-uint32_t sessions_commands_prompt_flags(const struct lang_command_prompt *r);
-// cmd_command_prompt_exec on client: waits for the answers unless -b or -i.
-enum sessions_cmd_result sessions_commands_command_prompt(struct sessions_core *core, struct sessions_item *item,
-                                                          uint32_t client, const struct lang_command_prompt *r);
-// The name confirm's default prompt gives an action, appended to out.
-void sessions_commands_action_name(const struct sessions_action *action, struct buf *out);
-// confirm's key: -c's one printable character (given nullptr: `y`); false for any other.
-bool sessions_commands_confirm_key(const str *given, char *out);
-// Whether an answer confirms (cmd_confirm_before_callback): the key, or Enter with -y.
-bool sessions_commands_confirms(str answer, char key, bool default_yes);
-// cmd_confirm_before_exec on client: waits for the answer unless -b.
-enum sessions_cmd_result sessions_commands_command_confirm(struct sessions_core *core, struct sessions_item *item,
-                                                           uint32_t client, const struct lang_command_confirm *r);
 // One command's line as `command list` prints it: the fields -F reads.
 struct sessions_commands_listed {
     struct buf name;
@@ -917,18 +892,7 @@ void sessions_commands_listed_line(const struct sessions_commands_listed *l, str
 // name.
 enum sessions_cmd_result sessions_commands_command_list(const struct sessions_core *core, struct sessions_item *item,
                                                         const struct lang_command_list *r);
-// cmd_show_prompt_history_exec: each type's history (or -T's), numbered; and clearing it.
-enum sessions_cmd_result sessions_commands_command_history(const struct sessions_core *core,
-                                                           struct sessions_item *item,
-                                                           const struct lang_command_history *r);
-enum sessions_cmd_result sessions_commands_command_clear_history(struct sessions_core *core,
-                                                                 struct sessions_item *item,
-                                                                 const struct lang_command_clear_history *r);
 
-extern const struct sessions_command_entry sessions_cmd_command_prompt;
-extern const struct sessions_command_entry sessions_cmd_command_confirm;
 extern const struct sessions_command_entry sessions_cmd_command_list;
-extern const struct sessions_command_entry sessions_cmd_command_history;
-extern const struct sessions_command_entry sessions_cmd_command_clear_history;
 
 #endif

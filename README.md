@@ -83,7 +83,7 @@ own (a popup's) starts as it did.
 
 Chunk 6:
 
-- the commands' shared pieces: typed sizes, prompt templates and words quoted as command text
+- the commands' shared pieces: typed sizes and words quoted as command text
   (`command`)
 - finding a command's target: a session, tab, pane or client from its text or the language's
   typed targets (`find`)
@@ -147,8 +147,8 @@ went with SES-1020: the window draws cells, and nothing reads a terminal's bytes
 Chunk 12, the screen interface:
 
 - a pane's modes and the interface's timers (`ui`), and clock mode (`clock`)
-- a client's status lines, the message over them and the prompt, with the prompt's history
-  (`status`), its line editor (`prompt_edit`) and Tab completion (`prompt_complete`)
+- a client's status lines, the message over them, and the answer line a key's question is
+  answered on (`status`)
 - menus drawn over a client, and display-menu's placing of one (`menu`)
 - a client's screen drawn: the borders between panes, the panes, their status lines and
   scrollbars, the status line and the overlay (`redraw`)
