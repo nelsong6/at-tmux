@@ -23,6 +23,11 @@ struct sessions_client;
 struct sessions_item;
 struct sessions_start_options;
 
+// The clients' protocol (PROTOCOL_VERSION), which a move's frame still carries and the new build
+// checks (ix/move's conductor): 8, as the command line's wire had it. That wire is gone; the number
+// stays so a move between builds before and after it arrives, until the move stops carrying it.
+#define SESSIONS_PROTOCOL_VERSION 8u
+
 // A client's flags (CLIENT_*).
 #define SESSIONS_CLIENT_TERMINAL 0x1ull
 #define SESSIONS_CLIENT_LOGIN 0x2ull
