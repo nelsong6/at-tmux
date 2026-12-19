@@ -11,7 +11,7 @@
 #include "vt/grid.h"
 #include "sessions/key_bindings.h"
 #include "vt/map.h"
-#include "vt/utf8.h"
+#include "sessions/prompt.h"
 #include "vt/screen.h"
 
 struct sessions_core;
@@ -59,12 +59,8 @@ typedef void sessions_prompt_answered(struct sessions_core *core, const struct s
 struct sessions_status_prompt {
     // The question, with a space after it.
     struct buf question;
-    // The line's characters, and the cursor (an index into them).
-    struct vt_utf8_list line;
-    size_t index;
-    struct sessions_prompt_ask how;
-    // An incremental question's starting text, which C-r and C-s on an empty line bring back.
-    struct buf last;
+    // Its line, how it is answered (the editor's flags) and its kind's history.
+    struct sessions_prompt_editor editor;
     // Who asked, and what each answer calls; answering while it runs.
     struct sessions_key_press press;
     sessions_prompt_answered *answered;
@@ -116,6 +112,8 @@ struct sessions_ui_popup_entry {
 
 // The screen interface's own state (core->ui).
 struct sessions_ui_state {
+    // Each kind's answers (status_prompt_hlist), shared by all clients: Up and Down bring them back.
+    struct sessions_prompt_history history;
     // Each client's status line (struct sessions_ui_client_entry by client), made the first time
     // it is asked for, gone at status_free.
     struct vt_map clients;
@@ -161,12 +159,13 @@ bool sessions_status_message_redraw(struct sessions_core *core, uint32_t client)
 // --- The answer line ------------------------------------------------------------------------------
 
 // Asks question on the client of press, its line starting as initial (an incremental question
-// starts empty, initial kept for C-r and C-s); each answer (each change, if incremental) calls
-// answered then and there, for where it was asked (kb ix-is-functions-commands-only-in-the-shell).
-// Takes any overlay and message off the client first. False, with nothing asked, with no client or
-// a question already up.
+// starts empty, initial kept for C-r and C-s), Up and Down bringing back kind's history ("search"
+// or "command"). Each answer (each change, if incremental) calls answered then and there, for where
+// it was asked (kb ix-is-functions-commands-only-in-the-shell). Takes any overlay and message off
+// the client first. False, with nothing asked, with no client, a kind that isn't, or a question
+// already up.
 bool sessions_status_ask(struct sessions_core *core, const struct sessions_key_press *press, str question, str initial,
-                         struct sessions_prompt_ask how, sessions_prompt_answered *answered);
+                         str kind, struct sessions_prompt_ask how, sessions_prompt_answered *answered);
 // Draws the question and its line over the status line: whether it changed.
 bool sessions_status_prompt_redraw(struct sessions_core *core, uint32_t client);
 

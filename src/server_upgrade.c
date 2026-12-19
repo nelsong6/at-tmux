@@ -2348,6 +2348,14 @@ static bool upgr_sessions_busy(const struct sessions_core *core, void *self, str
     return sessions_upgrade_busy(core, why);
 }
 
+// sessions_prepare: the prompt history saved.
+STATUS static enum status upgr_sessions_prepare(struct sessions_core *core, void *self, struct error *err) {
+    (void)self;
+    (void)err;
+    sessions_status_prompt_save_history(core);
+    return status_ok;
+}
+
 // sessions_quiesce.
 STATUS static enum status upgr_sessions_quiesce(struct sessions_core *core, void *self, struct error *err) {
     (void)err;
@@ -2489,6 +2497,7 @@ STATUS static enum status upgr_sessions_restore(struct sessions_core *core, void
         return status_failed;
     }
     core->config_finished = true;
+    sessions_status_prompt_load_history(core);
     return status_ok;
 }
 
@@ -2772,7 +2781,7 @@ void sessions_upgrade_register(struct sessions_core *core) {
         .oldest = 1,
         .self = st,
         .busy = upgr_sessions_busy,
-        .prepare = upgr_part_ok,
+        .prepare = upgr_sessions_prepare,
         .quiesce = upgr_sessions_quiesce,
         .save = upgr_sessions_save,
         .failed = upgr_part_failed,

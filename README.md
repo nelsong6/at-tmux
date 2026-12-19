@@ -147,7 +147,7 @@ went with SES-1020: the window draws cells, and nothing reads a terminal's bytes
 Chunk 12, the screen interface:
 
 - a pane's modes and the interface's timers (`ui`), and clock mode (`clock`)
-- a client's status lines, the message over them, and the answer line a key's question is
+  answered on (`status`), and its line editor with each kind's history (`prompt_edit`)
   answered on (`status`)
 - menus drawn over a client, and display-menu's placing of one (`menu`)
 - a client's screen drawn: the borders between panes, the panes, their status lines and

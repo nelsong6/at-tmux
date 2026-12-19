@@ -43,6 +43,7 @@ static enum sessions_cmd_result cfg_done(struct sessions_core *core, struct sess
         s->has_cfg_item = false;
         sessions_queue_continue(core, s->cfg_item);
     }
+    sessions_status_prompt_load_history(core);
     return SESSIONS_CMD_NORMAL;
 }
 

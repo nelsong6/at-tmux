@@ -49,7 +49,8 @@ static void ask_done(struct sessions_core *core) {
 static bool ask(struct sessions_core *core, uint32_t client, const char *question, const char *initial,
                 struct sessions_prompt_ask how) {
     struct sessions_key_press press = {.has_client = true, .client = client};
-    return sessions_status_ask(core, &press, str_from(question), str_from(initial), how, ask_answered);
+    return sessions_status_ask(core, &press, str_from(question), str_from(initial),
+                               how.incremental ? STR("search") : STR("command"), how, ask_answered);
 }
 
 static int key(struct sessions_core *core, uint32_t client, platform_key_code k) {
@@ -124,7 +125,7 @@ TEST(a_name_is_typed_and_edited_and_answered_at_enter) {
     type(core, client, " lake");
     EXPECT_EQ(key(core, client, CTRL('w')), 0);
     type(core, client, "river");
-    // Tab completes nothing now.
+    // Tab completes nothing: command words went with the typed prompt.
     EXPECT_EQ(key(core, client, '\t'), 0);
     EXPECT_EQ(ask_answers.len, 0U);
 
@@ -161,5 +162,56 @@ TEST(escape_c_c_and_c_g_cancel_with_no_answer) {
         EXPECT(!sessions_status_prompt_active(core, client));
     }
     EXPECT_EQ(ask_answers.len, 0U);
+    ask_done(core);
+}
+
+TEST(up_and_down_bring_back_each_kinds_earlier_answers) {
+    uint32_t client;
+    struct sessions_core *core = ask_world(&client);
+    // Two names, then a search: each kind keeps its own.
+    CHECK(ask(core, client, "new session name:", "", (struct sessions_prompt_ask){0}));
+    type(core, client, "work\r");
+    CHECK(ask(core, client, "(tab rename)", "", (struct sessions_prompt_ask){0}));
+    type(core, client, "pond\r");
+    CHECK(ask(core, client, "(search up)", "", (struct sessions_prompt_ask){.incremental = true}));
+    type(core, client, "zebra\r");
+    buf_clear(&ask_answers);
+
+    CHECK(ask(core, client, "new session name:", "", (struct sessions_prompt_ask){0}));
+    EXPECT_EQ(key(core, client, PLATFORM_KEYC_UP), 0);
+    EXPECT_EQ(key(core, client, PLATFORM_KEYC_UP), 0);
+    EXPECT_EQ(key(core, client, PLATFORM_KEYC_DOWN), 0);
+    EXPECT_EQ(key(core, client, '\r'), 0);
+    CHECK_STR_EQ(buf_str(&ask_answers), STR("pond"));
+
+    buf_clear(&ask_answers);
+    CHECK(ask(core, client, "(search up)", "", (struct sessions_prompt_ask){.incremental = true}));
+    EXPECT_EQ(key(core, client, CTRL('p')), 0);
+    EXPECT_EQ(key(core, client, '\r'), 0);
+    CHECK_STR_EQ(buf_str(&ask_answers), STR("=|=zebra"));
+    ask_done(core);
+}
+
+#define META(c) ((platform_key_code)(c) | PLATFORM_KEYC_META)
+
+TEST(the_emacs_editing_keys_work_on_the_line) {
+    uint32_t client;
+    struct sessions_core *core = ask_world(&client);
+    CHECK(ask(core, client, "(tab rename)", "big lake", (struct sessions_prompt_ask){0}));
+    // M-b to the start of lake; C-t swaps the space and the l.
+    EXPECT_EQ(key(core, client, META('b')), 0);
+    EXPECT_EQ(key(core, client, CTRL('t')), 0);
+    // M-b to the start, M-f past bigl, then C-v and a C-a typed as itself.
+    EXPECT_EQ(key(core, client, META('b')), 0);
+    EXPECT_EQ(key(core, client, META('b')), 0);
+    EXPECT_EQ(key(core, client, META('f')), 0);
+    EXPECT_EQ(key(core, client, CTRL('v')), 0);
+    EXPECT_EQ(key(core, client, CTRL('a')), 0);
+    // C-w then C-y puts back what it cut.
+    EXPECT_EQ(key(core, client, CTRL('e')), 0);
+    EXPECT_EQ(key(core, client, CTRL('w')), 0);
+    EXPECT_EQ(key(core, client, CTRL('y')), 0);
+    EXPECT_EQ(key(core, client, '\r'), 0);
+    CHECK_STR_EQ(buf_str(&ask_answers), STR("bigl\x01 ake"));
     ask_done(core);
 }

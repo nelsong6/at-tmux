@@ -473,6 +473,7 @@ static int32_t server_start(struct sessions_start_options *o, str path) {
         }
     }
     sessions_log_debug("server loop exit");
+    sessions_status_prompt_save_history(core);
     if (s->listener != nullptr) {
         platform_listener_free(s->listener);
         s->listener = nullptr;
