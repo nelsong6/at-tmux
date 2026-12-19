@@ -6,6 +6,8 @@
 // ISC licence: see COPYING.
 #include "sessions/keys.h"
 
+#include "base/ascii.h"
+#include "base/utf8.h"
 #include "uniseg.h"
 
 struct sessions_key_event sessions_key_event_of_key(platform_key_code key) {
@@ -14,7 +16,9 @@ struct sessions_key_event sessions_key_event_of_key(platform_key_code key) {
 
 // --- UTF-8 ----------------------------------------------------------------------------------------
 
-// A code point as UTF-8 into out (4 bytes), its size returned. ch is a Unicode scalar value.
+// A code point as UTF-8 into out (4 bytes), its size returned. ch is a Unicode scalar value. Kept
+// beside ix/base's utf8_encode, which appends to a buf: a key's code is packed from these bytes on
+// every key pressed, with no allocation.
 static size_t keys_encode_utf8(uint32_t ch, uint8_t out[4]) {
     if (ch < 0x80) {
         out[0] = (uint8_t)ch;
@@ -43,58 +47,17 @@ static bool keys_is_scalar(uint32_t ch) {
 }
 
 // The character s starts with, strictly (no overlong form, surrogate or code point past
-// U+10FFFF), and its size; false when s is empty or doesn't start with one.
+// U+10FFFF), and its size; false when s is empty or doesn't start with one. ix/base reads it: a bad
+// byte reads as U+FFFD one byte wide, which a well-formed U+FFFD (three bytes) never is.
 static bool keys_decode_utf8(str s, uint32_t *ch, size_t *size) {
-    if (s.len == 0) {
+    size_t width;
+    uint32_t r = utf8_decode(s, 0, &width);
+    if (width == 0 || (r == UTF8_REPLACEMENT && width == 1)) {
         return false;
     }
-    uint8_t b0 = (uint8_t)s.ptr[0];
-    size_t n;
-    uint32_t v;
-    uint32_t min;
-    if (b0 < 0x80) {
-        *ch = b0;
-        *size = 1;
-        return true;
-    } else if ((b0 & 0xe0) == 0xc0) {
-        n = 2;
-        v = b0 & 0x1f;
-        min = 0x80;
-    } else if ((b0 & 0xf0) == 0xe0) {
-        n = 3;
-        v = b0 & 0x0f;
-        min = 0x800;
-    } else if ((b0 & 0xf8) == 0xf0) {
-        n = 4;
-        v = b0 & 0x07;
-        min = 0x10000;
-    } else {
-        return false;
-    }
-    if (s.len < n) {
-        return false;
-    }
-    for (size_t i = 1; i < n; i++) {
-        uint8_t b = (uint8_t)s.ptr[i];
-        if ((b & 0xc0) != 0x80) {
-            return false;
-        }
-        v = (v << 6) | (b & 0x3f);
-    }
-    if (v < min || !keys_is_scalar(v)) {
-        return false;
-    }
-    *ch = v;
-    *size = n;
+    *ch = r;
+    *size = width;
     return true;
-}
-
-static void keys_put_char(struct buf *out, uint32_t ch) {
-    uint8_t bytes[4];
-    size_t n = keys_encode_utf8(ch, bytes);
-    for (size_t i = 0; i < n; i++) {
-        buf_put_byte(out, (char)bytes[i]);
-    }
 }
 
 platform_key_code sessions_key_unicode(uint32_t ch) {
@@ -238,18 +201,6 @@ static char keys_lower(char c) {
     return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
 }
 
-static bool keys_eq_ci(str a, str b) {
-    if (a.len != b.len) {
-        return false;
-    }
-    for (size_t i = 0; i < a.len; i++) {
-        if (keys_lower(a.ptr[i]) != keys_lower(b.ptr[i])) {
-            return false;
-        }
-    }
-    return true;
-}
-
 static int keys_digit(char c, unsigned radix) {
     int d;
     if (c >= '0' && c <= '9') {
@@ -304,12 +255,12 @@ static bool keys_scan_unsigned(str s, unsigned radix, uint64_t *out) {
 // A name in the table, or a mouse key's (the table's KEYC_MOUSE_STRING rows), or UserN.
 static platform_key_code keys_search_table(str name) {
     for (size_t i = 0; i < sizeof keys_names / sizeof keys_names[0]; i++) {
-        if (keys_eq_ci(str_from(keys_names[i].name), name)) {
+        if (ascii_same_fold(str_from(keys_names[i].name), name)) {
             return keys_names[i].key;
         }
     }
     for (size_t i = 0; i < platform_mouse_key_name_count; i++) {
-        if (keys_eq_ci(platform_mouse_key_names[i].name, name)) {
+        if (ascii_same_fold(platform_mouse_key_names[i].name, name)) {
             return platform_mouse_key_names[i].key;
         }
     }
@@ -324,10 +275,10 @@ static platform_key_code keys_search_table(str name) {
 }
 
 platform_key_code sessions_key_lookup_string(str name) {
-    if (keys_eq_ci(name, STR("None"))) {
+    if (ascii_same_fold(name, STR("None"))) {
         return PLATFORM_KEYC_NONE;
     }
-    if (keys_eq_ci(name, STR("Any"))) {
+    if (ascii_same_fold(name, STR("Any"))) {
         return PLATFORM_KEYC_ANY;
     }
 
@@ -425,7 +376,7 @@ static void keys_name_into(struct buf *out, platform_key_code saved) {
 
     // Literal keys are themselves.
     if ((saved & PLATFORM_KEYC_LITERAL) != 0) {
-        keys_put_char(out, (uint32_t)(saved & 0xff));
+        utf8_encode(out, (uint32_t)(saved & 0xff));
         return;
     }
 
@@ -488,7 +439,7 @@ static void keys_name_into(struct buf *out, platform_key_code saved) {
         // does.
         uint32_t ch;
         if (sessions_key_unicode_char(key, &ch)) {
-            keys_put_char(out, ch);
+            utf8_encode(out, ch);
         }
         return;
     }

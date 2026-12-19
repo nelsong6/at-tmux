@@ -9,6 +9,7 @@
 #include "sessions/notify.h"
 #include "sessions/objects.h"
 
+#include "base/utf8.h"
 #include "platform.h"
 
 static int paste_compare(const void *key, const void *entry) {
@@ -93,10 +94,7 @@ void sessions_paste_sample(const struct sessions_paste_buffer *pb, struct buf *o
     str text = buf_str(&vis);
     if (pb->data.len > paste_sample_width || text.len > paste_sample_width) {
         // strlcpy at buf + width: the visible text is cut there, on a character's start.
-        size_t cut = text.len < paste_sample_width ? text.len : paste_sample_width;
-        while (cut > 0 && cut < text.len && ((unsigned char)text.ptr[cut] & 0xC0) == 0x80) {
-            cut--;
-        }
+        size_t cut = utf8_floor_boundary(text, paste_sample_width);
         buf_put(out, str_slice(text, 0, cut));
         buf_put(out, STR("..."));
     } else {

@@ -27,6 +27,8 @@
 #include "sessions/tab.h"
 #include "sessions/ui.h"
 
+#include "base/ascii.h"
+#include "base/codec.h"
 #include "pcre2_world.h"
 
 #include <inttypes.h>
@@ -355,22 +357,8 @@ static void format_dirname(str path, struct buf *out) {
 #endif
 }
 
-static char format_lower(char c) {
-    return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
-}
-
 static bool format_digit(char c) {
     return c >= '0' && c <= '9';
-}
-
-static int format_hex_digit(char c) {
-    if (c >= '0' && c <= '9') {
-        return c - '0';
-    }
-    if (c >= 'a' && c <= 'f') {
-        return c - 'a' + 10;
-    }
-    return -1;
 }
 
 // i64::from_str_radix(s, 16) over lowercase text: an optional sign, then hex digits only.
@@ -387,7 +375,7 @@ static bool format_parse_hex(str s, double *out) {
     uint64_t v = 0;
     uint64_t limit = negative ? (uint64_t)INT64_MAX + 1 : (uint64_t)INT64_MAX;
     for (; i < s.len; i++) {
-        int d = format_hex_digit(s.ptr[i]);
+        int d = hex_digit_value(s.ptr[i]);
         if (d < 0 || v > (limit - (uint64_t)d) / 16) {
             return false;
         }
@@ -451,9 +439,7 @@ static bool format_strtod(struct allocator *a, str s, double *out) {
     }
     struct buf lower;
     buf_init(&lower, a);
-    for (size_t i = 0; i < t.len; i++) {
-        buf_put_byte(&lower, format_lower(t.ptr[i]));
-    }
+    ascii_to_lower(&lower, t);
     str l = buf_str(&lower);
     bool ok = false;
     if (str_starts_with(l, STR("0x"))) {

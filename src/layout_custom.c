@@ -7,6 +7,9 @@
 // ISC licence: see COPYING.
 #include "sessions/layout.h"
 
+#include "base/codec.h"
+#include "base/utf8.h"
+
 #include <stdckdint.h>
 
 #include "sessions/core.h"
@@ -260,20 +263,6 @@ static void layout_assign(struct sessions_core *core, uint32_t tab, const struct
     }
 }
 
-static bool layout_is_hex(char c) {
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
-}
-
-static uint32_t layout_hex_value(char c) {
-    if (c >= '0' && c <= '9') {
-        return (uint32_t)(c - '0');
-    }
-    if (c >= 'a' && c <= 'f') {
-        return (uint32_t)(c - 'a' + 10);
-    }
-    return (uint32_t)(c - 'A' + 10);
-}
-
 // The parse failed: the tree built from the text goes.
 STATUS static enum status layout_parse_fail(struct sessions_core *core, uint32_t tab, sessions_cell_id lc) {
     sessions_layout_free_cell_of(&sessions_core_tab(core, tab)->layout, lc, nullptr);
@@ -283,7 +272,7 @@ STATUS static enum status layout_parse_fail(struct sessions_core *core, uint32_t
 STATUS enum status sessions_layout_parse(struct sessions_core *core, uint32_t tab, str text, struct error *err) {
     // sscanf("%hx,"): hex digits then a comma.
     size_t hex_end = 0;
-    while (hex_end < text.len && layout_is_hex(text.ptr[hex_end])) {
+    while (hex_end < text.len && hex_digit_value(text.ptr[hex_end]) >= 0) {
         hex_end++;
     }
     // Past eight digits the Rust's u32 overflowed and refused it.
@@ -293,11 +282,11 @@ STATUS enum status sessions_layout_parse(struct sessions_core *core, uint32_t ta
     }
     uint32_t value = 0;
     for (size_t i = 0; i < hex_end; i++) {
-        value = value * 16 + layout_hex_value(text.ptr[i]);
+        value = value * 16 + (uint32_t)hex_digit_value(text.ptr[i]);
     }
     uint16_t csum = (uint16_t)value;
     // The C steps over five characters whatever the digits were (inside a character is none).
-    if (text.len < 5 || (text.len > 5 && ((unsigned char)text.ptr[5] & 0xc0) == 0x80)) {
+    if (text.len < 5 || !utf8_is_boundary(text, 5)) {
         error_set(err, "invalid layout");
         return status_failed;
     }

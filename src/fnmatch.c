@@ -1,42 +1,18 @@
 // fnmatch(3) with no flags (or FNM_CASEFOLD), over code points.
 #include "sessions/fnmatch.h"
 
-// The code point at i and its size in bytes; a byte that starts no valid sequence is itself.
+#include "base/utf8.h"
+
+// The code point at i and its size in bytes, as ix/base reads it; a byte that starts no
+// well-formed sequence is itself.
 static size_t fnm_decode(str s, size_t i, uint32_t *cp) {
-    uint8_t b = (uint8_t)s.ptr[i];
-    size_t n;
-    uint32_t c;
-    if (b < 0x80) {
-        *cp = b;
-        return 1;
+    size_t width;
+    uint32_t r = utf8_decode(s, i, &width);
+    if (r == UTF8_REPLACEMENT && width == 1) {
+        r = (uint8_t)s.ptr[i];
     }
-    if ((b & 0xe0) == 0xc0) {
-        n = 2;
-        c = b & 0x1f;
-    } else if ((b & 0xf0) == 0xe0) {
-        n = 3;
-        c = b & 0x0f;
-    } else if ((b & 0xf8) == 0xf0) {
-        n = 4;
-        c = b & 0x07;
-    } else {
-        *cp = b;
-        return 1;
-    }
-    if (i + n > s.len) {
-        *cp = b;
-        return 1;
-    }
-    for (size_t k = 1; k < n; k++) {
-        uint8_t x = (uint8_t)s.ptr[i + k];
-        if ((x & 0xc0) != 0x80) {
-            *cp = b;
-            return 1;
-        }
-        c = (c << 6) | (x & 0x3f);
-    }
-    *cp = c;
-    return n;
+    *cp = r;
+    return width;
 }
 
 static uint32_t fnm_fold(uint32_t c, bool casefold) {

@@ -50,6 +50,8 @@
 #include "sessions/ui.h"
 #include "vt/utf8.h"
 
+#include "base/ascii.h"
+#include "base/codec.h"
 #include "platform/file.h"
 #include "platform/pty.h"
 
@@ -365,18 +367,11 @@ static bool pane_io_hex_byte(str s, uint32_t *out) {
     }
     uint32_t n = 0;
     for (; i < s.len; i++) {
-        char ch = s.ptr[i];
-        uint32_t d;
-        if (ch >= '0' && ch <= '9') {
-            d = (uint32_t)(ch - '0');
-        } else if (ch >= 'a' && ch <= 'f') {
-            d = (uint32_t)(ch - 'a' + 10);
-        } else if (ch >= 'A' && ch <= 'F') {
-            d = (uint32_t)(ch - 'A' + 10);
-        } else {
+        int d = hex_digit_value(s.ptr[i]);
+        if (d < 0) {
             return false;
         }
-        n = n * 16 + d;
+        n = n * 16 + (uint32_t)d;
         if (n > 0xff) {
             return false;
         }
@@ -860,29 +855,13 @@ bool sessions_display_key_index(platform_key_code key, uint32_t *index) {
     return false;
 }
 
-static bool pane_io_space(char ch) {
-    return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\v' || ch == '\f';
-}
-
-static str pane_io_trim(str s) {
-    size_t start = 0;
-    size_t end = s.len;
-    while (start < end && pane_io_space(s.ptr[start])) {
-        start++;
-    }
-    while (end > start && pane_io_space(s.ptr[end - 1])) {
-        end--;
-    }
-    return str_slice(s, start, end - start);
-}
-
 bool sessions_display_handler(str template, str *name) {
-    str t = pane_io_trim(template);
+    str t = ascii_trim_space(template);
     str prefix = STR("handler ");
     if (t.len < prefix.len || !str_eq(str_slice(t, 0, prefix.len), prefix)) {
         return false;
     }
-    *name = pane_io_trim(str_slice(t, prefix.len, t.len - prefix.len));
+    *name = ascii_trim_space(str_slice(t, prefix.len, t.len - prefix.len));
     return true;
 }
 

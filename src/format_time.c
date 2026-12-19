@@ -6,62 +6,29 @@
 // ISC licence: see COPYING.
 #include "sessions/format_time.h"
 
+#include "base/dates.h"
 #include "platform.h"
 
 #include <inttypes.h>
 
-// Days since 1970-01-01 to a civil date (Howard Hinnant's algorithm): year, month 1-12, day 1-31.
-static void format_time_civil(int64_t z, int64_t *year, int32_t *month, int32_t *day) {
-    z += 719468;
-    int64_t era = (z >= 0 ? z : z - 146096) / 146097;
-    int64_t doe = z - era * 146097;
-    int64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    int64_t y = yoe + era * 400;
-    int64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    int64_t mp = (5 * doy + 2) / 153;
-    *day = (int32_t)(doy - (153 * mp + 2) / 5 + 1);
-    *month = (int32_t)(mp < 10 ? mp + 3 : mp - 9);
-    *year = *month <= 2 ? y + 1 : y;
-}
-
-static bool format_time_leap(int64_t year) {
-    return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
-}
-
-// a divided by b rounded down, and what is left, never negative (div_euclid, rem_euclid for b > 0).
-static int64_t format_time_div(int64_t a, int64_t b) {
-    int64_t q = a / b;
-    return a % b < 0 ? q - 1 : q;
-}
-
+// a divided by b's remainder, never negative (rem_euclid for b > 0).
 static int64_t format_time_rem(int64_t a, int64_t b) {
     int64_t r = a % b;
     return r < 0 ? r + b : r;
 }
 
+// The calendar is ix/base's (base/dates.h): the date, weekday and day of the year of t's wall clock.
 struct sessions_tm sessions_tm_broken_down(int64_t t, int64_t gmtoff, bool isdst, str zone) {
-    static const int32_t cumulative[12] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
-    int64_t local = t + gmtoff;
-    int64_t days = format_time_div(local, 86400);
-    int64_t secs = format_time_rem(local, 86400);
-    int64_t y;
-    int32_t m;
-    int32_t d;
-    format_time_civil(days, &y, &m, &d);
-    int32_t yday = cumulative[m - 1] + d - 1;
-    if (m > 2 && format_time_leap(y)) {
-        yday++;
-    }
+    struct date_wall w = date_wall_of((struct date_moment){.unix = t, .offset = (int32_t)gmtoff});
     return (struct sessions_tm){
-        .sec = (int32_t)(secs % 60),
-        .min = (int32_t)((secs / 60) % 60),
-        .hour = (int32_t)(secs / 3600),
-        .mday = d,
-        .mon = m - 1,
-        .year = (int32_t)(y - 1900),
-        // 1970-01-01 was a Thursday.
-        .wday = (int32_t)format_time_rem(days + 4, 7),
-        .yday = yday,
+        .sec = w.second,
+        .min = w.minute,
+        .hour = w.hour,
+        .mday = w.day,
+        .mon = w.month - 1,
+        .year = (int32_t)(w.year - 1900),
+        .wday = w.weekday,
+        .yday = w.year_day - 1,
         .isdst = isdst,
         .gmtoff = gmtoff,
         .zone = zone,
@@ -73,40 +40,15 @@ struct sessions_tm sessions_localtime(int64_t t) {
     return sessions_tm_broken_down(t, platform_utc_offset(t), false, STR(""));
 }
 
-static const char *const format_time_days[7] = {
-    "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
-};
-static const char *const format_time_months[12] = {
-    "January", "February", "March",     "April",   "May",      "June",
-    "July",    "August",   "September", "October", "November", "December",
-};
-
 void sessions_ctime(const struct sessions_tm *tm, struct buf *out) {
-    buf_format(out, "%.3s %.3s %2d %02d:%02d:%02d %" PRId64, format_time_days[tm->wday],
-               format_time_months[tm->mon], tm->mday, tm->hour, tm->min, tm->sec, (int64_t)tm->year + 1900);
+    buf_format(out, "%.3s %.3s %2d %02d:%02d:%02d %" PRId64, date_weekday_name(tm->wday).ptr,
+               date_month_name(tm->mon + 1).ptr, tm->mday, tm->hour, tm->min, tm->sec, (int64_t)tm->year + 1900);
 }
 
-// The ISO 8601 week-based year and week (%G, %V).
+// The ISO 8601 week-based year and week (%G, %V), by ix/base's calendar.
 static void format_time_iso_week(const struct sessions_tm *tm, int64_t *year_out, int32_t *week_out) {
-    int64_t year = (int64_t)tm->year + 1900;
-    // Monday is 0.
-    int32_t wday = (tm->wday + 6) % 7;
-    int32_t week = (tm->yday - wday + 10) / 7;
-    if (week < 1) {
-        int64_t prev = year - 1;
-        int32_t days = format_time_leap(prev) ? 366 : 365;
-        int32_t yday = tm->yday + days;
-        *year_out = prev;
-        *week_out = (yday - wday + 10) / 7;
-        return;
-    }
-    int32_t days = format_time_leap(year) ? 366 : 365;
-    if (week == 53 && tm->yday - wday >= days - 3) {
-        *year_out = year + 1;
-        *week_out = 1;
-        return;
-    }
-    *year_out = year;
+    int week;
+    date_iso_week(date_days((int64_t)tm->year + 1900, tm->mon + 1, tm->mday), year_out, &week);
     *week_out = week;
 }
 
@@ -285,20 +227,20 @@ static void format_time_strftime(str fmt, const struct sessions_tm *tm, struct b
             break;
         case 'a':
             is_number = false;
-            buf_put(&text, str_slice(str_from(format_time_days[tm->wday]), 0, 3));
+            buf_put(&text, str_slice(date_weekday_name(tm->wday), 0, 3));
             break;
         case 'A':
             is_number = false;
-            buf_put(&text, str_from(format_time_days[tm->wday]));
+            buf_put(&text, date_weekday_name(tm->wday));
             break;
         case 'b':
         case 'h':
             is_number = false;
-            buf_put(&text, str_slice(str_from(format_time_months[tm->mon]), 0, 3));
+            buf_put(&text, str_slice(date_month_name(tm->mon + 1), 0, 3));
             break;
         case 'B':
             is_number = false;
-            buf_put(&text, str_from(format_time_months[tm->mon]));
+            buf_put(&text, date_month_name(tm->mon + 1));
             break;
         case 'c':
             is_number = false;

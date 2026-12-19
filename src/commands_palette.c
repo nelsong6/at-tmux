@@ -19,6 +19,7 @@
 #include <inttypes.h>
 #include <stdlib.h>
 
+#include "base/utf8.h"
 #include "sessions/answer.h"
 #include "sessions/client.h"
 #include "sessions/core.h"
@@ -108,10 +109,7 @@ void sessions_palette_cut_name(str command, struct buf *out) {
         buf_put(out, command);
         return;
     }
-    size_t cut = SESSIONS_PALETTE_NAME_MAX - 1;
-    while (cut != 0 && ((unsigned char)command.ptr[cut] & 0xc0u) == 0x80u) {
-        cut--;
-    }
+    size_t cut = utf8_floor_boundary(command, SESSIONS_PALETTE_NAME_MAX - 1);
     buf_put(out, str_slice(command, 0, cut));
     buf_put(out, STR("\xe2\x80\xa6"));
 }

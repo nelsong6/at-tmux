@@ -6,6 +6,7 @@
 // ISC licence: see COPYING.
 #include "sessions/style.h"
 
+#include "base/utf8.h"
 #include "vt/colour.h"
 
 #include <string.h>
@@ -65,10 +66,7 @@ static bool style_number(str s, uint32_t *out) {
 
 // strlcpy into char[16], cut back to the start of a character.
 static void style_set_range_string(struct sessions_style *sy, str s) {
-    size_t n = s.len < SESSIONS_STYLE_RANGE_STRING - 1 ? s.len : SESSIONS_STYLE_RANGE_STRING - 1;
-    while (n > 0 && n < s.len && ((uint8_t)s.ptr[n] & 0xc0) == 0x80) {
-        n--;
-    }
+    size_t n = utf8_floor_boundary(s, SESSIONS_STYLE_RANGE_STRING - 1);
     memcpy(sy->range_string, s.ptr, n);
     sy->range_string_len = (uint8_t)n;
 }

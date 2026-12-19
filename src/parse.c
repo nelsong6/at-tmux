@@ -15,6 +15,9 @@
 
 #include "platform/system.h"
 
+#include "base/codec.h"
+#include "base/utf8.h"
+
 // --- Lists ------------------------------------------------------------------------------------------
 
 void sessions_parsed_commands_drop(struct allocator *a, struct sessions_parsed_commands *cmds) {
@@ -204,38 +207,6 @@ static bool lex_is_alpha(int ch) {
     return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
 }
 
-static int lex_hex_value(int ch) {
-    if (lex_is_digit(ch)) {
-        return ch - '0';
-    }
-    if (ch >= 'a' && ch <= 'f') {
-        return ch - 'a' + 10;
-    }
-    if (ch >= 'A' && ch <= 'F') {
-        return ch - 'A' + 10;
-    }
-    return -1;
-}
-
-// A code point as UTF-8, into out.
-static void lex_put_utf8(struct buf *out, uint32_t c) {
-    if (c < 0x80) {
-        buf_put_byte(out, (char)c);
-    } else if (c < 0x800) {
-        buf_put_byte(out, (char)(0xc0 | (c >> 6)));
-        buf_put_byte(out, (char)(0x80 | (c & 0x3f)));
-    } else if (c < 0x10000) {
-        buf_put_byte(out, (char)(0xe0 | (c >> 12)));
-        buf_put_byte(out, (char)(0x80 | ((c >> 6) & 0x3f)));
-        buf_put_byte(out, (char)(0x80 | (c & 0x3f)));
-    } else {
-        buf_put_byte(out, (char)(0xf0 | (c >> 18)));
-        buf_put_byte(out, (char)(0x80 | ((c >> 12) & 0x3f)));
-        buf_put_byte(out, (char)(0x80 | ((c >> 6) & 0x3f)));
-        buf_put_byte(out, (char)(0x80 | (c & 0x3f)));
-    }
-}
-
 // A backslash escape (yylex_token_escape); false is an error.
 static bool lex_token_escape(struct parse_lexer *lx, struct buf *out) {
     int ch = lex_getc(lx);
@@ -307,7 +278,7 @@ static bool lex_token_escape(struct parse_lexer *lx, struct buf *out) {
         if (c == PARSE_EOF || c == '\n') {
             return false;
         }
-        int v = lex_hex_value(c);
+        int v = hex_digit_value((char)c);
         if (v < 0) {
             lex_error(lx, "invalid \\%c argument", kind);
             return false;
@@ -318,7 +289,7 @@ static bool lex_token_escape(struct parse_lexer *lx, struct buf *out) {
         lex_error(lx, "invalid \\%c argument", kind);
         return false;
     }
-    lex_put_utf8(out, value);
+    utf8_encode(out, value);
     return true;
 }
 

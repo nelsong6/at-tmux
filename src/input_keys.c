@@ -7,6 +7,8 @@
 // ISC licence: see COPYING.
 #include "sessions/input.h"
 
+#include "base/utf8.h"
+
 #include "sessions/keys.h"
 #include "vt/screen.h"
 
@@ -22,16 +24,6 @@ static bool input_keys_mouse_drag(uint32_t b) {
 
 static bool input_keys_mouse_release(uint32_t b) {
     return (b & 195) == 3;
-}
-
-// input_key_split2: a character as at most two UTF-8 bytes (mode 1005).
-static void input_keys_split2(uint32_t c, struct buf *out) {
-    if (c > 0x7f) {
-        buf_put_byte(out, (char)(uint8_t)((c >> 6) | 0xc0));
-        buf_put_byte(out, (char)(uint8_t)((c & 0x3f) | 0x80));
-    } else {
-        buf_put_byte(out, (char)(uint8_t)c);
-    }
 }
 
 // X10's position: past what it can carry is held at its last.
@@ -81,9 +73,10 @@ bool sessions_input_key_get_mouse(uint32_t mode, const struct sessions_mouse *m,
             return false;
         }
         buf_put(out, STR("\x1b[M"));
-        input_keys_split2(m->b + INPUT_KEYS_MOUSE_BTN_OFF, out);
-        input_keys_split2(x + INPUT_KEYS_MOUSE_POS_OFF, out);
-        input_keys_split2(y + INPUT_KEYS_MOUSE_POS_OFF, out);
+        // Mode 1005: each as UTF-8, at most two bytes (input_key_split2).
+        utf8_encode(out, m->b + INPUT_KEYS_MOUSE_BTN_OFF);
+        utf8_encode(out, x + INPUT_KEYS_MOUSE_POS_OFF);
+        utf8_encode(out, y + INPUT_KEYS_MOUSE_POS_OFF);
     } else {
         if (m->b + INPUT_KEYS_MOUSE_BTN_OFF > INPUT_KEYS_MOUSE_MAX) {
             return false;

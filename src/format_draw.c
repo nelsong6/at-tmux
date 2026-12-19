@@ -9,6 +9,8 @@
 // ISC licence: see COPYING.
 #include "sessions/format_draw.h"
 
+#include "base/utf8.h"
+
 #include "sessions/format.h"
 #include "vt/screen.h"
 #include "vt/utf8.h"
@@ -63,35 +65,13 @@ static struct format_draw_char format_draw_next(str s, size_t at) {
     if (c < 0x80) {
         return (struct format_draw_char){.ascii = true, .valid = true, .cp = c, .len = 1};
     }
-    size_t need;
-    uint32_t cp;
-    uint32_t min;
-    if (c >= 0xc2 && c <= 0xdf) {
-        need = 1;
-        cp = c & 0x1fu;
-        min = 0x80;
-    } else if (c >= 0xe0 && c <= 0xef) {
-        need = 2;
-        cp = c & 0x0fu;
-        min = 0x800;
-    } else if (c >= 0xf0 && c <= 0xf4) {
-        need = 3;
-        cp = c & 0x07u;
-        min = 0x10000;
-    } else {
+    // ix/base reads it: a bad byte is U+FFFD one byte wide, which a well-formed U+FFFD never is.
+    size_t width;
+    uint32_t cp = utf8_decode(s, at, &width);
+    if (cp == UTF8_REPLACEMENT && width == 1) {
         return (struct format_draw_char){.ascii = false, .valid = false, .cp = c, .len = 1};
     }
-    for (size_t i = 1; i <= need; i++) {
-        uint8_t cc = format_draw_at(s, at + i);
-        if (at + i >= s.len || (cc & 0xc0u) != 0x80) {
-            return (struct format_draw_char){.ascii = false, .valid = false, .cp = c, .len = 1};
-        }
-        cp = (cp << 6) | (cc & 0x3fu);
-    }
-    if (cp < min || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
-        return (struct format_draw_char){.ascii = false, .valid = false, .cp = c, .len = 1};
-    }
-    return (struct format_draw_char){.ascii = false, .valid = true, .cp = cp, .len = need + 1};
+    return (struct format_draw_char){.ascii = false, .valid = true, .cp = cp, .len = width};
 }
 
 // A character's width as the measures count it: printable ASCII one, other ASCII none, the rest

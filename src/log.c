@@ -9,6 +9,7 @@
 #include "sessions/events.h"
 #include "sessions/server.h"
 
+#include "base/utf8.h"
 #include "platform/core.h"
 #include "platform/file.h"
 #include "platform/thread.h"
@@ -123,12 +124,8 @@ void sessions_log_record_value(str value, struct buf *out) {
     size_t start = out->len;
     logline_redact(value, out);
     if (out->len - start > LOG_VALUE_BYTES) {
-        size_t end = start + LOG_VALUE_BYTES - 12;
         // Back to a character's first byte.
-        while (end > start && ((uint8_t)out->ptr[end] & 0xc0) == 0x80) {
-            end--;
-        }
-        out->len = end;
+        out->len = start + utf8_floor_boundary(str_slice(buf_str(out), start, out->len - start), LOG_VALUE_BYTES - 12);
         buf_put(out, STR(" [truncated]"));
     }
 }
@@ -429,10 +426,7 @@ void sessions_log_fatalx(str text) {
     // The first 255 characters say why.
     size_t cut = 0;
     for (size_t chars = 0; cut < text.len && chars < 255; chars++) {
-        cut++;
-        while (cut < text.len && ((uint8_t)text.ptr[cut] & 0xc0) == 0x80) {
-            cut++;
-        }
+        cut = utf8_ceil_boundary(text, cut + 1);
     }
     if (hook != nullptr) {
         hook(str_slice(text, 0, cut));
