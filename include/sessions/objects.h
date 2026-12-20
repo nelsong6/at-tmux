@@ -18,7 +18,7 @@
 #include "vt/utf8.h"
 
 struct sessions_core;
-struct sessions_item;
+struct sessions_sink;
 // The jobs (job.c's all_jobs).
 struct sessions_jobs;
 

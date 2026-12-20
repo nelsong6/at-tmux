@@ -214,7 +214,7 @@ struct sessions_call_function {
     bool has_caller;
     uint32_t caller;
 };
-// Calls it on the core's thread, as a person's command (struct sessions_item's command): what it printed is appended
+// Calls it on the core's thread, as a person's command (struct sessions_origin's command): what it printed is appended
 // to out, a line each; its failure is the call's (sessions_call_failed, its text), as is words that are no call of
 // that function. It waits until the function has done (one that waits for something, `channel wait`, until that
 // comes), so it is never called on the core's thread.

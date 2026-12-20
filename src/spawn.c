@@ -625,16 +625,17 @@ enum status sessions_spawn_window(struct sessions_core *core, struct sessions_sp
     return status_ok;
 }
 
-enum status sessions_spawn_relaunch(struct sessions_core *core, struct sessions_item *item, uint32_t session,
+enum status sessions_spawn_relaunch(struct sessions_core *core, struct sessions_sink *sink, uint32_t session,
                                     uint32_t idx, uint32_t pane, struct error *err) {
     struct sessions_spawn_context sc = sessions_spawn_context(session);
     uint32_t client;
     struct sessions_found target;
-    if (item != nullptr) {
-        if (sessions_item_client(item, &client)) {
+    if (sink != nullptr) {
+        if (sink->has_client) {
+            client = sink->client;
             sc.client = &client;
         }
-        sessions_item_target(item, &target);
+        target = sink->target;
         if (target.has_session) {
             sc.target_session = &target.session;
         }

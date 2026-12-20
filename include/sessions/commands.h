@@ -26,21 +26,22 @@ struct sessions_registry;
 // new-window -W's wait: a client switched to the new tab once its pane has drawn, the command
 // waiting until then (struct new_window_draw).
 struct sessions_new_tab_draw {
-    uint64_t item;
-    // The item's own client, whose going drops the wait.
-    bool has_item_client;
-    uint32_t item_client;
+    // The run of the function that waits (0: a call's, which waits for nothing), and its own client, whose going drops
+    // the wait.
+    uint64_t run;
+    bool has_run_client;
+    uint32_t run_client;
     uint32_t pane;
     // The client switched once the pane draws (referenced while it waits).
     uint32_t client;
     uint32_t session;
 };
 
-// Who waits on a channel (struct wait_item): a command's queue item, continued when woken; a
+// Who waits on a channel (struct wait_item): a function's run, continued when woken; a
 // tool's callback, with the token it is cancelled by; or a command client a move carried, waiting
 // again on the new build (cmd_wait_for_carried_done's waiter).
 enum sessions_channel_waiter_kind {
-    SESSIONS_CHANNEL_WAITER_ITEM,
+    SESSIONS_CHANNEL_WAITER_RUN,
     SESSIONS_CHANNEL_WAITER_CALLBACK,
     SESSIONS_CHANNEL_WAITER_CARRIED,
 };
@@ -49,9 +50,8 @@ enum sessions_channel_waiter_kind {
 typedef void sessions_channel_wake(struct sessions_core *core, uint64_t token, void *data, bool done);
 struct sessions_channel_waiter {
     enum sessions_channel_waiter_kind kind;
-    uint64_t id;                 // ITEM
-    bool has_client;             // ITEM
-    uint32_t client;             // ITEM, CARRIED
+    uint64_t run;                // RUN
+    uint32_t client;             // CARRIED
     uint64_t token;              // CALLBACK
     sessions_channel_wake *wake; // CALLBACK
     void *data;                  // CALLBACK
@@ -284,16 +284,16 @@ void sessions_commands_pane_flags(struct sessions_core *core, uint32_t pane, uin
 // A pane's look changed: its tab's borders and status drawn again.
 void sessions_commands_pane_changed(struct sessions_core *core, uint32_t pane);
 // A size argument (-l, -x, -y) read by sessions_string_percentage against curval; false with the
-// item told "<what> <why>".
-bool sessions_commands_size(struct sessions_item *item, const char *what, str text, int64_t curval, int32_t *out);
+// sink told "<what> <why>".
+bool sessions_commands_size(struct sessions_sink *sink, const char *what, str text, int64_t curval, int32_t *out);
 // A program's -o pane options: checked alone with pane nullptr (before the pane is made), else set
 // on the pane; a user option (@name) is only set. Why one isn't a pane option or its value doesn't
 // read.
 STATUS enum status sessions_commands_pane_options(struct sessions_core *core,
                                                   const struct sessions_command_program *prog, const uint32_t *pane,
                                                   struct error *err);
-// spawn_pane for the item with the program's words, folder and environment: the new pane, or why.
-STATUS enum status sessions_commands_spawn_pane(struct sessions_core *core, const struct sessions_item *item,
+// spawn_pane for the function with the program's words, folder and environment: the new pane, or why.
+STATUS enum status sessions_commands_spawn_pane(struct sessions_core *core, const struct sessions_sink *sink,
                                                 struct sessions_spawn_context *sc,
                                                 const struct sessions_command_program *prog, uint32_t *pane,
                                                 struct error *err);
@@ -578,13 +578,13 @@ int32_t sessions_popup_cmd_close_flags(enum lang_popup_close close, bool any_key
 // a capability that expands to nothing.
 bool sessions_commands_program_for_capability(const struct sessions_core *core, str capability,
                                               const struct lang_strs *args, struct sessions_words *out);
-// A border's lines from -b by the option's choices, the default with no -b; false (the item told
+// A border's lines from -b by the option's choices, the default with no -b; false (the sink told
 // why) for a bad one.
-bool sessions_menu_cmd_border_lines(const struct sessions_core *core, struct sessions_item *item, const char *option,
+bool sessions_menu_cmd_border_lines(const struct sessions_core *core, struct sessions_sink *sink, const char *option,
                                     bool has, str value, enum vt_box_lines *out);
 // A size from -w or -h (args_string_percentage) within min and the terminal's size; false (the
-// item told "<what> <why>") for a bad one.
-bool sessions_menu_cmd_size(struct sessions_item *item, const char *what, str value, int64_t min, uint32_t total,
+// sink told "<what> <why>") for a bad one.
+bool sessions_menu_cmd_size(struct sessions_sink *sink, const char *what, str value, int64_t min, uint32_t total,
                             uint32_t *out);
 
 extern const struct sessions_command_entry sessions_cmd_menu_open;
@@ -780,11 +780,11 @@ size_t sessions_channel_count(const struct sessions_core *core);
 // cmd_wait_for_signal.
 enum sessions_cmd_result sessions_channel_signal(struct sessions_core *core, str name);
 // cmd_wait_for_wait: normal at once if the channel was signalled already, else wait.
-enum sessions_cmd_result sessions_channel_wait(struct sessions_core *core, struct sessions_item *item, str name);
+enum sessions_cmd_result sessions_channel_wait(struct sessions_core *core, struct sessions_sink *sink, str name);
 // cmd_wait_for_lock: normal with the lock taken, wait for it.
-enum sessions_cmd_result sessions_channel_lock(struct sessions_core *core, struct sessions_item *item, str name);
+enum sessions_cmd_result sessions_channel_lock(struct sessions_core *core, struct sessions_sink *sink, str name);
 // cmd_wait_for_unlock: the next locker gets the lock, or the channel is unlocked.
-enum sessions_cmd_result sessions_channel_unlock(struct sessions_core *core, struct sessions_item *item, str name);
+enum sessions_cmd_result sessions_channel_unlock(struct sessions_core *core, struct sessions_sink *sink, str name);
 // Every wait-for channel woken and its waiters let go, as the server ends (wait_for_flush).
 void sessions_channel_flush(struct sessions_core *core);
 // cmd_wait_for_tool: a tool waits on a channel (lock false) or for its lock (true) without holding
@@ -864,8 +864,8 @@ void sessions_config_pattern(str cwd, str path, struct buf *out);
 // *error ENOENT when none exists.
 STATUS enum status sessions_config_glob(str prefix, str typed, struct platform_buf_list *out, int32_t *error);
 #endif
-// cmd_source_file_exec: each file read and its commands queued after the item, which waits.
-enum sessions_cmd_result sessions_commands_config_load(struct sessions_core *core, struct sessions_item *item,
+// cmd_source_file_exec: each file read now, and its commands run next in the load's place in its run.
+enum sessions_cmd_result sessions_commands_config_load(struct sessions_core *core, struct sessions_sink *sink,
                                                        const struct lang_config_load *r);
 
 extern const struct sessions_command_entry sessions_cmd_config_load;

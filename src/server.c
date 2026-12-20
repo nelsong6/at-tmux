@@ -23,7 +23,6 @@ struct sessions_server_state *sessions_server_state_new(struct allocator *a) {
     buf_init(&s->socket_path, a);
     platform_buf_list_init(&s->cfg_causes, a);
     platform_buf_list_init(&s->cfg_files, a);
-    s->files = sessions_files_new(a);
     VT_MAP_INIT(&s->dead, a, struct sessions_core_client_entry, vt_map_compare_u32);
     return s;
 }
@@ -45,7 +44,9 @@ void sessions_server_state_free(struct sessions_server_state *s) {
     vt_map_drop(&s->dead);
     sessions_id_list_drop(a, &s->freed);
     sessions_id_list_drop(a, &s->resize_pending);
-    sessions_files_free(s->files);
+    if (s->cfg_waiting_cap != 0) {
+        ALLOC_DROP(a, s->cfg_waiting, s->cfg_waiting_cap);
+    }
     ALLOC_DROP(a, s, 1);
 }
 

@@ -476,7 +476,7 @@ static struct sessions_action select_tab(uint32_t idx) {
     struct sessions_actions read;
     sessions_actions_init(&read);
     struct error err;
-    if (sessions_parse_config_to_functions(alloc_heap(), buf_str(&text), nullptr, false, &read, nullptr, &err) !=
+    if (sessions_parse_config_to_functions(alloc_heap(), buf_str(&text), nullptr, &read, nullptr, &err) !=
             status_ok ||
         read.len != 1) {
         fault("select_tab: %.*s", (int)error_text(&err).len, error_text(&err).ptr);
@@ -651,7 +651,7 @@ TEST(a_moves_bindings_by_name_hold_their_function_and_nothing_is_looked_up_as_th
     keys_calls = 0;
     keys_given = nullptr;
     struct sessions_key_event event = sessions_key_event_of_key(f7);
-    sessions_key_bindings_dispatch(core, b7, nullptr, nullptr, &event, nullptr, false);
+    sessions_key_bindings_dispatch(core, b7, nullptr, &event, nullptr);
     EXPECT_EQ(keys_calls, 1);
     EXPECT(keys_given == &keys_own);
     buf_drop(&again);
@@ -724,6 +724,67 @@ static bool far_end_open(struct platform_stream far) {
     struct error err;
     enum status st = platform_stream_read_within(far, got, sizeof got, 100, &n, &sf, &err);
     return st != status_ok && sf == platform_stream_timed_out;
+}
+
+// The global place a hook is set at: its sessions' when it has them, else its tabs'.
+static struct sessions_place hook_place(const struct sessions_core *core, str hook) {
+    const struct sessions_option_entry *e = sessions_options_table_find(core, hook);
+    bool session = e != nullptr && (e->scope & SESSIONS_SCOPE_SESSION) != 0;
+    return (struct sessions_place){.kind = session ? SESSIONS_PLACE_GLOBAL_SESSION : SESSIONS_PLACE_GLOBAL_TAB};
+}
+
+// A hook's item at idx in core, or nullptr.
+static const struct sessions_actions *hook_item(const struct sessions_core *core, struct sessions_place place,
+                                                str hook, uint32_t idx) {
+    const struct sessions_options *oo = sessions_options_at(core, place);
+    const struct sessions_option_item *o = oo != nullptr ? sessions_options_get_only(oo, hook) : nullptr;
+    const struct sessions_option_value *v = o != nullptr ? sessions_options_array_get(o, idx) : nullptr;
+    return v != nullptr && v->kind == SESSIONS_VALUE_COMMANDS ? &v->commands : nullptr;
+}
+
+// A hook that calls a compiled function (preview's pane-died) is carried by its stable name and resolved once as the
+// next build restores it, as a binding's is; one of typed words is carried as them.
+TEST(a_moves_hooks_by_name_hold_their_function) {
+    struct sessions_core *core = world_core();
+    struct sessions_handler rec = {.name = "test-rec", .note = "", .tags = "", .call = keys_rec, .data = &keys_own};
+    sessions_registry_handler(core->registry, rec);
+    str hook = STR("pane-died");
+    struct sessions_place place = hook_place(core, hook);
+    const struct sessions_handler *h = sessions_registry_named(core->registry, STR("test-rec"));
+    CHECK(h != nullptr);
+    struct error err;
+    struct sessions_actions actions;
+    sessions_actions_init(&actions);
+    sessions_actions_push(core->a, &actions, sessions_action_of_handler(h));
+    CHECK(sessions_options_array_add_commands(core, place, hook, nullptr, &actions, &err) == status_ok);
+    sessions_actions_drop(core->a, &actions);
+    str typed = STR("option set -g @hooked yes");
+    uint32_t one = 1;
+    CHECK(sessions_options_array_set(core, place, hook, one, &typed, false, &err) == status_ok);
+
+    struct buf w;
+    buf_init(&w, core->a);
+    sessions_options_upgrade_save(core, place, &w);
+
+    struct sessions_core *next = world_core();
+    sessions_registry_handler(next->registry, rec);
+    struct vt_wire_reader r = reader_of(&w);
+    CHECK(sessions_options_upgrade_restore(next, place, &r, &err) == status_ok);
+    const struct sessions_actions *called = hook_item(next, place, hook, 0);
+    CHECK(called != nullptr && called->len == 1);
+    EXPECT(called->items[0].kind == SESSIONS_ACTION_CALL);
+    EXPECT(called->items[0].call == keys_rec && called->items[0].call_data == &keys_own);
+    const struct sessions_actions *words = hook_item(next, place, hook, 1);
+    CHECK(words != nullptr && words->len == 1);
+    EXPECT(words->items[0].kind == SESSIONS_ACTION_FUNCTION);
+    struct buf text;
+    buf_init(&text, next->a);
+    sessions_options_commands_to_text(&text, words);
+    EXPECT_STR_EQ(buf_str(&text), typed);
+    buf_drop(&text);
+    buf_drop(&w);
+    sessions_core_drop(next);
+    sessions_core_drop(core);
 }
 
 TEST(a_version_1_pipes_record_is_read_and_its_second_pipe_closed) {

@@ -131,8 +131,8 @@ void sessions_capture_range(const struct sessions_capture_lines *l, uint32_t hsi
 }
 
 // cmd_capture_pane_history: the lines, each ending in a newline unless -J joins it to the next;
-// false after an error (the item told).
-static bool pane_io_capture_history(const struct sessions_core *core, struct sessions_item *item,
+// false after an error (why said).
+static bool pane_io_capture_history(const struct sessions_core *core, struct sessions_sink *sink,
                                     const struct pane_io_capture *a, uint32_t wp, struct buf *out) {
     const struct sessions_pane *pane = sessions_core_pane(core, wp);
     if (pane == nullptr) {
@@ -144,7 +144,7 @@ static bool pane_io_capture_history(const struct sessions_core *core, struct ses
     if (a->alternate) {
         if (pane->base.saved_grid == nullptr) {
             if (!a->quiet) {
-                sessions_item_error(item, STR("no alternate screen"));
+                sessions_sink_fail(sink, STR("no alternate screen"));
                 return false;
             }
             return true;
@@ -189,32 +189,33 @@ static bool pane_io_capture_history(const struct sessions_core *core, struct ses
 }
 
 // Where the captured lines go: the typed answer, or a paste buffer.
-static enum sessions_cmd_result pane_io_capture_out(struct sessions_core *core, struct sessions_item *item,
+static enum sessions_cmd_result pane_io_capture_out(struct sessions_core *core, struct sessions_sink *sink,
                                                     const struct pane_io_capture *a, struct buf *buf) {
     if (!a->has_buffer && a->print) {
         if (buf->len != 0 && buf->ptr[buf->len - 1] == '\n') {
             buf->len--;
         }
-        if (sessions_item_printed_wanted(item)) {
-            sessions_item_print(item, buf_str(buf));
+        if (sink->typed) {
+            sessions_sink_print(sink, buf_str(buf));
             return SESSIONS_CMD_NORMAL;
         }
         // A command client's stdout took it; none is left.
-        sessions_item_error(item, STR("can't write to client"));
+        sessions_sink_fail(sink, STR("can't write to client"));
         return SESSIONS_CMD_ERROR;
     }
     struct error err;
     if (sessions_paste_set(core, buf_str(buf), a->has_buffer ? &a->buffer : nullptr, &err) != status_ok) {
-        sessions_item_error(item, error_text(&err));
+        sessions_sink_fail(sink, error_text(&err));
         return SESSIONS_CMD_ERROR;
     }
     return SESSIONS_CMD_NORMAL;
 }
 
-static enum sessions_cmd_result pane_io_capture(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_pane_capture *r = lang_request_get_pane_capture(item->request);
+static enum sessions_cmd_result pane_io_capture(struct sessions_core *core, struct sessions_sink *sink,
+                                                const struct lang_request *request) {
+    const struct lang_pane_capture *r = lang_request_get_pane_capture(request);
     if (r == nullptr) {
-        sessions_item_error(item, STR("not a PaneCapture request"));
+        sessions_sink_fail(sink, STR("not a PaneCapture request"));
         return SESSIONS_CMD_ERROR;
     }
     struct pane_io_capture a = {
@@ -238,7 +239,7 @@ static enum sessions_cmd_result pane_io_capture(struct sessions_core *core, stru
         .print = true,
     };
     struct sessions_at at;
-    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_PANE, &at)) {
+    if (!sessions_commands_target(core, sink, r->target, SESSIONS_TARGET_PANE, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     struct buf buf;
@@ -248,23 +249,24 @@ static enum sessions_cmd_result pane_io_capture(struct sessions_core *core, stru
         if (pane != nullptr && pane->input != nullptr) {
             sessions_capture_pending(vt_input_pending(pane->input), a.escape, &buf);
         }
-    } else if (!pane_io_capture_history(core, item, &a, at.p, &buf)) {
+    } else if (!pane_io_capture_history(core, sink, &a, at.p, &buf)) {
         buf_drop(&buf);
         return SESSIONS_CMD_ERROR;
     }
-    enum sessions_cmd_result result = pane_io_capture_out(core, item, &a, &buf);
+    enum sessions_cmd_result result = pane_io_capture_out(core, sink, &a, &buf);
     buf_drop(&buf);
     return result;
 }
 
-static enum sessions_cmd_result pane_io_clear_history(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_pane_clear_history *r = lang_request_get_pane_clear_history(item->request);
+static enum sessions_cmd_result pane_io_clear_history(struct sessions_core *core, struct sessions_sink *sink,
+                                                      const struct lang_request *request) {
+    const struct lang_pane_clear_history *r = lang_request_get_pane_clear_history(request);
     if (r == nullptr) {
-        sessions_item_error(item, STR("not a PaneClearHistory request"));
+        sessions_sink_fail(sink, STR("not a PaneClearHistory request"));
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at at;
-    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_PANE, &at)) {
+    if (!sessions_commands_target(core, sink, r->target, SESSIONS_TARGET_PANE, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     sessions_pane_reset_mode_all(core, at.p);
@@ -308,13 +310,13 @@ static void pane_io_bound_push(struct allocator *a, struct pane_io_bound *l, con
     sessions_action_clone(a, &to->action, &b->action);
 }
 
-// Runs the collected bindings after the item, in the order sent (key_bindings_dispatch with the
-// target; each inserted right after the item, so the last goes in first), then drops them.
-static void pane_io_dispatch_bound(struct sessions_core *core, const struct sessions_item *item, const uint32_t *tc,
+// Runs the collected bindings once the keys are sent, in the order sent (key_bindings_dispatch with the target),
+// then drops them.
+static void pane_io_dispatch_bound(struct sessions_core *core, const struct sessions_sink *sink, const uint32_t *tc,
                                    struct pane_io_bound *bound) {
-    struct sessions_found target = item->sink.target;
-    for (size_t i = bound->len; i > 0; i--) {
-        sessions_key_bindings_dispatch(core, &bound->items[i - 1], item, tc, nullptr, &target, false);
+    struct sessions_found target = sink->target;
+    for (size_t i = 0; i < bound->len; i++) {
+        sessions_key_bindings_dispatch(core, &bound->items[i], tc, nullptr, &target);
     }
     for (size_t i = 0; i < bound->len; i++) {
         sessions_action_drop(core->a, &bound->items[i].action);
@@ -431,14 +433,14 @@ enum pane_io_send_step : uint8_t {
     PANE_IO_SEND_ERROR,
 };
 
-static enum pane_io_send_step pane_io_send_special(struct sessions_core *core, struct sessions_item *item,
+static enum pane_io_send_step pane_io_send_special(struct sessions_core *core, struct sessions_sink *sink,
                                                    const struct lang_pane_send_keys *r, const struct sessions_at *at,
                                                    const uint32_t *tc) {
-    const struct sessions_mouse *mouse = item->sink.has_event && item->sink.event.has_mouse ? &item->sink.event.mouse : nullptr;
+    const struct sessions_mouse *mouse = sink->has_event && sink->event.has_mouse ? &sink->event.mouse : nullptr;
     if (r->mouse) {
-        platform_key_code key = item->sink.has_event ? item->sink.event.key : PLATFORM_KEYC_NONE;
+        platform_key_code key = sink->has_event ? sink->event.key : PLATFORM_KEYC_NONE;
         if (mouse == nullptr || !sessions_pane_pass_mouse(core, tc, key, mouse)) {
-            sessions_item_error(item, STR("no mouse target"));
+            sessions_sink_fail(sink, STR("no mouse target"));
             return PANE_IO_SEND_ERROR;
         }
         return PANE_IO_SEND_DONE;
@@ -455,35 +457,35 @@ static enum pane_io_send_step pane_io_send_special(struct sessions_core *core, s
     return PANE_IO_SEND_ON;
 }
 
-static enum sessions_cmd_result pane_io_send_keys_with(struct sessions_core *core, struct sessions_item *item,
+static enum sessions_cmd_result pane_io_send_keys_with(struct sessions_core *core, struct sessions_sink *sink,
                                                        const struct lang_pane_send_keys *r,
                                                        const struct sessions_at *at) {
     // -c names the client (CMD_CLIENT_CFLAG); none found is no error (CMD_CLIENT_CANFAIL).
     if (r->client != nullptr) {
         uint32_t c;
-        item->sink.has_target_client = sessions_find_client(core, &item->sink, r->client, true, &c);
-        item->sink.target_client = item->sink.has_target_client ? c : 0;
+        sink->has_target_client = sessions_find_client(core, sink, r->client, true, &c);
+        sink->target_client = sink->has_target_client ? c : 0;
     }
-    uint32_t tc_id = item->sink.target_client;
-    const uint32_t *tc = item->sink.has_target_client ? &tc_id : nullptr;
+    uint32_t tc_id = sink->target_client;
+    const uint32_t *tc = sink->has_target_client ? &tc_id : nullptr;
     const struct sessions_pane *pane = sessions_core_pane(core, at->p);
     bool has_mode = pane != nullptr && pane->nmodes != 0;
 
     uint32_t np = 1;
     if (r->has_repeat) {
         if (r->repeat == 0) {
-            sessions_item_error(item, STR("repeat count too small"));
+            sessions_sink_fail(sink, STR("repeat count too small"));
             return SESSIONS_CMD_ERROR;
         }
         np = r->repeat;
         // The count for the mode's next command.
         if (has_mode && r->keys.len == 0 && !sessions_copy_set_prefix(core, at->p, np)) {
-            sessions_item_error(item, STR("not in a mode"));
+            sessions_sink_fail(sink, STR("not in a mode"));
             return SESSIONS_CMD_ERROR;
         }
     }
 
-    switch (pane_io_send_special(core, item, r, at, tc)) {
+    switch (pane_io_send_special(core, sink, r, at, tc)) {
     case PANE_IO_SEND_ON:
         break;
     case PANE_IO_SEND_DONE:
@@ -498,7 +500,7 @@ static enum sessions_cmd_result pane_io_send_keys_with(struct sessions_core *cor
         if (r->has_repeat || r->reset) {
             return SESSIONS_CMD_NORMAL;
         }
-        platform_key_code key = item->sink.has_event ? item->sink.event.key : PLATFORM_KEYC_NONE;
+        platform_key_code key = sink->has_event ? sink->event.key : PLATFORM_KEYC_NONE;
         for (uint32_t i = 0; i < np; i++) {
             (void)pane_io_inject_key(core, &bound, &a, at, tc, key);
         }
@@ -509,7 +511,7 @@ static enum sessions_cmd_result pane_io_send_keys_with(struct sessions_core *cor
             }
         }
     }
-    pane_io_dispatch_bound(core, item, tc, &bound);
+    pane_io_dispatch_bound(core, sink, tc, &bound);
     return SESSIONS_CMD_NORMAL;
 }
 
@@ -528,8 +530,8 @@ bool sessions_pane_pass_mouse(struct sessions_core *core, const uint32_t *client
 // The bindings a mode's keys ran, run for the pane f found, in the order the keys came, then dropped.
 static void pane_io_dispatch_found(struct sessions_core *core, const uint32_t *client, const struct sessions_found *f,
                                    struct pane_io_bound *bound) {
-    for (size_t i = bound->len; i > 0; i--) {
-        sessions_key_bindings_dispatch(core, &bound->items[i - 1], nullptr, client, nullptr, f, false);
+    for (size_t i = 0; i < bound->len; i++) {
+        sessions_key_bindings_dispatch(core, &bound->items[i], client, nullptr, f);
     }
     for (size_t i = 0; i < bound->len; i++) {
         sessions_action_drop(core->a, &bound->items[i].action);
@@ -570,47 +572,48 @@ void sessions_pane_type(struct sessions_core *core, const uint32_t *client, uint
     pane_io_dispatch_found(core, client, &f, &bound);
 }
 
-static enum sessions_cmd_result pane_io_send_prefix(struct sessions_core *core, struct sessions_item *item,
+static enum sessions_cmd_result pane_io_send_prefix(struct sessions_core *core, struct sessions_sink *sink,
                                                     const struct lang_pane_send_prefix *r) {
     struct sessions_at at;
-    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_PANE, &at)) {
+    if (!sessions_commands_target(core, sink, r->target, SESSIONS_TARGET_PANE, &at)) {
         return SESSIONS_CMD_ERROR;
     }
-    uint32_t tc_id = item->sink.target_client;
-    const uint32_t *tc = item->sink.has_target_client ? &tc_id : nullptr;
+    uint32_t tc_id = sink->target_client;
+    const uint32_t *tc = sink->has_target_client ? &tc_id : nullptr;
     str name = r->second_prefix ? STR("prefix2") : STR("prefix");
     platform_key_code key =
         (platform_key_code)sessions_options_get_number(core, pane_io_place(SESSIONS_PLACE_SESSION, at.s), name);
     struct pane_io_send a = {0};
     struct pane_io_bound bound = {0};
     (void)pane_io_inject_key(core, &bound, &a, &at, tc, key);
-    pane_io_dispatch_bound(core, item, tc, &bound);
+    pane_io_dispatch_bound(core, sink, tc, &bound);
     return SESSIONS_CMD_NORMAL;
 }
 
-static enum sessions_cmd_result pane_io_send_keys(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_pane_send_prefix *prefix = lang_request_get_pane_send_prefix(item->request);
+static enum sessions_cmd_result pane_io_send_keys(struct sessions_core *core, struct sessions_sink *sink,
+                                                  const struct lang_request *request) {
+    const struct lang_pane_send_prefix *prefix = lang_request_get_pane_send_prefix(request);
     if (prefix != nullptr) {
-        return pane_io_send_prefix(core, item, prefix);
+        return pane_io_send_prefix(core, sink, prefix);
     }
-    const struct lang_pane_send_keys *r = lang_request_get_pane_send_keys(item->request);
+    const struct lang_pane_send_keys *r = lang_request_get_pane_send_keys(request);
     if (r == nullptr) {
-        sessions_item_error(item, STR("not a PaneSendKeys request"));
+        sessions_sink_fail(sink, STR("not a PaneSendKeys request"));
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at at;
-    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_PANE, &at)) {
+    if (!sessions_commands_target(core, sink, r->target, SESSIONS_TARGET_PANE, &at)) {
         return SESSIONS_CMD_ERROR;
     }
-    return pane_io_send_keys_with(core, item, r, &at);
+    return pane_io_send_keys_with(core, sink, r, &at);
 }
 
 // --- pane copy-mode, clock ----------------------------------------------------------------------------
 
-static enum sessions_cmd_result pane_io_clock(struct sessions_core *core, struct sessions_item *item,
+static enum sessions_cmd_result pane_io_clock(struct sessions_core *core, struct sessions_sink *sink,
                                               const struct lang_pane_clock *r) {
     struct sessions_at at;
-    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_PANE, &at)) {
+    if (!sessions_commands_target(core, sink, r->target, SESSIONS_TARGET_PANE, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     (void)sessions_clock_mode_start(core, at.p);
@@ -631,18 +634,19 @@ bool sessions_pane_copy_mode_enter(struct sessions_core *core, uint32_t pane, ui
     return set;
 }
 
-static enum sessions_cmd_result pane_io_copy_mode(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_pane_clock *clock = lang_request_get_pane_clock(item->request);
+static enum sessions_cmd_result pane_io_copy_mode(struct sessions_core *core, struct sessions_sink *sink,
+                                                  const struct lang_request *request) {
+    const struct lang_pane_clock *clock = lang_request_get_pane_clock(request);
     if (clock != nullptr) {
-        return pane_io_clock(core, item, clock);
+        return pane_io_clock(core, sink, clock);
     }
-    const struct lang_pane_copy_mode *r = lang_request_get_pane_copy_mode(item->request);
+    const struct lang_pane_copy_mode *r = lang_request_get_pane_copy_mode(request);
     if (r == nullptr) {
-        sessions_item_error(item, STR("not a PaneCopyMode request"));
+        sessions_sink_fail(sink, STR("not a PaneCopyMode request"));
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at at;
-    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_PANE, &at)) {
+    if (!sessions_commands_target(core, sink, r->target, SESSIONS_TARGET_PANE, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_pane_copy_how how = {
@@ -654,16 +658,16 @@ static enum sessions_cmd_result pane_io_copy_mode(struct sessions_core *core, st
         .page_up = r->page_up,
         .page_down = r->page_down,
         .scroll_to_mouse = r->scroll_to_mouse,
-        .mouse = item->sink.has_event && item->sink.event.has_mouse ? &item->sink.event.mouse : nullptr,
+        .mouse = sink->has_event && sink->event.has_mouse ? &sink->event.mouse : nullptr,
     };
     if (r->source != nullptr) {
         struct sessions_at src;
-        if (!sessions_commands_source(core, &item->sink, r->source, SESSIONS_TARGET_PANE, false, &src)) {
+        if (!sessions_commands_source(core, sink, r->source, SESSIONS_TARGET_PANE, false, &src)) {
             return SESSIONS_CMD_ERROR;
         }
         how.source = src.p;
     }
-    sessions_pane_copy_mode(core, item->sink.has_client ? &item->sink.client : nullptr, at.p, &how);
+    sessions_pane_copy_mode(core, sink->has_client ? &sink->client : nullptr, at.p, &how);
     return SESSIONS_CMD_NORMAL;
 }
 
@@ -874,11 +878,11 @@ void sessions_adopt_screen_bytes(str in, struct buf *out) {
     }
 }
 
-// A display-panes overlay (cmd_display_panes_data): the item waiting on it, if one does, what a
+// A display-panes overlay (cmd_display_panes_data): the run waiting on it, if one does, what a
 // pick runs (pane select, or the handler named), and whether it takes keys (-N doesn't).
 struct pane_io_display {
-    bool has_item;
-    uint64_t item;
+    bool has_run;
+    uint64_t run;
     bool has_handler;
     struct buf handler;
     bool keys;
@@ -975,7 +979,7 @@ static void pane_io_display_picked(struct sessions_core *core, const struct sess
 }
 
 // The pick's action: the pane selected, or the function the handler's name names (a person typed it; resolved
-// once, now); false (an error item on the client's queue) for a handler there is none of.
+// once, now); false (the error said to the client) for a handler there is none of.
 static bool pane_io_display_action(struct sessions_core *core, uint32_t c, const struct pane_io_display *d,
                                    uint32_t wp, struct sessions_actions *out) {
     if (d->has_handler) {
@@ -985,7 +989,7 @@ static bool pane_io_display_action(struct sessions_core *core, uint32_t c, const
             buf_init(&error, core->a);
             buf_put(&error, STR("unknown handler: "));
             buf_put(&error, buf_str(&d->handler));
-            sessions_queue_append(core, &c, sessions_item_error_item(core, buf_str(&error)));
+            sessions_run_say_error(core, c, buf_str(&error));
             buf_drop(&error);
             return false;
         }
@@ -1028,23 +1032,30 @@ static int pane_io_display_key(struct sessions_core *core, uint32_t c, void *dat
         sessions_actions_drop(core->a, &actions);
         return 1;
     }
-    // The waiting item holds the client's queue: what is appended there runs right after it goes
-    // on (cmdq_insert_after).
-    struct sessions_origin origin = {0};
+    // For the pane picked: right after the waiting run goes on, in its place (cmdq_insert_after); with none waiting,
+    // now.
+    struct sessions_sink *waiting = d->has_run ? sessions_run_sink(core, d->run) : nullptr;
+    if (waiting != nullptr) {
+        if (sessions_find_from_winlink_pane(core, s, idx, wp, &waiting->current)) {
+            sessions_sink_then(core, waiting, &actions, nullptr, nullptr, nullptr);
+            return 1;
+        }
+    }
+    struct sessions_origin origin = {.has_client = true, .client = c};
     if (!sessions_find_from_winlink_pane(core, s, idx, wp, &origin.current)) {
         origin.current = (struct sessions_found){0};
     }
-    sessions_queue_run_actions(core, &c, &origin, &actions);
+    sessions_run(core, &origin, &actions);
     return 1;
 }
 
-// cmd_display_panes_free: the waiting item goes on.
+// cmd_display_panes_free: the waiting run goes on.
 static void pane_io_display_free(struct sessions_core *core, uint32_t c, void *data) {
     (void)c;
     struct pane_io_display *d = data;
-    if (d->has_item) {
-        d->has_item = false;
-        sessions_queue_continue(core, d->item);
+    if (d->has_run) {
+        d->has_run = false;
+        sessions_run_continue(core, d->run);
     }
 }
 
@@ -1061,22 +1072,23 @@ static const struct sessions_overlay_ops pane_io_display_ops = {
     .drop = pane_io_display_drop,
 };
 
-static enum sessions_cmd_result pane_io_display(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_pane_display *r = lang_request_get_pane_display(item->request);
+static enum sessions_cmd_result pane_io_display(struct sessions_core *core, struct sessions_sink *sink,
+                                                const struct lang_request *request) {
+    const struct lang_pane_display *r = lang_request_get_pane_display(request);
     if (r == nullptr) {
-        sessions_item_error(item, STR("not a PaneDisplay request"));
+        sessions_sink_fail(sink, STR("not a PaneDisplay request"));
         return SESSIONS_CMD_ERROR;
     }
     // -t is the client (CMD_CLIENT_TFLAG).
     uint32_t tc;
-    if (!sessions_find_client(core, &item->sink, r->target, false, &tc)) {
+    if (!sessions_find_client(core, sink, r->target, false, &tc)) {
         return SESSIONS_CMD_ERROR;
     }
-    item->sink.target_client = tc;
-    item->sink.has_target_client = true;
+    sink->target_client = tc;
+    sink->has_target_client = true;
     const struct sessions_client *cl = sessions_core_client(core, tc);
     if (cl == nullptr || !cl->has_session) {
-        sessions_item_error(item, STR("no current session"));
+        sessions_sink_fail(sink, STR("no current session"));
         return SESSIONS_CMD_ERROR;
     }
     uint32_t s = cl->session;
@@ -1089,8 +1101,8 @@ static enum sessions_cmd_result pane_io_display(struct sessions_core *core, stru
                                               core, pane_io_place(SESSIONS_PLACE_SESSION, s), STR("display-panes-time"));
 
     struct pane_io_display *d = ALLOC_ZEROED(core->a, struct pane_io_display, 1);
-    d->has_item = wait;
-    d->item = item->id;
+    d->has_run = wait;
+    d->run = sink->run;
     d->keys = !r->no_keys;
     buf_init(&d->handler, core->a);
     str name;
@@ -1134,14 +1146,14 @@ static void pane_io_take_terminal(struct sessions_core *core, uint32_t wp, struc
 
 // The other server's terminal taken, the screen file drawn into the pane, and its program nudged
 // to draw again at the pane's size.
-static enum sessions_cmd_result pane_io_adopt_linux(struct sessions_core *core, struct sessions_item *item,
+static enum sessions_cmd_result pane_io_adopt_linux(struct sessions_core *core, struct sessions_sink *sink,
                                                     const struct lang_pane_adopt *r, const struct sessions_at *at) {
     uint32_t wp = at->p;
     uint64_t source = sessions_source_encode((struct sessions_source){.kind = SESSIONS_SOURCE_PANE, .n = wp});
     struct platform_pty_adopted term;
     struct error err;
     if (platform_pty_adopt(source, r->server_pid, r->fd, core->reactor->queue, &term, &err) != status_ok) {
-        sessions_item_error(item, error_text(&err));
+        sessions_sink_fail(sink, error_text(&err));
         return SESSIONS_CMD_ERROR;
     }
     bool has_size = term.has_size;
@@ -1161,7 +1173,7 @@ static enum sessions_cmd_result pane_io_adopt_linux(struct sessions_core *core, 
             buf_drop(&bytes);
         } else {
             str why = error_text(&err);
-            sessions_item_errorf(item, "%.*s: %.*s", (int)r->screen_file.len, r->screen_file.ptr, (int)why.len,
+            sessions_sink_failf(sink, "%.*s: %.*s", (int)r->screen_file.len, r->screen_file.ptr, (int)why.len,
                                  why.ptr);
         }
         buf_drop(&file);
@@ -1182,69 +1194,71 @@ static enum sessions_cmd_result pane_io_adopt_linux(struct sessions_core *core, 
 }
 #endif
 
-static enum sessions_cmd_result pane_io_adopt(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_pane_adopt *r = lang_request_get_pane_adopt(item->request);
+static enum sessions_cmd_result pane_io_adopt(struct sessions_core *core, struct sessions_sink *sink,
+                                              const struct lang_request *request) {
+    const struct lang_pane_adopt *r = lang_request_get_pane_adopt(request);
     if (r == nullptr) {
-        sessions_item_error(item, STR("not a PaneAdopt request"));
+        sessions_sink_fail(sink, STR("not a PaneAdopt request"));
         return SESSIONS_CMD_ERROR;
     }
 #ifndef __linux__
     (void)core;
-    sessions_item_error(item, STR("pane adopt is only on Linux"));
+    sessions_sink_fail(sink, STR("pane adopt is only on Linux"));
     return SESSIONS_CMD_ERROR;
 #else
     struct sessions_at at;
-    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_PANE, &at)) {
+    if (!sessions_commands_target(core, sink, r->target, SESSIONS_TARGET_PANE, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     if (!r->has_server_pid || !r->has_fd || !r->has_pane_pid) {
-        sessions_item_error(item, STR("-p, -f and -P are needed"));
+        sessions_sink_fail(sink, STR("-p, -f and -P are needed"));
         return SESSIONS_CMD_ERROR;
     }
     const uint32_t values[3] = {r->server_pid, r->fd, r->pane_pid};
     const uint32_t mins[3] = {1, 0, 1};
     for (size_t i = 0; i < 3; i++) {
         if (values[i] < mins[i]) {
-            sessions_item_error(item, STR("too small"));
+            sessions_sink_fail(sink, STR("too small"));
             return SESSIONS_CMD_ERROR;
         }
         if (values[i] > INT32_MAX) {
-            sessions_item_error(item, STR("too large"));
+            sessions_sink_fail(sink, STR("too large"));
             return SESSIONS_CMD_ERROR;
         }
     }
-    return pane_io_adopt_linux(core, item, r, &at);
+    return pane_io_adopt_linux(core, sink, r, &at);
 #endif
 }
 
 // --- pane export -------------------------------------------------------------------------------------------
 
-static enum sessions_cmd_result pane_io_export(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_pane_export *r = lang_request_get_pane_export(item->request);
+static enum sessions_cmd_result pane_io_export(struct sessions_core *core, struct sessions_sink *sink,
+                                               const struct lang_request *request) {
+    const struct lang_pane_export *r = lang_request_get_pane_export(request);
     if (r == nullptr) {
-        sessions_item_error(item, STR("not a PaneExport request"));
+        sessions_sink_fail(sink, STR("not a PaneExport request"));
         return SESSIONS_CMD_ERROR;
     }
 #ifndef _WIN32
     (void)core;
-    sessions_item_error(item, STR("pane export is only on Windows"));
+    sessions_sink_fail(sink, STR("pane export is only on Windows"));
     return SESSIONS_CMD_ERROR;
 #else
     struct sessions_at at;
-    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_PANE, &at)) {
+    if (!sessions_commands_target(core, sink, r->target, SESSIONS_TARGET_PANE, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     if (r->server_pid == 0) {
-        sessions_item_error(item, STR("-p names the server to hand the pane to"));
+        sessions_sink_fail(sink, STR("-p names the server to hand the pane to"));
         return SESSIONS_CMD_ERROR;
     }
     if (r->server_pid > INT32_MAX) {
-        sessions_item_error(item, STR("server pid too large"));
+        sessions_sink_fail(sink, STR("server pid too large"));
         return SESSIONS_CMD_ERROR;
     }
     struct error err;
     if (sessions_restore_export_pane(core, at.p, r->server_pid, r->file, &err) != status_ok) {
-        sessions_item_error(item, error_text(&err));
+        sessions_sink_fail(sink, error_text(&err));
         return SESSIONS_CMD_ERROR;
     }
     return SESSIONS_CMD_NORMAL;
@@ -1262,7 +1276,7 @@ const struct sessions_command_entry sessions_cmd_pane_capture = {
     .usage = "[-aCeJMNpPqT] [-b buffer-name] [-E end-line] [-S start-line] [-t target-pane]",
     .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = pane_io_capture,
+    .call = pane_io_capture,
 };
 
 const struct sessions_command_entry sessions_cmd_pane_clear_history = {
@@ -1274,7 +1288,7 @@ const struct sessions_command_entry sessions_cmd_pane_clear_history = {
     .usage = "[-H] [-t target-pane]",
     .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = pane_io_clear_history,
+    .call = pane_io_clear_history,
 };
 
 const struct sessions_command_entry sessions_cmd_pane_send_keys = {
@@ -1286,7 +1300,7 @@ const struct sessions_command_entry sessions_cmd_pane_send_keys = {
     .usage = "[-FHKlMRX] [-c target-client] [-N repeat-count] [-t target-pane] [key ...]",
     .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK | SESSIONS_COMMAND_CLIENT_CFLAG | SESSIONS_COMMAND_CLIENT_CANFAIL,
-    .exec = pane_io_send_keys,
+    .call = pane_io_send_keys,
 };
 
 const struct sessions_command_entry sessions_cmd_pane_send_prefix = {
@@ -1297,7 +1311,7 @@ const struct sessions_command_entry sessions_cmd_pane_send_prefix = {
     .usage = "[-2] [-t target-pane]",
     .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = pane_io_send_keys,
+    .call = pane_io_send_keys,
 };
 
 const struct sessions_command_entry sessions_cmd_pane_copy_mode = {
@@ -1308,7 +1322,7 @@ const struct sessions_command_entry sessions_cmd_pane_copy_mode = {
     .usage = "[-deHMqSu] [-s src-pane] [-t target-pane]",
     .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = pane_io_copy_mode,
+    .call = pane_io_copy_mode,
 };
 
 const struct sessions_command_entry sessions_cmd_pane_clock = {
@@ -1319,7 +1333,7 @@ const struct sessions_command_entry sessions_cmd_pane_clock = {
     .usage = "[-t target-pane]",
     .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = pane_io_copy_mode,
+    .call = pane_io_copy_mode,
 };
 
 const struct sessions_command_entry sessions_cmd_pane_display = {
@@ -1331,7 +1345,7 @@ const struct sessions_command_entry sessions_cmd_pane_display = {
     .usage = "[-bN] [-d duration] [-t target-client] [template]",
     .target = SESSIONS_TARGET_CLIENT,
     .flags = SESSIONS_COMMAND_AFTER_HOOK | SESSIONS_COMMAND_CLIENT_TFLAG,
-    .exec = pane_io_display,
+    .call = pane_io_display,
 };
 
 const struct sessions_command_entry sessions_cmd_pane_adopt = {
@@ -1342,7 +1356,7 @@ const struct sessions_command_entry sessions_cmd_pane_adopt = {
     .usage = "-p server-pid -f fd -P pane-pid [-s screen-file] [-t target-pane]",
     .target = SESSIONS_TARGET_PANE,
     .flags = 0,
-    .exec = pane_io_adopt,
+    .call = pane_io_adopt,
 };
 
 const struct sessions_command_entry sessions_cmd_pane_export = {
@@ -1353,5 +1367,5 @@ const struct sessions_command_entry sessions_cmd_pane_export = {
     .usage = "-p server-pid [-t target-pane] pane-file",
     .target = SESSIONS_TARGET_PANE,
     .flags = 0,
-    .exec = pane_io_export,
+    .call = pane_io_export,
 };

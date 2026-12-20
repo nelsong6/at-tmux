@@ -595,7 +595,7 @@ STATUS static enum status parse_lines(struct allocator *a, str text, uint32_t fi
 }
 
 STATUS enum status sessions_parse_config_to_functions(struct allocator *a, str text,
-                                                      const struct sessions_parse_env *env, bool command,
+                                                      const struct sessions_parse_env *env,
                                                       struct sessions_actions *out, uint32_t *line,
                                                       struct error *err) {
     struct sessions_parsed_commands cmds = {0};
@@ -626,8 +626,7 @@ STATUS enum status sessions_parse_config_to_functions(struct allocator *a, str t
             break;
         }
         struct sessions_action action;
-        if ((command ? sessions_action_command(a, r, &action, err) : sessions_action_function(a, r, &action, err)) !=
-            status_ok) {
+        if (sessions_action_function(a, r, &action, err) != status_ok) {
             result = status_failed;
             break;
         }

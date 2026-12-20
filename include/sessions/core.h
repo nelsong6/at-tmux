@@ -1,5 +1,5 @@
 // The one state: what tmux keeps in globals (sessions, windows, window_panes, clients,
-// global_options, key_tables, paste buffers, global_environ, the command queue, ...), as one
+// global_options, key_tables, paste buffers, global_environ, the runs that wait, ...), as one
 // struct the loop owns. A function that needs state takes the core.
 //
 // Each area keeps its state behind a pointer to its own type, so this header needs only their
@@ -22,7 +22,7 @@ struct sessions_environment;
 struct sessions_key_tables;
 struct sessions_paste_buffers;
 struct sessions_hooks;
-struct sessions_queue;
+struct sessions_runs;
 struct sessions_registry;
 struct sessions_server_state;
 struct sessions_objects_state;
@@ -66,7 +66,7 @@ struct sessions_core {
     struct sessions_key_tables *bindings;
     struct sessions_paste_buffers *buffers;
     struct sessions_hooks *hooks;
-    struct sessions_queue *queue;
+    struct sessions_runs *runs;
     struct sessions_registry *registry;
     struct platform_reactor *reactor;
     // server.c, server-client.c, cfg.c and file.c's globals: the exit flag, the marked pane, the

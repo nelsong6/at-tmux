@@ -1,5 +1,5 @@
-// Notifications: a change raised at once as an event, then the hook of its name run from the queue
-// with the change's target.
+// Notifications: a change raised at once as an event, then the hook of its name run on the loop's
+// next pass with the change's target.
 //
 // From tmux's notify.c and cmd-find.c:
 // Copyright (c) 2012 George Nachman <tmux@georgester.com>
@@ -138,7 +138,7 @@ struct notify_about {
     uint32_t pane;
 };
 
-// notify_add: raise it, then queue its hook unless the command running asked for none.
+// notify_add: raise it, then leave its hook for the loop's next pass unless the run calling now asked for none.
 static void notify_add(struct sessions_core *core, str name, const struct sessions_found *fs,
                        const struct notify_about *about) {
     sessions_restore_set_changed(core);
@@ -166,14 +166,13 @@ static void notify_add(struct sessions_core *core, str name, const struct sessio
     sessions_core_raise(core, &ev);
     buf_drop(&text);
 
-    if (sessions_queue_running_without_hooks(core)) {
+    if (sessions_runs_without_hooks(core)) {
         return;
     }
-    sessions_queue_hook(core, name, fs);
+    sessions_run_hook_later(core, name, fs);
 }
 
-void sessions_notify_run_hook(struct sessions_core *core, const struct sessions_item *item, str name,
-                              const struct sessions_found *fs) {
+void sessions_notify_run_hook(struct sessions_core *core, str name, const struct sessions_found *fs) {
     struct sessions_found target = *fs;
     if (fs->has_session && !sessions_session_alive(core, fs->session)) {
         sessions_find_from_nothing(core, &target);
@@ -194,19 +193,8 @@ void sessions_notify_run_hook(struct sessions_core *core, const struct sessions_
     facts->tab = fs->tab;
     facts->has_session = fs->has_session;
     facts->session = fs->session;
-    struct sessions_origin origin = {.current = target, .flags = SESSIONS_STATE_NO_HOOKS, .hook = facts};
-    sessions_queue_insert_after_with(core, item, &origin, &actions);
-}
-
-void sessions_notify_hook(struct sessions_core *core, const struct sessions_item *item, str name) {
-    struct sessions_found target;
-    sessions_item_target(item, &target);
-    struct sessions_actions actions;
-    sessions_actions_init(&actions);
-    if (notify_hook_actions(core, name, &target, &actions) && actions.len != 0) {
-        sessions_queue_insert_actions_after(core, item, &actions);
-    }
-    sessions_actions_drop(core->a, &actions);
+    struct sessions_origin origin = {.current = target, .flags = SESSIONS_RUN_NO_HOOKS, .hook = facts};
+    sessions_run(core, &origin, &actions);
 }
 
 void sessions_notify_client(struct sessions_core *core, const char *name, uint32_t client) {

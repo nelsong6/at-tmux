@@ -489,8 +489,7 @@ static bool menu_chosen(struct sessions_core *core, uint32_t client, struct sess
         return true;
     }
     if (item->has_action) {
-        // A built-in menu's entry is a call, made now; a person's menu's typed action runs on the
-        // client's queue.
+        // A built-in menu's entry is a call, a person's menu's a function: either called now.
         struct sessions_action action;
         sessions_action_clone(core->a, &action, &item->action);
         const struct sessions_found *current = md->has_origin ? &md->origin.current : nullptr;
@@ -602,13 +601,13 @@ static void menu_resize(struct sessions_core *core, uint32_t client, void *data)
     sessions_menu_data_follow_resize(data, sx, sy);
 }
 
-// It closed (menu_free_cb): the waiting item goes on, and an answer that wasn't given is told
+// It closed (menu_free_cb): the waiting run goes on, and an answer that wasn't given is told
 // there was none.
 static void menu_free(struct sessions_core *core, uint32_t client, void *data) {
     struct sessions_menu_data *md = data;
-    if (md->has_item) {
-        md->has_item = false;
-        sessions_queue_continue(core, md->item);
+    if (md->has_run) {
+        md->has_run = false;
+        sessions_run_continue(core, md->run);
     }
     if (md->cb != nullptr) {
         sessions_menu_choice *cb = md->cb;
@@ -691,7 +690,7 @@ bool sessions_menu_prepare(struct sessions_core *core, uint32_t client, struct s
 }
 
 bool sessions_menu_display(struct sessions_core *core, uint32_t client, struct sessions_menu *menu, uint32_t flags,
-                           int32_t starting_choice, const uint64_t *item, uint32_t px, uint32_t py,
+                           int32_t starting_choice, const uint64_t *run, uint32_t px, uint32_t py,
                            enum vt_box_lines lines, struct sessions_menu_styles *styles,
                            struct sessions_origin *origin, sessions_menu_choice *cb, void *cb_data,
                            sessions_menu_choice_drop *cb_drop) {
@@ -709,9 +708,9 @@ bool sessions_menu_display(struct sessions_core *core, uint32_t client, struct s
         }
         return false;
     }
-    if (item != nullptr) {
-        md->has_item = true;
-        md->item = *item;
+    if (run != nullptr) {
+        md->has_run = true;
+        md->run = *run;
     }
     if (styles != nullptr) {
         md->styles = *styles;

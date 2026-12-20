@@ -1,5 +1,5 @@
 // What calls give back (answer.c): a pane's captured lines, the format's values and records, and the picker
-// program's rows and pick. A typed command answers only with what it prints (the queue's Typed). Every answer is
+// program's rows and pick. A typed command answers only with what it prints. Every answer is
 // new, from a, for lang_free.
 #ifndef SESSIONS_ANSWER_H
 #define SESSIONS_ANSWER_H

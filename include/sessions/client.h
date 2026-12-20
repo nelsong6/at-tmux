@@ -90,10 +90,6 @@ struct sessions_client {
     struct sessions_actions *hold_release;
     // The overlay it shows (chunk 12's); nullptr for none.
     struct sessions_overlay *overlay;
-    // The events its queued key callbacks take, in order (server.key_events).
-    struct sessions_client_key *keys;
-    size_t keys_len;
-    size_t keys_cap;
     // Each piece's own state for this client, by type.
     struct sessions_pieces parts;
     struct buf name;

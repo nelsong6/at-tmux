@@ -25,6 +25,7 @@ struct app {
     enum status waited;
     bool signalled[2];
     bool told_before_wait;
+    bool gone;
 };
 
 // A call that runs nothing: it wakes the loop for the app's end.
@@ -183,6 +184,49 @@ static void hears_the_end(struct app *app) {
     app->told_before_wait = sessions_channel_told(t, &app->signalled[1]);
     app->signalled[0] = sessions_call_channel_tell_end(app->line, t);
     retry_ready_free(ready);
+}
+
+// `channel wait moved` typed in the shell: it waits in its run, until the core ends.
+static void waits_typed(struct app *app) {
+    str words[] = {STR("channel"), STR("wait"), STR("moved")};
+    struct sessions_call_function how = {.words = words, .count = 3};
+    struct error e;
+    if (sessions_function_find(words, 3, &how.function, &e) != status_ok) {
+        app->waited = status_failed;
+        return;
+    }
+    struct buf out;
+    buf_init(&out, alloc_heap_runtime());
+    struct sessions_call_error err = {0};
+    app->waited = sessions_call_function(app->line, &how, &out, &err);
+    app->gone = app->waited != status_ok && err.kind == sessions_call_no_core;
+    buf_drop(&out);
+}
+
+// A move while a typed function waits: the old build's core ends with its run waiting, and the caller is told the
+// core ended (the shell says so), nothing left hanging.
+TEST(a_typed_wait_is_told_the_core_ended_as_it_moves) {
+    struct allocator *a = alloc_heap();
+    struct sessions_core *core = sessions_core_new(a);
+    struct error err;
+    CHECK(sessions_commands_register(core->registry, &err) == status_ok);
+    struct app app = {.line = sessions_door_line(core, a), .run = waits_typed};
+    struct platform_thread *t = nullptr;
+    CHECK(platform_thread_start(app_runs, &app, 0, "app", &t, &err) == status_ok);
+    while (!sessions_runs_waiting(core)) {
+        struct platform_input in = platform_reactor_next(core->reactor);
+        platform_input_free(&in);
+        sessions_door_run(core);
+        (void)sessions_runs_pass(core);
+    }
+    const struct sessions_channel *ch = sessions_channel_find(core, STR("moved"));
+    CHECK(ch != nullptr);
+    EXPECT_EQ(ch->waiters.len, 1U);
+    EXPECT(!atomic_load(&app.done));
+    sessions_core_drop(core);
+    platform_thread_join(t);
+    EXPECT(app.gone);
+    sessions_door_line_free(app.line);
 }
 
 // The core's end tells the ready too, as not signalled.

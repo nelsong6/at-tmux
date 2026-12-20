@@ -6,6 +6,9 @@
 
 #include "command_world.h"
 #include "sessions/client.h"
+#include "sessions/commands.h"
+#include "sessions/key_bindings.h"
+#include "sessions/parse.h"
 #include "sessions/status.h"
 #include "sessions/tty.h"
 #include "sessions/ui.h"
@@ -148,6 +151,74 @@ TEST(a_name_is_typed_and_edited_and_answered_at_enter) {
     EXPECT_EQ(key(core, client, '\r'), 0);
     CHECK_STR_EQ(buf_str(&ask_answers), STR("Xpn river"));
     EXPECT(!sessions_status_prompt_active(core, client));
+    ask_done(core);
+}
+
+// A key's sequence's calls, in order, as letters.
+static struct buf seq_calls;
+
+static void seq_rec(struct sessions_core *core, const struct sessions_key_press *press, const void *data) {
+    (void)core;
+    (void)press;
+    buf_put_byte(&seq_calls, *(const char *)data);
+}
+
+static void seq_ask(struct sessions_core *core, const struct sessions_key_press *press, const void *data) {
+    (void)data;
+    buf_put_byte(&seq_calls, '?');
+    (void)sessions_status_ask(core, press, STR("(name)"), STR(""), STR("command"), (struct sessions_prompt_ask){0},
+                              ask_answered);
+}
+
+// The functions text names, as one action.
+static struct sessions_action seq_typed(struct sessions_core *core, const char *text) {
+    struct sessions_actions read;
+    sessions_actions_init(&read);
+    struct error err;
+    EXPECT(sessions_parse_config_to_functions(core->a, str_from(text), nullptr, &read, nullptr, &err) == status_ok);
+    struct sessions_action seq = sessions_action_sequence();
+    seq.sequence = read;
+    return seq;
+}
+
+// A key whose sequence asks a question in its middle, then waits on a channel: what comes before runs, the question
+// is up with nothing held for it, its answer is the answer's own (the prompt keeps it), and the rest of the sequence
+// waits in the key's run until the channel is signalled, then goes on in order.
+TEST(a_keys_sequence_asks_in_its_middle_and_goes_on_after_its_wait) {
+    uint32_t client;
+    struct sessions_core *core = ask_world(&client);
+    struct error err;
+    CHECK(sessions_commands_register(core->registry, &err) == status_ok);
+    buf_init(&seq_calls, core->a);
+    struct sessions_binding b = {.key = 'k', .action = sessions_action_sequence()};
+    sessions_actions_push(core->a, &b.action.sequence, sessions_action_call(core->a, "rec", seq_rec, "a", 1));
+    sessions_actions_push(core->a, &b.action.sequence, sessions_action_call(core->a, "ask", seq_ask, nullptr, 0));
+    sessions_actions_push(core->a, &b.action.sequence, seq_typed(core, "channel wait seq"));
+    sessions_actions_push(core->a, &b.action.sequence, sessions_action_call(core->a, "rec", seq_rec, "b", 1));
+    sessions_key_bindings_dispatch(core, &b, &client, nullptr, nullptr);
+    EXPECT_STR_EQ(buf_str(&seq_calls), STR("a?"));
+    CHECK(sessions_status_prompt_active(core, client));
+    EXPECT(sessions_runs_waiting(core));
+
+    // The question is answered while the sequence waits.
+    type(core, client, "pond");
+    EXPECT_EQ(key(core, client, '\r'), 0);
+    EXPECT_STR_EQ(buf_str(&ask_answers), STR("pond"));
+    (void)sessions_runs_pass(core);
+    EXPECT_STR_EQ(buf_str(&seq_calls), STR("a?"));
+
+    // The signal wakes the key's run: the loop's next pass goes on with it.
+    struct sessions_origin origin = {0};
+    struct sessions_actions signal;
+    sessions_actions_init(&signal);
+    sessions_actions_push(core->a, &signal, seq_typed(core, "channel signal seq"));
+    sessions_run(core, &origin, &signal);
+    EXPECT_STR_EQ(buf_str(&seq_calls), STR("a?"));
+    (void)sessions_runs_pass(core);
+    EXPECT_STR_EQ(buf_str(&seq_calls), STR("a?b"));
+    EXPECT(!sessions_runs_waiting(core));
+    sessions_action_drop(core->a, &b.action);
+    buf_drop(&seq_calls);
     ask_done(core);
 }
 

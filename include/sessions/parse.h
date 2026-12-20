@@ -45,10 +45,10 @@ void sessions_parsed_commands_drop(struct allocator *a, struct sessions_parsed_c
 
 // A config's text (a file's, a prompt's answer, a command option's value) as the functions its commands call, each
 // with its arguments, appended to out in order: read whole first, so text with an error adds nothing. env nullptr
-// reads no variables. command: each is a person's command (sessions_action_command), else a binding's or a hook's
-// (sessions_action_function). On failure *line (line nullptr: not said) is the line the error was found on.
+// reads no variables. Whether they are a person's commands is the run's that calls them (struct sessions_origin's
+// command). On failure *line (line nullptr: not said) is the line the error was found on.
 STATUS enum status sessions_parse_config_to_functions(struct allocator *a, str text,
-                                                      const struct sessions_parse_env *env, bool command,
+                                                      const struct sessions_parse_env *env,
                                                       struct sessions_actions *out, uint32_t *line,
                                                       struct error *err);
 // A request as the words a person types for it (a Batch's separated by `;` words), appended to out.

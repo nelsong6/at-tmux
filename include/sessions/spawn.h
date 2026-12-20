@@ -16,7 +16,7 @@
 
 struct sessions_core;
 struct sessions_environment;
-struct sessions_item;
+struct sessions_sink;
 
 // What to make (struct spawn_context). Every pointer is borrowed, nullptr for none.
 struct sessions_spawn_context {
@@ -61,8 +61,8 @@ STATUS enum status sessions_spawn_pane(struct sessions_core *core, struct sessio
 // (spawn_pane_died).
 void sessions_spawn_pane_died(struct sessions_core *core, uint32_t pane);
 // spawn_relaunch: a dead pane's own program again, in its folder (remain-on-exit relaunch), for an
-// item or none. One that can't start leaves the pane dead with why.
-STATUS enum status sessions_spawn_relaunch(struct sessions_core *core, struct sessions_item *item, uint32_t session,
+// function's call (its sink) or none. One that can't start leaves the pane dead with why.
+STATUS enum status sessions_spawn_relaunch(struct sessions_core *core, struct sessions_sink *sink, uint32_t session,
                                            uint32_t idx, uint32_t pane, struct error *err);
 // keep-alive-window's replacement tab in an emptied session (spawn_window with its name): its index
 // into *idx; failed if it couldn't start.

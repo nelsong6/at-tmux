@@ -33,6 +33,15 @@ void sessions_sink_failf(struct sessions_sink *sink, const char *format, ...) {
     buf_drop(&text);
 }
 
+struct lang_answer *sessions_answer_error(struct allocator *a, enum lang_error_kind kind, str message) {
+    struct lang_answer *answer = lang_new(a, &lang_answer_desc);
+    struct lang_error *e = lang_new(a, &lang_error_desc);
+    e->kind = kind;
+    e->message = lang_str_copy(a, message);
+    lang_answer_set_error(answer, e);
+    return answer;
+}
+
 bool sessions_mouse_at(const struct sessions_core *core, uint32_t pane, const struct sessions_mouse *m, bool last,
                        uint32_t *x, uint32_t *y) {
     const struct sessions_pane *wp = sessions_core_pane(core, pane);

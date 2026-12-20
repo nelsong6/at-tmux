@@ -31,27 +31,6 @@ static void input_taken(struct sessions_core *core, uint32_t client, platform_ke
     sessions_core_raise(core, &ev);
 }
 
-// Puts a key event on the client's queue of them (taken).
-static void input_keys_push(struct sessions_core *core, struct sessions_client *c, struct sessions_client_key *event) {
-    if (c->keys_len == c->keys_cap) {
-        size_t cap = c->keys_cap == 0 ? 4 : c->keys_cap * 2;
-        c->keys = c->keys == nullptr ? ALLOC(core->a, struct sessions_client_key, cap)
-                                     : ALLOC_RESIZE(core->a, c->keys, c->keys_cap, cap);
-        c->keys_cap = cap;
-    }
-    c->keys[c->keys_len++] = *event;
-}
-
-static bool input_keys_pop(struct sessions_client *c, struct sessions_client_key *out) {
-    if (c->keys_len == 0) {
-        return false;
-    }
-    *out = c->keys[0];
-    memmove(c->keys, &c->keys[1], (c->keys_len - 1) * sizeof *c->keys);
-    c->keys_len--;
-    return true;
-}
-
 static struct sessions_place input_session_place(uint32_t session) {
     return (struct sessions_place){SESSIONS_PLACE_SESSION, session};
 }
@@ -84,6 +63,8 @@ static bool input_is_default(const struct sessions_core *core, uint32_t client, 
     return same;
 }
 
+static platform_key_code input_run_key(struct sessions_core *core, uint32_t client, struct sessions_client_key *event);
+
 bool sessions_input_handle_key(struct sessions_core *core, uint32_t client, struct sessions_client_key *event) {
     struct sessions_client *c = sessions_core_client(core, client);
     if (c == nullptr || !c->has_session || sessions_client_has(c, SESSIONS_CLIENT_UNATTACHEDFLAGS)) {
@@ -103,7 +84,7 @@ bool sessions_input_handle_key(struct sessions_core *core, uint32_t client, stru
         buf_drop(&event->buf);
         return false;
     }
-    // A message, an overlay and the prompt take keys now: the queue may be blocked.
+    // A message, an overlay and the prompt take keys first.
     c = sessions_core_client(core, client);
     bool read_only = c != nullptr && sessions_client_has(c, SESSIONS_CLIENT_READONLY);
     if (!read_only) {
@@ -143,9 +124,13 @@ bool sessions_input_handle_key(struct sessions_core *core, uint32_t client, stru
         buf_drop(&event->buf);
         return false;
     }
-    input_keys_push(core, c, event);
-    sessions_queue_append(core, &client,
-                          sessions_item_callback_new(core, "server", sessions_input_key_callback, nullptr, nullptr));
+    // The key's work now (server_client_key_callback): what it binds is called as it is pressed.
+    platform_key_code done = input_run_key(core, client, event);
+    buf_drop(&event->buf);
+    c = sessions_core_client(core, client);
+    if (c != nullptr && c->has_session && done != PLATFORM_KEYC_FOCUS_OUT) {
+        sessions_client_update_latest(core, client);
+    }
     return true;
 }
 
@@ -273,8 +258,7 @@ static bool input_repeating(const struct sessions_core *core, uint32_t client) {
 }
 
 // The key's work; returns the key as it ended (PLATFORM_KEYC_NONE after a paste).
-static platform_key_code input_run_key(struct sessions_core *core, uint32_t client, struct sessions_item *item,
-                                       struct sessions_client_key *event) {
+static platform_key_code input_run_key(struct sessions_core *core, uint32_t client, struct sessions_client_key *event) {
     platform_key_code key = event->key;
     struct sessions_client *c = sessions_core_client(core, client);
     if (c == nullptr || !c->has_session || sessions_client_has(c, SESSIONS_CLIENT_UNATTACHEDFLAGS)) {
@@ -429,7 +413,7 @@ static platform_key_code input_run_key(struct sessions_core *core, uint32_t clie
                 // The binding is looked up again: the status line may have changed the tables.
                 bd = sessions_key_bindings_get(core, buf_str(&table), key0);
                 if (bd != nullptr) {
-                    sessions_key_bindings_dispatch(core, bd, item, &client, &kev, &found, false);
+                    sessions_key_bindings_dispatch(core, bd, &client, &kev, &found);
                 }
                 goto out;
             }
@@ -477,28 +461,6 @@ out:
     buf_drop(&first);
     buf_drop(&table);
     return result;
-}
-
-enum sessions_cmd_result sessions_input_key_callback(struct sessions_core *core, struct sessions_item *item,
-                                                     void *data) {
-    (void)data;
-    uint32_t client;
-    if (!sessions_item_client(item, &client)) {
-        return SESSIONS_CMD_NORMAL;
-    }
-    struct sessions_client *c = sessions_core_client(core, client);
-    struct sessions_client_key event;
-    if (c == nullptr || !input_keys_pop(c, &event)) {
-        return SESSIONS_CMD_NORMAL;
-    }
-    platform_key_code key = input_run_key(core, client, item, &event);
-    buf_drop(&event.buf);
-    // out:
-    c = sessions_core_client(core, client);
-    if (c != nullptr && c->has_session && key != PLATFORM_KEYC_FOCUS_OUT) {
-        sessions_client_update_latest(core, client);
-    }
-    return SESSIONS_CMD_NORMAL;
 }
 
 bool sessions_input_is_mouse_key(platform_key_code key) {

@@ -23,7 +23,7 @@ STATUS enum status sessions_options_parse_commands(struct allocator *a, str text
         return status_ok;
     }
     // A command option's actions (a hook's) are functions, called directly when it fires.
-    return sessions_parse_config_to_functions(a, text, nullptr, false, out, nullptr, err);
+    return sessions_parse_config_to_functions(a, text, nullptr, out, nullptr, err);
 }
 
 void sessions_options_commands_to_text(struct buf *out, const struct sessions_actions *commands) {

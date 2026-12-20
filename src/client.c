@@ -111,12 +111,6 @@ void sessions_client_free(struct sessions_core *core, struct sessions_client *c)
         }
         ALLOC_DROP(a, c->overlay, 1);
     }
-    for (size_t i = 0; i < c->keys_len; i++) {
-        buf_drop(&c->keys[i].buf);
-    }
-    if (c->keys != nullptr) {
-        ALLOC_DROP(a, c->keys, c->keys_cap);
-    }
     ALLOC_DROP(a, c, 1);
 }
 
@@ -487,7 +481,7 @@ void sessions_client_hold_timer(struct sessions_core *core, uint32_t client) {
     sessions_client_set_key_table(core, client, nullptr);
     sessions_server_status_client(core, client);
     if (release != nullptr) {
-        // A function is called now; a person's typed release runs on the client's queue.
+        // Each called now.
         for (size_t i = 0; i < release->len; i++) {
             sessions_action_run_now(core, &client, nullptr, nullptr, &release->items[i]);
         }
@@ -743,7 +737,6 @@ void sessions_client_free_unreferenced(struct sessions_core *core) {
     core->server->freed = (struct sessions_id_list){0};
     for (size_t i = 0; i < freed.len; i++) {
         uint32_t client = freed.items[i];
-        sessions_queue_free_client(core, client);
         const struct sessions_core_client_entry *d = vt_map_find(&core->server->dead, &client);
         if (d != nullptr && d->client->references == 0) {
             sessions_log_debug("free client %u", client);
@@ -1552,7 +1545,7 @@ void sessions_client_press(struct sessions_core *core, uint32_t client, str keyn
         return;
     }
     struct sessions_key_event event = sessions_key_event_of_key(key);
-    sessions_key_bindings_dispatch(core, b, nullptr, &client, &event, nullptr, false);
+    sessions_key_bindings_dispatch(core, b, &client, &event, nullptr);
 }
 
 uint64_t sessions_client_activity(const struct sessions_core *core, uint32_t client) {

@@ -175,7 +175,7 @@ bool sessions_query_pane_is_exited(const struct sessions_core *core, uint32_t pa
 }
 
 STATUS enum status sessions_query_pane_respawn(struct sessions_core *core, uint32_t pane, const str *argv,
-                                               size_t argc, struct sessions_item *item, struct error *err) {
+                                               size_t argc, struct sessions_sink *sink, struct error *err) {
     const struct sessions_pane *wp = sessions_core_pane(core, pane);
     if (wp == nullptr) {
         error_set(err, "its pane has gone");
@@ -190,11 +190,12 @@ STATUS enum status sessions_query_pane_respawn(struct sessions_core *core, uint3
     struct sessions_spawn_context sc = sessions_spawn_context(w->winlinks[0].session);
     uint32_t client;
     struct sessions_found target;
-    if (item != nullptr) {
-        if (sessions_item_client(item, &client)) {
+    if (sink != nullptr) {
+        if (sink->has_client) {
+            client = sink->client;
             sc.client = &client;
         }
-        sessions_item_target(item, &target);
+        target = sink->target;
         if (target.has_session) {
             sc.target_session = &target.session;
         }

@@ -223,11 +223,8 @@ void sessions_upgrade_action_text(struct allocator *a, const struct sessions_act
     }
 }
 
-// An action from the record's text: the call of the compiled function this build has by that name (the stable name the
-// old build wrote for a binding that called one, resolved once, here), else the functions the words name (a binding's
-// is the function's name and its arguments, as it is written).
-STATUS static enum status upgr_action_from_text(const struct sessions_core *core, str text, struct sessions_action *out,
-                                         struct error *err) {
+enum status sessions_upgrade_action_from_text(const struct sessions_core *core, str text, struct sessions_action *out,
+                                              struct error *err) {
     const struct sessions_handler *h = sessions_registry_named(core->registry, text);
     if (h != nullptr) {
         *out = sessions_action_of_handler(h);
@@ -235,7 +232,7 @@ STATUS static enum status upgr_action_from_text(const struct sessions_core *core
     }
     struct sessions_actions read;
     sessions_actions_init(&read);
-    if (sessions_parse_config_to_functions(core->a, text, nullptr, false, &read, nullptr, err) != status_ok) {
+    if (sessions_parse_config_to_functions(core->a, text, nullptr, &read, nullptr, err) != status_ok) {
         sessions_actions_drop(core->a, &read);
         return status_failed;
     }
@@ -449,7 +446,7 @@ static void upgr_remove_own_keys(struct sessions_core *core) {
 static void upgr_restore_key(struct sessions_core *core, const struct upgr_key *k, bool untouched) {
     struct sessions_action action;
     struct error e;
-    if (upgr_action_from_text(core, k->cmd, &action, &e) != status_ok) {
+    if (sessions_upgrade_action_from_text(core, k->cmd, &action, &e) != status_ok) {
         // A command this build no longer has: the old build's default for the key becomes this
         // build's, as it would had it parsed.
         str why = error_text(&e);
@@ -2447,9 +2444,8 @@ STATUS static enum status upgr_sessions_restore(struct sessions_core *core, void
                                          uint32_t version, struct error *err) {
     struct sessions_upgrade_state *st = self;
     core->restore->upgrading = true;
-    // This build's default key bindings are queued; set them first.
-    while (sessions_queue_next(core, nullptr) != 0) {
-    }
+    // What this build left for the loop's next pass (its default key bindings) runs first.
+    (void)sessions_runs_pass(core);
 
     struct vt_wire_reader o = vt_wire_get_obj(r);
     int64_t start = 0;

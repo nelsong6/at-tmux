@@ -12,6 +12,7 @@
 
 #include "sessions/core.h"
 #include "sessions/keys.h"
+#include "sessions/restore.h"
 
 #include "platform.h"
 
@@ -197,6 +198,26 @@ STATUS static enum status upg_short(struct error *err) {
     return status_failed;
 }
 
+// A command option's actions from the record's text, into out (empty, taken): a compiled function's call by its stable
+// name, resolved here, else the functions the words name (sessions_upgrade_action_from_text). False for text that is
+// neither.
+static bool upg_commands_from_text(const struct sessions_core *core, str text, struct sessions_actions *out) {
+    if (text.len == 0) {
+        return true;
+    }
+    struct sessions_action action;
+    struct error ignored;
+    if (sessions_upgrade_action_from_text(core, text, &action, &ignored) != status_ok) {
+        return false;
+    }
+    if (action.kind == SESSIONS_ACTION_SEQUENCE) {
+        *out = action.sequence;
+        return true;
+    }
+    sessions_actions_push(core->a, out, action);
+    return true;
+}
+
 // A key by its name, or KEYC_UNKNOWN for one this build lacks (upr_key).
 STATUS static enum status upg_read_key(struct vt_wire_reader *r, platform_key_code *out, struct error *err) {
     str name;
@@ -266,7 +287,17 @@ STATUS enum status sessions_options_upgrade_restore(struct sessions_core *core, 
                     continue;
                 }
                 struct error ignored;
-                (void)sessions_options_array_set(core, place, name, idx, &text, false, &ignored);
+                if (entry->kind != SESSIONS_OPTION_COMMAND) {
+                    (void)sessions_options_array_set(core, place, name, idx, &text, false, &ignored);
+                    continue;
+                }
+                // A hook's item: its calls carried by their stable names.
+                struct sessions_actions commands;
+                sessions_actions_init(&commands);
+                if (upg_commands_from_text(core, text, &commands)) {
+                    (void)sessions_options_array_add_commands(core, place, name, &idx, &commands, &ignored);
+                }
+                sessions_actions_drop(core->a, &commands);
             }
             break;
         }
@@ -281,8 +312,7 @@ STATUS enum status sessions_options_upgrade_restore(struct sessions_core *core, 
             if (command && has_name && has_text) {
                 struct sessions_actions commands;
                 sessions_actions_init(&commands);
-                struct error ignored;
-                if (sessions_options_parse_commands(core->a, text, &commands, &ignored) == status_ok) {
+                if (upg_commands_from_text(core, text, &commands)) {
                     sessions_options_set_commands(core, place, name, &commands);
                 } else {
                     sessions_actions_drop(core->a, &commands);

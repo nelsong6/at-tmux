@@ -59,7 +59,7 @@ struct sessions_core *sessions_core_new(struct allocator *a) {
     // own yet, and the server (chunk 9) is what fills it.
     core->environment = sessions_environment_new(a);
     core->buffers = sessions_paste_buffers_new(a);
-    core->queue = sessions_queue_new(a);
+    core->runs = sessions_runs_new(a);
     core->ui = sessions_ui_state_new(a);
     core->commands = sessions_commands_state_new(a);
     core->restore = sessions_restore_state_new(a);
@@ -76,9 +76,9 @@ void sessions_core_drop(struct sessions_core *core) {
     struct allocator *a = core->a;
     // The door closes first: every app's waiting call ends, and no envelope comes after.
     sessions_door_finish(core);
-    // The queue's items go first: a callback's data may name the objects.
-    sessions_queue_free(core, core->queue);
-    core->queue = nullptr;
+    // The runs go first: a step's data may name the objects.
+    sessions_runs_free(core, core->runs);
+    core->runs = nullptr;
     // The session set's job holds snapshots and steps, none of them the objects.
     sessions_restore_state_free(a, core->restore);
     core->restore = nullptr;

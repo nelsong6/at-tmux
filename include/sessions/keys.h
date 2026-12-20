@@ -7,7 +7,7 @@
 #include "platform.h"
 
 struct sessions_core;
-struct sessions_item;
+struct sessions_sink;
 
 // A mouse event as the client read it (struct mouse_event), every field the C keeps: the position
 // now (x, y, b), the last (lx, ly, lb) and the offset (ox, oy) it was read at, what it is over by

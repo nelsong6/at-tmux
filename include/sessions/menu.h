@@ -114,16 +114,16 @@ enum sessions_menu_key_result : uint8_t {
 // An open menu (struct menu_data).
 struct sessions_menu_data {
     struct allocator *a;
-    // The item that waits for the menu to close (display-menu's item).
-    bool has_item;
-    uint64_t item;
+    // The run that waits for the menu to close (display-menu's item).
+    bool has_run;
+    uint64_t run;
     uint32_t flags;
     struct sessions_menu_styles styles;
     struct vt_grid_cell style_gc;
     struct vt_grid_cell border_style_gc;
     struct vt_grid_cell selected_style_gc;
     enum vt_box_lines border_lines;
-    // The state its action runs with (fs and the item's event).
+    // The origin its action runs with (fs and the event of the function that opened it).
     bool has_origin;
     struct sessions_origin origin;
     bool has_screen;
@@ -164,10 +164,10 @@ void sessions_menu_data_draw(struct sessions_core *core, uint32_t client, struct
 
 // Shows a menu (taken) on a client at px,py (menu_display): its pick runs the line's action with
 // origin (taken; nullptr for none), or cb is told it (cb nullptr for none; its data taken, freed
-// with drop). item (nullptr for none) waits until it closes. styles is taken (nullptr for none).
+// with drop). The run numbered run (nullptr for none) waits until it closes. styles is taken (nullptr for none).
 // False if it doesn't fit; everything taken is freed then.
 bool sessions_menu_display(struct sessions_core *core, uint32_t client, struct sessions_menu *menu, uint32_t flags,
-                           int32_t starting_choice, const uint64_t *item, uint32_t px, uint32_t py,
+                           int32_t starting_choice, const uint64_t *run, uint32_t px, uint32_t py,
                            enum vt_box_lines lines, struct sessions_menu_styles *styles,
                            struct sessions_origin *origin, sessions_menu_choice *cb, void *cb_data,
                            sessions_menu_choice_drop *cb_drop);

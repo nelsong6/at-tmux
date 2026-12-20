@@ -1161,18 +1161,23 @@ static struct lang_program *program_of(const str *words, size_t count) {
     return prog;
 }
 
-// Runs a request (taken) by its entry, as the queue does, from client (nullptr: the server); its
-// result.
+// What a function said, said to no one.
+static void said_to_no_one(void *to, enum sessions_out_kind kind, str text) {
+    (void)to;
+    (void)kind;
+    (void)text;
+}
+
+// Calls a request (taken) by its entry with a sink of its own, from client (nullptr: the server); its result.
 static enum sessions_cmd_result run_request_from(struct sessions_core *core, const struct sessions_command_entry *entry,
                                                  struct lang_request *request, const uint32_t *client) {
-    struct sessions_item *item = sessions_item_with_entry(core, entry, request);
+    struct sessions_sink sink = {.a = core->a, .put = said_to_no_one};
     if (client != nullptr) {
-        item->sink.has_client = true;
-        item->sink.client = *client;
+        sink.has_client = true;
+        sink.client = *client;
     }
-    enum sessions_cmd_result result =
-        entry->call != nullptr ? entry->call(core, &item->sink, item->request) : entry->exec(core, item);
-    sessions_item_free(item);
+    enum sessions_cmd_result result = entry->call(core, &sink, request);
+    lang_free(alloc_heap(), &lang_request_desc, request);
     return result;
 }
 

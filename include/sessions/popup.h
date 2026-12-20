@@ -47,8 +47,8 @@ struct sessions_popup_callback {
 struct sessions_popup_spec {
     uint32_t flags;
     enum vt_box_lines lines;
-    // The item that waits for it to close.
-    const uint64_t *item;
+    // The run that waits for it to close.
+    const uint64_t *run;
     uint32_t px;
     uint32_t py;
     uint32_t sx;
@@ -80,8 +80,8 @@ enum sessions_popup_drag : uint8_t {
 struct sessions_popup {
     struct allocator *a;
     uint64_t id;
-    // The item that waits for it to close (has_item).
-    uint64_t item;
+    // The run that waits for it to close (has_run).
+    uint64_t run;
     // The program's parser (pd->ictx).
     struct vt_input_parser *ictx;
     struct sessions_popup_callback cb;
@@ -114,7 +114,7 @@ struct sessions_popup {
     uint32_t lb;
     struct vt_grid_cell border_cell;
     struct vt_grid_cell defaults;
-    bool has_item;
+    bool has_run;
     bool has_title;
     bool has_style;
     bool has_border_style;
@@ -129,9 +129,6 @@ struct sessions_popup {
 bool sessions_popup_present(const struct sessions_core *core, uint32_t client);
 // The client's popup's number, false if it shows none.
 bool sessions_popup_of_client(const struct sessions_core *core, uint32_t client, uint64_t *id);
-// Takes the item waiting for a client's popup to close, so closing it doesn't continue that item
-// (popup_take_item); false for none.
-bool sessions_popup_take_item(struct sessions_core *core, uint32_t client, uint64_t *item);
 // Changes the client's popup: its title, styles, lines and flags (popup_modify), each nullptr (or
 // lines VT_BOX_LINES_DEFAULT) to leave it. False if the client shows no popup.
 bool sessions_popup_modify(struct sessions_core *core, uint32_t client, const str *title, const str *style,

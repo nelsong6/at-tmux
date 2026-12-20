@@ -1,7 +1,7 @@
-// channel: wait, signal, lock, unlock. A command typed waits on a channel by its queue item; an app's call waits as a
-// callback woken with true when the channel is signalled or its lock taken, and false when the server ends. A move carries what
-// nobody has taken yet (the signalled channels nobody waited on) and a command client whose last
-// command is a wait.
+// channel: wait, signal, lock, unlock. A function waits on a channel in its run, woken when the channel is signalled
+// or its lock taken; an app's call waits as a callback woken with true then, and false when the server ends. A move
+// carries what nobody has taken yet (the signalled channels nobody waited on) and a command client whose last command
+// is a wait.
 //
 // From tmux's cmd-wait-for.c:
 // Copyright (c) 2013 Nicholas Marriott <nicholas.marriott@gmail.com>
@@ -129,11 +129,11 @@ static void channel_carried_done(struct sessions_core *core, uint32_t client) {
     sessions_client_unref(core, client);
 }
 
-// cmd_wait_for_wake: continues an item, or calls a callback.
+// cmd_wait_for_wake: continues a run, or calls a callback.
 static void channel_wake(struct sessions_core *core, const struct sessions_channel_waiter *w, bool done) {
     switch (w->kind) {
-    case SESSIONS_CHANNEL_WAITER_ITEM:
-        sessions_queue_continue(core, w->id);
+    case SESSIONS_CHANNEL_WAITER_RUN:
+        sessions_run_continue(core, w->run);
         break;
     case SESSIONS_CHANNEL_WAITER_CALLBACK:
         w->wake(core, w->token, w->data, done);
@@ -175,46 +175,35 @@ enum sessions_cmd_result sessions_channel_signal(struct sessions_core *core, str
     return SESSIONS_CMD_NORMAL;
 }
 
-enum sessions_cmd_result sessions_channel_wait(struct sessions_core *core, struct sessions_item *item, str name) {
-    if (!item->sink.has_client) {
-        sessions_item_error(item, STR("not able to wait"));
-        return SESSIONS_CMD_ERROR;
-    }
+// A wait or a lock needs no client (tmux's wait-for refused one with none: its queue was what waited); the run waits.
+enum sessions_cmd_result sessions_channel_wait(struct sessions_core *core, struct sessions_sink *sink, str name) {
     struct sessions_channel *ch = channel_add(core, name);
     if (ch->woken) {
-        sessions_log_debug("wait channel %.*s already woken (%" PRIu32 ")", (int)name.len, name.ptr, item->sink.client);
+        sessions_log_debug("wait channel %.*s already woken (run %" PRIu64 ")", (int)name.len, name.ptr, sink->run);
         channel_remove(core, name); // a latched one stays woken
         return SESSIONS_CMD_NORMAL;
     }
-    sessions_log_debug("wait channel %.*s not woken (%" PRIu32 ")", (int)name.len, name.ptr, item->sink.client);
+    sessions_log_debug("wait channel %.*s not woken (run %" PRIu64 ")", (int)name.len, name.ptr, sink->run);
     channel_push(core->commands->a, &ch->waiters,
-                 (struct sessions_channel_waiter){
-                     .kind = SESSIONS_CHANNEL_WAITER_ITEM, .id = item->id, .has_client = true, .client = item->sink.client});
+                 (struct sessions_channel_waiter){.kind = SESSIONS_CHANNEL_WAITER_RUN, .run = sink->run});
     return SESSIONS_CMD_WAIT;
 }
 
-enum sessions_cmd_result sessions_channel_lock(struct sessions_core *core, struct sessions_item *item, str name) {
-    if (!item->sink.has_client) {
-        sessions_item_error(item, STR("not able to lock"));
-        return SESSIONS_CMD_ERROR;
-    }
+enum sessions_cmd_result sessions_channel_lock(struct sessions_core *core, struct sessions_sink *sink, str name) {
     struct sessions_channel *ch = channel_add(core, name);
     if (ch->locked) {
         channel_push(core->commands->a, &ch->lockers,
-                     (struct sessions_channel_waiter){.kind = SESSIONS_CHANNEL_WAITER_ITEM,
-                                                      .id = item->id,
-                                                      .has_client = true,
-                                                      .client = item->sink.client});
+                     (struct sessions_channel_waiter){.kind = SESSIONS_CHANNEL_WAITER_RUN, .run = sink->run});
         return SESSIONS_CMD_WAIT;
     }
     ch->locked = true;
     return SESSIONS_CMD_NORMAL;
 }
 
-enum sessions_cmd_result sessions_channel_unlock(struct sessions_core *core, struct sessions_item *item, str name) {
+enum sessions_cmd_result sessions_channel_unlock(struct sessions_core *core, struct sessions_sink *sink, str name) {
     struct sessions_channel *ch = channel_get(core, name);
     if (ch == nullptr || !ch->locked) {
-        sessions_item_errorf(item, "channel %.*s not locked", (int)name.len, name.ptr);
+        sessions_sink_failf(sink, "channel %.*s not locked", (int)name.len, name.ptr);
         return SESSIONS_CMD_ERROR;
     }
     if (ch->lockers.len != 0) {
@@ -391,24 +380,25 @@ void sessions_channel_carry_woken(struct sessions_core *core, str name) {
 }
 
 // cmd_wait_for_exec, by the request's spelling: signal (-S), lock (-L), unlock (-U), wait.
-static enum sessions_cmd_result channel_cmd_exec(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_channel_signal *signal = lang_request_get_channel_signal(item->request);
+static enum sessions_cmd_result channel_cmd_exec(struct sessions_core *core, struct sessions_sink *sink,
+                                                 const struct lang_request *request) {
+    const struct lang_channel_signal *signal = lang_request_get_channel_signal(request);
     if (signal != nullptr) {
         return sessions_channel_signal(core, signal->channel);
     }
-    const struct lang_channel_lock *lock = lang_request_get_channel_lock(item->request);
+    const struct lang_channel_lock *lock = lang_request_get_channel_lock(request);
     if (lock != nullptr) {
-        return sessions_channel_lock(core, item, lock->channel);
+        return sessions_channel_lock(core, sink, lock->channel);
     }
-    const struct lang_channel_unlock *unlock = lang_request_get_channel_unlock(item->request);
+    const struct lang_channel_unlock *unlock = lang_request_get_channel_unlock(request);
     if (unlock != nullptr) {
-        return sessions_channel_unlock(core, item, unlock->channel);
+        return sessions_channel_unlock(core, sink, unlock->channel);
     }
-    const struct lang_channel_wait *wait = lang_request_get_channel_wait(item->request);
+    const struct lang_channel_wait *wait = lang_request_get_channel_wait(request);
     if (wait != nullptr) {
-        return sessions_channel_wait(core, item, wait->channel);
+        return sessions_channel_wait(core, sink, wait->channel);
     }
-    return sessions_commands_wrong(&item->sink);
+    return sessions_commands_wrong(sink);
 }
 
 const struct sessions_command_entry sessions_cmd_channel_wait = {
@@ -420,5 +410,5 @@ const struct sessions_command_entry sessions_cmd_channel_wait = {
     .usage = "[-L|-S|-U] channel",
     .target = SESSIONS_TARGET_NONE,
     .flags = 0,
-    .exec = channel_cmd_exec,
+    .call = channel_cmd_exec,
 };

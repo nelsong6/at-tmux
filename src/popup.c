@@ -820,17 +820,17 @@ static void popup_resize(struct sessions_core *core, uint32_t client, void *data
 }
 
 // A command-line client without a session exits with its popup's status (the client's retval).
-static void popup_answer_closed(struct sessions_core *core, uint64_t item, int32_t status) {
-    struct sessions_item *it = sessions_queue_find(core, item);
-    if (it != nullptr && it->sink.has_client) {
-        struct sessions_client *c = sessions_core_client(core, it->sink.client);
+static void popup_answer_closed(struct sessions_core *core, uint64_t run, int32_t status) {
+    const struct sessions_sink *sink = sessions_run_sink(core, run);
+    if (sink != nullptr && sink->has_client) {
+        struct sessions_client *c = sessions_core_client(core, sink->client);
         if (c != nullptr && !c->has_session) {
             c->retval = status;
         }
     }
 }
 
-// It closed (popup_free_cb): its answer is given, the waiting item goes on, and its program ends.
+// It closed (popup_free_cb): its answer is given, the waiting run goes on, and its program ends.
 static void popup_free(struct sessions_core *core, uint32_t client, void *data) {
     (void)client;
     const uint64_t *id = data;
@@ -845,10 +845,10 @@ static void popup_free(struct sessions_core *core, uint32_t client, void *data) 
         closed(core, pd->status, pd->cb.data);
     }
     popup_callback_drop(pd->a, &pd->cb);
-    if (pd->has_item) {
-        pd->has_item = false;
-        popup_answer_closed(core, pd->item, pd->status);
-        sessions_queue_continue(core, pd->item);
+    if (pd->has_run) {
+        pd->has_run = false;
+        popup_answer_closed(core, pd->run, pd->status);
+        sessions_run_continue(core, pd->run);
     }
     if (pd->has_job) {
         pd->has_job = false;
@@ -904,20 +904,6 @@ bool sessions_popup_of_client(const struct sessions_core *core, uint32_t client,
         return false;
     }
     *id = pd->id;
-    return true;
-}
-
-bool sessions_popup_take_item(struct sessions_core *core, uint32_t client, uint64_t *item) {
-    uint64_t id;
-    if (!sessions_popup_of_client(core, client, &id)) {
-        return false;
-    }
-    struct sessions_popup *pd = popup_find(core, id);
-    if (pd == nullptr || !pd->has_item) {
-        return false;
-    }
-    pd->has_item = false;
-    *item = pd->item;
     return true;
 }
 
@@ -1056,9 +1042,9 @@ static struct sessions_popup *popup_new(struct sessions_core *core, uint32_t cli
     if (spec->border_style != nullptr) {
         popup_set_buf(&pd->border_style, &pd->has_border_style, *spec->border_style);
     }
-    if (spec->item != nullptr) {
-        pd->has_item = true;
-        pd->item = *spec->item;
+    if (spec->run != nullptr) {
+        pd->has_run = true;
+        pd->run = *spec->run;
     }
     popup_style(core, place, STR("popup-border-style"), nullptr, pd->has_border_style, &pd->border_style,
                 &pd->border_cell);
@@ -1162,10 +1148,10 @@ static struct sessions_job_callbacks popup_job_callbacks(struct sessions_core *c
     };
 }
 
-// The item was queued for no client (a hook's or config file's).
-static bool popup_item_has_no_client(struct sessions_core *core, uint64_t item) {
-    const struct sessions_item *it = sessions_queue_find(core, item);
-    return it != nullptr && !it->sink.has_client;
+// The run is for no client (a hook's or config file's).
+static bool popup_run_has_no_client(struct sessions_core *core, uint64_t run) {
+    const struct sessions_sink *sink = sessions_run_sink(core, run);
+    return sink != nullptr && !sink->has_client;
 }
 
 bool sessions_popup_display(struct sessions_core *core, uint32_t client, const struct sessions_popup_spec *spec,
@@ -1179,8 +1165,8 @@ bool sessions_popup_display(struct sessions_core *core, uint32_t client, const s
     uint32_t jy;
     popup_inner(pd, &jx, &jy);
     uint32_t flags = SESSIONS_JOB_NOWAIT | SESSIONS_JOB_PTY | SESSIONS_JOB_KEEPWRITE | SESSIONS_JOB_DEFAULTSHELL;
-    // A hook's or config file's: the global queue waits for it.
-    if (spec->item != nullptr && popup_item_has_no_client(core, *spec->item)) {
+    // A hook's or config file's: its run, of no client, waits for it.
+    if (spec->run != nullptr && popup_run_has_no_client(core, *spec->run)) {
         flags |= SESSIONS_JOB_HOLDSQUEUE;
     }
     struct sessions_job_run r = {

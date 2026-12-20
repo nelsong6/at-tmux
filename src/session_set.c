@@ -23,7 +23,7 @@
 // server that took over a running one (upgrade-server) lost nothing, so its own set is never an offer; one the old
 // build had open holds no hand-over, and is shown again (ORD-114).
 //
-// A restore is a job of steps, one a tab, run off the global queue with a turn of the server's
+// A restore is a job of steps, one a tab, run on its timer with a turn of the server's
 // loop between them, so clients are answered while it runs. Each step is what it does as plain data
 // (a session made, a tab opened, its panes split, its layout and name, its active pane by its place),
 // done by calling the functions that do the work as the step runs: nothing is queued, no request is
@@ -2606,7 +2606,7 @@ static void set_job_free(struct allocator *a, struct sessions_set_job *job) {
 // ss_job_start: start a job that rebuilds snaps (taken, read from files, taken).
 static void set_job_start(struct sessions_core *core, struct sessions_set_snap *snaps, size_t nsnaps,
                           struct platform_buf_list *files, const uint32_t *replace, const uint32_t *client,
-                          const uint64_t *item, const uint32_t *item_client, bool silent) {
+                          const uint64_t *run, const uint32_t *run_client, bool silent) {
     struct allocator *a = core->a;
     struct sessions_set_state *st = set_state(core);
     struct buf replace_name;
@@ -2641,11 +2641,11 @@ static void set_job_start(struct sessions_core *core, struct sessions_set_snap *
     plan.steps = (struct sessions_set_steps){0};
     job->snaps = snaps;
     job->nsnaps = nsnaps;
-    if (item != nullptr) {
-        job->has_item = true;
-        job->item = *item;
-        job->has_item_client = item_client != nullptr;
-        job->item_client = item_client != nullptr ? *item_client : 0;
+    if (run != nullptr) {
+        job->has_run = true;
+        job->run = *run;
+        job->has_run_client = run_client != nullptr;
+        job->run_client = run_client != nullptr ? *run_client : 0;
     }
     if (silent && has_replace) {
         job->has_fresh = true;
@@ -2868,22 +2868,22 @@ static void set_job_end(struct sessions_core *core, bool done) {
             set_offer_soon(core);
         }
     }
-    if (job->has_item) {
+    if (job->has_run) {
         bool dead = false;
-        if (job->has_item_client) {
-            const struct sessions_client *c = sessions_core_client(core, job->item_client);
+        if (job->has_run_client) {
+            const struct sessions_client *c = sessions_core_client(core, job->run_client);
             dead = c != nullptr && (c->flags & SESSIONS_CLIENT_DEAD) != 0;
         }
         if (done && problem && !dead) {
-            struct sessions_item *item = sessions_queue_find(core, job->item);
-            if (item != nullptr) {
-                sessions_item_error(item, buf_str(&result));
+            struct sessions_sink *sink = sessions_run_sink(core, job->run);
+            if (sink != nullptr) {
+                sessions_sink_fail(sink, buf_str(&result));
             }
         }
-        sessions_queue_continue(core, job->item);
+        sessions_run_continue(core, job->run);
     }
     for (size_t i = 0; i < job->held_len; i++) {
-        sessions_queue_continue(core, job->held[i]);
+        sessions_run_continue(core, job->held[i]);
     }
     buf_drop(&result);
     set_job_free(a, job);
@@ -2935,7 +2935,7 @@ static bool set_archived(struct sessions_core *core, str name, struct sessions_s
 }
 
 enum status sessions_restore_set_restore(struct sessions_core *core, const str *paths, size_t n,
-                                         const uint32_t *client, const uint64_t *item, const uint32_t *item_client,
+                                         const uint32_t *client, const uint64_t *run, const uint32_t *run_client,
                                          struct error *err) {
     struct allocator *a = core->a;
     struct buf dir;
@@ -2991,7 +2991,7 @@ enum status sessions_restore_set_restore(struct sessions_core *core, const str *
     }
     buf_drop(&file);
     buf_drop(&dir);
-    set_job_start(core, snaps, n, &files, nullptr, client, item, item_client, false);
+    set_job_start(core, snaps, n, &files, nullptr, client, run, run_client, false);
     return status_ok;
 }
 
@@ -3110,7 +3110,7 @@ static enum set_named set_request_session(const struct sessions_core *core, cons
     return SET_NAMED_SESSION;
 }
 
-// Is a client one a hook's program (a job holding the global queue) runs, by its IX_QUEUE_JOB?
+// Is a client one a hook's program (a job a run of no client waits on) runs, by its IX_QUEUE_JOB?
 static bool set_holds_queue(const struct sessions_core *core, uint32_t client) {
     const struct sessions_client *c = sessions_core_client(core, client);
     if (c == nullptr || c->environment == nullptr) {
@@ -3120,8 +3120,8 @@ static bool set_holds_queue(const struct sessions_core *core, uint32_t client) {
     return e != nullptr && e->has_value && sessions_job_holds_queue(core, buf_str(&e->value));
 }
 
-enum status sessions_restore_set_hold(struct sessions_core *core, const struct sessions_item *item, uint32_t client,
-                                      bool *wait, struct error *err) {
+enum status sessions_restore_set_hold(struct sessions_core *core, const struct lang_request *request, uint64_t run,
+                                      uint32_t client, bool *wait, struct error *err) {
     *wait = false;
     struct sessions_set_job *job = set_state(core)->job;
     if (job == nullptr) {
@@ -3129,9 +3129,7 @@ enum status sessions_restore_set_hold(struct sessions_core *core, const struct s
     }
     struct buf name;
     buf_init(&name, core->a);
-    enum set_named named = item->kind == SESSIONS_WORK_FUNCTION && item->request != nullptr
-                               ? set_request_session(core, item->request, client, &name)
-                               : SET_NAMED_NOT;
+    enum set_named named = request != nullptr ? set_request_session(core, request, client, &name) : SET_NAMED_NOT;
     bool hold = false;
     switch (named) {
     case SET_NAMED_NOT:
@@ -3166,7 +3164,7 @@ enum status sessions_restore_set_hold(struct sessions_core *core, const struct s
                                          : ALLOC_RESIZE(core->a, job->held, job->held_cap, cap);
         job->held_cap = cap;
     }
-    job->held[job->held_len] = item->id;
+    job->held[job->held_len] = run;
     job->held_len++;
     *wait = true;
     return status_ok;
@@ -3183,13 +3181,13 @@ static void set_started(struct sessions_core *core, void (*start)(struct session
     set_restore_tell(core);
 }
 
-// The start, as the item that holds it runs: data is the function (in a box, as an item's data is a pointer).
+// The start, as the run that holds it gets to it: data is the function (in a box, as a step's data is a pointer).
 struct set_start_box {
     void (*start)(struct sessions_core *core);
 };
 
-static enum sessions_cmd_result set_started_item(struct sessions_core *core, struct sessions_item *item, void *data) {
-    (void)item;
+static enum sessions_cmd_result set_started_step(struct sessions_core *core, struct sessions_sink *sink, void *data) {
+    (void)sink;
     set_started(core, ((struct set_start_box *)data)->start);
     return SESSIONS_CMD_NORMAL;
 }
@@ -3198,12 +3196,11 @@ static void set_start_box_drop(struct allocator *a, void *data) {
     ALLOC_DROP(a, (struct set_start_box *)data, 1);
 }
 
-void sessions_restore_set_queue_started(struct sessions_core *core, void (*start)(struct sessions_core *core)) {
+void sessions_restore_set_started_later(struct sessions_core *core, void (*start)(struct sessions_core *core)) {
     struct set_start_box *box = ALLOC(core->a, struct set_start_box, 1);
     box->start = start;
-    sessions_queue_append(core, nullptr,
-                          sessions_item_callback_new(core, "session-set-started", set_started_item, box,
-                                                     set_start_box_drop));
+    struct sessions_origin origin = {0};
+    sessions_run_then(core, &origin, nullptr, set_started_step, box, set_start_box_drop, true);
 }
 
 // A menu of the session set's closed without a choice.

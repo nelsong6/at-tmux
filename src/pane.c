@@ -1009,7 +1009,7 @@ void sessions_pane_set_next_ids(struct sessions_core *core, uint32_t tab, uint32
     core->next.pane = pane;
 }
 
-STATUS enum status sessions_pane_start_input(struct sessions_core *core, uint32_t pane, struct sessions_item *item,
+STATUS enum status sessions_pane_start_input(struct sessions_core *core, uint32_t pane, struct sessions_sink *sink,
                                              bool *reading, struct error *err) {
     const struct sessions_pane *p = sessions_core_pane(core, pane);
     if (p == nullptr || (p->flags & SESSIONS_PANE_EMPTY) == 0) {
@@ -1017,7 +1017,7 @@ STATUS enum status sessions_pane_start_input(struct sessions_core *core, uint32_
         return status_failed;
     }
     // A client's standard input was a command client's; none has one now.
-    (void)item;
+    (void)sink;
     *reading = false;
     return status_ok;
 }

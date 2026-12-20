@@ -56,26 +56,6 @@ enum status sessions_action_function(struct allocator *a, struct lang_request *r
     return status_ok;
 }
 
-// Marks every function of an action a person's command.
-static void action_mark_command(struct sessions_action *action) {
-    if (action->kind == SESSIONS_ACTION_FUNCTION) {
-        action->command = true;
-    } else if (action->kind == SESSIONS_ACTION_SEQUENCE) {
-        for (size_t i = 0; i < action->sequence.len; i++) {
-            action_mark_command(&action->sequence.items[i]);
-        }
-    }
-}
-
-enum status sessions_action_command(struct allocator *a, struct lang_request *request, struct sessions_action *out,
-                                    struct error *err) {
-    if (sessions_action_function(a, request, out, err) != status_ok) {
-        return status_failed;
-    }
-    action_mark_command(out);
-    return status_ok;
-}
-
 struct sessions_action sessions_action_sequence(void) {
     struct sessions_action a = {.kind = SESSIONS_ACTION_SEQUENCE};
     sessions_actions_init(&a.sequence);
@@ -121,7 +101,6 @@ void sessions_action_clone(struct allocator *a, struct sessions_action *to, cons
     case SESSIONS_ACTION_FUNCTION:
         *to = (struct sessions_action){.kind = SESSIONS_ACTION_FUNCTION,
                                        .function = from->function,
-                                       .command = from->command,
                                        .request = sessions_request_clone(a, from->request)};
         return;
     case SESSIONS_ACTION_SEQUENCE:
@@ -536,18 +515,15 @@ static bool kb_call_now(struct sessions_core *core, const struct sessions_key_pr
     return false;
 }
 
-// Calls a callable action (kb_callable): a sequence's each in order.
+// Calls a callable action (kb_callable): a call now, else in a run of its own, a sequence's each in order there, so one
+// that waits (a channel, a menu's pick) holds the rest until it is woken.
 static void kb_call_all(struct sessions_core *core, const struct sessions_key_press *press,
                         const struct sessions_action *action, uint32_t flags) {
-    if (action->kind == SESSIONS_ACTION_SEQUENCE) {
-        for (size_t i = 0; i < action->sequence.len; i++) {
-            kb_call_all(core, press, &action->sequence.items[i], flags);
-        }
-    } else if (action->kind == SESSIONS_ACTION_FUNCTION) {
-        sessions_function_call(core, press, action, flags, nullptr);
-    } else {
+    if (action->kind == SESSIONS_ACTION_CALL) {
         (void)kb_call_now(core, press, action);
+        return;
     }
+    sessions_function_call(core, press, action, flags, nullptr);
 }
 
 void sessions_action_run_now(struct sessions_core *core, const uint32_t *client, const struct sessions_found *current,
@@ -567,9 +543,7 @@ void sessions_action_run_now(struct sessions_core *core, const uint32_t *client,
         sessions_find_from_client(core, *client, &press.current);
     }
     if (action->kind == SESSIONS_ACTION_SEQUENCE) {
-        for (size_t i = 0; i < action->sequence.len; i++) {
-            sessions_action_run_now(core, client, &press.current, event, &action->sequence.items[i]);
-        }
+        kb_call_all(core, &press, action, 0);
     } else {
         (void)kb_call_now(core, &press, action);
     }
@@ -577,10 +551,8 @@ void sessions_action_run_now(struct sessions_core *core, const uint32_t *client,
 }
 
 void sessions_key_bindings_dispatch(struct sessions_core *core, const struct sessions_binding *binding,
-                                    const struct sessions_item *after, const uint32_t *client,
-                                    const struct sessions_key_event *event, const struct sessions_found *current,
-                                    bool server_queue) {
-    struct allocator *a = core->a;
+                                    const uint32_t *client, const struct sessions_key_event *event,
+                                    const struct sessions_found *current) {
     bool read_only = false;
     if (client != nullptr) {
         struct sessions_client *c = sessions_core_client(core, *client);
@@ -592,16 +564,10 @@ void sessions_key_bindings_dispatch(struct sessions_core *core, const struct ses
         return;
     }
     if (read_only && !sessions_key_bindings_all_read_only(core, &binding->action)) {
-        struct sessions_item *item = sessions_item_error_item(core, STR("client is read-only"));
-        if (after != nullptr) {
-            sessions_queue_insert_items_after(core, after, &item, 1);
-        } else {
-            struct sessions_origin origin = {0};
-            sessions_queue_append_with(core, server_queue ? nullptr : client, client, &origin, &item, 1);
-        }
+        sessions_run_say_error(core, *client, STR("client is read-only"));
         return;
     }
-    // A function: called now, as the key is pressed.
+    // A function: called now, as the key is pressed. An empty sequence calls nothing.
     if (kb_callable(&binding->action)) {
         struct sessions_key_press press = {0};
         if (client != nullptr) {
@@ -617,28 +583,7 @@ void sessions_key_bindings_dispatch(struct sessions_core *core, const struct ses
         } else if (client != nullptr) {
             sessions_find_from_client(core, *client, &press.current);
         }
-        kb_call_all(core, &press, &binding->action, binding->repeat ? SESSIONS_STATE_REPEAT : 0);
-        return;
-    }
-    struct sessions_origin origin = {0};
-    if (current != nullptr) {
-        origin.current = *current;
-    }
-    if (event != nullptr) {
-        origin.has_event = true;
-        origin.event = *event;
-    }
-    origin.flags = binding->repeat ? SESSIONS_STATE_REPEAT : 0;
-    struct sessions_actions actions;
-    sessions_actions_init(&actions);
-    struct sessions_action copy;
-    sessions_action_clone(a, &copy, &binding->action);
-    sessions_actions_push(a, &actions, copy);
-    if (after != nullptr) {
-        // Its own state either way, from the key's event and target: the key's item has none.
-        sessions_queue_insert_after_with(core, after, &origin, &actions);
-    } else {
-        sessions_queue_run_actions_on(core, server_queue ? nullptr : client, client, &origin, &actions);
+        kb_call_all(core, &press, &binding->action, binding->repeat ? SESSIONS_RUN_REPEAT : 0);
     }
 }
 
@@ -687,7 +632,7 @@ void sessions_key_bindings_client_attached(struct sessions_core *core, uint32_t 
     const struct sessions_binding *b = sessions_key_bindings_get(core, STR("root"), key);
     if (b != nullptr) {
         struct sessions_key_event event = sessions_key_event_of_key(key);
-        sessions_key_bindings_dispatch(core, b, nullptr, &client, &event, nullptr, false);
+        sessions_key_bindings_dispatch(core, b, &client, &event, nullptr);
     }
 }
 

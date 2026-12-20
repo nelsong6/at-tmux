@@ -1099,7 +1099,7 @@ enum status sessions_find_target(const struct sessions_core *core, struct sessio
 
     struct find_state fs = find_clear(flags);
 
-    // The current state: the marked pane, the queue's, the client's.
+    // The current state: the marked pane, the run's, the client's.
     struct sessions_found marked;
     bool has_marked = find_marked_pane(core, &marked);
     struct find_state current;

@@ -1,13 +1,13 @@
-// Commands: what one is, its call, the queue, targets (cmd.c, cmd-queue.c, cmd-find.c, arguments.c). A command is
+// Commands: what one is, its call, runs, targets (cmd.c, cmd-queue.c, cmd-find.c, arguments.c). A command is
 // a function (kb ix-is-functions-commands-only-in-the-shell): its arguments are the language's typed request, and it
 // is called directly, never found by its name nor parsed from a line; nothing here reads text but parse.h's config
 // files.
 //
-// The queue: the global queue and one per client, holding what runs in its turn (a compiled function's call, a
-// callback, a function one of a sequence calls after one that waits) and a call that waits, until it goes on; the
-// state a run shares (the current target, the event that ran it, its flags, who is told what it printed), hooks, and
-// where what a function prints or fails with goes. A hook's action is a function whose arguments take values from the
-// event it runs for (lang_program's from_event), never `#{hook_pane}`.
+// Runs (cmd-queue.c cut to what waits): a function is called now, with its typed arguments and a sink; the calls
+// after it in a run go on in order, and one that waits (a channel, a prompt, a menu, a restore) holds the rest in one
+// small record on the core's loop until it is woken. Hooks, and where what a function prints or fails with goes. A
+// hook's action is a function whose arguments take values from the event it runs for (lang_program's from_event),
+// never `#{hook_pane}`.
 #ifndef SESSIONS_COMMAND_H
 #define SESSIONS_COMMAND_H
 
@@ -18,7 +18,6 @@
 #include "sessions/keys.h"
 
 struct sessions_core;
-struct sessions_item;
 
 // An array of old_count grown to new_count (old_count 0: a new one; the allocator resizes no
 // nullptr).
@@ -36,10 +35,6 @@ enum sessions_target_kind {
     SESSIONS_TARGET_CLIENT,
 };
 
-// A command's function as the queue still calls it: the core and its queue item (the typed request is the item's).
-// It goes once every noun's function takes its arguments (sessions_command_call).
-typedef enum sessions_cmd_result sessions_command_exec(struct sessions_core *core, struct sessions_item *item);
-
 struct sessions_sink;
 
 // A command's function (kb ix-is-functions-commands-only-in-the-shell): the core, where it answers, and its typed
@@ -48,8 +43,8 @@ typedef enum sessions_cmd_result sessions_command_call(struct sessions_core *cor
                                                        const struct lang_request *request);
 
 // One command: its noun and verb (`pane split`), its piece, its old tmux name and alias (kept for
-// the cutover's reader only; nullptr for none), what its target finds, and its function: call, taking its
-// arguments, or, for a noun not yet moved to that, exec, taking a queue item.
+// the cutover's reader only; nullptr for none), what its target finds, and its function, taking its
+// arguments.
 struct sessions_command_entry {
     const char *piece;
     const char *noun;
@@ -59,7 +54,6 @@ struct sessions_command_entry {
     const char *usage;
     enum sessions_target_kind target;
     uint32_t flags;
-    sessions_command_exec *exec;
     sessions_command_call *call;
 };
 
@@ -93,7 +87,7 @@ struct sessions_found {
 };
 
 // A press of a key whose binding is a function (kb ix-is-functions-commands-only-in-the-shell): who
-// pressed it and what it is for, handed to the function on the core's thread with nothing queued.
+// pressed it and what it is for, handed to the function on the core's thread.
 struct sessions_key_press {
     bool has_client;
     uint32_t client;
@@ -114,7 +108,8 @@ enum sessions_out_kind {
 // takes its typed arguments and this. The client it acts for (its own, else the current one), the current client
 // found for it, the key or mouse event that called it, the current target (which it may move for the calls after it),
 // what its target found (what its after- hook is for), whether a key's repeat called it (CMDQ_STATE_REPEAT), whether
-// whoever typed it reads what it prints (ix's shell), and where what it prints, or why it fails, goes: put, told to.
+// whoever typed it reads what it prints (ix's shell), the run it is called in (by number: one that waits keeps it, to
+// be woken by it), and where what it prints, or why it fails, goes: put, told to.
 struct sessions_sink {
     struct allocator *a;
     bool has_client;
@@ -127,6 +122,7 @@ struct sessions_sink {
     struct sessions_found target;
     bool repeat;
     bool typed;
+    uint64_t run;
     void (*put)(void *to, enum sessions_out_kind kind, str text);
     void *to;
 };
@@ -162,287 +158,123 @@ struct sessions_hook_facts *sessions_hook_facts_clone(struct allocator *a, const
 // Frees the facts; nullptr does nothing.
 void sessions_hook_facts_free(struct allocator *a, struct sessions_hook_facts *f);
 
-// Where the commands of a queue item came from, and what they run with (the state cmdq_state
-// carried): what a menu or prompt keeps to run its action later "with the item's state". Its hook
-// facts and file are its own; a function taking an origin takes them.
+// --- Runs: calls in order, and what waits --------------------------------------------------------------
+
+// A run's flags. A key's repeat called it (CMDQ_STATE_REPEAT; SESSIONS_RUN_REPEAT is key_bindings.h's), and hooks
+// don't run for what its calls do (a hook's own calls).
+#define SESSIONS_RUN_NO_HOOKS 0x4u
+
+// Who is told what a run's calls printed or why one failed, in its place: a function typed in ix's own shell
+// (calls_function.c). done is told once its last call is done, or gone when the core ends first.
+struct sessions_teller {
+    void (*print)(void *ctx, str text);
+    void (*fail)(void *ctx, str text);
+    void (*done)(void *ctx, bool gone);
+    void *ctx;
+};
+
+// Where a run's calls come from and what they are called for: the client (its own, else the current one), the
+// current target, the key or mouse event, the run's flags, the facts of the hook it runs for, the config file and
+// line it was read from, and who reads what it prints (has_teller; else a person's command says it to its client and
+// the message log, a key's says its failure as a key's). Its hook facts and file are its own: a function taking an
+// origin takes them.
 struct sessions_origin {
+    bool has_client;
+    uint32_t client;
     struct sessions_found current;
     bool has_event;
     struct sessions_key_event event;
     uint32_t flags;
-    // Who is told what the calls printed, or why one failed (a function typed in ix's own shell: calls_function.c):
-    // told it once, taken (freed from a), or nullptr when they go unanswered, as the core ends before they have run.
-    // nullptr: no one; what they print goes to their client.
-    void (*answered)(struct allocator *a, void *ctx, struct lang_answer *answer);
-    void *answered_ctx;
     struct sessions_hook_facts *hook;
-    // The config file and line the commands were read from.
     bool has_file;
     struct buf file;
     uint32_t line;
-};
-
-// Frees what an origin holds (its hook facts and file), leaving it empty.
-void sessions_origin_drop(struct allocator *a, struct sessions_origin *origin);
-
-// --- Items ----------------------------------------------------------------------------------------
-
-// A state's flags (CMDQ_STATE_*); SESSIONS_STATE_REPEAT (0x1) is key_bindings.h's.
-// Hooks don't run for what this state's items do (a hook's own commands).
-#define SESSIONS_STATE_NO_HOOKS 0x4u
-
-// A callback item's function (cmdq_get_callback): the core and the item, for its client and so
-// it can print or fail, with its data.
-typedef enum sessions_cmd_result sessions_item_callback(struct sessions_core *core, struct sessions_item *item,
-                                                        void *data);
-// Frees a callback's data when its item goes.
-typedef void sessions_item_data_drop(struct allocator *a, void *data);
-
-enum sessions_work_kind {
-    // A function called in its turn, or a call that waits: its entry and its arguments.
-    SESSIONS_WORK_FUNCTION,
-    // A callback, with the name sessions_queue_waits_last knows it by.
-    SESSIONS_WORK_CALLBACK,
-};
-
-struct sessions_out {
-    enum sessions_out_kind kind;
-    struct buf text;
-};
-
-struct sessions_queue_state;
-
-struct sessions_item {
-    struct allocator *a;
-    // SESSIONS_WORK_FUNCTION: its arguments (owned) and its function.
-    struct lang_request *request;
-    const struct sessions_command_entry *entry;
-    // SESSIONS_WORK_CALLBACK's static name.
-    const char *callback_name;
-    sessions_item_callback *callback;
-    void *data;
-    sessions_item_data_drop *data_drop;
-    // The event a hook's item runs for (owned), or nullptr.
-    struct sessions_hook_facts *hook;
-    uint64_t id;
-    // What it gave, delivered after each run (to its client, the message log or its tool).
-    struct sessions_out *out;
-    size_t nout;
-    size_t out_cap;
-    // When it ran, in nanoseconds since the epoch; 0 before.
-    int64_t time;
-    // The queue's own.
-    struct sessions_queue_state *state;
-    // `[pane split/7]`, for the log.
-    struct buf name;
-    // The config file and line it was read from (has_file).
-    struct buf file;
-    // Where its function answers, and what it is called for: its client, the current client, the key or mouse event
-    // that ran it if a binding did (cmdq_get_event), the state's current target (which a command may change for those
-    // after it) and what its target found. What it prints and fails with is put in out.
-    struct sessions_sink sink;
-    enum sessions_work_kind kind;
-    uint32_t line;
-    // Items of one command line or file; an error drops the rest of its group.
-    uint32_t group;
-    uint32_t number;
-    uint32_t queue; // has_queue
-    bool has_file;
-    bool has_queue;
-    bool fired;
-    bool waiting;
-    // SESSIONS_WORK_FUNCTION: a person's command (typed, a config's line, a prompt's answer), which says what it ran
-    // in the message log, runs its after- and command-error hooks, and prints to whoever asked; else a key's, a
-    // hook's or a menu's function, whose printing has no reader and whose failure is said as a key's is.
+    // Its functions are a person's commands (a config file's lines, what he typed): what runs is said in the message
+    // log, and their after- and command-error hooks run.
     bool command;
+    bool has_teller;
+    struct sessions_teller teller;
 };
 
-// A function's call (taken: its arguments) by its entry, run by sessions_function_run, in its turn, or by a test.
-struct sessions_item *sessions_item_with_entry(struct sessions_core *core, const struct sessions_command_entry *entry,
-                                               struct lang_request *request);
-// A callback item (cmdq_get_callback): its static name, function and data (taken; drop frees it,
-// nullptr for none).
-struct sessions_item *sessions_item_callback_new(struct sessions_core *core, const char *name,
-                                                 sessions_item_callback *callback, void *data,
-                                                 sessions_item_data_drop *drop);
-// An item that fails with error when it runs (cmdq_get_error).
-struct sessions_item *sessions_item_error_item(struct sessions_core *core, str error);
-// Frees an item no queue holds, and its share of its state (answering no tool).
-void sessions_item_free(struct sessions_item *item);
+// Frees what an origin holds (its hook facts and file; a teller is told gone), leaving it empty.
+void sessions_origin_drop(struct allocator *a, struct sessions_origin *origin);
+// The origin of the run a function is called in, for calls made later in its place (a menu's, a prompt's): its client,
+// current target, event, flags, hook facts and file; no teller.
+void sessions_sink_origin(const struct sessions_sink *sink, struct sessions_origin *out);
 
-// Shows text from the command (cmdq_print).
-void sessions_item_print(struct sessions_item *item, str text);
-// Shows the command's error (cmdq_error).
-void sessions_item_error(struct sessions_item *item, str text);
-[[gnu::format(printf, 2, 3)]] void sessions_item_errorf(struct sessions_item *item, const char *format, ...);
-// Whether what this item prints answers whoever typed it (the language's Typed), not a client.
-bool sessions_item_printed_wanted(const struct sessions_item *item);
-// What a menu, prompt or delayed action keeps to run later as this item's commands would: its
-// current target, event and flags (never whom it answers), into out (the caller's to drop).
-void sessions_item_origin(const struct sessions_item *item, struct sessions_origin *out);
-// What an item's target found (cmdq_get_target), into out.
-void sessions_item_target(const struct sessions_item *item, struct sessions_found *out);
-// An item's client (cmdq_get_client); false for none.
-bool sessions_item_client(const struct sessions_item *item, uint32_t *client);
+// A step of the core's own in a run, in its turn: called with the run's sink and its data. One that waits
+// (SESSIONS_CMD_WAIT) is called again once its run is woken. Frees its data when it goes.
+typedef enum sessions_cmd_result sessions_run_fn(struct sessions_core *core, struct sessions_sink *sink, void *data);
+typedef void sessions_run_data_drop(struct allocator *a, void *data);
 
-// --- The queue --------------------------------------------------------------------------------------
+// Calls actions (taken) in order with origin (taken), now: each function with its typed arguments and the run's sink,
+// each call with who it is for. One that waits (SESSIONS_CMD_WAIT) holds the rest, which go on once it is woken
+// (sessions_run_continue): the run is the one small record the core's loop keeps for it. A person's command waiting
+// for a restore is held so too (the outlet's restore_hold).
+void sessions_run(struct sessions_core *core, struct sessions_origin *origin, struct sessions_actions *actions);
+// The same on the loop's next pass (what a hook or a change's notice runs, after what runs now).
+void sessions_run_later(struct sessions_core *core, struct sessions_origin *origin, struct sessions_actions *actions);
+// Actions (taken; nullptr for none), then a step of the core's own (fn with data, freed by drop; nullptr for none),
+// in a run of their own with origin (taken): now, or on the loop's next pass (later).
+void sessions_run_then(struct sessions_core *core, struct sessions_origin *origin, struct sessions_actions *actions,
+                       sessions_run_fn *fn, void *data, sessions_run_data_drop *drop, bool later);
+// Actions (taken) the function sink is called in has run next in its place, before the rest (a config file's lines,
+// in the turn of the load that reads it); then fn with data, if fn is not nullptr.
+void sessions_sink_then(struct sessions_core *core, struct sessions_sink *sink, struct sessions_actions *actions,
+                        sessions_run_fn *fn, void *data, sessions_run_data_drop *drop);
+// The sink of a waiting run, by its number (sink->run as the function that waits was called), to say what it printed
+// or why it failed once woken; nullptr when the run is gone.
+struct sessions_sink *sessions_run_sink(struct sessions_core *core, uint64_t run);
+// Wakes a waiting run (cmdq_continue): the loop goes on with it on its next pass. Nothing for a run that is gone.
+void sessions_run_continue(struct sessions_core *core, uint64_t run);
+// The loop's pass: the runs woken and those for later go on, each until it waits or is done; how many steps ran.
+uint32_t sessions_runs_pass(struct sessions_core *core);
+// Whether a run waits for anything, or has something left for later.
+bool sessions_runs_waiting(const struct sessions_core *core);
+// The call running is a hook's own (its run has SESSIONS_RUN_NO_HOOKS): a change's notice runs no hook.
+bool sessions_runs_without_hooks(const struct sessions_core *core);
+// What a person's command says to a client, said there: an error to its status line, or to the message log and the
+// client with no session (cmdq_error's paths).
+void sessions_run_say_error(struct sessions_core *core, uint32_t client, str text);
 
-// What the queue needs from the server and restore (chunks 9, 10, 17), handed to it at start;
-// without one, what would go there is kept in the queue's undelivered list (tests, a server not
-// yet started).
-struct sessions_queue_outlet {
-    // A command's text for a client (server_client_print): a command-line client's stdout, an
-    // attached client's view.
+// What the runs need from the server and restore, handed to them at start; with none, what would go there is not
+// said (a test's core).
+struct sessions_run_outlet {
+    // A command's text for a client (server_client_print): an attached client's view.
     void (*print)(struct sessions_core *core, uint32_t client, str text);
     // A command's error for a client with no session (file_error), which then exits 1.
     void (*error)(struct sessions_core *core, uint32_t client, str text);
     // The message on an attached client's status line (status_message_set).
     void (*status)(struct sessions_core *core, uint32_t client, str text);
-    // A line in the message log (server_add_message).
+    // A line of the message log (server_add_message).
     void (*message)(struct sessions_core *core, str line);
-    // A config file's error, `file:line: message` (cfg_add_cause).
+    // A config's error (cfg_add_cause).
     void (*config_cause)(struct sessions_core *core, str cause);
-    // The log's "command failed" line (log_message); command nullptr for an item with none.
+    // The log's "command failed" line: the function's noun and verb (nullptr for none) and its message.
     void (*failed)(struct sessions_core *core, const str *command, str message);
-    // Whether a command that waits for a restore runs now (session_set_hold): status_ok with
-    // *wait true holds it, status_failed fails it with err's reason.
-    enum status (*restore_hold)(struct sessions_core *core, const struct sessions_item *item, uint32_t client,
-                                bool *wait, struct error *err);
-    // A command ran: the session set may have changed (session_set_changed).
+    // Whether a person's command waits for a restore running in its session (session_set_hold): *wait, with the run
+    // that waits recorded to be woken; failing says why it can't.
+    enum status (*restore_hold)(struct sessions_core *core, const struct lang_request *request, uint64_t run,
+                                uint32_t client, bool *wait, struct error *err);
+    // A function ran: the state saved may have changed.
     void (*changed)(struct sessions_core *core);
 };
 
-// What a command gave with no outlet to deliver it to, as the outlet's function would have had it.
-enum sessions_undelivered_kind {
-    SESSIONS_UNDELIVERED_PRINT,
-    SESSIONS_UNDELIVERED_ERROR,
-    SESSIONS_UNDELIVERED_STATUS,
-    SESSIONS_UNDELIVERED_MESSAGE,
-    SESSIONS_UNDELIVERED_CONFIG_CAUSE,
-};
+struct sessions_runs;
+struct sessions_runs *sessions_runs_new(struct allocator *a);
+// The runs left go, their tellers told gone.
+void sessions_runs_free(struct sessions_core *core, struct sessions_runs *runs);
+void sessions_runs_set_outlet(struct sessions_core *core, const struct sessions_run_outlet *outlet);
 
-struct sessions_undelivered {
-    enum sessions_undelivered_kind kind;
-    bool has_client;
-    uint32_t client;
-    struct buf text;
-};
-
-struct sessions_queue_list;
-struct sessions_queue_delayed;
-
-struct sessions_queue {
-    struct allocator *a;
-    // The global queue first, then each client's by number.
-    struct sessions_queue_list *queues;
-    size_t nqueues;
-    size_t queues_cap;
-    struct sessions_queue_delayed *delayed;
-    size_t ndelayed;
-    size_t delayed_cap;
-    uint64_t next_id;
-    uint32_t next_group;
-    uint32_t number;
-    bool has_outlet;
-    struct sessions_queue_outlet outlet;
-    struct sessions_undelivered *undelivered;
-    size_t nundelivered;
-    size_t undelivered_cap;
-};
-
-// The core's queue (core.c makes and frees it); its items and states go with it.
-struct sessions_queue *sessions_queue_new(struct allocator *a);
-void sessions_queue_free(struct sessions_core *core, struct sessions_queue *q);
-// Drops the undelivered list's entries.
-void sessions_queue_clear_undelivered(struct sessions_queue *q);
-
-// Appends an item (taken) to a client's queue (nullptr: the global one), run for that client, with
-// a state of its own (cmdq_append).
-void sessions_queue_append(struct sessions_core *core, const uint32_t *client, struct sessions_item *item);
-// Appends items to a client's queue (queue nullptr: the server's), for a client, sharing one state
-// made from origin (taken) and one group (cmdq_get_command and cmdq_append_to); the items are
-// taken. A client's item on the global queue doesn't wait behind a command holding the client's
-// own queue (cmdq_append_server).
-void sessions_queue_append_with(struct sessions_core *core, const uint32_t *queue, const uint32_t *client,
-                                struct sessions_origin *origin, struct sessions_item **items, size_t count);
-// Runs actions (taken) on a client's queue (queue nullptr: the server's), for a client, with an
-// origin (taken): a binding while its client shows a menu runs from the server's queue.
-void sessions_queue_run_actions_on(struct sessions_core *core, const uint32_t *queue, const uint32_t *client,
-                                   struct sessions_origin *origin, struct sessions_actions *actions);
-// Runs actions (taken; a binding's, a menu pick's, a prompt's answer) for a client on its queue,
-// with an origin (taken).
-void sessions_queue_run_actions(struct sessions_core *core, const uint32_t *client, struct sessions_origin *origin,
-                                struct sessions_actions *actions);
-// Actions (taken) run next, right after an item and with its state (its client, target and
-// event), as cmdq_insert_after does: how a handler acts, and a hook's commands.
-void sessions_queue_insert_actions_after(struct sessions_core *core, const struct sessions_item *item,
-                                         struct sessions_actions *actions);
-// Puts actions (taken; a key's binding) after an item with a state of their own made from origin
-// (taken): the key's event, target and flags (key_bindings_dispatch's cmdq_new_state).
-void sessions_queue_insert_after_with(struct sessions_core *core, const struct sessions_item *after,
-                                      struct sessions_origin *origin, struct sessions_actions *actions);
-// Puts items (taken; a callback, a config's commands) after another, in order, sharing its state
-// (cmdq_insert_after).
-void sessions_queue_insert_items_after(struct sessions_core *core, const struct sessions_item *after,
-                                       struct sessions_item **items, size_t count);
-// The same for an item known only by its number (one that is waiting: config load's next file, a
-// prompt's or confirm's answer, display-panes' pick), sharing its state. The number of the last
-// item inserted into *last; false (the items freed) if after is no longer queued.
-bool sessions_queue_insert_items_after_id(struct sessions_core *core, uint64_t after, struct sessions_item **items,
-                                          size_t count, uint64_t *last);
-// Actions (taken) right after the item numbered after, with its state.
-bool sessions_queue_insert_after_id(struct sessions_core *core, uint64_t after, struct sessions_actions *actions,
-                                    uint64_t *last);
-// Actions (taken) run on an item's queue for its client with its origin once delay_ms has passed
-// (a compiled pause: double-click's copy waits 0.3 s so the selection shows). The item does not
-// wait for it.
-void sessions_queue_insert_after_delay(struct sessions_core *core, const struct sessions_item *after, uint64_t delay_ms,
-                                       struct sessions_actions *actions);
-// The queue's timer kind (SESSIONS_SOURCE_TIMER's timer_kind) for a delayed insert.
-#define SESSIONS_TIMER_QUEUE_DELAY 16
-// A delayed insert's timer fired: its actions are queued. False if it was no delayed insert's.
-bool sessions_queue_timer(struct sessions_core *core, uint32_t n);
-// Queues the hook named by facts (taken), after item (or on the global queue), with a state of its
-// own that runs no hooks, for the event the facts describe and with current as its target
-// (cmdq_insert_hook). Nothing if the hook has no actions or item's state runs none. session picks
-// whose hook option (nullptr or gone: the global session options').
-void sessions_queue_insert_hook(struct sessions_core *core, const struct sessions_item *item, const uint32_t *session,
-                                const struct sessions_found *current, struct sessions_hook_facts *facts);
-// The same for a function's call, by where it answers (the item whose sink it is, while the queue calls the function).
+// Calls a hook (named by facts, taken) for a function's call (sink; nullptr for none), with session picking whose hook
+// option (nullptr or gone: the global session options') and current as its target (cmdq_insert_hook): its functions
+// now, each in its turn; its compiled calls on the loop's next pass. Nothing if it has no actions or the call is a
+// hook's own.
 void sessions_sink_hook(struct sessions_core *core, const struct sessions_sink *sink, const uint32_t *session,
-                       const struct sessions_found *current, struct sessions_hook_facts *facts);
-// notify_add's cmdq_append of notify_callback: the hook name queued with this target, to run as a
-// global queue item with no hooks of its own (the queue calls sessions_notify_run_hook).
-void sessions_queue_hook(struct sessions_core *core, str name, const struct sessions_found *target);
-// Resumes a waiting item (cmdq_continue); the loop runs it on its next pass.
-void sessions_queue_continue(struct sessions_core *core, uint64_t id);
-// The queued item numbered id, or nullptr: a waiting item's own, to print, fail or answer once
-// woken; sessions_queue_deliver then delivers what it gave.
-struct sessions_item *sessions_queue_find(struct sessions_core *core, uint64_t id);
-void sessions_queue_deliver(struct sessions_core *core, struct sessions_item *item);
-// Whether item id waits and is all its queue has left to run but a callback named callback after
-// it (cmdq_waits_last: a command client's done callback).
-bool sessions_queue_waits_last(const struct sessions_core *core, uint64_t id, const char *callback);
-// A gone client's commands not run yet are dropped; its callbacks still run (so its done callback
-// ends it). Whether anything is left on its queue (cmdq_drop_commands).
-bool sessions_queue_drop_commands(struct sessions_core *core, uint32_t client);
-// A client's queue goes with it (cmdq_free); anything still on it is dropped.
-void sessions_queue_free_client(struct sessions_core *core, uint32_t client);
-// Whether a client's (nullptr: the global) queue is empty (cmdq_empty).
-bool sessions_queue_is_empty(const struct sessions_core *core, const uint32_t *client);
-// The command running asked for no hooks (cmdq_running's CMDQ_STATE_NOHOOKS).
-bool sessions_queue_running_without_hooks(const struct sessions_core *core);
-// The item a queue is running (cmdq_running), by number; false for none.
-bool sessions_queue_running(const struct sessions_core *core, const uint32_t *client, uint64_t *id);
-// How many items a queue holds, and the number of the one at a place from its front (0 for none).
-size_t sessions_queue_count(const struct sessions_core *core, const uint32_t *client);
-uint64_t sessions_queue_id_at(const struct sessions_core *core, const uint32_t *client, size_t at);
-// Runs the global queue, then every client's (cmdq_next for each); the number of items run.
-uint32_t sessions_queue_run(struct sessions_core *core);
-// Runs one queue until it is empty or its first item waits (cmdq_next); the number of items run.
-uint32_t sessions_queue_next(struct sessions_core *core, const uint32_t *client);
-// Takes the front item off a queue, for a test that reaches past the queue's loop; nullptr for none.
-struct sessions_item *sessions_queue_pop_front(struct sessions_core *core, const uint32_t *client);
+                        const struct sessions_found *current, struct sessions_hook_facts *facts);
+// notify_add's: the hook name run on the loop's next pass with this target, with no hooks of its own
+// (sessions_notify_run_hook).
+void sessions_run_hook_later(struct sessions_core *core, str name, const struct sessions_found *target);
 // The program a request runs, where it has one (TabNew, PaneSplit, SessionNew, ...); nullptr for
 // none.
 struct lang_program *sessions_request_program(const struct lang_request *request);

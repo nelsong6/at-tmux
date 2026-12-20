@@ -11,7 +11,7 @@
 
 struct sessions_core;
 struct sessions_environment;
-struct sessions_item;
+struct sessions_sink;
 
 // pane_input_state: bytes queued to its program and how long writing has been blocked (ms); false
 // for a pane with no terminal.
@@ -46,9 +46,9 @@ bool sessions_query_pane_running(const struct sessions_core *core, uint32_t pane
 // pane_is_exited.
 bool sessions_query_pane_is_exited(const struct sessions_core *core, uint32_t pane);
 // pane_respawn: the pane with these words, what runs there ended (respawn -k), started with its
-// start environment, for an item or none.
+// start environment, for a function's call (its sink) or none.
 STATUS enum status sessions_query_pane_respawn(struct sessions_core *core, uint32_t pane, const str *argv,
-                                               size_t argc, struct sessions_item *item, struct error *err);
+                                               size_t argc, struct sessions_sink *sink, struct error *err);
 // pane_destroy: a pane whose program has gone removed, as its end would have.
 void sessions_query_pane_destroy(struct sessions_core *core, uint32_t pane);
 

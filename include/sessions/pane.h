@@ -18,7 +18,7 @@
 #include "vt/input.h"
 
 struct sessions_core;
-struct sessions_item;
+struct sessions_sink;
 struct sessions_mode;
 struct sessions_environment;
 
@@ -281,7 +281,7 @@ void sessions_pane_next_ids(const struct sessions_core *core, uint32_t *tab, uin
 void sessions_pane_set_next_ids(struct sessions_core *core, uint32_t tab, uint32_t pane);
 // A client's standard input read into an empty pane (split -I): *reading true when it is read (the
 // item waits), false when there is nothing to read.
-STATUS enum status sessions_pane_start_input(struct sessions_core *core, uint32_t pane, struct sessions_item *item,
+STATUS enum status sessions_pane_start_input(struct sessions_core *core, uint32_t pane, struct sessions_sink *sink,
                                              bool *reading, struct error *err);
 
 // --- What a key calls, and the command for it too (kb ix-is-functions-commands-only-in-the-shell)

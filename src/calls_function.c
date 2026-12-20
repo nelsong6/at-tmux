@@ -1,8 +1,8 @@
 // A function typed in ix's own shell (calls.h's sessions_call_function; ix.md 4.2; kb ix-names-concepts-not-words):
 // the shell names the function by its first words and hands it the rest, and the core calls it, on its own thread, as
-// a person's command: no line is parsed, nothing is queued, and nothing is looked up by name as it runs. What it
-// printed is the answer, given to the shell to show in its pane; a function that waits for something (`channel
-// wait`) waits on the core's queue, and is answered when it goes on, or "gone" as the core ends first.
+// a person's command: no line is parsed and nothing is looked up by name as it runs. What it printed is the
+// answer, given to the shell to show in its pane; a function that waits for something (`channel wait`) waits in its
+// run, and is answered when it goes on, or "gone" as the core ends first.
 #include "sessions/calls.h"
 
 #include "sessions/command.h"
@@ -40,28 +40,47 @@ enum status sessions_function_find(const str *words, size_t count, size_t *funct
     return status_ok;
 }
 
-// On the core's thread, once the function has done (or never will): the answer as text, sent once.
-static void function_answered(struct allocator *a, void *ctx, struct lang_answer *answer) {
-    struct platform_queue *q = ctx;
-    struct function_told told = {.gone = answer == nullptr};
-    buf_init(&told.text, alloc_heap_runtime());
-    if (answer != nullptr && answer->answer_case == lang_answer_is_error) {
-        told.failed = true;
-        buf_put(&told.text, lang_answer_get_error(answer)->message);
-    } else if (answer != nullptr && answer->answer_case == lang_answer_is_output) {
-        const struct lang_strs *lines = &lang_answer_get_output(answer)->lines;
-        for (size_t i = 0; i < lines->len; i++) {
-            buf_put(&told.text, lines->items[i]);
-            buf_put_byte(&told.text, '\n');
-        }
+// The run's teller, on the core's thread: what the function printed, a line each, and its failure (one stays: a later
+// one is the answer), until it has done (or never will) and the answer is sent once. From the C runtime's heap, as the
+// answer is.
+struct function_teller {
+    struct platform_queue *told;
+    bool failed;
+    struct buf printed;
+    struct buf failure;
+};
+
+static void function_print(void *ctx, str text) {
+    struct function_teller *t = ctx;
+    buf_put(&t->printed, text);
+    buf_put_byte(&t->printed, '\n');
+}
+
+static void function_fail(void *ctx, str text) {
+    struct function_teller *t = ctx;
+    t->failed = true;
+    buf_clear(&t->failure);
+    buf_put(&t->failure, text);
+}
+
+static void function_done(void *ctx, bool gone) {
+    struct function_teller *t = ctx;
+    struct function_told told = {.gone = gone, .failed = !gone && t->failed};
+    if (told.failed) {
+        told.text = t->failure;
+        buf_drop(&t->printed);
+    } else {
+        told.text = t->printed;
+        buf_drop(&t->failure);
     }
-    if (answer != nullptr) {
-        lang_free(a, &lang_answer_desc, answer);
+    if (told.gone) {
+        buf_clear(&told.text);
     }
-    if (!platform_queue_send(q, &told)) {
+    if (!platform_queue_send(t->told, &told)) {
         buf_drop(&told.text);
     }
-    platform_queue_unref(q);
+    platform_queue_unref(t->told);
+    ALLOC_DROP(alloc_heap_runtime(), t, 1);
 }
 
 static void function_work(struct sessions_core *core, void *data) {
@@ -75,7 +94,7 @@ static void function_work(struct sessions_core *core, void *data) {
         return;
     }
     struct sessions_action action;
-    if (sessions_action_command(core->a, args, &action, &c->why) != status_ok) {
+    if (sessions_action_function(core->a, args, &action, &c->why) != status_ok) {
         c->refused = true;
         return;
     }
@@ -85,17 +104,24 @@ static void function_work(struct sessions_core *core, void *data) {
         c->refused = true;
         return;
     }
-    struct sessions_key_press press = {0};
+    // A person's command, in a run of its own told to the teller; the teller's own reference to the queue, let go
+    // once told.
+    struct function_teller *t = ALLOC(alloc_heap_runtime(), struct function_teller, 1);
+    *t = (struct function_teller){.told = platform_queue_ref(c->told)};
+    buf_init(&t->printed, alloc_heap_runtime());
+    buf_init(&t->failure, alloc_heap_runtime());
+    struct sessions_origin origin = {
+        .command = true,
+        .has_teller = true,
+        .teller = {.print = function_print, .fail = function_fail, .done = function_done, .ctx = t},
+    };
     if (how->has_caller) {
-        sessions_find_from_pane(core, how->caller, &press.current);
+        sessions_find_from_pane(core, how->caller, &origin.current);
     }
-    // The answer's own reference to the queue, let go once told.
-    struct sessions_function_how call = {.press = &press,
-                                         .command = true,
-                                         .answered = function_answered,
-                                         .answered_ctx = platform_queue_ref(c->told)};
-    (void)sessions_function_run(core, &action, &call);
-    sessions_action_drop(core->a, &action);
+    struct sessions_actions actions;
+    sessions_actions_init(&actions);
+    sessions_actions_push(core->a, &actions, action);
+    sessions_run(core, &origin, &actions);
 }
 
 enum status sessions_call_function(struct sessions_door_line *line, const struct sessions_call_function *how,

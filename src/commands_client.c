@@ -160,7 +160,7 @@ void sessions_commands_switch_kind(const str *tflag, enum sessions_target_kind *
     *flags = SESSIONS_FIND_PREFER_UNATTACHED;
 }
 
-// -R's action as the core's (action_from_language), into out; false (the item told why) when it
+// -R's action as the core's (action_from_language), into out; false (why said: why) when it
 // has no request or names no handler.
 static bool client_cmd_release(const struct sessions_core *core, struct sessions_sink *sink,
                                const struct lang_action *action, struct sessions_action *out) {
@@ -297,7 +297,7 @@ enum status sessions_client_switch_session(struct sessions_core *core, uint32_t 
     return status_ok;
 }
 
-// The session -n, -p or -l names; false (the item told) for none.
+// The session -n, -p or -l names; false (why said) for none.
 static bool client_cmd_switch_other(struct sessions_core *core, struct sessions_sink *sink,
                                     const struct lang_client_switch *r, uint32_t tc, uint32_t *s) {
     const struct sessions_client *c = sessions_core_client(core, tc);

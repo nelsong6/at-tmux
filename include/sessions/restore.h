@@ -28,7 +28,7 @@
 #include "vt/wire.h"
 
 struct sessions_core;
-struct sessions_item;
+struct sessions_sink;
 struct sessions_actions;
 struct sessions_pane;
 struct sessions_registry;
@@ -386,11 +386,11 @@ struct sessions_set_job {
     struct platform_buf_list files;
     struct sessions_set_snap *snaps;
     size_t nsnaps;
-    // The command that started it, which waits for its end, and its client.
-    bool has_item;
-    uint64_t item;
-    bool has_item_client;
-    uint32_t item_client;
+    // The run of the function that started it, which waits for its end, and its client.
+    bool has_run;
+    uint64_t run;
+    bool has_run_client;
+    uint32_t run_client;
     // Commands held while it runs (session_set_hold).
     uint64_t *held;
     size_t held_len;
@@ -605,6 +605,11 @@ STATUS enum status sessions_upgrade_restore_keys(struct sessions_core *core, str
                                                  struct error *err);
 // An action as the record carries it: a request's line, a compiled function's name, a sequence joined by " ; ".
 void sessions_upgrade_action_text(struct allocator *a, const struct sessions_action *action, struct buf *out);
+// An action from the record's text (a binding's or a hook's): the call of the compiled function this build has by that
+// name (the stable name the old build wrote for one that called it, resolved once, here), else the functions the words
+// name (the function's name and its arguments, as it is written). Why not.
+STATUS enum status sessions_upgrade_action_from_text(const struct sessions_core *core, str text,
+                                                     struct sessions_action *out, struct error *err);
 
 // The restore and hand-over state: handover.c's process records and session-set.c's.
 struct sessions_restore_state {
@@ -624,12 +629,12 @@ void sessions_restore_register(struct sessions_registry *r);
 // --- What the rest of the core calls ----------------------------------------------------------------
 
 // The set's timers fired, by kind (20 to 24); the restore stopped as the server ends
-// (session_set_stop); whether a command waiting for a restore runs now (session_set_hold: the
-// queue outlet's restore_hold).
+// (session_set_stop); whether a person's command (request) waits for a restore before it runs, its run numbered run
+// woken once the restore ends (session_set_hold: the runs' outlet's restore_hold).
 void sessions_restore_set_timer(struct sessions_core *core, uint8_t kind, uint32_t n);
 void sessions_restore_set_stop(struct sessions_core *core);
-STATUS enum status sessions_restore_set_hold(struct sessions_core *core, const struct sessions_item *item,
-                                             uint32_t client, bool *wait, struct error *err);
+STATUS enum status sessions_restore_set_hold(struct sessions_core *core, const struct lang_request *request,
+                                             uint64_t run, uint32_t client, bool *wait, struct error *err);
 
 // What the restore has done so far (#{server_restore}), appended to out; nothing with none.
 void sessions_restore_set_status(const struct sessions_core *core, struct buf *out);
@@ -657,20 +662,20 @@ bool sessions_restore_set_last(const struct sessions_core *core, str *out);
 bool sessions_restore_set_restoring(const struct sessions_core *core);
 // Rebuilds the n saved servers paths name (archived sets by name, as archive/<name> or <name>, else
 // snapshot files, relative to @session-set-dir) beside
-// this server's sessions, shown on client (nullptr: none), and returns; item (nullptr: none),
-// whose client is item_client, waits until the restore has ended (session_set_restore). Why not.
+// this server's sessions, shown on client (nullptr: none), and returns; the run numbered run (nullptr: none), whose
+// client is run_client, waits until the restore has ended (session_set_restore). Why not.
 STATUS enum status sessions_restore_set_restore(struct sessions_core *core, const str *paths, size_t n,
-                                                const uint32_t *client, const uint64_t *item,
-                                                const uint32_t *item_client, struct error *err);
+                                                const uint32_t *client, const uint64_t *run,
+                                                const uint32_t *run_client, struct error *err);
 
 // The tab closed last (and on each call the one before it) brought back, for client (nullptr for none), shown on it if
 // show (session_set_reopen): done by calls, nothing queued or printed. Why not.
 STATUS enum status sessions_restore_set_reopen(struct sessions_core *core, const uint32_t *client, bool show,
                                                struct error *err);
 
-// session_set_queue_started: the session set's start queued on the global queue, after what is queued before it,
-// with what the server calls as it starts (start, nullptr for nothing), called then.
-void sessions_restore_set_queue_started(struct sessions_core *core, void (*start)(struct sessions_core *core));
+// session_set_queue_started: the session set's start on the loop's next pass, after what runs before it, with what the
+// server calls as it starts (start, nullptr for nothing), called then.
+void sessions_restore_set_started_later(struct sessions_core *core, void (*start)(struct sessions_core *core));
 
 // ss_offer_try: rebuild the previous set unasked in a new server's fresh session (after a reboot or
 // a crash), or offer it on the first client that can show it.

@@ -1,5 +1,5 @@
 // The server's loop and start (server.h): the sessions role, its socket, the loop that hands each
-// input to its owner and then runs the queue and draws, a client's connection accepted, a child's
+// input to its owner and then goes on with the runs woken and draws, a client's connection accepted, a child's
 // exit, the signals, and the end.
 //
 // From tmux's server.c and tmux.c:
@@ -48,7 +48,7 @@
 #include "language.h"
 #include "sessions_doors.h"
 
-// Inputs handled in one pass of the loop before the queue, redraws and output run.
+// Inputs handled in one pass of the loop before the runs, redraws and output go on.
 #define SERVER_PASS_INPUTS 256
 // The hourly tidy (server_tidy_event).
 #define SERVER_TIDY_MS 3600000u
@@ -309,7 +309,7 @@ static void server_init(struct sessions_core *core) {
     sessions_registry_listen(core->registry, (struct sessions_listener){server_option_applied, nullptr});
 }
 
-// What the queue delivers to the server.
+// What the runs deliver to the server.
 static void server_outlet_print(struct sessions_core *core, uint32_t client, str text) {
     sessions_client_print(core, &client, true, text);
 }
@@ -339,7 +339,7 @@ static void server_outlet_failed(struct sessions_core *core, const str *command,
     sessions_log_message(STR("command failed"), fields, 2);
 }
 
-static const struct sessions_queue_outlet server_outlet = {
+static const struct sessions_run_outlet server_outlet = {
     .print = server_outlet_print,
     .error = server_outlet_error,
     .status = sessions_status_message_set,
@@ -369,8 +369,7 @@ static int32_t server_start(struct sessions_start_options *o, str path) {
     if (server_register != nullptr) {
         server_register(core);
     }
-    core->queue->has_outlet = true;
-    core->queue->outlet = server_outlet;
+    sessions_runs_set_outlet(core, &server_outlet);
     server_init(core);
     // The world's built-in bindings, kept as each table's defaults (key_bindings_init, before a
     // handover is read or a client comes).
@@ -587,12 +586,10 @@ static void server_timer(struct sessions_core *core, platform_source_id id) {
     default:
         break;
     }
-    // Each area's kinds: the objects 1-7, the queue's delay 16, the UI 16-19, restore 20-24, copy
+    // Each area's kinds: the objects 1-7, the UI 16-19, restore 20-24, copy
     // mode's drag 25, flight 32 and other pieces' through the registry, the terminal 0x70-0x7f.
     if (kind >= 1 && kind <= 7) {
         sessions_objects_timer(core, kind, n);
-    } else if (kind == SESSIONS_TIMER_QUEUE_DELAY && sessions_queue_timer(core, n)) {
-        return;
     } else if (kind >= 16 && kind <= 19) {
         sessions_ui_timer(core, kind, n);
     } else if (kind >= 20 && kind <= 24) {
@@ -725,8 +722,7 @@ bool sessions_server_loop(struct sessions_core *core) {
     sessions_core_raise(core, &pass);
     // What the apps in process sent since the last pass (door.h).
     sessions_door_run(core);
-    sessions_file_run_done(core);
-    sessions_queue_run(core);
+    (void)sessions_runs_pass(core);
     sessions_server_client_loop(core);
     // Pictures gone since the last pass: the dialect tells each terminal holding one to drop it
     // (draw_dialect_drop, which the C called as each went).

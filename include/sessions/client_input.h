@@ -6,19 +6,14 @@
 
 #include "base.h"
 
-#include "sessions/command.h"
-
 #include "platform/keys.h"
 
 struct sessions_client_key;
 struct sessions_core;
 
-// A key or mouse event from a client (server_client_handle_key), taken: taken now by a message,
-// an overlay or the prompt, else queued after what earlier keys queued. True when queued.
+// A key or mouse event from a client (server_client_handle_key), taken: taken by a message, an overlay or the prompt,
+// else its work done now (server_client_key_callback). True when it went past those to the key tables.
 bool sessions_input_handle_key(struct sessions_core *core, uint32_t client, struct sessions_client_key *event);
-// The key's queued turn (server_client_key_callback).
-enum sessions_cmd_result sessions_input_key_callback(struct sessions_core *core, struct sessions_item *item,
-                                                     void *data);
 // KEYC_IS_MOUSE.
 bool sessions_input_is_mouse_key(platform_key_code key);
 

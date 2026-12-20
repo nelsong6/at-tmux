@@ -1,6 +1,5 @@
-// config: load. Reads each file for the client (or the server), queues its commands after the item
-// that loads it, one file after another, and waits until the last is queued. The parser keeps the
-// cut: no %if, no { }, no formats in command text.
+// config: load. Reads each file for the client (or the server) at once, one after another, and its commands run next
+// in the load's place in its run. The parser keeps the cut: no %if, no { }, no formats in command text.
 //
 // Stated differences from the C (nothing reads them):
 // - A nested load inherits no verbosity from the file it is in (cmd_get_parse_flags): a typed
@@ -29,24 +28,14 @@
 #include "sessions/registry.h"
 #include "sessions/server.h"
 
-// One load in progress (struct cmd_source_file_data).
+// One load (struct cmd_source_file_data): for whom, how, the files it reads, and what it ends with.
 struct config_load {
-    uint64_t item;
     bool has_client;
     uint32_t client;
-    struct sessions_found target;
     uint32_t flags;
-    // The last item queued: the next file's commands go after it.
-    uint64_t after;
     enum sessions_cmd_result retval;
     struct platform_buf_list files;
-    size_t current;
 };
-
-static void config_load_free(struct allocator *a, struct config_load *load) {
-    platform_buf_list_drop(&load->files);
-    ALLOC_DROP(a, load, 1);
-}
 
 // The depth counter a load counts in: the client's, or the server's for none.
 static uint32_t *config_depth(struct sessions_core *core, bool has_client, uint32_t client) {
@@ -187,18 +176,17 @@ enum status sessions_config_glob(str prefix, str typed, struct platform_buf_list
 }
 #endif
 
-// load_cfg_from_buffer: a config's commands queued after item after; *last the last one queued
-// (unchanged for none), or false when the file had errors (kept for cfg_print_causes). Parsed
-// whole first, so a file with an error queues nothing; with parse-only nothing runs.
+// load_cfg_from_buffer: a config's commands parsed whole, appended to actions; false when the file had errors (kept
+// for cfg_print_causes), and then nothing of it runs. With parse-only nothing runs either.
 static bool config_load_buffer(struct sessions_core *core, str text, str path, const struct config_load *load,
-                               uint64_t *last) {
+                               struct sessions_actions *actions) {
     sessions_log_debug("loading %.*s", (int)path.len, path.ptr);
     struct sessions_parse_env env = sessions_parse_core_env(core);
-    struct sessions_actions actions;
-    sessions_actions_init(&actions);
+    struct sessions_actions parsed;
+    sessions_actions_init(&parsed);
     uint32_t line = 0;
     struct error err;
-    if (sessions_parse_config_to_functions(core->a, text, &env, true, &actions, &line, &err) != status_ok) {
+    if (sessions_parse_config_to_functions(core->a, text, &env, &parsed, &line, &err) != status_ok) {
         struct buf cause;
         buf_init(&cause, core->a);
         buf_format(&cause, "%.*s:%" PRIu32 ": %s", (int)path.len, path.ptr, line, err.text);
@@ -206,129 +194,63 @@ static bool config_load_buffer(struct sessions_core *core, str text, str path, c
         buf_drop(&cause);
         return false;
     }
-    bool ok = true;
     if ((load->flags & SESSIONS_CONFIG_PARSEONLY) != 0) {
-        sessions_actions_drop(core->a, &actions);
-    } else if (load->after == 0) {
-        sessions_actions_drop(core->a, &actions);
-        ok = sessions_cfg_load_buffer(core, text, path, load->has_client ? &load->client : nullptr, nullptr, false);
-    } else if (actions.len != 0) {
-        // In the load's turn, right after it, each a call in its turn.
-        uint64_t got;
-        if (sessions_queue_insert_after_id(core, load->after, &actions, &got)) {
-            *last = got;
-        }
-    } else {
-        sessions_actions_drop(core->a, &actions);
+        sessions_actions_drop(core->a, &parsed);
+        return true;
     }
-    return ok;
+    for (size_t i = 0; i < parsed.len; i++) {
+        sessions_actions_push(core->a, actions, parsed.items[i]);
+        parsed.items[i] = sessions_action_sequence();
+    }
+    sessions_actions_drop(core->a, &parsed);
+    return true;
 }
 
-static enum sessions_cmd_result config_load_done(struct sessions_core *core, struct sessions_item *item, void *data) {
+// cmd_source_file_done: once the load's commands have run, the depth counted back and the errors said.
+static enum sessions_cmd_result config_load_done(struct sessions_core *core, struct sessions_sink *sink, void *data) {
     (void)data;
-    uint32_t *d = config_depth(core, item->sink.has_client, item->sink.client);
+    uint32_t *d = config_depth(core, sink->has_client, sink->client);
     if (*d != 0) {
         (*d)--;
     }
     sessions_log_debug("config load done: depth now %" PRIu32, *d);
-    sessions_cfg_print_causes(core, item);
+    sessions_cfg_print_causes(core, sink);
     return SESSIONS_CMD_NORMAL;
 }
 
-// Inserts a callback after the item numbered after: the callback's number, or after when it
-// couldn't go in.
-static uint64_t config_insert_callback(struct sessions_core *core, uint64_t after, const char *name,
-                                       sessions_item_callback *cb, void *data, sessions_item_data_drop *drop) {
-    struct sessions_item *item = sessions_item_callback_new(core, name, cb, data, drop);
-    uint64_t last = after;
-    if (!sessions_queue_insert_items_after_id(core, after, &item, 1, &last)) {
-        return after;
-    }
-    return last;
-}
-
-// cmd_source_file_complete: once the startup config is done, count the depth back and say the
-// errors. The load is freed.
-static void config_complete(struct sessions_core *core, struct config_load *load) {
-    if (core->config_finished) {
-        if (load->retval == SESSIONS_CMD_ERROR && load->has_client) {
-            struct sessions_client *c = sessions_core_client(core, load->client);
-            if (c != nullptr && !c->has_session) {
-                c->retval = 1;
-            }
-        }
-        config_insert_callback(core, load->after, "config load done", config_load_done, nullptr, nullptr);
-    }
-    config_load_free(core->a, load);
-}
-
-// What a read's callback holds: the load, until it is handed on.
-struct config_reading {
-    struct config_load *load;
-};
-
-static void config_read_next(struct sessions_core *core, struct config_load *load);
-
-// cmd_source_file_done: a file read, its commands queued; the next file, or the end.
-static void config_file_read(struct sessions_core *core, const struct sessions_file_done *done, void *data) {
-    struct config_reading *reading = data;
-    if (!done->closed || reading->load == nullptr) {
-        return;
-    }
-    struct config_load *load = reading->load;
-    reading->load = nullptr;
-    str path = buf_str(&load->files.items[load->current]);
-    if (done->error != 0) {
-        // -q: a file that isn't there is no error (on Windows, with no glob, the read is what
-        // finds it missing; TMUX-254).
-        if (!(done->error == ENOENT && (load->flags & SESSIONS_CONFIG_QUIET) != 0)) {
-            struct sessions_item *item = sessions_queue_find(core, load->item);
-            if (item != nullptr) {
+// Each file read now (cmd_source_file_done for each), its commands appended to actions; a file that can't be read is
+// said why (-q: one that isn't there is no error; on Windows, with no glob, the read is what finds it missing:
+// TMUX-254).
+static void config_read_files(struct sessions_core *core, struct sessions_sink *sink, struct config_load *load,
+                              struct sessions_actions *actions) {
+    struct buf bytes;
+    struct buf found;
+    buf_init(&bytes, core->a);
+    buf_init(&found, core->a);
+    for (size_t i = 0; i < load->files.len; i++) {
+        str path = buf_str(&load->files.items[i]);
+        buf_clear(&bytes);
+        buf_clear(&found);
+        int32_t error = sessions_file_read(core, load->has_client ? &load->client : nullptr, path, &bytes, &found);
+        if (error != 0) {
+            if (!(error == ENOENT && (load->flags & SESSIONS_CONFIG_QUIET) != 0)) {
                 struct buf text;
                 buf_init(&text, core->a);
-                sessions_file_strerror(done->error, &text);
+                sessions_file_strerror(error, &text);
                 buf_format(&text, ": %.*s", (int)path.len, path.ptr);
-                sessions_item_error(item, buf_str(&text));
+                sessions_sink_fail(sink, buf_str(&text));
                 buf_drop(&text);
             }
-        }
-    } else if (done->buffer != nullptr && done->buffer->len != 0) {
-        uint64_t last = load->after;
-        if (!config_load_buffer(core, buf_str(done->buffer), path, load, &last)) {
+        } else if (bytes.len != 0 && !config_load_buffer(core, buf_str(&bytes), path, load, actions)) {
             load->retval = SESSIONS_CMD_ERROR;
-        } else {
-            load->after = last;
         }
     }
-
-    load->current++;
-    if (load->current < load->files.len) {
-        config_read_next(core, load);
-    } else {
-        uint64_t item = load->item;
-        config_complete(core, load);
-        sessions_queue_continue(core, item);
-    }
-}
-
-static void config_reading_drop(struct allocator *a, void *data) {
-    struct config_reading *reading = data;
-    if (reading->load != nullptr) {
-        config_load_free(a, reading->load);
-    }
-    ALLOC_DROP(a, reading, 1);
-}
-
-// file_read of the load's current file, then config_file_read.
-static void config_read_next(struct sessions_core *core, struct config_load *load) {
-    struct config_reading *reading = ALLOC(core->a, struct config_reading, 1);
-    reading->load = load;
-    sessions_file_read(core, load->has_client ? &load->client : nullptr, buf_str(&load->files.items[load->current]),
-                       config_file_read, reading, config_reading_drop);
+    buf_drop(&found);
+    buf_drop(&bytes);
 }
 
 // Each path given, as the files to read, into load; retval Error for a pattern that matched none.
-static void config_find_files(struct sessions_core *core, struct sessions_item *item, const struct lang_config_load *r,
+static void config_find_files(struct sessions_core *core, struct sessions_sink *sink, const struct lang_config_load *r,
                               struct config_load *load) {
     struct buf cwd;
     struct buf path;
@@ -340,7 +262,7 @@ static void config_find_files(struct sessions_core *core, struct sessions_item *
     for (size_t i = 0; i < r->paths.len; i++) {
         buf_clear(&path);
         if (r->expand_format) {
-            sessions_commands_expand_from_target(core, &item->sink, r->paths.items[i], &path);
+            sessions_commands_expand_from_target(core, sink, r->paths.items[i], &path);
         } else {
             buf_put(&path, r->paths.items[i]);
         }
@@ -363,7 +285,7 @@ static void config_find_files(struct sessions_core *core, struct sessions_item *
             buf_init(&text, core->a);
             sessions_file_strerror(error, &text);
             buf_format(&text, ": %.*s", (int)p.len, p.ptr);
-            sessions_item_error(item, buf_str(&text));
+            sessions_sink_fail(sink, buf_str(&text));
             buf_drop(&text);
             load->retval = SESSIONS_CMD_ERROR;
         }
@@ -374,47 +296,59 @@ static void config_find_files(struct sessions_core *core, struct sessions_item *
     buf_drop(&cwd);
 }
 
-enum sessions_cmd_result sessions_commands_config_load(struct sessions_core *core, struct sessions_item *item,
+enum sessions_cmd_result sessions_commands_config_load(struct sessions_core *core, struct sessions_sink *sink,
                                                        const struct lang_config_load *r) {
-    uint32_t *d = config_depth(core, item->sink.has_client, item->sink.client);
+    uint32_t *d = config_depth(core, sink->has_client, sink->client);
     if (*d >= SESSIONS_CONFIG_DEPTH_LIMIT) {
-        sessions_item_error(item, STR("too many nested files"));
+        sessions_sink_fail(sink, STR("too many nested files"));
         return SESSIONS_CMD_ERROR;
     }
     (*d)++;
     sessions_log_debug("config load: depth now %" PRIu32, *d);
 
-    struct config_load *load = ALLOC_ZEROED(core->a, struct config_load, 1);
-    load->item = item->id;
-    load->has_client = item->sink.has_client;
-    load->client = item->sink.client;
-    load->target = item->sink.target;
-    load->after = item->id;
-    load->retval = SESSIONS_CMD_NORMAL;
-    load->flags = (r->quiet ? SESSIONS_CONFIG_QUIET : 0) | (r->parse_only ? SESSIONS_CONFIG_PARSEONLY : 0) |
-                  (r->verbose ? SESSIONS_CONFIG_VERBOSE : 0);
-    platform_buf_list_init(&load->files, core->a);
-    config_find_files(core, item, r, load);
-
-    if (load->files.len == 0) {
-        enum sessions_cmd_result retval = load->retval;
-        config_complete(core, load);
-        return retval;
+    struct config_load load = {
+        .has_client = sink->has_client,
+        .client = sink->client,
+        .retval = SESSIONS_CMD_NORMAL,
+        .flags = (r->quiet ? SESSIONS_CONFIG_QUIET : 0) | (r->parse_only ? SESSIONS_CONFIG_PARSEONLY : 0) |
+                 (r->verbose ? SESSIONS_CONFIG_VERBOSE : 0),
+    };
+    platform_buf_list_init(&load.files, core->a);
+    config_find_files(core, sink, r, &load);
+    // A load that found files ends as its commands do (tmux's waited for them); one that found none with its own
+    // result.
+    enum sessions_cmd_result retval = load.files.len == 0 ? load.retval : SESSIONS_CMD_NORMAL;
+    struct sessions_actions actions;
+    sessions_actions_init(&actions);
+    config_read_files(core, sink, &load, &actions);
+    // cmd_source_file_complete: once the startup config is done, the depth is counted back and the errors said after
+    // the commands, in the load's turn.
+    if (core->config_finished) {
+        if (load.retval == SESSIONS_CMD_ERROR && load.has_client) {
+            struct sessions_client *c = sessions_core_client(core, load.client);
+            if (c != nullptr && !c->has_session) {
+                c->retval = 1;
+            }
+        }
+        sessions_sink_then(core, sink, &actions, config_load_done, nullptr, nullptr);
+    } else {
+        sessions_sink_then(core, sink, &actions, nullptr, nullptr, nullptr);
     }
-    config_read_next(core, load);
-    return SESSIONS_CMD_WAIT;
+    platform_buf_list_drop(&load.files);
+    return retval;
 }
 
-static enum sessions_cmd_result config_cmd_load(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_config_load *r = lang_request_get_config_load(item->request);
+static enum sessions_cmd_result config_cmd_load(struct sessions_core *core, struct sessions_sink *sink,
+                                                const struct lang_request *request) {
+    const struct lang_config_load *r = lang_request_get_config_load(request);
     if (r == nullptr) {
-        return sessions_commands_wrong(&item->sink);
+        return sessions_commands_wrong(sink);
     }
     struct sessions_found found;
-    if (!sessions_commands_find(core, &item->sink, r->target, SESSIONS_TARGET_PANE, SESSIONS_FIND_CANFAIL, &found)) {
+    if (!sessions_commands_find(core, sink, r->target, SESSIONS_TARGET_PANE, SESSIONS_FIND_CANFAIL, &found)) {
         return SESSIONS_CMD_ERROR;
     }
-    return sessions_commands_config_load(core, item, r);
+    return sessions_commands_config_load(core, sink, r);
 }
 
 const struct sessions_command_entry sessions_cmd_config_load = {
@@ -426,5 +360,5 @@ const struct sessions_command_entry sessions_cmd_config_load = {
     .usage = "[-Fnqv] [-t target-pane] path ...",
     .target = SESSIONS_TARGET_PANE,
     .flags = 0,
-    .exec = config_cmd_load,
+    .call = config_cmd_load,
 };

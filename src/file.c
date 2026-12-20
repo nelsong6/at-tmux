@@ -12,52 +12,6 @@
 
 #include "platform/core.h"
 #include "platform/file.h"
-#include "platform/reactor.h"
-#include "platform/thread.h"
-
-// A file done, its owner not told yet (struct client_file).
-struct file_entry {
-    struct buf path;
-    struct buf buffer;
-    int32_t error;
-    sessions_file_cb *cb;
-    void *data;
-    sessions_file_data_drop *drop;
-};
-
-struct sessions_files {
-    struct allocator *a;
-    // Done since the last pass (file_fire_done), oldest first.
-    struct file_entry **done;
-    size_t len;
-    size_t cap;
-};
-
-static void file_entry_free(struct allocator *a, struct file_entry *f) {
-    if (f->drop != nullptr) {
-        f->drop(a, f->data);
-    }
-    buf_drop(&f->path);
-    buf_drop(&f->buffer);
-    ALLOC_DROP(a, f, 1);
-}
-
-struct sessions_files *sessions_files_new(struct allocator *a) {
-    struct sessions_files *files = ALLOC_ZEROED(a, struct sessions_files, 1);
-    files->a = a;
-    return files;
-}
-
-void sessions_files_free(struct sessions_files *files) {
-    struct allocator *a = files->a;
-    for (size_t i = 0; i < files->len; i++) {
-        file_entry_free(a, files->done[i]);
-    }
-    if (files->done != nullptr) {
-        ALLOC_DROP(a, files->done, files->cap);
-    }
-    ALLOC_DROP(a, files, 1);
-}
 
 void sessions_file_strerror(int32_t error, struct buf *out) {
 #ifdef _WIN32
@@ -135,100 +89,36 @@ void sessions_file_get_path(const struct sessions_core *core, const uint32_t *cl
     buf_drop(&path);
 }
 
-// A file of the server's own, for cb with its data.
-static struct file_entry *file_new(struct sessions_core *core, sessions_file_cb *cb, void *data,
-                                   sessions_file_data_drop *drop) {
-    struct allocator *a = core->server->files->a;
-    struct file_entry *f = ALLOC_ZEROED(a, struct file_entry, 1);
-    buf_init(&f->path, a);
-    buf_init(&f->buffer, a);
-    f->cb = cb;
-    f->data = data;
-    f->drop = drop;
-    return f;
-}
-
-// Its owner is told on the loop's next pass, as libevent's event_once with no wait did: work
-// deferred to the next pass runs then, not whenever some other input happens to come. A read
-// fired while the queue ran (a config load) otherwise left its command waiting, and a startup
-// config's nested load held the first client for good (file_fire_done).
-static void file_fire_done(struct sessions_core *core, struct file_entry *f) {
-    struct sessions_files *files = core->server->files;
-    if (files->len == files->cap) {
-        size_t cap = files->cap == 0 ? 8 : files->cap * 2;
-        files->done = files->done == nullptr ? ALLOC(files->a, struct file_entry *, cap)
-                                             : ALLOC_RESIZE(files->a, files->done, files->cap, cap);
-        files->cap = cap;
-    }
-    files->done[files->len++] = f;
-    struct platform_queue *to_loop = platform_reactor_sender(core->reactor);
-    (void)platform_send(to_loop, platform_input_of_wake());
-    platform_queue_unref(to_loop);
-}
-
-void sessions_file_run_done(struct sessions_core *core) {
-    struct sessions_files *files = core->server->files;
-    struct file_entry **done = files->done;
-    size_t len = files->len;
-    size_t cap = files->cap;
-    files->done = nullptr;
-    files->len = 0;
-    files->cap = 0;
-    for (size_t i = 0; i < len; i++) {
-        struct file_entry *f = done[i];
-        if (f->cb != nullptr) {
-            struct sessions_file_done told = {
-                .path = buf_str(&f->path), .error = f->error, .closed = true, .buffer = &f->buffer};
-            f->cb(core, &told, f->data);
-        }
-        file_entry_free(files->a, f);
-    }
-    if (done != nullptr) {
-        ALLOC_DROP(files->a, done, cap);
-    }
-}
-
-void sessions_file_write(struct sessions_core *core, const uint32_t *client, str path, bool append, str data,
-                         sessions_file_cb *cb, void *data_for_cb, sessions_file_data_drop *drop) {
-    struct file_entry *f = file_new(core, cb, data_for_cb, drop);
+int32_t sessions_file_write(const struct sessions_core *core, const uint32_t *client, str path, bool append, str data,
+                            struct buf *found) {
     if (str_eq(path, STR("-"))) {
         // A command client's stdout, which no client has now.
-        buf_put(&f->path, path);
-        f->error = SESSIONS_EBADF;
-        file_fire_done(core, f);
-        return;
+        buf_put(found, path);
+        return SESSIONS_EBADF;
     }
-    sessions_file_get_path(core, client, path, &f->path);
+    sessions_file_get_path(core, client, path, found);
     struct platform_file file;
     struct error err;
-    if (platform_file_open(buf_str(&f->path), append ? platform_open_append : platform_open_create, &file, &err) !=
+    if (platform_file_open(buf_str(found), append ? platform_open_append : platform_open_create, &file, &err) !=
         status_ok) {
-        f->error = platform_file_exists(buf_str(&f->path)) ? SESSIONS_EACCES : SESSIONS_ENOENT;
-    } else {
-        if (platform_file_write_all(file, data, &err) != status_ok) {
-            f->error = SESSIONS_EIO;
-        }
-        platform_file_close(&file);
+        return platform_file_exists(buf_str(found)) ? SESSIONS_EACCES : SESSIONS_ENOENT;
     }
-    file_fire_done(core, f);
+    int32_t error = platform_file_write_all(file, data, &err) != status_ok ? SESSIONS_EIO : 0;
+    platform_file_close(&file);
+    return error;
 }
 
-void sessions_file_read(struct sessions_core *core, const uint32_t *client, str path, sessions_file_cb *cb,
-                        void *data_for_cb, sessions_file_data_drop *drop) {
-    struct file_entry *f = file_new(core, cb, data_for_cb, drop);
+int32_t sessions_file_read(const struct sessions_core *core, const uint32_t *client, str path, struct buf *out,
+                           struct buf *found) {
     if (str_eq(path, STR("-"))) {
         // A command client's stdin, which no client has now.
-        buf_put(&f->path, path);
-        f->error = SESSIONS_EBADF;
-        file_fire_done(core, f);
-        return;
+        buf_put(found, path);
+        return SESSIONS_EBADF;
     }
-    sessions_file_get_path(core, client, path, &f->path);
+    sessions_file_get_path(core, client, path, found);
     struct error err;
-    if (!platform_file_exists(buf_str(&f->path))) {
-        f->error = SESSIONS_ENOENT;
-    } else if (platform_file_read(buf_str(&f->path), &f->buffer, &err) != status_ok) {
-        f->error = SESSIONS_EACCES;
+    if (!platform_file_exists(buf_str(found))) {
+        return SESSIONS_ENOENT;
     }
-    file_fire_done(core, f);
+    return platform_file_read(buf_str(found), out, &err) != status_ok ? SESSIONS_EACCES : 0;
 }

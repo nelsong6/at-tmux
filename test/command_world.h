@@ -104,16 +104,4 @@ static void world_link(struct sessions_core *core, uint32_t s, uint32_t idx, uin
     return core;
 }
 
-static enum sessions_cmd_result world_nothing(struct sessions_core *core, struct sessions_item *item, void *data) {
-    (void)core;
-    (void)item;
-    (void)data;
-    return SESSIONS_CMD_NORMAL;
-}
-
-// A callback item no queue holds, for what finds a target.
-[[maybe_unused]] static struct sessions_item *world_item(struct sessions_core *core) {
-    return sessions_item_callback_new(core, "test", world_nothing, nullptr, nullptr);
-}
-
 #endif

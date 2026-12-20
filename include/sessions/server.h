@@ -20,7 +20,7 @@ struct sessions_actions;
 struct sessions_client_key;
 struct sessions_core;
 struct sessions_client;
-struct sessions_item;
+struct sessions_sink;
 struct sessions_start_options;
 
 // The clients' protocol (PROTOCOL_VERSION), which a move's frame still carries and the new build
@@ -100,10 +100,6 @@ struct sessions_server_state {
     struct sessions_server_message *messages;
     size_t messages_len;
     size_t messages_cap;
-    // The config (cfg.c): the item holding the first client's command back (cfg_item).
-    uint64_t cfg_item;
-    // The server's own files done and not yet told (file.c).
-    struct sessions_files *files;
     // The world's pipe (server_fd): its name, and what a move carries; a connection to it is closed
     // at once. nullptr once the server ends or before it listens.
     struct platform_listener *listener;
@@ -121,8 +117,13 @@ struct sessions_server_state {
     // The piece that knows a client's caller's pane (client_caller_register); nullptr for none.
     bool (*caller)(const struct sessions_core *core, uint32_t client, uint32_t *pane);
     uint32_t message_next;
-    // The config's first client, whose command waits for it (cfg_client).
+    // The config's first client (cfg_client).
     uint32_t cfg_client;
+    // The config's files whose runs aren't done yet, and the runs waiting until they are (the window's attach).
+    uint32_t cfg_running;
+    uint64_t *cfg_waiting;
+    size_t cfg_waiting_len;
+    size_t cfg_waiting_cap;
     struct sessions_server_marked marked;
     // Whether the socket was last marked attached: -1 for not yet (update_socket).
     int8_t socket_attached;
@@ -136,7 +137,6 @@ struct sessions_server_state {
     bool awaits_starter;
     bool has_marked;
     bool has_cfg_client;
-    bool has_cfg_item;
     // A missing config file is no error (cfg_quiet: no -f named one).
     bool cfg_quiet;
 };

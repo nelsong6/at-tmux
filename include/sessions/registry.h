@@ -18,7 +18,7 @@
 #include "sessions/ui.h"
 
 struct sessions_core;
-struct sessions_item;
+struct sessions_sink;
 // A piece's part of the move (restore.h, which includes this file): the registry holds pointers.
 struct sessions_handover_part;
 

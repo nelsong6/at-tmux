@@ -245,11 +245,11 @@ static bool menu_cmd_tab_range(const struct sessions_core *core, uint32_t client
     return false;
 }
 
-// The format context of the item's target (format_create_from_target).
-static struct sessions_format_context menu_cmd_target_context(const struct sessions_item *item) {
-    const struct sessions_found *t = &item->sink.target;
-    return (struct sessions_format_context){.has_client = item->sink.has_target_client,
-                                            .client = item->sink.target_client,
+// The format context of the function's target (format_create_from_target).
+static struct sessions_format_context menu_cmd_target_context(const struct sessions_sink *sink) {
+    const struct sessions_found *t = &sink->target;
+    return (struct sessions_format_context){.has_client = sink->has_target_client,
+                                            .client = sink->target_client,
                                             .has_session = t->has_session,
                                             .session = t->session,
                                             .has_tab = t->has_tab,
@@ -260,7 +260,7 @@ static struct sessions_format_context menu_cmd_target_context(const struct sessi
 
 // Where a box of w by h opens on the target client, or false if it is too big
 // (cmd_display_menu_get_pos).
-static bool menu_cmd_get_pos(const struct sessions_core *core, const struct sessions_item *item, uint32_t tc,
+static bool menu_cmd_get_pos(const struct sessions_core *core, const struct sessions_sink *sink, uint32_t tc,
                              const str *x, const str *y, uint32_t w, uint32_t h, uint32_t *px, uint32_t *py) {
     const struct sessions_client *client = sessions_core_client(core, tc);
     if (client == nullptr) {
@@ -270,16 +270,16 @@ static bool menu_cmd_get_pos(const struct sessions_core *core, const struct sess
     if (w > f.tty_sx || h > f.tty_sy) {
         return false;
     }
-    if (item->sink.has_event && item->sink.event.has_mouse && item->sink.event.mouse.valid) {
+    if (sink->has_event && sink->event.has_mouse && sink->event.mouse.valid) {
         f.has_mouse = true;
-        f.mouse_x = item->sink.event.mouse.x;
-        f.mouse_y = item->sink.event.mouse.y;
+        f.mouse_x = sink->event.mouse.x;
+        f.mouse_y = sink->event.mouse.y;
     }
     f.status_at = sessions_status_at_line(core, tc);
     uint32_t osx;
     uint32_t osy;
     sessions_tty_window_offset(core, tc, &f.ox, &f.oy, &osx, &osy);
-    const struct sessions_pane *wp = item->sink.target.has_pane ? sessions_core_pane(core, item->sink.target.pane) : nullptr;
+    const struct sessions_pane *wp = sink->target.has_pane ? sessions_core_pane(core, sink->target.pane) : nullptr;
     if (wp != nullptr) {
         f.pane_xoff = wp->xoff;
         f.pane_yoff = wp->yoff;
@@ -288,8 +288,8 @@ static bool menu_cmd_get_pos(const struct sessions_core *core, const struct sess
     }
     if (f.status_at != -1) {
         f.status_lines = sessions_status_line_size(core, tc);
-        if (item->sink.target.has_tab_index) {
-            f.has_tab_range = menu_cmd_tab_range(core, tc, item->sink.target.tab_index, &f.tab_range_line,
+        if (sink->target.has_tab_index) {
+            f.has_tab_range = menu_cmd_tab_range(core, tc, sink->target.tab_index, &f.tab_range_line,
                                                  &f.tab_range_start);
         }
     }
@@ -299,7 +299,7 @@ static bool menu_cmd_get_pos(const struct sessions_core *core, const struct sess
     }
     struct sessions_menu_pos_vars *v = ALLOC_ZEROED(core->a, struct sessions_menu_pos_vars, 1);
     sessions_menu_cmd_pos_vars(&f, w, h, v);
-    struct sessions_format_context ctx = menu_cmd_target_context(item);
+    struct sessions_format_context ctx = menu_cmd_target_context(sink);
     struct buf ex;
     struct buf ey;
     buf_init(&ex, core->a);
@@ -313,8 +313,8 @@ static bool menu_cmd_get_pos(const struct sessions_core *core, const struct sess
     return true;
 }
 
-// A border's lines from -b, by the option's choices; false (the item told why) for a bad one.
-bool sessions_menu_cmd_border_lines(const struct sessions_core *core, struct sessions_item *item, const char *option,
+// A border's lines from -b, by the option's choices; false (why said: why) for a bad one.
+bool sessions_menu_cmd_border_lines(const struct sessions_core *core, struct sessions_sink *sink, const char *option,
                                   bool has, str value, enum vt_box_lines *out) {
     if (!has) {
         *out = VT_BOX_LINES_DEFAULT;
@@ -322,14 +322,14 @@ bool sessions_menu_cmd_border_lines(const struct sessions_core *core, struct ses
     }
     const struct sessions_option_entry *entry = sessions_options_table_find(core, str_from(option));
     if (entry == nullptr) {
-        sessions_item_errorf(item, "%s unknown option", option);
+        sessions_sink_failf(sink, "%s unknown option", option);
         return false;
     }
     int64_t n;
     struct error err;
     if (sessions_options_find_choice(entry, value, &n, &err) != status_ok) {
         str why = error_text(&err);
-        sessions_item_errorf(item, "%s %.*s", option, (int)why.len, why.ptr);
+        sessions_sink_failf(sink, "%s %.*s", option, (int)why.len, why.ptr);
         return false;
     }
     // The choices in the table's order follow the default.
@@ -338,14 +338,14 @@ bool sessions_menu_cmd_border_lines(const struct sessions_core *core, struct ses
 }
 
 // A size from -w or -h (args_string_percentage) within min and the terminal's size; false (the
-// item told "<what> <why>") for a bad one.
-bool sessions_menu_cmd_size(struct sessions_item *item, const char *what, str value, int64_t min, uint32_t total,
+// sink told "<what> <why>") for a bad one.
+bool sessions_menu_cmd_size(struct sessions_sink *sink, const char *what, str value, int64_t min, uint32_t total,
                           uint32_t *out) {
     int64_t n;
     struct error err;
     if (sessions_string_percentage(value, min, total, total, &n, &err) != status_ok) {
         str why = error_text(&err);
-        sessions_item_errorf(item, "%s %.*s", what, (int)why.len, why.ptr);
+        sessions_sink_failf(sink, "%s %.*s", what, (int)why.len, why.ptr);
         return false;
     }
     *out = (uint32_t)n;
@@ -355,9 +355,9 @@ bool sessions_menu_cmd_size(struct sessions_item *item, const char *what, str va
 // --- menu open ------------------------------------------------------------------------------------
 
 // The menu's lines once its items are added as menu_add_item adds them: a name expanded against
-// the item's target, one expanding to nothing left out, a separator for an empty name. The actions
+// the function's target, one expanding to nothing left out, a separator for an empty name. The actions
 // are taken.
-static void menu_cmd_build(const struct sessions_core *core, const struct sessions_item *item, str title,
+static void menu_cmd_build(const struct sessions_core *core, const struct sessions_sink *sink, str title,
                            const struct lang_menu_item_list *items, struct sessions_action *actions, uint32_t sx,
                            struct sessions_menu *m) {
     sessions_menu_init(m, core->a, title);
@@ -370,7 +370,7 @@ static void menu_cmd_build(const struct sessions_core *core, const struct sessio
             continue;
         }
         buf_clear(&label);
-        sessions_commands_expand_from_target(core, &item->sink, mi->name, &label);
+        sessions_commands_expand_from_target(core, sink, mi->name, &label);
         if (label.len == 0) {
             sessions_action_drop(core->a, &actions[i]);
             continue;
@@ -385,18 +385,19 @@ static void menu_cmd_build(const struct sessions_core *core, const struct sessio
     buf_drop(&label);
 }
 
-static enum sessions_cmd_result menu_cmd_open(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_menu_open *r = lang_request_get_menu_open(item->request);
+static enum sessions_cmd_result menu_cmd_open(struct sessions_core *core, struct sessions_sink *sink,
+                                              const struct lang_request *request) {
+    const struct lang_menu_open *r = lang_request_get_menu_open(request);
     if (r == nullptr) {
-        return sessions_commands_wrong(&item->sink);
+        return sessions_commands_wrong(sink);
     }
     struct sessions_found target;
-    if (!sessions_commands_find(core, &item->sink, r->target, SESSIONS_TARGET_PANE, 0, &target)) {
+    if (!sessions_commands_find(core, sink, r->target, SESSIONS_TARGET_PANE, 0, &target)) {
         return SESSIONS_CMD_ERROR;
     }
     bool has_tc;
     uint32_t tc;
-    if (!sessions_commands_target_client(core, &item->sink, r->client, false, &has_tc, &tc) || !has_tc) {
+    if (!sessions_commands_target_client(core, sink, r->client, false, &has_tc, &tc) || !has_tc) {
         return SESSIONS_CMD_ERROR;
     }
     const struct sessions_client *cl = sessions_core_client(core, tc);
@@ -412,7 +413,7 @@ static enum sessions_cmd_result menu_cmd_open(struct sessions_core *core, struct
             struct error err;
             if (vt_strtonum(r->starting_choice, 0, UINT32_MAX, &n, &err) != status_ok) {
                 str why = error_text(&err);
-                sessions_item_errorf(item, "starting choice %.*s", (int)why.len, why.ptr);
+                sessions_sink_failf(sink, "starting choice %.*s", (int)why.len, why.ptr);
                 return SESSIONS_CMD_ERROR;
             }
             starting_choice = (int32_t)(uint32_t)n;
@@ -434,16 +435,17 @@ static enum sessions_cmd_result menu_cmd_open(struct sessions_core *core, struct
             continue;
         }
         if (mi->action == nullptr) {
-            sessions_item_error(item, STR("not enough arguments"));
+            sessions_sink_fail(sink, STR("not enough arguments"));
             ok = false;
         } else if (!sessions_commands_action(core, mi->action, &actions[i], &why)) {
-            sessions_item_error(item, buf_str(&why));
+            sessions_sink_fail(sink, buf_str(&why));
             ok = false;
         }
     }
     buf_drop(&why);
     enum vt_box_lines lines = VT_BOX_LINES_DEFAULT;
-    ok = ok && sessions_menu_cmd_border_lines(core, item, "menu-border-lines", r->has_border_lines, r->border_lines, &lines);
+    ok = ok &&
+         sessions_menu_cmd_border_lines(core, sink, "menu-border-lines", r->has_border_lines, r->border_lines, &lines);
     if (!ok) {
         for (size_t i = 0; i < count; i++) {
             sessions_action_drop(core->a, &actions[i]);
@@ -457,10 +459,10 @@ static enum sessions_cmd_result menu_cmd_open(struct sessions_core *core, struct
     struct buf title;
     buf_init(&title, core->a);
     if (r->has_title) {
-        sessions_commands_expand_from_target(core, &item->sink, r->title, &title);
+        sessions_commands_expand_from_target(core, sink, r->title, &title);
     }
     struct sessions_menu menu;
-    menu_cmd_build(core, item, buf_str(&title), &r->items, actions, cl->tty->sx, &menu);
+    menu_cmd_build(core, sink, buf_str(&title), &r->items, actions, cl->tty->sx, &menu);
     buf_drop(&title);
     if (actions != nullptr) {
         ALLOC_DROP(core->a, actions, count);
@@ -470,7 +472,7 @@ static enum sessions_cmd_result menu_cmd_open(struct sessions_core *core, struct
     if (r->stay_open) {
         flags |= SESSIONS_MENU_STAYOPEN;
     }
-    bool mouse = item->sink.has_event && item->sink.event.has_mouse && item->sink.event.mouse.valid;
+    bool mouse = sink->has_event && sink->event.has_mouse && sink->event.mouse.valid;
     if (!mouse && !r->mouse_click) {
         flags |= SESSIONS_MENU_NOMOUSE;
     }
@@ -480,7 +482,7 @@ static enum sessions_cmd_result menu_cmd_open(struct sessions_core *core, struct
     }
     uint32_t px;
     uint32_t py;
-    if (!menu_cmd_get_pos(core, item, tc, r->has_x ? &r->x : nullptr, r->has_y ? &r->y : nullptr, menu.width + 4,
+    if (!menu_cmd_get_pos(core, sink, tc, r->has_x ? &r->x : nullptr, r->has_y ? &r->y : nullptr, menu.width + 4,
                           (uint32_t)menu.count + 2, &px, &py)) {
         sessions_menu_drop(&menu);
         return SESSIONS_CMD_NORMAL;
@@ -503,11 +505,11 @@ static enum sessions_cmd_result menu_cmd_open(struct sessions_core *core, struct
         buf_put(&styles.border, r->border_style);
     }
     struct sessions_origin origin;
-    sessions_item_origin(item, &origin);
-    if (item->sink.target.has_session) {
-        origin.current = item->sink.target;
+    sessions_sink_origin(sink, &origin);
+    if (sink->target.has_session) {
+        origin.current = sink->target;
     }
-    uint64_t id = item->id;
+    uint64_t id = sink->run;
     if (sessions_menu_display(core, tc, &menu, flags, starting_choice, &id, px, py, lines, &styles, &origin, nullptr,
                               nullptr, nullptr)) {
         return SESSIONS_CMD_WAIT;
@@ -537,28 +539,29 @@ int32_t sessions_popup_cmd_close_flags(enum lang_popup_close close, bool any_key
     return flags;
 }
 
-static enum sessions_cmd_result menu_cmd_popup_modify(struct sessions_core *core, struct sessions_item *item,
+static enum sessions_cmd_result menu_cmd_popup_modify(struct sessions_core *core, struct sessions_sink *sink,
                                                       const struct lang_popup_open *r, uint32_t tc,
                                                       enum vt_box_lines lines, str title, int32_t flags) {
-    (void)item;
+    (void)sink;
     uint32_t f = (uint32_t)flags;
     (void)sessions_popup_modify(core, tc, &title, r->has_style ? &r->style : nullptr,
                                 r->has_border_style ? &r->border_style : nullptr, lines, flags >= 0 ? &f : nullptr);
     return SESSIONS_CMD_NORMAL;
 }
 
-static enum sessions_cmd_result menu_cmd_popup(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_popup_open *r = lang_request_get_popup_open(item->request);
+static enum sessions_cmd_result menu_cmd_popup(struct sessions_core *core, struct sessions_sink *sink,
+                                               const struct lang_request *request) {
+    const struct lang_popup_open *r = lang_request_get_popup_open(request);
     if (r == nullptr) {
-        return sessions_commands_wrong(&item->sink);
+        return sessions_commands_wrong(sink);
     }
     struct sessions_found target;
-    if (!sessions_commands_find(core, &item->sink, r->target, SESSIONS_TARGET_PANE, 0, &target)) {
+    if (!sessions_commands_find(core, sink, r->target, SESSIONS_TARGET_PANE, 0, &target)) {
         return SESSIONS_CMD_ERROR;
     }
     bool has_tc;
     uint32_t tc;
-    if (!sessions_commands_target_client(core, &item->sink, r->client, false, &has_tc, &tc) || !has_tc) {
+    if (!sessions_commands_target_client(core, sink, r->client, false, &has_tc, &tc) || !has_tc) {
         return SESSIONS_CMD_ERROR;
     }
     if (!target.has_session) {
@@ -583,34 +586,34 @@ static enum sessions_cmd_result menu_cmd_popup(struct sessions_core *core, struc
     uint32_t py = 0;
     if (!modify) {
         h = tty_sy / 2;
-        if (r->has_height && !sessions_menu_cmd_size(item, "height", r->height, 1, tty_sy, &h)) {
+        if (r->has_height && !sessions_menu_cmd_size(sink, "height", r->height, 1, tty_sy, &h)) {
             return SESSIONS_CMD_ERROR;
         }
         w = tty_sx / 2;
-        if (r->has_width && !sessions_menu_cmd_size(item, "width", r->width, 1, tty_sx, &w)) {
+        if (r->has_width && !sessions_menu_cmd_size(sink, "width", r->width, 1, tty_sx, &w)) {
             return SESSIONS_CMD_ERROR;
         }
         w = w < tty_sx ? w : tty_sx;
         h = h < tty_sy ? h : tty_sy;
-        if (!menu_cmd_get_pos(core, item, tc, r->has_x ? &r->x : nullptr, r->has_y ? &r->y : nullptr, w, h, &px,
+        if (!menu_cmd_get_pos(core, sink, tc, r->has_x ? &r->x : nullptr, r->has_y ? &r->y : nullptr, w, h, &px,
                               &py)) {
             return SESSIONS_CMD_NORMAL;
         }
     }
 
     enum vt_box_lines lines = VT_BOX_LINES_NONE;
-    if (!r->no_border &&
-        !sessions_menu_cmd_border_lines(core, item, "popup-border-lines", r->has_border_lines, r->border_lines, &lines)) {
+    if (!r->no_border && !sessions_menu_cmd_border_lines(core, sink, "popup-border-lines", r->has_border_lines,
+                                                         r->border_lines, &lines)) {
         return SESSIONS_CMD_ERROR;
     }
     struct buf title;
     buf_init(&title, core->a);
     if (r->has_title) {
-        sessions_commands_expand_from_target(core, &item->sink, r->title, &title);
+        sessions_commands_expand_from_target(core, sink, r->title, &title);
     }
     int32_t flags = sessions_popup_cmd_close_flags(r->close, r->any_key_closes, r->clear_close_options, modify);
     if (modify) {
-        enum sessions_cmd_result result = menu_cmd_popup_modify(core, item, r, tc, lines, buf_str(&title), flags);
+        enum sessions_cmd_result result = menu_cmd_popup_modify(core, sink, r, tc, lines, buf_str(&title), flags);
         buf_drop(&title);
         return result;
     }
@@ -624,7 +627,7 @@ static enum sessions_cmd_result menu_cmd_popup(struct sessions_core *core, struc
     if (prog == nullptr || prog->working_directory.len == 0) {
         sessions_client_cwd(core, &tc, &s, &cwd);
     } else {
-        sessions_commands_expand_from_target(core, &item->sink, prog->working_directory, &cwd);
+        sessions_commands_expand_from_target(core, sink, prog->working_directory, &cwd);
     }
     bool has_shell = count <= 1;
     str shell = {0};
@@ -667,11 +670,11 @@ static enum sessions_cmd_result menu_cmd_popup(struct sessions_core *core, struc
 
     str title_text = buf_str(&title);
     str cwd_text = buf_str(&cwd);
-    uint64_t id = item->id;
+    uint64_t id = sink->run;
     struct sessions_popup_spec spec = {
         .flags = (uint32_t)flags,
         .lines = lines,
-        .item = &id,
+        .run = &id,
         .px = px,
         .py = py,
         .sx = w,
@@ -738,7 +741,7 @@ bool sessions_commands_program_for_capability(const struct sessions_core *core, 
 
 // An open picker's facts (struct picker).
 struct menu_cmd_picker {
-    uint64_t item;
+    uint64_t run;
     // The pane it opens in, and the lines and size of its box there.
     uint32_t pane;
     enum vt_box_lines lines;
@@ -755,9 +758,9 @@ static void menu_cmd_picker_drop(struct allocator *a, void *data) {
     ALLOC_DROP(a, pk, 1);
 }
 
-// What the picker answers with as it closes: its item.
+// What the picker answers with as it closes: its run.
 struct menu_cmd_picked {
-    uint64_t item;
+    uint64_t run;
 };
 
 static void menu_cmd_picked_drop(struct allocator *a, void *data) {
@@ -765,7 +768,7 @@ static void menu_cmd_picked_drop(struct allocator *a, void *data) {
     ALLOC_DROP(a, p, 1);
 }
 
-// The picker closed: its item goes on. Its output was a command-line client's to print, and none
+// The picker closed: its run goes on. Its output was a command-line client's to print, and none
 // is left.
 static void menu_cmd_picker_closed(struct sessions_core *core, int32_t status, const struct lang_picker_answer *pick,
                                    str out, void *data) {
@@ -773,10 +776,10 @@ static void menu_cmd_picker_closed(struct sessions_core *core, int32_t status, c
     (void)pick;
     (void)out;
     struct menu_cmd_picked *p = data;
-    sessions_queue_continue(core, p->item);
+    sessions_run_continue(core, p->run);
 }
 
-// Opens it with the rows; the item waits until it closes. False with why on failure.
+// Opens it with the rows; the run waits until it closes. False with why on failure.
 static bool menu_cmd_picker_open(struct sessions_core *core, const struct menu_cmd_picker *pk,
                                  const struct lang_row *rows, size_t row_count, struct buf *why) {
     size_t argc = pk->argv.count;
@@ -796,7 +799,7 @@ static bool menu_cmd_picker_open(struct sessions_core *core, const struct menu_c
         .sy = pk->sy,
     };
     struct menu_cmd_picked *p = ALLOC_ZEROED(core->a, struct menu_cmd_picked, 1);
-    *p = (struct menu_cmd_picked){.item = pk->item};
+    *p = (struct menu_cmd_picked){.run = pk->run};
     struct sessions_menus_callback cb = {.closed = menu_cmd_picker_closed, .drop = menu_cmd_picked_drop, .data = p};
     struct error err;
     bool shown = sessions_menus_open_in(core, pk->pane, &spec, &cb, &err) == status_ok;
@@ -807,13 +810,14 @@ static bool menu_cmd_picker_open(struct sessions_core *core, const struct menu_c
     return shown;
 }
 
-static enum sessions_cmd_result menu_cmd_picker(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_picker_open *r = lang_request_get_picker_open(item->request);
+static enum sessions_cmd_result menu_cmd_picker(struct sessions_core *core, struct sessions_sink *sink,
+                                                const struct lang_request *request) {
+    const struct lang_picker_open *r = lang_request_get_picker_open(request);
     if (r == nullptr) {
-        return sessions_commands_wrong(&item->sink);
+        return sessions_commands_wrong(sink);
     }
     struct sessions_found target;
-    if (!sessions_commands_find(core, &item->sink, r->target, SESSIONS_TARGET_PANE, 0, &target)) {
+    if (!sessions_commands_find(core, sink, r->target, SESSIONS_TARGET_PANE, 0, &target)) {
         return SESSIONS_CMD_ERROR;
     }
     if (!target.has_session || !target.has_pane) {
@@ -828,37 +832,38 @@ static enum sessions_cmd_result menu_cmd_picker(struct sessions_core *core, stru
     uint32_t pane_sx = wp->sx;
     uint32_t pane_sy = wp->sy;
     uint32_t h = pane_sy * 6 / 10;
-    if (r->has_height && !sessions_menu_cmd_size(item, "height", r->height, 3, pane_sy, &h)) {
+    if (r->has_height && !sessions_menu_cmd_size(sink, "height", r->height, 3, pane_sy, &h)) {
         return SESSIONS_CMD_ERROR;
     }
     uint32_t w = pane_sx * 8 / 10;
-    if (r->has_width && !sessions_menu_cmd_size(item, "width", r->width, 3, pane_sx, &w)) {
+    if (r->has_width && !sessions_menu_cmd_size(sink, "width", r->width, 3, pane_sx, &w)) {
         return SESSIONS_CMD_ERROR;
     }
     enum vt_box_lines lines;
-    if (!sessions_menu_cmd_border_lines(core, item, "popup-border-lines", r->has_border_lines, r->border_lines, &lines)) {
+    if (!sessions_menu_cmd_border_lines(core, sink, "popup-border-lines", r->has_border_lines, r->border_lines,
+                                        &lines)) {
         return SESSIONS_CMD_ERROR;
     }
     struct menu_cmd_picker *pk = ALLOC_ZEROED(core->a, struct menu_cmd_picker, 1);
     if (!sessions_commands_program_for_capability(core, r->capability, &r->args, &pk->argv)) {
         ALLOC_DROP(core->a, pk, 1);
-        sessions_item_errorf(item, "no program has the capability %.*s", (int)r->capability.len, r->capability.ptr);
+        sessions_sink_failf(sink, "no program has the capability %.*s", (int)r->capability.len, r->capability.ptr);
         return SESSIONS_CMD_ERROR;
     }
-    pk->item = item->id;
+    pk->run = sink->run;
     pk->pane = target.pane;
     pk->lines = lines;
     pk->sx = w;
     pk->sy = h;
     buf_init(&pk->cwd, core->a);
-    sessions_client_cwd(core, item->sink.has_client ? &item->sink.client : nullptr, &s, &pk->cwd);
+    sessions_client_cwd(core, sink->has_client ? &sink->client : nullptr, &s, &pk->cwd);
 
     struct buf why;
     buf_init(&why, core->a);
     enum sessions_cmd_result result = SESSIONS_CMD_WAIT;
     // A tool's picker gives its rows typed; a key binding's has none, and the picker gets none.
     if (!menu_cmd_picker_open(core, pk, r->rows.len != 0 ? r->rows.items : nullptr, r->rows.len, &why)) {
-        sessions_item_error(item, buf_str(&why));
+        sessions_sink_fail(sink, buf_str(&why));
         result = SESSIONS_CMD_ERROR;
     }
     menu_cmd_picker_drop(core->a, pk);
@@ -878,7 +883,7 @@ const struct sessions_command_entry sessions_cmd_menu_open = {
              "border-style] [-t target-pane] [-T title] [-x position] [-y position] name [key] [command] ...",
     .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = menu_cmd_open,
+    .call = menu_cmd_open,
 };
 
 const struct sessions_command_entry sessions_cmd_popup_open = {
@@ -892,7 +897,7 @@ const struct sessions_command_entry sessions_cmd_popup_open = {
              "[shell-command [argument ...]]",
     .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = menu_cmd_popup,
+    .call = menu_cmd_popup,
 };
 
 const struct sessions_command_entry sessions_cmd_picker_open = {
@@ -903,7 +908,7 @@ const struct sessions_command_entry sessions_cmd_picker_open = {
     .usage = "[-b border-lines] [-c target-client] [-h height] [-t target-pane] [-w width] program [argument ...]",
     .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = menu_cmd_picker,
+    .call = menu_cmd_picker,
 };
 
 const struct sessions_command_entry *const sessions_cmd_menu_entries[] = {
