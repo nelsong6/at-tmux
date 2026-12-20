@@ -155,10 +155,17 @@ STATUS enum status sessions_call_channel_signal(struct sessions_door_line *line,
 
 // --- The apps of ix's table (entry's, through the registry's app starter)
 
-// Starts app (words[0], its arguments after) in this process, not in a pane, in folder cwd ("": the world's) with
-// these variables added; told: it says when it is up (sessions_call_app_up), else it is up as it starts. caller: the
-// pane of the app that asks, its World's caller (has_caller false for none). Its run's number into *instance.
+// Starts a run of an app in this process, not in a pane, in folder cwd ("": the world's) with these variables added;
+// told: it says when it is up (sessions_call_app_up), else it is up as it starts. caller: the pane of the app that
+// asks, its World's caller (has_caller false for none). Its run's number into *instance.
+// A part's run is started typed (kb ix-names-concepts-not-words): run holds its values, which its app's run is handed
+// through its World (lang_world_app_run) and the move carries to the new build, and app is the part's own app in
+// ix's table it is a run of; the part's start function (claude_harness_host_app_start, ...) fills both, so no caller
+// names an app or gives it words. A run started with words (words[0] the app, its arguments after) is a caller's
+// not yet typed.
 struct sessions_call_app_start {
+    str app;
+    const struct lang_app_run *run; // borrowed for the call
     const str *words;
     size_t count;
     str cwd;
