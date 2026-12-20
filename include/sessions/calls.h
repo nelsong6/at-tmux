@@ -70,6 +70,12 @@ STATUS enum status sessions_call_option_set(struct sessions_door_line *line, con
 STATUS enum status sessions_call_options_set(struct sessions_door_line *line, const struct lang_option_set *options,
                                              size_t count, struct sessions_call_error *err);
 
+// The tabs closed that `tab reopen` can bring back, newest first, appended to out: a line each, its reopen line's fields
+// with a tab between (what @session-set-dir's closed-windows held before the session set's save). Nothing when the
+// world keeps no session set.
+STATUS enum status sessions_call_tabs_closed(struct sessions_door_line *line, struct buf *out,
+                                             struct sessions_call_error *err);
+
 // The global environment's variables that a program would be given (hidden ones out), into a.
 STATUS enum status sessions_call_environment(struct sessions_door_line *line, struct allocator *a,
                                              struct lang_environment **out, struct sessions_call_error *err);

@@ -1280,8 +1280,8 @@ void sessions_client_window_mouse(struct sessions_core *core, uint32_t client,
 void sessions_client_paste(struct sessions_core *core, uint32_t client, str bytes) {
     const struct sessions_client *c = sessions_core_client(core, client);
     uint32_t w;
-    if (c == nullptr || !client_current_tab(core, c, &w) || (c->flags & SESSIONS_CLIENT_READONLY) != 0 ||
-        bytes.len == 0) {
+    // An empty paste is a paste still: a native pane reads it as "paste the clipboard's image" (ATC-129).
+    if (c == nullptr || !client_current_tab(core, c, &w) || (c->flags & SESSIONS_CLIENT_READONLY) != 0) {
         return;
     }
     const struct sessions_tab *t = sessions_core_tab(core, w);

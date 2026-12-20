@@ -22,6 +22,7 @@
 #include "sessions/style.h"
 #include "sessions/tab.h"
 #include "sessions/popup.h"
+#include "sessions/restore.h"
 #include "sessions/tty.h"
 #include "sessions/ui.h"
 
@@ -682,8 +683,7 @@ static size_t status_history_limit(const struct sessions_core *core) {
     return n < 0 ? 0 : (size_t)n;
 }
 
-// The history file's path, appended to out; false for none.
-static bool status_history_file(const struct sessions_core *core, struct buf *out) {
+bool sessions_status_history_file(const struct sessions_core *core, struct buf *out) {
     str option = sessions_options_get_string(core, (struct sessions_place){SESSIONS_PLACE_SERVER, 0},
                                              STR("history-file"));
     struct buf home;
@@ -698,43 +698,37 @@ static bool status_history_file(const struct sessions_core *core, struct buf *ou
     return found;
 }
 
+// The history is kept in sessions' save while history-file is set (session_set.c's sessions_restore_history_*): the
+// file it names is read into the save once, and left as it is.
 void sessions_status_prompt_load_history(struct sessions_core *core) {
     struct buf path;
     buf_init(&path, core->a);
-    if (!status_history_file(core, &path)) {
-        buf_drop(&path);
+    bool kept = sessions_status_history_file(core, &path);
+    buf_drop(&path);
+    if (!kept) {
         return;
     }
-    sessions_log_debug("loading history from %.*s", STATUS_S(buf_str(&path)));
     struct buf text;
     buf_init(&text, core->a);
-    struct error err;
-    if (platform_file_read(buf_str(&path), &text, &err) == status_ok) {
+    if (sessions_restore_history_read(core, &text)) {
         sessions_prompt_history_load_text(&core->ui->history, buf_str(&text), status_history_limit(core));
-    } else {
-        sessions_log_debug("%.*s: %s", STATUS_S(buf_str(&path)), err.text);
     }
     buf_drop(&text);
-    buf_drop(&path);
 }
 
 void sessions_status_prompt_save_history(struct sessions_core *core) {
     struct buf path;
     buf_init(&path, core->a);
-    if (!status_history_file(core, &path)) {
-        buf_drop(&path);
+    bool kept = sessions_status_history_file(core, &path);
+    buf_drop(&path);
+    if (!kept) {
         return;
     }
-    sessions_log_debug("saving history to %.*s", STATUS_S(buf_str(&path)));
     struct buf text;
     buf_init(&text, core->a);
     sessions_prompt_history_file_text(&core->ui->history, &text);
-    struct error err;
-    if (platform_file_write(buf_str(&path), buf_str(&text), &err) != status_ok) {
-        sessions_log_debug("%.*s: %s", STATUS_S(buf_str(&path)), err.text);
-    }
+    sessions_restore_history_write(core, buf_str(&text));
     buf_drop(&text);
-    buf_drop(&path);
 }
 
 // The client's question is still question serial.

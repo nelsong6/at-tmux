@@ -1,11 +1,12 @@
 // Restore: the session set and the hand-over (session-set.c, handover.c).
 //
-// The session set (session_set.c): a server whose global option @session-set-dir names a folder
-// keeps live/<socket>.set there, everything needed to rebuild its sessions, tabs and panes after a
-// reboot or a crash, written whenever something it holds changes. The snapshot an earlier server
-// of the same name left is the previous set, offered to the first client to attach; a restore is a
-// job of steps, one a tab, each typed requests run off the global queue. closed-windows keeps the
-// tabs destroyed, for `tab reopen`.
+// The session set (session_set.c): a server whose global option @session-set-dir is set keeps its
+// set in sessions' save (ix/save), everything needed to rebuild its sessions, tabs and panes after a
+// reboot or a crash, written whenever something it holds changes. The set an earlier server of the
+// same name left is the previous set, set aside in the save: rebuilt unasked in a new server's fresh
+// session, or offered to the first client to attach; a restore is a job of steps, one a tab, each
+// typed requests run off the global queue. The save keeps the tabs destroyed too, for `tab reopen`,
+// and an archive of earlier sets. The folder's files from before the save are read into it once.
 //
 // The hand-over (handover.c): the part each piece writes into the move to a new build, the
 // process state the move keeps beside the parts' bytes, and the time the encoding carries (the
@@ -16,6 +17,7 @@
 #include "base.h"
 #include "language.h"
 #include "platform.h"
+#include "save.h"
 
 #include "vt/colour.h"
 #include "sessions/command.h"
@@ -188,15 +190,24 @@ void sessions_set_unfield(str s, struct buf *out);
 void sessions_set_split(str line, struct platform_buf_list *out);
 // ss_fields_ok: is n a good field count for a window line (marks at marks)?
 bool sessions_set_fields_ok(size_t n, size_t marks);
-// ss_closed_read's parse: closed-windows' lines, newest first, without its version line, appended
-// to out; nothing for a file that isn't this world's.
+// ss_closed_read's parse: the old closed-windows' lines, newest first, without its version line,
+// appended to out; nothing for a file that isn't this world's.
 void sessions_set_parse_closed(str data, struct buf *out);
-// The closed-windows body old with line (a reopen line, its fields after a tab) on top, at time,
-// keeping SESSIONS_SET_CLOSED_MAX lines in all, appended to out.
-void sessions_set_closed_push(str old, int64_t time, str line, struct buf *out);
-// ss_prune: keeps the newest SESSIONS_SET_ARCHIVE_MAX snapshots in archive (newest by modification
-// time, then by name, last first).
-void sessions_set_prune(str archive);
+// The set's files kept before its save, read once into s (sessions' save, opened, with nothing carried yet): from
+// dir (@session-set-dir, nullptr for none) live/<socket>.set as the set, live/<socket>-previous.set set aside,
+// live/<socket>-previous.tried, closed-windows and the newest SESSIONS_SET_ARCHIVE_MAX of archive/*.set, and the answer
+// lines' history from the file history names (nullptr for none). Every file is only read: none is written, moved or
+// removed. The save is marked carried.
+// The tabs closed, newest first, appended to out: a line each, its fields with a tab between (sessions_call_tabs_closed);
+// nothing when @session-set-dir is unset.
+void sessions_restore_set_closed_text(struct sessions_core *core, struct buf *out);
+// The answer lines' history kept in sessions' save, as the history file's text (kind:line lines), appended to text:
+// false when the save can't be read.
+bool sessions_restore_history_read(struct sessions_core *core, struct buf *text);
+// The history, as that text, kept in the save in place of what it held.
+void sessions_restore_history_write(struct sessions_core *core, str text);
+STATUS enum status sessions_set_carry(struct allocator *a, struct save_file *s, const str *dir, str socket,
+                                      const str *history, struct error *err);
 
 // ss_program_name: a program's name from its path: the file name without ".exe", appended to out.
 void sessions_set_program_name(str path, struct buf *out);
@@ -389,6 +400,8 @@ struct sessions_set_job {
     // The session a restore with no offer replaces.
     bool has_fresh;
     struct buf fresh;
+    // A restore with no offer of a set lost while the PC stayed up (a crash), not by a reboot.
+    bool lost;
 };
 
 // session-set.c's globals, the wider fields first. Each has_X says whether X holds anything.
@@ -419,6 +432,10 @@ struct sessions_set_state {
     // nothing unasked.
     bool upgraded;
     bool has_offer_carried;
+    // The set's save (ix/save's "sessions", src/session_set.c's set_save), opened the first time it is needed;
+    // refused when it couldn't be (another world holds it, or none of its saves is whole), until the next start.
+    struct save_file *save;
+    bool save_refused;
 };
 
 // --- The move's own parts (server_upgrade.c) ------------------------------------------------------
@@ -638,7 +655,8 @@ void sessions_restore_set_offer_soon(struct sessions_core *core);
 bool sessions_restore_set_last(const struct sessions_core *core, str *out);
 // Whether a restore is running (session_set_restoring).
 bool sessions_restore_set_restoring(const struct sessions_core *core);
-// Rebuilds the n saved servers paths name (snapshot files, relative to @session-set-dir) beside
+// Rebuilds the n saved servers paths name (archived sets by name, as archive/<name> or <name>, else
+// snapshot files, relative to @session-set-dir) beside
 // this server's sessions, shown on client (nullptr: none), and returns; item (nullptr: none),
 // whose client is item_client, waits until the restore has ended (session_set_restore). Why not.
 STATUS enum status sessions_restore_set_restore(struct sessions_core *core, const str *paths, size_t n,
@@ -654,8 +672,8 @@ STATUS enum status sessions_restore_set_reopen(struct sessions_core *core, const
 // with what the server calls as it starts (start, nullptr for nothing), called then.
 void sessions_restore_set_queue_started(struct sessions_core *core, void (*start)(struct sessions_core *core));
 
-// ss_offer_try: rebuild the previous set after a reboot, or offer it on the first client that can
-// show it.
+// ss_offer_try: rebuild the previous set unasked in a new server's fresh session (after a reboot or
+// a crash), or offer it on the first client that can show it.
 void sessions_restore_set_offer_try(struct sessions_core *core);
 // Whether client shows the offer: the hand-over carries it rather than wait on it.
 bool sessions_restore_set_offer_shown_on(const struct sessions_core *core, uint32_t client);

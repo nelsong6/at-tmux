@@ -9,6 +9,9 @@
 #include "sessions/server.h"
 #include "sessions/tty.h"
 
+#include "save.h"
+#include "save/save.h"
+
 static str at(const struct platform_buf_list *l, size_t i) {
     return buf_str(&l->items[i]);
 }
@@ -61,21 +64,7 @@ TEST(refuses_what_is_not_a_snapshot) {
     CHECK(!parses(SESSIONS_SET_VERSION "\nstart\t1\nwindow\t1\t2\n"));
 }
 
-// The lines of text, without their newlines.
-static void lines_of(str text, struct platform_buf_list *out) {
-    size_t start = 0;
-    for (size_t i = 0; i < text.len; i++) {
-        if (text.ptr[i] == '\n') {
-            platform_buf_list_push(out, str_slice(text, start, i - start));
-            start = i + 1;
-        }
-    }
-    if (start < text.len) {
-        platform_buf_list_push(out, str_slice(text, start, text.len - start));
-    }
-}
-
-TEST(closed_windows_read_and_push) {
+TEST(closed_windows_read) {
     struct allocator *a = alloc_heap();
     struct buf body;
     buf_init(&body, a);
@@ -89,27 +78,6 @@ TEST(closed_windows_read_and_push) {
     sessions_set_parse_closed(STR(SESSIONS_SET_VERSION "\nX\n"), &body);
     CHECK_STR_EQ(buf_str(&body), STR("X\n"));
 
-    buf_clear(&body);
-    struct buf next;
-    buf_init(&next, a);
-    struct buf line;
-    buf_init(&line, a);
-    for (int i = 0; i < 30; i++) {
-        buf_clear(&line);
-        buf_format(&line, "\tline%d", i);
-        buf_clear(&next);
-        sessions_set_closed_push(buf_str(&body), i, buf_str(&line), &next);
-        buf_clear(&body);
-        buf_put(&body, buf_str(&next));
-    }
-    platform_buf_list_drop(&lines);
-    platform_buf_list_init(&lines, a);
-    lines_of(buf_str(&body), &lines);
-    CHECK_EQ(lines.len, SESSIONS_SET_CLOSED_MAX);
-    CHECK_STR_EQ(at(&lines, 0), STR("29\tline29"));
-    CHECK_STR_EQ(at(&lines, SESSIONS_SET_CLOSED_MAX - 1), STR("5\tline5"));
-    buf_drop(&line);
-    buf_drop(&next);
     platform_buf_list_drop(&lines);
     buf_drop(&body);
 }
@@ -351,38 +319,128 @@ static void set_test_dir(const char *name, struct buf *dir) {
     }
 }
 
-TEST(prune_keeps_the_newest) {
+static void set_test_file(str dir, const char *name, str text) {
+    struct buf path;
+    buf_init(&path, alloc_heap());
+    buf_format(&path, "%.*s/%s", (int)dir.len, dir.ptr, name);
+    struct error err;
+    CHECK(platform_file_write(buf_str(&path), text, &err) == status_ok);
+    buf_drop(&path);
+}
+
+static bool set_test_file_is(str dir, const char *name, str text) {
+    struct buf path;
+    buf_init(&path, alloc_heap());
+    buf_format(&path, "%.*s/%s", (int)dir.len, dir.ptr, name);
+    struct buf got;
+    buf_init(&got, alloc_heap());
+    struct error err;
+    bool is = platform_file_read(buf_str(&path), &got, &err) == status_ok && str_eq(buf_str(&got), text);
+    buf_drop(&got);
+    buf_drop(&path);
+    return is;
+}
+
+// Nelson's set, tabs closed, archive and history were files before the save: the first start reads them in, whole,
+// and leaves every one as it was (nothing of his is lost, nothing of his is written).
+TEST(the_old_files_are_carried_into_the_save_once_and_left) {
     struct allocator *a = alloc_heap();
     struct buf dir;
     buf_init(&dir, a);
-    set_test_dir("s17-prune", &dir);
-    struct buf path;
-    buf_init(&path, a);
+    set_test_dir("set-carry", &dir);
+    str d = buf_str(&dir);
     struct error err;
-    for (unsigned i = 0; i < SESSIONS_SET_ARCHIVE_MAX + 3; i++) {
-        buf_clear(&path);
-        buf_format(&path, "%.*s/a-%03u.set", (int)dir.len, dir.ptr, i);
-        CHECK(platform_file_write(buf_str(&path), STR("x"), &err) == status_ok);
+    struct buf sub;
+    buf_init(&sub, a);
+    buf_format(&sub, "%.*s/live", (int)d.len, d.ptr);
+    CHECK(platform_dir_create_all(buf_str(&sub), &err) == status_ok);
+    buf_clear(&sub);
+    buf_format(&sub, "%.*s/archive", (int)d.len, d.ptr);
+    CHECK(platform_dir_create_all(buf_str(&sub), &err) == status_ok);
+    // A tab's line: "window", its name, then as many fields as a tab with one pane has.
+    struct buf rest;
+    buf_init(&rest, a);
+    for (unsigned i = 0; i < SESSIONS_SET_WINDOW_MARKS + SESSIONS_SET_PANE_FIELDS; i++) {
+        buf_put(&rest, STR("\tx"));
     }
-    buf_clear(&path);
-    buf_format(&path, "%.*s/other.txt", (int)dir.len, dir.ptr);
-    CHECK(platform_file_write(buf_str(&path), STR("x"), &err) == status_ok);
-    sessions_set_prune(buf_str(&dir));
-    struct platform_buf_list left;
-    platform_buf_list_init(&left, a);
-    CHECK(platform_dir_list(buf_str(&dir), &left, &err) == status_ok);
-    CHECK_EQ(left.len, SESSIONS_SET_ARCHIVE_MAX + 1);
-    // Same second: the names last in order stay.
-    bool newest = false;
-    bool oldest = false;
-    for (size_t i = 0; i < left.len; i++) {
-        newest = newest || str_eq(at(&left, i), STR("a-052.set"));
-        oldest = oldest || str_eq(at(&left, i), STR("a-000.set"));
+    struct buf texts[3];
+    const char *starts[] = {"200\nattached\tmain", "100\nattached\tmain", "50"};
+    const char *tabs[] = {"live-tab", "previous-tab", "old-tab"};
+    for (size_t i = 0; i < 3; i++) {
+        buf_init(&texts[i], a);
+        buf_format(&texts[i], SESSIONS_SET_VERSION "\nstart\t%s\nsocket\tx-at\nwindow\t%s%.*s\n", starts[i], tabs[i],
+                   (int)rest.len, rest.ptr);
     }
-    CHECK(newest);
-    CHECK(!oldest);
-    platform_buf_list_drop(&left);
-    (void)platform_dir_remove_all(buf_str(&dir), &err);
-    buf_drop(&path);
+    str live = buf_str(&texts[0]);
+    str previous = buf_str(&texts[1]);
+    str old = buf_str(&texts[2]);
+    str rust = STR("tmux-session-set 4\nstart\t40\n");
+    str closed = STR(SESSIONS_SET_VERSION "\n30\tnewest\tf\n20\tolder\n");
+    str history = STR("command:kill-server\nsearch:needle\nbare\n");
+    set_test_file(d, "live/x-at.set", live);
+    set_test_file(d, "live/x-at-previous.set", previous);
+    set_test_file(d, "live/x-at-previous.tried", STR("1\n"));
+    set_test_file(d, "archive/x-at-50.set", old);
+    set_test_file(d, "archive/rust.set", rust);
+    set_test_file(d, "closed-windows", closed);
+    set_test_file(d, "history", history);
+
+    struct buf save_path;
+    buf_init(&save_path, a);
+    buf_format(&save_path, "%.*s/sessions.save", (int)d.len, d.ptr);
+    struct buf history_path;
+    buf_init(&history_path, a);
+    buf_format(&history_path, "%.*s/history", (int)d.len, d.ptr);
+    str h = buf_str(&history_path);
+    struct save_file f = {0};
+    bool held = false;
+    CHECK(save_open_at(buf_str(&save_path), sessions_save_save_declaration, &f, &held, &err) == status_ok);
+    CHECK(sessions_set_carry(a, &f, &d, STR("x-at"), &h, &err) == status_ok);
+
+    struct sessions_save_save m = {0};
+    enum save_got got;
+    CHECK(save_read(&f, a, &sessions_save_save_desc, &m, &got, &err) == status_ok);
+    CHECK(m.carried);
+    CHECK(m.tried);
+    CHECK(m.set != nullptr && m.set->start == 200 && str_eq(m.set->attached, STR("main")));
+    CHECK(m.set != nullptr && m.set->windows.len == 1 &&
+          str_eq(m.set->windows.items[0].fields.items[1], STR("live-tab")));
+    CHECK_EQ(m.closed.len, 2);
+    CHECK(m.closed.len == 2 && str_eq(m.closed.items[0].fields.items[1], STR("newest")) &&
+          str_eq(m.closed.items[1].fields.items[0], STR("20")));
+    CHECK_EQ(m.answered.len, 3);
+    CHECK(m.answered.len == 3 && str_eq(m.answered.items[0].kind, STR("command")) &&
+          str_eq(m.answered.items[0].line, STR("kill-server")) && m.answered.items[2].kind.len == 0 &&
+          str_eq(m.answered.items[2].line, STR("bare")));
+    lang_clear(a, &sessions_save_save_desc, &m);
+    struct sessions_save_set aside = {0};
+    bool found = false;
+    CHECK(save_aside_read(&f, a, &sessions_save_set_desc, &aside, &found, &err) == status_ok);
+    CHECK(found && aside.start == 100);
+    lang_clear(a, &sessions_save_set_desc, &aside);
+    // The Rust's archived file isn't this world's: passed over, as it always was.
+    struct platform_buf_list names;
+    platform_buf_list_init(&names, a);
+    CHECK(save_archive_names(&f, &names, &err) == status_ok);
+    CHECK_EQ(names.len, 1);
+    CHECK(names.len == 1 && str_eq(at(&names, 0), STR("x-at-50.set")));
+    platform_buf_list_drop(&names);
+    save_close(&f);
+
+    CHECK(set_test_file_is(d, "live/x-at.set", live));
+    CHECK(set_test_file_is(d, "live/x-at-previous.set", previous));
+    CHECK(set_test_file_is(d, "live/x-at-previous.tried", STR("1\n")));
+    CHECK(set_test_file_is(d, "archive/x-at-50.set", old));
+    CHECK(set_test_file_is(d, "archive/rust.set", rust));
+    CHECK(set_test_file_is(d, "closed-windows", closed));
+    CHECK(set_test_file_is(d, "history", history));
+    (void)platform_dir_remove_all(d, &err);
+    for (size_t i = 0; i < 3; i++) {
+        buf_drop(&texts[i]);
+    }
+    buf_drop(&rest);
+    buf_drop(&history_path);
+    buf_drop(&save_path);
+    buf_drop(&sub);
     buf_drop(&dir);
 }

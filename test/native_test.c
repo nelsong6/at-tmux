@@ -187,6 +187,19 @@ TEST(a_native_app_draws_its_pane_and_is_sent_input_typed) {
         CHECK_STR_EQ(paste->text, STR("pasted"));
     }
     lang_free(a, &lang_to_pane_desc, to);
+    // A client's empty paste reaches it as one empty paste: claude-harness's "paste the clipboard's image" (ATC-129).
+    uint32_t client = sessions_client_create(core, nullptr);
+    struct sessions_client *c = sessions_core_client(core, client);
+    c->has_session = true;
+    c->session = 0;
+    sessions_client_paste(core, client, STR(""));
+    to = app_hears(app.channel);
+    paste = to == nullptr ? nullptr : lang_to_pane_get_paste(to);
+    CHECK(paste != nullptr);
+    if (paste != nullptr) {
+        CHECK_EQ(paste->text.len, 0);
+    }
+    lang_free(a, &lang_to_pane_desc, to);
     sessions_native_resize(core, 0, 30, 10, 8, 16);
     to = app_hears(app.channel);
     const struct lang_resize *size = to == nullptr ? nullptr : lang_to_pane_get_resize(to);

@@ -15,3 +15,5 @@ pcre2
 ix/decl
 # A channel tells a ready the app holds (calls_pane.h), which the app waits on with retry's wait.
 ix/retry
+# The session set and the answer lines' history are its save (src/session_set.c).
+ix/save

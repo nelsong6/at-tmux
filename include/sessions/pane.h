@@ -98,6 +98,11 @@ struct sessions_pane {
     // pid: its instance, while native_running.
     bool native_app;
     uint64_t native_instance;
+    // How many times an app has started in it (a respawn's, a relaunch's), and whether the person has typed or
+    // pasted to it: what tells a new server's fresh shell, which has no process to look at, from one in use
+    // (session_set.c's set_fresh_session).
+    uint32_t native_starts;
+    bool typed;
     // The person has asked its app to close (sessions_native_close): how often the app had rested by then, whether
     // it hasn't been seen to rest since (asked), whether that was said to him (late), and whether he has typed to it
     // since he asked (used). wanted stays: an app that ends well goes, whatever remain-on-exit says.

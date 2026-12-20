@@ -2379,9 +2379,11 @@ static void upgr_part_failed(struct sessions_core *core, void *self, str cause) 
     (void)cause;
 }
 
-// sessions_resume: the move failed: read the panes again and draw every client.
+// sessions_resume: the move failed: read the panes again, draw every client, and write the session set, which isn't
+// written while the saves are lent.
 static void upgr_sessions_resume(struct sessions_core *core, void *self) {
     upgr_resume_panes(core, self);
+    sessions_restore_set_changed(core);
     struct sessions_id_list clients = upgr_client_ids(core);
     for (size_t i = 0; i < clients.len; i++) {
         sessions_server_redraw_client(core, clients.items[i]);

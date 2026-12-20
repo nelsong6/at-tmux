@@ -146,8 +146,10 @@ void sessions_clock_layout_drop(struct allocator *a, struct sessions_clock_layou
 
 // A status line's timer fired, by its kind (16 to 19).
 void sessions_ui_timer(struct sessions_core *core, uint8_t kind, uint32_t n);
-// The answer line's history saved to its file (status_prompt_save_history).
+// The answer line's history kept in sessions' save, while history-file is set (status_prompt_save_history).
 void sessions_status_prompt_save_history(struct sessions_core *core);
+// The file history-file names, appended to out; false for none, when no history is kept.
+bool sessions_status_history_file(const struct sessions_core *core, struct buf *out);
 
 // A client shows a message (c->message_string != NULL).
 bool sessions_status_message_active(const struct sessions_core *core, uint32_t client);
@@ -164,7 +166,7 @@ int sessions_overlay_key(struct sessions_core *core, uint32_t client, const stru
 // The key table a pane's mode reads its keys in (wme->mode->key_table), appended to out; false for none.
 bool sessions_pane_mode_key_table(const struct sessions_core *core, uint32_t pane, struct buf *out);
 
-// The answer line's history read from history-file (status_prompt_load_history).
+// The answer line's history read from sessions' save, while history-file is set (status_prompt_load_history).
 void sessions_status_prompt_load_history(struct sessions_core *core);
 // Every client's status timer started again (status_timer_start_all).
 void sessions_status_timer_start_all(struct sessions_core *core);

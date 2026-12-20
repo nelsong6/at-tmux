@@ -1,0 +1,41 @@
+// The session set's save (src/session_set.c), kept by ix/save in RAM and crash-safe: what was the files in
+// @session-set-dir (live/<socket>.set, closed-windows, live/<socket>-previous.tried, and the history-file's), field
+// for field. The set the last server left, set aside to offer, and the archive of earlier sets are ix/save's earlier
+// saves beside this one (save_aside_*, save_archive_*), each a Set. On the first start with no save the old files are
+// read once into it, and left as they are.
+syntax = "proto3";
+
+package sessions;
+
+// A line of a set: its fields, as the file's tab-separated line held them (a tab's, or a closed tab's).
+message Line {
+  repeated string fields = 1;
+}
+
+// A set: what rebuilds a server's sessions, tabs and panes (the file's lines: start, pid, seen, closed, stopped,
+// restoring, attached and socket, then a line a tab).
+message Set {
+  int64 start = 1;     // the server's start, in seconds
+  int64 pid = 2;
+  int64 seen = 3;      // when it was written, in seconds
+  int64 closed = 4;    // when its last session closed, or 0
+  int64 stopped = 5;   // when the server was told to exit, or 0
+  int64 restoring = 6; // 1 while it was restoring the set set aside
+  string attached = 7; // the session its window showed
+  string socket = 8;
+  repeated Line windows = 9;
+}
+
+// An answer line's earlier line (the history-file's kind:line).
+message Answered {
+  string kind = 1; // command, search, target or window-target
+  string line = 2;
+}
+
+message Save {
+  Set set = 1;                    // this server's set, written as it changes
+  bool tried = 2;                 // a restore unasked has started on the set set aside: it is offered from now on
+  repeated Line closed = 3;       // the tabs closed, newest first, each its time then its reopen line's fields
+  repeated Answered answered = 4; // the answer lines' history, each kind's oldest first
+  bool carried = 5;               // the old files were read in
+}

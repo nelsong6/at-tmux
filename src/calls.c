@@ -13,6 +13,7 @@
 #include "sessions/options.h"
 #include "sessions/pane.h"
 #include "sessions/registry.h"
+#include "sessions/restore.h"
 #include "sessions/server.h"
 #include "sessions/session.h"
 #include "sessions/sort.h"
@@ -515,6 +516,24 @@ enum status sessions_call_options_set(struct sessions_door_line *line, const str
                                       size_t count, struct sessions_call_error *err) {
     struct option_set_call c = {.many = options, .count = count};
     return calls_run(line, option_set_work, &c, err);
+}
+
+// --- The tabs closed
+
+struct tabs_closed_call {
+    struct calls_done done;
+    struct buf *out;
+};
+
+static void tabs_closed_work(struct sessions_core *core, void *data) {
+    struct tabs_closed_call *c = data;
+    sessions_restore_set_closed_text(core, c->out);
+}
+
+enum status sessions_call_tabs_closed(struct sessions_door_line *line, struct buf *out,
+                                      struct sessions_call_error *err) {
+    struct tabs_closed_call c = {.out = out};
+    return calls_run(line, tabs_closed_work, &c, err);
 }
 
 // --- The environment

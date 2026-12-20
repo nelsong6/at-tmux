@@ -355,6 +355,7 @@ enum status sessions_native_start_app(struct sessions_core *core, const struct s
         p->pid = 0;
         p->native_app = true;
         p->native_instance = instance;
+        p->native_starts++;
         native_running(p);
         sessions_log_debug("native: %%%u runs app instance %llu", how->pane, (unsigned long long)instance);
         return status_ok;
@@ -386,6 +387,7 @@ void sessions_native_hold(struct sessions_core *core, uint32_t pane, uint64_t in
     p->pid = 0;
     p->native_app = true;
     p->native_instance = instance;
+    p->native_starts++;
     native_running(p);
     sessions_log_debug("native: %%%u is held by app instance %llu", pane, (unsigned long long)instance);
 }
@@ -501,6 +503,7 @@ void sessions_native_key(struct sessions_core *core, uint32_t pane, platform_key
     struct sessions_pane *p = sessions_core_pane(core, pane);
     if (p != nullptr) {
         p->close_used = p->close_wanted;
+        p->typed = true;
     }
     struct lang_to_pane *to = lang_new(core->a, &lang_to_pane_desc);
     lang_to_pane_set_key(to, k);
@@ -526,6 +529,10 @@ void sessions_native_mouse(struct sessions_core *core, uint32_t pane, const stru
 }
 
 void sessions_native_paste(struct sessions_core *core, uint32_t pane, str text) {
+    struct sessions_pane *p = sessions_core_pane(core, pane);
+    if (p != nullptr) {
+        p->typed = true;
+    }
     struct lang_paste *paste = lang_new(core->a, &lang_paste_desc);
     paste->text = lang_str_copy(core->a, text);
     struct lang_to_pane *to = lang_new(core->a, &lang_to_pane_desc);
