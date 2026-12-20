@@ -161,12 +161,9 @@ STATUS enum status sessions_call_channel_signal(struct sessions_door_line *line,
 // A part's run is started typed (kb ix-names-concepts-not-words): run holds its values, which the part's start
 // function (claude_harness_host_app_start, window_offscreen_start, ...) fills, so no caller names an app or gives it
 // words. The app of ix's table that takes run's case runs it, found by the case and never by a name (ix/entry's
-// entry_app takes): its typed entry is handed run, and its World hands it too (lang_world_app_run); the move carries
-// it to the new build. app is read by nothing: it goes once the parts that still fill it (claude-harness, fisch,
-// preview, replicant) stop. A run started with words (words[0] the app, its arguments after) is a caller's not yet
-// typed.
+// entry_app takes): its typed entry is handed run, and the move carries it to the new build. Words (words[0] the app,
+// its arguments after) are only a person's, typed in another process and handed on whole (replicant run's).
 struct sessions_call_app_start {
-    str app;
     const struct lang_app_run *run; // borrowed for the call
     const str *words;
     size_t count;
