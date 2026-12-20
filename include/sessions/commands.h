@@ -134,6 +134,8 @@ struct sessions_command_pair {
 struct sessions_command_program {
     const str *argv;
     size_t argc;
+    // Or its app's run, typed, in place of argv (a call's, never a person's line); nullptr: none. Borrowed.
+    const struct lang_app_run *run;
     bool has_cwd;
     str cwd;
     struct sessions_command_pair *environment;

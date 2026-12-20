@@ -134,6 +134,8 @@ void sessions_handover_platform_clear(struct sessions_handover_state *h);
 #define SESSIONS_SET_CLOSED_PANES 10u
 // A pane's session that is the world's shell's save: this, then its id.
 #define SESSIONS_SET_SHELL_ID "shell:"
+// A pane's start command that is its app's run, typed (pane.h's run): this, then the run's encoding in base64.
+#define SESSIONS_SET_RUN "run:"
 #define SESSIONS_SET_PANE_FIELDS 5u
 
 // A tab's place in its session, and its flags in the reopen line.
@@ -220,6 +222,11 @@ struct lang_program *sessions_set_resume_program(struct allocator *a, str id);
 // start command rerun (its app and words; ix.exe's token an older build wrote first is dropped), else
 // the shell. *rerun says whether it reruns a start command.
 struct lang_program *sessions_set_pane_program(struct allocator *a, str folder, str id, str start, bool *rerun);
+// A pane's start command that is its app's run typed (SESSIONS_SET_RUN), as a new run from a; nullptr for any other
+// (or one that can't be read, which comes back as a shell). sessions_set_pane_program gives it no words and rerun.
+struct lang_app_run *sessions_set_pane_run(struct allocator *a, str start);
+// A pane's start command for its app's run typed, appended to out (SESSIONS_SET_RUN, then its encoding).
+void sessions_set_run_start(const struct lang_app_run *run, struct buf *out);
 // ss_add_marks and ss_add_effect: a tab's saved marks (name=value lines) and effect as options.
 void sessions_set_tab_options(struct allocator *a, str marks, str effect, struct lang_pairs *out);
 // ss_marks_relaunch: do a tab's saved marks say remain-on-exit relaunch?
@@ -289,6 +296,8 @@ struct sessions_set_do {
     struct buf width;
     struct buf height;
     struct lang_program *program;
+    // Or its app's run, typed, in place of program's words (program's folder still its); nullptr: none.
+    struct lang_app_run *run;
     struct lang_pairs options;
     // SESSIONS_SET_DO_SELECT: which pane, by its place in where's tab.
     uint32_t pane;
@@ -346,6 +355,13 @@ typedef bool sessions_set_taken(const void *arg, str name);
 void sessions_set_plan_make(struct allocator *a, const struct sessions_set_snap *snaps, size_t n,
                             sessions_set_taken *taken, const void *arg, const str *replace, str aside,
                             const str *client, uint32_t base, struct sessions_set_plan *plan);
+// Before a restore's plan: snaps holding the system session, which this world has none of yet, have the world make it
+// first (its owner's call, sessions_session_system), so the plan joins it: its apps' windows are the world's, their
+// runs typed, and the set's other tabs of it are put in beside them; an app's window is never made again from what was
+// saved (kb ix-names-concepts-not-words). A world with no system session restores it as any session.
+void sessions_set_system_first(struct sessions_core *core, const struct sessions_set_snap *snaps, size_t nsnaps);
+// This server's set as the save writes it (set_write's snapshot text, nothing closed or stopped), appended to out.
+void sessions_set_snapshot(struct sessions_core *core, struct buf *out);
 // What brings back a closed-windows line's tab (its fields f), into out: indexes are its session's tab indexes
 // (nullptr if the session has gone).
 void sessions_set_reopen_dos(struct allocator *a, const struct platform_buf_list *f, const uint32_t *indexes,
@@ -537,7 +553,7 @@ void sessions_client_record_init(struct sessions_client_record *rec, struct allo
 void sessions_client_record_drop(struct sessions_client_record *rec);
 void sessions_client_record_write(const struct sessions_client_record *rec, struct buf *w);
 // A native pane's part of its record (native.h, ORD-490): its flags, a u32 that was a connection's
-// client (0 now, passed over), and each stored picture. Read into pane, a record from before has none and leaves it not native; a
+// client (0 now, passed over), each stored picture, and its app's run typed (pane.h's run) when it has one. Read into pane, a record from before has none and leaves it not native; a
 // picture that can't be kept again is passed over, as a store would be. False if it is short.
 void sessions_upgrade_save_native(struct buf *o, const struct sessions_pane *wp);
 bool sessions_upgrade_restore_native(struct sessions_core *core, struct vt_wire_reader *o, uint32_t pane);

@@ -828,14 +828,6 @@ void sessions_server_accept(struct sessions_core *core, struct platform_connecti
     platform_connection_free(conn);
 }
 
-// The app a pane runs, as a log line names it: its words' first, else the shell.
-static str server_pane_program(const struct sessions_pane *p) {
-    if (p->nwords != 0) {
-        return buf_str(&p->words[0]);
-    }
-    return p->has_shell ? buf_str(&p->shell) : STR("");
-}
-
 // What a pane's exit says in the message log and tmux's log, if anything (server_child_exited).
 static void server_pane_exited(struct sessions_core *core, uint32_t wp, struct platform_exit_status status) {
     struct sessions_event ev = {.kind = SESSIONS_EVENT_PANE_EXITED};
@@ -848,7 +840,11 @@ static void server_pane_exited(struct sessions_core *core, uint32_t wp, struct p
     p->status = status;
     p->flags |= SESSIONS_PANE_STATUSREADY;
     bool asks = sessions_pane_asks_relaunch(core, wp);
-    str program = server_pane_program(p);
+    // The app it ran, as a log line names it (sessions_pane_program).
+    struct buf program_named;
+    buf_init(&program_named, core->a);
+    sessions_pane_program(p, &program_named);
+    str program = buf_str(&program_named);
     str cwd = p->has_cwd ? buf_str(&p->cwd) : STR("");
     bool closing = (p->flags & SESSIONS_PANE_CLOSING) != 0;
     bool drew = (p->flags & SESSIONS_PANE_DREW) != 0;
@@ -879,6 +875,7 @@ static void server_pane_exited(struct sessions_core *core, uint32_t wp, struct p
         buf_drop(&pane);
         buf_drop(&message);
     }
+    buf_drop(&program_named);
     sessions_log_debug("%%%u exited", wp);
     p = sessions_core_pane(core, wp);
     if (p != nullptr) {

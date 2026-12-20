@@ -576,6 +576,7 @@ struct pane_call {
     struct calls_done done;
     uint32_t pane;
     const struct lang_program *program;
+    const struct lang_app_run *run;
     bool native;
 };
 
@@ -612,6 +613,20 @@ enum status sessions_call_pane_respawn(struct sessions_door_line *line, uint32_t
                                        struct sessions_call_error *err) {
     struct pane_call c = {.pane = pane, .program = program, .native = native};
     return calls_run(line, pane_respawn_work, &c, err);
+}
+
+static void pane_run_work(struct sessions_core *core, void *data) {
+    struct pane_call *c = data;
+    struct error why;
+    if (pane_here(core, c) && sessions_pane_respawn_run(core, c->pane, c->run, &why) != status_ok) {
+        calls_fail(&c->done, sessions_call_failed, error_text(&why));
+    }
+}
+
+enum status sessions_call_pane_run(struct sessions_door_line *line, uint32_t pane, const struct lang_app_run *run,
+                                   struct sessions_call_error *err) {
+    struct pane_call c = {.pane = pane, .run = run};
+    return calls_run(line, pane_run_work, &c, err);
 }
 
 struct target_call {
@@ -820,6 +835,7 @@ static void tab_new_work(struct sessions_core *core, void *data) {
         .name = req->name.len > 0 ? &req->name : nullptr,
         .app = req->app,
         .program = req->program,
+        .run = req->run,
         .detached = req->detached,
         .native = req->native,
         .keep_shell_on_failure = req->keep_shell_on_failure,

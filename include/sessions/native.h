@@ -89,8 +89,8 @@ void sessions_native_place(struct vt_screen_write *w, struct vt_write_target *h,
 // Takes the pane channels apps open (core.c, once).
 void sessions_native_register(struct sessions_core *core);
 
-// Starts a native pane's app (spawn.c's spawn_start, job.c's popup), typed: how names the app and
-// its words (sessions_call_app_start's shape: the app, never a file or a command line) and its pane,
+// Starts a native pane's app (spawn.c's spawn_start, job.c's popup), typed: how gives its run (an AppRun, which the
+// app taking its case runs), or names the app and its words (the app, never a file or a command line), and its pane,
 // on a thread in the pane, which has no pid (native_app). An app the registry's app starter knows
 // no app by (or with no starter, as in a test's core) fails with *known false, err "<app> isn't a
 // world app; run it from the shell"; one that won't start fails with the starter's error.

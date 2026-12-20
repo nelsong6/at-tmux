@@ -184,6 +184,8 @@ struct sessions_session_new_how {
     str name;
     const str *tab_name;
     const struct lang_program *program;
+    // Or its first pane's app's run, typed, in place of program's words (program's folder still its); nullptr: none.
+    const struct lang_app_run *run;
     bool detached;
     bool native;
     const str *width;

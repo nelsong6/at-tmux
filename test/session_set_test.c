@@ -145,6 +145,44 @@ TEST(agents_resume_by_their_ids) {
     lang_free(a, &lang_program_desc, p);
 }
 
+// A pane holding its app's run typed (pane.h's run) saves it as its start command, run: and its encoding, and comes
+// back holding the same run and no words; a run with no values (Active alerts' FeedView, tuimail's window) too. One
+// that can't be read comes back as a shell.
+TEST(a_typed_runs_start_command_brings_the_same_run_back) {
+    struct allocator *a = alloc_heap();
+    struct lang_feed_view alerts = {.feed = lang_feed_shown_alerts};
+    struct lang_feed_view activity = {.feed = lang_feed_shown_activity};
+    struct lang_tuimail_window mail = {};
+    struct lang_app_run runs[3] = {0};
+    lang_app_run_set_feed_view(&runs[0], &alerts);
+    lang_app_run_set_feed_view(&runs[1], &activity);
+    lang_app_run_set_tuimail_window(&runs[2], &mail);
+    struct buf start;
+    buf_init(&start, a);
+    for (size_t i = 0; i < 3; i++) {
+        buf_clear(&start);
+        sessions_set_run_start(&runs[i], &start);
+        CHECK(str_starts_with(buf_str(&start), STR(SESSIONS_SET_RUN)));
+        struct lang_app_run *back = sessions_set_pane_run(a, buf_str(&start));
+        CHECK(back != nullptr);
+        EXPECT(lang_equal(&lang_app_run_desc, back, &runs[i]));
+        lang_free(a, &lang_app_run_desc, back);
+        bool rerun = false;
+        struct lang_program *p = sessions_set_pane_program(a, STR("/w"), STR(""), buf_str(&start), &rerun);
+        EXPECT(rerun && p->argv.len == 0);
+        CHECK_STR_EQ(p->working_directory, STR("/w"));
+        lang_free(a, &lang_program_desc, p);
+    }
+    // Words are no run, and a run that can't be read is a shell's.
+    EXPECT(sessions_set_pane_run(a, STR("feed alerts view")) == nullptr);
+    EXPECT(sessions_set_pane_run(a, STR(SESSIONS_SET_RUN "!!")) == nullptr);
+    bool rerun = true;
+    struct lang_program *p = sessions_set_pane_program(a, STR("/w"), STR(""), STR(SESSIONS_SET_RUN "!!"), &rerun);
+    EXPECT(!rerun && p->argv.len == 0);
+    lang_free(a, &lang_program_desc, p);
+    buf_drop(&start);
+}
+
 TEST(marks_become_options) {
     struct allocator *a = alloc_heap();
     struct lang_tab_new *t = lang_new(a, &lang_tab_new_desc);

@@ -120,17 +120,24 @@ STATUS enum status sessions_call_pane_split(struct sessions_door_line *line, con
 STATUS enum status sessions_call_pane_respawn(struct sessions_door_line *line, uint32_t pane,
                                               const struct lang_program *program, bool native,
                                               struct sessions_call_error *err);
+// What runs in the pane ends, and run starts there typed (an AppRun, which the app of the world's taking its case runs,
+// handed its values; kb ix-names-concepts-not-words), natively: the pane holds run from then on, so a relaunch, a
+// move and the session set bring it back typed. run is borrowed for the call.
+STATUS enum status sessions_call_pane_run(struct sessions_door_line *line, uint32_t pane, const struct lang_app_run *run,
+                                          struct sessions_call_error *err);
 // A new tab (tab new's work): beside the tab beside names (a tab, or a pane's), after it; or else in the session in names
 // (nullptr: the one the window shows). Named name ("": by its program), running program (nullptr: the default)
 // natively or on a terminal, with the shell in its place when it can't start if keep_shell_on_failure, with tab
 // options, in front unless detached; app: an app with one place, whose tab moves here instead. show_to: the client
-// switched to it once it has drawn ("" for none). Its tab and pane into *tab and *pane (nullptr: not wanted).
+// switched to it once it has drawn ("" for none). Its tab and pane into *tab and *pane (nullptr: not wanted). run: its
+// pane's app's run, typed (an AppRun), in place of program's words, which the pane holds from then on (nullptr: none).
 struct sessions_call_tab {
     const struct lang_target *beside;
     const struct lang_target *in;
     str name;
     str app;
     const struct lang_program *program;
+    const struct lang_app_run *run;
     bool native;
     bool detached;
     bool keep_shell_on_failure;

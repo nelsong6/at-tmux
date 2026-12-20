@@ -309,14 +309,22 @@ static bool tab_cmd_marked(const struct sessions_core *core, uint32_t t) {
 }
 
 // cmd_new_window_runs: is the tab an app's window with no mark: one pane, started as this same
-// command (the app by its name, then the same words)?
-static bool tab_cmd_runs(const struct sessions_core *core, uint32_t t, const str *argv, size_t argc) {
+// command (the same run, typed; or the app by its name, then the same words)?
+static bool tab_cmd_runs(const struct sessions_core *core, uint32_t t, const struct sessions_command_program *prog) {
     const struct sessions_tab *w = sessions_core_tab(core, t);
     if (w == nullptr || w->panes.len != 1) {
         return false;
     }
     const struct sessions_pane *wp = sessions_core_pane(core, w->panes.items[0]);
-    if (wp == nullptr || wp->nwords != argc || argc == 0 || tab_cmd_marked(core, t)) {
+    if (wp == nullptr || tab_cmd_marked(core, t)) {
+        return false;
+    }
+    if (prog->run != nullptr) {
+        return wp->run != nullptr && lang_equal(&lang_app_run_desc, wp->run, prog->run);
+    }
+    const str *argv = prog->argv;
+    size_t argc = prog->argc;
+    if (wp->run != nullptr || wp->nwords != argc || argc == 0) {
         return false;
     }
     for (size_t i = 1; i < argc; i++) {
@@ -335,8 +343,8 @@ static bool tab_cmd_runs(const struct sessions_core *core, uint32_t t, const str
 
 // cmd_new_window_find_app: the app's window, in any session: the one marked first, else an
 // unmarked tab of one pane started as its command. Its session and winlink index.
-static bool tab_cmd_find_app(const struct sessions_core *core, str mark, const str *argv, size_t argc, uint32_t *out_s,
-                             uint32_t *out_idx) {
+static bool tab_cmd_find_app(const struct sessions_core *core, str mark, const struct sessions_command_program *prog,
+                             uint32_t *out_s, uint32_t *out_idx) {
     bool by_program = false;
     for (size_t i = 0; i < vt_map_count(&core->sessions); i++) {
         const struct sessions_core_session_entry *se = vt_map_at(&core->sessions, i);
@@ -352,7 +360,7 @@ static bool tab_cmd_find_app(const struct sessions_core *core, str mark, const s
                 *out_idx = wl->idx;
                 return true;
             }
-            if (!by_program && tab_cmd_runs(core, wl->tab, argv, argc)) {
+            if (!by_program && tab_cmd_runs(core, wl->tab, prog)) {
                 by_program = true;
                 *out_s = se->id;
                 *out_idx = wl->idx;
@@ -360,6 +368,28 @@ static bool tab_cmd_find_app(const struct sessions_core *core, str mark, const s
         }
     }
     return by_program;
+}
+
+// The app's window found as tab_cmd_find_app finds it; when none is open, its world asked to open it in the system
+// session as the system session makes it (the registry's system_window: a window of the world's comes back as the
+// world makes it, its app's run typed, never from words saved before), then found again.
+static bool tab_cmd_find_or_open_app(struct sessions_core *core, str app, str mark,
+                                     const struct sessions_command_program *prog, uint32_t *out_s, uint32_t *out_idx) {
+    if (tab_cmd_find_app(core, mark, prog, out_s, out_idx)) {
+        return true;
+    }
+    bool (*open)(struct sessions_core *, str, struct error *) = core->registry->system_window;
+    if (open == nullptr) {
+        return false;
+    }
+    struct error why = {0};
+    if (!open(core, app, &why)) {
+        if (error_text(&why).len != 0) {
+            sessions_log_debug("tab open: %.*s's window: %s", (int)app.len, app.ptr, why.text);
+        }
+        return false;
+    }
+    return tab_cmd_find_app(core, mark, prog, out_s, out_idx);
 }
 
 // What -W, -d and the clients are for a new tab.
@@ -595,6 +625,7 @@ STATUS static enum status tab_cmd_spawn_as(struct sessions_core *core, const cha
     sc->command = command;
     sc->argv = prog->argv;
     sc->argc = prog->argc;
+    sc->run = prog->run;
     sc->cwd = prog->has_cwd ? &prog->cwd : nullptr;
     struct sessions_environment *env = nullptr;
     if (prog->nenvironment != 0) {
@@ -679,6 +710,7 @@ STATUS enum status sessions_tab_new(struct sessions_core *core, const struct ses
     }
     struct sessions_command_program prog;
     sessions_command_program_from(core->a, how->program, how->options, &prog);
+    prog.run = how->run;
     uint32_t wl;
     enum status st = tab_cmd_make(core, how, &prog, idx, &wl, tab, err);
     sessions_command_program_drop(core->a, &prog);
@@ -716,6 +748,7 @@ STATUS enum status sessions_tab_open(struct sessions_core *core, const struct se
     bool detached = how->detached || show.has_wc;
     struct sessions_command_program prog;
     sessions_command_program_from(core->a, how->program, how->options, &prog);
+    prog.run = how->run;
     enum status st = status_failed;
     struct buf mark;
     buf_init(&mark, core->a);
@@ -733,7 +766,7 @@ STATUS enum status sessions_tab_open(struct sessions_core *core, const struct se
         buf_format(&mark, "@%.*s-window", (int)how->app.len, how->app.ptr);
         uint32_t app_s;
         uint32_t app_wl;
-        if (tab_cmd_find_app(core, buf_str(&mark), prog.argv, prog.argc, &app_s, &app_wl)) {
+        if (tab_cmd_find_or_open_app(core, how->app, buf_str(&mark), &prog, &app_s, &app_wl)) {
             // Moved in, it takes its place as a new tab would.
             if (app_s != s && (how->after || how->before)) {
                 at = tab_cmd_shuffle_up(core, s, how->at, how->before);
@@ -841,7 +874,7 @@ static enum sessions_cmd_result tab_cmd_new_with(struct sessions_core *core, str
         buf_format(&mark, "@%.*s-window", (int)app.len, app.ptr);
         uint32_t app_s;
         uint32_t app_wl;
-        if (tab_cmd_find_app(core, buf_str(&mark), prog->argv, prog->argc, &app_s, &app_wl)) {
+        if (tab_cmd_find_app(core, buf_str(&mark), prog, &app_s, &app_wl)) {
             // Moved in, it takes its place as a new tab would.
             if (app_s != s && (r->after || r->before)) {
                 if (target_wl != nullptr) {

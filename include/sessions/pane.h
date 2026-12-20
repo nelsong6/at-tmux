@@ -71,6 +71,9 @@ struct sessions_pane {
     struct buf *words;
     size_t nwords;
     size_t words_cap;
+    // Or the app's run, typed (an AppRun), in place of words: the app of the table that takes its case runs it,
+    // handed its values, and it has no name and no words. Its own, from a; nullptr for none.
+    struct lang_app_run *run;
     struct buf shell;
     struct buf cwd;
     // What -e gave its program, or nullptr; the move's respawn gives it to the next copy.
@@ -342,6 +345,8 @@ struct sessions_pane_split_how {
     uint32_t pane;
     bool right;
     const struct lang_program *program;
+    // Or its app's run, typed, in place of program's words (program's folder and environment still its); nullptr: none.
+    const struct lang_app_run *run;
     bool native;
     bool keep_shell_on_failure;
     // cells wide (or high) when has_size, else half; detached: the pane split stays the active one.
@@ -363,5 +368,14 @@ void sessions_pane_type(struct sessions_core *core, const uint32_t *client, uint
 // those, natively or on a terminal. Failed with why.
 STATUS enum status sessions_pane_respawn(struct sessions_core *core, const uint32_t *client, uint32_t pane,
                                          const struct lang_program *program, bool native, struct error *err);
+// Its program ended and run started there typed (an AppRun: its app found by run's case), natively, in its own
+// folder; it holds run from then on. Failed with why.
+STATUS enum status sessions_pane_respawn_run(struct sessions_core *core, uint32_t pane, const struct lang_app_run *run,
+                                             struct error *err);
+// The app a pane runs, as a person or a log reads it, appended to out: its words' first (its app's name), a typed
+// run's case (FeedView), else its shell.
+void sessions_pane_program(const struct sessions_pane *p, struct buf *out);
+// Its typed run replaced by a copy of run (nullptr: none); a run given drops its words, which it holds in place of.
+void sessions_pane_set_run(struct sessions_pane *p, const struct lang_app_run *run);
 
 #endif

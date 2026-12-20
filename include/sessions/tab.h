@@ -229,6 +229,9 @@ struct sessions_tab_new_how {
     const uint32_t *after;
     const str *name;
     const struct lang_program *program;
+    // Or its app's run, typed, in place of program's words (program's folder and environment still its); nullptr:
+    // none.
+    const struct lang_app_run *run;
     const struct lang_pairs *options;
     bool detached;
     bool native;
@@ -248,6 +251,7 @@ struct sessions_tab_open_how {
     const str *name;            // nullptr: named by its program (or by app)
     str app;                    // "" or an app with one place (-M): its tab, open in any session, moves here instead
     const struct lang_program *program;
+    const struct lang_app_run *run;   // or its app's run, typed, in place of program's words; nullptr: none
     const struct lang_pairs *options; // tab options (-o), nullptr for none
     bool detached, native, keep_shell_on_failure;
     const uint32_t *client;     // who asks, nullptr for none

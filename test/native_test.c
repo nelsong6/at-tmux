@@ -1394,6 +1394,189 @@ TEST(a_respawned_pane_is_native_with_or_without_dash_n_and_a_relaunch_keeps_it) 
 #endif
 }
 
+// --- A pane holding its app's run typed (kb ix-names-concepts-not-words) -------------------------
+
+// The fake starter of typed runs: feed's FeedView and tuimail's window are apps' runs here, and the world's shell an
+// app; the last run started is kept (from the core's allocator), and any other run is no app's.
+struct typed_starter {
+    uint32_t starts;
+    uint32_t shells;
+    uint64_t next;
+    uint32_t pane;
+    size_t count;
+    struct lang_app_run *run;
+};
+
+static enum sessions_app_start typed_start_in(struct sessions_core *core, void *ctx,
+                                              const struct sessions_app_starting *how, uint64_t *instance,
+                                              struct error *err) {
+    (void)err;
+    struct typed_starter *f = ctx;
+    if (how->run == nullptr) {
+        if (!str_eq(how->app, STR(SESSIONS_SHELL_ROLE))) {
+            return sessions_app_not_one;
+        }
+        f->shells++;
+        *instance = ++f->next;
+        return sessions_app_started;
+    }
+    if (how->run->run_case != lang_app_run_is_feed_view && how->run->run_case != lang_app_run_is_tuimail_window) {
+        return sessions_app_not_one;
+    }
+    f->starts++;
+    f->pane = how->pane;
+    f->count = how->count;
+    lang_free(core->a, &lang_app_run_desc, f->run);
+    f->run = lang_copy(core->a, &lang_app_run_desc, how->run);
+    *instance = ++f->next;
+    return sessions_app_started;
+}
+
+static void typed_stop(struct sessions_core *core, void *ctx, uint64_t instance) {
+    (void)core;
+    (void)ctx;
+    (void)instance;
+}
+
+// The window line of the snapshot whose session is session, its fields into out: false for none.
+static bool typed_window_line(const struct sessions_set_snap *snap, str session, const struct platform_buf_list **out) {
+    for (size_t i = 0; i < snap->nwindows; i++) {
+        if (str_eq(buf_str(&snap->windows[i].items[4]), session)) {
+            *out = &snap->windows[i];
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool typed_taken_none(const void *arg, str name) {
+    (void)arg;
+    (void)name;
+    return false;
+}
+
+// A pane started with a run holds it and no words: its app is the one taking the run's case, handed it, and the pane
+// is named by the case. A relaunch starts the same run, a respawn with a run replaces it and one with words drops it,
+// a run no app takes is refused naming it. The move's record carries it to the new build's pane, and the session
+// set saves it as its start command, from which a restore in another world starts the same run again.
+TEST(a_panes_typed_run_is_its_app_through_relaunch_move_and_set) {
+    struct sessions_core *core = world_core();
+    struct allocator *a = core->a;
+    struct typed_starter f = {0};
+    core->registry->app_starter =
+        (struct sessions_app_starter){.start_in = typed_start_in, .stop = typed_stop, .ctx = &f};
+    struct sessions_door_line *line = sessions_door_line(core, core->a);
+    uint32_t s = world_session(core, 0, "system", 0);
+    sessions_options_set_number(core, (struct sessions_place){.kind = SESSIONS_PLACE_GLOBAL_TAB},
+                                STR("remain-on-exit"), SESSIONS_REMAIN_ON_EXIT_RELAUNCH);
+    struct lang_feed_view alerts = {.feed = lang_feed_shown_alerts};
+    struct lang_app_run alerts_run = {0};
+    lang_app_run_set_feed_view(&alerts_run, &alerts);
+    struct lang_tuimail_window mail = {};
+    struct lang_app_run mail_run = {0};
+    lang_app_run_set_tuimail_window(&mail_run, &mail);
+    struct lang_spotify_player_window spotify = {};
+    struct lang_app_run spotify_run = {0};
+    lang_app_run_set_spotify_player_window(&spotify_run, &spotify);
+
+    struct sessions_spawn_context sc = sessions_spawn_context(s);
+    sc.run = &alerts_run;
+    sc.flags = SESSIONS_SPAWN_NATIVE;
+    uint32_t wl = 0;
+    struct error err;
+    CHECK(sessions_spawn_window(core, &sc, &wl, &err) == status_ok);
+    const struct sessions_core_pane_entry *e = vt_map_at(&core->panes, 0);
+    uint32_t pane = e->id;
+    struct sessions_pane *p = e->pane;
+    CHECK(f.starts == 1 && f.pane == pane && f.count == 0);
+    CHECK(p->run != nullptr && p->nwords == 0 && p->native_app);
+    EXPECT(lang_equal(&lang_app_run_desc, p->run, &alerts_run));
+    EXPECT(lang_equal(&lang_app_run_desc, f.run, &alerts_run));
+    struct buf named;
+    buf_init(&named, a);
+    sessions_pane_program(p, &named);
+    EXPECT_STR_EQ(buf_str(&named), STR("FeedView"));
+
+    // Its app ended: the relaunch starts the same run.
+    app_ends(core, line, pane, 1, 0);
+    CHECK(sessions_spawn_relaunch(core, nullptr, s, wl, pane, &err) == status_ok);
+    p = sessions_core_pane(core, pane);
+    CHECK(f.starts == 2 && p->native_app && p->nwords == 0);
+    EXPECT(lang_equal(&lang_app_run_desc, f.run, &alerts_run));
+
+    // A respawn with another run holds that one; with words, the words; with a run no app takes, refused by its name.
+    CHECK(sessions_pane_respawn_run(core, pane, &mail_run, &err) == status_ok);
+    p = sessions_core_pane(core, pane);
+    CHECK(f.starts == 3 && p->run != nullptr && lang_equal(&lang_app_run_desc, p->run, &mail_run));
+    str shell[] = {STR(SESSIONS_SHELL_ROLE)};
+    CHECK(pane_respawn(core, pane, shell, 1, true) == SESSIONS_CMD_NORMAL);
+    p = sessions_core_pane(core, pane);
+    EXPECT(p->run == nullptr && p->nwords == 1 && f.shells == 1);
+    EXPECT(sessions_pane_respawn_run(core, pane, &spotify_run, &err) == status_failed);
+    EXPECT(str_find(error_text(&err), STR("SpotifyPlayerWindow")) != error_text(&err).len);
+    CHECK(sessions_pane_respawn_run(core, pane, &mail_run, &err) == status_ok);
+    p = sessions_core_pane(core, pane);
+    CHECK(f.starts == 4 && p->run != nullptr && p->nwords == 0);
+
+    // The move: the new build's pane holds the run its record carried.
+    struct buf w;
+    buf_init(&w, a);
+    sessions_upgrade_save_native(&w, p);
+    sessions_pane_set_run(p, nullptr);
+    struct vt_wire_reader r = vt_wire_reader_init(buf_str(&w));
+    CHECK(sessions_upgrade_restore_native(core, &r, pane));
+    CHECK_EQ(vt_wire_left(&r), 0);
+    p = sessions_core_pane(core, pane);
+    CHECK(p->run != nullptr && lang_equal(&lang_app_run_desc, p->run, &mail_run));
+
+    // The session set: its start command is the run's, and a restore in another world starts that run again.
+    struct buf text;
+    buf_init(&text, a);
+    sessions_set_snapshot(core, &text);
+    struct sessions_set_snap snap;
+    sessions_set_snap_init(&snap, a);
+    CHECK(sessions_set_parse_snap(buf_str(&text), &snap));
+    const struct platform_buf_list *window = nullptr;
+    CHECK(typed_window_line(&snap, STR("system"), &window));
+    str start = buf_str(&window->items[SESSIONS_SET_WINDOW_PANES + 3]);
+    struct lang_app_run *saved = sessions_set_pane_run(a, start);
+    CHECK(saved != nullptr);
+    EXPECT(lang_equal(&lang_app_run_desc, saved, &mail_run));
+    lang_free(a, &lang_app_run_desc, saved);
+
+    struct sessions_core *other = world_core();
+    struct typed_starter g = {0};
+    other->registry->app_starter =
+        (struct sessions_app_starter){.start_in = typed_start_in, .stop = typed_stop, .ctx = &g};
+    struct sessions_set_plan plan;
+    sessions_set_plan_make(other->a, &snap, 1, typed_taken_none, nullptr, nullptr, STR("restoring-1"), nullptr, 0,
+                           &plan);
+    for (size_t i = 0; i < plan.steps.len; i++) {
+        for (size_t k = 0; k < plan.steps.items[i].dos.len; k++) {
+            EXPECT(sessions_set_do_run(other, &plan.steps.items[i].dos.items[k], nullptr, &err) == status_ok);
+        }
+    }
+    sessions_set_plan_drop(other->a, &plan);
+    EXPECT(g.starts == 1);
+    CHECK(g.run != nullptr && lang_equal(&lang_app_run_desc, g.run, &mail_run));
+    const struct sessions_pane *restored = sessions_core_pane(other, g.pane);
+    CHECK(restored != nullptr && restored->run != nullptr && restored->nwords == 0);
+    EXPECT(lang_equal(&lang_app_run_desc, restored->run, &mail_run));
+    lang_free(other->a, &lang_app_run_desc, g.run);
+    sessions_core_drop(other);
+
+    sessions_set_snap_drop(&snap);
+    buf_drop(&text);
+    buf_drop(&w);
+    buf_drop(&named);
+    lang_free(a, &lang_app_run_desc, f.run);
+    sessions_core_drop(core);
+    sessions_door_line_free(line);
+#ifdef _WIN32
+    platform_jobs_finish();
+#endif
+}
+
 // --- exec in the world's shell (ORD-827) ---------------------------------------------------------
 
 // The fake caller facts: the one client that is the pane's app is in its pane; any other is in

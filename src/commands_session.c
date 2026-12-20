@@ -280,6 +280,8 @@ struct session_cmd_new {
     struct buf cwd;
     // Its program is a line a person gave (SESSIONS_SPAWN_LINE): a typed session new's.
     bool line;
+    // Its first pane's app's run, typed, in place of the request's words (a call's); nullptr: none.
+    const struct lang_app_run *run;
 };
 
 static void session_cmd_new_drop(struct session_cmd_new *n) {
@@ -456,6 +458,7 @@ static bool session_cmd_new_make(struct sessions_core *core, const uint32_t *ask
         sc.argv = r->program->argv.items;
         sc.argc = r->program->argv.len;
     }
+    sc.run = n->run;
     sc.idx = -1;
     if (n->line) {
         sc.flags |= SESSIONS_SPAWN_LINE;
@@ -654,7 +657,8 @@ STATUS enum status sessions_session_new(struct sessions_core *core, const struct
         .height = how->height != nullptr ? *how->height : STR(""),
         .hidden = how->hidden,
     };
-    struct session_cmd_new n = {.r = &r, .has_c = how->client != nullptr, .c = how->client != nullptr ? *how->client : 0};
+    struct session_cmd_new n = {
+        .r = &r, .has_c = how->client != nullptr, .c = how->client != nullptr ? *how->client : 0, .run = how->run};
     buf_init(&n.newname, core->a);
     buf_init(&n.group, core->a);
     buf_init(&n.sg, core->a);

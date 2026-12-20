@@ -1,10 +1,10 @@
 // Making tabs and panes and starting their programs (spawn.c).
 //
 // A pane's environment is the session's (global then session), its start environment (what -e gave
-// it), a PATH and SHELL. Its program is always a role call (kb c-world-strangers-enforced): none is
-// the world's shell; one word is a role of the world's (its own words) or a command line for the
-// world's shell; several words are the world's own (its file first) or a command line's pieces,
-// joined for the world's shell. A folder that's gone starts in home.
+// it), a PATH and SHELL. Its program is always an app of the world's (kb c-world-strangers-enforced): a run
+// typed, which the app taking its case runs; or words, the app's name and its own words; none is the world's
+// shell; words a person gave that name no app are a line for the world's shell. A folder that's gone starts in
+// home.
 #ifndef SESSIONS_SPAWN_H
 #define SESSIONS_SPAWN_H
 
@@ -39,6 +39,9 @@ struct sessions_spawn_context {
     const str *name;
     const str *argv;
     size_t argc;
+    // Or its app's run, typed (an AppRun), in place of argv: the pane holds it, and no words (kb
+    // ix-names-concepts-not-words). Neither, for a respawn: what the pane had.
+    const struct lang_app_run *run;
     const struct sessions_environment *environment;
     int32_t idx;
     const str *cwd;

@@ -1368,6 +1368,15 @@ void sessions_upgrade_save_native(struct buf *o, const struct sessions_pane *wp)
         vt_wire_put_u32(o, im->bpp);
         vt_wire_put_data(o, buf_str(&im->pixels));
     }
+    // Its app's run, typed (pane.h's run), so the new build's pane holds it: its encoding, empty for none.
+    struct buf run;
+    buf_init(&run, wp->a);
+    if (wp->run != nullptr) {
+        lang_encode(&lang_app_run_desc, wp->run, &run);
+    }
+    vt_wire_put_u32(o, wp->run != nullptr ? 1 : 0);
+    vt_wire_put_data(o, buf_str(&run));
+    buf_drop(&run);
 }
 
 bool sessions_upgrade_restore_native(struct sessions_core *core, struct vt_wire_reader *o, uint32_t pane) {
@@ -1399,7 +1408,26 @@ bool sessions_upgrade_restore_native(struct sessions_core *core, struct vt_wire_
             sessions_log_debug("upgrade: %%%u's picture %u isn't kept: %.*s", pane, store.id, (int)why.len, why.ptr);
         }
     }
-    return !o->error;
+    // Its run typed; a record from the build before has none, and its pane keeps its words (a system window's is
+    // given its run as its app is taken over: entry's apps).
+    sessions_pane_set_run(wp, nullptr);
+    if (o->error || vt_wire_left(o) < 4) {
+        return !o->error;
+    }
+    bool has_run = vt_wire_get_u32(o) != 0;
+    str run = vt_wire_get_data(o);
+    if (o->error) {
+        return false;
+    }
+    if (has_run) {
+        struct error why;
+        wp->run = lang_new(wp->a, &lang_app_run_desc);
+        if (lang_decode(wp->a, &lang_app_run_desc, run, wp->run, &why) != status_ok) {
+            sessions_log_debug("upgrade: %%%u's run can't be read: %s", pane, why.text);
+            return false;
+        }
+    }
+    return true;
 }
 
 // upgrade_save_pane: one pane's record, its terminal copied into the new build's process.

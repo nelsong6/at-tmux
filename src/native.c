@@ -346,7 +346,7 @@ enum status sessions_native_start_app(struct sessions_core *core, const struct s
     const struct sessions_app_starter *starter = &core->registry->app_starter;
     enum sessions_app_start r = sessions_app_not_one;
     uint64_t instance = 0;
-    if (starter->start_in != nullptr && how->app.len != 0) {
+    if (starter->start_in != nullptr && (how->run != nullptr || how->app.len != 0)) {
         r = starter->start_in(core, starter->ctx, how, &instance, err);
     }
     if (r == sessions_app_started) {
@@ -368,6 +368,13 @@ enum status sessions_native_start_app(struct sessions_core *core, const struct s
     *known = false;
     struct buf words;
     buf_init(&words, core->a);
+    if (how->run != nullptr) {
+        // A typed run no app of the world's takes (or a world with no apps, as a test's core).
+        lang_case_name(&lang_app_run_desc, how->run->run_case, &words);
+        error_set(err, "no app of the world's takes a run of %.*s", (int)words.len, words.ptr);
+        buf_drop(&words);
+        return status_failed;
+    }
     buf_put(&words, how->app);
     for (size_t i = 0; i < how->count; i++) {
         buf_put(&words, STR(" "));

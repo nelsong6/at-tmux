@@ -35,8 +35,10 @@
 // What a pane comes back as is decided when it is saved. A pane with a Claude Code or Codex
 // session (the pane options @claude-session and @claude-cwd, or the @codex- pair) resumes it
 // (`ix fzt-automate resume-claude <id>`, `codex --no-daemon resume <id>`). The world's shell comes back
-// as it was, from the save its pane option @shell-session names (`shell --resume <id>`, ix/shell). Any other pane started
-// with a command saves it and reruns it, unless set_pane_rerun says not to. The rest are shells in
+// as it was, from the save its pane option @shell-session names (`shell --resume <id>`, ix/shell). A pane holding its
+// app's run typed (pane.h's run) saves that run (SESSIONS_SET_RUN) and starts it again. Any other pane started
+// with a command saves it and reruns it, unless set_pane_rerun says not to. A set holding the system session has the
+// world make it first, its windows the world's own (sessions_set_system_first). The rest are shells in
 // their folders, as is a pane whose program can't start (`tab new -R`), which
 // sessions_restore_set_start_failed reports.
 //
@@ -45,6 +47,7 @@
 #include "sessions/restore.h"
 
 #include "base/ascii.h"
+#include "base/codec.h"
 
 #include "sessions/client.h"
 #include "sessions/commands.h"
@@ -517,6 +520,9 @@ static bool set_line_agent(const struct platform_buf_list *line) {
 
 // Whether a pane runs the world's shell for a person to type at: no words, or the shell's alone.
 static bool set_pane_is_shell(const struct sessions_core *core, const struct sessions_pane *p) {
+    if (p->run != nullptr) {
+        return false;
+    }
     struct platform_buf_list line;
     platform_buf_list_init(&line, core->a);
     set_pane_line(core, p, &line);
@@ -550,6 +556,10 @@ static bool set_pane_rerun(const struct sessions_core *core, uint32_t pane) {
     }
     if (sessions_options_get_item(core, place, STR("@session-set-shell"), nullptr) != nullptr) {
         return false;
+    }
+    if (p->run != nullptr) {
+        // Its app's run, typed: no agent's, brought back by itself.
+        return true;
     }
     struct platform_buf_list line;
     platform_buf_list_init(&line, core->a);
@@ -669,6 +679,11 @@ static void set_window_marks(const struct sessions_core *core, uint32_t tab, str
 // needs to be. (A build before this one wrote ix.exe's file first, as SESSIONS_SET_WORLD: the restore
 // reads that once and drops it.)
 static void set_stringify(const struct sessions_core *core, const struct sessions_pane *p, struct buf *out) {
+    if (p->run != nullptr) {
+        // Its app's run, typed: no words.
+        sessions_set_run_start(p->run, out);
+        return;
+    }
     struct allocator *a = core->a;
     str *words = ALLOC(a, str, p->nwords);
     for (size_t i = 0; i < p->nwords; i++) {
@@ -781,7 +796,9 @@ static bool set_window_line(struct sessions_core *core, uint32_t s, uint32_t idx
         } else {
             // What can't be run again is named, for the restore to say it came back as a shell.
             buf_clear(&v);
-            if (sp != nullptr && !set_pane_is_shell(core, sp)) {
+            if (sp != nullptr && sp->run != nullptr) {
+                sessions_pane_program(sp, &v);
+            } else if (sp != nullptr && !set_pane_is_shell(core, sp)) {
                 struct platform_buf_list ran;
                 platform_buf_list_init(&ran, a);
                 set_pane_line(core, sp, &ran);
@@ -1496,6 +1513,14 @@ static void set_take_earlier(struct sessions_core *core) {
     sessions_set_snap_drop(&snap);
 }
 
+void sessions_set_snapshot(struct sessions_core *core, struct buf *out) {
+    struct buf sessions;
+    buf_init(&sessions, core->a);
+    set_sessions_text(core, &sessions);
+    set_snapshot_text(core, buf_str(&sessions), 0, 0, out);
+    buf_drop(&sessions);
+}
+
 // ss_write: the set's text (set_snapshot_text) as the save's set.
 static bool set_write(struct sessions_core *core, str sessions, int64_t closed, int64_t stopped) {
     struct allocator *a = core->a;
@@ -1796,6 +1821,7 @@ void sessions_set_dos_drop(struct allocator *a, struct sessions_set_dos *dos) {
         buf_drop(&d->width);
         buf_drop(&d->height);
         lang_free(a, &lang_program_desc, d->program);
+        lang_free(a, &lang_app_run_desc, d->run);
         while (d->options.len != 0) {
             lang_pairs_remove(a, &d->options, d->options.items[0].key);
         }
@@ -1877,6 +1903,7 @@ enum status sessions_set_do_run(struct sessions_core *core, const struct session
                                             .before = d->before,
                                             .app = buf_str(&d->text),
                                             .program = d->program,
+                                            .run = d->run,
                                             .options = &d->options,
                                             .detached = d->detached,
                                             .native = d->native,
@@ -1900,6 +1927,7 @@ enum status sessions_set_do_run(struct sessions_core *core, const struct session
         struct sessions_pane_split_how how = {.client = client,
                                               .pane = pane,
                                               .program = d->program,
+                                              .run = d->run,
                                               .native = d->native,
                                               .keep_shell_on_failure = true};
         return sessions_pane_split_with(core, &how, nullptr, err);
@@ -2016,6 +2044,14 @@ struct lang_program *sessions_set_pane_program(struct allocator *a, str folder, 
         return p;
     }
     p = lang_new(a, &lang_program_desc);
+    if (str_starts_with(start, STR(SESSIONS_SET_RUN))) {
+        // Its app's run, typed (sessions_set_pane_run's): no words.
+        struct lang_app_run *run = sessions_set_pane_run(a, start);
+        *rerun = run != nullptr;
+        lang_free(a, &lang_app_run_desc, run);
+        p->working_directory = lang_str_copy(a, folder);
+        return p;
+    }
     if (start.len != 0) {
         struct lang_strs words = {0};
         struct error err;
@@ -2032,6 +2068,34 @@ struct lang_program *sessions_set_pane_program(struct allocator *a, str folder, 
     *rerun = p->argv.len != 0;
     p->working_directory = lang_str_copy(a, folder);
     return p;
+}
+
+struct lang_app_run *sessions_set_pane_run(struct allocator *a, str start) {
+    if (!str_starts_with(start, STR(SESSIONS_SET_RUN))) {
+        return nullptr;
+    }
+    size_t prefix = sizeof SESSIONS_SET_RUN - 1;
+    struct buf bytes;
+    buf_init(&bytes, a);
+    struct lang_app_run *run = lang_new(a, &lang_app_run_desc);
+    struct error err;
+    if (!base64_decode(&bytes, base64_standard, str_slice(start, prefix, set_minus(start.len, prefix))) ||
+        lang_decode(a, &lang_app_run_desc, buf_str(&bytes), run, &err) != status_ok ||
+        run->run_case == 0) {
+        lang_free(a, &lang_app_run_desc, run);
+        run = nullptr;
+    }
+    buf_drop(&bytes);
+    return run;
+}
+
+void sessions_set_run_start(const struct lang_app_run *run, struct buf *out) {
+    struct buf bytes;
+    buf_init(&bytes, out->a);
+    lang_encode(&lang_app_run_desc, run, &bytes);
+    buf_put(out, STR(SESSIONS_SET_RUN));
+    base64_encode(out, base64_standard, buf_str(&bytes));
+    buf_drop(&bytes);
 }
 
 void sessions_set_tab_options(struct allocator *a, str marks, str effect, struct lang_pairs *out) {
@@ -2126,6 +2190,7 @@ static void set_tab_open(struct allocator *a, struct sessions_set_dos *out, stru
     sessions_set_tab_options(a, set_at(f, marks_at), set_at(f, effect_at), &d->options);
     d->program = sessions_set_pane_program(a, set_at(f, panes_at), set_at(f, set_plus(panes_at, 1)),
                                            set_at(f, set_plus(panes_at, 3)), rerun);
+    d->run = sessions_set_pane_run(a, set_at(f, set_plus(panes_at, 3)));
     d->native = set_pane_native(f, panes_at);
 }
 
@@ -2140,6 +2205,7 @@ static void set_finish_tab(struct allocator *a, struct sessions_set_dos *out, st
         struct sessions_set_do *d = set_do_push(a, out, SESSIONS_SET_DO_PANE_SPLIT, where);
         d->program = sessions_set_pane_program(a, set_at(f, at), set_at(f, set_plus(at, 1)), set_at(f, set_plus(at, 3)),
                                                &rerun);
+        d->run = sessions_set_pane_run(a, set_at(f, set_plus(at, 3)));
         d->native = set_pane_native(f, at);
     }
     struct sessions_set_do *d = set_do_push(a, out, SESSIONS_SET_DO_LAYOUT, where);
@@ -2603,6 +2669,24 @@ static void set_job_free(struct allocator *a, struct sessions_set_job *job) {
     ALLOC_DROP(a, job, 1);
 }
 
+// The system session made first by the world for snaps holding it (restore.h).
+void sessions_set_system_first(struct sessions_core *core, const struct sessions_set_snap *snaps, size_t nsnaps) {
+    uint32_t s;
+    if (core->registry->system_session == nullptr || sessions_session_find(core, STR(SESSIONS_SET_SYSTEM), &s)) {
+        return;
+    }
+    bool holds = false;
+    for (size_t i = 0; i < nsnaps && !holds; i++) {
+        for (size_t k = 0; k < snaps[i].nwindows && !holds; k++) {
+            holds = str_eq(set_at(&snaps[i].windows[k], 4), STR(SESSIONS_SET_SYSTEM));
+        }
+    }
+    struct error why;
+    if (holds && sessions_session_system(core, &why) != status_ok) {
+        sessions_log_debug("session set: the system session: %s", why.text);
+    }
+}
+
 // ss_job_start: start a job that rebuilds snaps (taken, read from files, taken).
 static void set_job_start(struct sessions_core *core, struct sessions_set_snap *snaps, size_t nsnaps,
                           struct platform_buf_list *files, const uint32_t *replace, const uint32_t *client,
@@ -2623,6 +2707,7 @@ static void set_job_start(struct sessions_core *core, struct sessions_set_snap *
     buf_init(&aside, a);
     set_aside_name(&aside);
     str rn = buf_str(&replace_name);
+    sessions_set_system_first(core, snaps, nsnaps);
     struct sessions_set_plan plan;
     sessions_set_plan_make(a, snaps, nsnaps, set_core_taken, core, has_replace ? &rn : nullptr, buf_str(&aside),
                            cl != nullptr ? &client_name : nullptr, (uint32_t)base, &plan);
@@ -3494,7 +3579,7 @@ static bool set_fresh_session(const struct sessions_core *core, uint32_t *out) {
         return false;
     }
     const struct sessions_pane *wp = sessions_core_pane(core, p);
-    if (wp == nullptr || wp->nwords != 0 || !wp->has_shell) {
+    if (wp == nullptr || wp->nwords != 0 || wp->run != nullptr || !wp->has_shell) {
         return false;
     }
     bool fresh;

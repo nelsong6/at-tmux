@@ -496,13 +496,16 @@ static bool fn_relaunch_pane(struct sessions_core *core, uint32_t pane) {
     struct buf name;
     buf_init(&name, core->a);
     buf_format(&name, "%%%u", pane);
-    str program = p->nwords != 0 ? buf_str(&p->words[0]) : p->has_shell ? buf_str(&p->shell) : STR("");
+    struct buf program;
+    buf_init(&program, core->a);
+    sessions_pane_program(p, &program);
     struct sessions_log_field fields[] = {
         {.key = STR("pane"), .value = buf_str(&name)},
-        {.key = STR("program"), .value = program},
+        {.key = STR("program"), .value = buf_str(&program)},
         {.key = STR("status"), .value = STR("75")},
     };
     sessions_log_event(STR("pane relaunched"), fields, sizeof fields / sizeof fields[0]);
+    buf_drop(&program);
     buf_drop(&name);
     struct error err;
     if (sessions_spawn_relaunch(core, nullptr, wl.session, wl.idx, pane, &err) != status_ok) {

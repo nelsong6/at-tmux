@@ -59,6 +59,28 @@ struct sessions_pane *sessions_pane_new(struct sessions_core *core, uint32_t id,
     return p;
 }
 
+void sessions_pane_set_run(struct sessions_pane *p, const struct lang_app_run *run) {
+    if (run != nullptr) {
+        // It holds its run in place of words: none left beside it.
+        for (size_t i = 0; i < p->nwords; i++) {
+            buf_drop(&p->words[i]);
+        }
+        p->nwords = 0;
+    }
+    lang_free(p->a, &lang_app_run_desc, p->run);
+    p->run = run != nullptr ? lang_copy(p->a, &lang_app_run_desc, run) : nullptr;
+}
+
+void sessions_pane_program(const struct sessions_pane *p, struct buf *out) {
+    if (p->nwords != 0) {
+        buf_put(out, buf_str(&p->words[0]));
+    } else if (p->run != nullptr) {
+        lang_case_name(&lang_app_run_desc, p->run->run_case, out);
+    } else if (p->has_shell) {
+        buf_put(out, buf_str(&p->shell));
+    }
+}
+
 void sessions_pane_free(struct sessions_core *core, struct sessions_pane *p) {
     (void)core;
     struct allocator *a = p->a;
@@ -69,6 +91,7 @@ void sessions_pane_free(struct sessions_core *core, struct sessions_pane *p) {
     if (p->words_cap != 0) {
         ALLOC_DROP(a, p->words, p->words_cap);
     }
+    lang_free(a, &lang_app_run_desc, p->run);
     buf_drop(&p->shell);
     buf_drop(&p->cwd);
     if (p->start_environment != nullptr) {

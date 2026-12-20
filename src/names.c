@@ -90,11 +90,11 @@ void sessions_names_default(const struct sessions_core *core, uint32_t tab, stru
     if (words != nullptr) {
         ALLOC_DROP(core->a, words, wp->nwords);
     }
-    if (cmd.len != 0) {
-        sessions_names_parse(buf_str(&cmd), out);
-    } else {
-        sessions_names_parse(wp->has_shell ? buf_str(&wp->shell) : STR(""), out);
+    if (cmd.len == 0) {
+        // No words: a typed run's case, else the shell.
+        sessions_pane_program(wp, &cmd);
     }
+    sessions_names_parse(buf_str(&cmd), out);
     buf_drop(&cmd);
 }
 

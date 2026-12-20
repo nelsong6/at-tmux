@@ -278,10 +278,26 @@ static bool spawn_start(struct sessions_core *core, uint32_t new_wp, struct sess
     wp->native = true;
     struct error err;
     bool shell_line = false;
-    bool ok = sessions_spawn_app_start(core, new_wp, words, count, line, buf_str(&folder), env, env_count,
-                                       &shell_line, &err) == status_ok;
+    bool ok;
+    if (wp->run != nullptr) {
+        // Its app's run, typed: the app taking its case runs it, handed its values, with no name or words.
+        struct sessions_app_starting how = {.run = wp->run,
+                                            .pane = new_wp,
+                                            .cwd = buf_str(&folder),
+                                            .env_count = env_count,
+                                            .env = env};
+        bool known;
+        ok = sessions_native_start_app(core, &how, &known, &err) == status_ok;
+    } else {
+        ok = sessions_spawn_app_start(core, new_wp, words, count, line, buf_str(&folder), env, env_count, &shell_line,
+                                      &err) == status_ok;
+    }
     if (!ok) {
-        spawn_start_error(count != 0 ? words[0] : STR(SESSIONS_SHELL_ROLE), &err, cause);
+        struct buf program;
+        buf_init(&program, a);
+        sessions_pane_program(sessions_core_pane(core, new_wp), &program);
+        spawn_start_error(program.len != 0 ? buf_str(&program) : STR(SESSIONS_SHELL_ROLE), &err, cause);
+        buf_drop(&program);
     } else if (shell_line) {
         // The pane holds the app it runs: the world's shell with the person's line.
         struct buf text;
@@ -373,15 +389,19 @@ enum status sessions_spawn_pane(struct sessions_core *core, struct sessions_spaw
         sessions_core_pane(core, new_wp)->native = (sc->flags & SESSIONS_SPAWN_NATIVE) != 0;
     }
 
-    // The words: as given, or default-command for a new pane, or (respawn) what it had.
+    // The app: its run typed, or its words, as given; or default-command for a new pane; or (respawn) what it had.
     struct sessions_pane *wp = sessions_core_pane(core, new_wp);
-    if (sc->argc == 0 && (sc->flags & SESSIONS_SPAWN_RESPAWN) == 0) {
+    if (sc->run != nullptr) {
+        spawn_set_words(wp, nullptr, 0);
+        sessions_pane_set_run(wp, sc->run);
+    } else if (sc->argc == 0 && (sc->flags & SESSIONS_SPAWN_RESPAWN) == 0) {
         str cmd = sessions_opts_session_string(core, &s, STR("default-command"));
         if (cmd.len != 0) {
             spawn_set_words(wp, &cmd, 1);
         }
     } else if (sc->argc != 0) {
         spawn_set_words(wp, sc->argv, sc->argc);
+        sessions_pane_set_run(wp, nullptr);
     }
     if (has_cwd) {
         buf_clear(&wp->cwd);
@@ -460,9 +480,10 @@ enum status sessions_spawn_pane(struct sessions_core *core, struct sessions_spaw
         }
         wp = sessions_core_pane(core, new_wp);
         // A set's program that can't start falls back to the shell, once.
-        if (wp->nwords != 0 && (sc->flags & SESSIONS_SPAWN_SHELLFALLBACK) != 0) {
+        if ((wp->nwords != 0 || wp->run != nullptr) && (sc->flags & SESSIONS_SPAWN_SHELLFALLBACK) != 0) {
             sessions_restore_set_start_failed(core, buf_str(&cause));
-            spawn_set_words(sessions_core_pane(core, new_wp), nullptr, 0);
+            spawn_set_words(wp, nullptr, 0);
+            sessions_pane_set_run(wp, nullptr);
             continue;
         }
         break;

@@ -252,6 +252,10 @@ static bool fields_started(const struct sessions_format_tree *ft) {
 // to out; nothing with none.
 static void fields_words(struct allocator *a, const struct sessions_pane *p, struct buf *out) {
     if (p->nwords == 0) {
+        if (p->run != nullptr) {
+            // A typed run has no words: its case names it.
+            lang_case_name(&lang_app_run_desc, p->run->run_case, out);
+        }
         return;
     }
     str *argv = ALLOC(a, str, p->nwords);
@@ -1225,13 +1229,8 @@ static void fields_pane_current_command(const struct sessions_format_tree *ft, s
         buf_clear(&cmd);
     }
     if (cmd.len == 0) {
-        if (p->nwords != 0) {
-            // The pane's app, by its name.
-            buf_put(&cmd, buf_str(&p->words[0]));
-        }
-        if (cmd.len == 0) {
-            buf_put(&cmd, buf_str(&p->shell));
-        }
+        // The pane's app, by its name (a typed run's by its case), else its shell.
+        sessions_pane_program(p, &cmd);
     }
     fields_text(v, STR(""));
     sessions_names_parse(buf_str(&cmd), &v->text);

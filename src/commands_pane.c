@@ -157,6 +157,7 @@ STATUS static enum status pane_cmd_spawn_as(struct sessions_core *core, const ch
     sc->command = command;
     sc->argv = prog->argv;
     sc->argc = prog->argc;
+    sc->run = prog->run;
     sc->cwd = prog->has_cwd ? &prog->cwd : nullptr;
     struct sessions_environment *env = nullptr;
     if (prog->nenvironment != 0) {
@@ -380,6 +381,7 @@ STATUS enum status sessions_pane_split_with(struct sessions_core *core, const st
     }
     struct sessions_command_program prog;
     sessions_command_program_from(core->a, how->program, nullptr, &prog);
+    prog.run = how->run;
     uint32_t new_wp;
     struct error why;
     enum status spawned = pane_cmd_spawn_as(core, "pane split", &sc, &prog, &new_wp, &why);
@@ -1575,8 +1577,8 @@ static bool pane_cmd_asked_by_own_app(const struct sessions_core *core, const st
 // pane respawn's work: the pane's program replaced by program (nullptr: its own again), what ran there ended first
 // with kill; let_go leaves the app that asks to end by itself; line: its words are a line a person gave.
 STATUS static enum status pane_cmd_respawn_do(struct sessions_core *core, const uint32_t *client, uint32_t pane,
-                                              const struct lang_program *program, bool kill, bool native, bool let_go,
-                                              bool line, struct error *err) {
+                                              const struct lang_program *program, const struct lang_app_run *run,
+                                              bool kill, bool native, bool let_go, bool line, struct error *err) {
     struct sessions_found at;
     sessions_find_from_pane(core, pane, &at);
     if (!at.has_session || !at.has_tab_index) {
@@ -1607,6 +1609,7 @@ STATUS static enum status pane_cmd_respawn_do(struct sessions_core *core, const 
     // The program's keep is no option here: only its words, folder and environment.
     struct sessions_command_program prog;
     sessions_command_program_from(core->a, program, nullptr, &prog);
+    prog.run = run;
     struct error why;
     uint32_t p;
     enum status ok = pane_cmd_spawn_as(core, "pane respawn", &sc, &prog, &p, &why);
@@ -1635,7 +1638,7 @@ static enum sessions_cmd_result pane_cmd_respawn(struct sessions_core *core, str
     struct error err;
     const uint32_t *client = sink->has_client ? &sink->client : nullptr;
     bool own = pane_cmd_asked_by_own_app(core, sink, at.p);
-    if (pane_cmd_respawn_do(core, client, at.p, r->program, r->kill, r->native, own, true, &err) != status_ok) {
+    if (pane_cmd_respawn_do(core, client, at.p, r->program, nullptr, r->kill, r->native, own, true, &err) != status_ok) {
         sessions_sink_fail(sink, error_text(&err));
         return SESSIONS_CMD_ERROR;
     }
@@ -1644,7 +1647,12 @@ static enum sessions_cmd_result pane_cmd_respawn(struct sessions_core *core, str
 
 STATUS enum status sessions_pane_respawn(struct sessions_core *core, const uint32_t *client, uint32_t pane,
                                          const struct lang_program *program, bool native, struct error *err) {
-    return pane_cmd_respawn_do(core, client, pane, program, true, native, false, false, err);
+    return pane_cmd_respawn_do(core, client, pane, program, nullptr, true, native, false, false, err);
+}
+
+STATUS enum status sessions_pane_respawn_run(struct sessions_core *core, uint32_t pane, const struct lang_app_run *run,
+                                             struct error *err) {
+    return pane_cmd_respawn_do(core, nullptr, pane, nullptr, run, true, true, false, false, err);
 }
 
 // --- The entries -------------------------------------------------------------------------------------------
