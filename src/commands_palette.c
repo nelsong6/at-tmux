@@ -19,6 +19,7 @@
 #include <inttypes.h>
 #include <stdlib.h>
 
+#include "base/ascii.h"
 #include "base/utf8.h"
 #include "sessions/answer.h"
 #include "sessions/client.h"
@@ -58,15 +59,6 @@ static bool palette_next_word(str s, const char *seps, size_t *at, str *word) {
     *word = str_slice(s, start, i - start);
     *at = i;
     return true;
-}
-
-// A field with the tabs and newlines that would split the row made spaces.
-static void palette_field(struct buf *out, str s) {
-    buf_put_byte(out, '\t');
-    for (size_t i = 0; i < s.len; i++) {
-        char c = s.ptr[i];
-        buf_put_byte(out, c == '\t' || c == '\n' || c == '\r' ? ' ' : c);
-    }
 }
 
 void sessions_palette_add_tags(struct buf *tags, str s, const char *seps) {
@@ -190,11 +182,11 @@ void sessions_palette_drop(struct sessions_palette *p) {
 void sessions_palette_add(struct sessions_palette *p, uint32_t depth, str name, str desc, const str *hint,
                           struct sessions_palette_pick pick) {
     buf_format(&p->rows, "%" PRIu32, depth);
-    palette_field(&p->rows, name);
-    palette_field(&p->rows, desc);
-    palette_field(&p->rows, hint == nullptr ? STR("") : *hint);
+    ascii_tab_field(&p->rows, name);
+    ascii_tab_field(&p->rows, desc);
+    ascii_tab_field(&p->rows, hint == nullptr ? STR("") : *hint);
     buf_format(&p->rows, "\t%zu", p->count);
-    palette_field(&p->rows, depth == 0 ? buf_str(&p->tags) : STR(""));
+    ascii_tab_field(&p->rows, depth == 0 ? buf_str(&p->tags) : STR(""));
     buf_put_byte(&p->rows, '\n');
     if (p->count == p->cap) {
         size_t cap = p->cap == 0 ? 64 : p->cap * 2;

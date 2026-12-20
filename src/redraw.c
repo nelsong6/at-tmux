@@ -436,8 +436,7 @@ static bool redraw_client_tab(const struct sessions_core *core, uint32_t client,
     return true;
 }
 
-// window_pane_mode != WINDOW_PANE_NO_MODE: copy mode is on the pane.
-static bool redraw_in_copy_mode(const struct sessions_core *core, uint32_t pane) {
+bool sessions_pane_in_copy_mode(const struct sessions_core *core, uint32_t pane) {
     const struct sessions_pane *p = sessions_core_pane(core, pane);
     if (p == nullptr || p->nmodes == 0) {
         return false;
@@ -453,7 +452,7 @@ static bool redraw_show_scrollbar(const struct sessions_core *core, uint32_t pan
         return false;
     }
     return sb_option == SESSIONS_PANE_SCROLLBARS_ALWAYS ||
-           (sb_option == SESSIONS_PANE_SCROLLBARS_MODAL && redraw_in_copy_mode(core, pane));
+           (sb_option == SESSIONS_PANE_SCROLLBARS_MODAL && sessions_pane_in_copy_mode(core, pane));
 }
 
 // The geometry of the client's tab; its panes freed with core->a.
@@ -1102,7 +1101,7 @@ static void redraw_draw_pane_scrollbar(struct sessions_core *core, const struct 
     struct redraw_scrollbar sb = {.sb_h = wpg->sy};
     struct sessions_redraw_history history = {0};
     struct sessions_redraw_copy copy = {0};
-    bool has_copy = redraw_in_copy_mode(core, wp);
+    bool has_copy = sessions_pane_in_copy_mode(core, wp);
     if (!has_copy) {
         if (ctx->geometry.pane_scrollbars == SESSIONS_PANE_SCROLLBARS_MODAL) {
             return;

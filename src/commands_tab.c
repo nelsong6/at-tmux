@@ -23,6 +23,8 @@
 // ISC licence: see COPYING.
 #include "sessions/commands.h"
 
+#include "base/ascii.h"
+
 #include <stdarg.h>
 #include <stdio.h>
 
@@ -278,33 +280,13 @@ static str tab_cmd_after_last(str path, char c) {
 }
 
 #ifdef _WIN32
-// Windows names programs without regard to case.
-static bool tab_cmd_eq_ignore_case(str a, str b) {
-    if (a.len != b.len) {
-        return false;
-    }
-    for (size_t i = 0; i < a.len; i++) {
-        char x = a.ptr[i];
-        char y = b.ptr[i];
-        if (x >= 'A' && x <= 'Z') {
-            x = (char)(x - 'A' + 'a');
-        }
-        if (y >= 'A' && y <= 'Z') {
-            y = (char)(y - 'A' + 'a');
-        }
-        if (x != y) {
-            return false;
-        }
-    }
-    return true;
-}
 #endif
 
 str sessions_tab_program_name(str path) {
     path = tab_cmd_after_last(path, '/');
 #ifdef _WIN32
     path = tab_cmd_after_last(path, '\\');
-    if (path.len > 4 && tab_cmd_eq_ignore_case(str_slice(path, path.len - 4, 4), STR(".exe"))) {
+    if (path.len > 4 && ascii_same_fold(str_slice(path, path.len - 4, 4), STR(".exe"))) {
         return str_slice(path, 0, path.len - 4);
     }
 #endif
@@ -345,7 +327,7 @@ static bool tab_cmd_runs(const struct sessions_core *core, uint32_t t, const str
     str a = sessions_tab_program_name(buf_str(&wp->words[0]));
     str b = sessions_tab_program_name(argv[0]);
 #ifdef _WIN32
-    return tab_cmd_eq_ignore_case(a, b);
+    return ascii_same_fold(a, b);
 #else
     return str_eq(a, b);
 #endif

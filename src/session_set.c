@@ -44,6 +44,8 @@
 // ISC licence: see COPYING.
 #include "sessions/restore.h"
 
+#include "base/ascii.h"
+
 #include "sessions/client.h"
 #include "sessions/commands.h"
 #include "sessions/core.h"
@@ -106,26 +108,6 @@ static int64_t set_now(void) {
 
 static str set_at(const struct platform_buf_list *l, size_t i) {
     return buf_str(&l->items[i]);
-}
-
-static bool set_eq_ignore_case(str a, str b) {
-    if (a.len != b.len) {
-        return false;
-    }
-    for (size_t i = 0; i < a.len; i++) {
-        char x = a.ptr[i];
-        char y = b.ptr[i];
-        if (x >= 'A' && x <= 'Z') {
-            x = (char)(x - 'A' + 'a');
-        }
-        if (y >= 'A' && y <= 'Z') {
-            y = (char)(y - 'A' + 'a');
-        }
-        if (x != y) {
-            return false;
-        }
-    }
-    return true;
 }
 
 static bool set_list_contains(const struct platform_buf_list *l, str s) {
@@ -468,7 +450,7 @@ void sessions_set_program_name(str path, struct buf *out) {
             dot = i;
         }
     }
-    if (dot != name.len && set_eq_ignore_case(str_slice(name, dot, set_minus(name.len, dot)), STR(".exe"))) {
+    if (dot != name.len && ascii_same_fold(str_slice(name, dot, set_minus(name.len, dot)), STR(".exe"))) {
         buf_put(out, str_slice(name, 0, dot));
         return;
     }
@@ -523,11 +505,11 @@ static bool set_line_agent(const struct platform_buf_list *line) {
     struct buf name;
     buf_init(&name, line->a);
     sessions_set_program_name(set_at(line, 0), &name);
-    size_t word = set_eq_ignore_case(buf_str(&name), STR("fzt-automate")) ? 1 : 0;
+    size_t word = ascii_same_fold(buf_str(&name), STR("fzt-automate")) ? 1 : 0;
     str given = word == 0 ? buf_str(&name) : set_at(line, word);
     bool agent = false;
     for (size_t i = 0; i < sizeof agents / sizeof agents[0] && !agent; i++) {
-        agent = set_eq_ignore_case(given, str_from(agents[i]));
+        agent = ascii_same_fold(given, str_from(agents[i]));
     }
     buf_drop(&name);
     return agent;
@@ -2575,7 +2557,7 @@ static bool set_lone_shell(const struct sessions_core *core, uint32_t s) {
     struct buf shell;
     buf_init(&shell, core->a);
     sessions_set_program_name(buf_str(&wp->shell), &shell);
-    bool lone = set_pane_command(core, p, &command) && set_eq_ignore_case(buf_str(&command), buf_str(&shell));
+    bool lone = set_pane_command(core, p, &command) && ascii_same_fold(buf_str(&command), buf_str(&shell));
     buf_drop(&shell);
     buf_drop(&command);
     return lone;
@@ -3527,7 +3509,7 @@ static bool set_fresh_session(const struct sessions_core *core, uint32_t *out) {
         sessions_set_program_name(buf_str(&wp->shell), &shell);
         struct buf command;
         buf_init(&command, core->a);
-        fresh = set_pane_command_now(core, p, &command) && set_eq_ignore_case(buf_str(&command), buf_str(&shell));
+        fresh = set_pane_command_now(core, p, &command) && ascii_same_fold(buf_str(&command), buf_str(&shell));
         buf_drop(&command);
         buf_drop(&shell);
     }

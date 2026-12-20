@@ -6,6 +6,8 @@
 // with the world, and a popup whose program no channel serves opens no menu.
 #include "sessions/resident.h"
 
+#include "base/ascii.h"
+
 #include "sessions/core.h"
 #include "sessions/pieces.h"
 #include "sessions/registry.h"
@@ -85,26 +87,6 @@ static str menu_program_name(str program) {
     return program;
 }
 
-static bool menu_same_name(str a, str b) {
-    if (a.len != b.len) {
-        return false;
-    }
-    for (size_t i = 0; i < a.len; i++) {
-        char x = a.ptr[i];
-        char y = b.ptr[i];
-        if (x >= 'A' && x <= 'Z') {
-            x = (char)(x - 'A' + 'a');
-        }
-        if (y >= 'A' && y <= 'Z') {
-            y = (char)(y - 'A' + 'a');
-        }
-        if (x != y) {
-            return false;
-        }
-    }
-    return true;
-}
-
 // The channel (world, id), or nullptr.
 static struct menu_channel *menu_channel_find(struct menu_channels *s, uint64_t world, uint32_t id) {
     for (size_t i = 0; i < s->nchannels; i++) {
@@ -119,7 +101,7 @@ static struct menu_channel *menu_channel_find(struct menu_channels *s, uint64_t 
 static struct menu_channel *menu_channel_serving(struct menu_channels *s, str program) {
     str name = menu_program_name(program);
     for (size_t i = s->nchannels; i > 0; i--) {
-        if (menu_same_name(buf_str(&s->channels[i - 1].program), name)) {
+        if (ascii_same_fold(buf_str(&s->channels[i - 1].program), name)) {
             return &s->channels[i - 1];
         }
     }
