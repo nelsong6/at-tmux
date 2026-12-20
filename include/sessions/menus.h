@@ -19,11 +19,12 @@
 
 struct sessions_core;
 
-// The menu: its program and arguments, the folder it runs in, its rows (copied); and for a box its lines and the
-// size asked of the pane. Borrowed.
+// The menu: its program and arguments, or its app's run typed (an AppRun, in their place: the main menu's), the folder
+// it runs in, its rows (copied); and for a box its lines and the size asked of the pane. Borrowed.
 struct sessions_menus_spec {
     const str *argv;
     size_t argc;
+    const struct lang_app_run *run;
     const str *cwd;
     const struct lang_row *rows;
     size_t row_count;

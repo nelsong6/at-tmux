@@ -393,12 +393,19 @@ TEST(a_menu_goes_out_typed_and_its_end_comes_back) {
     struct sessions_job_callbacks cb = {.complete = told_complete, .draw = told_draw, .data = &t};
     uint32_t job = 0;
     str args[] = {STR("pick"), STR("--prompt")};
-    CHECK(!sessions_job_run_resident(core, STR("fzt-automate"), args, 2, nullptr, &cb, 40, 10, nullptr, 0, &job));
+    struct sessions_job_resident two = {.program = STR("fzt-automate"), .argv = args, .argc = 2, .sx = 40, .sy = 10};
+    struct sessions_job_resident one = two;
+    one.argc = 1;
+    CHECK(!sessions_job_run_resident(core, &two, &cb, &job));
 
     sessions_popup_provider_register(core, &p);
     struct lang_row row = {.name = STR("one"), .depth = 0, .id = 5};
     str cwd = STR("C:/work");
-    CHECK(sessions_job_run_resident(core, STR("fzt-automate"), args, 2, &cwd, &cb, 40, 10, &row, 1, &job));
+    struct sessions_job_resident rowed = two;
+    rowed.cwd = &cwd;
+    rowed.rows = &row;
+    rowed.row_count = 1;
+    CHECK(sessions_job_run_resident(core, &rowed, &cb, &job));
     CHECK(sessions_job_is_resident(core, job));
     CHECK_STR_EQ(buf_str(&f.program), STR("fzt-automate"));
     CHECK_EQ(f.start->menu, job);
@@ -453,12 +460,12 @@ TEST(a_menu_goes_out_typed_and_its_end_comes_back) {
     // A menu whose popup goes first is closed; one lost ends with code 1 and says why.
     t = (struct told){.output = t.output};
     buf_clear(&t.output);
-    CHECK(sessions_job_run_resident(core, STR("fzt-automate"), args, 1, nullptr, &cb, 40, 10, nullptr, 0, &job));
+    CHECK(sessions_job_run_resident(core, &one, &cb, &job));
     sessions_job_free(core, job);
     CHECK_EQ(f.nsent, 3);
     CHECK(lang_to_resident_get_close(f.sent[2]) != nullptr);
     CHECK(!t.completed);
-    CHECK(sessions_job_run_resident(core, STR("fzt-automate"), args, 1, nullptr, &cb, 40, 10, nullptr, 0, &job));
+    CHECK(sessions_job_run_resident(core, &one, &cb, &job));
     sessions_resident_lost(core, job, STR("\r\nThe menu's program ended (3).\r\n"));
     CHECK_EQ(t.draws, 1);
     CHECK(t.completed);
@@ -466,9 +473,20 @@ TEST(a_menu_goes_out_typed_and_its_end_comes_back) {
     CHECK(t.pick == nullptr);
     CHECK_EQ(f.nsent, 3);
 
+    // A typed menu (the main menu's): its run goes in its start, with no arguments and no program's name.
+    struct lang_fzt_automate_menu main_menu = {.main = true, .tab = 3, .has_tab = true, .client = STR("c1")};
+    struct lang_app_run run = {0};
+    lang_app_run_set_fzt_automate_menu(&run, &main_menu);
+    struct sessions_job_resident typed = {.run = &run, .sx = 40, .sy = 10};
+    CHECK(sessions_job_run_resident(core, &typed, &cb, &job));
+    CHECK_EQ(f.program.len, 0);
+    CHECK_EQ(f.start->args.len, 0);
+    CHECK(f.start->run != nullptr && lang_equal(&lang_app_run_desc, f.start->run, &run));
+    sessions_job_free(core, job);
+
     // A provider that opens none.
     f.refuse = true;
-    CHECK(!sessions_job_run_resident(core, STR("fzt-automate"), args, 1, nullptr, &cb, 40, 10, nullptr, 0, &job));
+    CHECK(!sessions_job_run_resident(core, &one, &cb, &job));
 
     buf_drop(&t.output);
     fake_drop(&f);

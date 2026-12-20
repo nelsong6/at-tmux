@@ -478,7 +478,7 @@ static struct sessions_palette *palette_build(struct sessions_core *core, uint32
 }
 
 STATUS enum status sessions_palette_open(struct sessions_core *core, uint32_t client, const struct sessions_found *target,
-                                         const str *argv, size_t argc, struct error *err) {
+                                         const struct lang_app_run *run, struct error *err) {
     if (!target->has_session || sessions_core_client(core, client) == nullptr) {
         error_set(err, "the menu has no tab to open beside");
         return status_failed;
@@ -498,8 +498,7 @@ STATUS enum status sessions_palette_open(struct sessions_core *core, uint32_t cl
     sessions_answer_picker_parse_rows(core->a, buf_str(&p->rows), rows);
     buf_clear(&p->rows);
     struct sessions_menus_spec spec = {
-        .argv = argv,
-        .argc = argc,
+        .run = run,
         .cwd = &folder,
         .rows = rows->rows.items,
         .row_count = rows->rows.len,

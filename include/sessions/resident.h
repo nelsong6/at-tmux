@@ -26,8 +26,9 @@ struct sessions_core;
 struct sessions_popup_provider {
     void *self;
     // Opens a menu in program's resident (started if it isn't running). start (taken) holds the
-    // menu's number, its size, its arguments, its rows and the caller's folder. False if no
-    // resident can take it.
+    // menu's number, its size, its arguments, its rows and the caller's folder; or its run typed
+    // (start->run) in place of the arguments, program "": the app taking the run's case draws it.
+    // False if no resident can take it.
     bool (*start)(struct sessions_core *core, void *self, str program, struct lang_menu_start *start);
     // A message for a menu start opened (taken): its input, a new size, or its close. Nothing more
     // is sent for a menu after its close, nor after its end was answered.

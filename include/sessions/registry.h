@@ -211,6 +211,10 @@ struct sessions_registry {
     // them (an outsider's words stay words). nullptr: this world has no table.
     struct lang_app_run *(*pane_carry)(struct sessions_core *core, struct allocator *a, const str *words, size_t count,
                                        str folder);
+    // The name of the app of the world's table that takes run's case (entry's), whose menu app draws a typed menu
+    // (menu_channel.c: a main menu's start holds its run, never a program's name); "" for none. nullptr: this world
+    // has no table, and no typed menu opens.
+    str (*run_app)(struct sessions_core *core, const struct lang_app_run *run);
     // What an app's World in process sends through the core's door (door.h): requests' handler,
     // on the loop, the envelope taken; nullptr frees each unanswered. A channel's envelope goes to
     // its kind's handler instead (channels).

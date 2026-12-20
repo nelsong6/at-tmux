@@ -34,9 +34,8 @@ static void job_resident_send(struct sessions_core *core, struct lang_to_residen
 }
 
 // A menu's start: its number the job's, the rows copied.
-static bool job_resident_menu_start(struct sessions_core *core, str program, const str *argv, size_t argc,
-                                    const str *cwd, uint32_t sx, uint32_t sy, const struct lang_row *rows,
-                                    size_t row_count, uint32_t job) {
+static bool job_resident_menu_start(struct sessions_core *core, const struct sessions_job_resident *menu,
+                                    uint32_t job) {
     struct sessions_popup_provider *p = job_provider(core);
     if (p == nullptr) {
         return false;
@@ -44,13 +43,16 @@ static bool job_resident_menu_start(struct sessions_core *core, str program, con
     struct allocator *a = core->a;
     struct lang_menu_start *start = lang_new(a, &lang_menu_start_desc);
     start->menu = job;
-    start->cols = sx;
-    start->rows = sy;
-    for (size_t i = 0; i < argc; i++) {
-        lang_strs_push(a, &start->args, argv[i]);
+    start->cols = menu->sx;
+    start->rows = menu->sy;
+    for (size_t i = 0; i < menu->argc; i++) {
+        lang_strs_push(a, &start->args, menu->argv[i]);
     }
-    for (size_t i = 0; i < row_count; i++) {
-        const struct lang_row *from = &rows[i];
+    if (menu->run != nullptr) {
+        start->run = lang_copy(a, &lang_app_run_desc, menu->run);
+    }
+    for (size_t i = 0; i < menu->row_count; i++) {
+        const struct lang_row *from = &menu->rows[i];
         struct lang_row *to = lang_list_push(a, &lang_row_desc, &start->items);
         to->depth = from->depth;
         to->id = from->id;
@@ -61,10 +63,10 @@ static bool job_resident_menu_start(struct sessions_core *core, str program, con
             lang_strs_push(a, &to->tags, from->tags.items[t]);
         }
     }
-    if (cwd != nullptr) {
-        start->working_directory = lang_str_copy(a, *cwd);
+    if (menu->cwd != nullptr) {
+        start->working_directory = lang_str_copy(a, *menu->cwd);
     }
-    return p->start(core, p->self, program, start);
+    return p->start(core, p->self, menu->program, start);
 }
 
 static void job_resident_menu_resize(struct sessions_core *core, struct sessions_job *job, uint32_t sx, uint32_t sy) {
@@ -322,21 +324,25 @@ bool sessions_job_run(struct sessions_core *core, const struct sessions_job_run 
     return true;
 }
 
-bool sessions_job_run_resident(struct sessions_core *core, str program, const str *argv, size_t argc,
-                               const str *cwd, const struct sessions_job_callbacks *cb, uint32_t sx, uint32_t sy,
-                               const struct lang_row *rows, size_t row_count, uint32_t *id_out) {
+bool sessions_job_run_resident(struct sessions_core *core, const struct sessions_job_resident *menu,
+                               const struct sessions_job_callbacks *cb, uint32_t *id_out) {
     uint32_t id = job_next_id(core);
-    if (!job_resident_menu_start(core, program, argv, argc, cwd, sx, sy, rows, row_count, id)) {
+    if (!job_resident_menu_start(core, menu, id)) {
         job_free_data(core, cb);
         return false;
     }
     struct sessions_job *job = job_insert(core, id, SESSIONS_JOB_NOWAIT, cb);
-    sessions_stringify_argv(argv, argc, &job->cmd);
+    if (menu->run != nullptr) {
+        // A typed menu has no words: it is named by its run's case.
+        lang_case_name(&lang_app_run_desc, menu->run->run_case, &job->cmd);
+    } else {
+        sessions_stringify_argv(menu->argv, menu->argc, &job->cmd);
+    }
     job->has_menu = true;
-    job->menu_sx = sx;
-    job->menu_sy = sy;
-    sessions_log_debug("run job %u: %.*s, menu in %.*s", id, (int)job->cmd.len, job->cmd.ptr, (int)program.len,
-                       program.ptr);
+    job->menu_sx = menu->sx;
+    job->menu_sy = menu->sy;
+    sessions_log_debug("run job %u: %.*s, menu in %.*s", id, (int)job->cmd.len, job->cmd.ptr, (int)menu->program.len,
+                       menu->program.ptr);
     *id_out = id;
     return true;
 }

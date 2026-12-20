@@ -667,10 +667,11 @@ void sessions_palette_strip_styles(str s, struct buf *out);
 void sessions_palette_cut_name(str command, struct buf *out);
 // The pick a picker printed: the row's id below count and the text typed; false for no valid row.
 bool sessions_palette_read_pick(str out, size_t count, size_t *id, struct buf *typed);
-// The main menu, by a call: argv's program (fzt-automate --main ...) draws it in its own tab beside target's, shown
-// on client, with the palette's rows as its tmux folder; a pick calls its function for target's tab. Failed with why.
+// The main menu, by a call: run, its app's run typed (fzt-automate's FztAutomateMenu; borrowed), drawn by the menu app
+// of the app taking its case, in its own tab beside target's, shown on client, with the palette's rows as its tmux
+// folder; a pick calls its function for target's tab. Failed with why.
 STATUS enum status sessions_palette_open(struct sessions_core *core, uint32_t client, const struct sessions_found *target,
-                                         const str *argv, size_t argc, struct error *err);
+                                         const struct lang_app_run *run, struct error *err);
 
 // --- key (commands_key.c) ------------------------------------------------------------------------
 

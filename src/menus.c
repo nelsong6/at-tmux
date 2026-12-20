@@ -348,7 +348,7 @@ STATUS static enum status menus_start(struct sessions_core *core, uint32_t pane,
                                       const struct sessions_menus_spec *spec, const struct sessions_menus_callback *cb,
                                       struct error *err) {
     const struct sessions_pane *p = sessions_core_pane(core, pane);
-    if (p == nullptr || spec->argc == 0) {
+    if (p == nullptr || (spec->argc == 0 && spec->run == nullptr)) {
         error_set(err, "there is no pane to show the menu in");
         return status_failed;
     }
@@ -373,9 +373,28 @@ STATUS static enum status menus_start(struct sessions_core *core, uint32_t pane,
     vt_screen_init(&m->shown, core->a, p->sx, p->sy, 0);
     m->inner.mode &= ~VT_MODE_CURSOR;
     struct sessions_job_callbacks jcb = {.complete = menus_job_complete, .draw = menus_job_draw, .data = m};
-    if (!sessions_job_run_resident(core, spec->argv[0], &spec->argv[1], spec->argc - 1, spec->cwd, &jcb, sx, sy,
-                                   spec->rows, spec->row_count, &m->job)) {
-        error_set(err, "no app draws %.*s's menus", (int)spec->argv[0].len, spec->argv[0].ptr);
+    bool typed = spec->run != nullptr;
+    struct sessions_job_resident menu = {
+        .program = typed ? STR("") : spec->argv[0],
+        .argv = typed ? nullptr : &spec->argv[1],
+        .argc = typed ? 0 : spec->argc - 1,
+        .run = spec->run,
+        .cwd = spec->cwd,
+        .sx = sx,
+        .sy = sy,
+        .rows = spec->rows,
+        .row_count = spec->row_count,
+    };
+    if (!sessions_job_run_resident(core, &menu, &jcb, &m->job)) {
+        if (typed) {
+            struct buf name;
+            buf_init(&name, core->a);
+            lang_case_name(&lang_app_run_desc, spec->run->run_case, &name);
+            error_set(err, "no app draws %.*s's menus", (int)name.len, name.ptr);
+            buf_drop(&name);
+        } else {
+            error_set(err, "no app draws %.*s's menus", (int)spec->argv[0].len, spec->argv[0].ptr);
+        }
         menus_unref(m);
         return status_failed;
     }

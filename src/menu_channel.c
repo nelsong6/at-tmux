@@ -138,7 +138,11 @@ static bool menu_send_out(struct sessions_core *core, const struct menu_channel 
 static bool menu_provider_start(struct sessions_core *core, void *self, str program, struct lang_menu_start *start) {
     (void)self;
     struct menu_channels *s = menu_channels(core);
-    struct menu_channel *c = menu_channel_serving(s, program);
+    // A typed menu goes to the menu app of the app that takes its run's case, found by the case alone.
+    if (start->run != nullptr) {
+        program = core->registry->run_app != nullptr ? core->registry->run_app(core, start->run) : STR("");
+    }
+    struct menu_channel *c = program.len == 0 ? nullptr : menu_channel_serving(s, program);
     if (c == nullptr) {
         lang_free(core->a, &lang_menu_start_desc, start);
         return false;

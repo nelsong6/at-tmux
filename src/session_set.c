@@ -560,10 +560,18 @@ static bool set_pane_rerun(const struct sessions_core *core, uint32_t pane) {
         return false;
     }
     if (p->run != nullptr) {
-        // Its app's run, typed, brought back by itself; but a Claude window's with no session to resume only when it
-        // marked @session-set-rerun (on its repo list): its run can be the brief it was opened on.
-        return p->run->run_case != lang_app_run_is_claude_harness_window ||
-               sessions_options_get_item(core, place, STR("@session-set-rerun"), nullptr) != nullptr;
+        // Its app's run, typed, brought back by itself; but never a song view's (guitar-tabs': its token was its
+        // songbook's, which is gone), and an agent's start (a Claude window's with no session to resume, or one of
+        // fzt-automate's that starts an agent) only when it marked @session-set-rerun (on its repo list): its run can
+        // be the brief it was opened on, or start one again.
+        enum lang_app_run_run_case c = p->run->run_case;
+        if (c == lang_app_run_is_guitar_tabs_view) {
+            return false;
+        }
+        bool agent_start = c == lang_app_run_is_claude_harness_window || c == lang_app_run_is_fzt_automate_launch_claude ||
+                           c == lang_app_run_is_fzt_automate_launch_codex ||
+                           c == lang_app_run_is_fzt_automate_work_on_app;
+        return !agent_start || sessions_options_get_item(core, place, STR("@session-set-rerun"), nullptr) != nullptr;
     }
     struct platform_buf_list line;
     platform_buf_list_init(&line, core->a);

@@ -138,12 +138,25 @@ bool sessions_job_start(struct sessions_core *core, const str *argv, size_t argc
 // job_run: starts a job, its number into *id; false if it can't start (cb's data then freed).
 bool sessions_job_run(struct sessions_core *core, const struct sessions_job_run *r,
                       const struct sessions_job_callbacks *cb, uint32_t *id);
-// job_run_resident: a menu in a program's resident as a popup's job, no process, through the
-// provider (resident.h): MenuStart with the job's number, its size, argv as its arguments, the rows
-// (copied) and cwd (nullptr for none). False if there is no provider or it opened none.
-bool sessions_job_run_resident(struct sessions_core *core, str program, const str *argv, size_t argc,
-                               const str *cwd, const struct sessions_job_callbacks *cb, uint32_t sx, uint32_t sy,
-                               const struct lang_row *rows, size_t row_count, uint32_t *id);
+// A menu a resident draws (sessions_job_run_resident): program's, with argv as its arguments, or its app's run typed
+// (run, an AppRun, in their place: the menu app of the app taking its case draws it); the folder it is for (nullptr
+// for none), its size and its rows. Borrowed.
+struct sessions_job_resident {
+    str program;
+    const str *argv;
+    size_t argc;
+    const struct lang_app_run *run;
+    const str *cwd;
+    uint32_t sx;
+    uint32_t sy;
+    const struct lang_row *rows;
+    size_t row_count;
+};
+// job_run_resident: a menu in a resident as a popup's job, no process, through the provider (resident.h): MenuStart
+// with the job's number, its size, its arguments or its run, the rows (copied) and its folder. False if there is no
+// provider or it opened none.
+bool sessions_job_run_resident(struct sessions_core *core, const struct sessions_job_resident *menu,
+                               const struct sessions_job_callbacks *cb, uint32_t *id);
 // What the popup was given (input taken, its menu number set here), to the resident's menu.
 void sessions_job_resident_input(struct sessions_core *core, uint32_t id, struct lang_menu_input *input);
 // What a resident's menu drew, for its popup (cb's draw).
