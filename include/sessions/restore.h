@@ -215,9 +215,13 @@ STATUS enum status sessions_set_carry(struct allocator *a, struct save_file *s, 
 void sessions_set_program_name(str path, struct buf *out);
 // ss_line_program: the program a command line starts: its first word, without quotes or path.
 void sessions_set_line_program(str line, struct buf *out);
-// What resumes an agent's session by its saved ID, typed: the app, then its words (Claude's through the
-// world's fzt-automate, Codex's as codex:<id> through codex), as a new program from a; nullptr for no ID.
+// What resumes an agent's session by its saved ID: Codex's (codex:<id>) through codex and the world's shell's
+// (shell:<id>), each the program and its words, as a new program from a; a Claude session's is a program with no words,
+// its pane's run sessions_set_resume_run's; nullptr for no ID.
 struct lang_program *sessions_set_resume_program(struct allocator *a, str id);
+// A Claude session's saved ID resumed in folder: claude-harness's window, typed (ClaudeHarnessWindow, its resume and
+// dir), as a new run from a; nullptr for no ID, Codex's or the shell's.
+struct lang_app_run *sessions_set_resume_run(struct allocator *a, str folder, str id);
 // ss_add_program: a pane's program in folder, as a new program from a: its agent resumed, else its
 // start command rerun (its app and words; ix.exe's token an older build wrote first is dropped), else
 // the shell. *rerun says whether it reruns a start command.

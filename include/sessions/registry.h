@@ -205,6 +205,12 @@ struct sessions_registry {
     // isn't open asks this before making it from what was saved, so a window of the world's comes back as the world
     // makes it. nullptr: this world has none.
     bool (*system_window)(struct sessions_core *core, str window, struct error *err);
+    // A pane a build before ran an app of ours in by its name and words (words[0] the app), which a session set it
+    // saved holds in place of a run: that app's run, read once from the words in folder by the app the world's table
+    // names (entry's), as a new run from a, which the pane is opened holding; nullptr when no app of ours makes one of
+    // them (an outsider's words stay words). nullptr: this world has no table.
+    struct lang_app_run *(*pane_carry)(struct sessions_core *core, struct allocator *a, const str *words, size_t count,
+                                       str folder);
     // What an app's World in process sends through the core's door (door.h): requests' handler,
     // on the loop, the envelope taken; nullptr frees each unanswered. A channel's envelope goes to
     // its kind's handler instead (channels).

@@ -108,10 +108,20 @@ static void argv_tail_is(const struct lang_program *p, size_t from, const char *
 
 TEST(agents_resume_by_their_ids) {
     struct allocator *a = alloc_heap();
+    // A Claude session's: claude-harness's window, typed, resuming it in its folder; no words.
     struct lang_program *p = sessions_set_resume_program(a, STR("abc"));
-    const char *const claude[] = {"fzt-automate", "resume-claude", "abc"};
-    argv_tail_is(p, 0, claude, 3);
+    CHECK_EQ(p->argv.len, 0);
     lang_free(a, &lang_program_desc, p);
+    struct lang_app_run *run = sessions_set_resume_run(a, STR("/w"), STR("abc"));
+    const struct lang_claude_harness_window *window = run != nullptr ? lang_app_run_get_claude_harness_window(run) : nullptr;
+    CHECK(window != nullptr);
+    if (window != nullptr) {
+        CHECK_STR_EQ(window->resume, STR("abc"));
+        CHECK_STR_EQ(window->dir, STR("/w"));
+    }
+    lang_free(a, &lang_app_run_desc, run);
+    CHECK(sessions_set_resume_run(a, STR("/w"), STR("codex:xyz")) == nullptr);
+    CHECK(sessions_set_resume_run(a, STR("/w"), STR("")) == nullptr);
     p = sessions_set_resume_program(a, STR("codex:xyz"));
     const char *const codex[] = {"--no-daemon", "resume", "xyz"};
     argv_tail_is(p, 1, codex, 3);

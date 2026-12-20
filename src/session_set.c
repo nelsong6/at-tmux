@@ -34,10 +34,12 @@
 //
 // What a pane comes back as is decided when it is saved. A pane with a Claude Code or Codex
 // session (the pane options @claude-session and @claude-cwd, or the @codex- pair) resumes it
-// (`ix fzt-automate resume-claude <id>`, `codex --no-daemon resume <id>`). The world's shell comes back
-// as it was, from the save its pane option @shell-session names (`shell --resume <id>`, ix/shell). A pane holding its
-// app's run typed (pane.h's run) saves that run (SESSIONS_SET_RUN) and starts it again. Any other pane started
-// with a command saves it and reruns it, unless set_pane_rerun says not to. A set holding the system session has the
+// (claude-harness's window, typed, resuming it: sessions_set_resume_run; `codex --no-daemon resume <id>`). The world's
+// shell comes back as it was, from the save its pane option @shell-session names (`shell --resume <id>`, ix/shell). A
+// pane holding its app's run typed (pane.h's run) saves that run (SESSIONS_SET_RUN) and starts it again. Any other pane
+// started with a command saves it and reruns it, unless set_pane_rerun says not to; one a build before saved running an
+// app of ours by its words comes back holding that app's run, read once from them (the registry's pane_carry). A set
+// holding the system session has the
 // world make it first, its windows the world's own (sessions_set_system_first). The rest are shells in
 // their folders, as is a pane whose program can't start (`tab new -R`), which
 // sessions_restore_set_start_failed reports.
@@ -558,8 +560,10 @@ static bool set_pane_rerun(const struct sessions_core *core, uint32_t pane) {
         return false;
     }
     if (p->run != nullptr) {
-        // Its app's run, typed: no agent's, brought back by itself.
-        return true;
+        // Its app's run, typed, brought back by itself; but a Claude window's with no session to resume only when it
+        // marked @session-set-rerun (on its repo list): its run can be the brief it was opened on.
+        return p->run->run_case != lang_app_run_is_claude_harness_window ||
+               sessions_options_get_item(core, place, STR("@session-set-rerun"), nullptr) != nullptr;
     }
     struct platform_buf_list line;
     platform_buf_list_init(&line, core->a);
@@ -1872,6 +1876,38 @@ STATUS static enum status set_do_pane(const struct sessions_core *core, const st
 
 static bool set_client_named(const struct sessions_core *core, str name, uint32_t *out);
 
+// What a step's pane is opened with: its program and run as saved, or, for a pane a build before saved running an app
+// of ours by its words, that app's run, read once from them (the registry's pane_carry), and its folder without the
+// words.
+struct set_opened {
+    const struct lang_program *program;
+    const struct lang_app_run *run;
+    struct lang_program folder;
+    struct lang_app_run *carried; // the run read from the words, owned; nullptr for none
+};
+
+static struct set_opened set_carry(struct sessions_core *core, const struct sessions_set_do *d) {
+    struct set_opened c = {.program = d->program, .run = d->run};
+    struct lang_app_run *(*carry)(struct sessions_core *, struct allocator *, const str *, size_t, str) =
+        core->registry->pane_carry;
+    if (d->run != nullptr || d->program == nullptr || d->program->argv.len == 0 || carry == nullptr) {
+        return c;
+    }
+    c.carried = carry(core, core->a, d->program->argv.items, d->program->argv.len, d->program->working_directory);
+    if (c.carried != nullptr) {
+        c.folder = *d->program;
+        c.folder.argv = (struct lang_strs){0};
+        c.program = &c.folder;
+        c.run = c.carried;
+    }
+    return c;
+}
+
+static void set_opened_drop(struct sessions_core *core, struct set_opened *c) {
+    lang_free(core->a, &lang_app_run_desc, c->carried);
+    c->carried = nullptr;
+}
+
 enum status sessions_set_do_run(struct sessions_core *core, const struct sessions_set_do *d, const uint32_t *client,
                                 struct error *err) {
     str session = buf_str(&d->session);
@@ -1897,19 +1933,22 @@ enum status sessions_set_do_run(struct sessions_core *core, const struct session
         return sessions_session_new(core, &how, &s, err);
     }
     case SESSIONS_SET_DO_TAB_OPEN: {
+        struct set_opened c = set_carry(core, d);
         struct sessions_tab_open_how how = {.session = s,
                                             .at = d->has_idx ? &d->idx : nullptr,
                                             .after = d->after,
                                             .before = d->before,
                                             .app = buf_str(&d->text),
-                                            .program = d->program,
-                                            .run = d->run,
+                                            .program = c.program,
+                                            .run = c.run,
                                             .options = &d->options,
                                             .detached = d->detached,
                                             .native = d->native,
                                             .keep_shell_on_failure = true,
                                             .client = client};
-        return sessions_tab_open(core, &how, &tab, nullptr, err);
+        enum status st = sessions_tab_open(core, &how, &tab, nullptr, err);
+        set_opened_drop(core, &c);
+        return st;
     }
     case SESSIONS_SET_DO_KEEP_FAILURE: {
         if (set_do_pane(core, d, s, &pane, err) != status_ok) {
@@ -1924,13 +1963,16 @@ enum status sessions_set_do_run(struct sessions_core *core, const struct session
         if (set_do_pane(core, d, s, &pane, err) != status_ok) {
             return status_failed;
         }
+        struct set_opened c = set_carry(core, d);
         struct sessions_pane_split_how how = {.client = client,
                                               .pane = pane,
-                                              .program = d->program,
-                                              .run = d->run,
+                                              .program = c.program,
+                                              .run = c.run,
                                               .native = d->native,
                                               .keep_shell_on_failure = true};
-        return sessions_pane_split_with(core, &how, nullptr, err);
+        enum status st = sessions_pane_split_with(core, &how, nullptr, err);
+        set_opened_drop(core, &c);
+        return st;
     }
     case SESSIONS_SET_DO_LAYOUT:
         if (set_do_tab(core, d, s, &tab, &idx, err) != status_ok) {
@@ -2030,10 +2072,18 @@ struct lang_program *sessions_set_resume_program(struct allocator *a, str id) {
         lang_strs_push(a, &p->argv, str_slice(id, 6, set_minus(id.len, 6)));
         return p;
     }
-    lang_strs_push(a, &p->argv, STR("fzt-automate"));
-    lang_strs_push(a, &p->argv, STR("resume-claude"));
-    lang_strs_push(a, &p->argv, id);
+    // A Claude session's: claude-harness's window, typed (sessions_set_resume_run), with no words.
     return p;
+}
+
+struct lang_app_run *sessions_set_resume_run(struct allocator *a, str folder, str id) {
+    if (id.len == 0 || str_starts_with(id, STR(SESSIONS_SET_SHELL_ID)) || str_starts_with(id, STR("codex:"))) {
+        return nullptr;
+    }
+    struct lang_claude_harness_window window = {.dir = folder, .resume = id};
+    struct lang_app_run run = {0};
+    lang_app_run_set_claude_harness_window(&run, &window);
+    return lang_copy(a, &lang_app_run_desc, &run);
 }
 
 struct lang_program *sessions_set_pane_program(struct allocator *a, str folder, str id, str start, bool *rerun) {
@@ -2179,6 +2229,13 @@ static bool set_pane_native(const struct platform_buf_list *f, size_t at) {
     return str_eq(set_at(f, set_plus(at, 4)), STR("1"));
 }
 
+// The run of the pane whose fields start at at, typed, as a new run from a: its Claude session resumed in
+// claude-harness's window, else its start command's run; nullptr for neither.
+static struct lang_app_run *set_pane_run_at(struct allocator *a, const struct platform_buf_list *f, size_t at) {
+    struct lang_app_run *run = sessions_set_resume_run(a, set_at(f, at), set_at(f, set_plus(at, 1)));
+    return run != nullptr ? run : sessions_set_pane_run(a, set_at(f, set_plus(at, 3)));
+}
+
 // A tab opened at where, its first pane's program from the fields of f at panes_at, its marks and effect as
 // options; app ("" none) an app with one place.
 static void set_tab_open(struct allocator *a, struct sessions_set_dos *out, struct set_where where,
@@ -2190,7 +2247,7 @@ static void set_tab_open(struct allocator *a, struct sessions_set_dos *out, stru
     sessions_set_tab_options(a, set_at(f, marks_at), set_at(f, effect_at), &d->options);
     d->program = sessions_set_pane_program(a, set_at(f, panes_at), set_at(f, set_plus(panes_at, 1)),
                                            set_at(f, set_plus(panes_at, 3)), rerun);
-    d->run = sessions_set_pane_run(a, set_at(f, set_plus(panes_at, 3)));
+    d->run = set_pane_run_at(a, f, panes_at);
     d->native = set_pane_native(f, panes_at);
 }
 
@@ -2205,7 +2262,7 @@ static void set_finish_tab(struct allocator *a, struct sessions_set_dos *out, st
         struct sessions_set_do *d = set_do_push(a, out, SESSIONS_SET_DO_PANE_SPLIT, where);
         d->program = sessions_set_pane_program(a, set_at(f, at), set_at(f, set_plus(at, 1)), set_at(f, set_plus(at, 3)),
                                                &rerun);
-        d->run = sessions_set_pane_run(a, set_at(f, set_plus(at, 3)));
+        d->run = set_pane_run_at(a, f, at);
         d->native = set_pane_native(f, at);
     }
     struct sessions_set_do *d = set_do_push(a, out, SESSIONS_SET_DO_LAYOUT, where);

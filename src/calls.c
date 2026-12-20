@@ -800,6 +800,7 @@ static void split_work(struct sessions_core *core, void *data) {
     struct sessions_pane_split_how how = {.pane = at.pane,
                                           .right = c->how->right,
                                           .program = c->how->program,
+                                          .run = c->how->run,
                                           .native = c->how->native,
                                           .keep_shell_on_failure = c->how->keep_shell_on_failure,
                                           .has_size = c->how->has_size,

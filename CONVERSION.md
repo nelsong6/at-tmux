@@ -117,8 +117,9 @@ integrator changes it on `ord-45-rust`.
   built-in bindings (`default_bindings`, S5 binds them as defaults at start). E1 fills both.
 - `sound play` holds a sound back while the server user option `@agent-sounds-muted` is set
   (S7c): toggle-agent-sounds' replacement for aliasing play-sound to `sound play -s muted`.
-- S10 builds the agent resume commands in code (fzt-automate resume-claude <id>; codex
-  --no-daemon resume <id>), as reload-app does; `@session-set-resume` and its codex twin go.
+- S10 builds the agent resumes in code (claude-harness's window, typed, resuming <id> in the pane's
+  folder, SES-1020; codex --no-daemon resume <id>), as reload-app does; `@session-set-resume` and its codex
+  twin go.
 - The Rust command role reaches a running server only through the language: `ordos move` is a
   typed OrdosMove request, which the live C requests piece serves (R5 proves it).
 - On Windows an attached client's terminal bytes ride its own connection (types 400/401); no

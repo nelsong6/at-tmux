@@ -102,11 +102,13 @@ STATUS enum status sessions_call_session_new(struct sessions_door_line *line, co
                                              struct sessions_call_error *err);
 // A pane split off the pane target names (below, or right), running program (nullptr: the default), natively (its
 // program draws cells) or on a terminal, with the shell in its place when it can't start if keep_shell_on_failure;
-// its pane into *made (nullptr: not wanted).
+// its pane into *made (nullptr: not wanted). run: its app's run, typed (an AppRun), in place of program's words, which
+// the pane holds from then on (nullptr: none; borrowed for the call).
 struct sessions_call_split {
     const struct lang_target *target;
     bool right;
     const struct lang_program *program;
+    const struct lang_app_run *run;
     bool native;
     bool keep_shell_on_failure;
     // cells wide (or high) when has_size, else half; detached: the pane split off stays the active one.
