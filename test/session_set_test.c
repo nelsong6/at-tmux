@@ -128,6 +128,17 @@ TEST(agents_resume_by_their_ids) {
     CHECK(str_starts_with(p->argv.items[0], STR("codex")));
     lang_free(a, &lang_program_desc, p);
     CHECK(sessions_set_resume_program(a, STR("")) == nullptr);
+    // The world's shell's: the shell, typed, taking up its save (ShellResume); no words.
+    p = sessions_set_resume_program(a, STR(SESSIONS_SET_SHELL_ID "s1"));
+    CHECK(p != nullptr && p->argv.len == 0);
+    lang_free(a, &lang_program_desc, p);
+    run = sessions_set_resume_run(a, STR("/w"), STR(SESSIONS_SET_SHELL_ID "s1"));
+    const struct lang_shell_resume *shell = run != nullptr ? lang_app_run_get_shell_resume(run) : nullptr;
+    CHECK(shell != nullptr);
+    if (shell != nullptr) {
+        CHECK_STR_EQ(shell->id, STR("s1"));
+    }
+    lang_free(a, &lang_app_run_desc, run);
 
     bool rerun = true;
     p = sessions_set_pane_program(a, STR("/w"), STR("abc"), STR("ignored"), &rerun);

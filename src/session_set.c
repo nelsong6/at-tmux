@@ -35,7 +35,7 @@
 // What a pane comes back as is decided when it is saved. A pane with a Claude Code or Codex
 // session (the pane options @claude-session and @claude-cwd, or the @codex- pair) resumes it
 // (claude-harness's window, typed, resuming it: sessions_set_resume_run; `codex --no-daemon resume <id>`). The world's
-// shell comes back as it was, from the save its pane option @shell-session names (`shell --resume <id>`, ix/shell). A
+// shell comes back as it was, from the save its pane option @shell-session names (ShellResume, typed; ix/shell). A
 // pane holding its app's run typed (pane.h's run) saves that run (SESSIONS_SET_RUN) and starts it again. Any other pane
 // started with a command saves it and reruns it, unless set_pane_rerun says not to; one a build before saved running an
 // app of ours by its words comes back holding that app's run, read once from them (the registry's pane_carry). A set
@@ -561,11 +561,12 @@ static bool set_pane_rerun(const struct sessions_core *core, uint32_t pane) {
     }
     if (p->run != nullptr) {
         // Its app's run, typed, brought back by itself; but never a song view's (guitar-tabs': its token was its
-        // songbook's, which is gone), and an agent's start (a Claude window's with no session to resume, or one of
+        // songbook's, which is gone) or fzt's --pane split's (FztPane: its folder and its asker are gone), and an agent's
+        // start (a Claude window's with no session to resume, or one of
         // fzt-automate's that starts an agent) only when it marked @session-set-rerun (on its repo list): its run can
         // be the brief it was opened on, or start one again.
         enum lang_app_run_run_case c = p->run->run_case;
-        if (c == lang_app_run_is_guitar_tabs_view) {
+        if (c == lang_app_run_is_guitar_tabs_view || c == lang_app_run_is_fzt_pane) {
             return false;
         }
         bool agent_start = c == lang_app_run_is_claude_harness_window || c == lang_app_run_is_fzt_automate_launch_claude ||
@@ -2063,10 +2064,7 @@ struct lang_program *sessions_set_resume_program(struct allocator *a, str id) {
     }
     struct lang_program *p = lang_new(a, &lang_program_desc);
     if (str_starts_with(id, STR(SESSIONS_SET_SHELL_ID))) {
-        size_t tag = STR(SESSIONS_SET_SHELL_ID).len;
-        lang_strs_push(a, &p->argv, STR("shell"));
-        lang_strs_push(a, &p->argv, STR("--resume"));
-        lang_strs_push(a, &p->argv, str_slice(id, tag, set_minus(id.len, tag)));
+        // The world's shell, typed, taking up its save (sessions_set_resume_run): no words.
         return p;
     }
     if (str_starts_with(id, STR("codex:"))) {
@@ -2085,8 +2083,15 @@ struct lang_program *sessions_set_resume_program(struct allocator *a, str id) {
 }
 
 struct lang_app_run *sessions_set_resume_run(struct allocator *a, str folder, str id) {
-    if (id.len == 0 || str_starts_with(id, STR(SESSIONS_SET_SHELL_ID)) || str_starts_with(id, STR("codex:"))) {
+    if (id.len == 0 || str_starts_with(id, STR("codex:"))) {
         return nullptr;
+    }
+    if (str_starts_with(id, STR(SESSIONS_SET_SHELL_ID))) {
+        size_t tag = STR(SESSIONS_SET_SHELL_ID).len;
+        struct lang_shell_resume resume = {.id = str_slice(id, tag, set_minus(id.len, tag))};
+        struct lang_app_run shell = {0};
+        lang_app_run_set_shell_resume(&shell, &resume);
+        return lang_copy(a, &lang_app_run_desc, &shell);
     }
     struct lang_claude_harness_window window = {.dir = folder, .resume = id};
     struct lang_app_run run = {0};
