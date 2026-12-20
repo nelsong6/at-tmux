@@ -33,10 +33,8 @@ struct copy_cmd_state {
 typedef enum sessions_copy_outcome copy_cmd_fn(struct sessions_copy_mode *c, struct sessions_core *core,
                                                const struct copy_cmd_state *cs);
 
-// A command's arguments: its flags (each byte of flags, nflags of them; nothing gives any today) and its arguments.
+// A command's arguments. No command takes a flag: -C, -P, -o and -e came only from send-keys -X, which is gone.
 struct sessions_copy_args {
-    char flags[8];
-    size_t nflags;
     const str *args;
     size_t nargs;
 };
@@ -50,15 +48,6 @@ struct sessions_copy_command {
     bool search;
     copy_cmd_fn *f;
 };
-
-static bool copy_cmd_has(const struct copy_cmd_state *cs, char flag) {
-    for (size_t i = 0; i < cs->args->nflags; i++) {
-        if (cs->args->flags[i] == flag) {
-            return true;
-        }
-    }
-    return false;
-}
 
 // The command's nth argument, false for none.
 static bool copy_cmd_arg(const struct copy_cmd_state *cs, size_t n, str *out) {
@@ -174,10 +163,8 @@ static enum sessions_copy_outcome copy_cmd_copy_and_restore(struct sessions_copy
                                                             uint32_t ocx, uint32_t ocy, uint32_t ooy) {
     str prefix;
     bool has_prefix = copy_cmd_prefix(cs, pipe, &prefix);
-    bool set_paste = !copy_cmd_has(cs, 'P');
-    bool set_clip = !copy_cmd_has(cs, 'C');
     if (cs->session != nullptr) {
-        sessions_copy_copy_selection(c, core, has_prefix ? &prefix : nullptr, set_paste, set_clip);
+        sessions_copy_copy_selection(c, core, has_prefix ? &prefix : nullptr);
         if (cancel) {
             return SESSIONS_COPY_CANCEL;
         }
@@ -273,8 +260,7 @@ static enum sessions_copy_outcome copy_cmd_copy_selection_no_clear(struct sessio
     str prefix;
     bool has_prefix = copy_cmd_arg(cs, 0, &prefix);
     if (cs->session != nullptr) {
-        sessions_copy_copy_selection(c, core, has_prefix ? &prefix : nullptr, !copy_cmd_has(cs, 'P'),
-                                     !copy_cmd_has(cs, 'C'));
+        sessions_copy_copy_selection(c, core, has_prefix ? &prefix : nullptr);
     }
     return SESSIONS_COPY_NOTHING;
 }
@@ -300,8 +286,7 @@ static enum sessions_copy_outcome copy_cmd_copy_pipe_no_clear(struct sessions_co
     str prefix;
     bool has_prefix = copy_cmd_arg(cs, 1, &prefix);
     // tmux's copy-pipe got the selection even with no session, and copied it.
-    sessions_copy_copy_selection(c, core, has_prefix ? &prefix : nullptr, !copy_cmd_has(cs, 'P'),
-                                 !copy_cmd_has(cs, 'C'));
+    sessions_copy_copy_selection(c, core, has_prefix ? &prefix : nullptr);
     return SESSIONS_COPY_NOTHING;
 }
 
@@ -441,7 +426,6 @@ static enum sessions_copy_outcome copy_cmd_scroll_top(struct sessions_copy_mode 
 
 static enum sessions_copy_outcome copy_cmd_scroll_to_mouse(struct sessions_copy_mode *c, struct sessions_core *core,
                                                            const struct copy_cmd_state *cs) {
-    bool scroll_exit = copy_cmd_has(cs, 'e');
     if (cs->client == nullptr || cs->mouse == nullptr) {
         return SESSIONS_COPY_NOTHING;
     }
@@ -451,7 +435,7 @@ static enum sessions_copy_outcome copy_cmd_scroll_to_mouse(struct sessions_copy_
     if (p != nullptr) {
         sessions_tab_set_active_pane(core, p->tab, c->pane, false);
     }
-    if (sessions_copy_scroll1(c, core, mpos, cs->mouse->y, scroll_exit)) {
+    if (sessions_copy_scroll1(c, core, mpos, cs->mouse->y, false)) {
         return SESSIONS_COPY_CANCEL;
     }
     return SESSIONS_COPY_NOTHING;
@@ -704,14 +688,16 @@ static enum sessions_copy_outcome copy_cmd_jump_to_mark(struct sessions_copy_mod
 static enum sessions_copy_outcome copy_cmd_next_prompt(struct sessions_copy_mode *c, struct sessions_core *core,
                                                        const struct copy_cmd_state *cs) {
     (void)core;
-    sessions_copy_cursor_prompt(c, true, copy_cmd_has(cs, 'o'));
+    (void)cs;
+    sessions_copy_cursor_prompt(c, true);
     return SESSIONS_COPY_NOTHING;
 }
 
 static enum sessions_copy_outcome copy_cmd_previous_prompt(struct sessions_copy_mode *c, struct sessions_core *core,
                                                            const struct copy_cmd_state *cs) {
     (void)core;
-    sessions_copy_cursor_prompt(c, false, copy_cmd_has(cs, 'o'));
+    (void)cs;
+    sessions_copy_cursor_prompt(c, false);
     return SESSIONS_COPY_NOTHING;
 }
 

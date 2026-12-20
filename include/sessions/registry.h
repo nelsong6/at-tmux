@@ -155,7 +155,7 @@ struct sessions_app_starter {
     // never asked.
     void (*stop)(struct sessions_core *core, void *ctx, uint64_t instance);
     // What an app's call asks of the app table (calls.h; kb ix-is-functions-commands-only-in-the-shell), each nullptr
-    // where the world has no table. An app started by name, not in a pane (role start's work), as
+    // where the world has no table. An app started by a call, not in a pane, as
     // sessions_call_app_start says; failed with why.
     STATUS enum status (*start)(struct sessions_core *core, void *ctx, const struct sessions_call_app_start *how,
                                 uint64_t *instance, struct error *err);

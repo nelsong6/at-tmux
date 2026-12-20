@@ -400,7 +400,7 @@ void sessions_copy_next_word_end_pos(const struct sessions_copy_mode *c, str sep
 void sessions_copy_cursor_next_word_end(struct sessions_copy_mode *c, str separators, bool no_reset);
 void sessions_copy_previous_word_pos(const struct sessions_copy_mode *c, str separators, uint32_t *px, uint32_t *py);
 void sessions_copy_cursor_previous_word(struct sessions_copy_mode *c, str separators, bool already);
-void sessions_copy_cursor_prompt(struct sessions_copy_mode *c, bool down, bool start_output);
+void sessions_copy_cursor_prompt(struct sessions_copy_mode *c, bool down);
 void sessions_copy_scroll_up(struct sessions_copy_mode *c, uint32_t ny);
 void sessions_copy_scroll_down(struct sessions_copy_mode *c, uint32_t ny);
 void sessions_copy_rectangle_set(struct sessions_copy_mode *c, bool rectflag);
@@ -414,8 +414,7 @@ void sessions_copy_clear_selection(struct sessions_copy_mode *c);
 // The selected text, or with none the search match at the cursor, appended to out
 // (window_copy_get_selection); false for none.
 bool sessions_copy_get_selection(const struct sessions_copy_mode *c, struct buf *out);
-void sessions_copy_copy_selection(const struct sessions_copy_mode *c, struct sessions_core *core, const str *prefix,
-                                  bool set_paste, bool set_clip);
+void sessions_copy_copy_selection(const struct sessions_copy_mode *c, struct sessions_core *core, const str *prefix);
 void sessions_copy_append_selection(const struct sessions_copy_mode *c, struct sessions_core *core);
 
 // Searching (window-copy.c's search functions).
@@ -464,7 +463,7 @@ void sessions_copy_start_drag_here(struct sessions_copy_mode *c, struct sessions
 void sessions_copy_redraw_selection(struct sessions_copy_mode *c, uint32_t old_y);
 // data kept as a paste buffer and given to the clipboard (window_copy_copy_buffer).
 void sessions_copy_copy_buffer(const struct sessions_copy_mode *c, struct sessions_core *core, const str *prefix,
-                               str data, bool set_paste, bool set_clip);
+                               str data);
 // Cells first to last of line py as text, appended to out (window_copy_stringify).
 void sessions_copy_stringify(const struct vt_grid *gd, uint32_t py, uint32_t first, uint32_t last,
                              struct buf *out);

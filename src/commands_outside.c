@@ -323,7 +323,9 @@ enum status sessions_outside_open(str target, const str *args, size_t count, str
         return status_failed;
     }
     if (!sessions_outside_is_link(target) && outside_is_world(target, dir)) {
-        error_set(err, "%.*s is the world's own file: a role is started with role start -R, never handed outside",
+        error_set(err,
+                  "%.*s is the world's own file: an app of the world is typed by its name in ix's shell, never handed "
+                  "outside",
                   (int)target.len, target.ptr);
         return status_failed;
     }

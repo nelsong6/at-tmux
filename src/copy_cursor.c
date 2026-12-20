@@ -550,10 +550,10 @@ void sessions_copy_cursor_previous_word(struct sessions_copy_mode *c, str separa
     copy_reader_up(c, &gr);
 }
 
-void sessions_copy_cursor_prompt(struct sessions_copy_mode *c, bool down, bool start_output) {
+void sessions_copy_cursor_prompt(struct sessions_copy_mode *c, bool down) {
     const struct vt_grid *gd = &c->backing.grid;
     uint32_t line = gd->hsize - c->oy + c->cy;
-    int32_t flag = start_output ? VT_GRID_LINE_START_OUTPUT : VT_GRID_LINE_START_PROMPT;
+    int32_t flag = VT_GRID_LINE_START_PROMPT;
     uint32_t end_line = down ? gd->hsize + gd->sy - 1 : 0;
     for (;;) {
         if (line == end_line) {

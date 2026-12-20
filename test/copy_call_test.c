@@ -96,6 +96,31 @@ TEST(an_answer_is_the_commands_one_argument) {
     sessions_core_drop(core);
 }
 
+// The prompt keys go to a line its shell marked as a prompt's start (OSC 133;A), never to one marked as output's
+// (133;C): no caller asks for output's since send-keys -X went. Copying keeps the text as a paste buffer.
+TEST(the_prompt_keys_go_to_prompts_and_a_copy_is_kept) {
+    struct sessions_core *core = world_core();
+    uint32_t s = world_session(core, 1, "main", 0);
+    world_tab(core, s, 0, 1, "pond", 1, 1);
+    sessions_core_pane(core, 1)->input = sessions_input_parser_new(core, 1);
+    sessions_input_parse(core, 1,
+                         STR("\x1b]133;A\x07$ one\r\n\x1b]133;C\x07out one\r\n\x1b]133;A\x07$ two\r\n\x1b]133;C\x07out two"));
+    CHECK(sessions_pane_copy_mode_enter(core, 1, 1, false, false));
+    EXPECT_EQ(mode(core)->cy, 3U);
+    CHECK(call(core, &s, &sessions_copy_cmd_previous_prompt, nullptr, 0, 0));
+    EXPECT_EQ(mode(core)->cy, 2U);
+    CHECK(call(core, &s, &sessions_copy_cmd_previous_prompt, nullptr, 0, 0));
+    EXPECT_EQ(mode(core)->cy, 0U);
+    CHECK(call(core, &s, &sessions_copy_cmd_next_prompt, nullptr, 0, 0));
+    EXPECT_EQ(mode(core)->cy, 2U);
+    CHECK(call(core, &s, &sessions_copy_cmd_select_line, nullptr, 0, 0));
+    CHECK(call(core, &s, &sessions_copy_cmd_copy_selection, nullptr, 0, 0));
+    const struct sessions_paste_buffer *pb = sessions_paste_top(core->buffers);
+    CHECK(pb != nullptr);
+    EXPECT_STR_EQ(buf_str(&pb->data), STR("$ two"));
+    sessions_core_drop(core);
+}
+
 // Every command, each called with no arguments in a fresh copy mode: none faults, and each is called.
 TEST(every_command_can_be_called) {
     static const struct sessions_copy_command *const all[] = {

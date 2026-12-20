@@ -329,21 +329,18 @@ static void copy_set_clipboard(const struct sessions_copy_mode *c, struct sessio
 // Puts copied text in a new paste buffer and, with set-clipboard on, the terminals' clipboards
 // (window_copy_copy_buffer).
 void sessions_copy_copy_buffer(const struct sessions_copy_mode *c, struct sessions_core *core, const str *prefix,
-                               str data, bool set_paste, bool set_clip) {
-    if (set_clip && sessions_opts_server_number(core, STR("set-clipboard")) != 0) {
+                               str data) {
+    if (sessions_opts_server_number(core, STR("set-clipboard")) != 0) {
         copy_set_clipboard(c, core, data);
     }
-    if (set_paste) {
-        sessions_paste_add(core, prefix, data);
-    }
+    sessions_paste_add(core, prefix, data);
 }
 
-void sessions_copy_copy_selection(const struct sessions_copy_mode *c, struct sessions_core *core, const str *prefix,
-                                  bool set_paste, bool set_clip) {
+void sessions_copy_copy_selection(const struct sessions_copy_mode *c, struct sessions_core *core, const str *prefix) {
     struct buf b;
     buf_init(&b, c->a);
     if (sessions_copy_get_selection(c, &b)) {
-        sessions_copy_copy_buffer(c, core, prefix, buf_str(&b), set_paste, set_clip);
+        sessions_copy_copy_buffer(c, core, prefix, buf_str(&b));
     }
     buf_drop(&b);
 }
