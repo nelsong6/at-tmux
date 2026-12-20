@@ -1536,17 +1536,16 @@ static void set_schedule(struct sessions_core *core, uint64_t after_ms) {
     set_arm(core, SESSIONS_TIMER_SET_FLUSH, after_ms);
 }
 
-// A client attached to a session and not a control client.
+// A client attached to a session.
 static bool set_client_shows_session(const struct sessions_client *c) {
-    return c->has_session && (c->flags & SESSIONS_CLIENT_CONTROL) == 0;
+    return c->has_session;
 }
 
-// A client that can show a menu: it has a session, shows no overlay, and isn't a control client,
-// dead, exiting or suspended.
+// A client that can show a menu: it has a session, shows no overlay, and isn't dead, exiting or
+// suspended.
 static bool set_client_can_show(const struct sessions_client *c) {
     return c->has_session && c->overlay == nullptr &&
-           (c->flags & (SESSIONS_CLIENT_CONTROL | SESSIONS_CLIENT_DEAD | SESSIONS_CLIENT_EXIT |
-                        SESSIONS_CLIENT_SUSPENDED)) == 0;
+           (c->flags & (SESSIONS_CLIENT_DEAD | SESSIONS_CLIENT_EXIT | SESSIONS_CLIENT_SUSPENDED)) == 0;
 }
 
 static void set_offer_soon(struct sessions_core *core);

@@ -255,7 +255,7 @@ void sessions_status_update_cache(struct sessions_core *core, uint32_t session) 
 
 int32_t sessions_status_at_line(const struct sessions_core *core, uint32_t client) {
     const struct sessions_client *c = sessions_core_client(core, client);
-    if (c == nullptr || (c->flags & (SESSIONS_CLIENT_STATUSOFF | SESSIONS_CLIENT_CONTROL)) != 0) {
+    if (c == nullptr || (c->flags & SESSIONS_CLIENT_STATUSOFF) != 0) {
         return -1;
     }
     const struct sessions_session *s = c->has_session ? sessions_core_session(core, c->session) : nullptr;
@@ -268,7 +268,7 @@ int32_t sessions_status_at_line(const struct sessions_core *core, uint32_t clien
 
 uint32_t sessions_status_line_size(const struct sessions_core *core, uint32_t client) {
     const struct sessions_client *c = sessions_core_client(core, client);
-    if (c == nullptr || (c->flags & (SESSIONS_CLIENT_STATUSOFF | SESSIONS_CLIENT_CONTROL)) != 0) {
+    if (c == nullptr || (c->flags & SESSIONS_CLIENT_STATUSOFF) != 0) {
         return 0;
     }
     const struct sessions_session *s = c->has_session ? sessions_core_session(core, c->session) : nullptr;

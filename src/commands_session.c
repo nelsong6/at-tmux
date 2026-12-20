@@ -1298,7 +1298,7 @@ static bool session_cmd_tab_seen_by(const struct sessions_core *core, const stru
     if (s == nullptr || !sessions_session_current_tab(s, t)) {
         return false;
     }
-    if ((c->flags & (SESSIONS_CLIENT_SUSPENDED | SESSIONS_CLIENT_EXIT | SESSIONS_CLIENT_CONTROL)) != 0) {
+    if ((c->flags & (SESSIONS_CLIENT_SUSPENDED | SESSIONS_CLIENT_EXIT)) != 0) {
         return false;
     }
     return (c->flags & SESSIONS_CLIENT_FOCUSED) != 0;

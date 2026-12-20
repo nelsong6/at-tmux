@@ -388,9 +388,10 @@ static void input_pane_set_last_theme(void *self, enum vt_theme theme) {
     input_pane_target_wp(self)->last_theme = theme;
 }
 
+// vt asks for a control client's colour first; control mode is gone, so there is none.
 static int32_t input_pane_fg_control_client(void *self) {
-    struct input_pane_target *pt = self;
-    return sessions_pane_get_fg_control_client(pt->pw.core, pt->pw.pane);
+    (void)self;
+    return -1;
 }
 
 static int32_t input_pane_default_fg(void *self) {

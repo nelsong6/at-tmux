@@ -28,7 +28,9 @@ struct sessions_start_options;
 // stays so a move between builds before and after it arrives, until the move stops carrying it.
 #define SESSIONS_PROTOCOL_VERSION 8u
 
-// A client's flags (CLIENT_*).
+// A client's flags (CLIENT_*). Control mode's went with it (SES-1020): 0x2000 (-C), 0x4000 (-CC),
+// 0x4000000 (no-output), 0x100000000 (pause-after) and 0x200000000 (wait-exit) are reserved, never
+// given another meaning, so an older build's client record reads as it was written.
 #define SESSIONS_CLIENT_TERMINAL 0x1ull
 #define SESSIONS_CLIENT_LOGIN 0x2ull
 #define SESSIONS_CLIENT_EXIT 0x4ull
@@ -42,8 +44,6 @@ struct sessions_start_options;
 #define SESSIONS_CLIENT_REDRAWBORDERS 0x400ull
 #define SESSIONS_CLIENT_READONLY 0x800ull
 #define SESSIONS_CLIENT_NOSTARTSERVER 0x1000ull
-#define SESSIONS_CLIENT_CONTROL 0x2000ull
-#define SESSIONS_CLIENT_CONTROLCONTROL 0x4000ull
 #define SESSIONS_CLIENT_FOCUSED 0x8000ull
 #define SESSIONS_CLIENT_UTF8 0x10000ull
 #define SESSIONS_CLIENT_IGNORESIZE 0x20000ull
@@ -55,14 +55,11 @@ struct sessions_start_options;
 #define SESSIONS_CLIENT_STATUSOFF 0x800000ull
 #define SESSIONS_CLIENT_REDRAWSTATUSALWAYS 0x1000000ull
 #define SESSIONS_CLIENT_REDRAWOVERLAY 0x2000000ull
-#define SESSIONS_CLIENT_CONTROL_NOOUTPUT 0x4000000ull
 #define SESSIONS_CLIENT_DEFAULTSOCKET 0x8000000ull
 #define SESSIONS_CLIENT_STARTSERVER 0x10000000ull
 #define SESSIONS_CLIENT_REDRAWPANES 0x20000000ull
 #define SESSIONS_CLIENT_NOFORK 0x40000000ull
 #define SESSIONS_CLIENT_ACTIVEPANE 0x80000000ull
-#define SESSIONS_CLIENT_CONTROL_PAUSEAFTER 0x100000000ull
-#define SESSIONS_CLIENT_CONTROL_WAITEXIT 0x200000000ull
 #define SESSIONS_CLIENT_WINDOWSIZECHANGED 0x400000000ull
 #define SESSIONS_CLIENT_BRACKETPASTING 0x1000000000ull
 #define SESSIONS_CLIENT_ASSUMEPASTING 0x2000000000ull
@@ -208,9 +205,8 @@ void sessions_server_tidy(struct sessions_core *core);
 
 // --- Clients (server-client.c, chunk 10) ---------------------------------------------------------
 
-// Prints to a client (server_client_print): a command client's stdout, a control client's stream,
-// or for an attached client the message log; parse text is shown as lines, else made visible. client
-// nullptr for none.
+// Prints to a client (server_client_print): for an attached client the message log; parse text is
+// shown as lines, else made visible. client nullptr for none.
 void sessions_client_print(struct sessions_core *core, const uint32_t *client, bool parse, str text);
 // Text made visible as server_client_print shows it unparsed (utf8_stravisx with VIS_OCTAL,
 // VIS_CSTYLE and VIS_NOSLASH, and as the Rust did, VIS_TAB and VIS_NL): UTF-8 kept, a backslash

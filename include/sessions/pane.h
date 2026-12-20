@@ -157,8 +157,6 @@ struct sessions_pane {
     // The row of this pane its program asked the terminal's spare pixels to go above (at-protocol
     // spare-space, ATT-37), UINT32_MAX for none.
     uint32_t at_spare_row;
-    int32_t control_bg;
-    int32_t control_fg;
     // pipe-pane's job, given what the program writes.
     uint32_t pipe;
     // How its program ended, once it has (valid with PANE_STATUSREADY).
@@ -265,12 +263,10 @@ enum sessions_pane_mode : uint8_t {
 enum sessions_pane_mode sessions_pane_mode(const struct sessions_core *core, uint32_t pane);
 // Never on the alternate screen; always, or while in a mode.
 bool sessions_pane_show_scrollbar(const struct sessions_core *core, uint32_t pane, int64_t sb_option);
-// A control client's, else its style's, else an attached client's.
+// Its style's, else an attached client's.
 int32_t sessions_pane_get_bg(const struct sessions_core *core, uint32_t pane);
 int32_t sessions_pane_get_bg_client(const struct sessions_core *core, uint32_t pane);
-int32_t sessions_pane_get_bg_control_client(const struct sessions_core *core, uint32_t pane);
 int32_t sessions_pane_get_fg(const struct sessions_core *core, uint32_t pane);
-int32_t sessions_pane_get_fg_control_client(const struct sessions_core *core, uint32_t pane);
 // From its background if that isn't the default, else the clients' if they agree; pane nullptr is
 // none.
 enum vt_theme sessions_pane_get_theme(const struct sessions_core *core, const uint32_t *pane);

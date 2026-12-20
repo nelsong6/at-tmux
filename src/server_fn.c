@@ -179,8 +179,7 @@ void sessions_server_lock_session(struct sessions_core *core, uint32_t session) 
 
 void sessions_server_lock_client(struct sessions_core *core, uint32_t client) {
     struct sessions_client *c = sessions_core_client(core, client);
-    if (c == nullptr || (c->flags & (SESSIONS_CLIENT_CONTROL | SESSIONS_CLIENT_SUSPENDED)) != 0 ||
-        !c->has_session) {
+    if (c == nullptr || (c->flags & SESSIONS_CLIENT_SUSPENDED) != 0 || !c->has_session) {
         return;
     }
     uint32_t s = c->session;

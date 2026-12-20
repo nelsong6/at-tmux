@@ -14,6 +14,8 @@
 #include "sessions/server.h"
 #include "sessions/tty.h"
 
+#include "base/codec.h"
+
 #include <platform/ipc.h>
 #include <platform/reactor.h>
 
@@ -246,6 +248,41 @@ TEST(a_control_clients_record_is_refused) {
     sessions_client_record_drop(&rec);
     buf_drop(&w);
 }
+
+#ifdef _WIN32
+// record()'s client as ix/sessions 64445b84 (main before control mode went, SES-1020) wrote it on Windows,
+// its flags UTF8 and CELLS with control mode's five bits (0x2000, 0x4000, 0x4000000, 0x100000000,
+// 0x200000000): it reads, every bit kept where it was, and is written again byte for byte.
+TEST(a_record_from_before_control_mode_went_reads) {
+    static const char before[] =
+        "030000000102030100000001000000040060010403010000921000000e000000787465726d2d323536636f6c6f7255000000ffffffff"
+        "020000000200000054630000000003000000434f4e04000000433a2f78250000000200000004000000474f4e45ffffffff000000000400"
+        "00005445524d010000007800000000090000000000000000000000000000000000000000000000000000000000000078000000280000"
+        "000a000000140000000200000003000000ffffffff000000000000000000000000111010000c000000";
+    struct buf bytes;
+    buf_init(&bytes, alloc_heap());
+    CHECK(hex_decode(&bytes, STR(before)));
+    CHECK_EQ(bytes.len, 204);
+    struct sessions_client_record back;
+    sessions_client_record_init(&back, alloc_heap());
+    struct vt_wire_reader r = reader_of(&bytes);
+    EXPECT(sessions_client_record_read(&r, &back));
+    EXPECT_EQ(vt_wire_left(&r), 0);
+    EXPECT_EQ(back.flags, SESSIONS_CLIENT_UTF8 | SESSIONS_CLIENT_CELLS | 0x2000ull | 0x4000ull | 0x4000000ull |
+                              0x100000000ull | 0x200000000ull);
+    EXPECT_EQ(back.pid, 4242);
+    EXPECT_EQ(back.session, 3);
+    EXPECT_EQ(back.bg, 0x101010);
+    EXPECT_EQ(back.id, 12);
+    struct buf again;
+    buf_init(&again, alloc_heap());
+    sessions_client_record_write(&back, &again);
+    EXPECT_BYTES_EQ(again.ptr, again.len, bytes.ptr, bytes.len);
+    buf_drop(&again);
+    sessions_client_record_drop(&back);
+    buf_drop(&bytes);
+}
+#endif
 
 TEST(an_old_side_panel_is_read_past) {
     struct buf w;

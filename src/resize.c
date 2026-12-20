@@ -66,9 +66,8 @@ static const struct sessions_core_client_entry *resize_client_at(const struct se
     return vt_map_at(&core->clients, i);
 }
 
-// ignore_client_size: a client whose size counts for nothing: no session, a size-less kind,
-// ignore-size while another doesn't, or a control client that hasn't set
-// one.
+// ignore_client_size: a client whose size counts for nothing: no session, a size-less kind, or
+// ignore-size while another doesn't.
 static bool resize_ignore_client_size(const struct sessions_core *core, const struct sessions_client *c) {
     uint32_t s;
     if (!sessions_client_session(c, &s)) {
@@ -93,8 +92,7 @@ static bool resize_ignore_client_size(const struct sessions_core *core, const st
             }
         }
     }
-    return (flags & SESSIONS_CLIENT_CONTROL) != 0 && (flags & SESSIONS_CLIENT_SIZECHANGED) == 0 &&
-           (flags & SESSIONS_CLIENT_WINDOWSIZECHANGED) == 0;
+    return false;
 }
 
 // Whether the client's session shows the tab.
@@ -280,12 +278,7 @@ void sessions_resize_default_window_size(const struct sessions_core *core, const
         sy = tsy - sessions_status_line_size(core, *client);
         sessions_log_debug("default_window_size: using %ux%u from ClientId(%u)", sx, sy, *client);
     } else {
-        // The creating client counts only if it isn't a control client.
-        const uint32_t *c = client;
-        if (cp != nullptr && (sessions_client_flags(cp) & SESSIONS_CLIENT_CONTROL) != 0) {
-            c = nullptr;
-        }
-        struct resize_calc calc = resize_calculate_size(core, kind, false, c, &session, tab, resize_default_skip);
+        struct resize_calc calc = resize_calculate_size(core, kind, false, client, &session, tab, resize_default_skip);
         sx = calc.sx;
         sy = calc.sy;
         xpixel = calc.xpixel;
@@ -473,7 +466,7 @@ void sessions_resize_recalculate_sizes_now(struct sessions_core *core, bool now)
         uint32_t tx;
         uint32_t ty;
         sessions_client_tty_size(e->client, &tsx, &tsy, &tx, &ty);
-        bool off = tsy <= statuslines || (sessions_client_flags(e->client) & SESSIONS_CLIENT_CONTROL) != 0;
+        bool off = tsy <= statuslines;
         sessions_client_set_status_off(e->client, off);
     }
     size_t ntabs = vt_map_count(&core->tabs);

@@ -558,7 +558,7 @@ static void pane_cmd_select_redraw(struct sessions_core *core, uint32_t t) {
     for (size_t i = 0; i < clients.len; i++) {
         uint32_t c = clients.items[i];
         struct sessions_client *cl = sessions_core_client(core, c);
-        if (cl == nullptr || !cl->has_session || (cl->flags & SESSIONS_CLIENT_CONTROL) != 0) {
+        if (cl == nullptr || !cl->has_session) {
             continue;
         }
         uint32_t s = cl->session;

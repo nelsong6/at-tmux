@@ -542,15 +542,6 @@ static void fields_client_cell_width(const struct sessions_format_tree *ft, stru
     fields_client_size(ft, 2, true, v);
 }
 
-static void fields_client_control_mode(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    const struct sessions_client *c = fields_client(ft);
-    if (c == nullptr) {
-        fields_none(v, SESSIONS_FORMAT_FLAG);
-        return;
-    }
-    fields_flag(v, (sessions_client_flags(c) & SESSIONS_CLIENT_CONTROL) != 0);
-}
-
 static void fields_client_created(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
     const struct sessions_client *c = fields_client(ft);
     if (c == nullptr) {
@@ -2466,7 +2457,6 @@ static const struct fields_entry fields_table[] = {
     {"client_activity", fields_client_activity},
     {"client_cell_height", fields_client_cell_height},
     {"client_cell_width", fields_client_cell_width},
-    {"client_control_mode", fields_client_control_mode},
     {"client_created", fields_client_created},
     {"client_discarded", fields_client_discarded},
     {"client_flags", fields_client_flags},

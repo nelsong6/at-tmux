@@ -138,7 +138,7 @@ struct alerts_kind {
 };
 
 // alerts_set_message: each client on the session gets a bell, a message, or both, as
-// visual-<alert> says (control clients neither).
+// visual-<alert> says.
 static void alerts_set_message(struct sessions_core *core, uint32_t session, uint32_t idx, const char *word,
                                str option) {
     int64_t visual = sessions_opts_session_number(core, &session, option);
@@ -157,7 +157,7 @@ static void alerts_set_message(struct sessions_core *core, uint32_t session, uin
     for (size_t i = 0; i < clients.len; i++) {
         uint32_t c = clients.items[i];
         struct sessions_client *cl = sessions_core_client(core, c);
-        if (cl == nullptr || (sessions_client_flags(cl) & SESSIONS_CLIENT_CONTROL) != 0) {
+        if (cl == nullptr) {
             continue;
         }
         if (visual == ALERTS_VISUAL_OFF || visual == ALERTS_VISUAL_BOTH) {

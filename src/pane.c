@@ -54,8 +54,6 @@ struct sessions_pane *sessions_pane_new(struct sessions_core *core, uint32_t id,
     p->last_theme = VT_THEME_UNKNOWN;
     buf_init(&p->searchstr, a);
     p->border_cell = vt_grid_default_cell;
-    p->control_bg = -1;
-    p->control_fg = -1;
     p->scrollbar_style = sessions_style_scrollbar(nullptr);
     vt_colour_palette_init(&p->palette, a);
     return p;
@@ -839,21 +837,7 @@ static struct sessions_id_list pane_clients_showing(const struct sessions_core *
     return out;
 }
 
-static bool pane_any_control_client(const struct sessions_core *core) {
-    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
-        if ((sessions_client_flags(e->client) & SESSIONS_CLIENT_CONTROL) != 0) {
-            return true;
-        }
-    }
-    return false;
-}
-
 int32_t sessions_pane_get_bg(const struct sessions_core *core, uint32_t pane) {
-    int32_t c = sessions_pane_get_bg_control_client(core, pane);
-    if (c != -1) {
-        return c;
-    }
     int32_t bg = pane_tty_default_bg(core, pane);
     if (VT_COLOUR_DEFAULT(bg)) {
         return sessions_pane_get_bg_client(core, pane);
@@ -881,24 +865,8 @@ int32_t sessions_pane_get_bg_client(const struct sessions_core *core, uint32_t p
     return pane_client_colour(core, pane, false);
 }
 
-int32_t sessions_pane_get_bg_control_client(const struct sessions_core *core, uint32_t pane) {
-    const struct sessions_pane *p = sessions_core_pane(core, pane);
-    if (p == nullptr || p->control_bg == -1 || !pane_any_control_client(core)) {
-        return -1;
-    }
-    return p->control_bg;
-}
-
 int32_t sessions_pane_get_fg(const struct sessions_core *core, uint32_t pane) {
     return pane_client_colour(core, pane, true);
-}
-
-int32_t sessions_pane_get_fg_control_client(const struct sessions_core *core, uint32_t pane) {
-    const struct sessions_pane *p = sessions_core_pane(core, pane);
-    if (p == nullptr || p->control_fg == -1 || !pane_any_control_client(core)) {
-        return -1;
-    }
-    return p->control_fg;
 }
 
 enum vt_theme sessions_pane_get_theme(const struct sessions_core *core, const uint32_t *pane) {

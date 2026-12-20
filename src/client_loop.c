@@ -127,8 +127,7 @@ static void loop_check_pane_resize(struct sessions_core *core, uint32_t pane) {
 static void loop_reset_state(struct sessions_core *core, uint32_t client) {
     const struct sessions_client *c = sessions_core_client(core, client);
     uint32_t w;
-    if (c == nullptr || (c->flags & (SESSIONS_CLIENT_CONTROL | SESSIONS_CLIENT_SUSPENDED)) != 0 ||
-        !loop_client_tab(core, c, &w)) {
+    if (c == nullptr || (c->flags & SESSIONS_CLIENT_SUSPENDED) != 0 || !loop_client_tab(core, c, &w)) {
         return;
     }
     uint32_t s = c->session;
@@ -345,8 +344,7 @@ static void loop_set_path(struct sessions_core *core, uint32_t client) {
 static void loop_check_redraw(struct sessions_core *core, uint32_t client) {
     const struct sessions_client *c = sessions_core_client(core, client);
     uint32_t w;
-    if (c == nullptr || (c->flags & (SESSIONS_CLIENT_CONTROL | SESSIONS_CLIENT_SUSPENDED)) != 0 ||
-        !loop_client_tab(core, c, &w)) {
+    if (c == nullptr || (c->flags & SESSIONS_CLIENT_SUSPENDED) != 0 || !loop_client_tab(core, c, &w)) {
         return;
     }
     uint32_t s = c->session;

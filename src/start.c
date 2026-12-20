@@ -65,7 +65,7 @@ static void start_progname(struct buf *out) {
 void sessions_start_usage(struct buf *out) {
     buf_put(out, STR("usage: "));
     start_progname(out);
-    buf_put(out, STR(" [-2CDhlNuVv] [-c shell-command] [-f file] [-L socket-name]\n"
+    buf_put(out, STR(" [-2DhlNuVv] [-c shell-command] [-f file] [-L socket-name]\n"
                      "            [-S socket-path] [command [flags]]\n"));
 }
 
@@ -200,13 +200,6 @@ enum status sessions_start_parse(const str *args, size_t count, struct sessions_
                 break;
             case 'D':
                 o->flags |= SESSIONS_CLIENT_NOFORK;
-                break;
-            case 'C':
-                if ((o->flags & SESSIONS_CLIENT_CONTROL) != 0) {
-                    o->flags |= SESSIONS_CLIENT_CONTROLCONTROL;
-                } else {
-                    o->flags |= SESSIONS_CLIENT_CONTROL;
-                }
                 break;
             case 'd':
             case 'q':

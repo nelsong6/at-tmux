@@ -1734,11 +1734,10 @@ static enum sessions_cmd_result tab_cmd_reopen(struct sessions_core *core, struc
 
 // --- tab and session copy-name ----------------------------------------------------------------------------
 
-// Whether the client's terminal takes a clipboard: started, not a control client, and its
-// terminal has Ms.
+// Whether the client's terminal takes a clipboard: started, and its terminal has Ms.
 static bool tab_cmd_has_clipboard(struct sessions_core *core, uint32_t c) {
     const struct sessions_client *cl = sessions_core_client(core, c);
-    if (cl == nullptr || sessions_client_has(cl, SESSIONS_CLIENT_CONTROL) || !sessions_client_tty_started(cl)) {
+    if (cl == nullptr || !sessions_client_tty_started(cl)) {
         return false;
     }
     struct sessions_ttyw w;

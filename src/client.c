@@ -567,9 +567,6 @@ STATUS enum status sessions_client_open(struct sessions_core *core, uint32_t cli
         error_set(err, "no client");
         return status_failed;
     }
-    if ((c->flags & SESSIONS_CLIENT_CONTROL) != 0) {
-        return status_ok;
-    }
     if ((c->flags & SESSIONS_CLIENT_TERMINAL) == 0) {
         error_set(err, "not a terminal");
         return status_failed;
@@ -842,41 +839,13 @@ void sessions_client_click_timer(struct sessions_core *core, uint32_t client) {
     }
 }
 
-// A control client's own flags (server_client_control_flags): control mode is not ported, so a
-// pause takes no age.
-static uint64_t client_control_flags(str next) {
-    if (str_eq(next, STR("pause-after"))) {
-        return SESSIONS_CLIENT_CONTROL_PAUSEAFTER;
-    }
-    if (str_starts_with(next, STR("pause-after="))) {
-        str n = str_slice(next, 12, next.len - 12);
-        uint64_t v = 0;
-        bool ok = n.len != 0;
-        for (size_t i = 0; i < n.len && ok; i++) {
-            ok = n.ptr[i] >= '0' && n.ptr[i] <= '9';
-            v = v * 10 + (uint64_t)(n.ptr[i] - '0');
-            ok = ok && v <= UINT32_MAX;
-        }
-        if (ok) {
-            return SESSIONS_CLIENT_CONTROL_PAUSEAFTER;
-        }
-    }
-    if (str_eq(next, STR("no-output"))) {
-        return SESSIONS_CLIENT_CONTROL_NOOUTPUT;
-    }
-    if (str_eq(next, STR("wait-exit"))) {
-        return SESSIONS_CLIENT_CONTROL_WAITEXIT;
-    }
-    return 0;
-}
-
 // One flag by name for set_flags.
 static void client_set_flag(struct sessions_client *c, str next) {
     bool not = next.len != 0 && next.ptr[0] == '!';
     if (not) {
         next = str_slice(next, 1, next.len - 1);
     }
-    uint64_t flag = (c->flags & SESSIONS_CLIENT_CONTROL) != 0 ? client_control_flags(next) : 0;
+    uint64_t flag = 0;
     if (str_eq(next, STR("read-only"))) {
         flag = SESSIONS_CLIENT_READONLY;
     } else if (str_eq(next, STR("ignore-size"))) {
@@ -936,12 +905,8 @@ void sessions_client_get_flags(const struct sessions_core *core, uint32_t client
     } named[] = {
         {SESSIONS_CLIENT_ATTACHED, "attached"},
         {SESSIONS_CLIENT_FOCUSED, "focused"},
-        {SESSIONS_CLIENT_CONTROL, "control-mode"},
         {SESSIONS_CLIENT_IGNORESIZE, "ignore-size"},
         {SESSIONS_CLIENT_NO_DETACH_ON_DESTROY, "no-detach-on-destroy"},
-        {SESSIONS_CLIENT_CONTROL_NOOUTPUT, "no-output"},
-        {SESSIONS_CLIENT_CONTROL_WAITEXIT, "wait-exit"},
-        {SESSIONS_CLIENT_CONTROL_PAUSEAFTER, "pause-after=0"},
         {SESSIONS_CLIENT_READONLY, "read-only"},
         {SESSIONS_CLIENT_ACTIVEPANE, "active-pane"},
         {SESSIONS_CLIENT_SUSPENDED, "suspended"},
@@ -1028,9 +993,8 @@ void sessions_client_print(struct sessions_core *core, const uint32_t *client, b
         buf_drop(&msg);
         return;
     }
-    if (!c->has_session || (c->flags & SESSIONS_CLIENT_CONTROL) != 0) {
-        // A command client was printed to; none is left, so this goes nowhere (control mode is
-        // not ported).
+    if (!c->has_session) {
+        // A command client was printed to; none is left, so this goes nowhere.
         buf_drop(&msg);
         return;
     }
