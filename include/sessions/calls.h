@@ -158,11 +158,13 @@ STATUS enum status sessions_call_channel_signal(struct sessions_door_line *line,
 // Starts a run of an app in this process, not in a pane, in folder cwd ("": the world's) with these variables added;
 // told: it says when it is up (sessions_call_app_up), else it is up as it starts. caller: the pane of the app that
 // asks, its World's caller (has_caller false for none). Its run's number into *instance.
-// A part's run is started typed (kb ix-names-concepts-not-words): run holds its values, which its app's run is handed
-// through its World (lang_world_app_run) and the move carries to the new build, and app is the part's own app in
-// ix's table it is a run of; the part's start function (claude_harness_host_app_start, ...) fills both, so no caller
-// names an app or gives it words. A run started with words (words[0] the app, its arguments after) is a caller's
-// not yet typed.
+// A part's run is started typed (kb ix-names-concepts-not-words): run holds its values, which the part's start
+// function (claude_harness_host_app_start, window_offscreen_start, ...) fills, so no caller names an app or gives it
+// words. The app of ix's table that takes run's case runs it, found by the case and never by a name (ix/entry's
+// entry_app takes): its typed entry is handed run, and its World hands it too (lang_world_app_run); the move carries
+// it to the new build. app is read by nothing: it goes once the parts that still fill it (claude-harness, fisch,
+// preview, replicant) stop. A run started with words (words[0] the app, its arguments after) is a caller's not yet
+// typed.
 struct sessions_call_app_start {
     str app;
     const struct lang_app_run *run; // borrowed for the call
