@@ -238,7 +238,7 @@ static enum sessions_cmd_result pane_io_capture(struct sessions_core *core, stru
         .print = true,
     };
     struct sessions_at at;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_PANE, &at)) {
+    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_PANE, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     struct buf buf;
@@ -264,7 +264,7 @@ static enum sessions_cmd_result pane_io_clear_history(struct sessions_core *core
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at at;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_PANE, &at)) {
+    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_PANE, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     sessions_pane_reset_mode_all(core, at.p);
@@ -312,7 +312,7 @@ static void pane_io_bound_push(struct allocator *a, struct pane_io_bound *l, con
 // target; each inserted right after the item, so the last goes in first), then drops them.
 static void pane_io_dispatch_bound(struct sessions_core *core, const struct sessions_item *item, const uint32_t *tc,
                                    struct pane_io_bound *bound) {
-    struct sessions_found target = item->target;
+    struct sessions_found target = item->sink.target;
     for (size_t i = bound->len; i > 0; i--) {
         sessions_key_bindings_dispatch(core, &bound->items[i - 1], item, tc, nullptr, &target, false);
     }
@@ -434,9 +434,9 @@ enum pane_io_send_step : uint8_t {
 static enum pane_io_send_step pane_io_send_special(struct sessions_core *core, struct sessions_item *item,
                                                    const struct lang_pane_send_keys *r, const struct sessions_at *at,
                                                    const uint32_t *tc) {
-    const struct sessions_mouse *mouse = item->has_event && item->event.has_mouse ? &item->event.mouse : nullptr;
+    const struct sessions_mouse *mouse = item->sink.has_event && item->sink.event.has_mouse ? &item->sink.event.mouse : nullptr;
     if (r->mouse) {
-        platform_key_code key = item->has_event ? item->event.key : PLATFORM_KEYC_NONE;
+        platform_key_code key = item->sink.has_event ? item->sink.event.key : PLATFORM_KEYC_NONE;
         if (mouse == nullptr || !sessions_pane_pass_mouse(core, tc, key, mouse)) {
             sessions_item_error(item, STR("no mouse target"));
             return PANE_IO_SEND_ERROR;
@@ -461,11 +461,11 @@ static enum sessions_cmd_result pane_io_send_keys_with(struct sessions_core *cor
     // -c names the client (CMD_CLIENT_CFLAG); none found is no error (CMD_CLIENT_CANFAIL).
     if (r->client != nullptr) {
         uint32_t c;
-        item->has_target_client = sessions_find_client(core, item, r->client, true, &c);
-        item->target_client = item->has_target_client ? c : 0;
+        item->sink.has_target_client = sessions_find_client(core, &item->sink, r->client, true, &c);
+        item->sink.target_client = item->sink.has_target_client ? c : 0;
     }
-    uint32_t tc_id = item->target_client;
-    const uint32_t *tc = item->has_target_client ? &tc_id : nullptr;
+    uint32_t tc_id = item->sink.target_client;
+    const uint32_t *tc = item->sink.has_target_client ? &tc_id : nullptr;
     const struct sessions_pane *pane = sessions_core_pane(core, at->p);
     bool has_mode = pane != nullptr && pane->nmodes != 0;
 
@@ -498,7 +498,7 @@ static enum sessions_cmd_result pane_io_send_keys_with(struct sessions_core *cor
         if (r->has_repeat || r->reset) {
             return SESSIONS_CMD_NORMAL;
         }
-        platform_key_code key = item->has_event ? item->event.key : PLATFORM_KEYC_NONE;
+        platform_key_code key = item->sink.has_event ? item->sink.event.key : PLATFORM_KEYC_NONE;
         for (uint32_t i = 0; i < np; i++) {
             (void)pane_io_inject_key(core, &bound, &a, at, tc, key);
         }
@@ -573,11 +573,11 @@ void sessions_pane_type(struct sessions_core *core, const uint32_t *client, uint
 static enum sessions_cmd_result pane_io_send_prefix(struct sessions_core *core, struct sessions_item *item,
                                                     const struct lang_pane_send_prefix *r) {
     struct sessions_at at;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_PANE, &at)) {
+    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_PANE, &at)) {
         return SESSIONS_CMD_ERROR;
     }
-    uint32_t tc_id = item->target_client;
-    const uint32_t *tc = item->has_target_client ? &tc_id : nullptr;
+    uint32_t tc_id = item->sink.target_client;
+    const uint32_t *tc = item->sink.has_target_client ? &tc_id : nullptr;
     str name = r->second_prefix ? STR("prefix2") : STR("prefix");
     platform_key_code key =
         (platform_key_code)sessions_options_get_number(core, pane_io_place(SESSIONS_PLACE_SESSION, at.s), name);
@@ -599,7 +599,7 @@ static enum sessions_cmd_result pane_io_send_keys(struct sessions_core *core, st
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at at;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_PANE, &at)) {
+    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_PANE, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     return pane_io_send_keys_with(core, item, r, &at);
@@ -610,7 +610,7 @@ static enum sessions_cmd_result pane_io_send_keys(struct sessions_core *core, st
 static enum sessions_cmd_result pane_io_clock(struct sessions_core *core, struct sessions_item *item,
                                               const struct lang_pane_clock *r) {
     struct sessions_at at;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_PANE, &at)) {
+    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_PANE, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     (void)sessions_clock_mode_start(core, at.p);
@@ -642,7 +642,7 @@ static enum sessions_cmd_result pane_io_copy_mode(struct sessions_core *core, st
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at at;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_PANE, &at)) {
+    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_PANE, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_pane_copy_how how = {
@@ -654,16 +654,16 @@ static enum sessions_cmd_result pane_io_copy_mode(struct sessions_core *core, st
         .page_up = r->page_up,
         .page_down = r->page_down,
         .scroll_to_mouse = r->scroll_to_mouse,
-        .mouse = item->has_event && item->event.has_mouse ? &item->event.mouse : nullptr,
+        .mouse = item->sink.has_event && item->sink.event.has_mouse ? &item->sink.event.mouse : nullptr,
     };
     if (r->source != nullptr) {
         struct sessions_at src;
-        if (!sessions_commands_source(core, item, r->source, SESSIONS_TARGET_PANE, false, &src)) {
+        if (!sessions_commands_source(core, &item->sink, r->source, SESSIONS_TARGET_PANE, false, &src)) {
             return SESSIONS_CMD_ERROR;
         }
         how.source = src.p;
     }
-    sessions_pane_copy_mode(core, item->has_client ? &item->client : nullptr, at.p, &how);
+    sessions_pane_copy_mode(core, item->sink.has_client ? &item->sink.client : nullptr, at.p, &how);
     return SESSIONS_CMD_NORMAL;
 }
 
@@ -1069,11 +1069,11 @@ static enum sessions_cmd_result pane_io_display(struct sessions_core *core, stru
     }
     // -t is the client (CMD_CLIENT_TFLAG).
     uint32_t tc;
-    if (!sessions_find_client(core, item, r->target, false, &tc)) {
+    if (!sessions_find_client(core, &item->sink, r->target, false, &tc)) {
         return SESSIONS_CMD_ERROR;
     }
-    item->target_client = tc;
-    item->has_target_client = true;
+    item->sink.target_client = tc;
+    item->sink.has_target_client = true;
     const struct sessions_client *cl = sessions_core_client(core, tc);
     if (cl == nullptr || !cl->has_session) {
         sessions_item_error(item, STR("no current session"));
@@ -1194,7 +1194,7 @@ static enum sessions_cmd_result pane_io_adopt(struct sessions_core *core, struct
     return SESSIONS_CMD_ERROR;
 #else
     struct sessions_at at;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_PANE, &at)) {
+    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_PANE, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     if (!r->has_server_pid || !r->has_fd || !r->has_pane_pid) {
@@ -1231,7 +1231,7 @@ static enum sessions_cmd_result pane_io_export(struct sessions_core *core, struc
     return SESSIONS_CMD_ERROR;
 #else
     struct sessions_at at;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_PANE, &at)) {
+    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_PANE, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     if (r->server_pid == 0) {

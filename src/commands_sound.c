@@ -46,11 +46,11 @@ static void sound_record(const struct sessions_core *core, bool has_tab, uint32_
     }
 }
 
-bool sessions_sound_decide(const struct sessions_core *core, const struct sessions_item *item, const str *reason,
+bool sessions_sound_decide(const struct sessions_core *core, const struct sessions_sink *sink, const str *reason,
                            bool has_tab, uint32_t tab, bool (*seen)(const struct sessions_core *, uint32_t),
                            struct buf *why) {
     if (reason != nullptr) {
-        sessions_commands_expand_from_target(core, item, *reason, why);
+        sessions_commands_expand_from_target(core, sink, *reason, why);
         return false;
     }
     if (sessions_sound_muted(core)) {
@@ -170,15 +170,15 @@ static bool sound_readable(str path) {
     return true;
 }
 
-enum sessions_cmd_result sessions_commands_sound_play(struct sessions_core *core, struct sessions_item *item,
+enum sessions_cmd_result sessions_commands_sound_play(struct sessions_core *core, struct sessions_sink *sink,
                                                       const struct lang_sound_play *r) {
     str path = r->sound;
-    bool has_tab = r->target != nullptr && item->target.has_tab;
-    uint32_t tab = has_tab ? item->target.tab : 0;
+    bool has_tab = r->target != nullptr && sink->target.has_tab;
+    uint32_t tab = has_tab ? sink->target.tab : 0;
 
     struct buf why;
-    buf_init(&why, item->a);
-    bool play = sessions_sound_decide(core, item, r->has_reason ? &r->reason : nullptr, has_tab, tab,
+    buf_init(&why, sink->a);
+    bool play = sessions_sound_decide(core, sink, r->has_reason ? &r->reason : nullptr, has_tab, tab,
                                       sessions_session_tab_seen, &why);
     if (!play) {
         str w = buf_str(&why);
@@ -189,16 +189,16 @@ enum sessions_cmd_result sessions_commands_sound_play(struct sessions_core *core
     buf_drop(&why);
 
     if (!sound_readable(path)) {
-        sessions_item_errorf(item, "can't read %.*s", (int)path.len, path.ptr);
+        sessions_sink_failf(sink, "can't read %.*s", (int)path.len, path.ptr);
         return SESSIONS_CMD_ERROR;
     }
     struct buf cause;
-    buf_init(&cause, item->a);
+    buf_init(&cause, sink->a);
     enum sessions_cmd_result result = SESSIONS_CMD_NORMAL;
     if (sound_start(core, path, &cause)) {
         sound_record(core, has_tab, tab, path, nullptr);
     } else {
-        sessions_item_error(item, buf_str(&cause));
+        sessions_sink_fail(sink, buf_str(&cause));
         result = SESSIONS_CMD_ERROR;
     }
     buf_drop(&cause);
@@ -238,16 +238,17 @@ enum status sessions_sound_play_for(struct sessions_core *core, bool has_tab, ui
     return st;
 }
 
-static enum sessions_cmd_result sound_cmd_play(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_sound_play *r = lang_request_get_sound_play(item->request);
+static enum sessions_cmd_result sound_cmd_play(struct sessions_core *core, struct sessions_sink *sink,
+                                               const struct lang_request *request) {
+    const struct lang_sound_play *r = lang_request_get_sound_play(request);
     if (r == nullptr) {
-        return sessions_commands_wrong(item);
+        return sessions_commands_wrong(sink);
     }
     struct sessions_found found;
-    if (!sessions_commands_find(core, item, r->target, SESSIONS_TARGET_PANE, SESSIONS_FIND_CANFAIL, &found)) {
+    if (!sessions_commands_find(core, sink, r->target, SESSIONS_TARGET_PANE, SESSIONS_FIND_CANFAIL, &found)) {
         return SESSIONS_CMD_ERROR;
     }
-    return sessions_commands_sound_play(core, item, r);
+    return sessions_commands_sound_play(core, sink, r);
 }
 
 const struct sessions_command_entry sessions_cmd_sound_play = {
@@ -258,5 +259,5 @@ const struct sessions_command_entry sessions_cmd_sound_play = {
     .usage = "[-s reason] [-t target-pane] path",
     .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = sound_cmd_play,
+    .call = sound_cmd_play,
 };

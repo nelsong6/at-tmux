@@ -95,14 +95,14 @@ static str key_cmd_table(bool has_table, str table, bool root) {
     return root ? STR("root") : STR("prefix");
 }
 
-enum sessions_cmd_result sessions_commands_key_bind(struct sessions_core *core, struct sessions_item *item,
+enum sessions_cmd_result sessions_commands_key_bind(struct sessions_core *core, struct sessions_sink *sink,
                                                     const struct lang_key_bind *r) {
     platform_key_code key;
     if (!key_cmd_bindable(r->key, &key)) {
         struct buf why;
-        buf_init(&why, item->a);
+        buf_init(&why, sink->a);
         buf_format(&why, "unknown key: %.*s", (int)r->key.len, r->key.ptr);
-        sessions_item_error(item, buf_str(&why));
+        sessions_sink_fail(sink, buf_str(&why));
         buf_drop(&why);
         return SESSIONS_CMD_ERROR;
     }
@@ -112,7 +112,7 @@ enum sessions_cmd_result sessions_commands_key_bind(struct sessions_core *core, 
     if (r->action != nullptr) {
         struct error err;
         if (sessions_commands_action_from(core, r->action, &has_action, &action, &err) != status_ok) {
-            sessions_item_error(item, error_text(&err));
+            sessions_sink_fail(sink, error_text(&err));
             return SESSIONS_CMD_ERROR;
         }
     }
@@ -122,9 +122,9 @@ enum sessions_cmd_result sessions_commands_key_bind(struct sessions_core *core, 
 }
 
 // Says why unless -q, and fails.
-static enum sessions_cmd_result key_cmd_unbind_fail(struct sessions_item *item, bool quiet, str text) {
+static enum sessions_cmd_result key_cmd_unbind_fail(struct sessions_sink *sink, bool quiet, str text) {
     if (!quiet) {
-        sessions_item_error(item, text);
+        sessions_sink_fail(sink, text);
     }
     return SESSIONS_CMD_ERROR;
 }
@@ -133,18 +133,18 @@ static bool key_cmd_table_exists(const struct sessions_core *core, str table) {
     return vt_map_find(&core->bindings->tables, &table) != nullptr;
 }
 
-enum sessions_cmd_result sessions_commands_key_unbind(struct sessions_core *core, struct sessions_item *item,
+enum sessions_cmd_result sessions_commands_key_unbind(struct sessions_core *core, struct sessions_sink *sink,
                                                       const struct lang_key_unbind *r) {
     struct buf why;
-    buf_init(&why, item->a);
+    buf_init(&why, sink->a);
     enum sessions_cmd_result result = SESSIONS_CMD_NORMAL;
     if (r->all) {
         str table = key_cmd_table(r->has_key_table, r->key_table, r->root_table);
         if (r->has_key) {
-            result = key_cmd_unbind_fail(item, r->quiet, STR("key given with -a"));
+            result = key_cmd_unbind_fail(sink, r->quiet, STR("key given with -a"));
         } else if (!key_cmd_table_exists(core, table)) {
             buf_format(&why, "table %.*s doesn't exist", (int)table.len, table.ptr);
-            result = key_cmd_unbind_fail(item, r->quiet, buf_str(&why));
+            result = key_cmd_unbind_fail(sink, r->quiet, buf_str(&why));
         } else {
             sessions_key_bindings_remove_table(core, table);
         }
@@ -154,13 +154,13 @@ enum sessions_cmd_result sessions_commands_key_unbind(struct sessions_core *core
 
     platform_key_code key;
     if (!r->has_key) {
-        result = key_cmd_unbind_fail(item, r->quiet, STR("missing key"));
+        result = key_cmd_unbind_fail(sink, r->quiet, STR("missing key"));
     } else if (!key_cmd_bindable(r->key, &key)) {
         buf_format(&why, "unknown key: %.*s", (int)r->key.len, r->key.ptr);
-        result = key_cmd_unbind_fail(item, r->quiet, buf_str(&why));
+        result = key_cmd_unbind_fail(sink, r->quiet, buf_str(&why));
     } else if (r->has_key_table && !key_cmd_table_exists(core, r->key_table)) {
         buf_format(&why, "table %.*s doesn't exist", (int)r->key_table.len, r->key_table.ptr);
-        result = key_cmd_unbind_fail(item, r->quiet, buf_str(&why));
+        result = key_cmd_unbind_fail(sink, r->quiet, buf_str(&why));
     } else {
         sessions_key_bindings_remove(core, key_cmd_table(r->has_key_table, r->key_table, r->root_table), key);
     }
@@ -173,7 +173,7 @@ enum sessions_cmd_result sessions_commands_key_unbind(struct sessions_core *core
 // What key list says: with -1 to the target client's status line, else printed.
 struct key_cmd_say {
     struct sessions_core *core;
-    struct sessions_item *item;
+    struct sessions_sink *sink;
     bool status;
     uint32_t client;
 };
@@ -182,7 +182,7 @@ static void key_cmd_line(struct key_cmd_say *say, str text) {
     if (say->status) {
         sessions_status_message_set_for(say->core, &say->client, -1, true, false, false, text);
     } else {
-        sessions_item_print(say->item, text);
+        sessions_sink_print(say->sink, text);
     }
 }
 
@@ -368,23 +368,23 @@ static bool key_cmd_list_bindings(struct key_cmd_say *say, const struct lang_key
     return table_width != 0;
 }
 
-enum sessions_cmd_result sessions_commands_key_list(struct sessions_core *core, struct sessions_item *item,
+enum sessions_cmd_result sessions_commands_key_list(struct sessions_core *core, struct sessions_sink *sink,
                                                     const struct lang_key_list *r) {
-    struct key_cmd_say say = {.core = core, .item = item};
-    if (r->first_only && item->has_target_client) {
+    struct key_cmd_say say = {.core = core, .sink = sink};
+    if (r->first_only && sink->has_target_client) {
         say.status = true;
-        say.client = item->target_client;
+        say.client = sink->target_client;
     }
 
     bool has_only = false;
     platform_key_code only = 0;
     struct buf why;
-    buf_init(&why, item->a);
+    buf_init(&why, sink->a);
     if (r->has_key) {
         platform_key_code k;
         if (!sessions_key_from_name(r->key, &k)) {
             buf_format(&why, "invalid key: %.*s", (int)r->key.len, r->key.ptr);
-            sessions_item_error(item, buf_str(&why));
+            sessions_sink_fail(sink, buf_str(&why));
             buf_drop(&why);
             return SESSIONS_CMD_ERROR;
         }
@@ -393,7 +393,7 @@ enum sessions_cmd_result sessions_commands_key_list(struct sessions_core *core, 
     }
     if (r->has_table && key_cmd_find_table(core, r->table) == nullptr) {
         buf_format(&why, "table %.*s doesn't exist", (int)r->table.len, r->table.ptr);
-        sessions_item_error(item, buf_str(&why));
+        sessions_sink_fail(sink, buf_str(&why));
         buf_drop(&why);
         return SESSIONS_CMD_ERROR;
     }
@@ -410,7 +410,7 @@ enum sessions_cmd_result sessions_commands_key_list(struct sessions_core *core, 
 
     if (has_only && !found) {
         buf_format(&why, "unknown key: %.*s", (int)r->key.len, r->key.ptr);
-        sessions_item_error(item, buf_str(&why));
+        sessions_sink_fail(sink, buf_str(&why));
         buf_drop(&why);
         return SESSIONS_CMD_ERROR;
     }
@@ -420,19 +420,22 @@ enum sessions_cmd_result sessions_commands_key_list(struct sessions_core *core, 
 
 // --- The entries ------------------------------------------------------------------------------------
 
-static enum sessions_cmd_result key_cmd_bind(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_key_bind *r = lang_request_get_key_bind(item->request);
-    return r == nullptr ? sessions_commands_wrong(item) : sessions_commands_key_bind(core, item, r);
+static enum sessions_cmd_result key_cmd_bind(struct sessions_core *core, struct sessions_sink *sink,
+                                             const struct lang_request *request) {
+    const struct lang_key_bind *r = lang_request_get_key_bind(request);
+    return r == nullptr ? sessions_commands_wrong(sink) : sessions_commands_key_bind(core, sink, r);
 }
 
-static enum sessions_cmd_result key_cmd_unbind(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_key_unbind *r = lang_request_get_key_unbind(item->request);
-    return r == nullptr ? sessions_commands_wrong(item) : sessions_commands_key_unbind(core, item, r);
+static enum sessions_cmd_result key_cmd_unbind(struct sessions_core *core, struct sessions_sink *sink,
+                                               const struct lang_request *request) {
+    const struct lang_key_unbind *r = lang_request_get_key_unbind(request);
+    return r == nullptr ? sessions_commands_wrong(sink) : sessions_commands_key_unbind(core, sink, r);
 }
 
-static enum sessions_cmd_result key_cmd_list(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_key_list *r = lang_request_get_key_list(item->request);
-    return r == nullptr ? sessions_commands_wrong(item) : sessions_commands_key_list(core, item, r);
+static enum sessions_cmd_result key_cmd_list(struct sessions_core *core, struct sessions_sink *sink,
+                                             const struct lang_request *request) {
+    const struct lang_key_list *r = lang_request_get_key_list(request);
+    return r == nullptr ? sessions_commands_wrong(sink) : sessions_commands_key_list(core, sink, r);
 }
 
 const struct sessions_command_entry sessions_cmd_key_bind = {
@@ -444,7 +447,7 @@ const struct sessions_command_entry sessions_cmd_key_bind = {
     .usage = "[-nr] [-T key-table] [-N note] key [command [argument ...]]",
     .target = SESSIONS_TARGET_NONE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = key_cmd_bind,
+    .call = key_cmd_bind,
 };
 
 const struct sessions_command_entry sessions_cmd_key_unbind = {
@@ -456,7 +459,7 @@ const struct sessions_command_entry sessions_cmd_key_unbind = {
     .usage = "[-anq] [-T key-table] key",
     .target = SESSIONS_TARGET_NONE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = key_cmd_unbind,
+    .call = key_cmd_unbind,
 };
 
 const struct sessions_command_entry sessions_cmd_key_list = {
@@ -468,5 +471,5 @@ const struct sessions_command_entry sessions_cmd_key_list = {
     .usage = "[-1aN] [-P prefix-string] [-T key-table] [key]",
     .target = SESSIONS_TARGET_NONE,
     .flags = SESSIONS_COMMAND_START_SERVER | SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = key_cmd_list,
+    .call = key_cmd_list,
 };

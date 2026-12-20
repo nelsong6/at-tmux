@@ -226,7 +226,7 @@ static bool config_load_buffer(struct sessions_core *core, str text, str path, c
 
 static enum sessions_cmd_result config_load_done(struct sessions_core *core, struct sessions_item *item, void *data) {
     (void)data;
-    uint32_t *d = config_depth(core, item->has_client, item->client);
+    uint32_t *d = config_depth(core, item->sink.has_client, item->sink.client);
     if (*d != 0) {
         (*d)--;
     }
@@ -340,7 +340,7 @@ static void config_find_files(struct sessions_core *core, struct sessions_item *
     for (size_t i = 0; i < r->paths.len; i++) {
         buf_clear(&path);
         if (r->expand_format) {
-            sessions_commands_expand_from_target(core, item, r->paths.items[i], &path);
+            sessions_commands_expand_from_target(core, &item->sink, r->paths.items[i], &path);
         } else {
             buf_put(&path, r->paths.items[i]);
         }
@@ -376,7 +376,7 @@ static void config_find_files(struct sessions_core *core, struct sessions_item *
 
 enum sessions_cmd_result sessions_commands_config_load(struct sessions_core *core, struct sessions_item *item,
                                                        const struct lang_config_load *r) {
-    uint32_t *d = config_depth(core, item->has_client, item->client);
+    uint32_t *d = config_depth(core, item->sink.has_client, item->sink.client);
     if (*d >= SESSIONS_CONFIG_DEPTH_LIMIT) {
         sessions_item_error(item, STR("too many nested files"));
         return SESSIONS_CMD_ERROR;
@@ -386,9 +386,9 @@ enum sessions_cmd_result sessions_commands_config_load(struct sessions_core *cor
 
     struct config_load *load = ALLOC_ZEROED(core->a, struct config_load, 1);
     load->item = item->id;
-    load->has_client = item->has_client;
-    load->client = item->client;
-    load->target = item->target;
+    load->has_client = item->sink.has_client;
+    load->client = item->sink.client;
+    load->target = item->sink.target;
     load->after = item->id;
     load->retval = SESSIONS_CMD_NORMAL;
     load->flags = (r->quiet ? SESSIONS_CONFIG_QUIET : 0) | (r->parse_only ? SESSIONS_CONFIG_PARSEONLY : 0) |
@@ -408,10 +408,10 @@ enum sessions_cmd_result sessions_commands_config_load(struct sessions_core *cor
 static enum sessions_cmd_result config_cmd_load(struct sessions_core *core, struct sessions_item *item) {
     const struct lang_config_load *r = lang_request_get_config_load(item->request);
     if (r == nullptr) {
-        return sessions_commands_wrong(item);
+        return sessions_commands_wrong(&item->sink);
     }
     struct sessions_found found;
-    if (!sessions_commands_find(core, item, r->target, SESSIONS_TARGET_PANE, SESSIONS_FIND_CANFAIL, &found)) {
+    if (!sessions_commands_find(core, &item->sink, r->target, SESSIONS_TARGET_PANE, SESSIONS_FIND_CANFAIL, &found)) {
         return SESSIONS_CMD_ERROR;
     }
     return sessions_commands_config_load(core, item, r);

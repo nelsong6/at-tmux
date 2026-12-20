@@ -211,8 +211,8 @@ static void tab_cmd_wait(struct sessions_core *core, const struct sessions_item 
         st->draws_cap = cap;
     }
     st->draws[st->ndraws++] = (struct sessions_new_tab_draw){.item = item != nullptr ? item->id : 0,
-                                                             .has_item_client = item != nullptr && item->has_client,
-                                                             .item_client = item != nullptr ? item->client : 0,
+                                                             .has_item_client = item != nullptr && item->sink.has_client,
+                                                             .item_client = item != nullptr ? item->sink.client : 0,
                                                              .pane = pane,
                                                              .client = wc,
                                                              .session = s};
@@ -389,7 +389,7 @@ static void tab_cmd_print_new(const struct sessions_core *core, struct sessions_
     const struct sessions_tab *tab = sessions_core_tab(core, w);
     uint32_t p = 0;
     bool has_p = tab != nullptr && sessions_tab_active_pane(tab, &p);
-    sessions_commands_print_format(core, item, template, show->has_tc ? &show->tc : nullptr, s, w,
+    sessions_commands_print_format(core, &item->sink, template, show->has_tc ? &show->tc : nullptr, s, w,
                                    has_p ? &p : nullptr);
 }
 
@@ -806,14 +806,14 @@ static enum sessions_cmd_result tab_cmd_new_with(struct sessions_core *core, str
     uint32_t s = target->session;
     const uint32_t *target_wl = target->has_tab && target->has_tab_index ? &target->tab_index : nullptr;
     int32_t idx = target->has_idx ? (int32_t)target->idx : -1;
-    struct tab_cmd_show show = {.has_c = item->has_client,
-                                .c = item->client,
-                                .has_tc = item->has_target_client,
-                                .tc = item->target_client};
+    struct tab_cmd_show show = {.has_c = item->sink.has_client,
+                                .c = item->sink.client,
+                                .has_tc = item->sink.has_target_client,
+                                .tc = item->sink.target_client};
 
     if (r->background_for != nullptr) {
         uint32_t found;
-        if (!sessions_find_client(core, item, r->background_for, false, &found)) {
+        if (!sessions_find_client(core, &item->sink, r->background_for, false, &found)) {
             return SESSIONS_CMD_ERROR;
         }
         const struct sessions_client *cl = sessions_core_client(core, found);
@@ -883,8 +883,8 @@ static enum sessions_cmd_result tab_cmd_new_with(struct sessions_core *core, str
     struct buf command;
     buf_init(&command, core->a);
     struct sessions_tab_new_how how = {
-        .client = item->has_client ? &item->client : nullptr,
-        .tc = item->has_target_client ? &item->target_client : nullptr,
+        .client = item->sink.has_client ? &item->sink.client : nullptr,
+        .tc = item->sink.has_target_client ? &item->sink.target_client : nullptr,
         .command = tab_cmd_command_name(item, &command),
         .session = s,
         .name = r->has_name ? &r->name : r->has_app ? &r->app : nullptr,
@@ -910,8 +910,8 @@ static enum sessions_cmd_result tab_cmd_new_with(struct sessions_core *core, str
 
     const struct sessions_session *ss = sessions_core_session(core, s);
     if (!detached || (ss != nullptr && ss->has_current && ss->current == new_wl)) {
-        if (!sessions_find_from_winlink(core, s, new_wl, &item->current)) {
-            item->current = (struct sessions_found){0};
+        if (!sessions_find_from_winlink(core, s, new_wl, &item->sink.current)) {
+            item->sink.current = (struct sessions_found){0};
         }
     }
 
@@ -921,7 +921,7 @@ static enum sessions_cmd_result tab_cmd_new_with(struct sessions_core *core, str
 
     struct sessions_found fs = {0};
     (void)sessions_find_from_winlink(core, s, new_wl, &fs);
-    sessions_commands_insert_hook(core, item, &s, &fs, "after-tab-new");
+    sessions_commands_insert_hook(core, &item->sink, &s, &fs, "after-tab-new");
 
     const struct sessions_tab *tab = sessions_core_tab(core, w);
     uint32_t p;
@@ -939,7 +939,7 @@ static enum sessions_cmd_result tab_cmd_new(struct sessions_core *core, struct s
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_found target;
-    if (!sessions_commands_target_found(core, item, r->target, SESSIONS_TARGET_TAB_INDEX, &target) ||
+    if (!sessions_commands_target_found(core, &item->sink, r->target, SESSIONS_TARGET_TAB_INDEX, &target) ||
         !target.has_session) {
         return SESSIONS_CMD_ERROR;
     }
@@ -959,7 +959,7 @@ static enum sessions_cmd_result tab_cmd_kill(struct sessions_core *core, struct 
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at at;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_TAB, &at)) {
+    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_TAB, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     uint32_t s = at.s;
@@ -1013,7 +1013,7 @@ static enum sessions_cmd_result tab_cmd_unlink(struct sessions_core *core, struc
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at at;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_TAB, &at)) {
+    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_TAB, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     if (!r->kill_if_last && !sessions_session_is_linked(core, at.s, at.t)) {
@@ -1112,9 +1112,9 @@ static enum sessions_cmd_result tab_cmd_select(struct sessions_core *core, struc
         sessions_item_error(item, STR("not a TabSelect request"));
         return SESSIONS_CMD_ERROR;
     }
-    const uint32_t *client = item->has_client ? &item->client : nullptr;
+    const uint32_t *client = item->sink.has_client ? &item->sink.client : nullptr;
     struct sessions_found found;
-    if (!sessions_commands_target_found(core, item, spec, kind, &found) || !found.has_session) {
+    if (!sessions_commands_target_found(core, &item->sink, spec, kind, &found) || !found.has_session) {
         return SESSIONS_CMD_ERROR;
     }
     uint32_t s = found.session;
@@ -1139,11 +1139,11 @@ static enum sessions_cmd_result tab_cmd_select(struct sessions_core *core, struc
         sessions_item_error(item, error_text(&err));
         return SESSIONS_CMD_ERROR;
     }
-    if (go != SESSIONS_TAB_GO_LAST || !a.toggle || (item->current.has_session && item->current.session == s)) {
-        sessions_find_from_session(core, s, &item->current);
+    if (go != SESSIONS_TAB_GO_LAST || !a.toggle || (item->sink.current.has_session && item->sink.current.session == s)) {
+        sessions_find_from_session(core, s, &item->sink.current);
     }
-    struct sessions_found current = item->current;
-    sessions_commands_insert_hook(core, item, &s, &current, "after-tab-select");
+    struct sessions_found current = item->sink.current;
+    sessions_commands_insert_hook(core, &item->sink, &s, &current, "after-tab-select");
     return SESSIONS_CMD_NORMAL;
 }
 
@@ -1209,7 +1209,7 @@ static enum sessions_cmd_result tab_cmd_move(struct sessions_core *core, struct 
 
     if (a.renumber) {
         struct sessions_found found;
-        if (!sessions_commands_resolve(core, item, a.target, SESSIONS_TARGET_SESSION, SESSIONS_FIND_QUIET, &found) ||
+        if (!sessions_commands_resolve(core, &item->sink, a.target, SESSIONS_TARGET_SESSION, SESSIONS_FIND_QUIET, &found) ||
             !found.has_session) {
             return SESSIONS_CMD_ERROR;
         }
@@ -1218,11 +1218,11 @@ static enum sessions_cmd_result tab_cmd_move(struct sessions_core *core, struct 
     }
 
     struct sessions_at src;
-    if (!sessions_commands_source(core, item, a.source, SESSIONS_TARGET_TAB, false, &src)) {
+    if (!sessions_commands_source(core, &item->sink, a.source, SESSIONS_TARGET_TAB, false, &src)) {
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_found target;
-    if (!sessions_commands_resolve(core, item, a.target, SESSIONS_TARGET_TAB_INDEX, 0, &target) ||
+    if (!sessions_commands_resolve(core, &item->sink, a.target, SESSIONS_TARGET_TAB_INDEX, 0, &target) ||
         !target.has_session) {
         return SESSIONS_CMD_ERROR;
     }
@@ -1430,11 +1430,11 @@ static enum sessions_cmd_result tab_cmd_swap(struct sessions_core *core, struct 
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at src;
-    if (!sessions_commands_source(core, item, r->source, SESSIONS_TARGET_TAB, true, &src)) {
+    if (!sessions_commands_source(core, &item->sink, r->source, SESSIONS_TARGET_TAB, true, &src)) {
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at dst;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_TAB, &dst)) {
+    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_TAB, &dst)) {
         return SESSIONS_CMD_ERROR;
     }
     struct error err;
@@ -1454,7 +1454,7 @@ static enum sessions_cmd_result tab_cmd_rename(struct sessions_core *core, struc
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at at;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_TAB, &at)) {
+    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_TAB, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     sessions_tab_rename(core, at.t, r->name);
@@ -1547,7 +1547,7 @@ static enum sessions_cmd_result tab_cmd_rotate(struct sessions_core *core, struc
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at at;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_TAB, &at)) {
+    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_TAB, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     uint32_t w = at.t;
@@ -1574,8 +1574,8 @@ static enum sessions_cmd_result tab_cmd_rotate(struct sessions_core *core, struc
             wp = tab->panes.items[at_active + 1 < n ? at_active + 1 : 0];
         }
         (void)sessions_tab_set_active_pane(core, w, wp, true);
-        if (!sessions_find_from_winlink_pane(core, at.s, at.idx, wp, &item->current)) {
-            item->current = (struct sessions_found){0};
+        if (!sessions_find_from_winlink_pane(core, at.s, at.idx, wp, &item->sink.current)) {
+            item->sink.current = (struct sessions_found){0};
         }
     }
     (void)sessions_tab_pop_zoom(core, w);
@@ -1606,7 +1606,7 @@ static enum sessions_cmd_result tab_cmd_resize(struct sessions_core *core, struc
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at at;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_TAB, &at)) {
+    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_TAB, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     uint32_t s = at.s;
@@ -1663,11 +1663,11 @@ static enum sessions_cmd_result tab_cmd_respawn(struct sessions_core *core, stru
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at at;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_TAB, &at)) {
+    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_TAB, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     struct error err;
-    const uint32_t *client = item->has_client ? &item->client : nullptr;
+    const uint32_t *client = item->sink.has_client ? &item->sink.client : nullptr;
     if (sessions_tab_respawn(core, client, at.s, at.idx, r->program, r->kill, r->native, &err) != status_ok) {
         sessions_item_error(item, error_text(&err));
         return SESSIONS_CMD_ERROR;
@@ -1721,10 +1721,10 @@ static enum sessions_cmd_result tab_cmd_reopen(struct sessions_core *core, struc
         return SESSIONS_CMD_ERROR;
     }
     const struct sessions_client *tc =
-        item->has_target_client ? sessions_core_client(core, item->target_client) : nullptr;
+        item->sink.has_target_client ? sessions_core_client(core, item->sink.target_client) : nullptr;
     bool show = !r->detached && tc != nullptr && tc->has_session;
     struct error err;
-    if (sessions_restore_set_reopen(core, item->has_target_client ? &item->target_client : nullptr, show, &err) !=
+    if (sessions_restore_set_reopen(core, item->sink.has_target_client ? &item->sink.target_client : nullptr, show, &err) !=
         status_ok) {
         sessions_item_error(item, error_text(&err));
         return SESSIONS_CMD_ERROR;
@@ -1763,17 +1763,17 @@ static enum sessions_cmd_result tab_cmd_copy_name(struct sessions_core *core, st
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_found found;
-    if (!sessions_commands_target_found(core, item, spec, tab ? SESSIONS_TARGET_TAB : SESSIONS_TARGET_SESSION,
+    if (!sessions_commands_target_found(core, &item->sink, spec, tab ? SESSIONS_TARGET_TAB : SESSIONS_TARGET_SESSION,
                                         &found)) {
         return SESSIONS_CMD_ERROR;
     }
     // -c names the client (CMD_CLIENT_CFLAG).
     uint32_t tc;
-    if (!sessions_find_client(core, item, client, false, &tc)) {
+    if (!sessions_find_client(core, &item->sink, client, false, &tc)) {
         return SESSIONS_CMD_ERROR;
     }
-    item->has_target_client = true;
-    item->target_client = tc;
+    item->sink.has_target_client = true;
+    item->sink.target_client = tc;
 
     str name = STR("");
     if (tab) {
@@ -1913,12 +1913,12 @@ static enum sessions_cmd_result tab_cmd_list(struct sessions_core *core, struct 
     }
     bool panes = r->kind == lang_list_panes;
     struct sessions_found found;
-    if (!sessions_commands_target_found(core, item, r->target, panes ? SESSIONS_TARGET_TAB : SESSIONS_TARGET_SESSION,
+    if (!sessions_commands_target_found(core, &item->sink, r->target, panes ? SESSIONS_TARGET_TAB : SESSIONS_TARGET_SESSION,
                                         &found) ||
         !found.has_session) {
         return SESSIONS_CMD_ERROR;
     }
-    struct tab_cmd_list l = {.r = r, .has_c = item->has_client, .c = item->client};
+    struct tab_cmd_list l = {.r = r, .has_c = item->sink.has_client, .c = item->sink.client};
     struct sessions_sort_criteria crit =
         sessions_sort_criteria(sessions_sort_order_from_string(r->order.len == 0 ? nullptr : &r->order), r->reverse);
     bool all = r->scope == lang_list_scope_all;

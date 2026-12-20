@@ -194,9 +194,10 @@ void sessions_outside_processes(struct sessions_core *core, struct allocator *a,
 #endif
 }
 
-static enum sessions_cmd_result outside_processes(struct sessions_core *core, struct sessions_item *item) {
+static enum sessions_cmd_result outside_processes(struct sessions_core *core, struct sessions_sink *sink,
+                                                  const struct lang_request *request) {
 #ifdef _WIN32
-    const struct lang_role_processes *req = lang_request_get_role_processes(item->request);
+    const struct lang_role_processes *req = lang_request_get_role_processes(request);
     if (req == nullptr) {
         return SESSIONS_CMD_ERROR;
     }
@@ -223,19 +224,21 @@ static enum sessions_cmd_result outside_processes(struct sessions_core *core, st
         }
         buf_put(&line, STR(": "));
         buf_put(&line, r->command_line.len == 0 ? r->image : r->command_line);
-        sessions_item_print(item, buf_str(&line));
+        sessions_sink_print(sink, buf_str(&line));
     }
     buf_drop(&line);
     lang_free(a, &lang_processes_desc, m);
     return SESSIONS_CMD_NORMAL;
 #else
     (void)core;
-    sessions_item_error(item, STR("the world reads its processes from its jobs, which are only on Windows so far"));
+    sessions_sink_fail(sink, STR("the world reads its processes from its jobs, which are only on Windows so far"));
     return SESSIONS_CMD_ERROR;
 #endif
 }
 
-static enum sessions_cmd_result outside_usage(struct sessions_core *core, struct sessions_item *item) {
+static enum sessions_cmd_result outside_usage(struct sessions_core *core, struct sessions_sink *sink,
+                                              const struct lang_request *request) {
+    (void)request;
 #ifdef _WIN32
     struct allocator *a = core->a;
     struct platform_world_usage *list = nullptr;
@@ -259,7 +262,7 @@ static enum sessions_cmd_result outside_usage(struct sessions_core *core, struct
                    " running of %" PRIu32 " started",
                    (int)shown.len, shown.ptr, wu->owner, wu->cpu_ms, wu->memory / 1024, wu->peak / 1024, wu->running,
                    wu->started);
-        sessions_item_print(item, buf_str(&line));
+        sessions_sink_print(sink, buf_str(&line));
     }
     buf_drop(&line);
     buf_drop(&role);
@@ -271,8 +274,8 @@ static enum sessions_cmd_result outside_usage(struct sessions_core *core, struct
     return SESSIONS_CMD_NORMAL;
 #else
     (void)core;
-    sessions_item_error(item,
-                        STR("the world reads what its roles use from their jobs, which are only on Windows so far"));
+    sessions_sink_fail(sink,
+                       STR("the world reads what its roles use from their jobs, which are only on Windows so far"));
     return SESSIONS_CMD_ERROR;
 #endif
 }
@@ -353,9 +356,10 @@ enum status sessions_outside_open(str target, const str *args, size_t count, str
     return status_ok;
 }
 
-static enum sessions_cmd_result outside_open(struct sessions_core *core, struct sessions_item *item) {
+static enum sessions_cmd_result outside_open(struct sessions_core *core, struct sessions_sink *sink,
+                                             const struct lang_request *request) {
     (void)core;
-    const struct lang_outside_open *req = lang_request_get_outside_open(item->request);
+    const struct lang_outside_open *req = lang_request_get_outside_open(request);
     if (req == nullptr) {
         return SESSIONS_CMD_ERROR;
     }
@@ -366,7 +370,7 @@ static enum sessions_cmd_result outside_open(struct sessions_core *core, struct 
     struct error err;
     if (sessions_outside_open(target, argv->len > 0 ? &argv->items[1] : nullptr, argv->len > 0 ? argv->len - 1 : 0,
                               dir, &err) != status_ok) {
-        sessions_item_error(item, error_text(&err));
+        sessions_sink_fail(sink, error_text(&err));
         return SESSIONS_CMD_ERROR;
     }
     return SESSIONS_CMD_NORMAL;
@@ -381,7 +385,7 @@ const struct sessions_command_entry sessions_cmd_role_processes = {
     .old_name = "list-processes",
     .usage = "[-R] [-p pid] [-r role] [-t pane]",
     .target = SESSIONS_TARGET_NONE,
-    .exec = outside_processes,
+    .call = outside_processes,
 };
 
 const struct sessions_command_entry sessions_cmd_role_usage = {
@@ -391,7 +395,7 @@ const struct sessions_command_entry sessions_cmd_role_usage = {
     .old_name = "role-usage",
     .usage = "",
     .target = SESSIONS_TARGET_NONE,
-    .exec = outside_usage,
+    .call = outside_usage,
 };
 
 const struct sessions_command_entry sessions_cmd_outside_open = {
@@ -401,7 +405,7 @@ const struct sessions_command_entry sessions_cmd_outside_open = {
     .old_name = "hand-outside",
     .usage = "[-c start-directory] target [argument ...]",
     .target = SESSIONS_TARGET_NONE,
-    .exec = outside_open,
+    .call = outside_open,
 };
 
 const struct sessions_command_entry *const sessions_cmd_outside_entries[] = {

@@ -132,26 +132,26 @@ static bool option_cmd_target_text(const struct lang_target *target, struct buf 
 }
 
 // options_scope_from_name with -t's text.
-STATUS static enum status option_cmd_scope_from_name(const struct sessions_core *core, const struct sessions_item *item,
+STATUS static enum status option_cmd_scope_from_name(const struct sessions_core *core, const struct sessions_sink *sink,
                                               struct sessions_scope_flags flags, str name,
                                               const struct lang_target *target, struct sessions_place *place,
                                               uint8_t *scope, struct error *err) {
     struct buf text;
-    buf_init(&text, item->a);
+    buf_init(&text, sink->a);
     str t = {0};
     bool has = option_cmd_target_text(target, &text);
     if (has) {
         t = buf_str(&text);
     }
-    enum status s = sessions_options_scope_from_name(core, flags, name, &item->target, has ? &t : nullptr, place,
+    enum status s = sessions_options_scope_from_name(core, flags, name, &sink->target, has ? &t : nullptr, place,
                                                      scope, err);
     buf_drop(&text);
     return s;
 }
 
-// The match of a name a person typed, said on the item unless quiet: whether to go on, and if not
+// The match of a name a person typed, said to the function unless quiet: whether to go on, and if not
 // the result.
-static bool option_cmd_match(const struct sessions_core *core, struct sessions_item *item, str argument, bool quiet,
+static bool option_cmd_match(const struct sessions_core *core, struct sessions_sink *sink, str argument, bool quiet,
                              str *name, bool *has_idx, uint32_t *idx, enum sessions_cmd_result *result) {
     enum sessions_option_match m = sessions_options_match_name(core, argument, name, has_idx, idx);
     if (m == SESSIONS_OPTION_MATCH_FOUND) {
@@ -161,8 +161,8 @@ static bool option_cmd_match(const struct sessions_core *core, struct sessions_i
         *result = SESSIONS_CMD_NORMAL;
         return false;
     }
-    sessions_item_errorf(item, "%s option: %.*s", m == SESSIONS_OPTION_MATCH_AMBIGUOUS ? "ambiguous" : "invalid",
-                         (int)argument.len, argument.ptr);
+    sessions_sink_failf(sink, "%s option: %.*s", m == SESSIONS_OPTION_MATCH_AMBIGUOUS ? "ambiguous" : "invalid",
+                        (int)argument.len, argument.ptr);
     *result = SESSIONS_CMD_ERROR;
     return false;
 }
@@ -170,20 +170,20 @@ static bool option_cmd_match(const struct sessions_core *core, struct sessions_i
 // --- option set, hook set -------------------------------------------------------------------------
 
 // Removes or defaults the option, failing the command with its cause.
-static bool option_cmd_remove(struct sessions_core *core, struct sessions_item *item, struct sessions_place place,
+static bool option_cmd_remove(struct sessions_core *core, struct sessions_sink *sink, struct sessions_place place,
                               str name, const uint32_t *idx) {
     struct error err;
     if (sessions_options_remove_or_default(core, place, name, idx, &err) != status_ok) {
-        sessions_item_error(item, error_text(&err));
+        sessions_sink_fail(sink, error_text(&err));
         return false;
     }
     return true;
 }
 
 // -U: unsets it in every pane of the tab too.
-static bool option_cmd_unset_panes(struct sessions_core *core, struct sessions_item *item, str name,
+static bool option_cmd_unset_panes(struct sessions_core *core, struct sessions_sink *sink, str name,
                                    const uint32_t *idx) {
-    const struct sessions_tab *tab = item->target.has_tab ? sessions_core_tab(core, item->target.tab) : nullptr;
+    const struct sessions_tab *tab = sink->target.has_tab ? sessions_core_tab(core, sink->target.tab) : nullptr;
     if (tab == nullptr) {
         return true;
     }
@@ -196,7 +196,7 @@ static bool option_cmd_unset_panes(struct sessions_core *core, struct sessions_i
         struct sessions_place p = {.kind = SESSIONS_PLACE_PANE, .id = panes.items[i]};
         const struct sessions_options *oo = sessions_options_at(core, p);
         if (oo != nullptr && sessions_options_get_only(oo, name) != nullptr) {
-            ok = option_cmd_remove(core, item, p, name, idx);
+            ok = option_cmd_remove(core, sink, p, name, idx);
         }
     }
     sessions_id_list_drop(core->a, &panes);
@@ -229,7 +229,7 @@ STATUS static enum status option_cmd_set_array(struct sessions_core *core, enum 
     return sessions_options_array_assign(core, place, name, value, err);
 }
 
-static enum sessions_cmd_result option_cmd_set_open(struct sessions_core *core, struct sessions_item *item,
+static enum sessions_cmd_result option_cmd_set_open(struct sessions_core *core, struct sessions_sink *sink,
                                                     enum sessions_options_of of,
                                                     const struct sessions_option_set_args *args, struct buf *value) {
     str argument = args->name;
@@ -237,13 +237,13 @@ static enum sessions_cmd_result option_cmd_set_open(struct sessions_core *core, 
     bool has_idx;
     uint32_t idx;
     enum sessions_cmd_result result;
-    if (!option_cmd_match(core, item, argument, args->quiet, &name, &has_idx, &idx, &result)) {
+    if (!option_cmd_match(core, sink, argument, args->quiet, &name, &has_idx, &idx, &result)) {
         return result;
     }
     // The value: -F expanded, or a hook's typed action as its words.
     bool has_value = args->has_value;
     if (has_value && args->expand) {
-        sessions_commands_expand_from_target(core, item, buf_str(&args->value), value);
+        sessions_commands_expand_from_target(core, sink, buf_str(&args->value), value);
     } else if (has_value) {
         buf_put(value, buf_str(&args->value));
     } else if (args->has_action) {
@@ -257,11 +257,11 @@ static enum sessions_cmd_result option_cmd_set_open(struct sessions_core *core, 
     // The scope and the options the option goes in.
     struct sessions_place place;
     uint8_t scope;
-    if (option_cmd_scope_from_name(core, item, args->flags, name, args->target, &place, &scope, &err) != status_ok) {
+    if (option_cmd_scope_from_name(core, sink, args->flags, name, args->target, &place, &scope, &err) != status_ok) {
         if (args->quiet) {
             return SESSIONS_CMD_NORMAL;
         }
-        sessions_item_error(item, error_text(&err));
+        sessions_sink_fail(sink, error_text(&err));
         return SESSIONS_CMD_ERROR;
     }
     const struct sessions_options *oo = sessions_options_at(core, place);
@@ -274,7 +274,7 @@ static enum sessions_cmd_result option_cmd_set_open(struct sessions_core *core, 
 
     // Array options and indexes must match up.
     if (has_idx && (user || !parent_is_array)) {
-        sessions_item_errorf(item, "not an array: %.*s", (int)argument.len, argument.ptr);
+        sessions_sink_failf(sink, "not an array: %.*s", (int)argument.len, argument.ptr);
         return SESSIONS_CMD_ERROR;
     }
 
@@ -284,11 +284,11 @@ static enum sessions_cmd_result option_cmd_set_open(struct sessions_core *core, 
         if (args->quiet) {
             return SESSIONS_CMD_NORMAL;
         }
-        sessions_item_errorf(item, "already set: %.*s", (int)argument.len, argument.ptr);
+        sessions_sink_failf(sink, "already set: %.*s", (int)argument.len, argument.ptr);
         return SESSIONS_CMD_ERROR;
     }
 
-    if (args->unset_in_panes && scope == SESSIONS_SCOPE_TAB && !option_cmd_unset_panes(core, item, name, idxp)) {
+    if (args->unset_in_panes && scope == SESSIONS_SCOPE_TAB && !option_cmd_unset_panes(core, sink, name, idxp)) {
         return SESSIONS_CMD_ERROR;
     }
 
@@ -296,39 +296,39 @@ static enum sessions_cmd_result option_cmd_set_open(struct sessions_core *core, 
         if (!held) {
             return SESSIONS_CMD_NORMAL;
         }
-        if (!option_cmd_remove(core, item, place, name, idxp)) {
+        if (!option_cmd_remove(core, sink, place, name, idxp)) {
             return SESSIONS_CMD_ERROR;
         }
     } else if (user) {
         if (!has_value) {
-            sessions_item_error(item, STR("empty value"));
+            sessions_sink_fail(sink, STR("empty value"));
             return SESSIONS_CMD_ERROR;
         }
         sessions_options_set_string(core, place, name, args->append, v);
     } else if (!has_idx && !parent_is_array) {
         if (parent_entry == nullptr) {
-            sessions_item_errorf(item, "invalid option: %.*s", (int)argument.len, argument.ptr);
+            sessions_sink_failf(sink, "invalid option: %.*s", (int)argument.len, argument.ptr);
             return SESSIONS_CMD_ERROR;
         }
         if (sessions_options_from_string(core, place, parent_entry, str_from(parent_entry->name),
                                          has_value ? &v : nullptr, args->append, &err) != status_ok) {
-            sessions_item_error(item, error_text(&err));
+            sessions_sink_fail(sink, error_text(&err));
             return SESSIONS_CMD_ERROR;
         }
     } else {
         if (!has_value) {
-            sessions_item_error(item, STR("empty value"));
+            sessions_sink_fail(sink, STR("empty value"));
             return SESSIONS_CMD_ERROR;
         }
         if (parent_entry == nullptr) {
-            sessions_item_errorf(item, "not an array: %.*s", (int)argument.len, argument.ptr);
+            sessions_sink_failf(sink, "not an array: %.*s", (int)argument.len, argument.ptr);
             return SESSIONS_CMD_ERROR;
         }
         if (!held) {
             sessions_options_empty(core, place, parent_entry);
         }
         if (option_cmd_set_array(core, of, args, place, name, idxp, v, &err) != status_ok) {
-            sessions_item_error(item, error_text(&err));
+            sessions_sink_fail(sink, error_text(&err));
             return SESSIONS_CMD_ERROR;
         }
     }
@@ -337,12 +337,12 @@ static enum sessions_cmd_result option_cmd_set_open(struct sessions_core *core, 
     return SESSIONS_CMD_NORMAL;
 }
 
-enum sessions_cmd_result sessions_commands_option_set(struct sessions_core *core, struct sessions_item *item,
+enum sessions_cmd_result sessions_commands_option_set(struct sessions_core *core, struct sessions_sink *sink,
                                                       enum sessions_options_of of,
                                                       const struct sessions_option_set_args *args) {
-    // hook set -R: fire the hook straight away (notify_hook), for the item's target.
+    // hook set -R: fire the hook straight away (notify_hook), for its target.
     if (of == SESSIONS_OF_HOOKS && args->run_now) {
-        const struct sessions_found *t = &item->target;
+        const struct sessions_found *t = &sink->target;
         struct sessions_hook_facts *facts = sessions_hook_facts_new(core->a, args->name);
         facts->has_pane = t->has_pane;
         facts->pane = t->pane;
@@ -350,14 +350,14 @@ enum sessions_cmd_result sessions_commands_option_set(struct sessions_core *core
         facts->tab = t->tab;
         facts->has_session = t->has_session;
         facts->session = t->session;
-        sessions_queue_insert_hook(core, item, t->has_session ? &t->session : nullptr, t, facts);
+        sessions_sink_hook(core, sink, t->has_session ? &t->session : nullptr, t, facts);
         return SESSIONS_CMD_NORMAL;
     }
     // What changes is reported to tools once, as it ends up.
     struct buf value;
     buf_init(&value, core->a);
     sessions_options_change_begin(core);
-    enum sessions_cmd_result result = option_cmd_set_open(core, item, of, args, &value);
+    enum sessions_cmd_result result = option_cmd_set_open(core, sink, of, args, &value);
     sessions_options_change_end(core);
     buf_drop(&value);
     return result;
@@ -367,7 +367,7 @@ enum sessions_cmd_result sessions_commands_option_set(struct sessions_core *core
 
 // Where the shown options go: printed.
 struct option_cmd_shown {
-    struct sessions_item *item;
+    struct sessions_sink *sink;
     const struct sessions_option_show_args *args;
 };
 
@@ -378,7 +378,7 @@ static bool option_cmd_is_string(const struct sessions_option_item *o) {
 // cmd_show_options_print: an option, or one item of its array, or with no index every item.
 static void option_cmd_print(struct option_cmd_shown *out, const struct sessions_option_item *o,
                              const uint32_t *idx, bool parent) {
-    struct allocator *a = out->item->a;
+    struct allocator *a = out->sink->a;
     if (idx == nullptr && o->value.kind == SESSIONS_VALUE_ARRAY && sessions_option_item_is_array(o)) {
         size_t n = vt_map_count(&o->value.array);
         if (n == 0) {
@@ -389,7 +389,7 @@ static void option_cmd_print(struct option_cmd_shown *out, const struct sessions
                 if (parent) {
                     buf_put_byte(&line, '*');
                 }
-                sessions_item_print(out->item, buf_str(&line));
+                sessions_sink_print(out->sink, buf_str(&line));
                 buf_drop(&line);
             }
             return;
@@ -426,7 +426,7 @@ static void option_cmd_print(struct option_cmd_shown *out, const struct sessions
             buf_put(&line, buf_str(&value));
         }
     }
-    sessions_item_print(out->item, buf_str(&line));
+    sessions_sink_print(out->sink, buf_str(&line));
     buf_drop(&line);
     buf_drop(&value);
     buf_drop(&name);
@@ -476,12 +476,12 @@ static void option_cmd_show_all(const struct sessions_core *core, struct option_
 
 static enum sessions_cmd_result option_cmd_show_into(const struct sessions_core *core, struct option_cmd_shown *out,
                                                      enum sessions_options_of of) {
-    struct sessions_item *item = out->item;
+    struct sessions_sink *sink = out->sink;
     const struct sessions_option_show_args *args = out->args;
     struct error err;
     if (!args->has_name) {
         struct buf text;
-        buf_init(&text, item->a);
+        buf_init(&text, sink->a);
         str t = {0};
         bool has = option_cmd_target_text(args->target, &text);
         if (has) {
@@ -490,7 +490,7 @@ static enum sessions_cmd_result option_cmd_show_into(const struct sessions_core 
         struct sessions_place place;
         uint8_t scope;
         enum status s =
-            sessions_options_scope_from_flags(args->flags, &item->target, has ? &t : nullptr, &place, &scope, &err);
+            sessions_options_scope_from_flags(args->flags, &sink->target, has ? &t : nullptr, &place, &scope, &err);
         buf_drop(&text);
         if (s == status_ok) {
             option_cmd_show_all(core, out, of, scope, place);
@@ -499,7 +499,7 @@ static enum sessions_cmd_result option_cmd_show_into(const struct sessions_core 
         if (args->quiet) {
             return SESSIONS_CMD_NORMAL;
         }
-        sessions_item_error(item, error_text(&err));
+        sessions_sink_fail(sink, error_text(&err));
         return SESSIONS_CMD_ERROR;
     }
 
@@ -508,16 +508,16 @@ static enum sessions_cmd_result option_cmd_show_into(const struct sessions_core 
     bool has_idx;
     uint32_t idx;
     enum sessions_cmd_result result;
-    if (!option_cmd_match(core, item, argument, args->quiet, &name, &has_idx, &idx, &result)) {
+    if (!option_cmd_match(core, sink, argument, args->quiet, &name, &has_idx, &idx, &result)) {
         return result;
     }
     struct sessions_place place;
     uint8_t scope;
-    if (option_cmd_scope_from_name(core, item, args->flags, name, args->target, &place, &scope, &err) != status_ok) {
+    if (option_cmd_scope_from_name(core, sink, args->flags, name, args->target, &place, &scope, &err) != status_ok) {
         if (args->quiet) {
             return SESSIONS_CMD_NORMAL;
         }
-        sessions_item_error(item, error_text(&err));
+        sessions_sink_fail(sink, error_text(&err));
         return SESSIONS_CMD_ERROR;
     }
     const struct sessions_options *oo = sessions_options_at(core, place);
@@ -533,59 +533,62 @@ static enum sessions_cmd_result option_cmd_show_into(const struct sessions_core 
         if (args->quiet) {
             return SESSIONS_CMD_NORMAL;
         }
-        sessions_item_errorf(item, "invalid option: %.*s", (int)argument.len, argument.ptr);
+        sessions_sink_failf(sink, "invalid option: %.*s", (int)argument.len, argument.ptr);
         return SESSIONS_CMD_ERROR;
     }
     return SESSIONS_CMD_NORMAL;
 }
 
-enum sessions_cmd_result sessions_commands_option_show(const struct sessions_core *core, struct sessions_item *item,
+enum sessions_cmd_result sessions_commands_option_show(const struct sessions_core *core, struct sessions_sink *sink,
                                                        enum sessions_options_of of,
                                                        const struct sessions_option_show_args *args) {
-    struct option_cmd_shown out = {.item = item, .args = args};
+    struct option_cmd_shown out = {.sink = sink, .args = args};
     return option_cmd_show_into(core, &out, of);
 }
 
 // --- The entries ------------------------------------------------------------------------------------
 
-static enum sessions_cmd_result option_cmd_set(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_option_set *r = lang_request_get_option_set(item->request);
+static enum sessions_cmd_result option_cmd_set(struct sessions_core *core, struct sessions_sink *sink,
+                                               const struct lang_request *request) {
+    const struct lang_option_set *r = lang_request_get_option_set(request);
     if (r == nullptr) {
-        return sessions_commands_wrong(item);
+        return sessions_commands_wrong(sink);
     }
     struct sessions_found found;
-    if (!sessions_commands_find(core, item, r->target, SESSIONS_TARGET_PANE, SESSIONS_FIND_CANFAIL, &found)) {
+    if (!sessions_commands_find(core, sink, r->target, SESSIONS_TARGET_PANE, SESSIONS_FIND_CANFAIL, &found)) {
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_option_set_args args;
     sessions_option_set_args_init(core->a, &args);
     sessions_commands_option_read_set(r, &args);
-    enum sessions_cmd_result result = sessions_commands_option_set(core, item, SESSIONS_OF_OPTIONS, &args);
+    enum sessions_cmd_result result = sessions_commands_option_set(core, sink, SESSIONS_OF_OPTIONS, &args);
     sessions_option_set_args_drop(core->a, &args);
     return result;
 }
 
-static enum sessions_cmd_result option_cmd_show(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_option_show *r = lang_request_get_option_show(item->request);
+static enum sessions_cmd_result option_cmd_show(struct sessions_core *core, struct sessions_sink *sink,
+                                                const struct lang_request *request) {
+    const struct lang_option_show *r = lang_request_get_option_show(request);
     if (r == nullptr) {
-        return sessions_commands_wrong(item);
+        return sessions_commands_wrong(sink);
     }
     struct sessions_found found;
-    if (!sessions_commands_find(core, item, r->target, SESSIONS_TARGET_PANE, SESSIONS_FIND_CANFAIL, &found)) {
+    if (!sessions_commands_find(core, sink, r->target, SESSIONS_TARGET_PANE, SESSIONS_FIND_CANFAIL, &found)) {
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_option_show_args args;
     sessions_commands_option_read_show(r, &args);
-    return sessions_commands_option_show(core, item, SESSIONS_OF_OPTIONS, &args);
+    return sessions_commands_option_show(core, sink, SESSIONS_OF_OPTIONS, &args);
 }
 
-static enum sessions_cmd_result hook_cmd_set(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_hook_set *r = lang_request_get_hook_set(item->request);
+static enum sessions_cmd_result hook_cmd_set(struct sessions_core *core, struct sessions_sink *sink,
+                                             const struct lang_request *request) {
+    const struct lang_hook_set *r = lang_request_get_hook_set(request);
     if (r == nullptr) {
-        return sessions_commands_wrong(item);
+        return sessions_commands_wrong(sink);
     }
     struct sessions_found found;
-    if (!sessions_commands_find(core, item, r->target, SESSIONS_TARGET_PANE, SESSIONS_FIND_CANFAIL, &found)) {
+    if (!sessions_commands_find(core, sink, r->target, SESSIONS_TARGET_PANE, SESSIONS_FIND_CANFAIL, &found)) {
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_option_set_args args;
@@ -593,27 +596,28 @@ static enum sessions_cmd_result hook_cmd_set(struct sessions_core *core, struct 
     struct error err;
     enum sessions_cmd_result result;
     if (sessions_commands_hook_read_set(core, r, &args, &err) != status_ok) {
-        sessions_item_error(item, error_text(&err));
+        sessions_sink_fail(sink, error_text(&err));
         result = SESSIONS_CMD_ERROR;
     } else {
-        result = sessions_commands_option_set(core, item, SESSIONS_OF_HOOKS, &args);
+        result = sessions_commands_option_set(core, sink, SESSIONS_OF_HOOKS, &args);
     }
     sessions_option_set_args_drop(core->a, &args);
     return result;
 }
 
-static enum sessions_cmd_result hook_cmd_show(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_hook_show *r = lang_request_get_hook_show(item->request);
+static enum sessions_cmd_result hook_cmd_show(struct sessions_core *core, struct sessions_sink *sink,
+                                              const struct lang_request *request) {
+    const struct lang_hook_show *r = lang_request_get_hook_show(request);
     if (r == nullptr) {
-        return sessions_commands_wrong(item);
+        return sessions_commands_wrong(sink);
     }
     struct sessions_found found;
-    if (!sessions_commands_find(core, item, r->target, SESSIONS_TARGET_PANE, SESSIONS_FIND_CANFAIL, &found)) {
+    if (!sessions_commands_find(core, sink, r->target, SESSIONS_TARGET_PANE, SESSIONS_FIND_CANFAIL, &found)) {
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_option_show_args args;
     sessions_commands_hook_read_show(r, &args);
-    return sessions_commands_option_show(core, item, SESSIONS_OF_HOOKS, &args);
+    return sessions_commands_option_show(core, sink, SESSIONS_OF_HOOKS, &args);
 }
 
 const struct sessions_command_entry sessions_cmd_option_set = {
@@ -625,7 +629,7 @@ const struct sessions_command_entry sessions_cmd_option_set = {
     .usage = "[-aFgopqsuUw] [-t target-pane] option [value]",
     .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = option_cmd_set,
+    .call = option_cmd_set,
 };
 
 const struct sessions_command_entry sessions_cmd_option_show = {
@@ -637,7 +641,7 @@ const struct sessions_command_entry sessions_cmd_option_show = {
     .usage = "[-AgHpqsvw] [-t target-pane] [option]",
     .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = option_cmd_show,
+    .call = option_cmd_show,
 };
 
 const struct sessions_command_entry sessions_cmd_hook_set = {
@@ -648,7 +652,7 @@ const struct sessions_command_entry sessions_cmd_hook_set = {
     .usage = "[-agpRuw] [-t target-pane] hook [command]",
     .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = hook_cmd_set,
+    .call = hook_cmd_set,
 };
 
 const struct sessions_command_entry sessions_cmd_hook_show = {
@@ -659,5 +663,5 @@ const struct sessions_command_entry sessions_cmd_hook_show = {
     .usage = "[-gpw] [-t target-pane] [hook]",
     .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = hook_cmd_show,
+    .call = hook_cmd_show,
 };

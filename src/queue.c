@@ -120,10 +120,13 @@ void sessions_origin_drop(struct allocator *a, struct sessions_origin *origin) {
 
 // --- Items ------------------------------------------------------------------------------------------
 
+static void item_put(void *to, enum sessions_out_kind kind, str text);
+
 static struct sessions_item *item_new(struct sessions_core *core, enum sessions_work_kind kind, str name) {
     struct allocator *a = core->a;
     struct sessions_item *item = ALLOC_ZEROED(a, struct sessions_item, 1);
     item->a = a;
+    item->sink = (struct sessions_sink){.a = a, .put = item_put, .to = item};
     item->kind = kind;
     buf_init(&item->name, a);
     buf_put(&item->name, name);
@@ -218,6 +221,11 @@ static struct sessions_out *item_push_out(struct sessions_item *item, enum sessi
     return o;
 }
 
+// What an item's function says, kept to be delivered after it runs.
+static void item_put(void *to, enum sessions_out_kind kind, str text) {
+    buf_put(&item_push_out(to, kind)->text, text);
+}
+
 void sessions_item_print(struct sessions_item *item, str text) {
     buf_put(&item_push_out(item, SESSIONS_OUT_PRINT)->text, text);
 }
@@ -239,9 +247,9 @@ bool sessions_item_printed_wanted(const struct sessions_item *item) {
 
 void sessions_item_origin(const struct sessions_item *item, struct sessions_origin *out) {
     *out = (struct sessions_origin){
-        .current = item->current,
-        .has_event = item->has_event,
-        .event = item->event,
+        .current = item->sink.current,
+        .has_event = item->sink.has_event,
+        .event = item->sink.event,
         .flags = item->state == nullptr ? 0 : item->state->flags,
         .hook = sessions_hook_facts_clone(item->a, item->hook),
         .has_file = item->has_file,
@@ -254,31 +262,32 @@ void sessions_item_origin(const struct sessions_item *item, struct sessions_orig
 }
 
 void sessions_item_target(const struct sessions_item *item, struct sessions_found *out) {
-    *out = item->target;
+    *out = item->sink.target;
 }
 
 bool sessions_item_client(const struct sessions_item *item, uint32_t *client) {
-    if (item->has_client) {
-        *client = item->client;
+    if (item->sink.has_client) {
+        *client = item->sink.client;
     }
-    return item->has_client;
+    return item->sink.has_client;
 }
 
 // A call in a list of actions run in order (a sequence a person's binding holds, a hook's, the rest behind a function
 // that waits): called in its turn, with the item's state, for its client or else the current one.
 static enum sessions_cmd_result queue_call_run(struct sessions_core *core, struct sessions_item *item, void *data) {
     const struct sessions_action *call = data;
-    if (!item->has_client) {
+    if (!item->sink.has_client) {
         uint32_t client;
-        item->has_client = sessions_find_current_client(core, item, &client);
-        item->client = client;
+        item->sink.has_client = sessions_find_current_client(core, &item->sink, &client);
+        item->sink.client = client;
     }
-    item->has_target_client = item->has_client;
-    item->target_client = item->client;
-    struct sessions_key_press press = {.has_client = item->has_client, .client = item->client, .current = item->current};
-    if (item->has_event) {
+    item->sink.has_target_client = item->sink.has_client;
+    item->sink.target_client = item->sink.client;
+    struct sessions_key_press press = {
+        .has_client = item->sink.has_client, .client = item->sink.client, .current = item->sink.current};
+    if (item->sink.has_event) {
         press.has_event = true;
-        press.event = item->event;
+        press.event = item->sink.event;
     }
     call->call(core, &press, call->call_data);
     return SESSIONS_CMD_NORMAL;
@@ -523,8 +532,8 @@ static const uint32_t *item_queue(const struct sessions_item *item) {
 static void item_set_queue(struct sessions_item *item, const uint32_t *queue, const uint32_t *client) {
     item->has_queue = queue != nullptr;
     item->queue = queue == nullptr ? 0 : *queue;
-    item->has_client = client != nullptr;
-    item->client = client == nullptr ? 0 : *client;
+    item->sink.has_client = client != nullptr;
+    item->sink.client = client == nullptr ? 0 : *client;
 }
 
 // An item joins a state: it takes the state's current target, event, hook and file, and its number
@@ -534,9 +543,9 @@ static void queue_link(struct sessions_core *core, struct sessions_item *item, s
     item->state = s;
     if (s != nullptr) {
         s->refs++;
-        item->current = s->current;
-        item->has_event = s->has_event;
-        item->event = s->event;
+        item->sink.current = s->current;
+        item->sink.has_event = s->has_event;
+        item->sink.event = s->event;
         sessions_hook_facts_free(item->a, item->hook);
         item->hook = sessions_hook_facts_clone(item->a, s->hook);
         item->has_file = s->has_file;
@@ -677,7 +686,7 @@ static void queue_insert_items(struct sessions_core *core, const struct sessions
         s = after->state;
     }
     const uint32_t *queue = item_queue(after);
-    const uint32_t *client = after->has_client ? &after->client : nullptr;
+    const uint32_t *client = after->sink.has_client ? &after->sink.client : nullptr;
     struct sessions_queue_list *l = list_get(q, queue);
     size_t at;
     at = list_position(l, after->id, &at) ? at + 1 : 0;
@@ -778,8 +787,8 @@ void sessions_queue_insert_after_delay(struct sessions_core *core, const struct 
         .n = (uint32_t)++q->next_id,
         .has_queue = after->has_queue,
         .queue = after->queue,
-        .has_client = after->has_client,
-        .client = after->client,
+        .has_client = after->sink.has_client,
+        .client = after->sink.client,
         .actions = *actions,
     };
     sessions_item_origin(after, &d->origin);
@@ -868,9 +877,9 @@ void sessions_queue_insert_hook(struct sessions_core *core, const struct session
     // A hook calls its functions now, each in turn (kb ix-is-functions-commands-only-in-the-shell); a compiled
     // function's call is queued, after them.
     struct sessions_key_press press = {.current = *current};
-    if (item != nullptr && item->has_event) {
+    if (item != nullptr && item->sink.has_event) {
         press.has_event = true;
-        press.event = item->event;
+        press.event = item->sink.event;
     }
     struct sessions_actions queued;
     sessions_actions_init(&queued);
@@ -892,18 +901,23 @@ void sessions_queue_insert_hook(struct sessions_core *core, const struct session
     }
     struct sessions_origin origin = {
         .current = *current,
-        .has_event = item != nullptr && item->has_event,
+        .has_event = item != nullptr && item->sink.has_event,
         .flags = SESSIONS_STATE_NO_HOOKS,
         .hook = facts,
     };
     if (origin.has_event) {
-        origin.event = item->event;
+        origin.event = item->sink.event;
     }
     if (item != nullptr) {
         sessions_queue_insert_after_with(core, item, &origin, &actions);
     } else {
         sessions_queue_run_actions_on(core, nullptr, nullptr, &origin, &actions);
     }
+}
+
+void sessions_sink_hook(struct sessions_core *core, const struct sessions_sink *sink, const uint32_t *session,
+                       const struct sessions_found *current, struct sessions_hook_facts *facts) {
+    sessions_queue_insert_hook(core, sink->put == item_put ? sink->to : nullptr, session, current, facts);
 }
 
 // What notify queued: the hook's name and its target.
@@ -1078,13 +1092,13 @@ static void queue_add_message(struct sessions_core *core, const struct sessions_
     }
     struct buf line;
     buf_init(&line, core->a);
-    const struct sessions_client *c = item->has_client ? sessions_core_client(core, item->client) : nullptr;
+    const struct sessions_client *c = item->sink.has_client ? sessions_core_client(core, item->sink.client) : nullptr;
     if (c != nullptr) {
         uint32_t s;
         queue_client_name(c, &line);
-        if (item->has_event && sessions_client_session(c, &s) && item->event.key != PLATFORM_KEYC_NONE) {
+        if (item->sink.has_event && sessions_client_session(c, &s) && item->sink.event.key != PLATFORM_KEYC_NONE) {
             buf_put(&line, STR(" key "));
-            sessions_key_name(&line, item->event.key);
+            sessions_key_name(&line, item->sink.event.key);
             buf_put(&line, STR(": "));
         } else {
             buf_put(&line, STR(" command: "));
@@ -1207,7 +1221,7 @@ static void queue_fill_event_args(struct sessions_core *core, struct sessions_it
     if (program == nullptr || program->from_event.len == 0) {
         return;
     }
-    struct sessions_found ctx = queue_event_context(core, item->hook, &item->current);
+    struct sessions_found ctx = queue_event_context(core, item->hook, &item->sink.current);
     struct buf value;
     buf_init(&value, core->a);
     for (size_t i = 0; i < program->from_event.len; i++) {
@@ -1216,7 +1230,7 @@ static void queue_fill_event_args(struct sessions_core *core, struct sessions_it
         enum lang_value_type type;
         buf_clear(&value);
         if (lang_format_field_of(arg->field, &name, &type)) {
-            queue_event_value(core, &ctx, item->has_client ? &item->client : nullptr, item->hook, str_from(name),
+            queue_event_value(core, &ctx, item->sink.has_client ? &item->sink.client : nullptr, item->hook, str_from(name),
                               &value);
         }
         if (arg->index < program->argv.len) {
@@ -1231,16 +1245,16 @@ static void queue_fill_event_args(struct sessions_core *core, struct sessions_it
 // target, else the client's.
 static bool queue_hook_target(const struct sessions_core *core, const struct sessions_item *item,
                               struct sessions_found *out) {
-    if (sessions_find_valid(core, &item->target)) {
-        *out = item->target;
+    if (sessions_find_valid(core, &item->sink.target)) {
+        *out = item->sink.target;
         return true;
     }
-    if (sessions_find_valid(core, &item->current)) {
-        *out = item->current;
+    if (sessions_find_valid(core, &item->sink.current)) {
+        *out = item->sink.current;
         return true;
     }
-    if (item->has_client) {
-        sessions_find_from_client(core, item->client, out);
+    if (item->sink.has_client) {
+        sessions_find_from_client(core, item->sink.client, out);
         return out->has_session;
     }
     return false;
@@ -1271,8 +1285,8 @@ static void queue_item_hook(struct sessions_core *core, struct sessions_item *it
 // command-error hook.
 static enum sessions_cmd_result queue_fire_function(struct sessions_core *core, struct sessions_item *item) {
     const struct sessions_command_entry *entry = item->entry;
-    bool saved_has = item->has_client;
-    uint32_t saved = item->client;
+    bool saved_has = item->sink.has_client;
+    uint32_t saved = item->sink.client;
     queue_fill_event_args(core, item);
     if (item->command && core->config_finished) {
         struct buf noun_verb;
@@ -1286,15 +1300,19 @@ static enum sessions_cmd_result queue_fire_function(struct sessions_core *core, 
     }
 
     uint32_t client;
-    if (!item->has_client) {
-        item->has_client = sessions_find_current_client(core, item, &client);
-        item->client = client;
+    if (!item->sink.has_client) {
+        item->sink.has_client = sessions_find_current_client(core, &item->sink, &client);
+        item->sink.client = client;
     }
     // A function that names a client (-c or -t) finds it itself (sessions_find_client).
-    item->has_target_client = sessions_find_current_client(core, item, &client);
-    item->target_client = client;
+    item->sink.has_target_client = sessions_find_current_client(core, &item->sink, &client);
+    item->sink.target_client = client;
 
-    enum sessions_cmd_result retval = entry->exec(core, item);
+    // A function that takes its arguments is called with them and the item's sink; one not yet moved takes the item.
+    item->sink.typed = sessions_item_printed_wanted(item);
+    item->sink.repeat = item->state != nullptr && (item->state->flags & SESSIONS_STATE_REPEAT) != 0;
+    enum sessions_cmd_result retval =
+        entry->call != nullptr ? entry->call(core, &item->sink, item->request) : entry->exec(core, item);
     struct sessions_queue *q = core->queue;
     if (q->has_outlet && q->outlet.changed != nullptr) {
         q->outlet.changed(core);
@@ -1313,8 +1331,8 @@ static enum sessions_cmd_result queue_fire_function(struct sessions_core *core, 
         }
     }
 
-    item->has_client = saved_has;
-    item->client = saved;
+    item->sink.has_client = saved_has;
+    item->sink.client = saved;
     if (retval == SESSIONS_CMD_ERROR) {
         struct sessions_found fs;
         bool has = queue_hook_target(core, item, &fs);
@@ -1363,7 +1381,7 @@ static void queue_log_failed(struct sessions_core *core, struct sessions_item *i
 // stderr, an attached client's status line with its first letter upper case.
 static void queue_error_to(struct sessions_core *core, const struct sessions_item *item, str msg) {
     struct sessions_queue *q = core->queue;
-    const struct sessions_client *c = item->has_client ? sessions_core_client(core, item->client) : nullptr;
+    const struct sessions_client *c = item->sink.has_client ? sessions_core_client(core, item->sink.client) : nullptr;
     struct buf line;
     buf_init(&line, core->a);
     if (c == nullptr) {
@@ -1381,7 +1399,7 @@ static void queue_error_to(struct sessions_core *core, const struct sessions_ite
         buf_drop(&line);
         return;
     }
-    uint32_t id = item->client;
+    uint32_t id = item->sink.client;
     uint32_t s;
     if (!sessions_client_session(c, &s)) {
         queue_client_name(c, &line);
@@ -1408,10 +1426,11 @@ static void queue_error_to(struct sessions_core *core, const struct sessions_ite
 
 // A key's, a hook's or a menu's function's failure, said as a key's is; what it printed has no reader.
 static void queue_deliver_key(struct sessions_core *core, struct sessions_item *item) {
-    struct sessions_key_press press = {.has_client = item->has_client, .client = item->client, .current = item->current};
-    if (item->has_event) {
+    struct sessions_key_press press = {
+        .has_client = item->sink.has_client, .client = item->sink.client, .current = item->sink.current};
+    if (item->sink.has_event) {
         press.has_event = true;
-        press.event = item->event;
+        press.event = item->sink.event;
     }
     for (size_t i = 0; i < item->nout; i++) {
         if (item->out[i].kind == SESSIONS_OUT_ERROR) {
@@ -1446,10 +1465,10 @@ void sessions_queue_deliver(struct sessions_core *core, struct sessions_item *it
         }
         switch (o->kind) {
         case SESSIONS_OUT_PRINT:
-            if (q->has_outlet && q->outlet.print != nullptr && item->has_client) {
-                q->outlet.print(core, item->client, text);
+            if (q->has_outlet && q->outlet.print != nullptr && item->sink.has_client) {
+                q->outlet.print(core, item->sink.client, text);
             } else {
-                undelivered_push(q, SESSIONS_UNDELIVERED_PRINT, item->has_client ? &item->client : nullptr, text);
+                undelivered_push(q, SESSIONS_UNDELIVERED_PRINT, item->sink.has_client ? &item->sink.client : nullptr, text);
             }
             break;
         case SESSIONS_OUT_ERROR:
@@ -1498,7 +1517,7 @@ uint32_t sessions_queue_next(struct sessions_core *core, const uint32_t *client)
             }
             // The state's current target as it is now: an item before may have moved it.
             if (item->state != nullptr) {
-                item->current = item->state->current;
+                item->sink.current = item->state->current;
             }
             item->time = platform_unix_ns();
             item->number = ++q->number;
@@ -1526,7 +1545,7 @@ uint32_t sessions_queue_next(struct sessions_core *core, const uint32_t *client)
             // The item's state takes what its command changed: the current target, for the items
             // after it.
             if (item->state != nullptr) {
-                item->state->current = item->current;
+                item->state->current = item->sink.current;
             }
             l = list_get(q, client);
             l->running = nullptr;

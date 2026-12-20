@@ -822,8 +822,8 @@ static void popup_resize(struct sessions_core *core, uint32_t client, void *data
 // A command-line client without a session exits with its popup's status (the client's retval).
 static void popup_answer_closed(struct sessions_core *core, uint64_t item, int32_t status) {
     struct sessions_item *it = sessions_queue_find(core, item);
-    if (it != nullptr && it->has_client) {
-        struct sessions_client *c = sessions_core_client(core, it->client);
+    if (it != nullptr && it->sink.has_client) {
+        struct sessions_client *c = sessions_core_client(core, it->sink.client);
         if (c != nullptr && !c->has_session) {
             c->retval = status;
         }
@@ -1165,7 +1165,7 @@ static struct sessions_job_callbacks popup_job_callbacks(struct sessions_core *c
 // The item was queued for no client (a hook's or config file's).
 static bool popup_item_has_no_client(struct sessions_core *core, uint64_t item) {
     const struct sessions_item *it = sessions_queue_find(core, item);
-    return it != nullptr && !it->has_client;
+    return it != nullptr && !it->sink.has_client;
 }
 
 bool sessions_popup_display(struct sessions_core *core, uint32_t client, const struct sessions_popup_spec *spec,

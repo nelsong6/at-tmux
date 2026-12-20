@@ -247,9 +247,9 @@ static bool menu_cmd_tab_range(const struct sessions_core *core, uint32_t client
 
 // The format context of the item's target (format_create_from_target).
 static struct sessions_format_context menu_cmd_target_context(const struct sessions_item *item) {
-    const struct sessions_found *t = &item->target;
-    return (struct sessions_format_context){.has_client = item->has_target_client,
-                                            .client = item->target_client,
+    const struct sessions_found *t = &item->sink.target;
+    return (struct sessions_format_context){.has_client = item->sink.has_target_client,
+                                            .client = item->sink.target_client,
                                             .has_session = t->has_session,
                                             .session = t->session,
                                             .has_tab = t->has_tab,
@@ -270,16 +270,16 @@ static bool menu_cmd_get_pos(const struct sessions_core *core, const struct sess
     if (w > f.tty_sx || h > f.tty_sy) {
         return false;
     }
-    if (item->has_event && item->event.has_mouse && item->event.mouse.valid) {
+    if (item->sink.has_event && item->sink.event.has_mouse && item->sink.event.mouse.valid) {
         f.has_mouse = true;
-        f.mouse_x = item->event.mouse.x;
-        f.mouse_y = item->event.mouse.y;
+        f.mouse_x = item->sink.event.mouse.x;
+        f.mouse_y = item->sink.event.mouse.y;
     }
     f.status_at = sessions_status_at_line(core, tc);
     uint32_t osx;
     uint32_t osy;
     sessions_tty_window_offset(core, tc, &f.ox, &f.oy, &osx, &osy);
-    const struct sessions_pane *wp = item->target.has_pane ? sessions_core_pane(core, item->target.pane) : nullptr;
+    const struct sessions_pane *wp = item->sink.target.has_pane ? sessions_core_pane(core, item->sink.target.pane) : nullptr;
     if (wp != nullptr) {
         f.pane_xoff = wp->xoff;
         f.pane_yoff = wp->yoff;
@@ -288,8 +288,8 @@ static bool menu_cmd_get_pos(const struct sessions_core *core, const struct sess
     }
     if (f.status_at != -1) {
         f.status_lines = sessions_status_line_size(core, tc);
-        if (item->target.has_tab_index) {
-            f.has_tab_range = menu_cmd_tab_range(core, tc, item->target.tab_index, &f.tab_range_line,
+        if (item->sink.target.has_tab_index) {
+            f.has_tab_range = menu_cmd_tab_range(core, tc, item->sink.target.tab_index, &f.tab_range_line,
                                                  &f.tab_range_start);
         }
     }
@@ -370,7 +370,7 @@ static void menu_cmd_build(const struct sessions_core *core, const struct sessio
             continue;
         }
         buf_clear(&label);
-        sessions_commands_expand_from_target(core, item, mi->name, &label);
+        sessions_commands_expand_from_target(core, &item->sink, mi->name, &label);
         if (label.len == 0) {
             sessions_action_drop(core->a, &actions[i]);
             continue;
@@ -388,15 +388,15 @@ static void menu_cmd_build(const struct sessions_core *core, const struct sessio
 static enum sessions_cmd_result menu_cmd_open(struct sessions_core *core, struct sessions_item *item) {
     const struct lang_menu_open *r = lang_request_get_menu_open(item->request);
     if (r == nullptr) {
-        return sessions_commands_wrong(item);
+        return sessions_commands_wrong(&item->sink);
     }
     struct sessions_found target;
-    if (!sessions_commands_find(core, item, r->target, SESSIONS_TARGET_PANE, 0, &target)) {
+    if (!sessions_commands_find(core, &item->sink, r->target, SESSIONS_TARGET_PANE, 0, &target)) {
         return SESSIONS_CMD_ERROR;
     }
     bool has_tc;
     uint32_t tc;
-    if (!sessions_commands_target_client(core, item, r->client, false, &has_tc, &tc) || !has_tc) {
+    if (!sessions_commands_target_client(core, &item->sink, r->client, false, &has_tc, &tc) || !has_tc) {
         return SESSIONS_CMD_ERROR;
     }
     const struct sessions_client *cl = sessions_core_client(core, tc);
@@ -457,7 +457,7 @@ static enum sessions_cmd_result menu_cmd_open(struct sessions_core *core, struct
     struct buf title;
     buf_init(&title, core->a);
     if (r->has_title) {
-        sessions_commands_expand_from_target(core, item, r->title, &title);
+        sessions_commands_expand_from_target(core, &item->sink, r->title, &title);
     }
     struct sessions_menu menu;
     menu_cmd_build(core, item, buf_str(&title), &r->items, actions, cl->tty->sx, &menu);
@@ -470,7 +470,7 @@ static enum sessions_cmd_result menu_cmd_open(struct sessions_core *core, struct
     if (r->stay_open) {
         flags |= SESSIONS_MENU_STAYOPEN;
     }
-    bool mouse = item->has_event && item->event.has_mouse && item->event.mouse.valid;
+    bool mouse = item->sink.has_event && item->sink.event.has_mouse && item->sink.event.mouse.valid;
     if (!mouse && !r->mouse_click) {
         flags |= SESSIONS_MENU_NOMOUSE;
     }
@@ -504,8 +504,8 @@ static enum sessions_cmd_result menu_cmd_open(struct sessions_core *core, struct
     }
     struct sessions_origin origin;
     sessions_item_origin(item, &origin);
-    if (item->target.has_session) {
-        origin.current = item->target;
+    if (item->sink.target.has_session) {
+        origin.current = item->sink.target;
     }
     uint64_t id = item->id;
     if (sessions_menu_display(core, tc, &menu, flags, starting_choice, &id, px, py, lines, &styles, &origin, nullptr,
@@ -550,15 +550,15 @@ static enum sessions_cmd_result menu_cmd_popup_modify(struct sessions_core *core
 static enum sessions_cmd_result menu_cmd_popup(struct sessions_core *core, struct sessions_item *item) {
     const struct lang_popup_open *r = lang_request_get_popup_open(item->request);
     if (r == nullptr) {
-        return sessions_commands_wrong(item);
+        return sessions_commands_wrong(&item->sink);
     }
     struct sessions_found target;
-    if (!sessions_commands_find(core, item, r->target, SESSIONS_TARGET_PANE, 0, &target)) {
+    if (!sessions_commands_find(core, &item->sink, r->target, SESSIONS_TARGET_PANE, 0, &target)) {
         return SESSIONS_CMD_ERROR;
     }
     bool has_tc;
     uint32_t tc;
-    if (!sessions_commands_target_client(core, item, r->client, false, &has_tc, &tc) || !has_tc) {
+    if (!sessions_commands_target_client(core, &item->sink, r->client, false, &has_tc, &tc) || !has_tc) {
         return SESSIONS_CMD_ERROR;
     }
     if (!target.has_session) {
@@ -606,7 +606,7 @@ static enum sessions_cmd_result menu_cmd_popup(struct sessions_core *core, struc
     struct buf title;
     buf_init(&title, core->a);
     if (r->has_title) {
-        sessions_commands_expand_from_target(core, item, r->title, &title);
+        sessions_commands_expand_from_target(core, &item->sink, r->title, &title);
     }
     int32_t flags = sessions_popup_cmd_close_flags(r->close, r->any_key_closes, r->clear_close_options, modify);
     if (modify) {
@@ -624,7 +624,7 @@ static enum sessions_cmd_result menu_cmd_popup(struct sessions_core *core, struc
     if (prog == nullptr || prog->working_directory.len == 0) {
         sessions_client_cwd(core, &tc, &s, &cwd);
     } else {
-        sessions_commands_expand_from_target(core, item, prog->working_directory, &cwd);
+        sessions_commands_expand_from_target(core, &item->sink, prog->working_directory, &cwd);
     }
     bool has_shell = count <= 1;
     str shell = {0};
@@ -810,10 +810,10 @@ static bool menu_cmd_picker_open(struct sessions_core *core, const struct menu_c
 static enum sessions_cmd_result menu_cmd_picker(struct sessions_core *core, struct sessions_item *item) {
     const struct lang_picker_open *r = lang_request_get_picker_open(item->request);
     if (r == nullptr) {
-        return sessions_commands_wrong(item);
+        return sessions_commands_wrong(&item->sink);
     }
     struct sessions_found target;
-    if (!sessions_commands_find(core, item, r->target, SESSIONS_TARGET_PANE, 0, &target)) {
+    if (!sessions_commands_find(core, &item->sink, r->target, SESSIONS_TARGET_PANE, 0, &target)) {
         return SESSIONS_CMD_ERROR;
     }
     if (!target.has_session || !target.has_pane) {
@@ -851,7 +851,7 @@ static enum sessions_cmd_result menu_cmd_picker(struct sessions_core *core, stru
     pk->sx = w;
     pk->sy = h;
     buf_init(&pk->cwd, core->a);
-    sessions_client_cwd(core, item->has_client ? &item->client : nullptr, &s, &pk->cwd);
+    sessions_client_cwd(core, item->sink.has_client ? &item->sink.client : nullptr, &s, &pk->cwd);
 
     struct buf why;
     buf_init(&why, core->a);

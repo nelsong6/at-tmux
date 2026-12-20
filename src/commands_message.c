@@ -35,14 +35,14 @@
 // --- message show -----------------------------------------------------------------------------------
 
 // -I: the input drawn in an empty pane (window_pane_start_input and its callback).
-static enum sessions_cmd_result message_cmd_input(struct sessions_core *core, struct sessions_item *item,
+static enum sessions_cmd_result message_cmd_input(struct sessions_core *core, struct sessions_sink *sink,
                                                   const struct lang_message_show *r, const struct sessions_found *t) {
     if (!t->has_pane) {
         return SESSIONS_CMD_NORMAL;
     }
     const struct sessions_pane *wp = sessions_core_pane(core, t->pane);
     if (wp == nullptr || (wp->flags & SESSIONS_PANE_EMPTY) == 0) {
-        sessions_item_error(item, STR("pane is not empty"));
+        sessions_sink_fail(sink, STR("pane is not empty"));
         return SESSIONS_CMD_ERROR;
     }
     sessions_input_parse(core, t->pane, r->input);
@@ -50,33 +50,34 @@ static enum sessions_cmd_result message_cmd_input(struct sessions_core *core, st
 }
 
 static void message_cmd_each(void *arg, str key, str value) {
-    struct sessions_item *item = arg;
+    struct sessions_sink *sink = arg;
     struct buf line;
-    buf_init(&line, item->a);
+    buf_init(&line, sink->a);
     buf_format(&line, "%.*s=%.*s", (int)key.len, key.ptr, (int)value.len, value.ptr);
-    sessions_item_print(item, buf_str(&line));
+    sessions_sink_print(sink, buf_str(&line));
     buf_drop(&line);
 }
 
-static enum sessions_cmd_result message_cmd_show(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_message_show *r = lang_request_get_message_show(item->request);
+static enum sessions_cmd_result message_cmd_show(struct sessions_core *core, struct sessions_sink *sink,
+                                                 const struct lang_request *request) {
+    const struct lang_message_show *r = lang_request_get_message_show(request);
     if (r == nullptr) {
-        return sessions_commands_wrong(item);
+        return sessions_commands_wrong(sink);
     }
     struct sessions_found target;
-    if (!sessions_commands_find(core, item, r->target, SESSIONS_TARGET_PANE, SESSIONS_FIND_CANFAIL, &target)) {
+    if (!sessions_commands_find(core, sink, r->target, SESSIONS_TARGET_PANE, SESSIONS_FIND_CANFAIL, &target)) {
         return SESSIONS_CMD_ERROR;
     }
     bool has_tc;
     uint32_t tc;
-    if (!sessions_commands_target_client(core, item, r->client, true, &has_tc, &tc)) {
+    if (!sessions_commands_target_client(core, sink, r->client, true, &has_tc, &tc)) {
         return SESSIONS_CMD_ERROR;
     }
     if (r->input_from_stdin || r->input.len != 0) {
-        return message_cmd_input(core, item, r, &target);
+        return message_cmd_input(core, sink, r, &target);
     }
     if (r->has_format && r->text.len != 0) {
-        sessions_item_error(item, STR("only one of -F or argument must be given"));
+        sessions_sink_fail(sink, STR("only one of -F or argument must be given"));
         return SESSIONS_CMD_ERROR;
     }
     int64_t delay = r->has_duration_ms ? (int32_t)r->duration_ms : -1;
@@ -104,7 +105,7 @@ static enum sessions_cmd_result message_cmd_show(struct sessions_core *core, str
     if (r->all) {
         struct sessions_format_tree ft;
         sessions_commands_format_tree(&ft, core, &ctx, nullptr, 0, r->verbose);
-        sessions_format_each(&ft, message_cmd_each, item);
+        sessions_format_each(&ft, message_cmd_each, sink);
         sessions_format_tree_drop(&ft);
         return SESSIONS_CMD_NORMAL;
     }
@@ -116,13 +117,13 @@ static enum sessions_cmd_result message_cmd_show(struct sessions_core *core, str
     } else {
         sessions_commands_expand(core, &ctx, nullptr, 0, template, true, r->verbose, &msg);
     }
-    if (r->print && sessions_item_printed_wanted(item)) {
+    if (r->print && sink->typed) {
         // Typed in ix's shell, which shows what it prints.
-        sessions_item_print(item, buf_str(&msg));
-    } else if (!item->has_client) {
-        sessions_item_error(item, buf_str(&msg));
+        sessions_sink_print(sink, buf_str(&msg));
+    } else if (!sink->has_client) {
+        sessions_sink_fail(sink, buf_str(&msg));
     } else if (r->print) {
-        sessions_item_print(item, buf_str(&msg));
+        sessions_sink_print(sink, buf_str(&msg));
     } else if (has_tc) {
         // No styles ignored; -N lets keys through, -C keeps the panes drawing.
         sessions_status_message_set_for(core, &tc, delay, false, r->ignore_keys, r->keep_updating, buf_str(&msg));
@@ -133,14 +134,15 @@ static enum sessions_cmd_result message_cmd_show(struct sessions_core *core, str
 
 // --- message list -------------------------------------------------------------------------------------
 
-static enum sessions_cmd_result message_cmd_list(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_message_list *r = lang_request_get_message_list(item->request);
+static enum sessions_cmd_result message_cmd_list(struct sessions_core *core, struct sessions_sink *sink,
+                                                 const struct lang_request *request) {
+    const struct lang_message_list *r = lang_request_get_message_list(request);
     if (r == nullptr) {
-        return sessions_commands_wrong(item);
+        return sessions_commands_wrong(sink);
     }
     bool has_tc;
     uint32_t tc;
-    if (!sessions_commands_target_client(core, item, r->target, true, &has_tc, &tc)) {
+    if (!sessions_commands_target_client(core, sink, r->target, true, &has_tc, &tc)) {
         return SESSIONS_CMD_ERROR;
     }
     if (r->jobs) {
@@ -148,7 +150,7 @@ static enum sessions_cmd_result message_cmd_list(struct sessions_core *core, str
         size_t count;
         sessions_job_summary(core, false, &lines, &count);
         for (size_t i = 0; i < count; i++) {
-            sessions_item_print(item, buf_str(&lines[i]));
+            sessions_sink_print(sink, buf_str(&lines[i]));
             buf_drop(&lines[i]);
         }
         if (lines != nullptr) {
@@ -157,9 +159,9 @@ static enum sessions_cmd_result message_cmd_list(struct sessions_core *core, str
         return SESSIONS_CMD_NORMAL;
     }
 
-    const struct sessions_found *t = &item->target;
-    struct sessions_format_context ctx = {.has_client = item->has_target_client,
-                                          .client = item->target_client,
+    const struct sessions_found *t = &sink->target;
+    struct sessions_format_context ctx = {.has_client = sink->has_target_client,
+                                          .client = sink->target_client,
                                           .has_session = t->has_session,
                                           .session = t->session,
                                           .has_tab = t->has_tab,
@@ -183,7 +185,7 @@ static enum sessions_cmd_result message_cmd_list(struct sessions_core *core, str
         buf_clear(&line);
         sessions_commands_expand(core, &ctx, vars, sizeof vars / sizeof vars[0], STR(MESSAGE_CMD_LIST_TEMPLATE), false,
                                  false, &line);
-        sessions_item_print(item, buf_str(&line));
+        sessions_sink_print(sink, buf_str(&line));
     }
     buf_drop(&line);
     return SESSIONS_CMD_NORMAL;
@@ -200,7 +202,7 @@ const struct sessions_command_entry sessions_cmd_message_show = {
     .usage = "[-aCIlNpv] [-c target-client] [-d delay] [-F format] [-t target-pane] [message]",
     .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = message_cmd_show,
+    .call = message_cmd_show,
 };
 
 const struct sessions_command_entry sessions_cmd_message_list = {
@@ -212,7 +214,7 @@ const struct sessions_command_entry sessions_cmd_message_list = {
     .usage = "[-J] [-t target-client]",
     .target = SESSIONS_TARGET_CLIENT,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = message_cmd_list,
+    .call = message_cmd_list,
 };
 
 const struct sessions_command_entry *const sessions_cmd_message_entries[] = {

@@ -17,8 +17,9 @@ enum sessions_cmd_result sessions_commands_ix_end(struct sessions_core *core) {
     return SESSIONS_CMD_NORMAL;
 }
 
-static enum sessions_cmd_result ix_cmd_end(struct sessions_core *core, struct sessions_item *item) {
-    (void)item;
+static enum sessions_cmd_result ix_cmd_end(struct sessions_core *core, struct sessions_sink *sink,
+                                           const struct lang_request *request) {
+    (void)sink, (void)request;
     return sessions_commands_ix_end(core);
 }
 
@@ -30,5 +31,5 @@ const struct sessions_command_entry sessions_cmd_ix_end = {
     .usage = "",
     .target = SESSIONS_TARGET_NONE,
     .flags = 0,
-    .exec = ix_cmd_end,
+    .call = ix_cmd_end,
 };

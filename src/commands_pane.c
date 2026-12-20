@@ -177,9 +177,9 @@ enum status sessions_commands_spawn_pane(struct sessions_core *core, const struc
                                          struct sessions_spawn_context *sc,
                                          const struct sessions_command_program *prog, uint32_t *pane,
                                          struct error *err) {
-    sc->client = item->has_client ? &item->client : nullptr;
-    sc->target_session = item->target.has_session ? &item->target.session : nullptr;
-    sc->tc = item->has_target_client ? &item->target_client : nullptr;
+    sc->client = item->sink.has_client ? &item->sink.client : nullptr;
+    sc->target_session = item->sink.target.has_session ? &item->sink.target.session : nullptr;
+    sc->tc = item->sink.has_target_client ? &item->sink.target_client : nullptr;
     // A person's typed program is a line they gave.
     sc->flags |= SESSIONS_SPAWN_LINE;
     struct buf command;
@@ -302,8 +302,8 @@ static enum sessions_cmd_result pane_cmd_split_with(struct sessions_core *core, 
         // Reading the client's stdin: the item waits for its end; nothing to read: done now.
         input = reading;
     }
-    if (!r->detached && !sessions_find_from_winlink_pane(core, s, idx, new_wp, &item->current)) {
-        item->current = (struct sessions_found){0};
+    if (!r->detached && !sessions_find_from_winlink_pane(core, s, idx, new_wp, &item->sink.current)) {
+        item->sink.current = (struct sessions_found){0};
     }
     (void)sessions_tab_pop_zoom(core, t);
     sessions_server_redraw_window(core, t);
@@ -311,13 +311,13 @@ static enum sessions_cmd_result pane_cmd_split_with(struct sessions_core *core, 
 
     if (r->print) {
         str template = r->has_print_format ? r->print_format : STR(PANE_CMD_SPLIT_TEMPLATE);
-        sessions_commands_print_format(core, item, template, item->has_target_client ? &item->target_client : nullptr,
+        sessions_commands_print_format(core, &item->sink, template, item->sink.has_target_client ? &item->sink.target_client : nullptr,
                                        s, t, &new_wp);
     }
 
     struct sessions_found fs = {0};
     (void)sessions_find_from_winlink_pane(core, s, idx, new_wp, &fs);
-    sessions_commands_insert_hook(core, item, &s, &fs, "after-pane-split");
+    sessions_commands_insert_hook(core, &item->sink, &s, &fs, "after-pane-split");
     return input ? SESSIONS_CMD_WAIT : SESSIONS_CMD_NORMAL;
 }
 
@@ -328,7 +328,7 @@ static enum sessions_cmd_result pane_cmd_split(struct sessions_core *core, struc
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at at;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_PANE, &at)) {
+    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_PANE, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_command_program prog;
@@ -413,7 +413,7 @@ static enum sessions_cmd_result pane_cmd_kill(struct sessions_core *core, struct
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at at;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_PANE, &at)) {
+    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_PANE, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     if (!r->all_others) {
@@ -463,7 +463,7 @@ static enum sessions_cmd_result pane_cmd_close_pane(struct sessions_core *core, 
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at at;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_PANE, &at)) {
+    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_PANE, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     if (!r->all_others) {
@@ -487,7 +487,7 @@ static enum sessions_cmd_result pane_cmd_close_tab(struct sessions_core *core, s
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at at;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_TAB, &at)) {
+    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_TAB, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     if (r->all_others) {
@@ -505,7 +505,7 @@ static enum sessions_cmd_result pane_cmd_close_session(struct sessions_core *cor
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_found f;
-    if (!sessions_commands_target_found(core, item, r->target, SESSIONS_TARGET_SESSION, &f) || !f.has_session) {
+    if (!sessions_commands_target_found(core, &item->sink, r->target, SESSIONS_TARGET_SESSION, &f) || !f.has_session) {
         return SESSIONS_CMD_ERROR;
     }
     uint32_t s = f.session;
@@ -639,8 +639,8 @@ static enum sessions_cmd_result pane_cmd_select_last(struct sessions_core *core,
         }
         sessions_tab_redraw_active_switch(core, w, lastwp);
         if (sessions_tab_set_active_pane(core, w, lastwp, true)) {
-            if (!sessions_find_from_winlink(core, at->s, at->idx, &item->current)) {
-                item->current = (struct sessions_found){0};
+            if (!sessions_find_from_winlink(core, at->s, at->idx, &item->sink.current)) {
+                item->sink.current = (struct sessions_found){0};
             }
             pane_cmd_select_redraw(core, w);
         }
@@ -785,14 +785,14 @@ static enum sessions_cmd_result pane_cmd_select_with(struct sessions_core *core,
     }
 
     bool changed = false;
-    if (!pane_cmd_select_plain(core, item->has_client ? &item->client : nullptr, w, wp, a->keep_zoom, &changed)) {
+    if (!pane_cmd_select_plain(core, item->sink.has_client ? &item->sink.client : nullptr, w, wp, a->keep_zoom, &changed)) {
         return SESSIONS_CMD_NORMAL;
     }
-    if (changed && !sessions_find_from_winlink_pane(core, s, idx, wp, &item->current)) {
-        item->current = (struct sessions_found){0};
+    if (changed && !sessions_find_from_winlink_pane(core, s, idx, wp, &item->sink.current)) {
+        item->sink.current = (struct sessions_found){0};
     }
-    struct sessions_found current = item->current;
-    sessions_commands_insert_hook(core, item, &s, &current, "after-pane-select");
+    struct sessions_found current = item->sink.current;
+    sessions_commands_insert_hook(core, &item->sink, &s, &current, "after-pane-select");
     return SESSIONS_CMD_NORMAL;
 }
 
@@ -855,7 +855,7 @@ static enum sessions_cmd_result pane_cmd_select(struct sessions_core *core, stru
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at at;
-    if (!sessions_commands_target(core, item, spec, kind, &at)) {
+    if (!sessions_commands_target(core, &item->sink, spec, kind, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     return pane_cmd_select_with(core, item, &a, &at);
@@ -1009,8 +1009,8 @@ static enum sessions_cmd_result pane_cmd_swap(struct sessions_core *core, struct
     }
     struct sessions_at dst;
     struct sessions_at src;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_PANE, &dst) ||
-        !sessions_commands_source(core, item, r->source, SESSIONS_TARGET_PANE, true, &src)) {
+    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_PANE, &dst) ||
+        !sessions_commands_source(core, &item->sink, r->source, SESSIONS_TARGET_PANE, true, &src)) {
         return SESSIONS_CMD_ERROR;
     }
     pane_cmd_swap_do(core, dst.t, dst.p, src.t, src.p, r->up, r->down, r->keep_zoom, r->detached);
@@ -1087,7 +1087,7 @@ static void pane_cmd_join_move(struct sessions_core *core, uint32_t src_w, uint3
 static enum sessions_cmd_result pane_cmd_join_with(struct sessions_core *core, struct sessions_item *item,
                                                    const struct pane_cmd_join_args *a) {
     struct sessions_at dst;
-    if (!sessions_commands_target(core, item, a->target, SESSIONS_TARGET_PANE, &dst)) {
+    if (!sessions_commands_target(core, &item->sink, a->target, SESSIONS_TARGET_PANE, &dst)) {
         return SESSIONS_CMD_ERROR;
     }
     uint32_t dst_s = dst.s;
@@ -1097,7 +1097,7 @@ static enum sessions_cmd_result pane_cmd_join_with(struct sessions_core *core, s
     sessions_server_unzoom_window(core, dst_w);
 
     struct sessions_at src;
-    if (!sessions_commands_source(core, item, a->source, SESSIONS_TARGET_PANE, true, &src)) {
+    if (!sessions_commands_source(core, &item->sink, a->source, SESSIONS_TARGET_PANE, true, &src)) {
         return SESSIONS_CMD_ERROR;
     }
     uint32_t src_w = src.t;
@@ -1150,7 +1150,7 @@ static enum sessions_cmd_result pane_cmd_join_with(struct sessions_core *core, s
     if (!a->detached) {
         (void)sessions_tab_set_active_pane(core, dst_w, src_wp, true);
         (void)sessions_session_select(core, dst_s, dst_idx);
-        sessions_find_from_session(core, dst_s, &item->current);
+        sessions_find_from_session(core, dst_s, &item->sink.current);
         sessions_server_redraw_session(core, dst_s);
     } else {
         sessions_server_status_session(core, dst_s);
@@ -1237,8 +1237,8 @@ static bool pane_cmd_break_out(struct sessions_core *core, struct sessions_item 
     sessions_id_list_insert(core->a, &tab->panes, 0, wp);
     tab->active = wp;
     tab->has_active = true;
-    tab->has_latest = item->has_target_client;
-    tab->latest = item->target_client;
+    tab->has_latest = item->sink.has_target_client;
+    tab->latest = item->sink.target_client;
 
     pane_cmd_name_tab(core, *w, r);
     sessions_layout_init_pane(core, *w, wp);
@@ -1266,7 +1266,7 @@ static enum sessions_cmd_result pane_cmd_break(struct sessions_core *core, struc
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at src;
-    if (!sessions_commands_source(core, item, r->source, SESSIONS_TARGET_PANE, false, &src)) {
+    if (!sessions_commands_source(core, &item->sink, r->source, SESSIONS_TARGET_PANE, false, &src)) {
         return SESSIONS_CMD_ERROR;
     }
     uint32_t src_s = src.s;
@@ -1274,7 +1274,7 @@ static enum sessions_cmd_result pane_cmd_break(struct sessions_core *core, struc
     uint32_t wl = src.idx;
     uint32_t w = src.t;
     struct sessions_found dst;
-    if (!sessions_commands_target_found(core, item, r->target, SESSIONS_TARGET_TAB_INDEX, &dst) ||
+    if (!sessions_commands_target_found(core, &item->sink, r->target, SESSIONS_TARGET_TAB_INDEX, &dst) ||
         !dst.has_session) {
         return SESSIONS_CMD_ERROR;
     }
@@ -1320,7 +1320,7 @@ static enum sessions_cmd_result pane_cmd_break(struct sessions_core *core, struc
         }
         if (!r->detached) {
             (void)sessions_session_select(core, dst_s, wl);
-            sessions_find_from_session(core, dst_s, &item->current);
+            sessions_find_from_session(core, dst_s, &item->sink.current);
         }
         sessions_server_redraw_session(core, src_s);
         if (src_s != dst_s) {
@@ -1334,7 +1334,7 @@ static enum sessions_cmd_result pane_cmd_break(struct sessions_core *core, struc
 
     if (r->print) {
         str template = r->has_print_format ? r->print_format : STR(PANE_CMD_BREAK_TEMPLATE);
-        sessions_commands_print_format(core, item, template, item->has_target_client ? &item->target_client : nullptr,
+        sessions_commands_print_format(core, &item->sink, template, item->sink.has_target_client ? &item->sink.target_client : nullptr,
                                        dst_s, w, &wp);
     }
     return SESSIONS_CMD_NORMAL;
@@ -1449,10 +1449,10 @@ void sessions_pane_resize_by_mouse(struct sessions_core *core, uint32_t client, 
 }
 
 static void pane_cmd_resize_mouse(struct sessions_core *core, struct sessions_item *item) {
-    if (!item->has_event || !item->event.has_mouse || !item->has_client) {
+    if (!item->sink.has_event || !item->sink.event.has_mouse || !item->sink.has_client) {
         return;
     }
-    sessions_pane_resize_by_mouse(core, item->client, &item->event.mouse);
+    sessions_pane_resize_by_mouse(core, item->sink.client, &item->sink.event.mouse);
 }
 
 // -x and -y: the pane resized to a width or height, a pane status line counted in the height.
@@ -1510,7 +1510,7 @@ static enum sessions_cmd_result pane_cmd_resize(struct sessions_core *core, stru
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at at;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_PANE, &at)) {
+    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_PANE, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     uint32_t wp = at.p;
@@ -1564,8 +1564,8 @@ static bool pane_cmd_asked_by_own_app(const struct sessions_core *core, const st
                                       uint32_t pane) {
     const struct sessions_pane *p = sessions_core_pane(core, pane);
     uint32_t caller;
-    return p != nullptr && p->native_running && p->native_app && item->has_client &&
-           sessions_client_caller_pane(core, item->client, &caller) && caller == pane;
+    return p != nullptr && p->native_running && p->native_app && item->sink.has_client &&
+           sessions_client_caller_pane(core, item->sink.client, &caller) && caller == pane;
 }
 
 // pane respawn's work: the pane's program replaced by program (nullptr: its own again), what ran there ended first
@@ -1624,11 +1624,11 @@ static enum sessions_cmd_result pane_cmd_respawn(struct sessions_core *core, str
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at at;
-    if (!sessions_commands_target(core, item, r->target, SESSIONS_TARGET_PANE, &at)) {
+    if (!sessions_commands_target(core, &item->sink, r->target, SESSIONS_TARGET_PANE, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     struct error err;
-    const uint32_t *client = item->has_client ? &item->client : nullptr;
+    const uint32_t *client = item->sink.has_client ? &item->sink.client : nullptr;
     if (pane_cmd_respawn_do(core, client, at.p, r->program, r->kill, r->native, pane_cmd_asked_by_own_app(core, item, at.p),
                             true, &err) != status_ok) {
         sessions_item_error(item, error_text(&err));

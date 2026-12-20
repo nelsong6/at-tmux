@@ -86,13 +86,14 @@ static bool layout_cmd_apply(struct sessions_core *core, const struct layout_sel
 STATUS static enum status layout_cmd_select_in(struct sessions_core *core, const struct layout_select_args *a,
                                                uint32_t w, uint32_t wp, struct error *err);
 
-static enum sessions_cmd_result layout_cmd_select(struct sessions_core *core, struct sessions_item *item) {
+static enum sessions_cmd_result layout_cmd_select(struct sessions_core *core, struct sessions_sink *sink,
+                                                  const struct lang_request *request) {
     struct layout_select_args a = {0};
     const struct lang_target *spec;
     enum sessions_target_kind kind = SESSIONS_TARGET_TAB;
-    const struct lang_layout_select *sel = lang_request_get_layout_select(item->request);
-    const struct lang_layout_next *next = lang_request_get_layout_next(item->request);
-    const struct lang_layout_previous *prev = lang_request_get_layout_previous(item->request);
+    const struct lang_layout_select *sel = lang_request_get_layout_select(request);
+    const struct lang_layout_next *next = lang_request_get_layout_next(request);
+    const struct lang_layout_previous *prev = lang_request_get_layout_previous(request);
     if (sel != nullptr) {
         a = (struct layout_select_args){.has_name = sel->has_layout,
                                         .name = sel->layout,
@@ -109,16 +110,16 @@ static enum sessions_cmd_result layout_cmd_select(struct sessions_core *core, st
         a.previous = true;
         spec = prev->target;
     } else {
-        sessions_item_error(item, STR("not a LayoutSelect request"));
+        sessions_sink_fail(sink, STR("not a LayoutSelect request"));
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_at at;
-    if (!sessions_commands_target(core, item, spec, kind, &at)) {
+    if (!sessions_commands_target(core, sink, spec, kind, &at)) {
         return SESSIONS_CMD_ERROR;
     }
     struct error err;
     if (layout_cmd_select_in(core, &a, at.t, at.p, &err) != status_ok) {
-        sessions_item_error(item, error_text(&err));
+        sessions_sink_fail(sink, error_text(&err));
         return SESSIONS_CMD_ERROR;
     }
     return SESSIONS_CMD_NORMAL;
@@ -176,7 +177,7 @@ const struct sessions_command_entry sessions_cmd_layout_select = {
     .usage = "[-Enop] [-t target-pane] [layout-name]",
     .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = layout_cmd_select,
+    .call = layout_cmd_select,
 };
 
 const struct sessions_command_entry sessions_cmd_layout_next = {
@@ -188,7 +189,7 @@ const struct sessions_command_entry sessions_cmd_layout_next = {
     .usage = "[-t target-window]",
     .target = SESSIONS_TARGET_TAB,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = layout_cmd_select,
+    .call = layout_cmd_select,
 };
 
 const struct sessions_command_entry sessions_cmd_layout_previous = {
@@ -200,7 +201,7 @@ const struct sessions_command_entry sessions_cmd_layout_previous = {
     .usage = "[-t target-window]",
     .target = SESSIONS_TARGET_TAB,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = layout_cmd_select,
+    .call = layout_cmd_select,
 };
 
 // --- bar ---------------------------------------------------------------------------------------------
@@ -242,12 +243,13 @@ size_t sessions_bar_toggle(enum sessions_bar bar, uint32_t statuslines, int64_t 
     return n;
 }
 
-static enum sessions_cmd_result bar_cmd_toggle(struct sessions_core *core, struct sessions_item *item) {
+static enum sessions_cmd_result bar_cmd_toggle(struct sessions_core *core, struct sessions_sink *sink,
+                                               const struct lang_request *request) {
     enum sessions_bar bar;
     const struct lang_target *spec;
-    const struct lang_bar_toggle *both = lang_request_get_bar_toggle(item->request);
-    const struct lang_bar_toggle_tab *tab = lang_request_get_bar_toggle_tab(item->request);
-    const struct lang_bar_toggle_session *session = lang_request_get_bar_toggle_session(item->request);
+    const struct lang_bar_toggle *both = lang_request_get_bar_toggle(request);
+    const struct lang_bar_toggle_tab *tab = lang_request_get_bar_toggle_tab(request);
+    const struct lang_bar_toggle_session *session = lang_request_get_bar_toggle_session(request);
     if (both != nullptr) {
         bar = SESSIONS_BAR_BOTH;
         spec = both->target;
@@ -258,11 +260,11 @@ static enum sessions_cmd_result bar_cmd_toggle(struct sessions_core *core, struc
         bar = SESSIONS_BAR_SESSION;
         spec = session->target;
     } else {
-        sessions_item_error(item, STR("not a BarToggle request"));
+        sessions_sink_fail(sink, STR("not a BarToggle request"));
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_found found;
-    if (!sessions_commands_target_found(core, item, spec, SESSIONS_TARGET_SESSION, &found) || !found.has_session) {
+    if (!sessions_commands_target_found(core, sink, spec, SESSIONS_TARGET_SESSION, &found) || !found.has_session) {
         return SESSIONS_CMD_ERROR;
     }
     struct sessions_place place = {.kind = SESSIONS_PLACE_SESSION, .id = found.session};
@@ -288,7 +290,7 @@ const struct sessions_command_entry sessions_cmd_bar_toggle = {
     .usage = "[-t target-session]",
     .target = SESSIONS_TARGET_SESSION,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = bar_cmd_toggle,
+    .call = bar_cmd_toggle,
 };
 
 const struct sessions_command_entry sessions_cmd_bar_toggle_tab = {
@@ -299,7 +301,7 @@ const struct sessions_command_entry sessions_cmd_bar_toggle_tab = {
     .usage = "[-t target-session]",
     .target = SESSIONS_TARGET_SESSION,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = bar_cmd_toggle,
+    .call = bar_cmd_toggle,
 };
 
 const struct sessions_command_entry sessions_cmd_bar_toggle_session = {
@@ -310,7 +312,7 @@ const struct sessions_command_entry sessions_cmd_bar_toggle_session = {
     .usage = "[-t target-session]",
     .target = SESSIONS_TARGET_SESSION,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = bar_cmd_toggle,
+    .call = bar_cmd_toggle,
 };
 
 const struct sessions_command_entry *const sessions_cmd_layout_entries[] = {

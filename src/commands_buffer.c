@@ -36,16 +36,16 @@ struct buffer_cmd_row {
 
 static void buffer_cmd_row(void *arg) {
     struct buffer_cmd_row *row = arg;
-    sessions_commands_list_one(row->core, row->item, row->l, row->ctx, nullptr, 0);
+    sessions_commands_list_one(row->core, &row->item->sink, row->l, row->ctx, nullptr, 0);
 }
 
 static enum sessions_cmd_result buffer_cmd_list(struct sessions_core *core, struct sessions_item *item) {
     const struct lang_list *r = lang_request_get_list(item->request);
     if (r == nullptr || r->kind != lang_list_buffers) {
-        return sessions_commands_wrong(item);
+        return sessions_commands_wrong(&item->sink);
     }
     struct sessions_commands_list l;
-    sessions_commands_list_start(core, item, r, BUFFER_CMD_LIST_TEMPLATE, &l);
+    sessions_commands_list_start(core, &item->sink, r, BUFFER_CMD_LIST_TEMPLATE, &l);
     struct sessions_sort_criteria crit =
         sessions_sort_criteria(sessions_sort_order_from_string(r->order.len == 0 ? nullptr : &r->order), r->reverse);
     size_t count;
@@ -59,7 +59,7 @@ static enum sessions_cmd_result buffer_cmd_list(struct sessions_core *core, stru
     if (buffers != nullptr) {
         ALLOC_DROP(core->buffers->a, buffers, count);
     }
-    struct sessions_format_context ctx = {.has_client = item->has_client, .client = item->client};
+    struct sessions_format_context ctx = {.has_client = item->sink.has_client, .client = item->sink.client};
     struct buffer_cmd_row row = {.core = core, .item = item, .l = &l, .ctx = &ctx};
     for (size_t i = 0; i < count; i++) {
         sessions_format_with_buffer(buf_str(&names[i]), buffer_cmd_row, &row);
@@ -140,11 +140,11 @@ static enum sessions_cmd_result buffer_cmd_set(struct sessions_core *core, struc
     }
     const struct lang_buffer_set *r = lang_request_get_buffer_set(item->request);
     if (r == nullptr) {
-        return sessions_commands_wrong(item);
+        return sessions_commands_wrong(&item->sink);
     }
     bool has_tc;
     uint32_t tc;
-    if (!sessions_commands_target_client(core, item, r->target, true, &has_tc, &tc)) {
+    if (!sessions_commands_target_client(core, &item->sink, r->target, true, &has_tc, &tc)) {
         return SESSIONS_CMD_ERROR;
     }
     if (r->has_new_name) {
@@ -252,22 +252,22 @@ static void buffer_cmd_load_done(struct sessions_core *core, const struct sessio
 static enum sessions_cmd_result buffer_cmd_load(struct sessions_core *core, struct sessions_item *item) {
     const struct lang_buffer_load *r = lang_request_get_buffer_load(item->request);
     if (r == nullptr) {
-        return sessions_commands_wrong(item);
+        return sessions_commands_wrong(&item->sink);
     }
     bool has_tc;
     uint32_t tc;
-    if (!sessions_commands_target_client(core, item, r->target, true, &has_tc, &tc)) {
+    if (!sessions_commands_target_client(core, &item->sink, r->target, true, &has_tc, &tc)) {
         return SESSIONS_CMD_ERROR;
     }
     struct buf path;
     buf_init(&path, core->a);
-    sessions_commands_expand_from_target(core, item, r->path, &path);
+    sessions_commands_expand_from_target(core, &item->sink, r->path, &path);
     struct buffer_cmd_file *f = buffer_cmd_file_new(core, item->id, buf_str(&path));
     f->has_name = r->has_buffer;
     buf_put(&f->name, r->buffer);
     f->has_clipboard = r->clipboard && has_tc;
     f->clipboard = tc;
-    sessions_file_read(core, item->has_client ? &item->client : nullptr, buf_str(&path), buffer_cmd_load_done,
+    sessions_file_read(core, item->sink.has_client ? &item->sink.client : nullptr, buf_str(&path), buffer_cmd_load_done,
                        f, buffer_cmd_file_drop);
     buf_drop(&path);
     return SESSIONS_CMD_WAIT;
@@ -288,7 +288,7 @@ static enum sessions_cmd_result buffer_cmd_save(struct sessions_core *core, stru
     const struct lang_buffer_save *save = lang_request_get_buffer_save(item->request);
     const struct lang_buffer_show *show = lang_request_get_buffer_show(item->request);
     if (save == nullptr && show == nullptr) {
-        return sessions_commands_wrong(item);
+        return sessions_commands_wrong(&item->sink);
     }
     bool has_name = save != nullptr ? save->has_buffer : show->has_buffer;
     str name = save != nullptr ? save->buffer : show->buffer;
@@ -310,7 +310,7 @@ static enum sessions_cmd_result buffer_cmd_save(struct sessions_core *core, stru
     struct buf path;
     buf_init(&path, core->a);
     if (save == nullptr) {
-        const struct sessions_client *c = item->has_client ? sessions_core_client(core, item->client) : nullptr;
+        const struct sessions_client *c = item->sink.has_client ? sessions_core_client(core, item->sink.client) : nullptr;
         if (c == nullptr || c->has_session) {
             sessions_item_print(item, buf_str(&pb->data));
             buf_drop(&path);
@@ -318,14 +318,14 @@ static enum sessions_cmd_result buffer_cmd_save(struct sessions_core *core, stru
         }
         buf_put(&path, STR("-"));
     } else {
-        sessions_commands_expand_from_target(core, item, save->path, &path);
+        sessions_commands_expand_from_target(core, &item->sink, save->path, &path);
     }
     struct buffer_cmd_file *f = buffer_cmd_file_new(core, item->id, buf_str(&path));
     // The data is copied: the write may outlive the buffer.
     struct buf data;
     buf_init(&data, core->a);
     buf_put(&data, buf_str(&pb->data));
-    sessions_file_write(core, item->has_client ? &item->client : nullptr, buf_str(&path),
+    sessions_file_write(core, item->sink.has_client ? &item->sink.client : nullptr, buf_str(&path),
                         save != nullptr && save->append, buf_str(&data), buffer_cmd_save_done, f,
                         buffer_cmd_file_drop);
     buf_drop(&data);
@@ -380,10 +380,10 @@ static void buffer_cmd_paste_do(struct sessions_core *core, uint32_t pane, const
 static enum sessions_cmd_result buffer_cmd_paste(struct sessions_core *core, struct sessions_item *item) {
     const struct lang_buffer_paste *r = lang_request_get_buffer_paste(item->request);
     if (r == nullptr) {
-        return sessions_commands_wrong(item);
+        return sessions_commands_wrong(&item->sink);
     }
     struct sessions_found target;
-    if (!sessions_commands_find(core, item, r->target, SESSIONS_TARGET_PANE, 0, &target) || !target.has_pane) {
+    if (!sessions_commands_find(core, &item->sink, r->target, SESSIONS_TARGET_PANE, 0, &target) || !target.has_pane) {
         return SESSIONS_CMD_ERROR;
     }
     uint32_t pane = target.pane;

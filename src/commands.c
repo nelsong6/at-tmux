@@ -111,11 +111,11 @@ enum status sessions_commands_register(struct sessions_registry *r, struct error
 
 // --- Targets -----------------------------------------------------------------------------------------
 
-bool sessions_commands_resolve(const struct sessions_core *core, struct sessions_item *item,
+bool sessions_commands_resolve(const struct sessions_core *core, struct sessions_sink *sink,
                                const struct lang_target *spec, enum sessions_target_kind kind, uint32_t flags,
                                struct sessions_found *out) {
     struct error err;
-    return sessions_find_resolve(core, item, spec, kind, flags, out, &err) == status_ok;
+    return sessions_find_resolve(core, sink, spec, kind, flags, out, &err) == status_ok;
 }
 
 // At::of: every level there.
@@ -127,30 +127,29 @@ static bool commands_at_of(const struct sessions_found *f, struct sessions_at *o
     return true;
 }
 
-bool sessions_commands_target_found(const struct sessions_core *core, struct sessions_item *item,
+bool sessions_commands_target_found(const struct sessions_core *core, struct sessions_sink *sink,
                                     const struct lang_target *spec, enum sessions_target_kind kind,
                                     struct sessions_found *out) {
-    if (!sessions_commands_resolve(core, item, spec, kind, 0, out)) {
+    if (!sessions_commands_resolve(core, sink, spec, kind, 0, out)) {
         return false;
     }
-    item->target = *out;
+    sink->target = *out;
     return true;
 }
 
-bool sessions_commands_target(const struct sessions_core *core, struct sessions_item *item,
+bool sessions_commands_target(const struct sessions_core *core, struct sessions_sink *sink,
                               const struct lang_target *spec, enum sessions_target_kind kind, struct sessions_at *out) {
     struct sessions_found f;
-    return sessions_commands_target_found(core, item, spec, kind, &f) && commands_at_of(&f, out);
+    return sessions_commands_target_found(core, sink, spec, kind, &f) && commands_at_of(&f, out);
 }
 
-bool sessions_commands_source(const struct sessions_core *core, struct sessions_item *item,
+bool sessions_commands_source(const struct sessions_core *core, struct sessions_sink *sink,
                               const struct lang_target *spec, enum sessions_target_kind kind, bool default_marked,
                               struct sessions_at *out) {
     struct sessions_found f;
-    if (!sessions_commands_resolve(core, item, spec, kind, default_marked ? SESSIONS_FIND_DEFAULT_MARKED : 0, &f)) {
+    if (!sessions_commands_resolve(core, sink, spec, kind, default_marked ? SESSIONS_FIND_DEFAULT_MARKED : 0, &f)) {
         return false;
     }
-    item->source = f;
     return commands_at_of(&f, out);
 }
 
@@ -255,67 +254,58 @@ enum status sessions_string_percentage(str s, int64_t min, int64_t max, int64_t 
 
 // --- Printing and hooks ---------------------------------------------------------------------------------
 
-void sessions_commands_print_format(const struct sessions_core *core, struct sessions_item *item, str template,
+void sessions_commands_print_format(const struct sessions_core *core, struct sessions_sink *sink, str template,
                                     const uint32_t *client, uint32_t session, uint32_t tab, const uint32_t *pane) {
     struct buf text;
-    buf_init(&text, item->a);
+    buf_init(&text, sink->a);
     sessions_format_expand_context(core, client, &session, &tab, pane, template, &text);
-    sessions_item_print(item, buf_str(&text));
+    sessions_sink_print(sink, buf_str(&text));
     buf_drop(&text);
 }
 
-void sessions_commands_insert_hook(struct sessions_core *core, const struct sessions_item *item,
+void sessions_commands_insert_hook(struct sessions_core *core, const struct sessions_sink *sink,
                                    const uint32_t *session, const struct sessions_found *found, const char *name) {
-    struct sessions_hook_facts *facts = sessions_hook_facts_new(core->a, str_from(name));
-    sessions_queue_insert_hook(core, item, session, found, facts);
+    sessions_sink_hook(core, sink, session, found, sessions_hook_facts_new(core->a, str_from(name)));
 }
 
 // --- What chunk 15's commands share --------------------------------------------------------------------
 
-bool sessions_commands_find(const struct sessions_core *core, struct sessions_item *item,
+bool sessions_commands_find(const struct sessions_core *core, struct sessions_sink *sink,
                             const struct lang_target *spec, enum sessions_target_kind kind, uint32_t flags,
                             struct sessions_found *out) {
-    if (!sessions_commands_resolve(core, item, spec, kind, flags, out)) {
+    if (!sessions_commands_resolve(core, sink, spec, kind, flags, out)) {
         return false;
     }
-    item->target = *out;
+    sink->target = *out;
     return true;
 }
 
-bool sessions_commands_find_source(const struct sessions_core *core, struct sessions_item *item,
+bool sessions_commands_find_source(const struct sessions_core *core, struct sessions_sink *sink,
                                    const struct lang_target *spec, enum sessions_target_kind kind, uint32_t flags,
                                    struct sessions_found *out) {
-    if (!sessions_commands_resolve(core, item, spec, kind, flags, out)) {
-        return false;
-    }
-    item->source = *out;
-    return true;
+    return sessions_commands_resolve(core, sink, spec, kind, flags, out);
 }
 
-bool sessions_commands_target_client(const struct sessions_core *core, struct sessions_item *item,
+bool sessions_commands_target_client(const struct sessions_core *core, struct sessions_sink *sink,
                                      const struct lang_target *spec, bool canfail, bool *has, uint32_t *client) {
-    *has = sessions_find_client(core, item, spec, canfail, client);
-    item->has_target_client = *has;
-    item->target_client = *has ? *client : 0;
+    *has = sessions_find_client(core, sink, spec, canfail, client);
+    sink->has_target_client = *has;
+    sink->target_client = *has ? *client : 0;
     return *has || canfail;
 }
 
-bool sessions_commands_repeating(const struct sessions_item *item) {
-    struct sessions_origin origin;
-    sessions_item_origin(item, &origin);
-    bool repeat = (origin.flags & SESSIONS_STATE_REPEAT) != 0;
-    sessions_origin_drop(item->a, &origin);
-    return repeat;
+bool sessions_commands_repeating(const struct sessions_sink *sink) {
+    return sink->repeat;
 }
 
-bool sessions_commands_target_text(struct sessions_item *item, const struct lang_target *spec, bool *has,
+bool sessions_commands_target_text(struct sessions_sink *sink, const struct lang_target *spec, bool *has,
                                    struct buf *out) {
     *has = spec != nullptr;
     if (spec == nullptr) {
         return true;
     }
     if (!sessions_find_target_text(spec, out)) {
-        sessions_item_error(item, STR("a target names nothing"));
+        sessions_sink_fail(sink, STR("a target names nothing"));
         return false;
     }
     return true;
@@ -370,11 +360,11 @@ struct lang_record *sessions_commands_record(const struct sessions_core *core,
     return record;
 }
 
-void sessions_commands_expand_from_target(const struct sessions_core *core, const struct sessions_item *item,
+void sessions_commands_expand_from_target(const struct sessions_core *core, const struct sessions_sink *sink,
                                           str template, struct buf *out) {
-    const struct sessions_found *t = &item->target;
-    struct sessions_format_context ctx = {.has_client = item->has_target_client,
-                                          .client = item->target_client,
+    const struct sessions_found *t = &sink->target;
+    struct sessions_format_context ctx = {.has_client = sink->has_target_client,
+                                          .client = sink->target_client,
                                           .has_session = t->has_session,
                                           .session = t->session,
                                           .has_tab = t->has_tab,
@@ -384,13 +374,13 @@ void sessions_commands_expand_from_target(const struct sessions_core *core, cons
     sessions_format_expand(core, &ctx, template, out);
 }
 
-void sessions_commands_list_start(const struct sessions_core *core, const struct sessions_item *item,
+void sessions_commands_list_start(const struct sessions_core *core, const struct sessions_sink *sink,
                                   const struct lang_list *r, const char *template, struct sessions_commands_list *l) {
-    (void)core, (void)item;
+    (void)core, (void)sink;
     *l = (struct sessions_commands_list){.r = r, .template = r->has_format ? r->format : str_from(template)};
 }
 
-void sessions_commands_list_one(const struct sessions_core *core, struct sessions_item *item,
+void sessions_commands_list_one(const struct sessions_core *core, struct sessions_sink *sink,
                                 struct sessions_commands_list *l, const struct sessions_format_context *ctx,
                                 const struct sessions_format_extra *extra, size_t nextra) {
     struct buf text;
@@ -405,12 +395,12 @@ void sessions_commands_list_one(const struct sessions_core *core, struct session
         }
     }
     sessions_commands_expand(core, ctx, extra, nextra, l->template, false, false, &text);
-    sessions_item_print(item, buf_str(&text));
+    sessions_sink_print(sink, buf_str(&text));
     buf_drop(&text);
 }
 
-enum sessions_cmd_result sessions_commands_wrong(struct sessions_item *item) {
-    sessions_item_error(item, STR("the wrong request for this command"));
+enum sessions_cmd_result sessions_commands_wrong(struct sessions_sink *sink) {
+    sessions_sink_fail(sink, STR("the wrong request for this command"));
     return SESSIONS_CMD_ERROR;
 }
 

@@ -19,7 +19,7 @@
 
 struct sessions_answer_fields;
 struct sessions_core;
-struct sessions_item;
+struct sessions_sink;
 struct sessions_winlink_ref;
 
 // What a format is expanded for (struct format_place): the tree's client, session, tab and pane,
@@ -107,7 +107,7 @@ struct sessions_format_entry {
     sessions_format_entry_callback *callback;
 };
 
-// A mouse event a tree's command item ran with (the tree's struct mouse_event): where it was,
+// A mouse event the function a tree is for was called with (the tree's struct mouse_event): where it was,
 // which pane it was over, and where the client's status lines are (statusat -1 for none).
 struct sessions_format_mouse {
     bool valid;
@@ -152,14 +152,14 @@ struct sessions_format_tree {
     struct vt_map entries;
 };
 
-// A new tree (format_create): for a client (nullptr for none), run by a command item or not
+// A new tree (format_create): for a client (nullptr for none), for a function called or not
 // (nullptr), with a tag and flags.
 void sessions_format_tree_init(struct sessions_format_tree *ft, const struct sessions_core *core,
-                               const uint32_t *client, const struct sessions_item *item, uint32_t tag,
+                               const uint32_t *client, const struct sessions_sink *sink, uint32_t tag,
                                uint32_t flags);
-// A tree with its defaults (format_create_defaults): made for the item's client.
+// A tree with its defaults (format_create_defaults): made for the function's client.
 void sessions_format_tree_init_defaults(struct sessions_format_tree *ft, const struct sessions_core *core,
-                                        const struct sessions_item *item, const uint32_t *c, const uint32_t *s,
+                                        const struct sessions_sink *sink, const uint32_t *c, const uint32_t *s,
                                         const struct sessions_winlink_ref *wl, const uint32_t *wp);
 void sessions_format_tree_drop(struct sessions_format_tree *ft);
 // Set what the tree is for (format_defaults): what isn't given comes from what is, the session
@@ -207,12 +207,12 @@ bool sessions_format_skip(str s, str end, size_t *at);
 // and its letter, 0 for an unused one (format_alias_text); false past the last.
 bool sessions_format_alias_text(uint32_t idx, char *letter, struct buf *out);
 
-// Expand a single format for a target (format_single): a tree with its defaults, the command
-// item's client its own (item nullptr for none); appended to out.
-void sessions_format_single(const struct sessions_core *core, const struct sessions_item *item, str fmt,
+// Expand a single format for a target (format_single): a tree with its defaults, the function's
+// client its own (sink nullptr for none); appended to out.
+void sessions_format_single(const struct sessions_core *core, const struct sessions_sink *sink, str fmt,
                             const uint32_t *c, const uint32_t *s, const struct sessions_winlink_ref *wl,
                             const uint32_t *wp, struct buf *out);
-// A format expanded for a context, as sessions_format_single with no item.
+// A format expanded for a context, as sessions_format_single with no sink.
 void sessions_format_expand(const struct sessions_core *core, const struct sessions_format_context *ctx, str fmt,
                             struct buf *out);
 // A format expanded for a context, strftime's sequences too (format_create, format_defaults,

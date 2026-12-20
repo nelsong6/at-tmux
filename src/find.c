@@ -1,5 +1,5 @@
 // Finding a target (cmd-find.c): the language's typed Target, or target text a person typed
-// (`-t work:2.1`, `%3`, `{last}`), resolved against the current state, the item's client and the
+// (`-t work:2.1`, `%3`, `{last}`), resolved against the current state, the function's client and the
 // event that ran it, to numbers (struct sessions_found).
 //
 // A typed target is turned into the text tmux would read for it (as the C glue did) and resolved
@@ -1064,20 +1064,20 @@ static bool find_marked_pane(const struct sessions_core *core, struct sessions_f
     return sessions_find_valid(core, out);
 }
 
-// A failure: given to the item unless quiet; with CANFAIL nothing found and no failure.
-STATUS [[gnu::format(printf, 5, 6)]] static enum status find_fail(struct sessions_item *item, uint32_t flags,
+// A failure: said to the function unless quiet; with CANFAIL nothing found and no failure.
+STATUS [[gnu::format(printf, 5, 6)]] static enum status find_fail(struct sessions_sink *sink, uint32_t flags,
                                                                   struct sessions_found *out, struct error *err,
                                                                   const char *format, ...) {
     struct error why;
     va_list args;
     va_start(args, format);
     struct buf text;
-    buf_init(&text, item->a);
+    buf_init(&text, sink->a);
     buf_vformat(&text, format, args);
     va_end(args);
     error_set(&why, "%.*s", (int)text.len, text.ptr);
     if ((flags & SESSIONS_FIND_QUIET) == 0) {
-        sessions_item_error(item, buf_str(&text));
+        sessions_sink_fail(sink, buf_str(&text));
     }
     buf_drop(&text);
     if ((flags & SESSIONS_FIND_CANFAIL) != 0) {
@@ -1088,7 +1088,7 @@ STATUS [[gnu::format(printf, 5, 6)]] static enum status find_fail(struct session
     return status_failed;
 }
 
-enum status sessions_find_target(const struct sessions_core *core, struct sessions_item *item, const str *target,
+enum status sessions_find_target(const struct sessions_core *core, struct sessions_sink *sink, const str *target,
                                  enum sessions_target_kind kind, uint32_t flags, struct sessions_found *out,
                                  struct error *err) {
     bool has_target = target != nullptr && target->len != 0;
@@ -1106,15 +1106,15 @@ enum status sessions_find_target(const struct sessions_core *core, struct sessio
     struct sessions_found from;
     if (has_marked && (flags & SESSIONS_FIND_DEFAULT_MARKED) != 0) {
         current = find_of(&marked, flags);
-    } else if (sessions_find_valid(core, &item->current)) {
-        current = find_of(&item->current, flags);
-    } else if (item->has_client) {
-        sessions_find_from_client(core, item->client, &from);
+    } else if (sessions_find_valid(core, &sink->current)) {
+        current = find_of(&sink->current, flags);
+    } else if (sink->has_client) {
+        sessions_find_from_client(core, sink->client, &from);
         current = find_of(&from, flags);
     } else if (find_from_nothing(core, flags, &from)) {
         current = find_of(&from, flags);
     } else {
-        return find_fail(item, flags, out, err, "no current target");
+        return find_fail(sink, flags, out, err, "no current target");
     }
 
     if (!has_target) {
@@ -1124,10 +1124,10 @@ enum status sessions_find_target(const struct sessions_core *core, struct sessio
     str t = *target;
 
     if (str_eq(t, STR("@")) || str_eq(t, STR("{active}")) || str_eq(t, STR("{current}"))) {
-        const struct sessions_client *c = item->has_client ? sessions_core_client(core, item->client) : nullptr;
+        const struct sessions_client *c = sink->has_client ? sessions_core_client(core, sink->client) : nullptr;
         uint32_t s;
         if (c == nullptr || !sessions_client_session(c, &s)) {
-            sessions_item_error(item, STR("no current client"));
+            sessions_sink_fail(sink, STR("no current client"));
             if ((flags & SESSIONS_FIND_CANFAIL) != 0) {
                 *out = (struct sessions_found){0};
                 return status_ok;
@@ -1148,14 +1148,14 @@ enum status sessions_find_target(const struct sessions_core *core, struct sessio
     // The pane the command was run from.
     if (str_eq(t, STR("{caller}"))) {
         uint32_t p;
-        if (item->has_client && sessions_find_inside_pane(core, item->client, &p) && find_from_pane(core, p, out)) {
+        if (sink->has_client && sessions_find_inside_pane(core, sink->client, &p) && find_from_pane(core, p, out)) {
             return status_ok;
         }
-        return find_fail(item, flags, out, err, "no caller pane");
+        return find_fail(sink, flags, out, err, "no caller pane");
     }
     if (str_eq(t, STR("=")) || str_eq(t, STR("{mouse}"))) {
         struct sessions_mouse m =
-            item->has_event && item->event.has_mouse ? item->event.mouse : (struct sessions_mouse){0};
+            sink->has_event && sink->event.has_mouse ? sink->event.mouse : (struct sessions_mouse){0};
         struct sessions_found found = {0};
         bool has = false;
         uint32_t s;
@@ -1171,14 +1171,14 @@ enum status sessions_find_target(const struct sessions_core *core, struct sessio
             *out = found;
             return status_ok;
         }
-        return find_fail(item, flags, out, err, "no mouse target");
+        return find_fail(sink, flags, out, err, "no mouse target");
     }
     if (str_eq(t, STR("~")) || str_eq(t, STR("{marked}"))) {
         if (has_marked) {
             *out = marked;
             return status_ok;
         }
-        return find_fail(item, flags, out, err, "no marked target");
+        return find_fail(sink, flags, out, err, "no marked target");
     }
 
     // The parts: session:window.pane.
@@ -1263,7 +1263,7 @@ enum status sessions_find_target(const struct sessions_core *core, struct sessio
     }
 
     if (has_pane && (flags & SESSIONS_FIND_WINDOW_INDEX) != 0) {
-        return find_fail(item, flags, out, err, "can't specify pane here");
+        return find_fail(sink, flags, out, err, "can't specify pane here");
     }
 
     if (has_session) {
@@ -1326,24 +1326,24 @@ enum status sessions_find_target(const struct sessions_core *core, struct sessio
     return status_ok;
 
 no_session:
-    return find_fail(item, flags, out, err, "can't find session: %.*s", (int)session.len, session.ptr);
+    return find_fail(sink, flags, out, err, "can't find session: %.*s", (int)session.len, session.ptr);
 no_window:
-    return find_fail(item, flags, out, err, "can't find window: %.*s", (int)window.len, window.ptr);
+    return find_fail(sink, flags, out, err, "can't find window: %.*s", (int)window.len, window.ptr);
 no_pane:
-    return find_fail(item, flags, out, err, "can't find pane: %.*s", (int)pane.len, pane.ptr);
+    return find_fail(sink, flags, out, err, "can't find pane: %.*s", (int)pane.len, pane.ptr);
 }
 
-enum status sessions_find_resolve(const struct sessions_core *core, struct sessions_item *item,
+enum status sessions_find_resolve(const struct sessions_core *core, struct sessions_sink *sink,
                                   const struct lang_target *target, enum sessions_target_kind kind, uint32_t flags,
                                   struct sessions_found *out, struct error *err) {
     struct buf text;
-    buf_init(&text, item->a);
+    buf_init(&text, sink->a);
     bool has_text = false;
     if (target != nullptr && target->target_case == lang_target_is_caller) {
         // A tool's caller is the pane its caller facts name (the glue's at_glue_caller_pane): in no
         // pane but in this world, no target; facts naming nothing here, `{caller}`.
-        if (item->has_client && core->registry->caller_pane != nullptr) {
-            struct sessions_caller_pane c = core->registry->caller_pane(core, item->client);
+        if (sink->has_client && core->registry->caller_pane != nullptr) {
+            struct sessions_caller_pane c = core->registry->caller_pane(core, sink->client);
             switch (c.kind) {
             case SESSIONS_CALLER_PANE:
                 buf_format(&text, "%%%" PRIu32, c.pane);
@@ -1370,7 +1370,7 @@ enum status sessions_find_resolve(const struct sessions_core *core, struct sessi
     } else if (target != nullptr) {
         if (!sessions_find_target_text(target, &text)) {
             buf_drop(&text);
-            sessions_item_error(item, STR("a target names nothing"));
+            sessions_sink_fail(sink, STR("a target names nothing"));
             error_set(err, "a target names nothing");
             return status_failed;
         }
@@ -1380,22 +1380,22 @@ enum status sessions_find_resolve(const struct sessions_core *core, struct sessi
         flags |= SESSIONS_FIND_WINDOW_INDEX;
     }
     str t = buf_str(&text);
-    enum status st = sessions_find_target(core, item, has_text ? &t : nullptr, kind, flags, out, err);
+    enum status st = sessions_find_target(core, sink, has_text ? &t : nullptr, kind, flags, out, err);
     buf_drop(&text);
     return st;
 }
 
-bool sessions_find_current_client(const struct sessions_core *core, const struct sessions_item *item,
+bool sessions_find_current_client(const struct sessions_core *core, const struct sessions_sink *sink,
                                   uint32_t *client) {
-    if (item->has_client) {
-        const struct sessions_client *c = sessions_core_client(core, item->client);
+    if (sink->has_client) {
+        const struct sessions_client *c = sessions_core_client(core, sink->client);
         uint32_t s;
         if (c != nullptr && sessions_client_session(c, &s)) {
-            *client = item->client;
+            *client = sink->client;
             return true;
         }
         uint32_t wp;
-        if (sessions_find_inside_pane(core, item->client, &wp)) {
+        if (sessions_find_inside_pane(core, sink->client, &wp)) {
             struct find_state fs = find_clear(SESSIONS_FIND_QUIET);
             const struct sessions_pane *p = sessions_core_pane(core, wp);
             fs.has_w = p != nullptr;
@@ -1413,21 +1413,21 @@ bool sessions_find_current_client(const struct sessions_core *core, const struct
     return sessions_find_best_client(core, &s, client);
 }
 
-bool sessions_find_client(const struct sessions_core *core, struct sessions_item *item,
+bool sessions_find_client(const struct sessions_core *core, struct sessions_sink *sink,
                           const struct lang_target *target, bool quiet, uint32_t *client) {
     if (target == nullptr) {
-        bool found = sessions_find_current_client(core, item, client);
+        bool found = sessions_find_current_client(core, sink, client);
         if (!found && !quiet) {
-            sessions_item_error(item, STR("no current client"));
+            sessions_sink_fail(sink, STR("no current client"));
         }
         return found;
     }
     struct buf text;
-    buf_init(&text, item->a);
+    buf_init(&text, sink->a);
     if (!sessions_find_target_text(target, &text)) {
         buf_drop(&text);
         if (!quiet) {
-            sessions_item_error(item, STR("a target names nothing"));
+            sessions_sink_fail(sink, STR("a target names nothing"));
         }
         return false;
     }
@@ -1437,7 +1437,7 @@ bool sessions_find_client(const struct sessions_core *core, struct sessions_item
         if (str_ends_with(name, STR(":"))) {
             name.len--;
         }
-        sessions_item_errorf(item, "can't find client: %.*s", (int)name.len, name.ptr);
+        sessions_sink_failf(sink, "can't find client: %.*s", (int)name.len, name.ptr);
     }
     buf_drop(&text);
     return found;

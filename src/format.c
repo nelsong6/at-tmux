@@ -668,21 +668,20 @@ static struct sessions_format_mouse format_mouse_at(const struct sessions_mouse 
 }
 
 void sessions_format_tree_init(struct sessions_format_tree *ft, const struct sessions_core *core,
-                               const uint32_t *client, const struct sessions_item *item, uint32_t tag,
+                               const uint32_t *client, const struct sessions_sink *sink, uint32_t tag,
                                uint32_t flags) {
     format_tree_bare(ft, core, client, tag, flags);
-    // The event the item ran with (format_create_add_item); the item's own formats
-    // (cmdq_merge_formats) are the queue's, added by its caller.
-    if (item != nullptr && item->has_event && item->event.has_mouse) {
-        ft->m = format_mouse_at(&item->event.mouse);
+    // The event the function was called with (format_create_add_item).
+    if (sink != nullptr && sink->has_event && sink->event.has_mouse) {
+        ft->m = format_mouse_at(&sink->event.mouse);
     }
 }
 
 void sessions_format_tree_init_defaults(struct sessions_format_tree *ft, const struct sessions_core *core,
-                                        const struct sessions_item *item, const uint32_t *c, const uint32_t *s,
+                                        const struct sessions_sink *sink, const uint32_t *c, const uint32_t *s,
                                         const struct sessions_winlink_ref *wl, const uint32_t *wp) {
-    const uint32_t *client = item != nullptr && item->has_client ? &item->client : nullptr;
-    sessions_format_tree_init(ft, core, client, item, SESSIONS_FORMAT_TAG_NONE, 0);
+    const uint32_t *client = sink != nullptr && sink->has_client ? &sink->client : nullptr;
+    sessions_format_tree_init(ft, core, client, sink, SESSIONS_FORMAT_TAG_NONE, 0);
     sessions_format_defaults(ft, c, s, wl, wp);
 }
 
@@ -2575,11 +2574,11 @@ bool sessions_format_alias_text(uint32_t idx, char *letter, struct buf *out) {
     return true;
 }
 
-void sessions_format_single(const struct sessions_core *core, const struct sessions_item *item, str fmt,
+void sessions_format_single(const struct sessions_core *core, const struct sessions_sink *sink, str fmt,
                             const uint32_t *c, const uint32_t *s, const struct sessions_winlink_ref *wl,
                             const uint32_t *wp, struct buf *out) {
     struct sessions_format_tree ft;
-    sessions_format_tree_init_defaults(&ft, core, item, c, s, wl, wp);
+    sessions_format_tree_init_defaults(&ft, core, sink, c, s, wl, wp);
     sessions_format_tree_expand(&ft, fmt, out);
     sessions_format_tree_drop(&ft);
 }

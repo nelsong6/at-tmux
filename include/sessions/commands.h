@@ -106,20 +106,20 @@ struct sessions_at {
 };
 
 // The command's -t for its kind (the entry's .target, which cmdq_fire_command found before the
-// C's exec), kept as the item's target; false (the item told why) unless every level is there.
-bool sessions_commands_target(const struct sessions_core *core, struct sessions_item *item,
+// C's exec), kept as the sink's target; false (the function told why) unless every level is there.
+bool sessions_commands_target(const struct sessions_core *core, struct sessions_sink *sink,
                               const struct lang_target *spec, enum sessions_target_kind kind, struct sessions_at *out);
 // The same, the found state as it is (a tab index that names no tab yet).
-bool sessions_commands_target_found(const struct sessions_core *core, struct sessions_item *item,
+bool sessions_commands_target_found(const struct sessions_core *core, struct sessions_sink *sink,
                                     const struct lang_target *spec, enum sessions_target_kind kind,
                                     struct sessions_found *out);
 // -s found as the entry's .source, the marked pane its default with default_marked
 // (CMD_FIND_DEFAULT_MARKED); every level there.
-bool sessions_commands_source(const struct sessions_core *core, struct sessions_item *item,
+bool sessions_commands_source(const struct sessions_core *core, struct sessions_sink *sink,
                               const struct lang_target *spec, enum sessions_target_kind kind, bool default_marked,
                               struct sessions_at *out);
-// cmd_find_target with flags, nothing kept on the item.
-bool sessions_commands_resolve(const struct sessions_core *core, struct sessions_item *item,
+// cmd_find_target with flags, nothing kept on the sink.
+bool sessions_commands_resolve(const struct sessions_core *core, struct sessions_sink *sink,
                                const struct lang_target *spec, enum sessions_target_kind kind, uint32_t flags,
                                struct sessions_found *out);
 
@@ -155,12 +155,12 @@ STATUS enum status sessions_string_percentage(str s, int64_t min, int64_t max, i
                                               struct error *err);
 
 // The commands' print of a format for an object: the template expanded for the client, session,
-// tab and pane (format_single), then given to the item.
-void sessions_commands_print_format(const struct sessions_core *core, struct sessions_item *item, str template,
+// tab and pane (format_single), then printed.
+void sessions_commands_print_format(const struct sessions_core *core, struct sessions_sink *sink, str template,
                                     const uint32_t *client, uint32_t session, uint32_t tab, const uint32_t *pane);
 
-// cmdq_insert_hook of a hook by name after the item, with found as its target.
-void sessions_commands_insert_hook(struct sessions_core *core, const struct sessions_item *item,
+// cmdq_insert_hook of a hook by name after the function's call, with found as its target.
+void sessions_commands_insert_hook(struct sessions_core *core, const struct sessions_sink *sink,
                                    const uint32_t *session, const struct sessions_found *found, const char *name);
 
 // --- What chunk 15's commands share (the Rust's s7b_seams.rs) --------------------------------------
@@ -177,33 +177,33 @@ STATUS enum status sessions_commands_register_s7c(struct sessions_registry *r, s
 // add to session's, then S7a's, S7c's and the rest; false with why if one is refused.
 STATUS enum status sessions_commands_register(struct sessions_registry *r, struct error *err);
 
-// The command's target found with find flags and kept as the item's (cmdq_get_target); false (the
-// item told why) when finding failed. With SESSIONS_FIND_CANFAIL nothing found is no failure.
-bool sessions_commands_find(const struct sessions_core *core, struct sessions_item *item,
+// The command's target found with find flags and kept as the sink's (cmdq_get_target); false (the
+// function told why) when finding failed. With SESSIONS_FIND_CANFAIL nothing found is no failure.
+bool sessions_commands_find(const struct sessions_core *core, struct sessions_sink *sink,
                             const struct lang_target *spec, enum sessions_target_kind kind, uint32_t flags,
                             struct sessions_found *out);
-// The same for -s, kept as the item's source (cmdq_get_source).
-bool sessions_commands_find_source(const struct sessions_core *core, struct sessions_item *item,
+// The same for -s (cmdq_get_source); nothing kept.
+bool sessions_commands_find_source(const struct sessions_core *core, struct sessions_sink *sink,
                                    const struct lang_target *spec, enum sessions_target_kind kind, uint32_t flags,
                                    struct sessions_found *out);
 // The client a command's -c or -t names, or the current one (CMD_CLIENT_CFLAG, CMD_CLIENT_TFLAG),
-// kept as the item's target client; *has says whether there is one. False (the item told) when
+// kept as the sink's target client; *has says whether there is one. False (the function told) when
 // there is none and canfail (CMD_CLIENT_CANFAIL) isn't set.
-bool sessions_commands_target_client(const struct sessions_core *core, struct sessions_item *item,
+bool sessions_commands_target_client(const struct sessions_core *core, struct sessions_sink *sink,
                                      const struct lang_target *spec, bool canfail, bool *has, uint32_t *client);
-// The item told its request isn't this command's (s7b_seams.rs's wrong): an error.
-enum sessions_cmd_result sessions_commands_wrong(struct sessions_item *item);
+// The function told its request isn't this command's (s7b_seams.rs's wrong): an error.
+enum sessions_cmd_result sessions_commands_wrong(struct sessions_sink *sink);
 // The language's action (a menu item's, a switch's release) as the core's, into out
 // (action_from_language): a request, or the call of a function the registry has by the handler's
 // name, resolved now, once; false with why appended for an empty action, one with no request or a handler nobody
 // registered.
 bool sessions_commands_action(const struct sessions_core *core, const struct lang_action *action,
                               struct sessions_action *out, struct buf *why);
-// Whether the item's run of commands repeats a key (CMDQ_STATE_REPEAT).
-bool sessions_commands_repeating(const struct sessions_item *item);
+// Whether a key's repeat called the function (CMDQ_STATE_REPEAT).
+bool sessions_commands_repeating(const struct sessions_sink *sink);
 // A typed target's text as tmux reads it (nullptr for none: *has false), appended to out; false
-// (the item told "a target names nothing") for a target naming nothing.
-bool sessions_commands_target_text(struct sessions_item *item, const struct lang_target *spec, bool *has,
+// (the function told "a target names nothing") for a target naming nothing.
+bool sessions_commands_target_text(struct sessions_sink *sink, const struct lang_target *spec, bool *has,
                                    struct buf *out);
 
 // A format tree for a context with the caller's variables added (format_create, format_defaults,
@@ -223,9 +223,9 @@ void sessions_commands_expand(const struct sessions_core *core, const struct ses
 struct lang_record *sessions_commands_record(const struct sessions_core *core,
                                              const struct sessions_format_context *ctx,
                                              const struct lang_field_ref_list *fields);
-// The template expanded for the item's target client and target (format_single_from_target),
+// The template expanded for the sink's target client and target (format_single_from_target),
 // appended to out.
-void sessions_commands_expand_from_target(const struct sessions_core *core, const struct sessions_item *item,
+void sessions_commands_expand_from_target(const struct sessions_core *core, const struct sessions_sink *sink,
                                           str template, struct buf *out);
 
 // A list command's run (session, client and buffer list): its request, the template a row prints
@@ -234,10 +234,10 @@ struct sessions_commands_list {
     const struct lang_list *r;
     str template;
 };
-void sessions_commands_list_start(const struct sessions_core *core, const struct sessions_item *item,
+void sessions_commands_list_start(const struct sessions_core *core, const struct sessions_sink *sink,
                                   const struct lang_list *r, const char *template, struct sessions_commands_list *l);
 // One object: skipped when the filter is false, else printed with the template.
-void sessions_commands_list_one(const struct sessions_core *core, struct sessions_item *item,
+void sessions_commands_list_one(const struct sessions_core *core, struct sessions_sink *sink,
                                 struct sessions_commands_list *l, const struct sessions_format_context *ctx,
                                 const struct sessions_format_extra *extra, size_t nextra);
 
@@ -680,11 +680,11 @@ STATUS enum status sessions_commands_action_from(const struct sessions_core *cor
 // An action as a person would type it, appended to out: a request's words, a compiled
 // function's "handler name", a sequence's parts joined by ` \; `.
 void sessions_commands_action_text(struct allocator *a, const struct sessions_action *action, struct buf *out);
-enum sessions_cmd_result sessions_commands_key_bind(struct sessions_core *core, struct sessions_item *item,
+enum sessions_cmd_result sessions_commands_key_bind(struct sessions_core *core, struct sessions_sink *sink,
                                                    const struct lang_key_bind *r);
-enum sessions_cmd_result sessions_commands_key_unbind(struct sessions_core *core, struct sessions_item *item,
+enum sessions_cmd_result sessions_commands_key_unbind(struct sessions_core *core, struct sessions_sink *sink,
                                                      const struct lang_key_unbind *r);
-enum sessions_cmd_result sessions_commands_key_list(struct sessions_core *core, struct sessions_item *item,
+enum sessions_cmd_result sessions_commands_key_list(struct sessions_core *core, struct sessions_sink *sink,
                                                    const struct lang_key_list *r);
 
 extern const struct sessions_command_entry sessions_cmd_key_bind;
@@ -741,10 +741,10 @@ STATUS enum status sessions_commands_hook_read_set(const struct sessions_core *c
 void sessions_commands_option_read_show(const struct lang_option_show *r, struct sessions_option_show_args *out);
 void sessions_commands_hook_read_show(const struct lang_hook_show *r, struct sessions_option_show_args *out);
 // cmd_set_option_exec and cmd_show_options_exec, over options or hooks.
-enum sessions_cmd_result sessions_commands_option_set(struct sessions_core *core, struct sessions_item *item,
+enum sessions_cmd_result sessions_commands_option_set(struct sessions_core *core, struct sessions_sink *sink,
                                                       enum sessions_options_of of,
                                                       const struct sessions_option_set_args *args);
-enum sessions_cmd_result sessions_commands_option_show(const struct sessions_core *core, struct sessions_item *item,
+enum sessions_cmd_result sessions_commands_option_show(const struct sessions_core *core, struct sessions_sink *sink,
                                                        enum sessions_options_of of,
                                                        const struct sessions_option_show_args *args);
 
@@ -757,10 +757,10 @@ extern const struct sessions_command_entry sessions_cmd_hook_show;
 
 // cmd_set_environment_exec and cmd_show_environment_exec: the session's or the global table only,
 // never the process's.
-enum sessions_cmd_result sessions_commands_environment_set(struct sessions_core *core, struct sessions_item *item,
+enum sessions_cmd_result sessions_commands_environment_set(struct sessions_core *core, struct sessions_sink *sink,
                                                            const struct lang_environment_set *r);
 enum sessions_cmd_result sessions_commands_environment_show(const struct sessions_core *core,
-                                                            struct sessions_item *item,
+                                                            struct sessions_sink *sink,
                                                             const struct lang_environment_show *r);
 // cmd_show_environment_escape: $ ` " and backslash escaped, as POSIX reads them in double quotes;
 // appended to out.
@@ -828,7 +828,7 @@ extern const struct sessions_command_entry sessions_cmd_ix_end;
 bool sessions_sound_muted(const struct sessions_core *core);
 // Whether a sound plays, before the file is looked at: -s's reason (expanded), the mute, a tab
 // being looked at (seen). False with why appended when it is held back.
-bool sessions_sound_decide(const struct sessions_core *core, const struct sessions_item *item, const str *reason,
+bool sessions_sound_decide(const struct sessions_core *core, const struct sessions_sink *sink, const str *reason,
                            bool has_tab, uint32_t tab, bool (*seen)(const struct sessions_core *, uint32_t),
                            struct buf *why);
 // cmd_play_sound_find_player: the first player (pw-play, paplay, aplay; afplay on macOS) found in
@@ -837,7 +837,7 @@ bool sessions_sound_find_player(str path, bool (*executable)(str), str *out);
 // A player that ended is forgotten (cmd_play_sound_complete).
 void sessions_sound_job_ended(struct sessions_core *core, uint32_t job);
 // cmd_play_sound_exec.
-enum sessions_cmd_result sessions_commands_sound_play(struct sessions_core *core, struct sessions_item *item,
+enum sessions_cmd_result sessions_commands_sound_play(struct sessions_core *core, struct sessions_sink *sink,
                                                       const struct lang_sound_play *r);
 // The same for a call (calls_pane.h), with no item: a reason is kept as it is, and the sound not played.
 STATUS enum status sessions_sound_play_for(struct sessions_core *core, bool has_tab, uint32_t tab, str path, const str *reason,
@@ -891,7 +891,7 @@ void sessions_commands_listed(const struct sessions_core *core, const struct lan
 void sessions_commands_listed_line(const struct sessions_commands_listed *l, struct buf *out);
 // cmd_list_keys_commands: every command (and each other spelling of it), or the one the words
 // name.
-enum sessions_cmd_result sessions_commands_command_list(const struct sessions_core *core, struct sessions_item *item,
+enum sessions_cmd_result sessions_commands_command_list(const struct sessions_core *core, struct sessions_sink *sink,
                                                         const struct lang_command_list *r);
 
 extern const struct sessions_command_entry sessions_cmd_command_list;

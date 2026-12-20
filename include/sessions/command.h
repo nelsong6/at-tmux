@@ -36,11 +36,20 @@ enum sessions_target_kind {
     SESSIONS_TARGET_CLIENT,
 };
 
-// A command's function: the core, its queue item (the typed request is the item's).
+// A command's function as the queue still calls it: the core and its queue item (the typed request is the item's).
+// It goes once every noun's function takes its arguments (sessions_command_call).
 typedef enum sessions_cmd_result sessions_command_exec(struct sessions_core *core, struct sessions_item *item);
 
+struct sessions_sink;
+
+// A command's function (kb ix-is-functions-commands-only-in-the-shell): the core, where it answers, and its typed
+// arguments, the request whose case is its own.
+typedef enum sessions_cmd_result sessions_command_call(struct sessions_core *core, struct sessions_sink *sink,
+                                                       const struct lang_request *request);
+
 // One command: its noun and verb (`pane split`), its piece, its old tmux name and alias (kept for
-// the cutover's reader only; nullptr for none), what its target finds, and its function.
+// the cutover's reader only; nullptr for none), what its target finds, and its function: call, taking its
+// arguments, or, for a noun not yet moved to that, exec, taking a queue item.
 struct sessions_command_entry {
     const char *piece;
     const char *noun;
@@ -51,6 +60,7 @@ struct sessions_command_entry {
     enum sessions_target_kind target;
     uint32_t flags;
     sessions_command_exec *exec;
+    sessions_command_call *call;
 };
 
 // A command's flags (cmd_entry's CMD_*), the C's values.
@@ -93,6 +103,39 @@ struct sessions_key_press {
     // What the key is for: the mouse's pane, or the pane in front of the client.
     struct sessions_found current;
 };
+
+// One thing a command gave: printed, or failed with.
+enum sessions_out_kind {
+    SESSIONS_OUT_PRINT,
+    SESSIONS_OUT_ERROR,
+};
+
+// Where a function answers, and what it is called for (kb ix-is-functions-commands-only-in-the-shell): a function
+// takes its typed arguments and this. The client it acts for (its own, else the current one), the current client
+// found for it, the key or mouse event that called it, the current target (which it may move for the calls after it),
+// what its target found (what its after- hook is for), whether a key's repeat called it (CMDQ_STATE_REPEAT), whether
+// whoever typed it reads what it prints (ix's shell), and where what it prints, or why it fails, goes: put, told to.
+struct sessions_sink {
+    struct allocator *a;
+    bool has_client;
+    uint32_t client;
+    bool has_target_client;
+    uint32_t target_client;
+    bool has_event;
+    struct sessions_key_event event;
+    struct sessions_found current;
+    struct sessions_found target;
+    bool repeat;
+    bool typed;
+    void (*put)(void *to, enum sessions_out_kind kind, str text);
+    void *to;
+};
+
+// Says text, what a function prints (cmdq_print).
+void sessions_sink_print(struct sessions_sink *sink, str text);
+// Says why a function fails (cmdq_error).
+void sessions_sink_fail(struct sessions_sink *sink, str text);
+[[gnu::format(printf, 2, 3)]] void sessions_sink_failf(struct sessions_sink *sink, const char *format, ...);
 
 // What the event a hook runs for captured (notify.c's hook_* formats): the subject's numbers and
 // names as they were, so a pane gone by then (pane-exited) still names itself. Its texts are its
@@ -162,12 +205,6 @@ enum sessions_work_kind {
     SESSIONS_WORK_CALLBACK,
 };
 
-// One thing a command gave: printed, or failed with.
-enum sessions_out_kind {
-    SESSIONS_OUT_PRINT,
-    SESSIONS_OUT_ERROR,
-};
-
 struct sessions_out {
     enum sessions_out_kind kind;
     struct buf text;
@@ -200,23 +237,16 @@ struct sessions_item {
     struct buf name;
     // The config file and line it was read from (has_file).
     struct buf file;
-    // The key or mouse event that ran it, if a binding did (cmdq_get_event; has_event).
-    struct sessions_key_event event;
+    // Where its function answers, and what it is called for: its client, the current client, the key or mouse event
+    // that ran it if a binding did (cmdq_get_event), the state's current target (which a command may change for those
+    // after it) and what its target found. What it prints and fails with is put in out.
+    struct sessions_sink sink;
     enum sessions_work_kind kind;
-    uint32_t client;        // has_client
-    uint32_t target_client; // has_target_client
     uint32_t line;
     // Items of one command line or file; an error drops the rest of its group.
     uint32_t group;
     uint32_t number;
     uint32_t queue; // has_queue
-    struct sessions_found source;
-    struct sessions_found target;
-    // The state's current target, which a command may change for those after it.
-    struct sessions_found current;
-    bool has_client;
-    bool has_target_client;
-    bool has_event;
     bool has_file;
     bool has_queue;
     bool fired;
@@ -378,6 +408,9 @@ bool sessions_queue_timer(struct sessions_core *core, uint32_t n);
 // whose hook option (nullptr or gone: the global session options').
 void sessions_queue_insert_hook(struct sessions_core *core, const struct sessions_item *item, const uint32_t *session,
                                 const struct sessions_found *current, struct sessions_hook_facts *facts);
+// The same for a function's call, by where it answers (the item whose sink it is, while the queue calls the function).
+void sessions_sink_hook(struct sessions_core *core, const struct sessions_sink *sink, const uint32_t *session,
+                       const struct sessions_found *current, struct sessions_hook_facts *facts);
 // notify_add's cmdq_append of notify_callback: the hook name queued with this target, to run as a
 // global queue item with no hooks of its own (the queue calls sessions_notify_run_hook).
 void sessions_queue_hook(struct sessions_core *core, str name, const struct sessions_found *target);
@@ -468,24 +501,25 @@ bool sessions_find_best_client(const struct sessions_core *core, const uint32_t 
 // for a target naming nothing.
 bool sessions_find_target_text(const struct lang_target *target, struct buf *out);
 // Splits target text (nullptr or empty for none) into its parts and resolves it for a kind
-// (cmd_find_target). A failure is given to the item as tmux gives it (unless quiet) and is
-// status_failed with err's message; with CANFAIL it is no failure but nothing found.
-STATUS enum status sessions_find_target(const struct sessions_core *core, struct sessions_item *item, const str *target,
+// (cmd_find_target), for what the function is called for (its current target, client and event). A failure is said
+// to it as tmux says it (unless quiet) and is status_failed with err's message; with CANFAIL it is no failure but
+// nothing found.
+STATUS enum status sessions_find_target(const struct sessions_core *core, struct sessions_sink *sink, const str *target,
                                         enum sessions_target_kind kind, uint32_t flags, struct sessions_found *out,
                                         struct error *err);
 // A command's typed target of a kind (nullptr for none), with find flags (cmd_find_target).
-STATUS enum status sessions_find_resolve(const struct sessions_core *core, struct sessions_item *item,
+STATUS enum status sessions_find_resolve(const struct sessions_core *core, struct sessions_sink *sink,
                                          const struct lang_target *target, enum sessions_target_kind kind,
                                          uint32_t flags, struct sessions_found *out, struct error *err);
 // A client by its name or its tty's path (with or without /dev/), attached ones only
 // (cmd_find_client's search); false for none.
 bool sessions_find_client_by_name(const struct sessions_core *core, str name, uint32_t *client);
-// The current client (cmd_find_current_client, quiet): the item's own if attached, else the best
-// client of the session holding the pane it runs in, else of the best session.
-bool sessions_find_current_client(const struct sessions_core *core, const struct sessions_item *item, uint32_t *client);
+// The current client (cmd_find_current_client, quiet): the function's own client if attached, else the best client of
+// the session holding the pane it runs in, else of the best session.
+bool sessions_find_current_client(const struct sessions_core *core, const struct sessions_sink *sink, uint32_t *client);
 // The client a command names (-c or -t), or the current one with none (cmd_find_client); unless
-// quiet, a failure is given to the item.
-bool sessions_find_client(const struct sessions_core *core, struct sessions_item *item,
+// quiet, a failure is said to the function.
+bool sessions_find_client(const struct sessions_core *core, struct sessions_sink *sink,
                           const struct lang_target *target, bool quiet, uint32_t *client);
 
 // --- cmd.c and arguments.c ----------------------------------------------------------------------

@@ -85,7 +85,7 @@ void sessions_commands_listed_line(const struct sessions_commands_listed *l, str
 }
 
 // One command's line, by -F or the default; printed unless empty.
-static void command_list_print(const struct sessions_core *core, struct sessions_item *item,
+static void command_list_print(const struct sessions_core *core, struct sessions_sink *sink,
                                const struct lang_command_list *r, const struct lang_command *command, str spoken) {
     struct sessions_commands_listed l;
     sessions_commands_listed_init(&l, core->a);
@@ -103,9 +103,9 @@ static void command_list_print(const struct sessions_core *core, struct sessions
             {.key = STR("command_list_old_names"), .value = buf_str(&l.old_names)},
             {.key = STR("command_list_usage"), .value = buf_str(&l.usage)},
         };
-        const struct sessions_found *t = &item->target;
-        struct sessions_format_context ctx = {.has_client = item->has_target_client,
-                                              .client = item->target_client,
+        const struct sessions_found *t = &sink->target;
+        struct sessions_format_context ctx = {.has_client = sink->has_target_client,
+                                              .client = sink->target_client,
                                               .has_session = t->has_session,
                                               .session = t->session,
                                               .has_tab = t->has_tab,
@@ -115,22 +115,22 @@ static void command_list_print(const struct sessions_core *core, struct sessions
         sessions_format_expand_with(core, &ctx, extra, sizeof extra / sizeof extra[0], r->format, &line);
     }
     if (line.len != 0) {
-        sessions_item_print(item, buf_str(&line));
+        sessions_sink_print(sink, buf_str(&line));
     }
     buf_drop(&line);
     sessions_commands_listed_drop(&l);
 }
 
-enum sessions_cmd_result sessions_commands_command_list(const struct sessions_core *core, struct sessions_item *item,
+enum sessions_cmd_result sessions_commands_command_list(const struct sessions_core *core, struct sessions_sink *sink,
                                                         const struct lang_command_list *r) {
     if (r->command.len == 0) {
         for (size_t i = 0; i < lang_command_count; i++) {
             const struct lang_command *command = &lang_commands[i];
-            command_list_print(core, item, r, command, str_from(command->name));
+            command_list_print(core, sink, r, command, str_from(command->name));
             for (size_t k = 0; k < lang_spelling_count; k++) {
                 const struct lang_spelling *s = &lang_spellings[k];
                 if (strcmp(s->command, command->name) == 0 && strcmp(s->words, command->name) != 0) {
-                    command_list_print(core, item, r, command, str_from(s->words));
+                    command_list_print(core, sink, r, command, str_from(s->words));
                 }
             }
         }
@@ -158,14 +158,14 @@ enum sessions_cmd_result sessions_commands_command_list(const struct sessions_co
     size_t n = words.len < 3 ? words.len : 3;
     enum sessions_cmd_result result = SESSIONS_CMD_NORMAL;
     if (lang_words_find(words.items, n, &command, &used, &flag, &err) != status_ok) {
-        sessions_item_error(item, str_from(err.text));
+        sessions_sink_fail(sink, str_from(err.text));
         result = SESSIONS_CMD_ERROR;
     } else if (used != words.len) {
         str first = words.len == 0 ? STR("") : words.items[0];
-        sessions_item_errorf(item, "unknown command: %.*s", (int)first.len, first.ptr);
+        sessions_sink_failf(sink, "unknown command: %.*s", (int)first.len, first.ptr);
         result = SESSIONS_CMD_ERROR;
     } else if (used == 1) {
-        command_list_print(core, item, r, command, str_from(command->name));
+        command_list_print(core, sink, r, command, str_from(command->name));
     } else {
         struct buf spoken;
         buf_init(&spoken, core->a);
@@ -175,7 +175,7 @@ enum sessions_cmd_result sessions_commands_command_list(const struct sessions_co
             }
             buf_put(&spoken, words.items[i]);
         }
-        command_list_print(core, item, r, command, buf_str(&spoken));
+        command_list_print(core, sink, r, command, buf_str(&spoken));
         buf_drop(&spoken);
     }
     lang_strs_drop(core->a, &words);
@@ -184,12 +184,13 @@ enum sessions_cmd_result sessions_commands_command_list(const struct sessions_co
 
 // --- The entry -------------------------------------------------------------------------------------
 
-static enum sessions_cmd_result command_cmd_list(struct sessions_core *core, struct sessions_item *item) {
-    const struct lang_command_list *r = lang_request_get_command_list(item->request);
+static enum sessions_cmd_result command_cmd_list(struct sessions_core *core, struct sessions_sink *sink,
+                                                 const struct lang_request *request) {
+    const struct lang_command_list *r = lang_request_get_command_list(request);
     if (r == nullptr) {
-        return sessions_commands_wrong(item);
+        return sessions_commands_wrong(sink);
     }
-    return sessions_commands_command_list(core, item, r);
+    return sessions_commands_command_list(core, sink, r);
 }
 
 const struct sessions_command_entry sessions_cmd_command_list = {
@@ -201,6 +202,6 @@ const struct sessions_command_entry sessions_cmd_command_list = {
     .usage = "[-F format] [command]",
     .target = SESSIONS_TARGET_NONE,
     .flags = SESSIONS_COMMAND_START_SERVER | SESSIONS_COMMAND_AFTER_HOOK,
-    .exec = command_cmd_list,
+    .call = command_cmd_list,
 };
 

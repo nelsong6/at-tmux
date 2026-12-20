@@ -1167,10 +1167,11 @@ static enum sessions_cmd_result run_request_from(struct sessions_core *core, con
                                                  struct lang_request *request, const uint32_t *client) {
     struct sessions_item *item = sessions_item_with_entry(core, entry, request);
     if (client != nullptr) {
-        item->has_client = true;
-        item->client = *client;
+        item->sink.has_client = true;
+        item->sink.client = *client;
     }
-    enum sessions_cmd_result result = entry->exec(core, item);
+    enum sessions_cmd_result result =
+        entry->call != nullptr ? entry->call(core, &item->sink, item->request) : entry->exec(core, item);
     sessions_item_free(item);
     return result;
 }

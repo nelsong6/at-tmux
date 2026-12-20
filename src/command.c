@@ -1,5 +1,5 @@
-// What a command is (cmd.c) and the arguments' text (arguments.c): the mouse's targets, typed sizes,
-// and words quoted as command text.
+// What a command is (cmd.c) and the arguments' text (arguments.c): where a function answers, the mouse's targets,
+// typed sizes, and words quoted as command text.
 //
 // From tmux's cmd.c:
 // Copyright (c) 2007 Nicholas Marriott <nicholas.marriott@gmail.com>
@@ -13,6 +13,25 @@
 #include "sessions/session.h"
 #include "sessions/tab.h"
 #include "vt/utf8.h"
+
+void sessions_sink_print(struct sessions_sink *sink, str text) {
+    sink->put(sink->to, SESSIONS_OUT_PRINT, text);
+}
+
+void sessions_sink_fail(struct sessions_sink *sink, str text) {
+    sink->put(sink->to, SESSIONS_OUT_ERROR, text);
+}
+
+void sessions_sink_failf(struct sessions_sink *sink, const char *format, ...) {
+    struct buf text;
+    buf_init(&text, sink->a);
+    va_list args;
+    va_start(args, format);
+    buf_vformat(&text, format, args);
+    va_end(args);
+    sessions_sink_fail(sink, buf_str(&text));
+    buf_drop(&text);
+}
 
 bool sessions_mouse_at(const struct sessions_core *core, uint32_t pane, const struct sessions_mouse *m, bool last,
                        uint32_t *x, uint32_t *y) {
