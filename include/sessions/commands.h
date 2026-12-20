@@ -194,8 +194,9 @@ bool sessions_commands_target_client(const struct sessions_core *core, struct se
 // The item told its request isn't this command's (s7b_seams.rs's wrong): an error.
 enum sessions_cmd_result sessions_commands_wrong(struct sessions_item *item);
 // The language's action (a menu item's, a switch's release) as the core's, into out
-// (action_from_language): a request, or a handler the registry knows; false with why appended for
-// an empty action, one with no request or a handler nobody registered.
+// (action_from_language): a request, or the call of a function the registry has by the handler's
+// name, resolved now, once; false with why appended for an empty action, one with no request or a handler nobody
+// registered.
 bool sessions_commands_action(const struct sessions_core *core, const struct lang_action *action,
                               struct sessions_action *out, struct buf *why);
 // Whether the item's run of commands repeats a key (CMDQ_STATE_REPEAT).
@@ -672,12 +673,12 @@ STATUS enum status sessions_palette_open(struct sessions_core *core, uint32_t cl
 // --- key (commands_key.c) ------------------------------------------------------------------------
 
 // The language's action as the core's, into out (*has false for an empty one, which is no
-// action): a request (cloned), or a handler the registry knows; false with why ("no command",
-// "unknown handler: X") for one with no request or an unknown handler.
+// action): a request (cloned), or the call of a function the registry has by the handler's name, resolved now,
+// once; false with why ("no command", "unknown handler: X") for one with no request or an unknown handler.
 STATUS enum status sessions_commands_action_from(const struct sessions_core *core, const struct lang_action *a,
                                                  bool *has, struct sessions_action *out, struct error *err);
-// An action as a person would type it, appended to out: a request's words, a handler's
-// "handler name", a sequence's parts joined by ` \; `.
+// An action as a person would type it, appended to out: a request's words, a compiled
+// function's "handler name", a sequence's parts joined by ` \; `.
 void sessions_commands_action_text(struct allocator *a, const struct sessions_action *action, struct buf *out);
 enum sessions_cmd_result sessions_commands_key_bind(struct sessions_core *core, struct sessions_item *item,
                                                    const struct lang_key_bind *r);

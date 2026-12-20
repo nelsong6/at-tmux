@@ -130,16 +130,9 @@ struct resize_calc {
     bool found;
 };
 
-// The size a client gives the tab: its own size for it, else its terminal's less its status lines.
+// The size a client gives a tab: its terminal's less its status lines.
 static void resize_client_size(const struct sessions_core *core, uint32_t id, const struct sessions_client *c,
-                               const uint32_t *tab, uint32_t *cx, uint32_t *cy) {
-    uint32_t wx;
-    uint32_t wy;
-    if (tab != nullptr && sessions_client_tab_size(c, *tab, &wx, &wy) && wx != 0 && wy != 0) {
-        *cx = wx;
-        *cy = wy;
-        return;
-    }
+                               uint32_t *cx, uint32_t *cy) {
     uint32_t tsx;
     uint32_t tsy;
     uint32_t tx;
@@ -188,7 +181,7 @@ static struct resize_calc resize_calculate_size(const struct sessions_core *core
             }
             uint32_t cx;
             uint32_t cy;
-            resize_client_size(core, e->id, e->client, tab, &cx, &cy);
+            resize_client_size(core, e->id, e->client, &cx, &cy);
             if (kind == SESSIONS_SIZE_LARGEST) {
                 sx = sx > cx ? sx : cx;
                 sy = sy > cy ? sy : cy;
@@ -210,33 +203,6 @@ static struct resize_calc resize_calculate_size(const struct sessions_core *core
         }
     }
 
-    // No size larger than a client's own size for this tab.
-    if (w != nullptr) {
-        for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
-            const struct sessions_core_client_entry *e = resize_client_at(core, i);
-            bool is_c = client != nullptr && *client == e->id;
-            if (!is_c && resize_ignore_client_size(core, e->client)) {
-                continue;
-            }
-            if (!is_c && skip(core, e->client, current, session, tab)) {
-                continue;
-            }
-            if ((sessions_client_flags(e->client) & SESSIONS_CLIENT_WINDOWSIZECHANGED) == 0) {
-                continue;
-            }
-            uint32_t wx;
-            uint32_t wy;
-            if (!sessions_client_tab_size(e->client, *tab, &wx, &wy)) {
-                continue;
-            }
-            if (wx != 0 && sx > wx) {
-                sx = wx;
-            }
-            if (wy != 0 && sy > wy) {
-                sy = wy;
-            }
-        }
-    }
 
     bool found;
     if (kind == SESSIONS_SIZE_MANUAL) {

@@ -389,7 +389,7 @@ STATUS enum status sessions_options_value_check(struct allocator *a, const struc
 STATUS enum status sessions_options_parse_commands(struct allocator *a, str text, struct sessions_actions *out,
                                                    struct error *err);
 // Commands as text, as `option show` prints them (cmd_list_print): requests in their words, a
-// handler by its name, separated by " ; ".
+// compiled function's call by its name, separated by " ; ".
 void sessions_options_commands_to_text(struct buf *out, const struct sessions_actions *commands);
 // A pane's screen takes the pane's `pane-hidden-text`, as the pane sees it (its own, its tab's or
 // the global one): the texts its rows hide.

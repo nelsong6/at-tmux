@@ -120,13 +120,26 @@ void sessions_registry_options(struct sessions_registry *r, const struct session
     }
 }
 
-const struct sessions_handler *sessions_registry_find_handler(const struct sessions_registry *r, str name) {
+const struct sessions_handler *sessions_registry_named(const struct sessions_registry *r, str name) {
     for (size_t i = 0; i < r->handlers.len; i++) {
         if (str_eq(str_from(r->handlers.items[i].name), name)) {
             return &r->handlers.items[i];
         }
     }
     return nullptr;
+}
+
+const struct sessions_handler *sessions_registry_handler_of(const struct sessions_registry *r,
+                                                            const struct sessions_action *action) {
+    if (action->kind != SESSIONS_ACTION_CALL || action->call_name == nullptr) {
+        return nullptr;
+    }
+    const struct sessions_handler *h = sessions_registry_named(r, str_from(action->call_name));
+    // A built-in menu's entry may share a function's name; it isn't that function.
+    if (h == nullptr || h->call != action->call || h->data != action->call_data || action->call_size != 0) {
+        return nullptr;
+    }
+    return h;
 }
 
 void sessions_registry_handler(struct sessions_registry *r, struct sessions_handler handler) {

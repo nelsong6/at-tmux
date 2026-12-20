@@ -219,14 +219,17 @@ static void palette_folder(struct sessions_core *core, struct sessions_palette *
     }
 }
 
-// A row for a handler that opens a menu: a folder of that menu's entries; false for one that
-// opens none.
+// A row for a registered function that opens a menu: a folder of that menu's entries; false for one that opens none.
 static bool palette_handler_menu(struct sessions_core *core, struct sessions_palette *p, uint32_t depth, str name,
-                                 str desc, const char *handler) {
+                                 str desc, const struct sessions_action *action) {
     const struct sessions_registry *r = core->registry;
+    const struct sessions_handler *h = sessions_registry_handler_of(r, action);
+    if (h == nullptr) {
+        return false;
+    }
     struct sessions_menu *m = nullptr;
     for (size_t i = 0; i < r->handler_menus.len && m == nullptr; i++) {
-        if (str_eq(str_from(r->handler_menus.items[i].handler), str_from(handler))) {
+        if (str_eq(str_from(r->handler_menus.items[i].handler), str_from(h->name))) {
             m = r->handler_menus.items[i].build(core);
         }
     }
@@ -255,10 +258,9 @@ static bool palette_handler_menu(struct sessions_core *core, struct sessions_pal
     return true;
 }
 
-// Whether an action is a function's, called directly: a call, a handler, or a sequence of those.
+// Whether an action is a function's, called directly: a call, a function, or a sequence of those.
 static bool palette_calls(const struct sessions_action *action) {
     switch (action->kind) {
-    case SESSIONS_ACTION_HANDLER:
     case SESSIONS_ACTION_CALL:
     case SESSIONS_ACTION_FUNCTION:
         return true;
@@ -279,7 +281,7 @@ static void palette_node(struct sessions_core *core, struct sessions_palette *p,
     if (!palette_calls(action)) {
         return;
     }
-    if (action->kind == SESSIONS_ACTION_HANDLER && palette_handler_menu(core, p, depth, name, desc, action->handler)) {
+    if (palette_handler_menu(core, p, depth, name, desc, action)) {
         return;
     }
     sessions_palette_add(p, depth, name, desc, nullptr, palette_pick_action(p->a, action));
@@ -289,11 +291,10 @@ static void palette_node(struct sessions_core *core, struct sessions_palette *p,
 static void palette_set_tags(const struct sessions_core *core, struct sessions_palette *p,
                              const struct sessions_action *action) {
     switch (action->kind) {
-    case SESSIONS_ACTION_CALL:
     case SESSIONS_ACTION_FUNCTION:
         break;
-    case SESSIONS_ACTION_HANDLER: {
-        const struct sessions_handler *h = sessions_registry_find_handler(core->registry, str_from(action->handler));
+    case SESSIONS_ACTION_CALL: {
+        const struct sessions_handler *h = sessions_registry_handler_of(core->registry, action);
         if (h != nullptr && h->tags != nullptr) {
             sessions_palette_add_tags(&p->tags, str_from(h->tags), " ,");
         }
@@ -341,7 +342,7 @@ static void palette_add_handlers(struct sessions_core *core, struct sessions_pal
         const struct sessions_handler *h = handlers[i];
         buf_clear(&p->tags);
         sessions_palette_add_tags(&p->tags, palette_or_empty(h->tags), " ,");
-        struct sessions_action act = sessions_action_handler(h->name);
+        struct sessions_action act = sessions_action_of_handler(h);
         palette_node(core, p, 0, str_from(h->name), palette_or_empty(h->note), &act);
         sessions_action_drop(p->a, &act);
     }
@@ -358,9 +359,6 @@ static void palette_action_text(struct allocator *a, const struct sessions_actio
     switch (action->kind) {
     case SESSIONS_ACTION_FUNCTION:
         lang_action_set_request(&la, action->request);
-        break;
-    case SESSIONS_ACTION_HANDLER:
-        lang_action_set_handler(&la, str_from(action->handler));
         break;
     case SESSIONS_ACTION_CALL:
         lang_action_set_handler(&la, str_from(action->call_name));

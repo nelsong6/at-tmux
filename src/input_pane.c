@@ -388,12 +388,6 @@ static void input_pane_set_last_theme(void *self, enum vt_theme theme) {
     input_pane_target_wp(self)->last_theme = theme;
 }
 
-// vt asks for a control client's colour first; control mode is gone, so there is none.
-static int32_t input_pane_fg_control_client(void *self) {
-    (void)self;
-    return -1;
-}
-
 static int32_t input_pane_default_fg(void *self) {
     struct input_pane_target *pt = self;
     struct vt_grid_cell gc;
@@ -526,7 +520,6 @@ static const struct vt_input_target_ops input_pane_target_ops = {
     .theme = input_pane_theme,
     .set_last_theme = input_pane_set_last_theme,
     .pixel_size = input_pane_pixel_size,
-    .fg_control_client = input_pane_fg_control_client,
     .default_fg = input_pane_default_fg,
     .pane_fg = input_pane_pane_fg,
     .pane_bg = input_pane_pane_bg,

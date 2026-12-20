@@ -430,7 +430,7 @@ bool sessions_commands_action(const struct sessions_core *core, const struct lan
     }
     case lang_action_is_handler: {
         str name = *lang_action_get_handler(action);
-        if (sessions_registry_find_handler(core->registry, name) == nullptr) {
+        if (sessions_registry_named(core->registry, name) == nullptr) {
             buf_format(why, "no handler: %.*s", (int)name.len, name.ptr);
             return false;
         }

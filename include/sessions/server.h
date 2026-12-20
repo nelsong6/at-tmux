@@ -30,7 +30,8 @@ struct sessions_start_options;
 
 // A client's flags (CLIENT_*). Control mode's went with it (SES-1020): 0x2000 (-C), 0x4000 (-CC),
 // 0x4000000 (no-output), 0x100000000 (pause-after) and 0x200000000 (wait-exit) are reserved, never
-// given another meaning, so an older build's client record reads as it was written.
+// given another meaning, so an older build's client record reads as it was written. So are 0x400000 and
+// 0x400000000, the size changes a control client's `client refresh -C` gave (SIZECHANGED, WINDOWSIZECHANGED).
 #define SESSIONS_CLIENT_TERMINAL 0x1ull
 #define SESSIONS_CLIENT_LOGIN 0x2ull
 #define SESSIONS_CLIENT_EXIT 0x4ull
@@ -51,7 +52,6 @@ struct sessions_start_options;
 #define SESSIONS_CLIENT_STATUSFORCE 0x80000ull
 #define SESSIONS_CLIENT_DOUBLECLICK 0x100000ull
 #define SESSIONS_CLIENT_TRIPLECLICK 0x200000ull
-#define SESSIONS_CLIENT_SIZECHANGED 0x400000ull
 #define SESSIONS_CLIENT_STATUSOFF 0x800000ull
 #define SESSIONS_CLIENT_REDRAWSTATUSALWAYS 0x1000000ull
 #define SESSIONS_CLIENT_REDRAWOVERLAY 0x2000000ull
@@ -60,7 +60,6 @@ struct sessions_start_options;
 #define SESSIONS_CLIENT_REDRAWPANES 0x20000000ull
 #define SESSIONS_CLIENT_NOFORK 0x40000000ull
 #define SESSIONS_CLIENT_ACTIVEPANE 0x80000000ull
-#define SESSIONS_CLIENT_WINDOWSIZECHANGED 0x400000000ull
 #define SESSIONS_CLIENT_BRACKETPASTING 0x1000000000ull
 #define SESSIONS_CLIENT_ASSUMEPASTING 0x2000000000ull
 #define SESSIONS_CLIENT_REDRAWSCROLLBARS 0x4000000000ull
@@ -323,8 +322,6 @@ bool sessions_client_session(const struct sessions_client *c, uint32_t *session)
 // (server_client_set_key_table).
 void sessions_client_set_key_table(struct sessions_core *core, uint32_t client, const str *name);
 enum vt_theme sessions_client_theme(const struct sessions_client *c);
-// Its own size for a tab (server_client_get_client_window); false for none.
-bool sessions_client_tab_size(const struct sessions_client *c, uint32_t tab, uint32_t *sx, uint32_t *sy);
 // CLIENT_STATUSOFF set or cleared.
 void sessions_client_set_status_off(struct sessions_client *c, bool off);
 // What sort.c compares a client by: its name (a view of the client's), terminal size, and when it

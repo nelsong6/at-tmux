@@ -5,11 +5,13 @@
 
 #include "command_world.h"
 #include "sessions/client.h"
+#include "sessions/commands.h"
 #include "sessions/environment.h"
 #include "vt/screen.h"
 #include "sessions/key_bindings.h"
 #include "sessions/keys.h"
 #include "sessions/parse.h"
+#include "sessions/registry.h"
 #include "sessions/restore.h"
 #include "sessions/server.h"
 #include "sessions/tty.h"
@@ -480,7 +482,7 @@ static struct sessions_action select_tab(uint32_t idx) {
         fault("select_tab: %.*s", (int)error_text(&err).len, error_text(&err).ptr);
     }
     struct sessions_action a = read.items[0];
-    read.items[0] = sessions_action_handler("");
+    read.items[0] = sessions_action_sequence();
     sessions_actions_drop(alloc_heap(), &read);
     buf_drop(&text);
     return a;
@@ -569,6 +571,91 @@ TEST(bindings_carry_and_defaults_stay_defaults) {
     buf_drop(&want);
     buf_drop(&w);
     sessions_core_drop(next);
+    sessions_core_drop(core);
+}
+
+// A function the registry has by a name, as entry's are: it counts its calls and keeps the data it was given.
+static int keys_calls;
+static const void *keys_given;
+static const int keys_own = 7;
+
+static void keys_rec(struct sessions_core *core, const struct sessions_key_press *press, const void *data) {
+    (void)core;
+    (void)press;
+    keys_calls++;
+    keys_given = data;
+}
+
+// The move's key record ix/sessions 0691b4ed (before keys held their functions, SES-1020) wrote for root's F8, a
+// default bound to the handler test-rec, and F7, a person's binding to it noted "mine" and repeating: the handler by
+// its name, as that build held it.
+static const char keys_before[] =
+    "8a0000000100000004000000726f6f74020000000200000046370000000000000000040000006d696e650100000008000000746573742d72"
+    "65630200000046380000000000000000ffffffff0000000008000000746573742d7265630100000004000000726f6f740100000002000000"
+    "46380000000000000000ffffffff0000000008000000746573742d726563";
+
+TEST(a_moves_bindings_by_name_hold_their_function_and_nothing_is_looked_up_as_they_run) {
+    struct sessions_core *core = world_core();
+    sessions_registry_handler(core->registry, (struct sessions_handler){.name = "test-rec", .note = "", .tags = "",
+                                                                        .call = keys_rec, .data = &keys_own});
+    platform_key_code f7 = key_named("F7");
+    platform_key_code f8 = key_named("F8");
+    // This build's F8 default holds the function.
+    const struct sessions_handler *h = sessions_registry_named(core->registry, STR("test-rec"));
+    CHECK(h != nullptr);
+    struct sessions_action call = sessions_action_of_handler(h);
+    sessions_key_bindings_add(core, STR("root"), f8, nullptr, false, &call);
+    struct sessions_key_table *t = sessions_key_bindings_table(core, STR("root"), false);
+    bool added = false;
+    struct sessions_binding *d = vt_map_put(&t->defaults, &f8, &added);
+    *d = (struct sessions_binding){.key = f8, .action = sessions_action_of_handler(h)};
+    buf_init(&d->note, core->a);
+
+    struct buf before;
+    buf_init(&before, core->a);
+    CHECK(hex_decode(&before, STR(keys_before)));
+    struct error err;
+    struct vt_wire_reader r = reader_of(&before);
+    CHECK(sessions_upgrade_restore_keys(core, &r, &err) == status_ok);
+    const struct sessions_binding *b7 = sessions_key_bindings_get(core, STR("root"), f7);
+    CHECK(b7 != nullptr);
+    CHECK(b7->action.kind == SESSIONS_ACTION_CALL);
+    EXPECT(b7->action.call == keys_rec);
+    EXPECT(b7->action.call_data == &keys_own);
+    EXPECT(b7->repeat);
+    EXPECT_STR_EQ(buf_str(&b7->note), STR("mine"));
+    const struct sessions_binding *b8 = sessions_key_bindings_get(core, STR("root"), f8);
+    CHECK(b8 != nullptr);
+    EXPECT(b8->action.kind == SESSIONS_ACTION_CALL && b8->action.call == keys_rec);
+    EXPECT(sessions_key_bindings_get_default(core, STR("root"), f8) != nullptr);
+
+    // Written again, the record is the one the old build wrote: a new build's move to an older one carries them too.
+    struct buf again;
+    buf_init(&again, core->a);
+    sessions_upgrade_save_keys(core, &again);
+    EXPECT_BYTES_EQ(again.ptr, again.len, before.ptr, before.len);
+
+    // A person's `key bind ... handler test-rec`: the name resolved once, as it is bound.
+    struct lang_action la = {0};
+    lang_action_set_handler(&la, STR("test-rec"));
+    bool has = false;
+    struct sessions_action typed;
+    CHECK(sessions_commands_action_from(core, &la, &has, &typed, &err) == status_ok && has);
+    EXPECT(typed.kind == SESSIONS_ACTION_CALL && typed.call == keys_rec && typed.call_data == &keys_own);
+    sessions_action_drop(core->a, &typed);
+    lang_action_set_handler(&la, STR("no-such-function"));
+    EXPECT(sessions_commands_action_from(core, &la, &has, &typed, &err) != status_ok);
+
+    // The name gone from the registry, F7 still calls its function with its data: nothing is looked up as it runs.
+    ((struct sessions_handler *)h)->name = "test-rec-gone";
+    keys_calls = 0;
+    keys_given = nullptr;
+    struct sessions_key_event event = sessions_key_event_of_key(f7);
+    sessions_key_bindings_dispatch(core, b7, nullptr, nullptr, &event, nullptr, false);
+    EXPECT_EQ(keys_calls, 1);
+    EXPECT(keys_given == &keys_own);
+    buf_drop(&again);
+    buf_drop(&before);
     sessions_core_drop(core);
 }
 

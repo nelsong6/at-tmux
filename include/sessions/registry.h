@@ -253,8 +253,14 @@ void sessions_registry_channel(struct sessions_registry *r, struct sessions_regi
 // A piece's options join the table before any config is read (option_table_register).
 void sessions_registry_options(struct sessions_registry *r, const struct sessions_option_entry *entries,
                                size_t count);
-// The handler a binding or hook names, or nullptr.
-const struct sessions_handler *sessions_registry_find_handler(const struct sessions_registry *r, str name);
+// The function a name names, or nullptr: read once where a person types or reads a name (`key bind ... handler
+// <name>`, a menu's or display's `handler <name>`, the palette's rows) and where the move's carried binding is put in
+// again, never as a key, pick or hook runs (each holds its function: SESSIONS_ACTION_CALL).
+const struct sessions_handler *sessions_registry_named(const struct sessions_registry *r, str name);
+// The registered function an action calls (its function, data and name the same), or nullptr: the palette's tags and
+// folders.
+const struct sessions_handler *sessions_registry_handler_of(const struct sessions_registry *r,
+                                                            const struct sessions_action *action);
 void sessions_registry_handler(struct sessions_registry *r, struct sessions_handler handler);
 void sessions_registry_part(struct sessions_registry *r, struct sessions_handover_part *part);
 // Adds a built-in key binding (its action taken).

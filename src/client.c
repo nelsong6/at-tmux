@@ -76,8 +76,6 @@ uint32_t sessions_client_create(struct sessions_core *core, struct platform_conn
     buf_init(&c->title, a);
     buf_init(&c->path, a);
     c->theme = VT_THEME_UNKNOWN;
-    vt_map_init(&c->tab_sizes, a, sizeof(struct sessions_client_tab_size),
-                      alignof(struct sessions_client_tab_size), client_compare_tab);
     sessions_pieces_init(&c->parts);
     c->tty = sessions_tty_create(a, id);
     bool added;
@@ -105,7 +103,6 @@ void sessions_client_free(struct sessions_core *core, struct sessions_client *c)
     }
     buf_drop(&c->title);
     buf_drop(&c->path);
-    vt_map_drop(&c->tab_sizes);
     sessions_pieces_drop(a, &c->parts);
     sessions_tty_destroy(c->tty);
     if (c->overlay != nullptr) {
@@ -154,16 +151,6 @@ str sessions_client_ttyname(const struct sessions_client *c) {
 
 enum vt_theme sessions_client_theme(const struct sessions_client *c) {
     return c->theme;
-}
-
-bool sessions_client_tab_size(const struct sessions_client *c, uint32_t tab, uint32_t *sx, uint32_t *sy) {
-    const struct sessions_client_tab_size *e = vt_map_find(&c->tab_sizes, &tab);
-    if (e == nullptr) {
-        return false;
-    }
-    *sx = e->sx;
-    *sy = e->sy;
-    return true;
 }
 
 void sessions_client_set_status_off(struct sessions_client *c, bool off) {

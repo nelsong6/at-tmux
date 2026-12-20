@@ -49,15 +49,10 @@ struct sessions_client_mouse {
     sessions_client_drag *drag_release;
 };
 
-// Its own active pane in a tab (client_windows), and its own size for one.
+// Its own active pane in a tab (client_windows).
 struct sessions_client_tab_pane {
     uint32_t tab;
     uint32_t pane;
-};
-struct sessions_client_tab_size {
-    uint32_t tab;
-    uint32_t sx;
-    uint32_t sy;
 };
 
 // A key or mouse event from a client's terminal (the Rust's KeyEvent): a paste's bytes with it.
@@ -114,8 +109,6 @@ struct sessions_client {
     struct sessions_client_mouse mouse;
     // Its own active pane in each tab (entries struct sessions_client_tab_pane, by tab).
     struct vt_map tab_panes;
-    // Per-tab sizes the layout reads (entries struct sessions_client_tab_size, by tab).
-    struct vt_map tab_sizes;
     uint32_t id;
     uint32_t session;
     uint32_t last_session;

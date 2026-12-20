@@ -56,9 +56,11 @@ enum sessions_cmd_result {
     SESSIONS_CMD_STOP,
 };
 
-// A compiled handler (kb ordos-builtins-compiled-not-scripted): what a key, mouse event, menu pick
-// or hook runs when it is the world's own behaviour. Its name is what `key list` shows and the
-// move carries; its note says what it does.
+// A compiled function the registry has by a name (kb ordos-builtins-compiled-not-scripted): the world's own
+// behaviour, which a key, mouse event, menu pick or hook calls. A binding holds the function and its data
+// (SESSIONS_ACTION_CALL), never the name: the name is only where a person types or reads one (`key bind ... handler
+// <name>`, `key list`, the palette) and what the move carries, each resolved to the function once, as it is bound.
+// Its note says what it does.
 struct sessions_key_press;
 struct sessions_handler {
     const char *name;
@@ -67,10 +69,9 @@ struct sessions_handler {
     const char *tags;
     // Listed in the at menu's palette as a command a person picks (the aliases were).
     bool listed;
-    // A handler that runs as a queue's item, building requests (a menu's opening, a prompt's)...
-    enum sessions_cmd_result (*run)(struct sessions_core *core, struct sessions_item *item);
-    // ...or one that is a function, called as its key is pressed, with nothing queued or printed
-    // (kb ix-is-functions-commands-only-in-the-shell). data is its own, given to it each time.
+    // The function, called as its key is pressed, with nothing queued or printed (kb
+    // ix-is-functions-commands-only-in-the-shell). data is its own, given to it each time, and lives as long as the
+    // process.
     void (*call)(struct sessions_core *core, const struct sessions_key_press *press, const void *data);
     const void *data;
 };

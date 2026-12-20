@@ -1,6 +1,6 @@
 // Key tables (key-bindings.c): root, copy-mode, global, ... Each binding's action is a function of
 // the table the build generates (named as its command is, with the arguments the binding gives it)
-// or a compiled handler, with its note; the world's own bindings come from the registry
+// or a compiled function with its data, with its note; the world's own bindings come from the registry
 // (E1's default_bindings), bound at start and kept as each table's defaults so the move and
 // `key reset` tell them from what a person set.
 #ifndef SESSIONS_KEY_BINDINGS_H
@@ -35,10 +35,12 @@ struct sessions_actions {
 };
 
 enum sessions_action_kind {
-    SESSIONS_ACTION_HANDLER,
-    // Several, in order, as one (a menu entry that leaves copy mode and types a word).
+    // Several, in order, as one (a menu entry that leaves copy mode and types a word). An empty one is nothing: what
+    // an action is left as once it is taken, and what a zeroed one is.
     SESSIONS_ACTION_SEQUENCE,
-    // A function with what it was given, called directly: a built-in menu's entry.
+    // A compiled function with what it was given, called directly, nothing looked up as it runs: a built-in key's
+    // (`{handlers_mouse, nullptr}`), a built-in menu's entry, a function a person named as he bound it (`key bind F7
+    // handler rename-tab`, resolved once, then).
     SESSIONS_ACTION_CALL,
     // A function of the language's generated command table (ix.md 4.2; kb ix-is-functions-commands-only-in-the-shell),
     // by its place in the table, with its arguments, read once as it was made: what a person binds a key, a hook or a
@@ -58,12 +60,12 @@ struct sessions_action {
     // SESSIONS_ACTION_FUNCTION: a person's command (a config file's line, a prompt's answer), called as a command is
     // (struct sessions_item's command); false: a binding's, a hook's or a menu item's.
     bool command;
-    // SESSIONS_ACTION_HANDLER: the handler's static name.
-    const char *handler;
     // SESSIONS_ACTION_SEQUENCE.
     struct sessions_actions sequence;
-    // SESSIONS_ACTION_CALL: the function, its name for a listing (static), and its data, owned bytes
-    // copied whole (so nothing in them points anywhere).
+    // SESSIONS_ACTION_CALL: the function, its name (static: what a listing shows, and, for a function the registry
+    // has, the stable name the move carries and a new build resolves again), and its data: call_size owned bytes
+    // copied whole (so nothing in them points anywhere), or with call_size 0 the data it was made with, which lives
+    // as long as the process (a registered function's), or nothing.
     sessions_call_fn *call;
     const char *call_name;
     void *call_data;
@@ -111,18 +113,19 @@ void sessions_function_call(struct sessions_core *core, const struct sessions_ke
                             const struct sessions_action *action, uint32_t flags, struct sessions_hook_facts *hook);
 // Calls actions (taken) in order with origin (taken), as a person's commands are: each function now, while none fails
 // (stop_on_error: a prompt's answer; a config file goes on past a line that fails); once one waits, the rest wait
-// behind it on its queue (queue nullptr: the server's) and run in their turn. A handler or call among them is queued
-// in its turn.
+// behind it on its queue (queue nullptr: the server's) and run in their turn. A call among them is queued in its
+// turn.
 void sessions_functions_run(struct sessions_core *core, const uint32_t *queue, const uint32_t *client,
                             struct sessions_origin *origin, struct sessions_actions *actions, bool stop_on_error);
-struct sessions_action sessions_action_handler(const char *name);
 struct sessions_action sessions_action_sequence(void);
-// An action calling fn with a copy of data's size bytes (none for 0), named name in a listing.
+// An action calling fn with a copy of data's size bytes, named name; with size 0, with data itself (nullptr for
+// none), which must live as long as the process.
 struct sessions_action sessions_action_call(struct allocator *a, const char *name, sessions_call_fn *fn,
                                             const void *data, size_t size);
+// The action calling a function the registry has (struct sessions_handler): its function and data, by its name.
+struct sessions_action sessions_action_of_handler(const struct sessions_handler *h);
 // Runs an action (taken) now, for client (nullptr for none) at current with event (nullptr for none):
-// a call, a function, and a handler that is a function, are called; a sequence's each in order; anything else (a
-// handler that runs on the queue) runs on the client's queue with that state.
+// a call and a function are called; a sequence's each in order.
 void sessions_action_run_now(struct sessions_core *core, const uint32_t *client, const struct sessions_found *current,
                              const struct sessions_key_event *event, struct sessions_action *action);
 // A copy of a request, from a: through its encoding, which the language keeps whole.
@@ -224,8 +227,7 @@ void sessions_key_bindings_dispatch(struct sessions_core *core, const struct ses
 // of the client that pressed it. Nothing else shows.
 struct sessions_key_press;
 void sessions_key_failed(struct sessions_core *core, const struct sessions_key_press *press, str why);
-// Whether every command an action runs is read-only (cmd_list_all_have CMD_READONLY); a handler
-// is the world's own and allowed.
+// Whether every command an action runs is read-only (cmd_list_all_have CMD_READONLY); a call is not.
 bool sessions_key_bindings_all_read_only(const struct sessions_core *core, const struct sessions_action *action);
 // A key the desktop hands ix (the Win key's taps; kb ix-is-functions-commands-only-in-the-shell): the
 // function its press calls, on the core's thread, with no command in between. client is the
@@ -251,8 +253,8 @@ void sessions_key_bindings_desktop_pressed(struct sessions_core *core, platform_
 // (key_bindings_client_attached; the `@start-program-key` session option, then unset).
 void sessions_key_bindings_client_attached(struct sessions_core *core, uint32_t client);
 // A language action (a tool's or a person's key bind, hook set, menu item, confirm, release) as
-// the core's, into out: a request as it is (copied), a handler by the name the registry knows it
-// by. False for a handler nobody registered or an empty action.
+// the core's, into out: a request as it is (copied), a handler's name as the call of the function the registry has
+// by that name, resolved now, once. False for a name nobody registered or an empty action.
 bool sessions_key_bindings_from_language(const struct sessions_core *core, const struct lang_action *action,
                                          struct sessions_action *out);
 

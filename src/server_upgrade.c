@@ -209,9 +209,6 @@ void sessions_upgrade_action_text(struct allocator *a, const struct sessions_act
     case SESSIONS_ACTION_FUNCTION:
         sessions_parse_request_line(a, action->request, out);
         return;
-    case SESSIONS_ACTION_HANDLER:
-        buf_put(out, str_from(action->handler));
-        return;
     case SESSIONS_ACTION_CALL:
         buf_put(out, str_from(action->call_name));
         return;
@@ -226,13 +223,14 @@ void sessions_upgrade_action_text(struct allocator *a, const struct sessions_act
     }
 }
 
-// An action from the record's text: a handler this build has by its name, else the functions the words name (a
-// binding's is the function's name and its arguments, as it is written).
+// An action from the record's text: the call of the compiled function this build has by that name (the stable name the
+// old build wrote for a binding that called one, resolved once, here), else the functions the words name (a binding's
+// is the function's name and its arguments, as it is written).
 STATUS static enum status upgr_action_from_text(const struct sessions_core *core, str text, struct sessions_action *out,
                                          struct error *err) {
-    const struct sessions_handler *h = sessions_registry_find_handler(core->registry, text);
+    const struct sessions_handler *h = sessions_registry_named(core->registry, text);
     if (h != nullptr) {
-        *out = sessions_action_handler(h->name);
+        *out = sessions_action_of_handler(h);
         return status_ok;
     }
     struct sessions_actions read;
@@ -243,7 +241,7 @@ STATUS static enum status upgr_action_from_text(const struct sessions_core *core
     }
     if (read.len == 1) {
         *out = read.items[0];
-        read.items[0] = sessions_action_handler("");
+        read.items[0] = sessions_action_sequence();
         sessions_actions_drop(core->a, &read);
     } else {
         *out = sessions_action_sequence();

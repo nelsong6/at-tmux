@@ -643,7 +643,7 @@ STATUS enum status sessions_parse_config_to_functions(struct allocator *a, str t
     }
     for (size_t i = 0; i < read.len; i++) {
         sessions_actions_push(a, out, read.items[i]);
-        read.items[i] = sessions_action_handler("");
+        read.items[i] = sessions_action_sequence();
     }
     sessions_actions_drop(a, &read);
     return status_ok;

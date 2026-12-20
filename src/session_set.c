@@ -3364,6 +3364,10 @@ void sessions_set_offer_lines(const struct sessions_set_snap *snap, const struct
     buf_drop(&line);
 }
 
+// The offer's two choices, the calls its menu entries hold (below).
+static void set_offer_restore(struct sessions_core *core, const struct sessions_key_press *press, const void *data);
+static void set_offer_fresh(struct sessions_core *core, const struct sessions_key_press *press, const void *data);
+
 // ss_offer_menu: the offer, shown on client: false if it doesn't fit.
 static bool set_offer_show(struct sessions_core *core, uint32_t client, const struct sessions_set_snap *snap,
                            const struct sessions_set_ended *ended) {
@@ -3391,8 +3395,10 @@ static bool set_offer_show(struct sessions_core *core, uint32_t client, const st
         entries[i] = set_label(set_at(&lines, i));
     }
     entries[lines.len] = set_label(STR(""));
-    entries[set_plus(lines.len, 1)] = set_choice(STR("Restore"), STR("Enter"), sessions_action_handler(SESSIONS_SET_OFFER_RESTORE));
-    entries[set_plus(lines.len, 2)] = set_choice(STR("Start fresh"), STR("Escape"), sessions_action_handler(SESSIONS_SET_OFFER_FRESH));
+    struct sessions_action restore = sessions_action_call(a, SESSIONS_SET_OFFER_RESTORE, set_offer_restore, nullptr, 0);
+    struct sessions_action fresh = sessions_action_call(a, SESSIONS_SET_OFFER_FRESH, set_offer_fresh, nullptr, 0);
+    entries[set_plus(lines.len, 1)] = set_choice(STR("Restore"), STR("Enter"), restore);
+    entries[set_plus(lines.len, 2)] = set_choice(STR("Start fresh"), STR("Escape"), fresh);
     bool shown = sessions_menu_show(core, client, str_from(ended->title), entries, count, set_menu_closed);
     ALLOC_DROP(a, entries, count);
     platform_buf_list_drop(&lines);
@@ -3415,23 +3421,19 @@ static void set_job_start_previous(struct sessions_core *core, struct sessions_s
 
 // ss_offer_choice: Enter restores the previous set in place of the client's session, or says how
 // far the running restore is; Escape archives it.
-static enum sessions_cmd_result set_offer_choice(struct sessions_core *core, struct sessions_item *item,
-                                                 bool restore) {
+static void set_offer_choice(struct sessions_core *core, const struct sessions_key_press *press, bool restore) {
     struct allocator *a = core->a;
     struct sessions_set_state *st = set_state(core);
     st->has_offer_client = false;
-    if (!item->has_client) {
-        return SESSIONS_CMD_NORMAL;
+    if (!press->has_client || !set_has_dir(core)) {
+        return;
     }
-    uint32_t client = item->client;
-    if (!set_has_dir(core)) {
-        return SESSIONS_CMD_NORMAL;
-    }
+    uint32_t client = press->client;
     struct sessions_set_snap snap;
     sessions_set_snap_init(&snap, a);
     if (!set_previous(core, &snap)) {
         sessions_set_snap_drop(&snap);
-        return SESSIONS_CMD_NORMAL;
+        return;
     }
     const struct sessions_client *c = sessions_core_client(core, client);
     bool has_session = c != nullptr && c->has_session;
@@ -3448,15 +3450,16 @@ static enum sessions_cmd_result set_offer_choice(struct sessions_core *core, str
         set_archive(core, &snap, true);
     }
     sessions_set_snap_drop(&snap);
-    return SESSIONS_CMD_NORMAL;
 }
 
-static enum sessions_cmd_result set_offer_restore(struct sessions_core *core, struct sessions_item *item) {
-    return set_offer_choice(core, item, true);
+static void set_offer_restore(struct sessions_core *core, const struct sessions_key_press *press, const void *data) {
+    (void)data;
+    set_offer_choice(core, press, true);
 }
 
-static enum sessions_cmd_result set_offer_fresh(struct sessions_core *core, struct sessions_item *item) {
-    return set_offer_choice(core, item, false);
+static void set_offer_fresh(struct sessions_core *core, const struct sessions_key_press *press, const void *data) {
+    (void)data;
+    set_offer_choice(core, press, false);
 }
 
 // ss_signed_in: when this sign-in began (@session-set-signin stands in for it in tests).
@@ -3803,7 +3806,7 @@ void sessions_restore_register(struct sessions_registry *r) {
     static const struct {
         const char *name;
         const char *note;
-        enum sessions_cmd_result (*run)(struct sessions_core *core, struct sessions_item *item);
+        sessions_call_fn *call;
     } handlers[] = {
         {SESSIONS_SET_OFFER_RESTORE, "restore the previous session set", set_offer_restore},
         {SESSIONS_SET_OFFER_FRESH, "archive the previous session set", set_offer_fresh},
@@ -3811,6 +3814,6 @@ void sessions_restore_register(struct sessions_registry *r) {
     for (size_t i = 0; i < sizeof handlers / sizeof handlers[0]; i++) {
         sessions_registry_handler(
             r, (struct sessions_handler){.name = handlers[i].name, .note = handlers[i].note, .tags = "",
-                                         .run = handlers[i].run});
+                                         .call = handlers[i].call});
     }
 }

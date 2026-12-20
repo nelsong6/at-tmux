@@ -155,7 +155,7 @@ void sessions_handover_platform_clear(struct sessions_handover_state *h);
 #define SESSIONS_TIMER_SET_STEP 22
 #define SESSIONS_TIMER_SET_OFFER 24
 
-// The handlers the offer's menu runs.
+// The names of the two functions the offer's menu calls, by which the registry has them.
 #define SESSIONS_SET_OFFER_RESTORE "session-set-restore"
 #define SESSIONS_SET_OFFER_FRESH "session-set-start-fresh"
 
@@ -603,7 +603,7 @@ void sessions_upgrade_save_keys(const struct sessions_core *core, struct buf *w)
 // default, and a default new in this build is added (upgrade_restore_keys).
 STATUS enum status sessions_upgrade_restore_keys(struct sessions_core *core, struct vt_wire_reader *r,
                                                  struct error *err);
-// An action as the record carries it: a request's line, a handler's name, a sequence joined by " ; ".
+// An action as the record carries it: a request's line, a compiled function's name, a sequence joined by " ; ".
 void sessions_upgrade_action_text(struct allocator *a, const struct sessions_action *action, struct buf *out);
 
 // The restore and hand-over state: handover.c's process records and session-set.c's.
@@ -618,7 +618,7 @@ struct sessions_restore_state {
 struct sessions_restore_state *sessions_restore_state_new(struct allocator *a);
 // Frees the state (core.c, after the queue whose items may wait on a restore).
 void sessions_restore_state_free(struct allocator *a, struct sessions_restore_state *st);
-// The set's handlers (the offer's, the wait's and a reopen's), registered as the core's own.
+// The set's functions (the offer's two), registered by their names as the core's own.
 void sessions_restore_register(struct sessions_registry *r);
 
 // --- What the rest of the core calls ----------------------------------------------------------------

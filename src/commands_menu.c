@@ -423,7 +423,7 @@ static enum sessions_cmd_result menu_cmd_open(struct sessions_core *core, struct
     size_t count = r->items.len;
     struct sessions_action *actions = count == 0 ? nullptr : ALLOC(core->a, struct sessions_action, count);
     for (size_t i = 0; i < count; i++) {
-        actions[i] = sessions_action_handler("");
+        actions[i] = sessions_action_sequence();
     }
     struct buf why;
     buf_init(&why, core->a);

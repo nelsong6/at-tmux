@@ -3,11 +3,11 @@
 // is called directly, never found by its name nor parsed from a line; nothing here reads text but parse.h's config
 // files.
 //
-// The queue: the global queue and one per client, holding what runs in its turn (a compiled handler, a callback, a
-// function one of a sequence calls after one that waits) and a call that waits, until it goes on; the state a run
-// shares (the current target, the event that ran it, its flags, who is told what it printed), hooks, and where what
-// a function prints or fails with goes. A hook's action is a function whose arguments take values from the event it
-// runs for (lang_program's from_event), never `#{hook_pane}`.
+// The queue: the global queue and one per client, holding what runs in its turn (a compiled function's call, a
+// callback, a function one of a sequence calls after one that waits) and a call that waits, until it goes on; the
+// state a run shares (the current target, the event that ran it, its flags, who is told what it printed), hooks, and
+// where what a function prints or fails with goes. A hook's action is a function whose arguments take values from the
+// event it runs for (lang_program's from_event), never `#{hook_pane}`.
 #ifndef SESSIONS_COMMAND_H
 #define SESSIONS_COMMAND_H
 
@@ -158,8 +158,6 @@ typedef void sessions_item_data_drop(struct allocator *a, void *data);
 enum sessions_work_kind {
     // A function called in its turn, or a call that waits: its entry and its arguments.
     SESSIONS_WORK_FUNCTION,
-    // A compiled handler, by the name the registry knows it by.
-    SESSIONS_WORK_HANDLER,
     // A callback, with the name sessions_queue_waits_last knows it by.
     SESSIONS_WORK_CALLBACK,
 };
@@ -182,8 +180,8 @@ struct sessions_item {
     // SESSIONS_WORK_FUNCTION: its arguments (owned) and its function.
     struct lang_request *request;
     const struct sessions_command_entry *entry;
-    // SESSIONS_WORK_HANDLER's static name, or SESSIONS_WORK_CALLBACK's.
-    const char *handler;
+    // SESSIONS_WORK_CALLBACK's static name.
+    const char *callback_name;
     sessions_item_callback *callback;
     void *data;
     sessions_item_data_drop *data_drop;
@@ -232,8 +230,6 @@ struct sessions_item {
 // A function's call (taken: its arguments) by its entry, run by sessions_function_run, in its turn, or by a test.
 struct sessions_item *sessions_item_with_entry(struct sessions_core *core, const struct sessions_command_entry *entry,
                                                struct lang_request *request);
-// An item running a handler by name.
-struct sessions_item *sessions_item_handler(struct sessions_core *core, const char *name);
 // A callback item (cmdq_get_callback): its static name, function and data (taken; drop frees it,
 // nullptr for none).
 struct sessions_item *sessions_item_callback_new(struct sessions_core *core, const char *name,

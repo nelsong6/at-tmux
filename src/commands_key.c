@@ -1,11 +1,12 @@
 // key: bind, unbind, list. A binding's action is a function, called directly as the key is pressed, or a compiled
-// handler, never command text (kb ix-is-functions-commands-only-in-the-shell): the language reads a person's words to
+// function, never command text (kb ix-is-functions-commands-only-in-the-shell): the language reads a person's words to
 // it once, as it is bound. `key bind C-x pane kill` names the function `pane kill` of the generated table, with the
-// arguments after its name; `key bind C-x handler close-pane` a handler.
+// arguments after its name; `key bind C-x handler close-pane` the compiled function registered by
+// that name, looked up once, as it is bound.
 //
 // Stated differences from the C (nothing reads them):
-// - A binding's action as `key list` prints it is the language's words for the request, a handler
-//   as `handler <name>`, and a sequence's parts joined by ` \; `; the C printed its command list.
+// - A binding's action as `key list` prints it is the language's words for the request, a compiled
+//   function as `handler <name>`, and a sequence's parts joined by ` \; `; the C printed its command list.
 //
 // From tmux's cmd-bind-key.c, cmd-unbind-key.c and cmd-list-keys.c:
 // Copyright (c) 2007 Nicholas Marriott <nicholas.marriott@gmail.com>
@@ -42,12 +43,13 @@ enum status sessions_commands_action_from(const struct sessions_core *core, cons
     }
     case lang_action_is_handler: {
         str name = *lang_action_get_handler(a);
-        const struct sessions_handler *h = sessions_registry_find_handler(core->registry, name);
+        // Resolved once, as it is bound: the binding holds the function and its data.
+        const struct sessions_handler *h = sessions_registry_named(core->registry, name);
         if (h == nullptr) {
             error_set(err, "unknown handler: %.*s", (int)name.len, name.ptr);
             return status_failed;
         }
-        *out = sessions_action_handler(h->name);
+        *out = sessions_action_of_handler(h);
         *has = true;
         return status_ok;
     }
@@ -63,9 +65,6 @@ void sessions_commands_action_text(struct allocator *a, const struct sessions_ac
             const char *name = lang_command_name(action->request);
             buf_put(out, str_from(name == nullptr ? "" : name));
         }
-        return;
-    case SESSIONS_ACTION_HANDLER:
-        buf_format(out, "%s %s", LANG_HANDLER, action->handler);
         return;
     case SESSIONS_ACTION_CALL:
         buf_format(out, "%s %s", LANG_HANDLER, action->call_name);

@@ -140,18 +140,11 @@ struct sessions_item *sessions_item_with_entry(struct sessions_core *core, const
     return item;
 }
 
-struct sessions_item *sessions_item_handler(struct sessions_core *core, const char *name) {
-    struct sessions_item *item = item_new(core, SESSIONS_WORK_HANDLER, (str){0});
-    item->handler = name;
-    buf_format(&item->name, "[%s]", name);
-    return item;
-}
-
 struct sessions_item *sessions_item_callback_new(struct sessions_core *core, const char *name,
                                                  sessions_item_callback *callback, void *data,
                                                  sessions_item_data_drop *drop) {
     struct sessions_item *item = item_new(core, SESSIONS_WORK_CALLBACK, (str){0});
-    item->handler = name;
+    item->callback_name = name;
     item->callback = callback;
     item->data = data;
     item->data_drop = drop;
@@ -271,10 +264,17 @@ bool sessions_item_client(const struct sessions_item *item, uint32_t *client) {
     return item->has_client;
 }
 
-// A call in a list of actions run in order (a sequence a person's binding holds): called in its turn,
-// with the item's state.
+// A call in a list of actions run in order (a sequence a person's binding holds, a hook's, the rest behind a function
+// that waits): called in its turn, with the item's state, for its client or else the current one.
 static enum sessions_cmd_result queue_call_run(struct sessions_core *core, struct sessions_item *item, void *data) {
     const struct sessions_action *call = data;
+    if (!item->has_client) {
+        uint32_t client;
+        item->has_client = sessions_find_current_client(core, item, &client);
+        item->client = client;
+    }
+    item->has_target_client = item->has_client;
+    item->target_client = item->client;
     struct sessions_key_press press = {.has_client = item->has_client, .client = item->client, .current = item->current};
     if (item->has_event) {
         press.has_event = true;
@@ -312,7 +312,7 @@ static void queue_call_drop(struct allocator *a, void *data) {
 static struct sessions_item *queue_call_item(struct sessions_core *core, struct sessions_action *action) {
     struct sessions_action *call = ALLOC(core->a, struct sessions_action, 1);
     *call = *action;
-    *action = sessions_action_handler("");
+    *action = sessions_action_sequence();
     return sessions_item_callback_new(core, "call", queue_call_run, call, queue_call_drop);
 }
 
@@ -325,7 +325,6 @@ static void items_of_action(struct sessions_core *core, struct sessions_action *
             items_of_action(core, &action->sequence.items[i], items, count, cap);
         }
         return;
-    case SESSIONS_ACTION_HANDLER:
     case SESSIONS_ACTION_CALL:
     case SESSIONS_ACTION_FUNCTION:
         break;
@@ -336,12 +335,10 @@ static void items_of_action(struct sessions_core *core, struct sessions_action *
         *cap = n;
     }
     if (action->kind == SESSIONS_ACTION_FUNCTION) {
-        // A function in its turn among others (a sequence with a handler that queues, or after a call that waits).
+        // A function in its turn among others (after a function that waits).
         (*items)[(*count)++] = queue_function_item(core, action);
-    } else if (action->kind == SESSIONS_ACTION_CALL) {
-        (*items)[(*count)++] = queue_call_item(core, action);
     } else {
-        (*items)[(*count)++] = sessions_item_handler(core, action->handler);
+        (*items)[(*count)++] = queue_call_item(core, action);
     }
 }
 
@@ -868,8 +865,8 @@ void sessions_queue_insert_hook(struct sessions_core *core, const struct session
         facts->has_session = current->has_session;
         facts->session = current->session;
     }
-    // A hook calls its functions now, each in turn (kb ix-is-functions-commands-only-in-the-shell); only a handler
-    // that is no function is queued, after them.
+    // A hook calls its functions now, each in turn (kb ix-is-functions-commands-only-in-the-shell); a compiled
+    // function's call is queued, after them.
     struct sessions_key_press press = {.current = *current};
     if (item != nullptr && item->has_event) {
         press.has_event = true;
@@ -883,7 +880,7 @@ void sessions_queue_insert_hook(struct sessions_core *core, const struct session
             sessions_function_call(core, &press, a, SESSIONS_STATE_NO_HOOKS, sessions_hook_facts_clone(core->a, facts));
         } else {
             sessions_actions_push(core->a, &queued, *a);
-            *a = sessions_action_handler("");
+            *a = sessions_action_sequence();
         }
     }
     sessions_actions_drop(core->a, &actions);
@@ -961,7 +958,7 @@ bool sessions_queue_waits_last(const struct sessions_core *core, uint64_t id, co
             return true;
         }
         const struct sessions_item *next = l->items[p + 1];
-        return next->kind == SESSIONS_WORK_CALLBACK && strcmp(next->handler, callback) == 0 && l->len == p + 2;
+        return next->kind == SESSIONS_WORK_CALLBACK && strcmp(next->callback_name, callback) == 0 && l->len == p + 2;
     }
     return false;
 }
@@ -1326,35 +1323,6 @@ static enum sessions_cmd_result queue_fire_function(struct sessions_core *core, 
     return retval;
 }
 
-// Runs a handler item: the registry's handler by name.
-static enum sessions_cmd_result queue_fire_handler(struct sessions_core *core, struct sessions_item *item) {
-    if (!item->has_client) {
-        uint32_t client;
-        item->has_client = sessions_find_current_client(core, item, &client);
-        item->client = client;
-    }
-    item->has_target_client = item->has_client;
-    item->target_client = item->client;
-    const struct sessions_handler *h = sessions_registry_find_handler(core->registry, str_from(item->handler));
-    if (h == nullptr) {
-        sessions_item_errorf(item, "no handler: %s", item->handler);
-        return SESSIONS_CMD_ERROR;
-    }
-    if (h->call != nullptr) {
-        // A function picked from a menu or the palette, or run in a sequence: called with the
-        // item's state, as a key press calls it.
-        struct sessions_key_press press = {
-            .has_client = item->has_client, .client = item->client, .current = item->current};
-        if (item->has_event) {
-            press.has_event = true;
-            press.event = item->event;
-        }
-        h->call(core, &press, h->data);
-        return SESSIONS_CMD_NORMAL;
-    }
-    return h->run(core, item);
-}
-
 // Removes the rest of a group from a queue (cmdq_remove_group).
 static void queue_remove_group(struct sessions_core *core, const uint32_t *queue, uint32_t group) {
     if (group == 0) {
@@ -1549,9 +1517,6 @@ uint32_t sessions_queue_next(struct sessions_core *core, const uint32_t *client)
                     queue_remove_group(core, client, item->group);
                 }
                 break;
-            case SESSIONS_WORK_HANDLER:
-                retval = queue_fire_handler(core, item);
-                break;
             case SESSIONS_WORK_CALLBACK:
                 retval = item->callback(core, item, item->data);
                 break;
@@ -1694,11 +1659,11 @@ void sessions_functions_run(struct sessions_core *core, const uint32_t *queue, c
         if (a->kind == SESSIONS_ACTION_SEQUENCE) {
             for (size_t j = 0; j < a->sequence.len; j++) {
                 sessions_actions_push(core->a, &flat, a->sequence.items[j]);
-                a->sequence.items[j] = sessions_action_handler("");
+                a->sequence.items[j] = sessions_action_sequence();
             }
         } else {
             sessions_actions_push(core->a, &flat, *a);
-            *a = sessions_action_handler("");
+            *a = sessions_action_sequence();
         }
     }
     sessions_actions_drop(core->a, actions);
@@ -1741,7 +1706,7 @@ void sessions_functions_run(struct sessions_core *core, const uint32_t *queue, c
     sessions_actions_init(&rest);
     for (size_t i = at; i < flat.len; i++) {
         sessions_actions_push(core->a, &rest, flat.items[i]);
-        flat.items[i] = sessions_action_handler("");
+        flat.items[i] = sessions_action_sequence();
     }
     sessions_actions_drop(core->a, &flat);
     if (rest.len == 0) {

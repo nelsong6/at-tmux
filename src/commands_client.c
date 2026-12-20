@@ -2,8 +2,6 @@
 // client its lock-command ran on.
 //
 // Stated differences from the C (nothing reads them):
-// - Control mode is gone, so refresh's -A, -B and -C (a control client's pane states,
-//   subscriptions and size) always say "not a control client".
 // - `client switch -H` holds its table on every platform the world runs on: the C meant it for
 //   Windows, macOS and Linux (HAVE_DESKTOP_KEYBOARD), and its define was lost in ORD-23's move to
 //   include/, which compiled -H out.
@@ -491,11 +489,6 @@ static enum sessions_cmd_result client_cmd_refresh(struct sessions_core *core, s
     if (r->has_client_flags) {
         sessions_client_set_flags(core, tc, r->client_flags);
     }
-    if (r->has_pane_state || r->has_subscription || r->has_size) {
-        // Only a control client has these, and there are none.
-        sessions_item_error(item, STR("not a control client"));
-        return SESSIONS_CMD_ERROR;
-    }
     struct sessions_client *c = sessions_core_client(core, tc);
     if (c != nullptr) {
         c->flags |= SESSIONS_CLIENT_STATUSFORCE;
@@ -580,8 +573,7 @@ const struct sessions_command_entry sessions_cmd_client_refresh = {
     .verb = "refresh",
     .old_name = "refresh-client",
     .alias = "refresh",
-    .usage = "[-cDlLRSU] [-A pane:state] [-B name:what:format] [-C XxY] [-f flags] [-t "
-             "target-client] [adjustment]",
+    .usage = "[-cDlLRSU] [-f flags] [-t target-client] [adjustment]",
     .target = SESSIONS_TARGET_CLIENT,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .exec = client_cmd_refresh,

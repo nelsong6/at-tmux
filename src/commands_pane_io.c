@@ -974,12 +974,12 @@ static void pane_io_display_picked(struct sessions_core *core, const struct sess
     sessions_pane_select(core, press->has_client ? &press->client : nullptr, *(const uint32_t *)data);
 }
 
-// The pick's action: the pane selected, or the handler named; false (an error item on the
-// client's queue) for a handler there is none of.
+// The pick's action: the pane selected, or the function the handler's name names (a person typed it; resolved
+// once, now); false (an error item on the client's queue) for a handler there is none of.
 static bool pane_io_display_action(struct sessions_core *core, uint32_t c, const struct pane_io_display *d,
                                    uint32_t wp, struct sessions_actions *out) {
     if (d->has_handler) {
-        const struct sessions_handler *h = sessions_registry_find_handler(core->registry, buf_str(&d->handler));
+        const struct sessions_handler *h = sessions_registry_named(core->registry, buf_str(&d->handler));
         if (h == nullptr) {
             struct buf error;
             buf_init(&error, core->a);
@@ -989,7 +989,7 @@ static bool pane_io_display_action(struct sessions_core *core, uint32_t c, const
             buf_drop(&error);
             return false;
         }
-        sessions_actions_push(core->a, out, sessions_action_handler(h->name));
+        sessions_actions_push(core->a, out, sessions_action_of_handler(h));
         return true;
     }
     sessions_actions_push(core->a, out, sessions_action_call(core->a, "pane-select", pane_io_display_picked, &wp,

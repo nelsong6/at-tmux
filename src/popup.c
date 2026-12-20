@@ -1510,7 +1510,6 @@ static const struct vt_input_target_ops popup_target_ops = {
     .theme = popup_theme,
     .set_last_theme = popup_set_last_theme,
     .pixel_size = popup_pixel_size,
-    .fg_control_client = popup_no_colour,
     .default_fg = popup_default_fg,
     .pane_fg = popup_no_colour,
     .pane_bg = popup_no_colour,
