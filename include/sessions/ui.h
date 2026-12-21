@@ -168,6 +168,9 @@ bool sessions_pane_mode_key_table(const struct sessions_core *core, uint32_t pan
 
 // The answer line's history read from sessions' save, while history-file is set (status_prompt_load_history).
 void sessions_status_prompt_load_history(struct sessions_core *core);
+// earlier, the history's text (kind:line lines) of a run before this one that came late (the set home kept, restore.h's
+// sessions_restore_set_came_back), put before this run's lines and kept, while history-file is set.
+void sessions_status_prompt_history_before(struct sessions_core *core, str earlier);
 // Every client's status timer started again (status_timer_start_all).
 void sessions_status_timer_start_all(struct sessions_core *core);
 // A session's status line cache worked out again (status_update_cache).

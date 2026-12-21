@@ -2978,6 +2978,8 @@ static void set_job_result(const struct sessions_set_job *job, struct buf *out) 
 // ss_job_end: the job is over. done means it ran to its end, so its snapshots go to the archive; a
 // job ended by the server shutting down leaves them to be offered again. Everything waiting on it
 // carries on.
+static void set_came_back_start(struct sessions_core *core);
+
 static void set_job_end(struct sessions_core *core, bool done) {
     struct allocator *a = core->a;
     struct sessions_set_state *st = set_state(core);
@@ -3045,6 +3047,8 @@ static void set_job_end(struct sessions_core *core, bool done) {
     st->written = false;
     sessions_restore_set_changed(core);
     set_restore_tell(core);
+    // The set home kept, that came while this one ran.
+    set_came_back_start(core);
 }
 
 void sessions_restore_set_start_failed(struct sessions_core *core, str cause) {
@@ -3148,6 +3152,120 @@ enum status sessions_restore_set_restore(struct sessions_core *core, const str *
     buf_drop(&dir);
     set_job_start(core, snaps, n, &files, nullptr, client, run, run_client, false);
     return status_ok;
+}
+
+// --- The set home kept, come late (backend 4.4) ---------------------------------------------------------------------
+
+// The tabs closed of the set home kept, after this server's own, which are newer: SESSIONS_SET_CLOSED_MAX in all.
+struct set_closed_after {
+    const struct sessions_save_line_list *kept;
+    struct sessions_save_line *room; // SESSIONS_SET_CLOSED_MAX
+};
+
+static void set_put_closed_after(struct sessions_save_save *w, void *context) {
+    const struct set_closed_after *c = context;
+    size_t n = 0;
+    for (size_t i = 0; i < w->closed.len && n < SESSIONS_SET_CLOSED_MAX; i++) {
+        c->room[n++] = w->closed.items[i];
+    }
+    for (size_t i = 0; i < c->kept->len && n < SESSIONS_SET_CLOSED_MAX; i++) {
+        c->room[n++] = c->kept->items[i];
+    }
+    w->closed = (struct sessions_save_line_list){c->room, n};
+}
+
+// The set that came, by its name in the archive, rebuilt beside the sessions there now, once no restore runs.
+static void set_came_back_start(struct sessions_core *core) {
+    struct sessions_set_state *st = set_state(core);
+    if (!st->has_came_back || st->job != nullptr || st->stopped) {
+        return;
+    }
+    st->has_came_back = false;
+    struct sessions_set_snap *snaps = ALLOC(core->a, struct sessions_set_snap, 1);
+    if (!set_archived(core, buf_str(&st->came_back), &snaps[0])) {
+        ALLOC_DROP(core->a, snaps, 1);
+        return;
+    }
+    struct platform_buf_list files;
+    platform_buf_list_init(&files, core->a);
+    set_job_start(core, snaps, 1, &files, nullptr, nullptr, nullptr, nullptr, false);
+}
+
+enum status sessions_restore_set_came_back(struct sessions_core *core, str kept, struct error *err) {
+    struct allocator *a = core->a;
+    struct sessions_set_state *st = set_state(core);
+    if (!set_has_dir(core)) {
+        error_set(err, "@session-set-dir is not set");
+        return status_failed;
+    }
+    struct save_file *f = set_save(core);
+    if (f == nullptr || save_lent()) {
+        error_set(err, "the session set's save isn't open here, so the set home kept stays where it is");
+        return status_failed;
+    }
+    struct sessions_save_save m = {0};
+    if (lang_decode(a, &sessions_save_save_desc, kept, &m, err) != status_ok) {
+        return status_failed;
+    }
+    struct sessions_set_snap snap;
+    sessions_set_snap_init(&snap, a);
+    bool tabs = m.set != nullptr && set_snap_of(m.set, &snap) && snap.nwindows != 0;
+    bool own = tabs && snap.start == core->start_time / 1000000000;
+    struct buf name;
+    buf_init(&name, a);
+    enum status s = status_ok;
+    bool came = false;
+    if (tabs && !own) {
+        set_archive_name(core, &snap, &name);
+        struct sessions_set_snap had;
+        if (set_archived(core, buf_str(&name), &had)) {
+            sessions_set_snap_drop(&had); // it came before
+        } else {
+            struct sessions_save_set put;
+            set_message(a, &snap, &put);
+            s = save_archive_put(f, buf_str(&name), &sessions_save_set_desc, &put, SESSIONS_SET_ARCHIVE_MAX, err);
+            set_lines_drop(a, &put.windows);
+            came = s == status_ok;
+        }
+    }
+    if (came) {
+        if (m.closed.len != 0) {
+            struct sessions_save_line *room = ALLOC_ZEROED(a, struct sessions_save_line, SESSIONS_SET_CLOSED_MAX);
+            struct set_closed_after after = {&m.closed, room};
+            (void)set_change(core, set_put_closed_after, &after);
+            ALLOC_DROP(a, room, SESSIONS_SET_CLOSED_MAX);
+        }
+        if (m.answered.len != 0) {
+            struct buf text;
+            buf_init(&text, a);
+            for (size_t i = 0; i < m.answered.len; i++) {
+                const struct sessions_save_answered *e = &m.answered.items[i];
+                if (e->kind.len != 0) {
+                    buf_format(&text, "%.*s:", (int)e->kind.len, e->kind.ptr);
+                }
+                buf_format(&text, "%.*s\n", (int)e->line.len, e->line.ptr);
+            }
+            sessions_status_prompt_history_before(core, buf_str(&text));
+            buf_drop(&text);
+        }
+        struct buf message;
+        buf_init(&message, a);
+        buf_format(&message, "session-set: home answered, and the %zu tabs it kept come back beside these",
+                   snap.nwindows);
+        sessions_server_add_message(core, buf_str(&message));
+        struct sessions_log_field fields[] = {{STR("set"), buf_str(&name), false}};
+        sessions_log_event(STR("the session set home kept came, after this server started without it: its tabs come "
+                               "back beside the ones opened meanwhile"),
+                           fields, 1);
+        buf_drop(&message);
+        set_copy(&st->came_back, buf_str(&name));
+        st->has_came_back = true;
+        set_came_back_start(core);
+    }
+    buf_drop(&name);
+    sessions_set_snap_drop(&snap);
+    lang_clear(a, &sessions_save_save_desc, &m);
+    return s;
 }
 
 void sessions_restore_set_status(const struct sessions_core *core, struct buf *out) {
@@ -3929,6 +4047,7 @@ struct sessions_restore_state *sessions_restore_state_new(struct allocator *a) {
     buf_init(&s->last_sessions, a);
     buf_init(&s->job_last, a);
     buf_init(&s->offer_carried, a);
+    buf_init(&s->came_back, a);
     return st;
 }
 
@@ -3945,6 +4064,7 @@ void sessions_restore_state_free(struct allocator *a, struct sessions_restore_st
     buf_drop(&s->last_sessions);
     buf_drop(&s->job_last);
     buf_drop(&s->offer_carried);
+    buf_drop(&s->came_back);
     if (s->save != nullptr) {
         save_close(s->save);
         ALLOC_DROP(a, s->save, 1);

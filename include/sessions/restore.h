@@ -457,6 +457,10 @@ struct sessions_set_state {
     // refused when it couldn't be (another world holds it, or none of its saves is whole), until the next start.
     struct save_file *save;
     bool save_refused;
+    // The set home kept, come while a restore ran (sessions_restore_set_came_back): its name in the archive, rebuilt
+    // as that restore ends.
+    struct buf came_back;
+    bool has_came_back;
 };
 
 // --- The move's own parts (server_upgrade.c) ------------------------------------------------------
@@ -688,6 +692,18 @@ bool sessions_restore_set_restoring(const struct sessions_core *core);
 STATUS enum status sessions_restore_set_restore(struct sessions_core *core, const str *paths, size_t n,
                                                 const uint32_t *client, const uint64_t *run,
                                                 const uint32_t *run_client, struct error *err);
+
+// The set home kept, come after this server started without it (backend 4.4): ix opened at once with home out of
+// reach, and what was done meanwhile is this server's own. kept is that save's bytes, sessions' Save (gen/save). Its
+// set goes in the archive first, by its name, so `session restore` brings it again whatever becomes of this; its tabs
+// are then rebuilt beside the sessions there now, never in place of them; its tabs closed go after this server's (they
+// are older), and its answer lines before this run's. One the archive has by its name already came, and this server's
+// own set is its own: nothing is done for either, nor for a set with no tabs. One that comes while a restore runs is
+// rebuilt as that one ends. Why not: no @session-set-dir, a save that can't be read or kept.
+//
+// Its caller is what brings the save from home: ix/save's, with 4.1, on the server's loop. Nothing waits for it as
+// the server starts.
+STATUS enum status sessions_restore_set_came_back(struct sessions_core *core, str kept, struct error *err);
 
 // The tab closed last (and on each call the one before it) brought back, for client (nullptr for none), shown on it if
 // show (session_set_reopen): done by calls, nothing queued or printed. Why not.

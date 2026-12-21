@@ -731,6 +731,28 @@ void sessions_status_prompt_save_history(struct sessions_core *core) {
     buf_drop(&text);
 }
 
+void sessions_status_prompt_history_before(struct sessions_core *core, str earlier) {
+    struct buf path;
+    buf_init(&path, core->a);
+    bool kept = sessions_status_history_file(core, &path);
+    buf_drop(&path);
+    if (!kept) {
+        return;
+    }
+    struct buf now;
+    buf_init(&now, core->a);
+    sessions_prompt_history_file_text(&core->ui->history, &now);
+    struct sessions_prompt_history merged;
+    sessions_prompt_history_init(&merged, core->ui->history.a);
+    size_t limit = status_history_limit(core);
+    sessions_prompt_history_load_text(&merged, earlier, limit);
+    sessions_prompt_history_load_text(&merged, buf_str(&now), limit);
+    sessions_prompt_history_drop(&core->ui->history);
+    core->ui->history = merged;
+    buf_drop(&now);
+    sessions_status_prompt_save_history(core);
+}
+
 // The client's question is still question serial.
 static bool status_prompt_is_current(const struct sessions_core *core, uint32_t client, uint64_t serial) {
     const struct sessions_status_prompt *p = status_prompt_get(core, client);
