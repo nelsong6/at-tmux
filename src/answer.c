@@ -156,9 +156,9 @@ struct lang_record *sessions_answer_record_of(struct allocator *a, const struct 
     struct lang_record *record = lang_new(a, &lang_record_desc);
     if (count == 0) {
         // Every field of the language's table, in its order (the glue's at_glue_fields).
-        for (int32_t n = 1; sessions_answer_field_name((enum lang_field)n) != nullptr; n++) {
+        for (size_t i = 0; i < lang_format_field_count; i++) {
             struct lang_field_ref ref = {.field_case = lang_field_ref_is_known};
-            ref.field.known = (enum lang_field)n;
+            ref.field.known = (enum lang_field)lang_format_fields[i].field;
             struct lang_value *value = answer_field_value(a, fields, &ref, false);
             if (value != nullptr) {
                 answer_record_put(a, record, &ref, value);

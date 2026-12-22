@@ -41,13 +41,8 @@ enum sessions_event_kind {
     // Every client has been drawn (EVENT_DRAWN), and one client was (EVENT_CLIENT_REDRAWN).
     SESSIONS_EVENT_DRAWN,
     SESSIONS_EVENT_CLIENT_REDRAWN,
-    // A fatal on the loop (a real fault has no core: the platform's upcall tells flight).
-    SESSIONS_EVENT_CRASHING,
     // A client was put on a session (EVENT_CLIENT_SESSION), the first time or again.
     SESSIONS_EVENT_CLIENT_SESSION,
-    // A global key with no binding (KEYC_NONE: the key trace's press), when it went down and what
-    // was in front.
-    SESSIONS_EVENT_KEY_PRESSED,
     SESSIONS_EVENT_COMMAND_RUN,
     SESSIONS_EVENT_KEY_READ,
     SESSIONS_EVENT_KEY_TAKEN,
@@ -118,18 +113,10 @@ struct sessions_event {
             size_t field_count;
         } error_logged;
         struct {
-            str why;
-        } crashing;
-        struct {
             uint32_t client;
             uint32_t session;
             bool first;
         } client_session;
-        struct {
-            uint64_t at;
-            bool has_foreground;
-            uint32_t foreground;
-        } key_pressed;
         struct {
             str noun_verb;
         } command_run;

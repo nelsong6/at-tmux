@@ -1448,15 +1448,6 @@ static void fields_pane_pid(const struct sessions_format_tree *ft, struct sessio
     fields_number(v, p->has_pid ? (int64_t)p->pid : -1);
 }
 
-// No pane is piped (tmux's pipe-pane has no function here): 0, as the name has always said of one that isn't.
-static void fields_pane_pipe(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
-    if (fields_pane(ft) == nullptr) {
-        fields_none(v, SESSIONS_FORMAT_FLAG);
-        return;
-    }
-    fields_flag(v, false);
-}
-
 static void fields_pane_right(const struct sessions_format_tree *ft, struct sessions_format_value *v) {
     const struct sessions_pane *p = fields_pane(ft);
     if (p == nullptr) {
@@ -2540,7 +2531,6 @@ static const struct fields_entry fields_table[] = {
     {"pane_mode", fields_pane_mode},
     {"pane_path", fields_pane_path},
     {"pane_pid", fields_pane_pid},
-    {"pane_pipe", fields_pane_pipe},
     {"pane_right", fields_pane_right},
     {"pane_search_string", fields_pane_search_string},
     {"pane_start_command", fields_pane_start_command},

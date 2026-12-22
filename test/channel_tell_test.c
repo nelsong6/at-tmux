@@ -186,6 +186,15 @@ static void hears_the_end(struct app *app) {
     retry_ready_free(ready);
 }
 
+static void waits_called(struct app *app, const struct sessions_call_function *how) {
+    struct buf out;
+    buf_init(&out, alloc_heap_runtime());
+    struct sessions_call_error err = {0};
+    app->waited = sessions_call_function(app->line, how, &out, &err);
+    app->gone = app->waited != status_ok && err.kind == sessions_call_no_core;
+    buf_drop(&out);
+}
+
 // `channel wait moved` typed in the shell: it waits in its run, until the core ends.
 static void waits_typed(struct app *app) {
     str words[] = {STR("channel"), STR("wait"), STR("moved")};
@@ -195,22 +204,25 @@ static void waits_typed(struct app *app) {
         app->waited = status_failed;
         return;
     }
-    struct buf out;
-    buf_init(&out, alloc_heap_runtime());
-    struct sessions_call_error err = {0};
-    app->waited = sessions_call_function(app->line, &how, &out, &err);
-    app->gone = app->waited != status_ok && err.kind == sessions_call_no_core;
-    buf_drop(&out);
+    waits_called(app, &how);
 }
 
-// A move while a typed function waits: the old build's core ends with its run waiting, and the caller is told the
-// core ended (the shell says so), nothing left hanging.
-TEST(a_typed_wait_is_told_the_core_ended_as_it_moves) {
+// The same, asked by its typed request (a replicant's world, asked by another ix).
+static void waits_asked(struct app *app) {
+    struct lang_channel_wait wait = {.channel = STR("moved")};
+    struct lang_request request = {0};
+    lang_request_set_channel_wait(&request, &wait);
+    waits_called(app, &(struct sessions_call_function){.request = &request});
+}
+
+// A move while a function waits: the old build's core ends with its run waiting, and the caller is told the core
+// ended (the shell says so), nothing left hanging.
+static void wait_ends_with_the_core(void (*run)(struct app *app)) {
     struct allocator *a = alloc_heap();
     struct sessions_core *core = sessions_core_new(a);
     struct error err;
     CHECK(sessions_commands_register(core->registry, &err) == status_ok);
-    struct app app = {.line = sessions_door_line(core, a), .run = waits_typed};
+    struct app app = {.line = sessions_door_line(core, a), .run = run};
     struct platform_thread *t = nullptr;
     CHECK(platform_thread_start(app_runs, &app, 0, "app", &t, &err) == status_ok);
     while (!sessions_runs_waiting(core)) {
@@ -227,6 +239,11 @@ TEST(a_typed_wait_is_told_the_core_ended_as_it_moves) {
     platform_thread_join(t);
     EXPECT(app.gone);
     sessions_door_line_free(app.line);
+}
+
+TEST(a_waiting_function_is_told_the_core_ended_as_it_moves) {
+    wait_ends_with_the_core(waits_typed);
+    wait_ends_with_the_core(waits_asked);
 }
 
 // The core's end tells the ready too, as not signalled.

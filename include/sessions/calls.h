@@ -221,8 +221,10 @@ STATUS enum status sessions_function_find(const str *words, size_t count, size_t
 
 // One call of a typed function: the function (sessions_function_find's), its words as typed, its name's first (its
 // arguments are what follow, read by the language: lang_words_parse), and the pane it was called from (has_caller
-// false: none).
+// false: none). Or a typed request, borrowed, in place of the function and its words: the function whose request it
+// is, called with it (what another ix asks a replicant's world for, which the language read where it was typed).
 struct sessions_call_function {
+    const struct lang_request *request; // nullptr: function and words
     size_t function;
     const str *words;
     size_t count;

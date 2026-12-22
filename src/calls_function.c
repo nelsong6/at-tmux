@@ -1,4 +1,5 @@
-// A function typed in ix's own shell (calls.h's sessions_call_function; ix.md 4.2; kb ix-names-concepts-not-words):
+// A function typed in ix's own shell, or asked of a replicant's world by its typed request (calls.h's
+// sessions_call_function; ix.md 4.2; kb ix-names-concepts-not-words):
 // the shell names the function by its first words and hands it the rest, and the core calls it, on its own thread, as
 // a person's command: no line is parsed and nothing is looked up by name as it runs. What it printed is the
 // answer, given to the shell to show in its pane; a function that waits for something (`channel wait`) waits in its
@@ -86,19 +87,30 @@ static void function_done(void *ctx, bool gone) {
 static void function_work(struct sessions_core *core, void *data) {
     struct function_call *c = data;
     const struct sessions_call_function *how = c->how;
-    // Its arguments, read by the language from the words after its name: the typed request they are.
-    struct lang_request *args = lang_new(core->a, &lang_request_desc);
-    if (lang_words_parse(core->a, how->words, how->count, args, &c->why) != status_ok) {
-        lang_free(core->a, &lang_request_desc, args);
-        c->refused = true;
-        return;
+    // Its arguments: the typed request given, or the one the language reads from the words after its name.
+    struct lang_request *args = nullptr;
+    if (how->request != nullptr) {
+        args = sessions_request_clone(core->a, how->request);
+    } else {
+        args = lang_new(core->a, &lang_request_desc);
+        if (lang_words_parse(core->a, how->words, how->count, args, &c->why) != status_ok) {
+            lang_free(core->a, &lang_request_desc, args);
+            c->refused = true;
+            return;
+        }
     }
     struct sessions_action action;
     if (sessions_action_function(core->a, args, &action, &c->why) != status_ok) {
         c->refused = true;
         return;
     }
-    if (action.kind != SESSIONS_ACTION_FUNCTION || action.function != how->function) {
+    if (how->request != nullptr && action.kind != SESSIONS_ACTION_FUNCTION) {
+        sessions_action_drop(core->a, &action);
+        error_set(&c->why, "it asks for more than one function");
+        c->refused = true;
+        return;
+    }
+    if (how->request == nullptr && (action.kind != SESSIONS_ACTION_FUNCTION || action.function != how->function)) {
         sessions_action_drop(core->a, &action);
         error_set(&c->why, "%s: these words are no call of it", lang_commands[how->function].name);
         c->refused = true;
@@ -130,7 +142,7 @@ enum status sessions_call_function(struct sessions_door_line *line, const struct
     enum status st = status_failed;
     struct function_told told = {0};
     bool got = false;
-    if (how->function >= lang_command_count) {
+    if (how->request == nullptr && how->function >= lang_command_count) {
         err->kind = sessions_call_failed;
         error_set(&err->error, "no such function");
     } else if (line == nullptr || !sessions_door_line_run(line, function_work, &c)) {
