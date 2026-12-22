@@ -297,8 +297,6 @@ void sessions_client_set_overlay(struct sessions_core *core, uint32_t client, ui
     }
     struct sessions_overlay *o = ALLOC(core->a, struct sessions_overlay, 1);
     *o = *overlay;
-    c->overlay_freezes = o->ops->check == nullptr;
-    c->overlay_hides_cursor = o->ops->mode == nullptr;
     c->overlay = o;
     uint32_t tab;
     if (client_current_tab(core, c, &tab)) {
@@ -314,8 +312,6 @@ void sessions_client_clear_overlay(struct sessions_core *core, uint32_t client) 
     }
     struct sessions_overlay *o = c->overlay;
     c->overlay = nullptr;
-    c->overlay_freezes = false;
-    c->overlay_hides_cursor = false;
     client_disarm(core, SESSIONS_TIMER_CLIENT_OVERLAY, client);
     if (o->ops->free != nullptr) {
         o->ops->free(core, client, o->data);

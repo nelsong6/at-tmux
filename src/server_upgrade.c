@@ -1124,8 +1124,6 @@ static bool upgr_pane_busy(const struct sessions_core *core, const struct sessio
     if (!sessions_copy_upgrade_carries(core, wp->id)) {
         str mode = wp->nmodes == 0 ? STR("") : wp->modes[0]->ops->name;
         buf_format(why, "pane %%%u is in %.*s", wp->id, (int)mode.len, mode.ptr);
-    } else if (wp->has_pipe) {
-        buf_format(why, "pane %%%u is piped", wp->id);
     } else if (sessions_new_tab_draw_waiting(core, wp->id)) {
         buf_format(why, "pane %%%u is waiting to draw", wp->id);
     } else if ((wp->flags & SESSIONS_PANE_CLOSING) != 0) {

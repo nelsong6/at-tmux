@@ -98,13 +98,8 @@ void sessions_capture_pending(str pending, bool escape, struct buf *out) {
     }
 }
 
-// One end of the range: all of it, else the line (from the history's end, negative counting back
-// into it), never past the last line.
-static uint32_t pane_io_capture_line(bool has, int32_t n, bool all, uint32_t all_at, uint32_t fallback,
-                                     uint32_t hsize, uint32_t last) {
-    if (all) {
-        return all_at;
-    }
+// One end of the range: the line (from the history's end, negative counting back into it), never past the last.
+static uint32_t pane_io_capture_line(bool has, int32_t n, uint32_t fallback, uint32_t hsize, uint32_t last) {
     uint32_t v;
     if (!has) {
         v = fallback;
@@ -119,8 +114,8 @@ static uint32_t pane_io_capture_line(bool has, int32_t n, bool all, uint32_t all
 void sessions_capture_range(const struct sessions_capture_lines *l, uint32_t hsize, uint32_t sy, uint32_t *top,
                             uint32_t *bottom) {
     uint32_t last = hsize + sy - 1;
-    uint32_t t = pane_io_capture_line(l->has_start, l->start, l->start_all, 0, hsize, hsize, last);
-    uint32_t b = pane_io_capture_line(l->has_end, l->end, l->end_all, last, last, hsize, last);
+    uint32_t t = pane_io_capture_line(l->has_start, l->start, hsize, hsize, last);
+    uint32_t b = pane_io_capture_line(l->has_end, l->end, last, hsize, last);
     if (b < t) {
         *top = b;
         *bottom = t;

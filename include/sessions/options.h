@@ -298,8 +298,6 @@ struct sessions_scope_flags {
     bool pane;
     bool window;
     bool server;
-    // The command is a tab one (show-window-options, set-window-option): as -w.
-    bool tab_command;
 };
 
 // Where a named option goes, by the table's scope for it (options_scope_from_name): the options

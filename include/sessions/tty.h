@@ -58,8 +58,6 @@ struct sessions_tty {
     // before), line_sizes_len of them.
     int32_t *line_sizes;
     size_t line_sizes_len;
-    // What was discarded for this client over its life (c->discarded).
-    size_t client_discarded;
     // The window's drawing (draw.h), or none (ops nullptr) before the window gives it.
     struct sessions_draw_backend backend;
     uint32_t client;
@@ -90,9 +88,8 @@ struct sessions_tty {
     uint32_t pan_tab;
     uint32_t pan_ox;
     uint32_t pan_oy;
-    // The pen the terminal has, and the last one asked for.
+    // The pen the terminal has.
     struct vt_grid_cell cell;
-    struct vt_grid_cell last_cell;
     // The drawing area is bigger than the terminal (oox, ooy, osx, osy).
     bool oflag;
     // pan_tab holds a panned tab.
@@ -132,7 +129,7 @@ bool sessions_ttyw_draw_begin(struct sessions_ttyw *w, struct sessions_draw_term
 void sessions_ttyw_draw_end(struct sessions_ttyw *w, struct sessions_draw_terminal *dt);
 // It can't keep up: what was not sent is dropped, nothing more is drawn for usec, then it is
 // drawn again whole (draw_terminal_block).
-void sessions_tty_block_for(struct sessions_core *core, uint32_t client, size_t discarded, uint32_t usec);
+void sessions_tty_block_for(struct sessions_core *core, uint32_t client, uint32_t usec);
 // The terminal's timers.
 void sessions_tty_timer_add(struct sessions_core *core, uint32_t client, uint8_t kind, uint64_t ms);
 void sessions_tty_timer_del(struct sessions_core *core, uint32_t client, uint8_t kind);

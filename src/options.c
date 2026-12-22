@@ -1188,7 +1188,7 @@ STATUS enum status sessions_options_scope_from_flags(struct sessions_scope_flags
     if (flags.pane) {
         return opt_scope_pane(found, target, place, scope, err);
     }
-    if (flags.tab_command || flags.window) {
+    if (flags.window) {
         return opt_scope_tab(flags, found, target, place, scope, err);
     }
     return opt_scope_session(flags, found, target, place, scope, err);

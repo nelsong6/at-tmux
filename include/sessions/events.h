@@ -15,18 +15,14 @@ enum sessions_event_kind {
     // The server started; handed_over when a move started it (a fresh one deletes the output
     // recording, a moved one doesn't).
     SESSIONS_EVENT_SERVER_STARTED,
-    SESSIONS_EVENT_LISTENING,
     // The server is ending; handed names the build it was handed to by a move.
     SESSIONS_EVENT_SERVER_ENDING,
     SESSIONS_EVENT_LOOP_PASS,
     // The pass's queues have run and its clients been drawn (EVENT_LOOP_DONE): what waits for a
     // quiet server (the move) looks now, when nothing a client sent this pass is still queued.
     SESSIONS_EVENT_LOOP_DONE,
-    SESSIONS_EVENT_CHILD_EXITED,
-    SESSIONS_EVENT_PANE_SPAWNED,
     // A pane's screen was reset (tty_at_pane_reset's event).
     SESSIONS_EVENT_PANE_RESET,
-    SESSIONS_EVENT_PANE_EXITED,
     SESSIONS_EVENT_PANE_GONE,
     SESSIONS_EVENT_TAB_CLOSED,
     SESSIONS_EVENT_SESSION_CREATED,
@@ -82,15 +78,7 @@ struct sessions_event {
             str handed;
             str why;
         } server_ending;
-        struct {
-            uint32_t pid;
-            struct platform_exit_status status;
-        } child_exited;
-        struct {
-            uint32_t pane;
-            uint32_t pid;
-        } pane_spawned;
-        // PANE_RESET, PANE_EXITED, PANE_GONE, KEY_SENT and KEY_ANSWERED.
+        // PANE_RESET, PANE_GONE, KEY_SENT and KEY_ANSWERED.
         uint32_t pane;
         // TAB_CLOSED.
         uint32_t tab;

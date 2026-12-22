@@ -160,8 +160,6 @@ struct sessions_pane {
     // The row of this pane its program asked the terminal's spare pixels to go above (at-protocol
     // spare-space, ATT-37), UINT32_MAX for none.
     uint32_t at_spare_row;
-    // pipe-pane's job, given what the program writes.
-    uint32_t pipe;
     // How its program ended, once it has (valid with PANE_STATUSREADY).
     struct platform_exit_status status;
     struct vt_grid_cell cached_cell;
@@ -179,10 +177,6 @@ struct sessions_pane {
     bool has_searchstr;
     bool searchregex;
     bool has_border_cell;
-    bool has_pipe;
-    // The pipe's job is given what the program writes (`pane pipe -O`, or neither -I nor -O);
-    // with -I alone it gets none, where the C gave it /dev/null for its input.
-    bool pipe_output;
 };
 
 // What window_pane_create's struct holds before anything reads its options: in no map yet.
@@ -208,14 +202,12 @@ struct vt_screen *sessions_pane_base(struct sessions_pane *p);
 
 // A pane with no program, its options under its tab's, titled with the host's name.
 uint32_t sessions_pane_create(struct sessions_core *core, uint32_t tab, uint32_t sx, uint32_t sy, uint32_t hlimit);
-// Told as PaneGone, its modes, terminal, parser, screens and pipe freed, and out of the world.
+// Told as PaneGone, its modes, terminal, parser and screens freed, and out of the world.
 void sessions_pane_destroy(struct sessions_core *core, uint32_t pane);
-// Its program has gone and nothing is left to pipe out.
+// Its program has gone.
 bool sessions_pane_destroy_ready(const struct sessions_core *core, uint32_t pane);
 // Writes to its program.
 void sessions_pane_write(struct sessions_core *core, uint32_t pane, str bytes);
-// What its program wrote, to its pipe's job when the pipe takes the pane's output.
-void sessions_pane_pipe_output(struct sessions_core *core, uint32_t pane, str data);
 // What its program wrote, or its end when data is nullptr (window_pane_read_callback,
 // window_pane_error_callback).
 void sessions_pane_output(struct sessions_core *core, uint32_t pane, const str *data);

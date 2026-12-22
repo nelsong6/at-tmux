@@ -143,7 +143,6 @@ static void tty_life_block_timer(struct sessions_core *core, uint32_t client) {
     size_t discarded = c->tty->discarded;
     sessions_log_debug("%.*s: %zu discarded", (int)c->name.len, c->name.ptr, discarded);
     c->flags |= SESSIONS_CLIENT_ALLREDRAWFLAGS;
-    c->tty->client_discarded += discarded;
     size_t stop = 1 + ((size_t)c->tty->sx * c->tty->sy / 8);
     tty_life_taps_discarded(core, client, discarded);
     struct sessions_tty *t = tty_life_of(core, client);

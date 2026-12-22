@@ -50,7 +50,6 @@ void sessions_registry_drop(struct sessions_registry *r) {
     REGISTRY_FREE(a, r->pane_messages);
     REGISTRY_FREE(a, r->draw_taps);
     REGISTRY_FREE(a, r->timers);
-    REGISTRY_FREE(a, r->child_exiting);
     REGISTRY_FREE(a, r->handler_menus);
     REGISTRY_FREE(a, r->desktop_keys);
     if (r->functions != nullptr) {

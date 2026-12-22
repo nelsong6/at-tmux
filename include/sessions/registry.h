@@ -101,9 +101,6 @@ struct sessions_registry_handler_menu {
 
 // A pane program's APC message: true if the piece took it.
 typedef bool sessions_registry_pane_message(struct sessions_core *core, uint32_t pane, str message);
-// A child's exit, before the core handles it: true if the piece took it.
-typedef bool sessions_registry_child_exiting(struct sessions_core *core, uint32_t pid,
-                                             struct platform_exit_status status);
 
 // A list of T: items, len, cap.
 #define SESSIONS_REGISTRY_LIST(T)                                                                                 \
@@ -241,9 +238,6 @@ struct sessions_registry {
     // Timers of pieces outside sessions, by kind (flight's is 32): the server's loop calls the one
     // whose kind fired.
     SESSIONS_REGISTRY_LIST(struct sessions_registry_timer) timers;
-    // Asked before the core handles a child's exit (EVENT_CHILD_EXITING): true means the piece
-    // took it and the core does nothing more.
-    SESSIONS_REGISTRY_LIST(sessions_registry_child_exiting *) child_exiting;
     // The menu a handler opens, by handler name.
     SESSIONS_REGISTRY_LIST(struct sessions_registry_handler_menu) handler_menus;
     // The keys the desktop hands ix, each with the function its press calls (key_bindings.h).

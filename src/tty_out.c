@@ -94,7 +94,7 @@ void sessions_ttyw_draw_end(struct sessions_ttyw *w, struct sessions_draw_termin
         sessions_ttyw_invalidate(w);
     }
     if (dt->has_block) {
-        sessions_tty_block_for(w->core, w->id, dt->block_cells, dt->block_us);
+        sessions_tty_block_for(w->core, w->id, dt->block_us);
     }
 }
 
@@ -506,7 +506,6 @@ void sessions_ttyw_reset(struct sessions_ttyw *w) {
         sessions_ttyw_putcode(w, SESSIONS_TTYC_SGR0);
         w->tty->cell = vt_grid_default_cell;
     }
-    w->tty->last_cell = vt_grid_default_cell;
 }
 
 // The colours the terminal takes: an open window 256 and RGB, a closed one none.
@@ -660,7 +659,6 @@ void sessions_ttyw_attributes(struct sessions_ttyw *w, const struct vt_grid_cell
     }
     vt_hyperlink_drop(&link);
     w->tty->cell = gc2;
-    w->tty->last_cell = gc2;
 }
 
 // The default attributes with background bg (tty_default_attributes).
@@ -732,7 +730,6 @@ void sessions_ttyw_cell(struct sessions_ttyw *w, const struct vt_grid_cell *gc,
 void sessions_ttyw_invalidate(struct sessions_ttyw *w) {
     struct sessions_tty *t = w->tty;
     t->cell = vt_grid_default_cell;
-    t->last_cell = vt_grid_default_cell;
     t->cx = SESSIONS_TTY_UNKNOWN;
     t->cy = SESSIONS_TTY_UNKNOWN;
     t->rupper = SESSIONS_TTY_UNKNOWN;

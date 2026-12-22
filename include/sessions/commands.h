@@ -302,14 +302,12 @@ STATUS enum status sessions_commands_spawn_pane(struct sessions_core *core, cons
 
 // --- pane capture, display and adopt's parts -----------------------------------------------------------
 
-// capture-pane's -S and -E: each a line (negative counts back into the history), or all of it.
+// capture-pane's -S and -E: each a line (negative counts back into the history).
 struct sessions_capture_lines {
     bool has_start;
     int32_t start;
     bool has_end;
     int32_t end;
-    bool start_all;
-    bool end_all;
 };
 // The first and last line of the grid to capture, top first.
 void sessions_capture_range(const struct sessions_capture_lines *l, uint32_t hsize, uint32_t sy, uint32_t *top,

@@ -65,13 +65,9 @@ struct sessions_job {
     struct buf tty;
     // What it wrote and its owner has not taken yet (the event's input buffer).
     struct buf input;
-    // What a job standing in for a process (recording, for tests) was written.
-    struct buf recorded;
     struct sessions_job_callbacks cb;
     uint32_t id;
     uint32_t flags;
-    // The pane a popup showing it is over, plus one; 0 for none.
-    uint32_t over_pane;
     // A resident's menu's size as it was last told.
     uint32_t menu_sx;
     uint32_t menu_sy;
@@ -84,7 +80,6 @@ struct sessions_job {
     // has ended.
     bool has_menu;
     bool menu_ended;
-    bool recording;
     bool has_floating;
 };
 
@@ -180,8 +175,6 @@ void sessions_job_output(struct sessions_core *core, uint32_t id, const str *dat
 // Writes to the job: its terminal or its standard input. A resident's menu takes typed input only
 // (sessions_job_resident_input), so bytes for one are dropped.
 void sessions_job_write(struct sessions_core *core, uint32_t id, str data);
-// Whether what was written to it is still on its way (a pipe-pane's backlog).
-bool sessions_job_output_pending(const struct sessions_core *core, uint32_t id);
 // Takes what the job wrote so far into out (its owner reads its input buffer).
 void sessions_job_take_input(struct sessions_core *core, uint32_t id, struct buf *out);
 // job_set_pane: the pane a popup showing it is over, plus one (0 for none).

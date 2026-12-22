@@ -264,10 +264,6 @@ void sessions_pane_destroy(struct sessions_core *core, uint32_t pane) {
         sessions_input_parser_free(p->a, p->input);
         p->input = nullptr;
     }
-    if (p->has_pipe) {
-        p->has_pipe = false;
-        sessions_job_free(core, p->pipe);
-    }
     p->nresize_queue = 0;
     sessions_pane_free(core, p);
 }
@@ -275,9 +271,6 @@ void sessions_pane_destroy(struct sessions_core *core, uint32_t pane) {
 bool sessions_pane_destroy_ready(const struct sessions_core *core, uint32_t pane) {
     const struct sessions_pane *p = sessions_core_pane(core, pane);
     if (p == nullptr) {
-        return false;
-    }
-    if (p->has_pipe && sessions_job_output_pending(core, p->pipe)) {
         return false;
     }
     return (p->flags & SESSIONS_PANE_EXITED) != 0;
@@ -295,22 +288,11 @@ void sessions_pane_write(struct sessions_core *core, uint32_t pane, str bytes) {
     }
 }
 
-void sessions_pane_pipe_output(struct sessions_core *core, uint32_t pane, str data) {
-    const struct sessions_pane *p = sessions_core_pane(core, pane);
-    if (p == nullptr) {
-        return;
-    }
-    if (p->has_pipe && p->pipe_output) {
-        sessions_job_write(core, p->pipe, data);
-    }
-}
-
 void sessions_pane_output(struct sessions_core *core, uint32_t pane, const str *data) {
     if (sessions_core_pane(core, pane) == nullptr) {
         return;
     }
     if (data != nullptr) {
-        sessions_pane_pipe_output(core, pane, *data);
         sessions_log_debug("%%%u has %zu bytes", pane, data->len);
         struct sessions_event event = {.kind = SESSIONS_EVENT_KEY_ANSWERED};
         event.pane = pane;

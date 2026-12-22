@@ -426,8 +426,6 @@ static int32_t server_start(struct sessions_start_options *o, str path) {
     struct sessions_event started = {.kind = SESSIONS_EVENT_SERVER_STARTED};
     started.server_started.handed_over = handed;
     sessions_core_raise(core, &started);
-    struct sessions_event listening = {.kind = SESSIONS_EVENT_LISTENING};
-    sessions_core_raise(core, &listening);
     // The starter waits to hear it listens: on its pipe (--listening).
     if (o->has_listening) {
         struct platform_file w;
@@ -803,9 +801,6 @@ void sessions_server_accept(struct sessions_core *core, struct platform_connecti
 
 // What a pane's exit says in the message log and tmux's log, if anything (server_child_exited).
 static void server_pane_exited(struct sessions_core *core, uint32_t wp, struct platform_exit_status status) {
-    struct sessions_event ev = {.kind = SESSIONS_EVENT_PANE_EXITED};
-    ev.pane = wp;
-    sessions_core_raise(core, &ev);
     struct sessions_pane *p = sessions_core_pane(core, wp);
     if (p == nullptr) {
         return;
@@ -864,13 +859,6 @@ void sessions_server_pane_ended(struct sessions_core *core, uint32_t pane, struc
 }
 
 void sessions_server_child_exited(struct sessions_core *core, uint32_t pid, struct platform_exit_status status) {
-    // A piece may take the exit first (EVENT_CHILD_EXITING's answer): roles keeps a successor's
-    // asker running when the successor died before it was up, and the pane isn't dead.
-    for (size_t i = 0; i < core->registry->child_exiting.len; i++) {
-        if (core->registry->child_exiting.items[i](core, pid, status)) {
-            return;
-        }
-    }
     bool found = false;
     uint32_t wp = 0;
     for (size_t i = 0; i < vt_map_count(&core->panes); i++) {
@@ -888,8 +876,4 @@ void sessions_server_child_exited(struct sessions_core *core, uint32_t pid, stru
 #ifdef _WIN32
     platform_jobs_end(pid);
 #endif
-    struct sessions_event ev = {.kind = SESSIONS_EVENT_CHILD_EXITED};
-    ev.child_exited.pid = pid;
-    ev.child_exited.status = status;
-    sessions_core_raise(core, &ev);
 }

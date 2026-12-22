@@ -25,7 +25,6 @@ static void tty_fresh(struct sessions_tty *t, struct allocator *a, uint32_t clie
         .fg = -1,
         .bg = -1,
         .cell = vt_grid_default_cell,
-        .last_cell = vt_grid_default_cell,
     };
 }
 
@@ -111,12 +110,11 @@ void sessions_tty_set_size(struct sessions_core *core, uint32_t client, uint32_t
     tty_reset_line_sizes(t);
 }
 
-void sessions_tty_block_for(struct sessions_core *core, uint32_t client, size_t discarded, uint32_t usec) {
+void sessions_tty_block_for(struct sessions_core *core, uint32_t client, uint32_t usec) {
     struct sessions_client *c = sessions_core_client(core, client);
     if (c == nullptr || c->tty == nullptr) {
         return;
     }
-    c->tty->client_discarded += discarded;
     c->tty->flags |= SESSIONS_TTYF_BLOCK;
     c->tty->discarded = 0;
     sessions_tty_timer_add(core, client, SESSIONS_TIMER_TTY_BLOCK, usec / 1000);

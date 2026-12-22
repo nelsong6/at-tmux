@@ -124,7 +124,6 @@ static void job_destroy(struct sessions_job *job) {
     buf_drop(&job->cmd);
     buf_drop(&job->tty);
     buf_drop(&job->input);
-    buf_drop(&job->recorded);
     lang_free(job->a, &lang_picker_answer_desc, job->pick);
     ALLOC_DROP(a, job, 1);
 }
@@ -164,7 +163,6 @@ static struct sessions_job *job_insert(struct sessions_core *core, uint32_t id, 
     buf_init(&job->cmd, core->a);
     buf_init(&job->tty, core->a);
     buf_init(&job->input, core->a);
-    buf_init(&job->recorded, core->a);
     if (cb != nullptr) {
         job->cb = *cb;
     }
@@ -554,10 +552,6 @@ void sessions_job_write(struct sessions_core *core, uint32_t id, str data) {
     if (job == nullptr) {
         return;
     }
-    if (job->recording) {
-        buf_put(&job->recorded, data);
-        return;
-    }
     if (job->has_menu || job->has_floating) {
         sessions_log_debug("job %u: %zu bytes for an app, which takes typed input", id, data.len);
         return;
@@ -569,13 +563,6 @@ void sessions_job_write(struct sessions_core *core, uint32_t id, str data) {
             sessions_log_debug("job %u: write: %.*s", id, (int)why.len, why.ptr);
         }
     }
-}
-
-bool sessions_job_output_pending(const struct sessions_core *core, uint32_t id) {
-    // The child's input writes on a thread of its own; nothing is held back here.
-    (void)core;
-    (void)id;
-    return false;
 }
 
 void sessions_job_take_input(struct sessions_core *core, uint32_t id, struct buf *out) {
@@ -592,7 +579,6 @@ void sessions_job_set_pane(struct sessions_core *core, uint32_t id, uint32_t id_
     if (job == nullptr) {
         return;
     }
-    job->over_pane = id_plus_one;
     if (job->has_menu && !job->menu_ended) {
         job_resident_menu_set_pane(core, id, id_plus_one);
     }

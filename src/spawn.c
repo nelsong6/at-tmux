@@ -198,10 +198,10 @@ static void spawn_start_error(str program, const struct error *e, struct buf *ou
 #endif
 }
 
-// spawn_pane's `complete:`: the pane's program runs (or none, for an empty pane), told as
-// PANE_SPAWNED for a respawn, made active and the layout told for a new pane.
+// spawn_pane's `complete:`: the pane's program runs (or none, for an empty pane); a new pane is
+// made active and the layout told.
 static void spawn_complete(struct sessions_core *core, const struct sessions_spawn_context *sc, uint32_t t,
-                           uint32_t new_wp, uint32_t pid) {
+                           uint32_t new_wp) {
     struct sessions_pane *wp = sessions_core_pane(core, new_wp);
     wp->flags &= ~SESSIONS_PANE_EXITED;
     if (wp->input == nullptr) {
@@ -209,11 +209,6 @@ static void spawn_complete(struct sessions_core *core, const struct sessions_spa
     }
 
     if ((sc->flags & SESSIONS_SPAWN_RESPAWN) != 0) {
-        // A pane the world waits on (the move's) runs an instance now.
-        struct sessions_event ev = {.kind = SESSIONS_EVENT_PANE_SPAWNED};
-        ev.pane_spawned.pane = new_wp;
-        ev.pane_spawned.pid = pid;
-        sessions_core_raise(core, &ev);
         return;
     }
     const struct sessions_tab *w = sessions_core_tab(core, t);
@@ -460,7 +455,7 @@ enum status sessions_spawn_pane(struct sessions_core *core, struct sessions_spaw
         wp->base.mode &= ~VT_MODE_CURSOR;
         wp->base.mode |= VT_MODE_CRLF;
         sessions_environment_free(a, child);
-        spawn_complete(core, sc, t, new_wp, 0);
+        spawn_complete(core, sc, t, new_wp);
         *pane = new_wp;
         return status_ok;
     }
@@ -471,10 +466,9 @@ enum status sessions_spawn_pane(struct sessions_core *core, struct sessions_spaw
         buf_clear(&cause);
         if (spawn_start(core, new_wp, child, (sc->flags & (SESSIONS_SPAWN_LINE | SESSIONS_SPAWN_SHELLFALLBACK)) != 0,
                         &cause)) {
-            uint32_t pid = sessions_core_pane(core, new_wp)->pid;
             sessions_environment_free(a, child);
             buf_drop(&cause);
-            spawn_complete(core, sc, t, new_wp, pid);
+            spawn_complete(core, sc, t, new_wp);
             *pane = new_wp;
             return status_ok;
         }

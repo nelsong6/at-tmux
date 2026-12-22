@@ -128,9 +128,6 @@ struct sessions_client {
     bool has_title;
     bool has_path;
     enum vt_theme theme;
-    // A drawn overlay's freeze and cursor (TTY_FREEZE, TTY_NOCURSOR from an overlay).
-    bool overlay_freezes;
-    bool overlay_hides_cursor;
 };
 
 // A new client (server_client_create): in the core's map, in the root key table. Its number. conn
