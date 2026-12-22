@@ -117,7 +117,7 @@ struct sessions_server_state {
     // The piece that knows a client's caller's pane (client_caller_register); nullptr for none.
     bool (*caller)(const struct sessions_core *core, uint32_t client, uint32_t *pane);
     uint32_t message_next;
-    // The config's first client (cfg_client).
+    // The window that started the config (cfg_client), once one has (has_cfg_client).
     uint32_t cfg_client;
     // The config's files whose runs aren't done yet, and the runs waiting until they are (the window's attach).
     uint32_t cfg_running;

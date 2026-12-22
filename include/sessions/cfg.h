@@ -1,4 +1,4 @@
-// The config (cfg.c): the files -f names, read when the first client comes, before it attaches;
+// The config (cfg.c): the files -f names, read when the first window comes, before it attaches;
 // their errors kept (server.h's cfg_causes) and logged as it finishes.
 #ifndef SESSIONS_CFG_H
 #define SESSIONS_CFG_H
@@ -10,9 +10,9 @@
 struct sessions_core;
 struct sessions_sink;
 
-// Reads the config files (start_cfg): each file's commands run as its client's (the first client), in a run of their
+// Reads the config files (start_cfg), once: each file's commands run as client's (the first window), in a run of their
 // own; the config is done once every one has.
-void sessions_cfg_start(struct sessions_core *core);
+void sessions_cfg_start(struct sessions_core *core, uint32_t client);
 // A step of a run that waits until the config is done (cfg_client's wait, before the first client attaches): Normal
 // once it is, else Wait, the run woken as it finishes.
 enum sessions_cmd_result sessions_cfg_wait(struct sessions_core *core, struct sessions_sink *sink);
