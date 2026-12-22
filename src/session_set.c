@@ -54,6 +54,7 @@
 #include "sessions/client.h"
 #include "sessions/commands.h"
 #include "sessions/core.h"
+#include "sessions/door.h"
 #include "sessions/environment.h"
 #include "sessions/format_time.h"
 #include "sessions/ids.h"
@@ -1431,6 +1432,36 @@ enum status sessions_set_carry(struct allocator *a, struct save_file *s, const s
     return st;
 }
 
+// What ix/save gave of the set home kept, on its way to the loop.
+struct set_came_box {
+    struct allocator *a;
+    struct buf bytes;
+};
+
+// On the loop: brought beside what is here.
+static void set_came_on_loop(struct sessions_core *core, void *data) {
+    struct set_came_box *b = data;
+    struct error err = {0};
+    if (sessions_restore_set_came_back(core, buf_str(&b->bytes), &err) != status_ok) {
+        set_log_error(STR("the session set home kept came, and isn't brought back: it stays where it is kept"), &err);
+    }
+    buf_drop(&b->bytes);
+    ALLOC_DROP(b->a, b, 1);
+}
+
+// On ix/save's thread, under its lock (save_on_came): a copy posted to the loop, and nothing more.
+static void set_came(void *context, str bytes) {
+    struct allocator *a = alloc_process();
+    struct set_came_box *b = ALLOC(a, struct set_came_box, 1);
+    b->a = a;
+    buf_init(&b->bytes, a);
+    buf_put(&b->bytes, bytes);
+    if (!sessions_door_line_call(context, set_came_on_loop, b)) {
+        buf_drop(&b->bytes);
+        ALLOC_DROP(a, b, 1);
+    }
+}
+
 static struct save_file *set_save(struct sessions_core *core) {
     struct sessions_set_state *st = set_state(core);
     if (st->save != nullptr || st->save_refused || save_lent()) {
@@ -1458,6 +1489,10 @@ static struct save_file *set_save(struct sessions_core *core) {
     bool carried = m.carried;
     lang_clear(core->a, &sessions_save_save_desc, &m);
     st->save = f;
+    // The set home kept, if it comes after this open found none (home out of reach as ix started): ix/save gives it on
+    // its own thread, and it is brought beside what is here on the loop (backend 4.1, 4.4).
+    st->came_line = sessions_door_line(core, core->a);
+    save_on_came(f, set_came, st->came_line);
     if (!carried) {
         struct buf dir;
         buf_init(&dir, core->a);
@@ -4068,6 +4103,9 @@ void sessions_restore_state_free(struct allocator *a, struct sessions_restore_st
     if (s->save != nullptr) {
         save_close(s->save);
         ALLOC_DROP(a, s->save, 1);
+    }
+    if (s->came_line != nullptr) {
+        sessions_door_line_free(s->came_line); // after the save's close, which stops its came
     }
     sessions_upgrade_state_drop(&st->upgrade);
     sessions_handover_state_drop(a, &st->handover);

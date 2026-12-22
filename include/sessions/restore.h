@@ -461,6 +461,8 @@ struct sessions_set_state {
     // as that restore ends.
     struct buf came_back;
     bool has_came_back;
+    // The loop's line ix/save gives the set home kept on, when it comes after the save's open found none (set_save).
+    struct sessions_door_line *came_line;
 };
 
 // --- The move's own parts (server_upgrade.c) ------------------------------------------------------
@@ -701,8 +703,8 @@ STATUS enum status sessions_restore_set_restore(struct sessions_core *core, cons
 // own set is its own: nothing is done for either, nor for a set with no tabs. One that comes while a restore runs is
 // rebuilt as that one ends. Why not: no @session-set-dir, a save that can't be read or kept.
 //
-// Its caller is what brings the save from home: ix/save's, with 4.1, on the server's loop. Nothing waits for it as
-// the server starts.
+// Its caller is ix/save's save_on_came, given by the set's save as it opens, through the loop. Nothing waits for it
+// as the server starts.
 STATUS enum status sessions_restore_set_came_back(struct sessions_core *core, str kept, struct error *err);
 
 // The tab closed last (and on each call the one before it) brought back, for client (nullptr for none), shown on it if
