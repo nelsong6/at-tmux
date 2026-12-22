@@ -28,8 +28,6 @@ const struct sessions_command_entry sessions_cmd_ix_end = {
     .noun = "ix",
     .verb = "end",
     .old_name = "kill-server",
-    .usage = "",
-    .target = SESSIONS_TARGET_NONE,
     .flags = 0,
     .call = ix_cmd_end,
 };

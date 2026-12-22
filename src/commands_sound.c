@@ -256,8 +256,6 @@ const struct sessions_command_entry sessions_cmd_sound_play = {
     .noun = "sound",
     .verb = "play",
     .old_name = "play-sound",
-    .usage = "[-s reason] [-t target-pane] path",
-    .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = sound_cmd_play,
 };

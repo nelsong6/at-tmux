@@ -879,9 +879,6 @@ const struct sessions_command_entry sessions_cmd_menu_open = {
     .verb = "open",
     .old_name = "display-menu",
     .alias = "menu",
-    .usage = "[-MO] [-b border-lines] [-c target-client] [-C starting-choice] [-H selected-style] [-s style] [-S "
-             "border-style] [-t target-pane] [-T title] [-x position] [-y position] name [key] [command] ...",
-    .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = menu_cmd_open,
 };
@@ -892,10 +889,6 @@ const struct sessions_command_entry sessions_cmd_popup_open = {
     .verb = "open",
     .old_name = "display-popup",
     .alias = "popup",
-    .usage = "[-BCEkN] [-b border-lines] [-c target-client] [-d start-directory] [-e environment] [-h height] [-s "
-             "style] [-S border-style] [-t target-pane] [-T title] [-w width] [-x position] [-y position] "
-             "[shell-command [argument ...]]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = menu_cmd_popup,
 };
@@ -905,8 +898,6 @@ const struct sessions_command_entry sessions_cmd_picker_open = {
     .noun = "picker",
     .verb = "open",
     .old_name = "display-picker",
-    .usage = "[-b border-lines] [-c target-client] [-h height] [-t target-pane] [-w width] program [argument ...]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = menu_cmd_picker,
 };

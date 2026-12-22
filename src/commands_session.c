@@ -1371,9 +1371,6 @@ const struct sessions_command_entry sessions_cmd_session_new = {
     .verb = "new",
     .old_name = "new-session",
     .alias = "new",
-    .usage = "[-AdDEHNPX] [-c start-directory] [-e environment] [-F format] [-f flags] [-n window-name] [-s "
-             "session-name] [-t target-session] [-x width] [-y height] [shell-command [argument ...]]",
-    .target = SESSIONS_TARGET_SESSION,
     .flags = 0,
     .call = session_cmd_new,
 };
@@ -1384,8 +1381,6 @@ const struct sessions_command_entry sessions_cmd_session_has = {
     .verb = "has",
     .old_name = "has-session",
     .alias = "has",
-    .usage = "[-t target-session]",
-    .target = SESSIONS_TARGET_SESSION,
     .call = session_cmd_has,
 };
 
@@ -1395,8 +1390,6 @@ const struct sessions_command_entry sessions_cmd_session_attach = {
     .verb = "attach",
     .old_name = "attach-session",
     .alias = "attach",
-    .usage = "[-dErx] [-c working-directory] [-f flags] [-t target-session]",
-    .target = SESSIONS_TARGET_NONE,
     .flags = SESSIONS_COMMAND_READ_ONLY,
     .call = session_cmd_attach,
 };
@@ -1406,8 +1399,6 @@ const struct sessions_command_entry sessions_cmd_session_kill = {
     .noun = "session",
     .verb = "kill",
     .old_name = "kill-session",
-    .usage = "[-aC] [-t target-session]",
-    .target = SESSIONS_TARGET_SESSION,
     .call = session_cmd_kill,
 };
 
@@ -1417,8 +1408,6 @@ const struct sessions_command_entry sessions_cmd_session_rename = {
     .verb = "rename",
     .old_name = "rename-session",
     .alias = "rename",
-    .usage = "[-t target-session] new-name",
-    .target = SESSIONS_TARGET_SESSION,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = session_cmd_rename,
 };
@@ -1429,8 +1418,6 @@ const struct sessions_command_entry sessions_cmd_session_list = {
     .verb = "list",
     .old_name = "list-sessions",
     .alias = "ls",
-    .usage = "[-r] [-F format] [-f filter] [-O order]",
-    .target = SESSIONS_TARGET_NONE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = session_cmd_list,
 };
@@ -1440,8 +1427,6 @@ const struct sessions_command_entry sessions_cmd_session_restore = {
     .noun = "session",
     .verb = "restore",
     .old_name = "restore-set",
-    .usage = "[-d] [file ...]",
-    .target = SESSIONS_TARGET_NONE,
     .call = session_cmd_restore,
 };
 
@@ -1451,8 +1436,6 @@ const struct sessions_command_entry sessions_cmd_session_reorder = {
     .verb = "reorder",
     .old_name = "reorder-session",
     .alias = "reorders",
-    .usage = "[-ab] [-s src-session] [-t dst-session] [front|back|forward|backward]",
-    .target = SESSIONS_TARGET_SESSION,
     .call = session_cmd_reorder,
 };
 
@@ -1461,8 +1444,6 @@ const struct sessions_command_entry sessions_cmd_session_set_status = {
     .noun = "session",
     .verb = "set-status",
     .old_name = "set-session-status",
-    .usage = "[-t target-session] working|waiting|attention|done",
-    .target = SESSIONS_TARGET_SESSION,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = session_cmd_set_status,
 };
@@ -1472,8 +1453,6 @@ const struct sessions_command_entry sessions_cmd_tab_set_status = {
     .noun = "tab",
     .verb = "set-status",
     .old_name = "set-window-status",
-    .usage = "[-t target-window] working|waiting|attention|done",
-    .target = SESSIONS_TARGET_TAB,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = session_cmd_set_status,
 };
@@ -1484,8 +1463,6 @@ const struct sessions_command_entry sessions_cmd_session_lock = {
     .verb = "lock",
     .old_name = "lock-session",
     .alias = "locks",
-    .usage = "[-t target-session]",
-    .target = SESSIONS_TARGET_SESSION,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = session_cmd_lock,
 };

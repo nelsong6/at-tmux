@@ -403,8 +403,6 @@ const struct sessions_command_entry sessions_cmd_channel_wait = {
     .verb = "wait",
     .old_name = "wait-for",
     .alias = "wait",
-    .usage = "[-L|-S|-U] channel",
-    .target = SESSIONS_TARGET_NONE,
     .flags = 0,
     .call = channel_cmd_exec,
 };

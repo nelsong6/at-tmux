@@ -444,8 +444,6 @@ const struct sessions_command_entry sessions_cmd_key_bind = {
     .verb = "bind",
     .old_name = "bind-key",
     .alias = "bind",
-    .usage = "[-nr] [-T key-table] [-N note] key [command [argument ...]]",
-    .target = SESSIONS_TARGET_NONE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = key_cmd_bind,
 };
@@ -456,8 +454,6 @@ const struct sessions_command_entry sessions_cmd_key_unbind = {
     .verb = "unbind",
     .old_name = "unbind-key",
     .alias = "unbind",
-    .usage = "[-anq] [-T key-table] key",
-    .target = SESSIONS_TARGET_NONE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = key_cmd_unbind,
 };
@@ -468,8 +464,6 @@ const struct sessions_command_entry sessions_cmd_key_list = {
     .verb = "list",
     .old_name = "list-keys",
     .alias = "lsk",
-    .usage = "[-1aN] [-P prefix-string] [-T key-table] [key]",
-    .target = SESSIONS_TARGET_NONE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = key_cmd_list,
 };

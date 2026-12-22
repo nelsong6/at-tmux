@@ -387,8 +387,6 @@ const struct sessions_command_entry sessions_cmd_buffer_list = {
     .verb = "list",
     .old_name = "list-buffers",
     .alias = "lsb",
-    .usage = "[-F format] [-f filter] [-O order]",
-    .target = SESSIONS_TARGET_NONE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = buffer_cmd_list,
 };
@@ -399,8 +397,6 @@ const struct sessions_command_entry sessions_cmd_buffer_set = {
     .verb = "set",
     .old_name = "set-buffer",
     .alias = "setb",
-    .usage = "[-aw] [-b buffer-name] [-n new-buffer-name] [-t target-client] [data]",
-    .target = SESSIONS_TARGET_CLIENT,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = buffer_cmd_set,
 };
@@ -411,8 +407,6 @@ const struct sessions_command_entry sessions_cmd_buffer_delete = {
     .verb = "delete",
     .old_name = "delete-buffer",
     .alias = "deleteb",
-    .usage = "[-b buffer-name]",
-    .target = SESSIONS_TARGET_NONE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = buffer_cmd_set,
 };
@@ -423,8 +417,6 @@ const struct sessions_command_entry sessions_cmd_buffer_load = {
     .verb = "load",
     .old_name = "load-buffer",
     .alias = "loadb",
-    .usage = "[-b buffer-name] [-t target-client] path",
-    .target = SESSIONS_TARGET_CLIENT,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = buffer_cmd_load,
 };
@@ -435,8 +427,6 @@ const struct sessions_command_entry sessions_cmd_buffer_save = {
     .verb = "save",
     .old_name = "save-buffer",
     .alias = "saveb",
-    .usage = "[-a] [-b buffer-name] path",
-    .target = SESSIONS_TARGET_NONE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = buffer_cmd_save,
 };
@@ -447,8 +437,6 @@ const struct sessions_command_entry sessions_cmd_buffer_show = {
     .verb = "show",
     .old_name = "show-buffer",
     .alias = "showb",
-    .usage = "[-b buffer-name]",
-    .target = SESSIONS_TARGET_NONE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = buffer_cmd_save,
 };
@@ -459,8 +447,6 @@ const struct sessions_command_entry sessions_cmd_buffer_paste = {
     .verb = "paste",
     .old_name = "paste-buffer",
     .alias = "pasteb",
-    .usage = "[-dpr] [-s separator] [-b buffer-name] [-t target-pane]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = buffer_cmd_paste,
 };

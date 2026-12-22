@@ -174,8 +174,6 @@ const struct sessions_command_entry sessions_cmd_layout_select = {
     .verb = "select",
     .old_name = "select-layout",
     .alias = "selectl",
-    .usage = "[-Enop] [-t target-pane] [layout-name]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = layout_cmd_select,
 };
@@ -186,8 +184,6 @@ const struct sessions_command_entry sessions_cmd_layout_next = {
     .verb = "next",
     .old_name = "next-layout",
     .alias = "nextl",
-    .usage = "[-t target-window]",
-    .target = SESSIONS_TARGET_TAB,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = layout_cmd_select,
 };
@@ -198,8 +194,6 @@ const struct sessions_command_entry sessions_cmd_layout_previous = {
     .verb = "previous",
     .old_name = "previous-layout",
     .alias = "prevl",
-    .usage = "[-t target-window]",
-    .target = SESSIONS_TARGET_TAB,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = layout_cmd_select,
 };
@@ -287,8 +281,6 @@ const struct sessions_command_entry sessions_cmd_bar_toggle = {
     .noun = "bar",
     .verb = "toggle",
     .old_name = "toggle-status-bars",
-    .usage = "[-t target-session]",
-    .target = SESSIONS_TARGET_SESSION,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = bar_cmd_toggle,
 };
@@ -298,8 +290,6 @@ const struct sessions_command_entry sessions_cmd_bar_toggle_tab = {
     .noun = "bar",
     .verb = "toggle tab",
     .old_name = "toggle-window-bar",
-    .usage = "[-t target-session]",
-    .target = SESSIONS_TARGET_SESSION,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = bar_cmd_toggle,
 };
@@ -309,8 +299,6 @@ const struct sessions_command_entry sessions_cmd_bar_toggle_session = {
     .noun = "bar",
     .verb = "toggle session",
     .old_name = "toggle-session-bar",
-    .usage = "[-t target-session]",
-    .target = SESSIONS_TARGET_SESSION,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = bar_cmd_toggle,
 };

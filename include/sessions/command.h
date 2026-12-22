@@ -42,17 +42,14 @@ struct sessions_sink;
 typedef enum sessions_cmd_result sessions_command_call(struct sessions_core *core, struct sessions_sink *sink,
                                                        const struct lang_request *request);
 
-// One command: its noun and verb (`pane split`), its piece, its old tmux name and alias (kept for
-// the cutover's reader only; nullptr for none), what its target finds, and its function, taking its
-// arguments.
+// One command: its noun and verb (`pane split`), its piece, its old tmux name and alias (what
+// `command list` shows; nullptr for none), and its function, taking its arguments.
 struct sessions_command_entry {
     const char *piece;
     const char *noun;
     const char *verb;
     const char *old_name;
     const char *alias;
-    const char *usage;
-    enum sessions_target_kind target;
     uint32_t flags;
     sessions_command_call *call;
 };

@@ -201,8 +201,6 @@ const struct sessions_command_entry sessions_cmd_environment_set = {
     .verb = "set",
     .old_name = "set-environment",
     .alias = "setenv",
-    .usage = "[-Fhgru] [-t target-session] variable [value]",
-    .target = SESSIONS_TARGET_SESSION,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = env_cmd_set,
 };
@@ -213,8 +211,6 @@ const struct sessions_command_entry sessions_cmd_environment_show = {
     .verb = "show",
     .old_name = "show-environment",
     .alias = "showenv",
-    .usage = "[-hgs] [-t target-session] [variable]",
-    .target = SESSIONS_TARGET_SESSION,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = env_cmd_show,
 };

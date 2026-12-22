@@ -357,8 +357,6 @@ const struct sessions_command_entry sessions_cmd_config_load = {
     .verb = "load",
     .old_name = "source-file",
     .alias = "source",
-    .usage = "[-Fnqv] [-t target-pane] path ...",
-    .target = SESSIONS_TARGET_PANE,
     .flags = 0,
     .call = config_cmd_load,
 };

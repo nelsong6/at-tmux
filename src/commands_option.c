@@ -626,8 +626,6 @@ const struct sessions_command_entry sessions_cmd_option_set = {
     .verb = "set",
     .old_name = "set-option",
     .alias = "set",
-    .usage = "[-aFgopqsuUw] [-t target-pane] option [value]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = option_cmd_set,
 };
@@ -638,8 +636,6 @@ const struct sessions_command_entry sessions_cmd_option_show = {
     .verb = "show",
     .old_name = "show-options",
     .alias = "show",
-    .usage = "[-AgHpqsvw] [-t target-pane] [option]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = option_cmd_show,
 };
@@ -649,8 +645,6 @@ const struct sessions_command_entry sessions_cmd_hook_set = {
     .noun = "hook",
     .verb = "set",
     .old_name = "set-hook",
-    .usage = "[-agpRuw] [-t target-pane] hook [command]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = hook_cmd_set,
 };
@@ -660,8 +654,6 @@ const struct sessions_command_entry sessions_cmd_hook_show = {
     .noun = "hook",
     .verb = "show",
     .old_name = "show-hooks",
-    .usage = "[-gpw] [-t target-pane] [hook]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = hook_cmd_show,
 };

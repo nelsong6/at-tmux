@@ -2007,9 +2007,6 @@ const struct sessions_command_entry sessions_cmd_tab_new = {
     .verb = "new",
     .old_name = "new-window",
     .alias = "neww",
-    .usage = "[-abdkNPRS] [-c start-directory] [-e environment] [-F format] [-M app-name] [-n window-name] [-o "
-             "option=value] [-t target-window] [-W target-client] [shell-command [argument ...]]",
-    .target = SESSIONS_TARGET_TAB_INDEX,
     .flags = 0,
     .call = tab_cmd_new,
 };
@@ -2020,8 +2017,6 @@ const struct sessions_command_entry sessions_cmd_tab_kill = {
     .verb = "kill",
     .old_name = "kill-window",
     .alias = "killw",
-    .usage = "[-a] [-t target-window]",
-    .target = SESSIONS_TARGET_TAB,
     .call = tab_cmd_kill,
 };
 
@@ -2031,8 +2026,6 @@ const struct sessions_command_entry sessions_cmd_tab_unlink = {
     .verb = "unlink",
     .old_name = "unlink-window",
     .alias = "unlinkw",
-    .usage = "[-k] [-t target-window]",
-    .target = SESSIONS_TARGET_TAB,
     .call = tab_cmd_unlink,
 };
 
@@ -2042,8 +2035,6 @@ const struct sessions_command_entry sessions_cmd_tab_select = {
     .verb = "select",
     .old_name = "select-window",
     .alias = "selectw",
-    .usage = "[-lnpT] [-t target-window]",
-    .target = SESSIONS_TARGET_TAB,
     .call = tab_cmd_select,
 };
 
@@ -2053,8 +2044,6 @@ const struct sessions_command_entry sessions_cmd_tab_next = {
     .verb = "next",
     .old_name = "next-window",
     .alias = "next",
-    .usage = "[-a] [-t target-session]",
-    .target = SESSIONS_TARGET_SESSION,
     .call = tab_cmd_select,
 };
 
@@ -2064,8 +2053,6 @@ const struct sessions_command_entry sessions_cmd_tab_previous = {
     .verb = "previous",
     .old_name = "previous-window",
     .alias = "prev",
-    .usage = "[-a] [-t target-session]",
-    .target = SESSIONS_TARGET_SESSION,
     .call = tab_cmd_select,
 };
 
@@ -2075,8 +2062,6 @@ const struct sessions_command_entry sessions_cmd_tab_last = {
     .verb = "last",
     .old_name = "last-window",
     .alias = "last",
-    .usage = "[-t target-session]",
-    .target = SESSIONS_TARGET_SESSION,
     .call = tab_cmd_select,
 };
 
@@ -2086,8 +2071,6 @@ const struct sessions_command_entry sessions_cmd_tab_move = {
     .verb = "move",
     .old_name = "move-window",
     .alias = "movew",
-    .usage = "[-abdkr] [-s src-window] [-t dst-window]",
-    .target = SESSIONS_TARGET_NONE,
     .call = tab_cmd_move,
 };
 
@@ -2097,8 +2080,6 @@ const struct sessions_command_entry sessions_cmd_tab_link = {
     .verb = "link",
     .old_name = "link-window",
     .alias = "linkw",
-    .usage = "[-abdk] [-s src-window] [-t dst-window]",
-    .target = SESSIONS_TARGET_NONE,
     .call = tab_cmd_move,
 };
 
@@ -2108,8 +2089,6 @@ const struct sessions_command_entry sessions_cmd_tab_swap = {
     .verb = "swap",
     .old_name = "swap-window",
     .alias = "swapw",
-    .usage = "[-d] [-s src-window] [-t dst-window]",
-    .target = SESSIONS_TARGET_TAB,
     .call = tab_cmd_swap,
 };
 
@@ -2119,8 +2098,6 @@ const struct sessions_command_entry sessions_cmd_tab_rename = {
     .verb = "rename",
     .old_name = "rename-window",
     .alias = "renamew",
-    .usage = "[-t target-window] new-name",
-    .target = SESSIONS_TARGET_TAB,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = tab_cmd_rename,
 };
@@ -2131,8 +2108,6 @@ const struct sessions_command_entry sessions_cmd_tab_rotate = {
     .verb = "rotate",
     .old_name = "rotate-window",
     .alias = "rotatew",
-    .usage = "[-DUZ] [-t target-window]",
-    .target = SESSIONS_TARGET_TAB,
     .call = tab_cmd_rotate,
 };
 
@@ -2142,8 +2117,6 @@ const struct sessions_command_entry sessions_cmd_tab_resize = {
     .verb = "resize",
     .old_name = "resize-window",
     .alias = "resizew",
-    .usage = "[-aADLRU] [-x width] [-y height] [-t target-window] [adjustment]",
-    .target = SESSIONS_TARGET_TAB,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = tab_cmd_resize,
 };
@@ -2154,8 +2127,6 @@ const struct sessions_command_entry sessions_cmd_tab_respawn = {
     .verb = "respawn",
     .old_name = "respawn-window",
     .alias = "respawnw",
-    .usage = "[-kN] [-c start-directory] [-e environment] [-t target-window] [shell-command [argument ...]]",
-    .target = SESSIONS_TARGET_TAB,
     .call = tab_cmd_respawn,
 };
 
@@ -2164,8 +2135,6 @@ const struct sessions_command_entry sessions_cmd_tab_reopen = {
     .noun = "tab",
     .verb = "reopen",
     .old_name = "reopen-window",
-    .usage = "[-d]",
-    .target = SESSIONS_TARGET_NONE,
     .flags = 0,
     .call = tab_cmd_reopen,
 };
@@ -2175,8 +2144,6 @@ const struct sessions_command_entry sessions_cmd_tab_copy_name = {
     .noun = "tab",
     .verb = "copy-name",
     .old_name = "copy-window-name-to-clipboard",
-    .usage = "[-c target-client] [-t target-window]",
-    .target = SESSIONS_TARGET_TAB,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = tab_cmd_copy_name,
 };
@@ -2186,8 +2153,6 @@ const struct sessions_command_entry sessions_cmd_session_copy_name = {
     .noun = "session",
     .verb = "copy-name",
     .old_name = "copy-session-name-to-clipboard",
-    .usage = "[-c target-client] [-t target-session]",
-    .target = SESSIONS_TARGET_SESSION,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = tab_cmd_copy_name,
 };
@@ -2197,8 +2162,6 @@ const struct sessions_command_entry sessions_cmd_tab_toggle_single = {
     .noun = "tab",
     .verb = "toggle-single",
     .old_name = "toggle-single-window",
-    .usage = "",
-    .target = SESSIONS_TARGET_NONE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = tab_cmd_toggle_single,
 };
@@ -2209,8 +2172,6 @@ const struct sessions_command_entry sessions_cmd_tab_list = {
     .verb = "list",
     .old_name = "list-windows",
     .alias = "lsw",
-    .usage = "[-ar] [-F format] [-f filter] [-O order][-t target-session]",
-    .target = SESSIONS_TARGET_SESSION,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = tab_cmd_list,
 };
@@ -2221,8 +2182,6 @@ const struct sessions_command_entry sessions_cmd_pane_list = {
     .verb = "list",
     .old_name = "list-panes",
     .alias = "lsp",
-    .usage = "[-asr] [-F format] [-f filter] [-O order][-t target-window]",
-    .target = SESSIONS_TARGET_TAB,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = tab_cmd_list,
 };

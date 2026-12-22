@@ -583,18 +583,6 @@ static bool run_hook_target(const struct sessions_core *core, const struct sessi
     return false;
 }
 
-// A command's after- hook: after- and its noun and verb joined by a hyphen (after-pane-split) once
-// the options table has that hook, else after- and its old name (cmdq_after_hook_name).
-static void run_after_hook_name(const struct sessions_core *core, const struct sessions_command_entry *entry,
-                                struct buf *out) {
-    buf_format(out, "after-%s-%s", entry->noun, entry->verb);
-    if (sessions_options_table_find(core, buf_str(out)) != nullptr || entry->old_name == nullptr) {
-        return;
-    }
-    buf_clear(out);
-    buf_format(out, "after-%s", entry->old_name);
-}
-
 // A hook of the call's, for its target.
 static void run_call_hook(struct sessions_core *core, struct sessions_sink *sink, bool has,
                           const struct sessions_found *fs, struct sessions_hook_facts *facts) {
@@ -653,7 +641,7 @@ static enum sessions_cmd_result run_function(struct sessions_core *core, struct 
         if (run_hook_target(core, sink, &fs)) {
             struct buf hook;
             buf_init(&hook, core->a);
-            run_after_hook_name(core, entry, &hook);
+            buf_format(&hook, "after-%s-%s", entry->noun, entry->verb);
             run_call_hook(core, sink, true, &fs, sessions_hook_facts_new(core->a, buf_str(&hook)));
             buf_drop(&hook);
         }

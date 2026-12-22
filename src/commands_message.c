@@ -199,8 +199,6 @@ const struct sessions_command_entry sessions_cmd_message_show = {
     .verb = "show",
     .old_name = "display-message",
     .alias = "display",
-    .usage = "[-aCIlNpv] [-c target-client] [-d delay] [-F format] [-t target-pane] [message]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = message_cmd_show,
 };
@@ -211,8 +209,6 @@ const struct sessions_command_entry sessions_cmd_message_list = {
     .verb = "list",
     .old_name = "show-messages",
     .alias = "showmsgs",
-    .usage = "[-J] [-t target-client]",
-    .target = SESSIONS_TARGET_CLIENT,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = message_cmd_list,
 };

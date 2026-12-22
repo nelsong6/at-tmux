@@ -199,8 +199,6 @@ const struct sessions_command_entry sessions_cmd_command_list = {
     .verb = "list",
     .old_name = "list-commands",
     .alias = "lscm",
-    .usage = "[-F format] [command]",
-    .target = SESSIONS_TARGET_NONE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = command_cmd_list,
 };

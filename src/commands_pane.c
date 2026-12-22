@@ -1663,9 +1663,6 @@ const struct sessions_command_entry sessions_cmd_pane_split = {
     .verb = "split",
     .old_name = "split-window",
     .alias = "splitw",
-    .usage = "[-bdefhINPRvZ] [-c start-directory] [-e environment] [-F format] [-l size] [-M pane-file] [-o "
-             "option=value] [-t target-pane] [shell-command [argument ...]]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = 0,
     .call = pane_cmd_split,
 };
@@ -1676,8 +1673,6 @@ const struct sessions_command_entry sessions_cmd_pane_kill = {
     .verb = "kill",
     .old_name = "kill-pane",
     .alias = "killp",
-    .usage = "[-a] [-t target-pane]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = pane_cmd_kill,
 };
@@ -1688,8 +1683,6 @@ const struct sessions_command_entry sessions_cmd_pane_close = {
     .verb = "close",
     .old_name = "close-pane",
     .alias = "closep",
-    .usage = "[-a] [-t target-pane]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = pane_cmd_close_pane,
 };
@@ -1700,8 +1693,6 @@ const struct sessions_command_entry sessions_cmd_tab_close = {
     .verb = "close",
     .old_name = "close-window",
     .alias = "closew",
-    .usage = "[-a] [-t target-window]",
-    .target = SESSIONS_TARGET_TAB,
     .flags = 0,
     .call = pane_cmd_close_tab,
 };
@@ -1711,8 +1702,6 @@ const struct sessions_command_entry sessions_cmd_session_close = {
     .noun = "session",
     .verb = "close",
     .old_name = "close-session",
-    .usage = "[-a] [-t target-session]",
-    .target = SESSIONS_TARGET_SESSION,
     .flags = 0,
     .call = pane_cmd_close_session,
 };
@@ -1723,8 +1712,6 @@ const struct sessions_command_entry sessions_cmd_pane_select = {
     .verb = "select",
     .old_name = "select-pane",
     .alias = "selectp",
-    .usage = "[-DdeLlMmRUZ] [-T title] [-t target-pane]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = 0,
     .call = pane_cmd_select,
 };
@@ -1735,8 +1722,6 @@ const struct sessions_command_entry sessions_cmd_pane_last = {
     .verb = "last",
     .old_name = "last-pane",
     .alias = "lastp",
-    .usage = "[-deZ] [-t target-window]",
-    .target = SESSIONS_TARGET_TAB,
     .flags = 0,
     .call = pane_cmd_select,
 };
@@ -1747,8 +1732,6 @@ const struct sessions_command_entry sessions_cmd_pane_swap = {
     .verb = "swap",
     .old_name = "swap-pane",
     .alias = "swapp",
-    .usage = "[-dDUZ] [-s src-pane] [-t dst-pane]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = 0,
     .call = pane_cmd_swap,
 };
@@ -1759,8 +1742,6 @@ const struct sessions_command_entry sessions_cmd_pane_join = {
     .verb = "join",
     .old_name = "join-pane",
     .alias = "joinp",
-    .usage = "[-bdfhv] [-l size] [-s src-pane] [-t dst-pane]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = 0,
     .call = pane_cmd_join,
 };
@@ -1771,8 +1752,6 @@ const struct sessions_command_entry sessions_cmd_pane_move = {
     .verb = "move",
     .old_name = "move-pane",
     .alias = "movep",
-    .usage = "[-bdfhv] [-l size] [-s src-pane] [-t dst-pane]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = 0,
     .call = pane_cmd_join,
 };
@@ -1783,8 +1762,6 @@ const struct sessions_command_entry sessions_cmd_pane_break = {
     .verb = "break",
     .old_name = "break-pane",
     .alias = "breakp",
-    .usage = "[-abdP] [-F format] [-n window-name] [-s src-pane] [-t dst-window]",
-    .target = SESSIONS_TARGET_TAB_INDEX,
     .flags = 0,
     .call = pane_cmd_break,
 };
@@ -1795,8 +1772,6 @@ const struct sessions_command_entry sessions_cmd_pane_resize = {
     .verb = "resize",
     .old_name = "resize-pane",
     .alias = "resizep",
-    .usage = "[-DLMRTUZ] [-x width] [-y height] [-t target-pane] [adjustment]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = pane_cmd_resize,
 };
@@ -1807,8 +1782,6 @@ const struct sessions_command_entry sessions_cmd_pane_respawn = {
     .verb = "respawn",
     .old_name = "respawn-pane",
     .alias = "respawnp",
-    .usage = "[-kN] [-c start-directory] [-e environment] [-t target-pane] [shell-command [argument ...]]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = 0,
     .call = pane_cmd_respawn,
 };

@@ -383,8 +383,6 @@ const struct sessions_command_entry sessions_cmd_role_processes = {
     .noun = "role",
     .verb = "processes",
     .old_name = "list-processes",
-    .usage = "[-R] [-p pid] [-r role] [-t pane]",
-    .target = SESSIONS_TARGET_NONE,
     .call = outside_processes,
 };
 
@@ -393,8 +391,6 @@ const struct sessions_command_entry sessions_cmd_role_usage = {
     .noun = "role",
     .verb = "usage",
     .old_name = "role-usage",
-    .usage = "",
-    .target = SESSIONS_TARGET_NONE,
     .call = outside_usage,
 };
 
@@ -403,8 +399,6 @@ const struct sessions_command_entry sessions_cmd_outside_open = {
     .noun = "outside",
     .verb = "open",
     .old_name = "hand-outside",
-    .usage = "[-c start-directory] target [argument ...]",
-    .target = SESSIONS_TARGET_NONE,
     .call = outside_open,
 };
 

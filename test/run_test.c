@@ -26,7 +26,7 @@ static enum sessions_cmd_result split_call(struct sessions_core *core, struct se
 
 // pane split's place in the table, its call the test's.
 static const struct sessions_command_entry split_entry = {
-    .piece = "test", .noun = "pane", .verb = "split", .old_name = "split-window", .usage = "", .call = split_call};
+    .piece = "test", .noun = "pane", .verb = "split", .old_name = "split-window", .call = split_call};
 
 // A program's word i from the event's field.
 static void from_event(struct allocator *a, struct lang_program *program, uint32_t i, enum lang_field field) {

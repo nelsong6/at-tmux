@@ -1268,8 +1268,6 @@ const struct sessions_command_entry sessions_cmd_pane_capture = {
     .verb = "capture",
     .old_name = "capture-pane",
     .alias = "capturep",
-    .usage = "[-aCeJMNpPqT] [-b buffer-name] [-E end-line] [-S start-line] [-t target-pane]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = pane_io_capture,
 };
@@ -1280,8 +1278,6 @@ const struct sessions_command_entry sessions_cmd_pane_clear_history = {
     .verb = "clear-history",
     .old_name = "clear-history",
     .alias = "clearhist",
-    .usage = "[-H] [-t target-pane]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = pane_io_clear_history,
 };
@@ -1292,8 +1288,6 @@ const struct sessions_command_entry sessions_cmd_pane_send_keys = {
     .verb = "send-keys",
     .old_name = "send-keys",
     .alias = "send",
-    .usage = "[-FHKlMRX] [-c target-client] [-N repeat-count] [-t target-pane] [key ...]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = pane_io_send_keys,
 };
@@ -1303,8 +1297,6 @@ const struct sessions_command_entry sessions_cmd_pane_send_prefix = {
     .noun = "pane",
     .verb = "send-prefix",
     .old_name = "send-prefix",
-    .usage = "[-2] [-t target-pane]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = pane_io_send_keys,
 };
@@ -1314,8 +1306,6 @@ const struct sessions_command_entry sessions_cmd_pane_copy_mode = {
     .noun = "pane",
     .verb = "copy-mode",
     .old_name = "copy-mode",
-    .usage = "[-deHMqSu] [-s src-pane] [-t target-pane]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = pane_io_copy_mode,
 };
@@ -1325,8 +1315,6 @@ const struct sessions_command_entry sessions_cmd_pane_clock = {
     .noun = "pane",
     .verb = "clock",
     .old_name = "clock-mode",
-    .usage = "[-t target-pane]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = pane_io_copy_mode,
 };
@@ -1337,8 +1325,6 @@ const struct sessions_command_entry sessions_cmd_pane_display = {
     .verb = "display",
     .old_name = "display-panes",
     .alias = "displayp",
-    .usage = "[-bN] [-d duration] [-t target-client] [template]",
-    .target = SESSIONS_TARGET_CLIENT,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = pane_io_display,
 };
@@ -1348,8 +1334,6 @@ const struct sessions_command_entry sessions_cmd_pane_adopt = {
     .noun = "pane",
     .verb = "adopt",
     .old_name = "adopt-pane",
-    .usage = "-p server-pid -f fd -P pane-pid [-s screen-file] [-t target-pane]",
-    .target = SESSIONS_TARGET_PANE,
     .flags = 0,
     .call = pane_io_adopt,
 };
@@ -1359,8 +1343,6 @@ const struct sessions_command_entry sessions_cmd_pane_export = {
     .noun = "pane",
     .verb = "export",
     .old_name = "export-pane",
-    .usage = "-p server-pid [-t target-pane] pane-file",
-    .target = SESSIONS_TARGET_PANE,
     .flags = 0,
     .call = pane_io_export,
 };

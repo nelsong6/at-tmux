@@ -532,8 +532,6 @@ const struct sessions_command_entry sessions_cmd_client_list = {
     .verb = "list",
     .old_name = "list-clients",
     .alias = "lsc",
-    .usage = "[-F format] [-f filter] [-O order][-t target-session]",
-    .target = SESSIONS_TARGET_SESSION,
     .flags = SESSIONS_COMMAND_READ_ONLY | SESSIONS_COMMAND_AFTER_HOOK,
     .call = client_cmd_list,
 };
@@ -544,8 +542,6 @@ const struct sessions_command_entry sessions_cmd_client_detach = {
     .verb = "detach",
     .old_name = "detach-client",
     .alias = "detach",
-    .usage = "[-aP] [-E shell-command] [-s target-session] [-t target-client]",
-    .target = SESSIONS_TARGET_CLIENT,
     .flags = SESSIONS_COMMAND_READ_ONLY,
     .call = client_cmd_detach,
 };
@@ -556,8 +552,6 @@ const struct sessions_command_entry sessions_cmd_client_suspend = {
     .verb = "suspend",
     .old_name = "suspend-client",
     .alias = "suspendc",
-    .usage = "[-t target-client]",
-    .target = SESSIONS_TARGET_CLIENT,
     .call = client_cmd_suspend,
 };
 
@@ -567,8 +561,6 @@ const struct sessions_command_entry sessions_cmd_client_switch = {
     .verb = "switch",
     .old_name = "switch-client",
     .alias = "switchc",
-    .usage = "[-EHlnprZ] [-c target-client] [-t target-session] [-T key-table] [-R release-command] [-O order]",
-    .target = SESSIONS_TARGET_CLIENT,
     .flags = SESSIONS_COMMAND_READ_ONLY,
     .call = client_cmd_switch,
 };
@@ -579,8 +571,6 @@ const struct sessions_command_entry sessions_cmd_client_refresh = {
     .verb = "refresh",
     .old_name = "refresh-client",
     .alias = "refresh",
-    .usage = "[-cDlLRSU] [-f flags] [-t target-client] [adjustment]",
-    .target = SESSIONS_TARGET_CLIENT,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = client_cmd_refresh,
 };
@@ -591,8 +581,6 @@ const struct sessions_command_entry sessions_cmd_client_lock = {
     .verb = "lock",
     .old_name = "lock-client",
     .alias = "lockc",
-    .usage = "[-t target-client]",
-    .target = SESSIONS_TARGET_CLIENT,
     .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = client_cmd_lock,
 };
