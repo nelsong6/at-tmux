@@ -552,6 +552,16 @@ struct input_pane_args {
     const struct vt_input_reply *reply;
 };
 
+// What a pane's parser still waits on is looked at again when it is due. One that ends sooner leaves its
+// timer to fire on nothing.
+static void input_pane_arm(struct sessions_core *core, uint32_t pane, const struct vt_input_parser *ictx) {
+    uint64_t due;
+    if (vt_input_deadline(ictx, &due)) {
+        uint64_t now = platform_timer_ms();
+        sessions_objects_arm(core, SESSIONS_TIMER_PANE_INPUT, pane, due > now ? due - now : 0);
+    }
+}
+
 // Runs a job with the pane's parser and its target, the parser put back after (unless the pane
 // went meanwhile, when it is freed). Nothing when the pane or its parser is gone.
 static void input_pane_with(struct sessions_core *core, uint32_t pane, bool to_tty,
@@ -596,13 +606,7 @@ static void input_pane_with(struct sessions_core *core, uint32_t pane, bool to_t
         return;
     }
     wp->input = ictx;
-    // What the parser still waits on is looked at again when it is due. One that ends sooner leaves its
-    // timer to fire on nothing.
-    uint64_t due;
-    if (vt_input_deadline(ictx, &due)) {
-        uint64_t now = platform_timer_ms();
-        sessions_objects_arm(core, SESSIONS_TIMER_PANE_INPUT, pane, due > now ? due - now : 0);
-    }
+    input_pane_arm(core, pane, ictx);
 }
 
 // Whether the pane's own writes reach the terminals: no mode and no held picture over it.
@@ -711,6 +715,12 @@ void sessions_input_reset_pane(struct sessions_core *core, uint32_t pane, bool c
 void sessions_input_pane_timer(struct sessions_core *core, uint32_t pane) {
     bool to_tty = input_pane_shows_base(core, pane);
     input_pane_with(core, pane, to_tty, &(struct input_pane_args){.job = INPUT_PANE_JOB_TIMER});
+}
+
+void sessions_input_pane_restored(struct sessions_core *core, uint32_t pane) {
+    struct vt_input_parser *ictx = sessions_core_pane(core, pane)->input;
+    vt_input_handover_open(ictx, platform_timer_ms());
+    input_pane_arm(core, pane, ictx);
 }
 
 bool sessions_input_client_has_requests(const struct sessions_core *core, uint32_t client) {

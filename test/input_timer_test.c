@@ -57,5 +57,25 @@ TEST(an_unended_string_hides_output_for_its_limit_only) {
     EXPECT(!platform_reactor_timer_pending(core->reactor, id));
     sessions_input_parse(core, 1, STR("cd"));
     EXPECT(shows(core, 1, STR("abcd")));
+
+    // One open as a move happens has its limit in the new build too.
+    sessions_input_parse(core, 1, STR("\x1b]0;open over a move"));
+    struct sessions_pane *p = sessions_core_pane(core, 1);
+    struct buf w;
+    buf_init(&w, core->a);
+    vt_input_handover_save(p->input, &w, nullptr);
+    sessions_input_parser_free(p->a, p->input);
+    platform_reactor_cancel_timer(core->reactor, id);
+    p->input = sessions_input_parser_new(core, 1);
+    struct vt_wire_reader r = vt_wire_reader_init(buf_str(&w));
+    vt_input_handover_restore(p->input, &r, nullptr);
+    buf_drop(&w);
+    CHECK(!r.error);
+    sessions_input_pane_restored(core, 1);
+    CHECK(platform_reactor_timer_pending(core->reactor, id));
+    p->input->ground_deadline = 0;
+    sessions_server_handle(core, &fired);
+    sessions_input_parse(core, 1, STR("ef"));
+    EXPECT(shows(core, 1, STR("abcdef")));
     sessions_core_drop(core);
 }

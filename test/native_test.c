@@ -880,6 +880,18 @@ TEST(a_popups_shell_runs_in_a_floating_pane) {
     row_text(&sessions_core_pane(core, pane)->base, 2, &row);
     EXPECT(!str_starts_with(buf_str(&row), STR(" hi")));
 
+    // A string left open in it is given up once it is due, and what follows shows.
+    sessions_popup_program_output(core, id, STR("\x1b[H\x1b]0;never ended"));
+    platform_source_id late = sessions_source_encode((struct sessions_source){
+        .kind = SESSIONS_SOURCE_TIMER, .timer_kind = SESSIONS_TIMER_POPUP_INPUT, .n = (uint32_t)id});
+    struct platform_input due = {.kind = platform_input_timer, .u.timer = late};
+    CHECK(platform_reactor_timer_pending(core->reactor, late));
+    pd->ictx->ground_deadline = 0;
+    sessions_server_handle(core, &due);
+    sessions_popup_program_output(core, id, STR("yo"));
+    row_text(&pd->screen, 0, &row);
+    EXPECT(str_starts_with(buf_str(&row), STR("yo")));
+
     c = sessions_core_client(core, client);
     struct sessions_client_key ev = {.key = 'q'};
     buf_init(&ev.buf, a);

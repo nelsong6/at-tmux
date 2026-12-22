@@ -1658,6 +1658,7 @@ STATUS static enum status upgr_read_pane_input(struct sessions_core *core, struc
         sessions_input_parser_free(core->a, wp->input);
     }
     wp->input = parser;
+    sessions_input_pane_restored(core, pane);
     return status_ok;
 }
 

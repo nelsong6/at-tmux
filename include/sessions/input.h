@@ -50,6 +50,8 @@ void sessions_input_parse(struct sessions_core *core, uint32_t pane, str data);
 // SESSIONS_TIMER_PANE_INPUT fired: a string the pane's program left unended for 5 s is given up, so what
 // it writes next shows; what waited 500 ms on a terminal's answer goes on without it.
 void sessions_input_pane_timer(struct sessions_core *core, uint32_t pane);
+// A pane's parser came with it from another build: a string open in it has its 5 s from now.
+void sessions_input_pane_restored(struct sessions_core *core, uint32_t pane);
 // input_reset for a pane (send-keys -R, a respawn): with clear, its screen reset too.
 void sessions_input_reset_pane(struct sessions_core *core, uint32_t pane, bool clear);
 // Whether any pane's parser waits on this client's terminal (c->input_requests not empty).
