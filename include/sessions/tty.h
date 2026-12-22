@@ -136,7 +136,6 @@ void sessions_tty_block_for(struct sessions_core *core, uint32_t client, size_t 
 // The terminal's timers.
 void sessions_tty_timer_add(struct sessions_core *core, uint32_t client, uint8_t kind, uint64_t ms);
 void sessions_tty_timer_del(struct sessions_core *core, uint32_t client, uint8_t kind);
-bool sessions_tty_timer_pending(const struct sessions_core *core, uint32_t client, uint8_t kind);
 // Left and right margins are used: the terminal is open and no row is double size.
 bool sessions_tty_use_margin(const struct sessions_tty *tty);
 // A row's line size, or -1 if not known (tty_get_line_size).

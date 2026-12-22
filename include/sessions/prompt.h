@@ -34,8 +34,6 @@ enum sessions_prompt_kind : uint8_t {
 
 // A kind by its name (status_prompt_type); false for one that isn't.
 bool sessions_prompt_kind_from_name(str name, enum sessions_prompt_kind *out);
-// Its name (status_prompt_type_string).
-str sessions_prompt_kind_name(enum sessions_prompt_kind kind);
 
 // A list of lines, oldest first.
 struct sessions_prompt_lines {
@@ -150,8 +148,6 @@ void sessions_prompt_editor_init(struct sessions_prompt_editor *e, struct alloca
 void sessions_prompt_editor_drop(struct sessions_prompt_editor *e);
 // The line as text, appended to out (utf8_tocstr).
 void sessions_prompt_editor_text(const struct sessions_prompt_editor *e, struct buf *out);
-// Replaces the line, the cursor at its end, history back at the start (status_prompt_update).
-void sessions_prompt_editor_set_text(struct sessions_prompt_editor *e, str text);
 // The cursor's column and the line's width, in columns.
 void sessions_prompt_editor_cursor_width(const struct sessions_prompt_editor *e, uint32_t *cursor, uint32_t *width);
 // Forward past the next word (status_prompt_forward_word, M-f): spaces first, then the word.

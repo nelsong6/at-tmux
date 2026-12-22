@@ -111,15 +111,6 @@ bool sessions_session_find(const struct sessions_core *core, str name, uint32_t 
     return false;
 }
 
-bool sessions_session_find_by_id_str(const struct sessions_core *core, str s, uint32_t *session) {
-    uint32_t id;
-    if (!sessions_parse_id(s, '$', &id) || !sessions_session_alive(core, id)) {
-        return false;
-    }
-    *session = id;
-    return true;
-}
-
 static int session_by_name_cmp(const void *a, const void *b, void *context) {
     const struct sessions_core *core = context;
     const struct sessions_session *sa = sessions_core_session(core, *(const uint32_t *)a);
@@ -298,32 +289,6 @@ static const struct sessions_session_group *session_group_of(const struct sessio
         }
     }
     return nullptr;
-}
-
-bool sessions_session_shown(const struct sessions_core *core, const uint32_t *session, uint32_t *out) {
-    if (session == nullptr) {
-        return false;
-    }
-    const struct sessions_session *s = sessions_core_session(core, *session);
-    if (s == nullptr) {
-        return false;
-    }
-    if (!sessions_session_hidden(s)) {
-        *out = *session;
-        return true;
-    }
-    const struct sessions_session_group *g = session_group_of(core, *session, nullptr);
-    if (g == nullptr) {
-        return false;
-    }
-    for (size_t i = 0; i < g->members.len; i++) {
-        const struct sessions_session *m = sessions_core_session(core, g->members.items[i]);
-        if (m != nullptr && !sessions_session_hidden(m)) {
-            *out = g->members.items[i];
-            return true;
-        }
-    }
-    return false;
 }
 
 bool sessions_session_next_session(const struct sessions_core *core, uint32_t session,
@@ -676,26 +641,6 @@ static void session_group_remove(struct sessions_core *core, uint32_t session) {
         sessions_id_list_drop(core->a, &g->members);
         vt_map_remove_at(&core->objects->groups, at);
     }
-}
-
-uint32_t sessions_session_group_count(const struct sessions_core *core, str group) {
-    const struct sessions_session_group *g = vt_map_find(&core->objects->groups, &group);
-    return g == nullptr ? 0 : (uint32_t)g->members.len;
-}
-
-uint32_t sessions_session_group_attached_count(const struct sessions_core *core, str group) {
-    const struct sessions_session_group *g = vt_map_find(&core->objects->groups, &group);
-    if (g == nullptr) {
-        return 0;
-    }
-    uint32_t n = 0;
-    for (size_t i = 0; i < g->members.len; i++) {
-        const struct sessions_session *s = sessions_core_session(core, g->members.items[i]);
-        if (s != nullptr) {
-            n += s->attached;
-        }
-    }
-    return n;
 }
 
 static void session_synchronize1(struct sessions_core *core, uint32_t target, uint32_t session);

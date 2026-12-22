@@ -450,8 +450,6 @@ bool sessions_session_place_from_name(str name, enum sessions_session_place *out
 // SESSIONS_SESSION_PLACE_AT's.
 void sessions_session_reorder_row(uint32_t *row, size_t n, uint32_t s, enum sessions_session_place place,
                                   uint32_t other, bool after);
-// A typed target naming session s by its number (a's, for lang_free).
-struct lang_target *sessions_session_target(struct allocator *a, uint32_t s);
 // The session moves to place in the sessions' order (session reorder's work); other and after are
 // SESSIONS_SESSION_PLACE_AT's.
 void sessions_session_reorder(struct sessions_core *core, uint32_t session, enum sessions_session_place place,
@@ -777,9 +775,8 @@ extern const struct sessions_command_entry sessions_cmd_environment_show;
 // The state's channels made empty, and freed with every waiter list.
 void sessions_channels_init(struct sessions_commands_state *st);
 void sessions_channels_drop(struct sessions_commands_state *st);
-// A channel by name, nullptr for none; and how many there are.
+// A channel by name, nullptr for none.
 const struct sessions_channel *sessions_channel_find(const struct sessions_core *core, str name);
-size_t sessions_channel_count(const struct sessions_core *core);
 // cmd_wait_for_signal.
 enum sessions_cmd_result sessions_channel_signal(struct sessions_core *core, str name);
 // cmd_wait_for_wait: normal at once if the channel was signalled already, else wait.

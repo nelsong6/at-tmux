@@ -502,12 +502,6 @@ bool sessions_find_inside_pane(const struct sessions_core *core, uint32_t client
         return true;
     }
 #endif
-    uint32_t over;
-    if (sessions_query_process_owner(core, &pid, 1, &over) && over != 0 &&
-        sessions_core_pane(core, over - 1) != nullptr) {
-        *pane = over - 1;
-        return true;
-    }
     return false;
 }
 

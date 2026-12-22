@@ -382,17 +382,6 @@ void sessions_client_overlay_draw(struct sessions_core *core, uint32_t client) {
 
 // --- Clients ------------------------------------------------------------------------------------
 
-uint32_t sessions_client_how_many(const struct sessions_core *core) {
-    uint32_t n = 0;
-    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
-        if (e->client->has_session && (e->client->flags & SESSIONS_CLIENT_UNATTACHEDFLAGS) == 0) {
-            n++;
-        }
-    }
-    return n;
-}
-
 bool sessions_client_check_nested(const struct sessions_core *core, uint32_t client) {
     const struct sessions_client *c = sessions_core_client(core, client);
     if (c == nullptr) {
@@ -492,23 +481,6 @@ void sessions_client_hold_timer(struct sessions_core *core, uint32_t client) {
 
 uint32_t sessions_client_next_id(const struct sessions_core *core) {
     return core->next.client;
-}
-
-void sessions_client_set_id(struct sessions_core *core, uint32_t client, uint32_t id) {
-    struct sessions_core_client_entry e;
-    if (vt_map_remove(&core->clients, &client, &e)) {
-        e.id = id;
-        e.client->id = id;
-        bool added;
-        struct sessions_core_client_entry *n = vt_map_put(&core->clients, &id, &added);
-        if (!added) {
-            sessions_client_free(core, n->client);
-        }
-        *n = e;
-    }
-    if (id >= core->next.client) {
-        core->next.client = id + 1;
-    }
 }
 
 void sessions_client_set_next_id(struct sessions_core *core, uint32_t id) {
@@ -1291,53 +1263,13 @@ void sessions_client_detach_asked(struct sessions_core *core, uint32_t client) {
     }
 }
 
-void sessions_client_replace(struct sessions_core *core, uint32_t client) {
-    struct sessions_client *c = sessions_core_client(core, client);
-    if (c == nullptr || (c->flags & SESSIONS_CLIENT_DEAD) != 0) {
-        return;
-    }
-    c->exit_type = SESSIONS_CLIENT_EXIT_REPLACED;
-    c->flags |= SESSIONS_CLIENT_EXIT;
-}
-
-bool sessions_client_menu(struct sessions_core *core, uint32_t client, str title,
-                          const struct sessions_client_menu_line *lines, size_t count,
-                          sessions_client_menu_choice *choice, void *data) {
-    if (sessions_core_client(core, client) == nullptr) {
-        return false;
-    }
-    return sessions_menu_centred(core, client, title, lines, count, choice, data);
-}
-
 struct sessions_client *sessions_client_by_id(const struct sessions_core *core, uint32_t client) {
     return client_any(core, client);
-}
-
-bool sessions_client_find(const struct sessions_core *core, str name, uint32_t *client) {
-    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
-        if (str_eq(buf_str(&e->client->name), name)) {
-            *client = e->id;
-            return true;
-        }
-    }
-    return false;
-}
-
-bool sessions_client_best(const struct sessions_core *core, uint32_t *client) {
-    return sessions_find_best_client(core, nullptr, client);
 }
 
 void sessions_client_show_message(struct sessions_core *core, uint32_t client, str text) {
     if (sessions_core_client(core, client) != nullptr) {
         sessions_status_message_set_with(core, client, -1, true, false, false, text);
-    }
-}
-
-void sessions_client_status_message(struct sessions_core *core, uint32_t client, int32_t delay, bool ignore_styles,
-                                    bool ignore_keys, bool no_freeze, str text) {
-    if (sessions_core_client(core, client) != nullptr) {
-        sessions_status_message_set_with(core, client, delay, ignore_styles, ignore_keys, no_freeze, text);
     }
 }
 
@@ -1362,17 +1294,6 @@ struct sessions_draw_leaving sessions_client_leaving(const struct sessions_core 
     return (struct sessions_draw_leaving){.kind = SESSIONS_DRAW_LEAVING_SESSION_ENDED};
 }
 
-void sessions_client_hold(struct sessions_core *core, uint32_t client) {
-    struct sessions_client *c = client_any(core, client);
-    if (c != nullptr) {
-        c->references++;
-    }
-}
-
-void sessions_client_release(struct sessions_core *core, uint32_t client) {
-    sessions_client_unref(core, client);
-}
-
 // Whether a client, live or held, has any of flags.
 static bool client_by_id_has(const struct sessions_core *core, uint32_t client, uint64_t flags) {
     const struct sessions_client *c = client_any(core, client);
@@ -1394,10 +1315,6 @@ bool sessions_client_is_identified(const struct sessions_core *core, uint32_t cl
 
 bool sessions_client_is_window(const struct sessions_core *core, uint32_t client) {
     return client_by_id_has(core, client, SESSIONS_CLIENT_CELLS);
-}
-
-bool sessions_client_is_focused(const struct sessions_core *core, uint32_t client) {
-    return client_by_id_has(core, client, SESSIONS_CLIENT_FOCUSED);
 }
 
 bool sessions_client_is_attached(const struct sessions_core *core, uint32_t client) {
@@ -1429,15 +1346,6 @@ void sessions_client_become_tool(struct sessions_core *core, uint32_t client, ui
     sessions_log_debug("client %u is a tool (%.*s)", client, (int)c->name.len, (const char *)c->name.ptr);
 }
 
-void sessions_client_rename_tool(struct sessions_core *core, uint32_t client) {
-    struct sessions_client *c = sessions_core_client(core, client);
-    if (c == nullptr) {
-        return;
-    }
-    buf_clear(&c->name);
-    buf_format(&c->name, "tool-%u", c->has_pid ? c->pid : 0);
-}
-
 void sessions_client_set_cwd(struct sessions_core *core, uint32_t client, str cwd) {
     struct sessions_client *c = sessions_core_client(core, client);
     if (c != nullptr) {
@@ -1447,40 +1355,7 @@ void sessions_client_set_cwd(struct sessions_core *core, uint32_t client, str cw
     }
 }
 
-bool sessions_client_of_process(const struct sessions_core *core, uint32_t pid, bool window, uint32_t *client) {
-    for (size_t i = 0; i < vt_map_count(&core->clients); i++) {
-        const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
-        const struct sessions_client *c = e->client;
-        if ((!window || (c->flags & SESSIONS_CLIENT_CELLS) != 0) && (c->flags & SESSIONS_CLIENT_DEAD) == 0 &&
-            c->has_pid && c->pid == pid) {
-            *client = e->id;
-            return true;
-        }
-    }
-    return false;
-}
-
-bool sessions_client_active_pane(const struct sessions_core *core, uint32_t client, uint32_t *pane) {
-    uint32_t w;
-    if (!client_current_tab(core, client_any(core, client), &w)) {
-        return false;
-    }
-    const struct sessions_tab *t = sessions_core_tab(core, w);
-    return t != nullptr && sessions_tab_active_pane(t, pane);
-}
-
-bool sessions_client_tab(const struct sessions_core *core, uint32_t client, uint32_t *tab) {
-    return client_current_tab(core, client_any(core, client), tab);
-}
-
-void sessions_client_caller_register(struct sessions_core *core, sessions_client_caller_fn *f) {
-    core->server->caller = f;
-}
-
 bool sessions_client_caller_pane(const struct sessions_core *core, uint32_t client, uint32_t *pane) {
-    if (core->server->caller != nullptr) {
-        return core->server->caller(core, client, pane);
-    }
     if (core->registry->caller_pane == nullptr) {
         return false;
     }
@@ -1501,18 +1376,6 @@ void sessions_client_list(const struct sessions_core *core, struct allocator *a,
         const struct sessions_core_client_entry *e = vt_map_at(&core->clients, i);
         sessions_id_list_push(a, out, e->id);
     }
-}
-
-void sessions_client_tab_view(const struct sessions_core *core, uint32_t client, uint32_t *ox, uint32_t *oy,
-                              uint32_t *sx, uint32_t *sy) {
-    *ox = 0;
-    *oy = 0;
-    *sx = 0;
-    *sy = 0;
-    if (client_any(core, client) == nullptr) {
-        return;
-    }
-    (void)sessions_tty_window_offset(core, client, ox, oy, sx, sy);
 }
 
 uint32_t sessions_client_rows_above(const struct sessions_core *core, uint32_t client) {

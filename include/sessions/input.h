@@ -49,8 +49,6 @@ void sessions_input_parser_free(struct allocator *a, struct vt_input_parser *par
 void sessions_input_parse(struct sessions_core *core, uint32_t pane, str data);
 // input_reset for a pane (send-keys -R, a respawn): with clear, its screen reset too.
 void sessions_input_reset_pane(struct sessions_core *core, uint32_t pane, bool clear);
-// The pane's parser's timers, when its deadline has come.
-void sessions_input_timer_pane(struct sessions_core *core, uint32_t pane);
 // Whether any pane's parser waits on this client's terminal (c->input_requests not empty).
 bool sessions_input_client_has_requests(const struct sessions_core *core, uint32_t client);
 // input_cancel_requests: a client going takes its requests with it.

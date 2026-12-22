@@ -732,15 +732,3 @@ void sessions_job_summary(const struct sessions_core *core, bool blank, struct b
         buf_format(line, "Job %zu: %.*s [fd=%d, status=%d]", i, (int)job->cmd.len, job->cmd.ptr, fd, status);
     }
 }
-
-uint32_t sessions_job_insert_recording(struct sessions_core *core) {
-    uint32_t id = job_next_id(core);
-    struct sessions_job *job = job_insert(core, id, SESSIONS_JOB_NOWAIT, nullptr);
-    job->recording = true;
-    return id;
-}
-
-str sessions_job_recorded(const struct sessions_core *core, uint32_t id) {
-    const struct sessions_job *job = sessions_job_get(core, id);
-    return job == nullptr ? STR("") : buf_str(&job->recorded);
-}

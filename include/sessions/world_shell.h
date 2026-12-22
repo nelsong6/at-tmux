@@ -40,13 +40,6 @@ void sessions_shell_line_words(struct allocator *a, str line, struct sessions_wo
 // older build's words come in (the move, the set's restore; for one release); 0 for words that already start with
 // their app.
 size_t sessions_words_app_at(const str *words, size_t count);
-// Runs line in the world's shell in this process, on its own terminal, and waits for it (a client's
-// -c, detach-client -E's command and lock-command; ORD-632 chunk 11): ix/shell's shell_run with
-// `-c line`, no shell process started (kb c-world-strangers-enforced (1)). It starts in this
-// process's folder, with its environment and SHELL the role's link, the world's folder first on its
-// PATH. The wait has no limit: a person's command runs as long as they use it. Its exit status, 1
-// when the shell fails.
-int32_t sessions_shell_run_line(str line);
 // The SHELL a pane's programs are given, appended to out: the role's link beside the world's file
 // (which a release installs), so $SHELL -c ... in a program the shell runs reaches the world's
 // shell, never the PC's.

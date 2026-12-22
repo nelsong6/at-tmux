@@ -119,36 +119,6 @@ uint32_t sessions_format_width(str expanded) {
     return w;
 }
 
-uint32_t sessions_format_break(str expanded, uint32_t limit, uint32_t after) {
-    uint32_t w = 0;
-    uint32_t at = 0;
-    size_t i = 0;
-    while (i < expanded.len && w <= limit) {
-        if (expanded.ptr[i] == '#') {
-            size_t n;
-            uint32_t lw;
-            format_draw_leading_hashes(expanded, i, &n, &lw, &i);
-            w += lw;
-            if (format_draw_at(expanded, i) == '#') {
-                if (!format_draw_past_style(expanded, i, &i)) {
-                    return 0;
-                }
-            }
-        } else if (expanded.ptr[i] == ' ') {
-            if (w > after) {
-                at = w;
-            }
-            w++;
-            i++;
-        } else {
-            struct format_draw_char c = format_draw_next(expanded, i);
-            w += format_draw_width_of(c);
-            i += c.len;
-        }
-    }
-    return at;
-}
-
 static void format_draw_hashes(struct buf *out, size_t n, uint32_t width) {
     if (n == 1) {
         buf_put_byte(out, '#');

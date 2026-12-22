@@ -155,22 +155,6 @@ bool sessions_place_eq(struct sessions_place a, struct sessions_place b) {
     return false;
 }
 
-uint8_t sessions_place_scope(struct sessions_place p) {
-    switch (p.kind) {
-    case SESSIONS_PLACE_SERVER:
-        return SESSIONS_SCOPE_SERVER;
-    case SESSIONS_PLACE_GLOBAL_SESSION:
-    case SESSIONS_PLACE_SESSION:
-        return SESSIONS_SCOPE_SESSION;
-    case SESSIONS_PLACE_GLOBAL_TAB:
-    case SESSIONS_PLACE_TAB:
-        return SESSIONS_SCOPE_TAB;
-    case SESSIONS_PLACE_PANE:
-        return SESSIONS_SCOPE_PANE;
-    }
-    return SESSIONS_SCOPE_NONE;
-}
-
 bool sessions_place_is_global(struct sessions_place p) {
     switch (p.kind) {
     case SESSIONS_PLACE_SERVER:
@@ -417,18 +401,6 @@ int64_t sessions_options_get_number(const struct sessions_core *core, struct ses
     return o->value.number;
 }
 
-const struct sessions_actions *sessions_options_get_commands(const struct sessions_core *core,
-                                                             struct sessions_place place, str name) {
-    const struct sessions_option_item *o = sessions_options_get_item(core, place, name, nullptr);
-    if (o == nullptr) {
-        opt_fatal("missing option %.*s", (int)name.len, name.ptr);
-    }
-    if (o->value.kind != SESSIONS_VALUE_COMMANDS || !opt_item_is_command(o)) {
-        opt_fatal("option %.*s is not a command", (int)name.len, name.ptr);
-    }
-    return &o->value.commands;
-}
-
 // --- Change reports -------------------------------------------------------------------------------
 
 // Tell the pieces an option was set or unset, whatever set it (options_tell_changed).
@@ -568,33 +540,6 @@ void sessions_options_to_string(struct buf *out, const struct sessions_option_it
 
 static str opt_or_empty(const char *s) {
     return s == nullptr ? STR("") : str_from(s);
-}
-
-void sessions_options_default_to_string(struct buf *out, const struct sessions_option_entry *entry) {
-    switch (entry->kind) {
-    case SESSIONS_OPTION_STRING:
-    case SESSIONS_OPTION_COMMAND:
-        buf_put(out, opt_or_empty(entry->default_str));
-        return;
-    case SESSIONS_OPTION_NUMBER:
-        buf_format(out, "%" PRId64, entry->default_num);
-        return;
-    case SESSIONS_OPTION_KEY:
-        sessions_key_name(out, (platform_key_code)entry->default_num);
-        return;
-    case SESSIONS_OPTION_COLOUR:
-        vt_colour_tostring(out, (int32_t)entry->default_num);
-        return;
-    case SESSIONS_OPTION_FLAG:
-        buf_put(out, entry->default_num != 0 ? STR("on") : STR("off"));
-        return;
-    case SESSIONS_OPTION_CHOICE:
-        if (entry->default_num < 0 || (uint64_t)entry->default_num >= entry->choice_count) {
-            fault("%s: default choice %" PRId64 " out of range", entry->name, entry->default_num);
-        }
-        buf_put(out, str_from(entry->choices[entry->default_num]));
-        return;
-    }
 }
 
 // --- Defaults -------------------------------------------------------------------------------------
@@ -1045,24 +990,6 @@ enum sessions_option_match sessions_options_match_name(const struct sessions_cor
     }
     *name = str_from(found->name);
     return SESSIONS_OPTION_MATCH_FOUND;
-}
-
-enum sessions_option_match sessions_options_match_get(const struct sessions_core *core,
-                                                      struct sessions_place place, str s, bool only,
-                                                      const struct sessions_option_item **out, bool *has_idx,
-                                                      uint32_t *idx) {
-    str name;
-    enum sessions_option_match m = sessions_options_match_name(core, s, &name, has_idx, idx);
-    if (m != SESSIONS_OPTION_MATCH_FOUND) {
-        return m;
-    }
-    if (only) {
-        const struct sessions_options *oo = sessions_options_at(core, place);
-        *out = oo == nullptr ? nullptr : sessions_options_get_only(oo, name);
-    } else {
-        *out = sessions_options_get_item(core, place, name, nullptr);
-    }
-    return m;
 }
 
 // --- Setting --------------------------------------------------------------------------------------
@@ -1562,68 +1489,6 @@ STATUS enum status sessions_options_remove_or_default(struct sessions_core *core
     sessions_options_change_end(core);
     buf_drop(&real);
     return status_ok;
-}
-
-// --- Default texts --------------------------------------------------------------------------------
-
-static void opt_default_text_push(struct allocator *a, struct sessions_option_default_texts *out,
-                                  struct sessions_option_default_text t) {
-    if (out->len == out->cap) {
-        size_t cap = out->cap == 0 ? 64 : out->cap * 2;
-        out->items = out->cap == 0 ? ALLOC(a, struct sessions_option_default_text, cap)
-                                   : ALLOC_RESIZE(a, out->items, out->cap, cap);
-        out->cap = cap;
-    }
-    out->items[out->len] = t;
-    out->len++;
-}
-
-void sessions_options_default_texts(struct allocator *a, struct sessions_option_default_texts *out) {
-    *out = (struct sessions_option_default_texts){0};
-    for (size_t i = 0; i < sessions_options_builtin_count; i++) {
-        const struct sessions_option_entry *entry = &sessions_options_builtin[i];
-        if (entry->default_arr != nullptr) {
-            for (size_t k = 0; k < entry->default_arr_count; k++) {
-                struct sessions_option_default_text t = {.kind = 'o', .text = entry->default_arr[k]};
-                buf_init(&t.name, a);
-                buf_format(&t.name, "%s[%zu]", entry->name, k);
-                opt_default_text_push(a, out, t);
-            }
-            continue;
-        }
-        if (entry->default_str == nullptr) {
-            continue;
-        }
-        char kind;
-        switch (entry->kind) {
-        case SESSIONS_OPTION_STRING:
-            kind = 'o';
-            break;
-        case SESSIONS_OPTION_COMMAND:
-            kind = 'c';
-            break;
-        case SESSIONS_OPTION_NUMBER:
-        case SESSIONS_OPTION_KEY:
-        case SESSIONS_OPTION_COLOUR:
-        case SESSIONS_OPTION_FLAG:
-        case SESSIONS_OPTION_CHOICE:
-            continue;
-        }
-        struct sessions_option_default_text t = {.kind = kind, .text = entry->default_str};
-        buf_init(&t.name, a);
-        buf_put(&t.name, str_from(entry->name));
-        opt_default_text_push(a, out, t);
-    }
-}
-
-void sessions_options_default_texts_drop(struct allocator *a, struct sessions_option_default_texts *t) {
-    for (size_t i = 0; i < t->len; i++) {
-        buf_drop(&t->items[i].name);
-    }
-    if (t->cap != 0) {
-        ALLOC_DROP(a, t->items, t->cap);
-    }
-    *t = (struct sessions_option_default_texts){0};
 }
 
 // --- Styles and typed values ----------------------------------------------------------------------

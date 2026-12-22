@@ -144,19 +144,9 @@ enum vt_box_lines sessions_popup_lines(const struct sessions_core *core, uint32_
 
 // What a popup's program wrote: parsed into its screen (popup_job_update_cb).
 void sessions_popup_program_output(struct sessions_core *core, uint64_t popup, str bytes);
-// The status a program's wait status gives (WEXITSTATUS, WTERMSIG, else 0).
-int32_t sessions_popup_exit_status(int32_t wait_status);
 // A popup's program has ended with status (an exit code, or the signal that ended it)
 // (popup_job_complete_cb): the popup closes if its flags say so.
 void sessions_popup_program_ended(struct sessions_core *core, uint64_t popup, int32_t status);
-
-// What the editor saved (has false if it failed, or saved nothing), and its data's free.
-typedef void sessions_popup_edited(struct sessions_core *core, bool has, str saved, void *data);
-// Edits text in a popup running the editor option (popup_editor) in the world's shell: done gets
-// what was saved. False if there is no editor, the file can't be made or the popup can't open;
-// data is dropped with drop (nullptr for none) either way.
-bool sessions_popup_editor(struct sessions_core *core, uint32_t client, str text, sessions_popup_edited *done,
-                           void *data, sessions_popup_closed_drop *drop);
 
 // Every popup freed without answers (the server's end).
 void sessions_popups_free_all(struct sessions_core *core);

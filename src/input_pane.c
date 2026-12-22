@@ -701,11 +701,6 @@ void sessions_input_reset_pane(struct sessions_core *core, uint32_t pane, bool c
     input_pane_with(core, pane, to_tty, &(struct input_pane_args){.job = INPUT_PANE_JOB_RESET, .clear = clear});
 }
 
-void sessions_input_timer_pane(struct sessions_core *core, uint32_t pane) {
-    bool to_tty = input_pane_shows_base(core, pane);
-    input_pane_with(core, pane, to_tty, &(struct input_pane_args){.job = INPUT_PANE_JOB_TIMER});
-}
-
 bool sessions_input_client_has_requests(const struct sessions_core *core, uint32_t client) {
     for (size_t i = 0; i < vt_map_count(&core->panes); i++) {
         const struct sessions_core_pane_entry *e = vt_map_at(&core->panes, i);

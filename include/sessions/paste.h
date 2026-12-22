@@ -60,8 +60,6 @@ STATUS enum status sessions_paste_set(struct sessions_core *core, str data, cons
 // pane's screen takes it and bracketed asks. Failed with why when the pane has exited or there is no such buffer.
 STATUS enum status sessions_paste_into(struct sessions_core *core, uint32_t pane, const str *buffer, bool bracketed,
                                        struct error *err);
-// paste_replace: new data, the rest kept.
-void sessions_paste_replace(struct sessions_core *core, str name, str data);
 
 // paste_upgrade_save: every buffer as it is, for the next build (one object: the counters and the
 // buffers newest first).

@@ -47,8 +47,6 @@ struct sessions_format_value;
 
 // input-buffer-size's default (INPUT_BUF_DEFAULT_SIZE).
 #define SESSIONS_INPUT_BUF_DEFAULT_SIZE 1048576
-// default-terminal's default.
-#define SESSIONS_TMUX_TERM "ix-256color"
 
 // An option's kind (enum options_table_type). Key, colour, flag and choice are numbers.
 enum sessions_option_type {
@@ -150,7 +148,6 @@ struct sessions_place {
 
 bool sessions_place_eq(struct sessions_place a, struct sessions_place b);
 // Where these options are (option_where): the scope.
-uint8_t sessions_place_scope(struct sessions_place p);
 bool sessions_place_is_global(struct sessions_place p);
 
 struct sessions_option_baseline;
@@ -221,9 +218,6 @@ const struct sessions_option_item *sessions_options_get_item(const struct sessio
 str sessions_options_get_string(const struct sessions_core *core, struct sessions_place place, str name);
 // A number option's value: a number, key, colour, flag or choice (options_get_number).
 int64_t sessions_options_get_number(const struct sessions_core *core, struct sessions_place place, str name);
-// A command option's actions (options_get_command).
-const struct sessions_actions *sessions_options_get_commands(const struct sessions_core *core,
-                                                             struct sessions_place place, str name);
 
 // Open a set: its changes are reported when the last one open closes (options_change_begin).
 void sessions_options_change_begin(struct sessions_core *core);
@@ -235,8 +229,6 @@ void sessions_options_change_end(struct sessions_core *core);
 // space) when idx is nullptr, or one item ("" if it has none); a flag as on or off unless numeric.
 void sessions_options_to_string(struct buf *out, const struct sessions_option_item *o, const uint32_t *idx,
                                 bool numeric);
-// A table option's default as text (options_default_to_string), appended to out.
-void sessions_options_default_to_string(struct buf *out, const struct sessions_option_entry *entry);
 // Make an option at a place its table default (options_default), then the world's own defaults
 // (at-defaults, the registry's option_defaults) replace the table's where they have one, so
 // `option set -u` returns to them.
@@ -288,12 +280,6 @@ enum sessions_option_match {
 // the table) and index; a user option as typed.
 enum sessions_option_match sessions_options_match_name(const struct sessions_core *core, str s, str *name,
                                                        bool *has_idx, uint32_t *idx);
-// sessions_options_match_name, then the option at a place only or inherited (options_match_get):
-// *out nullptr when the name matched but nothing holds it.
-enum sessions_option_match sessions_options_match_get(const struct sessions_core *core,
-                                                      struct sessions_place place, str s, bool only,
-                                                      const struct sessions_option_item **out, bool *has_idx,
-                                                      uint32_t *idx);
 
 // Set a string option, or append to it with its separator (options_set_string). A user option is
 // made if missing; another missing one is made at its default first.
@@ -347,24 +333,6 @@ void sessions_options_push_changes(struct sessions_core *core, str name);
 // an object's own is removed; with idx, an array's item is removed.
 STATUS enum status sessions_options_remove_or_default(struct sessions_core *core, struct sessions_place place,
                                                       str name, const uint32_t *idx, struct error *err);
-
-// This build's option defaults that hold text (options_default_text): each string, command or
-// array item default, named (an array's with its index), with 'c' for a command option's and 'o'
-// for the rest.
-struct sessions_option_default_text {
-    struct buf name;
-    char kind;
-    const char *text;
-};
-
-struct sessions_option_default_texts {
-    struct sessions_option_default_text *items;
-    size_t len;
-    size_t cap;
-};
-
-void sessions_options_default_texts(struct allocator *a, struct sessions_option_default_texts *out);
-void sessions_options_default_texts_drop(struct allocator *a, struct sessions_option_default_texts *t);
 
 // A string option read as a style (options_string_to_style): over the default cell, a value
 // holding a format expanded first with the tree, if one is given (ft may be nullptr). False if the

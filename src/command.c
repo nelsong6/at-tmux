@@ -114,42 +114,6 @@ bool sessions_mouse_pane(const struct sessions_core *core, const struct sessions
     return true;
 }
 
-// Within min and max, in strtonum's words.
-STATUS static enum status size_in_range(int64_t n, int64_t min, int64_t max, int64_t *out, struct error *err) {
-    if (n < min) {
-        error_set(err, "too small");
-        return status_failed;
-    }
-    if (n > max) {
-        error_set(err, "too large");
-        return status_failed;
-    }
-    *out = n;
-    return status_ok;
-}
-
-enum status sessions_size_cells(const struct lang_size *size, int64_t min, int64_t max, int64_t total, int64_t *out,
-                                struct error *err) {
-    enum lang_size_size_case kind = size == nullptr ? lang_size_size_none : size->size_case;
-    switch (kind) {
-    case lang_size_size_none:
-        error_set(err, "empty");
-        return status_failed;
-    case lang_size_is_percent: {
-        uint32_t percent = *lang_size_get_percent(size);
-        if (percent > 100) {
-            error_set(err, "too large");
-            return status_failed;
-        }
-        return size_in_range(total * (int64_t)percent / 100, min, max, out, err);
-    }
-    case lang_size_is_cells:
-        return size_in_range((int64_t)*lang_size_get_cells(size), min, max, out, err);
-    }
-    error_set(err, "empty");
-    return status_failed;
-}
-
 // Whether s holds any of the bytes in set.
 static bool holds_any(str s, const char *set) {
     for (size_t i = 0; i < s.len; i++) {

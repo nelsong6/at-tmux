@@ -53,9 +53,6 @@ STATUS enum status sessions_parse_config_to_functions(struct allocator *a, str t
                                                       struct error *err);
 // A request as the words a person types for it (a Batch's separated by `;` words), appended to out.
 void sessions_parse_request_to_words(struct allocator *a, const struct lang_request *request, struct lang_strs *out);
-// The command a request runs, its noun and verb ("pane split"); empty for a Batch and the requests
-// that are no command.
-str sessions_parse_request_command(const struct lang_request *request);
 // A request as one line of text, each word quoted where it needs it (sessions_args_escape), a
 // Batch's commands joined by ` ; ` (cmd_print, cmd_list_print); appended to out.
 void sessions_parse_request_line(struct allocator *a, const struct lang_request *request, struct buf *out);

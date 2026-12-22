@@ -256,18 +256,11 @@ struct sessions_client_window_mouse {
     bool ctrl;
 };
 
-// What the window link and other pieces call by number (the client half of objects.c). A client
-// held past its end (sessions_client_hold) is still found by the by-number reads.
+// What the window link and other pieces call by number (the client half of objects.c).
 
-// A client by number, one held past its end included (client_by_id); nullptr for none.
+// A client by number, one still on its way out included (client_by_id); nullptr for none.
 struct sessions_client *sessions_client_by_id(const struct sessions_core *core, uint32_t client);
-// The client named name (client_find); false for none.
-bool sessions_client_find(const struct sessions_core *core, str name, uint32_t *client);
-// The client a command with none acts for (client_best: cmd_find_best_client); false for none.
-bool sessions_client_best(const struct sessions_core *core, uint32_t *client);
-// The live client of a process, a window's only if window (client_of_process); false for none.
-bool sessions_client_of_process(const struct sessions_core *core, uint32_t pid, bool window, uint32_t *client);
-// Every client in the list, in order (client_list), appended to out: held ones are not in it.
+// Every client in the list, in order (client_list), appended to out: one on its way out is not in it.
 void sessions_client_list(const struct sessions_core *core, struct allocator *a, struct sessions_id_list *out);
 
 // A client becomes a window (client_become_window), its terminal blank (client_window_tty), sized
@@ -300,53 +293,25 @@ void sessions_client_resized(struct sessions_core *core, uint32_t client, uint32
 void sessions_client_clipboard_answer(struct sessions_core *core, uint32_t client, str bytes);
 // A window asked to be detached (client_detach_asked).
 void sessions_client_detach_asked(struct sessions_core *core, uint32_t client);
-// The move started a new window: this one leaves (client_replace).
-void sessions_client_replace(struct sessions_core *core, uint32_t client);
-// Shows a menu centred on a client; choice is told the line chosen once it closes (client_menu).
-// False when there is no such client or it is too small for the menu.
-bool sessions_client_menu(struct sessions_core *core, uint32_t client, str title,
-                          const struct sessions_client_menu_line *lines, size_t count,
-                          sessions_client_menu_choice *choice, void *data);
-// A message on a client's status line until a key (client_show_message), and one as
-// status_message_set takes it (client_status_message).
+// A message on a client's status line until a key (client_show_message).
 void sessions_client_show_message(struct sessions_core *core, uint32_t client, str text);
-void sessions_client_status_message(struct sessions_core *core, uint32_t client, int32_t delay, bool ignore_styles,
-                                    bool ignore_keys, bool no_freeze, str text);
 // Why a client is leaving (client_leaving): its text a view of the client's.
 struct sessions_draw_leaving sessions_client_leaving(const struct sessions_core *core, uint32_t client);
-// Holds a client past its end, so its number still finds it (client_hold), and lets it go
-// (client_release).
-void sessions_client_hold(struct sessions_core *core, uint32_t client);
-void sessions_client_release(struct sessions_core *core, uint32_t client);
 // What a client is, by number: gone or dead (true for none), a tool, identified (or a window), a
-// window, focused, attached, exiting.
+// window, attached, exiting.
 bool sessions_client_is_dead(const struct sessions_core *core, uint32_t client);
 bool sessions_client_is_tool(const struct sessions_core *core, uint32_t client);
 bool sessions_client_is_identified(const struct sessions_core *core, uint32_t client);
 bool sessions_client_is_window(const struct sessions_core *core, uint32_t client);
-bool sessions_client_is_focused(const struct sessions_core *core, uint32_t client);
 bool sessions_client_is_attached(const struct sessions_core *core, uint32_t client);
 bool sessions_client_is_exiting(const struct sessions_core *core, uint32_t client);
 // Tells a client to exit (client_exit).
 void sessions_client_exit(struct sessions_core *core, uint32_t client);
-// A connection is a tool's, named after its process (client_become_tool), and named again from
-// it after the move (client_rename_tool).
+// A client is a tool's, named after its process (client_become_tool).
 void sessions_client_become_tool(struct sessions_core *core, uint32_t client, uint32_t pid);
-void sessions_client_rename_tool(struct sessions_core *core, uint32_t client);
 void sessions_client_set_cwd(struct sessions_core *core, uint32_t client, str cwd);
-// Its current tab's active pane (client_active_pane), and its current tab (client_tab); false for
-// none.
-bool sessions_client_active_pane(const struct sessions_core *core, uint32_t client, uint32_t *pane);
-bool sessions_client_tab(const struct sessions_core *core, uint32_t client, uint32_t *tab);
-// The piece that knows a client's caller's pane (client_caller_register), and the pane a client's
-// caller runs in, if a piece knows (client_caller_pane): the one registered here, else the
-// registry's hook.
-typedef bool sessions_client_caller_fn(const struct sessions_core *core, uint32_t client, uint32_t *pane);
-void sessions_client_caller_register(struct sessions_core *core, sessions_client_caller_fn *f);
+// The pane a client's caller runs in, if the registry's caller_pane knows (client_caller_pane).
 bool sessions_client_caller_pane(const struct sessions_core *core, uint32_t client, uint32_t *pane);
-// The tab's offset and size in the client (client_tab_view); zeros for no client.
-void sessions_client_tab_view(const struct sessions_core *core, uint32_t client, uint32_t *ox, uint32_t *oy,
-                              uint32_t *sx, uint32_t *sy);
 // The status rows above its tab (client_rows_above).
 uint32_t sessions_client_rows_above(const struct sessions_core *core, uint32_t client);
 // Presses a key by name on a client, as its root table binds it (client_press).

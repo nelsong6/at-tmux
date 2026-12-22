@@ -14,11 +14,6 @@ struct sessions_next_ids {
     uint32_t image;
 };
 
-// $N, @N and %N, appended to out.
-void sessions_session_id_put(struct buf *out, uint32_t id);
-void sessions_tab_id_put(struct buf *out, uint32_t id);
-void sessions_pane_id_put(struct buf *out, uint32_t id);
-
 // What an input the platform delivers belongs to (its source id): one numbering for every area,
 // the kind in the top byte, a sub-kind (a timer's owner) in the next, the number in the low 32
 // bits. The server's loop decodes it and calls the owner.

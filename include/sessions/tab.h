@@ -123,8 +123,6 @@ void sessions_tab_relink(struct sessions_core *core, uint32_t tab, uint32_t sess
 // window_add_ref, window_remove_ref (at none the tab is destroyed).
 void sessions_tab_add_ref(struct sessions_core *core, uint32_t tab, const char *from);
 void sessions_tab_remove_ref(struct sessions_core *core, uint32_t tab, const char *from);
-// `@N`; false when there is no such tab.
-bool sessions_tab_find_by_id_str(const struct sessions_core *core, str s, uint32_t *tab);
 // Now, and activity is queued as an alert.
 void sessions_tab_update_activity(struct sessions_core *core, uint32_t tab);
 // A tab with no panes yet, its options under the global tab options.
@@ -134,7 +132,6 @@ void sessions_tab_set_name(struct sessions_core *core, uint32_t tab, str name);
 // A new size; a pixel size of 0 is the default, -1 keeps it.
 void sessions_tab_resize(struct sessions_core *core, uint32_t tab, uint32_t sx, uint32_t sy, int32_t xpixel,
                          int32_t ypixel);
-bool sessions_tab_has_pane(const struct sessions_core *core, uint32_t tab, uint32_t pane);
 // Its active pane's focus settled.
 void sessions_tab_update_focus(struct sessions_core *core, uint32_t tab);
 // The pane becomes active, the old one pushed on the last stack; false if it already was.
@@ -166,10 +163,6 @@ void sessions_tab_lost_pane(struct sessions_core *core, uint32_t tab, uint32_t p
 void sessions_tab_remove_pane(struct sessions_core *core, uint32_t tab, uint32_t pane);
 // Counting from pane-base-index; false for none.
 bool sessions_tab_pane_at_index(const struct sessions_core *core, uint32_t tab, uint32_t idx, uint32_t *pane);
-// n on (or back), wrapping.
-uint32_t sessions_tab_pane_next_by_number(const struct sessions_core *core, uint32_t tab, uint32_t pane, uint32_t n);
-uint32_t sessions_tab_pane_previous_by_number(const struct sessions_core *core, uint32_t tab, uint32_t pane,
-                                              uint32_t n);
 // Its number from pane-base-index; false for none.
 bool sessions_tab_pane_index(const struct sessions_core *core, uint32_t pane, uint32_t *idx);
 uint32_t sessions_tab_count_panes(const struct sessions_core *core, uint32_t tab);

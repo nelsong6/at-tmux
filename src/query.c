@@ -1,5 +1,4 @@
-// What the other pieces ask about panes by number: processes to panes and their owners, a pane's
-// text and shell words, its exit, its successor and respawn.
+// What the other pieces ask about panes by number: processes to panes, a pane's exit and respawn.
 //
 // From tmux's window.c and spawn.c:
 // Copyright (c) 2007 Nicholas Marriott <nicholas.marriott@gmail.com>
@@ -58,30 +57,6 @@ bool sessions_query_pane_of_process(const struct sessions_core *core, uint32_t p
     return false;
 }
 
-void sessions_query_process_owner_register(struct sessions_core *core, sessions_process_owner *f) {
-    struct sessions_objects_state *st = core->objects;
-    if (st->nprocess_owners == st->process_owners_cap) {
-        size_t cap = st->process_owners_cap == 0 ? 4 : st->process_owners_cap * 2;
-        st->process_owners = st->process_owners_cap == 0
-                                 ? ALLOC(st->a, sessions_process_owner *, cap)
-                                 : ALLOC_RESIZE(st->a, st->process_owners, st->process_owners_cap, cap);
-        st->process_owners_cap = cap;
-    }
-    st->process_owners[st->nprocess_owners] = f;
-    st->nprocess_owners++;
-}
-
-bool sessions_query_process_owner(const struct sessions_core *core, const uint32_t *pids, size_t count,
-                                  uint32_t *over) {
-    const struct sessions_objects_state *st = core->objects;
-    for (size_t i = 0; i < st->nprocess_owners; i++) {
-        if (st->process_owners[i](core, pids, count, over)) {
-            return true;
-        }
-    }
-    return false;
-}
-
 bool sessions_query_pane_exit(const struct sessions_core *core, uint32_t pane, int32_t *code, bool *has_signal,
                               struct buf *signal) {
     const struct sessions_pane *wp = sessions_core_pane(core, pane);
@@ -113,65 +88,6 @@ bool sessions_query_pane_of_pid(const struct sessions_core *core, uint32_t pid, 
         }
     }
     return false;
-}
-
-void sessions_query_pane_text(const struct sessions_core *core, uint32_t pane, size_t tail, struct buf *out) {
-    const struct sessions_pane *wp = sessions_core_pane(core, pane);
-    if (wp == nullptr) {
-        return;
-    }
-    const struct vt_grid *g = &wp->base.grid;
-    struct buf text;
-    buf_init(&text, core->a);
-    struct buf line;
-    buf_init(&line, core->a);
-    size_t keep = 0;
-    for (uint32_t y = 0; y < g->sy; y++) {
-        buf_clear(&line);
-        vt_grid_view_string_cells(g, 0, y, g->sx, &line);
-        size_t len = line.len;
-        while (len != 0 && line.ptr[len - 1] == ' ') {
-            len--;
-        }
-        buf_put(&text, str_slice(buf_str(&line), 0, len));
-        buf_put_byte(&text, '\n');
-        if (len != 0) {
-            keep = text.len;
-        }
-    }
-    size_t start = keep > tail ? keep - tail : 0;
-    buf_put(out, str_slice(buf_str(&text), start, keep));
-    buf_drop(&line);
-    buf_drop(&text);
-}
-
-bool sessions_query_option_tab_get(const struct sessions_core *core, uint32_t tab, str name, struct buf *out) {
-    if (sessions_core_tab(core, tab) == nullptr ||
-        !sessions_opts_has_own(core, (struct sessions_place){.kind = SESSIONS_PLACE_TAB, .id = tab}, name)) {
-        return false;
-    }
-    buf_put(out, sessions_opts_tab_string(core, tab, name));
-    return true;
-}
-
-bool sessions_query_option_pane_get(const struct sessions_core *core, uint32_t pane, str name, struct buf *out) {
-    if (sessions_core_pane(core, pane) == nullptr ||
-        !sessions_opts_has_own(core, (struct sessions_place){.kind = SESSIONS_PLACE_PANE, .id = pane}, name)) {
-        return false;
-    }
-    buf_put(out, sessions_opts_pane_string(core, pane, name));
-    return true;
-}
-
-bool sessions_query_pane_running(const struct sessions_core *core, uint32_t pane) {
-    const struct sessions_pane *wp = sessions_core_pane(core, pane);
-    return wp != nullptr && sessions_pane_has_terminal(wp) && (wp->flags & SESSIONS_PANE_EXITED) == 0 &&
-           wp->has_pid && wp->pid > 0;
-}
-
-bool sessions_query_pane_is_exited(const struct sessions_core *core, uint32_t pane) {
-    const struct sessions_pane *wp = sessions_core_pane(core, pane);
-    return wp != nullptr && (wp->flags & SESSIONS_PANE_EXITED) != 0;
 }
 
 STATUS enum status sessions_query_pane_respawn(struct sessions_core *core, uint32_t pane, const str *argv,
@@ -229,10 +145,4 @@ STATUS enum status sessions_query_pane_respawn(struct sessions_core *core, uint3
     sessions_server_redraw_window_borders(core, t);
     sessions_server_status_window(core, t);
     return status_ok;
-}
-
-void sessions_query_pane_destroy(struct sessions_core *core, uint32_t pane) {
-    if (sessions_core_pane(core, pane) != nullptr) {
-        sessions_server_destroy_pane(core, pane, true);
-    }
 }

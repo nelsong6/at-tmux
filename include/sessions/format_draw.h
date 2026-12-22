@@ -17,9 +17,6 @@
 
 // The width of expanded text, #[...] taken out and ## counted as one (format_width).
 uint32_t sessions_format_width(str expanded);
-// Where a line of at most limit columns can end at a word (format_break): the column of the last
-// space at or before limit and after the first `after` columns, or 0.
-uint32_t sessions_format_break(str expanded, uint32_t limit, uint32_t after);
 // The first limit columns of expanded text, its styles kept (format_trim_left), appended to out. A
 // run of #s is copied whole but counts its escaped width, since drawing does the escaping.
 void sessions_format_trim_left(str expanded, uint32_t limit, struct buf *out);

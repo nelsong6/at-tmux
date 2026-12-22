@@ -58,8 +58,6 @@ void sessions_start_usage(struct buf *out);
 STATUS enum status sessions_start_parse(const str *args, size_t count, struct sessions_start_options *o,
                                         struct error *err);
 
-// Whether the locale says UTF-8, or IX is set (a pane is a UTF-8 terminal); always on Windows.
-bool sessions_utf8_environment(void);
 // The socket a label names (make_label): the address the language dials for it
 // (lang_ix_address), on Unix in a folder only its owner may use. A Windows label is letters,
 // digits, '.', '_' and '-' alone.
@@ -73,14 +71,5 @@ bool sessions_find_cwd(struct buf *out);
 // The person's home (find_home), appended to out: USERPROFILE, then HOME, then C:\ on Windows;
 // HOME elsewhere. False for none.
 bool sessions_find_home(struct buf *out);
-// One path of a ':'-separated list (expand_path), appended to out: ~/ from home (nullptr for
-// none), $NAME from lookup (which appends a variable's value and says whether it is set). False
-// when it can't be expanded.
-bool sessions_expand_path(str path, const str *home, bool (*lookup)(void *data, str name, struct buf *out),
-                          void *data, struct buf *out);
-// A ':'-separated list of paths, each expanded once, without duplicates (expand_paths), pushed to
-// out.
-void sessions_expand_paths(str s, bool no_realpath, bool (*lookup)(void *data, str name, struct buf *out),
-                           void *data, struct platform_buf_list *out);
 
 #endif

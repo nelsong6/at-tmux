@@ -31,8 +31,6 @@ enum sessions_event_kind {
     SESSIONS_EVENT_TAB_CLOSED,
     SESSIONS_EVENT_SESSION_CREATED,
     SESSIONS_EVENT_SESSION_RENAMED,
-    SESSIONS_EVENT_SESSION_CLOSED,
-    SESSIONS_EVENT_CLIENT_ATTACHED,
     SESSIONS_EVENT_CLIENT_LOST,
     SESSIONS_EVENT_OPTION_CHANGED,
     // options_push_changes: the core's areas react to their options (options_seams.c).
@@ -62,7 +60,6 @@ enum sessions_event_kind {
     // A key was written to a pane, and its program answered (key trace).
     SESSIONS_EVENT_KEY_SENT,
     SESSIONS_EVENT_KEY_ANSWERED,
-    SESSIONS_EVENT_TOOL_CONNECTED,
 };
 
 struct sessions_event_field {
@@ -97,9 +94,9 @@ struct sessions_event {
         uint32_t pane;
         // TAB_CLOSED.
         uint32_t tab;
-        // SESSION_CREATED, SESSION_RENAMED and SESSION_CLOSED.
+        // SESSION_CREATED and SESSION_RENAMED.
         uint32_t session;
-        // CLIENT_ATTACHED, CLIENT_LOST and CLIENT_REDRAWN.
+        // CLIENT_LOST and CLIENT_REDRAWN.
         uint32_t client;
         struct {
             str name;
@@ -161,9 +158,6 @@ struct sessions_event {
             platform_key_code key;
             str reason;
         } key_taken;
-        struct {
-            uint32_t pid;
-        } tool_connected;
     };
 };
 

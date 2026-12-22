@@ -54,10 +54,6 @@ struct sessions_session_group {
 // caller names the app itself, and words that name none are refused.
 #define SESSIONS_SPAWN_LINE 0x800u
 
-// Who else owns processes the world started (roles' started record): whether one of the pids is
-// theirs, and the pane a popup showing it is over, plus one (0 for none), into *over.
-typedef bool sessions_process_owner(const struct sessions_core *core, const uint32_t *pids, size_t count,
-                                    uint32_t *over);
 // The piece numbering the environment's changes (requests): the last one's number.
 typedef uint64_t sessions_environment_number_fn(const struct sessions_core *core);
 
@@ -72,9 +68,6 @@ struct sessions_objects_state {
     struct sessions_id_list alerts;
     bool alerts_fired;
     struct sessions_jobs *jobs;
-    sessions_process_owner **process_owners;
-    size_t nprocess_owners;
-    size_t process_owners_cap;
     // nullptr for none.
     sessions_environment_number_fn *environment_number;
 };
@@ -128,10 +121,6 @@ str sessions_opts_tab_string(const struct sessions_core *core, uint32_t tab, str
 int64_t sessions_opts_global_tab_number(const struct sessions_core *core, str name);
 int64_t sessions_opts_pane_number(const struct sessions_core *core, uint32_t pane, str name);
 str sessions_opts_pane_string(const struct sessions_core *core, uint32_t pane, str name);
-// A session's array option's string items in order (update-environment), as views into *out (*count
-// of them, the array from core->a; nullptr for none).
-void sessions_opts_session_array(const struct sessions_core *core, const uint32_t *session, str name, str **out,
-                                 size_t *count);
 // options_set_number on a tab's own options.
 void sessions_opts_set_tab_number(struct sessions_core *core, uint32_t tab, str name, int64_t value);
 // Whether an object's own options hold name (options_get_only).

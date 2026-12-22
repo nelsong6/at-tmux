@@ -206,8 +206,6 @@ struct vt_colour_palette *sessions_pane_palette(struct sessions_pane *p);
 void sessions_pane_palette_init(struct sessions_core *core, uint32_t pane);
 struct vt_screen *sessions_pane_base(struct sessions_pane *p);
 
-// `%N`; false when there is no such pane.
-bool sessions_pane_find_by_id_str(const struct sessions_core *core, str s, uint32_t *pane);
 // A pane with no program, its options under its tab's, titled with the host's name.
 uint32_t sessions_pane_create(struct sessions_core *core, uint32_t tab, uint32_t sx, uint32_t sy, uint32_t hlimit);
 // Told as PaneGone, its modes, terminal, parser, screens and pipe freed, and out of the world.

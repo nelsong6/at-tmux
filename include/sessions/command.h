@@ -323,8 +323,7 @@ void sessions_find_from_pane(const struct sessions_core *core, uint32_t pane, st
 // from the pane it runs in, if any, else from nothing.
 void sessions_find_from_client(const struct sessions_core *core, uint32_t client, struct sessions_found *out);
 // The pane a client runs in, if it runs in one of this world's (cmd_find_inside_pane): the pane
-// whose terminal is the client's, else (Windows) the pane whose job holds the client's process,
-// else the pane a piece says owns it.
+// whose terminal is the client's, else (Windows) the pane whose job holds the client's process.
 bool sessions_find_inside_pane(const struct sessions_core *core, uint32_t client, uint32_t *pane);
 // The client a command with no -c acts for (cmd_find_best_client), of a session if given; false
 // for none.
@@ -368,10 +367,6 @@ bool sessions_mouse_tab(const struct sessions_core *core, const struct sessions_
 // active one when it names none; false for a pane not in that tab.
 bool sessions_mouse_pane(const struct sessions_core *core, const struct sessions_mouse *m, uint32_t *session,
                          uint32_t *idx, uint32_t *pane);
-// A typed size in cells (args_string_percentage): cells as given, or a percentage (0 to 100) of
-// total; either must lie between min and max, with strtonum's wording.
-STATUS enum status sessions_size_cells(const struct lang_size *size, int64_t min, int64_t max, int64_t total,
-                                       int64_t *out, struct error *err);
 // A word as command text (args_escape), appended to out: `''` for an empty word, a lone special
 // character escaped, otherwise double quotes for one holding `#';${}%` or a space, single quotes for
 // one holding a double quote, with the visible escapes and a leading `~` kept literal.

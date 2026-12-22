@@ -26,8 +26,6 @@ struct sessions_log_field {
 void sessions_log_open_record(str path);
 // The socket (pipe label) every sessions-log line names.
 void sessions_log_set_socket(str path);
-// The socket, appended to out.
-void sessions_log_socket(struct buf *out);
 // What runs before a fatal error ends the process (server_crashing: the flight record).
 void sessions_log_set_crash_hook(void (*hook)(str why));
 
@@ -44,18 +42,12 @@ void sessions_log_raise_errors(struct sessions_core *core);
 // A value as a line keeps it, appended to out: masked (logline's redact), and cut at 64 KiB.
 void sessions_log_record_value(str value, struct buf *out);
 
-// Removes flight logs older than 30 days from dir (log_prune_messages): tmux-<n>.log and
-// tmux-<n>.log.1 only.
-void sessions_log_prune_messages(str dir);
-bool sessions_log_is_flight_log(str name);
-
 void sessions_log_add_level(void);
 int32_t sessions_log_level(void);
 // Opens ix-<name>-<pid>.log in the current folder, if -v asked (log_open).
 void sessions_log_open(str name);
 // Turns the debug log on or off (log_toggle: SIGUSR2).
 void sessions_log_toggle(str name);
-void sessions_log_close(void);
 // A run of the server is over (sessions_command's return): the debug log closes,
 // and the record, the socket, the errors not yet raised and the -v level are let go, so a program
 // that runs the role in process and goes on (ix/entry's test world) holds none of them after.

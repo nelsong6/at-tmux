@@ -733,20 +733,6 @@ void sessions_format_add_callback(struct sessions_format_tree *ft, str key, sess
     e->callback = cb;
 }
 
-void sessions_format_merge(struct sessions_format_tree *ft, const struct sessions_format_tree *from) {
-    for (size_t i = 0; i < vt_map_count(&from->entries); i++) {
-        const struct sessions_format_entry *e = vt_map_at(&from->entries, i);
-        switch (e->kind) {
-        case SESSIONS_FORMAT_ENTRY_TEXT:
-            sessions_format_add(ft, e->key, buf_str(&e->text));
-            break;
-        case SESSIONS_FORMAT_ENTRY_TIME:
-        case SESSIONS_FORMAT_ENTRY_CALLBACK:
-            break;
-        }
-    }
-}
-
 // Every entry of from copied into ft (a loop's child tree takes the command item's own).
 static void format_copy_entries(struct sessions_format_tree *ft, const struct sessions_format_tree *from) {
     for (size_t i = 0; i < vt_map_count(&from->entries); i++) {
@@ -856,18 +842,6 @@ void sessions_format_defaults(struct sessions_format_tree *ft, const uint32_t *c
             buf_put(&ft->pb, buf_str(&top->name));
         }
     }
-}
-
-void sessions_format_set_tab(struct sessions_format_tree *ft, uint32_t tab) {
-    ft->has_w = true;
-    ft->w = tab;
-}
-
-bool sessions_format_tree_pane(const struct sessions_format_tree *ft, uint32_t *pane) {
-    if (ft->has_wp) {
-        *pane = ft->wp;
-    }
-    return ft->has_wp;
 }
 
 struct sessions_format_context sessions_format_tree_context(const struct sessions_format_tree *ft) {
@@ -2554,25 +2528,6 @@ done:
 }
 
 // --- Entry points --------------------------------------------------------------------------------
-
-bool sessions_format_alias_text(uint32_t idx, char *letter, struct buf *out) {
-    char c;
-    if (idx < 26) {
-        c = (char)('A' + idx);
-    } else if (idx < 52) {
-        c = (char)('a' + (idx - 26));
-    } else {
-        return false;
-    }
-    const char *name = format_alias(c);
-    if (name == nullptr) {
-        *letter = '\0';
-        return true;
-    }
-    *letter = c;
-    buf_format(out, "#{%s}", name);
-    return true;
-}
 
 void sessions_format_single(const struct sessions_core *core, const struct sessions_sink *sink, str fmt,
                             const uint32_t *c, const uint32_t *s, const struct sessions_winlink_ref *wl,

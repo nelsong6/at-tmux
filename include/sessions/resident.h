@@ -54,9 +54,5 @@ void sessions_resident_lost(struct sessions_core *core, uint32_t menu, str text)
 
 // The core's own provider and the handler of menu channels (menu_channel.c), as the core is made.
 void sessions_menu_channels_register(struct sessions_core *core);
-// The pane the last menu of a menu channel on World world (lang_envelope_world's number) was over,
-// into *pane: what a program the menu's app starts for a pick answers as, once the menu has
-// closed. False for none.
-bool sessions_menu_over(const struct sessions_core *core, uint64_t world, uint32_t *pane);
 
 #endif

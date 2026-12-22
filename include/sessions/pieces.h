@@ -48,8 +48,5 @@ bool sessions_pieces_remove(struct allocator *a, struct sessions_pieces *p, cons
 void *sessions_core_piece(const struct sessions_core *core, const struct sessions_piece_type *type);
 // The piece state of this type, made from its default the first time.
 void *sessions_core_piece_or_default(struct sessions_core *core, const struct sessions_piece_type *type);
-// Sets the piece state of this type to a copy of *state's bytes (the state is moved in), dropping
-// any it had.
-void sessions_core_set_piece(struct sessions_core *core, const struct sessions_piece_type *type, const void *state);
 
 #endif

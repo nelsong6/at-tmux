@@ -114,8 +114,6 @@ struct sessions_server_state {
     struct sessions_id_list freed;
     // Panes whose resize waits for its timer (server_client_check_pane_resize's pending).
     struct sessions_id_list resize_pending;
-    // The piece that knows a client's caller's pane (client_caller_register); nullptr for none.
-    bool (*caller)(const struct sessions_core *core, uint32_t client, uint32_t *pane);
     uint32_t message_next;
     // The window that started the config (cfg_client), once one has (has_cfg_client).
     uint32_t cfg_client;
@@ -259,8 +257,6 @@ void sessions_client_update_latest(struct sessions_core *core, uint32_t client);
 void sessions_client_after_resize(struct sessions_core *core, uint32_t client);
 // A client's name from its tty or pid (server_client_set_name).
 void sessions_client_set_name(struct sessions_core *core, uint32_t client);
-// The number of attached clients (server_client_how_many).
-uint32_t sessions_client_how_many(const struct sessions_core *core);
 // Whether a client runs inside this server, in one of its panes (server_client_check_nested).
 bool sessions_client_check_nested(const struct sessions_core *core, uint32_t client);
 // The key table a client returns to (server_client_get_key_table): its session's key-table
@@ -274,7 +270,6 @@ void sessions_client_hold_key_table(struct sessions_core *core, uint32_t client,
 void sessions_client_cancel_hold(struct sessions_core *core, uint32_t client);
 // The next client number, a number a move carried, and the next one raised (server_client_*_id).
 uint32_t sessions_client_next_id(const struct sessions_core *core);
-void sessions_client_set_id(struct sessions_core *core, uint32_t client, uint32_t id);
 void sessions_client_set_next_id(struct sessions_core *core, uint32_t id);
 // Opens a client's terminal (server_client_open).
 STATUS enum status sessions_client_open(struct sessions_core *core, uint32_t client, struct error *err);

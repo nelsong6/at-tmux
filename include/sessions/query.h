@@ -1,7 +1,7 @@
 // What the other pieces ask about panes by number (objects.c's object half; its client half is the
-// server's): processes to panes and their owners, a pane's text, its exit, its
-// successor and respawn. The Rust's plain lookups (a session's name, a tab's panes, a pane's place
-// and folder) are the core's maps and the objects' fields here, read where they are needed.
+// server's): processes to panes, a pane's exit and respawn. The Rust's plain lookups (a session's
+// name, a tab's panes, a pane's place and folder) are the core's maps and the objects' fields here,
+// read where they are needed.
 #ifndef SESSIONS_QUERY_H
 #define SESSIONS_QUERY_H
 
@@ -21,12 +21,6 @@ bool sessions_query_pane_input_state(const struct sessions_core *core, uint32_t 
 // pane by pane, tab by tab), or whose terminal is tty (Unix; nullptr for none).
 bool sessions_query_pane_of_process(const struct sessions_core *core, uint32_t pid, const uint32_t *parents,
                                     size_t nparents, const str *tty, uint32_t *pane);
-// process_owner_register: another piece that owns processes the world started.
-void sessions_query_process_owner_register(struct sessions_core *core, sessions_process_owner *f);
-// process_owner: whether one of the pids is a job's or another piece's; the pane it shows over plus
-// one (0 for none) into *over.
-bool sessions_query_process_owner(const struct sessions_core *core, const uint32_t *pids, size_t count,
-                                  uint32_t *over);
 // pane_exit: its program's end once known: the exit code, or (has_signal) the signal's name into
 // signal (its number: no signal names on this build).
 bool sessions_query_pane_exit(const struct sessions_core *core, uint32_t pane, int32_t *code, bool *has_signal,
@@ -34,22 +28,9 @@ bool sessions_query_pane_exit(const struct sessions_core *core, uint32_t pane, i
 // pane_of_pid: the first pane (by number) whose program is the process; with live, only one not yet
 // exited.
 bool sessions_query_pane_of_pid(const struct sessions_core *core, uint32_t pid, bool live, uint32_t *pane);
-// pane_text: its screen's rows, trailing spaces off, up to its last row with anything on it, the last
-// tail bytes at most, appended to out.
-void sessions_query_pane_text(const struct sessions_core *core, uint32_t pane, size_t tail, struct buf *out);
-// option_tab_get, option_pane_get: an object's own option as text, appended to out; false if it has
-// none of its own.
-bool sessions_query_option_tab_get(const struct sessions_core *core, uint32_t tab, str name, struct buf *out);
-bool sessions_query_option_pane_get(const struct sessions_core *core, uint32_t pane, str name, struct buf *out);
-// pane_running: its terminal open, not exited, with a process.
-bool sessions_query_pane_running(const struct sessions_core *core, uint32_t pane);
-// pane_is_exited.
-bool sessions_query_pane_is_exited(const struct sessions_core *core, uint32_t pane);
 // pane_respawn: the pane with these words, what runs there ended (respawn -k), started with its
 // start environment, for a function's call (its sink) or none.
 STATUS enum status sessions_query_pane_respawn(struct sessions_core *core, uint32_t pane, const str *argv,
                                                size_t argc, struct sessions_sink *sink, struct error *err);
-// pane_destroy: a pane whose program has gone removed, as its end would have.
-void sessions_query_pane_destroy(struct sessions_core *core, uint32_t pane);
 
 #endif

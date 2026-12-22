@@ -118,15 +118,6 @@ void sessions_tab_remove_ref(struct sessions_core *core, uint32_t tab, const cha
     }
 }
 
-bool sessions_tab_find_by_id_str(const struct sessions_core *core, str s, uint32_t *tab) {
-    uint32_t id;
-    if (!sessions_parse_id(s, '@', &id) || sessions_core_tab(core, id) == nullptr) {
-        return false;
-    }
-    *tab = id;
-    return true;
-}
-
 void sessions_tab_update_activity(struct sessions_core *core, uint32_t tab) {
     struct sessions_tab *t = sessions_core_tab(core, tab);
     if (t != nullptr) {
@@ -241,11 +232,6 @@ void sessions_tab_resize(struct sessions_core *core, uint32_t tab, uint32_t sx, 
     if (ypixel != -1) {
         t->ypixel = (uint32_t)ypixel;
     }
-}
-
-bool sessions_tab_has_pane(const struct sessions_core *core, uint32_t tab, uint32_t pane) {
-    const struct sessions_tab *t = sessions_core_tab(core, tab);
-    return t != nullptr && sessions_id_list_contains(&t->panes, pane);
 }
 
 void sessions_tab_update_focus(struct sessions_core *core, uint32_t tab) {
@@ -595,31 +581,6 @@ bool sessions_tab_pane_at_index(const struct sessions_core *core, uint32_t tab, 
     }
     *pane = t->panes.items[idx - base];
     return true;
-}
-
-uint32_t sessions_tab_pane_next_by_number(const struct sessions_core *core, uint32_t tab, uint32_t pane, uint32_t n) {
-    const struct sessions_tab *t = sessions_core_tab(core, tab);
-    size_t i;
-    if (t == nullptr || !sessions_id_list_position(&t->panes, pane, &i)) {
-        return pane;
-    }
-    for (uint32_t k = 0; k < n; k++) {
-        i = (i + 1) % t->panes.len;
-    }
-    return t->panes.items[i];
-}
-
-uint32_t sessions_tab_pane_previous_by_number(const struct sessions_core *core, uint32_t tab, uint32_t pane,
-                                              uint32_t n) {
-    const struct sessions_tab *t = sessions_core_tab(core, tab);
-    size_t i;
-    if (t == nullptr || !sessions_id_list_position(&t->panes, pane, &i)) {
-        return pane;
-    }
-    for (uint32_t k = 0; k < n; k++) {
-        i = i == 0 ? t->panes.len - 1 : i - 1;
-    }
-    return t->panes.items[i];
 }
 
 bool sessions_tab_pane_index(const struct sessions_core *core, uint32_t pane, uint32_t *idx) {

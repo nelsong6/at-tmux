@@ -25,10 +25,6 @@ bool sessions_prompt_kind_from_name(str name, enum sessions_prompt_kind *out) {
     return false;
 }
 
-str sessions_prompt_kind_name(enum sessions_prompt_kind kind) {
-    return prompt_kind_names[kind];
-}
-
 // --- History ------------------------------------------------------------------------------------
 
 void sessions_prompt_history_init(struct sessions_prompt_history *h, struct allocator *a) {
@@ -286,14 +282,6 @@ void sessions_prompt_editor_drop(struct sessions_prompt_editor *e) {
 
 void sessions_prompt_editor_text(const struct sessions_prompt_editor *e, struct buf *out) {
     vt_utf8_tocstr(out, e->buffer.items, e->buffer.len);
-}
-
-void sessions_prompt_editor_set_text(struct sessions_prompt_editor *e, str text) {
-    prompt_list_set(&e->buffer, text);
-    e->index = e->buffer.len;
-    for (size_t k = 0; k < SESSIONS_PROMPT_KINDS; k++) {
-        e->hindex[k] = 0;
-    }
 }
 
 void sessions_prompt_editor_cursor_width(const struct sessions_prompt_editor *e, uint32_t *cursor, uint32_t *width) {

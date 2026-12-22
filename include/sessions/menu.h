@@ -190,14 +190,6 @@ bool sessions_menu_open(struct sessions_core *core, const struct sessions_key_pr
                         struct sessions_menu_place x, struct sessions_menu_place y, struct sessions_menu_entry *entries,
                         size_t count);
 
-// A menu's answer as compiled code: the entry picked (has false for none) and its key.
-typedef void sessions_menu_answer(struct sessions_core *core, bool has, size_t entry, platform_key_code key);
-// A centred menu whose answer is compiled code (the move's notice): on_answer gets the entry
-// picked, or none, and its key. The entries' actions are freed, not run. False if the client isn't
-// there or the menu doesn't fit.
-bool sessions_menu_ask(struct sessions_core *core, uint32_t client, str title, struct sessions_menu_entry *entries,
-                       size_t count, sessions_menu_answer *on_answer);
-
 // A built-in menu centred on a client with no command item (the session-set offer): a pick runs
 // its entry's action (taken) for the client, and a menu closed without one calls closed. False if
 // the client isn't there or the menu doesn't fit.

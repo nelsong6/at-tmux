@@ -423,15 +423,6 @@ bool sessions_status_message_ignore_keys(const struct sessions_core *core, uint3
     return st != nullptr && st->has_message && st->message_ignore_keys;
 }
 
-bool sessions_status_message_text(const struct sessions_core *core, uint32_t client, str *out) {
-    const struct sessions_client_status *st = sessions_status_get(core, client);
-    if (st == nullptr || !st->has_message) {
-        return false;
-    }
-    *out = buf_str(&st->message);
-    return true;
-}
-
 // The cell an option's style makes (style_apply with an options tree): the default cell with the
 // style's colours and attributes, a format in it expanded with ft.
 static struct vt_grid_cell status_option_style(const struct sessions_core *core, struct sessions_place place,

@@ -1058,14 +1058,6 @@ void sessions_session_reorder_row(uint32_t *row, size_t n, uint32_t s, enum sess
     row[to] = s;
 }
 
-struct lang_target *sessions_session_target(struct allocator *a, uint32_t s) {
-    struct lang_target *t = lang_new(a, &lang_target_desc);
-    struct lang_session_id *id = lang_new(a, &lang_session_id_desc);
-    id->id = s;
-    lang_target_set_session(t, id);
-    return t;
-}
-
 // What a reorder menu's entry calls with: the session and its place.
 struct session_cmd_reorder_pick {
     uint32_t session;

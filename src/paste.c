@@ -276,20 +276,6 @@ enum status sessions_paste_set(struct sessions_core *core, str data, const str *
     return status_ok;
 }
 
-void sessions_paste_replace(struct sessions_core *core, str name, str data) {
-    struct sessions_paste_buffer *pb = vt_map_find(&core->buffers->buffers, &name);
-    if (pb == nullptr) {
-        return;
-    }
-    struct buf copy;
-    buf_init(&copy, core->a);
-    buf_put(&copy, data);
-    buf_clear(&pb->data);
-    buf_put(&pb->data, buf_str(&copy));
-    buf_drop(&copy);
-    sessions_notify_paste_buffer(core, buf_str(&pb->name), false);
-}
-
 void sessions_paste_upgrade_save(const struct sessions_core *core, struct buf *w) {
     const struct sessions_paste_buffers *pbs = core->buffers;
     struct buf o;

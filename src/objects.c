@@ -31,9 +31,6 @@ void sessions_objects_state_drop(struct allocator *a, struct sessions_objects_st
     vt_map_drop(&st->groups);
     sessions_id_list_drop(a, &st->alerts);
     sessions_jobs_drop(st->jobs);
-    if (st->process_owners_cap != 0) {
-        ALLOC_DROP(a, st->process_owners, st->process_owners_cap);
-    }
     ALLOC_DROP(a, st, 1);
 }
 
@@ -142,39 +139,6 @@ int64_t sessions_opts_pane_number(const struct sessions_core *core, uint32_t pan
 
 str sessions_opts_pane_string(const struct sessions_core *core, uint32_t pane, str name) {
     return sessions_options_get_string(core, (struct sessions_place){.kind = SESSIONS_PLACE_PANE, .id = pane}, name);
-}
-
-void sessions_opts_session_array(const struct sessions_core *core, const uint32_t *session, str name, str **out,
-                                 size_t *count) {
-    *out = nullptr;
-    *count = 0;
-    const struct sessions_option_item *item =
-        sessions_options_get_item(core, opts_session_place(session), name, nullptr);
-    if (item == nullptr || item->value.kind != SESSIONS_VALUE_ARRAY) {
-        return;
-    }
-    const struct vt_map *array = &item->value.array;
-    size_t n = 0;
-    for (size_t i = 0; i < vt_map_count(array); i++) {
-        const struct sessions_option_array_item *ai = vt_map_at(array, i);
-        if (ai->value.kind == SESSIONS_VALUE_STRING) {
-            n++;
-        }
-    }
-    if (n == 0) {
-        return;
-    }
-    str *v = ALLOC(core->a, str, n);
-    size_t j = 0;
-    for (size_t i = 0; i < vt_map_count(array); i++) {
-        const struct sessions_option_array_item *ai = vt_map_at(array, i);
-        if (ai->value.kind == SESSIONS_VALUE_STRING) {
-            v[j] = buf_str(&ai->value.string);
-            j++;
-        }
-    }
-    *out = v;
-    *count = n;
 }
 
 void sessions_opts_set_tab_number(struct sessions_core *core, uint32_t tab, str name, int64_t value) {

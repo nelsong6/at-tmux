@@ -167,15 +167,6 @@ struct vt_screen *sessions_pane_base(struct sessions_pane *p) {
 
 // --- window.c: panes -----------------------------------------------------------------------------
 
-bool sessions_pane_find_by_id_str(const struct sessions_core *core, str s, uint32_t *pane) {
-    uint32_t id;
-    if (!sessions_parse_id(s, '%', &id) || sessions_core_pane(core, id) == nullptr) {
-        return false;
-    }
-    *pane = id;
-    return true;
-}
-
 // style_set_scrollbar_style_from_option: pane-scrollbars-style as the pane reads it.
 void sessions_needs_pane_style_from_options(struct sessions_core *core, uint32_t pane) {
     str text = sessions_opts_pane_string(core, pane, STR("pane-scrollbars-style"));

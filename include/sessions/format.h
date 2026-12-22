@@ -71,7 +71,6 @@ bool sessions_format_value_text(const struct sessions_format_value *v, struct bu
 #define SESSIONS_FORMAT_TREE_NOJOBS 0x4u
 #define SESSIONS_FORMAT_TREE_VERBOSE 0x8u
 #define SESSIONS_FORMAT_TREE_LAST 0x10u
-#define SESSIONS_FORMAT_TREE_JOBEVENT 0x20u
 // Tags: none, or a pane's or tab's (FORMAT_PANE|id, FORMAT_WINDOW|id).
 #define SESSIONS_FORMAT_TAG_NONE 0u
 #define SESSIONS_FORMAT_TAG_PANE 0x80000000u
@@ -166,17 +165,11 @@ void sessions_format_tree_drop(struct sessions_format_tree *ft);
 // from the client, the winlink its current one, the pane its tab's active one.
 void sessions_format_defaults(struct sessions_format_tree *ft, const uint32_t *c, const uint32_t *s,
                               const struct sessions_winlink_ref *wl, const uint32_t *wp);
-// The tree's tab (format_defaults_window).
-void sessions_format_set_tab(struct sessions_format_tree *ft, uint32_t tab);
 // Add a variable's text (format_add), a time in seconds (format_add_tv), or a function giving its
 // text (format_add_cb).
 void sessions_format_add(struct sessions_format_tree *ft, str key, str value);
 void sessions_format_add_time(struct sessions_format_tree *ft, str key, int64_t seconds);
 void sessions_format_add_callback(struct sessions_format_tree *ft, str key, sessions_format_entry_callback *cb);
-// Merge another tree's added text variables (format_merge).
-void sessions_format_merge(struct sessions_format_tree *ft, const struct sessions_format_tree *from);
-// The tree's pane (format_get_pane); false for none.
-bool sessions_format_tree_pane(const struct sessions_format_tree *ft, uint32_t *pane);
 // The context a registered field is given (struct format_place).
 struct sessions_format_context sessions_format_tree_context(const struct sessions_format_tree *ft);
 // Each variable and its value (format_each): the fields with a value, then the tree's own.
@@ -203,9 +196,6 @@ void sessions_format_answer_fields(const struct sessions_format_tree *ft, struct
 bool sessions_format_is_true(str s);
 // The first of end's bytes outside any #{...} and past escapes (format_skip): its offset, or false.
 bool sessions_format_skip(str s, str end, size_t *at);
-// The idx'th single-character alias's variable as a format (#W is #{tab_name}), appended to out,
-// and its letter, 0 for an unused one (format_alias_text); false past the last.
-bool sessions_format_alias_text(uint32_t idx, char *letter, struct buf *out);
 
 // Expand a single format for a target (format_single): a tree with its defaults, the function's
 // client its own (sink nullptr for none); appended to out.

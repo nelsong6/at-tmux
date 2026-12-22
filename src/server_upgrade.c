@@ -55,20 +55,7 @@
 #define UPGR_PANE_MAGIC "tmux-pane"
 // KEY_BINDING_REPEAT, the only flag carried.
 #define UPGR_KEY_REPEAT 0x1u
-// How long every client has to take what is queued for it (UPGRADE_FLUSH_TIMEOUT).
-#define UPGR_FLUSH_MS 5000u
 #define UPGR_NS_PER_MS 1000000
-
-// Control mode's bits (server.h): -C, -CC, no-output, pause-after and wait-exit. Control mode is gone
-// (SES-1020), and their places stay in the record, so an older build's record reads as it was written.
-#define UPGR_CLIENT_CONTROL_GONE (0x2000ull | 0x4000ull | 0x4000000ull | 0x100000000ull | 0x200000000ull)
-// The flags a client's record carries (UPGRADE_CLIENT_FLAGS).
-#define UPGR_CLIENT_FLAGS                                                                                         \
-    (SESSIONS_CLIENT_UTF8 | UPGR_CLIENT_CONTROL_GONE | SESSIONS_CLIENT_READONLY | SESSIONS_CLIENT_IGNORESIZE |     \
-     SESSIONS_CLIENT_FOCUSED | SESSIONS_CLIENT_STATUSOFF | SESSIONS_CLIENT_DEFAULTSOCKET |                         \
-     SESSIONS_CLIENT_STARTSERVER | SESSIONS_CLIENT_NOSTARTSERVER | SESSIONS_CLIENT_NOFORK |                        \
-     SESSIONS_CLIENT_ACTIVEPANE | SESSIONS_CLIENT_NO_DETACH_ON_DESTROY | SESSIONS_CLIENT_LOGIN |                   \
-     SESSIONS_CLIENT_CELLS | SESSIONS_CLIENT_TOOL)
 
 static size_t upgr_plus(size_t a, size_t b) {
     size_t r;

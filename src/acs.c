@@ -60,11 +60,6 @@ static const str acs_heavy[13] = {
     STR(""),       STR("┃"), STR("━"), STR("┏"), STR("┓"), STR("┗"), STR("┛"),
     STR("┳"), STR("┻"), STR("┣"), STR("┫"), STR("╋"), STR("·"),
 };
-// As the C has them: the rounded set's top and bottom tees and cross are the heavy ones.
-static const str acs_rounded[13] = {
-    STR(""),       STR("│"), STR("─"), STR("╭"), STR("╮"), STR("╰"), STR("╯"),
-    STR("┳"), STR("┻"), STR("├"), STR("┤"), STR("╋"), STR("·"),
-};
 
 static struct vt_utf8_data acs_border(const str *set, size_t cell_type) {
     str s = set[cell_type];
@@ -84,10 +79,6 @@ struct vt_utf8_data sessions_acs_double_borders(size_t cell_type) {
 
 struct vt_utf8_data sessions_acs_heavy_borders(size_t cell_type) {
     return acs_border(acs_heavy, cell_type);
-}
-
-struct vt_utf8_data sessions_acs_rounded_borders(size_t cell_type) {
-    return acs_border(acs_rounded, cell_type);
 }
 
 bool sessions_acs_get(uint8_t ch, str *out) {

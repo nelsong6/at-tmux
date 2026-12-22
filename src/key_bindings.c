@@ -375,34 +375,6 @@ void sessions_key_bindings_remove_table(struct sessions_core *core, str table) {
     buf_drop(&name);
 }
 
-void sessions_key_bindings_reset_table(struct sessions_core *core, str table) {
-    struct allocator *a = core->bindings->a;
-    struct sessions_key_table *t = kb_find(core, table);
-    if (t == nullptr) {
-        return;
-    }
-    if (vt_map_count(&t->defaults) == 0) {
-        sessions_key_bindings_remove_table(core, table);
-        return;
-    }
-    struct buf name;
-    buf_init(&name, a);
-    buf_put(&name, table);
-    size_t count = vt_map_count(&t->bindings);
-    platform_key_code *keys = count == 0 ? nullptr : ALLOC(a, platform_key_code, count);
-    for (size_t i = 0; i < count; i++) {
-        const struct sessions_binding *b = vt_map_at(&t->bindings, i);
-        keys[i] = b->key;
-    }
-    for (size_t i = 0; i < count; i++) {
-        sessions_key_bindings_reset(core, buf_str(&name), keys[i]);
-    }
-    if (keys != nullptr) {
-        ALLOC_DROP(a, keys, count);
-    }
-    buf_drop(&name);
-}
-
 void sessions_key_bindings_init(struct sessions_core *core, bool handed_over) {
     struct allocator *a = core->bindings->a;
     const struct sessions_registry *r = core->registry;

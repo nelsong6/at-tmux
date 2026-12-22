@@ -165,9 +165,6 @@ void sessions_key_bindings_remove(struct sessions_core *core, str table, platfor
 void sessions_key_bindings_reset(struct sessions_core *core, str table, platform_key_code key);
 // Removes a table; a client in it goes back to its default table (key_bindings_remove_table).
 void sessions_key_bindings_remove_table(struct sessions_core *core, str table);
-// Every binding of a table back to its default; a table with no defaults goes
-// (key_bindings_reset_table).
-void sessions_key_bindings_reset_table(struct sessions_core *core, str table);
 // Binds the world's built-ins (the registry's default_bindings) and keeps every binding as its
 // table's default (key_bindings_init and key_bindings_init_done). A built-in whose key doesn't
 // read is a fault naming it. handed_over says this server took over from another by a move (the

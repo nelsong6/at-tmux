@@ -318,20 +318,6 @@ static void menu_channel(struct sessions_core *core, struct lang_envelope *e) {
     lang_envelope_free(e);
 }
 
-bool sessions_menu_over(const struct sessions_core *core, uint64_t world, uint32_t *pane) {
-    const struct menu_channels *s = sessions_core_piece(core, &menu_channels_type);
-    if (s == nullptr) {
-        return false;
-    }
-    for (size_t i = s->nchannels; i > 0; i--) {
-        if (s->channels[i - 1].world == world && s->channels[i - 1].over != 0) {
-            *pane = s->channels[i - 1].over - 1;
-            return true;
-        }
-    }
-    return false;
-}
-
 void sessions_menu_channels_register(struct sessions_core *core) {
     sessions_registry_channel(core->registry, (struct sessions_registry_channel){
                                                   .kind = lang_channel_menu,

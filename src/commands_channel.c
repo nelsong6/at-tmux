@@ -83,10 +83,6 @@ const struct sessions_channel *sessions_channel_find(const struct sessions_core 
     return e == nullptr ? nullptr : e->channel;
 }
 
-size_t sessions_channel_count(const struct sessions_core *core) {
-    return vt_map_count(channel_map(core));
-}
-
 static struct sessions_channel *channel_get(const struct sessions_core *core, str name) {
     struct channel_entry *e = vt_map_find(channel_map(core), &name);
     return e == nullptr ? nullptr : e->channel;

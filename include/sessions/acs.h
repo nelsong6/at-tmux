@@ -12,7 +12,6 @@
 // kinds a border cell can be; tty_acs_double_borders and the others).
 struct vt_utf8_data sessions_acs_double_borders(size_t cell_type);
 struct vt_utf8_data sessions_acs_heavy_borders(size_t cell_type);
-struct vt_utf8_data sessions_acs_rounded_borders(size_t cell_type);
 // The UTF-8 a line-drawing key ch draws (tty_acs_get for a UTF-8 client); false when it is none.
 bool sessions_acs_get(uint8_t ch, str *out);
 

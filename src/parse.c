@@ -654,11 +654,6 @@ void sessions_parse_request_to_words(struct allocator *a, const struct lang_requ
     (void)lang_words_print(a, request, out);
 }
 
-str sessions_parse_request_command(const struct lang_request *request) {
-    const char *name = request == nullptr ? nullptr : lang_command_name(request);
-    return name == nullptr ? (str){0} : str_from(name);
-}
-
 void sessions_parse_request_line(struct allocator *a, const struct lang_request *request, struct buf *out) {
     struct lang_strs words = {0};
     sessions_parse_request_to_words(a, request, &words);

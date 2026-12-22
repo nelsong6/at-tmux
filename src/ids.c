@@ -3,18 +3,6 @@
 
 #include <string.h>
 
-void sessions_session_id_put(struct buf *out, uint32_t id) {
-    buf_format(out, "$%u", (unsigned)id);
-}
-
-void sessions_tab_id_put(struct buf *out, uint32_t id) {
-    buf_format(out, "@%u", (unsigned)id);
-}
-
-void sessions_pane_id_put(struct buf *out, uint32_t id) {
-    buf_format(out, "%%%u", (unsigned)id);
-}
-
 uint64_t sessions_source_encode(struct sessions_source s) {
     uint64_t sub = 0;
     switch (s.kind) {

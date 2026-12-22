@@ -66,16 +66,6 @@ void *sessions_core_piece_or_default(struct sessions_core *core, const struct se
     return e->state;
 }
 
-void sessions_core_set_piece(struct sessions_core *core, const struct sessions_piece_type *type, const void *state) {
-    struct sessions_piece_entry *e = pieces_find(core->pieces, type);
-    if (e == nullptr) {
-        e = pieces_add(core->a, core->pieces, type);
-    } else if (type->drop != nullptr) {
-        type->drop(core->a, e->state);
-    }
-    memcpy(e->state, state, type->size);
-}
-
 void *sessions_pieces_get(const struct sessions_pieces *p, const struct sessions_piece_type *type) {
     struct sessions_piece_entry *e = pieces_find(p, type);
     return e == nullptr ? nullptr : e->state;

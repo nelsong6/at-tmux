@@ -1021,41 +1021,6 @@ bool sessions_menu_centred(struct sessions_core *core, uint32_t client, str titl
     return menu_centred_with(core, client, &m, menu_centred_choice, ans, menu_centred_answer_drop);
 }
 
-// sessions_menu_ask's answer: the line picked is the entry's number, as the Rust's ask passes it.
-struct menu_ask_answer {
-    sessions_menu_answer *on_answer;
-};
-
-static void menu_ask_choice(struct sessions_core *core, uint32_t client, void *data, bool picked, uint32_t line,
-                            platform_key_code key) {
-    (void)client;
-    const struct menu_ask_answer *ans = data;
-    ans->on_answer(core, picked, picked ? line : 0, picked ? key : PLATFORM_KEYC_NONE);
-}
-
-static void menu_ask_answer_drop(struct allocator *a, void *data) {
-    struct menu_ask_answer *ans = data;
-    ALLOC_DROP(a, ans, 1);
-}
-
-bool sessions_menu_ask(struct sessions_core *core, uint32_t client, str title, struct sessions_menu_entry *entries,
-                       size_t count, sessions_menu_answer *on_answer) {
-    menu_entries_drop(core->a, entries, count);
-    const struct sessions_client *cl = sessions_core_client(core, client);
-    if (cl == nullptr) {
-        return false;
-    }
-    struct sessions_menu m;
-    sessions_menu_init(&m, core->a, title);
-    for (size_t i = 0; i < count; i++) {
-        platform_key_code key = menu_key_of(entries[i].has_key, entries[i].key);
-        sessions_menu_add(&m, entries[i].label.len == 0 ? nullptr : &entries[i].label, key, nullptr, cl->tty->sx);
-    }
-    struct menu_ask_answer *ans = ALLOC(core->a, struct menu_ask_answer, 1);
-    *ans = (struct menu_ask_answer){.on_answer = on_answer};
-    return menu_centred_with(core, client, &m, menu_ask_choice, ans, menu_ask_answer_drop);
-}
-
 // sessions_menu_show's answer: each line's action, and what a close with no pick calls.
 struct menu_show_answer {
     struct sessions_menu_item *lines;

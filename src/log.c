@@ -17,8 +17,6 @@
 #include <stdarg.h>
 #include <stdlib.h>
 
-// Flight reports (flight.c) are kept this long.
-#define LOG_MESSAGE_DAYS 30
 // The most fields a line takes, the socket included.
 #define LOG_FIELDS 16
 // The longest value a line keeps whole.
@@ -66,58 +64,12 @@ void sessions_log_set_socket(str path) {
     platform_mutex_unlock(&log_lock);
 }
 
-void sessions_log_socket(struct buf *out) {
-    platform_mutex_lock(&log_lock);
-    buf_put(out, buf_str(&log_socket_path));
-    platform_mutex_unlock(&log_lock);
-}
-
 void sessions_log_set_crash_hook(void (*hook)(str why)) {
     platform_mutex_lock(&log_lock);
     if (log_crashed == nullptr) {
         log_crashed = hook;
     }
     platform_mutex_unlock(&log_lock);
-}
-
-bool sessions_log_is_flight_log(str name) {
-    if (!str_starts_with(name, STR("tmux-"))) {
-        return false;
-    }
-    str rest = str_slice(name, 5, name.len - 5);
-    size_t digits = 0;
-    while (digits < rest.len && rest.ptr[digits] >= '0' && rest.ptr[digits] <= '9') {
-        digits++;
-    }
-    str tail = str_slice(rest, digits, rest.len - digits);
-    return digits != 0 && (str_eq(tail, STR(".log")) || str_eq(tail, STR(".log.1")));
-}
-
-void sessions_log_prune_messages(str dir) {
-    int64_t cutoff = platform_unix_ms() / 1000 - (int64_t)LOG_MESSAGE_DAYS * 86400;
-    struct platform_buf_list names;
-    platform_buf_list_init(&names, alloc_heap());
-    struct error err;
-    if (platform_dir_list(dir, &names, &err) == status_ok) {
-        struct buf path;
-        buf_init(&path, alloc_heap());
-        for (size_t i = 0; i < names.len; i++) {
-            str name = buf_str(&names.items[i]);
-            if (!sessions_log_is_flight_log(name)) {
-                continue;
-            }
-            buf_clear(&path);
-            buf_put(&path, dir);
-            buf_put_byte(&path, '/');
-            buf_put(&path, name);
-            int64_t modified = 0;
-            if (platform_file_modified(buf_str(&path), &modified, &err) == status_ok && modified < cutoff) {
-                (void)platform_file_remove(buf_str(&path), &err);
-            }
-        }
-        buf_drop(&path);
-    }
-    platform_buf_list_drop(&names);
 }
 
 void sessions_log_record_value(str value, struct buf *out) {
@@ -271,12 +223,6 @@ static void log_open_file(str name) {
 void sessions_log_open(str name) {
     platform_mutex_lock(&log_lock);
     log_open_file(name);
-    platform_mutex_unlock(&log_lock);
-}
-
-void sessions_log_close(void) {
-    platform_mutex_lock(&log_lock);
-    log_close_file();
     platform_mutex_unlock(&log_lock);
 }
 

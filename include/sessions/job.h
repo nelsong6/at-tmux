@@ -26,15 +26,10 @@ struct sessions_core;
 struct sessions_environment;
 
 #define SESSIONS_JOB_NOWAIT 0x1u
-#define SESSIONS_JOB_KEEPWRITE 0x2u
 #define SESSIONS_JOB_PTY 0x4u
 // A popup's job: its programs are given the world's shell as SHELL.
 #define SESSIONS_JOB_DEFAULTSHELL 0x8u
-#define SESSIONS_JOB_SHOWSTDERR 0x10u
 #define SESSIONS_JOB_HOLDSQUEUE 0x20u
-// The command is a whole command line (pipe-pane's on Windows); it runs in the world's shell as
-// any other.
-#define SESSIONS_JOB_NOSHELL 0x40u
 
 enum sessions_job_state : uint8_t {
     SESSIONS_JOB_RUNNING,
@@ -207,10 +202,5 @@ bool sessions_job_holds_queue(const struct sessions_core *core, str value);
 // job_print_summary: one line per job, each a buf appended to *lines (*count of them, the array
 // from core->a; buf_drop each and the array).
 void sessions_job_summary(const struct sessions_core *core, bool blank, struct buf **lines, size_t *count);
-
-// A job standing in for a process that keeps what it is given, for tests that watch
-// what reaches a job; and what it has been given.
-uint32_t sessions_job_insert_recording(struct sessions_core *core);
-str sessions_job_recorded(const struct sessions_core *core, uint32_t id);
 
 #endif

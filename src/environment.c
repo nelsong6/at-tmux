@@ -236,16 +236,6 @@ void sessions_environment_change(struct sessions_core *core, struct sessions_env
     buf_drop(&owned);
 }
 
-void sessions_environment_change_put(struct sessions_core *core, struct sessions_environment_which which, str var,
-                                     uint32_t flags) {
-    size_t eq = str_find(var, STR("="));
-    if (eq == var.len) {
-        return;
-    }
-    sessions_environment_change(core, which, str_slice(var, 0, eq), SESSIONS_ENVIRONMENT_SET, flags,
-                                str_slice(var, eq + 1, var.len - eq - 1));
-}
-
 struct sessions_environment *sessions_environment_for_session(struct sessions_core *core, const uint32_t *session,
                                                               bool no_term) {
     struct sessions_environment *env = sessions_environment_new(core->a);

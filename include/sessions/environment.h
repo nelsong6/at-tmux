@@ -89,9 +89,6 @@ struct sessions_environment *sessions_environment_get(const struct sessions_core
 // whose assignments are the starting environment. value is read for a set alone.
 void sessions_environment_change(struct sessions_core *core, struct sessions_environment_which which, str name,
                                  enum sessions_environment_change how, uint32_t flags, str value);
-// environ_change of a NAME=VALUE string (a config file's assignment).
-void sessions_environment_change_put(struct sessions_core *core, struct sessions_environment_which which, str var,
-                                     uint32_t flags);
 
 // A program's environment from the world (environ_for_session), from core->a: the global one, then
 // the session's (none: nullptr), then TERM and its kind unless no_term, then IX (where the world

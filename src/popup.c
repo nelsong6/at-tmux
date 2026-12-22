@@ -1164,7 +1164,7 @@ bool sessions_popup_display(struct sessions_core *core, uint32_t client, const s
     uint32_t jx;
     uint32_t jy;
     popup_inner(pd, &jx, &jy);
-    uint32_t flags = SESSIONS_JOB_NOWAIT | SESSIONS_JOB_PTY | SESSIONS_JOB_KEEPWRITE | SESSIONS_JOB_DEFAULTSHELL;
+    uint32_t flags = SESSIONS_JOB_NOWAIT | SESSIONS_JOB_PTY | SESSIONS_JOB_DEFAULTSHELL;
     // A hook's or config file's: its run, of no client, waits for it.
     if (spec->run != nullptr && popup_run_has_no_client(core, *spec->run)) {
         flags |= SESSIONS_JOB_HOLDSQUEUE;
@@ -1600,17 +1600,6 @@ void sessions_popup_program_output(struct sessions_core *core, uint64_t popup, s
     popup_parse(core, pd, bytes);
 }
 
-int32_t sessions_popup_exit_status(int32_t wait_status) {
-    int32_t sig = wait_status & 0x7f;
-    if (sig == 0) {
-        return (wait_status >> 8) & 0xff;
-    }
-    if (sig != 0x7f) {
-        return sig;
-    }
-    return 0;
-}
-
 void sessions_popup_program_ended(struct sessions_core *core, uint64_t popup, int32_t status) {
     struct sessions_popup *pd = popup_find(core, popup);
     if (pd == nullptr) {
@@ -1623,124 +1612,4 @@ void sessions_popup_program_ended(struct sessions_core *core, uint64_t popup, in
     if (close) {
         sessions_client_clear_overlay(core, pd->client);
     }
-}
-
-// --- The editor ---------------------------------------------------------------------------------
-
-// What the editor's popup keeps: its file, and whom to tell.
-struct popup_editor {
-    struct buf path;
-    sessions_popup_edited *done;
-    void *data;
-    sessions_popup_closed_drop *drop;
-};
-
-// A failed editor, or a file empty or unreadable, gives nothing.
-static void popup_editor_closed(struct sessions_core *core, int32_t status, void *data) {
-    struct popup_editor *pe = data;
-    struct buf saved;
-    buf_init(&saved, core->a);
-    struct error err;
-    bool has = status == 0 && platform_file_read(buf_str(&pe->path), &saved, &err) == status_ok && saved.len != 0;
-    (void)platform_file_remove(buf_str(&pe->path), &err);
-    sessions_popup_edited *done = pe->done;
-    pe->done = nullptr;
-    done(core, has, has ? buf_str(&saved) : (str){0}, pe->data);
-    buf_drop(&saved);
-}
-
-static void popup_editor_drop(struct allocator *a, void *data) {
-    struct popup_editor *pe = data;
-    if (pe->drop != nullptr) {
-        pe->drop(a, pe->data);
-    }
-    buf_drop(&pe->path);
-    ALLOC_DROP(a, pe, 1);
-}
-
-// A new file in the temporary folder, tmux.<pid><nn>, made here (create_new): false if none of 100
-// could be.
-static bool popup_editor_file(struct allocator *a, str dir, struct buf *path) {
-    for (uint32_t n = 0; n < 100; n++) {
-        struct buf name;
-        buf_init(&name, a);
-        buf_format(&name, "tmux.%u%02u", platform_process_id(), n);
-        buf_clear(path);
-        platform_path_join(path, dir, buf_str(&name));
-        buf_drop(&name);
-        struct platform_file f;
-        struct error err;
-        if (platform_file_open(buf_str(path), platform_open_new, &f, &err) == status_ok) {
-            platform_file_close(&f);
-            return true;
-        }
-    }
-    return false;
-}
-
-// The editor's file made with text in the temporary folder (dir appended to *dir): false if it
-// can't be.
-static bool popup_editor_prepare(struct allocator *a, str text, struct buf *dir, struct buf *path) {
-    platform_temp_dir(dir);
-    if (!popup_editor_file(a, buf_str(dir), path)) {
-        return false;
-    }
-    struct error err;
-    if (platform_file_write(buf_str(path), text, &err) != status_ok) {
-        (void)platform_file_remove(buf_str(path), &err);
-        return false;
-    }
-    return true;
-}
-
-bool sessions_popup_editor(struct sessions_core *core, uint32_t client, str text, sessions_popup_edited *done,
-                           void *data, sessions_popup_closed_drop *drop) {
-    str editor = sessions_options_get_string(core, (struct sessions_place){SESSIONS_PLACE_SERVER, 0}, STR("editor"));
-    struct popup_editor *pe = ALLOC_ZEROED(core->a, struct popup_editor, 1);
-    buf_init(&pe->path, core->a);
-    pe->done = done;
-    pe->data = data;
-    pe->drop = drop;
-    struct buf dir;
-    buf_init(&dir, core->a);
-    if (editor.len == 0 || !popup_editor_prepare(core->a, text, &dir, &pe->path)) {
-        buf_drop(&dir);
-        popup_editor_drop(core->a, pe);
-        return false;
-    }
-
-    uint32_t tsx;
-    uint32_t tsy;
-    popup_client_size(core, client, &tsx, &tsy);
-    uint32_t sx = tsx * 9 / 10;
-    uint32_t sy = tsy * 9 / 10;
-    struct sessions_popup_spec spec = {
-        .flags = SESSIONS_POPUP_INTERNAL | SESSIONS_POPUP_CLOSEEXIT,
-        .lines = VT_BOX_LINES_DEFAULT,
-        .px = tsx / 2 - sx / 2,
-        .py = tsy / 2 - sy / 2,
-        .sx = sx,
-        .sy = sy,
-    };
-    // The editor runs in the world's shell, as `<editor> <file>`.
-    struct buf line;
-    buf_init(&line, core->a);
-    buf_format(&line, "%.*s %.*s", (int)editor.len, editor.ptr, (int)pe->path.len, pe->path.ptr);
-    str shell = buf_str(&line);
-    str cwd = buf_str(&dir);
-    struct sessions_popup_run run = {.shell = &shell, .cwd = &cwd};
-    struct buf path;
-    buf_init(&path, core->a);
-    buf_put(&path, buf_str(&pe->path));
-    struct sessions_popup_callback cb = {.closed = popup_editor_closed, .drop = popup_editor_drop, .data = pe};
-    uint64_t id;
-    bool ok = sessions_popup_display(core, client, &spec, &run, &cb, &id);
-    if (!ok) {
-        struct error err;
-        (void)platform_file_remove(buf_str(&path), &err);
-    }
-    buf_drop(&line);
-    buf_drop(&path);
-    buf_drop(&dir);
-    return ok;
 }

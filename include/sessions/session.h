@@ -81,8 +81,6 @@ void sessions_session_free(struct sessions_core *core, struct sessions_session *
 bool sessions_session_alive(const struct sessions_core *core, uint32_t session);
 // By name; false for none.
 bool sessions_session_find(const struct sessions_core *core, str name, uint32_t *session);
-// `$N`.
-bool sessions_session_find_by_id_str(const struct sessions_core *core, str s, uint32_t *session);
 // The sessions in name order, as tmux's sessions tree walks them (new, from core->a).
 struct sessions_id_list sessions_session_by_name(const struct sessions_core *core);
 // A session with no tabs yet. With no name (nullptr) it is named by its number (`<prefix>-N` or
@@ -99,9 +97,6 @@ bool sessions_session_check_name(str name, struct buf *out);
 void sessions_session_lock_timer(struct sessions_core *core, uint32_t session);
 // Now, or from when has_from, and lock-after-time from then while attached.
 void sessions_session_update_activity(struct sessions_core *core, uint32_t session, bool has_from, int64_t from);
-// The session the sessions row shows as a client's: its own, or for a hidden one the first visible
-// session in its group. session nullptr is none; false for none.
-bool sessions_session_shown(const struct sessions_core *core, const uint32_t *session, uint32_t *out);
 // The next and previous session in the sort's order, passing over hidden ones.
 bool sessions_session_next_session(const struct sessions_core *core, uint32_t session,
                                    const struct sessions_sort_criteria *crit, uint32_t *out);
@@ -132,9 +127,6 @@ bool sessions_session_group_find(const struct sessions_core *core, str name);
 void sessions_session_group_new(struct sessions_core *core, str name);
 // A session joins a group, unless it is in one.
 void sessions_session_group_add(struct sessions_core *core, str group, uint32_t session);
-uint32_t sessions_session_group_count(const struct sessions_core *core, str group);
-// Clients attached to its sessions.
-uint32_t sessions_session_group_attached_count(const struct sessions_core *core, str group);
 // A session takes its group's tabs; the group's other sessions take this one's.
 void sessions_session_group_synchronize_to(struct sessions_core *core, uint32_t session);
 void sessions_session_group_synchronize_from(struct sessions_core *core, uint32_t target);
@@ -152,19 +144,13 @@ bool sessions_winlink_find_by_tab(const struct sessions_session *s, uint32_t tab
 // The index winlink_add would take: a free idx, or for a negative one the first free from
 // -idx-1. False when it is taken (or nothing is free).
 bool sessions_winlink_free_index(const struct sessions_session *s, int32_t idx, uint32_t *out);
-uint32_t sessions_winlink_count(const struct sessions_session *s);
 // The tab linked into the session at idx (see free_index); false if the index can't be had.
 bool sessions_winlink_add(struct sessions_core *core, uint32_t session, int32_t idx, uint32_t tab, uint32_t *out);
-// An existing winlink shows another tab.
-void sessions_winlink_set_tab(struct sessions_core *core, uint32_t session, uint32_t idx, uint32_t tab);
 // Out of its session, its tab's reference with it.
 void sessions_winlink_remove(struct sessions_core *core, uint32_t session, uint32_t idx);
 // The next and previous index in the session; false for none.
 bool sessions_winlink_next_index_of(const struct sessions_session *s, uint32_t idx, uint32_t *out);
 bool sessions_winlink_previous_index_of(const struct sessions_session *s, uint32_t idx, uint32_t *out);
-// n on (or back), wrapping.
-uint32_t sessions_winlink_next_by_number(const struct sessions_session *s, uint32_t idx, uint32_t n);
-uint32_t sessions_winlink_previous_by_number(const struct sessions_session *s, uint32_t idx, uint32_t n);
 // To the front of the session's last stack, and out of it.
 void sessions_winlink_stack_push(struct sessions_core *core, uint32_t session, uint32_t idx);
 void sessions_winlink_stack_remove(struct sessions_core *core, uint32_t session, uint32_t idx);

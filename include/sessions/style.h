@@ -93,8 +93,6 @@ STATUS enum status sessions_style_parse(struct sessions_style *sy, const struct 
                                         struct error *err);
 // Whether a style's text parses over the default cell.
 bool sessions_style_parses(str in);
-// The style as text, default for none of it, appended to out (style_tostring).
-void sessions_style_tostring(const struct sessions_style *sy, struct buf *out);
 // Puts an option's style on a cell: its colours where not the default, its attributes added
 // (style_add, the option already read; nullptr takes the default style).
 void sessions_style_add(struct vt_grid_cell *gc, const struct sessions_style *sy);

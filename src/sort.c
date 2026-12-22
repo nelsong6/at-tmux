@@ -16,20 +16,6 @@ struct sessions_sort_criteria sessions_sort_criteria(enum sessions_sort_order or
     return (struct sessions_sort_criteria){.order = order, .reversed = reversed};
 }
 
-void sessions_sort_next_order(struct sessions_sort_criteria *crit) {
-    if (crit->norder_seq == 0) {
-        return;
-    }
-    size_t i = 0;
-    for (size_t k = 0; k < crit->norder_seq; k++) {
-        if (crit->order_seq[k] == crit->order) {
-            i = k + 1 >= crit->norder_seq ? 0 : k + 1;
-            break;
-        }
-    }
-    crit->order = crit->order_seq[i];
-}
-
 static bool sort_equal_nocase(str a, const char *b) {
     str bs = str_from(b);
     if (a.len != bs.len) {
@@ -70,32 +56,6 @@ enum sessions_sort_order sessions_sort_order_from_string(const str *order) {
         return SESSIONS_SORT_SIZE;
     }
     return SESSIONS_SORT_END;
-}
-
-bool sessions_sort_order_to_string(enum sessions_sort_order order, str *out) {
-    switch (order) {
-    case SESSIONS_SORT_ACTIVITY:
-        *out = STR("activity");
-        return true;
-    case SESSIONS_SORT_CREATION:
-        *out = STR("creation");
-        return true;
-    case SESSIONS_SORT_INDEX:
-        *out = STR("index");
-        return true;
-    case SESSIONS_SORT_NAME:
-        *out = STR("name");
-        return true;
-    case SESSIONS_SORT_ORDER:
-        *out = STR("order");
-        return true;
-    case SESSIONS_SORT_SIZE:
-        *out = STR("size");
-        return true;
-    case SESSIONS_SORT_END:
-        return false;
-    }
-    return false;
 }
 
 // Swaps items i and j of size bytes each.
@@ -246,47 +206,10 @@ static int sort_pane_cmp(const void *a, const void *b, void *context) {
     return r != 0 ? r : sort_bytes_cmp(sort_pane_title(pa), sort_pane_title(pb));
 }
 
-// A session's tabs' panes, in index order, onto l.
-static void sort_session_panes(const struct sessions_core *core, uint32_t session, struct sessions_id_list *l) {
-    const struct sessions_session *s = sessions_core_session(core, session);
-    if (s == nullptr) {
-        return;
-    }
-    for (size_t i = 0; i < vt_map_count(&s->tabs); i++) {
-        const struct sessions_winlink *wl = vt_map_at(&s->tabs, i);
-        const struct sessions_tab *w = sessions_core_tab(core, wl->tab);
-        if (w == nullptr) {
-            continue;
-        }
-        for (size_t k = 0; k < w->panes.len; k++) {
-            sessions_id_list_push(core->a, l, w->panes.items[k]);
-        }
-    }
-}
-
 static void sort_panes_list(const struct sessions_core *core, struct sessions_id_list *l,
                             const struct sessions_sort_criteria *crit) {
     struct sort_context ctx = {.core = core, .crit = crit};
     sessions_sort_by(l->items, l->len, sizeof *l->items, crit, sort_pane_cmp, &ctx);
-}
-
-struct sessions_id_list sessions_sort_panes(const struct sessions_core *core, const struct sessions_sort_criteria *crit) {
-    struct sessions_id_list l = {0};
-    struct sessions_id_list sessions = sessions_session_by_name(core);
-    for (size_t i = 0; i < sessions.len; i++) {
-        sort_session_panes(core, sessions.items[i], &l);
-    }
-    sessions_id_list_drop(core->a, &sessions);
-    sort_panes_list(core, &l, crit);
-    return l;
-}
-
-struct sessions_id_list sessions_sort_panes_session(const struct sessions_core *core, uint32_t session,
-                                                    const struct sessions_sort_criteria *crit) {
-    struct sessions_id_list l = {0};
-    sort_session_panes(core, session, &l);
-    sort_panes_list(core, &l, crit);
-    return l;
 }
 
 struct sessions_id_list sessions_sort_panes_tab(const struct sessions_core *core, uint32_t tab,
@@ -342,14 +265,6 @@ static int sort_winlink_cmp(const void *a, const void *b, void *context) {
     const struct sort_context *ctx = context;
     return sort_winlink_cmp_refs(ctx->core, ctx->crit, *(const struct sessions_winlink_ref *)a,
                                  *(const struct sessions_winlink_ref *)b);
-}
-
-bool sessions_sort_would_tree_swap(const struct sessions_core *core, const struct sessions_sort_criteria *crit,
-                                   struct sessions_winlink_ref a, struct sessions_winlink_ref b) {
-    if (crit->order == SESSIONS_SORT_INDEX) {
-        return false;
-    }
-    return sort_winlink_cmp_refs(core, crit, a, b) != 0;
 }
 
 // A growing array of winlink refs.

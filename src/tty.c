@@ -71,10 +71,6 @@ void sessions_tty_timer_del(struct sessions_core *core, uint32_t client, uint8_t
     platform_reactor_cancel_timer(core->reactor, tty_timer_id(client, kind));
 }
 
-bool sessions_tty_timer_pending(const struct sessions_core *core, uint32_t client, uint8_t kind) {
-    return platform_reactor_timer_pending(core->reactor, tty_timer_id(client, kind));
-}
-
 // --- What the rest of the module asks of the model ------------------------------------------------
 
 bool sessions_tty_use_margin(const struct sessions_tty *tty) {
