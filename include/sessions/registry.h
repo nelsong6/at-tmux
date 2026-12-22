@@ -22,15 +22,6 @@ struct sessions_sink;
 // A piece's part of the move (restore.h, which includes this file): the registry holds pointers.
 struct sessions_handover_part;
 
-// A tap on what a client is sent (interfaces.md 3.5).
-struct sessions_draw_tap {
-    bool (*wanted)(const struct sessions_core *core, uint32_t client);
-    void (*sent)(struct sessions_core *core, uint32_t client, str bytes);
-    // What a window's draw backend sent it (sessions_draw_sent_window): a record, borrowed.
-    void (*sent_window)(struct sessions_core *core, uint32_t client, const struct lang_to_window *m);
-    void (*discarded)(struct sessions_core *core, uint32_t client, size_t count);
-};
-
 // How a server ended, as its flight record says (the C's flight_how).
 enum sessions_ending_how {
     SESSIONS_ENDING_UNKNOWN,
@@ -228,9 +219,6 @@ struct sessions_registry {
     SESSIONS_REGISTRY_LIST(sessions_registry_pane_message *) pane_messages;
     // The dialect the terminal model speaks to the window (the window link's at-protocol).
     const struct sessions_terminal_dialect *dialect;
-    // Who hears what is sent to or dropped for a client (flight's output recording); the tty and
-    // the window link ask wanted before copying anything.
-    SESSIONS_REGISTRY_LIST(struct sessions_draw_tap) draw_taps;
     // How the last server of this world ended, for the session set's offer (flight's record).
     bool has_flight;
     struct sessions_flight_query flight;

@@ -124,8 +124,7 @@ enum sessions_term_code : uint16_t {
 
 // A client's drawing other than escape codes (struct draw_backend): each call is draw.h's, given
 // the backend's own data. The text a call is given is a view for the call. The backend sends what
-// it makes itself, as records to its window in process (ORD-565), and tells the taps
-// (sessions_draw_sent_window).
+// it makes itself, as records to its window in process (ORD-565).
 struct sessions_draw_backend_ops {
     const char *name;
     void (*start)(void *data, struct sessions_draw_terminal *dt);
@@ -195,8 +194,5 @@ struct sessions_terminal_dialect {
 // A picture gone, told to each terminal that may hold it by the registry's dialect
 // (draw_dialect_drop); nothing with no dialect.
 void sessions_draw_dialect_drop(struct sessions_core *core, uint32_t picture);
-
-// What a backend sent its window, told to the registry's taps (m borrowed).
-void sessions_draw_sent_window(struct sessions_core *core, uint32_t client, const struct lang_to_window *m);
 
 #endif

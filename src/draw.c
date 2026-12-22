@@ -15,12 +15,3 @@ void sessions_draw_dialect_drop(struct sessions_core *core, uint32_t picture) {
         d->drop(core, picture);
     }
 }
-
-void sessions_draw_sent_window(struct sessions_core *core, uint32_t client, const struct lang_to_window *m) {
-    const struct sessions_registry *r = core->registry;
-    for (size_t i = 0; i < r->draw_taps.len; i++) {
-        if (r->draw_taps.items[i].sent_window != nullptr) {
-            r->draw_taps.items[i].sent_window(core, client, m);
-        }
-    }
-}

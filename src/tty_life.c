@@ -111,15 +111,6 @@ void sessions_tty_free(struct sessions_core *core, uint32_t client) {
     }
 }
 
-static void tty_life_taps_discarded(struct sessions_core *core, uint32_t client, size_t n) {
-    const struct sessions_registry *r = core->registry;
-    for (size_t i = 0; i < r->draw_taps.len; i++) {
-        if (r->draw_taps.items[i].discarded != nullptr) {
-            r->draw_taps.items[i].discarded(core, client, n);
-        }
-    }
-}
-
 // The clients as they are now: a callback may change the map. Freed by the caller from core->a.
 static uint32_t *tty_life_client_ids(const struct sessions_core *core, size_t *n) {
     *n = core->clients.len;
@@ -144,7 +135,6 @@ static void tty_life_block_timer(struct sessions_core *core, uint32_t client) {
     sessions_log_debug("%.*s: %zu discarded", (int)c->name.len, c->name.ptr, discarded);
     c->flags |= SESSIONS_CLIENT_ALLREDRAWFLAGS;
     size_t stop = 1 + ((size_t)c->tty->sx * c->tty->sy / 8);
-    tty_life_taps_discarded(core, client, discarded);
     struct sessions_tty *t = tty_life_of(core, client);
     if (t == nullptr) {
         return;
