@@ -26,6 +26,7 @@ static struct {
     struct platform_mutex mu;
     bool away;
     int stores; // saves it was given
+    int asks;   // how often it was asked for one
     struct buf kept[4];
     char app[4][32];
     uint64_t start[4], sequence[4];
@@ -66,6 +67,7 @@ STATUS static enum status store_get(void *ctx, str pc, str app, struct allocator
                                     struct error *err) {
     (void)ctx, (void)pc;
     platform_mutex_lock(&home.mu);
+    home.asks++;
     enum status st = status_ok;
     if (home.away) {
         error_set(err, "can't reach home: the network is off");
@@ -89,6 +91,13 @@ static void home_away(bool away) {
 static int home_stores(void) {
     platform_mutex_lock(&home.mu);
     int n = home.stores;
+    platform_mutex_unlock(&home.mu);
+    return n;
+}
+
+static int home_asks(void) {
+    platform_mutex_lock(&home.mu);
+    int n = home.asks;
     platform_mutex_unlock(&home.mu);
     return n;
 }
@@ -236,14 +245,14 @@ TEST(with_home_out_of_reach_the_server_opens_at_once_and_its_old_tabs_come_back_
     struct buf dir;
     buf_init(&dir, a);
     a_dir("away-set", &dir);
-    const uint64_t from = platform_timer_ms();
+    const int asks = home_asks();
     struct sessions_core *core = world();
     sessions_options_set_string(core, (struct sessions_place){SESSIONS_PLACE_GLOBAL_SESSION, 0},
                                 STR("@session-set-dir"), false, buf_str(&dir));
     struct buf closed;
     buf_init(&closed, a);
     sessions_restore_set_closed_text(core, &closed); // the set's save opened: none here
-    CHECK_LT(platform_timer_ms() - from, (uint64_t)1'000); // nothing waited for home
+    CHECK_EQ(home_asks(), asks); // nothing waited for home; not by the clock, as a busy drive is slow
     CHECK_STR_EQ(buf_str(&closed), STR(""));
     CHECK(!sessions_restore_set_restoring(core));
     CHECK(save_backup_begin(&config, &err) == status_ok);
