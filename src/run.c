@@ -686,29 +686,6 @@ static void run_call(struct sessions_core *core, struct run *run, const struct s
     call->call(core, &press, call->call_data);
 }
 
-// Whether a person's command waits for a restore running in its session (the outlet's restore_hold): the run waits
-// then, its step not taken. A hold that can't be is the call's failure, *failed.
-static bool run_held(struct sessions_core *core, struct run *run, const struct run_step *step, struct error *why,
-                     bool *failed) {
-    *failed = false;
-    struct sessions_runs *runs = core->runs;
-    if (step->fn != nullptr || step->action.kind != SESSIONS_ACTION_FUNCTION || !run->origin.command ||
-        !run->origin.has_client || !runs->has_outlet || runs->outlet.restore_hold == nullptr) {
-        return false;
-    }
-    const struct sessions_command_entry *entry = sessions_registry_function(core->registry, step->action.function);
-    if (entry == nullptr || (entry->flags & SESSIONS_COMMAND_WAITS_RESTORE) == 0) {
-        return false;
-    }
-    bool wait = false;
-    if (runs->outlet.restore_hold(core, step->action.request, run->sink.run, run->origin.client, &wait, why) !=
-        status_ok) {
-        *failed = true;
-        return false;
-    }
-    return wait;
-}
-
 // Goes on with a run: each step in its turn until one waits or none is left, then it is done.
 static uint32_t run_go(struct sessions_core *core, struct run *run) {
     struct sessions_runs *runs = core->runs;
@@ -717,24 +694,13 @@ static uint32_t run_go(struct sessions_core *core, struct run *run) {
     run->state = RUN_RUNNING;
     uint32_t steps = 0;
     while (run->at < run->len) {
-        struct error why;
-        bool failed;
-        if (run_held(core, run, &run->steps[run->at], &why, &failed)) {
-            run->state = RUN_WAITING;
-            runs->running = outer;
-            return steps;
-        }
         // Taken out of its place: a call may add steps after it.
         struct run_step step = run->steps[run->at];
         run->steps[run->at] = (struct run_step){.action = sessions_action_sequence()};
         run->at++;
         steps++;
         enum sessions_cmd_result r = SESSIONS_CMD_NORMAL;
-        if (failed) {
-            run->entry = sessions_registry_function(core->registry, step.action.function);
-            sessions_sink_fail(&run->sink, error_text(&why));
-            r = SESSIONS_CMD_ERROR;
-        } else if (step.fn != nullptr) {
+        if (step.fn != nullptr) {
             // The core's own step is for the run's own client.
             run->sink.has_client = run->origin.has_client;
             run->sink.client = run->origin.client;

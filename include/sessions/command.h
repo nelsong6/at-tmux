@@ -58,17 +58,10 @@ struct sessions_command_entry {
 };
 
 // A command's flags (cmd_entry's CMD_*), the C's values.
-// Starts the server if none runs (CMD_STARTSERVER).
-#define SESSIONS_COMMAND_START_SERVER 0x1u
 // A command runs nothing but reads (CMD_READONLY): a read-only client may run it.
 #define SESSIONS_COMMAND_READ_ONLY 0x2u
 // Runs the after- hook (CMD_AFTERHOOK).
 #define SESSIONS_COMMAND_AFTER_HOOK 0x4u
-#define SESSIONS_COMMAND_CLIENT_CFLAG 0x8u
-#define SESSIONS_COMMAND_CLIENT_TFLAG 0x10u
-#define SESSIONS_COMMAND_CLIENT_CANFAIL 0x20u
-// Waits while a restore runs in its session (CMD_WAITS_RESTORE).
-#define SESSIONS_COMMAND_WAITS_RESTORE 0x40u
 
 // What a target resolved to (struct cmd_find_state): each level by number, with its has_ flag.
 // tab_index is the winlink's (the session's index of tab); idx is the index a target asked for,
@@ -209,8 +202,7 @@ typedef void sessions_run_data_drop(struct allocator *a, void *data);
 
 // Calls actions (taken) in order with origin (taken), now: each function with its typed arguments and the run's sink,
 // each call with who it is for. One that waits (SESSIONS_CMD_WAIT) holds the rest, which go on once it is woken
-// (sessions_run_continue): the run is the one small record the core's loop keeps for it. A person's command waiting
-// for a restore is held so too (the outlet's restore_hold).
+// (sessions_run_continue): the run is the one small record the core's loop keeps for it.
 void sessions_run(struct sessions_core *core, struct sessions_origin *origin, struct sessions_actions *actions);
 // The same on the loop's next pass (what a hook or a change's notice runs, after what runs now).
 void sessions_run_later(struct sessions_core *core, struct sessions_origin *origin, struct sessions_actions *actions);
@@ -252,10 +244,6 @@ struct sessions_run_outlet {
     void (*config_cause)(struct sessions_core *core, str cause);
     // The log's "command failed" line: the function's noun and verb (nullptr for none) and its message.
     void (*failed)(struct sessions_core *core, const str *command, str message);
-    // Whether a person's command waits for a restore running in its session (session_set_hold): *wait, with the run
-    // that waits recorded to be woken; failing says why it can't.
-    enum status (*restore_hold)(struct sessions_core *core, const struct lang_request *request, uint64_t run,
-                                uint32_t client, bool *wait, struct error *err);
     // A function ran: the state saved may have changed.
     void (*changed)(struct sessions_core *core);
 };

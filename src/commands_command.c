@@ -201,7 +201,7 @@ const struct sessions_command_entry sessions_cmd_command_list = {
     .alias = "lscm",
     .usage = "[-F format] [command]",
     .target = SESSIONS_TARGET_NONE,
-    .flags = SESSIONS_COMMAND_START_SERVER | SESSIONS_COMMAND_AFTER_HOOK,
+    .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = command_cmd_list,
 };
 

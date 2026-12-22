@@ -1299,7 +1299,7 @@ const struct sessions_command_entry sessions_cmd_pane_send_keys = {
     .alias = "send",
     .usage = "[-FHKlMRX] [-c target-client] [-N repeat-count] [-t target-pane] [key ...]",
     .target = SESSIONS_TARGET_PANE,
-    .flags = SESSIONS_COMMAND_AFTER_HOOK | SESSIONS_COMMAND_CLIENT_CFLAG | SESSIONS_COMMAND_CLIENT_CANFAIL,
+    .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = pane_io_send_keys,
 };
 
@@ -1344,7 +1344,7 @@ const struct sessions_command_entry sessions_cmd_pane_display = {
     .alias = "displayp",
     .usage = "[-bN] [-d duration] [-t target-client] [template]",
     .target = SESSIONS_TARGET_CLIENT,
-    .flags = SESSIONS_COMMAND_AFTER_HOOK | SESSIONS_COMMAND_CLIENT_TFLAG,
+    .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = pane_io_display,
 };
 

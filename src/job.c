@@ -226,26 +226,10 @@ static bool job_floating_start(struct sessions_core *core, uint32_t id, const st
 bool sessions_job_run(struct sessions_core *core, const struct sessions_job_run *r,
                       const struct sessions_job_callbacks *cb, uint32_t *id_out) {
     struct allocator *a = core->a;
-    struct sessions_jobs *j = core->objects->jobs;
     // TERM isn't set while the startup config is read.
     struct sessions_environment *env = sessions_environment_for_session(core, r->session, !core->config_finished);
     if (r->environment != nullptr) {
         sessions_environment_copy_into(r->environment, env);
-    }
-    uint32_t queue_id = 0;
-    if ((r->flags & SESSIONS_JOB_HOLDSQUEUE) != 0) {
-        j->last_queue_id++;
-        if (j->last_queue_id == 0) {
-            j->last_queue_id = 1;
-        }
-        queue_id = j->last_queue_id;
-        struct buf v;
-        buf_init(&v, a);
-        buf_format(&v, "%u-%u", platform_process_id(), queue_id);
-        sessions_environment_set(env, STR("IX_QUEUE_JOB"), 0, buf_str(&v));
-        buf_drop(&v);
-    } else {
-        sessions_environment_unset(env, STR("IX_QUEUE_JOB"));
     }
 
     struct buf text;
@@ -314,7 +298,6 @@ bool sessions_job_run(struct sessions_core *core, const struct sessions_job_run 
     }
 
     struct sessions_job *job = job_insert(core, id, r->flags, cb);
-    job->queue_id = queue_id;
     buf_put(&job->cmd, buf_str(&text));
     buf_drop(&text);
     job->has_floating = true;
@@ -630,71 +613,6 @@ bool sessions_job_still_running(const struct sessions_core *core) {
         const struct sessions_jobs_entry *e = vt_map_at(&j->jobs, i);
         if (((e->job->flags & SESSIONS_JOB_NOWAIT) == 0 || e->job->has_floating) &&
             e->job->state == SESSIONS_JOB_RUNNING) {
-            return true;
-        }
-    }
-    return false;
-}
-
-// A decimal number with spaces around it (Rust's trim then parse); false for anything else or
-// one past max.
-static bool job_parse_number(str s, bool sign, uint64_t max, bool *negative, uint64_t *out) {
-    size_t start = 0;
-    size_t end = s.len;
-    while (start < end && (s.ptr[start] == ' ' || s.ptr[start] == '\t' || s.ptr[start] == '\n' ||
-                           s.ptr[start] == '\r')) {
-        start++;
-    }
-    while (end > start &&
-           (s.ptr[end - 1] == ' ' || s.ptr[end - 1] == '\t' || s.ptr[end - 1] == '\n' || s.ptr[end - 1] == '\r')) {
-        end--;
-    }
-    *negative = false;
-    if (start < end && (s.ptr[start] == '+' || (sign && s.ptr[start] == '-'))) {
-        *negative = s.ptr[start] == '-';
-        start++;
-    }
-    if (start == end) {
-        return false;
-    }
-    uint64_t v = 0;
-    for (size_t i = start; i < end; i++) {
-        char c = s.ptr[i];
-        if (c < '0' || c > '9') {
-            return false;
-        }
-        uint64_t d = (uint64_t)(c - '0');
-        if (v > (max - d) / 10) {
-            return false;
-        }
-        v = v * 10 + d;
-    }
-    *out = v;
-    return true;
-}
-
-bool sessions_job_holds_queue(const struct sessions_core *core, str value) {
-    size_t dash = str_find(value, STR("-"));
-    if (dash == value.len) {
-        return false;
-    }
-    bool negative;
-    uint64_t pid;
-    uint64_t id;
-    if (!job_parse_number(str_slice(value, 0, dash), true, INT64_MAX, &negative, &pid)) {
-        return false;
-    }
-    bool id_negative;
-    if (!job_parse_number(str_slice(value, dash + 1, value.len), false, UINT32_MAX, &id_negative, &id)) {
-        return false;
-    }
-    if (negative || pid != platform_process_id() || id == 0) {
-        return false;
-    }
-    const struct sessions_jobs *j = core->objects->jobs;
-    for (size_t i = 0; i < vt_map_count(&j->jobs); i++) {
-        const struct sessions_jobs_entry *e = vt_map_at(&j->jobs, i);
-        if (e->job->queue_id == id) {
             return true;
         }
     }

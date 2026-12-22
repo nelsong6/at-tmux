@@ -470,6 +470,6 @@ const struct sessions_command_entry sessions_cmd_key_list = {
     .alias = "lsk",
     .usage = "[-1aN] [-P prefix-string] [-T key-table] [key]",
     .target = SESSIONS_TARGET_NONE,
-    .flags = SESSIONS_COMMAND_START_SERVER | SESSIONS_COMMAND_AFTER_HOOK,
+    .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = key_cmd_list,
 };

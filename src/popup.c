@@ -1148,12 +1148,6 @@ static struct sessions_job_callbacks popup_job_callbacks(struct sessions_core *c
     };
 }
 
-// The run is for no client (a hook's or config file's).
-static bool popup_run_has_no_client(struct sessions_core *core, uint64_t run) {
-    const struct sessions_sink *sink = sessions_run_sink(core, run);
-    return sink != nullptr && !sink->has_client;
-}
-
 bool sessions_popup_display(struct sessions_core *core, uint32_t client, const struct sessions_popup_spec *spec,
                             const struct sessions_popup_run *run, const struct sessions_popup_callback *cb,
                             uint64_t *id) {
@@ -1165,10 +1159,6 @@ bool sessions_popup_display(struct sessions_core *core, uint32_t client, const s
     uint32_t jy;
     popup_inner(pd, &jx, &jy);
     uint32_t flags = SESSIONS_JOB_NOWAIT | SESSIONS_JOB_PTY | SESSIONS_JOB_DEFAULTSHELL;
-    // A hook's or config file's: its run, of no client, waits for it.
-    if (spec->run != nullptr && popup_run_has_no_client(core, *spec->run)) {
-        flags |= SESSIONS_JOB_HOLDSQUEUE;
-    }
     struct sessions_job_run r = {
         .cmd = run->shell,
         .argv = run->argv,

@@ -2767,9 +2767,6 @@ static void set_job_free(struct allocator *a, struct sessions_set_job *job) {
     if (job->snaps != nullptr) {
         ALLOC_DROP(a, job->snaps, job->nsnaps);
     }
-    if (job->held != nullptr) {
-        ALLOC_DROP(a, job->held, job->held_cap);
-    }
     buf_drop(&job->fresh);
     ALLOC_DROP(a, job, 1);
 }
@@ -3074,9 +3071,6 @@ static void set_job_end(struct sessions_core *core, bool done) {
         }
         sessions_run_continue(core, job->run);
     }
-    for (size_t i = 0; i < job->held_len; i++) {
-        sessions_run_continue(core, job->held[i]);
-    }
     buf_drop(&result);
     set_job_free(a, job);
     st->written = false;
@@ -3331,151 +3325,6 @@ static void set_restore_tell(struct sessions_core *core) {
     }
     bool on = st->job == nullptr;
     sessions_channel_latch(core, STR(SESSIONS_SET_RESTORED_CHANNEL), on);
-}
-
-// The session a target names, into name; false for none.
-static bool set_target_session(const struct sessions_core *core, const struct lang_target *t, struct buf *name) {
-    if (t == nullptr) {
-        return false;
-    }
-    const struct sessions_session *s = nullptr;
-    switch (t->target_case) {
-    case lang_target_is_session_named:
-        buf_put(name, *lang_target_get_session_named(t));
-        return true;
-    case lang_target_is_tab_in: {
-        const struct lang_tab_in *ti = lang_target_get_tab_in(t);
-        switch (ti->session_case) {
-        case lang_tab_in_is_session_name:
-            buf_put(name, *lang_tab_in_get_session_name(ti));
-            return true;
-        case lang_tab_in_is_session_id:
-            s = sessions_core_session(core, lang_tab_in_get_session_id(ti)->id);
-            break;
-        case lang_tab_in_session_none:
-            return false;
-        }
-        break;
-    }
-    case lang_target_is_session:
-        s = sessions_core_session(core, lang_target_get_session(t)->id);
-        break;
-    case lang_target_is_spec: {
-        str spec = *lang_target_get_spec(t);
-        if (str_starts_with(spec, STR("="))) {
-            spec = str_slice(spec, 1, set_minus(spec.len, 1));
-        }
-        buf_put(name, str_slice(spec, 0, str_find(spec, STR(":"))));
-        return true;
-    }
-    case lang_target_target_none:
-    case lang_target_is_pane:
-    case lang_target_is_tab:
-    case lang_target_is_client:
-    case lang_target_is_caller:
-        return false;
-    }
-    if (s == nullptr) {
-        return false;
-    }
-    buf_put(name, buf_str(&s->name));
-    return true;
-}
-
-// What a request's session is, for the hold.
-enum set_named {
-    // Not a request that makes a session or a tab.
-    SET_NAMED_NOT,
-    // One that names no session.
-    SET_NAMED_NONE,
-    SET_NAMED_SESSION,
-};
-
-// The session a `session new` or `tab new` names (`-s`, or `-t`'s session), into name.
-static enum set_named set_request_session(const struct sessions_core *core, const struct lang_request *r,
-                                          uint32_t client, struct buf *name) {
-    const struct lang_session_new *sn = lang_request_get_session_new(r);
-    if (sn != nullptr) {
-        if (!sn->has_name) {
-            return SET_NAMED_NONE;
-        }
-        buf_put(name, sn->name);
-        return SET_NAMED_SESSION;
-    }
-    const struct lang_tab_new *tn = lang_request_get_tab_new(r);
-    if (tn == nullptr) {
-        return SET_NAMED_NOT;
-    }
-    if (set_target_session(core, tn->target, name)) {
-        return SET_NAMED_SESSION;
-    }
-    const struct sessions_client *c = sessions_core_client(core, client);
-    const struct sessions_session *s = c != nullptr && c->has_session ? sessions_core_session(core, c->session) : nullptr;
-    if (s == nullptr) {
-        return SET_NAMED_NONE;
-    }
-    buf_put(name, buf_str(&s->name));
-    return SET_NAMED_SESSION;
-}
-
-// Is a client one a hook's program (a job a run of no client waits on) runs, by its IX_QUEUE_JOB?
-static bool set_holds_queue(const struct sessions_core *core, uint32_t client) {
-    const struct sessions_client *c = sessions_core_client(core, client);
-    if (c == nullptr || c->environment == nullptr) {
-        return false;
-    }
-    const struct sessions_environment_entry *e = sessions_environment_find(c->environment, STR("IX_QUEUE_JOB"));
-    return e != nullptr && e->has_value && sessions_job_holds_queue(core, buf_str(&e->value));
-}
-
-enum status sessions_restore_set_hold(struct sessions_core *core, const struct lang_request *request, uint64_t run,
-                                      uint32_t client, bool *wait, struct error *err) {
-    *wait = false;
-    struct sessions_set_job *job = set_state(core)->job;
-    if (job == nullptr) {
-        return status_ok;
-    }
-    struct buf name;
-    buf_init(&name, core->a);
-    enum set_named named = request != nullptr ? set_request_session(core, request, client, &name) : SET_NAMED_NOT;
-    bool hold = false;
-    switch (named) {
-    case SET_NAMED_NOT:
-        hold = true;
-        break;
-    case SET_NAMED_NONE:
-        hold = false;
-        break;
-    case SET_NAMED_SESSION:
-        for (size_t i = 0; i < job->steps.len && !hold; i++) {
-            hold = job->steps.items[i].has_window && str_eq(buf_str(&job->steps.items[i].window.session), buf_str(&name));
-        }
-        break;
-    }
-    if (hold && set_holds_queue(core, client)) {
-        if (named == SET_NAMED_SESSION) {
-            error_set(err, "session %.*s is being restored, and the restore is waiting for the hook that ran this",
-                      (int)name.len, name.ptr);
-        } else {
-            error_set(err, "a restore is running, and it is waiting for the hook that ran this");
-        }
-        buf_drop(&name);
-        return status_failed;
-    }
-    buf_drop(&name);
-    if (!hold) {
-        return status_ok;
-    }
-    if (job->held_len == job->held_cap) {
-        size_t cap = job->held_cap == 0 ? 8 : set_times(job->held_cap, 2);
-        job->held = job->held == nullptr ? ALLOC(core->a, uint64_t, cap)
-                                         : ALLOC_RESIZE(core->a, job->held, job->held_cap, cap);
-        job->held_cap = cap;
-    }
-    job->held[job->held_len] = run;
-    job->held_len++;
-    *wait = true;
-    return status_ok;
 }
 
 // --- The start -----------------------------------------------------------------------------------------

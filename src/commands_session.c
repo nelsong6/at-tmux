@@ -978,9 +978,7 @@ static enum sessions_cmd_result session_cmd_restore(struct sessions_core *core, 
         return SESSIONS_CMD_NORMAL;
     }
 
-    // The steps can't run until a hook's program running this client ends, so a client that is
-    // one doesn't wait for them. With no client environment nothing says it is one.
-    bool wait = sink->has_client && !sessions_job_holds_queue(core, STR(""));
+    bool wait = sink->has_client;
     const struct sessions_client *tcl =
         r->detached ? nullptr : session_cmd_client(core, sink->has_target_client, sink->target_client);
     bool has_tc = tcl != nullptr && tcl->has_session;
@@ -1376,7 +1374,7 @@ const struct sessions_command_entry sessions_cmd_session_new = {
     .usage = "[-AdDEHNPX] [-c start-directory] [-e environment] [-F format] [-f flags] [-n window-name] [-s "
              "session-name] [-t target-session] [-x width] [-y height] [shell-command [argument ...]]",
     .target = SESSIONS_TARGET_SESSION,
-    .flags = SESSIONS_COMMAND_START_SERVER | SESSIONS_COMMAND_WAITS_RESTORE,
+    .flags = 0,
     .call = session_cmd_new,
 };
 
@@ -1399,7 +1397,7 @@ const struct sessions_command_entry sessions_cmd_session_attach = {
     .alias = "attach",
     .usage = "[-dErx] [-c working-directory] [-f flags] [-t target-session]",
     .target = SESSIONS_TARGET_NONE,
-    .flags = SESSIONS_COMMAND_START_SERVER | SESSIONS_COMMAND_READ_ONLY,
+    .flags = SESSIONS_COMMAND_READ_ONLY,
     .call = session_cmd_attach,
 };
 

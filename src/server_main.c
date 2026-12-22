@@ -346,7 +346,6 @@ static const struct sessions_run_outlet server_outlet = {
     .message = sessions_server_add_message,
     .config_cause = sessions_cfg_add_cause,
     .failed = server_outlet_failed,
-    .restore_hold = sessions_restore_set_hold,
     .changed = sessions_restore_set_changed,
 };
 

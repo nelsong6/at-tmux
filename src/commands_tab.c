@@ -2010,7 +2010,7 @@ const struct sessions_command_entry sessions_cmd_tab_new = {
     .usage = "[-abdkNPRS] [-c start-directory] [-e environment] [-F format] [-M app-name] [-n window-name] [-o "
              "option=value] [-t target-window] [-W target-client] [shell-command [argument ...]]",
     .target = SESSIONS_TARGET_TAB_INDEX,
-    .flags = SESSIONS_COMMAND_WAITS_RESTORE,
+    .flags = 0,
     .call = tab_cmd_new,
 };
 
@@ -2166,7 +2166,7 @@ const struct sessions_command_entry sessions_cmd_tab_reopen = {
     .old_name = "reopen-window",
     .usage = "[-d]",
     .target = SESSIONS_TARGET_NONE,
-    .flags = SESSIONS_COMMAND_WAITS_RESTORE,
+    .flags = 0,
     .call = tab_cmd_reopen,
 };
 
@@ -2177,7 +2177,7 @@ const struct sessions_command_entry sessions_cmd_tab_copy_name = {
     .old_name = "copy-window-name-to-clipboard",
     .usage = "[-c target-client] [-t target-window]",
     .target = SESSIONS_TARGET_TAB,
-    .flags = SESSIONS_COMMAND_AFTER_HOOK | SESSIONS_COMMAND_CLIENT_CFLAG,
+    .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = tab_cmd_copy_name,
 };
 
@@ -2188,7 +2188,7 @@ const struct sessions_command_entry sessions_cmd_session_copy_name = {
     .old_name = "copy-session-name-to-clipboard",
     .usage = "[-c target-client] [-t target-session]",
     .target = SESSIONS_TARGET_SESSION,
-    .flags = SESSIONS_COMMAND_AFTER_HOOK | SESSIONS_COMMAND_CLIENT_CFLAG,
+    .flags = SESSIONS_COMMAND_AFTER_HOOK,
     .call = tab_cmd_copy_name,
 };
 

@@ -412,10 +412,6 @@ struct sessions_set_job {
     uint64_t run;
     bool has_run_client;
     uint32_t run_client;
-    // Commands held while it runs (session_set_hold).
-    uint64_t *held;
-    size_t held_len;
-    size_t held_cap;
     // Restoring the set offered.
     bool previous;
     // The session a restore with no offer replaces.
@@ -656,12 +652,9 @@ void sessions_restore_register(struct sessions_registry *r);
 // --- What the rest of the core calls ----------------------------------------------------------------
 
 // The set's timers fired, by kind (20 to 24); the restore stopped as the server ends
-// (session_set_stop); whether a person's command (request) waits for a restore before it runs, its run numbered run
-// woken once the restore ends (session_set_hold: the runs' outlet's restore_hold).
+// (session_set_stop).
 void sessions_restore_set_timer(struct sessions_core *core, uint8_t kind, uint32_t n);
 void sessions_restore_set_stop(struct sessions_core *core);
-STATUS enum status sessions_restore_set_hold(struct sessions_core *core, const struct lang_request *request,
-                                             uint64_t run, uint32_t client, bool *wait, struct error *err);
 
 // What the restore has done so far (#{server_restore}), appended to out; nothing with none.
 void sessions_restore_set_status(const struct sessions_core *core, struct buf *out);

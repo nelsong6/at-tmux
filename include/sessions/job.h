@@ -29,7 +29,6 @@ struct sessions_environment;
 #define SESSIONS_JOB_PTY 0x4u
 // A popup's job: its programs are given the world's shell as SHELL.
 #define SESSIONS_JOB_DEFAULTSHELL 0x8u
-#define SESSIONS_JOB_HOLDSQUEUE 0x20u
 
 enum sessions_job_state : uint8_t {
     SESSIONS_JOB_RUNNING,
@@ -71,8 +70,6 @@ struct sessions_job {
     struct sessions_job_callbacks cb;
     uint32_t id;
     uint32_t flags;
-    // SESSIONS_JOB_HOLDSQUEUE's number, or 0.
-    uint32_t queue_id;
     // The pane a popup showing it is over, plus one; 0 for none.
     uint32_t over_pane;
     // A resident's menu's size as it was last told.
@@ -101,7 +98,6 @@ struct sessions_jobs {
     struct allocator *a;
     struct vt_map jobs;
     uint32_t next;
-    uint32_t last_queue_id;
     struct sessions_id_list order;
 };
 
@@ -195,10 +191,6 @@ bool sessions_job_status(const struct sessions_core *core, uint32_t id, struct p
 // job_still_running: one the server waits for is running, or a popup's app in its floating pane,
 // which the move can't carry.
 bool sessions_job_still_running(const struct sessions_core *core);
-// job_holds_queue: whether a client's IX_QUEUE_JOB value names a job of this server's that is still
-// there (the global queue waits for it, so the client must never). The client's environment isn't
-// ported, so its value is given.
-bool sessions_job_holds_queue(const struct sessions_core *core, str value);
 // job_print_summary: one line per job, each a buf appended to *lines (*count of them, the array
 // from core->a; buf_drop each and the array).
 void sessions_job_summary(const struct sessions_core *core, bool blank, struct buf **lines, size_t *count);
