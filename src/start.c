@@ -1,11 +1,9 @@
-// tmux.c's command line, the world's socket and the person's folders (start.h).
+// The words a world's server starts from, its socket and the person's folders (start.h).
 //
 // From tmux's tmux.c:
 // Copyright (c) 2007 Nicholas Marriott <nicholas.marriott@gmail.com>
 // ISC licence: see COPYING.
 #include "sessions/start.h"
-
-#include "sessions/server.h"
 
 #include "platform/core.h"
 #include "platform/system.h"
@@ -15,66 +13,21 @@
 
 void sessions_start_options_init(struct sessions_start_options *o, struct allocator *a) {
     *o = (struct sessions_start_options){0};
-    buf_init(&o->shell_command, a);
     platform_buf_list_init(&o->config_files, a);
     buf_init(&o->label, a);
     buf_init(&o->path, a);
-    platform_buf_list_init(&o->words, a);
-    buf_init(&o->exit_text, a);
     buf_init(&o->upgrade, a);
 }
 
 void sessions_start_options_drop(struct sessions_start_options *o) {
-    buf_drop(&o->shell_command);
     platform_buf_list_drop(&o->config_files);
     buf_drop(&o->label);
     buf_drop(&o->path);
-    platform_buf_list_drop(&o->words);
-    buf_drop(&o->exit_text);
     buf_drop(&o->upgrade);
 }
 
-// The name this program was started by (getprogname): its file's name without its extension.
-static void start_progname(struct buf *out) {
-    struct buf exe;
-    buf_init(&exe, alloc_heap());
-    struct error err;
-    if (platform_current_exe(&exe, &err) != status_ok || exe.len == 0) {
-        buf_put(out, STR("ix"));
-        buf_drop(&exe);
-        return;
-    }
-    str path = buf_str(&exe);
-    size_t from = 0;
-    for (size_t i = 0; i < path.len; i++) {
-        if (path.ptr[i] == '/' || path.ptr[i] == '\\') {
-            from = i + 1;
-        }
-    }
-    str name = str_slice(path, from, path.len - from);
-    size_t dot = name.len;
-    for (size_t i = 1; i < name.len; i++) {
-        if (name.ptr[i] == '.') {
-            dot = i;
-        }
-    }
-    buf_put(out, str_slice(name, 0, dot));
-    buf_drop(&exe);
-}
-
-void sessions_start_usage(struct buf *out) {
-    buf_put(out, STR("usage: "));
-    start_progname(out);
-    buf_put(out, STR(" [-2DhlNuVv] [-c shell-command] [-f file] [-L socket-name]\n"
-                     "            [-S socket-path] [command [flags]]\n"));
-}
-
 STATUS static enum status start_usage_error(struct error *err) {
-    struct buf u;
-    buf_init(&u, alloc_heap());
-    sessions_start_usage(&u);
-    error_set(err, "%.*s", (int)u.len, u.ptr);
-    buf_drop(&u);
+    error_set(err, "usage: ix -D [-v] [-f file] [-L socket-name] [-S socket-path]\n");
     return status_failed;
 }
 
@@ -104,173 +57,73 @@ static void start_socket_option(str v, struct buf *out) {
     buf_put(out, v);
 }
 
-// The world's long options, each with its value as the next word (or after '='): what its
-// pieces tell a server they start (ORD-166). Returns false for a word that isn't one.
-static bool start_long_option(const str *args, size_t count, size_t *i, struct sessions_start_options *o,
-                              bool *bad) {
-    str a = args[*i];
-    if (str_eq(a, STR("--launched"))) {
-        o->launched = true;
-        return true;
+// --listening's value, a whole number of at most 19 digits. False for anything else.
+static bool start_number(str v, uint64_t *out) {
+    if (v.len == 0 || v.len > 19) {
+        return false;
     }
-    static const char *const valued[] = {"--listening", "--upgrade"};
-    for (size_t k = 0; k < 2; k++) {
-        str name = str_from(valued[k]);
-        str value;
-        if (str_eq(a, name)) {
-            if (*i + 1 >= count) {
-                *bad = true;
-                return true;
-            }
-            *i += 1;
-            value = args[*i];
-        } else if (str_starts_with(a, name) && a.len > name.len && a.ptr[name.len] == '=') {
-            value = str_slice(a, name.len + 1, a.len - name.len - 1);
-        } else {
-            continue;
+    uint64_t n = 0;
+    for (size_t i = 0; i < v.len; i++) {
+        if (v.ptr[i] < '0' || v.ptr[i] > '9') {
+            return false;
         }
-        if (k == 0) {
-            uint64_t n = 0;
-            if (value.len == 0 || value.len > 19) {
-                *bad = true;
-                return true;
-            }
-            for (size_t j = 0; j < value.len; j++) {
-                if (value.ptr[j] < '0' || value.ptr[j] > '9') {
-                    *bad = true;
-                    return true;
-                }
-                n = n * 10 + (uint64_t)(value.ptr[j] - '0');
-            }
-            o->has_listening = true;
-            o->listening = n;
-        } else {
-            o->has_upgrade = true;
-            buf_clear(&o->upgrade);
-            buf_put(&o->upgrade, value);
-        }
-        return true;
+        n = n * 10 + (uint64_t)(v.ptr[i] - '0');
     }
-    return false;
+    *out = n;
+    return true;
+}
+
+static void start_config_file(str v, struct platform_buf_list *files) {
+#ifdef _WIN32
+    if (str_eq(v, STR("/dev/null"))) {
+        v = STR("NUL");
+    }
+#endif
+    platform_buf_list_push(files, v);
 }
 
 enum status sessions_start_parse(const str *args, size_t count, struct sessions_start_options *o,
                                  struct error *err) {
-    size_t i = 0;
-    while (i < count) {
+    for (size_t i = 0; i < count; i++) {
         str a = args[i];
-        if (str_eq(a, STR("--"))) {
-            i++;
-            break;
-        }
-        bool bad = false;
-        if (str_starts_with(a, STR("--")) && start_long_option(args, count, &i, o, &bad)) {
-            if (bad) {
-                return start_usage_error(err);
-            }
-            i++;
+        if (str_eq(a, STR("-D"))) {
+            o->server = true;
             continue;
         }
-        if (a.len < 2 || a.ptr[0] != '-') {
-            break;
+        if (str_eq(a, STR("-v"))) {
+            o->verbose++;
+            continue;
         }
-        for (size_t at = 1; at < a.len; at++) {
-            char ch = a.ptr[at];
-            bool takes = ch == 'c' || ch == 'f' || ch == 'L' || ch == 'S';
-            str value = {0};
-            if (takes) {
-                if (at + 1 < a.len) {
-                    value = str_slice(a, at + 1, a.len - at - 1);
-                } else {
-                    i++;
-                    if (i >= count) {
-                        return start_usage_error(err);
-                    }
-                    value = args[i];
-                }
-            }
-            switch (ch) {
-            case '2':
-                // 256 colours: the window always has them.
-                break;
-            case 'c':
-                o->has_shell_command = true;
-                buf_clear(&o->shell_command);
-                buf_put(&o->shell_command, value);
-                break;
-            case 'D':
-                o->flags |= SESSIONS_CLIENT_NOFORK;
-                break;
-            case 'd':
-            case 'q':
-            case 'U':
-                break;
-            case 'f':
-                if (!o->config_named) {
-                    o->config_named = true;
-                    platform_buf_list_drop(&o->config_files);
-                    platform_buf_list_init(&o->config_files, o->label.a);
-                }
-#ifdef _WIN32
-                if (str_eq(value, STR("/dev/null"))) {
-                    value = STR("NUL");
-                }
-#endif
-                platform_buf_list_push(&o->config_files, value);
-                break;
-            case 'h':
-                o->has_exit = true;
-                sessions_start_usage(&o->exit_text);
-                o->exit_status = 0;
-                return status_ok;
-            case 'V':
-                o->has_exit = true;
-                buf_put(&o->exit_text, STR("tmux " SESSIONS_VERSION "\n"));
-                o->exit_status = 0;
-                return status_ok;
-            case 'l':
-                o->flags |= SESSIONS_CLIENT_LOGIN;
-                break;
-            case 'L':
-                o->has_label = true;
-                buf_clear(&o->label);
-                buf_put(&o->label, value);
-                break;
-            case 'N':
-                o->flags |= SESSIONS_CLIENT_NOSTARTSERVER;
-                break;
-            case 'S':
-                o->has_path = true;
-                buf_clear(&o->path);
-                start_socket_option(value, &o->path);
-                break;
-            case 'u':
-                o->flags |= SESSIONS_CLIENT_UTF8;
-                break;
-            case 'v':
-                o->verbose++;
-                break;
-            default:
-                return start_usage_error(err);
-            }
-            if (takes) {
-                break;
-            }
+        // Every other word has its value after it.
+        if (i + 1 >= count) {
+            return start_usage_error(err);
         }
         i++;
+        str value = args[i];
+        if (str_eq(a, STR("-f"))) {
+            start_config_file(value, &o->config_files);
+        } else if (str_eq(a, STR("-L"))) {
+            o->has_label = true;
+            buf_clear(&o->label);
+            buf_put(&o->label, value);
+        } else if (str_eq(a, STR("-S"))) {
+            o->has_path = true;
+            buf_clear(&o->path);
+            start_socket_option(value, &o->path);
+        } else if (str_eq(a, STR("--listening"))) {
+            if (!start_number(value, &o->listening)) {
+                return start_usage_error(err);
+            }
+            o->has_listening = true;
+        } else if (str_eq(a, STR("--upgrade"))) {
+            o->has_upgrade = true;
+            buf_clear(&o->upgrade);
+            buf_put(&o->upgrade, value);
+        } else {
+            return start_usage_error(err);
+        }
     }
-    for (; i < count; i++) {
-        platform_buf_list_push(&o->words, args[i]);
-    }
-    if (o->has_shell_command && o->words.len != 0) {
-        return start_usage_error(err);
-    }
-    if ((o->flags & SESSIONS_CLIENT_NOFORK) != 0 && o->words.len != 0) {
-        return start_usage_error(err);
-    }
-    if ((o->flags & SESSIONS_CLIENT_NOFORK) != 0 && o->has_label && !o->has_path) {
-        o->keep_empty = true;
-    }
+    o->keep_empty = o->server && o->has_label && !o->has_path;
     return status_ok;
 }
 

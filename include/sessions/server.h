@@ -31,9 +31,9 @@ struct sessions_start_options;
 // A client's flags (CLIENT_*). Control mode's went with it (SES-1020): 0x2000 (-C), 0x4000 (-CC),
 // 0x4000000 (no-output), 0x100000000 (pause-after) and 0x200000000 (wait-exit) are reserved, never
 // given another meaning, so an older build's client record reads as it was written. So are 0x400000 and
-// 0x400000000, the size changes a control client's `client refresh -C` gave (SIZECHANGED, WINDOWSIZECHANGED).
+// 0x400000000, the size changes a control client's `client refresh -C` gave (SIZECHANGED, WINDOWSIZECHANGED), and 0x2, 0x1000, 0x8000000, 0x10000000 and
+// 0x40000000, what the old command line's start set (LOGIN, NOSTARTSERVER, DEFAULTSOCKET, STARTSERVER, NOFORK).
 #define SESSIONS_CLIENT_TERMINAL 0x1ull
-#define SESSIONS_CLIENT_LOGIN 0x2ull
 #define SESSIONS_CLIENT_EXIT 0x4ull
 #define SESSIONS_CLIENT_REDRAWWINDOW 0x8ull
 #define SESSIONS_CLIENT_REDRAWSTATUS 0x10ull
@@ -44,7 +44,6 @@ struct sessions_start_options;
 #define SESSIONS_CLIENT_DEAD 0x200ull
 #define SESSIONS_CLIENT_REDRAWBORDERS 0x400ull
 #define SESSIONS_CLIENT_READONLY 0x800ull
-#define SESSIONS_CLIENT_NOSTARTSERVER 0x1000ull
 #define SESSIONS_CLIENT_FOCUSED 0x8000ull
 #define SESSIONS_CLIENT_UTF8 0x10000ull
 #define SESSIONS_CLIENT_IGNORESIZE 0x20000ull
@@ -55,10 +54,7 @@ struct sessions_start_options;
 #define SESSIONS_CLIENT_STATUSOFF 0x800000ull
 #define SESSIONS_CLIENT_REDRAWSTATUSALWAYS 0x1000000ull
 #define SESSIONS_CLIENT_REDRAWOVERLAY 0x2000000ull
-#define SESSIONS_CLIENT_DEFAULTSOCKET 0x8000000ull
-#define SESSIONS_CLIENT_STARTSERVER 0x10000000ull
 #define SESSIONS_CLIENT_REDRAWPANES 0x20000000ull
-#define SESSIONS_CLIENT_NOFORK 0x40000000ull
 #define SESSIONS_CLIENT_ACTIVEPANE 0x80000000ull
 #define SESSIONS_CLIENT_BRACKETPASTING 0x1000000000ull
 #define SESSIONS_CLIENT_ASSUMEPASTING 0x2000000000ull
@@ -94,8 +90,6 @@ struct sessions_server_marked {
 struct sessions_server_state {
     // Its fields grouped by size, the widest first (clang-tidy's padding check).
     struct allocator *a;
-    // The flags the server started with (server_client_flags).
-    uint64_t client_flags;
     // The message log, oldest first.
     struct sessions_server_message *messages;
     size_t messages_len;
@@ -127,16 +121,12 @@ struct sessions_server_state {
     int8_t socket_attached;
     // Told to exit (server_exit).
     bool exit;
-    // A world started in the foreground by name keeps serving with no session.
-    bool keep_empty;
     // A server a client launched, before any client has connected: it doesn't end empty until its
     // starter has come (tmux's starter is already its client; here it connects once told
     // `listening`).
     bool awaits_starter;
     bool has_marked;
     bool has_cfg_client;
-    // A missing config file is no error (cfg_quiet: no -f named one).
-    bool cfg_quiet;
 };
 
 struct sessions_server_state *sessions_server_state_new(struct allocator *a);

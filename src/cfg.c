@@ -90,17 +90,14 @@ static void cfg_load_buffer(struct sessions_core *core, str bytes, str path, con
     sessions_run_then(core, &origin, &actions, cfg_file_done, nullptr, nullptr, false);
 }
 
-// Loads one file (load_cfg). A missing file is fine when quiet; an error is kept as a cause.
-static void cfg_load(struct sessions_core *core, str path, const uint32_t *client, bool quiet) {
+// Loads one file (load_cfg). An error, a missing file too, is kept as a cause.
+static void cfg_load(struct sessions_core *core, str path, const uint32_t *client) {
     sessions_log_debug("loading %.*s", (int)path.len, path.ptr);
     struct buf bytes;
     buf_init(&bytes, alloc_heap());
     struct error err;
     if (!platform_file_exists(path)) {
         buf_drop(&bytes);
-        if (quiet) {
-            return;
-        }
         struct buf cause;
         buf_init(&cause, alloc_heap());
         buf_format(&cause, "%.*s: No such file or directory", (int)path.len, path.ptr);
@@ -133,7 +130,7 @@ void sessions_cfg_start(struct sessions_core *core, uint32_t client) {
         platform_buf_list_push(&files, buf_str(&s->cfg_files.items[i]));
     }
     for (size_t i = 0; i < files.len; i++) {
-        cfg_load(core, buf_str(&files.items[i]), &s->cfg_client, s->cfg_quiet);
+        cfg_load(core, buf_str(&files.items[i]), &s->cfg_client);
     }
     platform_buf_list_drop(&files);
     if (--s->cfg_running == 0) {

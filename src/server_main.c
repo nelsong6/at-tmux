@@ -357,12 +357,9 @@ static int32_t server_start(struct sessions_start_options *o, str path) {
     struct sessions_core *core = sessions_core_new(alloc_heap());
     struct sessions_server_state *s = core->server;
     buf_put(&s->socket_path, path);
-    s->client_flags = o->flags;
-    s->keep_empty = o->keep_empty;
     for (size_t i = 0; i < o->config_files.len; i++) {
         platform_buf_list_push(&s->cfg_files, buf_str(&o->config_files.items[i]));
     }
-    s->cfg_quiet = !o->config_named;
     // Started by a move to a new build (--upgrade).
     bool handed = o->has_upgrade;
     if (server_register != nullptr) {
@@ -400,12 +397,11 @@ static int32_t server_start(struct sessions_start_options *o, str path) {
         sessions_server_update_socket(core);
     }
     // A server a person started in the foreground keeps serving with no session; one a client
-    // launched (its starter's pipe, --listening, or a starter reading stdout, --launched) ends
-    // with its last session.
+    // launched (its starter's pipe, --listening) ends with its last session.
 #ifdef _WIN32
     bool keep = o->keep_empty;
 #else
-    bool keep = !(o->launched || o->has_listening) || o->keep_empty;
+    bool keep = !o->has_listening || o->keep_empty;
 #endif
     if (keep) {
         sessions_options_set_number(core, (struct sessions_place){SESSIONS_PLACE_SERVER, 0}, STR("exit-empty"), 0);
@@ -432,7 +428,7 @@ static int32_t server_start(struct sessions_start_options *o, str path) {
     sessions_core_raise(core, &started);
     struct sessions_event listening = {.kind = SESSIONS_EVENT_LISTENING};
     sessions_core_raise(core, &listening);
-    // The starter waits to hear it listens: on its pipe (--listening) or stdout (--launched).
+    // The starter waits to hear it listens: on its pipe (--listening).
     if (o->has_listening) {
         struct platform_file w;
         if (platform_inherited_writer(o->listening, &w)) {
@@ -440,9 +436,6 @@ static int32_t server_start(struct sessions_start_options *o, str path) {
             (void)platform_file_write_all(w, STR("listening\n"), &err);
             platform_file_close(&w);
         }
-    } else if (o->launched) {
-        struct error err;
-        (void)platform_stdout_write(STR("listening\n"), &err);
     }
     if (handed) {
         struct sessions_log_field fields[] = {
@@ -487,28 +480,9 @@ static int32_t server_start(struct sessions_start_options *o, str path) {
     return 0;
 }
 
-// Prints text to stdout or stderr.
-static void server_say(str text, bool to_stderr) {
+static void server_complain(str text) {
     struct error err;
-    if (to_stderr) {
-        (void)platform_stderr_write(text, &err);
-    } else {
-        (void)platform_stdout_write(text, &err);
-    }
-}
-
-// Parses the server's start: -1 to go on, else the status to exit with.
-static int32_t server_parse(const str *args, size_t count, struct sessions_start_options *o) {
-    struct error err;
-    if (sessions_start_parse(args, count, o, &err) != status_ok) {
-        server_say(error_text(&err), true);
-        return 1;
-    }
-    if (o->has_exit) {
-        server_say(buf_str(&o->exit_text), false);
-        return o->exit_status;
-    }
-    return -1;
+    (void)platform_stderr_write(text, &err);
 }
 
 int32_t sessions_command(const str *args, size_t count, str log_path) {
@@ -516,15 +490,16 @@ int32_t sessions_command(const str *args, size_t count, str log_path) {
     sessions_log_open_record(log_path);
     struct sessions_start_options o;
     sessions_start_options_init(&o, alloc_heap());
-    int32_t status = server_parse(args, count, &o);
-    if (status < 0 && (o.flags & SESSIONS_CLIENT_NOFORK) == 0) {
+    int32_t status = 1;
+    struct error bad;
+    if (sessions_start_parse(args, count, &o, &bad) != status_ok) {
+        server_complain(error_text(&bad));
+    } else if (!o.server) {
         // Not a server's start: no command line reaches the world from outside (kb
         // ix-is-functions-commands-only-in-the-shell).
-        server_say(STR("ix.exe starts a world's server (-D) and nothing else: a command is typed in ix's shell\n"),
-                   true);
-        status = 1;
-    }
-    if (status < 0) {
+        server_complain(
+            STR("ix.exe starts a world's server (-D) and nothing else: a command is typed in ix's shell\n"));
+    } else {
         struct buf path;
         buf_init(&path, alloc_heap());
         struct error err;
@@ -532,9 +507,8 @@ int32_t sessions_command(const str *args, size_t count, str log_path) {
             struct buf line;
             buf_init(&line, alloc_heap());
             buf_format(&line, "%s\n", err.text);
-            server_say(buf_str(&line), true);
+            server_complain(buf_str(&line));
             buf_drop(&line);
-            status = 1;
         } else {
             for (int32_t i = 0; i < o.verbose; i++) {
                 sessions_log_add_level();
