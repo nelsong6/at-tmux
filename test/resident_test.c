@@ -3,6 +3,13 @@
 // its start, input, size and close going out, its cells and end coming back to the popup.
 #include <test_harness.h>
 
+#include <stdatomic.h>
+
+#include "platform.h"
+#include "sessions/calls.h"
+#include "sessions/calls_picker.h"
+#include "sessions/door.h"
+
 #include "sessions/answer.h"
 #include "sessions/client.h"
 #include "sessions/job.h"
@@ -491,4 +498,54 @@ TEST(a_menu_goes_out_typed_and_its_end_comes_back) {
     buf_drop(&t.output);
     fake_drop(&f);
     sessions_core_drop(core);
+}
+
+// An app's thread asking for a picker, each run in turn, while the test runs the core's loop.
+struct picker_asker {
+    struct sessions_door_line *line;
+    const struct lang_app_run *runs[2];
+    enum status got[2];
+    struct sessions_call_error err[2];
+    atomic_bool done;
+};
+
+static void picker_wakes(struct sessions_core *core, void *data) {
+    (void)core;
+    (void)data;
+}
+
+static void picker_asks(void *arg) {
+    struct picker_asker *p = arg;
+    for (size_t i = 0; i < 2; i++) {
+        struct sessions_call_picker how = {.pane = 1, .run = p->runs[i]};
+        struct sessions_call_picked out;
+        p->got[i] = sessions_call_picker(p->line, &how, &out, &p->err[i]);
+        buf_drop(&out.text);
+    }
+    atomic_store(&p->done, true);
+    (void)sessions_door_line_call(p->line, picker_wakes, nullptr);
+}
+
+// A release has two builds side by side: a picker this one has no app for, or doesn't know, is refused at once with why.
+TEST(a_picker_no_app_draws_is_refused_at_once_and_says_so) {
+    struct sessions_core *core = world();
+    struct lang_fzt_automate_pick pick = {.title = STR("Feeds")};
+    struct lang_app_run known = {0};
+    lang_app_run_set_fzt_automate_pick(&known, &pick);
+    struct lang_app_run unknown = {0};
+    struct picker_asker p = {.line = sessions_door_line(core, alloc_heap()), .runs = {&known, &unknown}};
+    struct platform_thread *t = nullptr;
+    struct error err;
+    CHECK(platform_thread_start(picker_asks, &p, 0, "picker", &t, &err) == status_ok);
+    while (!atomic_load(&p.done)) {
+        struct platform_input in = platform_reactor_next(core->reactor);
+        platform_input_free(&in);
+        sessions_door_run(core);
+    }
+    platform_thread_join(t);
+    CHECK(p.got[0] == status_failed && p.got[1] == status_failed);
+    CHECK_STR_EQ(error_text(&p.err[0].error), STR("no app of this ix draws FztAutomatePick"));
+    CHECK_STR_EQ(error_text(&p.err[1].error), STR("no app of this ix draws the menu asked for, which is another build's"));
+    sessions_core_drop(core);
+    sessions_door_line_free(p.line);
 }

@@ -390,7 +390,11 @@ STATUS static enum status menus_start(struct sessions_core *core, uint32_t pane,
             struct buf name;
             buf_init(&name, core->a);
             lang_case_name(&lang_app_run_desc, spec->run->run_case, &name);
-            error_set(err, "no app draws %.*s's menus", (int)name.len, name.ptr);
+            // A case this build has no name for is another build's, side by side with it in a release.
+            if (name.len == 0) {
+                buf_put(&name, STR("the menu asked for, which is another build's"));
+            }
+            error_set(err, "no app of this ix draws %.*s", (int)name.len, name.ptr);
             buf_drop(&name);
         } else {
             error_set(err, "no app draws %.*s's menus", (int)spec->argv[0].len, spec->argv[0].ptr);
