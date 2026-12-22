@@ -21,8 +21,7 @@ struct sessions_core;
 struct sessions_draw_terminal {
     // Bytes still unsent on the connection (0 for a window in process: its backend asks its outlet).
     size_t queued;
-    // A block asked for (has_block): cells, microseconds.
-    size_t block_cells;
+    // A block asked for (has_block), in microseconds.
     uint32_t block_us;
     // Size, and cell size in pixels (0 if unknown).
     uint32_t sx;
@@ -142,16 +141,12 @@ struct sessions_draw_backend_ops {
     // A row's size (grid line flags' SIZE bits).
     void (*line_size)(void *data, struct sessions_draw_terminal *dt, uint32_t py, int32_t size);
     void (*attributes)(void *data, struct sessions_draw_terminal *dt, const struct sessions_draw_pen *pen);
-    void (*discard)(void *data, struct sessions_draw_terminal *dt);
     void (*flush)(void *data, struct sessions_draw_terminal *dt);
     void (*title)(void *data, struct sessions_draw_terminal *dt, str title);
     void (*path)(void *data, struct sessions_draw_terminal *dt, str path);
     void (*mouse_mode)(void *data, struct sessions_draw_terminal *dt, uint32_t mode);
     void (*bell)(void *data, struct sessions_draw_terminal *dt);
-    void (*raise)(void *data, struct sessions_draw_terminal *dt);
     void (*selection)(void *data, struct sessions_draw_terminal *dt, str flags, str bytes);
-    void (*set_colours)(void *data, struct sessions_draw_terminal *dt, int32_t fg, int32_t bg, const uint32_t *palette,
-                        size_t count);
     // A palette entry as the client knows it, -1 if it doesn't.
     int32_t (*palette)(void *data, struct sessions_draw_terminal *dt, uint32_t idx);
     void (*exit)(void *data, struct sessions_draw_terminal *dt, const struct sessions_draw_leaving *leaving);
